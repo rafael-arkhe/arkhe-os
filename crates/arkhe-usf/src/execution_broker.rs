@@ -24,11 +24,23 @@ use tempfile::TempDir;
 
 use crate::canonical::{canonicalize_struct, sha256_bytes_hex, sha256_digest};
 use crate::contracts::{
-    check_component_substitution, is_valid_sha256_digest, parse_utc_timestamp,
-    CrossPlaneDispatchGuard, EventEnvelope, EvidenceContract, ExecutionContract,
+    check_component_substitution, is_universal_or_wildcard_scope, is_valid_sha256_digest,
+    parse_utc_timestamp, EventEnvelope, EvidenceContract, ExecutionContract,
     ExecutionIsolationProfile, ExecutionScope, FhsAccessRequest, FhsMountPolicy, LifecycleRecord,
     LifecycleState, ResourceBudget, SecurityBaselineVerdict, TrustZone, UniversalComponentContract,
     UsfError, SCHEMA_EC_V1, USF_FREEZE_GATE_CODE,
+};
+pub use crate::contracts::{
+    compute_aos_intent_k_idem, AgiProtocolDispatchEnvelope, AgiProtocolVerifier,
+    AosCausalityRecord, AosIdentityBindingRecord, AosIntentRecord, AosRiskTier, AuthTokenReference,
+    CausalFrontierRef, CausalOrderBasis, EffectLedgerRef, GenerationFencingGuard,
+    HybridLogicalClock, IdempotencyKeyDerivation, IdentityBindingScope, IdentityBindingScopeKind,
+    IdentityLifecycleState, ImmutableCoreContractRefs, OutboxStatus, ProtocolIdentityClaim,
+    ProtocolIdentityType, TraceCorrelation, TransactionalOutboxRecord, VerifiedAgiProtocolEnvelope,
+    AOS_CAUSALITY_CONTRACT_ID, AOS_CAUSALITY_SCHEMA_VERSION, AOS_CORE_AUTH_CONTRACT_ID,
+    AOS_CORE_EFFECT_CONTRACT_ID, AOS_CORE_RECOVERY_CONTRACT_ID, AOS_IDENTITY_BINDING_CONTRACT_ID,
+    AOS_IDENTITY_BINDING_SCHEMA_VERSION, AOS_INTENT_CONTRACT_ID,
+    AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR, AOS_INTENT_SCHEMA_VERSION,
 };
 use crate::governance::{check_zone_budget, PolicyDecision, PolicyEngine, SettingsIntent};
 use crate::security_baseline_eval::enforce_security_baseline_for_boot_policy;
@@ -699,7 +711,8 @@ struct AosAuthRuntimeState {
     leases: BTreeMap<String, CapabilityLease>,
     used_nonces: BTreeSet<String>,
     intent_ledger: Vec<IntentDurableReservation>,
-    last_hlc_by_domain: BTreeMap<String, (u64, u64)>,
+    hlc_watermarks: BTreeMap<(String, String), (u64, u64)>,
+    intent_k_idem_registry: BTreeMap<String, String>,
     fencing_generation_by_resource: BTreeMap<String, u64>,
 }
 
@@ -861,7 +874,8 @@ impl ExecutionBroker {
                 leases: BTreeMap::new(),
                 used_nonces: BTreeSet::new(),
                 intent_ledger: Vec::new(),
-                last_hlc_by_domain: BTreeMap::new(),
+                hlc_watermarks: BTreeMap::new(),
+                intent_k_idem_registry: BTreeMap::new(),
                 fencing_generation_by_resource: BTreeMap::new(),
             })),
         }
@@ -1238,8 +1252,8 @@ impl ExecutionBroker {
         Ok(new_generation)
     }
 
-    /// Retorna a última tupla HLC `(hlc_physical_component, hlc_logical_component)` aceita
-    /// no domínio de consistência informado (P7/HLC).
+    /// Retorna a última tupla HLC `(hlc_physical_ms, hlc_logical_counter)` aceita
+    /// no domínio de consistência informado (P7-HLC).
     pub fn last_causal_hlc(
         &self,
         consistency_domain: &str,
@@ -1250,29 +1264,39 @@ impl ExecutionBroker {
             .map_err(|_| UsfError::ExecutionFailed {
                 detail: "estado de autorização AOS-AUTH-001 corrompido (lock poisoned)".to_string(),
             })?;
-        Ok(state.last_hlc_by_domain.get(consistency_domain).copied())
+        Ok(state
+            .hlc_watermarks
+            .iter()
+            .filter(|((dom, _), _)| dom == consistency_domain)
+            .map(|(_, &hlc)| hlc)
+            .max())
     }
 
-    /// Valida *fail-closed* a cadeia transversal `P9 → P8 → P7/HLC → P6` antes de qualquer
-    /// reserva de intenção ou despacho de efeito externo, preservando `FREEZE = NOT_AUTHORIZED`.
-    pub fn verify_cross_plane_dispatch_guard(
+    /// Ponto único de despacho *fail-closed* para efeitos externos acoplando a cadeia completa
+    /// `P9 (HumanBoundary / ApprovalReference) → P8 (AosIdentityBindingRecord VERIFIED_IN_SCOPE)
+    /// → P7-HLC (AosCausalityRecord) → P6 (AosIntentRecord com generation fencing)` diretamente
+    /// via `AgiProtocolVerifier::verify_agi_protocol_envelope`, preservando `FREEZE = NOT_AUTHORIZED`,
+    /// antes da reserva `AUTHORIZED → INTENT_DURABLE` e da invocação de `executor`.
+    pub fn dispatch_external_effect_guarded<F>(
         &self,
         decision: &AosAuthDecision,
         dispatch: &AosDispatchRequest,
-        guard: &CrossPlaneDispatchGuard,
-    ) -> Result<(), UsfError> {
-        // Trava normativa: FREEZE = NOT_AUTHORIZED.
-        if guard.freeze_gate != USF_FREEZE_GATE_CODE {
-            return Err(UsfError::EpistemicViolation {
-                detail: format!(
-                    "despacho bloqueado: FREEZE deve permanecer '{}' (recebido '{}')",
-                    USF_FREEZE_GATE_CODE, guard.freeze_gate
-                ),
+        observed_process: &ProcessStartIdentity,
+        envelope: Option<&AgiProtocolDispatchEnvelope>,
+        executor: F,
+    ) -> Result<(IntentDurableReservation, ExecutionOutcome), UsfError>
+    where
+        F: FnOnce() -> Result<Vec<u8>, UsfError>,
+    {
+        let Some(envelope) = envelope else {
+            return Err(UsfError::PolicyDenied {
+                detail: "efeito externo rejeitado fail-closed: AgiProtocolDispatchEnvelope (P9->P8->P7-HLC->P6) ausente"
+                    .to_string(),
             });
-        }
+        };
 
         // P9 (HumanBoundary): exige aprovação humana explícita e assinatura Ed25519 válida.
-        if !guard.require_human_boundary || !decision.requires_human_approval {
+        if !envelope.require_human_boundary || !decision.requires_human_approval {
             return Err(UsfError::PolicyDenied {
                 detail: "efeito externo rejeitado fail-closed: fronteira P9 (HumanBoundary) é obrigatória"
                     .to_string(),
@@ -1310,98 +1334,52 @@ impl ExecutionBroker {
             });
         }
 
-        // Snapshot consistente das barreiras P8 (revocation_epoch), P7/HLC e P6 (fencing).
-        let observed_physical_ms = self.clock.physical_time_ms();
-        let (current_epoch, last_hlc, min_generation) = {
-            let state = self
-                .auth_state
-                .lock()
-                .map_err(|_| UsfError::ExecutionFailed {
-                    detail: "estado de autorização AOS-AUTH-001 corrompido (lock poisoned)"
-                        .to_string(),
-                })?;
-            (
-                state.revocation_epoch,
-                state
-                    .last_hlc_by_domain
-                    .get(&guard.causal_proof.consistency_domain)
-                    .copied(),
-                state
-                    .fencing_generation_by_resource
-                    .get(&dispatch.target_resource)
-                    .copied()
-                    .unwrap_or(1),
-            )
-        };
-
-        // Cadeia P8 (IdentityBindingRecordV04) -> P7/HLC (CausalProofHlcV01) -> P6 (AosIntentV04).
-        guard.validate_chain(
-            &dispatch.target_resource,
-            &dispatch.action,
-            current_epoch,
-            last_hlc,
-            observed_physical_ms,
-            min_generation,
-        )
-    }
-
-    /// Ponto único público de despacho *fail-closed* para efeitos externos acoplando a cadeia completa
-    /// `P9 (HumanBoundary / ApprovalReference) → P8 (IdentityBindingRecordV04 VERIFIED_IN_SCOPE)
-    /// → P7/HLC (CausalProofHlcV01) → P6 (AosIntentV04 generation fencing + K_idem)` antes da reserva
-    /// `AUTHORIZED → INTENT_DURABLE` e da invocação de `executor`.
-    pub fn dispatch_external_effect_guarded<F>(
-        &self,
-        decision: &AosAuthDecision,
-        dispatch: &AosDispatchRequest,
-        observed_process: &ProcessStartIdentity,
-        guard: Option<&CrossPlaneDispatchGuard>,
-        executor: F,
-    ) -> Result<(IntentDurableReservation, ExecutionOutcome), UsfError>
-    where
-        F: FnOnce() -> Result<Vec<u8>, UsfError>,
-    {
-        let Some(guard) = guard else {
+        // Alinhamento estrito entre AosIntentRecord e a solicitação de despacho autorizada.
+        if envelope.intent.k_idem.target_resource_id != dispatch.target_resource
+            || envelope.intent.k_idem.target_action_id != dispatch.action
+        {
             return Err(UsfError::PolicyDenied {
-                detail: "efeito externo rejeitado fail-closed: CrossPlaneDispatchGuard (P9->P8->P7/HLC->P6) ausente"
-                    .to_string(),
+                detail: format!(
+                    "AosIntentRecord '{}' diverge do alvo/ação autorizado (esperado '{}'/'{}', recebido '{}'/'{}')",
+                    envelope.intent.intent_id,
+                    dispatch.target_resource,
+                    dispatch.action,
+                    envelope.intent.k_idem.target_resource_id,
+                    envelope.intent.k_idem.target_action_id,
+                ),
             });
-        };
+        }
+        if envelope.intent.auth_decision_ref != decision.decision_id {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "AosIntentRecord '{}' possui auth_decision_ref '{}' divergente de decision_id '{}'",
+                    envelope.intent.intent_id, envelope.intent.auth_decision_ref, decision.decision_id
+                ),
+            });
+        }
 
-        self.verify_cross_plane_dispatch_guard(decision, dispatch, guard)?;
+        // Pré-validação somente leitura P8 -> P7-HLC -> P6 + FREEZE = NOT_AUTHORIZED
+        // contra o relógio físico do broker antes de reservar intenção ou mutar watermarks.
+        let observed_physical_ms = self.clock.physical_time_ms();
+        self.validate_agi_protocol_envelope_readonly(
+            &envelope.identity_binding,
+            &envelope.causality,
+            &envelope.intent,
+            observed_physical_ms,
+            &envelope.freeze_gate,
+        )?;
+
+        // Linearização atômica AUTHORIZED -> INTENT_DURABLE (AUTH-G0-01..04).
         let reservation = self.verify_and_reserve_intent(decision, dispatch, observed_process)?;
 
-        {
-            let observed_physical_ms = self.clock.physical_time_ms();
-            let mut state = self
-                .auth_state
-                .lock()
-                .map_err(|_| UsfError::ExecutionFailed {
-                    detail: "estado de autorização AOS-AUTH-001 corrompido (lock poisoned)"
-                        .to_string(),
-                })?;
-            let last_hlc = state
-                .last_hlc_by_domain
-                .get(&guard.causal_proof.consistency_domain)
-                .copied();
-            guard
-                .causal_proof
-                .validate(last_hlc, observed_physical_ms)?;
-            let min_gen = state
-                .fencing_generation_by_resource
-                .get(&dispatch.target_resource)
-                .copied()
-                .unwrap_or(1);
-            guard.intent.validate(min_gen)?;
-
-            state.last_hlc_by_domain.insert(
-                guard.causal_proof.consistency_domain.clone(),
-                guard.causal_proof.hlc_tuple(),
-            );
-            let next_gen = min_gen.max(guard.intent.generation_epoch);
-            state
-                .fencing_generation_by_resource
-                .insert(dispatch.target_resource.clone(), next_gen);
-        }
+        // Commit atômico da cadeia canônica P8 -> P7-HLC -> P6 + FREEZE = NOT_AUTHORIZED via AgiProtocolVerifier.
+        self.verify_agi_protocol_envelope(
+            &envelope.identity_binding,
+            &envelope.causality,
+            &envelope.intent,
+            observed_physical_ms,
+            &envelope.freeze_gate,
+        )?;
 
         let bytes = executor()?;
         let output_digest = sha256_digest(&bytes);
@@ -2265,6 +2243,907 @@ impl AosAuthContract for ExecutionBroker {
         state.used_nonces.insert(decision.nonce.clone());
         state.intent_ledger.push(reservation.clone());
         Ok(reservation)
+    }
+}
+
+fn require_non_empty_field(value: &str, field: &str, plane: &str) -> Result<(), UsfError> {
+    if value.trim().is_empty() {
+        return Err(UsfError::SchemaValidation {
+            detail: format!("{plane}: campo obrigatório '{field}' não pode ser vazio"),
+        });
+    }
+    Ok(())
+}
+
+fn is_valid_prefixed_digest(value: &str) -> bool {
+    if let Some(hex_part) = value
+        .strip_prefix("sha256:")
+        .or_else(|| value.strip_prefix("blake3:"))
+    {
+        hex_part.len() == 64
+            && hex_part
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    } else {
+        false
+    }
+}
+
+fn is_valid_lower_hex_len(value: &str, expected_len: usize) -> bool {
+    value.len() == expected_len
+        && value
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn validate_p8_identity_binding_pure(
+    binding: &AosIdentityBindingRecord,
+    current_revocation_epoch: u64,
+) -> Result<&AuthTokenReference, UsfError> {
+    const PLANE: &str = "P8/AOS-IDENTITY-BINDING-001";
+
+    if binding.schema_version != AOS_IDENTITY_BINDING_SCHEMA_VERSION {
+        return Err(UsfError::SchemaValidation {
+            detail: format!(
+                "{PLANE}: schema_version '{}' inválido (esperado '{AOS_IDENTITY_BINDING_SCHEMA_VERSION}')",
+                binding.schema_version
+            ),
+        });
+    }
+    if binding.contract_id != AOS_IDENTITY_BINDING_CONTRACT_ID {
+        return Err(UsfError::SchemaValidation {
+            detail: format!(
+                "{PLANE}: contract_id '{}' inválido (esperado '{AOS_IDENTITY_BINDING_CONTRACT_ID}')",
+                binding.contract_id
+            ),
+        });
+    }
+    binding
+        .immutable_contract_refs
+        .validate_fail_closed(PLANE)?;
+    require_non_empty_field(&binding.binding_id, "binding_id", PLANE)?;
+    require_non_empty_field(&binding.canonical_agent_id, "canonical_agent_id", PLANE)?;
+    require_non_empty_field(
+        &binding.key_possession_proof_ref,
+        "key_possession_proof_ref",
+        PLANE,
+    )?;
+    require_non_empty_field(&binding.binding_policy_id, "binding_policy_id", PLANE)?;
+    require_non_empty_field(
+        &binding.binding_policy_version,
+        "binding_policy_version",
+        PLANE,
+    )?;
+    if let Some(ref workload_ref) = binding.workload_attestation_ref {
+        require_non_empty_field(workload_ref, "workload_attestation_ref", PLANE)?;
+    }
+    if let Some(ref device_ref) = binding.device_attestation_ref {
+        require_non_empty_field(device_ref, "device_attestation_ref", PLANE)?;
+    }
+
+    // Invariante UCF-I01: ProtocolIdentity != ArkheAuthority.
+    if binding.grants_arkhe_authority {
+        return Err(UsfError::PolicyDenied {
+            detail: format!(
+                "{PLANE}: grants_arkhe_authority=true rejeitado fail-closed (UCF-I01: ProtocolIdentity != ArkheAuthority)"
+            ),
+        });
+    }
+
+    if matches!(
+        binding.binding_lifecycle_state,
+        IdentityLifecycleState::Revoked | IdentityLifecycleState::Unknown
+    ) && binding.authority_token_ref.is_some()
+    {
+        return Err(UsfError::PolicyDenied {
+            detail: format!(
+                "{PLANE}: authority_token_ref não pode ser não-nulo em estado {:?} (UCF-I01)",
+                binding.binding_lifecycle_state
+            ),
+        });
+    }
+
+    if !binding.is_verified_in_scope() {
+        return Err(UsfError::PolicyDenied {
+            detail: format!(
+                "{PLANE}: binding_lifecycle_state {:?} bloqueado para despacho (exige VERIFIED_IN_SCOPE)",
+                binding.binding_lifecycle_state
+            ),
+        });
+    }
+
+    if let Some(ref scope) = binding.binding_scope {
+        if scope.scope_kind == IdentityBindingScopeKind::Universal {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "{PLANE}: vínculo universal proibido para binding_id '{}' (scope_kind=UNIVERSAL)",
+                    binding.binding_id
+                ),
+            });
+        }
+        if is_universal_or_wildcard_scope(&scope.scope_id) {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "{PLANE}: vínculo universal ou curinga proibido em binding_scope.scope_id '{}'",
+                    scope.scope_id
+                ),
+            });
+        }
+        if scope.allowed_target_resources.is_empty() {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "{PLANE}: binding_scope.allowed_target_resources não pode ser vazio"
+                ),
+            });
+        }
+        for resource in &scope.allowed_target_resources {
+            if is_universal_or_wildcard_scope(resource) {
+                return Err(UsfError::PolicyDenied {
+                    detail: format!(
+                        "{PLANE}: vínculo universal proibido em binding_scope: recurso alvo '{resource}' contém curinga ou escopo global"
+                    ),
+                });
+            }
+        }
+    }
+
+    if binding.binding_revocation_epoch < 1
+        || binding.binding_revocation_epoch < current_revocation_epoch
+    {
+        return Err(UsfError::PolicyDenied {
+            detail: format!(
+                "{PLANE}: binding_revocation_epoch ({}) defasado perante época atual ({current_revocation_epoch})",
+                binding.binding_revocation_epoch
+            ),
+        });
+    }
+
+    let issued_at =
+        parse_utc_timestamp(&binding.issued_at_utc).map_err(|_| UsfError::SchemaValidation {
+            detail: format!("{PLANE}: issued_at_utc inválido"),
+        })?;
+    let expires_at =
+        parse_utc_timestamp(&binding.expires_at_utc).map_err(|_| UsfError::SchemaValidation {
+            detail: format!("{PLANE}: expires_at_utc inválido"),
+        })?;
+    if expires_at <= issued_at {
+        return Err(UsfError::PolicyDenied {
+            detail: format!(
+                "{PLANE}: janela temporal expirada ou invertida (expires_at_utc <= issued_at_utc)"
+            ),
+        });
+    }
+
+    if binding.protocol_identities.is_empty() {
+        return Err(UsfError::SchemaValidation {
+            detail: format!("{PLANE}: protocol_identities não pode ser vazio"),
+        });
+    }
+
+    let mut seen_claims = BTreeSet::new();
+    for claim in &binding.protocol_identities {
+        require_non_empty_field(&claim.identity_value, "identity_value", PLANE)?;
+        require_non_empty_field(&claim.verification_method, "verification_method", PLANE)?;
+        require_non_empty_field(&claim.claim_issuer, "claim_issuer", PLANE)?;
+        require_non_empty_field(&claim.trust_domain, "trust_domain", PLANE)?;
+        if is_universal_or_wildcard_scope(&claim.trust_domain) {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "{PLANE}: trust_domain universal ou curinga '{}' rejeitado fail-closed",
+                    claim.trust_domain
+                ),
+            });
+        }
+        let not_before = parse_utc_timestamp(&claim.validity_not_before_utc).map_err(|_| {
+            UsfError::SchemaValidation {
+                detail: format!("{PLANE}: validity_not_before_utc inválido"),
+            }
+        })?;
+        let not_after = parse_utc_timestamp(&claim.validity_not_after_utc).map_err(|_| {
+            UsfError::SchemaValidation {
+                detail: format!("{PLANE}: validity_not_after_utc inválido"),
+            }
+        })?;
+        if not_after <= not_before {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "{PLANE}: credencial '{}' com janela temporal inválida (not_after <= not_before)",
+                    claim.identity_value
+                ),
+            });
+        }
+        if let Some(ref digest) = claim.artifact_digest {
+            if !is_valid_prefixed_digest(digest) {
+                return Err(UsfError::SchemaValidation {
+                    detail: format!(
+                        "{PLANE}: artifact_digest '{digest}' inválido (esperado sha256:/blake3: + 64 hex)"
+                    ),
+                });
+            }
+        }
+        let canonical_claim = canonicalize_struct(claim)?;
+        if !seen_claims.insert(canonical_claim) {
+            return Err(UsfError::SchemaValidation {
+                detail: format!("{PLANE}: declaração duplicada em protocol_identities"),
+            });
+        }
+    }
+
+    let Some(ref auth_ref) = binding.authority_token_ref else {
+        return Err(UsfError::PolicyDenied {
+            detail: format!(
+                "{PLANE}: despacho bloqueado sem authority_token_ref emitido por AOS-AUTH-001 (UCF-I01)"
+            ),
+        });
+    };
+    if auth_ref.auth_contract_id != AOS_CORE_AUTH_CONTRACT_ID {
+        return Err(UsfError::SchemaValidation {
+            detail: format!(
+                "{PLANE}: authority_token_ref.auth_contract_id '{}' inválido",
+                auth_ref.auth_contract_id
+            ),
+        });
+    }
+    require_non_empty_field(&auth_ref.auth_decision_id, "auth_decision_id", PLANE)?;
+    require_non_empty_field(&auth_ref.auth_capability_id, "auth_capability_id", PLANE)?;
+    if !is_valid_prefixed_digest(&auth_ref.auth_decision_digest) {
+        return Err(UsfError::SchemaValidation {
+            detail: format!(
+                "{PLANE}: authority_token_ref.auth_decision_digest '{}' inválido",
+                auth_ref.auth_decision_digest
+            ),
+        });
+    }
+
+    Ok(auth_ref)
+}
+
+fn validate_p7_hlc_causality_pure(
+    causality: &AosCausalityRecord,
+    observed_physical_ms: u64,
+    last_watermark: Option<(u64, u64)>,
+) -> Result<(), UsfError> {
+    const PLANE: &str = "P7-HLC/AOS-CAUSALITY-001";
+
+    if causality.schema_version != AOS_CAUSALITY_SCHEMA_VERSION {
+        return Err(UsfError::SchemaValidation {
+            detail: format!(
+                "{PLANE}: schema_version '{}' inválido (esperado '{AOS_CAUSALITY_SCHEMA_VERSION}')",
+                causality.schema_version
+            ),
+        });
+    }
+    if causality.contract_id != AOS_CAUSALITY_CONTRACT_ID {
+        return Err(UsfError::SchemaValidation {
+            detail: format!(
+                "{PLANE}: contract_id '{}' inválido (esperado '{AOS_CAUSALITY_CONTRACT_ID}')",
+                causality.contract_id
+            ),
+        });
+    }
+    causality
+        .immutable_contract_refs
+        .validate_fail_closed(PLANE)?;
+    require_non_empty_field(&causality.causality_record_id, "causality_record_id", PLANE)?;
+    require_non_empty_field(&causality.event_ref, "event_ref", PLANE)?;
+    require_non_empty_field(&causality.consistency_domain, "consistency_domain", PLANE)?;
+
+    // Invariante UCF-I13: Trace Correlation != Causal Order.
+    if causality.trace_correlation_implies_causal_order {
+        return Err(UsfError::PolicyDenied {
+            detail: format!(
+                "{PLANE}: trace_correlation_implies_causal_order=true rejeitado fail-closed (UCF-I13)"
+            ),
+        });
+    }
+
+    require_non_empty_field(&causality.hlc.hlc_node_id, "hlc.hlc_node_id", PLANE)?;
+    if causality.hlc.hlc_physical_ms == 0 {
+        return Err(UsfError::SchemaValidation {
+            detail: format!("{PLANE}: hlc.hlc_physical_ms deve ser >= 1"),
+        });
+    }
+    if causality.hlc.max_physical_drift_ms == 0 {
+        return Err(UsfError::SchemaValidation {
+            detail: format!("{PLANE}: hlc.max_physical_drift_ms deve ser >= 1"),
+        });
+    }
+    let physical_drift_ms = causality.hlc.hlc_physical_ms.abs_diff(observed_physical_ms);
+    if physical_drift_ms > causality.hlc.max_physical_drift_ms {
+        return Err(UsfError::PolicyDenied {
+            detail: format!(
+                "{PLANE}: deriva física do HLC ({physical_drift_ms}ms) excede max_physical_drift_ms ({}ms)",
+                causality.hlc.max_physical_drift_ms
+            ),
+        });
+    }
+
+    let current_hlc = (
+        causality.hlc.hlc_physical_ms,
+        causality.hlc.hlc_logical_counter,
+    );
+    if let Some(prev_hlc) = last_watermark {
+        if current_hlc <= prev_hlc {
+            return Err(UsfError::NonMonotonicSequence {
+                stream_id: format!(
+                    "{}:{}",
+                    causality.consistency_domain, causality.hlc.hlc_node_id
+                ),
+                last_sequence: Some(prev_hlc.1),
+                received_sequence: current_hlc.1,
+                detail: format!(
+                    "{PLANE}: regressão ou duplicidade de HLC rejeitada fail-closed (recebido {:?} <= anterior {:?})",
+                    current_hlc, prev_hlc
+                ),
+            });
+        }
+    }
+
+    require_non_empty_field(
+        &causality.causal_frontier_ref.frontier_id,
+        "causal_frontier_ref.frontier_id",
+        PLANE,
+    )?;
+    if causality.causal_frontier_ref.replica_count == 0 {
+        return Err(UsfError::SchemaValidation {
+            detail: format!("{PLANE}: causal_frontier_ref.replica_count deve ser >= 1"),
+        });
+    }
+    if !is_valid_prefixed_digest(&causality.causal_frontier_ref.frontier_digest) {
+        return Err(UsfError::SchemaValidation {
+            detail: format!(
+                "{PLANE}: causal_frontier_ref.frontier_digest '{}' inválido",
+                causality.causal_frontier_ref.frontier_digest
+            ),
+        });
+    }
+
+    if causality.causal_parent_event_ids.is_empty() {
+        return Err(UsfError::SchemaValidation {
+            detail: format!(
+                "{PLANE}: causal_parent_event_ids vazio rejeitado fail-closed para '{}'",
+                causality.causality_record_id
+            ),
+        });
+    }
+    let mut seen_parents = BTreeSet::new();
+    for parent in &causality.causal_parent_event_ids {
+        require_non_empty_field(parent, "causal_parent_event_ids[]", PLANE)?;
+        let trimmed = parent.trim();
+        if trimmed == causality.event_ref {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "{PLANE}: autorreferência causal proibida em causal_parent_event_ids ('{}')",
+                    causality.event_ref
+                ),
+            });
+        }
+        if !seen_parents.insert(trimmed) {
+            return Err(UsfError::SchemaValidation {
+                detail: format!("{PLANE}: pai causal duplicado '{trimmed}'"),
+            });
+        }
+    }
+
+    require_non_empty_field(
+        &causality.trace_correlation.correlation_id,
+        "trace_correlation.correlation_id",
+        PLANE,
+    )?;
+    if !is_valid_lower_hex_len(&causality.trace_correlation.trace_id, 32) {
+        return Err(UsfError::SchemaValidation {
+            detail: format!(
+                "{PLANE}: trace_correlation.trace_id '{}' inválido (esperado 32 hex minúsculo)",
+                causality.trace_correlation.trace_id
+            ),
+        });
+    }
+    if !is_valid_lower_hex_len(&causality.trace_correlation.span_id, 16) {
+        return Err(UsfError::SchemaValidation {
+            detail: format!(
+                "{PLANE}: trace_correlation.span_id '{}' inválido (esperado 16 hex minúsculo)",
+                causality.trace_correlation.span_id
+            ),
+        });
+    }
+
+    if let Some(ref wall_time) = causality.observed_wall_time_utc {
+        parse_utc_timestamp(wall_time).map_err(|_| UsfError::SchemaValidation {
+            detail: format!("{PLANE}: observed_wall_time_utc inválido"),
+        })?;
+    }
+
+    Ok(())
+}
+
+fn validate_p6_intent_and_outbox_pure(
+    intent: &AosIntentRecord,
+    existing_intent_for_k_idem: Option<&str>,
+    min_generation_epoch: u64,
+) -> Result<(), UsfError> {
+    const PLANE: &str = "P6/AOS-INTENT-001";
+
+    if intent.schema_version != AOS_INTENT_SCHEMA_VERSION {
+        return Err(UsfError::SchemaValidation {
+            detail: format!(
+                "{PLANE}: schema_version '{}' inválido (esperado '{AOS_INTENT_SCHEMA_VERSION}')",
+                intent.schema_version
+            ),
+        });
+    }
+    if intent.contract_id != AOS_INTENT_CONTRACT_ID {
+        return Err(UsfError::SchemaValidation {
+            detail: format!(
+                "{PLANE}: contract_id '{}' inválido (esperado '{AOS_INTENT_CONTRACT_ID}')",
+                intent.contract_id
+            ),
+        });
+    }
+    intent.immutable_contract_refs.validate_fail_closed(PLANE)?;
+    require_non_empty_field(&intent.intent_id, "intent_id", PLANE)?;
+    require_non_empty_field(&intent.lineage_id, "lineage_id", PLANE)?;
+    require_non_empty_field(&intent.destination_id, "destination_id", PLANE)?;
+    require_non_empty_field(&intent.identity_binding_ref, "identity_binding_ref", PLANE)?;
+    require_non_empty_field(&intent.causality_record_ref, "causality_record_ref", PLANE)?;
+    require_non_empty_field(&intent.auth_decision_ref, "auth_decision_ref", PLANE)?;
+    require_non_empty_field(
+        &intent.effect_ledger_ref.effect_intent_ref,
+        "effect_ledger_ref.effect_intent_ref",
+        PLANE,
+    )?;
+
+    if intent.redefines_effect_states {
+        return Err(UsfError::PolicyDenied {
+            detail: format!(
+                "{PLANE}: redefines_effect_states=true rejeitado fail-closed (AOS-INTENT-001 não redefine AOS-EFFECT-001)"
+            ),
+        });
+    }
+
+    if intent.effect_ledger_ref.effect_contract_id != AOS_CORE_EFFECT_CONTRACT_ID {
+        return Err(UsfError::SchemaValidation {
+            detail: format!(
+                "{PLANE}: effect_ledger_ref.effect_contract_id '{}' inválido",
+                intent.effect_ledger_ref.effect_contract_id
+            ),
+        });
+    }
+
+    // Validação determinística de K_idem (`UCF-M17`).
+    if intent.k_idem.domain_separator != AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR {
+        return Err(UsfError::SchemaValidation {
+            detail: format!(
+                "{PLANE}: k_idem.domain_separator '{}' inválido (esperado '{AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR}')",
+                intent.k_idem.domain_separator
+            ),
+        });
+    }
+    require_non_empty_field(
+        &intent.k_idem.target_resource_id,
+        "k_idem.target_resource_id",
+        PLANE,
+    )?;
+    require_non_empty_field(
+        &intent.k_idem.target_action_id,
+        "k_idem.target_action_id",
+        PLANE,
+    )?;
+    if intent.k_idem.intent_id != intent.intent_id
+        || intent.k_idem.lineage_id != intent.lineage_id
+        || intent.k_idem.destination_id != intent.destination_id
+    {
+        return Err(UsfError::SchemaValidation {
+            detail: format!(
+                "{PLANE}: divergência entre campos de topo e k_idem (intent_id/lineage_id/destination_id)"
+            ),
+        });
+    }
+    if !is_valid_sha256_digest(&intent.k_idem.k_idem_digest) {
+        return Err(UsfError::SchemaValidation {
+            detail: format!(
+                "{PLANE}: k_idem.k_idem_digest '{}' não segue formato sha256:<64 hex>",
+                intent.k_idem.k_idem_digest
+            ),
+        });
+    }
+    let expected_k_idem = compute_aos_intent_k_idem(
+        &intent.k_idem.intent_id,
+        &intent.k_idem.lineage_id,
+        &intent.k_idem.target_resource_id,
+        &intent.k_idem.target_action_id,
+        &intent.k_idem.destination_id,
+    )?;
+    if intent.k_idem.k_idem_digest != expected_k_idem {
+        return Err(UsfError::PolicyDenied {
+            detail: format!(
+                "{PLANE}: k_idem_digest divergente (recebido '{}', esperado '{expected_k_idem}')",
+                intent.k_idem.k_idem_digest
+            ),
+        });
+    }
+
+    if let Some(prev_intent_id) = existing_intent_for_k_idem {
+        if prev_intent_id != intent.intent_id {
+            return Err(UsfError::IdempotencyConflict {
+                key: intent.k_idem.k_idem_digest.clone(),
+                expected_digest: prev_intent_id.to_string(),
+                actual_digest: intent.intent_id.clone(),
+            });
+        }
+    }
+
+    // Validação de generation fencing monotônico (`P6` / `T-31`).
+    require_non_empty_field(
+        &intent.fencing_guard.fencing_token_id,
+        "fencing_guard.fencing_token_id",
+        PLANE,
+    )?;
+    require_non_empty_field(
+        &intent.fencing_guard.fencing_scope_resource_id,
+        "fencing_guard.fencing_scope_resource_id",
+        PLANE,
+    )?;
+    if intent.fencing_guard.fencing_scope_resource_id != intent.k_idem.target_resource_id {
+        return Err(UsfError::PolicyDenied {
+            detail: format!(
+                "{PLANE}: fencing_guard.fencing_scope_resource_id ('{}') diverge de k_idem.target_resource_id ('{}')",
+                intent.fencing_guard.fencing_scope_resource_id, intent.k_idem.target_resource_id
+            ),
+        });
+    }
+    if intent.fencing_guard.allow_stale_generation {
+        return Err(UsfError::PolicyDenied {
+            detail: format!(
+                "{PLANE}: fencing_guard.allow_stale_generation=true rejeitado fail-closed"
+            ),
+        });
+    }
+    if intent.fencing_guard.generation_epoch == 0 {
+        return Err(UsfError::SchemaValidation {
+            detail: format!("{PLANE}: fencing_guard.generation_epoch deve ser >= 1"),
+        });
+    }
+    if intent.fencing_guard.generation_epoch < min_generation_epoch {
+        return Err(UsfError::PolicyDenied {
+            detail: format!(
+                "{PLANE}: generation fencing violado para '{}': geração obsoleta ({} < {min_generation_epoch})",
+                intent.intent_id, intent.fencing_guard.generation_epoch
+            ),
+        });
+    }
+
+    // Validação do Transactional Outbox com fsync obrigatório antes do handoff.
+    require_non_empty_field(
+        &intent.outbox_record.outbox_id,
+        "outbox_record.outbox_id",
+        PLANE,
+    )?;
+    require_non_empty_field(
+        &intent.outbox_record.local_tx_id,
+        "outbox_record.local_tx_id",
+        PLANE,
+    )?;
+    parse_utc_timestamp(&intent.outbox_record.committed_at_utc).map_err(|_| {
+        UsfError::SchemaValidation {
+            detail: format!("{PLANE}: outbox_record.committed_at_utc inválido"),
+        }
+    })?;
+    if !intent.outbox_record.atomic_with_local_state {
+        return Err(UsfError::PolicyDenied {
+            detail: format!(
+                "{PLANE}: outbox_record.atomic_with_local_state=false rejeitado fail-closed"
+            ),
+        });
+    }
+    match intent.outbox_record.outbox_status {
+        OutboxStatus::CommittedToOutbox | OutboxStatus::HandoffReady => {
+            if !intent.outbox_record.durable_fsync_confirmed {
+                return Err(UsfError::PolicyDenied {
+                    detail: format!(
+                        "{PLANE}: outbox em {:?} exige durable_fsync_confirmed=true antes do despacho",
+                        intent.outbox_record.outbox_status
+                    ),
+                });
+            }
+        }
+        OutboxStatus::PendingLocalTx | OutboxStatus::CancelledBeforeHandoff => {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "{PLANE}: outbox em {:?} não está pronto para despacho externo",
+                    intent.outbox_record.outbox_status
+                ),
+            });
+        }
+    }
+
+    Ok(())
+}
+
+impl AgiProtocolVerifier for ExecutionBroker {
+    fn verify_p8_identity_binding(
+        &self,
+        binding: &AosIdentityBindingRecord,
+    ) -> Result<(), UsfError> {
+        let current_epoch = self.current_revocation_epoch()?;
+        validate_p8_identity_binding_pure(binding, current_epoch)?;
+        Ok(())
+    }
+
+    fn verify_p7_hlc_causality(
+        &self,
+        causality: &AosCausalityRecord,
+        observed_physical_ms: u64,
+    ) -> Result<(), UsfError> {
+        let mut state = self
+            .auth_state
+            .lock()
+            .map_err(|_| UsfError::ExecutionFailed {
+                detail: "estado de autorização AOS-AUTH-001 corrompido (lock poisoned)".to_string(),
+            })?;
+        let key = (
+            causality.consistency_domain.clone(),
+            causality.hlc.hlc_node_id.clone(),
+        );
+        let prev = state.hlc_watermarks.get(&key).copied();
+        validate_p7_hlc_causality_pure(causality, observed_physical_ms, prev)?;
+        state.hlc_watermarks.insert(
+            key,
+            (
+                causality.hlc.hlc_physical_ms,
+                causality.hlc.hlc_logical_counter,
+            ),
+        );
+        Ok(())
+    }
+
+    fn verify_p6_intent_and_outbox(&self, intent: &AosIntentRecord) -> Result<(), UsfError> {
+        let mut state = self
+            .auth_state
+            .lock()
+            .map_err(|_| UsfError::ExecutionFailed {
+                detail: "estado de autorização AOS-AUTH-001 corrompido (lock poisoned)".to_string(),
+            })?;
+        let existing = state
+            .intent_k_idem_registry
+            .get(&intent.k_idem.k_idem_digest)
+            .map(String::as_str);
+        let min_generation = state
+            .fencing_generation_by_resource
+            .get(&intent.k_idem.target_resource_id)
+            .copied()
+            .unwrap_or(1);
+        validate_p6_intent_and_outbox_pure(intent, existing, min_generation)?;
+        state
+            .intent_k_idem_registry
+            .entry(intent.k_idem.k_idem_digest.clone())
+            .or_insert_with(|| intent.intent_id.clone());
+        let next_gen = min_generation.max(intent.generation_epoch());
+        state
+            .fencing_generation_by_resource
+            .insert(intent.k_idem.target_resource_id.clone(), next_gen);
+        Ok(())
+    }
+
+    fn verify_agi_protocol_envelope(
+        &self,
+        binding: &AosIdentityBindingRecord,
+        causality: &AosCausalityRecord,
+        intent: &AosIntentRecord,
+        observed_physical_ms: u64,
+        freeze_gate: &str,
+    ) -> Result<VerifiedAgiProtocolEnvelope, UsfError> {
+        // 0. Trava normativa: FREEZE = NOT_AUTHORIZED.
+        if freeze_gate != USF_FREEZE_GATE_CODE {
+            return Err(UsfError::EpistemicViolation {
+                detail: format!(
+                    "violação da trava normativa: FREEZE deve permanecer '{USF_FREEZE_GATE_CODE}' (recebido '{freeze_gate}')"
+                ),
+            });
+        }
+
+        let mut state = self
+            .auth_state
+            .lock()
+            .map_err(|_| UsfError::ExecutionFailed {
+                detail: "estado de autorização AOS-AUTH-001 corrompido (lock poisoned)".to_string(),
+            })?;
+
+        // 1. P8 (AOS-IDENTITY-BINDING-001)
+        let auth_ref = validate_p8_identity_binding_pure(binding, state.revocation_epoch)?;
+        let Some(ref scope) = binding.binding_scope else {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "P8/AOS-IDENTITY-BINDING-001: binding_scope ausente para binding_id '{}' (escopo fechado obrigatório)",
+                    binding.binding_id
+                ),
+            });
+        };
+        if !scope
+            .allowed_target_resources
+            .iter()
+            .any(|res| res == &intent.k_idem.target_resource_id)
+        {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "P8/AOS-IDENTITY-BINDING-001: binding '{}' fora do escopo autorizado para target_resource '{}'",
+                    binding.binding_id, intent.k_idem.target_resource_id
+                ),
+            });
+        }
+
+        // 2. P7-HLC (AOS-CAUSALITY-001)
+        let hlc_key = (
+            causality.consistency_domain.clone(),
+            causality.hlc.hlc_node_id.clone(),
+        );
+        let prev_hlc = state.hlc_watermarks.get(&hlc_key).copied();
+        validate_p7_hlc_causality_pure(causality, observed_physical_ms, prev_hlc)?;
+
+        // 3. P6 (AOS-INTENT-001 com generation fencing)
+        let existing_intent = state
+            .intent_k_idem_registry
+            .get(&intent.k_idem.k_idem_digest)
+            .map(String::as_str);
+        let min_generation = state
+            .fencing_generation_by_resource
+            .get(&intent.k_idem.target_resource_id)
+            .copied()
+            .unwrap_or(1);
+        validate_p6_intent_and_outbox_pure(intent, existing_intent, min_generation)?;
+
+        // 4. Vinculação cruzada P8 <-> P7-HLC <-> P6 (tudo-ou-nada antes de mutar estado).
+        if intent.identity_binding_ref != binding.binding_id {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "P6/P8: intent.identity_binding_ref ('{}') diverge de binding.binding_id ('{}')",
+                    intent.identity_binding_ref, binding.binding_id
+                ),
+            });
+        }
+        if intent.causality_record_ref != causality.causality_record_id {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "P6/P7-HLC: intent.causality_record_ref ('{}') diverge de causality.causality_record_id ('{}')",
+                    intent.causality_record_ref, causality.causality_record_id
+                ),
+            });
+        }
+        if intent.auth_decision_ref != auth_ref.auth_decision_id {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "P6/P8: intent.auth_decision_ref ('{}') diverge de authority_token_ref.auth_decision_id ('{}')",
+                    intent.auth_decision_ref, auth_ref.auth_decision_id
+                ),
+            });
+        }
+
+        // 5. Commit atômico do watermark HLC, piso de generation fencing e registro K_idem.
+        state.hlc_watermarks.insert(
+            hlc_key,
+            (
+                causality.hlc.hlc_physical_ms,
+                causality.hlc.hlc_logical_counter,
+            ),
+        );
+        let next_gen = min_generation.max(intent.generation_epoch());
+        state
+            .fencing_generation_by_resource
+            .insert(intent.k_idem.target_resource_id.clone(), next_gen);
+        state
+            .intent_k_idem_registry
+            .entry(intent.k_idem.k_idem_digest.clone())
+            .or_insert_with(|| intent.intent_id.clone());
+
+        Ok(VerifiedAgiProtocolEnvelope {
+            binding_id: binding.binding_id.clone(),
+            canonical_agent_id: binding.canonical_agent_id.clone(),
+            auth_decision_id: auth_ref.auth_decision_id.clone(),
+            causality_record_id: causality.causality_record_id.clone(),
+            consistency_domain: causality.consistency_domain.clone(),
+            hlc_physical_ms: causality.hlc.hlc_physical_ms,
+            hlc_logical_counter: causality.hlc.hlc_logical_counter,
+            intent_id: intent.intent_id.clone(),
+            generation_epoch: intent.generation_epoch(),
+            k_idem_digest: intent.k_idem.k_idem_digest.clone(),
+            outbox_id: intent.outbox_record.outbox_id.clone(),
+            effect_intent_ref: intent.effect_ledger_ref.effect_intent_ref.clone(),
+            freeze_gate: freeze_gate.to_string(),
+        })
+    }
+}
+
+impl ExecutionBroker {
+    /// Pré-validação somente leitura da cadeia `P8 -> P7-HLC -> P6 + FREEZE = NOT_AUTHORIZED`
+    /// antes da linearização `AUTHORIZED -> INTENT_DURABLE`, garantindo que falhas de protocolo
+    /// não consumam cota de capacidade e falhas de autorização não poluam watermarks HLC/fencing.
+    fn validate_agi_protocol_envelope_readonly(
+        &self,
+        binding: &AosIdentityBindingRecord,
+        causality: &AosCausalityRecord,
+        intent: &AosIntentRecord,
+        observed_physical_ms: u64,
+        freeze_gate: &str,
+    ) -> Result<(), UsfError> {
+        if freeze_gate != USF_FREEZE_GATE_CODE {
+            return Err(UsfError::EpistemicViolation {
+                detail: format!(
+                    "violação da trava normativa: FREEZE deve permanecer '{USF_FREEZE_GATE_CODE}' (recebido '{freeze_gate}')"
+                ),
+            });
+        }
+
+        let state = self
+            .auth_state
+            .lock()
+            .map_err(|_| UsfError::ExecutionFailed {
+                detail: "estado de autorização AOS-AUTH-001 corrompido (lock poisoned)".to_string(),
+            })?;
+
+        let auth_ref = validate_p8_identity_binding_pure(binding, state.revocation_epoch)?;
+        let Some(ref scope) = binding.binding_scope else {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "P8/AOS-IDENTITY-BINDING-001: binding_scope ausente para binding_id '{}' (escopo fechado obrigatório)",
+                    binding.binding_id
+                ),
+            });
+        };
+        if !scope
+            .allowed_target_resources
+            .iter()
+            .any(|res| res == &intent.k_idem.target_resource_id)
+        {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "P8/AOS-IDENTITY-BINDING-001: binding '{}' fora do escopo autorizado para target_resource '{}'",
+                    binding.binding_id, intent.k_idem.target_resource_id
+                ),
+            });
+        }
+
+        let hlc_key = (
+            causality.consistency_domain.clone(),
+            causality.hlc.hlc_node_id.clone(),
+        );
+        let prev_hlc = state.hlc_watermarks.get(&hlc_key).copied();
+        validate_p7_hlc_causality_pure(causality, observed_physical_ms, prev_hlc)?;
+
+        let existing_intent = state
+            .intent_k_idem_registry
+            .get(&intent.k_idem.k_idem_digest)
+            .map(String::as_str);
+        let min_generation = state
+            .fencing_generation_by_resource
+            .get(&intent.k_idem.target_resource_id)
+            .copied()
+            .unwrap_or(1);
+        validate_p6_intent_and_outbox_pure(intent, existing_intent, min_generation)?;
+
+        if intent.identity_binding_ref != binding.binding_id {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "P6/P8: intent.identity_binding_ref ('{}') diverge de binding.binding_id ('{}')",
+                    intent.identity_binding_ref, binding.binding_id
+                ),
+            });
+        }
+        if intent.causality_record_ref != causality.causality_record_id {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "P6/P7-HLC: intent.causality_record_ref ('{}') diverge de causality.causality_record_id ('{}')",
+                    intent.causality_record_ref, causality.causality_record_id
+                ),
+            });
+        }
+        if intent.auth_decision_ref != auth_ref.auth_decision_id {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "P6/P8: intent.auth_decision_ref ('{}') diverge de authority_token_ref.auth_decision_id ('{}')",
+                    intent.auth_decision_ref, auth_ref.auth_decision_id
+                ),
+            });
+        }
+        Ok(())
     }
 }
 

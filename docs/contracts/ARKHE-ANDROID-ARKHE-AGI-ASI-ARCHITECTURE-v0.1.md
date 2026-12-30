@@ -318,7 +318,7 @@ A verificação técnica futura (atualmente `AIDL_COMPILATION_NOT_RUN` e `HOMOLO
 
 ## 8. Os 16 Domínios de Homologação (`AND-HD-01..AND-HD-16`)
 
-A homologação é **estritamente individual por dispositivo, variante e versão de firmware** — aprovação em um dispositivo ou build nunca se transfere automaticamente para outro (`HOMOLOGATION_NOT_ESTABLISHED` nesta fase):
+A homologação é **estritamente individual por dispositivo, variante e versão de firmware** — aprovação em um dispositivo ou build nunca se transfere automaticamente para outro (`HOMOLOGATION_NOT_ESTABLISHED` nesta fase). O mapeamento bidirecional completo entre `AND-HD-01..AND-HD-16` e os 16 domínios operacionais `DOM-01..DOM-16` de `ARKHE-ANDROID17-HOMOLOGATION-AND-DEVICE-QUALIFICATION-v0.1.md` é mantido em **`docs/contracts/android17-id-registry-and-reconciliation-v0.1.json`**:
 
 | ID | Domínio de Homologação | Escopo Normativo de Evidência |
 | --- | --- | --- |
@@ -385,7 +385,7 @@ Todas as 15 ADRs abaixo registram decisões estruturais da especificação `v0.1
 
 ## 11. Dependências e Bloqueios (`AND-B01..AND-B16`)
 
-Os **16 bloqueios abaixo permanecem abertos (`OPEN_BLOCKER`)** e impedem qualquer transição prematura para implementação, compilação, seleção de hardware, homologação ou congelamento. O próximo gate obrigatório imediato é **`ARKHE-ANDROID17-ARCHITECTURE-TRACEABILITY-MATRIX-v0.1`**:
+Os **16 bloqueios abaixo permanecem abertos (`OPEN_BLOCKER`)** e impedem qualquer transição prematura para implementação, compilação, seleção de hardware, homologação ou congelamento. O próximo gate obrigatório imediato é **`ARKHE-ANDROID17-ARCHITECTURE-TRACEABILITY-MATRIX-v0.1`**. A reconciliação cruzada desta tabela mestra `AND-B01..AND-B16` com os reúsos especializados de `AND-B04..B07`/`AND-B15..B16` nos contratos derivados é mantida em **`docs/contracts/android17-id-registry-and-reconciliation-v0.1.json`**:
 
 | ID | Bloqueio / Dependência | Gate / Condição de Desbloqueio | Status |
 | --- | --- | --- | --- |

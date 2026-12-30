@@ -1,0 +1,560 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-RD-SUPPLY-CHAIN-BOUNDARY-v0.1.schema.json",
+  "title": "ARKHE-HARDWARE-RD-SUPPLY-CHAIN-BOUNDARY-v0.1 — Contrato de Fronteira de P&D de Hardware e Cadeia de Suprimentos",
+  "description": "Especificação normativa fechada (JSON Schema Draft 2020-12) que formaliza a fronteira somente leitura entre o domínio de P&D de hardware e cadeia de suprimentos e o contrato de nível de SO AOS-HW-001.schema.json (perfil AOS-HW-REF-001 sobre ARKHE-OS / LINUX-KERNEL-SUBSTRATE). Vincula os invariantes fechados HW-I01..I12, a escada de homologação H0–H6, as travas fail-closed de inventário da Fase 0 (proibindo autorização silenciosa de implementação, congelamento, aquisição ou tapeout em PHASE_0_INVENTORY), exige authority_eligible: false e compõe em modo somente leitura com AOS-HW-001.schema.json e AOS-PROVENANCE-001.schema.json.",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-HARDWARE-RD-SUPPLY-CHAIN-BOUNDARY-v0.1",
+    "version": "0.1.0-draft",
+    "domain": "hardware-rd-supply-chain",
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
+    "freeze_lock": "FREEZE_NOT_AUTHORIZED",
+    "phase_0_inventory_lock": "PHASE_0_INVENTORY_LOCKED",
+    "invariants": [
+      "HW-I01",
+      "HW-I02",
+      "HW-I03",
+      "HW-I04",
+      "HW-I05",
+      "HW-I06",
+      "HW-I07",
+      "HW-I08",
+      "HW-I09",
+      "HW-I10",
+      "HW-I11",
+      "HW-I12"
+    ],
+    "homologation_gates": [
+      "H0",
+      "H1",
+      "H2",
+      "H3",
+      "H4",
+      "H5",
+      "H6"
+    ],
+    "aos_hw_001_readonly_boundary": {
+      "target_contract_id": "AOS-HW-001",
+      "target_schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-HW-001.schema.json",
+      "target_schema_path": "docs/contracts/AOS-HW-001.schema.json",
+      "reference_hardware_profile": "AOS-HW-REF-001",
+      "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+      "access_mode": "READ_ONLY",
+      "redefines_os_hardware_contract": false,
+      "os_layer_scope": "AOS-HW-001 cobre exclusivamente descoberta e conformidade de hardware em nível de SO (AOS-HW-REF-001); este contrato formaliza apenas a fronteira de P&D de hardware e cadeia de suprimentos sem redefinir nem sobrescrever AOS-HW-001."
+    },
+    "format_policy": {
+      "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+      "draft_2020_12_annotation_trap_mitigated": true
+    },
+    "immutable_contract_refs": {
+      "hw": "https://arkhe.computer/schemas/aos/v1/AOS-HW-001.schema.json",
+      "provenance": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "record_id",
+    "epistemic_status",
+    "authority_eligible",
+    "homologation_gate",
+    "invariants_bound",
+    "phase_0_locks",
+    "aos_hw_001_boundary",
+    "supply_chain_scope",
+    "provenance",
+    "recorded_at_utc",
+    "immutable_contract_refs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "arkhe.hardware_rd.supply_chain_boundary.v0.1",
+      "description": "Versão fechada do contrato de fronteira de P&D de hardware e cadeia de suprimentos."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-HARDWARE-RD-SUPPLY-CHAIN-BOUNDARY-v0.1",
+      "description": "Identificador normativo imutável do contrato."
+    },
+    "record_id": {
+      "$ref": "#/$defs/Identifier",
+      "description": "Identificador único e imutável deste registro de fronteira de P&D de hardware e cadeia de suprimentos."
+    },
+    "epistemic_status": {
+      "type": "string",
+      "enum": [
+        "SPECIFIED_DRAFT",
+        "IMPLEMENTED",
+        "TESTED",
+        "VERIFIED_IN_SCOPE",
+        "BLOCKED"
+      ],
+      "description": "Estado epistêmico explícito do registro; em PHASE_0_INVENTORY permanece restrito a SPECIFIED_DRAFT ou BLOCKED."
+    },
+    "authority_eligible": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante normativo: registros de fronteira de P&D de hardware e cadeia de suprimentos nunca concedem autoridade de execução ou governança."
+    },
+    "homologation_gate": {
+      "type": "string",
+      "enum": [
+        "H0",
+        "H1",
+        "H2",
+        "H3",
+        "H4",
+        "H5",
+        "H6"
+      ],
+      "description": "Portão fechado na escada de homologação de hardware H0–H6; em PHASE_0_INVENTORY deve permanecer travado em H0."
+    },
+    "invariants_bound": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 12,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "HW-I01",
+          "HW-I02",
+          "HW-I03",
+          "HW-I04",
+          "HW-I05",
+          "HW-I06",
+          "HW-I07",
+          "HW-I08",
+          "HW-I09",
+          "HW-I10",
+          "HW-I11",
+          "HW-I12"
+        ]
+      },
+      "description": "Conjunto fechado de invariantes HW-I01..I12 vinculados ao registro sem duplicatas."
+    },
+    "phase_0_locks": {
+      "$ref": "#/$defs/Phase0InventoryLocks",
+      "description": "Travas normativas de inventário da Fase 0 que bloqueiam implementação, congelamento, aquisição de hardware e tapeout enquanto o domínio permanece em PHASE_0_INVENTORY."
+    },
+    "aos_hw_001_boundary": {
+      "$ref": "#/$defs/AosHw001ReadonlyBoundary",
+      "description": "Fronteira somente leitura com docs/contracts/AOS-HW-001.schema.json (AOS-HW-REF-001), garantindo não redefinição do contrato de hardware em nível de SO."
+    },
+    "supply_chain_scope": {
+      "$ref": "#/$defs/SupplyChainScope",
+      "description": "Escopo e controles verificáveis de cadeia de suprimentos de hardware sem promoção silenciosa em Fase 0."
+    },
+    "provenance": {
+      "$ref": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+      "description": "Composição somente leitura com AOS-PROVENANCE-001.schema.json para encadeamento, integridade e confiança sem autoverificação."
+    },
+    "recorded_at_utc": {
+      "$ref": "#/$defs/UtcTimestamp",
+      "description": "Instante UTC em formato RFC 3339 estrito do registro de fronteira."
+    },
+    "immutable_contract_refs": {
+      "$ref": "#/$defs/ImmutableContractRefs",
+      "description": "Referências imutáveis por $id aos contratos centrais do Arkhe-OS, incluindo AOS-HW-001 e AOS-PROVENANCE-001."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "phase_0_locks": {
+            "properties": {
+              "phase": {
+                "const": "PHASE_0_INVENTORY"
+              }
+            },
+            "required": [
+              "phase"
+            ]
+          }
+        },
+        "required": [
+          "phase_0_locks"
+        ]
+      },
+      "then": {
+        "properties": {
+          "epistemic_status": {
+            "enum": [
+              "SPECIFIED_DRAFT",
+              "BLOCKED"
+            ]
+          },
+          "homologation_gate": {
+            "const": "H0"
+          },
+          "phase_0_locks": {
+            "properties": {
+              "implementation_authorized": {
+                "const": false
+              },
+              "freeze_authorized": {
+                "const": false
+              },
+              "hardware_procurement_authorized": {
+                "const": false
+              },
+              "manufacturing_tapeout_authorized": {
+                "const": false
+              }
+            }
+          },
+          "supply_chain_scope": {
+            "properties": {
+              "stage": {
+                "const": "RD_LITERATURE_AND_INVENTORY"
+              },
+              "supplier_attestation_verified": {
+                "const": false
+              },
+              "origin_traceability_verified": {
+                "const": false
+              },
+              "counterfeit_screening_passed": {
+                "const": false
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "epistemic_status": {
+            "const": "SPECIFIED_DRAFT"
+          }
+        },
+        "required": [
+          "epistemic_status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "phase_0_locks": {
+            "properties": {
+              "implementation_authorized": {
+                "const": false
+              },
+              "freeze_authorized": {
+                "const": false
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "aos_hw_001_boundary": {
+            "properties": {
+              "os_inventory_snapshot": {
+                "properties": {
+                  "compliance_status": {
+                    "const": "BOOT_BLOCKED"
+                  }
+                },
+                "required": [
+                  "compliance_status"
+                ]
+              }
+            },
+            "required": [
+              "os_inventory_snapshot"
+            ]
+          }
+        },
+        "required": [
+          "aos_hw_001_boundary"
+        ]
+      },
+      "then": {
+        "properties": {
+          "epistemic_status": {
+            "const": "BLOCKED"
+          },
+          "homologation_gate": {
+            "const": "H0"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "homologation_gate": {
+            "enum": [
+              "H4",
+              "H5",
+              "H6"
+            ]
+          }
+        },
+        "required": [
+          "homologation_gate"
+        ]
+      },
+      "then": {
+        "properties": {
+          "phase_0_locks": {
+            "properties": {
+              "legacy_artifacts_demarcated": {
+                "const": true
+              }
+            }
+          },
+          "aos_hw_001_boundary": {
+            "properties": {
+              "os_inventory_snapshot": {
+                "properties": {
+                  "compliance_status": {
+                    "const": "CONFORMANT"
+                  }
+                }
+              }
+            }
+          },
+          "supply_chain_scope": {
+            "properties": {
+              "supplier_attestation_verified": {
+                "const": true
+              },
+              "origin_traceability_verified": {
+                "const": true
+              },
+              "counterfeit_screening_passed": {
+                "const": true
+              },
+              "export_control_reviewed": {
+                "const": true
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "Identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:/-]+$"
+    },
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": ".*\\S.*"
+    },
+    "UtcTimestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$"
+    },
+    "PrefixedDigest": {
+      "type": "string",
+      "pattern": "^(sha256|blake3):[0-9a-f]{64}$"
+    },
+    "Phase0InventoryLocks": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Travas normativas de Fase 0 que impedem promoção prematura de inventário de P&D para implementação, congelamento, aquisição ou fabricação.",
+      "required": [
+        "phase",
+        "implementation_authorized",
+        "freeze_authorized",
+        "hardware_procurement_authorized",
+        "manufacturing_tapeout_authorized",
+        "legacy_artifacts_demarcated",
+        "lock_reason"
+      ],
+      "properties": {
+        "phase": {
+          "type": "string",
+          "enum": [
+            "PHASE_0_INVENTORY",
+            "PHASE_1_BENCH_VALIDATION",
+            "PHASE_2_PILOT_SUPPLY_CHAIN",
+            "PHASE_3_QUALIFIED_PRODUCTION"
+          ],
+          "description": "Fase operacional do programa de P&D de hardware e cadeia de suprimentos."
+        },
+        "implementation_authorized": {
+          "type": "boolean",
+          "description": "Indica autorização formal de implementação; obrigatoriamente false em PHASE_0_INVENTORY e SPECIFIED_DRAFT."
+        },
+        "freeze_authorized": {
+          "type": "boolean",
+          "description": "Indica autorização formal de congelamento de contrato/especificação; obrigatoriamente false em PHASE_0_INVENTORY e SPECIFIED_DRAFT."
+        },
+        "hardware_procurement_authorized": {
+          "type": "boolean",
+          "description": "Indica autorização formal para aquisição de lotes de hardware; obrigatoriamente false em PHASE_0_INVENTORY."
+        },
+        "manufacturing_tapeout_authorized": {
+          "type": "boolean",
+          "description": "Indica autorização formal para tapeout ou fabricação em série; obrigatoriamente false em PHASE_0_INVENTORY."
+        },
+        "legacy_artifacts_demarcated": {
+          "type": "boolean",
+          "description": "Indica se artefatos legados externos (ex.: documentos estratégicos sem vínculo HW-I01..I12/H0–H6 ou testes com imports órfãos) foram explicitamente demarcados; obrigatório true a partir de H4."
+        },
+        "lock_reason": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Justificativa explícita e auditável do estado atual das travas de Fase 0."
+        }
+      }
+    },
+    "AosHw001ReadonlyBoundary": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Fronteira imutável somente leitura com AOS-HW-001.schema.json (perfil AOS-HW-REF-001 em nível de SO).",
+      "required": [
+        "target_contract_id",
+        "target_schema_id",
+        "target_substrate",
+        "reference_hardware_profile",
+        "access_mode",
+        "mutates_aos_hw_001",
+        "redefines_os_hardware_contract",
+        "os_inventory_snapshot"
+      ],
+      "properties": {
+        "target_contract_id": {
+          "type": "string",
+          "const": "AOS-HW-001",
+          "description": "Contrato de hardware em nível de SO consumido em modo somente leitura."
+        },
+        "target_schema_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-HW-001.schema.json",
+          "description": "Identificador imutável ($id) de AOS-HW-001.schema.json."
+        },
+        "target_substrate": {
+          "type": "string",
+          "const": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+          "description": "Substrato de SO preservado sem redefinição por este contrato."
+        },
+        "reference_hardware_profile": {
+          "type": "string",
+          "const": "AOS-HW-REF-001",
+          "description": "Perfil de hardware de referência de nível de SO definido em AOS-HW-001."
+        },
+        "access_mode": {
+          "type": "string",
+          "const": "READ_ONLY",
+          "description": "Modo de acesso obrigatório sobre AOS-HW-001: estritamente somente leitura."
+        },
+        "mutates_aos_hw_001": {
+          "type": "boolean",
+          "const": false,
+          "description": "Proíbe qualquer mutação ou extensão implícita de AOS-HW-001."
+        },
+        "redefines_os_hardware_contract": {
+          "type": "boolean",
+          "const": false,
+          "description": "Declara explicitamente que este contrato não substitui nem redefine AOS-HW-001."
+        },
+        "os_inventory_snapshot": {
+          "$ref": "https://arkhe.computer/schemas/aos/v1/AOS-HW-001.schema.json",
+          "description": "Captura somente leitura validada integralmente contra AOS-HW-001.schema.json."
+        }
+      }
+    },
+    "SupplyChainScope": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Estado de qualificação da cadeia de suprimentos de hardware e lista de materiais (BOM).",
+      "required": [
+        "stage",
+        "bom_digest",
+        "supplier_attestation_verified",
+        "origin_traceability_verified",
+        "counterfeit_screening_passed",
+        "export_control_reviewed"
+      ],
+      "properties": {
+        "stage": {
+          "type": "string",
+          "enum": [
+            "RD_LITERATURE_AND_INVENTORY",
+            "COMPONENT_SOURCING_SPEC",
+            "BENCH_PROTOTYPE",
+            "FOUNDRY_PILOT",
+            "PRODUCTION_QUALIFIED"
+          ],
+          "description": "Estágio de maturidade da cadeia de suprimentos de hardware."
+        },
+        "bom_digest": {
+          "$ref": "#/$defs/PrefixedDigest",
+          "description": "Digest criptográfico (sha256 ou blake3) da lista de materiais (BOM) ou inventário de Fase 0."
+        },
+        "supplier_attestation_verified": {
+          "type": "boolean",
+          "description": "Indica verificação independente da atestação de fornecedores; obrigatoriamente false em PHASE_0_INVENTORY."
+        },
+        "origin_traceability_verified": {
+          "type": "boolean",
+          "description": "Indica verificação de rastreabilidade de origem de componentes e materiais; obrigatoriamente false em PHASE_0_INVENTORY."
+        },
+        "counterfeit_screening_passed": {
+          "type": "boolean",
+          "description": "Indica aprovação em triagem antifalsificação de componentes; obrigatoriamente false em PHASE_0_INVENTORY."
+        },
+        "export_control_reviewed": {
+          "type": "boolean",
+          "description": "Indica revisão de conformidade regulatória e controle de exportação; obrigatório true a partir de H4."
+        }
+      }
+    },
+    "ImmutableContractRefs": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referências imutáveis por $id aos contratos centrais de Arkhe-OS.",
+      "required": [
+        "hw_contract_id",
+        "provenance_contract_id",
+        "auth_contract_id",
+        "effect_contract_id",
+        "recovery_contract_id"
+      ],
+      "properties": {
+        "hw_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-HW-001.schema.json"
+        },
+        "provenance_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
+        },
+        "auth_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+        },
+        "effect_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+        },
+        "recovery_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        }
+      }
+    }
+  }
+}

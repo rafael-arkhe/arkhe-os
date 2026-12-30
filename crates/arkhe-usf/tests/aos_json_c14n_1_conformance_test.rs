@@ -1016,3 +1016,160 @@ print(json.dumps({
         Some("cca18e5dc552277ff5770eccaa3a3d87229006c698d8ab76466fece4e1565d6e")
     );
 }
+
+/// Guardrail 1 — Teste consumidor negativo que falha sem a correção de parsing estrito:
+/// - `AosUcfExtensionRegistry::from_json_str` rejeita `schema_digest` ou namespace duplicado com `RejectedDuplicateKey`;
+/// - `validate_aos_json_c14n_1_profile_contract` rejeita `profile_id` duplicado com `RejectedDuplicateKey`;
+/// - `tools/scripts/verify_aos_json_c14n_1.py` falha fechado (`rc != 0`) ao receber cópia temporária
+///   dos contratos com chave duplicada ou constante não finita `NaN`.
+#[test]
+fn rejects_duplicate_keys_in_extension_registry_and_profile_contract() {
+    let root = repo_root();
+    let profile_raw =
+        std::fs::read_to_string(root.join("docs/contracts/AOS-JSON-C14N-1-PROFILE.json"))
+            .expect("ler AOS-JSON-C14N-1-PROFILE.json");
+    let registry_raw =
+        std::fs::read_to_string(root.join("docs/contracts/AOS-UCF-EXTENSION-REGISTRY.json"))
+            .expect("ler AOS-UCF-EXTENSION-REGISTRY.json");
+
+    // 1. Extension Registry com `schema_digest` duplicado -> RejectedDuplicateKey.
+    let dup_digest_registry = registry_raw.replacen(
+        "\"schema_digest\": \"",
+        "\"schema_digest\": \"0000000000000000000000000000000000000000000000000000000000000000\",\n          \"schema_digest\": \"",
+        1,
+    );
+    assert_ne!(
+        dup_digest_registry, registry_raw,
+        "injeção de schema_digest duplicado deve alterar o JSON do registry"
+    );
+    let err_dup_digest = AosUcfExtensionRegistry::from_json_str(&dup_digest_registry)
+        .expect_err("schema_digest duplicado no Extension Registry deve ser rejeitado fail-closed");
+    assert!(
+        matches!(
+            err_dup_digest,
+            AosJsonC14nError::RejectedDuplicateKey { .. }
+        ),
+        "esperado RejectedDuplicateKey para schema_digest duplicado, recebido {err_dup_digest:?}"
+    );
+
+    // 2. Extension Registry com namespace duplicado -> RejectedDuplicateKey.
+    let dup_ns_registry = registry_raw.replacen(
+        "\"org.arkhe.ucf.telemetry-binding\": {",
+        "\"org.arkhe.ucf.telemetry-binding\": {\"versions\": {}},\n    \"org.arkhe.ucf.telemetry-binding\": {",
+        1,
+    );
+    assert_ne!(
+        dup_ns_registry, registry_raw,
+        "injeção de namespace duplicado deve alterar o JSON do registry"
+    );
+    let err_dup_ns = AosUcfExtensionRegistry::from_json_str(&dup_ns_registry)
+        .expect_err("namespace duplicado no Extension Registry deve ser rejeitado fail-closed");
+    assert!(
+        matches!(err_dup_ns, AosJsonC14nError::RejectedDuplicateKey { .. }),
+        "esperado RejectedDuplicateKey para namespace duplicado, recebido {err_dup_ns:?}"
+    );
+
+    // 3. Contrato de perfil com `profile_id` duplicado -> RejectedDuplicateKey.
+    let dup_profile = profile_raw.replacen(
+        "\"profile_id\": \"",
+        "\"profile_id\": \"SHADOW-PROFILE\",\n  \"profile_id\": \"",
+        1,
+    );
+    assert_ne!(
+        dup_profile, profile_raw,
+        "injeção de profile_id duplicado deve alterar o JSON do contrato de perfil"
+    );
+    let err_dup_profile = validate_aos_json_c14n_1_profile_contract(&dup_profile)
+        .expect_err("profile_id duplicado no contrato de perfil deve ser rejeitado fail-closed");
+    assert!(
+        matches!(
+            err_dup_profile,
+            AosJsonC14nError::RejectedDuplicateKey { .. }
+        ),
+        "esperado RejectedDuplicateKey para profile_id duplicado, recebido {err_dup_profile:?}"
+    );
+
+    // 4. Verificador independente Python (`tools/scripts/verify_aos_json_c14n_1.py`) deve falhar
+    //    fechado (`rc != 0`) sobre cópia temporária dos contratos com chave duplicada ou `NaN`.
+    let nan_profile = profile_raw.replacen(
+        "\"profile_id\": \"",
+        "\"nan_probe\": NaN,\n  \"profile_id\": \"",
+        1,
+    );
+    assert_ne!(
+        nan_profile, profile_raw,
+        "injeção de NaN deve alterar o JSON do contrato de perfil"
+    );
+    let nan_registry = registry_raw.replacen(
+        "\"registry_id\": \"",
+        "\"nan_probe\": NaN,\n  \"registry_id\": \"",
+        1,
+    );
+    assert_ne!(
+        nan_registry, registry_raw,
+        "injeção de NaN deve alterar o JSON do registry"
+    );
+
+    let verifier_script = root.join("tools/scripts/verify_aos_json_c14n_1.py");
+    let py_runner = r#"
+import importlib.util
+import sys
+from pathlib import Path
+
+script_path = Path(sys.argv[1])
+tmp_root = Path(sys.argv[2])
+spec = importlib.util.spec_from_file_location("verify_aos_json_c14n_1", script_path)
+mod = importlib.util.module_from_spec(spec)
+assert spec.loader is not None
+spec.loader.exec_module(mod)
+try:
+    mod.verify_all(tmp_root)
+except Exception as exc:
+    print(f"ERRO_FAIL_CLOSED: {exc}", file=sys.stderr)
+    raise SystemExit(1)
+"#;
+
+    let cases = [
+        (
+            "dup_profile_id",
+            dup_profile.as_str(),
+            registry_raw.as_str(),
+        ),
+        (
+            "dup_registry_schema_digest",
+            profile_raw.as_str(),
+            dup_digest_registry.as_str(),
+        ),
+        ("nan_profile", nan_profile.as_str(), registry_raw.as_str()),
+        ("nan_registry", profile_raw.as_str(), nan_registry.as_str()),
+    ];
+
+    for (case_name, profile_contents, registry_contents) in cases {
+        let tmp = tempfile::tempdir().expect("criar diretório temporário para contratos");
+        let contracts_dir = tmp.path().join("docs/contracts");
+        std::fs::create_dir_all(&contracts_dir).expect("criar docs/contracts temporário");
+        std::fs::write(
+            contracts_dir.join("AOS-JSON-C14N-1-PROFILE.json"),
+            profile_contents,
+        )
+        .expect("gravar cópia temporária do contrato de perfil");
+        std::fs::write(
+            contracts_dir.join("AOS-UCF-EXTENSION-REGISTRY.json"),
+            registry_contents,
+        )
+        .expect("gravar cópia temporária do Extension Registry");
+
+        let output = Command::new("python3")
+            .arg("-c")
+            .arg(py_runner)
+            .arg(&verifier_script)
+            .arg(tmp.path())
+            .output()
+            .expect("executar verificador independente Python");
+        assert!(
+            !output.status.success(),
+            "verificador Python deveria falhar fechado (rc != 0) no caso '{case_name}', mas retornou sucesso: stdout={}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+    }
+}

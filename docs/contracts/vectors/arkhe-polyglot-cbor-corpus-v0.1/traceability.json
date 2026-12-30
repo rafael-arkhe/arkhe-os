@@ -522,6 +522,8 @@
     {
       "fixture_id": "CBOR-N002",
       "classification": "negative",
+      "subprofile": "AOS-CBOR-C14N-1",
+      "map_key_policy": "int_only",
       "expected_result": "REJECT",
       "expected_error_code": "ERR_CBOR_NON_INTEGER_MAP_KEY",
       "error_layer": "cbor_parser_syntax",

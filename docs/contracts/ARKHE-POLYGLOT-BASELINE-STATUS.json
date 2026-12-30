@@ -7,12 +7,14 @@
   "epistemic_policy": {
     "epistemic_status": "SPECIFIED_DRAFT",
     "implementation": "NOT_AUTHORIZED",
+    "parsers": "NOT_AUTHORIZED",
     "freeze": "NOT_AUTHORIZED",
-    "arkheipc_binary_contract": "DEFERRED_TO_SUBSEQUENT_PR",
+    "arkheipc_binary_contract": "PUBLISHED_SPECIFIED_DRAFT",
     "local_equals_verified": false,
-    "promotion_rule": "IMPLEMENTATION e FREEZE permanecem estritamente NOT_AUTHORIZED enquanto qualquer bloqueio APL-B01..B15 estiver OPEN ou enquanto não houver relatório independente de homologação cruzada.",
+    "promotion_rule": "IMPLEMENTATION, PARSERS e FREEZE permanecem estritamente NOT_AUTHORIZED enquanto qualquer bloqueio APL-B01..B15 estiver OPEN ou enquanto não houver relatório independente de homologação cruzada.",
     "forbidden_claims": [
       "IMPLEMENTATION_AUTHORIZED",
+      "PARSERS_AUTHORIZED",
       "FREEZE_AUTHORIZED",
       "VERIFIED_IN_SCOPE",
       "ARKHEIPC_FROZEN"
@@ -20,15 +22,26 @@
   },
   "gates": {
     "implementation": "NOT_AUTHORIZED",
+    "parsers": "NOT_AUTHORIZED",
     "freeze": "NOT_AUTHORIZED",
-    "arkheipc_binary_contract": "DEFERRED_TO_SUBSEQUENT_PR"
+    "arkheipc_binary_contract": "PUBLISHED_SPECIFIED_DRAFT"
   },
   "deferred_scope": {
     "arkheipc": {
       "contract_id": "ARKHEIPC",
-      "status": "DEFERRED_TO_SUBSEQUENT_PR",
-      "rationale": "O contrato binário ARKHEIPC será especificado e validado em PR subsequente após estabilização deste manifesto de baseline poliglota."
+      "contract_ref": "docs/contracts/ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json",
+      "status": "PUBLISHED_SPECIFIED_DRAFT",
+      "rationale": "O contrato binário ARKHEIPC de 84 bytes + trailer FRAME_DIGEST SHA-256 de 32 bytes com separador ARKHE:POLYGLOT:FRAME:V1\\x00, o vetor dourado arkheipc_153b e a suíte PL-NEG-001..016 estão publicados e reconciliados em SPECIFIED_DRAFT; IMPLEMENTATION = NOT_AUTHORIZED, PARSERS = NOT_AUTHORIZED e FREEZE = NOT_AUTHORIZED permanecem ativos."
     }
+  },
+  "arkheipc_contract": {
+    "contract_id": "ARKHEIPC",
+    "status": "PUBLISHED_SPECIFIED_DRAFT",
+    "contract_ref": "docs/contracts/ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json",
+    "header_bytes": 84,
+    "frame_digest_bytes": 32,
+    "domain_separator": "ARKHE:POLYGLOT:FRAME:V1\u0000",
+    "rationale": "Contrato binário ARKHEIPC consolidado como SSOT único da Fase F0 (cabeçalho fixo de 84 bytes + payload CBOR + trailer FRAME_DIGEST SHA-256 de 32 bytes sob separador ARKHE:POLYGLOT:FRAME:V1\\x00), mantendo IMPLEMENTATION = NOT_AUTHORIZED, PARSERS = NOT_AUTHORIZED e FREEZE = NOT_AUTHORIZED."
   },
   "languages": [
     {
@@ -41,6 +54,14 @@
     },
     {
       "id": "LANG-002",
+      "language": "Go",
+      "tier": "FFI_BINDING",
+      "interop_boundary": "Serviços de orquestração de agentes e governança AGI.go consumindo a fronteira C-ABI/IPC",
+      "baseline_status": "SPECIFIED_DRAFT",
+      "implementation_status": "NOT_AUTHORIZED"
+    },
+    {
+      "id": "LANG-003",
       "language": "C",
       "tier": "FFI_BINDING",
       "interop_boundary": "Fronteira C-ABI e laboratórios de sistemas POSIX (bindings/c, c-systems-labs)",
@@ -48,15 +69,15 @@
       "implementation_status": "NOT_AUTHORIZED"
     },
     {
-      "id": "LANG-003",
+      "id": "LANG-004",
       "language": "C++",
       "tier": "FFI_BINDING",
-      "interop_boundary": "Consumidor nativo via C-ABI/Diplomat para integração de alto desempenho",
+      "interop_boundary": "Consumidor nativo via C-ABI/Diplomat para aceleração de runtime e interoperabilidade de bibliotecas",
       "baseline_status": "SPECIFIED_DRAFT",
       "implementation_status": "NOT_AUTHORIZED"
     },
     {
-      "id": "LANG-004",
+      "id": "LANG-005",
       "language": "Python",
       "tier": "VERIFICATION",
       "interop_boundary": "Validadores independentes (CDDL, Ed25519, AOS-JSON-C14N-1) e bindings SDK (bindings/python)",
@@ -64,26 +85,18 @@
       "implementation_status": "NOT_AUTHORIZED"
     },
     {
-      "id": "LANG-005",
-      "language": "Go",
-      "tier": "FFI_BINDING",
-      "interop_boundary": "Serviços de orquestração e governança de recursos consumindo a fronteira C-ABI/IPC",
-      "baseline_status": "SPECIFIED_DRAFT",
-      "implementation_status": "NOT_AUTHORIZED"
-    },
-    {
       "id": "LANG-006",
       "language": "TypeScript",
       "tier": "FFI_BINDING",
-      "interop_boundary": "Clientes web, SDKs de borda e guardas automatizados de localização/i18n",
+      "interop_boundary": "Clientes web, SDKs de borda, interfaces de controle e adaptadores MCP",
       "baseline_status": "SPECIFIED_DRAFT",
       "implementation_status": "NOT_AUTHORIZED"
     },
     {
       "id": "LANG-007",
-      "language": "Zig",
-      "tier": "FFI_BINDING",
-      "interop_boundary": "Camada de sistemas de baixo nível e compilação cruzada via C-ABI",
+      "language": "JavaScript",
+      "tier": "OPS",
+      "interop_boundary": "Guardas determinísticos Node/ESM de localização pt-BR, i18n e verificação de catálogos (scripts/ci/*.mjs)",
       "baseline_status": "SPECIFIED_DRAFT",
       "implementation_status": "NOT_AUTHORIZED"
     },
@@ -91,7 +104,7 @@
       "id": "LANG-008",
       "language": "WebAssembly",
       "tier": "VERIFICATION",
-      "interop_boundary": "Kernels portáteis de verificação em sandbox WASM/WASI com proveniência assinada",
+      "interop_boundary": "Kernels portáteis de verificação em sandbox WASM/WASI com interface WIT (protocol/arkhe-ai.wit)",
       "baseline_status": "SPECIFIED_DRAFT",
       "implementation_status": "NOT_AUTHORIZED"
     },
@@ -113,33 +126,33 @@
     },
     {
       "id": "LANG-011",
-      "language": "Java",
-      "tier": "FFI_BINDING",
-      "interop_boundary": "Consumidor JVM corporativo via Foreign Function & Memory API / C-ABI",
+      "language": "TLA+",
+      "tier": "VERIFICATION",
+      "interop_boundary": "Especificação formal e verificação de modelos de máquinas de estado (formal/tla/*.tla)",
       "baseline_status": "SPECIFIED_DRAFT",
       "implementation_status": "NOT_AUTHORIZED"
     },
     {
       "id": "LANG-012",
-      "language": "Kotlin",
-      "tier": "FFI_BINDING",
-      "interop_boundary": "Bindings móveis Android e JVM gerados sobre a ponte canônica C-ABI/Diplomat",
+      "language": "SQL",
+      "tier": "DATA_CONTRACT",
+      "interop_boundary": "Schemas relacionais determinísticos de persistência e auditoria PostgreSQL/SQLite (cybersecurity-labs/contracts/sql/)",
       "baseline_status": "SPECIFIED_DRAFT",
       "implementation_status": "NOT_AUTHORIZED"
     },
     {
       "id": "LANG-013",
-      "language": "Swift",
-      "tier": "FFI_BINDING",
-      "interop_boundary": "Bindings para ecossistema Apple (iOS/macOS) via fronteira C-ABI",
+      "language": "CDDL",
+      "tier": "SCHEMA_CONTRACT",
+      "interop_boundary": "Definição normativa RFC 8610 do perfil canônico AOS-CBOR-C14N-1 (docs/contracts/aos-core-v0.1.cddl)",
       "baseline_status": "SPECIFIED_DRAFT",
       "implementation_status": "NOT_AUTHORIZED"
     },
     {
       "id": "LANG-014",
-      "language": "C#",
-      "tier": "FFI_BINDING",
-      "interop_boundary": "Interoperabilidade .NET via P/Invoke sobre a ponte C-ABI sem reimplementação paralela",
+      "language": "Protocol Buffers",
+      "tier": "SCHEMA_CONTRACT",
+      "interop_boundary": "Contratos tipados de mensagens e fronteira RPC/IPC (protocol/mcp.proto)",
       "baseline_status": "SPECIFIED_DRAFT",
       "implementation_status": "NOT_AUTHORIZED"
     },
@@ -173,92 +186,92 @@
     },
     {
       "id": "APL-C04",
-      "contract_id": "AOS-HW-001",
-      "contract_ref": "docs/contracts/AOS-HW-001.schema.json",
-      "status": "SPECIFIED_DRAFT"
-    },
-    {
-      "id": "APL-C05",
-      "contract_id": "AOS-BOOT-001",
-      "contract_ref": "docs/contracts/AOS-BOOT-001.schema.json",
-      "status": "SPECIFIED_DRAFT"
-    },
-    {
-      "id": "APL-C06",
       "contract_id": "AOS-IDENTITY-BINDING-001",
       "contract_ref": "docs/contracts/AOS-IDENTITY-BINDING-001.schema.json",
       "status": "SPECIFIED_DRAFT"
     },
     {
-      "id": "APL-C07",
-      "contract_id": "AOS-COMMUNICATION-001",
-      "contract_ref": "docs/contracts/AOS-COMMUNICATION-001.schema.json",
-      "status": "SPECIFIED_DRAFT"
-    },
-    {
-      "id": "APL-C08",
-      "contract_id": "AOS-EVENT-001",
-      "contract_ref": "docs/contracts/AOS-EVENT-001.schema.json",
-      "status": "SPECIFIED_DRAFT"
-    },
-    {
-      "id": "APL-C09",
-      "contract_id": "AOS-CAUSALITY-001",
-      "contract_ref": "docs/contracts/AOS-CAUSALITY-001.schema.json",
-      "status": "SPECIFIED_DRAFT"
-    },
-    {
-      "id": "APL-C10",
-      "contract_id": "AOS-NET-001",
-      "contract_ref": "docs/contracts/AOS-NET-001.schema.json",
-      "status": "SPECIFIED_DRAFT"
-    },
-    {
-      "id": "APL-C11",
-      "contract_id": "AOS-EGRESS-001",
-      "contract_ref": "docs/contracts/AOS-EGRESS-001.schema.json",
-      "status": "SPECIFIED_DRAFT"
-    },
-    {
-      "id": "APL-C12",
-      "contract_id": "AOS-NET-CONTAINMENT-001",
-      "contract_ref": "docs/contracts/AOS-NET-CONTAINMENT-001.schema.json",
-      "status": "SPECIFIED_DRAFT"
-    },
-    {
-      "id": "APL-C13",
+      "id": "APL-C05",
       "contract_id": "AOS-RESOURCE-001",
       "contract_ref": "docs/contracts/AOS-RESOURCE-001.schema.json",
       "status": "SPECIFIED_DRAFT"
     },
     {
-      "id": "APL-C14",
+      "id": "APL-C06",
+      "contract_id": "AOS-COMMUNICATION-001",
+      "contract_ref": "docs/contracts/AOS-COMMUNICATION-001.schema.json",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "id": "APL-C07",
+      "contract_id": "AOS-EVENT-001",
+      "contract_ref": "docs/contracts/AOS-EVENT-001.schema.json",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "id": "APL-C08",
       "contract_id": "AOS-PROVENANCE-001",
       "contract_ref": "docs/contracts/AOS-PROVENANCE-001.schema.json",
       "status": "SPECIFIED_DRAFT"
     },
     {
-      "id": "APL-C15",
+      "id": "APL-C09",
       "contract_id": "AOS-INTENT-001",
       "contract_ref": "docs/contracts/AOS-INTENT-001.schema.json",
       "status": "SPECIFIED_DRAFT"
     },
     {
-      "id": "APL-C16",
+      "id": "APL-C10",
       "contract_id": "AOS-UCF-ADAPTER-MANIFEST-v0.2",
       "contract_ref": "docs/contracts/AOS-UCF-ADAPTER-MANIFEST-v0.2.schema.json",
       "status": "SPECIFIED_DRAFT"
     },
     {
-      "id": "APL-C17",
+      "id": "APL-C11",
+      "contract_id": "AGI-GO-RESOURCE-GOVERNANCE-001",
+      "contract_ref": "docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "id": "APL-C12",
+      "contract_id": "AOS-CAUSALITY-001",
+      "contract_ref": "docs/contracts/AOS-CAUSALITY-001.schema.json",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "id": "APL-C13",
+      "contract_id": "AOS-NET-001",
+      "contract_ref": "docs/contracts/AOS-NET-001.schema.json",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "id": "APL-C14",
+      "contract_id": "AOS-NET-CONTAINMENT-001",
+      "contract_ref": "docs/contracts/AOS-NET-CONTAINMENT-001.schema.json",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "id": "APL-C15",
+      "contract_id": "AOS-EGRESS-001",
+      "contract_ref": "docs/contracts/AOS-EGRESS-001.schema.json",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "id": "APL-C16",
       "contract_id": "AOS-UCF-RISK-CLASSIFICATION-v0.1",
       "contract_ref": "docs/contracts/AOS-UCF-RISK-CLASSIFICATION-v0.1.schema.json",
       "status": "SPECIFIED_DRAFT"
     },
     {
+      "id": "APL-C17",
+      "contract_id": "AOS-HW-001",
+      "contract_ref": "docs/contracts/AOS-HW-001.schema.json",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
       "id": "APL-C18",
-      "contract_id": "AGI-GO-RESOURCE-GOVERNANCE-001",
-      "contract_ref": "docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json",
+      "contract_id": "AOS-BOOT-001",
+      "contract_ref": "docs/contracts/AOS-BOOT-001.schema.json",
       "status": "SPECIFIED_DRAFT"
     }
   ],
@@ -266,7 +279,7 @@
     {
       "id": "APL-B01",
       "status": "OPEN",
-      "description": "Especificação, validação e congelamento do contrato binário ARKHEIPC (diferido para PR subsequente)."
+      "description": "Validação diferencial independente e congelamento do contrato binário ARKHEIPC de 84 bytes + trailer 32 bytes publicado em docs/contracts/ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json."
     },
     {
       "id": "APL-B02",
@@ -336,13 +349,14 @@
     {
       "id": "APL-B15",
       "status": "OPEN",
-      "description": "Relatório independente de homologação cruzada e assinatura formal de governança antes de autorizar IMPLEMENTATION ou FREEZE."
+      "description": "Relatório independente de homologação cruzada e assinatura formal de governança antes de autorizar IMPLEMENTATION, PARSERS ou FREEZE."
     }
   ],
   "closure": {
     "all_blockers_closed": false,
     "open_blockers_count": 15,
-    "arkheipc_published": false,
+    "arkheipc_published": true,
+    "arkheipc_contract_path": "docs/contracts/ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json",
     "homologation_report_path": null
   }
 }

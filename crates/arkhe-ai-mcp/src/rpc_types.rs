@@ -10,7 +10,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::rpc::{MCP_ERRORS_DOC_URL, MCP_HTTP_DOC_URL};
-use crate::server::{McpServer, ValidatedAdapterManifest};
 
 /// Envelope JSON-RPC 2.0 estrito aceito pela fronteira MCP (`deny_unknown_fields`).
 #[derive(Debug, Clone, Deserialize)]
@@ -181,8 +180,8 @@ pub enum SubmitWorkP9TauError {
     ForgedSelfAuthorizingTau { field: String, value: String },
     /// Identificador `adapter_manifest_id` inválido ou fora das regras lexicais P9.
     InvalidAdapterManifestId { detail: String },
-    /// Identificador `adapter_manifest_id` não corresponde ao `ValidatedAdapterManifest` carregado no boot.
-    UnknownAdapterManifestId { provided: String, expected: String },
+    /// Identificador `adapter_manifest_id` divergente do manifesto validado no boot.
+    AdapterManifestMismatch { expected: String, provided: String },
     /// Payload violou o perfil semântico canônico P9 (`AOS-JSON-C14N-1`).
     P9CanonicalViolation { detail: String },
 }
@@ -196,7 +195,7 @@ impl SubmitWorkP9TauError {
                 "ARKHE_TAU_EPISTEMIC_VIOLATION"
             }
             Self::InvalidAdapterManifestId { .. }
-            | Self::UnknownAdapterManifestId { .. }
+            | Self::AdapterManifestMismatch { .. }
             | Self::P9CanonicalViolation { .. } => "ARKHE_P9_CONTRACT_VIOLATION",
         }
     }
@@ -208,7 +207,7 @@ impl SubmitWorkP9TauError {
             Self::MissingTauEpistemicLabel => "TAU_MISSING_LABEL",
             Self::ForgedSelfAuthorizingTau { .. } => "TAU_FORGED_SELF_AUTHORIZATION",
             Self::InvalidAdapterManifestId { .. } => "P9_INVALID_ADAPTER_MANIFEST_ID",
-            Self::UnknownAdapterManifestId { .. } => "P9_UNKNOWN_ADAPTER_MANIFEST_ID",
+            Self::AdapterManifestMismatch { .. } => "P9_ADAPTER_MANIFEST_MISMATCH",
             Self::P9CanonicalViolation { .. } => "P9_AOS_JSON_C14N_1_VIOLATION",
         }
     }
@@ -229,9 +228,9 @@ impl fmt::Display for SubmitWorkP9TauError {
                 f,
                 "FAIL_CLOSED: `adapter_manifest_id` inválido sob contrato P9: {detail}."
             ),
-            Self::UnknownAdapterManifestId { provided, expected } => write!(
+            Self::AdapterManifestMismatch { expected, provided } => write!(
                 f,
-                "FAIL_CLOSED: `adapter_manifest_id` desconhecido `{provided}` não corresponde ao `ValidatedAdapterManifest` do boot (`{expected}`)."
+                "FAIL_CLOSED: `adapter_manifest_id` `{provided}` diverge do manifesto validado no boot `{expected}`."
             ),
             Self::P9CanonicalViolation { detail } => write!(
                 f,
@@ -398,40 +397,27 @@ impl McpErrorPayload {
     }
 }
 
-/// Valida fail-closed o contrato P9 (`AOS-JSON-C14N-1`) e a disciplina epistêmica `τ`
-/// (não auto-autorização) nos argumentos de `arkhe_submit_work`, confrontando
-/// `adapter_manifest_id` contra o `ValidatedAdapterManifest` embarcado padrão.
+/// Valida fail-closed o contrato P9 (`AOS-JSON-C14N-1`), a disciplina epistêmica `τ`
+/// (não auto-autorização) e a conformidade de `adapter_manifest_id` com o manifesto
+/// `ValidatedAdapterManifest` carregado no boot nos argumentos de `arkhe_submit_work`.
 pub fn validate_submit_work_p9_tau(
     args: &SubmitWorkArgs,
     raw_args: &Value,
-) -> Result<TauEpistemicLabel, SubmitWorkP9TauError> {
-    let embedded = McpServer::validate_embedded_manifest().map_err(|err| {
-        SubmitWorkP9TauError::P9CanonicalViolation {
-            detail: format!("manifesto embarcado de boot indisponível: {err}"),
-        }
-    })?;
-    validate_submit_work_p9_tau_with_manifest(args, raw_args, &embedded)
-}
-
-/// Valida fail-closed o contrato P9 (`AOS-JSON-C14N-1`), a disciplina epistêmica `τ` e o
-/// vínculo explícito de `adapter_manifest_id` contra o `ValidatedAdapterManifest` do boot.
-pub fn validate_submit_work_p9_tau_with_manifest(
-    args: &SubmitWorkArgs,
-    raw_args: &Value,
-    boot_manifest: &ValidatedAdapterManifest,
+    active_manifest_id: &str,
 ) -> Result<TauEpistemicLabel, SubmitWorkP9TauError> {
     let label = args
         .tau_epistemic_label
         .ok_or(SubmitWorkP9TauError::MissingTauEpistemicLabel)?;
     debug_assert!(label.is_non_self_authorizing());
 
+    validate_adapter_manifest_id(active_manifest_id)?;
+
     if let Some(manifest_id) = args.adapter_manifest_id.as_deref() {
         validate_adapter_manifest_id(manifest_id)?;
-        let expected_id = boot_manifest.manifest.manifest_id.as_str();
-        if manifest_id != expected_id {
-            return Err(SubmitWorkP9TauError::UnknownAdapterManifestId {
+        if manifest_id != active_manifest_id {
+            return Err(SubmitWorkP9TauError::AdapterManifestMismatch {
+                expected: active_manifest_id.to_string(),
                 provided: manifest_id.to_string(),
-                expected: expected_id.to_string(),
             });
         }
     }

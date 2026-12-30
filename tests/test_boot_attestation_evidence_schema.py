@@ -798,3 +798,334 @@ def test_boot_attestation_json_schema_audit_semver_regression_fail_closed(
 
     with pytest.raises(ValueError, match="aceitou versão inválida: 01.0.0"):
         validate_boot_attestation_json_schema_audit_v0_1(tmp_path)
+
+
+KDOC06_REL_PATH = Path("docs/contracts/ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1.md")
+KDOC02_REL_PATH = Path("docs/contracts/ARKHE-OS-KERNEL-UNIFIED-SOURCE-TREE-v0.1.md")
+
+KBI_REQUIRED_HEADER_TOKENS: tuple[str, ...] = (
+    "v0.1.0",
+    "BOOT_INTEGRITY_PROTOCOL_SPECIFIED_DRAFT",
+    '"ARKHE:BOOT-ATTEST:v1" || 0x00 || challenge_nonce || context_digest',
+    "NOT_SELECTED",
+    "IMPLEMENTATION: NOT_AUTHORIZED",
+    "PRODUCTION_CONFIG: NOT_GENERATED",
+)
+
+KBI_DOMAIN_BINDING_LITERAL = '"ARKHE:BOOT-ATTEST:v1"'
+KBI_REQUIRED_INVARIANTS: tuple[str, ...] = tuple(f"KBI-I{i:02d}" for i in range(1, 11))
+
+KBI_REQUIRED_ENTITIES: tuple[str, ...] = (
+    "Attester",
+    "Verifier",
+    "RelyingParty",
+    "ReferenceValueProvider",
+    "TrustAnchorCustodian",
+    "BootMeasurementCollector",
+    "AttestationQuoteGenerator",
+    "EvidenceLedgerAnchor",
+    "PolicyDecisionConsumer",
+)
+
+KBI_REQUIRED_PHASES: tuple[str, ...] = (
+    "Fase A",
+    "Fase B",
+    "Fase C",
+    "Fase D",
+    "Fase E",
+    "Fase F",
+)
+
+KBI_REQUIRED_CATEGORIES: tuple[str, ...] = (
+    "DECLARED",
+    "OBSERVED",
+    "PROTECTED",
+    "VERIFIED",
+)
+
+KBI_REQUIRED_VERDICTS: tuple[str, ...] = (
+    "BOOT_INTEGRITY_VERIFIED",
+    "BOOT_INTEGRITY_DEGRADED",
+    "BOOT_INTEGRITY_UNTRUSTED",
+    "BOOT_INTEGRITY_INCOMPLETE",
+    "BOOT_INTEGRITY_INDETERMINATE",
+    "NOT_EVALUATED",
+)
+
+KBI_RECONCILED_POLICY_VERDICTS: tuple[str, ...] = (
+    "BOOT_INTEGRITY_VERIFIED",
+    "BOOT_INTEGRITY_DEGRADED",
+    "BOOT_INTEGRITY_RECOVERY_LIMITED",
+    "BOOT_INTEGRITY_INDETERMINATE",
+    "BOOT_INTEGRITY_HOLD",
+    "BOOT_INTEGRITY_REJECTED",
+)
+
+KBI_REQUIRED_THREATS: tuple[str, ...] = tuple(f"KBI-T{i:02d}" for i in range(1, 13))
+KBI_REQUIRED_DOC_TESTS: tuple[str, ...] = tuple(f"KBI-TC-{i:03d}" for i in range(1, 21))
+KBI_REQUIRED_ADRS: tuple[str, ...] = tuple(f"KBI-ADR-{i:03d}" for i in range(1, 16))
+KBI_REQUIRED_BLOCKERS: tuple[str, ...] = tuple(f"KBI-B{i:02d}" for i in range(1, 16))
+
+KDOC06_CROSS_CONTRACT_TOKENS: tuple[str, ...] = (
+    "KDOC-06",
+    "KDOC-07",
+    "KDOC-02",
+    "ARKHE-OS-KERNEL-BOOT-ATTESTATION-EVIDENCE-SCHEMA-v0.1",
+    "ARKHE-OS-KERNEL-UNIFIED-SOURCE-TREE-v0.1.md",
+    "ARKHE-MOD-09",
+    "arkhe/boot_measure/",
+    "ARKHE-MOD-12",
+    "arkhe/attestation_bridge/",
+    "A–F",
+    "NOT_SELECTED",
+    "DATA_STRUCTURE ≠ CRYPTOGRAPHIC_VALIDATION ≠ SEMANTIC_VALIDATION ≠ POLICY_DECISION",
+    "test_kbi_protocol_layer_cross_contract_parity",
+)
+
+KDOC07_KBI_PARITY_TOKENS: tuple[str, ...] = (
+    "ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1",
+    "KBI-I01..KBI-I10",
+    "A–F",
+    "KBI-TC-001..020",
+    "KBI-ADR-001..015",
+    "KBI-B01..B15",
+    "NOT_SELECTED",
+)
+
+KDOC02_KBI_PARITY_TOKENS: tuple[str, ...] = (
+    "KDOC-06",
+    "KDOC-07",
+    "ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1",
+    "ARKHE-OS-KERNEL-BOOT-ATTESTATION-EVIDENCE-SCHEMA-v0.1",
+    "KBI-I01..KBI-I10",
+    "BAS-I01..BAS-I10",
+    "KBI-ADR-001..015",
+    "KBI-B01..B15",
+    "A–F",
+    "ARKHE-MOD-09",
+    "arkhe/boot_measure/",
+    "ARKHE-MOD-12",
+    "arkhe/attestation_bridge/",
+)
+
+
+def validate_kbi_protocol_layer_cross_contract_parity(repo_root: Path) -> None:
+    """Valida a paridade fail-closed KDOC-06 ↔ KDOC-07 ↔ KDOC-02 da camada de protocolo KBI-*."""
+    kdoc06_path = repo_root / KDOC06_REL_PATH
+    kdoc07_path = repo_root / CONTRACT_REL_PATH
+    kdoc02_path = repo_root / KDOC02_REL_PATH
+
+    for label, path in (
+        ("KDOC-06", kdoc06_path),
+        ("KDOC-07", kdoc07_path),
+        ("KDOC-02", kdoc02_path),
+    ):
+        if not path.is_file():
+            raise ValueError(
+                f"FAIL_CLOSED: contrato obrigatório {label} ausente: {path.relative_to(repo_root).as_posix()}"
+            )
+
+    kdoc06 = kdoc06_path.read_text(encoding="utf-8")
+    kdoc07 = kdoc07_path.read_text(encoding="utf-8")
+    kdoc02 = kdoc02_path.read_text(encoding="utf-8")
+    errors: list[str] = []
+
+    if KBI_DOMAIN_BINDING_LITERAL not in kdoc06:
+        errors.append(
+            f"KDOC-06: vínculo criptográfico literal obrigatório ausente: {KBI_DOMAIN_BINDING_LITERAL}"
+        )
+
+    for token in KBI_REQUIRED_HEADER_TOKENS:
+        if token not in kdoc06:
+            errors.append(f"KDOC-06 sem marcador obrigatório da camada KBI-*: {token}")
+
+    for inv_id in KBI_REQUIRED_INVARIANTS:
+        if f"| `{inv_id}` |" not in kdoc06:
+            errors.append(f"KDOC-06 sem invariante obrigatório {inv_id}")
+
+    if len(KBI_REQUIRED_ENTITIES) != 9:
+        errors.append("catálogo interno inválido: esperadas 9 entidades lógicas KBI-*")
+    for entity in KBI_REQUIRED_ENTITIES:
+        if f"| `{entity}` |" not in kdoc06:
+            errors.append(f"KDOC-06 sem entidade lógica obrigatória: {entity}")
+
+    for phase in KBI_REQUIRED_PHASES:
+        if f"| `{phase}` |" not in kdoc06:
+            errors.append(f"KDOC-06 sem fase obrigatória de boot: {phase}")
+
+    for category in KBI_REQUIRED_CATEGORIES:
+        if f"| `{category}` |" not in kdoc06:
+            errors.append(f"KDOC-06 sem categoria epistêmica obrigatória: {category}")
+
+    for verdict in KBI_REQUIRED_VERDICTS:
+        if f"| `{verdict}` |" not in kdoc06:
+            errors.append(f"KDOC-06 sem veredito obrigatório: {verdict}")
+
+    for idx, verdict in enumerate(KBI_RECONCILED_POLICY_VERDICTS, start=1):
+        if f"| {idx:02d} | `{verdict}` |" not in kdoc06:
+            errors.append(
+                f"KDOC-06: veredito de política reconciliado #{idx:02d} ausente: {verdict}"
+            )
+
+    for threat_id in KBI_REQUIRED_THREATS:
+        if f"| `{threat_id}` |" not in kdoc06:
+            errors.append(f"KDOC-06 sem ameaça de protocolo obrigatória: {threat_id}")
+
+    for tc_id in KBI_REQUIRED_DOC_TESTS:
+        if not re.search(rf"\|\s*`{re.escape(tc_id)}`\s*\|[^\n]*\|\s*`NOT_RUN`\s*\|", kdoc06):
+            errors.append(f"KDOC-06 sem teste {tc_id} ou fora do status NOT_RUN")
+
+    for adr_id in KBI_REQUIRED_ADRS:
+        if not re.search(rf"\|\s*`{re.escape(adr_id)}`\s*\|[^\n]*\|\s*`PENDING`\s*\|", kdoc06):
+            errors.append(f"KDOC-06 sem ADR {adr_id} ou fora do status PENDING")
+
+    for blocker_id in KBI_REQUIRED_BLOCKERS:
+        if not re.search(rf"\|\s*`{re.escape(blocker_id)}`\s*\|[^\n]*\|\s*`BLOCKED`\s*\|", kdoc06):
+            errors.append(f"KDOC-06 sem bloqueio {blocker_id} ou fora do status BLOCKED")
+
+    # Rastreabilidade cruzada KDOC-06 <-> KDOC-07 (BAS-I01..BAS-I10 e faixas KBI-*).
+    for bas_inv in REQUIRED_INVARIANTS:
+        if f"| `{bas_inv}` |" not in kdoc07:
+            errors.append(f"KDOC-07 sem invariante obrigatório {bas_inv}")
+        if bas_inv not in kdoc06:
+            errors.append(f"KDOC-06 sem referência cruzada ao invariante {bas_inv} de KDOC-07")
+
+    for token in KDOC06_CROSS_CONTRACT_TOKENS:
+        if token not in kdoc06:
+            errors.append(f"KDOC-06: marcador de paridade cruzada ausente: {token}")
+
+    for token in KDOC07_KBI_PARITY_TOKENS:
+        if token not in kdoc07:
+            errors.append(f"KDOC-07: marcador de paridade KBI-* ausente: {token}")
+
+    for token in KDOC02_KBI_PARITY_TOKENS:
+        if token not in kdoc02:
+            errors.append(f"KDOC-02: marcador de paridade KDOC-06/KDOC-07 ausente: {token}")
+
+    if errors:
+        joined = "\n - ".join(errors)
+        raise ValueError(
+            f"FAIL_CLOSED: violação de paridade KBI-* (KDOC-06 ↔ KDOC-07 ↔ KDOC-02):\n - {joined}"
+        )
+
+
+def _clone_kbi_parity_bundle_to_tmp(tmp_path: Path) -> tuple[Path, Path, Path]:
+    """Cria cópia isolada de KDOC-06, KDOC-07 e KDOC-02 em tmp_path para testes negativos."""
+    copies: list[Path] = []
+    for rel in (KDOC06_REL_PATH, CONTRACT_REL_PATH, KDOC02_REL_PATH):
+        dst = tmp_path / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text((REPO_ROOT / rel).read_text(encoding="utf-8"), encoding="utf-8")
+        copies.append(dst)
+    return copies[0], copies[1], copies[2]
+
+
+def test_kbi_protocol_layer_cross_contract_parity() -> None:
+    """Teste consumidor principal: valida paridade fail-closed KDOC-06 ↔ KDOC-07 ↔ KDOC-02."""
+    validate_kbi_protocol_layer_cross_contract_parity(REPO_ROOT)
+
+
+def test_kbi_protocol_layer_fails_closed_when_contract_missing(tmp_path: Path) -> None:
+    """Remoção de qualquer um dos contratos KDOC-06/KDOC-07/KDOC-02 deve falhar fechado."""
+    with pytest.raises(ValueError, match="contrato obrigatório KDOC-06 ausente"):
+        validate_kbi_protocol_layer_cross_contract_parity(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "critical_token",
+    [
+        "BOOT_INTEGRITY_PROTOCOL_SPECIFIED_DRAFT",
+        '"ARKHE:BOOT-ATTEST:v1" || 0x00 || challenge_nonce || context_digest',
+        '"ARKHE:BOOT-ATTEST:v1"',
+        "KBI-I01",
+        "KBI-I10",
+        "Attester",
+        "PolicyDecisionConsumer",
+        "Fase A",
+        "Fase F",
+        "DECLARED",
+        "VERIFIED",
+        "BOOT_INTEGRITY_VERIFIED",
+        "BOOT_INTEGRITY_DEGRADED",
+        "BOOT_INTEGRITY_UNTRUSTED",
+        "BOOT_INTEGRITY_INCOMPLETE",
+        "BOOT_INTEGRITY_RECOVERY_LIMITED",
+        "BOOT_INTEGRITY_INDETERMINATE",
+        "BOOT_INTEGRITY_HOLD",
+        "BOOT_INTEGRITY_REJECTED",
+        "NOT_EVALUATED",
+        "KBI-T01",
+        "KBI-T12",
+        "KBI-TC-001",
+        "KBI-TC-020",
+        "KBI-ADR-001",
+        "KBI-ADR-015",
+        "KBI-B01",
+        "KBI-B15",
+        "ARKHE-OS-KERNEL-UNIFIED-SOURCE-TREE-v0.1.md",
+    ],
+)
+def test_kbi_protocol_layer_fails_closed_when_clause_tampered(
+    tmp_path: Path,
+    critical_token: str,
+) -> None:
+    """Adulteração de qualquer cláusula KBI-* em KDOC-06 deve falhar imediatamente."""
+    kdoc06_copy, _, _ = _clone_kbi_parity_bundle_to_tmp(tmp_path)
+    original = kdoc06_copy.read_text(encoding="utf-8")
+    kdoc06_copy.write_text(
+        original.replace(critical_token, "REMOVED_BY_KBI_TAMPER_TEST"),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_kbi_protocol_layer_cross_contract_parity(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("pattern", "replacement", "expected_match"),
+    [
+        (r"(\|\s*`KBI-TC-001`\s*\|[^\n]*\|\s*)`NOT_RUN`(\s*\|)", r"\1`PASS`\2", "KBI-TC-001"),
+        (
+            r"(\|\s*`KBI-ADR-001`\s*\|[^\n]*\|\s*)`PENDING`(\s*\|)",
+            r"\1`APPROVED`\2",
+            "KBI-ADR-001",
+        ),
+        (
+            r"(\|\s*`KBI-B01`\s*\|[^\n]*\|\s*)`BLOCKED`(\s*\|)",
+            r"\1`UNBLOCKED`\2",
+            "KBI-B01",
+        ),
+    ],
+)
+def test_kbi_protocol_layer_fails_closed_when_status_promoted(
+    tmp_path: Path,
+    pattern: str,
+    replacement: str,
+    expected_match: str,
+) -> None:
+    """Promoção prematura de status em KBI-TC-*, KBI-ADR-* ou KBI-B* deve falhar fechado."""
+    kdoc06_copy, _, _ = _clone_kbi_parity_bundle_to_tmp(tmp_path)
+    original = kdoc06_copy.read_text(encoding="utf-8")
+    kdoc06_copy.write_text(re.sub(pattern, replacement, original, count=1), encoding="utf-8")
+
+    with pytest.raises(ValueError, match=expected_match):
+        validate_kbi_protocol_layer_cross_contract_parity(tmp_path)
+
+
+def test_kbi_protocol_layer_fails_closed_when_cross_reference_broken(tmp_path: Path) -> None:
+    """Quebrar referência cruzada em KDOC-07 ou KDOC-02 deve falhar fechado."""
+    _, kdoc07_copy, kdoc02_copy = _clone_kbi_parity_bundle_to_tmp(tmp_path)
+    kdoc07_copy.write_text(
+        kdoc07_copy.read_text(encoding="utf-8").replace("KBI-B01..B15", "BROKEN_REF"),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="KDOC-07: marcador de paridade KBI-\\* ausente"):
+        validate_kbi_protocol_layer_cross_contract_parity(tmp_path)
+
+    _, kdoc07_copy, kdoc02_copy = _clone_kbi_parity_bundle_to_tmp(tmp_path)
+    kdoc02_copy.write_text(
+        kdoc02_copy.read_text(encoding="utf-8").replace("KBI-I01..KBI-I10", "BROKEN_REF"),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="KDOC-02: marcador de paridade KDOC-06/KDOC-07 ausente"):
+        validate_kbi_protocol_layer_cross_contract_parity(tmp_path)

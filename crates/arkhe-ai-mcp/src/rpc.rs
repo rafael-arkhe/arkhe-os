@@ -3,6 +3,8 @@ use arkhe_os_core::status::component_status;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::server::McpServer;
+
 /// URL base da seção de erros estruturados do servidor MCP em `docs/API_REFERENCE.md`.
 pub const MCP_ERRORS_DOC_URL: &str =
     "https://github.com/rafael-arkhe/arkhe-os/blob/main/docs/API_REFERENCE.md#erros-estruturados";
@@ -35,13 +37,11 @@ pub use crate::catalog::{
 };
 pub use crate::rpc_runtime_client::{RuntimeHttpClient, DEFAULT_RUNTIME_TIMEOUT};
 pub use crate::rpc_types::{
-    validate_submit_work_artifacts, validate_submit_work_p9_tau,
-    validate_submit_work_p9_tau_with_manifest, EmptyParams, EvidenceGetArgs, InitializeParams,
-    JsonRpcRequest, McpErrorPayload, ResourceContent, ResourceDescriptor, ResourceReadParams,
-    ResourcesCapability, ServerCapabilities, SubmitWorkArgs, SubmitWorkP9TauError,
-    TauEpistemicLabel, ToolCallParams, ToolsCapability,
+    validate_submit_work_artifacts, validate_submit_work_p9_tau, EmptyParams, EvidenceGetArgs,
+    InitializeParams, JsonRpcRequest, McpErrorPayload, ResourceContent, ResourceDescriptor,
+    ResourceReadParams, ResourcesCapability, ServerCapabilities, SubmitWorkArgs,
+    SubmitWorkP9TauError, TauEpistemicLabel, ToolCallParams, ToolsCapability,
 };
-use crate::server::ValidatedAdapterManifest;
 
 /// Retorna o catálogo tipado de ferramentas MCP derivado de [`CanonicalMcpToolCatalog`].
 pub fn tool_definitions(locale: Locale) -> Vec<ToolDefinition> {
@@ -613,21 +613,21 @@ pub fn handle_rpc_for_locale(body: &str, locale: Locale) -> String {
 /// Processa requisições JSON-RPC MCP já desserializadas de forma assíncrona no locale ativo,
 /// suportando consultas e submissões ao `arkhe-runtime` (`/health`, `/v1/work` e `/v1/evidence/{digest}`).
 pub async fn handle_rpc_async_value(request: &Value, runtime: Option<&RuntimeHttpClient>) -> Value {
-    handle_rpc_async_value_for_locale_with_manifest(request, Locale::active(), runtime, None).await
+    handle_rpc_async_value_for_locale(request, Locale::active(), runtime).await
 }
 
-/// Processa requisições JSON-RPC MCP já desserializadas com confronto explícito contra o
-/// [`ValidatedAdapterManifest`] validado no boot.
+/// Processa requisições JSON-RPC MCP já desserializadas de forma assíncrona no locale ativo,
+/// confrontando `adapter_manifest_id` com `active_manifest_id` em modo fail-closed.
 pub async fn handle_rpc_async_value_with_manifest(
     request: &Value,
     runtime: Option<&RuntimeHttpClient>,
-    boot_manifest: Option<&ValidatedAdapterManifest>,
+    active_manifest_id: &str,
 ) -> Value {
     handle_rpc_async_value_for_locale_with_manifest(
         request,
         Locale::active(),
         runtime,
-        boot_manifest,
+        active_manifest_id,
     )
     .await
 }
@@ -638,16 +638,21 @@ pub async fn handle_rpc_async_value_for_locale(
     locale: Locale,
     runtime: Option<&RuntimeHttpClient>,
 ) -> Value {
-    handle_rpc_async_value_for_locale_with_manifest(request, locale, runtime, None).await
+    let embedded = McpServer::embedded_manifest_arc();
+    let active_manifest_id = runtime
+        .map(RuntimeHttpClient::active_manifest_id)
+        .unwrap_or_else(|| embedded.manifest_id());
+    handle_rpc_async_value_for_locale_with_manifest(request, locale, runtime, active_manifest_id)
+        .await
 }
 
-/// Processa requisições JSON-RPC MCP já desserializadas para um locale específico confrontando
-/// `adapter_manifest_id` contra o [`ValidatedAdapterManifest`] do boot.
+/// Processa requisições JSON-RPC MCP já desserializadas de forma assíncrona para um locale específico,
+/// confrontando `adapter_manifest_id` com `active_manifest_id` em modo fail-closed.
 pub async fn handle_rpc_async_value_for_locale_with_manifest(
     request: &Value,
     locale: Locale,
     runtime: Option<&RuntimeHttpClient>,
-    boot_manifest: Option<&ValidatedAdapterManifest>,
+    active_manifest_id: &str,
 ) -> Value {
     if !request.is_object() {
         return method_not_found_value(Value::Null, locale);
@@ -778,14 +783,6 @@ pub async fn handle_rpc_async_value_for_locale_with_manifest(
             if let Err(err) = catalog.validate_tool_call(&params.name, Some(&raw_args)) {
                 return catalog_validation_error_value(id, &err);
             }
-            let effective_manifest =
-                boot_manifest.or_else(|| runtime.and_then(|c| c.adapter_manifest()));
-            let p9_tau_check = match effective_manifest {
-                Some(manifest) => {
-                    validate_submit_work_p9_tau_with_manifest(&args, &raw_args, manifest)
-                }
-                None => validate_submit_work_p9_tau(&args, &raw_args),
-            };
             if let Err(err) = validate_submit_work_artifacts(&args, &raw_args) {
                 (
                     json!({
@@ -797,7 +794,9 @@ pub async fn handle_rpc_async_value_for_locale_with_manifest(
                     }),
                     true,
                 )
-            } else if let Err(err) = p9_tau_check {
+            } else if let Err(err) =
+                validate_submit_work_p9_tau(&args, &raw_args, active_manifest_id)
+            {
                 (
                     json!({
                         "configured": runtime.is_some(),

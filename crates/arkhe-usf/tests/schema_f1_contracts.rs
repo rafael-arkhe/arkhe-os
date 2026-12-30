@@ -3252,7 +3252,7 @@ fn agi_protocols_p8_p7_p6_schemas_fail_closed() {
                     .to_string(),
             ),
         }],
-        binding_lifecycle_state: IdentityLifecycleState::Bound,
+        binding_lifecycle_state: IdentityLifecycleState::VerifiedInScope,
         grants_arkhe_authority: false,
         authority_token_ref: Some(AuthTokenReference {
             auth_contract_id: AOS_CORE_AUTH_CONTRACT_ID.to_string(),
@@ -3270,6 +3270,11 @@ fn agi_protocols_p8_p7_p6_schemas_fail_closed() {
         binding_revocation_epoch: 5,
         issued_at_utc: "2026-12-29T12:00:00Z".to_string(),
         expires_at_utc: "2026-12-29T23:59:59Z".to_string(),
+        binding_scope: Some(arkhe_usf::contracts::IdentityBindingScope {
+            scope_kind: arkhe_usf::contracts::IdentityBindingScopeKind::Scoped,
+            scope_id: "scope:ucf:ledger-transfer-01".to_string(),
+            allowed_target_resources: vec!["res-ledger-transfer-01".to_string()],
+        }),
         immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
     };
 
@@ -3345,6 +3350,12 @@ fn agi_protocols_p8_p7_p6_schemas_fail_closed() {
             effect_intent_ref: "eff-intent-p6-0001".to_string(),
         },
         redefines_effect_states: false,
+        fencing_guard: arkhe_usf::contracts::GenerationFencingGuard {
+            generation_epoch: 1,
+            fencing_token_id: "fence-p6-e2e-0001".to_string(),
+            fencing_scope_resource_id: "res-ledger-transfer-01".to_string(),
+            allow_stale_generation: false,
+        },
         immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
     };
 
@@ -3401,11 +3412,22 @@ fn agi_protocols_p8_p7_p6_schemas_fail_closed() {
         .expect("avanço monotônico de revocation_epoch deve suceder");
 
     let verified = broker
-        .verify_agi_protocol_envelope(&binding, &causality, &intent, observed_physical_ms)
+        .verify_agi_protocol_envelope(
+            &binding,
+            &causality,
+            &intent,
+            observed_physical_ms,
+            arkhe_usf::contracts::USF_FREEZE_GATE_CODE,
+        )
         .expect("envelope P8+P7-HLC+P6 canônico deve ser aceito pelo ExecutionBroker");
     assert_eq!(verified.binding_id, "bind-p8-e2e-0001");
     assert_eq!(verified.causality_record_id, "caus-p7-e2e-0001");
     assert_eq!(verified.intent_id, "intent-p6-e2e-0001");
+    assert_eq!(verified.generation_epoch, 1);
+    assert_eq!(
+        verified.freeze_gate,
+        arkhe_usf::contracts::USF_FREEZE_GATE_CODE
+    );
     assert_eq!(verified.k_idem_digest, k_idem_digest);
 
     // 4. Bateria E2E negativa fail-closed — P8 (AOS-IDENTITY-BINDING-001).
@@ -3491,7 +3513,7 @@ fn agi_protocols_p8_p7_p6_schemas_fail_closed() {
 
     let mut p6_tampered_k_idem = intent.clone();
     p6_tampered_k_idem.k_idem.k_idem_digest =
-        "sha256:0000000000000000000000000000000000000000000000000000000000000000".to_string();
+        "sha256:1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef".to_string();
     assert!(matches!(
         broker.verify_p6_intent_and_outbox(&p6_tampered_k_idem),
         Err(UsfError::PolicyDenied { .. })
@@ -3530,7 +3552,8 @@ fn agi_protocols_p8_p7_p6_schemas_fail_closed() {
             &binding,
             &next_causality,
             &mismatched_intent,
-            observed_physical_ms
+            observed_physical_ms,
+            arkhe_usf::contracts::USF_FREEZE_GATE_CODE,
         ),
         Err(UsfError::PolicyDenied { .. })
     ));
@@ -3545,7 +3568,61 @@ fn agi_protocols_p8_p7_p6_schemas_fail_closed() {
             &next_causality,
             &aligned_intent,
             observed_physical_ms,
+            arkhe_usf::contracts::USF_FREEZE_GATE_CODE,
         )
         .expect("envelope corrigido deve suceder sem poluição de watermark HLC por falha prévia");
     assert_eq!(verified_next.hlc_logical_counter, 2);
+}
+
+#[test]
+fn ac_matrix_telemetry_rejects_trivial_placeholder_sha256_digests() {
+    use arkhe_usf::ac_matrix_telemetry::{
+        emit_live_ac_matrix_telemetry, DEFAULT_TELEMETRY_MAX_AGE_SECONDS,
+    };
+    use arkhe_usf::contracts::is_placeholder_sha256_digest;
+
+    let base_snapshot =
+        emit_live_ac_matrix_telemetry("2026-12-30T12:00:00Z", DEFAULT_TELEMETRY_MAX_AGE_SECONDS)
+            .expect("snapshot canônico vivo deve ser válido");
+    assert!(
+        !is_placeholder_sha256_digest(&base_snapshot.jcs_sha256),
+        "digest canônico real não pode ser classificado como placeholder"
+    );
+
+    let placeholders = [
+        "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    ];
+
+    for placeholder in placeholders {
+        assert!(
+            is_placeholder_sha256_digest(placeholder),
+            "placeholder trivial '{placeholder}' deve ser detectado"
+        );
+
+        let mut bad_evidence = base_snapshot.clone();
+        bad_evidence.ac_gates[0].evidence_digest = placeholder.to_string();
+        assert!(
+            matches!(
+                bad_evidence.validate(),
+                Err(UsfError::SchemaValidation { .. })
+            ),
+            "ac_gates[0].evidence_digest placeholder '{placeholder}' deve falhar fechado"
+        );
+
+        let mut bad_probe = base_snapshot.clone();
+        bad_probe.labs[0].probe_digest = placeholder.to_string();
+        assert!(
+            matches!(bad_probe.validate(), Err(UsfError::SchemaValidation { .. })),
+            "labs[0].probe_digest placeholder '{placeholder}' deve falhar fechado"
+        );
+
+        let mut bad_jcs = base_snapshot.clone();
+        bad_jcs.jcs_sha256 = placeholder.to_string();
+        assert!(
+            matches!(bad_jcs.validate(), Err(UsfError::ArtifactIntegrity { .. })),
+            "jcs_sha256 placeholder '{placeholder}' deve falhar fechado"
+        );
+    }
 }

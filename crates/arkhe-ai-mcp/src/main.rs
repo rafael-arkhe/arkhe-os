@@ -89,7 +89,7 @@ async fn main() -> ExitCode {
             }
         };
         let runtime = match RuntimeHttpClient::try_from_env() {
-            Ok(client) => client.map(|c| c.with_validated_manifest(validated_manifest)),
+            Ok(client) => client.map(|c| c.with_adapter_manifest(validated_manifest)),
             Err(err) => {
                 eprintln!(
                     "arkhe-mcp: FAIL_CLOSED: configuração inválida do arkhe-runtime no modo --stdio: {err}"

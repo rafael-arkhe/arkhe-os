@@ -900,3 +900,42 @@ pub const CANONICAL_AGI_ITEMS: [AgiCatalogItem; 20] = [
         receipt_schema: "usf.agi.juno.receipt-anchor.v1",
     },
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use arkhe_usf::contracts::is_placeholder_sha256_digest;
+
+    #[test]
+    fn model_registry_rejects_trivial_placeholder_sha256_digest() {
+        let placeholders = [
+            "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        ];
+
+        for placeholder in placeholders {
+            assert!(
+                is_placeholder_sha256_digest(placeholder),
+                "digest placeholder '{placeholder}' deve ser identificado como trivial"
+            );
+
+            let decision = evaluate_model_registry_action(&ModelRegistryActionRequest {
+                operation: ModelRegistryOperation::Resolve,
+                model_id: "arkhe-agi-n1-v1".to_string(),
+                digest_sha256: placeholder.to_string(),
+                epistemic_status: AgiEpistemicStatus::Verified,
+                freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
+            });
+
+            assert!(
+                !decision.allowed,
+                "ModelRegistry::resolve não pode aceitar digest placeholder '{placeholder}'"
+            );
+            assert_eq!(
+                decision.status_code, "REJECTED_INVALID_DIGEST",
+                "digest placeholder '{placeholder}' deve retornar REJECTED_INVALID_DIGEST"
+            );
+        }
+    }
+}

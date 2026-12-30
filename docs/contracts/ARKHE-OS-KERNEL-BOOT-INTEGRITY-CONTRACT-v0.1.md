@@ -329,5 +329,209 @@ Este contrato **complementa e aprofunda** `AOS-BOOT-001` (`docs/contracts/AOS-BO
 | `evidence_digest` + `failure_codes` | Persistidos obrigatoriamente no `Evidence Ledger` pelo `BootIntegrityMonitor` antes de `L7` (`BI-10`). |
 
 ### Verificação Consumidora *Fail-Closed*
-Este contrato é validado automaticamente pela suíte consumidora em:
+Este contrato é validado automaticamente pelas suítes consumidoras em:
 - `crates/arkhe-os-core/tests/aos_terminology_and_epistemic_guard_test.rs::enforces_kernel_boot_integrity_contract_v0_1_fail_closed`
+- `tests/test_boot_attestation_evidence_schema.py::test_kbi_protocol_layer_cross_contract_parity`
+
+---
+
+## 13. Camada Normativa de Protocolo Remoto de Integridade e Atestação de Boot (`KBI-*`, `v0.1.0`)
+
+> **ESTADO NORMATIVO DA CAMADA DE PROTOCOLO REMOTO (`KBI-*` — FAIL-CLOSED)**
+>
+> - **Identificador da Camada:** `KBI-*` (reconciliada *in-place* em `KDOC-06` — `ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1`)
+> - **Versão da Camada de Protocolo:** `v0.1.0`
+> - **Estado Normativo Obrigatório:** `BOOT_INTEGRITY_PROTOCOL_SPECIFIED_DRAFT` (subcamada de `SPECIFICATION_DRAFT`)
+> - **Separação Epistêmica:** `DATA_STRUCTURE ≠ CRYPTOGRAPHIC_VALIDATION ≠ SEMANTIC_VALIDATION ≠ POLICY_DECISION`
+> - **Seleção de Hardware, TPM, PCRs, *Hash Banks* e *Trust Anchors*:** `NOT_SELECTED`
+> - **Travas Vigentes:** `IMPLEMENTATION: NOT_AUTHORIZED · PRODUCTION_CONFIG: NOT_GENERATED · BUILD: NOT_AUTHORIZED · TESTS: NOT_RUN · HOMOLOGATION: NOT_ESTABLISHED · FREEZE: NOT_AUTHORIZED`
+
+Esta seção reconcilia a camada de protocolo remoto de integridade e atestação de boot (**`KBI-*`**, `v0.1.0`) diretamente dentro de **`KDOC-06`** (`ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1`), fechando a rastreabilidade bidirecional com **`KDOC-07`** (`docs/contracts/ARKHE-OS-KERNEL-BOOT-ATTESTATION-EVIDENCE-SCHEMA-v0.1.md`, `BAS-I01..BAS-I10`) e **`KDOC-02`** (`docs/contracts/ARKHE-OS-KERNEL-UNIFIED-SOURCE-TREE-v0.1.md`, `ARKHE-MOD-09` `arkhe/boot_measure/` e `ARKHE-MOD-12` `arkhe/attestation_bridge/`). Hardware concreto, modelo de TPM, índices de PCR, *hash banks* e *trust anchors* permanecem explicitamente **`NOT_SELECTED`**.
+
+### 13.1 Invariantes Normativos do Protocolo Remoto (`KBI-I01..KBI-I10`)
+
+| ID | Invariante `KBI-*` | Regra Normativa Obrigatória (*Fail-Closed*) | Alinhamento `KDOC-07` / `KDOC-02` |
+| --- | --- | --- | --- |
+| `KBI-I01` | **Separação Epistêmica do Protocolo Remoto** | O protocolo `KBI-*` preserva `DATA_STRUCTURE ≠ CRYPTOGRAPHIC_VALIDATION ≠ SEMANTIC_VALIDATION ≠ POLICY_DECISION` e `BOOT_COMPLETED ≠ BOOT_INTEGRITY_ESTABLISHED`; evidência remota jamais concede autoridade direta. | `BAS-I01`, `BI-01`, `AK-I04` |
+| `KBI-I02` | **Neutralidade de Hardware, PCRs, *Hash Banks* e *Trust Anchors*** | Hardware, TPM, índices de PCR, *hash banks* e *trust anchors* permanecem explicitamente `NOT_SELECTED` em `v0.1.0`; qualquer seleção implícita ou prematura falha fechado. | `BAS-I02`, `BI-09`, `AK-I06` |
+| `KBI-I03` | **Frescor Criptográfico e Domínio Canônico Anti-Replay** | Toda sessão de atestação exige `challenge_nonce >= 32` bytes (`>= 256` bits) vinculado ao domínio `"ARKHE:BOOT-ATTEST:v1" || 0x00 || challenge_nonce || context_digest`, vedando reutilização ou *cross-protocol replay*. | `BAS-I03`, `BI-06` |
+| `KBI-I04` | **Cobertura Contínua das 6 Fases (`A–F`)** | A evidência de protocolo cobre ordenadamente as 6 fases `A–F` (conciliadas com `L0–L8`) sem saltos silenciosos; ausência de fase obrigatória degrada ou bloqueia em modo *fail-closed*. | `BAS-I08`, `BI-02`, `ARKHE-MOD-09`, `arkhe/boot_measure/` |
+| `KBI-I05` | **Tipagem Epistêmica Estrita (`DECLARED`, `OBSERVED`, `PROTECTED`, `VERIFIED`)** | Toda alegação de medição é classificada em exatamente uma das 4 categorias (`DECLARED`, `OBSERVED`, `PROTECTED`, `VERIFIED`); auto-declaração (`DECLARED`) nunca pode ser promovida silenciosamente a `VERIFIED` e cifragem em repouso (`LUKS2`) nunca prova integridade de boot. | `BAS-I01`, `BAS-I07`, `BI-03`, `AK-I10` |
+| `KBI-I06` | **Fechamento Determinístico dos 6 Vereditos** | A avaliação do protocolo produz exclusivamente um dos 6 vereditos fechados (`BOOT_INTEGRITY_VERIFIED..NOT_EVALUATED`), conciliados com o catálogo de política `AOS-BOOT-001` / `KDOC-08`; erro, divergência ou ambiguidade nunca retorna `BOOT_INTEGRITY_VERIFIED`. | `BAS-I07`, `BI-04`, `AOS-BOOT-001` |
+| `KBI-I07` | **Integridade Referencial e Limites Anti-DoS** | Mensagens do protocolo respeitam integridade referencial fechada (`ObjectReference <= 256`, sem ciclos), teto de envelope (`16 MiB`), profundidade (`32`), eventos (`65.536`) e extensões (`32`, rejeitando `CRITICAL` desconhecida). | `BAS-I04`, `BAS-I05`, `BAS-I06` |
+| `KBI-I08` | **Reconstrução Determinística *Event Log* ↔ *Quote* ↔ Referência** | O verificador reconstrói de forma determinística as medições a partir do `MeasurementEventLog`, confronta com `AttestationQuote` e compara contra `ReferenceValueSet` sem truncamento silencioso. | `BAS-I08`, `ARKHE-MOD-12`, `arkhe/attestation_bridge/` |
+| `KBI-I09` | **Ancoragem Auditável e Não-Substituição de `AOS-AUTH-001`** | Vereditos e provas do protocolo são ancorados de forma imutável no `Evidence Ledger` (`BI-10`), mantendo estrita separação frente a emissão de capacidades em `AOS-AUTH-001`. | `BAS-I10`, `BI-07`, `BI-10` |
+| `KBI-I10` | **Disciplina Epistêmica e Bloqueio de Promoção Prematura** | A camada `KBI-*` permanece `BOOT_INTEGRITY_PROTOCOL_SPECIFIED_DRAFT` (`v0.1.0`) com `KBI-TC-001..020` em `NOT_RUN`, `KBI-ADR-001..015` em `PENDING` e `KBI-B01..B15` em `BLOCKED` até fechamento integral das evidências. | `BAS-I09`, `BI-12`, `AK-I10` |
+
+### 13.2 As 9 Entidades Lógicas do Protocolo Remoto
+
+O protocolo `KBI-*` particiona responsabilidades em exatamente **9 entidades lógicas** sem privilégio implícito:
+
+| # | Entidade Lógica | Papel Normativo no Protocolo `KBI-*` | Fronteira *Fail-Closed* |
+| --- | --- | --- | --- |
+| 1 | `Attester` | Nó ou instância de boot que responde à solicitação de atestação com evidências estruturadas (`AttestationResponse`). | Nunca auto-emite `BOOT_INTEGRITY_VERIFIED` nem decide política. |
+| 2 | `Verifier` | Avaliador independente que gera `challenge_nonce`, valida estrutura, criptografia abstrata, reconstrução semântica e emite veredito. | Falha de qualquer etapa produz veredito não positivo (`BOOT_INTEGRITY_UNTRUSTED` / `BOOT_INTEGRITY_INDETERMINATE`). |
+| 3 | `RelyingParty` | Consumidor externo ou local que condiciona decisões de negócio ou federação ao veredito auditável do `Verifier`. | Trata `NOT_EVALUATED` e `BOOT_INTEGRITY_INDETERMINATE` como recusa *fail-closed*. |
+| 4 | `ReferenceValueProvider` | Provedor versionado de `ReferenceValueSet` esperado por perfil de substrato (`ARKHE-OS / LINUX-KERNEL-SUBSTRATE`). | Conjunto vencido ou sem proveniência válida bloqueia avaliação positiva. |
+| 5 | `TrustAnchorCustodian` | Entidade lógica responsável pela governança e rotação futura de *trust anchors* (atualmente `NOT_SELECTED`). | Proibido embutir chaves reais ou fixar âncoras nesta fase (`BI-09`). |
+| 6 | `BootMeasurementCollector` | Coletor lógico das medições ao longo das fases `A–F` (alinhado a `arkhe/boot_measure/` nas fases `C–F`). | Lacuna de fase ou perda de ordenação monotônica força registro de limitação bloqueante. |
+| 7 | `AttestationQuoteGenerator` | Emissor lógico da declaração assinável `AttestationQuote` vinculada ao domínio criptográfico canônico. | Mantém hardware, TPM, PCRs e *hash banks* como `NOT_SELECTED` em `v0.1.0`. |
+| 8 | `EvidenceLedgerAnchor` | Serviço de ancoragem *append-only* (`Evidence Ledger` / `WormGraph`) que persiste vereditos e digests de evidência. | Falha de persistência bloqueia promoção de confiança (`BI-10`). |
+| 9 | `PolicyDecisionConsumer` | Consumidor de política operacional (`BootIntegrityMonitor` / `System Manager` / `AOS-BOOT-001`) estritamente separado do `Verifier`. | Preserva `SEMANTIC_VALIDATION ≠ POLICY_DECISION` e `TRUST ≠ AUTHORITY`. |
+
+### 13.3 As 6 Fases de Boot do Protocolo (`A–F`)
+
+As **6 fases (`A–F`)** padronizam o escopo abstrato de medição e atestação entre `KDOC-06`, `KDOC-07` e `KDOC-02`, sem fixar PCRs concretos (`NOT_SELECTED`):
+
+| Fase | Nome Normativo da Fase | Conciliação `L0–L8` | Escopo Abstrato de Medição (`NOT_SELECTED`) | Módulo `KDOC-02` Associado |
+| --- | --- | --- | --- | --- |
+| `Fase A` | **Pré-boot / Firmware** | `L0–L1` | Raiz de confiança de hardware, firmware UEFI, política Secure Boot e estado IOMMU (hardware/PCRs `NOT_SELECTED`). | Plataforma (`AK-PD-03..05`) |
+| `Fase B` | **Bootloader** | `L2` | Imagem do bootloader, política de inicialização e piso anti-rollback (sem seleção de formato concreto). | Plataforma (`AK-PD-03`) |
+| `Fase C` | **Kernel** | `L3` | Imagem do kernel `ARKHE-OS / LINUX-KERNEL-SUBSTRATE`, `cmdline` autenticada e política de módulos. | `arkhe/boot_measure/` (`ARKHE-MOD-09`) |
+| `Fase D` | **Initramfs / Early Userspace** | `L4` | Imagem `initramfs`, verificadores iniciais e política controlada de desbloqueio (sem equiparar cifragem a integridade). | `arkhe/boot_measure/` (`ARKHE-MOD-09`) |
+| `Fase E` | **Rootfs / Montagem e Integridade** | `L5` | Raiz criptográfica do `rootfs`, montagem somente leitura autenticada e integridade de políticas base. | `arkhe/boot_measure/` (`ARKHE-MOD-09`) |
+| `Fase F` | **Handover / Atestação para Trust Layer** | `L6–L8` | Consolidação de `boot_instance_id`, exportação somente leitura de evidências e entrega ao `Verifier` / `BootIntegrityMonitor`. | `arkhe/attestation_bridge/` (`ARKHE-MOD-12`) |
+
+### 13.4 Domínio Criptográfico Canônico (`qualifying_data`)
+
+Para eliminar ataques de confusão de protocolo (*cross-protocol replay*) e vincular deterministicamente a evidência ao desafio e ao contexto da sessão, toda geração e verificação de `qualifying_data` em `KBI-*` obedece à construção normativa de separação de domínio abaixo:
+
+```text
+"ARKHE:BOOT-ATTEST:v1" || 0x00 || challenge_nonce || context_digest
+```
+
+- **`"ARKHE:BOOT-ATTEST:v1"`**: rótulo ASCII fixo e imutável de separação de domínio do protocolo de atestação de boot.
+- **`0x00`**: separador explícito de 1 byte impedindo ambiguidade de fronteira entre o prefixo de domínio e os campos subsequentes.
+- **`challenge_nonce`**: desafio opaco gerado pelo `Verifier` com tamanho mínimo obrigatório **`>= 32` bytes** (`>= 256` bits), de uso único por sessão (`KBI-I03`, `BAS-I03`).
+- **`context_digest`**: resumo canônico do contexto da solicitação (`request_id`, `expected_policy_ref`, `requested_scope` e perfil de substrato), mantendo a escolha concreta de função de hash, *hash banks* e *trust anchors* explicitamente **`NOT_SELECTED`** até fechamento de `KBI-ADR-005` e `BAS-ADR-001`.
+
+### 13.5 As 4 Categorias Epistêmicas de Evidência
+
+Toda evidência ou alegação transportada pelo protocolo `KBI-*` deve declarar explicitamente uma das **4 categorias fechadas** abaixo:
+
+| Categoria | Significado Epistêmico Normativo | Regra *Fail-Closed* |
+| --- | --- | --- |
+| `DECLARED` | Afirmação declarada por um produtor ou manifesto sem verificação independente ainda concluída. | Jamais suficiente isoladamente para `BOOT_INTEGRITY_VERIFIED`. |
+| `OBSERVED` | Registro coletado em tempo de execução ou *event log* (`MeasurementEventLog`) ainda não vinculado criptograficamente. | Exige reconstrução determinística contra `AttestationQuote` antes de avaliação semântica. |
+| `PROTECTED` | Evidência estruturalmente protegida por envelope de integridade/assinatura abstrata (`AttestationQuote`), ainda sem confronto semântico completo. | Assinatura válida não implica conformidade semântica (`CRYPTOGRAPHIC_VALIDATION ≠ SEMANTIC_VALIDATION`). |
+| `VERIFIED` | Evidência aprovada cumulativamente nos planos estrutural, criptográfico abstrato e semântico contra `ReferenceValueSet` sem limitações bloqueantes. | Ainda sujeita à separação `SEMANTIC_VALIDATION ≠ POLICY_DECISION`. |
+
+### 13.6 Os 6 Vereditos Normativos do Protocolo (`BOOT_INTEGRITY_VERIFIED..NOT_EVALUATED`) e Reconciliação `AOS-BOOT-001` / `KDOC-08`
+
+O resultado consolidado emitido pelo `Verifier` no protocolo remoto `KBI-*` pertence exclusivamente ao conjunto fechado de **6 vereditos**:
+
+| # | Veredito Normativo | Semântica *Fail-Closed* | Condição de Emissão |
+| --- | --- | --- | --- |
+| 1 | `BOOT_INTEGRITY_VERIFIED` | Todas as fases obrigatórias `A–F` verificadas, reconstrução *Event Log* ↔ *Quote* ↔ `ReferenceValueSet` íntegra e zero limitações bloqueantes. | Habilita avaliação de política pelo `PolicyDecisionConsumer`; não concede autoridade `AOS-AUTH-001`. |
+| 2 | `BOOT_INTEGRITY_DEGRADED` | Desvio não bloqueante expressamente tolerado por política explícita, acompanhado de `EvidenceLimitations` e `failure_codes` obrigatórios. | Proibido mascarar degradação ou promover silenciosamente para `BOOT_INTEGRITY_VERIFIED`. |
+| 3 | `BOOT_INTEGRITY_UNTRUSTED` | Falha criptográfica, assinatura inválida, violação de domínio `"ARKHE:BOOT-ATTEST:v1"`, *replay* ou divergência semântica contra `ReferenceValueSet`. | Impõe recusa imediata e bloqueio *fail-closed* (`BOOT_INTEGRITY_REJECTED` / `BOOT_BLOCKED` na política). |
+| 4 | `BOOT_INTEGRITY_INCOMPLETE` | Evidência estruturalmente insuficiente, fase obrigatória `A–F` ausente, *event log* truncado ou referência obrigatória órfã. | Tratado como não confiável em modo *fail-closed* (`BOOT_INTEGRITY_INDETERMINATE` / `BOOT_BLOCKED`). |
+| 5 | `BOOT_INTEGRITY_INDETERMINATE` | Impossibilidade técnica ou epistêmica de concluir avaliação (ex.: *timeout*, `ReferenceValueSet` indisponível, limitação bloqueante não resolvida). | Nunca degradado para positivo; consumidores tratam como recusa *fail-closed*. |
+| 6 | `NOT_EVALUATED` | Sessão não iniciada, interrompida antes da avaliação ou fora do escopo aplicável. | Nenhuma suposição de integridade ou confiança é permitida (`BOOT_INTEGRITY_HOLD` / `BOOT_BLOCKED`). |
+
+Para paridade executável com a máquina de 14 estados (Seção 5), `AOS-BOOT-001` e `AttestationVerificationDecision` (`KDOC-07` / `KDOC-08`), os vereditos remotos acima reconciliam-se com o catálogo fechado de **6 estados de decisão de política**:
+
+| # | Veredito de Política Reconciliado (`KBI` / `AOS-BOOT-001`) | Estado na Máquina (Seção 5) | Mapeamento `AOS-BOOT-001` / `KDOC-08` | Semântica *Fail-Closed* |
+| --- | --- | --- | --- | --- |
+| 01 | `BOOT_INTEGRITY_VERIFIED` | `BOOT_INTEGRITY_VERIFIED` | `BOOT_VERIFIED` / `BOOT_INTEGRITY_VERIFIED` | Todas as fases `A–F`, os 17 checks `BOOT-REQ-001..BOOT-LIMIT-001` e as validações estrutural, criptográfica, semântica e de política foram aprovadas; ainda **não** concede autoridade sem `L7`. |
+| 02 | `BOOT_INTEGRITY_DEGRADED` | `BOOT_DEGRADED_RESTRICTED` | `BOOT_DEGRADED` / `BOOT_ATTESTATION_HOLD` (restrito) | Desvio não obrigatório explicitamente tolerado pelo perfil, exigindo `failure_codes` não vazio e registro em `EvidenceLimitations`; autoridade estritamente reduzida. |
+| 03 | `BOOT_INTEGRITY_RECOVERY_LIMITED` | `RECOVERY_LIMITED` | `RECOVERY_LIMITED` / `BOOT_ATTESTATION_HOLD` (recuperação) | Modo de recuperação isolado e autenticado fora de banda, sem herança de capacidades operacionais e vedada promoção direta a `TRUST_KERNEL_ACTIVE`. |
+| 04 | `BOOT_INTEGRITY_INDETERMINATE` | `BOOT_BLOCKED` | `BOOT_BLOCKED` / `BOOT_ATTESTATION_INDETERMINATE` | Evidência incompleta (`BOOT_INTEGRITY_INCOMPLETE`), *timeout* de verificador, evento crítico não classificável ou limitação bloqueante (`BOOT-LIMIT-001`); bloqueia autoridade em modo *fail-closed*. |
+| 05 | `BOOT_INTEGRITY_HOLD` | `BOOT_INTEGRITY_EVALUATING` / contido | `BOOT_BLOCKED` (pendente) / `BOOT_ATTESTATION_HOLD` | Suspensão *fail-closed* aguardando resolução de pré-condição externa, política ou revalidação (`NOT_EVALUATED`); nunca libera autoridade operacional. |
+| 06 | `BOOT_INTEGRITY_REJECTED` | `BOOT_BLOCKED` | `BOOT_BLOCKED` / `BOOT_ATTESTATION_REJECTED` | Falha criptográfica (`BOOT_INTEGRITY_UNTRUSTED`), assinatura inválida, violação de `"ARKHE:BOOT-ATTEST:v1"`, rollback, `cmdline` adulterada ou divergência semântica; transição imediata para `BOOT_BLOCKED`. |
+
+### 13.7 Ameaças de Protocolo Remoto (`KBI-T01..KBI-T12`)
+
+| ID | Ameaça de Protocolo Remoto (`KBI-*`) | Vetor / Superfície | Invariantes Protegidos | Resposta *Fail-Closed* |
+| --- | --- | --- | --- | --- |
+| `KBI-T01` | *Replay* de `AttestationResponse` ou `AttestationQuote` de sessão anterior | Reutilização de evidência antiga | `KBI-I03` | Rejeição imediata (`BOOT_INTEGRITY_UNTRUSTED` / `BOOT_INTEGRITY_REJECTED`) por divergência de `challenge_nonce`. |
+| `KBI-T02` | Confusão de domínio criptográfico (*cross-protocol replay*) | Reuso de assinatura de outro protocolo como `qualifying_data` | `KBI-I03` | Verificação obrigatória do prefixo `"ARKHE:BOOT-ATTEST:v1" || 0x00 || challenge_nonce || context_digest`. |
+| `KBI-T03` | Truncamento ou omissão silenciosa de fases `A–F` no `MeasurementEventLog` | Supressão de medições de kernel/`initramfs`/`rootfs` | `KBI-I04`, `KBI-I08` | Reconstrução diverge da *quote* ou detecta fase ausente (`BOOT_INTEGRITY_INCOMPLETE` / `BOOT_INTEGRITY_UNTRUSTED`). |
+| `KBI-T04` | Promoção silenciosa de evidência `DECLARED` ou `OBSERVED` para `VERIFIED` | Confusão de planos epistêmicos | `KBI-I01`, `KBI-I05` | Bloqueio *fail-closed* por violação de tipagem epistêmica. |
+| `KBI-T05` | Substituição ou rebaixamento (*downgrade*) de `ReferenceValueSet` | Uso de conjunto de referência expirado ou forjado | `KBI-I08` | Validação de proveniência e janela de validade; falha impõe `BOOT_INTEGRITY_UNTRUSTED` / `BOOT_INTEGRITY_INDETERMINATE`. |
+| `KBI-T06` | *DoS* estrutural via envelope gigante, aninhamento profundo ou explosão de eventos | Envelope `> 16 MiB`, profundidade `> 32`, `> 65.536` eventos | `KBI-I07` | Rejeição pré-semântica imediata em modo *fail-closed*. |
+| `KBI-T07` | Injeção de `Extension` `CRITICAL` desconhecida para induzir interpretação parcial | Extensão não suportada marcada como `CRITICAL` | `KBI-I07` | Rejeição obrigatória sem degradação silenciosa (`BOOT-RESP-003`). |
+| `KBI-T08` | Ataque *relay* / *cuckoo* desacoplando `Attester` real do contexto da sessão | Redirecionamento de desafio entre nós distintos | `KBI-I03`, `KBI-I09` | Vinculação obrigatória de `context_digest`, `boot_instance_id` e janela de frescor. |
+| `KBI-T09` | Supressão de `EvidenceLimitations` bloqueantes para forjar veredito positivo | Omissão de eventos desconhecidos ou lacunas | `KBI-I06`, `KBI-I08` | Qualquer limitação bloqueante impede `BOOT_INTEGRITY_VERIFIED` (`BOOT-LIMIT-001`). |
+| `KBI-T10` | Auto-atestação ou fusão indevida entre `Attester`, `Verifier` e `PolicyDecisionConsumer` | Quebra de separação de entidades lógicas | `KBI-I01`, `KBI-I09` | Separação obrigatória de papéis e recusa de auto-emissão de veredito. |
+| `KBI-T11` | Seleção prematura ou fixa de hardware/PCRs/*hash banks*/*trust anchors* no rascunho | Acoplamento não autorizado em `v0.1.0` | `KBI-I02`, `KBI-I10` | Rejeição nos guardas consumidores enquanto status for `NOT_SELECTED`. |
+| `KBI-T12` | Promoção epistêmica falsa de `BOOT_INTEGRITY_PROTOCOL_SPECIFIED_DRAFT` para implementado/homologado | Remoção de travas ou falsificação de status `NOT_RUN` | `KBI-I10` | Falha imediata nos testes consumidores *fail-closed*. |
+
+### 13.8 Testes Documentais do Protocolo (`KBI-TC-001..KBI-TC-020`)
+
+Todos os 20 cenários abaixo são especificações documentais com status obrigatório **`NOT_RUN`**:
+
+| ID | Foco do Teste `KBI-*` | Critério de Aceitação Normativo (*Fail-Closed*) | Status |
+| --- | --- | --- | --- |
+| `KBI-TC-001` | Domínio `"ARKHE:BOOT-ATTEST:v1"` | Rejeita `qualifying_data` sem prefixo `"ARKHE:BOOT-ATTEST:v1" || 0x00 || challenge_nonce || context_digest` (`KBI-I03`). | `NOT_RUN` |
+| `KBI-TC-002` | Entropia mínima de `challenge_nonce` | Rejeita `challenge_nonce` menor que `32` bytes (`256` bits) (`KBI-I03`, `BAS-I03`). | `NOT_RUN` |
+| `KBI-TC-003` | Anti-replay entre sessões | Rejeita reutilização de `AttestationResponse` com `challenge_nonce` já consumido (`KBI-T01`). | `NOT_RUN` |
+| `KBI-TC-004` | Confusão de contexto (`context_digest`) | Rejeita evidência cujo `context_digest` diverge da solicitação original (`KBI-T02`, `KBI-T08`). | `NOT_RUN` |
+| `KBI-TC-005` | Cobertura completa das fases `A–F` | Rejeita ou marca `BOOT_INTEGRITY_INCOMPLETE` quando qualquer fase obrigatória `A–F` é omitida (`KBI-I04`). | `NOT_RUN` |
+| `KBI-TC-006` | Reconstrução *Event Log* ↔ *Quote* | Rejeita divergência entre `MeasurementEventLog` reconstruído e `AttestationQuote` (`KBI-I08`, `KBI-T03`). | `NOT_RUN` |
+| `KBI-TC-007` | Comparação com `ReferenceValueSet` | Emite `BOOT_INTEGRITY_UNTRUSTED` / `BOOT_INTEGRITY_REJECTED` diante de medição divergente do conjunto de referência (`KBI-I08`). | `NOT_RUN` |
+| `KBI-TC-008` | `ReferenceValueSet` expirado/inválido | Rejeita conjunto de referência fora da janela de validade ou sem proveniência (`KBI-T05`). | `NOT_RUN` |
+| `KBI-TC-009` | Tipagem `DECLARED` não promovível | Bloqueia promoção de evidência `DECLARED` diretamente para `VERIFIED` (`KBI-I05`, `KBI-T04`). | `NOT_RUN` |
+| `KBI-TC-010` | Tipagem `OBSERVED` / `PROTECTED` | Garante que `OBSERVED` e `PROTECTED` nunca saltam validação semântica (`KBI-I01`, `KBI-I05`). | `NOT_RUN` |
+| `KBI-TC-011` | Veredito `BOOT_INTEGRITY_DEGRADED` | Exige `EvidenceLimitations` e `failure_codes` explícitos; veda promoção silenciosa (`KBI-I06`). | `NOT_RUN` |
+| `KBI-TC-012` | Veredito `BOOT_INTEGRITY_INDETERMINATE` | Garante tratamento *fail-closed* por `RelyingParty` e `PolicyDecisionConsumer` (`KBI-I06`). | `NOT_RUN` |
+| `KBI-TC-013` | Vereditos `NOT_EVALUATED` / `BOOT_INTEGRITY_HOLD` / `BOOT_INTEGRITY_RECOVERY_LIMITED` | Garante que nenhum estado não verificado resulte em confiança ou herança de autoridade operacional (`KBI-I01`, `KBI-I06`). | `NOT_RUN` |
+| `KBI-TC-014` | Limites estruturais anti-DoS | Rejeita envelope `> 16 MiB`, profundidade `> 32`, `> 65.536` eventos ou `> 256` referências (`KBI-I07`, `KBI-T06`). | `NOT_RUN` |
+| `KBI-TC-015` | Extensão `CRITICAL` desconhecida | Rejeita imediatamente extensão `CRITICAL` não suportada sem degradação silenciosa (`KBI-I07`, `KBI-T07`). | `NOT_RUN` |
+| `KBI-TC-016` | Limitações bloqueantes | Impede `BOOT_INTEGRITY_VERIFIED` na presença de limitação `BLOCKING` (`KBI-T09`, `BAS-I07`). | `NOT_RUN` |
+| `KBI-TC-017` | Separação das 9 entidades lógicas | Rejeita auto-atestação onde `Attester` atua como `Verifier` ou concede `AOS-AUTH-001` (`KBI-I09`, `KBI-T10`). | `NOT_RUN` |
+| `KBI-TC-018` | Ancoragem obrigatória no `Evidence Ledger` | Falha na `EvidenceLedgerAnchor` bloqueia liberação de confiança (`KBI-I09`, `BI-10`). | `NOT_RUN` |
+| `KBI-TC-019` | Neutralidade `NOT_SELECTED` | Falha fechado se hardware, TPM, PCRs, *hash banks* ou *trust anchors* forem fixados em `v0.1.0` (`KBI-I02`, `KBI-T11`). | `NOT_RUN` |
+| `KBI-TC-020` | Guarda epistêmica `KBI-I10` e paridade `KDOC-06 ↔ KDOC-07 ↔ KDOC-02` | Falha fechado diante de remoção de travas, `.config`, quebra de paridade cruzada ou promoção prematura (`KBI-I10`, `KBI-T12`). | `NOT_RUN` |
+
+### 13.9 Decisões Arquiteturais Pendentes do Protocolo (`KBI-ADR-001..KBI-ADR-015`)
+
+Todas as 15 ADRs do protocolo remoto permanecem em estado **`PENDING`**:
+
+| ID | Título / Escopo da Decisão Pendente (`KBI-*`) | Dependência Cruzada | Status |
+| --- | --- | --- | --- |
+| `KBI-ADR-001` | Seleção futura do perfil de hardware de referência e raiz de confiança (atualmente `NOT_SELECTED`) | `BIC-ADR-001`, `BAS-ADR-005`, `AK-PD-04` | `PENDING` |
+| `KBI-ADR-002` | Governança de *trust anchors* de atestação remota e cerimônia de custódia (atualmente `NOT_SELECTED`) | `BIC-ADR-002`, `BAS-ADR-007`, `AK-PD-06` | `PENDING` |
+| `KBI-ADR-003` | Suítes criptográficas de assinatura de *quote* e trilha PQC (`FIPS 204`) (atualmente `NOT_SELECTED`) | `BIC-ADR-003`, `BAS-ADR-006`, `AK-PD-06` | `PENDING` |
+| `KBI-ADR-004` | Alocação normativa de índices de PCR e *hash banks* pelas fases `A–F` (atualmente `NOT_SELECTED`) | `BIC-ADR-008`, `BAS-ADR-005`, `AK-PD-05` | `PENDING` |
+| `KBI-ADR-005` | Função de hash e canonicalização exata de `context_digest` em `"ARKHE:BOOT-ATTEST:v1"` | `BAS-ADR-001`, `AOS-JSON-C14N-1` | `PENDING` |
+| `KBI-ADR-006` | Transporte autenticado de fio entre `Attester`, `Verifier` e `RelyingParty` (`ARKHEIPC` / `WSS` / mTLS) | `BIC-ADR-010`, `AK-PD-11` | `PENDING` |
+| `KBI-ADR-007` | Formato canônico de serialização do protocolo (`JSON` vs. `CBOR` / `COSE_Sign1`) | `BAS-ADR-002`, `arkhe-os/protocols/` | `PENDING` |
+| `KBI-ADR-008` | Governança, assinatura e janela de validade de `ReferenceValueSet` por release | `BAS-ADR-008`, `KDOC-15` | `PENDING` |
+| `KBI-ADR-009` | Política normativa de eventos desconhecidos no `MeasurementEventLog` nas fases `A–F` | `BAS-ADR-003` | `PENDING` |
+| `KBI-ADR-010` | Matriz determinística de mapeamento de `EvidenceLimitations` para os 6 vereditos `KBI-*` | `BAS-ADR-004`, `BAS-ADR-011` | `PENDING` |
+| `KBI-ADR-011` | Janela de frescor (`freshness_window`) e proteção contra ataques *relay* / *cuckoo* | `BIC-ADR-005`, `KBI-T08` | `PENDING` |
+| `KBI-ADR-012` | Política de reatestação periódica em `Fase F` (`L8`) e revogação de veredito pós-boot | `BIC-ADR-014`, `BIC-ADR-011` | `PENDING` |
+| `KBI-ADR-013` | Contrato de ancoragem externa da `EvidenceLedgerAnchor` (`WormGraph` / recibos verificáveis) | `AOS-EFFECT-001`, `D14` | `PENDING` |
+| `KBI-ADR-014` | Acoplamento somente leitura de `arkhe/boot_measure/` e `arkhe/attestation_bridge/` com *userspace* | `KDOC-02`, `KDOC-12` | `PENDING` |
+| `KBI-ADR-015` | Critérios objetivos de homologação independente e transição de `BOOT_INTEGRITY_PROTOCOL_SPECIFIED_DRAFT` | `BIC-ADR-015`, `BAS-ADR-012`, `KDOC-16` | `PENDING` |
+
+### 13.10 Bloqueios Normativos do Protocolo (`KBI-B01..KBI-B15`)
+
+Todos os 15 bloqueios abaixo permanecem em estado **`BLOCKED`** e impedem implementação, geração de `.config` ou congelamento:
+
+| ID | Bloqueio Normativo (`KBI-*`) | Critério Objetivo de Destravamento | Status |
+| --- | --- | --- | --- |
+| `KBI-B01` | Hardware de referência e raiz de confiança permanecem `NOT_SELECTED` | Fechamento de `KBI-ADR-001`, `BAS-B06` e `AK-PD-04`. | `BLOCKED` |
+| `KBI-B02` | *Trust anchors* e cerimônia de chaves de atestação permanecem `NOT_SELECTED` | Fechamento de `KBI-ADR-002` e `BIC-G06`. | `BLOCKED` |
+| `KBI-B03` | Algoritmos de assinatura e *hash banks* permanecem `NOT_SELECTED` | Fechamento de `KBI-ADR-003` e `BAS-ADR-006`. | `BLOCKED` |
+| `KBI-B04` | Alocação de índices PCR pelas fases `A–F` permanece `NOT_SELECTED` | Fechamento de `KBI-ADR-004`, `BIC-G07` e `AK-PD-05`. | `BLOCKED` |
+| `KBI-B05` | Canonicalização exata de `context_digest` em `"ARKHE:BOOT-ATTEST:v1"` aberta | Fechamento de `KBI-ADR-005` e `BAS-B01`. | `BLOCKED` |
+| `KBI-B06` | Transporte autenticado e limites de sessão do protocolo não congelados | Fechamento de `KBI-ADR-006` e `KDOC-12`. | `BLOCKED` |
+| `KBI-B07` | Perfil final de serialização (`JSON`/`CBOR`) pendente de decisão formal | Fechamento de `KBI-ADR-007` e `BAS-B05`. | `BLOCKED` |
+| `KBI-B08` | Governança e proveniência de `ReferenceValueSet` não estabelecidas | Fechamento de `KBI-ADR-008` e `KDOC-15`. | `BLOCKED` |
+| `KBI-B09` | Política de eventos desconhecidos e matriz de `EvidenceLimitations` pendentes | Fechamento de `KBI-ADR-009`, `KBI-ADR-010`, `BAS-B02` e `BAS-B03`. | `BLOCKED` |
+| `KBI-B10` | Proteção contra *relay* e reatestação pós-boot (`L8`) sem especificação executável | Fechamento de `KBI-ADR-011` e `KBI-ADR-012`. | `BLOCKED` |
+| `KBI-B11` | Integração verificável da `EvidenceLedgerAnchor` pendente | Fechamento de `KBI-ADR-013` e `BIC-G09`. | `BLOCKED` |
+| `KBI-B12` | Interfaces `arkhe/boot_measure/` e `arkhe/attestation_bridge/` permanecem `IMPLEMENTATION: NOT_AUTHORIZED` | Fechamento de `KBI-ADR-014` e `KDOC-09..KDOC-16`. | `BLOCKED` |
+| `KBI-B13` | Configuração `.config` de produção e build operacional permanecem proibidos | Fechamento dos Gates `BIC-G01..BIC-G15` e `BAS-B08`. | `BLOCKED` |
+| `KBI-B14` | Suíte `KBI-TC-001..KBI-TC-020` permanece `NOT_RUN` sem ambiente reproduzível | Execução independente de `KBI-TC-001..020` e `BAS-TC-001..025`. | `BLOCKED` |
+| `KBI-B15` | Homologação não estabelecida e congelamento proibido (`FREEZE: NOT_AUTHORIZED`) | Aprovação de `KBI-ADR-015`, `BAS-B10` e auditoria independente (`AOS-I20`). | `BLOCKED` |
+
+### 13.11 Rastreabilidade Cruzada (`KDOC-06` ↔ `KDOC-07` ↔ `KDOC-02`)
+
+Esta camada `KBI-*` em `KDOC-06` mantém paridade bidirecional verificada automaticamente com:
+- **`KDOC-07`** (`docs/contracts/ARKHE-OS-KERNEL-BOOT-ATTESTATION-EVIDENCE-SCHEMA-v0.1.md`): `KBI-I01..KBI-I10` ↔ `BAS-I01..BAS-I10`, fases `A–F`, `KBI-TC-001..020` ↔ `BAS-TC-001..025`, `KBI-ADR-001..015` ↔ `BAS-ADR-001..012`, `KBI-B01..B15` ↔ `BAS-B01..B10`.
+- **`KDOC-02`** (`docs/contracts/ARKHE-OS-KERNEL-UNIFIED-SOURCE-TREE-v0.1.md`): registro `KDOC-06` / `KDOC-07`, módulos `arkhe/boot_measure/` (`ARKHE-MOD-09`) e `arkhe/attestation_bridge/` (`ARKHE-MOD-12`), mantendo `IMPLEMENTATION = NOT_AUTHORIZED` e `PRODUCTION_CONFIG = NOT_GENERATED`.
+- **Teste consumidor *fail-closed*:** `tests/test_boot_attestation_evidence_schema.py::test_kbi_protocol_layer_cross_contract_parity`.
+

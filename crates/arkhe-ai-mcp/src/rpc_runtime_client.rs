@@ -6,7 +6,7 @@ use arkhe_runtime_client::{
 };
 use serde_json::{json, Value};
 
-use crate::rpc::{validate_submit_work_p9_tau_with_manifest, SubmitWorkArgs};
+use crate::rpc::{validate_submit_work_p9_tau, SubmitWorkArgs, TauEpistemicLabel};
 use crate::server::{McpServer, ValidatedAdapterManifest};
 
 /// Timeout padrão aplicado às chamadas HTTP para o `arkhe-runtime`.
@@ -17,7 +17,7 @@ pub const DEFAULT_RUNTIME_TIMEOUT: Duration = Duration::from_secs(5);
 pub struct RuntimeHttpClient {
     base_url: String,
     sdk: ArkheRuntimeClient,
-    adapter_manifest: Option<Arc<ValidatedAdapterManifest>>,
+    adapter_manifest: Arc<ValidatedAdapterManifest>,
 }
 
 impl RuntimeHttpClient {
@@ -52,7 +52,7 @@ impl RuntimeHttpClient {
         Ok(Self {
             base_url: base,
             sdk,
-            adapter_manifest: None,
+            adapter_manifest: McpServer::embedded_manifest_arc(),
         })
     }
 
@@ -73,25 +73,8 @@ impl RuntimeHttpClient {
         Ok(Self {
             base_url: base,
             sdk,
-            adapter_manifest: None,
+            adapter_manifest: McpServer::embedded_manifest_arc(),
         })
-    }
-
-    /// Vincula o [`ValidatedAdapterManifest`] validado no boot ao cliente HTTP do runtime.
-    pub fn with_validated_manifest(mut self, manifest: ValidatedAdapterManifest) -> Self {
-        self.adapter_manifest = Some(Arc::new(manifest));
-        self
-    }
-
-    /// Vincula uma referência compartilhada ao [`ValidatedAdapterManifest`] do boot.
-    pub fn with_validated_manifest_arc(mut self, manifest: Arc<ValidatedAdapterManifest>) -> Self {
-        self.adapter_manifest = Some(manifest);
-        self
-    }
-
-    /// Retorna o [`ValidatedAdapterManifest`] associado a este cliente, quando configurado.
-    pub fn adapter_manifest(&self) -> Option<&ValidatedAdapterManifest> {
-        self.adapter_manifest.as_deref()
     }
 
     /// Constrói o cliente a partir das variáveis de ambiente em modo fail-closed,
@@ -146,6 +129,33 @@ impl RuntimeHttpClient {
         &self.base_url
     }
 
+    /// Associa o `ValidatedAdapterManifest` carregado no boot a este cliente runtime.
+    #[must_use]
+    pub fn with_adapter_manifest(mut self, manifest: ValidatedAdapterManifest) -> Self {
+        self.adapter_manifest = Arc::new(manifest);
+        self
+    }
+
+    pub(crate) fn set_adapter_manifest_arc(&mut self, manifest: Arc<ValidatedAdapterManifest>) {
+        self.adapter_manifest = manifest;
+    }
+
+    pub(crate) fn adapter_manifest_arc(&self) -> Arc<ValidatedAdapterManifest> {
+        Arc::clone(&self.adapter_manifest)
+    }
+
+    /// Retorna o manifesto `AdapterManifest v0.2` validado no boot associado a este cliente.
+    #[must_use]
+    pub fn adapter_manifest(&self) -> &ValidatedAdapterManifest {
+        self.adapter_manifest.as_ref()
+    }
+
+    /// Retorna o `manifest_id` canônico do manifesto ativo no boot.
+    #[must_use]
+    pub fn active_manifest_id(&self) -> &str {
+        self.adapter_manifest.manifest_id()
+    }
+
     /// Consulta `GET /health` no `arkhe-runtime` via SDK canônico.
     pub async fn check_health(&self) -> Value {
         let url = format!("{}/health", self.base_url);
@@ -194,31 +204,14 @@ impl RuntimeHttpClient {
         parsed: &SubmitWorkArgs,
         raw_args: &Value,
     ) -> Result<Value, String> {
-        let label = if let Some(boot_manifest) = self.adapter_manifest.as_deref() {
-            validate_submit_work_p9_tau_with_manifest(parsed, raw_args, boot_manifest)
-                .map_err(|err| err.to_string())?
-        } else {
-            let embedded = McpServer::validate_embedded_manifest()
-                .map_err(|err| format!("FAIL_CLOSED: manifesto embarcado inválido: {err}"))?;
-            validate_submit_work_p9_tau_with_manifest(parsed, raw_args, &embedded)
-                .map_err(|err| err.to_string())?
-        };
+        let active_manifest_id = self.active_manifest_id();
+        let label = validate_submit_work_p9_tau(parsed, raw_args, active_manifest_id)
+            .map_err(|err| err.to_string())?;
         parsed.validate_tau_discipline()?;
         let actor = self.sdk.default_actor();
         if let Some(proposed) = parsed.proposed_work.as_ref().filter(|v| v.is_object()) {
             let mut forwarded = proposed.clone();
-            if let Some(obj) = forwarded.as_object_mut() {
-                obj.insert(
-                    "tau_epistemic_label".to_string(),
-                    Value::String(label.as_str().to_string()),
-                );
-                if let Some(manifest_id) = parsed.adapter_manifest_id.as_deref() {
-                    obj.insert(
-                        "adapter_manifest_id".to_string(),
-                        Value::String(manifest_id.to_string()),
-                    );
-                }
-            }
+            attach_epistemic_metadata(&mut forwarded, label, active_manifest_id);
             return self
                 .sdk
                 .submit_work_value_for_actor(actor, &forwarded)
@@ -226,9 +219,11 @@ impl RuntimeHttpClient {
                 .map_err(|e| format!("POST /v1/work falhou: {e}"));
         }
         if parsed.intent.is_some() {
+            let mut forwarded = raw_args.clone();
+            attach_epistemic_metadata(&mut forwarded, label, active_manifest_id);
             return self
                 .sdk
-                .submit_work_value_for_actor(actor, raw_args)
+                .submit_work_value_for_actor(actor, &forwarded)
                 .await
                 .map_err(|e| format!("POST /v1/work falhou: {e}"));
         }
@@ -258,31 +253,24 @@ impl RuntimeHttpClient {
             work.intent.intent_type = WorkIntentType::DraftDocument;
         }
         // Disciplina epistêmica τ / P10: nunca fabricar telemetria sintética (sobrescreve o
-        // default de ProposedWork::from_prompt com None quando o chamador omitir telemetry).
+        // default de ProposedWork::from_prompt com None quando o chamador omitir telemetry)
+        // e propaga explicitamente o selo τ validado junto do `adapter_manifest_id` ativo.
         work.telemetry = parsed.telemetry.clone();
         if let Some(record) = work.worker_record.as_mut() {
             record.confidence_bps = None;
-            record.uncertainty_note = Some(if work.telemetry.is_some() {
-                "tau=HIPÓTESE: telemetria declarada pelo chamador via arkhe-ai-mcp sem atestação criptográfica do host".to_string()
+            let telemetry_context = if work.telemetry.is_some() {
+                "telemetria declarada pelo chamador via arkhe-ai-mcp sem atestação criptográfica do host"
             } else {
-                "tau=INCONCLUSIVO: telemetria de host ausente; proposta submetida via arkhe-ai-mcp sem síntese de métricas".to_string()
-            });
+                "telemetria de host ausente; proposta submetida via arkhe-ai-mcp sem síntese de métricas"
+            };
+            record.uncertainty_note = Some(format!(
+                "tau={label}; adapter_manifest_id={active_manifest_id}; {telemetry_context}"
+            ));
         }
 
         let mut work_value = serde_json::to_value(&work)
             .map_err(|e| format!("falha ao serializar ProposedWork para POST /v1/work: {e}"))?;
-        if let Some(obj) = work_value.as_object_mut() {
-            obj.insert(
-                "tau_epistemic_label".to_string(),
-                Value::String(label.as_str().to_string()),
-            );
-            if let Some(manifest_id) = parsed.adapter_manifest_id.as_deref() {
-                obj.insert(
-                    "adapter_manifest_id".to_string(),
-                    Value::String(manifest_id.to_string()),
-                );
-            }
-        }
+        attach_epistemic_metadata(&mut work_value, label, active_manifest_id);
         self.sdk
             .submit_work_value_for_actor(actor, &work_value)
             .await
@@ -365,6 +353,23 @@ impl RuntimeHttpClient {
                 "error": format!("falha ao consultar GET /v1/acal/snapshot no arkhe-runtime: {err}"),
             })),
         }
+    }
+}
+
+fn attach_epistemic_metadata(
+    payload: &mut Value,
+    label: TauEpistemicLabel,
+    active_manifest_id: &str,
+) {
+    if let Some(obj) = payload.as_object_mut() {
+        obj.insert(
+            "tau_epistemic_label".to_string(),
+            Value::String(label.as_str().to_string()),
+        );
+        obj.insert(
+            "adapter_manifest_id".to_string(),
+            Value::String(active_manifest_id.to_string()),
+        );
     }
 }
 

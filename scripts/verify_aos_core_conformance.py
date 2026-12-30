@@ -1551,13 +1551,22 @@ def verify_polyglot_cbor_corpus(repo_root: Path) -> dict[str, Any]:
     """Valida integralmente ARKHE-POLYGLOT-CBOR-CONFORMANCE-CORPUS-v0.1 e ADR-ARKHE-POLYGLOT-C14N-001."""
     nfc_engine = _load_ucd_18_nfc_engine(repo_root)
     corpus_path = repo_root / "docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1.json"
+    fixture_manifest_path = (
+        repo_root / "docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1/manifest.json"
+    )
     adr_path = repo_root / "docs/contracts/ADR-ARKHE-POLYGLOT-C14N-001.md"
     if not corpus_path.is_file():
         fail("ERR_POLYGLOT_CORPUS_MISSING", f"corpus ausente: {corpus_path}")
+    if not fixture_manifest_path.is_file():
+        fail(
+            "ERR_POLYGLOT_MANIFEST_MISSING",
+            f"manifesto de fixtures ausente: {fixture_manifest_path}",
+        )
     if not adr_path.is_file():
         fail("ERR_POLYGLOT_ADR_MISSING", f"ADR ausente: {adr_path}")
 
     corpus = json.loads(corpus_path.read_text(encoding="utf-8"))
+    fixture_manifest = json.loads(fixture_manifest_path.read_text(encoding="utf-8"))
     adr_text = adr_path.read_text(encoding="utf-8")
 
     for marker in (
@@ -1568,6 +1577,12 @@ def verify_polyglot_cbor_corpus(repo_root: Path) -> dict[str, Any]:
         "18.0.0",
         "AOS-JSON-C14N-1-UCD-18.0.0-NFC-TABLE.json",
         "ARKHE:POLYGLOT:FRAME:V1",
+        "POLY-CBOR-V001..V012",
+        "POLY-CBOR-N001..N011",
+        "POLY-CBOR-V012",
+        "CBOR-N002",
+        "int_only",
+        "int_or_tstr",
         POLYGLOT_STATUS_LOCAL,
     ):
         if marker not in adr_text:
@@ -1575,6 +1590,16 @@ def verify_polyglot_cbor_corpus(repo_root: Path) -> dict[str, Any]:
 
     if corpus.get("corpus_id") != "ARKHE-POLYGLOT-CBOR-CONFORMANCE-CORPUS-v0.1":
         fail("ERR_POLYGLOT_CORPUS_ID", f"corpus_id inválido: {corpus.get('corpus_id')!r}")
+    if corpus.get("vector_id_namespace") != "POLY-CBOR-*":
+        fail(
+            "ERR_POLYGLOT_NAMESPACE",
+            f"vector_id_namespace inválido: {corpus.get('vector_id_namespace')!r}",
+        )
+    if corpus.get("map_key_policy") != "int_or_tstr":
+        fail(
+            "ERR_POLYGLOT_KEY_POLICY",
+            f"map_key_policy inválido: {corpus.get('map_key_policy')!r}",
+        )
     if corpus.get("epistemic_state", {}).get("status") != POLYGLOT_STATUS_LOCAL:
         fail("ERR_POLYGLOT_EPISTEMIC_STATUS", "estado epistêmico do corpus diverge do esperado")
     unicode_policy = corpus.get("unicode_nfc_policy", {})
@@ -1585,15 +1610,20 @@ def verify_polyglot_cbor_corpus(repo_root: Path) -> dict[str, Any]:
     if unicode_policy.get("ucd_nfc_table_sha256") != nfc_engine.table_sha256:
         fail("ERR_POLYGLOT_UCD_SHA256", "SHA-256 da tabela UCD 18.0.0 diverge")
 
+    flat_corpus_ids: set[str] = set()
+
     pos_vectors = corpus.get("cbor_positive_vectors", [])
     if len(pos_vectors) != 12:
         fail(
             "ERR_POLYGLOT_POS_COUNT", f"esperados 12 vetores positivos, obtidos {len(pos_vectors)}"
         )
     for idx, vec in enumerate(pos_vectors, start=1):
-        expected_id = f"CBOR-V{idx:03d}"
+        expected_id = f"POLY-CBOR-V{idx:03d}"
         if vec.get("id") != expected_id:
             fail("ERR_POLYGLOT_POS_ID", f"esperado {expected_id}, obtido {vec.get('id')!r}")
+        if expected_id in flat_corpus_ids:
+            fail("ERR_POLYGLOT_DUP_ID", f"ID duplicado no corpus plano: {expected_id}")
+        flat_corpus_ids.add(expected_id)
         if vec.get("status") != POLYGLOT_STATUS_LOCAL:
             fail("ERR_POLYGLOT_EPISTEMIC_STATUS", f"{expected_id} sem rótulo local obrigatório")
         raw = bytes.fromhex(vec["cbor_hex"])
@@ -1604,13 +1634,33 @@ def verify_polyglot_cbor_corpus(repo_root: Path) -> dict[str, Any]:
         decoded = decode_polyglot_cbor(raw, nfc_engine)
         if encode_polyglot_cbor(decoded, nfc_engine) != raw:
             fail("ERR_POLYGLOT_ROUNDTRIP", f"{expected_id}: divergência de round-trip")
-        if vec.get("profile") == "AOS-CBOR-C14N-1":
+        profile = vec.get("profile")
+        if profile == "AOS-CBOR-C14N-1":
             aos_decoded = decode_det_cbor(raw)
             if encode_det_cbor(aos_decoded) != raw:
                 fail(
                     "ERR_POLYGLOT_AOS_SUBSET",
                     f"{expected_id}: falhou no subconjunto AOS-CBOR-C14N-1",
                 )
+        elif profile == "ARKHE-CBOR-C14N-1":
+            try:
+                decode_det_cbor(raw)
+            except ConformanceError as exc:
+                if exc.code != "ERR_AOS_NON_INTEGER_MAP_KEY":
+                    fail(
+                        "ERR_POLYGLOT_SUBPROFILE_CODE",
+                        f"{expected_id}: esperado ERR_AOS_NON_INTEGER_MAP_KEY em AOS-CBOR-C14N-1, obtido {exc.code}",
+                    )
+            else:
+                fail(
+                    "ERR_POLYGLOT_SUBPROFILE_LEAK",
+                    f"{expected_id} (ARKHE-CBOR-C14N-1 com chaves tstr) deveria ser rejeitado em AOS-CBOR-C14N-1",
+                )
+        else:
+            fail(
+                "ERR_POLYGLOT_PROFILE_REQUIRED",
+                f"{expected_id}: perfil/subperfil explícito inválido ({profile!r})",
+            )
 
     neg_vectors = corpus.get("cbor_negative_vectors", [])
     if len(neg_vectors) != 11:
@@ -1618,9 +1668,17 @@ def verify_polyglot_cbor_corpus(repo_root: Path) -> dict[str, Any]:
             "ERR_POLYGLOT_NEG_COUNT", f"esperados 11 vetores negativos, obtidos {len(neg_vectors)}"
         )
     for idx, vec in enumerate(neg_vectors, start=1):
-        expected_id = f"CBOR-N{idx:03d}"
+        expected_id = f"POLY-CBOR-N{idx:03d}"
         if vec.get("id") != expected_id:
             fail("ERR_POLYGLOT_NEG_ID", f"esperado {expected_id}, obtido {vec.get('id')!r}")
+        if vec.get("profile") != "ARKHE-CBOR-C14N-1":
+            fail(
+                "ERR_POLYGLOT_NEG_PROFILE",
+                f"{expected_id} deve declarar profile=ARKHE-CBOR-C14N-1, obtido {vec.get('profile')!r}",
+            )
+        if expected_id in flat_corpus_ids:
+            fail("ERR_POLYGLOT_DUP_ID", f"ID duplicado no corpus plano: {expected_id}")
+        flat_corpus_ids.add(expected_id)
         if vec.get("status") != POLYGLOT_STATUS_LOCAL:
             fail("ERR_POLYGLOT_EPISTEMIC_STATUS", f"{expected_id} sem rótulo local obrigatório")
         expected_err = vec["expected_error"]
@@ -1636,6 +1694,65 @@ def verify_polyglot_cbor_corpus(repo_root: Path) -> dict[str, Any]:
                     "ERR_POLYGLOT_NEG_WRONG_CODE",
                     f"{expected_id}: esperado {expected_err}, obtido {exc.code}",
                 )
+
+    fixture_entries = fixture_manifest.get("fixtures", [])
+    if len(fixture_entries) != 34:
+        fail(
+            "ERR_POLYGLOT_FIXTURE_COUNT",
+            f"esperadas 34 fixtures no pacote CBOR-*, obtidas {len(fixture_entries)}",
+        )
+    fixture_pkg_ids: set[str] = set()
+    cbor_n002: dict[str, Any] | None = None
+    for fx in fixture_entries:
+        fid = fx.get("id")
+        if not isinstance(fid, str) or fid in fixture_pkg_ids:
+            fail("ERR_POLYGLOT_FIXTURE_ID", f"ID inválido ou duplicado em manifest.json: {fid!r}")
+        fixture_pkg_ids.add(fid)
+        if fid == "CBOR-N002":
+            cbor_n002 = fx
+
+    collisions = sorted(flat_corpus_ids.intersection(fixture_pkg_ids))
+    if collisions:
+        fail(
+            "ERR_POLYGLOT_NAMESPACE_COLLISION",
+            f"colisão de IDs entre JSON plano (POLY-CBOR-*) e pacote de 34 fixtures (CBOR-*): {collisions}",
+        )
+    if cbor_n002 is None:
+        fail("ERR_POLYGLOT_CBOR_N002_MISSING", "CBOR-N002 ausente em manifest.json")
+    if (
+        cbor_n002.get("subprofile") != "AOS-CBOR-C14N-1"
+        or cbor_n002.get("map_key_policy") != "int_only"
+    ):
+        fail(
+            "ERR_POLYGLOT_CBOR_N002_SUBPROFILE",
+            "CBOR-N002 deve declarar subprofile=AOS-CBOR-C14N-1 e map_key_policy=int_only",
+        )
+    amendment_n002 = fixture_manifest.get("normative_amendments", {}).get("CBOR-N002", {})
+    if amendment_n002.get("subprofile") != "AOS-CBOR-C14N-1":
+        fail(
+            "ERR_POLYGLOT_CBOR_N002_AMENDMENT",
+            "normative_amendments.CBOR-N002 deve declarar subprofile=AOS-CBOR-C14N-1",
+        )
+    cbor_n002_raw = bytes.fromhex(cbor_n002["hex"])
+    try:
+        decode_det_cbor(cbor_n002_raw)
+    except ConformanceError as exc:
+        if exc.code != "ERR_AOS_NON_INTEGER_MAP_KEY":
+            fail(
+                "ERR_POLYGLOT_CBOR_N002_CODE",
+                f"CBOR-N002 em AOS-CBOR-C14N-1 deveria falhar com ERR_AOS_NON_INTEGER_MAP_KEY, obtido {exc.code}",
+            )
+    else:
+        fail(
+            "ERR_POLYGLOT_CBOR_N002_ACCEPTED",
+            "CBOR-N002 deveria ser rejeitado no subperfil AOS-CBOR-C14N-1",
+        )
+    cbor_n002_poly = decode_polyglot_cbor(cbor_n002_raw, nfc_engine)
+    if encode_polyglot_cbor(cbor_n002_poly, nfc_engine) != cbor_n002_raw:
+        fail(
+            "ERR_POLYGLOT_CBOR_N002_SUPERSET",
+            "CBOR-N002 ({'a': 1}) deve manter round-trip válido no superconjunto ARKHE-CBOR-C14N-1",
+        )
 
     g289 = corpus["golden_vectors"]["arkhe_cbor_c14n_1_289b"]
     if g289.get("status") != POLYGLOT_STATUS_LOCAL or g289.get("byte_length") != 289:
@@ -1683,6 +1800,8 @@ def verify_polyglot_cbor_corpus(repo_root: Path) -> dict[str, Any]:
 
     return {
         "corpus_id": corpus["corpus_id"],
+        "vector_id_namespace": corpus["vector_id_namespace"],
+        "subprofile_separation_verified": True,
         "unicode_version": nfc_engine.unicode_version,
         "positive_verified": len(pos_vectors),
         "negative_verified": len(neg_vectors),
@@ -1700,6 +1819,8 @@ class TestPolyglotCborAndArkheIpcCorpusConformance(unittest.TestCase):
         repo_root = Path(__file__).resolve().parent.parent
         summary = verify_polyglot_cbor_corpus(repo_root)
         self.assertEqual(summary["corpus_id"], "ARKHE-POLYGLOT-CBOR-CONFORMANCE-CORPUS-v0.1")
+        self.assertEqual(summary["vector_id_namespace"], "POLY-CBOR-*")
+        self.assertTrue(summary["subprofile_separation_verified"])
         self.assertEqual(summary["unicode_version"], "18.0.0")
         self.assertEqual(summary["positive_verified"], 12)
         self.assertEqual(summary["negative_verified"], 11)

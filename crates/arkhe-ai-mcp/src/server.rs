@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::sync::{Arc, OnceLock};
 
 use arkhe_usf::aos_json_c14n_1::{
     canonicalize_aos_json_c14n_1, is_valid_extension_namespace, ArrayPolicy, CanonicalizeOptions,
@@ -255,6 +256,26 @@ pub struct ExtensionEnvelope {
 pub struct ValidatedAdapterManifest {
     pub manifest: McpAdapterManifest,
     pub canonical_sha256_hex: String,
+}
+
+impl ValidatedAdapterManifest {
+    /// Retorna o `manifest_id` canônico do manifesto validado no boot.
+    #[must_use]
+    pub fn manifest_id(&self) -> &str {
+        &self.manifest.manifest_id
+    }
+
+    /// Retorna o `adapter_identity.adapter_id` canônico do manifesto validado no boot.
+    #[must_use]
+    pub fn adapter_id(&self) -> &str {
+        &self.manifest.adapter_identity.adapter_id
+    }
+
+    /// Retorna o digest SHA-256 canônico (`AOS-JSON-C14N-1`) do manifesto validado no boot.
+    #[must_use]
+    pub fn canonical_sha256_hex(&self) -> &str {
+        &self.canonical_sha256_hex
+    }
 }
 
 /// Erros fail-closed de carregamento e validação do `AdapterManifest v0.2` no boot.
@@ -1084,6 +1105,17 @@ impl McpServer {
     /// Valida em modo fail-closed o `AdapterManifest v0.2` embarcado no binário `arkhe-ai-mcp`.
     pub fn validate_embedded_manifest() -> Result<ValidatedAdapterManifest, AdapterManifestError> {
         Self::boot_with_manifest_bytes(EMBEDDED_MCP_ADAPTER_MANIFEST_V02_JSON.as_bytes())
+    }
+
+    /// Retorna o `ValidatedAdapterManifest` embarcado padrão em cache estático (`OnceLock`).
+    pub fn embedded_manifest_arc() -> Arc<ValidatedAdapterManifest> {
+        static EMBEDDED: OnceLock<Arc<ValidatedAdapterManifest>> = OnceLock::new();
+        Arc::clone(EMBEDDED.get_or_init(|| {
+            Arc::new(
+                Self::validate_embedded_manifest()
+                    .expect("AdapterManifest v0.2 embarcado em arkhe-ai-mcp deve ser válido"),
+            )
+        }))
     }
 
     /// Executa a validação de boot fail-closed a partir dos bytes brutos de um `AdapterManifest v0.2`.

@@ -6,7 +6,7 @@ Valida mecanicamente o contrato normativo
 em qualquer trava obrigatória, invariante `ID-I01..ID-I07`, limitação do trust model, resolução
 Binder, separação `ArkhePrincipal != Authority`, `SPT-Txn`, cadeia de delegação, revogação
 síncrona autoritativa, proteção contra spoofing, `BinderAuditRecord`, catálogo exato de 20
-códigos de resultado, 20 testes negativos `AND-NT-001..AND-NT-020` em `NOT_RUN` ou 12 bloqueios
+códigos de resultado, 20 testes negativos `AND-DR-NT-001..AND-DR-NT-020` em `NOT_RUN` ou 12 bloqueios
 `B01..B12`.
 """
 
@@ -47,7 +47,7 @@ REQUIRED_STATE_LOCKS: tuple[str, ...] = (
 )
 
 REQUIRED_INVARIANTS: tuple[str, ...] = tuple(f"ID-I{i:02d}" for i in range(1, 8))
-REQUIRED_SECURITY_TESTS: tuple[str, ...] = tuple(f"AND-NT-{i:03d}" for i in range(1, 21))
+REQUIRED_SECURITY_TESTS: tuple[str, ...] = tuple(f"AND-DR-NT-{i:03d}" for i in range(1, 21))
 REQUIRED_BLOCKERS: tuple[str, ...] = tuple(f"B{i:02d}" for i in range(1, 13))
 
 REQUIRED_RESULT_CODES_SUBSET: tuple[str, ...] = (
@@ -73,8 +73,8 @@ REQUIRED_CORE_TOKENS: tuple[str, ...] = (
     "AUTHORIZATION_INDETERMINATE",
     "BINDER_IDENTITY_SPOOFING_DETECTED",
     "BinderAuditRecord",
-    "AND-NT-001",
-    "AND-NT-002+",
+    "AND-DR-NT-001",
+    "AND-DR-NT-001..AND-DR-NT-020",
     "ARKHE-ANDROID17-ARCHITECTURE-TRACEABILITY-MATRIX-v0.1",
 )
 
@@ -112,8 +112,8 @@ REQUIRED_SEMANTIC_PATTERNS: tuple[tuple[str, str], ...] = (
         r"(?i)revoga[çc][ãa]o[^\n]*prevalece imediatamente sobre sess[õo]es ativas[^\n]*caches locais",
     ),
     (
-        "nota de reconciliação pendente de AND-NT-002+ com matriz anterior",
-        r"(?i)AND-NT-002\+[^\n]*reconcilia[çc][ãa]o pendente[^\n]*matriz anterior",
+        "nota de reconciliação de namespace AND-DR-NT-001..AND-DR-NT-020 disjunto de AND-NT-001..AND-NT-028",
+        r"(?i)AND-DR-NT-001\.\.AND-DR-NT-020[^\n]*AND-NT-001\.\.AND-NT-028[^\n]*matriz anterior",
     ),
 )
 
@@ -237,13 +237,13 @@ def validate_android17_binder_identity_delegation_revocation_contract(repo_root:
                 f"código de resultado obrigatório ausente na tabela de 20 códigos: {required_code}"
             )
 
-    # Validar exatamente 20 testes negativos AND-NT-001..AND-NT-020 todos em NOT_RUN
+    # Validar exatamente 20 testes negativos AND-DR-NT-001..AND-DR-NT-020 todos em NOT_RUN
     try:
         test_rows = _extract_markdown_table_rows(
             content,
             SECURITY_TESTS_BEGIN,
             SECURITY_TESTS_END,
-            "tabela de testes negativos AND-NT-001..AND-NT-020",
+            "tabela de testes negativos AND-DR-NT-001..AND-DR-NT-020",
         )
     except ValueError as exc:
         errors.append(str(exc))
@@ -251,7 +251,7 @@ def validate_android17_binder_identity_delegation_revocation_contract(repo_root:
     test_ids = [row[0].strip("`") for row in test_rows if row]
     if len(test_ids) != 20 or tuple(test_ids) != REQUIRED_SECURITY_TESTS:
         errors.append(
-            f"entradas de teste inválidas: esperadas exatamente 20 (AND-NT-001..AND-NT-020), "
+            f"entradas de teste inválidas: esperadas exatamente 20 (AND-DR-NT-001..AND-DR-NT-020), "
             f"encontradas {len(test_ids)}"
         )
     for row in test_rows:
@@ -264,9 +264,9 @@ def validate_android17_binder_identity_delegation_revocation_contract(repo_root:
             errors.append(
                 f"teste {test_id} deve permanecer em estado NOT_RUN, encontrado {status!r}"
             )
-        if test_id == "AND-NT-001" and "BINDER_IDENTITY_SPOOFING_DETECTED" not in row[2]:
+        if test_id == "AND-DR-NT-001" and "BINDER_IDENTITY_SPOOFING_DETECTED" not in row[2]:
             errors.append(
-                "AND-NT-001 deve estar vinculado ao resultado BINDER_IDENTITY_SPOOFING_DETECTED"
+                "AND-DR-NT-001 deve estar vinculado ao resultado BINDER_IDENTITY_SPOOFING_DETECTED"
             )
 
     # Validar exatamente 12 bloqueios B01..B12 todos em BLOCKED
@@ -358,9 +358,9 @@ def test_android17_binder_contract_fails_closed_when_removed(tmp_path: Path) -> 
         "AUTHORIZATION_INDETERMINATE",
         "BINDER_IDENTITY_SPOOFING_DETECTED",
         "BinderAuditRecord",
-        "AND-NT-001",
-        "AND-NT-020",
-        "AND-NT-002+",
+        "AND-DR-NT-001",
+        "AND-DR-NT-020",
+        "AND-DR-NT-001..AND-DR-NT-020",
         "B01",
         "B12",
     ],
@@ -387,18 +387,18 @@ def test_android17_binder_contract_fails_closed_when_critical_clause_tampered(
 def test_android17_binder_contract_fails_closed_when_security_test_claims_pass(
     tmp_path: Path,
 ) -> None:
-    """Trocar NOT_RUN por PASS em AND-NT-* deve falhar imediatamente em modo fail-closed."""
+    """Trocar NOT_RUN por PASS em AND-DR-NT-* deve falhar imediatamente em modo fail-closed."""
     contract_copy = _clone_contract_to_tmp(tmp_path)
     original = contract_copy.read_text(encoding="utf-8")
     tampered = re.sub(
-        r"(\|\s*`AND-NT-001`\s*\|[^\n]*\|\s*)`NOT_RUN`(\s*\|)",
+        r"(\|\s*`AND-DR-NT-001`\s*\|[^\n]*\|\s*)`NOT_RUN`(\s*\|)",
         r"\1`PASS`\2",
         original,
         count=1,
     )
     contract_copy.write_text(tampered, encoding="utf-8")
 
-    with pytest.raises(ValueError, match="AND-NT-001"):
+    with pytest.raises(ValueError, match="AND-DR-NT-001"):
         validate_android17_binder_identity_delegation_revocation_contract(tmp_path)
 
 

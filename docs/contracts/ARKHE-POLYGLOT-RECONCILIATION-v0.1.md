@@ -69,7 +69,7 @@ Todo quadro trocado entre runtimes poliglotas sobre `ARKHEIPC` deve obedecer ao 
 | `52` | `32` | `frame_digest` | `[u8; 32]` (`SHA-256`) | `FRAME_DIGEST` verificado antes de qualquer despacho. |
 
 - **Comprimento total do cabeçalho:** `8 + 2 + 2 + 2 + 2 + 4 + 2 + 2 + 16 + 8 + 4 + 32 = 84 bytes`.
-- **Fórmula canônica `FRAME_DIGEST`:** `SHA-256(ASCII("ARKHEIPC/FRAME/v1") || 0x00 || header[0..52] || payload)`.
+- **Fórmula canônica `FRAME_DIGEST`:** `SHA-256("ARKHE:POLYGLOT:FRAME:V1\x00" || header[0..52] || payload)` (separador ASCII + terminador nulo `0x00`: `41524b48453a504f4c59474c4f543a4652414d453a563100`).
 - **Limites estruturais obrigatórios:**
   - Payload máximo por quadro: **`16 MiB`** (`16777216` bytes).
   - Profundidade máxima de aninhamento: **`32`**.
@@ -82,7 +82,7 @@ Todo quadro trocado entre runtimes poliglotas sobre `ARKHEIPC` deve obedecer ao 
 
 Todos os conjuntos abaixo estão formalizados em `docs/contracts/ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json` e verificados pela guarda executável em `crates/arkhe-os-core/tests/aos_terminology_and_epistemic_guard_test.rs`:
 
-- **Perfis de Linguagem (`LANG-001..LANG-015`):** `LANG-001` (Rust), `LANG-002` (Go), `LANG-003` (C), `LANG-004` (C++), `LANG-005` (Python), `LANG-006` (TypeScript), `LANG-007` (Zig), `LANG-008` (WebAssembly), `LANG-009` (Java), `LANG-010` (C#), `LANG-011` (Swift), `LANG-012` (Kotlin), `LANG-013` (Elixir), `LANG-014` (Haskell) e `LANG-015` (Lean 4).
+- **Perfis de Linguagem (`LANG-001..LANG-015`):** `LANG-001` (Rust), `LANG-002` (Go), `LANG-003` (C), `LANG-004` (C++), `LANG-005` (Python), `LANG-006` (TypeScript), `LANG-007` (JavaScript), `LANG-008` (WebAssembly), `LANG-009` (Solidity), `LANG-010` (Lean 4), `LANG-011` (TLA+), `LANG-012` (SQL), `LANG-013` (CDDL), `LANG-014` (Protocol Buffers) e `LANG-015` (Shell/POSIX).
 - **Invariantes da Camada Poliglota (`LANG-I01..LANG-I12`):** parsing fail-closed, serialização determinística (`AOS-CBOR-C14N-1`/`AOS-JSON-C14N-1`), proibição de `float` em autoridade/estado/evidência, UTF-8/NFC estrito, proibição de coerção implícita, ausência de autoridade ambiente, taxonomia determinística de erros, limites rígidos de alocação, preservação de proveniência, paridade diferencial cruzada, isolamento de falhas e disciplina epistêmica.
 - **Invariantes de Enquadramento `ARKHEIPC` (`POLY-IPC-I01..POLY-IPC-I12`):** cabeçalho fixo de 84 bytes, `header_length == 84`, verificação prévia de `FRAME_DIGEST` SHA-256, teto de `16 MiB`, profundidade máxima `32`, teto de `32` extensões, teto de `256` pais causais, rejeição de flags/opcodes desconhecidos, ausência de truncamento silencioso, proteção contra replay, não-amplificação de autoridade/orçamento e distinção `ACK != COMPLETED`.
 - **Bloqueios Abertos de Arquitetura Poliglota (`APL-B01..APL-B15`):** todos `OPEN_BLOCKING` até a conclusão da verificação independente de Fase `F0`.

@@ -17,6 +17,17 @@ use std::sync::{Arc, Barrier};
 use std::thread;
 
 use arkhe_usf::canonical::sha256_digest;
+use arkhe_usf::contracts::{
+    compute_aos_intent_k_idem, AgiProtocolDispatchEnvelope, AosCausalityRecord,
+    AosIdentityBindingRecord, AosIntentRecord, AosRiskTier, AuthTokenReference, CausalFrontierRef,
+    CausalOrderBasis, EffectLedgerRef, GenerationFencingGuard, HybridLogicalClock,
+    IdempotencyKeyDerivation, IdentityBindingScope, IdentityBindingScopeKind,
+    IdentityLifecycleState, ImmutableCoreContractRefs, OutboxStatus, ProtocolIdentityClaim,
+    ProtocolIdentityType, TraceCorrelation, TransactionalOutboxRecord, AOS_CAUSALITY_CONTRACT_ID,
+    AOS_CAUSALITY_SCHEMA_VERSION, AOS_CORE_AUTH_CONTRACT_ID, AOS_CORE_EFFECT_CONTRACT_ID,
+    AOS_IDENTITY_BINDING_CONTRACT_ID, AOS_IDENTITY_BINDING_SCHEMA_VERSION, AOS_INTENT_CONTRACT_ID,
+    AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR, AOS_INTENT_SCHEMA_VERSION, USF_FREEZE_GATE_CODE,
+};
 use arkhe_usf::execution_broker::{
     compute_arguments_digest, compute_capability_digest, compute_delegation_chain_digest,
     sign_approval_reference, AosAuthDecision, AosDispatchRequest, ArkheCapability,
@@ -120,6 +131,152 @@ fn build_dispatch_from_decision(
     }
 }
 
+fn build_test_cross_plane_guard(
+    decision_id: &str,
+    target_resource: &str,
+    action: &str,
+    revocation_epoch: u64,
+    consistency_domain: &str,
+    hlc_physical_component: u64,
+    hlc_logical_component: u64,
+) -> AgiProtocolDispatchEnvelope {
+    let binding_id = format!("bind-auth-test-e{revocation_epoch}");
+    let causality_record_id =
+        format!("caus-{consistency_domain}-{hlc_physical_component}-{hlc_logical_component}");
+    let intent_id =
+        format!("intent-{consistency_domain}-{hlc_physical_component}-{hlc_logical_component}");
+    let lineage_id = "lineage:aos-auth-001:test";
+    let destination_id = "dest:aos-auth-001:local";
+    let k_idem_digest = compute_aos_intent_k_idem(
+        &intent_id,
+        lineage_id,
+        target_resource,
+        action,
+        destination_id,
+    )
+    .expect("derivação determinística de K_idem");
+
+    AgiProtocolDispatchEnvelope {
+        freeze_gate: USF_FREEZE_GATE_CODE.to_string(),
+        require_human_boundary: true,
+        observed_physical_ms: hlc_physical_component,
+        identity_binding: AosIdentityBindingRecord {
+            schema_version: AOS_IDENTITY_BINDING_SCHEMA_VERSION.to_string(),
+            contract_id: AOS_IDENTITY_BINDING_CONTRACT_ID.to_string(),
+            binding_id: binding_id.clone(),
+            canonical_agent_id: "subject.worker.01".to_string(),
+            protocol_identities: vec![ProtocolIdentityClaim {
+                identity_type: ProtocolIdentityType::SpiffeX509Svid,
+                identity_value: "spiffe://arkhe.test/ns/auth/sa/worker".to_string(),
+                verification_method: "SPIRE_X509_BUNDLE_VERIFY".to_string(),
+                claim_issuer: "spiffe://arkhe.test/spire-server".to_string(),
+                trust_domain: "arkhe.test".to_string(),
+                validity_not_before_utc: "2026-12-29T00:00:00Z".to_string(),
+                validity_not_after_utc: "2027-01-01T00:00:00Z".to_string(),
+                artifact_digest: Some(sha256_digest(b"spiffe-svid-auth-test")),
+            }],
+            binding_lifecycle_state: IdentityLifecycleState::VerifiedInScope,
+            grants_arkhe_authority: false,
+            authority_token_ref: Some(AuthTokenReference {
+                auth_contract_id: AOS_CORE_AUTH_CONTRACT_ID.to_string(),
+                auth_decision_id: decision_id.to_string(),
+                auth_capability_id: "cap-auth-test".to_string(),
+                auth_decision_digest: sha256_digest(decision_id.as_bytes()),
+            }),
+            workload_attestation_ref: Some("rats://verifier/auth-test".to_string()),
+            device_attestation_ref: None,
+            key_possession_proof_ref: "proof:ed25519:pop-auth-test".to_string(),
+            binding_policy_id: "ucf-binding-policy-auth-test-v1".to_string(),
+            binding_policy_version: "1.0.0".to_string(),
+            binding_revocation_epoch: revocation_epoch,
+            issued_at_utc: "2026-12-29T00:00:00Z".to_string(),
+            expires_at_utc: "2027-01-01T00:00:00Z".to_string(),
+            binding_scope: Some(IdentityBindingScope {
+                scope_kind: IdentityBindingScopeKind::Scoped,
+                scope_id: "scope:aos-auth-001:g0".to_string(),
+                allowed_target_resources: vec![target_resource.to_string()],
+            }),
+            immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
+        },
+        causality: AosCausalityRecord {
+            schema_version: AOS_CAUSALITY_SCHEMA_VERSION.to_string(),
+            contract_id: AOS_CAUSALITY_CONTRACT_ID.to_string(),
+            causality_record_id: causality_record_id.clone(),
+            event_ref: format!("evt-{hlc_physical_component}-{hlc_logical_component}"),
+            consistency_domain: consistency_domain.to_string(),
+            hlc: HybridLogicalClock {
+                hlc_physical_ms: hlc_physical_component,
+                hlc_logical_counter: hlc_logical_component,
+                hlc_node_id: "node-auth-test-01".to_string(),
+                max_physical_drift_ms: 500,
+            },
+            causal_frontier_ref: CausalFrontierRef {
+                frontier_id: "frontier-auth-test-001".to_string(),
+                frontier_digest: sha256_digest(b"frontier-auth-test-state"),
+                replica_count: 3,
+            },
+            causal_parent_event_ids: vec!["evt-parent-root-001".to_string()],
+            causal_order_basis: CausalOrderBasis::HlcAndParents,
+            trace_correlation: TraceCorrelation {
+                correlation_id: format!(
+                    "corr-{consistency_domain}-{hlc_physical_component}-{hlc_logical_component}"
+                ),
+                trace_id: "0123456789abcdef0123456789abcdef".to_string(),
+                span_id: "0123456789abcdef".to_string(),
+            },
+            trace_correlation_implies_causal_order: false,
+            observed_wall_time_utc: Some("2026-12-29T12:00:01Z".to_string()),
+            immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
+        },
+        intent: AosIntentRecord {
+            schema_version: AOS_INTENT_SCHEMA_VERSION.to_string(),
+            contract_id: AOS_INTENT_CONTRACT_ID.to_string(),
+            intent_id: intent_id.clone(),
+            lineage_id: lineage_id.to_string(),
+            destination_id: destination_id.to_string(),
+            risk_tier: AosRiskTier::R3,
+            k_idem: IdempotencyKeyDerivation {
+                domain_separator: AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR.to_string(),
+                intent_id,
+                lineage_id: lineage_id.to_string(),
+                target_resource_id: target_resource.to_string(),
+                target_action_id: action.to_string(),
+                destination_id: destination_id.to_string(),
+                k_idem_digest,
+            },
+            outbox_record: TransactionalOutboxRecord {
+                outbox_id: format!(
+                    "outbox-{consistency_domain}-{hlc_physical_component}-{hlc_logical_component}"
+                ),
+                local_tx_id: format!(
+                    "tx-{consistency_domain}-{hlc_physical_component}-{hlc_logical_component}"
+                ),
+                outbox_status: OutboxStatus::HandoffReady,
+                atomic_with_local_state: true,
+                durable_fsync_confirmed: true,
+                committed_at_utc: "2026-12-29T12:00:02Z".to_string(),
+            },
+            identity_binding_ref: binding_id,
+            causality_record_ref: causality_record_id,
+            auth_decision_ref: decision_id.to_string(),
+            effect_ledger_ref: EffectLedgerRef {
+                effect_contract_id: AOS_CORE_EFFECT_CONTRACT_ID.to_string(),
+                effect_intent_ref: format!(
+                    "eff-intent-{consistency_domain}-{hlc_physical_component}-{hlc_logical_component}"
+                ),
+            },
+            redefines_effect_states: false,
+            fencing_guard: GenerationFencingGuard {
+                generation_epoch: 1,
+                fencing_token_id: "fence-auth-test-gen-1".to_string(),
+                fencing_scope_resource_id: target_resource.to_string(),
+                allow_stale_generation: false,
+            },
+            immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
+        },
+    }
+}
+
 /// `AUTH-G0-01` (`AOS-I08`, `AOS-T02`):
 /// `ATK-M06` recalcula `arguments_digest` (`sha256` sobre JCS/RFC 8785 com domínio
 /// `AOS-AUTH-001:ARGS:v1`) e rejeita *fail-closed* qualquer troca de parâmetros entre
@@ -128,13 +285,15 @@ fn build_dispatch_from_decision(
 fn rejects_parameter_swap_between_decision_and_dispatch() {
     let clock = Arc::new(DeterministicClock::new(1_000));
     let broker_key = SigningKey::from_bytes(&[0x11; 32]);
-    let broker = ExecutionBroker::with_signing_key(
+    let approver_key = SigningKey::from_bytes(&[0x12; 32]);
+    let mut broker = ExecutionBroker::with_signing_key(
         "broker.aos.g0.auth01",
         "broker-ed25519-k01",
         broker_key,
         1,
         clock,
     );
+    broker.register_approver_key("approver-auth01-k01", approver_key.verifying_key());
 
     let cap = build_root_capability(
         "cap-auth01-root",
@@ -153,6 +312,19 @@ fn rejects_parameter_swap_between_decision_and_dispatch() {
         "path": "/var/arkhe/work/report.log",
         "bytes": 64
     });
+    let authorized_digest =
+        compute_arguments_digest(&authorized_args).expect("digest canônico dos argumentos");
+    let approval = sign_approval_reference(
+        "req-auth01-001",
+        &authorized_digest,
+        "fs:/var/arkhe/work",
+        "write_file",
+        10_000_000_000,
+        "human.approver.auth01",
+        "approver-auth01-k01",
+        &approver_key,
+    )
+    .expect("assinar approval_reference");
 
     let decision = broker
         .issue_auth_decision(
@@ -163,8 +335,8 @@ fn rejects_parameter_swap_between_decision_and_dispatch() {
             &authorized_args,
             "nonce-auth01-00000001",
             proc_id.clone(),
-            false,
-            None,
+            true,
+            Some(approval),
         )
         .expect("emitir decisão Ed25519");
 
@@ -175,6 +347,16 @@ fn rejects_parameter_swap_between_decision_and_dispatch() {
     assert_eq!(decision.decision_signature.algorithm, "Ed25519");
     assert_eq!(decision.decision_signature.key_id, "broker-ed25519-k01");
 
+    let guard = build_test_cross_plane_guard(
+        &decision.decision_id,
+        "fs:/var/arkhe/work",
+        "write_file",
+        1,
+        "domain.auth01",
+        1_000,
+        1,
+    );
+
     // 1. Troca maliciosa de parâmetros entre decisão e despacho DEVE falhar antes de INTENT_DURABLE.
     let swapped_args = json!({
         "mode": "append",
@@ -184,10 +366,16 @@ fn rejects_parameter_swap_between_decision_and_dispatch() {
     let swapped_dispatch = build_dispatch_from_decision(&decision, swapped_args);
     let executed = AtomicUsize::new(0);
     let err = broker
-        .dispatch_authorized(&decision, &swapped_dispatch, &proc_id, || {
-            executed.fetch_add(1, Ordering::SeqCst);
-            Ok(b"should-never-run".to_vec())
-        })
+        .dispatch_external_effect_guarded(
+            &decision,
+            &swapped_dispatch,
+            &proc_id,
+            Some(&guard),
+            || {
+                executed.fetch_add(1, Ordering::SeqCst);
+                Ok(b"should-never-run".to_vec())
+            },
+        )
         .expect_err("ATK-M06 deve rejeitar troca de parâmetros (AUTH-G0-01)");
     assert!(
         err.to_string().contains("AUTH-G0-01") || err.to_string().contains("arguments_digest"),
@@ -211,9 +399,13 @@ fn rejects_parameter_swap_between_decision_and_dispatch() {
     forged_decision.decision_signature.signature = "00".repeat(64);
     let valid_dispatch = build_dispatch_from_decision(&decision, authorized_args);
     broker
-        .dispatch_authorized(&forged_decision, &valid_dispatch, &proc_id, || {
-            Ok(b"never".to_vec())
-        })
+        .dispatch_external_effect_guarded(
+            &forged_decision,
+            &valid_dispatch,
+            &proc_id,
+            Some(&guard),
+            || Ok(b"never".to_vec()),
+        )
         .expect_err("assinatura Ed25519 forjada deve ser rejeitada");
 
     // 3. Reordenação de chaves JSON (equivalente sob RFC 8785 JCS) preserva o mesmo digest e passa.
@@ -228,9 +420,13 @@ fn rejects_parameter_swap_between_decision_and_dispatch() {
     );
     let equivalent_dispatch = build_dispatch_from_decision(&decision, reordered_equivalent_args);
     let (reservation, outcome) = broker
-        .dispatch_authorized(&decision, &equivalent_dispatch, &proc_id, || {
-            Ok(b"ok-jcs-bound".to_vec())
-        })
+        .dispatch_external_effect_guarded(
+            &decision,
+            &equivalent_dispatch,
+            &proc_id,
+            Some(&guard),
+            || Ok(b"ok-jcs-bound".to_vec()),
+        )
         .expect("parâmetros equivalentes em JCS devem passar");
     assert_eq!(reservation.use_sequence_token, 1);
     assert_eq!(outcome.output_bytes, b"ok-jcs-bound");
@@ -243,13 +439,15 @@ fn rejects_parameter_swap_between_decision_and_dispatch() {
 fn rejects_stale_revocation_epoch_and_pid_reuse() {
     let clock = Arc::new(DeterministicClock::new(2_000));
     let broker_key = SigningKey::from_bytes(&[0x22; 32]);
-    let broker = ExecutionBroker::with_signing_key(
+    let approver_key = SigningKey::from_bytes(&[0x23; 32]);
+    let mut broker = ExecutionBroker::with_signing_key(
         "broker.aos.g0.auth02",
         "broker-ed25519-k02",
         broker_key,
         5,
         clock,
     );
+    broker.register_approver_key("approver-auth02-k02", approver_key.verifying_key());
 
     let cap = build_root_capability(
         "cap-auth02-root",
@@ -264,6 +462,18 @@ fn rejects_stale_revocation_epoch_and_pid_reuse() {
 
     let original_proc = sample_process_identity(4242, 1_500_000_000);
     let args = json!({"host": "10.0.0.10", "port": 443});
+    let args_digest = compute_arguments_digest(&args).expect("digest args");
+    let approval_1 = sign_approval_reference(
+        "req-auth02-001",
+        &args_digest,
+        "svc:network-egress",
+        "open_socket",
+        20_000_000_000,
+        "human.approver.auth02",
+        "approver-auth02-k02",
+        &approver_key,
+    )
+    .expect("assinar approval_1");
     let decision = broker
         .issue_auth_decision(
             "cap-auth02-root",
@@ -273,11 +483,20 @@ fn rejects_stale_revocation_epoch_and_pid_reuse() {
             &args,
             "nonce-auth02-00000001",
             original_proc.clone(),
-            false,
-            None,
+            true,
+            Some(approval_1),
         )
         .expect("emitir decisão na época 5");
     let dispatch = build_dispatch_from_decision(&decision, args.clone());
+    let guard_1 = build_test_cross_plane_guard(
+        &decision.decision_id,
+        "svc:network-egress",
+        "open_socket",
+        5,
+        "domain.auth02",
+        2_000,
+        1,
+    );
 
     // 1. Reuso de PID: mesmo pid=4242, mas start_time_ns diferente (processo reciclado).
     let reused_pid_proc = ProcessStartIdentity {
@@ -286,10 +505,16 @@ fn rejects_stale_revocation_epoch_and_pid_reuse() {
     };
     let executed = AtomicUsize::new(0);
     let err_pid = broker
-        .dispatch_authorized(&decision, &dispatch, &reused_pid_proc, || {
-            executed.fetch_add(1, Ordering::SeqCst);
-            Ok(b"never".to_vec())
-        })
+        .dispatch_external_effect_guarded(
+            &decision,
+            &dispatch,
+            &reused_pid_proc,
+            Some(&guard_1),
+            || {
+                executed.fetch_add(1, Ordering::SeqCst);
+                Ok(b"never".to_vec())
+            },
+        )
         .expect_err("reuso de PID com start_time_ns distinto deve ser rejeitado (AUTH-G0-02)");
     assert!(err_pid.to_string().contains("AUTH-G0-02"));
     assert_eq!(executed.load(Ordering::SeqCst), 0);
@@ -300,9 +525,13 @@ fn rejects_stale_revocation_epoch_and_pid_reuse() {
         ..original_proc.clone()
     };
     broker
-        .dispatch_authorized(&decision, &dispatch, &different_boot_proc, || {
-            Ok(b"never".to_vec())
-        })
+        .dispatch_external_effect_guarded(
+            &decision,
+            &dispatch,
+            &different_boot_proc,
+            Some(&guard_1),
+            || Ok(b"never".to_vec()),
+        )
         .expect_err("boot_id divergente deve ser rejeitado");
 
     let different_binary_proc = ProcessStartIdentity {
@@ -310,25 +539,57 @@ fn rejects_stale_revocation_epoch_and_pid_reuse() {
         ..original_proc.clone()
     };
     broker
-        .dispatch_authorized(&decision, &dispatch, &different_binary_proc, || {
-            Ok(b"never".to_vec())
-        })
+        .dispatch_external_effect_guarded(
+            &decision,
+            &dispatch,
+            &different_binary_proc,
+            Some(&guard_1),
+            || Ok(b"never".to_vec()),
+        )
         .expect_err("binary_hash divergente deve ser rejeitado");
 
     // 3. Despacho legítimo na época 5 funciona uma única vez; replay de nonce é rejeitado.
     broker
-        .dispatch_authorized(&decision, &dispatch, &original_proc, || {
-            Ok(b"first-ok".to_vec())
-        })
+        .dispatch_external_effect_guarded(
+            &decision,
+            &dispatch,
+            &original_proc,
+            Some(&guard_1),
+            || Ok(b"first-ok".to_vec()),
+        )
         .expect("primeiro despacho legítimo deve passar");
+    let guard_replay = build_test_cross_plane_guard(
+        &decision.decision_id,
+        "svc:network-egress",
+        "open_socket",
+        5,
+        "domain.auth02",
+        2_000,
+        2,
+    );
     let err_replay = broker
-        .dispatch_authorized(&decision, &dispatch, &original_proc, || {
-            Ok(b"replay-never".to_vec())
-        })
+        .dispatch_external_effect_guarded(
+            &decision,
+            &dispatch,
+            &original_proc,
+            Some(&guard_replay),
+            || Ok(b"replay-never".to_vec()),
+        )
         .expect_err("replay do mesmo nonce deve ser rejeitado (AUTH-G0-02)");
     assert!(err_replay.to_string().contains("nonce"));
 
     // 4. Nova decisão emitida na época 5 torna-se inválida após avanço de revocation_epoch para 6.
+    let approval_2 = sign_approval_reference(
+        "req-auth02-002",
+        &args_digest,
+        "svc:network-egress",
+        "open_socket",
+        20_000_000_000,
+        "human.approver.auth02",
+        "approver-auth02-k02",
+        &approver_key,
+    )
+    .expect("assinar approval_2");
     let decision_epoch5 = broker
         .issue_auth_decision(
             "cap-auth02-root",
@@ -338,8 +599,8 @@ fn rejects_stale_revocation_epoch_and_pid_reuse() {
             &args,
             "nonce-auth02-00000002",
             original_proc.clone(),
-            false,
-            None,
+            true,
+            Some(approval_2),
         )
         .expect("emitir segunda decisão na época 5");
     let dispatch_epoch5 = build_dispatch_from_decision(&decision_epoch5, args);
@@ -350,11 +611,26 @@ fn rejects_stale_revocation_epoch_and_pid_reuse() {
         .expect_err("rollback de revocation_epoch deve ser rejeitado");
     assert_eq!(broker.advance_revocation_epoch(6).unwrap(), 6);
 
+    let guard_epoch6 = build_test_cross_plane_guard(
+        &decision_epoch5.decision_id,
+        "svc:network-egress",
+        "open_socket",
+        6,
+        "domain.auth02",
+        2_000,
+        3,
+    );
     let err_epoch = broker
-        .dispatch_authorized(&decision_epoch5, &dispatch_epoch5, &original_proc, || {
-            executed.fetch_add(1, Ordering::SeqCst);
-            Ok(b"stale-epoch-never".to_vec())
-        })
+        .dispatch_external_effect_guarded(
+            &decision_epoch5,
+            &dispatch_epoch5,
+            &original_proc,
+            Some(&guard_epoch6),
+            || {
+                executed.fetch_add(1, Ordering::SeqCst);
+                Ok(b"stale-epoch-never".to_vec())
+            },
+        )
         .expect_err("revocation_epoch defasado (5 < 6) deve ser rejeitado (AUTH-G0-02)");
     assert!(err_epoch.to_string().contains("revocation_epoch"));
     assert_eq!(executed.load(Ordering::SeqCst), 0);
@@ -368,13 +644,16 @@ fn rejects_stale_revocation_epoch_and_pid_reuse() {
 fn enforces_atomic_max_uses_linearization_under_concurrency() {
     let clock = Arc::new(DeterministicClock::new(3_000));
     let broker_key = SigningKey::from_bytes(&[0x33; 32]);
-    let broker = Arc::new(ExecutionBroker::with_signing_key(
+    let approver_key = SigningKey::from_bytes(&[0x34; 32]);
+    let mut broker = ExecutionBroker::with_signing_key(
         "broker.aos.g0.auth03",
         "broker-ed25519-k03",
         broker_key,
         1,
         clock,
-    ));
+    );
+    broker.register_approver_key("approver-auth03-k03", approver_key.verifying_key());
+    let broker = Arc::new(broker);
 
     let root_cap = build_root_capability(
         "cap-auth03-root",
@@ -414,41 +693,69 @@ fn enforces_atomic_max_uses_linearization_under_concurrency() {
     const MAX_USES: usize = 3;
     let proc_id = sample_process_identity(5150, 2_000_000_000);
     let args = json!({"tx_hash": "0xabc123", "chain_id": 42161});
+    let args_digest = compute_arguments_digest(&args).expect("digest args");
 
     let mut jobs = Vec::with_capacity(THREADS);
     for i in 0..THREADS {
+        let req_id = format!("req-auth03-{i:02}");
+        let approval = sign_approval_reference(
+            &req_id,
+            &args_digest,
+            "kms:sign-tx",
+            "sign",
+            25_000_000_000,
+            "human.approver.auth03",
+            "approver-auth03-k03",
+            &approver_key,
+        )
+        .expect("assinar approval concorrente");
         let decision = broker
             .issue_auth_decision(
                 "cap-auth03-child",
                 format!("dec-auth03-{i:02}"),
-                format!("req-auth03-{i:02}"),
+                req_id,
                 "sign",
                 &args,
                 format!("nonce-auth03-concurrent-{i:04}"),
                 proc_id.clone(),
-                false,
-                None,
+                true,
+                Some(approval),
             )
             .expect("emitir decisão concorrente");
         let dispatch = build_dispatch_from_decision(&decision, args.clone());
-        jobs.push((decision, dispatch));
+        let guard = build_test_cross_plane_guard(
+            &decision.decision_id,
+            "kms:sign-tx",
+            "sign",
+            1,
+            &format!("domain.auth03.worker.{i:02}"),
+            3_000,
+            1,
+        );
+        jobs.push((decision, dispatch, guard));
     }
 
     let barrier = Arc::new(Barrier::new(THREADS));
     let executed_count = Arc::new(AtomicUsize::new(0));
     let mut handles = Vec::with_capacity(THREADS);
 
-    for (decision, dispatch) in jobs {
+    for (decision, dispatch, guard) in jobs {
         let broker_ref = Arc::clone(&broker);
         let barrier_ref = Arc::clone(&barrier);
         let proc_ref = proc_id.clone();
         let exec_ref = Arc::clone(&executed_count);
         handles.push(thread::spawn(move || {
             barrier_ref.wait();
-            broker_ref.dispatch_authorized(&decision, &dispatch, &proc_ref, || {
-                exec_ref.fetch_add(1, Ordering::SeqCst);
-                Ok(b"signed-tx".to_vec())
-            })
+            broker_ref.dispatch_external_effect_guarded(
+                &decision,
+                &dispatch,
+                &proc_ref,
+                Some(&guard),
+                || {
+                    exec_ref.fetch_add(1, Ordering::SeqCst);
+                    Ok(b"signed-tx".to_vec())
+                },
+            )
         }));
     }
 
@@ -556,12 +863,28 @@ fn rejects_replayed_human_approval_for_different_args() {
         .expect("emitir decisão carregando aprovação replayed");
     let dispatch_diff_args = build_dispatch_from_decision(&decision_diff_args, different_args);
 
+    let guard_auth04 = build_test_cross_plane_guard(
+        &decision_diff_args.decision_id,
+        "treasury:transfer",
+        "transfer",
+        1,
+        "domain.auth04",
+        4_000,
+        1,
+    );
+
     let executed = AtomicUsize::new(0);
     let err_replay = broker
-        .dispatch_authorized(&decision_diff_args, &dispatch_diff_args, &proc_id, || {
-            executed.fetch_add(1, Ordering::SeqCst);
-            Ok(b"never".to_vec())
-        })
+        .dispatch_external_effect_guarded(
+            &decision_diff_args,
+            &dispatch_diff_args,
+            &proc_id,
+            Some(&guard_auth04),
+            || {
+                executed.fetch_add(1, Ordering::SeqCst);
+                Ok(b"never".to_vec())
+            },
+        )
         .expect_err(
             "replay de approval_reference para argumentos diferentes deve falhar (AUTH-G0-04)",
         );
@@ -584,9 +907,13 @@ fn rejects_replayed_human_approval_for_different_args() {
         .expect("emitir decisão com request_id distinto");
     let dispatch_diff_req = build_dispatch_from_decision(&decision_diff_req, approved_args.clone());
     broker
-        .dispatch_authorized(&decision_diff_req, &dispatch_diff_req, &proc_id, || {
-            Ok(b"never".to_vec())
-        })
+        .dispatch_external_effect_guarded(
+            &decision_diff_req,
+            &dispatch_diff_req,
+            &proc_id,
+            Some(&guard_auth04),
+            || Ok(b"never".to_vec()),
+        )
         .expect_err(
             "replay de approval_reference para request_id distinto deve falhar (AUTH-G0-04)",
         );
@@ -606,10 +933,23 @@ fn rejects_replayed_human_approval_for_different_args() {
         )
         .expect("emitir decisão válida");
     let valid_dispatch = build_dispatch_from_decision(&valid_decision, approved_args.clone());
+    let guard_auth04_valid = build_test_cross_plane_guard(
+        &valid_decision.decision_id,
+        "treasury:transfer",
+        "transfer",
+        1,
+        "domain.auth04",
+        4_000,
+        1,
+    );
     let (res, out) = broker
-        .dispatch_authorized(&valid_decision, &valid_dispatch, &proc_id, || {
-            Ok(b"transfer-executed".to_vec())
-        })
+        .dispatch_external_effect_guarded(
+            &valid_decision,
+            &valid_dispatch,
+            &proc_id,
+            Some(&guard_auth04_valid),
+            || Ok(b"transfer-executed".to_vec()),
+        )
         .expect("despacho com aprovação humana vinculada deve passar");
     assert_eq!(res.use_sequence_token, 1);
     assert_eq!(out.output_bytes, b"transfer-executed");
@@ -631,10 +971,23 @@ fn rejects_replayed_human_approval_for_different_args() {
         )
         .expect("emitir decisão para validar expiração monotônica");
     let expired_dispatch = build_dispatch_from_decision(&expired_decision, approved_args);
+    let guard_expired = build_test_cross_plane_guard(
+        &expired_decision.decision_id,
+        "treasury:transfer",
+        "transfer",
+        1,
+        "domain.auth04",
+        10_001,
+        1,
+    );
     let err_expired = broker
-        .dispatch_authorized(&expired_decision, &expired_dispatch, &proc_id, || {
-            Ok(b"expired-never".to_vec())
-        })
+        .dispatch_external_effect_guarded(
+            &expired_decision,
+            &expired_dispatch,
+            &proc_id,
+            Some(&guard_expired),
+            || Ok(b"expired-never".to_vec()),
+        )
         .expect_err("prazo monotônico expirado deve bloquear fail-closed (AUTH-G0-04)");
     assert!(err_expired.to_string().contains("monotônico"));
 }

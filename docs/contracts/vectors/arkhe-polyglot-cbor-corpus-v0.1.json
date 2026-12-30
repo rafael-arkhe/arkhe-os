@@ -5,6 +5,8 @@
   "cbor_profile": "ARKHE-CBOR-C14N-1",
   "aos_cbor_subset_profile": "AOS-CBOR-C14N-1",
   "json_c14n_profile": "AOS-JSON-C14N-1",
+  "vector_id_namespace": "POLY-CBOR-*",
+  "map_key_policy": "int_or_tstr",
   "epistemic_state": {
     "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
     "implementation": "NOT_AUTHORIZED",
@@ -33,7 +35,7 @@
   },
   "cbor_positive_vectors": [
     {
-      "id": "CBOR-V001",
+      "id": "POLY-CBOR-V001",
       "profile": "AOS-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Inteiro unsigned mínimo 0",
@@ -42,7 +44,7 @@
       "sha256": "6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d"
     },
     {
-      "id": "CBOR-V002",
+      "id": "POLY-CBOR-V002",
       "profile": "AOS-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Inteiro unsigned limite inline 23",
@@ -51,7 +53,7 @@
       "sha256": "8f11b05da785e43e713d03774c6bd3405d99cd3024af334ffd68db663aa37034"
     },
     {
-      "id": "CBOR-V003",
+      "id": "POLY-CBOR-V003",
       "profile": "AOS-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Inteiro unsigned mínimo 1 byte (24)",
@@ -60,7 +62,7 @@
       "sha256": "7c6348f7ea8a4e831aafe688a2557d7a3ab0be8549cdb190a029956ade971b15"
     },
     {
-      "id": "CBOR-V004",
+      "id": "POLY-CBOR-V004",
       "profile": "AOS-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Inteiro unsigned mínimo 2 bytes (256)",
@@ -69,7 +71,7 @@
       "sha256": "70aa0275e34b1dd6f23f2e97a23ffaffa642ad71a935484e5e878d33c89f1e21"
     },
     {
-      "id": "CBOR-V005",
+      "id": "POLY-CBOR-V005",
       "profile": "AOS-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Inteiro unsigned mínimo 4 bytes (65536)",
@@ -78,7 +80,7 @@
       "sha256": "2928012187f03446d1e9ec37dae5cc9586656c20bd6e28ff4953181b933cb3f0"
     },
     {
-      "id": "CBOR-V006",
+      "id": "POLY-CBOR-V006",
       "profile": "AOS-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Inteiro negativo mínimo -1",
@@ -87,7 +89,7 @@
       "sha256": "36a9e7f1c95b82ffb99743e0c5c4ce95d83c9a430aac59f84ef3cbfab6145068"
     },
     {
-      "id": "CBOR-V007",
+      "id": "POLY-CBOR-V007",
       "profile": "AOS-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Inteiro negativo mínimo 1 byte (-25)",
@@ -96,7 +98,7 @@
       "sha256": "dd7baa54409c052850ed2e03e586086bfed37a275ae4aee888711cd7c46bc91f"
     },
     {
-      "id": "CBOR-V008",
+      "id": "POLY-CBOR-V008",
       "profile": "AOS-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Byte string id128 (16 bytes)",
@@ -105,7 +107,7 @@
       "sha256": "05c41a50ba8ef7158cd015a85ecb7499a568ec522337e7c2e4a60638695747e4"
     },
     {
-      "id": "CBOR-V009",
+      "id": "POLY-CBOR-V009",
       "profile": "AOS-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "String UTF-8 NFC composta ('café', U+00E9)",
@@ -114,7 +116,7 @@
       "sha256": "d969116be8b6651a9a0cc2fd6587420cab29c5283df323f5f70cce9bf8790993"
     },
     {
-      "id": "CBOR-V010",
+      "id": "POLY-CBOR-V010",
       "profile": "AOS-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Sonda Unicode 18.0.0 NFC ordem canônica (U+05C8 CCC=10, U+05C9 CCC=21)",
@@ -123,7 +125,7 @@
       "sha256": "62548058ed4876729435da6cdc4037c6143db337140a71e981f19c74ec656650"
     },
     {
-      "id": "CBOR-V011",
+      "id": "POLY-CBOR-V011",
       "profile": "AOS-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Mapa com chaves inteiras ordenadas por bytes CBOR RFC 8949 (0, 1, 24, -1, -8)",
@@ -132,7 +134,7 @@
       "sha256": "00f07f42e6f9156b7b48291f800dafeff018c001e95f1966553a002d4573fbcb"
     },
     {
-      "id": "CBOR-V012",
+      "id": "POLY-CBOR-V012",
       "profile": "ARKHE-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Mapa poliglota ARKHE-CBOR-C14N-1 com chaves tstr NFC ordenadas por bytes codificados ('a', 'b', 'aa', 'é')",
@@ -143,7 +145,8 @@
   ],
   "cbor_negative_vectors": [
     {
-      "id": "CBOR-N001",
+      "id": "POLY-CBOR-N001",
+      "profile": "ARKHE-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Array indefinite-length (0x9f ... 0xff)",
       "expected_error": "ERR_CBOR_INDEFINITE_LENGTH",
@@ -151,7 +154,8 @@
       "byte_length": 4
     },
     {
-      "id": "CBOR-N002",
+      "id": "POLY-CBOR-N002",
+      "profile": "ARKHE-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Mapa indefinite-length (0xbf ... 0xff)",
       "expected_error": "ERR_CBOR_INDEFINITE_LENGTH",
@@ -159,7 +163,8 @@
       "byte_length": 5
     },
     {
-      "id": "CBOR-N003",
+      "id": "POLY-CBOR-N003",
+      "profile": "ARKHE-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Inteiro unsigned não mínimo (0 codificado em 2 bytes 0x1800)",
       "expected_error": "ERR_CBOR_NON_MINIMAL_INT",
@@ -167,7 +172,8 @@
       "byte_length": 2
     },
     {
-      "id": "CBOR-N004",
+      "id": "POLY-CBOR-N004",
+      "profile": "ARKHE-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Inteiro negativo não mínimo (-1 codificado em 3 bytes 0x390000)",
       "expected_error": "ERR_CBOR_NON_MINIMAL_INT",
@@ -175,7 +181,8 @@
       "byte_length": 3
     },
     {
-      "id": "CBOR-N005",
+      "id": "POLY-CBOR-N005",
+      "profile": "ARKHE-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Número float64 finito (1.0)",
       "expected_error": "ERR_CBOR_FLOAT_FORBIDDEN",
@@ -183,7 +190,8 @@
       "byte_length": 9
     },
     {
-      "id": "CBOR-N006",
+      "id": "POLY-CBOR-N006",
+      "profile": "ARKHE-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Número float16 NaN (0xf97e00)",
       "expected_error": "ERR_CBOR_FLOAT_FORBIDDEN",
@@ -191,7 +199,8 @@
       "byte_length": 3
     },
     {
-      "id": "CBOR-N007",
+      "id": "POLY-CBOR-N007",
+      "profile": "ARKHE-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Número float16 +Infinity (0xf97c00)",
       "expected_error": "ERR_CBOR_FLOAT_FORBIDDEN",
@@ -199,7 +208,8 @@
       "byte_length": 3
     },
     {
-      "id": "CBOR-N008",
+      "id": "POLY-CBOR-N008",
+      "profile": "ARKHE-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "String UTF-8 fora de Unicode 18.0.0 NFC ('e\\u0301' decomposto)",
       "expected_error": "ERR_CBOR_NON_NFC_UTF8",
@@ -207,7 +217,8 @@
       "byte_length": 4
     },
     {
-      "id": "CBOR-N009",
+      "id": "POLY-CBOR-N009",
+      "profile": "ARKHE-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Mapa CBOR com chaves duplicadas ({1: 1, 1: 2})",
       "expected_error": "ERR_CBOR_DUPLICATE_MAP_KEY",
@@ -215,7 +226,8 @@
       "byte_length": 5
     },
     {
-      "id": "CBOR-N010",
+      "id": "POLY-CBOR-N010",
+      "profile": "ARKHE-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Mapa CBOR com chaves fora de ordem RFC 8949 ({2: 1, 1: 2})",
       "expected_error": "ERR_CBOR_UNSORTED_MAP_KEYS",
@@ -223,7 +235,8 @@
       "byte_length": 5
     },
     {
-      "id": "CBOR-N011",
+      "id": "POLY-CBOR-N011",
+      "profile": "ARKHE-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Booleano (true) em campo tipado como inteiro ({1: true})",
       "expected_error": "ERR_CBOR_BOOL_IN_INT_FIELD",

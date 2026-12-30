@@ -1,8 +1,15 @@
 # ARKHE OS v2 — RFC EXAUSTIVO
 
+> **AVISO DE SUPERAÇÃO (`SUPERSEDED` — RASCUNHO HISTÓRICO)**
+>
+> Este documento (`RFC-0001-ArkheOS-Distro.md`) foi **superado** pelo contrato normativo canônico [`docs/contracts/ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1.md`](../contracts/ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1.md) (`ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1`).
+>
+> - As escolhas preliminares registradas abaixo — incluindo `Debian 13 (Trixie)` como base fechada, o cronograma de ISO bootável e a taxonomia histórica de camadas — **não constituem decisão congelada nem autorização de implementação**.
+> - Travas normativas vigentes: `IMPLEMENTATION=NOT_AUTHORIZED`, `BUILD_PIPELINE=NOT_IMPLEMENTED`, `BOOTABLE_ISO=NOT_IMPLEMENTED` e `FREEZE=NOT_AUTHORIZED`.
+
 **RFC-0001: ArkheOS — Distro Linux de Verificação**
 **Data:** 2026-10-31
-**Status:** DRAFT para revisão
+**Status:** SUPERSEDED (rascunho histórico superado por `ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1`)
 **Autor:** Arquiteto de Sistemas
 **Base:** 31 iterações de design consolidadas
 

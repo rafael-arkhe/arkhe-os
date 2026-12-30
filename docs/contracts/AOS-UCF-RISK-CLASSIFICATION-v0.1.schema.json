@@ -1,0 +1,411 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/aos/v1/AOS-UCF-RISK-CLASSIFICATION-v0.1.schema.json",
+  "title": "AOS-UCF-RISK-CLASSIFICATION-v0.1 — Contrato Normativo da Fórmula Determinística de Classificação de Risco R0–R4",
+  "description": "Especificação normativa fechada (JSON Schema Draft 2020-12) da fórmula determinística, monotônica e fail-closed de derivação das classes operacionais R0–R4 a partir das 7 dimensões de riskProfile do Universal Connectivity Framework (UCF / AOS-UCF-ADAPTER-MANIFEST-SCHEMA-v0.2). Rejeita campos desconhecidos, valores fora do enum, omissões e tentativas de rebaixamento da classe de risco derivada.",
+  "x-aos-contract": {
+    "contract_id": "AOS-UCF-RISK-CLASSIFICATION-v0.1",
+    "version": "0.1.0",
+    "gate": "UCF-RISK-G0",
+    "epistemic_status": "SPECIFIED_TESTED",
+    "source_profile": "AOS-UCF-ADAPTER-MANIFEST-SCHEMA-v0.2#/$defs/riskProfile",
+    "invariants": [
+      "UCF-RISK-I01: Determinismo total — toda 7-tupla válida de riskProfile mapeia para exatamente uma classe R0..R4.",
+      "UCF-RISK-I02: Monotonicidade estrita — aumentar a severidade em qualquer dimensão ou ampliar evidence_requirement jamais reduz a classe derivada.",
+      "UCF-RISK-I03: Fail-closed para desconhecido — reversibility=UNKNOWN deriva obrigatoriamente R4; campos ausentes, desconhecidos, duplicados ou fora do enum são rejeitados.",
+      "UCF-RISK-I04: Proibição de rebaixamento — derived_risk_class deve coincidir exatamente com o resultado da fórmula normativa; qualquer tentativa de subdeclaração é rejeitada."
+    ]
+  },
+  "x-risk-formula": {
+    "formula_id": "AOS-UCF-RISK-FORMULA-v0.1",
+    "aggregation": "MAX_LATTICE_JOIN",
+    "unknown_behavior": "FAIL_CLOSED_REJECT",
+    "classes": [
+      "R0",
+      "R1",
+      "R2",
+      "R3",
+      "R4"
+    ],
+    "class_ranks": {
+      "R0": 0,
+      "R1": 1,
+      "R2": 2,
+      "R3": 3,
+      "R4": 4
+    },
+    "dimension_orders": {
+      "operation_type": [
+        "READ",
+        "SUBSCRIBE",
+        "PUBLISH",
+        "WRITE",
+        "DELETE",
+        "EXECUTE",
+        "TRANSFER",
+        "CONTROL"
+      ],
+      "resource_class": [
+        "PUBLIC_DATA",
+        "PRIVATE_DATA",
+        "COMPUTE",
+        "STORAGE",
+        "IDENTITY",
+        "FINANCIAL",
+        "PHYSICAL",
+        "CRITICAL"
+      ],
+      "exposure": [
+        "LOCAL",
+        "PRIVATE_NETWORK",
+        "FEDERATED",
+        "PUBLIC",
+        "CROSS_DOMAIN"
+      ],
+      "impact": [
+        "NONE",
+        "LIMITED",
+        "MATERIAL",
+        "HIGH",
+        "CRITICAL"
+      ],
+      "reversibility": [
+        "REVERSIBLE",
+        "COMPENSATABLE",
+        "PARTIALLY_REVERSIBLE",
+        "IRREVERSIBLE",
+        "UNKNOWN"
+      ],
+      "authority_required": [
+        "NONE",
+        "READ_CAPABILITY",
+        "WRITE_CAPABILITY",
+        "DELEGATED_CAPABILITY",
+        "HUMAN_APPROVAL",
+        "EXTERNAL_APPROVAL"
+      ],
+      "evidence_requirement": [
+        "TRANSPORT",
+        "IDENTITY",
+        "INTENT",
+        "EXECUTION",
+        "OUTCOME",
+        "INDEPENDENT_VERIFICATION"
+      ]
+    },
+    "dimension_floors": {
+      "operation_type": {
+        "READ": "R0",
+        "SUBSCRIBE": "R1",
+        "PUBLISH": "R1",
+        "WRITE": "R2",
+        "DELETE": "R3",
+        "EXECUTE": "R3",
+        "TRANSFER": "R3",
+        "CONTROL": "R4"
+      },
+      "resource_class": {
+        "PUBLIC_DATA": "R0",
+        "PRIVATE_DATA": "R1",
+        "COMPUTE": "R2",
+        "STORAGE": "R2",
+        "IDENTITY": "R3",
+        "FINANCIAL": "R3",
+        "PHYSICAL": "R4",
+        "CRITICAL": "R4"
+      },
+      "exposure": {
+        "LOCAL": "R0",
+        "PRIVATE_NETWORK": "R0",
+        "FEDERATED": "R0",
+        "PUBLIC": "R0",
+        "CROSS_DOMAIN": "R1"
+      },
+      "impact": {
+        "NONE": "R0",
+        "LIMITED": "R1",
+        "MATERIAL": "R2",
+        "HIGH": "R3",
+        "CRITICAL": "R4"
+      },
+      "reversibility": {
+        "REVERSIBLE": "R0",
+        "COMPENSATABLE": "R2",
+        "PARTIALLY_REVERSIBLE": "R3",
+        "IRREVERSIBLE": "R4",
+        "UNKNOWN": "R4"
+      },
+      "authority_required": {
+        "NONE": "R0",
+        "READ_CAPABILITY": "R0",
+        "WRITE_CAPABILITY": "R2",
+        "DELEGATED_CAPABILITY": "R3",
+        "HUMAN_APPROVAL": "R3",
+        "EXTERNAL_APPROVAL": "R4"
+      },
+      "evidence_requirement": {
+        "TRANSPORT": "R0",
+        "IDENTITY": "R1",
+        "INTENT": "R2",
+        "EXECUTION": "R3",
+        "OUTCOME": "R3",
+        "INDEPENDENT_VERIFICATION": "R4"
+      }
+    },
+    "escalation_rules": [
+      {
+        "rule_id": "UCF-RISK-ESC-01",
+        "description": "Mutação de estado sobre fronteira federada, pública ou entre domínios constitui efeito externo (mínimo R3).",
+        "min_dimension_values": {
+          "operation_type": "WRITE",
+          "exposure": "FEDERATED"
+        },
+        "floor_class": "R3"
+      },
+      {
+        "rule_id": "UCF-RISK-ESC-02",
+        "description": "Operação destrutiva, de execução, transferência ou controle sobre recurso de identidade, financeiro, físico ou crítico sem reversibilidade plena escala para crítico/irreversível (mínimo R4).",
+        "min_dimension_values": {
+          "resource_class": "IDENTITY",
+          "operation_type": "DELETE",
+          "reversibility": "PARTIALLY_REVERSIBLE"
+        },
+        "floor_class": "R4"
+      },
+      {
+        "rule_id": "UCF-RISK-ESC-03",
+        "description": "Operação entre domínios (CROSS_DOMAIN) com impacto alto ou crítico escala para R4.",
+        "min_dimension_values": {
+          "exposure": "CROSS_DOMAIN",
+          "impact": "HIGH"
+        },
+        "floor_class": "R4"
+      }
+    ],
+    "minimum_controls_by_class": {
+      "R0": {
+        "label": "Observação",
+        "treatment": "Leitura limitada e proveniência",
+        "min_evidence": [
+          "TRANSPORT"
+        ]
+      },
+      "R1": {
+        "label": "Comunicação",
+        "treatment": "Identidade, autenticação e limites",
+        "min_evidence": [
+          "TRANSPORT",
+          "IDENTITY"
+        ]
+      },
+      "R2": {
+        "label": "Estado reversível",
+        "treatment": "Aprovação, idempotência e rollback",
+        "min_evidence": [
+          "TRANSPORT",
+          "IDENTITY",
+          "INTENT"
+        ]
+      },
+      "R3": {
+        "label": "Efeito externo",
+        "treatment": "Capacidade explícita, intenção durável e reconciliação",
+        "min_evidence": [
+          "TRANSPORT",
+          "IDENTITY",
+          "INTENT",
+          "EXECUTION",
+          "OUTCOME"
+        ]
+      },
+      "R4": {
+        "label": "Crítico ou irreversível",
+        "treatment": "Isolamento, aprovação externa e homologação específica",
+        "min_evidence": [
+          "TRANSPORT",
+          "IDENTITY",
+          "INTENT",
+          "EXECUTION",
+          "OUTCOME",
+          "INDEPENDENT_VERIFICATION"
+        ]
+      }
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "formula_id",
+    "risk_profile",
+    "derived_risk_class",
+    "triggered_rules"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "aos.ucf.risk-classification.v0.1",
+      "description": "Versão fechada do payload de classificação determinística de risco UCF."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "AOS-UCF-RISK-CLASSIFICATION-v0.1",
+      "description": "Identificador normativo do contrato de classificação de risco R0–R4."
+    },
+    "formula_id": {
+      "type": "string",
+      "const": "AOS-UCF-RISK-FORMULA-v0.1",
+      "description": "Identificador da fórmula determinística aplicada para derivar a classe R0–R4."
+    },
+    "risk_profile": {
+      "$ref": "#/$defs/riskProfile",
+      "description": "Perfil de risco operacional de 7 dimensões avaliado."
+    },
+    "derived_risk_class": {
+      "$ref": "#/$defs/riskClass",
+      "description": "Classe operacional R0–R4 derivada deterministicamente por max(dimension_floors, escalation_rules)."
+    },
+    "triggered_rules": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "UCF-RISK-ESC-01",
+          "UCF-RISK-ESC-02",
+          "UCF-RISK-ESC-03"
+        ]
+      },
+      "description": "Lista canônica sem duplicatas dos identificadores de regras de escalonamento cruzado acionadas."
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    },
+    "riskClass": {
+      "type": "string",
+      "enum": [
+        "R0",
+        "R1",
+        "R2",
+        "R3",
+        "R4"
+      ]
+    },
+    "riskProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "risk_profile_id",
+        "operation_type",
+        "resource_class",
+        "exposure",
+        "impact",
+        "reversibility",
+        "authority_required",
+        "evidence_requirement"
+      ],
+      "properties": {
+        "risk_profile_id": {
+          "$ref": "#/$defs/identifier",
+          "description": "Identificador estável do perfil de risco operacional."
+        },
+        "operation_type": {
+          "type": "string",
+          "enum": [
+            "READ",
+            "SUBSCRIBE",
+            "PUBLISH",
+            "WRITE",
+            "DELETE",
+            "EXECUTE",
+            "TRANSFER",
+            "CONTROL"
+          ],
+          "description": "Dimensão 1: natureza operacional da ação."
+        },
+        "resource_class": {
+          "type": "string",
+          "enum": [
+            "PUBLIC_DATA",
+            "PRIVATE_DATA",
+            "COMPUTE",
+            "STORAGE",
+            "IDENTITY",
+            "FINANCIAL",
+            "PHYSICAL",
+            "CRITICAL"
+          ],
+          "description": "Dimensão 2: classe do recurso alvo."
+        },
+        "exposure": {
+          "type": "string",
+          "enum": [
+            "LOCAL",
+            "PRIVATE_NETWORK",
+            "FEDERATED",
+            "PUBLIC",
+            "CROSS_DOMAIN"
+          ],
+          "description": "Dimensão 3: fronteira de exposição e alcance da operação."
+        },
+        "impact": {
+          "type": "string",
+          "enum": [
+            "NONE",
+            "LIMITED",
+            "MATERIAL",
+            "HIGH",
+            "CRITICAL"
+          ],
+          "description": "Dimensão 4: severidade do impacto potencial."
+        },
+        "reversibility": {
+          "type": "string",
+          "enum": [
+            "REVERSIBLE",
+            "COMPENSATABLE",
+            "PARTIALLY_REVERSIBLE",
+            "IRREVERSIBLE",
+            "UNKNOWN"
+          ],
+          "description": "Dimensão 5: grau de reversibilidade; UNKNOWN é tratado fail-closed como R4."
+        },
+        "authority_required": {
+          "type": "string",
+          "enum": [
+            "NONE",
+            "READ_CAPABILITY",
+            "WRITE_CAPABILITY",
+            "DELEGATED_CAPABILITY",
+            "HUMAN_APPROVAL",
+            "EXTERNAL_APPROVAL"
+          ],
+          "description": "Dimensão 6: nível mínimo de autoridade exigida."
+        },
+        "evidence_requirement": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "TRANSPORT",
+              "IDENTITY",
+              "INTENT",
+              "EXECUTION",
+              "OUTCOME",
+              "INDEPENDENT_VERIFICATION"
+            ]
+          },
+          "description": "Dimensão 7: conjunto não vazio e sem duplicatas de evidências mínimas exigidas."
+        }
+      }
+    }
+  }
+}

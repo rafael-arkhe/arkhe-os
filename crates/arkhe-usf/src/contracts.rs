@@ -5,7 +5,7 @@
 //! e `LabManifest`, com validações *fail-closed* e regras normativas (`USF-I02`,
 //! `USF-PC-COMPAT`, anti-regressão de 1 byte e bloqueio `LAB-10`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
@@ -28,6 +28,10 @@ pub const SCHEMA_FS_OBJECT_DESCRIPTOR_V1: &str = "usf.contract.fs-object-descrip
 pub const SCHEMA_FS_CONTROLLED_EXCHANGE_V1: &str = "usf.contract.fs-controlled-exchange.v1";
 pub const SCHEMA_FS_TEMPORARY_OBJECT_V1: &str = "usf.contract.fs-temporary-object.v1";
 pub const SCHEMA_FS_CONFORMANCE_EVIDENCE_V1: &str = "usf.contract.fs-conformance-evidence.v1";
+pub const SCHEMA_IDENTITY_BINDING_V04: &str = "aos.p8.identity-binding.v0.4";
+pub const SCHEMA_CAUSAL_PROOF_HLC_V01: &str = "aos.p7.causal-proof-hlc.v0.1";
+pub const SCHEMA_AOS_INTENT_V04: &str = "aos.p6.aos-intent.v0.4";
+pub const SCHEMA_CROSS_PLANE_DISPATCH_GUARD_V1: &str = "aos.cross-plane.dispatch-guard.v1";
 
 pub use crate::security_contracts::{
     AttestorRole, BootMountMode, DevMountMode, EtcMountMode, FhsAccessOp, FhsAccessRequest,
@@ -2809,5 +2813,557 @@ pub fn validate_evidence_verdict_fail_closed(
         freeze_gate: USF_FREEZE_GATE_CODE.to_string(),
         authority_notice: USF_AUTHORITY_NOTICE.to_string(),
         detail,
+    }
+}
+
+// ============================================================================
+// Contratos fechados de costura transversal (P9 -> P8 -> P7/HLC -> P6)
+// ============================================================================
+
+/// Estado fechado de verificação de vinculação de identidade no plano P8.
+///
+/// Apenas `VerifiedInScope` (`VERIFIED_IN_SCOPE`) satisfaz a pré-condição
+/// *fail-closed* para despacho de efeito externo no `ExecutionBroker`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum IdentityBindingVerificationState {
+    Declared,
+    Observed,
+    Authenticated,
+    VerifiedInScope,
+    Revoked,
+    Unknown,
+}
+
+/// Escopo fechado de vinculação de identidade no plano P8.
+///
+/// Vínculos universais (`Universal`) são estritamente proibidos em modo *fail-closed*.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum IdentityBindingScopeKind {
+    Scoped,
+    Universal,
+}
+
+/// Contrato fechado P8 (`IdentityBindingRecordV04`) vinculando identidade de protocolo
+/// a `canonical_agent_id` dentro de um escopo explícito com estado `VERIFIED_IN_SCOPE`.
+///
+/// Garante `UCF-I01` (`grants_arkhe_authority == false`) e rejeita qualquer vínculo
+/// universal ou curinga (*wildcard*).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdentityBindingRecordV04 {
+    pub schema_version: String,
+    pub binding_id: String,
+    pub canonical_agent_id: String,
+    pub protocol_identity: String,
+    pub trust_domain: String,
+    pub scope_kind: IdentityBindingScopeKind,
+    pub scope_id: String,
+    pub allowed_target_resources: Vec<String>,
+    pub verification_state: IdentityBindingVerificationState,
+    pub grants_arkhe_authority: bool,
+    pub key_possession_proof_ref: String,
+    pub binding_revocation_epoch: u64,
+    pub issued_at_utc: String,
+    pub expires_at_utc: String,
+}
+
+/// Base formal fechada de ordenação causal no plano P7 (`AOS-CAUSALITY-001` / `UCF-I13`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CausalOrderBasis {
+    HlcAndParents,
+    CausalFrontier,
+    VectorClockDomain,
+}
+
+/// Referência fechada à fronteira causal (`causal_frontier_ref`) no plano P7.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CausalFrontierRef {
+    pub frontier_id: String,
+    pub frontier_digest: String,
+    pub replica_count: u32,
+}
+
+/// Contrato fechado P7 (`CausalProofHlcV01`) com relógio lógico híbrido (HLC),
+/// pais causais explícitos e referência imutável à fronteira causal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CausalProofHlcV01 {
+    pub schema_version: String,
+    pub proof_id: String,
+    pub event_ref: String,
+    pub consistency_domain: String,
+    pub hlc_physical_component: u64,
+    pub hlc_logical_component: u64,
+    pub hlc_node_id: String,
+    pub max_physical_drift_ms: u64,
+    pub causal_parent_event_ids: Vec<String>,
+    pub causal_frontier_ref: CausalFrontierRef,
+    pub causal_order_basis: CausalOrderBasis,
+    pub trace_correlation_implies_causal_order: bool,
+}
+
+/// Estado local fechado do *Transactional Outbox* no contrato P6 (`AosIntentV04`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum IntentOutboxStatus {
+    PendingLocalTx,
+    CommittedToOutbox,
+    HandoffReady,
+    CancelledBeforeHandoff,
+}
+
+/// Contrato fechado P6 (`AosIntentV04`) com *generation fencing* monotônico
+/// e composição por referência imutável com P8 e P7.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AosIntentV04 {
+    pub schema_version: String,
+    pub intent_id: String,
+    pub lineage_id: String,
+    pub target_resource: String,
+    pub action: String,
+    pub destination_id: String,
+    pub k_idem_digest: String,
+    pub generation_epoch: u64,
+    pub fencing_token_id: String,
+    pub outbox_status: IntentOutboxStatus,
+    pub durable_fsync_confirmed: bool,
+    pub identity_binding_ref: String,
+    pub causality_proof_ref: String,
+    pub redefines_effect_states: bool,
+}
+
+/// Estágios normativos da cadeia transversal `P9 → P8 → P7/HLC → P6`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CrossPlaneGuardStage {
+    P9HumanBoundary,
+    P8IdentityBinding,
+    P7CausalProofHlc,
+    P6AosIntentFencing,
+}
+
+/// Guarda fechada de costura transversal (`P9 → P8 → P7/HLC → P6`) acoplada como
+/// pré-condição *fail-closed* no `ExecutionBroker`, preservando `FREEZE = NOT_AUTHORIZED`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CrossPlaneDispatchGuard {
+    pub schema_version: String,
+    pub freeze_gate: String,
+    pub require_human_boundary: bool,
+    pub identity_binding: IdentityBindingRecordV04,
+    pub causal_proof: CausalProofHlcV01,
+    pub intent: AosIntentV04,
+}
+
+fn is_universal_or_wildcard_scope(value: &str) -> bool {
+    let trimmed = value.trim();
+    if trimmed.is_empty() || trimmed.contains('*') {
+        return true;
+    }
+    matches!(
+        trimmed.to_ascii_lowercase().as_str(),
+        "universal" | "global" | "any" | "all" | "wildcard"
+    )
+}
+
+impl IdentityBindingRecordV04 {
+    /// Valida *fail-closed* os invariantes estruturais e epistêmicos do contrato P8,
+    /// proibindo vínculo universal e exigindo `VERIFIED_IN_SCOPE`.
+    pub fn validate(&self) -> Result<(), UsfError> {
+        if self.schema_version != SCHEMA_IDENTITY_BINDING_V04 {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "IdentityBindingRecordV04.schema_version '{}' inválido (esperado '{SCHEMA_IDENTITY_BINDING_V04}')",
+                    self.schema_version
+                ),
+            });
+        }
+        if self.binding_id.trim().is_empty()
+            || self.canonical_agent_id.trim().is_empty()
+            || self.protocol_identity.trim().is_empty()
+            || self.key_possession_proof_ref.trim().is_empty()
+        {
+            return Err(UsfError::SchemaValidation {
+                detail: "IdentityBindingRecordV04 exige binding_id, canonical_agent_id, protocol_identity e key_possession_proof_ref preenchidos"
+                    .to_string(),
+            });
+        }
+        if self.scope_kind == IdentityBindingScopeKind::Universal {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "vínculo universal proibido em P8 para binding_id '{}' (scope_kind=UNIVERSAL)",
+                    self.binding_id
+                ),
+            });
+        }
+        if is_universal_or_wildcard_scope(&self.scope_id) {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "vínculo universal ou curinga proibido em P8: scope_id '{}' rejeitado fail-closed",
+                    self.scope_id
+                ),
+            });
+        }
+        if is_universal_or_wildcard_scope(&self.trust_domain) {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "trust_domain universal ou curinga '{}' rejeitado fail-closed em P8",
+                    self.trust_domain
+                ),
+            });
+        }
+        if self.allowed_target_resources.is_empty() {
+            return Err(UsfError::SchemaValidation {
+                detail: "IdentityBindingRecordV04.allowed_target_resources não pode ser vazio"
+                    .to_string(),
+            });
+        }
+        for resource in &self.allowed_target_resources {
+            if is_universal_or_wildcard_scope(resource) {
+                return Err(UsfError::PolicyDenied {
+                    detail: format!(
+                        "vínculo universal proibido em P8: recurso alvo '{resource}' contém curinga ou escopo global"
+                    ),
+                });
+            }
+        }
+        if self.verification_state != IdentityBindingVerificationState::VerifiedInScope {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "IdentityBindingRecordV04 '{}' deve estar em VERIFIED_IN_SCOPE (atual: {:?})",
+                    self.binding_id, self.verification_state
+                ),
+            });
+        }
+        if self.grants_arkhe_authority {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "violação UCF-I01 em P8: IdentityBindingRecordV04 '{}' não pode declarar grants_arkhe_authority=true",
+                    self.binding_id
+                ),
+            });
+        }
+        if self.binding_revocation_epoch == 0 {
+            return Err(UsfError::SchemaValidation {
+                detail: "IdentityBindingRecordV04.binding_revocation_epoch deve ser >= 1"
+                    .to_string(),
+            });
+        }
+        let issued =
+            parse_utc_timestamp(&self.issued_at_utc).map_err(|_| UsfError::SchemaValidation {
+                detail: format!(
+                    "IdentityBindingRecordV04.issued_at_utc '{}' inválido",
+                    self.issued_at_utc
+                ),
+            })?;
+        let expires =
+            parse_utc_timestamp(&self.expires_at_utc).map_err(|_| UsfError::SchemaValidation {
+                detail: format!(
+                    "IdentityBindingRecordV04.expires_at_utc '{}' inválido",
+                    self.expires_at_utc
+                ),
+            })?;
+        if expires <= issued {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "IdentityBindingRecordV04 '{}' possui expires_at_utc <= issued_at_utc",
+                    self.binding_id
+                ),
+            });
+        }
+        Ok(())
+    }
+
+    /// Valida o registro P8 para um `target_resource` específico e uma época mínima
+    /// de revogação (`min_revocation_epoch`).
+    pub fn validate_for_target(
+        &self,
+        target_resource: &str,
+        min_revocation_epoch: u64,
+    ) -> Result<(), UsfError> {
+        self.validate()?;
+        if self.binding_revocation_epoch < min_revocation_epoch {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "IdentityBindingRecordV04 '{}' em época revogada ({} < {})",
+                    self.binding_id, self.binding_revocation_epoch, min_revocation_epoch
+                ),
+            });
+        }
+        if !self
+            .allowed_target_resources
+            .iter()
+            .any(|res| res == target_resource)
+        {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "IdentityBindingRecordV04 '{}' fora do escopo autorizado para target_resource '{}'",
+                    self.binding_id, target_resource
+                ),
+            });
+        }
+        Ok(())
+    }
+}
+
+impl CausalProofHlcV01 {
+    /// Retorna a tupla determinística `(hlc_physical_component, hlc_logical_component)`.
+    #[must_use]
+    pub const fn hlc_tuple(&self) -> (u64, u64) {
+        (self.hlc_physical_component, self.hlc_logical_component)
+    }
+
+    /// Valida *fail-closed* a prova causal P7/HLC, rejeitando lista de pais vazia,
+    /// fronteira causal inválida e HLC regressivo ou estagnado frente a `last_hlc`.
+    pub fn validate(&self, last_hlc: Option<(u64, u64)>) -> Result<(), UsfError> {
+        if self.schema_version != SCHEMA_CAUSAL_PROOF_HLC_V01 {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "CausalProofHlcV01.schema_version '{}' inválido (esperado '{SCHEMA_CAUSAL_PROOF_HLC_V01}')",
+                    self.schema_version
+                ),
+            });
+        }
+        if self.proof_id.trim().is_empty()
+            || self.event_ref.trim().is_empty()
+            || self.consistency_domain.trim().is_empty()
+            || self.hlc_node_id.trim().is_empty()
+        {
+            return Err(UsfError::SchemaValidation {
+                detail: "CausalProofHlcV01 exige proof_id, event_ref, consistency_domain e hlc_node_id preenchidos"
+                    .to_string(),
+            });
+        }
+        if self.hlc_physical_component == 0 || self.max_physical_drift_ms == 0 {
+            return Err(UsfError::SchemaValidation {
+                detail: "CausalProofHlcV01 exige hlc_physical_component >= 1 e max_physical_drift_ms >= 1"
+                    .to_string(),
+            });
+        }
+        if self.causal_parent_event_ids.is_empty() {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "CausalProofHlcV01 '{}' rejeitado fail-closed: causal_parent_event_ids vazio",
+                    self.proof_id
+                ),
+            });
+        }
+        let mut seen_parents = BTreeSet::new();
+        for parent in &self.causal_parent_event_ids {
+            let trimmed = parent.trim();
+            if trimmed.is_empty() {
+                return Err(UsfError::SchemaValidation {
+                    detail: format!(
+                        "CausalProofHlcV01 '{}' contém identificador vazio em causal_parent_event_ids",
+                        self.proof_id
+                    ),
+                });
+            }
+            if trimmed == self.event_ref {
+                return Err(UsfError::SchemaValidation {
+                    detail: format!(
+                        "CausalProofHlcV01 '{}' possui autorreferência causal em causal_parent_event_ids ('{}')",
+                        self.proof_id, self.event_ref
+                    ),
+                });
+            }
+            if !seen_parents.insert(trimmed) {
+                return Err(UsfError::SchemaValidation {
+                    detail: format!(
+                        "CausalProofHlcV01 '{}' contém evento pai duplicado '{trimmed}'",
+                        self.proof_id
+                    ),
+                });
+            }
+        }
+        if self.causal_frontier_ref.frontier_id.trim().is_empty()
+            || !is_valid_sha256_digest(&self.causal_frontier_ref.frontier_digest)
+            || self.causal_frontier_ref.replica_count == 0
+        {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "CausalProofHlcV01 '{}' possui causal_frontier_ref inválido",
+                    self.proof_id
+                ),
+            });
+        }
+        if self.trace_correlation_implies_causal_order {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "violação UCF-I13 em P7: CausalProofHlcV01 '{}' não pode declarar trace_correlation_implies_causal_order=true",
+                    self.proof_id
+                ),
+            });
+        }
+        if let Some((prev_phys, prev_log)) = last_hlc {
+            let current = self.hlc_tuple();
+            if current <= (prev_phys, prev_log) {
+                return Err(UsfError::NonMonotonicSequence {
+                    stream_id: self.consistency_domain.clone(),
+                    last_sequence: Some(prev_phys),
+                    received_sequence: self.hlc_physical_component,
+                    detail: format!(
+                        "HLC regressivo ou não monotônico rejeitado fail-closed em P7: atual=({}, {}) <= anterior=({prev_phys}, {prev_log})",
+                        self.hlc_physical_component, self.hlc_logical_component
+                    ),
+                });
+            }
+        }
+        Ok(())
+    }
+}
+
+impl AosIntentV04 {
+    /// Valida *fail-closed* o contrato P6 (`AosIntentV04`) com *generation fencing*
+    /// monotônico contra `min_generation_epoch`.
+    pub fn validate(&self, min_generation_epoch: u64) -> Result<(), UsfError> {
+        if self.schema_version != SCHEMA_AOS_INTENT_V04 {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "AosIntentV04.schema_version '{}' inválido (esperado '{SCHEMA_AOS_INTENT_V04}')",
+                    self.schema_version
+                ),
+            });
+        }
+        if self.intent_id.trim().is_empty()
+            || self.lineage_id.trim().is_empty()
+            || self.target_resource.trim().is_empty()
+            || self.action.trim().is_empty()
+            || self.destination_id.trim().is_empty()
+            || self.fencing_token_id.trim().is_empty()
+            || self.identity_binding_ref.trim().is_empty()
+            || self.causality_proof_ref.trim().is_empty()
+        {
+            return Err(UsfError::SchemaValidation {
+                detail:
+                    "AosIntentV04 exige todos os identificadores e referências P8/P7 preenchidos"
+                        .to_string(),
+            });
+        }
+        if !is_valid_sha256_digest(&self.k_idem_digest) {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "AosIntentV04 '{}' possui k_idem_digest inválido (esperado sha256:<64 hex>)",
+                    self.intent_id
+                ),
+            });
+        }
+        if self.generation_epoch == 0 {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "AosIntentV04 '{}': generation_epoch deve ser >= 1",
+                    self.intent_id
+                ),
+            });
+        }
+        if self.generation_epoch < min_generation_epoch {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "generation fencing violado em P6: AosIntentV04 '{}' possui geração obsoleta ({} < {min_generation_epoch})",
+                    self.intent_id, self.generation_epoch
+                ),
+            });
+        }
+        if !matches!(
+            self.outbox_status,
+            IntentOutboxStatus::CommittedToOutbox | IntentOutboxStatus::HandoffReady
+        ) || !self.durable_fsync_confirmed
+        {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "AosIntentV04 '{}' exige outbox COMMITTED_TO_OUTBOX/HANDOFF_READY com durable_fsync_confirmed=true",
+                    self.intent_id
+                ),
+            });
+        }
+        if self.redefines_effect_states {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "AosIntentV04 '{}' não pode redefinir estados de AOS-EFFECT-001 (redefines_effect_states=true)",
+                    self.intent_id
+                ),
+            });
+        }
+        Ok(())
+    }
+}
+
+impl CrossPlaneDispatchGuard {
+    /// Valida *fail-closed* a costura completa `P9 → P8 → P7/HLC → P6` e preserva
+    /// explicitamente a trava `FREEZE = NOT_AUTHORIZED`.
+    pub fn validate_chain(
+        &self,
+        expected_target_resource: &str,
+        expected_action: &str,
+        min_revocation_epoch: u64,
+        last_hlc: Option<(u64, u64)>,
+        min_generation_epoch: u64,
+    ) -> Result<(), UsfError> {
+        if self.schema_version != SCHEMA_CROSS_PLANE_DISPATCH_GUARD_V1 {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "CrossPlaneDispatchGuard.schema_version '{}' inválido (esperado '{SCHEMA_CROSS_PLANE_DISPATCH_GUARD_V1}')",
+                    self.schema_version
+                ),
+            });
+        }
+        if self.freeze_gate != USF_FREEZE_GATE_CODE {
+            return Err(UsfError::EpistemicViolation {
+                detail: format!(
+                    "violação da trava normativa: FREEZE deve permanecer '{}' (recebido '{}')",
+                    USF_FREEZE_GATE_CODE, self.freeze_gate
+                ),
+            });
+        }
+        if !self.require_human_boundary {
+            return Err(UsfError::PolicyDenied {
+                detail:
+                    "CrossPlaneDispatchGuard exige require_human_boundary=true (P9 HumanBoundary)"
+                        .to_string(),
+            });
+        }
+
+        // P8: IdentityBindingRecordV04 com VERIFIED_IN_SCOPE e proibição de vínculo universal.
+        self.identity_binding
+            .validate_for_target(expected_target_resource, min_revocation_epoch)?;
+
+        // P7/HLC: CausalProofHlcV01 monotônico com pais causais e fronteira causal.
+        self.causal_proof.validate(last_hlc)?;
+
+        // P6: AosIntentV04 com generation fencing e consistência de costura.
+        self.intent.validate(min_generation_epoch)?;
+
+        if self.intent.identity_binding_ref != self.identity_binding.binding_id {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "costura P6->P8 quebrada: intent.identity_binding_ref '{}' diverge de binding_id '{}'",
+                    self.intent.identity_binding_ref, self.identity_binding.binding_id
+                ),
+            });
+        }
+        if self.intent.causality_proof_ref != self.causal_proof.proof_id {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "costura P6->P7 quebrada: intent.causality_proof_ref '{}' diverge de proof_id '{}'",
+                    self.intent.causality_proof_ref, self.causal_proof.proof_id
+                ),
+            });
+        }
+        if self.intent.target_resource != expected_target_resource
+            || self.intent.action != expected_action
+        {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "AosIntentV04 '{}' diverge do alvo/ação autorizado (esperado '{expected_target_resource}'/'{expected_action}', recebido '{}'/'{}')",
+                    self.intent.intent_id, self.intent.target_resource, self.intent.action
+                ),
+            });
+        }
+        Ok(())
     }
 }

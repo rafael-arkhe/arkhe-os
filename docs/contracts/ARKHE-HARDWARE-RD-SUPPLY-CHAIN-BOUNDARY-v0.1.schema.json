@@ -1,0 +1,469 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-RD-SUPPLY-CHAIN-BOUNDARY-v0.1.schema.json",
+  "title": "ARKHE-HARDWARE-RD-SUPPLY-CHAIN-BOUNDARY-v0.1 — Contrato de Fronteira Operacional e Cadeia de Suprimentos (Arkhe Hardware Lab ↔ External Research Network ↔ Arkhe-OS AOS-HW-001)",
+  "description": "Especificação normativa fechada (JSON Schema Draft 2020-12) que formaliza a fronteira operacional e de cadeia de suprimentos entre Arkhe Hardware Lab, External Research Network e a camada de sistema operacional Arkhe-OS (AOS-HW-001). Impõe travas fail-closed de Fase 0 (FACILITIES=NOT_INVENTORIED, EQUIPMENT=NOT_INVENTORIED, PARTNERSHIPS=NOT_ESTABLISHED, EXTERNAL_RESEARCH_NETWORK=NOT_ESTABLISHED), consumo estritamente read-only de docs/contracts/AOS-HW-001.schema.json (os_layer_only=true, arkhe_os_absorbs_physical_lab_rd=false), requisitos mínimos P7 de qualificação de fornecedores e rastreabilidade de lotes/componentes, e cláusula irrevogável de não-delegação de evidência para parceiros externos.",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-HARDWARE-RD-SUPPLY-CHAIN-BOUNDARY-v0.1",
+    "version": "0.1.0-draft",
+    "architecture_ref": "ARKHE-HARDWARE-R&D-ARCHITECTURE-v0.1",
+    "pillar": "P7",
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "authority_eligible": false,
+    "promotion_requirement": "A especificação de schema não comprova capacidade física de laboratório, parcerias vigentes ou prontidão H1–H6; qualquer transição futura exige inventário físico auditável, qualificação independente de fornecedores P7 e evidência verificável internamente.",
+    "phase0_locks": {
+      "FACILITIES": "NOT_INVENTORIED",
+      "EQUIPMENT": "NOT_INVENTORIED",
+      "PARTNERSHIPS": "NOT_ESTABLISHED",
+      "EXTERNAL_RESEARCH_NETWORK": "NOT_ESTABLISHED"
+    },
+    "invariants": [
+      "HW-SC-I01-PHASE0-INVENTORY-LOCKS",
+      "HW-SC-I02-AOS-HW-001-READONLY-BOUNDARY",
+      "HW-SC-I03-ARKHE-OS-NO-PHYSICAL-LAB-ABSORPTION",
+      "HW-SC-I04-P7-SUPPLIER-QUALIFICATION-FAIL-CLOSED",
+      "HW-SC-I05-P7-LOT-COMPONENT-TRACEABILITY",
+      "HW-SC-I06-NO-EXTERNAL-EVIDENCE-DELEGATION"
+    ],
+    "immutable_contract_refs": {
+      "AOS-HW-001": {
+        "path": "docs/contracts/AOS-HW-001.schema.json",
+        "schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-HW-001.schema.json",
+        "schema_version": "aos.hw.inventory.v1",
+        "reference_hardware_profile": "AOS-HW-REF-001",
+        "sha256": "024ac415e3e76804bff12f1b6f026dc24a4f8ed50268e9eb46453f031543b1a7",
+        "access_policy": "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS"
+      }
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "architecture_ref",
+    "epistemic_status",
+    "authority_eligible",
+    "phase",
+    "hardware_readiness_stage",
+    "phase0_inventory_locks",
+    "operational_domains",
+    "aos_hw_001_boundary",
+    "supply_chain_p7"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "arkhe.hardware_rd.supply_chain_boundary.v0.1",
+      "description": "Versão fechada do contrato de fronteira operacional e cadeia de suprimentos de P&D de hardware."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-HARDWARE-RD-SUPPLY-CHAIN-BOUNDARY-v0.1",
+      "description": "Identificador normativo imutável deste contrato de fronteira."
+    },
+    "architecture_ref": {
+      "type": "string",
+      "const": "ARKHE-HARDWARE-R&D-ARCHITECTURE-v0.1",
+      "description": "Referência canônica à arquitetura de P&D de hardware que rege os estágios H0–H6."
+    },
+    "epistemic_status": {
+      "type": "string",
+      "const": "SPECIFIED_DRAFT",
+      "description": "Estado epistêmico fechado em Fase 0; proíbe promoção implícita para capacidade física verificada."
+    },
+    "authority_eligible": {
+      "type": "boolean",
+      "const": false,
+      "description": "Declara que este artefato de fronteira nunca confere autoridade operacional, homologação de hardware ou certificação física."
+    },
+    "phase": {
+      "type": "string",
+      "const": "PHASE_0",
+      "description": "Fase operacional coberta por esta versão do contrato (travada em PHASE_0)."
+    },
+    "hardware_readiness_stage": {
+      "type": "string",
+      "const": "H0",
+      "description": "Estágio de prontidão de hardware travado em H0 durante a Fase 0 (proíbe salto para H1–H6 sem evidência física)."
+    },
+    "phase0_inventory_locks": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Travas epistêmicas obrigatórias de Fase 0 impedindo declaração prematura de instalações, equipamentos, parcerias ou rede externa de pesquisa.",
+      "required": [
+        "FACILITIES",
+        "EQUIPMENT",
+        "PARTNERSHIPS",
+        "EXTERNAL_RESEARCH_NETWORK"
+      ],
+      "properties": {
+        "FACILITIES": {
+          "type": "string",
+          "const": "NOT_INVENTORIED",
+          "description": "Estado travado de instalações físicas em Fase 0."
+        },
+        "EQUIPMENT": {
+          "type": "string",
+          "const": "NOT_INVENTORIED",
+          "description": "Estado travado de equipamentos de bancada/laboratório em Fase 0."
+        },
+        "PARTNERSHIPS": {
+          "type": "string",
+          "const": "NOT_ESTABLISHED",
+          "description": "Estado travado de parcerias institucionais ou industriais em Fase 0."
+        },
+        "EXTERNAL_RESEARCH_NETWORK": {
+          "type": "string",
+          "const": "NOT_ESTABLISHED",
+          "description": "Estado travado da rede externa de pesquisa em Fase 0."
+        }
+      }
+    },
+    "operational_domains": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Separação explícita de responsabilidades entre Arkhe Hardware Lab, External Research Network e Arkhe-OS.",
+      "required": [
+        "arkhe_hardware_lab",
+        "external_research_network",
+        "arkhe_os"
+      ],
+      "properties": {
+        "arkhe_hardware_lab": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "scope",
+            "owns_physical_rd",
+            "phase0_operational_state"
+          ],
+          "properties": {
+            "scope": {
+              "type": "string",
+              "const": "PHYSICAL_HARDWARE_RD_AND_BENCH_VERIFICATION",
+              "description": "Escopo exclusivo do Arkhe Hardware Lab para P&D físico e validação em bancada."
+            },
+            "owns_physical_rd": {
+              "type": "boolean",
+              "const": true,
+              "description": "Confirma que a responsabilidade por P&D físico pertence ao domínio de Hardware Lab, jamais ao Arkhe-OS."
+            },
+            "phase0_operational_state": {
+              "type": "string",
+              "const": "NOT_INVENTORIED",
+              "description": "Estado operacional em Fase 0 antes de inventário físico auditado."
+            }
+          }
+        },
+        "external_research_network": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "scope",
+            "phase0_operational_state",
+            "may_issue_authoritative_readiness_verdict"
+          ],
+          "properties": {
+            "scope": {
+              "type": "string",
+              "const": "COLLABORATIVE_NON_AUTHORITATIVE_RESEARCH",
+              "description": "Escopo estritamente colaborativo e não-autoritativo da rede externa de pesquisa."
+            },
+            "phase0_operational_state": {
+              "type": "string",
+              "const": "NOT_ESTABLISHED",
+              "description": "Estado operacional em Fase 0 antes de formalização contratual auditada."
+            },
+            "may_issue_authoritative_readiness_verdict": {
+              "type": "boolean",
+              "const": false,
+              "description": "Proíbe que parceiros externos emitam veredito autoritativo de prontidão H0–H6."
+            }
+          }
+        },
+        "arkhe_os": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "scope",
+            "os_layer_only",
+            "owns_physical_rd"
+          ],
+          "properties": {
+            "scope": {
+              "type": "string",
+              "const": "OS_HARDWARE_ABSTRACTION_AND_DISCOVERY_ONLY",
+              "description": "Escopo restrito à abstração, descoberta e conformidade de plataforma em nível de sistema operacional."
+            },
+            "os_layer_only": {
+              "type": "boolean",
+              "const": true,
+              "description": "Confirma que o Arkhe-OS opera exclusivamente na camada de sistema operacional."
+            },
+            "owns_physical_rd": {
+              "type": "boolean",
+              "const": false,
+              "description": "Proíbe atribuição de P&D físico de laboratório ao Arkhe-OS."
+            }
+          }
+        }
+      }
+    },
+    "aos_hw_001_boundary": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Fronteira explícita read-only com docs/contracts/AOS-HW-001.schema.json, garantindo que o Arkhe-OS cobre somente nível de SO e nunca absorve P&D físico de laboratório.",
+      "required": [
+        "target_contract_id",
+        "target_schema_path",
+        "target_schema_id",
+        "target_schema_version",
+        "target_reference_profile",
+        "target_schema_sha256",
+        "access_mode",
+        "mutation_policy",
+        "os_layer_only",
+        "arkhe_os_absorbs_physical_lab_rd"
+      ],
+      "properties": {
+        "target_contract_id": {
+          "type": "string",
+          "const": "AOS-HW-001",
+          "description": "Identificador do contrato canônico consumido em modo somente leitura."
+        },
+        "target_schema_path": {
+          "type": "string",
+          "const": "docs/contracts/AOS-HW-001.schema.json",
+          "description": "Caminho canônico relativo do schema AOS-HW-001 no repositório rafael-arkhe/arkhe-os."
+        },
+        "target_schema_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-HW-001.schema.json",
+          "description": "URI $id imutável do schema AOS-HW-001."
+        },
+        "target_schema_version": {
+          "type": "string",
+          "const": "aos.hw.inventory.v1",
+          "description": "Constante schema_version esperada em AOS-HW-001."
+        },
+        "target_reference_profile": {
+          "type": "string",
+          "const": "AOS-HW-REF-001",
+          "description": "Perfil de referência de hardware coberto em nível de SO por AOS-HW-001."
+        },
+        "target_schema_sha256": {
+          "type": "string",
+          "const": "024ac415e3e76804bff12f1b6f026dc24a4f8ed50268e9eb46453f031543b1a7",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "Digest SHA-256 canônico de docs/contracts/AOS-HW-001.schema.json para detecção fail-closed de mutação."
+        },
+        "access_mode": {
+          "type": "string",
+          "const": "READ_ONLY",
+          "description": "Modo estrito de consumo da fronteira com AOS-HW-001."
+        },
+        "mutation_policy": {
+          "type": "string",
+          "const": "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
+          "description": "Política que proíbe mutação de AOS-HW-001.schema.json por artefatos de P&D físico ou cadeia de suprimentos."
+        },
+        "os_layer_only": {
+          "type": "boolean",
+          "const": true,
+          "description": "Trava normativa confirmando que AOS-HW-001 cobre somente a camada de sistema operacional."
+        },
+        "arkhe_os_absorbs_physical_lab_rd": {
+          "type": "boolean",
+          "const": false,
+          "description": "Trava normativa fail-closed proibindo o Arkhe-OS de absorver responsabilidades de P&D físico de laboratório."
+        }
+      }
+    },
+    "supply_chain_p7": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Requisitos mínimos do pilar P7 de cadeia de suprimentos: qualificação de fornecedores, rastreabilidade de lotes/componentes e não-delegação de evidência a parceiros externos.",
+      "required": [
+        "pillar_id",
+        "supplier_qualification",
+        "lot_component_traceability",
+        "external_partner_evidence_non_delegation"
+      ],
+      "properties": {
+        "pillar_id": {
+          "type": "string",
+          "const": "P7",
+          "description": "Identificador do pilar de cadeia de suprimentos e integridade de componentes."
+        },
+        "supplier_qualification": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Requisitos mínimos fail-closed para qualificação de fornecedores de hardware e insumos.",
+          "required": [
+            "default_status_phase0",
+            "reject_unqualified_suppliers",
+            "required_checks",
+            "sanctions_and_origin_screening_required"
+          ],
+          "properties": {
+            "default_status_phase0": {
+              "type": "string",
+              "const": "NOT_QUALIFIED",
+              "description": "Status padrão em Fase 0 até conclusão de qualificação auditada."
+            },
+            "reject_unqualified_suppliers": {
+              "type": "boolean",
+              "const": true,
+              "description": "Exige rejeição fail-closed de qualquer fornecedor sem qualificação formal concluída."
+            },
+            "required_checks": {
+              "type": "array",
+              "minItems": 4,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "LEGAL_ENTITY_AND_ORIGIN_VERIFICATION",
+                  "SANCTIONS_AND_EXPORT_CONTROL_SCREENING",
+                  "QUALITY_AND_ANTI_COUNTERFEIT_AUDIT",
+                  "CONFLICT_MINERALS_AND_CHAIN_OF_CUSTODY_REVIEW"
+                ]
+              },
+              "allOf": [
+                { "contains": { "const": "LEGAL_ENTITY_AND_ORIGIN_VERIFICATION" } },
+                { "contains": { "const": "SANCTIONS_AND_EXPORT_CONTROL_SCREENING" } },
+                { "contains": { "const": "QUALITY_AND_ANTI_COUNTERFEIT_AUDIT" } },
+                { "contains": { "const": "CONFLICT_MINERALS_AND_CHAIN_OF_CUSTODY_REVIEW" } }
+              ],
+              "description": "Verificações mínimas obrigatórias para qualificação de fornecedores sob P7."
+            },
+            "sanctions_and_origin_screening_required": {
+              "type": "boolean",
+              "const": true,
+              "description": "Obriga triagem determinística de sanções, controles de exportação e procedência de origem."
+            }
+          }
+        },
+        "lot_component_traceability": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Requisitos mínimos de rastreabilidade de lotes, componentes críticos, BOM e inspeção de recebimento.",
+          "required": [
+            "lot_and_serial_tracking_required",
+            "chain_of_custody_required",
+            "bom_and_certificate_sha256_required",
+            "incoming_inspection_record_required",
+            "quarantine_on_unverified_lot"
+          ],
+          "properties": {
+            "lot_and_serial_tracking_required": {
+              "type": "boolean",
+              "const": true,
+              "description": "Exige vínculo rastreável por lote e número de série para componentes críticos."
+            },
+            "chain_of_custody_required": {
+              "type": "boolean",
+              "const": true,
+              "description": "Exige cadeia de custódia documental da origem até o recebimento."
+            },
+            "bom_and_certificate_sha256_required": {
+              "type": "boolean",
+              "const": true,
+              "description": "Exige digest SHA-256 imutável para lista de materiais (BOM) e certificados de conformidade."
+            },
+            "incoming_inspection_record_required": {
+              "type": "boolean",
+              "const": true,
+              "description": "Exige registro auditável de inspeção física e documental no recebimento."
+            },
+            "quarantine_on_unverified_lot": {
+              "type": "boolean",
+              "const": true,
+              "description": "Impõe quarentena fail-closed para qualquer lote ou componente sem rastreabilidade verificada."
+            }
+          }
+        },
+        "external_partner_evidence_non_delegation": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Cláusula normativa irrevogável que proíbe delegar evidência física, validação ou aprovação de estágios H0–H6 a parceiros externos.",
+          "required": [
+            "delegation_permitted",
+            "external_partner_may_authoritatively_certify",
+            "independent_internal_verification_required",
+            "external_reports_classification",
+            "fail_closed_on_unverified_external_claim"
+          ],
+          "properties": {
+            "delegation_permitted": {
+              "type": "boolean",
+              "const": false,
+              "description": "Proíbe delegação da responsabilidade de evidência a parceiros externos."
+            },
+            "external_partner_may_authoritatively_certify": {
+              "type": "boolean",
+              "const": false,
+              "description": "Proíbe que parceiros externos emitam certificação autoritativa de prontidão ou conformidade."
+            },
+            "independent_internal_verification_required": {
+              "type": "boolean",
+              "const": true,
+              "description": "Exige verificação interna independente antes de aceitar qualquer resultado de parceiro externo."
+            },
+            "external_reports_classification": {
+              "type": "string",
+              "const": "NON_AUTHORITATIVE_INPUT_ONLY",
+              "description": "Classifica relatórios de parceiros externos estritamente como insumo não-autoritativo."
+            },
+            "fail_closed_on_unverified_external_claim": {
+              "type": "boolean",
+              "const": true,
+              "description": "Impõe rejeição fail-closed quando uma alegação externa não possui reprodução ou verificação interna."
+            }
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "phase": {
+            "const": "PHASE_0"
+          }
+        },
+        "required": [
+          "phase"
+        ]
+      },
+      "then": {
+        "properties": {
+          "hardware_readiness_stage": {
+            "const": "H0"
+          },
+          "authority_eligible": {
+            "const": false
+          },
+          "phase0_inventory_locks": {
+            "properties": {
+              "FACILITIES": {
+                "const": "NOT_INVENTORIED"
+              },
+              "EQUIPMENT": {
+                "const": "NOT_INVENTORIED"
+              },
+              "PARTNERSHIPS": {
+                "const": "NOT_ESTABLISHED"
+              },
+              "EXTERNAL_RESEARCH_NETWORK": {
+                "const": "NOT_ESTABLISHED"
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

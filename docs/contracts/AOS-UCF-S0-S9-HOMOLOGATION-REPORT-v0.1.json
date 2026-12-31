@@ -1,0 +1,162 @@
+{
+  "report_id": "AOS-UCF-S0-S9-HOMOLOGATION-REPORT-v0.1",
+  "report_version": "0.1.0",
+  "contract_id": "AOS-UCF-ADAPTER-MANIFEST-SCHEMA-v0.2",
+  "schema_path": "docs/contracts/AOS-UCF-ADAPTER-MANIFEST-v0.2.schema.json",
+  "baseline_status_path": "docs/contracts/AOS-UCF-BASELINE-STATUS.json",
+  "canonicalization_profile_path": "docs/contracts/AOS-JSON-C14N-1-PROFILE.json",
+  "canonicalization_profile": "AOS-JSON-C14N-1",
+  "unicode_version": "18.0.0",
+  "ci_evidence": {
+    "repository": "rafael-arkhe/arkhe-os",
+    "branch": "main",
+    "commit_sha": "14ac3fa789e4e9730c1a31d523bf3a0c0a1f7c9f",
+    "commit_sha_short": "14ac3fa",
+    "workflow": "contracts-guard.yml",
+    "job": "aos-json-c14n-ucf-guard",
+    "run_id": 52943184184,
+    "run_url": "https://github.com/rafael-arkhe/arkhe-os/actions/runs/52943184184",
+    "conclusion": "SUCCESS"
+  },
+  "cross_implementation_parity": {
+    "canonical_sha256": "33ab432a7b8c19f786e01fd186553a9742b124412c87bfe4e87fc1a000c91644",
+    "decision": "ALLOW",
+    "code": "OK_S0_S9_CANONICAL_ELIGIBLE",
+    "stage": "S9",
+    "engines": [
+      "rust:arkhe-usf",
+      "python:tools/scripts/verify_aos_ucf_s0_s9.py"
+    ],
+    "parity_status": "VERIFIED_CI_BIT_IDENTICAL"
+  },
+  "validation_stages": {
+    "S0": {
+      "name": "Strict Parser",
+      "coverage": "S0",
+      "status": "CLOSED_VERIFIED_CI",
+      "engines": [
+        "rust:arkhe-usf",
+        "python:tools/scripts/verify_aos_ucf_s0_s9.py"
+      ]
+    },
+    "S1": {
+      "name": "Schema Meta-Validation",
+      "coverage": "META-001..012",
+      "status": "CLOSED_VERIFIED_CI",
+      "engines": [
+        "rust:arkhe-usf",
+        "python:tools/scripts/verify_aos_ucf_s0_s9.py"
+      ]
+    },
+    "S2": {
+      "name": "Structural Validation",
+      "coverage": "STR-001..028",
+      "status": "CLOSED_VERIFIED_CI",
+      "engines": [
+        "rust:arkhe-usf",
+        "python:tools/scripts/verify_aos_ucf_s0_s9.py"
+      ]
+    },
+    "S3": {
+      "name": "Catalog Integrity",
+      "coverage": "SEM-001..008",
+      "status": "CLOSED_VERIFIED_CI",
+      "engines": [
+        "rust:arkhe-usf",
+        "python:tools/scripts/verify_aos_ucf_s0_s9.py"
+      ]
+    },
+    "S4": {
+      "name": "Reference Resolution",
+      "coverage": "SEM-009..020",
+      "status": "CLOSED_VERIFIED_CI",
+      "engines": [
+        "rust:arkhe-usf",
+        "python:tools/scripts/verify_aos_ucf_s0_s9.py"
+      ]
+    },
+    "S5": {
+      "name": "Semantic Validation",
+      "coverage": "SEM-021..034",
+      "status": "CLOSED_VERIFIED_CI",
+      "engines": [
+        "rust:arkhe-usf",
+        "python:tools/scripts/verify_aos_ucf_s0_s9.py"
+      ]
+    },
+    "S6": {
+      "name": "Array Validation",
+      "coverage": "ARR-001..016",
+      "status": "CLOSED_VERIFIED_CI",
+      "engines": [
+        "rust:arkhe-usf",
+        "python:tools/scripts/verify_aos_ucf_s0_s9.py"
+      ]
+    },
+    "S7": {
+      "name": "Extension Validation",
+      "coverage": "EXT-001..012",
+      "status": "CLOSED_VERIFIED_CI",
+      "engines": [
+        "rust:arkhe-usf",
+        "python:tools/scripts/verify_aos_ucf_s0_s9.py"
+      ]
+    },
+    "S8": {
+      "name": "Crypto Profile Validation",
+      "coverage": "CRY-001..012",
+      "status": "CLOSED_VERIFIED_CI",
+      "engines": [
+        "rust:arkhe-usf",
+        "python:tools/scripts/verify_aos_ucf_s0_s9.py"
+      ]
+    },
+    "S9": {
+      "name": "Canonicalization Eligibility & Determinism",
+      "coverage": "EPI-001..007, DET-001..010",
+      "status": "CLOSED_VERIFIED_CI",
+      "engines": [
+        "rust:arkhe-usf",
+        "python:tools/scripts/verify_aos_ucf_s0_s9.py"
+      ]
+    }
+  },
+  "c14n_blockers_closure": {
+    "closed_count": 12,
+    "open_count": 0,
+    "statuses": {
+      "C14N-B01": "CLOSED_VERIFIED",
+      "C14N-B02": "CLOSED_VERIFIED",
+      "C14N-B03": "CLOSED_VERIFIED",
+      "C14N-B04": "CLOSED_VERIFIED",
+      "C14N-B05": "CLOSED_VERIFIED",
+      "C14N-B06": "CLOSED_VERIFIED",
+      "C14N-B07": "CLOSED_VERIFIED",
+      "C14N-B08": "CLOSED_VERIFIED",
+      "C14N-B09": "CLOSED_VERIFIED",
+      "C14N-B10": "CLOSED_VERIFIED",
+      "C14N-B11": "CLOSED_VERIFIED",
+      "C14N-B12": "CLOSED_VERIFIED"
+    }
+  },
+  "epistemic_separation": {
+    "c14n_b12_status": "CLOSED_VERIFIED",
+    "implementation_gate": "IMPLEMENTATION_NOT_AUTHORIZED",
+    "freeze_gate": "FREEZE_NOT_AUTHORIZED",
+    "fixture_generation_gate": "FIXTURE_GENERATION_NOT_AUTHORIZED",
+    "statement": "O fechamento verificado em CI de C14N-B12 e dos estágios S0–S9 comprova exclusivamente a paridade cross-implementation Rust+Python do perfil AOS-JSON-C14N-1 e do pipeline S0–S9. Ele não autoriza geração de fixtures, implementação de produção nem freeze contratual: FIXTURE_GENERATION_NOT_AUTHORIZED, IMPLEMENTATION_NOT_AUTHORIZED e FREEZE_NOT_AUTHORIZED permanecem explicitamente ativos e protegidos de forma fail-closed."
+  },
+  "gates": {
+    "fixture_generation": "FIXTURE_GENERATION_NOT_AUTHORIZED",
+    "implementation": "IMPLEMENTATION_NOT_AUTHORIZED",
+    "freeze": "FREEZE_NOT_AUTHORIZED"
+  },
+  "epistemic_flags": [
+    "CROSS_IMPLEMENTATION_CONFORMANCE_VERIFIED_CI",
+    "C14N_B01_B12_CLOSED_VERIFIED",
+    "FIXTURES_NOT_GENERATED",
+    "FIXTURE_GENERATION_NOT_AUTHORIZED",
+    "IMPLEMENTATION_NOT_AUTHORIZED",
+    "FREEZE_NOT_AUTHORIZED"
+  ]
+}

@@ -37,6 +37,8 @@ const CORE_RECOVERY_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-RECOVERY-0
 const PSDL_SCHEMA_REL_PATH: &str = "../../docs/contracts/ARKHE-OS-PSDL-SCHEMA-v0.1.schema.json";
 const ARBITRATION_RECORD_SCHEMA_REL_PATH: &str =
     "../../docs/contracts/ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1.schema.json";
+const SEMANTIC_ARBITRATION_ARCH_REL_PATH: &str =
+    "../../docs/contracts/ARKHE-OS-UCF-SEMANTIC-ARBITRATION-ARCHITECTURE-v1.0.json";
 
 const CORE_AUTH_ID: &str = "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json";
 const CORE_EFFECT_ID: &str = "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json";
@@ -2934,7 +2936,8 @@ fn psdl_and_arbitration_schemas_compile_and_reject_n001_n004() {
         "record_digest",
     );
 
-    // Fragmentos PSDL-T001..T012 permanecem postergados (NOT_RUN) neste ciclo.
+    // Fragmentos PSDL-T001..T012 materializados e verificados em CI (sem flag obsoleta NOT_RUN),
+    // mantendo IMPLEMENTATION_NOT_AUTHORIZED e FREEZE_NOT_AUTHORIZED.
     assert_eq!(
         psdl_schema
             .pointer("/x-aos-contract/deferred_fragments/range")
@@ -2945,7 +2948,119 @@ fn psdl_and_arbitration_schemas_compile_and_reject_n001_n004() {
         psdl_schema
             .pointer("/x-aos-contract/deferred_fragments/status")
             .and_then(Value::as_str),
-        Some("NOT_RUN")
+        Some("EXECUTED_VERIFIED_IN_CI")
+    );
+    assert_ne!(
+        psdl_schema
+            .pointer("/x-aos-contract/deferred_fragments/status")
+            .and_then(Value::as_str),
+        Some("NOT_RUN"),
+        "flag obsoleta deferred_fragments.status=NOT_RUN não é mais permitida"
+    );
+
+    // 1b) Exige ARKHE-OS-UCF-SEMANTIC-ARBITRATION-ARCHITECTURE-v1.0.json sob AOS-JSON-C14N-1
+    // referenciando os 4 Planos (0, A, B, C), H-SA-I01..I12 e travas epistêmicas sem duplicação.
+    let arch_raw = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join(SEMANTIC_ARBITRATION_ARCH_REL_PATH),
+    )
+    .expect(
+        "FAIL_CLOSED: documento normativo ARKHE-OS-UCF-SEMANTIC-ARBITRATION-ARCHITECTURE-v1.0.json ausente",
+    );
+    let arch_doc = arkhe_usf::aos_json_c14n_1::parse_aos_json_c14n_1_bytes(
+        arch_raw.as_bytes(),
+        true,
+    )
+    .expect(
+        "ARKHE-OS-UCF-SEMANTIC-ARBITRATION-ARCHITECTURE-v1.0.json deve obedecer AOS-JSON-C14N-1",
+    );
+    assert_eq!(
+        arch_doc.get("architecture_id").and_then(Value::as_str),
+        Some("ARKHE-OS-UCF-SEMANTIC-ARBITRATION-ARCHITECTURE-v1.0")
+    );
+    assert_eq!(
+        arch_doc
+            .pointer("/epistemic_header/epistemic_status")
+            .and_then(Value::as_str),
+        Some("SPECIFIED_DRAFT")
+    );
+    assert_eq!(
+        arch_doc
+            .pointer("/epistemic_header/implementation_lock")
+            .and_then(Value::as_str),
+        Some("IMPLEMENTATION_NOT_AUTHORIZED")
+    );
+    assert_eq!(
+        arch_doc
+            .pointer("/epistemic_header/freeze_lock")
+            .and_then(Value::as_str),
+        Some("FREEZE_NOT_AUTHORIZED")
+    );
+    assert_eq!(
+        arch_doc
+            .pointer("/epistemic_header/promoted_to_verified")
+            .and_then(Value::as_bool),
+        Some(false)
+    );
+    assert_eq!(
+        arch_doc
+            .pointer("/epistemic_header/grants_arkhe_authority")
+            .and_then(Value::as_bool),
+        Some(false)
+    );
+    assert_eq!(
+        arch_doc
+            .pointer("/immutable_contract_refs/auth")
+            .and_then(Value::as_str),
+        Some(CORE_AUTH_ID)
+    );
+    assert_eq!(
+        arch_doc
+            .pointer("/immutable_contract_refs/effect")
+            .and_then(Value::as_str),
+        Some(CORE_EFFECT_ID)
+    );
+    assert_eq!(
+        arch_doc
+            .pointer("/immutable_contract_refs/recovery")
+            .and_then(Value::as_str),
+        Some(CORE_RECOVERY_ID)
+    );
+    assert_eq!(
+        arch_doc
+            .pointer("/immutable_contract_refs/psdl_schema")
+            .and_then(Value::as_str),
+        Some(PSDL_SCHEMA_ID)
+    );
+    assert_eq!(
+        arch_doc
+            .pointer("/immutable_contract_refs/arbitration_record_schema")
+            .and_then(Value::as_str),
+        Some(ARBITRATION_RECORD_SCHEMA_ID)
+    );
+    let plane_ids: Vec<&str> = arch_doc["planes"]
+        .as_array()
+        .expect("arquitetura deve declarar planes")
+        .iter()
+        .filter_map(|p| p.get("plane_id").and_then(Value::as_str))
+        .collect();
+    assert_eq!(
+        plane_ids.as_slice(),
+        &["0", "A", "B", "C"],
+        "arquitetura de arbitragem semântica deve referenciar exatamente os 4 Planos (0, A, B, C)"
+    );
+    let invariant_ids: Vec<&str> = arch_doc["invariants"]
+        .as_array()
+        .expect("arquitetura deve declarar invariants")
+        .iter()
+        .filter_map(|inv| inv.get("id").and_then(Value::as_str))
+        .collect();
+    assert_eq!(
+        invariant_ids.as_slice(),
+        &[
+            "H-SA-I01", "H-SA-I02", "H-SA-I03", "H-SA-I04", "H-SA-I05", "H-SA-I06", "H-SA-I07",
+            "H-SA-I08", "H-SA-I09", "H-SA-I10", "H-SA-I11", "H-SA-I12",
+        ],
+        "arquitetura deve declarar todos os 12 invariantes H-SA-I01..I12"
     );
 
     // 2) Caso positivo sintético (TCP / UCF-NET-001) + contrato de exclusão de campos no digest

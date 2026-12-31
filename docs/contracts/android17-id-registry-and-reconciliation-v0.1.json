@@ -32,7 +32,7 @@
     "architecture": {
       "doc_id": "ARKHE-ANDROID-ARKHE-AGI-ASI-ARCHITECTURE-v0.1",
       "path": "docs/contracts/ARKHE-ANDROID-ARKHE-AGI-ASI-ARCHITECTURE-v0.1.md",
-      "role": "Especificação arquitetural pai (15 invariantes AND-I*, 28 ameaças AND-T*, 16 domínios AND-HD-*, 15 ADRs AND-ADR-*, 16 bloqueios AND-B*)."
+      "role": "Especificação arquitetural pai (15 invariantes AND-I*, 28 ameaças AND-T*, 16 domínios AND-HD-*, 15 ADRs AND-ADR-*, 16 bloqueios AND-B*) e proprietária in-place da especificação normativa AND-B08 GKI/KMI (AND-GKI-I01..I08 e AND-GKI-NT-001..008 NOT_RUN)."
     },
     "traceability_matrix": {
       "doc_id": "ARKHE-ANDROID17-ARCHITECTURE-TRACEABILITY-MATRIX-v0.1",
@@ -115,6 +115,17 @@
         "AND-I01", "AND-I02", "AND-I03", "AND-I04", "AND-I05",
         "AND-I06", "AND-I07", "AND-I08", "AND-I09", "AND-I10",
         "AND-I11", "AND-I12", "AND-I13", "AND-I14", "AND-I15"
+      ]
+    },
+    {
+      "namespace_id": "AND-GKI-I",
+      "owner_doc": "architecture",
+      "linked_blocker": "AND-B08",
+      "pattern": "^AND-GKI-I0[1-8]$",
+      "count": 8,
+      "ids": [
+        "AND-GKI-I01", "AND-GKI-I02", "AND-GKI-I03", "AND-GKI-I04",
+        "AND-GKI-I05", "AND-GKI-I06", "AND-GKI-I07", "AND-GKI-I08"
       ]
     },
     {
@@ -456,6 +467,19 @@
         "AUT-NT-001", "AUT-NT-002", "AUT-NT-003", "AUT-NT-004", "AUT-NT-005", "AUT-NT-006",
         "AUT-NT-007", "AUT-NT-008", "AUT-NT-009", "AUT-NT-010", "AUT-NT-011", "AUT-NT-012"
       ]
+    },
+    {
+      "namespace_id": "AND-GKI-NT",
+      "owner_doc": "architecture",
+      "linked_blocker": "AND-B08",
+      "exclusive": true,
+      "status": "NOT_RUN",
+      "pattern": "^AND-GKI-NT-00[1-8]$",
+      "count": 8,
+      "ids": [
+        "AND-GKI-NT-001", "AND-GKI-NT-002", "AND-GKI-NT-003", "AND-GKI-NT-004",
+        "AND-GKI-NT-005", "AND-GKI-NT-006", "AND-GKI-NT-007", "AND-GKI-NT-008"
+      ]
     }
   ],
   "positive_test_namespaces": [
@@ -700,7 +724,16 @@
         "id": "AND-B08",
         "architecture_title": "Contrato de Não-Modificação GKI/KMI",
         "architecture_status": "OPEN_BLOCKER",
-        "scoped_reuses": [],
+        "linked_namespaces": ["AND-GKI-I", "AND-GKI-NT"],
+        "scoped_reuses": [
+          {
+            "doc": "architecture",
+            "scoped_title": "Especificação normativa in-place de não-modificação GKI/KMI (Seção 11.1): invariantes AND-GKI-I01..I08, testes negativos AND-GKI-NT-001..008 (NOT_RUN), regras userspace-only system_ext e ponte read-only para A17-B03/GM-I02",
+            "status": "CLOSED_NORMATIVE_DRAFT_ONLY",
+            "canonical_architecture_equivalent": "AND-B08",
+            "related_blockers": ["A17-B03", "AND-ID-B13"]
+          }
+        ],
         "related_blockers": ["A17-B03", "AND-ID-B13"]
       },
       {

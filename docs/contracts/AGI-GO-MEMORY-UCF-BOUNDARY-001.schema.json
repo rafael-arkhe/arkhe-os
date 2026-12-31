@@ -5,7 +5,7 @@
   "description": "Especificação normativa fechada e consolidada (JSON Schema Draft 2020-12, additionalProperties: false) para o Bloco B (fronteira de memória e conectividade UCF) do AGI.go (P7/M10–M12, P5/M16–M18, P3/M22, P2/M25–M26, P10/M02 e P1; invariantes AGI-GO-I02, I03, I04 e I06; decisão D-007). Compõe por referência imutável com AOS-AUTH-001, AOS-EFFECT-001, AOS-RECOVERY-001, AOS-IDENTITY-BINDING-001, AOS-MEM-001, AOS-PROVENANCE-001 e AOS-EGRESS-001 e preserva intacta a trava F0 (epistemic_status=SPECIFIED, implementation_lock=NOT_AUTHORIZED, go_code_authorized=false).",
   "x-aos-contract": {
     "contract_id": "AGI-GO-MEMORY-UCF-BOUNDARY-001",
-    "version": "0.1.0-draft",
+    "version": "1.0.0-draft",
     "epistemic_status": "SPECIFIED",
     "implementation_lock": "NOT_AUTHORIZED",
     "go_code_authorized": false,

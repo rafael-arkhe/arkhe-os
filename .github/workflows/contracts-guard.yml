@@ -20,12 +20,14 @@ on:
       - 'tests/test_android*.py'
       - 'tests/test_arkhe_linux*.py'
       - 'tests/test_verify_arkhe_linux_contracts.py'
+      - 'tests/test_aos_homologation_package_verifier.py'
       - 'tests/test_asi_control_conformance_verifier.py'
       - 'tests/test_gm45k*.py'
       - 'tests/test_kernel*.py'
       - 'tests/test_boot*.py'
       - 'tests/test_windows11*.py'
       - 'scripts/verify_android17_phase1_gate.py'
+      - 'scripts/verify_aos_homologation_package.py'
       - 'scripts/verify_asi_control_conformance.py'
       - 'scripts/verify_gm45k_readonly_inventory.py'
       - 'scripts/verify_windows11_qualification_gate.py'
@@ -51,12 +53,14 @@ on:
       - 'tests/test_android*.py'
       - 'tests/test_arkhe_linux*.py'
       - 'tests/test_verify_arkhe_linux_contracts.py'
+      - 'tests/test_aos_homologation_package_verifier.py'
       - 'tests/test_asi_control_conformance_verifier.py'
       - 'tests/test_gm45k*.py'
       - 'tests/test_kernel*.py'
       - 'tests/test_boot*.py'
       - 'tests/test_windows11*.py'
       - 'scripts/verify_android17_phase1_gate.py'
+      - 'scripts/verify_aos_homologation_package.py'
       - 'scripts/verify_asi_control_conformance.py'
       - 'scripts/verify_gm45k_readonly_inventory.py'
       - 'scripts/verify_windows11_qualification_gate.py'
@@ -114,6 +118,7 @@ jobs:
               "test_android*.py",
               "test_arkhe_linux*.py",
               "test_verify_arkhe_linux_contracts.py",
+              "test_aos_homologation_package_verifier.py",
               "test_asi_control_conformance_verifier.py",
               "test_gm45k*.py",
               "test_kernel*.py",
@@ -134,6 +139,9 @@ jobs:
 
           raise SystemExit(subprocess.call([sys.executable, "-m", "pytest", *selected, "-v"]))
           PY
+
+      - name: Run AOS homologation package verifier self-test (fail-closed)
+        run: python3 -O scripts/verify_aos_homologation_package.py --self-test --json
 
       - name: Run ASI control conformance verifier self-check (fail-closed)
         run: python3 -O scripts/verify_asi_control_conformance.py --check-schema --json

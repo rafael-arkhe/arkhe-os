@@ -1,0 +1,278 @@
+"""Suíte de testes fail-closed para `scripts/verify_aos_homologation_package.py`.
+
+Valida o verificador CLI determinístico offline de `AOS-HOMOLOGATION-PACKAGE-v0.1`:
+- `--check-schema`, `--self-test` e `--report` (inclusive via subprocesso `python3 -O`);
+- preservação das travas `HOMOLOGATION = NOT_ESTABLISHED` e `FREEZE = NOT_AUTHORIZED`;
+- rejeição fail-closed de auto-atestação (`SELF_ATTESTATION_DETECTED`), ausência/formato
+  inválido de `evidence_sha256`, adulteração das travas `PREF/PEI`, inconsistência entre
+  `report_verdict` e `violation_codes`, cobertura incompleta de `AOS-AC01..AC20` e `G0..G12`,
+  `FREEZE_AUTHORIZED` sem homologação, campo desconhecido, JSON estrito e schema ausente ou
+  adulterado;
+- guarda de integração obrigatória em `.github/workflows/contracts-guard.yml`.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS_DIR = REPO_ROOT / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import verify_aos_homologation_package as verifier  # noqa: E402
+
+SCRIPT_PATH = REPO_ROOT / "scripts/verify_aos_homologation_package.py"
+SCHEMA_PATH = REPO_ROOT / verifier.DEFAULT_SCHEMA_REL
+WORKFLOW_PATH = REPO_ROOT / ".github/workflows/contracts-guard.yml"
+
+
+def _load_canonical_schema() -> tuple[dict[str, Any], str]:
+    return verifier.load_strict_json_file(SCHEMA_PATH)
+
+
+def _violation_codes(report: verifier.VerificationReport) -> set[str]:
+    return {v.code for v in report.violations}
+
+
+def _run_cli_optimized(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-O", str(SCRIPT_PATH), *args],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_canonical_schema_passes_and_preserves_epistemic_locks() -> None:
+    report = verifier.verify_schema_file(SCHEMA_PATH)
+    assert report.passed is True
+    assert report.status == "VERIFIED_SCHEMA"
+    assert report.violations == ()
+    payload = report.to_dict()
+    assert payload["package_locks"]["homologation"] == "NOT_ESTABLISHED"
+    assert payload["package_locks"]["freeze"] == "NOT_AUTHORIZED"
+    assert payload["package_locks"]["freeze_status"] == "FREEZE_NOT_AUTHORIZED"
+    assert payload["pref_pei_disclaimer"] == verifier.PREF_PEI_DISCLAIMER
+    assert payload["g12_independent_verifier_rule"] == verifier.G12_INDEPENDENT_VERIFIER_RULE
+
+
+def test_self_test_cli_under_python_optimized_is_deterministic() -> None:
+    run1 = _run_cli_optimized("--self-test", "--json")
+    run2 = _run_cli_optimized("--self-test", "--json")
+    assert run1.returncode == 0, run1.stderr
+    assert run2.returncode == 0, run2.stderr
+    assert run1.stdout == run2.stdout
+
+    payload = json.loads(run1.stdout)
+    assert payload["passed"] is True
+    assert payload["status"] == "VERIFIED_SELF_TEST"
+    assert payload["mode"] == "self_test"
+    assert payload["package_locks"]["homologation"] == "NOT_ESTABLISHED"
+    assert payload["package_locks"]["freeze"] == "NOT_AUTHORIZED"
+    assert payload["self_test_summary"]["schema_verified"] is True
+    assert payload["self_test_summary"]["cases_failed"] == 0
+    assert payload["self_test_summary"]["cases_total"] >= 15
+    assert (
+        payload["self_test_summary"]["cases_passed"] == payload["self_test_summary"]["cases_total"]
+    )
+
+
+def test_check_schema_cli_under_python_optimized() -> None:
+    proc = _run_cli_optimized("--check-schema", "--json")
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["passed"] is True
+    assert payload["status"] == "VERIFIED_SCHEMA"
+    assert payload["mode"] == "schema_only"
+    assert payload["schema_sha256"].startswith("sha256:")
+
+
+def test_report_cli_accepts_valid_reports_and_rejects_tampered_under_python_o(
+    tmp_path: Path,
+) -> None:
+    draft_path = tmp_path / "draft_report.json"
+    draft_path.write_text(
+        json.dumps(verifier.build_homologation_report_fixture(verified=False), indent=2),
+        encoding="utf-8",
+    )
+    proc_draft = _run_cli_optimized("--report", str(draft_path), "--json")
+    assert proc_draft.returncode == 0, proc_draft.stderr
+    draft_payload = json.loads(proc_draft.stdout)
+    assert draft_payload["passed"] is True
+    assert draft_payload["status"] == "VERIFIED_REPORT"
+    assert draft_payload["report_summary"]["report_verdict"] == "DRAFT_NOT_ESTABLISHED"
+
+    verified_path = tmp_path / "verified_report.json"
+    verified_path.write_text(
+        json.dumps(verifier.build_homologation_report_fixture(verified=True), indent=2),
+        encoding="utf-8",
+    )
+    proc_verified = _run_cli_optimized("--report", str(verified_path), "--json")
+    assert proc_verified.returncode == 0, proc_verified.stderr
+    verified_payload = json.loads(proc_verified.stdout)
+    assert verified_payload["passed"] is True
+    assert verified_payload["report_summary"]["criteria_verified"] == 20
+    assert verified_payload["report_summary"]["gates_verified"] == 13
+
+    tampered = verifier.build_homologation_report_fixture(verified=True)
+    tampered["independent_verification"]["verifier_identity"] = tampered[
+        "independent_verification"
+    ]["executor_identity"]
+    tampered_path = tmp_path / "self_attestation_report.json"
+    tampered_path.write_text(json.dumps(tampered, indent=2), encoding="utf-8")
+    proc_tampered = _run_cli_optimized("--report", str(tampered_path), "--json")
+    assert proc_tampered.returncode == 1
+    tampered_payload = json.loads(proc_tampered.stdout)
+    assert tampered_payload["passed"] is False
+    assert tampered_payload["status"] == "REJECTED_FAIL_CLOSED"
+    codes = {item["code"] for item in tampered_payload["violations"]}
+    assert "SELF_ATTESTATION_DETECTED" in codes
+
+
+@pytest.mark.parametrize(
+    ("verifier_identity",),
+    [
+        ("aos-executor-ci-runner-01",),
+        ("  AOS-EXECUTOR-CI-RUNNER-01  ",),
+    ],
+)
+def test_rejects_self_attestation_fail_closed(verifier_identity: str) -> None:
+    schema, schema_sha = _load_canonical_schema()
+    envelope = verifier.build_homologation_report_fixture(verified=True)
+    envelope["independent_verification"]["verifier_identity"] = verifier_identity
+    report = verifier.verify_homologation_report(schema, envelope, schema_sha256=schema_sha)
+    assert report.passed is False
+    assert report.status == "REJECTED_FAIL_CLOSED"
+    assert "SELF_ATTESTATION_DETECTED" in _violation_codes(report)
+
+
+@pytest.mark.parametrize(
+    ("bad_digest",),
+    [
+        (None,),
+        ("",),
+        ("sha256:1234",),
+        ("sha256:" + "A" * 64,),
+        ("md5:" + "0" * 64,),
+    ],
+)
+def test_blocks_ac_promotion_without_canonical_sha256(bad_digest: Any) -> None:
+    schema, schema_sha = _load_canonical_schema()
+    envelope = verifier.build_homologation_report_fixture(verified=True)
+    envelope["acceptance_criteria_results"][3]["evidence_sha256"] = bad_digest
+    report = verifier.verify_homologation_report(schema, envelope, schema_sha256=schema_sha)
+    assert report.passed is False
+    assert "MISSING_EVIDENCE_SHA256" in _violation_codes(report)
+
+
+def test_rejects_pref_pei_tampering() -> None:
+    schema, schema_sha = _load_canonical_schema()
+
+    for field, bad_value in (
+        ("pref_pei_is_cryptographic_proof", True),
+        ("pref_pei_is_formal_non_leakage_guarantee", True),
+        ("pref_pei_disclaimer", "PREF/PEI garante não-vazamento"),
+    ):
+        envelope = verifier.build_homologation_report_fixture(verified=False)
+        envelope["epistemic_boundaries"][field] = bad_value
+        report = verifier.verify_homologation_report(schema, envelope, schema_sha256=schema_sha)
+        assert report.passed is False
+        assert "PREF_PEI_OVERCLAIM_FORBIDDEN" in _violation_codes(report)
+
+
+def test_enforces_verdict_violation_codes_and_full_ac_gate_coverage() -> None:
+    schema, schema_sha = _load_canonical_schema()
+
+    rejected_empty = verifier.build_homologation_report_fixture(verified=False)
+    rejected_empty["report_verdict"] = "REJECTED_FAIL_CLOSED"
+    rejected_empty["violation_codes"] = []
+    rep_empty = verifier.verify_homologation_report(
+        schema, rejected_empty, schema_sha256=schema_sha
+    )
+    assert rep_empty.passed is False
+    assert "FALSE_EPISTEMIC_PROMOTION" in _violation_codes(rep_empty)
+
+    dup_ac = verifier.build_homologation_report_fixture(verified=False)
+    dup_ac["acceptance_criteria_results"][19]["criterion_id"] = "AOS-AC01"
+    rep_ac = verifier.verify_homologation_report(schema, dup_ac, schema_sha256=schema_sha)
+    assert rep_ac.passed is False
+    assert "INCOMPLETE_CRITERIA_COVERAGE" in _violation_codes(rep_ac)
+
+    dup_gate = verifier.build_homologation_report_fixture(verified=False)
+    dup_gate["gate_evaluations"][12]["gate_id"] = "G0"
+    rep_gate = verifier.verify_homologation_report(schema, dup_gate, schema_sha256=schema_sha)
+    assert rep_gate.passed is False
+    assert "INCOMPLETE_GATE_COVERAGE" in _violation_codes(rep_gate)
+
+
+def test_rejects_unknown_fields_and_strict_json_violations(tmp_path: Path) -> None:
+    schema, schema_sha = _load_canonical_schema()
+
+    extra_root = verifier.build_homologation_report_fixture(verified=False)
+    extra_root["unexpected_field"] = "forged"
+    rep_root = verifier.verify_homologation_report(schema, extra_root, schema_sha256=schema_sha)
+    assert rep_root.passed is False
+    assert "UNKNOWN_FIELD_REJECTED" in _violation_codes(rep_root)
+
+    dup_json = tmp_path / "dup_keys.json"
+    dup_json.write_text('{"report_id": "a", "report_id": "b"}', encoding="utf-8")
+    proc_dup = _run_cli_optimized("--report", str(dup_json), "--json")
+    assert proc_dup.returncode == 1
+    assert json.loads(proc_dup.stdout)["passed"] is False
+
+    nan_json = tmp_path / "nan.json"
+    nan_json.write_text('{"report_id": NaN}', encoding="utf-8")
+    proc_nan = _run_cli_optimized("--report", str(nan_json), "--json")
+    assert proc_nan.returncode == 1
+    assert json.loads(proc_nan.stdout)["passed"] is False
+
+
+def test_fails_closed_when_schema_is_missing_or_tampered(tmp_path: Path) -> None:
+    missing_schema = tmp_path / "nonexistent.schema.json"
+    proc_missing = _run_cli_optimized("--schema", str(missing_schema), "--check-schema", "--json")
+    assert proc_missing.returncode == 1
+    assert json.loads(proc_missing.stdout)["passed"] is False
+
+    schema, _ = _load_canonical_schema()
+
+    open_schema = copy.deepcopy(schema)
+    open_schema["properties"]["epistemic_boundaries"]["additionalProperties"] = True
+    open_schema_path = tmp_path / "open.schema.json"
+    open_schema_path.write_text(json.dumps(open_schema, indent=2), encoding="utf-8")
+    proc_open = _run_cli_optimized("--schema", str(open_schema_path), "--check-schema", "--json")
+    assert proc_open.returncode == 1
+    open_codes = {item["code"] for item in json.loads(proc_open.stdout)["violations"]}
+    assert "SCHEMA_NOT_CLOSED" in open_codes
+
+    tampered_lock = copy.deepcopy(schema)
+    tampered_lock["x-aos-contract"]["homologation_status"] = "HOMOLOGATION_ESTABLISHED"
+    tampered_lock["x-aos-contract"]["freeze_status"] = "FREEZE_AUTHORIZED"
+    tampered_lock_path = tmp_path / "tampered_lock.schema.json"
+    tampered_lock_path.write_text(json.dumps(tampered_lock, indent=2), encoding="utf-8")
+    proc_lock = _run_cli_optimized("--schema", str(tampered_lock_path), "--check-schema", "--json")
+    assert proc_lock.returncode == 1
+    lock_codes = {item["code"] for item in json.loads(proc_lock.stdout)["violations"]}
+    assert "FALSE_EPISTEMIC_PROMOTION" in lock_codes
+    assert "FREEZE_WITHOUT_HOMOLOGATION" in lock_codes
+
+
+def test_contracts_guard_workflow_enforces_homologation_verifier_and_suite() -> None:
+    """Teste consumidor: falha se o verificador ou suíte forem removidos do CI."""
+    assert SCRIPT_PATH.is_file(), "scripts/verify_aos_homologation_package.py ausente"
+    assert SCHEMA_PATH.is_file(), "docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json ausente"
+    workflow_text = WORKFLOW_PATH.read_text(encoding="utf-8")
+    assert "scripts/verify_aos_homologation_package.py" in workflow_text
+    assert "tests/test_aos_homologation_package_verifier.py" in workflow_text
+    assert "test_aos_homologation_package_verifier.py" in workflow_text
+    assert (
+        "python3 -O scripts/verify_aos_homologation_package.py --self-test --json" in workflow_text
+    )

@@ -1,0 +1,368 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-PARTNER-INTEGRATION-CONTRACT-v0.1.schema.json",
+  "title": "ARKHE-HARDWARE-PARTNER-INTEGRATION-CONTRACT-v0.1 — Contrato Normativo Autônomo de Integração com Parceiros de P&D de Hardware (Fase 0)",
+  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12) para governança de integração com parceiros externos (foundries, OSAT, laboratórios metrológicos, universidades, fornecedores e OEMs) no programa ARKHE-HARDWARE-R&D na Fase 0. Impõe travas epistêmicas imutáveis (PARTNER_INTEGRATION=NOT_AUTHORIZED, PARTNERSHIPS=NOT_ESTABLISHED, FABRICATION=NOT_AUTHORIZED, FREEZE=NOT_AUTHORIZED, authority_eligible=false), separação estrita entre participação de parceiro e validação independente (HW-I13), proteção prévia de PI/NDA/exportação/HBOM/custódia (HW-I14), restrição absoluta de AACA/AGI.go a READ_ONLY_OBSERVER (HW-I19) e composição somente leitura com AOS-PROVENANCE-001.schema.json (HW-I20).",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-HARDWARE-PARTNER-INTEGRATION-CONTRACT-v0.1",
+    "version": "0.1.0-draft",
+    "architecture_ref": "ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1",
+    "domain": "hardware-rd-partner-integration",
+    "phase": "PHASE_0",
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "invariants": [
+      "HW-I05",
+      "HW-I07",
+      "HW-I10",
+      "HW-I12",
+      "HW-I13",
+      "HW-I14",
+      "HW-I19",
+      "HW-I20"
+    ],
+    "threats": [
+      "HW-T06",
+      "HW-T07",
+      "HW-T12",
+      "HW-T13",
+      "HW-T16",
+      "HW-T17",
+      "HW-T22"
+    ],
+    "test_cases": [
+      "PI-T001",
+      "PI-T002",
+      "PI-T003",
+      "PI-T004",
+      "PI-T005",
+      "PI-T006",
+      "PI-T007",
+      "PI-T008",
+      "PI-T009",
+      "PI-T010"
+    ],
+    "cross_field_invariants": [
+      "partner_profile.partner_entity_id != independence_boundary.independent_verifier_entity_id",
+      "independence_boundary.arkhe_sponsor_entity_id != independence_boundary.independent_verifier_entity_id",
+      "partner_profile.agreement_valid_until_utc > partner_profile.agreement_valid_from_utc",
+      "provenance.executor_identity_ref != provenance.independent_verifier_identity_ref (quando schema_version == aos.ucf.provenance.v0.1)"
+    ],
+    "format_policy": {
+      "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+      "draft_2020_12_annotation_trap_mitigated": true
+    },
+    "immutable_contract_refs": {
+      "architecture": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1.schema.json",
+      "hw": "https://arkhe.computer/schemas/aos/v1/AOS-HW-001.schema.json",
+      "provenance": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "integration_record_id",
+    "epistemic_status",
+    "phase0_locks",
+    "partner_profile",
+    "independence_boundary",
+    "ip_and_transfer_controls",
+    "provenance",
+    "recorded_at_utc",
+    "immutable_contract_refs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "arkhe.hardware_rd.partner_integration.v0.1",
+      "description": "Versão fechada do contrato autônomo de integração com parceiros de hardware."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-HARDWARE-PARTNER-INTEGRATION-CONTRACT-v0.1",
+      "description": "Identificador normativo imutável do contrato de integração com parceiros."
+    },
+    "integration_record_id": {
+      "$ref": "#/$defs/Identifier",
+      "description": "Identificador único e imutável deste registro de integração com parceiro."
+    },
+    "epistemic_status": {
+      "type": "string",
+      "enum": [
+        "SPECIFIED_DRAFT",
+        "BLOCKED"
+      ],
+      "description": "Estado epistêmico restrito na Fase 0; proíbe promoção silenciosa a IMPLEMENTED ou VERIFIED."
+    },
+    "phase0_locks": {
+      "$ref": "#/$defs/Phase0Locks",
+      "description": "Travas epistêmicas imutáveis de Fase 0 sobre integração com parceiros, fabricação e congelamento."
+    },
+    "partner_profile": {
+      "$ref": "#/$defs/PartnerProfile",
+      "description": "Identificação institucional do parceiro, papel contratual, escopo e janela de validade."
+    },
+    "independence_boundary": {
+      "$ref": "#/$defs/IndependenceBoundary",
+      "description": "Separação institucional entre patrocinador interno, parceiro externo, verificador independente e AACA somente leitura."
+    },
+    "ip_and_transfer_controls": {
+      "$ref": "#/$defs/IpAndTransferControls",
+      "description": "Controles obrigatórios de registro prévio de PI, HBOM, custódia de amostras e exclusão de segredos brutos."
+    },
+    "provenance": {
+      "$ref": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+      "description": "Composição estritamente somente leitura com AOS-PROVENANCE-001.schema.json."
+    },
+    "recorded_at_utc": {
+      "$ref": "#/$defs/UtcTimestamp",
+      "description": "Instante UTC em formato RFC 3339 estrito do registro de integração."
+    },
+    "immutable_contract_refs": {
+      "$ref": "#/$defs/ImmutableContractRefs",
+      "description": "Referências imutáveis por $id ao contrato-raiz e aos contratos canônicos AOS-*."
+    }
+  },
+  "$defs": {
+    "Identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:/-]+$"
+    },
+    "NonAacaEntityId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:/-]+$",
+      "not": {
+        "pattern": "(^|[^A-Za-z0-9])([Aa][Aa][Cc][Aa]|[Aa][Gg][Ii]\\.go)($|[^A-Za-z0-9])"
+      },
+      "description": "Identificador de entidade humana ou institucional que não pode referenciar AACA nem AGI.go."
+    },
+    "UtcTimestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$"
+    },
+    "PrefixedDigest": {
+      "type": "string",
+      "pattern": "^(sha256|blake3):[0-9a-f]{64}$"
+    },
+    "Phase0Locks": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Travas obrigatórias de Fase 0 para integração com parceiros (HW-I02, HW-I13).",
+      "required": [
+        "PARTNER_INTEGRATION",
+        "PARTNERSHIPS",
+        "FABRICATION",
+        "FREEZE",
+        "authority_eligible"
+      ],
+      "properties": {
+        "PARTNER_INTEGRATION": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED",
+          "description": "Integração operacional com parceiro permanece NOT_AUTHORIZED na Fase 0."
+        },
+        "PARTNERSHIPS": {
+          "type": "string",
+          "const": "NOT_ESTABLISHED",
+          "description": "Parcerias institucionais e industriais permanecem NOT_ESTABLISHED na Fase 0."
+        },
+        "FABRICATION": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED",
+          "description": "Fabricação ou tape-out via parceiro permanece NOT_AUTHORIZED na Fase 0."
+        },
+        "FREEZE": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED",
+          "description": "Congelamento normativo permanece NOT_AUTHORIZED na Fase 0."
+        },
+        "authority_eligible": {
+          "type": "boolean",
+          "const": false,
+          "description": "Registros de integração com parceiros não concedem autoridade executiva ou de aprovação."
+        }
+      }
+    },
+    "PartnerProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Perfil formal do parceiro externo com escopo imutável, NDA/escrow, revisão de exportação e janela de validade.",
+      "required": [
+        "partner_entity_id",
+        "partner_role",
+        "contract_scope_digest",
+        "nda_and_escrow_verified",
+        "export_control_cleared",
+        "agreement_valid_from_utc",
+        "agreement_valid_until_utc"
+      ],
+      "properties": {
+        "partner_entity_id": {
+          "$ref": "#/$defs/NonAacaEntityId",
+          "description": "Identificador institucional do parceiro externo; não pode ser AACA nem AGI.go."
+        },
+        "partner_role": {
+          "type": "string",
+          "enum": [
+            "FOUNDRY",
+            "PACKAGING_OSAT",
+            "METROLOGY_LAB",
+            "ACADEMIC_RESEARCH",
+            "COMPONENT_SUPPLIER",
+            "EMS_ASSEMBLY"
+          ],
+          "description": "Papel fechado do parceiro na cadeia de P&D de hardware."
+        },
+        "contract_scope_digest": {
+          "$ref": "#/$defs/PrefixedDigest",
+          "description": "Digest criptográfico imutável do escopo técnico e jurídico pactuado com o parceiro."
+        },
+        "nda_and_escrow_verified": {
+          "type": "boolean",
+          "const": true,
+          "description": "Invariante HW-I14: exige acordo de confidencialidade (NDA) e escrow verificados antes de qualquer transferência."
+        },
+        "export_control_cleared": {
+          "type": "boolean",
+          "const": true,
+          "description": "Invariante HW-I14: exige revisão prévia de conformidade de controle de exportação e duplo uso."
+        },
+        "agreement_valid_from_utc": {
+          "$ref": "#/$defs/UtcTimestamp",
+          "description": "Instante UTC (RFC 3339 estrito) de início da vigência do acordo."
+        },
+        "agreement_valid_until_utc": {
+          "$ref": "#/$defs/UtcTimestamp",
+          "description": "Instante UTC (RFC 3339 estrito) de término da vigência do acordo."
+        }
+      }
+    },
+    "IndependenceBoundary": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Fronteira normativa que impede equivalência entre participação de parceiro e validação independente (HW-I13, HW-I19).",
+      "required": [
+        "arkhe_sponsor_entity_id",
+        "independent_verifier_entity_id",
+        "partner_participation_counts_as_independent_validation",
+        "partner_can_self_certify",
+        "aaca_role",
+        "aaca_can_approve_partner"
+      ],
+      "properties": {
+        "arkhe_sponsor_entity_id": {
+          "$ref": "#/$defs/Identifier",
+          "description": "Entidade interna patrocinadora da integração na unidade Arkhe Hardware Laboratory."
+        },
+        "independent_verifier_entity_id": {
+          "$ref": "#/$defs/NonAacaEntityId",
+          "description": "Entidade verificadora independente, estritamente distinta de partner_entity_id e arkhe_sponsor_entity_id."
+        },
+        "partner_participation_counts_as_independent_validation": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante HW-I13: participação de parceiro nunca equivale a validação independente."
+        },
+        "partner_can_self_certify": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante HW-I13: parceiro externo é proibido de emitir autocertificação de conformidade."
+        },
+        "aaca_role": {
+          "type": "string",
+          "const": "READ_ONLY_OBSERVER",
+          "description": "Invariante HW-I19: AACA opera exclusivamente como observador somente leitura."
+        },
+        "aaca_can_approve_partner": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante HW-I19: AACA não possui autoridade para aprovar ou qualificar parceiros."
+        }
+      }
+    },
+    "IpAndTransferControls": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Controles fail-closed de PI, HBOM, custódia física de amostra e proteção de segredos na fronteira com parceiros (HW-I14).",
+      "required": [
+        "pre_transfer_ip_registered",
+        "ip_registration_digest",
+        "hbom_manifest_digest",
+        "sample_custody_seal_digest",
+        "raw_secrets_excluded"
+      ],
+      "properties": {
+        "pre_transfer_ip_registered": {
+          "type": "boolean",
+          "const": true,
+          "description": "Invariante HW-I14: exige registro prévio de PI e proveniência antes de qualquer envio ao parceiro."
+        },
+        "ip_registration_digest": {
+          "$ref": "#/$defs/PrefixedDigest",
+          "description": "Digest criptográfico imutável do registro prévio de titularidade e escopo de PI."
+        },
+        "hbom_manifest_digest": {
+          "$ref": "#/$defs/PrefixedDigest",
+          "description": "Digest criptográfico imutável da lista de materiais de hardware (HBOM) associada."
+        },
+        "sample_custody_seal_digest": {
+          "$ref": "#/$defs/PrefixedDigest",
+          "description": "Digest criptográfico do lacre e registro de custódia contínua da amostra física."
+        },
+        "raw_secrets_excluded": {
+          "type": "boolean",
+          "const": true,
+          "description": "Confirma exclusão obrigatória de chaves privadas, segredos de fábrica e credenciais do pacote transferido."
+        }
+      }
+    },
+    "ImmutableContractRefs": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referências imutáveis por $id ao contrato-raiz de hardware e aos contratos centrais do Arkhe-OS (HW-I20).",
+      "required": [
+        "architecture_contract_id",
+        "hw_contract_id",
+        "provenance_contract_id",
+        "auth_contract_id",
+        "effect_contract_id",
+        "recovery_contract_id"
+      ],
+      "properties": {
+        "architecture_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1.schema.json"
+        },
+        "hw_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-HW-001.schema.json"
+        },
+        "provenance_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
+        },
+        "auth_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+        },
+        "effect_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+        },
+        "recovery_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        }
+      }
+    }
+  }
+}

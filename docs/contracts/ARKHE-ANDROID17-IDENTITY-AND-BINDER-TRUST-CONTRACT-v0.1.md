@@ -326,7 +326,7 @@ Este contrato mantém compatibilidade documental com os contratos centrais do re
 ## 12. Veredito Final desta Versão
 
 - **Veredito do Contrato:** `IDENTITY_CONTRACT=SPECIFIED_DRAFT`
-- **Estado de `AND-B07`:** **FECHADO NO PLANO NORMATIVO** pelas suítes consumidoras fail-closed (`tests/test_android17_identity_binder_trust_contract.py` e `tests/test_android17_binder_trust_contract.py`), preservando todas as travas de não-autorização.
+- **Estado de `AND-B07`:** **FECHADO NO PLANO NORMATIVO** pela suíte consumidora fail-closed consolidada (`tests/test_android17_identity_binder_trust_contract.py`), preservando todas as travas de não-autorização.
 - **Travas Vigentes:** `IMPLEMENTATION=NOT_AUTHORIZED`, `IMPLEMENTATION_NOT_AUTHORIZED`, `AIDL_COMPILATION=NOT_RUN`, `SELINUX_VALIDATION=NOT_RUN`, `SECURITY_TESTING=NOT_RUN`, `DEVICE_HOMOLOGATION=NOT_ESTABLISHED`, `DEVICE_TARGET_NOT_SELECTED`, `GKI_MODIFICATION_NOT_AUTHORIZED`, `BOOT_INTEGRATION_NOT_AUTHORIZED`, `OTA_MODIFICATION_NOT_AUTHORIZED`, `FREEZE=NOT_AUTHORIZED`, `FREEZE_NOT_AUTHORIZED`.
 - **Estado das Suítes de Verificação:** `AND-ID-P001..P010` (`NOT_RUN`), `AND-ID-N001..N018` (`NOT_RUN`) e `BND-N001..N010` (`NOT_RUN`).
 - **Estado dos Bloqueios:** `AND-ID-B01..B15` (`BLOCKED`).

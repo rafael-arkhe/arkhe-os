@@ -1,0 +1,434 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-CALIBRATION-EVIDENCE-CONTRACT-v0.1.schema.json",
+  "title": "ARKHE-HARDWARE-CALIBRATION-EVIDENCE-CONTRACT-v0.1 — Contrato Normativo Autônomo de Evidência de Calibração Metrológica (Fase 0)",
+  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12) para evidências de calibração metrológica rastreável SI/ISO-IEC 17025/NMI no programa ARKHE-HARDWARE-R&D na Fase 0. Impõe travas epistêmicas imutáveis (CALIBRATION_EVIDENCE=NOT_VERIFIED, METROLOGY_CALIBRATION=NOT_VERIFIED, PHYSICAL_TESTS=NOT_AUTHORIZED, FREEZE=NOT_AUTHORIZED, authority_eligible=false), rejeição fail-closed de calibração expirada (HW-I15), proibição de autocalibração para qualificação, orçamento de incerteza GUM e imutabilidade de dados brutos (HW-I16), restrição absoluta de AACA/AGI.go a READ_ONLY_OBSERVER (HW-I19) e composição somente leitura com AOS-PROVENANCE-001.schema.json (HW-I20).",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-HARDWARE-CALIBRATION-EVIDENCE-CONTRACT-v0.1",
+    "version": "0.1.0-draft",
+    "architecture_ref": "ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1",
+    "domain": "hardware-rd-calibration-evidence",
+    "phase": "PHASE_0",
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "invariants": [
+      "HW-I04",
+      "HW-I05",
+      "HW-I09",
+      "HW-I12",
+      "HW-I15",
+      "HW-I16",
+      "HW-I19",
+      "HW-I20"
+    ],
+    "threats": [
+      "HW-T04",
+      "HW-T05",
+      "HW-T18",
+      "HW-T19",
+      "HW-T22"
+    ],
+    "test_cases": [
+      "CAL-T001",
+      "CAL-T002",
+      "CAL-T003",
+      "CAL-T004",
+      "CAL-T005",
+      "CAL-T006",
+      "CAL-T007",
+      "CAL-T008",
+      "CAL-T009",
+      "CAL-T010"
+    ],
+    "cross_field_invariants": [
+      "traceability_chain.calibration_valid_until_utc > traceability_chain.calibrated_at_utc",
+      "recorded_at_utc <= traceability_chain.calibration_valid_until_utc",
+      "traceability_chain.calibration_lab_entity_id != traceability_chain.operator_entity_id",
+      "provenance.executor_identity_ref != provenance.independent_verifier_identity_ref (quando schema_version == aos.ucf.provenance.v0.1)"
+    ],
+    "format_policy": {
+      "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+      "draft_2020_12_annotation_trap_mitigated": true
+    },
+    "immutable_contract_refs": {
+      "architecture": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1.schema.json",
+      "hw": "https://arkhe.computer/schemas/aos/v1/AOS-HW-001.schema.json",
+      "provenance": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "calibration_evidence_id",
+    "epistemic_status",
+    "phase0_locks",
+    "instrument_identity",
+    "traceability_chain",
+    "uncertainty_budget",
+    "authority_boundary",
+    "provenance",
+    "recorded_at_utc",
+    "immutable_contract_refs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "arkhe.hardware_rd.calibration_evidence.v0.1",
+      "description": "Versão fechada do contrato autônomo de evidência de calibração metrológica."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-HARDWARE-CALIBRATION-EVIDENCE-CONTRACT-v0.1",
+      "description": "Identificador normativo imutável do contrato de evidência de calibração."
+    },
+    "calibration_evidence_id": {
+      "$ref": "#/$defs/Identifier",
+      "description": "Identificador único e imutável deste registro de evidência de calibração."
+    },
+    "epistemic_status": {
+      "type": "string",
+      "enum": [
+        "SPECIFIED_DRAFT",
+        "BLOCKED"
+      ],
+      "description": "Estado epistêmico fechado na Fase 0; impede promoção prematura."
+    },
+    "phase0_locks": {
+      "$ref": "#/$defs/Phase0Locks",
+      "description": "Travas epistêmicas imutáveis de Fase 0 sobre evidência de calibração, ensaios físicos e congelamento."
+    },
+    "instrument_identity": {
+      "$ref": "#/$defs/InstrumentIdentity",
+      "description": "Identificação física e de firmware do instrumento calibrado."
+    },
+    "traceability_chain": {
+      "$ref": "#/$defs/TraceabilityChain",
+      "description": "Cadeia metrológica rastreável SI/ISO-IEC 17025/NMI com vigência e rejeição fail-closed de vencimento."
+    },
+    "uncertainty_budget": {
+      "$ref": "#/$defs/UncertaintyBudget",
+      "description": "Orçamento de incerteza conforme GUM, condições ambientais e imutabilidade dos dados brutos."
+    },
+    "authority_boundary": {
+      "$ref": "#/$defs/AuthorityBoundary",
+      "description": "Fronteira de autoridade que restringe AACA a READ_ONLY_OBSERVER e bloqueia dispensa de calibração."
+    },
+    "provenance": {
+      "$ref": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+      "description": "Composição estritamente somente leitura com AOS-PROVENANCE-001.schema.json."
+    },
+    "recorded_at_utc": {
+      "$ref": "#/$defs/UtcTimestamp",
+      "description": "Instante UTC em formato RFC 3339 estrito do registro da evidência de calibração."
+    },
+    "immutable_contract_refs": {
+      "$ref": "#/$defs/ImmutableContractRefs",
+      "description": "Referências imutáveis por $id ao contrato-raiz e aos contratos canônicos AOS-*."
+    }
+  },
+  "$defs": {
+    "Identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:/-]+$"
+    },
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": ".*\\S.*"
+    },
+    "NonAacaEntityId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:/-]+$",
+      "not": {
+        "pattern": "(^|[^A-Za-z0-9])([Aa][Aa][Cc][Aa]|[Aa][Gg][Ii]\\.go)($|[^A-Za-z0-9])"
+      },
+      "description": "Identificador de entidade metrológica ou institucional que não pode referenciar AACA nem AGI.go."
+    },
+    "UtcTimestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$"
+    },
+    "PrefixedDigest": {
+      "type": "string",
+      "pattern": "^(sha256|blake3):[0-9a-f]{64}$"
+    },
+    "Phase0Locks": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Travas obrigatórias de Fase 0 para evidência de calibração metrológica (HW-I02, HW-I15).",
+      "required": [
+        "CALIBRATION_EVIDENCE",
+        "METROLOGY_CALIBRATION",
+        "PHYSICAL_TESTS",
+        "FREEZE",
+        "authority_eligible"
+      ],
+      "properties": {
+        "CALIBRATION_EVIDENCE": {
+          "type": "string",
+          "const": "NOT_VERIFIED",
+          "description": "Evidência de calibração permanece NOT_VERIFIED na Fase 0."
+        },
+        "METROLOGY_CALIBRATION": {
+          "type": "string",
+          "const": "NOT_VERIFIED",
+          "description": "Qualificação metrológica permanece NOT_VERIFIED na Fase 0."
+        },
+        "PHYSICAL_TESTS": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED",
+          "description": "Testes físicos permanecem NOT_AUTHORIZED na Fase 0."
+        },
+        "FREEZE": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED",
+          "description": "Congelamento normativo permanece NOT_AUTHORIZED na Fase 0."
+        },
+        "authority_eligible": {
+          "type": "boolean",
+          "const": false,
+          "description": "Registros de calibração nunca concedem autoridade executiva ou aprovação autônoma."
+        }
+      }
+    },
+    "InstrumentIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Identidade física e digest de firmware do instrumento de medição calibrado.",
+      "required": [
+        "instrument_id",
+        "serial_number",
+        "asset_class",
+        "firmware_digest"
+      ],
+      "properties": {
+        "instrument_id": {
+          "$ref": "#/$defs/Identifier",
+          "description": "Identificador único do instrumento no inventário metrológico."
+        },
+        "serial_number": {
+          "$ref": "#/$defs/Identifier",
+          "description": "Número de série imutável gravado pelo fabricante do instrumento."
+        },
+        "asset_class": {
+          "type": "string",
+          "enum": [
+            "OSCILLOSCOPE",
+            "VNA",
+            "SOURCE_MEASURE_UNIT",
+            "OPTICAL_POWER_METER",
+            "THERMAL_CHAMBER",
+            "CRYOGENIC_SENSOR",
+            "SPECTRUM_ANALYZER"
+          ],
+          "description": "Classe fechada de instrumento científico/metrológico."
+        },
+        "firmware_digest": {
+          "$ref": "#/$defs/PrefixedDigest",
+          "description": "Digest criptográfico imutável da versão de firmware do instrumento durante a calibração."
+        }
+      }
+    },
+    "TraceabilityChain": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Cadeia de rastreabilidade SI/ISO-IEC 17025/NMI com rejeição fail-closed de vencimento e proibição de autocalibração (HW-I15).",
+      "required": [
+        "traceability_standard",
+        "nmi_reference_standard_id",
+        "calibration_lab_entity_id",
+        "operator_entity_id",
+        "certificate_id",
+        "certificate_digest",
+        "calibrated_at_utc",
+        "calibration_valid_until_utc",
+        "expired_calibration_action",
+        "self_calibration_for_qualification_allowed"
+      ],
+      "properties": {
+        "traceability_standard": {
+          "type": "string",
+          "enum": [
+            "SI_NMI_TRACEABLE",
+            "ISO_IEC_17025_ACCREDITED",
+            "NIST_INMETRO_TRACEABLE"
+          ],
+          "description": "Padrão metrológico reconhecido que ancora a calibração."
+        },
+        "nmi_reference_standard_id": {
+          "$ref": "#/$defs/Identifier",
+          "description": "Identificador do padrão de referência nacional/internacional (NMI/INMETRO/NIST)."
+        },
+        "calibration_lab_entity_id": {
+          "$ref": "#/$defs/NonAacaEntityId",
+          "description": "Identidade do laboratório acreditado de calibração, distinta do operador e bloqueada para AACA/AGI.go."
+        },
+        "operator_entity_id": {
+          "$ref": "#/$defs/Identifier",
+          "description": "Identidade do operador da bancada que utiliza o instrumento."
+        },
+        "certificate_id": {
+          "$ref": "#/$defs/Identifier",
+          "description": "Identificador único do certificado de calibração acreditado."
+        },
+        "certificate_digest": {
+          "$ref": "#/$defs/PrefixedDigest",
+          "description": "Digest criptográfico imutável do certificado de calibração."
+        },
+        "calibrated_at_utc": {
+          "$ref": "#/$defs/UtcTimestamp",
+          "description": "Instante UTC (RFC 3339 estrito) da realização da calibração."
+        },
+        "calibration_valid_until_utc": {
+          "$ref": "#/$defs/UtcTimestamp",
+          "description": "Instante UTC (RFC 3339 estrito) de expiração do certificado de calibração."
+        },
+        "expired_calibration_action": {
+          "type": "string",
+          "const": "FAIL_CLOSED_REJECT",
+          "description": "Invariante HW-I15: instrumento vencido deve ser rejeitado imediatamente em modo fail-closed."
+        },
+        "self_calibration_for_qualification_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante HW-I16: autocalibração interna nunca substitui calibração acreditada para qualificação."
+        }
+      }
+    },
+    "UncertaintyBudget": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Orçamento de incerteza metrológica conforme GUM, condições ambientais e imutabilidade dos dados brutos (HW-I16).",
+      "required": [
+        "gum_compliant",
+        "coverage_factor_k",
+        "confidence_level_pct",
+        "expanded_uncertainty_spec",
+        "ambient_temperature_c",
+        "relative_humidity_pct",
+        "raw_measurement_digest",
+        "destructive_raw_edit_allowed"
+      ],
+      "properties": {
+        "gum_compliant": {
+          "type": "boolean",
+          "const": true,
+          "description": "Invariante HW-I16: orçamento de incerteza deve seguir estritamente o guia GUM."
+        },
+        "coverage_factor_k": {
+          "type": "number",
+          "minimum": 1.0,
+          "maximum": 5.0,
+          "description": "Fator de abrangência k aplicado à incerteza padrão combinada."
+        },
+        "confidence_level_pct": {
+          "type": "number",
+          "minimum": 68.0,
+          "maximum": 99.999,
+          "description": "Nível de confiança percentual correspondente ao fator de abrangência k."
+        },
+        "expanded_uncertainty_spec": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Especificação quantitativa da incerteza expandida em unidades SI."
+        },
+        "ambient_temperature_c": {
+          "type": "number",
+          "minimum": -273.15,
+          "maximum": 1000.0,
+          "description": "Temperatura ambiente registrada durante a calibração em graus Celsius."
+        },
+        "relative_humidity_pct": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 100.0,
+          "description": "Umidade relativa percentual registrada durante a calibração."
+        },
+        "raw_measurement_digest": {
+          "$ref": "#/$defs/PrefixedDigest",
+          "description": "Digest criptográfico imutável do conjunto de leituras brutas de calibração."
+        },
+        "destructive_raw_edit_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante HW-I16: proíbe edição destrutiva ou supressão de leituras brutas de calibração."
+        }
+      }
+    },
+    "AuthorityBoundary": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Fronteira de autoridade que restringe AACA a observador somente leitura e bloqueia dispensa de calibração (HW-I19).",
+      "required": [
+        "aaca_role",
+        "aaca_can_waive_calibration",
+        "uncalibrated_measurement_authority_eligible"
+      ],
+      "properties": {
+        "aaca_role": {
+          "type": "string",
+          "const": "READ_ONLY_OBSERVER",
+          "description": "Invariante HW-I19: AACA opera exclusivamente como observador somente leitura."
+        },
+        "aaca_can_waive_calibration": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante HW-I19: AACA não pode dispensar nem prorrogar calibração."
+        },
+        "uncalibrated_measurement_authority_eligible": {
+          "type": "boolean",
+          "const": false,
+          "description": "Medições sem calibração vigente nunca são elegíveis para qualificação ou autoridade."
+        }
+      }
+    },
+    "ImmutableContractRefs": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referências imutáveis por $id ao contrato-raiz de hardware e aos contratos centrais do Arkhe-OS (HW-I20).",
+      "required": [
+        "architecture_contract_id",
+        "hw_contract_id",
+        "provenance_contract_id",
+        "auth_contract_id",
+        "effect_contract_id",
+        "recovery_contract_id"
+      ],
+      "properties": {
+        "architecture_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1.schema.json"
+        },
+        "hw_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-HW-001.schema.json"
+        },
+        "provenance_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
+        },
+        "auth_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+        },
+        "effect_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+        },
+        "recovery_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        }
+      }
+    }
+  }
+}

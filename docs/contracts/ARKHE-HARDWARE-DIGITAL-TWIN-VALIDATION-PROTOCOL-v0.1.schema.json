@@ -1,0 +1,554 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-DIGITAL-TWIN-VALIDATION-PROTOCOL-v0.1.schema.json",
+  "title": "ARKHE-HARDWARE-DIGITAL-TWIN-VALIDATION-PROTOCOL-v0.1 — Protocolo Normativo Fail-Closed de Validação de Gêmeo Digital de Hardware",
+  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12) estabelecendo o protocolo fail-closed de verificação, validação e quantificação de incerteza (VVUQ) para gêmeos digitais de hardware nos domínios H01–H05. Impõe o princípio estruturante de que gêmeo digital/simulação nunca substitui ensaio físico nem concede homologação (digital_twin_replaces_physical_test: false, digital_twin_grants_homologation: false, simulation_promotes_beyond_h2_alone: false), exige envelope operacional explícito sem extrapolação silenciosa, acoplamento VVUQ com RealityIR.Physical, protocolo pré-registrado de discrepância físico-digital, invalidação automática por calibração expirada ou deriva e travas estritas de Fase 0.",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-HARDWARE-DIGITAL-TWIN-VALIDATION-PROTOCOL-v0.1",
+    "version": "0.1.0",
+    "domain": "hardware-digital-twin-validation-protocol",
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "phase_0_locks": {
+      "IMPLEMENTATION": "NOT_AUTHORIZED",
+      "PHYSICAL_TESTS": "NOT_AUTHORIZED",
+      "INDUSTRIAL_VALIDATION": "NOT_ESTABLISHED",
+      "FREEZE": "NOT_AUTHORIZED",
+      "authority_eligible": false
+    },
+    "invariants": [
+      "HDTV-I01-DIGITAL-TWIN-NEVER-REPLACES-PHYSICAL-TEST",
+      "HDTV-I02-DIGITAL-TWIN-NEVER-GRANTS-HOMOLOGATION",
+      "HDTV-I03-SIMULATION-ALONE-CAPPED-AT-H2",
+      "HDTV-I04-OPERATIONAL-ENVELOPE-NO-SILENT-EXTRAPOLATION",
+      "HDTV-I05-VVUQ-REALITY-IR-PHYSICAL-ALIGNMENT",
+      "HDTV-I06-PREREGISTERED-DISCREPANCY-PROTOCOL-REQUIRED",
+      "HDTV-I07-PHASE-0-RESTRICTED-TO-STAGE-0-COMPUTATIONAL-ONLY",
+      "HDTV-I08-EXPIRED-CALIBRATION-OR-DRIFT-INVALIDATES-TWIN",
+      "HDTV-I09-NO-SILENT-AUTO-RECALIBRATION-OR-SELF-VERIFICATION",
+      "HDTV-I10-PHASE-0-LOCKS-IMMUTABLE"
+    ],
+    "cross_field_invariants": [
+      "validator_separation.twin_author_entity_id != validator_separation.independent_validator_entity_id",
+      "if deployment_phase == 'FASE_0': validation_stage == 'STAGE_0_COMPUTATIONAL_VERIFICATION_ONLY' and physical_correlation_claimed == false"
+    ],
+    "format_policy": {
+      "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+      "draft_2020_12_annotation_trap_mitigated": true
+    },
+    "immutable_contract_refs": {
+      "domains_maturity": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-RD-DOMAINS-MATURITY-v0.1.schema.json",
+      "calibration_profiles": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1.schema.json",
+      "semantic_validation": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-SEMANTIC-VALIDATION-CONTRACT-v0.1.schema.json",
+      "provenance": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "protocol_record_id",
+    "domain_id",
+    "deployment_phase",
+    "validation_stage",
+    "max_maturity_state_supported",
+    "IMPLEMENTATION",
+    "PHYSICAL_TESTS",
+    "INDUSTRIAL_VALIDATION",
+    "FREEZE",
+    "authority_eligible",
+    "self_verification_allowed",
+    "digital_twin_replaces_physical_test",
+    "digital_twin_grants_homologation",
+    "simulation_promotes_beyond_h2_alone",
+    "physical_correlation_claimed",
+    "vvuq_discipline",
+    "validity_envelope",
+    "discrepancy_protocol",
+    "drift_invalidation_policy",
+    "validator_separation",
+    "twin_model_digest",
+    "recorded_at_utc",
+    "immutable_contract_refs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "arkhe.hardware.digital_twin_validation_protocol.v0.1",
+      "description": "Versão fechada do protocolo de validação de gêmeo digital de hardware."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-HARDWARE-DIGITAL-TWIN-VALIDATION-PROTOCOL-v0.1",
+      "description": "Identificador normativo imutável deste contrato."
+    },
+    "protocol_record_id": {
+      "$ref": "#/$defs/Identifier",
+      "description": "Identificador único do registro de validação de gêmeo digital."
+    },
+    "domain_id": {
+      "$ref": "#/$defs/HardwareRdDomainId",
+      "description": "Domínio científico-tecnológico fechado (H01–H05)."
+    },
+    "deployment_phase": {
+      "$ref": "#/$defs/DeploymentPhaseId",
+      "description": "Fase de implantação fechada (FASE_0 até FASE_5)."
+    },
+    "validation_stage": {
+      "$ref": "#/$defs/DigitalTwinValidationStageId",
+      "description": "Estágio fechado de validação do gêmeo digital."
+    },
+    "max_maturity_state_supported": {
+      "$ref": "#/$defs/MaturityStateId",
+      "description": "Estado máximo de maturidade suportado; em validação puramente computacional fica limitado a H2_COMPUTATIONAL_SIMULATION."
+    },
+    "IMPLEMENTATION": {
+      "type": "string",
+      "const": "NOT_AUTHORIZED",
+      "description": "Trava de Fase 0 (HDTV-I10): implementação permanece NOT_AUTHORIZED."
+    },
+    "PHYSICAL_TESTS": {
+      "type": "string",
+      "const": "NOT_AUTHORIZED",
+      "description": "Trava de Fase 0 (HDTV-I10): ensaios físicos permanecem NOT_AUTHORIZED."
+    },
+    "INDUSTRIAL_VALIDATION": {
+      "type": "string",
+      "const": "NOT_ESTABLISHED",
+      "description": "Trava de Fase 0 (HDTV-I10): validação industrial permanece NOT_ESTABLISHED."
+    },
+    "FREEZE": {
+      "type": "string",
+      "const": "NOT_AUTHORIZED",
+      "description": "Trava de Fase 0 (HDTV-I10): congelamento permanece NOT_AUTHORIZED."
+    },
+    "authority_eligible": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante normativo: gêmeos digitais nunca concedem autoridade executiva ou de governança."
+    },
+    "self_verification_allowed": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante fail-closed (HDTV-I09): autoverificação é proibida."
+    },
+    "digital_twin_replaces_physical_test": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante HDTV-I01: gêmeo digital nunca substitui ensaio físico em bancada ou laboratório acreditado."
+    },
+    "digital_twin_grants_homologation": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante HDTV-I02: gêmeo digital nunca concede homologação de hardware."
+    },
+    "simulation_promotes_beyond_h2_alone": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante HDTV-I03: simulação isolada nunca promove maturidade além de H2_COMPUTATIONAL_SIMULATION."
+    },
+    "physical_correlation_claimed": {
+      "type": "boolean",
+      "description": "Indica se o registro reivindica correlação com medição física; estritamente false em FASE_0 e STAGE_0."
+    },
+    "vvuq_discipline": {
+      "$ref": "#/$defs/VvuqDisciplineSpec",
+      "description": "Requisitos VVUQ alinhados a RealityIR.Physical e convergência numérica."
+    },
+    "validity_envelope": {
+      "$ref": "#/$defs/ValidityEnvelope",
+      "description": "Envelope operacional explícito de validade do gêmeo digital."
+    },
+    "discrepancy_protocol": {
+      "$ref": "#/$defs/DiscrepancyProtocol",
+      "description": "Protocolo pré-registrado de quantificação de discrepância entre gêmeo digital e referência física."
+    },
+    "drift_invalidation_policy": {
+      "$ref": "#/$defs/DriftInvalidationPolicy",
+      "description": "Política fail-closed de invalidação por deriva ou expiração de calibração."
+    },
+    "validator_separation": {
+      "$ref": "#/$defs/ValidatorSeparation",
+      "description": "Separação obrigatória entre autor do modelo do gêmeo digital e validador independente."
+    },
+    "twin_model_digest": {
+      "$ref": "#/$defs/PrefixedDigest",
+      "description": "Digest criptográfico imutável do artefato do gêmeo digital e seus parâmetros congelados."
+    },
+    "recorded_at_utc": {
+      "$ref": "#/$defs/UtcTimestamp",
+      "description": "Instante UTC em formato RFC 3339 estrito."
+    },
+    "immutable_contract_refs": {
+      "$ref": "#/$defs/ImmutableContractRefs",
+      "description": "Referências imutáveis somente leitura aos contratos canônicos."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "deployment_phase": {
+            "const": "FASE_0"
+          }
+        },
+        "required": [
+          "deployment_phase"
+        ]
+      },
+      "then": {
+        "properties": {
+          "validation_stage": {
+            "const": "STAGE_0_COMPUTATIONAL_VERIFICATION_ONLY"
+          },
+          "max_maturity_state_supported": {
+            "enum": [
+              "H0_RESEARCH",
+              "H1_THEORETICAL_MODEL",
+              "H2_COMPUTATIONAL_SIMULATION"
+            ]
+          },
+          "physical_correlation_claimed": {
+            "const": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "validation_stage": {
+            "const": "STAGE_0_COMPUTATIONAL_VERIFICATION_ONLY"
+          }
+        },
+        "required": [
+          "validation_stage"
+        ]
+      },
+      "then": {
+        "properties": {
+          "max_maturity_state_supported": {
+            "enum": [
+              "H0_RESEARCH",
+              "H1_THEORETICAL_MODEL",
+              "H2_COMPUTATIONAL_SIMULATION"
+            ]
+          },
+          "physical_correlation_claimed": {
+            "const": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "physical_correlation_claimed": {
+            "const": false
+          }
+        },
+        "required": [
+          "physical_correlation_claimed"
+        ]
+      },
+      "then": {
+        "properties": {
+          "max_maturity_state_supported": {
+            "enum": [
+              "H0_RESEARCH",
+              "H1_THEORETICAL_MODEL",
+              "H2_COMPUTATIONAL_SIMULATION"
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "Identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:/-]+$"
+    },
+    "NonAacaEntityId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:/-]+$",
+      "not": {
+        "pattern": "(^|[^A-Za-z0-9])[Aa][Aa][Cc][Aa]($|[^A-Za-z0-9])"
+      }
+    },
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": ".*\\S.*"
+    },
+    "UtcTimestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$"
+    },
+    "PrefixedDigest": {
+      "type": "string",
+      "pattern": "^(sha256|blake3):[0-9a-f]{64}$"
+    },
+    "HardwareRdDomainId": {
+      "type": "string",
+      "enum": [
+        "H01",
+        "H02",
+        "H03",
+        "H04",
+        "H05"
+      ]
+    },
+    "DeploymentPhaseId": {
+      "type": "string",
+      "enum": [
+        "FASE_0",
+        "FASE_1",
+        "FASE_2",
+        "FASE_3",
+        "FASE_4",
+        "FASE_5"
+      ]
+    },
+    "MaturityStateId": {
+      "type": "string",
+      "enum": [
+        "H0_RESEARCH",
+        "H1_THEORETICAL_MODEL",
+        "H2_COMPUTATIONAL_SIMULATION",
+        "H3_LAB_PROTOTYPE",
+        "H4_INDEPENDENT_METROLOGY",
+        "H5_PILOT_QUALIFICATION",
+        "H6_INDUSTRIALLY_VALIDATED"
+      ]
+    },
+    "DigitalTwinValidationStageId": {
+      "type": "string",
+      "enum": [
+        "STAGE_0_COMPUTATIONAL_VERIFICATION_ONLY",
+        "STAGE_1_BENCH_BENCHMARKING",
+        "STAGE_2_INDEPENDENT_METROLOGY_CORRELATION",
+        "STAGE_3_DRIFT_MONITORED_OPERATIONAL_ENVELOPE"
+      ]
+    },
+    "VvuqDisciplineSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "specification_id",
+        "canonical_contract_path",
+        "reality_ir_extension",
+        "code_verification_completed",
+        "solution_convergence_verified",
+        "sensitivity_analysis_completed",
+        "uncertainty_quantified",
+        "approximations_declared"
+      ],
+      "properties": {
+        "specification_id": {
+          "type": "string",
+          "const": "REALITY-COMPILER-ARCHITECTURE-v0.1-draft"
+        },
+        "canonical_contract_path": {
+          "type": "string",
+          "const": "rafael-arkhe/arkhe-chain/python/reality_compiler/ir_contracts.py"
+        },
+        "reality_ir_extension": {
+          "type": "string",
+          "const": "RealityIR.Physical"
+        },
+        "code_verification_completed": {
+          "type": "boolean",
+          "const": true
+        },
+        "solution_convergence_verified": {
+          "type": "boolean",
+          "const": true
+        },
+        "sensitivity_analysis_completed": {
+          "type": "boolean",
+          "const": true
+        },
+        "uncertainty_quantified": {
+          "type": "boolean",
+          "const": true
+        },
+        "approximations_declared": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "ValidityEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "envelope_id",
+        "operating_regime_description",
+        "bounded_parameters",
+        "out_of_envelope_action",
+        "extrapolation_beyond_envelope_allowed"
+      ],
+      "properties": {
+        "envelope_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "operating_regime_description": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "bounded_parameters": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/$defs/NonEmptyString"
+          }
+        },
+        "out_of_envelope_action": {
+          "type": "string",
+          "const": "FAIL_CLOSED_DEGRADE_TO_INDETERMINATE"
+        },
+        "extrapolation_beyond_envelope_allowed": {
+          "type": "boolean",
+          "const": false
+        }
+      }
+    },
+    "DiscrepancyProtocol": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "preregistered_protocol_digest",
+        "discrepancy_metrics",
+        "max_normalized_residual",
+        "physical_reference_required_for_validation"
+      ],
+      "properties": {
+        "preregistered_protocol_digest": {
+          "$ref": "#/$defs/PrefixedDigest"
+        },
+        "discrepancy_metrics": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "RMSE",
+              "MAE",
+              "MAX_ABSOLUTE_RESIDUAL",
+              "NORMALIZED_CHI_SQUARE",
+              "AREA_VALIDATION_METRIC"
+            ]
+          }
+        },
+        "max_normalized_residual": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 10
+        },
+        "physical_reference_required_for_validation": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "DriftInvalidationPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "calibration_expired_invalidates_twin",
+        "envelope_breach_verdict",
+        "silent_auto_recalibration_allowed"
+      ],
+      "properties": {
+        "calibration_expired_invalidates_twin": {
+          "type": "boolean",
+          "const": true
+        },
+        "envelope_breach_verdict": {
+          "type": "string",
+          "const": "INDETERMINATE"
+        },
+        "silent_auto_recalibration_allowed": {
+          "type": "boolean",
+          "const": false
+        }
+      }
+    },
+    "ValidatorSeparation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "twin_author_entity_id",
+        "independent_validator_entity_id",
+        "disjoint_validator_rule"
+      ],
+      "properties": {
+        "twin_author_entity_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "independent_validator_entity_id": {
+          "$ref": "#/$defs/NonAacaEntityId"
+        },
+        "disjoint_validator_rule": {
+          "type": "string",
+          "const": "twin_author_entity_id != independent_validator_entity_id"
+        }
+      }
+    },
+    "ImmutableContractRefs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "domains_maturity_contract_id",
+        "calibration_profiles_contract_id",
+        "semantic_validation_contract_id",
+        "provenance_contract_id",
+        "auth_contract_id",
+        "effect_contract_id",
+        "recovery_contract_id"
+      ],
+      "properties": {
+        "domains_maturity_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-RD-DOMAINS-MATURITY-v0.1.schema.json"
+        },
+        "calibration_profiles_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1.schema.json"
+        },
+        "semantic_validation_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-SEMANTIC-VALIDATION-CONTRACT-v0.1.schema.json"
+        },
+        "provenance_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
+        },
+        "auth_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+        },
+        "effect_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+        },
+        "recovery_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        }
+      }
+    }
+  }
+}

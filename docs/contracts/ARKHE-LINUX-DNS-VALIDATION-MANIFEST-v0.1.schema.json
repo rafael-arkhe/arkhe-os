@@ -358,6 +358,9 @@
           "type": "string",
           "minLength": 1,
           "pattern": "^(?!/)(?!.*\\.\\.).+$",
+          "not": {
+            "$ref": "#/$defs/rawFqdnPattern"
+          },
           "description": "Caminho relativo seguro sob /var/lib/arkhe-dns-validation/."
         },
         "sha256": {
@@ -377,6 +380,9 @@
           "type": "string",
           "minLength": 1,
           "pattern": "\\S",
+          "not": {
+            "$ref": "#/$defs/rawFqdnPattern"
+          },
           "description": "Comando executado já redigido de qualquer FQDN cru ou segredo."
         },
         "exit_code": {
@@ -454,6 +460,9 @@
             "string",
             "null"
           ],
+          "not": {
+            "$ref": "#/$defs/rawFqdnPattern"
+          },
           "description": "Motivo explícito obrigatório em FAIL ou explicação de bloqueio/indeterminação."
         },
         "evidence": {
@@ -535,6 +544,11 @@
         }
       ],
       "description": "Registro individual de execução de teste no manifest.json v0.1."
+    },
+    "rawFqdnPattern": {
+      "type": "string",
+      "pattern": "(^|[^A-Za-z0-9_-])([A-Za-z0-9-]+\\.)+(com|COM|net|NET|org|ORG|io|IO|dev|DEV|gov|GOV|edu|EDU|mil|MIL|int|INT|br|BR|uk|UK|de|DE|fr|FR|jp|JP|au|AU|ca|CA|app|APP|cloud|CLOUD|xyz|XYZ|info|INFO|biz|BIZ|co|CO|me|ME|ai|AI|gg|GG|local|LOCAL|internal|INTERNAL|corp|CORP|lan|LAN|home|HOME|arpa|ARPA|test|TEST|example|EXAMPLE|invalid|INVALID|onion|ONION)([^A-Za-z0-9_-]|$)",
+      "description": "Padrão estrutural para detecção e bloqueio fail-closed de FQDNs crus."
     }
   }
 }

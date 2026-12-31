@@ -36,7 +36,8 @@ SIBLING_ENVELOPE_SCHEMA_PATH = (
 )
 
 EXPECTED_QNT_REQUIREMENTS: tuple[str, ...] = tuple(f"QNT-{i:02d}" for i in range(1, 9))
-EXPECTED_QG_INVARIANTS: tuple[str, ...] = tuple(f"QG-I{i:02d}" for i in range(1, 11))
+EXPECTED_QG2_INVARIANTS: tuple[str, ...] = tuple(f"QG2-I{i:02d}" for i in range(1, 11))
+EXPECTED_CANONICAL_QG_REFS: tuple[str, ...] = ("QG-I02", "QG-I04", "QG-I05", "QG-I09")
 
 EXPECTED_BACKEND_STATES: tuple[str, ...] = (
     "CLASSICAL_SIMULATOR",
@@ -335,7 +336,9 @@ def validate_quantum_job_request(request: dict[str, Any]) -> None:
 
     baseline = request.get("classical_baseline_ref")
     if not isinstance(baseline, str) or not baseline.strip():
-        raise ValueError("FAIL_CLOSED (QG-I07): classical_baseline_ref obrigatório ausente/vazio")
+        raise ValueError(
+            "FAIL_CLOSED (QG2-I07 / QG-I04): classical_baseline_ref obrigatório ausente/vazio"
+        )
 
     budget = request.get("budget")
     if not isinstance(budget, dict):
@@ -357,7 +360,9 @@ def validate_quantum_job_result(result: dict[str, Any]) -> None:
         )
 
     if result["authority_eligible"] is not False:
-        raise ValueError("FAIL_CLOSED (QG-I01): authority_eligible deve ser estritamente False")
+        raise ValueError(
+            "FAIL_CLOSED (QG2-I01 / QG-I10): authority_eligible deve ser estritamente False"
+        )
 
     backend_class = str(result["backend_class"])
     execution_regime = str(result["execution_regime"])
@@ -376,12 +381,13 @@ def validate_quantum_job_result(result: dict[str, Any]) -> None:
     if execution_regime in NOISY_OR_QPU_REGIMES:
         if result["noise_model_applied"] is not True:
             raise ValueError(
-                f"FAIL_CLOSED (QG-I06): {execution_regime} exige noise_model_applied=True"
+                f"FAIL_CLOSED (QG2-I06 / QG-I05): {execution_regime} exige noise_model_applied=True"
             )
         cal_ts = result["calibration_timestamp"]
         if not isinstance(cal_ts, str) or not RFC3339_RE.match(cal_ts):
             raise ValueError(
-                f"FAIL_CLOSED (QG-I06): {execution_regime} exige calibration_timestamp RFC 3339"
+                f"FAIL_CLOSED (QG2-I06 / QG-I05): {execution_regime} exige "
+                "calibration_timestamp RFC 3339"
             )
 
     if not SHA256_HEX_RE.match(str(result["request_hash"])):
@@ -419,13 +425,17 @@ def validate_qnt08_benchmark_record(
 
     baseline = record.get("classical_baseline")
     if not isinstance(baseline, dict):
-        raise ValueError("FAIL_CLOSED (QG-I07): classical_baseline obrigatório ausente")
+        raise ValueError("FAIL_CLOSED (QG2-I07 / QG-I04): classical_baseline obrigatório ausente")
     if not isinstance(baseline.get("name"), str) or not baseline["name"].strip():
-        raise ValueError("FAIL_CLOSED (QG-I07): nome do baseline clássico ausente")
+        raise ValueError("FAIL_CLOSED (QG2-I07 / QG-I04): nome do baseline clássico ausente")
     if baseline.get("fair_comparison") is not True:
-        raise ValueError("FAIL_CLOSED (QG-I07): baseline clássico deve ser justo (no strawman)")
+        raise ValueError(
+            "FAIL_CLOSED (QG2-I07 / QG-I04): baseline clássico deve ser justo (no strawman)"
+        )
     if not isinstance(baseline.get("t_total_s"), (int, float)) or baseline["t_total_s"] <= 0:
-        raise ValueError("FAIL_CLOSED (QG-I07): tempo total do baseline clássico ausente/inválido")
+        raise ValueError(
+            "FAIL_CLOSED (QG2-I07 / QG-I04): tempo total do baseline clássico ausente/inválido"
+        )
 
     claimed_advantage = record.get("claimed_quantum_advantage") is True
     outcome_status = record.get("outcome_status")
@@ -555,9 +565,14 @@ def test_experiment_contract_covers_qnt01_08_invariants_backends_and_15_result_f
     qnt_ids = tuple(_strip_code(row[0]) for row in qnt_rows)
     assert qnt_ids == EXPECTED_QNT_REQUIREMENTS
 
+    inv_block = _extract_marked_block(exp_md, "QG-2-INVARIANTS")
     inv_rows = _extract_marked_table_rows(exp_md, "QG-2-INVARIANTS")
     inv_ids = tuple(_strip_code(row[0]) for row in inv_rows)
-    assert inv_ids == EXPECTED_QG_INVARIANTS
+    assert inv_ids == EXPECTED_QG2_INVARIANTS
+    for canonical_ref in EXPECTED_CANONICAL_QG_REFS:
+        assert canonical_ref in inv_block, (
+            f"FAIL_CLOSED: referência canônica {canonical_ref} ausente em QG-2-INVARIANTS"
+        )
 
     backend_rows = _extract_marked_table_rows(exp_md, "QG-2-BACKEND-STATES")
     backend_states = tuple(_strip_code(row[1]) for row in backend_rows)
@@ -614,6 +629,8 @@ def test_benchmark_protocol_covers_qnt08_formula_baselines_and_7_negative_states
     assert timing_names == QNT08_TIMING_COMPONENTS
 
     assert "QG-I04" in bench_md
+    assert "QG2-I04" in bench_md
+    assert "QG2-I07" in bench_md
     assert "QUBIT_COUNT_AS_PERFORMANCE_PROXY=PROHIBITED_QG_I04" in bench_md
 
     baselines_block = _extract_marked_block(bench_md, "QNT-08-CLASSICAL-BASELINES")
@@ -678,12 +695,12 @@ def test_fail_closed_rejects_simulator_vs_hardware_confusion_qg_i02(
 def test_fail_closed_rejects_missing_or_unfair_classical_baseline_and_qubit_proxy() -> None:
     no_baseline = _valid_benchmark_record()
     del no_baseline["classical_baseline"]
-    with pytest.raises(ValueError, match="QG-I07"):
+    with pytest.raises(ValueError, match="QG2-I07"):
         validate_qnt08_benchmark_record(no_baseline)
 
     unfair_baseline = _valid_benchmark_record()
     unfair_baseline["classical_baseline"]["fair_comparison"] = False
-    with pytest.raises(ValueError, match="QG-I07"):
+    with pytest.raises(ValueError, match="QG2-I07"):
         validate_qnt08_benchmark_record(unfair_baseline)
 
     qubit_proxy = _valid_benchmark_record()
@@ -727,7 +744,7 @@ def test_fail_closed_enforces_classical_fallback_authority_barrier_and_15_fields
 
     bad_authority = _valid_job_result()
     bad_authority["authority_eligible"] = True
-    with pytest.raises(ValueError, match="QG-I01"):
+    with pytest.raises(ValueError, match="QG2-I01"):
         validate_quantum_job_result(bad_authority)
 
     missing_field = _valid_job_result()

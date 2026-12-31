@@ -387,3 +387,133 @@ def test_arkhe_qgen_traceability_and_qg6_maturity_fail_closed(tmp_path: Path) ->
     dest.write_text(original.replace("| `QG6-S6` |", "| `QG6-S9` |"), encoding="utf-8")
     with pytest.raises(EpistemicGuardError, match="INDETERMINATE"):
         validate_arkhe_qgen_contract(tmp_path)
+
+
+RESERVED_QG_HEADING_RE = re.compile(
+    r"^#+\s+.*QG-I01\.\.(?:QG-)?I10",
+    re.MULTILINE,
+)
+LOCAL_INVARIANTS_BLOCK_RE = re.compile(
+    r"<!--\s*BEGIN:\s*([A-Z0-9_-]*INVARIANTS)\s*-->(.*?)<!--\s*END:\s*\1\s*-->",
+    re.DOTALL,
+)
+BARE_QG_INVARIANT_ID_RE = re.compile(r"^QG-I(?:0[1-9]|10)$")
+
+
+def _extract_markdown_tables(content: str) -> list[list[list[str]]]:
+    """Extrai todas as tabelas Markdown (linhas de dados sem cabeçalho/separador)."""
+    tables: list[list[list[str]]] = []
+    current_lines: list[str] = []
+    for raw_line in content.splitlines():
+        line = raw_line.strip()
+        if line.startswith("|"):
+            current_lines.append(line)
+        elif current_lines:
+            rows = _parse_markdown_table_rows("\n".join(current_lines))
+            if rows:
+                tables.append(rows)
+            current_lines = []
+    if current_lines:
+        rows = _parse_markdown_table_rows("\n".join(current_lines))
+        if rows:
+            tables.append(rows)
+    return tables
+
+
+def validate_no_qg_invariant_namespace_collision(repo_root: Path = REPO_ROOT) -> None:
+    """Falha fechado se qualquer contrato irmão ARKHE-QGEN-*.md redefinir QG-I01..I10.
+
+    O prefixo global `QG-I01..QG-I10` é exclusivo de
+    `docs/contracts/ARKHE-QGEN-SCIENTIFIC-RESEARCH-QUESTIONS-v0.1.md` (`SRQ-v0.1`).
+    Contratos irmãos de domínio devem usar namespaces locais (`QG1-I01..I10`,
+    `QG2-I01..I10`, `QG3-I01..I10`, etc.) ao definir tabelas próprias de invariantes.
+    """
+    contracts_dir = repo_root / "docs" / "contracts"
+    if not contracts_dir.is_dir():
+        raise EpistemicGuardError("diretório docs/contracts ausente")
+
+    canonical_name = CONTRACT_REL_PATH.name
+    sibling_files = sorted(
+        path for path in contracts_dir.glob("ARKHE-QGEN-*.md") if path.name != canonical_name
+    )
+
+    for sibling in sibling_files:
+        text = sibling.read_text(encoding="utf-8")
+
+        if RESERVED_QG_HEADING_RE.search(text):
+            raise EpistemicGuardError(
+                f"colisão de namespace QG-I01..I10 em cabeçalho de {sibling.name}: "
+                "use namespace local (ex.: QG2-I01..QG2-I10)"
+            )
+
+        for match in LOCAL_INVARIANTS_BLOCK_RE.finditer(text):
+            block_name = match.group(1)
+            block_body = match.group(2)
+            for row in _parse_markdown_table_rows(block_body):
+                cell_id = row[0].strip("*` ")
+                if BARE_QG_INVARIANT_ID_RE.match(cell_id):
+                    raise EpistemicGuardError(
+                        f"colisão de namespace no bloco {block_name} de {sibling.name}: "
+                        f"ID reservado {cell_id!r} redefinido fora de SRQ-v0.1"
+                    )
+
+        for table_rows in _extract_markdown_tables(text):
+            bare_ids = {
+                row[0].strip("*` ")
+                for row in table_rows
+                if row and BARE_QG_INVARIANT_ID_RE.match(row[0].strip("*` "))
+            }
+            if len(bare_ids) >= 6:
+                raise EpistemicGuardError(
+                    f"colisão de namespace em tabela local de {sibling.name}: "
+                    f"{len(bare_ids)} IDs reservados QG-I01..I10 redefinidos fora de SRQ-v0.1 "
+                    f"({sorted(bare_ids)})"
+                )
+
+
+def test_qg_i01_to_i10_global_namespace_has_no_cross_contract_collision(tmp_path: Path) -> None:
+    """Garante unicidade global de QG-I01..I10 entre todos os docs/contracts/ARKHE-QGEN-*.md."""
+    # 1. Repositório real em disco não deve conter colisão cross-contrato
+    validate_no_qg_invariant_namespace_collision(REPO_ROOT)
+
+    # 2. Teste negativo (falha fechado se irmão redefinir bloco *-INVARIANTS com QG-I01..I10)
+    contracts_dir = tmp_path / "docs" / "contracts"
+    contracts_dir.mkdir(parents=True, exist_ok=True)
+    _copy_contract_to_tmp(tmp_path)
+
+    colliding_block = contracts_dir / "ARKHE-QGEN-COLLIDING-BLOCK-v0.1.md"
+    colliding_block.write_text(
+        "# Contrato Irmão Colidente\n\n"
+        "<!-- BEGIN: QG-9-INVARIANTS -->\n"
+        "| ID | Regra |\n"
+        "| --- | --- |\n"
+        "| `QG-I01` | Redefinição colidente |\n"
+        "<!-- END: QG-9-INVARIANTS -->\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(EpistemicGuardError, match="INDETERMINATE"):
+        validate_no_qg_invariant_namespace_collision(tmp_path)
+    colliding_block.unlink()
+
+    # 3. Teste negativo (falha fechado se irmão declarar tabela local QG-I01..I10 sem marcadores)
+    colliding_table = contracts_dir / "ARKHE-QGEN-COLLIDING-TABLE-v0.1.md"
+    rows = "\n".join(f"| `QG-I{i:02d}` | Regra local {i} |" for i in range(1, 11))
+    colliding_table.write_text(
+        f"# Contrato Irmão\n\n| ID | Regra |\n| --- | --- |\n{rows}\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(EpistemicGuardError, match="INDETERMINATE"):
+        validate_no_qg_invariant_namespace_collision(tmp_path)
+    colliding_table.unlink()
+
+    # 4. Teste positivo (irmão usando namespace local QG4-I01..I10 e citando QG-I03 em prosa)
+    valid_sibling = contracts_dir / "ARKHE-QGEN-VALID-SIBLING-v0.1.md"
+    local_rows = "\n".join(f"| `QG4-I{i:02d}` | Regra local {i} (`QG-I03`) |" for i in range(1, 11))
+    valid_sibling.write_text(
+        "## 2. Invariantes Normativos (`QG4-I01..QG4-I10`)\n\n"
+        "<!-- BEGIN: QG4-INVARIANTS -->\n"
+        f"| ID | Regra |\n| --- | --- |\n{local_rows}\n"
+        "<!-- END: QG4-INVARIANTS -->\n",
+        encoding="utf-8",
+    )
+    validate_no_qg_invariant_namespace_collision(tmp_path)

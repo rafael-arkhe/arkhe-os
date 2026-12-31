@@ -71,6 +71,16 @@ const REQUIRED_PROTOCOL_FIELDS: [&str; 17] = [
 const ALLOWED_OPTIONAL_PROTOCOL_FIELDS: [&str; 2] =
     ["homologation_evidence", "cross_layer_bindings"];
 
+const HOMOLOGATION_PROMOTED_STATES: [&str; 7] = [
+    "DISCOVERED",
+    "TRANSPORT_VERIFIED",
+    "PROTOCOL_VERIFIED",
+    "IDENTITY_VERIFIED",
+    "AUTHORITY_BOUND",
+    "EFFECT_RECONCILED",
+    "CONFORMANCE_VERIFIED",
+];
+
 const EXPECTED_WAVE1_H0_PROTOCOLS: [(&str, &str, &str); 11] = [
     ("UCF-NET-001", "PSDL-T001", "TCP"),
     ("UCF-NET-002", "PSDL-T002", "UDP"),
@@ -1219,43 +1229,74 @@ fn rejects_r2_r4_homologation_without_valid_psd_ref() {
     let schema = load_json(SCHEMA_REL_PATH);
     let catalog = load_json(CATALOG_REL_PATH);
 
-    // Localiza um protocolo R2–R4 ainda em NOT_ASSESSED (ex.: UCF-NET-004)
-    let not_assessed_r2_idx = catalog["protocols"]
+    // Verifica presença estrutural da regra condicional H-SA-I02 em ProtocolRecord.allOf
+    let protocol_record = &schema["$defs"]["ProtocolRecord"];
+    let has_h_sa_i02 = protocol_record["allOf"]
         .as_array()
-        .unwrap()
+        .is_some_and(|rules| rules.iter().any(|r| r["x-aos-rule-id"] == "H-SA-I02"));
+    assert!(
+        has_h_sa_i02,
+        "ProtocolRecord.allOf deve declarar explicitamente a regra condicional H-SA-I02"
+    );
+
+    // Localiza um protocolo R2–R4 ainda em NOT_ASSESSED (ex.: UCF-NET-004) e um estritamente R0–R1 (UCF-NET-012)
+    let protocols = catalog["protocols"].as_array().unwrap();
+    let not_assessed_r2_idx = protocols
         .iter()
         .position(|p| p["conformance_state"] == "NOT_ASSESSED" && has_r2_to_r4(p))
         .expect("catálogo deve conter protocolo R2–R4 em NOT_ASSESSED");
+    let not_assessed_r0_r1_idx = protocols
+        .iter()
+        .position(|p| p["conformance_state"] == "NOT_ASSESSED" && !has_r2_to_r4(p))
+        .expect("catálogo deve conter protocolo estritamente R0–R1 em NOT_ASSESSED");
 
-    // 1. Promoção de R2–R4 para H0 (DISCOVERED) mantendo PENDING_PSD viola H-SA-I02
-    let mut pending_h0 = catalog.clone();
-    pending_h0["protocols"][not_assessed_r2_idx]["conformance_state"] = json!("DISCOVERED");
-    pending_h0["protocols"][not_assessed_r2_idx]["homologation_evidence"] = json!({
+    // 1. Promoção de R2–R4 para todos os 7 estados H0..H5 mantendo PENDING_PSD viola H-SA-I02
+    for state in HOMOLOGATION_PROMOTED_STATES {
+        let stage = expected_stage_for_conformance_state(state).unwrap();
+        let mut pending_promoted = catalog.clone();
+        pending_promoted["protocols"][not_assessed_r2_idx]["conformance_state"] = json!(state);
+        pending_promoted["protocols"][not_assessed_r2_idx]["homologation_evidence"] = json!({
+            "achieved_stage": stage,
+            "evidence_ids": ["EV-H-01", "EV-H-02", "EV-H-13"],
+            "artifact_ref": format!("psdl://invalid#{stage}"),
+            "artifact_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        });
+        assert!(
+            validate_against_schema(&schema, &schema, &pending_promoted, "$").is_err(),
+            "schema deve rejeitar fail-closed protocolo R2–R4 em '{state}' ({stage}) com PENDING_PSD (H-SA-I02)"
+        );
+        assert!(
+            validate_catalog_semantics(&schema, &pending_promoted).is_err(),
+            "validador semântico deve rejeitar protocolo R2–R4 em '{state}' ({stage}) com PENDING_PSD (H-SA-I02)"
+        );
+    }
+
+    // 2. Positivo: protocolo estritamente R0–R1 em H0 com evidência H0 e PENDING_PSD não é bloqueado por H-SA-I02
+    let mut promoted_r0_r1 = catalog.clone();
+    promoted_r0_r1["protocols"][not_assessed_r0_r1_idx]["conformance_state"] = json!("DISCOVERED");
+    promoted_r0_r1["protocols"][not_assessed_r0_r1_idx]["homologation_evidence"] = json!({
         "achieved_stage": "H0",
         "evidence_ids": ["EV-H-01", "EV-H-02", "EV-H-13"],
-        "artifact_ref": "psdl://invalid#H0",
-        "artifact_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        "artifact_ref": "docs/contracts/r0-r1-h0-evidence.json",
+        "artifact_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
     });
-    assert!(
-        validate_against_schema(&schema, &schema, &pending_h0, "$").is_err(),
-        "schema deve rejeitar fail-closed protocolo R2–R4 em H0 com PENDING_PSD (H-SA-I02)"
-    );
-    assert!(
-        validate_catalog_semantics(&schema, &pending_h0).is_err(),
-        "validador semântico deve rejeitar protocolo R2–R4 em H0 com PENDING_PSD (H-SA-I02)"
-    );
+    validate_catalog_semantics(&schema, &promoted_r0_r1).unwrap_or_else(|err| {
+        panic!("protocolo estritamente R0–R1 promovido para H0 com evidência H0 deveria ser aceito: {err}")
+    });
 
-    // 2. Promoção de R2–R4 para H1 (TRANSPORT_VERIFIED) com PENDING_PSD viola H-SA-I02
-    let mut pending_h1 = pending_h0.clone();
-    pending_h1["protocols"][not_assessed_r2_idx]["conformance_state"] = json!("TRANSPORT_VERIFIED");
-    pending_h1["protocols"][not_assessed_r2_idx]["homologation_evidence"]["achieved_stage"] =
-        json!("H1");
-    assert!(
-        validate_against_schema(&schema, &schema, &pending_h1, "$").is_err(),
-        "schema deve rejeitar protocolo R2–R4 em H1 sem psd_ref verificado (H-SA-I02)"
-    );
+    // 3. Positivo: estados operacionais de contenção (QUARANTINED/DEGRADED/UNAVAILABLE) em R2–R4 com PENDING_PSD não são bloqueados por H-SA-I02
+    for containment_state in ["QUARANTINED", "DEGRADED", "UNAVAILABLE"] {
+        let mut contained_r2 = catalog.clone();
+        contained_r2["protocols"][not_assessed_r2_idx]["conformance_state"] =
+            json!(containment_state);
+        validate_catalog_semantics(&schema, &contained_r2).unwrap_or_else(|err| {
+            panic!(
+                "transição de contenção '{containment_state}' em R2–R4 com PENDING_PSD deveria ser aceita: {err}"
+            )
+        });
+    }
 
-    // 3. Adulteração de declaration_digest de um protocolo H0 (UCF-NET-001) deve falhar fechado
+    // 4. Adulteração de declaration_digest de um protocolo H0 (UCF-NET-001) deve falhar fechado
     let mut bad_digest = catalog.clone();
     bad_digest["protocols"][0]["psd_ref"]["declaration_digest"] = json!("sha256:not-a-valid-hex");
     assert!(
@@ -1263,7 +1304,7 @@ fn rejects_r2_r4_homologation_without_valid_psd_ref() {
         "declaration_digest malformado em protocolo H0 deve falhar fechado"
     );
 
-    // 4. Digest zerado (placeholder) em declaration_digest deve falhar fechado na validação semântica
+    // 5. Digest zerado (placeholder) em declaration_digest deve falhar fechado na validação semântica
     let mut zero_digest = catalog.clone();
     zero_digest["protocols"][0]["psd_ref"]["declaration_digest"] =
         json!("sha256:0000000000000000000000000000000000000000000000000000000000000000");
@@ -1272,7 +1313,7 @@ fn rejects_r2_r4_homologation_without_valid_psd_ref() {
         "declaration_digest zerado (placeholder) deve falhar fechado"
     );
 
-    // 5. Remoção de psd_ref de um protocolo R2–R4 em H0 deve falhar fechado
+    // 6. Remoção de psd_ref de um protocolo R2–R4 em H0 deve falhar fechado
     let mut missing_psd = catalog.clone();
     missing_psd["protocols"][0]
         .as_object_mut()
@@ -1283,7 +1324,7 @@ fn rejects_r2_r4_homologation_without_valid_psd_ref() {
         "remoção de psd_ref em protocolo R2–R4 em H0 deve falhar fechado"
     );
 
-    // 6. Promoção de conformance_state sem artefato de evidência (homologation_evidence) deve falhar fechado
+    // 7. Promoção de conformance_state sem artefato de evidência (homologation_evidence) deve falhar fechado
     let mut missing_evidence = catalog.clone();
     missing_evidence["protocols"][0]
         .as_object_mut()
@@ -1298,7 +1339,7 @@ fn rejects_r2_r4_homologation_without_valid_psd_ref() {
         "validador semântico deve rejeitar promoção de conformance_state sem homologation_evidence"
     );
 
-    // 7. Evidência H0 incompleta (sem EV-H-13) deve falhar fechado
+    // 8. Evidência H0 incompleta (sem EV-H-13) deve falhar fechado
     let mut incomplete_evidence = catalog.clone();
     incomplete_evidence["protocols"][0]["homologation_evidence"]["evidence_ids"] =
         json!(["EV-H-01", "EV-H-02"]);
@@ -1307,7 +1348,7 @@ fn rejects_r2_r4_homologation_without_valid_psd_ref() {
         "evidência H0 sem EV-H-13 deve falhar fechado"
     );
 
-    // 8. Mutação que colapsa C2PA (TAX-CORR-16) para protocolo de transporte deve falhar fechado
+    // 9. Mutação que colapsa C2PA (TAX-CORR-16) para protocolo de transporte deve falhar fechado
     let c2pa_idx = catalog["taxonomic_corrections"]
         .as_array()
         .unwrap()
@@ -1326,7 +1367,7 @@ fn rejects_r2_r4_homologation_without_valid_psd_ref() {
         "validador semântico deve rejeitar colapso de C2PA para protocolo de transporte"
     );
 
-    // 9. Mutação que desvincula C2PA de AOS-PROVENANCE-001 ou remove PSDL-T012 deve falhar fechado
+    // 10. Mutação que desvincula C2PA de AOS-PROVENANCE-001 ou remove PSDL-T012 deve falhar fechado
     let mut detached_c2pa = catalog.clone();
     detached_c2pa["taxonomic_corrections"][c2pa_idx]["external_contract_ref"] =
         json!("AOS-NET-001");

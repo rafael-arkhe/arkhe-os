@@ -467,6 +467,45 @@ def validate_arkhe_qgen_genomics_pipeline_contract(repo_root: Path) -> None:
     )
 
     try:
+        subtrack_rows = _extract_marked_table_rows(content, "QG1-SRQ001-SUBTRACKS")
+    except ValueError as exc:
+        errors.append(str(exc))
+    else:
+        subtrack_map = {_strip_ticks(row[0]): row for row in subtrack_rows if len(row) >= 5}
+        expected_subtracks = ("QGEN-SRQ-001A", "QGEN-SRQ-001B")
+        if tuple(subtrack_map.keys()) != expected_subtracks:
+            errors.append(
+                f"sub-trilhas QG-1 devem cobrir {expected_subtracks}, "
+                f"encontrado: {tuple(subtrack_map.keys())}"
+            )
+        else:
+            row_a = subtrack_map["QGEN-SRQ-001A"]
+            if "GRCh38" not in row_a[1] or "GIAB v4.2.1" not in row_a[2]:
+                errors.append("QGEN-SRQ-001A em QG-1 deve fixar GRCh38 + GIAB v4.2.1")
+            if "T2T-HG002" in row_a[1] or "v5.0q" in row_a[2]:
+                errors.append("mistura proibida de coordenadas/truth set em QGEN-SRQ-001A (QG-1)")
+            if "Dataset Lock v0.1" not in row_a[3]:
+                errors.append("QGEN-SRQ-001A em QG-1 deve referenciar Dataset Lock v0.1")
+
+            row_b = subtrack_map["QGEN-SRQ-001B"]
+            if "T2T-HG002 v1.1" not in row_b[1] or "GIAB v5.0q" not in row_b[2]:
+                errors.append("QGEN-SRQ-001B em QG-1 deve fixar T2T-HG002 v1.1 + GIAB v5.0q")
+            if "GRCh38" in row_b[1] or "v4.2.1" in row_b[2]:
+                errors.append("mistura proibida de coordenadas/truth set em QGEN-SRQ-001B (QG-1)")
+            if "Fase 2+" not in row_b[3]:
+                errors.append("QGEN-SRQ-001B em QG-1 deve declarar diferimento para Fase 2+")
+
+            for sub_id, row in subtrack_map.items():
+                if (
+                    "mistura de coordenadas" not in row[4].lower()
+                    or "FAIL_REFERENCE_ASSEMBLY_MISMATCH" not in row[4]
+                ):
+                    errors.append(
+                        f"{sub_id} em QG-1 deve exigir bloqueio explícito de mistura de coordenadas "
+                        "(FAIL_REFERENCE_ASSEMBLY_MISMATCH)"
+                    )
+
+    try:
         crit_rows = _extract_marked_table_rows(content, "QG1-VERIFICATION-CRITERIA")
     except ValueError as exc:
         errors.append(str(exc))
@@ -1510,3 +1549,20 @@ def test_qg3_manifest_negative_mutations_fail_closed(
     mutator(mutated)
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_qg3_manifest(mutated)
+
+
+def test_qg1_srq001_subtracks_isolation_fail_closed(tmp_path: Path) -> None:
+    """Remoção ou mistura de coordenadas entre SRQ-001A e SRQ-001B em QG-1 falha fechado."""
+    gen_dst, _ = _clone_contracts_to_tmp(tmp_path)
+    original = gen_dst.read_text(encoding="utf-8")
+
+    for target, replacement in (
+        ("<!-- BEGIN: QG1-SRQ001-SUBTRACKS -->", ""),
+        ("| `QGEN-SRQ-001A` |", "| `QGEN-SRQ-001X` |"),
+        ("| `QGEN-SRQ-001B` |", "| `QGEN-SRQ-001Y` |"),
+        ("`GIAB v4.2.1` (`GIAB_V4.2.1`, `LEGACY_COMPATIBILITY_TRACK`)", "`GIAB v5.0q`"),
+        ("FAIL_REFERENCE_ASSEMBLY_MISMATCH", "ALLOW_MIXED_COORDS"),
+    ):
+        gen_dst.write_text(original.replace(target, replacement), encoding="utf-8")
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_arkhe_qgen_genomics_pipeline_contract(tmp_path)

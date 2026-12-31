@@ -341,7 +341,11 @@ impl CanonicalMcpToolCatalog {
                             "type": "string",
                             "description": "Identificador opcional do manifesto de adaptador UCF validado sob P9 (AOS-JSON-C14N-1)."
                         },
-                        "telemetry": {"type": "object"}
+                        "telemetry": {"type": "object"},
+                        "agi_protocol_envelope": {
+                            "type": "object",
+                            "description": "Envelope canônico AgiProtocolDispatchEnvelope (P8 AosIdentityBindingRecord VERIFIED_IN_SCOPE + P7-HLC AosCausalityRecord + P6 AosIntentRecord com generation fencing, preservando FREEZE = NOT_AUTHORIZED)."
+                        }
                     }
                 }),
                 annotations: ToolAnnotations::mutating_open_world(),
@@ -351,6 +355,9 @@ impl CanonicalMcpToolCatalog {
                     "ARKHE_ARTIFACT_POLICY_VIOLATION".to_string(),
                     "ARKHE_TAU_EPISTEMIC_VIOLATION".to_string(),
                     "ARKHE_P9_CONTRACT_VIOLATION".to_string(),
+                    "UNVERIFIED_IDENTITY_SCOPE".to_string(),
+                    "CAUSAL_FRONTIER_BROKEN".to_string(),
+                    "INTENT_FENCE_STALE".to_string(),
                 ],
                 available_in_sync_rpc: false,
             },

@@ -233,14 +233,14 @@ def test_cli_verifier_self_test_and_ci_wiring(tmp_path: Path) -> None:
         f"{assert_lines}; verificadores executados sob `python3 -O` devem falhar fechado sem `assert`."
     )
 
-    # 2. Execução positiva offline com `--check-locks --self-test --json` sob `-O`
+    # 2. Execução positiva offline com `--self-test --check-locks --json` sob `-O`
     proc = subprocess.run(
         [
             sys.executable,
             "-O",
             str(ARKHE_LINUX_CLI_VERIFIER),
-            "--check-locks",
             "--self-test",
+            "--check-locks",
             "--json",
         ],
         cwd=REPO_ROOT,
@@ -253,18 +253,11 @@ def test_cli_verifier_self_test_and_ci_wiring(tmp_path: Path) -> None:
         f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
     )
     report = json.loads(proc.stdout)
-    assert report["passed"] is True
     assert report["status"] == "PASS"
-    assert report["violations"] == []
-    expected_checks = {
-        "f0_locks": "PASS",
-        "boot_rim_locks": "PASS",
-        "dns_schemas_and_locks": "PASS",
-        "self_test_tpm2_boot_rim": "PASS",
-        "self_test_f0_negative": "PASS",
-        "self_test_dns_schemas": "PASS",
-    }
-    assert report["checks"] == expected_checks
+    checks = {item["check"]: item for item in report["results"]}
+    assert checks["self_test"]["status"] == "PASS"
+    assert checks["locks"]["status"] == "PASS"
+    assert checks["locks"]["contracts_checked"] == 10
 
     # 3. Caminhos negativos fail-closed via subprocesso sob `-O`
     no_mode = subprocess.run(
@@ -275,7 +268,7 @@ def test_cli_verifier_self_test_and_ci_wiring(tmp_path: Path) -> None:
         check=False,
     )
     assert no_mode.returncode != 0, "FAIL_CLOSED: CLI sem modo explícito não pode retornar 0."
-    assert json.loads(no_mode.stdout)["passed"] is False
+    assert json.loads(no_mode.stdout)["status"] == "FAIL"
 
     missing_repo = subprocess.run(
         [
@@ -296,8 +289,8 @@ def test_cli_verifier_self_test_and_ci_wiring(tmp_path: Path) -> None:
         "FAIL_CLOSED: `--check-locks` em diretório vazio deveria falhar fechado."
     )
     missing_report = json.loads(missing_repo.stdout)
-    assert missing_report["passed"] is False
-    assert missing_report["violations"]
+    assert missing_report["status"] == "FAIL"
+    assert "FAIL_CLOSED" in missing_report["error"]
 
     bad_manifest_path = tmp_path / "invalid_dns_manifest.json"
     bad_manifest_path.write_text(
@@ -309,7 +302,7 @@ def test_cli_verifier_self_test_and_ci_wiring(tmp_path: Path) -> None:
             sys.executable,
             "-O",
             str(ARKHE_LINUX_CLI_VERIFIER),
-            "--dns-manifest",
+            "--verify-dns-manifest",
             str(bad_manifest_path),
             "--json",
         ],
@@ -319,9 +312,9 @@ def test_cli_verifier_self_test_and_ci_wiring(tmp_path: Path) -> None:
         check=False,
     )
     assert bad_manifest.returncode != 0, (
-        "FAIL_CLOSED: `--dns-manifest` inválido deveria falhar fechado."
+        "FAIL_CLOSED: `--verify-dns-manifest` inválido deveria falhar fechado."
     )
-    assert json.loads(bad_manifest.stdout)["passed"] is False
+    assert json.loads(bad_manifest.stdout)["status"] == "FAIL"
 
     # 4. Fiação obrigatória em `.github/workflows/contracts-guard.yml`
     workflow_text = CONTRACTS_GUARD_WORKFLOW.read_text(encoding="utf-8")
@@ -332,9 +325,7 @@ def test_cli_verifier_self_test_and_ci_wiring(tmp_path: Path) -> None:
             f"`{ARKHE_LINUX_CLI_VERIFIER_REL_PATH}`."
         )
 
-    expected_cmd = (
-        f"python3 -O {ARKHE_LINUX_CLI_VERIFIER_REL_PATH} --check-locks --self-test --json"
-    )
+    expected_cmd = f"python3 -O {ARKHE_LINUX_CLI_VERIFIER_REL_PATH} --self-test --check-locks"
     assert expected_cmd in workflow_text, (
         "FAIL_CLOSED: passo do verificador CLI ARKHE-LINUX ausente em "
         f"contracts-guard.yml (esperado `{expected_cmd}`)."

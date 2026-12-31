@@ -1,17 +1,19 @@
 """Suíte consumidora fail-closed para ARKHE-BIOMEDICAL-CANONICALIZATION-v0.1.
 
-Valida o contrato normativo em `docs/contracts/ARKHE-BIOMEDICAL-CANONICALIZATION-v0.1.json`:
+Valida o contrato normativo consolidado em
+`docs/contracts/ARKHE-BIOMEDICAL-CANONICALIZATION-v0.1.json`:
 1. Paridade estrita com `docs/contracts/AOS-JSON-C14N-1-PROFILE.json` (linhas 90-113,
    `NON_NEGATIVE_SAFE_INTEGER_ONLY`, `forbid_floats=true`, Unicode 18.0.0 NFC fail-closed);
 2. Reconciliação determinística de ratios e métricas biomédicas sem ponto flutuante
-   (`SCALED_UINT_PPM`, `SCALED_UINT_PPB`, `RATIONAL_UINT_PAIR`, `SIGNED_DECIMAL_SCALED_UINT`);
-3. Catálogo fechado dos 6 separadores de domínio biomédicos e cálculo determinístico de
-   `cou_digest` (`SHA-256`);
-4. Reprodução bit-a-bit dos vetores `BIO-C14N-V01`..`BIO-C14N-V06` e rejeição fail-closed de
-   entradas inválidas;
-5. Honestidade epistêmica quanto ao adiamento explícito de `BIOMEDICAL_SIGNATURE_ENVELOPE`
-   (Ed25519 + `LENGTH_PREFIX`) para `ARKHE-BIOMEDICAL-CRYPTOGRAPHIC-VECTORS-v0.1` e status
-   pendente do Gate `G01–G10`.
+   (`SCALED_UINT_PPM`, `SCALED_UINT_PPB`, `SCALED_UINT_BPS`, `RATIONAL_UINT_PAIR`,
+   `SIGNED_DECIMAL_SCALED_UINT`, `CANONICAL_DECIMAL_STRING`);
+3. Catálogo único e fechado dos 6 separadores de domínio canônicos (`ARKHE:BIOMEDICAL:*:V1`),
+   invariantes únicos `BIO-C14N-I01..I06` e ausência de chaves legadas duplicadas;
+4. Separação formal dos 4 estados independentes de verificação de integridade de digest `F05`
+   (`DIGEST_FORMAT_VALID`, `DIGEST_MATCH`, `DIGEST_MISMATCH`, `DIGEST_NOT_VERIFIED`);
+5. Reprodução bit-a-bit dos vetores `BIO-V01`..`BIO-V03`, rejeição fail-closed de
+   `BIO-NEG-01`..`BIO-NEG-15`, `BIOMEDICAL_SIGNATURE_ENVELOPE` (PureEdDSA Ed25519 +
+   `LENGTH_PREFIX UINT32_BE`) e travas epistêmicas (`SPECIFIED_DRAFT` / `NOT_AUTHORIZED`).
 
 Nota de segurança: nenhuma instrução `assert` é utilizada nas funções verificadoras, garantindo
 execução fail-closed inclusive sob `python3 -O`.
@@ -21,6 +23,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import hmac
 import json
 import math
 import re
@@ -40,7 +43,6 @@ PPM_MAX = 1_000_000
 PPB_MAX = 1_000_000_000
 MAX_SIGNED_SCALE_POWER10 = 12
 SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
-DOMAIN_ASCII_RE = re.compile(r"^ARKHE/BIOMEDICAL/[A-Z0-9-]+/v1$")
 
 HANGUL_S_BASE = 0xAC00
 HANGUL_L_BASE = 0x1100
@@ -52,17 +54,22 @@ HANGUL_T_COUNT = 28
 HANGUL_N_COUNT = HANGUL_V_COUNT * HANGUL_T_COUNT
 HANGUL_S_COUNT = HANGUL_L_COUNT * HANGUL_N_COUNT
 
-EXPECTED_DOMAIN_KEYS = (
-    "COU_DIGEST",
-    "OBSERVATION_RECORD",
-    "COHORT_AGGREGATE",
-    "SPECIMEN_PROVENANCE",
-    "CLINICAL_DECISION_INPUT",
-    "DEIDENTIFICATION_RECEIPT",
+LEGACY_SPLIT_BRAIN_KEYS = (
+    "domain_separators",
+    "cou_digest_spec",
+    "reference_vectors",
+    "s3_invariants",
+)
+F05_DIGEST_STATES = (
+    "DIGEST_FORMAT_VALID",
+    "DIGEST_MATCH",
+    "DIGEST_MISMATCH",
+    "DIGEST_NOT_VERIFIED",
 )
 FORBIDDEN_ENVELOPE_FIELDS = (
     "cou_digest",
     "signature",
+    "signature_refs",
     "signature_envelope",
     "biomedical_signature_envelope",
     "integrity",
@@ -494,24 +501,6 @@ def canonicalize_biomedical_json(
     return canon_bytes, jcs_sha256
 
 
-def compute_domain_digest(
-    raw_bytes: bytes,
-    domain_separator_ascii: str,
-    *,
-    repo_root: Path = REPO_ROOT,
-) -> tuple[bytes, str, str]:
-    """Calcula SHA-256(ASCII(domain_separator) || 0x00 || JCS_UTF8(payload))."""
-    if not DOMAIN_ASCII_RE.match(domain_separator_ascii):
-        raise BioC14nRejectionError(
-            "REJECTED_INVALID_DOMAIN_SEPARATOR",
-            f"separador de domínio inválido: {domain_separator_ascii!r}",
-        )
-    canon_bytes, jcs_sha256 = canonicalize_biomedical_json(raw_bytes, repo_root=repo_root)
-    preimage = domain_separator_ascii.encode("ascii") + b"\x00" + canon_bytes
-    domain_digest = hashlib.sha256(preimage).hexdigest()
-    return canon_bytes, jcs_sha256, domain_digest
-
-
 def validate_scaled_uint_ppm(value: Any) -> int:
     """Valida ratio biomédico em partes por milhão [0 .. 1_000_000]."""
     if isinstance(value, bool) or not isinstance(value, int):
@@ -644,42 +633,6 @@ def test_contract_numeric_domain_parity_with_aos_json_c14n_1_profile() -> None:
     )
 
 
-def test_six_domain_separators_are_closed_unique_and_byte_exact() -> None:
-    """Valida exatamente 6 separadores de domínio biomédicos com hex e comprimento exatos."""
-    contract = load_contract()
-    dom_block = contract["domain_separators"]
-    entries = dom_block["entries"]
-
-    assert dom_block["count"] == 6
-    assert len(entries) == 6
-    assert tuple(e["key"] for e in entries) == EXPECTED_DOMAIN_KEYS
-
-    seen_ids: set[str] = set()
-    seen_ascii: set[str] = set()
-    seen_raw: list[bytes] = []
-    for entry in entries:
-        dom_id = entry["id"]
-        ascii_str = entry["ascii"]
-        assert dom_id not in seen_ids
-        assert ascii_str not in seen_ascii
-        assert DOMAIN_ASCII_RE.match(ascii_str), f"domínio fora do padrão: {ascii_str}"
-        assert "\x00" not in ascii_str
-
-        raw = ascii_str.encode("ascii") + b"\x00"
-        assert entry["null_terminated_hex"] == raw.hex()
-        assert entry["byte_length_with_null"] == len(raw)
-
-        seen_ids.add(dom_id)
-        seen_ascii.add(ascii_str)
-        seen_raw.append(raw)
-
-    # Nenhum separador null-terminated pode ser prefixo de outro
-    for i, raw_a in enumerate(seen_raw):
-        for j, raw_b in enumerate(seen_raw):
-            if i != j:
-                assert not raw_b.startswith(raw_a)
-
-
 def test_signature_envelope_and_epistemic_locks_honesty() -> None:
     """Garante travas epistêmicas (SPECIFIED_DRAFT / NOT_AUTHORIZED) e BIOMEDICAL_SIGNATURE_ENVELOPE."""
     contract = load_contract()
@@ -723,55 +676,6 @@ def test_signature_envelope_and_epistemic_locks_honesty() -> None:
         contract["biomedical_signature_envelope"]["envelope_schema"]["additionalProperties"]
         is False
     )
-
-
-# ---------------------------------------------------------------------------
-# Testes de vetores de referência JCS + SHA-256 + cou_digest
-# ---------------------------------------------------------------------------
-
-
-def test_reference_vectors_bit_exact_jcs_and_cou_digest() -> None:
-    """Reproduz bit-a-bit BIO-C14N-V01..BIO-C14N-V06 e verifica idempotência."""
-    contract = load_contract()
-    cou_domain = contract["cou_digest_spec"]["domain_separator_ascii"]
-    vectors = contract["reference_vectors"]
-
-    assert len(vectors) == 6
-    for vec_id, vec in vectors.items():
-        raw_input = vec["input_json"].encode("utf-8")
-        canon_bytes, jcs_sha256, cou_digest = compute_domain_digest(raw_input, cou_domain)
-
-        assert canon_bytes.decode("utf-8") == vec["canonical_utf8"], vec_id
-        assert canon_bytes.hex() == vec["canonical_hex"], vec_id
-        assert jcs_sha256 == vec["jcs_sha256"], vec_id
-        assert cou_digest == vec["cou_digest"], vec_id
-        assert SHA256_HEX_RE.match(cou_digest)
-        # Separação de domínio obrigatória: cou_digest nunca coincide com SHA-256 bruto do JCS
-        assert cou_digest != jcs_sha256, vec_id
-
-        # Idempotência de re-canonicalização
-        recanon_bytes, rejcs_sha256, recou_digest = compute_domain_digest(canon_bytes, cou_domain)
-        assert recanon_bytes == canon_bytes
-        assert rejcs_sha256 == jcs_sha256
-        assert recou_digest == cou_digest
-
-
-def test_v06_cross_domain_separation_across_all_six_domains() -> None:
-    """O mesmo payload canônico sob os 6 separadores produz 6 digests SHA-256 distintos."""
-    contract = load_contract()
-    v06 = contract["reference_vectors"]["BIO-C14N-V06"]
-    raw_input = v06["input_json"].encode("utf-8")
-    expected_map = v06["domain_digests"]
-
-    produced: dict[str, str] = {}
-    for entry in contract["domain_separators"]["entries"]:
-        key = entry["key"]
-        _, jcs_sha256, dom_digest = compute_domain_digest(raw_input, entry["ascii"])
-        assert dom_digest == expected_map[key]
-        assert dom_digest != jcs_sha256
-        produced[key] = dom_digest
-
-    assert len(set(produced.values())) == 6
 
 
 def test_utf16_code_unit_key_ordering_rfc8785() -> None:
@@ -820,15 +724,6 @@ def test_fail_closed_rejections_for_forbidden_inputs(raw_json: str, expected_cod
     with pytest.raises(BioC14nRejectionError) as exc_info:
         canonicalize_biomedical_json(raw_json.encode("utf-8"))
     assert exc_info.value.code == expected_code
-
-
-def test_v04_negative_non_nfc_probe_rejected_without_auto_normalization() -> None:
-    """Sonda negativa de BIO-C14N-V04 (texto clínico em NFD) falha fechado com REJECTED_NON_NFC_STRING."""
-    contract = load_contract()
-    v04 = contract["reference_vectors"]["BIO-C14N-V04"]
-    with pytest.raises(BioC14nRejectionError) as exc_info:
-        canonicalize_biomedical_json(v04["invalid_non_nfc_input_escaped"].encode("utf-8"))
-    assert exc_info.value.code == v04["expected_invalid_error"]
 
 
 def test_utf8_bom_and_invalid_utf8_rejected() -> None:
@@ -1194,9 +1089,64 @@ def test_positive_vectors_jcs_cou_digest_length_prefix_and_ed25519() -> None:
         )
 
 
+def evaluate_f05_digest_verification_state(
+    declared_digest: Any,
+    *,
+    raw_cou_bytes: bytes | None = None,
+    verify_cryptographic_hash: bool = False,
+) -> dict[str, Any]:
+    """Avalia fail-closed os 4 estados independentes F05 de verificação de `cou_digest`.
+
+    Regra normativa F05:
+    - Formato regex válido (`^[0-9a-f]{64}$`) produz apenas `DIGEST_FORMAT_VALID`.
+    - Sem recálculo criptográfico JCS + SHA-256, o estado de verificação permanece
+      estritamente `DIGEST_NOT_VERIFIED` e NUNCA `DIGEST_MATCH`.
+    - Com recálculo criptográfico executado sobre `raw_cou_bytes`, emite `DIGEST_MATCH`
+      (único estado que autoriza aprovação de integridade) ou `DIGEST_MISMATCH`.
+    """
+    if not isinstance(declared_digest, str) or not SHA256_HEX_RE.match(declared_digest):
+        raise BioC14nRejectionError(
+            "REJECTED_INVALID_DIGEST_FORMAT",
+            f"cou_digest fora do formato lowercase hex-64: {declared_digest!r}",
+        )
+
+    format_state = "DIGEST_FORMAT_VALID"
+    if not verify_cryptographic_hash or raw_cou_bytes is None:
+        return {
+            "format_state": format_state,
+            "verification_state": "DIGEST_NOT_VERIFIED",
+            "integrity_pass_authorized": False,
+        }
+
+    _, recomputed_digest = compute_s3_cou_digest(raw_cou_bytes, strip_excluded_fields=True)
+    if hmac.compare_digest(recomputed_digest, declared_digest):
+        return {
+            "format_state": format_state,
+            "verification_state": "DIGEST_MATCH",
+            "integrity_pass_authorized": True,
+        }
+    return {
+        "format_state": format_state,
+        "verification_state": "DIGEST_MISMATCH",
+        "integrity_pass_authorized": False,
+    }
+
+
 def test_six_digest_domain_separation_and_bio_v03() -> None:
-    """Garante separação criptográfica estrita entre os 6 digests S3 biomédicos (BIO-V03)."""
+    """Garante especificação única sem split-brain, invariantes únicos e 6 digests S3 (BIO-V03)."""
+    contract_raw = (REPO_ROOT / CONTRACT_REL_PATH).read_text(encoding="utf-8")
     contract = load_contract()
+
+    # Eliminação de split-brain: nenhuma chave legada duplicada ou prefixo com barra '/'
+    for legacy_key in LEGACY_SPLIT_BRAIN_KEYS:
+        assert legacy_key not in contract, f"chave legada duplicada presente: {legacy_key}"
+    assert "ARKHE/BIOMEDICAL/" not in contract_raw
+    assert "OBSERVATION_RECORD" not in contract_raw
+
+    # Conjunto único de invariantes BIO-C14N-I01..I06
+    invariants = contract["invariants"]
+    assert [item["id"] for item in invariants] == [f"BIO-C14N-I0{i}" for i in range(1, 7)]
+
     sep = contract["digest_domain_separation"]
     domains = sep["domains"]
 
@@ -1205,9 +1155,18 @@ def test_six_digest_domain_separation_and_bio_v03() -> None:
 
     prefixes = [domains[name]["domain_separator_ascii"] for name in EXPECTED_S3_DIGEST_DOMAINS]
     assert len(set(prefixes)) == 6
+    null_terminated: list[bytes] = []
     for name, expected_prefix in EXPECTED_S3_DIGEST_DOMAINS.items():
         assert domains[name]["domain_separator_ascii"] == expected_prefix
         assert domains[name]["domain_separator_hex"] == expected_prefix.encode("ascii").hex()
+        assert "\x00" not in expected_prefix
+        null_terminated.append(expected_prefix.encode("ascii") + b"\x00")
+
+    # Nenhum separador null-terminated pode ser prefixo de outro
+    for idx_a, raw_a in enumerate(null_terminated):
+        for idx_b, raw_b in enumerate(null_terminated):
+            if idx_a != idx_b:
+                assert not raw_b.startswith(raw_a)
 
     v03 = contract["test_vectors"]["positive_vectors"]["BIO-V03"]
     payload_bytes = v03["canonical_payload_utf8"].encode("utf-8")
@@ -1220,6 +1179,102 @@ def test_six_digest_domain_separation_and_bio_v03() -> None:
         computed[name] = digest_hex
 
     assert len(set(computed.values())) == 6
+
+
+def test_f05_four_independent_digest_verification_states() -> None:
+    """Valida formalização F05 e independência dos 4 estados de digest (fail-closed)."""
+    contract = load_contract()
+    f05 = contract["digest_verification_states"]
+    states = f05["states"]
+
+    assert f05["requirement_ref"] == "F05"
+    assert f05["independent_states_count"] == 4
+    assert f05["format_implies_match"] is False
+    assert f05["match_requires_jcs_sha256_recalculation"] is True
+    assert set(states.keys()) == set(F05_DIGEST_STATES)
+    assert f05["regex_valid_without_recalculation_allowed_states"] == [
+        "DIGEST_FORMAT_VALID",
+        "DIGEST_NOT_VERIFIED",
+    ]
+    assert f05["states_authorizing_integrity_pass"] == ["DIGEST_MATCH"]
+    assert set(f05["fail_closed_states_blocking_integrity_pass"]) == {
+        "DIGEST_FORMAT_VALID",
+        "DIGEST_MISMATCH",
+        "DIGEST_NOT_VERIFIED",
+    }
+
+    assert states["DIGEST_FORMAT_VALID"]["proves_format_only"] is True
+    assert states["DIGEST_FORMAT_VALID"]["proves_cryptographic_integrity"] is False
+    assert states["DIGEST_FORMAT_VALID"]["authorizes_integrity_pass"] is False
+
+    assert states["DIGEST_MATCH"]["proves_cryptographic_integrity"] is True
+    assert states["DIGEST_MATCH"]["requires_jcs_sha256_recalculation"] is True
+    assert states["DIGEST_MATCH"]["authorizes_integrity_pass"] is True
+
+    assert states["DIGEST_MISMATCH"]["proves_cryptographic_integrity"] is False
+    assert states["DIGEST_MISMATCH"]["requires_jcs_sha256_recalculation"] is True
+    assert states["DIGEST_MISMATCH"]["authorizes_integrity_pass"] is False
+    assert states["DIGEST_MISMATCH"]["rejection_code"] == "REJECTED_DIGEST_MISMATCH"
+
+    assert states["DIGEST_NOT_VERIFIED"]["proves_cryptographic_integrity"] is False
+    assert states["DIGEST_NOT_VERIFIED"]["requires_jcs_sha256_recalculation"] is False
+    assert states["DIGEST_NOT_VERIFIED"]["authorizes_integrity_pass"] is False
+
+    v01 = contract["test_vectors"]["positive_vectors"]["BIO-V01"]
+    raw_v01 = v01["full_cou_input_json"].encode("utf-8")
+    valid_digest = v01["cou_digest_sha256"]
+
+    # 1) Regex válido sem recálculo JCS+SHA-256 -> apenas DIGEST_FORMAT_VALID / DIGEST_NOT_VERIFIED
+    for candidate_digest in ("a" * 64, valid_digest):
+        res_no_payload = evaluate_f05_digest_verification_state(candidate_digest)
+        assert res_no_payload["format_state"] == "DIGEST_FORMAT_VALID"
+        assert res_no_payload["verification_state"] == "DIGEST_NOT_VERIFIED"
+        assert res_no_payload["verification_state"] != "DIGEST_MATCH"
+        assert res_no_payload["integrity_pass_authorized"] is False
+
+        res_flag_off = evaluate_f05_digest_verification_state(
+            candidate_digest, raw_cou_bytes=raw_v01, verify_cryptographic_hash=False
+        )
+        assert res_flag_off["format_state"] == "DIGEST_FORMAT_VALID"
+        assert res_flag_off["verification_state"] == "DIGEST_NOT_VERIFIED"
+        assert res_flag_off["verification_state"] != "DIGEST_MATCH"
+        assert res_flag_off["integrity_pass_authorized"] is False
+
+    # 2) Recálculo JCS+SHA-256 correspondente -> DIGEST_MATCH (único autorizado)
+    res_match = evaluate_f05_digest_verification_state(
+        valid_digest, raw_cou_bytes=raw_v01, verify_cryptographic_hash=True
+    )
+    assert res_match["format_state"] == "DIGEST_FORMAT_VALID"
+    assert res_match["verification_state"] == "DIGEST_MATCH"
+    assert res_match["integrity_pass_authorized"] is True
+
+    # 3) Formato válido mas digest divergente após recálculo -> DIGEST_MISMATCH (fail-closed)
+    tampered_digest = valid_digest[:-1] + ("0" if valid_digest[-1] != "0" else "1")
+    res_mismatch_digest = evaluate_f05_digest_verification_state(
+        tampered_digest, raw_cou_bytes=raw_v01, verify_cryptographic_hash=True
+    )
+    assert res_mismatch_digest["format_state"] == "DIGEST_FORMAT_VALID"
+    assert res_mismatch_digest["verification_state"] == "DIGEST_MISMATCH"
+    assert res_mismatch_digest["integrity_pass_authorized"] is False
+
+    # 4) Payload adulterado contra digest original -> DIGEST_MISMATCH (fail-closed)
+    mutated_obj = json.loads(v01["full_cou_input_json"])
+    mutated_obj["sample_count"] = mutated_obj["sample_count"] + 1
+    mutated_raw = json.dumps(mutated_obj, ensure_ascii=False).encode("utf-8")
+    res_mismatch_payload = evaluate_f05_digest_verification_state(
+        valid_digest, raw_cou_bytes=mutated_raw, verify_cryptographic_hash=True
+    )
+    assert res_mismatch_payload["format_state"] == "DIGEST_FORMAT_VALID"
+    assert res_mismatch_payload["verification_state"] == "DIGEST_MISMATCH"
+    assert res_mismatch_payload["integrity_pass_authorized"] is False
+
+    # 5) Formato inválido -> rejeição fail-closed (nunca DIGEST_FORMAT_VALID nem DIGEST_MATCH)
+    for invalid_digest in (valid_digest.upper(), "a" * 63, "g" * 64, "", None, 12345):
+        with pytest.raises(BioC14nRejectionError) as exc_info:
+            evaluate_f05_digest_verification_state(
+                invalid_digest, raw_cou_bytes=raw_v01, verify_cryptographic_hash=True
+            )
+        assert exc_info.value.code == "REJECTED_INVALID_DIGEST_FORMAT"
 
 
 def test_negative_vectors_lexical_numeric_nfc_and_excluded_fields() -> None:

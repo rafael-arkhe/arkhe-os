@@ -7,7 +7,8 @@
 > - **Sistema:** `ARKHE-LINUX`
 > - **Domínio:** `Boot Integrity, Verified Boot, Measured Boot and Recovery`
 > - **Matriz Estruturada Associada:** `docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json`
-> - **Manifesto de Integridade de Referência (RIM) Associado:** `docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md` (`ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1`)
+> - **Manifesto de Integridade de Referência (RIM) Associado:** `docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md` (`ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1`) e `docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json`
+> - **Perfil de PCR Associado (`SPECIFIED_DRAFT`):** `docs/contracts/ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md` (`ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1`, mantendo `TPM_PROFILE=NOT_FROZEN` e `FREEZE=NOT_AUTHORIZED`)
 > - **Versão:** `v0.1.0 · Normative Draft`
 > - **Repositório Canônico:** `rafael-arkhe/arkhe-os`
 > - **Substrato Oficial (`§2.4`):** `ARKHE-OS / LINUX-KERNEL-SUBSTRATE` (`seL4` permanece apenas referência de pesquisa futura em `AOS-MICROKERNEL`, fora do escopo `v0.1`)
@@ -496,8 +497,8 @@ Toda avaliação, auditoria ou veredito de integridade de boot do `ARKHE-LINUX` 
 | # | Bloqueio | Descrição Objetiva da Condição Bloqueante | Trava Associada | Status |
 | --- | --- | --- | --- | --- |
 | 1 | `AL-BOOT-B01` | Aprovação formal deste contrato normativo (`AL-BOOT-I01..AL-BOOT-I12`) e da separação `Boot verification ≠ Measured boot ≠ Remote attestation`. | `CONTRACT=SPECIFIED_DRAFT` | `BLOCKED` |
-| 2 | `AL-BOOT-B02` | Especificação e revisão do próximo documento recomendado (`ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1`) definindo o manifesto de integridade de referência. | `IMPLEMENTATION=NOT_AUTHORIZED` | `BLOCKED` |
-| 3 | `AL-BOOT-B03` | Especificação, revisão de segurança e congelamento formal de `ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1` em banco `SHA-256`. | `PCR_PROFILE=NOT_SPECIFIED` / `TPM_PROFILE=NOT_FROZEN` | `BLOCKED` |
+| 2 | `AL-BOOT-B02` | Especificação e revisão do manifesto de integridade de referência (`docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md` e `docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json`, publicados em rascunho normativo; aguarda revisão de segurança e congelamento). | `RIM_SCHEMA=SPECIFIED_DRAFT` / `IMPLEMENTATION=NOT_AUTHORIZED` | `SPECIFIED_DRAFT` |
+| 3 | `AL-BOOT-B03` | Especificação, revisão de segurança e congelamento formal de `ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1` (`docs/contracts/ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md` em rascunho normativo `PCR_PROFILE=SPECIFIED_DRAFT`) em banco `SHA-256`. | `PCR_PROFILE=NOT_SPECIFIED` / `TPM_PROFILE=NOT_FROZEN` | `BLOCKED` |
 | 4 | `AL-BOOT-B04` | Definição de cerimônia de chaves, política HSM/offline e revogação para a hierarquia de 5 chaves (`ARKHE-ROOT-RELEASE-KEY` .. `ARKHE-ATTESTATION-AK`). | `KEY_HIERARCHY=SPECIFIED_DRAFT` | `BLOCKED` |
 | 5 | `AL-BOOT-B05` | Compilação reproduzível, auditoria de assinatura e homologação da combinação `shim + segundo estágio` preservando chaves OEM e certificados Microsoft. | `BOOT_CHAIN=NOT_IMPLEMENTED` / `HOMOLOGATION=NOT_ESTABLISHED` | `BLOCKED` |
 | 6 | `AL-BOOT-B06` | Fechamento do perfil técnico completo da UKI (`Signed Unified Kernel Image`) unificando kernel, `initramfs`, `cmdline` e metadados. | `UKI_PROFILE=PROPOSED` | `BLOCKED` |

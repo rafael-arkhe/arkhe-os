@@ -66,6 +66,10 @@ EXPECTED_PHASE0_LOCKS: dict[str, str] = {
     "field_deployment": "NOT_AUTHORIZED",
     "tests": "NOT_RUN",
     "freeze": "NOT_AUTHORIZED",
+    "partner_integration": "NOT_AUTHORIZED",
+    "calibration_evidence": "NOT_VERIFIED",
+    "digital_twin_handshake": "NOT_AUTHORIZED",
+    "industrial_validation": "NOT_ESTABLISHED",
 }
 
 EXPECTED_FRONTMATTER_KEYS: frozenset[str] = frozenset(
@@ -81,8 +85,8 @@ EXPECTED_FRONTMATTER_KEYS: frozenset[str] = frozenset(
 )
 
 EXPECTED_DOMAINS: tuple[str, ...] = tuple(f"H{i:02d}" for i in range(1, 6))
-EXPECTED_INVARIANTS: tuple[str, ...] = tuple(f"HW-I{i:02d}" for i in range(1, 13))
-EXPECTED_THREATS: tuple[str, ...] = tuple(f"HW-T{i:02d}" for i in range(1, 16))
+EXPECTED_INVARIANTS: tuple[str, ...] = tuple(f"HW-I{i:02d}" for i in range(1, 21))
+EXPECTED_THREATS: tuple[str, ...] = tuple(f"HW-T{i:02d}" for i in range(1, 23))
 EXPECTED_PHASES: tuple[str, ...] = tuple(f"F{i}" for i in range(0, 7))
 EXPECTED_BLOCKERS: tuple[str, ...] = tuple(f"HW-B{i:02d}" for i in range(1, 11))
 
@@ -91,6 +95,9 @@ EXPECTED_CHILD_CONTRACTS: tuple[str, ...] = (
     "ARKHE-HARDWARE-RD-HSE-METROLOGY-CONTRACT-v0.1",
     "ARKHE-HARDWARE-RD-DOMAINS-H01-H05-CONTRACT-v0.1",
     "ARKHE-HARDWARE-RD-SUPPLY-CHAIN-CONTRACT-v0.1",
+    "ARKHE-HARDWARE-PARTNER-INTEGRATION-CONTRACT-v0.1",
+    "ARKHE-HARDWARE-CALIBRATION-EVIDENCE-CONTRACT-v0.1",
+    "ARKHE-HARDWARE-DIGITAL-TWIN-HANDSHAKE-v0.1",
 )
 EXPECTED_ALL_CONTRACTS: tuple[str, ...] = (EXPECTED_ROOT_CONTRACT, *EXPECTED_CHILD_CONTRACTS)
 
@@ -116,6 +123,10 @@ FORBIDDEN_PROMOTIONS: tuple[str, ...] = (
     "FREEZE=AUTHORIZED",
     "FREEZE_AUTHORIZED",
     "ARCHITECTURE=FROZEN",
+    "PARTNER_INTEGRATION=AUTHORIZED",
+    "CALIBRATION_EVIDENCE=VERIFIED",
+    "DIGITAL_TWIN_HANDSHAKE=AUTHORIZED",
+    "INDUSTRIAL_VALIDATION=ESTABLISHED",
 )
 
 
@@ -382,9 +393,9 @@ def validate_hardware_rd_architecture_text(content: str) -> dict[str, Any]:
         raise HardwareRdContractError(
             f"contracts_family.children divergente: {family['children']!r}"
         )
-    if family["total"] != 4 or 1 + len(family["children"]) != family["total"]:
+    if family["total"] != 7 or 1 + len(family["children"]) != family["total"]:
         raise HardwareRdContractError(
-            f"contracts_family.total deve ser 4 (1 raiz + 3 filhos), obtido={family['total']!r}"
+            f"contracts_family.total deve ser 7 (1 raiz + 6 filhos/autônomos), obtido={family['total']!r}"
         )
 
     # 4. Proibição de promoções prematuras no texto completo
@@ -472,11 +483,11 @@ def _copy_contract_to_tmp(tmp_path: Path) -> Path:
 
 def test_markdown_frontmatter_enforces_phase0_locks(tmp_path: Path) -> None:
     """Teste consumidor obrigatório: falha se deletado ou se qualquer trava de Fase 0 falhar."""
-    # 1. Contrato real em disco passa e retorna todas as 12 travas de Fase 0
+    # 1. Contrato real em disco passa e retorna todas as 16 travas de Fase 0
     frontmatter = validate_hardware_rd_architecture_contract(REPO_ROOT)
     _require(
-        frontmatter["phase0_locks"] == EXPECTED_PHASE0_LOCKS,
-        "phase0_locks do contrato em disco deve corresponder exatamente às 12 travas de Fase 0",
+        frontmatter["phase0_locks"] == EXPECTED_PHASE0_LOCKS and len(EXPECTED_PHASE0_LOCKS) == 16,
+        "phase0_locks do contrato em disco deve corresponder exatamente às 16 travas de Fase 0",
     )
 
     # 2. Deleção do contrato falha fechado com INDETERMINATE
@@ -538,10 +549,10 @@ def test_frontmatter_and_body_parity_fail_closed(tmp_path: Path) -> None:
 
     mutations: tuple[tuple[str, str], ...] = (
         ("  - H05\n", ""),
-        ("  - HW-I12\n", ""),
-        ("  - HW-T15\n", ""),
-        ("| `HW-I12` |", "| `HW-I99` |"),
-        ("| `HW-T15` |", "| `HW-T99` |"),
+        ("  - HW-I20\n", ""),
+        ("  - HW-T22\n", ""),
+        ("| `HW-I20` |", "| `HW-I99` |"),
+        ("| `HW-T22` |", "| `HW-T99` |"),
         ("| `H05` |", "| `H99` |"),
         ("| `HW-B10` |", "| `HW-B99` |"),
         (
@@ -549,6 +560,9 @@ def test_frontmatter_and_body_parity_fail_closed(tmp_path: Path) -> None:
             "| `HW-B10` | Portão de homologação final e congelamento normativo (`FREEZE`) não autorizado. | Fechar `HW-B01..HW-B09` e emitir relatório formal de homologação. | `CLOSED` |",
         ),
         ("IMPLEMENTATION=NOT_AUTHORIZED", "IMPLEMENTATION=AUTHORIZED"),
+        ("PARTNER_INTEGRATION=NOT_AUTHORIZED", "PARTNER_INTEGRATION=AUTHORIZED"),
+        ("CALIBRATION_EVIDENCE=NOT_VERIFIED", "CALIBRATION_EVIDENCE=VERIFIED"),
+        ("DIGITAL_TWIN_HANDSHAKE=NOT_AUTHORIZED", "DIGITAL_TWIN_HANDSHAKE=AUTHORIZED"),
     )
 
     for old, new in mutations:
@@ -1501,6 +1515,12 @@ EXPECTED_NORMATIVE_STATUS: dict[str, str] = {
     "PHYSICAL_TESTS": "NOT_AUTHORIZED",
     "INDUSTRIAL_VALIDATION": "NOT_ESTABLISHED",
     "FREEZE": "NOT_AUTHORIZED",
+    "PARTNER_INTEGRATION": "NOT_AUTHORIZED",
+    "CALIBRATION_EVIDENCE": "NOT_VERIFIED",
+    "DIGITAL_TWIN_HANDSHAKE": "NOT_AUTHORIZED",
+    "HSE_CLEARANCE": "NOT_ESTABLISHED",
+    "SUPPLY_CHAIN_QUALIFICATION": "NOT_ESTABLISHED",
+    "FABRICATION": "NOT_AUTHORIZED",
 }
 
 PREMATURE_PROMOTION_CASES: tuple[tuple[str, str], ...] = (
@@ -1514,6 +1534,12 @@ PREMATURE_PROMOTION_CASES: tuple[tuple[str, str], ...] = (
     ("PHYSICAL_TESTS", "AUTHORIZED"),
     ("INDUSTRIAL_VALIDATION", "ESTABLISHED"),
     ("FREEZE", "AUTHORIZED"),
+    ("PARTNER_INTEGRATION", "AUTHORIZED"),
+    ("CALIBRATION_EVIDENCE", "VERIFIED"),
+    ("DIGITAL_TWIN_HANDSHAKE", "AUTHORIZED"),
+    ("HSE_CLEARANCE", "ESTABLISHED"),
+    ("SUPPLY_CHAIN_QUALIFICATION", "ESTABLISHED"),
+    ("FABRICATION", "AUTHORIZED"),
 )
 
 EXPECTED_PLANS: tuple[str, ...] = tuple(f"P{idx}" for idx in range(1, 11))

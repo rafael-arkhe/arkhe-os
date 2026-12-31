@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1.schema.json",
-  "title": "ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1 — Contrato Raiz Normativo de Arquitetura de P&D de Hardware (Fase 0, Catálogos Estruturados e Definições Embutidas de HSE, Metrologia/Calibração, Ensaio Independente e Proveniência/PI)",
-  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12) para a arquitetura raiz de P&D de hardware do Arkhe-OS na Fase 0. Reúne em modo fail-closed tanto as travas epistêmicas obrigatórias de Fase 0, o modelo institucional híbrido, os catálogos fechados de 10 planos (P1–P10), 30 módulos (M01–M30), 12 invariantes (HW-I01..HW-I12), 15 ameaças (HW-T01..HW-T15), 10 trilhas de verificação (VT01..VT10), 7 estados de maturidade (H0–H6), 6 fases de implantação (Fase 0–Fase 5) e fronteiras de não-duplicação somente leitura sobre AOS-HW-001.schema.json e AOS-PROVENANCE-001.schema.json, quanto os $defs embutidos de segurança laboratorial (HSE — planos P2/P8), metrologia e calibração rastreável (plano P5), ensaio independente e reprodutibilidade (plano P6) e proveniência/propriedade intelectual (planos P1/P9), diferenciando explicitamente travas físicas HSE do e-stop apenas em software (hardware_stop_sink_contract.rs em arkhe-chain) e bloqueando autovalidação bem como qualquer autoridade de aprovação, certificação ou mutação pelo AACA.",
+  "title": "ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1 — Contrato Raiz Normativo Consolidado de Arquitetura de P&D de Hardware (Fase 0, 16 Travas, HW-I01..I20, HW-T01..T22 e Subcontratos Fechados de Parceiro, Calibração ISO/IEC 17025 + VIM e Digital Twin Handshake ASME V&V 40)",
+  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12) para a arquitetura raiz consolidada de P&D de hardware do Arkhe-OS na Fase 0. Reúne em modo fail-closed as 16 travas epistêmicas obrigatórias de Fase 0, o modelo institucional híbrido, os catálogos fechados de 10 planos (P1–P10), 30 módulos (M01–M30), 20 invariantes (HW-I01..HW-I20), 22 ameaças (HW-T01..HW-T22), 10 trilhas de verificação (VT01..VT10), 7 estados de maturidade (H0–H6), 6 fases de implantação (Fase 0–Fase 5), fronteiras de não-duplicação somente leitura sobre AOS-HW-001.schema.json e AOS-PROVENANCE-001.schema.json, os $defs operacionais de HSE, metrologia/calibração, ensaio independente e proveniência/PI e os 3 subcontratos normativos fechados (PARTNER_INTEGRATION_CONTRACT, CALIBRATION_EVIDENCE_CONTRACT sob ISO/IEC 17025:2017 + VIM e DIGITAL_TWIN_HANDSHAKE sob ASME V&V 40), impondo separação tripartite DATA_ACCEPTED != H4_ELIGIBILITY != MODEL_VALIDATION e bloqueando autovalidação bem como qualquer autoridade de aprovação, certificação ou mutação pelo AACA.",
   "x-arkhe-contract": {
     "contract_id": "ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1",
     "version": "0.1.0",
@@ -30,7 +30,10 @@
       "LaboratoryHseSafetySpec",
       "MetrologyCalibrationSpec",
       "IndependentTestingSpec",
-      "ProvenanceIpSpec"
+      "ProvenanceIpSpec",
+      "PARTNER_INTEGRATION_CONTRACT",
+      "CALIBRATION_EVIDENCE_CONTRACT",
+      "DIGITAL_TWIN_HANDSHAKE"
     ],
     "boundary_rule": "Governança institucional de Fase 0 mantém freeze_gate_status=NOT_AUTHORIZED e authority_eligible=false; travas físicas HSE nunca podem ser substituídas por e-stop somente em software (hardware_stop_sink_contract.rs); calibração expirada falha fechado (FAIL_CLOSED_REJECT); autovalidação é estritamente proibida em todos os planos; AACA atua exclusivamente como READ_ONLY_OBSERVER sem autoridade de aprovação, dispensa ou mutação; proveniência compõe em modo somente leitura com AOS-PROVENANCE-001.schema.json.",
     "reference_boundaries": {
@@ -108,7 +111,15 @@
       "HW-I09",
       "HW-I10",
       "HW-I11",
-      "HW-I12"
+      "HW-I12",
+      "HW-I13",
+      "HW-I14",
+      "HW-I15",
+      "HW-I16",
+      "HW-I17",
+      "HW-I18",
+      "HW-I19",
+      "HW-I20"
     ],
     "threats": [
       "HW-T01",
@@ -125,7 +136,14 @@
       "HW-T12",
       "HW-T13",
       "HW-T14",
-      "HW-T15"
+      "HW-T15",
+      "HW-T16",
+      "HW-T17",
+      "HW-T18",
+      "HW-T19",
+      "HW-T20",
+      "HW-T21",
+      "HW-T22"
     ],
     "verification_tracks": [
       "VT01",
@@ -155,7 +173,48 @@
       "Fase 3",
       "Fase 4",
       "Fase 5"
-    ]
+    ],
+    "normative_locks_count": 16,
+    "subcontract_test_matrices": {
+      "PARTNER_INTEGRATION_CONTRACT": [
+        "PI-T001",
+        "PI-T002",
+        "PI-T003",
+        "PI-T004",
+        "PI-T005",
+        "PI-T006",
+        "PI-T007",
+        "PI-T008",
+        "PI-T009",
+        "PI-T010"
+      ],
+      "CALIBRATION_EVIDENCE_CONTRACT": [
+        "CAL-T001",
+        "CAL-T002",
+        "CAL-T003",
+        "CAL-T004",
+        "CAL-T005",
+        "CAL-T006",
+        "CAL-T007",
+        "CAL-T008",
+        "CAL-T009",
+        "CAL-T010"
+      ],
+      "DIGITAL_TWIN_HANDSHAKE": [
+        "DT-T001",
+        "DT-T002",
+        "DT-T003",
+        "DT-T004",
+        "DT-T005",
+        "DT-T006",
+        "DT-T007",
+        "DT-T008",
+        "DT-T009",
+        "DT-T010",
+        "DT-T011",
+        "DT-T012"
+      ]
+    }
   },
   "type": "object",
   "additionalProperties": false,
@@ -225,7 +284,7 @@
     },
     "normative_status": {
       "$ref": "#/$defs/NormativeStatus",
-      "description": "Travas epistêmicas obrigatórias de Fase 0 sobre todas as 10 chaves normativas."
+      "description": "Travas epistêmicas obrigatórias de Fase 0 sobre todas as 16 chaves normativas."
     },
     "institutional_model": {
       "$ref": "#/$defs/InstitutionalModel",
@@ -737,9 +796,9 @@
     },
     "invariants": {
       "type": "array",
-      "description": "Catálogo fechado dos 12 invariantes normativos obrigatórios (HW-I01..HW-I12).",
-      "minItems": 12,
-      "maxItems": 12,
+      "description": "Catálogo fechado dos 20 invariantes normativos obrigatórios (HW-I01..HW-I20).",
+      "minItems": 20,
+      "maxItems": 20,
       "uniqueItems": true,
       "items": {
         "$ref": "#/$defs/InvariantEntry"
@@ -888,14 +947,110 @@
               "id"
             ]
           }
+        },
+        {
+          "contains": {
+            "properties": {
+              "id": {
+                "const": "HW-I13"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "id": {
+                "const": "HW-I14"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "id": {
+                "const": "HW-I15"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "id": {
+                "const": "HW-I16"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "id": {
+                "const": "HW-I17"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "id": {
+                "const": "HW-I18"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "id": {
+                "const": "HW-I19"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "id": {
+                "const": "HW-I20"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
         }
       ]
     },
     "threats": {
       "type": "array",
-      "description": "Catálogo fechado das 15 ameaças normativas obrigatórias (HW-T01..HW-T15).",
-      "minItems": 15,
-      "maxItems": 15,
+      "description": "Catálogo fechado das 22 ameaças normativas obrigatórias (HW-T01..HW-T22).",
+      "minItems": 22,
+      "maxItems": 22,
       "uniqueItems": true,
       "items": {
         "$ref": "#/$defs/ThreatEntry"
@@ -1074,6 +1229,90 @@
             "properties": {
               "id": {
                 "const": "HW-T15"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "id": {
+                "const": "HW-T16"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "id": {
+                "const": "HW-T17"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "id": {
+                "const": "HW-T18"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "id": {
+                "const": "HW-T19"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "id": {
+                "const": "HW-T20"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "id": {
+                "const": "HW-T21"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "id": {
+                "const": "HW-T22"
               }
             },
             "required": [
@@ -1398,6 +1637,18 @@
     "boundaries": {
       "$ref": "#/$defs/NonDuplicationBoundaries",
       "description": "Fronteiras explícitas de não-duplicação somente leitura sobre schemas canônicos do Arkhe-OS e limitação de autoridade da AACA."
+    },
+    "partner_integration_contract": {
+      "$ref": "#/$defs/PARTNER_INTEGRATION_CONTRACT",
+      "description": "Subcontrato normativo fechado de integração de parceiros externos, proibindo autovalidação unilateral e declarando a matriz planejada PI-T001..010 com TESTS=NOT_RUN."
+    },
+    "calibration_evidence_contract": {
+      "$ref": "#/$defs/CALIBRATION_EVIDENCE_CONTRACT",
+      "description": "Subcontrato normativo fechado de evidência de calibração sob ISO/IEC 17025:2017 + VIM, com classificação fail-closed CALIBRATION_COMPLETE..CALIBRATION_INVALID e matriz planejada CAL-T001..010 com TESTS=NOT_RUN."
+    },
+    "digital_twin_handshake": {
+      "$ref": "#/$defs/DIGITAL_TWIN_HANDSHAKE",
+      "description": "Subcontrato normativo fechado de Digital Twin Handshake sob ASME V&V 40, impondo cadeia de digests MODEL_PACKAGE_DIGEST -> ... -> EVIDENCE_LEDGER_EVENT, separação tripartite DATA_ACCEPTED != H4_ELIGIBILITY != MODEL_VALIDATION e matriz planejada DT-T001..012 com TESTS=NOT_RUN."
     }
   },
   "allOf": [
@@ -1449,7 +1700,10 @@
           "verification_tracks",
           "maturity_states",
           "deployment_phases",
-          "boundaries"
+          "boundaries",
+          "partner_integration_contract",
+          "calibration_evidence_contract",
+          "digital_twin_handshake"
         ]
       }
     },
@@ -2031,7 +2285,15 @@
         "HW-I09",
         "HW-I10",
         "HW-I11",
-        "HW-I12"
+        "HW-I12",
+        "HW-I13",
+        "HW-I14",
+        "HW-I15",
+        "HW-I16",
+        "HW-I17",
+        "HW-I18",
+        "HW-I19",
+        "HW-I20"
       ]
     },
     "ThreatId": {
@@ -2051,7 +2313,14 @@
         "HW-T12",
         "HW-T13",
         "HW-T14",
-        "HW-T15"
+        "HW-T15",
+        "HW-T16",
+        "HW-T17",
+        "HW-T18",
+        "HW-T19",
+        "HW-T20",
+        "HW-T21",
+        "HW-T22"
       ]
     },
     "VerificationTrackId": {
@@ -2095,7 +2364,7 @@
     "NormativeStatus": {
       "type": "object",
       "additionalProperties": false,
-      "description": "As 10 chaves epistêmicas obrigatórias travadas por const na Fase 0 para impedir promoção prematura de capacidades, instalações, testes físicos ou congelamento.",
+      "description": "As 16 chaves epistêmicas obrigatórias travadas por const na Fase 0 para impedir promoção prematura de capacidades, instalações, schemas, testes físicos, subcontratos ou congelamento.",
       "required": [
         "Estado",
         "INTERNAL_LAB_CAPABILITY",
@@ -2103,8 +2372,14 @@
         "PARTNERSHIPS",
         "FACILITIES",
         "EQUIPMENT",
+        "SCHEMAS",
         "IMPLEMENTATION",
         "PHYSICAL_TESTS",
+        "TESTS",
+        "HSE_CLEARANCE",
+        "CALIBRATION_EVIDENCE",
+        "PARTNER_INTEGRATION",
+        "DIGITAL_TWIN_HANDSHAKE",
         "INDUSTRIAL_VALIDATION",
         "FREEZE"
       ],
@@ -2139,6 +2414,11 @@
           "const": "NOT_INVENTORIED",
           "description": "Equipamentos de bancada e metrologia ainda não inventariados na Fase 0."
         },
+        "SCHEMAS": {
+          "type": "string",
+          "const": "NOT_IMPLEMENTED",
+          "description": "Implementação executável de schemas e validadores de runtime ainda não implementada na Fase 0."
+        },
         "IMPLEMENTATION": {
           "type": "string",
           "const": "NOT_AUTHORIZED",
@@ -2148,6 +2428,31 @@
           "type": "string",
           "const": "NOT_AUTHORIZED",
           "description": "Execução de testes físicos em bancada ou campo ainda não autorizada na Fase 0."
+        },
+        "TESTS": {
+          "type": "string",
+          "const": "NOT_RUN",
+          "description": "Matrizes de testes planejadas (PI-T001..010, CAL-T001..010, DT-T001..012) ainda não executadas na Fase 0."
+        },
+        "HSE_CLEARANCE": {
+          "type": "string",
+          "const": "NOT_ESTABLISHED",
+          "description": "Liberação independente de Saúde, Segurança e Meio Ambiente (HSE) ainda não estabelecida na Fase 0."
+        },
+        "CALIBRATION_EVIDENCE": {
+          "type": "string",
+          "const": "NOT_VERIFIED",
+          "description": "Evidência de calibração rastreável ISO/IEC 17025:2017 + VIM ainda não verificada na Fase 0."
+        },
+        "PARTNER_INTEGRATION": {
+          "type": "string",
+          "const": "NOT_ESTABLISHED",
+          "description": "Integração operacional de parceiros externos sob PARTNER_INTEGRATION_CONTRACT ainda não estabelecida na Fase 0."
+        },
+        "DIGITAL_TWIN_HANDSHAKE": {
+          "type": "string",
+          "const": "NOT_ESTABLISHED",
+          "description": "Handshake operacional do gêmeo digital sob ASME V&V 40 ainda não estabelecido na Fase 0."
         },
         "INDUSTRIAL_VALIDATION": {
           "type": "string",
@@ -2444,6 +2749,1090 @@
           "type": "boolean",
           "const": false,
           "description": "Proíbe atribuir papel de certificadora metrológica à AACA."
+        }
+      }
+    },
+    "PartnerIntegrationTestCase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "test_id",
+        "title",
+        "status"
+      ],
+      "properties": {
+        "test_id": {
+          "type": "string",
+          "enum": [
+            "PI-T001",
+            "PI-T002",
+            "PI-T003",
+            "PI-T004",
+            "PI-T005",
+            "PI-T006",
+            "PI-T007",
+            "PI-T008",
+            "PI-T009",
+            "PI-T010"
+          ]
+        },
+        "title": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "status": {
+          "type": "string",
+          "const": "NOT_RUN",
+          "description": "Disciplina Fase 0 (HW-I20): casos planejados permanecem estritamente em NOT_RUN."
+        }
+      }
+    },
+    "CalibrationEvidenceTestCase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "test_id",
+        "title",
+        "status"
+      ],
+      "properties": {
+        "test_id": {
+          "type": "string",
+          "enum": [
+            "CAL-T001",
+            "CAL-T002",
+            "CAL-T003",
+            "CAL-T004",
+            "CAL-T005",
+            "CAL-T006",
+            "CAL-T007",
+            "CAL-T008",
+            "CAL-T009",
+            "CAL-T010"
+          ]
+        },
+        "title": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "status": {
+          "type": "string",
+          "const": "NOT_RUN",
+          "description": "Disciplina Fase 0 (HW-I20): casos planejados permanecem estritamente em NOT_RUN."
+        }
+      }
+    },
+    "DigitalTwinTestCase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "test_id",
+        "title",
+        "status"
+      ],
+      "properties": {
+        "test_id": {
+          "type": "string",
+          "enum": [
+            "DT-T001",
+            "DT-T002",
+            "DT-T003",
+            "DT-T004",
+            "DT-T005",
+            "DT-T006",
+            "DT-T007",
+            "DT-T008",
+            "DT-T009",
+            "DT-T010",
+            "DT-T011",
+            "DT-T012"
+          ]
+        },
+        "title": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "status": {
+          "type": "string",
+          "const": "NOT_RUN",
+          "description": "Disciplina Fase 0 (HW-I20): casos planejados permanecem estritamente em NOT_RUN."
+        }
+      }
+    },
+    "PARTNER_INTEGRATION_CONTRACT": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Subcontrato normativo fechado de integração de parceiros externos (HW-I14, HW-I19, HW-I20). Proíbe autovalidação unilateral pelo parceiro, bloqueia promoção unilateral de dados ou H4 e declara a matriz planejada PI-T001..010 em estado TESTS=NOT_RUN.",
+      "required": [
+        "contract_id",
+        "contract_version",
+        "partner_identity_ref",
+        "independent_reviewer_identity_ref",
+        "integration_scope",
+        "unilateral_partner_self_validation_allowed",
+        "partner_can_grant_h4_eligibility",
+        "partner_can_approve_model_validation",
+        "partner_submission_implies_data_accepted",
+        "custody_boundary_enforced",
+        "conflict_of_interest_disclosed",
+        "revocation_mode_on_breach",
+        "tests_execution_status",
+        "planned_test_matrix"
+      ],
+      "properties": {
+        "contract_id": {
+          "type": "string",
+          "const": "PARTNER_INTEGRATION_CONTRACT"
+        },
+        "contract_version": {
+          "type": "string",
+          "const": "0.1.0"
+        },
+        "partner_identity_ref": {
+          "$ref": "#/$defs/Identifier",
+          "not": {
+            "enum": [
+              "AACA",
+              "AGI.go",
+              "SELF_VALIDATOR"
+            ]
+          },
+          "description": "Identidade do parceiro externo submetendo artefatos ou ensaios."
+        },
+        "independent_reviewer_identity_ref": {
+          "$ref": "#/$defs/Identifier",
+          "not": {
+            "enum": [
+              "AACA",
+              "AGI.go",
+              "SELF_VALIDATOR"
+            ]
+          },
+          "description": "Identidade do revisor organizacionalmente independente do parceiro."
+        },
+        "integration_scope": {
+          "type": "string",
+          "enum": [
+            "FABRICATION_PARTNER",
+            "METROLOGY_PARTNER",
+            "TESTBENCH_PARTNER",
+            "ACADEMIC_CONSORTIUM",
+            "SUPPLY_CHAIN_PARTNER"
+          ]
+        },
+        "unilateral_partner_self_validation_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante HW-I14: proíbe estritamente autovalidação unilateral pelo parceiro."
+        },
+        "partner_can_grant_h4_eligibility": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante HW-I14: parceiro externo nunca concede elegibilidade H4 unilateralmente."
+        },
+        "partner_can_approve_model_validation": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante HW-I14: parceiro externo nunca emite aprovação unilateral de validação de modelo."
+        },
+        "partner_submission_implies_data_accepted": {
+          "type": "boolean",
+          "const": false,
+          "description": "Submissão de dados pelo parceiro não implica DATA_ACCEPTED automaticamente."
+        },
+        "custody_boundary_enforced": {
+          "type": "boolean",
+          "const": true,
+          "description": "Invariante HW-I19: exige segregação explícita de custódia e fronteira contratual."
+        },
+        "conflict_of_interest_disclosed": {
+          "type": "boolean",
+          "const": true,
+          "description": "Exige declaração formal de conflito de interesse antes de qualquer integração."
+        },
+        "revocation_mode_on_breach": {
+          "type": "string",
+          "const": "FAIL_CLOSED_IMMEDIATE_REVOKE",
+          "description": "Invariante HW-I19: violação de fronteira ou integridade aciona revogação imediata fail-closed."
+        },
+        "tests_execution_status": {
+          "type": "string",
+          "const": "NOT_RUN",
+          "description": "Trava Fase 0 (HW-I20): matriz PI-T001..010 permanece em NOT_RUN."
+        },
+        "planned_test_matrix": {
+          "type": "array",
+          "description": "Matriz planejada fechada PI-T001..010 com status NOT_RUN.",
+          "minItems": 10,
+          "maxItems": 10,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/PartnerIntegrationTestCase"
+          },
+          "allOf": [
+            {
+              "contains": {
+                "properties": {
+                  "test_id": {
+                    "const": "PI-T001"
+                  }
+                },
+                "required": [
+                  "test_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "test_id": {
+                    "const": "PI-T002"
+                  }
+                },
+                "required": [
+                  "test_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "test_id": {
+                    "const": "PI-T003"
+                  }
+                },
+                "required": [
+                  "test_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "test_id": {
+                    "const": "PI-T004"
+                  }
+                },
+                "required": [
+                  "test_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "test_id": {
+                    "const": "PI-T005"
+                  }
+                },
+                "required": [
+                  "test_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "test_id": {
+                    "const": "PI-T006"
+                  }
+                },
+                "required": [
+                  "test_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "test_id": {
+                    "const": "PI-T007"
+                  }
+                },
+                "required": [
+                  "test_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "test_id": {
+                    "const": "PI-T008"
+                  }
+                },
+                "required": [
+                  "test_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "test_id": {
+                    "const": "PI-T009"
+                  }
+                },
+                "required": [
+                  "test_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "test_id": {
+                    "const": "PI-T010"
+                  }
+                },
+                "required": [
+                  "test_id"
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    "CALIBRATION_EVIDENCE_CONTRACT": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Subcontrato normativo fechado de evidência de calibração sob ISO/IEC 17025:2017 + VIM (HW-I15, HW-I20). Impõe classificação fechada CALIBRATION_COMPLETE..CALIBRATION_INVALID, falhando fechado para qualquer estado diferente de CALIBRATION_COMPLETE, e declara a matriz planejada CAL-T001..010 com TESTS=NOT_RUN.",
+      "required": [
+        "contract_id",
+        "contract_version",
+        "normative_standards",
+        "calibration_classification",
+        "eligible_for_data_acceptance",
+        "h4_eligibility_permitted",
+        "certificate_id",
+        "certificate_digest",
+        "accredited_lab_ref",
+        "vim_measurand_definition",
+        "si_traceability_chain_ref",
+        "uncertainty_k_factor",
+        "expanded_uncertainty_statement",
+        "calibrated_at_utc",
+        "valid_until_utc",
+        "uncalibrated_data_promotion_allowed",
+        "tests_execution_status",
+        "planned_test_matrix"
+      ],
+      "properties": {
+        "contract_id": {
+          "type": "string",
+          "const": "CALIBRATION_EVIDENCE_CONTRACT"
+        },
+        "contract_version": {
+          "type": "string",
+          "const": "0.1.0"
+        },
+        "normative_standards": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "ISO/IEC 17025:2017",
+              "JCGM 200:2012 (VIM)"
+            ]
+          },
+          "allOf": [
+            {
+              "contains": {
+                "const": "ISO/IEC 17025:2017"
+              }
+            },
+            {
+              "contains": {
+                "const": "JCGM 200:2012 (VIM)"
+              }
+            }
+          ],
+          "description": "Referenciais normativos obrigatórios de metrologia e calibração."
+        },
+        "calibration_classification": {
+          "type": "string",
+          "enum": [
+            "CALIBRATION_COMPLETE",
+            "CALIBRATION_PARTIAL",
+            "CALIBRATION_EXPIRED",
+            "CALIBRATION_OUT_OF_TOLERANCE",
+            "CALIBRATION_INVALID"
+          ],
+          "description": "Classificação fechada ISO/IEC 17025:2017 + VIM do estado da evidência de calibração."
+        },
+        "eligible_for_data_acceptance": {
+          "type": "boolean",
+          "description": "Somente pode ser true quando calibration_classification == CALIBRATION_COMPLETE."
+        },
+        "h4_eligibility_permitted": {
+          "type": "boolean",
+          "description": "Somente pode ser true quando calibration_classification == CALIBRATION_COMPLETE."
+        },
+        "certificate_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "certificate_digest": {
+          "$ref": "#/$defs/PrefixedDigest"
+        },
+        "accredited_lab_ref": {
+          "$ref": "#/$defs/Identifier",
+          "not": {
+            "enum": [
+              "AACA",
+              "AGI.go",
+              "SELF_VALIDATOR"
+            ]
+          },
+          "description": "Laboratório acreditado ISO/IEC 17025 emissor do certificado."
+        },
+        "vim_measurand_definition": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Definição do mensurando segundo o Vocabulário Internacional de Metrologia (VIM)."
+        },
+        "si_traceability_chain_ref": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Referência à cadeia ininterrupta de rastreabilidade metrológica ao SI."
+        },
+        "uncertainty_k_factor": {
+          "type": "number",
+          "minimum": 1.0,
+          "maximum": 5.0
+        },
+        "expanded_uncertainty_statement": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "calibrated_at_utc": {
+          "$ref": "#/$defs/UtcTimestamp"
+        },
+        "valid_until_utc": {
+          "$ref": "#/$defs/UtcTimestamp"
+        },
+        "uncalibrated_data_promotion_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante HW-I15: dados sem calibração completa nunca podem ser promovidos."
+        },
+        "tests_execution_status": {
+          "type": "string",
+          "const": "NOT_RUN",
+          "description": "Trava Fase 0 (HW-I20): matriz CAL-T001..010 permanece em NOT_RUN."
+        },
+        "planned_test_matrix": {
+          "type": "array",
+          "description": "Matriz planejada fechada CAL-T001..010 com status NOT_RUN.",
+          "minItems": 10,
+          "maxItems": 10,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/CalibrationEvidenceTestCase"
+          },
+          "allOf": [
+            {
+              "contains": {
+                "properties": {
+                  "test_id": {
+                    "const": "CAL-T001"
+                  }
+                },
+                "required": [
+                  "test_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "test_id": {
+                    "const": "CAL-T002"
+                  }
+                },
+                "required": [
+                  "test_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "test_id": {
+                    "const": "CAL-T003"
+                  }
+                },
+                "required": [
+                  "test_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "test_id": {
+                    "const": "CAL-T004"
+                  }
+                },
+                "required": [
+                  "test_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "test_id": {
+                    "const": "CAL-T005"
+                  }
+                },
+                "required": [
+                  "test_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "test_id": {
+                    "const": "CAL-T006"
+                  }
+                },
+                "required": [
+                  "test_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "test_id": {
+                    "const": "CAL-T007"
+                  }
+                },
+                "required": [
+                  "test_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "test_id": {
+                    "const": "CAL-T008"
+                  }
+                },
+                "required": [
+                  "test_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "test_id": {
+                    "const": "CAL-T009"
+                  }
+                },
+                "required": [
+                  "test_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "test_id": {
+                    "const": "CAL-T010"
+                  }
+                },
+                "required": [
+                  "test_id"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "calibration_classification": {
+                "not": {
+                  "const": "CALIBRATION_COMPLETE"
+                }
+              }
+            },
+            "required": [
+              "calibration_classification"
+            ]
+          },
+          "then": {
+            "properties": {
+              "eligible_for_data_acceptance": {
+                "const": false
+              },
+              "h4_eligibility_permitted": {
+                "const": false
+              }
+            }
+          }
+        }
+      ]
+    },
+    "DigitalTwinDigestChain": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Cadeia fechada de digests criptográficos do Digital Twin Handshake (HW-I16): MODEL_PACKAGE_DIGEST -> PRE_TEST_PREDICTION_DIGEST -> TEST_PROTOCOL_DIGEST -> CALIBRATION_EVIDENCE_DIGEST -> RAW_MEASUREMENT_DIGEST -> EVIDENCE_LEDGER_EVENT.",
+      "required": [
+        "chain_start_stage",
+        "chain_end_stage",
+        "chain_stages",
+        "model_package_digest",
+        "pre_test_prediction_digest",
+        "test_protocol_digest",
+        "calibration_evidence_digest",
+        "raw_measurement_digest",
+        "evidence_ledger_event_digest",
+        "previous_ledger_event_digest"
+      ],
+      "properties": {
+        "chain_start_stage": {
+          "type": "string",
+          "const": "MODEL_PACKAGE_DIGEST"
+        },
+        "chain_end_stage": {
+          "type": "string",
+          "const": "EVIDENCE_LEDGER_EVENT"
+        },
+        "chain_stages": {
+          "type": "array",
+          "minItems": 6,
+          "maxItems": 6,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "MODEL_PACKAGE_DIGEST",
+              "PRE_TEST_PREDICTION_DIGEST",
+              "TEST_PROTOCOL_DIGEST",
+              "CALIBRATION_EVIDENCE_DIGEST",
+              "RAW_MEASUREMENT_DIGEST",
+              "EVIDENCE_LEDGER_EVENT"
+            ]
+          },
+          "allOf": [
+            {
+              "contains": {
+                "const": "MODEL_PACKAGE_DIGEST"
+              }
+            },
+            {
+              "contains": {
+                "const": "PRE_TEST_PREDICTION_DIGEST"
+              }
+            },
+            {
+              "contains": {
+                "const": "TEST_PROTOCOL_DIGEST"
+              }
+            },
+            {
+              "contains": {
+                "const": "CALIBRATION_EVIDENCE_DIGEST"
+              }
+            },
+            {
+              "contains": {
+                "const": "RAW_MEASUREMENT_DIGEST"
+              }
+            },
+            {
+              "contains": {
+                "const": "EVIDENCE_LEDGER_EVENT"
+              }
+            }
+          ]
+        },
+        "model_package_digest": {
+          "$ref": "#/$defs/PrefixedDigest"
+        },
+        "pre_test_prediction_digest": {
+          "$ref": "#/$defs/PrefixedDigest"
+        },
+        "test_protocol_digest": {
+          "$ref": "#/$defs/PrefixedDigest"
+        },
+        "calibration_evidence_digest": {
+          "$ref": "#/$defs/PrefixedDigest"
+        },
+        "raw_measurement_digest": {
+          "$ref": "#/$defs/PrefixedDigest"
+        },
+        "evidence_ledger_event_digest": {
+          "$ref": "#/$defs/PrefixedDigest"
+        },
+        "previous_ledger_event_digest": {
+          "$ref": "#/$defs/PrefixedDigest"
+        }
+      }
+    },
+    "TripartiteDecisionSeparation": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Separação tripartite obrigatória (HW-I13, HW-I18): DATA_ACCEPTED != H4_ELIGIBILITY != MODEL_VALIDATION. Bloqueia promoção automática de DATA_ACCEPTED para H4 ou MODEL_VALIDATED e preserva H4 — EXPERIMENTALLY_TESTED quando um experimento válido e revisado contradiz o modelo.",
+      "required": [
+        "data_acceptance_status",
+        "h4_eligibility_status",
+        "model_validation_status",
+        "experiment_contradicts_model",
+        "independent_review_completed",
+        "tripartite_separation_enforced",
+        "auto_promote_data_accepted_to_h4",
+        "auto_promote_data_accepted_to_model_validated"
+      ],
+      "properties": {
+        "data_acceptance_status": {
+          "type": "string",
+          "enum": [
+            "DATA_ACCEPTED",
+            "DATA_REJECTED",
+            "DATA_INDETERMINATE"
+          ]
+        },
+        "h4_eligibility_status": {
+          "type": "string",
+          "enum": [
+            "H4_NOT_ELIGIBLE",
+            "H4_PENDING_INDEPENDENT_REVIEW",
+            "H4 — EXPERIMENTALLY_TESTED"
+          ]
+        },
+        "model_validation_status": {
+          "type": "string",
+          "enum": [
+            "MODEL_NOT_EVALUATED",
+            "MODEL_VALIDATED",
+            "MODEL_CONTRADICTED",
+            "MODEL_INDETERMINATE"
+          ]
+        },
+        "experiment_contradicts_model": {
+          "type": "boolean",
+          "description": "Indica se o experimento válido e calibrado contradiz a predição do modelo."
+        },
+        "independent_review_completed": {
+          "type": "boolean",
+          "description": "Indica se a revisão independente foi concluída; obrigatória antes de H4 — EXPERIMENTALLY_TESTED ou MODEL_VALIDATED."
+        },
+        "tripartite_separation_enforced": {
+          "type": "boolean",
+          "const": true,
+          "description": "Invariante HW-I13: mantém DATA_ACCEPTED, H4_ELIGIBILITY e MODEL_VALIDATION estritamente desacoplados."
+        },
+        "auto_promote_data_accepted_to_h4": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante HW-I13: proíbe promoção automática de DATA_ACCEPTED para H4."
+        },
+        "auto_promote_data_accepted_to_model_validated": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante HW-I13: proíbe promoção automática de DATA_ACCEPTED para MODEL_VALIDATED."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "data_acceptance_status": {
+                "not": {
+                  "const": "DATA_ACCEPTED"
+                }
+              }
+            },
+            "required": [
+              "data_acceptance_status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "h4_eligibility_status": {
+                "const": "H4_NOT_ELIGIBLE"
+              },
+              "model_validation_status": {
+                "not": {
+                  "const": "MODEL_VALIDATED"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "independent_review_completed": {
+                "const": false
+              }
+            },
+            "required": [
+              "independent_review_completed"
+            ]
+          },
+          "then": {
+            "properties": {
+              "h4_eligibility_status": {
+                "not": {
+                  "const": "H4 — EXPERIMENTALLY_TESTED"
+                }
+              },
+              "model_validation_status": {
+                "not": {
+                  "const": "MODEL_VALIDATED"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "experiment_contradicts_model": {
+                "const": true
+              }
+            },
+            "required": [
+              "experiment_contradicts_model"
+            ]
+          },
+          "then": {
+            "properties": {
+              "model_validation_status": {
+                "const": "MODEL_CONTRADICTED"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "DIGITAL_TWIN_HANDSHAKE": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Subcontrato normativo fechado de Digital Twin Handshake sob ASME V&V 40 (HW-I13, HW-I16, HW-I17, HW-I18, HW-I20). Impõe pré-registro antes do ensaio físico, cadeia de digests MODEL_PACKAGE_DIGEST -> ... -> EVIDENCE_LEDGER_EVENT, separação tripartite de decisões e matriz planejada DT-T001..012 em TESTS=NOT_RUN.",
+      "required": [
+        "contract_id",
+        "contract_version",
+        "vv_standard",
+        "context_of_use",
+        "model_risk_tier",
+        "preregistered_before_physical_test",
+        "post_hoc_threshold_mutation_allowed",
+        "digest_chain",
+        "decision_separation",
+        "tests_execution_status",
+        "planned_test_matrix"
+      ],
+      "properties": {
+        "contract_id": {
+          "type": "string",
+          "const": "DIGITAL_TWIN_HANDSHAKE"
+        },
+        "contract_version": {
+          "type": "string",
+          "const": "0.1.0"
+        },
+        "vv_standard": {
+          "type": "string",
+          "const": "ASME V&V 40",
+          "description": "Referencial normativo obrigatório de verificação e validação de modelos computacionais."
+        },
+        "context_of_use": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Context of Use (COU) explícito conforme ASME V&V 40."
+        },
+        "model_risk_tier": {
+          "type": "string",
+          "enum": [
+            "LOW",
+            "MEDIUM",
+            "HIGH",
+            "SAFETY_CRITICAL"
+          ]
+        },
+        "preregistered_before_physical_test": {
+          "type": "boolean",
+          "const": true,
+          "description": "Invariante HW-I17: predições do gêmeo digital devem ser pré-registradas antes do ensaio físico."
+        },
+        "post_hoc_threshold_mutation_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante HW-I17: proíbe alteração post-hoc de limiares após observação do ensaio."
+        },
+        "digest_chain": {
+          "$ref": "#/$defs/DigitalTwinDigestChain"
+        },
+        "decision_separation": {
+          "$ref": "#/$defs/TripartiteDecisionSeparation"
+        },
+        "tests_execution_status": {
+          "type": "string",
+          "const": "NOT_RUN",
+          "description": "Trava Fase 0 (HW-I20): matriz DT-T001..012 permanece em NOT_RUN."
+        },
+        "planned_test_matrix": {
+          "type": "array",
+          "description": "Matriz planejada fechada DT-T001..012 com status NOT_RUN.",
+          "minItems": 12,
+          "maxItems": 12,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/DigitalTwinTestCase"
+          },
+          "allOf": [
+            {
+              "contains": {
+                "properties": {
+                  "test_id": {
+                    "const": "DT-T001"
+                  }
+                },
+                "required": [
+                  "test_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "test_id": {
+                    "const": "DT-T002"
+                  }
+                },
+                "required": [
+                  "test_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "test_id": {
+                    "const": "DT-T003"
+                  }
+                },
+                "required": [
+                  "test_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "test_id": {
+                    "const": "DT-T004"
+                  }
+                },
+                "required": [
+                  "test_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "test_id": {
+                    "const": "DT-T005"
+                  }
+                },
+                "required": [
+                  "test_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "test_id": {
+                    "const": "DT-T006"
+                  }
+                },
+                "required": [
+                  "test_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "test_id": {
+                    "const": "DT-T007"
+                  }
+                },
+                "required": [
+                  "test_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "test_id": {
+                    "const": "DT-T008"
+                  }
+                },
+                "required": [
+                  "test_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "test_id": {
+                    "const": "DT-T009"
+                  }
+                },
+                "required": [
+                  "test_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "test_id": {
+                    "const": "DT-T010"
+                  }
+                },
+                "required": [
+                  "test_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "test_id": {
+                    "const": "DT-T011"
+                  }
+                },
+                "required": [
+                  "test_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "test_id": {
+                    "const": "DT-T012"
+                  }
+                },
+                "required": [
+                  "test_id"
+                ]
+              }
+            }
+          ]
         }
       }
     }

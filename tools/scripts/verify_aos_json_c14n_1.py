@@ -652,29 +652,198 @@ def verify_profile_epistemic_and_blockers_consistency(profile: dict[str, Any]) -
     )
 
     blockers = profile.get("blockers_status", {})
-    b01_status = blockers.get("C14N-B01", {}).get("status")
+    for idx in range(1, 13):
+        bid = f"C14N-B{idx:02d}"
+        require_equal(f"{bid}.status", blockers.get(bid, {}).get("status"), "CLOSED_VERIFIED")
+
     b12_status = blockers.get("C14N-B12", {}).get("status")
     epistemic = profile.get("epistemic_state", {})
     fixture_generation = epistemic.get("fixture_generation")
+    implementation_state = epistemic.get("implementation")
     freeze_state = epistemic.get("freeze")
+    report_rel = epistemic.get("homologation_report_path")
 
-    require_equal("C14N-B01.status", b01_status, "CLOSED_VERIFIED")
-    if not isinstance(b12_status, str) or not isinstance(fixture_generation, str):
-        raise RuntimeError(
-            "FALHA_CONSISTENCIA: blockers_status.C14N-B12.status e epistemic_state.fixture_generation obrigatórios"
-        )
-    if fixture_generation == "NOT_AUTHORIZED" and (
-        "UNLOCKED" in b12_status
-        or "AUTHORIZED" in b12_status
-        or not b12_status.startswith("BLOCKED_")
+    if (
+        not isinstance(b12_status, str)
+        or not isinstance(fixture_generation, str)
+        or not isinstance(implementation_state, str)
+        or not isinstance(freeze_state, str)
     ):
         raise RuntimeError(
-            f"FALHA_CONSISTENCIA [C14N-B12]: status={b12_status!r} diverge de "
-            f"epistemic_state.fixture_generation={fixture_generation!r}"
+            "FALHA_CONSISTENCIA: blockers_status.C14N-B12.status e epistemic_state.{fixture_generation,implementation,freeze} obrigatórios"
         )
-    require_equal("C14N-B12.status", b12_status, "BLOCKED_PENDING_S0_S9_CLOSURE")
+    if "UNLOCKED" in b12_status or "AUTHORIZED" in b12_status:
+        raise RuntimeError(
+            f"FALHA_CONSISTENCIA [C14N-B12]: status={b12_status!r} não pode declarar UNLOCKED/AUTHORIZED"
+        )
+    require_equal("C14N-B12.status", b12_status, "CLOSED_VERIFIED")
     require_equal("epistemic_state.fixture_generation", fixture_generation, "NOT_AUTHORIZED")
+    require_equal("epistemic_state.implementation", implementation_state, "NOT_AUTHORIZED")
     require_equal("epistemic_state.freeze", freeze_state, "NOT_AUTHORIZED")
+    require_equal(
+        "epistemic_state.homologation_report_path",
+        report_rel,
+        "docs/contracts/AOS-UCF-S0-S9-HOMOLOGATION-REPORT-v0.1.json",
+    )
+
+
+def verify_homologation_report_and_baseline(
+    repo_root: Path,
+    profile: dict[str, Any],
+    nfc_engine: Ucd18NfcEngine,
+    baseline_override: dict[str, Any] | None = None,
+    report_bytes_override: bytes | None = None,
+) -> dict[str, Any]:
+    """Valida reconciliação com `AOS-UCF-BASELINE-STATUS.json` e o relatório S0–S9 sob `AOS-JSON-C14N-1`."""
+    if baseline_override is None:
+        baseline_path = repo_root / "docs/contracts/AOS-UCF-BASELINE-STATUS.json"
+        if not baseline_path.is_file():
+            raise RuntimeError(f"FALHA_FAIL_CLOSED: baseline ausente em '{baseline_path}'")
+        baseline = _loads_strict_json(
+            baseline_path.read_text(encoding="utf-8"), label=str(baseline_path)
+        )
+    else:
+        baseline = baseline_override
+
+    for idx in range(1, 13):
+        bid = f"C14N-B{idx:02d}"
+        require_equal(
+            f"baseline.c14n_blockers.{bid}",
+            baseline.get("c14n_blockers", {}).get(bid),
+            "CLOSED_VERIFIED",
+        )
+        require_equal(
+            f"reconciliation.{bid}",
+            baseline.get("c14n_blockers", {}).get(bid),
+            profile.get("blockers_status", {}).get(bid, {}).get("status"),
+        )
+
+    for stage_idx in range(10):
+        stage = f"S{stage_idx}"
+        require_equal(
+            f"baseline.validation_stages.{stage}.status",
+            baseline.get("validation_stages", {}).get(stage, {}).get("status"),
+            "CLOSED_VERIFIED_CI",
+        )
+
+    closure = baseline.get("closure", {})
+    require_equal(
+        "baseline.closure.s0_s9_cross_implementation_closed",
+        closure.get("s0_s9_cross_implementation_closed"),
+        True,
+    )
+    require_equal(
+        "baseline.closure.c14n_b01_b12_closed",
+        closure.get("c14n_b01_b12_closed"),
+        True,
+    )
+    report_rel = closure.get("homologation_report_path")
+    if not isinstance(report_rel, str) or not report_rel:
+        raise RuntimeError("FALHA_FAIL_CLOSED: closure.homologation_report_path obrigatório")
+    rel_path = Path(report_rel)
+    if rel_path.is_absolute() or ".." in rel_path.parts:
+        raise RuntimeError(f"FALHA_FAIL_CLOSED: homologation_report_path inseguro: '{report_rel}'")
+
+    gates = baseline.get("gates", {})
+    require_equal(
+        "baseline.gates.fixture_generation",
+        gates.get("fixture_generation"),
+        "FIXTURE_GENERATION_NOT_AUTHORIZED",
+    )
+    require_equal(
+        "baseline.gates.implementation",
+        gates.get("implementation"),
+        "IMPLEMENTATION_NOT_AUTHORIZED",
+    )
+    require_equal("baseline.gates.freeze", gates.get("freeze"), "FREEZE_NOT_AUTHORIZED")
+    flags = baseline.get("epistemic_flags", [])
+    for required_flag in (
+        "FIXTURE_GENERATION_NOT_AUTHORIZED",
+        "IMPLEMENTATION_NOT_AUTHORIZED",
+        "FREEZE_NOT_AUTHORIZED",
+    ):
+        if required_flag not in flags:
+            raise RuntimeError(
+                f"FALHA_EPISTEMICA: flag obrigatório '{required_flag}' ausente em baseline.epistemic_flags"
+            )
+
+    if report_bytes_override is None:
+        report_path = repo_root / rel_path
+        if not report_path.is_file():
+            raise RuntimeError(
+                f"FALHA_FAIL_CLOSED: homologation_report_path inexistente em '{report_path}'"
+            )
+        report_bytes = report_path.read_bytes()
+    else:
+        report_bytes = report_bytes_override
+
+    # Validação estrita do relatório sob AOS-JSON-C14N-1 (UTF-8 sem BOM, Unicode 18.0.0 NFC, inteiros seguros, sem campos de envelope).
+    canonicalize_aos_json_c14n_1(report_bytes, nfc_engine=nfc_engine)
+    report = _loads_strict_json(report_bytes.decode("utf-8"), label=report_rel)
+
+    ci_ev = report.get("ci_evidence", {})
+    require_equal("report.ci_evidence.commit_sha_short", ci_ev.get("commit_sha_short"), "14ac3fa")
+    require_equal("report.ci_evidence.workflow", ci_ev.get("workflow"), "contracts-guard.yml")
+    require_equal("report.ci_evidence.run_id", ci_ev.get("run_id"), 52943184184)
+    require_equal(
+        "report.cross_implementation_parity.canonical_sha256",
+        report.get("cross_implementation_parity", {}).get("canonical_sha256"),
+        "33ab432a7b8c19f786e01fd186553a9742b124412c87bfe4e87fc1a000c91644",
+    )
+    for stage_idx in range(10):
+        stage = f"S{stage_idx}"
+        require_equal(
+            f"report.validation_stages.{stage}.status",
+            report.get("validation_stages", {}).get(stage, {}).get("status"),
+            "CLOSED_VERIFIED_CI",
+        )
+    require_equal(
+        "report.c14n_blockers_closure.open_count",
+        report.get("c14n_blockers_closure", {}).get("open_count"),
+        0,
+    )
+    for idx in range(1, 13):
+        bid = f"C14N-B{idx:02d}"
+        require_equal(
+            f"report.c14n_blockers_closure.statuses.{bid}",
+            report.get("c14n_blockers_closure", {}).get("statuses", {}).get(bid),
+            "CLOSED_VERIFIED",
+        )
+    sep = report.get("epistemic_separation", {})
+    require_equal("report.epistemic_separation.c14n_b12_status", sep.get("c14n_b12_status"), "CLOSED_VERIFIED")
+    require_equal(
+        "report.epistemic_separation.implementation_gate",
+        sep.get("implementation_gate"),
+        "IMPLEMENTATION_NOT_AUTHORIZED",
+    )
+    require_equal(
+        "report.epistemic_separation.freeze_gate",
+        sep.get("freeze_gate"),
+        "FREEZE_NOT_AUTHORIZED",
+    )
+    report_gates = report.get("gates", {})
+    require_equal(
+        "report.gates.fixture_generation",
+        report_gates.get("fixture_generation"),
+        "FIXTURE_GENERATION_NOT_AUTHORIZED",
+    )
+    require_equal(
+        "report.gates.implementation",
+        report_gates.get("implementation"),
+        "IMPLEMENTATION_NOT_AUTHORIZED",
+    )
+    require_equal("report.gates.freeze", report_gates.get("freeze"), "FREEZE_NOT_AUTHORIZED")
+    report_flags = report.get("epistemic_flags", [])
+    for required_flag in (
+        "FIXTURE_GENERATION_NOT_AUTHORIZED",
+        "IMPLEMENTATION_NOT_AUTHORIZED",
+        "FREEZE_NOT_AUTHORIZED",
+    ):
+        if required_flag not in report_flags:
+            raise RuntimeError(
+                f"FALHA_EPISTEMICA: flag obrigatório '{required_flag}' ausente em report.epistemic_flags"
+            )
+    return baseline
 
 
 def _loads_strict_json(raw: str, *, label: str) -> Any:
@@ -724,6 +893,14 @@ def verify_all(repo_root: Path) -> None:
             lambda p: p["blockers_status"]["C14N-B12"].__setitem__(
                 "status", "UNLOCKED_FIXTURE_GENERATION_AUTHORIZED"
             ),
+        ),
+        (
+            "profile-implementation-authorized",
+            lambda p: p["epistemic_state"].__setitem__("implementation", "AUTHORIZED"),
+        ),
+        (
+            "profile-freeze-authorized",
+            lambda p: p["epistemic_state"].__setitem__("freeze", "FREEZE_AUTHORIZED"),
         ),
         (
             "legacy-adr-15-reintroduced",
@@ -898,11 +1075,83 @@ def verify_all(repo_root: Path) -> None:
             computed = hashlib.sha256(schema_jcs).hexdigest()
             require_equal(f"registry.{ns}@{ver}.schema_digest", computed, declared)
 
+    # 5. Reconciliação com AOS-UCF-BASELINE-STATUS.json e validação AOS-JSON-C14N-1 do relatório S0–S9
+    baseline = verify_homologation_report_and_baseline(repo_root, profile, nfc_engine)
+    for neg_label, mutator in (
+        (
+            "baseline-missing-homologation-report",
+            lambda b: b["closure"].__setitem__(
+                "homologation_report_path", "docs/contracts/MISSING-REPORT.json"
+            ),
+        ),
+        (
+            "baseline-implementation-authorized",
+            lambda b: b["gates"].__setitem__("implementation", "IMPLEMENTATION_AUTHORIZED"),
+        ),
+        (
+            "baseline-freeze-authorized",
+            lambda b: b["gates"].__setitem__("freeze", "FREEZE_AUTHORIZED"),
+        ),
+        (
+            "baseline-removed-implementation-flag",
+            lambda b: b["epistemic_flags"].remove("IMPLEMENTATION_NOT_AUTHORIZED"),
+        ),
+        (
+            "baseline-removed-freeze-flag",
+            lambda b: b["epistemic_flags"].remove("FREEZE_NOT_AUTHORIZED"),
+        ),
+    ):
+        mutated_baseline = copy.deepcopy(baseline)
+        mutator(mutated_baseline)
+        try:
+            verify_homologation_report_and_baseline(
+                repo_root, profile, nfc_engine, baseline_override=mutated_baseline
+            )
+        except (RuntimeError, C14nRejectionError):
+            pass
+        else:
+            raise RuntimeError(
+                f"FALHA_FAIL_CLOSED [{neg_label}]: mutação proibida no baseline foi aceita indevidamente"
+            )
+
+    # Autoverificação negativa fail-closed sobre o relatório sob AOS-JSON-C14N-1
+    report_bytes = (repo_root / baseline["closure"]["homologation_report_path"]).read_bytes()
+    for neg_label, mutated_bytes in (
+        (
+            "report-invalid-float-c14n",
+            b'{"invalid_float":1.5,' + report_bytes.lstrip()[1:],
+        ),
+        (
+            "report-non-nfc-c14n",
+            '{"non_nfc":"e\u0301",'.encode() + report_bytes.lstrip()[1:],
+        ),
+        (
+            "report-removed-freeze-gate",
+            report_bytes.replace(b'"FREEZE_NOT_AUTHORIZED"', b'"FREEZE_AUTHORIZED"'),
+        ),
+        (
+            "report-removed-implementation-gate",
+            report_bytes.replace(
+                b'"IMPLEMENTATION_NOT_AUTHORIZED"', b'"IMPLEMENTATION_AUTHORIZED"'
+            ),
+        ),
+    ):
+        try:
+            verify_homologation_report_and_baseline(
+                repo_root, profile, nfc_engine, report_bytes_override=mutated_bytes
+            )
+        except (RuntimeError, C14nRejectionError):
+            pass
+        else:
+            raise RuntimeError(
+                f"FALHA_FAIL_CLOSED [{neg_label}]: relatório inválido foi aceito indevidamente"
+            )
+
     print(
         "OK: verificação independente Python AOS-JSON-C14N-1 concluída "
         "(Unicode 18.0.0 UCD NFC SHA-256 verificado, C14N-V01..V08, 12 testes negativos, "
         "preimages 103B/105B/120B, ED25519 RFC 8032, metadados ML-DSA-65/Híbrido, "
-        "Extension Registry e consistência epistêmica C14N-B12)."
+        "Extension Registry, relatório de homologação S0–S9 sob AOS-JSON-C14N-1 e travas epistêmicas C14N-B12)."
     )
 
 

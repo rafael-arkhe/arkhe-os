@@ -3,8 +3,10 @@
 Valida:
 - `docs/contracts/ARKHE-OS-PSDL-SCHEMA-v0.1.schema.json` (Draft 2020-12, fechado);
 - `docs/contracts/ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1.schema.json` (Draft 2020-12, fechado);
-- `docs/contracts/ARKHE-OS-PSDL-FIXTURES-v0.1.json` (12 PSDs positivas PSDL-T001..T012,
+- `docs/contracts/ARKHE-OS-PSDL-FIXTURES-v0.1.json` (18 PSDs positivas PSDL-T001..T018,
   4 negativas PSDL-N001..N004 e 1 ArbitrationRecord assinado com Ed25519);
+- verificação cruzada determinística de `declaration_digest` entre `ARKHE-OS-PSDL-FIXTURES-v0.1.json`
+  e `docs/contracts/ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1.json` (Ondas 1 + 2 = 17/138 em H0 + C2PA);
 - recomputação determinística de `declaration_digest` e `record_digest` sob `AOS-JSON-C14N-1`
   excluindo estritamente os campos declarados em `digest_canonicalization.excluded_fields`;
 - verificação criptográfica Ed25519 (RFC 8032 puro em Python + paridade com `cryptography`
@@ -30,6 +32,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 PSDL_SCHEMA_PATH = REPO_ROOT / "docs/contracts/ARKHE-OS-PSDL-SCHEMA-v0.1.schema.json"
 ARB_SCHEMA_PATH = REPO_ROOT / "docs/contracts/ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1.schema.json"
 FIXTURES_PATH = REPO_ROOT / "docs/contracts/ARKHE-OS-PSDL-FIXTURES-v0.1.json"
+CATALOG_PATH = REPO_ROOT / "docs/contracts/ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1.json"
 
 EXPECTED_DRAFT = "https://json-schema.org/draft/2020-12/schema"
 PREIMAGE_MAGIC = b"AOS-SIG-PREIMAGE-V1\x00"
@@ -46,6 +49,20 @@ EXPECTED_POSITIVE_PROTOCOLS = (
     ("PSDL-T010", "LIBP2P"),
     ("PSDL-T011", "NOSTR"),
     ("PSDL-T012", "C2PA"),
+    ("PSDL-T013", "CoAP"),
+    ("PSDL-T014", "Matter"),
+    ("PSDL-T015", "Thread"),
+    ("PSDL-T016", "LoRaWAN"),
+    ("PSDL-T017", "OPC UA"),
+    ("PSDL-T018", "OTLP"),
+)
+EXPECTED_WAVE2_IOT_TELEMETRY_BINDINGS = (
+    ("UCF-MSG-003", "PSDL-T013"),
+    ("UCF-OT-006", "PSDL-T014"),
+    ("UCF-OT-007", "PSDL-T015"),
+    ("UCF-OT-008", "PSDL-T016"),
+    ("UCF-OT-001", "PSDL-T017"),
+    ("UCF-OBS-001", "PSDL-T018"),
 )
 EXPECTED_NEGATIVE_IDS = ("PSDL-N001", "PSDL-N002", "PSDL-N003", "PSDL-N004")
 
@@ -306,7 +323,7 @@ def test_schemas_are_valid_draft_2020_12_and_closed() -> None:
 
 
 def test_psdl_fixtures_positive_and_negative_and_digests() -> None:
-    """Valida PSDL-T001..T012, rejeição fail-closed de PSDL-N001..N004 e digests AOS-JSON-C14N-1."""
+    """Valida PSDL-T001..T018, rejeição fail-closed de PSDL-N001..N004 e digests AOS-JSON-C14N-1."""
     psdl_schema = _load_json(PSDL_SCHEMA_PATH)
     psdl_validator = _build_validator(psdl_schema)
     excluded = psdl_schema["x-aos-contract"]["digest_contract"]["excluded_fields"]
@@ -316,7 +333,7 @@ def test_psdl_fixtures_positive_and_negative_and_digests() -> None:
     assert fixtures["epistemic_locks"]["freeze"] == "FREEZE_NOT_AUTHORIZED"
 
     positives = fixtures["positive_psds"]
-    assert len(positives) == 12
+    assert len(positives) == 18
     observed_pairs = tuple((p["psd_id"], p["protocol_name"]) for p in positives)
     assert observed_pairs == EXPECTED_POSITIVE_PROTOCOLS
 
@@ -509,6 +526,119 @@ def test_psdl_and_arbitration_record_h_sa_i01_i12_fail_closed() -> None:
     assert list(psdl_validator.iter_errors(m_i12_freeze)), (
         "H-SA-I12 deve rejeitar FREEZE_AUTHORIZED"
     )
+
+
+def _validate_catalog_psdl_cross_digests(
+    catalog: dict[str, Any],
+    fixtures: dict[str, Any],
+    excluded_fields: list[str],
+) -> tuple[int, int]:
+    """Verifica paridade estrita de declaration_digest entre catálogo UCF e fixtures PSDL."""
+    psds_by_id = {p["psd_id"]: p for p in fixtures["positive_psds"]}
+    recomputed_by_id = {
+        psd_id: f"sha256:{compute_aos_c14n_digest(psd, excluded_fields)}"
+        for psd_id, psd in psds_by_id.items()
+    }
+
+    h0_by_protocol: dict[str, dict[str, Any]] = {}
+    pending_count = 0
+    matched_psd_ids: set[str] = set()
+
+    for rec in catalog["protocols"]:
+        pid = rec["protocol_id"]
+        conf_state = rec["conformance_state"]
+        psd_ref = rec["psd_ref"]
+        if conf_state == "DISCOVERED":
+            psd_id = psd_ref.get("psd_id")
+            if psd_id not in psds_by_id:
+                raise ValueError(f"psd_id '{psd_id}' de '{pid}' ausente nas fixtures PSDL")
+            fixture_psd = psds_by_id[psd_id]
+            if fixture_psd["protocol_id"] != pid:
+                raise ValueError(
+                    f"protocol_id divergente em '{psd_id}': catálogo={pid}, fixture={fixture_psd['protocol_id']}"
+                )
+            if psd_ref["declaration_digest"] != recomputed_by_id[psd_id]:
+                raise ValueError(
+                    f"declaration_digest divergente em '{psd_id}' ({pid}): "
+                    f"catálogo={psd_ref['declaration_digest']}, recomputado={recomputed_by_id[psd_id]}"
+                )
+            ev = rec.get("homologation_evidence") or {}
+            if ev.get("achieved_stage") != "H0":
+                raise ValueError(f"registro '{pid}' em DISCOVERED deve declarar achieved_stage=H0")
+            h0_by_protocol[pid] = rec
+            matched_psd_ids.add(psd_id)
+        elif conf_state == "NOT_ASSESSED":
+            if psd_ref != {"status": "PENDING_PSD"}:
+                raise ValueError(f"registro '{pid}' em NOT_ASSESSED deve manter PENDING_PSD")
+            pending_count += 1
+        else:
+            raise ValueError(f"estado conformance_state não autorizado para '{pid}': {conf_state}")
+
+    # Verifica TAX-CORR-16 (C2PA / PSDL-T012)
+    c2pa_entries = [
+        c for c in catalog["taxonomic_corrections"] if c.get("correction_id") == "TAX-CORR-16"
+    ]
+    if len(c2pa_entries) != 1:
+        raise ValueError("TAX-CORR-16 (C2PA) ausente ou duplicado")
+    c2pa_ref = c2pa_entries[0]["psd_ref"]
+    c2pa_psd_id = c2pa_ref["psd_id"]
+    if c2pa_psd_id != "PSDL-T012":
+        raise ValueError(f"TAX-CORR-16 deve vincular PSDL-T012, obtido {c2pa_psd_id}")
+    if c2pa_ref["declaration_digest"] != recomputed_by_id[c2pa_psd_id]:
+        raise ValueError("declaration_digest divergente em TAX-CORR-16 (C2PA / PSDL-T012)")
+    matched_psd_ids.add(c2pa_psd_id)
+
+    if matched_psd_ids != set(psds_by_id.keys()):
+        missing = sorted(set(psds_by_id.keys()) - matched_psd_ids)
+        raise ValueError(f"PSDs positivas sem vínculo no catálogo UCF: {missing}")
+
+    # Todos os 5 casos IoT & Telemetria devem estar 100% homologados em H0
+    for case in catalog["iot_telemetry_cases"]:
+        for pid in case["protocol_ids"]:
+            if pid not in h0_by_protocol:
+                raise ValueError(
+                    f"caso {case['case_id']} referencia protocolo '{pid}' ainda não homologado em H0"
+                )
+
+    return len(h0_by_protocol), pending_count
+
+
+def test_catalog_psdl_cross_digest_verification_and_iot_wave2_fail_closed() -> None:
+    """Valida Onda 2 IoT & Telemetria (17/138 em H0) e verificação cruzada fail-closed de digests."""
+    psdl_schema = _load_json(PSDL_SCHEMA_PATH)
+    excluded = psdl_schema["x-aos-contract"]["digest_contract"]["excluded_fields"]
+    fixtures = _load_json(FIXTURES_PATH)
+    catalog = _load_json(CATALOG_PATH)
+
+    h0_count, pending_count = _validate_catalog_psdl_cross_digests(catalog, fixtures, excluded)
+    assert h0_count == 17
+    assert pending_count == 121
+
+    protocols_by_id = {p["protocol_id"]: p for p in catalog["protocols"]}
+    for pid, expected_psd_id in EXPECTED_WAVE2_IOT_TELEMETRY_BINDINGS:
+        rec = protocols_by_id[pid]
+        assert rec["documentary_state"] == "PROFILE_SPECIFIED"
+        assert rec["conformance_state"] == "DISCOVERED"
+        assert rec["psd_ref"]["psd_id"] == expected_psd_id
+        assert rec["homologation_evidence"]["achieved_stage"] == "H0"
+
+    # Negativo fail-closed: adulteração de digest em protocolo da Onda 2 (OTLP / PSDL-T018)
+    tampered_catalog = copy.deepcopy(catalog)
+    for rec in tampered_catalog["protocols"]:
+        if rec["protocol_id"] == "UCF-OBS-001":
+            rec["psd_ref"]["declaration_digest"] = "sha256:" + ("0" * 63) + "1"
+            break
+    with pytest.raises(ValueError, match="declaration_digest divergente"):
+        _validate_catalog_psdl_cross_digests(tampered_catalog, fixtures, excluded)
+
+    # Negativo fail-closed: adulteração de digest em TAX-CORR-16 (C2PA / PSDL-T012)
+    tampered_c2pa = copy.deepcopy(catalog)
+    for corr in tampered_c2pa["taxonomic_corrections"]:
+        if corr["correction_id"] == "TAX-CORR-16":
+            corr["psd_ref"]["declaration_digest"] = "sha256:" + ("f" * 64)
+            break
+    with pytest.raises(ValueError, match="TAX-CORR-16"):
+        _validate_catalog_psdl_cross_digests(tampered_c2pa, fixtures, excluded)
 
 
 if __name__ == "__main__":

@@ -23,6 +23,7 @@ use serde_json::{json, Value};
 
 const SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-UCF-PROTOCOL-CATALOG-v0.1.schema.json";
 const CATALOG_REL_PATH: &str = "../../docs/contracts/ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1.json";
+const PSDL_FIXTURES_REL_PATH: &str = "../../docs/contracts/ARKHE-OS-PSDL-FIXTURES-v0.1.json";
 
 const CORE_AUTH_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-AUTH-001.schema.json";
 const CORE_EFFECT_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-EFFECT-001.schema.json";
@@ -93,6 +94,15 @@ const EXPECTED_WAVE1_H0_PROTOCOLS: [(&str, &str, &str); 11] = [
     ("UCF-ID-005", "PSDL-T009", "UCAN"),
     ("UCF-P2P-001", "PSDL-T010", "libp2p"),
     ("UCF-P2P-018", "PSDL-T011", "Nostr"),
+];
+
+const EXPECTED_WAVE2_IOT_TELEMETRY_H0_PROTOCOLS: [(&str, &str, &str); 6] = [
+    ("UCF-MSG-003", "PSDL-T013", "CoAP"),
+    ("UCF-OT-006", "PSDL-T014", "Matter"),
+    ("UCF-OT-007", "PSDL-T015", "Thread"),
+    ("UCF-OT-008", "PSDL-T016", "LoRaWAN"),
+    ("UCF-OT-001", "PSDL-T017", "OPC UA"),
+    ("UCF-OBS-001", "PSDL-T018", "OpenTelemetry Protocol (OTLP)"),
 ];
 
 const EXPECTED_HANDSHAKE_V02_INVARIANTS: [&str; 9] = [
@@ -1041,10 +1051,106 @@ fn validate_catalog_semantics(schema: &Value, catalog: &Value) -> Result<(), Str
     Ok(())
 }
 
+fn validate_catalog_psdl_digest_cross_check(
+    catalog: &Value,
+    psdl_fixtures: &Value,
+) -> Result<(), String> {
+    let positives = psdl_fixtures["positive_psds"]
+        .as_array()
+        .ok_or_else(|| "positive_psds ausente em ARKHE-OS-PSDL-FIXTURES-v0.1.json".to_string())?;
+    if positives.len() != 18 {
+        return Err(format!(
+            "esperadas 18 PSDs positivas (PSDL-T001..T018) em ARKHE-OS-PSDL-FIXTURES-v0.1.json, obtidas {}",
+            positives.len()
+        ));
+    }
+
+    let mut fixture_by_psd_id: BTreeMap<&str, (&str, &str)> = BTreeMap::new();
+    for psd in positives {
+        let psd_id = psd["psd_id"]
+            .as_str()
+            .ok_or_else(|| "psd_id ausente em fixture PSDL".to_string())?;
+        let protocol_id = psd["protocol_id"]
+            .as_str()
+            .ok_or_else(|| format!("protocol_id ausente em '{psd_id}'"))?;
+        let digest = psd["declaration_digest"]
+            .as_str()
+            .ok_or_else(|| format!("declaration_digest ausente em '{psd_id}'"))?;
+        if fixture_by_psd_id
+            .insert(psd_id, (protocol_id, digest))
+            .is_some()
+        {
+            return Err(format!("psd_id duplicado em fixtures PSDL: '{psd_id}'"));
+        }
+    }
+
+    let mut matched_psd_ids: BTreeSet<&str> = BTreeSet::new();
+    let protocols = catalog["protocols"]
+        .as_array()
+        .ok_or_else(|| "protocols ausente no catálogo UCF".to_string())?;
+    for rec in protocols {
+        let psd_ref = &rec["psd_ref"];
+        if !is_verified_psd_ref(psd_ref) {
+            continue;
+        }
+        let pid = rec["protocol_id"].as_str().unwrap_or("");
+        let psd_id = psd_ref["psd_id"].as_str().unwrap_or("");
+        let cat_digest = psd_ref["declaration_digest"].as_str().unwrap_or("");
+        let (fix_pid, fix_digest) = fixture_by_psd_id.get(psd_id).ok_or_else(|| {
+            format!("psd_id '{psd_id}' referenciado por '{pid}' não existe em ARKHE-OS-PSDL-FIXTURES-v0.1.json")
+        })?;
+        if *fix_pid != pid {
+            return Err(format!(
+                "divergência de protocol_id para '{psd_id}': catálogo='{pid}', fixture='{fix_pid}'"
+            ));
+        }
+        if *fix_digest != cat_digest {
+            return Err(format!(
+                "divergência de declaration_digest para '{psd_id}' ('{pid}'): catálogo='{cat_digest}', fixture='{fix_digest}'"
+            ));
+        }
+        matched_psd_ids.insert(psd_id);
+    }
+
+    // Verificação cruzada de TAX-CORR-16 (C2PA / PSDL-T012)
+    let c2pa = catalog["taxonomic_corrections"]
+        .as_array()
+        .and_then(|arr| arr.iter().find(|c| c["correction_id"] == "TAX-CORR-16"))
+        .ok_or_else(|| "TAX-CORR-16 (C2PA) ausente no catálogo UCF".to_string())?;
+    let c2pa_psd = &c2pa["psd_ref"];
+    let c2pa_psd_id = c2pa_psd["psd_id"].as_str().unwrap_or("");
+    let c2pa_digest = c2pa_psd["declaration_digest"].as_str().unwrap_or("");
+    let (fix_c2pa_pid, fix_c2pa_digest) = fixture_by_psd_id.get(c2pa_psd_id).ok_or_else(|| {
+        format!("psd_id '{c2pa_psd_id}' de TAX-CORR-16 ausente em ARKHE-OS-PSDL-FIXTURES-v0.1.json")
+    })?;
+    if *fix_c2pa_pid != "UCF-PROV-C2PA" {
+        return Err(format!(
+            "fixture '{c2pa_psd_id}' deve declarar protocol_id='UCF-PROV-C2PA', obtido '{fix_c2pa_pid}'"
+        ));
+    }
+    if *fix_c2pa_digest != c2pa_digest {
+        return Err(format!(
+            "divergência de declaration_digest em TAX-CORR-16 ('{c2pa_psd_id}'): catálogo='{c2pa_digest}', fixture='{fix_c2pa_digest}'"
+        ));
+    }
+    matched_psd_ids.insert(c2pa_psd_id);
+
+    if matched_psd_ids.len() != fixture_by_psd_id.len() {
+        return Err(format!(
+            "cobertura cruzada incompleta entre catálogo e PSDL fixtures: vinculados {}, fixtures {}",
+            matched_psd_ids.len(),
+            fixture_by_psd_id.len()
+        ));
+    }
+
+    Ok(())
+}
+
 #[test]
 fn validates_canonical_ucf_protocol_catalog_and_core_contract_refs() {
     let schema = load_json(SCHEMA_REL_PATH);
     let catalog = load_json(CATALOG_REL_PATH);
+    let psdl_fixtures = load_json(PSDL_FIXTURES_REL_PATH);
 
     // Verifica metadados Draft 2020-12 do schema
     assert_eq!(
@@ -1079,8 +1185,9 @@ fn validates_canonical_ucf_protocol_catalog_and_core_contract_refs() {
     validate_catalog_semantics(&schema, &catalog)
         .unwrap_or_else(|err| panic!("catálogo canônico UCF falhou validação fail-closed: {err}"));
 
-    // Verifica primeira onda de homologação H0: exatamente 11/138 (~8%) em H0 (DISCOVERED)
-    // com PSDL-T001..T011 e 127/138 em NOT_ASSESSED com PENDING_PSD
+    // Verifica Ondas 1 + 2 de homologação H0: exatamente 17/138 (12.32%) em H0 (DISCOVERED)
+    // com PSDL-T001..T011 (Onda 1) e PSDL-T013..T018 (Onda 2 IoT & Telemetria),
+    // e 121/138 em NOT_ASSESSED com PENDING_PSD
     let protocols = catalog["protocols"].as_array().unwrap();
     let mut h0_records: BTreeMap<&str, &Value> = BTreeMap::new();
     let mut pending_count = 0usize;
@@ -1099,23 +1206,43 @@ fn validates_canonical_ucf_protocol_catalog_and_core_contract_refs() {
     }
     assert_eq!(
         h0_records.len(),
-        11,
-        "primeira onda H0 deve conter exatamente 11/138 (~8%) protocolos homologados em H0"
+        17,
+        "Ondas 1 + 2 H0 devem conter exatamente 17/138 (12.32%) protocolos homologados em H0"
     );
-    assert_eq!(pending_count, 127);
+    assert_eq!(pending_count, 121);
 
-    for (expected_pid, expected_psd_id, expected_name) in EXPECTED_WAVE1_H0_PROTOCOLS {
+    for (expected_pid, expected_psd_id, expected_name) in EXPECTED_WAVE1_H0_PROTOCOLS
+        .iter()
+        .chain(EXPECTED_WAVE2_IOT_TELEMETRY_H0_PROTOCOLS.iter())
+    {
         let rec = h0_records
             .get(expected_pid)
-            .unwrap_or_else(|| panic!("protocolo da onda H0 ausente: '{expected_pid}'"));
-        assert_eq!(rec["name"].as_str(), Some(expected_name));
+            .unwrap_or_else(|| panic!("protocolo homologado em H0 ausente: '{expected_pid}'"));
+        assert_eq!(rec["name"].as_str(), Some(*expected_name));
         assert_eq!(rec["documentary_state"].as_str(), Some("PROFILE_SPECIFIED"));
-        assert_eq!(rec["psd_ref"]["psd_id"].as_str(), Some(expected_psd_id));
+        assert_eq!(rec["psd_ref"]["psd_id"].as_str(), Some(*expected_psd_id));
         assert_eq!(
             rec["homologation_evidence"]["achieved_stage"].as_str(),
             Some("H0")
         );
     }
+
+    // Todos os 5 casos IoT & Telemetria devem ter 100% dos seus protocolos homologados em H0
+    for case in catalog["iot_telemetry_cases"].as_array().unwrap() {
+        let cid = case["case_id"].as_str().unwrap();
+        for pid_val in case["protocol_ids"].as_array().unwrap() {
+            let pid = pid_val.as_str().unwrap();
+            assert!(
+                h0_records.contains_key(pid),
+                "caso IoT/Telemetria '{cid}' referencia protocolo '{pid}' ainda fora de H0 (DISCOVERED)"
+            );
+        }
+    }
+
+    // Verificação cruzada dos digests PSDL-T001..T018 entre catálogo UCF e fixtures PSDL
+    validate_catalog_psdl_digest_cross_check(&catalog, &psdl_fixtures).unwrap_or_else(|err| {
+        panic!("verificação cruzada catálogo <-> PSDL fixtures falhou: {err}")
+    });
 
     // Verifica matriz de costura cross_layer_bindings na raiz (Handshake v0.2 + Hardware Evidence Schema)
     let bindings = catalog
@@ -1384,5 +1511,21 @@ fn rejects_r2_r4_homologation_without_valid_psd_ref() {
     assert!(
         validate_against_schema(&schema, &schema, &c2pa_without_psd, "$").is_err(),
         "TAX-CORR-16 (C2PA) sem psd_ref PSDL-T012 deve falhar fechado"
+    );
+
+    // 11. Divergência de declaration_digest entre catálogo (Onda 2 CoAP / PSDL-T013) e fixtures PSDL deve falhar fechado
+    let psdl_fixtures = load_json(PSDL_FIXTURES_REL_PATH);
+    let coap_idx = catalog["protocols"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|p| p["protocol_id"] == "UCF-MSG-003")
+        .expect("UCF-MSG-003 (CoAP) deve existir");
+    let mut tampered_wave2 = catalog.clone();
+    tampered_wave2["protocols"][coap_idx]["psd_ref"]["declaration_digest"] =
+        json!("sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff");
+    assert!(
+        validate_catalog_psdl_digest_cross_check(&tampered_wave2, &psdl_fixtures).is_err(),
+        "divergência de declaration_digest entre catálogo e PSDL fixtures deve falhar fechado"
     );
 }

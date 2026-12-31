@@ -120,9 +120,7 @@ Todos os 30 módulos encontram-se em estado `NOT_AUTHORIZED` / `NOT_STARTED` dur
 
 ## 5. Catálogo dos 18 Contratos Lógicos
 
-Os 18 contratos lógicos compõem a superfície normativa do `AGI.go`, reutilizando por referência imutável os 5 contratos canônicos consumidos do `Arkhe-OS` (`04`–`08`, em `BASELINE_PRESERVED`) e especificando os 13 contratos próprios do runtime `AGI.go` (`01`–`03`, `09`–`15` e `16`–`18`, todos em `SPECIFIED`) distribuídos nos 8 schemas JSON Draft 2020-12 publicados em `docs/contracts/` — sendo 6 schemas individuais (`01`–`03` e `16`–`18`) e 2 schemas consolidados (`AGI-GO-COGNITIVE-DELEGATION-001.schema.json` para `09`–`11` e `AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json` para `12`–`15`), com `AGI-GO-B01..B18` preservados em `OPEN (BLOCKING)` até validação completa:
-
-> **Nota de Versionamento (`F0 → F1`):** o campo `x-aos-contract.version` nos 8 arquivos `docs/contracts/AGI-GO-*.schema.json` não é alterado durante esta reconciliação de `F0` e será congelado de forma uniforme apenas na transição `F0 → F1`.
+Os 18 contratos lógicos compõem a superfície normativa do `AGI.go`, reutilizando por referência imutável os 5 contratos canônicos do `Arkhe-OS` (`04–08`) e especificando os 13 contratos próprios do runtime `AGI.go`. Todos os 13 contratos próprios (`01–03` e `16–18` em 6 schemas individuais e `09–15` em 2 schemas consolidados) já possuem schemas JSON Draft 2020-12 publicados em `docs/contracts/` (com `AGI-GO-B01..B18` preservados em `OPEN (BLOCKING)` até validação completa):
 
 | # | Contrato Lógico | Origem / Relação | Planos | Schema / Referência | Responsabilidade Principal | Estado `F0` |
 | --- | --- | --- | --- | --- | --- | --- |

@@ -27,12 +27,20 @@ PARENT_PROFILE_REL_PATH = Path("docs/contracts/AOS-JSON-C14N-1-PROFILE.json")
 UCD_18_TABLE_REL_PATH = Path("docs/contracts/AOS-JSON-C14N-1-UCD-18.0.0-NFC-TABLE.json")
 UCD_18_TABLE_SHA256 = "110134b26873862fa06f6996bf3e7d6bd57211825128ff80b046c24b451ffea9"
 
-SAFE_UINT_MAX = 9_007_199_254_740_991
-SAFE_SIGNED_INT_MIN = -9_007_199_254_740_991
-EVIDENCE_V02_MAX_PAYLOAD_BYTES = 16_777_216
-EVIDENCE_V02_MAX_NESTING_DEPTH = 32
-EVIDENCE_V02_MAX_OBJECT_PROPERTIES = 4_096
-EVIDENCE_V02_MAX_ARRAY_ITEMS = 65_536
+SAFE_INT_MIN = -9_007_199_254_740_991
+SAFE_INT_MAX = 9_007_199_254_740_991
+SAFE_UINT_MAX = SAFE_INT_MAX
+SAFE_SIGNED_INT_MIN = SAFE_INT_MIN
+MAX_DOCUMENT_BYTES = 16_777_216
+MAX_DEPTH = 32
+MAX_PROPERTIES = 4_096
+MAX_ARRAY_ITEMS = 65_536
+MAX_STRING_BYTES = 1_048_576
+MAX_KEY_UTF8_BYTES = 256
+EVIDENCE_V02_MAX_PAYLOAD_BYTES = MAX_DOCUMENT_BYTES
+EVIDENCE_V02_MAX_NESTING_DEPTH = MAX_DEPTH
+EVIDENCE_V02_MAX_OBJECT_PROPERTIES = MAX_PROPERTIES
+EVIDENCE_V02_MAX_ARRAY_ITEMS = MAX_ARRAY_ITEMS
 PPM_MAX = 1_000_000
 PPB_MAX = 1_000_000_000
 BPS_MAX = 10_000
@@ -80,7 +88,24 @@ FORBIDDEN_ENVELOPE_FIELDS = (
     "homologation_state",
 )
 SIG_MAGIC_NULL_TERMINATED = b"ARKHE:HARDWARE:SIG:V1\x00"
-SIGNATURE_V1_MAGIC_NULL_TERMINATED = b"ARKHE:HARDWARE:SIGNATURE:V1\x00"
+DOCUMENT_DIGEST_PREFIX_NULL_TERMINATED = b"ARKHE:HARDWARE:DOCUMENT:DIGEST:V1\x00"
+NORMATIVE_SIG_MAGIC_NULL_TERMINATED = b"ARKHE:HARDWARE:SIGNATURE:V1\x00"
+SIGNATURE_V1_MAGIC_NULL_TERMINATED = NORMATIVE_SIG_MAGIC_NULL_TERMINATED
+EXPECTED_SIGNATURE_DOMAINS = (
+    "PARTNER_SUBMISSION",
+    "CALIBRATION_CERT",
+    "BENCH_RECORD",
+    "HSE_CLEARANCE",
+    "HBOM_MANIFEST",
+    "ARTIFACT",
+    "DIGITAL_TWIN_HANDSHAKE",
+    "HOMOLOGATION_DOSSIER",
+    "EVIDENCE_EVENT",
+)
+ALLOWED_SIGNATURE_DOMAINS = frozenset(EXPECTED_SIGNATURE_DOMAINS)
+EXPECTED_INVARIANT_IDS = tuple(f"CAN-I{i:02d}" for i in range(1, 15))
+EXPECTED_THREAT_IDS = tuple(f"CAN-T{i:02d}" for i in range(1, 13))
+EXPECTED_ERROR_CODES = tuple(f"CAN-E{i:03d}" for i in range(1, 28))
 EXPECTED_V02_DOMAIN_KEYS = (
     "ARTIFACT",
     "BENCH_RECORD",
@@ -100,9 +125,48 @@ EXPECTED_V02_DOMAINS_BY_KEY = {
 }
 ALLOWED_V02_DOMAINS = frozenset(EXPECTED_V02_DOMAINS_BY_KEY.values())
 EXPECTED_HW_INVARIANT_IDS = tuple(f"HW-C14N-I{i:02d}" for i in range(1, 9))
-EXPECTED_CAN_INVARIANT_IDS = tuple(f"CAN-I{i:02d}" for i in range(1, 15))
-EXPECTED_CAN_ERROR_CODES = tuple(f"CAN-E{i:03d}" for i in range(1, 28))
+EXPECTED_CAN_INVARIANT_IDS = EXPECTED_INVARIANT_IDS
+EXPECTED_CAN_ERROR_CODES = EXPECTED_ERROR_CODES
 EXPECTED_VECTOR_IDS = tuple(f"CAN-T{i:03d}" for i in range(1, 33))
+
+SYMBOLIC_TO_CAN_ERROR: dict[str, str] = {
+    "REJECTED_EMPTY_INPUT": "CAN-E001",
+    "REJECTED_UTF8_BOM": "CAN-E002",
+    "REJECTED_INVALID_UTF8": "CAN-E003",
+    "REJECTED_LONE_SURROGATE": "CAN-E004",
+    "REJECTED_NON_NFC_STRING": "CAN-E005",
+    "REJECTED_JSON_SYNTAX": "CAN-E006",
+    "REJECTED_TRAILING_DATA": "CAN-E007",
+    "REJECTED_ROOT_MUST_BE_OBJECT": "CAN-E008",
+    "REJECTED_DUPLICATE_KEY": "CAN-E009",
+    "REJECTED_FLOAT_OR_EXPONENT": "CAN-E010",
+    "REJECTED_NEGATIVE_ZERO": "CAN-E011",
+    "REJECTED_LEADING_ZERO_NUMBER": "CAN-E012",
+    "REJECTED_NON_FINITE_NUMBER": "CAN-E013",
+    "REJECTED_INTEGER_OUT_OF_SAFE_RANGE": "CAN-E014",
+    "REJECTED_MAX_DOCUMENT_BYTES_EXCEEDED": "CAN-E015",
+    "REJECTED_MAX_DEPTH_EXCEEDED": "CAN-E016",
+    "REJECTED_MAX_PROPERTIES_EXCEEDED": "CAN-E017",
+    "REJECTED_MAX_ARRAY_ITEMS_EXCEEDED": "CAN-E018",
+    "REJECTED_MAX_STRING_BYTES_EXCEEDED": "CAN-E019",
+    "REJECTED_MAX_KEY_UTF8_BYTES_EXCEEDED": "CAN-E020",
+    "REJECTED_HARDWARE_METRIC_OUT_OF_RANGE": "CAN-E021",
+    "REJECTED_NON_CANONICAL_DECIMAL_STRING": "CAN-E021",
+    "REJECTED_ZERO_DENOMINATOR": "CAN-E021",
+    "REJECTED_UNREDUCED_RATIONAL": "CAN-E021",
+    "REJECTED_INVALID_RATIO_SIGN": "CAN-E021",
+    "REJECTED_RATIO_SCALE_OUT_OF_BOUNDS": "CAN-E021",
+    "REJECTED_ENVELOPE_FIELD_IN_PAYLOAD": "CAN-E022",
+    "REJECTED_DUPLICATE_SET_MEMBER": "CAN-E023",
+    "REJECTED_INVALID_SET_ELEMENT": "CAN-E023",
+    "REJECTED_DIGEST_DOMAIN_CONFUSION": "CAN-E024",
+    "REJECTED_LENGTH_PREFIX_OVERFLOW": "CAN-E025",
+    "REJECTED_INVALID_DIGEST": "CAN-E025",
+    "REJECTED_ED25519_INVALID_KEY": "CAN-E026",
+    "REJECTED_ED25519_INVALID_SIGNATURE": "CAN-E026",
+    "REJECTED_ED25519_SIGNATURE_MISMATCH": "CAN-E027",
+    "REJECTED_ED25519_MALLEABLE_SIGNATURE": "CAN-E027",
+}
 
 # Parâmetros RFC 8032 Ed25519 (Python puro, zero dependências externas)
 _ED25519_P = 2**255 - 19
@@ -112,11 +176,13 @@ _ED25519_I = pow(2, (_ED25519_P - 1) // 4, _ED25519_P)
 
 
 class HardwareC14nRejectionError(ValueError):
-    """Erro fail-closed explícito com código normativo de rejeição."""
+    """Erro fail-closed explícito com código normativo de rejeição (simbólico e CAN-E001..E027)."""
 
     def __init__(self, code: str, detail: str) -> None:
-        super().__init__(f"{code}: {detail}")
+        can_code = SYMBOLIC_TO_CAN_ERROR.get(code, "CAN-E006")
+        super().__init__(f"{can_code} ({code}): {detail}")
         self.code = code
+        self.can_code = can_code
         self.detail = detail
 
 
@@ -250,17 +316,19 @@ def utf16_code_unit_key(text: str) -> tuple[int, ...]:
 
 
 class StrictHardwareJsonParser:
-    """Parser JSON lexical estrito fail-closed (v0.1 sem negativo; v0.2 com inteiros negativos seguros e limites operacionais)."""
+    """Parser JSON lexical estrito fail-closed (inteiros seguros com sinal, sem -0/float/auto-NFC, limites operacionais)."""
 
     def __init__(
         self,
         src: str,
         nfc_checker: Ucd18NfcChecker,
         *,
-        allow_negative_safe_integers: bool = False,
-        max_depth: int = 64,
-        max_object_properties: int | None = None,
-        max_array_items: int | None = None,
+        allow_negative_safe_integers: bool = True,
+        max_depth: int = MAX_DEPTH,
+        max_object_properties: int | None = MAX_PROPERTIES,
+        max_array_items: int | None = MAX_ARRAY_ITEMS,
+        neg_zero_error_code: str = "REJECTED_NEGATIVE_ZERO",
+        max_properties_error_code: str = "REJECTED_MAX_PROPERTIES_EXCEEDED",
     ) -> None:
         self.src = src
         self.length = len(src)
@@ -270,6 +338,8 @@ class StrictHardwareJsonParser:
         self.max_depth = max_depth
         self.max_object_properties = max_object_properties
         self.max_array_items = max_array_items
+        self.neg_zero_error_code = neg_zero_error_code
+        self.max_properties_error_code = max_properties_error_code
 
     def skip_ws(self) -> None:
         while self.pos < self.length and self.src[self.pos] in " \t\r\n":
@@ -301,11 +371,19 @@ class StrictHardwareJsonParser:
             raise HardwareC14nRejectionError("REJECTED_JSON_SYNTAX", "fim inesperado da entrada")
         ch = self.src[self.pos]
         if ch == "{":
+            if depth + 1 > self.max_depth:
+                raise HardwareC14nRejectionError(
+                    "REJECTED_MAX_DEPTH_EXCEEDED", f"profundidade > {self.max_depth}"
+                )
             return self._parse_object(path, depth + 1)
         if ch == "[":
+            if depth + 1 > self.max_depth:
+                raise HardwareC14nRejectionError(
+                    "REJECTED_MAX_DEPTH_EXCEEDED", f"profundidade > {self.max_depth}"
+                )
             return self._parse_array(path, depth + 1)
         if ch == '"':
-            return self._parse_string(path)
+            return self._parse_string(path, is_key=False)
         if self.src.startswith("true", self.pos):
             self.pos += 4
             return True
@@ -336,15 +414,15 @@ class StrictHardwareJsonParser:
             self.skip_ws()
             if self.pos >= self.length or self.src[self.pos] != '"':
                 raise HardwareC14nRejectionError("REJECTED_JSON_SYNTAX", "esperada chave string")
-            key = self._parse_string(path)
+            key = self._parse_string(path, is_key=True)
             if key in out:
                 raise HardwareC14nRejectionError(
                     "REJECTED_DUPLICATE_KEY", f"chave duplicada '{key}'"
                 )
-            if self.max_object_properties is not None and len(out) + 1 > self.max_object_properties:
+            if self.max_object_properties is not None and len(out) >= self.max_object_properties:
                 raise HardwareC14nRejectionError(
-                    "REJECTED_MAX_OBJECT_PROPERTIES_EXCEEDED",
-                    f"objeto em {path} excede {self.max_object_properties} propriedades",
+                    self.max_properties_error_code,
+                    f"objeto excede {self.max_object_properties} propriedades em {path}",
                 )
             self.skip_ws()
             if self.pos >= self.length or self.src[self.pos] != ":":
@@ -376,7 +454,7 @@ class StrictHardwareJsonParser:
             return out
         idx = 0
         while True:
-            if self.max_array_items is not None and idx + 1 > self.max_array_items:
+            if self.max_array_items is not None and idx >= self.max_array_items:
                 raise HardwareC14nRejectionError(
                     "REJECTED_MAX_ARRAY_ITEMS_EXCEEDED",
                     f"array em {path} excede {self.max_array_items} itens",
@@ -394,7 +472,7 @@ class StrictHardwareJsonParser:
                 return out
             raise HardwareC14nRejectionError("REJECTED_JSON_SYNTAX", "esperado ',' ou ']'")
 
-    def _parse_string(self, path: str) -> str:
+    def _parse_string(self, path: str, *, is_key: bool = False) -> str:
         self.pos += 1
         chars: list[str] = []
         while self.pos < self.length:
@@ -402,6 +480,18 @@ class StrictHardwareJsonParser:
             if ch == '"':
                 self.pos += 1
                 result = "".join(chars)
+                utf8_len = len(result.encode("utf-8"))
+                if is_key:
+                    if utf8_len > MAX_KEY_UTF8_BYTES:
+                        raise HardwareC14nRejectionError(
+                            "REJECTED_MAX_KEY_UTF8_BYTES_EXCEEDED",
+                            f"chave excede {MAX_KEY_UTF8_BYTES} bytes UTF-8 em '{path}'",
+                        )
+                elif utf8_len > MAX_STRING_BYTES:
+                    raise HardwareC14nRejectionError(
+                        "REJECTED_MAX_STRING_BYTES_EXCEEDED",
+                        f"string excede {MAX_STRING_BYTES} bytes UTF-8 em '{path}'",
+                    )
                 if not self.nfc.is_nfc(result):
                     raise HardwareC14nRejectionError(
                         "REJECTED_NON_NFC_STRING", f"string fora de NFC em '{path}'"
@@ -483,7 +573,7 @@ class StrictHardwareJsonParser:
             )
         if not self.allow_negative_safe_integers and token.startswith("-"):
             raise HardwareC14nRejectionError(
-                "REJECTED_NEGATIVE_OR_NEG_ZERO", f"negativo/-0 proibido em {path}: {token}"
+                self.neg_zero_error_code, f"negativo/-0 proibido em {path}: {token}"
             )
         if "." in token or "e" in token or "E" in token:
             raise HardwareC14nRejectionError(
@@ -491,21 +581,21 @@ class StrictHardwareJsonParser:
             )
         if token == "-0":
             raise HardwareC14nRejectionError(
-                "REJECTED_NEGATIVE_OR_NEG_ZERO", f"-0 proibido em {path}: {token}"
+                self.neg_zero_error_code, f"-0 proibido em {path}: {token}"
             )
         digits = token[1:] if token.startswith("-") else token
+        if not digits or not digits.isdigit():
+            raise HardwareC14nRejectionError("REJECTED_JSON_SYNTAX", f"número inválido '{token}'")
         if len(digits) > 1 and digits.startswith("0"):
             raise HardwareC14nRejectionError(
                 "REJECTED_LEADING_ZERO_NUMBER", f"zero à esquerda em {path}: {token}"
             )
-        if not digits or not digits.isdigit():
-            raise HardwareC14nRejectionError("REJECTED_JSON_SYNTAX", f"número inválido '{token}'")
         val = int(token)
-        min_allowed = SAFE_SIGNED_INT_MIN if self.allow_negative_safe_integers else 0
-        if val < min_allowed or val > SAFE_UINT_MAX:
+        min_allowed = SAFE_INT_MIN if self.allow_negative_safe_integers else 0
+        if val < min_allowed or val > SAFE_INT_MAX:
             raise HardwareC14nRejectionError(
                 "REJECTED_INTEGER_OUT_OF_SAFE_RANGE",
-                f"{val} fora de [{min_allowed}, {SAFE_UINT_MAX}] em {path}",
+                f"{val} fora de [{min_allowed}, {SAFE_INT_MAX}] em {path}",
             )
         return val
 
@@ -569,6 +659,11 @@ def validate_hardware_metrology_fields(node: Any, path: str = "$") -> None:
                 raise HardwareC14nRejectionError(
                     "REJECTED_JSON_SYNTAX", f"racional inválido em {path}"
                 )
+            if num < 0 or den < 0:
+                raise HardwareC14nRejectionError(
+                    "REJECTED_HARDWARE_METRIC_OUT_OF_RANGE",
+                    f"racional negativo em {path}: {num}/{den}",
+                )
             if den == 0:
                 raise HardwareC14nRejectionError(
                     "REJECTED_ZERO_DENOMINATOR", f"denominador 0 em {path}"
@@ -599,15 +694,13 @@ def validate_hardware_metrology_fields(node: Any, path: str = "$") -> None:
                 raise HardwareC14nRejectionError(
                     "REJECTED_JSON_SYNTAX", f"decimal com sinal inválido em {path}"
                 )
-            if scale > MAX_SIGNED_SCALE_POWER10:
+            if mag < 0 or scale < 0 or scale > MAX_SIGNED_SCALE_POWER10:
                 raise HardwareC14nRejectionError(
                     "REJECTED_RATIO_SCALE_OUT_OF_BOUNDS",
-                    f"scale_power10={scale} > {MAX_SIGNED_SCALE_POWER10}",
+                    f"magnitude/scale fora dos limites em {path}",
                 )
             if mag == 0 and sign == "NEG":
-                raise HardwareC14nRejectionError(
-                    "REJECTED_NEGATIVE_OR_NEG_ZERO", f"-0 proibido em {path}"
-                )
+                raise HardwareC14nRejectionError("REJECTED_NEGATIVE_ZERO", f"-0 proibido em {path}")
             return
 
         for key, value in node.items():
@@ -710,6 +803,11 @@ def canonicalize_hardware_json(
     reject_envelope_fields: bool = True,
 ) -> tuple[bytes, str]:
     """Executa o pipeline completo ARKHE-HARDWARE-C14N-1 -> (canonical_jcs_bytes, jcs_sha256_hex)."""
+    if len(raw_bytes) > MAX_DOCUMENT_BYTES:
+        raise HardwareC14nRejectionError(
+            "REJECTED_MAX_DOCUMENT_BYTES_EXCEEDED",
+            f"documento excede {MAX_DOCUMENT_BYTES} bytes ({len(raw_bytes)} bytes)",
+        )
     if raw_bytes.startswith(b"\xef\xbb\xbf"):
         raise HardwareC14nRejectionError("REJECTED_UTF8_BOM", "BOM UTF-8 proibido")
     try:
@@ -731,6 +829,16 @@ def canonicalize_hardware_json(
     return canon_bytes, hashlib.sha256(canon_bytes).hexdigest()
 
 
+def compute_document_digest(canonical_bytes: bytes) -> str:
+    """Calcula SHA256('ARKHE:HARDWARE:DOCUMENT:DIGEST:V1\\x00' || CANONICAL_JSON_BYTES)."""
+    return hashlib.sha256(DOCUMENT_DIGEST_PREFIX_NULL_TERMINATED + canonical_bytes).hexdigest()
+
+
+def compute_raw_file_digest(original_file_bytes: bytes) -> str:
+    """Calcula SHA256(ORIGINAL_FILE_BYTES) separado do digest documental canônico."""
+    return hashlib.sha256(original_file_bytes).hexdigest()
+
+
 def compute_hardware_domain_digest(domain_ascii: str, canonical_bytes: bytes) -> str:
     if domain_ascii not in ALLOWED_DOMAINS:
         raise HardwareC14nRejectionError(
@@ -745,6 +853,43 @@ def encode_length_prefix_u32be(field_bytes: bytes) -> bytes:
             "REJECTED_LENGTH_PREFIX_OVERFLOW", f"campo excede {MAX_LENGTH_PREFIX_BYTES} bytes"
         )
     return len(field_bytes).to_bytes(4, "big") + field_bytes
+
+
+def build_normative_ed25519_preimage(
+    *,
+    purpose: str,
+    schema_id: str,
+    schema_version: str,
+    document_digest_hex: str,
+    expected_purpose: str | None = None,
+) -> bytes:
+    """Constrói preimage normativo ARKHE:HARDWARE:SIGNATURE:V1\\x00 || LP32(purpose) || LP32(schema_id) || LP32(schema_version) || document_digest."""
+    nfc = get_nfc_checker()
+    for label, val in (
+        ("purpose", purpose),
+        ("schema_id", schema_id),
+        ("schema_version", schema_version),
+    ):
+        if not nfc.is_nfc(val):
+            raise HardwareC14nRejectionError("REJECTED_NON_NFC_STRING", f"{label} fora de NFC")
+    if purpose not in ALLOWED_SIGNATURE_DOMAINS or (
+        expected_purpose is not None and purpose != expected_purpose
+    ):
+        raise HardwareC14nRejectionError(
+            "REJECTED_DIGEST_DOMAIN_CONFUSION",
+            f"domínio de assinatura '{purpose}' inválido (esperado '{expected_purpose}')",
+        )
+    if not SHA256_HEX_RE.match(document_digest_hex):
+        raise HardwareC14nRejectionError(
+            "REJECTED_INVALID_DIGEST", "document_digest deve ser hex SHA-256"
+        )
+    return (
+        NORMATIVE_SIG_MAGIC_NULL_TERMINATED
+        + encode_length_prefix_u32be(purpose.encode("utf-8"))
+        + encode_length_prefix_u32be(schema_id.encode("utf-8"))
+        + encode_length_prefix_u32be(schema_version.encode("utf-8"))
+        + bytes.fromhex(document_digest_hex)
+    )
 
 
 def build_hardware_signing_preimage(
@@ -808,6 +953,8 @@ def canonicalize_hardware_evidence_v02_json(
         max_depth=EVIDENCE_V02_MAX_NESTING_DEPTH,
         max_object_properties=EVIDENCE_V02_MAX_OBJECT_PROPERTIES,
         max_array_items=EVIDENCE_V02_MAX_ARRAY_ITEMS,
+        neg_zero_error_code="REJECTED_NEGATIVE_OR_NEG_ZERO",
+        max_properties_error_code="REJECTED_MAX_OBJECT_PROPERTIES_EXCEEDED",
     ).parse(require_root_object=True)
     if reject_envelope_fields:
         for field in FORBIDDEN_ENVELOPE_FIELDS:
@@ -1035,8 +1182,22 @@ def _case_raw_bytes(case: dict[str, Any]) -> bytes:
 # ---------------------------------------------------------------------------
 
 
+def _expect_can_rejection(fn: Any, expected_can_code: str, label: str) -> None:
+    try:
+        fn()
+    except HardwareC14nRejectionError as err:
+        require(
+            err.can_code == expected_can_code,
+            f"{label}: esperado '{expected_can_code}', obtido '{err.can_code}' ({err.code}: {err.detail})",
+        )
+        return
+    raise RuntimeError(
+        f"FAIL_CLOSED: {label}: entrada inválida foi aceita (esperado '{expected_can_code}')"
+    )
+
+
 def test_profile_metadata_parent_parity_and_epistemic_locks() -> None:
-    """Valida metadados, paridade com AOS-JSON-C14N-1 e travas epistêmicas de Fase 0."""
+    """Valida metadados, ponte Unicode 15.1.0↔18.0.0, domínio numérico com sinal, limites, 14 invariantes, 12 ameaças, 27 erros, 9 domínios Ed25519 e travas de Fase 0."""
     contract = load_contract()
     parent = json.loads((REPO_ROOT / PARENT_PROFILE_REL_PATH).read_text(encoding="utf-8"))
 
@@ -1053,16 +1214,97 @@ def test_profile_metadata_parent_parity_and_epistemic_locks() -> None:
         contract["unicode_policy"]["ucd_nfc_table_sha256"] == UCD_18_TABLE_SHA256,
         "ucd_nfc_table_sha256",
     )
+
+    # Ponte de compatibilidade Unicode 15.1.0 NFC <-> 18.0.0 NFC
+    bridge = contract["unicode_policy"]["compatibility_bridge"]
+    require(bridge["baseline_spec_unicode_version"] == "15.1.0", "bridge baseline 15.1.0")
+    require(bridge["pinned_runtime_unicode_version"] == "18.0.0", "bridge runtime 18.0.0")
+    require(bridge["normalization_form"] == "NFC", "bridge NFC")
     require(
-        contract["numeric_domain"]["max_value"]
-        == parent["numeric_domain"]["max_value"]
-        == SAFE_UINT_MAX,
-        "safe_uint_max",
+        bridge["pinned_table_path"] == "docs/contracts/AOS-JSON-C14N-1-UCD-18.0.0-NFC-TABLE.json",
+        "bridge table path",
     )
-    require(contract["numeric_domain"]["forbid_floats"] is True, "forbid_floats")
+    require(bridge["pinned_table_sha256"] == UCD_18_TABLE_SHA256, "bridge table sha256")
+
+    # Domínio numérico com sinal [-(2^53-1), +(2^53-1)] rejeitando -0, floats, expoentes, NaN/Infinity
+    num = contract["numeric_domain"]
+    require(num["allowed_kind"] == "SIGNED_SAFE_INTEGER_ONLY", "signed safe integer")
+    require(num["min_value"] == SAFE_INT_MIN, "safe_int_min")
+    require(
+        num["max_value"] == parent["numeric_domain"]["max_value"] == SAFE_INT_MAX,
+        "safe_int_max",
+    )
+    require(num["forbid_negative"] is False, "forbid_negative false")
+    require(num["forbid_negative_zero"] is True, "forbid_negative_zero true")
+    require(num["forbid_floats"] is True, "forbid_floats")
+    require(num["forbid_exponents"] is True, "forbid_exponents")
+    require(num["forbid_leading_zeros"] is True, "forbid_leading_zeros")
+
+    # Limites operacionais fail-closed
+    limits = contract["operational_limits"]
+    require(limits["max_document_bytes"] == MAX_DOCUMENT_BYTES, "max_document_bytes")
+    require(limits["max_depth"] == MAX_DEPTH, "max_depth")
+    require(limits["max_properties"] == MAX_PROPERTIES, "max_properties")
+    require(limits["max_array_items"] == MAX_ARRAY_ITEMS, "max_array_items")
+    require(limits["max_string_bytes"] == MAX_STRING_BYTES, "max_string_bytes")
+    require(limits["max_key_utf8_bytes"] == MAX_KEY_UTF8_BYTES, "max_key_utf8_bytes")
+    require(contract["object_rules"]["max_nesting_depth"] == MAX_DEPTH, "object_rules max_depth")
+
+    # 14 invariantes (CAN-I01..CAN-I14)
+    invs = contract["invariants"]
+    require(
+        tuple(inv["id"] for inv in invs) == EXPECTED_INVARIANT_IDS,
+        "14 invariantes CAN-I01..CAN-I14",
+    )
+
+    # 12 ameaças (CAN-T01..CAN-T12)
+    threats = contract["threats"]
+    require(
+        tuple(t["id"] for t in threats) == EXPECTED_THREAT_IDS,
+        "12 ameaças CAN-T01..CAN-T12",
+    )
+
+    # 27 códigos de erro (CAN-E001..CAN-E027)
+    errors = contract["error_codes"]
+    require(
+        tuple(e["code"] for e in errors) == EXPECTED_ERROR_CODES,
+        "27 códigos CAN-E001..CAN-E027",
+    )
+    for err_entry in errors:
+        sym = err_entry["symbolic_name"]
+        require(
+            SYMBOLIC_TO_CAN_ERROR.get(sym) == err_entry["code"],
+            f"mapeamento divergente para {err_entry['code']} -> {sym}",
+        )
+
+    # Digest documental separado de SHA256(ORIGINAL_FILE_BYTES)
+    doc_dig = contract["document_digest"]
+    require(
+        doc_dig["domain_prefix_ascii"] == "ARKHE:HARDWARE:DOCUMENT:DIGEST:V1",
+        "document_digest prefix ascii",
+    )
+    require(
+        doc_dig["domain_prefix_null_terminated_hex"]
+        == DOCUMENT_DIGEST_PREFIX_NULL_TERMINATED.hex(),
+        "document_digest prefix hex",
+    )
+    require(doc_dig["raw_vs_canonical_separation_required"] is True, "raw vs canonical separation")
+
+    # Framing Ed25519 normativo e 9 domínios (PARTNER_SUBMISSION..EVIDENCE_EVENT)
     require(
         contract["hardware_signature_envelope"]["envelope_schema"]["additionalProperties"] is False,
         "envelope additionalProperties must be false",
+    )
+    norm_framing = contract["hardware_signature_envelope"]["normative_ed25519_framing"]
+    require(norm_framing["magic_ascii"] == "ARKHE:HARDWARE:SIGNATURE:V1", "normative magic ascii")
+    require(
+        norm_framing["magic_null_terminated_hex"] == NORMATIVE_SIG_MAGIC_NULL_TERMINATED.hex(),
+        "normative magic hex",
+    )
+    require(norm_framing["domain_count"] == 9, "9 domínios Ed25519")
+    require(
+        tuple(d["purpose"] for d in norm_framing["domains"]) == EXPECTED_SIGNATURE_DOMAINS,
+        "sequência dos 9 domínios PARTNER_SUBMISSION..EVIDENCE_EVENT",
     )
 
     epistemic = contract["epistemic_state"]
@@ -1074,14 +1316,14 @@ def test_profile_metadata_parent_parity_and_epistemic_locks() -> None:
 
 
 def test_six_hardware_domain_separators_prefix_free() -> None:
-    """Valida os 6 separadores de domínio SHA-256 (prefix-free, null-terminated)."""
+    """Valida os 6 separadores de domínio SHA-256 + prefixo documental (prefix-free, null-terminated)."""
     contract = load_contract()
     dom_block = contract["domain_separators"]
     entries = dom_block["entries"]
     require(dom_block["count"] == 6 and len(entries) == 6, "exatamente 6 domínios")
     require(tuple(e["key"] for e in entries) == EXPECTED_DOMAIN_KEYS, "chaves de domínio")
 
-    raw_list: list[bytes] = []
+    raw_list: list[bytes] = [DOCUMENT_DIGEST_PREFIX_NULL_TERMINATED]
     for entry in entries:
         ascii_dom = entry["ascii"]
         require(
@@ -1102,7 +1344,7 @@ def test_six_hardware_domain_separators_prefix_free() -> None:
 
 
 def test_conformance_vectors_can_t001_to_t032_complete_and_verified() -> None:
-    """Verifica todos os 32 vetores CAN-T001..CAN-T032 (positivos e negativos) fail-closed."""
+    """Verifica todos os 32 vetores CAN-T001..CAN-T032 (positivos e negativos) e os 9 domínios Ed25519 fail-closed."""
     contract = load_contract()
     vectors = contract["conformance_vectors"]
     summary = contract["conformance_vectors_summary"]
@@ -1123,10 +1365,13 @@ def test_conformance_vectors_can_t001_to_t032_complete_and_verified() -> None:
         if kind == "positive":
             if cat == "sha256_six_domain_separation":
                 canon_bytes, jcs_sha = canonicalize_hardware_json(vec["input_json"].encode("utf-8"))
+                doc_sha = compute_document_digest(canon_bytes)
                 require(canon_bytes.decode("utf-8") == vec["canonical_utf8"], vec_id)
                 require(canon_bytes.hex() == vec["canonical_hex"], vec_id)
                 require(jcs_sha == vec["jcs_sha256"], vec_id)
-                seen_digests: set[str] = set()
+                require(doc_sha == vec["document_digest_sha256"], f"{vec_id}: document_digest")
+                require(doc_sha != jcs_sha, f"{vec_id}: doc_sha != jcs_sha")
+                seen_digests: set[str] = {doc_sha}
                 for dom_key, expected_hex in vec["expected_domain_digests"].items():
                     actual = compute_hardware_domain_digest(
                         EXPECTED_DOMAINS_BY_KEY[dom_key], canon_bytes
@@ -1134,31 +1379,50 @@ def test_conformance_vectors_can_t001_to_t032_complete_and_verified() -> None:
                     require(actual == expected_hex, f"{vec_id}:{dom_key}")
                     require(actual != jcs_sha, f"{vec_id}:{dom_key} igual ao JCS bruto")
                     seen_digests.add(actual)
-                require(len(seen_digests) == 6, f"{vec_id}: 6 digests distintos")
+                require(
+                    len(seen_digests) == 7, f"{vec_id}: 6 domínios + digest documental distintos"
+                )
             elif cat == "sha256_avalanche_sensitivity":
                 canon_bytes, jcs_sha = canonicalize_hardware_json(vec["input_json"].encode("utf-8"))
+                doc_sha = compute_document_digest(canon_bytes)
                 dom_sha = compute_hardware_domain_digest(vec["digest_domain"], canon_bytes)
                 require(jcs_sha == vec["jcs_sha256"], vec_id)
+                require(doc_sha == vec["document_digest_sha256"], f"{vec_id}: document_digest")
                 require(dom_sha == vec["domain_digest_sha256"], vec_id)
                 mutated = bytearray(canon_bytes)
                 mutated[vec["flip_byte_index"]] ^= vec["flip_xor_mask"]
                 mut_jcs = hashlib.sha256(bytes(mutated)).hexdigest()
+                mut_doc = compute_document_digest(bytes(mutated))
                 mut_dom = compute_hardware_domain_digest(vec["digest_domain"], bytes(mutated))
                 require(mut_jcs == vec["mutated_jcs_sha256"] and mut_jcs != jcs_sha, vec_id)
+                require(mut_doc != doc_sha, f"{vec_id}: avalanche document_digest")
                 require(
                     mut_dom == vec["mutated_domain_digest_sha256"] and mut_dom != dom_sha, vec_id
                 )
             else:
                 array_policy = vec.get("array_policy")
+                raw_input = vec["input_json"].encode("utf-8")
                 canon_bytes, jcs_sha = canonicalize_hardware_json(
-                    vec["input_json"].encode("utf-8"), array_policy=array_policy
+                    raw_input, array_policy=array_policy
                 )
+                doc_sha = compute_document_digest(canon_bytes)
                 dom_sha = compute_hardware_domain_digest(vec["digest_domain"], canon_bytes)
                 require(canon_bytes.decode("utf-8") == vec["canonical_utf8"], vec_id)
                 require(canon_bytes.hex() == vec["canonical_hex"], vec_id)
                 require(jcs_sha == vec["jcs_sha256"], vec_id)
+                require(doc_sha == vec["document_digest_sha256"], f"{vec_id}: document_digest")
+                require(doc_sha != jcs_sha, f"{vec_id}: document_digest != jcs_sha256")
                 require(dom_sha == vec["domain_digest_sha256"], vec_id)
                 require(dom_sha != jcs_sha, f"{vec_id}: separação de domínio")
+                require(dom_sha != doc_sha, f"{vec_id}: domain_digest != document_digest")
+
+                if "raw_file_sha256" in vec:
+                    raw_sha = compute_raw_file_digest(raw_input)
+                    require(raw_sha == vec["raw_file_sha256"], f"{vec_id}: raw_file_sha256")
+                    require(
+                        raw_sha != doc_sha and raw_sha != jcs_sha,
+                        f"{vec_id}: separação arquivo bruto vs canônico",
+                    )
 
                 # Idempotência obrigatória
                 recanon, rejcs = canonicalize_hardware_json(canon_bytes, array_policy=array_policy)
@@ -1206,6 +1470,89 @@ def test_conformance_vectors_can_t001_to_t032_complete_and_verified() -> None:
                         env["public_key_hex"],
                         preimage,
                         env["signature_hex"],
+                    )
+
+                if "normative_ed25519_signature" in vec:
+                    nsig = vec["normative_ed25519_signature"]
+                    require(nsig["document_digest_sha256"] == doc_sha, f"{vec_id}: norm doc digest")
+                    npre = build_normative_ed25519_preimage(
+                        purpose=nsig["purpose"],
+                        schema_id=nsig["schema_id"],
+                        schema_version=nsig["schema_version"],
+                        document_digest_hex=nsig["document_digest_sha256"],
+                        expected_purpose=nsig["purpose"],
+                    )
+                    require(
+                        len(npre) == nsig["signing_preimage_byte_length"], f"{vec_id}: norm pre len"
+                    )
+                    require(npre.hex() == nsig["signing_preimage_hex"], f"{vec_id}: norm pre hex")
+                    require(
+                        hashlib.sha256(npre).hexdigest() == nsig["signing_preimage_sha256"],
+                        f"{vec_id}: norm pre sha256",
+                    )
+                    verify_ed25519_pure(
+                        bytes.fromhex(nsig["public_key_hex"]),
+                        npre,
+                        bytes.fromhex(nsig["signature_hex"]),
+                    )
+                    _cross_verify_with_cryptography_if_installed(
+                        vec["ed25519_seed_hex"],
+                        nsig["public_key_hex"],
+                        npre,
+                        nsig["signature_hex"],
+                    )
+
+                if "normative_nine_domain_signatures" in vec:
+                    nine_map = vec["normative_nine_domain_signatures"]
+                    require(
+                        tuple(nine_map.keys()) == EXPECTED_SIGNATURE_DOMAINS,
+                        f"{vec_id}: 9 domínios Ed25519 exatos",
+                    )
+                    seen_sigs: set[str] = set()
+                    for dom_purpose in EXPECTED_SIGNATURE_DOMAINS:
+                        entry = nine_map[dom_purpose]
+                        npre = build_normative_ed25519_preimage(
+                            purpose=entry["purpose"],
+                            schema_id=entry["schema_id"],
+                            schema_version=entry["schema_version"],
+                            document_digest_hex=doc_sha,
+                            expected_purpose=dom_purpose,
+                        )
+                        require(
+                            len(npre) == entry["signing_preimage_byte_length"],
+                            f"{vec_id}:{dom_purpose}: len",
+                        )
+                        require(
+                            npre.hex() == entry["signing_preimage_hex"],
+                            f"{vec_id}:{dom_purpose}: hex",
+                        )
+                        require(
+                            hashlib.sha256(npre).hexdigest() == entry["signing_preimage_sha256"],
+                            f"{vec_id}:{dom_purpose}: sha256",
+                        )
+                        verify_ed25519_pure(
+                            bytes.fromhex(entry["public_key_hex"]),
+                            npre,
+                            bytes.fromhex(entry["signature_hex"]),
+                        )
+                        _cross_verify_with_cryptography_if_installed(
+                            vec["ed25519_seed_hex"],
+                            entry["public_key_hex"],
+                            npre,
+                            entry["signature_hex"],
+                        )
+                        seen_sigs.add(entry["signature_hex"])
+                    require(len(seen_sigs) == 9, f"{vec_id}: 9 assinaturas distintas por domínio")
+
+                    # Replay cruzado entre PARTNER_SUBMISSION e EVIDENCE_EVENT deve falhar fechado
+                    ps = nine_map["PARTNER_SUBMISSION"]
+                    ev = nine_map["EVIDENCE_EVENT"]
+                    _expect_rejection(
+                        lambda pk=bytes.fromhex(ps["public_key_hex"]), m=bytes.fromhex(ev["signing_preimage_hex"]), s=bytes.fromhex(ps["signature_hex"]): (
+                            verify_ed25519_pure(pk, m, s)
+                        ),
+                        "REJECTED_ED25519_SIGNATURE_MISMATCH",
+                        f"{vec_id}:cross_domain_replay_partner_vs_evidence",
                     )
         elif kind == "negative":
             if "cases" in vec:
@@ -1301,6 +1648,85 @@ def test_conformance_vectors_can_t001_to_t032_complete_and_verified() -> None:
             raise RuntimeError(f"FAIL_CLOSED: kind inválido '{kind}' em {vec_id}")
 
 
+def test_operational_limits_and_all_27_can_error_codes_fail_closed() -> None:
+    """Impõe todos os 6 limites operacionais e exercita dinamicamente todos os 27 códigos CAN-E001..CAN-E027."""
+    # Fronteiras válidas positivas: depth=32, key=256 bytes, signed negative int
+    depth_32 = ('{"a":' * (MAX_DEPTH - 1)) + "{}" + ("}" * (MAX_DEPTH - 1))
+    canonicalize_hardware_json(depth_32.encode("utf-8"))
+    key_256 = '{"' + ("k" * MAX_KEY_UTF8_BYTES) + '":-1}'
+    canonicalize_hardware_json(key_256.encode("utf-8"))
+
+    # Preparação dos 6 estouros de limites operacionais (CAN-E015..CAN-E020)
+    oversized_doc = b"{" + (b" " * MAX_DOCUMENT_BYTES) + b"}"
+    depth_33 = ('{"a":' * MAX_DEPTH) + "{}" + ("}" * MAX_DEPTH)
+    props_4097 = "{" + ",".join(f'"k{i}":0' for i in range(MAX_PROPERTIES + 1)) + "}"
+    items_65537 = '{"a":[' + ",".join("0" for _ in range(MAX_ARRAY_ITEMS + 1)) + "]}"
+    str_over_1m = '{"s":"' + ("x" * (MAX_STRING_BYTES + 1)) + '"}'
+    key_257 = '{"' + ("k" * (MAX_KEY_UTF8_BYTES + 1)) + '":1}'
+
+    contract = load_contract()
+    t028 = contract["conformance_vectors"]["CAN-T028"]
+    t028_nsig = t028["normative_ed25519_signature"]
+    t028_pk = bytes.fromhex(t028_nsig["public_key_hex"])
+    t028_pre = bytes.fromhex(t028_nsig["signing_preimage_hex"])
+    t028_sig = bytes.fromhex(t028_nsig["signature_hex"])
+    bad_pre = bytearray(t028_pre)
+    bad_pre[-1] ^= 0x01
+
+    all_27_probes: list[tuple[str, Any]] = [
+        ("CAN-E001", lambda: canonicalize_hardware_json(b"   ")),
+        ("CAN-E002", lambda: canonicalize_hardware_json(b"\xef\xbb\xbf{}")),
+        ("CAN-E003", lambda: canonicalize_hardware_json(b'{"a":"\xff\xfe"}')),
+        ("CAN-E004", lambda: canonicalize_hardware_json(b'{"a":"\\ud800"}')),
+        ("CAN-E005", lambda: canonicalize_hardware_json(b'{"a":"e\\u0301"}')),
+        ("CAN-E006", lambda: canonicalize_hardware_json(b'{"a":}')),
+        ("CAN-E007", lambda: canonicalize_hardware_json(b"{} 123")),
+        ("CAN-E008", lambda: canonicalize_hardware_json(b"[1,2]")),
+        ("CAN-E009", lambda: canonicalize_hardware_json(b'{"a":1,"a":2}')),
+        ("CAN-E010", lambda: canonicalize_hardware_json(b'{"v":1.5}')),
+        ("CAN-E011", lambda: canonicalize_hardware_json(b'{"v":-0}')),
+        ("CAN-E012", lambda: canonicalize_hardware_json(b'{"v":-01}')),
+        ("CAN-E013", lambda: canonicalize_hardware_json(b'{"v":NaN}')),
+        ("CAN-E014", lambda: canonicalize_hardware_json(b'{"v":-9007199254740992}')),
+        ("CAN-E015", lambda: canonicalize_hardware_json(oversized_doc)),
+        ("CAN-E016", lambda: canonicalize_hardware_json(depth_33.encode("utf-8"))),
+        ("CAN-E017", lambda: canonicalize_hardware_json(props_4097.encode("utf-8"))),
+        ("CAN-E018", lambda: canonicalize_hardware_json(items_65537.encode("utf-8"))),
+        ("CAN-E019", lambda: canonicalize_hardware_json(str_over_1m.encode("utf-8"))),
+        ("CAN-E020", lambda: canonicalize_hardware_json(key_257.encode("utf-8"))),
+        ("CAN-E021", lambda: canonicalize_hardware_json(b'{"tolerance_ppm":-1}')),
+        ("CAN-E022", lambda: canonicalize_hardware_json(b'{"signature":"aa"}')),
+        (
+            "CAN-E023",
+            lambda: canonicalize_hardware_json(
+                b'{"domains":["H01","H01"]}',
+                array_policy=[{"pointer": "/domains", "kind": "set_strings"}],
+            ),
+        ),
+        (
+            "CAN-E024",
+            lambda: build_normative_ed25519_preimage(
+                purpose="UNKNOWN_DOMAIN",
+                schema_id="ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1",
+                schema_version="0.1.0",
+                document_digest_hex=t028_nsig["document_digest_sha256"],
+            ),
+        ),
+        (
+            "CAN-E025",
+            lambda: encode_length_prefix_u32be(b"x" * (MAX_LENGTH_PREFIX_BYTES + 1)),
+        ),
+        ("CAN-E026", lambda: verify_ed25519_pure(b"\xaa" * 31, t028_pre, t028_sig)),
+        ("CAN-E027", lambda: verify_ed25519_pure(t028_pk, bytes(bad_pre), t028_sig)),
+    ]
+
+    exercised: list[str] = []
+    for code, probe in all_27_probes:
+        _expect_can_rejection(probe, code, f"probe:{code}")
+        exercised.append(code)
+    require(tuple(exercised) == EXPECTED_ERROR_CODES, "cobertura exata de CAN-E001..CAN-E027")
+
+
 def test_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() -> None:
     """Valida a seção aditiva evidence_v02_binding (limites, mapeamento, negativos seguros e SIGNATURE:V1 9 domínios)."""
     contract = load_contract()
@@ -1360,7 +1786,7 @@ def test_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() -> N
         "operational_limits.rejection_codes",
     )
 
-    # 2. Suporte a inteiros negativos seguros [-(2^53-1), +(2^53-1)] preservando v0.1
+    # 2. Suporte a inteiros negativos seguros [-(2^53-1), +(2^53-1)] alinhado à raiz
     signed_dom = binding["signed_safe_integer_domain"]
     require(
         signed_dom["allowed_kind"] == "SIGNED_SAFE_INTEGER_IEEE754_IJSON",
@@ -1375,9 +1801,10 @@ def test_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() -> N
     require(signed_dom["forbid_leading_zeros"] is True, "forbid_leading_zeros")
     require(signed_dom["forbid_plus_sign"] is True, "forbid_plus_sign")
     require(
-        contract["numeric_domain"]["forbid_negative"] is True
-        and contract["numeric_domain"]["min_value"] == 0,
-        "v0.1 numeric_domain deve permanecer intacto (forbid_negative=true, min_value=0)",
+        contract["numeric_domain"]["forbid_negative"] is False
+        and contract["numeric_domain"]["forbid_negative_zero"] is True
+        and contract["numeric_domain"]["min_value"] == SAFE_SIGNED_INT_MIN,
+        "numeric_domain raiz deve estar alinhado a inteiros seguros com sinal proibindo -0",
     )
 
     # 3. 9 domínios prefix-free preservando HW-DOM-01..06 byte-a-byte
@@ -1495,7 +1922,7 @@ def test_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() -> N
     require(locks["FREEZE"] == "NOT_AUTHORIZED", "binding FREEZE")
     require(locks["authority_eligible"] is False, "binding authority_eligible")
 
-    # 7. Validação comportamental em runtime: inteiros negativos seguros (v0.2) vs v0.1
+    # 7. Validação comportamental em runtime: inteiros negativos seguros (raiz e v0.2)
     signed_payload = (
         b'{"min_safe":-9007199254740991,"neg_one":-1,"zero":0,"max_safe":9007199254740991}'
     )
@@ -1505,16 +1932,25 @@ def test_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() -> N
         == b'{"max_safe":9007199254740991,"min_safe":-9007199254740991,"neg_one":-1,"zero":0}',
         "canonicalização v0.2 de inteiros negativos seguros",
     )
+    canon_root_neg, _ = canonicalize_hardware_json(b'{"neg_one":-1}')
+    require(
+        canon_root_neg == b'{"neg_one":-1}',
+        "canonicalize_hardware_json raiz aceita inteiros negativos seguros",
+    )
     _expect_rejection(
-        lambda: canonicalize_hardware_json(b'{"neg_one":-1}'),
-        "REJECTED_NEGATIVE_OR_NEG_ZERO",
-        "v0.1 deve continuar rejeitando negativo",
+        lambda: canonicalize_hardware_json(b'{"neg_zero":-0}'),
+        "REJECTED_NEGATIVE_ZERO",
+        "raiz deve rejeitar -0",
     )
     for label, raw_bad, expected_err in (
         ("v02_neg_zero", b'{"x":-0}', "REJECTED_NEGATIVE_OR_NEG_ZERO"),
         ("v02_neg_leading_zero", b'{"x":-01}', "REJECTED_LEADING_ZERO_NUMBER"),
         ("v02_plus_sign", b'{"x":+1}', "REJECTED_LEADING_ZERO_NUMBER"),
-        ("v02_neg_below_safe_min", b'{"x":-9007199254740992}', "REJECTED_INTEGER_OUT_OF_SAFE_RANGE"),
+        (
+            "v02_neg_below_safe_min",
+            b'{"x":-9007199254740992}',
+            "REJECTED_INTEGER_OUT_OF_SAFE_RANGE",
+        ),
         ("v02_pos_above_safe_max", b'{"x":9007199254740992}', "REJECTED_INTEGER_OUT_OF_SAFE_RANGE"),
         ("v02_neg_float", b'{"x":-1.5}', "REJECTED_FLOAT_OR_EXPONENT"),
     ):
@@ -1600,9 +2036,11 @@ def main() -> int:
     test_profile_metadata_parent_parity_and_epistemic_locks()
     test_six_hardware_domain_separators_prefix_free()
     test_conformance_vectors_can_t001_to_t032_complete_and_verified()
+    test_operational_limits_and_all_27_can_error_codes_fail_closed()
     test_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1()
     print(
-        "OK: ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1 + evidence_v02_binding verificado (CAN-T001..CAN-T032, 9 domínios, CAN-I01..I14, CAN-E001..E027)."
+        "OK: ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1 + evidence_v02_binding verificado "
+        "(CAN-I01..I14, CAN-T01..T12, CAN-E001..E027, 9 domínios Ed25519, CAN-T001..T032 32/32)."
     )
     return 0
 

@@ -7,12 +7,16 @@ Valida o contrato JSON Schema Draft 2020-12
 - aplicação estrita do invariante `QG-I06`;
 - trava fail-closed `HUMAN_GENOMIC_DATA=NOT_AUTHORIZED`;
 - rejeição de payloads com dados genômicos humanos, PII/PHI, campos extras ou datas inválidas.
+
+Verificação local obrigatória (fail-closed, com `jsonschema==4.23.0`):
+`uv run --no-project --with pytest==9.2.0 --with jsonschema==4.23.0 python -m pytest tests/test_arkhe_qgen_data_governance_contract.py -v`
 """
 
 from __future__ import annotations
 
 import copy
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -222,7 +226,11 @@ def test_qgen_data_governance_accepts_non_human_reference_payload() -> None:
     schema = json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
     validator = _build_validator(schema)
     if validator is None:
-        pytest.skip("jsonschema não instalado neste ambiente")
+        pytest.fail(
+            "FAIL_CLOSED: dependência obrigatória jsonschema==4.23.0 ausente neste ambiente; "
+            "execute com `uv run --no-project --with pytest==9.2.0 --with jsonschema==4.23.0 "
+            "python -m pytest tests/test_arkhe_qgen_data_governance_contract.py -v`"
+        )
 
     payload = _valid_data_governance_payload()
     payload["data_origin"] = "PUBLIC_NON_HUMAN_REFERENCE"
@@ -292,9 +300,41 @@ def test_qgen_data_governance_rejects_invalid_payloads(
     schema = json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
     validator = _build_validator(schema)
     if validator is None:
-        pytest.skip("jsonschema não instalado neste ambiente")
+        pytest.fail(
+            "FAIL_CLOSED: dependência obrigatória jsonschema==4.23.0 ausente neste ambiente; "
+            "execute com `uv run --no-project --with pytest==9.2.0 --with jsonschema==4.23.0 "
+            "python -m pytest tests/test_arkhe_qgen_data_governance_contract.py -v`"
+        )
 
     payload = copy.deepcopy(_valid_data_governance_payload())
     mutator(payload)
     errors = list(validator.iter_errors(payload))
     assert errors, f"payload negativo deveria ser rejeitado pelo schema ({label})"
+
+
+def test_qgen_data_governance_fails_closed_when_jsonschema_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Ausência de jsonschema deve falhar fechado (pytest.fail), nunca pular (pytest.skip)."""
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "_build_validator",
+        lambda _schema: None,
+    )
+
+    with pytest.raises(BaseException) as positive_exc:
+        test_qgen_data_governance_accepts_non_human_reference_payload()
+    if not isinstance(positive_exc.value, pytest.fail.Exception):
+        pytest.fail(
+            f"esperado pytest.fail.Exception (fail-closed), obtido {type(positive_exc.value).__name__}"
+        )
+
+    with pytest.raises(BaseException) as negative_exc:
+        test_qgen_data_governance_rejects_invalid_payloads(
+            "species_scope_human",
+            lambda p: p.__setitem__("species_scope", "HUMAN"),
+        )
+    if not isinstance(negative_exc.value, pytest.fail.Exception):
+        pytest.fail(
+            f"esperado pytest.fail.Exception (fail-closed), obtido {type(negative_exc.value).__name__}"
+        )

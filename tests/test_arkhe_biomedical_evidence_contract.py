@@ -5,11 +5,18 @@ de violação):
 - `docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-CONTRACT-v0.1.md`:
   - bloco delimitado de estado epistêmico (`ARCHITECTURE=NOT_FROZEN`,
     `IMPLEMENTATION=NOT_AUTHORIZED`, `FREEZE=NOT_AUTHORIZED`,
-    `CLINICAL_RELEASE=NOT_AUTHORIZED`, `SELF_VERIFICATION=FORBIDDEN`);
-  - invariantes `BIO-E-I01..BIO-E-I10`, `BIO-I01..BIO-I15` e `BR-I01..BR-I12`;
-  - matriz epistêmica `B0–B6` com bloqueio de `B4–B6` em `v0.1`;
-  - vocabulário fechado de declarações não permitidas `DNP-01..DNP-12`;
-  - delimitação explícita `V3_SCOPE` (`IN_SCOPE` vs `OUT_OF_SCOPE`);
+    `CLINICAL_RELEASE=NOT_AUTHORIZED`, `SELF_VERIFICATION=FORBIDDEN`,
+    `V3_SCOPE=DIGITAL_BIOMARKERS_ONLY`, `SCHEMA_GENERATION_REMAINS_BLOCKED`);
+  - invariantes `BIO-E-I01..BIO-E-I10`, `BIO-I01..BIO-I15` e `BR-I01..BR-I12`
+    (*Biomedical Research*, rejeitando redefinição jurisdicional brasileira);
+  - matriz epistêmica interna `B0–B6` com bloqueio de `B4–B6` em `v0.1`;
+  - matriz fechada `does_not_prove[]` (`DNP-01..DNP-12`, rejeitando redefinição
+    como "Declarações Não Permitidas");
+  - delimitação explícita `V3_SCOPE=DIGITAL_BIOMARKERS_ONLY` exigindo `DiMe_V3` e
+    `DiMe_V3_PLUS` restritos a `DIGITAL_BIOMARKERS` e rejeitando `V3_PREGATE_NON_CLINICAL`
+    e `DIME_V3`;
+  - congelamento de `ARKHE-BIOMEDICAL-COU-001.schema.json` em `REVISED_DRAFT_NOT_VALIDATED`
+    até aprovação formal de `ARKHE-BIOMEDICAL-SCHEMA-SEMANTIC-RESOLUTIONS-v0.1`;
   - composição somente leitura com `docs/contracts/AOS-PROVENANCE-001.schema.json` (`v0.4.0`).
 """
 
@@ -65,6 +72,8 @@ REQUIRED_EPISTEMIC_LOCKS: tuple[str, ...] = (
     "SPECIFIED_DRAFT",
     "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
     EXPECTED_PROVENANCE_SCHEMA_ID,
+    "REVISED_DRAFT_NOT_VALIDATED",
+    "ARKHE-BIOMEDICAL-SCHEMA-SEMANTIC-RESOLUTIONS-v0.1",
     "ARCHITECTURE=NOT_FROZEN",
     "IMPLEMENTATION=NOT_AUTHORIZED",
     "FREEZE=NOT_AUTHORIZED",
@@ -74,7 +83,26 @@ REQUIRED_EPISTEMIC_LOCKS: tuple[str, ...] = (
     "SELF_VERIFICATION=FORBIDDEN",
     "ACTION_GATE_BYPASS=FORBIDDEN",
     "PRODUCTION_CODE_IN_DELIVERY=FORBIDDEN",
+    "V3_SCOPE=DIGITAL_BIOMARKERS_ONLY",
+    "SCHEMA_GENERATION_REMAINS_BLOCKED",
     "FAIL_CLOSED_VERDICT=INDETERMINATE",
+)
+
+FORBIDDEN_CONTRACT_REDEFINITION_TOKENS: tuple[str, ...] = (
+    "V3_PREGATE_NON_CLINICAL",
+    "DIME_V3",
+    "Declarações Não Permitidas",
+    "declarações não permitidas",
+    "Invariantes Regulatórios e de Governança no Brasil",
+)
+
+FORBIDDEN_BR_JURISDICTIONAL_TOKENS: tuple[str, ...] = (
+    "LGPD",
+    "ANVISA",
+    "NOTIVISA",
+    "CEP/CONEP",
+    "Ato Médico",
+    "Brasil",
 )
 
 FORBIDDEN_PROMOTION_TOKENS: tuple[str, ...] = (
@@ -86,6 +114,7 @@ FORBIDDEN_PROMOTION_TOKENS: tuple[str, ...] = (
     "REAL_PATIENT_PHI=AUTHORIZED",
     "SELF_VERIFICATION=ALLOWED",
     "ACTION_GATE_BYPASS=ALLOWED",
+    "SCHEMA_GENERATION_ALLOWED",
 )
 
 BLOCK_MARKERS: dict[str, tuple[str, str]] = {
@@ -233,6 +262,13 @@ def validate_biomedical_evidence_document(repo_root: Path) -> None:
         errors,
     )
 
+    # Rejeita fail-closed redefinições epistêmicas proibidas em qualquer ponto do documento
+    for forbidden_redef in FORBIDDEN_CONTRACT_REDEFINITION_TOKENS:
+        if forbidden_redef in doc_text:
+            errors.append(
+                f"redefinição epistêmica proibida detectada no contrato: {forbidden_redef!r}"
+            )
+
     # Verifica que B4..B6 permanecem NOT_AUTHORIZED na matriz B0-B6
     matrix_lines = {
         line.strip("|").split("|")[0].strip().strip("`"): line
@@ -244,15 +280,66 @@ def validate_biomedical_evidence_document(repo_root: Path) -> None:
         if "NOT_AUTHORIZED" not in row:
             errors.append(f"nível clínico {clinical_level} deve declarar NOT_AUTHORIZED em v0.1")
 
-    # Verifica delimitação V3_SCOPE
+    # Verifica semântica canônica da matriz does_not_prove[] (DNP-01..DNP-12)
+    dnp_block = blocks["dnp_vocabulary"]
+    if "does_not_prove[]" not in dnp_block:
+        errors.append("BIO-DNP-VOCABULARY deve declarar a matriz canônica does_not_prove[]")
+    for required_dnp_doc_token in ("DNP_ASSESSMENT_INCOMPLETE", "MAPPING_UNRESOLVED"):
+        if required_dnp_doc_token not in doc_text:
+            errors.append(
+                f"token normativo obrigatório da matriz DNP ausente no contrato: "
+                f"{required_dnp_doc_token}"
+            )
+    dnp_rows = {
+        line.strip("|").split("|")[0].strip().strip("`"): line
+        for line in dnp_block.splitlines()
+        if line.strip().startswith("|")
+    }
+    for dnp_code, required_fragment in (
+        ("DNP-03", "DIGITAL_BIOMARKERS"),
+        ("DNP-05", "SYNTHETIC"),
+        ("DNP-06", "DiMe_V3"),
+        ("DNP-07", "autorização humana"),
+        ("DNP-11", "escopo extrapolado"),
+        ("DNP-12", "NOT_ASSESSED"),
+    ):
+        row = dnp_rows.get(dnp_code, "")
+        if required_fragment.lower() not in row.lower():
+            errors.append(
+                f"BIO-DNP-VOCABULARY: linha {dnp_code} deve conter {required_fragment!r}"
+            )
+
+    # Verifica que BR-I01..BR-I12 correspondem a Biomedical Research (não regulatórios brasileiros)
+    br_block = blocks["br_invariants"]
+    for required_br_token in ("Biomedical Research", "DiMe_V3", "DIGITAL_BIOMARKERS"):
+        if required_br_token not in br_block:
+            errors.append(
+                f"BIO-BR-INVARIANTS deve declarar escopo Biomedical Research ({required_br_token})"
+            )
+    for forbidden_br_token in FORBIDDEN_BR_JURISDICTIONAL_TOKENS:
+        if forbidden_br_token in br_block:
+            errors.append(
+                f"BIO-BR-INVARIANTS contém redefinição jurisdicional proibida: "
+                f"{forbidden_br_token!r}"
+            )
+
+    # Verifica delimitação V3_SCOPE=DIGITAL_BIOMARKERS_ONLY (DiMe_V3 / DiMe_V3_PLUS)
     v3_block = blocks["v3_scope"]
     for required_v3_token in (
-        "V3_SCOPE",
-        "V3_PREGATE_NON_CLINICAL",
+        "V3_SCOPE=DIGITAL_BIOMARKERS_ONLY",
+        "DiMe_V3",
+        "DiMe_V3_PLUS",
+        "DIGITAL_BIOMARKERS",
+        "DRUG_DISCOVERY",
+        "CLINICAL_TRIALS",
+        "Digital Medicine Society",
         "IN_SCOPE",
         "OUT_OF_SCOPE",
         "ARCHITECTURE=NOT_FROZEN",
         "IMPLEMENTATION=NOT_AUTHORIZED",
+        "SCHEMA_GENERATION_REMAINS_BLOCKED",
+        "REVISED_DRAFT_NOT_VALIDATED",
+        "ARKHE-BIOMEDICAL-SCHEMA-SEMANTIC-RESOLUTIONS-v0.1",
         "CONTEXT_OF_USE_RECORD",
         "ARKHE-BIOMEDICAL-COU-001.schema.json",
     ):
@@ -343,6 +430,36 @@ def test_biomedical_evidence_fails_closed_when_document_missing(tmp_path: Path) 
             EXPECTED_PROVENANCE_SCHEMA_ID,
             "https://example.invalid/prov.json",
         ),
+        (
+            "reintroduced_v3_pregate_non_clinical",
+            "V3_SCOPE=DIGITAL_BIOMARKERS_ONLY",
+            "V3_SCOPE (V3_PREGATE_NON_CLINICAL)",
+        ),
+        (
+            "wrong_casing_dime_v3",
+            "DiMe_V3",
+            "DIME_V3",
+        ),
+        (
+            "missing_dime_v3_plus",
+            "DiMe_V3_PLUS",
+            "V3_PLUS_LEGACY",
+        ),
+        (
+            "reintroduced_declaracoes_nao_permitidas",
+            "does_not_prove[]",
+            "Declarações Não Permitidas",
+        ),
+        (
+            "reintroduced_br_brazilian_regulatory",
+            "Domínio de Pesquisa Biomédica (*Biomedical Research*)",
+            "Marco Regulatório / Requisito no Brasil (ANVISA / LGPD)",
+        ),
+        (
+            "missing_schema_generation_blocked",
+            "SCHEMA_GENERATION_REMAINS_BLOCKED",
+            "SCHEMA_GENERATION_ALLOWED",
+        ),
     ],
 )
 def test_biomedical_evidence_document_rejects_tampering(
@@ -354,7 +471,7 @@ def test_biomedical_evidence_document_rejects_tampering(
     """Qualquer remoção ou adulteração de trava, invariante, matriz ou bloco deve falhar fechado."""
     doc_dst = _copy_contract_env(tmp_path)
     original = doc_dst.read_text(encoding="utf-8")
-    mutated = re.sub(re.escape(target), replacement, original, count=1)
+    mutated = original.replace(target, replacement)
     if mutated == original:
         pytest.fail(f"mutação de teste ({label}) não alterou o documento")
     doc_dst.write_text(mutated, encoding="utf-8")
@@ -585,11 +702,11 @@ def validate_cou_record_s1_s2(repo_root: Path, record: dict[str, Any]) -> None:
 
     guard = record.get("epistemic_guard", {})
     if guard.get("architecture") != "NOT_FROZEN" or guard.get("implementation") != "NOT_AUTHORIZED":
-        s2_errors.append("BIO-I15/DNP-12: travas pré-gate violadas em epistemic_guard")
+        s2_errors.append("BIO-I15/BR-I12: travas pré-gate violadas em epistemic_guard")
 
     enforced_dnp = set(record.get("does_not_prove", []))
     if not set(EXPECTED_DNP_CODES).issubset(enforced_dnp):
-        s2_errors.append("BIO-E-I05: cobertura incompleta do vocabulário base DNP-01..DNP-12")
+        s2_errors.append("BIO-E-I05: cobertura incompleta da matriz does_not_prove[] DNP-01..DNP-12")
 
     stage = record.get("intended_use", {}).get("maturity_stage")
     for idx, src in enumerate(record.get("data_sources", [])):
@@ -597,14 +714,14 @@ def validate_cou_record_s1_s2(repo_root: Path, record: dict[str, Any]) -> None:
             src.get("is_synthetic") is True or src.get("source_type") == "SYNTHETIC"
         ):
             s2_errors.append(
-                f"BIO-E-I02/DNP-01: dados sintéticos proibidos no estágio {stage} (data_sources[{idx}])"
+                f"BIO-E-I02/DNP-05: dados sintéticos proibidos no estágio {stage} (data_sources[{idx}])"
             )
 
     if record.get("validation_profile", {}).get("self_validation_allowed") is not False:
-        s2_errors.append("BIO-E-I03/DNP-04: autoverificação proibida")
+        s2_errors.append("BIO-E-I03/DNP-08: autoverificação proibida")
 
     if record.get("decision_context", {}).get("autonomous_clinical_action_allowed") is not False:
-        s2_errors.append("BIO-E-I10/DNP-06: ação clínica autônoma proibida")
+        s2_errors.append("BIO-E-I10/DNP-07: ação clínica autônoma proibida")
 
     if s2_errors:
         raise BiomedicalEvidenceContractError("; ".join(s2_errors))

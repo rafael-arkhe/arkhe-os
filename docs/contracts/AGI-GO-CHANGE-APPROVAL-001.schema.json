@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://arkhe.computer/schemas/aos/v1/AGI-GO-CHANGE-APPROVAL-001.schema.json",
   "title": "AGI-GO-CHANGE-APPROVAL-001 — Contrato Normativo de Portão de Modificação Controlada e Aprovação Externa",
-  "description": "Especificação normativa fechada (JSON Schema Draft 2020-12) do contrato AGI-GO-CHANGE-APPROVAL-001 em rafael-arkhe/arkhe-os. Define o portão de modificação controlada (M27) para propostas e promoções de artefatos (MODEL_CHANGE_PROPOSAL e MODEL_PROMOTION_DECISION), exigindo digest SHA-256 imutável, digest de rollback, aprovação externa auditável (approver_identity != proposer_identity) e proibindo automodificação sem aprovação ou expansão de autoridade (AGI-GO-I01, AGI-GO-I07, AGI-GO-T19, AGI-GO-B15, D-006). Compõe por referência imutável com AOS-AUTH-001 e AOS-EFFECT-001 e preserva a trava epistêmica F0 (epistemic_status=SPECIFIED, implementation_lock=NOT_AUTHORIZED, go_code_authorized=false).",
+  "description": "Especificação normativa fechada (JSON Schema Draft 2020-12) do contrato AGI-GO-CHANGE-APPROVAL-001 em rafael-arkhe/arkhe-os. Define o portão de modificação controlada (M27) para propostas e promoções de artefatos (MODEL_CHANGE_PROPOSAL e MODEL_PROMOTION_DECISION), exigindo digest SHA-256 imutável, digest de rollback, atestação de merge (merge_attestation_ref), aprovação externa auditável (approver_identity != proposer_identity) e proibindo automodificação sem aprovação ou expansão de autoridade (AGI-GO-I01, AGI-GO-I07, AGI-GO-I08, AGI-GO-T19, AGI-GO-B15, D-005, D-006). Compõe por referência imutável com AOS-AUTH-001 e AOS-EFFECT-001 e preserva a trava epistêmica F0 (epistemic_status=SPECIFIED, implementation_lock=NOT_AUTHORIZED, go_code_authorized=false).",
   "x-aos-contract": {
     "contract_id": "AGI-GO-CHANGE-APPROVAL-001",
     "version": "1.0.0-draft",
@@ -13,6 +13,7 @@
     "invariants": [
       "AGI-GO-I01",
       "AGI-GO-I07",
+      "AGI-GO-I08",
       "AGI-GO-I12"
     ],
     "decisions": [
@@ -53,6 +54,7 @@
     "approver_identity",
     "approver_kind",
     "decision",
+    "merge_attestation_ref",
     "external_approval_ref",
     "authority_token_ref",
     "self_modification_without_external_approval_allowed",
@@ -166,6 +168,45 @@
         "HOLD_UNCERTAINTY"
       ],
       "description": "Veredito fechado do portão de modificação controlada, incluindo abstenção segura HOLD_UNCERTAINTY."
+    },
+    "merge_attestation_ref": {
+      "description": "Atestação verificável de merge exigida antes da promoção de modelo/política; obrigatória (não nula) quando decision == APPROVED.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "attestation_id",
+            "merge_commit_digest",
+            "attester_authority"
+          ],
+          "properties": {
+            "attestation_id": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": ".*\\S.*",
+              "description": "Identificador único da atestação de merge."
+            },
+            "merge_commit_digest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "description": "Digest SHA-256 canônico do commit ou artefato atestado no merge."
+            },
+            "attester_authority": {
+              "type": "string",
+              "enum": [
+                "EXTERNAL_AUTHORITY",
+                "EXTERNAL_OPERATOR",
+                "CI_ATTESTATION_SERVICE"
+              ],
+              "description": "Autoridade externa emissora da atestação de merge."
+            }
+          }
+        }
+      ]
     },
     "external_approval_ref": {
       "description": "Referência imutável ao registro externo auditável de aprovação; obrigatória quando decision == APPROVED.",
@@ -328,6 +369,34 @@
             "type": "string",
             "minLength": 1,
             "pattern": ".*\\S.*"
+          },
+          "merge_attestation_ref": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "attestation_id",
+              "merge_commit_digest",
+              "attester_authority"
+            ],
+            "properties": {
+              "attestation_id": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": ".*\\S.*"
+              },
+              "merge_commit_digest": {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              },
+              "attester_authority": {
+                "type": "string",
+                "enum": [
+                  "EXTERNAL_AUTHORITY",
+                  "EXTERNAL_OPERATOR",
+                  "CI_ATTESTATION_SERVICE"
+                ]
+              }
+            }
           },
           "authority_token_ref": {
             "type": "object",

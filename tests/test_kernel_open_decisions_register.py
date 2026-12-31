@@ -109,16 +109,21 @@ KDOC_REQUIRED_DOMAIN_TOKENS: dict[str, tuple[str, ...]] = {
     ),
     "KDOC-11": KDOC_11_REQUIRED_TOKENS,
     "KDOC-13": (
+        *(f"SRP-I{i:02d}" for i in range(1, 11)),
+        *(f"SRP-NT-{i:02d}" for i in range(1, 11)),
+        "ARKHE-MOD-11",
         "seccomp-bpf",
         "Landlock",
         "cgroups v2",
+        "B_descendentes <= B_linhagem",
+        "self_usage + descendants_allocated_sum <= allocated_budget",
+        "allow_delegation_budget_expansion = false",
+        "AOS-RESOURCE-001",
+        "AGI-GO-RESOURCE-GOVERNANCE-001",
+        "io_uring",
         "Effect Ledger",
         "Containment Manager",
-        "B_descendentes <= B_linhagem",
-        "ARKHE-MOD-11",
-        "AOS-RESOURCE-001",
-        *(f"KSRP-I{i:02d}" for i in range(1, 11)),
-        *(f"KSRP-NT-{i:02d}" for i in range(1, 11)),
+        "CONTAINMENT_REQUEST",
     ),
     "KDOC-14": (
         "AOS-HW-REF-001",
@@ -720,8 +725,10 @@ def test_kernel_open_decisions_fails_closed_when_kdoc_lock_tampered(
         ("KDOC-13", "D06"),
         ("KDOC-13", "ADR-KSB-004"),
         ("KDOC-13", "ADR-KSB-006"),
-        ("KDOC-13", "B_descendentes <= B_linhagem"),
+        ("KDOC-13", "AK-PD-07"),
+        ("KDOC-13", "AK-PD-10"),
         ("KDOC-13", "arkhe/resource_guard/"),
+        ("KDOC-13", "B_descendentes <= B_linhagem"),
         ("KDOC-14", "D01"),
         ("KDOC-14", "D02"),
         ("KDOC-14", "D07"),
@@ -825,6 +832,48 @@ def test_kdoc_11_containment_killswitch_fail_closed(tmp_path: Path) -> None:
         doc_copy.write_text(original.replace(target, replacement), encoding="utf-8")
         with pytest.raises(ValueError, match="FAIL_CLOSED"):
             validate_kernel_open_decisions_register(tampered_root)
+
+
+def test_kdoc_13_syscall_resource_profile_fail_closed(tmp_path: Path) -> None:
+    """Teste consumidor fail-closed dedicado para KDOC-13."""
+    validate_kernel_open_decisions_register(REPO_ROOT)
+
+    register_data = json.loads((REPO_ROOT / REGISTER_REL_PATH).read_text(encoding="utf-8"))
+    by_id = {item["kdoc_id"]: item for item in register_data["kdoc_track"]}
+
+    kdoc_13 = by_id["KDOC-13"]
+    assert kdoc_13["status"] == "SPECIFIED_DRAFT"
+    assert (
+        kdoc_13["artifact_path"]
+        == "docs/contracts/ARKHE-OS-KERNEL-SYSCALL-RESOURCE-PROFILE-v0.1.md"
+    )
+    assert kdoc_13["blocking_decisions"] == ["D04", "D06"]
+    assert kdoc_13["arkhe_modules"] == ["arkhe/resource_guard/"]
+
+    # Remover o artefato KDOC-13 deve falhar imediatamente em modo fail-closed.
+    missing_case = tmp_path / "missing_kdoc_13"
+    _clone_bundle_to_tmp(missing_case)
+    (missing_case / SPECIFIED_KDOC_REL_PATHS["KDOC-13"]).unlink()
+    with pytest.raises(ValueError, match="artefato obrigatório ausente para KDOC-13"):
+        validate_kernel_open_decisions_register(missing_case)
+
+    # Remover cláusulas centrais de KDOC-13 deve falhar imediatamente em modo fail-closed.
+    for critical_clause in (
+        "seccomp-bpf",
+        "Landlock",
+        "cgroups v2",
+        "B_descendentes <= B_linhagem",
+        "D04",
+        "D06",
+    ):
+        tampered_case = tmp_path / f"tampered_{re.sub(r'[^a-zA-Z0-9]+', '_', critical_clause)}"
+        _clone_bundle_to_tmp(tampered_case)
+        doc_path = tampered_case / SPECIFIED_KDOC_REL_PATHS["KDOC-13"]
+        original = doc_path.read_text(encoding="utf-8")
+        assert critical_clause in original
+        doc_path.write_text(original.replace(critical_clause, "REMOVED_CLAUSE"), encoding="utf-8")
+        with pytest.raises(ValueError, match="cláusula ou identificador obrigatório ausente"):
+            validate_kernel_open_decisions_register(tampered_case)
 
 
 def test_kdoc_13_and_14_specified_draft_and_locks_fail_closed(tmp_path: Path) -> None:

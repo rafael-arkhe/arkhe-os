@@ -616,6 +616,24 @@ fn require_utf8<'a>(filename: &str, bytes: &'a [u8]) -> Result<&'a str, Artifact
     })
 }
 
+/// Executa parsing estrito de JSON portátil conforme a regra F0.1 (`usf-contracts::canon`),
+/// rejeitando em modo fail-closed chaves duplicadas (*last-key-wins* / JSON smuggling),
+/// números não finitos e sintaxe não-canônica.
+#[allow(dead_code)]
+fn parse_strict_portable_json(
+    filename: &str,
+    format: &str,
+    trimmed: &str,
+) -> Result<serde_json::Value, ArtifactPolicyError> {
+    usf_contracts::canon::parse_strict_json_value(trimmed).map_err(|e| {
+        ArtifactPolicyError::InvalidStructuredFormat {
+            filename: filename.to_string(),
+            format: format.to_string(),
+            detail: format!("JSON inválido ou não-canônico (F0.1): {e}"),
+        }
+    })
+}
+
 fn validate_portable_format(
     kind: PortableArtifactKind,
     filename: &str,

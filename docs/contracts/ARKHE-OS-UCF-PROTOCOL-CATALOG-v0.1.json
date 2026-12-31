@@ -123,7 +123,7 @@
           "EV-H-13"
         ],
         "artifact_ref": "psdl://PSDL-T001@0.1.0#UCF-NET-001/H0",
-        "artifact_digest": "sha256:97943252385986028640ef5011c533a9fcc1377eee8a171a792676b52756e245"
+        "artifact_digest": "sha256:ac9e48a64666b3447595136364046f64bf363fc6237788b61ddf8390ddb54d25"
       }
     },
     {
@@ -206,7 +206,7 @@
           "EV-H-13"
         ],
         "artifact_ref": "psdl://PSDL-T002@0.1.0#UCF-NET-002/H0",
-        "artifact_digest": "sha256:e821feb4c6514afb79356de83d8e217465dc0a48c4970a97d7c331ac3d0306e7"
+        "artifact_digest": "sha256:b7e19ed32d8652428e0cb25964a3aba49a548067a1378d3962ce61b166e23071"
       }
     },
     {
@@ -290,7 +290,7 @@
           "EV-H-13"
         ],
         "artifact_ref": "psdl://PSDL-T003@0.1.0#UCF-NET-003/H0",
-        "artifact_digest": "sha256:f00503cae938ef4e14cbedf6ea7b69f7e6ed24821c140e9abe1f744723a5342e"
+        "artifact_digest": "sha256:2f92611ae63676141bcbc18cbf9a44ca2965c87dbeeb841c2ccd776bfc50fe99"
       }
     },
     {
@@ -2364,10 +2364,22 @@
         "UCF-NET-004"
       ],
       "known_limitations": "Operação típica 'Chamadas e streams' (RPC); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED",
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
       "psd_ref": {
-        "status": "PENDING_PSD"
+        "psd_id": "PSDL-T021",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:ffd8b9ad0d94ec316b7e51d554ceeab7978fc7a5a751318e53416e6ad58ca165"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T021@0.1.0#UCF-API-008/H0",
+        "artifact_digest": "sha256:ffd8b9ad0d94ec316b7e51d554ceeab7978fc7a5a751318e53416e6ad58ca165"
       }
     },
     {
@@ -3014,7 +3026,7 @@
           "EV-H-13"
         ],
         "artifact_ref": "psdl://PSDL-T004@0.1.0#UCF-MSG-001/H0",
-        "artifact_digest": "sha256:18294e30f5c35406d8f9364c88695a95b8cb28faef6f0aa77a02b3c6b615aae5"
+        "artifact_digest": "sha256:058e3377bf76db2745bc01fa190e9496f6d19335803475525e9f1683fbdc12dc"
       }
     },
     {
@@ -3098,7 +3110,7 @@
           "EV-H-13"
         ],
         "artifact_ref": "psdl://PSDL-T006@0.1.0#UCF-MSG-002/H0",
-        "artifact_digest": "sha256:6b5a1566ed9db66cc4668dff8e2274f74b63729a996d5d0a40d6bb7d9806be9d"
+        "artifact_digest": "sha256:981c35826dce6f4eea515f1e5f35e9d25d44d867cdeb04aa8046415a8772e788"
       }
     },
     {
@@ -3166,10 +3178,22 @@
         "UCF-NET-002"
       ],
       "known_limitations": "Operação típica 'Operações REST compactas' (Aplicação IoT); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED",
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
       "psd_ref": {
-        "status": "PENDING_PSD"
+        "psd_id": "PSDL-T013",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:32e75fb9fe93cf998a5d4d1f08a866b91836b8a17196d25fe7989a86d185ec2e"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T013@0.1.0#UCF-MSG-003/H0",
+        "artifact_digest": "sha256:32e75fb9fe93cf998a5d4d1f08a866b91836b8a17196d25fe7989a86d185ec2e"
       }
     },
     {
@@ -3392,7 +3416,7 @@
           "EV-H-13"
         ],
         "artifact_ref": "psdl://PSDL-T005@0.1.0#UCF-MSG-006/H0",
-        "artifact_digest": "sha256:8e4f8a36ab36ed799602d5906cbc84620b10a42028fafd02eadd2d9e56b5217a"
+        "artifact_digest": "sha256:dbcbc6b2dd60014fb88798b45b618a6d67e0693429c3c153ed022df4e9f81af4"
       }
     },
     {
@@ -3939,7 +3963,7 @@
           "EV-H-13"
         ],
         "artifact_ref": "psdl://PSDL-T010@0.1.0#UCF-P2P-001/H0",
-        "artifact_digest": "sha256:42a5587464d6cb6445d7ec3debe3fae9ae2fd8d6f544bb30e331cd0f4ea77fc0"
+        "artifact_digest": "sha256:e1f315eef801adbcbb1a816c30d53370a5de765277190976b60e1e44196cca8c"
       }
     },
     {
@@ -5096,7 +5120,7 @@
           "EV-H-13"
         ],
         "artifact_ref": "psdl://PSDL-T011@0.1.0#UCF-P2P-018/H0",
-        "artifact_digest": "sha256:12c66f1872c74b195472e31fb2a30fb2f02df3566b6fefaa8ce95ccd195a7e3b"
+        "artifact_digest": "sha256:ed1e0b985211fb5ab1bd578f506b7e367ab8a46b545a83f8f60cdfce2f7e6c01"
       }
     },
     {
@@ -5245,7 +5269,7 @@
           "EV-H-13"
         ],
         "artifact_ref": "psdl://PSDL-T007@0.1.0#UCF-P2P-020/H0",
-        "artifact_digest": "sha256:ee6d41ec2239ebe5ca729c6e214297386a42da94dace627f20f8003fd14370f7"
+        "artifact_digest": "sha256:5a67bde5e455fcdf7ac1cd28b1dd0f8f35140bfa62ad381385eac3c14e5ee84d"
       }
     },
     {
@@ -5961,7 +5985,7 @@
           "EV-H-13"
         ],
         "artifact_ref": "psdl://PSDL-T008@0.1.0#UCF-ID-003/H0",
-        "artifact_digest": "sha256:ea9194398d322b8ef097bab8d77d495dfc66d89de79090928f83c1bc1433256a"
+        "artifact_digest": "sha256:073d2a58ad8cf714042fe6ad63ee0bff40b99804c704eb0f2e8fcf1aa5c39b8c"
       }
     },
     {
@@ -6116,7 +6140,7 @@
           "EV-H-13"
         ],
         "artifact_ref": "psdl://PSDL-T009@0.1.0#UCF-ID-005/H0",
-        "artifact_digest": "sha256:56296f236790384c2ca4de99f1bc2b2a857e00268e6d1be51205d94959b44038"
+        "artifact_digest": "sha256:14a1233f30aaa9e0a951151577a2b60dc9e0968664831d61f517b4aa75fbf79e"
       }
     },
     {
@@ -7399,10 +7423,22 @@
         "UCF-HPC-002"
       ],
       "known_limitations": "Operação típica 'Acesso remoto NVMe' (Armazenamento em bloco); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED",
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
       "psd_ref": {
-        "status": "PENDING_PSD"
+        "psd_id": "PSDL-T025",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:69b2b28f511c24607aa9cef221055ae4e16589b88a23a6efd20c3a08dfe336a9"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T025@0.1.0#UCF-STO-010/H0",
+        "artifact_digest": "sha256:69b2b28f511c24607aa9cef221055ae4e16589b88a23a6efd20c3a08dfe336a9"
       }
     },
     {
@@ -7677,10 +7713,22 @@
         "UCF-ID-012"
       ],
       "known_limitations": "Operação típica 'Telemetria e comandos' (Aplicação industrial); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Adaptadores OT devem iniciar exclusivamente em modo de observação (leitura).",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED",
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
       "psd_ref": {
-        "status": "PENDING_PSD"
+        "psd_id": "PSDL-T017",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:2a5cf3727a9c6b9076ffab3b278f5aadebd998e78c029f4477259573cc837479"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T017@0.1.0#UCF-OT-001/H0",
+        "artifact_digest": "sha256:2a5cf3727a9c6b9076ffab3b278f5aadebd998e78c029f4477259573cc837479"
       }
     },
     {
@@ -7891,10 +7939,22 @@
       },
       "dependencies": [],
       "known_limitations": "Operação típica 'Comunicação entre ECUs' (Barramento de dados); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Adaptadores OT devem iniciar exclusivamente em modo de observação (leitura).",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED",
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
       "psd_ref": {
-        "status": "PENDING_PSD"
+        "psd_id": "PSDL-T019",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:3d56ade582ebf642c4357f3407164f6cb84082da607c30c556dfa40590065213"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T019@0.1.0#UCF-OT-004/H0",
+        "artifact_digest": "sha256:3d56ade582ebf642c4357f3407164f6cb84082da607c30c556dfa40590065213"
       }
     },
     {
@@ -7963,10 +8023,22 @@
         "UCF-OT-004"
       ],
       "known_limitations": "Operação típica 'Dados e controle veicular' (Protocolo sobre CAN); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Adaptadores OT devem iniciar exclusivamente em modo de observação (leitura).",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED",
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
       "psd_ref": {
-        "status": "PENDING_PSD"
+        "psd_id": "PSDL-T020",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:41a2abb9aac59b2ff11bc9755b1c7358af833450f244204961d065a6a0a12220"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T020@0.1.0#UCF-OT-005/H0",
+        "artifact_digest": "sha256:41a2abb9aac59b2ff11bc9755b1c7358af833450f244204961d065a6a0a12220"
       }
     },
     {
@@ -8036,10 +8108,22 @@
         "UCF-ID-012"
       ],
       "known_limitations": "Operação típica 'Controle de dispositivos' (Aplicação IoT); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Adaptadores OT devem iniciar exclusivamente em modo de observação (leitura).",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED",
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
       "psd_ref": {
-        "status": "PENDING_PSD"
+        "psd_id": "PSDL-T014",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:cffbc5e631ce617d4428abd42b260c965a99138b8c1cc51c2f804b17c360c96d"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T014@0.1.0#UCF-OT-006/H0",
+        "artifact_digest": "sha256:cffbc5e631ce617d4428abd42b260c965a99138b8c1cc51c2f804b17c360c96d"
       }
     },
     {
@@ -8108,10 +8192,22 @@
         "IPv6"
       ],
       "known_limitations": "Operação típica 'Comunicação de dispositivos' (Rede mesh IPv6); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Adaptadores OT devem iniciar exclusivamente em modo de observação (leitura).",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED",
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
       "psd_ref": {
-        "status": "PENDING_PSD"
+        "psd_id": "PSDL-T015",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:497b3c008f45f939b3ac13cf56ff3a2976c0ebc0caca943c698f2d132c232d7c"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T015@0.1.0#UCF-OT-007/H0",
+        "artifact_digest": "sha256:497b3c008f45f939b3ac13cf56ff3a2976c0ebc0caca943c698f2d132c232d7c"
       }
     },
     {
@@ -8180,10 +8276,22 @@
         "LoRa-PHY"
       ],
       "known_limitations": "Operação típica 'Telemetria e comandos' (Rede IoT de baixa potência); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Adaptadores OT devem iniciar exclusivamente em modo de observação (leitura).",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED",
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
       "psd_ref": {
-        "status": "PENDING_PSD"
+        "psd_id": "PSDL-T016",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:375227139f2572bcf8da702bfbf563b41c9e1df17176675c1cef571187a5da42"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T016@0.1.0#UCF-OT-008/H0",
+        "artifact_digest": "sha256:375227139f2572bcf8da702bfbf563b41c9e1df17176675c1cef571187a5da42"
       }
     },
     {
@@ -8540,10 +8648,22 @@
       },
       "dependencies": [],
       "known_limitations": "Operação típica 'Transferência direta' (Acesso remoto à memória); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED",
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
       "psd_ref": {
-        "status": "PENDING_PSD"
+        "psd_id": "PSDL-T023",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:24dac355f5b28214920390804ebe5eab1a400f1f88d8f05eac1fdd981eb55e11"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T023@0.1.0#UCF-HPC-002/H0",
+        "artifact_digest": "sha256:24dac355f5b28214920390804ebe5eab1a400f1f88d8f05eac1fdd981eb55e11"
       }
     },
     {
@@ -8613,10 +8733,22 @@
         "UCF-NET-002"
       ],
       "known_limitations": "Operação típica 'Transferência de memória' (RDMA sobre Ethernet); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED",
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
       "psd_ref": {
-        "status": "PENDING_PSD"
+        "psd_id": "PSDL-T024",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:b9d83141eb435254999751767b5000581bf97c6db43b52dbd4dcf5ed484edd1c"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T024@0.1.0#UCF-HPC-003/H0",
+        "artifact_digest": "sha256:b9d83141eb435254999751767b5000581bf97c6db43b52dbd4dcf5ed484edd1c"
       }
     },
     {
@@ -8967,10 +9099,22 @@
         "UCF-API-002"
       ],
       "known_limitations": "Operação típica 'Envio de traces, metrics e logs' (Telemetria); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Telemetria constitui apenas evidência auxiliar, nunca confirmação de efeito.",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED",
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
       "psd_ref": {
-        "status": "PENDING_PSD"
+        "psd_id": "PSDL-T018",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:2e4b458d1bb61158939ac690aa834629b5a300b7af0db5b9a79e306308c24120"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T018@0.1.0#UCF-OBS-001/H0",
+        "artifact_digest": "sha256:2e4b458d1bb61158939ac690aa834629b5a300b7af0db5b9a79e306308c24120"
       }
     },
     {
@@ -9516,10 +9660,22 @@
       },
       "dependencies": [],
       "known_limitations": "Operação típica 'Mensagens estruturadas' (Modelo de mensagens financeiras); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Homologação de laboratório nunca autoriza operações reais em produção.",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED",
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
       "psd_ref": {
-        "status": "PENDING_PSD"
+        "psd_id": "PSDL-T022",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:3ed2fe5f4d23e0df3a0c70c5e06c525ef97bff7f1d7682822b173b97588814dc"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T022@0.1.0#UCF-FIN-002/H0",
+        "artifact_digest": "sha256:3ed2fe5f4d23e0df3a0c70c5e06c525ef97bff7f1d7682822b173b97588814dc"
       }
     },
     {
@@ -9734,10 +9890,22 @@
         "UCF-NET-004"
       ],
       "known_limitations": "Operação típica 'Autenticação e autorização' (Telecomunicações); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Homologação de laboratório nunca autoriza operações reais em produção.",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED",
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
       "psd_ref": {
-        "status": "PENDING_PSD"
+        "psd_id": "PSDL-T026",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:238c41af18222ee0083571b95431121e8f57f3af403ed3320de50ed560477c20"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T026@0.1.0#UCF-TEL-001/H0",
+        "artifact_digest": "sha256:238c41af18222ee0083571b95431121e8f57f3af403ed3320de50ed560477c20"
       }
     },
     {
@@ -10440,7 +10608,7 @@
       "non_duplication_rule": "Referencia Handshake v0.2 (H-I21..H-I29 e porta H-SA-I02) exclusivamente por identificador e invariante sem duplicar definições de sessão, negociação ou autoridade."
     },
     "hardware_evidence_schema": {
-      "contract_ref": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.1",
+      "contract_ref": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2",
       "envelope_type": "NETWORK_EVIDENCE_ENVELOPE",
       "invariants": [
         "HJS-I11",
@@ -10449,7 +10617,15 @@
         "HJS-I14",
         "HJS-I15"
       ],
-      "non_duplication_rule": "Referencia Hardware Evidence Schema (NETWORK_EVIDENCE_ENVELOPE e HJS-I11..HJS-I15) exclusivamente por identificador sem duplicar esquemas de atestação ou envelopes de evidência de hardware."
+      "schema_dir": "docs/contracts/hardware-evidence/v0.2",
+      "schema_files": [
+        "partner_package.schema.json",
+        "calibration-evidence.schema.json",
+        "experiment-record.schema.json",
+        "digital-twin-package.schema.json",
+        "ingestion-receipt.schema.json"
+      ],
+      "non_duplication_rule": "Referencia Hardware Evidence Schema v0.1/v0.2 (NETWORK_EVIDENCE_ENVELOPE e HJS-I11..HJS-I15) exclusivamente por identificador e caminho versionado em docs/contracts/hardware-evidence/v0.2 sem duplicar esquemas de atestação ou envelopes de evidência de hardware."
     }
   }
 }

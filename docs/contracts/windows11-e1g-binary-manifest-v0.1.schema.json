@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:arkhe:os:windows11:e1g:binary-manifest:json-schema:0.1.0",
   "title": "ARKHE-WINDOWS11-E1G-BINARY-MANIFEST-v0.1",
-  "description": "JSON Schema Draft 2020-12 fechado (additionalProperties: false) para cada entrada de 13 campos do manifesto de binários E1-G (W11-BR-03 / CAT-B03, CAT-B04) referente às operações G-001..G-008 no guest WSL2 ArkheExec (ARKHE-WIN11-WSL2-E1-001). Preserva as travas epistêmicas E1_G_BINARY_HASHES=HASH_PENDING e BINARY_MANIFEST=NOT_GENERATED até a coleta real em VM descartável, proíbe hashes SHA-256 fabricados e mantém segregação estrita da superfície E1-X (diferida para o PR 2 conforme W11-BR-09).",
+  "description": "JSON Schema Draft 2020-12 fechado (additionalProperties: false) exclusivo para cada entrada de 13 campos do manifesto de binários E1-G (W11-BR-03 / CAT-B03, CAT-B04) referente às operações G-001..G-008 no guest WSL2 ArkheExec (ARKHE-WIN11-WSL2-E1-001). Endurece sha256_digest em HASH_PENDING e manifest_lock_state em NOT_GENERATED no modo pré-VM até a coleta real em VM descartável, proíbe hashes SHA-256 fabricados e mantém segregação física da superfície E1-X (windows11-e1-manifests-v0.1.schema.json) conforme W11-BR-09.",
   "x-arkhe-contract": {
     "contract_id": "ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1",
     "blocker_resolution_ref": "ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1",
@@ -32,15 +32,14 @@
     "guest_default_user": "arkhe-runner",
     "guest_architecture": "amd64",
     "delivery_plan": {
-      "current_pr": "PR_1_E1G_BINARY_MANIFEST",
-      "deferred_surface": "E1-X",
-      "pr_1": [
+      "segregation_mode": "PHYSICAL_PER_SURFACE_W11_BR_09",
+      "e1g_surface": [
         "docs/contracts/windows11-e1g-binary-manifest-v0.1.schema.json",
         "tests/test_windows11_e1g_binary_manifest_schema.py"
       ],
-      "pr_2": [
-        "docs/contracts/windows11-e1x-staging-manifest-v0.1.schema.json",
-        "tests/test_windows11_e1x_staging_manifest_schema.py"
+      "e1x_surface": [
+        "docs/contracts/windows11-e1-manifests-v0.1.schema.json",
+        "tests/test_windows11_e1_manifests_schema.py"
       ]
     },
     "status_locks": {
@@ -118,8 +117,8 @@
     },
     "sha256_digest": {
       "type": "string",
-      "pattern": "^(HASH_PENDING|[0-9a-f]{64})$",
-      "description": "Fixado em HASH_PENDING enquanto BINARY_MANIFEST=NOT_GENERATED; em geração futura auditada na VM descartável, digest SHA-256 hexadecimal minúsculo de 64 caracteres."
+      "const": "HASH_PENDING",
+      "description": "Trava epistêmica pré-VM fail-closed: fixado estritamente em HASH_PENDING enquanto E1_G_BINARY_HASHES=HASH_PENDING e BINARY_MANIFEST=NOT_GENERATED, bloqueando qualquer digest SHA-256 fabricado ou sintético até a coleta auditada em VM descartável."
     },
     "package_name": {
       "type": "string",
@@ -244,11 +243,8 @@
     },
     "manifest_lock_state": {
       "type": "string",
-      "enum": [
-        "NOT_GENERATED",
-        "GENERATED_LOCKED"
-      ],
-      "description": "Trava de ciclo de vida do manifesto (NOT_GENERATED antes da coleta auditada em VM descartável; GENERATED_LOCKED somente após revisão independente)."
+      "const": "NOT_GENERATED",
+      "description": "Trava de ciclo de vida do manifesto em modo pré-VM (fixada estritamente em NOT_GENERATED antes da coleta auditada em VM descartável)."
     }
   },
   "allOf": [
@@ -478,58 +474,6 @@
           },
           "manifest_lock_state": {
             "const": "NOT_GENERATED"
-          }
-        }
-      }
-    },
-    {
-      "description": "Trava pós-VM auditada: manifest_lock_state=GENERATED_LOCKED exige digest SHA-256 real (64 hex), revisão independente aprovada (REVIEWED_APPROVED) e versão dpkg coletada.",
-      "if": {
-        "properties": {
-          "manifest_lock_state": {
-            "const": "GENERATED_LOCKED"
-          }
-        },
-        "required": [
-          "manifest_lock_state"
-        ]
-      },
-      "then": {
-        "properties": {
-          "sha256_digest": {
-            "pattern": "^[0-9a-f]{64}$"
-          },
-          "review_status": {
-            "const": "REVIEWED_APPROVED"
-          },
-          "package_version": {
-            "pattern": "^[0-9][0-9A-Za-z.+:~-]{0,63}$"
-          }
-        }
-      }
-    },
-    {
-      "description": "Coerência de aprovação independente: review_status=REVIEWED_APPROVED exige digest SHA-256 real (64 hex), manifest_lock_state=GENERATED_LOCKED e versão dpkg coletada.",
-      "if": {
-        "properties": {
-          "review_status": {
-            "const": "REVIEWED_APPROVED"
-          }
-        },
-        "required": [
-          "review_status"
-        ]
-      },
-      "then": {
-        "properties": {
-          "sha256_digest": {
-            "pattern": "^[0-9a-f]{64}$"
-          },
-          "manifest_lock_state": {
-            "const": "GENERATED_LOCKED"
-          },
-          "package_version": {
-            "pattern": "^[0-9][0-9A-Za-z.+:~-]{0,63}$"
           }
         }
       }

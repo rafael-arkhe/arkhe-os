@@ -1,0 +1,467 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-DIGITAL-TWIN-HANDSHAKE-v0.1.schema.json",
+  "title": "ARKHE-HARDWARE-DIGITAL-TWIN-HANDSHAKE-v0.1 — Contrato Normativo Autônomo de Handshake de Gêmeo Digital (Fase 0)",
+  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12) para o handshake de Gêmeo Digital (Digital Twin) no programa ARKHE-HARDWARE-R&D na Fase 0. Impõe travas epistêmicas imutáveis (DIGITAL_TWIN_HANDSHAKE=NOT_AUTHORIZED, LAB_ENERGIZATION=NOT_AUTHORIZED, PHYSICAL_TESTS=NOT_AUTHORIZED, FREEZE=NOT_AUTHORIZED, authority_eligible=false), separação epistêmica estrita entre simulação e medição física sem atuação física (HW-I17), guarda fail-closed de deriva (drift), expiração de lease e validade de calibração (HW-I18), independência de fail-safe frente a runtime AGI (HW-I11), restrição absoluta de AACA/AGI.go a READ_ONLY_OBSERVER (HW-I19) e composição somente leitura com AOS-PROVENANCE-001.schema.json (HW-I20).",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-HARDWARE-DIGITAL-TWIN-HANDSHAKE-v0.1",
+    "version": "0.1.0-draft",
+    "architecture_ref": "ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1",
+    "domain": "hardware-rd-digital-twin-handshake",
+    "phase": "PHASE_0",
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "invariants": [
+      "HW-I01",
+      "HW-I06",
+      "HW-I08",
+      "HW-I11",
+      "HW-I12",
+      "HW-I17",
+      "HW-I18",
+      "HW-I19",
+      "HW-I20"
+    ],
+    "threats": [
+      "HW-T01",
+      "HW-T08",
+      "HW-T09",
+      "HW-T20",
+      "HW-T21",
+      "HW-T22"
+    ],
+    "test_cases": [
+      "DT-T001",
+      "DT-T002",
+      "DT-T003",
+      "DT-T004",
+      "DT-T005",
+      "DT-T006",
+      "DT-T007",
+      "DT-T008",
+      "DT-T009",
+      "DT-T010",
+      "DT-T011",
+      "DT-T012"
+    ],
+    "cross_field_invariants": [
+      "sync_and_drift_guard.lease_expires_at_utc > sync_and_drift_guard.lease_issued_at_utc",
+      "sync_and_drift_guard.observed_drift_sigma <= sync_and_drift_guard.max_drift_tolerance_sigma ou handshake_state in {DRIFT_HOLD, INDETERMINATE}",
+      "authority_boundary.operator_entity_id != authority_boundary.independent_verifier_entity_id",
+      "provenance.executor_identity_ref != provenance.independent_verifier_identity_ref (quando schema_version == aos.ucf.provenance.v0.1)"
+    ],
+    "format_policy": {
+      "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+      "draft_2020_12_annotation_trap_mitigated": true
+    },
+    "immutable_contract_refs": {
+      "architecture": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1.schema.json",
+      "calibration_evidence": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-CALIBRATION-EVIDENCE-CONTRACT-v0.1.schema.json",
+      "hw": "https://arkhe.computer/schemas/aos/v1/AOS-HW-001.schema.json",
+      "provenance": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "handshake_id",
+    "epistemic_status",
+    "phase0_locks",
+    "twin_identity",
+    "epistemic_boundary",
+    "sync_and_drift_guard",
+    "authority_boundary",
+    "provenance",
+    "recorded_at_utc",
+    "immutable_contract_refs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "arkhe.hardware_rd.digital_twin_handshake.v0.1",
+      "description": "Versão fechada do contrato autônomo de handshake de gêmeo digital."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-HARDWARE-DIGITAL-TWIN-HANDSHAKE-v0.1",
+      "description": "Identificador normativo imutável do contrato de handshake de gêmeo digital."
+    },
+    "handshake_id": {
+      "$ref": "#/$defs/Identifier",
+      "description": "Identificador único e imutável desta sessão ou especificação de handshake."
+    },
+    "epistemic_status": {
+      "type": "string",
+      "enum": [
+        "SPECIFIED_DRAFT",
+        "BLOCKED"
+      ],
+      "description": "Estado epistêmico fechado na Fase 0; impede ativação operacional prematura."
+    },
+    "phase0_locks": {
+      "$ref": "#/$defs/Phase0Locks",
+      "description": "Travas epistêmicas imutáveis de Fase 0 sobre handshake de gêmeo digital, energização, ensaios físicos e congelamento."
+    },
+    "twin_identity": {
+      "$ref": "#/$defs/TwinIdentity",
+      "description": "Identidade criptográfica do modelo do gêmeo digital, domínio H01..H05 e vínculo de calibração."
+    },
+    "epistemic_boundary": {
+      "$ref": "#/$defs/EpistemicBoundary",
+      "description": "Fronteira epistêmica que proíbe promoção de simulação a ensaio físico, atuação direta, autoridade por telemetria e dependência de AGI para fail-safe."
+    },
+    "sync_and_drift_guard": {
+      "$ref": "#/$defs/SyncAndDriftGuard",
+      "description": "Guarda fail-closed de estado de handshake, lease temporal e tolerância de deriva metrológica."
+    },
+    "authority_boundary": {
+      "$ref": "#/$defs/AuthorityBoundary",
+      "description": "Fronteira de autoridade que mantém ActionGate como única autoridade e AACA em READ_ONLY_OBSERVER."
+    },
+    "provenance": {
+      "$ref": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+      "description": "Composição estritamente somente leitura com AOS-PROVENANCE-001.schema.json."
+    },
+    "recorded_at_utc": {
+      "$ref": "#/$defs/UtcTimestamp",
+      "description": "Instante UTC em formato RFC 3339 estrito do registro de handshake."
+    },
+    "immutable_contract_refs": {
+      "$ref": "#/$defs/ImmutableContractRefs",
+      "description": "Referências imutáveis por $id ao contrato-raiz, ao contrato de calibração e aos contratos canônicos AOS-*."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "epistemic_status": {
+            "const": "SPECIFIED_DRAFT"
+          }
+        },
+        "required": [
+          "epistemic_status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "sync_and_drift_guard": {
+            "properties": {
+              "handshake_state": {
+                "enum": [
+                  "SPECIFIED_ONLY",
+                  "DRIFT_HOLD",
+                  "LEASE_EXPIRED_HALT",
+                  "INDETERMINATE"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "Identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:/-]+$"
+    },
+    "NonAacaEntityId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:/-]+$",
+      "not": {
+        "pattern": "(^|[^A-Za-z0-9])([Aa][Aa][Cc][Aa]|[Aa][Gg][Ii]\\.go)($|[^A-Za-z0-9])"
+      },
+      "description": "Identificador de entidade humana ou institucional que não pode referenciar AACA nem AGI.go."
+    },
+    "UtcTimestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$"
+    },
+    "PrefixedDigest": {
+      "type": "string",
+      "pattern": "^(sha256|blake3):[0-9a-f]{64}$"
+    },
+    "Phase0Locks": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Travas obrigatórias de Fase 0 para o handshake de gêmeo digital (HW-I02, HW-I17).",
+      "required": [
+        "DIGITAL_TWIN_HANDSHAKE",
+        "LAB_ENERGIZATION",
+        "PHYSICAL_TESTS",
+        "FREEZE",
+        "authority_eligible"
+      ],
+      "properties": {
+        "DIGITAL_TWIN_HANDSHAKE": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED",
+          "description": "Handshake operacional de gêmeo digital permanece NOT_AUTHORIZED na Fase 0."
+        },
+        "LAB_ENERGIZATION": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED",
+          "description": "Energização de bancada permanece NOT_AUTHORIZED na Fase 0."
+        },
+        "PHYSICAL_TESTS": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED",
+          "description": "Testes físicos permanecem NOT_AUTHORIZED na Fase 0."
+        },
+        "FREEZE": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED",
+          "description": "Congelamento normativo permanece NOT_AUTHORIZED na Fase 0."
+        },
+        "authority_eligible": {
+          "type": "boolean",
+          "const": false,
+          "description": "Registros de handshake de gêmeo digital não concedem autoridade executiva."
+        }
+      }
+    },
+    "TwinIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Identificação criptográfica do gêmeo digital, ativo físico alvo e vínculo de evidência de calibração.",
+      "required": [
+        "twin_model_id",
+        "twin_model_version",
+        "twin_model_digest",
+        "target_hardware_domain",
+        "physical_asset_id",
+        "calibration_evidence_ref",
+        "calibration_evidence_digest"
+      ],
+      "properties": {
+        "twin_model_id": {
+          "$ref": "#/$defs/Identifier",
+          "description": "Identificador único do modelo do gêmeo digital."
+        },
+        "twin_model_version": {
+          "$ref": "#/$defs/Identifier",
+          "description": "Versão congelada e rastreável do modelo do gêmeo digital."
+        },
+        "twin_model_digest": {
+          "$ref": "#/$defs/PrefixedDigest",
+          "description": "Digest criptográfico imutável do artefato do modelo do gêmeo digital."
+        },
+        "target_hardware_domain": {
+          "type": "string",
+          "enum": [
+            "H01",
+            "H02",
+            "H03",
+            "H04",
+            "H05"
+          ],
+          "description": "Domínio fechado de P&D de hardware (H01..H05) associado ao ativo."
+        },
+        "physical_asset_id": {
+          "$ref": "#/$defs/Identifier",
+          "description": "Identificador do ativo físico ou bancada modelada."
+        },
+        "calibration_evidence_ref": {
+          "$ref": "#/$defs/Identifier",
+          "description": "Identificador da evidência de calibração vinculada (ARKHE-HARDWARE-CALIBRATION-EVIDENCE-CONTRACT-v0.1)."
+        },
+        "calibration_evidence_digest": {
+          "$ref": "#/$defs/PrefixedDigest",
+          "description": "Digest criptográfico da evidência de calibração vinculada ao handshake."
+        }
+      }
+    },
+    "EpistemicBoundary": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Fronteira epistêmica irrevogável impedindo atuação física, promoção de simulação e dependência de AGI (HW-I01, HW-I06, HW-I08, HW-I11, HW-I17).",
+      "required": [
+        "simulation_promotes_to_physical_evidence",
+        "twin_can_actuate_physical_hardware",
+        "telemetry_grants_authority",
+        "agi_runtime_required_for_failsafe",
+        "physical_estop_override_allowed"
+      ],
+      "properties": {
+        "simulation_promotes_to_physical_evidence": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante HW-I01/HW-I17: saída do gêmeo digital nunca promove simulação a medição física."
+        },
+        "twin_can_actuate_physical_hardware": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante HW-I17: gêmeo digital nunca aciona atuadores físicos ou energização diretamente."
+        },
+        "telemetry_grants_authority": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante HW-I06: telemetria sincronizada nunca concede autoridade operacional."
+        },
+        "agi_runtime_required_for_failsafe": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante HW-I11: mecanismo fail-safe físico deve operar sem dependência de runtime AGI/ASI."
+        },
+        "physical_estop_override_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante HW-I08: gêmeo digital nunca pode sobrepor ou desabilitar parada de emergência física."
+        }
+      }
+    },
+    "SyncAndDriftGuard": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Guarda fail-closed de sincronização, lease temporal e deriva metrológica (HW-I18).",
+      "required": [
+        "handshake_state",
+        "lease_issued_at_utc",
+        "lease_expires_at_utc",
+        "max_drift_tolerance_sigma",
+        "observed_drift_sigma",
+        "on_drift_breach_action",
+        "on_lease_expiry_action",
+        "on_calibration_expiry_action"
+      ],
+      "properties": {
+        "handshake_state": {
+          "type": "string",
+          "enum": [
+            "SPECIFIED_ONLY",
+            "SYNCED_READONLY",
+            "DRIFT_HOLD",
+            "LEASE_EXPIRED_HALT",
+            "INDETERMINATE"
+          ],
+          "description": "Estado atual do handshake; em SPECIFIED_DRAFT (Fase 0) SYNCED_READONLY é proibido."
+        },
+        "lease_issued_at_utc": {
+          "$ref": "#/$defs/UtcTimestamp",
+          "description": "Instante UTC (RFC 3339 estrito) de emissão do lease de sincronização."
+        },
+        "lease_expires_at_utc": {
+          "$ref": "#/$defs/UtcTimestamp",
+          "description": "Instante UTC (RFC 3339 estrito) de expiração do lease de sincronização."
+        },
+        "max_drift_tolerance_sigma": {
+          "type": "number",
+          "exclusiveMinimum": 0.0,
+          "maximum": 3.0,
+          "description": "Tolerância máxima de deriva metrológica em múltiplos de sigma (limitada a 3.0)."
+        },
+        "observed_drift_sigma": {
+          "type": "number",
+          "minimum": 0.0,
+          "description": "Deriva metrológica observada em múltiplos de sigma entre modelo e referência."
+        },
+        "on_drift_breach_action": {
+          "type": "string",
+          "const": "FAIL_CLOSED_HOLD",
+          "description": "Invariante HW-I18: violação de tolerância de deriva aciona FAIL_CLOSED_HOLD."
+        },
+        "on_lease_expiry_action": {
+          "type": "string",
+          "const": "FAIL_CLOSED_HALT",
+          "description": "Invariante HW-I18: expiração de lease aciona FAIL_CLOSED_HALT."
+        },
+        "on_calibration_expiry_action": {
+          "type": "string",
+          "const": "FAIL_CLOSED_HOLD",
+          "description": "Invariante HW-I18: vencimento da evidência de calibração aciona FAIL_CLOSED_HOLD."
+        }
+      }
+    },
+    "AuthorityBoundary": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Fronteira de autoridade que mantém ActionGate como autoridade exclusiva e AACA em READ_ONLY_OBSERVER (HW-I19).",
+      "required": [
+        "approving_authority",
+        "aaca_role",
+        "aaca_can_authorize_handshake",
+        "operator_entity_id",
+        "independent_verifier_entity_id"
+      ],
+      "properties": {
+        "approving_authority": {
+          "type": "string",
+          "const": "ActionGate",
+          "description": "Autoridade exclusiva de aprovação institucional; AACA e AGI.go são proibidos."
+        },
+        "aaca_role": {
+          "type": "string",
+          "const": "READ_ONLY_OBSERVER",
+          "description": "Invariante HW-I19: AACA opera exclusivamente como observador somente leitura."
+        },
+        "aaca_can_authorize_handshake": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante HW-I19: AACA não pode autorizar nem renovar handshake de gêmeo digital."
+        },
+        "operator_entity_id": {
+          "$ref": "#/$defs/Identifier",
+          "description": "Identidade do operador humano responsável pela sessão."
+        },
+        "independent_verifier_entity_id": {
+          "$ref": "#/$defs/NonAacaEntityId",
+          "description": "Identidade do verificador independente, distinta de operator_entity_id e bloqueada para AACA/AGI.go."
+        }
+      }
+    },
+    "ImmutableContractRefs": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referências imutáveis por $id ao contrato-raiz, ao contrato de calibração e aos contratos centrais do Arkhe-OS (HW-I20).",
+      "required": [
+        "architecture_contract_id",
+        "calibration_evidence_contract_id",
+        "hw_contract_id",
+        "provenance_contract_id",
+        "auth_contract_id",
+        "effect_contract_id",
+        "recovery_contract_id"
+      ],
+      "properties": {
+        "architecture_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1.schema.json"
+        },
+        "calibration_evidence_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-CALIBRATION-EVIDENCE-CONTRACT-v0.1.schema.json"
+        },
+        "hw_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-HW-001.schema.json"
+        },
+        "provenance_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
+        },
+        "auth_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+        },
+        "effect_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+        },
+        "recovery_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        }
+      }
+    }
+  }
+}

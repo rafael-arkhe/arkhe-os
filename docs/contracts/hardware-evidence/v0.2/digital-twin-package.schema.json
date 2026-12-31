@@ -1,0 +1,190 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/hardware-evidence/v0.2/digital-twin-package.schema.json",
+  "title": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2 — Pacote de Gêmeo Digital e Simulação (digital-twin-package)",
+  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12, additionalProperties: false) para pacotes de gêmeo digital e simulação física/numérica (FEM, SPICE, RTL, térmico, fotônico) na família ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2. Reutiliza primitivos de ./partner_package.schema.json e orçamento de incerteza de ./calibration-evidence.schema.json via $ref relativo, impondo estritamente a separação epistêmica HJS-I14 (Simulação != bancada != protótipo fabricado != hardware homologado): counts_as_physical_hardware_evidence=false e authorizes_fabrication_or_energization=false.",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2",
+    "schema_artifact": "digital-twin-package.schema.json",
+    "version": "0.2.0-draft",
+    "supersedes": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.1",
+    "compatible_contract_refs": [
+      "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.1",
+      "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2"
+    ],
+    "domain": "hardware-evidence",
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
+    "freeze_lock": "FREEZE_NOT_AUTHORIZED",
+    "phase_0_locks": {
+      "PHYSICAL_TESTS": "NOT_AUTHORIZED",
+      "INDUSTRIAL_VALIDATION": "NOT_ESTABLISHED",
+      "authority_eligible": false
+    },
+    "envelope_type": "NETWORK_EVIDENCE_ENVELOPE",
+    "invariants": [
+      "HJS-I11",
+      "HJS-I13",
+      "HJS-I14",
+      "HJS-I15"
+    ],
+    "canonicalization_profile": "AOS-JSON-C14N-1",
+    "format_policy": {
+      "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+      "draft_2020_12_annotation_trap_mitigated": true
+    },
+    "immutable_contract_refs": {
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
+      "provenance": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+      "hw": "https://arkhe.computer/schemas/aos/v1/AOS-HW-001.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "digital_twin_package_id",
+    "model_id",
+    "model_version",
+    "hardware_domain",
+    "simulation_domain",
+    "solver_fingerprint",
+    "input_parameters_digest",
+    "output_artifact_digest",
+    "uncertainty_budget",
+    "vvuq_status",
+    "counts_as_physical_hardware_evidence",
+    "authorizes_fabrication_or_energization",
+    "authority_eligible",
+    "generated_at_utc",
+    "epistemic_locks",
+    "immutable_contract_refs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "arkhe.hardware_evidence.digital_twin_package.v0.2",
+      "description": "Versão fechada do esquema de pacote de gêmeo digital (v0.2)."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2",
+      "description": "Identificador normativo estável da família ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2."
+    },
+    "digital_twin_package_id": {
+      "$ref": "./partner_package.schema.json#/$defs/Identifier",
+      "description": "Identificador único e imutável deste pacote de gêmeo digital."
+    },
+    "model_id": {
+      "$ref": "./partner_package.schema.json#/$defs/Identifier",
+      "description": "Identificador canônico do modelo físico ou numérico."
+    },
+    "model_version": {
+      "$ref": "./partner_package.schema.json#/$defs/Identifier",
+      "description": "Versão imutável do modelo de simulação."
+    },
+    "hardware_domain": {
+      "$ref": "./partner_package.schema.json#/$defs/HardwareDomain",
+      "description": "Domínio de P&D de hardware (H01–H05) modelado pelo gêmeo digital."
+    },
+    "simulation_domain": {
+      "type": "string",
+      "enum": [
+        "FEM",
+        "SPICE",
+        "RTL",
+        "THERMAL",
+        "PHOTONIC",
+        "MULTIPHYSICS"
+      ],
+      "description": "Modalidade de simulação numérica do gêmeo digital."
+    },
+    "solver_fingerprint": {
+      "$ref": "./partner_package.schema.json#/$defs/PrefixedDigest",
+      "description": "Digest criptográfico do binário, contêiner ou ambiente determinístico do solver."
+    },
+    "input_parameters_digest": {
+      "$ref": "./partner_package.schema.json#/$defs/PrefixedDigest",
+      "description": "Digest criptográfico imutável das condições de contorno, malha e parâmetros de entrada."
+    },
+    "output_artifact_digest": {
+      "$ref": "./partner_package.schema.json#/$defs/PrefixedDigest",
+      "description": "Digest criptográfico imutável dos artefatos de saída da simulação."
+    },
+    "uncertainty_budget": {
+      "$ref": "./calibration-evidence.schema.json#/$defs/UncertaintyBudget",
+      "description": "Orçamento explícito de incerteza numérica e paramétrica (VVUQ)."
+    },
+    "vvuq_status": {
+      "type": "string",
+      "enum": [
+        "NOT_RUN",
+        "VERIFIED_NUMERICALLY",
+        "CALIBRATED_AGAINST_BENCH",
+        "INDETERMINATE"
+      ],
+      "description": "Estado explícito de Verificação, Validação e Quantificação de Incerteza (VVUQ)."
+    },
+    "counts_as_physical_hardware_evidence": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante HJS-I14: pacote de gêmeo digital jamais conta como evidência física de bancada ou hardware fabricado."
+    },
+    "authorizes_fabrication_or_energization": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante HJS-I14: resultado de simulação jamais autoriza fabricação (tape-out/fab) ou energização."
+    },
+    "authority_eligible": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante HJS-I11: um gêmeo digital não confere autoridade executiva."
+    },
+    "referenced_experiment_record_ids": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "./partner_package.schema.json#/$defs/Identifier"
+      },
+      "description": "Lista opcional de registros experimentais utilizados exclusivamente para comparação ou calibração do modelo."
+    },
+    "generated_at_utc": {
+      "$ref": "./partner_package.schema.json#/$defs/UtcTimestamp",
+      "description": "Instante UTC RFC 3339 estrito da geração do pacote de gêmeo digital."
+    },
+    "epistemic_locks": {
+      "$ref": "./partner_package.schema.json#/$defs/EpistemicLocks",
+      "description": "Travas epistêmicas imutáveis de fase SPECIFIED_DRAFT."
+    },
+    "immutable_contract_refs": {
+      "$ref": "./partner_package.schema.json#/$defs/ImmutableContractRefs",
+      "description": "Referências imutáveis em modo somente leitura aos contratos centrais do Arkhe-OS."
+    }
+  },
+  "$defs": {
+    "DigitalTwinPackageRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referência imutável por identificador e digest a um digital-twin-package validado.",
+      "required": [
+        "digital_twin_package_id",
+        "model_id",
+        "output_artifact_digest"
+      ],
+      "properties": {
+        "digital_twin_package_id": {
+          "$ref": "./partner_package.schema.json#/$defs/Identifier"
+        },
+        "model_id": {
+          "$ref": "./partner_package.schema.json#/$defs/Identifier"
+        },
+        "output_artifact_digest": {
+          "$ref": "./partner_package.schema.json#/$defs/PrefixedDigest"
+        }
+      }
+    }
+  }
+}

@@ -15,13 +15,12 @@
     "blockers_status_manifest": "docs/contracts/windows11-blockers-status-v0.1.json",
     "integration_traceability_matrix": "docs/contracts/windows11-integration-traceability-v0.2.json",
     "e1_operation_catalog": "docs/contracts/ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1.md",
+    "e1_manifests_schema": "docs/contracts/windows11-e1-manifests-v0.1.schema.json",
     "integration_contract": "docs/contracts/ARKHE-WINDOWS11-INTEGRATION-CONTRACT-v0.2.md",
     "host_guest_contract": "docs/contracts/ARKHE-WINDOWS11-HOST-GUEST-CONTRACT-v0.3.md",
     "host_guest_oracle_schema": "docs/contracts/windows11-host-guest-oracle-v0.3.schema.json",
     "host_guest_oracle_fixtures": "docs/contracts/fixtures/windows11-host-guest-oracle-fixtures-v0.3.json",
     "aos_bridge_mapping": "docs/contracts/windows11-aos-bridge-mapping-v0.1.json",
-    "e1_manifests_schema": "docs/contracts/windows11-e1-manifests-v0.1.schema.json",
-    "e1g_binary_manifest_schema": "docs/contracts/windows11-e1g-binary-manifest-v0.1.schema.json",
     "environment_lock_schema": "docs/contracts/windows11-environment-lock-v0.1.schema.json",
     "surface_approval_schema": "docs/contracts/windows11-surface-approval-v0.1.schema.json",
     "vm_qualification_schema": "docs/contracts/windows11-vm-qualification-v0.1.schema.json"
@@ -269,28 +268,6 @@
       "rationale": "Congelamento (freeze) condicionado ao encerramento auditável de todos os bloqueios anteriores e aprovações finais independentes."
     }
   ],
-  "e1_manifest_schemas_segregation": {
-    "segregation_policy": "PHYSICAL_PER_SURFACE_W11_BR_09",
-    "approval_segregation_ref": "W11-BR-09",
-    "no_duplicate_e1g_definition": true,
-    "rationale": "Preserva segregação física por superfície (W11-BR-09): windows11-e1g-binary-manifest-v0.1.schema.json é fonte única exclusiva de E1-G (13 campos, W11-BR-03, sha256_digest=HASH_PENDING em modo pré-VM) e windows11-e1-manifests-v0.1.schema.json é schema exclusivo de E1-X (20 campos, W11-BR-07, objeto raiz E1XStagingManifest sem definição E1-G duplicada).",
-    "e1g_binary_manifest": {
-      "surface": "E1-G",
-      "blocker_ref": "W11-BR-03",
-      "schema_artifact": "docs/contracts/windows11-e1g-binary-manifest-v0.1.schema.json",
-      "consumer_test": "tests/test_windows11_e1g_binary_manifest_schema.py",
-      "field_count": 13,
-      "pre_vm_sha256_lock": "HASH_PENDING"
-    },
-    "e1x_staging_manifest": {
-      "surface": "E1-X",
-      "blocker_ref": "W11-BR-07",
-      "schema_artifact": "docs/contracts/windows11-e1-manifests-v0.1.schema.json",
-      "consumer_test": "tests/test_windows11_e1_manifests_schema.py",
-      "field_count": 20,
-      "pre_vm_sha256_lock": "HASH_PENDING"
-    }
-  },
   "oracle_schemas_reconciliation": {
     "distinct_oracles_count": 2,
     "rationale": "A trilha Windows 11 consolida W11-ORACLE-16-FIELDS e HG-ORACLE-16-FIELDS na mesma lista canônica única de 16 campos validada pelo schema JSON Draft 2020-12 windows11-host-guest-oracle-v0.3.schema.json (cobrindo os 56 casos CAT-T001..T020 e HG-AT-001..036), mantendo papéis normativos complementares entre protocolo de bloqueios (W11-BR-08) e fronteira Host <-> Guest.",

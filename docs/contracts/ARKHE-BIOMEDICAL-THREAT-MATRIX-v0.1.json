@@ -40,7 +40,7 @@
   },
   "deferred_pr_b_dependencies": {
     "cou_schema_ref": "docs/contracts/ARKHE-BIOMEDICAL-COU-001.schema.json",
-    "cou_schema_id": "https://arkhe.computer/schemas/context-of-use-record-v0.1.schema.json",
+    "cou_schema_id": "https://arkhe.computer/schemas/context-of-use-record-v0.2.schema.json",
     "cou_schema_status": "PRESENT_AND_VALIDATED_ON_DISK",
     "domain_fixtures_ref": "docs/contracts/ARKHE-BIOMEDICAL-THREAT-FIXTURES-v0.1.json",
     "domain_fixtures_status": "PRESENT_AND_VALIDATED_ON_DISK",

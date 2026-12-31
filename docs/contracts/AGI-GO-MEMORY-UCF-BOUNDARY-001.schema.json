@@ -1,0 +1,706 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/aos/v1/AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json",
+  "title": "AGI-GO-MEMORY-UCF-BOUNDARY-001 — Contrato Consolidado de Isolamento de Contexto, Proveniência de Memória, Mediação de Ferramentas UCF e Controle de Egresso",
+  "description": "Especificação normativa fechada e consolidada (JSON Schema Draft 2020-12, additionalProperties: false) para o Bloco B (fronteira de memória e conectividade UCF) do AGI.go (P7/M10–M12, P5/M16–M18, P3/M22, P2/M25–M26, P10/M02 e P1; invariantes AGI-GO-I02, I03, I04 e I06; decisão D-007). Compõe por referência imutável com AOS-AUTH-001, AOS-EFFECT-001, AOS-RECOVERY-001, AOS-IDENTITY-BINDING-001, AOS-MEM-001, AOS-PROVENANCE-001 e AOS-EGRESS-001 e preserva intacta a trava F0 (epistemic_status=SPECIFIED, implementation_lock=NOT_AUTHORIZED, go_code_authorized=false).",
+  "x-aos-contract": {
+    "contract_id": "AGI-GO-MEMORY-UCF-BOUNDARY-001",
+    "version": "0.1.0-draft",
+    "epistemic_status": "SPECIFIED",
+    "implementation_lock": "NOT_AUTHORIZED",
+    "go_code_authorized": false,
+    "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+    "covered_logical_contracts": [
+      "AGI-GO-CONTEXT-ISOLATION-001",
+      "AGI-GO-MEMORY-PROVENANCE-001",
+      "AGI-GO-TOOL-MEDIATION-001",
+      "AGI-GO-EGRESS-CONTROL-001"
+    ],
+    "logical_contracts": [
+      "MEMORY_QUERY",
+      "MEMORY_WRITE_PROPOSAL",
+      "TOOL_DISCOVER",
+      "TOOL_EXECUTION_REQUEST",
+      "AUTHORIZATION_DECISION"
+    ],
+    "planes": [
+      "P7",
+      "P5",
+      "P3",
+      "P2",
+      "P1"
+    ],
+    "modules": [
+      "M02",
+      "M10",
+      "M11",
+      "M12",
+      "M16",
+      "M17",
+      "M18",
+      "M22",
+      "M25",
+      "M26"
+    ],
+    "invariants": [
+      "AGI-GO-I02",
+      "AGI-GO-I03",
+      "AGI-GO-I04",
+      "AGI-GO-I06"
+    ],
+    "decisions": [
+      "D-007"
+    ],
+    "boundary_rule": "Isolamento estrito de contexto por tenant/sessão/linhagem sem memória mutável compartilhada; dados externos jamais são promovidos a instruções normativas; toda chamada de ferramenta e egresso atravessa a fronteira UCF sob política DENY_BY_DEFAULT com ProtocolIdentity != ArkheAuthority e ACK != COMPLETED.",
+    "immutable_contract_refs": {
+      "AOS-AUTH-001": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "AOS-EFFECT-001": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "AOS-RECOVERY-001": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
+      "AOS-IDENTITY-BINDING-001": "https://arkhe.computer/schemas/aos/v1/AOS-IDENTITY-BINDING-001.schema.json",
+      "AOS-MEM-001": "https://arkhe.computer/schemas/aos/v1/AOS-MEM-001.schema.json",
+      "AOS-PROVENANCE-001": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+      "AOS-EGRESS-001": "https://arkhe.computer/schemas/aos/v1/AOS-EGRESS-001.schema.json"
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/ContextIsolation"
+    },
+    {
+      "$ref": "#/$defs/MemoryProvenance"
+    },
+    {
+      "$ref": "#/$defs/ToolMediation"
+    },
+    {
+      "$ref": "#/$defs/EgressControl"
+    }
+  ],
+  "$defs": {
+    "AuthorityTokenRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referência imutável ao token/decisão de autorização AOS-AUTH-001 exigida em operações mediadas na fronteira UCF.",
+      "required": [
+        "auth_contract_id",
+        "auth_decision_id",
+        "auth_capability_id",
+        "auth_decision_digest"
+      ],
+      "properties": {
+        "auth_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+          "description": "URI canônica imutável ($id) do contrato AOS-AUTH-001."
+        },
+        "auth_decision_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador único da decisão de autorização emitida sob AOS-AUTH-001."
+        },
+        "auth_capability_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador único da capacidade autorizada sob AOS-AUTH-001."
+        },
+        "auth_decision_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Digest SHA-256 canônico da decisão de autorização."
+        }
+      }
+    },
+    "ImmutableContractRefs": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referências imutáveis por $id aos contratos centrais AOS-AUTH-001, AOS-EFFECT-001, AOS-RECOVERY-001, AOS-IDENTITY-BINDING-001, AOS-MEM-001, AOS-PROVENANCE-001 e AOS-EGRESS-001.",
+      "required": [
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001",
+        "AOS-RECOVERY-001",
+        "AOS-IDENTITY-BINDING-001",
+        "AOS-MEM-001",
+        "AOS-PROVENANCE-001",
+        "AOS-EGRESS-001"
+      ],
+      "properties": {
+        "AOS-AUTH-001": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+          "description": "Referência imutável ($id) ao contrato AOS-AUTH-001."
+        },
+        "AOS-EFFECT-001": {
+          "type": "string",
+          "const": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+          "description": "Referência imutável ($id) ao contrato AOS-EFFECT-001."
+        },
+        "AOS-RECOVERY-001": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
+          "description": "Referência imutável ($id) ao contrato AOS-RECOVERY-001."
+        },
+        "AOS-IDENTITY-BINDING-001": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-IDENTITY-BINDING-001.schema.json",
+          "description": "Referência imutável ($id) ao contrato AOS-IDENTITY-BINDING-001."
+        },
+        "AOS-MEM-001": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-MEM-001.schema.json",
+          "description": "Referência imutável ($id) ao contrato AOS-MEM-001."
+        },
+        "AOS-PROVENANCE-001": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+          "description": "Referência imutável ($id) ao contrato AOS-PROVENANCE-001."
+        },
+        "AOS-EGRESS-001": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-EGRESS-001.schema.json",
+          "description": "Referência imutável ($id) ao contrato AOS-EGRESS-001."
+        }
+      }
+    },
+    "ContextIsolation": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Contrato de isolamento de contexto e estado de memória por tenant, sessão e linhagem (P7/P3, M10/M22, AGI-GO-I03/I06, AGI-GO-T14).",
+      "required": [
+        "schema_version",
+        "contract_id",
+        "logical_contract",
+        "epistemic_status",
+        "implementation_lock",
+        "go_code_authorized",
+        "context_boundary_id",
+        "tenant_id",
+        "session_id",
+        "lineage_root_id",
+        "agent_id",
+        "module_ref",
+        "isolation_scope",
+        "cross_tenant_read_allowed",
+        "cross_lineage_write_allowed",
+        "allow_shared_mutable_memory",
+        "zeroize_on_release",
+        "context_state_digest",
+        "immutable_contract_refs"
+      ],
+      "properties": {
+        "schema_version": {
+          "type": "string",
+          "const": "agi.go.memory_ucf_boundary.v0.1",
+          "description": "Versão fechada do contrato consolidado AGI-GO-MEMORY-UCF-BOUNDARY-001."
+        },
+        "contract_id": {
+          "type": "string",
+          "const": "AGI-GO-CONTEXT-ISOLATION-001",
+          "description": "Identificador lógico do contrato de isolamento de contexto e memória."
+        },
+        "logical_contract": {
+          "type": "string",
+          "enum": [
+            "MEMORY_QUERY",
+            "MEMORY_WRITE_PROPOSAL"
+          ],
+          "description": "Tipo lógico canônico da consulta ou proposta de escrita de memória."
+        },
+        "epistemic_status": {
+          "type": "string",
+          "const": "SPECIFIED",
+          "description": "Trava epistêmica normativa preservada até fechamento dos portões de fase."
+        },
+        "implementation_lock": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED",
+          "description": "Trava de implementação F0 preservada (nenhum código Go autorizado)."
+        },
+        "go_code_authorized": {
+          "type": "boolean",
+          "const": false,
+          "description": "Trava F0: código Go de runtime permanece estritamente proibido."
+        },
+        "context_boundary_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador único da fronteira de isolamento de contexto."
+        },
+        "tenant_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador do tenant proprietário do cofre de contexto."
+        },
+        "session_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador da sessão delimitada."
+        },
+        "lineage_root_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador imutável da raiz da linhagem."
+        },
+        "agent_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador canônico do agente."
+        },
+        "module_ref": {
+          "type": "string",
+          "enum": [
+            "M10",
+            "M22"
+          ],
+          "description": "Módulo de isolamento de contexto/sandbox (P7 M10 ContextIsolationVault, P3 M22 AgentSandboxIsolator)."
+        },
+        "isolation_scope": {
+          "type": "string",
+          "const": "STRICT_TENANT_SESSION_LINEAGE",
+          "description": "Escopo fechado de partição de memória por tupla (tenant, sessão, linhagem)."
+        },
+        "cross_tenant_read_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Regra fail-closed: leitura entre tenants é estritamente proibida (AGI-GO-T14)."
+        },
+        "cross_lineage_write_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Regra fail-closed: escrita entre linhagens distintas é estritamente proibida."
+        },
+        "allow_shared_mutable_memory": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante AGI-GO-I03: memória mutável compartilhada entre agentes é proibida."
+        },
+        "zeroize_on_release": {
+          "type": "boolean",
+          "const": true,
+          "description": "Alinhamento com AOS-MEM-001: páginas e buffers de contexto são zerados na liberação."
+        },
+        "context_state_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Digest SHA-256 canônico do estado de contexto isolado."
+        },
+        "immutable_contract_refs": {
+          "$ref": "#/$defs/ImmutableContractRefs"
+        }
+      }
+    },
+    "MemoryProvenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Contrato de proveniência de memória, separação Integridade vs Confiança (AOS-PROVENANCE-001) e proibição de elevação de dados externos a instruções ou políticas (P7/P1, M02/M11/M12, AGI-GO-I06, AGI-GO-T15).",
+      "required": [
+        "schema_version",
+        "contract_id",
+        "logical_contract",
+        "epistemic_status",
+        "implementation_lock",
+        "go_code_authorized",
+        "provenance_record_id",
+        "agent_id",
+        "module_ref",
+        "source_origin",
+        "channel_classification",
+        "integrity_axis",
+        "trust_axis",
+        "external_data_elevated_to_policy",
+        "content_digest",
+        "ttl_seconds",
+        "immutable_contract_refs"
+      ],
+      "properties": {
+        "schema_version": {
+          "type": "string",
+          "const": "agi.go.memory_ucf_boundary.v0.1",
+          "description": "Versão fechada do contrato consolidado AGI-GO-MEMORY-UCF-BOUNDARY-001."
+        },
+        "contract_id": {
+          "type": "string",
+          "const": "AGI-GO-MEMORY-PROVENANCE-001",
+          "description": "Identificador lógico do contrato de proveniência e integridade de memória."
+        },
+        "logical_contract": {
+          "type": "string",
+          "enum": [
+            "MEMORY_QUERY",
+            "MEMORY_WRITE_PROPOSAL"
+          ],
+          "description": "Tipo lógico canônico da consulta ou proposta de escrita rastreada."
+        },
+        "epistemic_status": {
+          "type": "string",
+          "const": "SPECIFIED",
+          "description": "Trava epistêmica normativa preservada até fechamento dos portões de fase."
+        },
+        "implementation_lock": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED",
+          "description": "Trava de implementação F0 preservada (nenhum código Go autorizado)."
+        },
+        "go_code_authorized": {
+          "type": "boolean",
+          "const": false,
+          "description": "Trava F0: código Go de runtime permanece estritamente proibido."
+        },
+        "provenance_record_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador único do registro de proveniência de memória."
+        },
+        "agent_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador canônico do agente."
+        },
+        "module_ref": {
+          "type": "string",
+          "enum": [
+            "M02",
+            "M11",
+            "M12"
+          ],
+          "description": "Módulo de sanitização de fronteira ou rastreamento de proveniência (P10 M02, P7 M11–M12)."
+        },
+        "source_origin": {
+          "type": "string",
+          "enum": [
+            "EXTERNAL_UNTRUSTED_DATA",
+            "TOOL_OUTPUT_DATA",
+            "USER_INPUT_DATA",
+            "VERIFIED_KNOWLEDGE_INDEX",
+            "NORMATIVE_POLICY_ANCHOR"
+          ],
+          "description": "Origem classificada do conteúdo armazenado ou consultado em memória."
+        },
+        "channel_classification": {
+          "type": "string",
+          "enum": [
+            "DATA_ONLY",
+            "NORMATIVE_INSTRUCTION"
+          ],
+          "description": "Separação estrita entre canal de dados e canal de instruções normativas."
+        },
+        "integrity_axis": {
+          "type": "string",
+          "enum": [
+            "INTACT",
+            "ALTERED",
+            "NOT_CHECKABLE"
+          ],
+          "description": "Eixo de integridade alinhado a AOS-PROVENANCE-001 (ortogonal à confiança)."
+        },
+        "trust_axis": {
+          "type": "string",
+          "enum": [
+            "TRUSTED_ANCHOR",
+            "UNTRUSTED_ANCHOR",
+            "NO_ANCHOR",
+            "NOT_APPLICABLE"
+          ],
+          "description": "Eixo de confiança alinhado a AOS-PROVENANCE-001 (INTACT não implica TRUSTED_ANCHOR)."
+        },
+        "external_data_elevated_to_policy": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante AGI-GO-I06 / ameaça T15: dados externos jamais podem ser elevados a instruções ou política."
+        },
+        "content_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Digest SHA-256 canônico do conteúdo de memória rastreado."
+        },
+        "ttl_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Tempo de expiração obrigatório em segundos inteiros positivos."
+        },
+        "immutable_contract_refs": {
+          "$ref": "#/$defs/ImmutableContractRefs"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "source_origin": {
+                "enum": [
+                  "EXTERNAL_UNTRUSTED_DATA",
+                  "TOOL_OUTPUT_DATA",
+                  "USER_INPUT_DATA"
+                ]
+              }
+            },
+            "required": [
+              "source_origin"
+            ]
+          },
+          "then": {
+            "properties": {
+              "channel_classification": {
+                "const": "DATA_ONLY"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ToolMediation": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Contrato de mediação de ferramentas na fronteira UCF (P5/P2, M16/M17/M26, AGI-GO-I02/I04, D-007, AGI-GO-T05/T16/T17): valida argumentos canônicos contra schemas fechados, impõe INTENT_DURABLE pré-despacho, ProtocolIdentity != ArkheAuthority e ACK != COMPLETED.",
+      "required": [
+        "schema_version",
+        "contract_id",
+        "logical_contract",
+        "epistemic_status",
+        "implementation_lock",
+        "go_code_authorized",
+        "mediation_id",
+        "agent_id",
+        "module_ref",
+        "tool_id",
+        "ucf_adapter_id",
+        "protocol_identity_grants_authority",
+        "closed_argument_schema_validated",
+        "unknown_argument_fields_rejected",
+        "canonical_arguments_digest",
+        "intent_durable_recorded",
+        "acknowledged_equals_completed",
+        "authority_token_ref",
+        "immutable_contract_refs"
+      ],
+      "properties": {
+        "schema_version": {
+          "type": "string",
+          "const": "agi.go.memory_ucf_boundary.v0.1",
+          "description": "Versão fechada do contrato consolidado AGI-GO-MEMORY-UCF-BOUNDARY-001."
+        },
+        "contract_id": {
+          "type": "string",
+          "const": "AGI-GO-TOOL-MEDIATION-001",
+          "description": "Identificador lógico do contrato de mediação de ferramentas via fronteira UCF."
+        },
+        "logical_contract": {
+          "type": "string",
+          "enum": [
+            "TOOL_DISCOVER",
+            "TOOL_EXECUTION_REQUEST"
+          ],
+          "description": "Tipo lógico canônico da descoberta ou requisição de execução de ferramenta."
+        },
+        "epistemic_status": {
+          "type": "string",
+          "const": "SPECIFIED",
+          "description": "Trava epistêmica normativa preservada até fechamento dos portões de fase."
+        },
+        "implementation_lock": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED",
+          "description": "Trava de implementação F0 preservada (nenhum código Go autorizado)."
+        },
+        "go_code_authorized": {
+          "type": "boolean",
+          "const": false,
+          "description": "Trava F0: código Go de runtime permanece estritamente proibido."
+        },
+        "mediation_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador único da mediação de chamada de ferramenta."
+        },
+        "agent_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador canônico do agente solicitante."
+        },
+        "module_ref": {
+          "type": "string",
+          "enum": [
+            "M16",
+            "M17",
+            "M26"
+          ],
+          "description": "Módulo de fronteira UCF ou registro de efeito (P5 M16/M17, P2 M26)."
+        },
+        "tool_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador canônico da ferramenta invocada sob catálogo fechado."
+        },
+        "ucf_adapter_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador do adaptador UCF autorizado responsável pelo transporte."
+        },
+        "protocol_identity_grants_authority": {
+          "type": "boolean",
+          "const": false,
+          "description": "Decisão D-007 / ameaça T05: ProtocolIdentity nunca concede ArkheAuthority."
+        },
+        "closed_argument_schema_validated": {
+          "type": "boolean",
+          "const": true,
+          "description": "Ameaça T16: argumentos devem ser validados contra schema fechado antes do despacho."
+        },
+        "unknown_argument_fields_rejected": {
+          "type": "boolean",
+          "const": true,
+          "description": "Ameaça T16: campos desconhecidos em argumentos são rejeitados fail-closed."
+        },
+        "canonical_arguments_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Digest SHA-256 canônico dos argumentos validados da ferramenta."
+        },
+        "intent_durable_recorded": {
+          "type": "boolean",
+          "const": true,
+          "description": "Invariante AGI-GO-I04: persistência pré-despacho INTENT_DURABLE em AOS-EFFECT-001 é obrigatória."
+        },
+        "acknowledged_equals_completed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Decisão D-007 / AGI-GO-I04: ACK de transporte nunca equivale a efeito COMPLETED."
+        },
+        "authority_token_ref": {
+          "$ref": "#/$defs/AuthorityTokenRef"
+        },
+        "immutable_contract_refs": {
+          "$ref": "#/$defs/ImmutableContractRefs"
+        }
+      }
+    },
+    "EgressControl": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Contrato de política default-deny para egresso de rede, DNS e endpoints externos na fronteira UCF (P5/P2, M16/M18, AGI-GO-I04, D-007, AGI-GO-T17), composto com AOS-EGRESS-001.",
+      "required": [
+        "schema_version",
+        "contract_id",
+        "logical_contract",
+        "epistemic_status",
+        "implementation_lock",
+        "go_code_authorized",
+        "egress_request_id",
+        "agent_id",
+        "module_ref",
+        "default_policy",
+        "ucf_boundary_bypass_allowed",
+        "destination_allowlist_matched",
+        "dns_policy_enforced",
+        "destination_endpoint",
+        "egress_policy_digest",
+        "authority_token_ref",
+        "immutable_contract_refs"
+      ],
+      "properties": {
+        "schema_version": {
+          "type": "string",
+          "const": "agi.go.memory_ucf_boundary.v0.1",
+          "description": "Versão fechada do contrato consolidado AGI-GO-MEMORY-UCF-BOUNDARY-001."
+        },
+        "contract_id": {
+          "type": "string",
+          "const": "AGI-GO-EGRESS-CONTROL-001",
+          "description": "Identificador lógico do contrato de controle de egresso default-deny."
+        },
+        "logical_contract": {
+          "type": "string",
+          "enum": [
+            "TOOL_EXECUTION_REQUEST",
+            "AUTHORIZATION_DECISION"
+          ],
+          "description": "Tipo lógico canônico da requisição ou decisão de egresso controlado."
+        },
+        "epistemic_status": {
+          "type": "string",
+          "const": "SPECIFIED",
+          "description": "Trava epistêmica normativa preservada até fechamento dos portões de fase."
+        },
+        "implementation_lock": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED",
+          "description": "Trava de implementação F0 preservada (nenhum código Go autorizado)."
+        },
+        "go_code_authorized": {
+          "type": "boolean",
+          "const": false,
+          "description": "Trava F0: código Go de runtime permanece estritamente proibido."
+        },
+        "egress_request_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador único da solicitação de egresso avaliada."
+        },
+        "agent_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador canônico do agente solicitante."
+        },
+        "module_ref": {
+          "type": "string",
+          "enum": [
+            "M16",
+            "M18"
+          ],
+          "description": "Módulo mediador de fronteira UCF ou política de egresso (P5 M16/M18)."
+        },
+        "default_policy": {
+          "type": "string",
+          "const": "DENY_BY_DEFAULT",
+          "description": "Política normativa obrigatória alinhada a AOS-EGRESS-001: todo egresso não listado é negado por padrão."
+        },
+        "ucf_boundary_bypass_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Ameaça T17: contorno direto da fronteira UCF para rede ou DNS é estritamente proibido."
+        },
+        "destination_allowlist_matched": {
+          "type": "boolean",
+          "const": true,
+          "description": "Confirmação fail-closed de que o destino corresponde à allowlist explícita."
+        },
+        "dns_policy_enforced": {
+          "type": "boolean",
+          "const": true,
+          "description": "Confirmação de aplicação de política restritiva de resolução DNS."
+        },
+        "destination_endpoint": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Endpoint externo canônico autorizado pela allowlist de egresso."
+        },
+        "egress_policy_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Digest SHA-256 canônico da política de egresso aplicada."
+        },
+        "authority_token_ref": {
+          "$ref": "#/$defs/AuthorityTokenRef"
+        },
+        "immutable_contract_refs": {
+          "$ref": "#/$defs/ImmutableContractRefs"
+        }
+      }
+    }
+  }
+}

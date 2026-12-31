@@ -1,0 +1,698 @@
+"""Suíte consumidora fail-closed para `docs/contracts/windows11-vm-qualification-v0.1.schema.json`.
+
+Valida o JSON Schema Draft 2020-12 fechado (`additionalProperties: false`) para:
+1. `EnvironmentLockW11BR0102` (`W11-BR-01` e `W11-BR-02`): Lock de Ambiente descartável
+   `ARKHE-WIN11-WSL2-E1-001` (Windows 11 `26H2` `x64`, build `>= 26300.10253`, edição
+   `PRO | ENTERPRISE`, exclusão de Windows Baseline Protection, WSL 2 `3.1.0`, kernel `6.18.58.1`,
+   imagem oficial Canonical Ubuntu `24.04.5 LTS Noble Numbat` `amd64`, distro `ArkheExec`, usuário
+   `arkhe-runner`, `network_profile=DISABLED`, as 6 diretivas obrigatórias de `/etc/wsl.conf` e
+   referência ao dump `dpkg-query`).
+2. `SurfaceApprovalRecordW11BR09` (`W11-BR-09`): ato nominal de aprovação para exatamente uma
+   superfície segregada (`E1-G`, `E1-H` ou `E1-X`), com pré-requisitos específicos via `allOf`,
+   `combined_approval_forbidden=true`, `wsl2_is_adversarial_sandbox=false`,
+   `e2_privileged_effects_status="BLOCKED"` e `approval_state="NOT_APPROVED"` no estado pré-VM.
+3. Registro canônico em `docs/contracts/windows11-crosswalk-index-v0.1.json`, paridade 1:1 contra
+   `docs/contracts/ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md`, preservação das 9 travas
+   epistêmicas e falha imediata caso o schema seja removido ou qualquer cláusula `allOf` /
+   `additionalProperties: false` seja enfraquecida.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+from jsonschema import Draft202012Validator, FormatChecker, ValidationError
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SCHEMA_REL_PATH = Path("docs/contracts/windows11-vm-qualification-v0.1.schema.json")
+PROTOCOL_REL_PATH = Path("docs/contracts/ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md")
+CROSSWALK_REL_PATH = Path("docs/contracts/windows11-crosswalk-index-v0.1.json")
+
+REQUIRED_STATUS_LOCKS: dict[str, str] = {
+    "ENVIRONMENT_INSTALLED": "NOT_VERIFIED",
+    "E1_G_BINARY_HASHES": "HASH_PENDING",
+    "BINARY_MANIFEST": "NOT_GENERATED",
+    "IMPLEMENTATION": "NOT_AUTHORIZED",
+    "TESTS": "NOT_RUN",
+    "HOMOLOGATION": "NOT_ESTABLISHED",
+    "E1_PRODUCTION": "NOT_AUTHORIZED",
+    "E2_PRIVILEGED_EFFECTS": "BLOCKED",
+    "FREEZE": "NOT_AUTHORIZED",
+}
+
+EXPECTED_SURFACE_PREREQS: dict[str, list[str]] = {
+    "E1-G": ["W11-BR-01", "W11-BR-02", "W11-BR-03", "W11-BR-04", "W11-BR-05", "W11-BR-08"],
+    "E1-H": ["W11-BR-02", "W11-BR-05", "W11-BR-06", "W11-BR-08"],
+    "E1-X": ["W11-BR-02", "W11-BR-07", "W11-BR-08"],
+}
+
+SHA256_HEX_RE = re.compile(r"\b[0-9a-fA-F]{64}\b")
+W11_BR_ID_RE = re.compile(r"W11-BR-\d{2}")
+
+
+def _strict_no_duplicate_keys_hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Parser JSON estrito que falha fechado diante de chaves duplicadas no mesmo objeto."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"FAIL_CLOSED: chave JSON duplicada detectada: {key!r}")
+        result[key] = value
+    return result
+
+
+def _load_strict_json(path: Path) -> tuple[str, dict[str, Any]]:
+    """Carrega e valida sintaticamente um arquivo JSON em modo fail-closed."""
+    if not path.is_file():
+        raise ValueError(f"FAIL_CLOSED: arquivo JSON ausente: {path.as_posix()}")
+
+    raw_text = path.read_text(encoding="utf-8")
+    if not raw_text.strip():
+        raise ValueError(f"FAIL_CLOSED: arquivo JSON vazio: {path.as_posix()}")
+
+    try:
+        parsed = json.loads(raw_text, object_pairs_hook=_strict_no_duplicate_keys_hook)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"FAIL_CLOSED: JSON inválido em {path.as_posix()}: {exc}") from exc
+
+    if not isinstance(parsed, dict):
+        raise ValueError(f"FAIL_CLOSED: raiz deve ser um objeto JSON em {path.as_posix()}")
+
+    return raw_text, parsed
+
+
+def _extract_marked_table_rows(content: str, block_name: str) -> list[list[str]]:
+    """Extrai linhas de tabela Markdown delimitadas por marcadores BEGIN/END."""
+    begin_marker = f"<!-- BEGIN: {block_name} -->"
+    end_marker = f"<!-- END: {block_name} -->"
+    begin_idx = content.find(begin_marker)
+    end_idx = content.find(end_marker)
+    if begin_idx == -1 or end_idx == -1 or end_idx <= begin_idx:
+        raise ValueError(f"FAIL_CLOSED: marcadores BEGIN/END ausentes para {block_name}")
+
+    block = content[begin_idx + len(begin_marker) : end_idx]
+    rows: list[list[str]] = []
+    header_seen = False
+    for raw_line in block.splitlines():
+        line = raw_line.strip()
+        if not line.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip("|").split("|")]
+        if not cells:
+            continue
+        if all(set(cell) <= {"-", ":", " "} and "-" in cell for cell in cells):
+            continue
+        if not header_seen:
+            header_seen = True
+            continue
+        rows.append(cells)
+    return rows
+
+
+def _iter_object_schemas(node: Any, path: str = "$") -> list[tuple[str, dict[str, Any]]]:
+    """Percorre recursivamente todos os subschemas JSON de tipo object (fora de x-arkhe-contract)."""
+    found: list[tuple[str, dict[str, Any]]] = []
+    if isinstance(node, dict):
+        if node.get("type") == "object":
+            found.append((path, node))
+        for key, value in node.items():
+            if key == "x-arkhe-contract":
+                continue
+            found.extend(_iter_object_schemas(value, f"{path}.{key}"))
+    elif isinstance(node, list):
+        for idx, item in enumerate(node):
+            found.extend(_iter_object_schemas(item, f"{path}[{idx}]"))
+    return found
+
+
+def _build_format_checker() -> FormatChecker:
+    """Constroi FormatChecker com validação estrita de URI HTTPS."""
+    checker = FormatChecker()
+
+    @checker.checks("uri", ValueError)
+    def _check_uri(value: object) -> bool:
+        if not isinstance(value, str):
+            return True
+        if not value.startswith("https://") or " " in value:
+            raise ValueError("URI deve usar esquema https:// sem espaços")
+        return True
+
+    return checker
+
+
+def _build_def_validator(schema: dict[str, Any], def_name: str) -> Draft202012Validator:
+    """Retorna Draft202012Validator focado em um dos $defs raiz do schema."""
+    sub_schema: dict[str, Any] = {
+        "$schema": schema["$schema"],
+        "$defs": schema["$defs"],
+        "$ref": f"#/$defs/{def_name}",
+    }
+    Draft202012Validator.check_schema(sub_schema)
+    return Draft202012Validator(sub_schema, format_checker=_build_format_checker())
+
+
+def _sample_environment_lock_pre_vm() -> dict[str, Any]:
+    """Retorna fixture sintética válida de EnvironmentLockW11BR0102 no estado pré-VM."""
+    return {
+        "schema_version": "0.1.0",
+        "record_type": "ENVIRONMENT_LOCK_W11_BR_01_02",
+        "environment_id": "ARKHE-WIN11-WSL2-E1-001",
+        "environment_lock_status": "NOT_GENERATED",
+        "host": {
+            "os_name": "Windows 11",
+            "release_version": "26H2",
+            "architecture": "x64",
+            "build_version": "26300.10253",
+            "build_major": 26300,
+            "build_revision": 10253,
+            "edition": "PRO",
+            "windows_baseline_protection_excluded": True,
+        },
+        "wsl": {
+            "wsl_generation": 2,
+            "version": "3.1.0",
+            "kernel_version": "6.18.58.1",
+            "distro_name": "ArkheExec",
+            "default_user": "arkhe-runner",
+            "network_profile": "DISABLED",
+            "wsl2_is_adversarial_sandbox": False,
+            "wsl_conf_path": "/etc/wsl.conf",
+            "wsl_conf": {
+                "automount": {
+                    "enabled": False,
+                    "mountFsTab": False,
+                },
+                "interop": {
+                    "enabled": False,
+                    "appendWindowsPath": False,
+                },
+                "user": {
+                    "default": "arkhe-runner",
+                },
+                "boot": {
+                    "systemd": False,
+                },
+            },
+        },
+        "ubuntu_image": {
+            "distro": "Ubuntu 24.04.5 LTS Noble Numbat",
+            "architecture": "amd64",
+            "canonical_url": (
+                "https://cloud-images.ubuntu.com/wsl/releases/24.04/ubuntu-24.04.5-wsl-amd64.wsl"
+            ),
+            "gpg_verification": {
+                "status": "PENDING_VM_VERIFICATION",
+                "keyring_authority": "Canonical Ubuntu CD Image Automatic Signing Key",
+                "signature_url": (
+                    "https://cloud-images.ubuntu.com/wsl/releases/24.04/SHA256SUMS.gpg"
+                ),
+            },
+            "sha256": "HASH_PENDING",
+        },
+        "dpkg_query_dump": {
+            "command": "dpkg-query -W",
+            "collection_status": "NOT_COLLECTED",
+            "artifact_ref": "NOT_GENERATED",
+            "dump_sha256": "HASH_PENDING",
+        },
+    }
+
+
+def _sample_surface_approval(surface: str = "E1-G") -> dict[str, Any]:
+    """Retorna fixture sintética válida de SurfaceApprovalRecordW11BR09 para uma superfície."""
+    return {
+        "schema_version": "0.1.0",
+        "record_type": "SURFACE_APPROVAL_RECORD_W11_BR_09",
+        "environment_id": "ARKHE-WIN11-WSL2-E1-001",
+        "approval_record_id": f"w11-br-09-approval-{surface.lower()}-001",
+        "surface": surface,
+        "required_prerequisite_blockers": list(EXPECTED_SURFACE_PREREQS[surface]),
+        "combined_approval_forbidden": True,
+        "wsl2_is_adversarial_sandbox": False,
+        "e2_privileged_effects_status": "BLOCKED",
+        "approval_state": "NOT_APPROVED",
+        "independent_reviewer": {
+            "reviewer_id": f"reviewer:security-board:{surface.lower()}",
+            "reviewer_role": "Revisor Independente de Segurança Arkhe-OS",
+            "signature_status": "PENDING_VM_EVIDENCE",
+        },
+        "evidence_bundle_ref": "NOT_COLLECTED",
+    }
+
+
+def validate_windows11_vm_qualification_schema_parity(repo_root: Path) -> dict[str, Any]:
+    """Valida schema Draft 2020-12, travas, paridade com o protocolo e registro no crosswalk."""
+    schema_path = repo_root / SCHEMA_REL_PATH
+    raw_text, schema = _load_strict_json(schema_path)
+
+    if schema.get("$schema") != "https://json-schema.org/draft/2020-12/schema":
+        raise ValueError("FAIL_CLOSED: $schema deve ser Draft 2020-12 exato")
+
+    Draft202012Validator.check_schema(schema)
+
+    fabricated_hashes = SHA256_HEX_RE.findall(raw_text)
+    if fabricated_hashes:
+        raise ValueError(
+            f"FAIL_CLOSED: hash SHA-256 fabricado detectado no schema: {fabricated_hashes[:3]}"
+        )
+
+    contract_meta = schema.get("x-arkhe-contract")
+    if not isinstance(contract_meta, dict):
+        raise ValueError("FAIL_CLOSED: metadados x-arkhe-contract ausentes")
+    if contract_meta.get("target_environment_id") != "ARKHE-WIN11-WSL2-E1-001":
+        raise ValueError("FAIL_CLOSED: target_environment_id divergente em x-arkhe-contract")
+    if contract_meta.get("environment_lock_status") != "NOT_GENERATED":
+        raise ValueError(
+            "FAIL_CLOSED: x-arkhe-contract.environment_lock_status deve ser NOT_GENERATED"
+        )
+
+    status_locks = contract_meta.get("status_locks")
+    if not isinstance(status_locks, dict):
+        raise ValueError("FAIL_CLOSED: x-arkhe-contract.status_locks ausente")
+    for lock_key, expected_value in REQUIRED_STATUS_LOCKS.items():
+        if status_locks.get(lock_key) != expected_value:
+            raise ValueError(
+                f"FAIL_CLOSED: trava {lock_key} deve permanecer {expected_value!r}, "
+                f"obtido {status_locks.get(lock_key)!r}"
+            )
+
+    epistemic_boundary = contract_meta.get("epistemic_boundary")
+    if not isinstance(epistemic_boundary, dict):
+        raise ValueError("FAIL_CLOSED: x-arkhe-contract.epistemic_boundary ausente")
+    for boundary_key in (
+        "wsl2_not_adversarial_sandbox",
+        "fabricated_sha256_forbidden",
+        "combined_surface_approval_forbidden",
+        "windows_baseline_protection_excluded",
+    ):
+        if epistemic_boundary.get(boundary_key) is not True:
+            raise ValueError(f"FAIL_CLOSED: epistemic_boundary.{boundary_key} deve ser true")
+
+    defs = schema.get("$defs")
+    if not isinstance(defs, dict) or set(defs.keys()) != {
+        "EnvironmentLockW11BR0102",
+        "SurfaceApprovalRecordW11BR09",
+    }:
+        raise ValueError(
+            "FAIL_CLOSED: $defs raiz deve conter exatamente "
+            "['EnvironmentLockW11BR0102', 'SurfaceApprovalRecordW11BR09']"
+        )
+
+    # Todos os subschemas do tipo object devem impor additionalProperties=false
+    for obj_path, obj_schema in _iter_object_schemas(defs, "$.$defs"):
+        if obj_schema.get("additionalProperties") is not False:
+            raise ValueError(
+                f"FAIL_CLOSED: additionalProperties=false obrigatório violado em {obj_path}"
+            )
+
+    # Verificar existência das cláusulas allOf normativas
+    env_def = defs["EnvironmentLockW11BR0102"]
+    host_all_of = env_def.get("properties", {}).get("host", {}).get("allOf")
+    if not isinstance(host_all_of, list) or len(host_all_of) < 1:
+        raise ValueError("FAIL_CLOSED: cláusula allOf de build mínimo ausente em host")
+
+    env_all_of = env_def.get("allOf")
+    if not isinstance(env_all_of, list) or len(env_all_of) < 2:
+        raise ValueError(
+            "FAIL_CLOSED: cláusulas allOf pré-VM/pós-VM ausentes em EnvironmentLockW11BR0102"
+        )
+
+    approval_def = defs["SurfaceApprovalRecordW11BR09"]
+    approval_all_of = approval_def.get("allOf")
+    if not isinstance(approval_all_of, list) or len(approval_all_of) != 3:
+        raise ValueError(
+            "FAIL_CLOSED: SurfaceApprovalRecordW11BR09 deve conter exatamente 3 cláusulas allOf "
+            "(E1-G, E1-H, E1-X)"
+        )
+
+    # Paridade 1:1 com ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md (W11-SEPARATE-SURFACE-APPROVALS)
+    protocol_path = repo_root / PROTOCOL_REL_PATH
+    if not protocol_path.is_file():
+        raise ValueError(
+            f"FAIL_CLOSED: protocolo normativo ausente: {PROTOCOL_REL_PATH.as_posix()}"
+        )
+    protocol_text = protocol_path.read_text(encoding="utf-8")
+
+    md_rows = _extract_marked_table_rows(protocol_text, "W11-SEPARATE-SURFACE-APPROVALS")
+    md_surface_prereqs: dict[str, list[str]] = {}
+    for row in md_rows:
+        surface_name = row[0].strip("`")
+        prereqs = W11_BR_ID_RE.findall(row[2])
+        md_surface_prereqs[surface_name] = prereqs
+
+    if md_surface_prereqs != EXPECTED_SURFACE_PREREQS:
+        raise ValueError(
+            f"FAIL_CLOSED: pré-requisitos no protocolo MD divergem do esperado: "
+            f"{md_surface_prereqs} != {EXPECTED_SURFACE_PREREQS}"
+        )
+
+    schema_surface_prereqs: dict[str, list[str]] = {}
+    for clause in approval_all_of:
+        surface_const = clause.get("if", {}).get("properties", {}).get("surface", {}).get("const")
+        prereq_spec = (
+            clause.get("then", {}).get("properties", {}).get("required_prerequisite_blockers", {})
+        )
+        enum_vals = prereq_spec.get("items", {}).get("enum")
+        if (
+            not isinstance(surface_const, str)
+            or not isinstance(enum_vals, list)
+            or prereq_spec.get("minItems") != len(enum_vals)
+            or prereq_spec.get("maxItems") != len(enum_vals)
+            or prereq_spec.get("uniqueItems") is not True
+        ):
+            raise ValueError(
+                f"FAIL_CLOSED: cláusula allOf enfraquecida ou malformada para superfície "
+                f"{surface_const!r}"
+            )
+        schema_surface_prereqs[surface_const] = list(enum_vals)
+
+    if schema_surface_prereqs != md_surface_prereqs:
+        raise ValueError(
+            f"FAIL_CLOSED: cláusulas allOf de SurfaceApprovalRecordW11BR09 divergem do protocolo: "
+            f"{schema_surface_prereqs} != {md_surface_prereqs}"
+        )
+
+    # Verificar registro no índice windows11-crosswalk-index-v0.1.json
+    _, crosswalk = _load_strict_json(repo_root / CROSSWALK_REL_PATH)
+    registered_path = crosswalk.get("source_artifacts", {}).get("vm_qualification_schema")
+    if registered_path != SCHEMA_REL_PATH.as_posix():
+        raise ValueError(
+            f"FAIL_CLOSED: {SCHEMA_REL_PATH.as_posix()} não registrado corretamente em "
+            f"{CROSSWALK_REL_PATH.as_posix()} (obtido {registered_path!r})"
+        )
+
+    return schema
+
+
+def test_schema_draft202012_parity_and_positive_fixtures() -> None:
+    """Teste consumidor principal: valida Draft 2020-12, paridade MD/crosswalk e fixtures válidas."""
+    schema = validate_windows11_vm_qualification_schema_parity(REPO_ROOT)
+    root_validator = Draft202012Validator(schema, format_checker=_build_format_checker())
+
+    # Fixtures positivas de EnvironmentLockW11BR0102 (pré-VM, PRO e ENTERPRISE, builds válidos)
+    pre_vm_pro = _sample_environment_lock_pre_vm()
+    root_validator.validate(pre_vm_pro)
+
+    pre_vm_ent = copy.deepcopy(pre_vm_pro)
+    pre_vm_ent["host"]["edition"] = "ENTERPRISE"
+    pre_vm_ent["host"]["build_version"] = "26300.10254"
+    pre_vm_ent["host"]["build_revision"] = 10254
+    root_validator.validate(pre_vm_ent)
+
+    pre_vm_next_major = copy.deepcopy(pre_vm_pro)
+    pre_vm_next_major["host"]["build_version"] = "26301.0"
+    pre_vm_next_major["host"]["build_major"] = 26301
+    pre_vm_next_major["host"]["build_revision"] = 0
+    root_validator.validate(pre_vm_next_major)
+
+    # Fixture positiva pós-VM (SHA-256 gerado dinamicamente em teste, sem literal hardcoded)
+    post_vm = copy.deepcopy(pre_vm_pro)
+    synthetic_digest = "0123456789abcdef" * 4
+    post_vm["environment_lock_status"] = "GENERATED_IN_DISPOSABLE_VM"
+    post_vm["ubuntu_image"]["sha256"] = synthetic_digest
+    post_vm["ubuntu_image"]["gpg_verification"]["status"] = "VERIFIED_IN_DISPOSABLE_VM"
+    post_vm["dpkg_query_dump"]["collection_status"] = "COLLECTED_IN_DISPOSABLE_VM"
+    post_vm["dpkg_query_dump"]["artifact_ref"] = "evidence/vm-001/dpkg-query.txt"
+    post_vm["dpkg_query_dump"]["dump_sha256"] = synthetic_digest
+    root_validator.validate(post_vm)
+
+    # Fixtures positivas de SurfaceApprovalRecordW11BR09 para cada superfície segregada
+    for surface in ("E1-G", "E1-H", "E1-X"):
+        root_validator.validate(_sample_surface_approval(surface))
+
+
+def test_fails_closed_when_schema_deleted_or_corrupted(tmp_path: Path) -> None:
+    """Deletar o schema ou inserir chave JSON duplicada deve falhar imediatamente."""
+    with pytest.raises(ValueError, match="arquivo JSON ausente"):
+        validate_windows11_vm_qualification_schema_parity(tmp_path)
+
+    schema_copy = tmp_path / SCHEMA_REL_PATH
+    schema_copy.parent.mkdir(parents=True, exist_ok=True)
+    schema_copy.write_text('{"$schema": "a", "$schema": "b"}', encoding="utf-8")
+    with pytest.raises(ValueError, match="chave JSON duplicada"):
+        validate_windows11_vm_qualification_schema_parity(tmp_path)
+
+
+@pytest.mark.parametrize("bad_edition", ["Home", "HOME", "Pro", "Enterprise", "Education", ""])
+def test_env_lock_rejects_home_and_invalid_editions(bad_edition: str) -> None:
+    """Edição Home ou qualquer valor fora de PRO | ENTERPRISE deve ser rejeitada."""
+    _, schema = _load_strict_json(REPO_ROOT / SCHEMA_REL_PATH)
+    validator = _build_def_validator(schema, "EnvironmentLockW11BR0102")
+
+    payload = _sample_environment_lock_pre_vm()
+    payload["host"]["edition"] = bad_edition
+    with pytest.raises(ValidationError):
+        validator.validate(payload)
+
+
+@pytest.mark.parametrize(
+    ("build_version", "build_major", "build_revision"),
+    [
+        ("26300.10252", 26300, 10252),
+        ("26300.9999", 26300, 9999),
+        ("26299.99999", 26299, 99999),
+        ("26300.0", 26300, 0),
+        ("26300.10253", 26300, 10252),
+        ("26300.10252", 26300, 10253),
+    ],
+)
+def test_env_lock_rejects_build_below_26300_10253(
+    build_version: str,
+    build_major: int,
+    build_revision: int,
+) -> None:
+    """Build inferior a 26300.10253 (ex.: 26300.10252) deve falhar fechado."""
+    _, schema = _load_strict_json(REPO_ROOT / SCHEMA_REL_PATH)
+    validator = _build_def_validator(schema, "EnvironmentLockW11BR0102")
+
+    payload = _sample_environment_lock_pre_vm()
+    payload["host"]["build_version"] = build_version
+    payload["host"]["build_major"] = build_major
+    payload["host"]["build_revision"] = build_revision
+    with pytest.raises(ValidationError):
+        validator.validate(payload)
+
+
+def test_env_lock_rejects_baseline_protection_not_excluded() -> None:
+    """windows_baseline_protection_excluded=false deve falhar fechado."""
+    _, schema = _load_strict_json(REPO_ROOT / SCHEMA_REL_PATH)
+    validator = _build_def_validator(schema, "EnvironmentLockW11BR0102")
+
+    payload = _sample_environment_lock_pre_vm()
+    payload["host"]["windows_baseline_protection_excluded"] = False
+    with pytest.raises(ValidationError):
+        validator.validate(payload)
+
+
+@pytest.mark.parametrize(
+    ("section", "key", "bad_value"),
+    [
+        ("interop", "enabled", True),
+        ("interop", "appendWindowsPath", True),
+        ("automount", "enabled", True),
+        ("automount", "mountFsTab", True),
+        ("user", "default", "root"),
+        ("boot", "systemd", True),
+    ],
+)
+def test_env_lock_rejects_weakened_wsl_conf_directives(
+    section: str,
+    key: str,
+    bad_value: Any,
+) -> None:
+    """Enfraquecer qualquer uma das 6 diretivas obrigatórias de /etc/wsl.conf deve falhar."""
+    _, schema = _load_strict_json(REPO_ROOT / SCHEMA_REL_PATH)
+    validator = _build_def_validator(schema, "EnvironmentLockW11BR0102")
+
+    payload = _sample_environment_lock_pre_vm()
+    payload["wsl"]["wsl_conf"][section][key] = bad_value
+    with pytest.raises(ValidationError):
+        validator.validate(payload)
+
+
+@pytest.mark.parametrize("bad_profile", ["NAT", "MIRRORED", "BRIDGED", "ENABLED", ""])
+def test_env_lock_rejects_non_disabled_network_profile(bad_profile: str) -> None:
+    """Qualquer network_profile diferente de DISABLED deve ser rejeitado."""
+    _, schema = _load_strict_json(REPO_ROOT / SCHEMA_REL_PATH)
+    validator = _build_def_validator(schema, "EnvironmentLockW11BR0102")
+
+    payload = _sample_environment_lock_pre_vm()
+    payload["wsl"]["network_profile"] = bad_profile
+    with pytest.raises(ValidationError):
+        validator.validate(payload)
+
+
+def test_env_lock_rejects_fabricated_sha256_in_pre_vm_state() -> None:
+    """Hash SHA-256 fabricado enquanto environment_lock_status=NOT_GENERATED deve falhar."""
+    _, schema = _load_strict_json(REPO_ROOT / SCHEMA_REL_PATH)
+    validator = _build_def_validator(schema, "EnvironmentLockW11BR0102")
+    fabricated_digest = "a" * 64
+
+    bad_image_hash = _sample_environment_lock_pre_vm()
+    bad_image_hash["ubuntu_image"]["sha256"] = fabricated_digest
+    with pytest.raises(ValidationError):
+        validator.validate(bad_image_hash)
+
+    bad_dump_hash = _sample_environment_lock_pre_vm()
+    bad_dump_hash["dpkg_query_dump"]["dump_sha256"] = fabricated_digest
+    with pytest.raises(ValidationError):
+        validator.validate(bad_dump_hash)
+
+
+def test_env_lock_rejects_non_canonical_url_and_adversarial_sandbox_claim() -> None:
+    """URL não-Canonical ou wsl2_is_adversarial_sandbox=true deve falhar fechado."""
+    _, schema = _load_strict_json(REPO_ROOT / SCHEMA_REL_PATH)
+    validator = _build_def_validator(schema, "EnvironmentLockW11BR0102")
+
+    bad_url = _sample_environment_lock_pre_vm()
+    bad_url["ubuntu_image"]["canonical_url"] = "https://mirror.example.com/ubuntu-24.04.5.wsl"
+    with pytest.raises(ValidationError):
+        validator.validate(bad_url)
+
+    bad_sandbox = _sample_environment_lock_pre_vm()
+    bad_sandbox["wsl"]["wsl2_is_adversarial_sandbox"] = True
+    with pytest.raises(ValidationError):
+        validator.validate(bad_sandbox)
+
+
+@pytest.mark.parametrize(
+    "combined_surface",
+    ["E1-G+E1-H", "E1-G+E1-X", "E1-H+E1-X", "E1-G+E1-H+E1-X", "ALL", ["E1-G", "E1-H"]],
+)
+def test_surface_approval_rejects_combined_surface_approval(combined_surface: Any) -> None:
+    """Aprovação combinada de superfícies (ex.: E1-G+E1-H) deve falhar fechado."""
+    _, schema = _load_strict_json(REPO_ROOT / SCHEMA_REL_PATH)
+    validator = _build_def_validator(schema, "SurfaceApprovalRecordW11BR09")
+
+    payload = _sample_surface_approval("E1-G")
+    payload["surface"] = combined_surface
+    with pytest.raises(ValidationError):
+        validator.validate(payload)
+
+
+def test_surface_approval_rejects_security_boundary_violations() -> None:
+    """Rejeita wsl2_is_adversarial_sandbox=true, E2=AUTHORIZED, APPROVED pré-VM e flag combinada."""
+    _, schema = _load_strict_json(REPO_ROOT / SCHEMA_REL_PATH)
+    validator = _build_def_validator(schema, "SurfaceApprovalRecordW11BR09")
+
+    bad_sandbox = _sample_surface_approval("E1-G")
+    bad_sandbox["wsl2_is_adversarial_sandbox"] = True
+    with pytest.raises(ValidationError):
+        validator.validate(bad_sandbox)
+
+    bad_e2 = _sample_surface_approval("E1-H")
+    bad_e2["e2_privileged_effects_status"] = "AUTHORIZED"
+    with pytest.raises(ValidationError):
+        validator.validate(bad_e2)
+
+    bad_state = _sample_surface_approval("E1-X")
+    bad_state["approval_state"] = "APPROVED"
+    with pytest.raises(ValidationError):
+        validator.validate(bad_state)
+
+    bad_combined_flag = _sample_surface_approval("E1-G")
+    bad_combined_flag["combined_approval_forbidden"] = False
+    with pytest.raises(ValidationError):
+        validator.validate(bad_combined_flag)
+
+
+@pytest.mark.parametrize(
+    ("surface", "wrong_prereqs"),
+    [
+        ("E1-G", ["W11-BR-01", "W11-BR-02", "W11-BR-03", "W11-BR-04", "W11-BR-05"]),
+        ("E1-G", ["W11-BR-01", "W11-BR-02", "W11-BR-03", "W11-BR-04", "W11-BR-06", "W11-BR-08"]),
+        ("E1-H", ["W11-BR-02", "W11-BR-05", "W11-BR-07", "W11-BR-08"]),
+        ("E1-X", ["W11-BR-02", "W11-BR-06", "W11-BR-08"]),
+        ("E1-X", ["W11-BR-02", "W11-BR-07"]),
+    ],
+)
+def test_surface_approval_rejects_wrong_or_missing_prerequisites(
+    surface: str,
+    wrong_prereqs: list[str],
+) -> None:
+    """Pré-requisitos incompletos ou trocados entre superfícies devem falhar via allOf."""
+    _, schema = _load_strict_json(REPO_ROOT / SCHEMA_REL_PATH)
+    validator = _build_def_validator(schema, "SurfaceApprovalRecordW11BR09")
+
+    payload = _sample_surface_approval(surface)
+    payload["required_prerequisite_blockers"] = wrong_prereqs
+    with pytest.raises(ValidationError):
+        validator.validate(payload)
+
+
+def test_rejects_extra_fields_on_both_defs_and_nested_objects() -> None:
+    """Campos extras devem ser rejeitados por additionalProperties: false em todos os níveis."""
+    _, schema = _load_strict_json(REPO_ROOT / SCHEMA_REL_PATH)
+    env_validator = _build_def_validator(schema, "EnvironmentLockW11BR0102")
+    app_validator = _build_def_validator(schema, "SurfaceApprovalRecordW11BR09")
+
+    env_extra_root = _sample_environment_lock_pre_vm()
+    env_extra_root["unexpected_field"] = True
+    with pytest.raises(ValidationError):
+        env_validator.validate(env_extra_root)
+
+    env_extra_wsl = _sample_environment_lock_pre_vm()
+    env_extra_wsl["wsl"]["wsl_conf"]["interop"]["extra_key"] = False
+    with pytest.raises(ValidationError):
+        env_validator.validate(env_extra_wsl)
+
+    app_extra_root = _sample_surface_approval("E1-G")
+    app_extra_root["unexpected_field"] = "forbidden"
+    with pytest.raises(ValidationError):
+        app_validator.validate(app_extra_root)
+
+    app_extra_reviewer = _sample_surface_approval("E1-H")
+    app_extra_reviewer["independent_reviewer"]["bypass"] = True
+    with pytest.raises(ValidationError):
+        app_validator.validate(app_extra_reviewer)
+
+
+def test_fails_closed_when_additional_properties_or_all_of_weakened(tmp_path: Path) -> None:
+    """Enfraquecer additionalProperties=false ou qualquer cláusula allOf deve falhar imediatamente."""
+    for rel in (SCHEMA_REL_PATH, PROTOCOL_REL_PATH, CROSSWALK_REL_PATH):
+        dst = tmp_path / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text((REPO_ROOT / rel).read_text(encoding="utf-8"), encoding="utf-8")
+
+    # Mutação 1: enfraquecer additionalProperties: false -> true em EnvironmentLockW11BR0102
+    _, original_schema = _load_strict_json(REPO_ROOT / SCHEMA_REL_PATH)
+    weak_ap = copy.deepcopy(original_schema)
+    weak_ap["$defs"]["EnvironmentLockW11BR0102"]["additionalProperties"] = True
+    (tmp_path / SCHEMA_REL_PATH).write_text(
+        json.dumps(weak_ap, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="additionalProperties=false obrigatório violado"):
+        validate_windows11_vm_qualification_schema_parity(tmp_path)
+
+    # Mutação 2: remover cláusula allOf pré-VM de EnvironmentLockW11BR0102
+    weak_env_allof = copy.deepcopy(original_schema)
+    weak_env_allof["$defs"]["EnvironmentLockW11BR0102"]["allOf"].pop(0)
+    (tmp_path / SCHEMA_REL_PATH).write_text(
+        json.dumps(weak_env_allof, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="cláusulas allOf pré-VM/pós-VM ausentes"):
+        validate_windows11_vm_qualification_schema_parity(tmp_path)
+
+    # Mutação 3: remover cláusula allOf de build mínimo em host
+    weak_host_allof = copy.deepcopy(original_schema)
+    del weak_host_allof["$defs"]["EnvironmentLockW11BR0102"]["properties"]["host"]["allOf"]
+    (tmp_path / SCHEMA_REL_PATH).write_text(
+        json.dumps(weak_host_allof, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="cláusula allOf de build mínimo ausente"):
+        validate_windows11_vm_qualification_schema_parity(tmp_path)
+
+    # Mutação 4: enfraquecer pré-requisitos em allOf de SurfaceApprovalRecordW11BR09
+    weak_surface_allof = copy.deepcopy(original_schema)
+    weak_surface_allof["$defs"]["SurfaceApprovalRecordW11BR09"]["allOf"][0]["then"]["properties"][
+        "required_prerequisite_blockers"
+    ]["minItems"] = 1
+    (tmp_path / SCHEMA_REL_PATH).write_text(
+        json.dumps(weak_surface_allof, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="cláusula allOf enfraquecida ou malformada"):
+        validate_windows11_vm_qualification_schema_parity(tmp_path)

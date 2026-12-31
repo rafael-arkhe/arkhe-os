@@ -33,6 +33,7 @@ PSDL_SCHEMA_PATH = REPO_ROOT / "docs/contracts/ARKHE-OS-PSDL-SCHEMA-v0.1.schema.
 ARB_SCHEMA_PATH = REPO_ROOT / "docs/contracts/ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1.schema.json"
 FIXTURES_PATH = REPO_ROOT / "docs/contracts/ARKHE-OS-PSDL-FIXTURES-v0.1.json"
 CATALOG_PATH = REPO_ROOT / "docs/contracts/ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1.json"
+ARCH_PATH = REPO_ROOT / "docs/contracts/ARKHE-OS-UCF-SEMANTIC-ARBITRATION-ARCHITECTURE-v1.0.json"
 
 EXPECTED_DRAFT = "https://json-schema.org/draft/2020-12/schema"
 PREIMAGE_MAGIC = b"AOS-SIG-PREIMAGE-V1\x00"
@@ -317,9 +318,90 @@ def test_schemas_are_valid_draft_2020_12_and_closed() -> None:
         assert digest_field in excluded_fields
         assert expected_envelope.issubset(excluded_fields)
 
+    psdl_schema = _load_json(PSDL_SCHEMA_PATH)
+    deferred = psdl_schema["x-aos-contract"]["deferred_fragments"]
+    assert deferred["range"] == "PSDL-T001..T012"
+    assert deferred["status"] == "EXECUTED_VERIFIED_IN_CI"
+    assert deferred["status"] != "NOT_RUN"
+
     arb_schema = _load_json(ARB_SCHEMA_PATH)
     res_enum = arb_schema["$defs"]["ContradictionEntry"]["properties"]["resolution_state"]["enum"]
     assert "CONSENSUS" not in res_enum, "CONSENSUS deve ser proibido em resolution_state"
+
+
+def _flip_last_hex_char(digest: str) -> str:
+    return digest[:-1] + ("1" if digest[-1] == "0" else "0")
+
+
+def validate_catalog_psdl_cross_refs(catalog: dict[str, Any], fixtures: dict[str, Any]) -> None:
+    """Guarda cruzada fail-closed: todo psd_ref concreto no catálogo UCF deve existir nas fixtures PSDL com digest idêntico."""
+    positives = fixtures.get("positive_psds")
+    if not isinstance(positives, list) or len(positives) != 18:
+        raise ValueError(
+            "FAIL_CLOSED: esperadas 18 PSDs positivas (PSDL-T001..T018) em ARKHE-OS-PSDL-FIXTURES-v0.1.json"
+        )
+
+    fixture_map: dict[str, tuple[str, str]] = {}
+    for psd in positives:
+        psd_id = psd["psd_id"]
+        if psd_id in fixture_map:
+            raise ValueError(f"FAIL_CLOSED: psd_id duplicado nas fixtures: {psd_id}")
+        fixture_map[psd_id] = (psd["protocol_id"], psd["declaration_digest"])
+
+    matched: set[str] = set()
+
+    for rec in catalog.get("protocols", []):
+        psd_ref = rec.get("psd_ref", {})
+        if psd_ref.get("status") == "PENDING_PSD":
+            continue
+        pid = rec["protocol_id"]
+        psd_id = psd_ref.get("psd_id")
+        cat_digest = psd_ref.get("declaration_digest")
+        if psd_id not in fixture_map:
+            raise ValueError(
+                f"FAIL_CLOSED: psd_ref '{psd_id}' em '{pid}' ausente em ARKHE-OS-PSDL-FIXTURES-v0.1.json"
+            )
+        fix_pid, fix_digest = fixture_map[psd_id]
+        if fix_pid != pid:
+            raise ValueError(
+                f"FAIL_CLOSED: divergência de protocol_id em '{psd_id}': catálogo='{pid}', fixture='{fix_pid}'"
+            )
+        if cat_digest != fix_digest:
+            raise ValueError(
+                f"FAIL_CLOSED: divergência de declaration_digest em '{psd_id}' ('{pid}')"
+            )
+        if psd_id in matched:
+            raise ValueError(f"FAIL_CLOSED: psd_id duplicado no catálogo: {psd_id}")
+        matched.add(psd_id)
+
+    for corr in catalog.get("taxonomic_corrections", []):
+        psd_ref = corr.get("psd_ref")
+        if not psd_ref:
+            continue
+        cid = corr["correction_id"]
+        psd_id = psd_ref.get("psd_id")
+        cat_digest = psd_ref.get("declaration_digest")
+        if psd_id not in fixture_map:
+            raise ValueError(
+                f"FAIL_CLOSED: psd_ref '{psd_id}' em '{cid}' ausente em ARKHE-OS-PSDL-FIXTURES-v0.1.json"
+            )
+        fix_pid, fix_digest = fixture_map[psd_id]
+        if cid == "TAX-CORR-16" and fix_pid != "UCF-PROV-C2PA":
+            raise ValueError(
+                f"FAIL_CLOSED: TAX-CORR-16 esperava 'UCF-PROV-C2PA', obtido '{fix_pid}'"
+            )
+        if cat_digest != fix_digest:
+            raise ValueError(
+                f"FAIL_CLOSED: divergência de declaration_digest em '{psd_id}' ('{cid}')"
+            )
+        if psd_id in matched:
+            raise ValueError(f"FAIL_CLOSED: psd_id duplicado no catálogo: {psd_id}")
+        matched.add(psd_id)
+
+    if len(matched) != len(fixture_map):
+        raise ValueError(
+            f"FAIL_CLOSED: cobertura cruzada incompleta: {len(matched)}/{len(fixture_map)}"
+        )
 
 
 def test_psdl_fixtures_positive_and_negative_and_digests() -> None:
@@ -351,6 +433,71 @@ def test_psdl_fixtures_positive_and_negative_and_digests() -> None:
     for neg in negatives:
         errors = list(psdl_validator.iter_errors(neg["payload"]))
         assert errors, f"fixture negativa {neg['fixture_id']} foi aceita indevidamente"
+
+    # Guarda cruzada fail-closed 18/18 Catálogo UCF <-> Fixtures PSDL + teste de adulteração de 1 caractere
+    catalog = _load_json(CATALOG_PATH)
+    validate_catalog_psdl_cross_refs(catalog, fixtures)
+
+    tampered_count = 0
+    for idx, rec in enumerate(catalog["protocols"]):
+        if "declaration_digest" in rec.get("psd_ref", {}):
+            mutated = copy.deepcopy(catalog)
+            mutated["protocols"][idx]["psd_ref"]["declaration_digest"] = _flip_last_hex_char(
+                rec["psd_ref"]["declaration_digest"]
+            )
+            with pytest.raises(ValueError, match="divergência de declaration_digest"):
+                validate_catalog_psdl_cross_refs(mutated, fixtures)
+            tampered_count += 1
+    assert tampered_count == 17
+
+    c2pa_idx = next(
+        i
+        for i, c in enumerate(catalog["taxonomic_corrections"])
+        if c["correction_id"] == "TAX-CORR-16"
+    )
+    mutated_c2pa = copy.deepcopy(catalog)
+    mutated_c2pa["taxonomic_corrections"][c2pa_idx]["psd_ref"]["declaration_digest"] = (
+        _flip_last_hex_char(
+            catalog["taxonomic_corrections"][c2pa_idx]["psd_ref"]["declaration_digest"]
+        )
+    )
+    with pytest.raises(ValueError, match="divergência de declaration_digest"):
+        validate_catalog_psdl_cross_refs(mutated_c2pa, fixtures)
+
+
+def test_semantic_arbitration_architecture_v1_0_contract() -> None:
+    """Valida ARKHE-OS-UCF-SEMANTIC-ARBITRATION-ARCHITECTURE-v1.0.json (4 Planos, H-SA-I01..I12 e travas)."""
+    assert ARCH_PATH.is_file(), f"arquitetura normativa ausente: {ARCH_PATH}"
+    arch = _load_json(ARCH_PATH)
+    fixtures = _load_json(FIXTURES_PATH)
+
+    assert arch["architecture_id"] == "ARKHE-OS-UCF-SEMANTIC-ARBITRATION-ARCHITECTURE-v1.0"
+    assert arch["architecture_id"] == fixtures["architecture_ref"]
+    assert arch["canonicalization_profile"] == "AOS-JSON-C14N-1"
+
+    header = arch["epistemic_header"]
+    assert header["epistemic_status"] == "SPECIFIED_DRAFT"
+    assert header["implementation_lock"] == "IMPLEMENTATION_NOT_AUTHORIZED"
+    assert header["freeze_lock"] == "FREEZE_NOT_AUTHORIZED"
+    assert header["promoted_to_verified"] is False
+    assert header["grants_arkhe_authority"] is False
+    assert header["ack_implies_verified"] is False
+
+    refs = arch["immutable_contract_refs"]
+    assert refs["auth"] == "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+    assert refs["effect"] == "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+    assert refs["recovery"] == "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+
+    assert [p["plane_id"] for p in arch["planes"]] == ["0", "A", "B", "C"]
+    expected_invs = [f"H-SA-I{i:02d}" for i in range(1, 13)]
+    assert [inv["id"] for inv in arch["invariants"]] == expected_invs
+    assert all(inv["fail_closed_behavior"] == "FAIL_CLOSED_REJECT" for inv in arch["invariants"])
+
+    cov = arch["reconciled_fixture_coverage"]
+    assert cov["range"] == "PSDL-T001..T018"
+    assert cov["status"] == "EXECUTED_VERIFIED_IN_CI"
+    assert cov["positive_fixture_count"] == 18
+    assert cov["catalog_cross_reference_count"] == 18
 
 
 def test_arbitration_record_fixture_digest_and_ed25519_signature() -> None:

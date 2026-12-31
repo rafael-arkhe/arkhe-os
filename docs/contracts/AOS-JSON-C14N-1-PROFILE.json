@@ -509,15 +509,17 @@
       "summary": "Enum fechado signature_profile (ED25519, ML_DSA_65, HYBRID_ED25519_ML_DSA_65) e referências reconciliados."
     },
     "C14N-B12": {
-      "status": "BLOCKED_PENDING_S0_S9_CLOSURE",
-      "summary": "Bloqueio mantido (FIXTURE_GENERATION_NOT_AUTHORIZED) até o fechamento verificado de S0–S9 em main e homologação cross-implementation."
+      "status": "CLOSED_VERIFIED",
+      "summary": "Homologação cross-implementation S0–S9 verificada em CI remoto (contracts-guard.yml, run 52943184184 em main@14ac3fa, canonical_sha256 33ab432a7b8c19f786e01fd186553a9742b124412c87bfe4e87fc1a000c91644) e formalizada em docs/contracts/AOS-UCF-S0-S9-HOMOLOGATION-REPORT-v0.1.json, preservando explicitamente FIXTURE_GENERATION_NOT_AUTHORIZED, IMPLEMENTATION_NOT_AUTHORIZED e FREEZE_NOT_AUTHORIZED."
     }
   },
   "epistemic_state": {
-    "status": "C14N_B01_B11_VERIFIED_LOCAL_PENDING_S0_S9_CLOSURE",
-    "cross_language_reproduction": "VERIFIED_LOCAL_RUST_AND_PYTHON_UNICODE_18_0_0",
+    "status": "C14N_B01_B12_CLOSED_VERIFIED_CI",
+    "cross_language_reproduction": "VERIFIED_CI_RUST_AND_PYTHON_UNICODE_18_0_0",
     "fixture_generation": "NOT_AUTHORIZED",
+    "implementation": "NOT_AUTHORIZED",
     "freeze": "NOT_AUTHORIZED",
-    "note": "Paridade estrita Unicode 18.0.0 verificada em Rust (unicode-normalization =0.1.26) e Python (tabela NFC derivada de UCD 18.0.0 com digest SHA-256 verificado), sem emenda ADR 15.0.0. C14N-B12 permanece bloqueado (fixture_generation=NOT_AUTHORIZED, freeze=NOT_AUTHORIZED) até o fechamento de S0–S9 em main."
+    "homologation_report_path": "docs/contracts/AOS-UCF-S0-S9-HOMOLOGATION-REPORT-v0.1.json",
+    "note": "Paridade estrita Unicode 18.0.0 e homologação cross-implementation S0–S9 verificadas em CI remoto (contracts-guard.yml, run 52943184184 em main@14ac3fa), fechando C14N-B01..B12 como CLOSED_VERIFIED. Separação epistêmica preservada: fixture_generation=NOT_AUTHORIZED, implementation=NOT_AUTHORIZED e freeze=NOT_AUTHORIZED permanecem ativos e protegidos de forma fail-closed."
   }
 }

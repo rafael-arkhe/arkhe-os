@@ -18,15 +18,18 @@ import hashlib
 import hmac
 import json
 import re
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
+from jsonschema import Draft202012Validator, FormatChecker
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 RIM_CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md")
-BOOT_CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md")
+RIM_SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json")
 PCR_PROFILE_REL_PATH = Path("docs/contracts/ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md")
+BOOT_CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md")
 
 REQUIRED_NINE_STATES: tuple[str, ...] = (
     "UNVERIFIED",
@@ -514,12 +517,17 @@ def evaluate_boot_rim_state(
     if ar_status not in ("ENFORCED", "NOT_ENFORCED"):
         return "INDETERMINATE"
 
-    # 6. Validação do banco de hash TPM e perfil PCR (PCR_PROFILE=NOT_SPECIFIED -> INDETERMINATE)
+    # 6. Validação do banco de hash TPM e perfil PCR (PCR_PROFILE!=FROZEN / TPM_PROFILE=NOT_FROZEN -> INDETERMINATE)
     if evidence["tpm_hash_bank"] != "SHA-256" or rim.get("hash_bank") != "SHA-256":
         return "REJECTED"
     if evidence["tpm_pcr_profile_ref"] != "ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1":
         return "INDETERMINATE"
     if evidence["tpm_pcr_profile_status"] != "FROZEN" or rim.get("pcr_profile_status") != "FROZEN":
+        return "INDETERMINATE"
+    if (
+        evidence.get("tpm_profile_status") == "NOT_FROZEN"
+        or rim.get("tpm_profile_status") == "NOT_FROZEN"
+    ):
         return "INDETERMINATE"
 
     # 7. Replay determinístico do Event Log TPM 2.0 SHA-256
@@ -628,6 +636,7 @@ def _build_synthetic_valid_bundle() -> tuple[dict[str, Any], dict[str, Any], str
         "hash_bank": "SHA-256",
         "pcr_profile_ref": "ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1",
         "pcr_profile_status": "FROZEN",
+        "tpm_profile_status": "FROZEN",
         "uki_reference": {
             "uki_digest_sha256": uki_digest,
             "cmdline_expected": "ro lockdown=integrity quiet",
@@ -649,6 +658,7 @@ def _build_synthetic_valid_bundle() -> tuple[dict[str, Any], dict[str, Any], str
         "tpm_hash_bank": "SHA-256",
         "tpm_pcr_profile_ref": "ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1",
         "tpm_pcr_profile_status": "FROZEN",
+        "tpm_profile_status": "FROZEN",
         "event_log": events,
         "quote": {
             "ak_id": ak_id,
@@ -680,15 +690,16 @@ def test_pcr_profile_x86_64_contract_exists() -> None:
 
 
 def test_al_boot_b02_reconciled_with_published_rim() -> None:
-    """AL-BOOT-B02 deve referenciar o RIM já publicado em rascunho normativo, mantendo BLOCKED."""
+    """AL-BOOT-B02 deve referenciar o RIM e seu JSON Schema em rascunho normativo (SPECIFIED_DRAFT)."""
     boot_text = (REPO_ROOT / BOOT_CONTRACT_REL_PATH).read_text(encoding="utf-8")
     match = re.search(r"^\|\s*2\s*\|\s*`AL-BOOT-B02`\s*\|(?P<row>[^\n]+)$", boot_text, re.MULTILINE)
     assert match is not None
     row = match.group("row")
     assert "docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md" in row
+    assert "docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json" in row
     assert "RIM_SCHEMA=SPECIFIED_DRAFT" in row
     assert "IMPLEMENTATION=NOT_AUTHORIZED" in row
-    assert "`BLOCKED`" in row
+    assert "`SPECIFIED_DRAFT`" in row
     assert "próximo documento recomendado" not in row
 
 
@@ -1001,3 +1012,276 @@ def test_fails_closed_when_premature_claim_injected_in_pcr_profile(premature_cla
     tampered_pcr = f"{pcr_text}\n{premature_claim}\n"
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_pcr_profile_document_content(tampered_pcr)
+
+
+# ---------------------------------------------------------------------------
+# Validação JSON Schema Draft 2020-12 (ARKHE-LINUX-BOOT-RIM-v0.1.schema.json)
+# ---------------------------------------------------------------------------
+
+REQUIRED_NINETEEN_EVIDENCE_FIELDS: tuple[str, ...] = (
+    "evidence_schema_version",
+    "boot_session_id",
+    "timestamp_utc",
+    "platform_identity_ref",
+    "uefi_secure_boot_state",
+    "uefi_trust_variables_digest",
+    "bootloader_chain_status",
+    "uki_digest_sha256",
+    "uki_signer_key_id",
+    "kernel_cmdline_effective",
+    "kernel_lockdown_mode",
+    "kernel_module_enforcement_state",
+    "rootfs_integrity_state",
+    "tpm_hash_bank",
+    "tpm_pcr_profile_ref",
+    "tpm_event_log_digest_sha256",
+    "attestation_quote_envelope",
+    "anti_rollback_status",
+    "boot_integrity_state",
+)
+
+
+def _build_rim_json_schema_validator(repo_root: Path = REPO_ROOT) -> Draft202012Validator:
+    """Carrega ARKHE-LINUX-BOOT-RIM-v0.1.schema.json e instancia Draft202012Validator estrito."""
+    schema_path = repo_root / RIM_SCHEMA_REL_PATH
+    if not schema_path.is_file():
+        raise FileNotFoundError(f"FAIL_CLOSED: schema RIM ausente: {RIM_SCHEMA_REL_PATH}")
+
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    Draft202012Validator.check_schema(schema)
+
+    checker = FormatChecker()
+
+    @checker.checks("date-time", ValueError)
+    def _check_rfc3339_utc(value: object) -> bool:
+        if not isinstance(value, str) or not value.endswith("Z"):
+            return False
+        datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return True
+
+    return Draft202012Validator(schema, format_checker=checker)
+
+
+def _build_valid_rim_schema_payload(
+    *,
+    pcr_profile_status: str = "SPECIFIED_DRAFT",
+    tpm_profile_status: str = "NOT_FROZEN",
+    boot_integrity_state: str = "INDETERMINATE",
+) -> dict[str, Any]:
+    """Constrói payload sintético completo em conformidade com ARKHE-LINUX-BOOT-RIM-v0.1.schema.json."""
+    uki_digest = _sha256_hex(b"arkhe-synthetic-uki-schema-v0.1")
+    nonce_hex = _sha256_hex(b"arkhe-synthetic-challenge-nonce-32bytes")
+    pcr0 = _sha256_hex(b"arkhe-pcr0-uefi-firmware")
+    pcr7 = _sha256_hex(b"arkhe-pcr7-secure-boot-policy")
+    pcr11 = _sha256_hex(b"arkhe-pcr11-uki-systemd-stub")
+    pcr14 = _sha256_hex(b"arkhe-pcr14-shim-mok")
+    composite = _compute_composite_pcr_digest({0: pcr0, 7: pcr7, 11: pcr11, 14: pcr14})
+
+    return {
+        "rim_schema_version": "arkhe.linux.boot.rim.v0.1-draft",
+        "rim_id": "rim-arkhe-linux-x86_64-2026-001",
+        "release_identifier": "arkhe-linux-26.04-draft-0.1",
+        "target_architecture": "x86_64",
+        "pcr_profile_ref": "ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1",
+        "pcr_profile_status": pcr_profile_status,
+        "tpm_profile_status": tpm_profile_status,
+        "hash_bank": "SHA-256",
+        "key_roles": list(REQUIRED_FIVE_KEYS),
+        "uki_reference": {
+            "systemd_stub_digest_sha256": _sha256_hex(b"systemd-stub"),
+            "kernel_digest_sha256": _sha256_hex(b"vmlinuz"),
+            "initramfs_digest_sha256": _sha256_hex(b"initramfs"),
+            "cmdline_digest_sha256": _sha256_hex(b"ro lockdown=integrity quiet"),
+            "metadata_digest_sha256": _sha256_hex(b"os-release-sbat"),
+            "uki_digest_sha256": uki_digest,
+            "uki_signer_key_id": "ARKHE-BOOT-SIGNING-KEY",
+            "security_version_number": 1,
+        },
+        "expected_event_log_entries": [
+            {
+                "sequence_index": 0,
+                "pcr_index": 0,
+                "event_type": "EV_S_CRTM_VERSION",
+                "digest_sha256": pcr0,
+                "component_role": "uefi_firmware",
+                "required": True,
+            },
+            {
+                "sequence_index": 1,
+                "pcr_index": 7,
+                "event_type": "EV_EFI_VARIABLE_DRIVER_CONFIG",
+                "digest_sha256": pcr7,
+                "component_role": "uefi_secure_boot_policy",
+                "required": True,
+            },
+            {
+                "sequence_index": 2,
+                "pcr_index": 11,
+                "event_type": "EV_IPL",
+                "digest_sha256": pcr11,
+                "component_role": "uki_systemd_stub",
+                "required": True,
+            },
+            {
+                "sequence_index": 3,
+                "pcr_index": 14,
+                "event_type": "EV_IPL",
+                "digest_sha256": pcr14,
+                "component_role": "shim_mok",
+                "required": True,
+            },
+        ],
+        "expected_pcr_digests": {
+            "0": pcr0,
+            "7": pcr7,
+            "11": pcr11,
+            "14": pcr14,
+        },
+        "quote_verification_policy": {
+            "min_nonce_bytes": 32,
+            "ak_key_role": "ARKHE-ATTESTATION-AK",
+            "require_ak_cert_chain": True,
+            "require_event_log_quote_match": True,
+            "reject_sha1_only": True,
+        },
+        "anti_rollback_reference": {
+            "minimum_svn": 1,
+            "hardware_counter_required": False,
+            "fallback_status": "NOT_ENFORCED",
+        },
+        "rim_signature": {
+            "signer_key_role": "ARKHE-ROOT-RELEASE-KEY",
+            "signature_algorithm": "Ed25519",
+            "signature_hex": "a" * 128,
+        },
+        "validity_window": {
+            "issued_at_utc": "2026-12-31T00:00:00Z",
+            "expires_at_utc": "2027-06-30T23:59:59Z",
+        },
+        "evidence": {
+            "evidence_schema_version": "arkhe.linux.boot.evidence.v0.1-draft",
+            "boot_session_id": "boot-session-x86_64-0001",
+            "timestamp_utc": "2026-12-31T12:00:00Z",
+            "platform_identity_ref": "AOS-HW-REF-001:synthetic-node-01",
+            "uefi_secure_boot_state": "ENFORCING",
+            "uefi_trust_variables_digest": _sha256_hex(b"pk-kek-db-dbx-oem-ms"),
+            "bootloader_chain_status": "VERIFIED",
+            "uki_digest_sha256": uki_digest,
+            "uki_signer_key_id": "ARKHE-BOOT-SIGNING-KEY",
+            "kernel_cmdline_effective": "ro lockdown=integrity quiet",
+            "kernel_lockdown_mode": "integrity",
+            "kernel_module_enforcement_state": "ENFORCED_SIGNED_ONLY",
+            "rootfs_integrity_state": "VERIFIED",
+            "tpm_hash_bank": "SHA-256",
+            "tpm_pcr_profile_ref": "ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1",
+            "tpm_event_log_digest_sha256": _sha256_hex(b"tcg-pc-client-event-log-sha256"),
+            "attestation_quote_envelope": {
+                "challenge_nonce": nonce_hex,
+                "ak_id": "ak-synthetic-platform-001",
+                "ak_key_role": "ARKHE-ATTESTATION-AK",
+                "ak_cert_chain_verified": True,
+                "pcr_composite_digest_sha256": composite,
+                "quote_signature_hex": "b" * 128,
+            },
+            "anti_rollback_status": "NOT_ENFORCED",
+            "boot_integrity_state": boot_integrity_state,
+        },
+    }
+
+
+def test_tpm_profile_not_frozen_impedes_verified_within_scope() -> None:
+    """Com TPM_PROFILE=NOT_FROZEN ou PCR_PROFILE=SPECIFIED_DRAFT, nunca emite VERIFIED_WITHIN_SCOPE."""
+    evidence, rim, nonce_hex = _build_synthetic_valid_bundle()
+    evidence["tpm_profile_status"] = "NOT_FROZEN"
+    rim["tpm_profile_status"] = "NOT_FROZEN"
+
+    state = evaluate_boot_rim_state(evidence, rim, expected_nonce_hex=nonce_hex)
+    assert state == "INDETERMINATE"
+    assert state != "VERIFIED_WITHIN_SCOPE"
+
+    draft_ev, draft_rim, draft_nonce = _build_synthetic_valid_bundle()
+    draft_ev["tpm_pcr_profile_status"] = "SPECIFIED_DRAFT"
+    draft_rim["pcr_profile_status"] = "SPECIFIED_DRAFT"
+    draft_state = evaluate_boot_rim_state(draft_ev, draft_rim, expected_nonce_hex=draft_nonce)
+    assert draft_state == "INDETERMINATE"
+    assert draft_state != "VERIFIED_WITHIN_SCOPE"
+
+
+def test_boot_rim_json_schema_fail_closed() -> None:
+    """Valida payloads positivos e negativos contra ARKHE-LINUX-BOOT-RIM-v0.1.schema.json (Draft 2020-12)."""
+    validator = _build_rim_json_schema_validator(REPO_ROOT)
+
+    # 1. Payload positivo sob rascunho atual (PCR_PROFILE=SPECIFIED_DRAFT, TPM_PROFILE=NOT_FROZEN -> INDETERMINATE)
+    draft_payload = _build_valid_rim_schema_payload(
+        pcr_profile_status="SPECIFIED_DRAFT",
+        tpm_profile_status="NOT_FROZEN",
+        boot_integrity_state="INDETERMINATE",
+    )
+    assert set(draft_payload["evidence"].keys()) == set(REQUIRED_NINETEEN_EVIDENCE_FIELDS)
+    assert list(validator.iter_errors(draft_payload)) == []
+
+    # 2. Payload positivo com todos os 9 estados normativos sob perfil congelado
+    for state in REQUIRED_NINE_STATES:
+        frozen_payload = _build_valid_rim_schema_payload(
+            pcr_profile_status="FROZEN",
+            tpm_profile_status="FROZEN",
+            boot_integrity_state=state,
+        )
+        assert list(validator.iter_errors(frozen_payload)) == []
+
+    # 3. Negativo: TPM_PROFILE=NOT_FROZEN com VERIFIED_WITHIN_SCOPE deve falhar fechado no schema
+    not_frozen_verified = _build_valid_rim_schema_payload(
+        pcr_profile_status="FROZEN",
+        tpm_profile_status="NOT_FROZEN",
+        boot_integrity_state="VERIFIED_WITHIN_SCOPE",
+    )
+    assert not validator.is_valid(not_frozen_verified)
+
+    # 4. Negativo: PCR_PROFILE=SPECIFIED_DRAFT ou NOT_SPECIFIED com VERIFIED_WITHIN_SCOPE falha fechado
+    for unfrozen_pcr_status in ("SPECIFIED_DRAFT", "NOT_SPECIFIED"):
+        unfrozen_verified = _build_valid_rim_schema_payload(
+            pcr_profile_status=unfrozen_pcr_status,
+            tpm_profile_status="FROZEN",
+            boot_integrity_state="VERIFIED_WITHIN_SCOPE",
+        )
+        assert not validator.is_valid(unfrozen_verified)
+
+    # 5. Negativo: additionalProperties: false rejeita campos desconhecidos na raiz e em evidence
+    extra_root = copy.deepcopy(draft_payload)
+    extra_root["unexpected_field"] = "forbidden"
+    assert not validator.is_valid(extra_root)
+
+    extra_evidence = copy.deepcopy(draft_payload)
+    extra_evidence["evidence"]["unknown_evidence_field"] = True
+    assert not validator.is_valid(extra_evidence)
+
+    # 6. Negativo: SHA-1 proibido em hash_bank e tpm_hash_bank
+    sha1_rim = copy.deepcopy(draft_payload)
+    sha1_rim["hash_bank"] = "SHA-1"
+    assert not validator.is_valid(sha1_rim)
+
+    sha1_ev = copy.deepcopy(draft_payload)
+    sha1_ev["evidence"]["tpm_hash_bank"] = "SHA-1"
+    assert not validator.is_valid(sha1_ev)
+
+    # 7. Negativo: challenge_nonce curto (< 64 hex chars / < 32 bytes)
+    short_nonce = copy.deepcopy(draft_payload)
+    short_nonce["evidence"]["attestation_quote_envelope"]["challenge_nonce"] = "a" * 62
+    assert not validator.is_valid(short_nonce)
+
+    # 8. Negativo: papel de chave inválido fora dos 5 papéis e estado inválido fora dos 9 estados
+    bad_key_role = copy.deepcopy(draft_payload)
+    bad_key_role["evidence"]["uki_signer_key_id"] = "ARKHE-UNAUTHORIZED-KEY"
+    assert not validator.is_valid(bad_key_role)
+
+    bad_state = copy.deepcopy(draft_payload)
+    bad_state["evidence"]["boot_integrity_state"] = "TRUSTED_BY_DEFAULT"
+    assert not validator.is_valid(bad_state)
+
+    # 9. Negativo: remoção de qualquer um dos 19 campos de evidência falha fechado
+    for field_name in REQUIRED_NINETEEN_EVIDENCE_FIELDS:
+        missing_ev = copy.deepcopy(draft_payload)
+        del missing_ev["evidence"][field_name]
+        assert not validator.is_valid(missing_ev), (
+            f"FAIL_CLOSED: remoção do campo obrigatório {field_name} deveria invalidar o schema"
+        )

@@ -111,11 +111,22 @@ EXPECTED_SOURCE_ARTIFACTS: dict[str, str] = {
     "vm_qualification_schema": "docs/contracts/windows11-vm-qualification-v0.1.schema.json",
 }
 
-EXPECTED_WIN_VT_PARTITION: dict[str, dict[str, Any]] = {
-    "WIN-T": {"range": "WIN-T001..WIN-T018", "count": 18},
-    "WSL-T": {"range": "WSL-T001..WSL-T008", "count": 8},
-    "GOV-T": {"range": "GOV-T001..GOV-T008", "count": 8},
-}
+REQUIRED_SUITE_ENTRY_KEYS: frozenset[str] = frozenset(
+    {
+        "suite_id",
+        "range",
+        "count",
+        "status",
+        "source_artifact",
+        "referenced_by_blocker",
+    }
+)
+FORBIDDEN_DUPLICATE_SUITE_KEYS: frozenset[str] = frozenset(
+    {
+        "canonical_loop_test_id_crosswalk",
+        "canonical_loop_test_id_partition",
+    }
+)
 
 REQUIRED_TOP_LEVEL_KEYS: frozenset[str] = frozenset(
     {
@@ -223,7 +234,6 @@ SHARED_EPISTEMIC_LOCKS: dict[str, str] = {
     "E2_PRIVILEGED_EFFECTS": "BLOCKED",
     "FREEZE": "NOT_AUTHORIZED",
 }
-EXPECTED_CANONICAL_LOCKS: dict[str, str] = SHARED_EPISTEMIC_LOCKS
 
 FORBIDDEN_CLAIM_TOKENS: tuple[str, ...] = (
     "TESTS=PASSED",
@@ -469,120 +479,73 @@ def validate_windows11_cross_contract_parity(repo_root: Path) -> None:
 
     # 3a. target_environment em windows11-integration-traceability-v0.2.json
     target_env = trace.get("target_environment", {})
-    if target_env.get("environment_id") != EXPECTED_ENVIRONMENT_ID:
-        errors.append(
-            f"traceability.target_environment.environment_id divergente: "
-            f"{target_env.get('environment_id')!r}"
-        )
-    if "26H2" not in str(target_env.get("host_os", "")):
-        errors.append(
-            f"traceability.target_environment.host_os sem 26H2: {target_env.get('host_os')!r}"
-        )
-    if target_env.get("host_min_build") != "26300.10253":
-        errors.append(
-            f"traceability.target_environment.host_min_build divergente: "
-            f"{target_env.get('host_min_build')!r}"
-        )
-    if target_env.get("host_edition") != "PRO_OR_ENTERPRISE":
-        errors.append(
-            f"traceability.target_environment.host_edition divergente: "
-            f"{target_env.get('host_edition')!r}"
-        )
-    if "3.1.0" not in str(target_env.get("virtualization_layer", "")):
-        errors.append(
-            f"traceability.target_environment.virtualization_layer sem 3.1.0: "
-            f"{target_env.get('virtualization_layer')!r}"
-        )
-    if target_env.get("wsl2_kernel") != "6.18.58.1":
-        errors.append(
-            f"traceability.target_environment.wsl2_kernel divergente: "
-            f"{target_env.get('wsl2_kernel')!r}"
-        )
-    if "24.04.5 LTS" not in str(target_env.get("guest_distro", "")):
-        errors.append(
-            f"traceability.target_environment.guest_distro sem 24.04.5 LTS: "
-            f"{target_env.get('guest_distro')!r}"
-        )
-    if target_env.get("wsl_instance_name") != "ArkheExec":
-        errors.append(
-            f"traceability.target_environment.wsl_instance_name divergente: "
-            f"{target_env.get('wsl_instance_name')!r}"
-        )
-    if target_env.get("guest_default_user") != "arkhe-runner":
-        errors.append(
-            f"traceability.target_environment.guest_default_user divergente: "
-            f"{target_env.get('guest_default_user')!r}"
-        )
-    if target_env.get("network_profile") != "DISABLED":
-        errors.append(
-            f"traceability.target_environment.network_profile divergente: "
-            f"{target_env.get('network_profile')!r}"
-        )
-    if target_env.get("wsl_conf_path") != "/etc/wsl.conf":
-        errors.append(
-            f"traceability.target_environment.wsl_conf_path divergente: "
-            f"{target_env.get('wsl_conf_path')!r}"
-        )
+    for field, expected in (
+        ("environment_id", EXPECTED_ENVIRONMENT_ID),
+        ("host_min_build", "26300.10253"),
+        ("host_edition", "PRO_OR_ENTERPRISE"),
+        ("wsl2_kernel", "6.18.58.1"),
+        ("wsl_instance_name", "ArkheExec"),
+        ("guest_default_user", "arkhe-runner"),
+        ("network_profile", "DISABLED"),
+        ("wsl_conf_path", "/etc/wsl.conf"),
+    ):
+        if target_env.get(field) != expected:
+            errors.append(
+                f"traceability.target_environment.{field} divergente: {target_env.get(field)!r}"
+            )
+    for field, token in (
+        ("host_os", "26H2"),
+        ("virtualization_layer", "3.1.0"),
+        ("guest_distro", "24.04.5 LTS"),
+    ):
+        if token not in str(target_env.get(field, "")):
+            errors.append(
+                f"traceability.target_environment.{field} sem {token}: {target_env.get(field)!r}"
+            )
     if list(target_env.get("wsl_conf_directives", [])) != list(REQUIRED_WSL_CONF_DIRECTIVES):
         errors.append(
             f"traceability.target_environment.wsl_conf_directives divergente: "
             f"{target_env.get('wsl_conf_directives')!r}"
         )
 
-    # 3b. environment_id em todos os 7 JSONs
-    if blockers_status.get("environment_id") != EXPECTED_ENVIRONMENT_ID:
-        errors.append(
-            f"blockers-status.environment_id divergente: {blockers_status.get('environment_id')!r}"
-        )
-    if crosswalk_index.get("environment_id") != EXPECTED_ENVIRONMENT_ID:
-        errors.append(
-            f"crosswalk-index.environment_id divergente: {crosswalk_index.get('environment_id')!r}"
-        )
+    # 3b. environment_id em todos os artefatos JSON
     oracle_meta = oracle_schema.get("x-arkhe-contract", {})
-    if oracle_meta.get("target_environment_id") != EXPECTED_ENVIRONMENT_ID:
-        errors.append(
-            f"oracle-schema.x-arkhe-contract.target_environment_id divergente: "
-            f"{oracle_meta.get('target_environment_id')!r}"
-        )
-    oracle_env_const = oracle_schema.get("properties", {}).get("environment_id", {}).get("const")
-    if oracle_env_const != EXPECTED_ENVIRONMENT_ID:
-        errors.append(
-            f"oracle-schema.properties.environment_id.const divergente: {oracle_env_const!r}"
-        )
     e1_manifests_meta = e1_manifests_schema.get("x-arkhe-contract", {})
-    if e1_manifests_meta.get("target_environment_id") != EXPECTED_ENVIRONMENT_ID:
-        errors.append(
-            f"e1-manifests-schema.x-arkhe-contract.target_environment_id divergente: "
-            f"{e1_manifests_meta.get('target_environment_id')!r}"
-        )
     env_lock_meta = env_lock_schema.get("x-arkhe-contract", {})
-    if env_lock_meta.get("target_environment_id") != EXPECTED_ENVIRONMENT_ID:
-        errors.append(
-            f"environment-lock-schema.x-arkhe-contract.target_environment_id divergente: "
-            f"{env_lock_meta.get('target_environment_id')!r}"
-        )
     surface_approval_meta = surface_approval_schema.get("x-arkhe-contract", {})
-    if surface_approval_meta.get("target_environment_id") != EXPECTED_ENVIRONMENT_ID:
-        errors.append(
-            f"surface-approval-schema.x-arkhe-contract.target_environment_id divergente: "
-            f"{surface_approval_meta.get('target_environment_id')!r}"
-        )
-    if bridge_mapping.get("target_environment_id") != EXPECTED_ENVIRONMENT_ID:
-        errors.append(
-            f"aos-bridge-mapping.target_environment_id divergente: "
-            f"{bridge_mapping.get('target_environment_id')!r}"
-        )
     vm_qualification_meta = vm_qualification_schema.get("x-arkhe-contract", {})
-    if vm_qualification_meta.get("target_environment_id") != EXPECTED_ENVIRONMENT_ID:
-        errors.append(
-            f"vm-qualification-schema.x-arkhe-contract.target_environment_id divergente: "
-            f"{vm_qualification_meta.get('target_environment_id')!r}"
-        )
-    if oracle_fixtures.get("target_environment_id") != EXPECTED_ENVIRONMENT_ID:
-        errors.append(
-            f"oracle-fixtures.target_environment_id divergente: "
-            f"{oracle_fixtures.get('target_environment_id')!r}"
-        )
+    for label, actual_env_id in (
+        ("blockers-status.environment_id", blockers_status.get("environment_id")),
+        ("crosswalk-index.environment_id", crosswalk_index.get("environment_id")),
+        (
+            "oracle-schema.x-arkhe-contract.target_environment_id",
+            oracle_meta.get("target_environment_id"),
+        ),
+        (
+            "oracle-schema.properties.environment_id.const",
+            oracle_schema.get("properties", {}).get("environment_id", {}).get("const"),
+        ),
+        (
+            "e1-manifests-schema.x-arkhe-contract.target_environment_id",
+            e1_manifests_meta.get("target_environment_id"),
+        ),
+        (
+            "environment-lock-schema.x-arkhe-contract.target_environment_id",
+            env_lock_meta.get("target_environment_id"),
+        ),
+        (
+            "surface-approval-schema.x-arkhe-contract.target_environment_id",
+            surface_approval_meta.get("target_environment_id"),
+        ),
+        ("aos-bridge-mapping.target_environment_id", bridge_mapping.get("target_environment_id")),
+        (
+            "vm-qualification-schema.x-arkhe-contract.target_environment_id",
+            vm_qualification_meta.get("target_environment_id"),
+        ),
+        ("oracle-fixtures.target_environment_id", oracle_fixtures.get("target_environment_id")),
+    ):
+        if actual_env_id != EXPECTED_ENVIRONMENT_ID:
+            errors.append(f"{label} divergente: {actual_env_id!r}")
     if (
         oracle_fixtures.get("target_schema_path")
         != "docs/contracts/windows11-host-guest-oracle-v0.3.schema.json"
@@ -655,32 +618,18 @@ def validate_windows11_cross_contract_parity(repo_root: Path) -> None:
             f"divergência em mutation_policy entre traceability ({trace_mut!r}) "
             f"e aos-bridge-mapping ({bridge_mut!r})"
         )
-    if oracle_meta.get("epistemic_boundary", {}).get("wsl2_not_adversarial_sandbox") is not True:
-        errors.append("oracle-schema: wsl2_not_adversarial_sandbox deve ser true")
-    if (
-        oracle_fixtures.get("epistemic_boundary", {}).get("wsl2_not_adversarial_sandbox")
-        is not True
+    for label, meta_obj in (
+        ("oracle-schema", oracle_meta),
+        ("oracle-fixtures", oracle_fixtures),
+        ("e1-manifests-schema", e1_manifests_meta),
+        ("environment-lock-schema", env_lock_meta),
+        ("surface-approval-schema", surface_approval_meta),
+        ("vm-qualification-schema", vm_qualification_meta),
     ):
-        errors.append("oracle-fixtures: wsl2_not_adversarial_sandbox deve ser true")
+        if meta_obj.get("epistemic_boundary", {}).get("wsl2_not_adversarial_sandbox") is not True:
+            errors.append(f"{label}: wsl2_not_adversarial_sandbox deve ser true")
     if oracle_fixtures.get("status_locks", {}).get("VM_EVIDENCE") != "NOT_COLLECTED":
         errors.append("oracle-fixtures: status_locks.VM_EVIDENCE deve ser NOT_COLLECTED")
-    if (
-        e1_manifests_meta.get("epistemic_boundary", {}).get("wsl2_not_adversarial_sandbox")
-        is not True
-    ):
-        errors.append("e1-manifests-schema: wsl2_not_adversarial_sandbox deve ser true")
-    if env_lock_meta.get("epistemic_boundary", {}).get("wsl2_not_adversarial_sandbox") is not True:
-        errors.append("environment-lock-schema: wsl2_not_adversarial_sandbox deve ser true")
-    if (
-        surface_approval_meta.get("epistemic_boundary", {}).get("wsl2_not_adversarial_sandbox")
-        is not True
-    ):
-        errors.append("surface-approval-schema: wsl2_not_adversarial_sandbox deve ser true")
-    if (
-        vm_qualification_meta.get("epistemic_boundary", {}).get("wsl2_not_adversarial_sandbox")
-        is not True
-    ):
-        errors.append("vm-qualification-schema: wsl2_not_adversarial_sandbox deve ser true")
     if trace.get("epistemic_policy", {}).get("wsl2_is_adversarial_sandbox") is not False:
         errors.append("traceability: wsl2_is_adversarial_sandbox deve ser false")
     if bridge_mapping.get("epistemic_policy", {}).get("fail_closed_default") is not True:
@@ -869,22 +818,17 @@ def validate_windows11_crosswalk_index(repo_root: Path = REPO_ROOT) -> dict[str,
     if unknown_top:
         errors.append(f"campos desconhecidos na raiz (schema fechado): {unknown_top}")
 
-    if index.get("schema_version") != EXPECTED_SCHEMA_VERSION:
-        errors.append(f"schema_version divergente: {index.get('schema_version')!r}")
-    if index.get("index_id") != EXPECTED_INDEX_ID:
-        errors.append(f"index_id divergente: {index.get('index_id')!r}")
-    if index.get("repository") != "rafael-arkhe/arkhe-os":
-        errors.append(f"repository divergente: {index.get('repository')!r}")
-    if index.get("environment_id") != EXPECTED_ENVIRONMENT_ID:
-        errors.append(f"environment_id divergente: {index.get('environment_id')!r}")
-    if index.get("environment_lock_status") != "NOT_GENERATED":
-        errors.append(
-            f"environment_lock_status divergente: {index.get('environment_lock_status')!r}"
-        )
-    if index.get("consumer_test") != "tests/test_windows11_cross_contract_parity.py":
-        errors.append(f"consumer_test divergente: {index.get('consumer_test')!r}")
-    if index.get("mutation_policy") != EXPECTED_MUTATION_POLICY:
-        errors.append(f"mutation_policy divergente: {index.get('mutation_policy')!r}")
+    for field, expected in (
+        ("schema_version", EXPECTED_SCHEMA_VERSION),
+        ("index_id", EXPECTED_INDEX_ID),
+        ("repository", "rafael-arkhe/arkhe-os"),
+        ("environment_id", EXPECTED_ENVIRONMENT_ID),
+        ("environment_lock_status", "NOT_GENERATED"),
+        ("consumer_test", "tests/test_windows11_cross_contract_parity.py"),
+        ("mutation_policy", EXPECTED_MUTATION_POLICY),
+    ):
+        if index.get(field) != expected:
+            errors.append(f"{field} divergente: {index.get(field)!r}")
 
     # 2. Proibição de SHA-256 fabricado e alegações prematuras
     fabricated_hashes = SHA256_HEX_RE.findall(raw_text)
@@ -979,57 +923,46 @@ def validate_windows11_crosswalk_index(repo_root: Path = REPO_ROOT) -> dict[str,
 
     # 6. Paridade das 9 travas compartilhadas + extensões por artefato
     canonical_locks = index.get("canonical_status_locks")
-    if canonical_locks != EXPECTED_CANONICAL_LOCKS:
+    if canonical_locks != SHARED_EPISTEMIC_LOCKS:
         errors.append(f"canonical_status_locks diverge do esperado: obtido {canonical_locks!r}")
 
-    if blockers_status.get("epistemic_locks") != EXPECTED_CANONICAL_LOCKS:
+    if blockers_status.get("epistemic_locks") != SHARED_EPISTEMIC_LOCKS:
         errors.append("windows11-blockers-status-v0.1.json diverge das 9 travas canônicas")
 
     trace_locks = integration_trace.get("status_locks", {})
     hg_locks = hg_oracle_schema.get("x-arkhe-contract", {}).get("status_locks", {})
     e1_manifests_locks = e1_manifests_schema.get("x-arkhe-contract", {}).get("status_locks", {})
     hg_fixtures_locks = hg_oracle_fixtures.get("status_locks", {})
-    for lock_key, lock_val in EXPECTED_CANONICAL_LOCKS.items():
-        if trace_locks.get(lock_key) != lock_val:
-            errors.append(
-                f"trava {lock_key} em windows11-integration-traceability-v0.2.json diverge: "
-                f"esperado {lock_val!r}, obtido {trace_locks.get(lock_key)!r}"
-            )
-        if hg_locks.get(lock_key) != lock_val:
-            errors.append(
-                f"trava {lock_key} em windows11-host-guest-oracle-v0.3.schema.json diverge: "
-                f"esperado {lock_val!r}, obtido {hg_locks.get(lock_key)!r}"
-            )
-        if e1_manifests_locks.get(lock_key) != lock_val:
-            errors.append(
-                f"trava {lock_key} em windows11-e1-manifests-v0.1.schema.json diverge: "
-                f"esperado {lock_val!r}, obtido {e1_manifests_locks.get(lock_key)!r}"
-            )
-        if hg_fixtures_locks.get(lock_key) != lock_val:
-            errors.append(
-                f"trava {lock_key} em windows11-host-guest-oracle-fixtures-v0.3.json diverge: "
-                f"esperado {lock_val!r}, obtido {hg_fixtures_locks.get(lock_key)!r}"
-            )
+    for lock_key, lock_val in SHARED_EPISTEMIC_LOCKS.items():
+        for src_name, locks_map in (
+            ("windows11-integration-traceability-v0.2.json", trace_locks),
+            ("windows11-host-guest-oracle-v0.3.schema.json", hg_locks),
+            ("windows11-e1-manifests-v0.1.schema.json", e1_manifests_locks),
+            ("windows11-host-guest-oracle-fixtures-v0.3.json", hg_fixtures_locks),
+        ):
+            if locks_map.get(lock_key) != lock_val:
+                errors.append(
+                    f"trava {lock_key} em {src_name} diverge: "
+                    f"esperado {lock_val!r}, obtido {locks_map.get(lock_key)!r}"
+                )
         literal = f"{lock_key}={lock_val}"
-        if literal not in blocker_res_md:
-            errors.append(
-                f"trava literal {literal} ausente em ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md"
-            )
-        if literal not in catalog_md:
-            errors.append(
-                f"trava literal {literal} ausente em ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1.md"
-            )
+        for md_name, md_text in (
+            ("ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md", blocker_res_md),
+            ("ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1.md", catalog_md),
+        ):
+            if literal not in md_text:
+                errors.append(f"trava literal {literal} ausente em {md_name}")
 
     artifact_specific = index.get("artifact_specific_locks", {})
     expected_specific = {
         sources["integration_traceability_matrix"]: {
-            k: v for k, v in trace_locks.items() if k not in EXPECTED_CANONICAL_LOCKS
+            k: v for k, v in trace_locks.items() if k not in SHARED_EPISTEMIC_LOCKS
         },
         sources["host_guest_oracle_schema"]: {
-            k: v for k, v in hg_locks.items() if k not in EXPECTED_CANONICAL_LOCKS
+            k: v for k, v in hg_locks.items() if k not in SHARED_EPISTEMIC_LOCKS
         },
         sources["host_guest_oracle_fixtures"]: {
-            k: v for k, v in hg_fixtures_locks.items() if k not in EXPECTED_CANONICAL_LOCKS
+            k: v for k, v in hg_fixtures_locks.items() if k not in SHARED_EPISTEMIC_LOCKS
         },
     }
     if artifact_specific != expected_specific:
@@ -1045,33 +978,34 @@ def validate_windows11_crosswalk_index(repo_root: Path = REPO_ROOT) -> dict[str,
         errors.append(
             "target_environment_parity diverge de windows11-integration-traceability-v0.2.json"
         )
-    if blockers_status.get("environment_id") != EXPECTED_ENVIRONMENT_ID:
-        errors.append("environment_id divergente em windows11-blockers-status-v0.1.json")
-    if (
-        hg_oracle_schema.get("x-arkhe-contract", {}).get("target_environment_id")
-        != EXPECTED_ENVIRONMENT_ID
+    for field_label, actual_env in (
+        (
+            "environment_id divergente em windows11-blockers-status-v0.1.json",
+            blockers_status.get("environment_id"),
+        ),
+        (
+            "target_environment_id divergente em windows11-host-guest-oracle-v0.3.schema.json",
+            hg_oracle_schema.get("x-arkhe-contract", {}).get("target_environment_id"),
+        ),
+        (
+            "target_environment_id divergente em windows11-e1-manifests-v0.1.schema.json",
+            e1_manifests_schema.get("x-arkhe-contract", {}).get("target_environment_id"),
+        ),
+        (
+            "target_environment_id divergente em windows11-aos-bridge-mapping-v0.1.json",
+            aos_bridge.get("target_environment_id"),
+        ),
+        (
+            "target_environment_id divergente em windows11-vm-qualification-v0.1.schema.json",
+            vm_qual_schema.get("x-arkhe-contract", {}).get("target_environment_id"),
+        ),
+        (
+            "target_environment_id divergente em windows11-host-guest-oracle-fixtures-v0.3.json",
+            hg_oracle_fixtures.get("target_environment_id"),
+        ),
     ):
-        errors.append(
-            "target_environment_id divergente em windows11-host-guest-oracle-v0.3.schema.json"
-        )
-    if (
-        e1_manifests_schema.get("x-arkhe-contract", {}).get("target_environment_id")
-        != EXPECTED_ENVIRONMENT_ID
-    ):
-        errors.append("target_environment_id divergente em windows11-e1-manifests-v0.1.schema.json")
-    if aos_bridge.get("target_environment_id") != EXPECTED_ENVIRONMENT_ID:
-        errors.append("target_environment_id divergente em windows11-aos-bridge-mapping-v0.1.json")
-    if (
-        vm_qual_schema.get("x-arkhe-contract", {}).get("target_environment_id")
-        != EXPECTED_ENVIRONMENT_ID
-    ):
-        errors.append(
-            "target_environment_id divergente em windows11-vm-qualification-v0.1.schema.json"
-        )
-    if hg_oracle_fixtures.get("target_environment_id") != EXPECTED_ENVIRONMENT_ID:
-        errors.append(
-            "target_environment_id divergente em windows11-host-guest-oracle-fixtures-v0.3.json"
-        )
+        if actual_env != EXPECTED_ENVIRONMENT_ID:
+            errors.append(field_label)
     if hg_oracle_fixtures.get("target_schema_path") != sources["host_guest_oracle_schema"]:
         errors.append(
             "target_schema_path divergente em windows11-host-guest-oracle-fixtures-v0.3.json"
@@ -1371,24 +1305,19 @@ def validate_windows11_crosswalk_index(repo_root: Path = REPO_ROOT) -> dict[str,
                 "GOV-T001..T008"
             )
 
-    win_vt_suite = declared_suites.get("WIN-VT")
-    if isinstance(win_vt_suite, dict):
-        expected_win_vt_crosswalk = {
-            t["id"]: t["canonical_loop_test_id"]
-            for t in win_tests_json
-            if isinstance(t, dict) and "id" in t and "canonical_loop_test_id" in t
-        }
-        actual_partition = win_vt_suite.get("canonical_loop_test_id_partition")
-        if actual_partition != EXPECTED_WIN_VT_PARTITION:
+    for suite_id, suite_entry in declared_suites.items():
+        suite_keys = set(suite_entry.keys())
+        duplicated_keys = sorted(FORBIDDEN_DUPLICATE_SUITE_KEYS & suite_keys)
+        if duplicated_keys:
             errors.append(
-                "verification_suites_index.suites[WIN-VT].canonical_loop_test_id_partition "
-                f"divergente: esperado {EXPECTED_WIN_VT_PARTITION!r}, obtido {actual_partition!r}"
+                f"verification_suites_index.suites[{suite_id}] contém mapeamento duplicado "
+                f"proibido ({duplicated_keys}); mantenha apenas "
+                "verification_suites_index.canonical_loop_test_id_crosswalk"
             )
-        actual_crosswalk = win_vt_suite.get("canonical_loop_test_id_crosswalk")
-        if actual_crosswalk != expected_win_vt_crosswalk:
+        if suite_keys != REQUIRED_SUITE_ENTRY_KEYS:
             errors.append(
-                "verification_suites_index.suites[WIN-VT].canonical_loop_test_id_crosswalk "
-                "diverge da bijeção 1:1 de windows11-integration-traceability-v0.2.json"
+                f"verification_suites_index.suites[{suite_id}] viola schema fechado: "
+                f"esperado {sorted(REQUIRED_SUITE_ENTRY_KEYS)}, obtido {sorted(suite_keys)}"
             )
 
     if errors:
@@ -1441,24 +1370,18 @@ def validate_crosswalk_covers_all_windows11_artifacts_on_disk(
 
 
 def _clone_all_windows11_contracts_to_tmp(tmp_path: Path) -> Path:
-    """Copia todos os 13 artefatos Windows 11 para tmp_path para testes negativos isolados."""
+    """Copia todos os artefatos Windows 11 para tmp_path para testes negativos isolados."""
     target_dir = tmp_path / CONTRACTS_DIR_REL
-    target_dir.mkdir(parents=True, exist_ok=True)
-    for name in (*EXPECTED_MD_CONTRACTS, *EXPECTED_JSON_CONTRACTS, *EXPECTED_WINDOWS11_FIXTURES):
-        src = REPO_ROOT / CONTRACTS_DIR_REL / name
+    for name in EXPECTED_ALL_WINDOWS11_FILES:
         dst = target_dir / name
         dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+        shutil.copyfile(REPO_ROOT / CONTRACTS_DIR_REL / name, dst)
     return target_dir
 
 
 def _clone_trail_to_tmp(tmp_path: Path) -> Path:
-    """Clona o índice de correspondência e os 10 artefatos fonte para tmp_path."""
-    rel_paths = [CROSSWALK_REL_PATH, *(Path(p) for p in EXPECTED_SOURCE_ARTIFACTS.values())]
-    for rel_path in rel_paths:
-        dst = tmp_path / rel_path
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(REPO_ROOT / rel_path, dst)
+    """Clona o índice de correspondência e todos os artefatos fonte para tmp_path."""
+    _clone_all_windows11_contracts_to_tmp(tmp_path)
     return tmp_path / CROSSWALK_REL_PATH
 
 
@@ -1473,12 +1396,8 @@ def _write_json(path: Path, data: dict[str, Any]) -> None:
 
 
 def test_windows11_cross_contract_parity_fail_closed() -> None:
-    """Teste consumidor principal: valida paridade integral entre todos os contratos Windows 11."""
+    """Teste consumidor principal: valida paridade global e índice externo em disco."""
     validate_windows11_cross_contract_parity(REPO_ROOT)
-
-
-def test_windows11_crosswalk_index_and_cross_contract_parity() -> None:
-    """Valida integralmente o índice externo e a paridade cruzada com todos os artefatos em disco."""
     index = validate_windows11_crosswalk_index(REPO_ROOT)
     assert index["index_id"] == EXPECTED_INDEX_ID
     assert index["deferred_scope_reconciliation"]["preserved_value"] == "RESOLVED_IN_PR560"
@@ -1487,8 +1406,11 @@ def test_windows11_crosswalk_index_and_cross_contract_parity() -> None:
         index["source_artifacts"]["host_guest_oracle_fixtures"]
         == "docs/contracts/fixtures/windows11-host-guest-oracle-fixtures-v0.3.json"
     )
-    assert index["verification_suites_index"]["total_specified_cases"] == 90
-    loop_xwalk = index["verification_suites_index"]["canonical_loop_test_id_crosswalk"]
+    suites_idx = index["verification_suites_index"]
+    assert suites_idx["total_specified_cases"] == 90
+    for suite in suites_idx["suites"]:
+        assert not (FORBIDDEN_DUPLICATE_SUITE_KEYS & set(suite.keys()))
+    loop_xwalk = suites_idx["canonical_loop_test_id_crosswalk"]
     assert loop_xwalk["bijection_total"] == 34
     assert len(loop_xwalk["win_vt_to_canonical_loop_test_id"]) == 34
     assert len(index["blocker_crosswalk"]) == 9
@@ -1777,7 +1699,7 @@ def test_fails_closed_when_e1_schema_unregistered_from_crosswalk(tmp_path: Path)
 def test_fails_closed_when_unregistered_windows11_file_added_under_contracts(
     tmp_path: Path,
 ) -> None:
-    """Arquivo *windows11* não registrado em qualquer subdiretório de docs/contracts/** falha."""
+    """Arquivo *windows11* não registrado em docs/contracts/** falha em ambas as camadas."""
     target_dir = _clone_all_windows11_contracts_to_tmp(tmp_path)
     rogue = target_dir / "fixtures" / "windows11-unregistered-draft.json"
     rogue.write_text('{"rogue": true}\n', encoding="utf-8")
@@ -1785,18 +1707,24 @@ def test_fails_closed_when_unregistered_windows11_file_added_under_contracts(
     with pytest.raises(ValueError, match="inventário recursivo de arquivos \\*windows11\\*"):
         validate_windows11_cross_contract_parity(tmp_path)
 
+    with pytest.raises(ValueError, match="não_registrados"):
+        validate_crosswalk_covers_all_windows11_artifacts_on_disk(tmp_path)
+
 
 def test_fails_closed_when_windows11_fixture_missing(tmp_path: Path) -> None:
-    """Ausência da fixture do oráculo em docs/contracts/fixtures/ deve falhar fechado."""
-    target_dir = _clone_all_windows11_contracts_to_tmp(tmp_path)
-    (target_dir / "fixtures" / "windows11-host-guest-oracle-fixtures-v0.3.json").unlink()
+    """Ausência da fixture do oráculo em docs/contracts/fixtures/ falha em ambas as camadas."""
+    _clone_all_windows11_contracts_to_tmp(tmp_path)
+    (tmp_path / EXPECTED_SOURCE_ARTIFACTS["host_guest_oracle_fixtures"]).unlink()
 
     with pytest.raises(ValueError, match="inventário recursivo de arquivos \\*windows11\\*"):
         validate_windows11_cross_contract_parity(tmp_path)
 
+    with pytest.raises(ValueError, match="artefato JSON ausente"):
+        validate_windows11_crosswalk_index(tmp_path)
+
 
 def test_fails_closed_when_canonical_loop_test_id_crosswalk_drifts(tmp_path: Path) -> None:
-    """Deriva no mapeamento WIN-VT -> WIN-T/WSL-T/GOV-T no crosswalk deve falhar fechado."""
+    """Deriva no mapeamento canônico WIN-VT -> WIN-T/WSL-T/GOV-T deve falhar fechado."""
     target = _clone_trail_to_tmp(tmp_path)
     _, data = _load_strict_json(target)
     loop_map = data["verification_suites_index"]["canonical_loop_test_id_crosswalk"][
@@ -1825,35 +1753,19 @@ def test_fails_closed_when_canonical_loop_series_count_drifts(tmp_path: Path) ->
         validate_windows11_crosswalk_index(tmp_path)
 
 
-def test_fails_closed_when_host_guest_oracle_fixtures_missing(tmp_path: Path) -> None:
-    """Remoção da fixture referenciada em source_artifacts.host_guest_oracle_fixtures falha."""
-    _clone_trail_to_tmp(tmp_path)
-    (tmp_path / EXPECTED_SOURCE_ARTIFACTS["host_guest_oracle_fixtures"]).unlink()
-
-    with pytest.raises(ValueError, match="artefato JSON ausente"):
-        validate_windows11_crosswalk_index(tmp_path)
-
-
-def test_fails_closed_when_unregistered_windows11_artifact_exists_on_disk(tmp_path: Path) -> None:
-    """Qualquer arquivo `*windows11*` em `docs/contracts/**` fora de `source_artifacts` deve falhar."""
-    _clone_trail_to_tmp(tmp_path)
-    orphan = tmp_path / "docs/contracts/fixtures/windows11-unregistered-orphan-v0.1.json"
-    orphan.parent.mkdir(parents=True, exist_ok=True)
-    orphan.write_text('{"orphan": true}\n', encoding="utf-8")
-
-    with pytest.raises(ValueError, match="não_registrados"):
-        validate_crosswalk_covers_all_windows11_artifacts_on_disk(tmp_path)
-
-
-def test_fails_closed_when_win_vt_canonical_crosswalk_drifts(tmp_path: Path) -> None:
-    """Qualquer deriva no mapeamento WIN-VT-001..WIN-VT-034 <-> WIN-T/WSL-T/GOV-T deve falhar."""
+@pytest.mark.parametrize("duplicate_key", sorted(FORBIDDEN_DUPLICATE_SUITE_KEYS))
+def test_fails_closed_when_duplicate_crosswalk_reappears_in_suites(
+    tmp_path: Path,
+    duplicate_key: str,
+) -> None:
+    """Reaparecimento de crosswalk/partição duplicados dentro de suites[] deve falhar fechado."""
     target = _clone_trail_to_tmp(tmp_path)
     _, data = _load_strict_json(target)
     for suite in data["verification_suites_index"]["suites"]:
         if suite["suite_id"] == "WIN-VT":
-            suite["canonical_loop_test_id_crosswalk"]["WIN-VT-001"] = "GOV-T008"
+            suite[duplicate_key] = {"WIN-VT-001": "WIN-T001"}
             break
     _write_json(target, data)
 
-    with pytest.raises(ValueError, match="canonical_loop_test_id_crosswalk"):
+    with pytest.raises(ValueError, match="mapeamento duplicado proibido"):
         validate_windows11_crosswalk_index(tmp_path)

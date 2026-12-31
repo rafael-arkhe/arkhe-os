@@ -41,7 +41,13 @@ ALLOWED_KDOC_STATUSES: frozenset[str] = frozenset(
 
 EXPECTED_KDOC_STATUSES: dict[str, str] = {
     "KDOC-09": "SPECIFIED_DRAFT",
-    **{f"KDOC-{i:02d}": "PRE_IMPLEMENTATION_PENDING" for i in range(10, 17)},
+    "KDOC-10": "SPECIFIED_DRAFT",
+    **{f"KDOC-{i:02d}": "PRE_IMPLEMENTATION_PENDING" for i in range(11, 17)},
+}
+
+SPECIFIED_KDOC_REL_PATHS: dict[str, Path] = {
+    "KDOC-09": Path("docs/contracts/ARKHE-OS-KERNEL-LSM-HOOK-INTERFACE-v0.1.md"),
+    "KDOC-10": Path("docs/contracts/ARKHE-OS-KERNEL-CAPABILITY-IDENTITY-BRIDGE-v0.1.md"),
 }
 
 KDOC_09_REQUIRED_TOKENS: tuple[str, ...] = (
@@ -54,6 +60,26 @@ KDOC_09_REQUIRED_TOKENS: tuple[str, ...] = (
     "MAC-NA-08",
     "AOS-AUTH-001",
 )
+
+KDOC_REQUIRED_DOMAIN_TOKENS: dict[str, tuple[str, ...]] = {
+    "KDOC-09": (
+        "security/",
+        "ARKHE-MOD-02",
+        "ARKHE-MOD-05",
+        "Landlock",
+        "seccomp",
+        "fail-closed",
+    ),
+    "KDOC-10": (
+        "CAP_*",
+        "AOS-AUTH-001",
+        "AOS-PROC-001",
+        "ProcessStartIdentity",
+        "lineage_id",
+        "ARKHE-MOD-03",
+        "ARKHE-MOD-04",
+    ),
+}
 
 REQUIRED_LOCKS: dict[str, str] = {
     "IMPLEMENTATION": "NOT_AUTHORIZED",
@@ -103,6 +129,16 @@ def _extract_unified_tree_kdoc_track(content: str) -> dict[str, str]:
     """Extrai o mapeamento KDOC-09..16 -> artefato canônico da árvore unificada."""
     matches = re.findall(
         r"^\|\s*`(KDOC-(?:09|1[0-6]))`\s*\|\s*[^|]+\|\s*`([^`]+)`\s*\|",
+        content,
+        flags=re.MULTILINE,
+    )
+    return dict(matches)
+
+
+def _extract_unified_tree_kdoc_statuses(content: str) -> dict[str, str]:
+    """Extrai o status normativo de KDOC-09..16 na tabela da árvore unificada."""
+    matches = re.findall(
+        r"^\|\s*`(KDOC-(?:09|1[0-6]))`\s*\|[^\n]*\(`([A-Z_]+)`\)\s*\|",
         content,
         flags=re.MULTILINE,
     )
@@ -159,6 +195,8 @@ def _validate_specified_draft_kdoc_artifact(
 
     if kdoc_id == "KDOC-09":
         required_tokens.extend(KDOC_09_REQUIRED_TOKENS)
+
+    required_tokens.extend(KDOC_REQUIRED_DOMAIN_TOKENS.get(kdoc_id, ()))
 
     for token in required_tokens:
         if token not in content:
@@ -335,6 +373,7 @@ def validate_kernel_open_decisions_register(repo_root: Path) -> None:
         kdoc_track = []
 
     ut_kdocs = _extract_unified_tree_kdoc_track(unified_tree_text)
+    ut_kdoc_statuses = _extract_unified_tree_kdoc_statuses(unified_tree_text)
     seen_kdocs: list[str] = []
     for item in kdoc_track:
         if not isinstance(item, dict):
@@ -350,6 +389,12 @@ def validate_kernel_open_decisions_register(repo_root: Path) -> None:
         elif expected_kdoc_status is not None and kdoc_status != expected_kdoc_status:
             errors.append(
                 f"{kdoc_id} deve estar em status {expected_kdoc_status}, obtido {kdoc_status!r}"
+            )
+        ut_status = ut_kdoc_statuses.get(str(kdoc_id))
+        if expected_kdoc_status is not None and ut_status != expected_kdoc_status:
+            errors.append(
+                f"paridade de status quebrada em {UNIFIED_TREE_REL_PATH.as_posix()} para {kdoc_id}: "
+                f"esperado {expected_kdoc_status!r}, obtido {ut_status!r}"
             )
         expected_artifact = ut_kdocs.get(str(kdoc_id))
         if expected_artifact is None or item.get("canonical_artifact") != expected_artifact:
@@ -486,6 +531,19 @@ def test_kernel_open_decisions_fails_closed_when_dot_config_exists(tmp_path: Pat
         validate_kernel_open_decisions_register(tmp_path)
 
 
+@pytest.mark.parametrize("kdoc_id", ["KDOC-09", "KDOC-10"])
+def test_kernel_open_decisions_fails_closed_when_kdoc_file_removed(
+    tmp_path: Path,
+    kdoc_id: str,
+) -> None:
+    """Remoção de KDOC-09 ou KDOC-10 deve falhar imediatamente em modo fail-closed."""
+    _clone_bundle_to_tmp(tmp_path)
+    (tmp_path / SPECIFIED_KDOC_REL_PATHS[kdoc_id]).unlink()
+
+    with pytest.raises(ValueError, match=f"artefato obrigatório ausente para {kdoc_id}"):
+        validate_kernel_open_decisions_register(tmp_path)
+
+
 def test_kernel_open_decisions_fails_closed_when_specified_draft_artifact_removed(
     tmp_path: Path,
 ) -> None:
@@ -501,12 +559,12 @@ def test_kernel_open_decisions_fails_closed_when_specified_draft_artifact_remove
 def test_kernel_open_decisions_fails_closed_when_pending_kdoc_promoted_without_artifact(
     tmp_path: Path,
 ) -> None:
-    """Promover KDOC-10..16 para SPECIFIED_DRAFT sem artefato correspondente deve falhar fechado."""
+    """Promover KDOC-11..16 para SPECIFIED_DRAFT sem artefato correspondente deve falhar fechado."""
     reg_copy = _clone_bundle_to_tmp(tmp_path)
     data = json.loads(reg_copy.read_text(encoding="utf-8"))
-    data["kdoc_track"][1]["status"] = "SPECIFIED_DRAFT"
-    data["kdoc_track"][1]["artifact_path"] = (
-        "docs/contracts/ARKHE-OS-KERNEL-CAPABILITY-IDENTITY-BRIDGE-v0.1.md"
+    data["kdoc_track"][2]["status"] = "SPECIFIED_DRAFT"
+    data["kdoc_track"][2]["artifact_path"] = (
+        "docs/contracts/ARKHE-OS-KERNEL-CONTAINMENT-KILLSWITCH-SPEC-v0.1.md"
     )
     reg_copy.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
@@ -550,4 +608,83 @@ def test_kernel_open_decisions_fails_closed_when_kdoc_artifact_tampered(
     kdoc_09_path.write_text(original.replace(target, replacement), encoding="utf-8")
 
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_kernel_open_decisions_register(tmp_path)
+
+
+@pytest.mark.parametrize("kdoc_id", ["KDOC-09", "KDOC-10"])
+@pytest.mark.parametrize(
+    "lock_token",
+    [
+        "IMPLEMENTATION = NOT_AUTHORIZED",
+        "PRODUCTION_CONFIG = NOT_GENERATED",
+        "FREEZE = NOT_AUTHORIZED",
+    ],
+)
+def test_kernel_open_decisions_fails_closed_when_kdoc_lock_tampered(
+    tmp_path: Path,
+    kdoc_id: str,
+    lock_token: str,
+) -> None:
+    """Remoção ou adulteração de trava obrigatória em KDOC-09 ou KDOC-10 deve falhar fechado."""
+    _clone_bundle_to_tmp(tmp_path)
+    doc_path = tmp_path / SPECIFIED_KDOC_REL_PATHS[kdoc_id]
+    doc_path.write_text(
+        doc_path.read_text(encoding="utf-8").replace(lock_token, "TAMPERED_LOCK"),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="cláusula ou identificador obrigatório ausente"):
+        validate_kernel_open_decisions_register(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("kdoc_id", "anchor"),
+    [
+        ("KDOC-09", "D03"),
+        ("KDOC-09", "ADR-KSB-005"),
+        ("KDOC-09", "AK-PD-08"),
+        ("KDOC-09", "arkhe/lsm/"),
+        ("KDOC-10", "D08"),
+        ("KDOC-10", "ADR-KSB-012"),
+        ("KDOC-10", "AK-PD-11"),
+        ("KDOC-10", "AOS-AUTH-001"),
+    ],
+)
+def test_kernel_open_decisions_fails_closed_when_kdoc_decision_anchor_removed(
+    tmp_path: Path,
+    kdoc_id: str,
+    anchor: str,
+) -> None:
+    """Remoção de âncora de decisão ou módulo em KDOC-09/KDOC-10 deve falhar fechado."""
+    _clone_bundle_to_tmp(tmp_path)
+    doc_path = tmp_path / SPECIFIED_KDOC_REL_PATHS[kdoc_id]
+    doc_path.write_text(
+        doc_path.read_text(encoding="utf-8").replace(anchor, "REMOVED_ANCHOR"),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="cláusula ou identificador obrigatório ausente"):
+        validate_kernel_open_decisions_register(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("kdoc_index", "bad_status"),
+    [
+        (0, "PRE_IMPLEMENTATION_PENDING"),
+        (1, "PRE_IMPLEMENTATION_PENDING"),
+        (2, "SPECIFIED_DRAFT"),
+    ],
+)
+def test_kernel_open_decisions_fails_closed_when_kdoc_status_mismatched(
+    tmp_path: Path,
+    kdoc_index: int,
+    bad_status: str,
+) -> None:
+    """Divergência de status em kdoc_track (regressão ou promoção prematura) deve falhar fechado."""
+    reg_copy = _clone_bundle_to_tmp(tmp_path)
+    data = json.loads(reg_copy.read_text(encoding="utf-8"))
+    data["kdoc_track"][kdoc_index]["status"] = bad_status
+    reg_copy.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="deve estar em status"):
         validate_kernel_open_decisions_register(tmp_path)

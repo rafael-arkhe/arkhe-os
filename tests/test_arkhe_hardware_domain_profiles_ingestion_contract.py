@@ -53,6 +53,13 @@ BLOCKED_LITERATURE_CLASSES: tuple[str, ...] = (
     "CRYOGENIC_CRYSTAL_36K",
     "ACADEMIC_SEMG_PROTOTYPE",
     "SIMULATOR_DSE_AIG",
+    "UNILATERAL_SNR_OR_INSUFFICIENT_INFO_SUPPORT",
+    "INDICATIVE_EV_SECOND_LIFE_OR_WEEE_TRIAGE",
+    "SURFACE_SOIL_SPECTROMETRY_IOT_DRIFT",
+    "UNENCAPSULATED_MXENE_BENCH_DRIFT",
+    "SATURATED_8BIT_OPEN_RESERVOIR_ELECTROKINETIC_BENCH",
+    "IDEAL_RAYTRACING_OR_ISC_ONLY_PV_PROTOTYPE",
+    "SYNTHETIC_PNL_FASTICA_WITHOUT_LEO_HIL",
 )
 H4_PLUS_STATES: tuple[str, ...] = (
     "H4_INDEPENDENT_METROLOGY",
@@ -714,6 +721,13 @@ def test_valid_records_across_domains_transitions_and_h4_plus_custody() -> None:
         ("CRYOGENIC_CRYSTAL_36K", "H3_LAB_PROTOTYPE"),
         ("ACADEMIC_SEMG_PROTOTYPE", "H3_LAB_PROTOTYPE"),
         ("SIMULATOR_DSE_AIG", "H2_COMPUTATIONAL_SIMULATION"),
+        ("UNILATERAL_SNR_OR_INSUFFICIENT_INFO_SUPPORT", "H3_LAB_PROTOTYPE"),
+        ("INDICATIVE_EV_SECOND_LIFE_OR_WEEE_TRIAGE", "H3_LAB_PROTOTYPE"),
+        ("SURFACE_SOIL_SPECTROMETRY_IOT_DRIFT", "H3_LAB_PROTOTYPE"),
+        ("UNENCAPSULATED_MXENE_BENCH_DRIFT", "H3_LAB_PROTOTYPE"),
+        ("SATURATED_8BIT_OPEN_RESERVOIR_ELECTROKINETIC_BENCH", "H3_LAB_PROTOTYPE"),
+        ("IDEAL_RAYTRACING_OR_ISC_ONLY_PV_PROTOTYPE", "H3_LAB_PROTOTYPE"),
+        ("SYNTHETIC_PNL_FASTICA_WITHOUT_LEO_HIL", "H2_COMPUTATIONAL_SIMULATION"),
     ]
     for classification, target_state in literature_allowed:
         rec = _base_record(
@@ -763,8 +777,12 @@ def test_domain_profiles_ingestion_transitions_and_literature_locks_fail_closed(
                 f"{blocked_class} com target {h4_plus_state} deveria ser rejeitado fail-closed!"
             )
 
-    # Scopus e simulador DSE/AIG tampouco podem promover para H3_LAB_PROTOTYPE.
-    for non_physical_class in ("SCOPUS_SYSTEMATIC_REVIEW", "SIMULATOR_DSE_AIG"):
+    # Scopus, simulador DSE/AIG e simulação sintética PNL/FastICA tampouco podem promover para H3_LAB_PROTOTYPE.
+    for non_physical_class in (
+        "SCOPUS_SYSTEMATIC_REVIEW",
+        "SIMULATOR_DSE_AIG",
+        "SYNTHETIC_PNL_FASTICA_WITHOUT_LEO_HIL",
+    ):
         bad_h3 = _base_record(
             target_maturity_state="H3_LAB_PROTOTYPE",
             evidence_classification=non_physical_class,

@@ -1809,7 +1809,7 @@ fn build_arkheipc_frame(payload: &[u8]) -> Vec<u8> {
 
 fn build_nested_cbor_array(depth: usize) -> Vec<u8> {
     let mut out = Vec::with_capacity(depth + 1);
-    out.extend(std::iter::repeat_n(0x81, depth));
+    out.resize(depth, 0x81);
     out.push(0x00);
     out
 }

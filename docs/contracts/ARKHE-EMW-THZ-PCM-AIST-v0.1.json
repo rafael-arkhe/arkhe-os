@@ -73,6 +73,13 @@
       "reference_doi": "10.1016/j.optlastec.2026.117560",
       "paper_evidence_tier": "SIMULATION_ONLY_FULL_WAVE",
       "paper_authority_eligible": false,
+      "pcm_stoichiometry": "Ag5In5Sb60Te30",
+      "dielectric_spacers": [
+        "MgF2",
+        "CaF2",
+        "SrF2",
+        "BaF2"
+      ],
       "mmpa_absorber": {
         "device_class": "MMPA_ABSORBER",
         "topology": "SSRR + dual C-type SSRR",

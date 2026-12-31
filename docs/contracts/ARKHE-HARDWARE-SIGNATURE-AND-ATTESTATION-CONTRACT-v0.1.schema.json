@@ -1,0 +1,551 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-SIGNATURE-AND-ATTESTATION-CONTRACT-v0.1.schema.json",
+  "title": "ARKHE-HARDWARE-SIGNATURE-AND-ATTESTATION-CONTRACT-v0.1 — Assinatura Criptográfica, Atestação de Hardware e Controles de Custódia Além da Assinatura",
+  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12) para assinatura criptográfica, atestação de instrumento/hardware e controles de custódia além da assinatura no programa de P&D de hardware (H01–H05). Impõe que assinatura isolada nunca é suficiente (signature_alone_sufficient: false), exige separação ortogonal entre integridade e confiança via composição estritamente somente leitura com AOS-PROVENANCE-001.schema.json (v0.4), custódia de chaves em hardware (HSM/TPM/RoT), lacre físico evidenciador de violação, testemunha de controle dual disjunta, âncora temporal externa, controles anti-cherry-picking e travas imutáveis de Fase 0.",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-HARDWARE-SIGNATURE-AND-ATTESTATION-CONTRACT-v0.1",
+    "version": "0.1.0",
+    "domain": "hardware-signature-and-attestation",
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "phase_0_locks": {
+      "IMPLEMENTATION": "NOT_AUTHORIZED",
+      "PHYSICAL_TESTS": "NOT_AUTHORIZED",
+      "FREEZE": "NOT_AUTHORIZED",
+      "authority_eligible": false
+    },
+    "invariants": [
+      "HSAC-I01-SIGNATURE-ALONE-NOT-SUFFICIENT",
+      "HSAC-I02-INTEGRITY-DOES-NOT-IMPLY-TRUST-OR-TRUTH",
+      "HSAC-I03-CANONICAL-SERIALIZATION-AND-PINNED-CRYPTO-PROFILES",
+      "HSAC-I04-HARDWARE-BACKED-KEY-CUSTODY-AND-REVOCATION-CHECK",
+      "HSAC-I05-PHYSICAL-SAMPLE-SEAL-AND-CONTINUOUS-HANDOFF-LOG",
+      "HSAC-I06-DUAL-CONTROL-WITNESS-DISJOINT-FROM-SIGNER",
+      "HSAC-I07-EXTERNAL-TIME-ANCHOR-AND-MONOTONIC-APPEND-ONLY",
+      "HSAC-I08-CHERRY-PICKING-PREVENTION-FULL-RAW-ARCHIVE",
+      "HSAC-I09-READONLY-AOS-PROVENANCE-001-COMPOSITION",
+      "HSAC-I10-PHASE-0-LOCKS-IMMUTABLE"
+    ],
+    "cross_field_invariants": [
+      "signature_envelope.signer_entity_id != custody_controls_beyond_signature.dual_control_witness_entity_id",
+      "signature_envelope.signer_entity_id != hardware_attestation.attestation_verifier_entity_id",
+      "provenance_composition.effect_hash_chain_record.executor_identity_ref != provenance_composition.effect_hash_chain_record.independent_verifier_identity_ref"
+    ],
+    "format_policy": {
+      "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+      "draft_2020_12_annotation_trap_mitigated": true
+    },
+    "immutable_contract_refs": {
+      "provenance": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+      "hw": "https://arkhe.computer/schemas/aos/v1/AOS-HW-001.schema.json",
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "attestation_record_id",
+    "domain_id",
+    "IMPLEMENTATION",
+    "PHYSICAL_TESTS",
+    "FREEZE",
+    "authority_eligible",
+    "self_verification_allowed",
+    "signature_alone_sufficient",
+    "integrity_implies_trust",
+    "signature_valid_implies_physical_truth",
+    "signature_envelope",
+    "hardware_attestation",
+    "custody_controls_beyond_signature",
+    "provenance_composition",
+    "recorded_at_utc",
+    "immutable_contract_refs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "arkhe.hardware.signature_and_attestation.v0.1",
+      "description": "Versão fechada do contrato de assinatura, atestação e custódia além da assinatura."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-HARDWARE-SIGNATURE-AND-ATTESTATION-CONTRACT-v0.1",
+      "description": "Identificador normativo imutável deste contrato."
+    },
+    "attestation_record_id": {
+      "$ref": "#/$defs/Identifier",
+      "description": "Identificador único do registro de assinatura, atestação e custódia."
+    },
+    "domain_id": {
+      "$ref": "#/$defs/HardwareRdDomainId",
+      "description": "Domínio científico-tecnológico fechado (H01–H05)."
+    },
+    "IMPLEMENTATION": {
+      "type": "string",
+      "const": "NOT_AUTHORIZED",
+      "description": "Trava de Fase 0 (HSAC-I10): implementação permanece NOT_AUTHORIZED."
+    },
+    "PHYSICAL_TESTS": {
+      "type": "string",
+      "const": "NOT_AUTHORIZED",
+      "description": "Trava de Fase 0 (HSAC-I10): ensaios físicos permanecem NOT_AUTHORIZED."
+    },
+    "FREEZE": {
+      "type": "string",
+      "const": "NOT_AUTHORIZED",
+      "description": "Trava de Fase 0 (HSAC-I10): congelamento permanece NOT_AUTHORIZED."
+    },
+    "authority_eligible": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante normativo: registros de assinatura/atestação nunca concedem autoridade executiva."
+    },
+    "self_verification_allowed": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante fail-closed: autoverificação é estritamente proibida."
+    },
+    "signature_alone_sufficient": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante HSAC-I01: assinatura criptográfica válida isolada nunca substitui controles físicos e lógicos de custódia."
+    },
+    "integrity_implies_trust": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante HSAC-I02: integridade criptográfica é ortogonal à confiança institucional/metrológica."
+    },
+    "signature_valid_implies_physical_truth": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante HSAC-I02: assinatura válida comprova integridade de bytes, nunca veracidade física ou calibração."
+    },
+    "signature_envelope": {
+      "$ref": "#/$defs/SignatureEnvelope",
+      "description": "Envelope criptográfico determinístico com custódia de chave em hardware e checagem de revogação."
+    },
+    "hardware_attestation": {
+      "$ref": "#/$defs/HardwareAttestation",
+      "description": "Atestação de instrumento/hardware verificada por entidade acreditada disjunta."
+    },
+    "custody_controls_beyond_signature": {
+      "$ref": "#/$defs/CustodyControlsBeyondSignature",
+      "description": "Controles normativos de custódia além da assinatura criptográfica."
+    },
+    "provenance_composition": {
+      "$ref": "#/$defs/ProvenanceComposition",
+      "description": "Composição estritamente somente leitura com AOS-PROVENANCE-001.schema.json (v0.1 e v0.4)."
+    },
+    "recorded_at_utc": {
+      "$ref": "#/$defs/UtcTimestamp",
+      "description": "Instante UTC em formato RFC 3339 estrito."
+    },
+    "immutable_contract_refs": {
+      "$ref": "#/$defs/ImmutableContractRefs",
+      "description": "Referências imutáveis somente leitura aos contratos canônicos do Arkhe-OS."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "custody_controls_beyond_signature": {
+            "properties": {
+              "seal_integrity_status": {
+                "enum": [
+                  "BROKEN",
+                  "UNVERIFIED"
+                ]
+              }
+            },
+            "required": [
+              "seal_integrity_status"
+            ]
+          }
+        },
+        "required": [
+          "custody_controls_beyond_signature"
+        ]
+      },
+      "then": {
+        "properties": {
+          "custody_controls_beyond_signature": {
+            "properties": {
+              "custody_chain_continuous": {
+                "const": false
+              },
+              "custody_verdict": {
+                "enum": [
+                  "QUARANTINED",
+                  "REJECTED_FAIL_CLOSED"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "custody_controls_beyond_signature": {
+            "properties": {
+              "custody_verdict": {
+                "const": "CUSTODY_VERIFIED_IN_SCOPE"
+              }
+            },
+            "required": [
+              "custody_verdict"
+            ]
+          }
+        },
+        "required": [
+          "custody_controls_beyond_signature"
+        ]
+      },
+      "then": {
+        "properties": {
+          "custody_controls_beyond_signature": {
+            "properties": {
+              "seal_integrity_status": {
+                "const": "INTACT"
+              },
+              "custody_chain_continuous": {
+                "const": true
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "Identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:/-]+$"
+    },
+    "NonAacaEntityId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:/-]+$",
+      "not": {
+        "pattern": "(^|[^A-Za-z0-9])[Aa][Aa][Cc][Aa]($|[^A-Za-z0-9])"
+      }
+    },
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": ".*\\S.*"
+    },
+    "UtcTimestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$"
+    },
+    "PrefixedDigest": {
+      "type": "string",
+      "pattern": "^(sha256|blake3):[0-9a-f]{64}$"
+    },
+    "HardwareRdDomainId": {
+      "type": "string",
+      "enum": [
+        "H01",
+        "H02",
+        "H03",
+        "H04",
+        "H05"
+      ]
+    },
+    "SignatureEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "signature_profile",
+        "canonicalization_profile",
+        "key_custody_level",
+        "key_id",
+        "signer_entity_id",
+        "payload_digest",
+        "external_aad",
+        "signature_hex",
+        "signed_at_utc",
+        "revocation_checked",
+        "exportable_private_key_allowed"
+      ],
+      "properties": {
+        "signature_profile": {
+          "type": "string",
+          "enum": [
+            "COSE_SIGN1_ED25519_PURE",
+            "ML_DSA_65_FIPS_204",
+            "HYBRID_ED25519_ML_DSA_65"
+          ]
+        },
+        "canonicalization_profile": {
+          "type": "string",
+          "enum": [
+            "AOS-CBOR-C14N-1",
+            "AOS-JSON-C14N-1"
+          ]
+        },
+        "key_custody_level": {
+          "type": "string",
+          "enum": [
+            "HSM_FIPS_140_3",
+            "TPM_2_0_DISCRETE",
+            "ACCREDITED_LAB_HSM_RO_T"
+          ]
+        },
+        "key_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "signer_entity_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "payload_digest": {
+          "$ref": "#/$defs/PrefixedDigest"
+        },
+        "external_aad": {
+          "type": "string",
+          "const": "ARKHE-HARDWARE-SIGNATURE-AND-ATTESTATION-v0.1"
+        },
+        "signature_hex": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{128,8192}$",
+          "description": "Assinatura criptográfica codificada em hexadecimal minúsculo (Ed25519 64B ou ML-DSA-65/híbrida)."
+        },
+        "signed_at_utc": {
+          "$ref": "#/$defs/UtcTimestamp"
+        },
+        "revocation_checked": {
+          "type": "boolean",
+          "const": true
+        },
+        "exportable_private_key_allowed": {
+          "type": "boolean",
+          "const": false
+        }
+      }
+    },
+    "HardwareAttestation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "attestation_type",
+        "instrument_identity_id",
+        "firmware_digest",
+        "attestation_evidence_digest",
+        "attestation_verifier_entity_id",
+        "disjoint_verifier_rule"
+      ],
+      "properties": {
+        "attestation_type": {
+          "type": "string",
+          "enum": [
+            "TPM_2_0_QUOTE",
+            "DICE_HARDWARE_ATTESTATION",
+            "ACCREDITED_LAB_INSTRUMENT_CERTIFICATE",
+            "PHASE_0_SPEC_DECLARATION_ONLY"
+          ]
+        },
+        "instrument_identity_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "firmware_digest": {
+          "$ref": "#/$defs/PrefixedDigest"
+        },
+        "attestation_evidence_digest": {
+          "$ref": "#/$defs/PrefixedDigest"
+        },
+        "attestation_verifier_entity_id": {
+          "$ref": "#/$defs/NonAacaEntityId"
+        },
+        "disjoint_verifier_rule": {
+          "type": "string",
+          "const": "signer_entity_id != attestation_verifier_entity_id"
+        }
+      }
+    },
+    "CustodyControlsBeyondSignature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sample_id",
+        "physical_sample_seal_id",
+        "seal_integrity_status",
+        "custody_handoff_log_digest",
+        "custody_chain_continuous",
+        "dual_control_witness_entity_id",
+        "raw_capture_immutability_enforced",
+        "append_only_sequence_monotonic",
+        "external_time_anchor_type",
+        "external_time_anchor_digest",
+        "cherry_picking_prevention_controls",
+        "custody_verdict"
+      ],
+      "properties": {
+        "sample_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "physical_sample_seal_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "seal_integrity_status": {
+          "type": "string",
+          "enum": [
+            "INTACT",
+            "BROKEN",
+            "UNVERIFIED"
+          ]
+        },
+        "custody_handoff_log_digest": {
+          "$ref": "#/$defs/PrefixedDigest"
+        },
+        "custody_chain_continuous": {
+          "type": "boolean"
+        },
+        "dual_control_witness_entity_id": {
+          "$ref": "#/$defs/NonAacaEntityId",
+          "description": "Testemunha humana/institucional de controle dual, obrigatoriamente disjunta de signer_entity_id."
+        },
+        "raw_capture_immutability_enforced": {
+          "type": "boolean",
+          "const": true
+        },
+        "append_only_sequence_monotonic": {
+          "type": "boolean",
+          "const": true
+        },
+        "external_time_anchor_type": {
+          "type": "string",
+          "enum": [
+            "RFC3161_TSA",
+            "EXTERNAL_CHECKPOINT_LOG",
+            "AOS_PROVENANCE_ANCHOR"
+          ]
+        },
+        "external_time_anchor_digest": {
+          "$ref": "#/$defs/PrefixedDigest"
+        },
+        "cherry_picking_prevention_controls": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "FULL_RAW_CAPTURE_ARCHIVED",
+              "MONOTONIC_RUN_COUNTER",
+              "FAILED_RUNS_PRESERVED",
+              "PRE_REGISTERED_PROTOCOL_DIGEST"
+            ]
+          },
+          "contains": {
+            "const": "FULL_RAW_CAPTURE_ARCHIVED"
+          }
+        },
+        "custody_verdict": {
+          "type": "string",
+          "enum": [
+            "CUSTODY_VERIFIED_IN_SCOPE",
+            "QUARANTINED",
+            "REJECTED_FAIL_CLOSED"
+          ]
+        }
+      }
+    },
+    "ProvenanceComposition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "effect_hash_chain_record",
+        "integrity_trust_assessment"
+      ],
+      "properties": {
+        "effect_hash_chain_record": {
+          "allOf": [
+            {
+              "$ref": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
+            },
+            {
+              "required": [
+                "schema_version",
+                "hash_chain_profile"
+              ],
+              "properties": {
+                "schema_version": {
+                  "const": "aos.ucf.provenance.v0.1"
+                },
+                "hash_chain_profile": {
+                  "const": "AOS-EFFECT-HASH-1"
+                }
+              }
+            }
+          ]
+        },
+        "integrity_trust_assessment": {
+          "allOf": [
+            {
+              "$ref": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
+            },
+            {
+              "required": [
+                "schema_version",
+                "integrity",
+                "trust",
+                "scope_of_assertion"
+              ],
+              "properties": {
+                "schema_version": {
+                  "const": "aos.ucf.provenance.v0.4"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "ImmutableContractRefs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provenance_contract_id",
+        "hw_contract_id",
+        "auth_contract_id",
+        "effect_contract_id",
+        "recovery_contract_id"
+      ],
+      "properties": {
+        "provenance_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
+        },
+        "hw_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-HW-001.schema.json"
+        },
+        "auth_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+        },
+        "effect_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+        },
+        "recovery_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        }
+      }
+    }
+  }
+}

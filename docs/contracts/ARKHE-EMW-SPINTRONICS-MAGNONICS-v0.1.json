@@ -1,0 +1,771 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/emw/v1/ARKHE-EMW-SPINTRONICS-MAGNONICS-v0.1.json",
+  "title": "ARKHE-EMW-SPINTRONICS-MAGNONICS-v0.1 — Contrato Normativo VVUQ para Dinâmica de Spin/Nutação em Nanomagnetos e Ondas de Spin SAF/SFM",
+  "description": "Contrato fechado em JSON Schema Draft 2020-12 para governança VVUQ fail-closed das Frentes 3 e 4 em spintrônica e magnônica: (Frente 3) precessão e nutação em nanomagnetos isolados (prolato, oblato, cilindro) e dímeros dipolares FeV conforme Bastardis & Kachkachi (arXiv:2612.45213v1, 2026); e (Frente 4) ondas de spin em nanofitas magnéticas sintéticas CoFeB (SAF/SFM) conforme Memarzadeh et al. (arXiv:2612.45516v1, 2026). Alinhado à fronteira epistêmica de arkhe-chain/python/reality_compiler/ir_contracts.py (DataOrigin.simulation/theoretical != DataOrigin.experiment, FORBIDDEN_PROMOTION_SOURCES, SYNTHETIC_ORIGINS e RealityIR.Physical).",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-EMW-SPINTRONICS-MAGNONICS-v0.1",
+    "version": "0.1.0",
+    "domain": "emw_spintronics_magnonics_vvuq",
+    "epistemic_status": "SPECIFIED",
+    "reality_extension": "RealityIR.Physical",
+    "ir_contracts_alignment": {
+      "canonical_source": "rafael-arkhe/arkhe-chain/python/reality_compiler/ir_contracts.py",
+      "reality_extension": "RealityIR.Physical",
+      "origin_to_data_origin": {
+        "MSP_ANALYTICAL": "theoretical",
+        "EOSP_ANALYTICAL": "theoretical",
+        "LLG_INERTIAL_SIMULATION": "simulation",
+        "FEM_2D_KZ0": "simulation",
+        "MUMAX_PLUS_3D": "simulation",
+        "FMR_EXPERIMENTAL": "experiment",
+        "BLS_EXPERIMENTAL": "experiment"
+      },
+      "non_authority_origins": [
+        "MSP_ANALYTICAL",
+        "EOSP_ANALYTICAL",
+        "LLG_INERTIAL_SIMULATION",
+        "FEM_2D_KZ0",
+        "MUMAX_PLUS_3D"
+      ],
+      "experimental_origins": [
+        "FMR_EXPERIMENTAL",
+        "BLS_EXPERIMENTAL"
+      ],
+      "forbidden_promotion_sources": [
+        "UNKNOWN",
+        "HYPOTHESIS",
+        "INFERENCE",
+        "PREDICTION",
+        "MODEL",
+        "ASSUMPTION"
+      ],
+      "synthetic_origins": [
+        "simulation",
+        "synthetic"
+      ],
+      "forbidden_solver_instrument_tokens_for_experiment": [
+        "msp",
+        "eosp",
+        "llg",
+        "fem",
+        "fem2d",
+        "fem_2d",
+        "comsol",
+        "mumax",
+        "mumax+",
+        "mumax3",
+        "oommf",
+        "simulation",
+        "simulated",
+        "analytical",
+        "point_dipole"
+      ]
+    },
+    "vvuq_invariants": [
+      "EMW-SPIN-I01: Origens teóricas/numéricas (MSP_ANALYTICAL, EOSP_ANALYTICAL, LLG_INERTIAL_SIMULATION, FEM_2D_KZ0, MUMAX_PLUS_3D) mapeiam para DataOrigin.theoretical/simulation, exigem authority_eligible=false e nunca podem ser promovidas a FMR_EXPERIMENTAL ou BLS_EXPERIMENTAL sem replicação física independente.",
+      "EMW-SPIN-I02: Origens experimentais (FMR_EXPERIMENTAL, BLS_EXPERIMENTAL) exigem DataOrigin.experiment, provenance_tier=EXPERIMENTAL_VERIFIED_CANDIDATE, sample_fabrication_id e instrument_calibration_ref não-vazios (não-placeholders), calibração física rastreável e bancada instrumental física sem tokens de solver.",
+      "EMW-SPIN-I03: Frente 3 (Bastardis & Kachkachi, arXiv:2612.45213v1) exige declaração explícita do amortecimento de Gilbert alpha >= 0 (com alpha == 0 bloqueando qualquer extrapolação experimental ou authority_eligible=true) e calibração empírica explícita de epsilon/delta contra MSP para reivindicações experimentais.",
+      "EMW-SPIN-I04: Frente 3 rejeita em modo fail-closed a aproximação de dipolo pontual (point_dipole_approximation_used=true ou Phi -> 1 em |Phi - 1| <= 0.05) em conjuntos densos (DENSE_DIMER, DENSE_ARRAY), preservando o fator multipolar Phi ~ 1.33 em varsigma = d/L ~ 30 para dímeros dipolares FeV.",
+      "EMW-SPIN-I05: Frente 4 (Memarzadeh et al., arXiv:2612.45516v1) bloqueia promoção de FEM_2D_KZ0 (k_z = 0) e MUMAX_PLUS_3D para FMR experimental em banda larga, valida não-reciprocidade G_s com modos A2/A4 e O2/O4 em d < 100 nm e exige marcação dos modos propagantes (k_z != 0) como OPEN_UNRESOLVED sob modelagem k_z = 0 ou sem medição física independente."
+    ],
+    "numerical_tolerances": {
+      "point_dipole_phi_epsilon": 0.05,
+      "zero_damping_epsilon": 1e-12,
+      "kz_zero_epsilon": 1e-12,
+      "non_reciprocity_distance_threshold_nm": 100.0
+    },
+    "reference_studies": {
+      "front3_bastardis_kachkachi_2026": {
+        "citation": "Bastardis & Kachkachi (2026)",
+        "arxiv_id": "arXiv:2612.45213v1",
+        "paper_evidence_tier": "THEORETICAL_AND_NUMERICAL_NON_AUTHORITY",
+        "paper_authority_eligible": false,
+        "isolated_geometries": [
+          "PROLATE_SPHEROID",
+          "OBLATE_SPHEROID",
+          "CYLINDER"
+        ],
+        "fev_dipolar_dimer": {
+          "material_system": "FeV",
+          "varsigma_d_over_l": 30.0,
+          "multipolar_factor_phi": 1.33,
+          "f_plus_ghz": 2.46,
+          "f_n1_ghz": 4.97,
+          "f_n2_ghz": 0.18
+        }
+      },
+      "front4_memarzadeh_2026": {
+        "citation": "Memarzadeh et al. (2026)",
+        "arxiv_id": "arXiv:2612.45516v1",
+        "paper_evidence_tier": "SIMULATION_ONLY_FEM2D_MUMAX3D",
+        "paper_authority_eligible": false,
+        "cofeb_nanoribbons": {
+          "material_system": "CoFeB",
+          "ribbon_width_w_nm": 200.0,
+          "layer_thickness_options_nm": [
+            5.0,
+            20.0
+          ],
+          "external_field_h0_mt": 0.0,
+          "wavevector_kz_rad_per_m": 0.0,
+          "saf_plateau_min_mt": 19.0,
+          "saf_plateau_max_mt": 20.0,
+          "delta_f_saf_ghz": 17.28,
+          "delta_f_sfm_ghz": 14.13,
+          "non_reciprocity_distance_threshold_nm": 100.0,
+          "expected_acoustic_modes_d_lt_100nm": [
+            "A2",
+            "A4"
+          ],
+          "expected_optical_modes_d_lt_100nm": [
+            "O2",
+            "O4"
+          ],
+          "propagating_modes_kz_nonzero_status": "OPEN_UNRESOLVED"
+        }
+      }
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "record_id",
+    "front_id",
+    "reference_arxiv_id",
+    "evidence_origin",
+    "reality_compiler_data_origin",
+    "reality_extension",
+    "provenance_tier",
+    "authority_eligible",
+    "sample_fabrication_id",
+    "instrument_calibration_ref",
+    "measurement_or_solver_engine",
+    "experimental_replication_independent_of_reference",
+    "nanomagnet_nutation_front3",
+    "saf_sfm_spin_waves_front4",
+    "vvuq_boundary"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "arkhe.emw.spintronics.magnonics.v0.1",
+      "description": "Versão fechada do contrato ARKHE-EMW-SPINTRONICS-MAGNONICS-v0.1."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-EMW-SPINTRONICS-MAGNONICS-v0.1",
+      "description": "Identificador normativo canônico do contrato."
+    },
+    "record_id": {
+      "$ref": "#/$defs/NonEmptyIdentifier",
+      "description": "Identificador único do registro VVUQ."
+    },
+    "front_id": {
+      "type": "string",
+      "enum": [
+        "FRONT3_NANOMAGNET_NUTATION",
+        "FRONT4_SAF_SFM_SPIN_WAVES"
+      ],
+      "description": "Frente científica coberta pelo registro (Frente 3: nanomagnetos/nutação; Frente 4: ondas de spin SAF/SFM)."
+    },
+    "reference_arxiv_id": {
+      "type": "string",
+      "pattern": "^arXiv:[0-9]{4}\\.[0-9]{5}(v[0-9]+)?$",
+      "description": "Identificador arXiv do estudo de referência (ex.: arXiv:2612.45213v1 ou arXiv:2612.45516v1)."
+    },
+    "evidence_origin": {
+      "type": "string",
+      "enum": [
+        "MSP_ANALYTICAL",
+        "EOSP_ANALYTICAL",
+        "LLG_INERTIAL_SIMULATION",
+        "FEM_2D_KZ0",
+        "MUMAX_PLUS_3D",
+        "FMR_EXPERIMENTAL",
+        "BLS_EXPERIMENTAL"
+      ],
+      "description": "Origem técnica fechada da evidência spintrônica/magnônica (teórica MSP/EOSP, simulação LLG/FEM 2D/MuMax+ 3D ou medição física FMR/BLS)."
+    },
+    "reality_compiler_data_origin": {
+      "type": "string",
+      "enum": [
+        "theoretical",
+        "simulation",
+        "experiment"
+      ],
+      "description": "Mapeamento canônico para DataOrigin de arkhe-chain/python/reality_compiler/ir_contracts.py."
+    },
+    "reality_extension": {
+      "type": "string",
+      "const": "RealityIR.Physical",
+      "description": "Extensão ontológica isolada do Reality IR (RealityExtension.PHYSICAL)."
+    },
+    "provenance_tier": {
+      "type": "string",
+      "enum": [
+        "THEORETICAL_NON_AUTHORITY",
+        "SIMULATION_NON_AUTHORITY",
+        "EXPERIMENTAL_VERIFIED_CANDIDATE"
+      ],
+      "description": "Camada epistêmica de proveniência estritamente vinculada a evidence_origin."
+    },
+    "authority_eligible": {
+      "type": "boolean",
+      "description": "Indica se o registro é elegível à camada de autoridade física; estritamente false para MSP, EOSP, LLG, FEM 2D e MuMax+ 3D."
+    },
+    "sample_fabrication_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 4,
+      "description": "Identificador imutável da amostra fabricada; obrigatório e não-nulo para origens experimentais e authority_eligible=true."
+    },
+    "instrument_calibration_ref": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 4,
+      "description": "Referência rastreável da calibração do instrumento físico (VNA-FMR/BLS); obrigatória para origens experimentais."
+    },
+    "measurement_or_solver_engine": {
+      "$ref": "#/$defs/NonEmptyIdentifier",
+      "description": "Identificação explícita do solver/modelo (ex.: MSP-EOSP-Analytical-v1, FEM-2D-kz0, MuMax+-3D) ou bancada física (ex.: Cryo-Broadband-VNA-FMR-Bench)."
+    },
+    "experimental_replication_independent_of_reference": {
+      "type": "boolean",
+      "description": "Verdadeiro somente quando há fabricação e medição física independentes dos estudos teóricos/numéricos de referência."
+    },
+    "nanomagnet_nutation_front3": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/NanomagnetNutationFront3"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Bloco específico da Frente 3 (precessão/nutação em nanomagnetos isolados e dímeros dipolares FeV); obrigatório quando front_id=FRONT3_NANOMAGNET_NUTATION."
+    },
+    "saf_sfm_spin_waves_front4": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/SafSfmSpinWavesFront4"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Bloco específico da Frente 4 (ondas de spin em nanofitas sintéticas CoFeB SAF/SFM); obrigatório quando front_id=FRONT4_SAF_SFM_SPIN_WAVES."
+    },
+    "vvuq_boundary": {
+      "$ref": "#/$defs/VvuqBoundary",
+      "description": "Declaração normativa da fronteira VVUQ e proteção fail-closed contra promoção epistêmica indevida."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "evidence_origin": {
+            "enum": [
+              "MSP_ANALYTICAL",
+              "EOSP_ANALYTICAL"
+            ]
+          }
+        },
+        "required": [
+          "evidence_origin"
+        ]
+      },
+      "then": {
+        "properties": {
+          "reality_compiler_data_origin": {
+            "const": "theoretical"
+          },
+          "provenance_tier": {
+            "const": "THEORETICAL_NON_AUTHORITY"
+          },
+          "authority_eligible": {
+            "const": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence_origin": {
+            "enum": [
+              "LLG_INERTIAL_SIMULATION",
+              "FEM_2D_KZ0",
+              "MUMAX_PLUS_3D"
+            ]
+          }
+        },
+        "required": [
+          "evidence_origin"
+        ]
+      },
+      "then": {
+        "properties": {
+          "reality_compiler_data_origin": {
+            "const": "simulation"
+          },
+          "provenance_tier": {
+            "const": "SIMULATION_NON_AUTHORITY"
+          },
+          "authority_eligible": {
+            "const": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence_origin": {
+            "enum": [
+              "FMR_EXPERIMENTAL",
+              "BLS_EXPERIMENTAL"
+            ]
+          }
+        },
+        "required": [
+          "evidence_origin"
+        ]
+      },
+      "then": {
+        "properties": {
+          "reality_compiler_data_origin": {
+            "const": "experiment"
+          },
+          "provenance_tier": {
+            "const": "EXPERIMENTAL_VERIFIED_CANDIDATE"
+          },
+          "sample_fabrication_id": {
+            "type": "string",
+            "minLength": 4
+          },
+          "instrument_calibration_ref": {
+            "type": "string",
+            "minLength": 4
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "authority_eligible": {
+            "const": true
+          }
+        },
+        "required": [
+          "authority_eligible"
+        ]
+      },
+      "then": {
+        "properties": {
+          "evidence_origin": {
+            "enum": [
+              "FMR_EXPERIMENTAL",
+              "BLS_EXPERIMENTAL"
+            ]
+          },
+          "reality_compiler_data_origin": {
+            "const": "experiment"
+          },
+          "sample_fabrication_id": {
+            "type": "string",
+            "minLength": 4
+          },
+          "instrument_calibration_ref": {
+            "type": "string",
+            "minLength": 4
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "front_id": {
+            "const": "FRONT3_NANOMAGNET_NUTATION"
+          }
+        },
+        "required": [
+          "front_id"
+        ]
+      },
+      "then": {
+        "properties": {
+          "nanomagnet_nutation_front3": {
+            "$ref": "#/$defs/NanomagnetNutationFront3"
+          },
+          "saf_sfm_spin_waves_front4": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "front_id": {
+            "const": "FRONT4_SAF_SFM_SPIN_WAVES"
+          }
+        },
+        "required": [
+          "front_id"
+        ]
+      },
+      "then": {
+        "properties": {
+          "nanomagnet_nutation_front3": {
+            "type": "null"
+          },
+          "saf_sfm_spin_waves_front4": {
+            "$ref": "#/$defs/SafSfmSpinWavesFront4"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "NonEmptyIdentifier": {
+      "type": "string",
+      "minLength": 3,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/+-]{2,}$"
+    },
+    "NanomagnetNutationFront3": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Frente 3 (Bastardis & Kachkachi, arXiv:2612.45213v1): precessão e nutação em nanomagnetos isolados (prolato, oblato, cilindro) e dímeros dipolares FeV.",
+      "required": [
+        "geometry_class",
+        "assembly_regime",
+        "material_system",
+        "damping_alpha",
+        "experimental_extrapolation_claimed",
+        "separation_ratio_varsigma",
+        "multipolar_factor_phi",
+        "point_dipole_approximation_used",
+        "frequencies_ghz",
+        "epsilon_delta_msp_calibration"
+      ],
+      "properties": {
+        "geometry_class": {
+          "type": "string",
+          "enum": [
+            "PROLATE_SPHEROID",
+            "OBLATE_SPHEROID",
+            "CYLINDER",
+            "FEV_DIPOLAR_DIMER"
+          ],
+          "description": "Geometria do nanomagneto isolado ou dímero dipolar."
+        },
+        "assembly_regime": {
+          "type": "string",
+          "enum": [
+            "ISOLATED_NANOMAGNET",
+            "DENSE_DIMER",
+            "DENSE_ARRAY",
+            "DILUTE_FAR_FIELD"
+          ],
+          "description": "Regime espacial do conjunto; conjuntos densos (DENSE_DIMER, DENSE_ARRAY) proíbem aproximação de dipolo pontual."
+        },
+        "material_system": {
+          "type": "string",
+          "minLength": 2,
+          "description": "Sistema material magnético (ex.: FeV para dímero dipolar de referência)."
+        },
+        "damping_alpha": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Parâmetro explícito de amortecimento de Gilbert alpha >= 0; alpha == 0 bloqueia extrapolação experimental."
+        },
+        "experimental_extrapolation_claimed": {
+          "type": "boolean",
+          "description": "Indica se o registro reivindica extrapolação experimental; proibido quando damping_alpha == 0."
+        },
+        "separation_ratio_varsigma": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0,
+          "description": "Razão geométrica de separação varsigma = d/L (obrigatória para dímeros/conjuntos; referência FeV: ~30)."
+        },
+        "multipolar_factor_phi": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0,
+          "description": "Fator multipolar geométrico Phi (referência FeV: ~1.33; limite Phi -> 1 corresponde a dipolo pontual)."
+        },
+        "point_dipole_approximation_used": {
+          "type": "boolean",
+          "description": "Verdadeiro se foi empregada aproximação de dipolo pontual (rejeitado em DENSE_DIMER e DENSE_ARRAY)."
+        },
+        "frequencies_ghz": {
+          "$ref": "#/$defs/NutationFrequenciesGhz",
+          "description": "Frequências características de precessão f_+ e nutação f_n1, f_n2 em GHz."
+        },
+        "epsilon_delta_msp_calibration": {
+          "$ref": "#/$defs/EpsilonDeltaMspCalibration",
+          "description": "Declaração de parâmetros efetivos epsilon e delta e sua calibração empírica contra MSP."
+        }
+      }
+    },
+    "NutationFrequenciesGhz": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "precession_f_plus_ghz",
+        "nutation_f_n1_ghz",
+        "nutation_f_n2_ghz"
+      ],
+      "properties": {
+        "precession_f_plus_ghz": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Frequência de precessão f_+ em GHz (referência FeV: 2.46 GHz)."
+        },
+        "nutation_f_n1_ghz": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Frequência de nutação superior f_n1 em GHz (referência FeV: 4.97 GHz)."
+        },
+        "nutation_f_n2_ghz": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Frequência de nutação inferior f_n2 em GHz (referência FeV: 0.18 GHz)."
+        }
+      }
+    },
+    "EpsilonDeltaMspCalibration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "epsilon_param",
+        "delta_param",
+        "calibrated_against_msp",
+        "empirical_calibration_ref",
+        "calibration_status"
+      ],
+      "properties": {
+        "epsilon_param": {
+          "type": "number",
+          "description": "Parâmetro efetivo epsilon do modelo MSP/EOSP."
+        },
+        "delta_param": {
+          "type": "number",
+          "description": "Parâmetro efetivo delta do modelo MSP/EOSP."
+        },
+        "calibrated_against_msp": {
+          "type": "boolean",
+          "description": "Indica se epsilon e delta foram calibrados empiricamente contra MSP."
+        },
+        "empirical_calibration_ref": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 4,
+          "description": "Referência rastreável da calibração empírica de epsilon/delta contra MSP."
+        },
+        "calibration_status": {
+          "type": "string",
+          "enum": [
+            "UNVERIFIED_ANALYTICAL",
+            "EMPIRICALLY_CALIBRATED_AGAINST_MSP"
+          ],
+          "description": "Estado epistêmico da calibração de epsilon e delta."
+        }
+      }
+    },
+    "SafSfmSpinWavesFront4": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Frente 4 (Memarzadeh et al., arXiv:2612.45516v1): ondas de spin em nanofitas magnéticas sintéticas CoFeB (SAF/SFM).",
+      "required": [
+        "material_system",
+        "magnetic_configuration",
+        "ribbon_width_w_nm",
+        "layer_thickness_h_nm",
+        "spacer_or_separation_d_nm",
+        "external_field_h0_mt",
+        "wavevector_kz_rad_per_m",
+        "saf_plateau_field_mt",
+        "frequency_span_delta_f_ghz",
+        "non_reciprocity_gs",
+        "broadband_fmr_experimental_promoted",
+        "propagating_modes_kz_nonzero_status"
+      ],
+      "properties": {
+        "material_system": {
+          "type": "string",
+          "minLength": 2,
+          "description": "Sistema material da nanofita magnética sintética (referência: CoFeB)."
+        },
+        "magnetic_configuration": {
+          "type": "string",
+          "enum": [
+            "SAF",
+            "SFM"
+          ],
+          "description": "Configuração magnética sintética: antiferromagneto sintético (SAF) ou ferromagneto sintético (SFM)."
+        },
+        "ribbon_width_w_nm": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Largura da nanofita w em nm (referência: 200 nm)."
+        },
+        "layer_thickness_h_nm": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Espessura da camada magnética h em nm (referência: 5 nm ou 20 nm)."
+        },
+        "spacer_or_separation_d_nm": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Distância ou espessura de separação d em nm (não-reciprocidade G_s com A2/A4 e O2/O4 em d < 100 nm)."
+        },
+        "external_field_h0_mt": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Campo magnético externo aplicado H_0 em mT (referência: 0 mT)."
+        },
+        "wavevector_kz_rad_per_m": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Componente longitudinal do vetor de onda k_z em rad/m (FEM 2D assume k_z = 0)."
+        },
+        "saf_plateau_field_mt": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/SafPlateauRangeMt"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Faixa do platô SAF em mT (referência: ~19-20 mT para configuração SAF)."
+        },
+        "frequency_span_delta_f_ghz": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Largura espectral / separação de frequência Delta f em GHz (referência: 17.28 GHz SAF vs 14.13 GHz SFM)."
+        },
+        "non_reciprocity_gs": {
+          "$ref": "#/$defs/NonReciprocityGs",
+          "description": "Métrica de não-reciprocidade G_s e modos acústicos (A2/A4) e ópticos (O2/O4)."
+        },
+        "broadband_fmr_experimental_promoted": {
+          "type": "boolean",
+          "description": "Verdadeiro apenas quando validado por FMR experimental em banda larga; estritamente bloqueado para FEM_2D_KZ0 e MUMAX_PLUS_3D."
+        },
+        "propagating_modes_kz_nonzero_status": {
+          "type": "string",
+          "enum": [
+            "OPEN_UNRESOLVED",
+            "EXPERIMENTALLY_MEASURED_INDEPENDENT"
+          ],
+          "description": "Estado epistêmico dos modos propagantes (k_z != 0); obrigatório OPEN_UNRESOLVED sob modelagem k_z = 0 ou sem medição física independente."
+        }
+      }
+    },
+    "SafPlateauRangeMt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "min_mt",
+        "max_mt"
+      ],
+      "properties": {
+        "min_mt": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Limite inferior do platô SAF em mT (referência: 19 mT)."
+        },
+        "max_mt": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Limite superior do platô SAF em mT (referência: 20 mT)."
+        }
+      }
+    },
+    "NonReciprocityGs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "metric_value",
+        "acoustic_modes",
+        "optical_modes"
+      ],
+      "properties": {
+        "metric_value": {
+          "type": "number",
+          "description": "Valor numérico da métrica de não-reciprocidade G_s."
+        },
+        "acoustic_modes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "A1",
+              "A2",
+              "A3",
+              "A4"
+            ]
+          },
+          "description": "Modos acústicos observados (ex.: A2 e A4 em d < 100 nm)."
+        },
+        "optical_modes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "O1",
+              "O2",
+              "O3",
+              "O4"
+            ]
+          },
+          "description": "Modos ópticos observados (ex.: O2 e O4 em d < 100 nm)."
+        }
+      }
+    },
+    "VvuqBoundary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "simulation_equals_experiment",
+        "implicit_promotion_allowed",
+        "calibration_traceable_to_physical_standard"
+      ],
+      "properties": {
+        "simulation_equals_experiment": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante VVUQ: simulação numérica ou modelo teórico nunca equivale a evidência experimental."
+        },
+        "implicit_promotion_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante epistêmico: promoção implícita para camada experimental/autoridade é proibida."
+        },
+        "calibration_traceable_to_physical_standard": {
+          "type": "boolean",
+          "description": "Verdadeiro apenas quando existe calibração física rastreável em bancada experimental (FMR/BLS)."
+        }
+      }
+    }
+  }
+}

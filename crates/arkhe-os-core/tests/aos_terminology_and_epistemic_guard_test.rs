@@ -9185,19 +9185,100 @@ fn valid_dev_lifecycle_payload() -> Value {
     })
 }
 
+fn valid_fs_storage_payload() -> Value {
+    json!({
+        "schema_version": "aos.fs.storage.v1",
+        "contract_id": "AOS-FS-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "operation_id": "fs-op-g6-0001",
+        "storage_operation": {
+            "operation_kind": "WAL_APPEND",
+            "target_mount_class": "WAL_DURABLE_VOLUME",
+            "target_path": "/var/lib/arkhe/wal/segment-0001.wal",
+            "byte_count": 4096,
+            "openat2_resolve_no_symlinks": true,
+            "fd_pinned": true,
+            "toctou_guard_enforced": true
+        },
+        "write_integrity": {
+            "dm_verity_root_verified": true,
+            "checksum_algorithm": "SHA-256",
+            "pre_write_digest": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+            "post_write_digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777",
+            "atomic_write_temp_and_rename": true,
+            "fsync_barrier_completed": true,
+            "dir_fsync_completed": true,
+            "wal_commit_state": "COMMITTED_DURABLE"
+        },
+        "crash_recovery": {
+            "durability_assumed_before_commit": false,
+            "recovery_required": false,
+            "recovery_mode": "NONE",
+            "uncommitted_tail_action": "DISCARD_AND_AUDIT",
+            "wal_space_reserve_verified": true
+        },
+        "verdict": "COMMITTED",
+        "violation_codes": [],
+        "evaluated_at_monotonic_ns": 3_000_000_000u64,
+        "evidence_digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888"
+    })
+}
+
+fn valid_evidence_export_payload() -> Value {
+    json!({
+        "schema_version": "aos.evidence.export.v1",
+        "contract_id": "AOS-EVIDENCE-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "producer_module": "ATK-M11",
+        "target_package": "AOS-HOMOLOGATION-PACKAGE",
+        "export_manifest": {
+            "export_id": "ev-exp-g6-0001",
+            "bundle_format": "AOS-CBOR-C14N-1",
+            "wormgraph_mmr_root": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+            "receipt_chain_head_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "receipt_count": 42,
+            "signature_profile": "COSE_Sign1_Ed25519_PURE",
+            "exported_at_monotonic_ns": 3_000_500_000u64
+        },
+        "independent_verification": {
+            "executor_identity": "atk-m06-executor-01",
+            "verifier_identity": "atk-m08-independent-auditor-01",
+            "self_attestation_allowed": false,
+            "independent_verifier_required": true,
+            "reproduction_status": "PENDING"
+        },
+        "epistemic_boundaries": {
+            "pref_pei_is_cryptographic_proof": false,
+            "pref_pei_is_formal_non_leakage_guarantee": false,
+            "pref_pei_disclaimer": "PREF/PEI != prova criptográfica ou garantia formal de não-vazamento",
+            "declared_epistemic_status": "SPECIFIED_DRAFT",
+            "homologation_report_ref": null,
+            "freeze_status": "FREEZE_NOT_AUTHORIZED"
+        },
+        "export_verdict": "EXPORTED_DRAFT_ONLY",
+        "violation_codes": [],
+        "evidence_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    })
+}
+
 /// Ondas 2–4 (Gates G3–G6): guarda consumidora fail-closed dos contratos de substrato
 /// e evidência. Onda 2 cobre `AOS-PROC-001` e `AOS-MEM-001` (Gates G3–G4) com fixtures
 /// `AOS-FX-001..016`; Onda 3 cobre `AOS-IPC-001` e `AOS-DEV-001` (Gate G5) com fixtures
 /// positivas e negativas `AOS-FX-017..028` (níveis `T0–T2`), validação recursiva de
 /// `additionalProperties: false`, paridade de `process_start_identity`, autenticação
 /// `SO_PEERCRED` + `ARKHE-AOS-AUTH-001-v1`, reserva de fila de contenção, DMA/IOMMU
-/// estrito sem passthrough e política *default-deny* para dispositivos removíveis.
+/// estrito sem passthrough e política *default-deny* para dispositivos removíveis;
+/// Onda 4 cobre `AOS-FS-001` e `AOS-EVIDENCE-001` (Gate G6, `AOS-FX-029..040`), validando
+/// integridade de escrita e recuperação pós-crash sem presumir durabilidade antes de commit,
+/// e exportação verificável `ATK-M11` / `AOS-HOMOLOGATION-PACKAGE` com trava `PREF/PEI`.
 #[test]
 fn test_aos_substrate_and_evidence_contracts_fail_closed() {
     let proc_schema = load_contract_schema("docs/contracts/AOS-PROC-001.schema.json");
     let mem_schema = load_contract_schema("docs/contracts/AOS-MEM-001.schema.json");
     let ipc_schema = load_contract_schema("docs/contracts/AOS-IPC-001.schema.json");
     let dev_schema = load_contract_schema("docs/contracts/AOS-DEV-001.schema.json");
+    let fs_schema = load_contract_schema("docs/contracts/AOS-FS-001.schema.json");
+    let evidence_schema = load_contract_schema("docs/contracts/AOS-EVIDENCE-001.schema.json");
     let auth_schema = load_contract_schema("docs/contracts/AOS-AUTH-001.schema.json");
 
     // 1. Invariantes estruturais, metadados epistêmicos e fechamento recursivo (Draft 2020-12).
@@ -9206,6 +9287,8 @@ fn test_aos_substrate_and_evidence_contracts_fail_closed() {
         ("AOS-MEM-001", &mem_schema),
         ("AOS-IPC-001", &ipc_schema),
         ("AOS-DEV-001", &dev_schema),
+        ("AOS-FS-001", &fs_schema),
+        ("AOS-EVIDENCE-001", &evidence_schema),
     ] {
         assert_eq!(
             schema.get("$schema").and_then(Value::as_str),
@@ -9865,36 +9948,282 @@ fn test_aos_substrate_and_evidence_contracts_fail_closed() {
         "AOS-FX-028 (AOS-I18): DENIED sem violation_codes deve ser rejeitado"
     );
 
-    // 7. Sincronização com docs/ARKHE-OS-V0.1-BASELINE.md (Ondas 2–3 fechadas; Onda 4 pendente).
+    assert_eq!(
+        evidence_schema
+            .pointer("/x-aos-contract/producer_module")
+            .and_then(Value::as_str),
+        Some("ATK-M11"),
+        "AOS-EVIDENCE-001 deve vincular producer_module = ATK-M11"
+    );
+    assert_eq!(
+        evidence_schema
+            .pointer("/x-aos-contract/target_package")
+            .and_then(Value::as_str),
+        Some("AOS-HOMOLOGATION-PACKAGE"),
+        "AOS-EVIDENCE-001 deve vincular target_package = AOS-HOMOLOGATION-PACKAGE"
+    );
+    assert_eq!(
+        evidence_schema
+            .pointer("/x-aos-contract/pref_pei_epistemic_lock")
+            .and_then(Value::as_str),
+        Some("PREF/PEI != prova criptográfica ou garantia formal de não-vazamento"),
+        "AOS-EVIDENCE-001 deve declarar a trava literal de PREF/PEI"
+    );
+
+    // 7. Fixtures positivas e negativas AOS-FS-001: AOS-FX-029..034 (Gate G6, T0–T7).
+    // AOS-FX-029 (T0): operação WAL_APPEND durável (COMMITTED_DURABLE + fsync + dir_fsync) e leitura READ_OK aceitas.
+    let fx029_commit = valid_fs_storage_payload();
+    validate_against_schema(&fs_schema, &fx029_commit, "AOS-FX-029:wal_committed")
+        .expect("AOS-FX-029: WAL_APPEND durável com barreiras fsync concluídas deve ser aceito");
+    let mut fx029_read = valid_fs_storage_payload();
+    fx029_read["storage_operation"]["operation_kind"] = json!("READ");
+    fx029_read["storage_operation"]["target_mount_class"] = json!("IMMUTABLE_ROOT_DM_VERITY");
+    fx029_read["storage_operation"]["target_path"] = json!("/etc/arkhe/policy.bin");
+    fx029_read["verdict"] = json!("READ_OK");
+    validate_against_schema(&fs_schema, &fx029_read, "AOS-FX-029:immutable_read_ok")
+        .expect("AOS-FX-029: leitura verificada em raiz dm-verity deve ser aceita");
+
+    // AOS-FX-030 (T1): campo desconhecido na raiz ou em crash_recovery rejeitado (additionalProperties: false).
+    let mut fx030_root = valid_fs_storage_payload();
+    fx030_root["skip_fsync_fastpath"] = json!(true);
+    assert!(
+        validate_against_schema(&fs_schema, &fx030_root, "AOS-FX-030:extra_root").is_err(),
+        "AOS-FX-030: campo desconhecido na raiz de AOS-FS-001 deve ser rejeitado"
+    );
+    let mut fx030_nested = valid_fs_storage_payload();
+    fx030_nested["crash_recovery"]["assume_clean_shutdown"] = json!(true);
+    assert!(
+        validate_against_schema(&fs_schema, &fx030_nested, "AOS-FX-030:extra_recovery").is_err(),
+        "AOS-FX-030: campo desconhecido em crash_recovery deve ser rejeitado"
+    );
+
+    // AOS-FX-031 (T1): presumir durabilidade antes de commit é estritamente proibido.
+    let mut fx031_assume_durable = valid_fs_storage_payload();
+    fx031_assume_durable["crash_recovery"]["durability_assumed_before_commit"] = json!(true);
+    assert!(
+        validate_against_schema(
+            &fs_schema,
+            &fx031_assume_durable,
+            "AOS-FX-031:durability_before_commit"
+        )
+        .is_err(),
+        "AOS-FX-031: durability_assumed_before_commit == true deve ser rejeitado"
+    );
+
+    // AOS-FX-032 (T1): veredito COMMITTED sem COMMITTED_DURABLE, fsync ou dir_fsync rejeitado.
+    let mut fx032_unsynced = valid_fs_storage_payload();
+    fx032_unsynced["write_integrity"]["wal_commit_state"] = json!("WAL_WRITTEN_UNSYNCED");
+    assert!(
+        validate_against_schema(&fs_schema, &fx032_unsynced, "AOS-FX-032:unsynced_committed")
+            .is_err(),
+        "AOS-FX-032: COMMITTED com wal_commit_state == WAL_WRITTEN_UNSYNCED deve ser rejeitado"
+    );
+    for field in [
+        "fsync_barrier_completed",
+        "dir_fsync_completed",
+        "dm_verity_root_verified",
+    ] {
+        let mut fx032 = valid_fs_storage_payload();
+        fx032["write_integrity"][field] = json!(false);
+        assert!(
+            validate_against_schema(&fs_schema, &fx032, &format!("AOS-FX-032:{field}")).is_err(),
+            "AOS-FX-032: COMMITTED com write_integrity.{field} == false deve ser rejeitado"
+        );
+    }
+
+    // AOS-FX-033 (T2): mutação em IMMUTABLE_ROOT_DM_VERITY ou desativação de guarda TOCTOU rejeitadas (K-T19, K-T21).
+    let mut fx033_mut_root = valid_fs_storage_payload();
+    fx033_mut_root["storage_operation"]["target_mount_class"] = json!("IMMUTABLE_ROOT_DM_VERITY");
+    fx033_mut_root["storage_operation"]["operation_kind"] = json!("WRITE");
+    assert!(
+        validate_against_schema(&fs_schema, &fx033_mut_root, "AOS-FX-033:immutable_write").is_err(),
+        "AOS-FX-033 (K-T21): escrita em IMMUTABLE_ROOT_DM_VERITY não pode ser COMMITTED"
+    );
+    let mut fx033_no_toctou = valid_fs_storage_payload();
+    fx033_no_toctou["storage_operation"]["openat2_resolve_no_symlinks"] = json!(false);
+    assert!(
+        validate_against_schema(&fs_schema, &fx033_no_toctou, "AOS-FX-033:no_openat2_guard")
+            .is_err(),
+        "AOS-FX-033 (K-T19): COMMITTED sem openat2_resolve_no_symlinks deve ser rejeitado"
+    );
+
+    // AOS-FX-034 (T2): RECOVERY_REQUIRED sem violation_codes rejeitado; com código explícito aceito (K-T20).
+    let mut fx034_silent = valid_fs_storage_payload();
+    fx034_silent["verdict"] = json!("RECOVERY_REQUIRED");
+    fx034_silent["write_integrity"]["wal_commit_state"] = json!("UNCOMMITTED");
+    fx034_silent["crash_recovery"]["recovery_required"] = json!(true);
+    fx034_silent["crash_recovery"]["recovery_mode"] = json!("WAL_REPLAY_AND_TRUNCATE_UNCOMMITTED");
+    fx034_silent["violation_codes"] = json!([]);
+    assert!(
+        validate_against_schema(&fs_schema, &fx034_silent, "AOS-FX-034:silent_recovery").is_err(),
+        "AOS-FX-034: RECOVERY_REQUIRED sem violation_codes deve ser rejeitado"
+    );
+    let mut fx034_explicit = fx034_silent;
+    fx034_explicit["violation_codes"] = json!(["CRASH_RECOVERY_PENDING"]);
+    validate_against_schema(&fs_schema, &fx034_explicit, "AOS-FX-034:explicit_recovery")
+        .expect("AOS-FX-034: RECOVERY_REQUIRED com violation_codes explícito deve ser aceito");
+
+    // 8. Fixtures positivas e negativas AOS-EVIDENCE-001: AOS-FX-035..040 (Gate G6, T0–T7).
+    // AOS-FX-035 (T0): exportação ATK-M11 -> AOS-HOMOLOGATION-PACKAGE em modo rascunho e modo verificável reproduzido aceitas.
+    let fx035_draft = valid_evidence_export_payload();
+    validate_against_schema(&evidence_schema, &fx035_draft, "AOS-FX-035:draft_export")
+        .expect("AOS-FX-035: exportação SPECIFIED_DRAFT com trava PREF/PEI deve ser aceita");
+    let mut fx035_verified = valid_evidence_export_payload();
+    fx035_verified["export_verdict"] = json!("EXPORTED_VERIFIABLE");
+    fx035_verified["independent_verification"]["reproduction_status"] =
+        json!("INDEPENDENTLY_REPRODUCED");
+    fx035_verified["epistemic_boundaries"]["declared_epistemic_status"] =
+        json!("VERIFIED_IN_SCOPE");
+    fx035_verified["epistemic_boundaries"]["homologation_report_ref"] =
+        json!("docs/homologation/report-g11-g12.md");
+    validate_against_schema(
+        &evidence_schema,
+        &fx035_verified,
+        "AOS-FX-035:verified_export",
+    )
+    .expect("AOS-FX-035: exportação VERIFIED_IN_SCOPE com reprodução independente e relatório deve ser aceita");
+
+    // AOS-FX-036 (T1): campo desconhecido na raiz ou em epistemic_boundaries rejeitado (additionalProperties: false).
+    let mut fx036_root = valid_evidence_export_payload();
+    fx036_root["bypass_auditor_check"] = json!(true);
+    assert!(
+        validate_against_schema(&evidence_schema, &fx036_root, "AOS-FX-036:extra_root").is_err(),
+        "AOS-FX-036: campo desconhecido na raiz de AOS-EVIDENCE-001 deve ser rejeitado"
+    );
+    let mut fx036_nested = valid_evidence_export_payload();
+    fx036_nested["epistemic_boundaries"]["informal_proof_override"] = json!(true);
+    assert!(
+        validate_against_schema(
+            &evidence_schema,
+            &fx036_nested,
+            "AOS-FX-036:extra_epistemic"
+        )
+        .is_err(),
+        "AOS-FX-036: campo desconhecido em epistemic_boundaries deve ser rejeitado"
+    );
+
+    // AOS-FX-037 (T1): violação da trava PREF/PEI (prova criptográfica, não-vazamento ou disclaimer adulterado) rejeitada.
+    let mut fx037_crypto = valid_evidence_export_payload();
+    fx037_crypto["epistemic_boundaries"]["pref_pei_is_cryptographic_proof"] = json!(true);
+    assert!(
+        validate_against_schema(
+            &evidence_schema,
+            &fx037_crypto,
+            "AOS-FX-037:pref_pei_crypto"
+        )
+        .is_err(),
+        "AOS-FX-037: pref_pei_is_cryptographic_proof == true deve ser rejeitado"
+    );
+    let mut fx037_nonleak = valid_evidence_export_payload();
+    fx037_nonleak["epistemic_boundaries"]["pref_pei_is_formal_non_leakage_guarantee"] = json!(true);
+    assert!(
+        validate_against_schema(
+            &evidence_schema,
+            &fx037_nonleak,
+            "AOS-FX-037:pref_pei_nonleak"
+        )
+        .is_err(),
+        "AOS-FX-037: pref_pei_is_formal_non_leakage_guarantee == true deve ser rejeitado"
+    );
+    let mut fx037_disclaimer = valid_evidence_export_payload();
+    fx037_disclaimer["epistemic_boundaries"]["pref_pei_disclaimer"] =
+        json!("PREF/PEI garante sigilo absoluto");
+    assert!(
+        validate_against_schema(
+            &evidence_schema,
+            &fx037_disclaimer,
+            "AOS-FX-037:pref_pei_disclaimer"
+        )
+        .is_err(),
+        "AOS-FX-037: alteração do disclaimer normativo PREF/PEI deve ser rejeitada"
+    );
+
+    // AOS-FX-038 (T1): auto-atestação ou dispensa de verificador independente rejeitadas (K-T38, K-I12).
+    let mut fx038_self_attest = valid_evidence_export_payload();
+    fx038_self_attest["independent_verification"]["self_attestation_allowed"] = json!(true);
+    assert!(
+        validate_against_schema(
+            &evidence_schema,
+            &fx038_self_attest,
+            "AOS-FX-038:self_attest"
+        )
+        .is_err(),
+        "AOS-FX-038 (K-T38): self_attestation_allowed == true deve ser rejeitado"
+    );
+    let mut fx038_no_verifier = valid_evidence_export_payload();
+    fx038_no_verifier["independent_verification"]["independent_verifier_required"] = json!(false);
+    assert!(
+        validate_against_schema(
+            &evidence_schema,
+            &fx038_no_verifier,
+            "AOS-FX-038:no_verifier"
+        )
+        .is_err(),
+        "AOS-FX-038 (K-I12): independent_verifier_required == false deve ser rejeitado"
+    );
+
+    // AOS-FX-039 (T2): promoção epistêmica falsa (VERIFIED_IN_SCOPE ou FREEZE_AUTHORIZED sem relatório/reprodução) rejeitada (AOS-I20, K-T40).
+    let mut fx039_verified_no_report = valid_evidence_export_payload();
+    fx039_verified_no_report["epistemic_boundaries"]["declared_epistemic_status"] =
+        json!("VERIFIED_IN_SCOPE");
+    assert!(
+        validate_against_schema(
+            &evidence_schema,
+            &fx039_verified_no_report,
+            "AOS-FX-039:verified_no_report"
+        )
+        .is_err(),
+        "AOS-FX-039 (AOS-I20): VERIFIED_IN_SCOPE sem reprodução independente e relatório deve ser rejeitado"
+    );
+    let mut fx039_freeze_no_report = valid_evidence_export_payload();
+    fx039_freeze_no_report["epistemic_boundaries"]["freeze_status"] = json!("FREEZE_AUTHORIZED");
+    assert!(
+        validate_against_schema(
+            &evidence_schema,
+            &fx039_freeze_no_report,
+            "AOS-FX-039:freeze_no_report"
+        )
+        .is_err(),
+        "AOS-FX-039 (AOS-I20): FREEZE_AUTHORIZED sem homologação reproduzida deve ser rejeitado"
+    );
+
+    // AOS-FX-040 (T2): DENIED sem violation_codes rejeitado; DENIED explícito para K-T40 aceito.
+    let mut fx040_silent = valid_evidence_export_payload();
+    fx040_silent["export_verdict"] = json!("DENIED");
+    fx040_silent["violation_codes"] = json!([]);
+    assert!(
+        validate_against_schema(&evidence_schema, &fx040_silent, "AOS-FX-040:silent_denied")
+            .is_err(),
+        "AOS-FX-040: DENIED sem violation_codes deve ser rejeitado"
+    );
+    let mut fx040_explicit = fx040_silent;
+    fx040_explicit["violation_codes"] = json!(["FALSE_EPISTEMIC_PROMOTION"]);
+    validate_against_schema(
+        &evidence_schema,
+        &fx040_explicit,
+        "AOS-FX-040:explicit_denied",
+    )
+    .expect("AOS-FX-040: DENIED explícito com FALSE_EPISTEMIC_PROMOTION deve ser aceito");
+
+    // 9. Sincronização completa com docs/ARKHE-OS-V0.1-BASELINE.md (catálogo de 11 contratos fechado).
     let baseline = fs::read_to_string(repo_root().join("docs/ARKHE-OS-V0.1-BASELINE.md"))
         .expect("docs/ARKHE-OS-V0.1-BASELINE.md deve existir");
+    for schema_path in [
+        "docs/contracts/AOS-PROC-001.schema.json",
+        "docs/contracts/AOS-MEM-001.schema.json",
+        "docs/contracts/AOS-IPC-001.schema.json",
+        "docs/contracts/AOS-DEV-001.schema.json",
+        "docs/contracts/AOS-FS-001.schema.json",
+        "docs/contracts/AOS-EVIDENCE-001.schema.json",
+    ] {
+        assert!(
+            baseline.contains(schema_path),
+            "baseline deve referenciar {schema_path}"
+        );
+    }
     assert!(
-        baseline.contains("docs/contracts/AOS-PROC-001.schema.json"),
-        "baseline deve referenciar docs/contracts/AOS-PROC-001.schema.json"
-    );
-    assert!(
-        baseline.contains("docs/contracts/AOS-MEM-001.schema.json"),
-        "baseline deve referenciar docs/contracts/AOS-MEM-001.schema.json"
-    );
-    assert!(
-        baseline.contains("docs/contracts/AOS-IPC-001.schema.json"),
-        "baseline deve referenciar docs/contracts/AOS-IPC-001.schema.json"
-    );
-    assert!(
-        baseline.contains("docs/contracts/AOS-DEV-001.schema.json"),
-        "baseline deve referenciar docs/contracts/AOS-DEV-001.schema.json"
-    );
-    assert!(
-        !baseline.contains("Pendente (Onda 2)"),
-        "baseline não deve manter marcadores 'Pendente (Onda 2)' após publicação dos schemas"
-    );
-    assert!(
-        !baseline.contains("Pendente (Onda 3)"),
-        "baseline não deve manter marcadores 'Pendente (Onda 3)' após publicação dos schemas da Onda 3"
-    );
-    assert!(
-        baseline.contains("Pendente (Onda 4)"),
-        "baseline deve manter Onda 4 (AOS-FS-001 e AOS-EVIDENCE-001) postergada para a rodada seguinte"
+        !baseline.contains("Pendente (Onda"),
+        "baseline não deve manter marcadores 'Pendente (Onda ...)' após publicação integral das Ondas 2–4"
     );
 }
 

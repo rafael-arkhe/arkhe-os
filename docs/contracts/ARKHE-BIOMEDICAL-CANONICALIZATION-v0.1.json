@@ -22,7 +22,8 @@
       "SIX_BIOMEDICAL_DOMAIN_SEPARATORS",
       "COU_DIGEST_SHA256",
       "BIOMEDICAL_SIGNATURE_ENVELOPE_ED25519_LENGTH_PREFIX",
-      "S3_CRYPTOGRAPHIC_VECTORS"
+      "S3_CRYPTOGRAPHIC_VECTORS",
+      "F05_INDEPENDENT_DIGEST_VERIFICATION_STATES"
     ],
     "signature_envelope": {
       "status": "SPECIFIED_DRAFT_IN_CONTRACT",
@@ -177,7 +178,34 @@
       }
     }
   },
+  "legacy_deprecation_policy": {
+    "status": "DEPRECATED_LEGACY_ALIAS",
+    "deprecated_sections": [
+      "domain_separators",
+      "cou_digest_spec",
+      "reference_vectors"
+    ],
+    "canonical_authority_sections": [
+      "s3_cou_digest_spec",
+      "digest_domain_separation",
+      "biomedical_signature_envelope",
+      "f05_digest_verification_states",
+      "test_vectors"
+    ],
+    "forbidden_for_contracts": [
+      "ARKHE-BIOMEDICAL-CRYPTOGRAPHIC-VECTORS-v0.1"
+    ],
+    "removal_target_version": "0.2.0",
+    "split_brain_resolution_rule": "As seções legadas com separadores por barra (ARKHE/BIOMEDICAL/.../v1, OBSERVATION_RECORD e vetores BIO-C14N-V01..V06) permanecem apenas como DEPRECATED_LEGACY_ALIAS para compatibilidade retroativa até o corte v0.2 e são estritamente proibidas para novos vetores ARKHE-BIOMEDICAL-CRYPTOGRAPHIC-VECTORS-v0.1. A única autoridade normativa S3 para novos vetores e verificadores é o conjunto s3_cou_digest_spec + digest_domain_separation (ARKHE:BIOMEDICAL:*:V1) + biomedical_signature_envelope + f05_digest_verification_states."
+  },
   "domain_separators": {
+    "lifecycle_status": "DEPRECATED_LEGACY_ALIAS",
+    "superseded_by": "digest_domain_separation",
+    "forbidden_for_contracts": [
+      "ARKHE-BIOMEDICAL-CRYPTOGRAPHIC-VECTORS-v0.1"
+    ],
+    "removal_target_version": "0.2.0",
+    "deprecation_rationale": "Separadores legados delimitados por barra (ARKHE/BIOMEDICAL/.../v1) mantidos apenas para compatibilidade retroativa até v0.2; proibidos para novos vetores ARKHE-BIOMEDICAL-CRYPTOGRAPHIC-VECTORS-v0.1.",
     "count": 6,
     "delimiter_byte_hex": "00",
     "prefix_convention": "ARKHE/BIOMEDICAL/",
@@ -236,6 +264,13 @@
     ]
   },
   "cou_digest_spec": {
+    "lifecycle_status": "DEPRECATED_LEGACY_ALIAS",
+    "superseded_by": "s3_cou_digest_spec",
+    "forbidden_for_contracts": [
+      "ARKHE-BIOMEDICAL-CRYPTOGRAPHIC-VECTORS-v0.1"
+    ],
+    "removal_target_version": "0.2.0",
+    "deprecation_rationale": "Especificação legada de cou_digest baseada em ARKHE/BIOMEDICAL/COU-DIGEST/v1 mantida apenas como alias depreciado até v0.2; usar exclusivamente s3_cou_digest_spec para novos vetores.",
     "digest_name": "cou_digest",
     "algorithm": "SHA-256",
     "digest_bytes": 32,
@@ -287,6 +322,12 @@
   },
   "reference_vectors": {
     "BIO-C14N-V01": {
+      "lifecycle_status": "DEPRECATED_LEGACY_ALIAS",
+      "superseded_by": "test_vectors.positive_vectors",
+      "forbidden_for_contracts": [
+        "ARKHE-BIOMEDICAL-CRYPTOGRAPHIC-VECTORS-v0.1"
+      ],
+      "removal_target_version": "0.2.0",
       "description": "Payload COU mínimo com chaves fora de ordem e espaços em branco -> JCS + cou_digest.",
       "input_json": "{ \"specimen_count\" : 3, \"cou_id\" : \"cou-001\", \"schema_version\" : 1 }",
       "canonical_utf8": "{\"cou_id\":\"cou-001\",\"schema_version\":1,\"specimen_count\":3}",
@@ -295,6 +336,12 @@
       "cou_digest": "7a8edb2acc37db61f700a7fb1174051730343c168da11bd93c1120ed7e1ddcfa"
     },
     "BIO-C14N-V02": {
+      "lifecycle_status": "DEPRECATED_LEGACY_ALIAS",
+      "superseded_by": "test_vectors.positive_vectors",
+      "forbidden_for_contracts": [
+        "ARKHE-BIOMEDICAL-CRYPTOGRAPHIC-VECTORS-v0.1"
+      ],
+      "removal_target_version": "0.2.0",
       "description": "Reconciliação de ratios biomédicos sem float via SCALED_UINT_PPM (0.042500 -> 42500) e RATIONAL_UINT_PAIR irredutível (17/400).",
       "input_json": "{\"responder_ratio\":{\"numerator\":17,\"denominator\":400},\"ratio_encoding\":\"SCALED_UINT_PPM\",\"allele_fraction_ppm\":42500,\"cou_id\":\"cou-002\"}",
       "canonical_utf8": "{\"allele_fraction_ppm\":42500,\"cou_id\":\"cou-002\",\"ratio_encoding\":\"SCALED_UINT_PPM\",\"responder_ratio\":{\"denominator\":400,\"numerator\":17}}",
@@ -303,6 +350,12 @@
       "cou_digest": "d0945da105603b30ff79a931e686812624c45c18bed498005003650839cc993c"
     },
     "BIO-C14N-V03": {
+      "lifecycle_status": "DEPRECATED_LEGACY_ALIAS",
+      "superseded_by": "test_vectors.positive_vectors",
+      "forbidden_for_contracts": [
+        "ARKHE-BIOMEDICAL-CRYPTOGRAPHIC-VECTORS-v0.1"
+      ],
+      "removal_target_version": "0.2.0",
       "description": "Métrica biomédica com sinal (log2_fold_change = -1.25 e zero canônico POS) via SIGNED_DECIMAL_SCALED_UINT sem literais negativos.",
       "input_json": "{\"zero_delta\":{\"scale_power10\":6,\"magnitude_scaled\":0,\"sign\":\"POS\"},\"log2_fold_change\":{\"sign\":\"NEG\",\"scale_power10\":6,\"magnitude_scaled\":1250000},\"cou_id\":\"cou-003\"}",
       "canonical_utf8": "{\"cou_id\":\"cou-003\",\"log2_fold_change\":{\"magnitude_scaled\":1250000,\"scale_power10\":6,\"sign\":\"NEG\"},\"zero_delta\":{\"magnitude_scaled\":0,\"scale_power10\":6,\"sign\":\"POS\"}}",
@@ -311,6 +364,12 @@
       "cou_digest": "cff31f9dcf1a66bc0187cc0902bdb69b7b255363cff88f0ccd9a93bb928d70d9"
     },
     "BIO-C14N-V04": {
+      "lifecycle_status": "DEPRECATED_LEGACY_ALIAS",
+      "superseded_by": "test_vectors.positive_vectors",
+      "forbidden_for_contracts": [
+        "ARKHE-BIOMEDICAL-CRYPTOGRAPHIC-VECTORS-v0.1"
+      ],
+      "removal_target_version": "0.2.0",
       "description": "Texto clínico em pt-BR já em Unicode 18.0.0 NFC (aceita NFC; rejeita forma decomposta NFD).",
       "input_json": "{\"label\":\"Avaliação clínica de ação rápida\",\"cou_id\":\"cou-004\"}",
       "canonical_utf8": "{\"cou_id\":\"cou-004\",\"label\":\"Avaliação clínica de ação rápida\"}",
@@ -321,6 +380,12 @@
       "expected_invalid_error": "REJECTED_NON_NFC_STRING"
     },
     "BIO-C14N-V05": {
+      "lifecycle_status": "DEPRECATED_LEGACY_ALIAS",
+      "superseded_by": "test_vectors.positive_vectors",
+      "forbidden_for_contracts": [
+        "ARKHE-BIOMEDICAL-CRYPTOGRAPHIC-VECTORS-v0.1"
+      ],
+      "removal_target_version": "0.2.0",
       "description": "Fronteiras exatas do domínio inteiro seguro [0 .. 2^53 - 1].",
       "input_json": "{\"min_safe_uint\":0,\"max_safe_uint\":9007199254740991,\"cou_id\":\"cou-005\"}",
       "canonical_utf8": "{\"cou_id\":\"cou-005\",\"max_safe_uint\":9007199254740991,\"min_safe_uint\":0}",
@@ -329,6 +394,12 @@
       "cou_digest": "d0923b59ec0bf5eb527e4275e8818db9fddcdf6b8fc33cf54c87f8833977fc20"
     },
     "BIO-C14N-V06": {
+      "lifecycle_status": "DEPRECATED_LEGACY_ALIAS",
+      "superseded_by": "test_vectors.positive_vectors.BIO-V03",
+      "forbidden_for_contracts": [
+        "ARKHE-BIOMEDICAL-CRYPTOGRAPHIC-VECTORS-v0.1"
+      ],
+      "removal_target_version": "0.2.0",
       "description": "Separação cruzada determinística de um mesmo payload sob todos os 6 separadores de domínio biomédicos.",
       "input_json": "{\"panel_size\":12,\"cou_id\":\"cou-006\"}",
       "canonical_utf8": "{\"cou_id\":\"cou-006\",\"panel_size\":12}",
@@ -494,6 +565,86 @@
       "length_prefix_overflow": "REJECTED_LENGTH_PREFIX_OVERFLOW"
     }
   },
+  "f05_digest_verification_states": {
+    "requirement_id": "F05",
+    "title": "F05 — Estados Independentes de Verificação de Digest (L1 Estrutural vs. L4 Integridade Criptográfica)",
+    "states_are_independent": true,
+    "format_valid_never_implies_match": true,
+    "not_verified_never_implies_match": true,
+    "mismatch_is_fail_closed": true,
+    "canonical_digest_spec_ref": "s3_cou_digest_spec",
+    "canonical_domain_separation_ref": "digest_domain_separation",
+    "required_states": [
+      "DIGEST_FORMAT_VALID",
+      "DIGEST_MATCH",
+      "DIGEST_MISMATCH",
+      "DIGEST_NOT_VERIFIED"
+    ],
+    "states": {
+      "DIGEST_FORMAT_VALID": {
+        "verification_layer": "L1_STRUCTURAL_FORMAT",
+        "implies_cryptographic_match": false,
+        "authorizes_integrity_claim": false,
+        "description": "O campo de digest satisfaz apenas a gramática sintática SHA-256 em hexadecimal minúsculo de 64 caracteres (^[0-9a-f]{64}$), sem recomputação criptográfica do payload canônico."
+      },
+      "DIGEST_MATCH": {
+        "verification_layer": "L4_EVIDENCE_INTEGRITY_VERIFIER",
+        "implies_cryptographic_match": true,
+        "authorizes_integrity_claim": true,
+        "description": "A verificação criptográfica L4 foi executada sobre o payload canônico JCS com o separador de domínio S3 esperado (ARKHE:BIOMEDICAL:*:V1 || 0x00 || JCS) e coincidiu byte a byte com o digest declarado."
+      },
+      "DIGEST_MISMATCH": {
+        "verification_layer": "L4_EVIDENCE_INTEGRITY_VERIFIER",
+        "implies_cryptographic_match": false,
+        "authorizes_integrity_claim": false,
+        "fail_closed_rejection_code": "REJECTED_DIGEST_MISMATCH",
+        "description": "A verificação criptográfica L4 foi executada e o digest recomputado divergiu do digest declarado (adulteração de payload, erro de canonicalização ou confusão de domínio). Falha fechada obrigatória."
+      },
+      "DIGEST_NOT_VERIFIED": {
+        "verification_layer": "L4_EVIDENCE_INTEGRITY_VERIFIER",
+        "implies_cryptographic_match": false,
+        "authorizes_integrity_claim": false,
+        "description": "A recomputação criptográfica L4 não foi executada (payload ausente, verificador indisponível ou apenas checagem estrutural L1 executada). Nunca pode ser promovido silenciosamente para DIGEST_MATCH."
+      }
+    },
+    "prohibited_conflations": [
+      "DIGEST_FORMAT_VALID_TO_DIGEST_MATCH",
+      "DIGEST_NOT_VERIFIED_TO_DIGEST_MATCH",
+      "DIGEST_FORMAT_VALID_TO_INTEGRITY_VERIFIED",
+      "LEGACY_SLASH_DOMAIN_TO_S3_COLON_DOMAIN"
+    ],
+    "rejection_codes": {
+      "invalid_digest_format": "REJECTED_INVALID_DIGEST_FORMAT",
+      "digest_mismatch": "REJECTED_DIGEST_MISMATCH",
+      "deprecated_legacy_domain_alias": "REJECTED_DEPRECATED_LEGACY_DOMAIN_ALIAS"
+    },
+    "state_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "format_state",
+        "verification_state",
+        "authorizes_integrity_claim"
+      ],
+      "properties": {
+        "format_state": {
+          "type": "string",
+          "const": "DIGEST_FORMAT_VALID"
+        },
+        "verification_state": {
+          "type": "string",
+          "enum": [
+            "DIGEST_MATCH",
+            "DIGEST_MISMATCH",
+            "DIGEST_NOT_VERIFIED"
+          ]
+        },
+        "authorizes_integrity_claim": {
+          "type": "boolean"
+        }
+      }
+    }
+  },
   "s3_invariants": [
     {
       "id": "BIO-C14N-I01",
@@ -524,6 +675,11 @@
       "id": "BIO-C14N-I06",
       "name": "epistemic_draft_and_implementation_lock",
       "summary": "Preserva CANONICALIZATION_PROFILE=SPECIFIED_DRAFT e IMPLEMENTATION=NOT_AUTHORIZED antes da autorização explícita de biblioteca de runtime."
+    },
+    {
+      "id": "BIO-C14N-I07",
+      "name": "f05_four_independent_digest_states_and_legacy_deprecation",
+      "summary": "Formaliza os 4 estados independentes F05 (DIGEST_FORMAT_VALID, DIGEST_MATCH, DIGEST_MISMATCH, DIGEST_NOT_VERIFIED), proibindo conflar validade sintática com correspondência criptográfica, e marca as seções legadas por barra como DEPRECATED_LEGACY_ALIAS até o corte v0.2."
     }
   ],
   "test_vectors": {

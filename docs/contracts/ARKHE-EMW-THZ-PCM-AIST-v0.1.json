@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://arkhe.computer/schemas/emw/v1/ARKHE-EMW-THZ-PCM-AIST-v0.1.json",
   "title": "ARKHE-EMW-THZ-PCM-AIST-v0.1 — Contrato Normativo VVUQ para Dispositivos Terahertz PCM AIST",
-  "description": "Contrato fechado em JSON Schema Draft 2020-12 para governança VVUQ de metassuperfícies e metamateriais terahertz baseados no material de mudança de fase AIST (Ag3In4Sb76Te17) sobre pilha MF2/Au. Impõe fronteira epistêmica estrita alinhada a arkhe-chain/python/reality_compiler/ir_contracts.py (DataOrigin.SIMULATION/THEORETICAL != DataOrigin.EXPERIMENT, FORBIDDEN_PROMOTION_SOURCES, SYNTHETIC_ORIGINS e RealityExtension.PHYSICAL) para os dois dispositivos de referência de Remon et al. (2026, doi:10.1016/j.optlastec.2026.117560): absorvedor MMPA (SSRR + dual C-type SSRR) e conversor de polarização cruzada (SRR assimétrico).",
+  "description": "Contrato fechado em JSON Schema Draft 2020-12 para governança VVUQ de metassuperfícies e metamateriais terahertz baseados no material de mudança de fase AIST (Ag5In5Sb60Te30) sobre pilha MF2 (MgF2, CaF2, SrF2 ou BaF2)/Au. Impõe fronteira epistêmica estrita alinhada a arkhe-chain/python/reality_compiler/ir_contracts.py (DataOrigin.SIMULATION/THEORETICAL != DataOrigin.EXPERIMENT, FORBIDDEN_PROMOTION_SOURCES, SYNTHETIC_ORIGINS e RealityExtension.PHYSICAL) para os dois dispositivos de referência de Remon et al. (2026, doi:10.1016/j.optlastec.2026.117560): absorvedor MMPA (SSRR + dual C-type SSRR) e conversor de polarização cruzada (SRR assimétrico).",
   "x-arkhe-contract": {
     "contract_id": "ARKHE-EMW-THZ-PCM-AIST-v0.1",
     "version": "0.1.0",
@@ -73,10 +73,17 @@
       "reference_doi": "10.1016/j.optlastec.2026.117560",
       "paper_evidence_tier": "SIMULATION_ONLY_FULL_WAVE",
       "paper_authority_eligible": false,
+      "pcm_stoichiometry": "Ag5In5Sb60Te30",
+      "dielectric_spacers": [
+        "MgF2",
+        "CaF2",
+        "SrF2",
+        "BaF2"
+      ],
       "mmpa_absorber": {
         "device_class": "MMPA_ABSORBER",
         "topology": "SSRR + dual C-type SSRR",
-        "stack_description": "AIST sobre MF2/Au",
+        "stack_description": "AIST (Ag5In5Sb60Te30) sobre MF2 (MgF2/CaF2/SrF2/BaF2)/Au",
         "p1_um": 24.0,
         "t_aist1_um": 1.8,
         "f_low_thz": 4.01,
@@ -89,7 +96,7 @@
       "cross_polarization_converter": {
         "device_class": "CROSS_POLARIZATION_CONVERTER",
         "topology": "SRR assimétrico",
-        "stack_description": "AIST sobre MF2/Au",
+        "stack_description": "AIST (Ag5In5Sb60Te30) sobre MF2 (MgF2/CaF2/SrF2/BaF2)/Au",
         "f_low_thz": 2.84,
         "f_high_thz": 6.28,
         "bandwidth_thz": 3.44,
@@ -214,7 +221,7 @@
     },
     "material_stack": {
       "$ref": "#/$defs/MaterialStack",
-      "description": "Parâmetros geométricos, térmicos e constitutivos da pilha AIST/MF2/Au."
+      "description": "Parâmetros geométricos, térmicos e constitutivos da pilha AIST (Ag5In5Sb60Te30) / MF2 (MgF2, CaF2, SrF2 ou BaF2) / Au."
     },
     "electromagnetic_metrics": {
       "$ref": "#/$defs/ElectromagneticMetrics",
@@ -359,6 +366,7 @@
       "required": [
         "resonator_topology",
         "pcm_material",
+        "pcm_stoichiometry",
         "dielectric_material",
         "ground_plane_material",
         "period_p1_um",
@@ -377,12 +385,22 @@
         "pcm_material": {
           "type": "string",
           "const": "AIST",
-          "description": "Material de mudança de fase canônico (AIST — Ag3In4Sb76Te17)."
+          "description": "Material de mudança de fase canônico (AIST — Ag5In5Sb60Te30)."
+        },
+        "pcm_stoichiometry": {
+          "type": "string",
+          "const": "Ag5In5Sb60Te30",
+          "description": "Estequiometria canônica do PCM AIST (Ag5In5Sb60Te30, conforme Remon et al. 2026)."
         },
         "dielectric_material": {
           "type": "string",
-          "const": "MF2",
-          "description": "Camada dielétrica espaçadora canônica (MF2)."
+          "enum": [
+            "MgF2",
+            "CaF2",
+            "SrF2",
+            "BaF2"
+          ],
+          "description": "Camada dielétrica espaçadora canônica da família MF2 (fluoretos alcalino-terrosos: MgF2, CaF2, SrF2 ou BaF2)."
         },
         "ground_plane_material": {
           "type": "string",

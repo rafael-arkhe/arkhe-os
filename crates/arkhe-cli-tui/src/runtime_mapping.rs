@@ -73,6 +73,7 @@ pub(crate) struct RuntimeSnapshot {
     pub(crate) gates: Vec<Gate>,
     pub(crate) worm_events: Vec<WormEvent>,
     pub(crate) invariants: Vec<Invariant>,
+    pub(crate) last_poll_latency_ms: Option<f64>,
 }
 
 impl RuntimeSnapshot {
@@ -101,6 +102,7 @@ impl RuntimeSnapshot {
             gates: Vec::new(),
             worm_events: Vec::new(),
             invariants: Vec::new(),
+            last_poll_latency_ms: None,
         }
     }
 
@@ -141,6 +143,7 @@ impl RuntimeSnapshot {
             gates: Vec::new(),
             worm_events: Vec::new(),
             invariants: Vec::new(),
+            last_poll_latency_ms: None,
         }
     }
 }

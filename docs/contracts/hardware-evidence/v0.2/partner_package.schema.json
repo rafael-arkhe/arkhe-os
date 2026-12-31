@@ -1,0 +1,447 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/hardware-evidence/v0.2/partner_package.schema.json",
+  "title": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2 — Pacote de Evidência de Parceiro (partner_package)",
+  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12, additionalProperties: false) para pacotes de evidência submetidos por parceiros de hardware no ecossistema Arkhe-OS. Materializa a família ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.1/v0.2 referenciada pelo Catálogo UCF, define os tipos primitivos compartilhados via $defs para composição por $ref relativo e impõe as travas epistêmicas de fase SPECIFIED_DRAFT (HJS-I11, HJS-I12 e HJS-I15): participação de parceiro não equivale a validação independente, AACA não pode atuar como verificador independente e o pacote jamais concede autoridade executiva.",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2",
+    "schema_artifact": "partner_package.schema.json",
+    "version": "0.2.0-draft",
+    "supersedes": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.1",
+    "compatible_contract_refs": [
+      "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.1",
+      "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2"
+    ],
+    "domain": "hardware-evidence",
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
+    "freeze_lock": "FREEZE_NOT_AUTHORIZED",
+    "phase_0_locks": {
+      "PHYSICAL_TESTS": "NOT_AUTHORIZED",
+      "INDUSTRIAL_VALIDATION": "NOT_ESTABLISHED",
+      "authority_eligible": false
+    },
+    "envelope_type": "NETWORK_EVIDENCE_ENVELOPE",
+    "invariants": [
+      "HJS-I11",
+      "HJS-I12",
+      "HJS-I15"
+    ],
+    "canonicalization_profile": "AOS-JSON-C14N-1",
+    "format_policy": {
+      "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+      "draft_2020_12_annotation_trap_mitigated": true
+    },
+    "immutable_contract_refs": {
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
+      "provenance": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+      "hw": "https://arkhe.computer/schemas/aos/v1/AOS-HW-001.schema.json",
+      "ucf_protocol_catalog": "https://arkhe.computer/schemas/aos/v1/AOS-UCF-PROTOCOL-CATALOG-v0.1.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "partner_package_id",
+    "partner_identity",
+    "independent_verifier_entity_id",
+    "partner_participation_counts_as_independent_validation",
+    "self_verification_allowed",
+    "authority_eligible",
+    "hardware_domain",
+    "hbom_digest",
+    "package_digest",
+    "manifest_items",
+    "custody_chain",
+    "ip_pre_transfer_registration_ref",
+    "network_evidence_envelope",
+    "submitted_at_utc",
+    "epistemic_locks",
+    "immutable_contract_refs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "arkhe.hardware_evidence.partner_package.v0.2",
+      "description": "Versão fechada do esquema de pacote de evidência de parceiro (v0.2)."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2",
+      "description": "Identificador normativo estável da família ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2."
+    },
+    "partner_package_id": {
+      "$ref": "#/$defs/Identifier",
+      "description": "Identificador único e imutável deste pacote submetido pelo parceiro."
+    },
+    "partner_identity": {
+      "$ref": "#/$defs/PartnerIdentity",
+      "description": "Identidade declarada do parceiro fabricante, laboratório externo ou fornecedor de substrato."
+    },
+    "independent_verifier_entity_id": {
+      "$ref": "#/$defs/NonAacaEntityId",
+      "description": "Identificador do verificador independente designado (HJS-I12), estritamente distinto de partner_identity.partner_entity_id e jamais AACA."
+    },
+    "partner_participation_counts_as_independent_validation": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante HJS-I12: a entrega ou participação do parceiro jamais conta como validação independente."
+    },
+    "self_verification_allowed": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante HJS-I12: autoverificação pelo próprio parceiro ou executor é estritamente proibida."
+    },
+    "authority_eligible": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante HJS-I11: um pacote de evidência de parceiro nunca confere autoridade executiva ou aprovação operacional."
+    },
+    "hardware_domain": {
+      "$ref": "#/$defs/HardwareDomain",
+      "description": "Domínio de P&D de hardware (H01–H05) associado ao pacote submetido."
+    },
+    "hbom_digest": {
+      "$ref": "#/$defs/PrefixedDigest",
+      "description": "Digest criptográfico imutável do Hardware Bill of Materials (HBOM) associado ao pacote."
+    },
+    "package_digest": {
+      "$ref": "#/$defs/PrefixedDigest",
+      "description": "Digest criptográfico imutável (sha256 ou blake3) do pacote canonicalizado sob AOS-JSON-C14N-1."
+    },
+    "manifest_items": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/PackageManifestItem"
+      },
+      "description": "Inventário fechado de artefatos incluídos no pacote com digests individuais verificáveis."
+    },
+    "custody_chain": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/ChainOfCustodyEntry"
+      },
+      "description": "Cadeia contínua de custódia física e lógica da amostra ou lote associado."
+    },
+    "ip_pre_transfer_registration_ref": {
+      "$ref": "#/$defs/Identifier",
+      "description": "Referência obrigatória ao registro prévio de propriedade intelectual e proveniência anterior à transferência."
+    },
+    "network_evidence_envelope": {
+      "$ref": "#/$defs/NetworkEvidenceEnvelopeRef",
+      "description": "Vínculo ao envelope NETWORK_EVIDENCE_ENVELOPE usado para transporte auditável (HJS-I11, HJS-I15)."
+    },
+    "submitted_at_utc": {
+      "$ref": "#/$defs/UtcTimestamp",
+      "description": "Instante UTC em formato RFC 3339 estrito da submissão do pacote."
+    },
+    "epistemic_locks": {
+      "$ref": "#/$defs/EpistemicLocks",
+      "description": "Travas epistêmicas imutáveis de fase SPECIFIED_DRAFT."
+    },
+    "immutable_contract_refs": {
+      "$ref": "#/$defs/ImmutableContractRefs",
+      "description": "Referências imutáveis em modo somente leitura aos contratos centrais do Arkhe-OS."
+    }
+  },
+  "$defs": {
+    "Identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:/-]+$",
+      "description": "Identificador estável ASCII sem espaços em branco."
+    },
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": ".*\\S.*",
+      "description": "Texto não vazio contendo ao menos um caractere não branco."
+    },
+    "NonAacaEntityId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:/-]+$",
+      "not": {
+        "pattern": "(^|[^A-Za-z0-9])[Aa][Aa][Cc][Aa]($|[^A-Za-z0-9])"
+      },
+      "description": "Identificador de entidade humana ou institucional acreditada que nunca pode referenciar AACA."
+    },
+    "UtcTimestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$",
+      "description": "Timestamp UTC em formato RFC 3339 estrito terminado em 'Z'."
+    },
+    "PrefixedDigest": {
+      "type": "string",
+      "pattern": "^(sha256|blake3):[0-9a-f]{64}$",
+      "description": "Digest criptográfico prefixado com 'sha256:' ou 'blake3:' seguido de 64 dígitos hexadecimais minúsculos."
+    },
+    "HardwareDomain": {
+      "type": "string",
+      "enum": [
+        "H01",
+        "H02",
+        "H03",
+        "H04",
+        "H05"
+      ],
+      "description": "Domínio canônico de P&D de hardware (H01–H05) conforme ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1."
+    },
+    "HardwareEvidenceInvariantId": {
+      "type": "string",
+      "enum": [
+        "HJS-I11",
+        "HJS-I12",
+        "HJS-I13",
+        "HJS-I14",
+        "HJS-I15"
+      ],
+      "description": "Invariantes normativos HJS-I11..HJS-I15 da família ARKHE-HARDWARE-EVIDENCE-SCHEMA."
+    },
+    "EpistemicLocks": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Travas epistêmicas imutáveis exigidas enquanto o contrato permanecer em fase SPECIFIED_DRAFT.",
+      "required": [
+        "epistemic_status",
+        "implementation_lock",
+        "freeze_lock",
+        "physical_tests",
+        "industrial_validation",
+        "fail_closed_verdict"
+      ],
+      "properties": {
+        "epistemic_status": {
+          "type": "string",
+          "const": "SPECIFIED_DRAFT",
+          "description": "Estado epistêmico atual do contrato de evidência de hardware."
+        },
+        "implementation_lock": {
+          "type": "string",
+          "const": "IMPLEMENTATION_NOT_AUTHORIZED",
+          "description": "Trava impedindo promoção automática para implementação operacional."
+        },
+        "freeze_lock": {
+          "type": "string",
+          "const": "FREEZE_NOT_AUTHORIZED",
+          "description": "Trava impedindo congelamento prematuro do contrato."
+        },
+        "physical_tests": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED",
+          "description": "Trava de Fase 0 impedindo autorização de ensaios físicos sem aprovação HSE."
+        },
+        "industrial_validation": {
+          "type": "string",
+          "const": "NOT_ESTABLISHED",
+          "description": "Trava de Fase 0 indicando que validação industrial não está estabelecida."
+        },
+        "fail_closed_verdict": {
+          "type": "string",
+          "const": "INDETERMINATE",
+          "description": "Veredito fail-closed obrigatório diante de lacuna ou violação de evidência."
+        }
+      }
+    },
+    "ImmutableContractRefs": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referências imutáveis em modo somente leitura aos contratos centrais do Arkhe-OS sem redefini-los.",
+      "required": [
+        "auth",
+        "effect",
+        "recovery",
+        "provenance",
+        "hw"
+      ],
+      "properties": {
+        "auth": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+        },
+        "effect": {
+          "type": "string",
+          "const": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+        },
+        "recovery": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        },
+        "provenance": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
+        },
+        "hw": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-HW-001.schema.json"
+        }
+      }
+    },
+    "PartnerIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Identidade declarada do parceiro externo submetendo o pacote de evidência.",
+      "required": [
+        "partner_entity_id",
+        "organization_name",
+        "role",
+        "declared_jurisdiction"
+      ],
+      "properties": {
+        "partner_entity_id": {
+          "$ref": "#/$defs/Identifier",
+          "description": "Identificador único da entidade parceira."
+        },
+        "organization_name": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Razão social ou denominação institucional do parceiro."
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "FOUNDRY",
+            "OSAT",
+            "SUBSTRATE_SUPPLIER",
+            "TEST_LAB_PARTNER",
+            "SYSTEM_INTEGRATOR"
+          ],
+          "description": "Papel operacional do parceiro na cadeia de hardware."
+        },
+        "declared_jurisdiction": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Jurisdição regulatória declarada para fins de conformidade e controle de exportação."
+        }
+      }
+    },
+    "PackageManifestItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Entrada individual do manifesto de artefatos do pacote do parceiro.",
+      "required": [
+        "artifact_path",
+        "artifact_kind",
+        "digest",
+        "byte_length"
+      ],
+      "properties": {
+        "artifact_path": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Caminho relativo canônico do artefato dentro do pacote."
+        },
+        "artifact_kind": {
+          "type": "string",
+          "enum": [
+            "HBOM",
+            "SCHEMATIC",
+            "CAD_GERBER",
+            "RTL_NETLIST",
+            "FIRMWARE_IMAGE",
+            "LOT_TRACEABILITY",
+            "RAW_MEASUREMENT_ARCHIVE"
+          ],
+          "description": "Categoria fechada do artefato listado no manifesto."
+        },
+        "digest": {
+          "$ref": "#/$defs/PrefixedDigest",
+          "description": "Digest criptográfico verificável do artefato."
+        },
+        "byte_length": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Tamanho exato do artefato em bytes."
+        }
+      }
+    },
+    "ChainOfCustodyEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Registro individual de transferência na cadeia de custódia de amostra ou lote.",
+      "required": [
+        "custody_event_id",
+        "custodian_entity_id",
+        "tamper_evident_seal_id",
+        "recorded_at_utc",
+        "event_digest"
+      ],
+      "properties": {
+        "custody_event_id": {
+          "$ref": "#/$defs/Identifier",
+          "description": "Identificador único do evento de custódia."
+        },
+        "custodian_entity_id": {
+          "$ref": "#/$defs/Identifier",
+          "description": "Identidade do custodiante responsável no instante do registro."
+        },
+        "tamper_evident_seal_id": {
+          "$ref": "#/$defs/Identifier",
+          "description": "Identificador do lacre físico ou lógico evidenciador de violação."
+        },
+        "recorded_at_utc": {
+          "$ref": "#/$defs/UtcTimestamp",
+          "description": "Instante UTC RFC 3339 estrito do evento de custódia."
+        },
+        "event_digest": {
+          "$ref": "#/$defs/PrefixedDigest",
+          "description": "Digest criptográfico imutável do evento de custódia."
+        }
+      }
+    },
+    "NetworkEvidenceEnvelopeRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referência fechada ao envelope NETWORK_EVIDENCE_ENVELOPE (HJS-I11, HJS-I15) sem duplicar definição de transporte UCF.",
+      "required": [
+        "envelope_type",
+        "envelope_digest",
+        "canonicalization_profile"
+      ],
+      "properties": {
+        "envelope_type": {
+          "type": "string",
+          "const": "NETWORK_EVIDENCE_ENVELOPE",
+          "description": "Tipo canônico de envelope referenciado pelo Catálogo UCF."
+        },
+        "envelope_digest": {
+          "$ref": "#/$defs/PrefixedDigest",
+          "description": "Digest criptográfico do envelope de evidência de rede."
+        },
+        "canonicalization_profile": {
+          "type": "string",
+          "const": "AOS-JSON-C14N-1",
+          "description": "Perfil canônico de serialização determinística."
+        }
+      }
+    },
+    "PartnerPackageRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referência imutável por identificador e digest a um partner_package validado.",
+      "required": [
+        "partner_package_id",
+        "partner_entity_id",
+        "package_digest"
+      ],
+      "properties": {
+        "partner_package_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "partner_entity_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "package_digest": {
+          "$ref": "#/$defs/PrefixedDigest"
+        }
+      }
+    }
+  }
+}

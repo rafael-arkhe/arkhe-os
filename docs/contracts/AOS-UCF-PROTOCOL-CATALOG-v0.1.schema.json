@@ -317,6 +317,19 @@
             "$ref": "#/$defs/HardwareEvidenceInvariantId"
           }
         },
+        "schema_dir": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Subdiretório versionado onde os JSON Schemas Draft 2020-12 da família estão publicados."
+        },
+        "schema_files": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/NonEmptyString"
+          },
+          "description": "Lista fechada dos arquivos JSON Schema Draft 2020-12 individuais publicados sob schema_dir."
+        },
         "non_duplication_rule": {
           "$ref": "#/$defs/NonEmptyString"
         }

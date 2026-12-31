@@ -1,0 +1,280 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/aos/v1/ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1.schema.json",
+  "title": "ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1 — Esquema Normativo de Registro de Arbitragem Semântica",
+  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12, additionalProperties: false) para registros de arbitragem sobre declarações PSDL no Arkhe-OS UCF. Define o contrato de campos excluídos no cálculo determinístico de record_digest sob AOS-JSON-C14N-1, o bloco obrigatório does_not_prove, a trava promoted_to_verified=false, o comportamento fail-closed sob INSUFFICIENT_EVALUATION e a proibição estrita de CONSENSUS quando contradiction_ledger for não vazio ou dentro de entradas do contradiction_ledger.",
+  "x-aos-contract": {
+    "contract_id": "ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1",
+    "version": "0.1.0-draft",
+    "canonicalization_profile": "AOS-JSON-C14N-1",
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
+    "freeze_lock": "FREEZE_NOT_AUTHORIZED",
+    "boundary_rule": "Um registro de arbitragem nunca promove automaticamente a VERIFIED (promoted_to_verified=false), exige does_not_prove não vazio, falha fechado sob INSUFFICIENT_EVALUATION e proíbe CONSENSUS quando houver qualquer entrada em contradiction_ledger.",
+    "digest_contract": {
+      "digest_field": "record_digest",
+      "algorithm": "SHA-256",
+      "canonicalization_profile": "AOS-JSON-C14N-1",
+      "format": "sha256:<64-lowercase-hex>",
+      "excluded_fields": [
+        "record_digest",
+        "integrity",
+        "signature",
+        "payload_digest",
+        "homologation_state",
+        "registry_internal_state"
+      ]
+    },
+    "immutable_contract_refs": {
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
+      "psdl": "https://arkhe.computer/schemas/aos/v1/ARKHE-OS-PSDL-SCHEMA-v0.1.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "arbitration_record_id",
+    "psd_ref",
+    "record_digest",
+    "evaluation_status",
+    "arbitration_outcome",
+    "promoted_to_verified",
+    "does_not_prove",
+    "contradiction_ledger",
+    "evaluator_identities",
+    "recorded_at_utc",
+    "immutable_contract_refs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "aos.ucf.arbitration-record.v0.1",
+      "description": "Versão fechada do esquema de registro de arbitragem v0.1."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1",
+      "description": "Identificador normativo estável deste contrato de registro de arbitragem."
+    },
+    "arbitration_record_id": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Identificador único e imutável deste registro de arbitragem."
+    },
+    "psd_ref": {
+      "$ref": "#/$defs/PsdReference",
+      "description": "Referência imutável à declaração PSDL arbitrada (psd_id, protocol_id e declaration_digest)."
+    },
+    "record_digest": {
+      "$ref": "#/$defs/PrefixedSha256",
+      "description": "Digest SHA-256 calculado sobre o registro canonicalizado sob AOS-JSON-C14N-1 após excluir os campos declarados em x-aos-contract.digest_contract.excluded_fields."
+    },
+    "evaluation_status": {
+      "type": "string",
+      "enum": [
+        "SUFFICIENT_EVALUATION",
+        "INSUFFICIENT_EVALUATION"
+      ],
+      "description": "Estado de suficiência da avaliação independente; INSUFFICIENT_EVALUATION impõe desfecho fail-closed."
+    },
+    "arbitration_outcome": {
+      "type": "string",
+      "enum": [
+        "CONSENSUS",
+        "CONTESTED",
+        "UNRESOLVED_CONTRADICTION",
+        "INSUFFICIENT_EVALUATION",
+        "REJECTED_FAIL_CLOSED"
+      ],
+      "description": "Resultado da arbitragem; CONSENSUS é estritamente proibido quando contradiction_ledger for não vazio ou quando evaluation_status for INSUFFICIENT_EVALUATION."
+    },
+    "promoted_to_verified": {
+      "type": "boolean",
+      "const": false,
+      "description": "Trava epistêmica obrigatória: registro de arbitragem jamais promove automaticamente a VERIFIED."
+    },
+    "does_not_prove": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/NonEmptyString"
+      },
+      "description": "Lista não vazia e explícita das afirmações que este registro de arbitragem não comprova."
+    },
+    "contradiction_ledger": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/ContradictionEntry"
+      },
+      "description": "Registro imutável de contradições detectadas durante a arbitragem. Qualquer entrada proíbe arbitration_outcome=CONSENSUS."
+    },
+    "evaluator_identities": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/NonEmptyString"
+      },
+      "description": "Identidades dos avaliadores independentes que produziram o registro de arbitragem."
+    },
+    "recorded_at_utc": {
+      "$ref": "#/$defs/UtcTimestamp",
+      "description": "Instante UTC de emissão do registro de arbitragem."
+    },
+    "immutable_contract_refs": {
+      "$ref": "#/$defs/ImmutableCoreContractRefs",
+      "description": "Referências imutáveis por $id aos contratos centrais AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "contradiction_ledger": {
+            "type": "array",
+            "minItems": 1
+          }
+        },
+        "required": [
+          "contradiction_ledger"
+        ]
+      },
+      "then": {
+        "properties": {
+          "arbitration_outcome": {
+            "enum": [
+              "CONTESTED",
+              "UNRESOLVED_CONTRADICTION",
+              "INSUFFICIENT_EVALUATION",
+              "REJECTED_FAIL_CLOSED"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evaluation_status": {
+            "const": "INSUFFICIENT_EVALUATION"
+          }
+        },
+        "required": [
+          "evaluation_status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "arbitration_outcome": {
+            "enum": [
+              "INSUFFICIENT_EVALUATION",
+              "REJECTED_FAIL_CLOSED"
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    },
+    "UcfIdentifier": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[A-Z][A-Z0-9._:-]*$"
+    },
+    "PrefixedSha256": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "UtcTimestamp": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+    },
+    "PsdReference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "psd_id",
+        "protocol_id",
+        "declaration_digest"
+      ],
+      "properties": {
+        "psd_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "protocol_id": {
+          "$ref": "#/$defs/UcfIdentifier"
+        },
+        "declaration_digest": {
+          "$ref": "#/$defs/PrefixedSha256"
+        }
+      }
+    },
+    "ContradictionEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contradiction_id",
+        "claim_a_ref",
+        "claim_b_ref",
+        "conflict_summary",
+        "resolution_state"
+      ],
+      "properties": {
+        "contradiction_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "claim_a_ref": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "claim_b_ref": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "conflict_summary": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "resolution_state": {
+          "type": "string",
+          "enum": [
+            "OPEN",
+            "ESCALATED",
+            "DEFERRED_TO_HUMAN_BOUNDARY"
+          ],
+          "description": "Estado de resolução da contradição; CONSENSUS é estritamente proibido em contradiction_ledger."
+        }
+      }
+    },
+    "ImmutableCoreContractRefs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "auth_contract_id",
+        "effect_contract_id",
+        "recovery_contract_id"
+      ],
+      "properties": {
+        "auth_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+        },
+        "effect_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+        },
+        "recovery_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        }
+      }
+    }
+  }
+}

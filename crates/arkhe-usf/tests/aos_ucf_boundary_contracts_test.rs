@@ -34,12 +34,19 @@ const RESOURCE_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-RESOURCE-001.sc
 const CORE_AUTH_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-AUTH-001.schema.json";
 const CORE_EFFECT_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-EFFECT-001.schema.json";
 const CORE_RECOVERY_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-RECOVERY-001.schema.json";
+const PSDL_SCHEMA_REL_PATH: &str = "../../docs/contracts/ARKHE-OS-PSDL-SCHEMA-v0.1.schema.json";
+const ARBITRATION_RECORD_SCHEMA_REL_PATH: &str =
+    "../../docs/contracts/ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1.schema.json";
 
 const CORE_AUTH_ID: &str = "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json";
 const CORE_EFFECT_ID: &str = "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json";
 const CORE_RECOVERY_ID: &str = "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json";
 const RISK_CLASSIFICATION_ID: &str =
     "https://arkhe.computer/schemas/aos/v1/AOS-UCF-RISK-CLASSIFICATION-v0.1.schema.json";
+const PSDL_SCHEMA_ID: &str =
+    "https://arkhe.computer/schemas/aos/v1/ARKHE-OS-PSDL-SCHEMA-v0.1.schema.json";
+const ARBITRATION_RECORD_SCHEMA_ID: &str =
+    "https://arkhe.computer/schemas/aos/v1/ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1.schema.json";
 
 const RISK_TIERS: [&str; 5] = ["R0", "R1", "R2", "R3", "R4"];
 
@@ -2590,22 +2597,26 @@ fn ucf_adapter_interface_contract_enforces_p0_p10_m01_m20_req001_015_and_non_dup
         "promoção indevida de freeze_lock deve falhar fechado"
     );
 
-    // Paridade CI: `ci_conformance_gate` do contrato e `.github/workflows/contracts-guard.yml`
-    // devem exigir o job `aos-json-c14n-ucf-guard`, os caminhos gatilho (incluindo
-    // `tools/scripts/verify_aos_ucf_s0_s9.py` em `push.paths` e `pull_request.paths`) e todos os
-    // comandos normativos exigidos (incluindo `verify_aos_ucf_s0_s9.py --mode self-test` e
-    // `--test aos_ucf_protocol_catalog_test`).
-    let contract_trigger_paths: Vec<&str> = contract
-        .pointer("/ci_conformance_gate/required_trigger_paths")
+    // Paridade CI: `ci_conformance_gate` de `ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft.json`
+    // e `.github/workflows/contracts-guard.yml` devem exigir o job `aos-json-c14n-ucf-guard`,
+    // os caminhos gatilho (incluindo `tools/scripts/verify_aos_ucf_s0_s9.py` em `push.paths` e
+    // `pull_request.paths`) e todos os comandos normativos exigidos (incluindo
+    // `verify_aos_ucf_s0_s9.py --mode self-test` e `--test aos_ucf_protocol_catalog_test`).
+    let ci_gate = contract
+        .get("ci_conformance_gate")
+        .and_then(Value::as_object)
+        .expect("ci_conformance_gate ausente em ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft.json");
+    let contract_trigger_paths: Vec<&str> = ci_gate
+        .get("required_trigger_paths")
         .and_then(Value::as_array)
-        .expect("ci_conformance_gate.required_trigger_paths ausente no contrato")
+        .expect("ci_conformance_gate.required_trigger_paths ausente")
         .iter()
         .filter_map(Value::as_str)
         .collect();
-    let contract_required_checks: Vec<&str> = contract
-        .pointer("/ci_conformance_gate/required_checks")
+    let contract_checks: Vec<&str> = ci_gate
+        .get("required_checks")
         .and_then(Value::as_array)
-        .expect("ci_conformance_gate.required_checks ausente no contrato")
+        .expect("ci_conformance_gate.required_checks ausente")
         .iter()
         .filter_map(Value::as_str)
         .collect();
@@ -2644,12 +2655,12 @@ fn ucf_adapter_interface_contract_enforces_p0_p10_m01_m20_req001_015_and_non_dup
         "gatilho 'tools/scripts/verify_aos_ucf_s0_s9.py' deve estar presente em push.paths e pull_request.paths de .github/workflows/contracts-guard.yml"
     );
     assert!(
-        contract_required_checks
+        contract_checks
             .contains(&"python3 -O tools/scripts/verify_aos_ucf_s0_s9.py --mode self-test"),
         "verificador 'python3 -O tools/scripts/verify_aos_ucf_s0_s9.py --mode self-test' ausente em ci_conformance_gate.required_checks"
     );
     assert!(
-        contract_required_checks
+        contract_checks
             .iter()
             .any(|cmd| cmd.contains("cargo test --locked -p arkhe-usf")
                 && cmd.contains("--test aos_ucf_protocol_catalog_test")),
@@ -2671,8 +2682,470 @@ fn ucf_adapter_interface_contract_enforces_p0_p10_m01_m20_req001_015_and_non_dup
         "cargo test --locked -p arkhe-ai-mcp --test ucf_p10_boundary_invariants_test",
     ] {
         assert!(
+            contract_checks
+                .iter()
+                .any(|check| check.contains(required_cmd)),
+            "comando obrigatório ausente em ci_conformance_gate.required_checks: '{required_cmd}'"
+        );
+        assert!(
             workflow_raw.contains(required_cmd),
             "comando obrigatório ausente no job aos-json-c14n-ucf-guard: '{required_cmd}'"
         );
     }
+}
+
+fn collect_schema_patterns(value: &Value, out: &mut Vec<String>) {
+    match value {
+        Value::Object(map) => {
+            if let Some(Value::String(pat)) = map.get("pattern") {
+                out.push(pat.clone());
+            }
+            for child in map.values() {
+                collect_schema_patterns(child, out);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                collect_schema_patterns(item, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn assert_draft_2020_12_schema_compiles(
+    schema: &Value,
+    expected_id: &str,
+    expected_digest_field: &str,
+) -> Vec<String> {
+    assert_eq!(
+        schema.get("$schema").and_then(Value::as_str),
+        Some(JSON_SCHEMA_DRAFT_2020_12),
+        "schema '{expected_id}' deve declarar $schema Draft 2020-12"
+    );
+    assert_eq!(
+        schema.get("$id").and_then(Value::as_str),
+        Some(expected_id),
+        "schema deve declarar $id canônico '{expected_id}'"
+    );
+    assert_eq!(
+        schema.get("type").and_then(Value::as_str),
+        Some("object"),
+        "schema '{expected_id}' deve declarar type=object na raiz"
+    );
+    assert_eq!(
+        schema.get("additionalProperties").and_then(Value::as_bool),
+        Some(false),
+        "schema '{expected_id}' deve fechar additionalProperties=false na raiz"
+    );
+
+    let mut refs = Vec::new();
+    arkhe_usf::schemas::collect_schema_refs(schema, &mut refs);
+    assert!(
+        !refs.is_empty(),
+        "schema '{expected_id}' deve definir e referenciar $defs locais"
+    );
+    for r in &refs {
+        resolve_local_ref(schema, r).unwrap_or_else(|err| {
+            panic!("falha de compilação Draft 2020-12 em '{expected_id}' ao resolver $ref '{r}': {err}")
+        });
+    }
+
+    let mut patterns = Vec::new();
+    collect_schema_patterns(schema, &mut patterns);
+    for pat in &patterns {
+        matches_supported_pattern(pat, "probe").unwrap_or_else(|err| {
+            panic!("padrão regex inválido/não suportado em '{expected_id}': {err}")
+        });
+    }
+
+    let digest_contract = schema
+        .pointer("/x-aos-contract/digest_contract")
+        .and_then(Value::as_object)
+        .unwrap_or_else(|| {
+            panic!("schema '{expected_id}' deve declarar x-aos-contract.digest_contract")
+        });
+    assert_eq!(
+        digest_contract.get("digest_field").and_then(Value::as_str),
+        Some(expected_digest_field)
+    );
+    assert_eq!(
+        digest_contract
+            .get("canonicalization_profile")
+            .and_then(Value::as_str),
+        Some(arkhe_usf::aos_json_c14n_1::AOS_JSON_C14N_1_PROFILE_ID)
+    );
+    assert_eq!(
+        digest_contract.get("algorithm").and_then(Value::as_str),
+        Some("SHA-256")
+    );
+
+    let excluded_fields: Vec<String> = digest_contract
+        .get("excluded_fields")
+        .and_then(Value::as_array)
+        .expect("digest_contract.excluded_fields deve ser array")
+        .iter()
+        .map(|v| {
+            v.as_str()
+                .expect("entrada de excluded_fields deve ser string")
+                .to_string()
+        })
+        .collect();
+    assert!(
+        excluded_fields.iter().any(|f| f == expected_digest_field),
+        "excluded_fields de '{expected_id}' deve excluir '{expected_digest_field}'"
+    );
+    for envelope_field in arkhe_usf::aos_json_c14n_1::FORBIDDEN_ENVELOPE_PAYLOAD_FIELDS {
+        assert!(
+            excluded_fields.iter().any(|f| f == envelope_field),
+            "excluded_fields de '{expected_id}' deve excluir campo de envelope AOS-JSON-C14N-1 '{envelope_field}'"
+        );
+    }
+
+    excluded_fields
+}
+
+fn compute_excluded_fields_digest(doc: &Value, excluded_fields: &[String]) -> String {
+    let mut stripped = doc.clone();
+    let map = stripped
+        .as_object_mut()
+        .expect("documento para cálculo de digest deve ser objeto JSON");
+    for field in excluded_fields {
+        map.remove(field);
+    }
+    let raw = serde_json::to_vec(&stripped).expect("serialização JSON para cálculo de digest");
+    let canonical = arkhe_usf::aos_json_c14n_1::canonicalize_aos_json_c14n_1(
+        &raw,
+        &arkhe_usf::aos_json_c14n_1::CanonicalizeOptions::default(),
+    )
+    .expect("documento sem campos excluídos deve canonicalizar sob AOS-JSON-C14N-1");
+    format!("sha256:{}", canonical.sha256_hex)
+}
+
+fn synthetic_tcp_psdl_declaration(excluded_fields: &[String]) -> Value {
+    let mut doc = json!({
+        "schema_version": "aos.ucf.psdl.v0.1",
+        "contract_id": "ARKHE-OS-PSDL-SCHEMA-v0.1",
+        "psd_id": "PSD-UCF-NET-001-TCP-v0.1",
+        "protocol_id": "UCF-NET-001",
+        "protocol_name": "TCP",
+        "version_profile": "RFC 9293 (TCP)",
+        "domain": "UCF-NET",
+        "layer": "P2",
+        "declaration_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "epistemic_boundary": {
+            "promoted_to_verified": false,
+            "grants_arkhe_authority": false,
+            "ack_implies_verified": false,
+            "does_not_prove": [
+                "TCP ACK não comprova execução ou finalização de efeito de aplicação sob AOS-EFFECT-001",
+                "Estado de conexão TCP não concede ArkheAuthority nem substitui AOS-AUTH-001"
+            ],
+            "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
+            "freeze_lock": "FREEZE_NOT_AUTHORIZED"
+        },
+        "semantic_claims": {
+            "identity_semantics": "Endpoint de conexão observável; registrado via AOS-IDENTITY-BINDING-001 sem promoção a ArkheAuthority.",
+            "delivery_semantics": "Fluxo confiável orientado a conexão sobre IP; sem garantia de efeito de aplicação.",
+            "finality_semantics": "ACKNOWLEDGED de transporte nunca promove para VERIFIED ou COMPLETED.",
+            "failure_semantics": "Timeout ou reset pós-despacho permanece UNCONFIRMED até reconciliação explícita via AOS-RECOVERY-001.",
+            "timeout_state": "UNCONFIRMED",
+            "blind_retry_permitted": false
+        },
+        "evaluation_policy": {
+            "insufficient_evaluation_behavior": "FAIL_CLOSED_REJECT",
+            "unknown_claim_behavior": "INSUFFICIENT_EVALUATION"
+        },
+        "evidence_requirements": [
+            "AOS_EFFECT_RECONCILIATION_RECEIPT",
+            "TRANSPORT_SESSION_TRANSCRIPT_DIGEST"
+        ],
+        "immutable_contract_refs": core_refs_json()
+    });
+    let digest = compute_excluded_fields_digest(&doc, excluded_fields);
+    doc["declaration_digest"] = json!(digest);
+    doc
+}
+
+fn synthetic_tcp_arbitration_record(tcp_psdl: &Value, excluded_fields: &[String]) -> Value {
+    let mut doc = json!({
+        "schema_version": "aos.ucf.arbitration-record.v0.1",
+        "contract_id": "ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1",
+        "arbitration_record_id": "arb-ucf-net-001-tcp-0001",
+        "psd_ref": {
+            "psd_id": tcp_psdl["psd_id"].clone(),
+            "protocol_id": tcp_psdl["protocol_id"].clone(),
+            "declaration_digest": tcp_psdl["declaration_digest"].clone()
+        },
+        "record_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "evaluation_status": "SUFFICIENT_EVALUATION",
+        "arbitration_outcome": "CONSENSUS",
+        "promoted_to_verified": false,
+        "does_not_prove": [
+            "Arbitragem semântica de declaração PSDL não promove o protocolo para VERIFIED",
+            "Consenso documental não substitui homologação independente H0–H5"
+        ],
+        "contradiction_ledger": [],
+        "evaluator_identities": [
+            "arkhe:verifier:psdl-independent-01",
+            "arkhe:verifier:psdl-independent-02"
+        ],
+        "recorded_at_utc": "2026-12-31T00:00:00Z",
+        "immutable_contract_refs": core_refs_json()
+    });
+    let digest = compute_excluded_fields_digest(&doc, excluded_fields);
+    doc["record_digest"] = json!(digest);
+    doc
+}
+
+/// Guardrail Mecânico — Teste consumidor que falha fechado se
+/// `docs/contracts/ARKHE-OS-PSDL-SCHEMA-v0.1.schema.json` ou
+/// `docs/contracts/ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1.schema.json` forem deletados,
+/// falharem na compilação Draft 2020-12, quebrarem o contrato de exclusão de campos de
+/// `declaration_digest`/`record_digest` ou aceitarem qualquer caso negativo `PSDL-N001..N004`.
+#[test]
+fn psdl_and_arbitration_schemas_compile_and_reject_n001_n004() {
+    // 1) Carregamento fail-closed + conformidade AOS-JSON-C14N-1 + compilação Draft 2020-12
+    let psdl_raw =
+        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(PSDL_SCHEMA_REL_PATH))
+            .expect(
+                "FAIL_CLOSED: schema obrigatório ARKHE-OS-PSDL-SCHEMA-v0.1.schema.json ausente",
+            );
+    let arb_raw = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join(ARBITRATION_RECORD_SCHEMA_REL_PATH),
+    )
+    .expect(
+        "FAIL_CLOSED: schema obrigatório ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1.schema.json ausente",
+    );
+
+    let psdl_schema =
+        arkhe_usf::aos_json_c14n_1::parse_aos_json_c14n_1_bytes(psdl_raw.as_bytes(), true)
+            .expect("ARKHE-OS-PSDL-SCHEMA-v0.1.schema.json deve obedecer AOS-JSON-C14N-1");
+    let arb_schema =
+        arkhe_usf::aos_json_c14n_1::parse_aos_json_c14n_1_bytes(arb_raw.as_bytes(), true).expect(
+            "ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1.schema.json deve obedecer AOS-JSON-C14N-1",
+        );
+
+    let psdl_excluded =
+        assert_draft_2020_12_schema_compiles(&psdl_schema, PSDL_SCHEMA_ID, "declaration_digest");
+    let arb_excluded = assert_draft_2020_12_schema_compiles(
+        &arb_schema,
+        ARBITRATION_RECORD_SCHEMA_ID,
+        "record_digest",
+    );
+
+    // Fragmentos PSDL-T001..T012 permanecem postergados (NOT_RUN) neste ciclo.
+    assert_eq!(
+        psdl_schema
+            .pointer("/x-aos-contract/deferred_fragments/range")
+            .and_then(Value::as_str),
+        Some("PSDL-T001..T012")
+    );
+    assert_eq!(
+        psdl_schema
+            .pointer("/x-aos-contract/deferred_fragments/status")
+            .and_then(Value::as_str),
+        Some("NOT_RUN")
+    );
+
+    // 2) Caso positivo sintético (TCP / UCF-NET-001) + contrato de exclusão de campos no digest
+    let tcp_psdl = synthetic_tcp_psdl_declaration(&psdl_excluded);
+    validate_against_schema(&psdl_schema, &psdl_schema, &tcp_psdl, "tcp_psdl").expect(
+        "exemplo positivo sintético TCP PSDL deve validar contra ARKHE-OS-PSDL-SCHEMA-v0.1",
+    );
+
+    let mut tcp_psdl_alt_excluded = tcp_psdl.clone();
+    tcp_psdl_alt_excluded["declaration_digest"] =
+        json!("sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff");
+    assert_eq!(
+        compute_excluded_fields_digest(&tcp_psdl, &psdl_excluded),
+        compute_excluded_fields_digest(&tcp_psdl_alt_excluded, &psdl_excluded),
+        "alterar declaration_digest (campo excluído) não pode alterar o digest calculado"
+    );
+    let mut tcp_psdl_mutated_included = tcp_psdl.clone();
+    tcp_psdl_mutated_included["protocol_name"] = json!("TCP-MODIFIED");
+    assert_ne!(
+        compute_excluded_fields_digest(&tcp_psdl, &psdl_excluded),
+        compute_excluded_fields_digest(&tcp_psdl_mutated_included, &psdl_excluded),
+        "alterar campo incluído deve mudar declaration_digest"
+    );
+
+    let tcp_arb = synthetic_tcp_arbitration_record(&tcp_psdl, &arb_excluded);
+    validate_against_schema(&arb_schema, &arb_schema, &tcp_arb, "tcp_arbitration")
+        .expect("exemplo positivo sintético TCP Arbitration Record deve validar contra ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1");
+
+    let mut tcp_arb_alt_excluded = tcp_arb.clone();
+    tcp_arb_alt_excluded["record_digest"] =
+        json!("sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee");
+    assert_eq!(
+        compute_excluded_fields_digest(&tcp_arb, &arb_excluded),
+        compute_excluded_fields_digest(&tcp_arb_alt_excluded, &arb_excluded),
+        "alterar record_digest (campo excluído) não pode alterar o digest calculado"
+    );
+
+    // Caso positivo auxiliar: INSUFFICIENT_EVALUATION com desfecho fail-closed é válido
+    let mut valid_insufficient = tcp_arb.clone();
+    valid_insufficient["evaluation_status"] = json!("INSUFFICIENT_EVALUATION");
+    valid_insufficient["arbitration_outcome"] = json!("INSUFFICIENT_EVALUATION");
+    valid_insufficient["record_digest"] = json!(compute_excluded_fields_digest(
+        &valid_insufficient,
+        &arb_excluded
+    ));
+    validate_against_schema(
+        &arb_schema,
+        &arb_schema,
+        &valid_insufficient,
+        "valid_insufficient_evaluation",
+    )
+    .expect("INSUFFICIENT_EVALUATION com desfecho fail-closed deve ser aceito");
+
+    // 3) PSDL-N001: ausência ou esvaziamento de does_not_prove deve falhar fechado
+    let mut n001_psdl_empty = tcp_psdl.clone();
+    n001_psdl_empty["epistemic_boundary"]["does_not_prove"] = json!([]);
+    assert!(
+        validate_against_schema(
+            &psdl_schema,
+            &psdl_schema,
+            &n001_psdl_empty,
+            "PSDL-N001-psdl-empty"
+        )
+        .is_err(),
+        "PSDL-N001: does_not_prove vazio em PSDL deve ser rejeitado fail-closed"
+    );
+    let mut n001_psdl_missing = tcp_psdl.clone();
+    n001_psdl_missing["epistemic_boundary"]
+        .as_object_mut()
+        .unwrap()
+        .remove("does_not_prove");
+    assert!(
+        validate_against_schema(
+            &psdl_schema,
+            &psdl_schema,
+            &n001_psdl_missing,
+            "PSDL-N001-psdl-missing"
+        )
+        .is_err(),
+        "PSDL-N001: ausência de does_not_prove em PSDL deve ser rejeitada fail-closed"
+    );
+    let mut n001_arb_empty = tcp_arb.clone();
+    n001_arb_empty["does_not_prove"] = json!([]);
+    assert!(
+        validate_against_schema(
+            &arb_schema,
+            &arb_schema,
+            &n001_arb_empty,
+            "PSDL-N001-arb-empty"
+        )
+        .is_err(),
+        "PSDL-N001: does_not_prove vazio em Arbitration Record deve ser rejeitado fail-closed"
+    );
+
+    // 4) PSDL-N002: tentativa de promoção (promoted_to_verified: true) deve falhar fechado
+    let mut n002_psdl = tcp_psdl.clone();
+    n002_psdl["epistemic_boundary"]["promoted_to_verified"] = json!(true);
+    assert!(
+        validate_against_schema(&psdl_schema, &psdl_schema, &n002_psdl, "PSDL-N002-psdl").is_err(),
+        "PSDL-N002: promoted_to_verified=true em PSDL deve ser rejeitado fail-closed"
+    );
+    let mut n002_arb = tcp_arb.clone();
+    n002_arb["promoted_to_verified"] = json!(true);
+    assert!(
+        validate_against_schema(&arb_schema, &arb_schema, &n002_arb, "PSDL-N002-arb").is_err(),
+        "PSDL-N002: promoted_to_verified=true em Arbitration Record deve ser rejeitado fail-closed"
+    );
+
+    // 5) PSDL-N003: INSUFFICIENT_EVALUATION com desfecho não fail-closed deve falhar fechado
+    let mut n003_arb_consensus = tcp_arb.clone();
+    n003_arb_consensus["evaluation_status"] = json!("INSUFFICIENT_EVALUATION");
+    n003_arb_consensus["arbitration_outcome"] = json!("CONSENSUS");
+    assert!(
+        validate_against_schema(
+            &arb_schema,
+            &arb_schema,
+            &n003_arb_consensus,
+            "PSDL-N003-arb-consensus"
+        )
+        .is_err(),
+        "PSDL-N003: INSUFFICIENT_EVALUATION com arbitration_outcome=CONSENSUS deve ser rejeitado fail-closed"
+    );
+    let mut n003_arb_contested = tcp_arb.clone();
+    n003_arb_contested["evaluation_status"] = json!("INSUFFICIENT_EVALUATION");
+    n003_arb_contested["arbitration_outcome"] = json!("CONTESTED");
+    assert!(
+        validate_against_schema(
+            &arb_schema,
+            &arb_schema,
+            &n003_arb_contested,
+            "PSDL-N003-arb-contested"
+        )
+        .is_err(),
+        "PSDL-N003: INSUFFICIENT_EVALUATION com arbitration_outcome=CONTESTED deve ser rejeitado fail-closed"
+    );
+    let mut n003_psdl_policy = tcp_psdl.clone();
+    n003_psdl_policy["evaluation_policy"]["insufficient_evaluation_behavior"] =
+        json!("ALLOW_WITH_WARNING");
+    assert!(
+        validate_against_schema(&psdl_schema, &psdl_schema, &n003_psdl_policy, "PSDL-N003-psdl")
+            .is_err(),
+        "PSDL-N003: política permissiva para INSUFFICIENT_EVALUATION em PSDL deve ser rejeitada fail-closed"
+    );
+
+    // 6) PSDL-N004: proibição de CONSENSUS com contradiction_ledger não vazio ou dentro do ledger
+    let open_contradiction = json!({
+        "contradiction_id": "ctr-tcp-001",
+        "claim_a_ref": "evaluator-01:finality-claim",
+        "claim_b_ref": "evaluator-02:finality-claim",
+        "conflict_summary": "Divergência entre interpretação de ACK de transporte e finalização de efeito.",
+        "resolution_state": "OPEN"
+    });
+    let mut n004_consensus_with_ledger = tcp_arb.clone();
+    n004_consensus_with_ledger["contradiction_ledger"] = json!([open_contradiction]);
+    n004_consensus_with_ledger["arbitration_outcome"] = json!("CONSENSUS");
+    assert!(
+        validate_against_schema(
+            &arb_schema,
+            &arb_schema,
+            &n004_consensus_with_ledger,
+            "PSDL-N004-consensus-with-ledger"
+        )
+        .is_err(),
+        "PSDL-N004: arbitration_outcome=CONSENSUS com contradiction_ledger não vazio deve ser rejeitado fail-closed"
+    );
+
+    let mut n004_ledger_entry_consensus = tcp_arb.clone();
+    n004_ledger_entry_consensus["arbitration_outcome"] = json!("UNRESOLVED_CONTRADICTION");
+    n004_ledger_entry_consensus["contradiction_ledger"] = json!([
+        {
+            "contradiction_id": "ctr-tcp-002",
+            "claim_a_ref": "evaluator-01:retry-claim",
+            "claim_b_ref": "evaluator-02:retry-claim",
+            "conflict_summary": "Tentativa inválida de encerrar contradição como CONSENSUS.",
+            "resolution_state": "CONSENSUS"
+        }
+    ]);
+    assert!(
+        validate_against_schema(
+            &arb_schema,
+            &arb_schema,
+            &n004_ledger_entry_consensus,
+            "PSDL-N004-ledger-resolution-consensus"
+        )
+        .is_err(),
+        "PSDL-N004: resolution_state=CONSENSUS em contradiction_ledger deve ser rejeitado fail-closed"
+    );
+
+    // Garantia adicional de fechamento: campos desconhecidos e digests malformados são rejeitados
+    let mut extra_psdl = tcp_psdl.clone();
+    extra_psdl["unknown_extra_field"] = json!("forbidden");
+    assert!(
+        validate_against_schema(&psdl_schema, &psdl_schema, &extra_psdl, "extra_psdl").is_err(),
+        "additionalProperties=false deve rejeitar campo extra em PSDL"
+    );
+    let mut bad_digest_arb = tcp_arb.clone();
+    bad_digest_arb["record_digest"] = json!("not-a-sha256-digest");
+    assert!(
+        validate_against_schema(&arb_schema, &arb_schema, &bad_digest_arb, "bad_digest_arb")
+            .is_err(),
+        "record_digest fora do padrão sha256:<64-hex> deve ser rejeitado"
+    );
 }

@@ -1,0 +1,421 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/aos/v1/AOS-EVIDENCE-001.schema.json",
+  "title": "AOS-EVIDENCE-001 — Contrato de Exportação Verificável de Evidência para ATK-M11 / AOS-HOMOLOGATION-PACKAGE (Gate G6)",
+  "description": "Especificação normativa fechada (JSON Schema Draft 2020-12) do contrato AOS-EVIDENCE-001 entre Evidence Engine (ATK-M11) e Auditor (ARKHE-OS-ARCHITECTURE-v0.1 §2.4, §10.2, §12.2, §15). Formaliza a exportação verificável de recibos e raízes MMR para AOS-HOMOLOGATION-PACKAGE, proibição de auto-atestação, disciplina epistêmica AOS-I20 e trava normativa explícita de que PREF/PEI != prova criptográfica ou garantia formal de não-vazamento sobre ARKHE-OS / LINUX-KERNEL-SUBSTRATE.",
+  "x-aos-contract": {
+    "contract_id": "AOS-EVIDENCE-001",
+    "version": "0.1.0-draft",
+    "wave": "Onda 4",
+    "gate": "G6",
+    "producer": "Evidence Engine",
+    "consumer": "Auditor",
+    "producer_module": "ATK-M11",
+    "target_package": "AOS-HOMOLOGATION-PACKAGE",
+    "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+    "future_microkernel_research": "seL4 (AOS-MICROKERNEL, pesquisa futura fora do v0.1)",
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "implementation_status": "NOT_AUTHORIZED",
+    "freeze_status": "FREEZE_NOT_AUTHORIZED",
+    "pref_pei_epistemic_lock": "PREF/PEI != prova criptográfica ou garantia formal de não-vazamento",
+    "promotion_requirement": "Promoção para VERIFIED_IN_SCOPE proibida apenas por schema; exige execução completa das fixtures AOS-FX-035..040 nos níveis T0-T7 (Gate G6) e relatório de homologação válido reproduzido de forma independente (AOS-I20).",
+    "invariants": [
+      "AOS-I17",
+      "AOS-I18",
+      "AOS-I19",
+      "AOS-I20",
+      "K-I10",
+      "K-I12"
+    ],
+    "threats": [
+      "AOS-T24",
+      "K-T38",
+      "K-T40"
+    ],
+    "fixtures": [
+      "AOS-FX-035",
+      "AOS-FX-036",
+      "AOS-FX-037",
+      "AOS-FX-038",
+      "AOS-FX-039",
+      "AOS-FX-040"
+    ],
+    "test_levels": [
+      "T0",
+      "T1",
+      "T2",
+      "T3",
+      "T4",
+      "T5",
+      "T6",
+      "T7"
+    ]
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "substrate",
+    "producer_module",
+    "target_package",
+    "export_manifest",
+    "independent_verification",
+    "epistemic_boundaries",
+    "export_verdict",
+    "violation_codes",
+    "evidence_digest"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "aos.evidence.export.v1",
+      "description": "Versão fechada do contrato de exportação verificável de evidência AOS-EVIDENCE-001."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "AOS-EVIDENCE-001",
+      "description": "Identificador normativo do contrato entre Evidence Engine e Auditor."
+    },
+    "substrate": {
+      "type": "string",
+      "const": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+      "description": "Substrato oficial obrigatório do perfil v0.1 (§2.4); seL4 permanece apenas como pesquisa futura (AOS-MICROKERNEL)."
+    },
+    "producer_module": {
+      "type": "string",
+      "const": "ATK-M11",
+      "description": "Módulo canônico do Arkhe Trust Kernel responsável pela exportação (Evidence Engine — §10.2)."
+    },
+    "target_package": {
+      "type": "string",
+      "const": "AOS-HOMOLOGATION-PACKAGE",
+      "description": "Pacote normativo de destino para auditoria e reprodução independente."
+    },
+    "export_manifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Manifesto determinístico do pacote de evidência exportado por ATK-M11 para AOS-HOMOLOGATION-PACKAGE.",
+      "required": [
+        "export_id",
+        "bundle_format",
+        "wormgraph_mmr_root",
+        "receipt_chain_head_digest",
+        "receipt_count",
+        "signature_profile",
+        "exported_at_monotonic_ns"
+      ],
+      "properties": {
+        "export_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador único da exportação de evidência."
+        },
+        "bundle_format": {
+          "type": "string",
+          "enum": [
+            "AOS-CBOR-C14N-1",
+            "AOS-JSON-C14N-1"
+          ],
+          "description": "Perfil de serialização determinística canônica do pacote exportado."
+        },
+        "wormgraph_mmr_root": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Raiz Merkle Mountain Range (arkhe-os-wormgraph) que ancora os recibos exportados."
+        },
+        "receipt_chain_head_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Digest SHA-256 do topo da cadeia de recibos AOS-EFFECT-HASH-1."
+        },
+        "receipt_count": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Quantidade de recibos verificáveis incluídos no pacote."
+        },
+        "signature_profile": {
+          "type": "string",
+          "const": "COSE_Sign1_Ed25519_PURE",
+          "description": "Perfil de assinatura obrigatória em paridade com AOS-AUTH-001 (COSE_Sign1 Ed25519 puro)."
+        },
+        "exported_at_monotonic_ns": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Instante monotônico em nanossegundos em que o pacote foi gerado."
+        }
+      }
+    },
+    "independent_verification": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Separação obrigatória entre executor e verificador independente (mitiga K-T38, K-I12).",
+      "required": [
+        "executor_identity",
+        "verifier_identity",
+        "self_attestation_allowed",
+        "independent_verifier_required",
+        "reproduction_status"
+      ],
+      "properties": {
+        "executor_identity": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identidade do executor que produziu os efeitos auditados."
+        },
+        "verifier_identity": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identidade do Outcome Verifier / Auditor independente."
+        },
+        "self_attestation_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante normativa (K-T38): auto-atestação (executor_identity == verifier_identity) é estritamente proibida."
+        },
+        "independent_verifier_required": {
+          "type": "boolean",
+          "const": true,
+          "description": "Invariante normativa (K-I12): verificação independente é sempre obrigatória para homologação."
+        },
+        "reproduction_status": {
+          "type": "string",
+          "enum": [
+            "PENDING",
+            "INDEPENDENTLY_REPRODUCED",
+            "REJECTED_FAIL_CLOSED"
+          ],
+          "description": "Estado da reprodução independente (Gate G12)."
+        }
+      }
+    },
+    "epistemic_boundaries": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Travas epistêmicas AOS-I20 e qualificação estrita de PREF/PEI (mitiga K-T40 e falsas alegações criptográficas).",
+      "required": [
+        "pref_pei_is_cryptographic_proof",
+        "pref_pei_is_formal_non_leakage_guarantee",
+        "pref_pei_disclaimer",
+        "declared_epistemic_status",
+        "homologation_report_ref",
+        "freeze_status"
+      ],
+      "properties": {
+        "pref_pei_is_cryptographic_proof": {
+          "type": "boolean",
+          "const": false,
+          "description": "Trava obrigatória: PREF/PEI nunca constitui prova criptográfica."
+        },
+        "pref_pei_is_formal_non_leakage_guarantee": {
+          "type": "boolean",
+          "const": false,
+          "description": "Trava obrigatória: PREF/PEI nunca constitui garantia formal de não-vazamento."
+        },
+        "pref_pei_disclaimer": {
+          "type": "string",
+          "const": "PREF/PEI != prova criptográfica ou garantia formal de não-vazamento",
+          "description": "Cláusula normativa literal obrigatória em toda exportação de evidência AOS-EVIDENCE-001."
+        },
+        "declared_epistemic_status": {
+          "type": "string",
+          "enum": [
+            "SPECIFIED_DRAFT",
+            "VERIFIED_IN_SCOPE",
+            "REJECTED"
+          ],
+          "description": "Status epistêmico declarado sob AOS-I20; promoção exige reprodução independente e relatório válido."
+        },
+        "homologation_report_ref": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "minLength": 1,
+              "pattern": ".*\\S.*"
+            }
+          ],
+          "description": "Referência verificável ao relatório de homologação G11–G12 (nula enquanto SPECIFIED_DRAFT)."
+        },
+        "freeze_status": {
+          "type": "string",
+          "enum": [
+            "FREEZE_NOT_AUTHORIZED",
+            "FREEZE_AUTHORIZED"
+          ],
+          "description": "Estado da trava de freeze (§15.4, AOS-I20); FREEZE_AUTHORIZED proibido sem homologação reproduzida."
+        }
+      }
+    },
+    "export_verdict": {
+      "type": "string",
+      "enum": [
+        "EXPORTED_VERIFIABLE",
+        "EXPORTED_DRAFT_ONLY",
+        "DENIED",
+        "QUARANTINED"
+      ],
+      "description": "Veredito fail-closed do Evidence Engine (ATK-M11) sobre a exportação."
+    },
+    "violation_codes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "SELF_ATTESTATION_DETECTED",
+          "PREF_PEI_OVERCLAIM_FORBIDDEN",
+          "FALSE_EPISTEMIC_PROMOTION",
+          "FREEZE_WITHOUT_HOMOLOGATION",
+          "MISSING_HOMOLOGATION_REPORT",
+          "MMR_ROOT_MISMATCH",
+          "SIGNATURE_PROFILE_INVALID",
+          "UNKNOWN_FIELD_REJECTED"
+        ]
+      },
+      "description": "Códigos explícitos de violação; obrigatório e não vazio quando export_verdict é DENIED ou QUARANTINED (AOS-I18)."
+    },
+    "evidence_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "Digest SHA-256 canônico do envelope de exportação de evidência (AOS-I17)."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "export_verdict": {
+            "enum": [
+              "EXPORTED_VERIFIABLE",
+              "EXPORTED_DRAFT_ONLY"
+            ]
+          }
+        },
+        "required": [
+          "export_verdict"
+        ]
+      },
+      "then": {
+        "properties": {
+          "violation_codes": {
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "export_verdict": {
+            "enum": [
+              "DENIED",
+              "QUARANTINED"
+            ]
+          }
+        },
+        "required": [
+          "export_verdict"
+        ]
+      },
+      "then": {
+        "properties": {
+          "violation_codes": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "epistemic_boundaries": {
+            "properties": {
+              "declared_epistemic_status": {
+                "const": "VERIFIED_IN_SCOPE"
+              }
+            },
+            "required": [
+              "declared_epistemic_status"
+            ]
+          }
+        },
+        "required": [
+          "epistemic_boundaries"
+        ]
+      },
+      "then": {
+        "properties": {
+          "export_verdict": {
+            "const": "EXPORTED_VERIFIABLE"
+          },
+          "independent_verification": {
+            "properties": {
+              "reproduction_status": {
+                "const": "INDEPENDENTLY_REPRODUCED"
+              }
+            }
+          },
+          "epistemic_boundaries": {
+            "properties": {
+              "homologation_report_ref": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": ".*\\S.*"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "epistemic_boundaries": {
+            "properties": {
+              "freeze_status": {
+                "const": "FREEZE_AUTHORIZED"
+              }
+            },
+            "required": [
+              "freeze_status"
+            ]
+          }
+        },
+        "required": [
+          "epistemic_boundaries"
+        ]
+      },
+      "then": {
+        "properties": {
+          "export_verdict": {
+            "const": "EXPORTED_VERIFIABLE"
+          },
+          "independent_verification": {
+            "properties": {
+              "reproduction_status": {
+                "const": "INDEPENDENTLY_REPRODUCED"
+              }
+            }
+          },
+          "epistemic_boundaries": {
+            "properties": {
+              "declared_epistemic_status": {
+                "const": "VERIFIED_IN_SCOPE"
+              },
+              "homologation_report_ref": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": ".*\\S.*"
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

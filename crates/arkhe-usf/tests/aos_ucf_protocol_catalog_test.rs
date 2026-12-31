@@ -48,7 +48,7 @@ const EXPECTED_FAMILY_COUNTS: [(&str, usize); 11] = [
     ("UCF-TEL", 2),
 ];
 
-const REQUIRED_PROTOCOL_FIELDS: [&str; 16] = [
+const REQUIRED_PROTOCOL_FIELDS: [&str; 17] = [
     "protocol_id",
     "name",
     "version_profile",
@@ -65,7 +65,32 @@ const REQUIRED_PROTOCOL_FIELDS: [&str; 16] = [
     "known_limitations",
     "documentary_state",
     "conformance_state",
+    "psd_ref",
 ];
+
+const ALLOWED_OPTIONAL_PROTOCOL_FIELDS: [&str; 2] =
+    ["homologation_evidence", "cross_layer_bindings"];
+
+const EXPECTED_WAVE1_H0_PROTOCOLS: [(&str, &str, &str); 11] = [
+    ("UCF-NET-001", "PSDL-T001", "TCP"),
+    ("UCF-NET-002", "PSDL-T002", "UDP"),
+    ("UCF-NET-003", "PSDL-T003", "QUIC"),
+    ("UCF-MSG-001", "PSDL-T004", "MQTT"),
+    ("UCF-MSG-006", "PSDL-T005", "NATS"),
+    ("UCF-MSG-002", "PSDL-T006", "AMQP"),
+    ("UCF-P2P-020", "PSDL-T007", "IBC"),
+    ("UCF-ID-003", "PSDL-T008", "SPIFFE"),
+    ("UCF-ID-005", "PSDL-T009", "UCAN"),
+    ("UCF-P2P-001", "PSDL-T010", "libp2p"),
+    ("UCF-P2P-018", "PSDL-T011", "Nostr"),
+];
+
+const EXPECTED_HANDSHAKE_V02_INVARIANTS: [&str; 9] = [
+    "H-I21", "H-I22", "H-I23", "H-I24", "H-I25", "H-I26", "H-I27", "H-I28", "H-I29",
+];
+
+const EXPECTED_HARDWARE_EVIDENCE_INVARIANTS: [&str; 5] =
+    ["HJS-I11", "HJS-I12", "HJS-I13", "HJS-I14", "HJS-I15"];
 
 const REQUIRED_TAXONOMIC_TECHS: [&str; 16] = [
     "MPI",
@@ -246,6 +271,118 @@ fn is_evidence_id(s: &str) -> bool {
     )
 }
 
+fn is_sha256_digest(s: &str) -> bool {
+    let Some(hex_part) = s.strip_prefix("sha256:") else {
+        return false;
+    };
+    hex_part.len() == 64
+        && hex_part
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn is_psd_id(s: &str) -> bool {
+    let Some(rest) = s.strip_prefix("PSDL-") else {
+        return false;
+    };
+    let bytes = rest.as_bytes();
+    bytes.len() == 4
+        && bytes[0].is_ascii_uppercase()
+        && bytes[1..].iter().all(|b| b.is_ascii_digit())
+}
+
+fn is_semver(s: &str) -> bool {
+    let (core, pre) = match s.split_once('-') {
+        Some((c, p)) => (c, Some(p)),
+        None => (s, None),
+    };
+    let parts: Vec<&str> = core.split('.').collect();
+    if parts.len() != 3
+        || parts
+            .iter()
+            .any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return false;
+    }
+    if let Some(p) = pre {
+        if p.is_empty()
+            || !p
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+        {
+            return false;
+        }
+    }
+    true
+}
+
+fn is_homologation_track_state(state: &str) -> bool {
+    matches!(
+        state,
+        "DISCOVERED"
+            | "TRANSPORT_VERIFIED"
+            | "PROTOCOL_VERIFIED"
+            | "IDENTITY_VERIFIED"
+            | "AUTHORITY_BOUND"
+            | "EFFECT_RECONCILED"
+            | "CONFORMANCE_VERIFIED"
+    )
+}
+
+fn expected_stage_for_conformance_state(state: &str) -> Option<&'static str> {
+    match state {
+        "DISCOVERED" => Some("H0"),
+        "TRANSPORT_VERIFIED" => Some("H1"),
+        "PROTOCOL_VERIFIED" => Some("H2"),
+        "IDENTITY_VERIFIED" | "AUTHORITY_BOUND" => Some("H3"),
+        "EFFECT_RECONCILED" => Some("H4"),
+        "CONFORMANCE_VERIFIED" => Some("H5"),
+        _ => None,
+    }
+}
+
+fn stage_index(stage: &str) -> Option<usize> {
+    match stage {
+        "H0" => Some(0),
+        "H1" => Some(1),
+        "H2" => Some(2),
+        "H3" => Some(3),
+        "H4" => Some(4),
+        "H5" => Some(5),
+        _ => None,
+    }
+}
+
+fn has_r2_to_r4(rec: &Value) -> bool {
+    rec["operation_classes"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .any(|c| matches!(c, "R2" | "R3" | "R4"))
+        })
+        .unwrap_or(false)
+}
+
+fn is_verified_psd_ref(psd_ref: &Value) -> bool {
+    let Some(obj) = psd_ref.as_object() else {
+        return false;
+    };
+    let Some(psd_id) = obj.get("psd_id").and_then(Value::as_str) else {
+        return false;
+    };
+    let Some(psd_version) = obj.get("psd_version").and_then(Value::as_str) else {
+        return false;
+    };
+    let Some(digest) = obj.get("declaration_digest").and_then(Value::as_str) else {
+        return false;
+    };
+    is_psd_id(psd_id)
+        && is_semver(psd_version)
+        && is_sha256_digest(digest)
+        && digest != "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+}
+
 fn matches_supported_pattern(pattern: &str, value: &str) -> Result<bool, String> {
     match pattern {
         r".*\S.*" => Ok(value.chars().any(|c| !c.is_whitespace())),
@@ -253,6 +390,9 @@ fn matches_supported_pattern(pattern: &str, value: &str) -> Result<bool, String>
         r"^TAX-CORR-(0[1-9]|1[0-6])$" => Ok(is_tax_corr_id(value)),
         r"^IOT-TEL-00[1-5]$" => Ok(is_iot_case_id(value)),
         r"^EV-H-(0[1-9]|1[0-3])$" => Ok(is_evidence_id(value)),
+        r"^sha256:[0-9a-f]{64}$" => Ok(is_sha256_digest(value)),
+        r"^PSDL-[A-Z][0-9]{3}$" => Ok(is_psd_id(value)),
+        r"^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$" => Ok(is_semver(value)),
         other => Err(format!(
             "padrão regex não suportado pelo validador fail-closed: '{other}'"
         )),
@@ -294,6 +434,29 @@ fn validate_against_schema(
             return Err(format!(
                 "{path}: valor deve casar exatamente 1 ramo de oneOf (casou {matches})"
             ));
+        }
+    }
+
+    if let Some(all_of) = schema_obj.get("allOf").and_then(Value::as_array) {
+        for (idx, subschema) in all_of.iter().enumerate() {
+            validate_against_schema(
+                root_schema,
+                subschema,
+                instance,
+                &format!("{path}<allOf[{idx}]>"),
+            )?;
+        }
+    }
+
+    if let Some(if_schema) = schema_obj.get("if") {
+        let condition_holds =
+            validate_against_schema(root_schema, if_schema, instance, path).is_ok();
+        if condition_holds {
+            if let Some(then_schema) = schema_obj.get("then") {
+                validate_against_schema(root_schema, then_schema, instance, path)?;
+            }
+        } else if let Some(else_schema) = schema_obj.get("else") {
+            validate_against_schema(root_schema, else_schema, instance, path)?;
         }
     }
 
@@ -380,6 +543,22 @@ fn validate_against_schema(
                 validate_against_schema(root_schema, item_schema, item, &format!("{path}[{idx}]"))?;
             }
         }
+        if let Some(contains_schema) = schema_obj.get("contains") {
+            let matched = arr.iter().enumerate().any(|(idx, item)| {
+                validate_against_schema(
+                    root_schema,
+                    contains_schema,
+                    item,
+                    &format!("{path}[{idx}]"),
+                )
+                .is_ok()
+            });
+            if !matched {
+                return Err(format!(
+                    "{path}: nenhum item do array satisfaz a restrição contains"
+                ));
+            }
+        }
     }
 
     if let Some(obj) = instance.as_object() {
@@ -443,6 +622,8 @@ fn validate_catalog_semantics(schema: &Value, catalog: &Value) -> Result<(), Str
     }
 
     let mut seen_ids = BTreeSet::new();
+    let mut seen_psd_ids = BTreeSet::new();
+    let mut seen_psd_digests = BTreeSet::new();
     let mut family_counts: BTreeMap<String, usize> = BTreeMap::new();
     let mut id_to_record: BTreeMap<String, &Value> = BTreeMap::new();
 
@@ -450,15 +631,18 @@ fn validate_catalog_semantics(schema: &Value, catalog: &Value) -> Result<(), Str
         let obj = rec
             .as_object()
             .ok_or_else(|| format!("protocols[{idx}] deve ser objeto"))?;
-        if obj.len() != REQUIRED_PROTOCOL_FIELDS.len() {
-            return Err(format!(
-                "protocols[{idx}] deve possuir exatamente 16 campos obrigatórios, obtido {}",
-                obj.len()
-            ));
-        }
         for field in REQUIRED_PROTOCOL_FIELDS {
             if !obj.contains_key(field) {
                 return Err(format!("protocols[{idx}] sem campo obrigatório '{field}'"));
+            }
+        }
+        for key in obj.keys() {
+            if !REQUIRED_PROTOCOL_FIELDS.contains(&key.as_str())
+                && !ALLOWED_OPTIONAL_PROTOCOL_FIELDS.contains(&key.as_str())
+            {
+                return Err(format!(
+                    "protocols[{idx}] contém campo não permitido '{key}'"
+                ));
             }
         }
 
@@ -483,6 +667,74 @@ fn validate_catalog_semantics(schema: &Value, catalog: &Value) -> Result<(), Str
         }
         *family_counts.entry(domain.to_string()).or_insert(0) += 1;
         id_to_record.insert(pid.to_string(), rec);
+
+        // Regra H-SA-I02 e exigência de evidência auditável na trilha H0–H5
+        let conf_state = rec["conformance_state"]
+            .as_str()
+            .ok_or_else(|| format!("protocols[{idx}].conformance_state ausente"))?;
+        let psd_ref = &rec["psd_ref"];
+
+        if is_verified_psd_ref(psd_ref) {
+            let psd_id = psd_ref["psd_id"].as_str().unwrap();
+            let digest = psd_ref["declaration_digest"].as_str().unwrap();
+            if !seen_psd_ids.insert(psd_id.to_string()) {
+                return Err(format!("psd_id duplicado no catálogo: '{psd_id}'"));
+            }
+            if !seen_psd_digests.insert(digest.to_string()) {
+                return Err(format!(
+                    "declaration_digest duplicado no catálogo: '{digest}'"
+                ));
+            }
+        } else if psd_ref.get("status").and_then(Value::as_str) != Some("PENDING_PSD") {
+            return Err(format!(
+                "registro '{pid}' possui psd_ref inválido ou digest zerado"
+            ));
+        }
+
+        if is_homologation_track_state(conf_state) {
+            if has_r2_to_r4(rec) && !is_verified_psd_ref(psd_ref) {
+                return Err(format!(
+                    "violação H-SA-I02 em '{pid}': protocolo com classe R2–R4 em '{conf_state}' exige psd_ref verificado completo"
+                ));
+            }
+            let Some(ev) = rec.get("homologation_evidence") else {
+                return Err(format!(
+                    "registro '{pid}' em '{conf_state}' sem homologation_evidence auditável"
+                ));
+            };
+            let expected_stage = expected_stage_for_conformance_state(conf_state).unwrap();
+            if ev["achieved_stage"].as_str() != Some(expected_stage) {
+                return Err(format!(
+                    "registro '{pid}' em '{conf_state}' declara achieved_stage '{}' em vez de '{expected_stage}'",
+                    ev["achieved_stage"]
+                ));
+            }
+            let ev_digest = ev["artifact_digest"].as_str().unwrap_or("");
+            if !is_sha256_digest(ev_digest)
+                || ev_digest
+                    == "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+            {
+                return Err(format!(
+                    "registro '{pid}' possui artifact_digest inválido em homologation_evidence"
+                ));
+            }
+            let s_idx = stage_index(expected_stage).unwrap();
+            let declared_ev_ids: BTreeSet<&str> = ev["evidence_ids"]
+                .as_array()
+                .map(|a| a.iter().filter_map(Value::as_str).collect())
+                .unwrap_or_default();
+            for (req_ev_id, _, flags) in REQUIRED_EVIDENCE_MATRIX {
+                if flags[s_idx] && !declared_ev_ids.contains(req_ev_id) {
+                    return Err(format!(
+                        "registro '{pid}' em '{expected_stage}' omite evidência obrigatória '{req_ev_id}'"
+                    ));
+                }
+            }
+        } else if conf_state == "NOT_ASSESSED" && rec.get("homologation_evidence").is_some() {
+            return Err(format!(
+                "registro '{pid}' em NOT_ASSESSED não deve declarar homologation_evidence"
+            ));
+        }
 
         // Nenhum registro concede autoridade implícita ou promove ACK para VERIFIED
         if rec["authority_binding"]["grants_arkhe_authority"] != Value::Bool(false)
@@ -549,6 +801,24 @@ fn validate_catalog_semantics(schema: &Value, catalog: &Value) -> Result<(), Str
             }
             if corr["external_contract_ref"].as_str() != Some("AOS-PROVENANCE-001") {
                 return Err("C2PA deve referenciar AOS-PROVENANCE-001".to_string());
+            }
+            let Some(c2pa_psd) = corr.get("psd_ref") else {
+                return Err("TAX-CORR-16 (C2PA) deve vincular psd_ref (PSDL-T012)".to_string());
+            };
+            if !is_verified_psd_ref(c2pa_psd) || c2pa_psd["psd_id"].as_str() != Some("PSDL-T012") {
+                return Err(
+                    "TAX-CORR-16 (C2PA) deve referenciar psd_ref verificado PSDL-T012".to_string(),
+                );
+            }
+            let c2pa_psd_id = c2pa_psd["psd_id"].as_str().unwrap();
+            let c2pa_digest = c2pa_psd["declaration_digest"].as_str().unwrap();
+            if !seen_psd_ids.insert(c2pa_psd_id.to_string()) {
+                return Err(format!("psd_id duplicado em TAX-CORR-16: '{c2pa_psd_id}'"));
+            }
+            if !seen_psd_digests.insert(c2pa_digest.to_string()) {
+                return Err(format!(
+                    "declaration_digest duplicado em TAX-CORR-16: '{c2pa_digest}'"
+                ));
             }
         } else {
             let ref_pid = corr["catalog_protocol_id"].as_str().ok_or_else(|| {
@@ -716,6 +986,48 @@ fn validate_catalog_semantics(schema: &Value, catalog: &Value) -> Result<(), Str
         ));
     }
 
+    // 7. Matriz de costura cross_layer_bindings (Handshake v0.2 + Hardware Evidence Schema)
+    if let Some(bindings) = catalog.get("cross_layer_bindings") {
+        if let Some(hs) = bindings.get("handshake_v0_2") {
+            if hs["psd_gate_invariant"].as_str() != Some("H-SA-I02") {
+                return Err(
+                    "cross_layer_bindings.handshake_v0_2 deve declarar psd_gate_invariant=H-SA-I02"
+                        .to_string(),
+                );
+            }
+            let hs_invs: BTreeSet<&str> = hs["invariants"]
+                .as_array()
+                .map(|a| a.iter().filter_map(Value::as_str).collect())
+                .unwrap_or_default();
+            for req_inv in EXPECTED_HANDSHAKE_V02_INVARIANTS {
+                if !hs_invs.contains(req_inv) {
+                    return Err(format!(
+                        "cross_layer_bindings.handshake_v0_2 omite invariante '{req_inv}'"
+                    ));
+                }
+            }
+        }
+        if let Some(hw) = bindings.get("hardware_evidence_schema") {
+            if hw["envelope_type"].as_str() != Some("NETWORK_EVIDENCE_ENVELOPE") {
+                return Err(
+                    "cross_layer_bindings.hardware_evidence_schema deve declarar envelope_type=NETWORK_EVIDENCE_ENVELOPE"
+                        .to_string(),
+                );
+            }
+            let hw_invs: BTreeSet<&str> = hw["invariants"]
+                .as_array()
+                .map(|a| a.iter().filter_map(Value::as_str).collect())
+                .unwrap_or_default();
+            for req_inv in EXPECTED_HARDWARE_EVIDENCE_INVARIANTS {
+                if !hw_invs.contains(req_inv) {
+                    return Err(format!(
+                        "cross_layer_bindings.hardware_evidence_schema omite invariante '{req_inv}'"
+                    ));
+                }
+            }
+        }
+    }
+
     Ok(())
 }
 
@@ -756,6 +1068,57 @@ fn validates_canonical_ucf_protocol_catalog_and_core_contract_refs() {
 
     validate_catalog_semantics(&schema, &catalog)
         .unwrap_or_else(|err| panic!("catálogo canônico UCF falhou validação fail-closed: {err}"));
+
+    // Verifica primeira onda de homologação H0: exatamente 11/138 (~8%) em H0 (DISCOVERED)
+    // com PSDL-T001..T011 e 127/138 em NOT_ASSESSED com PENDING_PSD
+    let protocols = catalog["protocols"].as_array().unwrap();
+    let mut h0_records: BTreeMap<&str, &Value> = BTreeMap::new();
+    let mut pending_count = 0usize;
+    for rec in protocols {
+        let pid = rec["protocol_id"].as_str().unwrap();
+        match rec["conformance_state"].as_str().unwrap() {
+            "DISCOVERED" => {
+                h0_records.insert(pid, rec);
+            }
+            "NOT_ASSESSED" => {
+                assert_eq!(rec["psd_ref"]["status"].as_str(), Some("PENDING_PSD"));
+                pending_count += 1;
+            }
+            other => panic!("estado inesperado no catálogo canônico para '{pid}': '{other}'"),
+        }
+    }
+    assert_eq!(
+        h0_records.len(),
+        11,
+        "primeira onda H0 deve conter exatamente 11/138 (~8%) protocolos homologados em H0"
+    );
+    assert_eq!(pending_count, 127);
+
+    for (expected_pid, expected_psd_id, expected_name) in EXPECTED_WAVE1_H0_PROTOCOLS {
+        let rec = h0_records
+            .get(expected_pid)
+            .unwrap_or_else(|| panic!("protocolo da onda H0 ausente: '{expected_pid}'"));
+        assert_eq!(rec["name"].as_str(), Some(expected_name));
+        assert_eq!(rec["documentary_state"].as_str(), Some("PROFILE_SPECIFIED"));
+        assert_eq!(rec["psd_ref"]["psd_id"].as_str(), Some(expected_psd_id));
+        assert_eq!(
+            rec["homologation_evidence"]["achieved_stage"].as_str(),
+            Some("H0")
+        );
+    }
+
+    // Verifica matriz de costura cross_layer_bindings na raiz (Handshake v0.2 + Hardware Evidence Schema)
+    let bindings = catalog
+        .get("cross_layer_bindings")
+        .expect("catálogo canônico deve declarar cross_layer_bindings");
+    assert_eq!(
+        bindings["handshake_v0_2"]["psd_gate_invariant"].as_str(),
+        Some("H-SA-I02")
+    );
+    assert_eq!(
+        bindings["hardware_evidence_schema"]["envelope_type"].as_str(),
+        Some("NETWORK_EVIDENCE_ENVELOPE")
+    );
 }
 
 #[test]
@@ -848,5 +1211,137 @@ fn rejects_adversarial_mutations_fail_closed() {
     assert!(
         validate_catalog_semantics(&schema, &forged_h5).is_err(),
         "adulteração da matriz de 13 evidências H0–H5 deve falhar fechado"
+    );
+}
+
+#[test]
+fn rejects_r2_r4_homologation_without_valid_psd_ref() {
+    let schema = load_json(SCHEMA_REL_PATH);
+    let catalog = load_json(CATALOG_REL_PATH);
+
+    // Localiza um protocolo R2–R4 ainda em NOT_ASSESSED (ex.: UCF-NET-004)
+    let not_assessed_r2_idx = catalog["protocols"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|p| p["conformance_state"] == "NOT_ASSESSED" && has_r2_to_r4(p))
+        .expect("catálogo deve conter protocolo R2–R4 em NOT_ASSESSED");
+
+    // 1. Promoção de R2–R4 para H0 (DISCOVERED) mantendo PENDING_PSD viola H-SA-I02
+    let mut pending_h0 = catalog.clone();
+    pending_h0["protocols"][not_assessed_r2_idx]["conformance_state"] = json!("DISCOVERED");
+    pending_h0["protocols"][not_assessed_r2_idx]["homologation_evidence"] = json!({
+        "achieved_stage": "H0",
+        "evidence_ids": ["EV-H-01", "EV-H-02", "EV-H-13"],
+        "artifact_ref": "psdl://invalid#H0",
+        "artifact_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+    });
+    assert!(
+        validate_against_schema(&schema, &schema, &pending_h0, "$").is_err(),
+        "schema deve rejeitar fail-closed protocolo R2–R4 em H0 com PENDING_PSD (H-SA-I02)"
+    );
+    assert!(
+        validate_catalog_semantics(&schema, &pending_h0).is_err(),
+        "validador semântico deve rejeitar protocolo R2–R4 em H0 com PENDING_PSD (H-SA-I02)"
+    );
+
+    // 2. Promoção de R2–R4 para H1 (TRANSPORT_VERIFIED) com PENDING_PSD viola H-SA-I02
+    let mut pending_h1 = pending_h0.clone();
+    pending_h1["protocols"][not_assessed_r2_idx]["conformance_state"] = json!("TRANSPORT_VERIFIED");
+    pending_h1["protocols"][not_assessed_r2_idx]["homologation_evidence"]["achieved_stage"] =
+        json!("H1");
+    assert!(
+        validate_against_schema(&schema, &schema, &pending_h1, "$").is_err(),
+        "schema deve rejeitar protocolo R2–R4 em H1 sem psd_ref verificado (H-SA-I02)"
+    );
+
+    // 3. Adulteração de declaration_digest de um protocolo H0 (UCF-NET-001) deve falhar fechado
+    let mut bad_digest = catalog.clone();
+    bad_digest["protocols"][0]["psd_ref"]["declaration_digest"] = json!("sha256:not-a-valid-hex");
+    assert!(
+        validate_against_schema(&schema, &schema, &bad_digest, "$").is_err(),
+        "declaration_digest malformado em protocolo H0 deve falhar fechado"
+    );
+
+    // 4. Digest zerado (placeholder) em declaration_digest deve falhar fechado na validação semântica
+    let mut zero_digest = catalog.clone();
+    zero_digest["protocols"][0]["psd_ref"]["declaration_digest"] =
+        json!("sha256:0000000000000000000000000000000000000000000000000000000000000000");
+    assert!(
+        validate_catalog_semantics(&schema, &zero_digest).is_err(),
+        "declaration_digest zerado (placeholder) deve falhar fechado"
+    );
+
+    // 5. Remoção de psd_ref de um protocolo R2–R4 em H0 deve falhar fechado
+    let mut missing_psd = catalog.clone();
+    missing_psd["protocols"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("psd_ref");
+    assert!(
+        validate_catalog_semantics(&schema, &missing_psd).is_err(),
+        "remoção de psd_ref em protocolo R2–R4 em H0 deve falhar fechado"
+    );
+
+    // 6. Promoção de conformance_state sem artefato de evidência (homologation_evidence) deve falhar fechado
+    let mut missing_evidence = catalog.clone();
+    missing_evidence["protocols"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("homologation_evidence");
+    assert!(
+        validate_against_schema(&schema, &schema, &missing_evidence, "$").is_err(),
+        "schema deve rejeitar promoção de conformance_state sem homologation_evidence"
+    );
+    assert!(
+        validate_catalog_semantics(&schema, &missing_evidence).is_err(),
+        "validador semântico deve rejeitar promoção de conformance_state sem homologation_evidence"
+    );
+
+    // 7. Evidência H0 incompleta (sem EV-H-13) deve falhar fechado
+    let mut incomplete_evidence = catalog.clone();
+    incomplete_evidence["protocols"][0]["homologation_evidence"]["evidence_ids"] =
+        json!(["EV-H-01", "EV-H-02"]);
+    assert!(
+        validate_catalog_semantics(&schema, &incomplete_evidence).is_err(),
+        "evidência H0 sem EV-H-13 deve falhar fechado"
+    );
+
+    // 8. Mutação que colapsa C2PA (TAX-CORR-16) para protocolo de transporte deve falhar fechado
+    let c2pa_idx = catalog["taxonomic_corrections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|c| c["correction_id"] == "TAX-CORR-16")
+        .expect("TAX-CORR-16 deve existir");
+
+    let mut collapsed_c2pa = catalog.clone();
+    collapsed_c2pa["taxonomic_corrections"][c2pa_idx]["catalog_protocol_id"] = json!("UCF-NET-001");
+    assert!(
+        validate_against_schema(&schema, &schema, &collapsed_c2pa, "$").is_err(),
+        "schema deve rejeitar colapso de C2PA para protocolo de transporte"
+    );
+    assert!(
+        validate_catalog_semantics(&schema, &collapsed_c2pa).is_err(),
+        "validador semântico deve rejeitar colapso de C2PA para protocolo de transporte"
+    );
+
+    // 9. Mutação que desvincula C2PA de AOS-PROVENANCE-001 ou remove PSDL-T012 deve falhar fechado
+    let mut detached_c2pa = catalog.clone();
+    detached_c2pa["taxonomic_corrections"][c2pa_idx]["external_contract_ref"] =
+        json!("AOS-NET-001");
+    assert!(
+        validate_against_schema(&schema, &schema, &detached_c2pa, "$").is_err(),
+        "C2PA desvinculado de AOS-PROVENANCE-001 deve falhar fechado"
+    );
+
+    let mut c2pa_without_psd = catalog.clone();
+    c2pa_without_psd["taxonomic_corrections"][c2pa_idx]
+        .as_object_mut()
+        .unwrap()
+        .remove("psd_ref");
+    assert!(
+        validate_against_schema(&schema, &schema, &c2pa_without_psd, "$").is_err(),
+        "TAX-CORR-16 (C2PA) sem psd_ref PSDL-T012 deve falhar fechado"
     );
 }

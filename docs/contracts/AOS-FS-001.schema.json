@@ -1,0 +1,475 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/aos/v1/AOS-FS-001.schema.json",
+  "title": "AOS-FS-001 — Contrato de Operações de Armazenamento, Integridade de Escrita e Recuperação Pós-Crash (Gate G6)",
+  "description": "Especificação normativa fechada (JSON Schema Draft 2020-12) do contrato AOS-FS-001 entre Filesystem Service e Applications (ARKHE-OS-ARCHITECTURE-v0.1 §2.4, §9, §12.2). Formaliza operações de armazenamento com defesa anti-TOCTOU (openat2/RESOLVE_NO_SYMLINKS), integridade de escrita (dm-verity, barreiras fsync/dir_fsync, estado de commit WAL) e recuperação pós-crash com proibição explícita de presumir durabilidade antes de commit sobre ARKHE-OS / LINUX-KERNEL-SUBSTRATE.",
+  "x-aos-contract": {
+    "contract_id": "AOS-FS-001",
+    "version": "0.1.0-draft",
+    "wave": "Onda 4",
+    "gate": "G6",
+    "producer": "Filesystem Service",
+    "consumer": "Applications",
+    "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+    "future_microkernel_research": "seL4 (AOS-MICROKERNEL, pesquisa futura fora do v0.1)",
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "implementation_status": "NOT_AUTHORIZED",
+    "freeze_status": "FREEZE_NOT_AUTHORIZED",
+    "promotion_requirement": "Promoção para VERIFIED_IN_SCOPE proibida apenas por schema; exige execução completa das fixtures AOS-FX-029..034 nos níveis T0-T7 (Gate G6) e relatório de homologação válido (AOS-I20).",
+    "invariants": [
+      "AOS-I09",
+      "AOS-I10",
+      "AOS-I17",
+      "AOS-I18",
+      "AOS-I20",
+      "K-I01",
+      "K-I04",
+      "K-I07",
+      "K-I09",
+      "K-I10"
+    ],
+    "threats": [
+      "AOS-T16",
+      "AOS-T17",
+      "K-T19",
+      "K-T20",
+      "K-T21"
+    ],
+    "fixtures": [
+      "AOS-FX-029",
+      "AOS-FX-030",
+      "AOS-FX-031",
+      "AOS-FX-032",
+      "AOS-FX-033",
+      "AOS-FX-034"
+    ],
+    "test_levels": [
+      "T0",
+      "T1",
+      "T2",
+      "T3",
+      "T4",
+      "T5",
+      "T6",
+      "T7"
+    ]
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "substrate",
+    "operation_id",
+    "storage_operation",
+    "write_integrity",
+    "crash_recovery",
+    "verdict",
+    "violation_codes",
+    "evaluated_at_monotonic_ns",
+    "evidence_digest"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "aos.fs.storage.v1",
+      "description": "Versão fechada do contrato de operações de armazenamento AOS-FS-001."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "AOS-FS-001",
+      "description": "Identificador normativo do contrato entre Filesystem Service e Applications."
+    },
+    "substrate": {
+      "type": "string",
+      "const": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+      "description": "Substrato oficial obrigatório do perfil v0.1 (§2.4); seL4 permanece apenas como pesquisa futura (AOS-MICROKERNEL)."
+    },
+    "operation_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Identificador único da operação de sistema de arquivos avaliada."
+    },
+    "storage_operation": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Descrição da operação de armazenamento e controles anti-TOCTOU na resolução de caminhos (mitiga K-T19).",
+      "required": [
+        "operation_kind",
+        "target_mount_class",
+        "target_path",
+        "byte_count",
+        "openat2_resolve_no_symlinks",
+        "fd_pinned",
+        "toctou_guard_enforced"
+      ],
+      "properties": {
+        "operation_kind": {
+          "type": "string",
+          "enum": [
+            "READ",
+            "WRITE",
+            "CREATE",
+            "RENAME_ATOMIC",
+            "UNLINK",
+            "FSYNC",
+            "FDATASYNC",
+            "WAL_APPEND",
+            "SNAPSHOT_VERIFY"
+          ],
+          "description": "Tipo canônico de operação sobre o sistema de arquivos."
+        },
+        "target_mount_class": {
+          "type": "string",
+          "enum": [
+            "IMMUTABLE_ROOT_DM_VERITY",
+            "WAL_DURABLE_VOLUME",
+            "STATE_ENCRYPTED_VOLUME",
+            "EPHEMERAL_TMPFS"
+          ],
+          "description": "Classe normativa de montagem alvo; IMMUTABLE_ROOT_DM_VERITY é estritamente somente leitura (K-T21)."
+        },
+        "target_path": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Caminho canônico validado pelo Scope Validator (ATK-M04)."
+        },
+        "byte_count": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Quantidade de bytes lidos ou gravados na operação."
+        },
+        "openat2_resolve_no_symlinks": {
+          "type": "boolean",
+          "description": "Confirma resolução segura com openat2 e RESOLVE_NO_SYMLINKS contra TOCTOU (K-T19)."
+        },
+        "fd_pinned": {
+          "type": "boolean",
+          "description": "Confirma operação sobre descritor de arquivo já validado e fixado (K-T19)."
+        },
+        "toctou_guard_enforced": {
+          "type": "boolean",
+          "description": "Confirma verificação de identidade de inode/montagem sem janela TOCTOU."
+        }
+      }
+    },
+    "write_integrity": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Controles de integridade de escrita, dm-verity e barreiras de persistência antes de commit (mitiga K-T20, K-T21).",
+      "required": [
+        "dm_verity_root_verified",
+        "checksum_algorithm",
+        "pre_write_digest",
+        "post_write_digest",
+        "atomic_write_temp_and_rename",
+        "fsync_barrier_completed",
+        "dir_fsync_completed",
+        "wal_commit_state"
+      ],
+      "properties": {
+        "dm_verity_root_verified": {
+          "type": "boolean",
+          "description": "Confirma verificação ativa da árvore Merkle dm-verity da raiz imutável (K-T21)."
+        },
+        "checksum_algorithm": {
+          "type": "string",
+          "enum": [
+            "SHA-256",
+            "BLAKE3"
+          ],
+          "description": "Algoritmo criptográfico de verificação de integridade dos blocos gravados."
+        },
+        "pre_write_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Digest SHA-256 do conteúdo antes da escrita ou digest de estado vazio canônico."
+        },
+        "post_write_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Digest SHA-256 esperado/verificado após a escrita."
+        },
+        "atomic_write_temp_and_rename": {
+          "type": "boolean",
+          "description": "Confirma padrão de escrita atômica via arquivo temporário e rename."
+        },
+        "fsync_barrier_completed": {
+          "type": "boolean",
+          "description": "Confirma conclusão da barreira fsync/fdatasync no arquivo/WAL antes de declarar commit."
+        },
+        "dir_fsync_completed": {
+          "type": "boolean",
+          "description": "Confirma fsync no diretório pai após criação ou rename atômico."
+        },
+        "wal_commit_state": {
+          "type": "string",
+          "enum": [
+            "UNCOMMITTED",
+            "WAL_WRITTEN_UNSYNCED",
+            "COMMITTED_DURABLE",
+            "ROLLED_BACK",
+            "CORRUPTED"
+          ],
+          "description": "Estado efetivo de durabilidade no WAL; somente COMMITTED_DURABLE autoriza veredito COMMITTED."
+        }
+      }
+    },
+    "crash_recovery": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Regras de recuperação pós-crash sem presumir durabilidade antes de commit (mitiga K-T20, K-I09, K-I10).",
+      "required": [
+        "durability_assumed_before_commit",
+        "recovery_required",
+        "recovery_mode",
+        "uncommitted_tail_action",
+        "wal_space_reserve_verified"
+      ],
+      "properties": {
+        "durability_assumed_before_commit": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante normativa: é estritamente proibido presumir durabilidade antes da conclusão verificada do commit."
+        },
+        "recovery_required": {
+          "type": "boolean",
+          "description": "Indica se há necessidade de reconciliação pós-crash antes de retomar escritas."
+        },
+        "recovery_mode": {
+          "type": "string",
+          "enum": [
+            "NONE",
+            "WAL_REPLAY_AND_TRUNCATE_UNCOMMITTED",
+            "FAIL_CLOSED_READ_ONLY_QUARANTINE"
+          ],
+          "description": "Modo determinístico de recuperação pós-crash do Filesystem Service."
+        },
+        "uncommitted_tail_action": {
+          "type": "string",
+          "enum": [
+            "DISCARD_AND_AUDIT",
+            "QUARANTINE_VOLUME"
+          ],
+          "description": "Tratamento obrigatório de registros parciais/não confirmados encontrados após crash."
+        },
+        "wal_space_reserve_verified": {
+          "type": "boolean",
+          "description": "Confirma reserva dedicada de espaço em disco para o WAL impedindo exaustão por K-T20."
+        }
+      }
+    },
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "COMMITTED",
+        "READ_OK",
+        "PENDING_COMMIT",
+        "DENIED",
+        "RECOVERY_REQUIRED",
+        "QUARANTINED"
+      ],
+      "description": "Veredito fail-closed do Filesystem Service sobre a operação de armazenamento."
+    },
+    "violation_codes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "IMMUTABLE_ROOT_WRITE_FORBIDDEN",
+          "TOCTOU_SYMLINK_GUARD_FAILED",
+          "DM_VERITY_VERIFICATION_FAILED",
+          "FSYNC_BARRIER_INCOMPLETE",
+          "DIR_FSYNC_INCOMPLETE",
+          "UNCOMMITTED_WAL_STATE",
+          "WAL_SPACE_RESERVE_EXHAUSTED",
+          "CRASH_RECOVERY_PENDING",
+          "CHECKSUM_MISMATCH_CORRUPTION"
+        ]
+      },
+      "description": "Códigos explícitos de violação; obrigatório e não vazio quando verdict indica negação, recuperação ou quarentena (AOS-I18)."
+    },
+    "evaluated_at_monotonic_ns": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Instante monotônico em nanossegundos em que a operação de armazenamento foi avaliada."
+    },
+    "evidence_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "Digest SHA-256 canônico da evidência de operação de armazenamento (AOS-I17)."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "verdict": {
+            "const": "COMMITTED"
+          }
+        },
+        "required": [
+          "verdict"
+        ]
+      },
+      "then": {
+        "properties": {
+          "storage_operation": {
+            "properties": {
+              "openat2_resolve_no_symlinks": {
+                "const": true
+              },
+              "fd_pinned": {
+                "const": true
+              },
+              "toctou_guard_enforced": {
+                "const": true
+              }
+            }
+          },
+          "write_integrity": {
+            "properties": {
+              "dm_verity_root_verified": {
+                "const": true
+              },
+              "fsync_barrier_completed": {
+                "const": true
+              },
+              "dir_fsync_completed": {
+                "const": true
+              },
+              "wal_commit_state": {
+                "const": "COMMITTED_DURABLE"
+              }
+            }
+          },
+          "crash_recovery": {
+            "properties": {
+              "recovery_required": {
+                "const": false
+              },
+              "wal_space_reserve_verified": {
+                "const": true
+              }
+            }
+          },
+          "violation_codes": {
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "verdict": {
+            "const": "READ_OK"
+          }
+        },
+        "required": [
+          "verdict"
+        ]
+      },
+      "then": {
+        "properties": {
+          "storage_operation": {
+            "properties": {
+              "operation_kind": {
+                "enum": [
+                  "READ",
+                  "SNAPSHOT_VERIFY"
+                ]
+              },
+              "openat2_resolve_no_symlinks": {
+                "const": true
+              },
+              "fd_pinned": {
+                "const": true
+              },
+              "toctou_guard_enforced": {
+                "const": true
+              }
+            }
+          },
+          "write_integrity": {
+            "properties": {
+              "dm_verity_root_verified": {
+                "const": true
+              }
+            }
+          },
+          "violation_codes": {
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "storage_operation": {
+            "properties": {
+              "target_mount_class": {
+                "const": "IMMUTABLE_ROOT_DM_VERITY"
+              },
+              "operation_kind": {
+                "enum": [
+                  "WRITE",
+                  "CREATE",
+                  "RENAME_ATOMIC",
+                  "UNLINK",
+                  "WAL_APPEND"
+                ]
+              }
+            },
+            "required": [
+              "target_mount_class",
+              "operation_kind"
+            ]
+          }
+        },
+        "required": [
+          "storage_operation"
+        ]
+      },
+      "then": {
+        "properties": {
+          "verdict": {
+            "enum": [
+              "DENIED",
+              "QUARANTINED"
+            ]
+          },
+          "violation_codes": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "verdict": {
+            "enum": [
+              "DENIED",
+              "RECOVERY_REQUIRED",
+              "QUARANTINED"
+            ]
+          }
+        },
+        "required": [
+          "verdict"
+        ]
+      },
+      "then": {
+        "properties": {
+          "violation_codes": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ]
+}

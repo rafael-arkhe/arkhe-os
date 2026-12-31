@@ -379,21 +379,25 @@ def _validate_with_optional_jsonschema(
 def _assert_instance_valid(schema: dict[str, Any], instance: dict[str, Any]) -> None:
     """Garante que a instância passa no avaliador stdlib e no Draft202012Validator."""
     stdlib_errors = evaluate_schema(instance, schema, root_schema=schema)
-    assert stdlib_errors == [], f"instância válida rejeitada inesperadamente: {stdlib_errors}"
+    if stdlib_errors:
+        raise AssertionError(f"instância válida rejeitada inesperadamente: {stdlib_errors}")
 
     js_errors = _validate_with_optional_jsonschema(schema, instance)
-    if js_errors is not None:
-        assert js_errors == [], f"Draft202012Validator rejeitou instância válida: {js_errors}"
+    if js_errors is not None and js_errors:
+        raise AssertionError(f"Draft202012Validator rejeitou instância válida: {js_errors}")
 
 
 def _assert_instance_invalid(schema: dict[str, Any], instance: dict[str, Any]) -> list[str]:
     """Garante que a instância é rejeitada pelo avaliador stdlib e pelo Draft202012Validator."""
     stdlib_errors = evaluate_schema(instance, schema, root_schema=schema)
-    assert stdlib_errors, "instância inválida foi aceita indevidamente pelo avaliador stdlib"
+    if not stdlib_errors:
+        raise AssertionError("instância inválida foi aceita indevidamente pelo avaliador stdlib")
 
     js_errors = _validate_with_optional_jsonschema(schema, instance)
-    if js_errors is not None:
-        assert js_errors, "instância inválida foi aceita indevidamente pelo Draft202012Validator"
+    if js_errors is not None and not js_errors:
+        raise AssertionError(
+            "instância inválida foi aceita indevidamente pelo Draft202012Validator"
+        )
     return stdlib_errors
 
 

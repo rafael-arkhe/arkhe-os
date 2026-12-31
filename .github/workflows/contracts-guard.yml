@@ -144,6 +144,9 @@ jobs:
       - name: Run GM45K read-only inventory verifier self-test (fail-closed)
         run: python3 -O scripts/verify_gm45k_readonly_inventory.py --self-test --json
 
+      - name: Run Windows 11 CI guard and cross-contract parity under python3 -O (fail-closed)
+        run: python3 -O -m pytest tests/test_windows11_ci_guard.py tests/test_windows11_cross_contract_parity.py -q
+
   aos-json-c14n-ucf-guard:
     name: AOS-JSON-C14N-1 & UCF Conformance Gate (Rust + Python)
     runs-on: ubuntu-latest

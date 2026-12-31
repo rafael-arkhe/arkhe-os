@@ -147,9 +147,9 @@
     { "id": "AGI-GO-MEMORY-PROVENANCE-001", "kind": "AGI_GO_LOGICAL", "status": "ARCHITECTURE_DRAFT", "schema_ref": "pending:F1" },
     { "id": "AGI-GO-TOOL-MEDIATION-001", "kind": "AGI_GO_LOGICAL", "status": "ARCHITECTURE_DRAFT", "schema_ref": "pending:F1" },
     { "id": "AGI-GO-EGRESS-CONTROL-001", "kind": "AGI_GO_LOGICAL", "status": "ARCHITECTURE_DRAFT", "schema_ref": "pending:F1" },
-    { "id": "AGI-GO-CONTAINMENT-SIGNAL-001", "kind": "AGI_GO_LOGICAL", "status": "ARCHITECTURE_DRAFT", "schema_ref": "pending:F1" },
-    { "id": "AGI-GO-CHANGE-APPROVAL-001", "kind": "AGI_GO_LOGICAL", "status": "ARCHITECTURE_DRAFT", "schema_ref": "pending:F1" },
-    { "id": "AGI-GO-EVIDENCE-REPLAY-001", "kind": "AGI_GO_LOGICAL", "status": "ARCHITECTURE_DRAFT", "schema_ref": "pending:F1" }
+    { "id": "AGI-GO-CONTAINMENT-SIGNAL-001", "kind": "AGI_GO_LOGICAL", "status": "ARCHITECTURE_DRAFT", "schema_ref": "docs/contracts/AGI-GO-GOVERNANCE-EVIDENCE-001.schema.json#/$defs/ContainmentSignal" },
+    { "id": "AGI-GO-CHANGE-APPROVAL-001", "kind": "AGI_GO_LOGICAL", "status": "ARCHITECTURE_DRAFT", "schema_ref": "docs/contracts/AGI-GO-GOVERNANCE-EVIDENCE-001.schema.json#/$defs/GovernedModelChange" },
+    { "id": "AGI-GO-EVIDENCE-REPLAY-001", "kind": "AGI_GO_LOGICAL", "status": "ARCHITECTURE_DRAFT", "schema_ref": "docs/contracts/AGI-GO-GOVERNANCE-EVIDENCE-001.schema.json#/$defs/EvidenceAndReproductionPackage" }
   ],
   "decisions": [
     { "id": "D-001", "title": "Go para Plano de Controle e Concorrência" },

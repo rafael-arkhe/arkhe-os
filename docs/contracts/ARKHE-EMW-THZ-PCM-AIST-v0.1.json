@@ -221,7 +221,7 @@
     },
     "material_stack": {
       "$ref": "#/$defs/MaterialStack",
-      "description": "Parâmetros geométricos, térmicos e constitutivos da pilha AIST (Ag5In5Sb60Te30)/MF2 (MgF2, CaF2, SrF2 ou BaF2)/Au."
+      "description": "Parâmetros geométricos, térmicos e constitutivos da pilha AIST (Ag5In5Sb60Te30) / MF2 (MgF2, CaF2, SrF2 ou BaF2) / Au."
     },
     "electromagnetic_metrics": {
       "$ref": "#/$defs/ElectromagneticMetrics",
@@ -366,6 +366,7 @@
       "required": [
         "resonator_topology",
         "pcm_material",
+        "pcm_stoichiometry",
         "dielectric_material",
         "ground_plane_material",
         "period_p1_um",
@@ -384,7 +385,12 @@
         "pcm_material": {
           "type": "string",
           "const": "AIST",
-          "description": "Material de mudança de fase canônico (AIST — Ag5In5Sb60Te30, conforme Remon et al. 2026)."
+          "description": "Material de mudança de fase canônico (AIST — Ag5In5Sb60Te30)."
+        },
+        "pcm_stoichiometry": {
+          "type": "string",
+          "const": "Ag5In5Sb60Te30",
+          "description": "Estequiometria canônica do PCM AIST (Ag5In5Sb60Te30, conforme Remon et al. 2026)."
         },
         "dielectric_material": {
           "type": "string",
@@ -394,7 +400,7 @@
             "SrF2",
             "BaF2"
           ],
-          "description": "Camada dielétrica espaçadora canônica da família MF2 (MgF2, CaF2, SrF2 ou BaF2)."
+          "description": "Camada dielétrica espaçadora canônica da família MF2 (fluoretos alcalino-terrosos: MgF2, CaF2, SrF2 ou BaF2)."
         },
         "ground_plane_material": {
           "type": "string",

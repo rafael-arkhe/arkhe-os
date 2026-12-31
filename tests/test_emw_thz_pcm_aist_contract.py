@@ -12,8 +12,9 @@ Garante:
   `FORBIDDEN_PROMOTION_SOURCES`, `SYNTHETIC_ORIGINS`, `RealityExtension.PHYSICAL`);
 - classificação não-autoridade dos dois dispositivos de referência de
   Remon et al. (2026, `doi:10.1016/j.optlastec.2026.117560`):
-  absorvedor MMPA (SSRR + dual C-type SSRR, AIST Ag5In5Sb60Te30 sobre
-  MgF2/CaF2/SrF2/BaF2 e Au) e conversor de polarização cruzada (SRR assimétrico);
+  absorvedor MMPA (SSRR + dual C-type SSRR, AIST Ag5In5Sb60Te30 / MF2
+  [MgF2, CaF2, SrF2, BaF2] / Au) e conversor de polarização cruzada
+  (SRR assimétrico);
 - bloqueio fail-closed de promoção epistêmica (CST/FEM/FDTD/analítico rotulado
   como VNA/THz-TDS ou `authority_eligible=true`), ausência de
   `sample_fabrication_id`/`instrument_calibration_ref`, violação de passividade
@@ -38,7 +39,7 @@ EXPECTED_CONTRACT_ID = "ARKHE-EMW-THZ-PCM-AIST-v0.1"
 EXPECTED_SCHEMA_VERSION = "arkhe.emw.thz.pcm.aist.v0.1"
 REMON_2026_DOI = "10.1016/j.optlastec.2026.117560"
 EXPECTED_AIST_STOICHIOMETRY = "Ag5In5Sb60Te30"
-EXPECTED_MF2_SPACERS: frozenset[str] = frozenset({"MgF2", "CaF2", "SrF2", "BaF2"})
+EXPECTED_MF2_DIELECTRIC_MATERIALS: tuple[str, ...] = ("MgF2", "CaF2", "SrF2", "BaF2")
 
 EXPECTED_EVIDENCE_ORIGINS: frozenset[str] = frozenset(
     {
@@ -313,7 +314,7 @@ def validate_emw_thz_pcm_aist_record(
                 "EMW-VVUQ-I02: medição experimental exige calibration_traceable_to_physical_standard=True"
             )
 
-    # Validação da pilha AIST / MF2 / Au
+    # Validação da pilha AIST (Ag5In5Sb60Te30) / MF2 (MgF2, CaF2, SrF2, BaF2) / Au
     stack_def = schema["$defs"]["MaterialStack"]
     stack = record.get("material_stack")
     if _validate_object_keys(
@@ -327,8 +328,13 @@ def validate_emw_thz_pcm_aist_record(
             errors.append(
                 f"$.material_stack.pcm_material deve ser 'AIST', recebido {stack.get('pcm_material')!r}"
             )
-        dielectric_prop = stack_def["properties"]["dielectric_material"]
-        dielectric_enum = dielectric_prop.get("enum")
+        expected_stoich = stack_def["properties"]["pcm_stoichiometry"]["const"]
+        if stack.get("pcm_stoichiometry") != expected_stoich:
+            errors.append(
+                f"$.material_stack.pcm_stoichiometry deve ser {expected_stoich!r}, "
+                f"recebido {stack.get('pcm_stoichiometry')!r}"
+            )
+        dielectric_enum = stack_def["properties"]["dielectric_material"].get("enum")
         if not isinstance(dielectric_enum, list) or not dielectric_enum:
             errors.append(
                 "contrato inválido: $.material_stack.dielectric_material deve enumerar "
@@ -338,8 +344,9 @@ def validate_emw_thz_pcm_aist_record(
             allowed_dielectrics = set(dielectric_enum)
             if stack.get("dielectric_material") not in allowed_dielectrics:
                 errors.append(
-                    "$.material_stack.dielectric_material deve ser um espaçador MF2 específico "
-                    f"({sorted(allowed_dielectrics)}), recebido {stack.get('dielectric_material')!r}"
+                    f"$.material_stack.dielectric_material deve pertencer ao enum fechado "
+                    f"{sorted(allowed_dielectrics)!r} (literal genérico 'MF2' proibido), "
+                    f"recebido {stack.get('dielectric_material')!r}"
                 )
         if stack.get("ground_plane_material") != "Au":
             errors.append(
@@ -516,6 +523,7 @@ def _fixture_remon_2026_mmpa_cst() -> dict[str, Any]:
         "material_stack": {
             "resonator_topology": "SSRR + dual C-type SSRR",
             "pcm_material": "AIST",
+            "pcm_stoichiometry": EXPECTED_AIST_STOICHIOMETRY,
             "dielectric_material": "MgF2",
             "ground_plane_material": "Au",
             "period_p1_um": 24.0,
@@ -571,6 +579,7 @@ def _fixture_remon_2026_pcr_cst() -> dict[str, Any]:
         "material_stack": {
             "resonator_topology": "SRR assimétrico",
             "pcm_material": "AIST",
+            "pcm_stoichiometry": EXPECTED_AIST_STOICHIOMETRY,
             "dielectric_material": "MgF2",
             "ground_plane_material": "Au",
             "period_p1_um": 24.0,
@@ -626,6 +635,7 @@ def _fixture_independent_thz_tds_experimental() -> dict[str, Any]:
         "material_stack": {
             "resonator_topology": "SSRR + dual C-type SSRR",
             "pcm_material": "AIST",
+            "pcm_stoichiometry": EXPECTED_AIST_STOICHIOMETRY,
             "dielectric_material": "MgF2",
             "ground_plane_material": "Au",
             "period_p1_um": 24.0,
@@ -664,6 +674,62 @@ def _fixture_independent_thz_tds_experimental() -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 # Testes consumidores obrigatórios (Guardrail 1)
 # ---------------------------------------------------------------------------
+
+
+def test_rejects_generic_mf2_and_validates_aist_stoichiometry() -> None:
+    """Rejeita literal genérico 'MF2' e estequiometria incorreta; aceita Ag5In5Sb60Te30 e enum MF2."""
+    contract = _load_contract()
+
+    # 1. Verifica definição fechada diretamente no JSON Schema canônico em disco
+    assert EXPECTED_AIST_STOICHIOMETRY in contract["description"]
+    material_stack_def = contract["$defs"]["MaterialStack"]
+    assert (
+        EXPECTED_AIST_STOICHIOMETRY
+        in material_stack_def["properties"]["pcm_material"]["description"]
+    )
+    assert "pcm_stoichiometry" in material_stack_def["required"]
+    assert material_stack_def["properties"]["pcm_stoichiometry"]["const"] == (
+        EXPECTED_AIST_STOICHIOMETRY
+    )
+    dielectric_prop = material_stack_def["properties"]["dielectric_material"]
+    assert "const" not in dielectric_prop
+    assert dielectric_prop["enum"] == list(EXPECTED_MF2_DIELECTRIC_MATERIALS)
+    assert "MF2" not in dielectric_prop["enum"]
+    refs = contract["x-arkhe-contract"]["reference_devices"]
+    assert refs["pcm_stoichiometry"] == EXPECTED_AIST_STOICHIOMETRY
+    assert refs["dielectric_spacers"] == list(EXPECTED_MF2_DIELECTRIC_MATERIALS)
+    assert "Ag3In4Sb76Te17" not in json.dumps(contract, ensure_ascii=False)
+
+    # 2. Aceita todos os quatro fluoretos alcalino-terrosos físicos com Ag5In5Sb60Te30
+    for fluoride in EXPECTED_MF2_DIELECTRIC_MATERIALS:
+        valid_record = copy.deepcopy(_fixture_remon_2026_mmpa_cst())
+        valid_record["material_stack"]["pcm_stoichiometry"] = EXPECTED_AIST_STOICHIOMETRY
+        valid_record["material_stack"]["dielectric_material"] = fluoride
+        assert validate_emw_thz_pcm_aist_record(valid_record, contract) == [], (
+            f"Fluoreto físico válido {fluoride!r} deveria ser aceito"
+        )
+
+    # 3. Rejeita fail-closed o literal genérico 'MF2' e dielétricos fora do enum
+    for invalid_dielectric in ("MF2", "SiO2", "BeF2", ""):
+        bad_dielectric = copy.deepcopy(_fixture_remon_2026_mmpa_cst())
+        bad_dielectric["material_stack"]["dielectric_material"] = invalid_dielectric
+        errors = validate_emw_thz_pcm_aist_record(bad_dielectric, contract)
+        assert errors, f"dielectric_material={invalid_dielectric!r} deveria falhar fechado"
+        assert any("dielectric_material" in err for err in errors)
+
+    # 4. Rejeita fail-closed estequiometria divergente (incluindo Ag3In4Sb76Te17) e campo ausente
+    for bad_stoich in ("Ag3In4Sb76Te17", "Ge2Sb2Te5", ""):
+        wrong_stoich = copy.deepcopy(_fixture_remon_2026_mmpa_cst())
+        wrong_stoich["material_stack"]["pcm_stoichiometry"] = bad_stoich
+        errors = validate_emw_thz_pcm_aist_record(wrong_stoich, contract)
+        assert errors, f"pcm_stoichiometry={bad_stoich!r} deveria falhar fechado"
+        assert any("pcm_stoichiometry" in err for err in errors)
+
+    missing_stoich = copy.deepcopy(_fixture_remon_2026_mmpa_cst())
+    del missing_stoich["material_stack"]["pcm_stoichiometry"]
+    errors_missing = validate_emw_thz_pcm_aist_record(missing_stoich, contract)
+    assert errors_missing
+    assert any("pcm_stoichiometry" in err for err in errors_missing)
 
 
 def test_rejects_cst_fullwave_promoted_as_thz_tds_experimental() -> None:
@@ -755,45 +821,6 @@ def test_rejects_experimental_claim_without_fabrication_and_calibration_ids() ->
     assert len(errors_placeholder) >= 2
     assert any("sample_fabrication_id" in err for err in errors_placeholder)
     assert any("instrument_calibration_ref" in err for err in errors_placeholder)
-
-
-def test_rejects_generic_mf2_and_validates_aist_stoichiometry() -> None:
-    """Rejeita espaçador genérico 'MF2', valida enum MgF2/CaF2/SrF2/BaF2 e estequiometria Ag5In5Sb60Te30."""
-    contract = _load_contract()
-
-    # Estequiometria canônica de Remon et al. (2026): Ag5In5Sb60Te30 (nunca Ag3In4Sb76Te17)
-    assert EXPECTED_AIST_STOICHIOMETRY in contract["description"]
-    pcm_prop = contract["$defs"]["MaterialStack"]["properties"]["pcm_material"]
-    assert EXPECTED_AIST_STOICHIOMETRY in pcm_prop["description"]
-    refs = contract["x-arkhe-contract"]["reference_devices"]
-    assert refs["pcm_stoichiometry"] == EXPECTED_AIST_STOICHIOMETRY
-    assert "Ag3In4Sb76Te17" not in json.dumps(contract)
-
-    # Enumeração explícita dos difluoretos alcalino-terrosos (sem const genérico "MF2")
-    dielectric_prop = contract["$defs"]["MaterialStack"]["properties"]["dielectric_material"]
-    assert "const" not in dielectric_prop
-    assert set(dielectric_prop["enum"]) == EXPECTED_MF2_SPACERS
-    assert "MF2" not in dielectric_prop["enum"]
-    assert set(refs["dielectric_spacers"]) == EXPECTED_MF2_SPACERS
-
-    # Rejeição fail-closed do espaçador genérico "MF2" e de dielétrico fora da família MF2
-    generic_mf2 = copy.deepcopy(_fixture_remon_2026_mmpa_cst())
-    generic_mf2["material_stack"]["dielectric_material"] = "MF2"
-    errors_generic = validate_emw_thz_pcm_aist_record(generic_mf2, contract)
-    assert errors_generic, "Espaçador genérico 'MF2' deveria falhar fechado"
-    assert any("dielectric_material" in err for err in errors_generic)
-
-    unknown_dielectric = copy.deepcopy(_fixture_remon_2026_pcr_cst())
-    unknown_dielectric["material_stack"]["dielectric_material"] = "SiO2"
-    errors_unknown = validate_emw_thz_pcm_aist_record(unknown_dielectric, contract)
-    assert errors_unknown
-    assert any("dielectric_material" in err for err in errors_unknown)
-
-    # Aceitação de todos os quatro espaçadores MF2 canônicos (MgF2, CaF2, SrF2, BaF2)
-    for spacer in sorted(EXPECTED_MF2_SPACERS):
-        valid = copy.deepcopy(_fixture_remon_2026_mmpa_cst())
-        valid["material_stack"]["dielectric_material"] = spacer
-        assert validate_emw_thz_pcm_aist_record(valid, contract) == []
 
 
 # ---------------------------------------------------------------------------

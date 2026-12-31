@@ -108,8 +108,23 @@
         "IP"
       ],
       "known_limitations": "Operação típica 'Comunicação confiável' (Transporte); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
+      "psd_ref": {
+        "psd_id": "PSDL-T001",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:350eda08ce435c2310abd43f857ba3d1a4bc0cefe5f13d11414ebc7d02e09348"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T001@0.1.0#UCF-NET-001/H0",
+        "artifact_digest": "sha256:97943252385986028640ef5011c533a9fcc1377eee8a171a792676b52756e245"
+      }
     },
     {
       "protocol_id": "UCF-NET-002",
@@ -176,8 +191,23 @@
         "IP"
       ],
       "known_limitations": "Operação típica 'Datagramas' (Transporte); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
+      "psd_ref": {
+        "psd_id": "PSDL-T002",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:f71350be17fa05ee8b9242ec917be9ec490f270161d90ff84ff9e50a8b037c79"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T002@0.1.0#UCF-NET-002/H0",
+        "artifact_digest": "sha256:e821feb4c6514afb79356de83d8e217465dc0a48c4970a97d7c331ac3d0306e7"
+      }
     },
     {
       "protocol_id": "UCF-NET-003",
@@ -245,8 +275,23 @@
         "UCF-NET-004"
       ],
       "known_limitations": "Operação típica 'Sessões multiplexadas' (Transporte); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
+      "psd_ref": {
+        "psd_id": "PSDL-T003",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:6a769fd780fc361f5f5a61a9e07e799843418329635e3fb1074ebc82094846a9"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T003@0.1.0#UCF-NET-003/H0",
+        "artifact_digest": "sha256:f00503cae938ef4e14cbedf6ea7b69f7e6ed24821c140e9abe1f744723a5342e"
+      }
     },
     {
       "protocol_id": "UCF-NET-004",
@@ -315,7 +360,10 @@
       ],
       "known_limitations": "Operação típica 'Proteção de canal' (Segurança de transporte); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-NET-005",
@@ -384,7 +432,10 @@
       ],
       "known_limitations": "Operação típica 'Túnel autenticado' (VPN); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-NET-006",
@@ -453,7 +504,10 @@
       ],
       "known_limitations": "Operação típica 'Túnel autenticado' (VPN); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-NET-007",
@@ -517,7 +571,10 @@
       ],
       "known_limitations": "Operação típica 'Resolução de nomes' (Descoberta); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-NET-008",
@@ -581,7 +638,10 @@
       ],
       "known_limitations": "Operação típica 'Resolução protegida' (DNS sobre HTTPS); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-NET-009",
@@ -645,7 +705,10 @@
       ],
       "known_limitations": "Operação típica 'Resolução protegida' (DNS sobre TLS); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-NET-010",
@@ -708,7 +771,10 @@
       ],
       "known_limitations": "Operação típica 'Consulta de tempo' (Sincronização temporal); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-NET-011",
@@ -776,7 +842,10 @@
       ],
       "known_limitations": "Operação típica 'Anúncio de rotas' (Roteamento); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-NET-012",
@@ -838,7 +907,10 @@
       ],
       "known_limitations": "Operação típica 'Reachability e erros' (Diagnóstico); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-NET-013",
@@ -907,7 +979,10 @@
       ],
       "known_limitations": "Operação típica 'Comunicação bidirecional' (Aplicação sobre transporte); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-NET-014",
@@ -976,7 +1051,10 @@
       ],
       "known_limitations": "Operação típica 'Comunicação protegida' (WebSocket sobre TLS); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-NET-015",
@@ -1045,7 +1123,10 @@
       ],
       "known_limitations": "Operação típica 'Áudio, vídeo, dados' (Comunicação em tempo real); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-NET-016",
@@ -1114,7 +1195,10 @@
       ],
       "known_limitations": "Operação típica 'Streams e datagramas' (Transporte sobre HTTP/3); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-NET-017",
@@ -1177,7 +1261,10 @@
       ],
       "known_limitations": "Operação típica 'Streams de mídia' (Distribuição de mídia); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-NET-018",
@@ -1240,7 +1327,10 @@
       ],
       "known_limitations": "Operação típica 'Transporte de mídia' (Mídia em tempo real); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-NET-019",
@@ -1303,7 +1393,10 @@
       ],
       "known_limitations": "Operação típica 'Proteção de RTP' (Segurança de mídia); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-NET-020",
@@ -1372,7 +1465,10 @@
       ],
       "known_limitations": "Operação típica 'Estabelecimento de sessões' (Sinalização); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-NET-021",
@@ -1435,7 +1531,10 @@
       ],
       "known_limitations": "Operação típica 'Streaming resiliente' (Transporte de mídia); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-NET-022",
@@ -1498,7 +1597,10 @@
       ],
       "known_limitations": "Operação típica 'Publicação de mídia' (Streaming); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-NET-023",
@@ -1560,7 +1662,10 @@
       ],
       "known_limitations": "Operação típica 'Streaming segmentado' (Distribuição de mídia); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-NET-024",
@@ -1622,7 +1727,10 @@
       ],
       "known_limitations": "Operação típica 'Streaming adaptativo' (Distribuição de mídia); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-NET-025",
@@ -1685,7 +1793,10 @@
       ],
       "known_limitations": "Operação típica 'Eventos unidirecionais' (Aplicação HTTP); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-API-001",
@@ -1753,7 +1864,10 @@
       ],
       "known_limitations": "Operação típica 'Requisições' (Aplicação); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-API-002",
@@ -1822,7 +1936,10 @@
       ],
       "known_limitations": "Operação típica 'Requisições autenticadas' (Aplicação segura); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-API-003",
@@ -1891,7 +2008,10 @@
       ],
       "known_limitations": "Operação típica 'Multiplexação' (Aplicação/transporte); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-API-004",
@@ -1959,7 +2079,10 @@
       ],
       "known_limitations": "Operação típica 'HTTP sobre QUIC' (Aplicação/transporte); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-API-005",
@@ -2027,7 +2150,10 @@
       ],
       "known_limitations": "Operação típica 'Operações sobre recursos' (Interface de aplicação); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-API-006",
@@ -2096,7 +2222,10 @@
       ],
       "known_limitations": "Operação típica 'Chamadas de método' (RPC); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-API-007",
@@ -2164,7 +2293,10 @@
       ],
       "known_limitations": "Operação típica 'Chamadas XML' (RPC); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-API-008",
@@ -2233,7 +2365,10 @@
       ],
       "known_limitations": "Operação típica 'Chamadas e streams' (RPC); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-API-009",
@@ -2301,7 +2436,10 @@
       ],
       "known_limitations": "Operação típica 'Queries e mutations' (Consulta de dados); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-API-010",
@@ -2369,7 +2507,10 @@
       ],
       "known_limitations": "Operação típica 'Operações estruturadas' (Mensageria/API); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-API-011",
@@ -2438,7 +2579,10 @@
       ],
       "known_limitations": "Operação típica 'Assinatura e proteção de mensagens' (Segurança de mensagens SOAP); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-API-012",
@@ -2505,7 +2649,10 @@
       ],
       "known_limitations": "Operação típica 'Federação de confiança' (Emissão/validação de tokens); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-API-013",
@@ -2573,7 +2720,10 @@
       ],
       "known_limitations": "Operação típica 'Sessões protegidas' (Segurança de sessão SOAP); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-API-014",
@@ -2640,7 +2790,10 @@
       ],
       "known_limitations": "Operação típica 'Entrega e sequência' (Mensageria SOAP confiável); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-API-015",
@@ -2706,7 +2859,10 @@
       ],
       "known_limitations": "Operação típica 'Coordenação transacional' (Transações distribuídas); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-API-016",
@@ -2772,7 +2928,10 @@
       ],
       "known_limitations": "Operação típica 'Compensações' (Coordenação de atividades); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-MSG-001",
@@ -2840,8 +2999,23 @@
         "UCF-NET-004"
       ],
       "known_limitations": "Operação típica 'Publish/subscribe' (Mensageria IoT); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
+      "psd_ref": {
+        "psd_id": "PSDL-T004",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:4a4b1a0e3444775b4a9fecdb73ae66881334565c3244237f0b0adf43d0371f2f"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T004@0.1.0#UCF-MSG-001/H0",
+        "artifact_digest": "sha256:18294e30f5c35406d8f9364c88695a95b8cb28faef6f0aa77a02b3c6b615aae5"
+      }
     },
     {
       "protocol_id": "UCF-MSG-002",
@@ -2909,8 +3083,23 @@
         "UCF-NET-004"
       ],
       "known_limitations": "Operação típica 'Filas e roteamento' (Mensageria); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
+      "psd_ref": {
+        "psd_id": "PSDL-T006",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:b16bcbfd80bf5d27ba3b0a93bcffe6aabc9f61d82e6db949ca244eb4f2b8ca60"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T006@0.1.0#UCF-MSG-002/H0",
+        "artifact_digest": "sha256:6b5a1566ed9db66cc4668dff8e2274f74b63729a996d5d0a40d6bb7d9806be9d"
+      }
     },
     {
       "protocol_id": "UCF-MSG-003",
@@ -2978,7 +3167,10 @@
       ],
       "known_limitations": "Operação típica 'Operações REST compactas' (Aplicação IoT); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-MSG-004",
@@ -3042,7 +3234,10 @@
       ],
       "known_limitations": "Operação típica 'Mensagens e presença' (Mensageria); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-MSG-005",
@@ -3111,7 +3306,10 @@
       ],
       "known_limitations": "Operação típica 'Mensagens sobre transporte' (Mensageria); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-MSG-006",
@@ -3179,8 +3377,23 @@
         "UCF-NET-004"
       ],
       "known_limitations": "Operação típica 'Pub/sub e request/reply' (Mensageria); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
+      "psd_ref": {
+        "psd_id": "PSDL-T005",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:c1962a7b8ed8867049aedc24687c239bca0cbe5acd2d2d0d96349f099d5d274c"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T005@0.1.0#UCF-MSG-006/H0",
+        "artifact_digest": "sha256:8e4f8a36ab36ed799602d5906cbc84620b10a42028fafd02eadd2d9e56b5217a"
+      }
     },
     {
       "protocol_id": "UCF-MSG-007",
@@ -3243,7 +3456,10 @@
       ],
       "known_limitations": "Operação típica 'Transporte de logs' (Observabilidade); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-MSG-008",
@@ -3306,7 +3522,10 @@
       ],
       "known_limitations": "Operação típica 'Mensagens e salas' (Comunicação federada); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-MSG-009",
@@ -3369,7 +3588,10 @@
       ],
       "known_limitations": "Operação típica 'Atividades federadas' (Federação social); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-MSG-010",
@@ -3432,7 +3654,10 @@
       ],
       "known_limitations": "Operação típica 'Localização de peers' (Descoberta P2P); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-MSG-011",
@@ -3495,7 +3720,10 @@
       ],
       "known_limitations": "Operação típica 'Troca de peers' (Descoberta P2P); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-MSG-012",
@@ -3557,7 +3785,10 @@
       ],
       "known_limitations": "Operação típica 'Descoberta de conteúdo' (Referência de conteúdo); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-MSG-013",
@@ -3621,7 +3852,10 @@
       ],
       "known_limitations": "Operação típica 'Disseminação de eventos' (Distribuição P2P); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-P2P-001",
@@ -3690,8 +3924,23 @@
         "UCF-P2P-007"
       ],
       "known_limitations": "Operação típica 'Conexão e protocolos' (Framework P2P); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
+      "psd_ref": {
+        "psd_id": "PSDL-T010",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:ad3b6da712784d7c2c8f2d9a8b51c271dceed9bc012b3520a60d2587175ed164"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T010@0.1.0#UCF-P2P-001/H0",
+        "artifact_digest": "sha256:42a5587464d6cb6445d7ec3debe3fae9ae2fd8d6f544bb30e331cd0f4ea77fc0"
+      }
     },
     {
       "protocol_id": "UCF-P2P-002",
@@ -3755,7 +4004,10 @@
       ],
       "known_limitations": "Operação típica 'Comunicação entre nós' (Rede Ethereum); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-P2P-003",
@@ -3818,7 +4070,10 @@
       ],
       "known_limitations": "Operação típica 'DHT lookup' (Descoberta distribuída); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-P2P-004",
@@ -3881,7 +4136,10 @@
       ],
       "known_limitations": "Operação típica 'Descoberta de nós' (Descoberta Ethereum); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-P2P-005",
@@ -3944,7 +4202,10 @@
       ],
       "known_limitations": "Operação típica 'Descoberta autenticada' (Descoberta Ethereum); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-P2P-006",
@@ -4007,7 +4268,10 @@
       ],
       "known_limitations": "Operação típica 'Disseminação' (Pub/sub P2P); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-P2P-007",
@@ -4071,7 +4335,10 @@
       ],
       "known_limitations": "Operação típica 'Handshake e criptografia' (Segurança de canal); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-P2P-008",
@@ -4135,7 +4402,10 @@
       ],
       "known_limitations": "Operação típica 'Busca e recuperação' (Armazenamento distribuído); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-P2P-009",
@@ -4198,7 +4468,10 @@
       ],
       "known_limitations": "Operação típica 'Obtenção de blocos' (Transferência IPFS); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-P2P-010",
@@ -4262,7 +4535,10 @@
       ],
       "known_limitations": "Operação típica 'Sincronização' (Log replicado); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-P2P-011",
@@ -4326,7 +4602,10 @@
       ],
       "known_limitations": "Operação típica 'Estabelecimento de conexões' (Conectividade P2P); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-P2P-012",
@@ -4394,7 +4673,10 @@
       ],
       "known_limitations": "Operação típica 'Publicação/consulta' (Armazenamento permanente); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-P2P-013",
@@ -4462,7 +4744,10 @@
       ],
       "known_limitations": "Operação típica 'Publicação/recuperação' (Armazenamento distribuído); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-P2P-014",
@@ -4526,7 +4811,10 @@
       ],
       "known_limitations": "Operação típica 'Mensagens privadas' (Mensageria P2P); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-P2P-015",
@@ -4590,7 +4878,10 @@
       ],
       "known_limitations": "Operação típica 'Mensagens entre identidades' (Mensageria); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-P2P-016",
@@ -4658,7 +4949,10 @@
       ],
       "known_limitations": "Operação típica 'Sessão e solicitação de assinatura' (Integração de wallets); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-P2P-017",
@@ -4722,7 +5016,10 @@
       ],
       "known_limitations": "Operação típica 'Distribuição de notificações' (Notificações Web3); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-P2P-018",
@@ -4784,8 +5081,23 @@
         "UCF-NET-014"
       ],
       "known_limitations": "Operação típica 'Publicação e assinatura' (Eventos federados); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
+      "psd_ref": {
+        "psd_id": "PSDL-T011",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:8be1e62765c923fa0c9458ff7aa98e823da91dcbdcf2df5a093e3af5bcc3dcb5"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T011@0.1.0#UCF-P2P-018/H0",
+        "artifact_digest": "sha256:12c66f1872c74b195472e31fb2a30fb2f02df3566b6fefaa8ce95ccd195a7e3b"
+      }
     },
     {
       "protocol_id": "UCF-P2P-019",
@@ -4848,7 +5160,10 @@
       ],
       "known_limitations": "Operação típica 'Mensagens P2P' (Mensageria Ethereum histórica); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-P2P-020",
@@ -4915,8 +5230,23 @@
         "UCF-API-008"
       ],
       "known_limitations": "Operação típica 'Transferência e mensagens entre chains' (Interoperabilidade Cosmos); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
+      "psd_ref": {
+        "psd_id": "PSDL-T007",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:8c712a8fdc4365b19ef7899b456e4aad6a320f859b3b5d7d1b69bdebf81c7a3f"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T007@0.1.0#UCF-P2P-020/H0",
+        "artifact_digest": "sha256:ee6d41ec2239ebe5ca729c6e214297386a42da94dace627f20f8003fd14370f7"
+      }
     },
     {
       "protocol_id": "UCF-P2P-021",
@@ -4984,7 +5314,10 @@
       ],
       "known_limitations": "Operação típica 'Mensagens e transferências' (Cross-chain); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-P2P-022",
@@ -5052,7 +5385,10 @@
       ],
       "known_limitations": "Operação típica 'Mensagens' (Cross-chain); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-P2P-023",
@@ -5120,7 +5456,10 @@
       ],
       "known_limitations": "Operação típica 'Mensagens e attestations' (Cross-chain); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-P2P-024",
@@ -5188,7 +5527,10 @@
       ],
       "known_limitations": "Operação típica 'Mensagens' (Cross-chain); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-P2P-025",
@@ -5256,7 +5598,10 @@
       ],
       "known_limitations": "Operação típica 'Mensagens e execução' (Cross-chain); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-P2P-026",
@@ -5326,7 +5671,10 @@
       ],
       "known_limitations": "Operação típica 'Consultas e transações' (Interface blockchain); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-P2P-027",
@@ -5390,7 +5738,10 @@
       ],
       "known_limitations": "Operação típica 'Consulta de dados indexados' (Indexação blockchain); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-ID-001",
@@ -5458,7 +5809,10 @@
       ],
       "known_limitations": "Operação típica 'Obtenção de tokens' (Autorização delegada); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-ID-002",
@@ -5522,7 +5876,10 @@
       ],
       "known_limitations": "Operação típica 'Autenticação' (Identidade federada); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-ID-003",
@@ -5589,8 +5946,23 @@
         "UCF-ID-012"
       ],
       "known_limitations": "Operação típica 'Identificação de serviços' (Identidade de workload); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
+      "psd_ref": {
+        "psd_id": "PSDL-T008",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:d9d59cec86bff9457fdac544e0ed15a113e64de784fa0bf1a14671ad77fc4075"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T008@0.1.0#UCF-ID-003/H0",
+        "artifact_digest": "sha256:ea9194398d322b8ef097bab8d77d495dfc66d89de79090928f83c1bc1433256a"
+      }
     },
     {
       "protocol_id": "UCF-ID-004",
@@ -5659,7 +6031,10 @@
       ],
       "known_limitations": "Operação típica 'SVID e atestação' (Emissão de identidade); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-ID-005",
@@ -5726,8 +6101,23 @@
         "DID"
       ],
       "known_limitations": "Operação típica 'Delegação de capacidades' (Autoridade delegável); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
+      "psd_ref": {
+        "psd_id": "PSDL-T009",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:cf368b0999fcbeb2a101409b2c892fd465d99fc3d573d8b60dae9a8ac3a57f18"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T009@0.1.0#UCF-ID-005/H0",
+        "artifact_digest": "sha256:56296f236790384c2ca4de99f1bc2b2a857e00268e6d1be51205d94959b44038"
+      }
     },
     {
       "protocol_id": "UCF-ID-006",
@@ -5796,7 +6186,10 @@
       ],
       "known_limitations": "Operação típica 'Mensagens autenticadas' (Comunicação entre DIDs); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-ID-007",
@@ -5860,7 +6253,10 @@
       ],
       "known_limitations": "Operação típica 'Emissão e renovação' (Gestão de certificados); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-ID-008",
@@ -5929,7 +6325,10 @@
       ],
       "known_limitations": "Operação típica 'Prova de posse' (Autenticação); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-ID-009",
@@ -5997,7 +6396,10 @@
       ],
       "known_limitations": "Operação típica 'Autenticação de usuário' (Autenticação forte); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-ID-010",
@@ -6066,7 +6468,10 @@
       ],
       "known_limitations": "Operação típica 'Tickets de serviço' (Autenticação de rede); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-ID-011",
@@ -6135,7 +6540,10 @@
       ],
       "known_limitations": "Operação típica 'Consulta e administração' (Diretório); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-ID-012",
@@ -6201,7 +6609,10 @@
       "dependencies": [],
       "known_limitations": "Operação típica 'Identidade e assinatura' (Infraestrutura de certificados); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-ID-013",
@@ -6270,7 +6681,10 @@
       ],
       "known_limitations": "Operação típica 'Assertions' (Federação de identidade); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-STO-001",
@@ -6339,7 +6753,10 @@
       ],
       "known_limitations": "Operação típica 'Sessão remota' (Acesso remoto); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-STO-002",
@@ -6407,7 +6824,10 @@
       ],
       "known_limitations": "Operação típica 'Leitura e escrita' (Transferência); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-STO-003",
@@ -6475,7 +6895,10 @@
       ],
       "known_limitations": "Operação típica 'Leitura e escrita' (Transferência); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-STO-004",
@@ -6544,7 +6967,10 @@
       ],
       "known_limitations": "Operação típica 'Leitura e escrita' (Transferência protegida); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-STO-005",
@@ -6612,7 +7038,10 @@
       ],
       "known_limitations": "Operação típica 'Acesso a arquivos' (Compartilhamento); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-STO-006",
@@ -6681,7 +7110,10 @@
       ],
       "known_limitations": "Operação típica 'Montagem e operações' (Sistema de arquivos remoto); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-STO-007",
@@ -6751,7 +7183,10 @@
       ],
       "known_limitations": "Operação típica 'Controle de sessão' (Acesso remoto gráfico); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-STO-008",
@@ -6820,7 +7255,10 @@
       ],
       "known_limitations": "Operação típica 'Controle de sessão' (Acesso remoto gráfico); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-STO-009",
@@ -6889,7 +7327,10 @@
       ],
       "known_limitations": "Operação típica 'Acesso a volumes' (Armazenamento em bloco); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-STO-010",
@@ -6959,7 +7400,10 @@
       ],
       "known_limitations": "Operação típica 'Acesso remoto NVMe' (Armazenamento em bloco); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-STO-011",
@@ -7027,7 +7471,10 @@
       ],
       "known_limitations": "Operação típica 'Envio de mensagens' (Correio eletrônico); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-STO-012",
@@ -7091,7 +7538,10 @@
       ],
       "known_limitations": "Operação típica 'Leitura e gestão' (Correio eletrônico); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-STO-013",
@@ -7155,7 +7605,10 @@
       ],
       "known_limitations": "Operação típica 'Recuperação de mensagens' (Correio eletrônico); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-OT-001",
@@ -7225,7 +7678,10 @@
       ],
       "known_limitations": "Operação típica 'Telemetria e comandos' (Aplicação industrial); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Adaptadores OT devem iniciar exclusivamente em modo de observação (leitura).",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-OT-002",
@@ -7294,7 +7750,10 @@
       ],
       "known_limitations": "Operação típica 'Leitura/escrita de registradores' (Aplicação industrial); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Adaptadores OT devem iniciar exclusivamente em modo de observação (leitura).",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-OT-003",
@@ -7363,7 +7822,10 @@
       ],
       "known_limitations": "Operação típica 'Leitura/escrita' (Protocolo serial industrial); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Adaptadores OT devem iniciar exclusivamente em modo de observação (leitura).",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-OT-004",
@@ -7430,7 +7892,10 @@
       "dependencies": [],
       "known_limitations": "Operação típica 'Comunicação entre ECUs' (Barramento de dados); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Adaptadores OT devem iniciar exclusivamente em modo de observação (leitura).",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-OT-005",
@@ -7499,7 +7964,10 @@
       ],
       "known_limitations": "Operação típica 'Dados e controle veicular' (Protocolo sobre CAN); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Adaptadores OT devem iniciar exclusivamente em modo de observação (leitura).",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-OT-006",
@@ -7569,7 +8037,10 @@
       ],
       "known_limitations": "Operação típica 'Controle de dispositivos' (Aplicação IoT); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Adaptadores OT devem iniciar exclusivamente em modo de observação (leitura).",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-OT-007",
@@ -7638,7 +8109,10 @@
       ],
       "known_limitations": "Operação típica 'Comunicação de dispositivos' (Rede mesh IPv6); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Adaptadores OT devem iniciar exclusivamente em modo de observação (leitura).",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-OT-008",
@@ -7707,7 +8181,10 @@
       ],
       "known_limitations": "Operação típica 'Telemetria e comandos' (Rede IoT de baixa potência); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Adaptadores OT devem iniciar exclusivamente em modo de observação (leitura).",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-OT-009",
@@ -7776,7 +8253,10 @@
       ],
       "known_limitations": "Operação típica 'Sensores e controle' (Comunicação local); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Adaptadores OT devem iniciar exclusivamente em modo de observação (leitura).",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-OT-010",
@@ -7846,7 +8326,10 @@
       ],
       "known_limitations": "Operação típica 'Controle e telemetria' (Automação predial); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Adaptadores OT devem iniciar exclusivamente em modo de observação (leitura).",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-OT-011",
@@ -7916,7 +8399,10 @@
       ],
       "known_limitations": "Operação típica 'Controle de edifícios' (Automação predial); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Adaptadores OT devem iniciar exclusivamente em modo de observação (leitura).",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-HPC-001",
@@ -7985,7 +8471,10 @@
       ],
       "known_limitations": "Operação típica 'Comunicação entre processos' (Programação paralela); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-HPC-002",
@@ -8052,7 +8541,10 @@
       "dependencies": [],
       "known_limitations": "Operação típica 'Transferência direta' (Acesso remoto à memória); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-HPC-003",
@@ -8122,7 +8614,10 @@
       ],
       "known_limitations": "Operação típica 'Transferência de memória' (RDMA sobre Ethernet); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-HPC-004",
@@ -8192,7 +8687,10 @@
       ],
       "known_limitations": "Operação típica 'Transferência de memória' (RDMA sobre TCP); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-HPC-005",
@@ -8261,7 +8759,10 @@
       ],
       "known_limitations": "Operação típica 'Comunicação de baixa latência' (Interconexão HPC); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-HPC-006",
@@ -8328,7 +8829,10 @@
       "dependencies": [],
       "known_limitations": "Operação típica 'Transferência GPU-GPU' (Interconexão GPU); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-HPC-007",
@@ -8397,7 +8901,10 @@
       ],
       "known_limitations": "Operação típica 'Acesso a memória e dispositivos' (Interconexão de memória/dispositivos); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-OBS-001",
@@ -8461,7 +8968,10 @@
       ],
       "known_limitations": "Operação típica 'Envio de traces, metrics e logs' (Telemetria); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Telemetria constitui apenas evidência auxiliar, nunca confirmação de efeito.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-OBS-002",
@@ -8530,7 +9040,10 @@
       ],
       "known_limitations": "Operação típica 'Configuração e controle' (Gestão de agentes de telemetria); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Telemetria constitui apenas evidência auxiliar, nunca confirmação de efeito.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-OBS-003",
@@ -8598,7 +9111,10 @@
       ],
       "known_limitations": "Operação típica 'Consulta e configuração' (Gestão de rede); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Telemetria constitui apenas evidência auxiliar, nunca confirmação de efeito.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-OBS-004",
@@ -8662,7 +9178,10 @@
       ],
       "known_limitations": "Operação típica 'Envio de eventos' (Logs); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Telemetria constitui apenas evidência auxiliar, nunca confirmação de efeito.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-OBS-005",
@@ -8724,7 +9243,10 @@
       ],
       "known_limitations": "Operação típica 'Exportação de fluxos' (Telemetria de rede); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Telemetria constitui apenas evidência auxiliar, nunca confirmação de efeito.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-OBS-006",
@@ -8787,7 +9309,10 @@
       ],
       "known_limitations": "Operação típica 'Exportação estruturada' (Telemetria de rede); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Telemetria constitui apenas evidência auxiliar, nunca confirmação de efeito.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-OBS-007",
@@ -8849,7 +9374,10 @@
       ],
       "known_limitations": "Operação típica 'Amostragem de tráfego' (Telemetria de rede); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Telemetria constitui apenas evidência auxiliar, nunca confirmação de efeito.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-FIN-001",
@@ -8919,7 +9447,10 @@
       ],
       "known_limitations": "Operação típica 'Ordens e execução' (Mensageria financeira); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Homologação de laboratório nunca autoriza operações reais em produção.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-FIN-002",
@@ -8986,7 +9517,10 @@
       "dependencies": [],
       "known_limitations": "Operação típica 'Mensagens estruturadas' (Modelo de mensagens financeiras); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Homologação de laboratório nunca autoriza operações reais em produção.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-FIN-003",
@@ -9056,7 +9590,10 @@
       ],
       "known_limitations": "Operação típica 'Mensagens interbancárias' (Rede financeira); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Homologação de laboratório nunca autoriza operações reais em produção.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-FIN-004",
@@ -9125,7 +9662,10 @@
       ],
       "known_limitations": "Operação típica 'Filas transacionais' (Middleware de mensageria); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Homologação de laboratório nunca autoriza operações reais em produção.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-TEL-001",
@@ -9195,7 +9735,10 @@
       ],
       "known_limitations": "Operação típica 'Autenticação e autorização' (Telecomunicações); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Homologação de laboratório nunca autoriza operações reais em produção.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     },
     {
       "protocol_id": "UCF-TEL-002",
@@ -9264,7 +9807,10 @@
       ],
       "known_limitations": "Operação típica 'Sinalização de rede' (Sinalização de telecomunicações); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Homologação de laboratório nunca autoriza operações reais em produção.",
       "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED"
+      "conformance_state": "NOT_ASSESSED",
+      "psd_ref": {
+        "status": "PENDING_PSD"
+      }
     }
   ],
   "taxonomic_corrections": [
@@ -9493,7 +10039,12 @@
         "UCAN",
         "AOS-AUTH-001"
       ],
-      "non_collapse_invariant": "C2PA verifica integridade e proveniência declarada de conteúdo conforme AOS-PROVENANCE-001, mas nunca comprova verdade factual nem autoridade."
+      "non_collapse_invariant": "C2PA verifica integridade e proveniência declarada de conteúdo conforme AOS-PROVENANCE-001, mas nunca comprova verdade factual nem autoridade.",
+      "psd_ref": {
+        "psd_id": "PSDL-T012",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:3b7de6c2831c7a449f73a54ba6c0d0d94d959553ee5ef992e74f21a41fd1ee77"
+      }
     }
   ],
   "iot_telemetry_cases": [
@@ -9870,5 +10421,35 @@
       "title": "Reprodutibilidade",
       "acceptance_condition": "Testes e resultados podem ser reproduzidos no escopo declarado"
     }
-  ]
+  ],
+  "cross_layer_bindings": {
+    "handshake_v0_2": {
+      "contract_ref": "ARKHE-HANDSHAKE-v0.2",
+      "invariants": [
+        "H-I21",
+        "H-I22",
+        "H-I23",
+        "H-I24",
+        "H-I25",
+        "H-I26",
+        "H-I27",
+        "H-I28",
+        "H-I29"
+      ],
+      "psd_gate_invariant": "H-SA-I02",
+      "non_duplication_rule": "Referencia Handshake v0.2 (H-I21..H-I29 e porta H-SA-I02) exclusivamente por identificador e invariante sem duplicar definições de sessão, negociação ou autoridade."
+    },
+    "hardware_evidence_schema": {
+      "contract_ref": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.1",
+      "envelope_type": "NETWORK_EVIDENCE_ENVELOPE",
+      "invariants": [
+        "HJS-I11",
+        "HJS-I12",
+        "HJS-I13",
+        "HJS-I14",
+        "HJS-I15"
+      ],
+      "non_duplication_rule": "Referencia Hardware Evidence Schema (NETWORK_EVIDENCE_ENVELOPE e HJS-I11..HJS-I15) exclusivamente por identificador sem duplicar esquemas de atestação ou envelopes de evidência de hardware."
+    }
+  }
 }

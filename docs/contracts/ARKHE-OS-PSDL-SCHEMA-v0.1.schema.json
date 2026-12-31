@@ -1,36 +1,43 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://arkhe.computer/schemas/aos/v1/ARKHE-OS-PSDL-SCHEMA-v0.1.schema.json",
-  "title": "ARKHE-OS-PSDL-SCHEMA-v0.1 — Protocol Semantic Declaration Language (PSDL)",
-  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12, additionalProperties: false) da camada de Arbitragem Semântica de Protocolos (ARKHE-OS-UCF-SEMANTIC-ARBITRATION-ARCHITECTURE-v1.0). Formaliza declarações semânticas de protocolos (PSDs) com versionamento imutável, limites negativos explícitos (does_not_prove, H-SA-I03), regras condicionais de finalização (H-SA-I11), canonicalização determinística AOS-JSON-C14N-1 sem autorreferência e travas epistêmicas (IMPLEMENTATION_NOT_AUTHORIZED, FREEZE_NOT_AUTHORIZED, semantic_declaration_is_truth: false).",
+  "title": "ARKHE-OS-PSDL-SCHEMA-v0.1 — Esquema Normativo da Protocol Semantic Declaration Language (PSDL)",
+  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12, additionalProperties: false) para declarações semânticas de protocolo (PSDL) no Arkhe-OS UCF. Define a estrutura de declaração de garantias e limites semânticos por protocolo, o contrato de campos excluídos no cálculo determinístico de declaration_digest sob AOS-JSON-C14N-1, o bloco obrigatório does_not_prove, a trava epistêmica promoted_to_verified=false e o comportamento fail-closed sob INSUFFICIENT_EVALUATION. A conversão dos 12 fragmentos PSDL-T001..T012 permanece postergada (NOT_RUN).",
   "x-aos-contract": {
     "contract_id": "ARKHE-OS-PSDL-SCHEMA-v0.1",
-    "architecture_ref": "ARKHE-OS-UCF-SEMANTIC-ARBITRATION-ARCHITECTURE-v1.0",
     "version": "0.1.0-draft",
-    "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
     "canonicalization_profile": "AOS-JSON-C14N-1",
-    "excluded_digest_fields": [
-      "declaration_digest",
-      "signature"
-    ],
-    "invariants": [
-      "H-SA-I01",
-      "H-SA-I02",
-      "H-SA-I03",
-      "H-SA-I04",
-      "H-SA-I05",
-      "H-SA-I06",
-      "H-SA-I07",
-      "H-SA-I08",
-      "H-SA-I09",
-      "H-SA-I10",
-      "H-SA-I11",
-      "H-SA-I12"
-    ],
-    "epistemic_locks": {
-      "implementation": "IMPLEMENTATION_NOT_AUTHORIZED",
-      "freeze": "FREEZE_NOT_AUTHORIZED",
-      "semantic_declaration_is_truth": false
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
+    "freeze_lock": "FREEZE_NOT_AUTHORIZED",
+    "deferred_fragments": {
+      "range": "PSDL-T001..T012",
+      "status": "NOT_RUN"
+    },
+    "boundary_rule": "Uma declaração PSDL nunca promove um protocolo ou efeito para VERIFIED (promoted_to_verified=false), jamais concede ArkheAuthority (ProtocolIdentity != ArkheAuthority), exige does_not_prove não vazio e falha fechado em INSUFFICIENT_EVALUATION.",
+    "digest_contract": {
+      "digest_field": "declaration_digest",
+      "algorithm": "SHA-256",
+      "canonicalization_profile": "AOS-JSON-C14N-1",
+      "format": "sha256:<64-lowercase-hex>",
+      "excluded_fields": [
+        "declaration_digest",
+        "integrity",
+        "signature",
+        "payload_digest",
+        "homologation_state",
+        "registry_internal_state"
+      ]
+    },
+    "immutable_contract_refs": {
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
+      "identity_binding": "https://arkhe.computer/schemas/aos/v1/AOS-IDENTITY-BINDING-001.schema.json",
+      "causality": "https://arkhe.computer/schemas/aos/v1/AOS-CAUSALITY-001.schema.json",
+      "provenance": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+      "risk_classification": "https://arkhe.computer/schemas/aos/v1/AOS-UCF-RISK-CLASSIFICATION-v0.1.schema.json",
+      "protocol_catalog": "https://arkhe.computer/schemas/aos/v1/AOS-UCF-PROTOCOL-CATALOG-v0.1.schema.json"
     }
   },
   "type": "object",
@@ -38,66 +45,116 @@
   "required": [
     "schema_version",
     "contract_id",
-    "architecture_ref",
     "psd_id",
-    "psd_version",
     "protocol_id",
     "protocol_name",
-    "protocol_version",
-    "ucf_family",
+    "version_profile",
+    "domain",
     "layer",
-    "does_not_prove",
-    "delivery_and_finality",
-    "identity_and_authority_boundary",
-    "digest_canonicalization",
-    "epistemic_locks",
-    "declaration_digest"
+    "declaration_digest",
+    "epistemic_boundary",
+    "semantic_claims",
+    "evaluation_policy",
+    "evidence_requirements",
+    "immutable_contract_refs"
   ],
   "properties": {
     "schema_version": {
       "type": "string",
       "const": "aos.ucf.psdl.v0.1",
-      "description": "Identificador fechado da versão do schema PSDL."
+      "description": "Versão fechada do esquema PSDL v0.1."
     },
     "contract_id": {
       "type": "string",
       "const": "ARKHE-OS-PSDL-SCHEMA-v0.1",
-      "description": "Identificador normativo canônico do contrato PSDL."
-    },
-    "architecture_ref": {
-      "type": "string",
-      "const": "ARKHE-OS-UCF-SEMANTIC-ARBITRATION-ARCHITECTURE-v1.0",
-      "description": "Referência normativa à arquitetura de Arbitragem Semântica de Protocolos UCF."
+      "description": "Identificador normativo estável deste contrato de declaração semântica de protocolo."
     },
     "psd_id": {
-      "type": "string",
-      "pattern": "^PSDL-[A-Z0-9-]+$",
-      "description": "Identificador estável e único da declaração semântica de protocolo."
-    },
-    "psd_version": {
-      "type": "string",
-      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
-      "description": "Versão semântica imutável da PSD, estritamente separada de protocol_version (H-SA-I02)."
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Identificador único e imutável desta declaração semântica de protocolo (PSD)."
     },
     "protocol_id": {
-      "type": "string",
-      "minLength": 1,
-      "pattern": "^[A-Z0-9-]+$",
-      "description": "Identificador canônico do protocolo no catálogo UCF."
+      "$ref": "#/$defs/UcfIdentifier",
+      "description": "Identificador canônico do protocolo no Catálogo UCF (ex.: UCF-NET-001)."
     },
     "protocol_name": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Nome canônico do protocolo declarado (ex.: TCP)."
+    },
+    "version_profile": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Perfil de versão/RFC normativo do protocolo (ex.: RFC 9293 (TCP))."
+    },
+    "domain": {
+      "$ref": "#/$defs/ProtocolFamily",
+      "description": "Família canônica UCF à qual o protocolo pertence."
+    },
+    "layer": {
+      "$ref": "#/$defs/ArchitecturalPlane",
+      "description": "Plano arquitetural primário P0–P10 do Arkhe-OS UCF."
+    },
+    "declaration_digest": {
+      "$ref": "#/$defs/PrefixedSha256",
+      "description": "Digest SHA-256 calculado sobre a declaração canonicalizada sob AOS-JSON-C14N-1 após excluir os campos declarados em x-aos-contract.digest_contract.excluded_fields."
+    },
+    "epistemic_boundary": {
+      "$ref": "#/$defs/EpistemicBoundary",
+      "description": "Fronteira epistêmica obrigatória impedindo promoção automática a VERIFIED e declarando explicitamente does_not_prove."
+    },
+    "semantic_claims": {
+      "$ref": "#/$defs/SemanticClaims",
+      "description": "Declarações semânticas verificáveis do protocolo quanto a identidade, entrega, finalização e falha."
+    },
+    "evaluation_policy": {
+      "$ref": "#/$defs/EvaluationPolicy",
+      "description": "Política fail-closed para avaliação insuficiente ou reivindicações desconhecidas."
+    },
+    "evidence_requirements": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/NonEmptyString"
+      },
+      "description": "Lista não vazia de tipos de evidência independentes exigidos para avaliação do protocolo."
+    },
+    "immutable_contract_refs": {
+      "$ref": "#/$defs/ImmutableCoreContractRefs",
+      "description": "Referências imutáveis por $id aos contratos centrais AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001."
+    }
+  },
+  "$defs": {
+    "NonEmptyString": {
       "type": "string",
       "minLength": 1,
-      "pattern": ".*\\S.*",
-      "description": "Nome canônico do protocolo descrito pela PSD."
+      "pattern": ".*\\S.*"
     },
-    "protocol_version": {
+    "UcfIdentifier": {
       "type": "string",
       "minLength": 1,
-      "pattern": ".*\\S.*",
-      "description": "Versão ou perfil normativo do protocolo externo, mantido independente de psd_version (H-SA-I02)."
+      "pattern": "^[A-Z][A-Z0-9._:-]*$"
     },
-    "ucf_family": {
+    "PrefixedSha256": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "ArchitecturalPlane": {
+      "type": "string",
+      "enum": [
+        "P0",
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "P9",
+        "P10"
+      ]
+    },
+    "ProtocolFamily": {
       "type": "string",
       "enum": [
         "UCF-NET",
@@ -110,357 +167,137 @@
         "UCF-HPC",
         "UCF-OBS",
         "UCF-FIN",
-        "UCF-TEL",
-        "UCF-PROV"
-      ],
-      "description": "Família normativa do protocolo na taxonomia UCF."
+        "UCF-TEL"
+      ]
     },
-    "layer": {
-      "type": "string",
-      "pattern": "^P[0-9]+$",
-      "description": "Camada arquitetural Arkhe-OS associada ao protocolo."
-    },
-    "does_not_prove": {
-      "type": "array",
-      "minItems": 1,
-      "uniqueItems": true,
-      "items": {
-        "type": "string",
-        "minLength": 1,
-        "pattern": ".*\\S.*"
-      },
-      "description": "Lista obrigatória e não vazia na raiz declarando explicitamente o que sinais do protocolo NÃO comprovam (H-SA-I03)."
-    },
-    "delivery_and_finality": {
+    "EpistemicBoundary": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "semantics",
-        "ack_implies_finality",
-        "timeout_semantics",
-        "blind_retry_permitted"
+        "promoted_to_verified",
+        "grants_arkhe_authority",
+        "ack_implies_verified",
+        "does_not_prove",
+        "implementation_lock",
+        "freeze_lock"
       ],
       "properties": {
-        "semantics": {
-          "type": "string",
-          "enum": [
-            "AT_MOST_ONCE",
-            "AT_LEAST_ONCE",
-            "EXACTLY_ONCE_SCOPED",
-            "BEST_EFFORT",
-            "NONE",
-            "PROTOCOL_SPECIFIC"
-          ],
-          "description": "Semântica de entrega declarada para o protocolo."
-        },
-        "ack_implies_finality": {
-          "type": "string",
-          "enum": [
-            "NEVER",
-            "CONDITIONAL",
-            "ALWAYS"
-          ],
-          "description": "Indica se ACK do protocolo implica finalização; ALWAYS exige evidence_profile_ref (H-SA-I11)."
-        },
-        "timeout_semantics": {
-          "type": "string",
-          "enum": [
-            "UNCONFIRMED",
-            "AMBIGUOUS_REQUIRES_RECONCILIATION"
-          ],
-          "description": "Semântica fail-closed em timeout; timeout nunca comprova falha nem conclusão."
-        },
-        "blind_retry_permitted": {
+        "promoted_to_verified": {
           "type": "boolean",
           "const": false,
-          "description": "Retry cego é proibido sem reconciliação explícita conforme AOS-RECOVERY-001."
-        },
-        "evidence_profile_ref": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9._:/-]+$",
-          "description": "Referência normativa ao perfil de evidência independente exigido quando ack_implies_finality é ALWAYS (H-SA-I11)."
-        },
-        "protocol_specific": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "description"
-          ],
-          "properties": {
-            "description": {
-              "type": "string",
-              "minLength": 1,
-              "pattern": ".*\\S.*",
-              "description": "Descrição explícita obrigatória quando semantics é NONE ou PROTOCOL_SPECIFIC."
-            },
-            "mechanism": {
-              "type": "string",
-              "minLength": 1,
-              "pattern": ".*\\S.*",
-              "description": "Mecanismo técnico específico do protocolo (opcional)."
-            }
-          },
-          "description": "Bloco descritivo obrigatório para semânticas NONE ou PROTOCOL_SPECIFIC."
-        }
-      },
-      "description": "Modelo declarado de entrega, confirmação (ACK), finalização e timeout."
-    },
-    "identity_and_authority_boundary": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "identity_model",
-        "grants_arkhe_authority",
-        "promotes_protocol_identity_to_arkhe_authority",
-        "authority_contract_ref",
-        "effect_contract_ref",
-        "recovery_contract_ref"
-      ],
-      "properties": {
-        "identity_model": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": ".*\\S.*",
-          "description": "Modelo nativo de identidade do protocolo."
+          "description": "Trava epistêmica obrigatória: uma declaração PSDL jamais promove o protocolo ou efeito para VERIFIED."
         },
         "grants_arkhe_authority": {
           "type": "boolean",
           "const": false,
-          "description": "Uma declaração semântica de protocolo nunca concede autoridade Arkhe (H-SA-I07)."
+          "description": "Invariante UCF-I01: declaração de protocolo jamais concede ArkheAuthority."
         },
-        "promotes_protocol_identity_to_arkhe_authority": {
+        "ack_implies_verified": {
           "type": "boolean",
           "const": false,
-          "description": "Identidade nativa do protocolo nunca é promovida a ArkheAuthority (H-SA-I08)."
+          "description": "Invariante UCF: ACKNOWLEDGED jamais equivale a VERIFIED ou COMPLETED."
         },
-        "authority_contract_ref": {
-          "type": "string",
-          "const": "AOS-AUTH-001",
-          "description": "Referência imutável ao contrato central de autoridade."
-        },
-        "effect_contract_ref": {
-          "type": "string",
-          "const": "AOS-EFFECT-001",
-          "description": "Referência imutável ao contrato central de efeitos."
-        },
-        "recovery_contract_ref": {
-          "type": "string",
-          "const": "AOS-RECOVERY-001",
-          "description": "Referência imutável ao contrato central de recuperação."
-        }
-      },
-      "description": "Fronteira não-delegável entre identidade de protocolo e autoridade Arkhe."
-    },
-    "digest_canonicalization": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "profile",
-        "unicode_version",
-        "hash_algorithm",
-        "excluded_fields"
-      ],
-      "properties": {
-        "profile": {
-          "type": "string",
-          "const": "AOS-JSON-C14N-1",
-          "description": "Perfil normativo de canonicalização JSON."
-        },
-        "unicode_version": {
-          "type": "string",
-          "const": "18.0.0",
-          "description": "Versão Unicode NFC fixada em AOS-JSON-C14N-1."
-        },
-        "hash_algorithm": {
-          "type": "string",
-          "const": "SHA-256",
-          "description": "Algoritmo de hash criptográfico determinístico."
-        },
-        "excluded_fields": {
+        "does_not_prove": {
           "type": "array",
-          "const": [
-            "declaration_digest",
-            "signature"
-          ],
+          "minItems": 1,
+          "uniqueItems": true,
           "items": {
-            "type": "string"
+            "$ref": "#/$defs/NonEmptyString"
           },
-          "minItems": 2,
-          "maxItems": 2,
-          "description": "Lista fechada de campos excluídos antes do cálculo de declaration_digest para eliminar autorreferência."
+          "description": "Lista não vazia e explícita das afirmações que esta declaração PSDL não comprova."
+        },
+        "implementation_lock": {
+          "type": "string",
+          "const": "IMPLEMENTATION_NOT_AUTHORIZED"
+        },
+        "freeze_lock": {
+          "type": "string",
+          "const": "FREEZE_NOT_AUTHORIZED"
         }
-      },
-      "description": "Bloco normativo de canonicalização e exclusão de campos autorreferenciais."
+      }
     },
-    "epistemic_locks": {
+    "SemanticClaims": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "implementation",
-        "freeze",
-        "semantic_declaration_is_truth",
-        "status"
+        "identity_semantics",
+        "delivery_semantics",
+        "finality_semantics",
+        "failure_semantics",
+        "timeout_state",
+        "blind_retry_permitted"
       ],
       "properties": {
-        "implementation": {
-          "type": "string",
-          "const": "IMPLEMENTATION_NOT_AUTHORIZED",
-          "description": "Trava normativa impedindo implementação até fechamento formal do portão."
+        "identity_semantics": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Semântica de identidade observável no protocolo (sem promoção a ArkheAuthority)."
         },
-        "freeze": {
-          "type": "string",
-          "const": "FREEZE_NOT_AUTHORIZED",
-          "description": "Trava normativa impedindo congelamento do contrato."
+        "delivery_semantics": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Semântica de entrega em transporte ou camada de protocolo."
         },
-        "semantic_declaration_is_truth": {
+        "finality_semantics": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Semântica de finalização do efeito externo sob AOS-EFFECT-001."
+        },
+        "failure_semantics": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Semântica de falha e reconciliação sob AOS-RECOVERY-001."
+        },
+        "timeout_state": {
+          "type": "string",
+          "const": "UNCONFIRMED",
+          "description": "Timeout ou desconexão pós-despacho permanece estritamente em UNCONFIRMED."
+        },
+        "blind_retry_permitted": {
           "type": "boolean",
           "const": false,
-          "description": "Declaração semântica não constitui prova nem verdade factual (H-SA-I01)."
-        },
-        "status": {
-          "type": "string",
-          "const": "SPECIFIED_DRAFT",
-          "description": "Estado epistêmico atual do artefato."
+          "description": "Retry cego sem reconciliação explícita é proibido."
         }
-      },
-      "description": "Travas epistêmicas obrigatórias da camada de arbitragem semântica."
+      }
     },
-    "declaration_digest": {
-      "type": "string",
-      "pattern": "^[0-9a-f]{64}$",
-      "description": "Digest SHA-256 hex minúsculo da PSD canonicalizada sob AOS-JSON-C14N-1 excluindo declaration_digest e signature."
-    },
-    "signature": {
+    "EvaluationPolicy": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "signature_profile",
-        "signer_id",
-        "public_key_hex",
-        "signature_hex",
-        "domain",
-        "contract_version"
+        "insufficient_evaluation_behavior",
+        "unknown_claim_behavior"
       ],
       "properties": {
-        "signature_profile": {
+        "insufficient_evaluation_behavior": {
           "type": "string",
-          "const": "ED25519",
-          "description": "Perfil criptográfico RFC 8032 Ed25519."
+          "const": "FAIL_CLOSED_REJECT",
+          "description": "Avaliação insuficiente deve falhar fechado sem promover estado."
         },
-        "signer_id": {
+        "unknown_claim_behavior": {
           "type": "string",
-          "minLength": 1,
-          "pattern": ".*\\S.*",
-          "description": "Identificador auditável do assinante da declaração."
-        },
-        "public_key_hex": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{64}$",
-          "description": "Chave pública Ed25519 (32 bytes em hex minúsculo)."
-        },
-        "signature_hex": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{128}$",
-          "description": "Assinatura Ed25519 (64 bytes em hex minúsculo) sobre o preimage AOS-SIG-PREIMAGE-V1."
-        },
-        "domain": {
-          "type": "string",
-          "const": "ARKHE-OS:AOS-UCF-PSDL",
-          "description": "Domínio de separação criptográfica da PSD."
-        },
-        "contract_version": {
-          "type": "string",
-          "const": "0.1.0",
-          "description": "Versão do contrato no framing binário do preimage."
-        }
-      },
-      "description": "Envelope opcional de assinatura Ed25519 para integridade da PSD (não concede autoridade)."
-    }
-  },
-  "allOf": [
-    {
-      "if": {
-        "properties": {
-          "delivery_and_finality": {
-            "type": "object",
-            "properties": {
-              "semantics": {
-                "enum": [
-                  "NONE",
-                  "PROTOCOL_SPECIFIC"
-                ]
-              }
-            },
-            "required": [
-              "semantics"
-            ]
-          }
-        },
-        "required": [
-          "delivery_and_finality"
-        ]
-      },
-      "then": {
-        "properties": {
-          "delivery_and_finality": {
-            "required": [
-              "protocol_specific"
-            ],
-            "properties": {
-              "protocol_specific": {
-                "type": "object",
-                "required": [
-                  "description"
-                ],
-                "properties": {
-                  "description": {
-                    "type": "string",
-                    "minLength": 1,
-                    "pattern": ".*\\S.*"
-                  }
-                }
-              }
-            }
-          }
+          "const": "INSUFFICIENT_EVALUATION",
+          "description": "Qualquer reivindicação fora do escopo avaliado é classificada como INSUFFICIENT_EVALUATION."
         }
       }
     },
-    {
-      "if": {
-        "properties": {
-          "delivery_and_finality": {
-            "type": "object",
-            "properties": {
-              "ack_implies_finality": {
-                "const": "ALWAYS"
-              }
-            },
-            "required": [
-              "ack_implies_finality"
-            ]
-          }
+    "ImmutableCoreContractRefs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "auth_contract_id",
+        "effect_contract_id",
+        "recovery_contract_id"
+      ],
+      "properties": {
+        "auth_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
         },
-        "required": [
-          "delivery_and_finality"
-        ]
-      },
-      "then": {
-        "properties": {
-          "delivery_and_finality": {
-            "required": [
-              "evidence_profile_ref"
-            ],
-            "properties": {
-              "evidence_profile_ref": {
-                "type": "string",
-                "minLength": 1,
-                "pattern": "^[A-Za-z0-9._:/-]+$"
-              }
-            }
-          }
+        "effect_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+        },
+        "recovery_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
         }
       }
     }
-  ]
+  }
 }

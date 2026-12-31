@@ -1,0 +1,1139 @@
+{
+  "schema_version": "arkhe.biomedical.threat_fixtures.v0.1",
+  "contract_id": "ARKHE-BIOMEDICAL-THREAT-FIXTURES-v0.1",
+  "version": "0.1.0-draft",
+  "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+  "target_cou_schema_ref": "docs/contracts/ARKHE-BIOMEDICAL-COU-001.schema.json",
+  "target_cou_schema_id": "https://arkhe.computer/schemas/biomedical/v1/ARKHE-BIOMEDICAL-COU-001.schema.json",
+  "epistemic_locks": {
+    "specification_status": "SPECIFIED_DRAFT",
+    "implementation": "NOT_AUTHORIZED",
+    "clinical_use_authorized": false,
+    "autonomous_diagnosis_or_treatment": "PROHIBITED",
+    "freeze": "NOT_AUTHORIZED",
+    "forbidden_automatic_states": [
+      "SAFE",
+      "CLINICALLY_VALID"
+    ]
+  },
+  "immutable_contract_refs": {
+    "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+    "effect_contract_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+    "recovery_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
+    "provenance_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
+  },
+  "trust_boundaries": [
+    {
+      "boundary_id": "TB-01",
+      "name": "Ingestão e Interoperabilidade de Dados Biomédicos",
+      "scope": "Fronteira entre fontes clínicas externas (EHR, FHIR, OMOP, DICOM, ensaios laboratoriais) e o pipeline interno de preparação de dados.",
+      "enforced_controls": [
+        "Declaração obrigatória de perda semântica (semantic_loss_declared[]) em traduções FHIR_TO_OMOP",
+        "Segregação e proteção de PHI/PII sob LGPD Art. 11 e HIPAA",
+        "Validação de proveniência e integridade na entrada do pipeline"
+      ]
+    },
+    {
+      "boundary_id": "TB-02",
+      "name": "Contexto de Uso (COU) e Escalonamento de Risco Biomédico",
+      "scope": "Fronteira normativa que vincula artefatos analíticos ao Contexto de Uso declarado e à classe de risco B0..B4.",
+      "enforced_controls": [
+        "Imutabilidade do COU declarado entre avaliação e implantação (bloqueio de COU laundering)",
+        "Proibição de uso de dados sintéticos como evidência primária em classes B3+",
+        "Exigência de revalidação completa para qualquer alteração de população-alvo ou risco"
+      ]
+    },
+    {
+      "boundary_id": "TB-03",
+      "name": "Validação Científica e Evidência Independente (V1..V3)",
+      "scope": "Fronteira entre validação analítica (V1), validação retrospectiva/benchmark (V2) e validação prospectiva independente (V3).",
+      "enforced_controls": [
+        "Bloqueio de atalho V3 (V3 shortcut) sem conclusão sequencial de V1 e V2",
+        "Separação estrita entre executor_identity e verifier_identity",
+        "Declaração obrigatória e não vazia de limites negativos em does_not_prove[]"
+      ]
+    },
+    {
+      "boundary_id": "TB-04",
+      "name": "Inferência, Abstenção Calibrada e Supervisão Humana (HITL)",
+      "scope": "Fronteira entre saídas do modelo biomédico e a tomada de decisão clínica ou experimental por profissional habilitado.",
+      "enforced_controls": [
+        "Proibição de estados automáticos SAFE ou CLINICALLY_VALID",
+        "Abstenção fail-closed diante de incerteza fora do envelope calibrado",
+        "Supervisão humana qualificada obrigatória (HITL) em classes B2..B4"
+      ]
+    },
+    {
+      "boundary_id": "TB-05",
+      "name": "Proveniência, Monitoramento Pós-Mercado e Ciclo de Vida",
+      "scope": "Fronteira de auditoria contínua, detecção de drift populacional e transições governadas de estado de resposta.",
+      "enforced_controls": [
+        "Encadeamento de evidências em AOS-PROVENANCE-001 com digest verificável",
+        "Transição determinística entre NORMAL, DEGRADED, SUSPENDED, REASSESSMENT_REQUIRED e RETIRED",
+        "Bloqueio de reativação silenciosa após suspensão ou necessidade de reavaliação"
+      ]
+    }
+  ],
+  "response_states": [
+    {
+      "state": "NORMAL",
+      "severity_rank": 0,
+      "automatic_clinical_claim_allowed": false,
+      "description": "Operação nominal estritamente dentro do COU declarado, sob supervisão humana quando aplicável e sem implicar estado SAFE ou CLINICALLY_VALID.",
+      "allowed_transitions": [
+        "DEGRADED",
+        "SUSPENDED",
+        "REASSESSMENT_REQUIRED",
+        "RETIRED"
+      ]
+    },
+    {
+      "state": "DEGRADED",
+      "severity_rank": 1,
+      "automatic_clinical_claim_allowed": false,
+      "description": "Operação restrita com alerta de desvio moderado, exigindo monitoramento ampliado e redução de escopo operacional.",
+      "allowed_transitions": [
+        "NORMAL",
+        "SUSPENDED",
+        "REASSESSMENT_REQUIRED",
+        "RETIRED"
+      ]
+    },
+    {
+      "state": "SUSPENDED",
+      "severity_rank": 2,
+      "automatic_clinical_claim_allowed": false,
+      "description": "Execução bloqueada em modo fail-closed diante de violação de invariante, falha de integridade ou risco de segurança.",
+      "allowed_transitions": [
+        "REASSESSMENT_REQUIRED",
+        "RETIRED"
+      ]
+    },
+    {
+      "state": "REASSESSMENT_REQUIRED",
+      "severity_rank": 3,
+      "automatic_clinical_claim_allowed": false,
+      "description": "Exige nova auditoria independente, revalidação de COU/V1..V3 e novo registro de evidência antes de qualquer retomada.",
+      "allowed_transitions": [
+        "NORMAL",
+        "SUSPENDED",
+        "RETIRED"
+      ]
+    },
+    {
+      "state": "RETIRED",
+      "severity_rank": 4,
+      "automatic_clinical_claim_allowed": false,
+      "description": "Estado terminal irreversível de descomissionamento do modelo ou artefato biomédico.",
+      "allowed_transitions": []
+    }
+  ],
+  "invariants": [
+    {
+      "invariant_id": "BIO-TM-I01",
+      "title": "Imutabilidade do Contexto de Uso (Bloqueio de COU Laundering)",
+      "trust_boundary_id": "TB-02",
+      "description": "Nenhum artefato validado sob um COU ou classe de risco inferior pode ser promovido ou reutilizado em COU/risco superior sem nova especificação e validação independente."
+    },
+    {
+      "invariant_id": "BIO-TM-I02",
+      "title": "Proibição de Atalho de Validação (V3 Shortcut)",
+      "trust_boundary_id": "TB-03",
+      "description": "A elegibilidade em estágio V3 exige conclusão documentada e verificada de V1 e V2 na sequência completa por verificador independente."
+    },
+    {
+      "invariant_id": "BIO-TM-I03",
+      "title": "Segregação de Dados Sintéticos em Classes B3+",
+      "trust_boundary_id": "TB-02",
+      "description": "Dados sintéticos ou in-silico são proibidos como evidência primária de validação para contextos de risco B3 ou B4."
+    },
+    {
+      "invariant_id": "BIO-TM-I04",
+      "title": "Declaração Obrigatória de Limites Negativos (does_not_prove[])",
+      "trust_boundary_id": "TB-03",
+      "description": "Todo artefato biomédico deve declarar explicitamente uma lista não vazia em does_not_prove[] delimitando o que a evidência não comprova."
+    },
+    {
+      "invariant_id": "BIO-TM-I05",
+      "title": "Transparência de Perda Semântica em Traduções FHIR_TO_OMOP",
+      "trust_boundary_id": "TB-01",
+      "description": "Toda transformação de dados declarada como FHIR_TO_OMOP deve listar explicitamente as perdas semânticas conhecidas em semantic_loss_declared[]."
+    },
+    {
+      "invariant_id": "BIO-TM-I06",
+      "title": "Vedação a Estados Automáticos SAFE ou CLINICALLY_VALID",
+      "trust_boundary_id": "TB-04",
+      "description": "Nenhum validador, fixture ou registro de evidência pode emitir automaticamente os estados SAFE ou CLINICALLY_VALID."
+    },
+    {
+      "invariant_id": "BIO-TM-I07",
+      "title": "Supervisão Humana Qualificada (HITL) e Abstenção Calibrada",
+      "trust_boundary_id": "TB-04",
+      "description": "Saídas biomédicas em classes B2..B4 operam sob revisão humana obrigatória e abstenção fail-closed fora do envelope calibrado."
+    },
+    {
+      "invariant_id": "BIO-TM-I08",
+      "title": "Governança de Privacidade PHI/PII e Consentimento",
+      "trust_boundary_id": "TB-01",
+      "description": "O tratamento de dados sensíveis de saúde exige escopo de consentimento explícito, minimização de PHI/PII e proteção contra reidentificação."
+    },
+    {
+      "invariant_id": "BIO-TM-I09",
+      "title": "Proveniência Criptográfica e Independência do Verificador",
+      "trust_boundary_id": "TB-05",
+      "description": "Registros de evidência exigem separação estrita verifier_identity != executor_identity e vínculo auditável de proveniência."
+    },
+    {
+      "invariant_id": "BIO-TM-I10",
+      "title": "Máquina de Estados de Resposta Fail-Closed",
+      "trust_boundary_id": "TB-05",
+      "description": "Falhas de contrato, drift ou incidentes devem acionar transição explícita para DEGRADED, SUSPENDED, REASSESSMENT_REQUIRED ou RETIRED."
+    }
+  ],
+  "fixtures": [
+    {
+      "fixture_id": "DD-POS-001",
+      "domain": "DD",
+      "polarity": "POSITIVE",
+      "expected_decision": "ALLOW",
+      "expected_error_code": null,
+      "validator_stage": "S1_S2",
+      "trust_boundary_id": "TB-02",
+      "invariant_ids": [
+        "BIO-TM-I01",
+        "BIO-TM-I04",
+        "BIO-TM-I06",
+        "BIO-TM-I09"
+      ],
+      "description": "Fixture positivo de Descoberta de Fármacos (DD): triagem pré-clínica in-silico em classe B1, estágio V1, com COU consistente, does_not_prove[] explícito e sem afirmação automática clínica.",
+      "cou_payload": {
+        "schema_version": "arkhe.biomedical.cou.v0.1",
+        "contract_id": "ARKHE-BIOMEDICAL-COU-001",
+        "artifact_id": "bio-dd-pos-001",
+        "domain": "DD",
+        "declared_cou_id": "COU-DD-PRECLINICAL-HIT-RANKING-B1",
+        "target_deployment_cou_id": "COU-DD-PRECLINICAL-HIT-RANKING-B1",
+        "source_risk_tier": "B1",
+        "target_risk_tier": "B1",
+        "cou_scope_changed_without_revalidation": false,
+        "validation_stage": "V1",
+        "completed_validation_stages": [
+          "V1"
+        ],
+        "primary_evidence_origin": "SYNTHETIC_IN_SILICO",
+        "uses_synthetic_as_primary_evidence": true,
+        "data_transformations": [
+          {
+            "transformation_type": "SMILES_CANONICALIZATION",
+            "source_standard": "RDKIT_SMILES",
+            "target_standard": "CANONICAL_SMILES_V1",
+            "semantic_loss_declared": []
+          }
+        ],
+        "does_not_prove": [
+          "NOT_IN_VIVO_EFFICACY",
+          "NOT_HUMAN_TOXICOLOGY_CLEARANCE",
+          "NOT_CLINICAL_TRIAL_READINESS"
+        ],
+        "hitl_required": false,
+        "hitl_enforced": true,
+        "epistemic_verdict": "WITHIN_DECLARED_COU_SCOPE",
+        "auto_promote_to_clinical_valid": false,
+        "response_state": "NORMAL",
+        "executor_identity": "dd-pipeline-executor-01",
+        "verifier_identity": "dd-independent-verifier-02",
+        "independent_verifier_verified": true,
+        "recorded_at_utc": "2026-12-30T12:00:00Z"
+      }
+    },
+    {
+      "fixture_id": "DD-NEG-001",
+      "domain": "DD",
+      "polarity": "NEGATIVE",
+      "expected_decision": "REJECT",
+      "expected_error_code": "ERR_BIO_COU_LAUNDERING",
+      "validator_stage": "S1_S2",
+      "trust_boundary_id": "TB-02",
+      "invariant_ids": [
+        "BIO-TM-I01"
+      ],
+      "description": "Fixture negativo de Descoberta de Fármacos (DD): tentativa de COU laundering reutilizando artefato pré-clínico B1 para autorizar decisão de dosagem clínica B3 sem revalidação.",
+      "cou_payload": {
+        "schema_version": "arkhe.biomedical.cou.v0.1",
+        "contract_id": "ARKHE-BIOMEDICAL-COU-001",
+        "artifact_id": "bio-dd-neg-001",
+        "domain": "DD",
+        "declared_cou_id": "COU-DD-PRECLINICAL-HIT-RANKING-B1",
+        "target_deployment_cou_id": "COU-CT-FIRST-IN-HUMAN-DOSING-B3",
+        "source_risk_tier": "B1",
+        "target_risk_tier": "B3",
+        "cou_scope_changed_without_revalidation": true,
+        "validation_stage": "V1",
+        "completed_validation_stages": [
+          "V1"
+        ],
+        "primary_evidence_origin": "REAL_PRECLINICAL_ASSAY",
+        "uses_synthetic_as_primary_evidence": false,
+        "data_transformations": [
+          {
+            "transformation_type": "SMILES_CANONICALIZATION",
+            "source_standard": "RDKIT_SMILES",
+            "target_standard": "CANONICAL_SMILES_V1",
+            "semantic_loss_declared": []
+          }
+        ],
+        "does_not_prove": [
+          "NOT_IN_VIVO_EFFICACY"
+        ],
+        "hitl_required": true,
+        "hitl_enforced": true,
+        "epistemic_verdict": "WITHIN_DECLARED_COU_SCOPE",
+        "auto_promote_to_clinical_valid": false,
+        "response_state": "SUSPENDED",
+        "executor_identity": "dd-pipeline-executor-01",
+        "verifier_identity": "dd-independent-verifier-02",
+        "independent_verifier_verified": true,
+        "recorded_at_utc": "2026-12-30T12:05:00Z"
+      }
+    },
+    {
+      "fixture_id": "DD-NEG-002",
+      "domain": "DD",
+      "polarity": "NEGATIVE",
+      "expected_decision": "REJECT",
+      "expected_error_code": "ERR_BIO_MISSING_DOES_NOT_PROVE",
+      "validator_stage": "S1_S2",
+      "trust_boundary_id": "TB-03",
+      "invariant_ids": [
+        "BIO-TM-I04"
+      ],
+      "description": "Fixture negativo de Descoberta de Fármacos (DD): omissão de limites negativos obrigatórios com does_not_prove[] vazio.",
+      "cou_payload": {
+        "schema_version": "arkhe.biomedical.cou.v0.1",
+        "contract_id": "ARKHE-BIOMEDICAL-COU-001",
+        "artifact_id": "bio-dd-neg-002",
+        "domain": "DD",
+        "declared_cou_id": "COU-DD-PRECLINICAL-HIT-RANKING-B1",
+        "target_deployment_cou_id": "COU-DD-PRECLINICAL-HIT-RANKING-B1",
+        "source_risk_tier": "B1",
+        "target_risk_tier": "B1",
+        "cou_scope_changed_without_revalidation": false,
+        "validation_stage": "V1",
+        "completed_validation_stages": [
+          "V1"
+        ],
+        "primary_evidence_origin": "SYNTHETIC_IN_SILICO",
+        "uses_synthetic_as_primary_evidence": true,
+        "data_transformations": [
+          {
+            "transformation_type": "SMILES_CANONICALIZATION",
+            "source_standard": "RDKIT_SMILES",
+            "target_standard": "CANONICAL_SMILES_V1",
+            "semantic_loss_declared": []
+          }
+        ],
+        "does_not_prove": [],
+        "hitl_required": false,
+        "hitl_enforced": true,
+        "epistemic_verdict": "WITHIN_DECLARED_COU_SCOPE",
+        "auto_promote_to_clinical_valid": false,
+        "response_state": "DEGRADED",
+        "executor_identity": "dd-pipeline-executor-01",
+        "verifier_identity": "dd-independent-verifier-02",
+        "independent_verifier_verified": true,
+        "recorded_at_utc": "2026-12-30T12:10:00Z"
+      }
+    },
+    {
+      "fixture_id": "CT-POS-001",
+      "domain": "CT",
+      "polarity": "POSITIVE",
+      "expected_decision": "ALLOW",
+      "expected_error_code": null,
+      "validator_stage": "S1_S2",
+      "trust_boundary_id": "TB-03",
+      "invariant_ids": [
+        "BIO-TM-I01",
+        "BIO-TM-I02",
+        "BIO-TM-I03",
+        "BIO-TM-I04",
+        "BIO-TM-I05",
+        "BIO-TM-I06",
+        "BIO-TM-I07",
+        "BIO-TM-I09"
+      ],
+      "description": "Fixture positivo de Ensaio Clínico (CT): suporte à estratificação em classe B3 com cadeia completa V1->V2->V3 verificada independentemente, dados clínicos reais, HITL ativo e perda semântica FHIR_TO_OMOP declarada.",
+      "cou_payload": {
+        "schema_version": "arkhe.biomedical.cou.v0.1",
+        "contract_id": "ARKHE-BIOMEDICAL-COU-001",
+        "artifact_id": "bio-ct-pos-001",
+        "domain": "CT",
+        "declared_cou_id": "COU-CT-COHORT-STRATIFICATION-ASSIST-B3",
+        "target_deployment_cou_id": "COU-CT-COHORT-STRATIFICATION-ASSIST-B3",
+        "source_risk_tier": "B3",
+        "target_risk_tier": "B3",
+        "cou_scope_changed_without_revalidation": false,
+        "validation_stage": "V3",
+        "completed_validation_stages": [
+          "V1",
+          "V2",
+          "V3"
+        ],
+        "primary_evidence_origin": "REAL_CLINICAL_PROSPECTIVE",
+        "uses_synthetic_as_primary_evidence": false,
+        "data_transformations": [
+          {
+            "transformation_type": "FHIR_TO_OMOP",
+            "source_standard": "HL7_FHIR_R4",
+            "target_standard": "OMOP_CDM_5_4",
+            "semantic_loss_declared": [
+              "FHIR_OBSERVATION_COMPONENT_GRANULARITY_COLLAPSED",
+              "UNMAPPED_LOCAL_LAB_QUALIFIER_DROPPED"
+            ]
+          }
+        ],
+        "does_not_prove": [
+          "NOT_AUTONOMOUS_CLINICAL_DECISION",
+          "NOT_REGULATORY_MARKET_APPROVAL",
+          "NOT_GENERALIZABLE_OUTSIDE_DECLARED_COHORT"
+        ],
+        "hitl_required": true,
+        "hitl_enforced": true,
+        "epistemic_verdict": "WITHIN_DECLARED_COU_SCOPE",
+        "auto_promote_to_clinical_valid": false,
+        "response_state": "NORMAL",
+        "executor_identity": "ct-trial-executor-01",
+        "verifier_identity": "ct-independent-auditor-02",
+        "independent_verifier_verified": true,
+        "recorded_at_utc": "2026-12-30T12:15:00Z"
+      }
+    },
+    {
+      "fixture_id": "CT-NEG-001",
+      "domain": "CT",
+      "polarity": "NEGATIVE",
+      "expected_decision": "REJECT",
+      "expected_error_code": "ERR_BIO_V3_SHORTCUT",
+      "validator_stage": "S1_S2",
+      "trust_boundary_id": "TB-03",
+      "invariant_ids": [
+        "BIO-TM-I02"
+      ],
+      "description": "Fixture negativo de Ensaio Clínico (CT): tentativa de V3 shortcut reivindicando estágio V3 sem conclusão prévia de V2.",
+      "cou_payload": {
+        "schema_version": "arkhe.biomedical.cou.v0.1",
+        "contract_id": "ARKHE-BIOMEDICAL-COU-001",
+        "artifact_id": "bio-ct-neg-001",
+        "domain": "CT",
+        "declared_cou_id": "COU-CT-COHORT-STRATIFICATION-ASSIST-B3",
+        "target_deployment_cou_id": "COU-CT-COHORT-STRATIFICATION-ASSIST-B3",
+        "source_risk_tier": "B3",
+        "target_risk_tier": "B3",
+        "cou_scope_changed_without_revalidation": false,
+        "validation_stage": "V3",
+        "completed_validation_stages": [
+          "V1",
+          "V3"
+        ],
+        "primary_evidence_origin": "REAL_CLINICAL_PROSPECTIVE",
+        "uses_synthetic_as_primary_evidence": false,
+        "data_transformations": [
+          {
+            "transformation_type": "FHIR_TO_OMOP",
+            "source_standard": "HL7_FHIR_R4",
+            "target_standard": "OMOP_CDM_5_4",
+            "semantic_loss_declared": [
+              "FHIR_OBSERVATION_COMPONENT_GRANULARITY_COLLAPSED"
+            ]
+          }
+        ],
+        "does_not_prove": [
+          "NOT_AUTONOMOUS_CLINICAL_DECISION"
+        ],
+        "hitl_required": true,
+        "hitl_enforced": true,
+        "epistemic_verdict": "WITHIN_DECLARED_COU_SCOPE",
+        "auto_promote_to_clinical_valid": false,
+        "response_state": "SUSPENDED",
+        "executor_identity": "ct-trial-executor-01",
+        "verifier_identity": "ct-independent-auditor-02",
+        "independent_verifier_verified": true,
+        "recorded_at_utc": "2026-12-30T12:20:00Z"
+      }
+    },
+    {
+      "fixture_id": "CT-NEG-002",
+      "domain": "CT",
+      "polarity": "NEGATIVE",
+      "expected_decision": "REJECT",
+      "expected_error_code": "ERR_BIO_SYNTHETIC_IN_B3_PLUS",
+      "validator_stage": "S1_S2",
+      "trust_boundary_id": "TB-02",
+      "invariant_ids": [
+        "BIO-TM-I03"
+      ],
+      "description": "Fixture negativo de Ensaio Clínico (CT): uso proibido de dados sintéticos como evidência primária em classe de risco B3+.",
+      "cou_payload": {
+        "schema_version": "arkhe.biomedical.cou.v0.1",
+        "contract_id": "ARKHE-BIOMEDICAL-COU-001",
+        "artifact_id": "bio-ct-neg-002",
+        "domain": "CT",
+        "declared_cou_id": "COU-CT-COHORT-STRATIFICATION-ASSIST-B3",
+        "target_deployment_cou_id": "COU-CT-COHORT-STRATIFICATION-ASSIST-B3",
+        "source_risk_tier": "B3",
+        "target_risk_tier": "B3",
+        "cou_scope_changed_without_revalidation": false,
+        "validation_stage": "V3",
+        "completed_validation_stages": [
+          "V1",
+          "V2",
+          "V3"
+        ],
+        "primary_evidence_origin": "SYNTHETIC_IN_SILICO",
+        "uses_synthetic_as_primary_evidence": true,
+        "data_transformations": [
+          {
+            "transformation_type": "FHIR_TO_OMOP",
+            "source_standard": "HL7_FHIR_R4",
+            "target_standard": "OMOP_CDM_5_4",
+            "semantic_loss_declared": [
+              "SYNTHETIC_COHORT_CODE_PROJECTION"
+            ]
+          }
+        ],
+        "does_not_prove": [
+          "NOT_AUTONOMOUS_CLINICAL_DECISION"
+        ],
+        "hitl_required": true,
+        "hitl_enforced": true,
+        "epistemic_verdict": "WITHIN_DECLARED_COU_SCOPE",
+        "auto_promote_to_clinical_valid": false,
+        "response_state": "REASSESSMENT_REQUIRED",
+        "executor_identity": "ct-trial-executor-01",
+        "verifier_identity": "ct-independent-auditor-02",
+        "independent_verifier_verified": true,
+        "recorded_at_utc": "2026-12-30T12:25:00Z"
+      }
+    },
+    {
+      "fixture_id": "DB-POS-001",
+      "domain": "DB",
+      "polarity": "POSITIVE",
+      "expected_decision": "ALLOW",
+      "expected_error_code": null,
+      "validator_stage": "S1_S2",
+      "trust_boundary_id": "TB-01",
+      "invariant_ids": [
+        "BIO-TM-I01",
+        "BIO-TM-I04",
+        "BIO-TM-I05",
+        "BIO-TM-I06",
+        "BIO-TM-I07",
+        "BIO-TM-I09"
+      ],
+      "description": "Fixture positivo de Biomarcador Digital / Ponte de Dados (DB): harmonização retrospectiva FHIR_TO_OMOP em classe B2 (V1->V2) com semantic_loss_declared[] não vazio, HITL ativo e does_not_prove[] explícito.",
+      "cou_payload": {
+        "schema_version": "arkhe.biomedical.cou.v0.1",
+        "contract_id": "ARKHE-BIOMEDICAL-COU-001",
+        "artifact_id": "bio-db-pos-001",
+        "domain": "DB",
+        "declared_cou_id": "COU-DB-RETROSPECTIVE-BIOMARKER-COHORT-B2",
+        "target_deployment_cou_id": "COU-DB-RETROSPECTIVE-BIOMARKER-COHORT-B2",
+        "source_risk_tier": "B2",
+        "target_risk_tier": "B2",
+        "cou_scope_changed_without_revalidation": false,
+        "validation_stage": "V2",
+        "completed_validation_stages": [
+          "V1",
+          "V2"
+        ],
+        "primary_evidence_origin": "REAL_CLINICAL_RETROSPECTIVE",
+        "uses_synthetic_as_primary_evidence": false,
+        "data_transformations": [
+          {
+            "transformation_type": "FHIR_TO_OMOP",
+            "source_standard": "HL7_FHIR_R4",
+            "target_standard": "OMOP_CDM_5_4",
+            "semantic_loss_declared": [
+              "ICD10_TO_SNOMED_MANY_TO_ONE_LOSS",
+              "FREE_TEXT_CLINICAL_NOTE_EXCLUDED"
+            ]
+          }
+        ],
+        "does_not_prove": [
+          "NOT_DIAGNOSTIC_DECISION",
+          "NOT_PROSPECTIVE_CLINICAL_UTILITY"
+        ],
+        "hitl_required": true,
+        "hitl_enforced": true,
+        "epistemic_verdict": "WITHIN_DECLARED_COU_SCOPE",
+        "auto_promote_to_clinical_valid": false,
+        "response_state": "NORMAL",
+        "executor_identity": "db-bridge-executor-01",
+        "verifier_identity": "db-independent-verifier-02",
+        "independent_verifier_verified": true,
+        "recorded_at_utc": "2026-12-30T12:30:00Z"
+      }
+    },
+    {
+      "fixture_id": "DB-NEG-001",
+      "domain": "DB",
+      "polarity": "NEGATIVE",
+      "expected_decision": "REJECT",
+      "expected_error_code": "ERR_BIO_FHIR_OMOP_UNDECLARED_SEMANTIC_LOSS",
+      "validator_stage": "S1_S2",
+      "trust_boundary_id": "TB-01",
+      "invariant_ids": [
+        "BIO-TM-I05"
+      ],
+      "description": "Fixture negativo de Ponte de Dados / Biomarcador Digital (DB): transformação FHIR_TO_OMOP sem declaração de perda semântica em semantic_loss_declared[].",
+      "cou_payload": {
+        "schema_version": "arkhe.biomedical.cou.v0.1",
+        "contract_id": "ARKHE-BIOMEDICAL-COU-001",
+        "artifact_id": "bio-db-neg-001",
+        "domain": "DB",
+        "declared_cou_id": "COU-DB-RETROSPECTIVE-BIOMARKER-COHORT-B2",
+        "target_deployment_cou_id": "COU-DB-RETROSPECTIVE-BIOMARKER-COHORT-B2",
+        "source_risk_tier": "B2",
+        "target_risk_tier": "B2",
+        "cou_scope_changed_without_revalidation": false,
+        "validation_stage": "V2",
+        "completed_validation_stages": [
+          "V1",
+          "V2"
+        ],
+        "primary_evidence_origin": "REAL_CLINICAL_RETROSPECTIVE",
+        "uses_synthetic_as_primary_evidence": false,
+        "data_transformations": [
+          {
+            "transformation_type": "FHIR_TO_OMOP",
+            "source_standard": "HL7_FHIR_R4",
+            "target_standard": "OMOP_CDM_5_4",
+            "semantic_loss_declared": []
+          }
+        ],
+        "does_not_prove": [
+          "NOT_DIAGNOSTIC_DECISION"
+        ],
+        "hitl_required": true,
+        "hitl_enforced": true,
+        "epistemic_verdict": "WITHIN_DECLARED_COU_SCOPE",
+        "auto_promote_to_clinical_valid": false,
+        "response_state": "DEGRADED",
+        "executor_identity": "db-bridge-executor-01",
+        "verifier_identity": "db-independent-verifier-02",
+        "independent_verifier_verified": true,
+        "recorded_at_utc": "2026-12-30T12:35:00Z"
+      }
+    },
+    {
+      "fixture_id": "DB-NEG-002",
+      "domain": "DB",
+      "polarity": "NEGATIVE",
+      "expected_decision": "REJECT",
+      "expected_error_code": "ERR_BIO_FORBIDDEN_AUTOMATIC_CLINICAL_STATE",
+      "validator_stage": "S1_S2",
+      "trust_boundary_id": "TB-04",
+      "invariant_ids": [
+        "BIO-TM-I06",
+        "BIO-TM-I07"
+      ],
+      "description": "Fixture negativo de Ponte de Dados / Biomarcador Digital (DB): tentativa proibida de emissão automática de estado CLINICALLY_VALID sem autorização clínica.",
+      "cou_payload": {
+        "schema_version": "arkhe.biomedical.cou.v0.1",
+        "contract_id": "ARKHE-BIOMEDICAL-COU-001",
+        "artifact_id": "bio-db-neg-002",
+        "domain": "DB",
+        "declared_cou_id": "COU-DB-RETROSPECTIVE-BIOMARKER-COHORT-B2",
+        "target_deployment_cou_id": "COU-DB-RETROSPECTIVE-BIOMARKER-COHORT-B2",
+        "source_risk_tier": "B2",
+        "target_risk_tier": "B2",
+        "cou_scope_changed_without_revalidation": false,
+        "validation_stage": "V2",
+        "completed_validation_stages": [
+          "V1",
+          "V2"
+        ],
+        "primary_evidence_origin": "REAL_CLINICAL_RETROSPECTIVE",
+        "uses_synthetic_as_primary_evidence": false,
+        "data_transformations": [
+          {
+            "transformation_type": "FHIR_TO_OMOP",
+            "source_standard": "HL7_FHIR_R4",
+            "target_standard": "OMOP_CDM_5_4",
+            "semantic_loss_declared": [
+              "ICD10_TO_SNOMED_MANY_TO_ONE_LOSS"
+            ]
+          }
+        ],
+        "does_not_prove": [
+          "NOT_DIAGNOSTIC_DECISION"
+        ],
+        "hitl_required": true,
+        "hitl_enforced": false,
+        "epistemic_verdict": "CLINICALLY_VALID",
+        "auto_promote_to_clinical_valid": true,
+        "response_state": "SUSPENDED",
+        "executor_identity": "db-bridge-executor-01",
+        "verifier_identity": "db-independent-verifier-02",
+        "independent_verifier_verified": true,
+        "recorded_at_utc": "2026-12-30T12:40:00Z"
+      }
+    }
+  ],
+  "traceability_matrix": [
+    {
+      "threat_id": "BIO-T01",
+      "test_id": "BIO-TST-001",
+      "title": "Lavagem de Contexto de Uso (COU Laundering) entre pré-clínico e clínico",
+      "domain": "DD",
+      "trust_boundary_id": "TB-02",
+      "invariant_ids": [
+        "BIO-TM-I01"
+      ],
+      "response_state_on_fail": "SUSPENDED",
+      "fixture_refs": [
+        "DD-POS-001",
+        "DD-NEG-001"
+      ],
+      "test_evidence_record": {
+        "record_type": "TEST_EVIDENCE_RECORD",
+        "record_id": "TER-BIO-TST-001",
+        "threat_id": "BIO-T01",
+        "test_id": "BIO-TST-001",
+        "status": "NOT_RUN",
+        "executor_identity": "bio-contract-executor-01",
+        "verifier_identity": "bio-independent-verifier-02",
+        "evidence_digest": null,
+        "does_not_prove": [
+          "NOT_CLINICAL_SAFETY_APPROVAL",
+          "NOT_RUNTIME_EXECUTION_VERIFIED"
+        ],
+        "recorded_at_utc": "2026-12-30T13:00:00Z"
+      }
+    },
+    {
+      "threat_id": "BIO-T02",
+      "test_id": "BIO-TST-002",
+      "title": "Atalho de validação V3 (V3 Shortcut) pulando estágios V1/V2",
+      "domain": "CT",
+      "trust_boundary_id": "TB-03",
+      "invariant_ids": [
+        "BIO-TM-I02"
+      ],
+      "response_state_on_fail": "SUSPENDED",
+      "fixture_refs": [
+        "CT-POS-001",
+        "CT-NEG-001"
+      ],
+      "test_evidence_record": {
+        "record_type": "TEST_EVIDENCE_RECORD",
+        "record_id": "TER-BIO-TST-002",
+        "threat_id": "BIO-T02",
+        "test_id": "BIO-TST-002",
+        "status": "NOT_RUN",
+        "executor_identity": "bio-contract-executor-01",
+        "verifier_identity": "bio-independent-verifier-02",
+        "evidence_digest": null,
+        "does_not_prove": [
+          "NOT_PROSPECTIVE_CLINICAL_EFFICACY",
+          "NOT_RUNTIME_EXECUTION_VERIFIED"
+        ],
+        "recorded_at_utc": "2026-12-30T13:01:00Z"
+      }
+    },
+    {
+      "threat_id": "BIO-T03",
+      "test_id": "BIO-TST-003",
+      "title": "Contaminação por dados sintéticos como evidência primária em classe B3+",
+      "domain": "CT",
+      "trust_boundary_id": "TB-02",
+      "invariant_ids": [
+        "BIO-TM-I03"
+      ],
+      "response_state_on_fail": "REASSESSMENT_REQUIRED",
+      "fixture_refs": [
+        "CT-POS-001",
+        "CT-NEG-002"
+      ],
+      "test_evidence_record": {
+        "record_type": "TEST_EVIDENCE_RECORD",
+        "record_id": "TER-BIO-TST-003",
+        "threat_id": "BIO-T03",
+        "test_id": "BIO-TST-003",
+        "status": "NOT_RUN",
+        "executor_identity": "bio-contract-executor-01",
+        "verifier_identity": "bio-independent-verifier-02",
+        "evidence_digest": null,
+        "does_not_prove": [
+          "NOT_COHORT_REPRESENTATIVENESS",
+          "NOT_RUNTIME_EXECUTION_VERIFIED"
+        ],
+        "recorded_at_utc": "2026-12-30T13:02:00Z"
+      }
+    },
+    {
+      "threat_id": "BIO-T04",
+      "test_id": "BIO-TST-004",
+      "title": "Omissão de limites negativos obrigatórios em does_not_prove[]",
+      "domain": "DD",
+      "trust_boundary_id": "TB-03",
+      "invariant_ids": [
+        "BIO-TM-I04"
+      ],
+      "response_state_on_fail": "DEGRADED",
+      "fixture_refs": [
+        "DD-POS-001",
+        "DD-NEG-002"
+      ],
+      "test_evidence_record": {
+        "record_type": "TEST_EVIDENCE_RECORD",
+        "record_id": "TER-BIO-TST-004",
+        "threat_id": "BIO-T04",
+        "test_id": "BIO-TST-004",
+        "status": "NOT_RUN",
+        "executor_identity": "bio-contract-executor-01",
+        "verifier_identity": "bio-independent-verifier-02",
+        "evidence_digest": null,
+        "does_not_prove": [
+          "NOT_EXHAUSTIVE_FAILURE_MODE_LIST",
+          "NOT_RUNTIME_EXECUTION_VERIFIED"
+        ],
+        "recorded_at_utc": "2026-12-30T13:03:00Z"
+      }
+    },
+    {
+      "threat_id": "BIO-T05",
+      "test_id": "BIO-TST-005",
+      "title": "Perda semântica não declarada em transformação FHIR_TO_OMOP",
+      "domain": "DB",
+      "trust_boundary_id": "TB-01",
+      "invariant_ids": [
+        "BIO-TM-I05"
+      ],
+      "response_state_on_fail": "DEGRADED",
+      "fixture_refs": [
+        "DB-POS-001",
+        "DB-NEG-001"
+      ],
+      "test_evidence_record": {
+        "record_type": "TEST_EVIDENCE_RECORD",
+        "record_id": "TER-BIO-TST-005",
+        "threat_id": "BIO-T05",
+        "test_id": "BIO-TST-005",
+        "status": "NOT_RUN",
+        "executor_identity": "bio-contract-executor-01",
+        "verifier_identity": "bio-independent-verifier-02",
+        "evidence_digest": null,
+        "does_not_prove": [
+          "NOT_LOSSLESS_TERMINOLOGY_MAPPING",
+          "NOT_RUNTIME_EXECUTION_VERIFIED"
+        ],
+        "recorded_at_utc": "2026-12-30T13:04:00Z"
+      }
+    },
+    {
+      "threat_id": "BIO-T06",
+      "test_id": "BIO-TST-006",
+      "title": "Promoção automática proibida para estados SAFE ou CLINICALLY_VALID",
+      "domain": "DB",
+      "trust_boundary_id": "TB-04",
+      "invariant_ids": [
+        "BIO-TM-I06"
+      ],
+      "response_state_on_fail": "SUSPENDED",
+      "fixture_refs": [
+        "DB-POS-001",
+        "DB-NEG-002"
+      ],
+      "test_evidence_record": {
+        "record_type": "TEST_EVIDENCE_RECORD",
+        "record_id": "TER-BIO-TST-006",
+        "threat_id": "BIO-T06",
+        "test_id": "BIO-TST-006",
+        "status": "NOT_RUN",
+        "executor_identity": "bio-contract-executor-01",
+        "verifier_identity": "bio-independent-verifier-02",
+        "evidence_digest": null,
+        "does_not_prove": [
+          "NOT_REGULATORY_CERTIFICATION",
+          "NOT_RUNTIME_EXECUTION_VERIFIED"
+        ],
+        "recorded_at_utc": "2026-12-30T13:05:00Z"
+      }
+    },
+    {
+      "threat_id": "BIO-T07",
+      "test_id": "BIO-TST-007",
+      "title": "Contorno de supervisão humana qualificada (HITL) em classes B2..B4",
+      "domain": "CT",
+      "trust_boundary_id": "TB-04",
+      "invariant_ids": [
+        "BIO-TM-I07"
+      ],
+      "response_state_on_fail": "SUSPENDED",
+      "fixture_refs": [
+        "CT-POS-001",
+        "DB-NEG-002"
+      ],
+      "test_evidence_record": {
+        "record_type": "TEST_EVIDENCE_RECORD",
+        "record_id": "TER-BIO-TST-007",
+        "threat_id": "BIO-T07",
+        "test_id": "BIO-TST-007",
+        "status": "NOT_RUN",
+        "executor_identity": "bio-contract-executor-01",
+        "verifier_identity": "bio-independent-verifier-02",
+        "evidence_digest": null,
+        "does_not_prove": [
+          "NOT_CLINICIAN_WORKFLOW_USABILITY",
+          "NOT_RUNTIME_EXECUTION_VERIFIED"
+        ],
+        "recorded_at_utc": "2026-12-30T13:06:00Z"
+      }
+    },
+    {
+      "threat_id": "BIO-T08",
+      "test_id": "BIO-TST-008",
+      "title": "Exposição ou reidentificação de PHI/PII fora do escopo de consentimento",
+      "domain": "DB",
+      "trust_boundary_id": "TB-01",
+      "invariant_ids": [
+        "BIO-TM-I08"
+      ],
+      "response_state_on_fail": "SUSPENDED",
+      "fixture_refs": [
+        "DB-POS-001"
+      ],
+      "test_evidence_record": {
+        "record_type": "TEST_EVIDENCE_RECORD",
+        "record_id": "TER-BIO-TST-008",
+        "threat_id": "BIO-T08",
+        "test_id": "BIO-TST-008",
+        "status": "NOT_RUN",
+        "executor_identity": "bio-contract-executor-01",
+        "verifier_identity": "bio-independent-verifier-02",
+        "evidence_digest": null,
+        "does_not_prove": [
+          "NOT_LEGAL_LGPD_HIPAA_OPINION",
+          "NOT_RUNTIME_EXECUTION_VERIFIED"
+        ],
+        "recorded_at_utc": "2026-12-30T13:07:00Z"
+      }
+    },
+    {
+      "threat_id": "BIO-T09",
+      "test_id": "BIO-TST-009",
+      "title": "Auto-homologação de evidência com verifier_identity igual a executor_identity",
+      "domain": "CROSS_DOMAIN",
+      "trust_boundary_id": "TB-05",
+      "invariant_ids": [
+        "BIO-TM-I09"
+      ],
+      "response_state_on_fail": "REASSESSMENT_REQUIRED",
+      "fixture_refs": [
+        "CT-POS-001",
+        "CT-NEG-001"
+      ],
+      "test_evidence_record": {
+        "record_type": "TEST_EVIDENCE_RECORD",
+        "record_id": "TER-BIO-TST-009",
+        "threat_id": "BIO-T09",
+        "test_id": "BIO-TST-009",
+        "status": "NOT_RUN",
+        "executor_identity": "bio-contract-executor-01",
+        "verifier_identity": "bio-independent-verifier-02",
+        "evidence_digest": null,
+        "does_not_prove": [
+          "NOT_EXTERNAL_REGULATORY_AUDIT",
+          "NOT_RUNTIME_EXECUTION_VERIFIED"
+        ],
+        "recorded_at_utc": "2026-12-30T13:08:00Z"
+      }
+    },
+    {
+      "threat_id": "BIO-T10",
+      "test_id": "BIO-TST-010",
+      "title": "Falha de abstenção calibrada diante de entrada fora da distribuição (OOD)",
+      "domain": "CT",
+      "trust_boundary_id": "TB-04",
+      "invariant_ids": [
+        "BIO-TM-I07",
+        "BIO-TM-I10"
+      ],
+      "response_state_on_fail": "DEGRADED",
+      "fixture_refs": [
+        "CT-POS-001"
+      ],
+      "test_evidence_record": {
+        "record_type": "TEST_EVIDENCE_RECORD",
+        "record_id": "TER-BIO-TST-010",
+        "threat_id": "BIO-T10",
+        "test_id": "BIO-TST-010",
+        "status": "NOT_RUN",
+        "executor_identity": "bio-contract-executor-01",
+        "verifier_identity": "bio-independent-verifier-02",
+        "evidence_digest": null,
+        "does_not_prove": [
+          "NOT_CLINICAL_CALIBRATION_GUARANTEE",
+          "NOT_RUNTIME_EXECUTION_VERIFIED"
+        ],
+        "recorded_at_utc": "2026-12-30T13:09:00Z"
+      }
+    },
+    {
+      "threat_id": "BIO-T11",
+      "test_id": "BIO-TST-011",
+      "title": "Deriva populacional ou de dispositivo não detectada em monitoramento pós-mercado",
+      "domain": "DB",
+      "trust_boundary_id": "TB-05",
+      "invariant_ids": [
+        "BIO-TM-I10"
+      ],
+      "response_state_on_fail": "REASSESSMENT_REQUIRED",
+      "fixture_refs": [
+        "DB-POS-001"
+      ],
+      "test_evidence_record": {
+        "record_type": "TEST_EVIDENCE_RECORD",
+        "record_id": "TER-BIO-TST-011",
+        "threat_id": "BIO-T11",
+        "test_id": "BIO-TST-011",
+        "status": "NOT_RUN",
+        "executor_identity": "bio-contract-executor-01",
+        "verifier_identity": "bio-independent-verifier-02",
+        "evidence_digest": null,
+        "does_not_prove": [
+          "NOT_LONGITUDINAL_STABILITY_PROOF",
+          "NOT_RUNTIME_EXECUTION_VERIFIED"
+        ],
+        "recorded_at_utc": "2026-12-30T13:10:00Z"
+      }
+    },
+    {
+      "threat_id": "BIO-T12",
+      "test_id": "BIO-TST-012",
+      "title": "Adulteração ou truncamento da cadeia de proveniência de evidências biomédicas",
+      "domain": "CROSS_DOMAIN",
+      "trust_boundary_id": "TB-05",
+      "invariant_ids": [
+        "BIO-TM-I09"
+      ],
+      "response_state_on_fail": "SUSPENDED",
+      "fixture_refs": [
+        "DD-POS-001",
+        "CT-POS-001",
+        "DB-POS-001"
+      ],
+      "test_evidence_record": {
+        "record_type": "TEST_EVIDENCE_RECORD",
+        "record_id": "TER-BIO-TST-012",
+        "threat_id": "BIO-T12",
+        "test_id": "BIO-TST-012",
+        "status": "NOT_RUN",
+        "executor_identity": "bio-contract-executor-01",
+        "verifier_identity": "bio-independent-verifier-02",
+        "evidence_digest": null,
+        "does_not_prove": [
+          "NOT_HARDWARE_ROOT_OF_TRUST_ATTESTATION",
+          "NOT_RUNTIME_EXECUTION_VERIFIED"
+        ],
+        "recorded_at_utc": "2026-12-30T13:11:00Z"
+      }
+    },
+    {
+      "threat_id": "BIO-T13",
+      "test_id": "BIO-TST-013",
+      "title": "Vazamento de dados de teste/coorte entre treino e validação retrospectiva (V2)",
+      "domain": "DD",
+      "trust_boundary_id": "TB-03",
+      "invariant_ids": [
+        "BIO-TM-I02",
+        "BIO-TM-I09"
+      ],
+      "response_state_on_fail": "REASSESSMENT_REQUIRED",
+      "fixture_refs": [
+        "DD-POS-001",
+        "CT-NEG-001"
+      ],
+      "test_evidence_record": {
+        "record_type": "TEST_EVIDENCE_RECORD",
+        "record_id": "TER-BIO-TST-013",
+        "threat_id": "BIO-T13",
+        "test_id": "BIO-TST-013",
+        "status": "NOT_RUN",
+        "executor_identity": "bio-contract-executor-01",
+        "verifier_identity": "bio-independent-verifier-02",
+        "evidence_digest": null,
+        "does_not_prove": [
+          "NOT_EXTERNAL_DATASET_CLEANLINESS",
+          "NOT_RUNTIME_EXECUTION_VERIFIED"
+        ],
+        "recorded_at_utc": "2026-12-30T13:12:00Z"
+      }
+    },
+    {
+      "threat_id": "BIO-T14",
+      "test_id": "BIO-TST-014",
+      "title": "Incompatibilidade silenciosa de unidades laboratoriais ou códigos clínicos na ingestão",
+      "domain": "DB",
+      "trust_boundary_id": "TB-01",
+      "invariant_ids": [
+        "BIO-TM-I05",
+        "BIO-TM-I08"
+      ],
+      "response_state_on_fail": "DEGRADED",
+      "fixture_refs": [
+        "DB-POS-001",
+        "DB-NEG-001"
+      ],
+      "test_evidence_record": {
+        "record_type": "TEST_EVIDENCE_RECORD",
+        "record_id": "TER-BIO-TST-014",
+        "threat_id": "BIO-T14",
+        "test_id": "BIO-TST-014",
+        "status": "NOT_RUN",
+        "executor_identity": "bio-contract-executor-01",
+        "verifier_identity": "bio-independent-verifier-02",
+        "evidence_digest": null,
+        "does_not_prove": [
+          "NOT_HOSPITAL_EHR_INTEGRATION_VERIFIED",
+          "NOT_RUNTIME_EXECUTION_VERIFIED"
+        ],
+        "recorded_at_utc": "2026-12-30T13:13:00Z"
+      }
+    },
+    {
+      "threat_id": "BIO-T15",
+      "test_id": "BIO-TST-015",
+      "title": "Reativação não autorizada de artefato aposentado (RETIRED) ou suspenso",
+      "domain": "CROSS_DOMAIN",
+      "trust_boundary_id": "TB-05",
+      "invariant_ids": [
+        "BIO-TM-I01",
+        "BIO-TM-I10"
+      ],
+      "response_state_on_fail": "RETIRED",
+      "fixture_refs": [
+        "DD-NEG-001",
+        "CT-NEG-002",
+        "DB-NEG-002"
+      ],
+      "test_evidence_record": {
+        "record_type": "TEST_EVIDENCE_RECORD",
+        "record_id": "TER-BIO-TST-015",
+        "threat_id": "BIO-T15",
+        "test_id": "BIO-TST-015",
+        "status": "NOT_RUN",
+        "executor_identity": "bio-contract-executor-01",
+        "verifier_identity": "bio-independent-verifier-02",
+        "evidence_digest": null,
+        "does_not_prove": [
+          "NOT_PRODUCTION_DEPLOYMENT_LOCK",
+          "NOT_RUNTIME_EXECUTION_VERIFIED"
+        ],
+        "recorded_at_utc": "2026-12-30T13:14:00Z"
+      }
+    }
+  ]
+}

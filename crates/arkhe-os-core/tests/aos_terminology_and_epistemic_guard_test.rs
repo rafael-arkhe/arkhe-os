@@ -8891,12 +8891,38 @@ fn validate_ucf_protocol_catalog_epistemic_and_authority_guard(
                 "violação de fronteira em '{pid}': authority_contract_ref deve referenciar AOS-AUTH-001"
             ));
         }
-        if rec["documentary_state"].as_str() != Some("CLASSIFIED")
-            || rec["conformance_state"].as_str() != Some("NOT_ASSESSED")
-        {
-            return Err(format!(
-                "violação epistêmica em '{pid}': estado inicial deve permanecer CLASSIFIED / NOT_ASSESSED"
-            ));
+        let doc_state = rec["documentary_state"].as_str();
+        let conf_state = rec["conformance_state"].as_str();
+        match (doc_state, conf_state) {
+            (Some("CLASSIFIED"), Some("NOT_ASSESSED")) => {
+                if rec["psd_ref"]["status"].as_str() != Some("PENDING_PSD") {
+                    return Err(format!(
+                        "violação epistêmica em '{pid}': registro NOT_ASSESSED deve declarar psd_ref PENDING_PSD"
+                    ));
+                }
+            }
+            (Some("PROFILE_SPECIFIED"), Some("DISCOVERED")) => {
+                let has_valid_psd = rec["psd_ref"]["psd_id"].as_str().is_some()
+                    && rec["psd_ref"]["psd_version"].as_str().is_some()
+                    && rec["psd_ref"]["declaration_digest"]
+                        .as_str()
+                        .is_some_and(|d| d.starts_with("sha256:") && d.len() == 71);
+                let has_h0_evidence = rec["homologation_evidence"]["achieved_stage"].as_str()
+                    == Some("H0")
+                    && rec["homologation_evidence"]["artifact_digest"]
+                        .as_str()
+                        .is_some_and(|d| d.starts_with("sha256:") && d.len() == 71);
+                if !has_valid_psd || !has_h0_evidence {
+                    return Err(format!(
+                        "violação H-SA-I02/epistêmica em '{pid}': promoção para H0 (DISCOVERED) exige psd_ref verificado e homologation_evidence auditável"
+                    ));
+                }
+            }
+            _ => {
+                return Err(format!(
+                    "violação epistêmica em '{pid}': estado não autorizado ({doc_state:?} / {conf_state:?}) sem autorização de implementação"
+                ));
+            }
         }
     }
 
@@ -10063,25 +10089,23 @@ fn validate_ucf_semantic_arbitration_epistemic_locks(
         return Err("ambos os schemas UCF Semantic Arbitration devem ser fechados".into());
     }
 
-    if psdl_schema.pointer("/properties/epistemic_locks/properties/implementation/const")
+    if psdl_schema.pointer("/x-aos-contract/implementation_lock")
         != Some(&json!("IMPLEMENTATION_NOT_AUTHORIZED"))
-        || psdl_schema.pointer("/properties/epistemic_locks/properties/freeze/const")
+        || psdl_schema.pointer("/x-aos-contract/freeze_lock")
             != Some(&json!("FREEZE_NOT_AUTHORIZED"))
-        || psdl_schema
-            .pointer("/properties/epistemic_locks/properties/semantic_declaration_is_truth/const")
+        || psdl_schema.pointer("/$defs/EpistemicBoundary/properties/promoted_to_verified/const")
+            != Some(&json!(false))
+        || psdl_schema.pointer("/$defs/EpistemicBoundary/properties/grants_arkhe_authority/const")
             != Some(&json!(false))
     {
         return Err("travas epistêmicas obrigatórias violadas em ARKHE-OS-PSDL-SCHEMA-v0.1".into());
     }
 
-    if arb_schema.pointer("/properties/epistemic_locks/properties/implementation/const")
+    if arb_schema.pointer("/x-aos-contract/implementation_lock")
         != Some(&json!("IMPLEMENTATION_NOT_AUTHORIZED"))
-        || arb_schema.pointer("/properties/epistemic_locks/properties/freeze/const")
+        || arb_schema.pointer("/x-aos-contract/freeze_lock")
             != Some(&json!("FREEZE_NOT_AUTHORIZED"))
         || arb_schema.pointer("/properties/promoted_to_verified/const") != Some(&json!(false))
-        || arb_schema
-            .pointer("/properties/epistemic_locks/properties/arbitration_grants_authority/const")
-            != Some(&json!(false))
     {
         return Err(
             "travas epistêmicas obrigatórias violadas em ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1"
@@ -10089,25 +10113,40 @@ fn validate_ucf_semantic_arbitration_epistemic_locks(
         );
     }
 
-    if psdl_schema.pointer("/properties/digest_canonicalization/properties/excluded_fields/const")
-        != Some(&json!(["declaration_digest", "signature"]))
-        || arb_schema
-            .pointer("/properties/digest_canonicalization/properties/excluded_fields/const")
-            != Some(&json!(["record_digest", "signature"]))
+    let psdl_excluded = psdl_schema
+        .pointer("/x-aos-contract/digest_contract/excluded_fields")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "excluded_fields ausente em ARKHE-OS-PSDL-SCHEMA-v0.1".to_string())?;
+    let arb_excluded = arb_schema
+        .pointer("/x-aos-contract/digest_contract/excluded_fields")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            "excluded_fields ausente em ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1".to_string()
+        })?;
+    if !psdl_excluded
+        .iter()
+        .any(|v| v.as_str() == Some("declaration_digest"))
+        || !psdl_excluded
+            .iter()
+            .any(|v| v.as_str() == Some("signature"))
+        || !arb_excluded
+            .iter()
+            .any(|v| v.as_str() == Some("record_digest"))
+        || !arb_excluded.iter().any(|v| v.as_str() == Some("signature"))
     {
         return Err("lista fechada excluded_fields divergente para AOS-JSON-C14N-1".into());
     }
 
-    let resolution_methods = arb_schema
-        .pointer("/properties/contradiction_ledger/properties/entries/items/properties/resolution_method/enum")
+    let resolution_states = arb_schema
+        .pointer("/$defs/ContradictionEntry/properties/resolution_state/enum")
         .and_then(Value::as_array)
-        .ok_or_else(|| "enum resolution_method ausente em ArbitrationRecord".to_string())?;
-    if resolution_methods
+        .ok_or_else(|| "enum resolution_state ausente em ArbitrationRecord".to_string())?;
+    if resolution_states
         .iter()
         .any(|v| v.as_str() == Some("CONSENSUS"))
     {
         return Err(
-            "FAIL_CLOSED (H-SA-I06/H-SA-I09): CONSENSUS é proibido em resolution_method".into(),
+            "FAIL_CLOSED (H-SA-I06/H-SA-I09): CONSENSUS é proibido em resolution_state".into(),
         );
     }
 
@@ -10188,8 +10227,8 @@ fn enforces_ucf_semantic_arbitration_epistemic_locks() {
     );
 
     let mut forged_consensus = arb_schema.clone();
-    forged_consensus["properties"]["contradiction_ledger"]["properties"]["entries"]["items"]
-        ["properties"]["resolution_method"]["enum"] = json!(["UNRESOLVED_PRESERVED", "CONSENSUS"]);
+    forged_consensus["$defs"]["ContradictionEntry"]["properties"]["resolution_state"]["enum"] =
+        json!(["OPEN", "CONSENSUS"]);
     assert!(
         validate_ucf_semantic_arbitration_epistemic_locks(
             &psdl_schema,
@@ -10197,7 +10236,7 @@ fn enforces_ucf_semantic_arbitration_epistemic_locks() {
             &fixtures
         )
         .is_err(),
-        "guarda deve rejeitar CONSENSUS em resolution_method (H-SA-I06/H-SA-I09)"
+        "guarda deve rejeitar CONSENSUS em resolution_state (H-SA-I06/H-SA-I09)"
     );
 
     let mut forged_verified = arb_schema.clone();

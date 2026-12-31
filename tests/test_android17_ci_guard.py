@@ -6,7 +6,9 @@ efetivamente cobertos em:
 - `.github/workflows/contracts-guard.yml` (gatilhos `on.push.paths` e
   `on.pull_request.paths` incluindo `scripts/verify_android17_phase1_gate.py`
   e `scripts/verify_gm45k_readonly_inventory.py`, tupla `patterns` do passo de
-  execução fail-closed e dependências fixadas `pytest==9.2.0` e
+  execução fail-closed, passos `python3 -O scripts/verify_android17_phase1_gate.py --json`
+  e `python3 -O scripts/verify_gm45k_readonly_inventory.py --self-test --json`
+  no job `contracts-guard` e dependências fixadas `pytest==9.2.0` e
   `jsonschema==4.23.0`);
 - `.github/workflows/python-lint.yml` (array `contract_suites` para
   `tests/test_android*.py` e `tests/test_gm45k*.py` e pins `--with pytest==9.2.0`
@@ -36,9 +38,13 @@ REQUIRED_VALIDATOR_SCRIPTS: tuple[str, ...] = (
     "scripts/verify_android17_phase1_gate.py",
     "scripts/verify_gm45k_readonly_inventory.py",
 )
+REQUIRED_ANDROID17_GATE_CMD = "python3 -O scripts/verify_android17_phase1_gate.py --json"
+REQUIRED_GM45K_SELF_TEST_CMD = (
+    "python3 -O scripts/verify_gm45k_readonly_inventory.py --self-test --json"
+)
 REQUIRED_CONTRACTS_GUARD_OPTIMIZED_COMMANDS: tuple[str, ...] = (
-    "python3 -O scripts/verify_android17_phase1_gate.py --json",
-    "python3 -O scripts/verify_gm45k_readonly_inventory.py --self-test --json",
+    REQUIRED_ANDROID17_GATE_CMD,
+    REQUIRED_GM45K_SELF_TEST_CMD,
 )
 
 PINNED_PYTEST = "pytest==9.2.0"
@@ -116,28 +122,13 @@ def _extract_trigger_paths(workflow_text: str, trigger: str) -> tuple[str, ...]:
     return tuple(collected)
 
 
-def _extract_python_lint_contract_suites(workflow_text: str) -> tuple[str, ...]:
-    """Extrai os padrões do array bash `contract_suites=(...)` em `python-lint.yml`."""
-    match = re.search(r"contract_suites=\(([^)]*)\)", workflow_text, flags=re.DOTALL)
-    assert match is not None, (
-        "FAIL_CLOSED: array `contract_suites` não encontrado em .github/workflows/python-lint.yml."
-    )
-    entries: list[str] = []
-    for raw_line in match.group(1).splitlines():
-        cleaned = raw_line.split("#", 1)[0].strip().strip("'\"")
-        if cleaned:
-            entries.append(cleaned)
-    assert entries, "FAIL_CLOSED: array `contract_suites` está vazio em python-lint.yml."
-    return tuple(entries)
-
-
 def _extract_job_run_commands(workflow_text: str, job_name: str) -> tuple[str, ...]:
-    """Extrai comandos `run:` de linha única dentro de `jobs.<job_name>:` sem depender de PyYAML."""
+    """Extrai comandos `run:` ativos (não comentados) de um job específico sem depender de `PyYAML`."""
     lines = workflow_text.splitlines()
     in_jobs = False
-    in_job = False
+    in_target_job = False
     job_indent = -1
-    commands: list[str] = []
+    collected: list[str] = []
 
     for raw_line in lines:
         stripped = raw_line.strip()
@@ -153,21 +144,37 @@ def _extract_job_run_commands(workflow_text: str, job_name: str) -> tuple[str, .
         if indent == 0:
             break
 
-        if not in_job:
+        if not in_target_job:
             if stripped == f"{job_name}:":
-                in_job = True
+                in_target_job = True
                 job_indent = indent
             continue
 
         if indent <= job_indent:
             break
 
-        if stripped.startswith("run:"):
-            cmd = stripped[4:].strip()
-            if cmd and cmd != "|":
-                commands.append(cmd)
+        run_line = stripped[2:].lstrip() if stripped.startswith("- ") else stripped
+        if run_line.startswith("run:"):
+            cmd = run_line[len("run:") :].strip().strip("'\"")
+            if cmd and cmd not in {"|", "|-", "|+", ">", ">-", ">+"}:
+                collected.append(cmd)
 
-    return tuple(commands)
+    return tuple(collected)
+
+
+def _extract_python_lint_contract_suites(workflow_text: str) -> tuple[str, ...]:
+    """Extrai os padrões do array bash `contract_suites=(...)` em `python-lint.yml`."""
+    match = re.search(r"contract_suites=\(([^)]*)\)", workflow_text, flags=re.DOTALL)
+    assert match is not None, (
+        "FAIL_CLOSED: array `contract_suites` não encontrado em .github/workflows/python-lint.yml."
+    )
+    entries: list[str] = []
+    for raw_line in match.group(1).splitlines():
+        cleaned = raw_line.split("#", 1)[0].strip().strip("'\"")
+        if cleaned:
+            entries.append(cleaned)
+    assert entries, "FAIL_CLOSED: array `contract_suites` está vazio em python-lint.yml."
+    return tuple(entries)
 
 
 def _select_suites_by_tests_dir_patterns(patterns: tuple[str, ...]) -> set[str]:
@@ -258,11 +265,37 @@ def test_contracts_guard_runs_android17_and_gm45k_validators_under_python_optimi
             f"de contracts-guard.yml: `{required_cmd}` (encontrados: {run_commands!r})"
         )
 
-    # Teste negativo anti-vacuidade: remover qualquer um dos dois comandos deixa-o descoberto
+    # Teste negativo anti-vacuidade: comentar ou remover qualquer um dos dois comandos deixa-o descoberto
     for required_cmd in REQUIRED_CONTRACTS_GUARD_OPTIMIZED_COMMANDS:
+        commented_out = workflow_text.replace(f"run: {required_cmd}", f"# run: {required_cmd}")
+        assert required_cmd not in _extract_job_run_commands(commented_out, "contracts-guard"), (
+            f"FAIL_CLOSED: mutação negativa inválida — comentar `{required_cmd}` deve falhar a verificação."
+        )
         commands_without = tuple(cmd for cmd in run_commands if cmd != required_cmd)
         assert required_cmd not in commands_without
         assert len(commands_without) == len(run_commands) - 1
+
+
+def test_contracts_guard_invokes_android17_phase1_gate_under_python_O() -> None:
+    """Falha fechado se `contracts-guard.yml` deixar de executar `verify_android17_phase1_gate.py` sob `python3 -O`."""
+    workflow_text = CONTRACTS_GUARD_WORKFLOW.read_text(encoding="utf-8")
+    run_commands = _extract_job_run_commands(workflow_text, "contracts-guard")
+
+    assert REQUIRED_ANDROID17_GATE_CMD in run_commands, (
+        "FAIL_CLOSED: job `contracts-guard` em .github/workflows/contracts-guard.yml deve "
+        f"executar `{REQUIRED_ANDROID17_GATE_CMD}` (comandos encontrados: {run_commands!r})."
+    )
+
+    commented_out = workflow_text.replace(
+        f"run: {REQUIRED_ANDROID17_GATE_CMD}",
+        f"# run: {REQUIRED_ANDROID17_GATE_CMD}",
+    )
+    assert REQUIRED_ANDROID17_GATE_CMD not in _extract_job_run_commands(
+        commented_out, "contracts-guard"
+    ), (
+        "FAIL_CLOSED: mutação negativa inválida — comentar o step de "
+        "`verify_android17_phase1_gate.py` deve falhar a verificação."
+    )
 
 
 def test_python_lint_contract_suites_covers_all_android_and_gm45k_suites_on_disk() -> None:

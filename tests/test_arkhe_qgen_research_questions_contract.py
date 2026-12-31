@@ -50,6 +50,8 @@ REQUIRED_EPISTEMIC_LOCKS: tuple[str, ...] = (
     "IMPLEMENTATION=NOT_AUTHORIZED",
     "EXPERIMENTS=NOT_AUTHORIZED",
     "HUMAN_GENOMIC_DATA=NOT_AUTHORIZED",
+    "DATASET_ACQUISITION=NOT_AUTHORIZED",
+    "DATASET_LOCK=NOT_ESTABLISHED",
     "QUANTUM_ADVANTAGE=NOT_DEMONSTRATED",
     "FREEZE=NOT_AUTHORIZED",
 )
@@ -58,12 +60,36 @@ FORBIDDEN_PROMOTIONS: tuple[str, ...] = (
     "IMPLEMENTATION=AUTHORIZED",
     "EXPERIMENTS=AUTHORIZED",
     "HUMAN_GENOMIC_DATA=AUTHORIZED",
+    "DATASET_ACQUISITION=AUTHORIZED",
+    "DATASET_LOCK=ESTABLISHED",
     "QUANTUM_ADVANTAGE=DEMONSTRATED",
     "QUANTUM_ADVANTAGE=PROVEN",
     "FREEZE=AUTHORIZED",
     "FREEZE_AUTHORIZED",
     "RESEARCH_QUESTIONS=FROZEN",
     "LITERATURE_REVIEW=SYSTEMATIC_REVIEW_COMPLETE",
+)
+
+REQUIRED_V01_GENOMICS_TRACK_TOKENS: tuple[str, ...] = (
+    "GRCh38",
+    "GCA_000001405.15_GRCh38_no_alt_analysis_set",
+    "GIAB v4.2.1",
+    "LEGACY_COMPATIBILITY_TRACK",
+    "T2T-HG002 v1.1",
+    "GIAB v5.0q",
+    "FAIL_REFERENCE_ASSEMBLY_MISMATCH",
+)
+
+FORBIDDEN_GRCH38_V50Q_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(
+        r"GRCh38(?:\*\*)?`?(?:\s*(?:\(|\[)`?GCA_000001405\.15_GRCh38_no_alt_analysis_set`?(?:\)|\]))?"
+        r"\s*\+\s*(?:\*\*)?`?GIAB(?:\s+HG002)?\s+v5\.0q",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"GIAB(?:\s+HG002)?\s+v5\.0q(?:\*\*)?`?\s+(?:sobre|em|on)\s+(?:\*\*)?`?GRCh38",
+        re.IGNORECASE,
+    ),
 )
 
 EXPECTED_SRQ_GROUPS: dict[str, str] = {
@@ -167,6 +193,14 @@ def validate_arkhe_qgen_contract(repo_root: Path = REPO_ROOT) -> None:
                 f"promoção prematura proibida detectada sem evidência fechada: {forbidden!r}"
             )
 
+    for pattern in FORBIDDEN_GRCH38_V50Q_PATTERNS:
+        match = pattern.search(content)
+        if match is not None:
+            raise EpistemicGuardError(
+                "FAIL_REFERENCE_ASSEMBLY_MISMATCH: mistura proibida de coordenadas GRCh38 com "
+                f"GIAB v5.0q detectada: {match.group(0)!r}"
+            )
+
     # 2. Catálogo das 12 questões (QGEN-SRQ-001..012), agrupamento e ordem de execução
     if REQUIRED_EXECUTION_ORDER not in content:
         raise EpistemicGuardError(
@@ -198,6 +232,31 @@ def validate_arkhe_qgen_contract(repo_root: Path = REPO_ROOT) -> None:
                 f"agrupamento divergente para {srq_id}: obtido={group!r}, "
                 f"esperado={expected_group!r}"
             )
+        if srq_id == "QGEN-SRQ-001":
+            srq1_row_text = " | ".join(row)
+            missing_srq1_tokens = [
+                tok for tok in REQUIRED_V01_GENOMICS_TRACK_TOKENS if tok not in srq1_row_text
+            ]
+            if missing_srq1_tokens:
+                raise EpistemicGuardError(
+                    "FAIL_REFERENCE_ASSEMBLY_MISMATCH: linha QGEN-SRQ-001 sem âncoras obrigatórias "
+                    f"da trilha GRCh38 + GIAB v4.2.1: {missing_srq1_tokens}"
+                )
+
+    etapa_a_line = next(
+        (line for line in content.splitlines() if line.startswith("| **Etapa A** |")),
+        None,
+    )
+    if etapa_a_line is None:
+        raise EpistemicGuardError("linha normativa `Etapa A` ausente no contrato")
+    missing_etapa_a_tokens = [
+        tok for tok in REQUIRED_V01_GENOMICS_TRACK_TOKENS if tok not in etapa_a_line
+    ]
+    if missing_etapa_a_tokens:
+        raise EpistemicGuardError(
+            "FAIL_REFERENCE_ASSEMBLY_MISMATCH: Etapa A sem âncoras obrigatórias da trilha "
+            f"GRCh38 + GIAB v4.2.1: {missing_etapa_a_tokens}"
+        )
 
     # 3. 7 estados válidos de encerramento negativo
     neg_block = _extract_block(
@@ -251,6 +310,16 @@ def validate_arkhe_qgen_contract(repo_root: Path = REPO_ROOT) -> None:
             raise EpistemicGuardError(f"linha incompleta na matriz de rastreabilidade: {row!r}")
         covered_invariants.update(re.findall(r"QG-I\d{2}", row[1]))
         covered_phases.update(re.findall(r"Fase [0-6]", row[3]))
+        if row[0].strip("`") == "QG-AT-001":
+            at1_row_text = " | ".join(row)
+            missing_at1_tokens = [
+                tok for tok in REQUIRED_V01_GENOMICS_TRACK_TOKENS if tok not in at1_row_text
+            ]
+            if missing_at1_tokens:
+                raise EpistemicGuardError(
+                    "FAIL_REFERENCE_ASSEMBLY_MISMATCH: critério QG-AT-001 sem âncoras obrigatórias "
+                    f"da trilha GRCh38 + GIAB v4.2.1: {missing_at1_tokens}"
+                )
 
     missing_invs = [inv for inv in EXPECTED_INVARIANTS if inv not in covered_invariants]
     if missing_invs:
@@ -313,6 +382,8 @@ def test_arkhe_qgen_epistemic_locks_fail_closed(tmp_path: Path) -> None:
         ("IMPLEMENTATION=NOT_AUTHORIZED", "IMPLEMENTATION=AUTHORIZED"),
         ("EXPERIMENTS=NOT_AUTHORIZED", "EXPERIMENTS=AUTHORIZED"),
         ("HUMAN_GENOMIC_DATA=NOT_AUTHORIZED", "HUMAN_GENOMIC_DATA=AUTHORIZED"),
+        ("DATASET_ACQUISITION=NOT_AUTHORIZED", "DATASET_ACQUISITION=AUTHORIZED"),
+        ("DATASET_LOCK=NOT_ESTABLISHED", "DATASET_LOCK=ESTABLISHED"),
         ("QUANTUM_ADVANTAGE=NOT_DEMONSTRATED", "QUANTUM_ADVANTAGE=DEMONSTRATED"),
         ("FREEZE=NOT_AUTHORIZED", "FREEZE=AUTHORIZED"),
         ("RESEARCH_QUESTIONS=SPECIFIED_DRAFT", "RESEARCH_QUESTIONS=FROZEN"),
@@ -352,6 +423,33 @@ def test_arkhe_qgen_srq_catalog_and_execution_order_fail_closed(tmp_path: Path) 
     )
     with pytest.raises(EpistemicGuardError, match="INDETERMINATE"):
         validate_arkhe_qgen_contract(tmp_path)
+
+    # Mutação negativa: mistura de GRCh38 com GIAB v5.0q (substituição de v4.2.1 -> v5.0q)
+    dest.write_text(
+        original.replace("GIAB v4.2.1", "GIAB v5.0q"),
+        encoding="utf-8",
+    )
+    with pytest.raises(EpistemicGuardError, match="FAIL_REFERENCE_ASSEMBLY_MISMATCH") as exc_info:
+        validate_arkhe_qgen_contract(tmp_path)
+    assert exc_info.value.verdict == "INDETERMINATE"
+
+    # Mutação negativa: injeção explícita de combinação GRCh38 + GIAB v5.0q em QGEN-SRQ-001
+    dest.write_text(
+        f"{original}\n- Referência mista inválida: `GRCh38` + `GIAB v5.0q`.\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(EpistemicGuardError, match="FAIL_REFERENCE_ASSEMBLY_MISMATCH") as exc_info:
+        validate_arkhe_qgen_contract(tmp_path)
+    assert exc_info.value.verdict == "INDETERMINATE"
+
+    # Mutação negativa: injeção explícita de GIAB HG002 v5.0q sobre GRCh38
+    dest.write_text(
+        f"{original}\n- Referência mista inválida: GIAB HG002 v5.0q sobre GRCh38.\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(EpistemicGuardError, match="FAIL_REFERENCE_ASSEMBLY_MISMATCH") as exc_info:
+        validate_arkhe_qgen_contract(tmp_path)
+    assert exc_info.value.verdict == "INDETERMINATE"
 
 
 def test_arkhe_qgen_negative_closure_states_fail_closed(tmp_path: Path) -> None:

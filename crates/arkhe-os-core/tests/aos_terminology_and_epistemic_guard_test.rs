@@ -8691,6 +8691,8 @@ const ARKHE_QGEN_REQUIRED_PHASE0_LOCKS: &[(&str, &str)] = &[
     ("MOLECULAR_SIMULATION", "NOT_AUTHORIZED"),
     ("AI_INTEGRATION", "NOT_AUTHORIZED"),
     ("HUMAN_GENOMIC_DATA", "NOT_AUTHORIZED"),
+    ("DATASET_ACQUISITION", "NOT_AUTHORIZED"),
+    ("DATASET_LOCK", "NOT_ESTABLISHED"),
     ("EXPERIMENTAL_RESULTS", "NONE"),
     ("EXPERIMENTAL_VALIDATION", "NOT_ESTABLISHED"),
     ("QUANTUM_ADVANTAGE", "NOT_DEMONSTRATED"),
@@ -8708,6 +8710,8 @@ const ARKHE_QGEN_FORBIDDEN_TOKENS: &[&str] = &[
     "MOLECULAR_SIMULATION=AUTHORIZED",
     "AI_INTEGRATION=AUTHORIZED",
     "HUMAN_GENOMIC_DATA=AUTHORIZED",
+    "DATASET_ACQUISITION=AUTHORIZED",
+    "DATASET_LOCK=ESTABLISHED",
     "EXPERIMENTAL_VALIDATION=ESTABLISHED",
     "QUANTUM_ADVANTAGE=DEMONSTRATED",
     "INDEPENDENT_REPRODUCTION=PERFORMED",
@@ -8765,11 +8769,30 @@ const ARKHE_QGEN_REQUIRED_SRQ_FIELDS: &[&str] = &[
     "- **Estado inicial:** `HYPOTHESIS`",
 ];
 
+const ARKHE_QGEN_V01_GENOMICS_TRACK_TOKENS: &[&str] = &[
+    "GRCh38",
+    "GCA_000001405.15_GRCh38_no_alt_analysis_set",
+    "GIAB v4.2.1",
+    "LEGACY_COMPATIBILITY_TRACK",
+    "T2T-HG002 v1.1",
+    "GIAB v5.0q",
+    "FAIL_REFERENCE_ASSEMBLY_MISMATCH",
+];
+
 const ARKHE_QGEN_SRQ_SPECS: &[(&str, &str, &[&str])] = &[
     (
         "QGEN-SRQ-001",
         "P0",
-        &["GIAB HG002 v5.0q", "GA4GH VRS v2.0"],
+        &[
+            "GRCh38",
+            "GCA_000001405.15_GRCh38_no_alt_analysis_set",
+            "GIAB v4.2.1",
+            "LEGACY_COMPATIBILITY_TRACK",
+            "T2T-HG002 v1.1",
+            "GIAB v5.0q",
+            "FAIL_REFERENCE_ASSEMBLY_MISMATCH",
+            "GA4GH VRS v2.0",
+        ],
     ),
     (
         "QGEN-SRQ-002",
@@ -8874,6 +8897,35 @@ fn extract_arkhe_qgen_srq_section<'a>(content: &'a str, srq_id: &str) -> Option<
     Some(&after_heading[..end])
 }
 
+fn detect_forbidden_grch38_v50q_mix(content: &str) -> Option<(usize, String)> {
+    for (idx, raw_line) in content.lines().enumerate() {
+        let normalized = raw_line
+            .replace(['`', '*', '[', ']', '(', ')'], " ")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase();
+
+        let has_plus_mix = normalized.contains("grch38 + giab v5.0q")
+            || normalized.contains("grch38 + giab hg002 v5.0q")
+            || normalized
+                .contains("grch38 gca_000001405.15_grch38_no_alt_analysis_set + giab v5.0q")
+            || normalized
+                .contains("grch38 gca_000001405.15_grch38_no_alt_analysis_set + giab hg002 v5.0q");
+        let has_sobre_mix = normalized.contains("giab v5.0q sobre grch38")
+            || normalized.contains("giab hg002 v5.0q sobre grch38")
+            || normalized.contains("giab v5.0q em grch38")
+            || normalized.contains("giab hg002 v5.0q em grch38")
+            || normalized.contains("giab v5.0q on grch38")
+            || normalized.contains("giab hg002 v5.0q on grch38");
+
+        if has_plus_mix || has_sobre_mix {
+            return Some((idx + 1, raw_line.trim().to_string()));
+        }
+    }
+    None
+}
+
 fn validate_arkhe_qgen_srq_contract(content: &str) -> Result<(), String> {
     if !content.contains(ARKHE_QGEN_STRUCTURING_PRINCIPLE) {
         return Err(format!(
@@ -8903,6 +8955,12 @@ fn validate_arkhe_qgen_srq_contract(content: &str) -> Result<(), String> {
                 "INDETERMINATE: token proibido de autorização prematura `{forbidden}` detectado"
             ));
         }
+    }
+
+    if let Some((line_no, snippet)) = detect_forbidden_grch38_v50q_mix(content) {
+        return Err(format!(
+            "INDETERMINATE (FAIL_REFERENCE_ASSEMBLY_MISMATCH): mistura proibida de GRCh38 com GIAB v5.0q na linha {line_no}: {snippet}"
+        ));
     }
 
     // 6 domínios canônicos QG-1..QG-6.
@@ -9025,6 +9083,29 @@ fn validate_arkhe_qgen_srq_contract(content: &str) -> Result<(), String> {
                 "INDETERMINATE: critério `{id}` deve permanecer bloqueado sob `TESTS: NOT_RUN` na Fase 0"
             ));
         }
+        if id == "QG-AT-001" {
+            for token in ARKHE_QGEN_V01_GENOMICS_TRACK_TOKENS {
+                if !matching_line.contains(token) {
+                    return Err(format!(
+                        "INDETERMINATE (FAIL_REFERENCE_ASSEMBLY_MISMATCH): critério `QG-AT-001` sem âncora obrigatória `{token}`"
+                    ));
+                }
+            }
+        }
+    }
+
+    let etapa_a_line = content
+        .lines()
+        .find(|line| line.starts_with("| **Etapa A** |"))
+        .ok_or_else(|| {
+            format!("INDETERMINATE: linha obrigatória `Etapa A` ausente em {ARKHE_QGEN_SRQ_CONTRACT_PATH}")
+        })?;
+    for token in ARKHE_QGEN_V01_GENOMICS_TRACK_TOKENS {
+        if !etapa_a_line.contains(token) {
+            return Err(format!(
+                "INDETERMINATE (FAIL_REFERENCE_ASSEMBLY_MISMATCH): `Etapa A` sem âncora obrigatória `{token}`"
+            ));
+        }
     }
 
     Ok(())
@@ -9076,6 +9157,11 @@ fn arkhe_qgen_phase0_epistemic_locks_are_fail_closed() {
             "HUMAN_GENOMIC_DATA=AUTHORIZED",
         ),
         (
+            "DATASET_ACQUISITION=NOT_AUTHORIZED",
+            "DATASET_ACQUISITION=AUTHORIZED",
+        ),
+        ("DATASET_LOCK=NOT_ESTABLISHED", "DATASET_LOCK=ESTABLISHED"),
+        (
             "QUANTUM_ADVANTAGE=NOT_DEMONSTRATED",
             "QUANTUM_ADVANTAGE=DEMONSTRATED",
         ),
@@ -9116,6 +9202,33 @@ fn arkhe_qgen_phase0_epistemic_locks_are_fail_closed() {
     assert!(
         validate_arkhe_qgen_srq_contract(&promoted_at).is_err(),
         "promoção indevida de critério QG-AT-* fora de TESTS: NOT_RUN deve falhar em modo fail-closed"
+    );
+
+    // Mutações negativas: mistura de GRCh38 com GIAB v5.0q deve falhar fechado com FAIL_REFERENCE_ASSEMBLY_MISMATCH.
+    let mixed_replace = content.replace("GIAB v4.2.1", "GIAB v5.0q");
+    let err_replace = validate_arkhe_qgen_srq_contract(&mixed_replace)
+        .expect_err("substituição de GIAB v4.2.1 por GIAB v5.0q sobre GRCh38 deve falhar fechado");
+    assert!(
+        err_replace.contains("FAIL_REFERENCE_ASSEMBLY_MISMATCH"),
+        "erro deve declarar FAIL_REFERENCE_ASSEMBLY_MISMATCH, obtido: {err_replace}"
+    );
+
+    let mixed_injected =
+        format!("{content}\n- Referência mista inválida: `GRCh38` + `GIAB v5.0q`.\n");
+    let err_injected = validate_arkhe_qgen_srq_contract(&mixed_injected)
+        .expect_err("injeção explícita de GRCh38 + GIAB v5.0q deve falhar fechado");
+    assert!(
+        err_injected.contains("FAIL_REFERENCE_ASSEMBLY_MISMATCH"),
+        "erro deve declarar FAIL_REFERENCE_ASSEMBLY_MISMATCH, obtido: {err_injected}"
+    );
+
+    let mixed_sobre =
+        format!("{content}\n- Referência mista inválida: GIAB HG002 v5.0q sobre GRCh38.\n");
+    let err_sobre = validate_arkhe_qgen_srq_contract(&mixed_sobre)
+        .expect_err("injeção explícita de GIAB HG002 v5.0q sobre GRCh38 deve falhar fechado");
+    assert!(
+        err_sobre.contains("FAIL_REFERENCE_ASSEMBLY_MISMATCH"),
+        "erro deve declarar FAIL_REFERENCE_ASSEMBLY_MISMATCH, obtido: {err_sobre}"
     );
 }
 

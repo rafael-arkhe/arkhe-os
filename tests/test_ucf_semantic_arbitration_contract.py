@@ -30,6 +30,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 PSDL_SCHEMA_PATH = REPO_ROOT / "docs/contracts/ARKHE-OS-PSDL-SCHEMA-v0.1.schema.json"
 ARB_SCHEMA_PATH = REPO_ROOT / "docs/contracts/ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1.schema.json"
 FIXTURES_PATH = REPO_ROOT / "docs/contracts/ARKHE-OS-PSDL-FIXTURES-v0.1.json"
+CATALOG_PATH = REPO_ROOT / "docs/contracts/ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1.json"
 
 EXPECTED_DRAFT = "https://json-schema.org/draft/2020-12/schema"
 PREIMAGE_MAGIC = b"AOS-SIG-PREIMAGE-V1\x00"
@@ -300,6 +301,14 @@ def test_schemas_are_valid_draft_2020_12_and_closed() -> None:
         assert digest_field in excluded_fields
         assert expected_envelope.issubset(excluded_fields)
 
+    psdl_schema = _load_json(PSDL_SCHEMA_PATH)
+    deferred = psdl_schema["x-aos-contract"]["deferred_fragments"]
+    assert deferred["range"] == "PSDL-T001..T012"
+    assert deferred["status"] == "MATERIALIZED", (
+        "deferred_fragments.status obsoleto: os 12 fragmentos PSDL-T001..T012 já estão materializados"
+    )
+    assert deferred["fixtures_ref"] == "docs/contracts/ARKHE-OS-PSDL-FIXTURES-v0.1.json"
+
     arb_schema = _load_json(ARB_SCHEMA_PATH)
     res_enum = arb_schema["$defs"]["ContradictionEntry"]["properties"]["resolution_state"]["enum"]
     assert "CONSENSUS" not in res_enum, "CONSENSUS deve ser proibido em resolution_state"
@@ -509,6 +518,103 @@ def test_psdl_and_arbitration_record_h_sa_i01_i12_fail_closed() -> None:
     assert list(psdl_validator.iter_errors(m_i12_freeze)), (
         "H-SA-I12 deve rejeitar FREEZE_AUTHORIZED"
     )
+
+
+def _validate_catalog_fixture_digest_parity(
+    catalog: dict[str, Any],
+    fixtures: dict[str, Any],
+) -> None:
+    """Valida paridade fail-closed 12/12 de declaration_digest entre Catálogo UCF e Fixtures PSDL."""
+    positives = fixtures["positive_psds"]
+    if len(positives) != 12:
+        raise ValueError(f"esperadas 12 positive_psds nas fixtures, obtidas {len(positives)}")
+
+    fixture_map: dict[str, tuple[str, str]] = {}
+    for psd in positives:
+        psd_id = psd["psd_id"]
+        if psd_id in fixture_map:
+            raise ValueError(f"psd_id duplicado em fixtures PSDL: {psd_id}")
+        fixture_map[psd_id] = (psd["protocol_id"], psd["declaration_digest"])
+
+    catalog_map: dict[str, tuple[str, str]] = {}
+    for rec in catalog["protocols"]:
+        psd_ref = rec.get("psd_ref", {})
+        if "psd_id" in psd_ref:
+            psd_id = psd_ref["psd_id"]
+            if psd_id in catalog_map:
+                raise ValueError(f"psd_id duplicado em protocols do catálogo UCF: {psd_id}")
+            catalog_map[psd_id] = (rec["protocol_id"], psd_ref["declaration_digest"])
+
+    for corr in catalog.get("taxonomic_corrections", []):
+        psd_ref = corr.get("psd_ref")
+        if psd_ref and "psd_id" in psd_ref:
+            psd_id = psd_ref["psd_id"]
+            if psd_id in catalog_map:
+                raise ValueError(f"psd_id duplicado em taxonomic_corrections: {psd_id}")
+            expected_pid = (
+                "UCF-PROV-C2PA"
+                if corr.get("correction_id") == "TAX-CORR-16"
+                else corr.get("catalog_protocol_id")
+            )
+            catalog_map[psd_id] = (expected_pid, psd_ref["declaration_digest"])
+
+    if set(catalog_map.keys()) != set(fixture_map.keys()):
+        raise ValueError(
+            "conjunto de psd_id divergente entre Catálogo UCF e Fixtures PSDL: "
+            f"faltando={sorted(set(fixture_map) - set(catalog_map))}, "
+            f"extras={sorted(set(catalog_map) - set(fixture_map))}"
+        )
+
+    for psd_id, (fix_pid, fix_digest) in sorted(fixture_map.items()):
+        cat_pid, cat_digest = catalog_map[psd_id]
+        if cat_pid != fix_pid:
+            raise ValueError(
+                f"protocol_id divergente em {psd_id}: catálogo={cat_pid}, fixture={fix_pid}"
+            )
+        if cat_digest != fix_digest:
+            raise ValueError(
+                f"declaration_digest divergente em {psd_id} ({cat_pid}): "
+                f"catálogo={cat_digest}, fixture={fix_digest}"
+            )
+
+
+def test_catalog_and_psdl_fixtures_declaration_digest_parity_fail_closed() -> None:
+    """Falha fechado se qualquer um dos 12 declaration_digest divergir entre Catálogo e Fixtures."""
+    psdl_schema = _load_json(PSDL_SCHEMA_PATH)
+    excluded = psdl_schema["x-aos-contract"]["digest_contract"]["excluded_fields"]
+    catalog = _load_json(CATALOG_PATH)
+    fixtures = _load_json(FIXTURES_PATH)
+
+    # Garante que os digests nas fixtures correspondem à recomputação AOS-JSON-C14N-1
+    for psd in fixtures["positive_psds"]:
+        recomputed = f"sha256:{compute_aos_c14n_digest(psd, excluded)}"
+        assert psd["declaration_digest"] == recomputed, (
+            f"declaration_digest divergente na fixture {psd['psd_id']}"
+        )
+
+    # Verificação cruzada 12/12 (11 protocolos H0 + TAX-CORR-16)
+    _validate_catalog_fixture_digest_parity(catalog, fixtures)
+
+    # Mutação negativa 1: divergência em protocolo H0 no catálogo deve falhar fechado
+    drifted_protocol = copy.deepcopy(catalog)
+    drifted_protocol["protocols"][0]["psd_ref"]["declaration_digest"] = "sha256:" + "a" * 64
+    with pytest.raises(ValueError, match="declaration_digest divergente em PSDL-T001"):
+        _validate_catalog_fixture_digest_parity(drifted_protocol, fixtures)
+
+    # Mutação negativa 2: divergência em TAX-CORR-16 (C2PA / PSDL-T012) deve falhar fechado
+    drifted_c2pa = copy.deepcopy(catalog)
+    c2pa_entry = next(
+        c for c in drifted_c2pa["taxonomic_corrections"] if c["correction_id"] == "TAX-CORR-16"
+    )
+    c2pa_entry["psd_ref"]["declaration_digest"] = "sha256:" + "b" * 64
+    with pytest.raises(ValueError, match="declaration_digest divergente em PSDL-T012"):
+        _validate_catalog_fixture_digest_parity(drifted_c2pa, fixtures)
+
+    # Mutação negativa 3: divergência em uma fixture PSDL deve falhar fechado
+    drifted_fixture = copy.deepcopy(fixtures)
+    drifted_fixture["positive_psds"][3]["declaration_digest"] = "sha256:" + "c" * 64
+    with pytest.raises(ValueError, match="declaration_digest divergente em PSDL-T004"):
+        _validate_catalog_fixture_digest_parity(catalog, drifted_fixture)
 
 
 if __name__ == "__main__":

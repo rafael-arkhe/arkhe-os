@@ -2934,7 +2934,7 @@ fn psdl_and_arbitration_schemas_compile_and_reject_n001_n004() {
         "record_digest",
     );
 
-    // Fragmentos PSDL-T001..T012 permanecem postergados (NOT_RUN) neste ciclo.
+    // Fragmentos PSDL-T001..T012 estão materializados em ARKHE-OS-PSDL-FIXTURES-v0.1.json.
     assert_eq!(
         psdl_schema
             .pointer("/x-aos-contract/deferred_fragments/range")
@@ -2945,7 +2945,13 @@ fn psdl_and_arbitration_schemas_compile_and_reject_n001_n004() {
         psdl_schema
             .pointer("/x-aos-contract/deferred_fragments/status")
             .and_then(Value::as_str),
-        Some("NOT_RUN")
+        Some("MATERIALIZED")
+    );
+    assert_eq!(
+        psdl_schema
+            .pointer("/x-aos-contract/deferred_fragments/fixtures_ref")
+            .and_then(Value::as_str),
+        Some("docs/contracts/ARKHE-OS-PSDL-FIXTURES-v0.1.json")
     );
 
     // 2) Caso positivo sintético (TCP / UCF-NET-001) + contrato de exclusão de campos no digest

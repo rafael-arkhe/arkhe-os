@@ -146,6 +146,23 @@
         "rationale": "Exceção mobile controlada restrita a clientes móveis em rafael-arkhe/arkhe-chain; não integra o inventário oficial v0.1 LANG-001..015 do Arkhe-OS e não autoriza linguagens fora do baseline na Fase F0."
       }
     ],
+    "language_classes": {
+      "CLASS_A": "Núcleo determinístico, orquestração, verificação independente e prova formal (LANG-001..LANG-004)",
+      "CLASS_B": "Fronteira C-ABI, runtime nativo, clientes tipados e persistência relacional (LANG-005..LANG-008)",
+      "CLASS_C": "Hardware RTL, contratos on-chain e primitivas críticas de baixo nível (LANG-009..LANG-011)",
+      "CLASS_D": "Toolchains reprodutíveis, infraestrutura declarativa, portões operacionais e aceleração GPU (LANG-012..LANG-015)"
+    },
+    "excluded_languages": [
+      { "language": "Julia", "extensions": [".jl"], "adr_exception": null, "policy": "FORBIDDEN_WITHOUT_FORMAL_ADR" },
+      { "language": "R", "extensions": [".r", ".rmd"], "adr_exception": null, "policy": "FORBIDDEN_WITHOUT_FORMAL_ADR" },
+      { "language": "Java", "extensions": [".java"], "adr_exception": null, "policy": "FORBIDDEN_WITHOUT_FORMAL_ADR" },
+      { "language": "Kotlin", "extensions": [".kt"], "adr_exception": "ADR-033", "scope_repository": "rafael-arkhe/arkhe-chain", "policy": "FORBIDDEN_OUTSIDE_ADR_033_ALLOWLIST" },
+      { "language": "Haskell", "extensions": [".hs", ".lhs"], "adr_exception": null, "policy": "FORBIDDEN_WITHOUT_FORMAL_ADR" },
+      { "language": "Erlang", "extensions": [".erl", ".hrl"], "adr_exception": null, "policy": "FORBIDDEN_WITHOUT_FORMAL_ADR" },
+      { "language": "Elixir", "extensions": [".ex", ".exs"], "adr_exception": null, "policy": "FORBIDDEN_WITHOUT_FORMAL_ADR" },
+      { "language": "OCaml", "extensions": [".ml", ".mli"], "adr_exception": null, "policy": "FORBIDDEN_WITHOUT_FORMAL_ADR" },
+      { "language": "Scala", "extensions": [".scala", ".sc"], "adr_exception": null, "policy": "FORBIDDEN_WITHOUT_FORMAL_ADR" }
+    ],
     "excluded_languages_v0_1": [
       "Julia",
       "R",
@@ -178,21 +195,21 @@
       }
     ],
     "language_profiles": [
-      { "id": "LANG-001", "language": "Go", "class": "CLASS_A", "boundary_role": "Orquestração de agentes, serviços de controle e governança AGI.go", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-002", "language": "Rust", "class": "CLASS_A", "boundary_role": "Referência primária de núcleo, Arkhe Trust Kernel e verificador determinístico", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-003", "language": "Python", "class": "CLASS_A", "boundary_role": "Verificadores independentes, auditoria, SDKs e pipelines analíticos", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-004", "language": "Lean 4", "class": "CLASS_A", "boundary_role": "Especificação formal e prova estrutural de invariantes sem sorry/axiomas", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-005", "language": "C", "class": "CLASS_B", "boundary_role": "Fronteira C-ABI, módulos de contenção de baixo nível e sistemas POSIX", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-006", "language": "C++", "class": "CLASS_B", "boundary_role": "Aceleração de runtime nativo e interoperabilidade de bibliotecas via C-ABI", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-007", "language": "TypeScript", "class": "CLASS_B", "boundary_role": "Clientes de controle, interfaces web e adaptadores MCP tipados", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-008", "language": "SQL", "class": "CLASS_B", "boundary_role": "Schemas relacionais determinísticos de persistência e auditoria PostgreSQL/SQLite", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-009", "language": "SystemVerilog", "class": "CLASS_C", "boundary_role": "Especificação RTL, verificação formal de hardware e fronteira de substrato", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-010", "language": "Solidity", "class": "CLASS_C", "boundary_role": "Contratos on-chain de liquidação, verificação e ancoragem (AGIEVM/Chain)", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-011", "language": "Assembly", "class": "CLASS_C", "boundary_role": "Rotinas críticas de boot, primitivas de baixo nível e isolamento de arquitetura", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-012", "language": "Nix", "class": "CLASS_D", "boundary_role": "Definição reprodutível de toolchains, ambientes herméticos e pacotes determinísticos", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-013", "language": "HCL", "class": "CLASS_D", "boundary_role": "Infraestrutura declarativa como código e políticas de provisionamento auditáveis", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-014", "language": "Bash", "class": "CLASS_D", "boundary_role": "Scripts determinísticos de verificação, auditoria e portões operacionais fail-closed", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-015", "language": "CUDA C++", "class": "CLASS_D", "boundary_role": "Kernels de aceleração em GPU e fronteira auditável de computação paralela", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" }
+      { "id": "LANG-001", "language": "Go", "language_class": "CLASS_A", "boundary_role": "Orquestração de agentes, serviços de controle e governança AGI.go", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-002", "language": "Rust", "language_class": "CLASS_A", "boundary_role": "Referência primária de núcleo, Arkhe Trust Kernel e verificador determinístico", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-003", "language": "Python", "language_class": "CLASS_A", "boundary_role": "Verificadores independentes, auditoria, SDKs e pipelines analíticos", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-004", "language": "Lean 4", "language_class": "CLASS_A", "boundary_role": "Especificação formal e prova estrutural de invariantes sem sorry/axiomas", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-005", "language": "C", "language_class": "CLASS_B", "boundary_role": "Fronteira C-ABI, módulos de contenção de baixo nível e sistemas POSIX", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-006", "language": "C++", "language_class": "CLASS_B", "boundary_role": "Aceleração de runtime nativo e interoperabilidade de bibliotecas via C-ABI", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-007", "language": "TypeScript", "language_class": "CLASS_B", "boundary_role": "Clientes de controle, interfaces web e adaptadores MCP tipados", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-008", "language": "SQL", "language_class": "CLASS_B", "boundary_role": "Schemas relacionais determinísticos de persistência e auditoria PostgreSQL/SQLite", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-009", "language": "SystemVerilog", "language_class": "CLASS_C", "boundary_role": "Especificação RTL, verificação formal de hardware e fronteira de substrato", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-010", "language": "Solidity", "language_class": "CLASS_C", "boundary_role": "Contratos on-chain de liquidação, verificação e ancoragem (AGIEVM/Chain)", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-011", "language": "Assembly", "language_class": "CLASS_C", "boundary_role": "Rotinas críticas de boot, primitivas de baixo nível e isolamento de arquitetura", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-012", "language": "Nix", "language_class": "CLASS_D", "boundary_role": "Definição reprodutível de toolchains, ambientes herméticos e pacotes determinísticos", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-013", "language": "HCL", "language_class": "CLASS_D", "boundary_role": "Infraestrutura declarativa como código e políticas de provisionamento auditáveis", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-014", "language": "Bash", "language_class": "CLASS_D", "boundary_role": "Scripts determinísticos de verificação, auditoria e portões operacionais fail-closed", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-015", "language": "CUDA C++", "language_class": "CLASS_D", "boundary_role": "Kernels de aceleração em GPU e fronteira auditável de computação paralela", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" }
     ],
     "language_invariants": [
       { "id": "LANG-I01", "summary": "Parsing estritamente fail-closed: campos desconhecidos, chaves duplicadas ou tipos ambíguos resultam em rejeição imediata." },

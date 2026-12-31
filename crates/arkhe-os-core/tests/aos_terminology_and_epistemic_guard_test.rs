@@ -6653,9 +6653,13 @@ const EXPECTED_POLYGLOT_LANGUAGES_V0_1: &[(&str, &str, &str)] = &[
     ("LANG-015", "CUDA C++", "CLASS_D"),
 ];
 
-const EXCLUDED_POLYGLOT_LANGUAGES: &[&str] = &[
+const CANONICAL_POLYGLOT_CLASSES: &[&str] = &["CLASS_A", "CLASS_B", "CLASS_C", "CLASS_D"];
+
+const CANONICAL_EXCLUDED_POLYGLOT_LANGUAGES: &[&str] = &[
     "Julia", "R", "Java", "Kotlin", "Haskell", "Erlang", "Elixir", "OCaml", "Scala",
 ];
+
+const EXCLUDED_POLYGLOT_LANGUAGES: &[&str] = CANONICAL_EXCLUDED_POLYGLOT_LANGUAGES;
 
 const REMOVED_OUT_OF_INVENTORY_POLYGLOT_ENTRIES: &[&str] = &[
     "CDDL",
@@ -6771,9 +6775,9 @@ fn validate_polyglot_baseline_and_contract_parity(
         let lang = entry["language"]
             .as_str()
             .ok_or_else(|| format!("{id}: language ausente em baseline.languages"))?;
-        let class = entry["class"]
+        let lang_class = entry["language_class"]
             .as_str()
-            .ok_or_else(|| format!("{id}: class ausente em baseline.languages"))?;
+            .ok_or_else(|| format!("{id}: language_class ausente em baseline.languages"))?;
         if EXCLUDED_POLYGLOT_LANGUAGES
             .iter()
             .any(|excluded| excluded.eq_ignore_ascii_case(lang))
@@ -6790,7 +6794,7 @@ fn validate_polyglot_baseline_and_contract_parity(
                 "entrada fora do inventário v0.1 '{lang}' não permitida em baseline.languages ({id})"
             ));
         }
-        if baseline_lang_map.insert(id, (lang, class)).is_some() {
+        if baseline_lang_map.insert(id, (lang, lang_class)).is_some() {
             return Err(format!("id duplicado '{id}' em baseline.languages"));
         }
     }
@@ -6803,9 +6807,9 @@ fn validate_polyglot_baseline_and_contract_parity(
         let lang = entry["language"]
             .as_str()
             .ok_or_else(|| format!("{id}: language ausente em contract.language_profiles"))?;
-        let class = entry["class"]
+        let lang_class = entry["language_class"]
             .as_str()
-            .ok_or_else(|| format!("{id}: class ausente em contract.language_profiles"))?;
+            .ok_or_else(|| format!("{id}: language_class ausente em contract.language_profiles"))?;
         if EXCLUDED_POLYGLOT_LANGUAGES
             .iter()
             .any(|excluded| excluded.eq_ignore_ascii_case(lang))
@@ -6822,7 +6826,7 @@ fn validate_polyglot_baseline_and_contract_parity(
                 "entrada fora do inventário v0.1 '{lang}' não permitida em contract.language_profiles ({id})"
             ));
         }
-        if contract_lang_map.insert(id, (lang, class)).is_some() {
+        if contract_lang_map.insert(id, (lang, lang_class)).is_some() {
             return Err(format!("id duplicado '{id}' em contract.language_profiles"));
         }
     }
@@ -6884,6 +6888,106 @@ fn validate_polyglot_baseline_and_contract_parity(
             "ARKHE-POLYGLOT-RECONCILIATION-v0.1.md deve registrar exceção ADR-033 e contract_schema_formats"
                 .into(),
         );
+    }
+
+    // 1b. Paridade das Classes A–D e do catálogo explícito das 9 linguagens excluídas.
+    let baseline_classes = baseline
+        .get("language_classes")
+        .and_then(Value::as_object)
+        .ok_or_else(|| {
+            "campo language_classes ausente em ARKHE-POLYGLOT-BASELINE-STATUS.json".to_string()
+        })?;
+    let contract_classes = manifest
+        .get("language_classes")
+        .and_then(Value::as_object)
+        .ok_or_else(|| {
+            "campo language_classes ausente em ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json"
+                .to_string()
+        })?;
+    if baseline_classes.len() != CANONICAL_POLYGLOT_CLASSES.len()
+        || contract_classes.len() != CANONICAL_POLYGLOT_CLASSES.len()
+    {
+        return Err("language_classes deve declarar exatamente CLASS_A..CLASS_D".to_string());
+    }
+    for class_id in CANONICAL_POLYGLOT_CLASSES {
+        let b_desc = baseline_classes
+            .get(*class_id)
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("classe '{class_id}' ausente em baseline.language_classes"))?;
+        let c_desc = contract_classes
+            .get(*class_id)
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("classe '{class_id}' ausente em contract.language_classes"))?;
+        if b_desc.trim().is_empty() || b_desc != c_desc {
+            return Err(format!(
+                "divergência em language_classes.{class_id} entre baseline e contrato"
+            ));
+        }
+    }
+
+    fn extract_excluded<'a>(
+        arr: Option<&'a Vec<Value>>,
+        label: &str,
+    ) -> Result<BTreeMap<&'a str, Option<&'a str>>, String> {
+        let items = arr.ok_or_else(|| format!("campo excluded_languages ausente em {label}"))?;
+        let mut map = BTreeMap::new();
+        for item in items {
+            let lang = item
+                .get("language")
+                .and_then(Value::as_str)
+                .ok_or_else(|| format!("entrada sem language em {label}.excluded_languages"))?;
+            let exts = item
+                .get("extensions")
+                .and_then(Value::as_array)
+                .ok_or_else(|| {
+                    format!("{lang}: extensions ausente em {label}.excluded_languages")
+                })?;
+            if exts.is_empty() {
+                return Err(format!(
+                    "{lang}: extensions vazio em {label}.excluded_languages"
+                ));
+            }
+            let adr = item.get("adr_exception").and_then(Value::as_str);
+            if map.insert(lang, adr).is_some() {
+                return Err(format!("linguagem excluída duplicada '{lang}' em {label}"));
+            }
+        }
+        Ok(map)
+    }
+
+    let baseline_excluded = extract_excluded(
+        baseline.get("excluded_languages").and_then(Value::as_array),
+        "baseline",
+    )?;
+    let contract_excluded = extract_excluded(
+        manifest.get("excluded_languages").and_then(Value::as_array),
+        "contract",
+    )?;
+    if baseline_excluded.len() != CANONICAL_EXCLUDED_POLYGLOT_LANGUAGES.len()
+        || contract_excluded.len() != CANONICAL_EXCLUDED_POLYGLOT_LANGUAGES.len()
+    {
+        return Err(format!(
+            "excluded_languages deve declarar exatamente as {} linguagens excluídas oficiais",
+            CANONICAL_EXCLUDED_POLYGLOT_LANGUAGES.len()
+        ));
+    }
+    for &excluded_lang in CANONICAL_EXCLUDED_POLYGLOT_LANGUAGES {
+        let b_adr = baseline_excluded
+            .get(excluded_lang)
+            .ok_or_else(|| format!("linguagem excluída '{excluded_lang}' ausente em baseline"))?;
+        let c_adr = contract_excluded
+            .get(excluded_lang)
+            .ok_or_else(|| format!("linguagem excluída '{excluded_lang}' ausente em contract"))?;
+        let expected_adr = if excluded_lang == "Kotlin" {
+            Some("ADR-033")
+        } else {
+            None
+        };
+        if b_adr != c_adr || *b_adr != expected_adr {
+            return Err(format!(
+                "política ADR divergente para linguagem excluída '{excluded_lang}': baseline={b_adr:?} contract={c_adr:?} esperado={expected_adr:?}"
+            ));
+        }
     }
 
     // 2. Paridade 1-para-1 de APL-C01..APL-C18 (id, contract_id, contract_ref) entre os dois JSONs e o Markdown.
@@ -7170,7 +7274,7 @@ fn test_polyglot_baseline_and_interop_contract_cross_parity() {
     );
 
     // Negativo 2: reinserção de qualquer linguagem excluída v0.1 em ambos os JSONs deve falhar fechado.
-    for excluded_lang in EXCLUDED_POLYGLOT_LANGUAGES {
+    for excluded_lang in CANONICAL_EXCLUDED_POLYGLOT_LANGUAGES {
         let mut excluded_baseline = baseline.clone();
         let mut excluded_contract = interop_contract.clone();
         excluded_baseline["languages"][6]["language"] = json!(excluded_lang);
@@ -7191,8 +7295,9 @@ fn test_polyglot_baseline_and_interop_contract_cross_parity() {
     // Negativo 2b: adulteração de classe (CLASS_A -> CLASS_D em LANG-001) deve falhar fechado.
     let mut forged_class_baseline = baseline.clone();
     let mut forged_class_contract = interop_contract.clone();
-    forged_class_baseline["languages"][0]["class"] = json!("CLASS_D");
-    forged_class_contract["x-aos-contract"]["language_profiles"][0]["class"] = json!("CLASS_D");
+    forged_class_baseline["languages"][0]["language_class"] = json!("CLASS_D");
+    forged_class_contract["x-aos-contract"]["language_profiles"][0]["language_class"] =
+        json!("CLASS_D");
     assert!(
         validate_polyglot_baseline_and_contract_parity(
             &forged_class_baseline,
@@ -7201,7 +7306,7 @@ fn test_polyglot_baseline_and_interop_contract_cross_parity() {
             &golden_vectors,
         )
         .is_err(),
-        "adulteração de class em LANG-001 (CLASS_A -> CLASS_D) deve falhar fechado"
+        "adulteração de language_class em LANG-001 (CLASS_A -> CLASS_D) deve falhar fechado"
     );
 
     // Negativo 2c: reintrodução das 6 entradas removidas do vetor LANG-001..015 deve falhar fechado.
@@ -7240,7 +7345,24 @@ fn test_polyglot_baseline_and_interop_contract_cross_parity() {
         "remoção de Julia de excluded_languages_v0_1 deve falhar fechado"
     );
 
-    // Negativo 2e: remoção de CDDL de contract_schema_formats deve falhar fechado.
+    // Negativo 2e: remoção de linguagem do catálogo estruturado excluded_languages deve falhar fechado.
+    let mut dropped_excluded = baseline.clone();
+    dropped_excluded["excluded_languages"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|item| item["language"].as_str() != Some("Julia"));
+    assert!(
+        validate_polyglot_baseline_and_contract_parity(
+            &dropped_excluded,
+            &interop_contract,
+            &reconciliation_md,
+            &golden_vectors,
+        )
+        .is_err(),
+        "remoção de linguagem excluída do catálogo SSOT excluded_languages deve falhar fechado"
+    );
+
+    // Negativo 2f: remoção de CDDL de contract_schema_formats deve falhar fechado.
     let mut missing_cddl_format = interop_contract.clone();
     missing_cddl_format["x-aos-contract"]["contract_schema_formats"]
         .as_array_mut()
@@ -7399,8 +7521,9 @@ fn test_polyglot_f0_ssot_cross_artifact_reconciliation_guard() {
     // Negativo 4: adulteração de classe/linguagem em LANG-009 (SystemVerilog / CLASS_C) deve falhar fechado.
     let mut bad_class_baseline = baseline_status.clone();
     let mut bad_class_interop = interop_contract.clone();
-    bad_class_baseline["languages"][8]["class"] = json!("CLASS_A");
-    bad_class_interop["x-aos-contract"]["language_profiles"][8]["class"] = json!("CLASS_A");
+    bad_class_baseline["languages"][8]["language_class"] = json!("CLASS_A");
+    bad_class_interop["x-aos-contract"]["language_profiles"][8]["language_class"] =
+        json!("CLASS_A");
     assert!(
         validate_polyglot_f0_ssot_cross_artifact_parity(
             &bad_class_interop,

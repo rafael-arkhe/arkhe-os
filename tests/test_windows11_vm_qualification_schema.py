@@ -2,16 +2,18 @@
 
 Valida o JSON Schema Draft 2020-12 fechado (`additionalProperties: false`) para:
 1. `EnvironmentLockW11BR0102` (`W11-BR-01` e `W11-BR-02`): Lock de Ambiente descartável
-   `ARKHE-WIN11-WSL2-E1-001` (Windows 11 `26H2` `x64`, build `>= 26300.10253`, edição
-   `PRO | ENTERPRISE`, exclusão de Windows Baseline Protection, WSL 2 `3.1.0`, kernel `6.18.58.1`,
-   imagem oficial Canonical Ubuntu `24.04.5 LTS Noble Numbat` `amd64`, distro `ArkheExec`, usuário
-   `arkhe-runner`, `network_profile=DISABLED`, as 6 diretivas obrigatórias de `/etc/wsl.conf` e
-   referência ao dump `dpkg-query`).
+   `ARKHE-WIN11-WSL2-E1-001` (`disposable_vm_only=true`, Windows 11 `26H2` `x64`, build
+   `>= 26300.10253`, edição `Pro | Enterprise`, exclusão de Windows Baseline Protection, WSL 2
+   `3.1.0`, kernel `6.18.58.1`, imagem oficial Canonical Ubuntu `24.04.5 LTS Noble Numbat` `amd64`,
+   distro `ArkheExec`, usuário `arkhe-runner`, `network_profile=DISABLED`, as 6 diretivas
+   obrigatórias de `/etc/wsl.conf` e referência ao dump `dpkg-query`).
 2. `SurfaceApprovalRecordW11BR09` (`W11-BR-09`): ato nominal de aprovação para exatamente uma
-   superfície segregada (`E1-G`, `E1-H` ou `E1-X`), com pré-requisitos específicos via `allOf`,
-   `combined_approval_forbidden=true`, `wsl2_is_adversarial_sandbox=false`,
-   `e2_privileged_effects_status="BLOCKED"` e `approval_state="NOT_APPROVED"` no estado pré-VM.
-3. Registro canônico em `docs/contracts/windows11-crosswalk-index-v0.1.json`, paridade 1:1 contra
+   superfície segregada (`E1-G`, `E1-H` ou `E1-X`), com `excluded_surfaces`, pré-requisitos
+   estruturados exatos via 5 regras `allOf` (3 por superfície com `contains` + 2 de transição
+   `NOT_APPROVED | APPROVED`), `combined_approval_forbidden=true`,
+   `wsl2_is_adversarial_sandbox=false` e `e2_privileged_effects_status="BLOCKED"`.
+3. Registro canônico único em `docs/contracts/windows11-crosswalk-index-v0.1.json` (travando
+   ausência dos schemas segregados removidos), paridade 1:1 contra
    `docs/contracts/ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md`, preservação das 9 travas
    epistêmicas e falha imediata caso o schema seja removido ou qualquer cláusula `allOf` /
    `additionalProperties: false` seja enfraquecida.
@@ -50,6 +52,22 @@ EXPECTED_SURFACE_PREREQS: dict[str, list[str]] = {
     "E1-H": ["W11-BR-02", "W11-BR-05", "W11-BR-06", "W11-BR-08"],
     "E1-X": ["W11-BR-02", "W11-BR-07", "W11-BR-08"],
 }
+
+EXPECTED_EXCLUDED_SURFACES: dict[str, list[str]] = {
+    "E1-G": ["E1-H", "E1-X"],
+    "E1-H": ["E1-G", "E1-X"],
+    "E1-X": ["E1-G", "E1-H"],
+}
+
+FORBIDDEN_CROSSWALK_KEYS: tuple[str, ...] = (
+    "environment_lock_schema",
+    "surface_approval_schema",
+)
+
+FORBIDDEN_SEGREGATED_SCHEMA_FILES: tuple[Path, ...] = (
+    Path("docs/contracts/windows11-environment-lock-v0.1.schema.json"),
+    Path("docs/contracts/windows11-surface-approval-v0.1.schema.json"),
+)
 
 SHA256_HEX_RE = re.compile(r"\b[0-9a-fA-F]{64}\b")
 W11_BR_ID_RE = re.compile(r"W11-BR-\d{2}")
@@ -162,6 +180,7 @@ def _sample_environment_lock_pre_vm() -> dict[str, Any]:
         "record_type": "ENVIRONMENT_LOCK_W11_BR_01_02",
         "environment_id": "ARKHE-WIN11-WSL2-E1-001",
         "environment_lock_status": "NOT_GENERATED",
+        "disposable_vm_only": True,
         "host": {
             "os_name": "Windows 11",
             "release_version": "26H2",
@@ -169,7 +188,7 @@ def _sample_environment_lock_pre_vm() -> dict[str, Any]:
             "build_version": "26300.10253",
             "build_major": 26300,
             "build_revision": 10253,
-            "edition": "PRO",
+            "edition": "Pro",
             "windows_baseline_protection_excluded": True,
         },
         "wsl": {
@@ -223,25 +242,59 @@ def _sample_environment_lock_pre_vm() -> dict[str, Any]:
 
 
 def _sample_surface_approval(surface: str = "E1-G") -> dict[str, Any]:
-    """Retorna fixture sintética válida de SurfaceApprovalRecordW11BR09 para uma superfície."""
+    """Retorna fixture sintética válida de SurfaceApprovalRecordW11BR09 em NOT_APPROVED."""
     return {
         "schema_version": "0.1.0",
         "record_type": "SURFACE_APPROVAL_RECORD_W11_BR_09",
         "environment_id": "ARKHE-WIN11-WSL2-E1-001",
         "approval_record_id": f"w11-br-09-approval-{surface.lower()}-001",
         "surface": surface,
-        "required_prerequisite_blockers": list(EXPECTED_SURFACE_PREREQS[surface]),
+        "excluded_surfaces": list(EXPECTED_EXCLUDED_SURFACES[surface]),
+        "required_prerequisite_blockers": [
+            {
+                "blocker_id": br_id,
+                "status": "BLOCKED",
+                "evidence_bundle_ref": "NOT_COLLECTED",
+                "evidence_sha256": "HASH_PENDING",
+            }
+            for br_id in EXPECTED_SURFACE_PREREQS[surface]
+        ],
         "combined_approval_forbidden": True,
         "wsl2_is_adversarial_sandbox": False,
         "e2_privileged_effects_status": "BLOCKED",
         "approval_state": "NOT_APPROVED",
         "independent_reviewer": {
-            "reviewer_id": f"reviewer:security-board:{surface.lower()}",
+            "reviewer_id": "PENDING_ASSIGNMENT",
             "reviewer_role": "Revisor Independente de Segurança Arkhe-OS",
             "signature_status": "PENDING_VM_EVIDENCE",
+            "signed_at_utc": "NOT_SIGNED",
         },
         "evidence_bundle_ref": "NOT_COLLECTED",
     }
+
+
+def _sample_surface_approval_approved(surface: str = "E1-G") -> dict[str, Any]:
+    """Retorna fixture sintética válida de SurfaceApprovalRecordW11BR09 em APPROVED."""
+    synthetic_digest = "e" * 64
+    act = _sample_surface_approval(surface)
+    act["approval_state"] = "APPROVED"
+    act["required_prerequisite_blockers"] = [
+        {
+            "blocker_id": br_id,
+            "status": "CLOSED_VERIFIED",
+            "evidence_bundle_ref": f"evidence/{br_id.lower()}/bundle-001.tar.zst",
+            "evidence_sha256": synthetic_digest,
+        }
+        for br_id in EXPECTED_SURFACE_PREREQS[surface]
+    ]
+    act["independent_reviewer"] = {
+        "reviewer_id": f"reviewer:security-board:{surface.lower()}",
+        "reviewer_role": "Revisor Independente de Segurança Arkhe-OS",
+        "signature_status": "SIGNED_VERIFIED",
+        "signed_at_utc": "2026-12-31T12:00:00Z",
+    }
+    act["evidence_bundle_ref"] = f"evidence/w11-br-09/{surface.lower()}-approval-bundle-001.tar.zst"
+    return act
 
 
 def validate_windows11_vm_qualification_schema_parity(repo_root: Path) -> dict[str, Any]:
@@ -288,6 +341,8 @@ def validate_windows11_vm_qualification_schema_parity(repo_root: Path) -> dict[s
         "fabricated_sha256_forbidden",
         "combined_surface_approval_forbidden",
         "windows_baseline_protection_excluded",
+        "disposable_vm_required",
+        "e2_privileged_effects_permanently_blocked",
     ):
         if epistemic_boundary.get(boundary_key) is not True:
             raise ValueError(f"FAIL_CLOSED: epistemic_boundary.{boundary_key} deve ser true")
@@ -316,17 +371,18 @@ def validate_windows11_vm_qualification_schema_parity(repo_root: Path) -> dict[s
         raise ValueError("FAIL_CLOSED: cláusula allOf de build mínimo ausente em host")
 
     env_all_of = env_def.get("allOf")
-    if not isinstance(env_all_of, list) or len(env_all_of) < 2:
+    if not isinstance(env_all_of, list) or len(env_all_of) < 4:
         raise ValueError(
-            "FAIL_CLOSED: cláusulas allOf pré-VM/pós-VM ausentes em EnvironmentLockW11BR0102"
+            "FAIL_CLOSED: cláusulas allOf pré-VM/pós-VM e reversas ausentes em "
+            "EnvironmentLockW11BR0102"
         )
 
     approval_def = defs["SurfaceApprovalRecordW11BR09"]
     approval_all_of = approval_def.get("allOf")
-    if not isinstance(approval_all_of, list) or len(approval_all_of) != 3:
+    if not isinstance(approval_all_of, list) or len(approval_all_of) != 5:
         raise ValueError(
-            "FAIL_CLOSED: SurfaceApprovalRecordW11BR09 deve conter exatamente 3 cláusulas allOf "
-            "(E1-G, E1-H, E1-X)"
+            "FAIL_CLOSED: SurfaceApprovalRecordW11BR09 deve conter exatamente 5 cláusulas allOf "
+            "(E1-G, E1-H, E1-X, NOT_APPROVED, APPROVED)"
         )
 
     # Paridade 1:1 com ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md (W11-SEPARATE-SURFACE-APPROVALS)
@@ -351,24 +407,47 @@ def validate_windows11_vm_qualification_schema_parity(repo_root: Path) -> dict[s
         )
 
     schema_surface_prereqs: dict[str, list[str]] = {}
+    transition_states_seen: set[str] = set()
     for clause in approval_all_of:
-        surface_const = clause.get("if", {}).get("properties", {}).get("surface", {}).get("const")
-        prereq_spec = (
-            clause.get("then", {}).get("properties", {}).get("required_prerequisite_blockers", {})
-        )
-        enum_vals = prereq_spec.get("items", {}).get("enum")
-        if (
-            not isinstance(surface_const, str)
-            or not isinstance(enum_vals, list)
-            or prereq_spec.get("minItems") != len(enum_vals)
-            or prereq_spec.get("maxItems") != len(enum_vals)
-            or prereq_spec.get("uniqueItems") is not True
-        ):
-            raise ValueError(
-                f"FAIL_CLOSED: cláusula allOf enfraquecida ou malformada para superfície "
-                f"{surface_const!r}"
+        if_props = clause.get("if", {}).get("properties", {})
+        if "surface" in if_props:
+            surface_const = if_props["surface"].get("const")
+            then_props = clause.get("then", {}).get("properties", {})
+            excluded_spec = then_props.get("excluded_surfaces", {})
+            prereq_spec = then_props.get("required_prerequisite_blockers", {})
+            enum_vals = (
+                prereq_spec.get("items", {}).get("properties", {}).get("blocker_id", {}).get("enum")
             )
-        schema_surface_prereqs[surface_const] = list(enum_vals)
+            contains_ids = [
+                sub.get("contains", {}).get("properties", {}).get("blocker_id", {}).get("const")
+                for sub in prereq_spec.get("allOf", [])
+                if isinstance(sub, dict)
+            ]
+            excluded_enum = excluded_spec.get("items", {}).get("enum")
+            excluded_contains = [
+                sub.get("contains", {}).get("const")
+                for sub in excluded_spec.get("allOf", [])
+                if isinstance(sub, dict)
+            ]
+            if (
+                not isinstance(surface_const, str)
+                or not isinstance(enum_vals, list)
+                or prereq_spec.get("minItems") != len(enum_vals)
+                or prereq_spec.get("maxItems") != len(enum_vals)
+                or prereq_spec.get("uniqueItems") is not True
+                or contains_ids != enum_vals
+                or excluded_enum != EXPECTED_EXCLUDED_SURFACES.get(surface_const)
+                or excluded_contains != EXPECTED_EXCLUDED_SURFACES.get(surface_const)
+            ):
+                raise ValueError(
+                    f"FAIL_CLOSED: cláusula allOf enfraquecida ou malformada para superfície "
+                    f"{surface_const!r}"
+                )
+            schema_surface_prereqs[surface_const] = list(enum_vals)
+        elif "approval_state" in if_props:
+            state_const = if_props["approval_state"].get("const")
+            if isinstance(state_const, str):
+                transition_states_seen.add(state_const)
 
     if schema_surface_prereqs != md_surface_prereqs:
         raise ValueError(
@@ -376,14 +455,33 @@ def validate_windows11_vm_qualification_schema_parity(repo_root: Path) -> dict[s
             f"{schema_surface_prereqs} != {md_surface_prereqs}"
         )
 
-    # Verificar registro no índice windows11-crosswalk-index-v0.1.json
+    if transition_states_seen != {"NOT_APPROVED", "APPROVED"}:
+        raise ValueError(
+            "FAIL_CLOSED: cláusulas allOf de transição NOT_APPROVED | APPROVED ausentes em "
+            "SurfaceApprovalRecordW11BR09"
+        )
+
+    # Verificar unicidade no disco e registro único no índice windows11-crosswalk-index-v0.1.json
+    for forbidden_rel in FORBIDDEN_SEGREGATED_SCHEMA_FILES:
+        if (repo_root / forbidden_rel).exists():
+            raise ValueError(
+                f"FAIL_CLOSED: schema segregado consolidado não pode coexistir em disco: "
+                f"{forbidden_rel.as_posix()}"
+            )
+
     _, crosswalk = _load_strict_json(repo_root / CROSSWALK_REL_PATH)
-    registered_path = crosswalk.get("source_artifacts", {}).get("vm_qualification_schema")
+    source_artifacts = crosswalk.get("source_artifacts", {})
+    registered_path = source_artifacts.get("vm_qualification_schema")
     if registered_path != SCHEMA_REL_PATH.as_posix():
         raise ValueError(
             f"FAIL_CLOSED: {SCHEMA_REL_PATH.as_posix()} não registrado corretamente em "
             f"{CROSSWALK_REL_PATH.as_posix()} (obtido {registered_path!r})"
         )
+    for forbidden_key in FORBIDDEN_CROSSWALK_KEYS:
+        if forbidden_key in source_artifacts:
+            raise ValueError(
+                f"FAIL_CLOSED: chave segregada proibida presente no crosswalk: {forbidden_key!r}"
+            )
 
     return schema
 
@@ -393,12 +491,12 @@ def test_schema_draft202012_parity_and_positive_fixtures() -> None:
     schema = validate_windows11_vm_qualification_schema_parity(REPO_ROOT)
     root_validator = Draft202012Validator(schema, format_checker=_build_format_checker())
 
-    # Fixtures positivas de EnvironmentLockW11BR0102 (pré-VM, PRO e ENTERPRISE, builds válidos)
+    # Fixtures positivas de EnvironmentLockW11BR0102 (pré-VM, Pro e Enterprise, builds válidos)
     pre_vm_pro = _sample_environment_lock_pre_vm()
     root_validator.validate(pre_vm_pro)
 
     pre_vm_ent = copy.deepcopy(pre_vm_pro)
-    pre_vm_ent["host"]["edition"] = "ENTERPRISE"
+    pre_vm_ent["host"]["edition"] = "Enterprise"
     pre_vm_ent["host"]["build_version"] = "26300.10254"
     pre_vm_ent["host"]["build_revision"] = 10254
     root_validator.validate(pre_vm_ent)
@@ -420,9 +518,10 @@ def test_schema_draft202012_parity_and_positive_fixtures() -> None:
     post_vm["dpkg_query_dump"]["dump_sha256"] = synthetic_digest
     root_validator.validate(post_vm)
 
-    # Fixtures positivas de SurfaceApprovalRecordW11BR09 para cada superfície segregada
+    # Fixtures positivas de SurfaceApprovalRecordW11BR09 (NOT_APPROVED e APPROVED) por superfície
     for surface in ("E1-G", "E1-H", "E1-X"):
         root_validator.validate(_sample_surface_approval(surface))
+        root_validator.validate(_sample_surface_approval_approved(surface))
 
 
 def test_fails_closed_when_schema_deleted_or_corrupted(tmp_path: Path) -> None:
@@ -437,9 +536,11 @@ def test_fails_closed_when_schema_deleted_or_corrupted(tmp_path: Path) -> None:
         validate_windows11_vm_qualification_schema_parity(tmp_path)
 
 
-@pytest.mark.parametrize("bad_edition", ["Home", "HOME", "Pro", "Enterprise", "Education", ""])
+@pytest.mark.parametrize(
+    "bad_edition", ["Home", "HOME", "PRO", "ENTERPRISE", "Education", "Pro Education", "Server", ""]
+)
 def test_env_lock_rejects_home_and_invalid_editions(bad_edition: str) -> None:
-    """Edição Home ou qualquer valor fora de PRO | ENTERPRISE deve ser rejeitada."""
+    """Edição Home ou qualquer valor fora de Pro | Enterprise deve ser rejeitada."""
     _, schema = _load_strict_json(REPO_ROOT / SCHEMA_REL_PATH)
     validator = _build_def_validator(schema, "EnvironmentLockW11BR0102")
 
@@ -447,6 +548,34 @@ def test_env_lock_rejects_home_and_invalid_editions(bad_edition: str) -> None:
     payload["host"]["edition"] = bad_edition
     with pytest.raises(ValidationError):
         validator.validate(payload)
+
+
+def test_env_lock_rejects_non_disposable_vm_and_reverse_post_vm_violations() -> None:
+    """Rejeita disposable_vm_only=false e GENERATED_IN_DISPOSABLE_VM com pendências."""
+    _, schema = _load_strict_json(REPO_ROOT / SCHEMA_REL_PATH)
+    validator = _build_def_validator(schema, "EnvironmentLockW11BR0102")
+
+    non_disposable = _sample_environment_lock_pre_vm()
+    non_disposable["disposable_vm_only"] = False
+    with pytest.raises(ValidationError):
+        validator.validate(non_disposable)
+
+    synthetic_digest = "a" * 64
+    post_vm_pending_hash = _sample_environment_lock_pre_vm()
+    post_vm_pending_hash["environment_lock_status"] = "GENERATED_IN_DISPOSABLE_VM"
+    post_vm_pending_hash["ubuntu_image"]["gpg_verification"]["status"] = "VERIFIED_IN_DISPOSABLE_VM"
+    post_vm_pending_hash["dpkg_query_dump"]["collection_status"] = "COLLECTED_IN_DISPOSABLE_VM"
+    post_vm_pending_hash["dpkg_query_dump"]["artifact_ref"] = "evidence/vm-001/dpkg-query.txt"
+    post_vm_pending_hash["dpkg_query_dump"]["dump_sha256"] = synthetic_digest
+    with pytest.raises(ValidationError):
+        validator.validate(post_vm_pending_hash)
+
+    post_vm_no_dpkg = _sample_environment_lock_pre_vm()
+    post_vm_no_dpkg["environment_lock_status"] = "GENERATED_IN_DISPOSABLE_VM"
+    post_vm_no_dpkg["ubuntu_image"]["sha256"] = synthetic_digest
+    post_vm_no_dpkg["ubuntu_image"]["gpg_verification"]["status"] = "VERIFIED_IN_DISPOSABLE_VM"
+    with pytest.raises(ValidationError):
+        validator.validate(post_vm_no_dpkg)
 
 
 @pytest.mark.parametrize(
@@ -575,7 +704,7 @@ def test_surface_approval_rejects_combined_surface_approval(combined_surface: An
 
 
 def test_surface_approval_rejects_security_boundary_violations() -> None:
-    """Rejeita wsl2_is_adversarial_sandbox=true, E2=AUTHORIZED, APPROVED pré-VM e flag combinada."""
+    """Rejeita violações de segurança, excluded_surfaces, transição NOT_APPROVED/APPROVED e E2."""
     _, schema = _load_strict_json(REPO_ROOT / SCHEMA_REL_PATH)
     validator = _build_def_validator(schema, "SurfaceApprovalRecordW11BR09")
 
@@ -584,20 +713,68 @@ def test_surface_approval_rejects_security_boundary_violations() -> None:
     with pytest.raises(ValidationError):
         validator.validate(bad_sandbox)
 
-    bad_e2 = _sample_surface_approval("E1-H")
+    bad_e2 = _sample_surface_approval_approved("E1-H")
     bad_e2["e2_privileged_effects_status"] = "AUTHORIZED"
     with pytest.raises(ValidationError):
         validator.validate(bad_e2)
-
-    bad_state = _sample_surface_approval("E1-X")
-    bad_state["approval_state"] = "APPROVED"
-    with pytest.raises(ValidationError):
-        validator.validate(bad_state)
 
     bad_combined_flag = _sample_surface_approval("E1-G")
     bad_combined_flag["combined_approval_forbidden"] = False
     with pytest.raises(ValidationError):
         validator.validate(bad_combined_flag)
+
+    # excluded_surfaces inclui a própria superfície aprovada
+    self_excluded = _sample_surface_approval("E1-G")
+    self_excluded["excluded_surfaces"] = ["E1-G", "E1-H"]
+    with pytest.raises(ValidationError):
+        validator.validate(self_excluded)
+
+    # excluded_surfaces com apenas 1 superfície (omissão de exclusão explícita)
+    partial_excluded = _sample_surface_approval("E1-H")
+    partial_excluded["excluded_surfaces"] = ["E1-G"]
+    with pytest.raises(ValidationError):
+        validator.validate(partial_excluded)
+
+    # APPROVED com pré-requisito ainda BLOCKED / HASH_PENDING
+    blocked_prereq = _sample_surface_approval_approved("E1-X")
+    blocked_prereq["required_prerequisite_blockers"][0] = {
+        "blocker_id": "W11-BR-02",
+        "status": "BLOCKED",
+        "evidence_bundle_ref": "NOT_COLLECTED",
+        "evidence_sha256": "HASH_PENDING",
+    }
+    with pytest.raises(ValidationError):
+        validator.validate(blocked_prereq)
+
+    # APPROVED com reviewer_id ainda PENDING_ASSIGNMENT
+    unassigned_reviewer = _sample_surface_approval_approved("E1-H")
+    unassigned_reviewer["independent_reviewer"]["reviewer_id"] = "PENDING_ASSIGNMENT"
+    with pytest.raises(ValidationError):
+        validator.validate(unassigned_reviewer)
+
+    # APPROVED sem assinatura verificada ou sem evidence_bundle_ref real
+    unsigned_approved = _sample_surface_approval_approved("E1-G")
+    unsigned_approved["independent_reviewer"]["signature_status"] = "PENDING_VM_EVIDENCE"
+    with pytest.raises(ValidationError):
+        validator.validate(unsigned_approved)
+
+    no_bundle_approved = _sample_surface_approval_approved("E1-G")
+    no_bundle_approved["evidence_bundle_ref"] = "NOT_COLLECTED"
+    with pytest.raises(ValidationError):
+        validator.validate(no_bundle_approved)
+
+    # NOT_APPROVED com signature_status=SIGNED_VERIFIED ou timestamp preenchido
+    signed_not_approved = _sample_surface_approval("E1-G")
+    signed_not_approved["independent_reviewer"]["signature_status"] = "SIGNED_VERIFIED"
+    signed_not_approved["independent_reviewer"]["signed_at_utc"] = "2026-12-31T12:00:00Z"
+    with pytest.raises(ValidationError):
+        validator.validate(signed_not_approved)
+
+    # Bloqueio pré-requisito BLOCKED com hash SHA-256 fabricado
+    tampered_prereq = _sample_surface_approval("E1-X")
+    tampered_prereq["required_prerequisite_blockers"][0]["evidence_sha256"] = "a" * 64
+    with pytest.raises(ValidationError):
+        validator.validate(tampered_prereq)
 
 
 @pytest.mark.parametrize(
@@ -614,12 +791,37 @@ def test_surface_approval_rejects_wrong_or_missing_prerequisites(
     surface: str,
     wrong_prereqs: list[str],
 ) -> None:
-    """Pré-requisitos incompletos ou trocados entre superfícies devem falhar via allOf."""
+    """Pré-requisitos incompletos, trocados ou duplicados por blocker_id devem falhar via allOf."""
     _, schema = _load_strict_json(REPO_ROOT / SCHEMA_REL_PATH)
     validator = _build_def_validator(schema, "SurfaceApprovalRecordW11BR09")
 
     payload = _sample_surface_approval(surface)
-    payload["required_prerequisite_blockers"] = wrong_prereqs
+    payload["required_prerequisite_blockers"] = [
+        {
+            "blocker_id": br_id,
+            "status": "BLOCKED",
+            "evidence_bundle_ref": "NOT_COLLECTED",
+            "evidence_sha256": "HASH_PENDING",
+        }
+        for br_id in wrong_prereqs
+    ]
+    with pytest.raises(ValidationError):
+        validator.validate(payload)
+
+
+def test_surface_approval_rejects_duplicate_blocker_id_omitting_required_prereq() -> None:
+    """Cláusulas contains impedem duplicar um blocker_id (com ref distinto) omitindo outro."""
+    _, schema = _load_strict_json(REPO_ROOT / SCHEMA_REL_PATH)
+    validator = _build_def_validator(schema, "SurfaceApprovalRecordW11BR09")
+
+    payload = _sample_surface_approval_approved("E1-X")
+    # Substitui W11-BR-08 por segundo objeto W11-BR-02 distinto (passaria uniqueItems sem contains)
+    payload["required_prerequisite_blockers"][2] = {
+        "blocker_id": "W11-BR-02",
+        "status": "CLOSED_VERIFIED",
+        "evidence_bundle_ref": "evidence/w11-br-02/bundle-002.tar.zst",
+        "evidence_sha256": "f" * 64,
+    }
     with pytest.raises(ValidationError):
         validator.validate(payload)
 
@@ -674,7 +876,7 @@ def test_fails_closed_when_additional_properties_or_all_of_weakened(tmp_path: Pa
     (tmp_path / SCHEMA_REL_PATH).write_text(
         json.dumps(weak_env_allof, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
-    with pytest.raises(ValueError, match="cláusulas allOf pré-VM/pós-VM ausentes"):
+    with pytest.raises(ValueError, match="cláusulas allOf pré-VM/pós-VM e reversas ausentes"):
         validate_windows11_vm_qualification_schema_parity(tmp_path)
 
     # Mutação 3: remover cláusula allOf de build mínimo em host
@@ -695,4 +897,30 @@ def test_fails_closed_when_additional_properties_or_all_of_weakened(tmp_path: Pa
         json.dumps(weak_surface_allof, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     with pytest.raises(ValueError, match="cláusula allOf enfraquecida ou malformada"):
+        validate_windows11_vm_qualification_schema_parity(tmp_path)
+
+    # Mutação 5: reinserir chave segregada no crosswalk deve falhar fechado
+    (tmp_path / SCHEMA_REL_PATH).write_text(
+        json.dumps(original_schema, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    _, original_crosswalk = _load_strict_json(REPO_ROOT / CROSSWALK_REL_PATH)
+    dup_crosswalk = copy.deepcopy(original_crosswalk)
+    dup_crosswalk["source_artifacts"]["environment_lock_schema"] = (
+        "docs/contracts/windows11-environment-lock-v0.1.schema.json"
+    )
+    (tmp_path / CROSSWALK_REL_PATH).write_text(
+        json.dumps(dup_crosswalk, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="chave segregada proibida presente no crosswalk"):
+        validate_windows11_vm_qualification_schema_parity(tmp_path)
+
+    # Mutação 6: recriar schema segregado em disco deve falhar fechado
+    (tmp_path / CROSSWALK_REL_PATH).write_text(
+        json.dumps(original_crosswalk, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    rogue_schema = tmp_path / FORBIDDEN_SEGREGATED_SCHEMA_FILES[0]
+    rogue_schema.write_text(
+        '{"$schema": "https://json-schema.org/draft/2020-12/schema"}\n', encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="schema segregado consolidado não pode coexistir"):
         validate_windows11_vm_qualification_schema_parity(tmp_path)

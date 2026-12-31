@@ -66,8 +66,25 @@ def _parse_strict_rfc3339_utc(value: str) -> datetime | None:
         return None
 
 
-def _load_schema() -> dict[str, Any]:
-    return json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
+def _load_schema(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
+    schema_path = repo_root / SCHEMA_REL_PATH
+    if not schema_path.is_file():
+        raise ValueError(f"FAIL_CLOSED: schema ausente: {SCHEMA_REL_PATH.as_posix()}")
+    return json.loads(schema_path.read_text(encoding="utf-8"))
+
+
+def _check_closed_objects(node: Any, path: str, errors: list[str]) -> None:
+    """Garante recursivamente que todos os objetos estruturais declaram additionalProperties: false."""
+    if isinstance(node, dict):
+        if node.get("type") == "object" and node.get("additionalProperties") is not False:
+            errors.append(f"{path}: objeto estrutural sem additionalProperties: false")
+        for key, value in node.items():
+            if key in ("if", "then", "else", "contains", "x-arkhe-contract", "x-aos-contract"):
+                continue
+            _check_closed_objects(value, f"{path}.{key}", errors)
+    elif isinstance(node, list):
+        for idx, item in enumerate(node):
+            _check_closed_objects(item, f"{path}[{idx}]", errors)
 
 
 def _validate_record(schema: dict[str, Any], record: dict[str, Any]) -> list[str]:
@@ -330,3 +347,52 @@ def test_phase0_locks_cannot_be_weakened(field: str, bad_value: Any) -> None:
     record = copy.deepcopy(_make_transition("CAPTURED_RAW", "CUSTODY_SEALED"))
     record[field] = bad_value
     assert _validate_record(schema, record)
+
+
+def test_schema_missing_and_closed_objects_fail_closed(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="FAIL_CLOSED: schema ausente"):
+        _load_schema(tmp_path)
+
+    schema = _load_schema()
+    closed_errors: list[str] = []
+    _check_closed_objects(schema, "$", closed_errors)
+    assert closed_errors == [], f"Objetos estruturais abertos encontrados: {closed_errors}"
+
+
+def test_regression_replay_digest_duplicate_blockers_and_invalid_calendar_fail_closed() -> None:
+    """Migrado do monólito: regressão de estado, anti-replay de digest, duplicatas e RFC 3339."""
+    schema = _load_schema()
+
+    # Regressões de pipeline fora de QUARANTINED -> CAPTURED_RAW falham fechado
+    for src, dst in (
+        ("SEMANTICALLY_VALIDATED", "CAPTURED_RAW"),
+        ("CALIBRATION_VERIFIED", "CUSTODY_SEALED"),
+        ("SIGNATURE_ATTESTED", "CAPTURED_RAW"),
+    ):
+        assert _validate_record(schema, _make_transition(src, dst)), (
+            f"FAIL_CLOSED: regressão ilegal {src} -> {dst} deveria ser rejeitada"
+        )
+
+    # Anti-replay: mudança de estado com previous_transition_digest == current_transition_digest
+    replay_rec = _make_transition("CAPTURED_RAW", "CUSTODY_SEALED")
+    replay_rec["current_transition_digest"] = replay_rec["previous_transition_digest"]
+    assert _validate_record(schema, replay_rec), (
+        "FAIL_CLOSED: transição com digest repetido (replay) deveria ser rejeitada"
+    )
+
+    # Duplicata em blocking_codes falha fechado (uniqueItems: true)
+    dup_blockers = _make_transition(
+        "CALIBRATION_VERIFIED",
+        "QUARANTINED",
+        blocking_codes=["CALIBRATION_EXPIRED", "CALIBRATION_EXPIRED"],
+    )
+    assert _validate_record(schema, dup_blockers), (
+        "FAIL_CLOSED: blocking_codes duplicados deveriam ser rejeitados"
+    )
+
+    # Data de calendário inválida (2026-02-30) falha fechado
+    bad_date = _make_transition("CAPTURED_RAW", "CUSTODY_SEALED")
+    bad_date["recorded_at_utc"] = "2026-02-30T14:00:00Z"
+    assert _validate_record(schema, bad_date), (
+        "FAIL_CLOSED: timestamp RFC 3339 com data inexistente deveria ser rejeitado"
+    )

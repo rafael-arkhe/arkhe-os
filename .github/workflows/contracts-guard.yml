@@ -144,6 +144,38 @@ jobs:
       - name: Run GM45K read-only inventory verifier self-test (fail-closed)
         run: python3 -O scripts/verify_gm45k_readonly_inventory.py --self-test --json
 
+      - name: Validate AGI.go Draft 2020-12 schemas and closed 8-file inventory (fail-closed)
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from jsonschema import Draft202012Validator
+
+          expected = [
+              "docs/contracts/AGI-GO-CHANGE-APPROVAL-001.schema.json",
+              "docs/contracts/AGI-GO-COGNITIVE-DELEGATION-001.schema.json",
+              "docs/contracts/AGI-GO-CONTAINMENT-SIGNAL-001.schema.json",
+              "docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json",
+              "docs/contracts/AGI-GO-EVIDENCE-REPLAY-001.schema.json",
+              "docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json",
+              "docs/contracts/AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json",
+              "docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json",
+          ]
+          actual = sorted(p.as_posix() for p in Path("docs/contracts").glob("AGI-GO-*.schema.json"))
+          if len(actual) != 8 or actual != expected:
+              missing = sorted(set(expected) - set(actual))
+              unexpected = sorted(set(actual) - set(expected))
+              raise SystemExit(
+                  "FAIL_CLOSED: inventário fechado de schemas AGI-GO-*.schema.json divergente "
+                  f"(esperado=8, encontrado={len(actual)}, ausentes={missing}, extras={unexpected})."
+              )
+
+          for rel_path in actual:
+              schema = json.loads(Path(rel_path).read_text(encoding="utf-8"))
+              Draft202012Validator.check_schema(schema)
+              print(f"OK Draft 2020-12: {rel_path}")
+          PY
+
   aos-json-c14n-ucf-guard:
     name: AOS-JSON-C14N-1 & UCF Conformance Gate (Rust + Python)
     runs-on: ubuntu-latest
@@ -198,6 +230,9 @@ jobs:
 
       - name: Run Rust UCF and C14N epistemic guard (arkhe-os-core)
         run: cargo test --locked -p arkhe-os-core --test aos_terminology_and_epistemic_guard_test
+
+      - name: Run Rust AGI.go F0 contract parity gate (arkhe-os-core)
+        run: cargo test --locked -p arkhe-os-core --test agi_go_f0_contract_parity_test
 
       - name: Run Rust UCF P10 boundary invariants (arkhe-ai-mcp)
         run: cargo test --locked -p arkhe-ai-mcp --test ucf_p10_boundary_invariants_test

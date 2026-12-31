@@ -63,6 +63,7 @@ EXPECTED_JSON_CONTRACTS: tuple[str, ...] = (
     "windows11-e1g-binary-manifest-v0.1.schema.json",
     "windows11-host-guest-oracle-v0.3.schema.json",
     "windows11-integration-traceability-v0.2.json",
+    "windows11-vm-qualification-v0.1.schema.json",
 )
 
 EXPECTED_SCHEMA_VERSION = "aos.windows11.crosswalk-index.v0.1"
@@ -79,6 +80,7 @@ EXPECTED_SOURCE_ARTIFACTS: dict[str, str] = {
     "host_guest_contract": "docs/contracts/ARKHE-WINDOWS11-HOST-GUEST-CONTRACT-v0.3.md",
     "host_guest_oracle_schema": "docs/contracts/windows11-host-guest-oracle-v0.3.schema.json",
     "aos_bridge_mapping": "docs/contracts/windows11-aos-bridge-mapping-v0.1.json",
+    "vm_qualification_schema": "docs/contracts/windows11-vm-qualification-v0.1.schema.json",
 }
 
 REQUIRED_TOP_LEVEL_KEYS: frozenset[str] = frozenset(
@@ -376,6 +378,7 @@ def validate_windows11_cross_contract_parity(repo_root: Path) -> None:
     e1g_manifest_schema = json_docs["windows11-e1g-binary-manifest-v0.1.schema.json"]
     oracle_schema = json_docs["windows11-host-guest-oracle-v0.3.schema.json"]
     bridge_mapping = json_docs["windows11-aos-bridge-mapping-v0.1.json"]
+    vm_qualification_schema = json_docs["windows11-vm-qualification-v0.1.schema.json"]
 
     # 3a. target_environment em windows11-integration-traceability-v0.2.json
     target_env = trace.get("target_environment", {})
@@ -476,6 +479,12 @@ def validate_windows11_cross_contract_parity(repo_root: Path) -> None:
             f"aos-bridge-mapping.target_environment_id divergente: "
             f"{bridge_mapping.get('target_environment_id')!r}"
         )
+    vm_qualification_meta = vm_qualification_schema.get("x-arkhe-contract", {})
+    if vm_qualification_meta.get("target_environment_id") != EXPECTED_ENVIRONMENT_ID:
+        errors.append(
+            f"vm-qualification-schema.x-arkhe-contract.target_environment_id divergente: "
+            f"{vm_qualification_meta.get('target_environment_id')!r}"
+        )
 
     # 3c. Pinagem explícita do ambiente nas condições de resolução de blockers-status
     status_raw = json_raws["windows11-blockers-status-v0.1.json"]
@@ -504,6 +513,10 @@ def validate_windows11_cross_contract_parity(repo_root: Path) -> None:
         (
             "windows11-e1g-binary-manifest-v0.1.schema.json",
             e1g_manifest_meta.get("status_locks", {}),
+        ),
+        (
+            "windows11-vm-qualification-v0.1.schema.json",
+            vm_qualification_meta.get("status_locks", {}),
         ),
     )
     for source_name, locks_map in json_lock_sources:
@@ -535,6 +548,11 @@ def validate_windows11_cross_contract_parity(repo_root: Path) -> None:
         is not True
     ):
         errors.append("e1g-binary-manifest-schema: wsl2_not_adversarial_sandbox deve ser true")
+    if (
+        vm_qualification_meta.get("epistemic_boundary", {}).get("wsl2_not_adversarial_sandbox")
+        is not True
+    ):
+        errors.append("vm-qualification-schema: wsl2_not_adversarial_sandbox deve ser true")
     if trace.get("epistemic_policy", {}).get("wsl2_is_adversarial_sandbox") is not False:
         errors.append("traceability: wsl2_is_adversarial_sandbox deve ser false")
     if bridge_mapping.get("epistemic_policy", {}).get("fail_closed_default") is not True:
@@ -780,6 +798,7 @@ def validate_windows11_crosswalk_index(repo_root: Path = REPO_ROOT) -> dict[str,
     host_guest_md = _load_non_empty_text(repo_root / sources["host_guest_contract"])
     _, hg_oracle_schema = _load_strict_json(repo_root / sources["host_guest_oracle_schema"])
     _, aos_bridge = _load_strict_json(repo_root / sources["aos_bridge_mapping"])
+    _, vm_qual_schema = _load_strict_json(repo_root / sources["vm_qualification_schema"])
 
     # 5. Reconciliação de deferred_scope alinhada com windows11-blockers-status-v0.1.json
     deferred_rec = index.get("deferred_scope_reconciliation")
@@ -882,6 +901,13 @@ def validate_windows11_crosswalk_index(repo_root: Path = REPO_ROOT) -> dict[str,
         )
     if aos_bridge.get("target_environment_id") != EXPECTED_ENVIRONMENT_ID:
         errors.append("target_environment_id divergente em windows11-aos-bridge-mapping-v0.1.json")
+    if (
+        vm_qual_schema.get("x-arkhe-contract", {}).get("target_environment_id")
+        != EXPECTED_ENVIRONMENT_ID
+    ):
+        errors.append(
+            "target_environment_id divergente em windows11-vm-qualification-v0.1.schema.json"
+        )
     if isinstance(target_env, dict):
         for directive in target_env.get("wsl_conf_directives", []):
             if directive not in blocker_res_md:

@@ -1,22 +1,42 @@
 {
-  "profile_id": "ARKHE-BIOMEDICAL-CANONICALIZATION-v0.1",
-  "profile_version": "0.1.0",
+  "contract_id": "ARKHE-BIOMEDICAL-CANONICALIZATION-v0.1",
+  "contract_version": "0.1.0",
+  "profile_id": "ARKHE-BIOMEDICAL-C14N-1",
   "layer": "S3_INTEGRITY",
-  "base_standard": "AOS-JSON-C14N-1 (RFC 8785 JCS + RFC 7493 I-JSON + Unicode 18.0.0 UAX #15 NFC estrito) + FIPS 180-4 SHA-256 + RFC 8032 PureEdDSA Ed25519",
-  "base_profile_ref": {
+  "title": "ARKHE-BIOMEDICAL-CANONICALIZATION-v0.1 — Especificação de Canonicalização JSON/JCS, Regra Numérica Sem Ponto Flutuante, cou_digest (SHA-256) e Vetores Criptográficos S3 (Ed25519 + LENGTH_PREFIX)",
+  "description": "Especificação normativa da camada de canonicalização JSON/JCS (RFC 8785 + RFC 7493 + Unicode 18.0.0 NFC), regra numérica sem ponto flutuante (NON_NEGATIVE_SAFE_INTEGER_ONLY com reconciliação explícita de ratios biomédicos), separação criptográfica de domínios biomédicos, cálculo determinístico de cou_digest (SHA-256) e envelope criptográfico BIOMEDICAL_SIGNATURE_ENVELOPE (PureEdDSA Ed25519 + LENGTH_PREFIX UINT32_BE) com vetores positivos e negativos da Camada S3, mantendo CANONICALIZATION_PROFILE=SPECIFIED_DRAFT, IMPLEMENTATION=NOT_AUTHORIZED e FREEZE=NOT_AUTHORIZED.",
+  "base_standard": "RFC 8785 (JCS) + RFC 7493 (I-JSON) + Unicode UAX #15 (18.0.0 NFC) + FIPS 180-4 (SHA-256) + RFC 8032 (PureEdDSA Ed25519)",
+  "parent_profile_ref": {
     "profile_id": "AOS-JSON-C14N-1",
     "path": "docs/contracts/AOS-JSON-C14N-1-PROFILE.json",
-    "pinned_commit": "8e2acc2",
-    "numeric_domain_lines": "90-113",
-    "ucd_nfc_table_path": "docs/contracts/AOS-JSON-C14N-1-UCD-18.0.0-NFC-TABLE.json",
-    "ucd_nfc_table_sha256": "110134b26873862fa06f6996bf3e7d6bd57211825128ff80b046c24b451ffea9"
+    "reconciled_commit_sha": "8e2acc2",
+    "reconciled_numeric_domain_lines": "90-113",
+    "reconciliation_note": "AOS-JSON-C14N-1-PROFILE.json@8e2acc2 (linhas 90-113) impõe NON_NEGATIVE_SAFE_INTEGER_ONLY (forbid_floats=true); este contrato reconcilia explicitamente ratios e métricas biomédicas contínuas em representações inteiras determinísticas sem ponto flutuante."
   },
-  "epistemic_state": {
-    "CANONICALIZATION_PROFILE": "SPECIFIED_DRAFT",
-    "IMPLEMENTATION": "NOT_AUTHORIZED",
-    "FIXTURE_GENERATION": "NOT_AUTHORIZED",
-    "FREEZE": "NOT_AUTHORIZED",
-    "note": "Interface normativa e vetores criptográficos S3 definidos antes de qualquer biblioteca de runtime. Preserva CANONICALIZATION_PROFILE=SPECIFIED_DRAFT e IMPLEMENTATION=NOT_AUTHORIZED até homologação cruzada e fechamento dos portões de conformidade."
+  "scope": {
+    "included_layers": [
+      "JSON_JCS_CANONICALIZATION",
+      "UNICODE_18_0_0_NFC_REJECT_ONLY",
+      "NO_FLOAT_NUMERIC_DOMAIN",
+      "BIOMEDICAL_RATIO_FIXED_POINT_RECONCILIATION",
+      "SIX_BIOMEDICAL_DOMAIN_SEPARATORS",
+      "COU_DIGEST_SHA256",
+      "BIOMEDICAL_SIGNATURE_ENVELOPE_ED25519_LENGTH_PREFIX",
+      "S3_CRYPTOGRAPHIC_VECTORS"
+    ],
+    "signature_envelope": {
+      "status": "SPECIFIED_DRAFT_IN_CONTRACT",
+      "envelope_name": "BIOMEDICAL_SIGNATURE_ENVELOPE",
+      "included_components": [
+        "BIOMEDICAL_SIGNATURE_ENVELOPE",
+        "ED25519_SIGNATURE_VECTORS",
+        "LENGTH_PREFIX_BINARY_FRAMING"
+      ],
+      "ed25519_vectors_included": true,
+      "length_prefix_framing_included": true,
+      "implementation_status": "NOT_AUTHORIZED",
+      "note": "Reconcilia a base determinística JCS + SHA-256 + 6 separadores de domínio com o envelope BIOMEDICAL_SIGNATURE_ENVELOPE (Ed25519 RFC 8032 + LENGTH_PREFIX UINT32_BE) em estado SPECIFIED_DRAFT, mantendo IMPLEMENTATION=NOT_AUTHORIZED e FREEZE=NOT_AUTHORIZED até homologação cruzada."
+    }
   },
   "unicode_policy": {
     "pinned_version": "18.0.0",
@@ -40,11 +60,18 @@
     "key_sort_order": "RFC8785_UTF16_CODE_UNIT_UNSIGNED_ASC",
     "locale_independent": true,
     "require_root_object": true,
+    "max_nesting_depth": 64,
+    "forbidden_payload_envelope_fields": [
+      "cou_digest",
+      "signature",
+      "signature_envelope",
+      "biomedical_signature_envelope",
+      "integrity"
+    ],
+    "envelope_field_rejection_code": "REJECTED_ENVELOPE_FIELD_IN_PAYLOAD",
     "additional_properties_policy": "CLOSED_ADDITIONAL_PROPERTIES_FALSE"
   },
-  "numeric_domain_reconciliation": {
-    "upstream_profile_id": "AOS-JSON-C14N-1",
-    "upstream_ref": "docs/contracts/AOS-JSON-C14N-1-PROFILE.json@8e2acc2#L90-L113",
+  "numeric_domain": {
     "allowed_kind": "NON_NEGATIVE_SAFE_INTEGER_ONLY",
     "min_value": 0,
     "max_value": 9007199254740991,
@@ -61,61 +88,264 @@
       "Infinity",
       "-Infinity"
     ],
-    "forbid_json_number_floats_in_biomedical_payloads": true,
-    "reconciliation_rationale": "Como AOS-JSON-C14N-1-PROFILE.json@8e2acc2 proíbe ponto flutuante (forbid_floats=true) em NON_NEGATIVE_SAFE_INTEGER_ONLY, todas as taxas, razões, proporções e métricas biomédicas contínuas devem ser serializadas sem ponto flutuante JSON via inteiros não-negativos escalados (*_ppm em [0, 1_000_000] ou *_bps em [0, 10_000]) ou strings decimais canônicas (*_dec) validadas por regex estrita.",
     "rejection_codes": {
       "negative_or_neg_zero": "REJECTED_NEGATIVE_OR_NEG_ZERO",
       "float_or_exponent": "REJECTED_FLOAT_OR_EXPONENT",
       "out_of_range": "REJECTED_INTEGER_OUT_OF_SAFE_RANGE",
       "leading_zero": "REJECTED_LEADING_ZERO_NUMBER",
-      "non_finite": "REJECTED_NON_FINITE_NUMBER",
-      "biomedical_ratio_out_of_range": "REJECTED_BIOMEDICAL_RATIO_OUT_OF_RANGE",
-      "non_canonical_decimal_string": "REJECTED_NON_CANONICAL_DECIMAL_STRING"
-    },
-    "biomedical_ratio_representations": {
-      "scaled_ppm": {
-        "field_suffix": "_ppm",
-        "json_type": "integer",
-        "unit": "parts_per_million",
+      "non_finite": "REJECTED_NON_FINITE_NUMBER"
+    }
+  },
+  "biomedical_ratio_reconciliation": {
+    "raw_float_policy": "REJECT_FAIL_CLOSED",
+    "implicit_rounding_forbidden": true,
+    "rationale": "Como AOS-JSON-C14N-1 proíbe ponto flutuante IEEE-754 e números negativos em JSON canônico, todo ratio biomédico (frequência alélica, probabilidade, sensibilidade, especificidade, valor-p, razão dose-resposta ou variação log2) deve ser codificado deterministicamente em inteiros seguros não negativos antes da canonicalização JCS.",
+    "encodings": {
+      "SCALED_UINT_PPM": {
+        "description": "Proporção em [0, 1] expressa em partes por milhão (escala fixa 10^6).",
         "scale_denominator": 1000000,
         "min_value": 0,
         "max_value": 1000000,
-        "out_of_range_rejection_code": "REJECTED_BIOMEDICAL_RATIO_OUT_OF_RANGE",
-        "example": {
-          "sensitivity_ppm": 985000,
-          "specificity_ppm": 992500
+        "out_of_bounds_rejection_code": "REJECTED_RATIO_OUT_OF_BOUNDS"
+      },
+      "SCALED_UINT_PPB": {
+        "description": "Proporção ou valor-p em [0, 1] expresso em partes por bilhão (escala fixa 10^9).",
+        "scale_denominator": 1000000000,
+        "min_value": 0,
+        "max_value": 1000000000,
+        "out_of_bounds_rejection_code": "REJECTED_RATIO_OUT_OF_BOUNDS"
+      },
+      "RATIONAL_UINT_PAIR": {
+        "description": "Fração exata irredutível representada por objeto fechado {numerator, denominator} com inteiros seguros não negativos.",
+        "required_fields": [
+          "numerator",
+          "denominator"
+        ],
+        "min_numerator": 0,
+        "min_denominator": 1,
+        "max_component": 9007199254740991,
+        "require_coprime_gcd_one": true,
+        "canonical_zero_pair": {
+          "numerator": 0,
+          "denominator": 1
+        },
+        "rejection_codes": {
+          "zero_denominator": "REJECTED_ZERO_DENOMINATOR",
+          "unreduced_rational": "REJECTED_UNREDUCED_RATIONAL",
+          "invalid_structure": "REJECTED_INVALID_RATIO_OBJECT"
         }
       },
-      "scaled_bps": {
+      "SIGNED_DECIMAL_SCALED_UINT": {
+        "description": "Métrica biomédica com sinal (ex.: log2_fold_change, z-score) representada sem literais JSON negativos por {sign, magnitude_scaled, scale_power10}.",
+        "required_fields": [
+          "sign",
+          "magnitude_scaled",
+          "scale_power10"
+        ],
+        "allowed_signs": [
+          "POS",
+          "NEG"
+        ],
+        "max_scale_power10": 12,
+        "forbid_negative_zero_sign": true,
+        "canonical_zero_sign": "POS",
+        "rejection_codes": {
+          "negative_zero_sign": "REJECTED_NEGATIVE_OR_NEG_ZERO",
+          "invalid_sign": "REJECTED_INVALID_RATIO_SIGN",
+          "scale_out_of_bounds": "REJECTED_RATIO_SCALE_OUT_OF_BOUNDS",
+          "invalid_structure": "REJECTED_INVALID_RATIO_OBJECT"
+        }
+      },
+      "SCALED_UINT_BPS": {
+        "description": "Proporção em [0, 1] expressa em pontos-base (escala fixa 10^4, sufixo *_bps).",
         "field_suffix": "_bps",
-        "json_type": "integer",
-        "unit": "basis_points",
         "scale_denominator": 10000,
         "min_value": 0,
         "max_value": 10000,
-        "out_of_range_rejection_code": "REJECTED_BIOMEDICAL_RATIO_OUT_OF_RANGE",
-        "example": {
-          "false_positive_rate_bps": 75
-        }
+        "out_of_bounds_rejection_code": "REJECTED_BIOMEDICAL_RATIO_OUT_OF_RANGE"
       },
-      "canonical_decimal_string": {
+      "CANONICAL_DECIMAL_STRING": {
+        "description": "String decimal canônica não negativa (*_dec) sem zeros à esquerda nem zeros fracionários finais.",
         "field_suffix": "_dec",
-        "json_type": "string",
         "regex": "^(0|[1-9][0-9]*)(\\.[0-9]*[1-9])?$",
         "max_fractional_digits": 12,
         "forbid_leading_zeros": true,
         "forbid_trailing_fractional_zeros": true,
         "forbid_exponent_notation": true,
         "forbid_sign_prefix": true,
-        "invalid_format_rejection_code": "REJECTED_NON_CANONICAL_DECIMAL_STRING",
-        "example": {
-          "odds_ratio_dec": "1.25",
-          "p_value_dec": "0.0001"
-        }
+        "invalid_format_rejection_code": "REJECTED_NON_CANONICAL_DECIMAL_STRING"
       }
     }
   },
+  "domain_separators": {
+    "count": 6,
+    "delimiter_byte_hex": "00",
+    "prefix_convention": "ARKHE/BIOMEDICAL/",
+    "version_suffix": "/v1",
+    "hash_algorithm": "SHA-256",
+    "formula_template": "SHA-256(ASCII(<domain_separator>) || 0x00 || JCS_UTF8(<canonical_payload>))",
+    "entries": [
+      {
+        "id": "BIO-DOM-01",
+        "key": "COU_DIGEST",
+        "ascii": "ARKHE/BIOMEDICAL/COU-DIGEST/v1",
+        "null_terminated_hex": "41524b48452f42494f4d45444943414c2f434f552d4449474553542f763100",
+        "byte_length_with_null": 31,
+        "purpose": "Digest canônico principal (cou_digest) da Unidade de Objeto Clínico/Biomédico (COU)."
+      },
+      {
+        "id": "BIO-DOM-02",
+        "key": "OBSERVATION_RECORD",
+        "ascii": "ARKHE/BIOMEDICAL/OBSERVATION-RECORD/v1",
+        "null_terminated_hex": "41524b48452f42494f4d45444943414c2f4f42534552564154494f4e2d5245434f52442f763100",
+        "byte_length_with_null": 39,
+        "purpose": "Digest canônico de registros estruturados de observação biomédica, biomarcadores e leituras de ensaio."
+      },
+      {
+        "id": "BIO-DOM-03",
+        "key": "COHORT_AGGREGATE",
+        "ascii": "ARKHE/BIOMEDICAL/COHORT-AGGREGATE/v1",
+        "null_terminated_hex": "41524b48452f42494f4d45444943414c2f434f484f52542d4147475245474154452f763100",
+        "byte_length_with_null": 37,
+        "purpose": "Digest canônico de agregados de coorte desidentificados e tabelas determinísticas de ratios."
+      },
+      {
+        "id": "BIO-DOM-04",
+        "key": "SPECIMEN_PROVENANCE",
+        "ascii": "ARKHE/BIOMEDICAL/SPECIMEN-PROVENANCE/v1",
+        "null_terminated_hex": "41524b48452f42494f4d45444943414c2f53504543494d454e2d50524f56454e414e43452f763100",
+        "byte_length_with_null": 40,
+        "purpose": "Digest canônico da cadeia de custódia e proveniência laboratorial de espécimes biológicos."
+      },
+      {
+        "id": "BIO-DOM-05",
+        "key": "CLINICAL_DECISION_INPUT",
+        "ascii": "ARKHE/BIOMEDICAL/CLINICAL-DECISION-INPUT/v1",
+        "null_terminated_hex": "41524b48452f42494f4d45444943414c2f434c494e4943414c2d4445434953494f4e2d494e5055542f763100",
+        "byte_length_with_null": 44,
+        "purpose": "Digest canônico de snapshots determinísticos de entrada submetidos a portões de decisão clínica."
+      },
+      {
+        "id": "BIO-DOM-06",
+        "key": "DEIDENTIFICATION_RECEIPT",
+        "ascii": "ARKHE/BIOMEDICAL/DEIDENTIFICATION-RECEIPT/v1",
+        "null_terminated_hex": "41524b48452f42494f4d45444943414c2f44454944454e54494649434154494f4e2d524543454950542f763100",
+        "byte_length_with_null": 45,
+        "purpose": "Digest canônico de recibos de desidentificação e escopo de consentimento (LGPD/HIPAA)."
+      }
+    ]
+  },
   "cou_digest_spec": {
+    "digest_name": "cou_digest",
+    "algorithm": "SHA-256",
+    "digest_bytes": 32,
+    "output_encoding": "LOWERCASE_HEX_64",
+    "domain_separator_id": "BIO-DOM-01",
+    "domain_separator_key": "COU_DIGEST",
+    "domain_separator_ascii": "ARKHE/BIOMEDICAL/COU-DIGEST/v1",
+    "delimiter_byte_hex": "00",
+    "formula": "SHA-256(ASCII(\"ARKHE/BIOMEDICAL/COU-DIGEST/v1\") || 0x00 || JCS_UTF8(canonical_cou_payload))",
+    "excluded_envelope_fields": [
+      "cou_digest",
+      "signature",
+      "signature_envelope",
+      "biomedical_signature_envelope",
+      "integrity"
+    ],
+    "invariants": [
+      {
+        "id": "BIO-C14N-I01",
+        "name": "strict_no_float_safe_integer_domain",
+        "summary": "Todo literal numérico no payload JSON deve obedecer NON_NEGATIVE_SAFE_INTEGER_ONLY ([0 .. 2^53-1], sem ponto flutuante, expoente, sinal negativo, -0 ou zero à esquerda)."
+      },
+      {
+        "id": "BIO-C14N-I02",
+        "name": "biomedical_ratio_integer_reconciliation",
+        "summary": "Ratios e métricas contínuas biomédicas usam exclusivamente SCALED_UINT_PPM, SCALED_UINT_PPB, RATIONAL_UINT_PAIR irredutível ou SIGNED_DECIMAL_SCALED_UINT sem -0."
+      },
+      {
+        "id": "BIO-C14N-I03",
+        "name": "nfc_reject_without_auto_normalization",
+        "summary": "Strings fora de Unicode 18.0.0 NFC são rejeitadas fail-closed (REJECTED_NON_NFC_STRING) sem auto-normalização."
+      },
+      {
+        "id": "BIO-C14N-I04",
+        "name": "idempotent_jcs_and_key_order_invariance",
+        "summary": "A canonicalização JCS é idempotente e invariante à permutação de chaves de objetos (ordenação RFC 8785 por unidades UTF-16 unsigned)."
+      },
+      {
+        "id": "BIO-C14N-I05",
+        "name": "domain_separated_cou_digest",
+        "summary": "cou_digest é calculado sobre ASCII(\"ARKHE/BIOMEDICAL/COU-DIGEST/v1\") || 0x00 || JCS_UTF8(payload) e deve divergir do SHA-256 bruto e dos outros 5 separadores de domínio."
+      },
+      {
+        "id": "BIO-C14N-I06",
+        "name": "epistemic_lock_and_signature_envelope_honesty",
+        "summary": "BIOMEDICAL_SIGNATURE_ENVELOPE (Ed25519 + LENGTH_PREFIX UINT32_BE) é formalizado em estado SPECIFIED_DRAFT com IMPLEMENTATION=NOT_AUTHORIZED e FREEZE=NOT_AUTHORIZED até homologação cruzada."
+      }
+    ]
+  },
+  "reference_vectors": {
+    "BIO-C14N-V01": {
+      "description": "Payload COU mínimo com chaves fora de ordem e espaços em branco -> JCS + cou_digest.",
+      "input_json": "{ \"specimen_count\" : 3, \"cou_id\" : \"cou-001\", \"schema_version\" : 1 }",
+      "canonical_utf8": "{\"cou_id\":\"cou-001\",\"schema_version\":1,\"specimen_count\":3}",
+      "canonical_hex": "7b22636f755f6964223a22636f752d303031222c22736368656d615f76657273696f6e223a312c2273706563696d656e5f636f756e74223a337d",
+      "jcs_sha256": "e4afd8cf5f765ab877795c92b4ec42124f3d5b2391a17734bd6ab2c80de3e137",
+      "cou_digest": "7a8edb2acc37db61f700a7fb1174051730343c168da11bd93c1120ed7e1ddcfa"
+    },
+    "BIO-C14N-V02": {
+      "description": "Reconciliação de ratios biomédicos sem float via SCALED_UINT_PPM (0.042500 -> 42500) e RATIONAL_UINT_PAIR irredutível (17/400).",
+      "input_json": "{\"responder_ratio\":{\"numerator\":17,\"denominator\":400},\"ratio_encoding\":\"SCALED_UINT_PPM\",\"allele_fraction_ppm\":42500,\"cou_id\":\"cou-002\"}",
+      "canonical_utf8": "{\"allele_fraction_ppm\":42500,\"cou_id\":\"cou-002\",\"ratio_encoding\":\"SCALED_UINT_PPM\",\"responder_ratio\":{\"denominator\":400,\"numerator\":17}}",
+      "canonical_hex": "7b22616c6c656c655f6672616374696f6e5f70706d223a34323530302c22636f755f6964223a22636f752d303032222c22726174696f5f656e636f64696e67223a225343414c45445f55494e545f50504d222c22726573706f6e6465725f726174696f223a7b2264656e6f6d696e61746f72223a3430302c226e756d657261746f72223a31377d7d",
+      "jcs_sha256": "1a1d1e30e201d669c8a8f55985af1fdc189815f8109d708af5860398413d4589",
+      "cou_digest": "d0945da105603b30ff79a931e686812624c45c18bed498005003650839cc993c"
+    },
+    "BIO-C14N-V03": {
+      "description": "Métrica biomédica com sinal (log2_fold_change = -1.25 e zero canônico POS) via SIGNED_DECIMAL_SCALED_UINT sem literais negativos.",
+      "input_json": "{\"zero_delta\":{\"scale_power10\":6,\"magnitude_scaled\":0,\"sign\":\"POS\"},\"log2_fold_change\":{\"sign\":\"NEG\",\"scale_power10\":6,\"magnitude_scaled\":1250000},\"cou_id\":\"cou-003\"}",
+      "canonical_utf8": "{\"cou_id\":\"cou-003\",\"log2_fold_change\":{\"magnitude_scaled\":1250000,\"scale_power10\":6,\"sign\":\"NEG\"},\"zero_delta\":{\"magnitude_scaled\":0,\"scale_power10\":6,\"sign\":\"POS\"}}",
+      "canonical_hex": "7b22636f755f6964223a22636f752d303033222c226c6f67325f666f6c645f6368616e6765223a7b226d61676e69747564655f7363616c6564223a313235303030302c227363616c655f706f7765723130223a362c227369676e223a224e4547227d2c227a65726f5f64656c7461223a7b226d61676e69747564655f7363616c6564223a302c227363616c655f706f7765723130223a362c227369676e223a22504f53227d7d",
+      "jcs_sha256": "698d0642d98eacb4664dde54e47fa37ad89b5f315043e9ea727581d0e1dd2794",
+      "cou_digest": "cff31f9dcf1a66bc0187cc0902bdb69b7b255363cff88f0ccd9a93bb928d70d9"
+    },
+    "BIO-C14N-V04": {
+      "description": "Texto clínico em pt-BR já em Unicode 18.0.0 NFC (aceita NFC; rejeita forma decomposta NFD).",
+      "input_json": "{\"label\":\"Avaliação clínica de ação rápida\",\"cou_id\":\"cou-004\"}",
+      "canonical_utf8": "{\"cou_id\":\"cou-004\",\"label\":\"Avaliação clínica de ação rápida\"}",
+      "canonical_hex": "7b22636f755f6964223a22636f752d303034222c226c6162656c223a224176616c6961c3a7c3a36f20636cc3ad6e6963612064652061c3a7c3a36f2072c3a170696461227d",
+      "jcs_sha256": "b4542b5bd1fd246706357db5b484d9c24e0032c56fe2bec03f214656b27bad1f",
+      "cou_digest": "ab383d0309c976e96309ef3615817e2c6ec9cad8cc2a95fcd75553c6469dab3a",
+      "invalid_non_nfc_input_escaped": "{\"label\":\"Avaliac\\u0327a\\u0303o cli\\u0301nica\",\"cou_id\":\"cou-004\"}",
+      "expected_invalid_error": "REJECTED_NON_NFC_STRING"
+    },
+    "BIO-C14N-V05": {
+      "description": "Fronteiras exatas do domínio inteiro seguro [0 .. 2^53 - 1].",
+      "input_json": "{\"min_safe_uint\":0,\"max_safe_uint\":9007199254740991,\"cou_id\":\"cou-005\"}",
+      "canonical_utf8": "{\"cou_id\":\"cou-005\",\"max_safe_uint\":9007199254740991,\"min_safe_uint\":0}",
+      "canonical_hex": "7b22636f755f6964223a22636f752d303035222c226d61785f736166655f75696e74223a393030373139393235343734303939312c226d696e5f736166655f75696e74223a307d",
+      "jcs_sha256": "1a57b6ec670e0454c5aa06633eda7a23aebae1c7816c053ef63354294199541f",
+      "cou_digest": "d0923b59ec0bf5eb527e4275e8818db9fddcdf6b8fc33cf54c87f8833977fc20"
+    },
+    "BIO-C14N-V06": {
+      "description": "Separação cruzada determinística de um mesmo payload sob todos os 6 separadores de domínio biomédicos.",
+      "input_json": "{\"panel_size\":12,\"cou_id\":\"cou-006\"}",
+      "canonical_utf8": "{\"cou_id\":\"cou-006\",\"panel_size\":12}",
+      "canonical_hex": "7b22636f755f6964223a22636f752d303036222c2270616e656c5f73697a65223a31327d",
+      "jcs_sha256": "1a0fedca03ad5d111ac976fee28ebae4367571bbedacf16703b83493d86ca2f8",
+      "cou_digest": "c25a81b83f67ad2e8ff9db167dcc7eb0975bcb4012db4e738160a79e1c2a1bc5",
+      "domain_digests": {
+        "COU_DIGEST": "c25a81b83f67ad2e8ff9db167dcc7eb0975bcb4012db4e738160a79e1c2a1bc5",
+        "OBSERVATION_RECORD": "5cedc6b5e707fc1f3a6f27d048087a1dfc6b0f5caf8e4240e540b10b15dd9405",
+        "COHORT_AGGREGATE": "649a8bdd41018a56ff0e063fac9b762f901168fd33448ff0dc4615dca4211dd1",
+        "SPECIMEN_PROVENANCE": "d20bf6d272d96bf76c856ab232c10051e77669c8a38138eea781aa8ca515d6e5",
+        "CLINICAL_DECISION_INPUT": "04af87e152445d51901214a05cdc5ca4d7a6d4766ac5870e94a6ea2b3da8c051",
+        "DEIDENTIFICATION_RECEIPT": "c224380003f24a1bf806cf08991534aac736e3a991719a8aa4cb17ff2871ed74"
+      }
+    }
+  },
+  "s3_cou_digest_spec": {
     "algorithm": "SHA-256",
     "domain_separator_ascii": "ARKHE:BIOMEDICAL:COU:V1",
     "domain_separator_hex": "41524b48453a42494f4d45444943414c3a434f553a5631",
@@ -264,7 +494,7 @@
       "length_prefix_overflow": "REJECTED_LENGTH_PREFIX_OVERFLOW"
     }
   },
-  "invariants": [
+  "s3_invariants": [
     {
       "id": "BIO-C14N-I01",
       "name": "float_free_numeric_reconciliation",
@@ -473,5 +703,15 @@
         "rationale": "Assinatura Ed25519 com escalar S >= L deve ser rejeitada por maleabilidade."
       }
     ]
+  },
+  "epistemic_state": {
+    "CANONICALIZATION_PROFILE": "SPECIFIED_DRAFT",
+    "IMPLEMENTATION": "NOT_AUTHORIZED",
+    "FIXTURE_GENERATION": "NOT_AUTHORIZED",
+    "FREEZE": "NOT_AUTHORIZED",
+    "status": "SPECIFIED_DRAFT_JCS_SHA256_AND_S3_ED25519_VECTORS",
+    "signature_envelope_status": "SPECIFIED_DRAFT_WITH_ED25519_AND_LENGTH_PREFIX",
+    "freeze": "NOT_AUTHORIZED",
+    "note": "Unifica a especificação normativa JSON/JCS + domínio numérico sem ponto flutuante (reconciliado com AOS-JSON-C14N-1-PROFILE.json@8e2acc2 linhas 90-113) + separadores de domínio + cou_digest (SHA-256) com os vetores criptográficos S3 (BIOMEDICAL_SIGNATURE_ENVELOPE com PureEdDSA Ed25519 e LENGTH_PREFIX UINT32_BE). Preserva CANONICALIZATION_PROFILE=SPECIFIED_DRAFT, IMPLEMENTATION=NOT_AUTHORIZED, FIXTURE_GENERATION=NOT_AUTHORIZED e FREEZE=NOT_AUTHORIZED."
   }
 }

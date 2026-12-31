@@ -23,6 +23,7 @@ use serde_json::{json, Value};
 
 const SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-UCF-PROTOCOL-CATALOG-v0.1.schema.json";
 const CATALOG_REL_PATH: &str = "../../docs/contracts/ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1.json";
+const PSDL_FIXTURES_REL_PATH: &str = "../../docs/contracts/ARKHE-OS-PSDL-FIXTURES-v0.1.json";
 
 const CORE_AUTH_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-AUTH-001.schema.json";
 const CORE_EFFECT_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-EFFECT-001.schema.json";
@@ -81,7 +82,8 @@ const HOMOLOGATION_PROMOTED_STATES: [&str; 7] = [
     "CONFORMANCE_VERIFIED",
 ];
 
-const EXPECTED_WAVE1_H0_PROTOCOLS: [(&str, &str, &str); 11] = [
+const EXPECTED_H0_PROTOCOLS: [(&str, &str, &str); 25] = [
+    // Onda 1 (11 protocolos)
     ("UCF-NET-001", "PSDL-T001", "TCP"),
     ("UCF-NET-002", "PSDL-T002", "UDP"),
     ("UCF-NET-003", "PSDL-T003", "QUIC"),
@@ -93,6 +95,22 @@ const EXPECTED_WAVE1_H0_PROTOCOLS: [(&str, &str, &str); 11] = [
     ("UCF-ID-005", "PSDL-T009", "UCAN"),
     ("UCF-P2P-001", "PSDL-T010", "libp2p"),
     ("UCF-P2P-018", "PSDL-T011", "Nostr"),
+    // Onda 2 — fechamento IOT-TEL-002..005 (6 protocolos)
+    ("UCF-MSG-003", "PSDL-T013", "CoAP"),
+    ("UCF-OT-006", "PSDL-T014", "Matter"),
+    ("UCF-OT-007", "PSDL-T015", "Thread"),
+    ("UCF-OT-008", "PSDL-T016", "LoRaWAN"),
+    ("UCF-OT-001", "PSDL-T017", "OPC UA"),
+    ("UCF-OBS-001", "PSDL-T018", "OpenTelemetry Protocol (OTLP)"),
+    // Onda 2 — inauguração das demais famílias zeradas R2–R4 (8 protocolos)
+    ("UCF-OT-004", "PSDL-T019", "CAN"),
+    ("UCF-OT-005", "PSDL-T020", "J1939"),
+    ("UCF-API-008", "PSDL-T021", "gRPC"),
+    ("UCF-FIN-002", "PSDL-T022", "ISO 20022"),
+    ("UCF-HPC-002", "PSDL-T023", "RDMA"),
+    ("UCF-HPC-003", "PSDL-T024", "RoCEv2"),
+    ("UCF-STO-010", "PSDL-T025", "NVMe-oF"),
+    ("UCF-TEL-001", "PSDL-T026", "Diameter"),
 ];
 
 const EXPECTED_HANDSHAKE_V02_INVARIANTS: [&str; 9] = [
@@ -1079,16 +1097,33 @@ fn validates_canonical_ucf_protocol_catalog_and_core_contract_refs() {
     validate_catalog_semantics(&schema, &catalog)
         .unwrap_or_else(|err| panic!("catálogo canônico UCF falhou validação fail-closed: {err}"));
 
-    // Verifica primeira onda de homologação H0: exatamente 11/138 (~8%) em H0 (DISCOVERED)
-    // com PSDL-T001..T011 e 127/138 em NOT_ASSESSED com PENDING_PSD
+    // Verifica Ondas 1+2 de homologação H0: exatamente 25/138 (18.12%) em H0 (DISCOVERED)
+    // com PSDL-T001..T011 e PSDL-T013..T026, 113/138 em NOT_ASSESSED com PENDING_PSD,
+    // e 100% de correspondência de digest com as 26 PSDs positivas (25 catálogo + C2PA em TAX-CORR-16)
+    let fixtures = load_json(PSDL_FIXTURES_REL_PATH);
+    let positive_psds = fixtures["positive_psds"]
+        .as_array()
+        .expect("ARKHE-OS-PSDL-FIXTURES-v0.1.json deve declarar positive_psds");
+    assert_eq!(
+        positive_psds.len(),
+        26,
+        "fixtures PSDL devem conter exatamente 26 PSDs positivas (PSDL-T001..T026)"
+    );
+    let psds_by_id: BTreeMap<&str, &Value> = positive_psds
+        .iter()
+        .map(|p| (p["psd_id"].as_str().unwrap(), p))
+        .collect();
+
     let protocols = catalog["protocols"].as_array().unwrap();
     let mut h0_records: BTreeMap<&str, &Value> = BTreeMap::new();
+    let mut h0_families: BTreeSet<&str> = BTreeSet::new();
     let mut pending_count = 0usize;
     for rec in protocols {
         let pid = rec["protocol_id"].as_str().unwrap();
         match rec["conformance_state"].as_str().unwrap() {
             "DISCOVERED" => {
                 h0_records.insert(pid, rec);
+                h0_families.insert(rec["domain"].as_str().unwrap());
             }
             "NOT_ASSESSED" => {
                 assert_eq!(rec["psd_ref"]["status"].as_str(), Some("PENDING_PSD"));
@@ -1099,12 +1134,12 @@ fn validates_canonical_ucf_protocol_catalog_and_core_contract_refs() {
     }
     assert_eq!(
         h0_records.len(),
-        11,
-        "primeira onda H0 deve conter exatamente 11/138 (~8%) protocolos homologados em H0"
+        25,
+        "Ondas 1+2 H0 devem conter exatamente 25/138 (18.12%) protocolos homologados em H0"
     );
-    assert_eq!(pending_count, 127);
+    assert_eq!(pending_count, 113);
 
-    for (expected_pid, expected_psd_id, expected_name) in EXPECTED_WAVE1_H0_PROTOCOLS {
+    for (expected_pid, expected_psd_id, expected_name) in EXPECTED_H0_PROTOCOLS {
         let rec = h0_records
             .get(expected_pid)
             .unwrap_or_else(|| panic!("protocolo da onda H0 ausente: '{expected_pid}'"));
@@ -1114,6 +1149,62 @@ fn validates_canonical_ucf_protocol_catalog_and_core_contract_refs() {
         assert_eq!(
             rec["homologation_evidence"]["achieved_stage"].as_str(),
             Some("H0")
+        );
+
+        let fixture_psd = psds_by_id
+            .get(expected_psd_id)
+            .unwrap_or_else(|| panic!("fixture PSDL ausente para '{expected_psd_id}'"));
+        assert_eq!(
+            fixture_psd["protocol_id"].as_str(),
+            Some(expected_pid),
+            "protocol_id divergente entre catálogo e fixture '{expected_psd_id}'"
+        );
+        let expected_digest = fixture_psd["declaration_digest"].as_str().unwrap();
+        assert_eq!(
+            rec["psd_ref"]["declaration_digest"].as_str(),
+            Some(expected_digest),
+            "declaration_digest divergente entre catálogo e fixture '{expected_psd_id}' ({expected_pid})"
+        );
+        assert_eq!(
+            rec["homologation_evidence"]["artifact_digest"].as_str(),
+            Some(expected_digest),
+            "artifact_digest divergente entre catálogo e fixture '{expected_psd_id}' ({expected_pid})"
+        );
+    }
+
+    // Verifica paridade exata de digest da 26ª PSD positiva (C2PA / PSDL-T012 em TAX-CORR-16)
+    let c2pa_corr = catalog["taxonomic_corrections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["correction_id"].as_str() == Some("TAX-CORR-16"))
+        .expect("TAX-CORR-16 (C2PA) deve existir");
+    let c2pa_fixture = psds_by_id
+        .get("PSDL-T012")
+        .expect("fixture PSDL-T012 (C2PA) deve existir");
+    assert_eq!(
+        c2pa_corr["psd_ref"]["declaration_digest"].as_str(),
+        c2pa_fixture["declaration_digest"].as_str(),
+        "declaration_digest de TAX-CORR-16 (C2PA) deve corresponder exatamente a PSDL-T012"
+    );
+
+    // Verifica fechamento de 100% dos 5 casos IoT/Telemetria (IOT-TEL-001..005) em H0
+    for case in catalog["iot_telemetry_cases"].as_array().unwrap() {
+        let cid = case["case_id"].as_str().unwrap();
+        for pid_val in case["protocol_ids"].as_array().unwrap() {
+            let pid = pid_val.as_str().unwrap();
+            assert!(
+                h0_records.contains_key(pid),
+                "caso IoT/Telemetria '{cid}' exige protocolo '{pid}' promovido a H0"
+            );
+        }
+    }
+
+    // Verifica inauguração de H0 nas 11/11 famílias canônicas do catálogo (nenhuma família zerada)
+    for (family, _) in EXPECTED_FAMILY_COUNTS {
+        assert!(
+            h0_families.contains(family),
+            "família '{family}' permanece zerada em H0 após a Onda 2"
         );
     }
 

@@ -3,7 +3,7 @@
 Valida:
 - `docs/contracts/ARKHE-OS-PSDL-SCHEMA-v0.1.schema.json` (Draft 2020-12, fechado);
 - `docs/contracts/ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1.schema.json` (Draft 2020-12, fechado);
-- `docs/contracts/ARKHE-OS-PSDL-FIXTURES-v0.1.json` (12 PSDs positivas PSDL-T001..T012,
+- `docs/contracts/ARKHE-OS-PSDL-FIXTURES-v0.1.json` (26 PSDs positivas PSDL-T001..T026,
   4 negativas PSDL-N001..N004 e 1 ArbitrationRecord assinado com Ed25519);
 - recomputação determinística de `declaration_digest` e `record_digest` sob `AOS-JSON-C14N-1`
   excluindo estritamente os campos declarados em `digest_canonicalization.excluded_fields`;
@@ -30,6 +30,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 PSDL_SCHEMA_PATH = REPO_ROOT / "docs/contracts/ARKHE-OS-PSDL-SCHEMA-v0.1.schema.json"
 ARB_SCHEMA_PATH = REPO_ROOT / "docs/contracts/ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1.schema.json"
 FIXTURES_PATH = REPO_ROOT / "docs/contracts/ARKHE-OS-PSDL-FIXTURES-v0.1.json"
+CATALOG_PATH = REPO_ROOT / "docs/contracts/ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1.json"
 
 EXPECTED_DRAFT = "https://json-schema.org/draft/2020-12/schema"
 PREIMAGE_MAGIC = b"AOS-SIG-PREIMAGE-V1\x00"
@@ -46,6 +47,20 @@ EXPECTED_POSITIVE_PROTOCOLS = (
     ("PSDL-T010", "LIBP2P"),
     ("PSDL-T011", "NOSTR"),
     ("PSDL-T012", "C2PA"),
+    ("PSDL-T013", "CoAP"),
+    ("PSDL-T014", "Matter"),
+    ("PSDL-T015", "Thread"),
+    ("PSDL-T016", "LoRaWAN"),
+    ("PSDL-T017", "OPC UA"),
+    ("PSDL-T018", "OpenTelemetry Protocol (OTLP)"),
+    ("PSDL-T019", "CAN"),
+    ("PSDL-T020", "J1939"),
+    ("PSDL-T021", "gRPC"),
+    ("PSDL-T022", "ISO 20022"),
+    ("PSDL-T023", "RDMA"),
+    ("PSDL-T024", "RoCEv2"),
+    ("PSDL-T025", "NVMe-oF"),
+    ("PSDL-T026", "Diameter"),
 )
 EXPECTED_NEGATIVE_IDS = ("PSDL-N001", "PSDL-N002", "PSDL-N003", "PSDL-N004")
 
@@ -306,20 +321,22 @@ def test_schemas_are_valid_draft_2020_12_and_closed() -> None:
 
 
 def test_psdl_fixtures_positive_and_negative_and_digests() -> None:
-    """Valida PSDL-T001..T012, rejeição fail-closed de PSDL-N001..N004 e digests AOS-JSON-C14N-1."""
+    """Valida PSDL-T001..T026, rejeição fail-closed de PSDL-N001..N004, digests AOS-JSON-C14N-1 e paridade 100% com o Catálogo UCF."""
     psdl_schema = _load_json(PSDL_SCHEMA_PATH)
     psdl_validator = _build_validator(psdl_schema)
     excluded = psdl_schema["x-aos-contract"]["digest_contract"]["excluded_fields"]
     fixtures = _load_json(FIXTURES_PATH)
+    catalog = _load_json(CATALOG_PATH)
 
     assert fixtures["epistemic_locks"]["implementation"] == "IMPLEMENTATION_NOT_AUTHORIZED"
     assert fixtures["epistemic_locks"]["freeze"] == "FREEZE_NOT_AUTHORIZED"
 
     positives = fixtures["positive_psds"]
-    assert len(positives) == 12
+    assert len(positives) == 26
     observed_pairs = tuple((p["psd_id"], p["protocol_name"]) for p in positives)
     assert observed_pairs == EXPECTED_POSITIVE_PROTOCOLS
 
+    fixture_digests_by_psd_id: dict[str, tuple[str, str]] = {}
     for psd in positives:
         errors = list(psdl_validator.iter_errors(psd))
         assert not errors, f"{psd['psd_id']} inválido: {[e.message for e in errors]}"
@@ -327,6 +344,42 @@ def test_psdl_fixtures_positive_and_negative_and_digests() -> None:
         assert psd["declaration_digest"] == recomputed, (
             f"declaration_digest divergente em {psd['psd_id']}"
         )
+        fixture_digests_by_psd_id[psd["psd_id"]] = (psd["protocol_id"], recomputed)
+
+    # Paridade 100% de digest entre as 26 PSDs positivas e o Catálogo UCF (25 protocolos H0 + C2PA em TAX-CORR-16)
+    h0_protocols = [p for p in catalog["protocols"] if p["conformance_state"] == "DISCOVERED"]
+    assert len(h0_protocols) == 25, (
+        f"esperados 25 protocolos H0 (DISCOVERED) no catálogo UCF, obtidos {len(h0_protocols)}"
+    )
+    matched_psd_ids: set[str] = set()
+    for rec in h0_protocols:
+        psd_ref = rec["psd_ref"]
+        psd_id = psd_ref["psd_id"]
+        assert psd_id in fixture_digests_by_psd_id, f"psd_id ausente nas fixtures: {psd_id}"
+        exp_pid, exp_digest = fixture_digests_by_psd_id[psd_id]
+        assert rec["protocol_id"] == exp_pid
+        assert psd_ref["declaration_digest"] == exp_digest, (
+            f"declaration_digest divergente no catálogo para {psd_id} ({exp_pid})"
+        )
+        assert rec["homologation_evidence"]["achieved_stage"] == "H0"
+        assert rec["homologation_evidence"]["artifact_digest"] == exp_digest, (
+            f"artifact_digest divergente no catálogo para {psd_id} ({exp_pid})"
+        )
+        matched_psd_ids.add(psd_id)
+
+    c2pa_corr = next(
+        (c for c in catalog["taxonomic_corrections"] if c["correction_id"] == "TAX-CORR-16"),
+        None,
+    )
+    assert c2pa_corr is not None, "TAX-CORR-16 (C2PA) ausente no catálogo UCF"
+    c2pa_psd_id = c2pa_corr["psd_ref"]["psd_id"]
+    assert c2pa_psd_id == "PSDL-T012"
+    assert c2pa_corr["psd_ref"]["declaration_digest"] == fixture_digests_by_psd_id["PSDL-T012"][1]
+    matched_psd_ids.add(c2pa_psd_id)
+
+    assert matched_psd_ids == set(fixture_digests_by_psd_id.keys()), (
+        "todas as 26 PSDs positivas devem ter correspondência 100% no catálogo UCF"
+    )
 
     negatives = fixtures["negative_psds"]
     assert len(negatives) == 4

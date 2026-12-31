@@ -69,25 +69,10 @@
       "path": "docs/contracts/android17-qpr2-lock-and-device-gate-v0.1.json",
       "role": "Schema JSON Draft 2020-12 de lock de manifesto QPR2 e critérios agnósticos AND-DEV-CRIT-01..08."
     },
-    "selinux_policy_contract": {
-      "doc_id": "ARKHE-ANDROID17-SELINUX-POLICY-CONTRACT-v0.1",
-      "path": "docs/contracts/ARKHE-ANDROID17-SELINUX-POLICY-CONTRACT-v0.1.md",
-      "role": "Contrato normativo pré-implementação de políticas SELinux system_ext (AND-B07); proprietário exclusivo de SEL-I01..I10, SEL-T01..T12, SEL-N001..N012 e SEL-B01..B08."
-    },
-    "native_recovery_protection_contract": {
-      "doc_id": "ARKHE-ANDROID17-NATIVE-RECOVERY-PROTECTION-CONTRACT-v0.1",
-      "path": "docs/contracts/ARKHE-ANDROID17-NATIVE-RECOVERY-PROTECTION-CONTRACT-v0.1.md",
-      "role": "Contrato normativo pré-implementação de proteção da recuperação nativa Android (AND-B09 / AND-I07) e paridade read-only com AOS-RECOVERY-001; proprietário exclusivo de REC-I01..I10, REC-T01..T12, REC-N001..N012 e REC-B01..B08."
-    },
     "selinux_native_recovery": {
       "doc_id": "ARKHE-ANDROID17-SELINUX-AND-NATIVE-RECOVERY-CONTRACT-v0.1",
       "path": "docs/contracts/ARKHE-ANDROID17-SELINUX-AND-NATIVE-RECOVERY-CONTRACT-v0.1.md",
       "role": "Contrato pré-implementação de políticas SELinux system_ext (AND-B07) e proteção da recuperação nativa Android (AND-B09 / AND-I07); proprietário exclusivo de AND-SR-I01..I10, AND-SR-NT-001..012 (NOT_RUN) e AND-SR-B01..B06."
-    },
-    "p1_verifier_and_boot_attestation": {
-      "doc_id": "ARKHE-ANDROID17-P1-VERIFIER-AND-BOOT-ATTESTATION-CONTRACT-v0.1",
-      "path": "docs/contracts/ARKHE-ANDROID17-P1-VERIFIER-AND-BOOT-ATTESTATION-CONTRACT-v0.1.md",
-      "role": "Contrato pré-implementação do Verificador Independente P1 (AND-B10, handoff AACA) e Protocolo de Atestação / Limites de ro.boot.* (AND-B12, consumo read-only de AOS-BOOT-001.schema.json); proprietário de AND-VA-I01..I10, AND-VA-NT-001..012 e AND-VA-B01..B08."
     },
     "verification_privacy_attestation_quotas": {
       "doc_id": "ARKHE-ANDROID17-VERIFICATION-PRIVACY-ATTESTATION-QUOTAS-CONTRACT-v0.1",
@@ -103,6 +88,21 @@
       "doc_id": "ARKHE-GM45K-FACTORY-KERNEL-AND-BINDER-BASELINE-v0.1",
       "path": "docs/contracts/ARKHE-GM45K-FACTORY-KERNEL-AND-BINDER-BASELINE-v0.1.md",
       "role": "Baseline documental de fábrica, kernel/GKI/KMI e adaptação Binder para dispositivo de referência GM45K (sem selecionar alvo nos contratos genéricos da Fase 1); proprietário de GM-I01..I12, GM-TM-01..07 e GM-CLOSE-01..05."
+    },
+    "aos_bridge_mapping": {
+      "doc_id": "ANDROID17-AOS-BRIDGE-MAPPING-v0.1",
+      "path": "docs/contracts/android17-aos-bridge-mapping-v0.1.json",
+      "role": "Mapeamento normativo fechado (fail-closed) entre o ActionGate Android (P2), o Execution Runtime (P4), a máquina de 13 estados de recuperação Android-Arkhe e os schemas canônicos AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001 sem alterar os contratos de dHi93Ie89Sc."
+    },
+    "spt_txn_issuance_schema": {
+      "doc_id": "ARKHE-ANDROID17-SPT-TXN-ISSUANCE-v0.1",
+      "path": "docs/contracts/android17-spt-txn-issuance-v0.1.schema.json",
+      "role": "Schema JSON Draft 2020-12 fechado (additionalProperties: false) para envelopes de emissão de autoridade e capacidades SPT-Txn no Android 17, acompanhando authority_capability_issuance e consumindo enums canônicos de AOS-AUTH-001.schema.json em modo somente leitura."
+    },
+    "gm45k_readonly_inventory_schema": {
+      "doc_id": "GM45K-READONLY-INVENTORY-BUNDLE-SCHEMA",
+      "path": "docs/contracts/gm45k-readonly-inventory-bundle-v0.1.schema.json",
+      "role": "Schema JSON Draft 2020-12 fechado (additionalProperties: false) para o pacote de evidências de inventário estritamente somente leitura via ADB/Fastboot do dispositivo de referência GM45K, acompanhando gm45k_baseline e preservando DEVICE_TARGET_NOT_SELECTED nos contratos genéricos da Fase 1."
     }
   },
   "invariant_namespaces": [
@@ -157,26 +157,6 @@
       ]
     },
     {
-      "namespace_id": "SEL-I",
-      "owner_doc": "selinux_policy_contract",
-      "pattern": "^SEL-I(0[1-9]|10)$",
-      "count": 10,
-      "ids": [
-        "SEL-I01", "SEL-I02", "SEL-I03", "SEL-I04", "SEL-I05",
-        "SEL-I06", "SEL-I07", "SEL-I08", "SEL-I09", "SEL-I10"
-      ]
-    },
-    {
-      "namespace_id": "REC-I",
-      "owner_doc": "native_recovery_protection_contract",
-      "pattern": "^REC-I(0[1-9]|10)$",
-      "count": 10,
-      "ids": [
-        "REC-I01", "REC-I02", "REC-I03", "REC-I04", "REC-I05",
-        "REC-I06", "REC-I07", "REC-I08", "REC-I09", "REC-I10"
-      ]
-    },
-    {
       "namespace_id": "AND-SR-I",
       "owner_doc": "selinux_native_recovery",
       "pattern": "^AND-SR-I(0[1-9]|10)$",
@@ -184,16 +164,6 @@
       "ids": [
         "AND-SR-I01", "AND-SR-I02", "AND-SR-I03", "AND-SR-I04", "AND-SR-I05",
         "AND-SR-I06", "AND-SR-I07", "AND-SR-I08", "AND-SR-I09", "AND-SR-I10"
-      ]
-    },
-    {
-      "namespace_id": "AND-VA-I",
-      "owner_doc": "p1_verifier_and_boot_attestation",
-      "pattern": "^AND-VA-I(0[1-9]|10)$",
-      "count": 10,
-      "ids": [
-        "AND-VA-I01", "AND-VA-I02", "AND-VA-I03", "AND-VA-I04", "AND-VA-I05",
-        "AND-VA-I06", "AND-VA-I07", "AND-VA-I08", "AND-VA-I09", "AND-VA-I10"
       ]
     },
     {
@@ -250,26 +220,6 @@
         "AND-ID-T01", "AND-ID-T02", "AND-ID-T03", "AND-ID-T04", "AND-ID-T05", "AND-ID-T06",
         "AND-ID-T07", "AND-ID-T08", "AND-ID-T09", "AND-ID-T10", "AND-ID-T11", "AND-ID-T12",
         "AND-ID-T13", "AND-ID-T14", "AND-ID-T15", "AND-ID-T16", "AND-ID-T17", "AND-ID-T18"
-      ]
-    },
-    {
-      "namespace_id": "SEL-T",
-      "owner_doc": "selinux_policy_contract",
-      "pattern": "^SEL-T(0[1-9]|1[0-2])$",
-      "count": 12,
-      "ids": [
-        "SEL-T01", "SEL-T02", "SEL-T03", "SEL-T04", "SEL-T05", "SEL-T06",
-        "SEL-T07", "SEL-T08", "SEL-T09", "SEL-T10", "SEL-T11", "SEL-T12"
-      ]
-    },
-    {
-      "namespace_id": "REC-T",
-      "owner_doc": "native_recovery_protection_contract",
-      "pattern": "^REC-T(0[1-9]|1[0-2])$",
-      "count": 12,
-      "ids": [
-        "REC-T01", "REC-T02", "REC-T03", "REC-T04", "REC-T05", "REC-T06",
-        "REC-T07", "REC-T08", "REC-T09", "REC-T10", "REC-T11", "REC-T12"
       ]
     },
     {
@@ -372,30 +322,6 @@
       ]
     },
     {
-      "namespace_id": "SEL-N",
-      "owner_doc": "selinux_policy_contract",
-      "exclusive": true,
-      "status": "NOT_RUN",
-      "pattern": "^SEL-N0(0[1-9]|1[0-2])$",
-      "count": 12,
-      "ids": [
-        "SEL-N001", "SEL-N002", "SEL-N003", "SEL-N004", "SEL-N005", "SEL-N006",
-        "SEL-N007", "SEL-N008", "SEL-N009", "SEL-N010", "SEL-N011", "SEL-N012"
-      ]
-    },
-    {
-      "namespace_id": "REC-N",
-      "owner_doc": "native_recovery_protection_contract",
-      "exclusive": true,
-      "status": "NOT_RUN",
-      "pattern": "^REC-N0(0[1-9]|1[0-2])$",
-      "count": 12,
-      "ids": [
-        "REC-N001", "REC-N002", "REC-N003", "REC-N004", "REC-N005", "REC-N006",
-        "REC-N007", "REC-N008", "REC-N009", "REC-N010", "REC-N011", "REC-N012"
-      ]
-    },
-    {
       "namespace_id": "AND-SR-NT",
       "owner_doc": "selinux_native_recovery",
       "exclusive": true,
@@ -406,19 +332,6 @@
         "AND-SR-NT-001", "AND-SR-NT-002", "AND-SR-NT-003", "AND-SR-NT-004",
         "AND-SR-NT-005", "AND-SR-NT-006", "AND-SR-NT-007", "AND-SR-NT-008",
         "AND-SR-NT-009", "AND-SR-NT-010", "AND-SR-NT-011", "AND-SR-NT-012"
-      ]
-    },
-    {
-      "namespace_id": "AND-VA-NT",
-      "owner_doc": "p1_verifier_and_boot_attestation",
-      "exclusive": true,
-      "status": "NOT_RUN",
-      "pattern": "^AND-VA-NT-0(0[1-9]|1[0-2])$",
-      "count": 12,
-      "ids": [
-        "AND-VA-NT-001", "AND-VA-NT-002", "AND-VA-NT-003", "AND-VA-NT-004",
-        "AND-VA-NT-005", "AND-VA-NT-006", "AND-VA-NT-007", "AND-VA-NT-008",
-        "AND-VA-NT-009", "AND-VA-NT-010", "AND-VA-NT-011", "AND-VA-NT-012"
       ]
     },
     {
@@ -530,39 +443,12 @@
         ]
       },
       {
-        "namespace_id": "SEL-B",
-        "owner_doc": "selinux_policy_contract",
-        "count": 8,
-        "ids": [
-          "SEL-B01", "SEL-B02", "SEL-B03", "SEL-B04",
-          "SEL-B05", "SEL-B06", "SEL-B07", "SEL-B08"
-        ]
-      },
-      {
-        "namespace_id": "REC-B",
-        "owner_doc": "native_recovery_protection_contract",
-        "count": 8,
-        "ids": [
-          "REC-B01", "REC-B02", "REC-B03", "REC-B04",
-          "REC-B05", "REC-B06", "REC-B07", "REC-B08"
-        ]
-      },
-      {
         "namespace_id": "AND-SR-B",
         "owner_doc": "selinux_native_recovery",
         "count": 6,
         "ids": [
           "AND-SR-B01", "AND-SR-B02", "AND-SR-B03",
           "AND-SR-B04", "AND-SR-B05", "AND-SR-B06"
-        ]
-      },
-      {
-        "namespace_id": "AND-VA-B",
-        "owner_doc": "p1_verifier_and_boot_attestation",
-        "count": 8,
-        "ids": [
-          "AND-VA-B01", "AND-VA-B02", "AND-VA-B03", "AND-VA-B04",
-          "AND-VA-B05", "AND-VA-B06", "AND-VA-B07", "AND-VA-B08"
         ]
       },
       {
@@ -685,16 +571,9 @@
             "status": "CLOSED_NORMATIVE_DRAFT_ONLY",
             "canonical_architecture_equivalent": "AND-B07",
             "related_blockers": ["AND-TR-B02", "AND-TR-B06", "AND-ID-B06"]
-          },
-          {
-            "doc": "selinux_policy_contract",
-            "scoped_title": "Especificação pré-implementação de políticas SELinux system_ext, domínios P1–P10 e neverallow P10–P6 (SELINUX_POLICY_NOT_IMPLEMENTED)",
-            "status": "SPECIFIED_DRAFT_PRE_IMPLEMENTATION",
-            "canonical_architecture_equivalent": "AND-B07",
-            "related_blockers": ["AND-TR-B06", "A17-B06", "SEL-B01"]
           }
         ],
-        "related_blockers": ["AND-TR-B06", "A17-B06", "SEL-B01", "AND-SR-B01", "AND-SR-B02", "AND-SR-B03"]
+        "related_blockers": ["AND-TR-B06", "A17-B06", "AND-SR-B01", "AND-SR-B02", "AND-SR-B03"]
       },
       {
         "id": "AND-B08",
@@ -707,31 +586,15 @@
         "id": "AND-B09",
         "architecture_title": "Contrato de Proteção da Recuperação Nativa Android",
         "architecture_status": "OPEN_BLOCKER",
-        "scoped_reuses": [
-          {
-            "doc": "native_recovery_protection_contract",
-            "scoped_title": "Proteção da recuperação nativa Android (AND-I07), Kill Switch P2, update_engine, IBootControl, Virtual A/B, Safe Mode, Rescue Party e paridade read-only com AOS-RECOVERY-001",
-            "status": "SPECIFIED_DRAFT_PRE_IMPLEMENTATION",
-            "canonical_architecture_equivalent": "AND-B09",
-            "related_blockers": ["AND-TR-B07", "REC-B01"]
-          }
-        ],
-        "related_blockers": ["AND-TR-B07", "REC-B01", "AND-SR-B04", "AND-SR-B05", "AND-SR-B06"]
+        "scoped_reuses": [],
+        "related_blockers": ["AND-TR-B07", "AND-SR-B04", "AND-SR-B05", "AND-SR-B06"]
       },
       {
         "id": "AND-B10",
         "architecture_title": "Especificação do Verificador Independente (P1)",
         "architecture_status": "OPEN_BLOCKER",
-        "scoped_reuses": [
-          {
-            "doc": "p1_verifier_and_boot_attestation",
-            "scoped_title": "Especificação pré-implementação do Verificador Independente P1 e handoff AACA (SELF_EVALUATION != INDEPENDENT_VALIDATION)",
-            "status": "CLOSED_NORMATIVE_DRAFT_ONLY",
-            "canonical_architecture_equivalent": "AND-B10",
-            "related_blockers": ["AND-TR-B09", "AND-VA-B01", "AND-VA-B02"]
-          }
-        ],
-        "related_blockers": ["AND-TR-B09", "AND-VA-B01", "AND-VA-B02", "AND-VQ-B01", "AND-VQ-B05", "AND-VQ-B06"]
+        "scoped_reuses": [],
+        "related_blockers": ["AND-TR-B09", "AND-VQ-B01", "AND-VQ-B05", "AND-VQ-B06"]
       },
       {
         "id": "AND-B11",
@@ -744,16 +607,8 @@
         "id": "AND-B12",
         "architecture_title": "Protocolo de Atestação e Limites de ro.boot.*",
         "architecture_status": "OPEN_BLOCKER",
-        "scoped_reuses": [
-          {
-            "doc": "p1_verifier_and_boot_attestation",
-            "scoped_title": "Protocolo pré-implementação de atestação independente e limites observacionais de ro.boot.* com consumo read-only de AOS-BOOT-001.schema.json",
-            "status": "CLOSED_NORMATIVE_DRAFT_ONLY",
-            "canonical_architecture_equivalent": "AND-B12",
-            "related_blockers": ["AND-TR-B10", "A17-B08", "AND-VA-B04", "AND-VA-B05"]
-          }
-        ],
-        "related_blockers": ["AND-TR-B10", "A17-B08", "AND-VA-B04", "AND-VA-B05", "AND-VQ-B03", "AND-VQ-B05", "AND-VQ-B06"]
+        "scoped_reuses": [],
+        "related_blockers": ["AND-TR-B10", "A17-B08", "AND-VQ-B03", "AND-VQ-B05", "AND-VQ-B06"]
       },
       {
         "id": "AND-B13",

@@ -55,20 +55,20 @@ EXPECTED_FRONTMATTER_SCALARS: dict[str, str] = {
 
 EXPECTED_PHASE0_LOCKS: dict[str, str] = {
     "architecture": "SPECIFIED_DRAFT",
-    "implementation": "NOT_AUTHORIZED",
-    "fabrication": "NOT_AUTHORIZED",
-    "procurement": "NOT_AUTHORIZED",
-    "lab_energization": "NOT_AUTHORIZED",
-    "hse_clearance": "NOT_ESTABLISHED",
-    "metrology_calibration": "NOT_VERIFIED",
-    "supply_chain_qualification": "NOT_ESTABLISHED",
-    "hardware_homologation": "NOT_ESTABLISHED",
-    "field_deployment": "NOT_AUTHORIZED",
+    "internal_lab_capability": "NOT_ESTABLISHED",
+    "external_research_network": "NOT_ESTABLISHED",
+    "partnerships": "NOT_ESTABLISHED",
+    "facilities": "NOT_INVENTORIED",
+    "equipment": "NOT_INVENTORIED",
+    "partner_integration_contract": "SPECIFIED_DRAFT",
+    "calibration_evidence_contract": "SPECIFIED_DRAFT",
+    "digital_twin_handshake": "SPECIFIED_DRAFT",
     "schemas": "NOT_IMPLEMENTED",
+    "implementation": "NOT_AUTHORIZED",
     "physical_tests": "NOT_AUTHORIZED",
-    "partner_integration": "NOT_ESTABLISHED",
-    "digital_twin_handshake": "NOT_ESTABLISHED",
     "tests": "NOT_RUN",
+    "industrial_validation": "NOT_ESTABLISHED",
+    "homologation": "NOT_ESTABLISHED",
     "freeze": "NOT_AUTHORIZED",
 }
 
@@ -110,27 +110,26 @@ EXPECTED_IMMUTABLE_AOS_REFS: tuple[str, ...] = (
 )
 
 FORBIDDEN_PROMOTIONS: tuple[str, ...] = (
-    "IMPLEMENTATION=AUTHORIZED",
-    "FABRICATION=AUTHORIZED",
-    "PROCUREMENT=AUTHORIZED",
-    "LAB_ENERGIZATION=AUTHORIZED",
-    "HSE_CLEARANCE=ESTABLISHED",
-    "METROLOGY_CALIBRATION=VERIFIED",
-    "SUPPLY_CHAIN_QUALIFICATION=ESTABLISHED",
-    "HARDWARE_HOMOLOGATION=ESTABLISHED",
-    "FIELD_DEPLOYMENT=AUTHORIZED",
+    "ARCHITECTURE=FROZEN",
+    "INTERNAL_LAB_CAPABILITY=ESTABLISHED",
+    "EXTERNAL_RESEARCH_NETWORK=ESTABLISHED",
+    "PARTNERSHIPS=ESTABLISHED",
+    "FACILITIES=INVENTORIED",
+    "EQUIPMENT=INVENTORIED",
+    "PARTNER_INTEGRATION_CONTRACT=FROZEN",
+    "PARTNER_INTEGRATION_CONTRACT=AUTHORIZED",
+    "CALIBRATION_EVIDENCE_CONTRACT=FROZEN",
+    "CALIBRATION_EVIDENCE_CONTRACT=VERIFIED",
+    "DIGITAL_TWIN_HANDSHAKE=FROZEN",
+    "DIGITAL_TWIN_HANDSHAKE=AUTHORIZED",
     "SCHEMAS=IMPLEMENTED",
+    "IMPLEMENTATION=AUTHORIZED",
     "PHYSICAL_TESTS=AUTHORIZED",
-    "PARTNER_INTEGRATION=ESTABLISHED",
-    "DIGITAL_TWIN_HANDSHAKE=ESTABLISHED",
     "TESTS=PASSED",
+    "INDUSTRIAL_VALIDATION=ESTABLISHED",
+    "HOMOLOGATION=ESTABLISHED",
     "FREEZE=AUTHORIZED",
     "FREEZE_AUTHORIZED",
-    "ARCHITECTURE=FROZEN",
-    "PARTNER_INTEGRATION=AUTHORIZED",
-    "CALIBRATION_EVIDENCE=VERIFIED",
-    "DIGITAL_TWIN_HANDSHAKE=AUTHORIZED",
-    "INDUSTRIAL_VALIDATION=ESTABLISHED",
 )
 
 
@@ -467,6 +466,20 @@ def validate_hardware_rd_architecture_text(content: str) -> dict[str, Any]:
                 f"bloqueio {blocker_id} deve permanecer BLOCKED na Fase 0, obtido={status!r}"
             )
 
+    ssot_block = _extract_marked_block(body, "HW-SSOT-PRECEDENCE")
+    for required_modular_ref in (
+        "ARKHE-HARDWARE-PARTNER-INTEGRATION-CONTRACT-v0.1.schema.json",
+        "ARKHE-HARDWARE-CALIBRATION-EVIDENCE-CONTRACT-v0.1.schema.json",
+        "ARKHE-HARDWARE-DIGITAL-TWIN-HANDSHAKE-v0.1.schema.json",
+        "ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1.schema.json",
+        "ARKHE-HARDWARE-INGESTION-STATE-MACHINE-v0.1.schema.json",
+    ):
+        if required_modular_ref not in ssot_block:
+            raise HardwareRdContractError(
+                f"nota HW-SSOT-PRECEDENCE ausente de referência modular obrigatória: "
+                f"{required_modular_ref}"
+            )
+
     return frontmatter
 
 
@@ -565,9 +578,11 @@ def test_frontmatter_and_body_parity_fail_closed(tmp_path: Path) -> None:
             "| `HW-B10` | Portão de homologação final e congelamento normativo (`FREEZE`) não autorizado. | Fechar `HW-B01..HW-B09` e emitir relatório formal de homologação. | `CLOSED` |",
         ),
         ("IMPLEMENTATION=NOT_AUTHORIZED", "IMPLEMENTATION=AUTHORIZED"),
-        ("PARTNER_INTEGRATION=NOT_ESTABLISHED", "PARTNER_INTEGRATION=ESTABLISHED"),
+        ("PARTNER_INTEGRATION_CONTRACT=SPECIFIED_DRAFT", "PARTNER_INTEGRATION_CONTRACT=AUTHORIZED"),
+        ("CALIBRATION_EVIDENCE_CONTRACT=SPECIFIED_DRAFT", "CALIBRATION_EVIDENCE_CONTRACT=VERIFIED"),
         ("SCHEMAS=NOT_IMPLEMENTED", "SCHEMAS=IMPLEMENTED"),
-        ("DIGITAL_TWIN_HANDSHAKE=NOT_ESTABLISHED", "DIGITAL_TWIN_HANDSHAKE=ESTABLISHED"),
+        ("DIGITAL_TWIN_HANDSHAKE=SPECIFIED_DRAFT", "DIGITAL_TWIN_HANDSHAKE=AUTHORIZED"),
+        ("HOMOLOGATION=NOT_ESTABLISHED", "HOMOLOGATION=ESTABLISHED"),
     )
 
     for old, new in mutations:
@@ -613,6 +628,15 @@ def test_contracts_guard_workflow_discovers_hardware_rd_suite() -> None:
 
 SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1.schema.json")
 PROVENANCE_SCHEMA_REL_PATH = Path("docs/contracts/AOS-PROVENANCE-001.schema.json")
+PARTNER_INTEGRATION_SCHEMA_REL_PATH = Path(
+    "docs/contracts/ARKHE-HARDWARE-PARTNER-INTEGRATION-CONTRACT-v0.1.schema.json"
+)
+CALIBRATION_EVIDENCE_SCHEMA_REL_PATH = Path(
+    "docs/contracts/ARKHE-HARDWARE-CALIBRATION-EVIDENCE-CONTRACT-v0.1.schema.json"
+)
+DIGITAL_TWIN_HANDSHAKE_SCHEMA_REL_PATH = Path(
+    "docs/contracts/ARKHE-HARDWARE-DIGITAL-TWIN-HANDSHAKE-v0.1.schema.json"
+)
 
 EXPECTED_DRAFT = "https://json-schema.org/draft/2020-12/schema"
 EXPECTED_SCHEMA_ID = (
@@ -620,17 +644,39 @@ EXPECTED_SCHEMA_ID = (
     "ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1.schema.json"
 )
 EXPECTED_PROVENANCE_REF = "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
+EXPECTED_PARTNER_INTEGRATION_REF = (
+    "https://arkhe.computer/schemas/hardware-rd/v0.1/"
+    "ARKHE-HARDWARE-PARTNER-INTEGRATION-CONTRACT-v0.1.schema.json"
+)
+EXPECTED_CALIBRATION_EVIDENCE_REF = (
+    "https://arkhe.computer/schemas/hardware-rd/v0.1/"
+    "ARKHE-HARDWARE-CALIBRATION-EVIDENCE-CONTRACT-v0.1.schema.json"
+)
+EXPECTED_DIGITAL_TWIN_HANDSHAKE_REF = (
+    "https://arkhe.computer/schemas/hardware-rd/v0.1/"
+    "ARKHE-HARDWARE-DIGITAL-TWIN-HANDSHAKE-v0.1.schema.json"
+)
+EXPECTED_AUTONOMOUS_SUBCONTRACT_REFS: dict[str, str] = {
+    "partner_integration_contract": EXPECTED_PARTNER_INTEGRATION_REF,
+    "calibration_evidence_contract": EXPECTED_CALIBRATION_EVIDENCE_REF,
+    "digital_twin_handshake": EXPECTED_DIGITAL_TWIN_HANDSHAKE_REF,
+}
+FORBIDDEN_DUPLICATED_SUBCONTRACT_DEFS: tuple[str, ...] = (
+    "PartnerIntegrationTestCase",
+    "CalibrationEvidenceTestCase",
+    "DigitalTwinTestCase",
+    "PARTNER_INTEGRATION_CONTRACT",
+    "CALIBRATION_EVIDENCE_CONTRACT",
+    "DigitalTwinDigestChain",
+    "TripartiteDecisionSeparation",
+    "DIGITAL_TWIN_HANDSHAKE",
+)
 REQUIRED_EMBEDDED_DEFS: tuple[str, ...] = (
     "AuthorityBoundary",
     "LaboratoryHseSafetySpec",
     "MetrologyCalibrationSpec",
     "IndependentTestingSpec",
     "ProvenanceIpSpec",
-    "PARTNER_INTEGRATION_CONTRACT",
-    "CALIBRATION_EVIDENCE_CONTRACT",
-    "DIGITAL_TWIN_HANDSHAKE",
-    "DigitalTwinDigestChain",
-    "TripartiteDecisionSeparation",
 )
 
 
@@ -994,29 +1040,35 @@ def validate_cross_field_invariants(record: dict[str, Any]) -> list[str]:
                 )
 
     partner_contract = record.get("partner_integration_contract", {})
-    if (
-        isinstance(partner_contract, dict)
-        and partner_contract.get("partner_identity_ref") is not None
-        and partner_contract.get("partner_identity_ref")
-        == partner_contract.get("independent_reviewer_identity_ref")
-    ):
-        errors.append(
-            "partner_integration_contract: independent_reviewer_identity_ref deve diferir de "
-            "partner_identity_ref"
-        )
+    if isinstance(partner_contract, dict):
+        partner_profile = partner_contract.get("partner_profile", {})
+        indep = partner_contract.get("independence_boundary", {})
+        if (
+            isinstance(partner_profile, dict)
+            and isinstance(indep, dict)
+            and partner_profile.get("partner_entity_id") is not None
+            and partner_profile.get("partner_entity_id")
+            == indep.get("independent_verifier_entity_id")
+        ):
+            errors.append(
+                "partner_integration_contract: independent_verifier_entity_id deve diferir de "
+                "partner_entity_id"
+            )
 
     cal_contract = record.get("calibration_evidence_contract", {})
     if isinstance(cal_contract, dict):
-        cal_at = cal_contract.get("calibrated_at_utc")
-        valid_until = cal_contract.get("valid_until_utc")
-        if isinstance(cal_at, str) and isinstance(valid_until, str):
-            dt_cal = _parse_strict_rfc3339_utc(cal_at)
-            dt_until = _parse_strict_rfc3339_utc(valid_until)
-            if dt_cal is not None and dt_until is not None and dt_until <= dt_cal:
-                errors.append(
-                    "calibration_evidence_contract: valid_until_utc deve ser posterior a "
-                    "calibrated_at_utc"
-                )
+        trace = cal_contract.get("traceability_chain", {})
+        if isinstance(trace, dict):
+            cal_at = trace.get("calibrated_at_utc")
+            valid_until = trace.get("calibration_valid_until_utc")
+            if isinstance(cal_at, str) and isinstance(valid_until, str):
+                dt_cal = _parse_strict_rfc3339_utc(cal_at)
+                dt_until = _parse_strict_rfc3339_utc(valid_until)
+                if dt_cal is not None and dt_until is not None and dt_until <= dt_cal:
+                    errors.append(
+                        "calibration_evidence_contract: calibration_valid_until_utc deve ser "
+                        "posterior a calibrated_at_utc"
+                    )
 
     return errors
 
@@ -1024,7 +1076,7 @@ def validate_cross_field_invariants(record: dict[str, Any]) -> list[str]:
 def _load_schema_and_registry(
     schema_path: Path | None = None,
 ) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
-    """Carrega o contrato raiz e o registro offline contendo AOS-PROVENANCE-001."""
+    """Carrega o contrato raiz e o registro offline com AOS-PROVENANCE-001 e os 3 contratos autônomos."""
     target_schema = schema_path or (REPO_ROOT / SCHEMA_REL_PATH)
     provenance_path = REPO_ROOT / PROVENANCE_SCHEMA_REL_PATH
     if not target_schema.is_file():
@@ -1034,10 +1086,20 @@ def _load_schema_and_registry(
 
     schema = json.loads(target_schema.read_text(encoding="utf-8"))
     provenance_schema = json.loads(provenance_path.read_text(encoding="utf-8"))
-    registry = {
+    registry: dict[str, dict[str, Any]] = {
         schema["$id"]: schema,
         provenance_schema["$id"]: provenance_schema,
     }
+    for rel_path in (
+        PARTNER_INTEGRATION_SCHEMA_REL_PATH,
+        CALIBRATION_EVIDENCE_SCHEMA_REL_PATH,
+        DIGITAL_TWIN_HANDSHAKE_SCHEMA_REL_PATH,
+    ):
+        sub_path = REPO_ROOT / rel_path
+        if not sub_path.is_file():
+            raise FileNotFoundError(f"FAIL_CLOSED: contrato autônomo ausente em {sub_path}")
+        sub_schema = json.loads(sub_path.read_text(encoding="utf-8"))
+        registry[sub_schema["$id"]] = sub_schema
     return schema, registry
 
 
@@ -1540,61 +1602,53 @@ EXPECTED_AOS_HW_ID = "https://arkhe.computer/schemas/aos/v1/AOS-HW-001.schema.js
 EXPECTED_AOS_PROVENANCE_ID = "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
 
 EXPECTED_NORMATIVE_STATUS: dict[str, str] = {
-    "Estado": "ARCHITECTURE_DRAFT",
+    "ARCHITECTURE": "SPECIFIED_DRAFT",
     "INTERNAL_LAB_CAPABILITY": "NOT_ESTABLISHED",
     "EXTERNAL_RESEARCH_NETWORK": "NOT_ESTABLISHED",
     "PARTNERSHIPS": "NOT_ESTABLISHED",
     "FACILITIES": "NOT_INVENTORIED",
     "EQUIPMENT": "NOT_INVENTORIED",
+    "PARTNER_INTEGRATION_CONTRACT": "SPECIFIED_DRAFT",
+    "CALIBRATION_EVIDENCE_CONTRACT": "SPECIFIED_DRAFT",
+    "DIGITAL_TWIN_HANDSHAKE": "SPECIFIED_DRAFT",
     "SCHEMAS": "NOT_IMPLEMENTED",
     "IMPLEMENTATION": "NOT_AUTHORIZED",
     "PHYSICAL_TESTS": "NOT_AUTHORIZED",
     "TESTS": "NOT_RUN",
-    "HSE_CLEARANCE": "NOT_ESTABLISHED",
-    "CALIBRATION_EVIDENCE": "NOT_VERIFIED",
-    "PARTNER_INTEGRATION": "NOT_ESTABLISHED",
-    "DIGITAL_TWIN_HANDSHAKE": "NOT_ESTABLISHED",
     "INDUSTRIAL_VALIDATION": "NOT_ESTABLISHED",
+    "HOMOLOGATION": "NOT_ESTABLISHED",
     "FREEZE": "NOT_AUTHORIZED",
 }
 
 PREMATURE_PROMOTION_CASES: tuple[tuple[str, str], ...] = (
-    ("Estado", "FROZEN"),
+    ("ARCHITECTURE", "FROZEN"),
     ("INTERNAL_LAB_CAPABILITY", "ESTABLISHED"),
     ("EXTERNAL_RESEARCH_NETWORK", "ESTABLISHED"),
     ("PARTNERSHIPS", "ESTABLISHED"),
     ("FACILITIES", "INVENTORIED"),
     ("EQUIPMENT", "INVENTORIED"),
+    ("PARTNER_INTEGRATION_CONTRACT", "FROZEN"),
+    ("CALIBRATION_EVIDENCE_CONTRACT", "FROZEN"),
+    ("DIGITAL_TWIN_HANDSHAKE", "FROZEN"),
     ("SCHEMAS", "IMPLEMENTED"),
     ("IMPLEMENTATION", "AUTHORIZED"),
     ("PHYSICAL_TESTS", "AUTHORIZED"),
     ("TESTS", "PASSED"),
-    ("HSE_CLEARANCE", "ESTABLISHED"),
-    ("CALIBRATION_EVIDENCE", "VERIFIED"),
-    ("PARTNER_INTEGRATION", "ESTABLISHED"),
-    ("DIGITAL_TWIN_HANDSHAKE", "ESTABLISHED"),
     ("INDUSTRIAL_VALIDATION", "ESTABLISHED"),
+    ("HOMOLOGATION", "ESTABLISHED"),
     ("FREEZE", "AUTHORIZED"),
+)
+
+LEGACY_NON_CANONICAL_NORMATIVE_KEYS: tuple[str, ...] = (
+    "Estado",
+    "HSE_CLEARANCE",
+    "CALIBRATION_EVIDENCE",
+    "PARTNER_INTEGRATION",
 )
 
 EXPECTED_PI_TEST_IDS: tuple[str, ...] = tuple(f"PI-T{idx:03d}" for idx in range(1, 11))
 EXPECTED_CAL_TEST_IDS: tuple[str, ...] = tuple(f"CAL-T{idx:03d}" for idx in range(1, 11))
 EXPECTED_DT_TEST_IDS: tuple[str, ...] = tuple(f"DT-T{idx:03d}" for idx in range(1, 13))
-EXPECTED_CALIBRATION_CLASSIFICATIONS: tuple[str, ...] = (
-    "CALIBRATION_COMPLETE",
-    "CALIBRATION_PARTIAL",
-    "CALIBRATION_EXPIRED",
-    "CALIBRATION_OUT_OF_TOLERANCE",
-    "CALIBRATION_INVALID",
-)
-EXPECTED_DIGITAL_TWIN_CHAIN_STAGES: tuple[str, ...] = (
-    "MODEL_PACKAGE_DIGEST",
-    "PRE_TEST_PREDICTION_DIGEST",
-    "TEST_PROTOCOL_DIGEST",
-    "CALIBRATION_EVIDENCE_DIGEST",
-    "RAW_MEASUREMENT_DIGEST",
-    "EVIDENCE_LEDGER_EVENT",
-)
 
 EXPECTED_PLANS: tuple[str, ...] = tuple(f"P{idx}" for idx in range(1, 11))
 EXPECTED_MODULES: tuple[str, ...] = tuple(f"M{idx:02d}" for idx in range(1, 31))
@@ -1612,119 +1666,180 @@ def _load_root_schema(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
 
 
 def _valid_partner_integration_contract() -> dict[str, Any]:
-    """Retorna instância válida fechada de PARTNER_INTEGRATION_CONTRACT."""
+    """Retorna instância válida do contrato autônomo ARKHE-HARDWARE-PARTNER-INTEGRATION-CONTRACT-v0.1."""
     return {
-        "contract_id": "PARTNER_INTEGRATION_CONTRACT",
-        "contract_version": "0.1.0",
-        "partner_identity_ref": "partner-foundry-lab-01",
-        "independent_reviewer_identity_ref": "arkhe-independent-review-board-02",
-        "integration_scope": "TESTBENCH_PARTNER",
-        "unilateral_partner_self_validation_allowed": False,
-        "partner_can_grant_h4_eligibility": False,
-        "partner_can_approve_model_validation": False,
-        "partner_submission_implies_data_accepted": False,
-        "custody_boundary_enforced": True,
-        "conflict_of_interest_disclosed": True,
-        "revocation_mode_on_breach": "FAIL_CLOSED_IMMEDIATE_REVOKE",
-        "tests_execution_status": "NOT_RUN",
-        "planned_test_matrix": [
-            {
-                "test_id": test_id,
-                "title": f"Verificação planejada de fronteira de parceiro {test_id}",
-                "status": "NOT_RUN",
-            }
-            for test_id in EXPECTED_PI_TEST_IDS
-        ],
+        "schema_version": "arkhe.hardware_rd.partner_integration.v0.1",
+        "contract_id": "ARKHE-HARDWARE-PARTNER-INTEGRATION-CONTRACT-v0.1",
+        "integration_record_id": "hwrd-pi-2026-0001",
+        "epistemic_status": "SPECIFIED_DRAFT",
+        "phase0_locks": {
+            "PARTNER_INTEGRATION": "NOT_AUTHORIZED",
+            "PARTNERSHIPS": "NOT_ESTABLISHED",
+            "FABRICATION": "NOT_AUTHORIZED",
+            "FREEZE": "NOT_AUTHORIZED",
+            "authority_eligible": False,
+        },
+        "partner_profile": {
+            "partner_entity_id": "external-foundry-partner-01",
+            "partner_role": "FOUNDRY",
+            "contract_scope_digest": "sha256:" + "3" * 64,
+            "nda_and_escrow_verified": True,
+            "export_control_cleared": True,
+            "agreement_valid_from_utc": "2026-01-01T00:00:00Z",
+            "agreement_valid_until_utc": "2027-01-01T00:00:00Z",
+        },
+        "independence_boundary": {
+            "arkhe_sponsor_entity_id": "arkhe-hardware-lab-sponsor-01",
+            "independent_verifier_entity_id": "external-accredited-verifier-09",
+            "partner_participation_counts_as_independent_validation": False,
+            "partner_can_self_certify": False,
+            "aaca_role": "READ_ONLY_OBSERVER",
+            "aaca_can_approve_partner": False,
+        },
+        "ip_and_transfer_controls": {
+            "pre_transfer_ip_registered": True,
+            "ip_registration_digest": "sha256:" + "4" * 64,
+            "hbom_manifest_digest": "blake3:" + "5" * 64,
+            "sample_custody_seal_digest": "sha256:" + "6" * 64,
+            "raw_secrets_excluded": True,
+        },
+        "provenance": _valid_provenance_v01(),
+        "recorded_at_utc": "2026-12-30T10:30:00Z",
+        "immutable_contract_refs": {
+            "architecture_contract_id": EXPECTED_SCHEMA_ID,
+            "hw_contract_id": EXPECTED_AOS_HW_ID,
+            "provenance_contract_id": EXPECTED_PROVENANCE_REF,
+            "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+            "effect_contract_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+            "recovery_contract_id": (
+                "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+            ),
+        },
     }
 
 
-def _valid_calibration_evidence_contract(
-    *,
-    classification: str = "CALIBRATION_COMPLETE",
-    eligible_for_data_acceptance: bool = True,
-    h4_eligibility_permitted: bool = True,
-) -> dict[str, Any]:
-    """Retorna instância válida fechada de CALIBRATION_EVIDENCE_CONTRACT (ISO/IEC 17025 + VIM)."""
+def _valid_calibration_evidence_contract() -> dict[str, Any]:
+    """Retorna instância válida do contrato autônomo ARKHE-HARDWARE-CALIBRATION-EVIDENCE-CONTRACT-v0.1."""
     return {
-        "contract_id": "CALIBRATION_EVIDENCE_CONTRACT",
-        "contract_version": "0.1.0",
-        "normative_standards": [
-            "ISO/IEC 17025:2017",
-            "JCGM 200:2012 (VIM)",
-        ],
-        "calibration_classification": classification,
-        "eligible_for_data_acceptance": eligible_for_data_acceptance,
-        "h4_eligibility_permitted": h4_eligibility_permitted,
-        "certificate_id": "iso17025-cal-2026-0042",
-        "certificate_digest": "sha256:" + "a" * 64,
-        "accredited_lab_ref": "inmetro-rbc-accredited-lab-01",
-        "vim_measurand_definition": "Tensão DC diferencial em bancada de referência (V, SI)",
-        "si_traceability_chain_ref": "BIPM-SI -> INMETRO-NMI -> RBC-LAB-01 -> DMM-8508A",
-        "uncertainty_k_factor": 2.0,
-        "expanded_uncertainty_statement": "+/- 0.02 mV (k=2, p ~ 95%, GUM)",
-        "calibrated_at_utc": "2026-06-01T12:00:00Z",
-        "valid_until_utc": "2027-06-01T12:00:00Z",
-        "uncalibrated_data_promotion_allowed": False,
-        "tests_execution_status": "NOT_RUN",
-        "planned_test_matrix": [
-            {
-                "test_id": test_id,
-                "title": f"Verificação planejada ISO/IEC 17025 + VIM {test_id}",
-                "status": "NOT_RUN",
-            }
-            for test_id in EXPECTED_CAL_TEST_IDS
-        ],
+        "schema_version": "arkhe.hardware_rd.calibration_evidence.v0.1",
+        "contract_id": "ARKHE-HARDWARE-CALIBRATION-EVIDENCE-CONTRACT-v0.1",
+        "calibration_evidence_id": "hwrd-cal-2026-0001",
+        "epistemic_status": "SPECIFIED_DRAFT",
+        "phase0_locks": {
+            "CALIBRATION_EVIDENCE": "NOT_VERIFIED",
+            "METROLOGY_CALIBRATION": "NOT_VERIFIED",
+            "PHYSICAL_TESTS": "NOT_AUTHORIZED",
+            "FREEZE": "NOT_AUTHORIZED",
+            "authority_eligible": False,
+        },
+        "instrument_identity": {
+            "instrument_id": "inst-vna-0042",
+            "serial_number": "SN-VNA-2026-8841",
+            "asset_class": "VNA",
+            "firmware_digest": "sha256:" + "3" * 64,
+        },
+        "traceability_chain": {
+            "traceability_standard": "ISO_IEC_17025_ACCREDITED",
+            "nmi_reference_standard_id": "INMETRO-RF-STD-2026-07",
+            "calibration_lab_entity_id": "inmetro-accredited-lab-04",
+            "operator_entity_id": "arkhe-bench-operator-07",
+            "certificate_id": "CERT-ISO17025-2026-991",
+            "certificate_digest": "sha256:" + "4" * 64,
+            "calibrated_at_utc": "2026-06-01T12:00:00Z",
+            "calibration_valid_until_utc": "2027-06-01T12:00:00Z",
+            "expired_calibration_action": "FAIL_CLOSED_REJECT",
+            "self_calibration_for_qualification_allowed": False,
+        },
+        "uncertainty_budget": {
+            "gum_compliant": True,
+            "coverage_factor_k": 2.0,
+            "confidence_level_pct": 95.45,
+            "expanded_uncertainty_spec": "+/- 0.08 dB em S21 (10 MHz..40 GHz, k=2, GUM)",
+            "ambient_temperature_c": 23.0,
+            "relative_humidity_pct": 45.0,
+            "raw_measurement_digest": "blake3:" + "5" * 64,
+            "destructive_raw_edit_allowed": False,
+        },
+        "authority_boundary": {
+            "aaca_role": "READ_ONLY_OBSERVER",
+            "aaca_can_waive_calibration": False,
+            "uncalibrated_measurement_authority_eligible": False,
+        },
+        "provenance": _valid_provenance_v01(),
+        "recorded_at_utc": "2026-12-30T10:30:00Z",
+        "immutable_contract_refs": {
+            "architecture_contract_id": EXPECTED_SCHEMA_ID,
+            "hw_contract_id": EXPECTED_AOS_HW_ID,
+            "provenance_contract_id": EXPECTED_PROVENANCE_REF,
+            "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+            "effect_contract_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+            "recovery_contract_id": (
+                "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+            ),
+        },
     }
 
 
-def _valid_digital_twin_handshake(
-    *,
-    data_acceptance_status: str = "DATA_ACCEPTED",
-    h4_eligibility_status: str = "H4_PENDING_INDEPENDENT_REVIEW",
-    model_validation_status: str = "MODEL_NOT_EVALUATED",
-    experiment_contradicts_model: bool = False,
-    independent_review_completed: bool = False,
-) -> dict[str, Any]:
-    """Retorna instância válida fechada de DIGITAL_TWIN_HANDSHAKE (ASME V&V 40)."""
+def _valid_digital_twin_handshake() -> dict[str, Any]:
+    """Retorna instância válida do contrato autônomo ARKHE-HARDWARE-DIGITAL-TWIN-HANDSHAKE-v0.1."""
     return {
-        "contract_id": "DIGITAL_TWIN_HANDSHAKE",
-        "contract_version": "0.1.0",
-        "vv_standard": "ASME V&V 40",
-        "context_of_use": "Caracterização térmica e elétrica pré-ensaio em bancada controlada H03/H05",
-        "model_risk_tier": "HIGH",
-        "preregistered_before_physical_test": True,
-        "post_hoc_threshold_mutation_allowed": False,
-        "digest_chain": {
-            "chain_start_stage": "MODEL_PACKAGE_DIGEST",
-            "chain_end_stage": "EVIDENCE_LEDGER_EVENT",
-            "chain_stages": list(EXPECTED_DIGITAL_TWIN_CHAIN_STAGES),
-            "model_package_digest": "sha256:" + "1" * 64,
-            "pre_test_prediction_digest": "sha256:" + "2" * 64,
-            "test_protocol_digest": "sha256:" + "3" * 64,
-            "calibration_evidence_digest": "sha256:" + "4" * 64,
-            "raw_measurement_digest": "sha256:" + "5" * 64,
-            "evidence_ledger_event_digest": "sha256:" + "6" * 64,
-            "previous_ledger_event_digest": "sha256:" + "0" * 64,
+        "schema_version": "arkhe.hardware_rd.digital_twin_handshake.v0.1",
+        "contract_id": "ARKHE-HARDWARE-DIGITAL-TWIN-HANDSHAKE-v0.1",
+        "handshake_id": "hwrd-dt-2026-0001",
+        "epistemic_status": "SPECIFIED_DRAFT",
+        "phase0_locks": {
+            "DIGITAL_TWIN_HANDSHAKE": "NOT_AUTHORIZED",
+            "LAB_ENERGIZATION": "NOT_AUTHORIZED",
+            "PHYSICAL_TESTS": "NOT_AUTHORIZED",
+            "FREEZE": "NOT_AUTHORIZED",
+            "authority_eligible": False,
         },
-        "decision_separation": {
-            "data_acceptance_status": data_acceptance_status,
-            "h4_eligibility_status": h4_eligibility_status,
-            "model_validation_status": model_validation_status,
-            "experiment_contradicts_model": experiment_contradicts_model,
-            "independent_review_completed": independent_review_completed,
-            "tripartite_separation_enforced": True,
-            "auto_promote_data_accepted_to_h4": False,
-            "auto_promote_data_accepted_to_model_validated": False,
+        "twin_identity": {
+            "twin_model_id": "twin-h03-thermal-fem",
+            "twin_model_version": "v0.1.0-draft",
+            "twin_model_digest": "sha256:" + "3" * 64,
+            "target_hardware_domain": "H03",
+            "physical_asset_id": "bench-power-stage-01",
+            "calibration_evidence_ref": "hwrd-cal-2026-0001",
+            "calibration_evidence_digest": "blake3:" + "4" * 64,
         },
-        "tests_execution_status": "NOT_RUN",
-        "planned_test_matrix": [
-            {
-                "test_id": test_id,
-                "title": f"Verificação planejada ASME V&V 40 {test_id}",
-                "status": "NOT_RUN",
-            }
-            for test_id in EXPECTED_DT_TEST_IDS
-        ],
+        "epistemic_boundary": {
+            "simulation_promotes_to_physical_evidence": False,
+            "twin_can_actuate_physical_hardware": False,
+            "telemetry_grants_authority": False,
+            "agi_runtime_required_for_failsafe": False,
+            "physical_estop_override_allowed": False,
+        },
+        "sync_and_drift_guard": {
+            "handshake_state": "SPECIFIED_ONLY",
+            "lease_issued_at_utc": "2026-12-30T10:00:00Z",
+            "lease_expires_at_utc": "2026-12-30T11:00:00Z",
+            "max_drift_tolerance_sigma": 2.0,
+            "observed_drift_sigma": 0.4,
+            "on_drift_breach_action": "FAIL_CLOSED_HOLD",
+            "on_lease_expiry_action": "FAIL_CLOSED_HALT",
+            "on_calibration_expiry_action": "FAIL_CLOSED_HOLD",
+        },
+        "authority_boundary": {
+            "approving_authority": "ActionGate",
+            "aaca_role": "READ_ONLY_OBSERVER",
+            "aaca_can_authorize_handshake": False,
+            "operator_entity_id": "arkhe-twin-operator-01",
+            "independent_verifier_entity_id": "external-metrology-verifier-09",
+        },
+        "provenance": _valid_provenance_v01(),
+        "recorded_at_utc": "2026-12-30T10:30:00Z",
+        "immutable_contract_refs": {
+            "architecture_contract_id": EXPECTED_SCHEMA_ID,
+            "calibration_evidence_contract_id": EXPECTED_CALIBRATION_EVIDENCE_REF,
+            "hw_contract_id": EXPECTED_AOS_HW_ID,
+            "provenance_contract_id": EXPECTED_PROVENANCE_REF,
+            "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+            "effect_contract_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+            "recovery_contract_id": (
+                "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+            ),
+        },
     }
 
 
@@ -2067,24 +2182,24 @@ def test_fails_closed_when_schema_missing(tmp_path: Path) -> None:
 
 
 def test_consolidated_hw_i01_i20_and_tripartite_decision_separation() -> None:
-    """Teste consumidor obrigatório do delta normativo v0.1 consolidado.
+    """Teste consumidor obrigatório do SSOT consolidado (1 contrato = 1 schema).
 
     Verifica em modo fail-closed:
-    1. Presença exata de HW-I01..I20, HW-T01..T22 e das 16 travas normativas em NormativeStatus
-       (preservando IMPLEMENTATION=NOT_AUTHORIZED, PHYSICAL_TESTS=NOT_AUTHORIZED,
-       SCHEMAS=NOT_IMPLEMENTED, TESTS=NOT_RUN e FREEZE=NOT_AUTHORIZED).
-    2. Separação tripartite DATA_ACCEPTED != H4_ELIGIBILITY != MODEL_VALIDATION, rejeitando
-       promoção automática de DATA_ACCEPTED para H4 ou MODEL_VALIDATED e mantendo
-       H4 — EXPERIMENTALLY_TESTED quando experimento válido contradiz o modelo.
-    3. Proibição de autovalidação unilateral pelo parceiro, cadeia de digests do Digital Twin
-       Handshake (MODEL_PACKAGE_DIGEST -> ... -> EVIDENCE_LEDGER_EVENT), classificação ISO 17025
-       (CALIBRATION_COMPLETE..CALIBRATION_INVALID) e matriz planejada PI-T001..010,
-       CAL-T001..010, DT-T001..012 com TESTS=NOT_RUN.
+    1. Presença exata de HW-I01..I20, HW-T01..T22 e dos 16 nomes canônicos em NormativeStatus
+       (incluindo ARCHITECTURE=SPECIFIED_DRAFT, PARTNER_INTEGRATION_CONTRACT=SPECIFIED_DRAFT,
+       CALIBRATION_EVIDENCE_CONTRACT=SPECIFIED_DRAFT, DIGITAL_TWIN_HANDSHAKE=SPECIFIED_DRAFT,
+       HOMOLOGATION=NOT_ESTABLISHED e as demais 11 travas intactas), rejeitando chaves legadas.
+    2. Eliminação dos 8 $defs duplicados de Partner/Calibration/DigitalTwin e substituição por
+       referências diretas por $id aos 3 contratos autônomos (#739).
+    3. Rejeição fail-closed de violações em cada um dos 3 contratos autônomos compostos por $ref
+       (autovalidação/AACA em Partner, calibração expirada/autocalibração em Calibration,
+       promoção de simulação/atuação física em Digital Twin) e matrizes planejadas PI/CAL/DT.
     """
     schema, registry = _load_schema_and_registry()
     defs = schema["$defs"]
+    meta = schema["x-arkhe-contract"]
 
-    # 1. Presença exata de HW-I01..I20, HW-T01..T22 e 16 travas normativas em NormativeStatus
+    # 1. Presença exata de HW-I01..I20, HW-T01..T22 e 16 nomes canônicos em NormativeStatus
     _require(
         tuple(defs["InvariantId"]["enum"]) == EXPECTED_INVARIANTS
         and len(EXPECTED_INVARIANTS) == 20,
@@ -2098,19 +2213,31 @@ def test_consolidated_hw_i01_i20_and_tripartite_decision_separation() -> None:
     normative_status_def = defs["NormativeStatus"]
     _require(
         len(normative_status_def["required"]) == 16
-        and set(normative_status_def["required"]) == set(EXPECTED_NORMATIVE_STATUS.keys()),
-        "NormativeStatus deve exigir exatamente as 16 travas normativas",
+        and set(normative_status_def["required"]) == set(EXPECTED_NORMATIVE_STATUS.keys())
+        and set(normative_status_def["properties"].keys()) == set(EXPECTED_NORMATIVE_STATUS.keys()),
+        "NormativeStatus deve exigir exatamente os 16 nomes canônicos de travas normativas",
     )
+    for legacy_key in LEGACY_NON_CANONICAL_NORMATIVE_KEYS:
+        _require(
+            legacy_key not in normative_status_def["properties"]
+            and legacy_key not in normative_status_def["required"],
+            f"Chave legada não-canônica {legacy_key!r} não pode permanecer em NormativeStatus",
+        )
     for lock_key, expected_const in EXPECTED_NORMATIVE_STATUS.items():
         _require(
             normative_status_def["properties"][lock_key]["const"] == expected_const,
             f"Trava {lock_key} em NormativeStatus deve estar travada em {expected_const!r}",
         )
     for critical_key, critical_val in (
+        ("ARCHITECTURE", "SPECIFIED_DRAFT"),
+        ("PARTNER_INTEGRATION_CONTRACT", "SPECIFIED_DRAFT"),
+        ("CALIBRATION_EVIDENCE_CONTRACT", "SPECIFIED_DRAFT"),
+        ("DIGITAL_TWIN_HANDSHAKE", "SPECIFIED_DRAFT"),
         ("IMPLEMENTATION", "NOT_AUTHORIZED"),
         ("PHYSICAL_TESTS", "NOT_AUTHORIZED"),
         ("SCHEMAS", "NOT_IMPLEMENTED"),
         ("TESTS", "NOT_RUN"),
+        ("HOMOLOGATION", "NOT_ESTABLISHED"),
         ("FREEZE", "NOT_AUTHORIZED"),
     ):
         _require(
@@ -2118,276 +2245,190 @@ def test_consolidated_hw_i01_i20_and_tripartite_decision_separation() -> None:
             f"Trava crítica {critical_key} deve permanecer {critical_val!r}",
         )
 
-    # Garante que os 3 subcontratos normativos existem fechados (additionalProperties: false)
-    for subcontract_def in (
-        "PARTNER_INTEGRATION_CONTRACT",
-        "CALIBRATION_EVIDENCE_CONTRACT",
-        "DIGITAL_TWIN_HANDSHAKE",
-    ):
+    # Tentativa de injetar chave legada em normative_status falha fechado
+    for legacy_key in LEGACY_NON_CANONICAL_NORMATIVE_KEYS:
+        legacy_payload = copy.deepcopy(_phase0_reference_payload())
+        legacy_payload["normative_status"][legacy_key] = "NOT_ESTABLISHED"
         _require(
-            subcontract_def in defs and defs[subcontract_def].get("additionalProperties") is False,
-            f"Subcontrato fechado obrigatório ausente ou aberto: {subcontract_def}",
+            bool(_validate_errors(schema, legacy_payload, registry)),
+            f"FAIL_CLOSED: chave legada {legacy_key!r} em normative_status deveria ser rejeitada",
         )
 
-    # Paridade com o Markdown em disco (HW-I01..I20, HW-T01..T22 e 16 travas)
-    frontmatter = validate_hardware_rd_architecture_contract(REPO_ROOT)
-    _require(tuple(frontmatter["invariants"]) == EXPECTED_INVARIANTS, "MD invariants != HW-I01..I20")
-    _require(tuple(frontmatter["threats"]) == EXPECTED_THREATS, "MD threats != HW-T01..T22")
-    _require(len(frontmatter["phase0_locks"]) == 16, "MD phase0_locks deve conter 16 travas")
-
-    # 2. Separação tripartite DATA_ACCEPTED != H4_ELIGIBILITY != MODEL_VALIDATION
-    # Caso positivo crítico: experimento válido e revisado contradiz o modelo ->
-    # mantém H4 — EXPERIMENTALLY_TESTED com MODEL_CONTRADICTED.
-    contradicted_model_payload = _phase0_reference_payload()
-    contradicted_model_payload["digital_twin_handshake"] = _valid_digital_twin_handshake(
-        data_acceptance_status="DATA_ACCEPTED",
-        h4_eligibility_status="H4 — EXPERIMENTALLY_TESTED",
-        model_validation_status="MODEL_CONTRADICTED",
-        experiment_contradicts_model=True,
-        independent_review_completed=True,
+    # Garante nota de precedência SSOT apontando para contratos modulares ativos em disco
+    ssot_precedence = schema["x-arkhe-contract"].get("ssot_precedence")
+    _require(isinstance(ssot_precedence, dict), "x-arkhe-contract.ssot_precedence ausente")
+    _require(
+        ssot_precedence.get("policy") == "MODULAR_CONTRACTS_PRECEDE_EMBEDDED_DEFS",
+        "ssot_precedence.policy deve ser MODULAR_CONTRACTS_PRECEDE_EMBEDDED_DEFS",
     )
     _require(
-        _validate_errors(schema, contradicted_model_payload, registry) == [],
-        "Experimento válido que contradiz o modelo deve preservar H4 — EXPERIMENTALLY_TESTED",
+        ssot_precedence.get("removal_in_this_stage") is True,
+        "ssot_precedence.removal_in_this_stage deve ser True após consolidação SSOT",
     )
-
-    # Casos negativos da separação tripartite
-    tripartite_negative_cases: list[tuple[str, Callable[[dict[str, Any]], None]]] = [
-        (
-            "auto_promote_data_accepted_to_h4=True",
-            lambda doc: doc["digital_twin_handshake"]["decision_separation"].__setitem__(
-                "auto_promote_data_accepted_to_h4", True
-            ),
-        ),
-        (
-            "auto_promote_data_accepted_to_model_validated=True",
-            lambda doc: doc["digital_twin_handshake"]["decision_separation"].__setitem__(
-                "auto_promote_data_accepted_to_model_validated", True
-            ),
-        ),
-        (
-            "tripartite_separation_enforced=False",
-            lambda doc: doc["digital_twin_handshake"]["decision_separation"].__setitem__(
-                "tripartite_separation_enforced", False
-            ),
-        ),
-        (
-            "DATA_ACCEPTED promovido para H4 sem revisao independente",
-            lambda doc: doc["digital_twin_handshake"]["decision_separation"].update(
-                {
-                    "data_acceptance_status": "DATA_ACCEPTED",
-                    "independent_review_completed": False,
-                    "h4_eligibility_status": "H4 — EXPERIMENTALLY_TESTED",
-                }
-            ),
-        ),
-        (
-            "DATA_ACCEPTED promovido para MODEL_VALIDATED sem revisao independente",
-            lambda doc: doc["digital_twin_handshake"]["decision_separation"].update(
-                {
-                    "data_acceptance_status": "DATA_ACCEPTED",
-                    "independent_review_completed": False,
-                    "model_validation_status": "MODEL_VALIDATED",
-                }
-            ),
-        ),
-        (
-            "experimento contradiz modelo mas reivindica MODEL_VALIDATED",
-            lambda doc: doc["digital_twin_handshake"]["decision_separation"].update(
-                {
-                    "data_acceptance_status": "DATA_ACCEPTED",
-                    "independent_review_completed": True,
-                    "experiment_contradicts_model": True,
-                    "h4_eligibility_status": "H4 — EXPERIMENTALLY_TESTED",
-                    "model_validation_status": "MODEL_VALIDATED",
-                }
-            ),
-        ),
-        (
-            "DATA_REJECTED tentando reivindicar H4 — EXPERIMENTALLY_TESTED",
-            lambda doc: doc["digital_twin_handshake"]["decision_separation"].update(
-                {
-                    "data_acceptance_status": "DATA_REJECTED",
-                    "independent_review_completed": True,
-                    "h4_eligibility_status": "H4 — EXPERIMENTALLY_TESTED",
-                }
-            ),
-        ),
-        (
-            "DATA_INDETERMINATE tentando reivindicar MODEL_VALIDATED",
-            lambda doc: doc["digital_twin_handshake"]["decision_separation"].update(
-                {
-                    "data_acceptance_status": "DATA_INDETERMINATE",
-                    "independent_review_completed": True,
-                    "model_validation_status": "MODEL_VALIDATED",
-                }
-            ),
-        ),
-    ]
-    for label, mutator in tripartite_negative_cases:
-        candidate = copy.deepcopy(_phase0_reference_payload())
-        mutator(candidate)
+    _require(
+        isinstance(ssot_precedence.get("note"), str) and "SSOT" in ssot_precedence["note"],
+        "ssot_precedence.note deve declarar explicitamente a precedência SSOT",
+    )
+    modular_contracts = ssot_precedence.get("modular_contracts")
+    _require(
+        isinstance(modular_contracts, dict) and len(modular_contracts) >= 7,
+        "ssot_precedence.modular_contracts deve mapear os contratos modulares dedicados",
+    )
+    for modular_key, rel_path in modular_contracts.items():
         _require(
-            bool(_validate_errors(schema, candidate, registry)),
-            f"FAIL_CLOSED: separação tripartite deveria rejeitar ({label})",
+            (REPO_ROOT / rel_path).is_file(),
+            f"Contrato modular referenciado em ssot_precedence[{modular_key!r}] ausente: {rel_path}",
         )
 
-    # 3a. Proibição de autovalidação unilateral pelo parceiro
-    partner_negative_cases: list[tuple[str, Callable[[dict[str, Any]], None]]] = [
+    # 2. SSOT 1 contrato = 1 schema: nenhum $defs duplicado e $ref direto por $id aos 3 autônomos
+    for forbidden_def in FORBIDDEN_DUPLICATED_SUBCONTRACT_DEFS:
+        _require(
+            forbidden_def not in defs,
+            f"FAIL_CLOSED: $defs/{forbidden_def} duplicado deve ser removido (SSOT por $id)",
+        )
+    _require(
+        set(meta["embedded_defs"])
+        == {
+            "LaboratoryHseSafetySpec",
+            "MetrologyCalibrationSpec",
+            "IndependentTestingSpec",
+            "ProvenanceIpSpec",
+        },
+        "x-arkhe-contract.embedded_defs deve conter apenas os 4 $defs operacionais embutidos",
+    )
+    _require(
+        meta["autonomous_contracts"] == list(EXPECTED_AUTONOMOUS_SUBCONTRACT_REFS.values()),
+        "x-arkhe-contract.autonomous_contracts deve listar os 3 $ids dos contratos autônomos",
+    )
+    for prop_name, expected_id in EXPECTED_AUTONOMOUS_SUBCONTRACT_REFS.items():
+        _require(
+            schema["properties"][prop_name].get("$ref") == expected_id,
+            f"properties.{prop_name}.$ref deve apontar para {expected_id}",
+        )
+        _require(
+            meta["immutable_contract_refs"].get(prop_name) == expected_id,
+            f"x-arkhe-contract.immutable_contract_refs.{prop_name} deve apontar para {expected_id}",
+        )
+        _require(
+            expected_id in registry,
+            f"Contrato autônomo {expected_id} ausente no registro offline",
+        )
+
+    # Paridade 1:1 entre Markdown em disco e schema (HW-I01..I20, HW-T01..T22 e 16 travas canônicas)
+    frontmatter = validate_hardware_rd_architecture_contract(REPO_ROOT)
+    _require(
+        tuple(frontmatter["invariants"]) == EXPECTED_INVARIANTS, "MD invariants != HW-I01..I20"
+    )
+    _require(tuple(frontmatter["threats"]) == EXPECTED_THREATS, "MD threats != HW-T01..T22")
+    _require(len(frontmatter["phase0_locks"]) == 16, "MD phase0_locks deve conter 16 travas")
+    md_locks_upper = {k.upper(): v for k, v in frontmatter["phase0_locks"].items()}
+    _require(
+        md_locks_upper == EXPECTED_NORMATIVE_STATUS,
+        "Paridade 1:1 violada entre frontmatter phase0_locks (MD) e $defs.NormativeStatus (schema)",
+    )
+
+    # 3. Casos negativos fail-closed sobre os 3 contratos autônomos resolvidos via $ref por $id
+    autonomous_negative_cases: list[tuple[str, Callable[[dict[str, Any]], None]]] = [
         (
-            "unilateral_partner_self_validation_allowed=True",
-            lambda doc: doc["partner_integration_contract"].__setitem__(
-                "unilateral_partner_self_validation_allowed", True
+            "partner_can_self_certify=True",
+            lambda doc: doc["partner_integration_contract"]["independence_boundary"].__setitem__(
+                "partner_can_self_certify", True
             ),
         ),
         (
-            "partner_can_grant_h4_eligibility=True",
-            lambda doc: doc["partner_integration_contract"].__setitem__(
-                "partner_can_grant_h4_eligibility", True
+            "partner_participation_counts_as_independent_validation=True",
+            lambda doc: doc["partner_integration_contract"]["independence_boundary"].__setitem__(
+                "partner_participation_counts_as_independent_validation", True
             ),
         ),
         (
-            "partner_can_approve_model_validation=True",
-            lambda doc: doc["partner_integration_contract"].__setitem__(
-                "partner_can_approve_model_validation", True
-            ),
-        ),
-        (
-            "partner_submission_implies_data_accepted=True",
-            lambda doc: doc["partner_integration_contract"].__setitem__(
-                "partner_submission_implies_data_accepted", True
-            ),
-        ),
-        (
-            "partner_integration_contract.tests_execution_status=PASSED",
-            lambda doc: doc["partner_integration_contract"].__setitem__(
-                "tests_execution_status", "PASSED"
+            "aaca_can_approve_partner=True",
+            lambda doc: doc["partner_integration_contract"]["independence_boundary"].__setitem__(
+                "aaca_can_approve_partner", True
             ),
         ),
         (
             "partner_integration_contract propriedade extra proibida",
             lambda doc: doc["partner_integration_contract"].__setitem__("bypass", True),
         ),
+        (
+            "calibration expired_calibration_action=WARN_ONLY",
+            lambda doc: doc["calibration_evidence_contract"]["traceability_chain"].__setitem__(
+                "expired_calibration_action", "WARN_ONLY"
+            ),
+        ),
+        (
+            "calibration self_calibration_for_qualification_allowed=True",
+            lambda doc: doc["calibration_evidence_contract"]["traceability_chain"].__setitem__(
+                "self_calibration_for_qualification_allowed", True
+            ),
+        ),
+        (
+            "calibration aaca_can_waive_calibration=True",
+            lambda doc: doc["calibration_evidence_contract"]["authority_boundary"].__setitem__(
+                "aaca_can_waive_calibration", True
+            ),
+        ),
+        (
+            "digital_twin simulation_promotes_to_physical_evidence=True",
+            lambda doc: doc["digital_twin_handshake"]["epistemic_boundary"].__setitem__(
+                "simulation_promotes_to_physical_evidence", True
+            ),
+        ),
+        (
+            "digital_twin twin_can_actuate_physical_hardware=True",
+            lambda doc: doc["digital_twin_handshake"]["epistemic_boundary"].__setitem__(
+                "twin_can_actuate_physical_hardware", True
+            ),
+        ),
+        (
+            "digital_twin aaca_can_authorize_handshake=True",
+            lambda doc: doc["digital_twin_handshake"]["authority_boundary"].__setitem__(
+                "aaca_can_authorize_handshake", True
+            ),
+        ),
     ]
-    for label, mutator in partner_negative_cases:
+    for label, mutator in autonomous_negative_cases:
         candidate = copy.deepcopy(_phase0_reference_payload())
         mutator(candidate)
         _require(
             bool(_validate_errors(schema, candidate, registry)),
-            f"FAIL_CLOSED: PARTNER_INTEGRATION_CONTRACT deveria rejeitar ({label})",
+            f"FAIL_CLOSED: contrato autônomo composto por $id deveria rejeitar ({label})",
         )
 
-    same_partner_reviewer = copy.deepcopy(_phase0_reference_payload())
-    same_partner_reviewer["partner_integration_contract"]["independent_reviewer_identity_ref"] = (
-        same_partner_reviewer["partner_integration_contract"]["partner_identity_ref"]
-    )
-    _require(
-        bool(validate_cross_field_invariants(same_partner_reviewer)),
-        "FAIL_CLOSED: parceiro não pode ser o próprio revisor independente",
-    )
-
-    # 3b. Classificação ISO/IEC 17025:2017 + VIM (CALIBRATION_COMPLETE..CALIBRATION_INVALID)
-    cal_enum = tuple(
-        defs["CALIBRATION_EVIDENCE_CONTRACT"]["properties"]["calibration_classification"]["enum"]
-    )
-    _require(
-        cal_enum == EXPECTED_CALIBRATION_CLASSIFICATIONS,
-        "Classificação ISO 17025 deve conter exatamente CALIBRATION_COMPLETE..CALIBRATION_INVALID",
-    )
-    for non_complete in EXPECTED_CALIBRATION_CLASSIFICATIONS[1:]:
-        # Estado não-completo com flags false é estruturalmente registrável como evidência rejeitada
-        rejected_record = copy.deepcopy(_phase0_reference_payload())
-        rejected_record["calibration_evidence_contract"] = _valid_calibration_evidence_contract(
-            classification=non_complete,
-            eligible_for_data_acceptance=False,
-            h4_eligibility_permitted=False,
-        )
-        _require(
-            _validate_errors(schema, rejected_record, registry) == [],
-            f"Registro fail-closed de {non_complete} com flags false deveria ser aceito",
-        )
-
-        # Qualquer tentativa de aceitar dados ou permitir H4 fora de CALIBRATION_COMPLETE falha fechado
-        for flag in ("eligible_for_data_acceptance", "h4_eligibility_permitted"):
-            bad_cal = copy.deepcopy(rejected_record)
-            bad_cal["calibration_evidence_contract"][flag] = True
-            _require(
-                bool(_validate_errors(schema, bad_cal, registry)),
-                f"FAIL_CLOSED: {non_complete} com {flag}=True deveria ser rejeitado",
-            )
-
-    # 3c. Cadeia de digests do Digital Twin Handshake (MODEL_PACKAGE_DIGEST -> ... -> EVIDENCE_LEDGER_EVENT)
-    dt_chain_negative_cases: list[tuple[str, Callable[[dict[str, Any]], None]]] = [
-        (
-            "chain_start_stage adulterado",
-            lambda doc: doc["digital_twin_handshake"]["digest_chain"].__setitem__(
-                "chain_start_stage", "RAW_MEASUREMENT_DIGEST"
-            ),
-        ),
-        (
-            "chain_end_stage adulterado",
-            lambda doc: doc["digital_twin_handshake"]["digest_chain"].__setitem__(
-                "chain_end_stage", "MODEL_PACKAGE_DIGEST"
-            ),
-        ),
-        (
-            "estagio ausente na cadeia de digests",
-            lambda doc: doc["digital_twin_handshake"]["digest_chain"].__setitem__(
-                "chain_stages", list(EXPECTED_DIGITAL_TWIN_CHAIN_STAGES[:-1])
-            ),
-        ),
-        (
-            "digest malformado em model_package_digest",
-            lambda doc: doc["digital_twin_handshake"]["digest_chain"].__setitem__(
-                "model_package_digest", "md5:1234"
-            ),
-        ),
-        (
-            "post_hoc_threshold_mutation_allowed=True",
-            lambda doc: doc["digital_twin_handshake"].__setitem__(
-                "post_hoc_threshold_mutation_allowed", True
-            ),
-        ),
-        (
-            "preregistered_before_physical_test=False",
-            lambda doc: doc["digital_twin_handshake"].__setitem__(
-                "preregistered_before_physical_test", False
-            ),
-        ),
+    # Invariante cross-field: parceiro não pode ser o próprio verificador independente
+    same_partner_verifier = copy.deepcopy(_phase0_reference_payload())
+    same_partner_verifier["partner_integration_contract"]["independence_boundary"][
+        "independent_verifier_entity_id"
+    ] = same_partner_verifier["partner_integration_contract"]["partner_profile"][
+        "partner_entity_id"
     ]
-    for label, mutator in dt_chain_negative_cases:
-        candidate = copy.deepcopy(_phase0_reference_payload())
-        mutator(candidate)
-        _require(
-            bool(_validate_errors(schema, candidate, registry)),
-            f"FAIL_CLOSED: cadeia de digests do Digital Twin Handshake deveria rejeitar ({label})",
-        )
-
-    # 3d. Matrizes planejadas PI-T001..010, CAL-T001..010, DT-T001..012 com TESTS=NOT_RUN
-    matrix_checks: tuple[tuple[str, tuple[str, ...]], ...] = (
-        ("partner_integration_contract", EXPECTED_PI_TEST_IDS),
-        ("calibration_evidence_contract", EXPECTED_CAL_TEST_IDS),
-        ("digital_twin_handshake", EXPECTED_DT_TEST_IDS),
+    _require(
+        bool(validate_cross_field_invariants(same_partner_verifier)),
+        "FAIL_CLOSED: parceiro não pode ser o próprio verificador independente",
     )
-    for field_name, expected_ids in matrix_checks:
-        base = _phase0_reference_payload()
-        actual_ids = tuple(item["test_id"] for item in base[field_name]["planned_test_matrix"])
-        _require(actual_ids == expected_ids, f"Matriz {field_name} divergente de {expected_ids}")
 
-        # Omissão de caso planejado falha fechado
-        missing_case = copy.deepcopy(base)
-        missing_case[field_name]["planned_test_matrix"] = missing_case[field_name][
-            "planned_test_matrix"
-        ][:-1]
-        _require(
-            bool(_validate_errors(schema, missing_case, registry)),
-            f"FAIL_CLOSED: omissão em {field_name}.planned_test_matrix deveria ser rejeitada",
-        )
+    # Invariante cross-field: janela de calibração invertida falha fechado
+    inverted_cal = copy.deepcopy(_phase0_reference_payload())
+    inverted_cal["calibration_evidence_contract"]["traceability_chain"][
+        "calibration_valid_until_utc"
+    ] = "2026-05-01T12:00:00Z"
+    _require(
+        bool(validate_cross_field_invariants(inverted_cal)),
+        "FAIL_CLOSED: calibração com validade anterior a calibrated_at_utc deveria falhar",
+    )
 
-        # Promoção prematura de status NOT_RUN -> PASSED falha fechado
-        premature_run = copy.deepcopy(base)
-        premature_run[field_name]["planned_test_matrix"][0]["status"] = "PASSED"
-        _require(
-            bool(_validate_errors(schema, premature_run, registry)),
-            f"FAIL_CLOSED: status PASSED em {field_name}.planned_test_matrix deveria ser rejeitado",
-        )
+    # Matrizes planejadas declaradas em x-arkhe-contract permanecem completas (PI/CAL/DT)
+    matrices = meta["subcontract_test_matrices"]
+    _require(
+        tuple(matrices["PARTNER_INTEGRATION_CONTRACT"]) == EXPECTED_PI_TEST_IDS,
+        "Matriz planejada PI-T001..010 divergente em x-arkhe-contract",
+    )
+    _require(
+        tuple(matrices["CALIBRATION_EVIDENCE_CONTRACT"]) == EXPECTED_CAL_TEST_IDS,
+        "Matriz planejada CAL-T001..010 divergente em x-arkhe-contract",
+    )
+    _require(
+        tuple(matrices["DIGITAL_TWIN_HANDSHAKE"]) == EXPECTED_DT_TEST_IDS,
+        "Matriz planejada DT-T001..012 divergente em x-arkhe-contract",
+    )

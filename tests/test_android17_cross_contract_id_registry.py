@@ -33,6 +33,10 @@ ANDROID17_CONTRACT_DISCOVERY_GLOBS: tuple[str, ...] = (
     "ARKHE-ANDROID*.md",
     "ARKHE-GM45K-*.md",
 )
+ANDROID17_SCHEMA_DISCOVERY_GLOBS: tuple[str, ...] = (
+    "*android*.schema.json",
+    "*gm45k*.schema.json",
+)
 
 FORBIDDEN_HARDWARE_TOKENS = (
     "pixel",
@@ -167,7 +171,9 @@ def validate_negative_test_disjointness(
         # Verifica exclusividade: nenhum outro documento Markdown pode definir
         # IDs desse padrão na primeira coluna de tabela.
         for other_doc, other_text in doc_texts.items():
-            if other_doc == owner_doc or other_doc == "qpr2_lock_device_gate":
+            if other_doc == owner_doc or not registry["documents"][other_doc]["path"].endswith(
+                ".md"
+            ):
                 continue
             leaked = extract_first_column_ids(other_text, pattern)
             if leaked:
@@ -625,3 +631,500 @@ def test_fails_closed_when_aut_or_gm_namespace_removed_from_registry(
         ]
     with pytest.raises(ValueError, match=re.escape(removed_ns)):
         validate_required_aut_and_gm_namespaces_present(tampered)
+
+
+RETIRED_SPLIT_BRAIN_DOC_KEYS: frozenset[str] = frozenset(
+    {
+        "selinux_policy_contract",
+        "native_recovery_protection_contract",
+        "p1_verifier_and_boot_attestation",
+    }
+)
+
+RETIRED_SPLIT_BRAIN_PATHS: frozenset[str] = frozenset(
+    {
+        "docs/contracts/ARKHE-ANDROID17-SELINUX-POLICY-CONTRACT-v0.1.md",
+        "docs/contracts/ARKHE-ANDROID17-NATIVE-RECOVERY-PROTECTION-CONTRACT-v0.1.md",
+        "docs/contracts/ARKHE-ANDROID17-P1-VERIFIER-AND-BOOT-ATTESTATION-CONTRACT-v0.1.md",
+    }
+)
+
+RETIRED_SPLIT_BRAIN_NAMESPACES: frozenset[str] = frozenset(
+    {
+        "SEL-I",
+        "SEL-T",
+        "SEL-N",
+        "SEL-B",
+        "REC-I",
+        "REC-T",
+        "REC-N",
+        "REC-B",
+        "AND-VA-I",
+        "AND-VA-NT",
+        "AND-VA-B",
+    }
+)
+
+FORBIDDEN_LEGACY_SELINUX_DOMAINS: tuple[str, ...] = (
+    "arkhe_authority_d",
+    "arkhe_cognition_d",
+    "arkhe_exec_runtime_d",
+    "arkhe_evidence_d",
+    "arkhe_resource_gov_d",
+    "arkhe_learning_sandbox_d",
+    "arkhe_agent_society_d",
+)
+
+SSOT_SINGLE_OWNER_BLOCKER_SCOPES: dict[str, tuple[str, frozenset[str]]] = {
+    "AND-B07": ("selinux_native_recovery", frozenset({"identity_binder_trust"})),
+    "AND-B09": ("selinux_native_recovery", frozenset()),
+    "AND-B10": ("verification_privacy_attestation_quotas", frozenset()),
+    "AND-B11": ("verification_privacy_attestation_quotas", frozenset()),
+    "AND-B12": ("verification_privacy_attestation_quotas", frozenset()),
+    "AND-B13": ("verification_privacy_attestation_quotas", frozenset()),
+}
+
+
+def validate_ssot_no_split_brain(
+    registry: dict[str, Any],
+    doc_texts: dict[str, str],
+    repo_root: Path = REPO_ROOT,
+) -> None:
+    """Guarda anti-split-brain fail-closed para os contratos consolidados Android 17."""
+    # 1. Nenhum documento aposentado pode constar no registro ou existir em disco
+    for doc_key in sorted(RETIRED_SPLIT_BRAIN_DOC_KEYS):
+        if doc_key in registry["documents"]:
+            raise ValueError(
+                f"FAIL_CLOSED (split-brain): documento aposentado reintroduzido no registro: {doc_key}"
+            )
+
+    for rel_path in sorted(RETIRED_SPLIT_BRAIN_PATHS):
+        if any(meta["path"] == rel_path for meta in registry["documents"].values()):
+            raise ValueError(
+                f"FAIL_CLOSED (split-brain): caminho aposentado reintroduzido no registro: {rel_path}"
+            )
+        if (repo_root / rel_path).exists():
+            raise ValueError(
+                f"FAIL_CLOSED (split-brain): contrato duplicado aposentado presente em disco: {rel_path}"
+            )
+
+    # 2. Nenhum namespace aposentado (SEL-*, REC-*, AND-VA-*) pode constar em nenhuma seção
+    namespace_sections: list[tuple[str, list[dict[str, Any]]]] = [
+        ("invariant_namespaces", registry["invariant_namespaces"]),
+        ("threat_namespaces", registry["threat_namespaces"]),
+        ("negative_test_namespaces", registry["negative_test_namespaces"]),
+        ("positive_test_namespaces", registry["positive_test_namespaces"]),
+        ("blocker_namespaces", registry["blocker_namespaces"]["disjoint_namespaces"]),
+    ]
+    for section_name, entries in namespace_sections:
+        for entry in entries:
+            ns_id = entry["namespace_id"]
+            if ns_id in RETIRED_SPLIT_BRAIN_NAMESPACES:
+                raise ValueError(
+                    f"FAIL_CLOSED (split-brain): namespace aposentado {ns_id} reintroduzido em {section_name}"
+                )
+            if entry["owner_doc"] not in registry["documents"]:
+                raise ValueError(
+                    f"FAIL_CLOSED (split-brain): namespace {ns_id} aponta para owner_doc inexistente: "
+                    f"{entry['owner_doc']}"
+                )
+
+    # 3. Integridade referencial e propriedade SSOT única em and_b_reconciliation
+    known_blocker_ids: set[str] = set()
+    blocker_owner_by_id: dict[str, str] = {}
+    for ns in registry["blocker_namespaces"]["disjoint_namespaces"]:
+        for bid in ns["ids"]:
+            known_blocker_ids.add(bid)
+            blocker_owner_by_id[bid] = ns["owner_doc"]
+
+    reconciliation_by_id = {
+        entry["id"]: entry for entry in registry["blocker_namespaces"]["and_b_reconciliation"]
+    }
+    for entry in registry["blocker_namespaces"]["and_b_reconciliation"]:
+        and_b_id = entry["id"]
+        for bid in entry["related_blockers"]:
+            if bid not in known_blocker_ids:
+                raise ValueError(
+                    f"FAIL_CLOSED (split-brain): bloqueio órfão {bid!r} em related_blockers de {and_b_id}"
+                )
+        for reuse in entry["scoped_reuses"]:
+            reuse_doc = reuse["doc"]
+            if reuse_doc not in registry["documents"]:
+                raise ValueError(
+                    f"FAIL_CLOSED (split-brain): scoped_reuses de {and_b_id} referencia doc inexistente: {reuse_doc}"
+                )
+            for bid in reuse["related_blockers"]:
+                if bid not in known_blocker_ids:
+                    raise ValueError(
+                        f"FAIL_CLOSED (split-brain): bloqueio órfão {bid!r} em scoped_reuses({reuse_doc}) de {and_b_id}"
+                    )
+
+    for and_b_id, (canonical_owner, allowed_reuses) in SSOT_SINGLE_OWNER_BLOCKER_SCOPES.items():
+        entry = reconciliation_by_id[and_b_id]
+        reuse_docs = {reuse["doc"] for reuse in entry["scoped_reuses"]}
+        disallowed_reuses = sorted(reuse_docs - allowed_reuses)
+        if disallowed_reuses:
+            raise ValueError(
+                f"FAIL_CLOSED (split-brain): múltiplos contratos concorrentes em scoped_reuses de "
+                f"{and_b_id}: {disallowed_reuses}"
+            )
+        linked_owners = {
+            blocker_owner_by_id[bid]
+            for bid in entry["related_blockers"]
+            if blocker_owner_by_id[bid] not in {"traceability_matrix", "phase1_integration"}
+        }
+        if linked_owners != {canonical_owner}:
+            raise ValueError(
+                f"FAIL_CLOSED (split-brain): {and_b_id} deve ter proprietário SSOT exclusivo "
+                f"{canonical_owner!r}; encontrado={sorted(linked_owners)!r}"
+            )
+
+    # 4. Domínios SELinux legados incompatíveis (PR #727) proibidos no contrato canônico AND-SR-*
+    sr_text = doc_texts["selinux_native_recovery"]
+    for legacy_domain in FORBIDDEN_LEGACY_SELINUX_DOMAINS:
+        if re.search(rf"\b{re.escape(legacy_domain)}\b", sr_text):
+            raise ValueError(
+                f"FAIL_CLOSED (split-brain): domínio SELinux legado incompatível {legacy_domain!r} "
+                "detectado em selinux_native_recovery"
+            )
+
+
+def test_android17_ssot_no_split_brain() -> None:
+    """Garante ausência de split-brain SSOT para AND-B07/AND-B09 (AND-SR-*) e AND-B10..AND-B13 (AND-VQ-*)."""
+    registry = load_registry()
+    doc_texts = _load_document_texts(registry)
+    validate_ssot_no_split_brain(registry, doc_texts, REPO_ROOT)
+
+
+@pytest.mark.parametrize(
+    ("section_key", "retired_ns"),
+    [
+        ("invariant_namespaces", "SEL-I"),
+        ("invariant_namespaces", "REC-I"),
+        ("invariant_namespaces", "AND-VA-I"),
+        ("negative_test_namespaces", "SEL-N"),
+        ("negative_test_namespaces", "REC-N"),
+        ("negative_test_namespaces", "AND-VA-NT"),
+        ("blocker_namespaces", "SEL-B"),
+        ("blocker_namespaces", "REC-B"),
+        ("blocker_namespaces", "AND-VA-B"),
+    ],
+)
+def test_ssot_guard_fails_closed_when_retired_namespace_is_reintroduced(
+    section_key: str,
+    retired_ns: str,
+) -> None:
+    """Teste negativo fail-closed: reintroduzir namespace SEL-*/REC-*/AND-VA-* deve falhar imediatamente."""
+    registry = json.loads(json.dumps(load_registry()))
+    doc_texts = _load_document_texts(registry)
+    fake_entry = {"namespace_id": retired_ns, "owner_doc": "selinux_native_recovery", "ids": []}
+    if section_key == "blocker_namespaces":
+        registry["blocker_namespaces"]["disjoint_namespaces"].append(fake_entry)
+    else:
+        registry[section_key].append(fake_entry)
+    with pytest.raises(ValueError, match="split-brain"):
+        validate_ssot_no_split_brain(registry, doc_texts, REPO_ROOT)
+
+
+@pytest.mark.parametrize("and_b_id", ["AND-B09", "AND-B10", "AND-B12"])
+def test_ssot_guard_fails_closed_on_competing_scoped_reuse(and_b_id: str) -> None:
+    """Teste negativo fail-closed: contrato concorrente em scoped_reuses de AND-B09/B10/B12 deve falhar."""
+    registry = json.loads(json.dumps(load_registry()))
+    doc_texts = _load_document_texts(registry)
+    for entry in registry["blocker_namespaces"]["and_b_reconciliation"]:
+        if entry["id"] == and_b_id:
+            entry["scoped_reuses"].append(
+                {
+                    "doc": "homologation_protocol",
+                    "scoped_title": "Concorrente injetado para teste anti-split-brain",
+                    "status": "SPECIFIED_DRAFT",
+                    "canonical_architecture_equivalent": and_b_id,
+                    "related_blockers": [],
+                }
+            )
+            break
+    with pytest.raises(ValueError, match="múltiplos contratos concorrentes"):
+        validate_ssot_no_split_brain(registry, doc_texts, REPO_ROOT)
+
+
+def test_ssot_guard_fails_closed_on_dangling_blocker_reference() -> None:
+    """Teste negativo fail-closed: referência órfã (ex.: AND-VA-B01) em and_b_reconciliation deve falhar."""
+    registry = json.loads(json.dumps(load_registry()))
+    doc_texts = _load_document_texts(registry)
+    for entry in registry["blocker_namespaces"]["and_b_reconciliation"]:
+        if entry["id"] == "AND-B10":
+            entry["related_blockers"].append("AND-VA-B01")
+            break
+    with pytest.raises(ValueError, match="bloqueio órfão"):
+        validate_ssot_no_split_brain(registry, doc_texts, REPO_ROOT)
+
+
+@pytest.mark.parametrize("legacy_domain", ["arkhe_authority_d", "arkhe_cognition_d"])
+def test_ssot_guard_fails_closed_on_incompatible_legacy_selinux_domain(legacy_domain: str) -> None:
+    """Teste negativo fail-closed: domínio SELinux legado incompatível em selinux_native_recovery deve falhar."""
+    registry = load_registry()
+    doc_texts = _load_document_texts(registry)
+    tampered_texts = dict(doc_texts)
+    tampered_texts["selinux_native_recovery"] = (
+        f"{tampered_texts['selinux_native_recovery']}\n{legacy_domain}\n"
+    )
+    with pytest.raises(ValueError, match=re.escape(legacy_domain)):
+        validate_ssot_no_split_brain(registry, tampered_texts, REPO_ROOT)
+
+
+REQUIRED_JSON_AND_SCHEMA_ARTIFACTS: dict[str, str] = {
+    "qpr2_lock_device_gate": "docs/contracts/android17-qpr2-lock-and-device-gate-v0.1.json",
+    "aos_bridge_mapping": "docs/contracts/android17-aos-bridge-mapping-v0.1.json",
+    "spt_txn_issuance_schema": "docs/contracts/android17-spt-txn-issuance-v0.1.schema.json",
+    "gm45k_readonly_inventory_schema": (
+        "docs/contracts/gm45k-readonly-inventory-bundle-v0.1.schema.json"
+    ),
+}
+
+
+def validate_full_android_and_gm45k_inventory_registered(
+    registry: dict[str, Any],
+    repo_root: Path = REPO_ROOT,
+) -> None:
+    """Guarda fail-closed de inventário completo para todos os .md e .json Android/GM45K.
+
+    Enumera todos os arquivos ``docs/contracts/*android*`` e ``docs/contracts/*gm45k*``
+    (case-insensitive) com extensão ``.md`` ou ``.json``, excluindo o próprio registro
+    ``android17-id-registry-and-reconciliation-v0.1.json``, e falha fechado se qualquer
+    artefato em disco estiver fora de ``documents`` ou se qualquer entrada registrada
+    estiver duplicada ou ausente no disco.
+    """
+    contracts_dir = repo_root / "docs" / "contracts"
+    if not contracts_dir.is_dir():
+        raise FileNotFoundError(f"Diretório de contratos ausente: {contracts_dir}")
+
+    discovered_paths = sorted(
+        path.relative_to(repo_root).as_posix()
+        for path in contracts_dir.iterdir()
+        if path.is_file()
+        and path.name != REGISTRY_PATH.name
+        and path.suffix.lower() in {".md", ".json"}
+        and ("android" in path.name.lower() or "gm45k" in path.name.lower())
+    )
+    if not discovered_paths:
+        raise ValueError(
+            "FAIL_CLOSED: nenhum artefato Android/GM45K (.md/.json) encontrado em docs/contracts/."
+        )
+
+    registered_path_list = [meta["path"] for meta in registry["documents"].values()]
+    registered_paths = set(registered_path_list)
+    if len(registered_path_list) != len(registered_paths):
+        raise ValueError(
+            "FAIL_CLOSED: caminhos duplicados detectados em documents do registro canônico."
+        )
+
+    unregistered = sorted(set(discovered_paths) - registered_paths)
+    if unregistered:
+        raise ValueError(
+            "FAIL_CLOSED: artefatos Android/GM45K (.md/.json) em docs/contracts/ ausentes "
+            f"do registro canônico: {unregistered}"
+        )
+
+    missing_on_disk = sorted(path for path in registered_paths if not (repo_root / path).is_file())
+    if missing_on_disk:
+        raise ValueError(
+            f"FAIL_CLOSED: artefatos registrados em documents ausentes no disco: {missing_on_disk}"
+        )
+
+
+def test_full_android_and_gm45k_inventory_registered_in_canonical_map() -> None:
+    """Garante inventário 100% fechado de artefatos .md/.json Android e GM45K no registro."""
+    registry = load_registry()
+    for doc_key, expected_path in REQUIRED_JSON_AND_SCHEMA_ARTIFACTS.items():
+        assert doc_key in registry["documents"], f"Artefato obrigatório ausente: {doc_key}"
+        assert registry["documents"][doc_key]["path"] == expected_path
+    validate_full_android_and_gm45k_inventory_registered(registry, REPO_ROOT)
+
+
+@pytest.mark.parametrize(
+    "removed_doc_key",
+    [
+        "aos_bridge_mapping",
+        "spt_txn_issuance_schema",
+        "gm45k_readonly_inventory_schema",
+    ],
+)
+def test_full_inventory_guard_fails_closed_when_json_artifact_removed_from_registry(
+    removed_doc_key: str,
+) -> None:
+    """Teste negativo fail-closed: remover qualquer artefato JSON/Schema do registro falha."""
+    tampered = json.loads(json.dumps(load_registry()))
+    expected_missing_path = tampered["documents"][removed_doc_key]["path"]
+    del tampered["documents"][removed_doc_key]
+    with pytest.raises(ValueError, match=re.escape(expected_missing_path)):
+        validate_full_android_and_gm45k_inventory_registered(tampered, REPO_ROOT)
+
+
+@pytest.mark.parametrize(
+    "unregistered_filename",
+    [
+        "ARKHE-ANDROID17-UNREGISTERED-CONTRACT-v0.1.md",
+        "ARKHE-GM45K-UNREGISTERED-CONTRACT-v0.1.md",
+        "android17-unregistered-mapping-v0.1.json",
+        "android17-unregistered-v0.1.schema.json",
+        "gm45k-unregistered-bundle-v0.1.schema.json",
+    ],
+)
+def test_full_inventory_guard_fails_closed_on_unregistered_disk_artifact(
+    tmp_path: Path,
+    unregistered_filename: str,
+) -> None:
+    """Teste negativo fail-closed: qualquer .md/.json Android/GM45K não registrado falha."""
+    registry = load_registry()
+    contracts_dir = tmp_path / "docs" / "contracts"
+    contracts_dir.mkdir(parents=True, exist_ok=True)
+    # O próprio registro deve ser ignorado pela varredura de inventário.
+    (contracts_dir / REGISTRY_PATH.name).write_text("{}\n", encoding="utf-8")
+    for meta in registry["documents"].values():
+        dst = tmp_path / meta["path"]
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text("{}\n" if dst.suffix == ".json" else "# placeholder\n", encoding="utf-8")
+
+    (contracts_dir / unregistered_filename).write_text("{}\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match=re.escape(unregistered_filename)):
+        validate_full_android_and_gm45k_inventory_registered(registry, tmp_path)
+
+
+def test_full_inventory_guard_fails_closed_when_registered_artifact_deleted_from_disk(
+    tmp_path: Path,
+) -> None:
+    """Teste negativo fail-closed: remover artefato registrado do disco deve falhar."""
+    registry = load_registry()
+    contracts_dir = tmp_path / "docs" / "contracts"
+    contracts_dir.mkdir(parents=True, exist_ok=True)
+    for doc_key, meta in registry["documents"].items():
+        if doc_key == "aos_bridge_mapping":
+            continue
+        dst = tmp_path / meta["path"]
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text("{}\n" if dst.suffix == ".json" else "# placeholder\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="android17-aos-bridge-mapping-v0.1.json"):
+        validate_full_android_and_gm45k_inventory_registered(registry, tmp_path)
+
+
+def validate_android17_and_gm45k_schemas_registered(
+    registry: dict[str, Any],
+    repo_root: Path = REPO_ROOT,
+) -> None:
+    """Garante em modo fail-closed que todos os *android*.schema.json e *gm45k*.schema.json estão registrados e existem em disco."""
+    contracts_dir = repo_root / "docs" / "contracts"
+    if not contracts_dir.is_dir():
+        raise FileNotFoundError(f"Diretório de contratos ausente: {contracts_dir}")
+
+    discovered_schemas = sorted(
+        {
+            path.relative_to(repo_root).as_posix()
+            for pattern in ANDROID17_SCHEMA_DISCOVERY_GLOBS
+            for path in contracts_dir.glob(pattern)
+            if path.is_file()
+        }
+    )
+    if not discovered_schemas:
+        raise ValueError(
+            "FAIL_CLOSED: nenhum schema *android*.schema.json ou *gm45k*.schema.json "
+            "encontrado em docs/contracts/."
+        )
+
+    registered_paths = {meta["path"] for meta in registry["documents"].values()}
+    unregistered = sorted(set(discovered_schemas) - registered_paths)
+    if unregistered:
+        raise ValueError(
+            "FAIL_CLOSED: schemas Android 17/GM45K fora do registro canônico "
+            f"android17-id-registry-and-reconciliation-v0.1.json: {unregistered}"
+        )
+
+    missing_on_disk = sorted(
+        meta["path"]
+        for meta in registry["documents"].values()
+        if meta["path"].endswith(".schema.json") and not (repo_root / meta["path"]).is_file()
+    )
+    if missing_on_disk:
+        raise ValueError(f"FAIL_CLOSED: schemas registrados ausentes no disco: {missing_on_disk}")
+
+
+def test_android17_and_gm45k_schemas_registered_and_present_on_disk() -> None:
+    """Garante que os 3 artefatos JSON/Schema e todos os *.schema.json Android/GM45K estão registrados e em disco."""
+    registry = load_registry()
+    for doc_key, expected_rel_path in (
+        ("aos_bridge_mapping", "docs/contracts/android17-aos-bridge-mapping-v0.1.json"),
+        ("spt_txn_issuance_schema", "docs/contracts/android17-spt-txn-issuance-v0.1.schema.json"),
+        (
+            "gm45k_readonly_inventory_schema",
+            "docs/contracts/gm45k-readonly-inventory-bundle-v0.1.schema.json",
+        ),
+    ):
+        assert doc_key in registry["documents"], f"Artefato ausente do registro: {doc_key}"
+        assert registry["documents"][doc_key]["path"] == expected_rel_path
+        assert (REPO_ROOT / expected_rel_path).is_file(), (
+            f"Artefato registrado ausente no disco: {expected_rel_path}"
+        )
+
+    validate_android17_and_gm45k_schemas_registered(registry, REPO_ROOT)
+
+
+@pytest.mark.parametrize(
+    "unregistered_schema",
+    [
+        "android17-unregistered-v0.1.schema.json",
+        "gm45k-unregistered-v0.1.schema.json",
+    ],
+)
+def test_android17_schema_discovery_fails_closed_on_unregistered_schema(
+    tmp_path: Path,
+    unregistered_schema: str,
+) -> None:
+    """Teste negativo fail-closed: *.schema.json Android/GM45K fora do registro deve falhar imediatamente."""
+    registry = load_registry()
+    contracts_dir = tmp_path / "docs" / "contracts"
+    contracts_dir.mkdir(parents=True, exist_ok=True)
+    for meta in registry["documents"].values():
+        dst = tmp_path / meta["path"]
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text("{}\n", encoding="utf-8")
+
+    (contracts_dir / unregistered_schema).write_text("{}\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match=re.escape(unregistered_schema)):
+        validate_android17_and_gm45k_schemas_registered(registry, tmp_path)
+
+
+@pytest.mark.parametrize(
+    "removed_schema_key",
+    [
+        "spt_txn_issuance_schema",
+        "gm45k_readonly_inventory_schema",
+    ],
+)
+def test_fails_closed_when_android17_or_gm45k_schema_missing_from_registry(
+    removed_schema_key: str,
+) -> None:
+    """Remover qualquer *.schema.json Android/GM45K do registro deve falhar fechado imediatamente."""
+    tampered = json.loads(json.dumps(load_registry()))
+    del tampered["documents"][removed_schema_key]
+    with pytest.raises(ValueError, match="schemas Android 17/GM45K fora do registro canônico"):
+        validate_android17_and_gm45k_schemas_registered(tampered, REPO_ROOT)
+
+
+def test_android17_schema_discovery_fails_closed_on_missing_schema_on_disk(
+    tmp_path: Path,
+) -> None:
+    """Teste negativo fail-closed: schema registrado ausente no disco deve falhar imediatamente."""
+    registry = load_registry()
+    contracts_dir = tmp_path / "docs" / "contracts"
+    contracts_dir.mkdir(parents=True, exist_ok=True)
+    for doc_key, meta in registry["documents"].items():
+        if doc_key == "gm45k_readonly_inventory_schema":
+            continue
+        dst = tmp_path / meta["path"]
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text("{}\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="schemas registrados ausentes no disco"):
+        validate_android17_and_gm45k_schemas_registered(registry, tmp_path)

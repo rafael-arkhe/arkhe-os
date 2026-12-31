@@ -23,7 +23,7 @@ use arkhe_usf::aos_json_c14n_1::{
 };
 use serde_json::{Map, Number, Value};
 use unicode_normalization::is_nfc;
-use usf_contracts::canon::sha256_bytes_hex;
+use usf_contracts::canon::{canonical_jcs_bytes, sha256_bytes_hex};
 
 const PROFILE_REL_PATH: &str = "docs/contracts/ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1.json";
 const PARENT_PROFILE_REL_PATH: &str = "docs/contracts/AOS-JSON-C14N-1-PROFILE.json";
@@ -34,15 +34,22 @@ const UCD_18_TABLE_SHA256: &str =
 const SIG_MAGIC_NULL_TERMINATED: &[u8] = b"ARKHE:HARDWARE:SIG:V1\0";
 const DOCUMENT_DIGEST_PREFIX_NULL_TERMINATED: &[u8] = b"ARKHE:HARDWARE:DOCUMENT:DIGEST:V1\0";
 const NORMATIVE_SIG_MAGIC_NULL_TERMINATED: &[u8] = b"ARKHE:HARDWARE:SIGNATURE:V1\0";
+const SIGNATURE_V1_MAGIC_NULL_TERMINATED: &[u8] = NORMATIVE_SIG_MAGIC_NULL_TERMINATED;
 
 const SAFE_INT_MIN: i64 = -9_007_199_254_740_991;
 const SAFE_INT_MAX: i64 = 9_007_199_254_740_991;
+const SAFE_SIGNED_INT_MIN: i64 = SAFE_INT_MIN;
+const SAFE_SIGNED_INT_MAX: i64 = SAFE_INT_MAX;
 const MAX_DOCUMENT_BYTES: usize = 16_777_216;
 const MAX_DEPTH: usize = 32;
 const MAX_PROPERTIES: usize = 4_096;
 const MAX_ARRAY_ITEMS: usize = 65_536;
 const MAX_STRING_BYTES: usize = 1_048_576;
 const MAX_KEY_UTF8_BYTES: usize = 256;
+const EVIDENCE_V02_MAX_PAYLOAD_BYTES: usize = MAX_DOCUMENT_BYTES;
+const EVIDENCE_V02_MAX_NESTING_DEPTH: usize = MAX_DEPTH;
+const EVIDENCE_V02_MAX_OBJECT_PROPERTIES: usize = MAX_PROPERTIES;
+const EVIDENCE_V02_MAX_ARRAY_ITEMS: usize = MAX_ARRAY_ITEMS;
 
 const PPM_MAX: i64 = 1_000_000;
 const PPB_MAX: i64 = 1_000_000_000;
@@ -83,6 +90,24 @@ const EXPECTED_SIGNATURE_DOMAINS: &[&str] = &[
     "DIGITAL_TWIN_HANDSHAKE",
     "HOMOLOGATION_DOSSIER",
     "EVIDENCE_EVENT",
+];
+
+const EXPECTED_V02_DOMAINS: &[(&str, &str)] = &[
+    ("ARTIFACT", "ARKHE:HARDWARE:ARTIFACT:V1"),
+    ("BENCH_RECORD", "ARKHE:HARDWARE:BENCH_RECORD:V1"),
+    ("HSE_CLEARANCE", "ARKHE:HARDWARE:HSE_CLEARANCE:V1"),
+    ("HBOM_MANIFEST", "ARKHE:HARDWARE:HBOM_MANIFEST:V1"),
+    ("CALIBRATION_CERT", "ARKHE:HARDWARE:CALIBRATION_CERT:V1"),
+    (
+        "HOMOLOGATION_DOSSIER",
+        "ARKHE:HARDWARE:HOMOLOGATION_DOSSIER:V1",
+    ),
+    ("PARTNER_PACKAGE", "ARKHE:HARDWARE:PARTNER_PACKAGE:V1"),
+    (
+        "DIGITAL_TWIN_PACKAGE",
+        "ARKHE:HARDWARE:DIGITAL_TWIN_PACKAGE:V1",
+    ),
+    ("INGESTION_RECEIPT", "ARKHE:HARDWARE:INGESTION_RECEIPT:V1"),
 ];
 
 /// Ordem do subgrupo Ed25519 `L = 2^252 + 27742317777372353535851937790883648493` em little-endian.
@@ -1731,4 +1756,700 @@ fn verifies_operational_limits_and_all_27_can_error_codes_fail_closed() {
             "probe {expected_can} retornou {actual_sym}"
         );
     }
+}
+
+struct StrictEvidenceV02Parser<'a> {
+    src: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> StrictEvidenceV02Parser<'a> {
+    fn new(src: &'a [u8]) -> Self {
+        Self { src, pos: 0 }
+    }
+
+    fn skip_ws(&mut self) {
+        while self.pos < self.src.len()
+            && matches!(self.src[self.pos], b' ' | b'\t' | b'\r' | b'\n')
+        {
+            self.pos += 1;
+        }
+    }
+
+    fn parse_root(&mut self) -> Result<Value, &'static str> {
+        self.skip_ws();
+        if self.pos >= self.src.len() {
+            return Err("REJECTED_EMPTY_INPUT");
+        }
+        let val = self.parse_value(0)?;
+        self.skip_ws();
+        if self.pos < self.src.len() {
+            return Err("REJECTED_TRAILING_DATA");
+        }
+        if !val.is_object() {
+            return Err("REJECTED_ROOT_MUST_BE_OBJECT");
+        }
+        Ok(val)
+    }
+
+    fn parse_value(&mut self, depth: usize) -> Result<Value, &'static str> {
+        if depth > EVIDENCE_V02_MAX_NESTING_DEPTH {
+            return Err("REJECTED_MAX_DEPTH_EXCEEDED");
+        }
+        self.skip_ws();
+        if self.pos >= self.src.len() {
+            return Err("REJECTED_JSON_SYNTAX");
+        }
+        match self.src[self.pos] {
+            b'{' => self.parse_object(depth + 1),
+            b'[' => self.parse_array(depth + 1),
+            b'"' => self.parse_string().map(Value::String),
+            b't' if self.src[self.pos..].starts_with(b"true") => {
+                self.pos += 4;
+                Ok(Value::Bool(true))
+            }
+            b'f' if self.src[self.pos..].starts_with(b"false") => {
+                self.pos += 5;
+                Ok(Value::Bool(false))
+            }
+            b'n' if self.src[self.pos..].starts_with(b"null") => {
+                self.pos += 4;
+                Ok(Value::Null)
+            }
+            b'N' if self.src[self.pos..].starts_with(b"NaN") => Err("REJECTED_NON_FINITE_NUMBER"),
+            b'I' if self.src[self.pos..].starts_with(b"Infinity") => {
+                Err("REJECTED_NON_FINITE_NUMBER")
+            }
+            b'+' | b'-' | b'0'..=b'9' => self.parse_number(),
+            _ => Err("REJECTED_JSON_SYNTAX"),
+        }
+    }
+
+    fn parse_object(&mut self, depth: usize) -> Result<Value, &'static str> {
+        if depth > EVIDENCE_V02_MAX_NESTING_DEPTH {
+            return Err("REJECTED_MAX_DEPTH_EXCEEDED");
+        }
+        self.pos += 1;
+        self.skip_ws();
+        let mut map = Map::new();
+        if self.pos < self.src.len() && self.src[self.pos] == b'}' {
+            self.pos += 1;
+            return Ok(Value::Object(map));
+        }
+        loop {
+            self.skip_ws();
+            if self.pos >= self.src.len() || self.src[self.pos] != b'"' {
+                return Err("REJECTED_JSON_SYNTAX");
+            }
+            let key = self.parse_string()?;
+            if map.contains_key(&key) {
+                return Err("REJECTED_DUPLICATE_KEY");
+            }
+            if map.len() + 1 > EVIDENCE_V02_MAX_OBJECT_PROPERTIES {
+                return Err("REJECTED_MAX_OBJECT_PROPERTIES_EXCEEDED");
+            }
+            self.skip_ws();
+            if self.pos >= self.src.len() || self.src[self.pos] != b':' {
+                return Err("REJECTED_JSON_SYNTAX");
+            }
+            self.pos += 1;
+            let val = self.parse_value(depth)?;
+            map.insert(key, val);
+            self.skip_ws();
+            if self.pos >= self.src.len() {
+                return Err("REJECTED_JSON_SYNTAX");
+            }
+            match self.src[self.pos] {
+                b',' => {
+                    self.pos += 1;
+                }
+                b'}' => {
+                    self.pos += 1;
+                    return Ok(Value::Object(map));
+                }
+                _ => return Err("REJECTED_JSON_SYNTAX"),
+            }
+        }
+    }
+
+    fn parse_array(&mut self, depth: usize) -> Result<Value, &'static str> {
+        if depth > EVIDENCE_V02_MAX_NESTING_DEPTH {
+            return Err("REJECTED_MAX_DEPTH_EXCEEDED");
+        }
+        self.pos += 1;
+        self.skip_ws();
+        let mut items = Vec::new();
+        if self.pos < self.src.len() && self.src[self.pos] == b']' {
+            self.pos += 1;
+            return Ok(Value::Array(items));
+        }
+        loop {
+            if items.len() + 1 > EVIDENCE_V02_MAX_ARRAY_ITEMS {
+                return Err("REJECTED_MAX_ARRAY_ITEMS_EXCEEDED");
+            }
+            items.push(self.parse_value(depth)?);
+            self.skip_ws();
+            if self.pos >= self.src.len() {
+                return Err("REJECTED_JSON_SYNTAX");
+            }
+            match self.src[self.pos] {
+                b',' => {
+                    self.pos += 1;
+                }
+                b']' => {
+                    self.pos += 1;
+                    return Ok(Value::Array(items));
+                }
+                _ => return Err("REJECTED_JSON_SYNTAX"),
+            }
+        }
+    }
+
+    fn parse_string(&mut self) -> Result<String, &'static str> {
+        self.pos += 1;
+        let mut out = String::new();
+        while self.pos < self.src.len() {
+            let b = self.src[self.pos];
+            if b == b'"' {
+                self.pos += 1;
+                if !is_nfc(&out) {
+                    return Err("REJECTED_NON_NFC_STRING");
+                }
+                return Ok(out);
+            }
+            if b == b'\\' {
+                self.pos += 1;
+                if self.pos >= self.src.len() {
+                    return Err("REJECTED_JSON_SYNTAX");
+                }
+                let esc = self.src[self.pos];
+                self.pos += 1;
+                match esc {
+                    b'"' => out.push('"'),
+                    b'\\' => out.push('\\'),
+                    b'/' => out.push('/'),
+                    b'b' => out.push('\u{0008}'),
+                    b'f' => out.push('\u{000C}'),
+                    b'n' => out.push('\n'),
+                    b'r' => out.push('\r'),
+                    b't' => out.push('\t'),
+                    b'u' => {
+                        let unit = self.parse_hex4()?;
+                        if (0xD800..=0xDBFF).contains(&unit) {
+                            if !self.src[self.pos..].starts_with(b"\\u") {
+                                return Err("REJECTED_LONE_SURROGATE");
+                            }
+                            self.pos += 2;
+                            let low = self.parse_hex4()?;
+                            if !(0xDC00..=0xDFFF).contains(&low) {
+                                return Err("REJECTED_LONE_SURROGATE");
+                            }
+                            let scalar = 0x10000
+                                + (((unit as u32) - 0xD800) << 10)
+                                + ((low as u32) - 0xDC00);
+                            let ch = char::from_u32(scalar).ok_or("REJECTED_LONE_SURROGATE")?;
+                            out.push(ch);
+                        } else if (0xDC00..=0xDFFF).contains(&unit) {
+                            return Err("REJECTED_LONE_SURROGATE");
+                        } else {
+                            let ch = char::from_u32(unit as u32).ok_or("REJECTED_JSON_SYNTAX")?;
+                            out.push(ch);
+                        }
+                    }
+                    _ => return Err("REJECTED_JSON_SYNTAX"),
+                }
+            } else if b <= 0x1F {
+                return Err("REJECTED_JSON_SYNTAX");
+            } else {
+                let s = std::str::from_utf8(&self.src[self.pos..])
+                    .map_err(|_| "REJECTED_INVALID_UTF8")?;
+                let ch = s.chars().next().ok_or("REJECTED_JSON_SYNTAX")?;
+                out.push(ch);
+                self.pos += ch.len_utf8();
+            }
+        }
+        Err("REJECTED_JSON_SYNTAX")
+    }
+
+    fn parse_hex4(&mut self) -> Result<u16, &'static str> {
+        if self.pos + 4 > self.src.len() {
+            return Err("REJECTED_JSON_SYNTAX");
+        }
+        let s = std::str::from_utf8(&self.src[self.pos..self.pos + 4])
+            .map_err(|_| "REJECTED_JSON_SYNTAX")?;
+        let val = u16::from_str_radix(s, 16).map_err(|_| "REJECTED_JSON_SYNTAX")?;
+        self.pos += 4;
+        Ok(val)
+    }
+
+    fn parse_number(&mut self) -> Result<Value, &'static str> {
+        let start = self.pos;
+        if self.src[start..].starts_with(b"-NaN") || self.src[start..].starts_with(b"-Infinity") {
+            return Err("REJECTED_NON_FINITE_NUMBER");
+        }
+        while self.pos < self.src.len()
+            && matches!(
+                self.src[self.pos],
+                b'-' | b'+' | b'0'..=b'9' | b'.' | b'e' | b'E'
+            )
+        {
+            self.pos += 1;
+        }
+        let token =
+            std::str::from_utf8(&self.src[start..self.pos]).map_err(|_| "REJECTED_JSON_SYNTAX")?;
+        if token.starts_with('+') {
+            return Err("REJECTED_LEADING_ZERO_NUMBER");
+        }
+        if token.contains('.') || token.contains('e') || token.contains('E') {
+            return Err("REJECTED_FLOAT_OR_EXPONENT");
+        }
+        if token == "-0" {
+            return Err("REJECTED_NEGATIVE_OR_NEG_ZERO");
+        }
+        let digits = token.strip_prefix('-').unwrap_or(token);
+        if digits.len() > 1 && digits.starts_with('0') {
+            return Err("REJECTED_LEADING_ZERO_NUMBER");
+        }
+        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return Err("REJECTED_JSON_SYNTAX");
+        }
+        let parsed: i64 = token
+            .parse()
+            .map_err(|_| "REJECTED_INTEGER_OUT_OF_SAFE_RANGE")?;
+        if !(SAFE_SIGNED_INT_MIN..=SAFE_SIGNED_INT_MAX).contains(&parsed) {
+            return Err("REJECTED_INTEGER_OUT_OF_SAFE_RANGE");
+        }
+        Ok(Value::Number(Number::from(parsed)))
+    }
+}
+
+fn canonicalize_hardware_evidence_v02_json(raw: &[u8]) -> Result<(Vec<u8>, String), &'static str> {
+    if raw.len() > EVIDENCE_V02_MAX_PAYLOAD_BYTES {
+        return Err("REJECTED_MAX_PAYLOAD_BYTES_EXCEEDED");
+    }
+    if raw.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        return Err("REJECTED_UTF8_BOM");
+    }
+    let text = std::str::from_utf8(raw).map_err(|_| "REJECTED_INVALID_UTF8")?;
+    let parsed = StrictEvidenceV02Parser::new(text.as_bytes()).parse_root()?;
+    if let Some(root_map) = parsed.as_object() {
+        for field in FORBIDDEN_HW_ENVELOPE_FIELDS {
+            if root_map.contains_key(*field) {
+                return Err("REJECTED_ENVELOPE_FIELD_IN_PAYLOAD");
+            }
+        }
+    }
+    validate_hardware_metrology_fields(&parsed)?;
+    let canon_bytes = canonical_jcs_bytes(&parsed).map_err(|_| "REJECTED_JSON_SYNTAX")?;
+    let sha = sha256_bytes_hex(&canon_bytes);
+    Ok((canon_bytes, sha))
+}
+
+fn is_allowed_v02_domain(domain_ascii: &str) -> bool {
+    EXPECTED_V02_DOMAINS
+        .iter()
+        .any(|(_, ascii)| *ascii == domain_ascii)
+}
+
+fn compute_hardware_v02_domain_digest(
+    domain_ascii: &str,
+    canonical_bytes: &[u8],
+) -> Result<String, &'static str> {
+    if !is_allowed_v02_domain(domain_ascii) {
+        return Err("REJECTED_DIGEST_DOMAIN_CONFUSION");
+    }
+    let mut preimage = Vec::with_capacity(domain_ascii.len() + 1 + canonical_bytes.len());
+    preimage.extend_from_slice(domain_ascii.as_bytes());
+    preimage.push(0x00);
+    preimage.extend_from_slice(canonical_bytes);
+    Ok(sha256_bytes_hex(&preimage))
+}
+
+fn build_hardware_signature_v1_preimage(
+    signer_role: &str,
+    key_id: &str,
+    signature_profile: &str,
+    digest_domain: &str,
+    payload_digest_hex: &str,
+    expected_domain: Option<&str>,
+) -> Result<Vec<u8>, &'static str> {
+    if !is_nfc(signer_role) || !is_nfc(key_id) {
+        return Err("REJECTED_NON_NFC_STRING");
+    }
+    if !is_allowed_v02_domain(digest_domain) {
+        return Err("REJECTED_DIGEST_DOMAIN_CONFUSION");
+    }
+    if let Some(exp) = expected_domain {
+        if digest_domain != exp {
+            return Err("REJECTED_DIGEST_DOMAIN_CONFUSION");
+        }
+    }
+    let digest_bytes = hex::decode(payload_digest_hex).map_err(|_| "REJECTED_INVALID_DIGEST")?;
+    if digest_bytes.len() != 32 {
+        return Err("REJECTED_INVALID_DIGEST");
+    }
+    let mut out = Vec::new();
+    out.extend_from_slice(SIGNATURE_V1_MAGIC_NULL_TERMINATED);
+    push_length_prefixed(&mut out, signer_role.as_bytes())?;
+    push_length_prefixed(&mut out, key_id.as_bytes())?;
+    push_length_prefixed(&mut out, signature_profile.as_bytes())?;
+    push_length_prefixed(&mut out, digest_domain.as_bytes())?;
+    push_length_prefixed(&mut out, &digest_bytes)?;
+    Ok(out)
+}
+
+#[test]
+fn verifies_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() {
+    let profile = load_profile_json();
+    let binding = profile
+        .get("evidence_v02_binding")
+        .expect("seção aditiva obrigatória evidence_v02_binding ausente");
+
+    assert_eq!(
+        binding["binding_id"].as_str(),
+        Some("ARKHE-HARDWARE-C14N-EVIDENCE-V02-BINDING")
+    );
+    assert_eq!(binding["binding_version"].as_str(), Some("0.2.0"));
+    assert_eq!(
+        binding["mode"].as_str(),
+        Some("ADDITIVE_BACKWARD_COMPATIBLE")
+    );
+
+    let root = repo_root();
+    let target_contracts = binding["target_evidence_contracts"]
+        .as_array()
+        .expect("target_evidence_contracts");
+    assert!(!target_contracts.is_empty());
+    for rel in target_contracts {
+        let rel_str = rel.as_str().expect("target contract string");
+        assert!(
+            root.join(rel_str).is_file(),
+            "contrato alvo ausente: {rel_str}"
+        );
+    }
+
+    // 1. Limites operacionais (16 MiB, prof. 32, 4.096 props, 65.536 itens)
+    let limits = &binding["operational_limits"];
+    assert_eq!(limits["enforcement_mode"].as_str(), Some("FAIL_CLOSED"));
+    assert_eq!(
+        limits["max_payload_bytes"].as_u64(),
+        Some(EVIDENCE_V02_MAX_PAYLOAD_BYTES as u64)
+    );
+    assert_eq!(limits["max_payload_mib"].as_u64(), Some(16));
+    assert_eq!(
+        limits["max_nesting_depth"].as_u64(),
+        Some(EVIDENCE_V02_MAX_NESTING_DEPTH as u64)
+    );
+    assert_eq!(
+        limits["max_object_properties"].as_u64(),
+        Some(EVIDENCE_V02_MAX_OBJECT_PROPERTIES as u64)
+    );
+    assert_eq!(
+        limits["max_array_items"].as_u64(),
+        Some(EVIDENCE_V02_MAX_ARRAY_ITEMS as u64)
+    );
+    assert_eq!(
+        limits["rejection_codes"]["max_payload_bytes_exceeded"].as_str(),
+        Some("CAN-E022")
+    );
+    assert_eq!(
+        limits["rejection_codes"]["max_nesting_depth_exceeded"].as_str(),
+        Some("CAN-E023")
+    );
+    assert_eq!(
+        limits["rejection_codes"]["max_object_properties_exceeded"].as_str(),
+        Some("CAN-E024")
+    );
+    assert_eq!(
+        limits["rejection_codes"]["max_array_items_exceeded"].as_str(),
+        Some("CAN-E025")
+    );
+
+    // 2. Domínio inteiro seguro com negativos (v0.2) preservando v0.1
+    let signed_dom = &binding["signed_safe_integer_domain"];
+    assert_eq!(
+        signed_dom["allowed_kind"].as_str(),
+        Some("SIGNED_SAFE_INTEGER_IEEE754_IJSON")
+    );
+    assert_eq!(signed_dom["min_value"].as_i64(), Some(SAFE_SIGNED_INT_MIN));
+    assert_eq!(signed_dom["max_value"].as_i64(), Some(SAFE_SIGNED_INT_MAX));
+    assert_eq!(
+        signed_dom["allow_negative_safe_integers"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(signed_dom["forbid_negative_zero"].as_bool(), Some(true));
+    assert_eq!(signed_dom["forbid_floats"].as_bool(), Some(true));
+    assert_eq!(signed_dom["forbid_exponents"].as_bool(), Some(true));
+    assert_eq!(signed_dom["forbid_leading_zeros"].as_bool(), Some(true));
+    assert_eq!(signed_dom["forbid_plus_sign"].as_bool(), Some(true));
+    assert_eq!(
+        profile["numeric_domain"]["forbid_negative"].as_bool(),
+        Some(false)
+    );
+    assert_eq!(
+        profile["numeric_domain"]["forbid_negative_zero"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(
+        profile["numeric_domain"]["min_value"].as_i64(),
+        Some(SAFE_SIGNED_INT_MIN)
+    );
+
+    // 3. 9 domínios prefix-free preservando HW-DOM-01..06 byte-a-byte
+    let v01_entries = profile["domain_separators"]["entries"]
+        .as_array()
+        .expect("v0.1 domain_separators");
+    let v02_dom = &binding["domain_separators_v02"];
+    let v02_entries = v02_dom["entries"]
+        .as_array()
+        .expect("v0.2 domain_separators_v02");
+    assert_eq!(v02_dom["count"].as_u64(), Some(9));
+    assert_eq!(v02_dom["v01_preserved_count"].as_u64(), Some(6));
+    assert_eq!(v02_dom["v02_additive_count"].as_u64(), Some(3));
+    assert_eq!(v02_entries.len(), EXPECTED_V02_DOMAINS.len());
+
+    let mut raw_domains = Vec::with_capacity(v02_entries.len());
+    for (idx, (entry, (expected_key, expected_ascii))) in v02_entries
+        .iter()
+        .zip(EXPECTED_V02_DOMAINS.iter())
+        .enumerate()
+    {
+        let expected_id = format!("HW-DOM-0{}", idx + 1);
+        assert_eq!(entry["id"].as_str(), Some(expected_id.as_str()));
+        assert_eq!(entry["key"].as_str(), Some(*expected_key));
+        assert_eq!(entry["ascii"].as_str(), Some(*expected_ascii));
+        let mut raw = expected_ascii.as_bytes().to_vec();
+        raw.push(0x00);
+        assert_eq!(
+            entry["null_terminated_hex"].as_str(),
+            Some(hex::encode(&raw).as_str())
+        );
+        assert_eq!(
+            entry["byte_length_with_null"].as_u64(),
+            Some(raw.len() as u64)
+        );
+        if idx < 6 {
+            assert_eq!(entry["compatibility_tier"].as_str(), Some("v0.1_preserved"));
+            for field in [
+                "id",
+                "key",
+                "ascii",
+                "null_terminated_hex",
+                "byte_length_with_null",
+            ] {
+                assert_eq!(entry[field], v01_entries[idx][field]);
+            }
+        } else {
+            assert_eq!(entry["compatibility_tier"].as_str(), Some("v0.2_additive"));
+        }
+        raw_domains.push(raw);
+    }
+    for (i, a) in raw_domains.iter().enumerate() {
+        for (j, b) in raw_domains.iter().enumerate() {
+            if i != j {
+                assert!(!b.starts_with(a), "9 domínios devem ser livres de prefixo");
+            }
+        }
+    }
+
+    // 4. Framing ARKHE:HARDWARE:SIGNATURE:V1 preservando ARKHE:HARDWARE:SIG:V1 na raiz
+    let framing = &binding["signature_framing_v1"];
+    assert_eq!(
+        framing["magic_ascii"].as_str(),
+        Some("ARKHE:HARDWARE:SIGNATURE:V1")
+    );
+    assert_eq!(
+        framing["magic_null_terminated_hex"].as_str(),
+        Some(hex::encode(SIGNATURE_V1_MAGIC_NULL_TERMINATED).as_str())
+    );
+    assert_eq!(
+        framing["magic_bytes"].as_u64(),
+        Some(SIGNATURE_V1_MAGIC_NULL_TERMINATED.len() as u64)
+    );
+    assert_eq!(
+        framing["v01_legacy_magic_preserved"].as_str(),
+        Some("ARKHE:HARDWARE:SIG:V1")
+    );
+    assert_eq!(
+        profile["hardware_signature_envelope"]["signing_input_framing"]["magic_ascii"].as_str(),
+        Some("ARKHE:HARDWARE:SIG:V1")
+    );
+    let allowed_domains = framing["allowed_domains"]
+        .as_array()
+        .expect("allowed_domains");
+    assert_eq!(allowed_domains.len(), 9);
+
+    // 5. Tabela de mapeamento HW-C14N-I01..I08 -> CAN-I01..I14 e CAN-E001..E027
+    let mapping = &binding["invariant_and_error_mapping"];
+    let hw_map = mapping["hw_c14n_to_can_invariants"]
+        .as_array()
+        .expect("hw_c14n_to_can_invariants");
+    assert_eq!(hw_map.len(), 8);
+    let mut mapped_targets = BTreeSet::new();
+    for (idx, item) in hw_map.iter().enumerate() {
+        let expected_src = format!("HW-C14N-I{:02}", idx + 1);
+        assert_eq!(item["source_id"].as_str(), Some(expected_src.as_str()));
+        let targets = item["target_ids"].as_array().expect("target_ids");
+        assert!(!targets.is_empty());
+        for t in targets {
+            mapped_targets.insert(t.as_str().expect("target str").to_string());
+        }
+    }
+    let expected_can_invs: BTreeSet<String> = (1..=14).map(|i| format!("CAN-I{i:02}")).collect();
+    assert_eq!(mapped_targets, expected_can_invs);
+
+    let can_invs = mapping["can_invariants"]
+        .as_array()
+        .expect("can_invariants");
+    assert_eq!(can_invs.len(), 14);
+    for (idx, inv) in can_invs.iter().enumerate() {
+        let expected_id = format!("CAN-I{:02}", idx + 1);
+        assert_eq!(inv["id"].as_str(), Some(expected_id.as_str()));
+    }
+
+    let can_errors = mapping["can_error_codes"]
+        .as_array()
+        .expect("can_error_codes");
+    assert_eq!(can_errors.len(), 27);
+    for (idx, err) in can_errors.iter().enumerate() {
+        let expected_code = format!("CAN-E{:03}", idx + 1);
+        assert_eq!(err["code"].as_str(), Some(expected_code.as_str()));
+        assert!(!err["legacy_code"].as_str().unwrap_or("").is_empty());
+        let invs = err["invariants"].as_array().expect("error invariants");
+        assert!(!invs.is_empty());
+        for inv_id in invs {
+            assert!(expected_can_invs.contains(inv_id.as_str().unwrap()));
+        }
+    }
+
+    // 6. Travas epistêmicas herdadas
+    let locks = &binding["epistemic_locks_inherited"];
+    assert_eq!(locks["IMPLEMENTATION"].as_str(), Some("NOT_AUTHORIZED"));
+    assert_eq!(locks["FIXTURE_GENERATION"].as_str(), Some("NOT_AUTHORIZED"));
+    assert_eq!(locks["FABRICATION"].as_str(), Some("NOT_AUTHORIZED"));
+    assert_eq!(locks["FREEZE"].as_str(), Some("NOT_AUTHORIZED"));
+    assert_eq!(locks["authority_eligible"].as_bool(), Some(false));
+
+    // 7. Validação comportamental em runtime: inteiros negativos seguros (v0.2) vs v0.1
+    let signed_payload =
+        br#"{"min_safe":-9007199254740991,"neg_one":-1,"zero":0,"max_safe":9007199254740991}"#;
+    let (canon_signed, signed_jcs_sha) =
+        canonicalize_hardware_evidence_v02_json(signed_payload).expect("signed safe ints v0.2");
+    assert_eq!(
+        canon_signed.as_slice(),
+        br#"{"max_safe":9007199254740991,"min_safe":-9007199254740991,"neg_one":-1,"zero":0}"#
+    );
+    let empty_policy = HwArrayPolicy::new();
+    let (canon_root_neg, _) = canonicalize_hardware_json(br#"{"neg_one":-1}"#, &empty_policy)
+        .expect("raiz aceita inteiro negativo seguro");
+    assert_eq!(canon_root_neg.as_slice(), br#"{"neg_one":-1}"#);
+    assert_eq!(
+        canonicalize_hardware_json(br#"{"neg_zero":-0}"#, &empty_policy).unwrap_err(),
+        "REJECTED_NEGATIVE_ZERO"
+    );
+    for (raw_bad, expected_err) in [
+        (&b"{\"x\":-0}"[..], "REJECTED_NEGATIVE_OR_NEG_ZERO"),
+        (&b"{\"x\":-01}"[..], "REJECTED_LEADING_ZERO_NUMBER"),
+        (&b"{\"x\":+1}"[..], "REJECTED_LEADING_ZERO_NUMBER"),
+        (
+            &b"{\"x\":-9007199254740992}"[..],
+            "REJECTED_INTEGER_OUT_OF_SAFE_RANGE",
+        ),
+        (
+            &b"{\"x\":9007199254740992}"[..],
+            "REJECTED_INTEGER_OUT_OF_SAFE_RANGE",
+        ),
+        (&b"{\"x\":-1.5}"[..], "REJECTED_FLOAT_OR_EXPONENT"),
+    ] {
+        assert_eq!(
+            canonicalize_hardware_evidence_v02_json(raw_bad).unwrap_err(),
+            expected_err
+        );
+    }
+
+    // 8. Validação comportamental em runtime: limites operacionais (prof. 32, 4.096 props, 65.536 itens, 16 MiB)
+    let depth_32 = format!("{}{{}}{}", "{\"a\":".repeat(31), "}".repeat(31));
+    canonicalize_hardware_evidence_v02_json(depth_32.as_bytes()).expect("depth 32");
+    let depth_33 = format!("{}{{}}{}", "{\"a\":".repeat(32), "}".repeat(32));
+    assert_eq!(
+        canonicalize_hardware_evidence_v02_json(depth_33.as_bytes()).unwrap_err(),
+        "REJECTED_MAX_DEPTH_EXCEEDED"
+    );
+
+    let props_4096 = format!(
+        "{{{}}}",
+        (0..4096)
+            .map(|i| format!("\"k{i}\":1"))
+            .collect::<Vec<_>>()
+            .join(",")
+    );
+    canonicalize_hardware_evidence_v02_json(props_4096.as_bytes()).expect("4096 props");
+    let props_4097 = format!(
+        "{{{}}}",
+        (0..4097)
+            .map(|i| format!("\"k{i}\":1"))
+            .collect::<Vec<_>>()
+            .join(",")
+    );
+    assert_eq!(
+        canonicalize_hardware_evidence_v02_json(props_4097.as_bytes()).unwrap_err(),
+        "REJECTED_MAX_OBJECT_PROPERTIES_EXCEEDED"
+    );
+
+    let items_65536 = format!("{{\"a\":[{}]}}", vec!["0"; 65536].join(","));
+    canonicalize_hardware_evidence_v02_json(items_65536.as_bytes()).expect("65536 items");
+    let items_65537 = format!("{{\"a\":[{}]}}", vec!["0"; 65537].join(","));
+    assert_eq!(
+        canonicalize_hardware_evidence_v02_json(items_65537.as_bytes()).unwrap_err(),
+        "REJECTED_MAX_ARRAY_ITEMS_EXCEEDED"
+    );
+
+    let mut oversize = Vec::with_capacity(EVIDENCE_V02_MAX_PAYLOAD_BYTES + 16);
+    oversize.extend_from_slice(br#"{"s":""#);
+    oversize.resize(EVIDENCE_V02_MAX_PAYLOAD_BYTES + 8, b'a');
+    oversize.extend_from_slice(br#""}"#);
+    assert_eq!(
+        canonicalize_hardware_evidence_v02_json(&oversize).unwrap_err(),
+        "REJECTED_MAX_PAYLOAD_BYTES_EXCEEDED"
+    );
+
+    // 9. Validação comportamental em runtime: 9 domínios distintos + framing ARKHE:HARDWARE:SIGNATURE:V1 + Ed25519
+    let mut distinct_9 = BTreeSet::new();
+    for (_, dom_ascii) in EXPECTED_V02_DOMAINS {
+        let d_hex = compute_hardware_v02_domain_digest(dom_ascii, &canon_signed)
+            .expect("v0.2 domain digest");
+        assert_ne!(d_hex, signed_jcs_sha);
+        distinct_9.insert(d_hex);
+    }
+    assert_eq!(distinct_9.len(), 9);
+
+    let partner_digest =
+        compute_hardware_v02_domain_digest("ARKHE:HARDWARE:PARTNER_PACKAGE:V1", &canon_signed)
+            .expect("partner digest");
+    let pre_v1 = build_hardware_signature_v1_preimage(
+        "hardware_partner_submitter",
+        "key-hw-partner-01",
+        "ED25519",
+        "ARKHE:HARDWARE:PARTNER_PACKAGE:V1",
+        &partner_digest,
+        Some("ARKHE:HARDWARE:PARTNER_PACKAGE:V1"),
+    )
+    .expect("SIGNATURE:V1 preimage");
+    assert!(pre_v1.starts_with(SIGNATURE_V1_MAGIC_NULL_TERMINATED));
+
+    let (pk, sig) = sign_ed25519_preimage(&[0x77u8; 32], &pre_v1);
+    verify_hardware_ed25519(&pk, &pre_v1, &sig).expect("Ed25519 SIGNATURE:V1 verify");
+
+    assert_eq!(
+        build_hardware_signature_v1_preimage(
+            "hardware_partner_submitter",
+            "key-hw-partner-01",
+            "ED25519",
+            "ARKHE:HARDWARE:INGESTION_RECEIPT:V1",
+            &partner_digest,
+            Some("ARKHE:HARDWARE:PARTNER_PACKAGE:V1"),
+        )
+        .unwrap_err(),
+        "REJECTED_DIGEST_DOMAIN_CONFUSION"
+    );
 }

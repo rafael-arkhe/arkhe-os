@@ -1,0 +1,807 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1.schema.json",
+  "title": "ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1 — Perfis Metrológicos e de Calibração por Domínio H01–H05",
+  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12) definindo os perfis metrológicos e de calibração rastreável ao SI/ISO-IEC 17025 para os 5 domínios científico-tecnológicos de P&D de hardware (H01–H05), alinhados 1:1 com ARKHE-HARDWARE-RD-DOMAINS-MATURITY-v0.1 e ARKHE-HARDWARE-RD-METROLOGY-HSE-EVIDENCE-v0.1. Impõe orçamento de incerteza expandida GUM (JCGM 100), janela de validade estrita, rejeição fail-closed em calibração expirada, condições ambientais obrigatórias, proibição de AACA como certificador metrológico e travas imutáveis de Fase 0 (IMPLEMENTATION=NOT_AUTHORIZED, PHYSICAL_TESTS=NOT_AUTHORIZED, FREEZE=NOT_AUTHORIZED).",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1",
+    "version": "0.1.0",
+    "domain": "hardware-calibration-domain-profiles",
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "phase_0_locks": {
+      "IMPLEMENTATION": "NOT_AUTHORIZED",
+      "PHYSICAL_TESTS": "NOT_AUTHORIZED",
+      "INDUSTRIAL_VALIDATION": "NOT_ESTABLISHED",
+      "FREEZE": "NOT_AUTHORIZED",
+      "authority_eligible": false
+    },
+    "invariants": [
+      "HCDP-I01-CLOSED-FIVE-DOMAINS-H01-H05",
+      "HCDP-I02-DOMAIN-TO-PROFILE-BIJECTION",
+      "HCDP-I03-SI-ISO-IEC-17025-TRACEABILITY-REQUIRED",
+      "HCDP-I04-GUM-EXPANDED-UNCERTAINTY-BUDGET-REQUIRED",
+      "HCDP-I05-EXPIRED-CALIBRATION-FAIL-CLOSED-REJECT",
+      "HCDP-I06-ENVIRONMENTAL-CONDITIONS-RECORDED",
+      "HCDP-I07-NO-SELF-VERIFICATION-AND-NO-AACA-CERTIFIER",
+      "HCDP-I08-DRIFT-THRESHOLD-RECALIBRATION-TRIGGER",
+      "HCDP-I09-READONLY-COMPOSITION-WITH-AOS-CONTRACTS",
+      "HCDP-I10-PHASE-0-LOCKS-IMMUTABLE"
+    ],
+    "cross_field_invariants": [
+      "calibration_window.calibration_valid_until_utc > calibration_window.calibrated_at_utc",
+      "calibration_window.observed_interval_days <= calibration_window.max_calibration_interval_days",
+      "metrology_authority.executor_entity_id != metrology_authority.metrology_certifier_entity_id",
+      "uncertainty_budget.expanded_uncertainty_percent <= uncertainty_budget.max_relative_uncertainty_percent"
+    ],
+    "domain_profile_catalog": {
+      "H01": {
+        "name": "Computing Hardware",
+        "profile_id": "H01_COMPUTING_METROLOGY_PROFILE",
+        "mandatory_measurand_classes": [
+          "TIMING_JITTER_PS",
+          "POWER_RAIL_VOLTAGE_CURRENT",
+          "DIE_THERMAL_TEMPERATURE_K",
+          "SIGNAL_INTEGRITY_IMPEDANCE_OHM"
+        ],
+        "max_calibration_interval_days": 365
+      },
+      "H02": {
+        "name": "Battery & Energy Storage",
+        "profile_id": "H02_BATTERY_ENERGY_STORAGE_PROFILE",
+        "mandatory_measurand_classes": [
+          "CELL_VOLTAGE_CURRENT_CAPACITY",
+          "ELECTROCHEMICAL_IMPEDANCE_EIS",
+          "CALORIMETRY_THERMAL_RUNAWAY_W",
+          "CHAMBER_TEMPERATURE_HUMIDITY"
+        ],
+        "max_calibration_interval_days": 180
+      },
+      "H03": {
+        "name": "Photovoltaics & Solar Energy",
+        "profile_id": "H03_PHOTOVOLTAICS_SOLAR_PROFILE",
+        "mandatory_measurand_classes": [
+          "SPECTRAL_IRRADIANCE_AM15G",
+          "EXTERNAL_QUANTUM_EFFICIENCY_EQE",
+          "REFERENCE_CELL_IV_FILL_FACTOR",
+          "PHOTOTHERMAL_STABILITY_K"
+        ],
+        "max_calibration_interval_days": 180
+      },
+      "H04": {
+        "name": "Electronic Systems",
+        "profile_id": "H04_ELECTRONIC_SYSTEMS_PROFILE",
+        "mandatory_measurand_classes": [
+          "POWER_ELECTRONICS_DC_AC_RMS",
+          "EMC_EMI_CONDUCTED_RADIATED",
+          "DIELECTRIC_ISOLATION_HIPOT",
+          "VNA_OSCILLOSCOPE_BANDWIDTH"
+        ],
+        "max_calibration_interval_days": 365
+      },
+      "H05": {
+        "name": "Advanced Materials & Manufacturing",
+        "profile_id": "H05_MATERIALS_MANUFACTURING_PROFILE",
+        "mandatory_measurand_classes": [
+          "DIMENSIONAL_CMM_PROFILOMETRY_M",
+          "MECHANICAL_TENSILE_HARDNESS_PA",
+          "COMPOSITIONAL_XRD_SEM_EDS",
+          "PROCESS_ENVIRONMENT_CONTROL"
+        ],
+        "max_calibration_interval_days": 365
+      }
+    },
+    "format_policy": {
+      "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+      "draft_2020_12_annotation_trap_mitigated": true
+    },
+    "immutable_contract_refs": {
+      "domains_maturity": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-RD-DOMAINS-MATURITY-v0.1.schema.json",
+      "metrology_hse": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-RD-METROLOGY-HSE-EVIDENCE-v0.1.schema.json",
+      "provenance": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+      "hw": "https://arkhe.computer/schemas/aos/v1/AOS-HW-001.schema.json",
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "profile_record_id",
+    "domain_id",
+    "domain_profile_id",
+    "IMPLEMENTATION",
+    "PHYSICAL_TESTS",
+    "INDUSTRIAL_VALIDATION",
+    "FREEZE",
+    "authority_eligible",
+    "self_verification_allowed",
+    "expired_calibration_action",
+    "mandatory_verification_tracks",
+    "measurand_profiles",
+    "uncertainty_budget",
+    "calibration_window",
+    "environmental_conditions",
+    "metrology_authority",
+    "drift_control_policy",
+    "artifact_digest",
+    "recorded_at_utc",
+    "immutable_contract_refs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "arkhe.hardware.calibration_domain_profiles.v0.1",
+      "description": "Versão fechada do contrato de perfis metrológicos por domínio H01–H05."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1",
+      "description": "Identificador normativo imutável deste contrato."
+    },
+    "profile_record_id": {
+      "$ref": "#/$defs/Identifier",
+      "description": "Identificador único do registro de perfil metrológico."
+    },
+    "domain_id": {
+      "$ref": "#/$defs/HardwareRdDomainId",
+      "description": "Domínio científico-tecnológico fechado (H01–H05)."
+    },
+    "domain_profile_id": {
+      "$ref": "#/$defs/CalibrationDomainProfileId",
+      "description": "Perfil metrológico canônico bijetivamente vinculado a domain_id."
+    },
+    "IMPLEMENTATION": {
+      "type": "string",
+      "const": "NOT_AUTHORIZED",
+      "description": "Trava normativa de Fase 0 (HCDP-I10): implementação permanece estritamente NOT_AUTHORIZED."
+    },
+    "PHYSICAL_TESTS": {
+      "type": "string",
+      "const": "NOT_AUTHORIZED",
+      "description": "Trava normativa de Fase 0 (HCDP-I10): ensaios físicos permanecem estritamente NOT_AUTHORIZED."
+    },
+    "INDUSTRIAL_VALIDATION": {
+      "type": "string",
+      "const": "NOT_ESTABLISHED",
+      "description": "Trava normativa de Fase 0 (HCDP-I10): validação industrial permanece estritamente NOT_ESTABLISHED."
+    },
+    "FREEZE": {
+      "type": "string",
+      "const": "NOT_AUTHORIZED",
+      "description": "Trava normativa de Fase 0 (HCDP-I10): congelamento permanece estritamente NOT_AUTHORIZED."
+    },
+    "authority_eligible": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante normativo: perfis metrológicos nunca concedem autoridade executiva ou de governança."
+    },
+    "self_verification_allowed": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante fail-closed (HCDP-I07): autoverificação metrológica é estritamente proibida."
+    },
+    "expired_calibration_action": {
+      "type": "string",
+      "const": "FAIL_CLOSED_REJECT",
+      "description": "Invariante HCDP-I05: calibração expirada obriga rejeição fail-closed sem degradação silenciosa."
+    },
+    "mandatory_verification_tracks": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 10,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/VerificationTrackId"
+      },
+      "allOf": [
+        {
+          "contains": {
+            "const": "VT02_DIMENSIONAL_AND_PHYSICAL_CONSISTENCY"
+          }
+        },
+        {
+          "contains": {
+            "const": "VT06_INDEPENDENT_ACCREDITED_METROLOGY"
+          }
+        }
+      ],
+      "description": "Trilhas de verificação obrigatórias do catálogo VT01–VT10 (exige no mínimo VT02 e VT06)."
+    },
+    "measurand_profiles": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "items": {
+        "$ref": "#/$defs/MeasurandProfile"
+      },
+      "description": "Lista de mensurandos calibrados com unidade SI, faixa de medição e padrão de referência."
+    },
+    "uncertainty_budget": {
+      "$ref": "#/$defs/UncertaintyBudget",
+      "description": "Orçamento de incerteza expandida segundo GUM (JCGM 100)."
+    },
+    "calibration_window": {
+      "$ref": "#/$defs/CalibrationWindow",
+      "description": "Janela temporal estrita de validade de calibração em RFC 3339 UTC."
+    },
+    "environmental_conditions": {
+      "$ref": "#/$defs/EnvironmentalConditions",
+      "description": "Condições ambientais laboratoriais registradas durante calibração/medição."
+    },
+    "metrology_authority": {
+      "$ref": "#/$defs/MetrologyAuthority",
+      "description": "Autoridade metrológica acreditada e bloqueio explícito de AACA."
+    },
+    "drift_control_policy": {
+      "$ref": "#/$defs/DriftControlPolicy",
+      "description": "Política de monitoramento de deriva instrumental e gatilho obrigatório de recalibração."
+    },
+    "artifact_digest": {
+      "$ref": "#/$defs/PrefixedDigest",
+      "description": "Digest criptográfico imutável (sha256 ou blake3) do pacote de perfil de calibração."
+    },
+    "recorded_at_utc": {
+      "$ref": "#/$defs/UtcTimestamp",
+      "description": "Instante UTC em formato RFC 3339 estrito do registro."
+    },
+    "immutable_contract_refs": {
+      "$ref": "#/$defs/ImmutableContractRefs",
+      "description": "Referências imutáveis somente leitura por $id aos contratos canônicos."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "domain_id": {
+            "const": "H01"
+          }
+        },
+        "required": [
+          "domain_id"
+        ]
+      },
+      "then": {
+        "properties": {
+          "domain_profile_id": {
+            "const": "H01_COMPUTING_METROLOGY_PROFILE"
+          },
+          "calibration_window": {
+            "properties": {
+              "max_calibration_interval_days": {
+                "maximum": 365
+              }
+            }
+          },
+          "measurand_profiles": {
+            "items": {
+              "properties": {
+                "measurand_class": {
+                  "enum": [
+                    "TIMING_JITTER_PS",
+                    "POWER_RAIL_VOLTAGE_CURRENT",
+                    "DIE_THERMAL_TEMPERATURE_K",
+                    "SIGNAL_INTEGRITY_IMPEDANCE_OHM"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "domain_id": {
+            "const": "H02"
+          }
+        },
+        "required": [
+          "domain_id"
+        ]
+      },
+      "then": {
+        "properties": {
+          "domain_profile_id": {
+            "const": "H02_BATTERY_ENERGY_STORAGE_PROFILE"
+          },
+          "calibration_window": {
+            "properties": {
+              "max_calibration_interval_days": {
+                "maximum": 180
+              }
+            }
+          },
+          "measurand_profiles": {
+            "items": {
+              "properties": {
+                "measurand_class": {
+                  "enum": [
+                    "CELL_VOLTAGE_CURRENT_CAPACITY",
+                    "ELECTROCHEMICAL_IMPEDANCE_EIS",
+                    "CALORIMETRY_THERMAL_RUNAWAY_W",
+                    "CHAMBER_TEMPERATURE_HUMIDITY"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "domain_id": {
+            "const": "H03"
+          }
+        },
+        "required": [
+          "domain_id"
+        ]
+      },
+      "then": {
+        "properties": {
+          "domain_profile_id": {
+            "const": "H03_PHOTOVOLTAICS_SOLAR_PROFILE"
+          },
+          "calibration_window": {
+            "properties": {
+              "max_calibration_interval_days": {
+                "maximum": 180
+              }
+            }
+          },
+          "measurand_profiles": {
+            "items": {
+              "properties": {
+                "measurand_class": {
+                  "enum": [
+                    "SPECTRAL_IRRADIANCE_AM15G",
+                    "EXTERNAL_QUANTUM_EFFICIENCY_EQE",
+                    "REFERENCE_CELL_IV_FILL_FACTOR",
+                    "PHOTOTHERMAL_STABILITY_K"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "domain_id": {
+            "const": "H04"
+          }
+        },
+        "required": [
+          "domain_id"
+        ]
+      },
+      "then": {
+        "properties": {
+          "domain_profile_id": {
+            "const": "H04_ELECTRONIC_SYSTEMS_PROFILE"
+          },
+          "calibration_window": {
+            "properties": {
+              "max_calibration_interval_days": {
+                "maximum": 365
+              }
+            }
+          },
+          "measurand_profiles": {
+            "items": {
+              "properties": {
+                "measurand_class": {
+                  "enum": [
+                    "POWER_ELECTRONICS_DC_AC_RMS",
+                    "EMC_EMI_CONDUCTED_RADIATED",
+                    "DIELECTRIC_ISOLATION_HIPOT",
+                    "VNA_OSCILLOSCOPE_BANDWIDTH"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "domain_id": {
+            "const": "H05"
+          }
+        },
+        "required": [
+          "domain_id"
+        ]
+      },
+      "then": {
+        "properties": {
+          "domain_profile_id": {
+            "const": "H05_MATERIALS_MANUFACTURING_PROFILE"
+          },
+          "calibration_window": {
+            "properties": {
+              "max_calibration_interval_days": {
+                "maximum": 365
+              }
+            }
+          },
+          "measurand_profiles": {
+            "items": {
+              "properties": {
+                "measurand_class": {
+                  "enum": [
+                    "DIMENSIONAL_CMM_PROFILOMETRY_M",
+                    "MECHANICAL_TENSILE_HARDNESS_PA",
+                    "COMPOSITIONAL_XRD_SEM_EDS",
+                    "PROCESS_ENVIRONMENT_CONTROL"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "Identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:/-]+$"
+    },
+    "NonAacaEntityId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:/-]+$",
+      "not": {
+        "pattern": "(^|[^A-Za-z0-9])[Aa][Aa][Cc][Aa]($|[^A-Za-z0-9])"
+      },
+      "description": "Identificador de entidade acreditada que nunca pode referenciar AACA."
+    },
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": ".*\\S.*"
+    },
+    "UtcTimestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$"
+    },
+    "PrefixedDigest": {
+      "type": "string",
+      "pattern": "^(sha256|blake3):[0-9a-f]{64}$"
+    },
+    "HardwareRdDomainId": {
+      "type": "string",
+      "enum": [
+        "H01",
+        "H02",
+        "H03",
+        "H04",
+        "H05"
+      ]
+    },
+    "CalibrationDomainProfileId": {
+      "type": "string",
+      "enum": [
+        "H01_COMPUTING_METROLOGY_PROFILE",
+        "H02_BATTERY_ENERGY_STORAGE_PROFILE",
+        "H03_PHOTOVOLTAICS_SOLAR_PROFILE",
+        "H04_ELECTRONIC_SYSTEMS_PROFILE",
+        "H05_MATERIALS_MANUFACTURING_PROFILE"
+      ]
+    },
+    "VerificationTrackId": {
+      "type": "string",
+      "enum": [
+        "VT01_SPECIFICATION_AND_BOUNDARY_AUDIT",
+        "VT02_DIMENSIONAL_AND_PHYSICAL_CONSISTENCY",
+        "VT03_NUMERICAL_VVUQ_CONVERGENCE",
+        "VT04_PROVENANCE_AND_REPRODUCIBILITY",
+        "VT05_BENCH_PROTOTYPE_CHARACTERIZATION",
+        "VT06_INDEPENDENT_ACCREDITED_METROLOGY",
+        "VT07_ENVIRONMENTAL_AND_RELIABILITY_STRESS",
+        "VT08_SAFETY_CONTAINMENT_AND_FAILURE_MODES",
+        "VT09_PILOT_LOT_YIELD_AND_PROCESS_CONTROL",
+        "VT10_INDUSTRIAL_STANDARDS_AND_SUPPLY_AUDIT"
+      ]
+    },
+    "MeasurandClassId": {
+      "type": "string",
+      "enum": [
+        "TIMING_JITTER_PS",
+        "POWER_RAIL_VOLTAGE_CURRENT",
+        "DIE_THERMAL_TEMPERATURE_K",
+        "SIGNAL_INTEGRITY_IMPEDANCE_OHM",
+        "CELL_VOLTAGE_CURRENT_CAPACITY",
+        "ELECTROCHEMICAL_IMPEDANCE_EIS",
+        "CALORIMETRY_THERMAL_RUNAWAY_W",
+        "CHAMBER_TEMPERATURE_HUMIDITY",
+        "SPECTRAL_IRRADIANCE_AM15G",
+        "EXTERNAL_QUANTUM_EFFICIENCY_EQE",
+        "REFERENCE_CELL_IV_FILL_FACTOR",
+        "PHOTOTHERMAL_STABILITY_K",
+        "POWER_ELECTRONICS_DC_AC_RMS",
+        "EMC_EMI_CONDUCTED_RADIATED",
+        "DIELECTRIC_ISOLATION_HIPOT",
+        "VNA_OSCILLOSCOPE_BANDWIDTH",
+        "DIMENSIONAL_CMM_PROFILOMETRY_M",
+        "MECHANICAL_TENSILE_HARDNESS_PA",
+        "COMPOSITIONAL_XRD_SEM_EDS",
+        "PROCESS_ENVIRONMENT_CONTROL"
+      ]
+    },
+    "MeasurandProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "measurand_class",
+        "si_unit",
+        "reference_standard_id",
+        "traceability_chain_ref",
+        "measurement_range_min",
+        "measurement_range_max",
+        "si_traceable"
+      ],
+      "properties": {
+        "measurand_class": {
+          "$ref": "#/$defs/MeasurandClassId"
+        },
+        "si_unit": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Unidade SI canônica ou derivada aceita para o mensurando."
+        },
+        "reference_standard_id": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Padrão de referência rastreável ao SI (NMI/BIPM)."
+        },
+        "traceability_chain_ref": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Referência à cadeia ininterrupta de rastreabilidade SI/ISO-IEC 17025."
+        },
+        "measurement_range_min": {
+          "type": "number"
+        },
+        "measurement_range_max": {
+          "type": "number"
+        },
+        "si_traceable": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "UncertaintyBudget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "methodology",
+        "expanded_uncertainty_percent",
+        "max_relative_uncertainty_percent",
+        "coverage_factor_k",
+        "confidence_level_percent",
+        "type_a_evaluated",
+        "type_b_evaluated"
+      ],
+      "properties": {
+        "methodology": {
+          "type": "string",
+          "enum": [
+            "GUM_JCGM_100",
+            "GUM_MONTE_CARLO_JCGM_101"
+          ]
+        },
+        "expanded_uncertainty_percent": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100
+        },
+        "max_relative_uncertainty_percent": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100
+        },
+        "coverage_factor_k": {
+          "type": "number",
+          "minimum": 1
+        },
+        "confidence_level_percent": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100
+        },
+        "type_a_evaluated": {
+          "type": "boolean",
+          "const": true
+        },
+        "type_b_evaluated": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "CalibrationWindow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "calibration_certificate_id",
+        "calibrated_at_utc",
+        "calibration_valid_until_utc",
+        "max_calibration_interval_days",
+        "observed_interval_days"
+      ],
+      "properties": {
+        "calibration_certificate_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "calibrated_at_utc": {
+          "$ref": "#/$defs/UtcTimestamp"
+        },
+        "calibration_valid_until_utc": {
+          "$ref": "#/$defs/UtcTimestamp"
+        },
+        "max_calibration_interval_days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 365
+        },
+        "observed_interval_days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 365
+        }
+      }
+    },
+    "EnvironmentalConditions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ambient_temperature_c",
+        "relative_humidity_percent",
+        "barometric_pressure_kpa",
+        "environment_logged"
+      ],
+      "properties": {
+        "ambient_temperature_c": {
+          "type": "number",
+          "minimum": -273.15,
+          "maximum": 150
+        },
+        "relative_humidity_percent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "barometric_pressure_kpa": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 200
+        },
+        "environment_logged": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "MetrologyAuthority": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "executor_entity_id",
+        "metrology_certifier_authority_type",
+        "metrology_certifier_entity_id",
+        "aaca_may_certify_metrology",
+        "disjoint_certifier_rule"
+      ],
+      "properties": {
+        "executor_entity_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "metrology_certifier_authority_type": {
+          "type": "string",
+          "enum": [
+            "ISO_IEC_17025_ACCREDITED_LAB",
+            "NATIONAL_METROLOGY_INSTITUTE",
+            "CIPM_MRA_SIGNATORY_LAB"
+          ]
+        },
+        "metrology_certifier_entity_id": {
+          "$ref": "#/$defs/NonAacaEntityId"
+        },
+        "aaca_may_certify_metrology": {
+          "type": "boolean",
+          "const": false
+        },
+        "disjoint_certifier_rule": {
+          "type": "string",
+          "const": "executor_entity_id != metrology_certifier_entity_id"
+        }
+      }
+    },
+    "DriftControlPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "max_allowed_drift_percent",
+        "drift_breach_action",
+        "silent_drift_compensation_allowed"
+      ],
+      "properties": {
+        "max_allowed_drift_percent": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 50
+        },
+        "drift_breach_action": {
+          "type": "string",
+          "enum": [
+            "QUARANTINE_AND_RECALIBRATE",
+            "FAIL_CLOSED_REJECT"
+          ]
+        },
+        "silent_drift_compensation_allowed": {
+          "type": "boolean",
+          "const": false
+        }
+      }
+    },
+    "ImmutableContractRefs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "domains_maturity_contract_id",
+        "metrology_hse_contract_id",
+        "provenance_contract_id",
+        "hw_contract_id",
+        "auth_contract_id",
+        "effect_contract_id",
+        "recovery_contract_id"
+      ],
+      "properties": {
+        "domains_maturity_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-RD-DOMAINS-MATURITY-v0.1.schema.json"
+        },
+        "metrology_hse_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-RD-METROLOGY-HSE-EVIDENCE-v0.1.schema.json"
+        },
+        "provenance_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
+        },
+        "hw_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-HW-001.schema.json"
+        },
+        "auth_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+        },
+        "effect_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+        },
+        "recovery_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        }
+      }
+    }
+  }
+}

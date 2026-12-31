@@ -1,0 +1,746 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-INGESTION-STATE-MACHINE-v0.1.schema.json",
+  "title": "ARKHE-HARDWARE-INGESTION-STATE-MACHINE-v0.1 — Máquina de Estados Fail-Closed de Ingestão de Evidências de Hardware",
+  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12) formalizando a máquina de estados de ingestão de medições e pacotes de evidência de P&D de hardware (H01–H05). Impõe progressão estritamente monotônica sem pulos silenciosos (CAPTURED_RAW -> CUSTODY_SEALED -> SIGNATURE_ATTESTED -> CALIBRATION_VERIFIED -> SEMANTICALLY_VALIDATED -> INDEPENDENTLY_ACCEPTED), estados de contenção QUARANTINED e terminal irreversível REJECTED_FAIL_CLOSED, acoplamento explícito aos contratos de assinatura/custódia, perfis metrológicos e validação semântica, proibição de autoverificação e travas de Fase 0.",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-HARDWARE-INGESTION-STATE-MACHINE-v0.1",
+    "version": "0.1.0",
+    "domain": "hardware-ingestion-state-machine",
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "phase_0_locks": {
+      "IMPLEMENTATION": "NOT_AUTHORIZED",
+      "PHYSICAL_TESTS": "NOT_AUTHORIZED",
+      "FREEZE": "NOT_AUTHORIZED",
+      "authority_eligible": false
+    },
+    "invariants": [
+      "HISM-I01-CLOSED-EIGHT-INGESTION-STATES",
+      "HISM-I02-MONOTONIC-NO-SILENT-STAGE-SKIP",
+      "HISM-I03-REJECTED-FAIL-CLOSED-IS-TERMINAL",
+      "HISM-I04-QUARANTINED-REQUIRES-FULL-REINGESTION-FROM-RAW",
+      "HISM-I05-ACCEPTED-REQUIRES-ALL-GATES-AND-ZERO-BLOCKERS",
+      "HISM-I06-QUARANTINE-AND-REJECT-REQUIRE-BLOCKING-CODES",
+      "HISM-I07-DISJOINT-INDEPENDENT-VERIFIER-NO-SELF-VERIFICATION",
+      "HISM-I08-RAW-IMMUTABILITY-AND-APPEND-ONLY-TRANSITION-LOG",
+      "HISM-I09-READONLY-COMPOSITION-WITH-AOS-CONTRACTS",
+      "HISM-I10-PHASE-0-LOCKS-IMMUTABLE"
+    ],
+    "cross_field_invariants": [
+      "actor_separation.ingestor_entity_id != actor_separation.independent_verifier_entity_id",
+      "transition_sequence_index >= 1",
+      "if from_state != to_state: previous_transition_digest != current_transition_digest"
+    ],
+    "states": [
+      "CAPTURED_RAW",
+      "CUSTODY_SEALED",
+      "SIGNATURE_ATTESTED",
+      "CALIBRATION_VERIFIED",
+      "SEMANTICALLY_VALIDATED",
+      "INDEPENDENTLY_ACCEPTED",
+      "QUARANTINED",
+      "REJECTED_FAIL_CLOSED"
+    ],
+    "format_policy": {
+      "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+      "draft_2020_12_annotation_trap_mitigated": true
+    },
+    "immutable_contract_refs": {
+      "domains_maturity": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-RD-DOMAINS-MATURITY-v0.1.schema.json",
+      "calibration_profiles": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1.schema.json",
+      "signature_attestation": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-SIGNATURE-AND-ATTESTATION-CONTRACT-v0.1.schema.json",
+      "semantic_validation": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-SEMANTIC-VALIDATION-CONTRACT-v0.1.schema.json",
+      "provenance": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "transition_id",
+    "ingestion_batch_id",
+    "domain_id",
+    "from_state",
+    "to_state",
+    "transition_sequence_index",
+    "IMPLEMENTATION",
+    "PHYSICAL_TESTS",
+    "FREEZE",
+    "authority_eligible",
+    "self_verification_allowed",
+    "silent_skip_allowed",
+    "raw_payload_digest",
+    "previous_transition_digest",
+    "current_transition_digest",
+    "gate_status",
+    "actor_separation",
+    "blocking_codes",
+    "transition_reason",
+    "recorded_at_utc",
+    "immutable_contract_refs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "arkhe.hardware.ingestion_state_machine.v0.1",
+      "description": "Versão fechada do contrato da máquina de estados de ingestão de hardware."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-HARDWARE-INGESTION-STATE-MACHINE-v0.1",
+      "description": "Identificador normativo imutável deste contrato."
+    },
+    "transition_id": {
+      "$ref": "#/$defs/Identifier",
+      "description": "Identificador único e imutável desta transição de estado."
+    },
+    "ingestion_batch_id": {
+      "$ref": "#/$defs/Identifier",
+      "description": "Identificador do lote de ingestão de evidências de hardware."
+    },
+    "domain_id": {
+      "$ref": "#/$defs/HardwareRdDomainId",
+      "description": "Domínio científico-tecnológico fechado (H01–H05)."
+    },
+    "from_state": {
+      "$ref": "#/$defs/IngestionStateId",
+      "description": "Estado de origem na máquina de estados fechada de ingestão."
+    },
+    "to_state": {
+      "$ref": "#/$defs/IngestionStateId",
+      "description": "Estado de destino na máquina de estados fechada de ingestão."
+    },
+    "transition_sequence_index": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Índice monotônico da transição no log append-only do lote."
+    },
+    "IMPLEMENTATION": {
+      "type": "string",
+      "const": "NOT_AUTHORIZED",
+      "description": "Trava de Fase 0 (HISM-I10): implementação permanece NOT_AUTHORIZED."
+    },
+    "PHYSICAL_TESTS": {
+      "type": "string",
+      "const": "NOT_AUTHORIZED",
+      "description": "Trava de Fase 0 (HISM-I10): ensaios físicos permanecem NOT_AUTHORIZED."
+    },
+    "FREEZE": {
+      "type": "string",
+      "const": "NOT_AUTHORIZED",
+      "description": "Trava de Fase 0 (HISM-I10): congelamento permanece NOT_AUTHORIZED."
+    },
+    "authority_eligible": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante normativo: transições de ingestão nunca concedem autoridade executiva."
+    },
+    "self_verification_allowed": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante fail-closed (HISM-I07): autoverificação é estritamente proibida."
+    },
+    "silent_skip_allowed": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante HISM-I02: pular estágios de custódia, assinatura, calibração ou validação semântica é proibido."
+    },
+    "raw_payload_digest": {
+      "$ref": "#/$defs/PrefixedDigest",
+      "description": "Digest imutável do dado bruto capturado em CAPTURED_RAW."
+    },
+    "previous_transition_digest": {
+      "$ref": "#/$defs/PrefixedDigest",
+      "description": "Digest criptográfico da transição anterior na cadeia append-only."
+    },
+    "current_transition_digest": {
+      "$ref": "#/$defs/PrefixedDigest",
+      "description": "Digest criptográfico da transição atual."
+    },
+    "gate_status": {
+      "$ref": "#/$defs/IngestionGateStatus",
+      "description": "Estado booleano dos portões de custódia, assinatura, calibração, semântica e verificação independente."
+    },
+    "actor_separation": {
+      "$ref": "#/$defs/ActorSeparation",
+      "description": "Separação obrigatória entre entidade ingestora e verificador independente."
+    },
+    "blocking_codes": {
+      "type": "array",
+      "maxItems": 32,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/BlockingCodeId"
+      },
+      "description": "Códigos de bloqueio fail-closed; obrigatórios em QUARANTINED/REJECTED_FAIL_CLOSED e obrigatoriamente vazios em INDEPENDENTLY_ACCEPTED."
+    },
+    "transition_reason": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Justificativa objetiva e auditável da transição."
+    },
+    "recorded_at_utc": {
+      "$ref": "#/$defs/UtcTimestamp",
+      "description": "Instante UTC em formato RFC 3339 estrito."
+    },
+    "immutable_contract_refs": {
+      "$ref": "#/$defs/ImmutableContractRefs",
+      "description": "Referências imutáveis somente leitura aos contratos acoplados."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "from_state": {
+            "const": "CAPTURED_RAW"
+          }
+        },
+        "required": [
+          "from_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "to_state": {
+            "enum": [
+              "CUSTODY_SEALED",
+              "QUARANTINED",
+              "REJECTED_FAIL_CLOSED"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "from_state": {
+            "const": "CUSTODY_SEALED"
+          }
+        },
+        "required": [
+          "from_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "to_state": {
+            "enum": [
+              "SIGNATURE_ATTESTED",
+              "QUARANTINED",
+              "REJECTED_FAIL_CLOSED"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "from_state": {
+            "const": "SIGNATURE_ATTESTED"
+          }
+        },
+        "required": [
+          "from_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "to_state": {
+            "enum": [
+              "CALIBRATION_VERIFIED",
+              "QUARANTINED",
+              "REJECTED_FAIL_CLOSED"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "from_state": {
+            "const": "CALIBRATION_VERIFIED"
+          }
+        },
+        "required": [
+          "from_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "to_state": {
+            "enum": [
+              "SEMANTICALLY_VALIDATED",
+              "QUARANTINED",
+              "REJECTED_FAIL_CLOSED"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "from_state": {
+            "const": "SEMANTICALLY_VALIDATED"
+          }
+        },
+        "required": [
+          "from_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "to_state": {
+            "enum": [
+              "INDEPENDENTLY_ACCEPTED",
+              "QUARANTINED",
+              "REJECTED_FAIL_CLOSED"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "from_state": {
+            "const": "INDEPENDENTLY_ACCEPTED"
+          }
+        },
+        "required": [
+          "from_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "to_state": {
+            "enum": [
+              "INDEPENDENTLY_ACCEPTED",
+              "QUARANTINED",
+              "REJECTED_FAIL_CLOSED"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "from_state": {
+            "const": "QUARANTINED"
+          }
+        },
+        "required": [
+          "from_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "to_state": {
+            "enum": [
+              "CAPTURED_RAW",
+              "QUARANTINED",
+              "REJECTED_FAIL_CLOSED"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "from_state": {
+            "const": "REJECTED_FAIL_CLOSED"
+          }
+        },
+        "required": [
+          "from_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "to_state": {
+            "const": "REJECTED_FAIL_CLOSED"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "to_state": {
+            "const": "CUSTODY_SEALED"
+          }
+        },
+        "required": [
+          "to_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "gate_status": {
+            "properties": {
+              "raw_digest_locked": {
+                "const": true
+              },
+              "custody_chain_continuous": {
+                "const": true
+              }
+            }
+          },
+          "blocking_codes": {
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "to_state": {
+            "const": "SIGNATURE_ATTESTED"
+          }
+        },
+        "required": [
+          "to_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "gate_status": {
+            "properties": {
+              "raw_digest_locked": {
+                "const": true
+              },
+              "custody_chain_continuous": {
+                "const": true
+              },
+              "signature_and_attestation_verified": {
+                "const": true
+              }
+            }
+          },
+          "blocking_codes": {
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "to_state": {
+            "const": "CALIBRATION_VERIFIED"
+          }
+        },
+        "required": [
+          "to_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "gate_status": {
+            "properties": {
+              "raw_digest_locked": {
+                "const": true
+              },
+              "custody_chain_continuous": {
+                "const": true
+              },
+              "signature_and_attestation_verified": {
+                "const": true
+              },
+              "calibration_profile_verified": {
+                "const": true
+              }
+            }
+          },
+          "blocking_codes": {
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "to_state": {
+            "const": "SEMANTICALLY_VALIDATED"
+          }
+        },
+        "required": [
+          "to_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "gate_status": {
+            "properties": {
+              "raw_digest_locked": {
+                "const": true
+              },
+              "custody_chain_continuous": {
+                "const": true
+              },
+              "signature_and_attestation_verified": {
+                "const": true
+              },
+              "calibration_profile_verified": {
+                "const": true
+              },
+              "semantic_validation_passed": {
+                "const": true
+              }
+            }
+          },
+          "blocking_codes": {
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "to_state": {
+            "const": "INDEPENDENTLY_ACCEPTED"
+          }
+        },
+        "required": [
+          "to_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "gate_status": {
+            "properties": {
+              "raw_digest_locked": {
+                "const": true
+              },
+              "custody_chain_continuous": {
+                "const": true
+              },
+              "signature_and_attestation_verified": {
+                "const": true
+              },
+              "calibration_profile_verified": {
+                "const": true
+              },
+              "semantic_validation_passed": {
+                "const": true
+              },
+              "independent_verifier_disjoint": {
+                "const": true
+              }
+            }
+          },
+          "blocking_codes": {
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "to_state": {
+            "enum": [
+              "QUARANTINED",
+              "REJECTED_FAIL_CLOSED"
+            ]
+          }
+        },
+        "required": [
+          "to_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "blocking_codes": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "Identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:/-]+$"
+    },
+    "NonAacaEntityId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:/-]+$",
+      "not": {
+        "pattern": "(^|[^A-Za-z0-9])[Aa][Aa][Cc][Aa]($|[^A-Za-z0-9])"
+      }
+    },
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": ".*\\S.*"
+    },
+    "UtcTimestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$"
+    },
+    "PrefixedDigest": {
+      "type": "string",
+      "pattern": "^(sha256|blake3):[0-9a-f]{64}$"
+    },
+    "HardwareRdDomainId": {
+      "type": "string",
+      "enum": [
+        "H01",
+        "H02",
+        "H03",
+        "H04",
+        "H05"
+      ]
+    },
+    "IngestionStateId": {
+      "type": "string",
+      "enum": [
+        "CAPTURED_RAW",
+        "CUSTODY_SEALED",
+        "SIGNATURE_ATTESTED",
+        "CALIBRATION_VERIFIED",
+        "SEMANTICALLY_VALIDATED",
+        "INDEPENDENTLY_ACCEPTED",
+        "QUARANTINED",
+        "REJECTED_FAIL_CLOSED"
+      ]
+    },
+    "BlockingCodeId": {
+      "type": "string",
+      "enum": [
+        "CUSTODY_CHAIN_BROKEN",
+        "TAMPER_SEAL_COMPROMISED",
+        "SIGNATURE_VERIFICATION_FAILED",
+        "ATTESTATION_MISMATCH",
+        "CALIBRATION_EXPIRED",
+        "UNCERTAINTY_BUDGET_EXCEEDED",
+        "SEMANTIC_PHYSICAL_VIOLATION",
+        "EPISTEMIC_ORIGIN_MISCLASSIFICATION",
+        "SELF_VERIFICATION_DETECTED",
+        "AACA_AUTHORITY_VIOLATION",
+        "RAW_PAYLOAD_MUTATION_DETECTED",
+        "POST_HOC_CERTIFICATE_REVOKED"
+      ]
+    },
+    "IngestionGateStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "raw_digest_locked",
+        "custody_chain_continuous",
+        "signature_and_attestation_verified",
+        "calibration_profile_verified",
+        "semantic_validation_passed",
+        "independent_verifier_disjoint"
+      ],
+      "properties": {
+        "raw_digest_locked": {
+          "type": "boolean"
+        },
+        "custody_chain_continuous": {
+          "type": "boolean"
+        },
+        "signature_and_attestation_verified": {
+          "type": "boolean"
+        },
+        "calibration_profile_verified": {
+          "type": "boolean"
+        },
+        "semantic_validation_passed": {
+          "type": "boolean"
+        },
+        "independent_verifier_disjoint": {
+          "type": "boolean"
+        }
+      }
+    },
+    "ActorSeparation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ingestor_entity_id",
+        "independent_verifier_entity_id",
+        "disjoint_actors_rule"
+      ],
+      "properties": {
+        "ingestor_entity_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "independent_verifier_entity_id": {
+          "$ref": "#/$defs/NonAacaEntityId"
+        },
+        "disjoint_actors_rule": {
+          "type": "string",
+          "const": "ingestor_entity_id != independent_verifier_entity_id"
+        }
+      }
+    },
+    "ImmutableContractRefs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "domains_maturity_contract_id",
+        "calibration_profiles_contract_id",
+        "signature_attestation_contract_id",
+        "semantic_validation_contract_id",
+        "provenance_contract_id",
+        "auth_contract_id",
+        "effect_contract_id",
+        "recovery_contract_id"
+      ],
+      "properties": {
+        "domains_maturity_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-RD-DOMAINS-MATURITY-v0.1.schema.json"
+        },
+        "calibration_profiles_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1.schema.json"
+        },
+        "signature_attestation_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-SIGNATURE-AND-ATTESTATION-CONTRACT-v0.1.schema.json"
+        },
+        "semantic_validation_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-SEMANTIC-VALIDATION-CONTRACT-v0.1.schema.json"
+        },
+        "provenance_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
+        },
+        "auth_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+        },
+        "effect_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+        },
+        "recovery_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        }
+      }
+    }
+  }
+}

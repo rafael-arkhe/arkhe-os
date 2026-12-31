@@ -355,6 +355,55 @@ def validate_invariants_and_threats_disjointness(
                 seen[item_id] = ns_id
 
 
+REQUIRED_AUT_AND_GM_NAMESPACES: dict[str, tuple[str, ...]] = {
+    "invariant_namespaces": ("AUT-I", "GM-I"),
+    "threat_namespaces": ("GM-TM",),
+    "negative_test_namespaces": ("AUT-NT", "AND-ISS-N"),
+    "blocker_namespaces": ("AUT-B", "GM-CLOSE"),
+}
+
+
+def validate_all_android17_and_gm45k_contracts_registered(
+    registry: dict[str, Any],
+    repo_root: Path = REPO_ROOT,
+) -> None:
+    """Falha fechado se qualquer ARKHE-ANDROID17-*.md ou ARKHE-GM45K-*.md estiver fora do registro."""
+    contracts_dir = repo_root / "docs" / "contracts"
+    expected_paths = sorted(
+        {
+            p.relative_to(repo_root).as_posix()
+            for pattern in ("ARKHE-ANDROID17-*.md", "ARKHE-GM45K-*.md")
+            for p in contracts_dir.glob(pattern)
+        }
+    )
+    if not expected_paths:
+        raise ValueError(
+            "Nenhum contrato ARKHE-ANDROID17-*.md ou ARKHE-GM45K-*.md encontrado em docs/contracts/"
+        )
+
+    registered_paths = {meta["path"] for meta in registry["documents"].values()}
+    missing = [path for path in expected_paths if path not in registered_paths]
+    if missing:
+        raise ValueError(
+            f"Contratos Android 17 / GM45K ausentes do registro canônico (fail-closed): {missing}"
+        )
+
+
+def validate_required_aut_and_gm_namespaces_present(registry: dict[str, Any]) -> None:
+    """Falha fechado se qualquer namespace AUT-* ou GM-* for removido do registro."""
+    for section_key, required_ids in REQUIRED_AUT_AND_GM_NAMESPACES.items():
+        if section_key == "blocker_namespaces":
+            entries = registry["blocker_namespaces"]["disjoint_namespaces"]
+        else:
+            entries = registry[section_key]
+        present = {entry["namespace_id"] for entry in entries}
+        missing = [ns_id for ns_id in required_ids if ns_id not in present]
+        if missing:
+            raise ValueError(
+                f"Namespaces obrigatórios ausentes em {section_key} (fail-closed): {missing}"
+            )
+
+
 def test_android17_negative_test_ids_are_disjoint_across_contracts() -> None:
     """Garante disjunção estrita de AND-NT-*, AND-DR-NT-*, AND-ID-N*, BND-N* e AIDL-N*."""
     registry = load_registry()
@@ -445,3 +494,53 @@ def test_android17_id_registry_rejects_duplicate_json_keys() -> None:
     """Teste negativo fail-closed: chaves JSON duplicadas devem ser rejeitadas."""
     with pytest.raises(ValueError, match="Chave JSON duplicada"):
         load_strict_json('{"status": "SPECIFIED_DRAFT", "status": "TAMPERED"}')
+
+
+def test_all_android17_and_gm45k_contracts_and_namespaces_registered() -> None:
+    """Garante cobertura 100% de ARKHE-ANDROID17-*.md / ARKHE-GM45K-*.md e namespaces AUT-*/GM-*."""
+    registry = load_registry()
+    validate_all_android17_and_gm45k_contracts_registered(registry, REPO_ROOT)
+    validate_required_aut_and_gm_namespaces_present(registry)
+
+
+@pytest.mark.parametrize("removed_doc_key", ["authority_capability_issuance", "gm45k_baseline"])
+def test_fails_closed_when_android17_or_gm45k_contract_missing_from_registry(
+    removed_doc_key: str,
+) -> None:
+    """Remover qualquer contrato ARKHE-ANDROID17-*.md ou ARKHE-GM45K-*.md do registro falha fechado."""
+    tampered = json.loads(json.dumps(load_registry()))
+    del tampered["documents"][removed_doc_key]
+    with pytest.raises(ValueError, match="ausentes do registro canônico"):
+        validate_all_android17_and_gm45k_contracts_registered(tampered, REPO_ROOT)
+
+
+@pytest.mark.parametrize(
+    ("section_key", "removed_ns"),
+    [
+        ("invariant_namespaces", "AUT-I"),
+        ("invariant_namespaces", "GM-I"),
+        ("threat_namespaces", "GM-TM"),
+        ("negative_test_namespaces", "AUT-NT"),
+        ("negative_test_namespaces", "AND-ISS-N"),
+        ("blocker_namespaces", "AUT-B"),
+        ("blocker_namespaces", "GM-CLOSE"),
+    ],
+)
+def test_fails_closed_when_aut_or_gm_namespace_removed_from_registry(
+    section_key: str,
+    removed_ns: str,
+) -> None:
+    """Remover qualquer namespace AUT-* ou GM-* do registro deve falhar fechado imediatamente."""
+    tampered = json.loads(json.dumps(load_registry()))
+    if section_key == "blocker_namespaces":
+        tampered["blocker_namespaces"]["disjoint_namespaces"] = [
+            e
+            for e in tampered["blocker_namespaces"]["disjoint_namespaces"]
+            if e["namespace_id"] != removed_ns
+        ]
+    else:
+        tampered[section_key] = [
+            e for e in tampered[section_key] if e["namespace_id"] != removed_ns
+        ]
+    with pytest.raises(ValueError, match=re.escape(removed_ns)):
+        validate_required_aut_and_gm_namespaces_present(tampered)

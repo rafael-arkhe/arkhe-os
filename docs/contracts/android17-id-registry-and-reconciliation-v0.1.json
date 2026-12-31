@@ -67,6 +67,16 @@
       "doc_id": "ARKHE-OS-ANDROID17-QPR2-LOCK-AND-DEVICE-GATE-v0.1",
       "path": "docs/contracts/android17-qpr2-lock-and-device-gate-v0.1.json",
       "role": "Schema JSON Draft 2020-12 de lock de manifesto QPR2 e critérios agnósticos AND-DEV-CRIT-01..08."
+    },
+    "authority_capability_issuance": {
+      "doc_id": "ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1",
+      "path": "docs/contracts/ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1.md",
+      "role": "Contrato normativo de emissão de autoridade e capacidades SPT-Txn no Android 17; proprietário de AUT-I01..I10, AUT-NT-001..012, AND-ISS-N001..N006 e AUT-B01..B08."
+    },
+    "gm45k_baseline": {
+      "doc_id": "ARKHE-GM45K-FACTORY-KERNEL-AND-BINDER-BASELINE-v0.1",
+      "path": "docs/contracts/ARKHE-GM45K-FACTORY-KERNEL-AND-BINDER-BASELINE-v0.1.md",
+      "role": "Baseline documental de fábrica, kernel/GKI/KMI e adaptação Binder (GM45K), preservando DEVICE_TARGET_NOT_SELECTED nos contratos genéricos da Fase 1; proprietário de GM-I01..I12, GM-TM-01..07 e GM-CLOSE-01..05."
     }
   },
   "invariant_namespaces": [
@@ -119,6 +129,26 @@
       "ids": [
         "AIDL-I01", "AIDL-I02", "AIDL-I03", "AIDL-I04", "AIDL-I05", "AIDL-I06", "AIDL-I07"
       ]
+    },
+    {
+      "namespace_id": "AUT-I",
+      "owner_doc": "authority_capability_issuance",
+      "pattern": "^AUT-I(0[1-9]|10)$",
+      "count": 10,
+      "ids": [
+        "AUT-I01", "AUT-I02", "AUT-I03", "AUT-I04", "AUT-I05",
+        "AUT-I06", "AUT-I07", "AUT-I08", "AUT-I09", "AUT-I10"
+      ]
+    },
+    {
+      "namespace_id": "GM-I",
+      "owner_doc": "gm45k_baseline",
+      "pattern": "^GM-I(0[1-9]|1[0-2])$",
+      "count": 12,
+      "ids": [
+        "GM-I01", "GM-I02", "GM-I03", "GM-I04", "GM-I05", "GM-I06",
+        "GM-I07", "GM-I08", "GM-I09", "GM-I10", "GM-I11", "GM-I12"
+      ]
     }
   ],
   "threat_namespaces": [
@@ -143,6 +173,15 @@
         "AND-ID-T01", "AND-ID-T02", "AND-ID-T03", "AND-ID-T04", "AND-ID-T05", "AND-ID-T06",
         "AND-ID-T07", "AND-ID-T08", "AND-ID-T09", "AND-ID-T10", "AND-ID-T11", "AND-ID-T12",
         "AND-ID-T13", "AND-ID-T14", "AND-ID-T15", "AND-ID-T16", "AND-ID-T17", "AND-ID-T18"
+      ]
+    },
+    {
+      "namespace_id": "GM-TM",
+      "owner_doc": "gm45k_baseline",
+      "pattern": "^GM-TM-0[1-7]$",
+      "count": 7,
+      "ids": [
+        "GM-TM-01", "GM-TM-02", "GM-TM-03", "GM-TM-04", "GM-TM-05", "GM-TM-06", "GM-TM-07"
       ]
     }
   ],
@@ -234,6 +273,29 @@
       "ids": [
         "AIDL-N001", "AIDL-N002", "AIDL-N003", "AIDL-N004", "AIDL-N005", "AIDL-N006"
       ]
+    },
+    {
+      "namespace_id": "AUT-NT",
+      "owner_doc": "authority_capability_issuance",
+      "exclusive": true,
+      "status": "MIXED_SCHEMA_AND_NOT_RUN",
+      "pattern": "^AUT-NT-0(0[1-9]|1[0-2])$",
+      "count": 12,
+      "ids": [
+        "AUT-NT-001", "AUT-NT-002", "AUT-NT-003", "AUT-NT-004", "AUT-NT-005", "AUT-NT-006",
+        "AUT-NT-007", "AUT-NT-008", "AUT-NT-009", "AUT-NT-010", "AUT-NT-011", "AUT-NT-012"
+      ]
+    },
+    {
+      "namespace_id": "AND-ISS-N",
+      "owner_doc": "authority_capability_issuance",
+      "exclusive": true,
+      "status": "NOT_RUN",
+      "pattern": "^AND-ISS-N00[1-6]$",
+      "count": 6,
+      "ids": [
+        "AND-ISS-N001", "AND-ISS-N002", "AND-ISS-N003", "AND-ISS-N004", "AND-ISS-N005", "AND-ISS-N006"
+      ]
     }
   ],
   "positive_test_namespaces": [
@@ -305,6 +367,24 @@
         "ids": [
           "A17-B01", "A17-B02", "A17-B03", "A17-B04", "A17-B05", "A17-B06",
           "A17-B07", "A17-B08", "A17-B09", "A17-B10", "A17-B11", "A17-B12"
+        ]
+      },
+      {
+        "namespace_id": "AUT-B",
+        "owner_doc": "authority_capability_issuance",
+        "count": 8,
+        "ids": [
+          "AUT-B01", "AUT-B02", "AUT-B03", "AUT-B04",
+          "AUT-B05", "AUT-B06", "AUT-B07", "AUT-B08"
+        ]
+      },
+      {
+        "namespace_id": "GM-CLOSE",
+        "owner_doc": "gm45k_baseline",
+        "local_prefix": "GM-CLOSE-",
+        "count": 5,
+        "ids": [
+          "GM-CLOSE-01", "GM-CLOSE-02", "GM-CLOSE-03", "GM-CLOSE-04", "GM-CLOSE-05"
         ]
       }
     ],

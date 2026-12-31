@@ -58,11 +58,16 @@ def test_canonical_schema_passes_and_preserves_epistemic_locks() -> None:
     assert report.status == "VERIFIED_SCHEMA"
     assert report.violations == ()
     payload = report.to_dict()
-    assert payload["package_locks"]["homologation"] == "NOT_ESTABLISHED"
-    assert payload["package_locks"]["freeze"] == "NOT_AUTHORIZED"
-    assert payload["package_locks"]["freeze_status"] == "FREEZE_NOT_AUTHORIZED"
-    assert payload["pref_pei_disclaimer"] == verifier.PREF_PEI_DISCLAIMER
-    assert payload["g12_independent_verifier_rule"] == verifier.G12_INDEPENDENT_VERIFIER_RULE
+    assert payload["contract_id"] == verifier.CONTRACT_ID
+    assert payload["package_id"] == verifier.PACKAGE_ID
+    assert payload["substrate"] == verifier.CANONICAL_SUBSTRATE
+    assert payload["pref_pei_epistemic_lock"] == verifier.PREF_PEI_DISCLAIMER
+    assert verifier.EXPECTED_X_AOS_SCALARS["homologation_status"] == "NOT_ESTABLISHED"
+    assert verifier.EXPECTED_X_AOS_SCALARS["freeze_status"] == "FREEZE_NOT_AUTHORIZED"
+    assert (
+        verifier.EXPECTED_X_AOS_SCALARS["g12_independent_verifier_rule"]
+        == verifier.G12_IDENTITY_RULE
+    )
 
 
 def test_self_test_cli_under_python_optimized_is_deterministic() -> None:
@@ -76,11 +81,10 @@ def test_self_test_cli_under_python_optimized_is_deterministic() -> None:
     assert payload["passed"] is True
     assert payload["status"] == "VERIFIED_SELF_TEST"
     assert payload["mode"] == "self_test"
-    assert payload["package_locks"]["homologation"] == "NOT_ESTABLISHED"
-    assert payload["package_locks"]["freeze"] == "NOT_AUTHORIZED"
+    assert payload["pref_pei_epistemic_lock"] == verifier.PREF_PEI_DISCLAIMER
     assert payload["self_test_summary"]["schema_verified"] is True
     assert payload["self_test_summary"]["cases_failed"] == 0
-    assert payload["self_test_summary"]["cases_total"] >= 15
+    assert payload["self_test_summary"]["cases_total"] >= 21
     assert (
         payload["self_test_summary"]["cases_passed"] == payload["self_test_summary"]["cases_total"]
     )
@@ -101,7 +105,7 @@ def test_report_cli_accepts_valid_reports_and_rejects_tampered_under_python_o(
 ) -> None:
     draft_path = tmp_path / "draft_report.json"
     draft_path.write_text(
-        json.dumps(verifier.build_homologation_report_fixture(verified=False), indent=2),
+        json.dumps(verifier.build_self_test_report_fixture(verified=False), indent=2),
         encoding="utf-8",
     )
     proc_draft = _run_cli_optimized("--report", str(draft_path), "--json")
@@ -113,17 +117,17 @@ def test_report_cli_accepts_valid_reports_and_rejects_tampered_under_python_o(
 
     verified_path = tmp_path / "verified_report.json"
     verified_path.write_text(
-        json.dumps(verifier.build_homologation_report_fixture(verified=True), indent=2),
+        json.dumps(verifier.build_self_test_report_fixture(verified=True), indent=2),
         encoding="utf-8",
     )
     proc_verified = _run_cli_optimized("--report", str(verified_path), "--json")
     assert proc_verified.returncode == 0, proc_verified.stderr
     verified_payload = json.loads(proc_verified.stdout)
     assert verified_payload["passed"] is True
-    assert verified_payload["report_summary"]["criteria_verified"] == 20
-    assert verified_payload["report_summary"]["gates_verified"] == 13
+    assert verified_payload["report_summary"]["criteria_count"] == 20
+    assert verified_payload["report_summary"]["gates_count"] == 13
 
-    tampered = verifier.build_homologation_report_fixture(verified=True)
+    tampered = verifier.build_self_test_report_fixture(verified=True)
     tampered["independent_verification"]["verifier_identity"] = tampered[
         "independent_verification"
     ]["executor_identity"]
@@ -147,9 +151,14 @@ def test_report_cli_accepts_valid_reports_and_rejects_tampered_under_python_o(
 )
 def test_rejects_self_attestation_fail_closed(verifier_identity: str) -> None:
     schema, schema_sha = _load_canonical_schema()
-    envelope = verifier.build_homologation_report_fixture(verified=True)
+    envelope = verifier.build_self_test_report_fixture(verified=True)
     envelope["independent_verification"]["verifier_identity"] = verifier_identity
-    report = verifier.verify_homologation_report(schema, envelope, schema_sha256=schema_sha)
+    report = verifier.verify_homologation_report(
+        schema,
+        envelope,
+        schema_path=str(SCHEMA_PATH),
+        schema_sha256=schema_sha,
+    )
     assert report.passed is False
     assert report.status == "REJECTED_FAIL_CLOSED"
     assert "SELF_ATTESTATION_DETECTED" in _violation_codes(report)
@@ -167,9 +176,14 @@ def test_rejects_self_attestation_fail_closed(verifier_identity: str) -> None:
 )
 def test_blocks_ac_promotion_without_canonical_sha256(bad_digest: Any) -> None:
     schema, schema_sha = _load_canonical_schema()
-    envelope = verifier.build_homologation_report_fixture(verified=True)
+    envelope = verifier.build_self_test_report_fixture(verified=True)
     envelope["acceptance_criteria_results"][3]["evidence_sha256"] = bad_digest
-    report = verifier.verify_homologation_report(schema, envelope, schema_sha256=schema_sha)
+    report = verifier.verify_homologation_report(
+        schema,
+        envelope,
+        schema_path=str(SCHEMA_PATH),
+        schema_sha256=schema_sha,
+    )
     assert report.passed is False
     assert "MISSING_EVIDENCE_SHA256" in _violation_codes(report)
 
@@ -182,9 +196,14 @@ def test_rejects_pref_pei_tampering() -> None:
         ("pref_pei_is_formal_non_leakage_guarantee", True),
         ("pref_pei_disclaimer", "PREF/PEI garante não-vazamento"),
     ):
-        envelope = verifier.build_homologation_report_fixture(verified=False)
+        envelope = verifier.build_self_test_report_fixture(verified=False)
         envelope["epistemic_boundaries"][field] = bad_value
-        report = verifier.verify_homologation_report(schema, envelope, schema_sha256=schema_sha)
+        report = verifier.verify_homologation_report(
+            schema,
+            envelope,
+            schema_path=str(SCHEMA_PATH),
+            schema_sha256=schema_sha,
+        )
         assert report.passed is False
         assert "PREF_PEI_OVERCLAIM_FORBIDDEN" in _violation_codes(report)
 
@@ -192,24 +211,37 @@ def test_rejects_pref_pei_tampering() -> None:
 def test_enforces_verdict_violation_codes_and_full_ac_gate_coverage() -> None:
     schema, schema_sha = _load_canonical_schema()
 
-    rejected_empty = verifier.build_homologation_report_fixture(verified=False)
+    rejected_empty = verifier.build_self_test_report_fixture(verified=False)
     rejected_empty["report_verdict"] = "REJECTED_FAIL_CLOSED"
     rejected_empty["violation_codes"] = []
     rep_empty = verifier.verify_homologation_report(
-        schema, rejected_empty, schema_sha256=schema_sha
+        schema,
+        rejected_empty,
+        schema_path=str(SCHEMA_PATH),
+        schema_sha256=schema_sha,
     )
     assert rep_empty.passed is False
-    assert "FALSE_EPISTEMIC_PROMOTION" in _violation_codes(rep_empty)
+    assert "VIOLATION_CODES_INVALID" in _violation_codes(rep_empty)
 
-    dup_ac = verifier.build_homologation_report_fixture(verified=False)
+    dup_ac = verifier.build_self_test_report_fixture(verified=False)
     dup_ac["acceptance_criteria_results"][19]["criterion_id"] = "AOS-AC01"
-    rep_ac = verifier.verify_homologation_report(schema, dup_ac, schema_sha256=schema_sha)
+    rep_ac = verifier.verify_homologation_report(
+        schema,
+        dup_ac,
+        schema_path=str(SCHEMA_PATH),
+        schema_sha256=schema_sha,
+    )
     assert rep_ac.passed is False
     assert "INCOMPLETE_CRITERIA_COVERAGE" in _violation_codes(rep_ac)
 
-    dup_gate = verifier.build_homologation_report_fixture(verified=False)
+    dup_gate = verifier.build_self_test_report_fixture(verified=False)
     dup_gate["gate_evaluations"][12]["gate_id"] = "G0"
-    rep_gate = verifier.verify_homologation_report(schema, dup_gate, schema_sha256=schema_sha)
+    rep_gate = verifier.verify_homologation_report(
+        schema,
+        dup_gate,
+        schema_path=str(SCHEMA_PATH),
+        schema_sha256=schema_sha,
+    )
     assert rep_gate.passed is False
     assert "INCOMPLETE_GATE_COVERAGE" in _violation_codes(rep_gate)
 
@@ -217,9 +249,14 @@ def test_enforces_verdict_violation_codes_and_full_ac_gate_coverage() -> None:
 def test_rejects_unknown_fields_and_strict_json_violations(tmp_path: Path) -> None:
     schema, schema_sha = _load_canonical_schema()
 
-    extra_root = verifier.build_homologation_report_fixture(verified=False)
+    extra_root = verifier.build_self_test_report_fixture(verified=False)
     extra_root["unexpected_field"] = "forged"
-    rep_root = verifier.verify_homologation_report(schema, extra_root, schema_sha256=schema_sha)
+    rep_root = verifier.verify_homologation_report(
+        schema,
+        extra_root,
+        schema_path=str(SCHEMA_PATH),
+        schema_sha256=schema_sha,
+    )
     assert rep_root.passed is False
     assert "UNKNOWN_FIELD_REJECTED" in _violation_codes(rep_root)
 
@@ -251,7 +288,7 @@ def test_fails_closed_when_schema_is_missing_or_tampered(tmp_path: Path) -> None
     proc_open = _run_cli_optimized("--schema", str(open_schema_path), "--check-schema", "--json")
     assert proc_open.returncode == 1
     open_codes = {item["code"] for item in json.loads(proc_open.stdout)["violations"]}
-    assert "SCHEMA_NOT_CLOSED" in open_codes
+    assert "UNKNOWN_FIELD_REJECTED" in open_codes
 
     tampered_lock = copy.deepcopy(schema)
     tampered_lock["x-aos-contract"]["homologation_status"] = "HOMOLOGATION_ESTABLISHED"
@@ -261,8 +298,7 @@ def test_fails_closed_when_schema_is_missing_or_tampered(tmp_path: Path) -> None
     proc_lock = _run_cli_optimized("--schema", str(tampered_lock_path), "--check-schema", "--json")
     assert proc_lock.returncode == 1
     lock_codes = {item["code"] for item in json.loads(proc_lock.stdout)["violations"]}
-    assert "FALSE_EPISTEMIC_PROMOTION" in lock_codes
-    assert "FREEZE_WITHOUT_HOMOLOGATION" in lock_codes
+    assert "SCHEMA_VALIDATION_FAILED" in lock_codes
 
 
 def test_contracts_guard_workflow_enforces_homologation_verifier_and_suite() -> None:

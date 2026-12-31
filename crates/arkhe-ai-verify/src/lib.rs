@@ -514,6 +514,23 @@ mod tests {
         assert_eq!(res.status, crate::ArkheStatus::Blocked);
         assert_eq!(res.gates[1].status, crate::ArkheStatus::Blocked);
 
+        // `.og` e `.gai` com chave duplicada contendo marcadores textuais não devem passar via fallback.
+        let dup_og = dir.path().join("ontology.og");
+        std::fs::write(&dup_og, br#"{"node": "a -> b", "node": "c -> d"}"#).unwrap();
+        let res = crate::verify_artifact(&dup_og, None, &anchor)
+            .await
+            .expect("verify_artifact deve retornar VerifyResult Blocked para .og duplicado");
+        assert_eq!(res.status, crate::ArkheStatus::Blocked);
+        assert_eq!(res.gates[1].status, crate::ArkheStatus::Blocked);
+
+        let dup_gai = dir.path().join("agent.gai");
+        std::fs::write(&dup_gai, br#"{"name": "k=v", "name": "evil=1"}"#).unwrap();
+        let res = crate::verify_artifact(&dup_gai, None, &anchor)
+            .await
+            .expect("verify_artifact deve retornar VerifyResult Blocked para .gai duplicado");
+        assert_eq!(res.status, crate::ArkheStatus::Blocked);
+        assert_eq!(res.gates[1].status, crate::ArkheStatus::Blocked);
+
         // Payloads válidos sem chaves duplicadas continuam aceitos até Gate 1 (`Partial` sem assinatura).
         let ok_zkagent = dir.path().join("valid.zkagent");
         std::fs::write(&ok_zkagent, br#"{"circuit": "bn254"}"#).unwrap();

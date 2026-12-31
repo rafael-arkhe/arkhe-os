@@ -79,6 +79,11 @@
       "path": "docs/contracts/ARKHE-ANDROID17-NATIVE-RECOVERY-PROTECTION-CONTRACT-v0.1.md",
       "role": "Contrato normativo pré-implementação de proteção da recuperação nativa Android (AND-B09 / AND-I07) e paridade read-only com AOS-RECOVERY-001; proprietário exclusivo de REC-I01..I10, REC-T01..T12, REC-N001..N012 e REC-B01..B08."
     },
+    "p1_verifier_and_boot_attestation": {
+      "doc_id": "ARKHE-ANDROID17-P1-VERIFIER-AND-BOOT-ATTESTATION-CONTRACT-v0.1",
+      "path": "docs/contracts/ARKHE-ANDROID17-P1-VERIFIER-AND-BOOT-ATTESTATION-CONTRACT-v0.1.md",
+      "role": "Contrato pré-implementação do Verificador Independente P1 (AND-B10, handoff AACA) e Protocolo de Atestação / Limites de ro.boot.* (AND-B12, consumo read-only de AOS-BOOT-001.schema.json); proprietário de AND-VA-I01..I10, AND-VA-NT-001..012 e AND-VA-B01..B08."
+    },
     "verification_privacy_attestation_quotas": {
       "doc_id": "ARKHE-ANDROID17-VERIFICATION-PRIVACY-ATTESTATION-QUOTAS-CONTRACT-v0.1",
       "path": "docs/contracts/ARKHE-ANDROID17-VERIFICATION-PRIVACY-ATTESTATION-QUOTAS-CONTRACT-v0.1.md",
@@ -154,6 +159,16 @@
       "ids": [
         "REC-I01", "REC-I02", "REC-I03", "REC-I04", "REC-I05",
         "REC-I06", "REC-I07", "REC-I08", "REC-I09", "REC-I10"
+      ]
+    },
+    {
+      "namespace_id": "AND-VA-I",
+      "owner_doc": "p1_verifier_and_boot_attestation",
+      "pattern": "^AND-VA-I(0[1-9]|10)$",
+      "count": 10,
+      "ids": [
+        "AND-VA-I01", "AND-VA-I02", "AND-VA-I03", "AND-VA-I04", "AND-VA-I05",
+        "AND-VA-I06", "AND-VA-I07", "AND-VA-I08", "AND-VA-I09", "AND-VA-I10"
       ]
     },
     {
@@ -327,6 +342,19 @@
       ]
     },
     {
+      "namespace_id": "AND-VA-NT",
+      "owner_doc": "p1_verifier_and_boot_attestation",
+      "exclusive": true,
+      "status": "NOT_RUN",
+      "pattern": "^AND-VA-NT-0(0[1-9]|1[0-2])$",
+      "count": 12,
+      "ids": [
+        "AND-VA-NT-001", "AND-VA-NT-002", "AND-VA-NT-003", "AND-VA-NT-004",
+        "AND-VA-NT-005", "AND-VA-NT-006", "AND-VA-NT-007", "AND-VA-NT-008",
+        "AND-VA-NT-009", "AND-VA-NT-010", "AND-VA-NT-011", "AND-VA-NT-012"
+      ]
+    },
+    {
       "namespace_id": "AND-VQ-NT",
       "owner_doc": "verification_privacy_attestation_quotas",
       "exclusive": true,
@@ -427,6 +455,15 @@
         "ids": [
           "REC-B01", "REC-B02", "REC-B03", "REC-B04",
           "REC-B05", "REC-B06", "REC-B07", "REC-B08"
+        ]
+      },
+      {
+        "namespace_id": "AND-VA-B",
+        "owner_doc": "p1_verifier_and_boot_attestation",
+        "count": 8,
+        "ids": [
+          "AND-VA-B01", "AND-VA-B02", "AND-VA-B03", "AND-VA-B04",
+          "AND-VA-B05", "AND-VA-B06", "AND-VA-B07", "AND-VA-B08"
         ]
       },
       {
@@ -568,8 +605,16 @@
         "id": "AND-B10",
         "architecture_title": "Especificação do Verificador Independente (P1)",
         "architecture_status": "OPEN_BLOCKER",
-        "scoped_reuses": [],
-        "related_blockers": ["AND-TR-B09", "AND-VQ-B01", "AND-VQ-B05", "AND-VQ-B06"]
+        "scoped_reuses": [
+          {
+            "doc": "p1_verifier_and_boot_attestation",
+            "scoped_title": "Especificação pré-implementação do Verificador Independente P1 e handoff AACA (SELF_EVALUATION != INDEPENDENT_VALIDATION)",
+            "status": "CLOSED_NORMATIVE_DRAFT_ONLY",
+            "canonical_architecture_equivalent": "AND-B10",
+            "related_blockers": ["AND-TR-B09", "AND-VA-B01", "AND-VA-B02"]
+          }
+        ],
+        "related_blockers": ["AND-TR-B09", "AND-VA-B01", "AND-VA-B02", "AND-VQ-B01", "AND-VQ-B05", "AND-VQ-B06"]
       },
       {
         "id": "AND-B11",
@@ -582,8 +627,16 @@
         "id": "AND-B12",
         "architecture_title": "Protocolo de Atestação e Limites de ro.boot.*",
         "architecture_status": "OPEN_BLOCKER",
-        "scoped_reuses": [],
-        "related_blockers": ["AND-TR-B10", "A17-B08", "AND-VQ-B03", "AND-VQ-B05", "AND-VQ-B06"]
+        "scoped_reuses": [
+          {
+            "doc": "p1_verifier_and_boot_attestation",
+            "scoped_title": "Protocolo pré-implementação de atestação independente e limites observacionais de ro.boot.* com consumo read-only de AOS-BOOT-001.schema.json",
+            "status": "CLOSED_NORMATIVE_DRAFT_ONLY",
+            "canonical_architecture_equivalent": "AND-B12",
+            "related_blockers": ["AND-TR-B10", "A17-B08", "AND-VA-B04", "AND-VA-B05"]
+          }
+        ],
+        "related_blockers": ["AND-TR-B10", "A17-B08", "AND-VA-B04", "AND-VA-B05", "AND-VQ-B03", "AND-VQ-B05", "AND-VQ-B06"]
       },
       {
         "id": "AND-B13",

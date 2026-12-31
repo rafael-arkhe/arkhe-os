@@ -9,6 +9,7 @@ use arkhe_usf::aos_json_c14n_1::{parse_aos_json_c14n_1_bytes, AosJsonC14nError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::guarded_effect_adapter::GuardedExternalEffectBundle;
 use crate::rpc::{MCP_ERRORS_DOC_URL, MCP_HTTP_DOC_URL};
 
 /// Envelope JSON-RPC 2.0 estrito aceito pela fronteira MCP (`deny_unknown_fields`).
@@ -146,6 +147,8 @@ pub struct SubmitWorkArgs {
     pub adapter_manifest_id: Option<String>,
     #[serde(default)]
     pub telemetry: Option<TelemetryInput>,
+    #[serde(default)]
+    pub guarded_effect: Option<GuardedExternalEffectBundle>,
     #[serde(default)]
     pub agi_protocol_envelope: Option<arkhe_usf::contracts::AgiProtocolDispatchEnvelope>,
 }

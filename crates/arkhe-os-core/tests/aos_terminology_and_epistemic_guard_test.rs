@@ -10040,3 +10040,175 @@ fn test_rejects_duplicate_or_contradictory_cbor_vector_ids_fail_closed() {
         "mensagem de erro inesperada: {err}"
     );
 }
+
+fn validate_ucf_semantic_arbitration_epistemic_locks(
+    psdl_schema: &Value,
+    arb_schema: &Value,
+    fixtures: &Value,
+) -> Result<(), String> {
+    const EXPECTED_DRAFT: &str = "https://json-schema.org/draft/2020-12/schema";
+    if psdl_schema.get("$schema").and_then(Value::as_str) != Some(EXPECTED_DRAFT) {
+        return Err("ARKHE-OS-PSDL-SCHEMA-v0.1 deve declarar JSON Schema Draft 2020-12".into());
+    }
+    if arb_schema.get("$schema").and_then(Value::as_str) != Some(EXPECTED_DRAFT) {
+        return Err(
+            "ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1 deve declarar JSON Schema Draft 2020-12"
+                .into(),
+        );
+    }
+
+    if psdl_schema.pointer("/additionalProperties") != Some(&json!(false))
+        || arb_schema.pointer("/additionalProperties") != Some(&json!(false))
+    {
+        return Err("ambos os schemas UCF Semantic Arbitration devem ser fechados".into());
+    }
+
+    if psdl_schema.pointer("/properties/epistemic_locks/properties/implementation/const")
+        != Some(&json!("IMPLEMENTATION_NOT_AUTHORIZED"))
+        || psdl_schema.pointer("/properties/epistemic_locks/properties/freeze/const")
+            != Some(&json!("FREEZE_NOT_AUTHORIZED"))
+        || psdl_schema
+            .pointer("/properties/epistemic_locks/properties/semantic_declaration_is_truth/const")
+            != Some(&json!(false))
+    {
+        return Err("travas epistêmicas obrigatórias violadas em ARKHE-OS-PSDL-SCHEMA-v0.1".into());
+    }
+
+    if arb_schema.pointer("/properties/epistemic_locks/properties/implementation/const")
+        != Some(&json!("IMPLEMENTATION_NOT_AUTHORIZED"))
+        || arb_schema.pointer("/properties/epistemic_locks/properties/freeze/const")
+            != Some(&json!("FREEZE_NOT_AUTHORIZED"))
+        || arb_schema.pointer("/properties/promoted_to_verified/const") != Some(&json!(false))
+        || arb_schema
+            .pointer("/properties/epistemic_locks/properties/arbitration_grants_authority/const")
+            != Some(&json!(false))
+    {
+        return Err(
+            "travas epistêmicas obrigatórias violadas em ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1"
+                .into(),
+        );
+    }
+
+    if psdl_schema.pointer("/properties/digest_canonicalization/properties/excluded_fields/const")
+        != Some(&json!(["declaration_digest", "signature"]))
+        || arb_schema
+            .pointer("/properties/digest_canonicalization/properties/excluded_fields/const")
+            != Some(&json!(["record_digest", "signature"]))
+    {
+        return Err("lista fechada excluded_fields divergente para AOS-JSON-C14N-1".into());
+    }
+
+    let resolution_methods = arb_schema
+        .pointer("/properties/contradiction_ledger/properties/entries/items/properties/resolution_method/enum")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "enum resolution_method ausente em ArbitrationRecord".to_string())?;
+    if resolution_methods
+        .iter()
+        .any(|v| v.as_str() == Some("CONSENSUS"))
+    {
+        return Err(
+            "FAIL_CLOSED (H-SA-I06/H-SA-I09): CONSENSUS é proibido em resolution_method".into(),
+        );
+    }
+
+    if fixtures.pointer("/epistemic_locks/implementation")
+        != Some(&json!("IMPLEMENTATION_NOT_AUTHORIZED"))
+        || fixtures.pointer("/epistemic_locks/freeze") != Some(&json!("FREEZE_NOT_AUTHORIZED"))
+    {
+        return Err("travas epistêmicas violadas em ARKHE-OS-PSDL-FIXTURES-v0.1.json".into());
+    }
+
+    let positives = fixtures
+        .get("positive_psds")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "positive_psds ausente em ARKHE-OS-PSDL-FIXTURES-v0.1.json".to_string())?;
+    if positives.len() != 12 {
+        return Err(format!(
+            "esperadas 12 PSDs positivas (PSDL-T001..T012), obtidas {}",
+            positives.len()
+        ));
+    }
+
+    let negatives = fixtures
+        .get("negative_psds")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "negative_psds ausente em ARKHE-OS-PSDL-FIXTURES-v0.1.json".to_string())?;
+    if negatives.len() != 4 {
+        return Err(format!(
+            "esperadas 4 PSDs negativas (PSDL-N001..N004), obtidas {}",
+            negatives.len()
+        ));
+    }
+
+    let arb_fixtures = fixtures
+        .get("arbitration_record_fixtures")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "arbitration_record_fixtures ausente".to_string())?;
+    if arb_fixtures.len() != 1 || arb_fixtures[0].get("promoted_to_verified") != Some(&json!(false))
+    {
+        return Err(
+            "fixture ArbitrationRecord ausente ou com promoted_to_verified != false".into(),
+        );
+    }
+
+    Ok(())
+}
+
+#[test]
+fn enforces_ucf_semantic_arbitration_epistemic_locks() {
+    let root = repo_root();
+    let psdl_schema: Value = serde_json::from_str(
+        &fs::read_to_string(root.join("docs/contracts/ARKHE-OS-PSDL-SCHEMA-v0.1.schema.json"))
+            .expect("ARKHE-OS-PSDL-SCHEMA-v0.1.schema.json deve existir"),
+    )
+    .expect("PSDL schema deve ser JSON válido");
+    let arb_schema: Value = serde_json::from_str(
+        &fs::read_to_string(
+            root.join("docs/contracts/ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1.schema.json"),
+        )
+        .expect("ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1.schema.json deve existir"),
+    )
+    .expect("ArbitrationRecord schema deve ser JSON válido");
+    let fixtures: Value = serde_json::from_str(
+        &fs::read_to_string(root.join("docs/contracts/ARKHE-OS-PSDL-FIXTURES-v0.1.json"))
+            .expect("ARKHE-OS-PSDL-FIXTURES-v0.1.json deve existir"),
+    )
+    .expect("ARKHE-OS-PSDL-FIXTURES-v0.1.json deve ser JSON válido");
+
+    validate_ucf_semantic_arbitration_epistemic_locks(&psdl_schema, &arb_schema, &fixtures)
+        .unwrap_or_else(|err| panic!("guarda epistêmica UCF Semantic Arbitration falhou: {err}"));
+
+    // Verificações negativas fail-closed contra afrouxamento de travas epistêmicas
+    let mut forged_impl = fixtures.clone();
+    forged_impl["epistemic_locks"]["implementation"] = json!("IMPLEMENTATION_AUTHORIZED");
+    assert!(
+        validate_ucf_semantic_arbitration_epistemic_locks(&psdl_schema, &arb_schema, &forged_impl)
+            .is_err(),
+        "guarda deve rejeitar IMPLEMENTATION_AUTHORIZED nas fixtures"
+    );
+
+    let mut forged_consensus = arb_schema.clone();
+    forged_consensus["properties"]["contradiction_ledger"]["properties"]["entries"]["items"]
+        ["properties"]["resolution_method"]["enum"] = json!(["UNRESOLVED_PRESERVED", "CONSENSUS"]);
+    assert!(
+        validate_ucf_semantic_arbitration_epistemic_locks(
+            &psdl_schema,
+            &forged_consensus,
+            &fixtures
+        )
+        .is_err(),
+        "guarda deve rejeitar CONSENSUS em resolution_method (H-SA-I06/H-SA-I09)"
+    );
+
+    let mut forged_verified = arb_schema.clone();
+    forged_verified["properties"]["promoted_to_verified"]["const"] = json!(true);
+    assert!(
+        validate_ucf_semantic_arbitration_epistemic_locks(
+            &psdl_schema,
+            &forged_verified,
+            &fixtures
+        )
+        .is_err(),
+        "guarda deve rejeitar promoted_to_verified=true (H-SA-I05)"
+    );
+}

@@ -104,6 +104,10 @@ REQUIRED_CHILD_CONTRACTS: tuple[tuple[str, str], ...] = (
         "docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md",
     ),
     (
+        "ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1",
+        "docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md",
+    ),
+    (
         "ARKHE-LINUX-DNS-PROTOCOL-CATALOG-AND-SECURE-RESOLVER-v0.1",
         "docs/contracts/ARKHE-LINUX-DNS-PROTOCOL-CATALOG-AND-SECURE-RESOLVER-v0.1.md",
     ),
@@ -133,19 +137,46 @@ REQUIRED_CHILD_CONTRACTS: tuple[tuple[str, str], ...] = (
     ),
 )
 
+RIM_CONTRACT_ID = "ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1"
+RIM_CONTRACT_REL_PATH = "docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md"
+
 REQUIRED_PLANE_IDS: tuple[str, ...] = tuple(f"P{i}" for i in range(1, 11))
 
 REQUIRED_PLANES: tuple[tuple[str, str], ...] = (
     ("P1", "P1 Hardware"),
-    ("P2", "P2 Integridade de boot"),
-    ("P3", "P3 Kernel e políticas de acesso"),
-    ("P4", "P4 Sistema base e gerenciamento de serviços"),
-    ("P5", "P5 Identidade e autoridade"),
-    ("P6", "P6 Mediação de ações e contenção"),
-    ("P7", "P7 Evidência, auditoria e cadeia de suprimentos"),
-    ("P8", "P8 Atualização e recuperação"),
-    ("P9", "P9 Execução cognitiva isolada (AGI.go Runtime)"),
+    ("P2", "P2 Boot e plataforma"),
+    ("P3", "P3 Linux Kernel"),
+    ("P4", "P4 Isolamento e segurança"),
+    ("P5", "P5 Serviços do sistema"),
+    ("P6", "P6 Evidence & Assurance"),
+    ("P7", "P7 Arkhe Governance Layer"),
+    ("P8", "P8 AGI.go e sociedade de agentes"),
+    ("P9", "P9 Aplicações e workloads"),
     ("P10", "P10 Experiência e interfaces"),
+)
+
+CANONICAL_INVARIANT_TITLES: dict[str, str] = {
+    "AL-I01": "Cadeia de boot verificada e fail-closed",
+    "AL-I02": "Separação estrita entre identidade e autoridade",
+    "AL-I03": "Proibição de auto-concessão de autoridade por P8 AGI.go",
+    "AL-I04": "Caminho obrigatório de efeito protegido",
+    "AL-I05": "Vereditos fail-closed alinhados a AOS-AUTH-001",
+    "AL-I06": "Revogação efetiva por revocation_epoch",
+    "AL-I07": "Política MAC única SELinux enforcing e contenção de workloads",
+    "AL-I08": "Empacotamento .deb autenticado e integridade de repositório",
+    "AL-I09": "SBOM obrigatório, proveniência assinada e build reproduzível bit-a-bit",
+    "AL-I10": "Recuperação independente de P8 AGI.go",
+    "AL-I11": "Evidência verificável independente e recuperação fail-closed",
+    "AL-I12": "Anti-rollback monotônico, governança de chaves e travas fail-closed",
+}
+
+ORPHAN_AL_INVARIANT_RE = re.compile(r"\bAL-I(?:1[3-9]|[2-9]\d|\d{3,})\b")
+
+FORBIDDEN_LEGACY_PLANE_LABELS: tuple[str, ...] = (
+    "P7 Evidência",
+    "P8 Atualização",
+    "P9 Execução cognitiva",
+    "P9 AGI.go",
 )
 
 REQUIRED_SUBSYSTEM_IDS: tuple[str, ...] = tuple(f"AL-SUB-{i:02d}" for i in range(1, 11))
@@ -1088,6 +1119,284 @@ def test_fails_closed_when_any_arkhe_linux_json_is_orphaned(tmp_path: Path) -> N
 
     with pytest.raises(ValueError, match="JSON órfão"):
         validate_all_arkhe_linux_json_manifests_fail_closed(tmp_path)
+
+
+def _normalize_markdown_title(raw: str) -> str:
+    """Remove marcação Markdown inline e normaliza espaços de títulos em tabelas."""
+    cleaned = raw.replace("**", "").replace("*", "").replace("`", "")
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def validate_f0_planes_and_invariants_taxonomy_parity(repo_root: Path) -> None:
+    """Valida em modo fail-closed a paridade taxonômica F0 em todos os contratos ARKHE-LINUX.
+
+    Lê todos os `docs/contracts/ARKHE-LINUX-*.md` e `docs/contracts/arkhe-linux-*.json`
+    e falha fechado caso haja:
+    - divergência nos planos canônicos P1–P10 (em especial P7/P8/P9 ou AGI.go fora de P8);
+    - divergência de título em AL-I01..AL-I12 entre arquitetura raiz, baseline JSON e filhos;
+    - surgimento de qualquer identificador órfão AL-I13+;
+    - omissão de ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md em AL-CHILD-CONTRACTS.
+    """
+    contracts_dir = repo_root / "docs/contracts"
+    md_files = sorted(contracts_dir.glob("ARKHE-LINUX-*.md"))
+    json_files = sorted(contracts_dir.glob("arkhe-linux-*.json"))
+    if not md_files or not json_files:
+        raise ValueError(
+            "FAIL_CLOSED: artefatos F0 ausentes em docs/contracts/ "
+            f"(ARKHE-LINUX-*.md={len(md_files)}, arkhe-linux-*.json={len(json_files)})"
+        )
+
+    errors: list[str] = []
+
+    # 1. Varredura global em todos os contratos F0: proibir AL-I13+ e rótulos legados de P7/P8/P9
+    for artifact in (*md_files, *json_files):
+        text = artifact.read_text(encoding="utf-8")
+        rel = artifact.relative_to(repo_root).as_posix()
+        orphans = sorted(set(ORPHAN_AL_INVARIANT_RE.findall(text)))
+        if orphans:
+            errors.append(f"ID(s) órfão(s) AL-I13+ detectado(s) em {rel}: {orphans}")
+        for legacy_label in FORBIDDEN_LEGACY_PLANE_LABELS:
+            if legacy_label in text:
+                errors.append(f"deriva legada de plano detectada em {rel}: {legacy_label!r}")
+
+    # 2. Arquitetura raiz: P1..P10, AL-SUB-10 em P8, AL-I01..AL-I12 e RIM em AL-CHILD-CONTRACTS
+    arch_path = repo_root / CONTRACT_REL_PATH
+    if not arch_path.is_file():
+        errors.append(f"contrato raiz ausente: {CONTRACT_REL_PATH.as_posix()}")
+    else:
+        arch_text = arch_path.read_text(encoding="utf-8")
+        try:
+            plane_rows = _extract_marked_table_rows(arch_text, "AL-PLANES")
+        except ValueError as exc:
+            errors.append(str(exc))
+            plane_rows = []
+        actual_planes = [
+            (row[0].strip("`"), row[1].strip("`")) for row in plane_rows if len(row) >= 2
+        ]
+        if actual_planes != list(REQUIRED_PLANES):
+            errors.append(
+                f"tabela AL-PLANES diverge da taxonomia canônica P1–P10: "
+                f"esperado {list(REQUIRED_PLANES)}, encontrado {actual_planes}"
+            )
+
+        try:
+            sub_rows = _extract_marked_table_rows(arch_text, "AL-SUBSYSTEMS")
+        except ValueError as exc:
+            errors.append(str(exc))
+            sub_rows = []
+        for row in sub_rows:
+            if len(row) >= 4 and row[0].strip("`") == "AL-SUB-10":
+                planes_cell = row[3]
+                if "`P8`" not in planes_cell or "`P9`" in planes_cell:
+                    errors.append(
+                        f"AL-SUB-10 (AGI.go Runtime) deve pertencer exclusivamente a P8, "
+                        f"encontrado: {planes_cell!r}"
+                    )
+
+        try:
+            inv_rows = _extract_marked_table_rows(arch_text, "AL-INVARIANTS")
+        except ValueError as exc:
+            errors.append(str(exc))
+            inv_rows = []
+        arch_inv_map = {
+            row[0].strip("`"): _normalize_markdown_title(row[1])
+            for row in inv_rows
+            if len(row) >= 2
+        }
+        if arch_inv_map != CANONICAL_INVARIANT_TITLES:
+            errors.append(
+                "títulos de AL-I01..AL-I12 na arquitetura raiz divergem do canônico: "
+                f"encontrado {arch_inv_map}"
+            )
+
+        try:
+            child_rows = _extract_marked_table_rows(arch_text, "AL-CHILD-CONTRACTS")
+        except ValueError as exc:
+            errors.append(str(exc))
+            child_rows = []
+        child_pairs = [
+            (row[1].strip("`"), row[2].strip("`")) for row in child_rows if len(row) >= 3
+        ]
+        if (RIM_CONTRACT_ID, RIM_CONTRACT_REL_PATH) not in child_pairs:
+            errors.append(
+                f"RIM ausente em AL-CHILD-CONTRACTS: esperado "
+                f"({RIM_CONTRACT_ID!r}, {RIM_CONTRACT_REL_PATH!r})"
+            )
+        if not (repo_root / RIM_CONTRACT_REL_PATH).is_file():
+            errors.append(f"arquivo RIM ausente no disco: {RIM_CONTRACT_REL_PATH}")
+
+    # 3. Baseline status JSON: paridade 1-para-1 dos 12 títulos AL-I01..AL-I12
+    baseline_path = repo_root / BASELINE_STATUS_REL_PATH
+    if not baseline_path.is_file():
+        errors.append(f"manifesto baseline-status ausente: {BASELINE_STATUS_REL_PATH.as_posix()}")
+    else:
+        baseline_data = json.loads(baseline_path.read_text(encoding="utf-8"))
+        baseline_inv_map = {
+            item.get("id"): item.get("title")
+            for item in baseline_data.get("invariants", [])
+            if isinstance(item, dict)
+        }
+        if baseline_inv_map != CANONICAL_INVARIANT_TITLES:
+            errors.append(
+                "títulos de AL-I01..AL-I12 em arkhe-linux-baseline-status-v0.1.json divergem "
+                f"do contrato raiz: encontrado {baseline_inv_map}"
+            )
+
+    # 4. Governance/MAC bridge JSON: P7=Governance, P8=AGI.go e títulos AL-I02..07, AL-I11
+    gov_bridge_path = contracts_dir / "arkhe-linux-governance-mac-bridge-v0.1.json"
+    if gov_bridge_path.is_file():
+        gov_data = json.loads(gov_bridge_path.read_text(encoding="utf-8"))
+        boundary = gov_data.get("p8_agi_go_authority_boundary", {})
+        if not str(boundary.get("p7_authority_plane", "")).startswith("P7_"):
+            errors.append(
+                f"governance bridge p7_authority_plane divergente: "
+                f"{boundary.get('p7_authority_plane')!r}"
+            )
+        if not str(boundary.get("p8_runtime_plane", "")).startswith("P8_AGI_GO"):
+            errors.append(
+                f"governance bridge p8_runtime_plane divergente: "
+                f"{boundary.get('p8_runtime_plane')!r}"
+            )
+        for item in gov_data.get("normative_invariants", []):
+            if not isinstance(item, dict):
+                continue
+            inv_id = item.get("id")
+            inv_name = item.get("name")
+            if (
+                inv_id in CANONICAL_INVARIANT_TITLES
+                and inv_name != CANONICAL_INVARIANT_TITLES[inv_id]
+            ):
+                errors.append(
+                    f"título de {inv_id} em arkhe-linux-governance-mac-bridge-v0.1.json diverge "
+                    f"do canônico: esperado {CANONICAL_INVARIANT_TITLES[inv_id]!r}, "
+                    f"encontrado {inv_name!r}"
+                )
+
+    # 5. Boot integrity contract: P8 AGI.go e paridade de títulos AL-I01, AL-I10, AL-I12
+    boot_path = contracts_dir / "ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md"
+    if boot_path.is_file():
+        boot_text = boot_path.read_text(encoding="utf-8")
+        if "P8 AGI.go" not in boot_text:
+            errors.append("ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md deve referenciar P8 AGI.go")
+        for inv_id in ("AL-I01", "AL-I10", "AL-I12"):
+            match = re.search(
+                rf"^\|\s*`{re.escape(inv_id)}`\s*\|\s*([^|]+)\|",
+                boot_text,
+                flags=re.MULTILINE,
+            )
+            if match is None:
+                errors.append(
+                    f"invariante {inv_id} ausente na seção de alinhamento de "
+                    "ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md"
+                )
+            else:
+                boot_title = _normalize_markdown_title(match.group(1))
+                canonical_title = CANONICAL_INVARIANT_TITLES[inv_id]
+                if inv_id in ("AL-I01", "AL-I10") and boot_title != canonical_title:
+                    errors.append(
+                        f"título de {inv_id} no contrato de Boot diverge do canônico: "
+                        f"esperado {canonical_title!r}, encontrado {boot_title!r}"
+                    )
+                if inv_id == "AL-I12" and not boot_title.startswith("Anti-rollback monotônico"):
+                    errors.append(
+                        f"título de AL-I12 no contrato de Boot diverge do canônico anti-rollback: "
+                        f"encontrado {boot_title!r}"
+                    )
+
+    # 6. Packaging contract: conjunto fechado AL-I08/AL-I09/AL-I12 + locais AL-PKG-I01/AL-PKG-I02
+    pkg_path = contracts_dir / "ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md"
+    if pkg_path.is_file():
+        pkg_text = pkg_path.read_text(encoding="utf-8")
+        try:
+            pkg_rows = _extract_marked_table_rows(pkg_text, "AL-INVARIANTS")
+        except ValueError as exc:
+            errors.append(str(exc))
+            pkg_rows = []
+        pkg_ids = [row[0].strip("`") for row in pkg_rows if row]
+        for expected_id in ("AL-I08", "AL-I09", "AL-I12", "AL-PKG-I01", "AL-PKG-I02"):
+            if expected_id not in pkg_ids:
+                errors.append(
+                    f"invariante esperado {expected_id} ausente na tabela AL-INVARIANTS "
+                    "do contrato de empacotamento"
+                )
+
+    if errors:
+        joined = "\n - ".join(errors)
+        raise ValueError(
+            f"FAIL_CLOSED: deriva taxonômica F0 detectada em ARKHE-LINUX:\n - {joined}"
+        )
+
+
+def _clone_all_f0_contracts_to_tmp(tmp_path: Path) -> Path:
+    """Copia todos os docs/contracts/ARKHE-LINUX-*.md e arkhe-linux-*.json para tmp_path."""
+    src_dir = REPO_ROOT / "docs/contracts"
+    dst_dir = tmp_path / "docs/contracts"
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    for pattern in ("ARKHE-LINUX-*.md", "arkhe-linux-*.json"):
+        for src in sorted(src_dir.glob(pattern)):
+            (dst_dir / src.name).write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+    return dst_dir
+
+
+def test_f0_planes_and_invariants_taxonomy_parity() -> None:
+    """Guarda consumidora F0: valida paridade de P1–P10, AL-I01..AL-I12, zero AL-I13+ e RIM."""
+    validate_f0_planes_and_invariants_taxonomy_parity(REPO_ROOT)
+
+
+def test_f0_taxonomy_parity_fails_closed_on_p7_p8_drift(tmp_path: Path) -> None:
+    """Reintroduzir P7 Evidência ou P9 AGI.go deve falhar fechado."""
+    dst_dir = _clone_all_f0_contracts_to_tmp(tmp_path)
+    arch_file = dst_dir / CONTRACT_REL_PATH.name
+    arch_file.write_text(
+        arch_file.read_text(encoding="utf-8").replace(
+            "`P7 Arkhe Governance Layer`", "`P7 Evidência, auditoria e cadeia de suprimentos`"
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="deriva legada de plano|AL-PLANES"):
+        validate_f0_planes_and_invariants_taxonomy_parity(tmp_path)
+
+
+def test_f0_taxonomy_parity_fails_closed_on_invariant_title_drift(tmp_path: Path) -> None:
+    """Divergir título de AL-I01..AL-I12 no baseline JSON deve falhar fechado."""
+    dst_dir = _clone_all_f0_contracts_to_tmp(tmp_path)
+    baseline_file = dst_dir / BASELINE_STATUS_REL_PATH.name
+    data = json.loads(baseline_file.read_text(encoding="utf-8"))
+    data["invariants"][0]["title"] = "Título divergente fora da taxonomia"
+    baseline_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="arkhe-linux-baseline-status-v0.1.json divergem"):
+        validate_f0_planes_and_invariants_taxonomy_parity(tmp_path)
+
+
+def test_f0_taxonomy_parity_fails_closed_on_orphan_al_i13_plus(tmp_path: Path) -> None:
+    """Injetar AL-I13 ou AL-I14 em qualquer contrato ARKHE-LINUX deve falhar fechado."""
+    dst_dir = _clone_all_f0_contracts_to_tmp(tmp_path)
+    pkg_file = dst_dir / "ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md"
+    pkg_file.write_text(
+        f"{pkg_file.read_text(encoding='utf-8')}\n- Referência indevida: `AL-I13`\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="AL-I13"):
+        validate_f0_planes_and_invariants_taxonomy_parity(tmp_path)
+
+
+def test_f0_taxonomy_parity_fails_closed_when_rim_omitted_from_child_contracts(
+    tmp_path: Path,
+) -> None:
+    """Omitir ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1 de AL-CHILD-CONTRACTS deve falhar."""
+    dst_dir = _clone_all_f0_contracts_to_tmp(tmp_path)
+    arch_file = dst_dir / CONTRACT_REL_PATH.name
+    filtered_lines = [
+        line
+        for line in arch_file.read_text(encoding="utf-8").splitlines()
+        if RIM_CONTRACT_ID not in line
+    ]
+    arch_file.write_text("\n".join(filtered_lines) + "\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="RIM ausente em AL-CHILD-CONTRACTS"):
+        validate_f0_planes_and_invariants_taxonomy_parity(tmp_path)
 
 
 def test_fails_closed_when_arkhe_linux_json_diverges_from_official_variants(

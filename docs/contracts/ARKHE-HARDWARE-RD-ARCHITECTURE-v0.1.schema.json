@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1.schema.json",
   "title": "ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1 — Contrato Raiz Normativo de Arquitetura de P&D de Hardware (Fase 0, Catálogos Estruturados e Definições Embutidas de HSE, Metrologia/Calibração, Ensaio Independente e Proveniência/PI)",
-  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12) para a arquitetura raiz de P&D de hardware do Arkhe-OS na Fase 0. Reúne em modo fail-closed tanto as travas epistêmicas obrigatórias de Fase 0, o modelo institucional híbrido, os catálogos fechados de 10 planos (P1–P10), 30 módulos (M01–M30), 12 invariantes (HW-I01..HW-I12), 15 ameaças (HW-T01..HW-T15), 10 trilhas de verificação (VT01..VT10), 7 estados de maturidade (H0–H6), 6 fases de implantação (Fase 0–Fase 5) e fronteiras de não-duplicação somente leitura sobre AOS-HW-001.schema.json e AOS-PROVENANCE-001.schema.json, quanto os $defs embutidos de segurança laboratorial (HSE — planos P2/P8), metrologia e calibração rastreável (plano P5), ensaio independente e reprodutibilidade (plano P6) e proveniência/propriedade intelectual (planos P1/P9), diferenciando explicitamente travas físicas HSE do e-stop apenas em software (hardware_stop_sink_contract.rs em arkhe-chain) e bloqueando autovalidação bem como qualquer autoridade de aprovação, certificação ou mutação pelo AACA.",
+  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12) para a arquitetura raiz de P&D de hardware do Arkhe-OS na Fase 0. Reúne em modo fail-closed tanto as 16 travas epistêmicas obrigatórias de Fase 0, o modelo institucional híbrido, os catálogos fechados de 10 planos (P1–P10), 30 módulos (M01–M30), 20 invariantes (HW-I01..HW-I20), 22 ameaças (HW-T01..HW-T22), 10 trilhas de verificação (VT01..VT10), 7 estados de maturidade (H0–H6), 6 fases de implantação (Fase 0–Fase 5) e fronteiras de não-duplicação somente leitura sobre AOS-HW-001.schema.json e AOS-PROVENANCE-001.schema.json, quanto os $defs embutidos de segurança laboratorial (HSE — planos P2/P8), metrologia e calibração rastreável (plano P5), ensaio independente e reprodutibilidade (plano P6) e proveniência/propriedade intelectual (planos P1/P9), diferenciando explicitamente travas físicas HSE do e-stop apenas em software (hardware_stop_sink_contract.rs em arkhe-chain) e bloqueando autovalidação bem como qualquer autoridade de aprovação, certificação ou mutação pelo AACA.",
   "x-arkhe-contract": {
     "contract_id": "ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1",
     "version": "0.1.0",
@@ -108,7 +108,15 @@
       "HW-I09",
       "HW-I10",
       "HW-I11",
-      "HW-I12"
+      "HW-I12",
+      "HW-I13",
+      "HW-I14",
+      "HW-I15",
+      "HW-I16",
+      "HW-I17",
+      "HW-I18",
+      "HW-I19",
+      "HW-I20"
     ],
     "threats": [
       "HW-T01",
@@ -125,7 +133,19 @@
       "HW-T12",
       "HW-T13",
       "HW-T14",
-      "HW-T15"
+      "HW-T15",
+      "HW-T16",
+      "HW-T17",
+      "HW-T18",
+      "HW-T19",
+      "HW-T20",
+      "HW-T21",
+      "HW-T22"
+    ],
+    "autonomous_contracts": [
+      "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-PARTNER-INTEGRATION-CONTRACT-v0.1.schema.json",
+      "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-CALIBRATION-EVIDENCE-CONTRACT-v0.1.schema.json",
+      "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-DIGITAL-TWIN-HANDSHAKE-v0.1.schema.json"
     ],
     "verification_tracks": [
       "VT01",
@@ -225,7 +245,7 @@
     },
     "normative_status": {
       "$ref": "#/$defs/NormativeStatus",
-      "description": "Travas epistêmicas obrigatórias de Fase 0 sobre todas as 10 chaves normativas."
+      "description": "Travas epistêmicas obrigatórias de Fase 0 sobre todas as 16 chaves normativas."
     },
     "institutional_model": {
       "$ref": "#/$defs/InstitutionalModel",
@@ -737,9 +757,9 @@
     },
     "invariants": {
       "type": "array",
-      "description": "Catálogo fechado dos 12 invariantes normativos obrigatórios (HW-I01..HW-I12).",
-      "minItems": 12,
-      "maxItems": 12,
+      "description": "Catálogo fechado dos 20 invariantes normativos obrigatórios (HW-I01..HW-I20).",
+      "minItems": 20,
+      "maxItems": 20,
       "uniqueItems": true,
       "items": {
         "$ref": "#/$defs/InvariantEntry"
@@ -888,14 +908,110 @@
               "id"
             ]
           }
+        },
+        {
+          "contains": {
+            "properties": {
+              "id": {
+                "const": "HW-I13"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "id": {
+                "const": "HW-I14"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "id": {
+                "const": "HW-I15"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "id": {
+                "const": "HW-I16"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "id": {
+                "const": "HW-I17"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "id": {
+                "const": "HW-I18"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "id": {
+                "const": "HW-I19"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "id": {
+                "const": "HW-I20"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
         }
       ]
     },
     "threats": {
       "type": "array",
-      "description": "Catálogo fechado das 15 ameaças normativas obrigatórias (HW-T01..HW-T15).",
-      "minItems": 15,
-      "maxItems": 15,
+      "description": "Catálogo fechado das 22 ameaças normativas obrigatórias (HW-T01..HW-T22).",
+      "minItems": 22,
+      "maxItems": 22,
       "uniqueItems": true,
       "items": {
         "$ref": "#/$defs/ThreatEntry"
@@ -1074,6 +1190,90 @@
             "properties": {
               "id": {
                 "const": "HW-T15"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "id": {
+                "const": "HW-T16"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "id": {
+                "const": "HW-T17"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "id": {
+                "const": "HW-T18"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "id": {
+                "const": "HW-T19"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "id": {
+                "const": "HW-T20"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "id": {
+                "const": "HW-T21"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "id": {
+                "const": "HW-T22"
               }
             },
             "required": [
@@ -2031,7 +2231,15 @@
         "HW-I09",
         "HW-I10",
         "HW-I11",
-        "HW-I12"
+        "HW-I12",
+        "HW-I13",
+        "HW-I14",
+        "HW-I15",
+        "HW-I16",
+        "HW-I17",
+        "HW-I18",
+        "HW-I19",
+        "HW-I20"
       ]
     },
     "ThreatId": {
@@ -2051,7 +2259,14 @@
         "HW-T12",
         "HW-T13",
         "HW-T14",
-        "HW-T15"
+        "HW-T15",
+        "HW-T16",
+        "HW-T17",
+        "HW-T18",
+        "HW-T19",
+        "HW-T20",
+        "HW-T21",
+        "HW-T22"
       ]
     },
     "VerificationTrackId": {
@@ -2095,7 +2310,7 @@
     "NormativeStatus": {
       "type": "object",
       "additionalProperties": false,
-      "description": "As 10 chaves epistêmicas obrigatórias travadas por const na Fase 0 para impedir promoção prematura de capacidades, instalações, testes físicos ou congelamento.",
+      "description": "As 16 chaves epistêmicas obrigatórias travadas por const na Fase 0 para impedir promoção prematura de capacidades, instalações, integração de parceiros, evidência de calibração, gêmeo digital, HSE, fabricação, testes físicos ou congelamento.",
       "required": [
         "Estado",
         "INTERNAL_LAB_CAPABILITY",
@@ -2106,7 +2321,13 @@
         "IMPLEMENTATION",
         "PHYSICAL_TESTS",
         "INDUSTRIAL_VALIDATION",
-        "FREEZE"
+        "FREEZE",
+        "PARTNER_INTEGRATION",
+        "CALIBRATION_EVIDENCE",
+        "DIGITAL_TWIN_HANDSHAKE",
+        "HSE_CLEARANCE",
+        "SUPPLY_CHAIN_QUALIFICATION",
+        "FABRICATION"
       ],
       "properties": {
         "Estado": {
@@ -2158,6 +2379,36 @@
           "type": "string",
           "const": "NOT_AUTHORIZED",
           "description": "Congelamento normativo da arquitetura ainda não autorizado na Fase 0."
+        },
+        "PARTNER_INTEGRATION": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED",
+          "description": "Integração operacional com parceiros externos ainda não autorizada na Fase 0."
+        },
+        "CALIBRATION_EVIDENCE": {
+          "type": "string",
+          "const": "NOT_VERIFIED",
+          "description": "Evidência metrológica de calibração rastreável SI/ISO-IEC 17025 ainda não verificada na Fase 0."
+        },
+        "DIGITAL_TWIN_HANDSHAKE": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED",
+          "description": "Handshake operacional de gêmeo digital ainda não autorizado na Fase 0."
+        },
+        "HSE_CLEARANCE": {
+          "type": "string",
+          "const": "NOT_ESTABLISHED",
+          "description": "Liberação independente de Saúde, Segurança e Meio Ambiente (HSE) ainda não estabelecida na Fase 0."
+        },
+        "SUPPLY_CHAIN_QUALIFICATION": {
+          "type": "string",
+          "const": "NOT_ESTABLISHED",
+          "description": "Qualificação de cadeia de suprimentos e HBOM ainda não estabelecida na Fase 0."
+        },
+        "FABRICATION": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED",
+          "description": "Fabricação física ou tape-out de hardware ainda não autorizada na Fase 0."
         }
       }
     },

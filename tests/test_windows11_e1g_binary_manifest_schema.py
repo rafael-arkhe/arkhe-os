@@ -441,6 +441,20 @@ def validate_e1g_binary_manifest_schema(repo_root: Path) -> dict[str, Any]:
             "properties raiz deve conter exatamente os 13 campos normativos na ordem canônica"
         )
 
+    # Endurecimento pré-VM de sha256_digest e manifest_lock_state
+    if isinstance(properties, dict):
+        if properties.get("sha256_digest", {}).get("const") != "HASH_PENDING":
+            errors.append("properties.sha256_digest.const deve ser 'HASH_PENDING' em modo pré-VM")
+        if properties.get("manifest_lock_state", {}).get("const") != "NOT_GENERATED":
+            errors.append(
+                "properties.manifest_lock_state.const deve ser 'NOT_GENERATED' em modo pré-VM"
+            )
+
+    if "windows11-e1x-staging-manifest-v0.1.schema.json" in raw_text:
+        errors.append(
+            "referência obsoleta a windows11-e1x-staging-manifest-v0.1.schema.json proibida"
+        )
+
     _check_closed_objects(schema, "$", errors)
 
     # Proibição absoluta de SHA-256 hexadecimal de 64 caracteres no arquivo do schema
@@ -490,20 +504,20 @@ def validate_e1g_binary_manifest_schema(repo_root: Path) -> dict[str, Any]:
         if not isinstance(plan, dict):
             errors.append("x-arkhe-contract.delivery_plan ausente ou inválido")
         else:
-            if plan.get("current_pr") != "PR_1_E1G_BINARY_MANIFEST":
-                errors.append("delivery_plan.current_pr deve ser 'PR_1_E1G_BINARY_MANIFEST'")
-            if plan.get("deferred_surface") != "E1-X":
-                errors.append("delivery_plan.deferred_surface deve ser 'E1-X'")
-            if plan.get("pr_1") != [
+            if plan.get("segregation_mode") != "PHYSICAL_PER_SURFACE_W11_BR_09":
+                errors.append(
+                    "delivery_plan.segregation_mode deve ser 'PHYSICAL_PER_SURFACE_W11_BR_09'"
+                )
+            if plan.get("e1g_surface") != [
                 "docs/contracts/windows11-e1g-binary-manifest-v0.1.schema.json",
                 "tests/test_windows11_e1g_binary_manifest_schema.py",
             ]:
-                errors.append(f"delivery_plan.pr_1 divergente: {plan.get('pr_1')!r}")
-            if plan.get("pr_2") != [
-                "docs/contracts/windows11-e1x-staging-manifest-v0.1.schema.json",
-                "tests/test_windows11_e1x_staging_manifest_schema.py",
+                errors.append(f"delivery_plan.e1g_surface divergente: {plan.get('e1g_surface')!r}")
+            if plan.get("e1x_surface") != [
+                "docs/contracts/windows11-e1-manifests-v0.1.schema.json",
+                "tests/test_windows11_e1_manifests_schema.py",
             ]:
-                errors.append(f"delivery_plan.pr_2 divergente: {plan.get('pr_2')!r}")
+                errors.append(f"delivery_plan.e1x_surface divergente: {plan.get('e1x_surface')!r}")
 
     if errors:
         joined = "\n - ".join(errors)
@@ -571,17 +585,17 @@ def test_accepts_valid_pre_vm_entry_for_all_registered_g_operations(
     _assert_instance_valid(schema, entry)
 
 
-def test_accepts_valid_post_vm_audited_entry_and_full_8_entry_collection() -> None:
-    """Aceita entrada pós-VM auditada (GENERATED_LOCKED + REVIEWED_APPROVED) e lote de 8 itens."""
+def test_accepts_full_8_entry_pre_vm_collection_and_rejects_premature_post_vm_sha256() -> None:
+    """Aceita lote completo pré-VM de 8 entradas e rejeita SHA-256 sintético mesmo sob GENERATED_LOCKED."""
     schema = validate_e1g_binary_manifest_schema(REPO_ROOT)
     synthetic_digest = "a" * 64
 
-    entry = _valid_pre_vm_entry()
-    entry["sha256_digest"] = synthetic_digest
-    entry["package_version"] = "9.4-3ubuntu6"
-    entry["review_status"] = "REVIEWED_APPROVED"
-    entry["manifest_lock_state"] = "GENERATED_LOCKED"
-    _assert_instance_valid(schema, entry)
+    premature_post_vm = _valid_pre_vm_entry()
+    premature_post_vm["sha256_digest"] = synthetic_digest
+    premature_post_vm["package_version"] = "9.4-3ubuntu6"
+    premature_post_vm["review_status"] = "REVIEWED_APPROVED"
+    premature_post_vm["manifest_lock_state"] = "GENERATED_LOCKED"
+    _assert_instance_invalid(schema, premature_post_vm)
 
     collection = {
         "schema_id": EXPECTED_TITLE,

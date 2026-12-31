@@ -13,7 +13,7 @@
     "SEMANTIC_VALIDATOR_REQUIRED",
     "CANONICALIZATION_PROFILE_REFERENCE_PINNED",
     "FIXTURES_NOT_GENERATED",
-    "CROSS_IMPLEMENTATION_CONFORMANCE_NOT_ESTABLISHED",
+    "CROSS_IMPLEMENTATION_CONFORMANCE_VERIFIED_CI",
     "FIXTURE_GENERATION_NOT_AUTHORIZED",
     "IMPLEMENTATION_NOT_AUTHORIZED",
     "FREEZE_NOT_AUTHORIZED"
@@ -30,16 +30,16 @@
     "extension_envelope_data_policy": "FAIL_CLOSED_WITHOUT_ACTIVE_EXTENSION_REGISTRY"
   },
   "validation_stages": {
-    "S0": { "name": "Strict Parser", "coverage": "S0", "status": "LOCAL_RUST_PYTHON_PARITY_PENDING_CI" },
-    "S1": { "name": "Schema Meta-Validation", "coverage": "META-001..012", "status": "LOCAL_RUST_PYTHON_PARITY_PENDING_CI" },
-    "S2": { "name": "Structural Validation", "coverage": "STR-001..028", "status": "LOCAL_RUST_PYTHON_PARITY_PENDING_CI" },
-    "S3": { "name": "Catalog Integrity", "coverage": "SEM-001..008", "status": "LOCAL_RUST_PYTHON_PARITY_PENDING_CI" },
-    "S4": { "name": "Reference Resolution", "coverage": "SEM-009..020", "status": "LOCAL_RUST_PYTHON_PARITY_PENDING_CI" },
-    "S5": { "name": "Semantic Validation", "coverage": "SEM-021..034", "status": "LOCAL_RUST_PYTHON_PARITY_PENDING_CI" },
-    "S6": { "name": "Array Validation", "coverage": "ARR-001..016", "status": "LOCAL_RUST_PYTHON_PARITY_PENDING_CI" },
-    "S7": { "name": "Extension Validation", "coverage": "EXT-001..012", "status": "LOCAL_RUST_PYTHON_PARITY_PENDING_CI" },
-    "S8": { "name": "Crypto Profile Validation", "coverage": "CRY-001..012", "status": "LOCAL_RUST_PYTHON_PARITY_PENDING_CI" },
-    "S9": { "name": "Canonicalization Eligibility & Determinism", "coverage": "EPI-001..007, DET-001..010", "status": "LOCAL_RUST_PYTHON_PARITY_PENDING_CI" }
+    "S0": { "name": "Strict Parser", "coverage": "S0", "status": "CLOSED_VERIFIED_CI" },
+    "S1": { "name": "Schema Meta-Validation", "coverage": "META-001..012", "status": "CLOSED_VERIFIED_CI" },
+    "S2": { "name": "Structural Validation", "coverage": "STR-001..028", "status": "CLOSED_VERIFIED_CI" },
+    "S3": { "name": "Catalog Integrity", "coverage": "SEM-001..008", "status": "CLOSED_VERIFIED_CI" },
+    "S4": { "name": "Reference Resolution", "coverage": "SEM-009..020", "status": "CLOSED_VERIFIED_CI" },
+    "S5": { "name": "Semantic Validation", "coverage": "SEM-021..034", "status": "CLOSED_VERIFIED_CI" },
+    "S6": { "name": "Array Validation", "coverage": "ARR-001..016", "status": "CLOSED_VERIFIED_CI" },
+    "S7": { "name": "Extension Validation", "coverage": "EXT-001..012", "status": "CLOSED_VERIFIED_CI" },
+    "S8": { "name": "Crypto Profile Validation", "coverage": "CRY-001..012", "status": "CLOSED_VERIFIED_CI" },
+    "S9": { "name": "Canonicalization Eligibility & Determinism", "coverage": "EPI-001..007, DET-001..010", "status": "CLOSED_VERIFIED_CI" }
   },
   "c14n_blockers": {
     "C14N-B01": "CLOSED_VERIFIED",
@@ -53,7 +53,7 @@
     "C14N-B09": "CLOSED_VERIFIED",
     "C14N-B10": "CLOSED_VERIFIED",
     "C14N-B11": "CLOSED_VERIFIED",
-    "C14N-B12": "BLOCKED_PENDING_S0_S9_CLOSURE"
+    "C14N-B12": "CLOSED_VERIFIED"
   },
   "cross_implementation_verifier": {
     "canonicalization_profile_path": "docs/contracts/AOS-JSON-C14N-1-PROFILE.json",
@@ -96,8 +96,8 @@
     }
   },
   "closure": {
-    "s0_s9_cross_implementation_closed": false,
-    "c14n_b01_b12_closed": false,
+    "s0_s9_cross_implementation_closed": true,
+    "c14n_b01_b12_closed": true,
     "homologation_report_path": "docs/contracts/AOS-UCF-S0-S9-HOMOLOGATION-REPORT-v0.1.json"
   }
 }

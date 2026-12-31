@@ -28,6 +28,7 @@ metrics = "0.24"
 rusqlite = { version = "0.43", features = ["bundled"] }
 tokio = { workspace = true }
 tracing = { workspace = true }
+usf-contracts = { workspace = true }
 axum = { workspace = true }
 
 [dev-dependencies]

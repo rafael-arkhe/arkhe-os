@@ -51,16 +51,16 @@
   "invariants": [
     {
       "id": "AL-I01",
-      "title": "Independência operacional da AGI e substrato Linux LTS oficial",
+      "title": "Cadeia de boot verificada e fail-closed",
       "status": "SPECIFIED_ONLY",
       "related_blockers": [
         "AL-B02",
-        "AL-B09"
+        "AL-B03"
       ]
     },
     {
       "id": "AL-I02",
-      "title": "Separação constitucional absoluta sem privilégio implícito de UI",
+      "title": "Separação estrita entre identidade e autoridade",
       "status": "SPECIFIED_ONLY",
       "related_blockers": [
         "AL-B05"
@@ -68,7 +68,32 @@
     },
     {
       "id": "AL-I03",
-      "title": "Caminho obrigatório sem bypass e imutabilidade da base",
+      "title": "Proibição de auto-concessão de autoridade por P8 AGI.go",
+      "status": "SPECIFIED_ONLY",
+      "related_blockers": [
+        "AL-B05",
+        "AL-B09"
+      ]
+    },
+    {
+      "id": "AL-I04",
+      "title": "Caminho obrigatório de efeito protegido",
+      "status": "SPECIFIED_ONLY",
+      "related_blockers": [
+        "AL-B05"
+      ]
+    },
+    {
+      "id": "AL-I05",
+      "title": "Vereditos fail-closed alinhados a AOS-AUTH-001",
+      "status": "SPECIFIED_ONLY",
+      "related_blockers": [
+        "AL-B05"
+      ]
+    },
+    {
+      "id": "AL-I06",
+      "title": "Revogação efetiva por revocation_epoch",
       "status": "SPECIFIED_ONLY",
       "related_blockers": [
         "AL-B05",
@@ -76,34 +101,8 @@
       ]
     },
     {
-      "id": "AL-I04",
-      "title": "Política MAC única (SELinux enforcing) e operação fail-closed",
-      "status": "SPECIFIED_ONLY",
-      "related_blockers": [
-        "AL-B04"
-      ]
-    },
-    {
-      "id": "AL-I05",
-      "title": "Kernel suportado sem fork inicial e paridade de núcleo entre variantes",
-      "status": "SPECIFIED_ONLY",
-      "related_blockers": [
-        "AL-B03",
-        "AL-B07"
-      ]
-    },
-    {
-      "id": "AL-I06",
-      "title": "Integridade de boot e separação estrita da baseline WSL (NXocXGO8Ww4)",
-      "status": "SPECIFIED_ONLY",
-      "related_blockers": [
-        "AL-B02",
-        "AL-B08"
-      ]
-    },
-    {
       "id": "AL-I07",
-      "title": "Contenção obrigatória e proibição de artefatos prematuros",
+      "title": "Política MAC única SELinux enforcing e contenção de workloads",
       "status": "SPECIFIED_ONLY",
       "related_blockers": [
         "AL-B04",
@@ -112,26 +111,26 @@
     },
     {
       "id": "AL-I08",
-      "title": "Evidência encadeada, reprodutibilidade e cadeia de suprimentos verificável",
+      "title": "Empacotamento .deb autenticado e integridade de repositório",
       "status": "SPECIFIED_ONLY",
       "related_blockers": [
-        "AL-B04",
         "AL-B06",
         "AL-B07"
       ]
     },
     {
       "id": "AL-I09",
-      "title": "Neutralidade de hardware, base upstream e atualizações assinadas",
+      "title": "SBOM obrigatório, proveniência assinada e build reproduzível bit-a-bit",
       "status": "SPECIFIED_ONLY",
       "related_blockers": [
         "AL-B01",
-        "AL-B06"
+        "AL-B04",
+        "AL-B07"
       ]
     },
     {
       "id": "AL-I10",
-      "title": "Preservação absoluta de recuperação (ARKHE-RECOVERY) e rollback",
+      "title": "Recuperação independente de P8 AGI.go",
       "status": "SPECIFIED_ONLY",
       "related_blockers": [
         "AL-B08",
@@ -140,18 +139,19 @@
     },
     {
       "id": "AL-I11",
-      "title": "Fronteiras de variantes/Android e honestidade epistêmica de arkhe-iso (AOS-I20)",
+      "title": "Evidência verificável independente e recuperação fail-closed",
       "status": "SPECIFIED_ONLY",
       "related_blockers": [
         "AL-B05",
-        "AL-B06"
+        "AL-B08"
       ]
     },
     {
       "id": "AL-I12",
-      "title": "Governança fail-closed das travas de não-autorização e 10 bloqueios",
+      "title": "Anti-rollback monotônico, governança de chaves e travas fail-closed",
       "status": "SPECIFIED_ONLY",
       "related_blockers": [
+        "AL-B08",
         "AL-B10"
       ]
     }

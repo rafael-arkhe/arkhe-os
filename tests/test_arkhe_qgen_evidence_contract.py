@@ -10,12 +10,16 @@ Valida o contrato JSON Schema Draft 2020-12
   com `Draft202012Validator` (`QG-I05`);
 - proibição de autoaprovação/autoverificação por IA (`QG-I08`);
 - barreira obrigatória `ActionGate` sem autonomia clínica ou de intervenção (`QG-I10`).
+
+Verificação local obrigatória (fail-closed, com `jsonschema==4.23.0`):
+`uv run --no-project --with pytest==9.2.0 --with jsonschema==4.23.0 python -m pytest tests/test_arkhe_qgen_evidence_contract.py -v`
 """
 
 from __future__ import annotations
 
 import copy
 import json
+import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -461,9 +465,35 @@ def test_qgen_evidence_rejects_invalid_entries(
     schema = json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
     validator = _build_validator(REPO_ROOT, schema)
     if validator is None:
-        pytest.skip("jsonschema não instalado neste ambiente")
+        pytest.fail(
+            "FAIL_CLOSED: dependência obrigatória jsonschema==4.23.0 ausente neste ambiente; "
+            "execute com `uv run --no-project --with pytest==9.2.0 --with jsonschema==4.23.0 "
+            "python -m pytest tests/test_arkhe_qgen_evidence_contract.py -v`"
+        )
 
     entry = copy.deepcopy(entry_factory())
     mutator(entry)
     errors = list(validator.iter_errors(entry))
     assert errors, f"entrada negativa deveria ser rejeitada pelo schema ({label})"
+
+
+def test_qgen_evidence_fails_closed_when_jsonschema_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Ausência de jsonschema deve falhar fechado (pytest.fail), nunca pular (pytest.skip)."""
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "_build_validator",
+        lambda _repo_root, _schema: None,
+    )
+
+    with pytest.raises(BaseException) as exc_info:
+        test_qgen_evidence_rejects_invalid_entries(
+            "ai_hypothesis_claims_experimentally_observed",
+            _valid_ai_hypothesis_entry,
+            lambda e: e.__setitem__("epistemic_status", "EXPERIMENTALLY_OBSERVED"),
+        )
+    if not isinstance(exc_info.value, pytest.fail.Exception):
+        pytest.fail(
+            f"esperado pytest.fail.Exception (fail-closed), obtido {type(exc_info.value).__name__}"
+        )

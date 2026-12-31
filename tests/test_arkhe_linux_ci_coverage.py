@@ -14,13 +14,18 @@ from __future__ import annotations
 
 import ast
 import fnmatch
+import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TESTS_DIR = REPO_ROOT / "tests"
 CONTRACTS_GUARD_WORKFLOW = REPO_ROOT / ".github/workflows/contracts-guard.yml"
 PYTHON_LINT_WORKFLOW = REPO_ROOT / ".github/workflows/python-lint.yml"
+ARKHE_LINUX_CLI_VERIFIER_REL_PATH = "tools/scripts/verify_arkhe_linux_contracts.py"
+ARKHE_LINUX_CLI_VERIFIER = REPO_ROOT / ARKHE_LINUX_CLI_VERIFIER_REL_PATH
 
 ARKHE_LINUX_DISK_GLOB = "test_arkhe_linux_*.py"
 ARKHE_LINUX_CI_PATTERN = "test_arkhe_linux*.py"
@@ -211,3 +216,117 @@ def test_removing_arkhe_linux_glob_fails_closed_on_real_suites() -> None:
     hypothetical_suite = "test_arkhe_linux_future_guard_probe.py"
     assert any(fnmatch.fnmatch(hypothetical_suite, pat) for pat in cg_patterns)
     assert any(fnmatch.fnmatch(f"tests/{hypothetical_suite}", glob) for glob in pl_globs)
+
+
+def test_cli_verifier_self_test_and_ci_wiring(tmp_path: Path) -> None:
+    """Executa o verificador CLI offline sob `python3 -O` e audita sua fiação no CI."""
+    assert ARKHE_LINUX_CLI_VERIFIER.is_file(), (
+        f"FAIL_CLOSED: verificador CLI ausente em disco: {ARKHE_LINUX_CLI_VERIFIER_REL_PATH}"
+    )
+
+    # 1. Garantia estrutural de compatibilidade com `python3 -O`: zero instruções `assert`
+    source = ARKHE_LINUX_CLI_VERIFIER.read_text(encoding="utf-8")
+    tree = ast.parse(source, filename=ARKHE_LINUX_CLI_VERIFIER_REL_PATH)
+    assert_lines = [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Assert)]
+    assert not assert_lines, (
+        f"FAIL_CLOSED: `{ARKHE_LINUX_CLI_VERIFIER_REL_PATH}` contém `assert` nas linhas "
+        f"{assert_lines}; verificadores executados sob `python3 -O` devem falhar fechado sem `assert`."
+    )
+
+    # 2. Execução positiva offline com `--self-test --check-locks --json` sob `-O`
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            str(ARKHE_LINUX_CLI_VERIFIER),
+            "--self-test",
+            "--check-locks",
+            "--json",
+        ],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, (
+        "FAIL_CLOSED: verificador CLI ARKHE-LINUX falhou sob `-O`.\n"
+        f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
+    )
+    report = json.loads(proc.stdout)
+    assert report["status"] == "PASS"
+    checks = {item["check"]: item for item in report["results"]}
+    assert checks["self_test"]["status"] == "PASS"
+    assert checks["locks"]["status"] == "PASS"
+    assert checks["locks"]["contracts_checked"] == 10
+
+    # 3. Caminhos negativos fail-closed via subprocesso sob `-O`
+    no_mode = subprocess.run(
+        [sys.executable, "-O", str(ARKHE_LINUX_CLI_VERIFIER), "--json"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert no_mode.returncode != 0, "FAIL_CLOSED: CLI sem modo explícito não pode retornar 0."
+    assert json.loads(no_mode.stdout)["status"] == "FAIL"
+
+    missing_repo = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            str(ARKHE_LINUX_CLI_VERIFIER),
+            "--repo-root",
+            str(tmp_path),
+            "--check-locks",
+            "--json",
+        ],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert missing_repo.returncode != 0, (
+        "FAIL_CLOSED: `--check-locks` em diretório vazio deveria falhar fechado."
+    )
+    missing_report = json.loads(missing_repo.stdout)
+    assert missing_report["status"] == "FAIL"
+    assert "FAIL_CLOSED" in missing_report["error"]
+
+    bad_manifest_path = tmp_path / "invalid_dns_manifest.json"
+    bad_manifest_path.write_text(
+        json.dumps({"schema_id": "ARKHE-LINUX-DNS-VALIDATION-MANIFEST", "extra": True}),
+        encoding="utf-8",
+    )
+    bad_manifest = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            str(ARKHE_LINUX_CLI_VERIFIER),
+            "--verify-dns-manifest",
+            str(bad_manifest_path),
+            "--json",
+        ],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert bad_manifest.returncode != 0, (
+        "FAIL_CLOSED: `--verify-dns-manifest` inválido deveria falhar fechado."
+    )
+    assert json.loads(bad_manifest.stdout)["status"] == "FAIL"
+
+    # 4. Fiação obrigatória em `.github/workflows/contracts-guard.yml`
+    workflow_text = CONTRACTS_GUARD_WORKFLOW.read_text(encoding="utf-8")
+    for trigger in ("push", "pull_request"):
+        paths = _extract_trigger_paths(workflow_text, trigger)
+        assert ARKHE_LINUX_CLI_VERIFIER_REL_PATH in paths, (
+            f"FAIL_CLOSED: gatilho `on.{trigger}.paths` de contracts-guard.yml deve incluir "
+            f"`{ARKHE_LINUX_CLI_VERIFIER_REL_PATH}`."
+        )
+
+    expected_cmd = f"python3 -O {ARKHE_LINUX_CLI_VERIFIER_REL_PATH} --self-test --check-locks"
+    assert expected_cmd in workflow_text, (
+        "FAIL_CLOSED: passo do verificador CLI ARKHE-LINUX ausente em "
+        f"contracts-guard.yml (esperado `{expected_cmd}`)."
+    )

@@ -13,6 +13,21 @@
       "AGI-GO-I01",
       "AGI-GO-I07"
     ],
+    "decisions": [
+      "D-001",
+      "D-003",
+      "D-005"
+    ],
+    "modules": [
+      "M04",
+      "M05",
+      "M06",
+      "M07",
+      "M08",
+      "M09",
+      "M24",
+      "M25"
+    ],
     "logical_contracts": [
       "AGENT_CREATE",
       "AGENT_REGISTER",

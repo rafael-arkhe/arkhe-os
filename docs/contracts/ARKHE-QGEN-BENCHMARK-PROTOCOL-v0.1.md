@@ -92,15 +92,15 @@ Nenhum experimento comparativo pode ser aceito sem comparação justa contra bas
 O protocolo `QNT-08` reconhece explicitamente que a maioria dos experimentos quânticos atuais pode não apresentar vantagem sobre métodos clássicos. Os **7 estados fechados abaixo** são desfechos cientificamente válidos, auditáveis e obrigatórios de preservação:
 
 <!-- BEGIN: QNT-08-NEGATIVE-OUTCOMES -->
-| # | Estado de Encerramento Negativo | Semântica Normativa | Efeito sobre `QUANTUM_ADVANTAGE` |
-| --- | --- | --- | --- |
-| `01` | `NO_ADVANTAGE_OBSERVED` | A execução cumpriu integralmente o protocolo, mas não superou o baseline clássico justo em `T_total` nem em qualidade de solução. | Mantém `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED`. |
-| `02` | `CLASSICAL_BASELINE_SUPERIOR` | O baseline clássico (`OR-Tools`/`CP-SAT`, `XGBoost`/`CNNs` ou `DFT`/`Coupled Cluster`) superou a abordagem quântica com significância estatística. | Mantém `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED`. |
-| `03` | `INCONCLUSIVE_UNDER_NOISE` | Ruído físico de QPU ou modelo de ruído calibrado degradou a saída e impediu separação estatística confiável. | Mantém `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED`. |
-| `04` | `OVERHEAD_DOMINATED` | As parcelas `T_preparação`, `T_codificação`, `T_mitigação` e/ou `T_pós-processamento` dominaram `T_total` e anularam qualquer ganho em `T_execução`. | Mantém `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED`. |
-| `05` | `INSUFFICIENT_STATISTICAL_POWER` | Número de instâncias, sementes ou `shots` insuficiente para sustentar inferência estatística no nível pré-registrado. | Mantém `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED`. |
-| `06` | `BACKEND_UNAVAILABLE_FALLBACK_USED` | Backend quântico indisponível, fora de calibração ou acima do orçamento (`QNT-07`); o fallback clássico obrigatório (`QG-I09`) assumiu o fluxo. | Mantém `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED`. |
-| `07` | `PROTOCOL_VIOLATION_REJECTED` | Submissão ou relatório rejeitado em modo *fail-closed* por violação de `QNT-01..08`, omissão de parcela de `T_total`, confusão `QG-I02`, proxy de qubits `QG-I04` ou omissão de baseline clássico. | Mantém `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED` e bloqueia promoção. |
+| # | Estado de Encerramento Negativo | Semântica Normativa | Efeito sobre `QUANTUM_ADVANTAGE` | Mapeamento Canônico SRQ-v0.1 |
+| --- | --- | --- | --- | --- |
+| `01` | `NO_ADVANTAGE_OBSERVED` | A execução cumpriu integralmente o protocolo, mas não superou o baseline clássico justo em `T_total` nem em qualidade de solução. | Mantém `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED`. | `NO_ADVANTAGE_DEMONSTRATED` |
+| `02` | `CLASSICAL_BASELINE_SUPERIOR` | O baseline clássico (`OR-Tools`/`CP-SAT`, `XGBoost`/`CNNs` ou `DFT`/`Coupled Cluster`) superou a abordagem quântica com significância estatística. | Mantém `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED`. | `CLASSICAL_METHOD_SUPERIOR` |
+| `03` | `INCONCLUSIVE_UNDER_NOISE` | Ruído físico de QPU ou modelo de ruído calibrado degradou a saída e impediu separação estatística confiável. | Mantém `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED`. | `INSUFFICIENT_EVIDENCE` |
+| `04` | `OVERHEAD_DOMINATED` | As parcelas `T_preparação`, `T_codificação`, `T_mitigação` e/ou `T_pós-processamento` dominaram `T_total` e anularam qualquer ganho em `T_execução`. | Mantém `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED`. | `NO_ADVANTAGE_DEMONSTRATED` |
+| `05` | `INSUFFICIENT_STATISTICAL_POWER` | Número de instâncias, sementes ou `shots` insuficiente para sustentar inferência estatística no nível pré-registrado. | Mantém `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED`. | `INSUFFICIENT_EVIDENCE` |
+| `06` | `BACKEND_UNAVAILABLE_FALLBACK_USED` | Backend quântico indisponível, fora de calibração ou acima do orçamento (`QNT-07`); o fallback clássico obrigatório (`QG-I09`) assumiu o fluxo. | Mantém `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED`. | `INSUFFICIENT_EVIDENCE` |
+| `07` | `PROTOCOL_VIOLATION_REJECTED` | Submissão ou relatório rejeitado em modo *fail-closed* por violação de `QNT-01..08`, omissão de parcela de `T_total`, confusão `QG-I02`, proxy de qubits `QG-I04` ou omissão de baseline clássico. | Mantém `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED` e bloqueia promoção. | `FORMULATION_INVALID` |
 <!-- END: QNT-08-NEGATIVE-OUTCOMES -->
 
 ---

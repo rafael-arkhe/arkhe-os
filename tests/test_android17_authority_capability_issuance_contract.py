@@ -826,6 +826,11 @@ def _build_aut_nt_negative_vectors() -> list[tuple[str, str, dict[str, Any]]]:
     )
     _add(
         "AUT-NT-001",
+        "resource_scope_partial_wildcard",
+        lambda p: p["authority_scope"].__setitem__("resource_scope", "arkhe://service/*"),
+    )
+    _add(
+        "AUT-NT-001",
         "resource_scope_unbounded_all",
         lambda p: p["authority_scope"].__setitem__("resource_scope", "all"),
     )
@@ -853,6 +858,7 @@ def _build_aut_nt_negative_vectors() -> list[tuple[str, str, dict[str, Any]]]:
         lambda p: p.pop("monotonic_deadline_ns"),
     )
     _add("AUT-NT-002", "ttl_ns_zero", lambda p: p.__setitem__("ttl_ns", 0))
+    _add("AUT-NT-002", "ttl_ns_negative", lambda p: p.__setitem__("ttl_ns", -1))
     _add("AUT-NT-002", "ttl_ns_exceeds_24h", lambda p: p.__setitem__("ttl_ns", 86_400_000_000_001))
 
     # AUT-NT-003: orçamento de uso ilimitado ou atomic_reservation_required: false
@@ -989,6 +995,17 @@ def _build_aut_nt_negative_vectors() -> list[tuple[str, str, dict[str, Any]]]:
             {
                 "representation_mode": "OPAQUE_AUTHORITY_HANDLE",
                 "opaque_handle_ref": None,
+                "binding_proof": None,
+            }
+        ),
+    )
+    _add(
+        "AUT-NT-012",
+        "opaque_mode_with_invalid_handle_prefix",
+        lambda p: p.update(
+            {
+                "representation_mode": "OPAQUE_AUTHORITY_HANDLE",
+                "opaque_handle_ref": "invalid-prefix:1234",
                 "binding_proof": None,
             }
         ),

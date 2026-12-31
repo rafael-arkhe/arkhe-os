@@ -371,3 +371,25 @@ def test_windows11_validation_helpers_forbid_bare_assert_and_fail_closed_under_p
         "FAIL_CLOSED: helpers de `test_windows11_ci_guard.py` não falharam fechado sob "
         f"`python3 -O`: rc={result.returncode}, stdout={result.stdout!r}, stderr={result.stderr!r}"
     )
+
+
+def test_contracts_guard_runs_windows11_qualification_gate_cli() -> None:
+    """Garante gatilhos e execução `python3 -O --self-test --json` do CLI Windows 11 no CI."""
+    cli_rel_path = "scripts/verify_windows11_qualification_gate.py"
+    expected_cmd = f"python3 -O {cli_rel_path} --self-test --json"
+
+    assert (REPO_ROOT / cli_rel_path).is_file(), (
+        f"FAIL_CLOSED: verificador CLI Windows 11 ausente em disco: {cli_rel_path}"
+    )
+
+    workflow_text = CONTRACTS_GUARD_WORKFLOW.read_text(encoding="utf-8")
+    for trigger in ("push", "pull_request"):
+        paths = _extract_trigger_paths(workflow_text, trigger)
+        assert cli_rel_path in paths, (
+            f"FAIL_CLOSED: gatilho `on.{trigger}.paths` de contracts-guard.yml não inclui "
+            f"`{cli_rel_path}`: {paths!r}"
+        )
+
+    assert expected_cmd in workflow_text, (
+        f"FAIL_CLOSED: passo `{expected_cmd}` ausente em .github/workflows/contracts-guard.yml."
+    )

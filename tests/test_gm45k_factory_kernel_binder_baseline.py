@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from jsonschema import Draft202012Validator
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TESTS_DIR = REPO_ROOT / "tests"
@@ -727,6 +728,199 @@ def test_gm45k_readonly_validator_rejects_schema_tampering_and_phase1_lock_drift
     proc_lock = _run_gm45k_validator_cli(lock_drift_path, repo_root=REPO_ROOT)
     assert proc_lock.returncode == 1
     assert any("GM-I05" in err for err in json.loads(proc_lock.stdout)["errors"])
+
+
+EXPECTED_SCHEMA_DRAFT = "https://json-schema.org/draft/2020-12/schema"
+SHA256_LITERAL_RE = re.compile(r"\b[0-9a-fA-F]{64}\b")
+
+
+def _strict_no_duplicate_keys_hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Parser JSON estrito que falha fechado diante de chaves duplicadas."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"FAIL_CLOSED: chave JSON duplicada detectada: {key!r}")
+        result[key] = value
+    return result
+
+
+def _collect_unclosed_object_paths(node: Any, path: str = "$") -> list[str]:
+    """Percorre o JSON Schema e lista nós de tipo object sem additionalProperties=false."""
+    unclosed: list[str] = []
+    if isinstance(node, dict):
+        if node.get("type") == "object" and node.get("additionalProperties") is not False:
+            unclosed.append(path)
+        for key, value in node.items():
+            if key in {"properties", "$defs"} and isinstance(value, dict):
+                for child_key, child_val in value.items():
+                    unclosed.extend(
+                        _collect_unclosed_object_paths(child_val, f"{path}.{key}.{child_key}")
+                    )
+            elif key in {"items", "additionalProperties"} and isinstance(value, dict):
+                unclosed.extend(_collect_unclosed_object_paths(value, f"{path}.{key}"))
+    return unclosed
+
+
+def validate_gm45k_readonly_inventory_schema(repo_root: Path) -> dict[str, Any]:
+    """Valida docs/contracts/gm45k-readonly-inventory-bundle-v0.1.schema.json em modo fail-closed."""
+    schema_path = repo_root / BUNDLE_SCHEMA_REL_PATH
+    if not schema_path.is_file():
+        raise ValueError(f"FAIL_CLOSED: schema JSON ausente: {BUNDLE_SCHEMA_REL_PATH.as_posix()}")
+
+    raw_text = schema_path.read_text(encoding="utf-8")
+    if not raw_text.strip():
+        raise ValueError(f"FAIL_CLOSED: schema JSON vazio: {BUNDLE_SCHEMA_REL_PATH.as_posix()}")
+
+    if SHA256_LITERAL_RE.search(raw_text):
+        raise ValueError(
+            "FAIL_CLOSED: hash SHA-256 literal/fabricado detectado no arquivo de schema"
+        )
+
+    try:
+        schema = json.loads(raw_text, object_pairs_hook=_strict_no_duplicate_keys_hook)
+    except json.JSONDecodeError as exc:
+        raise ValueError(
+            f"FAIL_CLOSED: JSON inválido em {BUNDLE_SCHEMA_REL_PATH.as_posix()}: {exc}"
+        ) from exc
+
+    if not isinstance(schema, dict):
+        raise ValueError("FAIL_CLOSED: raiz do schema deve ser objeto JSON")
+
+    errors: list[str] = []
+    if schema.get("$schema") != EXPECTED_SCHEMA_DRAFT:
+        errors.append(f"$schema inválido: esperado {EXPECTED_SCHEMA_DRAFT!r}")
+
+    unclosed = _collect_unclosed_object_paths(schema)
+    if unclosed:
+        errors.append(f"objetos sem additionalProperties=false: {', '.join(unclosed)}")
+
+    if errors:
+        raise ValueError("FAIL_CLOSED: schema GM45K inválido:\n- " + "\n- ".join(errors))
+
+    Draft202012Validator.check_schema(schema)
+    return schema
+
+
+def test_gm45k_readonly_inventory_schema_fail_closed() -> None:
+    """Valida o meta-schema Draft 2020-12 fechado e aceita payloads válidos de GM-CLOSE-01..04."""
+    schema = validate_gm45k_readonly_inventory_schema(REPO_ROOT)
+    validator = Draft202012Validator(schema)
+
+    for full_closure in (False, True):
+        payload = _make_valid_gm45k_readonly_bundle(full_closure=full_closure)
+        errors = list(validator.iter_errors(payload))
+        assert not errors, (
+            f"payload válido (full_closure={full_closure}) falhou no schema: "
+            + "; ".join(err.message for err in errors)
+        )
+
+
+def test_gm45k_readonly_inventory_schema_fails_closed_when_removed(tmp_path: Path) -> None:
+    """A ausência do schema deve falhar fechado imediatamente."""
+    with pytest.raises(ValueError, match="schema JSON ausente"):
+        validate_gm45k_readonly_inventory_schema(tmp_path)
+
+
+def test_gm45k_readonly_inventory_schema_fails_closed_when_object_unclosed(
+    tmp_path: Path,
+) -> None:
+    """Qualquer objeto com additionalProperties diferente de false deve falhar fechado."""
+    schema = json.loads((REPO_ROOT / BUNDLE_SCHEMA_REL_PATH).read_text(encoding="utf-8"))
+    schema["$defs"]["BootloaderState"]["additionalProperties"] = True
+
+    schema_copy = tmp_path / BUNDLE_SCHEMA_REL_PATH
+    schema_copy.parent.mkdir(parents=True, exist_ok=True)
+    schema_copy.write_text(json.dumps(schema, indent=2), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="additionalProperties=false"):
+        validate_gm45k_readonly_inventory_schema(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("full_closure", "mutation"),
+    [
+        (False, "extra_root_property"),
+        (False, "extra_device_identity_property"),
+        (False, "extra_bootloader_property"),
+        (False, "extra_kernel_evidence_property"),
+        (True, "extra_verification_property"),
+        (True, "extra_regulatory_property"),
+        (False, "wrong_schema_version"),
+        (False, "wrong_contract_id"),
+        (False, "invalid_utc_timestamp"),
+        (False, "wrong_collection_mode"),
+        (False, "phase1_lock_drift"),
+        (False, "wrong_model"),
+        (False, "bootloader_unlocked"),
+        (False, "bootloader_insecure"),
+        (False, "invalid_verified_boot_state"),
+        (False, "invalid_current_slot"),
+        (False, "invalid_slot_suffix"),
+        (False, "empty_commands_executed"),
+        (False, "empty_digests_sha256"),
+        (True, "invalid_kernel_commit"),
+        (True, "invalid_manifest_sha256"),
+        (True, "wrong_regulatory_jurisdiction"),
+    ],
+)
+def test_gm45k_readonly_inventory_schema_rejects_invalid_payloads(
+    full_closure: bool,
+    mutation: str,
+) -> None:
+    """Payloads inválidos ou violadores de fechamento estrutural devem ser rejeitados pelo schema."""
+    schema = validate_gm45k_readonly_inventory_schema(REPO_ROOT)
+    validator = Draft202012Validator(schema)
+    payload = _make_valid_gm45k_readonly_bundle(full_closure=full_closure)
+
+    if mutation == "extra_root_property":
+        payload["unexpected_root_field"] = "forbidden"
+    elif mutation == "extra_device_identity_property":
+        payload["device_identity"]["unexpected"] = "forbidden"
+    elif mutation == "extra_bootloader_property":
+        payload["bootloader_state"]["unexpected"] = "forbidden"
+    elif mutation == "extra_kernel_evidence_property":
+        payload["kernel_evidence"]["unexpected"] = "forbidden"
+    elif mutation == "extra_verification_property":
+        payload["verification_evidence"]["unexpected"] = "forbidden"
+    elif mutation == "extra_regulatory_property":
+        payload["regulatory_evidence"]["unexpected"] = "forbidden"
+    elif mutation == "wrong_schema_version":
+        payload["schema_version"] = "gm45k.readonly-inventory-bundle.v9.9"
+    elif mutation == "wrong_contract_id":
+        payload["contract_id"] = "UNKNOWN-CONTRACT"
+    elif mutation == "invalid_utc_timestamp":
+        payload["collected_at_utc"] = "2026-12-30 12:00:00"
+    elif mutation == "wrong_collection_mode":
+        payload["collection_mode"] = "READ_WRITE_FLASH"
+    elif mutation == "phase1_lock_drift":
+        payload["phase1_generic_contracts_lock"] = "GM45K_SELECTED"
+    elif mutation == "wrong_model":
+        payload["device_identity"]["ro.product.model"] = "PIXEL_OTHER"
+    elif mutation == "bootloader_unlocked":
+        payload["bootloader_state"]["unlocked"] = "yes"
+    elif mutation == "bootloader_insecure":
+        payload["bootloader_state"]["secure"] = "no"
+    elif mutation == "invalid_verified_boot_state":
+        payload["bootloader_state"]["ro.boot.verifiedbootstate"] = "purple"
+    elif mutation == "invalid_current_slot":
+        payload["bootloader_state"]["current-slot"] = "c"
+    elif mutation == "invalid_slot_suffix":
+        payload["device_identity"]["ro.boot.slot_suffix"] = "_c"
+    elif mutation == "empty_commands_executed":
+        payload["commands_executed"] = []
+    elif mutation == "empty_digests_sha256":
+        payload["digests_sha256"] = {}
+    elif mutation == "invalid_kernel_commit":
+        payload["kernel_evidence"]["kernel_commit"] = "not-a-sha1"
+    elif mutation == "invalid_manifest_sha256":
+        payload["kernel_evidence"]["kernel_manifest_sha256"] = "not-a-sha256"
+    elif mutation == "wrong_regulatory_jurisdiction":
+        payload["regulatory_evidence"]["jurisdiction"] = "US"
+    else:
+        raise AssertionError(f"mutação não mapeada: {mutation}")
+
+    errors = list(validator.iter_errors(payload))
+    assert errors, f"payload inválido ({mutation}) foi aceito indevidamente pelo schema"
 
 
 def _discover_suites_on_disk(glob_pattern: str) -> list[str]:

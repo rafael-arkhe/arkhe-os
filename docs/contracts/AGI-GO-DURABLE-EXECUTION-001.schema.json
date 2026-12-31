@@ -41,7 +41,8 @@
       "M21",
       "M26",
       "M28"
-    ]
+    ],
+    "boundary_rule": "A semântica do envelope mínimo de 14 campos para os 18 contratos lógicos é estritamente independente de transporte; timeout nunca é terminal, CANCEL_REQUESTED não interrompe efeito externo já despachado, ACKNOWLEDGED nunca equivale a COMPLETED, UNCONFIRMED exige reconciliação verificável sob AOS-RECOVERY-001 e reexecução cega é estritamente proibida."
   },
   "x-state-models": {
     "logical_contracts_count": 18,

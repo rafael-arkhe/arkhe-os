@@ -21,6 +21,7 @@ disponível), garantindo:
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import re
 from collections.abc import Callable
@@ -41,6 +42,7 @@ EXPECTED_SCHEMA_ID = (
     "ARKHE-HARDWARE-RD-SUPPLY-CHAIN-BOUNDARY-v0.1.schema.json"
 )
 EXPECTED_AOS_HW_REF = "https://arkhe.computer/schemas/aos/v1/AOS-HW-001.schema.json"
+EXPECTED_AOS_HW_SHA256 = "024ac415e3e76804bff12f1b6f026dc24a4f8ed50268e9eb46453f031543b1a7"
 EXPECTED_PROVENANCE_REF = "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
 EXPECTED_INVARIANTS: tuple[str, ...] = tuple(f"HW-I{idx:02d}" for idx in range(1, 13))
 EXPECTED_HOMOLOGATION_GATES: tuple[str, ...] = ("H0", "H1", "H2", "H3", "H4", "H5", "H6")
@@ -531,6 +533,10 @@ def _valid_phase0_inventory_record() -> dict[str, Any]:
             "hardware_procurement_authorized": False,
             "manufacturing_tapeout_authorized": False,
             "legacy_artifacts_demarcated": False,
+            "FACILITIES": "NOT_INVENTORIED",
+            "EQUIPMENT": "NOT_INVENTORIED",
+            "PARTNERSHIPS": "NOT_ESTABLISHED",
+            "EXTERNAL_RESEARCH_NETWORK": "NOT_ESTABLISHED",
             "lock_reason": (
                 "Fase 0 de inventário ativa: implementação, congelamento, aquisição e tapeout "
                 "permanecem bloqueados até demarcação de artefatos legados e evidência H1–H6."
@@ -539,9 +545,13 @@ def _valid_phase0_inventory_record() -> dict[str, Any]:
         "aos_hw_001_boundary": {
             "target_contract_id": "AOS-HW-001",
             "target_schema_id": EXPECTED_AOS_HW_REF,
+            "target_schema_sha256": EXPECTED_AOS_HW_SHA256,
             "target_substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
             "reference_hardware_profile": "AOS-HW-REF-001",
             "access_mode": "READ_ONLY",
+            "mutation_policy": "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
+            "os_layer_only": True,
+            "arkhe_os_absorbs_physical_lab_rd": False,
             "mutates_aos_hw_001": False,
             "redefines_os_hardware_contract": False,
             "os_inventory_snapshot": _valid_aos_hw_001_snapshot(compliance_status="CONFORMANT"),
@@ -553,6 +563,13 @@ def _valid_phase0_inventory_record() -> dict[str, Any]:
             "origin_traceability_verified": False,
             "counterfeit_screening_passed": False,
             "export_control_reviewed": False,
+            "reject_unqualified_suppliers": True,
+            "lot_and_serial_traceability_required": True,
+            "quarantine_on_unverified_lot": True,
+            "external_partner_evidence_delegation_permitted": False,
+            "external_partner_may_authoritatively_certify": False,
+            "independent_internal_verification_required": True,
+            "external_reports_classification": "NON_AUTHORITATIVE_INPUT_ONLY",
         },
         "provenance": _valid_provenance_v01(),
         "recorded_at_utc": "2026-12-30T10:15:00Z",
@@ -593,6 +610,10 @@ def _valid_post_phase0_h4_record() -> dict[str, Any]:
         "hardware_procurement_authorized": True,
         "manufacturing_tapeout_authorized": False,
         "legacy_artifacts_demarcated": True,
+        "FACILITIES": "INVENTORIED_VERIFIED",
+        "EQUIPMENT": "INVENTORIED_VERIFIED",
+        "PARTNERSHIPS": "FORMALLY_ESTABLISHED",
+        "EXTERNAL_RESEARCH_NETWORK": "FORMALLY_ESTABLISHED",
         "lock_reason": "Piloto H4 autorizado após fechamento da Fase 0 e demarcação de legados.",
     }
     doc["supply_chain_scope"] = {
@@ -602,6 +623,13 @@ def _valid_post_phase0_h4_record() -> dict[str, Any]:
         "origin_traceability_verified": True,
         "counterfeit_screening_passed": True,
         "export_control_reviewed": True,
+        "reject_unqualified_suppliers": True,
+        "lot_and_serial_traceability_required": True,
+        "quarantine_on_unverified_lot": True,
+        "external_partner_evidence_delegation_permitted": False,
+        "external_partner_may_authoritatively_certify": False,
+        "independent_internal_verification_required": True,
+        "external_reports_classification": "NON_AUTHORITATIVE_INPUT_ONLY",
     }
     return doc
 
@@ -631,10 +659,32 @@ def validate_hardware_rd_supply_chain_boundary_contract(repo_root: Path) -> None
     hw_meta = contract.get("aos_hw_001_readonly_boundary", {})
     if hw_meta.get("access_mode") != "READ_ONLY":
         errors.append("x-arkhe-contract.aos_hw_001_readonly_boundary.access_mode != READ_ONLY")
+    if hw_meta.get("mutation_policy") != "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS":
+        errors.append("x-arkhe-contract.aos_hw_001_readonly_boundary.mutation_policy divergente")
+    if hw_meta.get("os_layer_only") is not True:
+        errors.append("x-arkhe-contract.aos_hw_001_readonly_boundary.os_layer_only deve ser true")
+    if hw_meta.get("arkhe_os_absorbs_physical_lab_rd") is not False:
+        errors.append(
+            "x-arkhe-contract.aos_hw_001_readonly_boundary.arkhe_os_absorbs_physical_lab_rd "
+            "deve ser false"
+        )
     if hw_meta.get("redefines_os_hardware_contract") is not False:
         errors.append("x-arkhe-contract.aos_hw_001_readonly_boundary deve proibir redefinição")
     if hw_meta.get("target_schema_id") != EXPECTED_AOS_HW_REF:
         errors.append("x-arkhe-contract.aos_hw_001_readonly_boundary.target_schema_id divergente")
+    if hw_meta.get("target_schema_sha256") != EXPECTED_AOS_HW_SHA256:
+        errors.append(
+            "x-arkhe-contract.aos_hw_001_readonly_boundary.target_schema_sha256 divergente"
+        )
+
+    actual_aos_hw_sha256 = hashlib.sha256(
+        (repo_root / AOS_HW_SCHEMA_REL_PATH).read_bytes()
+    ).hexdigest()
+    if actual_aos_hw_sha256 != EXPECTED_AOS_HW_SHA256:
+        errors.append(
+            "docs/contracts/AOS-HW-001.schema.json sofreu mutação não autorizada: "
+            f"esperado sha256={EXPECTED_AOS_HW_SHA256}, obtido {actual_aos_hw_sha256}"
+        )
 
     props = schema.get("properties", {})
     if props.get("authority_eligible", {}).get("const") is not False:
@@ -659,6 +709,23 @@ def validate_hardware_rd_supply_chain_boundary_contract(repo_root: Path) -> None
     )
     if boundary_defs.get("access_mode", {}).get("const") != "READ_ONLY":
         errors.append("$defs.AosHw001ReadonlyBoundary.properties.access_mode deve ser READ_ONLY")
+    if boundary_defs.get("target_schema_sha256", {}).get("const") != EXPECTED_AOS_HW_SHA256:
+        errors.append(
+            "$defs.AosHw001ReadonlyBoundary.properties.target_schema_sha256 deve fixar "
+            f"{EXPECTED_AOS_HW_SHA256}"
+        )
+    if (
+        boundary_defs.get("mutation_policy", {}).get("const")
+        != "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS"
+    ):
+        errors.append("$defs.AosHw001ReadonlyBoundary.properties.mutation_policy divergente")
+    if boundary_defs.get("os_layer_only", {}).get("const") is not True:
+        errors.append("$defs.AosHw001ReadonlyBoundary.properties.os_layer_only deve ser true")
+    if boundary_defs.get("arkhe_os_absorbs_physical_lab_rd", {}).get("const") is not False:
+        errors.append(
+            "$defs.AosHw001ReadonlyBoundary.properties.arkhe_os_absorbs_physical_lab_rd "
+            "deve ser false"
+        )
     if boundary_defs.get("mutates_aos_hw_001", {}).get("const") is not False:
         errors.append("$defs.AosHw001ReadonlyBoundary.properties.mutates_aos_hw_001 deve ser false")
     if boundary_defs.get("redefines_os_hardware_contract", {}).get("const") is not False:
@@ -845,6 +912,101 @@ def test_enforces_aos_hw_001_readonly_boundary_and_phase0_inventory_locks() -> N
             _valid_phase0_inventory_record,
             lambda doc: doc.__setitem__("recorded_at_utc", "2026-02-30T10:15:00Z"),
         ),
+        (
+            "aos_hw_001_target_schema_sha256_tampered",
+            _valid_phase0_inventory_record,
+            lambda doc: doc["aos_hw_001_boundary"].__setitem__("target_schema_sha256", "0" * 64),
+        ),
+        (
+            "aos_hw_001_mutation_policy_tampered",
+            _valid_phase0_inventory_record,
+            lambda doc: doc["aos_hw_001_boundary"].__setitem__(
+                "mutation_policy", "ALLOW_SCHEMA_EXTENSION"
+            ),
+        ),
+        (
+            "aos_hw_001_os_layer_only_false_forbidden",
+            _valid_phase0_inventory_record,
+            lambda doc: doc["aos_hw_001_boundary"].__setitem__("os_layer_only", False),
+        ),
+        (
+            "aos_hw_001_absorbs_physical_lab_rd_true_forbidden",
+            _valid_phase0_inventory_record,
+            lambda doc: doc["aos_hw_001_boundary"].__setitem__(
+                "arkhe_os_absorbs_physical_lab_rd", True
+            ),
+        ),
+        (
+            "phase0_facilities_inventoried_forbidden",
+            _valid_phase0_inventory_record,
+            lambda doc: doc["phase_0_locks"].__setitem__("FACILITIES", "INVENTORIED_VERIFIED"),
+        ),
+        (
+            "phase0_equipment_inventoried_forbidden",
+            _valid_phase0_inventory_record,
+            lambda doc: doc["phase_0_locks"].__setitem__("EQUIPMENT", "INVENTORIED_VERIFIED"),
+        ),
+        (
+            "phase0_partnerships_established_forbidden",
+            _valid_phase0_inventory_record,
+            lambda doc: doc["phase_0_locks"].__setitem__("PARTNERSHIPS", "FORMALLY_ESTABLISHED"),
+        ),
+        (
+            "phase0_external_research_network_established_forbidden",
+            _valid_phase0_inventory_record,
+            lambda doc: doc["phase_0_locks"].__setitem__(
+                "EXTERNAL_RESEARCH_NETWORK", "FORMALLY_ESTABLISHED"
+            ),
+        ),
+        (
+            "p7_reject_unqualified_suppliers_false_forbidden",
+            _valid_phase0_inventory_record,
+            lambda doc: doc["supply_chain_scope"].__setitem__(
+                "reject_unqualified_suppliers", False
+            ),
+        ),
+        (
+            "p7_lot_and_serial_traceability_false_forbidden",
+            _valid_phase0_inventory_record,
+            lambda doc: doc["supply_chain_scope"].__setitem__(
+                "lot_and_serial_traceability_required", False
+            ),
+        ),
+        (
+            "p7_quarantine_on_unverified_lot_false_forbidden",
+            _valid_phase0_inventory_record,
+            lambda doc: doc["supply_chain_scope"].__setitem__(
+                "quarantine_on_unverified_lot", False
+            ),
+        ),
+        (
+            "p7_external_partner_evidence_delegation_true_forbidden",
+            _valid_phase0_inventory_record,
+            lambda doc: doc["supply_chain_scope"].__setitem__(
+                "external_partner_evidence_delegation_permitted", True
+            ),
+        ),
+        (
+            "p7_external_partner_authoritative_certify_true_forbidden",
+            _valid_phase0_inventory_record,
+            lambda doc: doc["supply_chain_scope"].__setitem__(
+                "external_partner_may_authoritatively_certify", True
+            ),
+        ),
+        (
+            "p7_independent_internal_verification_false_forbidden",
+            _valid_phase0_inventory_record,
+            lambda doc: doc["supply_chain_scope"].__setitem__(
+                "independent_internal_verification_required", False
+            ),
+        ),
+        (
+            "p7_external_reports_classification_authoritative_forbidden",
+            _valid_phase0_inventory_record,
+            lambda doc: doc["supply_chain_scope"].__setitem__(
+                "external_reports_classification", "AUTHORITATIVE_CERTIFICATION"
+            ),
+        ),
     ]
 
     for label, factory, mutator in negative_vectors:
@@ -889,4 +1051,18 @@ def test_fails_closed_when_aos_hw_001_ref_tampered(tmp_path: Path) -> None:
         dst.write_text((REPO_ROOT / rel_path).read_text(encoding="utf-8"), encoding="utf-8")
 
     with pytest.raises(ValueError, match=r"os_inventory_snapshot\.\$ref"):
+        validate_hardware_rd_supply_chain_boundary_contract(tmp_path)
+
+
+def test_fails_closed_when_aos_hw_001_sha256_tampered(tmp_path: Path) -> None:
+    """Mutação byte-a-byte de AOS-HW-001.schema.json deve falhar fechado na verificação SHA-256."""
+    for rel_path in (SCHEMA_REL_PATH, AOS_HW_SCHEMA_REL_PATH, PROVENANCE_SCHEMA_REL_PATH):
+        dst = tmp_path / rel_path
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes((REPO_ROOT / rel_path).read_bytes())
+
+    aos_hw_copy = tmp_path / AOS_HW_SCHEMA_REL_PATH
+    aos_hw_copy.write_text(aos_hw_copy.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match=r"AOS-HW-001\.schema\.json sofreu mutação"):
         validate_hardware_rd_supply_chain_boundary_contract(tmp_path)

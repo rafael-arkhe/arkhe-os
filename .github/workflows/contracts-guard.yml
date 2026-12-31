@@ -1,6 +1,7 @@
 # Workflow dedicado de validação fail-closed para contratos normativos em docs/contracts/**,
 # artefatos de dispositivo em device/arkhe/**, suítes Python de contratos em tests/, o
-# portão Rust+Python de conformidade AOS-JSON-C14N-1 e UCF (arkhe-usf, arkhe-os-core, arkhe-ai-mcp)
+# portão Rust+Python de conformidade AOS-JSON-C14N-1 e UCF (arkhe-usf, arkhe-os-core, arkhe-ai-mcp),
+# o portão dedicado AGI-GO F0 (8 schemas JSON Schema Draft 2020-12 + paridade Rust em arkhe-os-core)
 # e o portão de smoke, segurança de memória (ASan/UBSan/LSan) e testes adversariais da ponte FFI
 # (crates/arkhe-ffi, bindings/c/arkhe_ffi.h e bindings/python/arkhe_ffi.py).
 name: Contracts Guard
@@ -274,3 +275,70 @@ jobs:
 
       - name: Run Python FFI contract and CI guard tests (fail-closed)
         run: python3 -m unittest bindings/python/test_arkhe_ffi_contract.py
+
+  agi-go-f0-guard:
+    name: AGI-GO F0 Contract & Schema Gate (JSON Schema Draft 2020-12 + Rust)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: always
+      RUSTFLAGS: "-D warnings"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: "1.96.0"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target"
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install pinned jsonschema
+        run: python -m pip install --no-cache-dir jsonschema==4.23.0
+
+      - name: Validate 8 AGI-GO Draft 2020-12 schemas (fail-closed)
+        run: |
+          python3 -O - <<'PY'
+          import json
+          from pathlib import Path
+          from jsonschema import Draft202012Validator
+
+          expected = (
+              "docs/contracts/AGI-GO-CHANGE-APPROVAL-001.schema.json",
+              "docs/contracts/AGI-GO-COGNITIVE-DELEGATION-001.schema.json",
+              "docs/contracts/AGI-GO-CONTAINMENT-SIGNAL-001.schema.json",
+              "docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json",
+              "docs/contracts/AGI-GO-EVIDENCE-REPLAY-001.schema.json",
+              "docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json",
+              "docs/contracts/AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json",
+              "docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json",
+          )
+          discovered = tuple(
+              sorted(p.as_posix() for p in Path("docs/contracts").glob("AGI-GO-*.schema.json"))
+          )
+          if discovered != expected:
+              raise SystemExit(
+                  "FAIL_CLOSED: inventário fechado de schemas AGI-GO F0 divergente. "
+                  f"esperado={list(expected)} encontrado={list(discovered)}"
+              )
+
+          for rel_path in discovered:
+              schema = json.loads(Path(rel_path).read_text(encoding="utf-8"))
+              Draft202012Validator.check_schema(schema)
+              print(f"OK Draft202012Validator.check_schema: {rel_path}")
+
+          print(f"Validados {len(discovered)} schemas AGI-GO-*.schema.json (Draft 2020-12).")
+          PY
+
+      - name: Run Rust AGI-GO F0 contract parity suite (arkhe-os-core)
+        run: cargo test --locked -p arkhe-os-core --test agi_go_f0_contract_parity_test

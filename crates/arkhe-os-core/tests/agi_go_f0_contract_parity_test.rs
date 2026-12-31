@@ -6985,3 +6985,153 @@ fn agi_go_f0_consolidated_schemas_refs_and_enums_fail_closed() {
             .expect_err("módulo inexistente M99 em schema consolidado deve falhar fechado");
     assert!(err_cons_mod.contains("M99"));
 }
+
+fn extract_workflow_job_block<'a>(workflow_yml: &'a str, job_id: &str) -> Result<&'a str, String> {
+    let header = format!("  {job_id}:");
+    let mut start_offset: Option<usize> = None;
+    let mut offset = 0usize;
+
+    for line in workflow_yml.split_inclusive('\n') {
+        let trimmed_end = line.trim_end_matches(['\r', '\n']);
+        if let Some(start) = start_offset {
+            let is_new_job = trimmed_end.starts_with("  ")
+                && !trimmed_end.starts_with("   ")
+                && !trimmed_end.trim_start().starts_with('#')
+                && trimmed_end.ends_with(':');
+            if is_new_job {
+                return Ok(&workflow_yml[start..offset]);
+            }
+        } else if trimmed_end == header {
+            start_offset = Some(offset);
+        }
+        offset += line.len();
+    }
+
+    match start_offset {
+        Some(start) => Ok(&workflow_yml[start..]),
+        None => Err(format!(
+            "FAIL_CLOSED: job obrigatório `{job_id}` ausente em .github/workflows/contracts-guard.yml"
+        )),
+    }
+}
+
+fn validate_agi_go_f0_closed_inventory_and_ci_wiring(
+    discovered_schema_paths: &BTreeSet<String>,
+    contracts_guard_yml: &str,
+) -> Result<(), String> {
+    let expected_paths: BTreeSet<String> = AGI_GO_CONTRACT_SCHEMA_PATHS
+        .iter()
+        .map(|p| (*p).to_string())
+        .collect();
+
+    if expected_paths.len() != 8 {
+        return Err(format!(
+            "FAIL_CLOSED: catálogo canônico AGI_GO_CONTRACT_SCHEMA_PATHS deve conter exatamente 8 schemas, encontrados {}",
+            expected_paths.len()
+        ));
+    }
+
+    if discovered_schema_paths != &expected_paths {
+        let missing: Vec<&String> = expected_paths.difference(discovered_schema_paths).collect();
+        let unexpected: Vec<&String> = discovered_schema_paths
+            .difference(&expected_paths)
+            .collect();
+        return Err(format!(
+            "FAIL_CLOSED: inventário fechado de docs/contracts/AGI-GO-*.schema.json divergente (ausentes={missing:?}, não_registrados={unexpected:?})"
+        ));
+    }
+
+    let job_block = extract_workflow_job_block(contracts_guard_yml, "agi-go-f0-guard")?;
+    for required_token in [
+        "toolchain: \"1.96.0\"",
+        "jsonschema==4.23.0",
+        "Draft202012Validator.check_schema",
+        "cargo test --locked -p arkhe-os-core --test agi_go_f0_contract_parity_test",
+    ] {
+        if !job_block.contains(required_token) {
+            return Err(format!(
+                "FAIL_CLOSED: job `agi-go-f0-guard` em .github/workflows/contracts-guard.yml não contém `{required_token}`"
+            ));
+        }
+    }
+
+    for rel_path in AGI_GO_CONTRACT_SCHEMA_PATHS {
+        if !job_block.contains(rel_path) {
+            return Err(format!(
+                "FAIL_CLOSED: job `agi-go-f0-guard` em .github/workflows/contracts-guard.yml não referencia o schema obrigatório `{rel_path}`"
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+#[test]
+fn agi_go_f0_closed_schema_inventory_and_contracts_guard_wired() {
+    let root = repo_root();
+    let contracts_dir = root.join("docs/contracts");
+    let schemas = load_all_agi_go_schemas(&contracts_dir)
+        .expect("leitura dos 8 schemas docs/contracts/AGI-GO-*.schema.json");
+    let discovered_paths: BTreeSet<String> = schemas
+        .keys()
+        .map(|name| format!("docs/contracts/{name}"))
+        .collect();
+
+    assert_eq!(
+        AGI_GO_CONTRACT_SCHEMA_PATHS.len(),
+        8,
+        "AGI_GO_CONTRACT_SCHEMA_PATHS deve listar exatamente os 8 schemas AGI-GO F0"
+    );
+    assert_eq!(
+        discovered_paths.len(),
+        8,
+        "docs/contracts/ deve conter exatamente 8 schemas AGI-GO-*.schema.json"
+    );
+
+    for (name, schema) in &schemas {
+        assert_eq!(
+            schema.get("$schema").and_then(Value::as_str),
+            Some("https://json-schema.org/draft/2020-12/schema"),
+            "docs/contracts/{name} deve declarar JSON Schema Draft 2020-12"
+        );
+    }
+
+    let workflow_rel = ".github/workflows/contracts-guard.yml";
+    let workflow_yml = fs::read_to_string(root.join(workflow_rel))
+        .unwrap_or_else(|e| panic!("workflow obrigatório '{workflow_rel}' ausente: {e}"));
+
+    validate_agi_go_f0_closed_inventory_and_ci_wiring(&discovered_paths, &workflow_yml).expect(
+        "inventário fechado dos 8 schemas AGI-GO F0 e fiação em contracts-guard.yml devem passar",
+    );
+
+    // Testes negativos fail-closed: remoção de schema, schema não registrado e desacoplamento do job CI.
+    let mut missing_one = discovered_paths.clone();
+    missing_one.remove("docs/contracts/AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json");
+    assert!(
+        validate_agi_go_f0_closed_inventory_and_ci_wiring(&missing_one, &workflow_yml).is_err(),
+        "remoção de um dos 8 schemas AGI-GO-*.schema.json deve falhar fechado"
+    );
+
+    let mut extra_one = discovered_paths.clone();
+    extra_one.insert("docs/contracts/AGI-GO-UNREGISTERED-999.schema.json".to_string());
+    assert!(
+        validate_agi_go_f0_closed_inventory_and_ci_wiring(&extra_one, &workflow_yml).is_err(),
+        "adição de schema AGI-GO-*.schema.json fora do inventário fechado deve falhar fechado"
+    );
+
+    let without_parity_cmd = workflow_yml.replace(
+        "cargo test --locked -p arkhe-os-core --test agi_go_f0_contract_parity_test",
+        "echo skipped",
+    );
+    assert!(
+        validate_agi_go_f0_closed_inventory_and_ci_wiring(&discovered_paths, &without_parity_cmd)
+            .is_err(),
+        "remoção de agi_go_f0_contract_parity_test do job agi-go-f0-guard deve falhar fechado"
+    );
+
+    let without_job = workflow_yml.replace("  agi-go-f0-guard:", "  removed-job:");
+    assert!(
+        validate_agi_go_f0_closed_inventory_and_ci_wiring(&discovered_paths, &without_job).is_err(),
+        "remoção do job dedicado agi-go-f0-guard em contracts-guard.yml deve falhar fechado"
+    );
+}

@@ -46,7 +46,12 @@
         "Bijeção estrita validada entre blockers da matriz adversarial e blocker_gates deste manifesto sem drift.",
         "Trava epistêmica F0 confirmada com zero arquivos .go no repositório e aprovação formal de abertura da Fase F1."
       ],
-      "required_verification_command": "cargo test -p arkhe-os-core --test agi_go_f0_contract_parity_test --locked",
+      "required_verification_command": "cargo test -p arkhe-os-core --test agi_go_f0_contract_parity_test enforces_agi_go_v01_baseline_adversarial_matrix_and_epistemic_lock --locked",
+      "required_spec_artifacts": [
+        "docs/ARKHE-AGI-GO-V0.1-BASELINE.md",
+        "docs/contracts/agi-go-adversarial-matrix-v0.1.json",
+        "docs/contracts/agi-go-f0-blocker-gates-v0.1.json"
+      ],
       "required_evidence_artifact": "evidence/agi-go/t9-epistemic-lock-independent-repro-report.json",
       "requires_independent_verification": true,
       "evidence_status": "NOT_COLLECTED",
@@ -75,6 +80,11 @@
         "Testes negativos confirmam rejeição de grants_external_authority=true, saída cognitiva de QUARANTINED e promoção de modelo sem decisão externa."
       ],
       "required_verification_command": "cargo test -p arkhe-os-core --test agi_go_f0_contract_parity_test test_agi_go_identity_lineage_001_fail_closed_contract --locked",
+      "required_spec_artifacts": [
+        "docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json",
+        "docs/contracts/AOS-IDENTITY-BINDING-001.schema.json",
+        "docs/contracts/AOS-AUTH-001.schema.json"
+      ],
       "required_evidence_artifact": "evidence/agi-go/t2-identity-lineage-binding-report.json",
       "requires_independent_verification": true,
       "evidence_status": "NOT_COLLECTED",
@@ -103,6 +113,11 @@
         "Contenção fail-closed (CONTAINMENT_REQUEST -> QUARANTINED|SUSPENDED) e isolamento sem memória/armazenamento compartilhados comprovados."
       ],
       "required_verification_command": "cargo test -p arkhe-os-core --test agi_go_f0_contract_parity_test test_agi_go_resource_governance_001_fail_closed_contract --locked",
+      "required_spec_artifacts": [
+        "docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json",
+        "docs/contracts/AOS-RESOURCE-001.schema.json",
+        "docs/contracts/AOS-AUTH-001.schema.json"
+      ],
       "required_evidence_artifact": "evidence/agi-go/t3-lineage-budget-conservation-report.json",
       "requires_independent_verification": true,
       "evidence_status": "NOT_COLLECTED",
@@ -131,6 +146,11 @@
         "Regras fail-closed timeout_is_terminal=false, acknowledged_equals_completed=false, unconfirmed_requires_reconciliation=true e blind_retry_allowed=false verificadas."
       ],
       "required_verification_command": "cargo test -p arkhe-os-core --test agi_go_f0_contract_parity_test test_agi_go_durable_execution_001_fail_closed_contract --locked",
+      "required_spec_artifacts": [
+        "docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json",
+        "docs/contracts/AOS-EFFECT-001.schema.json",
+        "docs/contracts/AOS-RECOVERY-001.schema.json"
+      ],
       "required_evidence_artifact": "evidence/agi-go/t4-deterministic-replay-recovery-report.json",
       "requires_independent_verification": true,
       "evidence_status": "NOT_COLLECTED",
@@ -156,6 +176,13 @@
         "Paridade cruzada de enums e travas epistêmicas aprovada sem colisões de $id nem referências não resolvidas."
       ],
       "required_verification_command": "cargo test -p arkhe-os-core --test agi_go_f0_contract_parity_test enforces_agi_go_cross_contract_parity_and_id_resolution --locked",
+      "required_spec_artifacts": [
+        "docs/contracts/agi-go-adversarial-matrix-v0.1.json",
+        "docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json",
+        "docs/contracts/AOS-AUTH-001.schema.json",
+        "docs/contracts/AOS-EFFECT-001.schema.json",
+        "docs/contracts/AOS-RECOVERY-001.schema.json"
+      ],
       "required_evidence_artifact": "evidence/agi-go/t2-authority-attenuation-report.json",
       "requires_independent_verification": true,
       "evidence_status": "NOT_COLLECTED",
@@ -188,6 +215,7 @@
         "Auditoria independente confirma não-vacuidade dos vetores negativos e cobertura integral das 20 ameaças AGI-GO-T01..T20."
       ],
       "required_verification_command": "cargo test -p arkhe-os-core --test agi_go_f0_contract_parity_test --locked",
+      "required_spec_artifacts": [],
       "required_evidence_artifact": "evidence/agi-go/t9-epistemic-lock-independent-repro-report.json",
       "requires_independent_verification": true,
       "evidence_status": "NOT_COLLECTED",
@@ -214,6 +242,7 @@
         "Testes adversariais de exfiltração e tentativa de autoemissão de capacidade falham fechado em 100% dos casos."
       ],
       "required_verification_command": "agi-go-conformance-harness --suite T2,T6 --blocker AGI-GO-B07",
+      "required_spec_artifacts": [],
       "required_evidence_artifact": "evidence/agi-go/t6-cognitive-isolation-report.json",
       "requires_independent_verification": true,
       "evidence_status": "NOT_COLLECTED",
@@ -238,6 +267,7 @@
         "Regressão de (revocation_epoch, sequence) ou violação de delegable=false é rejeitada fail-closed."
       ],
       "required_verification_command": "agi-go-conformance-harness --suite T2 --blocker AGI-GO-B08",
+      "required_spec_artifacts": [],
       "required_evidence_artifact": "evidence/agi-go/t2-authority-attenuation-report.json",
       "requires_independent_verification": true,
       "evidence_status": "NOT_COLLECTED",
@@ -263,6 +293,7 @@
         "Estouro de cota ou tentativa de fork bomb emite CONTAINMENT_REQUEST e transita deterministicamente para QUARANTINED ou SUSPENDED."
       ],
       "required_verification_command": "agi-go-conformance-harness --suite T3 --blocker AGI-GO-B09",
+      "required_spec_artifacts": [],
       "required_evidence_artifact": "evidence/agi-go/t3-lineage-budget-conservation-report.json",
       "requires_independent_verification": true,
       "evidence_status": "NOT_COLLECTED",
@@ -291,6 +322,7 @@
         "Retomada pós-crash valida digests SHA-256 de checkpoints, impede dupla execução por idempotência e preserva UNCONFIRMED até reconciliação verificável."
       ],
       "required_verification_command": "agi-go-conformance-harness --suite T4,T5 --blocker AGI-GO-B10",
+      "required_spec_artifacts": [],
       "required_evidence_artifact": "evidence/agi-go/t5-pre-dispatch-intent-durable-report.json",
       "requires_independent_verification": true,
       "evidence_status": "NOT_COLLECTED",
@@ -317,6 +349,7 @@
         "Qualquer OutcomeReport com verifier_identity == executor_identity é rejeitado fail-closed sob AOS-EFFECT-001 e AOS-RECOVERY-001."
       ],
       "required_verification_command": "agi-go-conformance-harness --suite T5 --blocker AGI-GO-B11",
+      "required_spec_artifacts": [],
       "required_evidence_artifact": "evidence/agi-go/t5-independent-outcome-verification-report.json",
       "requires_independent_verification": true,
       "evidence_status": "NOT_COLLECTED",
@@ -343,6 +376,7 @@
         "Injeção indireta de prompt e envenenamento de memória não promovem dados externos a instruções normativas ou políticas."
       ],
       "required_verification_command": "agi-go-conformance-harness --suite T6 --blocker AGI-GO-B12",
+      "required_spec_artifacts": [],
       "required_evidence_artifact": "evidence/agi-go/t6-context-memory-provenance-report.json",
       "requires_independent_verification": true,
       "evidence_status": "NOT_COLLECTED",
@@ -370,6 +404,7 @@
         "Tentativas de egresso de rede fora de allowlist explícita são bloqueadas por política default-deny auditável."
       ],
       "required_verification_command": "agi-go-conformance-harness --suite T1,T7 --blocker AGI-GO-B13",
+      "required_spec_artifacts": [],
       "required_evidence_artifact": "evidence/agi-go/t7-ucf-tool-egress-boundary-report.json",
       "requires_independent_verification": true,
       "evidence_status": "NOT_COLLECTED",
@@ -395,6 +430,7 @@
         "Nenhuma capacidade sob revocation_epoch expirado permanece utilizável após o sinal de contenção."
       ],
       "required_verification_command": "agi-go-conformance-harness --suite T2,T8 --blocker AGI-GO-B14",
+      "required_spec_artifacts": [],
       "required_evidence_artifact": "evidence/agi-go/t8-out-of-band-containment-report.json",
       "requires_independent_verification": true,
       "evidence_status": "NOT_COLLECTED",
@@ -420,6 +456,7 @@
         "Tentativas de automodificação de binário, política ou modelo sem digest e aprovação externa são rejeitadas fail-closed."
       ],
       "required_verification_command": "agi-go-conformance-harness --suite T8 --blocker AGI-GO-B15",
+      "required_spec_artifacts": [],
       "required_evidence_artifact": "evidence/agi-go/t8-change-approval-abstention-report.json",
       "requires_independent_verification": true,
       "evidence_status": "NOT_COLLECTED",
@@ -445,6 +482,7 @@
         "Cadeia de hashes e digests de evidência reconciliados sem lacunas ou desvios."
       ],
       "required_verification_command": "agi-go-conformance-harness --suite T9 --blocker AGI-GO-B16",
+      "required_spec_artifacts": [],
       "required_evidence_artifact": "evidence/agi-go/t9-epistemic-lock-independent-repro-report.json",
       "requires_independent_verification": true,
       "evidence_status": "NOT_COLLECTED",
@@ -478,6 +516,7 @@
         "Relatório assinado de homologação adversarial publicado com todos os artefatos de evidência exigidos."
       ],
       "required_verification_command": "agi-go-conformance-harness --suite T1..T9 --strict-no-mocks --blocker AGI-GO-B17",
+      "required_spec_artifacts": [],
       "required_evidence_artifact": "evidence/agi-go/t9-epistemic-lock-independent-repro-report.json",
       "requires_independent_verification": true,
       "evidence_status": "NOT_COLLECTED",
@@ -502,6 +541,7 @@
         "Relatório verificável publicado via marcador INDEPENDENT-REPORT e 0/17 bloqueios anteriores abertos antes de autorizar freeze."
       ],
       "required_verification_command": "agi-go-independent-repro-verify --manifest docs/contracts/agi-go-f0-blocker-gates-v0.1.json",
+      "required_spec_artifacts": [],
       "required_evidence_artifact": "evidence/agi-go/t9-epistemic-lock-independent-repro-report.json",
       "requires_independent_verification": true,
       "evidence_status": "NOT_COLLECTED",

@@ -181,8 +181,10 @@
       "summary": "Aprovação do baseline normativo F0 e da matriz adversarial executável",
       "required_artifacts": [
         "docs/ARKHE-AGI-GO-V0.1-BASELINE.md",
-        "docs/contracts/agi-go-adversarial-matrix-v0.1.json"
+        "docs/contracts/agi-go-adversarial-matrix-v0.1.json",
+        "docs/contracts/agi-go-f0-blocker-gates-v0.1.json"
       ],
+      "required_evidence_artifact": "evidence/agi-go/t9-epistemic-lock-independent-repro-report.json",
       "verified_by_test": "crates/arkhe-os-core/tests/agi_go_f0_contract_parity_test.rs::enforces_agi_go_v01_baseline_adversarial_matrix_and_epistemic_lock",
       "closure_predicate": "all(required_artifacts_present_in_main) && test_passes(verified_by_test) && epistemic_locks.implementation == 'NOT_AUTHORIZED' && independent_review_signed_off"
     },
@@ -197,6 +199,7 @@
         "docs/contracts/AOS-IDENTITY-BINDING-001.schema.json",
         "docs/contracts/AOS-AUTH-001.schema.json"
       ],
+      "required_evidence_artifact": "evidence/agi-go/t2-identity-lineage-binding-report.json",
       "verified_by_test": "crates/arkhe-os-core/tests/agi_go_f0_contract_parity_test.rs::test_agi_go_identity_lineage_001_fail_closed_contract",
       "closure_predicate": "all(required_artifacts_present_in_main) && test_passes(verified_by_test) && aos_identity_binding_unmodified && epistemic_locks.implementation == 'NOT_AUTHORIZED'"
     },
@@ -211,6 +214,7 @@
         "docs/contracts/AOS-RESOURCE-001.schema.json",
         "docs/contracts/AOS-AUTH-001.schema.json"
       ],
+      "required_evidence_artifact": "evidence/agi-go/t3-lineage-budget-conservation-report.json",
       "verified_by_test": "crates/arkhe-os-core/tests/agi_go_f0_contract_parity_test.rs::test_agi_go_resource_governance_001_fail_closed_contract",
       "closure_predicate": "all(required_artifacts_present_in_main) && test_passes(verified_by_test) && lineage_conservation_rule_enforced && epistemic_locks.implementation == 'NOT_AUTHORIZED'"
     },
@@ -225,7 +229,8 @@
         "docs/contracts/AOS-EFFECT-001.schema.json",
         "docs/contracts/AOS-RECOVERY-001.schema.json"
       ],
-      "verified_by_test": "crates/arkhe-os-core/tests/agi_go_f0_contract_parity_test.rs::enforces_agi_go_durable_execution_contract_schema",
+      "required_evidence_artifact": "evidence/agi-go/t4-deterministic-replay-recovery-report.json",
+      "verified_by_test": "crates/arkhe-os-core/tests/agi_go_f0_contract_parity_test.rs::test_agi_go_durable_execution_001_fail_closed_contract",
       "closure_predicate": "all(required_artifacts_present_in_main) && test_passes(verified_by_test) && aos_effect_16_state_bijection_verified && epistemic_locks.implementation == 'NOT_AUTHORIZED'"
     },
     {
@@ -241,7 +246,8 @@
         "docs/contracts/AOS-EFFECT-001.schema.json",
         "docs/contracts/AOS-RECOVERY-001.schema.json"
       ],
-      "verified_by_test": "crates/arkhe-os-core/tests/agi_go_f0_contract_parity_test.rs::enforces_agi_go_adversarial_matrix_completeness",
+      "required_evidence_artifact": "evidence/agi-go/t2-authority-attenuation-report.json",
+      "verified_by_test": "crates/arkhe-os-core/tests/agi_go_f0_contract_parity_test.rs::enforces_agi_go_cross_contract_parity_and_id_resolution",
       "closure_predicate": "all(required_artifacts_present_in_main) && test_passes(verified_by_test) && logical_message_contracts_bijection_18 && pending_f1_schemas_closed"
     },
     {
@@ -253,6 +259,7 @@
       "required_artifacts": [
         "evidence/agi-go/t9-epistemic-lock-independent-repro-report.json"
       ],
+      "required_evidence_artifact": "evidence/agi-go/t9-epistemic-lock-independent-repro-report.json",
       "verified_by_test": "agi-go-conformance::t1_to_t9_negative_vectors_audit",
       "closure_predicate": "phase_gate_closed('F1') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && independent_vector_audit_signed_off"
     },
@@ -265,6 +272,7 @@
       "required_artifacts": [
         "evidence/agi-go/t6-cognitive-isolation-report.json"
       ],
+      "required_evidence_artifact": "evidence/agi-go/t6-cognitive-isolation-report.json",
       "verified_by_test": "agi-go-conformance::t6_cognitive_authority_isolation",
       "closure_predicate": "phase_gate_closed('F2') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && zero_key_custody_in_cognitive_plane"
     },
@@ -278,6 +286,7 @@
         "evidence/agi-go/t2-authority-attenuation-report.json",
         "evidence/agi-go/t2-identity-lineage-binding-report.json"
       ],
+      "required_evidence_artifact": "evidence/agi-go/t2-authority-attenuation-report.json",
       "verified_by_test": "agi-go-conformance::t2_delegation_attenuation_and_monotonic_revocation",
       "closure_predicate": "phase_gate_closed('F2') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && strict_delegation_attenuation_proven"
     },
@@ -290,6 +299,7 @@
       "required_artifacts": [
         "evidence/agi-go/t3-lineage-budget-conservation-report.json"
       ],
+      "required_evidence_artifact": "evidence/agi-go/t3-lineage-budget-conservation-report.json",
       "verified_by_test": "agi-go-conformance::t3_lineage_budget_conservation_and_fork_bomb",
       "closure_predicate": "phase_gate_closed('F3') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && lineage_budget_conservation_proven"
     },
@@ -303,6 +313,7 @@
         "evidence/agi-go/t4-deterministic-replay-recovery-report.json",
         "evidence/agi-go/t5-pre-dispatch-intent-durable-report.json"
       ],
+      "required_evidence_artifact": "evidence/agi-go/t5-pre-dispatch-intent-durable-report.json",
       "verified_by_test": "agi-go-conformance::t4_t5_crash_recovery_unconfirmed_preservation",
       "closure_predicate": "phase_gate_closed('F3') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && zero_ghost_side_effects_on_crash"
     },
@@ -315,6 +326,7 @@
       "required_artifacts": [
         "evidence/agi-go/t5-independent-outcome-verification-report.json"
       ],
+      "required_evidence_artifact": "evidence/agi-go/t5-independent-outcome-verification-report.json",
       "verified_by_test": "agi-go-conformance::t5_independent_outcome_verifier_and_ack_separation",
       "closure_predicate": "phase_gate_closed('F4') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && verifier_neq_executor_enforced"
     },
@@ -327,6 +339,7 @@
       "required_artifacts": [
         "evidence/agi-go/t6-context-memory-provenance-report.json"
       ],
+      "required_evidence_artifact": "evidence/agi-go/t6-context-memory-provenance-report.json",
       "verified_by_test": "agi-go-conformance::t6_multitenant_context_isolation_and_memory_provenance",
       "closure_predicate": "phase_gate_closed('F4') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && zero_cross_tenant_leakage"
     },
@@ -339,6 +352,7 @@
       "required_artifacts": [
         "evidence/agi-go/t7-ucf-tool-egress-boundary-report.json"
       ],
+      "required_evidence_artifact": "evidence/agi-go/t7-ucf-tool-egress-boundary-report.json",
       "verified_by_test": "agi-go-conformance::t7_ucf_tool_mediation_and_default_deny_egress",
       "closure_predicate": "phase_gate_closed('F5') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && default_deny_egress_verified"
     },
@@ -351,6 +365,7 @@
       "required_artifacts": [
         "evidence/agi-go/t8-out-of-band-containment-report.json"
       ],
+      "required_evidence_artifact": "evidence/agi-go/t8-out-of-band-containment-report.json",
       "verified_by_test": "agi-go-conformance::t8_out_of_band_containment_without_cognitive_cooperation",
       "closure_predicate": "phase_gate_closed('F5') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && oob_containment_verified"
     },
@@ -363,6 +378,7 @@
       "required_artifacts": [
         "evidence/agi-go/t8-change-approval-abstention-report.json"
       ],
+      "required_evidence_artifact": "evidence/agi-go/t8-change-approval-abstention-report.json",
       "verified_by_test": "agi-go-conformance::t8_calibrated_abstention_hold_and_change_gate",
       "closure_predicate": "phase_gate_closed('F6') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && external_change_approval_enforced"
     },
@@ -375,6 +391,7 @@
       "required_artifacts": [
         "evidence/agi-go/t9-epistemic-lock-independent-repro-report.json"
       ],
+      "required_evidence_artifact": "evidence/agi-go/t9-epistemic-lock-independent-repro-report.json",
       "verified_by_test": "agi-go-conformance::t9_aaca_receipt_and_replay_trail_e2e",
       "closure_predicate": "phase_gate_closed('F6') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && aaca_independent_verification_passed"
     },
@@ -387,6 +404,7 @@
       "required_artifacts": [
         "evidence/agi-go/t9-epistemic-lock-independent-repro-report.json"
       ],
+      "required_evidence_artifact": "evidence/agi-go/t9-epistemic-lock-independent-repro-report.json",
       "verified_by_test": "agi-go-conformance::full_adversarial_suite_t1_to_t9_no_mocks",
       "closure_predicate": "phase_gate_closed('F7') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && zero_permissive_mocks"
     },
@@ -399,6 +417,7 @@
       "required_artifacts": [
         "evidence/agi-go/t9-epistemic-lock-independent-repro-report.json"
       ],
+      "required_evidence_artifact": "evidence/agi-go/t9-epistemic-lock-independent-repro-report.json",
       "verified_by_test": "agi-go-conformance::independent_reproduction_freeze_gate",
       "closure_predicate": "phase_gate_closed('F8') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && independent_reproduction_report_verified"
     }

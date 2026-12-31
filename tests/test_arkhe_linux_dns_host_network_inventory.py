@@ -15,16 +15,17 @@ import copy
 import json
 import re
 import unittest
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, FormatChecker
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1.md")
-INVENTORY_SCHEMA_REL_PATH = Path(
-    "docs/contracts/ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1.schema.json"
-)
+INVENTORY_SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-LINUX-DNS-SCHEMAS-v0.1.schema.json")
+INVENTORY_SCHEMA_DEF_NAME = "DNSHostNetworkInventory"
+UTC_ISO_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z$")
 
 SIBLING_DNS_CONTRACTS: tuple[tuple[str, str], ...] = (
     (
@@ -1241,6 +1242,25 @@ class TestArkheLinuxDnsHostNetworkInventory(unittest.TestCase):
         self.assertIsInstance(schema, dict)
         return raw_text, schema
 
+    def _build_inventory_validator(self, schema: dict[str, Any]) -> Draft202012Validator:
+        checker = FormatChecker()
+
+        @checker.checks("date-time", ValueError)
+        def _check_utc_datetime(value: object) -> bool:
+            if not isinstance(value, str):
+                return True
+            if not UTC_ISO_RE.match(value):
+                raise ValueError(f"timestamp UTC ISO-8601 inválido: {value!r}")
+            datetime.fromisoformat(value.replace("Z", "+00:00"))
+            return True
+
+        sub_schema = {
+            "$schema": schema["$schema"],
+            "$defs": schema["$defs"],
+            "$ref": f"#/$defs/{INVENTORY_SCHEMA_DEF_NAME}",
+        }
+        return Draft202012Validator(sub_schema, format_checker=checker)
+
     def _assert_recursive_closed_objects(self, node: Any, path: str = "$") -> None:
         if isinstance(node, dict):
             if node.get("type") == "object" and "properties" in node:
@@ -1250,7 +1270,7 @@ class TestArkheLinuxDnsHostNetworkInventory(unittest.TestCase):
                     f"objeto sem additionalProperties=false em {path}",
                 )
             for key, value in node.items():
-                if key == "x-arkhe-contract":
+                if key in {"x-arkhe-contract", "if", "then", "else", "not"}:
                     continue
                 self._assert_recursive_closed_objects(value, f"{path}.{key}")
         elif isinstance(node, list):
@@ -1262,11 +1282,12 @@ class TestArkheLinuxDnsHostNetworkInventory(unittest.TestCase):
         self.assertEqual(schema.get("$schema"), "https://json-schema.org/draft/2020-12/schema")
         self.assertEqual(
             schema.get("$id"),
-            "urn:arkhe:os:linux:dns:host-network-inventory:json-schema:0.1.0",
+            "urn:arkhe:os:linux:dns:schemas:json-schema:0.1.0",
         )
-        self.assertEqual(schema.get("title"), "ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1")
+        self.assertEqual(schema.get("title"), "ARKHE-LINUX-DNS-SCHEMAS-v0.1")
+        self.assertIn(INVENTORY_SCHEMA_DEF_NAME, schema.get("$defs", {}))
         Draft202012Validator.check_schema(schema)
-        self._assert_recursive_closed_objects(schema)
+        self._assert_recursive_closed_objects(schema["$defs"], "$defs")
 
         fabricated_hashes = SHA256_HEX_RE.findall(raw_text)
         self.assertEqual(
@@ -1282,15 +1303,19 @@ class TestArkheLinuxDnsHostNetworkInventory(unittest.TestCase):
 
         meta = schema.get("x-arkhe-contract")
         self.assertIsInstance(meta, dict)
-        self.assertEqual(meta["contract_id"], "ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1")
-        self.assertEqual(meta["schema_id"], "ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-SCHEMA")
-        self.assertEqual(meta["status_locks"]["RUNTIME_CAPTURE"], "NOT_PERFORMED")
+        self.assertEqual(meta["schema_id"], "ARKHE-LINUX-DNS-SCHEMAS-v0.1")
+        self.assertIn(INVENTORY_SCHEMA_DEF_NAME, meta["covered_payloads"])
+        self.assertEqual(
+            meta["source_contracts"]["host_network_inventory"],
+            CONTRACT_REL_PATH.as_posix(),
+        )
+        self.assertEqual(meta["status_locks"]["EGRESS_ENFORCEMENT"], "NOT_PERFORMED")
         self.assertEqual(meta["status_locks"]["IMPLEMENTATION"], "NOT_AUTHORIZED")
         self.assertEqual(meta["status_locks"]["FREEZE"], "NOT_AUTHORIZED")
 
     def test_inventory_json_schema_validates_markdown_template_and_runtime_payload(self) -> None:
         _, schema = self._load_inventory_schema()
-        validator = Draft202012Validator(schema)
+        validator = self._build_inventory_validator(schema)
 
         template = validate_inventory_contract(self.contract_text)
         template_errors = list(validator.iter_errors(template))
@@ -1310,7 +1335,7 @@ class TestArkheLinuxDnsHostNetworkInventory(unittest.TestCase):
 
     def test_inventory_json_schema_rejects_adversarial_mutations(self) -> None:
         _, schema = self._load_inventory_schema()
-        validator = Draft202012Validator(schema)
+        validator = self._build_inventory_validator(schema)
 
         def _mut_extra_root(p: dict[str, Any]) -> None:
             p["unknown_extra"] = "bad"

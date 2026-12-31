@@ -12,16 +12,17 @@ import copy
 import json
 import re
 import unittest
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, FormatChecker
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PLAN_REL_PATH = Path("docs/contracts/ARKHE-LINUX-DNS-VALIDATION-PLAN-v0.1.md")
-MANIFEST_SCHEMA_REL_PATH = Path(
-    "docs/contracts/ARKHE-LINUX-DNS-VALIDATION-MANIFEST-v0.1.schema.json"
-)
+MANIFEST_SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-LINUX-DNS-SCHEMAS-v0.1.schema.json")
+MANIFEST_SCHEMA_DEF_NAME = "DNSValidationManifest"
+UTC_ISO_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z$")
 
 ALLOWED_STATUSES: frozenset[str] = frozenset(
     {"PASS", "FAIL", "BLOCKED", "NOT_RUN", "INDETERMINATE"}
@@ -829,6 +830,25 @@ class TestArkheLinuxDnsValidationPlan(unittest.TestCase):
         self.assertIsInstance(schema, dict)
         return raw_text, schema
 
+    def _build_manifest_validator(self, schema: dict[str, Any]) -> Draft202012Validator:
+        checker = FormatChecker()
+
+        @checker.checks("date-time", ValueError)
+        def _check_utc_datetime(value: object) -> bool:
+            if not isinstance(value, str):
+                return True
+            if not UTC_ISO_RE.match(value):
+                raise ValueError(f"timestamp UTC ISO-8601 inválido: {value!r}")
+            datetime.fromisoformat(value.replace("Z", "+00:00"))
+            return True
+
+        sub_schema = {
+            "$schema": schema["$schema"],
+            "$defs": schema["$defs"],
+            "$ref": f"#/$defs/{MANIFEST_SCHEMA_DEF_NAME}",
+        }
+        return Draft202012Validator(sub_schema, format_checker=checker)
+
     def _assert_recursive_closed_objects(self, node: Any, path: str = "$") -> None:
         if isinstance(node, dict):
             if node.get("type") == "object" and "properties" in node:
@@ -838,7 +858,7 @@ class TestArkheLinuxDnsValidationPlan(unittest.TestCase):
                     f"objeto sem additionalProperties=false em {path}",
                 )
             for key, value in node.items():
-                if key == "x-arkhe-contract":
+                if key in {"x-arkhe-contract", "if", "then", "else", "not"}:
                     continue
                 self._assert_recursive_closed_objects(value, f"{path}.{key}")
         elif isinstance(node, list):
@@ -850,11 +870,12 @@ class TestArkheLinuxDnsValidationPlan(unittest.TestCase):
         self.assertEqual(schema.get("$schema"), "https://json-schema.org/draft/2020-12/schema")
         self.assertEqual(
             schema.get("$id"),
-            "urn:arkhe:os:linux:dns:validation-manifest:json-schema:0.1.0",
+            "urn:arkhe:os:linux:dns:schemas:json-schema:0.1.0",
         )
-        self.assertEqual(schema.get("title"), "ARKHE-LINUX-DNS-VALIDATION-MANIFEST-v0.1")
+        self.assertEqual(schema.get("title"), "ARKHE-LINUX-DNS-SCHEMAS-v0.1")
+        self.assertIn(MANIFEST_SCHEMA_DEF_NAME, schema.get("$defs", {}))
         Draft202012Validator.check_schema(schema)
-        self._assert_recursive_closed_objects(schema)
+        self._assert_recursive_closed_objects(schema["$defs"], "$defs")
 
         fabricated_hashes = SHA256_HEX_RE.findall(raw_text)
         self.assertEqual(
@@ -870,15 +891,19 @@ class TestArkheLinuxDnsValidationPlan(unittest.TestCase):
 
         meta = schema.get("x-arkhe-contract")
         self.assertIsInstance(meta, dict)
-        self.assertEqual(meta["contract_id"], "ARKHE-LINUX-DNS-VALIDATION-PLAN-v0.1")
-        self.assertEqual(meta["schema_id"], "ARKHE-LINUX-DNS-VALIDATION-MANIFEST")
+        self.assertEqual(meta["schema_id"], "ARKHE-LINUX-DNS-SCHEMAS-v0.1")
+        self.assertIn(MANIFEST_SCHEMA_DEF_NAME, meta["covered_payloads"])
+        self.assertEqual(
+            meta["source_contracts"]["validation_plan"],
+            PLAN_REL_PATH.as_posix(),
+        )
+        self.assertEqual(meta["status_locks"]["VM_CREATION"], "NOT_PERFORMED")
         self.assertEqual(meta["status_locks"]["IMPLEMENTATION"], "NOT_AUTHORIZED")
         self.assertEqual(meta["status_locks"]["FREEZE"], "NOT_AUTHORIZED")
-        self.assertEqual(meta["status_locks"]["HOMOLOGATION"], "NOT_ESTABLISHED")
 
     def test_manifest_json_schema_validates_markdown_template_and_passing_manifest(self) -> None:
         _, schema = self._load_manifest_schema()
-        validator = Draft202012Validator(schema)
+        validator = self._build_manifest_validator(schema)
 
         manifest_json_text = "\n".join(
             _extract_code_lines(_extract_marked_block(self.plan_text, "DNS-V-MANIFEST-SCHEMA"))
@@ -901,7 +926,7 @@ class TestArkheLinuxDnsValidationPlan(unittest.TestCase):
 
     def test_manifest_json_schema_rejects_adversarial_mutations(self) -> None:
         _, schema = self._load_manifest_schema()
-        validator = Draft202012Validator(schema)
+        validator = self._build_manifest_validator(schema)
 
         def _mut_extra_root(m: dict[str, Any]) -> None:
             m["unexpected_field"] = True

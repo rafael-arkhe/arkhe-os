@@ -33,6 +33,11 @@ from jsonschema import Draft202012Validator, FormatChecker
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-LINUX-DNS-SCHEMAS-v0.1.schema.json")
+FORBIDDEN_DUPLICATE_SCHEMA_PATHS: tuple[Path, ...] = (
+    Path("docs/contracts/ARKHE-LINUX-DNS-VALIDATION-MANIFEST-v0.1.schema.json"),
+    Path("docs/contracts/ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1.schema.json"),
+    Path("docs/contracts/ARKHE-LINUX-DNS-EGRESS-POLICY-PROPOSAL-v0.1.schema.json"),
+)
 
 CONTRACT_PATHS: dict[str, Path] = {
     "protocol_catalog": Path(
@@ -130,7 +135,12 @@ EXPECTED_XREF_TOPOLOGY: dict[str, tuple[str, ...]] = {
     "ARKHE-LINUX-DNS-PROTOCOL-CATALOG-AND-SECURE-RESOLVER-v0.1": (
         "ARKHE-LINUX-DNS-IMPLEMENTATION-PROFILE-v0.1",
     ),
-    "ARKHE-LINUX-DNS-IMPLEMENTATION-PROFILE-v0.1": (),
+    "ARKHE-LINUX-DNS-IMPLEMENTATION-PROFILE-v0.1": (
+        "ARKHE-LINUX-DNS-PROTOCOL-CATALOG-AND-SECURE-RESOLVER-v0.1",
+        "ARKHE-LINUX-DNS-VALIDATION-PLAN-v0.1",
+        "ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1",
+        "ARKHE-LINUX-DNS-EGRESS-POLICY-v0.1",
+    ),
     "ARKHE-LINUX-DNS-VALIDATION-PLAN-v0.1": ("ARKHE-LINUX-DNS-IMPLEMENTATION-PROFILE-v0.1",),
     "ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1": (
         "ARKHE-LINUX-DNS-PROTOCOL-CATALOG-AND-SECURE-RESOLVER-v0.1",
@@ -378,6 +388,26 @@ def validate_dns_cross_contract_parity(repo_root: Path = REPO_ROOT) -> dict[str,
     _assert_all_object_schemas_closed(schema.get("$defs", {}), "$defs")
 
     errors: list[str] = []
+
+    # 0. Guarda fail-closed de fonte única de verdade (proíbe reintrodução de schemas parciais #609)
+    for forbidden_rel in FORBIDDEN_DUPLICATE_SCHEMA_PATHS:
+        if (repo_root / forbidden_rel).exists():
+            errors.append(
+                f"schema JSON DNS parcial duplicado proibido reintroduzido: {forbidden_rel.as_posix()}"
+            )
+    contracts_dir = repo_root / SCHEMA_REL_PATH.parent
+    if contracts_dir.is_dir():
+        extra_dns_schemas = sorted(
+            p.relative_to(repo_root).as_posix()
+            for p in contracts_dir.glob("ARKHE-LINUX-DNS-*.schema.json")
+            if p.relative_to(repo_root) != SCHEMA_REL_PATH
+            and p.relative_to(repo_root) not in FORBIDDEN_DUPLICATE_SCHEMA_PATHS
+        )
+        for extra_schema in extra_dns_schemas:
+            errors.append(
+                f"schema JSON DNS fora da fonte única de verdade detectado: {extra_schema}"
+            )
+
     meta = schema.get("x-arkhe-contract")
     if not isinstance(meta, dict):
         raise ValueError("FAIL_CLOSED: bloco x-arkhe-contract ausente ou inválido no schema")
@@ -1045,6 +1075,12 @@ def test_parity_fails_closed_when_contract_missing(tmp_path: Path) -> None:
             "ARKHE-LINUX-DNS-VALIDATION-PLAN-REMOVED",
             "referências cruzadas divergentes",
         ),
+        (
+            "implementation_profile",
+            "ARKHE-LINUX-DNS-EGRESS-POLICY-v0.1",
+            "ARKHE-LINUX-DNS-EGRESS-POLICY-REMOVED",
+            "referências cruzadas divergentes",
+        ),
     ],
 )
 def test_parity_fails_closed_on_lock_version_or_xref_drift(
@@ -1060,6 +1096,41 @@ def test_parity_fails_closed_on_lock_version_or_xref_drift(
     original = target.read_text(encoding="utf-8")
     assert old_token in original
     target.write_text(original.replace(old_token, new_token), encoding="utf-8")
+
+    with pytest.raises(ValueError, match=expected_error):
+        validate_dns_cross_contract_parity(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("duplicate_rel_path", "expected_error"),
+    [
+        (
+            Path("docs/contracts/ARKHE-LINUX-DNS-VALIDATION-MANIFEST-v0.1.schema.json"),
+            "schema JSON DNS parcial duplicado proibido reintroduzido",
+        ),
+        (
+            Path("docs/contracts/ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1.schema.json"),
+            "schema JSON DNS parcial duplicado proibido reintroduzido",
+        ),
+        (
+            Path("docs/contracts/ARKHE-LINUX-DNS-EGRESS-POLICY-PROPOSAL-v0.1.schema.json"),
+            "schema JSON DNS parcial duplicado proibido reintroduzido",
+        ),
+        (
+            Path("docs/contracts/ARKHE-LINUX-DNS-ROGUE-v0.1.schema.json"),
+            "schema JSON DNS fora da fonte única de verdade detectado",
+        ),
+    ],
+)
+def test_parity_fails_closed_when_duplicate_dns_schema_reappears(
+    tmp_path: Path,
+    duplicate_rel_path: Path,
+    expected_error: str,
+) -> None:
+    """Reintrodução de qualquer schema JSON DNS parcial ou duplicado deve falhar imediatamente."""
+    _clone_dns_artifacts_to_tmp(tmp_path)
+    rogue_path = tmp_path / duplicate_rel_path
+    rogue_path.write_text("{}", encoding="utf-8")
 
     with pytest.raises(ValueError, match=expected_error):
         validate_dns_cross_contract_parity(tmp_path)

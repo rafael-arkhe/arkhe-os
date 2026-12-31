@@ -18,9 +18,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from jsonschema import Draft202012Validator, FormatChecker
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 POLICY_REL_PATH = Path("docs/contracts/ARKHE-LINUX-DNS-EGRESS-POLICY-v0.1.md")
+EGRESS_SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-LINUX-DNS-SCHEMAS-v0.1.schema.json")
+EGRESS_SCHEMA_DEF_NAME = "DNSEgressPolicyProposal"
 
 SIBLING_CONTRACT_PATHS: tuple[Path, ...] = (
     Path("docs/contracts/ARKHE-LINUX-DNS-PROTOCOL-CATALOG-AND-SECURE-RESOLVER-v0.1.md"),
@@ -892,3 +895,170 @@ def test_in_memory_validator_rejects_unsafe_proposals_fail_closed(
     mutator(proposal)
     with pytest.raises(ValueError, match=re.escape(expected_error)):
         validate_egress_policy_proposal(proposal)
+
+
+def _load_egress_schema() -> tuple[str, dict[str, Any]]:
+    schema_path = REPO_ROOT / EGRESS_SCHEMA_REL_PATH
+    assert schema_path.is_file(), (
+        f"schema Draft 2020-12 obrigatório ausente: {EGRESS_SCHEMA_REL_PATH}"
+    )
+    raw_text = schema_path.read_text(encoding="utf-8")
+    assert raw_text.strip(), "schema Draft 2020-12 vazio"
+
+    def _no_dup_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError(f"chave JSON duplicada detectada no schema: {key!r}")
+            result[key] = value
+        return result
+
+    schema = json.loads(raw_text, object_pairs_hook=_no_dup_keys)
+    assert isinstance(schema, dict)
+    return raw_text, schema
+
+
+def _build_egress_schema_validator(schema: dict[str, Any]) -> Draft202012Validator:
+    sub_schema = {
+        "$schema": schema["$schema"],
+        "$defs": schema["$defs"],
+        "$ref": f"#/$defs/{EGRESS_SCHEMA_DEF_NAME}",
+    }
+    return Draft202012Validator(sub_schema, format_checker=FormatChecker())
+
+
+def _assert_recursive_closed_objects(node: Any, path: str = "$") -> None:
+    if isinstance(node, dict):
+        if node.get("type") == "object" and "properties" in node:
+            assert node.get("additionalProperties") is False, (
+                f"objeto sem additionalProperties=false em {path}"
+            )
+        for key, value in node.items():
+            if key in {"x-arkhe-contract", "if", "then", "else", "not"}:
+                continue
+            _assert_recursive_closed_objects(value, f"{path}.{key}")
+    elif isinstance(node, list):
+        for idx, item in enumerate(node):
+            _assert_recursive_closed_objects(item, f"{path}[{idx}]")
+
+
+def test_egress_policy_json_schema_draft_2020_12_is_valid_closed_and_hygienic() -> None:
+    """Valida a fonte única de verdade Draft 2020-12 para DNSEgressPolicyProposal."""
+    raw_text, schema = _load_egress_schema()
+    assert schema.get("$schema") == "https://json-schema.org/draft/2020-12/schema"
+    assert schema.get("$id") == "urn:arkhe:os:linux:dns:schemas:json-schema:0.1.0"
+    assert schema.get("title") == "ARKHE-LINUX-DNS-SCHEMAS-v0.1"
+    assert EGRESS_SCHEMA_DEF_NAME in schema.get("$defs", {})
+    Draft202012Validator.check_schema(schema)
+    _assert_recursive_closed_objects(schema["$defs"], "$defs")
+
+    assert SHA256_HEX_RE.findall(raw_text) == []
+    for label, pattern in FORBIDDEN_PT_PT_PATTERNS:
+        assert pattern.search(raw_text) is None, (
+            f"termo pt-PT proibido detectado no schema ({label})"
+        )
+
+    meta = schema.get("x-arkhe-contract")
+    assert isinstance(meta, dict)
+    assert meta["schema_id"] == "ARKHE-LINUX-DNS-SCHEMAS-v0.1"
+    assert EGRESS_SCHEMA_DEF_NAME in meta["covered_payloads"]
+    assert meta["source_contracts"]["egress_policy"] == POLICY_REL_PATH.as_posix()
+    assert meta["status_locks"]["DOH_BYPASS_PREVENTION"] == "NOT_ESTABLISHED"
+    assert meta["status_locks"]["EGRESS_ENFORCEMENT"] == "NOT_PERFORMED"
+    assert meta["status_locks"]["IMPLEMENTATION"] == "NOT_AUTHORIZED"
+    assert meta["status_locks"]["FREEZE"] == "NOT_AUTHORIZED"
+
+
+def test_egress_policy_json_schema_validates_canonical_and_encrypted_forwarding_proposals(
+    base_proposal: dict[str, Any],
+) -> None:
+    """Valida o template canônico e variantes DoT/DoQ via Draft202012Validator."""
+    _, schema = _load_egress_schema()
+    validator = _build_egress_schema_validator(schema)
+
+    assert list(validator.iter_errors(base_proposal)) == []
+
+    dot_proposal = copy.deepcopy(base_proposal)
+    dot_proposal["active_profile"] = "ENCRYPTED_FORWARDING"
+    dot_proposal["rules"]["dot_tcp_853"]["enabled"] = True
+    dot_proposal["rules"]["dot_tcp_853"]["allowed_upstreams"] = ["upstream_pin:dot_primary_01"]
+    assert list(validator.iter_errors(dot_proposal)) == []
+
+    doq_proposal = copy.deepcopy(base_proposal)
+    doq_proposal["active_profile"] = "ENCRYPTED_FORWARDING"
+    doq_proposal["rules"]["doq_udp_853"]["enabled"] = True
+    doq_proposal["rules"]["doq_udp_853"]["allowed_upstreams"] = ["upstream_pin:doq_primary_01"]
+    assert list(validator.iter_errors(doq_proposal)) == []
+
+
+@pytest.mark.parametrize(
+    ("case_name", "mutator"),
+    [
+        ("extra_root_field", lambda p: p.__setitem__("unexpected_field", True)),
+        ("extra_state_lock_field", lambda p: p["state_locks"].__setitem__("EXTRA_LOCK", "OPEN")),
+        (
+            "blind_block_tcp_dport_443_flag",
+            lambda p: p["rules"]["doh_443"].update({"blind_block_tcp_dport_443": True}),
+        ),
+        (
+            "blind_block_udp_dport_443_flag",
+            lambda p: p["rules"]["doh_443"].update({"blind_block_udp_dport_443": True}),
+        ),
+        (
+            "blind_block_tcp_dport_443_nft",
+            lambda p: p["rules"]["firewall_hygiene"]["raw_nft_rules"].append("tcp dport 443 drop"),
+        ),
+        (
+            "flush_ruleset_flag",
+            lambda p: p["rules"]["firewall_hygiene"].update({"contains_flush_ruleset": True}),
+        ),
+        (
+            "flush_ruleset_nft",
+            lambda p: p["rules"]["firewall_hygiene"]["raw_nft_rules"].insert(0, "flush ruleset"),
+        ),
+        (
+            "raw_fqdn_in_inventory_upstreams",
+            lambda p: p["inventory_domains"]["upstreams"].append("resolver.corp.internal"),
+        ),
+        (
+            "premature_egress_enforcement",
+            lambda p: p["state_locks"].update({"EGRESS_ENFORCEMENT": "PERFORMED"}),
+        ),
+        (
+            "premature_doh_bypass_prevention",
+            lambda p: p["state_locks"].update({"DOH_BYPASS_PREVENTION": "ESTABLISHED"}),
+        ),
+        (
+            "mutated_by_agi_go",
+            lambda p: p["authority"].update({"mutated_by": "AGI.go"}),
+        ),
+        (
+            "simultaneous_dot_and_doq_enabled",
+            lambda p: (
+                p.update({"active_profile": "ENCRYPTED_FORWARDING"}),
+                p["rules"]["dot_tcp_853"].update(
+                    {"enabled": True, "allowed_upstreams": ["upstream_pin:dot_01"]}
+                ),
+                p["rules"]["doq_udp_853"].update(
+                    {"enabled": True, "allowed_upstreams": ["upstream_pin:doq_01"]}
+                ),
+            ),
+        ),
+        (
+            "log_raw_fqdns_true",
+            lambda p: p["telemetry"].update({"log_raw_fqdns": True}),
+        ),
+    ],
+)
+def test_egress_policy_json_schema_rejects_adversarial_mutations(
+    base_proposal: dict[str, Any],
+    case_name: str,
+    mutator: Callable[[dict[str, Any]], Any],
+) -> None:
+    """Draft202012Validator deve rejeitar em modo fail-closed mutações adversariais."""
+    _, schema = _load_egress_schema()
+    validator = _build_egress_schema_validator(schema)
+    candidate = copy.deepcopy(base_proposal)
+    mutator(candidate)
+    errors = list(validator.iter_errors(candidate))
+    assert errors, f"Draft202012Validator deveria rejeitar mutação adversarial {case_name!r}"

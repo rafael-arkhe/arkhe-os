@@ -1,16 +1,16 @@
 """Suíte consumidora fail-closed de paridade cruzada entre os contratos Windows 11 + WSL2.
 
 Unifica duas camadas complementares de verificação fail-closed sobre todos os artefatos
-`docs/contracts/*WINDOWS11*` (4 Markdown) e `docs/contracts/windows11-*.json` (7 JSON) em
+`docs/contracts/*WINDOWS11*` (4 Markdown) e `docs/contracts/windows11-*.json` (9 JSON) em
 `rafael-arkhe/arkhe-os`:
 
 1. Validador cruzado global (`validate_windows11_cross_contract_parity`):
-   - inventário fechado dos 4 contratos Markdown e 7 artefatos JSON Windows 11;
+   - inventário fechado dos 4 contratos Markdown e 9 artefatos JSON Windows 11;
    - pinagem idêntica do ambiente alvo (`ARKHE-WIN11-WSL2-E1-001`, `26H2`, `26300.10253`,
      `PRO_OR_ENTERPRISE`, `3.1.0`, `6.18.58.1`, `24.04.5 LTS`, `ArkheExec`, `arkhe-runner`,
      `network_profile=DISABLED` e as 6 diretivas de `/etc/wsl.conf`);
    - paridade integral das 9 travas epistêmicas literais, ausência de hashes SHA-256 fabricados
-     de 64 hexadecimais e ausência de alegações prematuras em todos os 11 artefatos;
+     de 64 hexadecimais e ausência de alegações prematuras em todos os 13 artefatos;
    - correspondência fechada de IDs entre contratos:
      - `CAT-B01..CAT-B09` ↔ `W11-BR-01..W11-BR-09` (bidirecional entre
        `windows11-blockers-status-v0.1.json`, `ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md` e
@@ -21,8 +21,10 @@ Unifica duas camadas complementares de verificação fail-closed sobre todos os 
      - coerência de `environment_id`, política `READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS` e
        `WSL2` não-sandbox com `windows11-aos-bridge-mapping-v0.1.json`,
        `windows11-host-guest-oracle-v0.3.schema.json`,
-       `windows11-e1-manifests-v0.1.schema.json` e
-       `windows11-e1g-binary-manifest-v0.1.schema.json`.
+       `windows11-e1-manifests-v0.1.schema.json`,
+       `windows11-e1g-binary-manifest-v0.1.schema.json`,
+       `windows11-environment-lock-v0.1.schema.json` e
+       `windows11-surface-approval-v0.1.schema.json`.
 
 2. Validador do índice externo de correspondência (`validate_windows11_crosswalk_index`):
    - carrega `docs/contracts/windows11-crosswalk-index-v0.1.json` em schema fechado;
@@ -64,8 +66,10 @@ EXPECTED_JSON_CONTRACTS: tuple[str, ...] = (
     "windows11-crosswalk-index-v0.1.json",
     "windows11-e1-manifests-v0.1.schema.json",
     "windows11-e1g-binary-manifest-v0.1.schema.json",
+    "windows11-environment-lock-v0.1.schema.json",
     "windows11-host-guest-oracle-v0.3.schema.json",
     "windows11-integration-traceability-v0.2.json",
+    "windows11-surface-approval-v0.1.schema.json",
 )
 
 EXPECTED_SCHEMA_VERSION = "aos.windows11.crosswalk-index.v0.1"
@@ -381,13 +385,15 @@ def validate_windows11_cross_contract_parity(repo_root: Path) -> None:
             elif forbidden in raw_text:
                 errors.append(f"{name}: alegação prematura proibida detectada ({forbidden})")
 
-    # 3. Paridade de ambiente alvo e travas epistêmicas nos 7 artefatos JSON
+    # 3. Paridade de ambiente alvo e travas epistêmicas nos 9 artefatos JSON
     trace = json_docs["windows11-integration-traceability-v0.2.json"]
     blockers_status = json_docs["windows11-blockers-status-v0.1.json"]
     crosswalk_index = json_docs["windows11-crosswalk-index-v0.1.json"]
     e1_manifests_schema = json_docs["windows11-e1-manifests-v0.1.schema.json"]
     e1g_manifest_schema = json_docs["windows11-e1g-binary-manifest-v0.1.schema.json"]
+    env_lock_schema = json_docs["windows11-environment-lock-v0.1.schema.json"]
     oracle_schema = json_docs["windows11-host-guest-oracle-v0.3.schema.json"]
+    surface_approval_schema = json_docs["windows11-surface-approval-v0.1.schema.json"]
     bridge_mapping = json_docs["windows11-aos-bridge-mapping-v0.1.json"]
 
     # 3a. target_environment em windows11-integration-traceability-v0.2.json
@@ -484,6 +490,18 @@ def validate_windows11_cross_contract_parity(repo_root: Path) -> None:
             f"e1g-binary-manifest-schema.x-arkhe-contract.target_environment_id divergente: "
             f"{e1g_manifest_meta.get('target_environment_id')!r}"
         )
+    env_lock_meta = env_lock_schema.get("x-arkhe-contract", {})
+    if env_lock_meta.get("target_environment_id") != EXPECTED_ENVIRONMENT_ID:
+        errors.append(
+            f"environment-lock-schema.x-arkhe-contract.target_environment_id divergente: "
+            f"{env_lock_meta.get('target_environment_id')!r}"
+        )
+    surface_approval_meta = surface_approval_schema.get("x-arkhe-contract", {})
+    if surface_approval_meta.get("target_environment_id") != EXPECTED_ENVIRONMENT_ID:
+        errors.append(
+            f"surface-approval-schema.x-arkhe-contract.target_environment_id divergente: "
+            f"{surface_approval_meta.get('target_environment_id')!r}"
+        )
     if bridge_mapping.get("target_environment_id") != EXPECTED_ENVIRONMENT_ID:
         errors.append(
             f"aos-bridge-mapping.target_environment_id divergente: "
@@ -518,6 +536,14 @@ def validate_windows11_cross_contract_parity(repo_root: Path) -> None:
             "windows11-e1g-binary-manifest-v0.1.schema.json",
             e1g_manifest_meta.get("status_locks", {}),
         ),
+        (
+            "windows11-environment-lock-v0.1.schema.json",
+            env_lock_meta.get("status_locks", {}),
+        ),
+        (
+            "windows11-surface-approval-v0.1.schema.json",
+            surface_approval_meta.get("status_locks", {}),
+        ),
     )
     for source_name, locks_map in json_lock_sources:
         for lock_key, expected_val in SHARED_EPISTEMIC_LOCKS.items():
@@ -548,6 +574,13 @@ def validate_windows11_cross_contract_parity(repo_root: Path) -> None:
         is not True
     ):
         errors.append("e1g-binary-manifest-schema: wsl2_not_adversarial_sandbox deve ser true")
+    if env_lock_meta.get("epistemic_boundary", {}).get("wsl2_not_adversarial_sandbox") is not True:
+        errors.append("environment-lock-schema: wsl2_not_adversarial_sandbox deve ser true")
+    if (
+        surface_approval_meta.get("epistemic_boundary", {}).get("wsl2_not_adversarial_sandbox")
+        is not True
+    ):
+        errors.append("surface-approval-schema: wsl2_not_adversarial_sandbox deve ser true")
     if trace.get("epistemic_policy", {}).get("wsl2_is_adversarial_sandbox") is not False:
         errors.append("traceability: wsl2_is_adversarial_sandbox deve ser false")
     if bridge_mapping.get("epistemic_policy", {}).get("fail_closed_default") is not True:

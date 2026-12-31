@@ -19,6 +19,7 @@ execução fail-closed inclusive sob `python3 -O`.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import math
@@ -679,27 +680,49 @@ def test_six_domain_separators_are_closed_unique_and_byte_exact() -> None:
                 assert not raw_b.startswith(raw_a)
 
 
-def test_deferred_signature_envelope_and_gate_g01_g10_honesty() -> None:
-    """Garante adiamento explícito de BIOMEDICAL_SIGNATURE_ENVELOPE (Ed25519 + LENGTH_PREFIX)."""
+def test_signature_envelope_and_epistemic_locks_honesty() -> None:
+    """Garante travas epistêmicas (SPECIFIED_DRAFT / NOT_AUTHORIZED) e BIOMEDICAL_SIGNATURE_ENVELOPE."""
     contract = load_contract()
-    deferred = contract["scope"]["deferred_signature_envelope"]
+    sig_scope = contract["scope"]["signature_envelope"]
     epistemic = contract["epistemic_state"]
 
-    assert deferred["status"] == "DEFERRED_TO_FOLLOWUP_PR"
-    assert deferred["target_contract_id"] == "ARKHE-BIOMEDICAL-CRYPTOGRAPHIC-VECTORS-v0.1"
-    assert set(deferred["deferred_components"]) == {
+    assert contract["layer"] == "S3_INTEGRITY"
+    assert sig_scope["status"] == "SPECIFIED_DRAFT_IN_CONTRACT"
+    assert sig_scope["envelope_name"] == "BIOMEDICAL_SIGNATURE_ENVELOPE"
+    assert set(sig_scope["included_components"]) == {
         "BIOMEDICAL_SIGNATURE_ENVELOPE",
         "ED25519_SIGNATURE_VECTORS",
         "LENGTH_PREFIX_BINARY_FRAMING",
     }
-    assert deferred["ed25519_vectors_included"] is False
-    assert deferred["length_prefix_framing_included"] is False
-    assert deferred["gate_g01_g10_status"] == "PENDING_BIOMEDICAL_SIGNATURE_ENVELOPE"
+    assert sig_scope["ed25519_vectors_included"] is True
+    assert sig_scope["length_prefix_framing_included"] is True
+    assert sig_scope["implementation_status"] == "NOT_AUTHORIZED"
 
-    assert epistemic["gate_g01_g10_closure"] == "BLOCKED_PENDING_BIOMEDICAL_SIGNATURE_ENVELOPE"
+    assert epistemic["CANONICALIZATION_PROFILE"] == "SPECIFIED_DRAFT"
+    assert epistemic["IMPLEMENTATION"] == "NOT_AUTHORIZED"
+    assert epistemic["FIXTURE_GENERATION"] == "NOT_AUTHORIZED"
+    assert epistemic["FREEZE"] == "NOT_AUTHORIZED"
     assert epistemic["freeze"] == "NOT_AUTHORIZED"
-    assert "cryptographic_vectors" not in contract
-    assert "signature_profiles" not in contract
+
+    ratios = contract["biomedical_ratio_reconciliation"]["encodings"]
+    assert ratios["SCALED_UINT_BPS"]["min_value"] == 0
+    assert ratios["SCALED_UINT_BPS"]["max_value"] == BPS_MAX
+    assert ratios["CANONICAL_DECIMAL_STRING"]["regex"] == CANONICAL_DECIMAL_RE.pattern
+
+    s3_cou_spec = contract["s3_cou_digest_spec"]
+    assert s3_cou_spec["domain_separator_ascii"] == "ARKHE:BIOMEDICAL:COU:V1"
+    assert s3_cou_spec["delimiter_byte_hex"] == "00"
+    assert tuple(s3_cou_spec["excluded_fields"]) == COU_EXCLUDED_FIELDS
+
+    lp = contract["biomedical_signature_envelope"]["length_prefix"]
+    assert lp["name"] == "LENGTH_PREFIX"
+    assert lp["encoding"] == "UINT32_BE"
+    assert lp["byte_length"] == 4
+    assert lp["endianness"] == "big-endian"
+    assert (
+        contract["biomedical_signature_envelope"]["envelope_schema"]["additionalProperties"]
+        is False
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -865,3 +888,436 @@ def test_biomedical_ratio_reconciliation_validators_positive_and_negative() -> N
             {"sign": "POS", "magnitude_scaled": 1, "scale_power10": 13}
         )
     assert bad_scale.value.code == "REJECTED_RATIO_SCALE_OUT_OF_BOUNDS"
+
+
+# ---------------------------------------------------------------------------
+# Camada S3 Integrity: *_bps, *_dec, 6 domínios S3, LENGTH_PREFIX e Ed25519
+# ---------------------------------------------------------------------------
+
+BPS_MAX = 10_000
+MAX_DECIMAL_FRAC_DIGITS = 12
+MAX_LENGTH_PREFIX_BYTES = 65_535
+CANONICAL_DECIMAL_RE = re.compile(r"^(0|[1-9][0-9]*)(\.[0-9]*[1-9])?$")
+
+COU_EXCLUDED_FIELDS: tuple[str, ...] = (
+    "cou_digest",
+    "signature_refs",
+    "signature_envelope",
+)
+
+EXPECTED_S3_DIGEST_DOMAINS: dict[str, str] = {
+    "cou_digest": "ARKHE:BIOMEDICAL:COU:V1",
+    "artifact_digest": "ARKHE:BIOMEDICAL:ARTIFACT:V1",
+    "dataset_manifest_digest": "ARKHE:BIOMEDICAL:DATASET_MANIFEST:V1",
+    "model_digest": "ARKHE:BIOMEDICAL:MODEL:V1",
+    "protocol_digest": "ARKHE:BIOMEDICAL:PROTOCOL:V1",
+    "report_digest": "ARKHE:BIOMEDICAL:REPORT:V1",
+}
+
+SIG_MAGIC_NULL_TERMINATED = b"ARKHE:BIOMEDICAL:SIG:V1\x00"
+
+# Parâmetros RFC 8032 Ed25519 (Python puro, zero dependências externas além de stdlib)
+_ED25519_P = 2**255 - 19
+_ED25519_L = 2**252 + 27742317777372353535851937790883648493
+_ED25519_D = (-121665 * pow(121666, _ED25519_P - 2, _ED25519_P)) % _ED25519_P
+_ED25519_I = pow(2, (_ED25519_P - 1) // 4, _ED25519_P)
+
+
+def validate_biomedical_numeric_fields(node: Any, path: str = "$") -> None:
+    """Valida regras biomédicas `*_ppm`, `*_bps` e `*_dec` recursivamente (zero floats)."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            child_path = f"{path}.{key}"
+            if isinstance(value, float):
+                raise BioC14nRejectionError(
+                    "REJECTED_FLOAT_OR_EXPONENT", f"float proibido em {child_path}"
+                )
+            if key.endswith("_ppm"):
+                if (
+                    not isinstance(value, int)
+                    or isinstance(value, bool)
+                    or not (0 <= value <= PPM_MAX)
+                ):
+                    raise BioC14nRejectionError(
+                        "REJECTED_BIOMEDICAL_RATIO_OUT_OF_RANGE",
+                        f"{child_path}={value!r} fora de [0, {PPM_MAX}]",
+                    )
+            elif key.endswith("_bps"):
+                if (
+                    not isinstance(value, int)
+                    or isinstance(value, bool)
+                    or not (0 <= value <= BPS_MAX)
+                ):
+                    raise BioC14nRejectionError(
+                        "REJECTED_BIOMEDICAL_RATIO_OUT_OF_RANGE",
+                        f"{child_path}={value!r} fora de [0, {BPS_MAX}]",
+                    )
+            elif key.endswith("_dec"):
+                if not isinstance(value, str) or not CANONICAL_DECIMAL_RE.match(value):
+                    raise BioC14nRejectionError(
+                        "REJECTED_NON_CANONICAL_DECIMAL_STRING",
+                        f"{child_path}={value!r} viola regex decimal canônica",
+                    )
+                if "." in value and len(value.split(".", 1)[1]) > MAX_DECIMAL_FRAC_DIGITS:
+                    raise BioC14nRejectionError(
+                        "REJECTED_NON_CANONICAL_DECIMAL_STRING",
+                        f"{child_path} excede {MAX_DECIMAL_FRAC_DIGITS} casas decimais",
+                    )
+            else:
+                validate_biomedical_numeric_fields(value, child_path)
+    elif isinstance(node, list):
+        for idx, item in enumerate(node):
+            validate_biomedical_numeric_fields(item, f"{path}[{idx}]")
+
+
+def parse_and_validate_s3_biomedical_json(raw_bytes: bytes) -> dict[str, Any]:
+    if raw_bytes.startswith(b"\xef\xbb\xbf"):
+        raise BioC14nRejectionError("REJECTED_UTF8_BOM", "BOM UTF-8 proibido")
+    try:
+        text = raw_bytes.decode("utf-8", errors="strict")
+    except UnicodeDecodeError as err:
+        raise BioC14nRejectionError("REJECTED_INVALID_UTF8", str(err)) from err
+    parsed = StrictBiomedicalJsonParser(text, get_nfc_checker()).parse()
+    validate_biomedical_numeric_fields(parsed)
+    return parsed
+
+
+def compute_s3_domain_digest(domain_ascii: str, payload_bytes: bytes) -> str:
+    return hashlib.sha256(domain_ascii.encode("ascii") + b"\x00" + payload_bytes).hexdigest()
+
+
+def compute_s3_cou_digest(
+    raw_cou_bytes: bytes,
+    *,
+    strip_excluded_fields: bool = True,
+) -> tuple[bytes, str]:
+    """Calcula `SHA-256("ARKHE:BIOMEDICAL:COU:V1" || 0x00 || JCS(COU_DIGEST_INPUT))`."""
+    parsed = parse_and_validate_s3_biomedical_json(raw_cou_bytes)
+    if strip_excluded_fields:
+        digest_input = {k: v for k, v in parsed.items() if k not in COU_EXCLUDED_FIELDS}
+    else:
+        for field in COU_EXCLUDED_FIELDS:
+            if field in parsed:
+                raise BioC14nRejectionError(
+                    "REJECTED_EXCLUDED_FIELD_IN_COU_DIGEST_INPUT",
+                    f"campo excluído '{field}' presente em COU_DIGEST_INPUT",
+                )
+        digest_input = parsed
+    canon_bytes = serialize_jcs(digest_input).encode("utf-8")
+    digest_hex = compute_s3_domain_digest(EXPECTED_S3_DIGEST_DOMAINS["cou_digest"], canon_bytes)
+    return canon_bytes, digest_hex
+
+
+def encode_length_prefix_u32be(field_bytes: bytes) -> bytes:
+    if len(field_bytes) > MAX_LENGTH_PREFIX_BYTES:
+        raise BioC14nRejectionError(
+            "REJECTED_LENGTH_PREFIX_OVERFLOW",
+            f"campo excede limite máximo de {MAX_LENGTH_PREFIX_BYTES} bytes",
+        )
+    return len(field_bytes).to_bytes(4, "big") + field_bytes
+
+
+def build_biomedical_signing_preimage(
+    *,
+    signer_role: str,
+    key_id: str,
+    signature_profile: str,
+    digest_domain: str,
+    cou_digest_hex: str,
+) -> bytes:
+    nfc = get_nfc_checker()
+    if not nfc.is_nfc(signer_role):
+        raise BioC14nRejectionError("REJECTED_NON_NFC_STRING", "signer_role fora de NFC")
+    if not nfc.is_nfc(key_id):
+        raise BioC14nRejectionError("REJECTED_NON_NFC_STRING", "key_id fora de NFC")
+    if digest_domain != EXPECTED_S3_DIGEST_DOMAINS["cou_digest"]:
+        raise BioC14nRejectionError(
+            "REJECTED_DIGEST_DOMAIN_CONFUSION",
+            f"domínio '{digest_domain}' inválido para BIOMEDICAL_SIGNATURE_ENVELOPE de COU",
+        )
+    if not SHA256_HEX_RE.match(cou_digest_hex):
+        raise BioC14nRejectionError("REJECTED_INVALID_DIGEST", "cou_digest deve ser hex SHA-256")
+    return (
+        SIG_MAGIC_NULL_TERMINATED
+        + encode_length_prefix_u32be(signer_role.encode("utf-8"))
+        + encode_length_prefix_u32be(key_id.encode("utf-8"))
+        + encode_length_prefix_u32be(signature_profile.encode("ascii"))
+        + encode_length_prefix_u32be(digest_domain.encode("ascii"))
+        + encode_length_prefix_u32be(bytes.fromhex(cou_digest_hex))
+    )
+
+
+def _ed25519_recover_x(y: int, sign: int) -> int:
+    if y >= _ED25519_P:
+        raise BioC14nRejectionError("REJECTED_ED25519_INVALID_KEY", "coordenada y >= p")
+    y2 = (y * y) % _ED25519_P
+    u = (y2 - 1) % _ED25519_P
+    v = (_ED25519_D * y2 + 1) % _ED25519_P
+    x2 = (u * pow(v, _ED25519_P - 2, _ED25519_P)) % _ED25519_P
+    if x2 == 0:
+        if sign == 1:
+            raise BioC14nRejectionError("REJECTED_ED25519_INVALID_KEY", "x=0 com sinal 1")
+        return 0
+    x = pow(x2, (_ED25519_P + 3) // 8, _ED25519_P)
+    if (x * x - x2) % _ED25519_P != 0:
+        x = (x * _ED25519_I) % _ED25519_P
+    if (x * x - x2) % _ED25519_P != 0:
+        raise BioC14nRejectionError("REJECTED_ED25519_INVALID_KEY", "ponto fora de Edwards25519")
+    if (x & 1) != sign:
+        x = _ED25519_P - x
+    return x
+
+
+def _ed25519_decode_point(raw: bytes) -> tuple[int, int, int, int]:
+    if len(raw) != 32:
+        raise BioC14nRejectionError("REJECTED_ED25519_INVALID_KEY", "ponto deve ter 32 bytes")
+    y = int.from_bytes(raw, "little") & ((1 << 255) - 1)
+    sign = (raw[31] >> 7) & 1
+    x = _ed25519_recover_x(y, sign)
+    return (x, y, 1, (x * y) % _ED25519_P)
+
+
+def _ed25519_point_add(
+    p1: tuple[int, int, int, int], p2: tuple[int, int, int, int]
+) -> tuple[int, int, int, int]:
+    x1, y1, z1, t1 = p1
+    x2, y2, z2, t2 = p2
+    a = ((y1 - x1) * (y2 - x2)) % _ED25519_P
+    b = ((y1 + x1) * (y2 + x2)) % _ED25519_P
+    c = (t1 * 2 * _ED25519_D * t2) % _ED25519_P
+    d = (z1 * 2 * z2) % _ED25519_P
+    e = (b - a) % _ED25519_P
+    f = (d - c) % _ED25519_P
+    g = (d + c) % _ED25519_P
+    h = (b + a) % _ED25519_P
+    return (
+        (e * f) % _ED25519_P,
+        (g * h) % _ED25519_P,
+        (f * g) % _ED25519_P,
+        (e * h) % _ED25519_P,
+    )
+
+
+def _ed25519_scalar_mult(
+    scalar: int, point: tuple[int, int, int, int]
+) -> tuple[int, int, int, int]:
+    acc: tuple[int, int, int, int] = (0, 1, 1, 0)
+    addend = point
+    k = scalar
+    while k > 0:
+        if k & 1:
+            acc = _ed25519_point_add(acc, addend)
+        addend = _ed25519_point_add(addend, addend)
+        k >>= 1
+    return acc
+
+
+def _ed25519_point_equal(p1: tuple[int, int, int, int], p2: tuple[int, int, int, int]) -> bool:
+    x1, y1, z1, _ = p1
+    x2, y2, z2, _ = p2
+    return (x1 * z2 - x2 * z1) % _ED25519_P == 0 and (y1 * z2 - y2 * z1) % _ED25519_P == 0
+
+
+_ED25519_BY: int = (4 * pow(5, _ED25519_P - 2, _ED25519_P)) % _ED25519_P
+_ED25519_BX: int = _ed25519_recover_x(_ED25519_BY, 0)
+_ED25519_BASE_POINT: tuple[int, int, int, int] = (
+    _ED25519_BX,
+    _ED25519_BY,
+    1,
+    (_ED25519_BX * _ED25519_BY) % _ED25519_P,
+)
+
+
+def verify_ed25519_pure(public_key: bytes, message: bytes, signature: bytes) -> None:
+    """Verifica assinatura PureEdDSA Ed25519 (RFC 8032, S canônico < L) em Python puro."""
+    if len(public_key) != 32:
+        raise BioC14nRejectionError(
+            "REJECTED_ED25519_INVALID_KEY", "chave pública deve ter 32 bytes"
+        )
+    if len(signature) != 64:
+        raise BioC14nRejectionError(
+            "REJECTED_ED25519_INVALID_SIGNATURE", "assinatura deve ter 64 bytes"
+        )
+    s_scalar = int.from_bytes(signature[32:], "little")
+    if s_scalar >= _ED25519_L:
+        raise BioC14nRejectionError(
+            "REJECTED_ED25519_MALLEABLE_SIGNATURE", "escalar S fora do intervalo canônico [0, L)"
+        )
+    point_a = _ed25519_decode_point(public_key)
+    r_bytes = signature[:32]
+    point_r = _ed25519_decode_point(r_bytes)
+    h_digest = hashlib.sha512(r_bytes + public_key + message).digest()
+    k_scalar = int.from_bytes(h_digest, "little") % _ED25519_L
+    lhs = _ed25519_scalar_mult(s_scalar, _ED25519_BASE_POINT)
+    rhs = _ed25519_point_add(point_r, _ed25519_scalar_mult(k_scalar, point_a))
+    if not _ed25519_point_equal(lhs, rhs):
+        raise BioC14nRejectionError(
+            "REJECTED_ED25519_SIGNATURE_MISMATCH", "verificação Ed25519 falhou sobre preimage S3"
+        )
+
+
+def test_positive_vectors_jcs_cou_digest_length_prefix_and_ed25519() -> None:
+    """Reproduz bit-a-bit BIO-V01 e BIO-V02: JCS, cou_digest, LENGTH_PREFIX e Ed25519."""
+    contract = load_contract()
+    pos = contract["test_vectors"]["positive_vectors"]
+
+    for vec_id in ("BIO-V01", "BIO-V02"):
+        vec = pos[vec_id]
+        raw_bytes = vec["full_cou_input_json"].encode("utf-8")
+        canon_bytes, cou_digest = compute_s3_cou_digest(raw_bytes, strip_excluded_fields=True)
+
+        assert canon_bytes.decode("utf-8") == vec["canonical_jcs_utf8"]
+        assert canon_bytes.hex() == vec["canonical_jcs_hex"]
+        assert cou_digest == vec["cou_digest_sha256"]
+
+        canon_obj = json.loads(canon_bytes.decode("utf-8"))
+        for excluded in COU_EXCLUDED_FIELDS:
+            assert excluded not in canon_obj
+
+        env = vec["biomedical_signature_envelope"]
+        assert env["cou_digest"] == cou_digest
+        preimage = build_biomedical_signing_preimage(
+            signer_role=env["signer_role"],
+            key_id=env["key_id"],
+            signature_profile=env["signature_profile"],
+            digest_domain=env["digest_domain"],
+            cou_digest_hex=env["cou_digest"],
+        )
+        assert len(preimage) == vec["signing_preimage_byte_length"]
+        assert preimage.hex() == vec["signing_preimage_hex"]
+        assert hashlib.sha256(preimage).hexdigest() == vec["signing_preimage_sha256"]
+
+        verify_ed25519_pure(
+            public_key=bytes.fromhex(env["public_key_hex"]),
+            message=preimage,
+            signature=bytes.fromhex(env["signature_hex"]),
+        )
+
+
+def test_six_digest_domain_separation_and_bio_v03() -> None:
+    """Garante separação criptográfica estrita entre os 6 digests S3 biomédicos (BIO-V03)."""
+    contract = load_contract()
+    sep = contract["digest_domain_separation"]
+    domains = sep["domains"]
+
+    assert sep["required_digest_count"] == 6
+    assert set(domains.keys()) == set(EXPECTED_S3_DIGEST_DOMAINS.keys())
+
+    prefixes = [domains[name]["domain_separator_ascii"] for name in EXPECTED_S3_DIGEST_DOMAINS]
+    assert len(set(prefixes)) == 6
+    for name, expected_prefix in EXPECTED_S3_DIGEST_DOMAINS.items():
+        assert domains[name]["domain_separator_ascii"] == expected_prefix
+        assert domains[name]["domain_separator_hex"] == expected_prefix.encode("ascii").hex()
+
+    v03 = contract["test_vectors"]["positive_vectors"]["BIO-V03"]
+    payload_bytes = v03["canonical_payload_utf8"].encode("utf-8")
+    assert payload_bytes.hex() == v03["canonical_payload_hex"]
+
+    computed: dict[str, str] = {}
+    for name, prefix in EXPECTED_S3_DIGEST_DOMAINS.items():
+        digest_hex = compute_s3_domain_digest(prefix, payload_bytes)
+        assert digest_hex == v03["expected_digests"][name]
+        computed[name] = digest_hex
+
+    assert len(set(computed.values())) == 6
+
+
+def test_negative_vectors_lexical_numeric_nfc_and_excluded_fields() -> None:
+    """Valida rejeição fail-closed de BIO-NEG-01..BIO-NEG-12 (floats, NFC, limites e excluídos)."""
+    contract = load_contract()
+    neg_vectors = {item["id"]: item for item in contract["test_vectors"]["negative_vectors"]}
+
+    parse_cases = (
+        "BIO-NEG-01",
+        "BIO-NEG-02",
+        "BIO-NEG-03",
+        "BIO-NEG-04",
+        "BIO-NEG-05",
+        "BIO-NEG-06",
+        "BIO-NEG-07",
+        "BIO-NEG-08",
+        "BIO-NEG-09",
+        "BIO-NEG-10",
+        "BIO-NEG-11",
+    )
+    for vec_id in parse_cases:
+        vec = neg_vectors[vec_id]
+        raw_text = vec.get("input_json") or vec["input_json_escaped"]
+        with pytest.raises(BioC14nRejectionError) as exc_info:
+            compute_s3_cou_digest(raw_text.encode("utf-8"), strip_excluded_fields=True)
+        assert exc_info.value.code == vec["expected_error"], (
+            f"{vec_id}: esperado {vec['expected_error']}, obtido {exc_info.value.code}"
+        )
+
+    neg12 = neg_vectors["BIO-NEG-12"]
+    with pytest.raises(BioC14nRejectionError) as exc_info:
+        compute_s3_cou_digest(neg12["input_json"].encode("utf-8"), strip_excluded_fields=False)
+    assert exc_info.value.code == neg12["expected_error"]
+
+
+def test_negative_vectors_domain_confusion_length_prefix_and_malleable_ed25519() -> None:
+    """Valida rejeição de confusão de domínio, shift de LENGTH_PREFIX e S maleável Ed25519."""
+    contract = load_contract()
+    v01 = contract["test_vectors"]["positive_vectors"]["BIO-V01"]
+    env = v01["biomedical_signature_envelope"]
+    neg_vectors = {item["id"]: item for item in contract["test_vectors"]["negative_vectors"]}
+
+    neg13 = neg_vectors["BIO-NEG-13"]
+    with pytest.raises(BioC14nRejectionError) as exc_info:
+        build_biomedical_signing_preimage(
+            signer_role=env["signer_role"],
+            key_id=env["key_id"],
+            signature_profile=env["signature_profile"],
+            digest_domain=neg13["substituted_domain"],
+            cou_digest_hex=env["cou_digest"],
+        )
+    assert exc_info.value.code == neg13["expected_error"]
+
+    neg14 = neg_vectors["BIO-NEG-14"]
+    shifted_preimage = build_biomedical_signing_preimage(
+        signer_role=neg14["shifted_signer_role"],
+        key_id=neg14["shifted_key_id"],
+        signature_profile=env["signature_profile"],
+        digest_domain=env["digest_domain"],
+        cou_digest_hex=env["cou_digest"],
+    )
+    assert shifted_preimage.hex() != v01["signing_preimage_hex"]
+    with pytest.raises(BioC14nRejectionError) as exc_info:
+        verify_ed25519_pure(
+            public_key=bytes.fromhex(env["public_key_hex"]),
+            message=shifted_preimage,
+            signature=bytes.fromhex(env["signature_hex"]),
+        )
+    assert exc_info.value.code == neg14["expected_error"]
+
+    neg15 = neg_vectors["BIO-NEG-15"]
+    sig_bytes = bytearray(bytes.fromhex(env["signature_hex"]))
+    malleable_s = int.from_bytes(sig_bytes[32:], "little") + _ED25519_L
+    sig_bytes[32:] = malleable_s.to_bytes(32, "little")
+    with pytest.raises(BioC14nRejectionError) as exc_info:
+        verify_ed25519_pure(
+            public_key=bytes.fromhex(env["public_key_hex"]),
+            message=bytes.fromhex(v01["signing_preimage_hex"]),
+            signature=bytes(sig_bytes),
+        )
+    assert exc_info.value.code == neg15["expected_error"]
+
+
+def test_excluded_fields_do_not_mutate_cou_digest() -> None:
+    """Alterar cou_digest, signature_refs ou signature_envelope no documento não muda cou_digest."""
+    contract = load_contract()
+    v01 = contract["test_vectors"]["positive_vectors"]["BIO-V01"]
+    base_obj = json.loads(v01["full_cou_input_json"])
+
+    mutated = copy.deepcopy(base_obj)
+    mutated["cou_digest"] = "f" * 64
+    mutated["signature_refs"] = ["sig-ref-99", "sig-ref-100"]
+    mutated["signature_envelope"] = {"envelope_version": "v1", "key_id": "mutated"}
+
+    _, digest_base = compute_s3_cou_digest(
+        json.dumps(base_obj, ensure_ascii=False).encode("utf-8"), strip_excluded_fields=True
+    )
+    _, digest_mutated = compute_s3_cou_digest(
+        json.dumps(mutated, ensure_ascii=False).encode("utf-8"), strip_excluded_fields=True
+    )
+    assert digest_base == digest_mutated == v01["cou_digest_sha256"]

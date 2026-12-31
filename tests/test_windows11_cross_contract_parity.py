@@ -1,17 +1,19 @@
 """Suíte consumidora fail-closed de paridade cruzada entre os contratos Windows 11 + WSL2.
 
 Unifica duas camadas complementares de verificação fail-closed sobre todos os artefatos
-`*windows11*` em `docs/contracts/**` (4 Markdown, 9 JSON na raiz e 1 fixture JSON em
+`*windows11*` em `docs/contracts/**` (4 Markdown, 8 JSON na raiz e 1 fixture JSON em
 `docs/contracts/fixtures/`) em `rafael-arkhe/arkhe-os`:
 
 1. Validador cruzado global (`validate_windows11_cross_contract_parity`):
-   - inventário fechado dos 4 contratos Markdown, 9 artefatos JSON e 1 fixture JSON Windows 11,
-     incluindo varredura recursiva case-insensitive de `*windows11*` em `docs/contracts/**`;
+   - inventário fechado dos 4 contratos Markdown, 8 artefatos JSON e 1 fixture JSON Windows 11
+     (exigindo um único schema E1 canônico `windows11-e1-manifests-v0.1.schema.json` em
+     `docs/contracts/`), incluindo varredura recursiva case-insensitive de `*windows11*` em
+     `docs/contracts/**`;
    - pinagem idêntica do ambiente alvo (`ARKHE-WIN11-WSL2-E1-001`, `26H2`, `26300.10253`,
      `PRO_OR_ENTERPRISE`, `3.1.0`, `6.18.58.1`, `24.04.5 LTS`, `ArkheExec`, `arkhe-runner`,
      `network_profile=DISABLED` e as 6 diretivas de `/etc/wsl.conf`);
    - paridade integral das 9 travas epistêmicas literais, ausência de hashes SHA-256 fabricados
-     de 64 hexadecimais e ausência de alegações prematuras em todos os 14 artefatos;
+     de 64 hexadecimais e ausência de alegações prematuras em todos os 13 artefatos;
    - correspondência fechada de IDs entre contratos:
      - `CAT-B01..CAT-B09` ↔ `W11-BR-01..W11-BR-09` (bidirecional entre
        `windows11-blockers-status-v0.1.json`, `ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md` e
@@ -24,14 +26,13 @@ Unifica duas camadas complementares de verificação fail-closed sobre todos os 
        `windows11-host-guest-oracle-v0.3.schema.json`,
        `fixtures/windows11-host-guest-oracle-fixtures-v0.3.json`,
        `windows11-e1-manifests-v0.1.schema.json`,
-       `windows11-e1g-binary-manifest-v0.1.schema.json`,
        `windows11-environment-lock-v0.1.schema.json` e
        `windows11-surface-approval-v0.1.schema.json`.
 
 2. Validador do índice externo de correspondência (`validate_windows11_crosswalk_index`):
    - carrega `docs/contracts/windows11-crosswalk-index-v0.1.json` em schema fechado;
-   - valida paridade estrita contra todos os 13 artefatos fonte (`CAT-B01..CAT-B09`,
-     `W11-BR-01..W11-BR-09`, `WIN-B01..WIN-B12`, `HG-B01..HG-B10` e
+   - valida paridade estrita contra todos os 12 artefatos fonte (`CAT-B01..CAT-B09`,
+     `W11-BR-01..W11-BR-09`, `WIN-B01..WIN-B12`, `HG-B01..HG-B10`, o schema E1 canônico único e
      `host_guest_oracle_fixtures`), cobertura integral de todos os arquivos `*windows11*` em
      `docs/contracts/**`, reconciliação de `deferred_scope` (`RESOLVED_IN_PR560` / `PR2 (#560)`),
      travas canônicas e específicas por artefato, reconciliação dos dois oráculos de 16 campos
@@ -67,7 +68,6 @@ EXPECTED_JSON_CONTRACTS: tuple[str, ...] = (
     "windows11-blockers-status-v0.1.json",
     "windows11-crosswalk-index-v0.1.json",
     "windows11-e1-manifests-v0.1.schema.json",
-    "windows11-e1g-binary-manifest-v0.1.schema.json",
     "windows11-environment-lock-v0.1.schema.json",
     "windows11-host-guest-oracle-v0.3.schema.json",
     "windows11-integration-traceability-v0.2.json",
@@ -87,6 +87,7 @@ EXPECTED_ALL_WINDOWS11_FILES: tuple[str, ...] = tuple(
         )
     )
 )
+CANONICAL_E1_SCHEMA_FILENAME = "windows11-e1-manifests-v0.1.schema.json"
 
 EXPECTED_SCHEMA_VERSION = "aos.windows11.crosswalk-index.v0.1"
 EXPECTED_INDEX_ID = "ARKHE-WINDOWS11-CROSSWALK-INDEX-v0.1"
@@ -98,13 +99,12 @@ EXPECTED_SOURCE_ARTIFACTS: dict[str, str] = {
     "blockers_status_manifest": "docs/contracts/windows11-blockers-status-v0.1.json",
     "integration_traceability_matrix": "docs/contracts/windows11-integration-traceability-v0.2.json",
     "e1_operation_catalog": "docs/contracts/ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1.md",
+    "e1_manifests_schema": "docs/contracts/windows11-e1-manifests-v0.1.schema.json",
     "integration_contract": "docs/contracts/ARKHE-WINDOWS11-INTEGRATION-CONTRACT-v0.2.md",
     "host_guest_contract": "docs/contracts/ARKHE-WINDOWS11-HOST-GUEST-CONTRACT-v0.3.md",
     "host_guest_oracle_schema": "docs/contracts/windows11-host-guest-oracle-v0.3.schema.json",
     "host_guest_oracle_fixtures": "docs/contracts/fixtures/windows11-host-guest-oracle-fixtures-v0.3.json",
     "aos_bridge_mapping": "docs/contracts/windows11-aos-bridge-mapping-v0.1.json",
-    "e1_manifests_schema": "docs/contracts/windows11-e1-manifests-v0.1.schema.json",
-    "e1g_binary_manifest_schema": "docs/contracts/windows11-e1g-binary-manifest-v0.1.schema.json",
     "environment_lock_schema": "docs/contracts/windows11-environment-lock-v0.1.schema.json",
     "surface_approval_schema": "docs/contracts/windows11-surface-approval-v0.1.schema.json",
 }
@@ -136,7 +136,6 @@ REQUIRED_TOP_LEVEL_KEYS: frozenset[str] = frozenset(
         "target_environment_parity",
         "blocker_series_summary",
         "blocker_crosswalk",
-        "e1_manifest_schemas_segregation",
         "oracle_schemas_reconciliation",
         "verification_suites_index",
     }
@@ -347,6 +346,9 @@ def validate_windows11_cross_contract_parity(repo_root: Path) -> None:
 
     discovered_md = tuple(sorted(p.name for p in contracts_dir.glob("*WINDOWS11*")))
     discovered_json = tuple(sorted(p.name for p in contracts_dir.glob("windows11-*.json")))
+    discovered_e1_schemas = tuple(
+        sorted(p.name for p in contracts_dir.glob("windows11-e1*.schema.json"))
+    )
     discovered_all_windows11 = tuple(
         sorted(
             p.relative_to(contracts_dir).as_posix()
@@ -355,6 +357,11 @@ def validate_windows11_cross_contract_parity(repo_root: Path) -> None:
         )
     )
 
+    if discovered_e1_schemas != (CANONICAL_E1_SCHEMA_FILENAME,):
+        errors.append(
+            f"deve existir exatamente um schema E1 canônico em docs/contracts/: "
+            f"esperado {[CANONICAL_E1_SCHEMA_FILENAME]}, encontrado {list(discovered_e1_schemas)}"
+        )
     if discovered_md != EXPECTED_MD_CONTRACTS:
         errors.append(
             f"inventário de contratos Markdown divergente: esperado {list(EXPECTED_MD_CONTRACTS)}, "
@@ -446,12 +453,11 @@ def validate_windows11_cross_contract_parity(repo_root: Path) -> None:
             elif forbidden in raw_text:
                 errors.append(f"{name}: alegação prematura proibida detectada ({forbidden})")
 
-    # 3. Paridade de ambiente alvo e travas epistêmicas nos 10 artefatos JSON (9 raiz + 1 fixture)
+    # 3. Paridade de ambiente alvo e travas epistêmicas nos 9 artefatos JSON (8 raiz + 1 fixture)
     trace = json_docs["windows11-integration-traceability-v0.2.json"]
     blockers_status = json_docs["windows11-blockers-status-v0.1.json"]
     crosswalk_index = json_docs["windows11-crosswalk-index-v0.1.json"]
     e1_manifests_schema = json_docs["windows11-e1-manifests-v0.1.schema.json"]
-    e1g_manifest_schema = json_docs["windows11-e1g-binary-manifest-v0.1.schema.json"]
     env_lock_schema = json_docs["windows11-environment-lock-v0.1.schema.json"]
     oracle_schema = json_docs["windows11-host-guest-oracle-v0.3.schema.json"]
     oracle_fixtures = json_docs["fixtures/windows11-host-guest-oracle-fixtures-v0.3.json"]
@@ -546,12 +552,6 @@ def validate_windows11_cross_contract_parity(repo_root: Path) -> None:
             f"e1-manifests-schema.x-arkhe-contract.target_environment_id divergente: "
             f"{e1_manifests_meta.get('target_environment_id')!r}"
         )
-    e1g_manifest_meta = e1g_manifest_schema.get("x-arkhe-contract", {})
-    if e1g_manifest_meta.get("target_environment_id") != EXPECTED_ENVIRONMENT_ID:
-        errors.append(
-            f"e1g-binary-manifest-schema.x-arkhe-contract.target_environment_id divergente: "
-            f"{e1g_manifest_meta.get('target_environment_id')!r}"
-        )
     env_lock_meta = env_lock_schema.get("x-arkhe-contract", {})
     if env_lock_meta.get("target_environment_id") != EXPECTED_ENVIRONMENT_ID:
         errors.append(
@@ -613,10 +613,6 @@ def validate_windows11_cross_contract_parity(repo_root: Path) -> None:
         ("windows11-host-guest-oracle-v0.3.schema.json", oracle_meta.get("status_locks", {})),
         ("windows11-e1-manifests-v0.1.schema.json", e1_manifests_meta.get("status_locks", {})),
         (
-            "windows11-e1g-binary-manifest-v0.1.schema.json",
-            e1g_manifest_meta.get("status_locks", {}),
-        ),
-        (
             "fixtures/windows11-host-guest-oracle-fixtures-v0.3.json",
             oracle_fixtures.get("status_locks", {}),
         ),
@@ -660,11 +656,6 @@ def validate_windows11_cross_contract_parity(repo_root: Path) -> None:
         is not True
     ):
         errors.append("e1-manifests-schema: wsl2_not_adversarial_sandbox deve ser true")
-    if (
-        e1g_manifest_meta.get("epistemic_boundary", {}).get("wsl2_not_adversarial_sandbox")
-        is not True
-    ):
-        errors.append("e1g-binary-manifest-schema: wsl2_not_adversarial_sandbox deve ser true")
     if env_lock_meta.get("epistemic_boundary", {}).get("wsl2_not_adversarial_sandbox") is not True:
         errors.append("environment-lock-schema: wsl2_not_adversarial_sandbox deve ser true")
     if (
@@ -676,72 +667,6 @@ def validate_windows11_cross_contract_parity(repo_root: Path) -> None:
         errors.append("traceability: wsl2_is_adversarial_sandbox deve ser false")
     if bridge_mapping.get("epistemic_policy", {}).get("fail_closed_default") is not True:
         errors.append("aos-bridge-mapping: epistemic_policy.fail_closed_default deve ser true")
-
-    # 3f. Segregação física W11-BR-09 entre E1-G (13 campos) e E1-X (20 campos), sem duplicação
-    e1_manifests_raw = json_raws["windows11-e1-manifests-v0.1.schema.json"]
-    e1g_manifest_raw = json_raws["windows11-e1g-binary-manifest-v0.1.schema.json"]
-    if "E1GBinaryManifestEntry" in e1_manifests_raw or "E1GBinaryManifestEntry" in (
-        e1_manifests_schema.get("$defs") or {}
-    ):
-        errors.append(
-            "windows11-e1-manifests-v0.1.schema.json: definição E1GBinaryManifestEntry duplicada "
-            "proibida (W11-BR-09)"
-        )
-    if "oneOf" in e1_manifests_schema:
-        errors.append(
-            "windows11-e1-manifests-v0.1.schema.json: oneOf raiz proibido no schema exclusivo E1-X"
-        )
-    if e1_manifests_meta.get("surface") != "E1-X":
-        errors.append(
-            f"windows11-e1-manifests-v0.1.schema.json: surface deve ser 'E1-X', "
-            f"obtido {e1_manifests_meta.get('surface')!r}"
-        )
-    if len(e1_manifests_schema.get("required", [])) != 20:
-        errors.append(
-            "windows11-e1-manifests-v0.1.schema.json: objeto raiz E1-X deve exigir 20 campos"
-        )
-    if e1_manifests_schema.get("properties", {}).get("declared_sha256", {}).get("const") != (
-        "HASH_PENDING"
-    ):
-        errors.append(
-            "windows11-e1-manifests-v0.1.schema.json: declared_sha256.const deve ser 'HASH_PENDING'"
-        )
-    if e1g_manifest_meta.get("surface") != "E1-G":
-        errors.append(
-            f"windows11-e1g-binary-manifest-v0.1.schema.json: surface deve ser 'E1-G', "
-            f"obtido {e1g_manifest_meta.get('surface')!r}"
-        )
-    if len(e1g_manifest_schema.get("required", [])) != 13:
-        errors.append(
-            "windows11-e1g-binary-manifest-v0.1.schema.json: objeto raiz E1-G deve exigir 13 campos"
-        )
-    if e1g_manifest_schema.get("properties", {}).get("sha256_digest", {}).get("const") != (
-        "HASH_PENDING"
-    ):
-        errors.append(
-            "windows11-e1g-binary-manifest-v0.1.schema.json: sha256_digest.const deve ser "
-            "'HASH_PENDING' em modo pré-VM"
-        )
-    if "windows11-e1x-staging-manifest-v0.1.schema.json" in e1g_manifest_raw:
-        errors.append(
-            "windows11-e1g-binary-manifest-v0.1.schema.json: referência obsoleta a "
-            "windows11-e1x-staging-manifest-v0.1.schema.json proibida"
-        )
-
-    e1g_schema_files = [
-        name
-        for name, doc in json_docs.items()
-        if name.endswith(".schema.json")
-        and (
-            doc.get("x-arkhe-contract", {}).get("surface") == "E1-G"
-            or "E1GBinaryManifestEntry" in (doc.get("$defs") or {})
-        )
-    ]
-    if e1g_schema_files != ["windows11-e1g-binary-manifest-v0.1.schema.json"]:
-        errors.append(
-            "definição E1-G deve existir exclusivamente em "
-            f"windows11-e1g-binary-manifest-v0.1.schema.json, encontrado em {e1g_schema_files}"
-        )
 
     # 4. Paridade fechada de IDs: CAT-B01..CAT-B09 ↔ W11-BR-01..W11-BR-09
     deferred_artifact = blockers_status.get("deferred_scope", {}).get("artifact")
@@ -967,7 +892,17 @@ def validate_windows11_crosswalk_index(repo_root: Path = REPO_ROOT) -> dict[str,
         if epistemic.get("unknown_field_policy") != "REJECT_FAIL_CLOSED":
             errors.append("epistemic_policy.unknown_field_policy deve ser 'REJECT_FAIL_CLOSED'")
 
-    # 4. Artefatos fonte em disco
+    # 4. Artefatos fonte em disco e unicidade do schema E1 canônico
+    contracts_dir = repo_root / CONTRACTS_DIR_REL
+    discovered_e1_schemas = tuple(
+        sorted(p.name for p in contracts_dir.glob("windows11-e1*.schema.json"))
+    )
+    if discovered_e1_schemas != (CANONICAL_E1_SCHEMA_FILENAME,):
+        errors.append(
+            f"deve existir exatamente um schema E1 canônico em docs/contracts/: "
+            f"esperado {[CANONICAL_E1_SCHEMA_FILENAME]}, encontrado {list(discovered_e1_schemas)}"
+        )
+
     sources = index.get("source_artifacts")
     if sources != EXPECTED_SOURCE_ARTIFACTS:
         errors.append("source_artifacts diverge do conjunto canônico da trilha Windows 11")
@@ -979,13 +914,12 @@ def validate_windows11_crosswalk_index(repo_root: Path = REPO_ROOT) -> dict[str,
     _, blockers_status = _load_strict_json(repo_root / sources["blockers_status_manifest"])
     _, integration_trace = _load_strict_json(repo_root / sources["integration_traceability_matrix"])
     catalog_md = _load_non_empty_text(repo_root / sources["e1_operation_catalog"])
+    _, e1_manifests_schema = _load_strict_json(repo_root / sources["e1_manifests_schema"])
     _load_non_empty_text(repo_root / sources["integration_contract"])
     host_guest_md = _load_non_empty_text(repo_root / sources["host_guest_contract"])
     _, hg_oracle_schema = _load_strict_json(repo_root / sources["host_guest_oracle_schema"])
     _, hg_oracle_fixtures = _load_strict_json(repo_root / sources["host_guest_oracle_fixtures"])
     _, aos_bridge = _load_strict_json(repo_root / sources["aos_bridge_mapping"])
-    _, e1x_schema = _load_strict_json(repo_root / sources["e1_manifests_schema"])
-    _, e1g_schema = _load_strict_json(repo_root / sources["e1g_binary_manifest_schema"])
 
     # 5. Reconciliação de deferred_scope alinhada com windows11-blockers-status-v0.1.json
     deferred_rec = index.get("deferred_scope_reconciliation")
@@ -1034,6 +968,7 @@ def validate_windows11_crosswalk_index(repo_root: Path = REPO_ROOT) -> dict[str,
 
     trace_locks = integration_trace.get("status_locks", {})
     hg_locks = hg_oracle_schema.get("x-arkhe-contract", {}).get("status_locks", {})
+    e1_manifests_locks = e1_manifests_schema.get("x-arkhe-contract", {}).get("status_locks", {})
     hg_fixtures_locks = hg_oracle_fixtures.get("status_locks", {})
     for lock_key, lock_val in EXPECTED_CANONICAL_LOCKS.items():
         if trace_locks.get(lock_key) != lock_val:
@@ -1045,6 +980,11 @@ def validate_windows11_crosswalk_index(repo_root: Path = REPO_ROOT) -> dict[str,
             errors.append(
                 f"trava {lock_key} em windows11-host-guest-oracle-v0.3.schema.json diverge: "
                 f"esperado {lock_val!r}, obtido {hg_locks.get(lock_key)!r}"
+            )
+        if e1_manifests_locks.get(lock_key) != lock_val:
+            errors.append(
+                f"trava {lock_key} em windows11-e1-manifests-v0.1.schema.json diverge: "
+                f"esperado {lock_val!r}, obtido {e1_manifests_locks.get(lock_key)!r}"
             )
         if hg_fixtures_locks.get(lock_key) != lock_val:
             errors.append(
@@ -1095,6 +1035,11 @@ def validate_windows11_crosswalk_index(repo_root: Path = REPO_ROOT) -> dict[str,
         errors.append(
             "target_environment_id divergente em windows11-host-guest-oracle-v0.3.schema.json"
         )
+    if (
+        e1_manifests_schema.get("x-arkhe-contract", {}).get("target_environment_id")
+        != EXPECTED_ENVIRONMENT_ID
+    ):
+        errors.append("target_environment_id divergente em windows11-e1-manifests-v0.1.schema.json")
     if aos_bridge.get("target_environment_id") != EXPECTED_ENVIRONMENT_ID:
         errors.append("target_environment_id divergente em windows11-aos-bridge-mapping-v0.1.json")
     if hg_oracle_fixtures.get("target_environment_id") != EXPECTED_ENVIRONMENT_ID:
@@ -1274,52 +1219,6 @@ def validate_windows11_crosswalk_index(repo_root: Path = REPO_ROOT) -> dict[str,
         errors.append("blocker_series_summary.HG-B.count divergente")
     if blockers_status.get("metrics", {}).get("open_blocking_count") != 9:
         errors.append("win11-blockers-open-count deve permanecer 9")
-
-    # 9b. Registro de segregação física dos schemas E1-G e E1-X (W11-BR-09)
-    segregation = index.get("e1_manifest_schemas_segregation")
-    if not isinstance(segregation, dict):
-        errors.append("e1_manifest_schemas_segregation ausente ou inválida")
-    else:
-        if segregation.get("segregation_policy") != "PHYSICAL_PER_SURFACE_W11_BR_09":
-            errors.append(
-                "e1_manifest_schemas_segregation.segregation_policy deve ser "
-                "'PHYSICAL_PER_SURFACE_W11_BR_09'"
-            )
-        if segregation.get("approval_segregation_ref") != "W11-BR-09":
-            errors.append(
-                "e1_manifest_schemas_segregation.approval_segregation_ref deve ser 'W11-BR-09'"
-            )
-        if segregation.get("no_duplicate_e1g_definition") is not True:
-            errors.append(
-                "e1_manifest_schemas_segregation.no_duplicate_e1g_definition deve ser true"
-            )
-        e1g_reg = segregation.get("e1g_binary_manifest", {})
-        e1x_reg = segregation.get("e1x_staging_manifest", {})
-        if (
-            e1g_reg.get("surface") != "E1-G"
-            or e1g_reg.get("blocker_ref") != "W11-BR-03"
-            or e1g_reg.get("schema_artifact") != sources["e1g_binary_manifest_schema"]
-            or e1g_reg.get("field_count") != len(e1g_schema.get("required", []))
-            or e1g_reg.get("pre_vm_sha256_lock")
-            != e1g_schema.get("properties", {}).get("sha256_digest", {}).get("const")
-        ):
-            errors.append(
-                "e1_manifest_schemas_segregation.e1g_binary_manifest diverge de "
-                "windows11-e1g-binary-manifest-v0.1.schema.json"
-            )
-        if (
-            e1x_reg.get("surface") != "E1-X"
-            or e1x_reg.get("blocker_ref") != "W11-BR-07"
-            or e1x_reg.get("schema_artifact") != sources["e1_manifests_schema"]
-            or e1x_reg.get("field_count") != len(e1x_schema.get("required", []))
-            or e1x_reg.get("pre_vm_sha256_lock")
-            != e1x_schema.get("properties", {}).get("declared_sha256", {}).get("const")
-            or "E1GBinaryManifestEntry" in (e1x_schema.get("$defs") or {})
-        ):
-            errors.append(
-                "e1_manifest_schemas_segregation.e1x_staging_manifest diverge de "
-                "windows11-e1-manifests-v0.1.schema.json"
-            )
 
     # 10. Reconciliação dos dois oráculos distintos de 16 campos
     oracles = index.get("oracle_schemas_reconciliation", {})
@@ -1516,7 +1415,7 @@ def validate_crosswalk_covers_all_windows11_artifacts_on_disk(
 
 
 def _clone_all_windows11_contracts_to_tmp(tmp_path: Path) -> Path:
-    """Copia todos os 12 artefatos Windows 11 para tmp_path para testes negativos isolados."""
+    """Copia todos os 13 artefatos Windows 11 para tmp_path para testes negativos isolados."""
     target_dir = tmp_path / CONTRACTS_DIR_REL
     target_dir.mkdir(parents=True, exist_ok=True)
     for name in (*EXPECTED_MD_CONTRACTS, *EXPECTED_JSON_CONTRACTS, *EXPECTED_WINDOWS11_FIXTURES):
@@ -1528,7 +1427,7 @@ def _clone_all_windows11_contracts_to_tmp(tmp_path: Path) -> Path:
 
 
 def _clone_trail_to_tmp(tmp_path: Path) -> Path:
-    """Clona o índice de correspondência e os 11 artefatos fonte para tmp_path."""
+    """Clona o índice de correspondência e os 10 artefatos fonte para tmp_path."""
     rel_paths = [CROSSWALK_REL_PATH, *(Path(p) for p in EXPECTED_SOURCE_ARTIFACTS.values())]
     for rel_path in rel_paths:
         dst = tmp_path / rel_path
@@ -1557,7 +1456,7 @@ def test_windows11_crosswalk_index_and_cross_contract_parity() -> None:
     index = validate_windows11_crosswalk_index(REPO_ROOT)
     assert index["index_id"] == EXPECTED_INDEX_ID
     assert index["deferred_scope_reconciliation"]["preserved_value"] == "RESOLVED_IN_PR560"
-    assert len(index["source_artifacts"]) == 13
+    assert len(index["source_artifacts"]) == 12
     assert (
         index["source_artifacts"]["host_guest_oracle_fixtures"]
         == "docs/contracts/fixtures/windows11-host-guest-oracle-fixtures-v0.3.json"
@@ -1811,6 +1710,44 @@ def test_fails_closed_when_source_artifact_missing(tmp_path: Path) -> None:
         validate_windows11_crosswalk_index(tmp_path)
 
 
+def test_fails_closed_when_duplicate_e1_schema_reappears(tmp_path: Path) -> None:
+    """Reaparecimento do schema duplicado windows11-e1g-binary-manifest deve falhar fechado."""
+    target_dir = _clone_all_windows11_contracts_to_tmp(tmp_path)
+    duplicate_path = target_dir / "windows11-e1g-binary-manifest-v0.1.schema.json"
+    duplicate_path.write_text(
+        '{"$schema": "https://json-schema.org/draft/2020-12/schema"}\n', encoding="utf-8"
+    )
+
+    with pytest.raises(ValueError, match="exatamente um schema E1 canônico"):
+        validate_windows11_cross_contract_parity(tmp_path)
+
+    with pytest.raises(ValueError, match="exatamente um schema E1 canônico"):
+        validate_windows11_crosswalk_index(tmp_path)
+
+
+def test_fails_closed_when_canonical_e1_schema_deleted(tmp_path: Path) -> None:
+    """Deleção do schema E1 canônico deve falhar fechado em ambas as camadas."""
+    target_dir = _clone_all_windows11_contracts_to_tmp(tmp_path)
+    (target_dir / CANONICAL_E1_SCHEMA_FILENAME).unlink()
+
+    with pytest.raises(ValueError, match="exatamente um schema E1 canônico"):
+        validate_windows11_cross_contract_parity(tmp_path)
+
+    with pytest.raises(ValueError, match="exatamente um schema E1 canônico"):
+        validate_windows11_crosswalk_index(tmp_path)
+
+
+def test_fails_closed_when_e1_schema_unregistered_from_crosswalk(tmp_path: Path) -> None:
+    """Remover o registro do schema E1 canônico em source_artifacts do crosswalk deve falhar."""
+    target = _clone_trail_to_tmp(tmp_path)
+    _, data = _load_strict_json(target)
+    del data["source_artifacts"]["e1_manifests_schema"]
+    _write_json(target, data)
+
+    with pytest.raises(ValueError, match="source_artifacts diverge"):
+        validate_windows11_crosswalk_index(tmp_path)
+
+
 def test_fails_closed_when_unregistered_windows11_file_added_under_contracts(
     tmp_path: Path,
 ) -> None:
@@ -1893,43 +1830,4 @@ def test_fails_closed_when_win_vt_canonical_crosswalk_drifts(tmp_path: Path) -> 
     _write_json(target, data)
 
     with pytest.raises(ValueError, match="canonical_loop_test_id_crosswalk"):
-        validate_windows11_crosswalk_index(tmp_path)
-
-
-def test_fails_closed_when_duplicate_e1g_definition_reintroduced_in_e1x_schema(
-    tmp_path: Path,
-) -> None:
-    """Reintroduzir E1GBinaryManifestEntry no schema E1-X deve falhar fechado na paridade cruzada."""
-    target_dir = _clone_all_windows11_contracts_to_tmp(tmp_path)
-    e1x_path = target_dir / "windows11-e1-manifests-v0.1.schema.json"
-    data = json.loads(e1x_path.read_text(encoding="utf-8"))
-    data["$defs"] = {"E1GBinaryManifestEntry": {"type": "object"}}
-    _write_json(e1x_path, data)
-
-    with pytest.raises(ValueError, match="E1GBinaryManifestEntry duplicada"):
-        validate_windows11_cross_contract_parity(tmp_path)
-
-
-def test_fails_closed_when_e1g_schema_references_obsolete_e1x_filename(tmp_path: Path) -> None:
-    """Reintroduzir referência obsoleta a windows11-e1x-staging-manifest-v0.1.schema.json deve falhar."""
-    target_dir = _clone_all_windows11_contracts_to_tmp(tmp_path)
-    e1g_path = target_dir / "windows11-e1g-binary-manifest-v0.1.schema.json"
-    data = json.loads(e1g_path.read_text(encoding="utf-8"))
-    data["x-arkhe-contract"]["delivery_plan"]["e1x_surface"] = [
-        "docs/contracts/windows11-e1x-staging-manifest-v0.1.schema.json"
-    ]
-    _write_json(e1g_path, data)
-
-    with pytest.raises(ValueError, match="windows11-e1x-staging-manifest-v0.1.schema.json"):
-        validate_windows11_cross_contract_parity(tmp_path)
-
-
-def test_fails_closed_when_e1_manifest_segregation_in_crosswalk_drifts(tmp_path: Path) -> None:
-    """Alterar o registro de segregação E1-G/E1-X no crosswalk deve falhar fechado."""
-    target = _clone_trail_to_tmp(tmp_path)
-    _, data = _load_strict_json(target)
-    data["e1_manifest_schemas_segregation"]["e1x_staging_manifest"]["field_count"] = 13
-    _write_json(target, data)
-
-    with pytest.raises(ValueError, match="e1_manifest_schemas_segregation.e1x_staging_manifest"):
         validate_windows11_crosswalk_index(tmp_path)

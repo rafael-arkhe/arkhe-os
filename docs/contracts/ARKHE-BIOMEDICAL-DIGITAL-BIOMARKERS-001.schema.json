@@ -2,11 +2,16 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://arkhe.computer/schemas/biomedical/v1/ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001.schema.json",
   "title": "ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001 — Contrato Normativo de Biomarcadores Digitais (DB-I01..I12, DHT_ACQUISITION_RECORD, BRIDGING_TEST_RECORD e BIAS_AUDIT_RECORD)",
-  "description": "Contrato normativo fechado em JSON Schema Draft 2020-12 para ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1 em rafael-arkhe/arkhe-os. Impõe separação estrita dos 4 objetos (Sensor observation -> Digital measure -> Candidate digital biomarker -> Qualified biomarker for a COU), 12 invariantes fail-closed (DB-I01..I12), codificação sem ponto flutuante compatível com AOS-JSON-C14N-1, DHT_ACQUISITION_RECORD com 12 grupos obrigatórios de metadados, BRIDGING_TEST_RECORD com 9 classes de mudança e 5 fases (rebaixamento automático para teto B2 em NOT_EQUIVALENT ou deriva acima do limite), BIAS_AUDIT_RECORD obrigatório em B3+ (INSUFFICIENT_DATA sem omissão e mitigation_actions[] não vazio quando disparity_flag=true) e preservação das travas V3_SCOPE=DIGITAL_BIOMARKERS_ONLY, REAL_PARTICIPANT_DATA=NOT_ACQUIRED e INDEPENDENT_SCIENTIFIC_REVIEW=PENDING_SUBMISSION.",
+  "description": "Contrato normativo fechado em JSON Schema Draft 2020-12 para ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1 em rafael-arkhe/arkhe-os, alinhado a F06 e F03 de ARKHE-BIOMEDICAL-SCHEMA-SEMANTIC-RESOLUTIONS-v0.1. Impõe separação estrita dos 4 objetos (Sensor observation -> Digital measure -> Candidate digital biomarker -> Qualified biomarker for a COU), escala de maturidade B0–B6, timestamps UTC com 9 dígitos fracionários (YYYY-MM-DDTHH:mm:ss.fffffffffZ + validação calendárica EX-I03), 12 invariantes fail-closed (DB-I01..I12), codificação sem ponto flutuante compatível com AOS-JSON-C14N-1, DHT_ACQUISITION_RECORD com 12 grupos obrigatórios de metadados, BRIDGING_TEST_RECORD estruturado em 13 grupos conceituais (9 classes de mudança e 5 fases, bloqueando herança ao COU de destino sem apagar nem rebaixar o COU de origem em NOT_EQUIVALENT ou INSUFFICIENT_EVIDENCE), BIAS_AUDIT_RECORD estruturado em 12 grupos com vocabulário de 5 estados de disparidade (obrigatório em B3–B6) e preservação das travas V3_SCOPE=DIGITAL_BIOMARKERS_ONLY, REAL_PARTICIPANT_DATA=NOT_ACQUIRED e INDEPENDENT_SCIENTIFIC_REVIEW=PENDING_SUBMISSION.",
   "x-arkhe-contract": {
     "contract_id": "ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001",
     "architecture_ref": "ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1",
-    "version": "0.1.0-draft",
+    "semantic_resolutions_ref": "ARKHE-BIOMEDICAL-SCHEMA-SEMANTIC-RESOLUTIONS-v0.1",
+    "resolutions_aligned": [
+      "F03",
+      "F06"
+    ],
+    "version": "0.2.0-draft",
     "epistemic_status": "SPECIFIED_DRAFT",
     "c14n_profile": "AOS-JSON-C14N-1",
     "no_floats_policy": "NON_NEGATIVE_SAFE_INTEGER_ONLY",
@@ -30,11 +35,11 @@
       "DB-I03": "Separação métrica estrita wear_time_ratio != received_data_ratio, ambos codificados sem floats em conformidade com AOS-JSON-C14N-1.",
       "DB-I04": "Qualquer registro com quality_flag=FAIL é excluído fail-closed da análise primária (primary_analysis_eligible=false, excluded_from_primary_analysis=true).",
       "DB-I05": "Proibição absoluta de ponto flutuante (number/float) em DHT_ACQUISITION_RECORD, BRIDGING_TEST_RECORD e BIAS_AUDIT_RECORD; apenas inteiros seguros não-negativos (AOS-JSON-C14N-1).",
-      "DB-I06": "BRIDGING_TEST_RECORD cobre exatamente 9 classes de mudança e 5 fases obrigatórias de comparabilidade antes de preservar ou promover maturidade.",
-      "DB-I07": "Conclusão NOT_EQUIVALENT (ou INDETERMINATE) ou deriva acima do limite permitido em BRIDGING_TEST_RECORD rebaixa automaticamente o teto de maturidade para B2.",
-      "DB-I08": "BIAS_AUDIT_RECORD é obrigatório para qualquer candidatura ou operação em maturidade B3+ (B3 ou B4).",
-      "DB-I09": "Subgrupos com sample_size abaixo de minimum_subgroup_size recebem obrigatoriamente INSUFFICIENT_DATA e nunca podem ser omitidos (omitted_subgroups_count=0).",
-      "DB-I10": "disparity_flag=true em BIAS_AUDIT_RECORD exige mitigation_actions[] não vazio (minItems=1) e bloqueia promoção automática até mitigação verificada.",
+      "DB-I06": "BRIDGING_TEST_RECORD é estruturado em 13 grupos conceituais fechados (F06), cobrindo exatamente 9 classes de mudança e 5 fases obrigatórias de comparabilidade antes de autorizar herança para o COU de destino.",
+      "DB-I07": "Conclusão NOT_EQUIVALENT ou INSUFFICIENT_EVIDENCE (ou deriva acima do limite permitido) em BRIDGING_TEST_RECORD bloqueia fail-closed a herança ao COU de destino (destination_inheritance_blocked=true) e mantém imutável o status/digest do COU de origem (source_cou_status_preserved=true, source_cou_downgraded=false).",
+      "DB-I08": "BIAS_AUDIT_RECORD estruturado em 12 grupos conceituais (F06) é obrigatório para qualquer candidatura ou operação em maturidade B3+ (B3, B4, B5 ou B6).",
+      "DB-I09": "Subgrupos com sample_size abaixo de minimum_subgroup_size recebem obrigatoriamente INSUFFICIENT_EVIDENCE e nunca podem ser omitidos (omitted_subgroups_count=0), distinguindo explicitamente NO_DISPARITY_DETECTED_WITHIN_POWER de INSUFFICIENT_EVIDENCE e NOT_ASSESSED.",
+      "DB-I10": "Estados DISPARITY_FOUND e UNMITIGATED_DISPARITY (disparity_flag=true) em BIAS_AUDIT_RECORD bloqueiam promoção automática (promotion_blocked_until_mitigated=true) e DISPARITY_FOUND exige mitigation_actions[] não vazio (minItems=1).",
       "DB-I11": "Preservação obrigatória das travas V3_SCOPE=DIGITAL_BIOMARKERS_ONLY, REAL_PARTICIPANT_DATA=NOT_ACQUIRED e INDEPENDENT_SCIENTIFIC_REVIEW=PENDING_SUBMISSION.",
       "DB-I12": "INDEPENDENT_SCIENTIFIC_REVIEW proíbe estritamente revisores de IA e autores do sistema/protocolo, exigindo adjudicação humana independente sobre os Pacotes A e B."
     },
@@ -49,10 +54,21 @@
       "B1",
       "B2",
       "B3",
-      "B4"
+      "B4",
+      "B5",
+      "B6"
     ],
+    "bridging_groups_count": 13,
     "bridging_change_classes_count": 9,
     "bridging_phases_count": 5,
+    "bias_audit_groups_count": 12,
+    "bias_disparity_states": [
+      "DISPARITY_FOUND",
+      "NO_DISPARITY_DETECTED_WITHIN_POWER",
+      "INSUFFICIENT_EVIDENCE",
+      "NOT_ASSESSED",
+      "UNMITIGATED_DISPARITY"
+    ],
     "dht_metadata_groups_count": 12,
     "epistemic_locks": {
       "V3_SCOPE": "DIGITAL_BIOMARKERS_ONLY",
@@ -63,7 +79,9 @@
       "FREEZE": "NOT_AUTHORIZED"
     },
     "format_policy": {
-      "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+      "date_time_policy": "STRICT_RFC3339_UTC_9_FRACTIONAL_DIGITS_AND_REAL_CALENDAR_EX_I03",
+      "utc_precision": "UTC_9_FRACTIONAL_DIGITS_NANOSECONDS",
+      "calendar_validation_rule": "EX-I03",
       "draft_2020_12_annotation_trap_mitigated": true
     },
     "immutable_contract_refs": {
@@ -123,11 +141,11 @@
     },
     "maturity_level": {
       "$ref": "#/$defs/MaturityLevel",
-      "description": "Nível de maturidade declarado (B0..B4)."
+      "description": "Nível de maturidade declarado (B0..B6)."
     },
     "bias_audit_record_ref": {
       "$ref": "#/$defs/Identifier",
-      "description": "Referência obrigatória a um BIAS_AUDIT_RECORD quando maturity_level for B3 ou B4 (DB-I08)."
+      "description": "Referência obrigatória a um BIAS_AUDIT_RECORD quando maturity_level for B3, B4, B5 ou B6 (DB-I08)."
     },
     "epistemic_locks": {
       "$ref": "#/$defs/EpistemicLocks",
@@ -210,7 +228,9 @@
           "maturity_level": {
             "enum": [
               "B3",
-              "B4"
+              "B4",
+              "B5",
+              "B6"
             ]
           }
         },
@@ -289,7 +309,8 @@
     "UtcTimestamp": {
       "type": "string",
       "format": "date-time",
-      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$"
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\\.[0-9]{9}Z$",
+      "description": "Instante UTC obrigatório com exatamente 9 dígitos fracionários (YYYY-MM-DDTHH:mm:ss.fffffffffZ, F03), sujeito à validação calendárica gregoriana real (EX-I03)."
     },
     "PrefixedDigest": {
       "type": "string",
@@ -312,9 +333,11 @@
         "B1",
         "B2",
         "B3",
-        "B4"
+        "B4",
+        "B5",
+        "B6"
       ],
-      "description": "Escala fechada de maturidade de biomarcadores digitais (B0..B4)."
+      "description": "Escala interna fechada de maturidade de biomarcadores digitais (B0–B6, alinhada a F06)."
     },
     "EpistemicLocks": {
       "type": "object",
@@ -952,72 +975,427 @@
         }
       }
     },
+    "BridgingGroups13": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Os 13 grupos conceituais fechados de BRIDGING_TEST_RECORD alinhados a F06.",
+      "required": [
+        "record_identity",
+        "source_cou_ref",
+        "destination_cou_ref",
+        "profile_transition",
+        "change_details",
+        "preregistered_protocol",
+        "bridging_scope",
+        "comparator_and_reference",
+        "results_and_uncertainty",
+        "denominators_and_coverage",
+        "protocol_deviations",
+        "bridging_conclusion",
+        "reviewer_decision"
+      ],
+      "properties": {
+        "record_identity": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "bridging_test_id",
+            "c14n_profile",
+            "recorded_at_utc"
+          ],
+          "properties": {
+            "bridging_test_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "c14n_profile": {
+              "type": "string",
+              "const": "AOS-JSON-C14N-1"
+            },
+            "recorded_at_utc": {
+              "$ref": "#/$defs/UtcTimestamp"
+            }
+          }
+        },
+        "source_cou_ref": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Referência imutável ao COU de origem; nunca é apagado nem rebaixado por falha ou insuficiência de evidência no teste de ponte (F06/DB-I07).",
+          "required": [
+            "cou_id",
+            "cou_version",
+            "cou_digest",
+            "source_maturity_level",
+            "source_cou_status_preserved",
+            "source_cou_digest_immutable"
+          ],
+          "properties": {
+            "cou_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "cou_version": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "cou_digest": {
+              "$ref": "#/$defs/PrefixedDigest"
+            },
+            "source_maturity_level": {
+              "$ref": "#/$defs/MaturityLevel"
+            },
+            "source_cou_status_preserved": {
+              "type": "boolean",
+              "const": true
+            },
+            "source_cou_digest_immutable": {
+              "type": "boolean",
+              "const": true
+            }
+          }
+        },
+        "destination_cou_ref": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Referência ao COU de destino sujeito à decisão de herança de evidência (F06).",
+          "required": [
+            "cou_id",
+            "cou_version",
+            "cou_digest",
+            "target_maturity_level",
+            "evidence_inheritance_status"
+          ],
+          "properties": {
+            "cou_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "cou_version": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "cou_digest": {
+              "$ref": "#/$defs/PrefixedDigest"
+            },
+            "target_maturity_level": {
+              "$ref": "#/$defs/MaturityLevel"
+            },
+            "evidence_inheritance_status": {
+              "type": "string",
+              "enum": [
+                "INHERITANCE_ALLOWED_FOR_DECLARED_SCOPE",
+                "INHERITANCE_BLOCKED",
+                "REASSESSMENT_REQUIRED"
+              ]
+            }
+          }
+        },
+        "profile_transition": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "from_profile_ref",
+            "to_profile_ref",
+            "baseline_acquisition_ref",
+            "candidate_acquisition_ref"
+          ],
+          "properties": {
+            "from_profile_ref": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "to_profile_ref": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "baseline_acquisition_ref": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "candidate_acquisition_ref": {
+              "$ref": "#/$defs/Identifier"
+            }
+          }
+        },
+        "change_details": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "change_class",
+            "change_summary",
+            "phases"
+          ],
+          "properties": {
+            "change_class": {
+              "$ref": "#/$defs/BridgingChangeClass"
+            },
+            "change_summary": {
+              "$ref": "#/$defs/NonEmptyString"
+            },
+            "phases": {
+              "$ref": "#/$defs/BridgingPhases5"
+            }
+          }
+        },
+        "preregistered_protocol": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "protocol_id",
+            "protocol_version",
+            "protocol_digest",
+            "preregistered_at_utc"
+          ],
+          "properties": {
+            "protocol_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "protocol_version": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "protocol_digest": {
+              "$ref": "#/$defs/PrefixedDigest"
+            },
+            "preregistered_at_utc": {
+              "$ref": "#/$defs/UtcTimestamp"
+            }
+          }
+        },
+        "bridging_scope": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "declared_scope_summary",
+            "in_scope_endpoints",
+            "out_of_scope_claims"
+          ],
+          "properties": {
+            "declared_scope_summary": {
+              "$ref": "#/$defs/NonEmptyString"
+            },
+            "in_scope_endpoints": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/Identifier"
+              }
+            },
+            "out_of_scope_claims": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/NonEmptyString"
+              }
+            }
+          }
+        },
+        "comparator_and_reference": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "comparator_id",
+            "reference_standard_ref",
+            "reference_digest"
+          ],
+          "properties": {
+            "comparator_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "reference_standard_ref": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "reference_digest": {
+              "$ref": "#/$defs/PrefixedDigest"
+            }
+          }
+        },
+        "results_and_uncertainty": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "observed_drift_ppm",
+            "max_allowed_drift_ppm",
+            "drift_exceeds_threshold",
+            "uncertainty_ci_lower_ppm",
+            "uncertainty_ci_upper_ppm",
+            "confidence_level_ppm"
+          ],
+          "properties": {
+            "observed_drift_ppm": {
+              "$ref": "#/$defs/SafeNonNegativeInt"
+            },
+            "max_allowed_drift_ppm": {
+              "$ref": "#/$defs/SafeNonNegativeInt"
+            },
+            "drift_exceeds_threshold": {
+              "type": "boolean"
+            },
+            "uncertainty_ci_lower_ppm": {
+              "$ref": "#/$defs/SafeNonNegativeInt"
+            },
+            "uncertainty_ci_upper_ppm": {
+              "$ref": "#/$defs/SafeNonNegativeInt"
+            },
+            "confidence_level_ppm": {
+              "$ref": "#/$defs/PartsPerMillionInt"
+            }
+          }
+        },
+        "denominators_and_coverage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "total_evaluated_units",
+            "paired_observations_count",
+            "coverage_ratio_ppm",
+            "excluded_units_count"
+          ],
+          "properties": {
+            "total_evaluated_units": {
+              "$ref": "#/$defs/PositiveSafeInt"
+            },
+            "paired_observations_count": {
+              "$ref": "#/$defs/SafeNonNegativeInt"
+            },
+            "coverage_ratio_ppm": {
+              "$ref": "#/$defs/PartsPerMillionInt"
+            },
+            "excluded_units_count": {
+              "$ref": "#/$defs/SafeNonNegativeInt"
+            }
+          }
+        },
+        "protocol_deviations": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "deviations_present",
+            "deviation_records"
+          ],
+          "properties": {
+            "deviations_present": {
+              "type": "boolean"
+            },
+            "deviation_records": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/NonEmptyString"
+              }
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "deviations_present": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "deviations_present"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "deviation_records": {
+                    "minItems": 1
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "bridging_conclusion": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "equivalence_verdict",
+            "protocol_outcome",
+            "destination_inheritance_blocked",
+            "source_cou_downgraded"
+          ],
+          "properties": {
+            "equivalence_verdict": {
+              "type": "string",
+              "enum": [
+                "EQUIVALENT",
+                "EQUIVALENT_WITH_CALIBRATION_OFFSET",
+                "NOT_EQUIVALENT",
+                "INSUFFICIENT_EVIDENCE"
+              ]
+            },
+            "protocol_outcome": {
+              "type": "string",
+              "enum": [
+                "PASS",
+                "FAIL",
+                "INCONCLUSIVE",
+                "INSUFFICIENT_EVIDENCE",
+                "NOT_RUN"
+              ]
+            },
+            "destination_inheritance_blocked": {
+              "type": "boolean"
+            },
+            "source_cou_downgraded": {
+              "type": "boolean",
+              "const": false,
+              "description": "Imutabilidade do COU de origem: um teste de ponte jamais rebaixa ou apaga o COU de origem (F06/DB-I07)."
+            }
+          }
+        },
+        "reviewer_decision": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "reviewer_id",
+            "independent_human_reviewer",
+            "ai_reviewer_prohibited",
+            "author_self_review_prohibited",
+            "decision",
+            "decided_at_utc"
+          ],
+          "properties": {
+            "reviewer_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "independent_human_reviewer": {
+              "type": "boolean",
+              "const": true
+            },
+            "ai_reviewer_prohibited": {
+              "type": "boolean",
+              "const": true
+            },
+            "author_self_review_prohibited": {
+              "type": "boolean",
+              "const": true
+            },
+            "decision": {
+              "type": "string",
+              "enum": [
+                "TRANSFER_ACCEPTED_FOR_DECLARED_SCOPE",
+                "TRANSFER_BLOCKED",
+                "REASSESSMENT_REQUIRED",
+                "PENDING_INDEPENDENT_REVIEW"
+              ]
+            },
+            "decided_at_utc": {
+              "$ref": "#/$defs/UtcTimestamp"
+            }
+          }
+        }
+      }
+    },
     "BRIDGING_TEST_RECORD": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Registro fechado de teste de ponte/comparabilidade com 9 classes de mudança, 5 fases, deriva sem float e rebaixamento automático do teto de maturidade para B2 quando conclusion=NOT_EQUIVALENT (ou INDETERMINATE) ou drift_exceeds_threshold=true (DB-I06/DB-I07).",
+      "description": "Registro fechado de teste de ponte/comparabilidade estruturado em 13 grupos conceituais (F06), com 9 classes de mudança e 5 fases (DB-I06), codificação sem float (AOS-JSON-C14N-1) e bloqueio fail-closed de herança ao COU de destino sem apagar ou rebaixar o COU de origem em NOT_EQUIVALENT, INSUFFICIENT_EVIDENCE ou deriva acima do limite (DB-I07).",
       "required": [
         "record_type",
-        "bridging_test_id",
-        "baseline_acquisition_ref",
-        "candidate_acquisition_ref",
-        "change_class",
-        "change_summary",
-        "phases",
-        "observed_drift_ppm",
-        "max_allowed_drift_ppm",
-        "drift_exceeds_threshold",
-        "conclusion",
-        "maturity_ceiling",
-        "c14n_profile"
+        "bridging_groups"
       ],
       "properties": {
         "record_type": {
           "type": "string",
           "const": "BRIDGING_TEST_RECORD"
         },
-        "bridging_test_id": {
-          "$ref": "#/$defs/Identifier"
-        },
-        "baseline_acquisition_ref": {
-          "$ref": "#/$defs/Identifier"
-        },
-        "candidate_acquisition_ref": {
-          "$ref": "#/$defs/Identifier"
-        },
-        "change_class": {
-          "$ref": "#/$defs/BridgingChangeClass"
-        },
-        "change_summary": {
-          "$ref": "#/$defs/NonEmptyString"
-        },
-        "phases": {
-          "$ref": "#/$defs/BridgingPhases5"
-        },
-        "observed_drift_ppm": {
-          "$ref": "#/$defs/SafeNonNegativeInt"
-        },
-        "max_allowed_drift_ppm": {
-          "$ref": "#/$defs/SafeNonNegativeInt"
-        },
-        "drift_exceeds_threshold": {
-          "type": "boolean"
-        },
-        "conclusion": {
-          "type": "string",
-          "enum": [
-            "EQUIVALENT",
-            "EQUIVALENT_WITH_CALIBRATION_OFFSET",
-            "NOT_EQUIVALENT",
-            "INDETERMINATE"
-          ]
-        },
-        "maturity_ceiling": {
-          "$ref": "#/$defs/MaturityLevel"
-        },
-        "c14n_profile": {
-          "type": "string",
-          "const": "AOS-JSON-C14N-1"
+        "bridging_groups": {
+          "$ref": "#/$defs/BridgingGroups13"
         }
       },
       "allOf": [
@@ -1026,41 +1404,159 @@
             "anyOf": [
               {
                 "properties": {
-                  "conclusion": {
-                    "enum": [
-                      "NOT_EQUIVALENT",
-                      "INDETERMINATE"
+                  "bridging_groups": {
+                    "properties": {
+                      "bridging_conclusion": {
+                        "properties": {
+                          "equivalence_verdict": {
+                            "enum": [
+                              "NOT_EQUIVALENT",
+                              "INSUFFICIENT_EVIDENCE"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "equivalence_verdict"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "bridging_conclusion"
                     ]
                   }
                 },
                 "required": [
-                  "conclusion"
+                  "bridging_groups"
                 ]
               },
               {
                 "properties": {
-                  "drift_exceeds_threshold": {
-                    "const": true
+                  "bridging_groups": {
+                    "properties": {
+                      "bridging_conclusion": {
+                        "properties": {
+                          "protocol_outcome": {
+                            "enum": [
+                              "FAIL",
+                              "INCONCLUSIVE",
+                              "INSUFFICIENT_EVIDENCE",
+                              "NOT_RUN"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "protocol_outcome"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "bridging_conclusion"
+                    ]
                   }
                 },
                 "required": [
-                  "drift_exceeds_threshold"
+                  "bridging_groups"
+                ]
+              },
+              {
+                "properties": {
+                  "bridging_groups": {
+                    "properties": {
+                      "results_and_uncertainty": {
+                        "properties": {
+                          "drift_exceeds_threshold": {
+                            "const": true
+                          }
+                        },
+                        "required": [
+                          "drift_exceeds_threshold"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "results_and_uncertainty"
+                    ]
+                  }
+                },
+                "required": [
+                  "bridging_groups"
                 ]
               }
             ]
           },
           "then": {
             "properties": {
-              "maturity_ceiling": {
-                "enum": [
-                  "B0",
-                  "B1",
-                  "B2"
-                ]
+              "bridging_groups": {
+                "properties": {
+                  "bridging_conclusion": {
+                    "properties": {
+                      "destination_inheritance_blocked": {
+                        "const": true
+                      },
+                      "source_cou_downgraded": {
+                        "const": false
+                      }
+                    }
+                  },
+                  "destination_cou_ref": {
+                    "properties": {
+                      "evidence_inheritance_status": {
+                        "enum": [
+                          "INHERITANCE_BLOCKED",
+                          "REASSESSMENT_REQUIRED"
+                        ]
+                      }
+                    }
+                  },
+                  "reviewer_decision": {
+                    "properties": {
+                      "decision": {
+                        "enum": [
+                          "TRANSFER_BLOCKED",
+                          "REASSESSMENT_REQUIRED",
+                          "PENDING_INDEPENDENT_REVIEW"
+                        ]
+                      }
+                    }
+                  }
+                }
               }
             }
           }
         }
+      ]
+    },
+    "CoverageStatus": {
+      "type": "string",
+      "enum": [
+        "ADEQUATE",
+        "INSUFFICIENT_EVIDENCE",
+        "NOT_ASSESSED"
+      ],
+      "description": "Estado fechado de cobertura amostral na auditoria de viés (F06)."
+    },
+    "BiasDisparityState": {
+      "type": "string",
+      "enum": [
+        "DISPARITY_FOUND",
+        "NO_DISPARITY_DETECTED_WITHIN_POWER",
+        "INSUFFICIENT_EVIDENCE",
+        "NOT_ASSESSED",
+        "UNMITIGATED_DISPARITY"
+      ],
+      "description": "Vocabulário fechado de 5 estados de disparidade (F06): distingue explicitamente NO_DISPARITY_DETECTED_WITHIN_POWER de INSUFFICIENT_EVIDENCE e NOT_ASSESSED (ausência de significância != ausência de diferença) e sinaliza UNMITIGATED_DISPARITY quando não mitigada."
+    },
+    "StratificationAxis": {
+      "type": "string",
+      "enum": [
+        "AGE_BAND",
+        "SEX_AT_BIRTH",
+        "SKIN_TONE_SCALE",
+        "COMORBIDITY_PROFILE",
+        "DEVICE_FORM_FACTOR",
+        "GEOGRAPHIC_SITE",
+        "BASELINE_SEVERITY",
+        "ACCESS_AND_CONNECTIVITY_STRATUM"
       ]
     },
     "SubgroupAuditEntry": {
@@ -1071,7 +1567,8 @@
         "stratification_axis",
         "sample_size",
         "below_minimum_subgroup_size",
-        "evaluation_status",
+        "coverage_status",
+        "disparity_state",
         "error_rate_ppm",
         "disparity_delta_ppm"
       ],
@@ -1080,17 +1577,7 @@
           "$ref": "#/$defs/Identifier"
         },
         "stratification_axis": {
-          "type": "string",
-          "enum": [
-            "AGE_BAND",
-            "SEX_AT_BIRTH",
-            "SKIN_TONE_SCALE",
-            "COMORBIDITY_PROFILE",
-            "DEVICE_FORM_FACTOR",
-            "GEOGRAPHIC_SITE",
-            "BASELINE_SEVERITY",
-            "ACCESS_AND_CONNECTIVITY_STRATUM"
-          ]
+          "$ref": "#/$defs/StratificationAxis"
         },
         "sample_size": {
           "$ref": "#/$defs/SafeNonNegativeInt"
@@ -1098,13 +1585,11 @@
         "below_minimum_subgroup_size": {
           "type": "boolean"
         },
-        "evaluation_status": {
-          "type": "string",
-          "enum": [
-            "EVALUATED_WITHIN_THRESHOLD",
-            "DISPARITY_DETECTED",
-            "INSUFFICIENT_DATA"
-          ]
+        "coverage_status": {
+          "$ref": "#/$defs/CoverageStatus"
+        },
+        "disparity_state": {
+          "$ref": "#/$defs/BiasDisparityState"
         },
         "error_rate_ppm": {
           "$ref": "#/$defs/PartsPerMillionInt"
@@ -1127,8 +1612,53 @@
           },
           "then": {
             "properties": {
-              "evaluation_status": {
-                "const": "INSUFFICIENT_DATA"
+              "coverage_status": {
+                "const": "INSUFFICIENT_EVIDENCE"
+              },
+              "disparity_state": {
+                "const": "INSUFFICIENT_EVIDENCE"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "coverage_status": {
+                "const": "NOT_ASSESSED"
+              }
+            },
+            "required": [
+              "coverage_status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "disparity_state": {
+                "const": "NOT_ASSESSED"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "coverage_status": {
+                "const": "INSUFFICIENT_EVIDENCE"
+              }
+            },
+            "required": [
+              "coverage_status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "disparity_state": {
+                "enum": [
+                  "INSUFFICIENT_EVIDENCE",
+                  "DISPARITY_FOUND",
+                  "UNMITIGATED_DISPARITY"
+                ]
               }
             }
           }
@@ -1177,88 +1707,386 @@
         }
       }
     },
+    "BiasAuditGroups12": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Os 12 grupos conceituais fechados de BIAS_AUDIT_RECORD alinhados a F06.",
+      "required": [
+        "audit_identity",
+        "audit_scope",
+        "population_profile",
+        "stratification_subgroups",
+        "denominators",
+        "coverage_assessment",
+        "evaluation_metrics",
+        "uncertainty_quantification",
+        "performance_summary",
+        "acquisition_quality_summary",
+        "disparity_determination",
+        "mitigation_governance"
+      ],
+      "properties": {
+        "audit_identity": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "bias_audit_id",
+            "c14n_profile",
+            "recorded_at_utc",
+            "target_maturity_level",
+            "mandatory_for_b3_plus"
+          ],
+          "properties": {
+            "bias_audit_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "c14n_profile": {
+              "type": "string",
+              "const": "AOS-JSON-C14N-1"
+            },
+            "recorded_at_utc": {
+              "$ref": "#/$defs/UtcTimestamp"
+            },
+            "target_maturity_level": {
+              "$ref": "#/$defs/MaturityLevel"
+            },
+            "mandatory_for_b3_plus": {
+              "type": "boolean"
+            }
+          }
+        },
+        "audit_scope": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "cou_id",
+            "cou_version",
+            "cou_digest",
+            "protocol_ref"
+          ],
+          "properties": {
+            "cou_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "cou_version": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "cou_digest": {
+              "$ref": "#/$defs/PrefixedDigest"
+            },
+            "protocol_ref": {
+              "$ref": "#/$defs/Identifier"
+            }
+          }
+        },
+        "population_profile": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "target_population_summary",
+            "observed_population_summary",
+            "synthetic_or_reference_only",
+            "real_participant_data_status"
+          ],
+          "properties": {
+            "target_population_summary": {
+              "$ref": "#/$defs/NonEmptyString"
+            },
+            "observed_population_summary": {
+              "$ref": "#/$defs/NonEmptyString"
+            },
+            "synthetic_or_reference_only": {
+              "type": "boolean",
+              "const": true
+            },
+            "real_participant_data_status": {
+              "type": "string",
+              "const": "NOT_ACQUIRED"
+            }
+          }
+        },
+        "stratification_subgroups": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "minimum_subgroup_size",
+            "omitted_subgroups_count",
+            "declared_axes",
+            "subgroup_results"
+          ],
+          "properties": {
+            "minimum_subgroup_size": {
+              "$ref": "#/$defs/PositiveSafeInt"
+            },
+            "omitted_subgroups_count": {
+              "type": "integer",
+              "const": 0,
+              "description": "Subgrupos abaixo do tamanho mínimo nunca podem ser omitidos; devem ser reportados como INSUFFICIENT_EVIDENCE (DB-I09)."
+            },
+            "declared_axes": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/StratificationAxis"
+              }
+            },
+            "subgroup_results": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/SubgroupAuditEntry"
+              }
+            }
+          }
+        },
+        "denominators": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "total_target_units",
+            "total_observed_units",
+            "evaluated_subgroups_count",
+            "underpowered_subgroups_count"
+          ],
+          "properties": {
+            "total_target_units": {
+              "$ref": "#/$defs/PositiveSafeInt"
+            },
+            "total_observed_units": {
+              "$ref": "#/$defs/SafeNonNegativeInt"
+            },
+            "evaluated_subgroups_count": {
+              "$ref": "#/$defs/PositiveSafeInt"
+            },
+            "underpowered_subgroups_count": {
+              "$ref": "#/$defs/SafeNonNegativeInt"
+            }
+          }
+        },
+        "coverage_assessment": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "coverage_status",
+            "coverage_ratio_ppm",
+            "minimum_required_coverage_ppm"
+          ],
+          "properties": {
+            "coverage_status": {
+              "$ref": "#/$defs/CoverageStatus"
+            },
+            "coverage_ratio_ppm": {
+              "$ref": "#/$defs/PartsPerMillionInt"
+            },
+            "minimum_required_coverage_ppm": {
+              "$ref": "#/$defs/PartsPerMillionInt"
+            }
+          }
+        },
+        "evaluation_metrics": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "primary_metric_id",
+            "disparity_threshold_ppm",
+            "max_observed_disparity_delta_ppm"
+          ],
+          "properties": {
+            "primary_metric_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "disparity_threshold_ppm": {
+              "$ref": "#/$defs/PartsPerMillionInt"
+            },
+            "max_observed_disparity_delta_ppm": {
+              "$ref": "#/$defs/PartsPerMillionInt"
+            }
+          }
+        },
+        "uncertainty_quantification": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "confidence_level_ppm",
+            "statistical_power_ppm",
+            "ci_lower_ppm",
+            "ci_upper_ppm"
+          ],
+          "properties": {
+            "confidence_level_ppm": {
+              "$ref": "#/$defs/PartsPerMillionInt"
+            },
+            "statistical_power_ppm": {
+              "$ref": "#/$defs/PartsPerMillionInt"
+            },
+            "ci_lower_ppm": {
+              "$ref": "#/$defs/PartsPerMillionInt"
+            },
+            "ci_upper_ppm": {
+              "$ref": "#/$defs/PartsPerMillionInt"
+            }
+          }
+        },
+        "performance_summary": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "overall_error_rate_ppm",
+            "worst_subgroup_error_rate_ppm",
+            "best_subgroup_error_rate_ppm"
+          ],
+          "properties": {
+            "overall_error_rate_ppm": {
+              "$ref": "#/$defs/PartsPerMillionInt"
+            },
+            "worst_subgroup_error_rate_ppm": {
+              "$ref": "#/$defs/PartsPerMillionInt"
+            },
+            "best_subgroup_error_rate_ppm": {
+              "$ref": "#/$defs/PartsPerMillionInt"
+            }
+          }
+        },
+        "acquisition_quality_summary": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "linked_dht_acquisition_refs",
+            "differential_quality_fail_rate_ppm",
+            "differential_wear_time_delta_ppm"
+          ],
+          "properties": {
+            "linked_dht_acquisition_refs": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/Identifier"
+              }
+            },
+            "differential_quality_fail_rate_ppm": {
+              "$ref": "#/$defs/PartsPerMillionInt"
+            },
+            "differential_wear_time_delta_ppm": {
+              "$ref": "#/$defs/PartsPerMillionInt"
+            }
+          }
+        },
+        "disparity_determination": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "disparity_state",
+            "disparity_flag",
+            "absence_of_significance_not_equivalence",
+            "universal_equivalence_claimed"
+          ],
+          "properties": {
+            "disparity_state": {
+              "$ref": "#/$defs/BiasDisparityState"
+            },
+            "disparity_flag": {
+              "type": "boolean"
+            },
+            "absence_of_significance_not_equivalence": {
+              "type": "boolean",
+              "const": true,
+              "description": "Atesta que ausência de significância estatística não equivale à ausência de diferença (F06)."
+            },
+            "universal_equivalence_claimed": {
+              "type": "boolean",
+              "const": false,
+              "description": "NO_DISPARITY_DETECTED_WITHIN_POWER jamais implica equivalência universal (F06)."
+            }
+          }
+        },
+        "mitigation_governance": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "promotion_blocked_until_mitigated",
+            "mitigation_actions",
+            "independent_review_required"
+          ],
+          "properties": {
+            "promotion_blocked_until_mitigated": {
+              "type": "boolean"
+            },
+            "mitigation_actions": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/MitigationAction"
+              }
+            },
+            "independent_review_required": {
+              "type": "boolean",
+              "const": true
+            }
+          }
+        }
+      }
+    },
     "BIAS_AUDIT_RECORD": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Registro fechado de auditoria de viés em subgrupos, obrigatório em B3+, codificado sem float (AOS-JSON-C14N-1), impondo INSUFFICIENT_DATA sem omissão abaixo de minimum_subgroup_size e mitigation_actions[] não vazio quando disparity_flag=true (DB-I08/DB-I09/DB-I10).",
+      "description": "Registro fechado de auditoria de viés em subgrupos estruturado em 12 grupos conceituais com vocabulário de 5 estados de disparidade (F06), obrigatório em B3–B6, codificado sem float (AOS-JSON-C14N-1), impondo INSUFFICIENT_EVIDENCE sem omissão abaixo de minimum_subgroup_size e bloqueio de promoção sob DISPARITY_FOUND ou UNMITIGATED_DISPARITY (DB-I08/DB-I09/DB-I10).",
       "required": [
         "record_type",
-        "bias_audit_id",
-        "target_maturity_level",
-        "mandatory_for_b3_plus",
-        "minimum_subgroup_size",
-        "omitted_subgroups_count",
-        "subgroup_results",
-        "disparity_flag",
-        "promotion_blocked_until_mitigated",
-        "mitigation_actions",
-        "c14n_profile"
+        "bias_audit_groups"
       ],
       "properties": {
         "record_type": {
           "type": "string",
           "const": "BIAS_AUDIT_RECORD"
         },
-        "bias_audit_id": {
-          "$ref": "#/$defs/Identifier"
-        },
-        "target_maturity_level": {
-          "$ref": "#/$defs/MaturityLevel"
-        },
-        "mandatory_for_b3_plus": {
-          "type": "boolean"
-        },
-        "minimum_subgroup_size": {
-          "$ref": "#/$defs/PositiveSafeInt"
-        },
-        "omitted_subgroups_count": {
-          "type": "integer",
-          "const": 0,
-          "description": "Subgrupos abaixo do tamanho mínimo nunca podem ser omitidos; devem ser reportados como INSUFFICIENT_DATA (DB-I09)."
-        },
-        "subgroup_results": {
-          "type": "array",
-          "minItems": 1,
-          "items": {
-            "$ref": "#/$defs/SubgroupAuditEntry"
-          }
-        },
-        "disparity_flag": {
-          "type": "boolean"
-        },
-        "promotion_blocked_until_mitigated": {
-          "type": "boolean"
-        },
-        "mitigation_actions": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/MitigationAction"
-          }
-        },
-        "c14n_profile": {
-          "type": "string",
-          "const": "AOS-JSON-C14N-1"
+        "bias_audit_groups": {
+          "$ref": "#/$defs/BiasAuditGroups12"
         }
       },
       "allOf": [
         {
           "if": {
             "properties": {
-              "target_maturity_level": {
-                "enum": [
-                  "B3",
-                  "B4"
+              "bias_audit_groups": {
+                "properties": {
+                  "audit_identity": {
+                    "properties": {
+                      "target_maturity_level": {
+                        "enum": [
+                          "B3",
+                          "B4",
+                          "B5",
+                          "B6"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "target_maturity_level"
+                    ]
+                  }
+                },
+                "required": [
+                  "audit_identity"
                 ]
               }
             },
             "required": [
-              "target_maturity_level"
+              "bias_audit_groups"
             ]
           },
           "then": {
             "properties": {
-              "mandatory_for_b3_plus": {
-                "const": true
+              "bias_audit_groups": {
+                "properties": {
+                  "audit_identity": {
+                    "properties": {
+                      "mandatory_for_b3_plus": {
+                        "const": true
+                      }
+                    }
+                  }
+                }
               }
             }
           }
@@ -1266,21 +2094,276 @@
         {
           "if": {
             "properties": {
-              "disparity_flag": {
-                "const": true
+              "bias_audit_groups": {
+                "properties": {
+                  "disparity_determination": {
+                    "properties": {
+                      "disparity_state": {
+                        "const": "DISPARITY_FOUND"
+                      }
+                    },
+                    "required": [
+                      "disparity_state"
+                    ]
+                  }
+                },
+                "required": [
+                  "disparity_determination"
+                ]
               }
             },
             "required": [
-              "disparity_flag"
+              "bias_audit_groups"
             ]
           },
           "then": {
             "properties": {
-              "promotion_blocked_until_mitigated": {
-                "const": true
-              },
-              "mitigation_actions": {
-                "minItems": 1
+              "bias_audit_groups": {
+                "properties": {
+                  "disparity_determination": {
+                    "properties": {
+                      "disparity_flag": {
+                        "const": true
+                      }
+                    }
+                  },
+                  "mitigation_governance": {
+                    "properties": {
+                      "promotion_blocked_until_mitigated": {
+                        "const": true
+                      },
+                      "mitigation_actions": {
+                        "minItems": 1
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "bias_audit_groups": {
+                "properties": {
+                  "disparity_determination": {
+                    "properties": {
+                      "disparity_state": {
+                        "const": "UNMITIGATED_DISPARITY"
+                      }
+                    },
+                    "required": [
+                      "disparity_state"
+                    ]
+                  }
+                },
+                "required": [
+                  "disparity_determination"
+                ]
+              }
+            },
+            "required": [
+              "bias_audit_groups"
+            ]
+          },
+          "then": {
+            "properties": {
+              "bias_audit_groups": {
+                "properties": {
+                  "disparity_determination": {
+                    "properties": {
+                      "disparity_flag": {
+                        "const": true
+                      }
+                    }
+                  },
+                  "mitigation_governance": {
+                    "properties": {
+                      "promotion_blocked_until_mitigated": {
+                        "const": true
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "bias_audit_groups": {
+                "properties": {
+                  "disparity_determination": {
+                    "properties": {
+                      "disparity_state": {
+                        "const": "NO_DISPARITY_DETECTED_WITHIN_POWER"
+                      }
+                    },
+                    "required": [
+                      "disparity_state"
+                    ]
+                  }
+                },
+                "required": [
+                  "disparity_determination"
+                ]
+              }
+            },
+            "required": [
+              "bias_audit_groups"
+            ]
+          },
+          "then": {
+            "properties": {
+              "bias_audit_groups": {
+                "properties": {
+                  "disparity_determination": {
+                    "properties": {
+                      "disparity_flag": {
+                        "const": false
+                      }
+                    }
+                  },
+                  "coverage_assessment": {
+                    "properties": {
+                      "coverage_status": {
+                        "const": "ADEQUATE"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "bias_audit_groups": {
+                "properties": {
+                  "disparity_determination": {
+                    "properties": {
+                      "disparity_state": {
+                        "enum": [
+                          "INSUFFICIENT_EVIDENCE",
+                          "NOT_ASSESSED"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "disparity_state"
+                    ]
+                  }
+                },
+                "required": [
+                  "disparity_determination"
+                ]
+              }
+            },
+            "required": [
+              "bias_audit_groups"
+            ]
+          },
+          "then": {
+            "properties": {
+              "bias_audit_groups": {
+                "properties": {
+                  "disparity_determination": {
+                    "properties": {
+                      "disparity_flag": {
+                        "const": false
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "bias_audit_groups": {
+                "properties": {
+                  "coverage_assessment": {
+                    "properties": {
+                      "coverage_status": {
+                        "const": "NOT_ASSESSED"
+                      }
+                    },
+                    "required": [
+                      "coverage_status"
+                    ]
+                  }
+                },
+                "required": [
+                  "coverage_assessment"
+                ]
+              }
+            },
+            "required": [
+              "bias_audit_groups"
+            ]
+          },
+          "then": {
+            "properties": {
+              "bias_audit_groups": {
+                "properties": {
+                  "disparity_determination": {
+                    "properties": {
+                      "disparity_state": {
+                        "const": "NOT_ASSESSED"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "bias_audit_groups": {
+                "properties": {
+                  "coverage_assessment": {
+                    "properties": {
+                      "coverage_status": {
+                        "const": "INSUFFICIENT_EVIDENCE"
+                      }
+                    },
+                    "required": [
+                      "coverage_status"
+                    ]
+                  }
+                },
+                "required": [
+                  "coverage_assessment"
+                ]
+              }
+            },
+            "required": [
+              "bias_audit_groups"
+            ]
+          },
+          "then": {
+            "properties": {
+              "bias_audit_groups": {
+                "properties": {
+                  "disparity_determination": {
+                    "properties": {
+                      "disparity_state": {
+                        "enum": [
+                          "INSUFFICIENT_EVIDENCE",
+                          "DISPARITY_FOUND",
+                          "UNMITIGATED_DISPARITY"
+                        ]
+                      }
+                    }
+                  }
+                }
               }
             }
           }

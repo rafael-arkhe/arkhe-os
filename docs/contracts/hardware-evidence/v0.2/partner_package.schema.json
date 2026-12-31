@@ -16,12 +16,6 @@
     "epistemic_status": "SPECIFIED_DRAFT",
     "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
     "freeze_lock": "FREEZE_NOT_AUTHORIZED",
-    "normative_locks": {
-      "SEMANTIC_VALIDATORS": "NOT_IMPLEMENTED",
-      "CRYPTOGRAPHIC_VERIFIER": "NOT_IMPLEMENTED",
-      "IMPLEMENTATION": "NOT_AUTHORIZED",
-      "FREEZE": "NOT_AUTHORIZED"
-    },
     "phase_0_locks": {
       "PHYSICAL_TESTS": "NOT_AUTHORIZED",
       "INDUSTRIAL_VALIDATION": "NOT_ESTABLISHED",
@@ -33,30 +27,275 @@
       "HJS-I12",
       "HJS-I15"
     ],
-    "normative_contract_binding": {
-      "master_schema_ref": "docs/contracts/ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2.schema.json",
-      "evd_invariants": [
-        "EVD-I01",
-        "EVD-I02",
-        "EVD-I03",
-        "EVD-I04",
-        "EVD-I05",
-        "EVD-I06",
-        "EVD-I07",
-        "EVD-I08",
-        "EVD-I09",
-        "EVD-I10"
-      ],
-      "external_semantic_rules_range": "SEM-001..SEM-027",
-      "migration_policy": "NON_DESTRUCTIVE_MIGRATION_RECORD_REQUIRED",
-      "migration_record_def": "MigrationRecordV02"
+    "normative_locks": {
+      "SEMANTIC_VALIDATORS": "NOT_IMPLEMENTED",
+      "CRYPTOGRAPHIC_VERIFIER": "NOT_IMPLEMENTED",
+      "IMPLEMENTATION": "NOT_AUTHORIZED",
+      "FREEZE": "NOT_AUTHORIZED"
     },
+    "routing_policy": {
+      "v0_1_schema_id": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.1",
+      "v0_1_version_pattern": "^0\\.1\\.[0-9]+$",
+      "v0_1_target_profile": "v0_1",
+      "v0_2_schema_id": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2",
+      "v0_2_version_pattern": "^(0\\.2\\.[0-9]+|arkhe\\.hardware_evidence\\.[a-z_]+\\.v0\\.2)$",
+      "v0_2_target_profile": "v0_2",
+      "missing_version_rejection_code": "REJECT_SCHEMA_VERSION_MISSING",
+      "unsupported_version_rejection_code": "REJECT_UNSUPPORTED_SCHEMA_VERSION",
+      "migration_policy": "NON_DESTRUCTIVE_MIGRATION_RECORD_REQUIRED"
+    },
+    "numeric_classes_v02": [
+      "BoundedInteger",
+      "ScientificDecimal",
+      "RatioDecimal",
+      "EnumValue"
+    ],
+    "timestamp_policy": {
+      "format_label": "YYYY-MM-DDTHH:mm:ss.fffffffffZ",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\\.[0-9]{9}Z$",
+      "date_time_policy": "STRICT_RFC3339_UTC_NANOSECOND_REQUIRED",
+      "draft_2020_12_annotation_trap_mitigated": true
+    },
+    "forbidden_partner_declarations": [
+      "ACCEPTED",
+      "H4",
+      "MODEL_VALIDATED",
+      "INDEPENDENTLY_REPRODUCED",
+      "INDUSTRIALLY_VALIDATED"
+    ],
+    "evd_invariants": {
+      "EVD-I01": "O contrato declara JSON Schema Draft 2020-12 ($schema) e impõe fechamento recursivo (additionalProperties=false) em todos os objetos estruturais das fronteiras v0.1 e v0.2.",
+      "EVD-I02": "As 5 entidades fechadas (partner_package, calibration-evidence, experiment-record, digital-twin-package e ingestion-receipt) residem em docs/contracts/hardware-evidence/v0.2/ com $defs separados para a fronteira histórica NetworkEvidenceEnvelopeV01 e para MigrationRecord.",
+      "EVD-I03": "O roteamento por contract_id/schema_id e schema_version é estritamente fail-closed: 0.1.x roteia para perfil v0.1, 0.2.x / *.v0.2 roteia para perfil v0.2, versão ausente produz REJECT_SCHEMA_VERSION_MISSING e versão desconhecida ou divergente produz REJECT_UNSUPPORTED_SCHEMA_VERSION.",
+      "EVD-I04": "Toda transição de artefato v0.1 para v0.2 exige MigrationRecord não destrutivo (non_destructive=true, source_artifact_preserved=true) com digests distintos de origem e destino.",
+      "EVD-I05": "Valores quantitativos em v0.2 usam exclusivamente as 4 classes numéricas fechadas (BoundedInteger, ScientificDecimal, RatioDecimal, EnumValue), eliminando floats IEEE-754 binários e valores NaN/Infinity.",
+      "EVD-I06": "Todos os timestamps em v0.2 exigem formato UTC estrito YYYY-MM-DDTHH:mm:ss.fffffffffZ (precisão fixa de 9 dígitos de nanossegundos, sufixo Z obrigatório e calendário RFC 3339 válido).",
+      "EVD-I07": "ExperimentRecord impõe separação estrutural obrigatória entre raw_data (imutável, post_processed=false) e processed_data (derivado com referência explícita de pipeline e digest distinto).",
+      "EVD-I08": "DigitalTwinPackage impõe seção Preregistration prospectiva separada (prospective_only=true, registered_before_experiment=true), bloqueando pós-ajuste mascarado de previsão.",
+      "EVD-I09": "IngestionReceipt é de emissão exclusiva da autoridade Arkhe (issuer_authority_role=ARKHE_INGESTION_AUTHORITY, partner_issuable=false) e parceiros são estruturalmente impedidos de declarar ACCEPTED, H4, MODEL_VALIDATED, INDEPENDENTLY_REPRODUCED ou INDUSTRIALLY_VALIDATED.",
+      "EVD-I10": "Validação estrutural (SCHEMA_PASS) nunca equivale a verificação semântica ou criptográfica; preservam-se imutáveis SEMANTIC_VALIDATORS=NOT_IMPLEMENTED, CRYPTOGRAPHIC_VERIFIER=NOT_IMPLEMENTED, IMPLEMENTATION=NOT_AUTHORIZED e FREEZE=NOT_AUTHORIZED."
+    },
+    "external_semantic_rules": [
+      {
+        "id": "SEM-001",
+        "entity_scope": "Routing",
+        "layer": "SEMANTIC_VALIDATION",
+        "status": "NOT_IMPLEMENTED",
+        "rejection_code": "REJECT_SCHEMA_VERSION_MISSING",
+        "description": "Rejeita qualquer payload sem contract_id/schema_id ou schema_version antes do despacho para validadores de perfil."
+      },
+      {
+        "id": "SEM-002",
+        "entity_scope": "Routing",
+        "layer": "SEMANTIC_VALIDATION",
+        "status": "NOT_IMPLEMENTED",
+        "rejection_code": "REJECT_UNSUPPORTED_SCHEMA_VERSION",
+        "description": "Rejeita qualquer schema_version fora de 0.1.x e 0.2.x ou incompatível com contract_id/schema_id."
+      },
+      {
+        "id": "SEM-003",
+        "entity_scope": "PartnerPackage",
+        "layer": "CRYPTOGRAPHIC_VERIFICATION",
+        "status": "NOT_IMPLEMENTED",
+        "rejection_code": "REJECT_PACKAGE_DIGEST_MISMATCH",
+        "description": "Verifica externamente a correspondência entre package_digest e os bytes canônicos do pacote submetido."
+      },
+      {
+        "id": "SEM-004",
+        "entity_scope": "PartnerPackage",
+        "layer": "CRYPTOGRAPHIC_VERIFICATION",
+        "status": "NOT_IMPLEMENTED",
+        "rejection_code": "REJECT_PARTNER_SIGNATURE_INVALID",
+        "description": "Verifica externamente a assinatura digital do parceiro contra o registro de chaves confiáveis."
+      },
+      {
+        "id": "SEM-005",
+        "entity_scope": "PartnerPackage",
+        "layer": "SEMANTIC_VALIDATION",
+        "status": "NOT_IMPLEMENTED",
+        "rejection_code": "REJECT_PARTNER_AUTHORITY_ESCALATION",
+        "description": "Bloqueia qualquer tentativa semântica ou indireta de parceiro reivindicar ACCEPTED, H4, MODEL_VALIDATED, INDEPENDENTLY_REPRODUCED ou INDUSTRIALLY_VALIDATED."
+      },
+      {
+        "id": "SEM-006",
+        "entity_scope": "PartnerPackage",
+        "layer": "SEMANTIC_VALIDATION",
+        "status": "NOT_IMPLEMENTED",
+        "rejection_code": "REJECT_BROKEN_ARTIFACT_REFERENCE",
+        "description": "Confirma externamente que todos os artefatos referenciados em manifest_items existem no repositório de ingestão."
+      },
+      {
+        "id": "SEM-007",
+        "entity_scope": "CalibrationEvidence",
+        "layer": "SEMANTIC_VALIDATION",
+        "status": "NOT_IMPLEMENTED",
+        "rejection_code": "REJECT_CALIBRATION_WINDOW_INVALID",
+        "description": "Verifica temporalmente que calibration_valid_until_utc > calibrated_at_utc e que o instrumento estava calibrado no instante do ensaio."
+      },
+      {
+        "id": "SEM-008",
+        "entity_scope": "CalibrationEvidence",
+        "layer": "SEMANTIC_VALIDATION",
+        "status": "NOT_IMPLEMENTED",
+        "rejection_code": "REJECT_METROLOGY_CHAIN_UNVERIFIED",
+        "description": "Valida externamente a cadeia de rastreabilidade metrológica junto ao laboratório acreditado (ISO/IEC 17025)."
+      },
+      {
+        "id": "SEM-009",
+        "entity_scope": "CalibrationEvidence",
+        "layer": "SEMANTIC_VALIDATION",
+        "status": "NOT_IMPLEMENTED",
+        "rejection_code": "REJECT_UNCERTAINTY_BOUNDS_INVALID",
+        "description": "Confirma consistência física e numérica da incerteza expandida (ScientificDecimal >= 0) e do fator de abrangência."
+      },
+      {
+        "id": "SEM-010",
+        "entity_scope": "CalibrationEvidence",
+        "layer": "CRYPTOGRAPHIC_VERIFICATION",
+        "status": "NOT_IMPLEMENTED",
+        "rejection_code": "REJECT_CERTIFICATE_DIGEST_MISMATCH",
+        "description": "Valida externamente o digest do certificado de calibração frente ao documento original armazenado."
+      },
+      {
+        "id": "SEM-011",
+        "entity_scope": "ExperimentRecord",
+        "layer": "SEMANTIC_VALIDATION",
+        "status": "NOT_IMPLEMENTED",
+        "rejection_code": "REJECT_RAW_PROCESSED_CONFLATION",
+        "description": "Garante que raw_data.dataset_digest != processed_data.dataset_digest e raw_data.storage_uri != processed_data.storage_uri."
+      },
+      {
+        "id": "SEM-012",
+        "entity_scope": "ExperimentRecord",
+        "layer": "SEMANTIC_VALIDATION",
+        "status": "NOT_IMPLEMENTED",
+        "rejection_code": "REJECT_PROCESSED_DERIVATION_UNLINKED",
+        "description": "Garante que processed_data.derived_from_raw_digest coincide exatamente com raw_data.dataset_digest."
+      },
+      {
+        "id": "SEM-013",
+        "entity_scope": "ExperimentRecord",
+        "layer": "SEMANTIC_VALIDATION",
+        "status": "NOT_IMPLEMENTED",
+        "rejection_code": "REJECT_EXPERIMENT_TIME_ORDER_INVALID",
+        "description": "Verifica que recorded_at_utc e janela experimental respeitam a ordem temporal e a janela de calibração ativa."
+      },
+      {
+        "id": "SEM-014",
+        "entity_scope": "ExperimentRecord",
+        "layer": "SEMANTIC_VALIDATION",
+        "status": "NOT_IMPLEMENTED",
+        "rejection_code": "REJECT_BOUNDED_INTEGER_OUT_OF_RANGE",
+        "description": "Confirma que todo BoundedInteger satisfaz min_inclusive <= value <= max_inclusive."
+      },
+      {
+        "id": "SEM-015",
+        "entity_scope": "ExperimentRecord",
+        "layer": "SEMANTIC_VALIDATION",
+        "status": "NOT_IMPLEMENTED",
+        "rejection_code": "REJECT_CALIBRATION_REF_EXPIRED",
+        "description": "Verifica externamente que calibration_evidence_refs aponta para calibração válida e não revogada."
+      },
+      {
+        "id": "SEM-016",
+        "entity_scope": "DigitalTwinPackage",
+        "layer": "SEMANTIC_VALIDATION",
+        "status": "NOT_IMPLEMENTED",
+        "rejection_code": "REJECT_RETROACTIVE_PREREGISTRATION",
+        "description": "Verifica temporalmente que preregistration.preregistered_at_utc antecede estritamente a execução experimental comparada."
+      },
+      {
+        "id": "SEM-017",
+        "entity_scope": "DigitalTwinPackage",
+        "layer": "CRYPTOGRAPHIC_VERIFICATION",
+        "status": "NOT_IMPLEMENTED",
+        "rejection_code": "REJECT_PREREGISTRATION_ANCHOR_INVALID",
+        "description": "Valida externamente a âncora temporal imutável do digest de pré-registro."
+      },
+      {
+        "id": "SEM-018",
+        "entity_scope": "DigitalTwinPackage",
+        "layer": "SEMANTIC_VALIDATION",
+        "status": "NOT_IMPLEMENTED",
+        "rejection_code": "REJECT_MODEL_ARTIFACT_DIGEST_MISMATCH",
+        "description": "Valida externamente a integridade do artefato de gêmeo digital contra output_artifact_digest."
+      },
+      {
+        "id": "SEM-019",
+        "entity_scope": "DigitalTwinPackage",
+        "layer": "SEMANTIC_VALIDATION",
+        "status": "NOT_IMPLEMENTED",
+        "rejection_code": "REJECT_SELF_VALIDATED_MODEL_CLAIM",
+        "description": "Impede promoção de modelo a MODEL_VALIDATED sem reprodução independente conduzida fora do parceiro."
+      },
+      {
+        "id": "SEM-020",
+        "entity_scope": "IngestionReceipt",
+        "layer": "CRYPTOGRAPHIC_VERIFICATION",
+        "status": "NOT_IMPLEMENTED",
+        "rejection_code": "REJECT_UNAUTHORIZED_RECEIPT_ISSUER",
+        "description": "Verifica criptograficamente que o recibo foi assinado exclusivamente por chave da autoridade de ingestão Arkhe."
+      },
+      {
+        "id": "SEM-021",
+        "entity_scope": "IngestionReceipt",
+        "layer": "SEMANTIC_VALIDATION",
+        "status": "NOT_IMPLEMENTED",
+        "rejection_code": "REJECT_INGESTED_DIGEST_NOT_FOUND",
+        "description": "Confirma que ingested_artifact_digest corresponde a um pacote efetivamente recebido e imutavelmente persistido."
+      },
+      {
+        "id": "SEM-022",
+        "entity_scope": "IngestionReceipt",
+        "layer": "SEMANTIC_VALIDATION",
+        "status": "NOT_IMPLEMENTED",
+        "rejection_code": "REJECT_RECEIPT_IMPLIES_ACCEPTANCE",
+        "description": "Garante que emissão de IngestionReceipt registra apenas custódia de ingestão, nunca validação científica ou aceitação H4."
+      },
+      {
+        "id": "SEM-023",
+        "entity_scope": "MigrationRecord",
+        "layer": "SEMANTIC_VALIDATION",
+        "status": "NOT_IMPLEMENTED",
+        "rejection_code": "REJECT_DESTRUCTIVE_MIGRATION",
+        "description": "Confirma externamente que o artefato v0.1 original permanece intacto e endereçável por source_artifact_digest."
+      },
+      {
+        "id": "SEM-024",
+        "entity_scope": "MigrationRecord",
+        "layer": "SEMANTIC_VALIDATION",
+        "status": "NOT_IMPLEMENTED",
+        "rejection_code": "REJECT_MIGRATION_DIGEST_COLLISION",
+        "description": "Rejeita MigrationRecord com source_artifact_digest == target_artifact_digest ou transformação sem proveniência determinística."
+      },
+      {
+        "id": "SEM-025",
+        "entity_scope": "NetworkEvidenceEnvelopeV01",
+        "layer": "SEMANTIC_VALIDATION",
+        "status": "NOT_IMPLEMENTED",
+        "rejection_code": "REJECT_UCF_BOUNDARY_INVARIANT_DRIFT",
+        "description": "Confirma paridade da fronteira v0.1 com ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1.json (HJS-I11..HJS-I15)."
+      },
+      {
+        "id": "SEM-026",
+        "entity_scope": "All",
+        "layer": "SEMANTIC_VALIDATION",
+        "status": "NOT_IMPLEMENTED",
+        "rejection_code": "REJECT_INVALID_RFC3339_CALENDAR",
+        "description": "Rejeita datas impossíveis no calendário gregoriano (ex.: 2026-02-30) mesmo quando casam com regex sintático."
+      },
+      {
+        "id": "SEM-027",
+        "entity_scope": "All",
+        "layer": "POLICY_VALIDATION",
+        "status": "NOT_IMPLEMENTED",
+        "rejection_code": "REJECT_SCHEMA_PASS_PROMOTED_TO_VERIFIED",
+        "description": "Proíbe qualquer consumidor de promover SCHEMA_PASS isoladamente para VERIFIED, ACCEPTED ou H4 sem camadas criptográfica, semântica e de política."
+      }
+    ],
     "canonicalization_profile": "AOS-JSON-C14N-1",
-    "hardware_canonicalization_profile_ref": "ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1",
     "format_policy": {
       "date_time_policy": "STRICT_RFC3339_UTC_NANOSECOND_REQUIRED",
-      "timestamp_format_label": "YYYY-MM-DDTHH:mm:ss.fffffffffZ",
-      "timestamp_pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\\.[0-9]{9}Z$",
       "draft_2020_12_annotation_trap_mitigated": true
     },
     "immutable_contract_refs": {
@@ -75,6 +314,9 @@
     "contract_id",
     "partner_package_id",
     "partner_identity",
+    "submission_status",
+    "declared_maturity",
+    "summary",
     "independent_verifier_entity_id",
     "partner_participation_counts_as_independent_validation",
     "self_verification_allowed",
@@ -108,6 +350,18 @@
     "partner_identity": {
       "$ref": "#/$defs/PartnerIdentity",
       "description": "Identidade declarada do parceiro fabricante, laboratório externo ou fornecedor de substrato."
+    },
+    "submission_status": {
+      "$ref": "#/$defs/PartnerSubmissionStatus",
+      "description": "Estado de submissão declarado pelo parceiro; proíbe estruturalmente ACCEPTED, H4, MODEL_VALIDATED, INDEPENDENTLY_REPRODUCED e INDUSTRIALLY_VALIDATED (EVD-I09)."
+    },
+    "declared_maturity": {
+      "$ref": "#/$defs/PartnerMaturityDeclaration",
+      "description": "Rótulo de maturidade autodeclarado pelo parceiro; H4 e estados de validação independente/industrial são estritamente proibidos (EVD-I09)."
+    },
+    "summary": {
+      "$ref": "#/$defs/PartnerSafeText",
+      "description": "Resumo descritivo do pacote sem declarações reservadas à autoridade Arkhe (EVD-I09)."
     },
     "independent_verifier_entity_id": {
       "$ref": "#/$defs/NonAacaEntityId",
@@ -206,21 +460,355 @@
       "type": "string",
       "format": "date-time",
       "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\\.[0-9]{9}Z$",
-      "description": "Timestamp UTC estrito em v0.2 (EVD-I06) no formato YYYY-MM-DDTHH:mm:ss.fffffffffZ (precisão fixa de 9 dígitos fracionários e sufixo 'Z')."
+      "description": "Timestamp UTC estrito em v0.2 no formato YYYY-MM-DDTHH:mm:ss.fffffffffZ (precisão fixa de 9 dígitos de nanossegundos e sufixo Z)."
+    },
+    "UtcTimestampV01": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$",
+      "description": "Timestamp RFC 3339 UTC aceito na fronteira histórica v0.1."
+    },
+    "SchemaVersionV01": {
+      "type": "string",
+      "pattern": "^0\\.1\\.[0-9]+$",
+      "description": "Versão semântica da fronteira histórica v0.1 (0.1.x)."
+    },
+    "SchemaVersionV02": {
+      "type": "string",
+      "pattern": "^0\\.2\\.[0-9]+$",
+      "description": "Versão semântica do perfil v0.2 (0.2.x)."
+    },
+    "StorageUri": {
+      "type": "string",
+      "minLength": 6,
+      "maxLength": 512,
+      "pattern": "^(cas|s3|ipfs|arkhe-vault)://[A-Za-z0-9._:/-]+$",
+      "description": "URI canônica de armazenamento endereçável por conteúdo ou cofre auditável."
+    },
+    "PartnerSafeText": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": ".*\\S.*",
+      "not": {
+        "pattern": "(^|[^A-Za-z0-9_])(ACCEPTED|H4|MODEL_VALIDATED|INDEPENDENTLY_REPRODUCED|INDUSTRIALLY_VALIDATED)($|[^A-Za-z0-9_])"
+      },
+      "description": "Texto descritivo controlado por parceiro que não pode declarar estados reservados à autoridade Arkhe."
+    },
+    "PartnerSubmissionStatus": {
+      "type": "string",
+      "enum": [
+        "SUBMITTED_BY_PARTNER",
+        "DRAFT_FOR_INGESTION",
+        "PENDING_ARKHE_VERIFICATION"
+      ],
+      "not": {
+        "enum": [
+          "ACCEPTED",
+          "H4",
+          "MODEL_VALIDATED",
+          "INDEPENDENTLY_REPRODUCED",
+          "INDUSTRIALLY_VALIDATED"
+        ]
+      },
+      "description": "Estados permitidos para declaração de parceiro; proíbe estruturalmente ACCEPTED, H4, MODEL_VALIDATED, INDEPENDENTLY_REPRODUCED e INDUSTRIALLY_VALIDATED."
+    },
+    "PartnerMaturityDeclaration": {
+      "type": "string",
+      "enum": [
+        "UNVERIFIED_PARTNER_CLAIM",
+        "H0_CONCEPT",
+        "H1_BENCH_PRELIMINARY",
+        "H2_LAB_PROTOTYPE_UNVERIFIED",
+        "H3_EXTERNAL_SUBMISSION_UNVERIFIED"
+      ],
+      "not": {
+        "enum": [
+          "ACCEPTED",
+          "H4",
+          "MODEL_VALIDATED",
+          "INDEPENDENTLY_REPRODUCED",
+          "INDUSTRIALLY_VALIDATED"
+        ]
+      },
+      "description": "Rótulo de maturidade autodeclarado por parceiro; H4 e estados de validação independente/industrial são estritamente proibidos."
+    },
+    "ArkheIngestionIssuerId": {
+      "type": "string",
+      "minLength": 17,
+      "maxLength": 128,
+      "pattern": "^arkhe:ingestion:[A-Za-z0-9._-]+$",
+      "description": "Identificador exclusivo de autoridade de ingestão Arkhe."
+    },
+    "BoundedInteger": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Classe numérica v0.2 #1: inteiro estrito limitado (sem float IEEE-754 ou booleano).",
+      "required": [
+        "numeric_class",
+        "value",
+        "min_inclusive",
+        "max_inclusive",
+        "unit"
+      ],
+      "properties": {
+        "numeric_class": {
+          "type": "string",
+          "const": "BoundedInteger"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "min_inclusive": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "max_inclusive": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "unit": {
+          "$ref": "#/$defs/Identifier"
+        }
+      }
     },
     "ScientificDecimal": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 64,
-      "pattern": "^(0|-?(?:[1-9][0-9]*(?:\\.[0-9]*[1-9])?|0\\.[0-9]*[1-9]))$",
-      "description": "Classe numérica canônica v0.2 (EVD-I05): string decimal canônica determinística sem float IEEE-754, sem notação exponencial, sem '-0', sem zeros à direita na parte fracionária, sem NaN ou Infinity."
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Classe numérica v0.2 #2: decimal científico serializado deterministicamente em string canônica (sem float binário, NaN ou Infinity).",
+      "required": [
+        "numeric_class",
+        "value",
+        "unit"
+      ],
+      "properties": {
+        "numeric_class": {
+          "type": "string",
+          "const": "ScientificDecimal"
+        },
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]{1,4})?$"
+        },
+        "unit": {
+          "$ref": "#/$defs/Identifier"
+        }
+      }
     },
     "RatioDecimal": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 24,
-      "pattern": "^(0|0\\.[0-9]*[1-9]|[1-9][0-9]?(?:\\.[0-9]*[1-9])?|100)$",
-      "description": "Classe numérica canônica v0.2 (EVD-I05): string decimal canônica determinística para razão/percentual no intervalo [0, 100] sem float IEEE-754, sem notação exponencial, sem '-0', sem zeros à direita na parte fracionária, sem NaN ou Infinity."
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Classe numérica v0.2 #3: razão decimal normalizada no intervalo fechado [0, 1] serializada deterministicamente em string.",
+      "required": [
+        "numeric_class",
+        "value"
+      ],
+      "properties": {
+        "numeric_class": {
+          "type": "string",
+          "const": "RatioDecimal"
+        },
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "pattern": "^(0(\\.[0-9]{1,18})?|1(\\.0{1,18})?)$"
+        }
+      }
+    },
+    "EnumValue": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Classe numérica/categórica v0.2 #4: valor discreto pertencente a domínio enumerado fechado.",
+      "required": [
+        "numeric_class",
+        "domain",
+        "value"
+      ],
+      "properties": {
+        "numeric_class": {
+          "type": "string",
+          "const": "EnumValue"
+        },
+        "domain": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "value": {
+          "$ref": "#/$defs/Identifier"
+        }
+      }
+    },
+    "TypedNumericValue": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/BoundedInteger"
+        },
+        {
+          "$ref": "#/$defs/ScientificDecimal"
+        },
+        {
+          "$ref": "#/$defs/RatioDecimal"
+        },
+        {
+          "$ref": "#/$defs/EnumValue"
+        }
+      ]
+    },
+    "NamedMeasurement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "metric_id",
+        "measurement"
+      ],
+      "properties": {
+        "metric_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "measurement": {
+          "$ref": "#/$defs/TypedNumericValue"
+        }
+      }
+    },
+    "NetworkEvidenceEnvelopeV01": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Fronteira histórica v0.1 de envelope estrutural de evidência de hardware/rede (HJS-I11..HJS-I15).",
+      "required": [
+        "schema_id",
+        "schema_version",
+        "record_type",
+        "envelope_id",
+        "source_entity_id",
+        "payload_digest",
+        "opaque_payload_ref",
+        "hjs_invariants",
+        "recorded_at_utc"
+      ],
+      "properties": {
+        "schema_id": {
+          "type": "string",
+          "const": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.1"
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersionV01"
+        },
+        "record_type": {
+          "type": "string",
+          "const": "NETWORK_EVIDENCE_ENVELOPE"
+        },
+        "envelope_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "source_entity_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "payload_digest": {
+          "$ref": "#/$defs/PrefixedDigest"
+        },
+        "opaque_payload_ref": {
+          "$ref": "#/$defs/StorageUri"
+        },
+        "hjs_invariants": {
+          "type": "array",
+          "minItems": 5,
+          "maxItems": 5,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/HardwareEvidenceInvariantId"
+          }
+        },
+        "recorded_at_utc": {
+          "$ref": "#/$defs/UtcTimestampV01"
+        }
+      }
+    },
+    "MigrationRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Registro não destrutivo de migração da fronteira histórica v0.1 para o perfil v0.2, preservando integralmente o artefato v0.1 original (EVD-I04).",
+      "required": [
+        "contract_id",
+        "schema_version",
+        "record_type",
+        "migration_id",
+        "source_schema_id",
+        "source_schema_version",
+        "target_schema_id",
+        "target_schema_version",
+        "source_artifact_digest",
+        "target_artifact_digest",
+        "non_destructive",
+        "source_artifact_preserved",
+        "migration_operator_id",
+        "applied_rules",
+        "migrated_at_utc"
+      ],
+      "properties": {
+        "contract_id": {
+          "type": "string",
+          "const": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2"
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SchemaVersionV02"
+        },
+        "record_type": {
+          "type": "string",
+          "const": "MIGRATION_RECORD"
+        },
+        "migration_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "source_schema_id": {
+          "type": "string",
+          "const": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.1"
+        },
+        "source_schema_version": {
+          "$ref": "#/$defs/SchemaVersionV01"
+        },
+        "target_schema_id": {
+          "type": "string",
+          "const": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2"
+        },
+        "target_schema_version": {
+          "$ref": "#/$defs/SchemaVersionV02"
+        },
+        "source_artifact_digest": {
+          "$ref": "#/$defs/PrefixedDigest"
+        },
+        "target_artifact_digest": {
+          "$ref": "#/$defs/PrefixedDigest"
+        },
+        "non_destructive": {
+          "type": "boolean",
+          "const": true
+        },
+        "source_artifact_preserved": {
+          "type": "boolean",
+          "const": true
+        },
+        "migration_operator_id": {
+          "$ref": "#/$defs/ArkheIngestionIssuerId"
+        },
+        "applied_rules": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/Identifier"
+          }
+        },
+        "migrated_at_utc": {
+          "$ref": "#/$defs/UtcTimestamp"
+        }
+      }
     },
     "PrefixedDigest": {
       "type": "string",

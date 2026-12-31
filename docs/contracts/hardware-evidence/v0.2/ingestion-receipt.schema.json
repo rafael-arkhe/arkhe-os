@@ -16,12 +16,6 @@
     "epistemic_status": "SPECIFIED_DRAFT",
     "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
     "freeze_lock": "FREEZE_NOT_AUTHORIZED",
-    "normative_locks": {
-      "SEMANTIC_VALIDATORS": "NOT_IMPLEMENTED",
-      "CRYPTOGRAPHIC_VERIFIER": "NOT_IMPLEMENTED",
-      "IMPLEMENTATION": "NOT_AUTHORIZED",
-      "FREEZE": "NOT_AUTHORIZED"
-    },
     "phase_0_locks": {
       "PHYSICAL_TESTS": "NOT_AUTHORIZED",
       "INDUSTRIAL_VALIDATION": "NOT_ESTABLISHED",
@@ -35,31 +29,36 @@
       "HJS-I14",
       "HJS-I15"
     ],
-    "normative_contract_binding": {
-      "master_schema_ref": "docs/contracts/ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2.schema.json",
-      "evd_invariants": [
-        "EVD-I01",
-        "EVD-I02",
-        "EVD-I03",
-        "EVD-I04",
-        "EVD-I05",
-        "EVD-I06",
-        "EVD-I07",
-        "EVD-I08",
-        "EVD-I09",
-        "EVD-I10"
-      ],
-      "external_semantic_rules_range": "SEM-001..SEM-027",
-      "migration_policy": "NON_DESTRUCTIVE_MIGRATION_RECORD_REQUIRED",
-      "migration_record_def": "MigrationRecordV02"
+    "normative_locks": {
+      "SEMANTIC_VALIDATORS": "NOT_IMPLEMENTED",
+      "CRYPTOGRAPHIC_VERIFIER": "NOT_IMPLEMENTED",
+      "IMPLEMENTATION": "NOT_AUTHORIZED",
+      "FREEZE": "NOT_AUTHORIZED"
     },
+    "routing_policy": {
+      "v0_1_schema_id": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.1",
+      "v0_1_version_pattern": "^0\\.1\\.[0-9]+$",
+      "v0_1_target_profile": "v0_1",
+      "v0_2_schema_id": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2",
+      "v0_2_version_pattern": "^(0\\.2\\.[0-9]+|arkhe\\.hardware_evidence\\.[a-z_]+\\.v0\\.2)$",
+      "v0_2_target_profile": "v0_2",
+      "missing_version_rejection_code": "REJECT_SCHEMA_VERSION_MISSING",
+      "unsupported_version_rejection_code": "REJECT_UNSUPPORTED_SCHEMA_VERSION",
+      "migration_policy": "NON_DESTRUCTIVE_MIGRATION_RECORD_REQUIRED"
+    },
+    "evd_invariants": [
+      "EVD-I01",
+      "EVD-I02",
+      "EVD-I03",
+      "EVD-I04",
+      "EVD-I06",
+      "EVD-I09",
+      "EVD-I10"
+    ],
     "canonicalization_profile": "AOS-JSON-C14N-1",
-    "hardware_canonicalization_profile_ref": "ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1",
     "provenance_hash_chain_profile": "AOS-EFFECT-HASH-1",
     "format_policy": {
       "date_time_policy": "STRICT_RFC3339_UTC_NANOSECOND_REQUIRED",
-      "timestamp_format_label": "YYYY-MM-DDTHH:mm:ss.fffffffffZ",
-      "timestamp_pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\\.[0-9]{9}Z$",
       "draft_2020_12_annotation_trap_mitigated": true
     },
     "immutable_contract_refs": {
@@ -77,6 +76,9 @@
     "schema_version",
     "contract_id",
     "ingestion_receipt_id",
+    "issuer_id",
+    "issuer_authority_role",
+    "partner_issuable",
     "envelope_type",
     "ucf_protocol_id",
     "canonicalization_profile",
@@ -110,6 +112,20 @@
     "ingestion_receipt_id": {
       "$ref": "./partner_package.schema.json#/$defs/Identifier",
       "description": "Identificador único e imutável deste recibo de ingestão."
+    },
+    "issuer_id": {
+      "$ref": "./partner_package.schema.json#/$defs/ArkheIngestionIssuerId",
+      "description": "Identificador exclusivo da autoridade de ingestão Arkhe emissora do recibo (EVD-I09)."
+    },
+    "issuer_authority_role": {
+      "type": "string",
+      "const": "ARKHE_INGESTION_AUTHORITY",
+      "description": "Papel fechado de emissão exclusiva pela autoridade de ingestão Arkhe (EVD-I09)."
+    },
+    "partner_issuable": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante EVD-I09: parceiros nunca podem emitir IngestionReceipt."
     },
     "envelope_type": {
       "type": "string",
@@ -221,6 +237,10 @@
     "received_at_utc": {
       "$ref": "./partner_package.schema.json#/$defs/UtcTimestamp",
       "description": "Instante UTC RFC 3339 estrito do recebimento do envelope."
+    },
+    "migration_record": {
+      "$ref": "./partner_package.schema.json#/$defs/MigrationRecord",
+      "description": "Registro opcional não destrutivo de migração v0.1 -> v0.2 quando o artefato ingerido resulta de transição de fronteira histórica (EVD-I04)."
     },
     "epistemic_locks": {
       "$ref": "./partner_package.schema.json#/$defs/EpistemicLocks",

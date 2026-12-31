@@ -16,12 +16,6 @@
     "epistemic_status": "SPECIFIED_DRAFT",
     "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
     "freeze_lock": "FREEZE_NOT_AUTHORIZED",
-    "normative_locks": {
-      "SEMANTIC_VALIDATORS": "NOT_IMPLEMENTED",
-      "CRYPTOGRAPHIC_VERIFIER": "NOT_IMPLEMENTED",
-      "IMPLEMENTATION": "NOT_AUTHORIZED",
-      "FREEZE": "NOT_AUTHORIZED"
-    },
     "phase_0_locks": {
       "PHYSICAL_TESTS": "NOT_AUTHORIZED",
       "INDUSTRIAL_VALIDATION": "NOT_ESTABLISHED",
@@ -35,35 +29,43 @@
       "HJS-I14",
       "HJS-I15"
     ],
-    "normative_contract_binding": {
-      "master_schema_ref": "docs/contracts/ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2.schema.json",
-      "evd_invariants": [
-        "EVD-I01",
-        "EVD-I02",
-        "EVD-I03",
-        "EVD-I04",
-        "EVD-I05",
-        "EVD-I06",
-        "EVD-I07",
-        "EVD-I08",
-        "EVD-I09",
-        "EVD-I10"
-      ],
-      "external_semantic_rules_range": "SEM-001..SEM-027",
-      "migration_policy": "NON_DESTRUCTIVE_MIGRATION_RECORD_REQUIRED",
-      "migration_record_def": "MigrationRecordV02"
+    "normative_locks": {
+      "SEMANTIC_VALIDATORS": "NOT_IMPLEMENTED",
+      "CRYPTOGRAPHIC_VERIFIER": "NOT_IMPLEMENTED",
+      "IMPLEMENTATION": "NOT_AUTHORIZED",
+      "FREEZE": "NOT_AUTHORIZED"
     },
+    "routing_policy": {
+      "v0_1_schema_id": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.1",
+      "v0_1_version_pattern": "^0\\.1\\.[0-9]+$",
+      "v0_1_target_profile": "v0_1",
+      "v0_2_schema_id": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2",
+      "v0_2_version_pattern": "^(0\\.2\\.[0-9]+|arkhe\\.hardware_evidence\\.[a-z_]+\\.v0\\.2)$",
+      "v0_2_target_profile": "v0_2",
+      "missing_version_rejection_code": "REJECT_SCHEMA_VERSION_MISSING",
+      "unsupported_version_rejection_code": "REJECT_UNSUPPORTED_SCHEMA_VERSION",
+      "migration_policy": "NON_DESTRUCTIVE_MIGRATION_RECORD_REQUIRED"
+    },
+    "evd_invariants": [
+      "EVD-I01",
+      "EVD-I02",
+      "EVD-I03",
+      "EVD-I05",
+      "EVD-I06",
+      "EVD-I07",
+      "EVD-I10"
+    ],
     "cross_field_invariants": [
       "executor_entity_id != independent_verifier_entity_id",
       "partner_package_ref.partner_entity_id != independent_verifier_entity_id",
-      "recorded_at_utc <= calibration_evidence_refs[*].calibration_valid_until_utc"
+      "recorded_at_utc <= calibration_evidence_refs[*].calibration_valid_until_utc",
+      "raw_data.dataset_digest != processed_data.dataset_digest",
+      "raw_data.storage_uri != processed_data.storage_uri",
+      "processed_data.derived_from_raw_digest == raw_data.dataset_digest"
     ],
     "canonicalization_profile": "AOS-JSON-C14N-1",
-    "hardware_canonicalization_profile_ref": "ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1",
     "format_policy": {
       "date_time_policy": "STRICT_RFC3339_UTC_NANOSECOND_REQUIRED",
-      "timestamp_format_label": "YYYY-MM-DDTHH:mm:ss.fffffffffZ",
-      "timestamp_pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\\.[0-9]{9}Z$",
       "draft_2020_12_annotation_trap_mitigated": true
     },
     "immutable_contract_refs": {
@@ -94,6 +96,8 @@
     "hse_clearance_ref",
     "environmental_conditions",
     "raw_data_digest",
+    "raw_data",
+    "processed_data",
     "recorded_at_utc",
     "epistemic_locks",
     "immutable_contract_refs"
@@ -182,6 +186,14 @@
       "$ref": "./partner_package.schema.json#/$defs/PrefixedDigest",
       "description": "Digest criptográfico imutável do conjunto de dados brutos sem edição destrutiva."
     },
+    "raw_data": {
+      "$ref": "#/$defs/RawDataSection",
+      "description": "Seção estrutural imutável de dados brutos coletados diretamente do instrumento (EVD-I07)."
+    },
+    "processed_data": {
+      "$ref": "#/$defs/ProcessedDataSection",
+      "description": "Seção estrutural separada de dados processados derivados de raw_data por pipeline determinístico auditável (EVD-I07)."
+    },
     "recorded_at_utc": {
       "$ref": "./partner_package.schema.json#/$defs/UtcTimestamp",
       "description": "Instante UTC RFC 3339 estrito do registro experimental."
@@ -199,24 +211,105 @@
     "EnvironmentalConditions": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Condições ambientais medidas durante o ensaio de bancada.",
+      "description": "Condições ambientais medidas durante o ensaio de bancada usando exclusivamente classes numéricas determinísticas v0.2 (sem float IEEE-754).",
       "required": [
         "ambient_temperature_c",
-        "relative_humidity_percent",
+        "relative_humidity_ratio",
         "atmospheric_pressure_kpa"
       ],
       "properties": {
         "ambient_temperature_c": {
           "$ref": "./partner_package.schema.json#/$defs/ScientificDecimal",
-          "description": "Temperatura ambiente registrada em graus Celsius como string decimal canônica (-273.15 a 2000), sem float IEEE-754."
+          "description": "Temperatura ambiente registrada em graus Celsius via ScientificDecimal (sem float IEEE-754)."
         },
-        "relative_humidity_percent": {
+        "relative_humidity_ratio": {
           "$ref": "./partner_package.schema.json#/$defs/RatioDecimal",
-          "description": "Umidade relativa registrada em percentual (0–100%) como string decimal canônica, sem float IEEE-754."
+          "description": "Umidade relativa normalizada no intervalo [0, 1] via RatioDecimal (ex.: 0.45 para 45%, sem float IEEE-754)."
         },
         "atmospheric_pressure_kpa": {
           "$ref": "./partner_package.schema.json#/$defs/ScientificDecimal",
-          "description": "Pressão atmosférica registrada em kPa (> 0) como string decimal canônica, sem float IEEE-754."
+          "description": "Pressão atmosférica registrada em kPa via ScientificDecimal (sem float IEEE-754)."
+        }
+      }
+    },
+    "RawDataSection": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Dados brutos imutáveis coletados diretamente do instrumento; estritamente separados de processed_data (EVD-I07).",
+      "required": [
+        "dataset_id",
+        "dataset_digest",
+        "storage_uri",
+        "captured_at_utc",
+        "sample_count",
+        "immutable",
+        "post_processed"
+      ],
+      "properties": {
+        "dataset_id": {
+          "$ref": "./partner_package.schema.json#/$defs/Identifier"
+        },
+        "dataset_digest": {
+          "$ref": "./partner_package.schema.json#/$defs/PrefixedDigest"
+        },
+        "storage_uri": {
+          "$ref": "./partner_package.schema.json#/$defs/StorageUri"
+        },
+        "captured_at_utc": {
+          "$ref": "./partner_package.schema.json#/$defs/UtcTimestamp"
+        },
+        "sample_count": {
+          "$ref": "./partner_package.schema.json#/$defs/BoundedInteger"
+        },
+        "immutable": {
+          "type": "boolean",
+          "const": true
+        },
+        "post_processed": {
+          "type": "boolean",
+          "const": false
+        }
+      }
+    },
+    "ProcessedDataSection": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Dados processados derivados de raw_data por pipeline determinístico auditável (EVD-I07).",
+      "required": [
+        "dataset_id",
+        "dataset_digest",
+        "derived_from_raw_digest",
+        "storage_uri",
+        "processing_pipeline_ref",
+        "processed_at_utc",
+        "derived_metrics"
+      ],
+      "properties": {
+        "dataset_id": {
+          "$ref": "./partner_package.schema.json#/$defs/Identifier"
+        },
+        "dataset_digest": {
+          "$ref": "./partner_package.schema.json#/$defs/PrefixedDigest"
+        },
+        "derived_from_raw_digest": {
+          "$ref": "./partner_package.schema.json#/$defs/PrefixedDigest"
+        },
+        "storage_uri": {
+          "$ref": "./partner_package.schema.json#/$defs/StorageUri"
+        },
+        "processing_pipeline_ref": {
+          "$ref": "./partner_package.schema.json#/$defs/Identifier"
+        },
+        "processed_at_utc": {
+          "$ref": "./partner_package.schema.json#/$defs/UtcTimestamp"
+        },
+        "derived_metrics": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "$ref": "./partner_package.schema.json#/$defs/NamedMeasurement"
+          }
         }
       }
     },

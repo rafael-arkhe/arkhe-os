@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://arkhe.computer/schemas/aos/v1/AOS-IPC-001.schema.json",
-  "title": "AOS-IPC-001 — Contrato de Comunicação Autenticada entre Subsistemas (Gate G5)",
-  "description": "Especificação normativa fechada (JSON Schema Draft 2020-12) do contrato AOS-IPC-001 entre IPC Service e System Services (ARKHE-OS-ARCHITECTURE-v0.1 §2.4, §7, §12.2). Formaliza MessageEnvelope com sender_identity atribuído exclusivamente fora do payload pelo substrato (SO_PEERCRED + process_start_identity em paridade com AOS-AUTH-001), limites anti-DoS com reserva de canal de contenção e rejeição recursiva de campos desconhecidos em modo fail-closed sobre ARKHE-OS / LINUX-KERNEL-SUBSTRATE.",
+  "title": "AOS-IPC-001 — Contrato de Comunicação Autenticada e Fronteira IPC (Gate G5)",
+  "description": "Especificação normativa fechada (JSON Schema Draft 2020-12) do contrato AOS-IPC-001 entre IPC Service e System Services (ARKHE-OS-ARCHITECTURE-v0.1 §2.4, §7, §12.2, D08). Formaliza os invariantes AOS-IPC-I01..I06, autenticação obrigatória de remetente via SO_PEERCRED e process_start_identity em paridade com AOS-AUTH-001, envelopes canônicos sem fallback legado de External AAD, governança de fila com reserva prioritária para revogação e contenção (K-T23) e fronteira de egresso default-deny (K-T24, K-T25) sobre ARKHE-OS / LINUX-KERNEL-SUBSTRATE.",
   "x-aos-contract": {
     "contract_id": "AOS-IPC-001",
     "version": "0.1.0-draft",
@@ -15,18 +15,17 @@
     "epistemic_status": "SPECIFIED_DRAFT",
     "implementation_status": "NOT_AUTHORIZED",
     "freeze_status": "FREEZE_NOT_AUTHORIZED",
-    "promotion_requirement": "Promoção para VERIFIED_IN_SCOPE proibida apenas por schema; exige execução completa das fixtures AOS-FX-017..022 nos níveis T0-T7 (Gate G5) e relatório de homologação válido (AOS-I20).",
+    "promotion_requirement": "Promoção para VERIFIED_IN_SCOPE proibida apenas por schema; exige execução das fixtures AOS-FX-017..022 nos níveis T0-T2 (Gate G5) e relatório de homologação válido (AOS-I20).",
     "invariants": [
-      "AOS-I01",
-      "AOS-I04",
-      "AOS-I08",
+      "AOS-IPC-I01",
+      "AOS-IPC-I02",
+      "AOS-IPC-I03",
+      "AOS-IPC-I04",
+      "AOS-IPC-I05",
+      "AOS-IPC-I06",
       "AOS-I17",
       "AOS-I18",
-      "AOS-I20",
-      "K-I03",
-      "K-I07",
-      "K-I08",
-      "K-I11"
+      "AOS-I20"
     ],
     "threats": [
       "AOS-T12",
@@ -47,12 +46,7 @@
     "test_levels": [
       "T0",
       "T1",
-      "T2",
-      "T3",
-      "T4",
-      "T5",
-      "T6",
-      "T7"
+      "T2"
     ]
   },
   "type": "object",
@@ -61,18 +55,22 @@
     "schema_version",
     "contract_id",
     "substrate",
-    "message_envelope",
-    "anti_dos_limits",
-    "transport_security",
-    "delivery_verdict",
+    "message_id",
+    "channel_id",
+    "transport_kind",
+    "process_start_identity",
+    "peer_authentication",
+    "queue_governance",
+    "egress_boundary",
+    "verdict",
     "denial_reason_codes",
-    "evaluated_at_monotonic_ns",
+    "observed_at_monotonic_ns",
     "evidence_digest"
   ],
   "properties": {
     "schema_version": {
       "type": "string",
-      "const": "aos.ipc.envelope.v1",
+      "const": "aos.ipc.authenticated.v1",
       "description": "Versão fechada do contrato de comunicação autenticada AOS-IPC-001."
     },
     "contract_id": {
@@ -85,280 +83,271 @@
       "const": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
       "description": "Substrato oficial obrigatório do perfil v0.1 (§2.4); seL4 permanece apenas como pesquisa futura (AOS-MICROKERNEL)."
     },
-    "message_envelope": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "MessageEnvelope canônico com sender_identity atribuído exclusivamente fora do payload (mitiga K-T22).",
-      "required": [
-        "message_id",
-        "correlation_id",
-        "destination_service",
-        "sender_identity",
-        "payload"
-      ],
-      "properties": {
-        "message_id": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": ".*\\S.*",
-          "description": "Identificador único do envelope de mensagem IPC."
-        },
-        "correlation_id": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": ".*\\S.*",
-          "description": "Identificador de correlação de auditoria ponta a ponta."
-        },
-        "destination_service": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": ".*\\S.*",
-          "description": "Serviço de sistema destinatário explicitamente endereçado."
-        },
-        "sender_identity": {
-          "type": "object",
-          "additionalProperties": false,
-          "description": "Identidade do remetente atribuída fora do payload pelo kernel/IPC Service (SO_PEERCRED + process_start_identity em paridade com AOS-AUTH-001).",
-          "required": [
-            "attributed_by_kernel",
-            "attribution_source",
-            "payload_self_attestation_allowed",
-            "trust_domain",
-            "process_start_identity"
-          ],
-          "properties": {
-            "attributed_by_kernel": {
-              "type": "boolean",
-              "description": "Confirma atribuição direta da identidade pelo kernel/IPC Service fora do payload."
-            },
-            "attribution_source": {
-              "type": "string",
-              "enum": [
-                "LINUX_SO_PEERCRED_AND_PROC_IDENTITY",
-                "LINUX_SCM_CREDENTIALS_VERIFIED"
-              ],
-              "description": "Mecanismo de kernel utilizado para autenticar o remetente fora do payload."
-            },
-            "payload_self_attestation_allowed": {
-              "type": "boolean",
-              "const": false,
-              "description": "Invariante normativa (K-T22): auto-declaração de identidade dentro do payload é sempre proibida."
-            },
-            "trust_domain": {
-              "type": "string",
-              "enum": [
-                "TD0",
-                "TD1",
-                "TD2",
-                "TD3",
-                "TD4",
-                "TD5",
-                "TD6",
-                "TD7"
-              ],
-              "description": "Domínio de confiança autenticado do remetente."
-            },
-            "process_start_identity": {
-              "type": "object",
-              "additionalProperties": false,
-              "description": "Identidade imutável de início do processo remetente em paridade exata com AOS-AUTH-001 e AOS-PROC-001.",
-              "required": [
-                "pid",
-                "start_time_ns",
-                "boot_id",
-                "uid",
-                "gid",
-                "binary_hash"
-              ],
-              "properties": {
-                "pid": {
-                  "type": "integer",
-                  "minimum": 1,
-                  "maximum": 4294967295
-                },
-                "start_time_ns": {
-                  "type": "integer",
-                  "minimum": 1
-                },
-                "boot_id": {
-                  "type": "string",
-                  "minLength": 1,
-                  "pattern": ".*\\S.*"
-                },
-                "uid": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 4294967295
-                },
-                "gid": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 4294967295
-                },
-                "binary_hash": {
-                  "type": "string",
-                  "pattern": "^sha256:[0-9a-f]{64}$"
-                }
-              }
-            }
-          }
-        },
-        "payload": {
-          "type": "object",
-          "additionalProperties": false,
-          "description": "Corpo opaco da mensagem; proibido carregar identidade autoritativa do remetente.",
-          "required": [
-            "content_type",
-            "payload_size_bytes",
-            "payload_digest",
-            "contains_sender_identity_claim"
-          ],
-          "properties": {
-            "content_type": {
-              "type": "string",
-              "enum": [
-                "application/aos-cbor-c14n-1",
-                "application/aos-json-c14n-1"
-              ],
-              "description": "Formato canônico aceito na fronteira IPC."
-            },
-            "payload_size_bytes": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 1048576,
-              "description": "Tamanho do payload em bytes limitado pelo teto anti-DoS (máximo 1 MiB)."
-            },
-            "payload_digest": {
-              "type": "string",
-              "pattern": "^sha256:[0-9a-f]{64}$",
-              "description": "Digest SHA-256 canônico do payload serializado."
-            },
-            "contains_sender_identity_claim": {
-              "type": "boolean",
-              "const": false,
-              "description": "Garante separação estrita: o payload não pode declarar identidade de remetente."
-            }
-          }
-        }
-      }
+    "message_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Identificador único da mensagem IPC avaliada pelo IPC Service."
     },
-    "anti_dos_limits": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Limites anti-DoS e proteção de fila para sinais de contenção e revogação (mitiga K-T23, K-I07, K-I11).",
-      "required": [
-        "max_message_bytes",
-        "max_queue_depth",
-        "max_messages_per_second",
-        "max_fd_pass_count",
-        "containment_channel_reserved",
-        "queue_overflow_policy"
-      ],
-      "properties": {
-        "max_message_bytes": {
-          "type": "integer",
-          "minimum": 64,
-          "maximum": 1048576,
-          "description": "Tamanho máximo permitido por mensagem em bytes (teto normativo 1 MiB)."
-        },
-        "max_queue_depth": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 4096,
-          "description": "Profundidade máxima da fila IPC por remetente/canal."
-        },
-        "max_messages_per_second": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 10000,
-          "description": "Taxa máxima de mensagens por segundo por principal."
-        },
-        "max_fd_pass_count": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4,
-          "description": "Limite rígido de descritores de arquivo (SCM_RIGHTS) por mensagem."
-        },
-        "containment_channel_reserved": {
-          "type": "boolean",
-          "description": "Confirma reserva dedicada de fila para sinais de revogação, ActionGate e kill switch (K-T23)."
-        },
-        "queue_overflow_policy": {
-          "type": "string",
-          "const": "FAIL_CLOSED_DROP_AND_AUDIT",
-          "description": "Política obrigatória em sobrecarga: descarte fail-closed com registro de auditoria."
-        }
-      }
+    "channel_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Identificador estável do canal IPC governado."
     },
-    "transport_security": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Controles de transporte IPC e fronteira de egresso (mitiga K-T22, K-T24, K-T25).",
-      "required": [
-        "channel_kind",
-        "peer_cred_verified",
-        "egress_default_deny_enforced",
-        "capability_token_digest"
-      ],
-      "properties": {
-        "channel_kind": {
-          "type": "string",
-          "enum": [
-            "UDS_SEQPACKET",
-            "UDS_STREAM",
-            "NETLINK_AUTHENTICATED",
-            "SHARED_IPC_GUARDED"
-          ],
-          "description": "Tipo de transporte IPC local autenticado."
-        },
-        "peer_cred_verified": {
-          "type": "boolean",
-          "description": "Confirma verificação efetiva de credenciais de peer pelo kernel."
-        },
-        "egress_default_deny_enforced": {
-          "type": "boolean",
-          "description": "Confirma enforcement da política default-deny de rede/egresso no canal (K-T24)."
-        },
-        "capability_token_digest": {
-          "type": "string",
-          "pattern": "^sha256:[0-9a-f]{64}$",
-          "description": "Digest SHA-256 da capacidade AOS-AUTH-001 vinculada ao despacho IPC."
-        }
-      }
-    },
-    "delivery_verdict": {
+    "transport_kind": {
       "type": "string",
       "enum": [
-        "ALLOWED",
+        "AF_UNIX_SEQPACKET",
+        "AF_UNIX_STREAM",
+        "GENERIC_NETLINK_VERSIONED",
+        "AUDIT_RING_BUFFER_RO"
+      ],
+      "description": "Transporte local autenticado admitido na fronteira IPC (D08)."
+    },
+    "process_start_identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Identidade imutável de início do processo remetente em paridade com AOS-AUTH-001 e AOS-PROC-001 (AOS-IPC-I01, K-T22).",
+      "required": [
+        "pid",
+        "start_time_ns",
+        "boot_id",
+        "uid",
+        "gid",
+        "binary_hash"
+      ],
+      "properties": {
+        "pid": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "description": "Identificador numérico do processo remetente."
+        },
+        "start_time_ns": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Instante monotônico de criação do processo remetente em nanossegundos."
+        },
+        "boot_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador único do ciclo de boot associado ao processo remetente."
+        },
+        "uid": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "UID efetivo imutável no início do processo remetente."
+        },
+        "gid": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "GID efetivo imutável no início do processo remetente."
+        },
+        "binary_hash": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Digest SHA-256 canônico do binário executável do processo remetente."
+        }
+      }
+    },
+    "peer_authentication": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Controles de autenticação de par, parsing canônico e External AAD COSE_Sign1 (AOS-IPC-I01, AOS-IPC-I02, K-T22).",
+      "required": [
+        "so_peercred_verified",
+        "capability_token_verified",
+        "cose_external_aad",
+        "legacy_aad_fallback_allowed",
+        "canonical_profile",
+        "sender_trust_domain",
+        "recipient_trust_domain"
+      ],
+      "properties": {
+        "so_peercred_verified": {
+          "type": "boolean",
+          "description": "Confirma verificação de credenciais de kernel via SO_PEERCRED/SCM_CREDENTIALS."
+        },
+        "capability_token_verified": {
+          "type": "boolean",
+          "description": "Confirma validação criptográfica do token de capacidade AOS-AUTH-001."
+        },
+        "cose_external_aad": {
+          "type": "string",
+          "const": "ARKHE-AOS-AUTH-001-v1",
+          "description": "External AAD canônico único aceito para envelopes COSE_Sign1 (AOS-IPC-I02)."
+        },
+        "legacy_aad_fallback_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante AOS-IPC-I02: fallback para External AAD legado é estritamente proibido."
+        },
+        "canonical_profile": {
+          "type": "string",
+          "enum": [
+            "AOS-CBOR-C14N-1",
+            "AOS-JSON-C14N-1"
+          ],
+          "description": "Perfil determinístico de serialização imposto na fronteira IPC."
+        },
+        "sender_trust_domain": {
+          "type": "string",
+          "enum": [
+            "TD0",
+            "TD1",
+            "TD2",
+            "TD3",
+            "TD4",
+            "TD5",
+            "TD6",
+            "TD7"
+          ],
+          "description": "Domínio de confiança do remetente da mensagem IPC."
+        },
+        "recipient_trust_domain": {
+          "type": "string",
+          "enum": [
+            "TD0",
+            "TD1",
+            "TD2",
+            "TD3",
+            "TD4",
+            "TD5",
+            "TD6",
+            "TD7"
+          ],
+          "description": "Domínio de confiança do serviço destinatário da mensagem IPC."
+        }
+      }
+    },
+    "queue_governance": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Governança de filas IPC, backpressure fail-closed e reserva prioritária para revogação e contenção (AOS-IPC-I03, AOS-IPC-I04, K-T23).",
+      "required": [
+        "priority_class",
+        "backpressure_policy",
+        "containment_queue_reserved",
+        "max_payload_bytes",
+        "payload_bytes",
+        "queue_depth",
+        "queue_capacity"
+      ],
+      "properties": {
+        "priority_class": {
+          "type": "string",
+          "enum": [
+            "CONTAINMENT_KILL_SWITCH",
+            "REVOCATION_CONTROL",
+            "ACTION_GATE_DECISION",
+            "SYSTEM_SERVICE",
+            "WORKLOAD_DATA"
+          ],
+          "description": "Classe de prioridade da mensagem na fila IPC."
+        },
+        "backpressure_policy": {
+          "type": "string",
+          "enum": [
+            "FAIL_CLOSED_REJECT",
+            "DROP_LOW_PRIORITY_ONLY"
+          ],
+          "description": "Política de contrapressão sob saturação de fila (K-T23)."
+        },
+        "containment_queue_reserved": {
+          "type": "boolean",
+          "description": "Confirma reserva dedicada de fila para sinais de contenção, kill switch e revogação (AOS-IPC-I03)."
+        },
+        "max_payload_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1048576,
+          "description": "Limite máximo de payload permitido no canal em bytes."
+        },
+        "payload_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1048576,
+          "description": "Tamanho efetivo do payload transportado em bytes."
+        },
+        "queue_depth": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Profundidade observada da fila IPC no momento da avaliação."
+        },
+        "queue_capacity": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Capacidade máxima configurada da fila IPC."
+        }
+      }
+    },
+    "egress_boundary": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Controles de fronteira de rede/egresso default-deny e semântica de confirmação (AOS-IPC-I05, AOS-IPC-I06, K-T24, K-T25).",
+      "required": [
+        "default_deny_enforced",
+        "raw_socket_forbidden",
+        "ack_implies_completed",
+        "mtls_required_for_external_bridge"
+      ],
+      "properties": {
+        "default_deny_enforced": {
+          "type": "boolean",
+          "description": "Confirma aplicação ativa de política default-deny de egresso (K-T24)."
+        },
+        "raw_socket_forbidden": {
+          "type": "boolean",
+          "const": true,
+          "description": "Invariante AOS-IPC-I05: sockets brutos para contorno de egresso são estritamente proibidos."
+        },
+        "ack_implies_completed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante AOS-IPC-I06: ACK de transporte IPC nunca promove efeito para COMPLETED."
+        },
+        "mtls_required_for_external_bridge": {
+          "type": "boolean",
+          "description": "Confirma exigência de mTLS em pontes externas de verificação/ancoragem (K-T25)."
+        }
+      }
+    },
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "DELIVERED",
         "DENIED",
         "RATE_LIMITED",
         "QUARANTINED"
       ],
-      "description": "Veredito fail-closed do IPC Service sobre a entrega do MessageEnvelope."
+      "description": "Veredito fail-closed do IPC Service sobre a entrega da mensagem."
     },
     "denial_reason_codes": {
       "type": "array",
       "items": {
         "type": "string",
         "enum": [
-          "SENDER_IDENTITY_UNATTRIBUTED",
-          "PEER_CRED_VERIFICATION_FAILED",
-          "PAYLOAD_SIZE_LIMIT_EXCEEDED",
-          "QUEUE_DEPTH_EXCEEDED",
-          "RATE_LIMIT_EXCEEDED",
-          "FD_PASS_LIMIT_EXCEEDED",
-          "CONTAINMENT_CHANNEL_UNRESERVED",
+          "PEER_CRED_MISMATCH",
+          "PID_REUSE_DETECTED",
+          "CAPABILITY_TOKEN_INVALID",
+          "CANONICAL_PARSING_FAILED",
+          "QUEUE_BACKPRESSURE_REJECTED",
+          "CONTAINMENT_RESERVE_MISSING",
           "EGRESS_DEFAULT_DENY_VIOLATION",
-          "UNKNOWN_FIELD_REJECTED",
-          "CAPABILITY_BINDING_INVALID"
+          "PAYLOAD_LIMIT_EXCEEDED",
+          "TRUST_DOMAIN_BOUNDARY_DENIED"
         ]
       },
-      "description": "Códigos explícitos de negação; obrigatório e não vazio sempre que delivery_verdict != ALLOWED (AOS-I18)."
+      "description": "Códigos explícitos de negação; obrigatório e não vazio sempre que verdict != DELIVERED (AOS-I18)."
     },
-    "evaluated_at_monotonic_ns": {
+    "observed_at_monotonic_ns": {
       "type": "integer",
       "minimum": 0,
-      "description": "Instante monotônico em nanossegundos em que o envelope IPC foi avaliado."
+      "description": "Instante monotônico em nanossegundos em que a mensagem IPC foi avaliada."
     },
     "evidence_digest": {
       "type": "string",
@@ -370,40 +359,39 @@
     {
       "if": {
         "properties": {
-          "delivery_verdict": {
-            "const": "ALLOWED"
+          "verdict": {
+            "const": "DELIVERED"
           }
         },
         "required": [
-          "delivery_verdict"
+          "verdict"
         ]
       },
       "then": {
         "properties": {
-          "message_envelope": {
+          "peer_authentication": {
             "properties": {
-              "sender_identity": {
-                "properties": {
-                  "attributed_by_kernel": {
-                    "const": true
-                  }
-                }
-              }
-            }
-          },
-          "anti_dos_limits": {
-            "properties": {
-              "containment_channel_reserved": {
-                "const": true
-              }
-            }
-          },
-          "transport_security": {
-            "properties": {
-              "peer_cred_verified": {
+              "so_peercred_verified": {
                 "const": true
               },
-              "egress_default_deny_enforced": {
+              "capability_token_verified": {
+                "const": true
+              }
+            }
+          },
+          "queue_governance": {
+            "properties": {
+              "containment_queue_reserved": {
+                "const": true
+              }
+            }
+          },
+          "egress_boundary": {
+            "properties": {
+              "default_deny_enforced": {
+                "const": true
+              },
+              "mtls_required_for_external_bridge": {
                 "const": true
               }
             }
@@ -417,7 +405,7 @@
     {
       "if": {
         "properties": {
-          "delivery_verdict": {
+          "verdict": {
             "enum": [
               "DENIED",
               "RATE_LIMITED",
@@ -426,13 +414,46 @@
           }
         },
         "required": [
-          "delivery_verdict"
+          "verdict"
         ]
       },
       "then": {
         "properties": {
           "denial_reason_codes": {
             "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "queue_governance": {
+            "properties": {
+              "priority_class": {
+                "enum": [
+                  "CONTAINMENT_KILL_SWITCH",
+                  "REVOCATION_CONTROL"
+                ]
+              }
+            },
+            "required": [
+              "priority_class"
+            ]
+          }
+        },
+        "required": [
+          "queue_governance"
+        ]
+      },
+      "then": {
+        "properties": {
+          "verdict": {
+            "enum": [
+              "DELIVERED",
+              "DENIED",
+              "QUARANTINED"
+            ]
           }
         }
       }

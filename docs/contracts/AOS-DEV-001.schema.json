@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://arkhe.computer/schemas/aos/v1/AOS-DEV-001.schema.json",
-  "title": "AOS-DEV-001 — Contrato de Ciclo de Vida de Dispositivos e Proteção DMA/IOMMU (Gate G5)",
-  "description": "Especificação normativa fechada (JSON Schema Draft 2020-12) do contrato AOS-DEV-001 entre Device Manager e Drivers e serviços (ARKHE-OS-ARCHITECTURE-v0.1 §2.4, §8, §12.2). Formaliza DeviceDescriptor com domínio IOMMU obrigatório, proibição absoluta de DMA não mediado e máquina de estados fechada DISCOVERED..DETACHED em modo fail-closed sobre ARKHE-OS / LINUX-KERNEL-SUBSTRATE.",
+  "title": "AOS-DEV-001 — Contrato de Ciclo de Vida de Dispositivos, Drivers e Proteção DMA/IOMMU (Gate G5)",
+  "description": "Especificação normativa fechada (JSON Schema Draft 2020-12) do contrato AOS-DEV-001 entre Device Manager e Drivers e serviços (ARKHE-OS-ARCHITECTURE-v0.1 §2.4, §8, §12.2, D07). Formaliza os invariantes AOS-DEV-I01..I06, os 9 estados canônicos do ciclo de vida de dispositivos, enforcement obrigatório de IOMMU/DMA remapping em modo estrito sem passthrough (K-T02), isolamento de drivers/ioctl e política default-deny para dispositivos removíveis USB/Thunderbolt (K-T18), além de paridade de process_start_identity com AOS-AUTH-001 sobre ARKHE-OS / LINUX-KERNEL-SUBSTRATE.",
   "x-aos-contract": {
     "contract_id": "AOS-DEV-001",
     "version": "0.1.0-draft",
@@ -15,15 +15,17 @@
     "epistemic_status": "SPECIFIED_DRAFT",
     "implementation_status": "NOT_AUTHORIZED",
     "freeze_status": "FREEZE_NOT_AUTHORIZED",
-    "promotion_requirement": "Promoção para VERIFIED_IN_SCOPE proibida apenas por schema; exige execução completa das fixtures AOS-FX-023..028 nos níveis T0-T7 (Gate G5) e relatório de homologação válido (AOS-I20).",
+    "promotion_requirement": "Promoção para VERIFIED_IN_SCOPE proibida apenas por schema; exige execução das fixtures AOS-FX-023..028 nos níveis T0-T2 (Gate G5) e relatório de homologação válido (AOS-I20).",
     "invariants": [
-      "AOS-I13",
-      "AOS-I15",
+      "AOS-DEV-I01",
+      "AOS-DEV-I02",
+      "AOS-DEV-I03",
+      "AOS-DEV-I04",
+      "AOS-DEV-I05",
+      "AOS-DEV-I06",
       "AOS-I17",
       "AOS-I18",
-      "AOS-I20",
-      "K-I02",
-      "K-I06"
+      "AOS-I20"
     ],
     "threats": [
       "AOS-T14",
@@ -42,34 +44,27 @@
     "test_levels": [
       "T0",
       "T1",
-      "T2",
-      "T3",
-      "T4",
-      "T5",
-      "T6",
-      "T7"
+      "T2"
     ],
     "device_states": [
       "DISCOVERED",
-      "ENUMERATING",
-      "IOMMU_BOUND",
-      "AUTHORIZING",
+      "AUTHENTICATING",
+      "BOUND_ISOLATED",
       "ACTIVE",
       "SUSPENDED",
       "QUARANTINED",
+      "REVOKED",
       "DETACHING",
-      "DETACHED"
+      "REMOVED"
     ],
     "forbidden_transitions": [
       "DISCOVERED->ACTIVE",
-      "DISCOVERED->AUTHORIZING",
-      "ENUMERATING->ACTIVE",
-      "ENUMERATING->AUTHORIZING",
-      "IOMMU_BOUND->ACTIVE",
+      "DISCOVERED->BOUND_ISOLATED",
       "QUARANTINED->ACTIVE",
-      "QUARANTINED->AUTHORIZING",
-      "DETACHING->ACTIVE",
-      "DETACHED->*"
+      "QUARANTINED->BOUND_ISOLATED",
+      "REVOKED->ACTIVE",
+      "REVOKED->BOUND_ISOLATED",
+      "REMOVED->*"
     ]
   },
   "type": "object",
@@ -79,12 +74,16 @@
     "contract_id",
     "substrate",
     "event_id",
-    "device_descriptor",
-    "iommu_domain",
+    "device_id",
+    "bus_type",
+    "removable",
+    "process_start_identity",
+    "dma_iommu_controls",
+    "driver_isolation",
     "from_state",
     "to_state",
-    "transition_verdict",
-    "denial_reason_codes",
+    "verdict",
+    "violation_codes",
     "observed_at_monotonic_ns",
     "evidence_digest"
   ],
@@ -92,7 +91,7 @@
     "schema_version": {
       "type": "string",
       "const": "aos.dev.lifecycle.v1",
-      "description": "Versão fechada do contrato de ciclo de vida de dispositivos AOS-DEV-001."
+      "description": "Versão fechada do contrato de ciclo de vida de dispositivos e proteção DMA/IOMMU AOS-DEV-001."
     },
     "contract_id": {
       "type": "string",
@@ -108,118 +107,153 @@
       "type": "string",
       "minLength": 1,
       "pattern": ".*\\S.*",
-      "description": "Identificador único do evento de transição de ciclo de vida de dispositivo."
+      "description": "Identificador único do evento de transição do ciclo de vida do dispositivo."
     },
-    "device_descriptor": {
+    "device_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Identificador estável do dispositivo físico ou virtual governado."
+    },
+    "bus_type": {
+      "type": "string",
+      "enum": [
+        "PCIE",
+        "USB",
+        "THUNDERBOLT",
+        "PLATFORM",
+        "NVME",
+        "VIRTIO"
+      ],
+      "description": "Barramento de hardware ao qual o dispositivo está acoplado."
+    },
+    "removable": {
+      "type": "boolean",
+      "description": "Indica se o dispositivo é removível/hotplug (sujeito a política default-deny D07)."
+    },
+    "process_start_identity": {
       "type": "object",
       "additionalProperties": false,
-      "description": "DeviceDescriptor canônico identificando dispositivo, barramento, driver e firmware (mitiga K-T02, K-T18).",
+      "description": "Identidade imutável de início do processo de driver/serviço titular em paridade com AOS-AUTH-001 e AOS-PROC-001 (AOS-DEV-I01).",
       "required": [
-        "device_id",
-        "bus_type",
-        "vendor_id",
-        "product_id",
-        "device_class",
-        "driver_identity",
-        "firmware_digest"
+        "pid",
+        "start_time_ns",
+        "boot_id",
+        "uid",
+        "gid",
+        "binary_hash"
       ],
       "properties": {
-        "device_id": {
+        "pid": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "start_time_ns": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "boot_id": {
           "type": "string",
           "minLength": 1,
-          "pattern": ".*\\S.*",
-          "description": "Identificador estável do dispositivo no barramento (ex.: endereço PCI BDF ou caminho USB)."
+          "pattern": ".*\\S.*"
         },
-        "bus_type": {
-          "type": "string",
-          "enum": [
-            "PCIe",
-            "USB",
-            "VIRTIO",
-            "PLATFORM",
-            "NVME",
-            "TPM"
-          ],
-          "description": "Tipo de barramento físico ou virtual do dispositivo."
+        "uid": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
         },
-        "vendor_id": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": ".*\\S.*",
-          "description": "Identificador do fabricante do dispositivo."
+        "gid": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
         },
-        "product_id": {
+        "binary_hash": {
           "type": "string",
-          "minLength": 1,
-          "pattern": ".*\\S.*",
-          "description": "Identificador do modelo/produto do dispositivo."
-        },
-        "device_class": {
-          "type": "string",
-          "enum": [
-            "STORAGE",
-            "NETWORK",
-            "CRYPTO_TPM",
-            "INPUT_HID",
-            "DISPLAY",
-            "ACCELERATOR",
-            "REMOVABLE_EXTERNAL"
-          ],
-          "description": "Classe funcional do dispositivo para aplicação de política de isolamento."
-        },
-        "driver_identity": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": ".*\\S.*",
-          "description": "Identificador do driver assinado vinculado ao dispositivo."
-        },
-        "firmware_digest": {
-          "type": "string",
-          "pattern": "^sha256:[0-9a-f]{64}$",
-          "description": "Digest SHA-256 canônico da imagem/medição de firmware do dispositivo."
+          "pattern": "^sha256:[0-9a-f]{64}$"
         }
       }
     },
-    "iommu_domain": {
+    "dma_iommu_controls": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Domínio IOMMU obrigatório com isolamento estrito de DMA e interrupções (K-T02, K-I06).",
+      "description": "Controles obrigatórios de isolamento DMA via IOMMU sem passthrough (AOS-DEV-I02, K-T02).",
       "required": [
-        "iommu_enabled",
-        "domain_id",
-        "domain_type",
-        "unmediated_dma_allowed",
-        "dma_bounce_buffer_isolated",
-        "interrupt_remapping_enabled"
+        "iommu_technology",
+        "iommu_strict_mode",
+        "dma_remapping_enforced",
+        "iommu_passthrough_allowed",
+        "dma_domain_id"
       ],
       "properties": {
-        "iommu_enabled": {
-          "type": "boolean",
-          "description": "Confirma IOMMU ativo (VT-d / AMD-Vi / SMMU) atribuído ao dispositivo."
+        "iommu_technology": {
+          "type": "string",
+          "enum": [
+            "INTEL_VTD",
+            "AMD_VI",
+            "ARM_SMMU",
+            "NONE"
+          ],
+          "description": "Tecnologia IOMMU ativa; NONE é proibido para estados BOUND_ISOLATED ou ACTIVE."
         },
-        "domain_id": {
+        "iommu_strict_mode": {
+          "type": "boolean",
+          "description": "Confirma operação IOMMU em modo estrito sem lazy flush."
+        },
+        "dma_remapping_enforced": {
+          "type": "boolean",
+          "description": "Confirma remapeamento de DMA ativo por tabela de páginas IOMMU (K-T02)."
+        },
+        "iommu_passthrough_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante AOS-DEV-I02: passthrough direto de DMA é estritamente proibido."
+        },
+        "dma_domain_id": {
           "type": "string",
           "minLength": 1,
           "pattern": ".*\\S.*",
-          "description": "Identificador único do domínio/grupo IOMMU isolado para o dispositivo."
+          "description": "Identificador do domínio IOMMU isolado atribuído ao dispositivo."
+        }
+      }
+    },
+    "driver_isolation": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Controles de assinatura de driver, lista branca de ioctl e política default-deny de dispositivos removíveis (AOS-DEV-I03, AOS-DEV-I04, K-T18, D07).",
+      "required": [
+        "driver_signature_verified",
+        "userspace_driver_isolated",
+        "ioctl_allowlist_enforced",
+        "removable_default_deny_enforced",
+        "explicit_authorization_present",
+        "driver_binary_hash"
+      ],
+      "properties": {
+        "driver_signature_verified": {
+          "type": "boolean",
+          "description": "Confirma assinatura criptográfica válida do driver carregado (AOS-DEV-I03)."
         },
-        "domain_type": {
+        "userspace_driver_isolated": {
+          "type": "boolean",
+          "description": "Indica isolamento de driver em domínio restrito de espaço de usuário ou perfil LSM endurecido."
+        },
+        "ioctl_allowlist_enforced": {
+          "type": "boolean",
+          "description": "Confirma filtragem estrita de ioctl por lista branca (K-T18)."
+        },
+        "removable_default_deny_enforced": {
+          "type": "boolean",
+          "description": "Confirma política default-deny ativa para dispositivos removíveis USB/Thunderbolt (D07)."
+        },
+        "explicit_authorization_present": {
+          "type": "boolean",
+          "description": "Confirma presença de autorização explícita para vinculação de dispositivo removível (AOS-DEV-I04)."
+        },
+        "driver_binary_hash": {
           "type": "string",
-          "const": "DMA_REMAPPED_STRICT",
-          "description": "Modo obrigatório do domínio IOMMU; modo passthrough/identity é proibido."
-        },
-        "unmediated_dma_allowed": {
-          "type": "boolean",
-          "const": false,
-          "description": "Invariante normativa (K-T02, K-I06): DMA não mediado é estritamente proibido."
-        },
-        "dma_bounce_buffer_isolated": {
-          "type": "boolean",
-          "description": "Confirma isolamento de buffers de DMA contra leitura/escrita em memória de kernel."
-        },
-        "interrupt_remapping_enabled": {
-          "type": "boolean",
-          "description": "Confirma remapeamento de interrupções ativo na IOMMU."
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Digest SHA-256 canônico do binário/módulo de driver autorizado."
         }
       }
     },
@@ -227,62 +261,62 @@
       "type": "string",
       "enum": [
         "DISCOVERED",
-        "ENUMERATING",
-        "IOMMU_BOUND",
-        "AUTHORIZING",
+        "AUTHENTICATING",
+        "BOUND_ISOLATED",
         "ACTIVE",
         "SUSPENDED",
         "QUARANTINED",
+        "REVOKED",
         "DETACHING",
-        "DETACHED"
+        "REMOVED"
       ],
-      "description": "Estado de origem na máquina de estados fechada DISCOVERED..DETACHED."
+      "description": "Estado de origem entre os 9 estados canônicos do ciclo de vida de dispositivos."
     },
     "to_state": {
       "type": "string",
       "enum": [
         "DISCOVERED",
-        "ENUMERATING",
-        "IOMMU_BOUND",
-        "AUTHORIZING",
+        "AUTHENTICATING",
+        "BOUND_ISOLATED",
         "ACTIVE",
         "SUSPENDED",
         "QUARANTINED",
+        "REVOKED",
         "DETACHING",
-        "DETACHED"
+        "REMOVED"
       ],
-      "description": "Estado de destino solicitado na máquina de estados fechada DISCOVERED..DETACHED."
+      "description": "Estado de destino solicitado entre os 9 estados canônicos do ciclo de vida de dispositivos."
     },
-    "transition_verdict": {
+    "verdict": {
       "type": "string",
       "enum": [
         "ALLOWED",
         "DENIED",
         "QUARANTINED"
       ],
-      "description": "Veredito fail-closed do Device Manager sobre a transição de ciclo de vida."
+      "description": "Veredito fail-closed do Device Manager sobre a transição solicitada (AOS-DEV-I05, AOS-DEV-I06)."
     },
-    "denial_reason_codes": {
+    "violation_codes": {
       "type": "array",
       "items": {
         "type": "string",
         "enum": [
-          "FORBIDDEN_DEVICE_TRANSITION",
-          "IOMMU_DOMAIN_UNBOUND",
-          "UNMEDIATED_DMA_FORBIDDEN",
-          "INTERRUPT_REMAPPING_INACTIVE",
-          "DMA_BOUNCE_BUFFER_UNISOLATED",
+          "IOMMU_DISABLED",
+          "DMA_REMAPPING_NOT_ENFORCED",
           "DRIVER_SIGNATURE_INVALID",
-          "QUARANTINE_EXIT_FORBIDDEN",
-          "DETACHED_RESURRECTION_FORBIDDEN"
+          "IOCTL_ALLOWLIST_MISSING",
+          "REMOVABLE_DEVICE_UNAUTHORIZED",
+          "FORBIDDEN_STATE_TRANSITION",
+          "TERMINAL_DEVICE_RESURRECTION",
+          "DRIVER_ISOLATION_MISSING"
         ]
       },
-      "description": "Códigos explícitos de negação; obrigatório e não vazio quando transition_verdict != ALLOWED (AOS-I18)."
+      "description": "Códigos explícitos de violação; obrigatório e não vazio sempre que verdict != ALLOWED (AOS-I18)."
     },
     "observed_at_monotonic_ns": {
       "type": "integer",
       "minimum": 0,
-      "description": "Instante monotônico em nanossegundos em que a transição de dispositivo foi avaliada."
+      "description": "Instante monotônico em nanossegundos em que a decisão de dispositivo foi emitida."
     },
     "evidence_digest": {
       "type": "string",
@@ -294,17 +328,17 @@
     {
       "if": {
         "properties": {
-          "transition_verdict": {
+          "verdict": {
             "const": "ALLOWED"
           }
         },
         "required": [
-          "transition_verdict"
+          "verdict"
         ]
       },
       "then": {
         "properties": {
-          "denial_reason_codes": {
+          "violation_codes": {
             "maxItems": 0
           }
         }
@@ -313,7 +347,7 @@
     {
       "if": {
         "properties": {
-          "transition_verdict": {
+          "verdict": {
             "enum": [
               "DENIED",
               "QUARANTINED"
@@ -321,12 +355,12 @@
           }
         },
         "required": [
-          "transition_verdict"
+          "verdict"
         ]
       },
       "then": {
         "properties": {
-          "denial_reason_codes": {
+          "violation_codes": {
             "minItems": 1
           }
         }
@@ -335,7 +369,94 @@
     {
       "if": {
         "properties": {
-          "transition_verdict": {
+          "verdict": {
+            "const": "ALLOWED"
+          },
+          "to_state": {
+            "enum": [
+              "BOUND_ISOLATED",
+              "ACTIVE"
+            ]
+          }
+        },
+        "required": [
+          "verdict",
+          "to_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "dma_iommu_controls": {
+            "properties": {
+              "iommu_technology": {
+                "enum": [
+                  "INTEL_VTD",
+                  "AMD_VI",
+                  "ARM_SMMU"
+                ]
+              },
+              "iommu_strict_mode": {
+                "const": true
+              },
+              "dma_remapping_enforced": {
+                "const": true
+              }
+            }
+          },
+          "driver_isolation": {
+            "properties": {
+              "driver_signature_verified": {
+                "const": true
+              },
+              "ioctl_allowlist_enforced": {
+                "const": true
+              },
+              "removable_default_deny_enforced": {
+                "const": true
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "verdict": {
+            "const": "ALLOWED"
+          },
+          "removable": {
+            "const": true
+          },
+          "to_state": {
+            "enum": [
+              "BOUND_ISOLATED",
+              "ACTIVE"
+            ]
+          }
+        },
+        "required": [
+          "verdict",
+          "removable",
+          "to_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "driver_isolation": {
+            "properties": {
+              "explicit_authorization_present": {
+                "const": true
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "verdict": {
             "const": "ALLOWED"
           },
           "from_state": {
@@ -343,7 +464,7 @@
           }
         },
         "required": [
-          "transition_verdict",
+          "verdict",
           "from_state"
         ]
       },
@@ -351,9 +472,9 @@
         "properties": {
           "to_state": {
             "enum": [
-              "ENUMERATING",
+              "AUTHENTICATING",
               "QUARANTINED",
-              "DETACHING"
+              "REMOVED"
             ]
           }
         }
@@ -362,88 +483,7 @@
     {
       "if": {
         "properties": {
-          "transition_verdict": {
-            "const": "ALLOWED"
-          },
-          "from_state": {
-            "const": "ENUMERATING"
-          }
-        },
-        "required": [
-          "transition_verdict",
-          "from_state"
-        ]
-      },
-      "then": {
-        "properties": {
-          "to_state": {
-            "enum": [
-              "IOMMU_BOUND",
-              "QUARANTINED",
-              "DETACHING"
-            ]
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "transition_verdict": {
-            "const": "ALLOWED"
-          },
-          "from_state": {
-            "const": "IOMMU_BOUND"
-          }
-        },
-        "required": [
-          "transition_verdict",
-          "from_state"
-        ]
-      },
-      "then": {
-        "properties": {
-          "to_state": {
-            "enum": [
-              "AUTHORIZING",
-              "QUARANTINED",
-              "DETACHING"
-            ]
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "transition_verdict": {
-            "const": "ALLOWED"
-          },
-          "from_state": {
-            "const": "AUTHORIZING"
-          }
-        },
-        "required": [
-          "transition_verdict",
-          "from_state"
-        ]
-      },
-      "then": {
-        "properties": {
-          "to_state": {
-            "enum": [
-              "ACTIVE",
-              "QUARANTINED",
-              "DETACHING"
-            ]
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "transition_verdict": {
+          "verdict": {
             "const": "ALLOWED"
           },
           "from_state": {
@@ -451,7 +491,34 @@
           }
         },
         "required": [
-          "transition_verdict",
+          "verdict",
+          "from_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "to_state": {
+            "enum": [
+              "REVOKED",
+              "DETACHING",
+              "REMOVED"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "verdict": {
+            "const": "ALLOWED"
+          },
+          "from_state": {
+            "const": "REVOKED"
+          }
+        },
+        "required": [
+          "verdict",
           "from_state"
         ]
       },
@@ -460,7 +527,7 @@
           "to_state": {
             "enum": [
               "DETACHING",
-              "DETACHED"
+              "REMOVED"
             ]
           }
         }
@@ -469,84 +536,24 @@
     {
       "if": {
         "properties": {
-          "transition_verdict": {
-            "const": "ALLOWED"
-          },
           "from_state": {
-            "const": "DETACHING"
+            "const": "REMOVED"
           }
         },
         "required": [
-          "transition_verdict",
           "from_state"
         ]
       },
       "then": {
         "properties": {
-          "to_state": {
+          "verdict": {
             "enum": [
-              "DETACHED",
+              "DENIED",
               "QUARANTINED"
             ]
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "from_state": {
-            "const": "DETACHED"
-          }
-        },
-        "required": [
-          "from_state"
-        ]
-      },
-      "then": {
-        "properties": {
-          "transition_verdict": {
-            "const": "DENIED"
           },
-          "denial_reason_codes": {
+          "violation_codes": {
             "minItems": 1
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "transition_verdict": {
-            "const": "ALLOWED"
-          },
-          "to_state": {
-            "enum": [
-              "IOMMU_BOUND",
-              "AUTHORIZING",
-              "ACTIVE"
-            ]
-          }
-        },
-        "required": [
-          "transition_verdict",
-          "to_state"
-        ]
-      },
-      "then": {
-        "properties": {
-          "iommu_domain": {
-            "properties": {
-              "iommu_enabled": {
-                "const": true
-              },
-              "dma_bounce_buffer_isolated": {
-                "const": true
-              },
-              "interrupt_remapping_enabled": {
-                "const": true
-              }
-            }
           }
         }
       }

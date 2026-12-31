@@ -27,12 +27,37 @@
       "HJS-I13",
       "HJS-I15"
     ],
+    "normative_locks": {
+      "SEMANTIC_VALIDATORS": "NOT_IMPLEMENTED",
+      "CRYPTOGRAPHIC_VERIFIER": "NOT_IMPLEMENTED",
+      "IMPLEMENTATION": "NOT_AUTHORIZED",
+      "FREEZE": "NOT_AUTHORIZED"
+    },
+    "routing_policy": {
+      "v0_1_schema_id": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.1",
+      "v0_1_version_pattern": "^0\\.1\\.[0-9]+$",
+      "v0_1_target_profile": "v0_1",
+      "v0_2_schema_id": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2",
+      "v0_2_version_pattern": "^(0\\.2\\.[0-9]+|arkhe\\.hardware_evidence\\.[a-z_]+\\.v0\\.2)$",
+      "v0_2_target_profile": "v0_2",
+      "missing_version_rejection_code": "REJECT_SCHEMA_VERSION_MISSING",
+      "unsupported_version_rejection_code": "REJECT_UNSUPPORTED_SCHEMA_VERSION",
+      "migration_policy": "NON_DESTRUCTIVE_MIGRATION_RECORD_REQUIRED"
+    },
+    "evd_invariants": [
+      "EVD-I01",
+      "EVD-I02",
+      "EVD-I03",
+      "EVD-I05",
+      "EVD-I06",
+      "EVD-I10"
+    ],
     "cross_field_invariants": [
       "calibration_valid_until_utc > calibrated_at_utc"
     ],
     "canonicalization_profile": "AOS-JSON-C14N-1",
     "format_policy": {
-      "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+      "date_time_policy": "STRICT_RFC3339_UTC_NANOSECOND_REQUIRED",
       "draft_2020_12_annotation_trap_mitigated": true
     },
     "immutable_contract_refs": {
@@ -61,6 +86,7 @@
     "calibration_status",
     "expired_calibration_fails_closed",
     "authority_eligible",
+    "calibration_mode",
     "uncertainty_budget",
     "raw_calibration_log_digest",
     "epistemic_locks",
@@ -143,6 +169,10 @@
       "const": false,
       "description": "Invariante HJS-I11: evidência de calibração não confere autoridade de energização ou operação."
     },
+    "calibration_mode": {
+      "$ref": "./partner_package.schema.json#/$defs/EnumValue",
+      "description": "Modalidade fechada de calibração metrológica representada pela classe categórica EnumValue (EVD-I05)."
+    },
     "uncertainty_budget": {
       "$ref": "#/$defs/UncertaintyBudget",
       "description": "Orçamento explícito de incerteza expandida segundo GUM (JCGM 100)."
@@ -170,7 +200,7 @@
         "unit",
         "expanded_uncertainty_value",
         "coverage_factor_k",
-        "confidence_level_percent",
+        "confidence_level_ratio",
         "methodology_ref"
       ],
       "properties": {
@@ -183,20 +213,16 @@
           "description": "Unidade SI ou derivada explícita da grandeza."
         },
         "expanded_uncertainty_value": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "description": "Valor numérico estritamente positivo da incerteza expandida."
+          "$ref": "./partner_package.schema.json#/$defs/ScientificDecimal",
+          "description": "Valor determinístico (ScientificDecimal) estritamente positivo da incerteza expandida (sem float IEEE-754)."
         },
         "coverage_factor_k": {
-          "type": "number",
-          "minimum": 1.0,
-          "description": "Fator de abrangência k aplicado (tipicamente k = 2 para ~95%)."
+          "$ref": "./partner_package.schema.json#/$defs/ScientificDecimal",
+          "description": "Fator de abrangência k aplicado (tipicamente k = 2 para ~95%) em ScientificDecimal determinístico (sem float IEEE-754)."
         },
-        "confidence_level_percent": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "maximum": 100,
-          "description": "Nível de confiança percentual associado ao fator de abrangência k."
+        "confidence_level_ratio": {
+          "$ref": "./partner_package.schema.json#/$defs/RatioDecimal",
+          "description": "Nível de confiança normalizado no intervalo [0, 1] em RatioDecimal (ex.: 0.9545 para 95,45%, sem float IEEE-754)."
         },
         "methodology_ref": {
           "$ref": "./partner_package.schema.json#/$defs/NonEmptyString",

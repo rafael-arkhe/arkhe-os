@@ -107,17 +107,17 @@
     "aos_bridge_mapping": {
       "doc_id": "ANDROID17-AOS-BRIDGE-MAPPING-v0.1",
       "path": "docs/contracts/android17-aos-bridge-mapping-v0.1.json",
-      "role": "Mapa normativo fail-closed de paridade entre o ActionGate Android (P2), o Execution Runtime (P4), a máquina de 13 estados de recuperação Android-Arkhe e os schemas canônicos read-only AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001."
+      "role": "Mapeamento normativo fechado (fail-closed) entre o ActionGate Android (P2), o Execution Runtime (P4), a máquina de 13 estados de recuperação Android-Arkhe e os schemas canônicos AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001 sem alterar os contratos de dHi93Ie89Sc."
     },
     "spt_txn_issuance_schema": {
       "doc_id": "ARKHE-ANDROID17-SPT-TXN-ISSUANCE-v0.1",
       "path": "docs/contracts/android17-spt-txn-issuance-v0.1.schema.json",
-      "role": "JSON Schema Draft 2020-12 fechado (additionalProperties: false) para envelopes de emissão de autoridade e capacidade SPT-Txn no Android 17, acompanhando ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1 em paridade read-only com AOS-AUTH-001."
+      "role": "Schema JSON Draft 2020-12 fechado (additionalProperties: false) para envelopes de emissão de autoridade e capacidades SPT-Txn no Android 17, acompanhando authority_capability_issuance e consumindo enums canônicos de AOS-AUTH-001.schema.json em modo somente leitura."
     },
-    "gm45k_readonly_inventory_bundle_schema": {
+    "gm45k_readonly_inventory_schema": {
       "doc_id": "GM45K-READONLY-INVENTORY-BUNDLE-SCHEMA",
       "path": "docs/contracts/gm45k-readonly-inventory-bundle-v0.1.schema.json",
-      "role": "JSON Schema Draft 2020-12 fechado (additionalProperties: false) para o pacote de evidências de inventário estritamente somente leitura via ADB/Fastboot do dispositivo de referência GM45K, preservando DEVICE_TARGET_NOT_SELECTED nos contratos genéricos da Fase 1."
+      "role": "Schema JSON Draft 2020-12 fechado (additionalProperties: false) para o pacote de evidências de inventário estritamente somente leitura via ADB/Fastboot do dispositivo de referência GM45K, acompanhando gm45k_baseline e preservando DEVICE_TARGET_NOT_SELECTED nos contratos genéricos da Fase 1."
     }
   },
   "invariant_namespaces": [

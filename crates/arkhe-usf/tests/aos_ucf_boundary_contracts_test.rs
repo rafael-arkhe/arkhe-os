@@ -2597,9 +2597,11 @@ fn ucf_adapter_interface_contract_enforces_p0_p10_m01_m20_req001_015_and_non_dup
         "promoção indevida de freeze_lock deve falhar fechado"
     );
 
-    // Paridade CI: `ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft.json` e
-    // `.github/workflows/contracts-guard.yml` devem conter o job `aos-json-c14n-ucf-guard`,
-    // os caminhos gatilho e todos os comandos normativos exigidos.
+    // Paridade CI: `ci_conformance_gate` de `ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft.json`
+    // e `.github/workflows/contracts-guard.yml` devem exigir o job `aos-json-c14n-ucf-guard`,
+    // os caminhos gatilho (incluindo `tools/scripts/verify_aos_ucf_s0_s9.py` em `push.paths` e
+    // `pull_request.paths`) e todos os comandos normativos exigidos (incluindo
+    // `verify_aos_ucf_s0_s9.py --mode self-test` e `--test aos_ucf_protocol_catalog_test`).
     let ci_gate = contract
         .get("ci_conformance_gate")
         .and_then(Value::as_object)
@@ -2645,9 +2647,28 @@ fn ucf_adapter_interface_contract_enforces_p0_p10_m01_m20_req001_015_and_non_dup
             "gatilho '{required_path}' ausente em .github/workflows/contracts-guard.yml"
         );
     }
+    assert!(
+        workflow_raw
+            .matches("'tools/scripts/verify_aos_ucf_s0_s9.py'")
+            .count()
+            >= 2,
+        "gatilho 'tools/scripts/verify_aos_ucf_s0_s9.py' deve estar presente em push.paths e pull_request.paths de .github/workflows/contracts-guard.yml"
+    );
+    assert!(
+        contract_checks
+            .contains(&"python3 -O tools/scripts/verify_aos_ucf_s0_s9.py --mode self-test"),
+        "verificador 'python3 -O tools/scripts/verify_aos_ucf_s0_s9.py --mode self-test' ausente em ci_conformance_gate.required_checks"
+    );
+    assert!(
+        contract_checks
+            .iter()
+            .any(|cmd| cmd.contains("cargo test --locked -p arkhe-usf")
+                && cmd.contains("--test aos_ucf_protocol_catalog_test")),
+        "'--test aos_ucf_protocol_catalog_test' ausente em ci_conformance_gate.required_checks"
+    );
     for required_cmd in [
         "python3 -O tools/scripts/verify_aos_json_c14n_1.py",
-        "python3 -O tools/scripts/verify_aos_ucf_s0_s9.py",
+        "python3 -O tools/scripts/verify_aos_ucf_s0_s9.py --mode self-test",
         "cargo test --locked -p arkhe-usf",
         "--test aos_json_c14n_1_conformance_test",
         "--test aos_ucf_adapter_manifest_s0_s2_test",

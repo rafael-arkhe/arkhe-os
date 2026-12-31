@@ -152,7 +152,7 @@ jobs:
         run: python3 -O tools/scripts/verify_aos_json_c14n_1.py
 
       - name: Run independent Python AOS-UCF S0-S9 verifier (fail-closed)
-        run: python3 -O tools/scripts/verify_aos_ucf_s0_s9.py
+        run: python3 -O tools/scripts/verify_aos_ucf_s0_s9.py --mode self-test
 
       - name: Run Rust AOS-JSON-C14N-1 and UCF suites (arkhe-usf)
         run: |

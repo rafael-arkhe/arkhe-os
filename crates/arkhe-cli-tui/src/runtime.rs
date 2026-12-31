@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use arkhe_os_core::telemetry::{current_traceparent, parse_traceparent_str};
 
@@ -33,6 +33,10 @@ pub const DEFAULT_POLL_TIMEOUT: Duration = Duration::from_millis(800);
 pub const DEFAULT_POLL_INTERVAL: Duration = Duration::from_secs(2);
 pub const DEFAULT_EXECUTE_TIMEOUT: Duration = Duration::from_secs(15);
 pub const DEFAULT_WORMGRAPH_POLL_LIMIT: usize = 50;
+/// Rótulo epistêmico `τ` canônico (não auto-autorizante) anexado às submissões do `arkhe-cli-tui`.
+pub const DEFAULT_TUI_TAU_EPISTEMIC_LABEL: &str = "HIPÓTESE";
+/// Identificador lexical P9 do manifesto do adaptador `arkhe-cli-tui`.
+pub const DEFAULT_TUI_ADAPTER_MANIFEST_ID: &str = "AOS.UCF.ADAPTER:ARKHE-CLI-TUI-01";
 const MAX_SERVER_ERROR_MESSAGE_CHARS: usize = 200;
 
 #[derive(Debug, Clone)]
@@ -356,12 +360,14 @@ async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> Run
         &traceparent,
         tracestate.as_deref(),
     );
+    let poll_started = Instant::now();
     let status_resp = match status_req.send().await {
         Ok(resp) => resp,
         Err(err) => {
             return RuntimeSnapshot::disconnected(config, format!("GET /status: {err}"));
         }
     };
+    let poll_latency_ms = poll_started.elapsed().as_secs_f64() * 1000.0;
 
     if !status_resp.status().is_success() {
         let status = status_resp.status();
@@ -520,6 +526,93 @@ async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> Run
         gates,
         worm_events,
         invariants,
+        last_poll_latency_ms: Some(poll_latency_ms),
+    }
+}
+
+/// Coleta métricas reais de CPU (%), memória (%) e conexões TCP ativas do host local
+/// sem fabricar valores constantes sintéticos.
+fn collect_real_host_telemetry(
+    prompt: &str,
+    capability: &str,
+    trust_anchor: Option<&str>,
+    measured_latency_ms: Option<f64>,
+) -> TelemetryInput {
+    let cpu_usage = read_host_cpu_usage_pct().unwrap_or(0.0);
+    let memory_usage = read_host_memory_usage_pct().unwrap_or(0.0);
+    let active_connections = read_host_active_tcp_connections().unwrap_or(1) as f64;
+    let network_latency = measured_latency_ms
+        .filter(|ms| ms.is_finite() && *ms >= 0.0)
+        .unwrap_or(0.0);
+
+    TelemetryInput {
+        cpu_usage,
+        network_latency,
+        active_connections,
+        memory_usage,
+        external_goal: Some(prompt.to_string()),
+        scenario_id: Some(capability.to_string()),
+        scenario_metadata: Some(serde_json::json!({
+            "source": "arkhe-cli-tui",
+            "capability": capability,
+            "trust_anchor": trust_anchor,
+            "telemetry_origin": "host_proc_and_poll_rtt",
+            "tau_epistemic_label": DEFAULT_TUI_TAU_EPISTEMIC_LABEL,
+            "adapter_manifest_id": DEFAULT_TUI_ADAPTER_MANIFEST_ID,
+        })),
+    }
+}
+
+fn read_host_cpu_usage_pct() -> Option<f64> {
+    let raw = fs::read_to_string("/proc/loadavg").ok()?;
+    let load_1m: f64 = raw.split_whitespace().next()?.parse().ok()?;
+    if !load_1m.is_finite() || load_1m < 0.0 {
+        return None;
+    }
+    let cpus = thread::available_parallelism()
+        .map(std::num::NonZeroUsize::get)
+        .unwrap_or(1) as f64;
+    Some(((load_1m / cpus) * 100.0).clamp(0.0, 100.0))
+}
+
+fn read_host_memory_usage_pct() -> Option<f64> {
+    let raw = fs::read_to_string("/proc/meminfo").ok()?;
+    let mut total_kb: Option<f64> = None;
+    let mut avail_kb: Option<f64> = None;
+    for line in raw.lines() {
+        if let Some(rest) = line.strip_prefix("MemTotal:") {
+            total_kb = rest.split_whitespace().next().and_then(|v| v.parse().ok());
+        } else if let Some(rest) = line.strip_prefix("MemAvailable:") {
+            avail_kb = rest.split_whitespace().next().and_then(|v| v.parse().ok());
+        }
+        if total_kb.is_some() && avail_kb.is_some() {
+            break;
+        }
+    }
+    let total = total_kb.filter(|v| v.is_finite() && *v > 0.0)?;
+    let avail = avail_kb.filter(|v| v.is_finite() && *v >= 0.0)?;
+    let used_pct = ((total - avail).max(0.0) / total) * 100.0;
+    Some(used_pct.clamp(0.0, 100.0))
+}
+
+fn read_host_active_tcp_connections() -> Option<usize> {
+    let mut count = 0usize;
+    let mut any_readable = false;
+    for path in ["/proc/net/tcp", "/proc/net/tcp6"] {
+        if let Ok(raw) = fs::read_to_string(path) {
+            any_readable = true;
+            // Estado `01` em `/proc/net/tcp*` corresponde a TCP_ESTABLISHED.
+            count += raw
+                .lines()
+                .skip(1)
+                .filter(|line| line.split_whitespace().nth(3) == Some("01"))
+                .count();
+        }
+    }
+    if any_readable {
+        Some(count.max(1))
+    } else {
+        None
     }
 }
 
@@ -753,6 +846,11 @@ impl DataSource for RuntimeDataSource {
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
 
+        let measured_latency_ms = self
+            .snapshot
+            .read()
+            .ok()
+            .and_then(|s| s.last_poll_latency_ms);
         let mut work = ProposedWork::from_prompt(
             requested_by.clone(),
             prompt,
@@ -763,19 +861,12 @@ impl DataSource for RuntimeDataSource {
         if capability.trim().eq_ignore_ascii_case("text_generation") {
             work.intent.intent_type = WorkIntentType::DraftDocument;
         }
-        work.telemetry = Some(TelemetryInput {
-            cpu_usage: 25.0,
-            network_latency: 15.0,
-            active_connections: 1.0,
-            memory_usage: 30.0,
-            external_goal: Some(prompt.to_string()),
-            scenario_id: Some(capability.to_string()),
-            scenario_metadata: Some(serde_json::json!({
-                "source": "arkhe-cli-tui",
-                "capability": capability,
-                "trust_anchor": trust_anchor,
-            })),
-        });
+        work.telemetry = Some(collect_real_host_telemetry(
+            prompt,
+            capability,
+            trust_anchor.as_deref(),
+            measured_latency_ms,
+        ));
 
         let credentials = match std::env::var("ARKHE_RUNTIME_DELEGATION_KEY")
             .ok()
@@ -799,7 +890,17 @@ impl DataSource for RuntimeDataSource {
         )
         .map_err(|err| err.to_string())?;
 
-        let work_value = serde_json::to_value(&work).map_err(|err| err.to_string())?;
+        let mut work_value = serde_json::to_value(&work).map_err(|err| err.to_string())?;
+        if let Some(obj) = work_value.as_object_mut() {
+            obj.insert(
+                "tau_epistemic_label".to_string(),
+                serde_json::Value::String(DEFAULT_TUI_TAU_EPISTEMIC_LABEL.to_string()),
+            );
+            obj.insert(
+                "adapter_manifest_id".to_string(),
+                serde_json::Value::String(DEFAULT_TUI_ADAPTER_MANIFEST_ID.to_string()),
+            );
+        }
 
         self.runtime.block_on(async {
             let raw_response = sdk
@@ -1013,40 +1114,61 @@ mod tests {
                 )
                 .route(
                     "/v1/work",
-                    post(move |headers: HeaderMap, Json(work): Json<ProposedWork>| {
-                        let key = server_key.clone();
-                        let rh = hex_clone.clone();
-                        async move {
-                            let auth = headers
-                                .get("authorization")
-                                .and_then(|v| v.to_str().ok())
-                                .unwrap_or("");
-                            let token = auth.strip_prefix("Bearer ").unwrap_or("");
-                            let now = SystemTime::now()
-                                .duration_since(UNIX_EPOCH)
-                                .map(|d| d.as_secs() as i64)
-                                .unwrap_or(0);
-                            let claims = verify_delegated_runtime_token(token, &key, now)
-                                .expect("token HMAC delegado deve ser válido");
-                            assert_eq!(claims.tenant_id, "arkhe:os-canonical");
-                            assert_eq!(work.intent.requested_by, "arkhe:os-canonical");
-                            assert!(work.worker_record.is_some());
-                            (
-                                StatusCode::OK,
-                                Json(serde_json::json!({
-                                    "record_hash": rh,
-                                    "intent_digest": work.intent.digest().to_hex(),
-                                    "worker_digest": work
-                                        .worker_record
-                                        .as_ref()
-                                        .map(|w| w.digest().to_hex())
-                                        .unwrap_or_default(),
-                                    "formal_verdict": "OK",
-                                    "output": "canonical-sdk-ok"
-                                })),
-                            )
-                        }
-                    }),
+                    post(
+                        move |headers: HeaderMap, Json(mut body): Json<serde_json::Value>| {
+                            let key = server_key.clone();
+                            let rh = hex_clone.clone();
+                            async move {
+                                let auth = headers
+                                    .get("authorization")
+                                    .and_then(|v| v.to_str().ok())
+                                    .unwrap_or("");
+                                let token = auth.strip_prefix("Bearer ").unwrap_or("");
+                                let now = SystemTime::now()
+                                    .duration_since(UNIX_EPOCH)
+                                    .map(|d| d.as_secs() as i64)
+                                    .unwrap_or(0);
+                                let claims = verify_delegated_runtime_token(token, &key, now)
+                                    .expect("token HMAC delegado deve ser válido");
+                                assert_eq!(claims.tenant_id, "arkhe:os-canonical");
+                                let obj = body
+                                    .as_object_mut()
+                                    .expect("payload /v1/work deve ser objeto JSON");
+                                assert_eq!(
+                                    obj.remove("tau_epistemic_label")
+                                        .and_then(|v| v.as_str().map(str::to_string))
+                                        .as_deref(),
+                                    Some(DEFAULT_TUI_TAU_EPISTEMIC_LABEL),
+                                    "arkhe-cli-tui deve propagar tau_epistemic_label canônico"
+                                );
+                                assert_eq!(
+                                    obj.remove("adapter_manifest_id")
+                                        .and_then(|v| v.as_str().map(str::to_string))
+                                        .as_deref(),
+                                    Some(DEFAULT_TUI_ADAPTER_MANIFEST_ID),
+                                    "arkhe-cli-tui deve propagar adapter_manifest_id canônico"
+                                );
+                                let work: ProposedWork = serde_json::from_value(body)
+                                    .expect("ProposedWork canônico deve desserializar");
+                                assert_eq!(work.intent.requested_by, "arkhe:os-canonical");
+                                assert!(work.worker_record.is_some());
+                                (
+                                    StatusCode::OK,
+                                    Json(serde_json::json!({
+                                        "record_hash": rh,
+                                        "intent_digest": work.intent.digest().to_hex(),
+                                        "worker_digest": work
+                                            .worker_record
+                                            .as_ref()
+                                            .map(|w| w.digest().to_hex())
+                                            .unwrap_or_default(),
+                                        "formal_verdict": "OK",
+                                        "output": "canonical-sdk-ok"
+                                    })),
+                                )
+                            }
+                        },
+                    ),
                 );
 
                 let listener = tokio::net::TcpListener::bind("127.0.0.1:0")

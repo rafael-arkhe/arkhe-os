@@ -17,8 +17,17 @@
     },
     "ucf_v01_boundary": {
       "catalog_ref": "docs/contracts/ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1.json#cross_layer_bindings.hardware_evidence_schema",
-      "contract_ref": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.1",
+      "contract_ref": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2",
+      "historical_contract_ref": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.1",
       "envelope_type": "NETWORK_EVIDENCE_ENVELOPE",
+      "schema_dir": "docs/contracts/hardware-evidence/v0.2",
+      "schema_files": [
+        "partner_package.schema.json",
+        "calibration-evidence.schema.json",
+        "experiment-record.schema.json",
+        "digital-twin-package.schema.json",
+        "ingestion-receipt.schema.json"
+      ],
       "invariants": [
         "HJS-I11",
         "HJS-I12",
@@ -33,7 +42,7 @@
         "HJS-I14": "Fronteira histórica v0.1 não autoriza elevação epistêmica por parceiro nem emissão de recibos de ingestão fora da autoridade Arkhe.",
         "HJS-I15": "Evolução da fronteira histórica v0.1 para v0.2 ocorre exclusivamente por MigrationRecord não destrutivo preservando integralmente o artefato original v0.1."
       },
-      "non_duplication_rule": "Espelha exclusivamente por identificador a referência do catálogo UCF (ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.1, NETWORK_EVIDENCE_ENVELOPE, HJS-I11..HJS-I15) mantendo os $defs v0.1 e v0.2 estritamente separados."
+      "non_duplication_rule": "Espelha exclusivamente por identificador a referência do catálogo UCF (ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2, docs/contracts/hardware-evidence/v0.2, NETWORK_EVIDENCE_ENVELOPE, HJS-I11..HJS-I15) mantendo o roteamento histórico 0.1.x (ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.1) e os $defs v0.1 e v0.2 estritamente separados via MigrationRecord."
     },
     "routing_policy": {
       "v0_1_schema_id": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.1",

@@ -16,6 +16,12 @@
     "epistemic_status": "SPECIFIED_DRAFT",
     "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
     "freeze_lock": "FREEZE_NOT_AUTHORIZED",
+    "normative_locks": {
+      "SEMANTIC_VALIDATORS": "NOT_IMPLEMENTED",
+      "CRYPTOGRAPHIC_VERIFIER": "NOT_IMPLEMENTED",
+      "IMPLEMENTATION": "NOT_AUTHORIZED",
+      "FREEZE": "NOT_AUTHORIZED"
+    },
     "phase_0_locks": {
       "PHYSICAL_TESTS": "NOT_AUTHORIZED",
       "INDUSTRIAL_VALIDATION": "NOT_ESTABLISHED",
@@ -27,12 +33,33 @@
       "HJS-I13",
       "HJS-I15"
     ],
+    "normative_contract_binding": {
+      "master_schema_ref": "docs/contracts/ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2.schema.json",
+      "evd_invariants": [
+        "EVD-I01",
+        "EVD-I02",
+        "EVD-I03",
+        "EVD-I04",
+        "EVD-I05",
+        "EVD-I06",
+        "EVD-I07",
+        "EVD-I08",
+        "EVD-I09",
+        "EVD-I10"
+      ],
+      "external_semantic_rules_range": "SEM-001..SEM-027",
+      "migration_policy": "NON_DESTRUCTIVE_MIGRATION_RECORD_REQUIRED",
+      "migration_record_def": "MigrationRecordV02"
+    },
     "cross_field_invariants": [
       "calibration_valid_until_utc > calibrated_at_utc"
     ],
     "canonicalization_profile": "AOS-JSON-C14N-1",
+    "hardware_canonicalization_profile_ref": "ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1",
     "format_policy": {
-      "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+      "date_time_policy": "STRICT_RFC3339_UTC_NANOSECOND_REQUIRED",
+      "timestamp_format_label": "YYYY-MM-DDTHH:mm:ss.fffffffffZ",
+      "timestamp_pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\\.[0-9]{9}Z$",
       "draft_2020_12_annotation_trap_mitigated": true
     },
     "immutable_contract_refs": {
@@ -183,20 +210,16 @@
           "description": "Unidade SI ou derivada explícita da grandeza."
         },
         "expanded_uncertainty_value": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "description": "Valor numérico estritamente positivo da incerteza expandida."
+          "$ref": "./partner_package.schema.json#/$defs/ScientificDecimal",
+          "description": "Valor decimal canônico estritamente positivo (> 0, validado semanticamente por SEM-009) da incerteza expandida, sem float IEEE-754."
         },
         "coverage_factor_k": {
-          "type": "number",
-          "minimum": 1.0,
-          "description": "Fator de abrangência k aplicado (tipicamente k = 2 para ~95%)."
+          "$ref": "./partner_package.schema.json#/$defs/ScientificDecimal",
+          "description": "Fator de abrangência k em string decimal canônica (>= 1, tipicamente '2' para ~95%, validado semanticamente por SEM-009), sem float IEEE-754."
         },
         "confidence_level_percent": {
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "maximum": 100,
-          "description": "Nível de confiança percentual associado ao fator de abrangência k."
+          "$ref": "./partner_package.schema.json#/$defs/RatioDecimal",
+          "description": "Nível de confiança percentual em string decimal canônica (0 < p <= 100, validado semanticamente por SEM-009) associado ao fator de abrangência k, sem float IEEE-754."
         },
         "methodology_ref": {
           "$ref": "./partner_package.schema.json#/$defs/NonEmptyString",

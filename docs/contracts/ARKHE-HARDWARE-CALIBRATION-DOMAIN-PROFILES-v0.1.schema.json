@@ -122,6 +122,48 @@
           "description": "Exploração de espaço de projeto (DSE) ou síntese AIG exclusivamente em simulador computacional.",
           "max_maturity_state": "H2_COMPUTATIONAL_SIMULATION",
           "h4_plus_eligible": false
+        },
+        {
+          "classification": "SENSORS_2026",
+          "description": "Referência de literatura Sensors 2026 sem certificação metrológica independente acreditada (bloqueada para promoção H4–H6).",
+          "max_maturity_state": "H3_LAB_PROTOTYPE",
+          "h4_plus_eligible": false
+        },
+        {
+          "classification": "MOHSIN_2026",
+          "description": "Referência de literatura Mohsin 2026 sem certificação metrológica independente acreditada (bloqueada para promoção H4–H6).",
+          "max_maturity_state": "H3_LAB_PROTOTYPE",
+          "h4_plus_eligible": false
+        },
+        {
+          "classification": "NENCIU_2026",
+          "description": "Referência de literatura Nenciu 2026 sem certificação metrológica independente acreditada (bloqueada para promoção H4–H6).",
+          "max_maturity_state": "H3_LAB_PROTOTYPE",
+          "h4_plus_eligible": false
+        },
+        {
+          "classification": "CHOI_2025",
+          "description": "Referência de literatura Choi 2025 sem certificação metrológica independente acreditada (bloqueada para promoção H4–H6).",
+          "max_maturity_state": "H3_LAB_PROTOTYPE",
+          "h4_plus_eligible": false
+        },
+        {
+          "classification": "YAN_2026",
+          "description": "Referência de literatura Yan 2026 sem certificação metrológica independente acreditada (bloqueada para promoção H4–H6).",
+          "max_maturity_state": "H3_LAB_PROTOTYPE",
+          "h4_plus_eligible": false
+        },
+        {
+          "classification": "PIETRALUNGA_2026",
+          "description": "Referência de literatura Pietralunga 2026 sem certificação metrológica independente acreditada (bloqueada para promoção H4–H6).",
+          "max_maturity_state": "H3_LAB_PROTOTYPE",
+          "h4_plus_eligible": false
+        },
+        {
+          "classification": "SUN_2025",
+          "description": "Referência de literatura Sun 2025 sem certificação metrológica independente acreditada (bloqueada para promoção H4–H6).",
+          "max_maturity_state": "H3_LAB_PROTOTYPE",
+          "h4_plus_eligible": false
         }
       ],
       "qualified_empirical_classes": [
@@ -529,7 +571,14 @@
               "BIM_MQTT_TELEMETRY",
               "CRYOGENIC_CRYSTAL_36K",
               "ACADEMIC_SEMG_PROTOTYPE",
-              "SIMULATOR_DSE_AIG"
+              "SIMULATOR_DSE_AIG",
+              "SENSORS_2026",
+              "MOHSIN_2026",
+              "NENCIU_2026",
+              "CHOI_2025",
+              "YAN_2026",
+              "PIETRALUNGA_2026",
+              "SUN_2025"
             ]
           }
         },
@@ -692,6 +741,13 @@
         "CRYOGENIC_CRYSTAL_36K",
         "ACADEMIC_SEMG_PROTOTYPE",
         "SIMULATOR_DSE_AIG",
+        "SENSORS_2026",
+        "MOHSIN_2026",
+        "NENCIU_2026",
+        "CHOI_2025",
+        "YAN_2026",
+        "PIETRALUNGA_2026",
+        "SUN_2025",
         "ACCREDITED_PHYSICAL_MEASUREMENT",
         "INDEPENDENT_METROLOGY_REPORT",
         "PILOT_LOT_QUALIFICATION_DATA",

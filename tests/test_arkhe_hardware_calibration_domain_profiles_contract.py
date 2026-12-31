@@ -47,6 +47,13 @@ BLOCKED_LITERATURE_CLASSES: tuple[str, ...] = (
     "CRYOGENIC_CRYSTAL_36K",
     "ACADEMIC_SEMG_PROTOTYPE",
     "SIMULATOR_DSE_AIG",
+    "SENSORS_2026",
+    "MOHSIN_2026",
+    "NENCIU_2026",
+    "CHOI_2025",
+    "YAN_2026",
+    "PIETRALUNGA_2026",
+    "SUN_2025",
 )
 QUALIFIED_EMPIRICAL_CLASSES: tuple[str, ...] = (
     "ACCREDITED_PHYSICAL_MEASUREMENT",
@@ -459,6 +466,7 @@ def test_literature_evidence_locks_metadata_and_fail_closed_enforcement() -> Non
     locks = schema["x-arkhe-contract"]["literature_evidence_locks"]
 
     blocked_entries = locks["blocked_for_h4_h6"]
+    assert len(blocked_entries) == 12
     assert tuple(item["classification"] for item in blocked_entries) == BLOCKED_LITERATURE_CLASSES
     assert all(item["h4_plus_eligible"] is False for item in blocked_entries)
     assert all(item["max_maturity_state"] not in H4_PLUS_STATES for item in blocked_entries)
@@ -471,6 +479,13 @@ def test_literature_evidence_locks_metadata_and_fail_closed_enforcement() -> Non
         ("CRYOGENIC_CRYSTAL_36K", "H3_LAB_PROTOTYPE"),
         ("ACADEMIC_SEMG_PROTOTYPE", "H3_LAB_PROTOTYPE"),
         ("SIMULATOR_DSE_AIG", "H2_COMPUTATIONAL_SIMULATION"),
+        ("SENSORS_2026", "H3_LAB_PROTOTYPE"),
+        ("MOHSIN_2026", "H3_LAB_PROTOTYPE"),
+        ("NENCIU_2026", "H3_LAB_PROTOTYPE"),
+        ("CHOI_2025", "H3_LAB_PROTOTYPE"),
+        ("YAN_2026", "H3_LAB_PROTOTYPE"),
+        ("PIETRALUNGA_2026", "H3_LAB_PROTOTYPE"),
+        ("SUN_2025", "H3_LAB_PROTOTYPE"),
     ]
     for classification, target_state in literature_allowed:
         rec = _make_valid_record("H01")
@@ -491,7 +506,7 @@ def test_literature_evidence_locks_metadata_and_fail_closed_enforcement() -> Non
             f"Registro empírico qualificado {emp_class} em H4 deveria ser aceito"
         )
 
-    # Todas as 5 classes de literatura bloqueadas para H4–H6 (com h4_plus_eligible True ou False)
+    # Todas as 12 classes de literatura bloqueadas para H4–H6 (com h4_plus_eligible True ou False)
     for blocked_class in BLOCKED_LITERATURE_CLASSES:
         for h4_plus_state in H4_PLUS_STATES:
             for eligible_flag in (True, False):
@@ -528,4 +543,33 @@ def test_literature_evidence_locks_metadata_and_fail_closed_enforcement() -> Non
     partial_lit["evidence_classification"] = "SCOPUS_SYSTEMATIC_REVIEW"
     assert _validate_record(schema, partial_lit), (
         "FAIL_CLOSED: evidence_classification isolado sem target_maturity_state/h4_plus_eligible"
+    )
+
+
+@pytest.mark.parametrize("blocked_class", BLOCKED_LITERATURE_CLASSES)
+@pytest.mark.parametrize("h4_plus_state", H4_PLUS_STATES)
+def test_all_12_blocked_literature_categories_block_h4_h6_promotion(
+    blocked_class: str,
+    h4_plus_state: str,
+) -> None:
+    """Verifica que todas as 12 categorias de literatura bloqueiam promoção H4–H6 (fail-closed)."""
+    schema = _load_schema()
+    assert len(BLOCKED_LITERATURE_CLASSES) == 12
+
+    promoted_true = _make_valid_record("H01")
+    promoted_true["target_maturity_state"] = h4_plus_state
+    promoted_true["evidence_classification"] = blocked_class
+    promoted_true["h4_plus_eligible"] = True
+    assert _validate_record(schema, promoted_true), (
+        f"{blocked_class} promovido para {h4_plus_state} com h4_plus_eligible=True "
+        "deveria ser rejeitado fail-closed!"
+    )
+
+    promoted_false = _make_valid_record("H01")
+    promoted_false["target_maturity_state"] = h4_plus_state
+    promoted_false["evidence_classification"] = blocked_class
+    promoted_false["h4_plus_eligible"] = False
+    assert _validate_record(schema, promoted_false), (
+        f"{blocked_class} promovido para {h4_plus_state} com h4_plus_eligible=False "
+        "deveria ser rejeitado fail-closed!"
     )

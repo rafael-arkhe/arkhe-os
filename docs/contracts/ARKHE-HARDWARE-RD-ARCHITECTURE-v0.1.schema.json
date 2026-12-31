@@ -180,6 +180,24 @@
       "Fase 5"
     ],
     "normative_locks_count": 16,
+    "ssot_precedence": {
+      "policy": "MODULAR_CONTRACTS_PRECEDE_EMBEDDED_DEFS",
+      "removal_in_this_stage": true,
+      "note": "Nota de precedência SSOT: os contratos modulares dedicados em docs/contracts/ são a fonte única de verdade (SSOT). Os 8 $defs duplicados dos subcontratos e o monólito ARKHE-HARDWARE-DOMAIN-PROFILES-INGESTION-v0.1.schema.json foram consolidados e removidos, com referência direta por $id aos contratos autônomos.",
+      "modular_contracts": {
+        "partner_integration": "docs/contracts/ARKHE-HARDWARE-PARTNER-INTEGRATION-CONTRACT-v0.1.schema.json",
+        "calibration_evidence": "docs/contracts/ARKHE-HARDWARE-CALIBRATION-EVIDENCE-CONTRACT-v0.1.schema.json",
+        "digital_twin_handshake": "docs/contracts/ARKHE-HARDWARE-DIGITAL-TWIN-HANDSHAKE-v0.1.schema.json",
+        "domains_maturity": "docs/contracts/ARKHE-HARDWARE-RD-DOMAINS-MATURITY-v0.1.schema.json",
+        "metrology_hse_evidence": "docs/contracts/ARKHE-HARDWARE-RD-METROLOGY-HSE-EVIDENCE-v0.1.schema.json",
+        "supply_chain_boundary": "docs/contracts/ARKHE-HARDWARE-RD-SUPPLY-CHAIN-BOUNDARY-v0.1.schema.json",
+        "calibration_domain_profiles": "docs/contracts/ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1.schema.json",
+        "ingestion_state_machine": "docs/contracts/ARKHE-HARDWARE-INGESTION-STATE-MACHINE-v0.1.schema.json",
+        "digital_twin_validation_protocol": "docs/contracts/ARKHE-HARDWARE-DIGITAL-TWIN-VALIDATION-PROTOCOL-v0.1.schema.json",
+        "semantic_validation": "docs/contracts/ARKHE-HARDWARE-SEMANTIC-VALIDATION-CONTRACT-v0.1.schema.json",
+        "signature_and_attestation": "docs/contracts/ARKHE-HARDWARE-SIGNATURE-AND-ATTESTATION-CONTRACT-v0.1.schema.json"
+      }
+    },
     "subcontract_test_matrices": {
       "PARTNER_INTEGRATION_CONTRACT": [
         "PI-T001",
@@ -2369,7 +2387,7 @@
     "NormativeStatus": {
       "type": "object",
       "additionalProperties": false,
-      "description": "As 16 chaves epistêmicas canônicas obrigatórias travadas por const na Fase 0 para impedir promoção prematura de capacidades, instalações, schemas, testes físicos, subcontratos autônomos, homologação ou congelamento.",
+      "description": "As 16 chaves epistêmicas canônicas obrigatórias travadas por const na Fase 0 para impedir promoção prematura de capacidades, instalações, contratos de subdomínio, schemas, implementação, testes físicos, validação industrial, homologação ou congelamento.",
       "required": [
         "ARCHITECTURE",
         "INTERNAL_LAB_CAPABILITY",
@@ -2377,14 +2395,14 @@
         "PARTNERSHIPS",
         "FACILITIES",
         "EQUIPMENT",
+        "PARTNER_INTEGRATION_CONTRACT",
+        "CALIBRATION_EVIDENCE_CONTRACT",
+        "DIGITAL_TWIN_HANDSHAKE",
         "SCHEMAS",
         "IMPLEMENTATION",
         "PHYSICAL_TESTS",
         "TESTS",
-        "HSE_CLEARANCE",
-        "PARTNER_INTEGRATION_CONTRACT",
-        "CALIBRATION_EVIDENCE_CONTRACT",
-        "DIGITAL_TWIN_HANDSHAKE",
+        "INDUSTRIAL_VALIDATION",
         "HOMOLOGATION",
         "FREEZE"
       ],
@@ -2392,7 +2410,7 @@
         "ARCHITECTURE": {
           "type": "string",
           "const": "SPECIFIED_DRAFT",
-          "description": "Estado normativo canônico da arquitetura raiz na Fase 0: estritamente SPECIFIED_DRAFT."
+          "description": "Estado epistêmico da arquitetura consolidada na Fase 0: estritamente SPECIFIED_DRAFT."
         },
         "INTERNAL_LAB_CAPABILITY": {
           "type": "string",
@@ -2419,6 +2437,21 @@
           "const": "NOT_INVENTORIED",
           "description": "Equipamentos de bancada e metrologia ainda não inventariados na Fase 0."
         },
+        "PARTNER_INTEGRATION_CONTRACT": {
+          "type": "string",
+          "const": "SPECIFIED_DRAFT",
+          "description": "Contrato normativo de integração com parceiros externos especificado em rascunho na Fase 0 (SPECIFIED_DRAFT), sem integração operacional autorizada."
+        },
+        "CALIBRATION_EVIDENCE_CONTRACT": {
+          "type": "string",
+          "const": "SPECIFIED_DRAFT",
+          "description": "Contrato normativo de evidência de calibração ISO/IEC 17025:2017 + VIM especificado em rascunho na Fase 0 (SPECIFIED_DRAFT), sem evidência física verificada."
+        },
+        "DIGITAL_TWIN_HANDSHAKE": {
+          "type": "string",
+          "const": "SPECIFIED_DRAFT",
+          "description": "Contrato normativo de handshake de gêmeo digital sob ASME V&V 40 especificado em rascunho na Fase 0 (SPECIFIED_DRAFT), sem operação autorizada."
+        },
         "SCHEMAS": {
           "type": "string",
           "const": "NOT_IMPLEMENTED",
@@ -2439,30 +2472,15 @@
           "const": "NOT_RUN",
           "description": "Matrizes de testes planejadas (PI-T001..010, CAL-T001..010, DT-T001..012) ainda não executadas na Fase 0."
         },
-        "HSE_CLEARANCE": {
+        "INDUSTRIAL_VALIDATION": {
           "type": "string",
           "const": "NOT_ESTABLISHED",
-          "description": "Liberação independente de Saúde, Segurança e Meio Ambiente (HSE) ainda não estabelecida na Fase 0."
-        },
-        "PARTNER_INTEGRATION_CONTRACT": {
-          "type": "string",
-          "const": "SPECIFIED_DRAFT",
-          "description": "Contrato autônomo de integração de parceiros externos especificado em rascunho normativo na Fase 0 (SPECIFIED_DRAFT)."
-        },
-        "CALIBRATION_EVIDENCE_CONTRACT": {
-          "type": "string",
-          "const": "SPECIFIED_DRAFT",
-          "description": "Contrato autônomo de evidência de calibração ISO/IEC 17025:2017 + VIM especificado em rascunho normativo na Fase 0 (SPECIFIED_DRAFT)."
-        },
-        "DIGITAL_TWIN_HANDSHAKE": {
-          "type": "string",
-          "const": "SPECIFIED_DRAFT",
-          "description": "Contrato autônomo de handshake do gêmeo digital sob ASME V&V 40 especificado em rascunho normativo na Fase 0 (SPECIFIED_DRAFT)."
+          "description": "Validação industrial independente ainda não estabelecida na Fase 0."
         },
         "HOMOLOGATION": {
           "type": "string",
           "const": "NOT_ESTABLISHED",
-          "description": "Homologação física ou industrial de hardware ainda não estabelecida na Fase 0."
+          "description": "Homologação técnica, regulatória e de segurança de hardware ainda não estabelecida na Fase 0."
         },
         "FREEZE": {
           "type": "string",

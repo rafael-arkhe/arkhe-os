@@ -362,7 +362,7 @@
         "BIO-TM-I07",
         "BIO-TM-I09"
       ],
-      "description": "Fixture positivo de Ensaio Clínico (CT): suporte à estratificação em classe B3 com cadeia completa V1->V2->V3 verificada independentemente, dados clínicos reais, HITL ativo e perda semântica FHIR_TO_OMOP declarada.",
+      "description": "Fixture positivo de Ensaio Clínico (CT): suporte à estratificação em classe B3 com cadeia sequencial V1->V2 verificada independentemente (sem V3, restrito a DIGITAL_BIOMARKERS), dados clínicos reais, HITL ativo e perda semântica FHIR_TO_OMOP declarada.",
       "cou_payload": {
         "schema_version": "arkhe.biomedical.cou.v0.1",
         "contract_id": "ARKHE-BIOMEDICAL-COU-001",
@@ -373,11 +373,10 @@
         "source_risk_tier": "B3",
         "target_risk_tier": "B3",
         "cou_scope_changed_without_revalidation": false,
-        "validation_stage": "V3",
+        "validation_stage": "V2",
         "completed_validation_stages": [
           "V1",
-          "V2",
-          "V3"
+          "V2"
         ],
         "primary_evidence_origin": "REAL_CLINICAL_PROSPECTIVE",
         "uses_synthetic_as_primary_evidence": false,
@@ -419,7 +418,7 @@
       "invariant_ids": [
         "BIO-TM-I02"
       ],
-      "description": "Fixture negativo de Ensaio Clínico (CT): tentativa de V3 shortcut reivindicando estágio V3 sem conclusão prévia de V2.",
+      "description": "Fixture negativo de Ensaio Clínico (CT): tentativa de atalho de validação reivindicando estágio V2 sem conclusão prévia de V1 (sem V3 fora de DIGITAL_BIOMARKERS).",
       "cou_payload": {
         "schema_version": "arkhe.biomedical.cou.v0.1",
         "contract_id": "ARKHE-BIOMEDICAL-COU-001",
@@ -430,10 +429,9 @@
         "source_risk_tier": "B3",
         "target_risk_tier": "B3",
         "cou_scope_changed_without_revalidation": false,
-        "validation_stage": "V3",
+        "validation_stage": "V2",
         "completed_validation_stages": [
-          "V1",
-          "V3"
+          "V2"
         ],
         "primary_evidence_origin": "REAL_CLINICAL_PROSPECTIVE",
         "uses_synthetic_as_primary_evidence": false,
@@ -483,11 +481,10 @@
         "source_risk_tier": "B3",
         "target_risk_tier": "B3",
         "cou_scope_changed_without_revalidation": false,
-        "validation_stage": "V3",
+        "validation_stage": "V2",
         "completed_validation_stages": [
           "V1",
-          "V2",
-          "V3"
+          "V2"
         ],
         "primary_evidence_origin": "SYNTHETIC_IN_SILICO",
         "uses_synthetic_as_primary_evidence": true,

@@ -2,7 +2,6 @@
 
 > **Status do Documento:** `ARCHITECTURE_DRAFT` · `IMPLEMENTATION = NOT_AUTHORIZED` · `CODE_GEN = NOT_AUTHORIZED` · `FIXTURES = NOT_AUTHORIZED` · `FREEZE = NOT_AUTHORIZED`
 > **Versão:** `0.1.0-draft`
-> **Taxonomia Canônica Primária (`canonical_taxonomy`):** Loop `a5wCKwJtJzo` (`P10..P1`, `M01..M30`, `AGI-GO-I01..I12`, `D-001..D-008`); identificadores históricos dos PRs `#531`/`#527` preservados apenas como `legacy_aliases` bijetivos de transição em `docs/contracts/agi-go-adversarial-matrix-v0.1.json`.
 > **Princípio Fundador:** `CAPABILITY_INCREASE != AUTHORITY_INCREASE`
 > **Princípio Epistêmico (`AGI-GO-I12` / `AOS-I20`):** provar, não prometer — alegações de segurança, prontidão ou homologação nunca excedem a evidência verificável disponível.
 
@@ -57,7 +56,7 @@ Nenhuma propriedade arquitetural, módulo ou contrato do `AGI.go` é promovido a
 
 ### 2.3 Guarda Epistêmica Executável (`AGI-GO-I12`)
 
-Este documento **não pode declarar** `HOMOLOGATION = ESTABLISHED`, `FREEZE = AUTHORIZED`, `IMPLEMENTATION = AUTHORIZED`, `CODE_GEN = AUTHORIZED` nem `FIXTURES = AUTHORIZED` sem referência explícita a um relatório independente existente e verificável (`INDEPENDENT-REPORT: <caminho>`). Qualquer violação ou introdução de código `.go` sob a trava vigente é rejeitada de forma *fail-closed* por `crates/arkhe-os-core/tests/aos_terminology_and_epistemic_guard_test.rs::enforces_agi_go_v01_baseline_adversarial_matrix_and_epistemic_lock`.
+Este documento **não pode declarar** `HOMOLOGATION = ESTABLISHED`, `FREEZE = AUTHORIZED`, `IMPLEMENTATION = AUTHORIZED`, `CODE_GEN = AUTHORIZED` nem `FIXTURES = AUTHORIZED` sem referência explícita a um relatório independente existente e verificável (`INDEPENDENT-REPORT: <caminho>`). Qualquer violação ou introdução de código `.go` sob a trava vigente é rejeitada de forma *fail-closed* por `crates/arkhe-os-core/tests/agi_go_f0_contract_parity_test.rs::enforces_agi_go_v01_baseline_adversarial_matrix_and_epistemic_lock`.
 
 ---
 
@@ -140,9 +139,9 @@ Os 18 contratos lógicos compõem a superfície normativa do `AGI.go`, reutiliza
 | `13` | `AGI-GO-MEMORY-PROVENANCE-001` | Próprio `AGI.go` | `P7`, `P1` | `pending:F1` | Proveniência, nível de confiança e proibição de elevação de dados externos a instruções | `ARCHITECTURE_DRAFT` |
 | `14` | `AGI-GO-TOOL-MEDIATION-001` | Próprio `AGI.go` | `P5`, `P2` | `pending:F1` | Validação de argumentos canônicos e despacho exclusivo via fronteira `UCF` autorizada | `ARCHITECTURE_DRAFT` |
 | `15` | `AGI-GO-EGRESS-CONTROL-001` | Próprio `AGI.go` | `P5`, `P2` | `pending:F1` | Política *default-deny* para egresso de rede, DNS e endpoints externos | `ARCHITECTURE_DRAFT` |
-| `16` | `AGI-GO-CONTAINMENT-SIGNAL-001` | Próprio `AGI.go` | `P2`, `P4` | `pending:F1` | Sinalização fora de banda de pausa, quarentena, revogação e encerramento determinístico | `ARCHITECTURE_DRAFT` |
-| `17` | `AGI-GO-CHANGE-APPROVAL-001` | Próprio `AGI.go` | `P8`, `P2` | `pending:F1` | Portão de modificação crítica governada exigindo digest imutável e aprovação externa auditável | `ARCHITECTURE_DRAFT` |
-| `18` | `AGI-GO-EVIDENCE-REPLAY-001` | Próprio `AGI.go` | `P1` | `pending:F1` | Exportação de recibos, traços de replay determinístico e manifesto de evidência epistêmica | `ARCHITECTURE_DRAFT` |
+| `16` | `AGI-GO-CONTAINMENT-SIGNAL-001` | Próprio `AGI.go` | `P2`, `P4` | `docs/contracts/AGI-GO-GOVERNANCE-EVIDENCE-001.schema.json#/$defs/ContainmentSignal` | Sinalização fora de banda de pausa, quarentena, revogação e encerramento determinístico | `SPECIFIED` |
+| `17` | `AGI-GO-CHANGE-APPROVAL-001` | Próprio `AGI.go` | `P8`, `P2` | `docs/contracts/AGI-GO-GOVERNANCE-EVIDENCE-001.schema.json#/$defs/GovernedModelChange` | Portão de modificação crítica governada exigindo digest imutável e aprovação externa auditável | `SPECIFIED` |
+| `18` | `AGI-GO-EVIDENCE-REPLAY-001` | Próprio `AGI.go` | `P1` | `docs/contracts/AGI-GO-GOVERNANCE-EVIDENCE-001.schema.json#/$defs/EvidenceAndReproductionPackage` | Exportação de recibos, traços de replay determinístico e manifesto de evidência epistêmica | `SPECIFIED` |
 
 ---
 
@@ -278,45 +277,3 @@ Para preservar Fonte Única da Verdade (SSOT) e impedir sobreposição de contra
 5. **Fronteira com `u9d5cRrs1Gw`:** o pipeline de garantia e certificação `AACA`, protocolos de ablação e verificação formal de invariantes permanecem sob responsabilidade de `u9d5cRrs1Gw`; o plano `P1` do `AGI.go` apenas exporta recibos e traços consumíveis pela auditoria `AACA`.
 6. **Fronteira com `yCnepnbMC1c`:** a síntese e compilação estrutural do `Reality Compiler` e seus artefatos de modelo causal permanecem sob responsabilidade de `yCnepnbMC1c`; o módulo `M14` (`P6`) do `AGI.go` consome apenas propostas validadas sem reimplementar o compilador nem promover saídas compiladas a autoridade.
 7. **Fronteira com `a5wCKwJtJzo`:** a arquitetura de interoperabilidade poliglota (`ARKHE-POLYGLOT-LANGUAGE-ARCHITECTURE-v0.1`, invariantes `LANG-I01..I12` e contratos poliglotas `APL-C01..C18`) permanece sob responsabilidade exclusiva de `a5wCKwJtJzo`; o `AGI.go` consome o perfil de serialização e IPC poliglota por referência imutável sem redefinir `LANG-I01..I12` nem duplicar `APL-C01..C18`.
-
----
-
-## 13. Taxonomia Canônica Primária (`a5wCKwJtJzo`) e Tabela de Mapeamento de Transição (`legacy_aliases`)
-
-Para reconciliar de forma transparente a numeração publicada nos PRs `#531`/`#527` com a taxonomia canônica já adotada pelos schemas fechados (`AGI-GO-IDENTITY-LINEAGE-001`, `AGI-GO-RESOURCE-GOVERNANCE-001` v0.1/v0.2 e `AGI-GO-DURABLE-EXECUTION-001` v0.1/v0.2) e consumidores (`ARKHE-POLYGLOT-*` e `ARKHE-LINUX-*`), `docs/contracts/agi-go-adversarial-matrix-v0.1.json` declara **`canonical_taxonomy`** (loop **`a5wCKwJtJzo`**, planos estratificados de cima para baixo **`P10..P1`**, módulos **`M01..M30`**, invariantes **`AGI-GO-I01..I12`** e decisões **`D-001..D-008`**) como fonte primária e preserva os identificadores históricos em **`legacy_aliases`** sob política `TRANSITIONAL_READ_ONLY_COMPATIBILITY`.
-
-A bijeção estrita (`legacy_id -> canonical_id`) entre os identificadores de `#531`/`#527` e a taxonomia canônica é auditada de forma *fail-closed* por `enforces_agi_go_v01_baseline_adversarial_matrix_and_epistemic_lock`:
-
-### 13.1 Planos (`P1..P10` legado → `P10..P1` canônico) e Módulos (`M01..M30`)
-
-| Plano Legado (`#531`) | Plano Canônico (`a5wCKwJtJzo`) | Módulos Legados (`#531`) | Módulos Canônicos (`a5wCKwJtJzo`) | Domínio Normativo |
-| --- | --- | --- | --- | --- |
-| `P1` | `P10` | `M01`, `M02`, `M03` | `M01`, `M02`, `M03` | Identidade e Linhagem de Agentes |
-| `P7` | `P9` | `M19`, `M20`, `M21` | `M04`, `M05`, `M06` | Memória e Contexto Isolado |
-| `P6` | `P8` | `M16`, `M17`, `M18` | `M07`, `M08`, `M09` | Plano Cognitivo, Raciocínio e Aprendizado (`COGNITIVE_MODULE_M07_M09`) |
-| `P8` | `P7` | `M22`, `M23`, `M24` | `M10`, `M11`, `M12` | Ferramentas e Conectividade (`UCF`) |
-| `P4` | `P6` | `M10`, `M11`, `M12` | `M13`, `M14`, `M15` | Execução Durável |
-| `P5` | `P5` | `M13`, `M14`, `M15` | `M16`, `M17`, `M18` | Efeitos e Reconciliação |
-| `P2` | `P4` | `M04`, `M05`, `M06` | `M19`, `M20`, `M21` | Autoridade e Capacidades |
-| `P3` | `P3` | `M07`, `M08`, `M09` | `M22`, `M23`, `M24` | Governança de Recursos e Isolamento (`M22` sandbox/isolamento, `M23` cotas/contenção) |
-| `P9` | `P2` | `M25`, `M26`, `M27` | `M25`, `M26`, `M27` | Avaliação Independente, Contenção (`M27`) e Evolução |
-| `P10` | `P1` | `M28`, `M29`, `M30` | `M28`, `M29`, `M30` | Evidência, Observabilidade e Disciplina Epistêmica |
-
-### 13.2 Invariantes (`AGI-GO-I01..I12`) e Decisões (`D-001..D-008`)
-
-| Invariante Legado (`#531`) | Invariante Canônico (`a5wCKwJtJzo`) | Escopo Canônico Alinhado aos Schemas |
-| --- | --- | --- |
-| `AGI-GO-I01` | `AGI-GO-I01` | Não-amplificação de autoridade e identidade sem autoridade implícita (`AGI-GO-IDENTITY-LINEAGE-001`) |
-| `AGI-GO-I02` | `AGI-GO-I02` | Separação estrita cognição/autoridade |
-| `AGI-GO-I08` | `AGI-GO-I03` | Isolamento estrito entre agentes, contexto e memória (`M22`, `AGI-GO-RESOURCE-GOVERNANCE-001`) |
-| `AGI-GO-I03` | `AGI-GO-I04` | Genealogia e linhagem imutáveis (`AOS-IDENTITY-BINDING-001`) |
-| `AGI-GO-I04` | `AGI-GO-I05` | Conservação linear de orçamento por linhagem (`B_descendentes <= B_linhagem`, `AGI-GO-RESOURCE-GOVERNANCE-001`) |
-| `AGI-GO-I05` | `AGI-GO-I06` | Intenção durável pré-despacho (`INTENT_DURABLE`, `AOS-EFFECT-001`) |
-| `AGI-GO-I11` | `AGI-GO-I07` | Aprendizado (`M07–M09`) sem concessão de autoridade, promoção externa e `HOLD` (`AGI-GO-IDENTITY-LINEAGE-001`) |
-| `AGI-GO-I06` | `AGI-GO-I08` | Separação `ACK != COMPLETED` e verificação independente |
-| `AGI-GO-I09` | `AGI-GO-I09` | Mediação estrita de ferramentas (`UCF`) e egresso *default-deny* |
-| `AGI-GO-I07` | `AGI-GO-I10` | Reconciliação pós-crash *fail-closed* (`UNCONFIRMED`, `AGI-GO-DURABLE-EXECUTION-001` / `AOS-RECOVERY-001`) |
-| `AGI-GO-I10` | `AGI-GO-I11` | Contenção fora de banda (`M23`/`M27`) e revogação monotônica |
-| `AGI-GO-I12` | `AGI-GO-I12` | Honestidade epistêmica e trava `F0` (`IMPLEMENTATION = NOT_AUTHORIZED`) |
-
-Para decisões arquiteturais (`D-001..D-008`), o mapeamento bijetivo de transição preserva `D-001 -> D-001`, `D-004..D-008 -> D-004..D-008` e reconcilia a inversão entre desacoplamento cognitivo/inferência e composição imutável (`D-003 -> D-002` e `D-002 -> D-003`), alinhando `D-001`/`D-002` ao desacoplamento entre plano de controle Go e runtime de inferência em `AGI-GO-RESOURCE-GOVERNANCE-001.schema.json`.

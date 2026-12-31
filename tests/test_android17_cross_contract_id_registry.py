@@ -366,10 +366,10 @@ def validate_invariants_and_threats_disjointness(
 
 
 REQUIRED_AUT_AND_GM_NAMESPACES: dict[str, tuple[str, ...]] = {
-    "invariant_namespaces": ("AUT-I", "GM-I"),
+    "invariant_namespaces": ("AUT-I", "GM-I", "AND-GKI-I"),
     "threat_namespaces": ("GM-TM",),
-    "negative_test_namespaces": ("AUT-NT", "AND-ISS-N"),
-    "blocker_namespaces": ("AUT-B", "GM-CLOSE"),
+    "negative_test_namespaces": ("AUT-NT", "AND-ISS-N", "AND-GKI-NT"),
+    "blocker_namespaces": ("AUT-B", "GM-CLOSE", "AND-GKI-B"),
 }
 
 SINGLE_OWNER_GUARDED_BLOCKERS: tuple[str, ...] = tuple(f"AND-B{i:02d}" for i in range(7, 14))
@@ -689,10 +689,11 @@ def validate_android17_contract_discovery(
 
 
 def test_android17_and_gm45k_contracts_auto_discovered_in_registry() -> None:
-    """Garante que todos os contratos Android 17/GM45K no disco (incluindo AUT-* e GM-*) estão registrados."""
+    """Garante que todos os contratos Android 17/GM45K no disco (incluindo AUT-*, GM-* e AND-GKI-*) estão registrados."""
     registry = load_registry()
     assert "authority_capability_issuance" in registry["documents"]
     assert "gm45k_baseline" in registry["documents"]
+    assert "gki_kmi_non_modification" in registry["documents"]
     validate_android17_contract_discovery(registry, REPO_ROOT)
 
 
@@ -737,7 +738,10 @@ def test_all_android17_and_gm45k_contracts_and_namespaces_registered() -> None:
     validate_required_aut_and_gm_namespaces_present(registry)
 
 
-@pytest.mark.parametrize("removed_doc_key", ["authority_capability_issuance", "gm45k_baseline"])
+@pytest.mark.parametrize(
+    "removed_doc_key",
+    ["authority_capability_issuance", "gm45k_baseline", "gki_kmi_non_modification"],
+)
 def test_fails_closed_when_android17_or_gm45k_contract_missing_from_registry(
     removed_doc_key: str,
 ) -> None:
@@ -753,18 +757,21 @@ def test_fails_closed_when_android17_or_gm45k_contract_missing_from_registry(
     [
         ("invariant_namespaces", "AUT-I"),
         ("invariant_namespaces", "GM-I"),
+        ("invariant_namespaces", "AND-GKI-I"),
         ("threat_namespaces", "GM-TM"),
         ("negative_test_namespaces", "AUT-NT"),
         ("negative_test_namespaces", "AND-ISS-N"),
+        ("negative_test_namespaces", "AND-GKI-NT"),
         ("blocker_namespaces", "AUT-B"),
         ("blocker_namespaces", "GM-CLOSE"),
+        ("blocker_namespaces", "AND-GKI-B"),
     ],
 )
 def test_fails_closed_when_aut_or_gm_namespace_removed_from_registry(
     section_key: str,
     removed_ns: str,
 ) -> None:
-    """Remover qualquer namespace AUT-* ou GM-* do registro deve falhar fechado imediatamente."""
+    """Remover qualquer namespace AUT-*, GM-* ou AND-GKI-* do registro deve falhar fechado imediatamente."""
     tampered = json.loads(json.dumps(load_registry()))
     if section_key == "blocker_namespaces":
         tampered["blocker_namespaces"]["disjoint_namespaces"] = [
@@ -778,6 +785,27 @@ def test_fails_closed_when_aut_or_gm_namespace_removed_from_registry(
         ]
     with pytest.raises(ValueError, match=re.escape(removed_ns)):
         validate_required_aut_and_gm_namespaces_present(tampered)
+
+
+def test_and_b08_links_gki_kmi_non_modification_and_namespaces() -> None:
+    """Garante que AND-B08 está vinculado a gki_kmi_non_modification e AND-GKI-B01..B05."""
+    registry = load_registry()
+    and_b08 = next(
+        entry
+        for entry in registry["blocker_namespaces"]["and_b_reconciliation"]
+        if entry["id"] == "AND-B08"
+    )
+    reuse_docs = {reuse["doc"] for reuse in and_b08["scoped_reuses"]}
+    assert "gki_kmi_non_modification" in reuse_docs
+    for bid in (
+        "A17-B03",
+        "AND-GKI-B01",
+        "AND-GKI-B02",
+        "AND-GKI-B03",
+        "AND-GKI-B04",
+        "AND-GKI-B05",
+    ):
+        assert bid in and_b08["related_blockers"]
 
 
 def test_android17_blockers_b07_to_b13_have_at_most_one_canonical_owner() -> None:

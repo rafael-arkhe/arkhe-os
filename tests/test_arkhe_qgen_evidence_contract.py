@@ -5,16 +5,21 @@ Valida o contrato JSON Schema Draft 2020-12
 - fechamento recursivo de objetos (`additionalProperties: false`);
 - separação epistêmica estrita do Evidence Ledger entre `AI_HYPOTHESIS`,
   `EXPERIMENTAL_EVIDENCE` e `VALIDATION_REPORT` (`QG-I03`);
-- resolução real do `$ref` para `docs/contracts/AOS-PROVENANCE-001.schema.json`
-  via `referencing.Registry` com `Draft202012Validator` (`QG-I05`);
-- rastreabilidade e reprodutibilidade do ledger encadeado (`QG-I08`);
-- disciplina de abstenção fail-closed sem autonomia clínica (`QG-I10`).
+- rastreabilidade total do ledger encadeado e resolução real do `$ref` para
+  `docs/contracts/AOS-PROVENANCE-001.schema.json` via `referencing.Registry`
+  com `Draft202012Validator` (`QG-I05`);
+- proibição de autoaprovação/autoverificação por IA (`QG-I08`);
+- barreira obrigatória `ActionGate` sem autonomia clínica ou de intervenção (`QG-I10`).
+
+Verificação local obrigatória (fail-closed, com `jsonschema==4.23.0`):
+`uv run --no-project --with pytest==9.2.0 --with jsonschema==4.23.0 python -m pytest tests/test_arkhe_qgen_evidence_contract.py -v`
 """
 
 from __future__ import annotations
 
 import copy
 import json
+import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -131,8 +136,8 @@ def _base_ledger_entry(
         "invariants_attestation": {
             "qg_i03_epistemic_separation": True,
             "qg_i05_provenance_bound": True,
-            "qg_i08_reproducibility_ledger_intact": True,
-            "qg_i10_fail_closed_abstention": True,
+            "qg_i08_no_ai_self_approval": True,
+            "qg_i10_action_gate_barrier": True,
         },
         "recorded_at_utc": "2026-12-30T10:15:00Z",
         "immutable_contract_refs": {
@@ -292,8 +297,25 @@ def validate_qgen_evidence_contract(repo_root: Path) -> None:
             f"properties.provenance.$ref deve apontar para {EXPECTED_PROVENANCE_REF}, obtido {provenance_ref!r}"
         )
 
+    attestation_req = tuple(
+        schema.get("$defs", {}).get("EvidenceInvariantsAttestation", {}).get("required", [])
+    )
+    expected_attestation_req = (
+        "qg_i03_epistemic_separation",
+        "qg_i05_provenance_bound",
+        "qg_i08_no_ai_self_approval",
+        "qg_i10_action_gate_barrier",
+    )
+    if attestation_req != expected_attestation_req:
+        errors.append(
+            "EvidenceInvariantsAttestation.required divergente da semântica canônica: "
+            f"esperado {expected_attestation_req}, obtido {attestation_req}"
+        )
+
     validator = _build_validator(repo_root, schema)
-    if validator is not None:
+    if validator is None:
+        errors.append("dependência obrigatória jsonschema ausente — instale jsonschema==4.23.0")
+    else:
         for entry in (
             _valid_ai_hypothesis_entry(),
             _valid_experimental_evidence_entry(),
@@ -417,16 +439,12 @@ def test_qgen_evidence_fails_closed_when_provenance_ref_removed(tmp_path: Path) 
         (
             "invariant_qg_i08_false",
             _valid_ai_hypothesis_entry,
-            lambda e: e["invariants_attestation"].__setitem__(
-                "qg_i08_reproducibility_ledger_intact", False
-            ),
+            lambda e: e["invariants_attestation"].__setitem__("qg_i08_no_ai_self_approval", False),
         ),
         (
             "invariant_qg_i10_false",
             _valid_ai_hypothesis_entry,
-            lambda e: e["invariants_attestation"].__setitem__(
-                "qg_i10_fail_closed_abstention", False
-            ),
+            lambda e: e["invariants_attestation"].__setitem__("qg_i10_action_gate_barrier", False),
         ),
         (
             "unknown_extra_property",
@@ -449,9 +467,35 @@ def test_qgen_evidence_rejects_invalid_entries(
     schema = json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
     validator = _build_validator(REPO_ROOT, schema)
     if validator is None:
-        pytest.skip("jsonschema não instalado neste ambiente")
+        pytest.fail(
+            "FAIL_CLOSED: dependência obrigatória jsonschema==4.23.0 ausente neste ambiente; "
+            "execute com `uv run --no-project --with pytest==9.2.0 --with jsonschema==4.23.0 "
+            "python -m pytest tests/test_arkhe_qgen_evidence_contract.py -v`"
+        )
 
     entry = copy.deepcopy(entry_factory())
     mutator(entry)
     errors = list(validator.iter_errors(entry))
     assert errors, f"entrada negativa deveria ser rejeitada pelo schema ({label})"
+
+
+def test_qgen_evidence_fails_closed_when_jsonschema_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Ausência de jsonschema deve falhar fechado (pytest.fail), nunca pular (pytest.skip)."""
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "_build_validator",
+        lambda _repo_root, _schema: None,
+    )
+
+    with pytest.raises(BaseException) as exc_info:
+        test_qgen_evidence_rejects_invalid_entries(
+            "ai_hypothesis_claims_experimentally_observed",
+            _valid_ai_hypothesis_entry,
+            lambda e: e.__setitem__("epistemic_status", "EXPERIMENTALLY_OBSERVED"),
+        )
+    if not isinstance(exc_info.value, pytest.fail.Exception):
+        pytest.fail(
+            f"esperado pytest.fail.Exception (fail-closed), obtido {type(exc_info.value).__name__}"
+        )

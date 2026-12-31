@@ -39,6 +39,8 @@ INVARIANTS_BEGIN = "<!-- BEGIN: ARKHE-QGEN-INVARIANTS -->"
 INVARIANTS_END = "<!-- END: ARKHE-QGEN-INVARIANTS -->"
 TRACEABILITY_BEGIN = "<!-- BEGIN: ARKHE-QGEN-TRACEABILITY-MATRIX -->"
 TRACEABILITY_END = "<!-- END: ARKHE-QGEN-TRACEABILITY-MATRIX -->"
+SRQ001_SUBTRACKS_BEGIN = "<!-- BEGIN: ARKHE-QGEN-SRQ001-SUBTRACKS -->"
+SRQ001_SUBTRACKS_END = "<!-- END: ARKHE-QGEN-SRQ001-SUBTRACKS -->"
 QG6_STAGES_BEGIN = "<!-- BEGIN: ARKHE-QGEN-QG6-MATURITY-STAGES -->"
 QG6_STAGES_END = "<!-- END: ARKHE-QGEN-QG6-MATURITY-STAGES -->"
 
@@ -50,6 +52,8 @@ REQUIRED_EPISTEMIC_LOCKS: tuple[str, ...] = (
     "IMPLEMENTATION=NOT_AUTHORIZED",
     "EXPERIMENTS=NOT_AUTHORIZED",
     "HUMAN_GENOMIC_DATA=NOT_AUTHORIZED",
+    "DATASET_ACQUISITION=NOT_AUTHORIZED",
+    "DATASET_LOCK=NOT_ESTABLISHED",
     "QUANTUM_ADVANTAGE=NOT_DEMONSTRATED",
     "FREEZE=NOT_AUTHORIZED",
 )
@@ -58,12 +62,36 @@ FORBIDDEN_PROMOTIONS: tuple[str, ...] = (
     "IMPLEMENTATION=AUTHORIZED",
     "EXPERIMENTS=AUTHORIZED",
     "HUMAN_GENOMIC_DATA=AUTHORIZED",
+    "DATASET_ACQUISITION=AUTHORIZED",
+    "DATASET_LOCK=ESTABLISHED",
     "QUANTUM_ADVANTAGE=DEMONSTRATED",
     "QUANTUM_ADVANTAGE=PROVEN",
     "FREEZE=AUTHORIZED",
     "FREEZE_AUTHORIZED",
     "RESEARCH_QUESTIONS=FROZEN",
     "LITERATURE_REVIEW=SYSTEMATIC_REVIEW_COMPLETE",
+)
+
+REQUIRED_V01_GENOMICS_TRACK_TOKENS: tuple[str, ...] = (
+    "GRCh38",
+    "GCA_000001405.15_GRCh38_no_alt_analysis_set",
+    "GIAB v4.2.1",
+    "LEGACY_COMPATIBILITY_TRACK",
+    "T2T-HG002 v1.1",
+    "GIAB v5.0q",
+    "FAIL_REFERENCE_ASSEMBLY_MISMATCH",
+)
+
+FORBIDDEN_GRCH38_V50Q_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(
+        r"GRCh38(?:\*\*)?`?(?:\s*(?:\(|\[)`?GCA_000001405\.15_GRCh38_no_alt_analysis_set`?(?:\)|\]))?"
+        r"\s*\+\s*(?:\*\*)?`?GIAB(?:\s+HG002)?\s+v5\.0q",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"GIAB(?:\s+HG002)?\s+v5\.0q(?:\*\*)?`?\s+(?:sobre|em|on)\s+(?:\*\*)?`?GRCh38",
+        re.IGNORECASE,
+    ),
 )
 
 EXPECTED_SRQ_GROUPS: dict[str, str] = {
@@ -82,6 +110,8 @@ EXPECTED_SRQ_GROUPS: dict[str, str] = {
 }
 
 EXPECTED_SRQ_IDS: tuple[str, ...] = tuple(f"QGEN-SRQ-{i:03d}" for i in range(1, 13))
+EXPECTED_SRQ001_SUBTRACKS: tuple[str, ...] = ("QGEN-SRQ-001A", "QGEN-SRQ-001B")
+REQUIRED_COORDINATE_BLOCK_TOKEN = "FAIL_REFERENCE_ASSEMBLY_MISMATCH"
 REQUIRED_EXECUTION_ORDER = "SRQ-001 -> SRQ-007 -> SRQ-004/009"
 
 EXPECTED_NEGATIVE_CLOSURE_STATES: tuple[str, ...] = (
@@ -167,6 +197,14 @@ def validate_arkhe_qgen_contract(repo_root: Path = REPO_ROOT) -> None:
                 f"promoção prematura proibida detectada sem evidência fechada: {forbidden!r}"
             )
 
+    for pattern in FORBIDDEN_GRCH38_V50Q_PATTERNS:
+        match = pattern.search(content)
+        if match is not None:
+            raise EpistemicGuardError(
+                "FAIL_REFERENCE_ASSEMBLY_MISMATCH: mistura proibida de coordenadas GRCh38 com "
+                f"GIAB v5.0q detectada: {match.group(0)!r}"
+            )
+
     # 2. Catálogo das 12 questões (QGEN-SRQ-001..012), agrupamento e ordem de execução
     if REQUIRED_EXECUTION_ORDER not in content:
         raise EpistemicGuardError(
@@ -197,6 +235,84 @@ def validate_arkhe_qgen_contract(repo_root: Path = REPO_ROOT) -> None:
             raise EpistemicGuardError(
                 f"agrupamento divergente para {srq_id}: obtido={group!r}, "
                 f"esperado={expected_group!r}"
+            )
+        if srq_id == "QGEN-SRQ-001":
+            srq1_row_text = " | ".join(row)
+            missing_srq1_tokens = [
+                tok for tok in REQUIRED_V01_GENOMICS_TRACK_TOKENS if tok not in srq1_row_text
+            ]
+            if missing_srq1_tokens:
+                raise EpistemicGuardError(
+                    "FAIL_REFERENCE_ASSEMBLY_MISMATCH: linha QGEN-SRQ-001 sem âncoras obrigatórias "
+                    f"da trilha GRCh38 + GIAB v4.2.1: {missing_srq1_tokens}"
+                )
+
+    etapa_a_line = next(
+        (line for line in content.splitlines() if line.startswith("| **Etapa A** |")),
+        None,
+    )
+    if etapa_a_line is None:
+        raise EpistemicGuardError("linha normativa `Etapa A` ausente no contrato")
+    missing_etapa_a_tokens = [
+        tok for tok in REQUIRED_V01_GENOMICS_TRACK_TOKENS if tok not in etapa_a_line
+    ]
+    if missing_etapa_a_tokens:
+        raise EpistemicGuardError(
+            "FAIL_REFERENCE_ASSEMBLY_MISMATCH: Etapa A sem âncoras obrigatórias da trilha "
+            f"GRCh38 + GIAB v4.2.1: {missing_etapa_a_tokens}"
+        )
+
+    # 2b. Separação normativa obrigatória de QGEN-SRQ-001 em sub-trilhas isoladas (001A vs 001B)
+    subtracks_block = _extract_block(
+        content,
+        SRQ001_SUBTRACKS_BEGIN,
+        SRQ001_SUBTRACKS_END,
+        "ARKHE-QGEN-SRQ001-SUBTRACKS",
+    )
+    subtrack_rows = _parse_markdown_table_rows(subtracks_block)
+    subtrack_ids = tuple(row[0].strip("`") for row in subtrack_rows)
+    if subtrack_ids != EXPECTED_SRQ001_SUBTRACKS:
+        raise EpistemicGuardError(
+            f"sub-trilhas de QGEN-SRQ-001 divergentes: obtido={subtrack_ids!r}, "
+            f"esperado={EXPECTED_SRQ001_SUBTRACKS!r}"
+        )
+
+    subtrack_by_id: dict[str, list[str]] = {}
+    for row in subtrack_rows:
+        if len(row) < 5:
+            raise EpistemicGuardError(f"linha incompleta na tabela de sub-trilhas SRQ-001: {row!r}")
+        subtrack_by_id[row[0].strip("`")] = row
+
+    row_001a = subtrack_by_id["QGEN-SRQ-001A"]
+    if "GRCh38" not in row_001a[1] or "GIAB v4.2.1" not in row_001a[2]:
+        raise EpistemicGuardError("QGEN-SRQ-001A deve vincular exclusivamente GRCh38 + GIAB v4.2.1")
+    if "T2T-HG002" in row_001a[1] or "v5.0q" in row_001a[2]:
+        raise EpistemicGuardError(
+            "mistura proibida de coordenadas/truth set em QGEN-SRQ-001A (T2T-HG002/v5.0q)"
+        )
+    if "Dataset Lock v0.1" not in row_001a[3]:
+        raise EpistemicGuardError("QGEN-SRQ-001A deve declarar estado ativo no Dataset Lock v0.1")
+
+    row_001b = subtrack_by_id["QGEN-SRQ-001B"]
+    if "T2T-HG002 v1.1" not in row_001b[1] or "GIAB v5.0q" not in row_001b[2]:
+        raise EpistemicGuardError(
+            "QGEN-SRQ-001B deve vincular exclusivamente T2T-HG002 v1.1 + GIAB v5.0q"
+        )
+    if "GRCh38" in row_001b[1] or "v4.2.1" in row_001b[2]:
+        raise EpistemicGuardError(
+            "mistura proibida de coordenadas/truth set em QGEN-SRQ-001B (GRCh38/v4.2.1)"
+        )
+    if "Fase 2+" not in row_001b[3]:
+        raise EpistemicGuardError("QGEN-SRQ-001B deve declarar diferimento explícito para Fase 2+")
+
+    for subtrack_id, row in subtrack_by_id.items():
+        if (
+            "mistura de coordenadas" not in row[4].lower()
+            or REQUIRED_COORDINATE_BLOCK_TOKEN not in row[4]
+        ):
+            raise EpistemicGuardError(
+                f"{subtrack_id} deve declarar bloqueio explícito de mistura de coordenadas "
+                f"({REQUIRED_COORDINATE_BLOCK_TOKEN})"
             )
 
     # 3. 7 estados válidos de encerramento negativo
@@ -246,11 +362,39 @@ def validate_arkhe_qgen_contract(repo_root: Path = REPO_ROOT) -> None:
 
     covered_invariants: set[str] = set()
     covered_phases: set[str] = set()
+    at_rows_by_id: dict[str, list[str]] = {}
     for row in trace_rows:
         if len(row) < 5:
             raise EpistemicGuardError(f"linha incompleta na matriz de rastreabilidade: {row!r}")
+        at_rows_by_id[row[0].strip("`")] = row
         covered_invariants.update(re.findall(r"QG-I\d{2}", row[1]))
         covered_phases.update(re.findall(r"Fase [0-6]", row[3]))
+        if row[0].strip("`") == "QG-AT-001":
+            at1_row_text = " | ".join(row)
+            missing_at1_tokens = [
+                tok for tok in REQUIRED_V01_GENOMICS_TRACK_TOKENS if tok not in at1_row_text
+            ]
+            if missing_at1_tokens:
+                raise EpistemicGuardError(
+                    "FAIL_REFERENCE_ASSEMBLY_MISMATCH: critério QG-AT-001 sem âncoras obrigatórias "
+                    f"da trilha GRCh38 + GIAB v4.2.1: {missing_at1_tokens}"
+                )
+
+    at001_row = at_rows_by_id["QG-AT-001"]
+    at001_text = " ".join(at001_row)
+    for required_token in (
+        "QGEN-SRQ-001A",
+        "QGEN-SRQ-001B",
+        "GRCh38",
+        "GIAB v4.2.1",
+        "T2T-HG002 v1.1",
+        "v5.0q",
+        REQUIRED_COORDINATE_BLOCK_TOKEN,
+    ):
+        if required_token not in at001_text:
+            raise EpistemicGuardError(
+                f"QG-AT-001 deve exigir separação SRQ-001A vs SRQ-001B (ausente: {required_token})"
+            )
 
     missing_invs = [inv for inv in EXPECTED_INVARIANTS if inv not in covered_invariants]
     if missing_invs:
@@ -313,6 +457,8 @@ def test_arkhe_qgen_epistemic_locks_fail_closed(tmp_path: Path) -> None:
         ("IMPLEMENTATION=NOT_AUTHORIZED", "IMPLEMENTATION=AUTHORIZED"),
         ("EXPERIMENTS=NOT_AUTHORIZED", "EXPERIMENTS=AUTHORIZED"),
         ("HUMAN_GENOMIC_DATA=NOT_AUTHORIZED", "HUMAN_GENOMIC_DATA=AUTHORIZED"),
+        ("DATASET_ACQUISITION=NOT_AUTHORIZED", "DATASET_ACQUISITION=AUTHORIZED"),
+        ("DATASET_LOCK=NOT_ESTABLISHED", "DATASET_LOCK=ESTABLISHED"),
         ("QUANTUM_ADVANTAGE=NOT_DEMONSTRATED", "QUANTUM_ADVANTAGE=DEMONSTRATED"),
         ("FREEZE=NOT_AUTHORIZED", "FREEZE=AUTHORIZED"),
         ("RESEARCH_QUESTIONS=SPECIFIED_DRAFT", "RESEARCH_QUESTIONS=FROZEN"),
@@ -353,6 +499,33 @@ def test_arkhe_qgen_srq_catalog_and_execution_order_fail_closed(tmp_path: Path) 
     with pytest.raises(EpistemicGuardError, match="INDETERMINATE"):
         validate_arkhe_qgen_contract(tmp_path)
 
+    # Mutação negativa: mistura de GRCh38 com GIAB v5.0q (substituição de v4.2.1 -> v5.0q)
+    dest.write_text(
+        original.replace("GIAB v4.2.1", "GIAB v5.0q"),
+        encoding="utf-8",
+    )
+    with pytest.raises(EpistemicGuardError, match="FAIL_REFERENCE_ASSEMBLY_MISMATCH") as exc_info:
+        validate_arkhe_qgen_contract(tmp_path)
+    assert exc_info.value.verdict == "INDETERMINATE"
+
+    # Mutação negativa: injeção explícita de combinação GRCh38 + GIAB v5.0q em QGEN-SRQ-001
+    dest.write_text(
+        f"{original}\n- Referência mista inválida: `GRCh38` + `GIAB v5.0q`.\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(EpistemicGuardError, match="FAIL_REFERENCE_ASSEMBLY_MISMATCH") as exc_info:
+        validate_arkhe_qgen_contract(tmp_path)
+    assert exc_info.value.verdict == "INDETERMINATE"
+
+    # Mutação negativa: injeção explícita de GIAB HG002 v5.0q sobre GRCh38
+    dest.write_text(
+        f"{original}\n- Referência mista inválida: GIAB HG002 v5.0q sobre GRCh38.\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(EpistemicGuardError, match="FAIL_REFERENCE_ASSEMBLY_MISMATCH") as exc_info:
+        validate_arkhe_qgen_contract(tmp_path)
+    assert exc_info.value.verdict == "INDETERMINATE"
+
 
 def test_arkhe_qgen_negative_closure_states_fail_closed(tmp_path: Path) -> None:
     """Remoção de qualquer um dos 7 estados de encerramento negativo falha fechado."""
@@ -369,7 +542,7 @@ def test_arkhe_qgen_negative_closure_states_fail_closed(tmp_path: Path) -> None:
 
 
 def test_arkhe_qgen_traceability_and_qg6_maturity_fail_closed(tmp_path: Path) -> None:
-    """Lacuna em QG-I01..I10, QG-AT-001..012, Fases 0..6 ou QG-6 falha fechado."""
+    """Lacuna em QG-I01..I10, QG-AT-001..012, sub-trilhas SRQ-001A/B, Fases 0..6 ou QG-6 falha fechado."""
     original = (REPO_ROOT / CONTRACT_REL_PATH).read_text(encoding="utf-8")
     dest = _copy_contract_to_tmp(tmp_path)
 
@@ -387,3 +560,186 @@ def test_arkhe_qgen_traceability_and_qg6_maturity_fail_closed(tmp_path: Path) ->
     dest.write_text(original.replace("| `QG6-S6` |", "| `QG6-S9` |"), encoding="utf-8")
     with pytest.raises(EpistemicGuardError, match="INDETERMINATE"):
         validate_arkhe_qgen_contract(tmp_path)
+
+    # Remoção da separação SRQ-001A vs SRQ-001B na tabela de sub-trilhas ou em QG-AT-001
+    for removed_token in (
+        "| `QGEN-SRQ-001A` |",
+        "| `QGEN-SRQ-001B` |",
+        REQUIRED_COORDINATE_BLOCK_TOKEN,
+    ):
+        dest.write_text(original.replace(removed_token, "REMOVED_TOKEN"), encoding="utf-8")
+        with pytest.raises(EpistemicGuardError, match="INDETERMINATE"):
+            validate_arkhe_qgen_contract(tmp_path)
+
+
+def test_arkhe_qgen_srq001_subtracks_isolation_fail_closed(tmp_path: Path) -> None:
+    """Mistura de coordenadas entre SRQ-001A (GRCh38/v4.2.1) e SRQ-001B (T2T/v5.0q) falha fechado."""
+    original = (REPO_ROOT / CONTRACT_REL_PATH).read_text(encoding="utf-8")
+    dest = _copy_contract_to_tmp(tmp_path)
+
+    # 1. Remoção do bloco de sub-trilhas
+    dest.write_text(original.replace(SRQ001_SUBTRACKS_BEGIN, ""), encoding="utf-8")
+    with pytest.raises(EpistemicGuardError, match="INDETERMINATE"):
+        validate_arkhe_qgen_contract(tmp_path)
+
+    # 2. Mistura proibida: colocar GIAB v5.0q na linha de QGEN-SRQ-001A (GRCh38)
+    dest.write_text(
+        original.replace(
+            "`GIAB v4.2.1` (`GIAB_V4.2.1`, `LEGACY_COMPATIBILITY_TRACK`)",
+            "`GIAB v5.0q` (`GIAB_V5.0Q`)",
+            1,
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(EpistemicGuardError, match="INDETERMINATE"):
+        validate_arkhe_qgen_contract(tmp_path)
+
+    # 3. Mistura proibida: colocar GRCh38 na linha de QGEN-SRQ-001B (GIAB v5.0q)
+    dest.write_text(
+        original.replace(
+            "`T2T-HG002 v1.1` (`T2T_HG002_V1.1`)",
+            "`GRCh38` (`GCA_000001405.15`)",
+            1,
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(EpistemicGuardError, match="INDETERMINATE"):
+        validate_arkhe_qgen_contract(tmp_path)
+
+    # 4. Remoção do diferimento de QGEN-SRQ-001B para Fase 2+
+    dest.write_text(
+        original.replace("**Diferida para Fase 2+**", "**Ativa na Fase 0**", 1),
+        encoding="utf-8",
+    )
+    with pytest.raises(EpistemicGuardError, match="INDETERMINATE"):
+        validate_arkhe_qgen_contract(tmp_path)
+
+
+RESERVED_QG_HEADING_RE = re.compile(
+    r"^#+\s+.*QG-I01\.\.(?:QG-)?I10",
+    re.MULTILINE,
+)
+LOCAL_INVARIANTS_BLOCK_RE = re.compile(
+    r"<!--\s*BEGIN:\s*([A-Z0-9_-]*INVARIANTS)\s*-->(.*?)<!--\s*END:\s*\1\s*-->",
+    re.DOTALL,
+)
+BARE_QG_INVARIANT_ID_RE = re.compile(r"^QG-I(?:0[1-9]|10)$")
+
+
+def _extract_markdown_tables(content: str) -> list[list[list[str]]]:
+    """Extrai todas as tabelas Markdown (linhas de dados sem cabeçalho/separador)."""
+    tables: list[list[list[str]]] = []
+    current_lines: list[str] = []
+    for raw_line in content.splitlines():
+        line = raw_line.strip()
+        if line.startswith("|"):
+            current_lines.append(line)
+        elif current_lines:
+            rows = _parse_markdown_table_rows("\n".join(current_lines))
+            if rows:
+                tables.append(rows)
+            current_lines = []
+    if current_lines:
+        rows = _parse_markdown_table_rows("\n".join(current_lines))
+        if rows:
+            tables.append(rows)
+    return tables
+
+
+def validate_no_qg_invariant_namespace_collision(repo_root: Path = REPO_ROOT) -> None:
+    """Falha fechado se qualquer contrato irmão ARKHE-QGEN-*.md redefinir QG-I01..I10.
+
+    O prefixo global `QG-I01..QG-I10` é exclusivo de
+    `docs/contracts/ARKHE-QGEN-SCIENTIFIC-RESEARCH-QUESTIONS-v0.1.md` (`SRQ-v0.1`).
+    Contratos irmãos de domínio devem usar namespaces locais (`QG1-I01..I10`,
+    `QG2-I01..I10`, `QG3-I01..I10`, etc.) ao definir tabelas próprias de invariantes.
+    """
+    contracts_dir = repo_root / "docs" / "contracts"
+    if not contracts_dir.is_dir():
+        raise EpistemicGuardError("diretório docs/contracts ausente")
+
+    canonical_name = CONTRACT_REL_PATH.name
+    sibling_files = sorted(
+        path for path in contracts_dir.glob("ARKHE-QGEN-*.md") if path.name != canonical_name
+    )
+
+    for sibling in sibling_files:
+        text = sibling.read_text(encoding="utf-8")
+
+        if RESERVED_QG_HEADING_RE.search(text):
+            raise EpistemicGuardError(
+                f"colisão de namespace QG-I01..I10 em cabeçalho de {sibling.name}: "
+                "use namespace local (ex.: QG2-I01..QG2-I10)"
+            )
+
+        for match in LOCAL_INVARIANTS_BLOCK_RE.finditer(text):
+            block_name = match.group(1)
+            block_body = match.group(2)
+            for row in _parse_markdown_table_rows(block_body):
+                cell_id = row[0].strip("*` ")
+                if BARE_QG_INVARIANT_ID_RE.match(cell_id):
+                    raise EpistemicGuardError(
+                        f"colisão de namespace no bloco {block_name} de {sibling.name}: "
+                        f"ID reservado {cell_id!r} redefinido fora de SRQ-v0.1"
+                    )
+
+        for table_rows in _extract_markdown_tables(text):
+            bare_ids = {
+                row[0].strip("*` ")
+                for row in table_rows
+                if row and BARE_QG_INVARIANT_ID_RE.match(row[0].strip("*` "))
+            }
+            if len(bare_ids) >= 6:
+                raise EpistemicGuardError(
+                    f"colisão de namespace em tabela local de {sibling.name}: "
+                    f"{len(bare_ids)} IDs reservados QG-I01..I10 redefinidos fora de SRQ-v0.1 "
+                    f"({sorted(bare_ids)})"
+                )
+
+
+def test_qg_i01_to_i10_global_namespace_has_no_cross_contract_collision(tmp_path: Path) -> None:
+    """Garante unicidade global de QG-I01..I10 entre todos os docs/contracts/ARKHE-QGEN-*.md."""
+    # 1. Repositório real em disco não deve conter colisão cross-contrato
+    validate_no_qg_invariant_namespace_collision(REPO_ROOT)
+
+    # 2. Teste negativo (falha fechado se irmão redefinir bloco *-INVARIANTS com QG-I01..I10)
+    contracts_dir = tmp_path / "docs" / "contracts"
+    contracts_dir.mkdir(parents=True, exist_ok=True)
+    _copy_contract_to_tmp(tmp_path)
+
+    colliding_block = contracts_dir / "ARKHE-QGEN-COLLIDING-BLOCK-v0.1.md"
+    colliding_block.write_text(
+        "# Contrato Irmão Colidente\n\n"
+        "<!-- BEGIN: QG-9-INVARIANTS -->\n"
+        "| ID | Regra |\n"
+        "| --- | --- |\n"
+        "| `QG-I01` | Redefinição colidente |\n"
+        "<!-- END: QG-9-INVARIANTS -->\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(EpistemicGuardError, match="INDETERMINATE"):
+        validate_no_qg_invariant_namespace_collision(tmp_path)
+    colliding_block.unlink()
+
+    # 3. Teste negativo (falha fechado se irmão declarar tabela local QG-I01..I10 sem marcadores)
+    colliding_table = contracts_dir / "ARKHE-QGEN-COLLIDING-TABLE-v0.1.md"
+    rows = "\n".join(f"| `QG-I{i:02d}` | Regra local {i} |" for i in range(1, 11))
+    colliding_table.write_text(
+        f"# Contrato Irmão\n\n| ID | Regra |\n| --- | --- |\n{rows}\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(EpistemicGuardError, match="INDETERMINATE"):
+        validate_no_qg_invariant_namespace_collision(tmp_path)
+    colliding_table.unlink()
+
+    # 4. Teste positivo (irmão usando namespace local QG4-I01..I10 e citando QG-I03 em prosa)
+    valid_sibling = contracts_dir / "ARKHE-QGEN-VALID-SIBLING-v0.1.md"
+    local_rows = "\n".join(f"| `QG4-I{i:02d}` | Regra local {i} (`QG-I03`) |" for i in range(1, 11))
+    valid_sibling.write_text(
+        "## 2. Invariantes Normativos (`QG4-I01..QG4-I10`)\n\n"
+        "<!-- BEGIN: QG4-INVARIANTS -->\n"
+        f"| ID | Regra |\n| --- | --- |\n{local_rows}\n"
+        "<!-- END: QG4-INVARIANTS -->\n",
+        encoding="utf-8",
+    )
+    validate_no_qg_invariant_namespace_collision(tmp_path)

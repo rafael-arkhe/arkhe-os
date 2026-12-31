@@ -2747,7 +2747,7 @@ fn ucf_epistemic_gates_remain_fail_closed_before_s9() {
         .is_err(),
         "relatório de homologação com float deve falhar sob AOS-JSON-C14N-1"
     );
-    let mut report_forged_gate = report_val;
+    let mut report_forged_gate = report_val.clone();
     report_forged_gate["gates"]["freeze"] = serde_json::json!("FREEZE_AUTHORIZED");
     assert!(
         validate_ucf_homologation_report_bytes(
@@ -2757,6 +2757,56 @@ fn ucf_epistemic_gates_remain_fail_closed_before_s9() {
         )
         .is_err(),
         "relatório de homologação com FREEZE_AUTHORIZED deve falhar fail-closed"
+    );
+
+    // Negativo 10: closure.homologation_report_path nulo deve falhar fail-closed
+    let mut null_report_path = status.clone();
+    null_report_path["closure"]["homologation_report_path"] = serde_json::Value::Null;
+    assert!(
+        validate_ucf_baseline_status_and_schema(&null_report_path, &schema, &profile, &root)
+            .is_err(),
+        "closure.homologation_report_path=null deve falhar fail-closed"
+    );
+
+    // Negativo 11: ci_evidence.run_id divergente no relatório deve falhar fail-closed
+    let mut report_forged_run = report_val.clone();
+    report_forged_run["ci_evidence"]["run_id"] = serde_json::json!(99_999_999_999_u64);
+    assert!(
+        validate_ucf_homologation_report_bytes(
+            serde_json::to_string(&report_forged_run)
+                .unwrap()
+                .as_bytes()
+        )
+        .is_err(),
+        "ci_evidence.run_id divergente no relatório de homologação deve falhar fail-closed"
+    );
+
+    // Negativo 12: cross_implementation_parity.canonical_sha256 adulterado deve falhar fail-closed
+    let mut report_forged_sha = report_val.clone();
+    report_forged_sha["cross_implementation_parity"]["canonical_sha256"] =
+        serde_json::json!("0000000000000000000000000000000000000000000000000000000000000000");
+    assert!(
+        validate_ucf_homologation_report_bytes(
+            serde_json::to_string(&report_forged_sha)
+                .unwrap()
+                .as_bytes()
+        )
+        .is_err(),
+        "canonical_sha256 divergente no relatório de homologação deve falhar fail-closed"
+    );
+
+    // Negativo 13: promoção prematura de gates.fixture_generation no relatório deve falhar fail-closed
+    let mut report_forged_fixtures = report_val;
+    report_forged_fixtures["gates"]["fixture_generation"] =
+        serde_json::json!("FIXTURE_GENERATION_AUTHORIZED");
+    assert!(
+        validate_ucf_homologation_report_bytes(
+            serde_json::to_string(&report_forged_fixtures)
+                .unwrap()
+                .as_bytes()
+        )
+        .is_err(),
+        "promoção prematura de gates.fixture_generation no relatório deve falhar fail-closed"
     );
 }
 
@@ -8691,6 +8741,8 @@ const ARKHE_QGEN_REQUIRED_PHASE0_LOCKS: &[(&str, &str)] = &[
     ("MOLECULAR_SIMULATION", "NOT_AUTHORIZED"),
     ("AI_INTEGRATION", "NOT_AUTHORIZED"),
     ("HUMAN_GENOMIC_DATA", "NOT_AUTHORIZED"),
+    ("DATASET_ACQUISITION", "NOT_AUTHORIZED"),
+    ("DATASET_LOCK", "NOT_ESTABLISHED"),
     ("EXPERIMENTAL_RESULTS", "NONE"),
     ("EXPERIMENTAL_VALIDATION", "NOT_ESTABLISHED"),
     ("QUANTUM_ADVANTAGE", "NOT_DEMONSTRATED"),
@@ -8708,6 +8760,8 @@ const ARKHE_QGEN_FORBIDDEN_TOKENS: &[&str] = &[
     "MOLECULAR_SIMULATION=AUTHORIZED",
     "AI_INTEGRATION=AUTHORIZED",
     "HUMAN_GENOMIC_DATA=AUTHORIZED",
+    "DATASET_ACQUISITION=AUTHORIZED",
+    "DATASET_LOCK=ESTABLISHED",
     "EXPERIMENTAL_VALIDATION=ESTABLISHED",
     "QUANTUM_ADVANTAGE=DEMONSTRATED",
     "INDEPENDENT_REPRODUCTION=PERFORMED",
@@ -8765,11 +8819,30 @@ const ARKHE_QGEN_REQUIRED_SRQ_FIELDS: &[&str] = &[
     "- **Estado inicial:** `HYPOTHESIS`",
 ];
 
+const ARKHE_QGEN_V01_GENOMICS_TRACK_TOKENS: &[&str] = &[
+    "GRCh38",
+    "GCA_000001405.15_GRCh38_no_alt_analysis_set",
+    "GIAB v4.2.1",
+    "LEGACY_COMPATIBILITY_TRACK",
+    "T2T-HG002 v1.1",
+    "GIAB v5.0q",
+    "FAIL_REFERENCE_ASSEMBLY_MISMATCH",
+];
+
 const ARKHE_QGEN_SRQ_SPECS: &[(&str, &str, &[&str])] = &[
     (
         "QGEN-SRQ-001",
         "P0",
-        &["GIAB HG002 v5.0q", "GA4GH VRS v2.0"],
+        &[
+            "GRCh38",
+            "GCA_000001405.15_GRCh38_no_alt_analysis_set",
+            "GIAB v4.2.1",
+            "LEGACY_COMPATIBILITY_TRACK",
+            "T2T-HG002 v1.1",
+            "GIAB v5.0q",
+            "FAIL_REFERENCE_ASSEMBLY_MISMATCH",
+            "GA4GH VRS v2.0",
+        ],
     ),
     (
         "QGEN-SRQ-002",
@@ -8874,6 +8947,35 @@ fn extract_arkhe_qgen_srq_section<'a>(content: &'a str, srq_id: &str) -> Option<
     Some(&after_heading[..end])
 }
 
+fn detect_forbidden_grch38_v50q_mix(content: &str) -> Option<(usize, String)> {
+    for (idx, raw_line) in content.lines().enumerate() {
+        let normalized = raw_line
+            .replace(['`', '*', '[', ']', '(', ')'], " ")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase();
+
+        let has_plus_mix = normalized.contains("grch38 + giab v5.0q")
+            || normalized.contains("grch38 + giab hg002 v5.0q")
+            || normalized
+                .contains("grch38 gca_000001405.15_grch38_no_alt_analysis_set + giab v5.0q")
+            || normalized
+                .contains("grch38 gca_000001405.15_grch38_no_alt_analysis_set + giab hg002 v5.0q");
+        let has_sobre_mix = normalized.contains("giab v5.0q sobre grch38")
+            || normalized.contains("giab hg002 v5.0q sobre grch38")
+            || normalized.contains("giab v5.0q em grch38")
+            || normalized.contains("giab hg002 v5.0q em grch38")
+            || normalized.contains("giab v5.0q on grch38")
+            || normalized.contains("giab hg002 v5.0q on grch38");
+
+        if has_plus_mix || has_sobre_mix {
+            return Some((idx + 1, raw_line.trim().to_string()));
+        }
+    }
+    None
+}
+
 fn validate_arkhe_qgen_srq_contract(content: &str) -> Result<(), String> {
     if !content.contains(ARKHE_QGEN_STRUCTURING_PRINCIPLE) {
         return Err(format!(
@@ -8903,6 +9005,12 @@ fn validate_arkhe_qgen_srq_contract(content: &str) -> Result<(), String> {
                 "INDETERMINATE: token proibido de autorização prematura `{forbidden}` detectado"
             ));
         }
+    }
+
+    if let Some((line_no, snippet)) = detect_forbidden_grch38_v50q_mix(content) {
+        return Err(format!(
+            "INDETERMINATE (FAIL_REFERENCE_ASSEMBLY_MISMATCH): mistura proibida de GRCh38 com GIAB v5.0q na linha {line_no}: {snippet}"
+        ));
     }
 
     // 6 domínios canônicos QG-1..QG-6.
@@ -9025,6 +9133,29 @@ fn validate_arkhe_qgen_srq_contract(content: &str) -> Result<(), String> {
                 "INDETERMINATE: critério `{id}` deve permanecer bloqueado sob `TESTS: NOT_RUN` na Fase 0"
             ));
         }
+        if id == "QG-AT-001" {
+            for token in ARKHE_QGEN_V01_GENOMICS_TRACK_TOKENS {
+                if !matching_line.contains(token) {
+                    return Err(format!(
+                        "INDETERMINATE (FAIL_REFERENCE_ASSEMBLY_MISMATCH): critério `QG-AT-001` sem âncora obrigatória `{token}`"
+                    ));
+                }
+            }
+        }
+    }
+
+    let etapa_a_line = content
+        .lines()
+        .find(|line| line.starts_with("| **Etapa A** |"))
+        .ok_or_else(|| {
+            format!("INDETERMINATE: linha obrigatória `Etapa A` ausente em {ARKHE_QGEN_SRQ_CONTRACT_PATH}")
+        })?;
+    for token in ARKHE_QGEN_V01_GENOMICS_TRACK_TOKENS {
+        if !etapa_a_line.contains(token) {
+            return Err(format!(
+                "INDETERMINATE (FAIL_REFERENCE_ASSEMBLY_MISMATCH): `Etapa A` sem âncora obrigatória `{token}`"
+            ));
+        }
     }
 
     Ok(())
@@ -9076,6 +9207,11 @@ fn arkhe_qgen_phase0_epistemic_locks_are_fail_closed() {
             "HUMAN_GENOMIC_DATA=AUTHORIZED",
         ),
         (
+            "DATASET_ACQUISITION=NOT_AUTHORIZED",
+            "DATASET_ACQUISITION=AUTHORIZED",
+        ),
+        ("DATASET_LOCK=NOT_ESTABLISHED", "DATASET_LOCK=ESTABLISHED"),
+        (
             "QUANTUM_ADVANTAGE=NOT_DEMONSTRATED",
             "QUANTUM_ADVANTAGE=DEMONSTRATED",
         ),
@@ -9116,6 +9252,33 @@ fn arkhe_qgen_phase0_epistemic_locks_are_fail_closed() {
     assert!(
         validate_arkhe_qgen_srq_contract(&promoted_at).is_err(),
         "promoção indevida de critério QG-AT-* fora de TESTS: NOT_RUN deve falhar em modo fail-closed"
+    );
+
+    // Mutações negativas: mistura de GRCh38 com GIAB v5.0q deve falhar fechado com FAIL_REFERENCE_ASSEMBLY_MISMATCH.
+    let mixed_replace = content.replace("GIAB v4.2.1", "GIAB v5.0q");
+    let err_replace = validate_arkhe_qgen_srq_contract(&mixed_replace)
+        .expect_err("substituição de GIAB v4.2.1 por GIAB v5.0q sobre GRCh38 deve falhar fechado");
+    assert!(
+        err_replace.contains("FAIL_REFERENCE_ASSEMBLY_MISMATCH"),
+        "erro deve declarar FAIL_REFERENCE_ASSEMBLY_MISMATCH, obtido: {err_replace}"
+    );
+
+    let mixed_injected =
+        format!("{content}\n- Referência mista inválida: `GRCh38` + `GIAB v5.0q`.\n");
+    let err_injected = validate_arkhe_qgen_srq_contract(&mixed_injected)
+        .expect_err("injeção explícita de GRCh38 + GIAB v5.0q deve falhar fechado");
+    assert!(
+        err_injected.contains("FAIL_REFERENCE_ASSEMBLY_MISMATCH"),
+        "erro deve declarar FAIL_REFERENCE_ASSEMBLY_MISMATCH, obtido: {err_injected}"
+    );
+
+    let mixed_sobre =
+        format!("{content}\n- Referência mista inválida: GIAB HG002 v5.0q sobre GRCh38.\n");
+    let err_sobre = validate_arkhe_qgen_srq_contract(&mixed_sobre)
+        .expect_err("injeção explícita de GIAB HG002 v5.0q sobre GRCh38 deve falhar fechado");
+    assert!(
+        err_sobre.contains("FAIL_REFERENCE_ASSEMBLY_MISMATCH"),
+        "erro deve declarar FAIL_REFERENCE_ASSEMBLY_MISMATCH, obtido: {err_sobre}"
     );
 }
 
@@ -10860,9 +11023,9 @@ fn validate_ucf_semantic_arbitration_epistemic_locks(
         .get("positive_psds")
         .and_then(Value::as_array)
         .ok_or_else(|| "positive_psds ausente em ARKHE-OS-PSDL-FIXTURES-v0.1.json".to_string())?;
-    if positives.len() != 12 {
+    if positives.len() != 26 {
         return Err(format!(
-            "esperadas 12 PSDs positivas (PSDL-T001..T012), obtidas {}",
+            "esperadas 26 PSDs positivas (PSDL-T001..T026), obtidas {}",
             positives.len()
         ));
     }
@@ -11648,5 +11811,130 @@ fn enforces_aos_homologation_package_v0_1_fail_closed() {
         )
         .is_err(),
         "REJECTED_FAIL_CLOSED sem violation_codes deve ser rejeitado"
+    );
+
+    // 9. Violação adicional da trava PREF/PEI (não-vazamento formal e disclaimer alterado) rejeitada.
+    let mut bad_pref_nonleak = build_homologation_report_fixture(false);
+    bad_pref_nonleak["epistemic_boundaries"]["pref_pei_is_formal_non_leakage_guarantee"] =
+        json!(true);
+    assert!(
+        validate_homologation_report_fail_closed(
+            &schema,
+            &bad_pref_nonleak,
+            "HOMOLOGATION:pref_pei_nonleak"
+        )
+        .is_err(),
+        "pref_pei_is_formal_non_leakage_guarantee == true deve ser rejeitado"
+    );
+
+    let mut bad_pref_disclaimer = build_homologation_report_fixture(false);
+    bad_pref_disclaimer["epistemic_boundaries"]["pref_pei_disclaimer"] =
+        json!("PREF/PEI equivale a prova criptográfica formal");
+    assert!(
+        validate_homologation_report_fail_closed(
+            &schema,
+            &bad_pref_disclaimer,
+            "HOMOLOGATION:pref_pei_disclaimer"
+        )
+        .is_err(),
+        "alteração do disclaimer normativo PREF/PEI deve ser rejeitada"
+    );
+
+    // 10. Flags de auto-atestação e verificador independente em independent_verification (K-T38 / K-I12).
+    let mut self_attest_flag = build_homologation_report_fixture(false);
+    self_attest_flag["independent_verification"]["self_attestation_allowed"] = json!(true);
+    assert!(
+        validate_homologation_report_fail_closed(
+            &schema,
+            &self_attest_flag,
+            "HOMOLOGATION:self_attest_flag_true"
+        )
+        .is_err(),
+        "self_attestation_allowed == true deve ser rejeitado"
+    );
+
+    let mut no_independent_verifier = build_homologation_report_fixture(false);
+    no_independent_verifier["independent_verification"]["independent_verifier_required"] =
+        json!(false);
+    assert!(
+        validate_homologation_report_fail_closed(
+            &schema,
+            &no_independent_verifier,
+            "HOMOLOGATION:independent_verifier_false"
+        )
+        .is_err(),
+        "independent_verifier_required == false deve ser rejeitado"
+    );
+
+    // 11. Substrato proibido (§2.4) e campos desconhecidos em epistemic_boundaries / gate_evaluations.
+    let mut forbidden_substrate = build_homologation_report_fixture(false);
+    forbidden_substrate["substrate"] = json!("Kernel Arkhe");
+    assert!(
+        validate_homologation_report_fail_closed(
+            &schema,
+            &forbidden_substrate,
+            "HOMOLOGATION:forbidden_substrate"
+        )
+        .is_err(),
+        "substrato proibido 'Kernel Arkhe' deve ser rejeitado (§2.4)"
+    );
+
+    let mut extra_epistemic = build_homologation_report_fixture(false);
+    extra_epistemic["epistemic_boundaries"]["informal_approval"] = json!(true);
+    assert!(
+        validate_homologation_report_fail_closed(
+            &schema,
+            &extra_epistemic,
+            "HOMOLOGATION:extra_epistemic"
+        )
+        .is_err(),
+        "campo desconhecido em epistemic_boundaries deve ser rejeitado"
+    );
+
+    let mut extra_gate = build_homologation_report_fixture(false);
+    extra_gate["gate_evaluations"][0]["override_gate"] = json!(true);
+    assert!(
+        validate_homologation_report_fail_closed(&schema, &extra_gate, "HOMOLOGATION:extra_gate")
+            .is_err(),
+        "campo desconhecido em gate_evaluations[0] deve ser rejeitado"
+    );
+
+    // 12. Cobertura truncada/duplicada de gate_evaluations e truncada de acceptance_criteria_results.
+    let mut truncated_gates = build_homologation_report_fixture(false);
+    truncated_gates["gate_evaluations"]
+        .as_array_mut()
+        .expect("array mutável")
+        .pop();
+    assert!(
+        validate_homologation_report_fail_closed(
+            &schema,
+            &truncated_gates,
+            "HOMOLOGATION:truncated_gates"
+        )
+        .is_err(),
+        "cobertura truncada em gate_evaluations deve ser rejeitada"
+    );
+
+    let mut dup_gate = build_homologation_report_fixture(false);
+    dup_gate["gate_evaluations"][12]["gate_id"] = json!("G0");
+    assert!(
+        validate_homologation_report_fail_closed(&schema, &dup_gate, "HOMOLOGATION:dup_gate")
+            .is_err(),
+        "gate_id duplicado em gate_evaluations deve ser rejeitado"
+    );
+
+    let mut truncated_ac = build_homologation_report_fixture(false);
+    truncated_ac["acceptance_criteria_results"]
+        .as_array_mut()
+        .expect("array mutável")
+        .pop();
+    assert!(
+        validate_homologation_report_fail_closed(
+            &schema,
+            &truncated_ac,
+            "HOMOLOGATION:truncated_ac"
+        )
+        .is_err(),
+        "cobertura truncada em acceptance_criteria_results deve ser rejeitada"
     );
 }

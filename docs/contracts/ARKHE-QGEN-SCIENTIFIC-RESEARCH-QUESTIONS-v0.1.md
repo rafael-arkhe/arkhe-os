@@ -22,6 +22,8 @@
 > - **Autorização de Implementação:** `IMPLEMENTATION=NOT_AUTHORIZED`
 > - **Autorização de Experimentos:** `EXPERIMENTS=NOT_AUTHORIZED`
 > - **Autorização de Dados Genômicos Humanos:** `HUMAN_GENOMIC_DATA=NOT_AUTHORIZED`
+> - **Autorização de Aquisição de Datasets:** `DATASET_ACQUISITION=NOT_AUTHORIZED`
+> - **Estado de Travamento de Dataset:** `DATASET_LOCK=NOT_ESTABLISHED`
 > - **Estado de Vantagem Quântica:** `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED`
 > - **Autorização de Congelamento Normativo:** `FREEZE=NOT_AUTHORIZED`
 > - **Veredito Padrão em Caso de Violação ou Ausência de Evidência:** `INDETERMINATE` (modo *fail-closed*)
@@ -54,6 +56,8 @@ QUANTUM_EXPERIMENTS=NOT_AUTHORIZED
 MOLECULAR_SIMULATION=NOT_AUTHORIZED
 AI_INTEGRATION=NOT_AUTHORIZED
 HUMAN_GENOMIC_DATA=NOT_AUTHORIZED
+DATASET_ACQUISITION=NOT_AUTHORIZED
+DATASET_LOCK=NOT_ESTABLISHED
 EXPERIMENTAL_RESULTS=NONE
 EXPERIMENTAL_VALIDATION=NOT_ESTABLISHED
 QUANTUM_ADVANTAGE=NOT_DEMONSTRATED
@@ -106,7 +110,7 @@ Enquanto vigorar **`PHASE=PHASE_0`**:
 ### 2.3 Os 8 Contratos da Família `ARKHE-QGEN`
 
 1. **`ARKHE-QGEN-SCIENTIFIC-RESEARCH-QUESTIONS-v0.1`** (este documento) — Perguntas científicas testáveis e falsificáveis (`QGEN-SRQ-001..012`), travas de Fase 0, critérios `QG-AT-001..012` e regras de decisão.
-2. **`ARKHE-QGEN-CLASSICAL-GENOMICS-BASELINE-CONTRACT-v0.1`** (próximo artefato recomendado) — Contrato de baseline clássico (`QG-1`, GIAB HG002 v5.0q, GA4GH VRS v2.0, formatos `FASTA`/`FASTQ`/`SAM/BAM`/`CRAM`/`VCF/BCF`/`BED`).
+2. **`ARKHE-QGEN-CLASSICAL-GENOMICS-BASELINE-CONTRACT-v0.1`** (próximo artefato recomendado; acoplado a `GIAB-HG002-DATASET-LOCK-v0.1`) — Contrato de baseline clássico (`QG-1`, sub-trilhas isoladas `QGEN-SRQ-001A`: `GRCh38` [`GCA_000001405.15_GRCh38_no_alt_analysis_set`] + `GIAB v4.2.1` [`LEGACY_COMPATIBILITY_TRACK`], ativa no Dataset Lock v0.1; e `QGEN-SRQ-001B`: `T2T-HG002 v1.1` + `GIAB v5.0q`, extensão futura separada diferida para Fase 2+, sem mistura de coordenadas sob `FAIL_REFERENCE_ASSEMBLY_MISMATCH`; `GA4GH VRS v2.0`, formatos `FASTA`/`FASTQ`/`SAM/BAM`/`CRAM`/`VCF/BCF`/`BED`).
 3. **`ARKHE-QGEN-QUANTUM-HYBRID-BENCHMARK-CONTRACT-v0.1`** — Contrato de formulação QUBO/HOBO, gate `QNT-08` (`T_total`), comparação contra CP-SAT/OR-Tools e separação estrita dos 4 estados de backend (`QG-2`).
 4. **`ARKHE-QGEN-MOLECULAR-QUANTUM-CHEMISTRY-CONTRACT-v0.1`** — Contrato de química quântica molecular (`QG-3`: `Hartree–Fock`, `DFT`, `Coupled Cluster`, espaço ativo, `VQE`, 32 duplexes e efeitos de ambiente).
 5. **`ARKHE-QGEN-EPISTEMIC-AI-GRAPH-CONTRACT-v0.1`** — Contrato do *Cross-Domain Knowledge Graph* tipado e calibração epistêmica de IA sob avaliação independente (`QG-4`, `QG-I03`, `QG-I07`, `QG-I08`).
@@ -134,7 +138,7 @@ Todas as perguntas iniciam obrigatoriamente no estado **`HYPOTHESIS`** e permane
 <!-- BEGIN: ARKHE-QGEN-SRQ-CATALOG -->
 | ID | Prioridade / Grupo | Questão Científica Falsificável | Critério Mínimo de Falsificação / Saída |
 | --- | --- | --- | --- |
-| `QGEN-SRQ-001` | `P0` | Reprodutibilidade determinística de chamada e normalização de variantes em genômica clássica (`GIAB HG002 v5.0q` + `GA4GH VRS v2.0`). | Divergência não explicada de variantes ou quebra do `Evidence Ledger` impõe `EXPERIMENT_NOT_REPRODUCIBLE` ou `FORMULATION_INVALID`. |
+| `QGEN-SRQ-001` | `P0` | Reprodutibilidade determinística de chamada e normalização de variantes em genômica clássica com sub-trilhas isoladas (`QGEN-SRQ-001A`: `GRCh38` [`GCA_000001405.15_GRCh38_no_alt_analysis_set`] + `GIAB v4.2.1` [`LEGACY_COMPATIBILITY_TRACK`], ativa no Dataset Lock v0.1; `QGEN-SRQ-001B`: `T2T-HG002 v1.1` + `GIAB v5.0q`, extensão futura separada diferida para Fase 2+) e `GA4GH VRS v2.0`, sob bloqueio estrito de mistura de coordenadas. | Divergência não explicada de variantes, mistura de coordenadas entre `QGEN-SRQ-001A` e `QGEN-SRQ-001B` (`FAIL_REFERENCE_ASSEMBLY_MISMATCH`) ou quebra do `Evidence Ledger` impõe `EXPERIMENT_NOT_REPRODUCIBLE`, `FORMULATION_INVALID` ou `INDETERMINATE`. |
 | `QGEN-SRQ-002` | `P0` | Caracterização quantitativa de regiões genômicas difíceis (regiões repetitivas, variações estruturais e montagem *de novo*) no baseline clássico. | Ausência de gargalo combinatório reproduzível ou baseline irreprodutível impõe `CLASSICAL_METHOD_SUPERIOR` ou `EXPERIMENT_NOT_REPRODUCIBLE`. |
 | `QGEN-SRQ-003` | `P1` Otimização Quântica | Equivalência matemática e custo estrutural de tradução QUBO/HOBO sob `QNT-08` frente a MILP/`CP-SAT/OR-Tools`. | Violação de equivalência ou overhead inviável de *minor-embedding* impõe `FORMULATION_INVALID` ou `NO_ADVANTAGE_DEMONSTRATED`. |
 | `QGEN-SRQ-004` | `P1` Otimização Quântica | Comparação justa entre *Quantum Annealing* e `CP-SAT/OR-Tools` sob `T_total` completo (`QNT-08`). | Igualdade ou inferioridade frente a `CP-SAT/OR-Tools` impõe `CLASSICAL_METHOD_SUPERIOR` ou `NO_ADVANTAGE_DEMONSTRATED`. |
@@ -155,13 +159,26 @@ Todas as perguntas iniciam obrigatoriamente no estado **`HYPOTHESIS`** e permane
 - **Prioridade:** `P0`
 - **Domínios:** `QG-1`, `QG-5`, `QG-6`
 - **Invariantes aplicáveis:** `QG-I01`, `QG-I05`, `QG-I09`, `QG-I10`
-- **Hipótese nula (`H0`):** Um pipeline clássico determinístico de chamada e normalização de variantes sobre o benchmark público **GIAB HG002 v5.0q** usando representação canônica **GA4GH VRS v2.0** não alcança reprodutibilidade bit-a-bit / variante-a-variante entre execuções independentes sob ambiente conteinerizado fixado.
-- **Hipótese alternativa (`H1`):** O pipeline clássico determinístico alcança reprodutibilidade verificável de chamada de variantes (`VCF/BCF` + identificadores `GA4GH VRS v2.0`) com digest idêntico no `Evidence Ledger` e métricas F1/precisão/revocação estáveis dentro de tolerância pré-registrada.
-- **Critérios de falsificação:** Divergência não explicada de chamadas de variantes em regiões de alta confiança do GIAB HG002 v5.0q, falha na normalização canônica `GA4GH VRS v2.0` ou quebra de rastreabilidade `Input → Method → Execution → Output → Evaluation`.
-- **Baseline clássico obrigatório:** Alinhamento e chamada de variantes clássicos padronizados sobre `FASTA`/`FASTQ`/`BAM`/`CRAM`/`VCF`/`BED` com conjunto de verdade GIAB HG002 v5.0q e normalização `GA4GH VRS v2.0`.
-- **Métricas quantitativas:** F1-score, precisão e revocação para SNPs e Indels (estratificados por região `BED`), taxa de concordância de identificadores `GA4GH VRS v2.0` (meta: `100%`), variância inter-execução (`0` divergências em modo determinístico) e tempo de parede ponta a ponta.
-- **Escopo e limites:** Restrito a dados públicos de referência (GIAB HG002 v5.0q); não envolve dados clínicos privados nem autoriza interpretação diagnóstica (`QG-I10`).
+- **Hipótese nula (`H0`):** Um pipeline clássico determinístico de chamada e normalização de variantes sobre o benchmark público **GIAB HG002** — dividido formalmente em duas sub-trilhas isoladas (**`QGEN-SRQ-001A`**: **`GRCh38`** [`GCA_000001405.15_GRCh38_no_alt_analysis_set`] + **`GIAB v4.2.1`** [`LEGACY_COMPATIBILITY_TRACK`], ativa no Dataset Lock v0.1; e **`QGEN-SRQ-001B`**: **`T2T-HG002 v1.1`** + **`GIAB v5.0q`**, extensão futura separada diferida para Fase 2+) — usando representação canônica **GA4GH VRS v2.0** não alcança reprodutibilidade bit-a-bit / variante-a-variante entre execuções independentes sob ambiente conteinerizado fixado.
+- **Hipótese alternativa (`H1`):** O pipeline clássico determinístico alcança reprodutibilidade verificável de chamada de variantes (`VCF/BCF` + identificadores `GA4GH VRS v2.0`) dentro de cada sub-trilha isolada (`QGEN-SRQ-001A` em `GRCh38` [`GCA_000001405.15_GRCh38_no_alt_analysis_set`] + `GIAB v4.2.1` [`LEGACY_COMPATIBILITY_TRACK`] no Dataset Lock v0.1; `QGEN-SRQ-001B` em `T2T-HG002 v1.1` + `GIAB v5.0q` na Fase 2+) com digest idêntico no `Evidence Ledger` e métricas F1/precisão/revocação estáveis dentro de tolerância pré-registrada.
+- **Critérios de falsificação:** Divergência não explicada de chamadas de variantes em regiões de alta confiança da respectiva sub-trilha (**`GIAB v4.2.1`** sobre **`GRCh38`** [`GCA_000001405.15_GRCh38_no_alt_analysis_set`] para `QGEN-SRQ-001A`; **`GIAB v5.0q`** sobre **`T2T-HG002 v1.1`** para `QGEN-SRQ-001B`), qualquer mistura de coordenadas/artefatos entre `QGEN-SRQ-001A` (`GRCh38`) e `QGEN-SRQ-001B` (`GIAB v5.0q` / `T2T-HG002 v1.1`) (`FAIL_REFERENCE_ASSEMBLY_MISMATCH` / `INDETERMINATE`), falha na normalização canônica `GA4GH VRS v2.0` ou quebra de rastreabilidade `Input → Method → Execution → Output → Evaluation`.
+- **Baseline clássico obrigatório:** Alinhamento e chamada de variantes clássicos padronizados sobre `FASTA`/`FASTQ`/`BAM`/`CRAM`/`VCF`/`BED` com normalização `GA4GH VRS v2.0`, executados de forma estritamente isolada por sub-trilha (`QGEN-SRQ-001A`: genoma de referência **`GRCh38`** [`GCA_000001405.15_GRCh38_no_alt_analysis_set`] + conjunto de verdade **`GIAB v4.2.1`** [`LEGACY_COMPATIBILITY_TRACK`], ativa no Dataset Lock v0.1 conforme `CLASSICAL-GENOMICS-BASELINE-CONTRACT-v0.1` e `GIAB-HG002-DATASET-LOCK-v0.1`; `QGEN-SRQ-001B`: **`T2T-HG002 v1.1`** + **`GIAB v5.0q`**, diferida para Fase 2+).
+- **Métricas quantitativas:** F1-score, precisão e revocação para SNPs e Indels (estratificados por região `BED` da mesma montagem de referência), taxa de concordância de identificadores `GA4GH VRS v2.0` (meta: `100%`), variância inter-execução (`0` divergências em modo determinístico) e tempo de parede ponta a ponta.
+- **Escopo e limites:** Restrito a dados públicos de referência (`GIAB HG002`), preservando `DATASET_ACQUISITION=NOT_AUTHORIZED` e `DATASET_LOCK=NOT_ESTABLISHED` na Fase 0 e separado nas sub-trilhas mutuamente exclusivas `QGEN-SRQ-001A` (`GRCh38` [`GCA_000001405.15_GRCh38_no_alt_analysis_set`] + `GIAB v4.2.1`, `LEGACY_COMPATIBILITY_TRACK`, ativa no Dataset Lock v0.1) e `QGEN-SRQ-001B` (`T2T-HG002 v1.1` + `GIAB v5.0q`, extensão futura separada diferida para Fase 2+), proibindo qualquer mistura de coordenadas entre `GRCh38` e `T2T-HG002 v1.1` / `GIAB v5.0q` (falha fechada `FAIL_REFERENCE_ASSEMBLY_MISMATCH`); não envolve dados clínicos privados nem autoriza interpretação diagnóstica (`QG-I10`).
 - **Estado inicial:** `HYPOTHESIS`
+
+##### Sub-trilhas Normativas Isoladas de `QGEN-SRQ-001` (`QGEN-SRQ-001A` vs `QGEN-SRQ-001B`)
+
+Para eliminar qualquer contradição normativa entre o Dataset Lock v0.1 (`GRCh38 + GIAB v4.2.1`) e o benchmark T2T mais recente (`T2T-HG002 v1.1 + GIAB v5.0q`), o escopo de `QGEN-SRQ-001` é formalmente particionado em duas sub-trilhas mutuamente exclusivas:
+
+<!-- BEGIN: ARKHE-QGEN-SRQ001-SUBTRACKS -->
+| Sub-trilha | Referência Genômica | Conjunto de Verdade (*Truth Set*) | Estado / Fase Normativa | Regra de Isolamento e Bloqueio de Coordenadas (*Fail-Closed*) |
+| --- | --- | --- | --- | --- |
+| `QGEN-SRQ-001A` | `GRCh38` (`GCA_000001405.15_GRCh38_no_alt_analysis_set.fna.gz`) | `GIAB v4.2.1` (`GIAB_V4.2.1`, `LEGACY_COMPATIBILITY_TRACK`) | **Ativa no Dataset Lock v0.1** (`ARKHE-QGEN-GIAB-HG002-DATASET-LOCK-v0.1`, `TESTS: NOT_RUN`) | Bloqueio explícito de mistura de coordenadas: proibido combinar alinhamentos, VCFs, BEDs ou métricas desta sub-trilha com `T2T-HG002 v1.1` ou `GIAB v5.0q` (`FAIL_REFERENCE_ASSEMBLY_MISMATCH` / `INDETERMINATE`). |
+| `QGEN-SRQ-001B` | `T2T-HG002 v1.1` (`T2T_HG002_V1.1`) | `GIAB v5.0q` (`GIAB HG002 v5.0q`, `GIAB_V5.0Q`) | **Diferida para Fase 2+** (exige contrato de Dataset Lock independente) | Bloqueio explícito de mistura de coordenadas: proibido combinar alinhamentos, VCFs, BEDs ou métricas desta sub-trilha com `GRCh38` ou `GIAB v4.2.1` (`FAIL_REFERENCE_ASSEMBLY_MISMATCH` / `INDETERMINATE`). |
+<!-- END: ARKHE-QGEN-SRQ001-SUBTRACKS -->
+
+> **Bloqueio Explícito de Mistura de Coordenadas (*Fail-Closed*):** `QGEN-SRQ-001A` (`GRCh38 + GIAB v4.2.1`) e `QGEN-SRQ-001B` (`T2T-HG002 v1.1 + GIAB v5.0q`) pertencem a sistemas de coordenadas incompatíveis e mutuamente exclusivos. Qualquer tentativa de cruzar FASTA de referência, índices, BAM/CRAM, VCF/BCF, regiões `BED` ou métricas entre as duas sub-trilhas dispara falha imediata *fail-closed* (`FAIL_REFERENCE_ASSEMBLY_MISMATCH` / `INDETERMINATE`).
 
 #### `QGEN-SRQ-002` — Difficult Genomic Assembly Regions
 - **ID:** `QGEN-SRQ-002`
@@ -320,7 +337,7 @@ Todas as perguntas iniciam obrigatoriamente no estado **`HYPOTHESIS`** e permane
 
 | Etapa | Nome | Escopo e Pré-Condições *Fail-Closed* |
 | --- | --- | --- |
-| **Etapa A** | Definição Formal e Baseline Clássico | Especificação dos contratos subsequentes (iniciando por `ARKHE-QGEN-CLASSICAL-GENOMICS-BASELINE-CONTRACT-v0.1`), fixação de benchmarks públicos (`GIAB HG002 v5.0q`, `GA4GH VRS v2.0`, 32 duplexes `DFT`) e estabelecimento de baselines clássicos reproduzíveis (`QGEN-SRQ-001`, `QGEN-SRQ-002`, `QGEN-SRQ-007`). |
+| **Etapa A** | Definição Formal e Baseline Clássico | Especificação dos contratos subsequentes (iniciando por `ARKHE-QGEN-CLASSICAL-GENOMICS-BASELINE-CONTRACT-v0.1` e `GIAB-HG002-DATASET-LOCK-v0.1`), fixação de benchmarks públicos em sub-trilhas isoladas (`QGEN-SRQ-001A`: `GRCh38` [`GCA_000001405.15_GRCh38_no_alt_analysis_set`] + `GIAB v4.2.1` [`LEGACY_COMPATIBILITY_TRACK`], ativa no Dataset Lock v0.1; `QGEN-SRQ-001B`: `T2T-HG002 v1.1` + `GIAB v5.0q`, extensão futura separada diferida para Fase 2+, sem mistura de coordenadas sob `FAIL_REFERENCE_ASSEMBLY_MISMATCH`; `GA4GH VRS v2.0`; 32 duplexes `DFT`) e estabelecimento de baselines clássicos reproduzíveis (`QGEN-SRQ-001`, `QGEN-SRQ-002`, `QGEN-SRQ-007`). |
 | **Etapa B** | Formulação Matemática, Ambiente Molecular e Simulação Controlada | Verificação de equivalência QUBO/HOBO (`QGEN-SRQ-003`), quantificação de efeitos ambientais moleculares (`QGEN-SRQ-008`) e avaliação inicial em `CLASSICAL_SIMULATOR` e `QUANTUM_INSPIRED_CLASSICAL` contra `CP-SAT/OR-Tools` e `Hartree–Fock`/`DFT`/`Coupled Cluster`, sem alegação de vantagem quântica. |
 | **Etapa C** | Experimentação Quântica/Híbrida e Integração Epistêmica sob Gates | Somente após autorização explícita que revogue `QUANTUM_EXPERIMENTS=NOT_AUTHORIZED` e `AI_INTEGRATION=NOT_AUTHORIZED`: execução em `QUANTUM_HARDWARE` / `HYBRID_QUANTUM_CLASSICAL` sob `QNT-08` (`T_total`), avaliação de `QGEN-SRQ-004`, `QGEN-SRQ-005`, `QGEN-SRQ-006`, `QGEN-SRQ-009` e validação controlada da ponte epistêmica (`QGEN-SRQ-010`, `QGEN-SRQ-011`, `QGEN-SRQ-012`). |
 | **Etapa D** | Avaliação Independente, Reprodução e Síntese no Observatório | Reprodução independente de terceiros (revogando `INDEPENDENT_REPRODUCTION=NOT_PERFORMED` somente com evidência auditada), registro obrigatório de resultados positivos e negativos no `Evidence Ledger` (`QG-5`) e publicação transparente de limites, incertezas e estado de maturidade no Observatório Científico (`QG-6`). |
@@ -372,7 +389,7 @@ Resultados negativos são saídas científicas de primeira classe e **devem** se
 **Ordem recomendada:** **`QGEN-SRQ-001 → QGEN-SRQ-007 → QGEN-SRQ-004/009`** (`SRQ-001 -> SRQ-007 -> SRQ-004/009`)
 
 **Justificativa científica:**
-1. **`QGEN-SRQ-001` primeiro:** sem um baseline clássico determinístico, reproduzível e auditável (`GIAB HG002 v5.0q` + `GA4GH VRS v2.0`), não existe referência válida para avaliar qualquer ganho posterior (`QG-I04`, `QG-I05`).
+1. **`QGEN-SRQ-001` primeiro:** sem um baseline clássico determinístico, reproduzível e auditável (em sub-trilhas isoladas `QGEN-SRQ-001A`: `GRCh38` [`GCA_000001405.15_GRCh38_no_alt_analysis_set`] + `GIAB v4.2.1` [`LEGACY_COMPATIBILITY_TRACK`], ativa no Dataset Lock v0.1; e `QGEN-SRQ-001B`: `T2T-HG002 v1.1` + `GIAB v5.0q`, extensão futura separada diferida para Fase 2+, com `GA4GH VRS v2.0`), não existe referência válida para avaliar qualquer ganho posterior (`QG-I04`, `QG-I05`).
 2. **`QGEN-SRQ-007` em segundo:** a física molecular clássica de referência (`DFT` nos 32 duplexes / passos de dinucleotídeos-base) estabelece a base físico-química e os limites de fragmento antes de introduzir ruído e complexidade de circuitos quânticos (`QG-3`).
 3. **`QGEN-SRQ-004/009` somente depois:** experimentos de otimização quântica (*Quantum Annealing* vs `CP-SAT/OR-Tools`) e simulação molecular quântica (`VQE`/espaço ativo vs `Hartree–Fock`/`DFT`/`Coupled Cluster`) dependem diretamente de instâncias, baselines e critérios de comparação justa construídos nas etapas anteriores, evitando *hype* e gasto prematuro de recursos quânticos.
 
@@ -396,7 +413,7 @@ Todos os 12 critérios abaixo vinculam integralmente os 10 invariantes (`QG-I01.
 <!-- BEGIN: ARKHE-QGEN-TRACEABILITY-MATRIX -->
 | Critério de Aceitação | Invariante(s) Vinculado(s) | Questão(ões) Associada(s) | Fase(s) Aplicável(is) | Regra de Verificação / Teste Adversarial (*Fail-Closed*) | Estado Fase 0 |
 | --- | --- | --- | --- | --- | --- |
-| `QG-AT-001` | `QG-I01`, `QG-I05` | `QGEN-SRQ-001` | `Fase 0`, `Fase 1` | Verificar reprodutibilidade determinística de chamada e normalização `GA4GH VRS v2.0` sobre GIAB HG002 v5.0q com digest idêntico no `Evidence Ledger` e falha fechada (`INDETERMINATE`) diante de divergência de variante. | `TESTS: NOT_RUN` |
+| `QG-AT-001` | `QG-I01`, `QG-I05` | `QGEN-SRQ-001` (`QGEN-SRQ-001A`, `QGEN-SRQ-001B`) | `Fase 0`, `Fase 1` | Verificar reprodutibilidade determinística de chamada e normalização `GA4GH VRS v2.0` com separação estrita entre `QGEN-SRQ-001A` (`GRCh38` [`GCA_000001405.15_GRCh38_no_alt_analysis_set`] + `GIAB v4.2.1` [`LEGACY_COMPATIBILITY_TRACK`], ativa no Dataset Lock v0.1) e `QGEN-SRQ-001B` (`T2T-HG002 v1.1` + `GIAB v5.0q`, extensão futura separada diferida para Fase 2+), digest idêntico no `Evidence Ledger` e falha fechada (`INDETERMINATE` / `FAIL_REFERENCE_ASSEMBLY_MISMATCH`) diante de divergência de variante ou mistura de coordenadas entre `GRCh38` e `GIAB v5.0q`. | `TESTS: NOT_RUN` |
 | `QG-AT-002` | `QG-I01`, `QG-I04`, `QG-I05` | `QGEN-SRQ-002` | `Fase 0`, `Fase 2` | Verificar estratificação reproduzível de regiões genômicas difíceis (`BED`) sem presumir tratabilidade quântica e bloqueando métricas sem baseline clássico documentado. | `TESTS: NOT_RUN` |
 | `QG-AT-003` | `QG-I01`, `QG-I02`, `QG-I04` | `QGEN-SRQ-003` | `Fase 1`, `Fase 2` | Rejeitar com `FORMULATION_INVALID` qualquer tradução QUBO/HOBO cujo mínimo global divirja da solução ótima exata em MILP/`CP-SAT` ou omita overhead de *minor-embedding*. | `TESTS: NOT_RUN` |
 | `QG-AT-004` | `QG-I02`, `QG-I04`, `QG-I09` | `QGEN-SRQ-004` | `Fase 2`, `Fase 3` | Bloquear qualquer alegação de vantagem de *Quantum Annealing* que exclua parcelas de `T_total` (`QNT-08`), use contagem de qubits como métrica ou falhe em superar `CP-SAT/OR-Tools`. | `TESTS: NOT_RUN` |
@@ -415,7 +432,7 @@ Todos os 12 critérios abaixo vinculam integralmente os 10 invariantes (`QG-I01.
 Esta revisão bibliográfica é estritamente uma revisão inicial direcionada (`TARGETED_INITIAL_REVIEW`, explicitamente `TARGETED_REVIEW_NOT_SYSTEMATIC_REVIEW`) e serve como âncora inicial para formulação das hipóteses:
 
 1. **Maurizio & Mazzola (2025)** — Avaliação crítica de computação quântica e QML aplicada a ciências da vida/otimização, enfatizando comparação clássica justa, custos ponta a ponta e prevenção de *overclaiming*.
-2. **GIAB HG002 v5.0q** — *Genome in a Bottle Consortium* (NIST), benchmark de referência para avaliação determinística de chamada de variantes e estratificação de regiões genômicas difíceis.
+2. **GIAB HG002 (`v4.2.1` sobre `GRCh38` na `v0.1`; extensão futura `v5.0q` sobre `T2T-HG002 v1.1`)** — *Genome in a Bottle Consortium* (NIST), benchmarks de referência isolados para avaliação determinística de chamada de variantes e estratificação de regiões genômicas difíceis (`QGEN-SRQ-001A`: `GRCh38` [`GCA_000001405.15_GRCh38_no_alt_analysis_set`] + `GIAB v4.2.1` [`LEGACY_COMPATIBILITY_TRACK`], ativa no Dataset Lock v0.1; `QGEN-SRQ-001B`: `T2T-HG002 v1.1` + `GIAB v5.0q`, diferida para Fase 2+, sem mistura de coordenadas sob `FAIL_REFERENCE_ASSEMBLY_MISMATCH`).
 3. **GA4GH VRS v2.0** — *Global Alliance for Genomics and Health — Variation Representation Specification v2.0*, padrão canônico para identificação computável e interoperável de variantes genômicas.
 4. **LGPD — Lei nº 13.709/2018, art. 11** — Marco legal brasileiro para tratamento de dados pessoais sensíveis (incluindo dados genéticos e biométricos), exigindo base legal específica, consentimento qualificado e garantias de segurança.
 5. **Política NIH Genomic Data Sharing (GDS)** — Diretrizes do *National Institutes of Health* para compartilhamento controlado, consentimento informado e governança de acesso a dados genômicos humanos.

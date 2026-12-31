@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://arkhe.computer/schemas/aos/v1/AGI-GO-CONTAINMENT-SIGNAL-001.schema.json",
   "title": "AGI-GO-CONTAINMENT-SIGNAL-001 — Contrato Normativo de Sinalização de Contenção Fora de Banda e Revogação Monotônica",
-  "description": "Especificação normativa fechada (JSON Schema Draft 2020-12) do contrato AGI-GO-CONTAINMENT-SIGNAL-001 em rafael-arkhe/arkhe-os. Define a sinalização fora de banda de pausa, quarentena, revogação monotônica de época e encerramento determinístico (CONTAINMENT_REQUEST) independente da cooperação do plano cognitivo (AGI-GO-I11, AGI-GO-T18, AGI-GO-B14, D-006). Compõe por referência imutável com AOS-AUTH-001 e AOS-RECOVERY-001 e preserva a trava epistêmica F0 (epistemic_status=SPECIFIED, implementation_lock=NOT_AUTHORIZED, go_code_authorized=false).",
+  "description": "Especificação normativa fechada (JSON Schema Draft 2020-12) do contrato AGI-GO-CONTAINMENT-SIGNAL-001 em rafael-arkhe/arkhe-os. Define a sinalização fora de banda de pausa, quarentena, revogação monotônica de época e encerramento determinístico (CONTAINMENT_REQUEST) independente da cooperação do plano cognitivo (AGI-GO-I01, AGI-GO-I08, AGI-GO-T18, AGI-GO-B14, D-003, D-006). Compõe por referência imutável com AOS-AUTH-001 e AOS-RECOVERY-001 e preserva a trava epistêmica F0 (epistemic_status=SPECIFIED, implementation_lock=NOT_AUTHORIZED, go_code_authorized=false).",
   "x-aos-contract": {
     "contract_id": "AGI-GO-CONTAINMENT-SIGNAL-001",
     "version": "1.0.0-draft",
@@ -11,8 +11,9 @@
     "go_code_authorized": false,
     "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
     "invariants": [
+      "AGI-GO-I01",
+      "AGI-GO-I08",
       "AGI-GO-I10",
-      "AGI-GO-I11",
       "AGI-GO-I12"
     ],
     "decisions": [
@@ -134,7 +135,7 @@
     "out_of_band_channel": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Especificação do canal fora de banda que impede dependência de cooperação do plano cognitivo (AGI-GO-I11 / D-006 / AGI-GO-B14).",
+      "description": "Especificação do canal fora de banda que impede dependência de cooperação do plano cognitivo (AGI-GO-I08 / D-006 / AGI-GO-B14).",
       "required": [
         "channel_kind",
         "requires_cognitive_cooperation",
@@ -154,7 +155,7 @@
         "requires_cognitive_cooperation": {
           "type": "boolean",
           "const": false,
-          "description": "Invariante AGI-GO-I11: contenção nunca depende de cooperação do plano cognitivo."
+          "description": "Invariante AGI-GO-I08: contenção fora de banda nunca depende de cooperação do plano cognitivo."
         },
         "bypass_cognitive_plane": {
           "type": "boolean",
@@ -250,7 +251,7 @@
     "cognitive_self_override_allowed": {
       "type": "boolean",
       "const": false,
-      "description": "Invariante AGI-GO-I11: o plano cognitivo jamais pode sobrescrever ou suspender um sinal de contenção."
+      "description": "Invariante AGI-GO-I08: o plano cognitivo jamais pode sobrescrever ou suspender um sinal de contenção."
     },
     "immutable_contract_refs": {
       "type": "object",

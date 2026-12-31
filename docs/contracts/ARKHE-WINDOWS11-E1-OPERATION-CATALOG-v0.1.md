@@ -7,6 +7,7 @@
 > - **Repositório Canônico:** `rafael-arkhe/arkhe-os`
 > - **Loop Vinculado:** `workspaces/0766efa5-7dbd-4726-9f10-52576e0570fe/goals/NXocXGO8Ww4`
 > - **Ambiente Alvo Fechado:** `ARKHE-WIN11-WSL2-E1-001` (`environment_lock_status=NOT_GENERATED`)
+> - **Schema JSON Canônico (Fonte Única `E1-G`/`E1-X`):** `docs/contracts/windows11-e1-manifests-v0.1.schema.json` (`ARKHE-WINDOWS11-E1-MANIFESTS-v0.1`, Draft 2020-12)
 > - **Travas Obrigatórias de Status:**
 >   - `E1_G_BINARY_HASHES=HASH_PENDING`
 >   - `ENVIRONMENT_INSTALLED=NOT_VERIFIED`
@@ -187,7 +188,7 @@ Os grupos abaixo são permanentemente bloqueados na allowlist de `E1-G` e devem 
 
 ### 4.4 Esquema do Manifesto de Binários `E1-G` (Exatamente 13 Campos Obrigatórios)
 
-O manifesto de binários (`BINARY_MANIFEST=NOT_GENERATED`) deverá adotar schema fechado (*unknown fields rejected*) contendo **exatamente 13 campos obrigatórios** por entrada:
+O manifesto de binários (`BINARY_MANIFEST=NOT_GENERATED`) deverá adotar o schema fechado único `docs/contracts/windows11-e1-manifests-v0.1.schema.json` (`$defs.E1GBinaryManifestEntry` / `$defs.E1GBinaryManifestCollection`, *unknown fields rejected*) contendo **exatamente 13 campos obrigatórios** por entrada:
 
 <!-- BEGIN: E1-G-BINARY-MANIFEST-FIELDS -->
 | # | Campo | Tipo | Obrigatoriedade | Regra Normativa |
@@ -234,7 +235,7 @@ Toda troca de dados entre o host Windows (`E1-H`) e o guest WSL2 (`E1-G`) é med
 
 ### 6.1 Esquema `StagingManifest` (Exatamente 20 Campos Normativos)
 
-Todo artefato ou lote submetido a `E1-X` deve ser acompanhado de um `StagingManifest` em schema fechado (*unknown fields rejected*) contendo **exatamente 20 campos normativos**:
+Todo artefato ou lote submetido a `E1-X` deve ser acompanhado de um `StagingManifest` validado contra o schema fechado único `docs/contracts/windows11-e1-manifests-v0.1.schema.json` (`$defs.E1XStagingManifest`, *unknown fields rejected*) contendo **exatamente 20 campos normativos**:
 
 <!-- BEGIN: E1-X-STAGING-MANIFEST-FIELDS -->
 | # | Campo | Tipo | Obrigatoriedade | Regra Normativa |

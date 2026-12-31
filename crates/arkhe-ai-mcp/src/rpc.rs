@@ -35,6 +35,12 @@ pub use crate::catalog::{
     CanonicalMcpToolCatalog, CanonicalToolEntry, CanonicalToolId, CatalogValidationError,
     ToolAnnotations, ToolDefinition,
 };
+pub use crate::guarded_effect_adapter::{
+    ExecutionBrokerEffectAdapter, GuardedDispatchOutcome, GuardedExternalEffectAdapter,
+    GuardedExternalEffectBundle, GuardedExternalEffectError,
+    ERROR_CODE_USF_GUARDED_DISPATCH_DENIED,
+};
+use crate::rpc_runtime_client::SubmitWorkDispatchError;
 pub use crate::rpc_runtime_client::{RuntimeHttpClient, DEFAULT_RUNTIME_TIMEOUT};
 pub use crate::rpc_types::{
     validate_submit_work_artifacts, validate_submit_work_p9_tau, EmptyParams, EvidenceGetArgs,
@@ -813,7 +819,18 @@ pub async fn handle_rpc_async_value_for_locale_with_manifest(
                 match runtime {
                     Some(client) => match client.submit_work_from_parsed(&args, &raw_args).await {
                         Ok(res) => (res, false),
-                        Err(err) => (
+                        Err(SubmitWorkDispatchError::GuardedDispatchDenied(err)) => (
+                            json!({
+                                "configured": true,
+                                "error_code": err.error_code(),
+                                "policy_code": err.policy_code(),
+                                "freeze_gate": err.freeze_gate(),
+                                "error": err.to_string(),
+                                "message": err.to_string(),
+                            }),
+                            true,
+                        ),
+                        Err(SubmitWorkDispatchError::RuntimeRequestFailed(err)) => (
                             json!({
                                 "configured": true,
                                 "error_code": "ARKHE_RUNTIME_REQUEST_FAILED",

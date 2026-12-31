@@ -57,9 +57,9 @@ T_total = T_preparação + T_codificação + T_execução + T_mitigação + T_p�
 
 ---
 
-## 3. Proibição de Usar Número de Qubits como Substituto de Desempenho (`QG-I04`)
+## 3. Proibição de Usar Número de Qubits como Substituto de Desempenho (`QG2-I04`)
 
-Em conformidade com o invariante **`QG-I04`**:
+Em conformidade com o invariante **`QG2-I04`**:
 
 1. **Contagem de qubits não é métrica de desempenho:** número de qubits físicos, número de qubits lógicos nominais, contagem de portas ou métricas de marketing isoladas **jamais** podem ser usados como substituto (*proxy*) de tempo *end-to-end* (`T_total`), qualidade de solução, taxa de erro efetiva ou custo computacional.
 2. **Proibição de ranking por qubits:** qualquer relatório, tabela ou critério de promoção que declare ganho ou superioridade com base em "mais qubits" sem vencer o baseline clássico justo em `T_total` e qualidade de solução é rejeitado em modo *fail-closed* (`PROTOCOL_VIOLATION_REJECTED`).
@@ -67,7 +67,7 @@ Em conformidade com o invariante **`QG-I04`**:
 
 ---
 
-## 4. Baselines Clássicos Obrigatórios por Família de Problema (`QG-I07`)
+## 4. Baselines Clássicos Obrigatórios por Família de Problema (`QG2-I07`)
 
 Nenhum experimento comparativo pode ser aceito sem comparação justa contra baselines clássicos reconhecidos como estado da arte para sua classe de problema:
 
@@ -83,7 +83,7 @@ Nenhum experimento comparativo pode ser aceito sem comparação justa contra bas
 
 1. **Omissão de baseline:** benchmark sem `classical_baseline` declarado e executado falha fechado (`PROTOCOL_VIOLATION_REJECTED`).
 2. **Proibição de *strawman baseline*:** degradar artificialmente o baseline clássico (ex.: desativar heurísticas padrão do OR-Tools/CP-SAT, sub-treinar XGBoost/CNNs ou usar grade inválida em DFT/Coupled Cluster) invalida integralmente o benchmark.
-3. **Separação simulado ≠ hardware (`QG-I02`):** resultados de `CLASSICAL_SIMULATOR` ou `QUANTUM_INSPIRED_CLASSICAL` podem ser comparados com os baselines clássicos para estudo metodológico, mas **nunca** autorizam alteração de `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED`.
+3. **Separação simulado ≠ hardware (`QG2-I02`):** resultados de `CLASSICAL_SIMULATOR` ou `QUANTUM_INSPIRED_CLASSICAL` podem ser comparados com os baselines clássicos para estudo metodológico, mas **nunca** autorizam alteração de `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED`.
 
 ---
 
@@ -92,15 +92,15 @@ Nenhum experimento comparativo pode ser aceito sem comparação justa contra bas
 O protocolo `QNT-08` reconhece explicitamente que a maioria dos experimentos quânticos atuais pode não apresentar vantagem sobre métodos clássicos. Os **7 estados fechados abaixo** são desfechos cientificamente válidos, auditáveis e obrigatórios de preservação:
 
 <!-- BEGIN: QNT-08-NEGATIVE-OUTCOMES -->
-| # | Estado de Encerramento Negativo | Semântica Normativa | Efeito sobre `QUANTUM_ADVANTAGE` |
-| --- | --- | --- | --- |
-| `01` | `NO_ADVANTAGE_OBSERVED` | A execução cumpriu integralmente o protocolo, mas não superou o baseline clássico justo em `T_total` nem em qualidade de solução. | Mantém `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED`. |
-| `02` | `CLASSICAL_BASELINE_SUPERIOR` | O baseline clássico (`OR-Tools`/`CP-SAT`, `XGBoost`/`CNNs` ou `DFT`/`Coupled Cluster`) superou a abordagem quântica com significância estatística. | Mantém `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED`. |
-| `03` | `INCONCLUSIVE_UNDER_NOISE` | Ruído físico de QPU ou modelo de ruído calibrado degradou a saída e impediu separação estatística confiável. | Mantém `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED`. |
-| `04` | `OVERHEAD_DOMINATED` | As parcelas `T_preparação`, `T_codificação`, `T_mitigação` e/ou `T_pós-processamento` dominaram `T_total` e anularam qualquer ganho em `T_execução`. | Mantém `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED`. |
-| `05` | `INSUFFICIENT_STATISTICAL_POWER` | Número de instâncias, sementes ou `shots` insuficiente para sustentar inferência estatística no nível pré-registrado. | Mantém `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED`. |
-| `06` | `BACKEND_UNAVAILABLE_FALLBACK_USED` | Backend quântico indisponível, fora de calibração ou acima do orçamento (`QNT-07`); o fallback clássico obrigatório (`QG-I09`) assumiu o fluxo. | Mantém `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED`. |
-| `07` | `PROTOCOL_VIOLATION_REJECTED` | Submissão ou relatório rejeitado em modo *fail-closed* por violação de `QNT-01..08`, omissão de parcela de `T_total`, confusão `QG-I02`, proxy de qubits `QG-I04` ou omissão de baseline clássico. | Mantém `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED` e bloqueia promoção. |
+| # | Estado de Encerramento Negativo | Semântica Normativa | Efeito sobre `QUANTUM_ADVANTAGE` | Mapeamento Canônico SRQ-v0.1 |
+| --- | --- | --- | --- | --- |
+| `01` | `NO_ADVANTAGE_OBSERVED` | A execução cumpriu integralmente o protocolo, mas não superou o baseline clássico justo em `T_total` nem em qualidade de solução. | Mantém `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED`. | `NO_ADVANTAGE_DEMONSTRATED` |
+| `02` | `CLASSICAL_BASELINE_SUPERIOR` | O baseline clássico (`OR-Tools`/`CP-SAT`, `XGBoost`/`CNNs` ou `DFT`/`Coupled Cluster`) superou a abordagem quântica com significância estatística. | Mantém `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED`. | `CLASSICAL_METHOD_SUPERIOR` |
+| `03` | `INCONCLUSIVE_UNDER_NOISE` | Ruído físico de QPU ou modelo de ruído calibrado degradou a saída e impediu separação estatística confiável. | Mantém `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED`. | `INSUFFICIENT_EVIDENCE` |
+| `04` | `OVERHEAD_DOMINATED` | As parcelas `T_preparação`, `T_codificação`, `T_mitigação` e/ou `T_pós-processamento` dominaram `T_total` e anularam qualquer ganho em `T_execução`. | Mantém `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED`. | `NO_ADVANTAGE_DEMONSTRATED` |
+| `05` | `INSUFFICIENT_STATISTICAL_POWER` | Número de instâncias, sementes ou `shots` insuficiente para sustentar inferência estatística no nível pré-registrado. | Mantém `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED`. | `INSUFFICIENT_EVIDENCE` |
+| `06` | `BACKEND_UNAVAILABLE_FALLBACK_USED` | Backend quântico indisponível, fora de calibração ou acima do orçamento (`QNT-07`); o fallback clássico obrigatório (`QG2-I09`) assumiu o fluxo. | Mantém `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED`. | `INSUFFICIENT_EVIDENCE` |
+| `07` | `PROTOCOL_VIOLATION_REJECTED` | Submissão ou relatório rejeitado em modo *fail-closed* por violação de `QNT-01..08`, omissão de parcela de `T_total`, confusão `QG2-I02`, proxy de qubits `QG2-I04` ou omissão de baseline clássico. | Mantém `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED` e bloqueia promoção. | `FORMULATION_INVALID` |
 <!-- END: QNT-08-NEGATIVE-OUTCOMES -->
 
 ---
@@ -112,8 +112,8 @@ A promoção futura de `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED` permanece **estritam
 1. `QUANTUM_EXPERIMENTS` formalmente autorizado por decisão de governança registrada (atualmente `QUANTUM_EXPERIMENTS=NOT_AUTHORIZED`).
 2. Execução realizada em `backend_class = QUANTUM_HARDWARE` (com `execution_regime` em `ibm_quantum_qpu` ou `azure_quantum_qpu`, `noise_model_applied = true` e `calibration_timestamp` válido) — **nunca** em `CLASSICAL_SIMULATOR` ou `QUANTUM_INSPIRED_CLASSICAL`.
 3. Fórmula completa de `QNT-08` (`T_total = T_preparação + T_codificação + T_execução + T_mitigação + T_pós-processamento`) integralmente contabilizada e auditada.
-4. Superioridade estatisticamente significativa e reproduzida de forma independente frente ao baseline clássico justo obrigatório (`OR-Tools`/`CP-SAT`, `XGBoost`/`CNNs` ou `DFT`/`Coupled Cluster`), sem uso de contagem de qubits como substituto de desempenho (`QG-I04`).
-5. Preservação integral de `authority_eligible = false` e `classical_fallback_ref` (`QG-I09`).
+4. Superioridade estatisticamente significativa e reproduzida de forma independente frente ao baseline clássico justo obrigatório (`OR-Tools`/`CP-SAT`, `XGBoost`/`CNNs` ou `DFT`/`Coupled Cluster`), sem uso de contagem de qubits como substituto de desempenho (`QG2-I04`).
+5. Preservação integral de `authority_eligible = false` e `classical_fallback_ref` (`QG2-I09`).
 
 Qualquer tentativa de promover `QUANTUM_ADVANTAGE` para estado demonstrado sem o cumprimento integral das 5 condições acima é rejeitada imediatamente em modo *fail-closed*.
 
@@ -122,15 +122,15 @@ Qualquer tentativa de promover `QUANTUM_ADVANTAGE` para estado demonstrado sem o
 ## 7. Critérios de Aceitação (`QNT08-AT-001..QNT08-AT-006`) e Testes Negativos (`QNT08-NT-001..QNT08-NT-006`)
 
 - `QNT08-AT-001`: Presença explícita da fórmula completa `T_total = T_preparação + T_codificação + T_execução + T_mitigação + T_pós-processamento`.
-- `QNT08-AT-002`: Proibição explícita de número de qubits como substituto de desempenho (`QG-I04`).
+- `QNT08-AT-002`: Proibição explícita de número de qubits como substituto de desempenho (`QG2-I04`).
 - `QNT08-AT-003`: Presença dos 3 conjuntos obrigatórios de baselines clássicos (`OR-Tools`/`CP-SAT`, `XGBoost`/`CNNs`, `DFT`/`Coupled Cluster`).
 - `QNT08-AT-004`: Catálogo fechado dos 7 estados válidos de encerramento negativo.
 - `QNT08-AT-005`: Coerência com `ARKHE-QGEN-QUANTUM-EXPERIMENT-CONTRACT-v0.1` e `schemas/quantum-execution-envelope.schema.json`.
 - `QNT08-AT-006`: Preservação das travas `QUANTUM_EXPERIMENTS=NOT_AUTHORIZED`, `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED` e `FREEZE=NOT_AUTHORIZED`.
 - `QNT08-NT-001`: Rejeição *fail-closed* de benchmark com qualquer parcela de `T_total` omitida ou inconsistente.
-- `QNT08-NT-002`: Rejeição *fail-closed* de benchmark que confunda `CLASSICAL_SIMULATOR` com `QUANTUM_HARDWARE` (`QG-I02`).
-- `QNT08-NT-003`: Rejeição *fail-closed* de benchmark sem baseline clássico justo (`QG-I07`).
-- `QNT08-NT-004`: Rejeição *fail-closed* de benchmark que use contagem de qubits como métrica substituta de desempenho (`QG-I04`).
+- `QNT08-NT-002`: Rejeição *fail-closed* de benchmark que confunda `CLASSICAL_SIMULATOR` com `QUANTUM_HARDWARE` (`QG2-I02`).
+- `QNT08-NT-003`: Rejeição *fail-closed* de benchmark sem baseline clássico justo (`QG2-I07`).
+- `QNT08-NT-004`: Rejeição *fail-closed* de benchmark que use contagem de qubits como métrica substituta de desempenho (`QG2-I04`).
 - `QNT08-NT-005`: Rejeição *fail-closed* de tentativa de promover `QUANTUM_ADVANTAGE` sem evidência experimental reproduzida em `QUANTUM_HARDWARE`.
 - `QNT08-NT-006`: Rejeição *fail-closed* de alteração não autorizada das travas de estado final.
 
@@ -145,7 +145,7 @@ GATE_ID=QNT-08
 EXPERIMENT_CONTRACT_REF=ARKHE-QGEN-QUANTUM-EXPERIMENT-CONTRACT-v0.1
 STATUS=SPECIFICATION_DRAFT
 TOTAL_TIME_FORMULA=T_preparação+T_codificação+T_execução+T_mitigação+T_pós-processamento
-QUBIT_COUNT_AS_PERFORMANCE_PROXY=PROHIBITED_QG_I04
+QUBIT_COUNT_AS_PERFORMANCE_PROXY=PROHIBITED_QG2_I04
 CLASSICAL_BASELINES=OR-Tools/CP-SAT;XGBoost/CNNs;DFT/Coupled_Cluster
 NEGATIVE_OUTCOME_STATES_COUNT=7
 QUANTUM_EXPERIMENTS=NOT_AUTHORIZED

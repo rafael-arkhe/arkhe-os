@@ -9,10 +9,10 @@ Valida diretamente do disco (em modo somente leitura):
 
 Falha fechado diante de:
 - omissão de qualquer parcela de `T_total` na fórmula do gate `QNT-08`;
-- confusão entre `CLASSICAL_SIMULATOR` e `QUANTUM_HARDWARE` (`QG-I02`);
-- omissão de baseline clássico justo ou uso de contagem de qubits como proxy (`QG-I04`);
+- confusão entre `CLASSICAL_SIMULATOR` e `QUANTUM_HARDWARE` (`QG2-I02`);
+- omissão de baseline clássico justo ou uso de contagem de qubits como proxy (`QG2-I04`);
 - tentativa de promover `QUANTUM_ADVANTAGE` sem evidência experimental reproduzida;
-- omissão de fallback clássico obrigatório (`QG-I09`) ou dos 15 campos mínimos de `QUANTUM_JOB_RESULT`;
+- omissão de fallback clássico obrigatório (`QG2-I09`) ou dos 15 campos mínimos de `QUANTUM_JOB_RESULT`;
 - violação das travas `QUANTUM_EXPERIMENTS=NOT_AUTHORIZED`, `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED`
   e `FREEZE=NOT_AUTHORIZED`.
 """
@@ -31,12 +31,16 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 EXPERIMENT_CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-QGEN-QUANTUM-EXPERIMENT-CONTRACT-v0.1.md")
 BENCHMARK_PROTOCOL_REL_PATH = Path("docs/contracts/ARKHE-QGEN-BENCHMARK-PROTOCOL-v0.1.md")
+SRQ_CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-QGEN-SCIENTIFIC-RESEARCH-QUESTIONS-v0.1.md")
 SIBLING_ENVELOPE_SCHEMA_PATH = (
     REPO_ROOT.parent / "arkhe-chain" / "schemas" / "quantum-execution-envelope.schema.json"
 )
 
 EXPECTED_QNT_REQUIREMENTS: tuple[str, ...] = tuple(f"QNT-{i:02d}" for i in range(1, 9))
-EXPECTED_QG_INVARIANTS: tuple[str, ...] = tuple(f"QG-I{i:02d}" for i in range(1, 11))
+EXPECTED_QG2_INVARIANTS: tuple[str, ...] = tuple(f"QG2-I{i:02d}" for i in range(1, 11))
+COLLIDING_LEGACY_QG_INVARIANT_RE = re.compile(
+    r"(?<![A-Za-z0-9])QG[-_]I(?:0[1-9]|10)(?![A-Za-z0-9])"
+)
 
 EXPECTED_BACKEND_STATES: tuple[str, ...] = (
     "CLASSICAL_SIMULATOR",
@@ -153,6 +157,16 @@ EXPECTED_NEGATIVE_OUTCOME_STATES: tuple[str, ...] = (
     "PROTOCOL_VIOLATION_REJECTED",
 )
 
+EXPECTED_NEGATIVE_OUTCOME_TO_SRQ_MAPPING: dict[str, str] = {
+    "NO_ADVANTAGE_OBSERVED": "NO_ADVANTAGE_DEMONSTRATED",
+    "CLASSICAL_BASELINE_SUPERIOR": "CLASSICAL_METHOD_SUPERIOR",
+    "INCONCLUSIVE_UNDER_NOISE": "INSUFFICIENT_EVIDENCE",
+    "OVERHEAD_DOMINATED": "NO_ADVANTAGE_DEMONSTRATED",
+    "INSUFFICIENT_STATISTICAL_POWER": "INSUFFICIENT_EVIDENCE",
+    "BACKEND_UNAVAILABLE_FALLBACK_USED": "INSUFFICIENT_EVIDENCE",
+    "PROTOCOL_VIOLATION_REJECTED": "FORMULATION_INVALID",
+}
+
 REQUIRED_MANDATORY_LOCKS: tuple[str, ...] = (
     "QUANTUM_EXPERIMENTS=NOT_AUTHORIZED",
     "QUANTUM_ADVANTAGE=NOT_DEMONSTRATED",
@@ -252,32 +266,32 @@ def validate_contract_locks(content: str, doc_label: str) -> None:
 
 
 def _validate_backend_regime_coherence(backend_class: str, execution_regime: str) -> None:
-    """Impõe separação estrita simulado != hardware (`QG-I02`)."""
+    """Impõe separação estrita simulado != hardware (`QG2-I02`)."""
     if backend_class not in EXPECTED_BACKEND_STATES:
         raise ValueError(f"FAIL_CLOSED: backend_class inválido: {backend_class!r}")
 
     if backend_class == "CLASSICAL_SIMULATOR":
         if execution_regime not in SIMULATOR_REGIMES:
             raise ValueError(
-                "FAIL_CLOSED (QG-I02): CLASSICAL_SIMULATOR não pode declarar "
+                "FAIL_CLOSED (QG2-I02): CLASSICAL_SIMULATOR não pode declarar "
                 f"execution_regime={execution_regime!r}"
             )
     elif backend_class == "QUANTUM_HARDWARE":
         if execution_regime not in HARDWARE_REGIMES:
             raise ValueError(
-                "FAIL_CLOSED (QG-I02): QUANTUM_HARDWARE não pode usar regime simulado/não-QPU "
+                "FAIL_CLOSED (QG2-I02): QUANTUM_HARDWARE não pode usar regime simulado/não-QPU "
                 f"execution_regime={execution_regime!r}"
             )
     elif backend_class == "QUANTUM_INSPIRED_CLASSICAL":
         if execution_regime in HARDWARE_REGIMES or execution_regime in SIMULATOR_REGIMES:
             raise ValueError(
-                "FAIL_CLOSED (QG-I02): QUANTUM_INSPIRED_CLASSICAL não pode emitir "
+                "FAIL_CLOSED (QG2-I02): QUANTUM_INSPIRED_CLASSICAL não pode emitir "
                 f"execution_regime={execution_regime!r} de QPU/simulador quântico"
             )
     elif backend_class == "HYBRID_QUANTUM_CLASSICAL":
         if execution_regime not in CANONICAL_ENVELOPE_EXECUTION_REGIMES:
             raise ValueError(
-                "FAIL_CLOSED (QG-I02): HYBRID_QUANTUM_CLASSICAL exige execution_regime "
+                "FAIL_CLOSED (QG2-I02): HYBRID_QUANTUM_CLASSICAL exige execution_regime "
                 f"explícito no envelope canônico, recebido {execution_regime!r}"
             )
 
@@ -331,11 +345,11 @@ def validate_quantum_job_request(request: dict[str, Any]) -> None:
 
     fallback = request.get("classical_fallback_ref")
     if not isinstance(fallback, str) or not fallback.strip():
-        raise ValueError("FAIL_CLOSED (QG-I09): classical_fallback_ref obrigatório ausente/vazio")
+        raise ValueError("FAIL_CLOSED (QG2-I09): classical_fallback_ref obrigatório ausente/vazio")
 
     baseline = request.get("classical_baseline_ref")
     if not isinstance(baseline, str) or not baseline.strip():
-        raise ValueError("FAIL_CLOSED (QG-I07): classical_baseline_ref obrigatório ausente/vazio")
+        raise ValueError("FAIL_CLOSED (QG2-I07): classical_baseline_ref obrigatório ausente/vazio")
 
     budget = request.get("budget")
     if not isinstance(budget, dict):
@@ -357,7 +371,7 @@ def validate_quantum_job_result(result: dict[str, Any]) -> None:
         )
 
     if result["authority_eligible"] is not False:
-        raise ValueError("FAIL_CLOSED (QG-I01): authority_eligible deve ser estritamente False")
+        raise ValueError("FAIL_CLOSED (QG2-I01): authority_eligible deve ser estritamente False")
 
     backend_class = str(result["backend_class"])
     execution_regime = str(result["execution_regime"])
@@ -376,12 +390,12 @@ def validate_quantum_job_result(result: dict[str, Any]) -> None:
     if execution_regime in NOISY_OR_QPU_REGIMES:
         if result["noise_model_applied"] is not True:
             raise ValueError(
-                f"FAIL_CLOSED (QG-I06): {execution_regime} exige noise_model_applied=True"
+                f"FAIL_CLOSED (QG2-I06): {execution_regime} exige noise_model_applied=True"
             )
         cal_ts = result["calibration_timestamp"]
         if not isinstance(cal_ts, str) or not RFC3339_RE.match(cal_ts):
             raise ValueError(
-                f"FAIL_CLOSED (QG-I06): {execution_regime} exige calibration_timestamp RFC 3339"
+                f"FAIL_CLOSED (QG2-I06): {execution_regime} exige calibration_timestamp RFC 3339"
             )
 
     if not SHA256_HEX_RE.match(str(result["request_hash"])):
@@ -402,6 +416,49 @@ def validate_quantum_job_result(result: dict[str, Any]) -> None:
     validate_timing_breakdown(result["timing_breakdown"])
 
 
+def validate_negative_outcome_srq_mapping(bench_md: str, srq_md: str) -> dict[str, str]:
+    """Valida em modo fail-closed o mapeamento dos 7 estados QNT-08 ao enum fechado SRQ-v0.1."""
+    srq_rows = _extract_marked_table_rows(srq_md, "ARKHE-QGEN-NEGATIVE-CLOSURE-STATES")
+    srq_closed_enum = tuple(_strip_code(row[0]) for row in srq_rows)
+    if len(srq_closed_enum) != 7:
+        raise ValueError(
+            "FAIL_CLOSED (SRQ-v0.1): enum fechado de encerramento negativo deve conter "
+            f"exatamente 7 estados, obtido {len(srq_closed_enum)}"
+        )
+    srq_allowed = frozenset(srq_closed_enum)
+
+    neg_block = _extract_marked_block(bench_md, "QNT-08-NEGATIVE-OUTCOMES")
+    if "Mapeamento Canônico SRQ-v0.1" not in neg_block:
+        raise ValueError(
+            "FAIL_CLOSED (QNT-08): coluna obrigatória 'Mapeamento Canônico SRQ-v0.1' "
+            "ausente em QNT-08-NEGATIVE-OUTCOMES"
+        )
+
+    neg_rows = _extract_marked_table_rows(bench_md, "QNT-08-NEGATIVE-OUTCOMES")
+    mapping: dict[str, str] = {}
+    for row in neg_rows:
+        if len(row) < 5:
+            raise ValueError(
+                "FAIL_CLOSED (QNT-08): linha incompleta na tabela QNT-08-NEGATIVE-OUTCOMES "
+                f"(esperado >= 5 colunas com Mapeamento Canônico SRQ-v0.1): {row!r}"
+            )
+        protocol_state = _strip_code(row[1])
+        srq_state = _strip_code(row[4])
+        if not srq_state or srq_state not in srq_allowed:
+            raise ValueError(
+                "FAIL_CLOSED (QNT-08): estado negativo do protocolo "
+                f"{protocol_state!r} mapeia para {srq_state!r}, fora do enum fechado "
+                f"de 7 estados de SRQ-v0.1 ({sorted(srq_allowed)})"
+            )
+        mapping[protocol_state] = srq_state
+
+    if tuple(mapping.keys()) != EXPECTED_NEGATIVE_OUTCOME_STATES:
+        raise ValueError(
+            "FAIL_CLOSED (QNT-08): conjunto de estados negativos divergente do catálogo de 7 estados"
+        )
+    return mapping
+
+
 def validate_qnt08_benchmark_record(
     record: dict[str, Any],
     *,
@@ -414,18 +471,18 @@ def validate_qnt08_benchmark_record(
 
     if record.get("qubit_count_as_performance_proxy") is True:
         raise ValueError(
-            "FAIL_CLOSED (QG-I04): proibido usar número de qubits como substituto de desempenho"
+            "FAIL_CLOSED (QG2-I04): proibido usar número de qubits como substituto de desempenho"
         )
 
     baseline = record.get("classical_baseline")
     if not isinstance(baseline, dict):
-        raise ValueError("FAIL_CLOSED (QG-I07): classical_baseline obrigatório ausente")
+        raise ValueError("FAIL_CLOSED (QG2-I07): classical_baseline obrigatório ausente")
     if not isinstance(baseline.get("name"), str) or not baseline["name"].strip():
-        raise ValueError("FAIL_CLOSED (QG-I07): nome do baseline clássico ausente")
+        raise ValueError("FAIL_CLOSED (QG2-I07): nome do baseline clássico ausente")
     if baseline.get("fair_comparison") is not True:
-        raise ValueError("FAIL_CLOSED (QG-I07): baseline clássico deve ser justo (no strawman)")
+        raise ValueError("FAIL_CLOSED (QG2-I07): baseline clássico deve ser justo (no strawman)")
     if not isinstance(baseline.get("t_total_s"), (int, float)) or baseline["t_total_s"] <= 0:
-        raise ValueError("FAIL_CLOSED (QG-I07): tempo total do baseline clássico ausente/inválido")
+        raise ValueError("FAIL_CLOSED (QG2-I07): tempo total do baseline clássico ausente/inválido")
 
     claimed_advantage = record.get("claimed_quantum_advantage") is True
     outcome_status = record.get("outcome_status")
@@ -438,7 +495,7 @@ def validate_qnt08_benchmark_record(
             )
         if record["job_result"]["backend_class"] != "QUANTUM_HARDWARE":
             raise ValueError(
-                "FAIL_CLOSED (QG-I02): QUANTUM_ADVANTAGE nunca pode ser promovido a partir de "
+                "FAIL_CLOSED (QG2-I02): QUANTUM_ADVANTAGE nunca pode ser promovido a partir de "
                 f"backend_class={record['job_result']['backend_class']!r}"
             )
         if record.get("independent_reproduction_verified") is not True:
@@ -540,9 +597,14 @@ def test_contracts_exist_and_preserve_ptbr_and_mandatory_locks() -> None:
             assert pattern.search(text) is None, (
                 f"FAIL_CLOSED: termo proibido {pt_label} encontrado em {label}"
             )
+        colliding = COLLIDING_LEGACY_QG_INVARIANT_RE.findall(text)
+        assert not colliding, (
+            f"FAIL_CLOSED: namespace colidente com SRQ-v0.1 encontrado em {label}: {colliding}"
+        )
 
     exp_final_lines = _extract_fenced_lines(_extract_marked_block(exp_md, "QG-2-FINAL-STATE"))
     bench_final_lines = _extract_fenced_lines(_extract_marked_block(bench_md, "QNT-08-FINAL-STATE"))
+    assert "CLASSICAL_FALLBACK=MANDATORY_QG2_I09" in exp_final_lines
     for lock in REQUIRED_MANDATORY_LOCKS:
         assert lock in exp_final_lines, f"FAIL_CLOSED: {lock} ausente em QG-2-FINAL-STATE"
         assert lock in bench_final_lines, f"FAIL_CLOSED: {lock} ausente em QNT-08-FINAL-STATE"
@@ -557,7 +619,7 @@ def test_experiment_contract_covers_qnt01_08_invariants_backends_and_15_result_f
 
     inv_rows = _extract_marked_table_rows(exp_md, "QG-2-INVARIANTS")
     inv_ids = tuple(_strip_code(row[0]) for row in inv_rows)
-    assert inv_ids == EXPECTED_QG_INVARIANTS
+    assert inv_ids == EXPECTED_QG2_INVARIANTS
 
     backend_rows = _extract_marked_table_rows(exp_md, "QG-2-BACKEND-STATES")
     backend_states = tuple(_strip_code(row[1]) for row in backend_rows)
@@ -613,8 +675,8 @@ def test_benchmark_protocol_covers_qnt08_formula_baselines_and_7_negative_states
     timing_names = tuple(_strip_code(row[1]) for row in timing_rows)
     assert timing_names == QNT08_TIMING_COMPONENTS
 
-    assert "QG-I04" in bench_md
-    assert "QUBIT_COUNT_AS_PERFORMANCE_PROXY=PROHIBITED_QG_I04" in bench_md
+    assert "QG2-I04" in bench_md
+    assert "QUBIT_COUNT_AS_PERFORMANCE_PROXY=PROHIBITED_QG2_I04" in bench_md
 
     baselines_block = _extract_marked_block(bench_md, "QNT-08-CLASSICAL-BASELINES")
     for token in EXPECTED_CLASSICAL_BASELINE_TOKENS:
@@ -626,6 +688,10 @@ def test_benchmark_protocol_covers_qnt08_formula_baselines_and_7_negative_states
     neg_states = tuple(_strip_code(row[1]) for row in neg_rows)
     assert len(neg_states) == 7
     assert neg_states == EXPECTED_NEGATIVE_OUTCOME_STATES
+
+    srq_md = _load_text(SRQ_CONTRACT_REL_PATH)
+    srq_mapping = validate_negative_outcome_srq_mapping(bench_md, srq_md)
+    assert srq_mapping == EXPECTED_NEGATIVE_OUTCOME_TO_SRQ_MAPPING
 
 
 @pytest.mark.parametrize("omitted_component", QNT08_TIMING_COMPONENTS)
@@ -660,7 +726,7 @@ def test_fail_closed_rejects_inconsistent_or_negative_t_total() -> None:
         ("QUANTUM_INSPIRED_CLASSICAL", "ibm_quantum_qpu", "ibm_quantum_runtime"),
     ],
 )
-def test_fail_closed_rejects_simulator_vs_hardware_confusion_qg_i02(
+def test_fail_closed_rejects_simulator_vs_hardware_confusion_qg2_i02(
     backend_class: str,
     execution_regime: str,
     provider: str,
@@ -671,24 +737,24 @@ def test_fail_closed_rejects_simulator_vs_hardware_confusion_qg_i02(
         execution_regime=execution_regime,
         provider=provider,
     )
-    with pytest.raises(ValueError, match="QG-I02"):
+    with pytest.raises(ValueError, match="QG2-I02"):
         validate_qnt08_benchmark_record(record)
 
 
 def test_fail_closed_rejects_missing_or_unfair_classical_baseline_and_qubit_proxy() -> None:
     no_baseline = _valid_benchmark_record()
     del no_baseline["classical_baseline"]
-    with pytest.raises(ValueError, match="QG-I07"):
+    with pytest.raises(ValueError, match="QG2-I07"):
         validate_qnt08_benchmark_record(no_baseline)
 
     unfair_baseline = _valid_benchmark_record()
     unfair_baseline["classical_baseline"]["fair_comparison"] = False
-    with pytest.raises(ValueError, match="QG-I07"):
+    with pytest.raises(ValueError, match="QG2-I07"):
         validate_qnt08_benchmark_record(unfair_baseline)
 
     qubit_proxy = _valid_benchmark_record()
     qubit_proxy["qubit_count_as_performance_proxy"] = True
-    with pytest.raises(ValueError, match="QG-I04"):
+    with pytest.raises(ValueError, match="QG2-I04"):
         validate_qnt08_benchmark_record(qubit_proxy)
 
 
@@ -699,7 +765,7 @@ def test_fail_closed_rejects_unverified_quantum_advantage_promotion() -> None:
     with pytest.raises(ValueError, match="QUANTUM_EXPERIMENTS=NOT_AUTHORIZED"):
         validate_qnt08_benchmark_record(sim_claim, quantum_experiments_authorized=False)
 
-    with pytest.raises(ValueError, match="QG-I02"):
+    with pytest.raises(ValueError, match="QG2-I02"):
         validate_qnt08_benchmark_record(sim_claim, quantum_experiments_authorized=True)
 
     unreproduced_hw = _valid_benchmark_record()
@@ -722,12 +788,12 @@ def test_fail_closed_enforces_classical_fallback_authority_barrier_and_15_fields
 
     no_fallback = copy.deepcopy(valid_req)
     no_fallback["classical_fallback_ref"] = "   "
-    with pytest.raises(ValueError, match="QG-I09"):
+    with pytest.raises(ValueError, match="QG2-I09"):
         validate_quantum_job_request(no_fallback)
 
     bad_authority = _valid_job_result()
     bad_authority["authority_eligible"] = True
-    with pytest.raises(ValueError, match="QG-I01"):
+    with pytest.raises(ValueError, match="QG2-I01"):
         validate_quantum_job_result(bad_authority)
 
     missing_field = _valid_job_result()
@@ -742,6 +808,27 @@ def test_all_7_negative_outcome_states_are_accepted_when_protocol_is_intact(
 ) -> None:
     record = _valid_benchmark_record(outcome_status=negative_state)
     validate_qnt08_benchmark_record(record)
+    bench_md = _load_text(BENCHMARK_PROTOCOL_REL_PATH)
+    srq_md = _load_text(SRQ_CONTRACT_REL_PATH)
+    mapping = validate_negative_outcome_srq_mapping(bench_md, srq_md)
+    assert mapping[negative_state] == EXPECTED_NEGATIVE_OUTCOME_TO_SRQ_MAPPING[negative_state]
+
+
+def test_fail_closed_rejects_unmapped_or_unknown_srq_negative_outcome() -> None:
+    bench_md = _load_text(BENCHMARK_PROTOCOL_REL_PATH)
+    srq_md = _load_text(SRQ_CONTRACT_REL_PATH)
+
+    unknown_srq_md = bench_md.replace(
+        "| `NO_ADVANTAGE_DEMONSTRATED` |",
+        "| `UNKNOWN_SRQ_STATE` |",
+        1,
+    )
+    with pytest.raises(ValueError, match="fora do enum fechado de 7 estados de SRQ-v0.1"):
+        validate_negative_outcome_srq_mapping(unknown_srq_md, srq_md)
+
+    missing_col_md = bench_md.replace("Mapeamento Canônico SRQ-v0.1", "Coluna Removida")
+    with pytest.raises(ValueError, match="Mapeamento Canônico SRQ-v0.1"):
+        validate_negative_outcome_srq_mapping(missing_col_md, srq_md)
 
 
 @pytest.mark.parametrize("forbidden_lock", FORBIDDEN_PROMOTION_TOKENS)

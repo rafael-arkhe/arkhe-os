@@ -45,6 +45,9 @@
       "$ref": "#/$defs/E1GBinaryManifestEntry"
     },
     {
+      "$ref": "#/$defs/E1GBinaryManifestCollection"
+    },
+    {
       "$ref": "#/$defs/E1XStagingManifest"
     }
   ],
@@ -95,32 +98,17 @@
         },
         "canonical_path": {
           "type": "string",
-          "minLength": 2,
-          "maxLength": 256,
-          "pattern": "^/[A-Za-z0-9._/-]+$",
-          "not": {
-            "anyOf": [
-              {
-                "pattern": "(^|/)\\.\\.(/|$)"
-              },
-              {
-                "pattern": "//"
-              },
-              {
-                "pattern": "\\.[Ee][Xx][Ee]$"
-              },
-              {
-                "enum": [
-                  "/bin/sh",
-                  "/bin/bash",
-                  "/bin/dash",
-                  "/usr/bin/zsh",
-                  "/usr/bin/fish"
-                ]
-              }
-            ]
-          },
-          "description": "Caminho absoluto POSIX canônico resolvido sem symlinks dentro da imagem guest ArkheExec."
+          "enum": [
+            "/usr/bin/head",
+            "/usr/bin/stat",
+            "/usr/bin/sha256sum",
+            "/usr/bin/grep",
+            "/usr/bin/jq",
+            "/usr/bin/diff",
+            "/usr/bin/tar",
+            "/usr/bin/install"
+          ],
+          "description": "Caminho absoluto POSIX canônico fechado dos 8 binários E1-G resolvidos sem symlinks dentro da imagem guest ArkheExec."
         },
         "sha256_digest": {
           "type": "string",
@@ -166,29 +154,33 @@
         "argument_constraints": {
           "type": "object",
           "additionalProperties": false,
+          "minProperties": 6,
+          "maxProperties": 6,
           "required": [
             "allowed_flags",
             "max_arity",
             "forbid_shell_metacharacters",
-            "forbid_path_traversal"
+            "forbid_path_traversal",
+            "forbid_symlinks",
+            "workspace_root_confined"
           ],
           "properties": {
             "allowed_flags": {
               "type": "array",
               "uniqueItems": true,
-              "maxItems": 64,
+              "maxItems": 32,
               "items": {
                 "type": "string",
-                "minLength": 1,
-                "maxLength": 64,
-                "pattern": "^-[A-Za-z0-9-]+$"
+                "minLength": 2,
+                "maxLength": 34,
+                "pattern": "^--?[A-Za-z0-9][A-Za-z0-9_-]{0,31}$"
               },
-              "description": "Lista fechada de flags permitidas na invocação do binário."
+              "description": "Lista fechada e única de flags POSIX explicitamente permitidas na invocação do binário."
             },
             "max_arity": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 64,
+              "maximum": 32,
               "description": "Aridade máxima de argumentos aceitos pela operação."
             },
             "forbid_shell_metacharacters": {
@@ -200,9 +192,19 @@
               "type": "boolean",
               "const": true,
               "description": "Exige proibição explícita de travessia de diretório (..)."
+            },
+            "forbid_symlinks": {
+              "type": "boolean",
+              "const": true,
+              "description": "Exige proibição explícita de travessia de symlinks (openat2 + RESOLVE_NO_SYMLINKS + O_NOFOLLOW)."
+            },
+            "workspace_root_confined": {
+              "type": "boolean",
+              "const": true,
+              "description": "Exige confinamento obrigatório à raiz do workspace do usuário arkhe-runner."
             }
           },
-          "description": "Gramática fechada de flags permitidas, aridade máxima e proibição de metacaracteres e traversal."
+          "description": "Gramática fechada de 6 campos obrigatórios com flags permitidas, aridade máxima e restrições anti-metacaracteres, anti-traversal, anti-symlinks e confinamento de workspace."
         },
         "env_allowlist": {
           "type": "array",
@@ -217,23 +219,23 @@
               "enum": [
                 "LD_PRELOAD",
                 "LD_LIBRARY_PATH",
-                "PATH",
                 "LD_AUDIT",
+                "PATH",
+                "PYTHONPATH",
+                "NODE_OPTIONS",
                 "BASH_ENV",
                 "ENV",
-                "IFS"
+                "IFS",
+                "WSLENV"
               ]
             }
           },
-          "description": "Lista explícita e mínima de variáveis de ambiente permitidas (proibindo LD_PRELOAD, LD_LIBRARY_PATH e PATH mutável)."
+          "description": "Lista explícita e mínima de variáveis de ambiente permitidas (proibindo LD_PRELOAD, LD_LIBRARY_PATH, LD_AUDIT, PATH, PYTHONPATH, NODE_OPTIONS, BASH_ENV, ENV, IFS e WSLENV)."
         },
         "review_status": {
           "type": "string",
-          "enum": [
-            "PENDING_GENERATION",
-            "REVIEWED_APPROVED"
-          ],
-          "description": "Estado de revisão independente do manifesto (obrigatório PENDING_GENERATION enquanto manifest_lock_state=NOT_GENERATED)."
+          "const": "PENDING_GENERATION",
+          "description": "Estado de revisão independente do manifesto (fixado estritamente em PENDING_GENERATION enquanto manifest_lock_state=NOT_GENERATED)."
         },
         "manifest_lock_state": {
           "type": "string",
@@ -243,16 +245,11 @@
       },
       "allOf": [
         {
-          "description": "Coerência de perfil: G-001..G-004 pertencem exclusivamente ao perfil G-READ.",
+          "description": "Mapeamento canônico G-001 -> /usr/bin/head (perfil G-READ).",
           "if": {
             "properties": {
               "operation_id": {
-                "enum": [
-                  "G-001",
-                  "G-002",
-                  "G-003",
-                  "G-004"
-                ]
+                "const": "G-001"
               }
             },
             "required": [
@@ -261,6 +258,9 @@
           },
           "then": {
             "properties": {
+              "canonical_path": {
+                "const": "/usr/bin/head"
+              },
               "capability_profile": {
                 "const": "G-READ"
               }
@@ -268,14 +268,11 @@
           }
         },
         {
-          "description": "Coerência de perfil: G-005 e G-006 pertencem exclusivamente ao perfil G-TRANSFORM.",
+          "description": "Mapeamento canônico G-002 -> /usr/bin/stat (perfil G-READ).",
           "if": {
             "properties": {
               "operation_id": {
-                "enum": [
-                  "G-005",
-                  "G-006"
-                ]
+                "const": "G-002"
               }
             },
             "required": [
@@ -284,6 +281,78 @@
           },
           "then": {
             "properties": {
+              "canonical_path": {
+                "const": "/usr/bin/stat"
+              },
+              "capability_profile": {
+                "const": "G-READ"
+              }
+            }
+          }
+        },
+        {
+          "description": "Mapeamento canônico G-003 -> /usr/bin/sha256sum (perfil G-READ).",
+          "if": {
+            "properties": {
+              "operation_id": {
+                "const": "G-003"
+              }
+            },
+            "required": [
+              "operation_id"
+            ]
+          },
+          "then": {
+            "properties": {
+              "canonical_path": {
+                "const": "/usr/bin/sha256sum"
+              },
+              "capability_profile": {
+                "const": "G-READ"
+              }
+            }
+          }
+        },
+        {
+          "description": "Mapeamento canônico G-004 -> /usr/bin/grep (perfil G-READ).",
+          "if": {
+            "properties": {
+              "operation_id": {
+                "const": "G-004"
+              }
+            },
+            "required": [
+              "operation_id"
+            ]
+          },
+          "then": {
+            "properties": {
+              "canonical_path": {
+                "const": "/usr/bin/grep"
+              },
+              "capability_profile": {
+                "const": "G-READ"
+              }
+            }
+          }
+        },
+        {
+          "description": "Mapeamento canônico G-005 -> /usr/bin/jq (perfil G-TRANSFORM).",
+          "if": {
+            "properties": {
+              "operation_id": {
+                "const": "G-005"
+              }
+            },
+            "required": [
+              "operation_id"
+            ]
+          },
+          "then": {
+            "properties": {
+              "canonical_path": {
+                "const": "/usr/bin/jq"
+              },
               "capability_profile": {
                 "const": "G-TRANSFORM"
               }
@@ -291,7 +360,30 @@
           }
         },
         {
-          "description": "Coerência de perfil: G-007 pertence exclusivamente ao perfil G-PACKAGE.",
+          "description": "Mapeamento canônico G-006 -> /usr/bin/diff (perfil G-TRANSFORM).",
+          "if": {
+            "properties": {
+              "operation_id": {
+                "const": "G-006"
+              }
+            },
+            "required": [
+              "operation_id"
+            ]
+          },
+          "then": {
+            "properties": {
+              "canonical_path": {
+                "const": "/usr/bin/diff"
+              },
+              "capability_profile": {
+                "const": "G-TRANSFORM"
+              }
+            }
+          }
+        },
+        {
+          "description": "Mapeamento canônico G-007 -> /usr/bin/tar (perfil G-PACKAGE).",
           "if": {
             "properties": {
               "operation_id": {
@@ -304,6 +396,9 @@
           },
           "then": {
             "properties": {
+              "canonical_path": {
+                "const": "/usr/bin/tar"
+              },
               "capability_profile": {
                 "const": "G-PACKAGE"
               }
@@ -311,7 +406,7 @@
           }
         },
         {
-          "description": "Coerência de perfil: G-008 pertence exclusivamente ao perfil G-WORKSPACE.",
+          "description": "Mapeamento canônico G-008 -> /usr/bin/install (perfil G-WORKSPACE).",
           "if": {
             "properties": {
               "operation_id": {
@@ -324,6 +419,9 @@
           },
           "then": {
             "properties": {
+              "canonical_path": {
+                "const": "/usr/bin/install"
+              },
               "capability_profile": {
                 "const": "G-WORKSPACE"
               }
@@ -331,7 +429,7 @@
           }
         },
         {
-          "description": "Disciplina de trava: enquanto manifest_lock_state=NOT_GENERATED, review_status não pode alegar REVIEWED_APPROVED.",
+          "description": "Trava epistêmica pré-VM: enquanto manifest_lock_state=NOT_GENERATED, sha256_digest deve ser HASH_PENDING e review_status deve ser PENDING_GENERATION.",
           "if": {
             "properties": {
               "manifest_lock_state": {
@@ -344,6 +442,9 @@
           },
           "then": {
             "properties": {
+              "sha256_digest": {
+                "const": "HASH_PENDING"
+              },
               "review_status": {
                 "const": "PENDING_GENERATION"
               }
@@ -351,6 +452,142 @@
           }
         }
       ]
+    },
+    "E1GBinaryManifestCollection": {
+      "title": "E1GBinaryManifestCollection",
+      "description": "Envelope fechado para validação de lote completo das 8 entradas únicas do Manifesto de Binários E1-G (G-001..G-008).",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 4,
+      "maxProperties": 4,
+      "required": [
+        "schema_id",
+        "environment_id",
+        "surface",
+        "entries"
+      ],
+      "properties": {
+        "schema_id": {
+          "type": "string",
+          "const": "ARKHE-WINDOWS11-E1-MANIFESTS-v0.1"
+        },
+        "environment_id": {
+          "type": "string",
+          "const": "ARKHE-WIN11-WSL2-E1-001"
+        },
+        "surface": {
+          "type": "string",
+          "const": "E1-G"
+        },
+        "entries": {
+          "type": "array",
+          "minItems": 8,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/E1GBinaryManifestEntry"
+          },
+          "allOf": [
+            {
+              "contains": {
+                "properties": {
+                  "operation_id": {
+                    "const": "G-001"
+                  }
+                },
+                "required": [
+                  "operation_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "operation_id": {
+                    "const": "G-002"
+                  }
+                },
+                "required": [
+                  "operation_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "operation_id": {
+                    "const": "G-003"
+                  }
+                },
+                "required": [
+                  "operation_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "operation_id": {
+                    "const": "G-004"
+                  }
+                },
+                "required": [
+                  "operation_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "operation_id": {
+                    "const": "G-005"
+                  }
+                },
+                "required": [
+                  "operation_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "operation_id": {
+                    "const": "G-006"
+                  }
+                },
+                "required": [
+                  "operation_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "operation_id": {
+                    "const": "G-007"
+                  }
+                },
+                "required": [
+                  "operation_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "operation_id": {
+                    "const": "G-008"
+                  }
+                },
+                "required": [
+                  "operation_id"
+                ]
+              }
+            }
+          ],
+          "description": "Conjunto completo e fechado das 8 entradas únicas do manifesto de binários E1-G (G-001..G-008)."
+        }
+      }
     },
     "E1XStagingManifest": {
       "title": "E1XStagingManifest",

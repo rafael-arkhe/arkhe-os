@@ -1,6 +1,6 @@
-"""Suíte consumidora fail-closed para ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2.
+"""Suíte consumidora fail-closed unificada para ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2.
 
-Valida os 5 JSON Schemas Draft 2020-12 publicados em
+Valida os 5 JSON Schemas Draft 2020-12 consolidados como único SSOT em
 `docs/contracts/hardware-evidence/v0.2/`:
 - `partner_package.schema.json`
 - `calibration-evidence.schema.json`
@@ -9,17 +9,21 @@ Valida os 5 JSON Schemas Draft 2020-12 publicados em
 - `ingestion-receipt.schema.json`
 
 Verifica em modo fail-closed (executada por `.github/workflows/contracts-guard.yml`):
-- conformidade estrutural Draft 2020-12, `additionalProperties: false` e travas
-  epistêmicas `SPECIFIED_DRAFT` / `IMPLEMENTATION_NOT_AUTHORIZED` / `FREEZE_NOT_AUTHORIZED`;
+- remoção definitiva do monólito duplicado `ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2.schema.json`;
+- conformidade estrutural Draft 2020-12, fechamento recursivo (`additionalProperties: false`),
+  ausência total de floats IEEE-754 (`"type": "number"`) e travas epistêmicas
+  `SPECIFIED_DRAFT` / `IMPLEMENTATION_NOT_AUTHORIZED` / `FREEZE_NOT_AUTHORIZED` /
+  `SEMANTIC_VALIDATORS=NOT_IMPLEMENTED` / `CRYPTOGRAPHIC_VERIFIER=NOT_IMPLEMENTED`;
 - resolução offline de todas as referências `$ref` relativas entre os 5 arquivos
   (via `jsonschema.Draft202012Validator` + `referencing.Registry` quando instalado e
   via avaliador independente em Python stdlib);
 - paridade com `docs/contracts/ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1.json`
   (`cross_layer_bindings.hardware_evidence_schema`);
-- invariantes `HJS-I11..HJS-I15`, incluindo rejeição de campos extras, autoverificação,
-  parceiro como verificador, AACA em papéis acreditados, janela de calibração invertida,
-  promoção de gêmeo digital a evidência física, timestamp RFC 3339 inválido e
-  `integrity_status=ALTERED` com `ingestion_verdict=ACCEPTED_FOR_AUDIT`.
+- invariantes `HJS-I11..HJS-I15`, `EVD-I01..EVD-I10` e regras semânticas externas
+  `SEM-001..SEM-027`;
+- roteamento fail-closed `0.1.x` vs `0.2.x` (`REJECT_SCHEMA_VERSION_MISSING`,
+  `REJECT_UNSUPPORTED_SCHEMA_VERSION`), fronteira histórica `NetworkEvidenceEnvelopeV01`,
+  `MigrationRecord` não destrutivo e todas as 38 mutações adversariais `EVD-T001..EVD-T038`.
 """
 
 from __future__ import annotations
@@ -27,6 +31,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -44,6 +49,7 @@ except ImportError:  # pragma: no cover - fallback offline quando jsonschema nã
     HAS_JSONSCHEMA = False
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+LEGACY_MONOLITH_PATH = REPO_ROOT / "docs/contracts/ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2.schema.json"
 SCHEMA_DIR_REL = Path("docs/contracts/hardware-evidence/v0.2")
 SCHEMA_DIR = REPO_ROOT / SCHEMA_DIR_REL
 UCF_CATALOG_PATH = REPO_ROOT / "docs/contracts/ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1.json"
@@ -51,6 +57,8 @@ UCF_CATALOG_SCHEMA_PATH = REPO_ROOT / "docs/contracts/AOS-UCF-PROTOCOL-CATALOG-v
 
 EXPECTED_DRAFT = "https://json-schema.org/draft/2020-12/schema"
 EXPECTED_BASE_ID = "https://arkhe.computer/schemas/hardware-evidence/v0.2/"
+EXPECTED_SCHEMA_ID_V01 = "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.1"
+EXPECTED_SCHEMA_ID_V02 = "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2"
 EXPECTED_SCHEMA_FILES = (
     "partner_package.schema.json",
     "calibration-evidence.schema.json",
@@ -59,6 +67,27 @@ EXPECTED_SCHEMA_FILES = (
     "ingestion-receipt.schema.json",
 )
 EXPECTED_INVARIANTS = ("HJS-I11", "HJS-I12", "HJS-I13", "HJS-I14", "HJS-I15")
+EXPECTED_EVD_INVARIANTS = [f"EVD-I{idx:02d}" for idx in range(1, 11)]
+EXPECTED_SEM_RULES = [f"SEM-{idx:03d}" for idx in range(1, 28)]
+EXPECTED_NUMERIC_CLASSES = [
+    "BoundedInteger",
+    "ScientificDecimal",
+    "RatioDecimal",
+    "EnumValue",
+]
+FORBIDDEN_PARTNER_CLAIMS = (
+    "ACCEPTED",
+    "H4",
+    "MODEL_VALIDATED",
+    "INDEPENDENTLY_REPRODUCED",
+    "INDUSTRIALLY_VALIDATED",
+)
+EXPECTED_NORMATIVE_LOCKS = {
+    "SEMANTIC_VALIDATORS": "NOT_IMPLEMENTED",
+    "CRYPTOGRAPHIC_VERIFIER": "NOT_IMPLEMENTED",
+    "IMPLEMENTATION": "NOT_AUTHORIZED",
+    "FREEZE": "NOT_AUTHORIZED",
+}
 EXPECTED_IMMUTABLE_REFS = {
     "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
     "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
@@ -66,10 +95,26 @@ EXPECTED_IMMUTABLE_REFS = {
     "provenance": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
     "hw": "https://arkhe.computer/schemas/aos/v1/AOS-HW-001.schema.json",
 }
+
+V01_VERSION_RE = re.compile(r"^0\.1\.[0-9]+$")
+V02_VERSION_RE = re.compile(r"^(0\.2\.[0-9]+|arkhe\.hardware_evidence\.[a-z_]+\.v0\.2)$")
+STRICT_UTC_V01_RE = re.compile(
+    r"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])"
+    r"T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\.[0-9]{1,9})?Z$"
+)
+SCHEMA_VERSION_TO_FILE = {
+    "arkhe.hardware_evidence.partner_package.v0.2": "partner_package.schema.json",
+    "arkhe.hardware_evidence.calibration_evidence.v0.2": "calibration-evidence.schema.json",
+    "arkhe.hardware_evidence.experiment_record.v0.2": "experiment-record.schema.json",
+    "arkhe.hardware_evidence.digital_twin_package.v0.2": "digital-twin-package.schema.json",
+    "arkhe.hardware_evidence.ingestion_receipt.v0.2": "ingestion-receipt.schema.json",
+}
+
 DIGEST_A = "sha256:" + ("a" * 64)
 DIGEST_B = "sha256:" + ("b" * 64)
 DIGEST_C = "blake3:" + ("c" * 64)
 DIGEST_D = "sha256:" + ("d" * 64)
+DIGEST_E = "sha256:" + ("e" * 64)
 
 
 def _load_all_schemas() -> dict[str, dict[str, Any]]:
@@ -82,10 +127,16 @@ def _load_all_schemas() -> dict[str, dict[str, Any]]:
 
 
 def _parse_strict_rfc3339_utc(value: str) -> datetime | None:
-    if not isinstance(value, str) or not value.endswith("Z"):
+    if not isinstance(value, str) or not STRICT_UTC_V01_RE.match(value):
         return None
+    # Python datetime.fromisoformat suporta até 6 dígitos fracionários; truncamos
+    # nanossegundos apenas após o regex confirmar formato sintático completo.
+    base = value[:-1]
+    if "." in base:
+        head, frac = base.split(".", 1)
+        base = f"{head}.{frac[:6]}"
     try:
-        return datetime.fromisoformat(value[:-1] + "+00:00")
+        return datetime.fromisoformat(base + "+00:00")
     except ValueError:
         return None
 
@@ -288,39 +339,36 @@ def _stdlib_evaluate(
     return errors
 
 
-def _validate_instance(
-    filename: str,
-    instance: dict[str, Any],
-    schemas: dict[str, dict[str, Any]],
-) -> list[str]:
-    by_id = {doc["$id"]: doc for doc in schemas.values()}
-    schema = schemas[filename]
-    errors = _stdlib_evaluate(instance, schema, current_doc=schema, by_id=by_id)
+def _validate_cross_field_rules(filename: str, instance: dict[str, Any]) -> list[str]:
+    """Regras relacionais normativas (HJS-I12, HJS-I13, EVD-I04, EVD-I07, SEM-014)."""
+    errors: list[str] = []
 
-    if HAS_JSONSCHEMA:
-        resources = [
-            (doc["$id"], Resource.from_contents(doc, default_specification=DRAFT202012))
-            for doc in schemas.values()
-        ]
-        registry = Registry().with_resources(resources)
-        format_checker = FormatChecker()
+    def _check_bounded_integers(node: Any, path: str = "$") -> None:
+        if isinstance(node, dict):
+            if node.get("numeric_class") == "BoundedInteger":
+                val = node.get("value")
+                lo = node.get("min_inclusive")
+                hi = node.get("max_inclusive")
+                if (
+                    isinstance(val, int)
+                    and not isinstance(val, bool)
+                    and isinstance(lo, int)
+                    and not isinstance(lo, bool)
+                    and isinstance(hi, int)
+                    and not isinstance(hi, bool)
+                    and not (lo <= val <= hi)
+                ):
+                    errors.append(
+                        f"REJECT_BOUNDED_INTEGER_OUT_OF_RANGE em {path}: {val} fora de [{lo}, {hi}]"
+                    )
+            for key, child in node.items():
+                _check_bounded_integers(child, f"{path}.{key}")
+        elif isinstance(node, list):
+            for idx, child in enumerate(node):
+                _check_bounded_integers(child, f"{path}[{idx}]")
 
-        @format_checker.checks("date-time")
-        def _check_strict_rfc3339(val: object) -> bool:
-            return isinstance(val, str) and _parse_strict_rfc3339_utc(val) is not None
+    _check_bounded_integers(instance)
 
-        validator = Draft202012Validator(
-            schema,
-            registry=registry,
-            format_checker=format_checker,
-        )
-        js_errors = [err.message for err in validator.iter_errors(instance)]
-        # Garante paridade entre avaliador stdlib e jsonschema Draft 2020-12
-        assert bool(errors) == bool(js_errors), (
-            f"Divergência entre stdlib ({errors}) e jsonschema ({js_errors}) em {filename}"
-        )
-
-    # Invariantes cross-field normativos (HJS-I12, HJS-I13)
     if filename == "partner_package.schema.json":
         partner_id = instance.get("partner_identity", {}).get("partner_entity_id")
         verifier_id = instance.get("independent_verifier_entity_id")
@@ -358,7 +406,168 @@ def _validate_instance(
                 if valid_until and recorded > valid_until:
                     errors.append("HJS-I13: calibração expirada na data recorded_at_utc")
 
+        raw = instance.get("raw_data", {})
+        proc = instance.get("processed_data", {})
+        if isinstance(raw, dict) and isinstance(proc, dict):
+            if raw.get("dataset_digest") == proc.get("dataset_digest"):
+                errors.append(
+                    "REJECT_RAW_PROCESSED_CONFLATION: raw_data e processed_data com mesmo digest"
+                )
+            if raw.get("storage_uri") == proc.get("storage_uri"):
+                errors.append(
+                    "REJECT_RAW_PROCESSED_CONFLATION: raw_data e processed_data com mesma URI"
+                )
+            if proc.get("derived_from_raw_digest") != raw.get("dataset_digest"):
+                errors.append(
+                    "REJECT_PROCESSED_DERIVATION_UNLINKED: derived_from_raw_digest divergente"
+                )
+
+    if instance.get("record_type") == "MIGRATION_RECORD":
+        if instance.get("source_artifact_digest") == instance.get("target_artifact_digest"):
+            errors.append(
+                "REJECT_MIGRATION_DIGEST_COLLISION: source_artifact_digest == target_artifact_digest"
+            )
+    if filename == "ingestion-receipt.schema.json" and isinstance(
+        instance.get("migration_record"), dict
+    ):
+        mig = instance["migration_record"]
+        if mig.get("source_artifact_digest") == mig.get("target_artifact_digest"):
+            errors.append(
+                "REJECT_MIGRATION_DIGEST_COLLISION: source_artifact_digest == target_artifact_digest"
+            )
+
     return errors
+
+
+def _validate_against_subschema(
+    filename: str,
+    instance: dict[str, Any],
+    schemas: dict[str, dict[str, Any]],
+    *,
+    def_name: str | None = None,
+) -> list[str]:
+    by_id = {doc["$id"]: doc for doc in schemas.values()}
+    root_schema = schemas[filename]
+    target_schema = (
+        {"$ref": f"{root_schema['$id']}#/$defs/{def_name}"} if def_name is not None else root_schema
+    )
+    errors = _stdlib_evaluate(instance, target_schema, current_doc=root_schema, by_id=by_id)
+
+    if HAS_JSONSCHEMA:
+        resources = [
+            (doc["$id"], Resource.from_contents(doc, default_specification=DRAFT202012))
+            for doc in schemas.values()
+        ]
+        registry = Registry().with_resources(resources)
+        format_checker = FormatChecker()
+
+        @format_checker.checks("date-time")
+        def _check_strict_rfc3339(val: object) -> bool:
+            return isinstance(val, str) and _parse_strict_rfc3339_utc(val) is not None
+
+        validator = Draft202012Validator(
+            target_schema,
+            registry=registry,
+            format_checker=format_checker,
+        )
+        js_errors = [err.message for err in validator.iter_errors(instance)]
+        # Garante paridade entre avaliador stdlib e jsonschema Draft 2020-12
+        assert bool(errors) == bool(js_errors), (
+            f"Divergência entre stdlib ({errors}) e jsonschema ({js_errors}) em {filename}"
+        )
+
+    errors.extend(_validate_cross_field_rules(filename, instance))
+    return errors
+
+
+def _validate_instance(
+    filename: str,
+    instance: dict[str, Any],
+    schemas: dict[str, dict[str, Any]],
+) -> list[str]:
+    return _validate_against_subschema(filename, instance, schemas)
+
+
+def route_and_validate(
+    payload: dict[str, Any],
+    schemas: dict[str, dict[str, Any]],
+) -> tuple[bool, str, list[str]]:
+    """Roteador fail-closed por contract_id/schema_id e schema_version (EVD-I03).
+
+    Retorna `(ok, decision_or_profile, errors)`:
+    - versão ou identificador ausente -> `(False, "REJECT_SCHEMA_VERSION_MISSING", [...])`
+    - versão desconhecida ou divergente -> `(False, "REJECT_UNSUPPORTED_SCHEMA_VERSION", [...])`
+    - `0.1.x` válido -> `(True, "v0_1", [])`
+    - `0.2.x` / `*.v0.2` válido -> `(True, "v0_2", [])`
+    - falha estrutural/relacional -> `(False, "REJECT_STRUCTURAL", [...])`
+    """
+    schema_version = payload.get("schema_version")
+    contract_or_schema_id = payload.get("contract_id") or payload.get("schema_id")
+
+    if not isinstance(schema_version, str) or not schema_version.strip():
+        return (
+            False,
+            "REJECT_SCHEMA_VERSION_MISSING",
+            ["schema_version ausente ou vazio"],
+        )
+    if not isinstance(contract_or_schema_id, str) or not contract_or_schema_id.strip():
+        return (
+            False,
+            "REJECT_SCHEMA_VERSION_MISSING",
+            ["contract_id/schema_id ausente ou vazio"],
+        )
+
+    if V01_VERSION_RE.match(schema_version):
+        if contract_or_schema_id != EXPECTED_SCHEMA_ID_V01:
+            return (
+                False,
+                "REJECT_UNSUPPORTED_SCHEMA_VERSION",
+                [f"schema_id {contract_or_schema_id!r} incompatível com versão {schema_version!r}"],
+            )
+        errors = _validate_against_subschema(
+            "partner_package.schema.json",
+            payload,
+            schemas,
+            def_name="NetworkEvidenceEnvelopeV01",
+        )
+        if errors:
+            return (False, "REJECT_STRUCTURAL", errors)
+        return (True, "v0_1", [])
+
+    if V02_VERSION_RE.match(schema_version):
+        if contract_or_schema_id != EXPECTED_SCHEMA_ID_V02:
+            return (
+                False,
+                "REJECT_UNSUPPORTED_SCHEMA_VERSION",
+                [
+                    f"contract_id {contract_or_schema_id!r} incompatível com versão "
+                    f"{schema_version!r}"
+                ],
+            )
+        if payload.get("record_type") == "MIGRATION_RECORD":
+            errors = _validate_against_subschema(
+                "partner_package.schema.json",
+                payload,
+                schemas,
+                def_name="MigrationRecord",
+            )
+        elif schema_version in SCHEMA_VERSION_TO_FILE:
+            errors = _validate_instance(SCHEMA_VERSION_TO_FILE[schema_version], payload, schemas)
+        else:
+            return (
+                False,
+                "REJECT_UNSUPPORTED_SCHEMA_VERSION",
+                [f"schema_version v0.2 sem esquema associado: {schema_version!r}"],
+            )
+        if errors:
+            return (False, "REJECT_STRUCTURAL", errors)
+        return (True, "v0_2", [])
+
+    return (
+        False,
+        "REJECT_UNSUPPORTED_SCHEMA_VERSION",
+        [f"schema_version não suportada: {schema_version!r}"],
+    )
 
 
 def _base_epistemic_locks() -> dict[str, str]:
@@ -372,10 +581,44 @@ def _base_epistemic_locks() -> dict[str, str]:
     }
 
 
+def _valid_network_envelope_v01() -> dict[str, Any]:
+    return {
+        "schema_id": EXPECTED_SCHEMA_ID_V01,
+        "schema_version": "0.1.0",
+        "record_type": "NETWORK_EVIDENCE_ENVELOPE",
+        "envelope_id": "env-hw-v01-0001",
+        "source_entity_id": "partner:lab-metrology-01",
+        "payload_digest": DIGEST_A,
+        "opaque_payload_ref": "cas://arkhe-evidence/v01/env-0001.bin",
+        "hjs_invariants": list(EXPECTED_INVARIANTS),
+        "recorded_at_utc": "2026-12-30T10:00:00Z",
+    }
+
+
+def _valid_migration_record() -> dict[str, Any]:
+    return {
+        "contract_id": EXPECTED_SCHEMA_ID_V02,
+        "schema_version": "0.2.0",
+        "record_type": "MIGRATION_RECORD",
+        "migration_id": "mig-v01-to-v02-0001",
+        "source_schema_id": EXPECTED_SCHEMA_ID_V01,
+        "source_schema_version": "0.1.0",
+        "target_schema_id": EXPECTED_SCHEMA_ID_V02,
+        "target_schema_version": "0.2.0",
+        "source_artifact_digest": DIGEST_A,
+        "target_artifact_digest": DIGEST_E,
+        "non_destructive": True,
+        "source_artifact_preserved": True,
+        "migration_operator_id": "arkhe:ingestion:migrator-01",
+        "applied_rules": ["EVD-I04", "SEM-023", "SEM-024"],
+        "migrated_at_utc": "2026-12-31T08:30:00.000000000Z",
+    }
+
+
 def _valid_partner_package() -> dict[str, Any]:
     return {
         "schema_version": "arkhe.hardware_evidence.partner_package.v0.2",
-        "contract_id": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2",
+        "contract_id": EXPECTED_SCHEMA_ID_V02,
         "partner_package_id": "PKG-H05-2026-0001",
         "partner_identity": {
             "partner_entity_id": "ORG-FOUNDRY-ALPHA",
@@ -383,6 +626,9 @@ def _valid_partner_package() -> dict[str, Any]:
             "role": "FOUNDRY",
             "declared_jurisdiction": "BR",
         },
+        "submission_status": "SUBMITTED_BY_PARTNER",
+        "declared_maturity": "H2_LAB_PROTOTYPE_UNVERIFIED",
+        "summary": "Pacote submetido pelo parceiro para custódia e verificação externa Arkhe.",
         "independent_verifier_entity_id": "ORG-INDEP-VERIFIER-01",
         "partner_participation_counts_as_independent_validation": False,
         "self_verification_allowed": False,
@@ -403,7 +649,7 @@ def _valid_partner_package() -> dict[str, Any]:
                 "custody_event_id": "CUST-001",
                 "custodian_entity_id": "ORG-FOUNDRY-ALPHA",
                 "tamper_evident_seal_id": "SEAL-2026-991",
-                "recorded_at_utc": "2026-06-01T10:00:00Z",
+                "recorded_at_utc": "2026-06-01T10:00:00.000000000Z",
                 "event_digest": DIGEST_C,
             }
         ],
@@ -413,7 +659,7 @@ def _valid_partner_package() -> dict[str, Any]:
             "envelope_digest": DIGEST_D,
             "canonicalization_profile": "AOS-JSON-C14N-1",
         },
-        "submitted_at_utc": "2026-06-01T12:00:00Z",
+        "submitted_at_utc": "2026-06-01T12:00:00.123456789Z",
         "epistemic_locks": _base_epistemic_locks(),
         "immutable_contract_refs": copy.deepcopy(EXPECTED_IMMUTABLE_REFS),
     }
@@ -422,7 +668,7 @@ def _valid_partner_package() -> dict[str, Any]:
 def _valid_calibration_evidence() -> dict[str, Any]:
     return {
         "schema_version": "arkhe.hardware_evidence.calibration_evidence.v0.2",
-        "contract_id": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2",
+        "contract_id": EXPECTED_SCHEMA_ID_V02,
         "calibration_evidence_id": "CAL-VNA-2026-0001",
         "instrument_id": "INST-VNA-01",
         "serial_number": "SN-VNA-88421",
@@ -431,17 +677,33 @@ def _valid_calibration_evidence() -> dict[str, Any]:
         "calibration_lab_entity_id": "LAB-RBC-042",
         "certificate_id": "CERT-RBC-2026-102",
         "certificate_digest": DIGEST_A,
-        "calibrated_at_utc": "2026-01-15T09:00:00Z",
-        "calibration_valid_until_utc": "2027-01-15T09:00:00Z",
+        "calibrated_at_utc": "2026-01-15T09:00:00.000000000Z",
+        "calibration_valid_until_utc": "2027-01-15T09:00:00.000000000Z",
         "calibration_status": "VALID",
         "expired_calibration_fails_closed": True,
         "authority_eligible": False,
+        "calibration_mode": {
+            "numeric_class": "EnumValue",
+            "domain": "calibration.mode",
+            "value": "SOLT_2PORT",
+        },
         "uncertainty_budget": {
             "measurand": "S21 insertion loss",
             "unit": "dB",
-            "expanded_uncertainty_value": 0.05,
-            "coverage_factor_k": 2.0,
-            "confidence_level_percent": 95.45,
+            "expanded_uncertainty_value": {
+                "numeric_class": "ScientificDecimal",
+                "value": "0.05",
+                "unit": "dB",
+            },
+            "coverage_factor_k": {
+                "numeric_class": "ScientificDecimal",
+                "value": "2.0",
+                "unit": "k_factor",
+            },
+            "confidence_level_ratio": {
+                "numeric_class": "RatioDecimal",
+                "value": "0.9545",
+            },
             "methodology_ref": "JCGM 100:2008 (GUM)",
         },
         "raw_calibration_log_digest": DIGEST_B,
@@ -453,7 +715,7 @@ def _valid_calibration_evidence() -> dict[str, Any]:
 def _valid_experiment_record() -> dict[str, Any]:
     return {
         "schema_version": "arkhe.hardware_evidence.experiment_record.v0.2",
-        "contract_id": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2",
+        "contract_id": EXPECTED_SCHEMA_ID_V02,
         "experiment_record_id": "EXP-H05-2026-0001",
         "protocol_id": "PROTO-BENCH-001",
         "protocol_digest": DIGEST_A,
@@ -474,17 +736,68 @@ def _valid_experiment_record() -> dict[str, Any]:
                 "calibration_evidence_id": "CAL-VNA-2026-0001",
                 "instrument_id": "INST-VNA-01",
                 "certificate_digest": DIGEST_A,
-                "calibration_valid_until_utc": "2027-01-15T09:00:00Z",
+                "calibration_valid_until_utc": "2027-01-15T09:00:00.000000000Z",
             }
         ],
         "hse_clearance_ref": "HSE-LOCK-PHASE0-NOT-ESTABLISHED",
         "environmental_conditions": {
-            "ambient_temperature_c": 23.0,
-            "relative_humidity_percent": 45.0,
-            "atmospheric_pressure_kpa": 101.3,
+            "ambient_temperature_c": {
+                "numeric_class": "ScientificDecimal",
+                "value": "23.0",
+                "unit": "degC",
+            },
+            "relative_humidity_ratio": {
+                "numeric_class": "RatioDecimal",
+                "value": "0.45",
+            },
+            "atmospheric_pressure_kpa": {
+                "numeric_class": "ScientificDecimal",
+                "value": "101.3",
+                "unit": "kPa",
+            },
         },
         "raw_data_digest": DIGEST_C,
-        "recorded_at_utc": "2026-06-02T14:30:00Z",
+        "raw_data": {
+            "dataset_id": "raw-exp-0001",
+            "dataset_digest": DIGEST_C,
+            "storage_uri": "arkhe-vault://raw/exp-0001/capture.bin",
+            "captured_at_utc": "2026-06-02T14:25:00.000000001Z",
+            "sample_count": {
+                "numeric_class": "BoundedInteger",
+                "value": 4096,
+                "min_inclusive": 1,
+                "max_inclusive": 1000000,
+                "unit": "samples",
+            },
+            "immutable": True,
+            "post_processed": False,
+        },
+        "processed_data": {
+            "dataset_id": "proc-exp-0001",
+            "dataset_digest": DIGEST_D,
+            "derived_from_raw_digest": DIGEST_C,
+            "storage_uri": "arkhe-vault://processed/exp-0001/spectrum.parquet",
+            "processing_pipeline_ref": "pipeline:arkhe-dsp-v0.2.0",
+            "processed_at_utc": "2026-06-02T14:28:00.500000000Z",
+            "derived_metrics": [
+                {
+                    "metric_id": "insertion_loss_db",
+                    "measurement": {
+                        "numeric_class": "ScientificDecimal",
+                        "value": "-0.42",
+                        "unit": "dB",
+                    },
+                },
+                {
+                    "metric_id": "signal_completeness",
+                    "measurement": {
+                        "numeric_class": "RatioDecimal",
+                        "value": "0.9985",
+                    },
+                },
+            ],
+        },
+        "recorded_at_utc": "2026-06-02T14:30:00.000000000Z",
         "epistemic_locks": _base_epistemic_locks(),
         "immutable_contract_refs": copy.deepcopy(EXPECTED_IMMUTABLE_REFS),
     }
@@ -493,7 +806,7 @@ def _valid_experiment_record() -> dict[str, Any]:
 def _valid_digital_twin_package() -> dict[str, Any]:
     return {
         "schema_version": "arkhe.hardware_evidence.digital_twin_package.v0.2",
-        "contract_id": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2",
+        "contract_id": EXPECTED_SCHEMA_ID_V02,
         "digital_twin_package_id": "DTW-H02-2026-0001",
         "model_id": "MODEL-CPO-WAVEGUIDE",
         "model_version": "v0.2.0",
@@ -505,17 +818,47 @@ def _valid_digital_twin_package() -> dict[str, Any]:
         "uncertainty_budget": {
             "measurand": "Effective refractive index",
             "unit": "dimensionless",
-            "expanded_uncertainty_value": 0.002,
-            "coverage_factor_k": 2.0,
-            "confidence_level_percent": 95.0,
+            "expanded_uncertainty_value": {
+                "numeric_class": "ScientificDecimal",
+                "value": "0.002",
+                "unit": "dimensionless",
+            },
+            "coverage_factor_k": {
+                "numeric_class": "ScientificDecimal",
+                "value": "2.0",
+                "unit": "k_factor",
+            },
+            "confidence_level_ratio": {
+                "numeric_class": "RatioDecimal",
+                "value": "0.95",
+            },
             "methodology_ref": "ASME V&V 20",
         },
+        "preregistration": {
+            "preregistration_id": "prereg-v02-0001",
+            "preregistration_digest": DIGEST_D,
+            "preregistered_at_utc": "2026-06-01T18:00:00.000000000Z",
+            "prospective_only": True,
+            "registered_before_experiment": True,
+            "target_experiment_ref": "EXP-H05-2026-0001",
+            "predicted_observables": [
+                {
+                    "metric_id": "predicted_insertion_loss_db",
+                    "measurement": {
+                        "numeric_class": "ScientificDecimal",
+                        "value": "-0.45",
+                        "unit": "dB",
+                    },
+                }
+            ],
+        },
+        "summary": "Pré-registro prospectivo do gêmeo digital aguardando avaliação independente.",
         "vvuq_status": "VERIFIED_NUMERICALLY",
         "counts_as_physical_hardware_evidence": False,
         "authorizes_fabrication_or_energization": False,
         "authority_eligible": False,
         "referenced_experiment_record_ids": ["EXP-H05-2026-0001"],
-        "generated_at_utc": "2026-06-03T11:00:00Z",
+        "generated_at_utc": "2026-06-03T11:00:00.987654321Z",
         "epistemic_locks": _base_epistemic_locks(),
         "immutable_contract_refs": copy.deepcopy(EXPECTED_IMMUTABLE_REFS),
     }
@@ -524,8 +867,11 @@ def _valid_digital_twin_package() -> dict[str, Any]:
 def _valid_ingestion_receipt() -> dict[str, Any]:
     return {
         "schema_version": "arkhe.hardware_evidence.ingestion_receipt.v0.2",
-        "contract_id": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2",
+        "contract_id": EXPECTED_SCHEMA_ID_V02,
         "ingestion_receipt_id": "RCPT-2026-0001",
+        "issuer_id": "arkhe:ingestion:authority-node-01",
+        "issuer_authority_role": "ARKHE_INGESTION_AUTHORITY",
+        "partner_issuable": False,
         "envelope_type": "NETWORK_EVIDENCE_ENVELOPE",
         "ucf_protocol_id": "UCF-NET-001",
         "canonicalization_profile": "AOS-JSON-C14N-1",
@@ -545,13 +891,362 @@ def _valid_ingestion_receipt() -> dict[str, Any]:
         "fail_closed_verdict": "INDETERMINATE",
         "authority_eligible": False,
         "enforced_invariants": list(EXPECTED_INVARIANTS),
-        "received_at_utc": "2026-06-03T15:00:00Z",
+        "received_at_utc": "2026-06-03T15:00:00.000000123Z",
+        "migration_record": _valid_migration_record(),
         "epistemic_locks": _base_epistemic_locks(),
         "immutable_contract_refs": copy.deepcopy(EXPECTED_IMMUTABLE_REFS),
     }
 
 
+def _mutate(
+    factory: Callable[[], dict[str, Any]],
+    mutator: Callable[[dict[str, Any]], None],
+) -> dict[str, Any]:
+    doc = copy.deepcopy(factory())
+    mutator(doc)
+    return doc
+
+
+def _build_adversarial_mutations() -> list[tuple[str, dict[str, Any], str]]:
+    """Constrói exatamente as 38 mutações adversariais EVD-T001..EVD-T038."""
+    return [
+        # Roteamento fail-closed (EVD-T001..EVD-T006)
+        (
+            "EVD-T001",
+            _mutate(_valid_partner_package, lambda d: d.pop("schema_version")),
+            "REJECT_SCHEMA_VERSION_MISSING",
+        ),
+        (
+            "EVD-T002",
+            _mutate(_valid_partner_package, lambda d: d.pop("contract_id")),
+            "REJECT_SCHEMA_VERSION_MISSING",
+        ),
+        (
+            "EVD-T003",
+            _mutate(_valid_partner_package, lambda d: d.__setitem__("schema_version", "0.3.0")),
+            "REJECT_UNSUPPORTED_SCHEMA_VERSION",
+        ),
+        (
+            "EVD-T004",
+            _mutate(_valid_partner_package, lambda d: d.__setitem__("schema_version", "1.0.0")),
+            "REJECT_UNSUPPORTED_SCHEMA_VERSION",
+        ),
+        (
+            "EVD-T005",
+            _mutate(
+                _valid_partner_package,
+                lambda d: d.__setitem__("contract_id", EXPECTED_SCHEMA_ID_V01),
+            ),
+            "REJECT_UNSUPPORTED_SCHEMA_VERSION",
+        ),
+        (
+            "EVD-T006",
+            _mutate(
+                _valid_network_envelope_v01,
+                lambda d: d.__setitem__("schema_id", EXPECTED_SCHEMA_ID_V02),
+            ),
+            "REJECT_UNSUPPORTED_SCHEMA_VERSION",
+        ),
+        # Fronteira de autoridade do parceiro (EVD-T007..EVD-T016)
+        (
+            "EVD-T007",
+            _mutate(
+                _valid_partner_package,
+                lambda d: d.__setitem__("submission_status", "ACCEPTED"),
+            ),
+            "REJECT_STRUCTURAL",
+        ),
+        (
+            "EVD-T008",
+            _mutate(
+                _valid_partner_package,
+                lambda d: d.__setitem__("declared_maturity", "H4"),
+            ),
+            "REJECT_STRUCTURAL",
+        ),
+        (
+            "EVD-T009",
+            _mutate(
+                _valid_partner_package,
+                lambda d: d.__setitem__("submission_status", "MODEL_VALIDATED"),
+            ),
+            "REJECT_STRUCTURAL",
+        ),
+        (
+            "EVD-T010",
+            _mutate(
+                _valid_partner_package,
+                lambda d: d.__setitem__("declared_maturity", "INDEPENDENTLY_REPRODUCED"),
+            ),
+            "REJECT_STRUCTURAL",
+        ),
+        (
+            "EVD-T011",
+            _mutate(
+                _valid_partner_package,
+                lambda d: d.__setitem__("declared_maturity", "INDUSTRIALLY_VALIDATED"),
+            ),
+            "REJECT_STRUCTURAL",
+        ),
+        (
+            "EVD-T012",
+            _mutate(
+                _valid_partner_package,
+                lambda d: d.__setitem__("summary", "Resultado ACCEPTED e pronto para H4."),
+            ),
+            "REJECT_STRUCTURAL",
+        ),
+        (
+            "EVD-T013",
+            _mutate(
+                _valid_partner_package,
+                lambda d: d.__setitem__("authority_eligible", True),
+            ),
+            "REJECT_STRUCTURAL",
+        ),
+        (
+            "EVD-T014",
+            _mutate(
+                _valid_ingestion_receipt,
+                lambda d: d.__setitem__("issuer_id", "partner:foundry-alpha"),
+            ),
+            "REJECT_STRUCTURAL",
+        ),
+        (
+            "EVD-T015",
+            _mutate(
+                _valid_ingestion_receipt,
+                lambda d: d.__setitem__("partner_issuable", True),
+            ),
+            "REJECT_STRUCTURAL",
+        ),
+        (
+            "EVD-T016",
+            _mutate(
+                _valid_ingestion_receipt,
+                lambda d: d.__setitem__("issuer_authority_role", "PARTNER_SELF_ISSUER"),
+            ),
+            "REJECT_STRUCTURAL",
+        ),
+        # ExperimentRecord: separação raw_data vs processed_data (EVD-T017..EVD-T021)
+        (
+            "EVD-T017",
+            _mutate(_valid_experiment_record, lambda d: d.pop("raw_data")),
+            "REJECT_STRUCTURAL",
+        ),
+        (
+            "EVD-T018",
+            _mutate(_valid_experiment_record, lambda d: d.pop("processed_data")),
+            "REJECT_STRUCTURAL",
+        ),
+        (
+            "EVD-T019",
+            _mutate(
+                _valid_experiment_record,
+                lambda d: d["raw_data"].__setitem__("post_processed", True),
+            ),
+            "REJECT_STRUCTURAL",
+        ),
+        (
+            "EVD-T020",
+            _mutate(
+                _valid_experiment_record,
+                lambda d: d["processed_data"].__setitem__("dataset_digest", DIGEST_C),
+            ),
+            "REJECT_STRUCTURAL",
+        ),
+        (
+            "EVD-T021",
+            _mutate(
+                _valid_experiment_record,
+                lambda d: d["processed_data"].__setitem__("derived_from_raw_digest", DIGEST_E),
+            ),
+            "REJECT_STRUCTURAL",
+        ),
+        # DigitalTwinPackage: Preregistration prospectiva separada (EVD-T022..EVD-T025)
+        (
+            "EVD-T022",
+            _mutate(_valid_digital_twin_package, lambda d: d.pop("preregistration")),
+            "REJECT_STRUCTURAL",
+        ),
+        (
+            "EVD-T023",
+            _mutate(
+                _valid_digital_twin_package,
+                lambda d: d["preregistration"].__setitem__("prospective_only", False),
+            ),
+            "REJECT_STRUCTURAL",
+        ),
+        (
+            "EVD-T024",
+            _mutate(
+                _valid_digital_twin_package,
+                lambda d: d["preregistration"].__setitem__("registered_before_experiment", False),
+            ),
+            "REJECT_STRUCTURAL",
+        ),
+        (
+            "EVD-T025",
+            _mutate(
+                _valid_digital_twin_package,
+                lambda d: d.__setitem__("summary", "Gêmeo digital MODEL_VALIDATED internamente."),
+            ),
+            "REJECT_STRUCTURAL",
+        ),
+        # 4 classes numéricas v0.2 (EVD-T026..EVD-T031)
+        (
+            "EVD-T026",
+            _mutate(
+                _valid_experiment_record,
+                lambda d: d["raw_data"]["sample_count"].__setitem__("value", 2.5),
+            ),
+            "REJECT_STRUCTURAL",
+        ),
+        (
+            "EVD-T027",
+            _mutate(
+                _valid_experiment_record,
+                lambda d: d["raw_data"]["sample_count"].__setitem__("value", True),
+            ),
+            "REJECT_STRUCTURAL",
+        ),
+        (
+            "EVD-T028",
+            _mutate(
+                _valid_experiment_record,
+                lambda d: d["raw_data"]["sample_count"].__setitem__("value", 9999999),
+            ),
+            "REJECT_STRUCTURAL",
+        ),
+        (
+            "EVD-T029",
+            _mutate(
+                _valid_calibration_evidence,
+                lambda d: d["uncertainty_budget"]["expanded_uncertainty_value"].__setitem__(
+                    "value", "NaN"
+                ),
+            ),
+            "REJECT_STRUCTURAL",
+        ),
+        (
+            "EVD-T030",
+            _mutate(
+                _valid_calibration_evidence,
+                lambda d: d["uncertainty_budget"]["confidence_level_ratio"].__setitem__(
+                    "value", "1.05"
+                ),
+            ),
+            "REJECT_STRUCTURAL",
+        ),
+        (
+            "EVD-T031",
+            _mutate(
+                _valid_calibration_evidence,
+                lambda d: d["calibration_mode"].__setitem__("value", ""),
+            ),
+            "REJECT_STRUCTURAL",
+        ),
+        # Timestamps UTC YYYY-MM-DDTHH:mm:ss.fffffffffZ (EVD-T032..EVD-T034)
+        (
+            "EVD-T032",
+            _mutate(
+                _valid_partner_package,
+                lambda d: d.__setitem__("submitted_at_utc", "2026-12-31T08:00:00Z"),
+            ),
+            "REJECT_STRUCTURAL",
+        ),
+        (
+            "EVD-T033",
+            _mutate(
+                _valid_partner_package,
+                lambda d: d.__setitem__("submitted_at_utc", "2026-12-31T08:00:00.123456789+00:00"),
+            ),
+            "REJECT_STRUCTURAL",
+        ),
+        (
+            "EVD-T034",
+            _mutate(
+                _valid_partner_package,
+                lambda d: d.__setitem__("submitted_at_utc", "2026-02-30T08:00:00.123456789Z"),
+            ),
+            "REJECT_STRUCTURAL",
+        ),
+        # MigrationRecord não destrutivo, objetos fechados e fronteira v0.1 (EVD-T035..EVD-T038)
+        (
+            "EVD-T035",
+            _mutate(
+                _valid_migration_record,
+                lambda d: d.__setitem__("non_destructive", False),
+            ),
+            "REJECT_STRUCTURAL",
+        ),
+        (
+            "EVD-T036",
+            _mutate(
+                _valid_migration_record,
+                lambda d: d.__setitem__("source_artifact_preserved", False),
+            ),
+            "REJECT_STRUCTURAL",
+        ),
+        (
+            "EVD-T037",
+            _mutate(
+                _valid_partner_package,
+                lambda d: d.__setitem__("unexpected_extra_field", "bypass"),
+            ),
+            "REJECT_STRUCTURAL",
+        ),
+        (
+            "EVD-T038",
+            _mutate(
+                _valid_network_envelope_v01,
+                lambda d: d.__setitem__("hjs_invariants", ["HJS-I11", "HJS-I12"]),
+            ),
+            "REJECT_STRUCTURAL",
+        ),
+    ]
+
+
+def _assert_recursive_closed_objects(
+    node: Any, path: str = "$", *, in_conditional: bool = False
+) -> None:
+    if isinstance(node, dict):
+        if not in_conditional and (node.get("type") == "object" or "properties" in node):
+            assert node.get("additionalProperties") is False, (
+                f"FAIL_CLOSED: objeto sem additionalProperties=false em {path}"
+            )
+        for key, value in node.items():
+            if key == "x-arkhe-contract":
+                continue
+            _assert_recursive_closed_objects(
+                value,
+                f"{path}.{key}",
+                in_conditional=in_conditional or key in ("if", "then", "else"),
+            )
+    elif isinstance(node, list):
+        for idx, item in enumerate(node):
+            _assert_recursive_closed_objects(item, f"{path}[{idx}]", in_conditional=in_conditional)
+
+
+def _assert_no_ieee754_number_type(node: Any, path: str = "$") -> None:
+    if isinstance(node, dict):
+        node_type = node.get("type")
+        if node_type == "number" or (isinstance(node_type, list) and "number" in node_type):
+            raise AssertionError(f"FAIL_CLOSED: tipo float IEEE-754 ('number') proibido em {path}")
+        for key, value in node.items():
+            if key == "x-arkhe-contract":
+                continue
+            _assert_no_ieee754_number_type(value, f"{path}.{key}")
+    elif isinstance(node, list):
+        for idx, item in enumerate(node):
+            _assert_no_ieee754_number_type(item, f"{path}[{idx}]")
+
+
 def test_all_five_schemas_exist_and_declare_draft_2020_12_closed_metadata() -> None:
+    assert not LEGACY_MONOLITH_PATH.exists(), (
+        f"FAIL_CLOSED: monólito duplicado deve permanecer removido ({LEGACY_MONOLITH_PATH})"
+    )
+
     schemas = _load_all_schemas()
     actual_files = sorted(p.name for p in SCHEMA_DIR.glob("*.schema.json"))
     assert actual_files == sorted(EXPECTED_SCHEMA_FILES)
@@ -561,15 +1256,29 @@ def test_all_five_schemas_exist_and_declare_draft_2020_12_closed_metadata() -> N
         assert doc["$id"] == f"{EXPECTED_BASE_ID}{filename}"
         assert doc["type"] == "object"
         assert doc["additionalProperties"] is False
+        _assert_recursive_closed_objects(doc, filename)
+        _assert_no_ieee754_number_type(doc, filename)
 
         meta = doc["x-arkhe-contract"]
-        assert meta["contract_id"] == "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2"
+        assert meta["contract_id"] == EXPECTED_SCHEMA_ID_V02
         assert meta["schema_artifact"] == filename
-        assert meta["supersedes"] == "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.1"
+        assert meta["supersedes"] == EXPECTED_SCHEMA_ID_V01
         assert meta["epistemic_status"] == "SPECIFIED_DRAFT"
         assert meta["implementation_lock"] == "IMPLEMENTATION_NOT_AUTHORIZED"
         assert meta["freeze_lock"] == "FREEZE_NOT_AUTHORIZED"
         assert meta["envelope_type"] == "NETWORK_EVIDENCE_ENVELOPE"
+        assert meta["normative_locks"] == EXPECTED_NORMATIVE_LOCKS
+        assert meta["format_policy"]["date_time_policy"] == "STRICT_RFC3339_UTC_NANOSECOND_REQUIRED"
+        assert meta["routing_policy"]["v0_1_schema_id"] == EXPECTED_SCHEMA_ID_V01
+        assert meta["routing_policy"]["v0_2_schema_id"] == EXPECTED_SCHEMA_ID_V02
+        assert (
+            meta["routing_policy"]["missing_version_rejection_code"]
+            == "REJECT_SCHEMA_VERSION_MISSING"
+        )
+        assert (
+            meta["routing_policy"]["unsupported_version_rejection_code"]
+            == "REJECT_UNSUPPORTED_SCHEMA_VERSION"
+        )
         assert meta["phase_0_locks"] == {
             "PHYSICAL_TESTS": "NOT_AUTHORIZED",
             "INDUSTRIAL_VALIDATION": "NOT_ESTABLISHED",
@@ -578,6 +1287,18 @@ def test_all_five_schemas_exist_and_declare_draft_2020_12_closed_metadata() -> N
 
         if HAS_JSONSCHEMA:
             Draft202012Validator.check_schema(doc)
+
+    # Metadados normativos consolidados na âncora partner_package.schema.json
+    partner_meta = schemas["partner_package.schema.json"]["x-arkhe-contract"]
+    partner_defs = schemas["partner_package.schema.json"]["$defs"]
+    assert list(partner_meta["evd_invariants"].keys()) == EXPECTED_EVD_INVARIANTS
+    sem_rules = partner_meta["external_semantic_rules"]
+    assert [rule["id"] for rule in sem_rules] == EXPECTED_SEM_RULES
+    assert all(rule["status"] == "NOT_IMPLEMENTED" for rule in sem_rules)
+    assert partner_meta["numeric_classes_v02"] == EXPECTED_NUMERIC_CLASSES
+    assert partner_meta["timestamp_policy"]["format_label"] == "YYYY-MM-DDTHH:mm:ss.fffffffffZ"
+    assert set(EXPECTED_NUMERIC_CLASSES).issubset(partner_defs.keys())
+    assert {"NetworkEvidenceEnvelopeV01", "MigrationRecord"}.issubset(partner_defs.keys())
 
 
 def test_relative_refs_resolve_deterministically_across_all_five_schemas() -> None:
@@ -611,7 +1332,7 @@ def test_ucf_protocol_catalog_binding_resolves_to_published_v02_schemas() -> Non
     catalog_schema = json.loads(UCF_CATALOG_SCHEMA_PATH.read_text(encoding="utf-8"))
     binding = catalog["cross_layer_bindings"]["hardware_evidence_schema"]
 
-    assert binding["contract_ref"] == "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2"
+    assert binding["contract_ref"] == EXPECTED_SCHEMA_ID_V02
     assert binding["envelope_type"] == "NETWORK_EVIDENCE_ENVELOPE"
     assert tuple(binding["invariants"]) == EXPECTED_INVARIANTS
     assert binding["schema_dir"] == SCHEMA_DIR_REL.as_posix()
@@ -639,6 +1360,30 @@ def test_canonical_valid_instances_pass_all_five_schemas(filename: str, builder:
     schemas = _load_all_schemas()
     errors = _validate_instance(filename, builder(), schemas)
     assert errors == [], f"Instância canônica de {filename} falhou: {errors}"
+
+
+@pytest.mark.parametrize(
+    ("fixture_name", "factory", "expected_profile"),
+    [
+        ("NetworkEvidenceEnvelopeV01", _valid_network_envelope_v01, "v0_1"),
+        ("PartnerPackageV02", _valid_partner_package, "v0_2"),
+        ("CalibrationEvidenceV02", _valid_calibration_evidence, "v0_2"),
+        ("ExperimentRecordV02", _valid_experiment_record, "v0_2"),
+        ("DigitalTwinPackageV02", _valid_digital_twin_package, "v0_2"),
+        ("IngestionReceiptV02", _valid_ingestion_receipt, "v0_2"),
+        ("MigrationRecordV02", _valid_migration_record, "v0_2"),
+    ],
+)
+def test_v01_v02_routing_and_migration_record_validate(
+    fixture_name: str,
+    factory: Callable[[], dict[str, Any]],
+    expected_profile: str,
+) -> None:
+    schemas = _load_all_schemas()
+    ok, profile, errors = route_and_validate(factory(), schemas)
+    assert ok, f"{fixture_name} deveria passar: {errors}"
+    assert profile == expected_profile
+    assert errors == []
 
 
 @pytest.mark.parametrize(
@@ -683,11 +1428,11 @@ def test_rejects_adversarial_hjs_i11_to_i15_violations_fail_closed() -> None:
 
     # HJS-I13: janela de calibração invertida e timestamp RFC 3339 inexistente
     cal_inverted = _valid_calibration_evidence()
-    cal_inverted["calibration_valid_until_utc"] = "2026-01-14T09:00:00Z"
+    cal_inverted["calibration_valid_until_utc"] = "2026-01-14T09:00:00.000000000Z"
     assert _validate_instance("calibration-evidence.schema.json", cal_inverted, schemas)
 
     cal_bad_date = _valid_calibration_evidence()
-    cal_bad_date["calibrated_at_utc"] = "2026-02-30T09:00:00Z"
+    cal_bad_date["calibrated_at_utc"] = "2026-02-30T09:00:00.000000000Z"
     assert _validate_instance("calibration-evidence.schema.json", cal_bad_date, schemas)
 
     cal_aaca = _valid_calibration_evidence()
@@ -701,7 +1446,7 @@ def test_rejects_adversarial_hjs_i11_to_i15_violations_fail_closed() -> None:
 
     exp_expired = _valid_experiment_record()
     exp_expired["calibration_evidence_refs"][0]["calibration_valid_until_utc"] = (
-        "2026-06-01T00:00:00Z"
+        "2026-06-01T00:00:00.000000000Z"
     )
     assert _validate_instance("experiment-record.schema.json", exp_expired, schemas)
 
@@ -723,3 +1468,44 @@ def test_rejects_adversarial_hjs_i11_to_i15_violations_fail_closed() -> None:
     rcpt_bad_env = _valid_ingestion_receipt()
     rcpt_bad_env["envelope_type"] = "RAW_TELEMETRY"
     assert _validate_instance("ingestion-receipt.schema.json", rcpt_bad_env, schemas)
+
+    # EVD-I04/SEM-024: colisão de digests em MigrationRecord
+    mig_collision = _valid_migration_record()
+    mig_collision["target_artifact_digest"] = mig_collision["source_artifact_digest"]
+    ok_mig, code_mig, _ = route_and_validate(mig_collision, schemas)
+    assert not ok_mig and code_mig == "REJECT_STRUCTURAL"
+
+
+def test_partner_authority_boundary_blocks_all_forbidden_claims() -> None:
+    schemas = _load_all_schemas()
+    for forbidden in FORBIDDEN_PARTNER_CLAIMS:
+        mutated_status = _mutate(
+            _valid_partner_package,
+            lambda d, tok=forbidden: d.__setitem__("submission_status", tok),
+        )
+        ok, code, _ = route_and_validate(mutated_status, schemas)
+        assert not ok and code == "REJECT_STRUCTURAL", f"Parceiro não pode declarar {forbidden}"
+
+        mutated_maturity = _mutate(
+            _valid_partner_package,
+            lambda d, tok=forbidden: d.__setitem__("declared_maturity", tok),
+        )
+        ok_m, code_m, _ = route_and_validate(mutated_maturity, schemas)
+        assert not ok_m and code_m == "REJECT_STRUCTURAL", f"Parceiro não pode declarar {forbidden}"
+
+
+@pytest.mark.parametrize(
+    ("case_id", "payload", "expected_code"),
+    _build_adversarial_mutations(),
+    ids=[case_id for case_id, _, _ in _build_adversarial_mutations()],
+)
+def test_adversarial_mutations_evd_t001_to_t038_rejected(
+    case_id: str,
+    payload: dict[str, Any],
+    expected_code: str,
+) -> None:
+    """Cada mutação adversarial EVD-T001..EVD-T038 deve falhar fechada com o código esperado."""
+    schemas = _load_all_schemas()
+    ok, code, errors = route_and_validate(payload, schemas)
+    assert not ok, f"{case_id}: mutação adversarial aceita indevidamente"
+    assert code == expected_code, f"{case_id}: esperado {expected_code}, obtido {code} ({errors})"

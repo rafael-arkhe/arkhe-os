@@ -496,7 +496,7 @@ Toda avaliação, auditoria ou veredito de integridade de boot do `ARKHE-LINUX` 
 | # | Bloqueio | Descrição Objetiva da Condição Bloqueante | Trava Associada | Status |
 | --- | --- | --- | --- | --- |
 | 1 | `AL-BOOT-B01` | Aprovação formal deste contrato normativo (`AL-BOOT-I01..AL-BOOT-I12`) e da separação `Boot verification ≠ Measured boot ≠ Remote attestation`. | `CONTRACT=SPECIFIED_DRAFT` | `BLOCKED` |
-| 2 | `AL-BOOT-B02` | Especificação e revisão do próximo documento recomendado (`ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1`) definindo o manifesto de integridade de referência. | `IMPLEMENTATION=NOT_AUTHORIZED` | `BLOCKED` |
+| 2 | `AL-BOOT-B02` | Revisão formal, publicação de JSON Schema Draft 2020-12 e aprovação do RIM já publicado em rascunho normativo (`docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md`, `ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1`, bloqueios `AL-RIM-B01..AL-RIM-B06`). | `RIM_SCHEMA=SPECIFIED_DRAFT` / `IMPLEMENTATION=NOT_AUTHORIZED` | `BLOCKED` |
 | 3 | `AL-BOOT-B03` | Especificação, revisão de segurança e congelamento formal de `ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1` em banco `SHA-256`. | `PCR_PROFILE=NOT_SPECIFIED` / `TPM_PROFILE=NOT_FROZEN` | `BLOCKED` |
 | 4 | `AL-BOOT-B04` | Definição de cerimônia de chaves, política HSM/offline e revogação para a hierarquia de 5 chaves (`ARKHE-ROOT-RELEASE-KEY` .. `ARKHE-ATTESTATION-AK`). | `KEY_HIERARCHY=SPECIFIED_DRAFT` | `BLOCKED` |
 | 5 | `AL-BOOT-B05` | Compilação reproduzível, auditoria de assinatura e homologação da combinação `shim + segundo estágio` preservando chaves OEM e certificados Microsoft. | `BOOT_CHAIN=NOT_IMPLEMENTED` / `HOMOLOGATION=NOT_ESTABLISHED` | `BLOCKED` |

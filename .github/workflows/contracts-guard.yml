@@ -138,7 +138,9 @@ jobs:
           PY
 
       - name: Run ASI control conformance verifier self-check and self-test (fail-closed)
-        run: python3 -O scripts/verify_asi_control_conformance.py --check-schema --json && python3 -O scripts/verify_asi_control_conformance.py --self-test --json
+        run: |
+          python3 -O scripts/verify_asi_control_conformance.py --check-schema --json
+          python3 -O scripts/verify_asi_control_conformance.py --self-test --json
 
       - name: Run AOS homologation package verifier self-test (fail-closed)
         run: python3 -O scripts/verify_aos_homologation_package.py --self-test --json

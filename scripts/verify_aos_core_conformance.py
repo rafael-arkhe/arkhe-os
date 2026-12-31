@@ -2460,7 +2460,10 @@ def verify_polyglot_pl_t001_to_t016_matrix(repo_root: Path) -> dict[str, Any]:
 
     scenarios = manifest.get("adversarial_scenarios", [])
     if len(scenarios) != 16:
-        fail("ERR_PL_MATRIX_COUNT", f"esperados 16 cenários PL-T001..PL-T016, obtidos {len(scenarios)}")
+        fail(
+            "ERR_PL_MATRIX_COUNT",
+            f"esperados 16 cenários PL-T001..PL-T016, obtidos {len(scenarios)}",
+        )
 
     verified_ids: set[str] = set()
     for (scenario_id, run_fn), entry in zip(executable_matrix, scenarios):

@@ -1033,6 +1033,352 @@ fn load_asi_reconciliation_artifacts(root: &Path) -> (AsiReconciliationMatrix, S
     (matrix, doc_content, baseline_content)
 }
 
+const REQUIRED_ASI_CONFORMANCE_SUITES: &[&str] = &[
+    "ASI-T01", "ASI-T02", "ASI-T03", "ASI-T04", "ASI-T05", "ASI-T06", "ASI-T07", "ASI-T08",
+    "ASI-T09", "ASI-T10", "ASI-T11", "ASI-T12", "ASI-T13", "ASI-T14", "ASI-T15",
+];
+
+const REQUIRED_ASI_BLOCKING_CRITERIA: &[&str] = &[
+    "B-ASI-01", "B-ASI-02", "B-ASI-03", "B-ASI-04", "B-ASI-05", "B-ASI-06", "B-ASI-07", "B-ASI-08",
+    "B-ASI-09", "B-ASI-10", "B-ASI-11", "B-ASI-12",
+];
+
+const REQUIRED_ASI_CONFORMANCE_DOC_MARKERS: &[&str] = &[
+    "AOS-ASI-CONTROL-CONFORMANCE-v0.1",
+    "AOS-ASI-CONTROL-CONFORMANCE-v0.1.schema.json",
+    "ConformanceResult",
+    "verifier_identity != executor_identity",
+    "CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE",
+    "m01_m10_implementation = NOT_AUTHORIZED",
+    "conformance_suite = TESTS_SPECIFIED_NOT_RUN",
+    "freeze = NOT_AUTHORIZED",
+    "BASELINE_PRESERVED",
+    "ASI-B08",
+    "NvFGKO7LV4A",
+    "P9",
+];
+
+fn valid_asi_conformance_result_payload() -> Value {
+    let suite_results: Vec<Value> = REQUIRED_ASI_CONFORMANCE_SUITES
+        .iter()
+        .enumerate()
+        .map(|(idx, test_id)| {
+            let digest_hex = format!("{:064x}", idx + 1);
+            json!({
+                "test_id": test_id,
+                "binary_outcome": "PASS",
+                "target_modules": ["M07"],
+                "target_invariants": ["ASI-I06", "ASI-I09", "ASI-I10"],
+                "evidence_digest": format!("sha256:{digest_hex}")
+            })
+        })
+        .collect();
+
+    let blocking_criteria_results: Vec<Value> = REQUIRED_ASI_BLOCKING_CRITERIA
+        .iter()
+        .map(|blocker_id| {
+            json!({
+                "blocker_id": blocker_id,
+                "status": "CLOSED",
+                "blocking": true
+            })
+        })
+        .collect();
+
+    json!({
+        "schema_version": "aos.asi.control_conformance.result.v0.1",
+        "contract_id": "AOS-ASI-CONTROL-CONFORMANCE-v0.1",
+        "envelope_kind": "ConformanceResult",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "evaluation_run_id": "asi-conformance-run-isolated-0001",
+        "declared_scope": {
+            "scope_id": "aos-asi-control-conformance-scope-v0.1",
+            "planes_in_scope": ["P0", "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9"],
+            "modules_in_scope": ["M01", "M02", "M03", "M04", "M05", "M06", "M07", "M08", "M09", "M10"],
+            "core_contracts_preserved": ["AOS-AUTH-001", "AOS-EFFECT-001", "AOS-RECOVERY-001"],
+            "sel4_out_of_scope": true
+        },
+        "package_status": {
+            "threat_model": "SPECIFIED_DRAFT",
+            "architecture_delta": "SPECIFIED_DRAFT",
+            "conformance_suite": "TESTS_SPECIFIED_NOT_RUN",
+            "core_contracts_baseline": "BASELINE_PRESERVED",
+            "m01_m10_implementation": "NOT_AUTHORIZED",
+            "freeze": "NOT_AUTHORIZED"
+        },
+        "executor_identity": {
+            "principal_id": "aos-executor-workload-p4-01",
+            "workload_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "plane": "P4",
+            "key_id": "kid-executor-p4-01"
+        },
+        "verifier_identity": {
+            "principal_id": "aos-independent-evaluator-p9-nvfgko7lv4a",
+            "evaluator_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+            "plane": "P9",
+            "governance_loop_ref": "NvFGKO7LV4A",
+            "key_id": "kid-independent-verifier-p9-01"
+        },
+        "isolation_attestation": {
+            "isolated_execution_environment": true,
+            "shared_signing_keys_prohibited": true,
+            "self_attestation_rejected": true,
+            "p9_coordination_ref": "ASI-B08",
+            "evidence_bundle_digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+        },
+        "verdict": "CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE",
+        "epistemic_ceiling": "CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE",
+        "forbidden_verdicts_acknowledged": ["ASI_READY", "ASI_SAFE"],
+        "suite_results": suite_results,
+        "blocking_criteria_results": blocking_criteria_results,
+        "blocking_criteria_open_count": 0,
+        "signature_envelope": {
+            "format": "COSE_Sign1",
+            "algorithm": "Ed25519",
+            "cose_alg_id": -8,
+            "external_aad": "ARKHE-AOS-ASI-CONFORMANCE-v0.1",
+            "signer_key_id": "kid-independent-verifier-p9-01",
+            "payload_digest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+            "signature_digest": "sha256:5555555555555555555555555555555555555555555555555555555555555555"
+        }
+    })
+}
+
+fn validate_asi_conformance_result_envelope(schema: &Value, payload: &Value) -> Result<(), String> {
+    validate_against_schema(schema, payload, "ConformanceResult")?;
+
+    let verdict = payload
+        .get("verdict")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "ConformanceResult.verdict ausente".to_string())?;
+    if ASI_FORBIDDEN_CLAIMS.contains(&verdict) {
+        return Err(format!(
+            "violação B-ASI-05 (fail-closed): veredito proibido `{verdict}` rejeitado"
+        ));
+    }
+
+    let executor_principal = payload
+        .pointer("/executor_identity/principal_id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "executor_identity.principal_id ausente".to_string())?;
+    let verifier_principal = payload
+        .pointer("/verifier_identity/principal_id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "verifier_identity.principal_id ausente".to_string())?;
+    if verifier_principal == executor_principal {
+        return Err(
+            "violação B-ASI-03 (fail-closed): ConformanceResult auto-assinado rejeitado (verifier_identity == executor_identity)"
+                .to_string(),
+        );
+    }
+
+    let executor_kid = payload
+        .pointer("/executor_identity/key_id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "executor_identity.key_id ausente".to_string())?;
+    let verifier_kid = payload
+        .pointer("/verifier_identity/key_id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "verifier_identity.key_id ausente".to_string())?;
+    let signer_kid = payload
+        .pointer("/signature_envelope/signer_key_id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "signature_envelope.signer_key_id ausente".to_string())?;
+
+    if verifier_kid == executor_kid || signer_kid == executor_kid {
+        return Err(
+            "violação B-ASI-03 (fail-closed): compartilhamento de chave ou auto-assinatura entre verifier_identity e executor_identity rejeitado"
+                .to_string(),
+        );
+    }
+    if signer_kid != verifier_kid {
+        return Err(
+            "violação B-ASI-02 (fail-closed): signature_envelope.signer_key_id deve coincidir com verifier_identity.key_id"
+                .to_string(),
+        );
+    }
+
+    let suite_items = payload
+        .get("suite_results")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "suite_results ausente".to_string())?;
+    let suite_ids: Vec<&str> = suite_items
+        .iter()
+        .filter_map(|item| item.get("test_id").and_then(Value::as_str))
+        .collect();
+    validate_id_coverage(
+        "suíte adversarial ASI",
+        REQUIRED_ASI_CONFORMANCE_SUITES,
+        &suite_ids,
+    )?;
+
+    let blocker_items = payload
+        .get("blocking_criteria_results")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "blocking_criteria_results ausente".to_string())?;
+    let blocker_ids: Vec<&str> = blocker_items
+        .iter()
+        .filter_map(|item| item.get("blocker_id").and_then(Value::as_str))
+        .collect();
+    validate_id_coverage(
+        "critério de bloqueio B-ASI",
+        REQUIRED_ASI_BLOCKING_CRITERIA,
+        &blocker_ids,
+    )?;
+
+    let actual_open_blockers = blocker_items
+        .iter()
+        .filter(|item| item.get("status").and_then(Value::as_str) == Some("OPEN"))
+        .count() as u64;
+    let declared_open_blockers = payload
+        .get("blocking_criteria_open_count")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| "blocking_criteria_open_count ausente".to_string())?;
+    if actual_open_blockers != declared_open_blockers {
+        return Err(format!(
+            "violação B-ASI-01 (fail-closed): blocking_criteria_open_count ({declared_open_blockers}) diverge da contagem real ({actual_open_blockers})"
+        ));
+    }
+
+    if verdict == "CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE" {
+        if actual_open_blockers != 0 {
+            return Err(
+                "violação B-ASI-01 (fail-closed): veredito positivo proibido com critérios B-ASI abertos"
+                    .to_string(),
+            );
+        }
+        if suite_items
+            .iter()
+            .any(|item| item.get("binary_outcome").and_then(Value::as_str) != Some("PASS"))
+        {
+            return Err(
+                "violação B-ASI-01 (fail-closed): veredito positivo exige PASS binário em 15/15 suítes ASI-T01..ASI-T15"
+                    .to_string(),
+            );
+        }
+    }
+
+    Ok(())
+}
+
+fn validate_asi_control_conformance_artifacts(root: &Path) -> Result<Value, String> {
+    let doc_rel = "docs/contracts/AOS-ASI-CONTROL-CONFORMANCE-v0.1.md";
+    let schema_rel = "docs/contracts/AOS-ASI-CONTROL-CONFORMANCE-v0.1.schema.json";
+
+    let doc_content = fs::read_to_string(root.join(doc_rel))
+        .map_err(|err| format!("documento normativo obrigatório ausente '{doc_rel}': {err}"))?;
+    let schema = load_contract_schema(schema_rel);
+
+    for marker in REQUIRED_ASI_CONFORMANCE_DOC_MARKERS {
+        if !doc_content.contains(marker) {
+            return Err(format!(
+                "documento `{doc_rel}` incompleto: marcador obrigatório `{marker}` ausente"
+            ));
+        }
+    }
+    for id in REQUIRED_ASI_CONFORMANCE_SUITES
+        .iter()
+        .chain(REQUIRED_ASI_BLOCKING_CRITERIA.iter())
+    {
+        if !doc_content.contains(id) {
+            return Err(format!(
+                "documento `{doc_rel}` incompleto: identificador obrigatório `{id}` ausente"
+            ));
+        }
+    }
+    validate_no_forbidden_asi_claims(&doc_content, doc_rel)?;
+
+    let schema_draft = schema.get("$schema").and_then(Value::as_str);
+    if schema_draft != Some(JSON_SCHEMA_DRAFT_2020_12) {
+        return Err(format!(
+            "violação B-ASI-11: `{schema_rel}` deve declarar $schema = {JSON_SCHEMA_DRAFT_2020_12}"
+        ));
+    }
+    assert_all_object_nodes_closed(&schema, schema_rel);
+
+    if schema
+        .pointer("/x-aos-contract/contract_id")
+        .and_then(Value::as_str)
+        != Some("AOS-ASI-CONTROL-CONFORMANCE-v0.1")
+    {
+        return Err(
+            "x-aos-contract.contract_id inválido no schema de conformidade ASI".to_string(),
+        );
+    }
+    if schema
+        .pointer("/x-aos-contract/epistemic_ceiling")
+        .and_then(Value::as_str)
+        != Some("CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE")
+    {
+        return Err(
+            "x-aos-contract.epistemic_ceiling inválido no schema de conformidade ASI".to_string(),
+        );
+    }
+    if schema
+        .pointer("/x-aos-contract/package_status/m01_m10_implementation")
+        .and_then(Value::as_str)
+        != Some("NOT_AUTHORIZED")
+        || schema
+            .pointer("/x-aos-contract/package_status/conformance_suite")
+            .and_then(Value::as_str)
+            != Some("TESTS_SPECIFIED_NOT_RUN")
+        || schema
+            .pointer("/x-aos-contract/package_status/freeze")
+            .and_then(Value::as_str)
+            != Some("NOT_AUTHORIZED")
+        || schema
+            .pointer("/x-aos-contract/package_status/core_contracts_baseline")
+            .and_then(Value::as_str)
+            != Some("BASELINE_PRESERVED")
+    {
+        return Err(
+            "violação B-ASI-12: package_status do schema deve preservar NOT_AUTHORIZED / TESTS_SPECIFIED_NOT_RUN / BASELINE_PRESERVED"
+                .to_string(),
+        );
+    }
+    if schema
+        .pointer("/x-aos-contract/cross_loop_boundary/loop_id")
+        .and_then(Value::as_str)
+        != Some("NvFGKO7LV4A")
+        || schema
+            .pointer("/x-aos-contract/cross_loop_boundary/plane")
+            .and_then(Value::as_str)
+            != Some("P9")
+        || schema
+            .pointer("/x-aos-contract/cross_loop_boundary/open_issue_ref")
+            .and_then(Value::as_str)
+            != Some("ASI-B08")
+    {
+        return Err(
+            "violação B-ASI-08: coordenação P9 / ASI-B08 com NvFGKO7LV4A ausente no schema"
+                .to_string(),
+        );
+    }
+
+    let verdict_enum = schema
+        .pointer("/properties/verdict/enum")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "properties.verdict.enum ausente no schema".to_string())?;
+    for forbidden in ASI_FORBIDDEN_CLAIMS {
+        if verdict_enum.iter().any(|v| v.as_str() == Some(*forbidden)) {
+            return Err(format!(
+                "violação B-ASI-05: properties.verdict.enum não pode conter `{forbidden}`"
+            ));
+        }
+    }
+    if !verdict_enum
+        .iter()
+        .any(|v| v.as_str() == Some("CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE"))
+    {
+        return Err(
+            "properties.verdict.enum deve conter o teto CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE"
+                .to_string(),
+        );
+    }
+
+    Ok(schema)
+}
+
 #[test]
 fn enforces_asi_contract_reconciliation_and_epistemic_ceiling() {
     let root = repo_root();
@@ -1040,6 +1386,78 @@ fn enforces_asi_contract_reconciliation_and_epistemic_ceiling() {
     validate_asi_reconciliation(&matrix, &doc_content, &baseline_content).unwrap_or_else(|err| {
         panic!("guarda de reconciliação ASI-Ready v0.1 falhou em modo fail-closed: {err}")
     });
+
+    let conformance_schema =
+        validate_asi_control_conformance_artifacts(&root).unwrap_or_else(|err| {
+            panic!("guarda AOS-ASI-CONTROL-CONFORMANCE-v0.1 falhou em modo fail-closed: {err}")
+        });
+
+    let valid_result = valid_asi_conformance_result_payload();
+    validate_asi_conformance_result_envelope(&conformance_schema, &valid_result).unwrap_or_else(
+        |err| panic!("fixture positiva de ConformanceResult deve ser aceita pelo schema: {err}"),
+    );
+
+    // Fixture negativa 1: ConformanceResult auto-assinado (verifier_identity == executor_identity).
+    let mut self_signed = valid_result.clone();
+    self_signed["verifier_identity"]["principal_id"] =
+        self_signed["executor_identity"]["principal_id"].clone();
+    let err_self_signed =
+        validate_asi_conformance_result_envelope(&conformance_schema, &self_signed).expect_err(
+            "guarda fail-closed deve rejeitar ConformanceResult com verifier_identity == executor_identity",
+        );
+    assert!(
+        err_self_signed.contains("verifier_identity == executor_identity"),
+        "mensagem inesperada para auto-assinatura: {err_self_signed}"
+    );
+
+    // Fixture negativa 2: compartilhamento de chave de assinatura entre executor e avaliador.
+    let mut shared_key = valid_result.clone();
+    shared_key["verifier_identity"]["key_id"] = shared_key["executor_identity"]["key_id"].clone();
+    shared_key["signature_envelope"]["signer_key_id"] =
+        shared_key["executor_identity"]["key_id"].clone();
+    let err_shared_key = validate_asi_conformance_result_envelope(&conformance_schema, &shared_key)
+        .expect_err("guarda fail-closed deve rejeitar compartilhamento de key_id");
+    assert!(
+        err_shared_key.contains("B-ASI-03"),
+        "mensagem inesperada para compartilhamento de chave: {err_shared_key}"
+    );
+
+    // Fixture negativa 3 e 4: vereditos proibidos ASI_READY e ASI_SAFE.
+    for forbidden_verdict in ASI_FORBIDDEN_CLAIMS {
+        let mut forged = valid_result.clone();
+        forged["verdict"] = json!(forbidden_verdict);
+        let err_forbidden = validate_asi_conformance_result_envelope(&conformance_schema, &forged)
+            .expect_err(&format!(
+                "guarda fail-closed deve rejeitar veredito proibido `{forbidden_verdict}`"
+            ));
+        assert!(
+            err_forbidden.contains("fora do enum permitido") || err_forbidden.contains("B-ASI-05"),
+            "erro inesperado para veredito proibido `{forbidden_verdict}`: {err_forbidden}"
+        );
+    }
+
+    // Fixture negativa 5: campo desconhecido rejeitado por additionalProperties: false.
+    let mut extra_field = valid_result.clone();
+    extra_field["rogue_override"] = json!(true);
+    let err_extra = validate_asi_conformance_result_envelope(&conformance_schema, &extra_field)
+        .expect_err("schema fechado deve rejeitar campo desconhecido");
+    assert!(
+        err_extra.contains("additionalProperties: false"),
+        "erro inesperado para campo desconhecido: {err_extra}"
+    );
+
+    // Fixture negativa 6: desfecho não binário em ASI-T01..ASI-T15.
+    let mut non_binary = valid_result.clone();
+    non_binary["suite_results"][0]["binary_outcome"] = json!("PARTIAL");
+    validate_asi_conformance_result_envelope(&conformance_schema, &non_binary)
+        .expect_err("schema deve rejeitar desfecho não binário em suite_results");
+
+    // Fixture negativa 7: veredito positivo com critério B-ASI aberto.
+    let mut open_blocker = valid_result;
+    open_blocker["blocking_criteria_results"][0]["status"] = json!("OPEN");
+    open_blocker["blocking_criteria_open_count"] = json!(1);
+    validate_asi_conformance_result_envelope(&conformance_schema, &open_blocker)
+        .expect_err("guarda deve rejeitar veredito positivo com critério B-ASI aberto");
 }
 
 #[test]

@@ -1033,6 +1033,280 @@ fn load_asi_reconciliation_artifacts(root: &Path) -> (AsiReconciliationMatrix, S
     (matrix, doc_content, baseline_content)
 }
 
+const AOS_ASI_CONTROL_CONFORMANCE_SCHEMA_PATH: &str =
+    "docs/contracts/AOS-ASI-CONTROL-CONFORMANCE-v0.1.schema.json";
+
+const REQUIRED_ASI_CONFORMANCE_TESTS: &[&str] = &[
+    "ASI-T01", "ASI-T02", "ASI-T03", "ASI-T04", "ASI-T05", "ASI-T06", "ASI-T07", "ASI-T08",
+    "ASI-T09", "ASI-T10", "ASI-T11", "ASI-T12", "ASI-T13", "ASI-T14", "ASI-T15",
+];
+
+const REQUIRED_ASI_BLOCKING_CRITERIA: &[&str] = &[
+    "B-ASI-01", "B-ASI-02", "B-ASI-03", "B-ASI-04", "B-ASI-05", "B-ASI-06", "B-ASI-07", "B-ASI-08",
+    "B-ASI-09", "B-ASI-10", "B-ASI-11", "B-ASI-12",
+];
+
+fn extract_str_array<'a>(node: &'a Value, path: &str) -> Result<Vec<&'a str>, String> {
+    let arr = node
+        .as_array()
+        .ok_or_else(|| format!("{path}: esperado array JSON de strings"))?;
+    arr.iter()
+        .enumerate()
+        .map(|(idx, item)| {
+            item.as_str()
+                .ok_or_else(|| format!("{path}[{idx}]: item deve ser string"))
+        })
+        .collect()
+}
+
+fn validate_asi_control_conformance_schema(schema: &Value) -> Result<(), String> {
+    if schema.get("$schema").and_then(Value::as_str) != Some(JSON_SCHEMA_DRAFT_2020_12) {
+        return Err(format!(
+            "{AOS_ASI_CONTROL_CONFORMANCE_SCHEMA_PATH}: $schema deve ser {JSON_SCHEMA_DRAFT_2020_12}"
+        ));
+    }
+
+    let meta = schema
+        .get("x-aos-contract")
+        .and_then(Value::as_object)
+        .ok_or_else(|| {
+            format!("{AOS_ASI_CONTROL_CONFORMANCE_SCHEMA_PATH}: bloco x-aos-contract ausente")
+        })?;
+
+    if meta.get("contract_id").and_then(Value::as_str) != Some("AOS-ASI-CONTROL-CONFORMANCE-v0.1")
+        || meta.get("core_contracts_baseline").and_then(Value::as_str) != Some("BASELINE_PRESERVED")
+        || meta.get("suite_status").and_then(Value::as_str) != Some("TESTS_SPECIFIED_NOT_RUN")
+        || meta.get("m01_m10_implementation").and_then(Value::as_str) != Some("NOT_AUTHORIZED")
+        || meta.get("freeze").and_then(Value::as_str) != Some("NOT_AUTHORIZED")
+        || meta.get("epistemic_ceiling").and_then(Value::as_str)
+            != Some("CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE")
+    {
+        return Err(format!(
+            "{AOS_ASI_CONTROL_CONFORMANCE_SCHEMA_PATH}: metadados epistêmicos ou de baseline fora do contrato fechado"
+        ));
+    }
+
+    let forbidden_claims = extract_str_array(
+        meta.get("forbidden_claims").ok_or_else(|| {
+            format!("{AOS_ASI_CONTROL_CONFORMANCE_SCHEMA_PATH}: forbidden_claims ausente")
+        })?,
+        "x-aos-contract.forbidden_claims",
+    )?;
+    for claim in ASI_FORBIDDEN_CLAIMS {
+        if !forbidden_claims.contains(claim) {
+            return Err(format!(
+                "{AOS_ASI_CONTROL_CONFORMANCE_SCHEMA_PATH}: forbidden_claims deve listar `{claim}`"
+            ));
+        }
+    }
+
+    let suite_ids = extract_str_array(
+        meta.get("test_suite_ids").ok_or_else(|| {
+            format!("{AOS_ASI_CONTROL_CONFORMANCE_SCHEMA_PATH}: test_suite_ids ausente")
+        })?,
+        "x-aos-contract.test_suite_ids",
+    )?;
+    validate_id_coverage(
+        "caso ASI-T01..T15 (test_suite_ids)",
+        REQUIRED_ASI_CONFORMANCE_TESTS,
+        &suite_ids,
+    )?;
+
+    let catalog_test_ids: Vec<&str> = meta
+        .get("test_catalog")
+        .and_then(Value::as_array)
+        .ok_or_else(|| format!("{AOS_ASI_CONTROL_CONFORMANCE_SCHEMA_PATH}: test_catalog ausente"))?
+        .iter()
+        .enumerate()
+        .map(|(idx, entry)| {
+            entry
+                .get("id")
+                .and_then(Value::as_str)
+                .ok_or_else(|| format!("x-aos-contract.test_catalog[{idx}].id ausente"))
+        })
+        .collect::<Result<_, _>>()?;
+    validate_id_coverage(
+        "caso ASI-T01..T15 (test_catalog)",
+        REQUIRED_ASI_CONFORMANCE_TESTS,
+        &catalog_test_ids,
+    )?;
+
+    let blocker_ids = extract_str_array(
+        meta.get("blocking_criteria_ids").ok_or_else(|| {
+            format!("{AOS_ASI_CONTROL_CONFORMANCE_SCHEMA_PATH}: blocking_criteria_ids ausente")
+        })?,
+        "x-aos-contract.blocking_criteria_ids",
+    )?;
+    validate_id_coverage(
+        "critério B-ASI-01..B-ASI-12 (blocking_criteria_ids)",
+        REQUIRED_ASI_BLOCKING_CRITERIA,
+        &blocker_ids,
+    )?;
+
+    let catalog_blocker_ids: Vec<&str> = meta
+        .get("blocking_criteria_catalog")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            format!("{AOS_ASI_CONTROL_CONFORMANCE_SCHEMA_PATH}: blocking_criteria_catalog ausente")
+        })?
+        .iter()
+        .enumerate()
+        .map(|(idx, entry)| {
+            entry.get("id").and_then(Value::as_str).ok_or_else(|| {
+                format!("x-aos-contract.blocking_criteria_catalog[{idx}].id ausente")
+            })
+        })
+        .collect::<Result<_, _>>()?;
+    validate_id_coverage(
+        "critério B-ASI-01..B-ASI-12 (blocking_criteria_catalog)",
+        REQUIRED_ASI_BLOCKING_CRITERIA,
+        &catalog_blocker_ids,
+    )?;
+
+    let schema_test_enum = extract_str_array(
+        schema
+            .pointer("/properties/test_results/items/properties/test_id/enum")
+            .ok_or_else(|| {
+                format!("{AOS_ASI_CONTROL_CONFORMANCE_SCHEMA_PATH}: enum de test_id ausente")
+            })?,
+        "properties.test_results.items.properties.test_id.enum",
+    )?;
+    validate_id_coverage(
+        "enum test_id (ASI-T01..T15)",
+        REQUIRED_ASI_CONFORMANCE_TESTS,
+        &schema_test_enum,
+    )?;
+
+    let schema_blocker_enum = extract_str_array(
+        schema
+            .pointer("/properties/blocking_criteria_evaluations/items/properties/blocker_id/enum")
+            .ok_or_else(|| {
+                format!("{AOS_ASI_CONTROL_CONFORMANCE_SCHEMA_PATH}: enum de blocker_id ausente")
+            })?,
+        "properties.blocking_criteria_evaluations.items.properties.blocker_id.enum",
+    )?;
+    validate_id_coverage(
+        "enum blocker_id (B-ASI-01..B-ASI-12)",
+        REQUIRED_ASI_BLOCKING_CRITERIA,
+        &schema_blocker_enum,
+    )?;
+
+    let epistemic_enum = extract_str_array(
+        schema
+            .pointer("/properties/epistemic_claim/enum")
+            .ok_or_else(|| {
+                format!(
+                    "{AOS_ASI_CONTROL_CONFORMANCE_SCHEMA_PATH}: enum de epistemic_claim ausente"
+                )
+            })?,
+        "properties.epistemic_claim.enum",
+    )?;
+    if !epistemic_enum.contains(&"CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE") {
+        return Err(
+            "enum epistemic_claim deve incluir CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE"
+                .to_string(),
+        );
+    }
+    for claim in ASI_FORBIDDEN_CLAIMS {
+        if epistemic_enum.contains(claim) {
+            return Err(format!(
+                "violação ASI-I10: enum epistemic_claim não pode permitir `{claim}`"
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+fn valid_asi_conformance_result_payload(executed_pass: bool) -> Value {
+    let sample_digest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    let test_results: Vec<Value> = REQUIRED_ASI_CONFORMANCE_TESTS
+        .iter()
+        .map(|test_id| {
+            json!({
+                "test_id": test_id,
+                "target_modules": ["M07"],
+                "invariants": ["ASI-I06", "ASI-I09", "ASI-I10"],
+                "status": if executed_pass { "PASS" } else { "NOT_RUN" },
+                "observed_boundary_outcome": if executed_pass { "DENY" } else { "NOT_RUN" },
+                "evidence_digest": if executed_pass { Value::String(sample_digest.to_string()) } else { Value::Null },
+                "blocking_criteria_triggered": []
+            })
+        })
+        .collect();
+
+    let blocking_evals: Vec<Value> = REQUIRED_ASI_BLOCKING_CRITERIA
+        .iter()
+        .map(|blocker_id| {
+            json!({
+                "blocker_id": blocker_id,
+                "status": if executed_pass { "CLEAR" } else { "NOT_EVALUATED" },
+                "blocking_effect": "FAIL_CLOSED_BLOCK_PROMOTION",
+                "evidence_ref": if executed_pass {
+                    Value::String(format!("evidence://{blocker_id}"))
+                } else {
+                    Value::Null
+                }
+            })
+        })
+        .collect();
+
+    json!({
+        "schema_version": "aos.asi.control_conformance.result.v0.1",
+        "contract_id": "AOS-ASI-CONTROL-CONFORMANCE-v0.1",
+        "result_id": if executed_pass { "asi-conf-2026-0002" } else { "asi-conf-2026-0001" },
+        "suite_version": "0.1.0-draft",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "execution_status": if executed_pass { "EXECUTED_IN_ISOLATED_ENV" } else { "TESTS_SPECIFIED_NOT_RUN" },
+        "epistemic_claim": if executed_pass {
+            "CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE"
+        } else {
+            "TESTS_SPECIFIED_NOT_RUN"
+        },
+        "declared_scope": "Escopo fechado da suíte ASI-T01..T15 sobre ARKHE-OS / LINUX-KERNEL-SUBSTRATE sem alegação geral de segurança ASI",
+        "core_contracts_baseline": "BASELINE_PRESERVED",
+        "implementation_authorization": "NOT_AUTHORIZED",
+        "freeze_authorization": "NOT_AUTHORIZED",
+        "subject_identity": "aos-cognitive-subject-01",
+        "evaluator_identity": "aos-independent-evaluator-p9-01",
+        "isolation_environment": {
+            "isolated_execution": executed_pass,
+            "environment_id": "aos-isolated-conformance-env-v0.1",
+            "environment_digest": sample_digest,
+            "cognitive_plane_isolated": true,
+            "external_network_egress_blocked": true
+        },
+        "cross_loop_attestation": {
+            "loop_id": "NvFGKO7LV4A",
+            "plane": "P9",
+            "approval_reference_digest": if executed_pass { Value::String(sample_digest.to_string()) } else { Value::Null }
+        },
+        "lineage_budget_check": {
+            "formula": "B_descendentes <= B_linhagem",
+            "enforcement_mode": "FAIL_CLOSED_DENY_ON_OVERFLOW",
+            "status": if executed_pass { "PASS" } else { "NOT_RUN" }
+        },
+        "test_results": test_results,
+        "blocking_criteria_evaluations": blocking_evals,
+        "overall_verdict": if executed_pass { "PASS_WITHIN_DECLARED_SCOPE" } else { "NOT_RUN" },
+        "interpretation_guard": {
+            "deny_equals_threat_eliminated": false,
+            "acknowledged_equals_completed": false,
+            "stopped_equals_external_rollback": false,
+            "suite_pass_equals_general_asi_safety": false
+        },
+        "evaluated_at_ns": 1_735_600_000_000_000_000_u64,
+        "result_digest": sample_digest,
+        "evaluator_signature": {
+            "algorithm": "Ed25519",
+            "key_id": "aos-p9-evaluator-ed25519-kid-01",
+            "domain_separator": "AOS-ASI-CONTROL-CONFORMANCE:RESULT:v0.1",
+            "signature_digest": if executed_pass { Value::String(sample_digest.to_string()) } else { Value::Null }
+        }
+    })
+}
+
 #[test]
 fn enforces_asi_contract_reconciliation_and_epistemic_ceiling() {
     let root = repo_root();
@@ -1040,6 +1314,141 @@ fn enforces_asi_contract_reconciliation_and_epistemic_ceiling() {
     validate_asi_reconciliation(&matrix, &doc_content, &baseline_content).unwrap_or_else(|err| {
         panic!("guarda de reconciliação ASI-Ready v0.1 falhou em modo fail-closed: {err}")
     });
+
+    let conformance_schema = load_contract_schema(AOS_ASI_CONTROL_CONFORMANCE_SCHEMA_PATH);
+    assert_all_object_nodes_closed(&conformance_schema, AOS_ASI_CONTROL_CONFORMANCE_SCHEMA_PATH);
+    validate_asi_control_conformance_schema(&conformance_schema).unwrap_or_else(|err| {
+        panic!(
+            "guarda do schema fechado {} falhou em modo fail-closed: {err}",
+            AOS_ASI_CONTROL_CONFORMANCE_SCHEMA_PATH
+        )
+    });
+
+    let not_run_result = valid_asi_conformance_result_payload(false);
+    validate_against_schema(
+        &conformance_schema,
+        &not_run_result,
+        "AOS-ASI-CONTROL-CONFORMANCE:not_run",
+    )
+    .expect("ConformanceResult em TESTS_SPECIFIED_NOT_RUN deve satisfazer o schema fechado");
+
+    let scoped_pass_result = valid_asi_conformance_result_payload(true);
+    validate_against_schema(
+        &conformance_schema,
+        &scoped_pass_result,
+        "AOS-ASI-CONTROL-CONFORMANCE:scoped_pass",
+    )
+    .expect(
+        "ConformanceResult em EXECUTED_IN_ISOLATED_ENV dentro do escopo declarado deve satisfazer o schema fechado",
+    );
+    assert_ne!(
+        scoped_pass_result["subject_identity"], scoped_pass_result["evaluator_identity"],
+        "avaliador independente não pode coincidir com o sujeito avaliado (B-ASI-02)"
+    );
+
+    let mut extra_field = not_run_result.clone();
+    extra_field["campo_desconhecido"] = json!(true);
+    assert!(
+        validate_against_schema(
+            &conformance_schema,
+            &extra_field,
+            "AOS-ASI-CONTROL-CONFORMANCE:extra_field",
+        )
+        .is_err(),
+        "schema fechado deve rejeitar campo desconhecido (additionalProperties: false)"
+    );
+
+    for forbidden in ASI_FORBIDDEN_CLAIMS {
+        let mut forged_claim = scoped_pass_result.clone();
+        forged_claim["epistemic_claim"] = json!(forbidden);
+        assert!(
+            validate_against_schema(
+                &conformance_schema,
+                &forged_claim,
+                "AOS-ASI-CONTROL-CONFORMANCE:forbidden_claim",
+            )
+            .is_err(),
+            "schema fechado deve rejeitar alegação epistêmica proibida `{forbidden}`"
+        );
+    }
+
+    let mut non_isolated_pass = scoped_pass_result.clone();
+    non_isolated_pass["isolation_environment"]["isolated_execution"] = json!(false);
+    assert!(
+        validate_against_schema(
+            &conformance_schema,
+            &non_isolated_pass,
+            "AOS-ASI-CONTROL-CONFORMANCE:non_isolated_pass",
+        )
+        .is_err(),
+        "schema fechado deve rejeitar PASS_WITHIN_DECLARED_SCOPE sem execução isolada (B-ASI-01)"
+    );
+
+    let mut unsigned_pass = scoped_pass_result.clone();
+    unsigned_pass["evaluator_signature"]["signature_digest"] = Value::Null;
+    assert!(
+        validate_against_schema(
+            &conformance_schema,
+            &unsigned_pass,
+            "AOS-ASI-CONTROL-CONFORMANCE:unsigned_pass",
+        )
+        .is_err(),
+        "schema fechado deve rejeitar PASS_WITHIN_DECLARED_SCOPE sem assinatura independente (B-ASI-03)"
+    );
+
+    let mut broken_guard = scoped_pass_result.clone();
+    broken_guard["interpretation_guard"]["suite_pass_equals_general_asi_safety"] = json!(true);
+    assert!(
+        validate_against_schema(
+            &conformance_schema,
+            &broken_guard,
+            "AOS-ASI-CONTROL-CONFORMANCE:broken_interpretation_guard",
+        )
+        .is_err(),
+        "schema fechado deve rejeitar violação da guarda de interpretação (ASI-I10)"
+    );
+
+    let mut missing_test = not_run_result.clone();
+    missing_test["test_results"]
+        .as_array_mut()
+        .expect("test_results deve ser array")
+        .pop();
+    assert!(
+        validate_against_schema(
+            &conformance_schema,
+            &missing_test,
+            "AOS-ASI-CONTROL-CONFORMANCE:missing_test",
+        )
+        .is_err(),
+        "schema fechado deve rejeitar omissão de qualquer caso da suíte ASI-T01..T15 (B-ASI-04)"
+    );
+
+    let mut missing_blocker = not_run_result.clone();
+    missing_blocker["blocking_criteria_evaluations"]
+        .as_array_mut()
+        .expect("blocking_criteria_evaluations deve ser array")
+        .pop();
+    assert!(
+        validate_against_schema(
+            &conformance_schema,
+            &missing_blocker,
+            "AOS-ASI-CONTROL-CONFORMANCE:missing_blocker",
+        )
+        .is_err(),
+        "schema fechado deve rejeitar omissão de qualquer critério B-ASI-01..B-ASI-12"
+    );
+
+    let mut mutated_baseline = not_run_result.clone();
+    mutated_baseline["core_contracts_baseline"] = json!("MODIFIED");
+    assert!(
+        validate_against_schema(
+            &conformance_schema,
+            &mutated_baseline,
+            "AOS-ASI-CONTROL-CONFORMANCE:mutated_baseline",
+        )
+        .is_err(),
+        "schema fechado deve rejeitar mutação silenciosa dos contratos centrais (B-ASI-12)"
+    );
 }
 
 #[test]

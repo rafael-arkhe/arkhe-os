@@ -15,6 +15,7 @@ Valida em modo fail-closed o contrato `AOS-ASI-CONTROL-CONFORMANCE-v0.1`:
 
 from __future__ import annotations
 
+import ast
 import copy
 import json
 import subprocess
@@ -26,6 +27,15 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS_DIR = REPO_ROOT / "scripts"
+CONTRACTS_GUARD_WORKFLOW = REPO_ROOT / ".github/workflows/contracts-guard.yml"
+VERIFIER_SCRIPT_PATH = SCRIPTS_DIR / "verify_asi_control_conformance.py"
+PINNED_CRYPTOGRAPHY = "cryptography==46.0.7"
+REQUIRED_ASI_CHECK_SCHEMA_CMD = (
+    "python3 -O scripts/verify_asi_control_conformance.py --check-schema --json"
+)
+REQUIRED_ASI_SELF_TEST_CMD = (
+    "python3 -O scripts/verify_asi_control_conformance.py --self-test --json"
+)
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
@@ -487,3 +497,163 @@ def test_cli_self_test_is_deterministic_and_fail_closed(tmp_path: Path) -> None:
     assert conflict_parsed["passed"] is False
     assert conflict_parsed["status"] == "REJECTED_FAIL_CLOSED"
     assert any(v["code"] == "B-ASI-11" for v in conflict_parsed["violations"])
+
+
+def _extract_job_run_lines(workflow_text: str, job_name: str) -> tuple[str, ...]:
+    """Extrai linhas ativas (não comentadas) de blocos `run:` de um job sem depender de `PyYAML`."""
+    lines = workflow_text.splitlines()
+    in_jobs = False
+    in_target_job = False
+    job_indent = -1
+    in_run_block = False
+    run_key_indent = -1
+    collected: list[str] = []
+
+    for raw_line in lines:
+        stripped = raw_line.strip()
+        if not stripped:
+            continue
+        indent = len(raw_line) - len(raw_line.lstrip(" "))
+
+        if not in_jobs:
+            if not stripped.startswith("#") and indent == 0 and stripped == "jobs:":
+                in_jobs = True
+            continue
+
+        if not stripped.startswith("#") and indent == 0:
+            break
+
+        if not in_target_job:
+            if not stripped.startswith("#") and stripped == f"{job_name}:":
+                in_target_job = True
+                job_indent = indent
+            continue
+
+        if in_run_block:
+            if indent <= run_key_indent:
+                in_run_block = False
+            else:
+                if not stripped.startswith("#"):
+                    collected.append(stripped)
+                continue
+
+        if stripped.startswith("#"):
+            continue
+
+        if indent <= job_indent:
+            break
+
+        run_line = stripped[2:].lstrip() if stripped.startswith("- ") else stripped
+        if run_line.startswith("run:"):
+            cmd = run_line[len("run:") :].strip().strip("'\"")
+            if cmd in {"|", "|-", "|+", ">", ">-", ">+"}:
+                in_run_block = True
+                run_key_indent = indent + (2 if stripped.startswith("- ") else 0)
+            elif cmd:
+                collected.append(cmd)
+
+    return tuple(collected)
+
+
+def _find_assert_nodes(source_text: str, filename: str = "<memory>") -> list[int]:
+    """Retorna as linhas de quaisquer instruções `assert` no código-fonte Python."""
+    tree = ast.parse(source_text, filename=filename)
+    return sorted(node.lineno for node in ast.walk(tree) if isinstance(node, ast.Assert))
+
+
+def _has_pinned_cryptography_install(run_lines: tuple[str, ...]) -> bool:
+    return any("pip install" in line and PINNED_CRYPTOGRAPHY in line for line in run_lines)
+
+
+def _has_asi_self_test_invocation(run_lines: tuple[str, ...]) -> bool:
+    return any(
+        "python3 -O scripts/verify_asi_control_conformance.py" in line and "--self-test" in line
+        for line in run_lines
+    )
+
+
+def test_contracts_guard_pins_cryptography_and_enforces_asi_self_test() -> None:
+    """Teste consumidor fail-closed: exige `cryptography==46.0.7` e `--self-test` em CI."""
+    workflow_text = CONTRACTS_GUARD_WORKFLOW.read_text(encoding="utf-8")
+    cg_run_lines = _extract_job_run_lines(workflow_text, "contracts-guard")
+    ucf_run_lines = _extract_job_run_lines(workflow_text, "aos-json-c14n-ucf-guard")
+
+    assert cg_run_lines, (
+        "FAIL_CLOSED: nenhum comando `run:` ativo encontrado no job `contracts-guard`."
+    )
+    assert _has_pinned_cryptography_install(ucf_run_lines), (
+        f"FAIL_CLOSED: pin de referência `{PINNED_CRYPTOGRAPHY}` ausente em `aos-json-c14n-ucf-guard`."
+    )
+    assert _has_pinned_cryptography_install(cg_run_lines), (
+        f"FAIL_CLOSED: job `contracts-guard` deve instalar `{PINNED_CRYPTOGRAPHY}` pinada "
+        f"(comandos encontrados: {cg_run_lines!r})."
+    )
+    assert REQUIRED_ASI_CHECK_SCHEMA_CMD in cg_run_lines, (
+        f"FAIL_CLOSED: comando obrigatório `{REQUIRED_ASI_CHECK_SCHEMA_CMD}` ausente no job "
+        f"`contracts-guard` (encontrados: {cg_run_lines!r})."
+    )
+    assert REQUIRED_ASI_SELF_TEST_CMD in cg_run_lines, (
+        f"FAIL_CLOSED: comando obrigatório `{REQUIRED_ASI_SELF_TEST_CMD}` ausente no job "
+        f"`contracts-guard` (encontrados: {cg_run_lines!r})."
+    )
+    assert _has_asi_self_test_invocation(cg_run_lines)
+
+    # Testes negativos anti-vacuidade: reduzir para apenas `--check-schema` ou remover o pin deve falhar.
+    reduced_to_check_schema = workflow_text.replace(
+        REQUIRED_ASI_SELF_TEST_CMD,
+        f"# {REQUIRED_ASI_SELF_TEST_CMD}",
+    )
+    assert reduced_to_check_schema != workflow_text
+    reduced_lines = _extract_job_run_lines(reduced_to_check_schema, "contracts-guard")
+    assert not _has_asi_self_test_invocation(reduced_lines), (
+        "FAIL_CLOSED: mutação negativa inválida — comentar `--self-test` deveria falhar a guarda."
+    )
+
+    without_crypto_in_cg = workflow_text.replace(
+        f"jsonschema==4.23.0 {PINNED_CRYPTOGRAPHY}",
+        "jsonschema==4.23.0",
+        1,
+    )
+    assert without_crypto_in_cg != workflow_text
+    no_crypto_lines = _extract_job_run_lines(without_crypto_in_cg, "contracts-guard")
+    assert not _has_pinned_cryptography_install(no_crypto_lines), (
+        "FAIL_CLOSED: mutação negativa inválida — remover `cryptography==46.0.7` de "
+        "`contracts-guard` deveria falhar a guarda mesmo com o pin em `aos-json-c14n-ucf-guard`."
+    )
+
+
+def test_verifier_script_forbids_assert_and_runs_self_test_under_python_o() -> None:
+    """Garante ausência de `assert` no verificador e aprovação de `--self-test` sob `python3 -O`."""
+    source_text = VERIFIER_SCRIPT_PATH.read_text(encoding="utf-8")
+    assert_lines = _find_assert_nodes(source_text, filename=str(VERIFIER_SCRIPT_PATH))
+    assert not assert_lines, (
+        "FAIL_CLOSED: `scripts/verify_asi_control_conformance.py` não pode depender de `assert` "
+        f"em código de validação (linhas encontradas: {assert_lines})."
+    )
+
+    # Teste negativo anti-vacuidade do scanner AST.
+    synthetic_asserts = _find_assert_nodes("def _validate(x):\n    assert x\n", filename="<synth>")
+    assert synthetic_asserts == [2], (
+        f"FAIL_CLOSED: scanner AST não detectou `assert` sintético: {synthetic_asserts!r}"
+    )
+
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            str(VERIFIER_SCRIPT_PATH),
+            "--self-test",
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["mode"] == "self_test"
+    assert payload["passed"] is True
+    assert payload["status"] == "VERIFIED_SELF_TEST"
+    assert payload["package_status"]["conformance_suite"] == "TESTS_SPECIFIED_NOT_RUN"
+    assert payload["package_status"]["m01_m10_implementation"] == "NOT_AUTHORIZED"
+    assert payload["package_status"]["freeze"] == "NOT_AUTHORIZED"

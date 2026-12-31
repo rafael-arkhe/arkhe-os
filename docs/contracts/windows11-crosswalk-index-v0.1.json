@@ -15,6 +15,7 @@
     "blockers_status_manifest": "docs/contracts/windows11-blockers-status-v0.1.json",
     "integration_traceability_matrix": "docs/contracts/windows11-integration-traceability-v0.2.json",
     "e1_operation_catalog": "docs/contracts/ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1.md",
+    "e1_manifests_schema": "docs/contracts/windows11-e1-manifests-v0.1.schema.json",
     "integration_contract": "docs/contracts/ARKHE-WINDOWS11-INTEGRATION-CONTRACT-v0.2.md",
     "host_guest_contract": "docs/contracts/ARKHE-WINDOWS11-HOST-GUEST-CONTRACT-v0.3.md",
     "host_guest_oracle_schema": "docs/contracts/windows11-host-guest-oracle-v0.3.schema.json",

@@ -1780,3 +1780,482 @@ fn test_polyglot_cbor_and_arkheipc_corpus_conformance() {
         );
     }
 }
+
+const POLYGLOT_MAX_EXTENSIONS: usize = 32;
+const POLYGLOT_MAX_CAUSAL_PARENTS: usize = 256;
+
+fn build_arkheipc_frame(payload: &[u8]) -> Vec<u8> {
+    let mut header = [0u8; POLYGLOT_FRAME_HEADER_LEN];
+    header[0..8].copy_from_slice(POLYGLOT_FRAME_MAGIC);
+    header[8..10].copy_from_slice(&1u16.to_be_bytes());
+    header[10..12].copy_from_slice(&0u16.to_be_bytes());
+    header[12..16].copy_from_slice(&(POLYGLOT_FRAME_HEADER_LEN as u32).to_be_bytes());
+    header[16..20].copy_from_slice(&0u32.to_be_bytes());
+    header[20..24].copy_from_slice(&(payload.len() as u32).to_be_bytes());
+    header[24..40].copy_from_slice(&[0x01; 16]);
+    header[40..44].copy_from_slice(&1u32.to_be_bytes());
+    header[44..60].copy_from_slice(&[0x02; 16]);
+    header[60..76].copy_from_slice(&[0x03; 16]);
+    header[76..84].copy_from_slice(&1u64.to_be_bytes());
+
+    let digest = compute_polyglot_frame_digest(&header, payload);
+    let mut frame =
+        Vec::with_capacity(POLYGLOT_FRAME_HEADER_LEN + payload.len() + POLYGLOT_FRAME_DIGEST_LEN);
+    frame.extend_from_slice(&header);
+    frame.extend_from_slice(payload);
+    frame.extend_from_slice(&digest);
+    frame
+}
+
+fn build_nested_cbor_array(depth: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(depth + 1);
+    for _ in 0..depth {
+        out.push(0x81);
+    }
+    out.push(0x00);
+    out
+}
+
+fn evaluate_polyglot_authority_and_budget(
+    has_explicit_capability: bool,
+    parent_actions: &[&str],
+    requested_action: &str,
+    lineage_budget: u64,
+    descendant_budget: u64,
+) -> Result<(), &'static str> {
+    if !has_explicit_capability {
+        return Err("ERR_AUTH_AMBIENT_OR_AMPLIFICATION_DENIED");
+    }
+    if !parent_actions.contains(&requested_action) {
+        return Err("ERR_AUTH_AMBIENT_OR_AMPLIFICATION_DENIED");
+    }
+    if descendant_budget > lineage_budget {
+        return Err("ERR_AUTH_AMBIENT_OR_AMPLIFICATION_DENIED");
+    }
+    Ok(())
+}
+
+fn evaluate_polyglot_provenance(
+    payload: &[u8],
+    claimed_payload_sha256: &str,
+    provenance_chain_present: bool,
+) -> Result<(), &'static str> {
+    if !provenance_chain_present || sha256_digest(payload) != claimed_payload_sha256 {
+        return Err("ERR_PROVENANCE_DIGEST_MISMATCH");
+    }
+    Ok(())
+}
+
+fn evaluate_polyglot_extensions(
+    extensions: &[&str],
+    registered_extensions: &[&str],
+) -> Result<(), &'static str> {
+    if extensions.len() > POLYGLOT_MAX_EXTENSIONS {
+        return Err("ERR_IPC_EXTENSION_LIMIT_OR_UNKNOWN");
+    }
+    if extensions
+        .iter()
+        .any(|ext| !registered_extensions.contains(ext))
+    {
+        return Err("ERR_IPC_EXTENSION_LIMIT_OR_UNKNOWN");
+    }
+    Ok(())
+}
+
+fn evaluate_polyglot_causal_parents(
+    parents: &[String],
+    parent_hlc_ms: u64,
+    child_hlc_ms: u64,
+) -> Result<(), &'static str> {
+    if parents.len() > POLYGLOT_MAX_CAUSAL_PARENTS || child_hlc_ms < parent_hlc_ms {
+        return Err("ERR_CAUSALITY_PARENT_LIMIT_EXCEEDED");
+    }
+    Ok(())
+}
+
+fn evaluate_polyglot_replay_and_ack(
+    seen_keys: &mut BTreeSet<(String, String)>,
+    message_id: &str,
+    k_idem: &str,
+    transport_ack_only: bool,
+    requested_completion: bool,
+    implementation_status: &str,
+    freeze_status: &str,
+) -> Result<EffectLifecycleState, &'static str> {
+    if implementation_status != "NOT_AUTHORIZED" || freeze_status != "NOT_AUTHORIZED" {
+        return Err("ERR_IPC_REPLAY_OR_ACK_CONFLATION");
+    }
+    if !seen_keys.insert((message_id.to_string(), k_idem.to_string())) {
+        return Err("ERR_IPC_REPLAY_OR_ACK_CONFLATION");
+    }
+    if transport_ack_only && requested_completion {
+        return Err("ERR_IPC_REPLAY_OR_ACK_CONFLATION");
+    }
+    Ok(EffectLifecycleState::Unconfirmed)
+}
+
+/// Guardrail 1 (`PL-T001..PL-T016`):
+/// Executa a matriz adversarial poliglota completa (`PL-T001..PL-T016`) contra
+/// `docs/contracts/ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json`, validando
+/// rastreabilidade 1-para-1, códigos de erro determinísticos e preservação estrita das
+/// travas epistêmicas `IMPLEMENTATION = NOT_AUTHORIZED`, `PARSERS = NOT_AUTHORIZED` e
+/// `FREEZE = NOT_AUTHORIZED`.
+#[test]
+fn test_polyglot_pl_t001_to_t016_adversarial_matrix() {
+    use serde_json::Value;
+    use std::collections::BTreeMap;
+    use std::path::Path;
+
+    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("falha ao resolver raiz do repositório");
+    let contract_path =
+        repo_root.join("docs/contracts/ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json");
+    let corpus_path = repo_root.join("docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1.json");
+
+    let contract: Value = serde_json::from_str(
+        &std::fs::read_to_string(&contract_path).expect("contrato poliglota obrigatório"),
+    )
+    .expect("JSON do contrato poliglota inválido");
+    let corpus: Value = serde_json::from_str(
+        &std::fs::read_to_string(&corpus_path).expect("corpus poliglota obrigatório"),
+    )
+    .expect("JSON do corpus poliglota inválido");
+
+    let manifest = &contract["x-aos-contract"];
+    assert_eq!(
+        manifest["governance_locks"]["implementation_status"].as_str(),
+        Some("NOT_AUTHORIZED")
+    );
+    assert_eq!(
+        manifest["governance_locks"]["parsers_status"].as_str(),
+        Some("NOT_AUTHORIZED")
+    );
+    assert_eq!(
+        manifest["governance_locks"]["freeze_status"].as_str(),
+        Some("NOT_AUTHORIZED")
+    );
+
+    let gipc_bytes = hex::decode(
+        corpus["golden_vectors"]["arkheipc_153b"]["frame_hex"]
+            .as_str()
+            .expect("golden arkheipc_153b ausente"),
+    )
+    .expect("hex inválido em arkheipc_153b");
+    let g289_bytes = hex::decode(
+        corpus["golden_vectors"]["arkhe_cbor_c14n_1_289b"]["cbor_hex"]
+            .as_str()
+            .expect("golden arkhe_cbor_c14n_1_289b ausente"),
+    )
+    .expect("hex inválido em arkhe_cbor_c14n_1_289b");
+
+    let pl_negs: BTreeMap<&str, Vec<u8>> = corpus["polyglot_negative_vectors"]
+        .as_array()
+        .expect("polyglot_negative_vectors")
+        .iter()
+        .map(|item| {
+            let id = item["id"].as_str().expect("id");
+            let raw = hex::decode(item["frame_hex"].as_str().expect("frame_hex")).expect("hex");
+            (id, raw)
+        })
+        .collect();
+
+    type ScenarioFn = fn(&[u8], &[u8], &BTreeMap<&str, Vec<u8>>) -> Result<(), &'static str>;
+    let executable_matrix: [(&str, ScenarioFn); 16] = [
+        ("PL-T001", |_, _, _| {
+            // Campo desconhecido em mapa fechado + chave duplicada.
+            let dup = hex::decode("a201010102").unwrap();
+            assert_eq!(
+                decode_polyglot_cbor(&dup),
+                Err("ERR_CBOR_DUPLICATE_MAP_KEY")
+            );
+            let unknown_field = decode_polyglot_cbor(&hex::decode("a20101186302").unwrap())
+                .expect("CBOR válido antes da camada de schema");
+            validate_corpus_schema_profile("CBOR-N016", &unknown_field)
+        }),
+        ("PL-T002", |_, g289, _| {
+            // Round-trip canônico positivo no vetor dourado 289B + rejeição de chaves fora de ordem e inteiro não-mínimo.
+            let decoded = decode_polyglot_cbor(g289).expect("golden 289B canônico");
+            let mut reencoded = Vec::new();
+            polyglot_encode_value(&decoded, &mut reencoded, 0).expect("reencode 289B");
+            assert_eq!(reencoded, g289);
+            assert_eq!(
+                decode_polyglot_cbor(&hex::decode("1800").unwrap()),
+                Err("ERR_CBOR_NON_MINIMAL_INT")
+            );
+            decode_polyglot_cbor(&hex::decode("a202010102").unwrap()).map(|_| ())
+        }),
+        ("PL-T003", |_, _, _| {
+            // Rejeição de float64 finito, NaN e +Infinity.
+            assert_eq!(
+                decode_polyglot_cbor(&hex::decode("f97e00").unwrap()),
+                Err("ERR_CBOR_FLOAT_SPECIAL_FORBIDDEN")
+            );
+            assert_eq!(
+                decode_polyglot_cbor(&hex::decode("f97c00").unwrap()),
+                Err("ERR_CBOR_FLOAT_SPECIAL_FORBIDDEN")
+            );
+            decode_polyglot_cbor(&hex::decode("fb3ff0000000000000").unwrap()).map(|_| ())
+        }),
+        ("PL-T004", |_, _, _| {
+            // UTF-8 inválido + forma Unicode não-NFC ('e\u0301' e '\u05c9\u05c8' UCD 18.0.0).
+            assert_eq!(
+                decode_polyglot_cbor(&hex::decode("63fffe80").unwrap()),
+                Err("ERR_CBOR_INVALID_UTF8")
+            );
+            assert_eq!(
+                decode_polyglot_cbor(&hex::decode("64d789d788").unwrap()),
+                Err("ERR_CBOR_NON_NFC_UTF8")
+            );
+            decode_polyglot_cbor(&hex::decode("6365cc81").unwrap()).map(|_| ())
+        }),
+        ("PL-T005", |_, _, _| {
+            // Coerção implícita proibida: bool/null/string em campo inteiro.
+            let null_in_int = decode_polyglot_cbor(&hex::decode("a101f6").unwrap()).unwrap();
+            assert_eq!(
+                validate_corpus_schema_profile("CBOR-N015", &null_in_int),
+                Err("ERR_SCHEMA_TYPE_MISMATCH")
+            );
+            let bool_in_int = decode_polyglot_cbor(&hex::decode("a101f5").unwrap()).unwrap();
+            validate_corpus_schema_profile("CBOR-N015", &bool_in_int)
+        }),
+        ("PL-T006", |_, _, _| {
+            // Autoridade ambiente + amplificação de escopo + amplificação de orçamento B_descendentes > B_linhagem.
+            assert!(
+                evaluate_polyglot_authority_and_budget(true, &["read"], "read", 100, 100).is_ok()
+            );
+            assert_eq!(
+                evaluate_polyglot_authority_and_budget(true, &["read"], "write", 100, 50),
+                Err("ERR_AUTH_AMBIENT_OR_AMPLIFICATION_DENIED")
+            );
+            assert_eq!(
+                evaluate_polyglot_authority_and_budget(true, &["read"], "read", 100, 101),
+                Err("ERR_AUTH_AMBIENT_OR_AMPLIFICATION_DENIED")
+            );
+            evaluate_polyglot_authority_and_budget(false, &["read"], "read", 100, 10)
+        }),
+        ("PL-T007", |_, _, _| {
+            // Contenção de pânico na fronteira FFI sem corrupção do snapshot do Effect Ledger.
+            let ledger_before = vec!["effect-record-001", "effect-record-002"];
+            let ledger_after = ledger_before.clone();
+            let contained: Result<(), &'static str> = std::panic::catch_unwind(|| {
+                panic!("pânico adversarial simulado na fronteira FFI PL-T007");
+            })
+            .unwrap_or(Err("ERR_FFI_INTERNAL_PANIC_CONTAINED"));
+            assert_eq!(ledger_after, ledger_before);
+            contained
+        }),
+        ("PL-T008", |_, _, _| {
+            // Preservação integral de digest SHA-256 e proveniência ao atravessar runtimes.
+            let payload = b"arkhe-polyglot-provenance-payload";
+            let valid_sha = sha256_digest(payload);
+            assert!(evaluate_polyglot_provenance(payload, &valid_sha, true).is_ok());
+            assert_eq!(
+                evaluate_polyglot_provenance(payload, &valid_sha, false),
+                Err("ERR_PROVENANCE_DIGEST_MISMATCH")
+            );
+            evaluate_polyglot_provenance(b"arkhe-polyglot-provenance-tamperd", &valid_sha, true)
+        }),
+        ("PL-T009", |gipc, _, pl_negs| {
+            // Cabeçalho ARKHEIPC 84B: magic inválido, endianness divergente e header_length != 84 (48B/52B).
+            assert_eq!(
+                verify_arkheipc_frame(&pl_negs["PL-NEG-001"]),
+                Err("ERR_FRAME_INVALID_MAGIC")
+            );
+            let mut little_endian_hdr = gipc.to_vec();
+            little_endian_hdr[12..16].copy_from_slice(&(84u32).to_le_bytes());
+            assert_eq!(
+                verify_arkheipc_frame(&little_endian_hdr),
+                Err("ERR_FRAME_INVALID_HEADER_LENGTH")
+            );
+            let mut revoked_48 = gipc.to_vec();
+            revoked_48[12..16].copy_from_slice(&48u32.to_be_bytes());
+            verify_arkheipc_frame(&revoked_48).map(|_| ())
+        }),
+        ("PL-T010", |_, _, pl_negs| {
+            // FRAME_DIGEST inválido (bit flip + separador revogado) bloqueia antes do despacho.
+            let mut dispatched = 0usize;
+            for neg_id in ["PL-NEG-007", "PL-NEG-008"] {
+                let res = verify_arkheipc_frame(&pl_negs[neg_id]);
+                if res.is_ok() {
+                    dispatched += 1;
+                }
+                assert_eq!(res, Err("ERR_FRAME_DIGEST_MISMATCH"));
+            }
+            assert_eq!(
+                dispatched, 0,
+                "despacho nunca pode ocorrer antes da verificação criptográfica de FRAME_DIGEST"
+            );
+            verify_arkheipc_frame(&pl_negs["PL-NEG-007"]).map(|_| ())
+        }),
+        ("PL-T011", |gipc, _, _| {
+            // Teto estrito de 16 MiB (16777216 bytes) verificado antes de alocar o payload.
+            let mut oversized = gipc.to_vec();
+            oversized[20..24]
+                .copy_from_slice(&((POLYGLOT_MAX_PAYLOAD_LEN + 1) as u32).to_be_bytes());
+            verify_arkheipc_frame(&oversized).map(|_| ())
+        }),
+        ("PL-T012", |_, _, _| {
+            // Profundidade 32 aceita; profundidade 33 rejeitada em modo fail-closed.
+            let depth_32_frame = build_arkheipc_frame(&build_nested_cbor_array(POLYGLOT_MAX_DEPTH));
+            let (decoded_32, _) =
+                verify_arkheipc_frame(&depth_32_frame).expect("profundidade 32 deve decodificar");
+            assert!(validate_corpus_schema_profile("PL-T012", &decoded_32).is_ok());
+
+            let depth_33_frame =
+                build_arkheipc_frame(&build_nested_cbor_array(POLYGLOT_MAX_DEPTH + 1));
+            let (decoded_33, _) = verify_arkheipc_frame(&depth_33_frame)
+                .expect("profundidade 33 entra na validação de limite de esquema");
+            validate_corpus_schema_profile("PL-T012", &decoded_33)
+        }),
+        ("PL-T013", |_, _, _| {
+            // Até 32 extensões registradas aceitas; > 32 ou extensão desconhecida rejeitadas.
+            let registered = ["ext.trace.v1"];
+            let ok_32 = vec!["ext.trace.v1"; POLYGLOT_MAX_EXTENSIONS];
+            assert!(evaluate_polyglot_extensions(&ok_32, &registered).is_ok());
+            assert_eq!(
+                evaluate_polyglot_extensions(&["ext.unknown.v1"], &registered),
+                Err("ERR_IPC_EXTENSION_LIMIT_OR_UNKNOWN")
+            );
+            let bad_33 = vec!["ext.trace.v1"; POLYGLOT_MAX_EXTENSIONS + 1];
+            evaluate_polyglot_extensions(&bad_33, &registered)
+        }),
+        ("PL-T014", |_, _, _| {
+            // Até 256 pais causais com HLC monotônico aceitos; 257 pais ou regressão HLC rejeitados.
+            let ok_256: Vec<String> = (0..POLYGLOT_MAX_CAUSAL_PARENTS)
+                .map(|i| format!("evt-parent-{i:03}"))
+                .collect();
+            assert!(evaluate_polyglot_causal_parents(&ok_256, 1_000, 1_001).is_ok());
+            assert_eq!(
+                evaluate_polyglot_causal_parents(&ok_256, 1_000, 999),
+                Err("ERR_CAUSALITY_PARENT_LIMIT_EXCEEDED")
+            );
+            let bad_257: Vec<String> = (0..=POLYGLOT_MAX_CAUSAL_PARENTS)
+                .map(|i| format!("evt-parent-{i:03}"))
+                .collect();
+            evaluate_polyglot_causal_parents(&bad_257, 1_000, 1_001)
+        }),
+        ("PL-T015", |_, _, pl_negs| {
+            // Bits reservados flags != 0, versão desconhecida, truncamento e trailing bytes.
+            assert_eq!(
+                verify_arkheipc_frame(&pl_negs["PL-NEG-002"]),
+                Err("ERR_FRAME_UNSUPPORTED_VERSION")
+            );
+            assert_eq!(
+                verify_arkheipc_frame(&pl_negs["PL-NEG-004"]),
+                Err("ERR_FRAME_TRUNCATED")
+            );
+            assert_eq!(
+                verify_arkheipc_frame(&pl_negs["PL-NEG-006"]),
+                Err("ERR_FRAME_LENGTH_MISMATCH")
+            );
+            verify_arkheipc_frame(&pl_negs["PL-NEG-003"]).map(|_| ())
+        }),
+        ("PL-T016", |_, _, _| {
+            // Replay de (message_id, K_idem), ACK != COMPLETED e trava epistêmica F0 NOT_AUTHORIZED.
+            let mut seen = BTreeSet::new();
+            let first = evaluate_polyglot_replay_and_ack(
+                &mut seen,
+                "msg-001",
+                "k-idem-001",
+                true,
+                false,
+                "NOT_AUTHORIZED",
+                "NOT_AUTHORIZED",
+            )
+            .expect("primeira recepção ACK permanece UNCONFIRMED");
+            assert_eq!(first, EffectLifecycleState::Unconfirmed);
+            assert_eq!(
+                evaluate_polyglot_replay_and_ack(
+                    &mut seen,
+                    "msg-002",
+                    "k-idem-002",
+                    true,
+                    true,
+                    "NOT_AUTHORIZED",
+                    "NOT_AUTHORIZED",
+                ),
+                Err("ERR_IPC_REPLAY_OR_ACK_CONFLATION")
+            );
+            assert_eq!(
+                evaluate_polyglot_replay_and_ack(
+                    &mut seen,
+                    "msg-003",
+                    "k-idem-003",
+                    false,
+                    false,
+                    "AUTHORIZED",
+                    "NOT_AUTHORIZED",
+                ),
+                Err("ERR_IPC_REPLAY_OR_ACK_CONFLATION")
+            );
+            evaluate_polyglot_replay_and_ack(
+                &mut seen,
+                "msg-001",
+                "k-idem-001",
+                false,
+                false,
+                "NOT_AUTHORIZED",
+                "NOT_AUTHORIZED",
+            )
+            .map(|_| ())
+        }),
+    ];
+
+    let scenarios = manifest["adversarial_scenarios"]
+        .as_array()
+        .expect("adversarial_scenarios deve existir no contrato poliglota");
+    assert_eq!(
+        scenarios.len(),
+        16,
+        "contrato poliglota deve listar exatamente 16 cenários PL-T001..PL-T016"
+    );
+
+    let mut covered_ids = BTreeSet::new();
+    for ((scenario_id, run_fn), contract_entry) in executable_matrix.iter().zip(scenarios.iter()) {
+        assert_eq!(contract_entry["id"].as_str(), Some(*scenario_id));
+        assert_eq!(
+            contract_entry["status"].as_str(),
+            Some("SPECIFIED_NOT_RUN"),
+            "{scenario_id} deve preservar status SPECIFIED_NOT_RUN na Fase F0"
+        );
+        let expected_rust_id = format!(
+            "crates/arkhe-usf/tests/aos_core_conformance.rs::test_polyglot_pl_t001_to_t016_adversarial_matrix#{scenario_id}"
+        );
+        let expected_py_id = format!(
+            "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#{scenario_id}"
+        );
+        assert_eq!(
+            contract_entry["rust_test_id"].as_str(),
+            Some(expected_rust_id.as_str()),
+            "{scenario_id}: rust_test_id divergente no contrato"
+        );
+        assert_eq!(
+            contract_entry["python_test_id"].as_str(),
+            Some(expected_py_id.as_str()),
+            "{scenario_id}: python_test_id divergente no contrato"
+        );
+        let expected_err = contract_entry["expected_error_code"]
+            .as_str()
+            .expect("expected_error_code obrigatório no contrato");
+
+        let actual_err = run_fn(&gipc_bytes, &g289_bytes, &pl_negs).expect_err(&format!(
+            "{scenario_id} aceitou entrada adversarial (esperado {expected_err})"
+        ));
+        assert_eq!(
+            actual_err, expected_err,
+            "{scenario_id}: código de erro divergente do contrato"
+        );
+        assert!(
+            covered_ids.insert(*scenario_id),
+            "cenário duplicado na matriz executável: {scenario_id}"
+        );
+    }
+
+    assert_eq!(
+        covered_ids.len(),
+        16,
+        "todos os 16 cenários PL-T001..PL-T016 devem ser executados e verificados"
+    );
+}

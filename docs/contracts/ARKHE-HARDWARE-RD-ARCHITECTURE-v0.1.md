@@ -75,12 +75,15 @@ threats:
   - HW-T21
   - HW-T22
 contracts_family:
-  total: 4
+  total: 7
   root: ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1
   children:
     - ARKHE-HARDWARE-RD-HSE-METROLOGY-CONTRACT-v0.1
     - ARKHE-HARDWARE-RD-DOMAINS-H01-H05-CONTRACT-v0.1
     - ARKHE-HARDWARE-RD-SUPPLY-CHAIN-CONTRACT-v0.1
+    - ARKHE-HARDWARE-PARTNER-INTEGRATION-CONTRACT-v0.1
+    - ARKHE-HARDWARE-CALIBRATION-EVIDENCE-CONTRACT-v0.1
+    - ARKHE-HARDWARE-DIGITAL-TWIN-HANDSHAKE-v0.1
 immutable_aos_refs:
   - AOS-HW-001
   - AOS-AUTH-001
@@ -181,15 +184,18 @@ A auditoria de baseline da Rodada 1 nos cinco repositórios do ecossistema (`ark
 
 ---
 
-## 2. Família de 4 Contratos (`ARKHE-HARDWARE-R&D`)
+## 2. Família de 7 Contratos (`ARKHE-HARDWARE-R&D`)
 
 <!-- BEGIN: HW-CONTRACTS-FAMILY -->
 | Ordem | Contrato | Papel Normativo | Estado na Fase 0 |
 | --- | --- | --- | --- |
-| `1/4` | `ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1` | Contrato-raiz consolidado da arquitetura de P&D de hardware (este documento): 16 travas de Fase 0, domínios `H01–H05`, invariantes `HW-I01..I20`, ameaças `HW-T01..T22`, subcontratos fechados (`PARTNER_INTEGRATION_CONTRACT`, `CALIBRATION_EVIDENCE_CONTRACT`, `DIGITAL_TWIN_HANDSHAKE`), fases `F0–F6` e bloqueios `HW-B01..B10`. | `SPECIFIED_DRAFT` |
-| `2/4` | `ARKHE-HARDWARE-RD-HSE-METROLOGY-CONTRACT-v0.1` | Contrato filho de HSE, segurança laboratorial (elétrica, térmica, óptica/laser, química, criogênica), intertravamentos físicos (*interlocks*), calibração rastreável SI/ISO-IEC 17025 e incerteza metrológica (GUM). | `PLANNED_NOT_SPECIFIED` |
-| `3/4` | `ARKHE-HARDWARE-RD-DOMAINS-H01-H05-CONTRACT-v0.1` | Contrato filho de especificação técnica dos domínios `H01–H05`, critérios de prontidão tecnológica (TRL), separação estrita entre simulação e protótipo físico e protocolos de bancada. | `PLANNED_NOT_SPECIFIED` |
-| `4/4` | `ARKHE-HARDWARE-RD-SUPPLY-CHAIN-CONTRACT-v0.1` | Contrato filho de cadeia de suprimentos de hardware, *Hardware Bill of Materials* (HBOM), triagem antifalsificação, rastreabilidade de lotes/substratos, controle de exportação/duplo uso e proveniência criptográfica. | `PLANNED_NOT_SPECIFIED` |
+| `1/7` | `ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1` | Contrato-raiz consolidado da arquitetura de P&D de hardware (este documento): 16 travas de Fase 0, domínios `H01–H05`, invariantes `HW-I01..I20`, ameaças `HW-T01..T22`, subcontratos fechados (`PARTNER_INTEGRATION_CONTRACT`, `CALIBRATION_EVIDENCE_CONTRACT`, `DIGITAL_TWIN_HANDSHAKE`), fases `F0–F6` e bloqueios `HW-B01..B10`. | `SPECIFIED_DRAFT` |
+| `2/7` | `ARKHE-HARDWARE-RD-HSE-METROLOGY-CONTRACT-v0.1` | Contrato filho de HSE, segurança laboratorial (elétrica, térmica, óptica/laser, química, criogênica), intertravamentos físicos (*interlocks*), calibração rastreável SI/ISO-IEC 17025 e incerteza metrológica (GUM). | `SPECIFIED_DRAFT` |
+| `3/7` | `ARKHE-HARDWARE-RD-DOMAINS-H01-H05-CONTRACT-v0.1` | Contrato filho de especificação técnica dos domínios `H01–H05`, critérios de prontidão tecnológica (TRL), separação estrita entre simulação e protótipo físico e protocolos de bancada. | `SPECIFIED_DRAFT` |
+| `4/7` | `ARKHE-HARDWARE-RD-SUPPLY-CHAIN-CONTRACT-v0.1` | Contrato filho de cadeia de suprimentos de hardware, *Hardware Bill of Materials* (HBOM), triagem antifalsificação, rastreabilidade de lotes/substratos, controle de exportação/duplo uso e proveniência criptográfica. | `SPECIFIED_DRAFT` |
+| `5/7` | `ARKHE-HARDWARE-PARTNER-INTEGRATION-CONTRACT-v0.1` | Contrato autônomo de integração com parceiros externos (foundries, OSAT, laboratórios, OEMs), fronteira de independência, proteção prévia de PI/NDA/exportação e suíte `PI-T001..PI-T010`. | `SPECIFIED_DRAFT` |
+| `6/7` | `ARKHE-HARDWARE-CALIBRATION-EVIDENCE-CONTRACT-v0.1` | Contrato autônomo de evidência de calibração rastreável SI/ISO-IEC 17025/NMI, orçamento de incerteza GUM, imutabilidade de dados brutos e suíte `CAL-T001..CAL-T010`. | `SPECIFIED_DRAFT` |
+| `7/7` | `ARKHE-HARDWARE-DIGITAL-TWIN-HANDSHAKE-v0.1` | Contrato autônomo de *handshake* de Gêmeo Digital (*Digital Twin*), separação epistêmica, guarda *fail-closed* de deriva/*lease* sem atuação física e suíte `DT-T001..DT-T012`. | `SPECIFIED_DRAFT` |
 <!-- END: HW-CONTRACTS-FAMILY -->
 
 ---

@@ -95,6 +95,9 @@ EXPECTED_CHILD_CONTRACTS: tuple[str, ...] = (
     "ARKHE-HARDWARE-RD-HSE-METROLOGY-CONTRACT-v0.1",
     "ARKHE-HARDWARE-RD-DOMAINS-H01-H05-CONTRACT-v0.1",
     "ARKHE-HARDWARE-RD-SUPPLY-CHAIN-CONTRACT-v0.1",
+    "ARKHE-HARDWARE-PARTNER-INTEGRATION-CONTRACT-v0.1",
+    "ARKHE-HARDWARE-CALIBRATION-EVIDENCE-CONTRACT-v0.1",
+    "ARKHE-HARDWARE-DIGITAL-TWIN-HANDSHAKE-v0.1",
 )
 EXPECTED_ALL_CONTRACTS: tuple[str, ...] = (EXPECTED_ROOT_CONTRACT, *EXPECTED_CHILD_CONTRACTS)
 
@@ -124,6 +127,10 @@ FORBIDDEN_PROMOTIONS: tuple[str, ...] = (
     "FREEZE=AUTHORIZED",
     "FREEZE_AUTHORIZED",
     "ARCHITECTURE=FROZEN",
+    "PARTNER_INTEGRATION=AUTHORIZED",
+    "CALIBRATION_EVIDENCE=VERIFIED",
+    "DIGITAL_TWIN_HANDSHAKE=AUTHORIZED",
+    "INDUSTRIAL_VALIDATION=ESTABLISHED",
 )
 
 
@@ -390,9 +397,9 @@ def validate_hardware_rd_architecture_text(content: str) -> dict[str, Any]:
         raise HardwareRdContractError(
             f"contracts_family.children divergente: {family['children']!r}"
         )
-    if family["total"] != 4 or 1 + len(family["children"]) != family["total"]:
+    if family["total"] != 7 or 1 + len(family["children"]) != family["total"]:
         raise HardwareRdContractError(
-            f"contracts_family.total deve ser 4 (1 raiz + 3 filhos), obtido={family['total']!r}"
+            f"contracts_family.total deve ser 7 (1 raiz + 6 filhos/autônomos), obtido={family['total']!r}"
         )
 
     # 4. Proibição de promoções prematuras no texto completo
@@ -558,6 +565,9 @@ def test_frontmatter_and_body_parity_fail_closed(tmp_path: Path) -> None:
             "| `HW-B10` | Portão de homologação final e congelamento normativo (`FREEZE`) não autorizado. | Fechar `HW-B01..HW-B09` e emitir relatório formal de homologação. | `CLOSED` |",
         ),
         ("IMPLEMENTATION=NOT_AUTHORIZED", "IMPLEMENTATION=AUTHORIZED"),
+        ("PARTNER_INTEGRATION=NOT_ESTABLISHED", "PARTNER_INTEGRATION=ESTABLISHED"),
+        ("SCHEMAS=NOT_IMPLEMENTED", "SCHEMAS=IMPLEMENTED"),
+        ("DIGITAL_TWIN_HANDSHAKE=NOT_ESTABLISHED", "DIGITAL_TWIN_HANDSHAKE=ESTABLISHED"),
     )
 
     for old, new in mutations:

@@ -145,6 +145,11 @@
       "HW-T21",
       "HW-T22"
     ],
+    "autonomous_contracts": [
+      "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-PARTNER-INTEGRATION-CONTRACT-v0.1.schema.json",
+      "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-CALIBRATION-EVIDENCE-CONTRACT-v0.1.schema.json",
+      "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-DIGITAL-TWIN-HANDSHAKE-v0.1.schema.json"
+    ],
     "verification_tracks": [
       "VT01",
       "VT02",

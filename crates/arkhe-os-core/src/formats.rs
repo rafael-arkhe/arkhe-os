@@ -616,6 +616,23 @@ fn require_utf8<'a>(filename: &str, bytes: &'a [u8]) -> Result<&'a str, Artifact
     })
 }
 
+/// Executa parsing estrito de JSON portátil conforme a regra F0.1 (`usf-contracts::canon`),
+/// rejeitando em modo fail-closed chaves duplicadas (*last-key-wins* / JSON smuggling),
+/// números não finitos e sintaxe não-canônica.
+fn parse_strict_portable_json(
+    filename: &str,
+    format: &str,
+    trimmed: &str,
+) -> Result<serde_json::Value, ArtifactPolicyError> {
+    usf_contracts::canon::parse_strict_json_value(trimmed).map_err(|e| {
+        ArtifactPolicyError::InvalidStructuredFormat {
+            filename: filename.to_string(),
+            format: format.to_string(),
+            detail: format!("JSON inválido ou não-canônico (F0.1): {e}"),
+        }
+    })
+}
+
 fn validate_portable_format(
     kind: PortableArtifactKind,
     filename: &str,
@@ -651,20 +668,23 @@ fn validate_portable_format(
                     filename: filename.to_string(),
                 });
             }
-            let valid_json = serde_json::from_str::<serde_json::Value>(trimmed).is_ok();
-            let valid_graph_text = trimmed.contains("->")
-                || trimmed.contains("--")
-                || trimmed.contains("node")
-                || trimmed.contains("edge")
-                || trimmed.contains('=');
-            if !valid_json && !valid_graph_text {
-                return Err(ArtifactPolicyError::InvalidStructuredFormat {
-                    filename: filename.to_string(),
-                    format: "og".to_string(),
-                    detail:
-                        "esperado grafo ontológico JSON ou declaração estruturada de nós/arestas"
-                            .to_string(),
-                });
+            if trimmed.starts_with('{') || trimmed.starts_with('[') {
+                let _ = parse_strict_portable_json(filename, "og", trimmed)?;
+            } else {
+                let valid_graph_text = trimmed.contains("->")
+                    || trimmed.contains("--")
+                    || trimmed.contains("node")
+                    || trimmed.contains("edge")
+                    || trimmed.contains('=');
+                if !valid_graph_text {
+                    return Err(ArtifactPolicyError::InvalidStructuredFormat {
+                        filename: filename.to_string(),
+                        format: "og".to_string(),
+                        detail:
+                            "esperado grafo ontológico JSON ou declaração estruturada de nós/arestas"
+                                .to_string(),
+                    });
+                }
             }
             Ok("Grafo ontológico (.og) reconhecido e validado".to_string())
         }
@@ -700,10 +720,17 @@ fn validate_portable_format(
             }
             let text = require_utf8(filename, bytes)?;
             let trimmed = text.trim();
-            let valid_json =
-                serde_json::from_str::<serde_json::Value>(trimmed).is_ok_and(|v| v.is_object());
-            let valid_kv = trimmed.contains('=');
-            if !valid_json && !valid_kv {
+            if trimmed.starts_with('{') || trimmed.starts_with('[') {
+                let parsed = parse_strict_portable_json(filename, "gai", trimmed)?;
+                if !parsed.is_object() {
+                    return Err(ArtifactPolicyError::InvalidStructuredFormat {
+                        filename: filename.to_string(),
+                        format: "gai".to_string(),
+                        detail: "esperado cabeçalho GAI\\0, objeto JSON ou manifesto chave=valor"
+                            .to_string(),
+                    });
+                }
+            } else if !trimmed.contains('=') {
                 return Err(ArtifactPolicyError::InvalidStructuredFormat {
                     filename: filename.to_string(),
                     format: "gai".to_string(),
@@ -718,9 +745,8 @@ fn validate_portable_format(
                 return Ok("Pacote binário ZK-Agent (.zkagent) validado".to_string());
             }
             let text = require_utf8(filename, bytes)?;
-            let valid_json =
-                serde_json::from_str::<serde_json::Value>(text.trim()).is_ok_and(|v| v.is_object());
-            if !valid_json {
+            let parsed = parse_strict_portable_json(filename, "zkagent", text.trim())?;
+            if !parsed.is_object() {
                 return Err(ArtifactPolicyError::InvalidStructuredFormat {
                     filename: filename.to_string(),
                     format: "zkagent".to_string(),
@@ -756,9 +782,8 @@ fn validate_portable_format(
                 return Ok("Tokenizer binário (.mtok) validado".to_string());
             }
             let text = require_utf8(filename, bytes)?;
-            let valid_json = serde_json::from_str::<serde_json::Value>(text.trim())
-                .is_ok_and(|v| v.is_object() || v.is_array());
-            if !valid_json {
+            let parsed = parse_strict_portable_json(filename, "mtok", text.trim())?;
+            if !(parsed.is_object() || parsed.is_array()) {
                 return Err(ArtifactPolicyError::InvalidStructuredFormat {
                     filename: filename.to_string(),
                     format: "mtok".to_string(),
@@ -784,13 +809,7 @@ fn validate_portable_format(
         }
         PortableArtifactKind::VocabJson => {
             let text = require_utf8(filename, bytes)?;
-            let parsed = serde_json::from_str::<serde_json::Value>(text.trim()).map_err(|e| {
-                ArtifactPolicyError::InvalidStructuredFormat {
-                    filename: filename.to_string(),
-                    format: "vocab.json".to_string(),
-                    detail: format!("JSON inválido: {e}"),
-                }
-            })?;
+            let parsed = parse_strict_portable_json(filename, "vocab.json", text.trim())?;
             if !parsed.is_object() {
                 return Err(ArtifactPolicyError::InvalidStructuredFormat {
                     filename: filename.to_string(),
@@ -1322,5 +1341,59 @@ mod tests {
         assert!(inspect_artifact_bytes("vocab.json", b"[1, 2, 3]").is_err());
         assert!(inspect_artifact_bytes("merges.txt", b"# somente comentario\n").is_err());
         assert!(inspect_artifact_bytes("bad.mlmodel", b"\xff\xff").is_err());
+    }
+
+    #[test]
+    fn f01_rejects_duplicate_json_keys_across_portable_formats_without_fallback_bypass() {
+        // Payloads com chaves duplicadas (incluindo marcadores textuais `node`, `->` e `=`
+        // para garantir ausência de bypass via fallback textual em `.og` e `.gai`).
+        let duplicate_cases: &[(&str, &[u8], &str)] = &[
+            (
+                "ontology.og",
+                br#"{"node": "a -> b", "node": "c = d"}"#,
+                "og",
+            ),
+            (
+                "ontology_array.og",
+                br#"[{"edge": "a->b", "edge": "c->d"}]"#,
+                "og",
+            ),
+            (
+                "agent.gai",
+                br#"{"name": "legit=1", "name": "evil=2"}"#,
+                "gai",
+            ),
+            (
+                "proof.zkagent",
+                br#"{"circuit": "bn254", "circuit": "bypass"}"#,
+                "zkagent",
+            ),
+            ("tokenizer.mtok", br#"{"version": 1, "version": 2}"#, "mtok"),
+            ("tokenizer_arr.mtok", br#"[{"tok": 1, "tok": 2}]"#, "mtok"),
+            ("vocab.json", br#"{"<bos>": 1, "<bos>": 999}"#, "vocab.json"),
+        ];
+
+        for (filename, payload, expected_format) in duplicate_cases {
+            let err = inspect_artifact_bytes(filename, payload).expect_err(&format!(
+                "esperava rejeição fail-closed F0.1 para chave duplicada em {filename}"
+            ));
+            match err {
+                ArtifactPolicyError::InvalidStructuredFormat { format, .. } => {
+                    assert_eq!(
+                        format, *expected_format,
+                        "formato de erro inesperado para {filename}"
+                    );
+                }
+                other => {
+                    panic!("esperava InvalidStructuredFormat para {filename}, obtido {other:?}")
+                }
+            }
+        }
+
+        // Regressão positiva: JSON canônico válido e fallbacks textuais legítimos seguem aceitos.
+        assert!(inspect_artifact_bytes("valid.og", br#"{"nodes": ["a", "b"]}"#).is_ok());
+        assert!(inspect_artifact_bytes("valid_text.og", b"node_a -> node_b").is_ok());
+        assert!(inspect_artifact_bytes("valid_kv.gai", b"name=arkhe\nversion=1\n").is_ok());
+        assert!(inspect_artifact_bytes("valid.mtok", br#"[{"id": 1, "tok": "a"}]"#).is_ok());
     }
 }

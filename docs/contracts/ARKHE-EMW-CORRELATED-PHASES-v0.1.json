@@ -1,0 +1,577 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/emw/v1/ARKHE-EMW-CORRELATED-PHASES-v0.1.json",
+  "title": "ARKHE-EMW-CORRELATED-PHASES-v0.1 — Contrato Normativo VVUQ para Altermagnetos C4 sem Espelhos e CDW Histerética Criogênica",
+  "description": "Contrato fechado em JSON Schema Draft 2020-12 para governança VVUQ fail-closed de fases eletrônicas e magnéticas correlacionadas nas Frentes 6–7: altermagnetos de simetria C4 sem planos de espelho (arXiv:2612.45355v1) e ondas de densidade de carga (CDW) histeréticas criogênicas em grafeno romboédrico hexacamada (arXiv:2612.47233v1). Impõe fronteira epistêmica estrita alinhada a arkhe-chain/python/reality_compiler/ir_contracts.py (DataOrigin.SIMULATION/THEORETICAL != DataOrigin.EXPERIMENT, FORBIDDEN_PROMOTION_SOURCES, SYNTHETIC_ORIGINS e RealityExtension.PHYSICAL) e limites estritos de regime criogênico.",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-EMW-CORRELATED-PHASES-v0.1",
+    "version": "0.1.0",
+    "epistemic_status": "SPECIFIED",
+    "reality_extension": "RealityIR.Physical",
+    "ir_contracts_alignment": {
+      "canonical_source": "rafael-arkhe/arkhe-chain/python/reality_compiler/ir_contracts.py",
+      "reality_extension": "RealityIR.Physical",
+      "origin_to_data_origin": {
+        "DFT_SOC_CALCULATION": "simulation",
+        "HARTREE_FOCK_MODEL": "simulation",
+        "TIGHT_BINDING_MODEL": "theoretical",
+        "SYMMETRY_GROUP_ANALYSIS": "theoretical",
+        "MEAN_FIELD_THEORY": "theoretical",
+        "SPIN_ARPES_EXPERIMENTAL": "experiment",
+        "XMCD_XMLD_EXPERIMENTAL": "experiment",
+        "NEUTRON_DIFFRACTION_EXPERIMENTAL": "experiment",
+        "CRYOGENIC_STM_STS_EXPERIMENTAL": "experiment",
+        "NANOSQUID_MAGNETOMETRY_EXPERIMENTAL": "experiment",
+        "CRYOGENIC_TRANSPORT_EXPERIMENTAL": "experiment"
+      },
+      "non_authority_origins": [
+        "DFT_SOC_CALCULATION",
+        "HARTREE_FOCK_MODEL",
+        "TIGHT_BINDING_MODEL",
+        "SYMMETRY_GROUP_ANALYSIS",
+        "MEAN_FIELD_THEORY"
+      ],
+      "experimental_origins": [
+        "SPIN_ARPES_EXPERIMENTAL",
+        "XMCD_XMLD_EXPERIMENTAL",
+        "NEUTRON_DIFFRACTION_EXPERIMENTAL",
+        "CRYOGENIC_STM_STS_EXPERIMENTAL",
+        "NANOSQUID_MAGNETOMETRY_EXPERIMENTAL",
+        "CRYOGENIC_TRANSPORT_EXPERIMENTAL"
+      ],
+      "forbidden_promotion_sources": [
+        "UNKNOWN",
+        "HYPOTHESIS",
+        "INFERENCE",
+        "PREDICTION",
+        "MODEL",
+        "ASSUMPTION"
+      ],
+      "synthetic_origins": [
+        "simulation",
+        "synthetic"
+      ],
+      "forbidden_solver_instrument_tokens_for_experiment": [
+        "vasp",
+        "quantum_espresso",
+        "quantum-espresso",
+        "wannier",
+        "dft",
+        "hartree",
+        "fock",
+        "tight_binding",
+        "tight-binding",
+        "mean_field",
+        "mean-field",
+        "symmetry_group",
+        "simulation",
+        "simulated",
+        "analytical",
+        "model"
+      ]
+    },
+    "vvuq_invariants": [
+      "CP-VVUQ-I01: Origens computacionais e teóricas (DFT_SOC_CALCULATION, HARTREE_FOCK_MODEL, TIGHT_BINDING_MODEL, SYMMETRY_GROUP_ANALYSIS, MEAN_FIELD_THEORY) mapeiam para DataOrigin.simulation/theoretical e exigem authority_eligible=false e spectroscopy_verified=false.",
+      "CP-VVUQ-I02: Origens experimentais exigem sample_fabrication_id e instrument_calibration_ref não-vazios e instrumentos físicos compatíveis sem tokens de solver teórico/DFT.",
+      "CP-VVUQ-I03: Resultados de referência (arXiv:2612.45355v1 e arXiv:2612.47233v1) sem replicação espectroscópica ou de transporte independente nunca podem ser promovidos a spectroscopy_verified=true ou authority_eligible=true.",
+      "CP-VVUQ-I04: Altermagnetos C4 sem espelhos (ALTERMAGNET_C4_MIRRORLESS) exigem mirror_planes_present=false, c4t_symmetry_protected=true, magnetização líquida compensada (|M_net| <= 0,05 mu_B/f.u.), spin_splitting_mev >= 0 e measurement_temperature_k < neel_temperature_k quando fase ordenada é reivindicada.",
+      "CP-VVUQ-I05: CDW histerética criogênica em grafeno romboédrico hexacamada (HYSTERETIC_CDW_RHOMBOHEDRAL_HEXALAYER) exige graphene_layer_count=6, stacking_order='RHOMBOHEDRAL_ABCABC', regime estritamente criogênico (<= 20 K), varredura bidirecional (FORWARD e REVERSE) com largura > 0 quando histerese é observada e cryostat_thermometry_ref em experimento.",
+      "CP-VVUQ-I06: Fronteira de regime térmico — room_temperature_device_ready=true é proibido em regime criogênico (T_crit < 300 K) ou sem evidência experimental direta a >= 300 K."
+    ],
+    "numerical_tolerances": {
+      "max_compensated_net_magnetization_mu_b_per_fu": 0.05,
+      "max_cryogenic_cdw_temperature_k": 20.0,
+      "room_temperature_threshold_k": 300.0
+    },
+    "reference_studies": {
+      "altermagnet_c4_mirrorless": {
+        "reference_id": "arXiv:2612.45355v1",
+        "front_id": "FRENTE-6-ALTERMAGNET-C4-MIRRORLESS",
+        "paper_authority_eligible": false
+      },
+      "hysteretic_cdw_rhombohedral_hexalayer": {
+        "reference_id": "arXiv:2612.47233v1",
+        "front_id": "FRENTE-7-HYSTERETIC-CDW-HEXALAYER",
+        "paper_authority_eligible": false
+      }
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "record_id",
+    "phase_class",
+    "reference_id",
+    "evidence_origin",
+    "reality_compiler_data_origin",
+    "reality_extension",
+    "provenance_tier",
+    "authority_eligible",
+    "spectroscopy_verified",
+    "sample_fabrication_id",
+    "instrument_calibration_ref",
+    "measurement_or_solver_engine",
+    "experimental_replication_independent_of_reference",
+    "altermagnet_c4_parameters",
+    "cryogenic_cdw_parameters",
+    "regime_boundary",
+    "vvuq_boundary"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "arkhe.emw.correlated.phases.v0.1",
+      "description": "Versão fechada do contrato ARKHE-EMW-CORRELATED-PHASES-v0.1."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-EMW-CORRELATED-PHASES-v0.1",
+      "description": "Identificador normativo canônico do contrato."
+    },
+    "record_id": {
+      "$ref": "#/$defs/NonEmptyIdentifier",
+      "description": "Identificador único do registro VVUQ de fase correlacionada."
+    },
+    "phase_class": {
+      "type": "string",
+      "enum": [
+        "ALTERMAGNET_C4_MIRRORLESS",
+        "HYSTERETIC_CDW_RHOMBOHEDRAL_HEXALAYER"
+      ],
+      "description": "Classe fechada da fase correlacionada (Frente 6 ou Frente 7)."
+    },
+    "reference_id": {
+      "type": "string",
+      "minLength": 7,
+      "pattern": "^(arXiv:[0-9]{4}\\.[0-9]{4,5}(v[0-9]+)?|10\\.[0-9]{4,9}/[-._;()/:A-Za-z0-9]+)$",
+      "description": "Identificador científico de referência (arXiv ou DOI, ex.: arXiv:2612.45355v1 ou arXiv:2612.47233v1)."
+    },
+    "evidence_origin": {
+      "type": "string",
+      "enum": [
+        "DFT_SOC_CALCULATION",
+        "HARTREE_FOCK_MODEL",
+        "TIGHT_BINDING_MODEL",
+        "SYMMETRY_GROUP_ANALYSIS",
+        "MEAN_FIELD_THEORY",
+        "SPIN_ARPES_EXPERIMENTAL",
+        "XMCD_XMLD_EXPERIMENTAL",
+        "NEUTRON_DIFFRACTION_EXPERIMENTAL",
+        "CRYOGENIC_STM_STS_EXPERIMENTAL",
+        "NANOSQUID_MAGNETOMETRY_EXPERIMENTAL",
+        "CRYOGENIC_TRANSPORT_EXPERIMENTAL"
+      ],
+      "description": "Origem técnica fechada da evidência (cálculo DFT/teoria ou espectroscopia/transporte experimental)."
+    },
+    "reality_compiler_data_origin": {
+      "type": "string",
+      "enum": [
+        "simulation",
+        "theoretical",
+        "experiment"
+      ],
+      "description": "Mapeamento canônico para DataOrigin de arkhe-chain/python/reality_compiler/ir_contracts.py."
+    },
+    "reality_extension": {
+      "type": "string",
+      "const": "RealityIR.Physical",
+      "description": "Extensão ontológica isolada do Reality IR (RealityExtension.PHYSICAL)."
+    },
+    "provenance_tier": {
+      "type": "string",
+      "enum": [
+        "SIMULATION_NON_AUTHORITY",
+        "THEORETICAL_NON_AUTHORITY",
+        "EXPERIMENTAL_VERIFIED_CANDIDATE"
+      ],
+      "description": "Camada epistêmica de proveniência estritamente vinculada a evidence_origin."
+    },
+    "authority_eligible": {
+      "type": "boolean",
+      "description": "Indica se o registro é elegível à camada de autoridade física; estritamente false para DFT e modelos teóricos."
+    },
+    "spectroscopy_verified": {
+      "type": "boolean",
+      "description": "Verdadeiro somente quando a assinatura de fase (splitting de spin ou gap/histerese CDW) foi verificada por espectroscopia ou magnetometria/transporte experimental calibrado."
+    },
+    "sample_fabrication_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 4,
+      "description": "Identificador imutável do cristal/heteroestrutura encapsulada em hBN fabricada; obrigatório para origens experimentais."
+    },
+    "instrument_calibration_ref": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 4,
+      "description": "Referência rastreável da calibração do espectrômetro (Spin-ARPES, XMCD, STM/STS, nanoSQUID ou criostato); obrigatória para origens experimentais."
+    },
+    "measurement_or_solver_engine": {
+      "$ref": "#/$defs/NonEmptyIdentifier",
+      "description": "Identificação explícita do código DFT/teórico (ex.: VASP-6.4-PAW-SOC) ou linha de luz/bancada experimental (ex.: SLS-COPHEE-SpinARPES)."
+    },
+    "experimental_replication_independent_of_reference": {
+      "type": "boolean",
+      "description": "Verdadeiro somente quando há síntese/fabricação e caracterização experimental independentes do estudo de referência."
+    },
+    "altermagnet_c4_parameters": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AltermagnetC4Parameters"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Parâmetros estruturais, de simetria C4 sem espelhos e magnéticos (obrigatório quando phase_class='ALTERMAGNET_C4_MIRRORLESS')."
+    },
+    "cryogenic_cdw_parameters": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CryogenicCdwParameters"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Parâmetros da CDW histerética em grafeno romboédrico hexacamada (obrigatório quando phase_class='HYSTERETIC_CDW_RHOMBOHEDRAL_HEXALAYER')."
+    },
+    "regime_boundary": {
+      "$ref": "#/$defs/RegimeBoundary",
+      "description": "Fronteira explícita de regime térmico/dimensional impedindo extrapolação indevida para temperatura ambiente."
+    },
+    "vvuq_boundary": {
+      "$ref": "#/$defs/VvuqBoundary",
+      "description": "Declaração normativa da fronteira VVUQ e proteção contra promoção epistêmica indevida."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "evidence_origin": {
+            "enum": [
+              "DFT_SOC_CALCULATION",
+              "HARTREE_FOCK_MODEL"
+            ]
+          }
+        },
+        "required": [
+          "evidence_origin"
+        ]
+      },
+      "then": {
+        "properties": {
+          "reality_compiler_data_origin": {
+            "const": "simulation"
+          },
+          "provenance_tier": {
+            "const": "SIMULATION_NON_AUTHORITY"
+          },
+          "authority_eligible": {
+            "const": false
+          },
+          "spectroscopy_verified": {
+            "const": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence_origin": {
+            "enum": [
+              "TIGHT_BINDING_MODEL",
+              "SYMMETRY_GROUP_ANALYSIS",
+              "MEAN_FIELD_THEORY"
+            ]
+          }
+        },
+        "required": [
+          "evidence_origin"
+        ]
+      },
+      "then": {
+        "properties": {
+          "reality_compiler_data_origin": {
+            "const": "theoretical"
+          },
+          "provenance_tier": {
+            "const": "THEORETICAL_NON_AUTHORITY"
+          },
+          "authority_eligible": {
+            "const": false
+          },
+          "spectroscopy_verified": {
+            "const": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence_origin": {
+            "enum": [
+              "SPIN_ARPES_EXPERIMENTAL",
+              "XMCD_XMLD_EXPERIMENTAL",
+              "NEUTRON_DIFFRACTION_EXPERIMENTAL",
+              "CRYOGENIC_STM_STS_EXPERIMENTAL",
+              "NANOSQUID_MAGNETOMETRY_EXPERIMENTAL",
+              "CRYOGENIC_TRANSPORT_EXPERIMENTAL"
+            ]
+          }
+        },
+        "required": [
+          "evidence_origin"
+        ]
+      },
+      "then": {
+        "properties": {
+          "reality_compiler_data_origin": {
+            "const": "experiment"
+          },
+          "provenance_tier": {
+            "const": "EXPERIMENTAL_VERIFIED_CANDIDATE"
+          },
+          "sample_fabrication_id": {
+            "type": "string",
+            "minLength": 4
+          },
+          "instrument_calibration_ref": {
+            "type": "string",
+            "minLength": 4
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "authority_eligible": {
+            "const": true
+          }
+        },
+        "required": [
+          "authority_eligible"
+        ]
+      },
+      "then": {
+        "properties": {
+          "reality_compiler_data_origin": {
+            "const": "experiment"
+          },
+          "spectroscopy_verified": {
+            "const": true
+          },
+          "sample_fabrication_id": {
+            "type": "string",
+            "minLength": 4
+          },
+          "instrument_calibration_ref": {
+            "type": "string",
+            "minLength": 4
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "NonEmptyIdentifier": {
+      "type": "string",
+      "minLength": 3,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/+-]{2,}$"
+    },
+    "AltermagnetC4Parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "material_formula",
+        "spin_space_group",
+        "mirror_planes_present",
+        "c4t_symmetry_protected",
+        "spin_splitting_channel",
+        "spin_splitting_mev",
+        "net_magnetization_mu_b_per_fu",
+        "neel_temperature_k",
+        "ordered_phase_claimed"
+      ],
+      "properties": {
+        "material_formula": {
+          "type": "string",
+          "minLength": 2,
+          "description": "Fórmula química ou composto candidato a altermagneto C4 sem espelhos."
+        },
+        "spin_space_group": {
+          "type": "string",
+          "minLength": 2,
+          "description": "Grupo espacial de spin ou grupo magnético com simetria C4T sem espelhos."
+        },
+        "mirror_planes_present": {
+          "type": "boolean",
+          "const": false,
+          "description": "Estritamente false para a classe de altermagnetos C4 sem espelhos (Frente 6)."
+        },
+        "c4t_symmetry_protected": {
+          "type": "boolean",
+          "const": true,
+          "description": "Estritamente true: sub-redes opostas conectadas por rotação C4 combinada com reversão temporal."
+        },
+        "spin_splitting_channel": {
+          "type": "string",
+          "enum": [
+            "D_WAVE",
+            "G_WAVE",
+            "I_WAVE"
+          ],
+          "description": "Harmônico angular do desdobramento de spin não-relativístico no espaço recíproco."
+        },
+        "spin_splitting_mev": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Magnitude do desdobramento de spin em meV."
+        },
+        "net_magnetization_mu_b_per_fu": {
+          "type": "number",
+          "description": "Magnetização líquida em magnetons de Bohr por unidade fórmula (compensada ~ 0)."
+        },
+        "neel_temperature_k": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Temperatura de Néel T_N em Kelvin."
+        },
+        "ordered_phase_claimed": {
+          "type": "boolean",
+          "description": "Verdadeiro quando o registro reivindica estado altermagnético ordenado na temperatura medida."
+        }
+      }
+    },
+    "CryogenicCdwParameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "graphene_layer_count",
+        "stacking_order",
+        "encapsulation_dielectric",
+        "cdw_transition_temperature_k",
+        "cdw_order_claimed",
+        "hysteresis_loop_observed",
+        "displacement_field_sweep_directions",
+        "hysteresis_width_v_per_nm",
+        "cryostat_thermometry_ref"
+      ],
+      "properties": {
+        "graphene_layer_count": {
+          "type": "integer",
+          "const": 6,
+          "description": "Número exato de camadas do grafeno romboédrico hexacamada (6)."
+        },
+        "stacking_order": {
+          "type": "string",
+          "const": "RHOMBOHEDRAL_ABCABC",
+          "description": "Empilhamento romboédrico canônico ABCABC."
+        },
+        "encapsulation_dielectric": {
+          "type": "string",
+          "minLength": 2,
+          "description": "Dielétrico de encapsulamento (ex.: hBN-dual-gated)."
+        },
+        "cdw_transition_temperature_k": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 20.0,
+          "description": "Temperatura de transição da CDW em Kelvin (estritamente criogênica <= 20 K)."
+        },
+        "cdw_order_claimed": {
+          "type": "boolean",
+          "description": "Verdadeiro quando o registro reivindica formação da fase CDW na temperatura de medição."
+        },
+        "hysteresis_loop_observed": {
+          "type": "boolean",
+          "description": "Indica observação/modelagem de laço de histerese em campo de deslocamento elétrico."
+        },
+        "displacement_field_sweep_directions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "FORWARD",
+              "REVERSE"
+            ]
+          },
+          "uniqueItems": true,
+          "description": "Direções de varredura do campo de deslocamento D (FORWARD e REVERSE obrigatórias para histerese)."
+        },
+        "hysteresis_width_v_per_nm": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Largura da janela de histerese em V/nm (estritamente > 0 quando hysteresis_loop_observed=true)."
+        },
+        "cryostat_thermometry_ref": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 4,
+          "description": "Referência rastreável do termômetro criogênico calibrado (RuO2/Cernox); obrigatória para origens experimentais."
+        }
+      }
+    },
+    "RegimeBoundary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "measurement_temperature_k",
+        "cryogenic_regime_only",
+        "room_temperature_device_ready"
+      ],
+      "properties": {
+        "measurement_temperature_k": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Temperatura física ou paramétrica do registro em Kelvin."
+        },
+        "cryogenic_regime_only": {
+          "type": "boolean",
+          "description": "Verdadeiro quando a fase está confinada a regime criogênico (< 300 K)."
+        },
+        "room_temperature_device_ready": {
+          "type": "boolean",
+          "description": "Proibido ser true quando a temperatura crítica é < 300 K ou sem evidência experimental direta a >= 300 K."
+        }
+      }
+    },
+    "VvuqBoundary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "simulation_equals_experiment",
+        "implicit_promotion_allowed",
+        "calibration_traceable_to_physical_standard"
+      ],
+      "properties": {
+        "simulation_equals_experiment": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante VVUQ: cálculo DFT/teoria nunca equivale a espectroscopia ou transporte experimental."
+        },
+        "implicit_promotion_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante epistêmico: promoção implícita para camada experimental/autoridade é proibida."
+        },
+        "calibration_traceable_to_physical_standard": {
+          "type": "boolean",
+          "description": "Verdadeiro apenas quando existe calibração física rastreável do espectrômetro/criostato."
+        }
+      }
+    }
+  }
+}

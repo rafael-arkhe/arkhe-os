@@ -2299,12 +2299,28 @@ pub fn validate_aos_json_c14n_1_profile(
         .ok_or_else(|| AosJsonC14nError::ProfileContractMismatch {
             detail: "campo '/epistemic_state/fixture_generation' ausente".to_string(),
         })?;
+    let freeze_state = profile
+        .pointer("/epistemic_state/freeze")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| AosJsonC14nError::ProfileContractMismatch {
+            detail: "campo '/epistemic_state/freeze' ausente".to_string(),
+        })?;
+    let implementation_state = profile
+        .pointer("/epistemic_state/implementation")
+        .and_then(serde_json::Value::as_str);
     let b12_unlocked = b12_status.contains("UNLOCKED") || b12_status.contains("AUTHORIZED");
-    let fixture_authorized = fixture_gen == "AUTHORIZED";
-    if b12_unlocked != fixture_authorized {
+    let b12_valid_state = b12_status == "CLOSED_VERIFIED" || b12_status.starts_with("BLOCKED_");
+    let impl_forbidden_promotion = matches!(implementation_state, Some(s) if s != "NOT_AUTHORIZED")
+        || (b12_status == "CLOSED_VERIFIED" && implementation_state != Some("NOT_AUTHORIZED"));
+    if b12_unlocked
+        || !b12_valid_state
+        || fixture_gen != "NOT_AUTHORIZED"
+        || freeze_state != "NOT_AUTHORIZED"
+        || impl_forbidden_promotion
+    {
         return Err(AosJsonC14nError::ProfileContractMismatch {
             detail: format!(
-                "contradição epistêmica entre blockers_status.C14N-B12.status ('{b12_status}') e epistemic_state.fixture_generation ('{fixture_gen}')"
+                "contradição epistêmica entre blockers_status.C14N-B12.status ('{b12_status}') e epistemic_state (fixture_generation='{fixture_gen}', implementation='{implementation_state:?}', freeze='{freeze_state}')"
             ),
         });
     }

@@ -1,0 +1,587 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/emw/v1/ARKHE-EMW-KABAND-MTM-ANTENNA-v0.1.json",
+  "title": "ARKHE-EMW-KABAND-MTM-ANTENNA-v0.1 — Contrato Normativo VVUQ para Antena MTM Banda Ka (26,5–40 GHz) e Sensoriamento de Particulados",
+  "description": "Contrato fechado em JSON Schema Draft 2020-12 para governança VVUQ fail-closed de antenas inspiradas em metamateriais (MTM) operando na banda Ka (26,5–40,0 GHz) com aplicações de sensoriamento dielétrico/particulado (Frente 5, referência doi:10.3390/s25113545). Impõe fronteira epistêmica estrita alinhada a arkhe-chain/python/reality_compiler/ir_contracts.py (DataOrigin.SIMULATION/THEORETICAL != DataOrigin.EXPERIMENT, FORBIDDEN_PROMOTION_SOURCES, SYNTHETIC_ORIGINS e RealityExtension.PHYSICAL), impedindo promoção de simulações full-wave (CST/HFSS/FEM/FDTD) ou modelos analíticos a validação experimental em VNA, câmara anecoica ou câmara de aerossol/particulado.",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-EMW-KABAND-MTM-ANTENNA-v0.1",
+    "version": "0.1.0",
+    "epistemic_status": "SPECIFIED",
+    "reality_extension": "RealityIR.Physical",
+    "frequency_band": {
+      "band_name": "Ka-band (IEEE)",
+      "min_ghz": 26.5,
+      "max_ghz": 40.0
+    },
+    "ir_contracts_alignment": {
+      "canonical_source": "rafael-arkhe/arkhe-chain/python/reality_compiler/ir_contracts.py",
+      "reality_extension": "RealityIR.Physical",
+      "origin_to_data_origin": {
+        "CST_FULL_WAVE": "simulation",
+        "HFSS_FULL_WAVE": "simulation",
+        "FEM_FULL_WAVE": "simulation",
+        "FDTD_FULL_WAVE": "simulation",
+        "ANALYTICAL_MODEL": "theoretical",
+        "VNA_EXPERIMENTAL": "experiment",
+        "ANECHOIC_CHAMBER_EXPERIMENTAL": "experiment",
+        "AEROSOL_CHAMBER_VNA_EXPERIMENTAL": "experiment"
+      },
+      "non_authority_origins": [
+        "CST_FULL_WAVE",
+        "HFSS_FULL_WAVE",
+        "FEM_FULL_WAVE",
+        "FDTD_FULL_WAVE",
+        "ANALYTICAL_MODEL"
+      ],
+      "experimental_origins": [
+        "VNA_EXPERIMENTAL",
+        "ANECHOIC_CHAMBER_EXPERIMENTAL",
+        "AEROSOL_CHAMBER_VNA_EXPERIMENTAL"
+      ],
+      "forbidden_promotion_sources": [
+        "UNKNOWN",
+        "HYPOTHESIS",
+        "INFERENCE",
+        "PREDICTION",
+        "MODEL",
+        "ASSUMPTION"
+      ],
+      "synthetic_origins": [
+        "simulation",
+        "synthetic"
+      ],
+      "forbidden_solver_instrument_tokens_for_experiment": [
+        "cst",
+        "hfss",
+        "ansys",
+        "comsol",
+        "lumerical",
+        "meep",
+        "fem",
+        "fdtd",
+        "full_wave",
+        "full-wave",
+        "simulation",
+        "simulated",
+        "analytical"
+      ]
+    },
+    "vvuq_invariants": [
+      "KA-VVUQ-I01: Origens numéricas ou analíticas (CST_FULL_WAVE, HFSS_FULL_WAVE, FEM_FULL_WAVE, FDTD_FULL_WAVE, ANALYTICAL_MODEL) mapeiam para DataOrigin.simulation/theoretical e exigem authority_eligible=false e particulate_chamber_validated=false.",
+      "KA-VVUQ-I02: Origens experimentais (VNA_EXPERIMENTAL, ANECHOIC_CHAMBER_EXPERIMENTAL, AEROSOL_CHAMBER_VNA_EXPERIMENTAL) exigem sample_fabrication_id e instrument_calibration_ref não-vazios e instrumentos físicos compatíveis sem tokens de solver.",
+      "KA-VVUQ-I03: Reivindicações de sensoriamento de particulados (particulate_sensing_claim.claimed=true) baseadas em simulação full-wave ou proxy dielétrico sem câmara de aerossol calibrada nunca podem declarar particulate_chamber_validated=true, evidence_origin experimental ou authority_eligible=true.",
+      "KA-VVUQ-I04: Confinamento estrito à banda Ka (26,5 <= f_low_ghz < f_high_ghz <= 40,0 GHz, f_res em [f_low_ghz, f_high_ghz]) e consistência de largura de banda absoluta e fracionária.",
+      "KA-VVUQ-I05: Passividade eletromagnética estrita (|S11|^2 + |S21|^2 <= 1 + tolerância, S11_min_dB <= 0, VSWR >= 1 consistente com |S11|, 0 < total_efficiency <= radiation_efficiency <= 1 e realized_gain_dbi <= directivity_dbi + tolerância)."
+    ],
+    "numerical_tolerances": {
+      "passivity_sum_tolerance": 0.001,
+      "bandwidth_ghz_tolerance": 0.05,
+      "fractional_bandwidth_percent_tolerance": 0.2,
+      "vswr_tolerance": 0.05,
+      "gain_directivity_db_tolerance": 0.1
+    },
+    "reference_study": {
+      "reference_doi": "10.3390/s25113545",
+      "front_id": "FRENTE-5-KABAND-MTM-ANTENNA",
+      "paper_evidence_tier": "SIMULATION_NON_AUTHORITY_WITHOUT_INDEPENDENT_AEROSOL_REPLICATION",
+      "paper_authority_eligible": false
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "record_id",
+    "reference_doi",
+    "evidence_origin",
+    "reality_compiler_data_origin",
+    "reality_extension",
+    "provenance_tier",
+    "authority_eligible",
+    "sample_fabrication_id",
+    "instrument_calibration_ref",
+    "measurement_or_solver_engine",
+    "experimental_replication_independent_of_reference",
+    "antenna_design",
+    "ka_band_metrics",
+    "particulate_sensing_claim",
+    "vvuq_boundary"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "arkhe.emw.kaband.mtm.antenna.v0.1",
+      "description": "Versão fechada do contrato ARKHE-EMW-KABAND-MTM-ANTENNA-v0.1."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-EMW-KABAND-MTM-ANTENNA-v0.1",
+      "description": "Identificador normativo canônico do contrato."
+    },
+    "record_id": {
+      "$ref": "#/$defs/NonEmptyIdentifier",
+      "description": "Identificador único do registro VVUQ da antena MTM banda Ka."
+    },
+    "reference_doi": {
+      "type": "string",
+      "minLength": 7,
+      "pattern": "^10\\.[0-9]{4,9}/[-._;()/:A-Za-z0-9]+$",
+      "description": "DOI de referência científica associada ao projeto ou estudo (ex.: 10.3390/s25113545)."
+    },
+    "evidence_origin": {
+      "type": "string",
+      "enum": [
+        "CST_FULL_WAVE",
+        "HFSS_FULL_WAVE",
+        "FEM_FULL_WAVE",
+        "FDTD_FULL_WAVE",
+        "ANALYTICAL_MODEL",
+        "VNA_EXPERIMENTAL",
+        "ANECHOIC_CHAMBER_EXPERIMENTAL",
+        "AEROSOL_CHAMBER_VNA_EXPERIMENTAL"
+      ],
+      "description": "Origem técnica fechada da evidência eletromagnética e ambiental."
+    },
+    "reality_compiler_data_origin": {
+      "type": "string",
+      "enum": [
+        "simulation",
+        "theoretical",
+        "experiment"
+      ],
+      "description": "Mapeamento canônico para DataOrigin de arkhe-chain/python/reality_compiler/ir_contracts.py."
+    },
+    "reality_extension": {
+      "type": "string",
+      "const": "RealityIR.Physical",
+      "description": "Extensão ontológica isolada do Reality IR (RealityExtension.PHYSICAL)."
+    },
+    "provenance_tier": {
+      "type": "string",
+      "enum": [
+        "SIMULATION_NON_AUTHORITY",
+        "THEORETICAL_NON_AUTHORITY",
+        "EXPERIMENTAL_VERIFIED_CANDIDATE"
+      ],
+      "description": "Camada epistêmica de proveniência estritamente vinculada a evidence_origin."
+    },
+    "authority_eligible": {
+      "type": "boolean",
+      "description": "Indica se o registro é elegível à camada de autoridade física; estritamente false para simulações e modelos analíticos."
+    },
+    "sample_fabrication_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 4,
+      "description": "Identificador imutável do protótipo PCB/substrato fabricado; obrigatório e não-nulo para origens experimentais e authority_eligible=true."
+    },
+    "instrument_calibration_ref": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 4,
+      "description": "Referência rastreável da calibração do VNA (SOLT/TRL até 40 GHz) ou câmara anecoica; obrigatória para origens experimentais."
+    },
+    "measurement_or_solver_engine": {
+      "$ref": "#/$defs/NonEmptyIdentifier",
+      "description": "Identificação explícita do solver numérico (ex.: CST-Studio-Suite-2025) ou bancada instrumental física (ex.: Keysight-PNA-X-N5247B-40GHz)."
+    },
+    "experimental_replication_independent_of_reference": {
+      "type": "boolean",
+      "description": "Verdadeiro somente quando há fabricação e caracterização física independentes do estudo de referência."
+    },
+    "antenna_design": {
+      "$ref": "#/$defs/AntennaDesign",
+      "description": "Parâmetros físicos da antena inspirada em metamaterial (célula unitária MTM, substrato e alimentação)."
+    },
+    "ka_band_metrics": {
+      "$ref": "#/$defs/KaBandMetrics",
+      "description": "Métricas eletromagnéticas na banda Ka (26,5–40,0 GHz), casamento, eficiência, ganho e passividade."
+    },
+    "particulate_sensing_claim": {
+      "$ref": "#/$defs/ParticulateSensingClaim",
+      "description": "Declaração governada de sensoriamento de material particulado / carregamento dielétrico na banda Ka."
+    },
+    "vvuq_boundary": {
+      "$ref": "#/$defs/VvuqBoundary",
+      "description": "Declaração normativa da fronteira VVUQ e proteção contra promoção epistêmica indevida."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "evidence_origin": {
+            "enum": [
+              "CST_FULL_WAVE",
+              "HFSS_FULL_WAVE",
+              "FEM_FULL_WAVE",
+              "FDTD_FULL_WAVE"
+            ]
+          }
+        },
+        "required": [
+          "evidence_origin"
+        ]
+      },
+      "then": {
+        "properties": {
+          "reality_compiler_data_origin": {
+            "const": "simulation"
+          },
+          "provenance_tier": {
+            "const": "SIMULATION_NON_AUTHORITY"
+          },
+          "authority_eligible": {
+            "const": false
+          },
+          "particulate_sensing_claim": {
+            "properties": {
+              "particulate_chamber_validated": {
+                "const": false
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence_origin": {
+            "const": "ANALYTICAL_MODEL"
+          }
+        },
+        "required": [
+          "evidence_origin"
+        ]
+      },
+      "then": {
+        "properties": {
+          "reality_compiler_data_origin": {
+            "const": "theoretical"
+          },
+          "provenance_tier": {
+            "const": "THEORETICAL_NON_AUTHORITY"
+          },
+          "authority_eligible": {
+            "const": false
+          },
+          "particulate_sensing_claim": {
+            "properties": {
+              "particulate_chamber_validated": {
+                "const": false
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence_origin": {
+            "enum": [
+              "VNA_EXPERIMENTAL",
+              "ANECHOIC_CHAMBER_EXPERIMENTAL",
+              "AEROSOL_CHAMBER_VNA_EXPERIMENTAL"
+            ]
+          }
+        },
+        "required": [
+          "evidence_origin"
+        ]
+      },
+      "then": {
+        "properties": {
+          "reality_compiler_data_origin": {
+            "const": "experiment"
+          },
+          "provenance_tier": {
+            "const": "EXPERIMENTAL_VERIFIED_CANDIDATE"
+          },
+          "sample_fabrication_id": {
+            "type": "string",
+            "minLength": 4
+          },
+          "instrument_calibration_ref": {
+            "type": "string",
+            "minLength": 4
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "authority_eligible": {
+            "const": true
+          }
+        },
+        "required": [
+          "authority_eligible"
+        ]
+      },
+      "then": {
+        "properties": {
+          "evidence_origin": {
+            "enum": [
+              "VNA_EXPERIMENTAL",
+              "ANECHOIC_CHAMBER_EXPERIMENTAL",
+              "AEROSOL_CHAMBER_VNA_EXPERIMENTAL"
+            ]
+          },
+          "reality_compiler_data_origin": {
+            "const": "experiment"
+          },
+          "sample_fabrication_id": {
+            "type": "string",
+            "minLength": 4
+          },
+          "instrument_calibration_ref": {
+            "type": "string",
+            "minLength": 4
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "NonEmptyIdentifier": {
+      "type": "string",
+      "minLength": 3,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/+-]{2,}$"
+    },
+    "AntennaDesign": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mtm_unit_cell_topology",
+        "substrate_material",
+        "substrate_permittivity_er",
+        "substrate_loss_tangent",
+        "substrate_thickness_mm",
+        "feed_mechanism",
+        "metallization_material"
+      ],
+      "properties": {
+        "mtm_unit_cell_topology": {
+          "type": "string",
+          "minLength": 3,
+          "description": "Topologia da célula unitária metamaterial (ex.: CSRR-loaded-patch, SRR-array, EBG-MTM)."
+        },
+        "substrate_material": {
+          "type": "string",
+          "minLength": 2,
+          "description": "Substrato de micro-ondas/onda milimétrica (ex.: Rogers-RT5880, Rogers-RO4003C, Quartz)."
+        },
+        "substrate_permittivity_er": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Permissividade dielétrica relativa nominal epsilon_r do substrato na banda Ka."
+        },
+        "substrate_loss_tangent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Tangente de perdas dielétricas tan(delta) do substrato."
+        },
+        "substrate_thickness_mm": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Espessura do substrato em milímetros (mm)."
+        },
+        "feed_mechanism": {
+          "type": "string",
+          "enum": [
+            "MICROSTRIP_LINE",
+            "CPW",
+            "COAXIAL_PROBE",
+            "SIW",
+            "WAVEGUIDE_WR28"
+          ],
+          "description": "Mecanismo de alimentação compatível com banda Ka."
+        },
+        "metallization_material": {
+          "type": "string",
+          "minLength": 2,
+          "description": "Material condutor da metalização (ex.: Copper-18um, Au, Ag)."
+        }
+      }
+    },
+    "KaBandMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "f_low_ghz",
+        "f_high_ghz",
+        "resonant_frequency_ghz",
+        "bandwidth_ghz",
+        "fractional_bandwidth_percent",
+        "s11_min_db",
+        "vswr_at_resonance",
+        "s11_mag_sq",
+        "s21_mag_sq",
+        "directivity_dbi",
+        "realized_gain_dbi",
+        "radiation_efficiency",
+        "total_efficiency"
+      ],
+      "properties": {
+        "f_low_ghz": {
+          "type": "number",
+          "minimum": 26.5,
+          "maximum": 40.0,
+          "description": "Frequência inferior da banda operacional (S11 <= -10 dB) em GHz dentro da banda Ka [26,5; 40,0]."
+        },
+        "f_high_ghz": {
+          "type": "number",
+          "minimum": 26.5,
+          "maximum": 40.0,
+          "description": "Frequência superior da banda operacional em GHz dentro da banda Ka [26,5; 40,0], estritamente > f_low_ghz."
+        },
+        "resonant_frequency_ghz": {
+          "type": "number",
+          "minimum": 26.5,
+          "maximum": 40.0,
+          "description": "Frequência de ressonância principal f_res em GHz dentro de [f_low_ghz, f_high_ghz]."
+        },
+        "bandwidth_ghz": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 13.5,
+          "description": "Largura de banda absoluta em GHz (f_high_ghz - f_low_ghz)."
+        },
+        "fractional_bandwidth_percent": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 200,
+          "description": "Largura de banda fracionária FBW = 200 * (f_high - f_low) / (f_high + f_low) em %."
+        },
+        "s11_min_db": {
+          "type": "number",
+          "maximum": 0,
+          "description": "Perda de retorno mínima S11 em dB na ressonância (<= 0 dB em antena passiva)."
+        },
+        "vswr_at_resonance": {
+          "type": "number",
+          "minimum": 1.0,
+          "description": "Relação de onda estacionária de tensão (VSWR >= 1,0) na ressonância."
+        },
+        "s11_mag_sq": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Potência refletida |S11|^2 em [0, 1]."
+        },
+        "s21_mag_sq": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Potência transmitida/acoplada |S21|^2 em [0, 1] (0 para antena de 1 porta)."
+        },
+        "directivity_dbi": {
+          "type": "number",
+          "description": "Diretividade máxima da antena em dBi."
+        },
+        "realized_gain_dbi": {
+          "type": "number",
+          "description": "Ganho realizado em dBi (em antena passiva não excede directivity_dbi)."
+        },
+        "radiation_efficiency": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "description": "Eficiência de radiação em (0, 1] para antena passiva."
+        },
+        "total_efficiency": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "description": "Eficiência total em (0, 1], estritamente <= radiation_efficiency."
+        }
+      }
+    },
+    "ParticulateSensingClaim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "claimed",
+        "target_particulate_class",
+        "dielectric_proxy_used",
+        "frequency_shift_mhz",
+        "particulate_chamber_validated",
+        "aerosol_reference_sensor_ref"
+      ],
+      "properties": {
+        "claimed": {
+          "type": "boolean",
+          "description": "Verdadeiro quando o registro declara detecção ou sensoriamento de material particulado/poeira."
+        },
+        "target_particulate_class": {
+          "type": "string",
+          "enum": [
+            "NONE",
+            "PM2_5",
+            "PM10",
+            "PM2_5_AND_PM10",
+            "DIELECTRIC_DUST_PROXY"
+          ],
+          "description": "Classe de material particulado ou proxy dielétrico avaliado."
+        },
+        "dielectric_proxy_used": {
+          "type": "boolean",
+          "description": "Verdadeiro quando a perturbação foi modelada por lâmina/camada dielétrica substituta em vez de aerossol real."
+        },
+        "frequency_shift_mhz": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Deslocamento de frequência de ressonância observado/simulado em MHz."
+        },
+        "particulate_chamber_validated": {
+          "type": "boolean",
+          "description": "Verdadeiro somente quando validado fisicamente em câmara de aerossol com VNA calibrado e sensor gravimétrico/óptico de referência."
+        },
+        "aerosol_reference_sensor_ref": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 4,
+          "description": "Referência rastreável do contador óptico/gravimétrico de partículas calibrado (obrigatória quando particulate_chamber_validated=true)."
+        }
+      }
+    },
+    "VvuqBoundary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "simulation_equals_experiment",
+        "implicit_promotion_allowed",
+        "calibration_traceable_to_physical_standard"
+      ],
+      "properties": {
+        "simulation_equals_experiment": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante VVUQ: simulação full-wave nunca equivale a caracterização experimental em VNA ou câmara."
+        },
+        "implicit_promotion_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante epistêmico: promoção implícita para camada experimental/autoridade é proibida."
+        },
+        "calibration_traceable_to_physical_standard": {
+          "type": "boolean",
+          "description": "Verdadeiro apenas quando existe calibração física rastreável em padrão de micro-ondas (SOLT/TRL banda Ka)."
+        }
+      }
+    }
+  }
+}

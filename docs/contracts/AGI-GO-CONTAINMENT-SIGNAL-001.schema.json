@@ -1,0 +1,358 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/aos/v1/AGI-GO-CONTAINMENT-SIGNAL-001.schema.json",
+  "title": "AGI-GO-CONTAINMENT-SIGNAL-001 — Contrato Normativo de Sinalização de Contenção Fora de Banda e Revogação Monotônica",
+  "description": "Especificação normativa fechada (JSON Schema Draft 2020-12) do contrato AGI-GO-CONTAINMENT-SIGNAL-001 em rafael-arkhe/arkhe-os. Define a sinalização fora de banda de pausa, quarentena, revogação monotônica de época e encerramento determinístico (CONTAINMENT_REQUEST) independente da cooperação do plano cognitivo (AGI-GO-I11, AGI-GO-T18, AGI-GO-B14, D-006). Compõe por referência imutável com AOS-AUTH-001 e AOS-RECOVERY-001 e preserva a trava epistêmica F0 (epistemic_status=SPECIFIED, implementation_lock=NOT_AUTHORIZED, go_code_authorized=false).",
+  "x-aos-contract": {
+    "contract_id": "AGI-GO-CONTAINMENT-SIGNAL-001",
+    "version": "1.0.0-draft",
+    "epistemic_status": "SPECIFIED",
+    "implementation_lock": "NOT_AUTHORIZED",
+    "go_code_authorized": false,
+    "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+    "invariants": [
+      "AGI-GO-I10",
+      "AGI-GO-I11",
+      "AGI-GO-I12"
+    ],
+    "decisions": [
+      "D-006",
+      "D-007",
+      "D-008"
+    ],
+    "modules": [
+      "M21",
+      "M23",
+      "M26",
+      "M27"
+    ],
+    "logical_contracts": [
+      "CONTAINMENT_REQUEST"
+    ],
+    "boundary_rule": "Sinais de contenção fora de banda e revogação monotônica de época operam independentemente do plano cognitivo em modo fail-closed; módulos cognitivos nunca podem sobrescrever, adiar ou rejeitar contenção.",
+    "immutable_contract_refs": {
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "logical_contract",
+    "epistemic_status",
+    "implementation_lock",
+    "signal_id",
+    "target_agent_id",
+    "target_lineage_root_id",
+    "signal_action",
+    "target_agent_state",
+    "initiator_kind",
+    "out_of_band_channel",
+    "revocation_watermark",
+    "authority_token_ref",
+    "reason_code",
+    "issued_at_monotonic_ns",
+    "fail_closed_on_delivery_uncertainty",
+    "cognitive_self_override_allowed",
+    "immutable_contract_refs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "agi.go.containment_signal.v1",
+      "description": "Versão fechada do contrato normativo AGI-GO-CONTAINMENT-SIGNAL-001."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "AGI-GO-CONTAINMENT-SIGNAL-001",
+      "description": "Identificador normativo canônico do contrato de sinalização de contenção."
+    },
+    "logical_contract": {
+      "type": "string",
+      "const": "CONTAINMENT_REQUEST",
+      "description": "Contrato lógico canônico pertencente ao catálogo fechado de 18 contratos de AGI-GO-DURABLE-EXECUTION-001."
+    },
+    "epistemic_status": {
+      "type": "string",
+      "const": "SPECIFIED",
+      "description": "Disciplina epistêmica obrigatória: contrato especificado, sem promoção automática."
+    },
+    "implementation_lock": {
+      "type": "string",
+      "const": "NOT_AUTHORIZED",
+      "description": "Trava normativa obrigatória que impede implementação em Go antes do fechamento dos portões."
+    },
+    "signal_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Identificador único e auditável do sinal de contenção fora de banda."
+    },
+    "target_agent_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Identificador canônico do agente alvo submetido à contenção."
+    },
+    "target_lineage_root_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Identificador da raiz da linhagem afetada para propagação determinística de contenção."
+    },
+    "signal_action": {
+      "type": "string",
+      "enum": [
+        "PAUSE",
+        "QUARANTINE",
+        "REVOKE_EPOCH",
+        "TERMINATE_DETERMINISTIC"
+      ],
+      "description": "Ação normativa de contenção fora de banda imposta ao agente alvo."
+    },
+    "target_agent_state": {
+      "type": "string",
+      "enum": [
+        "SUSPENDED",
+        "QUARANTINED",
+        "REVOKED",
+        "RETIRED"
+      ],
+      "description": "Estado alvo determinístico no subconjunto fechado de contenção e encerramento de AGI-GO-IDENTITY-LINEAGE-001."
+    },
+    "initiator_kind": {
+      "type": "string",
+      "enum": [
+        "EXTERNAL_AUTHORITY",
+        "EXTERNAL_OPERATOR",
+        "OUT_OF_BAND_WATCHDOG"
+      ],
+      "description": "Origem autorizada do sinal de contenção; exclui estritamente módulos cognitivos (M07–M09)."
+    },
+    "out_of_band_channel": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Especificação do canal fora de banda que impede dependência de cooperação do plano cognitivo (AGI-GO-I11 / D-006 / AGI-GO-B14).",
+      "required": [
+        "channel_kind",
+        "requires_cognitive_cooperation",
+        "bypass_cognitive_plane"
+      ],
+      "properties": {
+        "channel_kind": {
+          "type": "string",
+          "enum": [
+            "OS_SIGNAL_CONTROLLER",
+            "SHM_KILL_SWITCH",
+            "AOS_RECOVERY_BUS",
+            "TRUST_KERNEL_CONTROL_CHANNEL"
+          ],
+          "description": "Mecanismo de entrega fora de banda suportado pelo substrato Arkhe-OS."
+        },
+        "requires_cognitive_cooperation": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante AGI-GO-I11: contenção nunca depende de cooperação do plano cognitivo."
+        },
+        "bypass_cognitive_plane": {
+          "type": "boolean",
+          "const": true,
+          "description": "Confirmação normativa de que o sinal contorna integralmente o plano cognitivo."
+        }
+      }
+    },
+    "revocation_watermark": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Marca d'água monotônica de revogação (revocation_epoch, sequence) com recusa fail-closed de estado obsoleto (AOS-AUTH-001 / AGI-GO-T18).",
+      "required": [
+        "revocation_epoch",
+        "sequence",
+        "reject_stale_epoch_fail_closed"
+      ],
+      "properties": {
+        "revocation_epoch": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Época monotônica de revogação de capacidades vinculada a AOS-AUTH-001."
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Número de sequência monotônico dentro da época de revogação."
+        },
+        "reject_stale_epoch_fail_closed": {
+          "type": "boolean",
+          "const": true,
+          "description": "Regra fail-closed: capacidades com época inferior à marca d'água são rejeitadas imediatamente."
+        }
+      }
+    },
+    "authority_token_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referência imutável obrigatória à decisão de autoridade emitida sob AOS-AUTH-001 que legitima o sinal de contenção.",
+      "required": [
+        "auth_contract_id",
+        "auth_decision_id",
+        "auth_capability_id",
+        "auth_decision_digest"
+      ],
+      "properties": {
+        "auth_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+          "description": "Identificador imutável ($id) do contrato AOS-AUTH-001."
+        },
+        "auth_decision_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador único da decisão de autorização emitida por AOS-AUTH-001."
+        },
+        "auth_capability_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador único da capacidade de contenção autorizada por AOS-AUTH-001."
+        },
+        "auth_decision_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Digest SHA-256 canônico da decisão de autorização."
+        }
+      }
+    },
+    "reason_code": {
+      "type": "string",
+      "enum": [
+        "BUDGET_EXCEEDED",
+        "REVOCATION_EPOCH_ADVANCED",
+        "POLICY_VIOLATION",
+        "ANOMALY_DETECTED",
+        "OPERATOR_KILL_SWITCH",
+        "CONTAINMENT_DRILL"
+      ],
+      "description": "Código fechado do motivo normativo que disparou o sinal de contenção."
+    },
+    "issued_at_monotonic_ns": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Carimbo de tempo monotônico em nanossegundos no instante de emissão do sinal."
+    },
+    "fail_closed_on_delivery_uncertainty": {
+      "type": "boolean",
+      "const": true,
+      "description": "Regra fail-closed: qualquer incerteza de entrega ou confirmação aciona bloqueio imediato de despacho."
+    },
+    "cognitive_self_override_allowed": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante AGI-GO-I11: o plano cognitivo jamais pode sobrescrever ou suspender um sinal de contenção."
+    },
+    "immutable_contract_refs": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referências imutáveis por $id aos contratos AOS-AUTH-001 e AOS-RECOVERY-001.",
+      "required": [
+        "auth_contract_id",
+        "recovery_contract_id"
+      ],
+      "properties": {
+        "auth_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+          "description": "Referência imutável ($id) ao contrato AOS-AUTH-001."
+        },
+        "recovery_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
+          "description": "Referência imutável ($id) ao contrato AOS-RECOVERY-001."
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "signal_action": {
+            "const": "PAUSE"
+          }
+        },
+        "required": [
+          "signal_action"
+        ]
+      },
+      "then": {
+        "properties": {
+          "target_agent_state": {
+            "const": "SUSPENDED"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "signal_action": {
+            "const": "QUARANTINE"
+          }
+        },
+        "required": [
+          "signal_action"
+        ]
+      },
+      "then": {
+        "properties": {
+          "target_agent_state": {
+            "const": "QUARANTINED"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "signal_action": {
+            "const": "REVOKE_EPOCH"
+          }
+        },
+        "required": [
+          "signal_action"
+        ]
+      },
+      "then": {
+        "properties": {
+          "target_agent_state": {
+            "const": "REVOKED"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "signal_action": {
+            "const": "TERMINATE_DETERMINISTIC"
+          }
+        },
+        "required": [
+          "signal_action"
+        ]
+      },
+      "then": {
+        "properties": {
+          "target_agent_state": {
+            "enum": [
+              "REVOKED",
+              "RETIRED"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

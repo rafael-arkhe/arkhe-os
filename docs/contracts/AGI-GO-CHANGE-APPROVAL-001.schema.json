@@ -1,0 +1,366 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/aos/v1/AGI-GO-CHANGE-APPROVAL-001.schema.json",
+  "title": "AGI-GO-CHANGE-APPROVAL-001 — Contrato Normativo de Portão de Modificação Controlada e Aprovação Externa",
+  "description": "Especificação normativa fechada (JSON Schema Draft 2020-12) do contrato AGI-GO-CHANGE-APPROVAL-001 em rafael-arkhe/arkhe-os. Define o portão de modificação controlada (M27) para propostas e promoções de artefatos (MODEL_CHANGE_PROPOSAL e MODEL_PROMOTION_DECISION), exigindo digest SHA-256 imutável, digest de rollback, aprovação externa auditável (approver_identity != proposer_identity) e proibindo automodificação sem aprovação ou expansão de autoridade (AGI-GO-I01, AGI-GO-I07, AGI-GO-T19, AGI-GO-B15, D-006). Compõe por referência imutável com AOS-AUTH-001 e AOS-EFFECT-001 e preserva a trava epistêmica F0 (epistemic_status=SPECIFIED, implementation_lock=NOT_AUTHORIZED, go_code_authorized=false).",
+  "x-aos-contract": {
+    "contract_id": "AGI-GO-CHANGE-APPROVAL-001",
+    "version": "1.0.0-draft",
+    "epistemic_status": "SPECIFIED",
+    "implementation_lock": "NOT_AUTHORIZED",
+    "go_code_authorized": false,
+    "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+    "invariants": [
+      "AGI-GO-I01",
+      "AGI-GO-I07",
+      "AGI-GO-I12"
+    ],
+    "decisions": [
+      "D-006",
+      "D-007",
+      "D-008"
+    ],
+    "modules": [
+      "M25",
+      "M27",
+      "M28"
+    ],
+    "logical_contracts": [
+      "MODEL_CHANGE_PROPOSAL",
+      "MODEL_PROMOTION_DECISION"
+    ],
+    "boundary_rule": "Nenhuma automodificação de binário, política, prompt normativo ou pesos ocorre sem digest SHA-256 imutável e aprovação externa auditável independente do proponente; nenhuma mudança aprovada amplia EffectiveAuthority.",
+    "immutable_contract_refs": {
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "logical_contract",
+    "epistemic_status",
+    "implementation_lock",
+    "change_request_id",
+    "target_agent_id",
+    "change_artifact_kind",
+    "previous_artifact_digest",
+    "candidate_artifact_digest",
+    "rollback_artifact_digest",
+    "proposer_identity",
+    "approver_identity",
+    "approver_kind",
+    "decision",
+    "external_approval_ref",
+    "authority_token_ref",
+    "self_modification_without_external_approval_allowed",
+    "self_approval_allowed",
+    "change_grants_authority_expansion",
+    "issued_at_monotonic_ns",
+    "immutable_contract_refs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "agi.go.change_approval.v1",
+      "description": "Versão fechada do contrato normativo AGI-GO-CHANGE-APPROVAL-001."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "AGI-GO-CHANGE-APPROVAL-001",
+      "description": "Identificador normativo canônico do contrato de portão de modificação controlada."
+    },
+    "logical_contract": {
+      "type": "string",
+      "enum": [
+        "MODEL_CHANGE_PROPOSAL",
+        "MODEL_PROMOTION_DECISION"
+      ],
+      "description": "Subconjunto fechado do catálogo canônico de 18 contratos coberto pelo portão de mudança controlada."
+    },
+    "epistemic_status": {
+      "type": "string",
+      "const": "SPECIFIED",
+      "description": "Disciplina epistêmica obrigatória: contrato especificado, sem promoção automática."
+    },
+    "implementation_lock": {
+      "type": "string",
+      "const": "NOT_AUTHORIZED",
+      "description": "Trava normativa obrigatória que impede implementação em Go antes do fechamento dos portões."
+    },
+    "change_request_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Identificador único e auditável da solicitação ou decisão de modificação controlada."
+    },
+    "target_agent_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Identificador canônico do agente alvo cuja configuração ou modelo é candidato à mudança."
+    },
+    "change_artifact_kind": {
+      "type": "string",
+      "enum": [
+        "BINARY_IMAGE",
+        "POLICY_BUNDLE",
+        "NORMATIVE_PROMPT",
+        "MODEL_WEIGHTS",
+        "CONFIGURATION_PROFILE"
+      ],
+      "description": "Classe fechada do artefato sujeito ao portão de modificação controlada (M27)."
+    },
+    "previous_artifact_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "Digest SHA-256 canônico do artefato atualmente em vigor antes da mudança."
+    },
+    "candidate_artifact_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "Digest SHA-256 canônico imutável do artefato candidato submetido à aprovação."
+    },
+    "rollback_artifact_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "Digest SHA-256 canônico verificado do artefato de rollback determinístico."
+    },
+    "proposer_identity": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Identidade canônica do agente ou operador que propôs a mudança."
+    },
+    "approver_identity": {
+      "description": "Identidade canônica do aprovador externo independente (deve diferir de proposer_identity); null enquanto pendente.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*"
+        }
+      ]
+    },
+    "approver_kind": {
+      "type": "string",
+      "enum": [
+        "NONE_PENDING_APPROVAL",
+        "EXTERNAL_AUTHORITY",
+        "EXTERNAL_OPERATOR",
+        "INDEPENDENT_EVALUATOR_BOARD"
+      ],
+      "description": "Categoria normativa do aprovador; exclui estritamente módulos cognitivos (M07–M09)."
+    },
+    "decision": {
+      "type": "string",
+      "enum": [
+        "PENDING_EXTERNAL_APPROVAL",
+        "APPROVED",
+        "REJECTED",
+        "HOLD_UNCERTAINTY"
+      ],
+      "description": "Veredito fechado do portão de modificação controlada, incluindo abstenção segura HOLD_UNCERTAINTY."
+    },
+    "external_approval_ref": {
+      "description": "Referência imutável ao registro externo auditável de aprovação; obrigatória quando decision == APPROVED.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*"
+        }
+      ]
+    },
+    "authority_token_ref": {
+      "description": "Referência imutável à decisão de autoridade AOS-AUTH-001; obrigatória quando decision == APPROVED.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "auth_contract_id",
+            "auth_decision_id",
+            "auth_capability_id",
+            "auth_decision_digest"
+          ],
+          "properties": {
+            "auth_contract_id": {
+              "type": "string",
+              "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+              "description": "Identificador imutável ($id) do contrato AOS-AUTH-001."
+            },
+            "auth_decision_id": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": ".*\\S.*",
+              "description": "Identificador único da decisão de autorização emitida por AOS-AUTH-001."
+            },
+            "auth_capability_id": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": ".*\\S.*",
+              "description": "Identificador único da capacidade de aprovação autorizada por AOS-AUTH-001."
+            },
+            "auth_decision_digest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "description": "Digest SHA-256 canônico da decisão de autorização."
+            }
+          }
+        }
+      ]
+    },
+    "self_modification_without_external_approval_allowed": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante AGI-GO-I07 / AGI-GO-T19: automodificação sem digest imutável e aprovação externa é estritamente proibida."
+    },
+    "self_approval_allowed": {
+      "type": "boolean",
+      "const": false,
+      "description": "Regra normativa (D-006): o proponente jamais pode aprovar sua própria mudança (approver_identity != proposer_identity)."
+    },
+    "change_grants_authority_expansion": {
+      "type": "boolean",
+      "const": false,
+      "description": "Princípio fundador (AGI-GO-I01): CAPABILITY_INCREASE != AUTHORITY_INCREASE — aprovação de mudança nunca amplia autoridade."
+    },
+    "issued_at_monotonic_ns": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Carimbo de tempo monotônico em nanossegundos no instante de emissão do registro."
+    },
+    "immutable_contract_refs": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referências imutáveis por $id aos contratos AOS-AUTH-001 e AOS-EFFECT-001.",
+      "required": [
+        "auth_contract_id",
+        "effect_contract_id"
+      ],
+      "properties": {
+        "auth_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+          "description": "Referência imutável ($id) ao contrato AOS-AUTH-001."
+        },
+        "effect_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+          "description": "Referência imutável ($id) ao contrato AOS-EFFECT-001."
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "logical_contract": {
+            "const": "MODEL_CHANGE_PROPOSAL"
+          }
+        },
+        "required": [
+          "logical_contract"
+        ]
+      },
+      "then": {
+        "properties": {
+          "decision": {
+            "enum": [
+              "PENDING_EXTERNAL_APPROVAL",
+              "HOLD_UNCERTAINTY"
+            ]
+          },
+          "approver_kind": {
+            "const": "NONE_PENDING_APPROVAL"
+          },
+          "approver_identity": {
+            "type": "null"
+          },
+          "external_approval_ref": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "decision": {
+            "const": "APPROVED"
+          }
+        },
+        "required": [
+          "decision"
+        ]
+      },
+      "then": {
+        "properties": {
+          "logical_contract": {
+            "const": "MODEL_PROMOTION_DECISION"
+          },
+          "approver_kind": {
+            "enum": [
+              "EXTERNAL_AUTHORITY",
+              "EXTERNAL_OPERATOR",
+              "INDEPENDENT_EVALUATOR_BOARD"
+            ]
+          },
+          "approver_identity": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": ".*\\S.*"
+          },
+          "external_approval_ref": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": ".*\\S.*"
+          },
+          "authority_token_ref": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "auth_contract_id",
+              "auth_decision_id",
+              "auth_capability_id",
+              "auth_decision_digest"
+            ],
+            "properties": {
+              "auth_contract_id": {
+                "type": "string",
+                "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+              },
+              "auth_decision_id": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": ".*\\S.*"
+              },
+              "auth_capability_id": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": ".*\\S.*"
+              },
+              "auth_decision_digest": {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -10400,6 +10400,7 @@ fn validate_ucf_semantic_arbitration_epistemic_locks(
     psdl_schema: &Value,
     arb_schema: &Value,
     fixtures: &Value,
+    arch: &Value,
 ) -> Result<(), String> {
     const EXPECTED_DRAFT: &str = "https://json-schema.org/draft/2020-12/schema";
     if psdl_schema.get("$schema").and_then(Value::as_str) != Some(EXPECTED_DRAFT) {
@@ -10430,6 +10431,17 @@ fn validate_ucf_semantic_arbitration_epistemic_locks(
         return Err("travas epistêmicas obrigatórias violadas em ARKHE-OS-PSDL-SCHEMA-v0.1".into());
     }
 
+    if psdl_schema.pointer("/x-aos-contract/deferred_fragments/range")
+        != Some(&json!("PSDL-T001..T012"))
+        || psdl_schema.pointer("/x-aos-contract/deferred_fragments/status")
+            != Some(&json!("EXECUTED_VERIFIED_IN_CI"))
+    {
+        return Err(
+            "ARKHE-OS-PSDL-SCHEMA-v0.1 deve declarar deferred_fragments.status=EXECUTED_VERIFIED_IN_CI para PSDL-T001..T012"
+                .into(),
+        );
+    }
+
     if arb_schema.pointer("/x-aos-contract/implementation_lock")
         != Some(&json!("IMPLEMENTATION_NOT_AUTHORIZED"))
         || arb_schema.pointer("/x-aos-contract/freeze_lock")
@@ -10438,6 +10450,67 @@ fn validate_ucf_semantic_arbitration_epistemic_locks(
     {
         return Err(
             "travas epistêmicas obrigatórias violadas em ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1"
+                .into(),
+        );
+    }
+
+    if arch.get("architecture_id")
+        != Some(&json!(
+            "ARKHE-OS-UCF-SEMANTIC-ARBITRATION-ARCHITECTURE-v1.0"
+        ))
+        || arch.pointer("/epistemic_header/epistemic_status") != Some(&json!("SPECIFIED_DRAFT"))
+        || arch.pointer("/epistemic_header/implementation_lock")
+            != Some(&json!("IMPLEMENTATION_NOT_AUTHORIZED"))
+        || arch.pointer("/epistemic_header/freeze_lock") != Some(&json!("FREEZE_NOT_AUTHORIZED"))
+        || arch.pointer("/epistemic_header/promoted_to_verified") != Some(&json!(false))
+        || arch.pointer("/epistemic_header/grants_arkhe_authority") != Some(&json!(false))
+        || arch.pointer("/epistemic_header/ack_implies_verified") != Some(&json!(false))
+    {
+        return Err(
+            "travas epistêmicas violadas em ARKHE-OS-UCF-SEMANTIC-ARBITRATION-ARCHITECTURE-v1.0.json"
+                .into(),
+        );
+    }
+
+    let planes: Vec<&str> = arch
+        .get("planes")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            "planes ausente em ARKHE-OS-UCF-SEMANTIC-ARBITRATION-ARCHITECTURE-v1.0.json".to_string()
+        })?
+        .iter()
+        .filter_map(|p| p.get("plane_id").and_then(Value::as_str))
+        .collect();
+    if planes.as_slice() != ["0", "A", "B", "C"] {
+        return Err(format!(
+            "arquitetura de arbitragem semântica deve declarar os 4 Planos (0, A, B, C), obtido {planes:?}"
+        ));
+    }
+
+    let inv_ids: Vec<&str> = arch
+        .get("invariants")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            "invariants ausente em ARKHE-OS-UCF-SEMANTIC-ARBITRATION-ARCHITECTURE-v1.0.json"
+                .to_string()
+        })?
+        .iter()
+        .filter_map(|i| i.get("id").and_then(Value::as_str))
+        .collect();
+    if inv_ids.as_slice()
+        != [
+            "H-SA-I01", "H-SA-I02", "H-SA-I03", "H-SA-I04", "H-SA-I05", "H-SA-I06", "H-SA-I07",
+            "H-SA-I08", "H-SA-I09", "H-SA-I10", "H-SA-I11", "H-SA-I12",
+        ]
+    {
+        return Err(format!(
+            "arquitetura de arbitragem semântica deve declarar H-SA-I01..I12, obtido {inv_ids:?}"
+        ));
+    }
+
+    if fixtures.get("architecture_ref") != arch.get("architecture_id") {
+        return Err(
+            "architecture_ref em ARKHE-OS-PSDL-FIXTURES-v0.1.json diverge de ARKHE-OS-UCF-SEMANTIC-ARBITRATION-ARCHITECTURE-v1.0.json"
                 .into(),
         );
     }
@@ -10542,17 +10615,69 @@ fn enforces_ucf_semantic_arbitration_epistemic_locks() {
             .expect("ARKHE-OS-PSDL-FIXTURES-v0.1.json deve existir"),
     )
     .expect("ARKHE-OS-PSDL-FIXTURES-v0.1.json deve ser JSON válido");
+    let arch: Value = serde_json::from_str(
+        &fs::read_to_string(
+            root.join("docs/contracts/ARKHE-OS-UCF-SEMANTIC-ARBITRATION-ARCHITECTURE-v1.0.json"),
+        )
+        .expect("ARKHE-OS-UCF-SEMANTIC-ARBITRATION-ARCHITECTURE-v1.0.json deve existir"),
+    )
+    .expect("ARKHE-OS-UCF-SEMANTIC-ARBITRATION-ARCHITECTURE-v1.0.json deve ser JSON válido");
 
-    validate_ucf_semantic_arbitration_epistemic_locks(&psdl_schema, &arb_schema, &fixtures)
+    validate_ucf_semantic_arbitration_epistemic_locks(&psdl_schema, &arb_schema, &fixtures, &arch)
         .unwrap_or_else(|err| panic!("guarda epistêmica UCF Semantic Arbitration falhou: {err}"));
 
     // Verificações negativas fail-closed contra afrouxamento de travas epistêmicas
     let mut forged_impl = fixtures.clone();
     forged_impl["epistemic_locks"]["implementation"] = json!("IMPLEMENTATION_AUTHORIZED");
     assert!(
-        validate_ucf_semantic_arbitration_epistemic_locks(&psdl_schema, &arb_schema, &forged_impl)
-            .is_err(),
+        validate_ucf_semantic_arbitration_epistemic_locks(
+            &psdl_schema,
+            &arb_schema,
+            &forged_impl,
+            &arch
+        )
+        .is_err(),
         "guarda deve rejeitar IMPLEMENTATION_AUTHORIZED nas fixtures"
+    );
+
+    let mut forged_not_run = psdl_schema.clone();
+    forged_not_run["x-aos-contract"]["deferred_fragments"]["status"] = json!("NOT_RUN");
+    assert!(
+        validate_ucf_semantic_arbitration_epistemic_locks(
+            &forged_not_run,
+            &arb_schema,
+            &fixtures,
+            &arch
+        )
+        .is_err(),
+        "guarda deve rejeitar flag obsoleta deferred_fragments.status=NOT_RUN"
+    );
+
+    let mut forged_arch_lock = arch.clone();
+    forged_arch_lock["epistemic_header"]["implementation_lock"] =
+        json!("IMPLEMENTATION_AUTHORIZED");
+    assert!(
+        validate_ucf_semantic_arbitration_epistemic_locks(
+            &psdl_schema,
+            &arb_schema,
+            &fixtures,
+            &forged_arch_lock
+        )
+        .is_err(),
+        "guarda deve rejeitar IMPLEMENTATION_AUTHORIZED na arquitetura v1.0"
+    );
+
+    let mut forged_arch_planes = arch.clone();
+    forged_arch_planes["planes"].as_array_mut().unwrap().pop();
+    assert!(
+        validate_ucf_semantic_arbitration_epistemic_locks(
+            &psdl_schema,
+            &arb_schema,
+            &fixtures,
+            &forged_arch_planes
+        )
+        .is_err(),
+        "guarda deve rejeitar arquitetura com menos de 4 Planos (0, A, B, C)"
     );
 
     let mut forged_consensus = arb_schema.clone();
@@ -10562,7 +10687,8 @@ fn enforces_ucf_semantic_arbitration_epistemic_locks() {
         validate_ucf_semantic_arbitration_epistemic_locks(
             &psdl_schema,
             &forged_consensus,
-            &fixtures
+            &fixtures,
+            &arch
         )
         .is_err(),
         "guarda deve rejeitar CONSENSUS em resolution_state (H-SA-I06/H-SA-I09)"
@@ -10574,7 +10700,8 @@ fn enforces_ucf_semantic_arbitration_epistemic_locks() {
         validate_ucf_semantic_arbitration_epistemic_locks(
             &psdl_schema,
             &forged_verified,
-            &fixtures
+            &fixtures,
+            &arch
         )
         .is_err(),
         "guarda deve rejeitar promoted_to_verified=true (H-SA-I05)"

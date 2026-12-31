@@ -129,6 +129,10 @@
     "immutable_contract_refs": {
       "$ref": "#/$defs/ImmutableCoreContractRefs",
       "description": "Referências imutáveis por $id aos contratos centrais AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001."
+    },
+    "signature": {
+      "$ref": "#/$defs/Ed25519SignatureEnvelope",
+      "description": "Envelope opcional de assinatura Ed25519 (RFC 8032) sobre o preimage AOS-SIG-PREIMAGE-V1 para integridade do registro, excluído de record_digest e sem conceder autoridade ou capacidade."
     }
   },
   "allOf": [
@@ -273,6 +277,47 @@
         "recovery_contract_id": {
           "type": "string",
           "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        }
+      }
+    },
+    "Ed25519SignatureEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "signature_profile",
+        "signer_id",
+        "public_key_hex",
+        "signature_hex",
+        "domain",
+        "contract_version"
+      ],
+      "properties": {
+        "signature_profile": {
+          "type": "string",
+          "const": "ED25519"
+        },
+        "signer_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "public_key_hex": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "signature_hex": {
+          "type": "string",
+          "minLength": 128,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "domain": {
+          "type": "string",
+          "const": "ARKHE-OS:AOS-UCF-ARBITRATION-RECORD"
+        },
+        "contract_version": {
+          "type": "string",
+          "const": "0.1.0"
         }
       }
     }

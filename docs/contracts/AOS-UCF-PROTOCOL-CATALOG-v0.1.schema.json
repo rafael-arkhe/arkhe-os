@@ -12,6 +12,7 @@
     "freeze_lock": "FREEZE_NOT_AUTHORIZED",
     "fundamental_principle": "Universal Connectivity != Universal Authority",
     "authority_separation_rule": "ProtocolIdentity != ArkheAuthority",
+    "psd_gate_rule": "H-SA-I02",
     "canonical_protocol_count": 138,
     "family_counts": {
       "UCF-NET": 25,
@@ -129,6 +130,10 @@
         "$ref": "#/$defs/UniversalAdapterRequirement"
       },
       "description": "Os 15 requisitos universais dos adaptadores futuros (UCF-REQ-001..015)."
+    },
+    "cross_layer_bindings": {
+      "$ref": "#/$defs/CrossLayerBindings",
+      "description": "Matriz de costura opcional por referência com Handshake v0.2 (H-I21..H-I29, H-SA-I02) e Hardware Evidence Schema (NETWORK_EVIDENCE_ENVELOPE, HJS-I11..HJS-I15) sem duplicação de contratos."
     }
   },
   "$defs": {
@@ -136,6 +141,199 @@
       "type": "string",
       "minLength": 1,
       "pattern": ".*\\S.*"
+    },
+    "Sha256Digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "Digest SHA-256 canônico em hexadecimal minúsculo prefixado com 'sha256:'."
+    },
+    "PsdId": {
+      "type": "string",
+      "pattern": "^PSDL-[A-Z][0-9]{3}$",
+      "description": "Identificador estável de Protocol Specification Declaration (PSDL), ex.: PSDL-T001..PSDL-T012."
+    },
+    "SemVer": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$",
+      "description": "Versão semântica da declaração PSDL."
+    },
+    "PsdRefVerified": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referência imutável e verificada a uma Protocol Specification Declaration (PSDL) válida.",
+      "required": [
+        "psd_id",
+        "psd_version",
+        "declaration_digest"
+      ],
+      "properties": {
+        "psd_id": {
+          "$ref": "#/$defs/PsdId"
+        },
+        "psd_version": {
+          "$ref": "#/$defs/SemVer"
+        },
+        "declaration_digest": {
+          "$ref": "#/$defs/Sha256Digest"
+        }
+      }
+    },
+    "PsdRefPending": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Estado pendente explícito permitido exclusivamente enquanto conformance_state permanece NOT_ASSESSED.",
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "const": "PENDING_PSD"
+        }
+      }
+    },
+    "PsdRef": {
+      "description": "Referência imutável a uma PSD verificada ou estado explícito PENDING_PSD enquanto NOT_ASSESSED.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/PsdRefVerified"
+        },
+        {
+          "$ref": "#/$defs/PsdRefPending"
+        }
+      ]
+    },
+    "HomologationEvidenceRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Evidência auditável obrigatória para qualquer protocolo que saia de NOT_ASSESSED na trilha H0–H5.",
+      "required": [
+        "achieved_stage",
+        "evidence_ids",
+        "artifact_ref",
+        "artifact_digest"
+      ],
+      "properties": {
+        "achieved_stage": {
+          "$ref": "#/$defs/HomologationStage"
+        },
+        "evidence_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^EV-H-(0[1-9]|1[0-3])$"
+          }
+        },
+        "artifact_ref": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "artifact_digest": {
+          "$ref": "#/$defs/Sha256Digest"
+        }
+      }
+    },
+    "HandshakeInvariantId": {
+      "type": "string",
+      "enum": [
+        "H-I21",
+        "H-I22",
+        "H-I23",
+        "H-I24",
+        "H-I25",
+        "H-I26",
+        "H-I27",
+        "H-I28",
+        "H-I29"
+      ],
+      "description": "Invariantes normativos H-I21..H-I29 do contrato Handshake v0.2."
+    },
+    "HardwareEvidenceInvariantId": {
+      "type": "string",
+      "enum": [
+        "HJS-I11",
+        "HJS-I12",
+        "HJS-I13",
+        "HJS-I14",
+        "HJS-I15"
+      ],
+      "description": "Invariantes normativos HJS-I11..HJS-I15 do Hardware Evidence Schema."
+    },
+    "HandshakeV02Binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_ref",
+        "invariants",
+        "psd_gate_invariant",
+        "non_duplication_rule"
+      ],
+      "properties": {
+        "contract_ref": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "invariants": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 9,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/HandshakeInvariantId"
+          }
+        },
+        "psd_gate_invariant": {
+          "type": "string",
+          "const": "H-SA-I02"
+        },
+        "non_duplication_rule": {
+          "$ref": "#/$defs/NonEmptyString"
+        }
+      }
+    },
+    "HardwareEvidenceBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_ref",
+        "envelope_type",
+        "invariants",
+        "non_duplication_rule"
+      ],
+      "properties": {
+        "contract_ref": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "envelope_type": {
+          "type": "string",
+          "const": "NETWORK_EVIDENCE_ENVELOPE"
+        },
+        "invariants": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/HardwareEvidenceInvariantId"
+          }
+        },
+        "non_duplication_rule": {
+          "$ref": "#/$defs/NonEmptyString"
+        }
+      }
+    },
+    "CrossLayerBindings": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Matriz de costura opcional por referência com Handshake v0.2 e Hardware Evidence Schema sem duplicar contratos.",
+      "properties": {
+        "handshake_v0_2": {
+          "$ref": "#/$defs/HandshakeV02Binding"
+        },
+        "hardware_evidence_schema": {
+          "$ref": "#/$defs/HardwareEvidenceBinding"
+        }
+      }
     },
     "ArchitecturalPlane": {
       "type": "string",
@@ -548,7 +746,7 @@
     "ProtocolRecord": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Modelo canônico de 16 campos obrigatórios por registro de protocolo (Seção 4).",
+      "description": "Modelo canônico de 16 campos obrigatórios mais psd_ref por registro de protocolo (Seção 4 + regra H-SA-I02).",
       "required": [
         "protocol_id",
         "name",
@@ -565,7 +763,8 @@
         "dependencies",
         "known_limitations",
         "documentary_state",
-        "conformance_state"
+        "conformance_state",
+        "psd_ref"
       ],
       "properties": {
         "protocol_id": {
@@ -642,8 +841,96 @@
         "conformance_state": {
           "$ref": "#/$defs/ConformanceState",
           "description": "Estado de homologação separado do estado documental."
+        },
+        "psd_ref": {
+          "$ref": "#/$defs/PsdRef",
+          "description": "Referência imutável a uma PSD verificada ou PENDING_PSD enquanto NOT_ASSESSED (regra H-SA-I02)."
+        },
+        "homologation_evidence": {
+          "$ref": "#/$defs/HomologationEvidenceRef",
+          "description": "Artefato de evidência auditável obrigatório para qualquer estado na trilha H0–H5."
+        },
+        "cross_layer_bindings": {
+          "$ref": "#/$defs/CrossLayerBindings",
+          "description": "Vinculação opcional por protocolo com Handshake v0.2 e Hardware Evidence Schema sem duplicar contratos."
         }
-      }
+      },
+      "allOf": [
+        {
+          "description": "Regra H-SA-I02 (fail-closed): nenhum protocolo com R2, R3 ou R4 em operation_classes pode transitar de NOT_ASSESSED para H0..H5 sem psd_ref completo e verificado.",
+          "if": {
+            "type": "object",
+            "required": [
+              "operation_classes",
+              "conformance_state"
+            ],
+            "properties": {
+              "operation_classes": {
+                "contains": {
+                  "enum": [
+                    "R2",
+                    "R3",
+                    "R4"
+                  ]
+                }
+              },
+              "conformance_state": {
+                "enum": [
+                  "DISCOVERED",
+                  "TRANSPORT_VERIFIED",
+                  "PROTOCOL_VERIFIED",
+                  "IDENTITY_VERIFIED",
+                  "AUTHORITY_BOUND",
+                  "EFFECT_RECONCILED",
+                  "CONFORMANCE_VERIFIED"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "psd_ref"
+            ],
+            "properties": {
+              "psd_ref": {
+                "$ref": "#/$defs/PsdRefVerified"
+              }
+            }
+          }
+        },
+        {
+          "description": "Regra fail-closed de evidência: nenhuma promoção de conformance_state para a trilha H0..H5 é permitida sem homologation_evidence auditável.",
+          "if": {
+            "type": "object",
+            "required": [
+              "conformance_state"
+            ],
+            "properties": {
+              "conformance_state": {
+                "enum": [
+                  "DISCOVERED",
+                  "TRANSPORT_VERIFIED",
+                  "PROTOCOL_VERIFIED",
+                  "IDENTITY_VERIFIED",
+                  "AUTHORITY_BOUND",
+                  "EFFECT_RECONCILED",
+                  "CONFORMANCE_VERIFIED"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "homologation_evidence"
+            ],
+            "properties": {
+              "homologation_evidence": {
+                "$ref": "#/$defs/HomologationEvidenceRef"
+              }
+            }
+          }
+        }
+      ]
     },
     "TaxonomicCorrection": {
       "type": "object",
@@ -697,8 +984,46 @@
         },
         "non_collapse_invariant": {
           "$ref": "#/$defs/NonEmptyString"
+        },
+        "psd_ref": {
+          "$ref": "#/$defs/PsdRefVerified",
+          "description": "Referência imutável opcional a uma PSD verificada aplicável à tecnologia (obrigatória para C2PA em TAX-CORR-16)."
         }
-      }
+      },
+      "allOf": [
+        {
+          "description": "Regra fail-closed de não-colapso para C2PA (TAX-CORR-16): preserva catalog_protocol_id=null, external_contract_ref=AOS-PROVENANCE-001 e psd_ref verificado.",
+          "if": {
+            "type": "object",
+            "required": [
+              "technology"
+            ],
+            "properties": {
+              "technology": {
+                "const": "C2PA"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "catalog_protocol_id",
+              "external_contract_ref",
+              "psd_ref"
+            ],
+            "properties": {
+              "catalog_protocol_id": {
+                "type": "null"
+              },
+              "external_contract_ref": {
+                "const": "AOS-PROVENANCE-001"
+              },
+              "psd_ref": {
+                "$ref": "#/$defs/PsdRefVerified"
+              }
+            }
+          }
+        }
+      ]
     },
     "IotTelemetryCase": {
       "type": "object",

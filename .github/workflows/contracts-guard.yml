@@ -1,7 +1,8 @@
 # Workflow dedicado de validação fail-closed para contratos normativos em docs/contracts/**,
 # artefatos de dispositivo em device/arkhe/**, suítes Python de contratos em tests/, o
 # portão Rust+Python de conformidade AOS-JSON-C14N-1 e UCF (arkhe-usf, arkhe-os-core, arkhe-ai-mcp)
-# e o portão de smoke + testes adversariais da ponte FFI (arkhe-ffi e bindings/python/arkhe_ffi.py).
+# e o portão de smoke, segurança de memória (ASan/UBSan/LSan) e testes adversariais da ponte FFI
+# (crates/arkhe-ffi, bindings/c/arkhe_ffi.h e bindings/python/arkhe_ffi.py).
 name: Contracts Guard
 
 on:
@@ -198,17 +199,30 @@ jobs:
       - name: Build arkhe-ffi cdylib (fail-closed)
         run: cargo build --locked -p arkhe-ffi
 
-      - name: Run C11 ASan/UBSan memory safety test against libarkhe_ffi (bindings/c/arkhe_ffi.h)
+      - name: Run C11 ASan/UBSan/LSan memory safety test against libarkhe_ffi (fail-closed)
         run: |
           set -euo pipefail
+          command -v clang >/dev/null 2>&1 || {
+            echo "FAIL_CLOSED: compilador clang ausente para validação ASan/UBSan da fronteira C-ABI." >&2
+            exit 1
+          }
+          for req in bindings/c/arkhe_ffi.h bindings/c/test_arkhe_ffi_asan.c target/debug/libarkhe_ffi.so; do
+            if [ ! -f "$req" ]; then
+              echo "FAIL_CLOSED: artefato obrigatório ausente para verificação C-ABI: $req" >&2
+              exit 1
+            fi
+          done
           clang -std=c11 -Wall -Wextra -Werror -pedantic -x c -fsyntax-only bindings/c/arkhe_ffi.h
           tmp_bin="$(mktemp /tmp/test_arkhe_ffi_asan.XXXXXX)"
           trap 'rm -f "$tmp_bin"' EXIT
           clang -std=c11 -Wall -Wextra -Werror -pedantic -O1 -g -fno-omit-frame-pointer \
-            -fsanitize=address,undefined \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
             -Ibindings/c bindings/c/test_arkhe_ffi_asan.c \
             -Ltarget/debug -larkhe_ffi -Wl,-rpath,target/debug \
             -o "$tmp_bin"
+          ASAN_OPTIONS="detect_leaks=1:halt_on_error=1:abort_on_error=1:strict_string_checks=1:detect_stack_use_after_return=1:check_initialization_order=1:strict_init_order=1" \
+          UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1" \
+          LSAN_OPTIONS="exitcode=23:print_suppressions=0" \
           "$tmp_bin"
 
       - name: Run Python FFI smoke and adversarial self-tests (fail-closed)

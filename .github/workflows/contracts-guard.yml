@@ -27,6 +27,7 @@ on:
       - 'tools/juno_wss_conformance.py'
       - 'tools/scripts/verify_aos_json_c14n_1.py'
       - 'tools/scripts/verify_aos_ucf_s0_s9.py'
+      - 'tools/scripts/verify_arkhe_linux_contracts.py'
       - 'crates/arkhe-usf/**'
       - 'crates/arkhe-os-core/**'
       - 'crates/arkhe-os-verify/**'
@@ -53,6 +54,7 @@ on:
       - 'tools/juno_wss_conformance.py'
       - 'tools/scripts/verify_aos_json_c14n_1.py'
       - 'tools/scripts/verify_aos_ucf_s0_s9.py'
+      - 'tools/scripts/verify_arkhe_linux_contracts.py'
       - 'crates/arkhe-usf/**'
       - 'crates/arkhe-os-core/**'
       - 'crates/arkhe-os-verify/**'
@@ -125,6 +127,9 @@ jobs:
 
       - name: Run ASI control conformance verifier self-check (fail-closed)
         run: python3 -O scripts/verify_asi_control_conformance.py --check-schema --json
+
+      - name: Run ARKHE-LINUX offline contracts verifier (fail-closed)
+        run: python3 -O tools/scripts/verify_arkhe_linux_contracts.py --check-locks --self-test --json
 
   aos-json-c14n-ucf-guard:
     name: AOS-JSON-C14N-1 & UCF Conformance Gate (Rust + Python)

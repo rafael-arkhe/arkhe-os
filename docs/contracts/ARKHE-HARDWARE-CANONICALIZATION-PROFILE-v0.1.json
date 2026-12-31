@@ -3,13 +3,13 @@
   "contract_version": "0.1.0",
   "profile_id": "ARKHE-HARDWARE-C14N-1",
   "program": "ARKHE-HARDWARE-R&D",
-  "title": "ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1 — Perfil Canônico de Hardware (RFC 8785 JCS, UTF-8/Unicode 18.0.0 NFC, SHA-256, PureEdDSA Ed25519) e Vetores CAN-T001..CAN-T032",
-  "description": "Especificação normativa da camada de canonicalização determinística para artefatos de P&D de hardware (H01–H05): RFC 8785 (JCS) + RFC 7493 (I-JSON), UTF-8/Unicode 18.0.0 NFC sem auto-normalização, domínio numérico sem ponto flutuante com reconciliação metrológica inteira, separação criptográfica SHA-256 em 6 domínios de hardware e envelope de assinatura PureEdDSA Ed25519 (RFC 8032, S canônico < L) com LENGTH_PREFIX UINT32_BE e 32 vetores de conformidade CAN-T001..CAN-T032 verificados em paralelo em Python e Rust (crates/arkhe-usf).",
+  "title": "ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1 — Perfil Canônico de Hardware (RFC 8785 JCS, UTF-8/Unicode 15.1.0↔18.0.0 NFC, Inteiros Seguros com Sinal, SHA-256 Documental, PureEdDSA Ed25519 9 Domínios) e Vetores CAN-T001..CAN-T032",
+  "description": "Especificação normativa consolidada da camada de canonicalização determinística para artefatos de P&D de hardware (H01–H05): RFC 8785 (JCS) + RFC 7493 (I-JSON), ponte Unicode 15.1.0 NFC ↔ 18.0.0 NFC sem auto-normalização, inteiros seguros com sinal [-(2^53-1), +(2^53-1)] rejeitando -0/floats/expoentes/NaN/Infinity, limites operacionais fail-closed, 14 invariantes (CAN-I01..I14), 12 ameaças (CAN-T01..T12), 27 códigos de erro (CAN-E001..E027), digest documental separado do digest do arquivo bruto, framing Ed25519 normativo (ARKHE:HARDWARE:SIGNATURE:V1\\x00 || LP32(purpose) || LP32(schema_id) || LP32(schema_version) || document_digest) cobrindo os 9 domínios (PARTNER_SUBMISSION..EVIDENCE_EVENT) e 32 vetores CAN-T001..CAN-T032 verificados em paralelo em Python e Rust (crates/arkhe-usf).",
   "base_standard": "RFC 8785 (JCS) + RFC 7493 (I-JSON) + Unicode UAX #15 (18.0.0 NFC) + FIPS 180-4 (SHA-256) + RFC 8032 (PureEdDSA Ed25519)",
   "parent_profile_ref": {
     "profile_id": "AOS-JSON-C14N-1",
     "path": "docs/contracts/AOS-JSON-C14N-1-PROFILE.json",
-    "reconciliation_note": "Herda integralmente a política UTF-8/Unicode 18.0.0 NFC fail-closed, ordenação UTF-16 RFC 8785 e domínio numérico NON_NEGATIVE_SAFE_INTEGER_ONLY de AOS-JSON-C14N-1, reconciliando grandezas metrológicas contínuas de hardware em representações inteiras/decimais canônicas determinísticas."
+    "reconciliation_note": "Herda a política UTF-8/Unicode 18.0.0 NFC fail-closed (com ponte explícita de compatibilidade Unicode 15.1.0 NFC ↔ 18.0.0 NFC) e ordenação UTF-16 RFC 8785 de AOS-JSON-C14N-1, estendendo numeric_domain para inteiros seguros com sinal [-(2^53-1), +(2^53-1)] (rejeitando -0, floats, expoentes e NaN/Infinity) para suportar deltas físicos/metrológicos negativos sem ponto flutuante."
   },
   "read_only_hardware_refs": [
     "docs/contracts/ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1.md",
@@ -35,15 +35,26 @@
       "crate": "unicode-normalization",
       "pinned_version": "=0.1.26",
       "embedded_unicode_version": "18.0.0"
+    },
+    "compatibility_bridge": {
+      "baseline_spec_unicode_version": "15.1.0",
+      "pinned_runtime_unicode_version": "18.0.0",
+      "normalization_form": "NFC",
+      "pinned_table_path": "docs/contracts/AOS-JSON-C14N-1-UCD-18.0.0-NFC-TABLE.json",
+      "pinned_table_sha256": "110134b26873862fa06f6996bf3e7d6bd57211825128ff80b046c24b451ffea9",
+      "rust_crate": "unicode-normalization =0.1.26",
+      "stability_policy": "UNICODE_NORMALIZATION_STABILITY_FORWARD_COMPATIBLE",
+      "rationale": "Pela política de estabilidade de normalização do Consórcio Unicode (UAX #15), toda string válida em Unicode 15.1.0 NFC permanece idêntica em Unicode 18.0.0 NFC. Para eliminar deriva entre a stdlib Python (unicodedata 15.1.0 no Python 3.12) e o crate Rust unicode-normalization =0.1.26 (Unicode 18.0.0), ambos os verificadores aplicam estritamente Unicode 18.0.0 NFC usando a tabela pinada AOS-JSON-C14N-1-UCD-18.0.0-NFC-TABLE.json (verificada por SHA-256), garantindo paridade bit-a-bit inclusive para pontos de código introduzidos entre 15.1.0 e 18.0.0 (como U+05C9 U+05C8 em CAN-T010)."
     }
   },
   "numeric_domain": {
-    "allowed_kind": "NON_NEGATIVE_SAFE_INTEGER_ONLY",
-    "min_value": 0,
+    "allowed_kind": "SIGNED_SAFE_INTEGER_ONLY",
+    "min_value": -9007199254740991,
+    "min_value_formula": "-(2^53 - 1)",
     "max_value": 9007199254740991,
     "max_value_formula": "2^53 - 1",
-    "lexical_grammar": "^(0|[1-9][0-9]*)$",
-    "forbid_negative": true,
+    "lexical_grammar": "^(0|-?[1-9][0-9]*)$",
+    "forbid_negative": false,
     "forbid_negative_zero": true,
     "forbid_floats": true,
     "forbid_exponents": true,
@@ -55,11 +66,35 @@
       "-Infinity"
     ],
     "rejection_codes": {
-      "negative_or_neg_zero": "REJECTED_NEGATIVE_OR_NEG_ZERO",
+      "negative_zero": "REJECTED_NEGATIVE_ZERO",
       "float_or_exponent": "REJECTED_FLOAT_OR_EXPONENT",
       "out_of_range": "REJECTED_INTEGER_OUT_OF_SAFE_RANGE",
       "leading_zero": "REJECTED_LEADING_ZERO_NUMBER",
       "non_finite": "REJECTED_NON_FINITE_NUMBER"
+    },
+    "canonical_error_codes": {
+      "float_or_exponent": "CAN-E010",
+      "negative_zero": "CAN-E011",
+      "leading_zero": "CAN-E012",
+      "non_finite": "CAN-E013",
+      "out_of_range": "CAN-E014"
+    }
+  },
+  "operational_limits": {
+    "max_document_bytes": 16777216,
+    "max_depth": 32,
+    "max_properties": 4096,
+    "max_array_items": 65536,
+    "max_string_bytes": 1048576,
+    "max_key_utf8_bytes": 256,
+    "enforcement_mode": "FAIL_CLOSED",
+    "error_codes": {
+      "max_document_bytes": "CAN-E015",
+      "max_depth": "CAN-E016",
+      "max_properties": "CAN-E017",
+      "max_array_items": "CAN-E018",
+      "max_string_bytes": "CAN-E019",
+      "max_key_utf8_bytes": "CAN-E020"
     }
   },
   "hardware_metrology_reconciliation": {
@@ -122,7 +157,7 @@
         "forbid_negative_zero_sign": true,
         "canonical_zero_sign": "POS",
         "rejection_codes": {
-          "negative_zero_sign": "REJECTED_NEGATIVE_OR_NEG_ZERO",
+          "negative_zero_sign": "REJECTED_NEGATIVE_ZERO",
           "invalid_sign": "REJECTED_INVALID_RATIO_SIGN",
           "scale_out_of_bounds": "REJECTED_RATIO_SCALE_OUT_OF_BOUNDS"
         }
@@ -135,7 +170,7 @@
     "key_sort_order": "RFC8785_UTF16_CODE_UNIT_UNSIGNED_ASC",
     "locale_independent": true,
     "require_root_object": true,
-    "max_nesting_depth": 64,
+    "max_nesting_depth": 32,
     "forbidden_payload_envelope_fields": [
       "artifact_digest",
       "hardware_digest",
@@ -187,6 +222,16 @@
         "kind": "sequence"
       }
     ]
+  },
+  "document_digest": {
+    "hash_algorithm": "SHA-256",
+    "domain_prefix_ascii": "ARKHE:HARDWARE:DOCUMENT:DIGEST:V1",
+    "domain_prefix_null_terminated_hex": "41524b48453a48415244574152453a444f43554d454e543a4449474553543a563100",
+    "domain_prefix_byte_length": 34,
+    "formula": "SHA256(\"ARKHE:HARDWARE:DOCUMENT:DIGEST:V1\\x00\" || CANONICAL_JSON_BYTES)",
+    "raw_file_digest_formula": "SHA256(ORIGINAL_FILE_BYTES)",
+    "raw_vs_canonical_separation_required": true,
+    "rationale": "O digest documental canônico (ARKHE:HARDWARE:DOCUMENT:DIGEST:V1\\x00 || CANONICAL_JSON_BYTES) é estritamente separado do digest do arquivo bruto original (SHA256(ORIGINAL_FILE_BYTES)) e do SHA-256 JCS sem domínio, impedindo confusão entre custódia de arquivo bruto e assinatura de documento JSON canônico."
   },
   "domain_separators": {
     "count": 6,
@@ -340,48 +385,538 @@
       "signature_mismatch": "REJECTED_ED25519_SIGNATURE_MISMATCH",
       "digest_domain_confusion": "REJECTED_DIGEST_DOMAIN_CONFUSION",
       "length_prefix_overflow": "REJECTED_LENGTH_PREFIX_OVERFLOW"
+    },
+    "normative_ed25519_framing": {
+      "magic_ascii": "ARKHE:HARDWARE:SIGNATURE:V1",
+      "magic_null_terminated_hex": "41524b48453a48415244574152453a5349474e41545552453a563100",
+      "magic_bytes": 28,
+      "lp32_encoding": "UINT32_BE(len(field_utf8_bytes)) || field_utf8_bytes",
+      "fields_order": [
+        "magic_null_terminated",
+        "LP32(purpose)",
+        "LP32(schema_id)",
+        "LP32(schema_version)",
+        "document_digest"
+      ],
+      "formula": "ARKHE:HARDWARE:SIGNATURE:V1\\x00 || LP32(purpose) || LP32(schema_id) || LP32(schema_version) || document_digest",
+      "document_digest_bytes": 32,
+      "domain_count": 9,
+      "domains": [
+        {
+          "id": "HW-SIG-DOM-01",
+          "purpose": "PARTNER_SUBMISSION",
+          "schema_id": "ARKHE-HARDWARE-PARTNER-INTEGRATION-CONTRACT-v0.1",
+          "schema_version": "0.1.0",
+          "description": "Submissão de pacotes de dados ou artefatos por parceiro externo (foundry, OSAT, laboratório metrológico ou fornecedor)."
+        },
+        {
+          "id": "HW-SIG-DOM-02",
+          "purpose": "CALIBRATION_CERT",
+          "schema_id": "ARKHE-HARDWARE-CALIBRATION-EVIDENCE-CONTRACT-v0.1",
+          "schema_version": "0.1.0",
+          "description": "Certificado de calibração rastreável SI/ISO-IEC 17025 e orçamento de incerteza GUM."
+        },
+        {
+          "id": "HW-SIG-DOM-03",
+          "purpose": "BENCH_RECORD",
+          "schema_id": "ARKHE-HARDWARE-RD-METROLOGY-HSE-EVIDENCE-v0.1",
+          "schema_version": "0.1.0",
+          "description": "Registro de bancada, condições ambientais e medições metrológicas brutas."
+        },
+        {
+          "id": "HW-SIG-DOM-04",
+          "purpose": "HSE_CLEARANCE",
+          "schema_id": "ARKHE-HARDWARE-RD-METROLOGY-HSE-EVIDENCE-v0.1",
+          "schema_version": "0.1.0",
+          "description": "Pacote de liberação HSE, limites físicos e matriz de intertravamentos (interlocks/E-stop)."
+        },
+        {
+          "id": "HW-SIG-DOM-05",
+          "purpose": "HBOM_MANIFEST",
+          "schema_id": "ARKHE-HARDWARE-RD-SUPPLY-CHAIN-BOUNDARY-v0.1",
+          "schema_version": "0.1.0",
+          "description": "Manifesto HBOM, rastreabilidade de lotes e triagem antifalsificação na cadeia de suprimentos."
+        },
+        {
+          "id": "HW-SIG-DOM-06",
+          "purpose": "ARTIFACT",
+          "schema_id": "ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1",
+          "schema_version": "0.1.0",
+          "description": "Artefato de projeto de hardware (esquemáticos, CAD, gerbers, RTL, bitstreams e firmwares)."
+        },
+        {
+          "id": "HW-SIG-DOM-07",
+          "purpose": "DIGITAL_TWIN_HANDSHAKE",
+          "schema_id": "ARKHE-HARDWARE-DIGITAL-TWIN-HANDSHAKE-v0.1",
+          "schema_version": "0.1.0",
+          "description": "Pacote de pré-registro e handshake ASME V&V 40 do gêmeo digital."
+        },
+        {
+          "id": "HW-SIG-DOM-08",
+          "purpose": "HOMOLOGATION_DOSSIER",
+          "schema_id": "ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1",
+          "schema_version": "0.1.0",
+          "description": "Dossiê consolidado de homologação de hardware nas fases F0–F6."
+        },
+        {
+          "id": "HW-SIG-DOM-09",
+          "purpose": "EVIDENCE_EVENT",
+          "schema_id": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2",
+          "schema_version": "0.2.0",
+          "description": "Evento imutável de ingestão, custódia ou validação independente no ledger de evidências de hardware."
+        }
+      ]
     }
   },
   "invariants": [
     {
-      "id": "HW-C14N-I01",
+      "id": "CAN-I01",
       "name": "rfc8785_jcs_determinism_and_utf16_order",
-      "summary": "Serialização JSON segue estritamente RFC 8785 (JCS) com ordenação por unidades UTF-16 unsigned e idempotência garantida."
+      "summary": "Serialização JSON segue estritamente RFC 8785 (JCS) com ordenação por unidades UTF-16 unsigned, escapes mínimos e idempotência garantida."
     },
     {
-      "id": "HW-C14N-I02",
-      "name": "strict_unicode_18_nfc_no_auto_normalize",
-      "summary": "Strings fora de Unicode 18.0.0 NFC, BOM UTF-8, UTF-8 inválido e surrogates isolados falham fechado sem auto-normalização."
+      "id": "CAN-I02",
+      "name": "strict_utf8_no_bom_and_no_lone_surrogates",
+      "summary": "Entrada deve ser UTF-8 estrito sem BOM (EF BB BF) e sem surrogates UTF-16 isolados (U+D800..U+DFFF)."
     },
     {
-      "id": "HW-C14N-I03",
-      "name": "no_float_safe_integer_and_metrology_bounds",
-      "summary": "Proíbe ponto flutuante, expoentes, negativos, -0 e inteiros > 2^53-1; impõe limites fechados em *_ppm, *_ppb, *_bps, *_dec, RATIONAL_UINT_PAIR e SIGNED_DECIMAL_SCALED_UINT."
+      "id": "CAN-I03",
+      "name": "strict_unicode_nfc_bridge_no_auto_normalize",
+      "summary": "Strings e chaves fora de Unicode 18.0.0 NFC (com ponte explícita 15.1.0 NFC ↔ 18.0.0 NFC via tabela pinada) falham fechado sem auto-normalização."
     },
     {
-      "id": "HW-C14N-I04",
-      "name": "duplicate_key_and_envelope_isolation",
-      "summary": "Rejeita chaves duplicadas após escape JSON, campos de envelope na raiz do payload e raiz não-objeto."
+      "id": "CAN-I04",
+      "name": "signed_safe_integer_domain_forbid_neg_zero_and_floats",
+      "summary": "Domínio numérico restrito a inteiros seguros com sinal [-(2^53-1), +(2^53-1)], rejeitando -0, zeros à esquerda, ponto flutuante, expoentes e NaN/Infinity."
     },
     {
-      "id": "HW-C14N-I05",
+      "id": "CAN-I05",
+      "name": "hardware_metrology_bounds_and_canonical_encodings",
+      "summary": "Impõe limites fechados e representações determinísticas sem float em *_ppm, *_ppb, *_bps, *_dec, RATIONAL_UINT_PAIR e SIGNED_DECIMAL_SCALED_UINT."
+    },
+    {
+      "id": "CAN-I06",
+      "name": "duplicate_key_and_root_object_enforcement",
+      "summary": "Rejeita chaves duplicadas (literais ou após decodificação de escapes \\uXXXX), sintaxe inválida, dados excedentes e raiz JSON não-objeto."
+    },
+    {
+      "id": "CAN-I07",
+      "name": "payload_envelope_isolation",
+      "summary": "Rejeita campos de envelope (artifact_digest, hardware_digest, signature, signature_envelope, hardware_signature_envelope, integrity, homologation_state) na raiz do payload."
+    },
+    {
+      "id": "CAN-I08",
       "name": "explicit_array_set_vs_sequence_semantics",
-      "summary": "Conjuntos de strings/catálogos rejeitam duplicatas e ordenam por UTF-16 unsigned; sequências preservam estritamente a ordem."
+      "summary": "Arrays-conjunto de strings/catálogos rejeitam duplicatas e ordenam por UTF-16 unsigned; arrays-sequência preservam estritamente a ordem original."
     },
     {
-      "id": "HW-C14N-I06",
-      "name": "six_hardware_sha256_domain_separators",
-      "summary": "Separa criptograficamente os 6 domínios de hardware via SHA-256(ASCII(domain) || 0x00 || JCS_UTF8(payload))."
+      "id": "CAN-I09",
+      "name": "fail_closed_operational_resource_limits",
+      "summary": "Impõe limites operacionais rígidos fail-closed: max_document_bytes=16777216, max_depth=32, max_properties=4096, max_array_items=65536, max_string_bytes=1048576 e max_key_utf8_bytes=256."
     },
     {
-      "id": "HW-C14N-I07",
-      "name": "ed25519_low_s_and_uint32_be_length_prefix",
-      "summary": "Assinatura PureEdDSA Ed25519 (RFC 8032, S < L canônico) sobre preimage binário com LENGTH_PREFIX UINT32_BE contra deslocamento de fronteira."
+      "id": "CAN-I10",
+      "name": "canonical_document_digest_separated_from_raw_file",
+      "summary": "Calcula digest documental SHA256(\"ARKHE:HARDWARE:DOCUMENT:DIGEST:V1\\x00\" || CANONICAL_JSON_BYTES) estritamente separado de SHA256(ORIGINAL_FILE_BYTES) e do JCS bruto."
     },
     {
-      "id": "HW-C14N-I08",
-      "name": "dual_language_rust_python_conformance_parity",
-      "summary": "Todos os 32 vetores CAN-T001..CAN-T032 são validados em paralelo em Python e Rust (crates/arkhe-usf) no contracts-guard preservando as travas de Fase 0."
+      "id": "CAN-I11",
+      "name": "prefix_free_hardware_sha256_domain_separators",
+      "summary": "Separa criptograficamente os domínios de hardware com prefixos ASCII terminados por 0x00 livres de prefixo entre si."
+    },
+    {
+      "id": "CAN-I12",
+      "name": "normative_ed25519_lp32_framing_nine_domains",
+      "summary": "Assinatura Ed25519 normativa sobre ARKHE:HARDWARE:SIGNATURE:V1\\x00 || LP32(purpose) || LP32(schema_id) || LP32(schema_version) || document_digest cobrindo os 9 domínios (PARTNER_SUBMISSION..EVIDENCE_EVENT)."
+    },
+    {
+      "id": "CAN-I13",
+      "name": "ed25519_canonical_low_s_and_strict_lengths",
+      "summary": "PureEdDSA Ed25519 (RFC 8032) exige chave pública de 32 bytes na curva, assinatura de 64 bytes e escalar S canônico (< L) contra maleabilidade."
+    },
+    {
+      "id": "CAN-I14",
+      "name": "dual_language_rust_python_bit_exact_parity",
+      "summary": "Todos os 32 vetores CAN-T001..CAN-T032, os 27 códigos CAN-E001..E027 e os 9 domínios Ed25519 são verificados com paridade bit-a-bit em Python e Rust preservando travas de Fase 0."
+    }
+  ],
+  "threats": [
+    {
+      "id": "CAN-T01",
+      "name": "canonicalization_ambiguity_and_key_reordering",
+      "stride": "Tampering",
+      "description": "Reordenação de chaves, variação de espaços em branco ou escapes alternativos gerando digests divergentes para o mesmo conteúdo lógico.",
+      "mitigated_by_invariants": [
+        "CAN-I01",
+        "CAN-I14"
+      ],
+      "error_codes": [
+        "CAN-E006"
+      ]
+    },
+    {
+      "id": "CAN-T02",
+      "name": "unicode_non_nfc_drift_and_silent_auto_normalization",
+      "stride": "Spoofing",
+      "description": "Strings NFD/NFKC/NFKD, singletons ou divergência Unicode 15.1.0 vs 18.0.0 alterando silenciosamente bytes assinados ou confundindo identificadores.",
+      "mitigated_by_invariants": [
+        "CAN-I03"
+      ],
+      "error_codes": [
+        "CAN-E005"
+      ]
+    },
+    {
+      "id": "CAN-T03",
+      "name": "utf8_bom_invalid_bytes_and_lone_surrogate_smuggling",
+      "stride": "Tampering",
+      "description": "Injeção de BOM UTF-8, sequências UTF-8 inválidas ou surrogates UTF-16 isolados causando divergência entre parsers Python e Rust.",
+      "mitigated_by_invariants": [
+        "CAN-I02"
+      ],
+      "error_codes": [
+        "CAN-E002",
+        "CAN-E003",
+        "CAN-E004"
+      ]
+    },
+    {
+      "id": "CAN-T04",
+      "name": "ieee754_float_neg_zero_and_non_finite_divergence",
+      "stride": "Tampering",
+      "description": "Literais de ponto flutuante, notação exponencial, -0, zeros à esquerda ou NaN/Infinity introduzindo arredondamento não determinístico entre plataformas.",
+      "mitigated_by_invariants": [
+        "CAN-I04"
+      ],
+      "error_codes": [
+        "CAN-E010",
+        "CAN-E011",
+        "CAN-E012",
+        "CAN-E013"
+      ]
+    },
+    {
+      "id": "CAN-T05",
+      "name": "safe_integer_overflow_and_metrology_bounds_bypass",
+      "stride": "Tampering",
+      "description": "Inteiros fora de [-(2^53-1), +(2^53-1)] perdendo precisão em runtimes IEEE-754 ou métricas de hardware (*_ppm, *_ppb, *_bps, *_dec, racionais) fora de domínio.",
+      "mitigated_by_invariants": [
+        "CAN-I04",
+        "CAN-I05"
+      ],
+      "error_codes": [
+        "CAN-E014",
+        "CAN-E021"
+      ]
+    },
+    {
+      "id": "CAN-T06",
+      "name": "duplicate_key_shadowing_and_trailing_smuggling",
+      "stride": "Elevation of Privilege",
+      "description": "Chaves duplicadas (literais ou via escape \\uXXXX), raiz não-objeto ou bytes excedentes pós-JSON induzindo divergência semântica entre verificadores.",
+      "mitigated_by_invariants": [
+        "CAN-I06"
+      ],
+      "error_codes": [
+        "CAN-E001",
+        "CAN-E006",
+        "CAN-E007",
+        "CAN-E008",
+        "CAN-E009"
+      ]
+    },
+    {
+      "id": "CAN-T07",
+      "name": "payload_envelope_confusion_and_self_reference",
+      "stride": "Spoofing",
+      "description": "Contrabando de campos de assinatura, digest ou estado de homologação na raiz do payload canônico.",
+      "mitigated_by_invariants": [
+        "CAN-I07"
+      ],
+      "error_codes": [
+        "CAN-E022"
+      ]
+    },
+    {
+      "id": "CAN-T08",
+      "name": "array_set_sequence_confusion_and_duplicate_members",
+      "stride": "Tampering",
+      "description": "Injeção de membros duplicados em conjuntos/catálogos ou reordenação indevida de sequências críticas de segurança (interlocks/procedimentos).",
+      "mitigated_by_invariants": [
+        "CAN-I08"
+      ],
+      "error_codes": [
+        "CAN-E023"
+      ]
+    },
+    {
+      "id": "CAN-T09",
+      "name": "parser_resource_exhaustion_dos",
+      "stride": "Denial of Service",
+      "description": "Exaustão de memória ou pilha via documento > 16 MiB, profundidade > 32, > 4096 propriedades, > 65536 itens de array, string > 1 MiB ou chave > 256 bytes UTF-8.",
+      "mitigated_by_invariants": [
+        "CAN-I09"
+      ],
+      "error_codes": [
+        "CAN-E015",
+        "CAN-E016",
+        "CAN-E017",
+        "CAN-E018",
+        "CAN-E019",
+        "CAN-E020"
+      ]
+    },
+    {
+      "id": "CAN-T10",
+      "name": "raw_file_vs_canonical_document_digest_confusion",
+      "stride": "Repudiation",
+      "description": "Reaproveitamento de SHA256(ORIGINAL_FILE_BYTES) ou JCS bruto como se fosse o digest documental separado por domínio.",
+      "mitigated_by_invariants": [
+        "CAN-I10",
+        "CAN-I11"
+      ],
+      "error_codes": [
+        "CAN-E024"
+      ]
+    },
+    {
+      "id": "CAN-T11",
+      "name": "cross_domain_signature_replay_and_lp32_boundary_shift",
+      "stride": "Spoofing",
+      "description": "Replay de assinatura válida entre os 9 domínios (PARTNER_SUBMISSION..EVIDENCE_EVENT) ou deslocamento de fronteira entre purpose, schema_id e schema_version.",
+      "mitigated_by_invariants": [
+        "CAN-I11",
+        "CAN-I12"
+      ],
+      "error_codes": [
+        "CAN-E024",
+        "CAN-E025",
+        "CAN-E027"
+      ]
+    },
+    {
+      "id": "CAN-T12",
+      "name": "ed25519_malleability_truncation_and_verifier_drift",
+      "stride": "Repudiation",
+      "description": "Assinatura Ed25519 maleável (S >= L), chave/assinatura truncada ou fora da curva, ou divergência entre verificadores Python e Rust.",
+      "mitigated_by_invariants": [
+        "CAN-I13",
+        "CAN-I14"
+      ],
+      "error_codes": [
+        "CAN-E026",
+        "CAN-E027"
+      ]
+    }
+  ],
+  "error_codes": [
+    {
+      "code": "CAN-E001",
+      "symbolic_name": "REJECTED_EMPTY_INPUT",
+      "category": "syntax",
+      "invariant_ref": "CAN-I06",
+      "description": "Entrada JSON vazia ou composta apenas por espaços em branco."
+    },
+    {
+      "code": "CAN-E002",
+      "symbolic_name": "REJECTED_UTF8_BOM",
+      "category": "encoding",
+      "invariant_ref": "CAN-I02",
+      "description": "Presença de BOM UTF-8 (EF BB BF) no início do documento."
+    },
+    {
+      "code": "CAN-E003",
+      "symbolic_name": "REJECTED_INVALID_UTF8",
+      "category": "encoding",
+      "invariant_ref": "CAN-I02",
+      "description": "Sequência de bytes inválida sob UTF-8 estrito."
+    },
+    {
+      "code": "CAN-E004",
+      "symbolic_name": "REJECTED_LONE_SURROGATE",
+      "category": "encoding",
+      "invariant_ref": "CAN-I02",
+      "description": "Surrogate UTF-16 isolado (U+D800..U+DFFF) em escape \\uXXXX."
+    },
+    {
+      "code": "CAN-E005",
+      "symbolic_name": "REJECTED_NON_NFC_STRING",
+      "category": "unicode",
+      "invariant_ref": "CAN-I03",
+      "description": "Chave, valor string ou metadado de assinatura fora de Unicode 18.0.0 NFC."
+    },
+    {
+      "code": "CAN-E006",
+      "symbolic_name": "REJECTED_JSON_SYNTAX",
+      "category": "syntax",
+      "invariant_ref": "CAN-I06",
+      "description": "Erro sintático JSON, caractere de controle sem escape ou escape inválido."
+    },
+    {
+      "code": "CAN-E007",
+      "symbolic_name": "REJECTED_TRAILING_DATA",
+      "category": "syntax",
+      "invariant_ref": "CAN-I06",
+      "description": "Bytes excedentes após o término do valor JSON raiz."
+    },
+    {
+      "code": "CAN-E008",
+      "symbolic_name": "REJECTED_ROOT_MUST_BE_OBJECT",
+      "category": "structure",
+      "invariant_ref": "CAN-I06",
+      "description": "O valor JSON raiz não é um objeto ({...})."
+    },
+    {
+      "code": "CAN-E009",
+      "symbolic_name": "REJECTED_DUPLICATE_KEY",
+      "category": "structure",
+      "invariant_ref": "CAN-I06",
+      "description": "Chave duplicada em objeto JSON (literal ou após decodificação de escape)."
+    },
+    {
+      "code": "CAN-E010",
+      "symbolic_name": "REJECTED_FLOAT_OR_EXPONENT",
+      "category": "numeric",
+      "invariant_ref": "CAN-I04",
+      "description": "Literal de ponto flutuante ou notação exponencial estritamente proibido."
+    },
+    {
+      "code": "CAN-E011",
+      "symbolic_name": "REJECTED_NEGATIVE_ZERO",
+      "category": "numeric",
+      "invariant_ref": "CAN-I04",
+      "description": "Zero negativo (-0 ou SIGNED_DECIMAL_SCALED_UINT com sign=NEG e magnitude=0) proibido."
+    },
+    {
+      "code": "CAN-E012",
+      "symbolic_name": "REJECTED_LEADING_ZERO_NUMBER",
+      "category": "numeric",
+      "invariant_ref": "CAN-I04",
+      "description": "Zero à esquerda em literal inteiro (01, -01) proibido."
+    },
+    {
+      "code": "CAN-E013",
+      "symbolic_name": "REJECTED_NON_FINITE_NUMBER",
+      "category": "numeric",
+      "invariant_ref": "CAN-I04",
+      "description": "Literal numérico não finito (NaN, -NaN, Infinity, -Infinity) proibido."
+    },
+    {
+      "code": "CAN-E014",
+      "symbolic_name": "REJECTED_INTEGER_OUT_OF_SAFE_RANGE",
+      "category": "numeric",
+      "invariant_ref": "CAN-I04",
+      "description": "Inteiro fora do domínio seguro com sinal [-(2^53-1), +(2^53-1)]."
+    },
+    {
+      "code": "CAN-E015",
+      "symbolic_name": "REJECTED_MAX_DOCUMENT_BYTES_EXCEEDED",
+      "category": "limits",
+      "invariant_ref": "CAN-I09",
+      "description": "Documento excede o limite operacional max_document_bytes (16.777.216 bytes)."
+    },
+    {
+      "code": "CAN-E016",
+      "symbolic_name": "REJECTED_MAX_DEPTH_EXCEEDED",
+      "category": "limits",
+      "invariant_ref": "CAN-I09",
+      "description": "Profundidade de aninhamento JSON excede max_depth (32 níveis)."
+    },
+    {
+      "code": "CAN-E017",
+      "symbolic_name": "REJECTED_MAX_PROPERTIES_EXCEEDED",
+      "category": "limits",
+      "invariant_ref": "CAN-I09",
+      "description": "Número de propriedades de um objeto excede max_properties (4.096)."
+    },
+    {
+      "code": "CAN-E018",
+      "symbolic_name": "REJECTED_MAX_ARRAY_ITEMS_EXCEEDED",
+      "category": "limits",
+      "invariant_ref": "CAN-I09",
+      "description": "Número de elementos de um array excede max_array_items (65.536)."
+    },
+    {
+      "code": "CAN-E019",
+      "symbolic_name": "REJECTED_MAX_STRING_BYTES_EXCEEDED",
+      "category": "limits",
+      "invariant_ref": "CAN-I09",
+      "description": "Comprimento UTF-8 de string de valor excede max_string_bytes (1.048.576 bytes)."
+    },
+    {
+      "code": "CAN-E020",
+      "symbolic_name": "REJECTED_MAX_KEY_UTF8_BYTES_EXCEEDED",
+      "category": "limits",
+      "invariant_ref": "CAN-I09",
+      "description": "Comprimento UTF-8 de chave de objeto excede max_key_utf8_bytes (256 bytes)."
+    },
+    {
+      "code": "CAN-E021",
+      "symbolic_name": "REJECTED_HARDWARE_METRIC_OUT_OF_RANGE",
+      "category": "metrology",
+      "invariant_ref": "CAN-I05",
+      "description": "Violação de domínio metrológico (*_ppm, *_ppb, *_bps, *_dec, RATIONAL_UINT_PAIR ou SIGNED_DECIMAL_SCALED_UINT).",
+      "subcodes": [
+        "REJECTED_NON_CANONICAL_DECIMAL_STRING",
+        "REJECTED_ZERO_DENOMINATOR",
+        "REJECTED_UNREDUCED_RATIONAL",
+        "REJECTED_INVALID_RATIO_SIGN",
+        "REJECTED_RATIO_SCALE_OUT_OF_BOUNDS"
+      ]
+    },
+    {
+      "code": "CAN-E022",
+      "symbolic_name": "REJECTED_ENVELOPE_FIELD_IN_PAYLOAD",
+      "category": "envelope",
+      "invariant_ref": "CAN-I07",
+      "description": "Campo reservado de envelope presente na raiz do payload canônico."
+    },
+    {
+      "code": "CAN-E023",
+      "symbolic_name": "REJECTED_DUPLICATE_SET_MEMBER",
+      "category": "arrays",
+      "invariant_ref": "CAN-I08",
+      "description": "Membro duplicado ou elemento inválido em array-conjunto de strings/catálogo.",
+      "subcodes": [
+        "REJECTED_INVALID_SET_ELEMENT"
+      ]
+    },
+    {
+      "code": "CAN-E024",
+      "symbolic_name": "REJECTED_DIGEST_DOMAIN_CONFUSION",
+      "category": "crypto_domain",
+      "invariant_ref": "CAN-I11",
+      "description": "Domínio de digest ou propósito de assinatura desconhecido, trocado ou divergente do esperado."
+    },
+    {
+      "code": "CAN-E025",
+      "symbolic_name": "REJECTED_LENGTH_PREFIX_OVERFLOW",
+      "category": "crypto_framing",
+      "invariant_ref": "CAN-I12",
+      "description": "Estouro de comprimento LP32 (UINT32_BE) ou digest documental inválido (!= 32 bytes).",
+      "subcodes": [
+        "REJECTED_INVALID_DIGEST"
+      ]
+    },
+    {
+      "code": "CAN-E026",
+      "symbolic_name": "REJECTED_ED25519_INVALID_KEY",
+      "category": "crypto_ed25519",
+      "invariant_ref": "CAN-I13",
+      "description": "Chave pública Ed25519 inválida (!= 32 bytes ou ponto fora da curva) ou assinatura com comprimento inválido (!= 64 bytes).",
+      "subcodes": [
+        "REJECTED_ED25519_INVALID_SIGNATURE"
+      ]
+    },
+    {
+      "code": "CAN-E027",
+      "symbolic_name": "REJECTED_ED25519_SIGNATURE_MISMATCH",
+      "category": "crypto_ed25519",
+      "invariant_ref": "CAN-I13",
+      "description": "Falha na verificação PureEdDSA Ed25519 (adulteração, deslocamento LP32 ou escalar maleável S >= L).",
+      "subcodes": [
+        "REJECTED_ED25519_MALLEABLE_SIGNATURE"
+      ]
     }
   ],
   "conformance_vectors_summary": {
@@ -402,7 +937,8 @@
       "canonical_hex": "7b7d",
       "jcs_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
       "digest_domain": "ARKHE:HARDWARE:ARTIFACT:V1",
-      "domain_digest_sha256": "0c4156ba7becca4116ad398153239c76382a9ab36bd1b8fd90eaa3bea258df7b"
+      "domain_digest_sha256": "0c4156ba7becca4116ad398153239c76382a9ab36bd1b8fd90eaa3bea258df7b",
+      "document_digest_sha256": "b135ca6c7c9cd7592110a4ead52cd3609c21345c21df0dcb96020ccbcbfb56e1"
     },
     "CAN-T002": {
       "id": "CAN-T002",
@@ -415,7 +951,9 @@
       "jcs_sha256": "1ca7c213576e7e5742512d2c02bb3e401ad255b520084c6e2671b48e2dcfde5f",
       "digest_domain": "ARKHE:HARDWARE:ARTIFACT:V1",
       "domain_digest_sha256": "0e1f3dcc83c2a33b100ae7bd4bbe43f788bd09f47fd33727093948aed867332d",
-      "input_json_alt": "{\"a_rail\":1,\"z_pin\":2}"
+      "input_json_alt": "{\"a_rail\":1,\"z_pin\":2}",
+      "document_digest_sha256": "ae5ffe540d714dcc1ddd027facb13a8b010152afdb08565211c65f581e38c1dd",
+      "raw_file_sha256": "441c0f567ea19354ab8abd7a73b6f70dac950164c66e463704caa9b2c947779f"
     },
     "CAN-T003": {
       "id": "CAN-T003",
@@ -427,7 +965,8 @@
       "canonical_hex": "7b22616374697665223a747275652c22626f617264223a7b226964223a224830312d4231222c22726576223a327d2c226e6f7465223a6e756c6c7d",
       "jcs_sha256": "1325010d3d7e9e2018b6b3dd6b1abb51ef66eda522a3ddaa13351ecabdb1c5d7",
       "digest_domain": "ARKHE:HARDWARE:ARTIFACT:V1",
-      "domain_digest_sha256": "0de78ee9c2f199ced255de6465a2a10e614aed16db10190beb44aa03a189796d"
+      "domain_digest_sha256": "0de78ee9c2f199ced255de6465a2a10e614aed16db10190beb44aa03a189796d",
+      "document_digest_sha256": "83b8ad8daab10f88233b04ab82e0487e1514e11d1a2207807eb3f2fd3792e0a7"
     },
     "CAN-T004": {
       "id": "CAN-T004",
@@ -439,7 +978,8 @@
       "canonical_hex": "7b2270617468223a226c61622f683031222c2274657874223a22615c6e625c74635c22645c5c655c753030306266227d",
       "jcs_sha256": "d8d3e81cea52bdff82f9448a4c4e4ad352a34357d0fe984b048856d5974ffd69",
       "digest_domain": "ARKHE:HARDWARE:ARTIFACT:V1",
-      "domain_digest_sha256": "e40568e913735c282b3c2e699ddd1c8a0a227f3ad09ddefa1f873a45afb6c27e"
+      "domain_digest_sha256": "e40568e913735c282b3c2e699ddd1c8a0a227f3ad09ddefa1f873a45afb6c27e",
+      "document_digest_sha256": "25adb144810e4d6810380f21925747a394fdcc646de336de0f30ff1c04da18a2"
     },
     "CAN-T005": {
       "id": "CAN-T005",
@@ -451,7 +991,8 @@
       "canonical_hex": "7b2261223a352c22c3a9223a342c22ceb1223a332c22f0908080223a322c22ee8080223a317d",
       "jcs_sha256": "9cb47bbb282d0eb90c512eb60fa91c0334ad25385f911a100b5c4a1f18950829",
       "digest_domain": "ARKHE:HARDWARE:ARTIFACT:V1",
-      "domain_digest_sha256": "da7611403a6f18a646710be9043fee4a726dd314814f69ced35e1e09a07cc197"
+      "domain_digest_sha256": "da7611403a6f18a646710be9043fee4a726dd314814f69ced35e1e09a07cc197",
+      "document_digest_sha256": "2fd0059d7da0ab165d460667b10a45b6035fa566a55af288b6f2cc134fc5791c"
     },
     "CAN-T006": {
       "id": "CAN-T006",
@@ -464,7 +1005,8 @@
       "jcs_sha256": "dda452b3800ff7443c0bb585d263acf1af681a43528d625f28ed5ce535146679",
       "digest_domain": "ARKHE:HARDWARE:ARTIFACT:V1",
       "domain_digest_sha256": "96af25b14ffe9c2d7a4dcd27290e65fbcbd4a3c42d811c8c841eed4a9ff4c1cd",
-      "input_json_alt": "{\"label\":\"Bancada de silício seguro — revisão 1\",\"artifact_id\":\"HW-H01-2026-0001\",\"metrics\":{\"voltage_dec\":\"3.3\",\"drift_bps\":12,\"tolerance_ppm\":500},\"domain\":\"H01\",\"schema_version\":\"arkhe.hardware.artifact.v0.1\"}"
+      "input_json_alt": "{\"label\":\"Bancada de silício seguro — revisão 1\",\"artifact_id\":\"HW-H01-2026-0001\",\"metrics\":{\"voltage_dec\":\"3.3\",\"drift_bps\":12,\"tolerance_ppm\":500},\"domain\":\"H01\",\"schema_version\":\"arkhe.hardware.artifact.v0.1\"}",
+      "document_digest_sha256": "0a12d1ec38666a698e8514215ee9fd2806108cd0ace49baadf8964d8ea5300ea"
     },
     "CAN-T007": {
       "id": "CAN-T007",
@@ -476,7 +1018,8 @@
       "canonical_hex": "7b22696e737472756d656e746f223a224f7363696c6f7363c3b370696f20e280942063616c69627261c3a7c3a36f2074c3a9726d696361206ec2ba2031222c2273223a22c3a9222c22756e6964616465223a22cea9227d",
       "jcs_sha256": "8fc9bece5fe66b249d2ff6da8085cbb96196ffce0eec2d9b4f87ae47a37e7427",
       "digest_domain": "ARKHE:HARDWARE:BENCH_RECORD:V1",
-      "domain_digest_sha256": "6fed7c110bfd7144a5c7130d8befb59b69ae7332bcab3ee2180e11a8f3c71561"
+      "domain_digest_sha256": "6fed7c110bfd7144a5c7130d8befb59b69ae7332bcab3ee2180e11a8f3c71561",
+      "document_digest_sha256": "5afa43b01d597665b761b8cb971164a44128bf5344263c1777ba2f04e88e0b66"
     },
     "CAN-T008": {
       "id": "CAN-T008",
@@ -577,13 +1120,14 @@
       "id": "CAN-T013",
       "category": "numeric_bounds_and_metrology_encodings",
       "kind": "positive",
-      "description": "Fronteiras exatas [0 .. 2^53-1] e codificações metrológicas válidas sem ponto flutuante (*_ppm, *_ppb, *_bps, *_dec, RATIONAL_UINT_PAIR, SIGNED_DECIMAL_SCALED_UINT).",
-      "input_json": "{\"min_uint\":0,\"max_uint\":9007199254740991,\"tolerance_ppm\":1000000,\"uncertainty_ppb\":1000000000,\"drift_bps\":10000,\"voltage_dec\":\"3.3\",\"gain_ratio\":{\"numerator\":17,\"denominator\":400},\"temp_delta\":{\"sign\":\"NEG\",\"magnitude_scaled\":250,\"scale_power10\":1},\"zero_delta\":{\"sign\":\"POS\",\"magnitude_scaled\":0,\"scale_power10\":1}}",
-      "canonical_utf8": "{\"drift_bps\":10000,\"gain_ratio\":{\"denominator\":400,\"numerator\":17},\"max_uint\":9007199254740991,\"min_uint\":0,\"temp_delta\":{\"magnitude_scaled\":250,\"scale_power10\":1,\"sign\":\"NEG\"},\"tolerance_ppm\":1000000,\"uncertainty_ppb\":1000000000,\"voltage_dec\":\"3.3\",\"zero_delta\":{\"magnitude_scaled\":0,\"scale_power10\":1,\"sign\":\"POS\"}}",
-      "canonical_hex": "7b2264726966745f627073223a31303030302c226761696e5f726174696f223a7b2264656e6f6d696e61746f72223a3430302c226e756d657261746f72223a31377d2c226d61785f75696e74223a393030373139393235343734303939312c226d696e5f75696e74223a302c2274656d705f64656c7461223a7b226d61676e69747564655f7363616c6564223a3235302c227363616c655f706f7765723130223a312c227369676e223a224e4547227d2c22746f6c6572616e63655f70706d223a313030303030302c22756e6365727461696e74795f707062223a313030303030303030302c22766f6c746167655f646563223a22332e33222c227a65726f5f64656c7461223a7b226d61676e69747564655f7363616c6564223a302c227363616c655f706f7765723130223a312c227369676e223a22504f53227d7d",
-      "jcs_sha256": "3d70229615e09d338c7444cc9fc0a67293460fa86a5964347d4ba1e4051f731a",
+      "description": "Fronteiras exatas [-(2^53-1) .. +(2^53-1)], inteiros negativos seguros e codificações metrológicas válidas sem ponto flutuante (*_ppm, *_ppb, *_bps, *_dec, RATIONAL_UINT_PAIR, SIGNED_DECIMAL_SCALED_UINT).",
+      "input_json": "{\"min_safe_int\":-9007199254740991,\"signed_offset_mv\":-250,\"min_uint\":0,\"max_uint\":9007199254740991,\"tolerance_ppm\":1000000,\"uncertainty_ppb\":1000000000,\"drift_bps\":10000,\"voltage_dec\":\"3.3\",\"gain_ratio\":{\"numerator\":17,\"denominator\":400},\"temp_delta\":{\"sign\":\"NEG\",\"magnitude_scaled\":250,\"scale_power10\":1},\"zero_delta\":{\"sign\":\"POS\",\"magnitude_scaled\":0,\"scale_power10\":1}}",
+      "canonical_utf8": "{\"drift_bps\":10000,\"gain_ratio\":{\"denominator\":400,\"numerator\":17},\"max_uint\":9007199254740991,\"min_safe_int\":-9007199254740991,\"min_uint\":0,\"signed_offset_mv\":-250,\"temp_delta\":{\"magnitude_scaled\":250,\"scale_power10\":1,\"sign\":\"NEG\"},\"tolerance_ppm\":1000000,\"uncertainty_ppb\":1000000000,\"voltage_dec\":\"3.3\",\"zero_delta\":{\"magnitude_scaled\":0,\"scale_power10\":1,\"sign\":\"POS\"}}",
+      "canonical_hex": "7b2264726966745f627073223a31303030302c226761696e5f726174696f223a7b2264656e6f6d696e61746f72223a3430302c226e756d657261746f72223a31377d2c226d61785f75696e74223a393030373139393235343734303939312c226d696e5f736166655f696e74223a2d393030373139393235343734303939312c226d696e5f75696e74223a302c227369676e65645f6f66667365745f6d76223a2d3235302c2274656d705f64656c7461223a7b226d61676e69747564655f7363616c6564223a3235302c227363616c655f706f7765723130223a312c227369676e223a224e4547227d2c22746f6c6572616e63655f70706d223a313030303030302c22756e6365727461696e74795f707062223a313030303030303030302c22766f6c746167655f646563223a22332e33222c227a65726f5f64656c7461223a7b226d61676e69747564655f7363616c6564223a302c227363616c655f706f7765723130223a312c227369676e223a22504f53227d7d",
+      "jcs_sha256": "a5bb7b4204112dc6a6fcf388a09607a942e3ef6ebceb927fee8ddcd6e0c6d3a9",
+      "document_digest_sha256": "76d4b4d1094af10cbbf02d796871e7d530a058a8632a136a54dc211eaa0fee53",
       "digest_domain": "ARKHE:HARDWARE:CALIBRATION_CERT:V1",
-      "domain_digest_sha256": "9649aee921041cc36feb59b38d153a5f13487cf7e39dd7ce2591ee46489fe967"
+      "domain_digest_sha256": "ab4a473da303fd7beee0285c347e561b5744505a4e1eb33fdf3733973b649a00"
     },
     "CAN-T014": {
       "id": "CAN-T014",
@@ -625,20 +1169,23 @@
     },
     "CAN-T016": {
       "id": "CAN-T016",
-      "category": "numeric_negative_and_neg_zero",
+      "category": "numeric_negative_zero_forbidden",
       "kind": "negative",
-      "description": "Inteiros negativos (-1) e zero negativo (-0) são estritamente proibidos.",
-      "expected_error": "REJECTED_NEGATIVE_OR_NEG_ZERO",
+      "description": "Zero negativo (-0) é estritamente proibido (CAN-E011), mesmo com inteiros negativos seguros habilitados em [-(2^53-1), +(2^53-1)].",
+      "expected_error": "REJECTED_NEGATIVE_ZERO",
+      "expected_can_error": "CAN-E011",
       "cases": [
-        {
-          "label": "negative_int",
-          "input_json": "{\"temp_c\":-1}",
-          "expected_error": "REJECTED_NEGATIVE_OR_NEG_ZERO"
-        },
         {
           "label": "negative_zero",
           "input_json": "{\"offset\":-0}",
-          "expected_error": "REJECTED_NEGATIVE_OR_NEG_ZERO"
+          "expected_error": "REJECTED_NEGATIVE_ZERO",
+          "expected_can_error": "CAN-E011"
+        },
+        {
+          "label": "negative_zero_nested",
+          "input_json": "{\"rail\":{\"offset_mv\":-0}}",
+          "expected_error": "REJECTED_NEGATIVE_ZERO",
+          "expected_can_error": "CAN-E011"
         }
       ]
     },
@@ -652,6 +1199,11 @@
         {
           "label": "leading_zero",
           "input_json": "{\"channel\":01}",
+          "expected_error": "REJECTED_LEADING_ZERO_NUMBER"
+        },
+        {
+          "label": "negative_leading_zero",
+          "input_json": "{\"temp_c\":-01}",
           "expected_error": "REJECTED_LEADING_ZERO_NUMBER"
         },
         {
@@ -675,12 +1227,17 @@
       "id": "CAN-T018",
       "category": "numeric_out_of_safe_range",
       "kind": "negative",
-      "description": "Inteiro acima de 2^53 - 1 (9007199254740992) viola o domínio seguro IEEE-754/I-JSON.",
+      "description": "Inteiros fora de [-(2^53-1), +(2^53-1)] (+9007199254740992 e -9007199254740992) violam o domínio seguro IEEE-754/I-JSON.",
       "expected_error": "REJECTED_INTEGER_OUT_OF_SAFE_RANGE",
       "cases": [
         {
-          "label": "two_pow_53",
+          "label": "plus_two_pow_53",
           "input_json": "{\"cycles\":9007199254740992}",
+          "expected_error": "REJECTED_INTEGER_OUT_OF_SAFE_RANGE"
+        },
+        {
+          "label": "minus_two_pow_53",
+          "input_json": "{\"offset\":-9007199254740992}",
           "expected_error": "REJECTED_INTEGER_OUT_OF_SAFE_RANGE"
         }
       ]
@@ -730,7 +1287,7 @@
         {
           "label": "signed_decimal_neg_zero",
           "input_json": "{\"temp_delta\":{\"sign\":\"NEG\",\"magnitude_scaled\":0,\"scale_power10\":1}}",
-          "expected_error": "REJECTED_NEGATIVE_OR_NEG_ZERO"
+          "expected_error": "REJECTED_NEGATIVE_ZERO"
         }
       ]
     },
@@ -774,7 +1331,8 @@
           "kind": "set_catalog",
           "sort_key": "component_id"
         }
-      ]
+      ],
+      "document_digest_sha256": "ffe10c6022a2a231f20972dcf0eadf6ac89d87d4343898ee8e08871c520e0187"
     },
     "CAN-T022": {
       "id": "CAN-T022",
@@ -793,7 +1351,8 @@
           "pointer": "/interlock_sequence",
           "kind": "sequence"
         }
-      ]
+      ],
+      "document_digest_sha256": "232ec90f57aebf5034b8222558e5033abd5e90f30b03e1d4b4894efcf867c280"
     },
     "CAN-T023": {
       "id": "CAN-T023",
@@ -877,7 +1436,8 @@
         "HBOM_MANIFEST": "993cd044b951afac20a7e78ebc1bf5927a170677dbe682f6a254a9b191c81b3a",
         "CALIBRATION_CERT": "e480fe5d45cce2ca356e29c421c0ccea1ad28bc6e9a95205d26c9c855bd87605",
         "HOMOLOGATION_DOSSIER": "a7bb4f88a48fd10c8bd289a1544d6e72b8de2f13a5241c302104efe94b694edd"
-      }
+      },
+      "document_digest_sha256": "bb65bd337d125af48057314bd84e48344f2e8acb2a0717b4e981645af170006e"
     },
     "CAN-T026": {
       "id": "CAN-T026",
@@ -893,7 +1453,8 @@
       "flip_byte_index": 0,
       "flip_xor_mask": 1,
       "mutated_jcs_sha256": "73edc6d8cb1fe4dbb8e211e93a549299bbfae1e8935347969e1585e7f22c4531",
-      "mutated_domain_digest_sha256": "91d340287652de14cd52f170b618820d8a01df542692236c854521949c74ec1e"
+      "mutated_domain_digest_sha256": "91d340287652de14cd52f170b618820d8a01df542692236c854521949c74ec1e",
+      "document_digest_sha256": "b5cee7cb2186e716f621fd7a3034bbb5eb7669bf498e9bd6b16c93ddb39be0a0"
     },
     "CAN-T027": {
       "id": "CAN-T027",
@@ -934,7 +1495,111 @@
         "rust:ed25519-dalek@3.0.0",
         "python:cryptography.hazmat.primitives.asymmetric.ed25519",
         "python:pure_stdlib_rfc8032_ed25519"
-      ]
+      ],
+      "document_digest_sha256": "74b5135e9c4465e3ed0adc080819e082437614b96f4674f0370e5f85bea5398c",
+      "normative_ed25519_signature": {
+        "purpose": "ARTIFACT",
+        "schema_id": "ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1",
+        "schema_version": "0.1.0",
+        "document_digest_sha256": "74b5135e9c4465e3ed0adc080819e082437614b96f4674f0370e5f85bea5398c",
+        "signing_preimage_byte_length": 120,
+        "signing_preimage_hex": "41524b48453a48415244574152453a5349474e41545552453a5631000000000841525449464143540000002341524b48452d48415244574152452d52442d4152434849544543545552452d76302e3100000005302e312e3074b5135e9c4465e3ed0adc080819e082437614b96f4674f0370e5f85bea5398c",
+        "signing_preimage_sha256": "143fda253e1510c0bfee1661b7dd5928af71e5a5a040df1a04bfbf0507c9c977",
+        "public_key_hex": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+        "signature_hex": "36abe7b3367a3c2fc87472861b673426a4537616ef8c032931e9bef2ed9fc12f8eb6869ab9f2900339c3ec7074c9f8b32317d581fb748d74c6031504ce9ef60d"
+      },
+      "normative_nine_domain_signatures": {
+        "PARTNER_SUBMISSION": {
+          "purpose": "PARTNER_SUBMISSION",
+          "schema_id": "ARKHE-HARDWARE-PARTNER-INTEGRATION-CONTRACT-v0.1",
+          "schema_version": "0.1.0",
+          "signing_preimage_byte_length": 143,
+          "signing_preimage_hex": "41524b48453a48415244574152453a5349474e41545552453a56310000000012504152544e45525f5355424d495353494f4e0000003041524b48452d48415244574152452d504152544e45522d494e544547524154494f4e2d434f4e54524143542d76302e3100000005302e312e3074b5135e9c4465e3ed0adc080819e082437614b96f4674f0370e5f85bea5398c",
+          "signing_preimage_sha256": "ec5df1c032615dfd7c8ee6068fe15275c2130e420c8dcab5e50b39e12ab0b915",
+          "public_key_hex": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+          "signature_hex": "f1e4df6e9732d2e5108a6f35aedd274e70fbb629a414e87b77bf906d77fbff4733f2db031a7294f796735fc8d0e0935d2a484aac147d81c8d72d824df052cb02"
+        },
+        "CALIBRATION_CERT": {
+          "purpose": "CALIBRATION_CERT",
+          "schema_id": "ARKHE-HARDWARE-CALIBRATION-EVIDENCE-CONTRACT-v0.1",
+          "schema_version": "0.1.0",
+          "signing_preimage_byte_length": 142,
+          "signing_preimage_hex": "41524b48453a48415244574152453a5349474e41545552453a5631000000001043414c4942524154494f4e5f434552540000003141524b48452d48415244574152452d43414c4942524154494f4e2d45564944454e43452d434f4e54524143542d76302e3100000005302e312e3074b5135e9c4465e3ed0adc080819e082437614b96f4674f0370e5f85bea5398c",
+          "signing_preimage_sha256": "23ece79811d8dbe440eb1cb11813340605d8819060fdd7d790e6d54a4c701686",
+          "public_key_hex": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+          "signature_hex": "15bf18dad1cc7261221bd81c7a35b0e7688f4b873f7bad2a66c34116f35446b37a5967c05fd2acd3fcde15ee303f953779bb35fe144d85cb49bfe951ca68630a"
+        },
+        "BENCH_RECORD": {
+          "purpose": "BENCH_RECORD",
+          "schema_id": "ARKHE-HARDWARE-RD-METROLOGY-HSE-EVIDENCE-v0.1",
+          "schema_version": "0.1.0",
+          "signing_preimage_byte_length": 134,
+          "signing_preimage_hex": "41524b48453a48415244574152453a5349474e41545552453a5631000000000c42454e43485f5245434f52440000002d41524b48452d48415244574152452d52442d4d4554524f4c4f47592d4853452d45564944454e43452d76302e3100000005302e312e3074b5135e9c4465e3ed0adc080819e082437614b96f4674f0370e5f85bea5398c",
+          "signing_preimage_sha256": "476da7c9cd1c3f39f94c8829dc384018f762c825b960d0333c62aab27bc24683",
+          "public_key_hex": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+          "signature_hex": "c1abca388872854f31a76abd688f036eb80f901c86b3615f07e0a34436b7739dde5fea0565a4f3f3db221a64384ffed6bd298c59087ee421172a232ec4da1303"
+        },
+        "HSE_CLEARANCE": {
+          "purpose": "HSE_CLEARANCE",
+          "schema_id": "ARKHE-HARDWARE-RD-METROLOGY-HSE-EVIDENCE-v0.1",
+          "schema_version": "0.1.0",
+          "signing_preimage_byte_length": 135,
+          "signing_preimage_hex": "41524b48453a48415244574152453a5349474e41545552453a5631000000000d4853455f434c454152414e43450000002d41524b48452d48415244574152452d52442d4d4554524f4c4f47592d4853452d45564944454e43452d76302e3100000005302e312e3074b5135e9c4465e3ed0adc080819e082437614b96f4674f0370e5f85bea5398c",
+          "signing_preimage_sha256": "8d34693a7f0de2cc8793dc8458958bc2287a2aa94d6595db7e04ba38ea48f093",
+          "public_key_hex": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+          "signature_hex": "3fff9731f64634752023c05b5c7669425c3e84edb16d0db1a48bfd6dbefc4b0e8c9aab03d528a16346871e06a020ec008dfd0ada4d1ab28a55e24b30186bdc09"
+        },
+        "HBOM_MANIFEST": {
+          "purpose": "HBOM_MANIFEST",
+          "schema_id": "ARKHE-HARDWARE-RD-SUPPLY-CHAIN-BOUNDARY-v0.1",
+          "schema_version": "0.1.0",
+          "signing_preimage_byte_length": 134,
+          "signing_preimage_hex": "41524b48453a48415244574152453a5349474e41545552453a5631000000000d48424f4d5f4d414e49464553540000002c41524b48452d48415244574152452d52442d535550504c592d434841494e2d424f554e444152592d76302e3100000005302e312e3074b5135e9c4465e3ed0adc080819e082437614b96f4674f0370e5f85bea5398c",
+          "signing_preimage_sha256": "2be7eefc5ef396f7fbdc5aeb47b7d979fe58be98aa681194b1d1dc9e0ea57431",
+          "public_key_hex": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+          "signature_hex": "a7e8114198a3dcbb548e9462f49213e7b8052e2b71d69a7f305f262516901ce893f5bf6b09ff752caec4cfab4f364b2567c357692fe3685fc94964fe12d33404"
+        },
+        "ARTIFACT": {
+          "purpose": "ARTIFACT",
+          "schema_id": "ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1",
+          "schema_version": "0.1.0",
+          "signing_preimage_byte_length": 120,
+          "signing_preimage_hex": "41524b48453a48415244574152453a5349474e41545552453a5631000000000841525449464143540000002341524b48452d48415244574152452d52442d4152434849544543545552452d76302e3100000005302e312e3074b5135e9c4465e3ed0adc080819e082437614b96f4674f0370e5f85bea5398c",
+          "signing_preimage_sha256": "143fda253e1510c0bfee1661b7dd5928af71e5a5a040df1a04bfbf0507c9c977",
+          "public_key_hex": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+          "signature_hex": "36abe7b3367a3c2fc87472861b673426a4537616ef8c032931e9bef2ed9fc12f8eb6869ab9f2900339c3ec7074c9f8b32317d581fb748d74c6031504ce9ef60d"
+        },
+        "DIGITAL_TWIN_HANDSHAKE": {
+          "purpose": "DIGITAL_TWIN_HANDSHAKE",
+          "schema_id": "ARKHE-HARDWARE-DIGITAL-TWIN-HANDSHAKE-v0.1",
+          "schema_version": "0.1.0",
+          "signing_preimage_byte_length": 141,
+          "signing_preimage_hex": "41524b48453a48415244574152453a5349474e41545552453a563100000000164449474954414c5f5457494e5f48414e445348414b450000002a41524b48452d48415244574152452d4449474954414c2d5457494e2d48414e445348414b452d76302e3100000005302e312e3074b5135e9c4465e3ed0adc080819e082437614b96f4674f0370e5f85bea5398c",
+          "signing_preimage_sha256": "3d0154048b52d4f9940f3322fa3affd283d4da2cadc53166fd8d43dafb959aef",
+          "public_key_hex": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+          "signature_hex": "e96ce26c81e301e10c17064f65e660557021e3f68ce4bae47973ec1965b2911acae31946120ec2ed0a062983c2e8adefc0d113e418482d46f27bbe416df8f301"
+        },
+        "HOMOLOGATION_DOSSIER": {
+          "purpose": "HOMOLOGATION_DOSSIER",
+          "schema_id": "ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1",
+          "schema_version": "0.1.0",
+          "signing_preimage_byte_length": 132,
+          "signing_preimage_hex": "41524b48453a48415244574152453a5349474e41545552453a56310000000014484f4d4f4c4f474154494f4e5f444f53534945520000002341524b48452d48415244574152452d52442d4152434849544543545552452d76302e3100000005302e312e3074b5135e9c4465e3ed0adc080819e082437614b96f4674f0370e5f85bea5398c",
+          "signing_preimage_sha256": "61eddef78b2697169b1d358d6975d3dad734bae79f6a1276083ffcbd6b217536",
+          "public_key_hex": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+          "signature_hex": "fa36c41cf27ba8514301901f2eb2398791a072a72db7e8df409ad92f1b2ef989e435db615bf05bcb4a5ed4a9192abf7e67eda88e00f212fdec242e86d72de10d"
+        },
+        "EVIDENCE_EVENT": {
+          "purpose": "EVIDENCE_EVENT",
+          "schema_id": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2",
+          "schema_version": "0.2.0",
+          "signing_preimage_byte_length": 126,
+          "signing_preimage_hex": "41524b48453a48415244574152453a5349474e41545552453a5631000000000e45564944454e43455f4556454e540000002341524b48452d48415244574152452d45564944454e43452d534348454d412d76302e3200000005302e322e3074b5135e9c4465e3ed0adc080819e082437614b96f4674f0370e5f85bea5398c",
+          "signing_preimage_sha256": "048dadb8d24398cb24f088cbf21347ffa5cf0cab82fd951f59672f88b7f09970",
+          "public_key_hex": "c6822637c7d310ec57627be00ba259d253749f4aaf644470cffbe53a35f73242",
+          "signature_hex": "ba8745e92366a69f1ce02684c20fc09fa0d5854a64314a04b92d99b1ee3ddc932bdcaabac98c7cfb746bdd4e627a5dcc3efa5607e13fca3b8f7c7d1597eb0f01"
+        }
+      }
     },
     "CAN-T029": {
       "id": "CAN-T029",
@@ -965,7 +1630,19 @@
         "rust:ed25519-dalek@3.0.0",
         "python:cryptography.hazmat.primitives.asymmetric.ed25519",
         "python:pure_stdlib_rfc8032_ed25519"
-      ]
+      ],
+      "document_digest_sha256": "020324ddbb5a29ec299cd186caff613ca2cfb3a573fd96e6a7db79d258d9620d",
+      "normative_ed25519_signature": {
+        "purpose": "HSE_CLEARANCE",
+        "schema_id": "ARKHE-HARDWARE-RD-METROLOGY-HSE-EVIDENCE-v0.1",
+        "schema_version": "0.1.0",
+        "document_digest_sha256": "020324ddbb5a29ec299cd186caff613ca2cfb3a573fd96e6a7db79d258d9620d",
+        "signing_preimage_byte_length": 135,
+        "signing_preimage_hex": "41524b48453a48415244574152453a5349474e41545552453a5631000000000d4853455f434c454152414e43450000002d41524b48452d48415244574152452d52442d4d4554524f4c4f47592d4853452d45564944454e43452d76302e3100000005302e312e30020324ddbb5a29ec299cd186caff613ca2cfb3a573fd96e6a7db79d258d9620d",
+        "signing_preimage_sha256": "f9d0fb778bc162295d46e5f56b8ac35709f7dd5fea12cd82bd928ac32e017936",
+        "public_key_hex": "34b4d9043156cb6dcf0beb0a2949b7559c940d2bcb6dbe8c53a9b30278e3a746",
+        "signature_hex": "ce11bd2adb5391f3d1224646e3a1647370c1f0f667e15971b1689061d132aa4da74feac87d2d731049dbb61ba76e281f007c80dcbe2848098abd2f75f3db3b06"
+      }
     },
     "CAN-T030": {
       "id": "CAN-T030",

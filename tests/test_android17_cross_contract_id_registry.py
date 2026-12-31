@@ -33,6 +33,10 @@ ANDROID17_CONTRACT_DISCOVERY_GLOBS: tuple[str, ...] = (
     "ARKHE-ANDROID*.md",
     "ARKHE-GM45K-*.md",
 )
+ANDROID17_SCHEMA_DISCOVERY_GLOBS: tuple[str, ...] = (
+    "*android*.schema.json",
+    "*gm45k*.schema.json",
+)
 
 FORBIDDEN_HARDWARE_TOKENS = (
     "pixel",
@@ -167,7 +171,9 @@ def validate_negative_test_disjointness(
         # Verifica exclusividade: nenhum outro documento Markdown pode definir
         # IDs desse padrão na primeira coluna de tabela.
         for other_doc, other_text in doc_texts.items():
-            if other_doc == owner_doc or other_doc == "qpr2_lock_device_gate":
+            if other_doc == owner_doc or not registry["documents"][other_doc]["path"].endswith(
+                ".md"
+            ):
                 continue
             leaked = extract_first_column_ids(other_text, pattern)
             if leaked:
@@ -704,3 +710,261 @@ def test_fails_closed_when_and_b08_gki_binding_or_disjointness_broken() -> None:
     )
     with pytest.raises(ValueError, match="Colisão cross-contract detectada"):
         validate_negative_test_disjointness(registry, tampered_texts)
+
+
+REQUIRED_JSON_AND_SCHEMA_ARTIFACTS: dict[str, str] = {
+    "qpr2_lock_device_gate": "docs/contracts/android17-qpr2-lock-and-device-gate-v0.1.json",
+    "aos_bridge_mapping": "docs/contracts/android17-aos-bridge-mapping-v0.1.json",
+    "spt_txn_issuance_schema": "docs/contracts/android17-spt-txn-issuance-v0.1.schema.json",
+    "gm45k_readonly_inventory_schema": (
+        "docs/contracts/gm45k-readonly-inventory-bundle-v0.1.schema.json"
+    ),
+}
+
+
+def validate_full_android_and_gm45k_inventory_registered(
+    registry: dict[str, Any],
+    repo_root: Path = REPO_ROOT,
+) -> None:
+    """Guarda fail-closed de inventário completo para todos os .md e .json Android/GM45K.
+
+    Enumera todos os arquivos ``docs/contracts/*android*`` e ``docs/contracts/*gm45k*``
+    (case-insensitive) com extensão ``.md`` ou ``.json``, excluindo o próprio registro
+    ``android17-id-registry-and-reconciliation-v0.1.json``, e falha fechado se qualquer
+    artefato em disco estiver fora de ``documents`` ou se qualquer entrada registrada
+    estiver duplicada ou ausente no disco.
+    """
+    contracts_dir = repo_root / "docs" / "contracts"
+    if not contracts_dir.is_dir():
+        raise FileNotFoundError(f"Diretório de contratos ausente: {contracts_dir}")
+
+    discovered_paths = sorted(
+        path.relative_to(repo_root).as_posix()
+        for path in contracts_dir.iterdir()
+        if path.is_file()
+        and path.name != REGISTRY_PATH.name
+        and path.suffix.lower() in {".md", ".json"}
+        and ("android" in path.name.lower() or "gm45k" in path.name.lower())
+    )
+    if not discovered_paths:
+        raise ValueError(
+            "FAIL_CLOSED: nenhum artefato Android/GM45K (.md/.json) encontrado em docs/contracts/."
+        )
+
+    registered_path_list = [meta["path"] for meta in registry["documents"].values()]
+    registered_paths = set(registered_path_list)
+    if len(registered_path_list) != len(registered_paths):
+        raise ValueError(
+            "FAIL_CLOSED: caminhos duplicados detectados em documents do registro canônico."
+        )
+
+    unregistered = sorted(set(discovered_paths) - registered_paths)
+    if unregistered:
+        raise ValueError(
+            "FAIL_CLOSED: artefatos Android/GM45K (.md/.json) em docs/contracts/ ausentes "
+            f"do registro canônico: {unregistered}"
+        )
+
+    missing_on_disk = sorted(path for path in registered_paths if not (repo_root / path).is_file())
+    if missing_on_disk:
+        raise ValueError(
+            f"FAIL_CLOSED: artefatos registrados em documents ausentes no disco: {missing_on_disk}"
+        )
+
+
+def test_full_android_and_gm45k_inventory_registered_in_canonical_map() -> None:
+    """Garante inventário 100% fechado de artefatos .md/.json Android e GM45K no registro."""
+    registry = load_registry()
+    for doc_key, expected_path in REQUIRED_JSON_AND_SCHEMA_ARTIFACTS.items():
+        assert doc_key in registry["documents"], f"Artefato obrigatório ausente: {doc_key}"
+        assert registry["documents"][doc_key]["path"] == expected_path
+    validate_full_android_and_gm45k_inventory_registered(registry, REPO_ROOT)
+
+
+@pytest.mark.parametrize(
+    "removed_doc_key",
+    [
+        "aos_bridge_mapping",
+        "spt_txn_issuance_schema",
+        "gm45k_readonly_inventory_schema",
+    ],
+)
+def test_full_inventory_guard_fails_closed_when_json_artifact_removed_from_registry(
+    removed_doc_key: str,
+) -> None:
+    """Teste negativo fail-closed: remover qualquer artefato JSON/Schema do registro falha."""
+    tampered = json.loads(json.dumps(load_registry()))
+    expected_missing_path = tampered["documents"][removed_doc_key]["path"]
+    del tampered["documents"][removed_doc_key]
+    with pytest.raises(ValueError, match=re.escape(expected_missing_path)):
+        validate_full_android_and_gm45k_inventory_registered(tampered, REPO_ROOT)
+
+
+@pytest.mark.parametrize(
+    "unregistered_filename",
+    [
+        "ARKHE-ANDROID17-UNREGISTERED-CONTRACT-v0.1.md",
+        "ARKHE-GM45K-UNREGISTERED-CONTRACT-v0.1.md",
+        "android17-unregistered-mapping-v0.1.json",
+        "android17-unregistered-v0.1.schema.json",
+        "gm45k-unregistered-bundle-v0.1.schema.json",
+    ],
+)
+def test_full_inventory_guard_fails_closed_on_unregistered_disk_artifact(
+    tmp_path: Path,
+    unregistered_filename: str,
+) -> None:
+    """Teste negativo fail-closed: qualquer .md/.json Android/GM45K não registrado falha."""
+    registry = load_registry()
+    contracts_dir = tmp_path / "docs" / "contracts"
+    contracts_dir.mkdir(parents=True, exist_ok=True)
+    # O próprio registro deve ser ignorado pela varredura de inventário.
+    (contracts_dir / REGISTRY_PATH.name).write_text("{}\n", encoding="utf-8")
+    for meta in registry["documents"].values():
+        dst = tmp_path / meta["path"]
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text("{}\n" if dst.suffix == ".json" else "# placeholder\n", encoding="utf-8")
+
+    (contracts_dir / unregistered_filename).write_text("{}\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match=re.escape(unregistered_filename)):
+        validate_full_android_and_gm45k_inventory_registered(registry, tmp_path)
+
+
+def test_full_inventory_guard_fails_closed_when_registered_artifact_deleted_from_disk(
+    tmp_path: Path,
+) -> None:
+    """Teste negativo fail-closed: remover artefato registrado do disco deve falhar."""
+    registry = load_registry()
+    contracts_dir = tmp_path / "docs" / "contracts"
+    contracts_dir.mkdir(parents=True, exist_ok=True)
+    for doc_key, meta in registry["documents"].items():
+        if doc_key == "aos_bridge_mapping":
+            continue
+        dst = tmp_path / meta["path"]
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text("{}\n" if dst.suffix == ".json" else "# placeholder\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="android17-aos-bridge-mapping-v0.1.json"):
+        validate_full_android_and_gm45k_inventory_registered(registry, tmp_path)
+
+
+def validate_android17_and_gm45k_schemas_registered(
+    registry: dict[str, Any],
+    repo_root: Path = REPO_ROOT,
+) -> None:
+    """Garante em modo fail-closed que todos os *android*.schema.json e *gm45k*.schema.json estão registrados e existem em disco."""
+    contracts_dir = repo_root / "docs" / "contracts"
+    if not contracts_dir.is_dir():
+        raise FileNotFoundError(f"Diretório de contratos ausente: {contracts_dir}")
+
+    discovered_schemas = sorted(
+        {
+            path.relative_to(repo_root).as_posix()
+            for pattern in ANDROID17_SCHEMA_DISCOVERY_GLOBS
+            for path in contracts_dir.glob(pattern)
+            if path.is_file()
+        }
+    )
+    if not discovered_schemas:
+        raise ValueError(
+            "FAIL_CLOSED: nenhum schema *android*.schema.json ou *gm45k*.schema.json "
+            "encontrado em docs/contracts/."
+        )
+
+    registered_paths = {meta["path"] for meta in registry["documents"].values()}
+    unregistered = sorted(set(discovered_schemas) - registered_paths)
+    if unregistered:
+        raise ValueError(
+            "FAIL_CLOSED: schemas Android 17/GM45K fora do registro canônico "
+            f"android17-id-registry-and-reconciliation-v0.1.json: {unregistered}"
+        )
+
+    missing_on_disk = sorted(
+        meta["path"]
+        for meta in registry["documents"].values()
+        if meta["path"].endswith(".schema.json") and not (repo_root / meta["path"]).is_file()
+    )
+    if missing_on_disk:
+        raise ValueError(f"FAIL_CLOSED: schemas registrados ausentes no disco: {missing_on_disk}")
+
+
+def test_android17_and_gm45k_schemas_registered_and_present_on_disk() -> None:
+    """Garante que os 3 artefatos JSON/Schema e todos os *.schema.json Android/GM45K estão registrados e em disco."""
+    registry = load_registry()
+    for doc_key, expected_rel_path in (
+        ("aos_bridge_mapping", "docs/contracts/android17-aos-bridge-mapping-v0.1.json"),
+        ("spt_txn_issuance_schema", "docs/contracts/android17-spt-txn-issuance-v0.1.schema.json"),
+        (
+            "gm45k_readonly_inventory_schema",
+            "docs/contracts/gm45k-readonly-inventory-bundle-v0.1.schema.json",
+        ),
+    ):
+        assert doc_key in registry["documents"], f"Artefato ausente do registro: {doc_key}"
+        assert registry["documents"][doc_key]["path"] == expected_rel_path
+        assert (REPO_ROOT / expected_rel_path).is_file(), (
+            f"Artefato registrado ausente no disco: {expected_rel_path}"
+        )
+
+    validate_android17_and_gm45k_schemas_registered(registry, REPO_ROOT)
+
+
+@pytest.mark.parametrize(
+    "unregistered_schema",
+    [
+        "android17-unregistered-v0.1.schema.json",
+        "gm45k-unregistered-v0.1.schema.json",
+    ],
+)
+def test_android17_schema_discovery_fails_closed_on_unregistered_schema(
+    tmp_path: Path,
+    unregistered_schema: str,
+) -> None:
+    """Teste negativo fail-closed: *.schema.json Android/GM45K fora do registro deve falhar imediatamente."""
+    registry = load_registry()
+    contracts_dir = tmp_path / "docs" / "contracts"
+    contracts_dir.mkdir(parents=True, exist_ok=True)
+    for meta in registry["documents"].values():
+        dst = tmp_path / meta["path"]
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text("{}\n", encoding="utf-8")
+
+    (contracts_dir / unregistered_schema).write_text("{}\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match=re.escape(unregistered_schema)):
+        validate_android17_and_gm45k_schemas_registered(registry, tmp_path)
+
+
+@pytest.mark.parametrize(
+    "removed_schema_key",
+    [
+        "spt_txn_issuance_schema",
+        "gm45k_readonly_inventory_schema",
+    ],
+)
+def test_fails_closed_when_android17_or_gm45k_schema_missing_from_registry(
+    removed_schema_key: str,
+) -> None:
+    """Remover qualquer *.schema.json Android/GM45K do registro deve falhar fechado imediatamente."""
+    tampered = json.loads(json.dumps(load_registry()))
+    del tampered["documents"][removed_schema_key]
+    with pytest.raises(ValueError, match="schemas Android 17/GM45K fora do registro canônico"):
+        validate_android17_and_gm45k_schemas_registered(tampered, REPO_ROOT)
+
+
+def test_android17_schema_discovery_fails_closed_on_missing_schema_on_disk(
+    tmp_path: Path,
+) -> None:
+    """Teste negativo fail-closed: schema registrado ausente no disco deve falhar imediatamente."""
+    registry = load_registry()
+    contracts_dir = tmp_path / "docs" / "contracts"
+    contracts_dir.mkdir(parents=True, exist_ok=True)
+    for doc_key, meta in registry["documents"].items():
+        if doc_key == "gm45k_readonly_inventory_schema":
+            continue
+        dst = tmp_path / meta["path"]
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text("{}\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="schemas registrados ausentes no disco"):
+        validate_android17_and_gm45k_schemas_registered(registry, tmp_path)

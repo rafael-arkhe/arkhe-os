@@ -1,16 +1,16 @@
 """Teste consumidor fail-closed de cobertura CI para suítes Android 17 e GM45K.
 
 Garante que todas as suítes `tests/test_android*.py` e `tests/test_gm45k*.py`
-existentes em disco sejam efetivamente selecionadas e executadas em:
+existentes em disco e os scripts validadores Android 17 / GM45K sejam
+efetivamente cobertos em:
 - `.github/workflows/contracts-guard.yml` (gatilhos `on.push.paths` e
-  `on.pull_request.paths` incluindo os scripts validadores
-  `scripts/verify_android17_phase1_gate.py` e
-  `scripts/verify_gm45k_readonly_inventory.py`, tupla `patterns` do passo de
+  `on.pull_request.paths` incluindo `scripts/verify_android17_phase1_gate.py`
+  e `scripts/verify_gm45k_readonly_inventory.py`, tupla `patterns` do passo de
   execução fail-closed e dependências fixadas `pytest==9.2.0` e
   `jsonschema==4.23.0`);
 - `.github/workflows/python-lint.yml` (array `contract_suites` para
-  `tests/test_android*.py` e `tests/test_gm45k*.py`, além dos pins
-  `--with pytest==9.2.0` e `--with jsonschema==4.23.0`).
+  `tests/test_android*.py` e `tests/test_gm45k*.py` e pins `--with pytest==9.2.0`
+  e `--with jsonschema==4.23.0`).
 
 Usa exclusivamente biblioteca padrão do Python + `pytest` (sem `PyYAML`),
 preservando compatibilidade direta com ambos os workflows.
@@ -32,7 +32,7 @@ ANDROID_TEST_GLOB = "test_android*.py"
 ANDROID_WORKFLOW_PATH_GLOB = "tests/test_android*.py"
 GM45K_TEST_GLOB = "test_gm45k*.py"
 GM45K_WORKFLOW_PATH_GLOB = "tests/test_gm45k*.py"
-ANDROID_GM45K_VALIDATOR_SCRIPTS = (
+REQUIRED_VALIDATOR_SCRIPTS: tuple[str, ...] = (
     "scripts/verify_android17_phase1_gate.py",
     "scripts/verify_gm45k_readonly_inventory.py",
 )
@@ -172,22 +172,22 @@ def test_contracts_guard_covers_android17_and_gm45k_suites() -> None:
 
 
 def test_contracts_guard_triggers_and_pinned_dependencies() -> None:
-    """Garante gatilhos `push`/`pull_request` (suítes e scripts validadores) e pins fixados."""
-    for validator_script in ANDROID_GM45K_VALIDATOR_SCRIPTS:
-        assert (REPO_ROOT / validator_script).is_file(), (
-            f"FAIL_CLOSED: script validador ausente em disco: `{validator_script}`."
+    """Garante gatilhos `push`/`pull_request` (suítes e scripts validadores) e pins `pytest==9.2.0` + `jsonschema==4.23.0`."""
+    for script_rel_path in REQUIRED_VALIDATOR_SCRIPTS:
+        assert (REPO_ROOT / script_rel_path).is_file(), (
+            f"FAIL_CLOSED: script validador obrigatório ausente em disco: {script_rel_path}"
         )
 
     workflow_text = CONTRACTS_GUARD_WORKFLOW.read_text(encoding="utf-8")
-    required_paths = (
+
+    required_trigger_paths = (
         ANDROID_WORKFLOW_PATH_GLOB,
         GM45K_WORKFLOW_PATH_GLOB,
-        *ANDROID_GM45K_VALIDATOR_SCRIPTS,
+        *REQUIRED_VALIDATOR_SCRIPTS,
     )
-
     for trigger in ("push", "pull_request"):
         paths = _extract_trigger_paths(workflow_text, trigger)
-        for required_path in required_paths:
+        for required_path in required_trigger_paths:
             assert required_path in paths, (
                 f"FAIL_CLOSED: gatilho `on.{trigger}.paths` de contracts-guard.yml não inclui "
                 f"`{required_path}`: {paths!r}"
@@ -201,21 +201,24 @@ def test_contracts_guard_triggers_and_pinned_dependencies() -> None:
     )
 
 
-def test_python_lint_contract_suites_covers_all_android_suites_on_disk() -> None:
-    """Garante que `python-lint.yml` inclui e seleciona todas as suítes `tests/test_android*.py`."""
+def test_python_lint_contract_suites_covers_all_android_and_gm45k_suites_on_disk() -> None:
+    """Garante que `python-lint.yml` inclui e seleciona todas as suítes `tests/test_android*.py` e `tests/test_gm45k*.py`."""
     android_suites = _discover_suites_on_disk(ANDROID_TEST_GLOB)
+    gm45k_suites = _discover_suites_on_disk(GM45K_TEST_GLOB)
     workflow_text = PYTHON_LINT_WORKFLOW.read_text(encoding="utf-8")
     contract_suites = _extract_python_lint_contract_suites(workflow_text)
 
-    assert ANDROID_WORKFLOW_PATH_GLOB in contract_suites, (
-        f"FAIL_CLOSED: `{ANDROID_WORKFLOW_PATH_GLOB}` ausente em `contract_suites` de "
-        f"{PYTHON_LINT_WORKFLOW.relative_to(REPO_ROOT)}: {contract_suites!r}"
-    )
+    for required_glob in (ANDROID_WORKFLOW_PATH_GLOB, GM45K_WORKFLOW_PATH_GLOB):
+        assert required_glob in contract_suites, (
+            f"FAIL_CLOSED: `{required_glob}` ausente em `contract_suites` de "
+            f"{PYTHON_LINT_WORKFLOW.relative_to(REPO_ROOT)}: {contract_suites!r}"
+        )
 
     selected = _select_suites_by_repo_globs(contract_suites)
-    missing = sorted(set(android_suites) - selected)
+    expected = set(android_suites) | set(gm45k_suites)
+    missing = sorted(expected - selected)
     assert not missing, (
-        "FAIL_CLOSED: suíte(s) `tests/test_android*.py` não coberta(s) por `contract_suites` "
+        "FAIL_CLOSED: suíte(s) Android 17 / GM45K não coberta(s) por `contract_suites` "
         f"em `python-lint.yml`: {missing}"
     )
 
@@ -226,27 +229,6 @@ def test_python_lint_contract_suites_covers_all_android_suites_on_disk() -> None
     assert f"--with {PINNED_JSONSCHEMA}" in workflow_text, (
         f"FAIL_CLOSED: `--with {PINNED_JSONSCHEMA}` ausente na execução de `contract_suites` "
         "em python-lint.yml."
-    )
-
-
-def test_python_lint_contract_suites_covers_all_gm45k_suites_on_disk() -> None:
-    """Garante que `python-lint.yml` inclui e seleciona todas as suítes `tests/test_gm45k*.py`."""
-    gm45k_suites = _discover_suites_on_disk(GM45K_TEST_GLOB)
-    assert gm45k_suites, "FAIL_CLOSED: nenhuma suíte `tests/test_gm45k*.py` encontrada em disco."
-
-    workflow_text = PYTHON_LINT_WORKFLOW.read_text(encoding="utf-8")
-    contract_suites = _extract_python_lint_contract_suites(workflow_text)
-
-    assert GM45K_WORKFLOW_PATH_GLOB in contract_suites, (
-        f"FAIL_CLOSED: `{GM45K_WORKFLOW_PATH_GLOB}` ausente em `contract_suites` de "
-        f"{PYTHON_LINT_WORKFLOW.relative_to(REPO_ROOT)}: {contract_suites!r}"
-    )
-
-    selected = _select_suites_by_repo_globs(contract_suites)
-    missing = sorted(set(gm45k_suites) - selected)
-    assert not missing, (
-        "FAIL_CLOSED: suíte(s) `tests/test_gm45k*.py` não coberta(s) por `contract_suites` "
-        f"em `python-lint.yml`: {missing}"
     )
 
 
@@ -297,7 +279,7 @@ def test_removing_android_or_gm45k_glob_leaves_real_suites_uncovered() -> None:
     cg_workflow_text = CONTRACTS_GUARD_WORKFLOW.read_text(encoding="utf-8")
     for trigger in ("push", "pull_request"):
         trigger_paths = _extract_trigger_paths(cg_workflow_text, trigger)
-        for validator_script in ANDROID_GM45K_VALIDATOR_SCRIPTS:
+        for validator_script in REQUIRED_VALIDATOR_SCRIPTS:
             paths_without_script = tuple(p for p in trigger_paths if p != validator_script)
             assert not any(
                 fnmatch.fnmatch(validator_script, pattern) for pattern in paths_without_script

@@ -769,11 +769,14 @@ def validate_record_semantics(envelope: dict[str, Any], validator: Any) -> None:
             )
         if disp["disparity_state"] == "DISPARITY_FOUND" and len(mit["mitigation_actions"]) == 0:
             raise ValueError("FAIL_CLOSED: DISPARITY_FOUND exige mitigation_actions[] não vazio")
-        if disp["disparity_state"] == "UNMITIGATED_DISPARITY" and (
-            not mit["promotion_blocked_until_mitigated"]
-        ):
+        if disp["disparity_state"] in (
+            "UNMITIGATED_DISPARITY",
+            "INSUFFICIENT_EVIDENCE",
+            "NOT_ASSESSED",
+        ) and (not mit["promotion_blocked_until_mitigated"]):
             raise ValueError(
-                "FAIL_CLOSED: UNMITIGATED_DISPARITY exige promotion_blocked_until_mitigated=true"
+                f"FAIL_CLOSED: {disp['disparity_state']} exige "
+                "promotion_blocked_until_mitigated=true"
             )
 
 
@@ -1164,6 +1167,19 @@ def test_bias_audit_mandatory_b3_plus_insufficient_data_and_mitigation() -> None
     )
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_record_semantics(unmitigated_unblocked, validator)
+
+    # INSUFFICIENT_EVIDENCE e NOT_ASSESSED não equivalem a ausência de disparidade
+    # e devem bloquear promoção fail-closed (promotion_blocked_until_mitigated=true)
+    for blocked_state in ("INSUFFICIENT_EVIDENCE", "NOT_ASSESSED"):
+        blocked_unblocked = _valid_bias_audit_envelope(
+            coverage_status=blocked_state,
+            disparity_state=blocked_state,
+            disparity_flag=False,
+            mitigation_actions=[],
+            promotion_blocked_until_mitigated=False,
+        )
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_record_semantics(blocked_unblocked, validator)
 
     # Omissão de qualquer um dos 12 grupos conceituais deve falhar closed
     missing_bias_group = _valid_bias_audit_envelope()

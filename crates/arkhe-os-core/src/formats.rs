@@ -1396,4 +1396,45 @@ mod tests {
         assert!(inspect_artifact_bytes("valid_kv.gai", b"name=arkhe\nversion=1\n").is_ok());
         assert!(inspect_artifact_bytes("valid.mtok", br#"[{"id": 1, "tok": "a"}]"#).is_ok());
     }
+
+    #[test]
+    fn rejects_nested_unicode_duplicate_keys_and_malformed_json_textual_fallback() {
+        // Chaves duplicadas aninhadas, em arrays e com escape Unicode
+        let nested_duplicate_cases: &[(&str, &[u8])] = &[
+            (
+                "agent.gai",
+                br#"{"meta": {"role": "user", "role": "admin"}}"#,
+            ),
+            ("proof.zkagent", br#"{"inputs": [{"a": 1, "\u0061": 2}]}"#),
+            ("vocab.json", br#"{"nested": {"tok": 1, "tok": 2}}"#),
+        ];
+
+        for (filename, payload) in nested_duplicate_cases {
+            let err = inspect_artifact_bytes(filename, payload).expect_err(&format!(
+                "esperava rejeição de chave duplicada aninhada para {filename}"
+            ));
+            assert!(
+                matches!(err, ArtifactPolicyError::InvalidStructuredFormat { .. }),
+                "esperava InvalidStructuredFormat para {filename}, obtido {err:?}"
+            );
+        }
+
+        // Payloads iniciados por '{' ou '[' em .og e .gai com sintaxe malformada não podem fazer fallback textual
+        assert!(matches!(
+            inspect_artifact_bytes("broken.og", b"{ node -> edge "),
+            Err(ArtifactPolicyError::InvalidStructuredFormat { .. })
+        ));
+        assert!(matches!(
+            inspect_artifact_bytes("broken_arr.og", b"[ node = 1 "),
+            Err(ArtifactPolicyError::InvalidStructuredFormat { .. })
+        ));
+        assert!(matches!(
+            inspect_artifact_bytes("broken.gai", b"{ key = value "),
+            Err(ArtifactPolicyError::InvalidStructuredFormat { .. })
+        ));
+        assert!(matches!(
+            inspect_artifact_bytes("array.gai", br#"["key=value"]"#),
+            Err(ArtifactPolicyError::InvalidStructuredFormat { .. })
+        ));
+    }
 }

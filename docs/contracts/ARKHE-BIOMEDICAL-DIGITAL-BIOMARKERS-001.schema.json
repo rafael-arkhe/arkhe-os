@@ -2276,6 +2276,13 @@
                         "const": false
                       }
                     }
+                  },
+                  "mitigation_governance": {
+                    "properties": {
+                      "promotion_blocked_until_mitigated": {
+                        "const": true
+                      }
+                    }
                   }
                 }
               }

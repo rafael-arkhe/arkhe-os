@@ -3,9 +3,13 @@
   "schema_version": "arkhe.exp.nanophotonics.devices.v0.1",
   "version": "0.1.0",
   "status": "SPECIFIED_DRAFT",
-  "title": "ARKHE-EXP-NANOPHOTONICS-DEVICES-CONTRACT-v0.1 — Contrato Unificado de Dispositivos de Nanofotônica Experimental (Frentes 2, 4 e 5)",
-  "description": "Contrato normativo fail-closed que registra e separa epistemicamente as Frentes 2 (Diamante NV — FEM), 4 (Roteadores de Cor DL TiO2/HfO2 em CIS — substrato de quartzo vs. Sony IMX214 integrado) e 5 (Laje PhC a-Si SP-BIC + Mie/Q-BIC — dispositivo 1D fabricado vs. variante circular 2D FEM), impedindo promoção implícita de nível de evidência ou conflação de métricas entre regimes.",
+  "title": "ARKHE-EXP-NANOPHOTONICS-DEVICES-CONTRACT-v0.1 — Contrato Unificado de Dispositivos de Nanofotônica Experimental (Frentes 2, 4, 5, 7, 8, 19, 20 e 25)",
+  "description": "Contrato normativo fail-closed que registra e separa epistemicamente as Frentes 2 (Diamante NV — FEM), 4 (Roteadores de Cor DL TiO2/HfO2 em CIS — substrato de quartzo vs. Sony IMX214 integrado), 5 (Laje PhC a-Si SP-BIC + Mie/Q-BIC — dispositivo 1D fabricado vs. variante circular 2D FEM), 7 (Fusão time-bin reconfigurável em fibra telecom — pós-selecionada 50%), 8 (LCOS-SLM UV 411 nm — bancada CMOS/Mach-Zehnder vs. escala 100x100 puramente numérica), 19 (Gating óptico pulsado em QD InAs/GaAs — micro-PL criogênica 3,7 K), 20 (Acoplador tridente 3D Si3N4 — janelas estreitas com fibras com lente vs. FDTD/FAU e fora de empacotamento qualificado/CPO) e 25 (Lente zoom eletro-molhável + metalente Si em 940 nm — banda estreita 930-950 nm), impedindo promoção implícita de nível de evidência ou conflação de métricas entre regimes.",
   "source_artifact": "artifacts/7d5b2382-977a-4842-aa24-d0942a41c5bc/experimental-quantum-nanophotonics-baseline-audit.md",
+  "round2_source_artifact": "artifacts/4c417385-e402-45b4-a05d-dc870c093dcc/experimental-quantum-nanophotonics-round2-audit.md",
+  "round2_execution_id": "4c417385-e402-45b4-a05d-dc870c093dcc",
+  "round2_loop_id": "DSqVlhPf-uU",
+  "assessment_id": "1aaf24a7-5441-496a-ae50-7e087a99cb77",
   "evidence_tier_taxonomy": {
     "NUMERICAL_FEM": {
       "rank": 1,
@@ -13,11 +17,23 @@
       "experimental_measurement_claimed": false,
       "description": "Resultado exclusivamente numérico por elementos finitos (FEM), sem fabricação física nem caracterização experimental de dispositivo."
     },
+    "NUMERICAL_SIMULATION": {
+      "rank": 1,
+      "device_fabricated_allowed": false,
+      "experimental_measurement_claimed": false,
+      "description": "Resultado puramente numérico/computacional (ex.: escalamento 100x100 em LCOS-SLM UV), sem fabricação física nem caracterização experimental."
+    },
     "TEST_SUBSTRATE_OPTICAL": {
       "rank": 2,
       "device_fabricated_allowed": false,
       "experimental_measurement_claimed": false,
       "description": "Caracterização óptica isolada em substrato de teste (ex.: quartzo), sem medição de fotorresposta elétrica integrada em sensor CMOS/CIS."
+    },
+    "OPTICAL_BENCH_MEASURED": {
+      "rank": 2,
+      "device_fabricated_allowed": false,
+      "experimental_measurement_claimed": true,
+      "description": "Caracterização experimental em bancada óptica (fibra telecom pós-selecionada, bancada CMOS/Mach-Zehnder ou micro-PL criogênica), sem equivalência a porta quântica em íons/átomos ou fonte determinística integrada escalável."
     },
     "FABRICATED_DEVICE_MEASURED": {
       "rank": 3,
@@ -32,11 +48,23 @@
     "fem_to_fabricated_conflation_forbidden": true,
     "quartz_to_cis_photoresponse_conflation_forbidden": true,
     "phc_2d_variant_to_fabricated_conflation_forbidden": true,
+    "postselected_to_deterministic_scalable_conflation_forbidden": true,
+    "cmos_bench_to_ion_gate_fidelity_conflation_forbidden": true,
+    "lcos_100x100_numerical_to_measured_conflation_forbidden": true,
+    "cryo_micro_pl_to_integrated_source_conflation_forbidden": true,
+    "lensed_fiber_to_fdtd_or_qualified_packaging_conflation_forbidden": true,
+    "narrowband_metalens_to_white_light_or_aging_conflation_forbidden": true,
     "forbidden_claims": [
       "NV_DIAMOND_DEVICE_FABRICATED",
       "NV_DIAMOND_EXPERIMENTAL_SNR_MEASURED",
       "QUARTZ_OPTICAL_EFFICIENCY_AS_CIS_PHOTORESPONSE",
-      "PHC_2D_CIRCULAR_VARIANT_FABRICATED"
+      "PHC_2D_CIRCULAR_VARIANT_FABRICATED",
+      "TELECOM_TIME_BIN_POSTSELECTED_AS_DETERMINISTIC_SCALABLE",
+      "UV_LCOS_CMOS_BENCH_AS_ION_ATOM_GATE_FIDELITY",
+      "UV_LCOS_100X100_NUMERICAL_AS_EXPERIMENTAL",
+      "QD_CRYO_MICRO_PL_AS_INTEGRATED_DETERMINISTIC_SOURCE",
+      "SI3N4_TRIDENT_LENSED_FIBER_AS_CONTINUOUS_FDTD_OR_QUALIFIED_PACKAGING_CPO",
+      "ELECTROWETTING_METALENS_940NM_AS_WHITE_LIGHT_ACHROMATIC_OR_AGING_VALIDATED"
     ]
   },
   "fronts": {
@@ -181,6 +209,162 @@
         "wavelength_nm": 1453.0,
         "epistemic_boundary": "Variante circular 2D com quebra de simetria (< 5 um em 1453 nm) é estritamente NUMERICAL_FEM e não foi fabricada."
       }
+    },
+    "front_7_telecom_time_bin_fusion": {
+      "front_id": "FRONT-7",
+      "name": "Fusão Time-Bin Reconfigurável em Fibra Telecom",
+      "citation": {
+        "authors": "Dalidet et al.",
+        "arxiv_id": "2612.39941v1",
+        "reference": "Dalidet et al., arXiv:2612.39941v1"
+      },
+      "evidence_tier": "OPTICAL_BENCH_MEASURED",
+      "platform": "telecom_fiber_time_bin_fusion",
+      "postselected_state": true,
+      "postselection_probability_pct": 50.0,
+      "phase_optimized": true,
+      "deterministic_scalable_generation": false,
+      "metrics": {
+        "f_swap_max": {
+          "value": 0.9,
+          "uncertainty": 0.02
+        },
+        "f_ghz_max": {
+          "value": 0.82,
+          "uncertainty": 0.02
+        },
+        "g_h_2_0_approx": 0.04
+      },
+      "epistemic_boundary": "Fusão time-bin reconfigurável em fibra telecom opera sob pós-seleção (50%) e fase otimizada; é proibida a promoção para geração determinística escalável."
+    },
+    "front_8_uv_lcos_slm": {
+      "front_id": "FRONT-8",
+      "name": "LCOS-SLM UV em 411 nm",
+      "citation": {
+        "authors": "Suganthi et al.",
+        "arxiv_id": "2612.39902v1",
+        "reference": "Suganthi et al., arXiv:2612.39902v1"
+      },
+      "wavelength_nm": 411.0,
+      "strict_block_separation_required": true,
+      "cmos_mach_zehnder_bench": {
+        "evidence_tier": "OPTICAL_BENCH_MEASURED",
+        "measurement_setup": "cmos_mach_zehnder_bench",
+        "array_11x11_eta_pct": 19.3,
+        "array_33x33_fidelity": 0.999,
+        "ion_atom_gate_fidelity_measured": false,
+        "epistemic_boundary": "Caracterização em bancada óptica CMOS/Mach-Zehnder (411 nm; 11x11 eta=19,3%; 33x33 F=0,999) não equivale a fidelidade de porta quântica medida em íons ou átomos."
+      },
+      "scale_100x100_numerical": {
+        "evidence_tier": "NUMERICAL_SIMULATION",
+        "device_fabricated": false,
+        "experimental_measurement_claimed": false,
+        "grid_scale": "100x100",
+        "epistemic_boundary": "Escalamento 100x100 é estritamente NUMERICAL_SIMULATION, sem medição experimental nem fabricação física correspondente."
+      }
+    },
+    "front_19_qd_optical_gating": {
+      "front_id": "FRONT-19",
+      "name": "Gating Óptico Pulsado em QD InAs/GaAs",
+      "citation": {
+        "authors": "Gaignard et al.",
+        "arxiv_id": "2612.41136v1",
+        "reference": "Gaignard et al., arXiv:2612.41136v1"
+      },
+      "evidence_tier": "OPTICAL_BENCH_MEASURED",
+      "emitter_platform": "QD InAs/GaAs",
+      "measurement_setup": "cryogenic_micro_pl",
+      "temperature_k": 3.7,
+      "integrated_deterministic_source": false,
+      "metrics": {
+        "g2_zero_max": 0.03,
+        "hom_visibility_before": 0.25,
+        "hom_visibility_after": 0.59,
+        "p_loss_pct_range": {
+          "min": 3.0,
+          "max": 8.0
+        }
+      },
+      "epistemic_boundary": "Caracterização em micro-PL criogênica (3,7 K) com gating óptico pulsado em QD InAs/GaAs não constitui fonte determinística integrada."
+    },
+    "front_20_si3n4_trident_coupler": {
+      "front_id": "FRONT-20",
+      "name": "Acoplador Tridente 3D em Si3N4",
+      "citation": {
+        "authors": "Xu et al.",
+        "venue": "LAM",
+        "year": 2027,
+        "reference": "Xu et al., LAM 2027"
+      },
+      "material": "Si3N4",
+      "strict_block_separation_required": true,
+      "lensed_fiber_narrow_window_measured": {
+        "evidence_tier": "FABRICATED_DEVICE_MEASURED",
+        "device_fabricated": true,
+        "measurement_setup": "lensed_fiber_narrow_windows",
+        "insertion_loss_windows_db_per_facet": {
+          "window_1045_1085_nm": {
+            "wavelength_range_nm": {
+              "min": 1045.0,
+              "max": 1085.0
+            },
+            "loss_db_per_facet": 1.09
+          },
+          "window_770_780_nm": {
+            "wavelength_range_nm": {
+              "min": 770.0,
+              "max": 780.0
+            },
+            "loss_db_per_facet": 1.41
+          }
+        },
+        "packaging_qualified": false,
+        "cpo_qualified": false,
+        "excluded_qualification_scopes": [
+          "MT50apLf6HA",
+          "3GLRNV1z9q4"
+        ],
+        "epistemic_boundary": "Perdas medidas em janelas espectrais estreitas com fibras com lente (1,09 dB/face em 1045-1085 nm; 1,41 dB/face em 770-780 nm) não representam banda contínua FDTD/FAU nem empacotamento qualificado (MT50apLf6HA) ou CPO (3GLRNV1z9q4)."
+      },
+      "fdtd_fau_continuous_band_numerical": {
+        "evidence_tier": "NUMERICAL_FEM",
+        "device_fabricated": false,
+        "experimental_measurement_claimed": false,
+        "continuous_band_experimentally_measured": false,
+        "epistemic_boundary": "Desempenho de banda contínua FDTD/FAU é estritamente NUMERICAL_FEM e não foi medido experimentalmente em fibras com lente ou empacotamento qualificado."
+      }
+    },
+    "front_25_electrowetting_si_metalens": {
+      "front_id": "FRONT-25",
+      "name": "Lente Zoom Eletro-Molhável + Metalente de Si",
+      "citation": {
+        "authors": "Liu et al.",
+        "venue": "OEA",
+        "year": 2026,
+        "reference": "Liu et al., OEA 2026"
+      },
+      "evidence_tier": "FABRICATED_DEVICE_MEASURED",
+      "device_fabricated": true,
+      "material": "Si",
+      "design_wavelength_nm": 940.0,
+      "narrow_band_nm": {
+        "min": 930.0,
+        "max": 950.0
+      },
+      "effective_aperture_mm": 1.47,
+      "zoom_ratio": 1.65,
+      "focusing_efficiency_pct": 59.06,
+      "response_times_ms": {
+        "rise_ms": 75.0,
+        "fall_ms": 80.0
+      },
+      "voltage_cycling_range_v": {
+        "min": 0.0,
+        "max": 150.0
+      },
+      "white_light_achromatic": false,
+      "voltage_cycling_aging_validated": false,
+      "epistemic_boundary": "Medição em banda estreita (930-950 nm, projeto em 940 nm) e abertura efetiva de 1,47 mm não comprova acromatismo em luz branca nem envelhecimento validado por ciclagem 0-150 V."
     }
   }
 }

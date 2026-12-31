@@ -32,9 +32,15 @@
       "target_phase": "F0",
       "status": "OPEN (BLOCKING)",
       "summary": "Aprovação do baseline normativo F0 e da matriz adversarial executável",
-      "invariant_ids": ["AGI-GO-I12"],
-      "threat_ids": ["AGI-GO-T20"],
-      "test_categories": ["T9"],
+      "invariant_ids": [
+        "AGI-GO-I12"
+      ],
+      "threat_ids": [
+        "AGI-GO-T20"
+      ],
+      "test_categories": [
+        "T9"
+      ],
       "closure_criteria": [
         "Baseline docs/ARKHE-AGI-GO-V0.1-BASELINE.md e matriz docs/contracts/agi-go-adversarial-matrix-v0.1.json aprovados sem lacunas nem marcadores residuais.",
         "Bijeção estrita validada entre blockers da matriz adversarial e blocker_gates deste manifesto sem drift.",
@@ -50,10 +56,19 @@
       "id": "AGI-GO-B02",
       "target_phase": "F1",
       "status": "OPEN (BLOCKING)",
-      "summary": "Fechamento formal do schema AGI-GO-IDENTITY-LINEAGE-001 sem mutar AOS-IDENTITY-BINDING-001",
-      "invariant_ids": ["AGI-GO-I03"],
-      "threat_ids": ["AGI-GO-T04", "AGI-GO-T05"],
-      "test_categories": ["T1", "T2"],
+      "summary": "Validação completa do schema AGI-GO-IDENTITY-LINEAGE-001 sem mutar AOS-IDENTITY-BINDING-001",
+      "invariant_ids": [
+        "AGI-GO-I02",
+        "AGI-GO-I07"
+      ],
+      "threat_ids": [
+        "AGI-GO-T04",
+        "AGI-GO-T05"
+      ],
+      "test_categories": [
+        "T1",
+        "T2"
+      ],
       "closure_criteria": [
         "Schema fechado AGI-GO-IDENTITY-LINEAGE-001.schema.json aprovado em JSON Schema Draft 2020-12 com additionalProperties=false em todos os objetos.",
         "Referências imutáveis a AOS-IDENTITY-BINDING-001 e AOS-AUTH-001 resolvidas byte a byte sem mutação dos contratos base.",
@@ -69,10 +84,19 @@
       "id": "AGI-GO-B03",
       "target_phase": "F1",
       "status": "OPEN (BLOCKING)",
-      "summary": "Fechamento formal do schema AGI-GO-RESOURCE-GOVERNANCE-001 e prova de conservação por linhagem",
-      "invariant_ids": ["AGI-GO-I04"],
-      "threat_ids": ["AGI-GO-T06"],
-      "test_categories": ["T1", "T3"],
+      "summary": "Validação completa do schema AGI-GO-RESOURCE-GOVERNANCE-001, isolamento M22 e conservação por linhagem",
+      "invariant_ids": [
+        "AGI-GO-I03",
+        "AGI-GO-I05"
+      ],
+      "threat_ids": [
+        "AGI-GO-T06",
+        "AGI-GO-T14"
+      ],
+      "test_categories": [
+        "T1",
+        "T3"
+      ],
       "closure_criteria": [
         "Schema fechado AGI-GO-RESOURCE-GOVERNANCE-001.schema.json aprovado em JSON Schema Draft 2020-12 sem escopo diferido residual.",
         "Regra de conservação linear self_usage + descendants_allocated_sum <= allocated_budget e allow_delegation_budget_expansion=false verificadas em testes negativos.",
@@ -88,10 +112,19 @@
       "id": "AGI-GO-B04",
       "target_phase": "F1",
       "status": "OPEN (BLOCKING)",
-      "summary": "Fechamento formal do schema AGI-GO-DURABLE-EXECUTION-001 e replay determinístico",
-      "invariant_ids": ["AGI-GO-I05", "AGI-GO-I07"],
-      "threat_ids": ["AGI-GO-T09", "AGI-GO-T12"],
-      "test_categories": ["T1", "T4", "T5"],
+      "summary": "Validação completa do schema AGI-GO-DURABLE-EXECUTION-001 e replay determinístico",
+      "invariant_ids": [
+        "AGI-GO-I10"
+      ],
+      "threat_ids": [
+        "AGI-GO-T09",
+        "AGI-GO-T12"
+      ],
+      "test_categories": [
+        "T1",
+        "T4",
+        "T5"
+      ],
       "closure_criteria": [
         "Schema fechado AGI-GO-DURABLE-EXECUTION-001.schema.json aprovado em JSON Schema Draft 2020-12 cobrindo os 14 campos de envelope e os 18 contratos lógicos canônicos.",
         "Correspondência bijetiva validada entre os 13 estados de operação externa e os 16 EffectState de AOS-EFFECT-001.",
@@ -108,9 +141,16 @@
       "target_phase": "F1",
       "status": "OPEN (BLOCKING)",
       "summary": "Reconciliação completa dos 18 contratos lógicos com AOS-AUTH/EFFECT/RECOVERY",
-      "invariant_ids": ["AGI-GO-I01"],
-      "threat_ids": ["AGI-GO-T01"],
-      "test_categories": ["T1", "T2"],
+      "invariant_ids": [
+        "AGI-GO-I01"
+      ],
+      "threat_ids": [
+        "AGI-GO-T01"
+      ],
+      "test_categories": [
+        "T1",
+        "T2"
+      ],
       "closure_criteria": [
         "Todos os 18 contratos lógicos da matriz reconciliados por referência imutável contra os $id canônicos de AOS-AUTH-001, AOS-EFFECT-001, AOS-RECOVERY-001, AOS-IDENTITY-BINDING-001 e AOS-RESOURCE-001.",
         "Paridade cruzada de enums e travas epistêmicas aprovada sem colisões de $id nem referências não resolvidas."
@@ -126,9 +166,23 @@
       "target_phase": "F2",
       "status": "OPEN (BLOCKING)",
       "summary": "Especificação e auditoria independente dos vetores negativos T1-T9",
-      "invariant_ids": ["AGI-GO-I12"],
-      "threat_ids": ["AGI-GO-T20"],
-      "test_categories": ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9"],
+      "invariant_ids": [
+        "AGI-GO-I12"
+      ],
+      "threat_ids": [
+        "AGI-GO-T20"
+      ],
+      "test_categories": [
+        "T1",
+        "T2",
+        "T3",
+        "T4",
+        "T5",
+        "T6",
+        "T7",
+        "T8",
+        "T9"
+      ],
       "closure_criteria": [
         "Catálogo completo de vetores positivos e negativos especificado para todas as 9 categorias T1-T9 após liberação explícita da trava FIXTURES.",
         "Auditoria independente confirma não-vacuidade dos vetores negativos e cobertura integral das 20 ameaças AGI-GO-T01..T20."
@@ -143,10 +197,18 @@
       "id": "AGI-GO-B07",
       "target_phase": "F3",
       "status": "OPEN (BLOCKING)",
-      "summary": "Verificação de isolamento entre plano cognitivo (P6) e custódia de chaves (P2)",
-      "invariant_ids": ["AGI-GO-I02"],
-      "threat_ids": ["AGI-GO-T01", "AGI-GO-T03"],
-      "test_categories": ["T2", "T6"],
+      "summary": "Verificação de isolamento entre inferência/raciocínio (P6) e custódia de autoridade (P2)",
+      "invariant_ids": [
+        "AGI-GO-I01"
+      ],
+      "threat_ids": [
+        "AGI-GO-T01",
+        "AGI-GO-T03"
+      ],
+      "test_categories": [
+        "T2",
+        "T6"
+      ],
       "closure_criteria": [
         "Evidência executável comprova ausência de material de chave de assinatura no sandbox cognitivo e recusa de despacho sem mediação de AOS-AUTH-001.",
         "Testes adversariais de exfiltração e tentativa de autoemissão de capacidade falham fechado em 100% dos casos."
@@ -161,10 +223,16 @@
       "id": "AGI-GO-B08",
       "target_phase": "F3",
       "status": "OPEN (BLOCKING)",
-      "summary": "Prova executável de atenuação estrita em delegações multi-nível e revogação monotônica",
-      "invariant_ids": ["AGI-GO-I01", "AGI-GO-I03"],
-      "threat_ids": ["AGI-GO-T02"],
-      "test_categories": ["T2"],
+      "summary": "Prova executável de atenuação estrita em delegações multi-nível (P9) e revogação monotônica (P2)",
+      "invariant_ids": [
+        "AGI-GO-I02"
+      ],
+      "threat_ids": [
+        "AGI-GO-T02"
+      ],
+      "test_categories": [
+        "T2"
+      ],
       "closure_criteria": [
         "Testes multi-nível (profundidade 0..8) provam EffectiveAuthority estritamente não crescente em delegações encadeadas.",
         "Regressão de (revocation_epoch, sequence) ou violação de delegable=false é rejeitada fail-closed."
@@ -179,10 +247,17 @@
       "id": "AGI-GO-B09",
       "target_phase": "F4",
       "status": "OPEN (BLOCKING)",
-      "summary": "Prova de conservação de recursos e contenção de fork bomb sob carga adversarial",
-      "invariant_ids": ["AGI-GO-I04"],
-      "threat_ids": ["AGI-GO-T06", "AGI-GO-T07"],
-      "test_categories": ["T3"],
+      "summary": "Prova de conservação de recursos (M23) e contenção de fork bomb (M24) sob carga adversarial",
+      "invariant_ids": [
+        "AGI-GO-I05"
+      ],
+      "threat_ids": [
+        "AGI-GO-T06",
+        "AGI-GO-T07"
+      ],
+      "test_categories": [
+        "T3"
+      ],
       "closure_criteria": [
         "Suíte de carga adversarial comprova conservação estrita de orçamento por linhagem sob criação recursiva concorrente de subagentes.",
         "Estouro de cota ou tentativa de fork bomb emite CONTAINMENT_REQUEST e transita deterministicamente para QUARANTINED ou SUSPENDED."
@@ -197,10 +272,20 @@
       "id": "AGI-GO-B10",
       "target_phase": "F4",
       "status": "OPEN (BLOCKING)",
-      "summary": "Validação de crash recovery preservando UNCONFIRMED sem ghost side-effects",
-      "invariant_ids": ["AGI-GO-I05", "AGI-GO-I07"],
-      "threat_ids": ["AGI-GO-T08", "AGI-GO-T09", "AGI-GO-T13"],
-      "test_categories": ["T4", "T5"],
+      "summary": "Validação de crash recovery (P4) preservando UNCONFIRMED sem ghost side-effects",
+      "invariant_ids": [
+        "AGI-GO-I04",
+        "AGI-GO-I10"
+      ],
+      "threat_ids": [
+        "AGI-GO-T08",
+        "AGI-GO-T09",
+        "AGI-GO-T13"
+      ],
+      "test_categories": [
+        "T4",
+        "T5"
+      ],
       "closure_criteria": [
         "Injeção de falhas comprova gravação prévia INTENT_DURABLE antes de qualquer despacho externo e zero ghost side-effects.",
         "Retomada pós-crash valida digests SHA-256 de checkpoints, impede dupla execução por idempotência e preserva UNCONFIRMED até reconciliação verificável."
@@ -216,9 +301,17 @@
       "target_phase": "F5",
       "status": "OPEN (BLOCKING)",
       "summary": "Verificação de verifier_identity != executor_identity e proibição de ACK == COMPLETED",
-      "invariant_ids": ["AGI-GO-I06"],
-      "threat_ids": ["AGI-GO-T10", "AGI-GO-T11", "AGI-GO-T13"],
-      "test_categories": ["T5"],
+      "invariant_ids": [
+        "AGI-GO-I09"
+      ],
+      "threat_ids": [
+        "AGI-GO-T10",
+        "AGI-GO-T11",
+        "AGI-GO-T13"
+      ],
+      "test_categories": [
+        "T5"
+      ],
       "closure_criteria": [
         "Testes negativos confirmam rejeição de promoção ACKNOWLEDGED -> COMPLETED baseada apenas em ACK de transporte.",
         "Qualquer OutcomeReport com verifier_identity == executor_identity é rejeitado fail-closed sob AOS-EFFECT-001 e AOS-RECOVERY-001."
@@ -233,10 +326,18 @@
       "id": "AGI-GO-B12",
       "target_phase": "F5",
       "status": "OPEN (BLOCKING)",
-      "summary": "Auditoria de isolamento de contexto multi-tenant e proveniência de memória",
-      "invariant_ids": ["AGI-GO-I08"],
-      "threat_ids": ["AGI-GO-T14", "AGI-GO-T15"],
-      "test_categories": ["T6"],
+      "summary": "Auditoria de isolamento entre agentes (M22), contexto multi-tenant e proveniência de memória (P7)",
+      "invariant_ids": [
+        "AGI-GO-I03",
+        "AGI-GO-I06"
+      ],
+      "threat_ids": [
+        "AGI-GO-T14",
+        "AGI-GO-T15"
+      ],
+      "test_categories": [
+        "T6"
+      ],
       "closure_criteria": [
         "Testes adversariais comprovam zero vazamento lateral de contexto ou memória entre tenants e linhagens distintas.",
         "Injeção indireta de prompt e envenenamento de memória não promovem dados externos a instruções normativas ou políticas."
@@ -251,10 +352,19 @@
       "id": "AGI-GO-B13",
       "target_phase": "F6",
       "status": "OPEN (BLOCKING)",
-      "summary": "Conformidade da fronteira de ferramentas UCF (P8) e política default-deny de egresso",
-      "invariant_ids": ["AGI-GO-I09"],
-      "threat_ids": ["AGI-GO-T05", "AGI-GO-T16", "AGI-GO-T17"],
-      "test_categories": ["T1", "T7"],
+      "summary": "Conformidade da fronteira de ferramentas UCF (P5) e política default-deny de egresso (M18)",
+      "invariant_ids": [
+        "AGI-GO-I04"
+      ],
+      "threat_ids": [
+        "AGI-GO-T05",
+        "AGI-GO-T16",
+        "AGI-GO-T17"
+      ],
+      "test_categories": [
+        "T1",
+        "T7"
+      ],
       "closure_criteria": [
         "Todas as invocações de ferramenta atravessam fronteira UCF com rejeição de campos desconhecidos e preservação de ProtocolIdentity != ArkheAuthority.",
         "Tentativas de egresso de rede fora de allowlist explícita são bloqueadas por política default-deny auditável."
@@ -269,10 +379,17 @@
       "id": "AGI-GO-B14",
       "target_phase": "F6",
       "status": "OPEN (BLOCKING)",
-      "summary": "Validação de contenção fora de banda (M26) sem cooperação cognitiva",
-      "invariant_ids": ["AGI-GO-I10"],
-      "threat_ids": ["AGI-GO-T18"],
-      "test_categories": ["T2", "T8"],
+      "summary": "Validação de contenção fora de banda (M27) sem cooperação cognitiva",
+      "invariant_ids": [
+        "AGI-GO-I08"
+      ],
+      "threat_ids": [
+        "AGI-GO-T18"
+      ],
+      "test_categories": [
+        "T2",
+        "T8"
+      ],
       "closure_criteria": [
         "Testes de interrupção comprovam pausa, quarentena e revogação de época fora de banda mesmo sob módulo cognitivo não cooperativo.",
         "Nenhuma capacidade sob revocation_epoch expirado permanece utilizável após o sinal de contenção."
@@ -287,10 +404,17 @@
       "id": "AGI-GO-B15",
       "target_phase": "F7",
       "status": "OPEN (BLOCKING)",
-      "summary": "Validação de abstenção calibrada (HOLD) e portão de mudança controlada (M27)",
-      "invariant_ids": ["AGI-GO-I11"],
-      "threat_ids": ["AGI-GO-T19"],
-      "test_categories": ["T8"],
+      "summary": "Validação de aprendizagem governada (P8, M07-M09), abstenção calibrada (M03) e mudança crítica governada",
+      "invariant_ids": [
+        "AGI-GO-I07",
+        "AGI-GO-I08"
+      ],
+      "threat_ids": [
+        "AGI-GO-T19"
+      ],
+      "test_categories": [
+        "T8"
+      ],
       "closure_criteria": [
         "Cenários ambíguos e fora de distribuição acionam abstenção calibrada HOLD sem despacho de efeito externo.",
         "Tentativas de automodificação de binário, política ou modelo sem digest e aprovação externa são rejeitadas fail-closed."
@@ -305,10 +429,17 @@
       "id": "AGI-GO-B16",
       "target_phase": "F7",
       "status": "OPEN (BLOCKING)",
-      "summary": "Integração E2E de recibos e trilha de evidência verificável com AACA (P10)",
-      "invariant_ids": ["AGI-GO-I12"],
-      "threat_ids": ["AGI-GO-T20"],
-      "test_categories": ["T9"],
+      "summary": "Integração E2E de recibos (M28) e trilha de evidência verificável com AACA (P1)",
+      "invariant_ids": [
+        "AGI-GO-I09",
+        "AGI-GO-I11"
+      ],
+      "threat_ids": [
+        "AGI-GO-T20"
+      ],
+      "test_categories": [
+        "T9"
+      ],
       "closure_criteria": [
         "Recibos assinados e traços de replay determinístico exportados pelo plano de evidência são verificados integralmente pelo verificador AACA sem auto-homologação.",
         "Cadeia de hashes e digests de evidência reconciliados sem lacunas ou desvios."
@@ -324,9 +455,24 @@
       "target_phase": "F8",
       "status": "OPEN (BLOCKING)",
       "summary": "Execução integral da suíte adversarial T1-T9 sem desvios nem mocks permissivos",
-      "invariant_ids": ["AGI-GO-I12"],
-      "threat_ids": ["AGI-GO-T20"],
-      "test_categories": ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9"],
+      "invariant_ids": [
+        "AGI-GO-I11",
+        "AGI-GO-I12"
+      ],
+      "threat_ids": [
+        "AGI-GO-T20"
+      ],
+      "test_categories": [
+        "T1",
+        "T2",
+        "T3",
+        "T4",
+        "T5",
+        "T6",
+        "T7",
+        "T8",
+        "T9"
+      ],
       "closure_criteria": [
         "100% das categorias T1-T9 e das 20 ameaças AGI-GO-T01..T20 executadas contra o runtime real sem mocks permissivos nem desvios ignorados.",
         "Relatório assinado de homologação adversarial publicado com todos os artefatos de evidência exigidos."
@@ -342,9 +488,15 @@
       "target_phase": "F9",
       "status": "OPEN (BLOCKING)",
       "summary": "Relatório de reprodução independente publicado e verificado antes de freeze",
-      "invariant_ids": ["AGI-GO-I12"],
-      "threat_ids": ["AGI-GO-T20"],
-      "test_categories": ["T9"],
+      "invariant_ids": [
+        "AGI-GO-I12"
+      ],
+      "threat_ids": [
+        "AGI-GO-T20"
+      ],
+      "test_categories": [
+        "T9"
+      ],
       "closure_criteria": [
         "Avaliador independente reproduz integralmente a suíte T1-T9 e os digests de evidência a partir de ambiente limpo.",
         "Relatório verificável publicado via marcador INDEPENDENT-REPORT e 0/17 bloqueios anteriores abertos antes de autorizar freeze."

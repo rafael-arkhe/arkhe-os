@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://arkhe.computer/schemas/aos/v1/ARKHE-OS-PSDL-SCHEMA-v0.1.schema.json",
   "title": "ARKHE-OS-PSDL-SCHEMA-v0.1 — Esquema Normativo da Protocol Semantic Declaration Language (PSDL)",
-  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12, additionalProperties: false) para declarações semânticas de protocolo (PSDL) no Arkhe-OS UCF. Define a estrutura de declaração de garantias e limites semânticos por protocolo, o contrato de campos excluídos no cálculo determinístico de declaration_digest sob AOS-JSON-C14N-1, o bloco obrigatório does_not_prove, a trava epistêmica promoted_to_verified=false e o comportamento fail-closed sob INSUFFICIENT_EVALUATION. Os 12 fragmentos PSDL-T001..T012 estão materializados em docs/contracts/ARKHE-OS-PSDL-FIXTURES-v0.1.json sob SPECIFIED_DRAFT (sem autorização de implementação ou freeze).",
+  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12, additionalProperties: false) para declarações semânticas de protocolo (PSDL) no Arkhe-OS UCF. Define a estrutura de declaração de garantias e limites semânticos por protocolo, o contrato de campos excluídos no cálculo determinístico de declaration_digest sob AOS-JSON-C14N-1, o bloco obrigatório does_not_prove, a trava epistêmica promoted_to_verified=false e o comportamento fail-closed sob INSUFFICIENT_EVALUATION. Os 12 fragmentos PSDL-T001..T012 estão materializados em ARKHE-OS-PSDL-FIXTURES-v0.1.json e verificados em CI (EXECUTED_VERIFIED_IN_CI), mantendo IMPLEMENTATION_NOT_AUTHORIZED e FREEZE_NOT_AUTHORIZED.",
   "x-aos-contract": {
     "contract_id": "ARKHE-OS-PSDL-SCHEMA-v0.1",
     "version": "0.1.0-draft",
@@ -12,8 +12,7 @@
     "freeze_lock": "FREEZE_NOT_AUTHORIZED",
     "deferred_fragments": {
       "range": "PSDL-T001..T012",
-      "status": "MATERIALIZED",
-      "fixtures_ref": "docs/contracts/ARKHE-OS-PSDL-FIXTURES-v0.1.json"
+      "status": "EXECUTED_VERIFIED_IN_CI"
     },
     "boundary_rule": "Uma declaração PSDL nunca promove um protocolo ou efeito para VERIFIED (promoted_to_verified=false), jamais concede ArkheAuthority (ProtocolIdentity != ArkheAuthority), exige does_not_prove não vazio e falha fechado em INSUFFICIENT_EVALUATION.",
     "digest_contract": {

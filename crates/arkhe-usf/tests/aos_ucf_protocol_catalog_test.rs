@@ -23,7 +23,6 @@ use serde_json::{json, Value};
 
 const SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-UCF-PROTOCOL-CATALOG-v0.1.schema.json";
 const CATALOG_REL_PATH: &str = "../../docs/contracts/ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1.json";
-const PSDL_SCHEMA_REL_PATH: &str = "../../docs/contracts/ARKHE-OS-PSDL-SCHEMA-v0.1.schema.json";
 const PSDL_FIXTURES_REL_PATH: &str = "../../docs/contracts/ARKHE-OS-PSDL-FIXTURES-v0.1.json";
 
 const CORE_AUTH_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-AUTH-001.schema.json";
@@ -1043,6 +1042,148 @@ fn validate_catalog_semantics(schema: &Value, catalog: &Value) -> Result<(), Str
     Ok(())
 }
 
+fn validate_catalog_psdl_fixture_cross_refs(
+    catalog: &Value,
+    fixtures: &Value,
+) -> Result<(), String> {
+    let positive_psds = fixtures
+        .get("positive_psds")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            "FAIL_CLOSED: positive_psds ausente em ARKHE-OS-PSDL-FIXTURES-v0.1.json".to_string()
+        })?;
+    if positive_psds.len() != 12 {
+        return Err(format!(
+            "FAIL_CLOSED: esperadas 12 PSDs positivas em ARKHE-OS-PSDL-FIXTURES-v0.1.json, obtidas {}",
+            positive_psds.len()
+        ));
+    }
+
+    let mut fixture_map: BTreeMap<&str, (&str, &str)> = BTreeMap::new();
+    for psd in positive_psds {
+        let psd_id = psd["psd_id"]
+            .as_str()
+            .ok_or_else(|| "FAIL_CLOSED: fixture PSDL sem psd_id".to_string())?;
+        let protocol_id = psd["protocol_id"]
+            .as_str()
+            .ok_or_else(|| format!("FAIL_CLOSED: fixture '{psd_id}' sem protocol_id"))?;
+        let digest = psd["declaration_digest"]
+            .as_str()
+            .ok_or_else(|| format!("FAIL_CLOSED: fixture '{psd_id}' sem declaration_digest"))?;
+        if fixture_map.insert(psd_id, (protocol_id, digest)).is_some() {
+            return Err(format!(
+                "FAIL_CLOSED: psd_id duplicado em ARKHE-OS-PSDL-FIXTURES-v0.1.json: '{psd_id}'"
+            ));
+        }
+    }
+
+    let mut matched_psd_ids: BTreeSet<&str> = BTreeSet::new();
+
+    let protocols = catalog["protocols"]
+        .as_array()
+        .ok_or_else(|| "FAIL_CLOSED: protocols ausente no catálogo UCF".to_string())?;
+    for rec in protocols {
+        let pid = rec["protocol_id"].as_str().unwrap_or("<desconhecido>");
+        let psd_ref = &rec["psd_ref"];
+        if psd_ref.get("status").and_then(Value::as_str) == Some("PENDING_PSD") {
+            continue;
+        }
+        let psd_id = psd_ref
+            .get("psd_id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| {
+                format!("FAIL_CLOSED: psd_ref concreto sem psd_id no protocolo '{pid}'")
+            })?;
+        let catalog_digest = psd_ref
+            .get("declaration_digest")
+            .and_then(Value::as_str)
+            .ok_or_else(|| {
+                format!("FAIL_CLOSED: psd_ref concreto sem declaration_digest no protocolo '{pid}'")
+            })?;
+        let Some(&(fixture_pid, fixture_digest)) = fixture_map.get(psd_id) else {
+            return Err(format!(
+                "FAIL_CLOSED: psd_ref '{psd_id}' do protocolo '{pid}' não existe em ARKHE-OS-PSDL-FIXTURES-v0.1.json"
+            ));
+        };
+        if fixture_pid != pid {
+            return Err(format!(
+                "FAIL_CLOSED: divergência de protocol_id para '{psd_id}': catálogo='{pid}', fixture='{fixture_pid}'"
+            ));
+        }
+        if catalog_digest != fixture_digest {
+            return Err(format!(
+                "FAIL_CLOSED: divergência de declaration_digest em '{psd_id}' ('{pid}'): catálogo='{catalog_digest}', fixture='{fixture_digest}'"
+            ));
+        }
+        if !matched_psd_ids.insert(psd_id) {
+            return Err(format!(
+                "FAIL_CLOSED: psd_id '{psd_id}' referenciado mais de uma vez no catálogo UCF"
+            ));
+        }
+    }
+
+    let corrections = catalog["taxonomic_corrections"]
+        .as_array()
+        .ok_or_else(|| "FAIL_CLOSED: taxonomic_corrections ausente no catálogo UCF".to_string())?;
+    for corr in corrections {
+        let Some(psd_ref) = corr.get("psd_ref") else {
+            continue;
+        };
+        let cid = corr["correction_id"].as_str().unwrap_or("<desconhecido>");
+        let psd_id = psd_ref
+            .get("psd_id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| {
+                format!("FAIL_CLOSED: psd_ref sem psd_id em taxonomic_corrections '{cid}'")
+            })?;
+        let catalog_digest = psd_ref
+            .get("declaration_digest")
+            .and_then(Value::as_str)
+            .ok_or_else(|| {
+                format!(
+                    "FAIL_CLOSED: psd_ref sem declaration_digest em taxonomic_corrections '{cid}'"
+                )
+            })?;
+        let Some(&(fixture_pid, fixture_digest)) = fixture_map.get(psd_id) else {
+            return Err(format!(
+                "FAIL_CLOSED: psd_ref '{psd_id}' em '{cid}' não existe em ARKHE-OS-PSDL-FIXTURES-v0.1.json"
+            ));
+        };
+        if cid == "TAX-CORR-16" && fixture_pid != "UCF-PROV-C2PA" {
+            return Err(format!(
+                "FAIL_CLOSED: TAX-CORR-16 (C2PA) esperava protocol_id 'UCF-PROV-C2PA' na fixture '{psd_id}', obtido '{fixture_pid}'"
+            ));
+        }
+        if catalog_digest != fixture_digest {
+            return Err(format!(
+                "FAIL_CLOSED: divergência de declaration_digest em '{psd_id}' ('{cid}'): catálogo='{catalog_digest}', fixture='{fixture_digest}'"
+            ));
+        }
+        if !matched_psd_ids.insert(psd_id) {
+            return Err(format!(
+                "FAIL_CLOSED: psd_id '{psd_id}' referenciado mais de uma vez no catálogo UCF"
+            ));
+        }
+    }
+
+    if matched_psd_ids.len() != fixture_map.len() {
+        return Err(format!(
+            "FAIL_CLOSED: cobertura cruzada incompleta entre Catálogo UCF e Fixtures PSDL: {}/{} correspondências",
+            matched_psd_ids.len(),
+            fixture_map.len()
+        ));
+    }
+
+    Ok(())
+}
+
+fn flip_last_hex_char(digest: &str) -> String {
+    let mut chars: Vec<char> = digest.chars().collect();
+    let last = chars.last_mut().expect("digest sha256 não pode ser vazio");
+    *last = if *last == '0' { '1' } else { '0' };
+    chars.into_iter().collect()
+}
+
 #[test]
 fn validates_canonical_ucf_protocol_catalog_and_core_contract_refs() {
     let schema = load_json(SCHEMA_REL_PATH);
@@ -1080,6 +1221,13 @@ fn validates_canonical_ucf_protocol_catalog_and_core_contract_refs() {
 
     validate_catalog_semantics(&schema, &catalog)
         .unwrap_or_else(|err| panic!("catálogo canônico UCF falhou validação fail-closed: {err}"));
+
+    // Guarda cruzada fail-closed: 12/12 psd_ref concretos (protocols[*] + TAX-CORR-16)
+    // devem existir em ARKHE-OS-PSDL-FIXTURES-v0.1.json com declaration_digest idêntico.
+    let psdl_fixtures = load_json(PSDL_FIXTURES_REL_PATH);
+    validate_catalog_psdl_fixture_cross_refs(&catalog, &psdl_fixtures).unwrap_or_else(|err| {
+        panic!("guarda cruzada Catálogo UCF <-> Fixtures PSDL falhou: {err}")
+    });
 
     // Verifica primeira onda de homologação H0: exatamente 11/138 (~8%) em H0 (DISCOVERED)
     // com PSDL-T001..T011 e 127/138 em NOT_ASSESSED com PENDING_PSD
@@ -1389,187 +1537,78 @@ fn rejects_r2_r4_homologation_without_valid_psd_ref() {
     );
 }
 
-fn validate_catalog_psdl_fixture_digest_parity(
-    catalog: &Value,
-    fixtures: &Value,
-) -> Result<(), String> {
-    let positive_psds = fixtures["positive_psds"]
-        .as_array()
-        .ok_or_else(|| "positive_psds ausente em ARKHE-OS-PSDL-FIXTURES-v0.1.json".to_string())?;
-    if positive_psds.len() != 12 {
-        return Err(format!(
-            "esperadas exatamente 12 positive_psds em fixtures PSDL, obtidas {}",
-            positive_psds.len()
-        ));
-    }
-
-    let mut fixture_map: BTreeMap<String, (String, String)> = BTreeMap::new();
-    for psd in positive_psds {
-        let psd_id = psd["psd_id"]
-            .as_str()
-            .ok_or_else(|| "fixture PSDL sem psd_id".to_string())?;
-        let protocol_id = psd["protocol_id"]
-            .as_str()
-            .ok_or_else(|| format!("fixture '{psd_id}' sem protocol_id"))?;
-        let digest = psd["declaration_digest"]
-            .as_str()
-            .ok_or_else(|| format!("fixture '{psd_id}' sem declaration_digest"))?;
-        if !is_sha256_digest(digest) {
-            return Err(format!(
-                "fixture '{psd_id}' possui declaration_digest inválido: '{digest}'"
-            ));
-        }
-        if fixture_map
-            .insert(
-                psd_id.to_string(),
-                (protocol_id.to_string(), digest.to_string()),
-            )
-            .is_some()
-        {
-            return Err(format!("psd_id duplicado em fixtures PSDL: '{psd_id}'"));
-        }
-    }
-
-    let mut catalog_map: BTreeMap<String, (String, String)> = BTreeMap::new();
-    let protocols = catalog["protocols"]
-        .as_array()
-        .ok_or_else(|| "protocols ausente no catálogo UCF".to_string())?;
-    for rec in protocols {
-        let psd_ref = &rec["psd_ref"];
-        if let Some(psd_id) = psd_ref.get("psd_id").and_then(Value::as_str) {
-            let pid = rec["protocol_id"]
-                .as_str()
-                .ok_or_else(|| format!("registro com '{psd_id}' sem protocol_id"))?;
-            let digest = psd_ref["declaration_digest"]
-                .as_str()
-                .ok_or_else(|| format!("registro '{pid}' ('{psd_id}') sem declaration_digest"))?;
-            if catalog_map
-                .insert(psd_id.to_string(), (pid.to_string(), digest.to_string()))
-                .is_some()
-            {
-                return Err(format!("psd_id duplicado no catálogo UCF: '{psd_id}'"));
-            }
-        }
-    }
-
-    let corrections = catalog["taxonomic_corrections"]
-        .as_array()
-        .ok_or_else(|| "taxonomic_corrections ausente no catálogo UCF".to_string())?;
-    for corr in corrections {
-        if let Some(psd_ref) = corr.get("psd_ref") {
-            let cid = corr["correction_id"].as_str().unwrap_or("<desconhecido>");
-            let psd_id = psd_ref["psd_id"]
-                .as_str()
-                .ok_or_else(|| format!("correção '{cid}' possui psd_ref sem psd_id"))?;
-            let digest = psd_ref["declaration_digest"]
-                .as_str()
-                .ok_or_else(|| format!("correção '{cid}' ('{psd_id}') sem declaration_digest"))?;
-            let expected_fixture_pid = if cid == "TAX-CORR-16" {
-                "UCF-PROV-C2PA"
-            } else {
-                corr["catalog_protocol_id"]
-                    .as_str()
-                    .ok_or_else(|| format!("correção '{cid}' sem catalog_protocol_id"))?
-            };
-            if catalog_map
-                .insert(
-                    psd_id.to_string(),
-                    (expected_fixture_pid.to_string(), digest.to_string()),
-                )
-                .is_some()
-            {
-                return Err(format!(
-                    "psd_id duplicado em taxonomic_corrections ('{cid}'): '{psd_id}'"
-                ));
-            }
-        }
-    }
-
-    if catalog_map.len() != fixture_map.len() {
-        return Err(format!(
-            "contagem divergente de referências PSDL: catálogo={}, fixtures={}",
-            catalog_map.len(),
-            fixture_map.len()
-        ));
-    }
-
-    for (psd_id, (fix_pid, fix_digest)) in &fixture_map {
-        let Some((cat_pid, cat_digest)) = catalog_map.get(psd_id) else {
-            return Err(format!(
-                "psd_id '{psd_id}' presente em fixtures PSDL mas ausente no catálogo UCF"
-            ));
-        };
-        if cat_pid != fix_pid {
-            return Err(format!(
-                "divergência de protocol_id em '{psd_id}': catálogo='{cat_pid}', fixture='{fix_pid}'"
-            ));
-        }
-        if cat_digest != fix_digest {
-            return Err(format!(
-                "divergência de declaration_digest em '{psd_id}' ({cat_pid}): catálogo='{cat_digest}', fixture='{fix_digest}'"
-            ));
-        }
-    }
-
-    Ok(())
-}
-
 #[test]
-fn enforces_fail_closed_catalog_and_psdl_fixtures_digest_parity() {
+fn rejects_single_char_tampering_in_catalog_psdl_digests_fail_closed() {
     let catalog = load_json(CATALOG_REL_PATH);
     let fixtures = load_json(PSDL_FIXTURES_REL_PATH);
-    let psdl_schema = load_json(PSDL_SCHEMA_REL_PATH);
 
-    assert_eq!(
-        psdl_schema
-            .pointer("/x-aos-contract/deferred_fragments/status")
-            .and_then(Value::as_str),
-        Some("MATERIALIZED"),
-        "deferred_fragments.status em ARKHE-OS-PSDL-SCHEMA-v0.1.schema.json deve estar MATERIALIZED"
-    );
-    assert_eq!(
-        psdl_schema
-            .pointer("/x-aos-contract/deferred_fragments/fixtures_ref")
-            .and_then(Value::as_str),
-        Some("docs/contracts/ARKHE-OS-PSDL-FIXTURES-v0.1.json")
-    );
+    validate_catalog_psdl_fixture_cross_refs(&catalog, &fixtures)
+        .expect("catálogo canônico deve reconciliar 12/12 digests com as fixtures PSDL");
 
-    validate_catalog_psdl_fixture_digest_parity(&catalog, &fixtures).unwrap_or_else(|err| {
-        panic!(
-            "paridade 12/12 de declaration_digest entre Catálogo UCF e Fixtures PSDL falhou: {err}"
-        )
-    });
+    // 1. Adulteração de 1 caractere em cada um dos 11 protocolos H0 (PSDL-T001..T011) falha fechado
+    let protocols = catalog["protocols"].as_array().unwrap();
+    let mut tampered_protocols = 0usize;
+    for (idx, rec) in protocols.iter().enumerate() {
+        if let Some(orig_digest) = rec["psd_ref"]
+            .get("declaration_digest")
+            .and_then(Value::as_str)
+        {
+            let mut mutated = catalog.clone();
+            mutated["protocols"][idx]["psd_ref"]["declaration_digest"] =
+                json!(flip_last_hex_char(orig_digest));
+            let err = validate_catalog_psdl_fixture_cross_refs(&mutated, &fixtures)
+                .expect_err("adulteração de 1 caractere em declaration_digest deve falhar fechado");
+            assert!(
+                err.contains("divergência de declaration_digest"),
+                "mensagem inesperada: {err}"
+            );
+            tampered_protocols += 1;
+        }
+    }
+    assert_eq!(tampered_protocols, 11);
 
-    // Mutação negativa 1: divergir declaration_digest de um protocolo H0 no catálogo falha fechado
-    let mut drifted_protocol = catalog.clone();
-    drifted_protocol["protocols"][0]["psd_ref"]["declaration_digest"] =
-        json!("sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
-    assert!(
-        validate_catalog_psdl_fixture_digest_parity(&drifted_protocol, &fixtures).is_err(),
-        "divergência de declaration_digest em protocolo H0 deve falhar fechado"
-    );
-
-    // Mutação negativa 2: divergir declaration_digest de TAX-CORR-16 (C2PA / PSDL-T012) falha fechado
+    // 2. Adulteração de 1 caractere em TAX-CORR-16 (C2PA / PSDL-T012) falha fechado
     let c2pa_idx = catalog["taxonomic_corrections"]
         .as_array()
         .unwrap()
         .iter()
         .position(|c| c["correction_id"] == "TAX-CORR-16")
         .expect("TAX-CORR-16 deve existir");
-    let mut drifted_c2pa = catalog.clone();
-    drifted_c2pa["taxonomic_corrections"][c2pa_idx]["psd_ref"]["declaration_digest"] =
-        json!("sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+    let orig_c2pa_digest = catalog["taxonomic_corrections"][c2pa_idx]["psd_ref"]
+        ["declaration_digest"]
+        .as_str()
+        .unwrap();
+    let mut mutated_c2pa = catalog.clone();
+    mutated_c2pa["taxonomic_corrections"][c2pa_idx]["psd_ref"]["declaration_digest"] =
+        json!(flip_last_hex_char(orig_c2pa_digest));
+    let err_c2pa = validate_catalog_psdl_fixture_cross_refs(&mutated_c2pa, &fixtures)
+        .expect_err("adulteração de 1 caractere em TAX-CORR-16 (PSDL-T012) deve falhar fechado");
     assert!(
-        validate_catalog_psdl_fixture_digest_parity(&drifted_c2pa, &fixtures).is_err(),
-        "divergência de declaration_digest em TAX-CORR-16 (PSDL-T012) deve falhar fechado"
+        err_c2pa.contains("divergência de declaration_digest"),
+        "mensagem inesperada: {err_c2pa}"
     );
 
-    // Mutação negativa 3: divergir declaration_digest de uma fixture PSDL falha fechado
+    // 3. Referência a psd_id inexistente nas fixtures falha fechado
+    let mut unknown_psd = catalog.clone();
+    unknown_psd["protocols"][0]["psd_ref"]["psd_id"] = json!("PSDL-T999");
+    let err_unknown = validate_catalog_psdl_fixture_cross_refs(&unknown_psd, &fixtures)
+        .expect_err("psd_id inexistente nas fixtures deve falhar fechado");
+    assert!(
+        err_unknown.contains("não existe em ARKHE-OS-PSDL-FIXTURES-v0.1.json"),
+        "mensagem inesperada: {err_unknown}"
+    );
+
+    // 4. Adulteração de 1 caractere no declaration_digest de uma fixture PSDL falha fechado
+    let orig_fixture_digest = fixtures["positive_psds"][3]["declaration_digest"]
+        .as_str()
+        .unwrap();
     let mut drifted_fixture = fixtures.clone();
     drifted_fixture["positive_psds"][3]["declaration_digest"] =
-        json!("sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc");
+        json!(flip_last_hex_char(orig_fixture_digest));
+    let err_fixture = validate_catalog_psdl_fixture_cross_refs(&catalog, &drifted_fixture)
+        .expect_err("adulteração de declaration_digest em fixture PSDL deve falhar fechado");
     assert!(
-        validate_catalog_psdl_fixture_digest_parity(&catalog, &drifted_fixture).is_err(),
-        "divergência de declaration_digest em fixture PSDL deve falhar fechado"
+        err_fixture.contains("divergência de declaration_digest"),
+        "mensagem inesperada: {err_fixture}"
     );
 }

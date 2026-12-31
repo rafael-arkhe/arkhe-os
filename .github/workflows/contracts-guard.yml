@@ -18,10 +18,12 @@ on:
       - 'tests/test_*wss*.py'
       - 'tests/test_android*.py'
       - 'tests/test_arkhe_linux*.py'
+      - 'tests/test_asi_control_conformance_verifier.py'
       - 'tests/test_gm45k*.py'
       - 'tests/test_kernel*.py'
       - 'tests/test_boot*.py'
       - 'tests/test_windows11*.py'
+      - 'scripts/verify_asi_control_conformance.py'
       - 'tools/juno_wss_conformance.py'
       - 'tools/scripts/verify_aos_json_c14n_1.py'
       - 'tools/scripts/verify_aos_ucf_s0_s9.py'
@@ -42,10 +44,12 @@ on:
       - 'tests/test_*wss*.py'
       - 'tests/test_android*.py'
       - 'tests/test_arkhe_linux*.py'
+      - 'tests/test_asi_control_conformance_verifier.py'
       - 'tests/test_gm45k*.py'
       - 'tests/test_kernel*.py'
       - 'tests/test_boot*.py'
       - 'tests/test_windows11*.py'
+      - 'scripts/verify_asi_control_conformance.py'
       - 'tools/juno_wss_conformance.py'
       - 'tools/scripts/verify_aos_json_c14n_1.py'
       - 'tools/scripts/verify_aos_ucf_s0_s9.py'
@@ -98,6 +102,7 @@ jobs:
               "test_*wss*.py",
               "test_android*.py",
               "test_arkhe_linux*.py",
+              "test_asi_control_conformance_verifier.py",
               "test_gm45k*.py",
               "test_kernel*.py",
               "test_boot*.py",
@@ -117,6 +122,9 @@ jobs:
 
           raise SystemExit(subprocess.call([sys.executable, "-m", "pytest", *selected, "-v"]))
           PY
+
+      - name: Run ASI control conformance verifier self-check (fail-closed)
+        run: python3 -O scripts/verify_asi_control_conformance.py --check-schema --json
 
   aos-json-c14n-ucf-guard:
     name: AOS-JSON-C14N-1 & UCF Conformance Gate (Rust + Python)

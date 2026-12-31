@@ -103,23 +103,27 @@
       {
         "id": "EMW-KAC-I03",
         "name": "front5_ka_band_mtm_antenna_passivity_and_particulate_lock",
-        "summary": "Frente 5 (Hassan, Wongkasem & Foltz, Sensors 2025, doi:10.3390/s25113545): operação estrita em banda Ka (26,5 <= f_low_ghz < f_high_ghz <= 40,0 GHz), passividade (|S11|^2 <= 1, return_loss_db <= 0), detecção de metais tóxicos declarada e trava EM_SIMULATION != ANECHOIC_CHAMBER_OR_VNA_WITH_REAL_PARTICULATE com real_particulate_reference_lot obrigatório em experimento."
+        "summary": "Frente 5 (Hassan, Wongkasem & Foltz, Sensors 2025, doi:10.3390/s25113545): operação estrita em banda Ka (26,5 <= f_low_ghz < f_high_ghz <= 40,0 GHz), passividade eletromagnética (|S11|^2 <= 1, return_loss_db <= 0, VSWR >= 1 consistente com |S11|, 0 < total_efficiency <= radiation_efficiency <= 1, realized_gain_dbi <= directivity_dbi + tol), detecção de metais tóxicos declarada e trava EM_SIMULATION != ANECHOIC_CHAMBER_OR_VNA_WITH_REAL_PARTICULATE com real_particulate_reference_lot obrigatório em experimento."
       },
       {
         "id": "EMW-KAC-I04",
         "name": "front6_c4_mirrorless_altermagnet_nematic_director_lock",
-        "summary": "Frente 6 (Mazumdar et al., arXiv:2612.45355v1, 2026): simetria altermagnética C4 sem planos de espelho (mirror_planes_absent=true, ex.: alfa-MnO2), diretores nemáticos eletrônico e magnônico bem definidos em [0, 180) graus e trava THEORETICAL_BAND_MAGNON_MODEL != ARPES_OR_INS_SINGLE_CRYSTAL."
+        "summary": "Frente 6 (Mazumdar et al., arXiv:2612.45355v1, 2026): simetria altermagnética C4 sem planos de espelho (mirror_planes_absent=true, ex.: alfa-MnO2), magnetização líquida compensada (|M_net| <= 0,05 mu_B/f.u.), diretores nemáticos eletrônico e magnônico bem definidos em [0, 180) graus, room_temperature_device_ready=false em regime criogênico, cryostat_thermometry_ref obrigatório em experimento criogênico e trava THEORETICAL_BAND_MAGNON_MODEL != ARPES_OR_INS_SINGLE_CRYSTAL."
       },
       {
         "id": "EMW-KAC-I05",
         "name": "front7_rhombohedral_hexalayer_cdw_cryogenic_and_fm_omission_lock",
-        "summary": "Frente 7 (Yan et al., arXiv:2612.47233v1, 2026): grafeno romboédrico hexacamada (N=6, Tc=7,6 K, B_perp=7,4 T, lambda_q=0,016, supercélula q_x~1/80), trava obrigatória de regime criogênico (T <= Tc quando fase CDW ativa é reivindicada), declaração obrigatória de omissão de ferromagnetismo (FM) competitivo e superestimação de B_perp crítico, e trava GL_SK_DFT_MODEL != STM_NANOARPES_RAMAN_EXPERIMENTAL."
+        "summary": "Frente 7 (Yan et al., arXiv:2612.47233v1, 2026): grafeno romboédrico hexacamada (N=6, Tc=7,6 K, B_perp=7,4 T, lambda_q=0,016, supercélula q_x~1/80), trava obrigatória de regime criogênico (T <= Tc quando fase CDW ativa é reivindicada, cryogenic_regime_only=true, room_temperature_device_ready=false), cryostat_thermometry_ref obrigatório em experimento, declaração obrigatória de omissão de ferromagnetismo (FM) competitivo e superestimação de B_perp crítico, e trava GL_SK_DFT_MODEL != STM_NANOARPES_RAMAN_EXPERIMENTAL."
       }
     ],
     "numerical_tolerances": {
       "ka_band_min_ghz": 26.5,
       "ka_band_max_ghz": 40.0,
       "passivity_tolerance": 0.001,
+      "vswr_tolerance": 0.05,
+      "gain_directivity_db_tolerance": 0.1,
+      "max_compensated_net_magnetization_mu_b_per_fu": 0.05,
+      "room_temperature_threshold_k": 300.0,
       "temperature_k_tolerance": 1e-6
     },
     "reference_studies": {
@@ -497,6 +501,50 @@
           "instrument_calibration_ref": {
             "type": "string",
             "minLength": 4
+          },
+          "rhombohedral_graphene_cdw": {
+            "properties": {
+              "cryostat_thermometry_ref": {
+                "type": "string",
+                "minLength": 4
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence_origin": {
+            "const": "ARPES_OR_INS_SINGLE_CRYSTAL"
+          },
+          "c4_mirrorless_altermagnet": {
+            "type": "object",
+            "properties": {
+              "cryogenic_regime_only": {
+                "const": true
+              }
+            },
+            "required": [
+              "cryogenic_regime_only"
+            ]
+          }
+        },
+        "required": [
+          "evidence_origin",
+          "c4_mirrorless_altermagnet"
+        ]
+      },
+      "then": {
+        "properties": {
+          "c4_mirrorless_altermagnet": {
+            "properties": {
+              "cryostat_thermometry_ref": {
+                "type": "string",
+                "minLength": 4
+              }
+            }
           }
         }
       }
@@ -628,8 +676,13 @@
         "f_high_ghz",
         "resonant_frequency_ghz",
         "return_loss_db",
+        "vswr_at_resonance",
         "s11_mag_sq",
+        "directivity_dbi",
+        "realized_gain_dbi",
         "peak_gain_dbi",
+        "radiation_efficiency",
+        "total_efficiency",
         "target_toxic_metals",
         "particulate_sensing_medium",
         "real_particulate_reference_lot"
@@ -671,15 +724,40 @@
           "maximum": 0.0,
           "description": "Perda de retorno S11 em dB (<= 0 dB para antena passiva)."
         },
+        "vswr_at_resonance": {
+          "type": "number",
+          "minimum": 1.0,
+          "description": "Relação de onda estacionária de tensão (VSWR >= 1,0) na ressonância, consistente com |S11|."
+        },
         "s11_mag_sq": {
           "type": "number",
           "minimum": 0.0,
           "maximum": 1.0,
           "description": "Potência refletida normalizada |S11|^2 em [0, 1] (passividade estrita)."
         },
+        "directivity_dbi": {
+          "type": "number",
+          "description": "Diretividade máxima da antena em dBi."
+        },
+        "realized_gain_dbi": {
+          "type": "number",
+          "description": "Ganho realizado em dBi (em antena passiva não excede directivity_dbi + tolerância)."
+        },
         "peak_gain_dbi": {
           "type": "number",
           "description": "Ganho de pico declarado em dBi."
+        },
+        "radiation_efficiency": {
+          "type": "number",
+          "exclusiveMinimum": 0.0,
+          "maximum": 1.0,
+          "description": "Eficiência de radiação em (0, 1] para antena passiva."
+        },
+        "total_efficiency": {
+          "type": "number",
+          "exclusiveMinimum": 0.0,
+          "maximum": 1.0,
+          "description": "Eficiência total em (0, 1], estritamente <= radiation_efficiency."
         },
         "target_toxic_metals": {
           "type": "array",
@@ -718,6 +796,12 @@
         "magnonic_nematic_director_deg",
         "spin_splitting_mev",
         "magnon_chirality_splitting_mev",
+        "net_magnetization_mu_b_per_fu",
+        "measurement_temperature_k",
+        "neel_temperature_k",
+        "cryogenic_regime_only",
+        "room_temperature_device_ready",
+        "cryostat_thermometry_ref",
         "probe_modality"
       ],
       "properties": {
@@ -763,6 +847,38 @@
           "minimum": 0.0,
           "description": "Magnitude do desdobramento quiral de bandas magnônicas em meV."
         },
+        "net_magnetization_mu_b_per_fu": {
+          "type": "number",
+          "minimum": -0.05,
+          "maximum": 0.05,
+          "description": "Magnetização líquida em magnetons de Bohr por unidade fórmula (compensada: |M_net| <= 0,05 mu_B/f.u.)."
+        },
+        "measurement_temperature_k": {
+          "type": "number",
+          "exclusiveMinimum": 0.0,
+          "description": "Temperatura física ou paramétrica do registro em Kelvin."
+        },
+        "neel_temperature_k": {
+          "type": "number",
+          "exclusiveMinimum": 0.0,
+          "description": "Temperatura de Néel T_N do altermagneto em Kelvin."
+        },
+        "cryogenic_regime_only": {
+          "type": "boolean",
+          "description": "Verdadeiro quando a fase altermagnética está confinada a regime criogênico (< 300 K)."
+        },
+        "room_temperature_device_ready": {
+          "type": "boolean",
+          "description": "Proibido ser true em regime criogênico (cryogenic_regime_only=true ou T_N < 300 K) ou sem evidência experimental direta a >= 300 K."
+        },
+        "cryostat_thermometry_ref": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 4,
+          "description": "Referência rastreável do termômetro criogênico calibrado (RuO2/Cernox); obrigatória para origens experimentais em regime criogênico."
+        },
         "probe_modality": {
           "type": "string",
           "enum": [
@@ -773,7 +889,28 @@
           ],
           "description": "Modalidade técnica de extração dos diretores nemáticos eletrônico e magnônico."
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "cryogenic_regime_only": {
+                "const": true
+              }
+            },
+            "required": [
+              "cryogenic_regime_only"
+            ]
+          },
+          "then": {
+            "properties": {
+              "room_temperature_device_ready": {
+                "const": false
+              }
+            }
+          }
+        }
+      ]
     },
     "RhombohedralGrapheneCdwPayload": {
       "type": "object",
@@ -791,6 +928,9 @@
         "supercell_wavevector_qx_reciprocal",
         "competing_fm_omitted",
         "critical_b_perp_overestimation_disclosed",
+        "cryogenic_regime_only",
+        "room_temperature_device_ready",
+        "cryostat_thermometry_ref",
         "probe_modality"
       ],
       "properties": {
@@ -846,6 +986,24 @@
         "critical_b_perp_overestimation_disclosed": {
           "type": "boolean",
           "description": "Declaração obrigatória de que a omissão de FM competitivo causa superestimação do campo crítico B_perp."
+        },
+        "cryogenic_regime_only": {
+          "type": "boolean",
+          "const": true,
+          "description": "Estritamente true: CDW em grafeno romboédrico hexacamada opera exclusivamente em regime criogênico (Tc <= 30 K << 300 K)."
+        },
+        "room_temperature_device_ready": {
+          "type": "boolean",
+          "const": false,
+          "description": "Estritamente false: extrapolação para dispositivo em temperatura ambiente é proibida no regime criogênico da CDW."
+        },
+        "cryostat_thermometry_ref": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 4,
+          "description": "Referência rastreável do termômetro criogênico calibrado (RuO2/Cernox); obrigatória para STM_NANOARPES_RAMAN_EXPERIMENTAL."
         },
         "probe_modality": {
           "type": "string",

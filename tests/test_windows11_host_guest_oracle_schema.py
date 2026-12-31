@@ -198,8 +198,8 @@ def validate_oracle_schema_and_fixtures(repo_root: Path) -> tuple[dict[str, Any]
         errors.append(
             f"required deve conter exatamente os 16 campos canônicos, obtido {required_fields!r}"
         )
-    if not isinstance(properties, dict) or set(properties.keys()) != set(EXPECTED_16_SCHEMA_FIELDS):
-        errors.append("properties deve corresponder exatamente aos 16 campos canônicos")
+    if not isinstance(properties, dict) or tuple(properties.keys()) != EXPECTED_16_SCHEMA_FIELDS:
+        errors.append("properties deve corresponder exatamente aos 16 campos canônicos em ordem")
 
     all_of = schema.get("allOf")
     if not isinstance(all_of, list) or len(all_of) != 7:
@@ -212,6 +212,8 @@ def validate_oracle_schema_and_fixtures(repo_root: Path) -> tuple[dict[str, Any]
     if not isinstance(contract_meta, dict):
         errors.append("x-arkhe-contract ausente ou inválido no schema")
     else:
+        if contract_meta.get("canonical_single_projection") is not True:
+            errors.append("x-arkhe-contract.canonical_single_projection deve ser true")
         schema_locks = contract_meta.get("status_locks")
         if schema_locks != EXPECTED_STATUS_LOCKS:
             errors.append(f"status_locks divergente no schema: {schema_locks!r}")
@@ -533,6 +535,30 @@ def test_fails_closed_when_premature_claim_injected_in_fixtures(
     _write_json(fixtures_copy, fixtures)
 
     with pytest.raises(ValueError, match="alegação prematura proibida"):
+        validate_oracle_schema_and_fixtures(tmp_path)
+
+
+def test_fails_closed_when_schema_drops_canonical_field(tmp_path: Path) -> None:
+    """Remover campo canônico de required no schema Draft 2020-12 deve falhar fechado."""
+    schema_copy, _, _ = _clone_bundle_to_tmp(tmp_path)
+    schema = json.loads(schema_copy.read_text(encoding="utf-8"))
+    schema["required"].pop()
+    _write_json(schema_copy, schema)
+
+    with pytest.raises(ValueError, match="required deve conter exatamente os 16 campos canônicos"):
+        validate_oracle_schema_and_fixtures(tmp_path)
+
+
+def test_fails_closed_when_negative_fixture_becomes_valid(tmp_path: Path) -> None:
+    """Substituir uma fixture negativa por payload válido deve falhar no Draft202012Validator."""
+    _, fixtures_copy, _ = _clone_bundle_to_tmp(tmp_path)
+    fixtures = json.loads(fixtures_copy.read_text(encoding="utf-8"))
+    fixtures["negative_fixtures"][0]["payload"] = copy.deepcopy(
+        fixtures["positive_fixtures"][0]["payload"]
+    )
+    _write_json(fixtures_copy, fixtures)
+
+    with pytest.raises(ValueError, match="Draft202012Validator aceitou fixture negativa"):
         validate_oracle_schema_and_fixtures(tmp_path)
 
 

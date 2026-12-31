@@ -19,7 +19,7 @@ import copy
 import json
 import re
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -29,14 +29,16 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-CONTRACT-v0.1.md")
 COU_SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-COU-001.schema.json")
 PROVENANCE_SCHEMA_REL_PATH = Path("docs/contracts/AOS-PROVENANCE-001.schema.json")
+AUTH_SCHEMA_REL_PATH = Path("docs/contracts/AOS-AUTH-001.schema.json")
 
 EXPECTED_DRAFT = "https://json-schema.org/draft/2020-12/schema"
-EXPECTED_COU_SCHEMA_ID = (
-    "https://arkhe.computer/schemas/biomedical/v1/ARKHE-BIOMEDICAL-COU-001.schema.json"
-)
+EXPECTED_COU_SCHEMA_ID = "https://arkhe.computer/schemas/context-of-use-record-v0.1.schema.json"
 EXPECTED_PROVENANCE_SCHEMA_ID = (
     "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
 )
+EXPECTED_AUTH_SCHEMA_ID = "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+EXPECTED_PROVENANCE_DIGEST_REF = f"{EXPECTED_PROVENANCE_SCHEMA_ID}#/$defs/PrefixedDigest"
+EXPECTED_AUTH_SIG_REF = f"{EXPECTED_AUTH_SCHEMA_ID}#/$defs/DecisionSignature"
 EXPECTED_PROVENANCE_CONTRACT_ID = "AOS-PROVENANCE-001"
 EXPECTED_PROVENANCE_VERSION = "0.4.0"
 EXPECTED_PROVENANCE_INTEGRITY: tuple[str, ...] = ("INTACT", "ALTERED", "NOT_CHECKABLE")
@@ -362,15 +364,31 @@ def test_biomedical_evidence_document_rejects_tampering(
 
 
 # ---------------------------------------------------------------------------
-# Etapa B — Validação JSON Schema Draft 2020-12 (`S1/S2`) do CONTEXT_OF_USE_RECORD
+# Etapa B — Paridade e Validação JSON Schema Draft 2020-12 (`S1/S2`) do
+# CONTEXT_OF_USE_RECORD canônico (`ARKHE-BIOMEDICAL-COU-001.schema.json`)
 # ---------------------------------------------------------------------------
+
+DOMAIN_DNP_CODES: dict[str, tuple[str, ...]] = {
+    "DRUG_DISCOVERY": ("DNP-DD-01", "DNP-DD-02"),
+    "CLINICAL_TRIALS": ("DNP-CT-01", "DNP-CT-02"),
+    "DIGITAL_BIOMARKERS": ("DNP-DB-01", "DNP-DB-02"),
+}
+SYNTHETIC_PROHIBITED_STAGES: frozenset[str] = frozenset({"B3", "B4", "B5", "B6"})
+UTC_9_DIGITS_RE = re.compile(
+    r"^(?P<year>[0-9]{4})-(?P<month>0[1-9]|1[0-2])-(?P<day>0[1-9]|[12][0-9]|3[01])"
+    r"T(?P<hour>[01][0-9]|2[0-3]):(?P<minute>[0-5][0-9]):(?P<second>[0-5][0-9])"
+    r"\.(?P<nanos>[0-9]{9})Z$"
+)
 
 
 def _check_closed_objects(node: Any, path: str, errors: list[str]) -> None:
-    """Verifica recursivamente que todo objeto estrutural declara additionalProperties: false."""
+    """Verifica recursivamente additionalProperties: false e unevaluatedProperties: false."""
     if isinstance(node, dict):
-        if node.get("type") == "object" and node.get("additionalProperties") is not False:
-            errors.append(f"{path}: objeto estrutural sem additionalProperties: false")
+        if node.get("type") == "object":
+            if node.get("additionalProperties") is not False:
+                errors.append(f"{path}: objeto estrutural sem additionalProperties: false")
+            if node.get("unevaluatedProperties") is not False:
+                errors.append(f"{path}: objeto estrutural sem unevaluatedProperties: false")
         for key, value in node.items():
             if key in ("if", "then", "else", "x-arkhe-contract"):
                 continue
@@ -380,136 +398,167 @@ def _check_closed_objects(node: Any, path: str, errors: list[str]) -> None:
             _check_closed_objects(item, f"{path}[{idx}]", errors)
 
 
-def _valid_provenance_v01() -> dict[str, Any]:
-    return {
-        "schema_version": "aos.ucf.provenance.v0.1",
-        "contract_id": "AOS-PROVENANCE-001",
-        "provenance_record_id": "prov-bio-cou-0001",
-        "hash_chain_profile": "AOS-EFFECT-HASH-1",
-        "previous_record_digest": "sha256:" + "0" * 64,
-        "current_record_digest": "sha256:" + "1" * 64,
-        "external_checkpoint_digest": "sha256:" + "2" * 64,
-        "executor_identity_ref": "bio-cou-producer-01",
-        "independent_verifier_identity_ref": "bio-independent-verifier-02",
-        "self_verification_allowed": False,
-        "fail_closed_on_fork_or_wal_corruption": True,
-        "wal_tail_truncation_audit_required": True,
-        "risk_tier": "R2",
-        "recorded_at_utc": "2026-12-31T09:00:00Z",
-        "immutable_contract_refs": dict(EXPECTED_CORE_REFS),
-    }
-
-
-def _valid_provenance_v04() -> dict[str, Any]:
-    return {
-        "schema_version": "aos.ucf.provenance.v0.4",
-        "contract_id": "AOS-PROVENANCE-001",
-        "provenance_record_id": "prov-bio-cou-0002",
-        "artifact_digest": "blake3:" + "a" * 64,
-        "integrity": "INTACT",
-        "trust": "NO_ANCHOR",
-        "scope_of_assertion": {
-            "asserted_claims": ["DIGEST_INTACT_NON_CLINICAL_V3_SCOPE"],
-            "excluded_claims": [
-                "CLINICAL_EFFICACY_NOT_ASSERTED",
-                "REGULATORY_CLEARANCE_NOT_ASSERTED",
-            ],
-            "trust_anchor_ref": None,
-            "integrity_implies_trust": False,
-        },
-        "evaluated_at_utc": "2026-12-31T09:05:00Z",
-        "immutable_contract_refs": dict(EXPECTED_CORE_REFS),
-    }
+def _validate_strict_utc_nanoseconds(value: object) -> None:
+    """Valida formato UTC com 9 dígitos fracionários e data calendárica gregoriana real."""
+    if not isinstance(value, str):
+        raise ValueError("created_at deve ser string UTC com 9 dígitos fracionários")
+    match = UTC_9_DIGITS_RE.match(value)
+    if match is None:
+        raise ValueError(f"created_at fora do formato UTC com 9 dígitos fracionários: {value!r}")
+    datetime(
+        int(match.group("year")),
+        int(match.group("month")),
+        int(match.group("day")),
+        int(match.group("hour")),
+        int(match.group("minute")),
+        int(match.group("second")),
+        tzinfo=timezone.utc,
+    )
 
 
 def _valid_cou_record(
     *,
-    evidence_tier: str = "B1",
-    provenance: dict[str, Any] | None = None,
+    domain: str = "DRUG_DISCOVERY",
+    maturity_stage: str = "B1",
+    primary_framework: str = "ASME_VV40",
+    is_synthetic: bool = True,
+    source_type: str = "SYNTHETIC",
+    created_at: str = "2026-12-31T09:10:00.123456789Z",
 ) -> dict[str, Any]:
-    """Constrói um CONTEXT_OF_USE_RECORD positivo compatível com V3_SCOPE e Draft 2020-12."""
+    """Constrói um CONTEXT_OF_USE_RECORD positivo compatível com ARKHE-BIOMEDICAL-COU-001."""
     return {
         "schema_version": "arkhe.biomedical.cou.v0.1",
         "contract_id": "ARKHE-BIOMEDICAL-COU-001",
-        "record_type": "CONTEXT_OF_USE_RECORD",
-        "cou_id": "cou-bio-pregate-2026-001",
+        "epistemic_guard": {
+            "architecture": "NOT_FROZEN",
+            "implementation": "NOT_AUTHORIZED",
+            "clinical_validation": "NOT_ESTABLISHED",
+            "regulatory_qualification": "NOT_ESTABLISHED",
+        },
+        "cou_id": f"cou-bio-pregate-{domain.lower()}-2026-001",
         "cou_version": "0.1.0",
-        "evidence_tier": evidence_tier,
-        "v3_scope_boundary": {
-            "scope_id": "V3_SCOPE",
-            "in_scope_category": "V3_PREGATE_NON_CLINICAL",
-            "architecture_frozen": False,
-            "implementation_authorized": False,
-            "clinical_decision_autonomy_authorized": False,
-            "real_patient_phi_authorized": False,
-        },
-        "intended_use_statement": (
-            "Avaliação técnica não clínica de calibração e estratificação em benchmark "
-            "sintético aberto, sem uso assistencial ou decisão diagnóstica."
+        "cou_status": "SPECIFIED_DRAFT",
+        "domain": domain,
+        "question_of_interest": (
+            "Avaliar calibração e estratificação pré-gate em benchmark controlado sem "
+            "reivindicar eficácia diagnóstica ou segurança clínica."
         ),
-        "target_population": {
-            "population_scope": "Coorte sintética aberta não identificável para verificação pré-gate.",
-            "inclusion_criteria": ["Registros sintéticos validados sob protocolo congelado B1"],
-            "exclusion_criteria": [
-                "Qualquer dado identificável de paciente real (PHI/LGPD art. 11)"
+        "intended_use": {
+            "summary": "Avaliação técnica pré-gate sob supervisão especialista independente.",
+            "use_category": "PRECLINICAL_DECISION_SUPPORT",
+            "maturity_stage": maturity_stage,
+            "prohibited_clinical_claims": [
+                "NO_DIAGNOSTIC_OR_THERAPEUTIC_CLAIM",
+                "NO_REGULATORY_QUALIFICATION_CLAIM",
             ],
-            "out_of_distribution_policy": "ABSTAIN_INDETERMINATE",
         },
-        "decision_consequence_tier": "LOW_INFORMATIONAL",
-        "model_influence_tier": "NON_DECISIONAL_RESEARCH",
-        "prohibited_claims_guard": {
-            "enforced_dnp_codes": list(EXPECTED_DNP_CODES),
-            "self_verification_allowed": False,
+        "decision_context": {
+            "decision_role": "PRIORITIZATION_ASSIST",
+            "decision_consequence": "LOW",
+            "model_influence": "LOW",
+            "prohibited_decisions": [
+                "AUTONOMOUS_CLINICAL_PRESCRIPTION",
+                "UNSUPERVISED_PATIENT_TRIAGE",
+            ],
             "autonomous_clinical_action_allowed": False,
-            "action_gate_bypass_allowed": False,
         },
-        "regulatory_governance_br": {
-            "lgpd_art11_sensitive_health_data_present": False,
-            "anvisa_samd_status": "NOT_APPLICABLE_RESEARCH_ONLY",
-            "cep_conep_approval_required_for_clinical_phases": True,
-            "human_clinical_oversight_mandatory": True,
-            "decree_13135_2026_audit_trail_required": True,
+        "population": {
+            "target_population": "Coorte de referência não intervencionista delimitada em protocolo.",
+            "inclusion_criteria": ["PROTOCOLO_CONGELADO_V0_1"],
+            "exclusion_criteria": ["DADOS_IDENTIFICAVEIS_PACIENTE_REAL_PHI"],
+            "out_of_scope_populations": ["USO_CLINICO_ASSISTENCIAL_DIRETO"],
         },
-        "calibration_and_abstention": {
-            "abstention_verdict": "INDETERMINATE",
-            "ece_max_threshold": 0.05,
-            "brier_max_threshold": 0.15,
-            "requires_subgroup_stratification": True,
+        "data_sources": [
+            {
+                "source_id": "src-bio-pregate-001",
+                "source_type": source_type,
+                "is_synthetic": is_synthetic,
+                "transformation": "FHIR_TO_OMOP",
+                "semantic_loss_declared": [
+                    "FHIR_EXTENSION_PROVENANCE_DROPPED_IN_OMOP_CDM_V5_4",
+                ],
+                "provenance_digest": "sha256:" + "a" * 64,
+            }
+        ],
+        "endpoints": [
+            {
+                "endpoint_id": "ep-calibration-001",
+                "endpoint_type": "EXPLORATORY",
+                "metric_name": "calibration_brier_score_pregate",
+                "acceptance_threshold_ref": "policy-threshold-v0.1",
+                "clinical_validation_established": False,
+            }
+        ],
+        "evidence_policy_ref": {
+            "policy_id": "arkhe-biomedical-evidence-contract",
+            "policy_version": "0.1.0",
+            "policy_digest": "blake3:" + "b" * 64,
         },
-        "producer_identity_ref": "bio-cou-producer-01",
-        "independent_verifier_identity_ref": "bio-independent-verifier-02",
-        "provenance": provenance if provenance is not None else _valid_provenance_v04(),
-        "recorded_at_utc": "2026-12-31T09:10:00Z",
+        "validation_profile": {
+            "primary_framework": primary_framework,
+            "secondary_frameworks": ["TRIPOD_AI"],
+            "independent_verification_required": True,
+            "self_validation_allowed": False,
+        },
+        "does_not_prove": list(EXPECTED_DNP_CODES) + list(DOMAIN_DNP_CODES[domain]),
+        "human_oversight": {
+            "required": True,
+            "oversight_mode": "HUMAN_REVIEW_REQUIRED",
+            "qualified_reviewer_role": "Especialista biomédico independente qualificado",
+            "override_authority": "HUMAN_ONLY",
+        },
+        "created_at": created_at,
+        "cou_digest": "sha256:" + "c" * 64,
+        "signature_refs": [
+            {
+                "signature_id": "sig-bio-cou-0001",
+                "signer_principal_id": "principal-bio-verifier-02",
+                "signer_role": "Verificador independente de governança científica",
+                "auth_contract_ref": EXPECTED_AUTH_SCHEMA_ID,
+                "decision_signature": {
+                    "algorithm": "Ed25519",
+                    "key_id": "kid-bio-gov-2026-01",
+                    "signature": "d" * 128,
+                },
+            }
+        ],
         "immutable_contract_refs": {
             "provenance_contract_id": EXPECTED_PROVENANCE_SCHEMA_ID,
-            **EXPECTED_CORE_REFS,
+            "auth_contract_id": EXPECTED_AUTH_SCHEMA_ID,
+            "composition_mode": "READ_ONLY_IMMUTABLE_REF",
         },
     }
 
 
 def _build_cou_validator(repo_root: Path, schema: dict[str, Any]) -> Any:
-    """Instancia Draft202012Validator (S1) com Registry offline para AOS-PROVENANCE-001."""
+    """Instancia Draft202012Validator (S1) com Registry offline para AOS-PROVENANCE-001 e AOS-AUTH-001."""
     from jsonschema import Draft202012Validator, FormatChecker
     from referencing import Registry, Resource
 
     provenance_schema = _load_json(repo_root / PROVENANCE_SCHEMA_REL_PATH)
+    auth_schema = _load_json(repo_root / AUTH_SCHEMA_REL_PATH)
     Draft202012Validator.check_schema(schema)
     Draft202012Validator.check_schema(provenance_schema)
+    Draft202012Validator.check_schema(auth_schema)
 
-    registry = Registry().with_resource(
-        uri=EXPECTED_PROVENANCE_SCHEMA_ID,
-        resource=Resource.from_contents(provenance_schema),
+    registry = (
+        Registry()
+        .with_resource(
+            uri=EXPECTED_PROVENANCE_SCHEMA_ID,
+            resource=Resource.from_contents(provenance_schema),
+        )
+        .with_resource(
+            uri=EXPECTED_AUTH_SCHEMA_ID,
+            resource=Resource.from_contents(auth_schema),
+        )
     )
 
     checker = FormatChecker()
 
     @checker.checks("date-time", ValueError)
     def _check_strict_rfc3339(value: object) -> bool:
-        if not isinstance(value, str):
-            return True
-        if not value.endswith("Z"):
-            raise ValueError("timestamp UTC deve terminar com 'Z'")
-        datetime.fromisoformat(value[:-1] + "+00:00")
+        if isinstance(value, str):
+            _validate_strict_utc_nanoseconds(value)
         return True
 
     return Draft202012Validator(schema, registry=registry, format_checker=checker)
@@ -520,7 +569,7 @@ def validate_cou_record_s1_s2(repo_root: Path, record: dict[str, Any]) -> None:
     schema = _load_json(repo_root / COU_SCHEMA_REL_PATH)
     validator = _build_cou_validator(repo_root, schema)
 
-    # S1: validação estrutural Draft 2020-12 com resolução real do $ref AOS-PROVENANCE-001
+    # S1: validação estrutural Draft 2020-12 com resolução offline de $ref AOS-PROVENANCE/AUTH-001
     s1_errors = list(validator.iter_errors(record))
     if s1_errors:
         raise BiomedicalEvidenceContractError(
@@ -529,28 +578,40 @@ def validate_cou_record_s1_s2(repo_root: Path, record: dict[str, Any]) -> None:
 
     # S2: guardas semânticas e epistêmicas fail-closed
     s2_errors: list[str] = []
-    if record["producer_identity_ref"] == record["independent_verifier_identity_ref"]:
-        s2_errors.append(
-            "BIO-E-I03/DNP-04: producer_identity_ref não pode coincidir com independent_verifier_identity_ref"
-        )
+    try:
+        _validate_strict_utc_nanoseconds(record.get("created_at"))
+    except ValueError as exc:
+        s2_errors.append(str(exc))
 
-    prov = record["provenance"]
-    if prov.get("schema_version") == "aos.ucf.provenance.v0.1":
-        if prov.get("executor_identity_ref") == prov.get("independent_verifier_identity_ref"):
+    guard = record.get("epistemic_guard", {})
+    if guard.get("architecture") != "NOT_FROZEN" or guard.get("implementation") != "NOT_AUTHORIZED":
+        s2_errors.append("BIO-I15/DNP-12: travas pré-gate violadas em epistemic_guard")
+
+    enforced_dnp = set(record.get("does_not_prove", []))
+    if not set(EXPECTED_DNP_CODES).issubset(enforced_dnp):
+        s2_errors.append("BIO-E-I05: cobertura incompleta do vocabulário base DNP-01..DNP-12")
+
+    stage = record.get("intended_use", {}).get("maturity_stage")
+    for idx, src in enumerate(record.get("data_sources", [])):
+        if stage in SYNTHETIC_PROHIBITED_STAGES and (
+            src.get("is_synthetic") is True or src.get("source_type") == "SYNTHETIC"
+        ):
             s2_errors.append(
-                "UCF-I04/BIO-E-I03: provenance.executor_identity_ref == provenance.independent_verifier_identity_ref"
+                f"BIO-E-I02/DNP-01: dados sintéticos proibidos no estágio {stage} (data_sources[{idx}])"
             )
 
-    enforced_dnp = set(record["prohibited_claims_guard"]["enforced_dnp_codes"])
-    if enforced_dnp != set(EXPECTED_DNP_CODES):
-        s2_errors.append("BIO-E-I05: cobertura incompleta do vocabulário DNP-01..DNP-12")
+    if record.get("validation_profile", {}).get("self_validation_allowed") is not False:
+        s2_errors.append("BIO-E-I03/DNP-04: autoverificação proibida")
+
+    if record.get("decision_context", {}).get("autonomous_clinical_action_allowed") is not False:
+        s2_errors.append("BIO-E-I10/DNP-06: ação clínica autônoma proibida")
 
     if s2_errors:
         raise BiomedicalEvidenceContractError("; ".join(s2_errors))
 
 
 def validate_cou_schema_contract(repo_root: Path) -> None:
-    """Valida o contrato JSON Schema ARKHE-BIOMEDICAL-COU-001 em modo fail-closed (S1/S2)."""
+    """Valida a paridade entre ARKHE-BIOMEDICAL-EVIDENCE-CONTRACT-v0.1 e ARKHE-BIOMEDICAL-COU-001."""
     schema = _load_json(repo_root / COU_SCHEMA_REL_PATH)
     errors: list[str] = []
 
@@ -566,37 +627,52 @@ def validate_cou_schema_contract(repo_root: Path) -> None:
         errors.append("x-arkhe-contract.contract_id divergente")
     if meta.get("record_type") != "CONTEXT_OF_USE_RECORD":
         errors.append("x-arkhe-contract.record_type deve ser CONTEXT_OF_USE_RECORD")
-    if meta.get("scope") != "V3_SCOPE":
-        errors.append("x-arkhe-contract.scope deve ser V3_SCOPE")
 
-    locks = meta.get("locks", {})
+    locks = meta.get("epistemic_locks", {})
     if locks.get("ARCHITECTURE") != "NOT_FROZEN":
-        errors.append("x-arkhe-contract.locks.ARCHITECTURE deve ser NOT_FROZEN")
+        errors.append("x-arkhe-contract.epistemic_locks.ARCHITECTURE deve ser NOT_FROZEN")
     if locks.get("IMPLEMENTATION") != "NOT_AUTHORIZED":
-        errors.append("x-arkhe-contract.locks.IMPLEMENTATION deve ser NOT_AUTHORIZED")
+        errors.append("x-arkhe-contract.epistemic_locks.IMPLEMENTATION deve ser NOT_AUTHORIZED")
 
-    prov_ref = schema.get("properties", {}).get("provenance", {}).get("$ref")
-    if prov_ref != EXPECTED_PROVENANCE_SCHEMA_ID:
+    dnp_base = tuple(meta.get("does_not_prove_catalog", {}).get("mandatory_base_codes", []))
+    if dnp_base != EXPECTED_DNP_CODES:
+        errors.append("x-arkhe-contract.does_not_prove_catalog.mandatory_base_codes divergente")
+
+    immutable_refs = meta.get("immutable_contract_refs", {})
+    if immutable_refs.get("provenance") != EXPECTED_PROVENANCE_SCHEMA_ID:
+        errors.append("x-arkhe-contract.immutable_contract_refs.provenance divergente")
+    if immutable_refs.get("auth") != EXPECTED_AUTH_SCHEMA_ID:
+        errors.append("x-arkhe-contract.immutable_contract_refs.auth divergente")
+
+    cou_digest_ref = schema.get("properties", {}).get("cou_digest", {}).get("$ref")
+    if cou_digest_ref != EXPECTED_PROVENANCE_DIGEST_REF:
         errors.append(
-            f"properties.provenance.$ref deve apontar para {EXPECTED_PROVENANCE_SCHEMA_ID}, "
-            f"obtido {prov_ref!r}"
+            f"properties.cou_digest.$ref deve apontar para {EXPECTED_PROVENANCE_DIGEST_REF}, "
+            f"obtido {cou_digest_ref!r}"
         )
 
     if errors:
         raise BiomedicalEvidenceContractError("\n - ".join(errors))
 
-    # Validação positiva S1/S2 com ambas as versões de AOS-PROVENANCE-001 (v0.1 e v0.4)
-    for tier, prov in (
-        ("B0", _valid_provenance_v01()),
-        ("B1", _valid_provenance_v04()),
-        ("B2", _valid_provenance_v04()),
-        ("B3", _valid_provenance_v01()),
+    # Validação positiva S1/S2 cobrindo B0..B2 (sintético) e B3 (não sintético)
+    for tier, is_syn, src_type in (
+        ("B0", True, "SYNTHETIC"),
+        ("B1", True, "SYNTHETIC"),
+        ("B2", True, "SYNTHETIC"),
+        ("B3", False, "EHR_DEIDENTIFIED"),
     ):
-        validate_cou_record_s1_s2(repo_root, _valid_cou_record(evidence_tier=tier, provenance=prov))
+        validate_cou_record_s1_s2(
+            repo_root,
+            _valid_cou_record(
+                maturity_stage=tier,
+                is_synthetic=is_syn,
+                source_type=src_type,
+            ),
+        )
 
 
 def test_cou_schema_contract_s1_s2_fail_closed() -> None:
-    """Teste consumidor S1/S2: valida ARKHE-BIOMEDICAL-COU-001.schema.json e $ref AOS-PROVENANCE-001."""
+    """Teste consumidor S1/S2: valida paridade com ARKHE-BIOMEDICAL-COU-001.schema.json e $ref AOS."""
     validate_cou_schema_contract(REPO_ROOT)
 
 
@@ -611,80 +687,77 @@ def test_cou_schema_fails_closed_when_provenance_ref_removed(tmp_path: Path) -> 
     cou_dst = tmp_path / COU_SCHEMA_REL_PATH
     cou_dst.parent.mkdir(parents=True, exist_ok=True)
     schema = json.loads((REPO_ROOT / COU_SCHEMA_REL_PATH).read_text(encoding="utf-8"))
-    schema["properties"]["provenance"] = {"type": "object", "additionalProperties": False}
+    schema["properties"]["cou_digest"] = {"type": "string"}
     cou_dst.write_text(json.dumps(schema, indent=2), encoding="utf-8")
 
-    prov_dst = tmp_path / PROVENANCE_SCHEMA_REL_PATH
-    prov_dst.write_text(
-        (REPO_ROOT / PROVENANCE_SCHEMA_REL_PATH).read_text(encoding="utf-8"),
-        encoding="utf-8",
-    )
+    for rel in (PROVENANCE_SCHEMA_REL_PATH, AUTH_SCHEMA_REL_PATH):
+        dst = tmp_path / rel
+        dst.write_text((REPO_ROOT / rel).read_text(encoding="utf-8"), encoding="utf-8")
 
-    with pytest.raises(BiomedicalEvidenceContractError, match=r"properties\.provenance\.\$ref"):
+    with pytest.raises(BiomedicalEvidenceContractError, match=r"properties\.cou_digest\.\$ref"):
         validate_cou_schema_contract(tmp_path)
 
 
 @pytest.mark.parametrize(
     ("label", "mutator"),
     [
-        ("s1_b4_blocked_in_v3_scope", lambda r: r.__setitem__("evidence_tier", "B4")),
-        ("s1_b5_blocked_in_v3_scope", lambda r: r.__setitem__("evidence_tier", "B5")),
-        ("s1_b6_blocked_in_v3_scope", lambda r: r.__setitem__("evidence_tier", "B6")),
         (
-            "s1_architecture_frozen_true",
-            lambda r: r["v3_scope_boundary"].__setitem__("architecture_frozen", True),
+            "s1_synthetic_blocked_in_b3",
+            lambda r: r["intended_use"].__setitem__("maturity_stage", "B3"),
         ),
         (
-            "s1_implementation_authorized_true",
-            lambda r: r["v3_scope_boundary"].__setitem__("implementation_authorized", True),
+            "s1_synthetic_blocked_in_b4",
+            lambda r: r["intended_use"].__setitem__("maturity_stage", "B4"),
         ),
         (
-            "s1_clinical_autonomy_true",
-            lambda r: r["v3_scope_boundary"].__setitem__(
-                "clinical_decision_autonomy_authorized", True
-            ),
+            "s1_synthetic_blocked_in_b5",
+            lambda r: r["intended_use"].__setitem__("maturity_stage", "B5"),
         ),
         (
-            "s1_real_patient_phi_true",
-            lambda r: r["v3_scope_boundary"].__setitem__("real_patient_phi_authorized", True),
+            "s1_synthetic_blocked_in_b6",
+            lambda r: r["intended_use"].__setitem__("maturity_stage", "B6"),
         ),
         (
-            "s1_self_verification_allowed_true",
-            lambda r: r["prohibited_claims_guard"].__setitem__("self_verification_allowed", True),
+            "s1_architecture_frozen",
+            lambda r: r["epistemic_guard"].__setitem__("architecture", "FROZEN"),
         ),
         (
-            "s1_action_gate_bypass_allowed_true",
-            lambda r: r["prohibited_claims_guard"].__setitem__("action_gate_bypass_allowed", True),
+            "s1_implementation_authorized",
+            lambda r: r["epistemic_guard"].__setitem__("implementation", "AUTHORIZED"),
+        ),
+        (
+            "s1_clinical_validation_established",
+            lambda r: r["epistemic_guard"].__setitem__("clinical_validation", "ESTABLISHED"),
+        ),
+        (
+            "s1_regulatory_qualification_established",
+            lambda r: r["epistemic_guard"].__setitem__("regulatory_qualification", "ESTABLISHED"),
+        ),
+        (
+            "s1_self_validation_allowed_true",
+            lambda r: r["validation_profile"].__setitem__("self_validation_allowed", True),
+        ),
+        (
+            "s1_autonomous_clinical_action_allowed_true",
+            lambda r: r["decision_context"].__setitem__("autonomous_clinical_action_allowed", True),
         ),
         (
             "s1_incomplete_dnp_vocabulary",
-            lambda r: r["prohibited_claims_guard"].__setitem__(
-                "enforced_dnp_codes", list(EXPECTED_DNP_CODES[:-1])
-            ),
+            lambda r: r.__setitem__("does_not_prove", list(EXPECTED_DNP_CODES[:-1])),
         ),
         (
-            "s1_lgpd_sensitive_health_data_true",
-            lambda r: r["regulatory_governance_br"].__setitem__(
-                "lgpd_art11_sensitive_health_data_present", True
-            ),
+            "s1_v3_framework_outside_digital_biomarkers",
+            lambda r: r["validation_profile"].__setitem__("primary_framework", "V3"),
         ),
         (
-            "s1_human_oversight_false",
-            lambda r: r["regulatory_governance_br"].__setitem__(
-                "human_clinical_oversight_mandatory", False
-            ),
+            "s1_fhir_to_omop_without_semantic_loss",
+            lambda r: r["data_sources"][0].pop("semantic_loss_declared"),
         ),
         (
-            "s1_provenance_integrity_implies_trust_true",
-            lambda r: r["provenance"]["scope_of_assertion"].__setitem__(
-                "integrity_implies_trust", True
-            ),
-        ),
-        (
-            "s1_provenance_v01_self_verification_true",
-            lambda r: r.__setitem__(
-                "provenance",
-                {**_valid_provenance_v01(), "self_verification_allowed": True},
+            "s1_clinical_workflow_without_human_oversight",
+            lambda r: (
+                r["intended_use"].__setitem__("use_category", "CLINICAL_WORKFLOW_SUPPORT"),
+                r["human_oversight"].__setitem__("required", False),
             ),
         ),
         (
@@ -693,29 +766,13 @@ def test_cou_schema_fails_closed_when_provenance_ref_removed(tmp_path: Path) -> 
         ),
         (
             "s1_invalid_utc_calendar_date",
-            lambda r: r.__setitem__("recorded_at_utc", "2026-02-30T10:00:00Z"),
-        ),
-        (
-            "s2_same_producer_and_verifier",
-            lambda r: r.__setitem__(
-                "independent_verifier_identity_ref", r["producer_identity_ref"]
-            ),
-        ),
-        (
-            "s2_provenance_v01_same_executor_and_verifier",
-            lambda r: r.__setitem__(
-                "provenance",
-                {
-                    **_valid_provenance_v01(),
-                    "independent_verifier_identity_ref": "bio-cou-producer-01",
-                },
-            ),
+            lambda r: r.__setitem__("created_at", "2026-02-30T10:00:00.000000000Z"),
         ),
     ],
 )
 def test_cou_record_rejects_s1_s2_violations(
     label: str,
-    mutator: Callable[[dict[str, Any]], None],
+    mutator: Callable[[dict[str, Any]], Any],
 ) -> None:
     """Rejeita em modo fail-closed (INDETERMINATE) violações S1 (Draft 2020-12) e S2 (semânticas)."""
     record = copy.deepcopy(_valid_cou_record())

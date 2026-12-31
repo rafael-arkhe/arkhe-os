@@ -341,7 +341,11 @@ impl CanonicalMcpToolCatalog {
                             "type": "string",
                             "description": "Identificador opcional do manifesto de adaptador UCF validado sob P9 (AOS-JSON-C14N-1)."
                         },
-                        "telemetry": {"type": "object"}
+                        "telemetry": {"type": "object"},
+                        "guarded_effect": {
+                            "type": "object",
+                            "description": "Pacote opcional/obrigatório de efeito externo protegido (AosAuthDecision, AosDispatchRequest, ProcessStartIdentity e AgiProtocolDispatchEnvelope P9->P8->P7-HLC->P6) validado via ExecutionBroker::dispatch_external_effect_guarded antes da emissão RPC (mantendo FREEZE = NOT_AUTHORIZED)."
+                        }
                     }
                 }),
                 annotations: ToolAnnotations::mutating_open_world(),
@@ -351,6 +355,7 @@ impl CanonicalMcpToolCatalog {
                     "ARKHE_ARTIFACT_POLICY_VIOLATION".to_string(),
                     "ARKHE_TAU_EPISTEMIC_VIOLATION".to_string(),
                     "ARKHE_P9_CONTRACT_VIOLATION".to_string(),
+                    "ARKHE_USF_GUARDED_DISPATCH_DENIED".to_string(),
                 ],
                 available_in_sync_rpc: false,
             },

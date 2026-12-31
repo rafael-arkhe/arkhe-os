@@ -328,6 +328,7 @@ dependencies = [
  "arkhe-usf",
  "axum",
  "blake3",
+ "ed25519-dalek 3.0.0",
  "hex",
  "http-body-util",
  "postcard",

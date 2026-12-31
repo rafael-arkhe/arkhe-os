@@ -1319,6 +1319,7 @@ def validate_windows11_crosswalk_index(repo_root: Path = REPO_ROOT) -> dict[str,
         errors.append("algum teste WIN-VT saiu de NOT_RUN em windows11-integration-traceability")
 
     loop_xwalk = suites_idx.get("canonical_loop_test_id_crosswalk")
+    actual_vt_map: Any = None
     if not isinstance(loop_xwalk, dict):
         errors.append("verification_suites_index.canonical_loop_test_id_crosswalk ausente")
     else:
@@ -1389,6 +1390,19 @@ def validate_windows11_crosswalk_index(repo_root: Path = REPO_ROOT) -> dict[str,
             errors.append(
                 "verification_suites_index.suites[WIN-VT].canonical_loop_test_id_crosswalk "
                 "diverge da bijeção 1:1 de windows11-integration-traceability-v0.2.json"
+            )
+        if isinstance(loop_xwalk, dict) and (
+            not isinstance(actual_crosswalk, dict)
+            or not isinstance(actual_vt_map, dict)
+            or actual_crosswalk != actual_vt_map
+            or list(actual_crosswalk.items()) != list(actual_vt_map.items())
+        ):
+            errors.append(
+                "paridade interna violada: "
+                "verification_suites_index.suites[WIN-VT].canonical_loop_test_id_crosswalk "
+                "deve ser estritamente igual a "
+                "verification_suites_index.canonical_loop_test_id_crosswalk."
+                "win_vt_to_canonical_loop_test_id"
             )
 
     if errors:
@@ -1491,6 +1505,16 @@ def test_windows11_crosswalk_index_and_cross_contract_parity() -> None:
     loop_xwalk = index["verification_suites_index"]["canonical_loop_test_id_crosswalk"]
     assert loop_xwalk["bijection_total"] == 34
     assert len(loop_xwalk["win_vt_to_canonical_loop_test_id"]) == 34
+    win_vt_suite = next(
+        s for s in index["verification_suites_index"]["suites"] if s["suite_id"] == "WIN-VT"
+    )
+    assert (
+        win_vt_suite["canonical_loop_test_id_crosswalk"]
+        == loop_xwalk["win_vt_to_canonical_loop_test_id"]
+    )
+    assert list(win_vt_suite["canonical_loop_test_id_crosswalk"].items()) == list(
+        loop_xwalk["win_vt_to_canonical_loop_test_id"].items()
+    )
     assert len(index["blocker_crosswalk"]) == 9
 
 
@@ -1578,18 +1602,6 @@ def test_fails_closed_when_cat_to_w11_bidirectional_parity_broken(tmp_path: Path
     _write_json(status_path, data)
 
     with pytest.raises(ValueError, match="deriva bidirecional em CAT-B06"):
-        validate_windows11_cross_contract_parity(tmp_path)
-
-
-def test_fails_closed_when_fabricated_sha256_injected_in_any_artifact(tmp_path: Path) -> None:
-    """Injetar hash SHA-256 fabricado em qualquer artefato Windows 11 deve falhar fechado."""
-    target_dir = _clone_all_windows11_contracts_to_tmp(tmp_path)
-    bridge_path = target_dir / "windows11-aos-bridge-mapping-v0.1.json"
-    data = json.loads(bridge_path.read_text(encoding="utf-8"))
-    data["description"] = f"{data['description']} {'a' * 64}"
-    _write_json(bridge_path, data)
-
-    with pytest.raises(ValueError, match="hash SHA-256 hexadecimal fabricado"):
         validate_windows11_cross_contract_parity(tmp_path)
 
 
@@ -1702,11 +1714,15 @@ def test_fails_closed_when_oracle_field_drifts(tmp_path: Path) -> None:
 
 
 def test_fails_closed_when_fabricated_sha256_injected(tmp_path: Path) -> None:
-    """Injeção de hash SHA-256 hexadecimal de 64 caracteres deve falhar imediatamente."""
-    target = _clone_trail_to_tmp(tmp_path)
+    """Injeção de hash SHA-256 hexadecimal de 64 caracteres deve falhar em ambas as camadas."""
+    _clone_all_windows11_contracts_to_tmp(tmp_path)
+    target = tmp_path / CROSSWALK_REL_PATH
     _, data = _load_strict_json(target)
     data["description"] = f"{data['description']} {'a' * 64}"
     _write_json(target, data)
+
+    with pytest.raises(ValueError, match="hash SHA-256 hexadecimal fabricado"):
+        validate_windows11_cross_contract_parity(tmp_path)
 
     with pytest.raises(ValueError, match="SHA-256 hexadecimal de 64 caracteres proibido"):
         validate_windows11_crosswalk_index(tmp_path)
@@ -1777,7 +1793,7 @@ def test_fails_closed_when_e1_schema_unregistered_from_crosswalk(tmp_path: Path)
 def test_fails_closed_when_unregistered_windows11_file_added_under_contracts(
     tmp_path: Path,
 ) -> None:
-    """Arquivo *windows11* não registrado em qualquer subdiretório de docs/contracts/** falha."""
+    """Arquivo *windows11* não registrado em docs/contracts/** deve falhar em ambas as camadas."""
     target_dir = _clone_all_windows11_contracts_to_tmp(tmp_path)
     rogue = target_dir / "fixtures" / "windows11-unregistered-draft.json"
     rogue.write_text('{"rogue": true}\n', encoding="utf-8")
@@ -1785,31 +1801,61 @@ def test_fails_closed_when_unregistered_windows11_file_added_under_contracts(
     with pytest.raises(ValueError, match="inventário recursivo de arquivos \\*windows11\\*"):
         validate_windows11_cross_contract_parity(tmp_path)
 
+    with pytest.raises(ValueError, match="não_registrados"):
+        validate_crosswalk_covers_all_windows11_artifacts_on_disk(tmp_path)
+
 
 def test_fails_closed_when_windows11_fixture_missing(tmp_path: Path) -> None:
-    """Ausência da fixture do oráculo em docs/contracts/fixtures/ deve falhar fechado."""
+    """Ausência da fixture do oráculo em docs/contracts/fixtures/ falha em ambas as camadas."""
     target_dir = _clone_all_windows11_contracts_to_tmp(tmp_path)
     (target_dir / "fixtures" / "windows11-host-guest-oracle-fixtures-v0.3.json").unlink()
 
     with pytest.raises(ValueError, match="inventário recursivo de arquivos \\*windows11\\*"):
         validate_windows11_cross_contract_parity(tmp_path)
 
+    with pytest.raises(ValueError, match="artefato JSON ausente"):
+        validate_windows11_crosswalk_index(tmp_path)
 
-def test_fails_closed_when_canonical_loop_test_id_crosswalk_drifts(tmp_path: Path) -> None:
-    """Deriva no mapeamento WIN-VT -> WIN-T/WSL-T/GOV-T no crosswalk deve falhar fechado."""
+    with pytest.raises(ValueError, match="ausentes_em_disco"):
+        validate_crosswalk_covers_all_windows11_artifacts_on_disk(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("crosswalk_location", "expected_pattern"),
+    [
+        (
+            "top_level",
+            "canonical_loop_test_id_crosswalk.win_vt_to_canonical_loop_test_id diverge",
+        ),
+        (
+            "win_vt_suite",
+            r"suites\[WIN-VT\]\.canonical_loop_test_id_crosswalk diverge",
+        ),
+    ],
+)
+def test_fails_closed_when_canonical_loop_test_id_crosswalk_drifts(
+    tmp_path: Path,
+    crosswalk_location: str,
+    expected_pattern: str,
+) -> None:
+    """Deriva em qualquer das duas visões do crosswalk WIN-VT falha e quebra igualdade estrita."""
     target = _clone_trail_to_tmp(tmp_path)
     _, data = _load_strict_json(target)
-    loop_map = data["verification_suites_index"]["canonical_loop_test_id_crosswalk"][
-        "win_vt_to_canonical_loop_test_id"
-    ]
-    loop_map["WIN-VT-001"] = "WIN-T002"
+    if crosswalk_location == "top_level":
+        loop_map = data["verification_suites_index"]["canonical_loop_test_id_crosswalk"][
+            "win_vt_to_canonical_loop_test_id"
+        ]
+        loop_map["WIN-VT-001"] = "WIN-T002"
+    else:
+        for suite in data["verification_suites_index"]["suites"]:
+            if suite["suite_id"] == "WIN-VT":
+                suite["canonical_loop_test_id_crosswalk"]["WIN-VT-001"] = "GOV-T008"
+                break
     _write_json(target, data)
 
-    with pytest.raises(
-        ValueError,
-        match="canonical_loop_test_id_crosswalk.win_vt_to_canonical_loop_test_id diverge",
-    ):
+    with pytest.raises(ValueError, match=expected_pattern) as exc_info:
         validate_windows11_crosswalk_index(tmp_path)
+    assert "paridade interna violada" in str(exc_info.value)
 
 
 def test_fails_closed_when_canonical_loop_series_count_drifts(tmp_path: Path) -> None:
@@ -1822,38 +1868,4 @@ def test_fails_closed_when_canonical_loop_series_count_drifts(tmp_path: Path) ->
     _write_json(target, data)
 
     with pytest.raises(ValueError, match="canonical_loop_test_id_crosswalk.series diverge"):
-        validate_windows11_crosswalk_index(tmp_path)
-
-
-def test_fails_closed_when_host_guest_oracle_fixtures_missing(tmp_path: Path) -> None:
-    """Remoção da fixture referenciada em source_artifacts.host_guest_oracle_fixtures falha."""
-    _clone_trail_to_tmp(tmp_path)
-    (tmp_path / EXPECTED_SOURCE_ARTIFACTS["host_guest_oracle_fixtures"]).unlink()
-
-    with pytest.raises(ValueError, match="artefato JSON ausente"):
-        validate_windows11_crosswalk_index(tmp_path)
-
-
-def test_fails_closed_when_unregistered_windows11_artifact_exists_on_disk(tmp_path: Path) -> None:
-    """Qualquer arquivo `*windows11*` em `docs/contracts/**` fora de `source_artifacts` deve falhar."""
-    _clone_trail_to_tmp(tmp_path)
-    orphan = tmp_path / "docs/contracts/fixtures/windows11-unregistered-orphan-v0.1.json"
-    orphan.parent.mkdir(parents=True, exist_ok=True)
-    orphan.write_text('{"orphan": true}\n', encoding="utf-8")
-
-    with pytest.raises(ValueError, match="não_registrados"):
-        validate_crosswalk_covers_all_windows11_artifacts_on_disk(tmp_path)
-
-
-def test_fails_closed_when_win_vt_canonical_crosswalk_drifts(tmp_path: Path) -> None:
-    """Qualquer deriva no mapeamento WIN-VT-001..WIN-VT-034 <-> WIN-T/WSL-T/GOV-T deve falhar."""
-    target = _clone_trail_to_tmp(tmp_path)
-    _, data = _load_strict_json(target)
-    for suite in data["verification_suites_index"]["suites"]:
-        if suite["suite_id"] == "WIN-VT":
-            suite["canonical_loop_test_id_crosswalk"]["WIN-VT-001"] = "GOV-T008"
-            break
-    _write_json(target, data)
-
-    with pytest.raises(ValueError, match="canonical_loop_test_id_crosswalk"):
         validate_windows11_crosswalk_index(tmp_path)

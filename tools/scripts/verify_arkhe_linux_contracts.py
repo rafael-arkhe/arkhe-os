@@ -7,15 +7,16 @@ Executa verificações determinísticas 100% offline e compatíveis com `python3
 - `--check-locks`: valida travas normativas F0 obrigatórias (`IMPLEMENTATION=NOT_AUTHORIZED`,
   `FREEZE=NOT_AUTHORIZED`, `VM_CREATION=NOT_PERFORMED`, `EGRESS_ENFORCEMENT=NOT_PERFORMED`,
   `DOH_BYPASS_PREVENTION=NOT_ESTABLISHED`) nos contratos `docs/contracts/ARKHE-LINUX-*.md`
-  e no schema consolidado `docs/contracts/ARKHE-LINUX-DNS-SCHEMAS-v0.1.schema.json`,
+  e nos schemas DNS Draft 2020-12 (`docs/contracts/ARKHE-LINUX-DNS-*-v0.1.schema.json`),
   bloqueando qualquer promoção prematura.
 - `--verify-boot-rim <path>`: executa replay determinístico de `Event Log` TPM 2.0 `SHA-256`
   (`PCR_new[p] = SHA-256(PCR_old[p] || bytes(e_k.digest_sha256))`) e verificação de `Quote`,
   `nonce` anti-replay (>= 32 bytes) e `AK` (`ARKHE-ATTESTATION-AK`), exigindo
   `VERIFIED_WITHIN_SCOPE` para saída com código 0.
 - `--verify-dns-manifest <path>`: valida manifesto JSON DNS contra
-  `docs/contracts/ARKHE-LINUX-DNS-SCHEMAS-v0.1.schema.json` (JSON Schema Draft 2020-12
-  fechado com `additionalProperties: false` e validação estrita de timestamps UTC ISO-8601).
+  `docs/contracts/ARKHE-LINUX-DNS-VALIDATION-MANIFEST-v0.1.schema.json` (JSON Schema
+  Draft 2020-12 fechado com `additionalProperties: false` e validação estrita de timestamps
+  UTC ISO-8601).
 - `--self-test`: executa bateria determinística em memória de casos positivos e negativos
   (mutação de SHA-256, downgrade SHA-1, `nonce` curto/reutilizado, trava ausente, promoção
   prematura e payload DNS inválido).
@@ -39,7 +40,27 @@ from jsonschema import Draft202012Validator, FormatChecker
 from jsonschema.exceptions import SchemaError
 
 REPO_ROOT_DEFAULT = Path(__file__).resolve().parents[2]
-DNS_SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-LINUX-DNS-SCHEMAS-v0.1.schema.json")
+DNS_SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-LINUX-DNS-VALIDATION-MANIFEST-v0.1.schema.json")
+ADDITIONAL_DNS_SCHEMA_LOCKS: dict[Path, dict[str, str]] = {
+    Path("docs/contracts/ARKHE-LINUX-DNS-EGRESS-POLICY-PROPOSAL-v0.1.schema.json"): {
+        "IMPLEMENTATION": "NOT_AUTHORIZED",
+        "FREEZE": "NOT_AUTHORIZED",
+        "EGRESS_ENFORCEMENT": "NOT_PERFORMED",
+        "DOH_BYPASS_PREVENTION": "NOT_ESTABLISHED",
+    },
+    Path("docs/contracts/ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1.schema.json"): {
+        "IMPLEMENTATION": "NOT_AUTHORIZED",
+        "FREEZE": "NOT_AUTHORIZED",
+        "EGRESS_ENFORCEMENT": "NOT_PERFORMED",
+    },
+}
+DNS_VALIDATION_MANIFEST_REQUIRED_LOCKS: dict[str, str] = {
+    "IMPLEMENTATION": "NOT_AUTHORIZED",
+    "FREEZE": "NOT_AUTHORIZED",
+    "VM_CREATION": "NOT_PERFORMED",
+    "DOH_COVERAGE": "NOT_ESTABLISHED",
+    "HOMOLOGATION": "NOT_ESTABLISHED",
+}
 JSON_SCHEMA_DRAFT_2020_12 = "https://json-schema.org/draft/2020-12/schema"
 
 REQUIRED_STATUS_LOCKS: dict[str, str] = {
@@ -238,31 +259,36 @@ def check_locks(repo_root: Path = REPO_ROOT_DEFAULT) -> dict[str, Any]:
         content = full_path.read_text(encoding="utf-8")
         errors.extend(validate_contract_locks_text(rel_path.as_posix(), content, required_locks))
 
-    schema_path = repo_root / DNS_SCHEMA_REL_PATH
-    try:
-        schema = load_strict_json_object(schema_path)
-    except VerificationError as exc:
-        errors.append(str(exc))
-    else:
+    def _validate_dns_schema_locks(
+        schema_rel: Path,
+        expected_locks: dict[str, str],
+    ) -> None:
+        schema_path = repo_root / schema_rel
+        try:
+            schema = load_strict_json_object(schema_path)
+        except VerificationError as exc:
+            errors.append(str(exc))
+            return
         meta = schema.get("x-arkhe-contract")
         if not isinstance(meta, dict):
-            errors.append(
-                f"bloco x-arkhe-contract ausente ou inválido em {DNS_SCHEMA_REL_PATH.as_posix()}"
-            )
-        else:
-            status_locks = meta.get("status_locks")
-            if not isinstance(status_locks, dict):
+            errors.append(f"bloco x-arkhe-contract ausente ou inválido em {schema_rel.as_posix()}")
+            return
+        status_locks = meta.get("status_locks")
+        if not isinstance(status_locks, dict):
+            errors.append(f"x-arkhe-contract.status_locks ausente em {schema_rel.as_posix()}")
+            return
+        for lock_key, expected_val in expected_locks.items():
+            actual_val = status_locks.get(lock_key)
+            if actual_val != expected_val:
                 errors.append(
-                    f"x-arkhe-contract.status_locks ausente em {DNS_SCHEMA_REL_PATH.as_posix()}"
+                    f"trava divergente em {schema_rel.as_posix()} "
+                    f"({lock_key}): esperado {expected_val!r}, obtido {actual_val!r}"
                 )
-            else:
-                for lock_key, expected_val in REQUIRED_STATUS_LOCKS.items():
-                    actual_val = status_locks.get(lock_key)
-                    if actual_val != expected_val:
-                        errors.append(
-                            f"trava divergente em {DNS_SCHEMA_REL_PATH.as_posix()} "
-                            f"({lock_key}): esperado {expected_val!r}, obtido {actual_val!r}"
-                        )
+
+    _validate_dns_schema_locks(DNS_SCHEMA_REL_PATH, DNS_VALIDATION_MANIFEST_REQUIRED_LOCKS)
+    for extra_schema_rel, expected_locks in ADDITIONAL_DNS_SCHEMA_LOCKS.items():
+        if (repo_root / extra_schema_rel).is_file():
+            _validate_dns_schema_locks(extra_schema_rel, expected_locks)
 
     if errors:
         joined = "\n - ".join(errors)

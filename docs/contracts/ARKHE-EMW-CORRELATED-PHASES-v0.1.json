@@ -8,6 +8,12 @@
     "version": "0.1.0",
     "epistemic_status": "SPECIFIED",
     "reality_extension": "RealityIR.Physical",
+    "strict_separation_from": [
+      "ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1",
+      "ARKHE-HARDWARE-RD-DOMAINS-MATURITY-v0.1",
+      "ARKHE-HARDWARE-RD-METROLOGY-HSE-EVIDENCE-v0.1",
+      "ARKHE-HARDWARE-RD-SUPPLY-CHAIN-BOUNDARY-v0.1"
+    ],
     "ir_contracts_alignment": {
       "canonical_source": "rafael-arkhe/arkhe-chain/python/reality_compiler/ir_contracts.py",
       "reality_extension": "RealityIR.Physical",
@@ -17,19 +23,22 @@
         "TIGHT_BINDING_MODEL": "theoretical",
         "SYMMETRY_GROUP_ANALYSIS": "theoretical",
         "MEAN_FIELD_THEORY": "theoretical",
+        "GL_SK_DFT_MODEL": "theoretical",
         "SPIN_ARPES_EXPERIMENTAL": "experiment",
         "XMCD_XMLD_EXPERIMENTAL": "experiment",
         "NEUTRON_DIFFRACTION_EXPERIMENTAL": "experiment",
         "CRYOGENIC_STM_STS_EXPERIMENTAL": "experiment",
         "NANOSQUID_MAGNETOMETRY_EXPERIMENTAL": "experiment",
-        "CRYOGENIC_TRANSPORT_EXPERIMENTAL": "experiment"
+        "CRYOGENIC_TRANSPORT_EXPERIMENTAL": "experiment",
+        "STM_NANOARPES_RAMAN_EXPERIMENTAL": "experiment"
       },
       "non_authority_origins": [
         "DFT_SOC_CALCULATION",
         "HARTREE_FOCK_MODEL",
         "TIGHT_BINDING_MODEL",
         "SYMMETRY_GROUP_ANALYSIS",
-        "MEAN_FIELD_THEORY"
+        "MEAN_FIELD_THEORY",
+        "GL_SK_DFT_MODEL"
       ],
       "experimental_origins": [
         "SPIN_ARPES_EXPERIMENTAL",
@@ -37,7 +46,8 @@
         "NEUTRON_DIFFRACTION_EXPERIMENTAL",
         "CRYOGENIC_STM_STS_EXPERIMENTAL",
         "NANOSQUID_MAGNETOMETRY_EXPERIMENTAL",
-        "CRYOGENIC_TRANSPORT_EXPERIMENTAL"
+        "CRYOGENIC_TRANSPORT_EXPERIMENTAL",
+        "STM_NANOARPES_RAMAN_EXPERIMENTAL"
       ],
       "forbidden_promotion_sources": [
         "UNKNOWN",
@@ -64,18 +74,26 @@
         "mean_field",
         "mean-field",
         "symmetry_group",
+        "slater_koster",
+        "slater-koster",
+        "ginzburg_landau",
+        "ginzburg-landau",
+        "spin_wave",
+        "spin-wave",
         "simulation",
         "simulated",
         "analytical",
-        "model"
+        "theoretical",
+        "model",
+        "model_only"
       ]
     },
     "vvuq_invariants": [
-      "CP-VVUQ-I01: Origens computacionais e teóricas (DFT_SOC_CALCULATION, HARTREE_FOCK_MODEL, TIGHT_BINDING_MODEL, SYMMETRY_GROUP_ANALYSIS, MEAN_FIELD_THEORY) mapeiam para DataOrigin.simulation/theoretical e exigem authority_eligible=false e spectroscopy_verified=false.",
-      "CP-VVUQ-I02: Origens experimentais exigem sample_fabrication_id e instrument_calibration_ref não-vazios e instrumentos físicos compatíveis sem tokens de solver teórico/DFT.",
+      "CP-VVUQ-I01: Origens computacionais e teóricas (DFT_SOC_CALCULATION, HARTREE_FOCK_MODEL, TIGHT_BINDING_MODEL, SYMMETRY_GROUP_ANALYSIS, MEAN_FIELD_THEORY, GL_SK_DFT_MODEL) mapeiam para DataOrigin.simulation/theoretical e exigem authority_eligible=false e spectroscopy_verified=false.",
+      "CP-VVUQ-I02: Origens experimentais (incluindo STM_NANOARPES_RAMAN_EXPERIMENTAL) exigem sample_fabrication_id e instrument_calibration_ref não-vazios e instrumentos físicos compatíveis sem tokens de solver teórico/DFT.",
       "CP-VVUQ-I03: Resultados de referência (arXiv:2612.45355v1 e arXiv:2612.47233v1) sem replicação espectroscópica ou de transporte independente nunca podem ser promovidos a spectroscopy_verified=true ou authority_eligible=true.",
       "CP-VVUQ-I04: Altermagnetos C4 sem espelhos (ALTERMAGNET_C4_MIRRORLESS) exigem mirror_planes_present=false, c4t_symmetry_protected=true, magnetização líquida compensada (|M_net| <= 0,05 mu_B/f.u.), spin_splitting_mev >= 0 e measurement_temperature_k < neel_temperature_k quando fase ordenada é reivindicada.",
-      "CP-VVUQ-I05: CDW histerética criogênica em grafeno romboédrico hexacamada (HYSTERETIC_CDW_RHOMBOHEDRAL_HEXALAYER) exige graphene_layer_count=6, stacking_order='RHOMBOHEDRAL_ABCABC', regime estritamente criogênico (<= 20 K), varredura bidirecional (FORWARD e REVERSE) com largura > 0 quando histerese é observada e cryostat_thermometry_ref em experimento.",
+      "CP-VVUQ-I05: CDW histerética criogênica em grafeno romboédrico hexacamada (HYSTERETIC_CDW_RHOMBOHEDRAL_HEXALAYER, ref. Yan et al., arXiv:2612.47233v1: Tc=7,6 K, B_perp=7,4 T, lambda_q=0,016, supercélula q_x~1/80) exige graphene_layer_count=6, stacking_order='RHOMBOHEDRAL_ABCABC', regime estritamente criogênico (<= 20 K), varredura bidirecional (FORWARD e REVERSE) com largura > 0 quando histerese é observada, declaração obrigatória de omissão de ferromagnetismo competitivo (competitive_fm_omitted) e superestimação de B_perp crítico (critical_b_perp_overestimation_disclosed), e cryostat_thermometry_ref em experimento.",
       "CP-VVUQ-I06: Fronteira de regime térmico — room_temperature_device_ready=true é proibido em regime criogênico (T_crit < 300 K) ou sem evidência experimental direta a >= 300 K."
     ],
     "numerical_tolerances": {
@@ -92,7 +110,15 @@
       "hysteretic_cdw_rhombohedral_hexalayer": {
         "reference_id": "arXiv:2612.47233v1",
         "front_id": "FRENTE-7-HYSTERETIC-CDW-HEXALAYER",
-        "paper_authority_eligible": false
+        "citation": "Yan et al., arXiv:2612.47233v1, 2026",
+        "paper_evidence_tier": "GL_SK_DFT_MODEL_ONLY",
+        "paper_authority_eligible": false,
+        "layer_count": 6,
+        "critical_temperature_tc_k": 7.6,
+        "critical_b_perp_t": 7.4,
+        "electron_phonon_coupling_lambda_q": 0.016,
+        "supercell_wavevector_qx_reciprocal": 80,
+        "competitive_fm_omitted_in_reference": true
       }
     }
   },
@@ -156,12 +182,14 @@
         "TIGHT_BINDING_MODEL",
         "SYMMETRY_GROUP_ANALYSIS",
         "MEAN_FIELD_THEORY",
+        "GL_SK_DFT_MODEL",
         "SPIN_ARPES_EXPERIMENTAL",
         "XMCD_XMLD_EXPERIMENTAL",
         "NEUTRON_DIFFRACTION_EXPERIMENTAL",
         "CRYOGENIC_STM_STS_EXPERIMENTAL",
         "NANOSQUID_MAGNETOMETRY_EXPERIMENTAL",
-        "CRYOGENIC_TRANSPORT_EXPERIMENTAL"
+        "CRYOGENIC_TRANSPORT_EXPERIMENTAL",
+        "STM_NANOARPES_RAMAN_EXPERIMENTAL"
       ],
       "description": "Origem técnica fechada da evidência (cálculo DFT/teoria ou espectroscopia/transporte experimental)."
     },
@@ -290,7 +318,8 @@
             "enum": [
               "TIGHT_BINDING_MODEL",
               "SYMMETRY_GROUP_ANALYSIS",
-              "MEAN_FIELD_THEORY"
+              "MEAN_FIELD_THEORY",
+              "GL_SK_DFT_MODEL"
             ]
           }
         },
@@ -325,7 +354,8 @@
               "NEUTRON_DIFFRACTION_EXPERIMENTAL",
               "CRYOGENIC_STM_STS_EXPERIMENTAL",
               "NANOSQUID_MAGNETOMETRY_EXPERIMENTAL",
-              "CRYOGENIC_TRANSPORT_EXPERIMENTAL"
+              "CRYOGENIC_TRANSPORT_EXPERIMENTAL",
+              "STM_NANOARPES_RAMAN_EXPERIMENTAL"
             ]
           }
         },
@@ -465,6 +495,11 @@
         "hysteresis_loop_observed",
         "displacement_field_sweep_directions",
         "hysteresis_width_v_per_nm",
+        "critical_b_perp_t",
+        "electron_phonon_coupling_lambda_q",
+        "supercell_wavevector_qx_reciprocal",
+        "competitive_fm_omitted",
+        "critical_b_perp_overestimation_disclosed",
         "cryostat_thermometry_ref"
       ],
       "properties": {
@@ -487,7 +522,7 @@
           "type": "number",
           "exclusiveMinimum": 0,
           "maximum": 20.0,
-          "description": "Temperatura de transição da CDW em Kelvin (estritamente criogênica <= 20 K)."
+          "description": "Temperatura de transição da CDW em Kelvin (estritamente criogênica <= 20 K; referência Yan et al. 2026: 7,6 K)."
         },
         "cdw_order_claimed": {
           "type": "boolean",
@@ -514,6 +549,30 @@
           "minimum": 0,
           "description": "Largura da janela de histerese em V/nm (estritamente > 0 quando hysteresis_loop_observed=true)."
         },
+        "critical_b_perp_t": {
+          "type": "number",
+          "exclusiveMinimum": 0.0,
+          "description": "Campo magnético perpendicular crítico B_perp em Tesla (referência GL/SK/DFT Yan et al. 2026: 7,4 T)."
+        },
+        "electron_phonon_coupling_lambda_q": {
+          "type": "number",
+          "exclusiveMinimum": 0.0,
+          "maximum": 1.0,
+          "description": "Constante efetiva adimensional de acoplamento elétron-fônon lambda_q (referência Yan et al. 2026: 0,016)."
+        },
+        "supercell_wavevector_qx_reciprocal": {
+          "type": "number",
+          "exclusiveMinimum": 1.0,
+          "description": "Período recíproco da supercélula DFT da CDW 1/q_x (referência Yan et al. 2026: ~80, i.e., q_x ~ 1/80)."
+        },
+        "competitive_fm_omitted": {
+          "type": "boolean",
+          "description": "Declaração obrigatória indicando se o modelo omitiu a ordem ferromagnética (FM) competitiva."
+        },
+        "critical_b_perp_overestimation_disclosed": {
+          "type": "boolean",
+          "description": "Declaração obrigatória de que a omissão de FM competitivo causa superestimação do campo crítico B_perp (ex.: 7,4 T em Yan et al. 2026)."
+        },
         "cryostat_thermometry_ref": {
           "type": [
             "string",
@@ -522,7 +581,28 @@
           "minLength": 4,
           "description": "Referência rastreável do termômetro criogênico calibrado (RuO2/Cernox); obrigatória para origens experimentais."
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "competitive_fm_omitted": {
+                "const": true
+              }
+            },
+            "required": [
+              "competitive_fm_omitted"
+            ]
+          },
+          "then": {
+            "properties": {
+              "critical_b_perp_overestimation_disclosed": {
+                "const": true
+              }
+            }
+          }
+        }
+      ]
     },
     "RegimeBoundary": {
       "type": "object",

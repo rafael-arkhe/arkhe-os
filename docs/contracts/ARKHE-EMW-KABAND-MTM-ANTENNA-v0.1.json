@@ -8,6 +8,12 @@
     "version": "0.1.0",
     "epistemic_status": "SPECIFIED",
     "reality_extension": "RealityIR.Physical",
+    "strict_separation_from": [
+      "ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1",
+      "ARKHE-HARDWARE-RD-DOMAINS-MATURITY-v0.1",
+      "ARKHE-HARDWARE-RD-METROLOGY-HSE-EVIDENCE-v0.1",
+      "ARKHE-HARDWARE-RD-SUPPLY-CHAIN-BOUNDARY-v0.1"
+    ],
     "frequency_band": {
       "band_name": "Ka-band (IEEE)",
       "min_ghz": 26.5,
@@ -69,7 +75,7 @@
     "vvuq_invariants": [
       "KA-VVUQ-I01: Origens numéricas ou analíticas (CST_FULL_WAVE, HFSS_FULL_WAVE, FEM_FULL_WAVE, FDTD_FULL_WAVE, ANALYTICAL_MODEL) mapeiam para DataOrigin.simulation/theoretical e exigem authority_eligible=false e particulate_chamber_validated=false.",
       "KA-VVUQ-I02: Origens experimentais (VNA_EXPERIMENTAL, ANECHOIC_CHAMBER_EXPERIMENTAL, AEROSOL_CHAMBER_VNA_EXPERIMENTAL) exigem sample_fabrication_id e instrument_calibration_ref não-vazios e instrumentos físicos compatíveis sem tokens de solver.",
-      "KA-VVUQ-I03: Reivindicações de sensoriamento de particulados (particulate_sensing_claim.claimed=true) baseadas em simulação full-wave ou proxy dielétrico sem câmara de aerossol calibrada nunca podem declarar particulate_chamber_validated=true, evidence_origin experimental ou authority_eligible=true.",
+      "KA-VVUQ-I03: Reivindicações de sensoriamento de particulados (particulate_sensing_claim.claimed=true) baseadas em simulação full-wave ou proxy dielétrico sem câmara de aerossol calibrada nunca podem declarar particulate_chamber_validated=true, evidence_origin experimental ou authority_eligible=true; evidência experimental de particulados exige aerosol_reference_sensor_ref e real_particulate_reference_lot válidos e não-placeholder.",
       "KA-VVUQ-I04: Confinamento estrito à banda Ka (26,5 <= f_low_ghz < f_high_ghz <= 40,0 GHz, f_res em [f_low_ghz, f_high_ghz]) e consistência de largura de banda absoluta e fracionária.",
       "KA-VVUQ-I05: Passividade eletromagnética estrita (|S11|^2 + |S21|^2 <= 1 + tolerância, S11_min_dB <= 0, VSWR >= 1 consistente com |S11|, 0 < total_efficiency <= radiation_efficiency <= 1 e realized_gain_dbi <= directivity_dbi + tolerância)."
     ],
@@ -515,7 +521,8 @@
         "dielectric_proxy_used",
         "frequency_shift_mhz",
         "particulate_chamber_validated",
-        "aerosol_reference_sensor_ref"
+        "aerosol_reference_sensor_ref",
+        "real_particulate_reference_lot"
       ],
       "properties": {
         "claimed": {
@@ -529,9 +536,10 @@
             "PM2_5",
             "PM10",
             "PM2_5_AND_PM10",
-            "DIELECTRIC_DUST_PROXY"
+            "DIELECTRIC_DUST_PROXY",
+            "TOXIC_METAL_PARTICULATE"
           ],
-          "description": "Classe de material particulado ou proxy dielétrico avaliado."
+          "description": "Classe de material particulado (incluindo metais tóxicos) ou proxy dielétrico avaliado."
         },
         "dielectric_proxy_used": {
           "type": "boolean",
@@ -555,8 +563,42 @@
           ],
           "minLength": 4,
           "description": "Referência rastreável do contador óptico/gravimétrico de partículas calibrado (obrigatória quando particulate_chamber_validated=true)."
+        },
+        "real_particulate_reference_lot": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 4,
+          "description": "Lote certificado de particulado real de metais tóxicos ou aerossol de referência; obrigatório e não-placeholder quando particulate_chamber_validated=true ou em evidência experimental de particulado."
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "particulate_chamber_validated": {
+                "const": true
+              }
+            },
+            "required": [
+              "particulate_chamber_validated"
+            ]
+          },
+          "then": {
+            "properties": {
+              "aerosol_reference_sensor_ref": {
+                "type": "string",
+                "minLength": 4
+              },
+              "real_particulate_reference_lot": {
+                "type": "string",
+                "minLength": 4
+              }
+            }
+          }
+        }
+      ]
     },
     "VvuqBoundary": {
       "type": "object",

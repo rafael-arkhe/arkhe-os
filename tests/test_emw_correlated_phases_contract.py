@@ -45,12 +45,22 @@ EXPECTED_EVIDENCE_ORIGINS: frozenset[str] = frozenset(
         "TIGHT_BINDING_MODEL",
         "SYMMETRY_GROUP_ANALYSIS",
         "MEAN_FIELD_THEORY",
+        "GL_SK_DFT_MODEL",
         "SPIN_ARPES_EXPERIMENTAL",
         "XMCD_XMLD_EXPERIMENTAL",
         "NEUTRON_DIFFRACTION_EXPERIMENTAL",
         "CRYOGENIC_STM_STS_EXPERIMENTAL",
         "NANOSQUID_MAGNETOMETRY_EXPERIMENTAL",
         "CRYOGENIC_TRANSPORT_EXPERIMENTAL",
+        "STM_NANOARPES_RAMAN_EXPERIMENTAL",
+    }
+)
+EXPECTED_STRICT_SEPARATION_FROM: frozenset[str] = frozenset(
+    {
+        "ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1",
+        "ARKHE-HARDWARE-RD-DOMAINS-MATURITY-v0.1",
+        "ARKHE-HARDWARE-RD-METROLOGY-HSE-EVIDENCE-v0.1",
+        "ARKHE-HARDWARE-RD-SUPPLY-CHAIN-BOUNDARY-v0.1",
     }
 )
 PLACEHOLDER_STRINGS: frozenset[str] = frozenset(
@@ -524,6 +534,44 @@ def validate_emw_correlated_phases_record(
                         "hysteresis_width_v_per_nm > 0"
                     )
 
+            b_perp = cdw_params.get("critical_b_perp_t")
+            if not _is_finite_number(b_perp) or b_perp <= 0.0:
+                errors.append(f"CP-VVUQ-I05: critical_b_perp_t deve ser > 0 T, recebido {b_perp!r}")
+
+            lambda_q = cdw_params.get("electron_phonon_coupling_lambda_q")
+            if not _is_finite_number(lambda_q) or not (0.0 < lambda_q <= 1.0):
+                errors.append(
+                    f"CP-VVUQ-I05: electron_phonon_coupling_lambda_q={lambda_q!r} fora de (0, 1]"
+                )
+
+            qx_recip = cdw_params.get("supercell_wavevector_qx_reciprocal")
+            if not _is_finite_number(qx_recip) or qx_recip <= 1.0:
+                errors.append(
+                    "CP-VVUQ-I05: supercell_wavevector_qx_reciprocal deve ser > 1, "
+                    f"recebido {qx_recip!r}"
+                )
+
+            fm_omitted = cdw_params.get("competitive_fm_omitted")
+            overest_disclosed = cdw_params.get("critical_b_perp_overestimation_disclosed")
+            if not isinstance(fm_omitted, bool):
+                errors.append("CP-VVUQ-I05: competitive_fm_omitted deve ser bool")
+            if not isinstance(overest_disclosed, bool):
+                errors.append("CP-VVUQ-I05: critical_b_perp_overestimation_disclosed deve ser bool")
+            if fm_omitted is True and overest_disclosed is not True:
+                errors.append(
+                    "CP-VVUQ-I05: omissão de ferromagnetismo (FM) competitivo exige "
+                    "critical_b_perp_overestimation_disclosed=True"
+                )
+            if (
+                reference_id == CDW_HEXALAYER_REF_ID
+                and exp_independent is False
+                and (fm_omitted is not True or overest_disclosed is not True)
+            ):
+                errors.append(
+                    "CP-VVUQ-I05: modelo teórico de Yan et al. (arXiv:2612.47233v1) exige "
+                    "competitive_fm_omitted=True e critical_b_perp_overestimation_disclosed=True"
+                )
+
             cryo_ref = cdw_params.get("cryostat_thermometry_ref")
             if evidence_origin in experimental_origins and not _is_valid_non_placeholder_id(
                 cryo_ref
@@ -612,10 +660,63 @@ def _fixture_cdw_hexalayer_hartree_fock() -> dict[str, Any]:
             "hysteresis_loop_observed": True,
             "displacement_field_sweep_directions": ["FORWARD", "REVERSE"],
             "hysteresis_width_v_per_nm": 0.08,
+            "critical_b_perp_t": 7.4,
+            "electron_phonon_coupling_lambda_q": 0.016,
+            "supercell_wavevector_qx_reciprocal": 80.0,
+            "competitive_fm_omitted": True,
+            "critical_b_perp_overestimation_disclosed": True,
             "cryostat_thermometry_ref": None,
         },
         "regime_boundary": {
             "measurement_temperature_k": 0.3,
+            "cryogenic_regime_only": True,
+            "room_temperature_device_ready": False,
+        },
+        "vvuq_boundary": {
+            "simulation_equals_experiment": False,
+            "implicit_promotion_allowed": False,
+            "calibration_traceable_to_physical_standard": False,
+        },
+    }
+
+
+def _fixture_cdw_hexalayer_yan_2026_gl_sk_dft() -> dict[str, Any]:
+    """Fixture positiva: modelo GL/SK/DFT de Yan et al. (arXiv:2612.47233v1) em não-autoridade."""
+    return {
+        "schema_version": EXPECTED_SCHEMA_VERSION,
+        "contract_id": EXPECTED_CONTRACT_ID,
+        "record_id": "arxiv-2612-47233-cdw-6l-gl-sk-dft-001",
+        "phase_class": "HYSTERETIC_CDW_RHOMBOHEDRAL_HEXALAYER",
+        "reference_id": CDW_HEXALAYER_REF_ID,
+        "evidence_origin": "GL_SK_DFT_MODEL",
+        "reality_compiler_data_origin": "theoretical",
+        "reality_extension": "RealityIR.Physical",
+        "provenance_tier": "THEORETICAL_NON_AUTHORITY",
+        "authority_eligible": False,
+        "spectroscopy_verified": False,
+        "sample_fabrication_id": None,
+        "instrument_calibration_ref": None,
+        "measurement_or_solver_engine": "GinzburgLandau-SlaterKoster-DFT-Supercell-80x1",
+        "experimental_replication_independent_of_reference": False,
+        "altermagnet_c4_parameters": None,
+        "cryogenic_cdw_parameters": {
+            "graphene_layer_count": 6,
+            "stacking_order": "RHOMBOHEDRAL_ABCABC",
+            "encapsulation_dielectric": "hBN-dual-gated",
+            "cdw_transition_temperature_k": 7.6,
+            "cdw_order_claimed": True,
+            "hysteresis_loop_observed": True,
+            "displacement_field_sweep_directions": ["FORWARD", "REVERSE"],
+            "hysteresis_width_v_per_nm": 0.075,
+            "critical_b_perp_t": 7.4,
+            "electron_phonon_coupling_lambda_q": 0.016,
+            "supercell_wavevector_qx_reciprocal": 80.0,
+            "competitive_fm_omitted": True,
+            "critical_b_perp_overestimation_disclosed": True,
+            "cryostat_thermometry_ref": None,
+        },
+        "regime_boundary": {
+            "measurement_temperature_k": 4.2,
             "cryogenic_regime_only": True,
             "room_temperature_device_ready": False,
         },
@@ -698,6 +799,11 @@ def _fixture_cdw_hexalayer_cryo_stm_experimental() -> dict[str, Any]:
             "hysteresis_loop_observed": True,
             "displacement_field_sweep_directions": ["FORWARD", "REVERSE"],
             "hysteresis_width_v_per_nm": 0.065,
+            "critical_b_perp_t": 5.2,
+            "electron_phonon_coupling_lambda_q": 0.016,
+            "supercell_wavevector_qx_reciprocal": 80.0,
+            "competitive_fm_omitted": False,
+            "critical_b_perp_overestimation_disclosed": True,
             "cryostat_thermometry_ref": "CAL-LAKESHORE-RUO2-RX102A-2026-08",
         },
         "regime_boundary": {
@@ -767,6 +873,14 @@ def test_rejects_unverified_altermagnet_and_cdw_spectroscopy_claim() -> None:
     assert errors_thermo
     assert any("cryostat_thermometry_ref" in err for err in errors_thermo)
 
+    # Caso 5 (Frente 7): modelo GL/SK/DFT mascarado sob STM_NANOARPES_RAMAN_EXPERIMENTAL
+    gl_masked = copy.deepcopy(_fixture_cdw_hexalayer_cryo_stm_experimental())
+    gl_masked["evidence_origin"] = "STM_NANOARPES_RAMAN_EXPERIMENTAL"
+    gl_masked["measurement_or_solver_engine"] = "GinzburgLandau-SlaterKoster-DFT-Supercell-80x1"
+    errors_gl_masked = validate_emw_correlated_phases_record(gl_masked, contract)
+    assert errors_gl_masked
+    assert any("CP-VVUQ-I03" in err for err in errors_gl_masked)
+
 
 # ---------------------------------------------------------------------------
 # Testes adicionais de integridade, simetria C4, histerese CDW e regime térmico
@@ -781,6 +895,19 @@ def test_contract_schema_structure_and_draft202012_compliance() -> None:
     assert contract["$schema"] == EXPECTED_DRAFT
     assert contract["x-arkhe-contract"]["contract_id"] == EXPECTED_CONTRACT_ID
     assert contract["x-arkhe-contract"]["reality_extension"] == "RealityIR.Physical"
+    assert (
+        set(contract["x-arkhe-contract"]["strict_separation_from"])
+        == EXPECTED_STRICT_SEPARATION_FROM
+    )
+
+    cdw_ref = contract["x-arkhe-contract"]["reference_studies"][
+        "hysteretic_cdw_rhombohedral_hexalayer"
+    ]
+    assert cdw_ref["critical_temperature_tc_k"] == 7.6
+    assert cdw_ref["critical_b_perp_t"] == 7.4
+    assert cdw_ref["electron_phonon_coupling_lambda_q"] == 0.016
+    assert cdw_ref["supercell_wavevector_qx_reciprocal"] == 80
+    assert cdw_ref["competitive_fm_omitted_in_reference"] is True
 
     closed_errors: list[str] = []
     _check_closed_objects(contract, "$", closed_errors)
@@ -800,6 +927,7 @@ def test_contract_schema_structure_and_draft202012_compliance() -> None:
     for fixture in (
         _fixture_altermagnet_c4_dft_soc(),
         _fixture_cdw_hexalayer_hartree_fock(),
+        _fixture_cdw_hexalayer_yan_2026_gl_sk_dft(),
         _fixture_altermagnet_c4_spin_arpes_experimental(),
         _fixture_cdw_hexalayer_cryo_stm_experimental(),
     ):
@@ -815,6 +943,7 @@ def test_contract_schema_structure_and_draft202012_compliance() -> None:
         ("TIGHT_BINDING_MODEL", "theoretical", "Tight-Binding-C4T-v1"),
         ("SYMMETRY_GROUP_ANALYSIS", "theoretical", "Symmetry-Group-SpinSpace-v1"),
         ("MEAN_FIELD_THEORY", "theoretical", "Mean-Field-CDW-v1"),
+        ("GL_SK_DFT_MODEL", "theoretical", "GinzburgLandau-SlaterKoster-DFT-Supercell-80x1"),
     ],
 )
 def test_rejects_theoretical_and_dft_origins_claiming_spectroscopy_or_authority(
@@ -903,4 +1032,44 @@ def test_rejects_cdw_hexalayer_hysteresis_and_cryogenic_regime_violations() -> N
     assert any(
         "additionalProperties=false" in e
         for e in validate_emw_correlated_phases_record(extra_field, contract)
+    )
+
+
+def test_rejects_front7_yan_2026_fm_omission_and_coupling_violations() -> None:
+    """Rejeita omissão não divulgada de FM competitivo, lambda_q/q_x/B_perp inválidos na Frente 7."""
+    contract = _load_contract()
+    validator = Draft202012Validator(contract)
+
+    # Omissão de FM competitivo sem divulgação de superestimação de B_perp crítico
+    undisclosed_fm = copy.deepcopy(_fixture_cdw_hexalayer_yan_2026_gl_sk_dft())
+    undisclosed_fm["cryogenic_cdw_parameters"]["critical_b_perp_overestimation_disclosed"] = False
+    assert list(validator.iter_errors(undisclosed_fm))
+    errors_fm = validate_emw_correlated_phases_record(undisclosed_fm, contract)
+    assert any("CP-VVUQ-I05" in err for err in errors_fm)
+
+    # Estudo de referência Yan et al. (arXiv:2612.47233v1) negando omissão de FM competitivo
+    denied_fm = copy.deepcopy(_fixture_cdw_hexalayer_yan_2026_gl_sk_dft())
+    denied_fm["cryogenic_cdw_parameters"]["competitive_fm_omitted"] = False
+    errors_denied = validate_emw_correlated_phases_record(denied_fm, contract)
+    assert any("CP-VVUQ-I05" in err for err in errors_denied)
+
+    # Acoplamento lambda_q fora de (0, 1]
+    bad_lambda = copy.deepcopy(_fixture_cdw_hexalayer_yan_2026_gl_sk_dft())
+    bad_lambda["cryogenic_cdw_parameters"]["electron_phonon_coupling_lambda_q"] = 0.0
+    assert any(
+        "CP-VVUQ-I05" in err for err in validate_emw_correlated_phases_record(bad_lambda, contract)
+    )
+
+    # Supercélula DFT com período recíproco <= 1
+    bad_qx = copy.deepcopy(_fixture_cdw_hexalayer_yan_2026_gl_sk_dft())
+    bad_qx["cryogenic_cdw_parameters"]["supercell_wavevector_qx_reciprocal"] = 1.0
+    assert any(
+        "CP-VVUQ-I05" in err for err in validate_emw_correlated_phases_record(bad_qx, contract)
+    )
+
+    # Campo crítico B_perp <= 0 T
+    bad_bperp = copy.deepcopy(_fixture_cdw_hexalayer_yan_2026_gl_sk_dft())
+    bad_bperp["cryogenic_cdw_parameters"]["critical_b_perp_t"] = 0.0
+    assert any(
+        "CP-VVUQ-I05" in err for err in validate_emw_correlated_phases_record(bad_bperp, contract)
     )

@@ -51,6 +51,14 @@ EXPECTED_EVIDENCE_ORIGINS: frozenset[str] = frozenset(
         "AEROSOL_CHAMBER_VNA_EXPERIMENTAL",
     }
 )
+EXPECTED_STRICT_SEPARATION_FROM: frozenset[str] = frozenset(
+    {
+        "ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1",
+        "ARKHE-HARDWARE-RD-DOMAINS-MATURITY-v0.1",
+        "ARKHE-HARDWARE-RD-METROLOGY-HSE-EVIDENCE-v0.1",
+        "ARKHE-HARDWARE-RD-SUPPLY-CHAIN-BOUNDARY-v0.1",
+    }
+)
 PLACEHOLDER_STRINGS: frozenset[str] = frozenset(
     {"", "none", "null", "n/a", "na", "tbd", "todo", "unknown", "placeholder", "-"}
 )
@@ -474,6 +482,7 @@ def validate_emw_kaband_mtm_antenna_record(
         freq_shift = part.get("frequency_shift_mhz")
         chamber_val = part.get("particulate_chamber_validated")
         aerosol_ref = part.get("aerosol_reference_sensor_ref")
+        particulate_lot = part.get("real_particulate_reference_lot")
 
         if not isinstance(claimed, bool):
             errors.append("$.particulate_sensing_claim.claimed deve ser bool")
@@ -488,6 +497,10 @@ def validate_emw_kaband_mtm_antenna_record(
         if freq_shift is not None and not _is_finite_number(freq_shift):
             errors.append(
                 f"$.particulate_sensing_claim.frequency_shift_mhz inválido: {freq_shift!r}"
+            )
+        if particulate_lot is not None and not isinstance(particulate_lot, str):
+            errors.append(
+                "$.particulate_sensing_claim.real_particulate_reference_lot deve ser string ou null"
             )
 
         if evidence_origin in non_authority_origins and chamber_val is True:
@@ -511,6 +524,24 @@ def validate_emw_kaband_mtm_antenna_record(
                     "KA-VVUQ-I03: particulate_chamber_validated=True exige "
                     "aerosol_reference_sensor_ref válido e calibrado"
                 )
+            if not _is_valid_non_placeholder_id(particulate_lot):
+                errors.append(
+                    "KA-VVUQ-I03: particulate_chamber_validated=True exige "
+                    "real_particulate_reference_lot válido e não-placeholder"
+                )
+        if (
+            evidence_origin in experimental_origins
+            and claimed is True
+            and (
+                evidence_origin == "AEROSOL_CHAMBER_VNA_EXPERIMENTAL"
+                or target_cls == "TOXIC_METAL_PARTICULATE"
+            )
+            and not _is_valid_non_placeholder_id(particulate_lot)
+        ):
+            errors.append(
+                "KA-VVUQ-I03: evidência experimental de particulado de metais tóxicos/aerossol "
+                "exige real_particulate_reference_lot válido e não-placeholder"
+            )
         if claimed is True and authority_eligible is True and chamber_val is not True:
             errors.append(
                 "KA-VVUQ-I03: reivindicação de particulados com authority_eligible=True exige "
@@ -572,6 +603,7 @@ def _fixture_ka_band_mtm_particulate_cst() -> dict[str, Any]:
             "frequency_shift_mhz": -145.0,
             "particulate_chamber_validated": False,
             "aerosol_reference_sensor_ref": None,
+            "real_particulate_reference_lot": None,
         },
         "vvuq_boundary": {
             "simulation_equals_experiment": False,
@@ -623,11 +655,12 @@ def _fixture_ka_band_aerosol_chamber_vna_experimental() -> dict[str, Any]:
         },
         "particulate_sensing_claim": {
             "claimed": True,
-            "target_particulate_class": "PM2_5_AND_PM10",
+            "target_particulate_class": "TOXIC_METAL_PARTICULATE",
             "dielectric_proxy_used": False,
             "frequency_shift_mhz": -118.0,
             "particulate_chamber_validated": True,
             "aerosol_reference_sensor_ref": "TSI-DustTrak-8533-CAL-2026-10",
+            "real_particulate_reference_lot": "NIST-SRM-2583-PB-CD-HG-LOT-2026-04",
         },
         "vvuq_boundary": {
             "simulation_equals_experiment": False,
@@ -686,6 +719,17 @@ def test_rejects_simulated_ka_band_particulate_claim() -> None:
     assert errors_no_ref
     assert any("aerosol_reference_sensor_ref" in err for err in errors_no_ref)
 
+    # Caso 5: evidência experimental de particulado de metais tóxicos sem real_particulate_reference_lot
+    for bad_lot in (None, "TBD", "N/A"):
+        no_lot = copy.deepcopy(_fixture_ka_band_aerosol_chamber_vna_experimental())
+        no_lot["particulate_sensing_claim"]["real_particulate_reference_lot"] = bad_lot
+        errors_no_lot = validate_emw_kaband_mtm_antenna_record(no_lot, contract)
+        assert errors_no_lot
+        assert any(
+            "KA-VVUQ-I03" in err and "real_particulate_reference_lot" in err
+            for err in errors_no_lot
+        )
+
 
 # ---------------------------------------------------------------------------
 # Testes adicionais de integridade do schema, banda Ka e passividade
@@ -700,6 +744,10 @@ def test_contract_schema_structure_and_draft202012_compliance() -> None:
     assert contract["$schema"] == EXPECTED_DRAFT
     assert contract["x-arkhe-contract"]["contract_id"] == EXPECTED_CONTRACT_ID
     assert contract["x-arkhe-contract"]["reality_extension"] == "RealityIR.Physical"
+    assert (
+        set(contract["x-arkhe-contract"]["strict_separation_from"])
+        == EXPECTED_STRICT_SEPARATION_FROM
+    )
 
     closed_errors: list[str] = []
     _check_closed_objects(contract, "$", closed_errors)
@@ -808,3 +856,18 @@ def test_rejects_missing_fabrication_calibration_and_extra_fields() -> None:
     extra_field["unverified_override"] = True
     errors_extra = validate_emw_kaband_mtm_antenna_record(extra_field, contract)
     assert any("additionalProperties=false" in err for err in errors_extra)
+
+
+def test_ssot_rejects_reappearance_of_redundant_monolithic_contract() -> None:
+    """Teste consumidor anti-regressão SSOT: falha fechado se o monolito duplicado reaparecer."""
+    forbidden_monolith = (
+        REPO_ROOT / "docs/contracts" / ("ARKHE-EMW-KABAND-" + "CORRELATED-PHASES-v0.1.json")
+    )
+    assert not forbidden_monolith.exists(), (
+        "FAIL_CLOSED: regressão de split-brain SSOT — contrato monolítico redundante "
+        f"reapareceu em {forbidden_monolith.relative_to(REPO_ROOT).as_posix()}. "
+        "Frentes 5–7 devem permanecer consolidadas no par canônico modular "
+        "(ARKHE-EMW-KABAND-MTM-ANTENNA-v0.1.json + ARKHE-EMW-CORRELATED-PHASES-v0.1.json)."
+    )
+    assert (REPO_ROOT / CONTRACT_REL_PATH).is_file()
+    assert (REPO_ROOT / "docs/contracts/ARKHE-EMW-CORRELATED-PHASES-v0.1.json").is_file()

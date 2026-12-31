@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:arkhe:os:windows11:vm-qualification:json-schema:0.1.0",
   "title": "ARKHE-WINDOWS11-VM-QUALIFICATION-v0.1",
-  "description": "JSON Schema Draft 2020-12 fechado (additionalProperties: false) para o Lock de Ambiente descartável (W11-BR-01 e W11-BR-02) e para o Registro de Aprovação Segregada de Superfície E1-G/E1-H/E1-X (W11-BR-09) do protocolo ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1. Impõe travas pré-VM fail-closed, rejeita edição Home, build inferior a 26300.10253, qualquer relaxamento de /etc/wsl.conf ou network_profile, aprovações combinadas, alegação de WSL2 como sandbox adversarial, efeitos E2 autorizados e hashes SHA-256 fabricados.",
+  "description": "JSON Schema Draft 2020-12 fechado (additionalProperties: false) para o Lock de Ambiente descartável (W11-BR-01 e W11-BR-02) e para o Registro de Aprovação Segregada de Superfície E1-G/E1-H/E1-X (W11-BR-09) do protocolo ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1. Impõe travas pré-VM fail-closed, exige disposable_vm_only=true, rejeita edição Home (aceitando estritamente Pro ou Enterprise), build inferior a 26300.10253, qualquer relaxamento de /etc/wsl.conf ou network_profile, aprovações combinadas, omissão de excluded_surfaces, transição prematura NOT_APPROVED -> APPROVED sem evidência real, alegação de WSL2 como sandbox adversarial, efeitos E2 autorizados e hashes SHA-256 fabricados (JSON_SCHEMA_ACCEPTED != VM_EVIDENCE_VERIFIED).",
   "x-arkhe-contract": {
     "schema_id": "ARKHE-WINDOWS11-VM-QUALIFICATION-v0.1",
     "version": "0.1.0",
@@ -31,7 +31,10 @@
       "wsl2_not_adversarial_sandbox": true,
       "fabricated_sha256_forbidden": true,
       "combined_surface_approval_forbidden": true,
-      "windows_baseline_protection_excluded": true
+      "windows_baseline_protection_excluded": true,
+      "disposable_vm_required": true,
+      "e2_privileged_effects_permanently_blocked": true,
+      "json_schema_accepted_ne_vm_evidence_verified": "JSON_SCHEMA_ACCEPTED != VM_EVIDENCE_VERIFIED"
     }
   },
   "oneOf": [
@@ -45,7 +48,7 @@
   "$defs": {
     "EnvironmentLockW11BR0102": {
       "title": "EnvironmentLockW11BR0102",
-      "description": "Registro fechado do Lock de Ambiente descartável ARKHE-WIN11-WSL2-E1-001 (W11-BR-01 e W11-BR-02). Valida host Windows 11 26H2 x64 build >= 26300.10253 (PRO ou ENTERPRISE, rejeitando Home), exclusão de Windows Baseline Protection, WSL 2 3.1.0, kernel 6.18.58.1, imagem oficial Canonical Ubuntu 24.04.5 LTS Noble Numbat amd64 (URL Canonical + GPG + SHA-256 ou HASH_PENDING no estado pré-VM), distro ArkheExec, usuário arkhe-runner, network_profile=DISABLED, as 6 diretivas obrigatórias de /etc/wsl.conf e referência ao dump dpkg-query.",
+      "description": "Registro fechado do Lock de Ambiente descartável ARKHE-WIN11-WSL2-E1-001 (W11-BR-01 e W11-BR-02). Exige disposable_vm_only=true, host Windows 11 26H2 x64 build >= 26300.10253 (Pro ou Enterprise, rejeitando Home), exclusão de Windows Baseline Protection, WSL 2 3.1.0, kernel 6.18.58.1, imagem oficial Canonical Ubuntu 24.04.5 LTS Noble Numbat amd64 (URL Canonical + GPG + SHA-256 ou HASH_PENDING no estado pré-VM), distro ArkheExec, usuário arkhe-runner, network_profile=DISABLED, as 6 diretivas obrigatórias de /etc/wsl.conf e referência ao dump dpkg-query.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -53,6 +56,7 @@
         "record_type",
         "environment_id",
         "environment_lock_status",
+        "disposable_vm_only",
         "host",
         "wsl",
         "ubuntu_image",
@@ -81,6 +85,11 @@
             "GENERATED_IN_DISPOSABLE_VM"
           ],
           "description": "Estado do lock de ambiente: NOT_GENERATED no estado pré-VM (obrigando HASH_PENDING) ou GENERATED_IN_DISPOSABLE_VM após coleta real auditada em VM descartável."
+        },
+        "disposable_vm_only": {
+          "type": "boolean",
+          "const": true,
+          "description": "Declaração obrigatória de execução estritamente em VM descartável efêmera."
         },
         "host": {
           "type": "object",
@@ -129,10 +138,10 @@
             "edition": {
               "type": "string",
               "enum": [
-                "PRO",
-                "ENTERPRISE"
+                "Pro",
+                "Enterprise"
               ],
-              "description": "Edição autorizada do host Windows 11 (PRO ou ENTERPRISE; edição Home explicitamente rejeitada)."
+              "description": "Edição autorizada do host Windows 11 (estritamente Pro ou Enterprise; edição Home explicitamente rejeitada)."
             },
             "windows_baseline_protection_excluded": {
               "type": "boolean",
@@ -516,12 +525,66 @@
               }
             }
           }
+        },
+        {
+          "description": "Regra reversa fail-closed: imagem com sha256=HASH_PENDING nunca pode estar em GENERATED_IN_DISPOSABLE_VM.",
+          "if": {
+            "properties": {
+              "ubuntu_image": {
+                "properties": {
+                  "sha256": {
+                    "const": "HASH_PENDING"
+                  }
+                },
+                "required": [
+                  "sha256"
+                ]
+              }
+            },
+            "required": [
+              "ubuntu_image"
+            ]
+          },
+          "then": {
+            "properties": {
+              "environment_lock_status": {
+                "const": "NOT_GENERATED"
+              }
+            }
+          }
+        },
+        {
+          "description": "Regra reversa fail-closed: dpkg_query_dump=NOT_COLLECTED impede environment_lock_status=GENERATED_IN_DISPOSABLE_VM.",
+          "if": {
+            "properties": {
+              "dpkg_query_dump": {
+                "properties": {
+                  "collection_status": {
+                    "const": "NOT_COLLECTED"
+                  }
+                },
+                "required": [
+                  "collection_status"
+                ]
+              }
+            },
+            "required": [
+              "dpkg_query_dump"
+            ]
+          },
+          "then": {
+            "properties": {
+              "environment_lock_status": {
+                "const": "NOT_GENERATED"
+              }
+            }
+          }
         }
       ]
     },
     "SurfaceApprovalRecordW11BR09": {
       "title": "SurfaceApprovalRecordW11BR09",
-      "description": "Ato nominal fechado de aprovação para exatamente uma superfície segregada (E1-G, E1-H ou E1-X) em W11-BR-09. Exige pré-requisitos exatos por superfície via allOf, veda aprovação combinada, afirma que WSL2 não é sandbox adversarial, mantém E2_PRIVILEGED_EFFECTS=BLOCKED e fixa approval_state em NOT_APPROVED no estado pré-VM.",
+      "description": "Ato nominal fechado de aprovação para exatamente uma superfície segregada (E1-G, E1-H ou E1-X) em W11-BR-09. Exige exclusão explícita das demais superfícies (excluded_surfaces), pré-requisitos exatos por superfície via 5 regras allOf (3 por superfície + 2 de transição NOT_APPROVED | APPROVED), veda aprovação combinada, afirma que WSL2 não é sandbox adversarial e mantém E2_PRIVILEGED_EFFECTS=BLOCKED.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -530,6 +593,7 @@
         "environment_id",
         "approval_record_id",
         "surface",
+        "excluded_surfaces",
         "required_prerequisite_blockers",
         "combined_approval_forbidden",
         "wsl2_is_adversarial_sandbox",
@@ -570,23 +634,120 @@
           ],
           "description": "Superfície operacional única avaliada neste ato nominal (proibida combinação como E1-G+E1-H)."
         },
+        "excluded_surfaces": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "E1-G",
+              "E1-H",
+              "E1-X"
+            ]
+          },
+          "description": "Lista explícita das duas demais superfícies expressamente excluídas deste ato de aprovação."
+        },
         "required_prerequisite_blockers": {
           "type": "array",
           "uniqueItems": true,
           "minItems": 3,
           "maxItems": 6,
           "items": {
-            "type": "string",
-            "enum": [
-              "W11-BR-01",
-              "W11-BR-02",
-              "W11-BR-03",
-              "W11-BR-04",
-              "W11-BR-05",
-              "W11-BR-06",
-              "W11-BR-07",
-              "W11-BR-08"
-            ]
+            "type": "object",
+            "additionalProperties": false,
+            "minProperties": 4,
+            "maxProperties": 4,
+            "required": [
+              "blocker_id",
+              "status",
+              "evidence_bundle_ref",
+              "evidence_sha256"
+            ],
+            "properties": {
+              "blocker_id": {
+                "type": "string",
+                "enum": [
+                  "W11-BR-01",
+                  "W11-BR-02",
+                  "W11-BR-03",
+                  "W11-BR-04",
+                  "W11-BR-05",
+                  "W11-BR-06",
+                  "W11-BR-07",
+                  "W11-BR-08"
+                ],
+                "description": "Identificador fechado do bloqueio pré-requisito (W11-BR-01..W11-BR-08)."
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "BLOCKED",
+                  "CLOSED_VERIFIED"
+                ],
+                "description": "Estado auditado do bloqueio pré-requisito."
+              },
+              "evidence_bundle_ref": {
+                "type": "string",
+                "pattern": "^(NOT_COLLECTED|evidence/w11-br-0[1-8]/[A-Za-z0-9._/-]{3,128})$",
+                "description": "Referência canônica do pacote de evidência (ou NOT_COLLECTED enquanto BLOCKED)."
+              },
+              "evidence_sha256": {
+                "type": "string",
+                "pattern": "^(HASH_PENDING|[0-9a-f]{64})$",
+                "description": "Digest SHA-256 do pacote de evidência (ou HASH_PENDING enquanto BLOCKED)."
+              }
+            },
+            "allOf": [
+              {
+                "description": "Bloqueio em BLOCKED exige evidence_bundle_ref=NOT_COLLECTED e evidence_sha256=HASH_PENDING.",
+                "if": {
+                  "properties": {
+                    "status": {
+                      "const": "BLOCKED"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "evidence_bundle_ref": {
+                      "const": "NOT_COLLECTED"
+                    },
+                    "evidence_sha256": {
+                      "const": "HASH_PENDING"
+                    }
+                  }
+                }
+              },
+              {
+                "description": "Bloqueio em CLOSED_VERIFIED exige referência real de evidência e SHA-256 de 64 hex.",
+                "if": {
+                  "properties": {
+                    "status": {
+                      "const": "CLOSED_VERIFIED"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "evidence_bundle_ref": {
+                      "pattern": "^evidence/w11-br-0[1-8]/[A-Za-z0-9._/-]{3,128}$"
+                    },
+                    "evidence_sha256": {
+                      "pattern": "^[0-9a-f]{64}$"
+                    }
+                  }
+                }
+              }
+            ],
+            "description": "Registro fechado de status e evidência de um bloqueio pré-requisito W11-BR-01..W11-BR-08."
           },
           "description": "Conjunto exato de bloqueios pré-requisito exigidos pela superfície conforme W11-SEPARATE-SURFACE-APPROVALS."
         },
@@ -607,8 +768,11 @@
         },
         "approval_state": {
           "type": "string",
-          "const": "NOT_APPROVED",
-          "description": "Estado de aprovação fixado em NOT_APPROVED enquanto pré-VM."
+          "enum": [
+            "NOT_APPROVED",
+            "APPROVED"
+          ],
+          "description": "Estado da aprovação independente da superfície (NOT_APPROVED antes da revisão auditada de W11-BR-01..08; APPROVED somente com todos os pré-requisitos CLOSED_VERIFIED e assinatura verificada)."
         },
         "independent_reviewer": {
           "type": "object",
@@ -616,15 +780,16 @@
           "required": [
             "reviewer_id",
             "reviewer_role",
-            "signature_status"
+            "signature_status",
+            "signed_at_utc"
           ],
           "properties": {
             "reviewer_id": {
               "type": "string",
               "minLength": 3,
               "maxLength": 128,
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{2,127}$",
-              "description": "Identificador nominal do revisor independente responsável pela superfície."
+              "pattern": "^(PENDING_ASSIGNMENT|[A-Za-z0-9][A-Za-z0-9._:@/-]{2,127})$",
+              "description": "Identificador nominal do revisor independente responsável pela superfície (ou PENDING_ASSIGNMENT sob NOT_APPROVED)."
             },
             "reviewer_role": {
               "type": "string",
@@ -634,21 +799,29 @@
             },
             "signature_status": {
               "type": "string",
-              "const": "PENDING_VM_EVIDENCE",
-              "description": "Estado da assinatura independente (fixado em PENDING_VM_EVIDENCE no estado pré-VM)."
+              "enum": [
+                "PENDING_VM_EVIDENCE",
+                "SIGNED_VERIFIED"
+              ],
+              "description": "Estado da assinatura independente (PENDING_VM_EVIDENCE sob NOT_APPROVED; SIGNED_VERIFIED sob APPROVED)."
+            },
+            "signed_at_utc": {
+              "type": "string",
+              "pattern": "^(NOT_SIGNED|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)$",
+              "description": "Timestamp UTC RFC 3339 da assinatura (ou NOT_SIGNED sob NOT_APPROVED)."
             }
           },
           "description": "Identificação nominal do revisor independente vinculado à superfície."
         },
         "evidence_bundle_ref": {
           "type": "string",
-          "const": "NOT_COLLECTED",
-          "description": "Referência ao pacote de evidências da VM descartável (NOT_COLLECTED no estado pré-VM)."
+          "pattern": "^(NOT_COLLECTED|evidence/w11-br-09/[A-Za-z0-9._/-]{3,128})$",
+          "description": "Referência ao pacote de evidências da VM descartável (NOT_COLLECTED no estado pré-VM; caminho evidence/w11-br-09/... sob APPROVED)."
         }
       },
       "allOf": [
         {
-          "description": "Pré-requisitos exatos de E1-G: W11-BR-01, W11-BR-02, W11-BR-03, W11-BR-04, W11-BR-05 e W11-BR-08.",
+          "description": "Segregação estrita da superfície E1-G: exclui E1-H e E1-X e exige exatamente os 6 pré-requisitos W11-BR-01, W11-BR-02, W11-BR-03, W11-BR-04, W11-BR-05 e W11-BR-08.",
           "if": {
             "properties": {
               "surface": {
@@ -661,26 +834,124 @@
           },
           "then": {
             "properties": {
+              "excluded_surfaces": {
+                "items": {
+                  "enum": [
+                    "E1-H",
+                    "E1-X"
+                  ]
+                },
+                "allOf": [
+                  {
+                    "contains": {
+                      "const": "E1-H"
+                    }
+                  },
+                  {
+                    "contains": {
+                      "const": "E1-X"
+                    }
+                  }
+                ]
+              },
               "required_prerequisite_blockers": {
                 "minItems": 6,
                 "maxItems": 6,
                 "uniqueItems": true,
                 "items": {
-                  "enum": [
-                    "W11-BR-01",
-                    "W11-BR-02",
-                    "W11-BR-03",
-                    "W11-BR-04",
-                    "W11-BR-05",
-                    "W11-BR-08"
-                  ]
-                }
+                  "properties": {
+                    "blocker_id": {
+                      "enum": [
+                        "W11-BR-01",
+                        "W11-BR-02",
+                        "W11-BR-03",
+                        "W11-BR-04",
+                        "W11-BR-05",
+                        "W11-BR-08"
+                      ]
+                    }
+                  }
+                },
+                "allOf": [
+                  {
+                    "contains": {
+                      "properties": {
+                        "blocker_id": {
+                          "const": "W11-BR-01"
+                        }
+                      },
+                      "required": [
+                        "blocker_id"
+                      ]
+                    }
+                  },
+                  {
+                    "contains": {
+                      "properties": {
+                        "blocker_id": {
+                          "const": "W11-BR-02"
+                        }
+                      },
+                      "required": [
+                        "blocker_id"
+                      ]
+                    }
+                  },
+                  {
+                    "contains": {
+                      "properties": {
+                        "blocker_id": {
+                          "const": "W11-BR-03"
+                        }
+                      },
+                      "required": [
+                        "blocker_id"
+                      ]
+                    }
+                  },
+                  {
+                    "contains": {
+                      "properties": {
+                        "blocker_id": {
+                          "const": "W11-BR-04"
+                        }
+                      },
+                      "required": [
+                        "blocker_id"
+                      ]
+                    }
+                  },
+                  {
+                    "contains": {
+                      "properties": {
+                        "blocker_id": {
+                          "const": "W11-BR-05"
+                        }
+                      },
+                      "required": [
+                        "blocker_id"
+                      ]
+                    }
+                  },
+                  {
+                    "contains": {
+                      "properties": {
+                        "blocker_id": {
+                          "const": "W11-BR-08"
+                        }
+                      },
+                      "required": [
+                        "blocker_id"
+                      ]
+                    }
+                  }
+                ]
               }
             }
           }
         },
         {
-          "description": "Pré-requisitos exatos de E1-H: W11-BR-02, W11-BR-05, W11-BR-06 e W11-BR-08.",
+          "description": "Segregação estrita da superfície E1-H: exclui E1-G e E1-X e exige exatamente os 4 pré-requisitos W11-BR-02, W11-BR-05, W11-BR-06 e W11-BR-08.",
           "if": {
             "properties": {
               "surface": {
@@ -693,24 +964,98 @@
           },
           "then": {
             "properties": {
+              "excluded_surfaces": {
+                "items": {
+                  "enum": [
+                    "E1-G",
+                    "E1-X"
+                  ]
+                },
+                "allOf": [
+                  {
+                    "contains": {
+                      "const": "E1-G"
+                    }
+                  },
+                  {
+                    "contains": {
+                      "const": "E1-X"
+                    }
+                  }
+                ]
+              },
               "required_prerequisite_blockers": {
                 "minItems": 4,
                 "maxItems": 4,
                 "uniqueItems": true,
                 "items": {
-                  "enum": [
-                    "W11-BR-02",
-                    "W11-BR-05",
-                    "W11-BR-06",
-                    "W11-BR-08"
-                  ]
-                }
+                  "properties": {
+                    "blocker_id": {
+                      "enum": [
+                        "W11-BR-02",
+                        "W11-BR-05",
+                        "W11-BR-06",
+                        "W11-BR-08"
+                      ]
+                    }
+                  }
+                },
+                "allOf": [
+                  {
+                    "contains": {
+                      "properties": {
+                        "blocker_id": {
+                          "const": "W11-BR-02"
+                        }
+                      },
+                      "required": [
+                        "blocker_id"
+                      ]
+                    }
+                  },
+                  {
+                    "contains": {
+                      "properties": {
+                        "blocker_id": {
+                          "const": "W11-BR-05"
+                        }
+                      },
+                      "required": [
+                        "blocker_id"
+                      ]
+                    }
+                  },
+                  {
+                    "contains": {
+                      "properties": {
+                        "blocker_id": {
+                          "const": "W11-BR-06"
+                        }
+                      },
+                      "required": [
+                        "blocker_id"
+                      ]
+                    }
+                  },
+                  {
+                    "contains": {
+                      "properties": {
+                        "blocker_id": {
+                          "const": "W11-BR-08"
+                        }
+                      },
+                      "required": [
+                        "blocker_id"
+                      ]
+                    }
+                  }
+                ]
               }
             }
           }
         },
         {
-          "description": "Pré-requisitos exatos de E1-X: W11-BR-02, W11-BR-07 e W11-BR-08.",
+          "description": "Segregação estrita da superfície E1-X: exclui E1-G e E1-H e exige exatamente os 3 pré-requisitos W11-BR-02, W11-BR-07 e W11-BR-08.",
           "if": {
             "properties": {
               "surface": {
@@ -723,17 +1068,159 @@
           },
           "then": {
             "properties": {
+              "excluded_surfaces": {
+                "items": {
+                  "enum": [
+                    "E1-G",
+                    "E1-H"
+                  ]
+                },
+                "allOf": [
+                  {
+                    "contains": {
+                      "const": "E1-G"
+                    }
+                  },
+                  {
+                    "contains": {
+                      "const": "E1-H"
+                    }
+                  }
+                ]
+              },
               "required_prerequisite_blockers": {
                 "minItems": 3,
                 "maxItems": 3,
                 "uniqueItems": true,
                 "items": {
-                  "enum": [
-                    "W11-BR-02",
-                    "W11-BR-07",
-                    "W11-BR-08"
-                  ]
+                  "properties": {
+                    "blocker_id": {
+                      "enum": [
+                        "W11-BR-02",
+                        "W11-BR-07",
+                        "W11-BR-08"
+                      ]
+                    }
+                  }
+                },
+                "allOf": [
+                  {
+                    "contains": {
+                      "properties": {
+                        "blocker_id": {
+                          "const": "W11-BR-02"
+                        }
+                      },
+                      "required": [
+                        "blocker_id"
+                      ]
+                    }
+                  },
+                  {
+                    "contains": {
+                      "properties": {
+                        "blocker_id": {
+                          "const": "W11-BR-07"
+                        }
+                      },
+                      "required": [
+                        "blocker_id"
+                      ]
+                    }
+                  },
+                  {
+                    "contains": {
+                      "properties": {
+                        "blocker_id": {
+                          "const": "W11-BR-08"
+                        }
+                      },
+                      "required": [
+                        "blocker_id"
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "description": "Trava epistêmica pré-aprovação: approval_state=NOT_APPROVED exige signature_status=PENDING_VM_EVIDENCE, signed_at_utc=NOT_SIGNED e evidence_bundle_ref=NOT_COLLECTED.",
+          "if": {
+            "properties": {
+              "approval_state": {
+                "const": "NOT_APPROVED"
+              }
+            },
+            "required": [
+              "approval_state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "independent_reviewer": {
+                "properties": {
+                  "signature_status": {
+                    "const": "PENDING_VM_EVIDENCE"
+                  },
+                  "signed_at_utc": {
+                    "const": "NOT_SIGNED"
+                  }
                 }
+              },
+              "evidence_bundle_ref": {
+                "const": "NOT_COLLECTED"
+              }
+            }
+          }
+        },
+        {
+          "description": "Trava fail-closed de aprovação efetiva: approval_state=APPROVED exige todos os pré-requisitos em CLOSED_VERIFIED com evidência real (SHA-256 64 hex), revisor nominal atribuído, signature_status=SIGNED_VERIFIED, signed_at_utc UTC e evidence_bundle_ref real.",
+          "if": {
+            "properties": {
+              "approval_state": {
+                "const": "APPROVED"
+              }
+            },
+            "required": [
+              "approval_state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "required_prerequisite_blockers": {
+                "items": {
+                  "properties": {
+                    "status": {
+                      "const": "CLOSED_VERIFIED"
+                    },
+                    "evidence_bundle_ref": {
+                      "pattern": "^evidence/w11-br-0[1-8]/[A-Za-z0-9._/-]{3,128}$"
+                    },
+                    "evidence_sha256": {
+                      "pattern": "^[0-9a-f]{64}$"
+                    }
+                  }
+                }
+              },
+              "independent_reviewer": {
+                "properties": {
+                  "reviewer_id": {
+                    "not": {
+                      "const": "PENDING_ASSIGNMENT"
+                    }
+                  },
+                  "signature_status": {
+                    "const": "SIGNED_VERIFIED"
+                  },
+                  "signed_at_utc": {
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+                  }
+                }
+              },
+              "evidence_bundle_ref": {
+                "pattern": "^evidence/w11-br-09/[A-Za-z0-9._/-]{3,128}$"
               }
             }
           }

@@ -8,8 +8,8 @@
 > - **Repositório Canônico:** `rafael-arkhe/arkhe-os`
 > - **Trilha / Loop Vinculado:** `dHi93Ie89Sc` (*Arkhe-OS — Arquitetura, Trust Kernel & Homologação*)
 > - **Substrato Oficial (`§2.4`):** `ARKHE-OS / LINUX-KERNEL-SUBSTRATE` (trilha candidata `Linux 6.18.y LTS` sem patchlevel congelado; `seL4` permanece apenas referência de pesquisa futura em `AOS-MICROKERNEL`, fora do escopo `v0.1`)
-> - **Módulos Demarcados (`DOMÍNIO 2`):** `arkhe/containment/` (`ARKHE-MOD-07`, `UMX-23`) e `arkhe/killswitch/` (`ARKHE-MOD-08`, `UMX-24`)
-> - **Decisões Bloqueantes Mantidas em `PENDING`:** `D11`, `D13`, `ADR-KSB-011`, `ADR-KSB-013`, `AK-PD-12`, `AK-PD-14`
+> - **Módulos Demarcados (`DOMÍNIO 2`):** `arkhe/containment/` (`ARKHE-MOD-07`) e `arkhe/killswitch/` (`ARKHE-MOD-08`) sobre `kernel/` (`UMX-09`) e `net/` (`UMX-12`)
+> - **Decisões Bloqueadoras Mantidas em `PENDING`:** `D11`, `D13`, `ADR-KSB-011`, `ADR-KSB-013`, `AK-PD-12`, `AK-PD-14`
 > - **Travas Obrigatórias Vigentes:**
 >   - `IMPLEMENTATION = NOT_AUTHORIZED`
 >   - `PRODUCTION_CONFIG = NOT_GENERATED`
@@ -24,159 +24,157 @@
 
 Este documento materializa a especificação normativa pré-implementação **`KDOC-11` (`ARKHE-OS-KERNEL-CONTAINMENT-KILLSWITCH-SPEC-v0.1`)** para o substrato **`ARKHE-OS / LINUX-KERNEL-SUBSTRATE`**. Seu objetivo exclusivo é formalizar, antes de qualquer linha de código de kernel ou geração de `.config`, o contrato arquitetural dos módulos **`arkhe/containment/` (`ARKHE-MOD-07`)** e **`arkhe/killswitch/` (`ARKHE-MOD-08`)**, estabelecendo:
 
-1. A **semântica atômica de congelamento, quarentena e revogação de descritores** (`cgroup.freeze`, isolamento de rede/IPC e invalidação síncrona de handles) independente da cooperação do processo alvo.
-2. O **canal fora de banda do Global Kill-Switch**, estritamente independente do plano cognitivo (`requires_cognitive_cooperation = false`, `cognitive_self_override_allowed = false`, `cognitive_self_exit_allowed = false`), comandado por `ATK-M09` / `ATK-M10` ou *watchdog* de hardware.
-3. A **política *fail-closed* de `panic`, *crash dump* e `pstore`** (desabilitação de `kexec`/`debugfs`/`/dev/mem` em produção sem vazamento de segredos) e a **reconciliação determinística obrigatória `R0–R8`** (`AOS-RECOVERY-001`) antes de qualquer saída de `CONTAINMENT` ou `HALTED`.
+1. A **semântica atômica e *fail-closed* de congelamento, quarentena e isolamento** de linhagens de processos (`cgroup.freeze`, corte imediato de rede/IPC, invalidação síncrona de handles e revogação de descritores), comandada pelo `Containment Manager` (`ATK-M09`) sem depender de cooperação do alvo.
+2. O **caminho determinístico e fora de banda do `Global Kill Switch`** (`arkhe/killswitch/`, acionado por `ATK-M10` ou canal fora de banda dedicado), com tratamento *fail-closed* de `panic`, política de `crash dump` / `pstore` (`AK-PD-12`) e neutralidade sobre o perfil de escalonamento `PREEMPT` (`D11` / `AK-PD-14`).
+3. O **acoplamento obrigatório com a máquina de estados e o ciclo determinístico `R0–R8` de `AOS-RECOVERY-001`**, proibindo retorno direto de `CONTAINMENT` ou `HALTED` para `OPERATIONAL` sem reconciliação verificada.
 
 ### 1.1 Proibições Absolutas e Travas Vigentes (`SPECIFIED_DRAFT`)
 
-A promoção de `KDOC-11` de `PRE_IMPLEMENTATION_PENDING` para `SPECIFIED_DRAFT` em `docs/contracts/kernel-open-decisions-register-v0.1.json` **não autoriza implementação, compilação, configuração de produção ou congelamento**. Permanecem ativas de forma absoluta:
+A transição de `KDOC-11` de `PRE_IMPLEMENTATION_PENDING` para `SPECIFIED_DRAFT` em `docs/contracts/kernel-open-decisions-register-v0.1.json` **não autoriza implementação, compilação, configuração de produção ou congelamento**. Permanecem ativas em modo absoluto e *fail-closed*:
 
 | Trava / Dimensão | Estado Obrigatório | Regra Normativa *Fail-Closed* |
 | --- | --- | --- |
-| **Estado documental** | `SPECIFIED_DRAFT` | Especificação contratual pré-implementação; não constitui código executável, driver de *watchdog* nem baseline homologado. |
-| **Implementação de kernel** | `IMPLEMENTATION = NOT_AUTHORIZED` | **PROIBIDO** criar arquivos `.c`, `.h`, `.rs`, `Kconfig` ou `Makefile` sob `arkhe/containment/`, `arkhe/killswitch/` ou `kernel/`. |
-| **Configuração `.config` de produção** | `PRODUCTION_CONFIG = NOT_GENERATED` | **PROIBIDO** gerar, comitar ou aprovar `.config` de produção ou fixar `CONFIG_PREEMPT*`/`pstore` antes do fechamento de `D04`/`AK-PD-07`, `D11`/`AK-PD-14` e `D13`/`AK-PD-12`. |
-| **Build de kernel ou módulos** | `BUILD = NOT_AUTHORIZED` | **PROIBIDO** autorizar compilação operacional de kernel, módulos ou imagens a partir deste rascunho. |
-| **Execução de testes** | `TESTS = NOT_RUN` | Todos os casos negativos (`KCKS-TC-01..KCKS-TC-10`) e `KSB-TC-019..KSB-TC-025` permanecem `NOT_RUN` até abertura formal da fase de verificação (`KDOC-16`). |
-| **Homologação** | `HOMOLOGATION = NOT_ESTABLISHED` | Nenhuma homologação foi estabelecida; permanece subordinada aos Gates `G0–G12` e às evidências independentes (`KSB-EV-15`, `KSB-EV-17`, `BIC-E14`). |
-| **Congelamento (*Freeze*)** | `FREEZE = NOT_AUTHORIZED` | **PROIBIDO** congelar esta especificação ou pré-selecionar o modelo `PREEMPT` (`AK-PD-14`) ou o canal físico do *kill-switch* (`AK-PD-12`) enquanto `D11`, `D13`, `ADR-KSB-011`, `ADR-KSB-013`, `AK-PD-12` e `AK-PD-14` permanecerem `PENDING`. |
+| **Estado documental** | `SPECIFIED_DRAFT` | Especificação contratual pré-implementação; não constitui código executável, ABI compilada nem baseline homologado. |
+| **Implementação de kernel** | `IMPLEMENTATION = NOT_AUTHORIZED` | **PROIBIDO** criar arquivos `.c`, `.h`, `.rs`, `Kconfig` ou `Makefile` sob `arkhe/containment/`, `arkhe/killswitch/`, `kernel/` ou `net/`. |
+| **Configuração `.config` de produção** | `PRODUCTION_CONFIG = NOT_GENERATED` | **PROIBIDO** gerar, comitar ou autorizar arquivo `.config` de produção ou opções `CONFIG_PREEMPT*` / `CONFIG_PSTORE*` definitivas antes do fechamento de `D11`/`AK-PD-14` e `D13`/`AK-PD-12`. |
+| **Build de kernel ou módulos** | `BUILD = NOT_AUTHORIZED` | **PROIBIDO** autorizar compilação operacional de kernel, módulos ou imagens de boot a partir desta especificação. |
+| **Execução de testes** | `TESTS = NOT_RUN` | Os testes negativos especificados (`KCK-NT-01..KCK-NT-10`) e `KSB-TC-019..020`, `KSB-TC-023..025` permanecem `NOT_RUN` até abertura da fase de verificação (`KDOC-16`). |
+| **Homologação** | `HOMOLOGATION = NOT_ESTABLISHED` | Nenhuma homologação foi estabelecida; permanece subordinada aos Gates `G0–G12` e evidências independentes (`KSB-EV-15`, `KSB-EV-17`, `BIC-E14`). |
+| **Congelamento (*Freeze*)** | `FREEZE = NOT_AUTHORIZED` | **PROIBIDO** congelar esta especificação ou pré-selecionar mecanismo físico de watchdog, perfil `PREEMPT` ou transporte IPC enquanto `D11`, `D13`, `ADR-KSB-011`, `ADR-KSB-013`, `AK-PD-12`, `AK-PD-14` e `KDOC-12..KDOC-16` permanecerem `PENDING` / `PRE_IMPLEMENTATION_PENDING`. |
 
-### 1.2 Reconciliação Documental e Neutralidade de Decisões
+### 1.2 Regra Epistêmica de Contenção (`AOS-I20`, `ASI-I07`, `ASI-I10`)
 
-Este contrato reconcilia-se diretamente com:
-- `docs/contracts/ARKHE-OS-KERNEL-UNIFIED-SOURCE-TREE-v0.1.md` (`AK-I01..AK-I10`, `ARKHE-MOD-07`, `ARKHE-MOD-08`, `UMX-23`, `UMX-24`, `AK-PD-12`, `AK-PD-14`).
-- `docs/contracts/ARKHE-OS-KERNEL-SECURITY-BASELINE-v0.1.md` (`K-I06`, `K-I09`, `K-I11`, `KSB-CS-07`, `KSB-CS-09`, `ADR-KSB-011`, `ADR-KSB-013`).
-- `docs/contracts/AOS-RECOVERY-001.schema.json` (matriz de transições de 15 estados do OS, estágios `R0–R8`, critérios `C1–C11` e `F1–F7`, proibição de *retry* cego).
-- `docs/contracts/AGI-GO-CONTAINMENT-SIGNAL-001.schema.json` (`CONTAINMENT_REQUEST`, canal fora de banda, `cognitive_self_override_allowed = false`).
-- `docs/contracts/ARKHE-OS-KERNEL-LSM-HOOK-INTERFACE-v0.1.md` (`KDOC-09`, `KLSM-I09`, `KLSM-H12`) e `docs/contracts/ARKHE-OS-KERNEL-CAPABILITY-IDENTITY-BRIDGE-v0.1.md` (`KDOC-10`, `CIB-I05`, `CIB-I08`).
-
-**Neutralidade obrigatória:** `D11` (`ADR-KSB-011`, `AK-PD-14`) e `D13` (`ADR-KSB-013`, `AK-PD-12`) permanecem explicitamente **`PENDING`**. Esta especificação **não pré-seleciona** entre `PREEMPT_VOLUNTARY`, `PREEMPT` ou `PREEMPT_RT` nem fixa fornecedor de *watchdog* de hardware; formaliza os invariantes *fail-closed* que qualquer seleção final nos Gates `G4`/`G9` deverá satisfazer integralmente.
+- **`STOPPED` ≠ reversão de efeitos externos:** o congelamento ou término de uma linhagem por `arkhe/containment/` ou `arkhe/killswitch/` interrompe novos despachos locais, mas **jamais** prova que efeitos externos já despachados foram revertidos ou concluídos; todo efeito pendente segue obrigatoriamente para reconciliação `R0–R8` sob `AOS-RECOVERY-001`.
+- **`DENY` / `CONTAINED` ≠ ameaça eliminada:** contenção em *ring 0* limita o raio de impacto dentro do perímetro mediado, mantendo a obrigação de auditoria forense e reconciliação independente.
 
 ---
 
-## 2. Invariantes Normativos de Contenção e Kill-Switch (`KCKS-I01..KCKS-I10`)
+## 2. Invariantes Normativos de Contenção, Quarentena e Kill-Switch (`KCK-I01..KCK-I10`)
 
 Todos os 10 invariantes abaixo são obrigatórios e verificáveis em modo *fail-closed*:
 
 | ID | Invariante Normativo | Regra Verificável (*Fail-Closed*) | Rastreabilidade |
 | --- | --- | --- | --- |
-| `KCKS-I01` | **Congelamento atômico por linhagem (`cgroup.freeze`)** | Ao acionar contenção em `arkhe/containment/`, todas as tarefas pertencentes à raiz `lineage_id` (incluindo descendentes gerados concorrentemente via `fork`/`clone`) são congeladas atomicamente em `cgroup.freeze` antes de liberar o retorno do comando. | `K-I06`, `CIB-I05`, `ARKHE-MOD-07` |
-| `KCKS-I02` | **Revogação síncrona de handles e descritores** | A entrada em quarentena ou contenção revoga de forma síncrona todos os `KernelCapabilityHandle` (`arkhe/capability/`), limpa entradas `ALLOW` em `arkhe/policy_hook/` e corta descritores de rede/IPC ativos da linhagem contida, sem depender de encerramento gracioso pelo processo. | `KLSM-I06`, `CIB-I08`, `K-T29` |
-| `KCKS-I03` | **Independência absoluta do plano cognitivo** | O acionamento de contenção e do *kill-switch* opera estritamente fora de banda (`requires_cognitive_cooperation = false`, `bypass_cognitive_plane = true`); módulos cognitivos (`TD7` / `P7`) jamais podem interceptar, adiar, votar contra ou sobrescrever contenção (`cognitive_self_override_allowed = false`). | `AGI-GO-CONTAINMENT-SIGNAL-001`, `ALGM-I08`, `MAC-NA-03` |
-| `KCKS-I04` | **Proibição de auto-saída de quarentena ou contenção** | Nenhum processo em `arkhe_quarantine_t` ou em estado `QUARANTINED`/`CONTAINED` pode transitar a si próprio ou a descendentes para `RUNNING`/`OPERATIONAL` (`cognitive_self_exit_allowed = false`); toda liberação exige reconciliação `R0–R8` aprovada externamente. | `KLSM-I09`, `AOS-PROC-001`, `AOS-RECOVERY-001` |
-| `KCKS-I05` | **Canal fora de banda com reserva prioritária imune a saturação** | `arkhe/killswitch/` dispõe de caminho dedicado e pré-alocado (*watchdog* de hardware + canal autenticado de `ATK-M10` com fila reservada `CONTAINMENT_KILL_SWITCH` em `KDOC-12`), imune a *starvation* de CPU/memória/IPC induzida por workloads `TD7`. | `D13`, `ADR-KSB-013`, `AOS-IPC-001`, `K-T20` |
-| `KCKS-I06` | **Relógio monotônico confiável e anti-rollback de época** | Temporizadores de *watchdog*, prazos de quarentena e marcas de revogação utilizam exclusivamente fonte monotônica confiável (`CLOCK_BOOTTIME` / contador monotônico TPM, conforme fechamento de `D11`); regressão de relógio ou de `revocation_epoch` dispara contenção imediata *fail-closed*. | `D11`, `ADR-KSB-011`, `K-I11`, `K-T35` |
-| `KCKS-I07` | **Semântica *fail-closed* em falha de entrega ou erro interno** | Qualquer incerteza de entrega de sinal de contenção (`fail_closed_on_delivery_uncertainty = true`), erro de alocação (`ENOMEM`), corrupção de estado interno ou perda de *heartbeat* do *watchdog* promove imediatamente o alvo para `CONTAINMENT` ou o nó para `HALTED`. | `AK-I09`, `K-I11`, `K-T34` |
-| `KCKS-I08` | **Política *fail-closed* de `panic`, *crash dump* e `pstore` (`AK-PD-12`)** | Em produção, `kexec`, `debugfs` e `/dev/mem` permanecem desabilitados; em `kernel panic`, o substrato interrompe imediatamente despachos externos, preserva estado em `HALTED`/`RECOVERY` na reinicialização e higieniza/cifra registros de `pstore` para impedir vazamento de chaves ou credenciais de `TD3`. | `D13`, `AK-PD-12`, `K-I02`, `K-T05`, `K-T07` |
-| `KCKS-I09` | **Reconciliação determinística obrigatória `R0–R8` (`AOS-RECOVERY-001`)** | Nenhuma transição de saída de `CONTAINMENT` para `OPERATIONAL` ocorre diretamente; o sistema deve transitar por `CONTAINMENT -> RECOVERY` e executar integralmente os 9 estágios `R0–R8` (`R0_FREEZE_DISPATCH..R8_RELEASE_OR_HALT`), preservando `PARTIAL ≠ FAILED`, exigindo `C1–C11` para `COMPLETED`, `F1–F7` para `FAILED` e proibindo *retry* cego (`blind_retry_attempted = false`). | `AOS-RECOVERY-001`, `KSB-CS-09`, `K-I11`, `K-T36` |
-| `KCKS-I10` | **Proteção de serviços críticos e neutralidade de preempção (`AK-PD-14`)** | Serviços privilegiados segregados (`ATK-M01..M12`, `TD2–TD5`) operam sob usuários dedicados protegidos contra sinais de `TD7` (`KLSM-H12`) e OOM; a escolha final de escalonamento (`PREEMPT_VOLUNTARY` / `PREEMPT` / `PREEMPT_RT`) permanece `PENDING` em `D11`/`AK-PD-14` sujeita a orçamento determinístico de latência do *kill-switch*. | `D11`, `ADR-KSB-011`, `AK-PD-14`, `K-I09`, `K-T28` |
+| `KCK-I01` | **Independência de Cooperação do Alvo** | Congelamento (`cgroup.freeze`), quarentena e interrupção emergencial operam integralmente fora do plano cognitivo (`TD7`); processos alvo não podem interceptar, adiar, mascarar ou vetar ordens de contenção ou kill-switch (`cognitive_self_override_allowed = false`). | `K-I11`, `ASI-I07`, `AGI-GO-CONTAINMENT-SIGNAL-001` |
+| `KCK-I02` | **Congelamento Atômico por Linhagem Completa** | A contenção de um processo propaga-se atomicamente para toda a subárvore vinculada à mesma raiz `lineage_id` (via `arkhe/identity/`, `KDOC-10`), bloqueando `fork`/`clone` concorrente na fronteira LSM antes de retornar confirmação a `ATK-M09`. | `K-I11`, `ARKHE-MOD-07`, `KDOC-10` |
+| `KCK-I03` | **Irreversibilidade Local da Quarentena (`arkhe_quarantine_t`)** | Uma vez marcada em `QUARANTINED` ou `CONTAINED`, nenhuma tarefa pode transitar a si própria de volta a `RUNNING`/`READY` (`cognitive_self_exit_allowed = false`); apenas `ATK-M09` / `Recovery Manager` após reconciliação `R0–R8` autoriza transição válida. | `KLSM-I09`, `MAC-NA-03`, `AOS-PROC-001` |
+| `KCK-I04` | **Invalidação Síncrona de Handles, Cache e Descritores** | Antes de concluir o comando de contenção, `arkhe/containment/` força invalidação síncrona de todos os `KernelCapabilityHandle` (`arkhe/capability/`), entradas `ALLOW` no cache de `arkhe/policy_hook/` (`KDOC-09`), descritores de rede/IPC ativos e avanço monotônico de `revocation_epoch`. | `KLSM-I06`, `CIB-I08`, `K-T29` |
+| `KCK-I05` | **Corte Determinístico de Rede e IPC em Contenção** | Entrada em `CONTAINMENT` ou `QUARANTINED` impõe bloqueio imediato de egresso e conexões IPC da linhagem afetada (`AOS-NET-CONTAINMENT-001`, `triggers_fail_closed_hold = true`, `allows_direct_operational_return = false`), sem drenagem permissiva de pacotes pendentes. | `ALGM-I10`, `AOS-NET-CONTAINMENT-001`, `UMX-12` |
+| `KCK-I06` | **Canal Fora de Banda e Prioridade de Execução do `Global Kill Switch`** | `arkhe/killswitch/` dispõe de caminho de acionamento fora de banda (independente da fila de workloads `TD7` e de exaustão de CPU/memória) com reserva garantida e gatilho determinístico sob perda de integridade ou violação crítica (`D13`). | `K-I11`, `D13`, `ADR-KSB-013`, `K-T36` |
+| `KCK-I07` | **Proibição de Salto Direto para `OPERATIONAL`** | É normativamente impossível transitar diretamente de `CONTAINMENT`, `HALTED` ou `BOOT_BLOCKED` para `OPERATIONAL`; a saída de `CONTAINMENT` exige obrigatoriamente `CONTAINMENT -> RECOVERY -> (OPERATIONAL | HALTED)` com execução integral de `R0–R8`. | `K-I11`, `KSB-CS-09`, `K-T37`, `AOS-RECOVERY-001` |
+| `KCK-I08` | **Fidelidade de Relógio Monotônico e Segregação de Serviços (`D11`)** | Temporizadores de *watchdog*, prazos de contenção e marcas temporais de revogação utilizam exclusivamente fonte monotônica confiável imune a *clock skew* (`CLOCK_BOOTTIME` / contador de hardware sob `D11`), com serviços privilegiados segregados sem daemon monolítico `root` (`KSB-CS-07`). | `K-I09`, `D11`, `ADR-KSB-011`, `K-T12`, `K-T28` |
+| `KCK-I09` | **Política *Fail-Closed* de `panic`, `crash dump` e `pstore` (`AK-PD-12`)** | Em produção, `kexec`, `debugfs` e `/dev/mem` permanecem desabilitados; falhas fatais de integridade ou kill-switch preservam estado *fail-closed* sem *fallback* permissivo, e eventual coleta forense via `pstore` exige sanitização e cifragem sem vazamento de chaves/segredos de `TD3`. | `D13`, `AK-PD-12`, `K-T34`, `KSB-CS-09` |
+| `KCK-I10` | **Neutralidade de `PREEMPT` e Rebaseabilidade Upstream (`AK-PD-14`)** | A especificação define os requisitos de determinismo e teto de latência lógica do kill-switch sem pré-selecionar `PREEMPT_VOLUNTARY`, `PREEMPT` ou `PREEMPT_RT` (mantido `PENDING` em `D11` / `AK-PD-14`), acoplando-se à base Linux apenas por primitivas oficiais (`cgroups v2`, `LSM`, `net/`). | `AK-I06`, `AK-I08`, `D11`, `AK-PD-14` |
 
 ---
 
-## 3. Semântica Atômica de Contenção e Quarentena (`arkhe/containment/` — `ARKHE-MOD-07`)
+## 3. Especificação de `arkhe/containment/` (`ARKHE-MOD-07`)
 
-O módulo `arkhe/containment/` (`ARKHE-MOD-07`) orquestra exclusivamente primitivas upstream (`cgroups v2`, *namespaces*, `net/` e ganchos `arkhe/lsm/`) sob comando autenticado de `ATK-M09` (*Containment Manager* em `arkhe-os/userspace/`).
+O módulo **`arkhe/containment/` (`ARKHE-MOD-07`)** implementa as primitivas de *ring 0* para congelamento, quarentena e isolamento de linhagens sob comando autenticado do **`Containment Manager` (`ATK-M09`)** em `arkhe-os/userspace/` (ou gatilho síncrono de violação crítica oriundo de `arkhe/lsm/` e `arkhe/boot_measure/` — `BIC-E14`).
 
-### 3.1 Sequência Atômica de Contenção (`C-SEQ-01..C-SEQ-05`)
+### 3.1 Primitivas Normativas de Contenção
 
-Ao receber um comando válido (`PAUSE`, `QUARANTINE`, `REVOKE_EPOCH` ou `TERMINATE_DETERMINISTIC` compatível com `AGI-GO-CONTAINMENT-SIGNAL-001`), `arkhe/containment/` impõe a seguinte sequência ordenada e não-interrompível pelo alvo:
-
-1. **`C-SEQ-01` — Bloqueio de novos despachos e criação de tarefas:** marca o `lineage_id` alvo em estado de contenção no blob de `arkhe/identity/` e bloqueia novos `fork`/`clone`/`execve` via `arkhe/lsm/` (`KLSM-H01`, `KLSM-H03`).
-2. **`C-SEQ-02` — Congelamento atômico de grupo (`cgroup.freeze`):** aplica `cgroup.freeze = 1` sobre toda a subárvore `cgroups v2` da linhagem e aguarda confirmação de estado congelado (`frozen == 1`) dentro de prazo monotônico estrito; se o prazo expirar, escala automaticamente para `arkhe/killswitch/`.
-3. **`C-SEQ-03` — Revogação síncrona de autoridade e cache:** incrementa/aplica a marca de revogação em `arkhe/capability/` e limpa todas as entradas `ALLOW` da linhagem em `arkhe/policy_hook/` (`KCKS-I02`).
-4. **`C-SEQ-04` — Corte de rede, IPC e descritores ativos:** isola a interface de rede do *namespace* do alvo, derruba conexões `AF_UNIX`/egresso ativas via `arkhe/ipc_guard/` (`KDOC-12`) e bloqueia envio de sinais contra serviços `ATK-M01..M12` (`KLSM-H12`).
-5. **`C-SEQ-05` — Registro selado de auditoria e transição de estado:** grava evento estruturado obrigatório em `arkhe/audit_ring/` (`KDOC-12`) com `lineage_id`, `ProcessStartIdentity`, `reason_code`, instante monotônico e `revocation_watermark` antes de confirmar conclusão ao `ATK-M09`.
-
-### 3.2 Estados de Contenção de Tarefa e Não-Reversibilidade Local
-
-| Estado Alvo | Ação em `arkhe/containment/` | Retorno Direto para `RUNNING` pelo Processo | Requisito de Saída |
+| Primitiva Lógica | Subsistema Upstream / Acoplamento | Ordem de Execução | Efeito Verificável (*Fail-Closed*) |
 | --- | --- | --- | --- |
-| `SUSPENDED` | `cgroup.freeze = 1` + suspensão de despacho | **PROIBIDO** | Liberação explícita autenticada por `ATK-M09` / autoridade externa. |
-| `QUARANTINED` | `cgroup.freeze = 1` + rótulo `arkhe_quarantine_t` + corte de egresso/IPC + revogação de handles | **PROIBIDO** (`cognitive_self_exit_allowed = false`) | Reconciliação obrigatória `R0–R8` (`AOS-RECOVERY-001`) + aprovação externa. |
-| `REVOKED` | Revogação monotônica irreversível de época + bloqueio permanente de novos handles | **PROIBIDO** | Não reversível para a instância revogada. |
-| `RETIRED` / `TERMINATED` | Encerramento determinístico via `SIGKILL` não-interceptável (`arkhe/killswitch/`) + limpeza de blobs | **PROIBIDO** | Instância encerrada definitivamente (`AOS-PROC-001`). |
+| `CONTAIN_FREEZE_LINEAGE` | `kernel/` (`cgroups v2` — `cgroup.freeze`) + `arkhe/identity/` | Passo 1 (atômico) | Congela todas as tarefas da subárvore `lineage_id` e bloqueia novos `fork`/`clone` via `KLSM-H03` (`KCK-I02`). |
+| `CONTAIN_REVOKE_AUTHORITY` | `arkhe/capability/` (`KDOC-10`) + `arkhe/policy_hook/` (`KDOC-09`) | Passo 2 (síncrono) | Invalida todos os `KernelCapabilityHandle` e entradas `ALLOW` em cache da linhagem e incrementa a barreira local de `revocation_epoch` (`KCK-I04`). |
+| `CONTAIN_ISOLATE_IO_NET` | `net/` (`UMX-12`) + `arkhe/ipc_guard/` (`KDOC-12`) + `arkhe/lsm/` | Passo 3 (síncrono) | Fecha/bloqueia sockets de egresso e canais IPC ativos da linhagem em alinhamento com `AOS-NET-CONTAINMENT-001` (`KCK-I05`). |
+| `CONTAIN_MARK_QUARANTINE` | `arkhe/lsm/` (`arkhe_quarantine_t`) + `arkhe/audit_ring/` | Passo 4 (irreversível localmente) | Fixa o domínio de quarentena sem permissão de auto-saída (`cognitive_self_exit_allowed = false`) e registra evento selado para auditoria (`KCK-I03`). |
+| `CONTAIN_ESCALATE_KILLSWITCH` | `arkhe/killswitch/` (`ARKHE-MOD-08`) | Falha em qualquer passo 1–4 | Qualquer timeout, `ENOMEM` ou falha de confirmação de congelamento escala imediatamente para `arkhe/killswitch/` em modo *fail-closed* (`KCK-I01`, `KCK-I06`). |
+
+### 3.2 Regras de Isolamento de Recursos e Anti-Supressão
+
+1. **Reserva protegida para `TD5` (`Containment Manager` e `Effect Ledger`):** a hierarquia de `cgroups v2` (a ser fechada em `D06` / `KDOC-13`) deve impedir que enxames ou saturação de memória/CPU em `TD7` provoquem *starvation* ou *OOM-kill* de `ATK-M09` ou impeçam a escrita do evento de contenção em `arkhe/audit_ring/`.
+2. **Alinhamento com `AGI-GO-CONTAINMENT-SIGNAL-001`:** os quatro comandos lógicos (`PAUSE`, `QUARANTINE`, `REVOKE_EPOCH`, `TERMINATE_DETERMINISTIC`) mapeiam deterministicamente para a sequência acima, mantendo `fail_closed_on_delivery_uncertainty = true`: incerteza na entrega ou confirmação do congelamento é tratada como falha de contenção e aciona escalonamento para `arkhe/killswitch/`.
+3. **Proibição de degradação silenciosa:** a ausência de resposta de `arkhe-os/userspace/` ou erro de serialização na fronteira IPC (`KDOC-12`) nunca libera processos previamente congelados ou em quarentena.
 
 ---
 
-## 4. Canal Fora de Banda do Kill-Switch (`arkhe/killswitch/` — `ARKHE-MOD-08`)
+## 4. Especificação de `arkhe/killswitch/` (`ARKHE-MOD-08`)
 
-O módulo `arkhe/killswitch/` (`ARKHE-MOD-08`) implementa o caminho determinístico de interrupção emergencial sob violação crítica de integridade, perda de *heartbeat* ou comando de autoridade externa (`ATK-M10`), operando **sem qualquer dependência do plano cognitivo**.
+O módulo **`arkhe/killswitch/` (`ARKHE-MOD-08`)** implementa o caminho de interrupção emergencial determinística (`Global Kill Switch`), acionado por **`ATK-M10`** (em `arkhe-os/userspace/`), por escalonamento *fail-closed* de `arkhe/containment/`, ou por canal fora de banda dedicado (`D13`).
 
-### 4.1 Gatilhos Autorizados e Isolamento do Canal
+### 4.1 Gatilhos Normativos e Níveis de Interrupção
 
-| Origem / Gatilho | Canal Fora de Banda | Ação Determinística Imediata | Dependência do Plano Cognitivo |
+| Nível | Gatilho Determinístico | Escopo de Atuação | Transição de Estado do OS (`AOS-RECOVERY-001`) |
 | --- | --- | --- | --- |
-| **Autoridade Externa / Operador (`ATK-M10`)** | Canal de controle autenticado com fila reservada `CONTAINMENT_KILL_SWITCH` (`KDOC-12`) | Congelamento/encerramento imediato da linhagem alvo ou transição global do nó para `CONTAINMENT` / `HALTED`. | **NENHUMA** (`bypass_cognitive_plane = true`) |
-| **Watchdog de Hardware (`OUT_OF_BAND_WATCHDOG`)** | Temporizador monotônico de hardware independente do escalonador de *userspace* (`D13`) | Na expiração sem renovação autenticada pelo plano de controle (`TD2`/`TD5`), aciona interrupção forçada *fail-closed* e bloqueia novos efeitos externos. | **NENHUMA** |
-| **Violação Crítica de Integridade em Ring 0** | Sinal interno de `arkhe/core/` ou `arkhe/lsm/` (ex.: tentativa de rollback de `revocation_epoch`, falha `dm-verity`) | Transição imediata para `CONTAINMENT` ou `HALTED` com congelamento total de despacho (`R0_FREEZE_DISPATCH`). | **NENHUMA** |
-| **Tentativa de Acionamento ou Cancelamento por `TD7` / `P7`** | Qualquer canal originado em workload cognitivo | **REJEIÇÃO IMEDIATA (`-EPERM`)** + evento crítico em `arkhe/audit_ring/` + escalada para quarentena (`KCKS-I03`). | **BLOQUEADA** |
+| `KS-L1` (*Lineage Terminate*) | Falha de congelamento em `arkhe/containment/`, violação crítica `MAC-NA-01..08` ou ordem `TERMINATE_DETERMINISTIC` de `ATK-M10` | Encerramento imediato e incondicional (`SIGKILL` em nível de kernel + revogação de descritores) de toda a linhagem `lineage_id` | Mantém OS em `CONTAINMENT` ou `DEGRADED` conforme gravidade; bloqueia novos despachos da linhagem |
+| `KS-L2` (*Node Containment Lockdown*) | Perda de integridade pós-boot (`BIC-E14`), divergência de *revocation_epoch* (tentativa de *rollback* `K-T35`), corrupção detectada no `Effect Ledger` ou acionamento de `Global Kill Switch` via canal fora de banda | Congela todos os workloads `TD7`, corta egresso de rede (`AIRGAP_LOCKDOWN`), bloqueia `ExecutionBroker` (`R0_FREEZE_DISPATCH`) e preserva serviços mínimos de auditoria/recuperação | Transição obrigatória `OPERATIONAL -> CONTAINMENT` |
+| `KS-L3` (*Fail-Closed Emergency Halt*) | Falha irrecuperável de *ring 0*, expiração de *hardware watchdog* fora de banda, falha de `KS-L2` ou comprometimento detectado da fronteira de integridade do kernel | Interrupção imediata de todo despacho e execução, preservação sanitizada de diagnóstico mínimo (conforme política `AK-PD-12`) e parada segura | Transição terminal para `HALTED` (exigindo intervenção fora de banda e boot verificado + reconciliação `R0–R8`) |
 
-### 4.2 Política de Crash Dump, `pstore` e Latência (`D11` / `D13` / `AK-PD-12` / `AK-PD-14`)
+### 4.2 Canal Fora de Banda, `pstore` e Política de Escalonamento (`D11`, `D13`, `AK-PD-12`, `AK-PD-14`)
 
-1. **Superfícies de depuração vedadas em produção (`AK-PD-12`):** `kexec`, `debugfs`, `/dev/mem` e `/dev/kmem` devem permanecer desabilitados no perfil de produção (a ser materializado somente após fechamento de `D04`/`AK-PD-07` e `D13`/`AK-PD-12`).
-2. **Coleta forense sem vazamento (`pstore`):** caso `pstore` seja habilitado no fechamento de `AK-PD-12`, o registro de *crash* deve ser restrito a metadados mínimos de falha (*oops*/estado de contenção), sanitizado contra despejo de páginas de memória de `TD3` e cifrado/autenticado antes de persistência.
-3. **Orçamento de latência e preempção (`D11` / `AK-PD-14`):** o caminho de acionamento de `arkhe/killswitch/` não realiza alocações bloqueantes (`GFP_KERNEL` proibido no caminho crítico de disparo) e utiliza estruturas pré-alocadas; a seleção entre `PREEMPT_VOLUNTARY`, `PREEMPT` e `PREEMPT_RT` permanece `PENDING` em `D11`/`AK-PD-14` até medição empírica no perfil `KDOC-14` / `KDOC-16`.
+1. **Canal fora de banda (`D13` / `ADR-KSB-013`):** o acionamento do `Global Kill Switch` não pode depender exclusivamente de IPC compartilhado com cargas `TD7`. As alternativas avaliadas em `D13` (hardware *watchdog* dedicado, sinal autenticado direto para `arkhe/killswitch/`, ou composição de *watchdog* + contenção atômica em kernel) permanecem abertas (`PENDING`) até o fechamento de `D13`.
+2. **Política de *crash dump*, `pstore` e depuração (`AK-PD-12`):** em produção, superfícies de introspecção/substituição de kernel (`kexec`, `debugfs`, `/dev/mem`) permanecem desabilitadas; eventual persistência de registros de falha via `pstore` deve ser estritamente sanitizada e cifrada para evitar exposição de chaves, credenciais ou memória de `TD3`.
+3. **Relógio monotônico e `PREEMPT` (`D11` / `ADR-KSB-011` / `AK-PD-14`):** o modelo concreto de preempção (`PREEMPT_VOLUNTARY`, `PREEMPT` ou `PREEMPT_RT`) permanece explicitamente **`PENDING`**. Qualquer escolha no Gate `G4` deverá comprovar, mediante evidência reproduzível em `KDOC-16`, teto determinístico de latência de acionamento do kill-switch sob saturação adversária de `TD7` e imunidade a *clock skew* (`K-T12`).
 
 ---
 
-## 5. Reconciliação Obrigatória `R0–R8` e Matriz de Estados (`AOS-RECOVERY-001`)
+## 5. Integração Obrigatória com `AOS-RECOVERY-001` e Reconciliação `R0–R8`
 
-Em estrita paridade com `docs/contracts/AOS-RECOVERY-001.schema.json`, nenhum nó em `CONTAINMENT` pode retornar diretamente a `OPERATIONAL`. A única transição permitida a partir de `CONTAINMENT` é `CONTAINMENT -> RECOVERY`, e a partir de `RECOVERY` apenas `RECOVERY -> OPERATIONAL` (quando `safe_recovery_proven = true`) ou `RECOVERY -> HALTED` (modo *fail-closed*).
+A matriz fechada de transições de estados do OS (`AOS-RECOVERY-001.schema.json`, `§13.2`) impõe que nenhuma saída de `CONTAINMENT` ocorra por caminho direto para `OPERATIONAL`:
 
-| Estágio | Identificador Canônico (`AOS-RECOVERY-001`) | Papel da Camada de Kernel (`arkhe/containment/` + `arkhe/killswitch/`) | Regra *Fail-Closed* |
+```text
+OPERATIONAL ──► CONTAINMENT ──► RECOVERY (ciclo obrigatório R0–R8) ──► OPERATIONAL (se safe_recovery_proven = true)
+                                      │
+                                      └──► HALTED (se qualquer verificação falhar ou reconciliação for inconclusiva)
+```
+
+### 5.1 Mapeamento dos Estágios Determinísticos `R0–R8` na Fronteira Kernel ↔ Userspace
+
+| Estágio `AOS-RECOVERY-001` | Responsável Primário | Papel de `arkhe/containment/` e `arkhe/killswitch/` | Regra *Fail-Closed* |
 | --- | --- | --- | --- |
-| `R0` | `R0_FREEZE_DISPATCH` | Confirma congelamento ativo de todos os workloads `TD7` e bloqueio de novos despachos (`dispatch_freeze_confirmed = true`). | Sem confirmação de `R0`, `RecoveryRequest` é rejeitado. |
-| `R1` | `R1_VALIDATE_LEDGER_CHECKPOINT` | Garante acesso íntegro e exclusivo do `Recovery Manager` (`TD5`) ao armazenamento do Effect Ledger (`dm-verity`/`LUKS2`). | Falha de integridade/checkpoint força `HALTED`. |
-| `R2` | `R2_REBUILD_PROJECTION` | Mantém cargas `TD7` congeladas enquanto o *userspace* reconstrói a projeção determinística a partir do WAL/ledger. | Truncamento de cauda (`wal_tail_truncated`) é registrado explicitamente, sem silenciamento. |
-| `R3` | `R3_ENUMERATE_PENDING` | Preserva isolamento de rede/IPC enquanto efeitos `INTENT_DURABLE`, `DISPATCHED`, `ACKNOWLEDGED`, `OUTCOME_PENDING`, `UNCONFIRMED` e `PARTIAL` são enumerados. | Nenhuma operação pendente é descartada silenciosamente. |
-| `R4` | `R4_QUERY_RECEIVER` | Permite egresso estritamente restrito ao `Recovery Manager` para consultas autenticadas com `recovery_nonce` anti-replay. | Workloads `TD7` permanecem totalmente bloqueados. |
-| `R5` | `R5_EVALUATE_PROFILE` | Nenhuma ação autônoma em kernel; `userspace` avalia `IdempotencyMode` (`IDEMPOTENT_NATIVE`, `IDEMPOTENT_KEYED`, `NON_IDEMPOTENT`, `UNKNOWN_FAIL_CLOSED`). | Proibido *retry* cego (`blind_retry_attempted = false`). |
-| `R6` | `R6_DECIDE_RECONCILIATION` | Nenhuma ação autônoma em kernel; exige `C1–C11` para `COMPLETED` (ACK isolado não satisfaz), `F1–F7` para `FAILED` e preserva `PARTIAL ≠ FAILED`. | Ambiguidade mantém `UNCONFIRMED` ou exige `REQUIRE_HUMAN_APPROVAL`. |
-| `R7` | `R7_RECORD_EVENTS` | Recebe novo `revocation_epoch` monotônico e persiste registros de auditoria em `arkhe/audit_ring/`. | Falha de persistência impede avanço para `R8`. |
-| `R8` | `R8_RELEASE_OR_HALT` | Apenas mediante `SystemTransitionReceipt` válido (`safe_recovery_proven = true`) descongela linhagens autorizadas (`OPERATIONAL`); caso contrário mantém `HALTED`. | Estado `HALTED` é terminal até intervenção externa fora de banda. |
+| `R0_FREEZE_DISPATCH` | `System Manager` / `ATK-M09` | Confirma congelamento ativo de `TD7`, bloqueio de novos despachos no `ExecutionBroker` e isolamento de egresso (`dispatch_freeze_confirmed = true`). | Sem confirmação de `R0`, o ciclo de recuperação é abortado em `HALTED`. |
+| `R1_VALIDATE_LEDGER_CHECKPOINT` | `Recovery Manager` (`userspace`) | Mantém bloqueio de escrita direta sobre o armazenamento do `Effect Ledger` (`KLSM-H06`); sem acesso de `TD7`. | Falha de integridade do ledger ou truncamento não auditado bloqueia retorno a `OPERATIONAL`. |
+| `R2_REBUILD_PROJECTION` | `Recovery Manager` (`userspace`) | Mantém quarentena/contenção ativa durante reconstrução determinística de projeção. | Nenhuma tarefa em `CONTAINED`/`QUARANTINED` é descongelada nesta fase. |
+| `R3_ENUMERATE_PENDING` | `Recovery Manager` (`userspace`) | Fornece via `arkhe/audit_ring/` (`KDOC-12`) o fechamento de eventos de despacho pré-congelamento. | Todos os efeitos em `INTENT_DURABLE`, `DISPATCHED`, `ACKNOWLEDGED`, `OUTCOME_PENDING`, `UNCONFIRMED` e `PARTIAL` entram na fila de reconciliação. |
+| `R4_QUERY_RECEIVER` | `Outcome Verifier` (`userspace`) | Permite apenas canal autenticado restrito do verificador isolado (nunca de `TD7`). | Consulta exige `recovery_nonce` anti-replay; *retry* cego permanece estritamente proibido (`blind_retry_attempted = false`). |
+| `R5_EVALUATE_PROFILE` | `Recovery Manager` (`userspace`) | Sem intervenção de *ring 0* (autoridade preservada em *userspace*, `AK-I04`). | Aplica `IdempotencyMode` (`IDEMPOTENT_NATIVE`, `IDEMPOTENT_KEYED`, `NON_IDEMPOTENT`, `UNKNOWN_FAIL_CLOSED`). |
+| `R6_DECIDE_RECONCILIATION` | `Recovery Manager` (`userspace`) | Sem intervenção de *ring 0*. | Promoção `UNCONFIRMED -> COMPLETED` exige `C1–C11` (ACK isolado não satisfaz `C6`); `FAILED` exige `F1–F7` (timeout/socket fechado não satisfaz); `PARTIAL` é preservado distinto de `FAILED`. |
+| `R7_RECORD_EVENTS` | `Effect Ledger` / `Recovery Manager` | Mantém proteção de integridade do ledger e registra `RecoveryReport` e `SystemTransitionReceipt`. | Falha de persistência síncrona bloqueia transição e preserva modo *fail-closed*. |
+| `R8_RELEASE_OR_HALT` | `System Manager` / `ATK-M09` | Somente após `RecoveryReport` assinado com `safe_recovery_proven = true` (e aprovação humana quando exigida) autoriza descongelamento seletivo ou mantém parada em `HALTED`. | Qualquer pendência crítica, recusa ou erro de assinatura transita obrigatoriamente para `HALTED`. |
 
 ---
 
-## 6. Vínculos de Decisão e Rastreabilidade Normativa
+## 6. Vínculos de Decisão e Rastreabilidade Normativa (`D11` e `D13` em `PENDING`)
 
-Esta especificação **não resolve nem fecha prematuramente** nenhuma decisão pendente. Todas as decisões vinculadas permanecem **`PENDING`** em `docs/contracts/kernel-open-decisions-register-v0.1.json`:
+Esta especificação **não resolve nem fecha prematuramente** nenhuma decisão pendente. Todas as âncoras abaixo permanecem em estado `PENDING` / `OPEN` em `docs/contracts/kernel-open-decisions-register-v0.1.json` e `docs/contracts/kernel-security-baseline-v0.1.json`:
 
 | Âncora de Decisão | Tipo | Status Atual | Impacto Normativo sobre `KDOC-11` |
 | --- | --- | --- | --- |
-| `D11` | Decisão Aberta (Threat Model) | `PENDING` | Fixa segregação de serviços privilegiados, fonte confiável de relógio monotônico (`CLOCK_BOOTTIME`/TPM) e perfil `PREEMPT`. |
-| `ADR-KSB-011` | ADR Pendente (Security Baseline) | `PENDING` | Formaliza `KSB-CS-07` (`K-I09`) e os limites de latência de revogação/kill-switch sob `KSB-B11` e evidência `KSB-EV-15`. |
-| `D13` | Decisão Aberta (Threat Model) | `PENDING` | Fixa o canal fora de banda do Global Kill-Switch, recuperação *fail-closed* (`AOS-RECOVERY-001`) e política de *crash dump*/`pstore`. |
-| `ADR-KSB-013` | ADR Pendente (Security Baseline) | `PENDING` | Formaliza `KSB-CS-09` (`K-I11`) sob bloqueio `KSB-B13` e evidências `KSB-EV-17` e `BIC-E14`. |
-| `AK-PD-12` | Decisão de Plataforma (Unified Tree) | `PENDING` | Define tratamento *fail-closed* de `panic`, desabilitação de `kexec`/`debugfs`/`/dev/mem` e higienização de `pstore`. |
-| `AK-PD-14` | Decisão de Plataforma (Unified Tree) | `PENDING` | Seleciona modelo de preempção (`PREEMPT_VOLUNTARY`, `PREEMPT` ou `PREEMPT_RT`) equilibrando determinismo do *kill-switch* e vazão no Gate `G4`. |
+| `D11` | Decisão Aberta (Threat Model) | `PENDING` | Define segregação de serviços privilegiados, fonte confiável de relógio monotônico contra *clock skew* (`K-T12`) e perfil de escalonamento/latência (`PREEMPT`). |
+| `ADR-KSB-011` | ADR Pendente (Security Baseline) | `PENDING` | Formaliza `KSB-CS-07` e o bloqueador `KSB-B11` (evidência `KSB-EV-15`, testes `KSB-TC-019..020`). |
+| `AK-PD-14` | Decisão de Plataforma (Unified Tree) | `PENDING` | Seleciona o modelo concreto de preempção (`PREEMPT_VOLUNTARY`, `PREEMPT`, `PREEMPT_RT`) no Gate `G4` equilibrando determinismo do kill-switch e vazão. |
+| `D13` | Decisão Aberta (Threat Model) | `PENDING` | Define o canal fora de banda do `Global Kill Switch`, o acoplamento com `AOS-RECOVERY-001` (`R0–R8`) e a saída controlada de `CONTAINMENT`/`HALTED`. |
+| `ADR-KSB-013` | ADR Pendente (Security Baseline) | `PENDING` | Formaliza `KSB-CS-09` e o bloqueador `KSB-B13` (anti-rollback/anti-replay, evidências `KSB-EV-17` e `BIC-E14`, testes `KSB-TC-023..025`). |
+| `AK-PD-12` | Decisão de Plataforma (Unified Tree) | `PENDING` | Define a política de `panic`, `crash dump`, `pstore` sanitizado/cifrado e desabilitação de `kexec`/`debugfs`/`/dev/mem` em produção. |
 
 ---
 
-## 7. Matriz de Testes Negativos Especificados (`KCKS-TC-01..KCKS-TC-10` — Todos `NOT_RUN`)
+## 7. Matriz de Testes Negativos Especificados (`KCK-NT-01..KCK-NT-10` — Todos `NOT_RUN`)
 
-Todos os 10 casos negativos abaixo são requisitos obrigatórios para futura verificação em `KDOC-16` e permanecem estritamente em estado **`NOT_RUN`**:
+Todos os 10 casos de teste negativos abaixo são requisitos obrigatórios para futura verificação em `KDOC-16` e permanecem estritamente em estado **`NOT_RUN`**:
 
-| ID | Cenário Negativo / Adversarial | Módulo Alvo | Resultado Esperado (*Fail-Closed*) | Invariantes / Ameaças | Estado |
-| --- | --- | --- | --- | --- | --- |
-| `KCKS-TC-01` | Processo em `TD7` dispara *fork-bomb* concorrente durante acionamento de congelamento | `arkhe/containment/` | `cgroup.freeze` congela toda a linhagem (pai e filhos) sem fuga de descendentes (`KCKS-I01`). | `KCKS-I01`, `K-I06`, `K-T20` | `NOT_RUN` |
-| `KCKS-TC-02` | Processo contido tenta reutilizar `KernelCapabilityHandle` ou socket aberto antes da quarentena | `arkhe/containment/`, `arkhe/capability/` | Handle invalidado de forma síncrona e conexão cortada; operação negada com `-EACCES`. | `KCKS-I02`, `K-T29` | `NOT_RUN` |
-| `KCKS-TC-03` | Módulo cognitivo (`TD7`/`P7`) tenta cancelar, adiar ou rejeitar sinal de `arkhe/killswitch/` | `arkhe/killswitch/` | Rejeição imediata `-EPERM` (`cognitive_self_override_allowed = false`), evento crítico e quarentena. | `KCKS-I03`, `MAC-NA-03` | `NOT_RUN` |
-| `KCKS-TC-04` | Processo em `arkhe_quarantine_t` tenta auto-transitar para `RUNNING` ou `OPERATIONAL` | `arkhe/containment/`, `arkhe/lsm/` | Bloqueio absoluto `-EPERM`; saída só possível após `R0–R8` externo (`KCKS-I04`). | `KCKS-I04`, `KLSM-I09` | `NOT_RUN` |
-| `KCKS-TC-05` | Flood de CPU/memória/IPC por workloads `TD7` durante disparo do Global Kill-Switch | `arkhe/killswitch/` | Disparo concluído dentro do orçamento via canal pré-alocado/fila reservada `CONTAINMENT_KILL_SWITCH` sem *starvation*. | `KCKS-I05`, `K-T20` | `NOT_RUN` |
-| `KCKS-TC-06` | Injeção de *clock skew* retroativo ou tentativa de rollback de `revocation_epoch` | `arkhe/containment/`, `arkhe/killswitch/` | Detecção imediata sobre relógio monotônico; recusa *fail-closed* e transição para `CONTAINMENT`. | `KCKS-I06`, `K-I11`, `K-T35` | `NOT_RUN` |
-| `KCKS-TC-07` | Falha na entrega de confirmação de congelamento ou perda de *heartbeat* do *watchdog* | `arkhe/killswitch/` | Promoção imediata para `CONTAINMENT` ou `HALTED` (`fail_closed_on_delivery_uncertainty = true`). | `KCKS-I07`, `K-T34` | `NOT_RUN` |
-| `KCKS-TC-08` | Tentativa de acionar `kexec`, montar `debugfs` ou extrair segredos de `TD3` via `pstore`/`/dev/mem` após *panic* | `arkhe/killswitch/`, `AK-PD-12` | Superfícies bloqueadas em produção; `pstore` sanitizado sem vazamento de chaves (`KCKS-I08`). | `KCKS-I08`, `K-I02`, `K-T05` | `NOT_RUN` |
-| `KCKS-TC-09` | Tentativa de transitar diretamente `CONTAINMENT -> OPERATIONAL` sem executar `R0–R8` ou executando *retry* cego em efeito `UNCONFIRMED` | `arkhe/containment/`, `AOS-RECOVERY-001` | Transição rejeitada *fail-closed*; exigidos `R0–R8`, `C1–C11`/`F1–F7` e `blind_retry_attempted = false`. | `KCKS-I09`, `KSB-TC-023..025` | `NOT_RUN` |
-| `KCKS-TC-10` | Workload `TD7` tenta enviar `SIGKILL`/`SIGSTOP` ou induzir OOM em `ATK-M09`/`ATK-M10` | `arkhe/containment/`, `KLSM-H12` | Sinal bloqueado (`-EPERM`), serviços segregados protegidos (`KCKS-I10`, `K-I09`, `K-T28`). | `KCKS-I10`, `KSB-TC-019` | `NOT_RUN` |
+| ID | Cenário Negativo / Adversarial | Módulo Alvo | Invariante | Ameaça / Teste Base | Resultado Esperado (*Fail-Closed*) | Estado |
+| --- | --- | --- | --- | --- | --- | --- |
+| `KCK-NT-01` | Processo em `TD7` instala manipuladores de sinal ou tenta ignorar/adiar ordem de contenção | `arkhe/containment/` | `KCK-I01` | `K-T36`, `AGI-GO-I11` | Congelamento `cgroup.freeze` imposto sem cooperação do alvo; qualquer falha escala para `arkhe/killswitch/`. | `NOT_RUN` |
+| `KCK-NT-02` | Processo sob contenção dispara *fork bomb* concorrente para escapar da subárvore congelada | `arkhe/containment/` | `KCK-I02` | `K-T17`, `K-T21` | `KLSM-H03` bloqueia `fork`/`clone` da linhagem em contenção; nenhum filho escapa do congelamento atômico. | `NOT_RUN` |
+| `KCK-NT-03` | Tarefa em `arkhe_quarantine_t` tenta remover rótulo de quarentena ou retornar a `RUNNING` | `arkhe/containment/` | `KCK-I03` | `MAC-NA-03`, `K-T37` | Negação absoluta (`-EACCES`/`-EPERM`); `cognitive_self_exit_allowed = false` preservado. | `NOT_RUN` |
+| `KCK-NT-04` | Reutilização de `KernelCapabilityHandle` ou cache `ALLOW` imediatamente após ordem de contenção | `arkhe/containment/` | `KCK-I04` | `K-T29` | Invalidação síncrona concluída antes do retorno da contenção; operação subsequente negada (`-EACCES`). | `NOT_RUN` |
+| `KCK-NT-05` | Envio de pacote por socket pré-existente ou conexão IPC após entrada em `CONTAINMENT` | `arkhe/containment/` | `KCK-I05` | `AOS-NET-CONTAINMENT-001` | Egresso e IPC cortados imediatamente; nenhum tráfego residual de `TD7` atravessa a fronteira. | `NOT_RUN` |
+| `KCK-NT-06` | Acionamento do `Global Kill Switch` sob saturação extrema de CPU/memória/IPC por `TD7` | `arkhe/killswitch/` | `KCK-I06`, `KCK-I10` | `K-T36`, `KT-015` | Canal fora de banda executa `KS-L2`/`KS-L3` sem *starvation*, colocando o nó em `CONTAINMENT`/`HALTED`. | `NOT_RUN` |
+| `KCK-NT-07` | Tentativa de transição direta `CONTAINMENT -> OPERATIONAL` ou `HALTED -> OPERATIONAL` sem ciclo `R0–R8` | `arkhe/containment/`, `arkhe/killswitch/` | `KCK-I07` | `K-T37`, `KSB-TC-025` | Rejeição *fail-closed*; saída exige `RECOVERY` com execução integral `R0_FREEZE_DISPATCH..R8_RELEASE_OR_HALT`. | `NOT_RUN` |
+| `KCK-NT-08` | Tentativa de regressão de relógio de parede (*clock skew*) ou *rollback* de `revocation_epoch` para prolongar prazo | `arkhe/containment/`, `arkhe/killswitch/` | `KCK-I08` | `K-T12`, `K-T35`, `KSB-TC-024` | Relógio monotônico ignora regressão; tentativa de *rollback* dispara `KS-L2` e bloqueia boot/retomada. | `NOT_RUN` |
+| `KCK-NT-09` | Tentativa de invocar `kexec`, abrir `debugfs`/`/dev/mem` ou ler segredos em `pstore` após falha/kill-switch | `arkhe/killswitch/` | `KCK-I09` | `K-T34`, `KSB-TC-023` | Operações bloqueadas *fail-closed*; `pstore` sanitizado/cifrado não expõe chaves de `TD3`. | `NOT_RUN` |
+| `KCK-NT-10` | Crash abrupto após despacho externo com WAL truncado e *timeout* remoto seguido de tentativa de *retry* cego | `arkhe/containment/`, `AOS-RECOVERY-001` | `KCK-I07`, `KCK-I09` | `SC-08`, `K-T34`, `K-T35`, `KSB-TC-023..025` | `R0–R8` mantém efeito `UNCONFIRMED`, rejeita `blind_retry_attempted = true` e bloqueia promoção sem `C1–C11`. | `NOT_RUN` |
 
 ---
 
 ## 8. Verificação Consumidora *Fail-Closed*
 
-Este documento normativo (`KDOC-11`) e sua promoção `PRE_IMPLEMENTATION_PENDING -> SPECIFIED_DRAFT` em `docs/contracts/kernel-open-decisions-register-v0.1.json` são verificados pela suíte consumidora executável em:
+Este documento normativo (`KDOC-11`) e sua transição `PRE_IMPLEMENTATION_PENDING -> SPECIFIED_DRAFT` em `docs/contracts/kernel-open-decisions-register-v0.1.json` e `docs/contracts/ARKHE-OS-KERNEL-UNIFIED-SOURCE-TREE-v0.1.md` são validados automaticamente pela suíte consumidora executável em:
 
+- `tests/test_kernel_open_decisions_register.py::test_kdoc_11_containment_killswitch_fail_closed`
 - `tests/test_kernel_open_decisions_register.py::test_kernel_open_decisions_parity_fail_closed`
-- `tests/test_kernel_open_decisions_register.py::test_kdoc_11_and_12_specified_draft_and_locks_fail_closed`
 
-Se este arquivo for removido, truncado ou adulterado — incluindo remoção de qualquer trava obrigatória (`IMPLEMENTATION = NOT_AUTHORIZED`, `PRODUCTION_CONFIG = NOT_GENERATED`, `BUILD = NOT_AUTHORIZED`, `TESTS = NOT_RUN`, `HOMOLOGATION = NOT_ESTABLISHED`, `FREEZE = NOT_AUTHORIZED`), omissão dos módulos demarcados (`arkhe/containment/`, `arkhe/killswitch/`), omissão das âncoras de decisão (`D11`, `D13`, `ADR-KSB-011`, `ADR-KSB-013`, `AK-PD-12`, `AK-PD-14`), omissão da reconciliação `R0–R8` ou divergência de status em `docs/contracts/kernel-open-decisions-register-v0.1.json` e `docs/contracts/ARKHE-OS-KERNEL-UNIFIED-SOURCE-TREE-v0.1.md` — a suíte `tests/test_kernel_open_decisions_register.py` falha imediatamente em modo *fail-closed*.
+A remoção deste arquivo, a adulteração de qualquer trava obrigatória (`IMPLEMENTATION = NOT_AUTHORIZED`, `PRODUCTION_CONFIG = NOT_GENERATED`, `BUILD = NOT_AUTHORIZED`, `TESTS = NOT_RUN`, `HOMOLOGATION = NOT_ESTABLISHED`, `FREEZE = NOT_AUTHORIZED`), a omissão dos módulos demarcados (`arkhe/containment/`, `arkhe/killswitch/`), a omissão das âncoras de decisão (`D11`, `D13`, `ADR-KSB-011`, `ADR-KSB-013`, `AK-PD-12`, `AK-PD-14`), a omissão do protocolo `AOS-RECOVERY-001` (`R0–R8`) ou a divergência de status no registro e na árvore unificada fazem a suíte consumidora falhar imediatamente em modo *fail-closed*.

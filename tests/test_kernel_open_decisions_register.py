@@ -66,16 +66,23 @@ KDOC_09_REQUIRED_TOKENS: tuple[str, ...] = (
 )
 
 KDOC_11_REQUIRED_TOKENS: tuple[str, ...] = (
-    *(f"KCKS-I{i:02d}" for i in range(1, 11)),
-    *(f"KCKS-TC-{i:02d}" for i in range(1, 11)),
+    *(f"KCK-I{i:02d}" for i in range(1, 11)),
+    *(f"KCK-NT-{i:02d}" for i in range(1, 11)),
+    "ARKHE-MOD-07",
+    "ARKHE-MOD-08",
+    "ATK-M09",
+    "ATK-M10",
+    "cgroup.freeze",
+    "Global Kill Switch",
+    "AOS-RECOVERY-001",
+    "R0–R8",
     "R0_FREEZE_DISPATCH",
     "R8_RELEASE_OR_HALT",
-    "R0–R8",
-    "AOS-RECOVERY-001",
-    "cgroup.freeze",
-    "cognitive_self_override_allowed = false",
-    "cognitive_self_exit_allowed = false",
-    "requires_cognitive_cooperation = false",
+    "CONTAINMENT",
+    "HALTED",
+    "pstore",
+    "PREEMPT",
+    "fail-closed",
 )
 
 KDOC_12_REQUIRED_TOKENS: tuple[str, ...] = (
@@ -109,15 +116,7 @@ KDOC_REQUIRED_DOMAIN_TOKENS: dict[str, tuple[str, ...]] = {
         "ARKHE-MOD-03",
         "ARKHE-MOD-04",
     ),
-    "KDOC-11": (
-        "arkhe/containment/",
-        "arkhe/killswitch/",
-        "ARKHE-MOD-07",
-        "ARKHE-MOD-08",
-        "AOS-RECOVERY-001",
-        "AGI-GO-CONTAINMENT-SIGNAL-001",
-        "fail-closed",
-    ),
+    "KDOC-11": KDOC_11_REQUIRED_TOKENS,
     "KDOC-12": (
         "arkhe/audit_ring/",
         "arkhe/ipc_guard/",
@@ -708,6 +707,7 @@ def test_kernel_open_decisions_fails_closed_when_kdoc_lock_tampered(
         ("KDOC-11", "AK-PD-14"),
         ("KDOC-11", "arkhe/containment/"),
         ("KDOC-11", "arkhe/killswitch/"),
+        ("KDOC-11", "AOS-RECOVERY-001"),
         ("KDOC-12", "D08"),
         ("KDOC-12", "D09"),
         ("KDOC-12", "ADR-KSB-008"),
@@ -758,6 +758,58 @@ def test_kernel_open_decisions_fails_closed_when_kdoc_status_mismatched(
 
     with pytest.raises(ValueError, match="deve estar em status"):
         validate_kernel_open_decisions_register(tmp_path)
+
+
+def test_kdoc_11_containment_killswitch_fail_closed(tmp_path: Path) -> None:
+    """Teste consumidor dedicado para KDOC-11 (arkhe/containment/, arkhe/killswitch/, D11, D13, R0-R8)."""
+    validate_kernel_open_decisions_register(REPO_ROOT)
+
+    kdoc_11_rel = SPECIFIED_KDOC_REL_PATHS["KDOC-11"]
+    kdoc_11_content = (REPO_ROOT / kdoc_11_rel).read_text(encoding="utf-8")
+    for required_clause in (
+        "KDOC-11",
+        "ARKHE-OS-KERNEL-CONTAINMENT-KILLSWITCH-SPEC-v0.1",
+        "arkhe/containment/",
+        "arkhe/killswitch/",
+        "D11",
+        "D13",
+        "R0–R8",
+        "R0_FREEZE_DISPATCH",
+        "R8_RELEASE_OR_HALT",
+        "AOS-RECOVERY-001",
+        *REQUIRED_LOCK_TOKENS,
+    ):
+        if required_clause not in kdoc_11_content:
+            raise AssertionError(f"Cláusula obrigatória ausente em KDOC-11: {required_clause}")
+
+    # 1. Remoção do artefato KDOC-11 deve falhar fechado.
+    removed_root = tmp_path / "removed"
+    _clone_bundle_to_tmp(removed_root)
+    (removed_root / kdoc_11_rel).unlink()
+    with pytest.raises(ValueError, match="artefato obrigatório ausente para KDOC-11"):
+        validate_kernel_open_decisions_register(removed_root)
+
+    # 2. Adulteração de cláusulas críticas (módulos, D11/D13, R0-R8 ou travas) deve falhar fechado.
+    for idx, (target, replacement) in enumerate(
+        (
+            ("arkhe/containment/", "REMOVED_MODULE"),
+            ("arkhe/killswitch/", "REMOVED_MODULE"),
+            ("D11", "REMOVED_DECISION"),
+            ("D13", "REMOVED_DECISION"),
+            ("R0–R8", "REMOVED_RECOVERY"),
+            ("IMPLEMENTATION = NOT_AUTHORIZED", "IMPLEMENTATION = AUTHORIZED"),
+            ("ARKHE-OS / LINUX-KERNEL-SUBSTRATE", "Kernel Arkhe"),
+        )
+    ):
+        tampered_root = tmp_path / f"tampered_{idx}"
+        _clone_bundle_to_tmp(tampered_root)
+        doc_copy = tampered_root / kdoc_11_rel
+        original = doc_copy.read_text(encoding="utf-8")
+        if target not in original:
+            raise AssertionError(f"Alvo de teste ausente em KDOC-11: {target}")
+        doc_copy.write_text(original.replace(target, replacement), encoding="utf-8")
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_kernel_open_decisions_register(tampered_root)
 
 
 def test_kdoc_11_and_12_specified_draft_and_locks_fail_closed(tmp_path: Path) -> None:

@@ -253,6 +253,7 @@ class TestArkheFFIGuardContract(unittest.TestCase):
         critical_tokens = (
             "-fsanitize=address,undefined",
             "-fno-sanitize-recover=all",
+            "bindings/c/test_arkhe_ffi_asan.c",
             "detect_leaks=1",
             "abort_on_error=1",
             "UBSAN_OPTIONS=",

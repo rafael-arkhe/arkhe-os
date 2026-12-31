@@ -100,6 +100,16 @@ DOMAIN_VALID_FIXTURES: dict[str, tuple[str, str, str, int]] = {
     ),
 }
 
+NEW_EXTRAPOLATION_RISK_CLASSES: tuple[tuple[str, str, str], ...] = (
+    ("UNILATERAL_SNR_OR_INSUFFICIENT_INFO_SUPPORT", "H01", "H3_LAB_PROTOTYPE"),
+    ("INDICATIVE_EV_SECOND_LIFE_OR_WEEE_TRIAGE", "H02", "H3_LAB_PROTOTYPE"),
+    ("SURFACE_SOIL_SPECTROMETRY_IOT_DRIFT", "H04", "H3_LAB_PROTOTYPE"),
+    ("UNENCAPSULATED_MXENE_BENCH_DRIFT", "H05", "H3_LAB_PROTOTYPE"),
+    ("SATURATED_8BIT_OPEN_RESERVOIR_ELECTROKINETIC_BENCH", "H04", "H3_LAB_PROTOTYPE"),
+    ("IDEAL_RAYTRACING_OR_ISC_ONLY_PV_PROTOTYPE", "H03", "H3_LAB_PROTOTYPE"),
+    ("SYNTHETIC_PNL_FASTICA_WITHOUT_LEO_HIL", "H04", "H2_COMPUTATIONAL_SIMULATION"),
+)
+
 
 def _parse_strict_rfc3339_utc(value: str) -> datetime | None:
     if not isinstance(value, str) or not value.endswith("Z"):
@@ -200,6 +210,52 @@ def _validate_record(schema: dict[str, Any], record: dict[str, Any]) -> list[str
             errors.append("$.metrology_authority.metrology_certifier_entity_id proíbe AACA")
         if ma.get("aaca_may_certify_metrology") is not False:
             errors.append("$.metrology_authority.aaca_may_certify_metrology deve ser false")
+        blocked_classes = {
+            item["classification"]
+            for item in schema["x-arkhe-contract"]["extrapolation_risk_locks"]["blocked_for_h4_h6"]
+        } | {
+            item["classification"]
+            for item in schema["x-arkhe-contract"]["literature_evidence_locks"]["blocked_for_h4_h6"]
+        }
+        ev_cls = record.get("evidence_classification")
+        target_state = record.get("target_maturity_state")
+        if ev_cls in blocked_classes:
+            if record.get("h4_plus_eligible") is not False:
+                errors.append("$.h4_plus_eligible deve ser false para classe bloqueada")
+            if target_state in H4_PLUS_STATES:
+                errors.append(
+                    f"$.target_maturity_state: classe bloqueada {ev_cls!r} não pode promover para {target_state!r}"
+                )
+            if ev_cls == "SCOPUS_SYSTEMATIC_REVIEW" and target_state in {
+                "H2_COMPUTATIONAL_SIMULATION",
+                "H3_LAB_PROTOTYPE",
+            }:
+                errors.append(
+                    f"$.target_maturity_state: {ev_cls!r} não pode promover para {target_state!r}"
+                )
+            if (
+                ev_cls in {"SIMULATOR_DSE_AIG", "SYNTHETIC_PNL_FASTICA_WITHOUT_LEO_HIL"}
+                and target_state == "H3_LAB_PROTOTYPE"
+            ):
+                errors.append(
+                    f"$.target_maturity_state: {ev_cls!r} não pode promover para H3_LAB_PROTOTYPE"
+                )
+        if target_state in H4_PLUS_STATES and record.get("h4_plus_eligible") is not True:
+            errors.append("$.h4_plus_eligible deve ser true para promoção H4–H6")
+        dmc = record.get("domain_metrology_controls", {})
+        if dmc.get("data_accepted_proves_model_validated") is not False:
+            errors.append(
+                "$.domain_metrology_controls.data_accepted_proves_model_validated deve ser false"
+            )
+        if dom in DOMAIN_VALID_FIXTURES:
+            mandatory_ctrls = schema["x-arkhe-contract"]["domain_profile_catalog"][dom][
+                "mandatory_domain_controls"
+            ]
+            for ctrl in mandatory_ctrls:
+                if dmc.get(ctrl) is not True:
+                    errors.append(
+                        f"$.domain_metrology_controls.{ctrl} deve ser true para domínio {dom}"
+                    )
 
     # Invariantes cross-field obrigatórios (sempre executados em modo fail-closed)
     cw = record.get("calibration_window", {})
@@ -266,6 +322,9 @@ def _make_valid_record(domain_id: str = "H01") -> dict[str, Any]:
         "profile_record_id": f"hcdp-{domain_id.lower()}-2026-001",
         "domain_id": domain_id,
         "domain_profile_id": profile_id,
+        "target_maturity_state": "H4_INDEPENDENT_METROLOGY",
+        "evidence_classification": "INDEPENDENT_METROLOGY_REPORT",
+        "h4_plus_eligible": True,
         "IMPLEMENTATION": "NOT_AUTHORIZED",
         "PHYSICAL_TESTS": "NOT_AUTHORIZED",
         "INDUSTRIAL_VALIDATION": "NOT_ESTABLISHED",
@@ -322,6 +381,23 @@ def _make_valid_record(domain_id: str = "H01") -> dict[str, Any]:
             "drift_breach_action": "FAIL_CLOSED_REJECT",
             "silent_drift_compensation_allowed": False,
         },
+        "domain_metrology_controls": {
+            "marginalized_info_gating_enforced": True,
+            "data_accepted_proves_model_validated": False,
+            "clock_synchronization_verified": True,
+            "saturation_detection_enabled": True,
+            "discard_rate_by_time_window_logged": True,
+            "discard_rate_window_seconds": 60,
+            "discard_rate_percent": 1.25,
+            "cell_safety_qualification_from_indicative_triage_blocked": True,
+            "cross_sensitivity_compensation_logged": True,
+            "local_lab_calibration_verified": True,
+            "encapsulation_rh_oxidation_thermal_logged": True,
+            "final_ph_conductivity_and_replicates_logged": True,
+            "full_iv_curve_mpp_pce_verified": True,
+            "thermal_uv_cycling_and_tir_dichroic_modeled": True,
+            "dynamic_leo_hil_and_hyperparameter_consistency_verified": True,
+        },
         "artifact_digest": "sha256:" + "a" * 64,
         "recorded_at_utc": "2026-02-01T12:00:00Z",
         "immutable_contract_refs": {
@@ -358,6 +434,14 @@ def test_schema_metadata_and_draft_2020_12_validity() -> None:
     assert set(schema["x-arkhe-contract"]["domain_profile_catalog"].keys()) == set(
         domains_schema["x-arkhe-contract"]["domains"].keys()
     )
+    assert schema["$defs"]["DomainMetrologyControls"]["additionalProperties"] is False
+
+    blocked_locks = schema["x-arkhe-contract"]["extrapolation_risk_locks"]["blocked_for_h4_h6"]
+    assert tuple(item["classification"] for item in blocked_locks) == tuple(
+        cls for cls, _, _ in NEW_EXTRAPOLATION_RISK_CLASSES
+    )
+    assert all(item["h4_plus_eligible"] is False for item in blocked_locks)
+    assert all(item["max_maturity_state"] not in H4_PLUS_STATES for item in blocked_locks)
 
 
 @pytest.mark.parametrize("domain_id", ["H01", "H02", "H03", "H04", "H05"])
@@ -450,6 +534,89 @@ def test_unknown_additional_property_fails_closed() -> None:
     assert _validate_record(schema, record)
 
 
+@pytest.mark.parametrize(
+    ("risk_class", "domain_id", "max_allowed_state"),
+    NEW_EXTRAPOLATION_RISK_CLASSES,
+)
+def test_extrapolation_risk_classes_rejected_for_h4_to_h6_promotion(
+    risk_class: str,
+    domain_id: str,
+    max_allowed_state: str,
+) -> None:
+    """Prova fail-closed que cada uma das 7 novas classes de risco é rejeitada para H4–H6."""
+    schema = _load_schema()
+
+    for target_state in H4_PLUS_STATES:
+        for eligible_flag in (True, False):
+            promoted = copy.deepcopy(_make_valid_record(domain_id))
+            promoted["evidence_classification"] = risk_class
+            promoted["target_maturity_state"] = target_state
+            promoted["h4_plus_eligible"] = eligible_flag
+            assert _validate_record(schema, promoted), (
+                f"{risk_class} não deveria ser aceito para {target_state} "
+                f"(h4_plus_eligible={eligible_flag})"
+            )
+
+    bad_eligible = copy.deepcopy(_make_valid_record(domain_id))
+    bad_eligible["evidence_classification"] = risk_class
+    bad_eligible["target_maturity_state"] = max_allowed_state
+    bad_eligible["h4_plus_eligible"] = True
+    assert _validate_record(schema, bad_eligible), (
+        f"{risk_class} com h4_plus_eligible=True deveria falhar fechado mesmo em {max_allowed_state}"
+    )
+
+    if max_allowed_state == "H2_COMPUTATIONAL_SIMULATION":
+        bad_h3 = copy.deepcopy(_make_valid_record(domain_id))
+        bad_h3["evidence_classification"] = risk_class
+        bad_h3["target_maturity_state"] = "H3_LAB_PROTOTYPE"
+        bad_h3["h4_plus_eligible"] = False
+        assert _validate_record(schema, bad_h3), (
+            f"{risk_class} não deveria promover para H3_LAB_PROTOTYPE"
+        )
+
+    allowed = copy.deepcopy(_make_valid_record(domain_id))
+    allowed["evidence_classification"] = risk_class
+    allowed["target_maturity_state"] = max_allowed_state
+    allowed["h4_plus_eligible"] = False
+    assert _validate_record(schema, allowed) == []
+
+
+@pytest.mark.parametrize(
+    ("domain_id", "control_field", "bad_value"),
+    [
+        ("H01", "discard_rate_by_time_window_logged", False),
+        ("H01", "saturation_detection_enabled", False),
+        ("H01", "clock_synchronization_verified", False),
+        ("H01", "marginalized_info_gating_enforced", False),
+        ("H01", "data_accepted_proves_model_validated", True),
+        ("H02", "cell_safety_qualification_from_indicative_triage_blocked", False),
+        ("H03", "full_iv_curve_mpp_pce_verified", False),
+        ("H03", "thermal_uv_cycling_and_tir_dichroic_modeled", False),
+        ("H04", "discard_rate_by_time_window_logged", False),
+        ("H04", "saturation_detection_enabled", False),
+        ("H04", "cross_sensitivity_compensation_logged", False),
+        ("H04", "local_lab_calibration_verified", False),
+        ("H04", "encapsulation_rh_oxidation_thermal_logged", False),
+        ("H04", "final_ph_conductivity_and_replicates_logged", False),
+        ("H04", "dynamic_leo_hil_and_hyperparameter_consistency_verified", False),
+        ("H05", "cell_safety_qualification_from_indicative_triage_blocked", False),
+        ("H05", "encapsulation_rh_oxidation_thermal_logged", False),
+    ],
+)
+def test_mandatory_domain_metrology_controls_fail_closed(
+    domain_id: str,
+    control_field: str,
+    bad_value: Any,
+) -> None:
+    """Prova que taxa de descarte, detecção de saturação, MPP completo e controles por domínio são exigidos."""
+    schema = _load_schema()
+    record = copy.deepcopy(_make_valid_record(domain_id))
+    record["domain_metrology_controls"][control_field] = bad_value
+    assert _validate_record(schema, record), (
+        f"Domínio {domain_id} deveria falhar fechado quando {control_field}={bad_value!r}"
+    )
+
+
 def test_schema_missing_and_closed_objects_fail_closed(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="FAIL_CLOSED: schema ausente"):
         _load_schema(tmp_path)
@@ -538,9 +705,11 @@ def test_literature_evidence_locks_metadata_and_fail_closed_enforcement() -> Non
         "FAIL_CLOSED: SCOPUS_SYSTEMATIC_REVIEW não pode promover para H2_COMPUTATIONAL_SIMULATION"
     )
 
-    # dependentRequired: declarar evidence_classification sem target_maturity_state/h4_plus_eligible falha
+    # dependentRequired/required: declarar evidence_classification sem target_maturity_state/h4_plus_eligible falha
     partial_lit = _make_valid_record("H01")
     partial_lit["evidence_classification"] = "SCOPUS_SYSTEMATIC_REVIEW"
+    partial_lit.pop("target_maturity_state", None)
+    partial_lit.pop("h4_plus_eligible", None)
     assert _validate_record(schema, partial_lit), (
         "FAIL_CLOSED: evidence_classification isolado sem target_maturity_state/h4_plus_eligible"
     )

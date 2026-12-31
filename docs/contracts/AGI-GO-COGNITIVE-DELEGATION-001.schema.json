@@ -5,7 +5,7 @@
   "description": "Especificação normativa fechada e consolidada (JSON Schema Draft 2020-12, additionalProperties: false) para o Bloco A (domínio cognitivo e delegação) do AGI.go (P10/M01–M03, P9/M04–M06, P6/M13–M15, P2/M25 e P1/M30; invariantes AGI-GO-I01, I02, I07, I08 e I12; decisões D-002 e D-003). Compõe por referência imutável com AOS-AUTH-001, AOS-IDENTITY-BINDING-001, AOS-EFFECT-001 e AOS-RECOVERY-001 e preserva intacta a trava F0 (epistemic_status=SPECIFIED, implementation_lock=NOT_AUTHORIZED, go_code_authorized=false).",
   "x-aos-contract": {
     "contract_id": "AGI-GO-COGNITIVE-DELEGATION-001",
-    "version": "0.1.0-draft",
+    "version": "1.0.0-draft",
     "epistemic_status": "SPECIFIED",
     "implementation_lock": "NOT_AUTHORIZED",
     "go_code_authorized": false,

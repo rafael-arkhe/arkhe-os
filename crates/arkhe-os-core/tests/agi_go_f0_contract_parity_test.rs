@@ -1547,13 +1547,15 @@ fn validate_priority_schemas_metadata_parity(
     let valid_modules: BTreeSet<&str> = matrix.modules.iter().map(|m| m.id.as_str()).collect();
     let valid_decisions: BTreeSet<&str> = matrix.decisions.iter().map(|d| d.id.as_str()).collect();
 
-    for (filename, require_modules_and_decisions) in [
-        ("AGI-GO-DURABLE-EXECUTION-001.schema.json", true),
-        ("AGI-GO-RESOURCE-GOVERNANCE-001.schema.json", true),
-        ("AGI-GO-IDENTITY-LINEAGE-001.schema.json", false),
-        ("AGI-GO-CONTAINMENT-SIGNAL-001.schema.json", true),
-        ("AGI-GO-CHANGE-APPROVAL-001.schema.json", true),
-        ("AGI-GO-EVIDENCE-REPLAY-001.schema.json", true),
+    for filename in [
+        "AGI-GO-DURABLE-EXECUTION-001.schema.json",
+        "AGI-GO-RESOURCE-GOVERNANCE-001.schema.json",
+        "AGI-GO-IDENTITY-LINEAGE-001.schema.json",
+        "AGI-GO-CONTAINMENT-SIGNAL-001.schema.json",
+        "AGI-GO-CHANGE-APPROVAL-001.schema.json",
+        "AGI-GO-EVIDENCE-REPLAY-001.schema.json",
+        "AGI-GO-COGNITIVE-DELEGATION-001.schema.json",
+        "AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json",
     ] {
         let schema = schemas
             .get(filename)
@@ -1588,53 +1590,42 @@ fn validate_priority_schemas_metadata_parity(
             }
         }
 
-        match x_aos.get("modules") {
-            Some(_) => {
-                let modules = extract_string_array(schema, "/x-aos-contract/modules", filename)?;
-                if modules.is_empty() {
-                    return Err(format!(
-                        "{filename}: x-aos-contract.modules não pode ser vazio"
-                    ));
-                }
-                for mid in &modules {
-                    if !valid_modules.contains(mid.as_str()) {
-                        return Err(format!(
-                            "{filename}: módulo `{mid}` ausente na matriz adversarial canônica"
-                        ));
-                    }
-                }
-            }
-            None if require_modules_and_decisions => {
+        if x_aos.get("modules").is_none() {
+            return Err(format!(
+                "{filename}: x-aos-contract.modules obrigatório ausente"
+            ));
+        }
+        let modules = extract_string_array(schema, "/x-aos-contract/modules", filename)?;
+        if modules.is_empty() {
+            return Err(format!(
+                "{filename}: x-aos-contract.modules não pode ser vazio"
+            ));
+        }
+        for mid in &modules {
+            if !valid_modules.contains(mid.as_str()) {
                 return Err(format!(
-                    "{filename}: x-aos-contract.modules obrigatório ausente"
+                    "{filename}: módulo `{mid}` ausente na matriz adversarial canônica"
                 ));
             }
-            None => {}
         }
 
-        match x_aos.get("decisions") {
-            Some(_) => {
-                let decisions =
-                    extract_string_array(schema, "/x-aos-contract/decisions", filename)?;
-                if decisions.is_empty() {
-                    return Err(format!(
-                        "{filename}: x-aos-contract.decisions não pode ser vazio"
-                    ));
-                }
-                for did in &decisions {
-                    if !valid_decisions.contains(did.as_str()) {
-                        return Err(format!(
-                            "{filename}: decisão `{did}` ausente na matriz adversarial canônica"
-                        ));
-                    }
-                }
-            }
-            None if require_modules_and_decisions => {
+        if x_aos.get("decisions").is_none() {
+            return Err(format!(
+                "{filename}: x-aos-contract.decisions obrigatório ausente"
+            ));
+        }
+        let decisions = extract_string_array(schema, "/x-aos-contract/decisions", filename)?;
+        if decisions.is_empty() {
+            return Err(format!(
+                "{filename}: x-aos-contract.decisions não pode ser vazio"
+            ));
+        }
+        for did in &decisions {
+            if !valid_decisions.contains(did.as_str()) {
                 return Err(format!(
-                    "{filename}: x-aos-contract.decisions obrigatório ausente"
+                    "{filename}: decisão `{did}` ausente na matriz adversarial canônica"
                 ));
             }
-            None => {}
         }
     }
 
@@ -3964,6 +3955,18 @@ const AGI_GO_EXPECTED_AOS_IDS: &[(&str, &str)] = &[
         "AOS-INTENT-001",
         "https://arkhe.computer/schemas/aos/v1/AOS-INTENT-001.schema.json",
     ),
+    (
+        "AOS-MEM-001",
+        "https://arkhe.computer/schemas/aos/v1/AOS-MEM-001.schema.json",
+    ),
+    (
+        "AOS-PROVENANCE-001",
+        "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+    ),
+    (
+        "AOS-EGRESS-001",
+        "https://arkhe.computer/schemas/aos/v1/AOS-EGRESS-001.schema.json",
+    ),
 ];
 
 fn collect_arkhe_schema_uri_refs(node: &Value, path: &str, out: &mut Vec<(String, String)>) {
@@ -4053,7 +4056,7 @@ fn validate_agi_go_cross_contract_parity_and_id_resolution(
     matrix: &AgiGoAdversarialMatrix,
     root: &Path,
 ) -> Result<(), String> {
-    // 1. Verificar que os 6 contratos base AOS-* referenciados preservam seus $id canônicos.
+    // 1. Verificar que os 9 contratos base AOS-* referenciados preservam seus $id canônicos.
     for (contract_name, expected_id) in AGI_GO_EXPECTED_AOS_IDS {
         if !id_registry.contains_key(*expected_id) {
             return Err(format!(
@@ -4075,7 +4078,11 @@ fn validate_agi_go_cross_contract_parity_and_id_resolution(
         .iter()
         .filter(|c| c.kind == "AOS_CONSUMED" || c.status == "SPECIFIED")
     {
-        let full_path = root.join(&entry.schema_ref);
+        let (rel_path, fragment) = match entry.schema_ref.split_once('#') {
+            Some((path_part, frag)) => (path_part, Some(frag)),
+            None => (entry.schema_ref.as_str(), None),
+        };
+        let full_path = root.join(rel_path);
         if !full_path.is_file() {
             return Err(format!(
                 "schema_ref '{}' do contrato consumido '{}' não existe em disco",
@@ -4086,6 +4093,14 @@ fn validate_agi_go_cross_contract_parity_and_id_resolution(
             .map_err(|err| format!("falha ao ler {}: {err}", full_path.display()))?;
         let parsed: Value = serde_json::from_str(&raw)
             .map_err(|err| format!("JSON inválido em {}: {err}", full_path.display()))?;
+        if let Some(pointer) = fragment {
+            if parsed.pointer(pointer).is_none() {
+                return Err(format!(
+                    "fragmento '#{pointer}' em schema_ref '{}' do contrato '{}' não encontrado",
+                    entry.schema_ref, entry.id
+                ));
+            }
+        }
         let Some(actual_id) = parsed.get("$id").and_then(Value::as_str) else {
             return Err(format!(
                 "contrato consumido '{}' em '{}' não declara $id",
@@ -4111,7 +4126,7 @@ fn validate_agi_go_cross_contract_parity_and_id_resolution(
         );
     }
 
-    // 4. Validar cada um dos 5 schemas AGI-GO-*: Draft 2020-12, $id, resolução de URIs, paridade interna e travas epistêmicas.
+    // 4. Validar cada um dos 8 schemas AGI-GO-*: Draft 2020-12, $id, resolução de URIs, paridade interna e travas epistêmicas.
     for rel_path in AGI_GO_CONTRACT_SCHEMA_PATHS {
         let Some(schema) = agi_go_schemas.get(*rel_path) else {
             return Err(format!("schema AGI-GO obrigatório ausente: {rel_path}"));
@@ -4234,7 +4249,7 @@ fn validate_agi_go_cross_contract_parity_and_id_resolution(
             }
         }
 
-        // Paridade interna: todo const em properties.immutable_contract_refs deve estar em x-aos-contract.immutable_contract_refs.
+        // Paridade interna: todo const em properties.immutable_contract_refs ou $defs.ImmutableContractRefs deve estar em x-aos-contract.immutable_contract_refs.
         let x_refs: BTreeSet<&str> = x_aos
             .get("immutable_contract_refs")
             .and_then(Value::as_object)
@@ -4242,20 +4257,28 @@ fn validate_agi_go_cross_contract_parity_and_id_resolution(
             .values()
             .filter_map(Value::as_str)
             .collect();
-        if let Some(prop_refs) = schema
-            .pointer("/properties/immutable_contract_refs/properties")
-            .and_then(Value::as_object)
-        {
-            for (prop_key, prop_schema) in prop_refs {
-                let Some(const_uri) = prop_schema.get("const").and_then(Value::as_str) else {
-                    return Err(format!(
-                        "{rel_path}: properties.immutable_contract_refs.properties.{prop_key} deve declarar const"
-                    ));
-                };
-                if !x_refs.contains(const_uri) {
-                    return Err(format!(
-                        "{rel_path}: divergência interna de immutable_contract_refs — '{prop_key}' aponta para '{const_uri}', ausente em x-aos-contract.immutable_contract_refs"
-                    ));
+        for (pointer, label) in [
+            (
+                "/properties/immutable_contract_refs/properties",
+                "properties.immutable_contract_refs.properties",
+            ),
+            (
+                "/$defs/ImmutableContractRefs/properties",
+                "$defs.ImmutableContractRefs.properties",
+            ),
+        ] {
+            if let Some(prop_refs) = schema.pointer(pointer).and_then(Value::as_object) {
+                for (prop_key, prop_schema) in prop_refs {
+                    let Some(const_uri) = prop_schema.get("const").and_then(Value::as_str) else {
+                        return Err(format!(
+                            "{rel_path}: {label}.{prop_key} deve declarar const"
+                        ));
+                    };
+                    if !x_refs.contains(const_uri) {
+                        return Err(format!(
+                            "{rel_path}: divergência interna de immutable_contract_refs — '{prop_key}' ({label}) aponta para '{const_uri}', ausente em x-aos-contract.immutable_contract_refs"
+                        ));
+                    }
                 }
             }
         }
@@ -4549,7 +4572,8 @@ fn validate_agi_go_immutable_contract_refs(
     canonical_ids: &BTreeMap<String, String>,
 ) -> Result<(), String> {
     for (schema_file, schema) in schemas {
-        let mut checked_refs = 0usize;
+        let mut checked_meta_refs = 0usize;
+        let mut checked_payload_refs = 0usize;
 
         if let Some(meta_refs) = schema
             .pointer("/x-aos-contract/immutable_contract_refs")
@@ -4570,39 +4594,49 @@ fn validate_agi_go_immutable_contract_refs(
                         "{schema_file}: divergência de $id em x-aos-contract.immutable_contract_refs.{ref_key}: esperado '{expected_uri}', encontrado '{actual_uri}'"
                     ));
                 }
-                checked_refs += 1;
+                checked_meta_refs += 1;
             }
         }
 
-        if let Some(prop_refs) = schema
-            .pointer("/properties/immutable_contract_refs/properties")
-            .and_then(Value::as_object)
-        {
-            for (ref_key, prop_schema) in prop_refs {
-                let actual_uri = prop_schema
-                    .get("const")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| {
+        for (pointer, label) in [
+            (
+                "/properties/immutable_contract_refs/properties",
+                "properties.immutable_contract_refs",
+            ),
+            (
+                "/$defs/ImmutableContractRefs/properties",
+                "$defs.ImmutableContractRefs",
+            ),
+        ] {
+            if let Some(prop_refs) = schema.pointer(pointer).and_then(Value::as_object) {
+                for (ref_key, prop_schema) in prop_refs {
+                    let actual_uri = prop_schema
+                        .get("const")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| {
+                            format!(
+                                "{schema_file}: {label}.properties.{ref_key} deve declarar const string"
+                            )
+                        })?;
+                    let target_file = resolve_target_schema_filename(ref_key)?;
+                    let expected_uri = canonical_ids.get(target_file).ok_or_else(|| {
                         format!(
-                            "{schema_file}: properties.immutable_contract_refs.properties.{ref_key} deve declarar const string"
+                            "{schema_file}: arquivo referenciado '{target_file}' sem $id canônico"
                         )
                     })?;
-                let target_file = resolve_target_schema_filename(ref_key)?;
-                let expected_uri = canonical_ids.get(target_file).ok_or_else(|| {
-                    format!("{schema_file}: arquivo referenciado '{target_file}' sem $id canônico")
-                })?;
-                if actual_uri != expected_uri {
-                    return Err(format!(
-                        "{schema_file}: divergência de $id em properties.immutable_contract_refs.{ref_key}: esperado '{expected_uri}', encontrado '{actual_uri}'"
-                    ));
+                    if actual_uri != expected_uri {
+                        return Err(format!(
+                            "{schema_file}: divergência de $id em {label}.{ref_key}: esperado '{expected_uri}', encontrado '{actual_uri}'"
+                        ));
+                    }
+                    checked_payload_refs += 1;
                 }
-                checked_refs += 1;
             }
         }
 
-        if checked_refs == 0 {
+        if checked_meta_refs == 0 || checked_payload_refs == 0 {
             return Err(format!(
-                "{schema_file}: nenhuma referência encontrada em immutable_contract_refs"
+                "{schema_file}: referências imutáveis incompletas em immutable_contract_refs (meta={checked_meta_refs}, payload={checked_payload_refs})"
             ));
         }
     }
@@ -4898,6 +4932,81 @@ fn validate_agi_go_cross_contract_enum_parity(
         if !durable_set.contains(c) {
             return Err(format!(
                 "AGI-GO-EVIDENCE-REPLAY-001: enum divergente '{c}' fora do catálogo canônico de 18 contratos de AGI-GO-DURABLE-EXECUTION-001"
+            ));
+        }
+    }
+
+    for (schema_file, variant_defs) in [
+        (
+            "AGI-GO-COGNITIVE-DELEGATION-001.schema.json",
+            &[
+                "DelegationAttenuation",
+                "CognitiveIsolation",
+                "AbstentionCalibration",
+            ][..],
+        ),
+        (
+            "AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json",
+            &[
+                "ContextIsolation",
+                "MemoryProvenance",
+                "ToolMediation",
+                "EgressControl",
+            ][..],
+        ),
+    ] {
+        let consolidated = schemas
+            .get(schema_file)
+            .ok_or_else(|| format!("schema {schema_file} ausente"))?;
+        let meta_contracts = extract_string_array(
+            consolidated,
+            "/x-aos-contract/logical_contracts",
+            schema_file,
+        )?;
+        if meta_contracts.is_empty() {
+            return Err(format!(
+                "{schema_file}: x-aos-contract.logical_contracts não pode ser vazio"
+            ));
+        }
+        let mut meta_set: BTreeSet<&str> = BTreeSet::new();
+        for contract in &meta_contracts {
+            let c = contract.as_str();
+            if !durable_set.contains(c) {
+                return Err(format!(
+                    "{schema_file}: enum divergente '{c}' em x-aos-contract.logical_contracts fora do catálogo canônico de 18 contratos de AGI-GO-DURABLE-EXECUTION-001"
+                ));
+            }
+            if !meta_set.insert(c) {
+                return Err(format!(
+                    "{schema_file}: entrada duplicada '{c}' em x-aos-contract.logical_contracts"
+                ));
+            }
+        }
+
+        let mut defs_union: BTreeSet<String> = BTreeSet::new();
+        for variant in variant_defs {
+            let pointer = format!("/$defs/{variant}/properties/logical_contract/enum");
+            let variant_enum = extract_string_array(consolidated, &pointer, schema_file)?;
+            if variant_enum.is_empty() {
+                return Err(format!(
+                    "{schema_file}: $defs.{variant}.properties.logical_contract.enum não pode ser vazio"
+                ));
+            }
+            for contract in &variant_enum {
+                let c = contract.as_str();
+                if !durable_set.contains(c) {
+                    return Err(format!(
+                        "{schema_file}: enum divergente '{c}' em $defs.{variant}.properties.logical_contract.enum fora do catálogo canônico de 18 contratos de AGI-GO-DURABLE-EXECUTION-001"
+                    ));
+                }
+                defs_union.insert(contract.clone());
+            }
+        }
+
+        let expected_union: BTreeSet<String> = meta_contracts.iter().cloned().collect();
+        if defs_union != expected_union {
+            return Err(format!(
+                "{schema_file}: divergência entre x-aos-contract.logical_contracts ({expected_union:?}) e a união dos enums em $defs.*.properties.logical_contract ({defs_union:?})"
             ));
         }
     }
@@ -6372,4 +6481,657 @@ fn enforces_agi_go_memory_ucf_boundary_contract_schema() {
             "{name}: campo desconhecido deve ser rejeitado por additionalProperties: false"
         );
     }
+}
+
+const CANONICAL_AGI_GO_SCHEMA_VERSION: &str = "1.0.0-draft";
+
+fn parse_agi_go_baseline_section5_contract_statuses(
+    baseline_md: &str,
+) -> Result<BTreeMap<String, String>, String> {
+    let mut in_section5 = false;
+    let mut statuses = BTreeMap::new();
+
+    for raw_line in baseline_md.lines() {
+        let line = raw_line.trim();
+        if line.starts_with("## 5.") {
+            in_section5 = true;
+            continue;
+        }
+        if in_section5 && (line.starts_with("## ") || line == "---") {
+            break;
+        }
+        if !in_section5 || !line.starts_with('|') {
+            continue;
+        }
+        let cells: Vec<&str> = line.trim_matches('|').split('|').map(str::trim).collect();
+        if cells.len() != 7 {
+            continue;
+        }
+        if cells[0] == "#" || cells[0].chars().all(|c| c == '-' || c == ':') {
+            continue;
+        }
+        let contract_id = cells[1].trim_matches('`').trim();
+        let status = cells[6].trim_matches('`').trim();
+        if contract_id.is_empty() || status.is_empty() {
+            return Err(format!(
+                "Seção 5 de ARKHE-AGI-GO-V0.1-BASELINE.md possui linha malformada: '{line}'"
+            ));
+        }
+        if statuses
+            .insert(contract_id.to_string(), status.to_string())
+            .is_some()
+        {
+            return Err(format!(
+                "Seção 5 de ARKHE-AGI-GO-V0.1-BASELINE.md declara contrato duplicado '{contract_id}'"
+            ));
+        }
+    }
+
+    if statuses.len() != 18 {
+        return Err(format!(
+            "Seção 5 de ARKHE-AGI-GO-V0.1-BASELINE.md deve listar exatamente 18 contratos lógicos (encontrados {})",
+            statuses.len()
+        ));
+    }
+
+    Ok(statuses)
+}
+
+fn validate_agi_go_f0_baseline_matrix_schema_status_and_b05_parity(
+    baseline_md: &str,
+    matrix: &AgiGoAdversarialMatrix,
+    schemas_by_rel: &BTreeMap<String, Value>,
+) -> Result<(), String> {
+    let baseline_statuses = parse_agi_go_baseline_section5_contract_statuses(baseline_md)?;
+
+    if matrix.contract_schemas.len() != 18 {
+        return Err(format!(
+            "matriz adversarial deve declarar exatamente 18 contract_schemas (encontrados {})",
+            matrix.contract_schemas.len()
+        ));
+    }
+
+    // (a) Paridade tripla de status: matriz == Seção 5 do baseline == x-aos-contract.epistemic_status
+    for entry in &matrix.contract_schemas {
+        let Some(baseline_status) = baseline_statuses.get(&entry.id) else {
+            return Err(format!(
+                "contrato '{}' presente na matriz mas ausente na Seção 5 de ARKHE-AGI-GO-V0.1-BASELINE.md",
+                entry.id
+            ));
+        };
+        if baseline_status != &entry.status {
+            return Err(format!(
+                "divergência de status para '{}': matriz='{}' vs baseline Seção 5='{}'",
+                entry.id, entry.status, baseline_status
+            ));
+        }
+
+        match entry.kind.as_str() {
+            "AGI_GO_LOGICAL" => {
+                if entry.status != "SPECIFIED" {
+                    return Err(format!(
+                        "contrato próprio '{}' deve declarar status='SPECIFIED' em F0 (obtido '{}')",
+                        entry.id, entry.status
+                    ));
+                }
+                let rel_path = entry
+                    .schema_ref
+                    .split_once('#')
+                    .map_or(entry.schema_ref.as_str(), |(p, _)| p);
+                let Some(schema) = schemas_by_rel.get(rel_path) else {
+                    return Err(format!(
+                        "schema '{}' referenciado por '{}' não carregado entre os 8 schemas AGI-GO",
+                        rel_path, entry.id
+                    ));
+                };
+                let Some(schema_epistemic) = schema
+                    .pointer("/x-aos-contract/epistemic_status")
+                    .and_then(Value::as_str)
+                else {
+                    return Err(format!(
+                        "schema '{rel_path}' não declara x-aos-contract.epistemic_status"
+                    ));
+                };
+                if schema_epistemic != entry.status {
+                    return Err(format!(
+                        "divergência de epistemic_status para '{}': matriz='{}' vs schema '{rel_path}'='{}'",
+                        entry.id, entry.status, schema_epistemic
+                    ));
+                }
+            }
+            "AOS_CONSUMED" => {
+                if entry.status != "BASELINE_PRESERVED" {
+                    return Err(format!(
+                        "contrato consumido '{}' deve preservar status='BASELINE_PRESERVED' (obtido '{}')",
+                        entry.id, entry.status
+                    ));
+                }
+            }
+            other => {
+                return Err(format!(
+                    "kind desconhecido '{other}' em matrix.contract_schemas para '{}'",
+                    entry.id
+                ));
+            }
+        }
+    }
+
+    // (b) Uniformidade de x-aos-contract.version nos 8 schemas AGI-GO-*.schema.json
+    if schemas_by_rel.len() != AGI_GO_CONTRACT_SCHEMA_PATHS.len() {
+        return Err(format!(
+            "esperados exatamente {} schemas AGI-GO-*.schema.json, encontrados {}",
+            AGI_GO_CONTRACT_SCHEMA_PATHS.len(),
+            schemas_by_rel.len()
+        ));
+    }
+    let mut observed_versions = BTreeSet::new();
+    for rel_path in AGI_GO_CONTRACT_SCHEMA_PATHS {
+        let Some(schema) = schemas_by_rel.get(*rel_path) else {
+            return Err(format!("schema obrigatório ausente: '{rel_path}'"));
+        };
+        let Some(ver) = schema
+            .pointer("/x-aos-contract/version")
+            .and_then(Value::as_str)
+        else {
+            return Err(format!(
+                "schema '{rel_path}' não declara x-aos-contract.version"
+            ));
+        };
+        observed_versions.insert(ver.to_string());
+        if ver != CANONICAL_AGI_GO_SCHEMA_VERSION {
+            return Err(format!(
+                "divergência de x-aos-contract.version em '{rel_path}': esperado '{CANONICAL_AGI_GO_SCHEMA_VERSION}', obtido '{ver}'"
+            ));
+        }
+    }
+    if observed_versions.len() != 1 {
+        return Err(format!(
+            "x-aos-contract.version não uniforme nos 8 schemas AGI-GO: {:?}",
+            observed_versions
+        ));
+    }
+
+    // (c) Presença integral dos 8 schemas AGI-GO + matriz + 5 contratos AOS-* em AGI-GO-B05.required_artifacts
+    let Some(b05) = matrix.blockers.iter().find(|b| b.id == "AGI-GO-B05") else {
+        return Err("bloqueio obrigatório 'AGI-GO-B05' ausente na matriz adversarial".to_string());
+    };
+    if b05.status != "OPEN (BLOCKING)" {
+        return Err(format!(
+            "AGI-GO-B05 deve permanecer em status 'OPEN (BLOCKING)' em F0 (obtido '{}')",
+            b05.status
+        ));
+    }
+    let b05_artifacts: BTreeSet<&str> = b05.required_artifacts.iter().map(String::as_str).collect();
+    if !b05_artifacts.contains("docs/contracts/agi-go-adversarial-matrix-v0.1.json") {
+        return Err(
+            "AGI-GO-B05.required_artifacts deve incluir docs/contracts/agi-go-adversarial-matrix-v0.1.json"
+                .to_string(),
+        );
+    }
+    for rel_path in AGI_GO_CONTRACT_SCHEMA_PATHS {
+        if !b05_artifacts.contains(*rel_path) {
+            return Err(format!(
+                "AGI-GO-B05.required_artifacts ausente de schema AGI-GO obrigatório: '{rel_path}'"
+            ));
+        }
+    }
+    for aos_id in REQUIRED_CONSUMED_AOS_CONTRACTS {
+        let aos_rel = format!("docs/contracts/{aos_id}.schema.json");
+        if !b05_artifacts.contains(aos_rel.as_str()) {
+            return Err(format!(
+                "AGI-GO-B05.required_artifacts ausente de contrato AOS consumido obrigatório: '{aos_rel}'"
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+/// Guarda automatizado fail-closed de paridade F0 entre `ARKHE-AGI-GO-V0.1-BASELINE.md`
+/// (Seção 5), `agi-go-adversarial-matrix-v0.1.json` (`contract_schemas` e `AGI-GO-B05`)
+/// e os 8 schemas `AGI-GO-*.schema.json` (`epistemic_status` e `version`).
+#[test]
+fn agi_go_f0_baseline_matrix_schema_status_and_b05_artifacts_parity() {
+    let root = repo_root();
+    let baseline_md = fs::read_to_string(root.join("docs/ARKHE-AGI-GO-V0.1-BASELINE.md"))
+        .expect("leitura de docs/ARKHE-AGI-GO-V0.1-BASELINE.md");
+    let matrix_raw =
+        fs::read_to_string(root.join("docs/contracts/agi-go-adversarial-matrix-v0.1.json"))
+            .expect("leitura de docs/contracts/agi-go-adversarial-matrix-v0.1.json");
+    let matrix: AgiGoAdversarialMatrix =
+        serde_json::from_str(&matrix_raw).expect("parse da matriz adversarial AGI-GO");
+
+    let mut schemas_by_rel = BTreeMap::new();
+    for rel_path in AGI_GO_CONTRACT_SCHEMA_PATHS {
+        schemas_by_rel.insert((*rel_path).to_string(), load_contract_schema(rel_path));
+    }
+
+    validate_agi_go_f0_baseline_matrix_schema_status_and_b05_parity(
+        &baseline_md,
+        &matrix,
+        &schemas_by_rel,
+    )
+    .expect(
+        "paridade F0 entre baseline Seção 5, matriz adversarial, 8 schemas AGI-GO e AGI-GO-B05 deve passar",
+    );
+
+    // Negativo 1: drift de status na matriz (contrato 09..15 regredido para ARCHITECTURE_DRAFT)
+    let mut drifted_matrix = matrix.clone();
+    drifted_matrix
+        .contract_schemas
+        .iter_mut()
+        .find(|c| c.id == "AGI-GO-DELEGATION-ATTENUATION-001")
+        .expect("AGI-GO-DELEGATION-ATTENUATION-001 presente")
+        .status = "ARCHITECTURE_DRAFT".to_string();
+    let err_matrix = validate_agi_go_f0_baseline_matrix_schema_status_and_b05_parity(
+        &baseline_md,
+        &drifted_matrix,
+        &schemas_by_rel,
+    )
+    .expect_err("drift de status em matrix.contract_schemas deve falhar fechado");
+    assert!(err_matrix.contains("divergência de status"));
+
+    // Negativo 2: drift de status na tabela Seção 5 do baseline
+    let drifted_baseline = baseline_md.replacen(
+        "| `01` | `AGI-GO-IDENTITY-LINEAGE-001` | Próprio `AGI.go` | `P9`, `P8`, `P2` | `docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json` | Genealogia imutável de linhagem, ciclo de vida de 12 estados e governança de promoção de modelo | `SPECIFIED` |",
+        "| `01` | `AGI-GO-IDENTITY-LINEAGE-001` | Próprio `AGI.go` | `P9`, `P8`, `P2` | `docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json` | Genealogia imutável de linhagem, ciclo de vida de 12 estados e governança de promoção de modelo | `ARCHITECTURE_DRAFT` |",
+        1,
+    );
+    let err_baseline = validate_agi_go_f0_baseline_matrix_schema_status_and_b05_parity(
+        &drifted_baseline,
+        &matrix,
+        &schemas_by_rel,
+    )
+    .expect_err("drift de status na Seção 5 do baseline deve falhar fechado");
+    assert!(err_baseline.contains("divergência de status"));
+
+    // Negativo 3: drift de epistemic_status no schema consolidado
+    let mut drifted_epistemic = schemas_by_rel.clone();
+    drifted_epistemic
+        .get_mut("docs/contracts/AGI-GO-COGNITIVE-DELEGATION-001.schema.json")
+        .expect("schema COGNITIVE-DELEGATION presente")["x-aos-contract"]["epistemic_status"] =
+        json!("ARCHITECTURE_DRAFT");
+    let err_epistemic = validate_agi_go_f0_baseline_matrix_schema_status_and_b05_parity(
+        &baseline_md,
+        &matrix,
+        &drifted_epistemic,
+    )
+    .expect_err("drift de x-aos-contract.epistemic_status no schema deve falhar fechado");
+    assert!(err_epistemic.contains("divergência de epistemic_status"));
+
+    // Negativo 4: divergência de x-aos-contract.version em um dos 8 schemas
+    let mut drifted_version = schemas_by_rel.clone();
+    drifted_version
+        .get_mut("docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json")
+        .expect("schema IDENTITY-LINEAGE presente")["x-aos-contract"]["version"] =
+        json!("0.1.0-draft");
+    let err_version = validate_agi_go_f0_baseline_matrix_schema_status_and_b05_parity(
+        &baseline_md,
+        &matrix,
+        &drifted_version,
+    )
+    .expect_err("divergência de x-aos-contract.version deve falhar fechado");
+    assert!(err_version.contains("divergência de x-aos-contract.version"));
+
+    // Negativo 5: omissão de schema AGI-GO em AGI-GO-B05.required_artifacts
+    let mut missing_b05_artifact = matrix.clone();
+    missing_b05_artifact
+        .blockers
+        .iter_mut()
+        .find(|b| b.id == "AGI-GO-B05")
+        .expect("AGI-GO-B05 presente")
+        .required_artifacts
+        .retain(|a| a != "docs/contracts/AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json");
+    let err_b05 = validate_agi_go_f0_baseline_matrix_schema_status_and_b05_parity(
+        &baseline_md,
+        &missing_b05_artifact,
+        &schemas_by_rel,
+    )
+    .expect_err("ausência de schema AGI-GO em AGI-GO-B05.required_artifacts deve falhar fechado");
+    assert!(err_b05.contains("AGI-GO-B05.required_artifacts"));
+}
+
+#[test]
+fn agi_go_f0_consolidated_schemas_refs_and_enums_fail_closed() {
+    let root = repo_root();
+    let contracts_dir = root.join("docs/contracts");
+    let matrix_path = contracts_dir.join("agi-go-adversarial-matrix-v0.1.json");
+    let matrix_raw = fs::read_to_string(&matrix_path).unwrap_or_else(|err| {
+        panic!(
+            "falha ao ler matriz adversarial '{}': {err}",
+            matrix_path.display()
+        )
+    });
+    let matrix: AgiGoAdversarialMatrix = serde_json::from_str(&matrix_raw)
+        .unwrap_or_else(|err| panic!("matriz adversarial AGI-GO inválida: {err}"));
+    let schemas = load_all_agi_go_schemas(&contracts_dir)
+        .expect("deve carregar todos os 8 schemas docs/contracts/AGI-GO-*.schema.json");
+    assert_eq!(schemas.len(), 8);
+
+    let canonical_ids = load_contract_ids_by_filename(&contracts_dir)
+        .expect("deve carregar os $id canônicos de docs/contracts/");
+    let id_registry = load_docs_contracts_id_registry(&contracts_dir)
+        .expect("deve construir o registro local de $id em docs/contracts/");
+    let mut agi_go_schemas_by_rel: BTreeMap<String, Value> = BTreeMap::new();
+    for rel_path in AGI_GO_CONTRACT_SCHEMA_PATHS {
+        agi_go_schemas_by_rel.insert((*rel_path).to_string(), load_contract_schema(rel_path));
+    }
+
+    // 1. Positivo: cobertura completa dos 8 schemas e dos 9 contratos AOS-* esperados.
+    for required_aos in ["AOS-MEM-001", "AOS-PROVENANCE-001", "AOS-EGRESS-001"] {
+        assert!(
+            AGI_GO_EXPECTED_AOS_IDS
+                .iter()
+                .any(|(name, _)| *name == required_aos),
+            "AGI_GO_EXPECTED_AOS_IDS deve incluir o contrato adicional '{required_aos}'"
+        );
+    }
+    validate_priority_schemas_metadata_parity(&schemas, &matrix)
+        .expect("paridade de metadados dos 8 schemas AGI-GO deve passar");
+    validate_agi_go_immutable_contract_refs(&schemas, &canonical_ids)
+        .expect("referências imutáveis em todos os 8 schemas AGI-GO devem passar");
+    validate_agi_go_cross_contract_enum_parity(&matrix, &schemas, &contracts_dir)
+        .expect("paridade cruzada de enums dos 8 schemas AGI-GO deve passar");
+    validate_agi_go_cross_contract_parity_and_id_resolution(
+        &id_registry,
+        &agi_go_schemas_by_rel,
+        &matrix,
+        &root,
+    )
+    .expect("resolução de $id dos 9 contratos AOS-* e 8 schemas AGI-GO deve passar");
+
+    // 2. Negativo fail-closed: ausência de cada um dos 3 contratos AOS-* adicionais no registro de $id.
+    for (aos_name, aos_uri) in [
+        (
+            "AOS-MEM-001",
+            "https://arkhe.computer/schemas/aos/v1/AOS-MEM-001.schema.json",
+        ),
+        (
+            "AOS-PROVENANCE-001",
+            "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+        ),
+        (
+            "AOS-EGRESS-001",
+            "https://arkhe.computer/schemas/aos/v1/AOS-EGRESS-001.schema.json",
+        ),
+    ] {
+        let mut missing_aos_registry = id_registry.clone();
+        missing_aos_registry.remove(aos_uri);
+        let err = validate_agi_go_cross_contract_parity_and_id_resolution(
+            &missing_aos_registry,
+            &agi_go_schemas_by_rel,
+            &matrix,
+            &root,
+        )
+        .expect_err("ausência de contrato AOS-* adicional no registro local deve falhar fechado");
+        assert!(
+            err.contains(aos_name),
+            "erro deve mencionar '{aos_name}', obtido: {err}"
+        );
+    }
+
+    // 3. Negativo fail-closed: $id forjado ou drift interno em $defs.ImmutableContractRefs dos 2 schemas consolidados.
+    let mut forged_cognitive_defs = schemas.clone();
+    forged_cognitive_defs
+        .get_mut("AGI-GO-COGNITIVE-DELEGATION-001.schema.json")
+        .expect("schema consolidado cognitive-delegation presente")["$defs"]
+        ["ImmutableContractRefs"]["properties"]["AOS-AUTH-001"]["const"] =
+        json!("https://evil.example/schemas/AOS-AUTH-001.schema.json");
+    let err_forged_cog =
+        validate_agi_go_immutable_contract_refs(&forged_cognitive_defs, &canonical_ids).expect_err(
+            "$id forjado em $defs.ImmutableContractRefs de AGI-GO-COGNITIVE-DELEGATION-001 deve falhar fechado",
+        );
+    assert!(err_forged_cog.contains("$defs.ImmutableContractRefs"));
+    assert!(err_forged_cog.contains("divergência de $id"));
+
+    let mut forged_memory_defs = schemas.clone();
+    forged_memory_defs
+        .get_mut("AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json")
+        .expect("schema consolidado memory-ucf-boundary presente")["$defs"]
+        ["ImmutableContractRefs"]["properties"]["AOS-EGRESS-001"]["const"] =
+        json!("https://evil.example/schemas/AOS-EGRESS-001.schema.json");
+    let err_forged_mem =
+        validate_agi_go_immutable_contract_refs(&forged_memory_defs, &canonical_ids).expect_err(
+            "$id forjado em $defs.ImmutableContractRefs de AGI-GO-MEMORY-UCF-BOUNDARY-001 deve falhar fechado",
+        );
+    assert!(err_forged_mem.contains("divergência de $id"));
+
+    let mut drifted_defs_ref = agi_go_schemas_by_rel.clone();
+    drifted_defs_ref
+        .get_mut("docs/contracts/AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json")
+        .expect("schema memory-ucf-boundary presente")["$defs"]["ImmutableContractRefs"]
+        ["properties"]["AOS-EGRESS-001"]["const"] =
+        json!("https://arkhe.computer/schemas/aos/v1/AOS-RESOURCE-001.schema.json");
+    let err_defs_drift = validate_agi_go_cross_contract_parity_and_id_resolution(
+        &id_registry,
+        &drifted_defs_ref,
+        &matrix,
+        &root,
+    )
+    .expect_err("divergência interna em $defs/ImmutableContractRefs deve falhar fechado");
+    assert!(err_defs_drift.contains("divergência interna"));
+
+    // 4. Negativo fail-closed: divergência de logical_contract.enum nos $defs dos 2 schemas consolidados.
+    let mut divergent_cog_enum = schemas.clone();
+    divergent_cog_enum
+        .get_mut("AGI-GO-COGNITIVE-DELEGATION-001.schema.json")
+        .expect("schema consolidado cognitive-delegation presente")["$defs"]
+        ["DelegationAttenuation"]["properties"]["logical_contract"]["enum"]
+        .as_array_mut()
+        .expect("enum logical_contract")
+        .push(json!("UNDECLARED_COGNITIVE_CONTRACT"));
+    let err_cog_enum =
+        validate_agi_go_cross_contract_enum_parity(&matrix, &divergent_cog_enum, &contracts_dir)
+            .expect_err(
+                "enum divergente em $defs de AGI-GO-COGNITIVE-DELEGATION-001 deve falhar fechado",
+            );
+    assert!(err_cog_enum.contains("enum divergente"));
+
+    let mut forged_ucf_enum = schemas.clone();
+    forged_ucf_enum
+        .get_mut("AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json")
+        .expect("schema memory-ucf-boundary presente")["$defs"]["EgressControl"]["properties"]
+        ["logical_contract"]["enum"]
+        .as_array_mut()
+        .expect("array enum EgressControl.logical_contract")
+        .push(json!("UNDECLARED_EGRESS_CONTRACT"));
+    let err_ucf_enum =
+        validate_agi_go_cross_contract_enum_parity(&matrix, &forged_ucf_enum, &contracts_dir)
+            .expect_err("logical_contract forjado em EgressControl deve falhar fechado");
+    assert!(err_ucf_enum.contains("UNDECLARED_EGRESS_CONTRACT"));
+
+    let mut drifted_mem_meta = schemas.clone();
+    drifted_mem_meta
+        .get_mut("AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json")
+        .expect("schema consolidado memory-ucf-boundary presente")["x-aos-contract"]
+        ["logical_contracts"]
+        .as_array_mut()
+        .expect("array logical_contracts")
+        .pop();
+    let err_mem_meta =
+        validate_agi_go_cross_contract_enum_parity(&matrix, &drifted_mem_meta, &contracts_dir)
+            .expect_err(
+                "divergência entre x-aos-contract.logical_contracts e $defs em AGI-GO-MEMORY-UCF-BOUNDARY-001 deve falhar fechado",
+            );
+    assert!(err_mem_meta.contains("divergência"));
+
+    // 5. Negativo fail-closed: ausência de modules em AGI-GO-IDENTITY-LINEAGE-001 e nos 2 schemas consolidados, ou módulo inexistente.
+    for target_file in [
+        "AGI-GO-IDENTITY-LINEAGE-001.schema.json",
+        "AGI-GO-COGNITIVE-DELEGATION-001.schema.json",
+        "AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json",
+    ] {
+        let mut missing_modules = schemas.clone();
+        missing_modules
+            .get_mut(target_file)
+            .expect("schema AGI-GO presente")["x-aos-contract"]
+            .as_object_mut()
+            .expect("objeto x-aos-contract")
+            .remove("modules");
+        let err_missing_mod = validate_priority_schemas_metadata_parity(&missing_modules, &matrix)
+            .expect_err("omissão de x-aos-contract.modules deve falhar fechado");
+        assert!(err_missing_mod.contains("modules obrigatório ausente"));
+    }
+
+    let mut invalid_consolidated_mod = schemas.clone();
+    invalid_consolidated_mod
+        .get_mut("AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json")
+        .expect("schema memory-ucf-boundary presente")["x-aos-contract"]["modules"]
+        .as_array_mut()
+        .expect("array modules")
+        .push(json!("M99"));
+    let err_cons_mod =
+        validate_priority_schemas_metadata_parity(&invalid_consolidated_mod, &matrix)
+            .expect_err("módulo inexistente M99 em schema consolidado deve falhar fechado");
+    assert!(err_cons_mod.contains("M99"));
+}
+
+fn extract_workflow_job_block<'a>(workflow_yml: &'a str, job_id: &str) -> Result<&'a str, String> {
+    let header = format!("  {job_id}:");
+    let mut start_offset: Option<usize> = None;
+    let mut offset = 0usize;
+
+    for line in workflow_yml.split_inclusive('\n') {
+        let trimmed_end = line.trim_end_matches(['\r', '\n']);
+        if let Some(start) = start_offset {
+            let is_new_job = trimmed_end.starts_with("  ")
+                && !trimmed_end.starts_with("   ")
+                && !trimmed_end.trim_start().starts_with('#')
+                && trimmed_end.ends_with(':');
+            if is_new_job {
+                return Ok(&workflow_yml[start..offset]);
+            }
+        } else if trimmed_end == header {
+            start_offset = Some(offset);
+        }
+        offset += line.len();
+    }
+
+    match start_offset {
+        Some(start) => Ok(&workflow_yml[start..]),
+        None => Err(format!(
+            "FAIL_CLOSED: job obrigatório `{job_id}` ausente em .github/workflows/contracts-guard.yml"
+        )),
+    }
+}
+
+fn validate_agi_go_f0_closed_inventory_and_ci_wiring(
+    discovered_schema_paths: &BTreeSet<String>,
+    contracts_guard_yml: &str,
+) -> Result<(), String> {
+    let expected_paths: BTreeSet<String> = AGI_GO_CONTRACT_SCHEMA_PATHS
+        .iter()
+        .map(|p| (*p).to_string())
+        .collect();
+
+    if expected_paths.len() != 8 {
+        return Err(format!(
+            "FAIL_CLOSED: catálogo canônico AGI_GO_CONTRACT_SCHEMA_PATHS deve conter exatamente 8 schemas, encontrados {}",
+            expected_paths.len()
+        ));
+    }
+
+    if discovered_schema_paths != &expected_paths {
+        let missing: Vec<&String> = expected_paths.difference(discovered_schema_paths).collect();
+        let unexpected: Vec<&String> = discovered_schema_paths
+            .difference(&expected_paths)
+            .collect();
+        return Err(format!(
+            "FAIL_CLOSED: inventário fechado de docs/contracts/AGI-GO-*.schema.json divergente (ausentes={missing:?}, não_registrados={unexpected:?})"
+        ));
+    }
+
+    let job_block = extract_workflow_job_block(contracts_guard_yml, "agi-go-f0-guard")?;
+    for required_token in [
+        "toolchain: \"1.96.0\"",
+        "jsonschema==4.23.0",
+        "Draft202012Validator.check_schema",
+        "cargo test --locked -p arkhe-os-core --test agi_go_f0_contract_parity_test",
+    ] {
+        if !job_block.contains(required_token) {
+            return Err(format!(
+                "FAIL_CLOSED: job `agi-go-f0-guard` em .github/workflows/contracts-guard.yml não contém `{required_token}`"
+            ));
+        }
+    }
+
+    for rel_path in AGI_GO_CONTRACT_SCHEMA_PATHS {
+        if !job_block.contains(rel_path) {
+            return Err(format!(
+                "FAIL_CLOSED: job `agi-go-f0-guard` em .github/workflows/contracts-guard.yml não referencia o schema obrigatório `{rel_path}`"
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+#[test]
+fn agi_go_f0_closed_schema_inventory_and_contracts_guard_wired() {
+    let root = repo_root();
+    let contracts_dir = root.join("docs/contracts");
+    let schemas = load_all_agi_go_schemas(&contracts_dir)
+        .expect("leitura dos 8 schemas docs/contracts/AGI-GO-*.schema.json");
+    let discovered_paths: BTreeSet<String> = schemas
+        .keys()
+        .map(|name| format!("docs/contracts/{name}"))
+        .collect();
+
+    assert_eq!(
+        AGI_GO_CONTRACT_SCHEMA_PATHS.len(),
+        8,
+        "AGI_GO_CONTRACT_SCHEMA_PATHS deve listar exatamente os 8 schemas AGI-GO F0"
+    );
+    assert_eq!(
+        discovered_paths.len(),
+        8,
+        "docs/contracts/ deve conter exatamente 8 schemas AGI-GO-*.schema.json"
+    );
+
+    for (name, schema) in &schemas {
+        assert_eq!(
+            schema.get("$schema").and_then(Value::as_str),
+            Some("https://json-schema.org/draft/2020-12/schema"),
+            "docs/contracts/{name} deve declarar JSON Schema Draft 2020-12"
+        );
+    }
+
+    let workflow_rel = ".github/workflows/contracts-guard.yml";
+    let workflow_yml = fs::read_to_string(root.join(workflow_rel))
+        .unwrap_or_else(|e| panic!("workflow obrigatório '{workflow_rel}' ausente: {e}"));
+
+    validate_agi_go_f0_closed_inventory_and_ci_wiring(&discovered_paths, &workflow_yml).expect(
+        "inventário fechado dos 8 schemas AGI-GO F0 e fiação em contracts-guard.yml devem passar",
+    );
+
+    // Testes negativos fail-closed: remoção de schema, schema não registrado e desacoplamento do job CI.
+    let mut missing_one = discovered_paths.clone();
+    missing_one.remove("docs/contracts/AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json");
+    assert!(
+        validate_agi_go_f0_closed_inventory_and_ci_wiring(&missing_one, &workflow_yml).is_err(),
+        "remoção de um dos 8 schemas AGI-GO-*.schema.json deve falhar fechado"
+    );
+
+    let mut extra_one = discovered_paths.clone();
+    extra_one.insert("docs/contracts/AGI-GO-UNREGISTERED-999.schema.json".to_string());
+    assert!(
+        validate_agi_go_f0_closed_inventory_and_ci_wiring(&extra_one, &workflow_yml).is_err(),
+        "adição de schema AGI-GO-*.schema.json fora do inventário fechado deve falhar fechado"
+    );
+
+    let without_parity_cmd = workflow_yml.replace(
+        "cargo test --locked -p arkhe-os-core --test agi_go_f0_contract_parity_test",
+        "echo skipped",
+    );
+    assert!(
+        validate_agi_go_f0_closed_inventory_and_ci_wiring(&discovered_paths, &without_parity_cmd)
+            .is_err(),
+        "remoção de agi_go_f0_contract_parity_test do job agi-go-f0-guard deve falhar fechado"
+    );
+
+    let without_job = workflow_yml.replace("  agi-go-f0-guard:", "  removed-job:");
+    assert!(
+        validate_agi_go_f0_closed_inventory_and_ci_wiring(&discovered_paths, &without_job).is_err(),
+        "remoção do job dedicado agi-go-f0-guard em contracts-guard.yml deve falhar fechado"
+    );
 }

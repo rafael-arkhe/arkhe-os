@@ -1,0 +1,697 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/aos/v1/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json",
+  "title": "AOS-HOMOLOGATION-PACKAGE-v0.1 — Schema Fechado do Envelope HOMOLOGATION-REPORT (AOS-AC01..AC20, AOS-I01..I20, AOS-T01..T24, G0–G12)",
+  "description": "Especificação normativa fechada (JSON Schema Draft 2020-12, additionalProperties: false) que trava a interface do envelope HOMOLOGATION-REPORT do pacote AOS-HOMOLOGATION-PACKAGE sobre ARKHE-OS / LINUX-KERNEL-SUBSTRATE antes do documento narrativo. Impõe cobertura integral de G0–G12, AOS-AC01..AC20, AOS-I01..I20 e AOS-T01..T24, proibição de auto-atestação (K-T38/K-I12), disciplina epistêmica AOS-I20 e travas normativas explícitas HOMOLOGATION = NOT_ESTABLISHED, FREEZE_NOT_AUTHORIZED, IMPLEMENTATION = NOT_AUTHORIZED e PREF/PEI != prova criptográfica ou garantia formal de não-vazamento.",
+  "x-aos-contract": {
+    "contract_id": "AOS-HOMOLOGATION-PACKAGE-v0.1",
+    "package_id": "AOS-HOMOLOGATION-PACKAGE",
+    "envelope_kind": "HOMOLOGATION-REPORT",
+    "version": "0.1.0-draft",
+    "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+    "future_microkernel_research": "seL4 (AOS-MICROKERNEL, pesquisa futura fora do v0.1)",
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "implementation_status": "NOT_AUTHORIZED",
+    "tests_status": "NOT_RUN",
+    "homologation_status": "NOT_ESTABLISHED",
+    "independent_reproduction_status": "PENDING",
+    "freeze_status": "FREEZE_NOT_AUTHORIZED",
+    "homologation_epistemic_lock": "HOMOLOGATION = NOT_ESTABLISHED",
+    "pref_pei_epistemic_lock": "PREF/PEI != prova criptográfica ou garantia formal de não-vazamento",
+    "promotion_requirement": "Promoção para VERIFIED_IN_SCOPE ou FREEZE_AUTHORIZED proibida apenas por schema; exige conclusão integral dos Gates G0–G11, evidência verificável para AOS-AC01..AC20, AOS-I01..I20 e AOS-T01..T24, e reprodução independente no Gate G12 (AOS-I20).",
+    "gates": [
+      "G0",
+      "G1",
+      "G2",
+      "G3",
+      "G4",
+      "G5",
+      "G6",
+      "G7",
+      "G8",
+      "G9",
+      "G10",
+      "G11",
+      "G12"
+    ],
+    "acceptance_criteria": [
+      "AOS-AC01",
+      "AOS-AC02",
+      "AOS-AC03",
+      "AOS-AC04",
+      "AOS-AC05",
+      "AOS-AC06",
+      "AOS-AC07",
+      "AOS-AC08",
+      "AOS-AC09",
+      "AOS-AC10",
+      "AOS-AC11",
+      "AOS-AC12",
+      "AOS-AC13",
+      "AOS-AC14",
+      "AOS-AC15",
+      "AOS-AC16",
+      "AOS-AC17",
+      "AOS-AC18",
+      "AOS-AC19",
+      "AOS-AC20"
+    ],
+    "invariants": [
+      "AOS-I01",
+      "AOS-I02",
+      "AOS-I03",
+      "AOS-I04",
+      "AOS-I05",
+      "AOS-I06",
+      "AOS-I07",
+      "AOS-I08",
+      "AOS-I09",
+      "AOS-I10",
+      "AOS-I11",
+      "AOS-I12",
+      "AOS-I13",
+      "AOS-I14",
+      "AOS-I15",
+      "AOS-I16",
+      "AOS-I17",
+      "AOS-I18",
+      "AOS-I19",
+      "AOS-I20"
+    ],
+    "threats": [
+      "AOS-T01",
+      "AOS-T02",
+      "AOS-T03",
+      "AOS-T04",
+      "AOS-T05",
+      "AOS-T06",
+      "AOS-T07",
+      "AOS-T08",
+      "AOS-T09",
+      "AOS-T10",
+      "AOS-T11",
+      "AOS-T12",
+      "AOS-T13",
+      "AOS-T14",
+      "AOS-T15",
+      "AOS-T16",
+      "AOS-T17",
+      "AOS-T18",
+      "AOS-T19",
+      "AOS-T20",
+      "AOS-T21",
+      "AOS-T22",
+      "AOS-T23",
+      "AOS-T24"
+    ],
+    "subsystem_contracts": [
+      "AOS-HW-001",
+      "AOS-BOOT-001",
+      "AOS-PROC-001",
+      "AOS-MEM-001",
+      "AOS-IPC-001",
+      "AOS-DEV-001",
+      "AOS-FS-001",
+      "AOS-AUTH-001",
+      "AOS-EFFECT-001",
+      "AOS-RECOVERY-001",
+      "AOS-EVIDENCE-001"
+    ]
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "package_id",
+    "envelope_kind",
+    "substrate",
+    "report_id",
+    "target_release_version",
+    "evidence_package_ref",
+    "independent_reproduction",
+    "epistemic_boundaries",
+    "gate_assessments",
+    "acceptance_criteria_results",
+    "invariant_verifications",
+    "threat_mitigation_results",
+    "report_verdict",
+    "violation_codes",
+    "report_digest"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "aos.homologation.report.v0.1",
+      "description": "Versão fechada do envelope HOMOLOGATION-REPORT no pacote AOS-HOMOLOGATION-PACKAGE-v0.1."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "AOS-HOMOLOGATION-PACKAGE-v0.1",
+      "description": "Identificador normativo canônico do schema do pacote de homologação."
+    },
+    "package_id": {
+      "type": "string",
+      "const": "AOS-HOMOLOGATION-PACKAGE",
+      "description": "Pacote normativo de destino alinhado a AOS-EVIDENCE-001 (ATK-M11)."
+    },
+    "envelope_kind": {
+      "type": "string",
+      "const": "HOMOLOGATION-REPORT",
+      "description": "Tipo fechado do envelope de relatório de homologação referenciado por AOS-I20."
+    },
+    "substrate": {
+      "type": "string",
+      "const": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+      "description": "Substrato oficial obrigatório do perfil v0.1 (§2.4); seL4 permanece apenas como pesquisa futura (AOS-MICROKERNEL)."
+    },
+    "report_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Identificador único e auditável do relatório de homologação."
+    },
+    "target_release_version": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Versão alvo do baseline Arkhe-OS avaliada pelo relatório (ex.: 0.1.0-draft)."
+    },
+    "evidence_package_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Vínculo determinístico com o pacote exportado pelo Evidence Engine (ATK-M11 / AOS-EVIDENCE-001).",
+      "required": [
+        "source_contract_id",
+        "producer_module",
+        "bundle_format",
+        "signature_profile",
+        "wormgraph_mmr_root",
+        "evidence_bundle_digest"
+      ],
+      "properties": {
+        "source_contract_id": {
+          "type": "string",
+          "const": "AOS-EVIDENCE-001",
+          "description": "Contrato de origem obrigatório para a exportação de evidência verificável."
+        },
+        "producer_module": {
+          "type": "string",
+          "const": "ATK-M11",
+          "description": "Módulo canônico produtor da evidência (Evidence Engine — §10.2)."
+        },
+        "bundle_format": {
+          "type": "string",
+          "enum": [
+            "AOS-CBOR-C14N-1",
+            "AOS-JSON-C14N-1"
+          ],
+          "description": "Perfil de serialização determinística canônica do pacote de evidência."
+        },
+        "signature_profile": {
+          "type": "string",
+          "const": "COSE_Sign1_Ed25519_PURE",
+          "description": "Perfil criptográfico obrigatório em paridade com AOS-AUTH-001 e AOS-EVIDENCE-001."
+        },
+        "wormgraph_mmr_root": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Raiz Merkle Mountain Range (arkhe-os-wormgraph) que ancora os recibos do pacote."
+        },
+        "evidence_bundle_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Digest SHA-256 canônico do pacote de evidência referenciado."
+        }
+      }
+    },
+    "independent_reproduction": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Controles de separação executor/verificador e reprodução independente do Gate G12 (K-T38, K-I12).",
+      "required": [
+        "executor_identity",
+        "verifier_identity",
+        "self_attestation_allowed",
+        "independent_verifier_required",
+        "reproduction_status"
+      ],
+      "properties": {
+        "executor_identity": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identidade canônica do executor que produziu os artefatos avaliados."
+        },
+        "verifier_identity": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identidade canônica do auditor/verificador independente (deve diferir de executor_identity)."
+        },
+        "self_attestation_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante normativa (K-T38): auto-atestação é estritamente proibida."
+        },
+        "independent_verifier_required": {
+          "type": "boolean",
+          "const": true,
+          "description": "Invariante normativa (K-I12): verificação independente é sempre obrigatória para homologação."
+        },
+        "reproduction_status": {
+          "type": "string",
+          "enum": [
+            "PENDING",
+            "REJECTED_FAIL_CLOSED"
+          ],
+          "description": "Estado da reprodução independente no perfil v0.1-draft (PENDING até fechamento do Gate G12)."
+        }
+      }
+    },
+    "epistemic_boundaries": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Travas epistêmicas AOS-I20 do baseline v0.1-draft: HOMOLOGATION = NOT_ESTABLISHED, FREEZE_NOT_AUTHORIZED, IMPLEMENTATION = NOT_AUTHORIZED e PREF/PEI != prova criptográfica.",
+      "required": [
+        "declared_epistemic_status",
+        "implementation_status",
+        "tests_status",
+        "homologation_status",
+        "homologation_lock",
+        "freeze_status",
+        "pref_pei_is_cryptographic_proof",
+        "pref_pei_is_formal_non_leakage_guarantee",
+        "pref_pei_disclaimer"
+      ],
+      "properties": {
+        "declared_epistemic_status": {
+          "type": "string",
+          "const": "SPECIFIED_DRAFT",
+          "description": "Status epistêmico travado em SPECIFIED_DRAFT no schema v0.1-draft (AOS-I20)."
+        },
+        "implementation_status": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED",
+          "description": "Trava normativa: implementação dos contratos formais v0.1 permanece NOT_AUTHORIZED."
+        },
+        "tests_status": {
+          "type": "string",
+          "const": "NOT_RUN",
+          "description": "Trava normativa: suítes de homologação v0.1 permanecem NOT_RUN antes da execução controlada."
+        },
+        "homologation_status": {
+          "type": "string",
+          "const": "NOT_ESTABLISHED",
+          "description": "Trava normativa obrigatória: homologação permanece NOT_ESTABLISHED no perfil v0.1-draft."
+        },
+        "homologation_lock": {
+          "type": "string",
+          "const": "HOMOLOGATION = NOT_ESTABLISHED",
+          "description": "Cláusula literal obrigatória que trava o estado de homologação em NOT_ESTABLISHED."
+        },
+        "freeze_status": {
+          "type": "string",
+          "const": "FREEZE_NOT_AUTHORIZED",
+          "description": "Trava normativa (§15.4, AOS-I20): congelamento proibido antes da homologação integral."
+        },
+        "pref_pei_is_cryptographic_proof": {
+          "type": "boolean",
+          "const": false,
+          "description": "Trava obrigatória: PREF/PEI nunca constitui prova criptográfica."
+        },
+        "pref_pei_is_formal_non_leakage_guarantee": {
+          "type": "boolean",
+          "const": false,
+          "description": "Trava obrigatória: PREF/PEI nunca constitui garantia formal de não-vazamento."
+        },
+        "pref_pei_disclaimer": {
+          "type": "string",
+          "const": "PREF/PEI != prova criptográfica ou garantia formal de não-vazamento",
+          "description": "Cláusula normativa literal obrigatória em paridade com AOS-EVIDENCE-001."
+        }
+      }
+    },
+    "gate_assessments": {
+      "type": "array",
+      "minItems": 13,
+      "maxItems": 13,
+      "description": "Avaliação fechada dos 13 Gates de maturidade G0–G12 (§15.1).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "gate_id",
+          "status",
+          "evidence_digest"
+        ],
+        "properties": {
+          "gate_id": {
+            "type": "string",
+            "enum": [
+              "G0",
+              "G1",
+              "G2",
+              "G3",
+              "G4",
+              "G5",
+              "G6",
+              "G7",
+              "G8",
+              "G9",
+              "G10",
+              "G11",
+              "G12"
+            ],
+            "description": "Identificador canônico do Gate de maturidade."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SPECIFIED_DRAFT",
+              "NOT_STARTED",
+              "NOT_ESTABLISHED",
+              "PENDING",
+              "BLOCKED",
+              "FAILED"
+            ],
+            "description": "Estado auditável do Gate no perfil v0.1-draft (promoção para aprovado proibida neste schema)."
+          },
+          "evidence_digest": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              }
+            ],
+            "description": "Digest SHA-256 da evidência associada ao Gate (nulo enquanto não executado)."
+          }
+        }
+      }
+    },
+    "acceptance_criteria_results": {
+      "type": "array",
+      "minItems": 20,
+      "maxItems": 20,
+      "description": "Avaliação fechada dos 20 critérios de aceitação AOS-AC01..AOS-AC20.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "criterion_id",
+          "status",
+          "related_gates",
+          "evidence_digest"
+        ],
+        "properties": {
+          "criterion_id": {
+            "type": "string",
+            "enum": [
+              "AOS-AC01",
+              "AOS-AC02",
+              "AOS-AC03",
+              "AOS-AC04",
+              "AOS-AC05",
+              "AOS-AC06",
+              "AOS-AC07",
+              "AOS-AC08",
+              "AOS-AC09",
+              "AOS-AC10",
+              "AOS-AC11",
+              "AOS-AC12",
+              "AOS-AC13",
+              "AOS-AC14",
+              "AOS-AC15",
+              "AOS-AC16",
+              "AOS-AC17",
+              "AOS-AC18",
+              "AOS-AC19",
+              "AOS-AC20"
+            ],
+            "description": "Identificador canônico do critério de aceitação."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "NOT_RUN",
+              "NOT_ESTABLISHED",
+              "BLOCKED",
+              "FAILED"
+            ],
+            "description": "Estado auditável do critério de aceitação no perfil v0.1-draft."
+          },
+          "related_gates": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 13,
+            "items": {
+              "type": "string",
+              "enum": [
+                "G0",
+                "G1",
+                "G2",
+                "G3",
+                "G4",
+                "G5",
+                "G6",
+                "G7",
+                "G8",
+                "G9",
+                "G10",
+                "G11",
+                "G12"
+              ]
+            },
+            "description": "Gates G0–G12 vinculados ao critério de aceitação."
+          },
+          "evidence_digest": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              }
+            ],
+            "description": "Digest SHA-256 da evidência reproduzível do critério (nulo enquanto NOT_RUN)."
+          }
+        }
+      }
+    },
+    "invariant_verifications": {
+      "type": "array",
+      "minItems": 20,
+      "maxItems": 20,
+      "description": "Verificação fechada dos 20 invariantes normativos AOS-I01..AOS-I20.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "invariant_id",
+          "status",
+          "evidence_digest"
+        ],
+        "properties": {
+          "invariant_id": {
+            "type": "string",
+            "enum": [
+              "AOS-I01",
+              "AOS-I02",
+              "AOS-I03",
+              "AOS-I04",
+              "AOS-I05",
+              "AOS-I06",
+              "AOS-I07",
+              "AOS-I08",
+              "AOS-I09",
+              "AOS-I10",
+              "AOS-I11",
+              "AOS-I12",
+              "AOS-I13",
+              "AOS-I14",
+              "AOS-I15",
+              "AOS-I16",
+              "AOS-I17",
+              "AOS-I18",
+              "AOS-I19",
+              "AOS-I20"
+            ],
+            "description": "Identificador canônico do invariante normativo Arkhe-OS."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "SPECIFIED_DRAFT",
+              "NOT_RUN",
+              "NOT_ESTABLISHED",
+              "BLOCKED",
+              "VIOLATED"
+            ],
+            "description": "Estado auditável do invariante no perfil v0.1-draft."
+          },
+          "evidence_digest": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              }
+            ],
+            "description": "Digest SHA-256 da evidência associada ao invariante (nulo enquanto não verificado em execução)."
+          }
+        }
+      }
+    },
+    "threat_mitigation_results": {
+      "type": "array",
+      "minItems": 24,
+      "maxItems": 24,
+      "description": "Cobertura fechada das 24 ameaças normativas AOS-T01..AOS-T24.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "threat_id",
+          "status",
+          "evidence_digest"
+        ],
+        "properties": {
+          "threat_id": {
+            "type": "string",
+            "enum": [
+              "AOS-T01",
+              "AOS-T02",
+              "AOS-T03",
+              "AOS-T04",
+              "AOS-T05",
+              "AOS-T06",
+              "AOS-T07",
+              "AOS-T08",
+              "AOS-T09",
+              "AOS-T10",
+              "AOS-T11",
+              "AOS-T12",
+              "AOS-T13",
+              "AOS-T14",
+              "AOS-T15",
+              "AOS-T16",
+              "AOS-T17",
+              "AOS-T18",
+              "AOS-T19",
+              "AOS-T20",
+              "AOS-T21",
+              "AOS-T22",
+              "AOS-T23",
+              "AOS-T24"
+            ],
+            "description": "Identificador canônico da ameaça de sistema/contratos."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "NOT_RUN",
+              "NOT_ESTABLISHED",
+              "BLOCKED",
+              "EXPOSED"
+            ],
+            "description": "Estado auditável da mitigação da ameaça no perfil v0.1-draft."
+          },
+          "evidence_digest": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              }
+            ],
+            "description": "Digest SHA-256 da evidência de mitigação adversarial (nulo enquanto NOT_RUN)."
+          }
+        }
+      }
+    },
+    "report_verdict": {
+      "type": "string",
+      "enum": [
+        "NOT_ESTABLISHED",
+        "FAILED_CLOSED",
+        "INDETERMINATE"
+      ],
+      "description": "Veredito fechado do envelope HOMOLOGATION-REPORT no perfil v0.1-draft; promoção para VERIFIED_IN_SCOPE ou HOMOLOGATED é proibida."
+    },
+    "violation_codes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "SELF_ATTESTATION_DETECTED",
+          "PREF_PEI_OVERCLAIM_FORBIDDEN",
+          "FALSE_HOMOLOGATION_PROMOTION",
+          "FREEZE_WITHOUT_HOMOLOGATION",
+          "INCOMPLETE_GATE_COVERAGE",
+          "INCOMPLETE_AC_COVERAGE",
+          "INCOMPLETE_INVARIANT_COVERAGE",
+          "INCOMPLETE_THREAT_COVERAGE",
+          "EVIDENCE_DIGEST_MISMATCH",
+          "UNKNOWN_FIELD_REJECTED"
+        ]
+      },
+      "description": "Códigos explícitos de violação; obrigatório e não vazio quando report_verdict é FAILED_CLOSED ou INDETERMINATE (AOS-I18)."
+    },
+    "report_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "Digest SHA-256 canônico do envelope HOMOLOGATION-REPORT (AOS-I17)."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "report_verdict": {
+            "const": "NOT_ESTABLISHED"
+          }
+        },
+        "required": [
+          "report_verdict"
+        ]
+      },
+      "then": {
+        "properties": {
+          "violation_codes": {
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "report_verdict": {
+            "enum": [
+              "FAILED_CLOSED",
+              "INDETERMINATE"
+            ]
+          }
+        },
+        "required": [
+          "report_verdict"
+        ]
+      },
+      "then": {
+        "properties": {
+          "violation_codes": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ]
+}

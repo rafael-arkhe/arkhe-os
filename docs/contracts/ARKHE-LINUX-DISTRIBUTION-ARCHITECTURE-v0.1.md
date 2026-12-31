@@ -324,7 +324,7 @@ A auditoria baseline registrada em `rafael-arkhe/arkhe-os@be35fb4` (e refletida 
 
 ---
 
-## 12. Índice Normativo dos Contratos Filhos (`ARKHE-LINUX` — Boot, 5 DNS, Governança/MAC e Empacotamento)
+## 12. Índice Normativo dos Contratos Filhos (`ARKHE-LINUX` — Boot + RIM, 5 DNS, Governança/MAC e Empacotamento)
 
 Este documento atua como especificação-raiz da distribuição `ARKHE-LINUX` na Fase `F0`, subordinando e indexando os contratos filhos normativos abaixo (todos preservando `IMPLEMENTATION=NOT_AUTHORIZED` e `FREEZE=NOT_AUTHORIZED` até fechamento dos respectivos bloqueios):
 
@@ -349,3 +349,40 @@ Este documento atua como especificação-raiz da distribuição `ARKHE-LINUX` na
 | `ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1` | `docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md` | Manifesto de Integridade de Referência (RIM) para cadeia UKI, replay `Event Log` TPM 2.0 `SHA-256` e verificação de `Quote` (`nonce` + `AK`). | `SPECIFIED_DRAFT`, `TPM_PROFILE=NOT_FROZEN`, `IMPLEMENTATION=NOT_AUTHORIZED`, `FREEZE=NOT_AUTHORIZED` |
 | `ARKHE-LINUX-BOOT-RIM-v0.1.schema.json` | `docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json` | JSON Schema Draft 2020-12 fechado (`additionalProperties: false`) do Boot RIM e dos 19 campos de evidência (`SHA-256`, 5 chaves, 9 estados). | `SPECIFIED_DRAFT`, `TPM_PROFILE=NOT_FROZEN`, `IMPLEMENTATION=NOT_AUTHORIZED`, `FREEZE=NOT_AUTHORIZED` |
 | `ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1` | `docs/contracts/ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md` | Perfil normativo candidato TCG PC Client `SHA-256` para `x86_64` (`PCR 0..7`, `PCR 11`, `PCR 14`, localidades `0x00^32`, proibição de `SHA-1` e critérios de congelamento). | `PCR_PROFILE=SPECIFIED_DRAFT`, `TPM_PROFILE=NOT_FROZEN`, `ATTESTATION=NOT_IMPLEMENTED`, `IMPLEMENTATION=NOT_AUTHORIZED`, `FREEZE=NOT_AUTHORIZED` |
+
+---
+
+## 13. Crosswalk de Planos e Invariantes F0
+
+Para eliminar ambiguidade interpretativa entre a taxonomia canônica unificada da distribuição (`P1–P10` e conjunto fechado `AL-I01..AL-I12`) e as convenções específicas dos contratos filhos indexados na Seção 12 (preservando integralmente `IMPLEMENTATION=NOT_AUTHORIZED`, `FREEZE=NOT_AUTHORIZED` e o status somente leitura dos contratos derivados), as tabelas abaixo estabelecem o *crosswalk* normativo F0, espelhado em `docs/contracts/arkhe-linux-baseline-status-v0.1.json` (`f0_taxonomy_crosswalk`).
+
+### 13.1 Crosswalk de Planos (`P7`, `P8`, `P9`)
+
+<!-- BEGIN: AL-PLANE-CROSSWALK -->
+| Plano Raiz (Canônico) | Nome na Arquitetura Raiz | `ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md` | `arkhe-linux-governance-mac-bridge-v0.1.json` | `ARKHE-LINUX-GOVERNANCE-AND-MAC-POLICY-CONTRACT-v0.1.md` | Regra Normativa de Equivalência |
+| --- | --- | --- | --- | --- | --- |
+| `P7` | `P7 Arkhe Governance Layer` | Evidência de boot vinculada a `AOS-BOOT-001`, `AOS-HW-001` e `P6`/`P7`. | `P7_ARKHE_TRUST_LAYER` (agrega governança/confiança: `Arkhe Identity`, `Arkhe Authority`, `Arkhe ActionGate`, `Arkhe Effect Ledger`, `Arkhe Containment`, `Arkhe Recovery Manager` e `Arkhe Evidence`, abrangendo `P4`, `P5`, `P6` e `P7` da raiz). | `P7` interno = *Plano de Memória e Contexto* (`M19–M21`, domínio `arkhe_p7_memory_ctx_t`, fronteira cognitiva subordinada a `P7`/`P8` na raiz). | Na leitura entre contratos F0, `P7_ARKHE_TRUST_LAYER` no bridge mapeia para `P7 Arkhe Governance Layer` (com vínculos em `P4–P6`); `P7` (`M19–M21`) no contrato MAC designa o domínio interno de memória/contexto, sempre subordinado a `P7 Arkhe Governance Layer`. |
+| `P8` | `P8 AGI.go e sociedade de agentes` | `P8 AGI.go` designa o runtime cognitivo opcional `AGI.go Runtime` (`ARKHE-RECOVERY` permanece independente de `P8 AGI.go`). | `P8_AGI_GO_RUNTIME` / `P8 AGI.go` (`AL-SUB-10`) designa o runtime cognitivo opcional `AGI.go Runtime`, estritamente subordinado a `P7_ARKHE_TRUST_LAYER`. | `P8` interno = *Plano de Ferramentas e Conectividade* (`M22–M24`, domínios `arkhe_p8_tool_exec_t` e `arkhe_p8_egress_proxy_t`, subordinado a `P7`/`P4` na raiz). | Toda ocorrência de `P8 AGI.go` ou `P8_AGI_GO_RUNTIME` nos contratos filhos de Boot e Bridge está alinhada 1-para-1 com **`P8`** (`P8 AGI.go e sociedade de agentes`); no contrato MAC, `P8` (`M22–M24`) designa a fronteira de ferramentas e egresso mediada por `P7`/`P4`. |
+| `P9` | `P9 Aplicações e workloads` | Sem renumeração; workloads de usuário permanecem isolados da cadeia de boot (`P1`/`P2`). | Workloads e aplicações permanecem fora da fronteira de autoridade `P7_ARKHE_TRUST_LAYER`. | `P9` interno = *Contenção* (`arkhe_quarantine_t` / `ARKHE-MOD-07`), que na arquitetura raiz integra `Arkhe Containment` (`P4` e `P3`). | `P9` na arquitetura raiz designa `P9 Aplicações e workloads`; referências a `P9` como domínio de quarentena (`arkhe_quarantine_t`) no contrato MAC mapeiam para `Arkhe Containment` (`P4`/`P3`) na raiz. |
+<!-- END: AL-PLANE-CROSSWALK -->
+
+### 13.2 Crosswalk de Invariantes (`AL-I01..AL-I12` + Locais de Empacotamento `AL-PKG-I01`, `AL-PKG-I02`)
+
+<!-- BEGIN: AL-INVARIANT-CROSSWALK -->
+| ID | Título na Arquitetura Raiz | Vínculo nos Contratos Filhos F0 | Equivalente Canônico na Arquitetura Raiz | Status de Reconciliação |
+| --- | --- | --- | --- | --- |
+| `AL-I01` | Cadeia de boot verificada e fail-closed | `ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md` (§6.3): *Cadeia de boot verificada e fail-closed*. | `AL-I01` | `UNIFIED_ALIGNED` |
+| `AL-I02` | Separação estrita entre identidade e autoridade | `arkhe-linux-governance-mac-bridge-v0.1.json`: *Separação estrita entre identidade e autoridade*. | `AL-I02` | `UNIFIED_ALIGNED` |
+| `AL-I03` | Proibição de auto-concessão de autoridade por P8 AGI.go | `arkhe-linux-governance-mac-bridge-v0.1.json`: *Proibição de auto-concessão de autoridade por P8 AGI.go*. | `AL-I03` | `UNIFIED_ALIGNED` |
+| `AL-I04` | Caminho obrigatório de efeito protegido | `arkhe-linux-governance-mac-bridge-v0.1.json`: *Caminho obrigatório de efeito protegido*. | `AL-I04` | `UNIFIED_ALIGNED` |
+| `AL-I05` | Vereditos fail-closed alinhados a AOS-AUTH-001 | `arkhe-linux-governance-mac-bridge-v0.1.json`: *Vereditos fail-closed alinhados a AOS-AUTH-001*. | `AL-I05` | `UNIFIED_ALIGNED` |
+| `AL-I06` | Revogação efetiva por revocation_epoch | `arkhe-linux-governance-mac-bridge-v0.1.json`: *Revogação efetiva por revocation_epoch*. | `AL-I06` | `UNIFIED_ALIGNED` |
+| `AL-I07` | Política MAC única SELinux enforcing e contenção de workloads | `arkhe-linux-governance-mac-bridge-v0.1.json`: *Política MAC única SELinux enforcing e contenção de workloads*. | `AL-I07` | `UNIFIED_ALIGNED` |
+| `AL-I08` | Empacotamento .deb autenticado e integridade de repositório | `ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md`: *Pacotes `.deb` (`APT/DPKG`) de repositório autenticado `packages.arkhe.computer`*. | `AL-I08` | `UNIFIED_ALIGNED` |
+| `AL-I09` | SBOM obrigatório, proveniência assinada e build reproduzível bit-a-bit | `ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md`: *SBOM (`SPDX`/`CycloneDX`), proveniência assinada e build reproduzível bit-a-bit*. | `AL-I09` | `UNIFIED_ALIGNED` |
+| `AL-I10` | Recuperação independente de P8 AGI.go | `ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md` (§6.3): *Recuperação independente de `P8 AGI.go`*. | `AL-I10` | `UNIFIED_ALIGNED` |
+| `AL-I11` | Evidência verificável independente e recuperação fail-closed | `arkhe-linux-governance-mac-bridge-v0.1.json`: *Evidência verificável independente e recuperação fail-closed*. | `AL-I11` | `UNIFIED_ALIGNED` |
+| `AL-I12` | Anti-rollback monotônico, governança de chaves e travas fail-closed | `ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md` (§6.3): *Anti-rollback monotônico e governança de chaves*; `ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md`: *Atualizações autenticadas e bloqueio de downgrade/replay/freeze*. | `AL-I12` | `UNIFIED_ALIGNED` |
+| `AL-PKG-I01` | *Invariante local de empacotamento (conjunto raiz `AL-I01..AL-I12` fechado)* | `ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md` (`Bloqueio #9`): *Fronteiras disjuntas das 5 variantes e independência estrita da baseline WSL `Ubuntu 24.04.5 LTS` (`NXocXGO8Ww4`)*. | `AL-I08`, `AL-I09`, `AL-I10` | `LOCAL_PACKAGING_MAPPED` |
+| `AL-PKG-I02` | *Invariante local de empacotamento (conjunto raiz `AL-I01..AL-I12` fechado)* | `ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md` (`Bloqueio #10`): *Homologação independente e travas de não-autorização antes de liberar variante, repositório ou pipeline*. | `AL-I08`, `AL-I09`, `AL-I10`, `AL-I12` | `LOCAL_PACKAGING_MAPPED` |
+<!-- END: AL-INVARIANT-CROSSWALK -->

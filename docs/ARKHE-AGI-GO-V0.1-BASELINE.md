@@ -120,7 +120,7 @@ Todos os 30 módulos encontram-se em estado `NOT_AUTHORIZED` / `NOT_STARTED` dur
 
 ## 5. Catálogo dos 18 Contratos Lógicos
 
-Os 18 contratos lógicos compõem a superfície normativa do `AGI.go`, reutilizando por referência imutável os contratos canônicos do `Arkhe-OS` e especificando os contratos próprios do runtime `AGI.go`. Os 3 contratos prioritários (`01`, `02`, `03`) já possuem schemas JSON Draft 2020-12 publicados em `docs/contracts/` (com `AGI-GO-B01..B18` preservados em `OPEN (BLOCKING)` até validação completa):
+Os 18 contratos lógicos compõem a superfície normativa do `AGI.go`, reutilizando por referência imutável os contratos canônicos do `Arkhe-OS` e especificando os contratos próprios do runtime `AGI.go`. Os 3 contratos prioritários (`01`, `02`, `03`) e os 3 contratos de governança/evidência `P2/P1` (`16`, `17`, `18`) já possuem schemas JSON Draft 2020-12 individuais publicados em `docs/contracts/` (com `AGI-GO-B01..B18` preservados em `OPEN (BLOCKING)` até validação completa):
 
 | # | Contrato Lógico | Origem / Relação | Planos | Schema / Referência | Responsabilidade Principal | Estado `F0` |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -139,9 +139,9 @@ Os 18 contratos lógicos compõem a superfície normativa do `AGI.go`, reutiliza
 | `13` | `AGI-GO-MEMORY-PROVENANCE-001` | Próprio `AGI.go` | `P7`, `P1` | `docs/contracts/AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json#/$defs/MemoryProvenance` | Proveniência, nível de confiança e proibição de elevação de dados externos a instruções | `ARCHITECTURE_DRAFT` |
 | `14` | `AGI-GO-TOOL-MEDIATION-001` | Próprio `AGI.go` | `P5`, `P2` | `docs/contracts/AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json#/$defs/ToolMediation` | Validação de argumentos canônicos e despacho exclusivo via fronteira `UCF` autorizada | `ARCHITECTURE_DRAFT` |
 | `15` | `AGI-GO-EGRESS-CONTROL-001` | Próprio `AGI.go` | `P5`, `P2` | `docs/contracts/AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json#/$defs/EgressControl` | Política *default-deny* para egresso de rede, DNS e endpoints externos | `ARCHITECTURE_DRAFT` |
-| `16` | `AGI-GO-CONTAINMENT-SIGNAL-001` | Próprio `AGI.go` | `P2`, `P4` | `docs/contracts/AGI-GO-GOVERNANCE-EVIDENCE-001.schema.json#/$defs/ContainmentSignal` | Sinalização fora de banda de pausa, quarentena, revogação e encerramento determinístico | `SPECIFIED` |
-| `17` | `AGI-GO-CHANGE-APPROVAL-001` | Próprio `AGI.go` | `P8`, `P2` | `docs/contracts/AGI-GO-GOVERNANCE-EVIDENCE-001.schema.json#/$defs/GovernedModelChange` | Portão de modificação crítica governada exigindo digest imutável e aprovação externa auditável | `SPECIFIED` |
-| `18` | `AGI-GO-EVIDENCE-REPLAY-001` | Próprio `AGI.go` | `P1` | `docs/contracts/AGI-GO-GOVERNANCE-EVIDENCE-001.schema.json#/$defs/EvidenceAndReproductionPackage` | Exportação de recibos, traços de replay determinístico e manifesto de evidência epistêmica | `SPECIFIED` |
+| `16` | `AGI-GO-CONTAINMENT-SIGNAL-001` | Próprio `AGI.go` | `P2`, `P4` | `docs/contracts/AGI-GO-CONTAINMENT-SIGNAL-001.schema.json` | Sinalização fora de banda de pausa, quarentena, revogação e encerramento determinístico | `SPECIFIED` |
+| `17` | `AGI-GO-CHANGE-APPROVAL-001` | Próprio `AGI.go` | `P8`, `P2` | `docs/contracts/AGI-GO-CHANGE-APPROVAL-001.schema.json` | Portão de modificação crítica governada exigindo digest imutável e aprovação externa auditável | `SPECIFIED` |
+| `18` | `AGI-GO-EVIDENCE-REPLAY-001` | Próprio `AGI.go` | `P1` | `docs/contracts/AGI-GO-EVIDENCE-REPLAY-001.schema.json` | Exportação de recibos, traços de replay determinístico e manifesto de evidência epistêmica | `SPECIFIED` |
 
 ---
 
@@ -224,7 +224,7 @@ Os 18 contratos lógicos compõem a superfície normativa do `AGI.go`, reutiliza
 
 ## 10. Catálogo dos 18 Bloqueios de Avanço (`AGI-GO-B01..B18`)
 
-Todos os 18 bloqueios permanecem em estado **`OPEN (BLOCKING)`** na Fase `F0`:
+Todos os 18 bloqueios permanecem em estado **`OPEN (BLOCKING)`** na Fase `F0`. Todos os metadados estruturais de gate (`phase_gate` `F0` vs `F2+`, `required_verification_command`, `closure_criteria`, `closure_predicate` e `promotion_policy`) são consolidados em fonte única (SSOT) em `docs/contracts/agi-go-adversarial-matrix-v0.1.json` (sem manifesto paralelo):
 
 | ID | Bloqueio | Fase Alvo | Estado Atual |
 | --- | --- | --- | --- |

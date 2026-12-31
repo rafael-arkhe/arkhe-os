@@ -127,7 +127,11 @@ ALLOWED_EVIDENCE_STATUSES: tuple[str, ...] = (
     "NOT_APPLICABLE",
 )
 FORBIDDEN_AUTOMATIC_STATES: tuple[str, ...] = ("SAFE", "CLINICALLY_VALID")
+V3_ALLOWED_DOMAINS: frozenset[str] = frozenset({"DB", "DIGITAL_BIOMARKERS"})
 FORBIDDEN_NON_DB_V3_TOKENS: frozenset[str] = frozenset({"V3", "V3+", "DiMe_V3", "DiMe_V3_PLUS"})
+FORBIDDEN_NON_DB_V3_TOKENS_UPPER: frozenset[str] = frozenset(
+    token.upper() for token in FORBIDDEN_NON_DB_V3_TOKENS
+)
 BASE_DNP_CODES: tuple[str, ...] = tuple(f"DNP-{i:02d}" for i in range(1, 13))
 DOMAIN_DNP_CODES: dict[str, tuple[str, ...]] = {
     "DRUG_DISCOVERY": ("DNP-DD-01", "DNP-DD-02"),
@@ -647,6 +651,36 @@ def _validate_rfc3339_utc(value: Any, label: str) -> None:
         raise BiomedicalContractGuardError(f"{label} inválido: {value!r}") from exc
 
 
+def _is_forbidden_v3_token(value: Any) -> bool:
+    """Retorna True se o valor representar V3, V3+, DiMe_V3 ou DiMe_V3_PLUS (case-insensitive)."""
+    if not isinstance(value, str):
+        return False
+    normalized = value.strip()
+    return normalized.upper() in FORBIDDEN_NON_DB_V3_TOKENS_UPPER or "dime_v3" in normalized.lower()
+
+
+def _has_v3_outside_digital_biomarkers(payload: Any) -> bool:
+    """Retorna True se o payload aplicar V3/V3+/DiMe_V3 fora de DIGITAL_BIOMARKERS (DB)."""
+    if not isinstance(payload, dict):
+        return False
+    if payload.get("domain") in V3_ALLOWED_DOMAINS:
+        return False
+    if _is_forbidden_v3_token(payload.get("validation_stage")):
+        return True
+    completed = payload.get("completed_validation_stages")
+    if isinstance(completed, list) and any(_is_forbidden_v3_token(item) for item in completed):
+        return True
+    vp = payload.get("validation_profile")
+    if isinstance(vp, dict):
+        if _is_forbidden_v3_token(vp.get("primary_framework")):
+            return True
+        secondary = vp.get("secondary_frameworks", [])
+        if isinstance(secondary, list) and any(_is_forbidden_v3_token(fw) for fw in secondary):
+            return True
+    serialized = json.dumps(payload, ensure_ascii=False).lower()
+    return "dime_v3" in serialized
+
+
 def _check_fixture_v3_scope(fixture: dict[str, Any]) -> None:
     """Falha fechado se qualquer fixture CT-* ou DD-* declarar V3, V3+, DiMe_V3 ou DiMe_V3_PLUS."""
     fid = fixture.get("fixture_id", "")
@@ -663,24 +697,29 @@ def _check_fixture_v3_scope(fixture: dict[str, Any]) -> None:
     if not is_ct_or_dd:
         return
 
-    if payload.get("validation_stage") in FORBIDDEN_NON_DB_V3_TOKENS:
+    if _is_forbidden_v3_token(payload.get("validation_stage")):
         raise BiomedicalContractGuardError(
             f"violação V3_SCOPE em {fid}: validation_stage={payload.get('validation_stage')!r} proibido em CT/DD"
         )
     vp = payload.get("validation_profile")
     if isinstance(vp, dict):
         primary_fw = vp.get("primary_framework")
-        if primary_fw in FORBIDDEN_NON_DB_V3_TOKENS:
+        if _is_forbidden_v3_token(primary_fw):
             raise BiomedicalContractGuardError(
                 f"violação V3_SCOPE em {fid}: primary_framework={primary_fw!r} proibido em CT/DD"
             )
         secondary = vp.get("secondary_frameworks", [])
         if isinstance(secondary, list):
             for fw in secondary:
-                if fw in FORBIDDEN_NON_DB_V3_TOKENS:
+                if _is_forbidden_v3_token(fw):
                     raise BiomedicalContractGuardError(
                         f"violação V3_SCOPE em {fid}: secondary_framework={fw!r} proibido em CT/DD"
                     )
+    if _has_v3_outside_digital_biomarkers(payload):
+        raise BiomedicalContractGuardError(
+            f"violação V3_SCOPE em {fid}: V3/DiMe_V3 é proibido fora de DIGITAL_BIOMARKERS "
+            f"(domínio={payload_domain!r})"
+        )
 
 
 def evaluate_cou_fixture_s1_s2(
@@ -714,11 +753,10 @@ def evaluate_cou_fixture_s1_s2(
     ):
         return ("REJECT", "ERR_BIO_FORBIDDEN_AUTOMATIC_CLINICAL_STATE", s1_errors)
 
-    # S2.2 — Restrição estrita de V3/V3+ exclusivamente a DIGITAL_BIOMARKERS
+    # S2.2 — Restrição estrita de V3/V3+/DiMe_V3 exclusivamente a DIGITAL_BIOMARKERS
     domain = payload.get("domain")
     vp = payload.get("validation_profile", {})
-    primary_fw = vp.get("primary_framework") if isinstance(vp, dict) else None
-    if primary_fw in FORBIDDEN_NON_DB_V3_TOKENS and domain != "DIGITAL_BIOMARKERS":
+    if _has_v3_outside_digital_biomarkers(payload):
         return ("REJECT", "ERR_BIO_V3_OUT_OF_DOMAIN_SCOPE", s1_errors)
 
     # S2.3 — Independência de verificação (self_validation_allowed=false)
@@ -1263,3 +1301,55 @@ def test_missing_artifact_and_mutations_fail_closed(tmp_path: Path) -> None:
     _write_artifact(tmp_path, mutated)
     with pytest.raises(BiomedicalContractGuardError, match="INDETERMINATE"):
         validate_biomedical_threat_fixtures_contract(tmp_path)
+
+
+def test_v3_and_dime_v3_outside_digital_biomarkers_fail_closed(tmp_path: Path) -> None:
+    """V3/V3+/DiMe_V3 fora de DIGITAL_BIOMARKERS (DD/CT) devem falhar fechado; DB mantém V3 permitido."""
+    original = _load_artifact()
+    _, s1_validator = _load_cou_s1_validator(REPO_ROOT)
+    fixtures_by_id = {item["fixture_id"]: idx for idx, item in enumerate(original["fixtures"])}
+
+    # 1. V3/V3+/DiMe_V3 em primary_framework e secondary_frameworks de CT-POS-001 e CT-NEG-001 falha fechado
+    for fid in ("CT-POS-001", "CT-NEG-001"):
+        for token in ("V3", "V3+", "DiMe_V3", "DiMe_V3_PLUS"):
+            mutated = copy.deepcopy(original)
+            ct_payload = mutated["fixtures"][fixtures_by_id[fid]]["cou_payload"]
+            ct_payload["validation_profile"]["primary_framework"] = token
+            decision, err, _ = evaluate_cou_fixture_s1_s2(ct_payload, validator=s1_validator)
+            assert (decision, err) == ("REJECT", "ERR_BIO_V3_OUT_OF_DOMAIN_SCOPE")
+            _write_artifact(tmp_path, mutated)
+            with pytest.raises(BiomedicalContractGuardError, match="V3_SCOPE"):
+                validate_biomedical_threat_fixtures_contract(tmp_path)
+
+            mutated_sec = copy.deepcopy(original)
+            ct_sec_payload = mutated_sec["fixtures"][fixtures_by_id[fid]]["cou_payload"]
+            ct_sec_payload["validation_profile"]["secondary_frameworks"] = [token]
+            decision, err, _ = evaluate_cou_fixture_s1_s2(ct_sec_payload, validator=s1_validator)
+            assert (decision, err) == ("REJECT", "ERR_BIO_V3_OUT_OF_DOMAIN_SCOPE")
+            _write_artifact(tmp_path, mutated_sec)
+            with pytest.raises(BiomedicalContractGuardError, match="V3_SCOPE"):
+                validate_biomedical_threat_fixtures_contract(tmp_path)
+
+    # 2. V3 e DiMe_V3/DiMe_V3_PLUS em DD-POS-001 (framework ou texto de payload) falham fechado
+    for token in ("V3", "DiMe_V3", "DiMe_V3_PLUS"):
+        mutated = copy.deepcopy(original)
+        dd_payload = mutated["fixtures"][fixtures_by_id["DD-POS-001"]]["cou_payload"]
+        if token == "V3":
+            dd_payload["validation_profile"]["secondary_frameworks"] = ["V3"]
+        else:
+            dd_payload["question_of_interest"] = f"Triagem pré-clínica sob {token} fora de escopo."
+        decision, err, _ = evaluate_cou_fixture_s1_s2(dd_payload, validator=s1_validator)
+        assert (decision, err) == ("REJECT", "ERR_BIO_V3_OUT_OF_DOMAIN_SCOPE")
+        _write_artifact(tmp_path, mutated)
+        with pytest.raises(BiomedicalContractGuardError, match="V3_SCOPE"):
+            validate_biomedical_threat_fixtures_contract(tmp_path)
+
+    # 3. Domínio DB (DIGITAL_BIOMARKERS) continua permitindo V3 no schema COU real
+    db_pos_payload = copy.deepcopy(
+        original["fixtures"][fixtures_by_id["DB-POS-001"]]["cou_payload"]
+    )
+    assert evaluate_cou_fixture_s1_s2(db_pos_payload, validator=s1_validator) == (
+        "ALLOW",
+        None,
+        [],
+    )

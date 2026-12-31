@@ -334,13 +334,20 @@ def validate_emw_thz_pcm_aist_record(
                 f"$.material_stack.pcm_stoichiometry deve ser {expected_stoich!r}, "
                 f"recebido {stack.get('pcm_stoichiometry')!r}"
             )
-        allowed_dielectrics = set(stack_def["properties"]["dielectric_material"]["enum"])
-        if stack.get("dielectric_material") not in allowed_dielectrics:
+        dielectric_enum = stack_def["properties"]["dielectric_material"].get("enum")
+        if not isinstance(dielectric_enum, list) or not dielectric_enum:
             errors.append(
-                f"$.material_stack.dielectric_material deve pertencer ao enum fechado "
-                f"{sorted(allowed_dielectrics)!r} (literal genérico 'MF2' proibido), "
-                f"recebido {stack.get('dielectric_material')!r}"
+                "contrato inválido: $.material_stack.dielectric_material deve enumerar "
+                "espaçadores MF2 específicos (MgF2, CaF2, SrF2 ou BaF2)"
             )
+        else:
+            allowed_dielectrics = set(dielectric_enum)
+            if stack.get("dielectric_material") not in allowed_dielectrics:
+                errors.append(
+                    f"$.material_stack.dielectric_material deve pertencer ao enum fechado "
+                    f"{sorted(allowed_dielectrics)!r} (literal genérico 'MF2' proibido), "
+                    f"recebido {stack.get('dielectric_material')!r}"
+                )
         if stack.get("ground_plane_material") != "Au":
             errors.append(
                 f"$.material_stack.ground_plane_material deve ser 'Au', recebido {stack.get('ground_plane_material')!r}"
@@ -674,7 +681,12 @@ def test_rejects_generic_mf2_and_validates_aist_stoichiometry() -> None:
     contract = _load_contract()
 
     # 1. Verifica definição fechada diretamente no JSON Schema canônico em disco
+    assert EXPECTED_AIST_STOICHIOMETRY in contract["description"]
     material_stack_def = contract["$defs"]["MaterialStack"]
+    assert (
+        EXPECTED_AIST_STOICHIOMETRY
+        in material_stack_def["properties"]["pcm_material"]["description"]
+    )
     assert "pcm_stoichiometry" in material_stack_def["required"]
     assert material_stack_def["properties"]["pcm_stoichiometry"]["const"] == (
         EXPECTED_AIST_STOICHIOMETRY
@@ -682,6 +694,10 @@ def test_rejects_generic_mf2_and_validates_aist_stoichiometry() -> None:
     dielectric_prop = material_stack_def["properties"]["dielectric_material"]
     assert "const" not in dielectric_prop
     assert dielectric_prop["enum"] == list(EXPECTED_MF2_DIELECTRIC_MATERIALS)
+    assert "MF2" not in dielectric_prop["enum"]
+    refs = contract["x-arkhe-contract"]["reference_devices"]
+    assert refs["pcm_stoichiometry"] == EXPECTED_AIST_STOICHIOMETRY
+    assert refs["dielectric_spacers"] == list(EXPECTED_MF2_DIELECTRIC_MATERIALS)
     assert "Ag3In4Sb76Te17" not in json.dumps(contract, ensure_ascii=False)
 
     # 2. Aceita todos os quatro fluoretos alcalino-terrosos físicos com Ag5In5Sb60Te30

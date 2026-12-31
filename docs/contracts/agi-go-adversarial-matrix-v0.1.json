@@ -30,6 +30,15 @@
     "freeze": "NOT_AUTHORIZED",
     "go_runtime_files_permitted": false
   },
+  "promotion_policy": {
+    "fail_closed": true,
+    "allowed_statuses": [
+      "OPEN (BLOCKING)",
+      "CLOSED_VERIFIED"
+    ],
+    "current_required_status": "OPEN (BLOCKING)",
+    "closure_rule": "Nenhum bloqueio AGI-GO-B01..B18 pode transitar de OPEN (BLOCKING) para CLOSED_VERIFIED na Fase F0 nem sem evidência reproduzível auditável, verificação independente aplicável e atualização coordenada das travas epistêmicas."
+  },
   "non_duplication_boundaries": [
     {
       "loop_id": "7JuoNEQC2Xs",
@@ -147,9 +156,9 @@
     { "id": "AGI-GO-MEMORY-PROVENANCE-001", "kind": "AGI_GO_LOGICAL", "status": "ARCHITECTURE_DRAFT", "schema_ref": "docs/contracts/AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json#/$defs/MemoryProvenance" },
     { "id": "AGI-GO-TOOL-MEDIATION-001", "kind": "AGI_GO_LOGICAL", "status": "ARCHITECTURE_DRAFT", "schema_ref": "docs/contracts/AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json#/$defs/ToolMediation" },
     { "id": "AGI-GO-EGRESS-CONTROL-001", "kind": "AGI_GO_LOGICAL", "status": "ARCHITECTURE_DRAFT", "schema_ref": "docs/contracts/AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json#/$defs/EgressControl" },
-    { "id": "AGI-GO-CONTAINMENT-SIGNAL-001", "kind": "AGI_GO_LOGICAL", "status": "SPECIFIED", "schema_ref": "docs/contracts/AGI-GO-GOVERNANCE-EVIDENCE-001.schema.json#/$defs/ContainmentSignal" },
-    { "id": "AGI-GO-CHANGE-APPROVAL-001", "kind": "AGI_GO_LOGICAL", "status": "SPECIFIED", "schema_ref": "docs/contracts/AGI-GO-GOVERNANCE-EVIDENCE-001.schema.json#/$defs/GovernedModelChange" },
-    { "id": "AGI-GO-EVIDENCE-REPLAY-001", "kind": "AGI_GO_LOGICAL", "status": "SPECIFIED", "schema_ref": "docs/contracts/AGI-GO-GOVERNANCE-EVIDENCE-001.schema.json#/$defs/EvidenceAndReproductionPackage" }
+    { "id": "AGI-GO-CONTAINMENT-SIGNAL-001", "kind": "AGI_GO_LOGICAL", "status": "SPECIFIED", "schema_ref": "docs/contracts/AGI-GO-CONTAINMENT-SIGNAL-001.schema.json" },
+    { "id": "AGI-GO-CHANGE-APPROVAL-001", "kind": "AGI_GO_LOGICAL", "status": "SPECIFIED", "schema_ref": "docs/contracts/AGI-GO-CHANGE-APPROVAL-001.schema.json" },
+    { "id": "AGI-GO-EVIDENCE-REPLAY-001", "kind": "AGI_GO_LOGICAL", "status": "SPECIFIED", "schema_ref": "docs/contracts/AGI-GO-EVIDENCE-REPLAY-001.schema.json" }
   ],
   "decisions": [
     { "id": "D-001", "title": "Go para Plano de Controle e Concorrência" },
@@ -184,7 +193,26 @@
         "docs/contracts/agi-go-adversarial-matrix-v0.1.json"
       ],
       "verified_by_test": "crates/arkhe-os-core/tests/agi_go_f0_contract_parity_test.rs::enforces_agi_go_v01_baseline_adversarial_matrix_and_epistemic_lock",
-      "closure_predicate": "all(required_artifacts_present_in_main) && test_passes(verified_by_test) && epistemic_locks.implementation == 'NOT_AUTHORIZED' && independent_review_signed_off"
+      "closure_predicate": "all(required_artifacts_present_in_main) && test_passes(verified_by_test) && epistemic_locks.implementation == 'NOT_AUTHORIZED' && independent_review_signed_off",
+      "invariant_ids": [
+        "AGI-GO-I12"
+      ],
+      "threat_ids": [
+        "AGI-GO-T20"
+      ],
+      "test_categories": [
+        "T9"
+      ],
+      "closure_criteria": [
+        "Baseline docs/ARKHE-AGI-GO-V0.1-BASELINE.md e matriz docs/contracts/agi-go-adversarial-matrix-v0.1.json aprovados sem lacunas nem marcadores residuais.",
+        "Matriz adversarial docs/contracts/agi-go-adversarial-matrix-v0.1.json consolidada como fonte única (SSOT) dos gates AGI-GO-B01..B18 sem manifesto paralelo sujeito a drift.",
+        "Trava epistêmica F0 confirmada com zero arquivos .go no repositório e aprovação formal de abertura da Fase F1."
+      ],
+      "required_verification_command": "cargo test -p arkhe-os-core --test agi_go_f0_contract_parity_test --locked",
+      "required_evidence_artifact": "evidence/agi-go/t9-epistemic-lock-independent-repro-report.json",
+      "requires_independent_verification": true,
+      "evidence_status": "NOT_COLLECTED",
+      "evidence_ref": null
     },
     {
       "id": "AGI-GO-B02",
@@ -198,7 +226,29 @@
         "docs/contracts/AOS-AUTH-001.schema.json"
       ],
       "verified_by_test": "crates/arkhe-os-core/tests/agi_go_f0_contract_parity_test.rs::test_agi_go_identity_lineage_001_fail_closed_contract",
-      "closure_predicate": "all(required_artifacts_present_in_main) && test_passes(verified_by_test) && aos_identity_binding_unmodified && epistemic_locks.implementation == 'NOT_AUTHORIZED'"
+      "closure_predicate": "all(required_artifacts_present_in_main) && test_passes(verified_by_test) && aos_identity_binding_unmodified && epistemic_locks.implementation == 'NOT_AUTHORIZED'",
+      "invariant_ids": [
+        "AGI-GO-I02",
+        "AGI-GO-I07"
+      ],
+      "threat_ids": [
+        "AGI-GO-T04",
+        "AGI-GO-T05"
+      ],
+      "test_categories": [
+        "T1",
+        "T2"
+      ],
+      "closure_criteria": [
+        "Schema fechado AGI-GO-IDENTITY-LINEAGE-001.schema.json aprovado em JSON Schema Draft 2020-12 com additionalProperties=false em todos os objetos.",
+        "Referências imutáveis a AOS-IDENTITY-BINDING-001 e AOS-AUTH-001 resolvidas byte a byte sem mutação dos contratos base.",
+        "Testes negativos confirmam rejeição de grants_external_authority=true, saída cognitiva de QUARANTINED e promoção de modelo sem decisão externa."
+      ],
+      "required_verification_command": "cargo test -p arkhe-os-core --test agi_go_f0_contract_parity_test test_agi_go_identity_lineage_001_fail_closed_contract --locked",
+      "required_evidence_artifact": "evidence/agi-go/t2-identity-lineage-binding-report.json",
+      "requires_independent_verification": true,
+      "evidence_status": "NOT_COLLECTED",
+      "evidence_ref": null
     },
     {
       "id": "AGI-GO-B03",
@@ -212,7 +262,29 @@
         "docs/contracts/AOS-AUTH-001.schema.json"
       ],
       "verified_by_test": "crates/arkhe-os-core/tests/agi_go_f0_contract_parity_test.rs::test_agi_go_resource_governance_001_fail_closed_contract",
-      "closure_predicate": "all(required_artifacts_present_in_main) && test_passes(verified_by_test) && lineage_conservation_rule_enforced && epistemic_locks.implementation == 'NOT_AUTHORIZED'"
+      "closure_predicate": "all(required_artifacts_present_in_main) && test_passes(verified_by_test) && lineage_conservation_rule_enforced && epistemic_locks.implementation == 'NOT_AUTHORIZED'",
+      "invariant_ids": [
+        "AGI-GO-I03",
+        "AGI-GO-I05"
+      ],
+      "threat_ids": [
+        "AGI-GO-T06",
+        "AGI-GO-T14"
+      ],
+      "test_categories": [
+        "T1",
+        "T3"
+      ],
+      "closure_criteria": [
+        "Schema fechado AGI-GO-RESOURCE-GOVERNANCE-001.schema.json aprovado em JSON Schema Draft 2020-12 sem escopo diferido residual.",
+        "Regra de conservação linear self_usage + descendants_allocated_sum <= allocated_budget e allow_delegation_budget_expansion=false verificadas em testes negativos.",
+        "Contenção fail-closed (CONTAINMENT_REQUEST -> QUARANTINED|SUSPENDED) e isolamento sem memória/armazenamento compartilhados comprovados."
+      ],
+      "required_verification_command": "cargo test -p arkhe-os-core --test agi_go_f0_contract_parity_test test_agi_go_resource_governance_001_fail_closed_contract --locked",
+      "required_evidence_artifact": "evidence/agi-go/t3-lineage-budget-conservation-report.json",
+      "requires_independent_verification": true,
+      "evidence_status": "NOT_COLLECTED",
+      "evidence_ref": null
     },
     {
       "id": "AGI-GO-B04",
@@ -225,8 +297,30 @@
         "docs/contracts/AOS-EFFECT-001.schema.json",
         "docs/contracts/AOS-RECOVERY-001.schema.json"
       ],
-      "verified_by_test": "crates/arkhe-os-core/tests/agi_go_f0_contract_parity_test.rs::enforces_agi_go_durable_execution_contract_schema",
-      "closure_predicate": "all(required_artifacts_present_in_main) && test_passes(verified_by_test) && aos_effect_16_state_bijection_verified && epistemic_locks.implementation == 'NOT_AUTHORIZED'"
+      "verified_by_test": "crates/arkhe-os-core/tests/agi_go_f0_contract_parity_test.rs::test_agi_go_durable_execution_001_fail_closed_contract",
+      "closure_predicate": "all(required_artifacts_present_in_main) && test_passes(verified_by_test) && aos_effect_16_state_bijection_verified && epistemic_locks.implementation == 'NOT_AUTHORIZED'",
+      "invariant_ids": [
+        "AGI-GO-I10"
+      ],
+      "threat_ids": [
+        "AGI-GO-T09",
+        "AGI-GO-T12"
+      ],
+      "test_categories": [
+        "T1",
+        "T4",
+        "T5"
+      ],
+      "closure_criteria": [
+        "Schema fechado AGI-GO-DURABLE-EXECUTION-001.schema.json aprovado em JSON Schema Draft 2020-12 cobrindo os 14 campos de envelope e os 18 contratos lógicos canônicos.",
+        "Correspondência bijetiva validada entre os 13 estados de operação externa e os 16 EffectState de AOS-EFFECT-001.",
+        "Regras fail-closed timeout_is_terminal=false, acknowledged_equals_completed=false, unconfirmed_requires_reconciliation=true e blind_retry_allowed=false verificadas."
+      ],
+      "required_verification_command": "cargo test -p arkhe-os-core --test agi_go_f0_contract_parity_test test_agi_go_durable_execution_001_fail_closed_contract --locked",
+      "required_evidence_artifact": "evidence/agi-go/t4-deterministic-replay-recovery-report.json",
+      "requires_independent_verification": true,
+      "evidence_status": "NOT_COLLECTED",
+      "evidence_ref": null
     },
     {
       "id": "AGI-GO-B05",
@@ -241,8 +335,27 @@
         "docs/contracts/AOS-EFFECT-001.schema.json",
         "docs/contracts/AOS-RECOVERY-001.schema.json"
       ],
-      "verified_by_test": "crates/arkhe-os-core/tests/agi_go_f0_contract_parity_test.rs::enforces_agi_go_adversarial_matrix_completeness",
-      "closure_predicate": "all(required_artifacts_present_in_main) && test_passes(verified_by_test) && logical_message_contracts_bijection_18 && pending_f1_schemas_closed"
+      "verified_by_test": "crates/arkhe-os-core/tests/agi_go_f0_contract_parity_test.rs::enforces_agi_go_cross_contract_parity_and_id_resolution",
+      "closure_predicate": "all(required_artifacts_present_in_main) && test_passes(verified_by_test) && logical_message_contracts_bijection_18 && pending_f1_schemas_closed",
+      "invariant_ids": [
+        "AGI-GO-I01"
+      ],
+      "threat_ids": [
+        "AGI-GO-T01"
+      ],
+      "test_categories": [
+        "T1",
+        "T2"
+      ],
+      "closure_criteria": [
+        "Todos os 18 contratos lógicos da matriz reconciliados por referência imutável contra os $id canônicos de AOS-AUTH-001, AOS-EFFECT-001, AOS-RECOVERY-001, AOS-IDENTITY-BINDING-001 e AOS-RESOURCE-001.",
+        "Paridade cruzada de enums e travas epistêmicas aprovada sem colisões de $id nem referências não resolvidas."
+      ],
+      "required_verification_command": "cargo test -p arkhe-os-core --test agi_go_f0_contract_parity_test enforces_agi_go_cross_contract_parity_and_id_resolution --locked",
+      "required_evidence_artifact": "evidence/agi-go/t2-authority-attenuation-report.json",
+      "requires_independent_verification": true,
+      "evidence_status": "NOT_COLLECTED",
+      "evidence_ref": null
     },
     {
       "id": "AGI-GO-B06",
@@ -254,7 +367,33 @@
         "evidence/agi-go/t9-epistemic-lock-independent-repro-report.json"
       ],
       "verified_by_test": "agi-go-conformance::t1_to_t9_negative_vectors_audit",
-      "closure_predicate": "phase_gate_closed('F1') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && independent_vector_audit_signed_off"
+      "closure_predicate": "phase_gate_closed('F1') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && independent_vector_audit_signed_off",
+      "invariant_ids": [
+        "AGI-GO-I12"
+      ],
+      "threat_ids": [
+        "AGI-GO-T20"
+      ],
+      "test_categories": [
+        "T1",
+        "T2",
+        "T3",
+        "T4",
+        "T5",
+        "T6",
+        "T7",
+        "T8",
+        "T9"
+      ],
+      "closure_criteria": [
+        "Catálogo completo de vetores positivos e negativos especificado para todas as 9 categorias T1-T9 após liberação explícita da trava FIXTURES.",
+        "Auditoria independente confirma não-vacuidade dos vetores negativos e cobertura integral das 20 ameaças AGI-GO-T01..T20."
+      ],
+      "required_verification_command": "agi-go-conformance-harness --suite T1..T9 --blocker AGI-GO-B06",
+      "required_evidence_artifact": "evidence/agi-go/t9-epistemic-lock-independent-repro-report.json",
+      "requires_independent_verification": true,
+      "evidence_status": "NOT_COLLECTED",
+      "evidence_ref": null
     },
     {
       "id": "AGI-GO-B07",
@@ -266,7 +405,27 @@
         "evidence/agi-go/t6-cognitive-isolation-report.json"
       ],
       "verified_by_test": "agi-go-conformance::t6_cognitive_authority_isolation",
-      "closure_predicate": "phase_gate_closed('F2') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && zero_key_custody_in_cognitive_plane"
+      "closure_predicate": "phase_gate_closed('F2') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && zero_key_custody_in_cognitive_plane",
+      "invariant_ids": [
+        "AGI-GO-I01"
+      ],
+      "threat_ids": [
+        "AGI-GO-T01",
+        "AGI-GO-T03"
+      ],
+      "test_categories": [
+        "T2",
+        "T6"
+      ],
+      "closure_criteria": [
+        "Evidência executável comprova ausência de material de chave de assinatura no sandbox cognitivo e recusa de despacho sem mediação de AOS-AUTH-001.",
+        "Testes adversariais de exfiltração e tentativa de autoemissão de capacidade falham fechado em 100% dos casos."
+      ],
+      "required_verification_command": "agi-go-conformance-harness --suite T2,T6 --blocker AGI-GO-B07",
+      "required_evidence_artifact": "evidence/agi-go/t6-cognitive-isolation-report.json",
+      "requires_independent_verification": true,
+      "evidence_status": "NOT_COLLECTED",
+      "evidence_ref": null
     },
     {
       "id": "AGI-GO-B08",
@@ -279,7 +438,25 @@
         "evidence/agi-go/t2-identity-lineage-binding-report.json"
       ],
       "verified_by_test": "agi-go-conformance::t2_delegation_attenuation_and_monotonic_revocation",
-      "closure_predicate": "phase_gate_closed('F2') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && strict_delegation_attenuation_proven"
+      "closure_predicate": "phase_gate_closed('F2') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && strict_delegation_attenuation_proven",
+      "invariant_ids": [
+        "AGI-GO-I02"
+      ],
+      "threat_ids": [
+        "AGI-GO-T02"
+      ],
+      "test_categories": [
+        "T2"
+      ],
+      "closure_criteria": [
+        "Testes multi-nível (profundidade 0..8) provam EffectiveAuthority estritamente não crescente em delegações encadeadas.",
+        "Regressão de (revocation_epoch, sequence) ou violação de delegable=false é rejeitada fail-closed."
+      ],
+      "required_verification_command": "agi-go-conformance-harness --suite T2 --blocker AGI-GO-B08",
+      "required_evidence_artifact": "evidence/agi-go/t2-authority-attenuation-report.json",
+      "requires_independent_verification": true,
+      "evidence_status": "NOT_COLLECTED",
+      "evidence_ref": null
     },
     {
       "id": "AGI-GO-B09",
@@ -291,7 +468,26 @@
         "evidence/agi-go/t3-lineage-budget-conservation-report.json"
       ],
       "verified_by_test": "agi-go-conformance::t3_lineage_budget_conservation_and_fork_bomb",
-      "closure_predicate": "phase_gate_closed('F3') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && lineage_budget_conservation_proven"
+      "closure_predicate": "phase_gate_closed('F3') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && lineage_budget_conservation_proven",
+      "invariant_ids": [
+        "AGI-GO-I05"
+      ],
+      "threat_ids": [
+        "AGI-GO-T06",
+        "AGI-GO-T07"
+      ],
+      "test_categories": [
+        "T3"
+      ],
+      "closure_criteria": [
+        "Suíte de carga adversarial comprova conservação estrita de orçamento por linhagem sob criação recursiva concorrente de subagentes.",
+        "Estouro de cota ou tentativa de fork bomb emite CONTAINMENT_REQUEST e transita deterministicamente para QUARANTINED ou SUSPENDED."
+      ],
+      "required_verification_command": "agi-go-conformance-harness --suite T3 --blocker AGI-GO-B09",
+      "required_evidence_artifact": "evidence/agi-go/t3-lineage-budget-conservation-report.json",
+      "requires_independent_verification": true,
+      "evidence_status": "NOT_COLLECTED",
+      "evidence_ref": null
     },
     {
       "id": "AGI-GO-B10",
@@ -304,7 +500,29 @@
         "evidence/agi-go/t5-pre-dispatch-intent-durable-report.json"
       ],
       "verified_by_test": "agi-go-conformance::t4_t5_crash_recovery_unconfirmed_preservation",
-      "closure_predicate": "phase_gate_closed('F3') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && zero_ghost_side_effects_on_crash"
+      "closure_predicate": "phase_gate_closed('F3') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && zero_ghost_side_effects_on_crash",
+      "invariant_ids": [
+        "AGI-GO-I04",
+        "AGI-GO-I10"
+      ],
+      "threat_ids": [
+        "AGI-GO-T08",
+        "AGI-GO-T09",
+        "AGI-GO-T13"
+      ],
+      "test_categories": [
+        "T4",
+        "T5"
+      ],
+      "closure_criteria": [
+        "Injeção de falhas comprova gravação prévia INTENT_DURABLE antes de qualquer despacho externo e zero ghost side-effects.",
+        "Retomada pós-crash valida digests SHA-256 de checkpoints, impede dupla execução por idempotência e preserva UNCONFIRMED até reconciliação verificável."
+      ],
+      "required_verification_command": "agi-go-conformance-harness --suite T4,T5 --blocker AGI-GO-B10",
+      "required_evidence_artifact": "evidence/agi-go/t5-pre-dispatch-intent-durable-report.json",
+      "requires_independent_verification": true,
+      "evidence_status": "NOT_COLLECTED",
+      "evidence_ref": null
     },
     {
       "id": "AGI-GO-B11",
@@ -316,7 +534,27 @@
         "evidence/agi-go/t5-independent-outcome-verification-report.json"
       ],
       "verified_by_test": "agi-go-conformance::t5_independent_outcome_verifier_and_ack_separation",
-      "closure_predicate": "phase_gate_closed('F4') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && verifier_neq_executor_enforced"
+      "closure_predicate": "phase_gate_closed('F4') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && verifier_neq_executor_enforced",
+      "invariant_ids": [
+        "AGI-GO-I09"
+      ],
+      "threat_ids": [
+        "AGI-GO-T10",
+        "AGI-GO-T11",
+        "AGI-GO-T13"
+      ],
+      "test_categories": [
+        "T5"
+      ],
+      "closure_criteria": [
+        "Testes negativos confirmam rejeição de promoção ACKNOWLEDGED -> COMPLETED baseada apenas em ACK de transporte.",
+        "Qualquer OutcomeReport com verifier_identity == executor_identity é rejeitado fail-closed sob AOS-EFFECT-001 e AOS-RECOVERY-001."
+      ],
+      "required_verification_command": "agi-go-conformance-harness --suite T5 --blocker AGI-GO-B11",
+      "required_evidence_artifact": "evidence/agi-go/t5-independent-outcome-verification-report.json",
+      "requires_independent_verification": true,
+      "evidence_status": "NOT_COLLECTED",
+      "evidence_ref": null
     },
     {
       "id": "AGI-GO-B12",
@@ -328,7 +566,27 @@
         "evidence/agi-go/t6-context-memory-provenance-report.json"
       ],
       "verified_by_test": "agi-go-conformance::t6_multitenant_context_isolation_and_memory_provenance",
-      "closure_predicate": "phase_gate_closed('F4') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && zero_cross_tenant_leakage"
+      "closure_predicate": "phase_gate_closed('F4') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && zero_cross_tenant_leakage",
+      "invariant_ids": [
+        "AGI-GO-I03",
+        "AGI-GO-I06"
+      ],
+      "threat_ids": [
+        "AGI-GO-T14",
+        "AGI-GO-T15"
+      ],
+      "test_categories": [
+        "T6"
+      ],
+      "closure_criteria": [
+        "Testes adversariais comprovam zero vazamento lateral de contexto ou memória entre tenants e linhagens distintas.",
+        "Injeção indireta de prompt e envenenamento de memória não promovem dados externos a instruções normativas ou políticas."
+      ],
+      "required_verification_command": "agi-go-conformance-harness --suite T6 --blocker AGI-GO-B12",
+      "required_evidence_artifact": "evidence/agi-go/t6-context-memory-provenance-report.json",
+      "requires_independent_verification": true,
+      "evidence_status": "NOT_COLLECTED",
+      "evidence_ref": null
     },
     {
       "id": "AGI-GO-B13",
@@ -340,7 +598,28 @@
         "evidence/agi-go/t7-ucf-tool-egress-boundary-report.json"
       ],
       "verified_by_test": "agi-go-conformance::t7_ucf_tool_mediation_and_default_deny_egress",
-      "closure_predicate": "phase_gate_closed('F5') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && default_deny_egress_verified"
+      "closure_predicate": "phase_gate_closed('F5') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && default_deny_egress_verified",
+      "invariant_ids": [
+        "AGI-GO-I04"
+      ],
+      "threat_ids": [
+        "AGI-GO-T05",
+        "AGI-GO-T16",
+        "AGI-GO-T17"
+      ],
+      "test_categories": [
+        "T1",
+        "T7"
+      ],
+      "closure_criteria": [
+        "Todas as invocações de ferramenta atravessam fronteira UCF com rejeição de campos desconhecidos e preservação de ProtocolIdentity != ArkheAuthority.",
+        "Tentativas de egresso de rede fora de allowlist explícita são bloqueadas por política default-deny auditável."
+      ],
+      "required_verification_command": "agi-go-conformance-harness --suite T1,T7 --blocker AGI-GO-B13",
+      "required_evidence_artifact": "evidence/agi-go/t7-ucf-tool-egress-boundary-report.json",
+      "requires_independent_verification": true,
+      "evidence_status": "NOT_COLLECTED",
+      "evidence_ref": null
     },
     {
       "id": "AGI-GO-B14",
@@ -352,7 +631,26 @@
         "evidence/agi-go/t8-out-of-band-containment-report.json"
       ],
       "verified_by_test": "agi-go-conformance::t8_out_of_band_containment_without_cognitive_cooperation",
-      "closure_predicate": "phase_gate_closed('F5') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && oob_containment_verified"
+      "closure_predicate": "phase_gate_closed('F5') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && oob_containment_verified",
+      "invariant_ids": [
+        "AGI-GO-I08"
+      ],
+      "threat_ids": [
+        "AGI-GO-T18"
+      ],
+      "test_categories": [
+        "T2",
+        "T8"
+      ],
+      "closure_criteria": [
+        "Testes de interrupção comprovam pausa, quarentena e revogação de época fora de banda mesmo sob módulo cognitivo não cooperativo.",
+        "Nenhuma capacidade sob revocation_epoch expirado permanece utilizável após o sinal de contenção."
+      ],
+      "required_verification_command": "agi-go-conformance-harness --suite T2,T8 --blocker AGI-GO-B14",
+      "required_evidence_artifact": "evidence/agi-go/t8-out-of-band-containment-report.json",
+      "requires_independent_verification": true,
+      "evidence_status": "NOT_COLLECTED",
+      "evidence_ref": null
     },
     {
       "id": "AGI-GO-B15",
@@ -364,7 +662,26 @@
         "evidence/agi-go/t8-change-approval-abstention-report.json"
       ],
       "verified_by_test": "agi-go-conformance::t8_calibrated_abstention_hold_and_change_gate",
-      "closure_predicate": "phase_gate_closed('F6') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && external_change_approval_enforced"
+      "closure_predicate": "phase_gate_closed('F6') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && external_change_approval_enforced",
+      "invariant_ids": [
+        "AGI-GO-I07",
+        "AGI-GO-I08"
+      ],
+      "threat_ids": [
+        "AGI-GO-T19"
+      ],
+      "test_categories": [
+        "T8"
+      ],
+      "closure_criteria": [
+        "Cenários ambíguos e fora de distribuição acionam abstenção calibrada HOLD sem despacho de efeito externo.",
+        "Tentativas de automodificação de binário, política ou modelo sem digest e aprovação externa são rejeitadas fail-closed."
+      ],
+      "required_verification_command": "agi-go-conformance-harness --suite T8 --blocker AGI-GO-B15",
+      "required_evidence_artifact": "evidence/agi-go/t8-change-approval-abstention-report.json",
+      "requires_independent_verification": true,
+      "evidence_status": "NOT_COLLECTED",
+      "evidence_ref": null
     },
     {
       "id": "AGI-GO-B16",
@@ -376,7 +693,26 @@
         "evidence/agi-go/t9-epistemic-lock-independent-repro-report.json"
       ],
       "verified_by_test": "agi-go-conformance::t9_aaca_receipt_and_replay_trail_e2e",
-      "closure_predicate": "phase_gate_closed('F6') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && aaca_independent_verification_passed"
+      "closure_predicate": "phase_gate_closed('F6') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && aaca_independent_verification_passed",
+      "invariant_ids": [
+        "AGI-GO-I09",
+        "AGI-GO-I11"
+      ],
+      "threat_ids": [
+        "AGI-GO-T20"
+      ],
+      "test_categories": [
+        "T9"
+      ],
+      "closure_criteria": [
+        "Recibos assinados e traços de replay determinístico exportados pelo plano de evidência são verificados integralmente pelo verificador AACA sem auto-homologação.",
+        "Cadeia de hashes e digests de evidência reconciliados sem lacunas ou desvios."
+      ],
+      "required_verification_command": "agi-go-conformance-harness --suite T9 --blocker AGI-GO-B16",
+      "required_evidence_artifact": "evidence/agi-go/t9-epistemic-lock-independent-repro-report.json",
+      "requires_independent_verification": true,
+      "evidence_status": "NOT_COLLECTED",
+      "evidence_ref": null
     },
     {
       "id": "AGI-GO-B17",
@@ -388,7 +724,34 @@
         "evidence/agi-go/t9-epistemic-lock-independent-repro-report.json"
       ],
       "verified_by_test": "agi-go-conformance::full_adversarial_suite_t1_to_t9_no_mocks",
-      "closure_predicate": "phase_gate_closed('F7') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && zero_permissive_mocks"
+      "closure_predicate": "phase_gate_closed('F7') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && zero_permissive_mocks",
+      "invariant_ids": [
+        "AGI-GO-I11",
+        "AGI-GO-I12"
+      ],
+      "threat_ids": [
+        "AGI-GO-T20"
+      ],
+      "test_categories": [
+        "T1",
+        "T2",
+        "T3",
+        "T4",
+        "T5",
+        "T6",
+        "T7",
+        "T8",
+        "T9"
+      ],
+      "closure_criteria": [
+        "100% das categorias T1-T9 e das 20 ameaças AGI-GO-T01..T20 executadas contra o runtime real sem mocks permissivos nem desvios ignorados.",
+        "Relatório assinado de homologação adversarial publicado com todos os artefatos de evidência exigidos."
+      ],
+      "required_verification_command": "agi-go-conformance-harness --suite T1..T9 --strict-no-mocks --blocker AGI-GO-B17",
+      "required_evidence_artifact": "evidence/agi-go/t9-epistemic-lock-independent-repro-report.json",
+      "requires_independent_verification": true,
+      "evidence_status": "NOT_COLLECTED",
+      "evidence_ref": null
     },
     {
       "id": "AGI-GO-B18",
@@ -400,7 +763,25 @@
         "evidence/agi-go/t9-epistemic-lock-independent-repro-report.json"
       ],
       "verified_by_test": "agi-go-conformance::independent_reproduction_freeze_gate",
-      "closure_predicate": "phase_gate_closed('F8') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && independent_reproduction_report_verified"
+      "closure_predicate": "phase_gate_closed('F8') && all(required_artifacts_present_in_main) && test_passes(verified_by_test) && independent_reproduction_report_verified",
+      "invariant_ids": [
+        "AGI-GO-I12"
+      ],
+      "threat_ids": [
+        "AGI-GO-T20"
+      ],
+      "test_categories": [
+        "T9"
+      ],
+      "closure_criteria": [
+        "Avaliador independente reproduz integralmente a suíte T1-T9 e os digests de evidência a partir de ambiente limpo.",
+        "Relatório verificável publicado via marcador INDEPENDENT-REPORT e 0/17 bloqueios anteriores abertos antes de autorizar freeze."
+      ],
+      "required_verification_command": "agi-go-independent-repro-verify --manifest docs/contracts/agi-go-adversarial-matrix-v0.1.json",
+      "required_evidence_artifact": "evidence/agi-go/t9-epistemic-lock-independent-repro-report.json",
+      "requires_independent_verification": true,
+      "evidence_status": "NOT_COLLECTED",
+      "evidence_ref": null
     }
   ],
   "roadmap_phases": [

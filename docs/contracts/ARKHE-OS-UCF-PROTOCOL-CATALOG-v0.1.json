@@ -10440,7 +10440,7 @@
       "non_duplication_rule": "Referencia Handshake v0.2 (H-I21..H-I29 e porta H-SA-I02) exclusivamente por identificador e invariante sem duplicar definições de sessão, negociação ou autoridade."
     },
     "hardware_evidence_schema": {
-      "contract_ref": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.1",
+      "contract_ref": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2",
       "envelope_type": "NETWORK_EVIDENCE_ENVELOPE",
       "invariants": [
         "HJS-I11",
@@ -10449,7 +10449,15 @@
         "HJS-I14",
         "HJS-I15"
       ],
-      "non_duplication_rule": "Referencia Hardware Evidence Schema (NETWORK_EVIDENCE_ENVELOPE e HJS-I11..HJS-I15) exclusivamente por identificador sem duplicar esquemas de atestação ou envelopes de evidência de hardware."
+      "schema_dir": "docs/contracts/hardware-evidence/v0.2",
+      "schema_files": [
+        "partner_package.schema.json",
+        "calibration-evidence.schema.json",
+        "experiment-record.schema.json",
+        "digital-twin-package.schema.json",
+        "ingestion-receipt.schema.json"
+      ],
+      "non_duplication_rule": "Referencia Hardware Evidence Schema v0.1/v0.2 (NETWORK_EVIDENCE_ENVELOPE e HJS-I11..HJS-I15) exclusivamente por identificador e caminho versionado em docs/contracts/hardware-evidence/v0.2 sem duplicar esquemas de atestação ou envelopes de evidência de hardware."
     }
   }
 }

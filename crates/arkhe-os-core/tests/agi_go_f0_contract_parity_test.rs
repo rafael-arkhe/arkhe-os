@@ -4111,7 +4111,7 @@ fn validate_agi_go_cross_contract_parity_and_id_resolution(
         );
     }
 
-    // 4. Validar cada um dos 5 schemas AGI-GO-*: Draft 2020-12, $id, resolução de URIs, paridade interna e travas epistêmicas.
+    // 4. Validar cada um dos 8 schemas AGI-GO-*: Draft 2020-12, $id, resolução de URIs, paridade interna e travas epistêmicas.
     for rel_path in AGI_GO_CONTRACT_SCHEMA_PATHS {
         let Some(schema) = agi_go_schemas.get(*rel_path) else {
             return Err(format!("schema AGI-GO obrigatório ausente: {rel_path}"));
@@ -6372,4 +6372,85 @@ fn enforces_agi_go_memory_ucf_boundary_contract_schema() {
             "{name}: campo desconhecido deve ser rejeitado por additionalProperties: false"
         );
     }
+}
+
+#[test]
+fn agi_go_f0_closed_schema_inventory_and_contracts_guard_wired() {
+    let root = repo_root();
+
+    // 1. Inventário fechado dos 8 schemas canônicos AGI-GO-*.schema.json em AGI_GO_CONTRACT_SCHEMA_PATHS.
+    assert_eq!(
+        AGI_GO_CONTRACT_SCHEMA_PATHS.len(),
+        8,
+        "AGI_GO_CONTRACT_SCHEMA_PATHS deve declarar exatamente 8 schemas canônicos"
+    );
+    let mut expected = BTreeSet::new();
+    for rel_path in AGI_GO_CONTRACT_SCHEMA_PATHS {
+        assert!(
+            expected.insert((*rel_path).to_string()),
+            "entrada duplicada em AGI_GO_CONTRACT_SCHEMA_PATHS: {rel_path}"
+        );
+    }
+
+    let contracts_dir = root.join("docs/contracts");
+    let mut actual_on_disk = BTreeSet::new();
+    for entry_res in fs::read_dir(&contracts_dir).unwrap_or_else(|err| {
+        panic!(
+            "falha ao listar diretório de contratos '{}': {err}",
+            contracts_dir.display()
+        )
+    }) {
+        let entry = entry_res.expect("falha ao ler entrada de docs/contracts");
+        let file_name = entry.file_name();
+        let Some(name_str) = file_name.to_str() else {
+            continue;
+        };
+        if name_str.starts_with("AGI-GO-") && name_str.ends_with(".schema.json") {
+            let rel_path = format!("docs/contracts/{name_str}");
+            assert!(
+                actual_on_disk.insert(rel_path.clone()),
+                "schema AGI-GO duplicado em disco: {rel_path}"
+            );
+        }
+    }
+
+    let missing: Vec<&String> = expected.difference(&actual_on_disk).collect();
+    let unexpected: Vec<&String> = actual_on_disk.difference(&expected).collect();
+    assert_eq!(
+        actual_on_disk,
+        expected,
+        "inventário fechado de docs/contracts/AGI-GO-*.schema.json violado (esperado=8, encontrado={}, ausentes={missing:?}, extras/órfãos={unexpected:?})",
+        actual_on_disk.len()
+    );
+
+    // 2. Verificar que .github/workflows/contracts-guard.yml invoca os portões normativos do AGI.go.
+    let workflow_path = root.join(".github/workflows/contracts-guard.yml");
+    let workflow_raw = fs::read_to_string(&workflow_path)
+        .unwrap_or_else(|err| panic!("falha ao ler workflow '{}': {err}", workflow_path.display()));
+    let active_lines: Vec<&str> = workflow_raw
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect();
+
+    assert!(
+        active_lines.iter().any(|line| {
+            line.contains(
+                "cargo test --locked -p arkhe-os-core --test agi_go_f0_contract_parity_test",
+            )
+        }),
+        ".github/workflows/contracts-guard.yml deve invocar `cargo test --locked -p arkhe-os-core --test agi_go_f0_contract_parity_test`"
+    );
+    assert!(
+        active_lines
+            .iter()
+            .any(|line| line.contains("Draft202012Validator.check_schema")),
+        ".github/workflows/contracts-guard.yml deve validar os schemas AGI.go com `Draft202012Validator.check_schema`"
+    );
+    assert!(
+        active_lines
+            .iter()
+            .any(|line| line.contains("AGI-GO-*.schema.json")),
+        ".github/workflows/contracts-guard.yml deve verificar o glob fechado `AGI-GO-*.schema.json`"
+    );
 }

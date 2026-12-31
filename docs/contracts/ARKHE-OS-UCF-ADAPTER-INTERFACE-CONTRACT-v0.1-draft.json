@@ -954,6 +954,7 @@
     "required_trigger_paths": [
       "docs/contracts/**",
       "tools/scripts/verify_aos_json_c14n_1.py",
+      "tools/scripts/verify_aos_ucf_s0_s9.py",
       "crates/arkhe-usf/**",
       "crates/arkhe-os-core/**",
       "crates/arkhe-os-wormgraph/**",
@@ -961,7 +962,8 @@
     ],
     "required_checks": [
       "python3 -O tools/scripts/verify_aos_json_c14n_1.py",
-      "cargo test --locked -p arkhe-usf --test aos_json_c14n_1_conformance_test --test aos_ucf_adapter_manifest_s0_s2_test --test aos_ucf_adapter_manifest_s0_s9_test --test aos_ucf_boundary_contracts_test --test aos_ucf_risk_formula_test --test aos_ucf_v03_adversarial_invariants_test --test ucf_chaos_ct001_ct012_contract_test",
+      "python3 -O tools/scripts/verify_aos_ucf_s0_s9.py",
+      "cargo test --locked -p arkhe-usf --test aos_json_c14n_1_conformance_test --test aos_ucf_adapter_manifest_s0_s2_test --test aos_ucf_adapter_manifest_s0_s9_test --test aos_ucf_boundary_contracts_test --test aos_ucf_protocol_catalog_test --test aos_ucf_risk_formula_test --test aos_ucf_v03_adversarial_invariants_test --test ucf_chaos_ct001_ct012_contract_test",
       "cargo test --locked -p arkhe-os-core --test aos_terminology_and_epistemic_guard_test",
       "cargo test --locked -p arkhe-ai-mcp --test ucf_p10_boundary_invariants_test"
     ]

@@ -616,115 +616,21 @@ fn require_utf8<'a>(filename: &str, bytes: &'a [u8]) -> Result<&'a str, Artifact
     })
 }
 
-/// Valor JSON desserializado de forma estrita, rejeitando chaves duplicadas em qualquer nível.
-#[derive(Debug)]
-struct StrictJsonValue(serde_json::Value);
-
-impl StrictJsonValue {
-    fn is_object(&self) -> bool {
-        self.0.is_object()
-    }
-
-    fn is_array(&self) -> bool {
-        self.0.is_array()
-    }
-}
-
-struct StrictJsonVisitor;
-
-impl<'de> serde::de::DeserializeSeed<'de> for StrictJsonVisitor {
-    type Value = StrictJsonValue;
-
-    fn deserialize<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
-    where
-        D: serde::de::Deserializer<'de>,
-    {
-        deserializer.deserialize_any(self)
-    }
-}
-
-impl<'de> serde::de::Visitor<'de> for StrictJsonVisitor {
-    type Value = StrictJsonValue;
-
-    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("um valor JSON válido sem chaves duplicadas")
-    }
-
-    fn visit_bool<E>(self, v: bool) -> Result<Self::Value, E> {
-        Ok(StrictJsonValue(serde_json::Value::Bool(v)))
-    }
-
-    fn visit_i64<E>(self, v: i64) -> Result<Self::Value, E> {
-        Ok(StrictJsonValue(serde_json::Value::Number(v.into())))
-    }
-
-    fn visit_u64<E>(self, v: u64) -> Result<Self::Value, E> {
-        Ok(StrictJsonValue(serde_json::Value::Number(v.into())))
-    }
-
-    fn visit_f64<E>(self, v: f64) -> Result<Self::Value, E>
-    where
-        E: serde::de::Error,
-    {
-        serde_json::Number::from_f64(v)
-            .map(|n| StrictJsonValue(serde_json::Value::Number(n)))
-            .ok_or_else(|| serde::de::Error::custom("número JSON não finito"))
-    }
-
-    fn visit_str<E>(self, v: &str) -> Result<Self::Value, E> {
-        Ok(StrictJsonValue(serde_json::Value::String(v.to_owned())))
-    }
-
-    fn visit_string<E>(self, v: String) -> Result<Self::Value, E> {
-        Ok(StrictJsonValue(serde_json::Value::String(v)))
-    }
-
-    fn visit_none<E>(self) -> Result<Self::Value, E> {
-        Ok(StrictJsonValue(serde_json::Value::Null))
-    }
-
-    fn visit_unit<E>(self) -> Result<Self::Value, E> {
-        Ok(StrictJsonValue(serde_json::Value::Null))
-    }
-
-    fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
-    where
-        A: serde::de::SeqAccess<'de>,
-    {
-        let mut values = Vec::new();
-        while let Some(elem) = seq.next_element_seed(StrictJsonVisitor)? {
-            values.push(elem.0);
+/// Executa parsing estrito de JSON portátil conforme a regra F0.1 (`usf-contracts::canon`),
+/// rejeitando em modo fail-closed chaves duplicadas (*last-key-wins* / JSON smuggling),
+/// números não finitos e sintaxe não-canônica.
+fn parse_strict_portable_json(
+    filename: &str,
+    format: &str,
+    trimmed: &str,
+) -> Result<serde_json::Value, ArtifactPolicyError> {
+    usf_contracts::canon::parse_strict_json_value(trimmed).map_err(|e| {
+        ArtifactPolicyError::InvalidStructuredFormat {
+            filename: filename.to_string(),
+            format: format.to_string(),
+            detail: format!("JSON inválido ou não-canônico (F0.1): {e}"),
         }
-        Ok(StrictJsonValue(serde_json::Value::Array(values)))
-    }
-
-    fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
-    where
-        A: serde::de::MapAccess<'de>,
-    {
-        let mut entries = serde_json::Map::new();
-        while let Some(key) = map.next_key::<String>()? {
-            if entries.contains_key(&key) {
-                return Err(serde::de::Error::custom("duplicate key"));
-            }
-            let value = map.next_value_seed(StrictJsonVisitor)?;
-            entries.insert(key, value.0);
-        }
-        Ok(StrictJsonValue(serde_json::Value::Object(entries)))
-    }
-}
-
-impl<'de> serde::Deserialize<'de> for StrictJsonValue {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::de::Deserializer<'de>,
-    {
-        serde::de::DeserializeSeed::deserialize(StrictJsonVisitor, deserializer)
-    }
-}
-
-fn parse_strict_json(input: &str) -> Result<StrictJsonValue, serde_json::Error> {
-    serde_json::from_str::<StrictJsonValue>(input)
+    })
 }
 
 fn validate_portable_format(
@@ -763,29 +669,22 @@ fn validate_portable_format(
                 });
             }
             if trimmed.starts_with('{') || trimmed.starts_with('[') {
-                parse_strict_json(trimmed).map_err(|e| {
-                    ArtifactPolicyError::InvalidStructuredFormat {
+                let _ = parse_strict_portable_json(filename, "og", trimmed)?;
+            } else {
+                let valid_graph_text = trimmed.contains("->")
+                    || trimmed.contains("--")
+                    || trimmed.contains("node")
+                    || trimmed.contains("edge")
+                    || trimmed.contains('=');
+                if !valid_graph_text {
+                    return Err(ArtifactPolicyError::InvalidStructuredFormat {
                         filename: filename.to_string(),
                         format: "og".to_string(),
-                        detail: format!("JSON inválido: {e}"),
-                    }
-                })?;
-                return Ok("Grafo ontológico (.og) reconhecido e validado".to_string());
-            }
-            let valid_json = parse_strict_json(trimmed).is_ok();
-            let valid_graph_text = trimmed.contains("->")
-                || trimmed.contains("--")
-                || trimmed.contains("node")
-                || trimmed.contains("edge")
-                || trimmed.contains('=');
-            if !valid_json && !valid_graph_text {
-                return Err(ArtifactPolicyError::InvalidStructuredFormat {
-                    filename: filename.to_string(),
-                    format: "og".to_string(),
-                    detail:
-                        "esperado grafo ontológico JSON ou declaração estruturada de nós/arestas"
-                            .to_string(),
-                });
+                        detail:
+                            "esperado grafo ontológico JSON ou declaração estruturada de nós/arestas"
+                                .to_string(),
+                    });
+                }
             }
             Ok("Grafo ontológico (.og) reconhecido e validado".to_string())
         }
@@ -822,24 +721,16 @@ fn validate_portable_format(
             let text = require_utf8(filename, bytes)?;
             let trimmed = text.trim();
             if trimmed.starts_with('{') || trimmed.starts_with('[') {
-                let parsed = parse_strict_json(trimmed).map_err(|e| {
-                    ArtifactPolicyError::InvalidStructuredFormat {
-                        filename: filename.to_string(),
-                        format: "gai".to_string(),
-                        detail: format!("JSON inválido: {e}"),
-                    }
-                })?;
+                let parsed = parse_strict_portable_json(filename, "gai", trimmed)?;
                 if !parsed.is_object() {
                     return Err(ArtifactPolicyError::InvalidStructuredFormat {
                         filename: filename.to_string(),
                         format: "gai".to_string(),
-                        detail: "raiz JSON de pacote .gai deve ser um objeto".to_string(),
+                        detail: "esperado cabeçalho GAI\\0, objeto JSON ou manifesto chave=valor"
+                            .to_string(),
                     });
                 }
-                return Ok("Pacote governado GAI (.gai) validado".to_string());
-            }
-            let valid_kv = trimmed.contains('=');
-            if !valid_kv {
+            } else if !trimmed.contains('=') {
                 return Err(ArtifactPolicyError::InvalidStructuredFormat {
                     filename: filename.to_string(),
                     format: "gai".to_string(),
@@ -854,8 +745,8 @@ fn validate_portable_format(
                 return Ok("Pacote binário ZK-Agent (.zkagent) validado".to_string());
             }
             let text = require_utf8(filename, bytes)?;
-            let valid_json = parse_strict_json(text.trim()).is_ok_and(|v| v.is_object());
-            if !valid_json {
+            let parsed = parse_strict_portable_json(filename, "zkagent", text.trim())?;
+            if !parsed.is_object() {
                 return Err(ArtifactPolicyError::InvalidStructuredFormat {
                     filename: filename.to_string(),
                     format: "zkagent".to_string(),
@@ -891,9 +782,8 @@ fn validate_portable_format(
                 return Ok("Tokenizer binário (.mtok) validado".to_string());
             }
             let text = require_utf8(filename, bytes)?;
-            let valid_json =
-                parse_strict_json(text.trim()).is_ok_and(|v| v.is_object() || v.is_array());
-            if !valid_json {
+            let parsed = parse_strict_portable_json(filename, "mtok", text.trim())?;
+            if !(parsed.is_object() || parsed.is_array()) {
                 return Err(ArtifactPolicyError::InvalidStructuredFormat {
                     filename: filename.to_string(),
                     format: "mtok".to_string(),
@@ -919,13 +809,7 @@ fn validate_portable_format(
         }
         PortableArtifactKind::VocabJson => {
             let text = require_utf8(filename, bytes)?;
-            let parsed = parse_strict_json(text.trim()).map_err(|e| {
-                ArtifactPolicyError::InvalidStructuredFormat {
-                    filename: filename.to_string(),
-                    format: "vocab.json".to_string(),
-                    detail: format!("JSON inválido: {e}"),
-                }
-            })?;
+            let parsed = parse_strict_portable_json(filename, "vocab.json", text.trim())?;
             if !parsed.is_object() {
                 return Err(ArtifactPolicyError::InvalidStructuredFormat {
                     filename: filename.to_string(),
@@ -1460,30 +1344,74 @@ mod tests {
     }
 
     #[test]
-    fn rejects_duplicate_json_keys_and_blocks_json_textual_fallback() {
-        // Chaves duplicadas no nível raiz e aninhadas (incluindo arrays e escape Unicode)
-        let duplicate_cases: &[(&str, &[u8])] = &[
-            ("ontology.og", br#"{"node": "a -> b", "node": "c -> d"}"#),
-            ("ontology.og", br#"[{"edge": "x=y", "edge": "z=w"}]"#),
-            ("agent.gai", br#"{"name": "k=v", "name": "evil=1"}"#),
+    fn f01_rejects_duplicate_json_keys_across_portable_formats_without_fallback_bypass() {
+        // Payloads com chaves duplicadas (incluindo marcadores textuais `node`, `->` e `=`
+        // para garantir ausência de bypass via fallback textual em `.og` e `.gai`).
+        let duplicate_cases: &[(&str, &[u8], &str)] = &[
+            (
+                "ontology.og",
+                br#"{"node": "a -> b", "node": "c = d"}"#,
+                "og",
+            ),
+            (
+                "ontology_array.og",
+                br#"[{"edge": "a->b", "edge": "c->d"}]"#,
+                "og",
+            ),
+            (
+                "agent.gai",
+                br#"{"name": "legit=1", "name": "evil=2"}"#,
+                "gai",
+            ),
+            (
+                "proof.zkagent",
+                br#"{"circuit": "bn254", "circuit": "bypass"}"#,
+                "zkagent",
+            ),
+            ("tokenizer.mtok", br#"{"version": 1, "version": 2}"#, "mtok"),
+            ("tokenizer_arr.mtok", br#"[{"tok": 1, "tok": 2}]"#, "mtok"),
+            ("vocab.json", br#"{"<bos>": 1, "<bos>": 999}"#, "vocab.json"),
+        ];
+
+        for (filename, payload, expected_format) in duplicate_cases {
+            let err = inspect_artifact_bytes(filename, payload).expect_err(&format!(
+                "esperava rejeição fail-closed F0.1 para chave duplicada em {filename}"
+            ));
+            match err {
+                ArtifactPolicyError::InvalidStructuredFormat { format, .. } => {
+                    assert_eq!(
+                        format, *expected_format,
+                        "formato de erro inesperado para {filename}"
+                    );
+                }
+                other => {
+                    panic!("esperava InvalidStructuredFormat para {filename}, obtido {other:?}")
+                }
+            }
+        }
+
+        // Regressão positiva: JSON canônico válido e fallbacks textuais legítimos seguem aceitos.
+        assert!(inspect_artifact_bytes("valid.og", br#"{"nodes": ["a", "b"]}"#).is_ok());
+        assert!(inspect_artifact_bytes("valid_text.og", b"node_a -> node_b").is_ok());
+        assert!(inspect_artifact_bytes("valid_kv.gai", b"name=arkhe\nversion=1\n").is_ok());
+        assert!(inspect_artifact_bytes("valid.mtok", br#"[{"id": 1, "tok": "a"}]"#).is_ok());
+    }
+
+    #[test]
+    fn rejects_nested_unicode_duplicate_keys_and_malformed_json_textual_fallback() {
+        // Chaves duplicadas aninhadas, em arrays e com escape Unicode
+        let nested_duplicate_cases: &[(&str, &[u8])] = &[
             (
                 "agent.gai",
                 br#"{"meta": {"role": "user", "role": "admin"}}"#,
             ),
-            (
-                "proof.zkagent",
-                br#"{"circuit": "bn254", "circuit": "fake"}"#,
-            ),
             ("proof.zkagent", br#"{"inputs": [{"a": 1, "\u0061": 2}]}"#),
-            ("model.mtok", br#"{"vocab": 1, "vocab": 2}"#),
-            ("model.mtok", br#"[{"id": 1, "id": 2}]"#),
-            ("vocab.json", br#"{"arkhe": 1, "arkhe": 2}"#),
             ("vocab.json", br#"{"nested": {"tok": 1, "tok": 2}}"#),
         ];
 
-        for (filename, payload) in duplicate_cases {
+        for (filename, payload) in nested_duplicate_cases {
             let err = inspect_artifact_bytes(filename, payload).expect_err(&format!(
-                "esperava rejeição de chave duplicada para {filename}"
+                "esperava rejeição de chave duplicada aninhada para {filename}"
             ));
             assert!(
                 matches!(err, ArtifactPolicyError::InvalidStructuredFormat { .. }),
@@ -1491,15 +1419,7 @@ mod tests {
             );
         }
 
-        // Erro explícito de chave duplicada no parser estrito
-        let err =
-            parse_strict_json(r#"{"k": 1, "k": 2}"#).expect_err("chave duplicada deve falhar");
-        assert!(
-            err.to_string().contains("duplicate key"),
-            "mensagem de erro deve conter 'duplicate key', obtido: {err}"
-        );
-
-        // Payloads iniciados por '{' ou '[' em .og e .gai não podem fazer fallback textual
+        // Payloads iniciados por '{' ou '[' em .og e .gai com sintaxe malformada não podem fazer fallback textual
         assert!(matches!(
             inspect_artifact_bytes("broken.og", b"{ node -> edge "),
             Err(ArtifactPolicyError::InvalidStructuredFormat { .. })
@@ -1516,11 +1436,5 @@ mod tests {
             inspect_artifact_bytes("array.gai", br#"["key=value"]"#),
             Err(ArtifactPolicyError::InvalidStructuredFormat { .. })
         ));
-
-        // Payloads legítimos (JSON sem duplicatas e texto estruturado sem '{'/'[') seguem aceitos
-        assert!(inspect_artifact_bytes("valid.og", br#"{"nodes": [{"id": 1}]}"#).is_ok());
-        assert!(inspect_artifact_bytes("valid_text.og", b"node_a -> node_b").is_ok());
-        assert!(inspect_artifact_bytes("valid_kv.gai", b"name=arkhe\nversion=1\n").is_ok());
-        assert!(inspect_artifact_bytes("valid.mtok", br#"[{"id": 1}, {"id": 2}]"#).is_ok());
     }
 }

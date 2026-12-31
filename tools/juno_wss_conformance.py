@@ -50,6 +50,9 @@ DEFAULT_MAX_WSS_FRAME_BYTES: int = 65_536
 STRICT_WSS_TLS_VERSIONS: frozenset[str] = frozenset({"TLSv1.3"})
 CANONICAL_VECTORS_REL_PATH: Path = Path("docs/contracts/vectors/aos-cp-vectors-v0.1.json")
 CANONICAL_WSS_REGISTRY_REL_PATH: Path = Path("docs/contracts/AOS-WSS-ENDPOINT-REGISTRY-v0.1.json")
+CANONICAL_WSS_CONFORMANCE_DOC_REL_PATH: Path = Path(
+    "docs/contracts/AOS-WSS-ENDPOINT-CONFORMANCE-v0.1.md"
+)
 
 AUTHORITY_PLANE: bool = False
 IMPLEMENTATION_STATUS: str = "NOT_AUTHORIZED"
@@ -2621,6 +2624,15 @@ def validate_wss_registry_document(registry_doc: dict[str, Any]) -> None:
             "ERR_WSS_IMPLEMENTATION_GATE_VIOLATION",
             "Travas epistêmicas exigem implementation=NOT_AUTHORIZED e freeze=NOT_AUTHORIZED.",
         )
+    if (
+        epistemic_gates.get("default_identity_state")
+        != IdentityObservationStatus.NOT_OBSERVED.value
+    ):
+        raise LayerCRejectionError(
+            "WSS-I07",
+            "ERR_WSS_INITIAL_IDENTITY_PROMOTED",
+            "epistemic_gates.default_identity_state deve ser estritamente 'NOT_OBSERVED'.",
+        )
 
     authority_boundary = registry_doc.get("authority_boundary", {})
     if authority_boundary.get("authority_plane_member") is not False:
@@ -2634,6 +2646,16 @@ def validate_wss_registry_document(registry_doc: dict[str, Any]) -> None:
             "WSS-I01",
             "ERR_WSS_TRANSPORT_AUTHORITY_VIOLATION",
             "authority_boundary.transport_is_authority deve ser estritamente false.",
+        )
+    boundary_invariants = authority_boundary.get("invariants", {})
+    if (
+        not isinstance(boundary_invariants, dict)
+        or boundary_invariants.get("auto_https_to_wss_conversion_allowed") is not False
+    ):
+        raise LayerCRejectionError(
+            "WSS-I03",
+            "ERR_WSS_AUTO_CONVERSION_FORBIDDEN",
+            "authority_boundary.invariants.auto_https_to_wss_conversion_allowed deve ser estritamente false.",
         )
 
     allowed_initial = {
@@ -2678,6 +2700,26 @@ def validate_wss_registry_document(registry_doc: dict[str, Any]) -> None:
                 "ERR_WSS_INITIAL_STATE_CEILING_EXCEEDED",
                 f"Entrada {entry_id} com discovery_state={discovery_state!r} excede teto epistêmico inicial.",
             )
+        identities = entry.get("identities")
+        if not isinstance(identities, dict):
+            raise LayerCRejectionError(
+                "WSS-I07",
+                "ERR_WSS_INITIAL_IDENTITY_INVALID",
+                f"Entrada {entry_id} deve declarar objeto 'identities' com campos iniciais NOT_OBSERVED.",
+            )
+        for id_field in (
+            "tls_certificate_identity",
+            "provider_identity",
+            "protocol_peer_identity",
+        ):
+            id_value = identities.get(id_field)
+            if id_value != IdentityObservationStatus.NOT_OBSERVED.value:
+                raise LayerCRejectionError(
+                    "WSS-I07",
+                    "ERR_WSS_INITIAL_IDENTITY_PROMOTED",
+                    f"Entrada {entry_id} promoveu identidade inicial {id_field}={id_value!r} "
+                    f"(obrigatório 'NOT_OBSERVED' fora do Authority Plane).",
+                )
         address = str(entry.get("address", ""))
         address_class = str(entry.get("address_class", ""))
         taxonomy = classify_address_taxonomy(address)

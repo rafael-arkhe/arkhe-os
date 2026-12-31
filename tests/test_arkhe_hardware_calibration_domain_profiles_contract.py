@@ -41,6 +41,32 @@ EXPECTED_SCHEMA_ID = (
     "ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1.schema.json"
 )
 
+BLOCKED_LITERATURE_CLASSES: tuple[str, ...] = (
+    "SCOPUS_SYSTEMATIC_REVIEW",
+    "BIM_MQTT_TELEMETRY",
+    "CRYOGENIC_CRYSTAL_36K",
+    "ACADEMIC_SEMG_PROTOTYPE",
+    "SIMULATOR_DSE_AIG",
+    "SENSORS_2026",
+    "MOHSIN_2026",
+    "NENCIU_2026",
+    "CHOI_2025",
+    "YAN_2026",
+    "PIETRALUNGA_2026",
+    "SUN_2025",
+)
+QUALIFIED_EMPIRICAL_CLASSES: tuple[str, ...] = (
+    "ACCREDITED_PHYSICAL_MEASUREMENT",
+    "INDEPENDENT_METROLOGY_REPORT",
+    "PILOT_LOT_QUALIFICATION_DATA",
+    "INDUSTRIAL_PRODUCTION_VALIDATION_DATA",
+)
+H4_PLUS_STATES: tuple[str, ...] = (
+    "H4_INDEPENDENT_METROLOGY",
+    "H5_PILOT_QUALIFICATION",
+    "H6_INDUSTRIALLY_VALIDATED",
+)
+
 DOMAIN_VALID_FIXTURES: dict[str, tuple[str, str, str, int]] = {
     "H01": (
         "H01_COMPUTING_METROLOGY_PROFILE",
@@ -90,8 +116,25 @@ def _parse_strict_rfc3339_utc(value: str) -> datetime | None:
         return None
 
 
-def _load_schema() -> dict[str, Any]:
-    return json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
+def _load_schema(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
+    schema_path = repo_root / SCHEMA_REL_PATH
+    if not schema_path.is_file():
+        raise ValueError(f"FAIL_CLOSED: schema ausente: {SCHEMA_REL_PATH.as_posix()}")
+    return json.loads(schema_path.read_text(encoding="utf-8"))
+
+
+def _check_closed_objects(node: Any, path: str, errors: list[str]) -> None:
+    """Garante recursivamente que todos os objetos estruturais declaram additionalProperties: false."""
+    if isinstance(node, dict):
+        if node.get("type") == "object" and node.get("additionalProperties") is not False:
+            errors.append(f"{path}: objeto estrutural sem additionalProperties: false")
+        for key, value in node.items():
+            if key in ("if", "then", "else", "contains", "x-arkhe-contract", "x-aos-contract"):
+                continue
+            _check_closed_objects(value, f"{path}.{key}", errors)
+    elif isinstance(node, list):
+        for idx, item in enumerate(node):
+            _check_closed_objects(item, f"{path}[{idx}]", errors)
 
 
 def _validate_record(schema: dict[str, Any], record: dict[str, Any]) -> list[str]:
@@ -405,3 +448,128 @@ def test_unknown_additional_property_fails_closed() -> None:
     record = _make_valid_record("H01")
     record["unexpected_override"] = True
     assert _validate_record(schema, record)
+
+
+def test_schema_missing_and_closed_objects_fail_closed(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="FAIL_CLOSED: schema ausente"):
+        _load_schema(tmp_path)
+
+    schema = _load_schema()
+    closed_errors: list[str] = []
+    _check_closed_objects(schema, "$", closed_errors)
+    assert closed_errors == [], f"Objetos estruturais abertos encontrados: {closed_errors}"
+
+
+def test_literature_evidence_locks_metadata_and_fail_closed_enforcement() -> None:
+    """Migrado do monólito: valida travas de literatura (HCDP-I11) bloqueando promoção para H4–H6."""
+    schema = _load_schema()
+    locks = schema["x-arkhe-contract"]["literature_evidence_locks"]
+
+    blocked_entries = locks["blocked_for_h4_h6"]
+    assert len(blocked_entries) == 12
+    assert tuple(item["classification"] for item in blocked_entries) == BLOCKED_LITERATURE_CLASSES
+    assert all(item["h4_plus_eligible"] is False for item in blocked_entries)
+    assert all(item["max_maturity_state"] not in H4_PLUS_STATES for item in blocked_entries)
+    assert tuple(locks["qualified_empirical_classes"]) == QUALIFIED_EMPIRICAL_CLASSES
+
+    # Classes de literatura/protótipo/simulador aceitas apenas abaixo de H4 (H0–H3)
+    literature_allowed = [
+        ("SCOPUS_SYSTEMATIC_REVIEW", "H1_THEORETICAL_MODEL"),
+        ("BIM_MQTT_TELEMETRY", "H3_LAB_PROTOTYPE"),
+        ("CRYOGENIC_CRYSTAL_36K", "H3_LAB_PROTOTYPE"),
+        ("ACADEMIC_SEMG_PROTOTYPE", "H3_LAB_PROTOTYPE"),
+        ("SIMULATOR_DSE_AIG", "H2_COMPUTATIONAL_SIMULATION"),
+        ("SENSORS_2026", "H3_LAB_PROTOTYPE"),
+        ("MOHSIN_2026", "H3_LAB_PROTOTYPE"),
+        ("NENCIU_2026", "H3_LAB_PROTOTYPE"),
+        ("CHOI_2025", "H3_LAB_PROTOTYPE"),
+        ("YAN_2026", "H3_LAB_PROTOTYPE"),
+        ("PIETRALUNGA_2026", "H3_LAB_PROTOTYPE"),
+        ("SUN_2025", "H3_LAB_PROTOTYPE"),
+    ]
+    for classification, target_state in literature_allowed:
+        rec = _make_valid_record("H01")
+        rec["evidence_classification"] = classification
+        rec["target_maturity_state"] = target_state
+        rec["h4_plus_eligible"] = False
+        assert _validate_record(schema, rec) == [], (
+            f"Registro não-H4+ ({classification} -> {target_state}) deveria ser aceito"
+        )
+
+    # Classes empíricas qualificadas aceitas em H4–H6 com h4_plus_eligible=True
+    for emp_class in QUALIFIED_EMPIRICAL_CLASSES:
+        rec = _make_valid_record("H02")
+        rec["evidence_classification"] = emp_class
+        rec["target_maturity_state"] = "H4_INDEPENDENT_METROLOGY"
+        rec["h4_plus_eligible"] = True
+        assert _validate_record(schema, rec) == [], (
+            f"Registro empírico qualificado {emp_class} em H4 deveria ser aceito"
+        )
+
+    # Todas as 12 classes de literatura bloqueadas para H4–H6 (com h4_plus_eligible True ou False)
+    for blocked_class in BLOCKED_LITERATURE_CLASSES:
+        for h4_plus_state in H4_PLUS_STATES:
+            for eligible_flag in (True, False):
+                bad_rec = _make_valid_record("H01")
+                bad_rec["evidence_classification"] = blocked_class
+                bad_rec["target_maturity_state"] = h4_plus_state
+                bad_rec["h4_plus_eligible"] = eligible_flag
+                assert _validate_record(schema, bad_rec), (
+                    f"FAIL_CLOSED: {blocked_class} -> {h4_plus_state} "
+                    f"(h4_plus_eligible={eligible_flag}) deveria ser rejeitado"
+                )
+
+    # Scopus e simulador DSE/AIG tampouco podem promover para H3_LAB_PROTOTYPE
+    for non_physical_class in ("SCOPUS_SYSTEMATIC_REVIEW", "SIMULATOR_DSE_AIG"):
+        bad_h3 = _make_valid_record("H01")
+        bad_h3["evidence_classification"] = non_physical_class
+        bad_h3["target_maturity_state"] = "H3_LAB_PROTOTYPE"
+        bad_h3["h4_plus_eligible"] = False
+        assert _validate_record(schema, bad_h3), (
+            f"FAIL_CLOSED: {non_physical_class} não pode promover para H3_LAB_PROTOTYPE"
+        )
+
+    # Scopus não pode promover para H2_COMPUTATIONAL_SIMULATION
+    bad_scopus_h2 = _make_valid_record("H01")
+    bad_scopus_h2["evidence_classification"] = "SCOPUS_SYSTEMATIC_REVIEW"
+    bad_scopus_h2["target_maturity_state"] = "H2_COMPUTATIONAL_SIMULATION"
+    bad_scopus_h2["h4_plus_eligible"] = False
+    assert _validate_record(schema, bad_scopus_h2), (
+        "FAIL_CLOSED: SCOPUS_SYSTEMATIC_REVIEW não pode promover para H2_COMPUTATIONAL_SIMULATION"
+    )
+
+    # dependentRequired: declarar evidence_classification sem target_maturity_state/h4_plus_eligible falha
+    partial_lit = _make_valid_record("H01")
+    partial_lit["evidence_classification"] = "SCOPUS_SYSTEMATIC_REVIEW"
+    assert _validate_record(schema, partial_lit), (
+        "FAIL_CLOSED: evidence_classification isolado sem target_maturity_state/h4_plus_eligible"
+    )
+
+
+@pytest.mark.parametrize("blocked_class", BLOCKED_LITERATURE_CLASSES)
+@pytest.mark.parametrize("h4_plus_state", H4_PLUS_STATES)
+def test_all_12_blocked_literature_categories_block_h4_h6_promotion(
+    blocked_class: str,
+    h4_plus_state: str,
+) -> None:
+    """Verifica que todas as 12 categorias de literatura bloqueiam promoção H4–H6 (fail-closed)."""
+    schema = _load_schema()
+    assert len(BLOCKED_LITERATURE_CLASSES) == 12
+
+    promoted_true = _make_valid_record("H01")
+    promoted_true["target_maturity_state"] = h4_plus_state
+    promoted_true["evidence_classification"] = blocked_class
+    promoted_true["h4_plus_eligible"] = True
+    assert _validate_record(schema, promoted_true), (
+        f"{blocked_class} promovido para {h4_plus_state} com h4_plus_eligible=True "
+        "deveria ser rejeitado fail-closed!"
+    )
+
+    promoted_false = _make_valid_record("H01")
+    promoted_false["target_maturity_state"] = h4_plus_state
+    promoted_false["evidence_classification"] = blocked_class
+    promoted_false["h4_plus_eligible"] = False
+    assert _validate_record(schema, promoted_false), (
+        f"{blocked_class} promovido para {h4_plus_state} com h4_plus_eligible=False "
+        "deveria ser rejeitado fail-closed!"
+    )

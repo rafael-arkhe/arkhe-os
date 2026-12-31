@@ -222,3 +222,25 @@ def test_removing_windows11_glob_leaves_real_suites_uncovered() -> None:
     hypothetical_suite = "test_windows11_future_guard_probe.py"
     assert any(fnmatch.fnmatch(hypothetical_suite, pat) for pat in cg_patterns)
     assert any(fnmatch.fnmatch(f"tests/{hypothetical_suite}", glob) for glob in pl_globs)
+
+
+def test_contracts_guard_runs_windows11_qualification_gate_cli() -> None:
+    """Garante gatilhos e execução `python3 -O --self-test --json` do CLI Windows 11 no CI."""
+    cli_rel_path = "scripts/verify_windows11_qualification_gate.py"
+    expected_cmd = f"python3 -O {cli_rel_path} --self-test --json"
+
+    assert (REPO_ROOT / cli_rel_path).is_file(), (
+        f"FAIL_CLOSED: verificador CLI Windows 11 ausente em disco: {cli_rel_path}"
+    )
+
+    workflow_text = CONTRACTS_GUARD_WORKFLOW.read_text(encoding="utf-8")
+    for trigger in ("push", "pull_request"):
+        paths = _extract_trigger_paths(workflow_text, trigger)
+        assert cli_rel_path in paths, (
+            f"FAIL_CLOSED: gatilho `on.{trigger}.paths` de contracts-guard.yml não inclui "
+            f"`{cli_rel_path}`: {paths!r}"
+        )
+
+    assert expected_cmd in workflow_text, (
+        f"FAIL_CLOSED: passo `{expected_cmd}` ausente em .github/workflows/contracts-guard.yml."
+    )

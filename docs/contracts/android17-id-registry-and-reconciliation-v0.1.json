@@ -79,6 +79,11 @@
       "path": "docs/contracts/ARKHE-ANDROID17-NATIVE-RECOVERY-PROTECTION-CONTRACT-v0.1.md",
       "role": "Contrato normativo pré-implementação de proteção da recuperação nativa Android (AND-B09 / AND-I07) e paridade read-only com AOS-RECOVERY-001; proprietário exclusivo de REC-I01..I10, REC-T01..T12, REC-N001..N012 e REC-B01..B08."
     },
+    "selinux_native_recovery": {
+      "doc_id": "ARKHE-ANDROID17-SELINUX-AND-NATIVE-RECOVERY-CONTRACT-v0.1",
+      "path": "docs/contracts/ARKHE-ANDROID17-SELINUX-AND-NATIVE-RECOVERY-CONTRACT-v0.1.md",
+      "role": "Contrato pré-implementação de políticas SELinux system_ext (AND-B07) e proteção da recuperação nativa Android (AND-B09 / AND-I07); proprietário exclusivo de AND-SR-I01..I10, AND-SR-NT-001..012 (NOT_RUN) e AND-SR-B01..B06."
+    },
     "p1_verifier_and_boot_attestation": {
       "doc_id": "ARKHE-ANDROID17-P1-VERIFIER-AND-BOOT-ATTESTATION-CONTRACT-v0.1",
       "path": "docs/contracts/ARKHE-ANDROID17-P1-VERIFIER-AND-BOOT-ATTESTATION-CONTRACT-v0.1.md",
@@ -159,6 +164,16 @@
       "ids": [
         "REC-I01", "REC-I02", "REC-I03", "REC-I04", "REC-I05",
         "REC-I06", "REC-I07", "REC-I08", "REC-I09", "REC-I10"
+      ]
+    },
+    {
+      "namespace_id": "AND-SR-I",
+      "owner_doc": "selinux_native_recovery",
+      "pattern": "^AND-SR-I(0[1-9]|10)$",
+      "count": 10,
+      "ids": [
+        "AND-SR-I01", "AND-SR-I02", "AND-SR-I03", "AND-SR-I04", "AND-SR-I05",
+        "AND-SR-I06", "AND-SR-I07", "AND-SR-I08", "AND-SR-I09", "AND-SR-I10"
       ]
     },
     {
@@ -342,6 +357,19 @@
       ]
     },
     {
+      "namespace_id": "AND-SR-NT",
+      "owner_doc": "selinux_native_recovery",
+      "exclusive": true,
+      "status": "NOT_RUN",
+      "pattern": "^AND-SR-NT-0(0[1-9]|1[0-2])$",
+      "count": 12,
+      "ids": [
+        "AND-SR-NT-001", "AND-SR-NT-002", "AND-SR-NT-003", "AND-SR-NT-004",
+        "AND-SR-NT-005", "AND-SR-NT-006", "AND-SR-NT-007", "AND-SR-NT-008",
+        "AND-SR-NT-009", "AND-SR-NT-010", "AND-SR-NT-011", "AND-SR-NT-012"
+      ]
+    },
+    {
       "namespace_id": "AND-VA-NT",
       "owner_doc": "p1_verifier_and_boot_attestation",
       "exclusive": true,
@@ -455,6 +483,15 @@
         "ids": [
           "REC-B01", "REC-B02", "REC-B03", "REC-B04",
           "REC-B05", "REC-B06", "REC-B07", "REC-B08"
+        ]
+      },
+      {
+        "namespace_id": "AND-SR-B",
+        "owner_doc": "selinux_native_recovery",
+        "count": 6,
+        "ids": [
+          "AND-SR-B01", "AND-SR-B02", "AND-SR-B03",
+          "AND-SR-B04", "AND-SR-B05", "AND-SR-B06"
         ]
       },
       {
@@ -577,7 +614,7 @@
             "related_blockers": ["AND-TR-B06", "A17-B06", "SEL-B01"]
           }
         ],
-        "related_blockers": ["AND-TR-B06", "A17-B06", "SEL-B01"]
+        "related_blockers": ["AND-TR-B06", "A17-B06", "SEL-B01", "AND-SR-B01", "AND-SR-B02", "AND-SR-B03"]
       },
       {
         "id": "AND-B08",
@@ -599,7 +636,7 @@
             "related_blockers": ["AND-TR-B07", "REC-B01"]
           }
         ],
-        "related_blockers": ["AND-TR-B07", "REC-B01"]
+        "related_blockers": ["AND-TR-B07", "REC-B01", "AND-SR-B04", "AND-SR-B05", "AND-SR-B06"]
       },
       {
         "id": "AND-B10",

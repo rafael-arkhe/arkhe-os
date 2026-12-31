@@ -331,7 +331,7 @@ Este documento atua como especificação-raiz da distribuição `ARKHE-LINUX` na
 <!-- BEGIN: AL-CHILD-CONTRACTS -->
 | Domínio | Identificador do Contrato Filho | Caminho Canônico | Artefato JSON / Vínculo Associado |
 | --- | --- | --- | --- |
-| **Boot e Hardware (`P1`, `P2`)** | `ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1` | `docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md` | `docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json` |
+| **Boot e Hardware (`P1`, `P2`)** | `ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1` | `docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md` | `docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json`; `docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md`; `docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json`; `docs/contracts/ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md` |
 | **DNS 1/5 — Protocolos e Resolvedor (`P4`, `P6`)** | `ARKHE-LINUX-DNS-PROTOCOL-CATALOG-AND-SECURE-RESOLVER-v0.1` | `docs/contracts/ARKHE-LINUX-DNS-PROTOCOL-CATALOG-AND-SECURE-RESOLVER-v0.1.md` | `tests/test_arkhe_linux_dns_protocol_catalog_and_secure_resolver.py` |
 | **DNS 2/5 — Política de Egresso (`P4`, `P6`)** | `ARKHE-LINUX-DNS-EGRESS-POLICY-v0.1` | `docs/contracts/ARKHE-LINUX-DNS-EGRESS-POLICY-v0.1.md` | `tests/test_arkhe_linux_dns_egress_policy.py` |
 | **DNS 3/5 — Inventário de Rede do Host (`P4`)** | `ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1` | `docs/contracts/ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1.md` | `tests/test_arkhe_linux_dns_host_network_inventory.py` |
@@ -340,3 +340,11 @@ Este documento atua como especificação-raiz da distribuição `ARKHE-LINUX` na
 | **Governança `P7`/`P8` e Política MAC (`P3`, `P5`, `P6`)** | `ARKHE-LINUX-GOVERNANCE-AND-MAC-POLICY-CONTRACT-v0.1` | `docs/contracts/ARKHE-LINUX-GOVERNANCE-AND-MAC-POLICY-CONTRACT-v0.1.md` | `docs/contracts/arkhe-linux-governance-mac-bridge-v0.1.json` |
 | **Empacotamento, Repositório APT e Supply Chain (`P4`, `P7`)** | `ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1` | `docs/contracts/ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md` | Consolida `#562`/`#566`; `tests/test_arkhe_linux_packaging_supply_chain_contract.py` |
 <!-- END: AL-CHILD-CONTRACTS -->
+
+### 12.1 Artefatos Normativos de Boot (`P1`, `P2`) em Rascunho (`SPECIFIED_DRAFT`)
+
+| Identificador | Caminho Canônico | Papel Normativo | Estado / Travas Vigentes |
+| --- | --- | --- | --- |
+| `ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1` | `docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md` | Manifesto de Integridade de Referência (RIM) para cadeia UKI, replay `Event Log` TPM 2.0 `SHA-256` e verificação de `Quote` (`nonce` + `AK`). | `SPECIFIED_DRAFT`, `TPM_PROFILE=NOT_FROZEN`, `IMPLEMENTATION=NOT_AUTHORIZED`, `FREEZE=NOT_AUTHORIZED` |
+| `ARKHE-LINUX-BOOT-RIM-v0.1.schema.json` | `docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json` | JSON Schema Draft 2020-12 fechado (`additionalProperties: false`) do Boot RIM e dos 19 campos de evidência (`SHA-256`, 5 chaves, 9 estados). | `SPECIFIED_DRAFT`, `TPM_PROFILE=NOT_FROZEN`, `IMPLEMENTATION=NOT_AUTHORIZED`, `FREEZE=NOT_AUTHORIZED` |
+| `ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1` | `docs/contracts/ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md` | Perfil normativo candidato TCG PC Client `SHA-256` para `x86_64` (`PCR 0..7`, `PCR 11`, `PCR 14`, localidades `0x00^32`, proibição de `SHA-1` e critérios de congelamento). | `PCR_PROFILE=SPECIFIED_DRAFT`, `TPM_PROFILE=NOT_FROZEN`, `ATTESTATION=NOT_IMPLEMENTED`, `IMPLEMENTATION=NOT_AUTHORIZED`, `FREEZE=NOT_AUTHORIZED` |

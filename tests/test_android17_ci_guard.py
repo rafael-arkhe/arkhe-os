@@ -4,8 +4,8 @@ Garante que todas as suítes `tests/test_android*.py` e `tests/test_gm45k*.py`
 existentes em disco e os scripts validadores Android 17 / GM45K sejam
 efetivamente cobertos em:
 - `.github/workflows/contracts-guard.yml` (gatilhos `on.push.paths` e
-  `on.pull_request.paths` incluindo `scripts/verify_gm45k_readonly_inventory.py`
-  e `scripts/verify_android17_phase1_gate.py`, tupla `patterns` do passo de
+  `on.pull_request.paths` incluindo `scripts/verify_android17_phase1_gate.py`
+  e `scripts/verify_gm45k_readonly_inventory.py`, tupla `patterns` do passo de
   execução fail-closed e dependências fixadas `pytest==9.2.0` e
   `jsonschema==4.23.0`);
 - `.github/workflows/python-lint.yml` (array `contract_suites` para
@@ -275,6 +275,18 @@ def test_removing_android_or_gm45k_glob_leaves_real_suites_uncovered() -> None:
         "FAIL_CLOSED: mutação negativa inválida — remover `tests/test_gm45k*.py` de "
         "python-lint.yml deveria deixar suítes GM45K descobertas."
     )
+
+    cg_workflow_text = CONTRACTS_GUARD_WORKFLOW.read_text(encoding="utf-8")
+    for trigger in ("push", "pull_request"):
+        trigger_paths = _extract_trigger_paths(cg_workflow_text, trigger)
+        for validator_script in REQUIRED_VALIDATOR_SCRIPTS:
+            paths_without_script = tuple(p for p in trigger_paths if p != validator_script)
+            assert not any(
+                fnmatch.fnmatch(validator_script, pattern) for pattern in paths_without_script
+            ), (
+                f"FAIL_CLOSED: mutação negativa inválida — remover `{validator_script}` de "
+                f"`on.{trigger}.paths` em contracts-guard.yml deveria deixar o script descoberto."
+            )
 
     hypothetical_android = "test_android17_future_guard_probe.py"
     hypothetical_gm45k = "test_gm45k_future_guard_probe.py"

@@ -1,0 +1,129 @@
+{
+  "policy_id": "arkhe-biomedical-evidence-policy",
+  "policy_version": "0.2.0",
+  "contract_ref": "ARKHE-BIOMEDICAL-EVIDENCE-CONTRACT-v0.1",
+  "semantic_resolutions_ref": "ARKHE-BIOMEDICAL-SCHEMA-SEMANTIC-RESOLUTIONS-v0.1",
+  "cou_schema_ref": "docs/contracts/ARKHE-BIOMEDICAL-COU-001.schema.json",
+  "enforcement_layer": "L2_POLICY_RESOLVER",
+  "epistemic_locks": {
+    "ARCHITECTURE": "NOT_FROZEN",
+    "IMPLEMENTATION": "NOT_AUTHORIZED",
+    "CLINICAL_VALIDATION": "NOT_ESTABLISHED",
+    "REGULATORY_QUALIFICATION": "NOT_ESTABLISHED",
+    "REAL_PARTICIPANT_DATA": "NOT_ACQUIRED",
+    "V3_SCOPE": "DIGITAL_BIOMARKERS_ONLY"
+  },
+  "v3_scope_policy": {
+    "v3_scope": "DIGITAL_BIOMARKERS_ONLY",
+    "allowed_enums": [
+      "DiMe_V3",
+      "DiMe_V3_PLUS"
+    ],
+    "forbidden_legacy_enums": [
+      "V3",
+      "V3+",
+      "DIME_V3"
+    ],
+    "domain_applicability": {
+      "DIGITAL_BIOMARKERS": "ALLOWED_PRIMARY_FRAMEWORK",
+      "DRUG_DISCOVERY": "NOT_APPLICABLE_AS_PRIMARY_FRAMEWORK",
+      "CLINICAL_TRIALS": "NOT_APPLICABLE_AS_PRIMARY_FRAMEWORK"
+    },
+    "dime_affiliation_disclaimer": "O uso dos identificadores DiMe_V3 e DiMe_V3_PLUS não implica afiliação ou endosso pela Digital Medicine Society."
+  },
+  "evidence_level_policy": {
+    "decision_consequence_to_required_evidence_level": {
+      "LOW": "B1",
+      "MEDIUM": "B2",
+      "HIGH": "B3"
+    },
+    "unlisted_decision_consequence_result": "POLICY_UNDEFINED",
+    "synthetic_data_max_stage": "B2",
+    "real_participant_data_required_stages": [
+      "B3",
+      "B4",
+      "B5",
+      "B6"
+    ]
+  },
+  "dnp_derivation_policy": {
+    "semantic_resolution": "SR-02",
+    "finding_ref": "F04",
+    "minimum_predicate_inputs": [
+      "domain",
+      "claim_type",
+      "output_type",
+      "evidence_origin",
+      "decision_consequence"
+    ],
+    "missing_predicate_result": "DNP_ASSESSMENT_INCOMPLETE",
+    "legacy_22_term_list_status": "MAPPING_UNRESOLVED",
+    "canonical_dnp_codes": [
+      "DNP-01",
+      "DNP-02",
+      "DNP-03",
+      "DNP-04",
+      "DNP-05",
+      "DNP-06",
+      "DNP-07",
+      "DNP-08",
+      "DNP-09",
+      "DNP-10",
+      "DNP-11",
+      "DNP-12"
+    ],
+    "universal_dnp_codes": [
+      "DNP-01",
+      "DNP-02",
+      "DNP-04",
+      "DNP-06",
+      "DNP-07",
+      "DNP-09",
+      "DNP-10"
+    ],
+    "dnp_06_policy": {
+      "applies_to_all_domains": true,
+      "implies_universal_dime_v3": false
+    },
+    "non_removable_by_b_level_promotion": [
+      "DNP-05",
+      "DNP-07",
+      "DNP-11",
+      "DNP-12"
+    ],
+    "conditional_rules": {
+      "DNP-03": {
+        "when_domain": "DIGITAL_BIOMARKERS",
+        "when_claim_type": "DIAGNOSTIC"
+      },
+      "DNP-05": {
+        "when_evidence_origin_in": [
+          "SYNTHETIC",
+          "MIXED_SYNTHETIC_AND_REAL"
+        ],
+        "or_any_data_source_is_synthetic": true
+      },
+      "DNP-08": {
+        "when_evidence_origin_in": [
+          "RETROSPECTIVE_REAL"
+        ],
+        "or_achieved_level_in": [
+          "B3"
+        ]
+      },
+      "DNP-11": {
+        "when_output_type_in": [
+          "EXTRAPOLATED_SCORE",
+          "CROSS_COHORT_PREDICTION"
+        ],
+        "or_cou_migration_without_accepted_transfer": true
+      },
+      "DNP-12": {
+        "when_any_transformation_semantic_loss_status_in": [
+          "NOT_ASSESSED",
+          "ASSESSED_PRESENT"
+        ]
+      }
+    }
+  }
+}

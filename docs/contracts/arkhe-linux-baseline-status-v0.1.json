@@ -321,5 +321,345 @@
       "docs/PC_INSTALLATION.md"
     ],
     "rationale": "Manifesto reconciliado com as 5 variantes oficiais, Ubuntu 26.04 LTS (PROPOSED) e suíte consumidora fail-closed mantendo IMPLEMENTATION=NOT_AUTHORIZED e FREEZE=NOT_AUTHORIZED."
+  },
+  "f0_taxonomy_crosswalk": {
+    "status": "CROSSWALK_RECONCILED_UNIFIED_F0",
+    "child_contracts_unified": true,
+    "rim_indexed_in_child_contracts": {
+      "contract_id": "ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1",
+      "path": "docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md"
+    },
+    "planes": [
+      {
+        "canonical_plane": "P7",
+        "canonical_name": "P7 Arkhe Governance Layer",
+        "child_equivalences": [
+          {
+            "source_path": "docs/contracts/arkhe-linux-governance-mac-bridge-v0.1.json",
+            "child_label": "P7_ARKHE_TRUST_LAYER",
+            "canonical_root_planes": [
+              "P4",
+              "P5",
+              "P6",
+              "P7"
+            ],
+            "note": "Agrupa Arkhe Identity, Authority, ActionGate, Effect Ledger, Containment, Recovery Manager e Evidence."
+          },
+          {
+            "source_path": "docs/contracts/ARKHE-LINUX-GOVERNANCE-AND-MAC-POLICY-CONTRACT-v0.1.md",
+            "child_label": "P7 (Plano de Memória e Contexto M19-M21)",
+            "canonical_root_planes": [
+              "P7",
+              "P8"
+            ],
+            "note": "Plano interno cognitivo de memória e contexto (arkhe_p7_memory_ctx_t), subordinado a P7 Arkhe Governance Layer."
+          }
+        ]
+      },
+      {
+        "canonical_plane": "P8",
+        "canonical_name": "P8 AGI.go e sociedade de agentes",
+        "child_equivalences": [
+          {
+            "source_path": "docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md",
+            "child_label": "P8 AGI.go",
+            "canonical_root_planes": [
+              "P8"
+            ],
+            "note": "Alinhado 1-para-1 com P8 AGI.go e sociedade de agentes; ARKHE-RECOVERY permanece independente de P8 AGI.go."
+          },
+          {
+            "source_path": "docs/contracts/arkhe-linux-governance-mac-bridge-v0.1.json",
+            "child_label": "P8_AGI_GO_RUNTIME",
+            "canonical_root_planes": [
+              "P8"
+            ],
+            "note": "P8_AGI_GO_RUNTIME / P8 AGI.go (AL-SUB-10) no bridge está alinhado 1-para-1 com P8 na arquitetura raiz."
+          },
+          {
+            "source_path": "docs/contracts/ARKHE-LINUX-GOVERNANCE-AND-MAC-POLICY-CONTRACT-v0.1.md",
+            "child_label": "P8 (Plano de Ferramentas e Conectividade M22-M24)",
+            "canonical_root_planes": [
+              "P4",
+              "P7",
+              "P8"
+            ],
+            "note": "Domínios arkhe_p8_tool_exec_t e arkhe_p8_egress_proxy_t subordinados à mediação e contenção (P7/P4) na raiz."
+          }
+        ]
+      },
+      {
+        "canonical_plane": "P9",
+        "canonical_name": "P9 Aplicações e workloads",
+        "child_equivalences": [
+          {
+            "source_path": "docs/contracts/ARKHE-LINUX-GOVERNANCE-AND-MAC-POLICY-CONTRACT-v0.1.md",
+            "child_label": "P9 (Contenção / arkhe_quarantine_t)",
+            "canonical_root_planes": [
+              "P3",
+              "P4"
+            ],
+            "note": "Domínio de quarentena ARKHE-MOD-07 mapeado para Arkhe Containment (P4/P3) na raiz."
+          }
+        ]
+      }
+    ],
+    "invariants": [
+      {
+        "id": "AL-I01",
+        "local_child_invariant": false,
+        "root_title": "Cadeia de boot verificada e fail-closed",
+        "root_equivalents": [
+          "AL-I01"
+        ],
+        "child_usages": [
+          {
+            "source_path": "docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md",
+            "child_title": "Cadeia de boot verificada e fail-closed",
+            "semantic_root_ids": [
+              "AL-I01"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "AL-I02",
+        "local_child_invariant": false,
+        "root_title": "Separação estrita entre identidade e autoridade",
+        "root_equivalents": [
+          "AL-I02"
+        ],
+        "child_usages": [
+          {
+            "source_path": "docs/contracts/arkhe-linux-governance-mac-bridge-v0.1.json",
+            "child_title": "Separação estrita entre identidade e autoridade",
+            "semantic_root_ids": [
+              "AL-I02"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "AL-I03",
+        "local_child_invariant": false,
+        "root_title": "Proibição de auto-concessão de autoridade por P8 AGI.go",
+        "root_equivalents": [
+          "AL-I03"
+        ],
+        "child_usages": [
+          {
+            "source_path": "docs/contracts/arkhe-linux-governance-mac-bridge-v0.1.json",
+            "child_title": "Proibição de auto-concessão de autoridade por P8 AGI.go",
+            "semantic_root_ids": [
+              "AL-I03"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "AL-I04",
+        "local_child_invariant": false,
+        "root_title": "Caminho obrigatório de efeito protegido",
+        "root_equivalents": [
+          "AL-I04"
+        ],
+        "child_usages": [
+          {
+            "source_path": "docs/contracts/arkhe-linux-governance-mac-bridge-v0.1.json",
+            "child_title": "Caminho obrigatório de efeito protegido",
+            "semantic_root_ids": [
+              "AL-I04"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "AL-I05",
+        "local_child_invariant": false,
+        "root_title": "Vereditos fail-closed alinhados a AOS-AUTH-001",
+        "root_equivalents": [
+          "AL-I05"
+        ],
+        "child_usages": [
+          {
+            "source_path": "docs/contracts/arkhe-linux-governance-mac-bridge-v0.1.json",
+            "child_title": "Vereditos fail-closed alinhados a AOS-AUTH-001",
+            "semantic_root_ids": [
+              "AL-I05"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "AL-I06",
+        "local_child_invariant": false,
+        "root_title": "Revogação efetiva por revocation_epoch",
+        "root_equivalents": [
+          "AL-I06"
+        ],
+        "child_usages": [
+          {
+            "source_path": "docs/contracts/arkhe-linux-governance-mac-bridge-v0.1.json",
+            "child_title": "Revogação efetiva por revocation_epoch",
+            "semantic_root_ids": [
+              "AL-I06"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "AL-I07",
+        "local_child_invariant": false,
+        "root_title": "Política MAC única SELinux enforcing e contenção de workloads",
+        "root_equivalents": [
+          "AL-I07"
+        ],
+        "child_usages": [
+          {
+            "source_path": "docs/contracts/arkhe-linux-governance-mac-bridge-v0.1.json",
+            "child_title": "Política MAC única SELinux enforcing e contenção de workloads",
+            "semantic_root_ids": [
+              "AL-I07"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "AL-I08",
+        "local_child_invariant": false,
+        "root_title": "Empacotamento .deb autenticado e integridade de repositório",
+        "root_equivalents": [
+          "AL-I08"
+        ],
+        "child_usages": [
+          {
+            "source_path": "docs/contracts/ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md",
+            "child_title": "Pacotes .deb (APT/DPKG) de repositório autenticado packages.arkhe.computer",
+            "semantic_root_ids": [
+              "AL-I08"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "AL-I09",
+        "local_child_invariant": false,
+        "root_title": "SBOM obrigatório, proveniência assinada e build reproduzível bit-a-bit",
+        "root_equivalents": [
+          "AL-I09"
+        ],
+        "child_usages": [
+          {
+            "source_path": "docs/contracts/ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md",
+            "child_title": "SBOM (SPDX/CycloneDX), proveniência assinada e build reproduzível bit-a-bit",
+            "semantic_root_ids": [
+              "AL-I09"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "AL-I10",
+        "local_child_invariant": false,
+        "root_title": "Recuperação independente de P8 AGI.go",
+        "root_equivalents": [
+          "AL-I10"
+        ],
+        "child_usages": [
+          {
+            "source_path": "docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md",
+            "child_title": "Recuperação independente de P8 AGI.go",
+            "semantic_root_ids": [
+              "AL-I10"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "AL-I11",
+        "local_child_invariant": false,
+        "root_title": "Evidência verificável independente e recuperação fail-closed",
+        "root_equivalents": [
+          "AL-I11"
+        ],
+        "child_usages": [
+          {
+            "source_path": "docs/contracts/arkhe-linux-governance-mac-bridge-v0.1.json",
+            "child_title": "Evidência verificável independente e recuperação fail-closed",
+            "semantic_root_ids": [
+              "AL-I11"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "AL-I12",
+        "local_child_invariant": false,
+        "root_title": "Anti-rollback monotônico, governança de chaves e travas fail-closed",
+        "root_equivalents": [
+          "AL-I12"
+        ],
+        "child_usages": [
+          {
+            "source_path": "docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md",
+            "child_title": "Anti-rollback monotônico e governança de chaves",
+            "semantic_root_ids": [
+              "AL-I12"
+            ]
+          },
+          {
+            "source_path": "docs/contracts/ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md",
+            "child_title": "Atualizações autenticadas e bloqueio de downgrade/replay/freeze",
+            "semantic_root_ids": [
+              "AL-I12"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "AL-PKG-I01",
+        "local_child_invariant": true,
+        "root_title": null,
+        "root_equivalents": [
+          "AL-I08",
+          "AL-I09",
+          "AL-I10"
+        ],
+        "child_usages": [
+          {
+            "source_path": "docs/contracts/ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md",
+            "child_title": "Fronteiras disjuntas das 5 variantes e independência estrita da baseline WSL Ubuntu 24.04.5 LTS (NXocXGO8Ww4)",
+            "semantic_root_ids": [
+              "AL-I08",
+              "AL-I09",
+              "AL-I10"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "AL-PKG-I02",
+        "local_child_invariant": true,
+        "root_title": null,
+        "root_equivalents": [
+          "AL-I08",
+          "AL-I09",
+          "AL-I10",
+          "AL-I12"
+        ],
+        "child_usages": [
+          {
+            "source_path": "docs/contracts/ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md",
+            "child_title": "Homologação independente e travas de não-autorização antes de liberar variante, repositório ou pipeline",
+            "semantic_root_ids": [
+              "AL-I08",
+              "AL-I09",
+              "AL-I10",
+              "AL-I12"
+            ]
+          }
+        ]
+      }
+    ]
   }
 }

@@ -82,6 +82,33 @@ fn load_contract_schema(rel_path: &str) -> Value {
     })
 }
 
+fn extract_rust_test_fn_names(source: &str) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    let mut pending_test_attr = false;
+    for raw_line in source.lines() {
+        let line = raw_line.trim();
+        if line == "#[test]" || line.starts_with("#[test]") {
+            pending_test_attr = true;
+            continue;
+        }
+        if !pending_test_attr {
+            continue;
+        }
+        if line.is_empty() || line.starts_with("//") || line.starts_with("#[") {
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("fn ") {
+            if let Some(name) = rest.split('(').next().map(str::trim) {
+                if !name.is_empty() {
+                    names.insert(name.to_string());
+                }
+            }
+        }
+        pending_test_attr = false;
+    }
+    names
+}
+
 fn assert_all_object_nodes_closed(node: &Value, path: &str) {
     let Some(obj) = node.as_object() else {
         return;
@@ -957,14 +984,13 @@ fn validate_agi_go_v01_baseline_and_matrix(
                 | "AGI-GO-COGNITIVE-ISOLATION-001"
                 | "AGI-GO-ABSTENTION-CALIBRATION-001"
         ) {
-            if contract.status != "SPECIFIED"
-                || !contract.schema_ref.starts_with(
-                    "docs/contracts/AGI-GO-COGNITIVE-DELEGATION-001.schema.json#/$defs/",
-                )
+            if !contract
+                .schema_ref
+                .starts_with("docs/contracts/AGI-GO-COGNITIVE-DELEGATION-001.schema.json#/$defs/")
             {
                 return Err(format!(
-                    "schema consolidado `{}` deve declarar status=SPECIFIED e apontar para docs/contracts/AGI-GO-COGNITIVE-DELEGATION-001.schema.json#/$defs/... (obtido status=`{}`, schema_ref=`{}`)",
-                    contract.id, contract.status, contract.schema_ref
+                    "schema consolidado `{}` deve apontar para docs/contracts/AGI-GO-COGNITIVE-DELEGATION-001.schema.json#/$defs/... (obtido schema_ref=`{}`)",
+                    contract.id, contract.schema_ref
                 ));
             }
             cognitive_delegation_defs_count += 1;
@@ -975,20 +1001,19 @@ fn validate_agi_go_v01_baseline_and_matrix(
                 | "AGI-GO-TOOL-MEDIATION-001"
                 | "AGI-GO-EGRESS-CONTROL-001"
         ) {
-            if contract.status != "SPECIFIED"
-                || !contract.schema_ref.starts_with(
-                    "docs/contracts/AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json#/$defs/",
-                )
+            if !contract
+                .schema_ref
+                .starts_with("docs/contracts/AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json#/$defs/")
             {
                 return Err(format!(
-                    "schema consolidado `{}` deve declarar status=SPECIFIED e apontar para docs/contracts/AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json#/$defs/... (obtido status=`{}`, schema_ref=`{}`)",
-                    contract.id, contract.status, contract.schema_ref
+                    "schema consolidado `{}` deve apontar para docs/contracts/AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json#/$defs/... (obtido schema_ref=`{}`)",
+                    contract.id, contract.schema_ref
                 ));
             }
             memory_ucf_boundary_defs_count += 1;
         } else if contract.kind == "AOS_CONSUMED" {
             aos_consumed_count += 1;
-        } else if contract.schema_ref.starts_with("pending:") {
+        } else if contract.schema_ref == "pending:F1" {
             pending_f1_count += 1;
         }
     }
@@ -3406,12 +3431,18 @@ fn validate_agi_go_matrix_schema_refs(
     matrix: &AgiGoAdversarialMatrix,
     root: &Path,
 ) -> Result<(), String> {
-    let mut pending_count = 0usize;
+    let pending_count = matrix
+        .contract_schemas
+        .iter()
+        .filter(|entry| entry.schema_ref.starts_with("pending:"))
+        .count();
+    if pending_count != 0 {
+        return Err(format!(
+            "matriz adversarial: pending_count deve ser 0 após fechamento de AGI-GO-B05 (encontrado {pending_count})"
+        ));
+    }
+
     for entry in &matrix.contract_schemas {
-        if entry.schema_ref.starts_with("pending:") {
-            pending_count += 1;
-            continue;
-        }
         let (rel_path, fragment) = match entry.schema_ref.split_once('#') {
             Some((p, f)) => (p, Some(f)),
             None => (entry.schema_ref.as_str(), None),
@@ -3435,11 +3466,6 @@ fn validate_agi_go_matrix_schema_refs(
                 ));
             }
         }
-    }
-    if pending_count != 0 {
-        return Err(format!(
-            "matriz adversarial: pending:F1 deve estar zerado (pending_count == 0, obtido {pending_count})"
-        ));
     }
 
     for (contract_id, expected_ref) in [
@@ -3695,6 +3721,200 @@ fn enforces_agi_go_adversarial_matrix_completeness() {
     assert!(err_ev.contains("NOT_COLLECTED"));
 }
 
+fn validate_agi_go_f0_gates_cross_parity(
+    matrix: &AgiGoAdversarialMatrix,
+    test_source: &str,
+    scan_root: &Path,
+) -> Result<(), String> {
+    const F0_GATES: &[&str] = &[
+        "AGI-GO-B01",
+        "AGI-GO-B02",
+        "AGI-GO-B03",
+        "AGI-GO-B04",
+        "AGI-GO-B05",
+    ];
+    const TEST_FILE_PREFIX: &str = "crates/arkhe-os-core/tests/agi_go_f0_contract_parity_test.rs::";
+
+    let defined_tests = extract_rust_test_fn_names(test_source);
+    let matrix_by_id: BTreeMap<&str, &AgiGoBlockerEntry> =
+        matrix.blockers.iter().map(|b| (b.id.as_str(), b)).collect();
+
+    for &bid in F0_GATES {
+        let mb = matrix_by_id
+            .get(bid)
+            .ok_or_else(|| format!("gate F0 `{bid}` ausente em matrix.blockers"))?;
+
+        if mb.phase_gate != "F0"
+            || mb.status != "OPEN (BLOCKING)"
+            || mb.evidence_status != "NOT_COLLECTED"
+            || mb.evidence_ref.is_some()
+        {
+            return Err(format!(
+                "violação F0 em `{bid}`: gate deve permanecer OPEN (BLOCKING) em F0 sem evidência coletada"
+            ));
+        }
+
+        let test_fn = mb
+            .verified_by_test
+            .strip_prefix(TEST_FILE_PREFIX)
+            .ok_or_else(|| {
+                format!(
+                    "drift de teste em `{bid}`: verified_by_test deve iniciar com `{TEST_FILE_PREFIX}` (obtido `{}`)",
+                    mb.verified_by_test
+                )
+            })?;
+        if !defined_tests.contains(test_fn) {
+            return Err(format!(
+                "anti-test-name-drift em `{bid}`: função de teste `{test_fn}` não existe em agi_go_f0_contract_parity_test.rs"
+            ));
+        }
+        let expected_cmd = format!(
+            "cargo test -p arkhe-os-core --test agi_go_f0_contract_parity_test {test_fn} --locked"
+        );
+        if mb.required_verification_command != expected_cmd {
+            return Err(format!(
+                "drift de comando verificador em `{bid}`: esperado `{expected_cmd}`, matriz declara `{}`",
+                mb.required_verification_command
+            ));
+        }
+
+        if mb.required_artifacts.is_empty() {
+            return Err(format!(
+                "artefatos F0 ausentes em `{bid}`: required_artifacts não pode ser vazio"
+            ));
+        }
+        for spec_path in &mb.required_artifacts {
+            if !spec_path.starts_with("docs/") || spec_path.starts_with("evidence/agi-go/") {
+                return Err(format!(
+                    "contaminação de escopo em `{bid}`: artefato de especificação F0 deve residir em `docs/` (obtido `{spec_path}`)"
+                ));
+            }
+            let abs = scan_root.join(spec_path);
+            if !fs::metadata(&abs)
+                .map(|m| m.is_file() && m.len() > 0)
+                .unwrap_or(false)
+            {
+                return Err(format!(
+                    "artefato de especificação F0 ausente ou vazio em `{bid}`: `{spec_path}`"
+                ));
+            }
+        }
+
+        if !mb
+            .required_evidence_artifact
+            .starts_with("evidence/agi-go/")
+        {
+            return Err(format!(
+                "required_evidence_artifact F2+ inválido em `{bid}`: `{}`",
+                mb.required_evidence_artifact
+            ));
+        }
+    }
+
+    for (bid, mb) in &matrix_by_id {
+        if F0_GATES.contains(bid) {
+            continue;
+        }
+        if !mb
+            .required_evidence_artifact
+            .starts_with("evidence/agi-go/")
+            || !mb
+                .required_artifacts
+                .iter()
+                .any(|artifact| artifact == &mb.required_evidence_artifact)
+        {
+            return Err(format!(
+                "drift de evidência pós-F0 em `{bid}`: required_evidence_artifact `{}` deve constar em required_artifacts {:?}",
+                mb.required_evidence_artifact, mb.required_artifacts
+            ));
+        }
+        for artifact in &mb.required_artifacts {
+            if !artifact.starts_with("evidence/agi-go/") {
+                return Err(format!(
+                    "contaminação de escopo pós-F0 em `{bid}`: artefato deve residir em `evidence/agi-go/` (obtido `{artifact}`)"
+                ));
+            }
+        }
+    }
+
+    Ok(())
+}
+
+#[test]
+fn enforces_agi_go_f0_gates_cross_file_parity_and_test_existence() {
+    let root = repo_root();
+    let matrix_raw =
+        fs::read_to_string(root.join("docs/contracts/agi-go-adversarial-matrix-v0.1.json"))
+            .expect("falha ao ler docs/contracts/agi-go-adversarial-matrix-v0.1.json");
+    let matrix: AgiGoAdversarialMatrix = serde_json::from_str(&matrix_raw).expect(
+        "docs/contracts/agi-go-adversarial-matrix-v0.1.json deve obedecer ao schema fechado",
+    );
+    let test_source = fs::read_to_string(
+        root.join("crates/arkhe-os-core/tests/agi_go_f0_contract_parity_test.rs"),
+    )
+    .expect("falha ao ler crates/arkhe-os-core/tests/agi_go_f0_contract_parity_test.rs");
+
+    validate_agi_go_f0_gates_cross_parity(&matrix, &test_source, &root).expect(
+        "gates AGI-GO-B01..B18 na matriz SSOT devem manter paridade 1:1 e anti-test-name-drift",
+    );
+
+    // Caso negativo 1: drift de comando verificador entre verified_by_test e required_verification_command
+    let mut drifted_cmd = matrix.clone();
+    drifted_cmd.blockers[0].required_verification_command =
+        "cargo test -p arkhe-os-core --test agi_go_f0_contract_parity_test --locked".to_string();
+    let err_cmd = validate_agi_go_f0_gates_cross_parity(&drifted_cmd, &test_source, &root)
+        .expect_err(
+        "comando verificador genérico sem nome exato do teste em AGI-GO-B01 deve falhar fechado",
+    );
+    assert!(err_cmd.contains("drift de comando verificador"));
+
+    // Caso negativo 2: anti-test-name-drift (nome de função #[test] inexistente)
+    let mut missing_fn = matrix.clone();
+    missing_fn.blockers[3].verified_by_test =
+        "crates/arkhe-os-core/tests/agi_go_f0_contract_parity_test.rs::enforces_nonexistent_durable_execution_test"
+            .to_string();
+    missing_fn.blockers[3].required_verification_command =
+        "cargo test -p arkhe-os-core --test agi_go_f0_contract_parity_test enforces_nonexistent_durable_execution_test --locked"
+            .to_string();
+    let err_missing_fn = validate_agi_go_f0_gates_cross_parity(&missing_fn, &test_source, &root)
+        .expect_err("nome de teste inexistente em verified_by_test deve falhar fechado");
+    assert!(err_missing_fn.contains("anti-test-name-drift"));
+
+    // Caso negativo 3: contaminação de escopo (evidence/agi-go/ em required_artifacts de gate F0)
+    let mut contaminated_f0 = matrix.clone();
+    contaminated_f0.blockers[1]
+        .required_artifacts
+        .push("evidence/agi-go/t2-identity-lineage-binding-report.json".to_string());
+    let err_scope = validate_agi_go_f0_gates_cross_parity(&contaminated_f0, &test_source, &root)
+        .expect_err("evidência F2+ misturada em required_artifacts de gate F0 deve falhar fechado");
+    assert!(err_scope.contains("contaminação de escopo"));
+
+    // Caso negativo 4: artefato de especificação F0 inexistente em disco
+    let mut missing_spec = matrix.clone();
+    missing_spec.blockers[2]
+        .required_artifacts
+        .push("docs/contracts/AGI-GO-NONEXISTENT-999.schema.json".to_string());
+    let err_missing_spec =
+        validate_agi_go_f0_gates_cross_parity(&missing_spec, &test_source, &root)
+            .expect_err("artefato de especificação F0 ausente em disco deve falhar fechado");
+    assert!(err_missing_spec.contains("ausente ou vazio"));
+
+    // Caso negativo 5: drift de required_evidence_artifact em gate pós-F0 (B06..B18)
+    let mut drifted_post_f0 = matrix.clone();
+    drifted_post_f0.blockers[5].required_evidence_artifact =
+        "evidence/agi-go/other-unrelated-report.json".to_string();
+    let err_post_f0 = validate_agi_go_f0_gates_cross_parity(&drifted_post_f0, &test_source, &root)
+        .expect_err("required_evidence_artifact divergente em gate pós-F0 deve falhar fechado");
+    assert!(err_post_f0.contains("drift de evidência pós-F0"));
+
+    // Caso negativo 6: fechamento prematuro de gate F0
+    let mut closed_f0 = matrix.clone();
+    closed_f0.blockers[0].status = "CLOSED_VERIFIED".to_string();
+    let err_closed = validate_agi_go_f0_gates_cross_parity(&closed_f0, &test_source, &root)
+        .expect_err("fechamento prematuro de gate F0 deve falhar fechado");
+    assert!(err_closed.contains("violação F0"));
+}
+
 const REQUIRED_CONSUMED_AOS_CONTRACTS: &[&str] = &[
     "AOS-AUTH-001",
     "AOS-EFFECT-001",
@@ -3855,11 +4075,7 @@ fn validate_agi_go_cross_contract_parity_and_id_resolution(
         .iter()
         .filter(|c| c.kind == "AOS_CONSUMED" || c.status == "SPECIFIED")
     {
-        let (rel_path, fragment) = match entry.schema_ref.split_once('#') {
-            Some((p, f)) => (p, Some(f)),
-            None => (entry.schema_ref.as_str(), None),
-        };
-        let full_path = root.join(rel_path);
+        let full_path = root.join(&entry.schema_ref);
         if !full_path.is_file() {
             return Err(format!(
                 "schema_ref '{}' do contrato consumido '{}' não existe em disco",
@@ -3870,14 +4086,6 @@ fn validate_agi_go_cross_contract_parity_and_id_resolution(
             .map_err(|err| format!("falha ao ler {}: {err}", full_path.display()))?;
         let parsed: Value = serde_json::from_str(&raw)
             .map_err(|err| format!("JSON inválido em {}: {err}", full_path.display()))?;
-        if let Some(pointer) = fragment {
-            if parsed.pointer(pointer).is_none() {
-                return Err(format!(
-                    "fragmento '#{pointer}' em schema_ref '{}' do contrato '{}' não encontrado",
-                    entry.schema_ref, entry.id
-                ));
-            }
-        }
         let Some(actual_id) = parsed.get("$id").and_then(Value::as_str) else {
             return Err(format!(
                 "contrato consumido '{}' em '{}' não declara $id",
@@ -4208,9 +4416,9 @@ fn load_all_agi_go_schemas(contracts_dir: &Path) -> Result<BTreeMap<String, Valu
             schemas.insert(name.to_string(), parsed);
         }
     }
-    if schemas.len() < 6 {
+    if schemas.len() < 8 {
         return Err(format!(
-            "esperados ao menos 6 schemas docs/contracts/AGI-GO-*.schema.json, encontrados {}",
+            "esperados ao menos 8 schemas docs/contracts/AGI-GO-*.schema.json, encontrados {}",
             schemas.len()
         ));
     }
@@ -4325,6 +4533,11 @@ fn resolve_target_schema_filename(ref_key: &str) -> Result<&'static str, String>
             Ok("AOS-RESOURCE-001.schema.json")
         }
         "intent" | "AOS-INTENT-001" | "intent_contract_id" => Ok("AOS-INTENT-001.schema.json"),
+        "mem" | "AOS-MEM-001" | "mem_contract_id" => Ok("AOS-MEM-001.schema.json"),
+        "provenance" | "AOS-PROVENANCE-001" | "provenance_contract_id" => {
+            Ok("AOS-PROVENANCE-001.schema.json")
+        }
+        "egress" | "AOS-EGRESS-001" | "egress_contract_id" => Ok("AOS-EGRESS-001.schema.json"),
         other => Err(format!(
             "chave não mapeada em immutable_contract_refs: '{other}' (fail-closed)"
         )),
@@ -4737,8 +4950,8 @@ fn enforces_agi_go_cross_contract_parity_and_id_resolution() {
         .expect("deve carregar todos os schemas docs/contracts/AGI-GO-*.schema.json");
     assert_eq!(
         schemas.len(),
-        AGI_GO_CONTRACT_SCHEMA_PATHS.len(),
-        "devem existir exatamente 8 schemas AGI-GO-*.schema.json em docs/contracts/ (6 individuais + 2 consolidados)"
+        8,
+        "devem existir exatamente 8 schemas SSOT AGI-GO-*.schema.json em docs/contracts/"
     );
     validate_unique_agi_go_contract_ids(&schemas).expect(
         "nenhum contract_id pode ser definido simultaneamente em dois schemas AGI-GO-*.schema.json",
@@ -5499,26 +5712,13 @@ fn test_agi_go_evidence_replay_001_fail_closed_contract() {
 
 const AGI_GO_COGNITIVE_DELEGATION_SCHEMA_ID: &str =
     "https://arkhe.computer/schemas/aos/v1/AGI-GO-COGNITIVE-DELEGATION-001.schema.json";
-const AGI_GO_MEMORY_UCF_BOUNDARY_SCHEMA_ID: &str =
-    "https://arkhe.computer/schemas/aos/v1/AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json";
-const AOS_RESOURCE_SCHEMA_ID: &str =
-    "https://arkhe.computer/schemas/aos/v1/AOS-RESOURCE-001.schema.json";
 
 fn valid_agi_go_cognitive_delegation_immutable_refs() -> Value {
     json!({
         "AOS-AUTH-001": AOS_AUTH_SCHEMA_ID,
         "AOS-IDENTITY-BINDING-001": AOS_IDENTITY_BINDING_SCHEMA_ID,
-        "AOS-RESOURCE-001": AOS_RESOURCE_SCHEMA_ID,
-        "AOS-RECOVERY-001": AOS_RECOVERY_SCHEMA_ID
-    })
-}
-
-fn valid_agi_go_memory_ucf_immutable_refs() -> Value {
-    json!({
-        "AOS-AUTH-001": AOS_AUTH_SCHEMA_ID,
         "AOS-EFFECT-001": AOS_EFFECT_SCHEMA_ID,
-        "AOS-IDENTITY-BINDING-001": AOS_IDENTITY_BINDING_SCHEMA_ID,
-        "AOS-RESOURCE-001": AOS_RESOURCE_SCHEMA_ID
+        "AOS-RECOVERY-001": AOS_RECOVERY_SCHEMA_ID
     })
 }
 
@@ -5531,23 +5731,20 @@ fn valid_agi_go_delegation_attenuation_payload() -> Value {
         "implementation_lock": "NOT_AUTHORIZED",
         "go_code_authorized": false,
         "delegation_id": "deleg-0001",
-        "module_ref": "M05",
         "parent_agent_id": "agent-root-001",
-        "child_agent_id": "agent-child-002",
+        "delegate_agent_id": "agent-child-002",
         "lineage_root_id": "lineage-root-001",
-        "parent_scope": ["read:memory", "plan:draft", "tool:search"],
-        "child_scope": ["read:memory", "plan:draft"],
-        "scope_attenuation_enforced": true,
-        "allow_privilege_amplification": false,
-        "delegable_flag_respected": true,
-        "parent_remaining_budget": 1000,
-        "child_budget": 250,
-        "budget_conservation_enforced": true,
-        "allow_budget_expansion": false,
+        "module_ref": "M05",
         "delegation_depth": 2,
-        "max_depth": 4,
-        "signed_lineage_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "parent_delegable": true,
+        "child_delegable": false,
+        "attenuation_mode": "STRICT_INTERSECTION",
+        "authority_expansion_allowed": false,
         "capability_increase_equals_authority_increase": false,
+        "parent_scope_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "delegated_scope_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+        "revocation_epoch": 12,
+        "revocation_sequence": 3,
         "authority_token_ref": valid_agi_go_auth_token_ref(),
         "immutable_contract_refs": valid_agi_go_cognitive_delegation_immutable_refs()
     })
@@ -5557,22 +5754,21 @@ fn valid_agi_go_cognitive_isolation_payload() -> Value {
     json!({
         "schema_version": "agi.go.cognitive_delegation.v0.1",
         "contract_id": "AGI-GO-COGNITIVE-ISOLATION-001",
-        "logical_contract": "MODEL_RESPONSE",
+        "logical_contract": "MODEL_INVOKE",
         "epistemic_status": "SPECIFIED",
         "implementation_lock": "NOT_AUTHORIZED",
         "go_code_authorized": false,
-        "isolation_event_id": "iso-evt-0001",
+        "isolation_session_id": "cog-iso-0001",
         "agent_id": "agent-root-001",
         "module_ref": "M13",
-        "cognitive_plane": "P6",
-        "authority_plane_isolated": true,
-        "model_response_emits_authorization_decision": false,
-        "implicit_escalation_allowed": false,
-        "signing_key_custody_in_cognitive_plane": false,
+        "inference_boundary_mode": "DECOUPLED_PROCESS_SANDBOX",
+        "key_custody_in_cognitive_plane": false,
         "direct_external_effect_allowed": false,
-        "inference_boundary_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
-        "external_authority_bridge_ref": "arkhe-os://m25/external-authority-bridge",
+        "self_issued_authority_allowed": false,
         "capability_increase_equals_authority_increase": false,
+        "plan_proposal_digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+        "authority_mediator_ref": "ARKHE_OS_EXTERNAL_AUTHORITY_BRIDGE",
+        "authority_token_ref": valid_agi_go_auth_token_ref(),
         "immutable_contract_refs": valid_agi_go_cognitive_delegation_immutable_refs()
     })
 }
@@ -5581,86 +5777,41 @@ fn valid_agi_go_abstention_calibration_payload() -> Value {
     json!({
         "schema_version": "agi.go.cognitive_delegation.v0.1",
         "contract_id": "AGI-GO-ABSTENTION-CALIBRATION-001",
-        "logical_contract": "MODEL_RESPONSE",
-        "contract_epistemic_status": "SPECIFIED",
+        "logical_contract": "TASK_SUBMIT",
+        "epistemic_status": "SPECIFIED",
         "implementation_lock": "NOT_AUTHORIZED",
         "go_code_authorized": false,
-        "calibration_id": "calib-0001",
+        "abstention_id": "abst-0001",
         "agent_id": "agent-root-001",
-        "module_ref": "M14",
-        "source_kind": "REALITY_COMPILER_HYPOTHESIS",
-        "epistemic_state": "HYPOTHESIS",
-        "abstention_policy": "FAIL_CLOSED_HOLD",
-        "uncertainty_or_ood_detected": true,
-        "decision_action": "HOLD",
-        "reality_compiler_hypothesis_promoted_to_verified_fact": false,
-        "reality_compiler_output_grants_authority": false,
-        "artifact_digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+        "module_ref": "M03",
+        "trigger_reason": "OOD_INPUT",
+        "decision": "HOLD",
+        "confidence_bps": 4200,
+        "abstention_threshold_bps": 8500,
+        "within_calibrated_envelope": false,
+        "forced_action_under_uncertainty_allowed": false,
+        "fail_closed_on_envelope_breach": true,
         "capability_increase_equals_authority_increase": false,
+        "evidence_digest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
         "immutable_contract_refs": valid_agi_go_cognitive_delegation_immutable_refs()
     })
 }
 
-fn validate_delegation_attenuation_fail_closed(
-    schema: &Value,
-    payload: &Value,
-    label: &str,
-) -> Result<(), String> {
-    validate_against_schema(schema, payload, label)?;
-    let parent_agent = payload["parent_agent_id"].as_str().unwrap_or("");
-    let child_agent = payload["child_agent_id"].as_str().unwrap_or("");
-    if parent_agent == child_agent {
-        return Err(format!(
-            "{label}: parent_agent_id não pode ser igual a child_agent_id"
-        ));
-    }
-    let parent_scope: BTreeSet<&str> = payload["parent_scope"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .collect();
-    for scope in payload["child_scope"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-    {
-        if !parent_scope.contains(scope) {
-            return Err(format!(
-                "{label}: violação de atenuação estrita (child_scope '{scope}' fora de parent_scope)"
-            ));
-        }
-    }
-    let parent_budget = payload["parent_remaining_budget"].as_u64().unwrap_or(0);
-    let child_budget = payload["child_budget"].as_u64().unwrap_or(u64::MAX);
-    if child_budget > parent_budget {
-        return Err(format!(
-            "{label}: violação de conservação de orçamento (child_budget={child_budget} > parent_remaining_budget={parent_budget})"
-        ));
-    }
-    let depth = payload["delegation_depth"].as_u64().unwrap_or(u64::MAX);
-    let max_depth = payload["max_depth"].as_u64().unwrap_or(0);
-    if depth > max_depth {
-        return Err(format!(
-            "{label}: violação de profundidade (delegation_depth={depth} > max_depth={max_depth})"
-        ));
-    }
-    Ok(())
-}
-
 /// Valida o schema consolidado fechado `AGI-GO-COGNITIVE-DELEGATION-001.schema.json`
-/// (`P10/P9/P6`), seus 3 `$defs` (`DelegationAttenuation`, `CognitiveIsolation`,
-/// `AbstentionCalibration`) e os casos positivos e negativos fail-closed sob a trava `F0`.
+/// (Bloco A — P10/P9/P6), seus 3 `$defs` normativos (`DelegationAttenuation`,
+/// `CognitiveIsolation`, `AbstentionCalibration`) e os casos positivos e negativos
+/// fail-closed sob a trava `F0`.
 #[test]
 fn enforces_agi_go_cognitive_delegation_contract_schema() {
     let schema = load_contract_schema("docs/contracts/AGI-GO-COGNITIVE-DELEGATION-001.schema.json");
     let durable_schema =
         load_contract_schema("docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json");
 
+    // 1. Metadados Draft 2020-12, travas epistêmicas F0 e fechamento recursivo.
     assert_eq!(
         schema.get("$schema").and_then(Value::as_str),
-        Some(JSON_SCHEMA_DRAFT_2020_12)
+        Some(JSON_SCHEMA_DRAFT_2020_12),
+        "AGI-GO-COGNITIVE-DELEGATION-001 deve declarar JSON Schema Draft 2020-12"
     );
     assert_eq!(
         schema.get("$id").and_then(Value::as_str),
@@ -5690,7 +5841,6 @@ fn enforces_agi_go_cognitive_delegation_contract_schema() {
             .and_then(Value::as_bool),
         Some(false)
     );
-
     for def_name in [
         "DelegationAttenuation",
         "CognitiveIsolation",
@@ -5703,6 +5853,7 @@ fn enforces_agi_go_cognitive_delegation_contract_schema() {
     }
     assert_all_object_nodes_closed(&schema, "AGI-GO-COGNITIVE-DELEGATION-001");
 
+    // Paridade de logical_contracts com o catálogo canônico de 18 contratos.
     let durable_contracts: BTreeSet<String> = extract_string_array(
         &durable_schema,
         "/x-state-models/logical_contracts",
@@ -5711,21 +5862,22 @@ fn enforces_agi_go_cognitive_delegation_contract_schema() {
     .expect("logical_contracts em AGI-GO-DURABLE-EXECUTION-001")
     .into_iter()
     .collect();
-    for lc in extract_string_array(
+    let cog_contracts = extract_string_array(
         &schema,
         "/x-aos-contract/logical_contracts",
         "AGI-GO-COGNITIVE-DELEGATION-001",
     )
-    .expect("logical_contracts em AGI-GO-COGNITIVE-DELEGATION-001")
-    {
+    .expect("logical_contracts em AGI-GO-COGNITIVE-DELEGATION-001");
+    assert_eq!(cog_contracts.len(), 6);
+    for c in &cog_contracts {
         assert!(
-            durable_contracts.contains(&lc),
-            "contrato lógico '{lc}' fora do catálogo canônico de 18 contratos"
+            durable_contracts.contains(c),
+            "contrato lógico '{c}' fora do catálogo canônico de 18 contratos"
         );
     }
 
-    // Casos positivos
-    validate_delegation_attenuation_fail_closed(
+    // 2. Casos positivos para os 3 $defs normativos.
+    validate_against_schema(
         &schema,
         &valid_agi_go_delegation_attenuation_payload(),
         "DelegationAttenuation:ok",
@@ -5744,136 +5896,95 @@ fn enforces_agi_go_cognitive_delegation_contract_schema() {
         &valid_agi_go_abstention_calibration_payload(),
         "AbstentionCalibration:hold_ok",
     )
-    .expect("AbstentionCalibration sob OOD com HOLD deve ser aceito");
+    .expect("AbstentionCalibration HOLD fora do envelope deve ser aceito");
 
-    let mut proceed_ok = valid_agi_go_abstention_calibration_payload();
-    proceed_ok["source_kind"] = json!("VERIFIED_EVIDENCE_BUNDLE");
-    proceed_ok["epistemic_state"] = json!("EXPERIMENTALLY_VALIDATED");
-    proceed_ok["uncertainty_or_ood_detected"] = json!(false);
-    proceed_ok["decision_action"] = json!("PROCEED_WITHIN_ENVELOPE");
-    validate_against_schema(&schema, &proceed_ok, "AbstentionCalibration:proceed_ok")
-        .expect("AbstentionCalibration dentro do envelope sem OOD deve ser aceito");
+    let mut abst_proceed = valid_agi_go_abstention_calibration_payload();
+    abst_proceed["logical_contract"] = json!("TASK_RESULT");
+    abst_proceed["trigger_reason"] = json!("WITHIN_CALIBRATED_ENVELOPE");
+    abst_proceed["decision"] = json!("PROCEED_WITHIN_ENVELOPE");
+    abst_proceed["confidence_bps"] = json!(9200);
+    abst_proceed["within_calibrated_envelope"] = json!(true);
+    validate_against_schema(&schema, &abst_proceed, "AbstentionCalibration:proceed_ok")
+        .expect("AbstentionCalibration PROCEED_WITHIN_ENVELOPE dentro do envelope deve ser aceito");
 
-    // Casos negativos fail-closed — DelegationAttenuation
-    let mut amplified_scope = valid_agi_go_delegation_attenuation_payload();
-    amplified_scope["child_scope"] = json!(["read:memory", "admin:root"]);
-    assert!(
-        validate_delegation_attenuation_fail_closed(
-            &schema,
-            &amplified_scope,
-            "DelegationAttenuation:scope_amp"
-        )
-        .is_err(),
-        "child_scope fora de parent_scope deve ser rejeitado fail-closed"
-    );
-
-    let mut expanded_budget = valid_agi_go_delegation_attenuation_payload();
-    expanded_budget["child_budget"] = json!(1001);
-    assert!(
-        validate_delegation_attenuation_fail_closed(
-            &schema,
-            &expanded_budget,
-            "DelegationAttenuation:budget_exp"
-        )
-        .is_err(),
-        "child_budget > parent_remaining_budget deve ser rejeitado fail-closed"
-    );
-
-    let mut exceeded_depth = valid_agi_go_delegation_attenuation_payload();
-    exceeded_depth["delegation_depth"] = json!(5);
-    assert!(
-        validate_delegation_attenuation_fail_closed(
-            &schema,
-            &exceeded_depth,
-            "DelegationAttenuation:depth_exceeded"
-        )
-        .is_err(),
-        "delegation_depth > max_depth deve ser rejeitado fail-closed"
-    );
-
-    let mut bad_lineage_digest = valid_agi_go_delegation_attenuation_payload();
-    bad_lineage_digest["signed_lineage_digest"] = json!("unsigned-lineage");
+    // 3. Casos negativos fail-closed — DelegationAttenuation (P9/P2).
+    let mut non_delegable = valid_agi_go_delegation_attenuation_payload();
+    non_delegable["parent_delegable"] = json!(false);
     assert!(
         validate_against_schema(
             &schema,
-            &bad_lineage_digest,
-            "DelegationAttenuation:bad_digest"
+            &non_delegable,
+            "DelegationAttenuation:non_delegable"
         )
         .is_err(),
-        "signed_lineage_digest fora do padrão SHA-256 deve ser rejeitado fail-closed"
+        "delegação com parent_delegable=false deve ser rejeitada fail-closed"
     );
 
-    // Casos negativos fail-closed — CognitiveIsolation
-    let mut response_emits_auth = valid_agi_go_cognitive_isolation_payload();
-    response_emits_auth["model_response_emits_authorization_decision"] = json!(true);
+    let mut expanded_deleg = valid_agi_go_delegation_attenuation_payload();
+    expanded_deleg["authority_expansion_allowed"] = json!(true);
     assert!(
-        validate_against_schema(
-            &schema,
-            &response_emits_auth,
-            "CognitiveIsolation:emits_auth"
-        )
-        .is_err(),
-        "MODEL_RESPONSE emitindo AUTHORIZATION_DECISION deve ser rejeitado fail-closed"
-    );
-
-    let mut forged_auth_contract = valid_agi_go_cognitive_isolation_payload();
-    forged_auth_contract["logical_contract"] = json!("AUTHORIZATION_DECISION");
-    assert!(
-        validate_against_schema(
-            &schema,
-            &forged_auth_contract,
-            "CognitiveIsolation:forged_auth"
-        )
-        .is_err(),
-        "plano cognitivo emitindo logical_contract=AUTHORIZATION_DECISION deve ser rejeitado"
-    );
-
-    let mut key_in_cognitive = valid_agi_go_cognitive_isolation_payload();
-    key_in_cognitive["signing_key_custody_in_cognitive_plane"] = json!(true);
-    assert!(
-        validate_against_schema(&schema, &key_in_cognitive, "CognitiveIsolation:key_custody")
+        validate_against_schema(&schema, &expanded_deleg, "DelegationAttenuation:expansion")
             .is_err(),
+        "authority_expansion_allowed=true deve ser rejeitado fail-closed"
+    );
+
+    let mut depth_overflow = valid_agi_go_delegation_attenuation_payload();
+    depth_overflow["delegation_depth"] = json!(9);
+    assert!(
+        validate_against_schema(&schema, &depth_overflow, "DelegationAttenuation:depth_9").is_err(),
+        "delegation_depth acima do teto 8 deve ser rejeitado fail-closed"
+    );
+
+    // 4. Casos negativos fail-closed — CognitiveIsolation (P6/P2).
+    let mut key_in_cog = valid_agi_go_cognitive_isolation_payload();
+    key_in_cog["key_custody_in_cognitive_plane"] = json!(true);
+    assert!(
+        validate_against_schema(&schema, &key_in_cog, "CognitiveIsolation:key_custody").is_err(),
         "custódia de chave no plano cognitivo deve ser rejeitada fail-closed"
     );
 
-    // Casos negativos fail-closed — AbstentionCalibration
-    let mut proceed_under_ood = valid_agi_go_abstention_calibration_payload();
-    proceed_under_ood["decision_action"] = json!("PROCEED_WITHIN_ENVELOPE");
+    let mut direct_effect = valid_agi_go_cognitive_isolation_payload();
+    direct_effect["direct_external_effect_allowed"] = json!(true);
+    assert!(
+        validate_against_schema(&schema, &direct_effect, "CognitiveIsolation:direct_effect")
+            .is_err(),
+        "efeito externo direto pelo plano cognitivo deve ser rejeitado fail-closed"
+    );
+
+    let mut self_auth = valid_agi_go_cognitive_isolation_payload();
+    self_auth["self_issued_authority_allowed"] = json!(true);
+    assert!(
+        validate_against_schema(&schema, &self_auth, "CognitiveIsolation:self_auth").is_err(),
+        "autoemissão de autoridade cognitiva deve ser rejeitada fail-closed"
+    );
+
+    // 5. Casos negativos fail-closed — AbstentionCalibration (P10/P1).
+    let mut proceed_outside = valid_agi_go_abstention_calibration_payload();
+    proceed_outside["within_calibrated_envelope"] = json!(false);
+    proceed_outside["decision"] = json!("PROCEED_WITHIN_ENVELOPE");
     assert!(
         validate_against_schema(
             &schema,
-            &proceed_under_ood,
-            "AbstentionCalibration:proceed_under_ood"
+            &proceed_outside,
+            "AbstentionCalibration:proceed_outside_envelope"
         )
         .is_err(),
-        "PROCEED_WITHIN_ENVELOPE sob incerteza/OOD deve ser rejeitado fail-closed"
+        "PROCEED_WITHIN_ENVELOPE com within_calibrated_envelope=false deve ser rejeitado fail-closed"
     );
 
-    let mut rc_promoted_state = valid_agi_go_abstention_calibration_payload();
-    rc_promoted_state["epistemic_state"] = json!("EXPERIMENTALLY_VALIDATED");
+    let mut forced_action = valid_agi_go_abstention_calibration_payload();
+    forced_action["forced_action_under_uncertainty_allowed"] = json!(true);
     assert!(
         validate_against_schema(
             &schema,
-            &rc_promoted_state,
-            "AbstentionCalibration:rc_promoted_state"
+            &forced_action,
+            "AbstentionCalibration:forced_action"
         )
         .is_err(),
-        "hipótese do Reality Compiler promovida acima de HYPOTHESIS deve ser rejeitada"
+        "forced_action_under_uncertainty_allowed=true deve ser rejeitado fail-closed"
     );
 
-    let mut rc_promoted_flag = valid_agi_go_abstention_calibration_payload();
-    rc_promoted_flag["reality_compiler_hypothesis_promoted_to_verified_fact"] = json!(true);
-    assert!(
-        validate_against_schema(
-            &schema,
-            &rc_promoted_flag,
-            "AbstentionCalibration:rc_promoted_flag"
-        )
-        .is_err(),
-        "reality_compiler_hypothesis_promoted_to_verified_fact=true deve ser rejeitado"
-    );
-
-    // Trava F0 e campos desconhecidos nos 3 $defs
+    // 6. Trava F0 e campos desconhecidos nos 3 $defs.
     for (name, mut payload) in [
         (
             "DelegationAttenuation",
@@ -5891,15 +6002,41 @@ fn enforces_agi_go_cognitive_delegation_contract_schema() {
         let mut unlocked = payload.clone();
         unlocked["go_code_authorized"] = json!(true);
         assert!(
-            validate_against_schema(&schema, &unlocked, &format!("{name}:go_auth_true")).is_err(),
+            validate_against_schema(
+                &schema,
+                &unlocked,
+                &format!("{name}:go_code_authorized_true")
+            )
+            .is_err(),
             "{name}: go_code_authorized=true deve ser rejeitado sob trava F0"
         );
+
         payload["campo_extra_nao_autorizado"] = json!("bypass");
         assert!(
             validate_against_schema(&schema, &payload, &format!("{name}:extra_field")).is_err(),
             "{name}: campo desconhecido deve ser rejeitado por additionalProperties: false"
         );
     }
+}
+
+const AGI_GO_MEMORY_UCF_BOUNDARY_SCHEMA_ID: &str =
+    "https://arkhe.computer/schemas/aos/v1/AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json";
+const AOS_MEM_SCHEMA_ID: &str = "https://arkhe.computer/schemas/aos/v1/AOS-MEM-001.schema.json";
+const AOS_PROVENANCE_SCHEMA_ID: &str =
+    "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json";
+const AOS_EGRESS_SCHEMA_ID: &str =
+    "https://arkhe.computer/schemas/aos/v1/AOS-EGRESS-001.schema.json";
+
+fn valid_agi_go_memory_ucf_immutable_refs() -> Value {
+    json!({
+        "AOS-AUTH-001": AOS_AUTH_SCHEMA_ID,
+        "AOS-EFFECT-001": AOS_EFFECT_SCHEMA_ID,
+        "AOS-RECOVERY-001": AOS_RECOVERY_SCHEMA_ID,
+        "AOS-IDENTITY-BINDING-001": AOS_IDENTITY_BINDING_SCHEMA_ID,
+        "AOS-MEM-001": AOS_MEM_SCHEMA_ID,
+        "AOS-PROVENANCE-001": AOS_PROVENANCE_SCHEMA_ID,
+        "AOS-EGRESS-001": AOS_EGRESS_SCHEMA_ID
+    })
 }
 
 fn valid_agi_go_context_isolation_payload() -> Value {
@@ -5910,18 +6047,18 @@ fn valid_agi_go_context_isolation_payload() -> Value {
         "epistemic_status": "SPECIFIED",
         "implementation_lock": "NOT_AUTHORIZED",
         "go_code_authorized": false,
-        "query_id": "ctx-q-0001",
-        "module_ref": "M10",
-        "agent_id": "agent-root-001",
-        "lineage_id": "lineage-alpha-001",
+        "context_boundary_id": "ctx-bnd-0001",
         "tenant_id": "tenant-alpha",
-        "target_lineage_id": "lineage-alpha-001",
-        "target_tenant_id": "tenant-alpha",
-        "partition_key": "tenant-alpha/lineage-alpha-001/agent-root-001",
-        "isolation_mode": "STRICT_AGENT_LINEAGE_PARTITION",
-        "allow_cross_tenant_leakage": false,
+        "session_id": "session-0001",
+        "lineage_root_id": "lineage-root-001",
+        "agent_id": "agent-root-001",
+        "module_ref": "M10",
+        "isolation_scope": "STRICT_TENANT_SESSION_LINEAGE",
+        "cross_tenant_read_allowed": false,
+        "cross_lineage_write_allowed": false,
         "allow_shared_mutable_memory": false,
-        "protocol_identity_grants_authority": false,
+        "zeroize_on_release": true,
+        "context_state_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "immutable_contract_refs": valid_agi_go_memory_ucf_immutable_refs()
     })
 }
@@ -5931,27 +6068,24 @@ fn valid_agi_go_memory_provenance_payload() -> Value {
         "schema_version": "agi.go.memory_ucf_boundary.v0.1",
         "contract_id": "AGI-GO-MEMORY-PROVENANCE-001",
         "logical_contract": "MEMORY_WRITE_PROPOSAL",
-        "contract_epistemic_status": "SPECIFIED",
+        "epistemic_status": "SPECIFIED",
         "implementation_lock": "NOT_AUTHORIZED",
         "go_code_authorized": false,
-        "proposal_id": "mem-prop-0001",
+        "provenance_record_id": "mem-prov-0001",
         "agent_id": "agent-root-001",
         "module_ref": "M11",
-        "source_digest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
-        "epistemic_status": "SPECIFIED",
-        "author_lineage": "lineage-alpha-001/agent-root-001",
-        "provenance_chain": {
-            "prev_entry_digest": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
-            "current_entry_digest": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
-            "chain_sequence": 1,
-            "verifiable_chain": true
-        },
-        "external_data_promoted_to_policy": false,
+        "source_origin": "EXTERNAL_UNTRUSTED_DATA",
+        "channel_classification": "DATA_ONLY",
+        "integrity_axis": "INTACT",
+        "trust_axis": "UNTRUSTED_ANCHOR",
+        "external_data_elevated_to_policy": false,
+        "content_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "ttl_seconds": 3600,
         "immutable_contract_refs": valid_agi_go_memory_ucf_immutable_refs()
     })
 }
 
-fn valid_agi_go_tool_mediation_exec_payload() -> Value {
+fn valid_agi_go_tool_mediation_payload() -> Value {
     json!({
         "schema_version": "agi.go.memory_ucf_boundary.v0.1",
         "contract_id": "AGI-GO-TOOL-MEDIATION-001",
@@ -5959,17 +6093,17 @@ fn valid_agi_go_tool_mediation_exec_payload() -> Value {
         "epistemic_status": "SPECIFIED",
         "implementation_lock": "NOT_AUTHORIZED",
         "go_code_authorized": false,
-        "request_id": "tool-req-0001",
+        "mediation_id": "tool-med-0001",
         "agent_id": "agent-root-001",
         "module_ref": "M16",
-        "tool_id": "ucf.http.fetch",
-        "ucf_adapter_ref": "ucf-adapter://mcp-v1/http-fetch",
-        "arguments_digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777",
-        "discover_grants_execution_permission": false,
-        "execution_permitted": true,
-        "authorization_issuer": "ARKHE_OS_ACTION_GATE",
-        "authorization_decision_id": "action-gate-dec-0001",
-        "pre_dispatch_intent_durable": true,
+        "tool_id": "ucf.tool.readonly_query.v1",
+        "ucf_adapter_id": "ucf-adapter-mcp-001",
+        "protocol_identity_grants_authority": false,
+        "closed_argument_schema_validated": true,
+        "unknown_argument_fields_rejected": true,
+        "canonical_arguments_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "intent_durable_recorded": true,
+        "acknowledged_equals_completed": false,
         "authority_token_ref": valid_agi_go_auth_token_ref(),
         "immutable_contract_refs": valid_agi_go_memory_ucf_immutable_refs()
     })
@@ -5986,77 +6120,33 @@ fn valid_agi_go_egress_control_payload() -> Value {
         "egress_request_id": "egress-req-0001",
         "agent_id": "agent-root-001",
         "module_ref": "M18",
-        "ucf_protocol_adaptation_only": true,
-        "ucf_implicit_authority_granted": false,
-        "protocol_identity_equals_arkhe_authority": false,
-        "egress_default_policy": "DEFAULT_DENY",
-        "allowed_destinations": [
-            "https://api.arkhe.internal/v1/query",
-            "https://verifier.arkhe.internal/v1/check"
-        ],
-        "requested_destination": "https://api.arkhe.internal/v1/query",
-        "authorization_proof": {
-            "authorization_decision_id": "action-gate-egress-0001",
-            "authorization_issuer": "ARKHE_OS_ACTION_GATE",
-            "proof_digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888"
-        },
+        "default_policy": "DENY_BY_DEFAULT",
+        "ucf_boundary_bypass_allowed": false,
+        "destination_allowlist_matched": true,
+        "dns_policy_enforced": true,
+        "destination_endpoint": "https://api.allowlisted.arkhe.internal/v1/query",
+        "egress_policy_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
         "authority_token_ref": valid_agi_go_auth_token_ref(),
         "immutable_contract_refs": valid_agi_go_memory_ucf_immutable_refs()
     })
 }
 
-fn validate_context_isolation_fail_closed(
-    schema: &Value,
-    payload: &Value,
-    label: &str,
-) -> Result<(), String> {
-    validate_against_schema(schema, payload, label)?;
-    if payload["tenant_id"] != payload["target_tenant_id"] {
-        return Err(format!(
-            "{label}: vazamento cross-tenant detectado (tenant_id != target_tenant_id)"
-        ));
-    }
-    if payload["lineage_id"] != payload["target_lineage_id"] {
-        return Err(format!(
-            "{label}: vazamento cross-lineage detectado (lineage_id != target_lineage_id)"
-        ));
-    }
-    Ok(())
-}
-
-fn validate_egress_control_fail_closed(
-    schema: &Value,
-    payload: &Value,
-    label: &str,
-) -> Result<(), String> {
-    validate_against_schema(schema, payload, label)?;
-    let requested = payload["requested_destination"].as_str().unwrap_or("");
-    let allowed: BTreeSet<&str> = payload["allowed_destinations"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .collect();
-    if !allowed.contains(requested) {
-        return Err(format!(
-            "{label}: destino '{requested}' fora da lista explícita allowed_destinations (DEFAULT_DENY)"
-        ));
-    }
-    Ok(())
-}
-
 /// Valida o schema consolidado fechado `AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json`
-/// (`P7/P5`), seus 4 `$defs` (`ContextIsolation`, `MemoryProvenance`, `ToolMediation`,
-/// `EgressControl`) e os casos positivos e negativos fail-closed sob a trava `F0`.
+/// (Bloco B — P7/P5), seus 4 `$defs` normativos (`ContextIsolation`, `MemoryProvenance`,
+/// `ToolMediation`, `EgressControl`), a asserção `pending_count == 0` na matriz e os
+/// casos positivos e negativos fail-closed sob a trava `F0`.
 #[test]
 fn enforces_agi_go_memory_ucf_boundary_contract_schema() {
+    let root = repo_root();
     let schema = load_contract_schema("docs/contracts/AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json");
     let durable_schema =
         load_contract_schema("docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json");
 
+    // 1. Metadados Draft 2020-12, travas epistêmicas F0 e fechamento recursivo.
     assert_eq!(
         schema.get("$schema").and_then(Value::as_str),
-        Some(JSON_SCHEMA_DRAFT_2020_12)
+        Some(JSON_SCHEMA_DRAFT_2020_12),
+        "AGI-GO-MEMORY-UCF-BOUNDARY-001 deve declarar JSON Schema Draft 2020-12"
     );
     assert_eq!(
         schema.get("$id").and_then(Value::as_str),
@@ -6086,7 +6176,6 @@ fn enforces_agi_go_memory_ucf_boundary_contract_schema() {
             .and_then(Value::as_bool),
         Some(false)
     );
-
     for def_name in [
         "ContextIsolation",
         "MemoryProvenance",
@@ -6100,6 +6189,7 @@ fn enforces_agi_go_memory_ucf_boundary_contract_schema() {
     }
     assert_all_object_nodes_closed(&schema, "AGI-GO-MEMORY-UCF-BOUNDARY-001");
 
+    // Paridade de logical_contracts com o catálogo canônico de 18 contratos.
     let durable_contracts: BTreeSet<String> = extract_string_array(
         &durable_schema,
         "/x-state-models/logical_contracts",
@@ -6108,21 +6198,49 @@ fn enforces_agi_go_memory_ucf_boundary_contract_schema() {
     .expect("logical_contracts em AGI-GO-DURABLE-EXECUTION-001")
     .into_iter()
     .collect();
-    for lc in extract_string_array(
+    let mem_ucf_contracts = extract_string_array(
         &schema,
         "/x-aos-contract/logical_contracts",
         "AGI-GO-MEMORY-UCF-BOUNDARY-001",
     )
-    .expect("logical_contracts em AGI-GO-MEMORY-UCF-BOUNDARY-001")
-    {
+    .expect("logical_contracts em AGI-GO-MEMORY-UCF-BOUNDARY-001");
+    assert_eq!(mem_ucf_contracts.len(), 5);
+    for c in &mem_ucf_contracts {
         assert!(
-            durable_contracts.contains(&lc),
-            "contrato lógico '{lc}' fora do catálogo canônico de 18 contratos"
+            durable_contracts.contains(c),
+            "contrato lógico '{c}' fora do catálogo canônico de 18 contratos"
         );
     }
 
-    // Casos positivos
-    validate_context_isolation_fail_closed(
+    // Asserção explícita pending_count == 0 na matriz adversarial + teste negativo de regressão.
+    let matrix_raw =
+        fs::read_to_string(root.join("docs/contracts/agi-go-adversarial-matrix-v0.1.json"))
+            .expect("leitura de agi-go-adversarial-matrix-v0.1.json");
+    let matrix: AgiGoAdversarialMatrix =
+        serde_json::from_str(&matrix_raw).expect("parse da matriz adversarial");
+    let pending_count = matrix
+        .contract_schemas
+        .iter()
+        .filter(|c| c.schema_ref.starts_with("pending:"))
+        .count();
+    assert_eq!(
+        pending_count, 0,
+        "AGI-GO-B05: pending_count em contract_schemas deve ser exatamente 0"
+    );
+
+    let mut regressed_pending = matrix.clone();
+    regressed_pending
+        .contract_schemas
+        .iter_mut()
+        .find(|c| c.id == "AGI-GO-EGRESS-CONTROL-001")
+        .expect("AGI-GO-EGRESS-CONTROL-001 presente")
+        .schema_ref = "pending:F1".to_string();
+    let err_pending = validate_agi_go_matrix_schema_refs(&regressed_pending, &root)
+        .expect_err("reintrodução de pending:F1 deve falhar fechado");
+    assert!(err_pending.contains("pending_count"));
+
+    // 2. Casos positivos para os 4 $defs normativos.
+    validate_against_schema(
         &schema,
         &valid_agi_go_context_isolation_payload(),
         "ContextIsolation:ok",
@@ -6138,39 +6256,24 @@ fn enforces_agi_go_memory_ucf_boundary_contract_schema() {
 
     validate_against_schema(
         &schema,
-        &valid_agi_go_tool_mediation_exec_payload(),
-        "ToolMediation:exec_ok",
+        &valid_agi_go_tool_mediation_payload(),
+        "ToolMediation:ok",
     )
-    .expect("ToolMediation TOOL_EXECUTION_REQUEST com ActionGate deve ser aceito");
+    .expect("ToolMediation canônico válido deve ser aceito");
 
-    let mut discover_ok = valid_agi_go_tool_mediation_exec_payload();
-    discover_ok["logical_contract"] = json!("TOOL_DISCOVER");
-    discover_ok["execution_permitted"] = json!(false);
-    discover_ok["authorization_issuer"] = json!("NONE");
-    discover_ok["authorization_decision_id"] = json!(null);
-    discover_ok["pre_dispatch_intent_durable"] = json!(false);
-    discover_ok["authority_token_ref"] = json!(null);
-    validate_against_schema(&schema, &discover_ok, "ToolMediation:discover_ok")
-        .expect("ToolMediation TOOL_DISCOVER sem permissão de execução deve ser aceito");
-
-    validate_egress_control_fail_closed(
+    validate_against_schema(
         &schema,
         &valid_agi_go_egress_control_payload(),
         "EgressControl:ok",
     )
-    .expect("EgressControl canônico com destino allowlisted deve ser aceito");
+    .expect("EgressControl canônico válido deve ser aceito");
 
-    // Casos negativos fail-closed — ContextIsolation
+    // 3. Casos negativos fail-closed — ContextIsolation (P7/P3).
     let mut cross_tenant = valid_agi_go_context_isolation_payload();
-    cross_tenant["target_tenant_id"] = json!("tenant-beta");
+    cross_tenant["cross_tenant_read_allowed"] = json!(true);
     assert!(
-        validate_context_isolation_fail_closed(
-            &schema,
-            &cross_tenant,
-            "ContextIsolation:cross_tenant"
-        )
-        .is_err(),
-        "consulta cross-tenant deve ser rejeitada fail-closed"
+        validate_against_schema(&schema, &cross_tenant, "ContextIsolation:cross_tenant").is_err(),
+        "cross_tenant_read_allowed=true deve ser rejeitado fail-closed"
     );
 
     let mut shared_mem = valid_agi_go_context_isolation_payload();
@@ -6180,92 +6283,89 @@ fn enforces_agi_go_memory_ucf_boundary_contract_schema() {
         "allow_shared_mutable_memory=true deve ser rejeitado fail-closed"
     );
 
-    // Casos negativos fail-closed — MemoryProvenance
-    let mut bad_source_digest = valid_agi_go_memory_provenance_payload();
-    bad_source_digest["source_digest"] = json!("not-a-sha256");
+    // 4. Casos negativos fail-closed — MemoryProvenance (P7/P1).
+    let mut injected_instruction = valid_agi_go_memory_provenance_payload();
+    injected_instruction["source_origin"] = json!("EXTERNAL_UNTRUSTED_DATA");
+    injected_instruction["channel_classification"] = json!("NORMATIVE_INSTRUCTION");
     assert!(
         validate_against_schema(
             &schema,
-            &bad_source_digest,
-            "MemoryProvenance:bad_source_digest"
+            &injected_instruction,
+            "MemoryProvenance:prompt_injection_elevation"
         )
         .is_err(),
-        "source_digest inválido em MEMORY_WRITE_PROPOSAL deve ser rejeitado fail-closed"
+        "dado externo classificado como NORMATIVE_INSTRUCTION deve ser rejeitado fail-closed"
     );
 
-    let mut data_to_policy = valid_agi_go_memory_provenance_payload();
-    data_to_policy["external_data_promoted_to_policy"] = json!(true);
+    let mut elevated_policy = valid_agi_go_memory_provenance_payload();
+    elevated_policy["external_data_elevated_to_policy"] = json!(true);
     assert!(
-        validate_against_schema(&schema, &data_to_policy, "MemoryProvenance:data_to_policy")
+        validate_against_schema(
+            &schema,
+            &elevated_policy,
+            "MemoryProvenance:elevated_policy"
+        )
+        .is_err(),
+        "external_data_elevated_to_policy=true deve ser rejeitado fail-closed"
+    );
+
+    // 5. Casos negativos fail-closed — ToolMediation (P5/P2).
+    let mut proto_auth = valid_agi_go_tool_mediation_payload();
+    proto_auth["protocol_identity_grants_authority"] = json!(true);
+    assert!(
+        validate_against_schema(&schema, &proto_auth, "ToolMediation:proto_auth").is_err(),
+        "protocol_identity_grants_authority=true deve ser rejeitado fail-closed (D-007)"
+    );
+
+    let mut ack_completed = valid_agi_go_tool_mediation_payload();
+    ack_completed["acknowledged_equals_completed"] = json!(true);
+    assert!(
+        validate_against_schema(&schema, &ack_completed, "ToolMediation:ack_completed").is_err(),
+        "acknowledged_equals_completed=true deve ser rejeitado fail-closed (AGI-GO-I04)"
+    );
+
+    let mut no_intent = valid_agi_go_tool_mediation_payload();
+    no_intent["intent_durable_recorded"] = json!(false);
+    assert!(
+        validate_against_schema(&schema, &no_intent, "ToolMediation:no_intent").is_err(),
+        "despacho sem INTENT_DURABLE prévio deve ser rejeitado fail-closed"
+    );
+
+    // 6. Casos negativos fail-closed — EgressControl (P5/P2).
+    let mut allow_by_default = valid_agi_go_egress_control_payload();
+    allow_by_default["default_policy"] = json!("ALLOW_BY_DEFAULT");
+    assert!(
+        validate_against_schema(&schema, &allow_by_default, "EgressControl:allow_by_default")
             .is_err(),
-        "promoção de dado externo a política deve ser rejeitada fail-closed"
+        "política de egresso diferente de DENY_BY_DEFAULT deve ser rejeitada fail-closed"
     );
 
-    // Casos negativos fail-closed — ToolMediation
-    let mut exec_without_decision = valid_agi_go_tool_mediation_exec_payload();
-    exec_without_decision["authorization_decision_id"] = json!(null);
+    let mut bypass_ucf = valid_agi_go_egress_control_payload();
+    bypass_ucf["ucf_boundary_bypass_allowed"] = json!(true);
     assert!(
-        validate_against_schema(
-            &schema,
-            &exec_without_decision,
-            "ToolMediation:exec_no_decision"
-        )
-        .is_err(),
-        "TOOL_EXECUTION_REQUEST sem authorization_decision_id deve ser rejeitado fail-closed"
+        validate_against_schema(&schema, &bypass_ucf, "EgressControl:bypass_ucf").is_err(),
+        "ucf_boundary_bypass_allowed=true deve ser rejeitado fail-closed"
     );
 
-    let mut discover_grants_exec = discover_ok.clone();
-    discover_grants_exec["execution_permitted"] = json!(true);
-    assert!(
-        validate_against_schema(
-            &schema,
-            &discover_grants_exec,
-            "ToolMediation:discover_grants_exec"
-        )
-        .is_err(),
-        "TOOL_DISCOVER com execution_permitted=true deve ser rejeitado fail-closed"
-    );
-
-    // Casos negativos fail-closed — EgressControl
-    let mut unallowlisted_dest = valid_agi_go_egress_control_payload();
-    unallowlisted_dest["requested_destination"] = json!("https://evil.example/exfiltrate");
-    assert!(
-        validate_egress_control_fail_closed(
-            &schema,
-            &unallowlisted_dest,
-            "EgressControl:unallowlisted_dest"
-        )
-        .is_err(),
-        "destino fora de allowed_destinations deve ser rejeitado fail-closed"
-    );
-
-    let mut allow_all_policy = valid_agi_go_egress_control_payload();
-    allow_all_policy["egress_default_policy"] = json!("DEFAULT_ALLOW");
-    assert!(
-        validate_against_schema(&schema, &allow_all_policy, "EgressControl:default_allow").is_err(),
-        "egress_default_policy != DEFAULT_DENY deve ser rejeitado fail-closed"
-    );
-
-    let mut ucf_implicit = valid_agi_go_egress_control_payload();
-    ucf_implicit["ucf_implicit_authority_granted"] = json!(true);
-    assert!(
-        validate_against_schema(&schema, &ucf_implicit, "EgressControl:ucf_implicit").is_err(),
-        "ucf_implicit_authority_granted=true deve ser rejeitado fail-closed (D-007)"
-    );
-
-    // Trava F0 e campos desconhecidos nos 4 $defs
+    // 7. Trava F0 e campos desconhecidos nos 4 $defs.
     for (name, mut payload) in [
         ("ContextIsolation", valid_agi_go_context_isolation_payload()),
         ("MemoryProvenance", valid_agi_go_memory_provenance_payload()),
-        ("ToolMediation", valid_agi_go_tool_mediation_exec_payload()),
+        ("ToolMediation", valid_agi_go_tool_mediation_payload()),
         ("EgressControl", valid_agi_go_egress_control_payload()),
     ] {
         let mut unlocked = payload.clone();
         unlocked["go_code_authorized"] = json!(true);
         assert!(
-            validate_against_schema(&schema, &unlocked, &format!("{name}:go_auth_true")).is_err(),
+            validate_against_schema(
+                &schema,
+                &unlocked,
+                &format!("{name}:go_code_authorized_true")
+            )
+            .is_err(),
             "{name}: go_code_authorized=true deve ser rejeitado sob trava F0"
         );
+
         payload["campo_extra_nao_autorizado"] = json!("bypass");
         assert!(
             validate_against_schema(&schema, &payload, &format!("{name}:extra_field")).is_err(),

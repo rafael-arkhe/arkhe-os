@@ -13,6 +13,7 @@ from __future__ import annotations
 import fnmatch
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -1310,6 +1311,86 @@ def validate_ruff_format_contract(root: Path) -> int:
     return 0
 
 
+def validate_ruff_format_check(root: Path) -> int:
+    ruff_bin = shutil.which("ruff")
+    if not ruff_bin:
+        print(
+            "skip: ruff-format-check skipped (`ruff` não encontrado no PATH; "
+            "instale `ruff==0.17.6` para validar formatação localmente)."
+        )
+        return 0
+
+    try:
+        proc = subprocess.run(
+            [ruff_bin, "format", "--check", "."],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as exc:
+        print(
+            f"::error file=ruff.toml,line=1::[ruff-format-check] "
+            f"falha ao executar `ruff format --check .`: {exc}",
+            file=sys.stderr,
+        )
+        print(f"FAIL: ruff-format-check failed to invoke ruff: {exc}", file=sys.stderr)
+        return 1
+
+    if proc.returncode != 0:
+        reformatted_entries: list[tuple[str, int]] = []
+        seen_entries: set[tuple[str, int]] = set()
+        arrow_re = re.compile(r"^\s*-->\s+(.+?):(\d+)(?::\d+)?\s*$")
+        combined_output = "\n".join(part for part in (proc.stdout, proc.stderr) if part)
+        for raw_line in combined_output.splitlines():
+            line = raw_line.strip()
+            match = arrow_re.match(raw_line)
+            if match:
+                rel_path = match.group(1).strip().replace("\\", "/")
+                lineno = int(match.group(2))
+                entry = (rel_path, lineno)
+                if rel_path and entry not in seen_entries:
+                    seen_entries.add(entry)
+                    reformatted_entries.append(entry)
+            elif line.startswith("Would reformat:"):
+                rel_path = line.split(":", 1)[1].strip().replace("\\", "/")
+                entry = (rel_path, 1)
+                if rel_path and entry not in seen_entries:
+                    seen_entries.add(entry)
+                    reformatted_entries.append(entry)
+
+        if reformatted_entries:
+            for rel_path, lineno in reformatted_entries:
+                print(
+                    f"::error file={rel_path},line={lineno}::[ruff-format-check] "
+                    f"drift de formatação detectado por `ruff format --check .` em '{rel_path}'. "
+                    f"Execute `ruff format {rel_path}`.",
+                    file=sys.stderr,
+                )
+        else:
+            details = (proc.stderr or proc.stdout).strip().splitlines()
+            summary = details[0] if details else f"exit code {proc.returncode}"
+            print(
+                f"::error file=ruff.toml,line=1::[ruff-format-check] "
+                f"`ruff format --check .` falhou ({summary}).",
+                file=sys.stderr,
+            )
+
+        if proc.stdout.strip():
+            print(proc.stdout.strip(), file=sys.stderr)
+        if proc.stderr.strip():
+            print(proc.stderr.strip(), file=sys.stderr)
+
+        print(
+            f"FAIL: ruff-format-check failed (`ruff format --check .` exited with code {proc.returncode}).",
+            file=sys.stderr,
+        )
+        return 1
+
+    print("ok: ruff-format-check verified all Python files conform to `ruff format --check .`.")
+    return 0
+
+
 _FORBIDDEN_ROOT_FROZEN_ARTIFACT_GLOBS: tuple[str, ...] = (
     "orch_m1_m4_recovery_v*.py",
     "test_v*_homologation_supplement*.py",
@@ -1363,6 +1444,10 @@ def main() -> int:
     if validate_ruff_format_contract(ROOT) != 0:
         return 1
 
+    print("[guardrail-preflight] running ruff-format-check...")
+    if validate_ruff_format_check(ROOT) != 0:
+        return 1
+
     print("[guardrail-preflight] running root-frozen-artifacts...")
     if validate_no_loose_root_frozen_artifacts(ROOT) != 0:
         return 1
@@ -1394,7 +1479,7 @@ def main() -> int:
         return 1
 
     print(
-        f"ok: guardrail-preflight passed (toml-preflight + conflict-markers + justfile-pipeline + ruff-format-contract + root-frozen-artifacts + checkout-persist-credentials + workflow-self-paths + hub-uses-ref-parity + {len(PREFLIGHT_STEPS)} check(s))."
+        f"ok: guardrail-preflight passed (toml-preflight + conflict-markers + justfile-pipeline + ruff-format-contract + ruff-format-check + root-frozen-artifacts + checkout-persist-credentials + workflow-self-paths + hub-uses-ref-parity + {len(PREFLIGHT_STEPS)} check(s))."
     )
     return 0
 

@@ -8891,12 +8891,38 @@ fn validate_ucf_protocol_catalog_epistemic_and_authority_guard(
                 "violação de fronteira em '{pid}': authority_contract_ref deve referenciar AOS-AUTH-001"
             ));
         }
-        if rec["documentary_state"].as_str() != Some("CLASSIFIED")
-            || rec["conformance_state"].as_str() != Some("NOT_ASSESSED")
-        {
-            return Err(format!(
-                "violação epistêmica em '{pid}': estado inicial deve permanecer CLASSIFIED / NOT_ASSESSED"
-            ));
+        let doc_state = rec["documentary_state"].as_str();
+        let conf_state = rec["conformance_state"].as_str();
+        match (doc_state, conf_state) {
+            (Some("CLASSIFIED"), Some("NOT_ASSESSED")) => {
+                if rec["psd_ref"]["status"].as_str() != Some("PENDING_PSD") {
+                    return Err(format!(
+                        "violação epistêmica em '{pid}': registro NOT_ASSESSED deve declarar psd_ref PENDING_PSD"
+                    ));
+                }
+            }
+            (Some("PROFILE_SPECIFIED"), Some("DISCOVERED")) => {
+                let has_valid_psd = rec["psd_ref"]["psd_id"].as_str().is_some()
+                    && rec["psd_ref"]["psd_version"].as_str().is_some()
+                    && rec["psd_ref"]["declaration_digest"]
+                        .as_str()
+                        .is_some_and(|d| d.starts_with("sha256:") && d.len() == 71);
+                let has_h0_evidence = rec["homologation_evidence"]["achieved_stage"].as_str()
+                    == Some("H0")
+                    && rec["homologation_evidence"]["artifact_digest"]
+                        .as_str()
+                        .is_some_and(|d| d.starts_with("sha256:") && d.len() == 71);
+                if !has_valid_psd || !has_h0_evidence {
+                    return Err(format!(
+                        "violação H-SA-I02/epistêmica em '{pid}': promoção para H0 (DISCOVERED) exige psd_ref verificado e homologation_evidence auditável"
+                    ));
+                }
+            }
+            _ => {
+                return Err(format!(
+                    "violação epistêmica em '{pid}': estado não autorizado ({doc_state:?} / {conf_state:?}) sem autorização de implementação"
+                ));
+            }
         }
     }
 

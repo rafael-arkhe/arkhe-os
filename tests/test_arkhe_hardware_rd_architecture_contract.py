@@ -55,20 +55,20 @@ EXPECTED_FRONTMATTER_SCALARS: dict[str, str] = {
 
 EXPECTED_PHASE0_LOCKS: dict[str, str] = {
     "architecture": "SPECIFIED_DRAFT",
-    "implementation": "NOT_AUTHORIZED",
-    "fabrication": "NOT_AUTHORIZED",
-    "procurement": "NOT_AUTHORIZED",
-    "lab_energization": "NOT_AUTHORIZED",
-    "hse_clearance": "NOT_ESTABLISHED",
-    "metrology_calibration": "NOT_VERIFIED",
-    "supply_chain_qualification": "NOT_ESTABLISHED",
-    "hardware_homologation": "NOT_ESTABLISHED",
-    "field_deployment": "NOT_AUTHORIZED",
+    "internal_lab_capability": "NOT_ESTABLISHED",
+    "external_research_network": "NOT_ESTABLISHED",
+    "partnerships": "NOT_ESTABLISHED",
+    "facilities": "NOT_INVENTORIED",
+    "equipment": "NOT_INVENTORIED",
+    "partner_integration_contract": "SPECIFIED_DRAFT",
+    "calibration_evidence_contract": "SPECIFIED_DRAFT",
+    "digital_twin_handshake": "SPECIFIED_DRAFT",
     "schemas": "NOT_IMPLEMENTED",
+    "implementation": "NOT_AUTHORIZED",
     "physical_tests": "NOT_AUTHORIZED",
-    "partner_integration": "NOT_ESTABLISHED",
-    "digital_twin_handshake": "NOT_ESTABLISHED",
     "tests": "NOT_RUN",
+    "industrial_validation": "NOT_ESTABLISHED",
+    "homologation": "NOT_ESTABLISHED",
     "freeze": "NOT_AUTHORIZED",
 }
 
@@ -110,27 +110,26 @@ EXPECTED_IMMUTABLE_AOS_REFS: tuple[str, ...] = (
 )
 
 FORBIDDEN_PROMOTIONS: tuple[str, ...] = (
-    "IMPLEMENTATION=AUTHORIZED",
-    "FABRICATION=AUTHORIZED",
-    "PROCUREMENT=AUTHORIZED",
-    "LAB_ENERGIZATION=AUTHORIZED",
-    "HSE_CLEARANCE=ESTABLISHED",
-    "METROLOGY_CALIBRATION=VERIFIED",
-    "SUPPLY_CHAIN_QUALIFICATION=ESTABLISHED",
-    "HARDWARE_HOMOLOGATION=ESTABLISHED",
-    "FIELD_DEPLOYMENT=AUTHORIZED",
+    "ARCHITECTURE=FROZEN",
+    "INTERNAL_LAB_CAPABILITY=ESTABLISHED",
+    "EXTERNAL_RESEARCH_NETWORK=ESTABLISHED",
+    "PARTNERSHIPS=ESTABLISHED",
+    "FACILITIES=INVENTORIED",
+    "EQUIPMENT=INVENTORIED",
+    "PARTNER_INTEGRATION_CONTRACT=FROZEN",
+    "PARTNER_INTEGRATION_CONTRACT=AUTHORIZED",
+    "CALIBRATION_EVIDENCE_CONTRACT=FROZEN",
+    "CALIBRATION_EVIDENCE_CONTRACT=VERIFIED",
+    "DIGITAL_TWIN_HANDSHAKE=FROZEN",
+    "DIGITAL_TWIN_HANDSHAKE=AUTHORIZED",
     "SCHEMAS=IMPLEMENTED",
+    "IMPLEMENTATION=AUTHORIZED",
     "PHYSICAL_TESTS=AUTHORIZED",
-    "PARTNER_INTEGRATION=ESTABLISHED",
-    "DIGITAL_TWIN_HANDSHAKE=ESTABLISHED",
     "TESTS=PASSED",
+    "INDUSTRIAL_VALIDATION=ESTABLISHED",
+    "HOMOLOGATION=ESTABLISHED",
     "FREEZE=AUTHORIZED",
     "FREEZE_AUTHORIZED",
-    "ARCHITECTURE=FROZEN",
-    "PARTNER_INTEGRATION=AUTHORIZED",
-    "CALIBRATION_EVIDENCE=VERIFIED",
-    "DIGITAL_TWIN_HANDSHAKE=AUTHORIZED",
-    "INDUSTRIAL_VALIDATION=ESTABLISHED",
 )
 
 
@@ -467,6 +466,19 @@ def validate_hardware_rd_architecture_text(content: str) -> dict[str, Any]:
                 f"bloqueio {blocker_id} deve permanecer BLOCKED na Fase 0, obtido={status!r}"
             )
 
+    ssot_block = _extract_marked_block(body, "HW-SSOT-PRECEDENCE")
+    for required_modular_ref in (
+        "ARKHE-HARDWARE-PARTNER-INTEGRATION-CONTRACT-v0.1.schema.json",
+        "ARKHE-HARDWARE-CALIBRATION-EVIDENCE-CONTRACT-v0.1.schema.json",
+        "ARKHE-HARDWARE-DIGITAL-TWIN-HANDSHAKE-v0.1.schema.json",
+        "ARKHE-HARDWARE-DOMAIN-PROFILES-INGESTION-v0.1.schema.json",
+    ):
+        if required_modular_ref not in ssot_block:
+            raise HardwareRdContractError(
+                f"nota HW-SSOT-PRECEDENCE ausente de referência modular obrigatória: "
+                f"{required_modular_ref}"
+            )
+
     return frontmatter
 
 
@@ -565,9 +577,11 @@ def test_frontmatter_and_body_parity_fail_closed(tmp_path: Path) -> None:
             "| `HW-B10` | Portão de homologação final e congelamento normativo (`FREEZE`) não autorizado. | Fechar `HW-B01..HW-B09` e emitir relatório formal de homologação. | `CLOSED` |",
         ),
         ("IMPLEMENTATION=NOT_AUTHORIZED", "IMPLEMENTATION=AUTHORIZED"),
-        ("PARTNER_INTEGRATION=NOT_ESTABLISHED", "PARTNER_INTEGRATION=ESTABLISHED"),
+        ("PARTNER_INTEGRATION_CONTRACT=SPECIFIED_DRAFT", "PARTNER_INTEGRATION_CONTRACT=AUTHORIZED"),
+        ("CALIBRATION_EVIDENCE_CONTRACT=SPECIFIED_DRAFT", "CALIBRATION_EVIDENCE_CONTRACT=VERIFIED"),
         ("SCHEMAS=NOT_IMPLEMENTED", "SCHEMAS=IMPLEMENTED"),
-        ("DIGITAL_TWIN_HANDSHAKE=NOT_ESTABLISHED", "DIGITAL_TWIN_HANDSHAKE=ESTABLISHED"),
+        ("DIGITAL_TWIN_HANDSHAKE=SPECIFIED_DRAFT", "DIGITAL_TWIN_HANDSHAKE=AUTHORIZED"),
+        ("HOMOLOGATION=NOT_ESTABLISHED", "HOMOLOGATION=ESTABLISHED"),
     )
 
     for old, new in mutations:
@@ -1540,40 +1554,40 @@ EXPECTED_AOS_HW_ID = "https://arkhe.computer/schemas/aos/v1/AOS-HW-001.schema.js
 EXPECTED_AOS_PROVENANCE_ID = "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
 
 EXPECTED_NORMATIVE_STATUS: dict[str, str] = {
-    "Estado": "ARCHITECTURE_DRAFT",
+    "ARCHITECTURE": "SPECIFIED_DRAFT",
     "INTERNAL_LAB_CAPABILITY": "NOT_ESTABLISHED",
     "EXTERNAL_RESEARCH_NETWORK": "NOT_ESTABLISHED",
     "PARTNERSHIPS": "NOT_ESTABLISHED",
     "FACILITIES": "NOT_INVENTORIED",
     "EQUIPMENT": "NOT_INVENTORIED",
+    "PARTNER_INTEGRATION_CONTRACT": "SPECIFIED_DRAFT",
+    "CALIBRATION_EVIDENCE_CONTRACT": "SPECIFIED_DRAFT",
+    "DIGITAL_TWIN_HANDSHAKE": "SPECIFIED_DRAFT",
     "SCHEMAS": "NOT_IMPLEMENTED",
     "IMPLEMENTATION": "NOT_AUTHORIZED",
     "PHYSICAL_TESTS": "NOT_AUTHORIZED",
     "TESTS": "NOT_RUN",
-    "HSE_CLEARANCE": "NOT_ESTABLISHED",
-    "CALIBRATION_EVIDENCE": "NOT_VERIFIED",
-    "PARTNER_INTEGRATION": "NOT_ESTABLISHED",
-    "DIGITAL_TWIN_HANDSHAKE": "NOT_ESTABLISHED",
     "INDUSTRIAL_VALIDATION": "NOT_ESTABLISHED",
+    "HOMOLOGATION": "NOT_ESTABLISHED",
     "FREEZE": "NOT_AUTHORIZED",
 }
 
 PREMATURE_PROMOTION_CASES: tuple[tuple[str, str], ...] = (
-    ("Estado", "FROZEN"),
+    ("ARCHITECTURE", "FROZEN"),
     ("INTERNAL_LAB_CAPABILITY", "ESTABLISHED"),
     ("EXTERNAL_RESEARCH_NETWORK", "ESTABLISHED"),
     ("PARTNERSHIPS", "ESTABLISHED"),
     ("FACILITIES", "INVENTORIED"),
     ("EQUIPMENT", "INVENTORIED"),
+    ("PARTNER_INTEGRATION_CONTRACT", "FROZEN"),
+    ("CALIBRATION_EVIDENCE_CONTRACT", "FROZEN"),
+    ("DIGITAL_TWIN_HANDSHAKE", "FROZEN"),
     ("SCHEMAS", "IMPLEMENTED"),
     ("IMPLEMENTATION", "AUTHORIZED"),
     ("PHYSICAL_TESTS", "AUTHORIZED"),
     ("TESTS", "PASSED"),
-    ("HSE_CLEARANCE", "ESTABLISHED"),
-    ("CALIBRATION_EVIDENCE", "VERIFIED"),
-    ("PARTNER_INTEGRATION", "ESTABLISHED"),
-    ("DIGITAL_TWIN_HANDSHAKE", "ESTABLISHED"),
     ("INDUSTRIAL_VALIDATION", "ESTABLISHED"),
+    ("HOMOLOGATION", "ESTABLISHED"),
     ("FREEZE", "AUTHORIZED"),
 )
 
@@ -2107,15 +2121,60 @@ def test_consolidated_hw_i01_i20_and_tripartite_decision_separation() -> None:
             f"Trava {lock_key} em NormativeStatus deve estar travada em {expected_const!r}",
         )
     for critical_key, critical_val in (
+        ("ARCHITECTURE", "SPECIFIED_DRAFT"),
+        ("PARTNER_INTEGRATION_CONTRACT", "SPECIFIED_DRAFT"),
+        ("CALIBRATION_EVIDENCE_CONTRACT", "SPECIFIED_DRAFT"),
+        ("DIGITAL_TWIN_HANDSHAKE", "SPECIFIED_DRAFT"),
         ("IMPLEMENTATION", "NOT_AUTHORIZED"),
         ("PHYSICAL_TESTS", "NOT_AUTHORIZED"),
         ("SCHEMAS", "NOT_IMPLEMENTED"),
         ("TESTS", "NOT_RUN"),
+        ("HOMOLOGATION", "NOT_ESTABLISHED"),
         ("FREEZE", "NOT_AUTHORIZED"),
     ):
         _require(
             normative_status_def["properties"][critical_key]["const"] == critical_val,
             f"Trava crítica {critical_key} deve permanecer {critical_val!r}",
+        )
+
+    # Chaves legadas/derivadas não podem coexistir em NormativeStatus (fail-closed)
+    for legacy_key in ("Estado", "HSE_CLEARANCE", "CALIBRATION_EVIDENCE", "PARTNER_INTEGRATION"):
+        _require(
+            legacy_key not in normative_status_def["properties"]
+            and legacy_key not in normative_status_def["required"],
+            f"Chave legada proibida em NormativeStatus: {legacy_key}",
+        )
+        legacy_payload = copy.deepcopy(_phase0_reference_payload())
+        legacy_payload["normative_status"][legacy_key] = "NOT_ESTABLISHED"
+        _require(
+            bool(_validate_errors(schema, legacy_payload, registry)),
+            f"FAIL_CLOSED: chave legada {legacy_key} em normative_status deveria ser rejeitada",
+        )
+
+    # Garante nota de precedência SSOT apontando para contratos modulares sem removê-los
+    ssot_precedence = schema["x-arkhe-contract"].get("ssot_precedence")
+    _require(isinstance(ssot_precedence, dict), "x-arkhe-contract.ssot_precedence ausente")
+    _require(
+        ssot_precedence.get("policy") == "MODULAR_CONTRACTS_PRECEDE_EMBEDDED_DEFS",
+        "ssot_precedence.policy deve ser MODULAR_CONTRACTS_PRECEDE_EMBEDDED_DEFS",
+    )
+    _require(
+        ssot_precedence.get("removal_in_this_stage") is False,
+        "ssot_precedence.removal_in_this_stage deve ser False (sem remoção nesta etapa)",
+    )
+    _require(
+        isinstance(ssot_precedence.get("note"), str) and "SSOT" in ssot_precedence["note"],
+        "ssot_precedence.note deve declarar explicitamente a precedência SSOT",
+    )
+    modular_contracts = ssot_precedence.get("modular_contracts")
+    _require(
+        isinstance(modular_contracts, dict) and len(modular_contracts) >= 7,
+        "ssot_precedence.modular_contracts deve mapear os contratos modulares dedicados",
+    )
+    for modular_key, rel_path in modular_contracts.items():
+        _require(
+            (REPO_ROOT / rel_path).is_file(),
+            f"Contrato modular referenciado em ssot_precedence[{modular_key!r}] ausente: {rel_path}",
         )
 
     # Garante que os 3 subcontratos normativos existem fechados (additionalProperties: false)
@@ -2129,11 +2188,18 @@ def test_consolidated_hw_i01_i20_and_tripartite_decision_separation() -> None:
             f"Subcontrato fechado obrigatório ausente ou aberto: {subcontract_def}",
         )
 
-    # Paridade com o Markdown em disco (HW-I01..I20, HW-T01..T22 e 16 travas)
+    # Paridade 1:1 entre Markdown em disco e schema (HW-I01..I20, HW-T01..T22 e 16 travas canônicas)
     frontmatter = validate_hardware_rd_architecture_contract(REPO_ROOT)
-    _require(tuple(frontmatter["invariants"]) == EXPECTED_INVARIANTS, "MD invariants != HW-I01..I20")
+    _require(
+        tuple(frontmatter["invariants"]) == EXPECTED_INVARIANTS, "MD invariants != HW-I01..I20"
+    )
     _require(tuple(frontmatter["threats"]) == EXPECTED_THREATS, "MD threats != HW-T01..T22")
     _require(len(frontmatter["phase0_locks"]) == 16, "MD phase0_locks deve conter 16 travas")
+    md_locks_upper = {k.upper(): v for k, v in frontmatter["phase0_locks"].items()}
+    _require(
+        md_locks_upper == EXPECTED_NORMATIVE_STATUS,
+        "Paridade 1:1 violada entre frontmatter phase0_locks (MD) e $defs.NormativeStatus (schema)",
+    )
 
     # 2. Separação tripartite DATA_ACCEPTED != H4_ELIGIBILITY != MODEL_VALIDATION
     # Caso positivo crítico: experimento válido e revisado contradiz o modelo ->

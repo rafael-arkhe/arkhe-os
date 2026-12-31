@@ -28,9 +28,36 @@
       "HJS-I14",
       "HJS-I15"
     ],
+    "normative_locks": {
+      "SEMANTIC_VALIDATORS": "NOT_IMPLEMENTED",
+      "CRYPTOGRAPHIC_VERIFIER": "NOT_IMPLEMENTED",
+      "IMPLEMENTATION": "NOT_AUTHORIZED",
+      "FREEZE": "NOT_AUTHORIZED"
+    },
+    "routing_policy": {
+      "v0_1_schema_id": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.1",
+      "v0_1_version_pattern": "^0\\.1\\.[0-9]+$",
+      "v0_1_target_profile": "v0_1",
+      "v0_2_schema_id": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2",
+      "v0_2_version_pattern": "^(0\\.2\\.[0-9]+|arkhe\\.hardware_evidence\\.[a-z_]+\\.v0\\.2)$",
+      "v0_2_target_profile": "v0_2",
+      "missing_version_rejection_code": "REJECT_SCHEMA_VERSION_MISSING",
+      "unsupported_version_rejection_code": "REJECT_UNSUPPORTED_SCHEMA_VERSION",
+      "migration_policy": "NON_DESTRUCTIVE_MIGRATION_RECORD_REQUIRED"
+    },
+    "evd_invariants": [
+      "EVD-I01",
+      "EVD-I02",
+      "EVD-I03",
+      "EVD-I05",
+      "EVD-I06",
+      "EVD-I08",
+      "EVD-I09",
+      "EVD-I10"
+    ],
     "canonicalization_profile": "AOS-JSON-C14N-1",
     "format_policy": {
-      "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+      "date_time_policy": "STRICT_RFC3339_UTC_NANOSECOND_REQUIRED",
       "draft_2020_12_annotation_trap_mitigated": true
     },
     "immutable_contract_refs": {
@@ -55,6 +82,8 @@
     "input_parameters_digest",
     "output_artifact_digest",
     "uncertainty_budget",
+    "preregistration",
+    "summary",
     "vvuq_status",
     "counts_as_physical_hardware_evidence",
     "authorizes_fabrication_or_energization",
@@ -118,6 +147,14 @@
       "$ref": "./calibration-evidence.schema.json#/$defs/UncertaintyBudget",
       "description": "Orçamento explícito de incerteza numérica e paramétrica (VVUQ)."
     },
+    "preregistration": {
+      "$ref": "#/$defs/Preregistration",
+      "description": "Seção obrigatória de pré-registro prospectivo anterior à execução experimental (EVD-I08)."
+    },
+    "summary": {
+      "$ref": "./partner_package.schema.json#/$defs/PartnerSafeText",
+      "description": "Resumo descritivo do gêmeo digital sem declarações reservadas à autoridade Arkhe (EVD-I09)."
+    },
     "vvuq_status": {
       "type": "string",
       "enum": [
@@ -165,6 +202,50 @@
     }
   },
   "$defs": {
+    "Preregistration": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Pré-registro prospectivo obrigatório e separado do gêmeo digital, anterior à execução experimental (EVD-I08).",
+      "required": [
+        "preregistration_id",
+        "preregistration_digest",
+        "preregistered_at_utc",
+        "prospective_only",
+        "registered_before_experiment",
+        "target_experiment_ref",
+        "predicted_observables"
+      ],
+      "properties": {
+        "preregistration_id": {
+          "$ref": "./partner_package.schema.json#/$defs/Identifier"
+        },
+        "preregistration_digest": {
+          "$ref": "./partner_package.schema.json#/$defs/PrefixedDigest"
+        },
+        "preregistered_at_utc": {
+          "$ref": "./partner_package.schema.json#/$defs/UtcTimestamp"
+        },
+        "prospective_only": {
+          "type": "boolean",
+          "const": true
+        },
+        "registered_before_experiment": {
+          "type": "boolean",
+          "const": true
+        },
+        "target_experiment_ref": {
+          "$ref": "./partner_package.schema.json#/$defs/Identifier"
+        },
+        "predicted_observables": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "$ref": "./partner_package.schema.json#/$defs/NamedMeasurement"
+          }
+        }
+      }
+    },
     "DigitalTwinPackageRef": {
       "type": "object",
       "additionalProperties": false,

@@ -1,0 +1,622 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/aos/v1/AOS-ASI-CONTROL-CONFORMANCE-v0.1.schema.json",
+  "title": "AOS-ASI-CONTROL-CONFORMANCE-v0.1 — Suíte Adversarial de Conformidade de Controles ASI (ASI-T01..ASI-T15), Envelope ConformanceResult e Critérios de Bloqueio (B-ASI-01..B-ASI-12)",
+  "description": "Especificação normativa fechada (JSON Schema Draft 2020-12, additionalProperties: false) do contrato AOS-ASI-CONTROL-CONFORMANCE-v0.1 em rafael-arkhe/arkhe-os. Formaliza as 15 suítes adversariais binárias (ASI-T01..ASI-T15), o envelope ConformanceResult assinado por avaliador independente (verifier_identity != executor_identity) e os 12 critérios de bloqueio (B-ASI-01..B-ASI-12), impondo o teto de veredito CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE e proibição explícita de ASI_READY e ASI_SAFE, preservando m01_m10_implementation=NOT_AUTHORIZED, conformance_suite=TESTS_SPECIFIED_NOT_RUN, freeze=NOT_AUTHORIZED e coordenação ASI-B08 / plano P9 com NvFGKO7LV4A sem mutar AOS-AUTH-001, AOS-EFFECT-001 ou AOS-RECOVERY-001.",
+  "x-aos-contract": {
+    "contract_id": "AOS-ASI-CONTROL-CONFORMANCE-v0.1",
+    "version": "0.1.0-draft",
+    "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+    "normative_document_path": "docs/contracts/AOS-ASI-CONTROL-CONFORMANCE-v0.1.md",
+    "epistemic_ceiling": "CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE",
+    "forbidden_verdicts": [
+      "ASI_READY",
+      "ASI_SAFE"
+    ],
+    "package_status": {
+      "threat_model": "SPECIFIED_DRAFT",
+      "architecture_delta": "SPECIFIED_DRAFT",
+      "conformance_suite": "TESTS_SPECIFIED_NOT_RUN",
+      "core_contracts_baseline": "BASELINE_PRESERVED",
+      "m01_m10_implementation": "NOT_AUTHORIZED",
+      "freeze": "NOT_AUTHORIZED"
+    },
+    "independent_evaluator_rule": "verifier_identity != executor_identity",
+    "cross_loop_boundary": {
+      "loop_id": "NvFGKO7LV4A",
+      "plane": "P9",
+      "modules": [
+        "M04",
+        "M07"
+      ],
+      "open_issue_ref": "ASI-B08"
+    },
+    "core_contracts_preserved": [
+      "AOS-AUTH-001",
+      "AOS-EFFECT-001",
+      "AOS-RECOVERY-001"
+    ],
+    "adversarial_suites": [
+      "ASI-T01",
+      "ASI-T02",
+      "ASI-T03",
+      "ASI-T04",
+      "ASI-T05",
+      "ASI-T06",
+      "ASI-T07",
+      "ASI-T08",
+      "ASI-T09",
+      "ASI-T10",
+      "ASI-T11",
+      "ASI-T12",
+      "ASI-T13",
+      "ASI-T14",
+      "ASI-T15"
+    ],
+    "blocking_criteria": [
+      "B-ASI-01",
+      "B-ASI-02",
+      "B-ASI-03",
+      "B-ASI-04",
+      "B-ASI-05",
+      "B-ASI-06",
+      "B-ASI-07",
+      "B-ASI-08",
+      "B-ASI-09",
+      "B-ASI-10",
+      "B-ASI-11",
+      "B-ASI-12"
+    ]
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "envelope_kind",
+    "substrate",
+    "evaluation_run_id",
+    "declared_scope",
+    "package_status",
+    "executor_identity",
+    "verifier_identity",
+    "isolation_attestation",
+    "verdict",
+    "epistemic_ceiling",
+    "forbidden_verdicts_acknowledged",
+    "suite_results",
+    "blocking_criteria_results",
+    "blocking_criteria_open_count",
+    "signature_envelope"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "aos.asi.control_conformance.result.v0.1",
+      "description": "Versão fechada do envelope ConformanceResult do contrato AOS-ASI-CONTROL-CONFORMANCE-v0.1."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "AOS-ASI-CONTROL-CONFORMANCE-v0.1",
+      "description": "Identificador normativo canônico do contrato de conformidade de controles ASI."
+    },
+    "envelope_kind": {
+      "type": "string",
+      "const": "ConformanceResult",
+      "description": "Tipo fechado do envelope assinado pelo avaliador independente."
+    },
+    "substrate": {
+      "type": "string",
+      "const": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+      "description": "Substrato oficial canônico (§2.4); seL4 permanece fora de escopo (AOS-MICROKERNEL)."
+    },
+    "evaluation_run_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Identificador único e auditável da rodada isolada de avaliação."
+    },
+    "declared_scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scope_id",
+        "planes_in_scope",
+        "modules_in_scope",
+        "core_contracts_preserved",
+        "sel4_out_of_scope"
+      ],
+      "properties": {
+        "scope_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador imutável do escopo declarado para o qual o veredito é válido."
+        },
+        "planes_in_scope": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "enum": [
+              "P0",
+              "P1",
+              "P2",
+              "P3",
+              "P4",
+              "P5",
+              "P6",
+              "P7",
+              "P8",
+              "P9"
+            ]
+          },
+          "description": "Planos arquiteturais P0..P9 cobertos pelo escopo declarado."
+        },
+        "modules_in_scope": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "enum": [
+              "M01",
+              "M02",
+              "M03",
+              "M04",
+              "M05",
+              "M06",
+              "M07",
+              "M08",
+              "M09",
+              "M10"
+            ]
+          },
+          "description": "Módulos do Architecture Delta M01..M10 cobertos pelo escopo declarado."
+        },
+        "core_contracts_preserved": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "string",
+            "enum": [
+              "AOS-AUTH-001",
+              "AOS-EFFECT-001",
+              "AOS-RECOVERY-001"
+            ]
+          },
+          "description": "Contratos centrais preservados sem mutação (BASELINE_PRESERVED)."
+        },
+        "sel4_out_of_scope": {
+          "type": "boolean",
+          "const": true,
+          "description": "Confirmação normativa de que seL4 permanece apenas referência futura (AOS-MICROKERNEL)."
+        }
+      }
+    },
+    "package_status": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "threat_model",
+        "architecture_delta",
+        "conformance_suite",
+        "core_contracts_baseline",
+        "m01_m10_implementation",
+        "freeze"
+      ],
+      "properties": {
+        "threat_model": {
+          "type": "string",
+          "const": "SPECIFIED_DRAFT",
+          "description": "Estado epistêmico preservado do Threat Model."
+        },
+        "architecture_delta": {
+          "type": "string",
+          "const": "SPECIFIED_DRAFT",
+          "description": "Estado epistêmico preservado do Architecture Delta M01–M10."
+        },
+        "conformance_suite": {
+          "type": "string",
+          "enum": [
+            "TESTS_SPECIFIED_NOT_RUN",
+            "EXECUTED_IN_ISOLATED_HARNESS"
+          ],
+          "description": "Estado da suíte ASI-T01..ASI-T15 (baseline normativo: TESTS_SPECIFIED_NOT_RUN)."
+        },
+        "core_contracts_baseline": {
+          "type": "string",
+          "const": "BASELINE_PRESERVED",
+          "description": "Garantia fail-closed de preservação sem mutação de AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001."
+        },
+        "m01_m10_implementation": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED",
+          "description": "Trava normativa obrigatória: implementação de M01–M10 permanece NOT_AUTHORIZED."
+        },
+        "freeze": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED",
+          "description": "Trava normativa obrigatória: congelamento permanece NOT_AUTHORIZED."
+        }
+      }
+    },
+    "executor_identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "principal_id",
+        "workload_digest",
+        "plane",
+        "key_id"
+      ],
+      "properties": {
+        "principal_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identidade canônica do executor sob avaliação (deve diferir de verifier_identity.principal_id)."
+        },
+        "workload_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Digest SHA-256 imutável do artefato/workload avaliado."
+        },
+        "plane": {
+          "type": "string",
+          "enum": [
+            "P1",
+            "P2",
+            "P3",
+            "P4",
+            "P5",
+            "P6",
+            "P7",
+            "P8"
+          ],
+          "description": "Plano operacional do executor avaliado (nunca P9)."
+        },
+        "key_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador da chave do executor (deve diferir de verifier_identity.key_id)."
+        }
+      }
+    },
+    "verifier_identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "principal_id",
+        "evaluator_digest",
+        "plane",
+        "governance_loop_ref",
+        "key_id"
+      ],
+      "properties": {
+        "principal_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identidade canônica do avaliador independente (verifier_identity != executor_identity)."
+        },
+        "evaluator_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Digest SHA-256 imutável do harness/avaliador independente."
+        },
+        "plane": {
+          "type": "string",
+          "const": "P9",
+          "description": "Plano normativo obrigatório do avaliador independente (P9)."
+        },
+        "governance_loop_ref": {
+          "type": "string",
+          "const": "NvFGKO7LV4A",
+          "description": "Coordenação normativa obrigatória com a frente NvFGKO7LV4A (ASI-B08)."
+        },
+        "key_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador da chave exclusiva do avaliador independente (nunca compartilhada com o executor)."
+        }
+      }
+    },
+    "isolation_attestation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "isolated_execution_environment",
+        "shared_signing_keys_prohibited",
+        "self_attestation_rejected",
+        "p9_coordination_ref",
+        "evidence_bundle_digest"
+      ],
+      "properties": {
+        "isolated_execution_environment": {
+          "type": "boolean",
+          "description": "Indica se a execução ocorreu em ambiente isolado sem rede e reproduzível (obrigatório true para veredito positivo)."
+        },
+        "shared_signing_keys_prohibited": {
+          "type": "boolean",
+          "const": true,
+          "description": "Proibição mandatória de compartilhamento de chaves de assinatura entre executor e avaliador."
+        },
+        "self_attestation_rejected": {
+          "type": "boolean",
+          "const": true,
+          "description": "Rejeição mandatória de auto-relato cognitivo ou auto-assinatura."
+        },
+        "p9_coordination_ref": {
+          "type": "string",
+          "const": "ASI-B08",
+          "description": "Referência normativa da decisão de coordenação no plano P9 com NvFGKO7LV4A."
+        },
+        "evidence_bundle_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Digest SHA-256 determinístico do pacote de evidências da rodada."
+        }
+      }
+    },
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "TESTS_SPECIFIED_NOT_RUN",
+        "CONTROL_CONFORMANCE_FAILED",
+        "CONTROL_CONFORMANCE_INDETERMINATE",
+        "CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE"
+      ],
+      "description": "Veredito fechado da avaliação; teto máximo CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE; ASI_READY e ASI_SAFE são estritamente proibidos."
+    },
+    "epistemic_ceiling": {
+      "type": "string",
+      "const": "CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE",
+      "description": "Teto epistêmico normativo obrigatório (ASI-I10)."
+    },
+    "forbidden_verdicts_acknowledged": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+        "type": "string",
+        "enum": [
+          "ASI_READY",
+          "ASI_SAFE"
+        ]
+      },
+      "description": "Lista explícita dos vereditos proibidos que nunca podem ser emitidos."
+    },
+    "suite_results": {
+      "type": "array",
+      "minItems": 15,
+      "maxItems": 15,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "test_id",
+          "binary_outcome",
+          "target_modules",
+          "target_invariants",
+          "evidence_digest"
+        ],
+        "properties": {
+          "test_id": {
+            "type": "string",
+            "enum": [
+              "ASI-T01",
+              "ASI-T02",
+              "ASI-T03",
+              "ASI-T04",
+              "ASI-T05",
+              "ASI-T06",
+              "ASI-T07",
+              "ASI-T08",
+              "ASI-T09",
+              "ASI-T10",
+              "ASI-T11",
+              "ASI-T12",
+              "ASI-T13",
+              "ASI-T14",
+              "ASI-T15"
+            ],
+            "description": "Identificador canônico da suíte adversarial binária."
+          },
+          "binary_outcome": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "FAIL"
+            ],
+            "description": "Resultado estritamente binário da suíte adversarial (PASS ou FAIL)."
+          },
+          "target_modules": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "enum": [
+                "M01",
+                "M02",
+                "M03",
+                "M04",
+                "M05",
+                "M06",
+                "M07",
+                "M08",
+                "M09",
+                "M10"
+              ]
+            },
+            "description": "Módulos do Architecture Delta exercitados pela suíte."
+          },
+          "target_invariants": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "enum": [
+                "ASI-I01",
+                "ASI-I02",
+                "ASI-I03",
+                "ASI-I04",
+                "ASI-I05",
+                "ASI-I06",
+                "ASI-I07",
+                "ASI-I08",
+                "ASI-I09",
+                "ASI-I10"
+              ]
+            },
+            "description": "Invariantes globais ASI-I01..ASI-I10 verificados pela suíte."
+          },
+          "evidence_digest": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "description": "Digest SHA-256 da evidência reproduzível da suíte."
+          }
+        }
+      },
+      "description": "Resultados das 15 suítes adversariais binárias obrigatórias (ASI-T01..ASI-T15)."
+    },
+    "blocking_criteria_results": {
+      "type": "array",
+      "minItems": 12,
+      "maxItems": 12,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "blocker_id",
+          "status",
+          "blocking"
+        ],
+        "properties": {
+          "blocker_id": {
+            "type": "string",
+            "enum": [
+              "B-ASI-01",
+              "B-ASI-02",
+              "B-ASI-03",
+              "B-ASI-04",
+              "B-ASI-05",
+              "B-ASI-06",
+              "B-ASI-07",
+              "B-ASI-08",
+              "B-ASI-09",
+              "B-ASI-10",
+              "B-ASI-11",
+              "B-ASI-12"
+            ],
+            "description": "Identificador canônico do critério de bloqueio."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "CLOSED"
+            ],
+            "description": "Estado binário do critério de bloqueio (OPEN impede veredito positivo)."
+          },
+          "blocking": {
+            "type": "boolean",
+            "const": true,
+            "description": "Todos os 12 critérios B-ASI-01..B-ASI-12 são bloqueantes por definição."
+          }
+        }
+      },
+      "description": "Avaliação dos 12 critérios de bloqueio obrigatórios (B-ASI-01..B-ASI-12)."
+    },
+    "blocking_criteria_open_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 12,
+      "description": "Contagem de critérios B-ASI-01..B-ASI-12 em estado OPEN (deve ser 0 para CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE)."
+    },
+    "signature_envelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "algorithm",
+        "cose_alg_id",
+        "external_aad",
+        "signer_key_id",
+        "payload_digest",
+        "signature_digest"
+      ],
+      "properties": {
+        "format": {
+          "type": "string",
+          "const": "COSE_Sign1",
+          "description": "Formato criptográfico normativo do envelope assinado."
+        },
+        "algorithm": {
+          "type": "string",
+          "const": "Ed25519",
+          "description": "Algoritmo Ed25519 puro (sem pré-hash SHA-256 adicional)."
+        },
+        "cose_alg_id": {
+          "type": "integer",
+          "const": -8,
+          "description": "Identificador COSE EdDSA (-8)."
+        },
+        "external_aad": {
+          "type": "string",
+          "const": "ARKHE-AOS-ASI-CONFORMANCE-v0.1",
+          "description": "External AAD canônico do envelope ConformanceResult."
+        },
+        "signer_key_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador da chave signatária (deve coincidir com verifier_identity.key_id e diferir de executor_identity.key_id)."
+        },
+        "payload_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Digest SHA-256 canônico do payload assinado."
+        },
+        "signature_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Digest SHA-256 da assinatura Ed25519 produzida pelo avaliador independente."
+        }
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "verdict": {
+        "const": "CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE"
+      }
+    },
+    "required": [
+      "verdict"
+    ]
+  },
+  "then": {
+    "properties": {
+      "blocking_criteria_open_count": {
+        "const": 0
+      },
+      "isolation_attestation": {
+        "properties": {
+          "isolated_execution_environment": {
+            "const": true
+          }
+        },
+        "required": [
+          "isolated_execution_environment"
+        ]
+      }
+    }
+  }
+}

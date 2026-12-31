@@ -1244,3 +1244,213 @@ def test_wss_layer_c_cbor_cose_adversarial_controls() -> None:
         layer_c_arkhe_contracts_pass=True,
         requested_classification=ConformanceClassification.CONFORMANCE_VERIFIED,
     )
+
+
+def test_rejects_address_taxonomy_mixing_wss_i03() -> None:
+    """Rejeita mistura de taxonomia entre wss_uri, libp2p_multiaddr e ipfs_http_gateway (WSS-I03)."""
+    registry_path = REPO_ROOT / CANONICAL_WSS_REGISTRY_REL_PATH
+    registry_doc = json.loads(registry_path.read_text(encoding="utf-8"))
+
+    # 1. Multiaddress libp2p ou gateway HTTP IPFS inseridos em slot wss_uri falham fechados
+    for forbidden_address in (
+        "/dnsaddr/bootstrap.libp2p.io/tcp/443/wss/p2p/QmNnooDu7bfjPFoTZYxMNLWUQJyrVwtbZg5gBMjTezGAJN",
+        "https://delegated-ipfs.dev",
+        "https://ipfs.io/ipfs/bafybeiexample",
+    ):
+        mixed_wss = copy.deepcopy(registry_doc)
+        mixed_wss["endpoints"][0]["address_class"] = "wss_uri"
+        mixed_wss["endpoints"][0]["address"] = forbidden_address
+        with pytest.raises(LayerCRejectionError) as exc_wss:
+            validate_wss_registry_document(mixed_wss)
+        assert exc_wss.value.invariant_id == "WSS-I03"
+        assert exc_wss.value.error_code == "ERR_WSS_TAXONOMY_MISMATCH"
+
+    # 2. URI wss:// inserida em slots libp2p_multiaddr ou ipfs_http_gateway falha fechada
+    for mismatched_class in ("libp2p_multiaddr", "ipfs_http_gateway", "unknown_class"):
+        mixed_slot = copy.deepcopy(registry_doc)
+        mixed_slot["endpoints"][0]["address_class"] = mismatched_class
+        mixed_slot["endpoints"][0]["address"] = "wss://juno-rpc.publicnode.com/websocket"
+        with pytest.raises(LayerCRejectionError) as exc_slot:
+            validate_wss_registry_document(mixed_slot)
+        assert exc_slot.value.invariant_id == "WSS-I03"
+        assert exc_slot.value.error_code == "ERR_WSS_TAXONOMY_MISMATCH"
+
+
+def test_rejects_initial_epistemic_ceiling_violation_and_empty_registry_wss_i07() -> None:
+    """Rejeita registro vazio ou discovery_state acima do teto epistêmico inicial (WSS-I07)."""
+    registry_path = REPO_ROOT / CANONICAL_WSS_REGISTRY_REL_PATH
+    registry_doc = json.loads(registry_path.read_text(encoding="utf-8"))
+
+    # 1. Registro vazio ou inválido falha fechado
+    for invalid_endpoints in ([], None):
+        empty_registry = copy.deepcopy(registry_doc)
+        empty_registry["endpoints"] = invalid_endpoints
+        with pytest.raises(LayerCRejectionError) as exc_empty:
+            validate_wss_registry_document(empty_registry)
+        assert exc_empty.value.invariant_id == "WSS-I07"
+        assert exc_empty.value.error_code == "ERR_WSS_REGISTRY_EMPTY"
+
+    # 2. Entradas iniciais acima do teto epistêmico falham fechadas
+    for forbidden_state in (
+        "TRANSPORT_VERIFIED",
+        "PROTOCOL_VERIFIED",
+        "CHAIN_ID_VERIFIED",
+        "CONFORMANCE_VERIFIED",
+        "VERIFIED",
+        "AUTHORIZED",
+        "TRUSTED",
+        "PRODUCTION_APPROVED",
+    ):
+        elevated_registry = copy.deepcopy(registry_doc)
+        elevated_registry["endpoints"][0]["discovery_state"] = forbidden_state
+        with pytest.raises(LayerCRejectionError) as exc_ceiling:
+            validate_wss_registry_document(elevated_registry)
+        assert exc_ceiling.value.invariant_id == "WSS-I07"
+        assert exc_ceiling.value.error_code == "ERR_WSS_INITIAL_STATE_CEILING_EXCEEDED"
+
+
+def test_rejects_chain_id_drift_and_mutating_probes_wss_i11() -> None:
+    """Rejeita chain_id ausente/divergente, desvio cross-provider de altura e sondas mutáveis (WSS-I11)."""
+    wss_record = next(rec for rec in JUNO_MAINNET_RECORDS if rec.record_id == "JNO-WSS-001")
+    archive_record = next(rec for rec in OSMOSIS_RECORDS if rec.record_id == "OSM-RPC-ARCHIVE-001")
+
+    # 1. chain_id ausente em sonda WSS -> NON_CONFORMANT com WSS-I11
+    missing_chain_obs = ProbeObservation(
+        record_id=wss_record.record_id,
+        operation=ReadOnlyOperation.WSS_SUBSCRIBE_NEW_BLOCK.value,
+        probe_uri=wss_record.endpoint_uri,
+        observed_at_utc=SNAPSHOT_UTC,
+        tls_verified=True,
+        tls_version="TLSv1.3",
+        http_status=101,
+        observed_chain_id=None,
+        latest_block_height=45189830,
+        catching_up=False,
+        wss_newblock_height=45189830,
+        wss_unsubscribed_cleanly=True,
+        tls_subject="CN=PublicNode",
+        cometbft_node_id="node-jno-wss-001",
+        independent_verifier_id="verifier-offline-01",
+        executor_id="probe-harness-01",
+    )
+    eval_missing_chain = evaluate_endpoint(
+        wss_record,
+        missing_chain_obs,
+        reference_tip_height=45189830,
+    )
+    assert eval_missing_chain.classification == ConformanceClassification.NON_CONFORMANT
+    assert "WSS-I11" in eval_missing_chain.violated_invariants
+    assert "JNO-B01" in eval_missing_chain.blocking_ids
+    assert eval_missing_chain.effect_ledger_promotion_blocked is True
+
+    # 2. chain_id divergente em sonda WSS -> NON_CONFORMANT com WSS-I11
+    divergent_chain_obs = ProbeObservation(
+        record_id=wss_record.record_id,
+        operation=ReadOnlyOperation.WSS_SUBSCRIBE_NEW_BLOCK.value,
+        probe_uri=wss_record.endpoint_uri,
+        observed_at_utc=SNAPSHOT_UTC,
+        tls_verified=True,
+        tls_version="TLSv1.3",
+        http_status=101,
+        observed_chain_id="juno-2",
+        latest_block_height=45189830,
+        catching_up=False,
+        wss_newblock_height=45189830,
+        wss_unsubscribed_cleanly=True,
+        tls_subject="CN=PublicNode",
+        cometbft_node_id="node-jno-wss-001",
+        independent_verifier_id="verifier-offline-01",
+        executor_id="probe-harness-01",
+    )
+    eval_divergent_chain = evaluate_endpoint(
+        wss_record,
+        divergent_chain_obs,
+        reference_tip_height=45189830,
+    )
+    assert eval_divergent_chain.classification == ConformanceClassification.NON_CONFORMANT
+    assert "WSS-I11" in eval_divergent_chain.violated_invariants
+    assert "JNO-B01" in eval_divergent_chain.blocking_ids
+    assert (
+        eval_divergent_chain.cometbft_identity_status == IdentityObservationStatus.OBSERVED_MISMATCH
+    )
+    assert eval_divergent_chain.effect_ledger_promotion_blocked is True
+
+    # 3. Desvio de altura cross-provider acima do limite em nó tip -> NON_CONFORMANT com WSS-I11
+    drifted_tip_obs = ProbeObservation(
+        record_id=wss_record.record_id,
+        operation=ReadOnlyOperation.WSS_SUBSCRIBE_NEW_BLOCK.value,
+        probe_uri=wss_record.endpoint_uri,
+        observed_at_utc=SNAPSHOT_UTC,
+        tls_verified=True,
+        tls_version="TLSv1.3",
+        http_status=101,
+        observed_chain_id="juno-1",
+        latest_block_height=45189700,
+        catching_up=False,
+        wss_newblock_height=45189700,
+        wss_unsubscribed_cleanly=True,
+        tls_subject="CN=PublicNode",
+        cometbft_node_id="node-jno-wss-001",
+        independent_verifier_id="verifier-offline-01",
+        executor_id="probe-harness-01",
+    )
+    eval_drifted_tip = evaluate_endpoint(
+        wss_record,
+        drifted_tip_obs,
+        reference_tip_height=45189830,
+    )
+    assert eval_drifted_tip.classification == ConformanceClassification.NON_CONFORMANT
+    assert eval_drifted_tip.height_drift_from_tip == 130
+    assert "WSS-I11" in eval_drifted_tip.violated_invariants
+    assert "JNO-B08" in eval_drifted_tip.blocking_ids
+    assert eval_drifted_tip.effect_ledger_promotion_blocked is True
+
+    # 4. Desvio de altura cross-provider acima do limite em nó archive -> DEGRADED com WSS-I11
+    drifted_archive_obs = ProbeObservation(
+        record_id=archive_record.record_id,
+        operation=ReadOnlyOperation.RPC_STATUS.value,
+        probe_uri=archive_record.endpoint_uri,
+        observed_at_utc=SNAPSHOT_UTC,
+        tls_verified=True,
+        tls_version="TLSv1.3",
+        http_status=200,
+        observed_chain_id="osmosis-1",
+        latest_block_height=28899215,
+        catching_up=False,
+        tls_subject="CN=OsmosisFoundationArchive",
+        cometbft_node_id="node-osm-archive-001",
+        independent_verifier_id="verifier-offline-01",
+        executor_id="probe-harness-01",
+    )
+    eval_drifted_archive = evaluate_endpoint(
+        archive_record,
+        drifted_archive_obs,
+        reference_tip_height=28900000,
+    )
+    assert eval_drifted_archive.classification == ConformanceClassification.DEGRADED
+    assert eval_drifted_archive.height_drift_from_tip == 785
+    assert "WSS-I11" in eval_drifted_archive.violated_invariants
+    assert "JNO-B08" in eval_drifted_archive.blocking_ids
+    assert eval_drifted_archive.effect_ledger_promotion_blocked is True
+
+    # 5. Sondas mutáveis / envio de transação durante homologação WSS falham fechadas (JNO-I09 / WSS-I11)
+    for forbidden_tx_op in ("broadcast_tx_sync", "POST /cosmos/tx/v1beta1/txs"):
+        mutating_obs = ProbeObservation(
+            record_id=wss_record.record_id,
+            operation=forbidden_tx_op,
+            probe_uri=wss_record.endpoint_uri,
+            observed_at_utc=SNAPSHOT_UTC,
+            tls_verified=True,
+            tls_version="TLSv1.3",
+            http_status=101,
+            observed_chain_id="juno-1",
+            latest_block_height=45189830,
+            catching_up=False,
+            wss_newblock_height=45189830,
+            wss_unsubscribed_cleanly=True,
+            independent_verifier_id="verifier-offline-01",
+            executor_id="probe-harness-01",
+        )
+        with pytest.raises(ExternalEffectForbiddenError) as exc_mut:
+            evaluate_endpoint(wss_record, mutating_obs, reference_tip_height=45189830)
+        assert exc_mut.value.invariant_id == "JNO-I09"

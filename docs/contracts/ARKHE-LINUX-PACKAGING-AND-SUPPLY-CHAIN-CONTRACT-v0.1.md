@@ -36,7 +36,7 @@ O empacotamento Debian atualmente presente em `rafael-arkhe/arkhe-os` é estrita
 
 ---
 
-## 2. Invariantes Normativos (`AL-I08`, `AL-I09`, `AL-I12`), Critério Global e Threat Model
+## 2. Invariantes Normativos (`AL-I08`, `AL-I09`, `AL-I12` e Locais `AL-PKG-I01`, `AL-PKG-I02`), Critério Global e Threat Model
 
 ### 2.1 Critério Global de Aceitação de Artefato (*Fail-Closed*)
 
@@ -54,14 +54,16 @@ Regras normativas de avaliação:
 
 ### 2.2 Tabela de Invariantes Normativos
 
+> **Fechamento Taxonômico F0:** o conjunto raiz `AL-I01..AL-I12` é estritamente fechado. Regras locais específicas deste contrato de empacotamento utilizam o prefixo `AL-PKG-I*` (`AL-PKG-I01`, `AL-PKG-I02`) vinculadas aos invariantes canônicos `AL-I08`, `AL-I09` e `AL-I10`.
+
 <!-- BEGIN: AL-INVARIANTS -->
 | ID | Bloqueio Vinculado | Definição Normativa | Mecanismo de Enforcement | Condição de Falha (*Fail-Closed*) |
 | --- | --- | --- | --- | --- |
 | `AL-I08` | `Bloqueio #5` | Todo pacote distribuído para `Ubuntu 26.04 LTS` (`x86_64`) usa formato `.deb` (`APT/DPKG`) obtido exclusivamente de repositório autenticado (`packages.arkhe.computer`) com assinatura criptográfica de índices (`InRelease` / `Release.gpg`) e verificação de integridade de pacotes. | Configuração APT com chaveiro dedicado em `/usr/share/keyrings/` via `Signed-By`, transporte TLS obrigatório e proibição de `apt-key`, `trusted=yes` e `--allow-unauthenticated`. | Índice sem assinatura válida, chave desconhecida/revogada ou digest divergente resulta em `REJECT`. |
 | `AL-I09` | `Bloqueio #8` | Toda release e pacote publicado é acompanhado obrigatoriamente de SBOM (`SPDX` ou `CycloneDX`), proveniência assinada e verificação bit-a-bit de build reproduzível. | Geração determinística de SBOM e atestação de proveniência vinculadas ao digest SHA-256 do artefato, além de reconstrução independente bit-a-bit. | Ausência de SBOM (`SPDX`/`CycloneDX`), proveniência inválida ou qualquer diferença de 1 bit entre builds resulta em `REJECT`. |
 | `AL-I12` | `Bloqueio #5` | Atualizações autenticadas aplicam proteção estrita contra ataques de downgrade, replay e freeze, bloqueando qualquer regressão vulnerável de versão ou índice expirado. | Campo `Valid-Until` obrigatório em `InRelease`, checagem de monotonicidade de versão/epoch e proibição de downgrade automático sem protocolo formal autenticado de rollback. | Índice expirado (`Valid-Until` ultrapassado) ou tentativa de downgrade para versão vulnerável resulta em `REJECT`. |
-| `AL-I13` | `Bloqueio #9` | As 5 variantes (`DESKTOP`, `SERVER`, `WSL`, `EDGE`, `ARKHE-RECOVERY`) mantêm fronteiras de empacotamento disjuntas; `WSL` preserva independência estrita da baseline `Ubuntu 24.04.5 LTS` de `NXocXGO8Ww4`, `EDGE` reserva `Yocto/OpenEmbedded` e `ARKHE-RECOVERY` exclui estritamente qualquer pacote `AGI.go`. | Manifesto fechado de pacotes por variante, portão de composição por perfil e regra negativa *fail-closed* contra contaminação cruzada de variantes. | Inclusão de `AGI.go` em `ARKHE-RECOVERY`, acoplamento à baseline `24.04.5 LTS` de `NXocXGO8Ww4` ou mistura de pacotes entre variantes resulta em `REJECT`. |
-| `AL-I14` | `Bloqueio #10` | Nenhuma variante, repositório ou pipeline é declarado homologado ou autorizado antes da conclusão dos critérios de testes de segurança/recuperação e homologação independente (`SECURITY_HOMOLOGATION=NOT_ESTABLISHED`). | Verificação automatizada em suíte consumidora *fail-closed* e auditoria independente com evidência reproduzível. | Remoção de travas obrigatórias ou alegação prematura de build, SBOM, reprodutibilidade ou homologação falha o gate imediatamente. |
+| `AL-PKG-I01` | `Bloqueio #9` (`AL-I08`, `AL-I09`, `AL-I10`) | As 5 variantes (`DESKTOP`, `SERVER`, `WSL`, `EDGE`, `ARKHE-RECOVERY`) mantêm fronteiras de empacotamento disjuntas; `WSL` preserva independência estrita da baseline `Ubuntu 24.04.5 LTS` de `NXocXGO8Ww4`, `EDGE` reserva `Yocto/OpenEmbedded` e `ARKHE-RECOVERY` exclui estritamente qualquer pacote `AGI.go` (invariante local vinculado a `AL-I08`, `AL-I09`, `AL-I10`). | Manifesto fechado de pacotes por variante, portão de composição por perfil e regra negativa *fail-closed* contra contaminação cruzada de variantes. | Inclusão de `AGI.go` em `ARKHE-RECOVERY`, acoplamento à baseline `24.04.5 LTS` de `NXocXGO8Ww4` ou mistura de pacotes entre variantes resulta em `REJECT`. |
+| `AL-PKG-I02` | `Bloqueio #10` (`AL-I08`, `AL-I09`, `AL-I10`, `AL-I12`) | Nenhuma variante, repositório ou pipeline é declarado homologado ou autorizado antes da conclusão dos critérios de testes de segurança/recuperação e homologação independente (`SECURITY_HOMOLOGATION=NOT_ESTABLISHED`; invariante local vinculado a `AL-I08`, `AL-I09`, `AL-I10` e `AL-I12`). | Verificação automatizada em suíte consumidora *fail-closed* e auditoria independente com evidência reproduzível. | Remoção de travas obrigatórias ou alegação prematura de build, SBOM, reprodutibilidade ou homologação falha o gate imediatamente. |
 <!-- END: AL-INVARIANTS -->
 
 ### 2.3 Threat Model (Empacotamento, Repositório e Supply Chain)
@@ -71,8 +73,8 @@ Regras normativas de avaliação:
 | `AL-TM-01` | Spoofing / Tampering | Adulteração de índice APT ou injeção de pacote `.deb` malicioso em espelho comprometido | `packages.arkhe.computer`, cliente `APT/DPKG` | Assinatura criptográfica obrigatória de `InRelease`/`Release.gpg` com `Signed-By` isolado e verificação de digest SHA-256/SHA-512 de cada `.deb` (`AL-I08`). |
 | `AL-TM-02` | Tampering / Elevation | Ataque de downgrade ou freeze servindo índice antigo legitimamente assinado contendo vulnerabilidade conhecida | Política de atualização `APT/DPKG` | `Valid-Until` curto e obrigatório, registro monotônico de versão/epoch e bloqueio *fail-closed* de downgrade vulnerável (`AL-I12`). |
 | `AL-TM-03` | Tampering / Repudiation | Comprometimento do ambiente de compilação (*build-time compromise*) inserindo backdoor ausente no código-fonte | Pipeline de build, artefatos `.deb` | Build reproduzível verificado bit-a-bit por construtores independentes + proveniência assinada + SBOM `SPDX`/`CycloneDX` (`AL-I09`). |
-| `AL-TM-04` | Elevation of Privilege | Contaminação de `ARKHE-RECOVERY` com binários ou dependências de `AGI.go`, ampliando a TCB de recuperação | Variante `ARKHE-RECOVERY` | Proibição normativa *fail-closed* de qualquer pacote ou runtime `AGI.go` em `ARKHE-RECOVERY` (`AL-I13`). |
-| `AL-TM-05` | Tampering / Integrity | Contaminação cruzada da baseline fechada `Ubuntu 24.04.5 LTS` (`NXocXGO8Ww4`) por migração indevida para `Ubuntu 26.04 LTS` | Variante `WSL` e contrato `ARKHE-WIN11-WSL2-E1-001` | Independência estrita entre a variante `WSL` deste contrato e a baseline `Ubuntu 24.04.5 LTS` de `NXocXGO8Ww4` (`AL-I13`). |
+| `AL-TM-04` | Elevation of Privilege | Contaminação de `ARKHE-RECOVERY` com binários ou dependências de `AGI.go`, ampliando a TCB de recuperação | Variante `ARKHE-RECOVERY` | Proibição normativa *fail-closed* de qualquer pacote ou runtime `AGI.go` em `ARKHE-RECOVERY` (`AL-PKG-I01`, `AL-I10`). |
+| `AL-TM-05` | Tampering / Integrity | Contaminação cruzada da baseline fechada `Ubuntu 24.04.5 LTS` (`NXocXGO8Ww4`) por migração indevida para `Ubuntu 26.04 LTS` | Variante `WSL` e contrato `ARKHE-WIN11-WSL2-E1-001` | Independência estrita entre a variante `WSL` deste contrato e a baseline `Ubuntu 24.04.5 LTS` de `NXocXGO8Ww4` (`AL-PKG-I01`, `AL-I08`). |
 
 ---
 

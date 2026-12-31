@@ -44,7 +44,10 @@ EXPECTED_KDOC_STATUSES: dict[str, str] = {
     "KDOC-10": "SPECIFIED_DRAFT",
     "KDOC-11": "SPECIFIED_DRAFT",
     "KDOC-12": "SPECIFIED_DRAFT",
-    **{f"KDOC-{i:02d}": "PRE_IMPLEMENTATION_PENDING" for i in range(13, 17)},
+    "KDOC-13": "SPECIFIED_DRAFT",
+    "KDOC-14": "PRE_IMPLEMENTATION_PENDING",
+    "KDOC-15": "PRE_IMPLEMENTATION_PENDING",
+    "KDOC-16": "PRE_IMPLEMENTATION_PENDING",
 }
 
 SPECIFIED_KDOC_REL_PATHS: dict[str, Path] = {
@@ -52,6 +55,7 @@ SPECIFIED_KDOC_REL_PATHS: dict[str, Path] = {
     "KDOC-10": Path("docs/contracts/ARKHE-OS-KERNEL-CAPABILITY-IDENTITY-BRIDGE-v0.1.md"),
     "KDOC-11": Path("docs/contracts/ARKHE-OS-KERNEL-CONTAINMENT-KILLSWITCH-SPEC-v0.1.md"),
     "KDOC-12": Path("docs/contracts/ARKHE-OS-KERNEL-USERSPACE-ABI-AUDIT-v0.1.md"),
+    "KDOC-13": Path("docs/contracts/ARKHE-OS-KERNEL-SYSCALL-RESOURCE-PROFILE-v0.1.md"),
 }
 
 KDOC_09_REQUIRED_TOKENS: tuple[str, ...] = (
@@ -125,6 +129,23 @@ KDOC_REQUIRED_DOMAIN_TOKENS: dict[str, tuple[str, ...]] = {
         "AOS-IPC-001",
         "SO_PEERCRED",
         "fail-closed",
+    ),
+    "KDOC-13": (
+        *(f"SRP-I{i:02d}" for i in range(1, 11)),
+        *(f"SRP-NT-{i:02d}" for i in range(1, 11)),
+        "ARKHE-MOD-11",
+        "seccomp-bpf",
+        "Landlock",
+        "cgroups v2",
+        "B_descendentes <= B_linhagem",
+        "self_usage + descendants_allocated_sum <= allocated_budget",
+        "allow_delegation_budget_expansion = false",
+        "AOS-RESOURCE-001",
+        "AGI-GO-RESOURCE-GOVERNANCE-001",
+        "io_uring",
+        "Effect Ledger",
+        "Containment Manager",
+        "CONTAINMENT_REQUEST",
     ),
 }
 
@@ -582,12 +603,12 @@ def test_kernel_open_decisions_fails_closed_when_dot_config_exists(tmp_path: Pat
         validate_kernel_open_decisions_register(tmp_path)
 
 
-@pytest.mark.parametrize("kdoc_id", ["KDOC-09", "KDOC-10", "KDOC-11", "KDOC-12"])
+@pytest.mark.parametrize("kdoc_id", ["KDOC-09", "KDOC-10", "KDOC-11", "KDOC-12", "KDOC-13"])
 def test_kernel_open_decisions_fails_closed_when_kdoc_file_removed(
     tmp_path: Path,
     kdoc_id: str,
 ) -> None:
-    """Remoção de KDOC-09..KDOC-12 deve falhar imediatamente em modo fail-closed."""
+    """Remoção de KDOC-09..KDOC-13 deve falhar imediatamente em modo fail-closed."""
     _clone_bundle_to_tmp(tmp_path)
     (tmp_path / SPECIFIED_KDOC_REL_PATHS[kdoc_id]).unlink()
 
@@ -610,12 +631,12 @@ def test_kernel_open_decisions_fails_closed_when_specified_draft_artifact_remove
 def test_kernel_open_decisions_fails_closed_when_pending_kdoc_promoted_without_artifact(
     tmp_path: Path,
 ) -> None:
-    """Promover KDOC-13..16 para SPECIFIED_DRAFT sem artefato correspondente deve falhar fechado."""
+    """Promover KDOC-14..16 para SPECIFIED_DRAFT sem artefato correspondente deve falhar fechado."""
     reg_copy = _clone_bundle_to_tmp(tmp_path)
     data = json.loads(reg_copy.read_text(encoding="utf-8"))
-    data["kdoc_track"][4]["status"] = "SPECIFIED_DRAFT"
-    data["kdoc_track"][4]["artifact_path"] = (
-        "docs/contracts/ARKHE-OS-KERNEL-SYSCALL-RESOURCE-PROFILE-v0.1.md"
+    data["kdoc_track"][5]["status"] = "SPECIFIED_DRAFT"
+    data["kdoc_track"][5]["artifact_path"] = (
+        "docs/contracts/ARKHE-OS-KERNEL-PLATFORM-REFERENCE-PROFILE-v0.1.md"
     )
     reg_copy.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
@@ -662,7 +683,7 @@ def test_kernel_open_decisions_fails_closed_when_kdoc_artifact_tampered(
         validate_kernel_open_decisions_register(tmp_path)
 
 
-@pytest.mark.parametrize("kdoc_id", ["KDOC-09", "KDOC-10", "KDOC-11", "KDOC-12"])
+@pytest.mark.parametrize("kdoc_id", ["KDOC-09", "KDOC-10", "KDOC-11", "KDOC-12", "KDOC-13"])
 @pytest.mark.parametrize(
     "lock_token",
     [
@@ -676,7 +697,7 @@ def test_kernel_open_decisions_fails_closed_when_kdoc_lock_tampered(
     kdoc_id: str,
     lock_token: str,
 ) -> None:
-    """Remoção ou adulteração de trava obrigatória em KDOC-09..KDOC-12 deve falhar fechado."""
+    """Remoção ou adulteração de trava obrigatória em KDOC-09..KDOC-13 deve falhar fechado."""
     _clone_bundle_to_tmp(tmp_path)
     doc_path = tmp_path / SPECIFIED_KDOC_REL_PATHS[kdoc_id]
     doc_path.write_text(
@@ -716,6 +737,14 @@ def test_kernel_open_decisions_fails_closed_when_kdoc_lock_tampered(
         ("KDOC-12", "arkhe/audit_ring/"),
         ("KDOC-12", "arkhe/ipc_guard/"),
         ("KDOC-12", "AOS-IPC-001"),
+        ("KDOC-13", "D04"),
+        ("KDOC-13", "D06"),
+        ("KDOC-13", "ADR-KSB-004"),
+        ("KDOC-13", "ADR-KSB-006"),
+        ("KDOC-13", "AK-PD-07"),
+        ("KDOC-13", "AK-PD-10"),
+        ("KDOC-13", "arkhe/resource_guard/"),
+        ("KDOC-13", "B_descendentes <= B_linhagem"),
     ],
 )
 def test_kernel_open_decisions_fails_closed_when_kdoc_decision_anchor_removed(
@@ -723,7 +752,7 @@ def test_kernel_open_decisions_fails_closed_when_kdoc_decision_anchor_removed(
     kdoc_id: str,
     anchor: str,
 ) -> None:
-    """Remoção de âncora de decisão ou módulo em KDOC-09..KDOC-12 deve falhar fechado."""
+    """Remoção de âncora de decisão ou módulo em KDOC-09..KDOC-13 deve falhar fechado."""
     _clone_bundle_to_tmp(tmp_path)
     doc_path = tmp_path / SPECIFIED_KDOC_REL_PATHS[kdoc_id]
     doc_path.write_text(
@@ -742,7 +771,8 @@ def test_kernel_open_decisions_fails_closed_when_kdoc_decision_anchor_removed(
         (1, "PRE_IMPLEMENTATION_PENDING"),
         (2, "PRE_IMPLEMENTATION_PENDING"),
         (3, "PRE_IMPLEMENTATION_PENDING"),
-        (4, "SPECIFIED_DRAFT"),
+        (4, "PRE_IMPLEMENTATION_PENDING"),
+        (5, "SPECIFIED_DRAFT"),
     ],
 )
 def test_kernel_open_decisions_fails_closed_when_kdoc_status_mismatched(
@@ -880,3 +910,53 @@ def test_kdoc_11_and_12_specified_draft_and_locks_fail_closed(tmp_path: Path) ->
         reg_copy.write_text(json.dumps(data, indent=2), encoding="utf-8")
         with pytest.raises(ValueError, match="status não autorizado em kdoc_track"):
             validate_kernel_open_decisions_register(case_dir)
+
+
+def test_kdoc_13_syscall_resource_profile_fail_closed(tmp_path: Path) -> None:
+    """Teste consumidor fail-closed dedicado para KDOC-13 (mantendo KDOC-14 pendente)."""
+    validate_kernel_open_decisions_register(REPO_ROOT)
+
+    register_data = json.loads((REPO_ROOT / REGISTER_REL_PATH).read_text(encoding="utf-8"))
+    by_id = {item["kdoc_id"]: item for item in register_data["kdoc_track"]}
+
+    kdoc_13 = by_id["KDOC-13"]
+    assert kdoc_13["status"] == "SPECIFIED_DRAFT"
+    assert (
+        kdoc_13["artifact_path"]
+        == "docs/contracts/ARKHE-OS-KERNEL-SYSCALL-RESOURCE-PROFILE-v0.1.md"
+    )
+    assert kdoc_13["blocking_decisions"] == ["D04", "D06"]
+    assert kdoc_13["arkhe_modules"] == ["arkhe/resource_guard/"]
+
+    # KDOC-14 deve permanecer isolado para PR separado.
+    kdoc_14 = by_id["KDOC-14"]
+    assert kdoc_14["status"] == "PRE_IMPLEMENTATION_PENDING"
+    assert kdoc_14.get("artifact_path") is None
+    assert not (
+        REPO_ROOT / "docs/contracts/ARKHE-OS-KERNEL-PLATFORM-REFERENCE-PROFILE-v0.1.md"
+    ).exists()
+
+    # Remover o artefato KDOC-13 deve falhar imediatamente em modo fail-closed.
+    missing_case = tmp_path / "missing_kdoc_13"
+    _clone_bundle_to_tmp(missing_case)
+    (missing_case / SPECIFIED_KDOC_REL_PATHS["KDOC-13"]).unlink()
+    with pytest.raises(ValueError, match="artefato obrigatório ausente para KDOC-13"):
+        validate_kernel_open_decisions_register(missing_case)
+
+    # Remover cláusulas centrais de KDOC-13 deve falhar imediatamente em modo fail-closed.
+    for critical_clause in (
+        "seccomp-bpf",
+        "Landlock",
+        "cgroups v2",
+        "B_descendentes <= B_linhagem",
+        "D04",
+        "D06",
+    ):
+        tampered_case = tmp_path / f"tampered_{re.sub(r'[^a-zA-Z0-9]+', '_', critical_clause)}"
+        _clone_bundle_to_tmp(tampered_case)
+        doc_path = tampered_case / SPECIFIED_KDOC_REL_PATHS["KDOC-13"]
+        original = doc_path.read_text(encoding="utf-8")
+        assert critical_clause in original
+        doc_path.write_text(original.replace(critical_clause, "REMOVED_CLAUSE"), encoding="utf-8")
+        with pytest.raises(ValueError, match="cláusula ou identificador obrigatório ausente"):
+            validate_kernel_open_decisions_register(tampered_case)

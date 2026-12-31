@@ -1,21 +1,21 @@
 """Suíte consumidora fail-closed para `docs/contracts/windows11-e1-manifests-v0.1.schema.json`.
 
-Valida o JSON Schema Draft 2020-12 fechado (`additionalProperties: false`) do Manifesto de
-Binários `E1-G` (13 campos, `W11-BR-03`) e do `StagingManifest` `E1-X` (20 campos, `W11-BR-07`),
-garantindo:
-1. Paridade 1:1 dos 13 campos de `E1GBinaryManifestEntry` e dos 20 campos de `E1XStagingManifest`,
-   além de `G-001..G-008`, `G-READ..G-WORKSPACE` e dos 9 estados de quarentena
-   (`RECEIVING..INDETERMINATE`), diretamente contra
+Valida o JSON Schema Draft 2020-12 fechado (`additionalProperties: false`) exclusivo do
+`StagingManifest` `E1-X` (20 campos, `W11-BR-07`), fisicamente segregado da superfície `E1-G`
+(`docs/contracts/windows11-e1g-binary-manifest-v0.1.schema.json`) conforme `W11-BR-09`, garantindo:
+1. Objeto raiz exclusivo de `E1XStagingManifest` (sem `oneOf` raiz e sem definição duplicada de
+   `E1GBinaryManifestEntry` em `$defs`).
+2. Paridade 1:1 dos 20 campos de `E1XStagingManifest` e dos 9 estados de quarentena
+   (`RECEIVING..INDETERMINATE`) diretamente contra
    `docs/contracts/ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1.md`.
-2. Validade formal do schema via `Draft202012Validator.check_schema`.
-3. Preservação integral das travas epistêmicas (`E1_G_BINARY_HASHES=HASH_PENDING`,
+3. Validade formal do schema via `Draft202012Validator.check_schema`.
+4. Preservação integral das travas epistêmicas (`E1_G_BINARY_HASHES=HASH_PENDING`,
    `BINARY_MANIFEST=NOT_GENERATED`, `ENVIRONMENT_INSTALLED=NOT_VERIFIED`,
    `IMPLEMENTATION=NOT_AUTHORIZED`, `TESTS=NOT_RUN`, `FREEZE=NOT_AUTHORIZED`) e ausência de
    digests SHA-256 fabricados (64 caracteres hexadecimais).
-4. Rejeição fail-closed de casos negativos: campo extra, campo ausente, tamanho `> 250 MiB`,
-   chunk `> 1 MiB`, estado de quarentena inválido, operação fora de `G-001..G-008`, divergência
-   operação/perfil, digest SHA-256 fabricado, variáveis de ambiente proibidas, falhas anti-TOCTOU
-   Windows/Linux e nomes de artefato inválidos.
+5. Rejeição fail-closed de casos negativos: campo extra, campo ausente, payload `E1-G` de 13 campos,
+   tamanho `> 250 MiB`, chunk `> 1 MiB`, artefato `> 64 MiB`, estado de quarentena inválido, digest
+   SHA-256 fabricado, falhas anti-TOCTOU Windows/Linux e nomes de artefato inválidos.
 """
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ from jsonschema import Draft202012Validator, FormatChecker, ValidationError
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_REL_PATH = Path("docs/contracts/windows11-e1-manifests-v0.1.schema.json")
+E1G_SCHEMA_REL_PATH = "docs/contracts/windows11-e1g-binary-manifest-v0.1.schema.json"
 CATALOG_REL_PATH = Path("docs/contracts/ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1.md")
 
 ONE_MIB_BYTES = 1_048_576
@@ -112,7 +113,7 @@ def _extract_marked_table_rows(content: str, block_name: str) -> list[list[str]]
 
 
 def _build_format_checker() -> FormatChecker:
-    """Constroi FormatChecker com validação estrita de date-time UTC (RFC 3339)."""
+    """Constrói FormatChecker com validação estrita de date-time UTC (RFC 3339)."""
     checker = FormatChecker()
 
     @checker.checks("date-time", ValueError)
@@ -127,39 +128,10 @@ def _build_format_checker() -> FormatChecker:
     return checker
 
 
-def _build_def_validator(schema: dict[str, Any], def_name: str) -> Draft202012Validator:
-    """Retorna Draft202012Validator focado em um dos $defs raiz do schema."""
-    sub_schema: dict[str, Any] = {
-        "$schema": schema["$schema"],
-        "$defs": schema["$defs"],
-        "$ref": f"#/$defs/{def_name}",
-    }
-    Draft202012Validator.check_schema(sub_schema)
-    return Draft202012Validator(sub_schema, format_checker=_build_format_checker())
-
-
-def _sample_e1g_entry() -> dict[str, Any]:
-    """Retorna entrada válida de 13 campos do Manifesto de Binários E1-G (HASH_PENDING)."""
-    return {
-        "binary_id": "arkhe-e1g-bin-head-001",
-        "operation_id": "G-001",
-        "canonical_path": "/usr/bin/head",
-        "sha256_digest": "HASH_PENDING",
-        "package_name": "coreutils",
-        "package_version": "9.4-3ubuntu6",
-        "image_origin_id": "ARKHE-WIN11-WSL2-E1-001:ArkheExec",
-        "architecture": "amd64",
-        "capability_profile": "G-READ",
-        "argument_constraints": {
-            "allowed_flags": ["-n", "-c"],
-            "max_arity": 4,
-            "forbid_shell_metacharacters": True,
-            "forbid_path_traversal": True,
-        },
-        "env_allowlist": ["LC_ALL", "LANG"],
-        "review_status": "PENDING_GENERATION",
-        "manifest_lock_state": "NOT_GENERATED",
-    }
+def _build_root_validator(schema: dict[str, Any]) -> Draft202012Validator:
+    """Retorna Draft202012Validator para o objeto raiz exclusivo E1XStagingManifest."""
+    Draft202012Validator.check_schema(schema)
+    return Draft202012Validator(schema, format_checker=_build_format_checker())
 
 
 def _sample_e1x_host_to_guest_manifest() -> dict[str, Any]:
@@ -227,7 +199,7 @@ def _sample_e1x_guest_to_host_manifest() -> dict[str, Any]:
 
 
 def validate_windows11_e1_manifests_schema_parity(repo_root: Path) -> dict[str, Any]:
-    """Valida schema Draft 2020-12 e paridade 1:1 com ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1."""
+    """Valida schema Draft 2020-12 exclusivo de E1-X e paridade 1:1 com o catálogo E1."""
     raw_text, schema = _load_strict_schema(repo_root)
 
     if schema.get("$schema") != "https://json-schema.org/draft/2020-12/schema":
@@ -241,9 +213,44 @@ def validate_windows11_e1_manifests_schema_parity(repo_root: Path) -> dict[str, 
             f"FAIL_CLOSED: hash SHA-256 fabricado detectado no schema: {fabricated_hashes[:3]}"
         )
 
+    # Segregação física W11-BR-09: proíbe oneOf raiz e definição E1-G duplicada
+    if "oneOf" in schema:
+        raise ValueError(
+            "FAIL_CLOSED: schema E1-X não pode conter oneOf raiz (segregação física W11-BR-09)"
+        )
+    if "E1GBinaryManifestEntry" in raw_text or "E1GBinaryManifestEntry" in schema.get("$defs", {}):
+        raise ValueError(
+            "FAIL_CLOSED: definição E1GBinaryManifestEntry duplicada proibida no schema E1-X"
+        )
+
     contract_meta = schema.get("x-arkhe-contract")
     if not isinstance(contract_meta, dict):
         raise ValueError("FAIL_CLOSED: metadados x-arkhe-contract ausentes")
+    if contract_meta.get("surface") != "E1-X":
+        raise ValueError(
+            f"FAIL_CLOSED: x-arkhe-contract.surface deve ser 'E1-X', "
+            f"obtido {contract_meta.get('surface')!r}"
+        )
+    if contract_meta.get("approval_segregation_ref") != "W11-BR-09":
+        raise ValueError(
+            "FAIL_CLOSED: x-arkhe-contract.approval_segregation_ref deve ser 'W11-BR-09'"
+        )
+    if contract_meta.get("segregated_e1g_schema_ref") != E1G_SCHEMA_REL_PATH:
+        raise ValueError(
+            "FAIL_CLOSED: x-arkhe-contract.segregated_e1g_schema_ref deve apontar para "
+            f"{E1G_SCHEMA_REL_PATH!r}"
+        )
+    if contract_meta.get("covered_blockers") != ["W11-BR-07"]:
+        raise ValueError(
+            f"FAIL_CLOSED: covered_blockers deve ser exclusivamente ['W11-BR-07'], "
+            f"obtido {contract_meta.get('covered_blockers')!r}"
+        )
+    if contract_meta.get("manifest_field_counts") != {"E1XStagingManifest": 20}:
+        raise ValueError(
+            "FAIL_CLOSED: manifest_field_counts deve conter exclusivamente "
+            "{'E1XStagingManifest': 20}"
+        )
+
     status_locks = contract_meta.get("status_locks")
     if not isinstance(status_locks, dict):
         raise ValueError("FAIL_CLOSED: x-arkhe-contract.status_locks ausente")
@@ -254,84 +261,34 @@ def validate_windows11_e1_manifests_schema_parity(repo_root: Path) -> dict[str, 
                 f"obtido {status_locks.get(lock_key)!r}"
             )
 
-    defs = schema.get("$defs")
-    if not isinstance(defs, dict) or set(defs.keys()) != {
-        "E1GBinaryManifestEntry",
-        "E1XStagingManifest",
-    }:
-        raise ValueError(
-            "FAIL_CLOSED: $defs raiz deve conter exatamente "
-            "['E1GBinaryManifestEntry', 'E1XStagingManifest']"
-        )
-
     catalog_path = repo_root / CATALOG_REL_PATH
     if not catalog_path.is_file():
         raise ValueError(f"FAIL_CLOSED: catálogo normativo ausente: {CATALOG_REL_PATH.as_posix()}")
     catalog_text = catalog_path.read_text(encoding="utf-8")
 
-    # Paridade 1:1 dos 13 campos de E1GBinaryManifestEntry
-    catalog_e1g_fields = [
-        row[1].strip("`")
-        for row in _extract_marked_table_rows(catalog_text, "E1-G-BINARY-MANIFEST-FIELDS")
-    ]
-    e1g_def = defs["E1GBinaryManifestEntry"]
-    if len(catalog_e1g_fields) != 13:
-        raise ValueError(
-            f"FAIL_CLOSED: catálogo E1-G divergiu de 13 campos: {len(catalog_e1g_fields)}"
-        )
-    if e1g_def.get("additionalProperties") is not False:
-        raise ValueError(
-            "FAIL_CLOSED: E1GBinaryManifestEntry deve definir additionalProperties=false"
-        )
-    if e1g_def.get("minProperties") != 13 or e1g_def.get("maxProperties") != 13:
-        raise ValueError(
-            "FAIL_CLOSED: E1GBinaryManifestEntry deve exigir minProperties=13 e maxProperties=13"
-        )
-    if e1g_def.get("required") != catalog_e1g_fields:
-        raise ValueError(
-            f"FAIL_CLOSED: required de E1GBinaryManifestEntry diverge do catálogo: "
-            f"{e1g_def.get('required')} != {catalog_e1g_fields}"
-        )
-    if list(e1g_def.get("properties", {}).keys()) != catalog_e1g_fields:
-        raise ValueError(
-            "FAIL_CLOSED: properties de E1GBinaryManifestEntry diverge dos 13 campos do catálogo"
-        )
-
-    # Paridade 1:1 de G-001..G-008 e G-READ..G-WORKSPACE
-    catalog_g_ops = [
-        row[0].strip("`") for row in _extract_marked_table_rows(catalog_text, "E1-G-OPERATIONS")
-    ]
-    if e1g_def["properties"]["operation_id"].get("enum") != catalog_g_ops:
-        raise ValueError("FAIL_CLOSED: operation_id de E1-G diverge de G-001..G-008 no catálogo")
-
-    catalog_g_profiles = [
-        row[1].strip("`") for row in _extract_marked_table_rows(catalog_text, "E1-G-PROFILES")
-    ]
-    if e1g_def["properties"]["capability_profile"].get("enum") != catalog_g_profiles:
-        raise ValueError("FAIL_CLOSED: capability_profile de E1-G diverge de G-READ..G-WORKSPACE")
-
-    # Paridade 1:1 dos 20 campos de E1XStagingManifest
+    # Paridade 1:1 dos 20 campos de E1XStagingManifest diretamente no objeto raiz
     catalog_e1x_fields = [
         row[1].strip("`")
         for row in _extract_marked_table_rows(catalog_text, "E1-X-STAGING-MANIFEST-FIELDS")
     ]
-    e1x_def = defs["E1XStagingManifest"]
     if len(catalog_e1x_fields) != 20:
         raise ValueError(
             f"FAIL_CLOSED: catálogo E1-X divergiu de 20 campos: {len(catalog_e1x_fields)}"
         )
-    if e1x_def.get("additionalProperties") is not False:
+    if schema.get("type") != "object":
+        raise ValueError("FAIL_CLOSED: objeto raiz E1XStagingManifest deve definir type='object'")
+    if schema.get("additionalProperties") is not False:
         raise ValueError("FAIL_CLOSED: E1XStagingManifest deve definir additionalProperties=false")
-    if e1x_def.get("minProperties") != 20 or e1x_def.get("maxProperties") != 20:
+    if schema.get("minProperties") != 20 or schema.get("maxProperties") != 20:
         raise ValueError(
             "FAIL_CLOSED: E1XStagingManifest deve exigir minProperties=20 e maxProperties=20"
         )
-    if e1x_def.get("required") != catalog_e1x_fields:
+    if schema.get("required") != catalog_e1x_fields:
         raise ValueError(
             f"FAIL_CLOSED: required de E1XStagingManifest diverge do catálogo: "
-            f"{e1x_def.get('required')} != {catalog_e1x_fields}"
+            f"{schema.get('required')} != {catalog_e1x_fields}"
         )
-    if list(e1x_def.get("properties", {}).keys()) != catalog_e1x_fields:
+    if list(schema.get("properties", {}).keys()) != catalog_e1x_fields:
         raise ValueError(
             "FAIL_CLOSED: properties de E1XStagingManifest diverge dos 20 campos do catálogo"
         )
@@ -341,18 +298,21 @@ def validate_windows11_e1_manifests_schema_parity(repo_root: Path) -> dict[str, 
         row[1].strip("`")
         for row in _extract_marked_table_rows(catalog_text, "E1-X-QUARANTINE-STATES")
     ]
-    if e1x_def["properties"]["quarantine_state"].get("enum") != catalog_states:
+    if schema["properties"]["quarantine_state"].get("enum") != catalog_states:
         raise ValueError("FAIL_CLOSED: quarantine_state diverge dos 9 estados do catálogo")
 
+    # Trava pré-VM em declared_sha256
+    if schema["properties"]["declared_sha256"].get("const") != "HASH_PENDING":
+        raise ValueError(
+            "FAIL_CLOSED: declared_sha256 deve permanecer travado em const='HASH_PENDING'"
+        )
+
     # Paridade dos limites numéricos 1 MiB e 250 MiB
-    if e1x_def["properties"]["chunk_size_limit_bytes"].get("maximum") != ONE_MIB_BYTES:
+    if schema["properties"]["chunk_size_limit_bytes"].get("maximum") != ONE_MIB_BYTES:
         raise ValueError(
             "FAIL_CLOSED: teto de chunk_size_limit_bytes deve ser exatamente 1048576 (1 MiB)"
         )
-    if (
-        e1x_def["properties"]["batch_total_size_bytes"].get("maximum")
-        != TWO_HUNDRED_FIFTY_MIB_BYTES
-    ):
+    if schema["properties"]["batch_total_size_bytes"].get("maximum") != TWO_HUNDRED_FIFTY_MIB_BYTES:
         raise ValueError(
             "FAIL_CLOSED: teto de batch_total_size_bytes deve ser exatamente 262144000 (250 MiB)"
         )
@@ -361,10 +321,9 @@ def validate_windows11_e1_manifests_schema_parity(repo_root: Path) -> dict[str, 
 
 
 def test_schema_draft202012_and_catalog_parity_fail_closed() -> None:
-    """Teste consumidor principal: valida Draft 2020-12 e paridade 1:1 dos 13 e 20 campos."""
+    """Teste consumidor principal: valida Draft 2020-12 exclusivo de E1-X e paridade dos 20 campos."""
     schema = validate_windows11_e1_manifests_schema_parity(REPO_ROOT)
-    root_validator = Draft202012Validator(schema, format_checker=_build_format_checker())
-    root_validator.validate(_sample_e1g_entry())
+    root_validator = _build_root_validator(schema)
     root_validator.validate(_sample_e1x_host_to_guest_manifest())
     root_validator.validate(_sample_e1x_guest_to_host_manifest())
 
@@ -378,6 +337,37 @@ def test_fails_closed_when_schema_missing_or_corrupted(tmp_path: Path) -> None:
     schema_copy.parent.mkdir(parents=True, exist_ok=True)
     schema_copy.write_text('{"$schema": "a", "$schema": "b"}', encoding="utf-8")
     with pytest.raises(ValueError, match="chave JSON duplicada"):
+        validate_windows11_e1_manifests_schema_parity(tmp_path)
+
+
+def test_fails_closed_when_duplicate_e1g_definition_or_root_oneof_reintroduced(
+    tmp_path: Path,
+) -> None:
+    """Reintroduzir E1GBinaryManifestEntry ou oneOf raiz no schema E1-X deve falhar fechado."""
+    catalog_dst = tmp_path / CATALOG_REL_PATH
+    catalog_dst.parent.mkdir(parents=True, exist_ok=True)
+    catalog_dst.write_text(
+        (REPO_ROOT / CATALOG_REL_PATH).read_text(encoding="utf-8"), encoding="utf-8"
+    )
+
+    _, original = _load_strict_schema(REPO_ROOT)
+    schema_dst = tmp_path / SCHEMA_REL_PATH
+    schema_dst.parent.mkdir(parents=True, exist_ok=True)
+
+    with_duplicate_e1g = copy.deepcopy(original)
+    with_duplicate_e1g["$defs"] = {"E1GBinaryManifestEntry": {"type": "object"}}
+    schema_dst.write_text(
+        json.dumps(with_duplicate_e1g, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="E1GBinaryManifestEntry duplicada"):
+        validate_windows11_e1_manifests_schema_parity(tmp_path)
+
+    with_oneof = copy.deepcopy(original)
+    with_oneof["oneOf"] = [{"type": "object"}]
+    schema_dst.write_text(
+        json.dumps(with_oneof, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="oneOf raiz"):
         validate_windows11_e1_manifests_schema_parity(tmp_path)
 
 
@@ -400,48 +390,35 @@ def test_fails_closed_when_catalog_field_parity_drifts(tmp_path: Path) -> None:
         validate_windows11_e1_manifests_schema_parity(tmp_path)
 
 
-def test_e1g_rejects_extra_field_and_missing_field() -> None:
-    """E1GBinaryManifestEntry deve rejeitar campo extra (additionalProperties=false) e falta de campo."""
+def test_e1x_rejects_e1g_binary_manifest_payload() -> None:
+    """Schema exclusivo de E1-X deve rejeitar qualquer entrada de 13 campos da superfície E1-G."""
     _, schema = _load_strict_schema(REPO_ROOT)
-    validator = _build_def_validator(schema, "E1GBinaryManifestEntry")
+    validator = _build_root_validator(schema)
 
-    with_extra = _sample_e1g_entry()
-    with_extra["unexpected_field"] = "forbidden"
+    e1g_entry = {
+        "binary_id": "e1g-g-001-head",
+        "operation_id": "G-001",
+        "canonical_path": "/usr/bin/head",
+        "sha256_digest": "HASH_PENDING",
+        "package_name": "coreutils",
+        "package_version": "PENDING_VM_COLLECTION",
+        "image_origin_id": "ARKHE-WIN11-WSL2-E1-001:ArkheExec:ubuntu-24.04.5-amd64",
+        "architecture": "amd64",
+        "capability_profile": "G-READ",
+        "argument_constraints": {
+            "allowed_flags": ["-n"],
+            "max_arity": 4,
+            "forbid_shell_metacharacters": True,
+            "forbid_path_traversal": True,
+            "forbid_symlinks": True,
+            "workspace_root_confined": True,
+        },
+        "env_allowlist": ["LC_ALL"],
+        "review_status": "PENDING_GENERATION",
+        "manifest_lock_state": "NOT_GENERATED",
+    }
     with pytest.raises(ValidationError):
-        validator.validate(with_extra)
-
-    with_missing = _sample_e1g_entry()
-    del with_missing["manifest_lock_state"]
-    with pytest.raises(ValidationError):
-        validator.validate(with_missing)
-
-
-@pytest.mark.parametrize(
-    "invalid_op",
-    ["G-000", "G-009", "H-001", "X-STEP-01", "/bin/bash", "E2-001"],
-)
-def test_e1g_rejects_operation_outside_g001_to_g008(invalid_op: str) -> None:
-    """Operação fora da faixa fechada G-001..G-008 deve ser rejeitada."""
-    _, schema = _load_strict_schema(REPO_ROOT)
-    validator = _build_def_validator(schema, "E1GBinaryManifestEntry")
-
-    payload = _sample_e1g_entry()
-    payload["operation_id"] = invalid_op
-    with pytest.raises(ValidationError):
-        validator.validate(payload)
-
-
-def test_e1g_rejects_operation_and_profile_mismatch() -> None:
-    """Divergência entre operation_id e capability_profile (ex.: G-008 sob G-READ) deve falhar."""
-    _, schema = _load_strict_schema(REPO_ROOT)
-    validator = _build_def_validator(schema, "E1GBinaryManifestEntry")
-
-    payload = _sample_e1g_entry()
-    payload["operation_id"] = "G-008"
-    payload["canonical_path"] = "/usr/bin/install"
-    payload["capability_profile"] = "G-READ"
-    with pytest.raises(ValidationError):
-        validator.validate(payload)
+        validator.validate(e1g_entry)
 
 
 @pytest.mark.parametrize(
@@ -453,39 +430,21 @@ def test_e1g_rejects_operation_and_profile_mismatch() -> None:
         "",
     ],
 )
-def test_e1g_and_e1x_reject_fabricated_sha256_digest(fabricated_digest: str) -> None:
+def test_e1x_rejects_fabricated_sha256_digest(fabricated_digest: str) -> None:
     """Digest SHA-256 fabricado ou vazio deve falhar enquanto E1_G_BINARY_HASHES=HASH_PENDING."""
     _, schema = _load_strict_schema(REPO_ROOT)
-    e1g_validator = _build_def_validator(schema, "E1GBinaryManifestEntry")
-    e1x_validator = _build_def_validator(schema, "E1XStagingManifest")
-
-    e1g_payload = _sample_e1g_entry()
-    e1g_payload["sha256_digest"] = fabricated_digest
-    with pytest.raises(ValidationError):
-        e1g_validator.validate(e1g_payload)
+    validator = _build_root_validator(schema)
 
     e1x_payload = _sample_e1x_host_to_guest_manifest()
     e1x_payload["declared_sha256"] = fabricated_digest
     with pytest.raises(ValidationError):
-        e1x_validator.validate(e1x_payload)
-
-
-@pytest.mark.parametrize("forbidden_env", ["LD_PRELOAD", "LD_LIBRARY_PATH", "PATH"])
-def test_e1g_rejects_forbidden_env_variables(forbidden_env: str) -> None:
-    """Variáveis de ambiente perigosas (LD_PRELOAD, LD_LIBRARY_PATH, PATH) devem ser rejeitadas."""
-    _, schema = _load_strict_schema(REPO_ROOT)
-    validator = _build_def_validator(schema, "E1GBinaryManifestEntry")
-
-    payload = _sample_e1g_entry()
-    payload["env_allowlist"] = ["LC_ALL", forbidden_env]
-    with pytest.raises(ValidationError):
-        validator.validate(payload)
+        validator.validate(e1x_payload)
 
 
 def test_e1x_rejects_extra_field_and_missing_field() -> None:
     """E1XStagingManifest deve rejeitar campo extra e ausência de qualquer um dos 20 campos."""
     _, schema = _load_strict_schema(REPO_ROOT)
-    validator = _build_def_validator(schema, "E1XStagingManifest")
+    validator = _build_root_validator(schema)
 
     with_extra = _sample_e1x_host_to_guest_manifest()
     with_extra["extra_untracked_field"] = True
@@ -501,7 +460,7 @@ def test_e1x_rejects_extra_field_and_missing_field() -> None:
 def test_e1x_rejects_sizes_above_limits() -> None:
     """Tamanho de lote > 250 MiB, chunk > 1 MiB ou artefato > 64 MiB deve falhar fechado."""
     _, schema = _load_strict_schema(REPO_ROOT)
-    validator = _build_def_validator(schema, "E1XStagingManifest")
+    validator = _build_root_validator(schema)
 
     over_batch = _sample_e1x_host_to_guest_manifest()
     over_batch["batch_total_size_bytes"] = TWO_HUNDRED_FIFTY_MIB_BYTES + 1
@@ -526,7 +485,7 @@ def test_e1x_rejects_sizes_above_limits() -> None:
 def test_e1x_rejects_invalid_quarantine_state(invalid_state: str) -> None:
     """Estado fora do enum fechado de 9 estados (RECEIVING..INDETERMINATE) deve falhar."""
     _, schema = _load_strict_schema(REPO_ROOT)
-    validator = _build_def_validator(schema, "E1XStagingManifest")
+    validator = _build_root_validator(schema)
 
     payload = _sample_e1x_host_to_guest_manifest()
     payload["quarantine_state"] = invalid_state
@@ -537,7 +496,7 @@ def test_e1x_rejects_invalid_quarantine_state(invalid_state: str) -> None:
 def test_e1x_rejects_anti_toctou_and_surface_violations() -> None:
     """Controles anti-TOCTOU Windows/Linux e coerência de superfície devem falhar quando violados."""
     _, schema = _load_strict_schema(REPO_ROOT)
-    validator = _build_def_validator(schema, "E1XStagingManifest")
+    validator = _build_root_validator(schema)
 
     # Windows sem rejeição de reparse point
     win_bad = _sample_e1x_host_to_guest_manifest()
@@ -571,7 +530,7 @@ def test_e1x_rejects_anti_toctou_and_surface_violations() -> None:
 def test_e1x_rejects_invalid_canonical_artifact_name(bad_name: str) -> None:
     """Nomes com traversal, separadores de caminho ou nomes reservados Windows devem falhar."""
     _, schema = _load_strict_schema(REPO_ROOT)
-    validator = _build_def_validator(schema, "E1XStagingManifest")
+    validator = _build_root_validator(schema)
 
     payload = _sample_e1x_host_to_guest_manifest()
     payload["artifact_name_canonical"] = bad_name

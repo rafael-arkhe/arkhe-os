@@ -1,0 +1,648 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:arkhe:os:linux:dns:egress-policy-proposal:json-schema:0.1.0",
+  "title": "ARKHE-LINUX-DNS-EGRESS-POLICY-PROPOSAL-v0.1",
+  "description": "JSON Schema Draft 2020-12 fechado (additionalProperties: false) para propostas de política de egresso DNS do Arkhe Linux (ARKHE-LINUX-DNS-EGRESS-POLICY-PROPOSAL v0.1), especificado na Seção 6 de ARKHE-LINUX-DNS-EGRESS-POLICY-v0.1.md. Enforça referência obrigatória ao inventário de rede do host, os 5 domínios obrigatórios de inventário com loopback preservado, mediação por ActionGate com bloqueio de AGI.go/AACA, governança por protocolo (UDP/TCP 53, DoT 853, DoQ 853, DoH 443), proibição de bloqueio cego de tcp/udp dport 443 e flush ruleset, rejeição de FQDNs crus e travas epistêmicas fail-closed.",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-LINUX-DNS-EGRESS-POLICY-v0.1",
+    "schema_id": "ARKHE-LINUX-DNS-EGRESS-POLICY-PROPOSAL",
+    "schema_version": "0.1",
+    "host_network_inventory_ref": "ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1",
+    "linked_loop": "DF6bLBQPcZw",
+    "repository": "rafael-arkhe/arkhe-os",
+    "json_schema_draft": "https://json-schema.org/draft/2020-12/schema",
+    "required_inventory_domains": [
+      "interfaces",
+      "namespaces",
+      "sockets",
+      "upstreams",
+      "exceptions"
+    ],
+    "sibling_schemas": [
+      "docs/contracts/ARKHE-LINUX-DNS-VALIDATION-MANIFEST-v0.1.schema.json",
+      "docs/contracts/ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1.schema.json",
+      "docs/contracts/ARKHE-LINUX-DNS-EGRESS-POLICY-PROPOSAL-v0.1.schema.json"
+    ],
+    "status_locks": {
+      "EGRESS_POLICY": "EGRESS_POLICY_PROPOSED",
+      "DOH_BYPASS_PREVENTION": "NOT_ESTABLISHED",
+      "EGRESS_ENFORCEMENT": "NOT_PERFORMED",
+      "IMPLEMENTATION": "NOT_AUTHORIZED",
+      "FREEZE": "NOT_AUTHORIZED"
+    },
+    "epistemic_boundary": {
+      "fabricated_sha256_prohibited": true,
+      "blind_block_tcp_dport_443_prohibited": true,
+      "flush_ruleset_prohibited": true,
+      "raw_fqdn_logging_prohibited": true,
+      "proposal_ne_enforcement": "EGRESS_POLICY=EGRESS_POLICY_PROPOSED != EGRESS_ENFORCEMENT != HOMOLOGATION != FREEZE"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "minProperties": 10,
+  "maxProperties": 10,
+  "required": [
+    "schema_id",
+    "schema_version",
+    "policy_id",
+    "host_network_inventory_ref",
+    "inventory_domains",
+    "active_profile",
+    "authority",
+    "rules",
+    "telemetry",
+    "state_locks"
+  ],
+  "properties": {
+    "schema_id": {
+      "type": "string",
+      "const": "ARKHE-LINUX-DNS-EGRESS-POLICY-PROPOSAL",
+      "description": "Identificador canônico fixo do schema de proposta de política de egresso DNS."
+    },
+    "schema_version": {
+      "type": "string",
+      "const": "0.1",
+      "description": "Versão normativa do schema ARKHE-LINUX-DNS-EGRESS-POLICY-PROPOSAL v0.1."
+    },
+    "policy_id": {
+      "type": "string",
+      "const": "ARKHE-LINUX-DNS-EGRESS-POLICY-v0.1",
+      "description": "Identificador do contrato normativo de política de egresso DNS."
+    },
+    "host_network_inventory_ref": {
+      "type": "string",
+      "const": "ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1",
+      "description": "Referência obrigatória ao contrato pré-requisito de inventário de rede do host."
+    },
+    "inventory_domains": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 5,
+      "maxProperties": 5,
+      "required": [
+        "interfaces",
+        "namespaces",
+        "sockets",
+        "upstreams",
+        "exceptions"
+      ],
+      "properties": {
+        "interfaces": {
+          "type": "array",
+          "minItems": 1,
+          "contains": {
+            "type": "string",
+            "const": "lo"
+          },
+          "items": {
+            "$ref": "#/$defs/RedactedNonEmptyString"
+          },
+          "description": "Interfaces de rede inventariadas, incluindo obrigatoriamente loopback ('lo')."
+        },
+        "namespaces": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/RedactedNonEmptyString"
+          },
+          "description": "Namespaces de rede cobertos pela proposta."
+        },
+        "sockets": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/RedactedNonEmptyString"
+          },
+          "description": "Sockets DNS locais inventariados."
+        },
+        "upstreams": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/RedactedNonEmptyString"
+          },
+          "description": "Upstreams declarados (sem FQDNs crus)."
+        },
+        "exceptions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RedactedNonEmptyString"
+          },
+          "description": "Exceções de política formalmente inventariadas."
+        }
+      },
+      "description": "Os 5 domínios obrigatórios vinculados ao inventário de rede do host."
+    },
+    "active_profile": {
+      "type": "string",
+      "enum": [
+        "LOCAL_RECURSIVE",
+        "ENCRYPTED_FORWARDING"
+      ],
+      "description": "Perfil operacional DNS ativo na proposta."
+    },
+    "authority": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 3,
+      "maxProperties": 3,
+      "required": [
+        "approved_by",
+        "mutated_by",
+        "aaca_mode"
+      ],
+      "properties": {
+        "approved_by": {
+          "type": "string",
+          "const": "ActionGate",
+          "description": "Mediação obrigatória por ActionGate."
+        },
+        "mutated_by": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "\\S",
+          "not": {
+            "enum": [
+              "AGI.go",
+              "agi.go",
+              "AACA",
+              "aaca"
+            ]
+          },
+          "description": "Origem autorizada da proposta (proíbe AGI.go e AACA)."
+        },
+        "aaca_mode": {
+          "type": "string",
+          "const": "READ_ONLY_OBSERVER",
+          "description": "Modo estrito somente leitura do AACA."
+        }
+      },
+      "description": "Fronteira de autoridade e governança da proposta."
+    },
+    "rules": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 6,
+      "maxProperties": 6,
+      "required": [
+        "classic_dns_53",
+        "dot_tcp_853",
+        "doq_udp_853",
+        "doh_443",
+        "vpn_split_dns",
+        "firewall_hygiene"
+      ],
+      "properties": {
+        "classic_dns_53": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 3,
+          "maxProperties": 3,
+          "required": [
+            "allow_direct_egress_non_unbound",
+            "allowed_uid_mode",
+            "plaintext_leak_allowed"
+          ],
+          "properties": {
+            "allow_direct_egress_non_unbound": {
+              "type": "boolean",
+              "const": false
+            },
+            "allowed_uid_mode": {
+              "type": "string",
+              "const": "NUMERIC_UNBOUND_UID"
+            },
+            "plaintext_leak_allowed": {
+              "type": "boolean",
+              "const": false
+            }
+          },
+          "description": "Governança fail-closed para tráfego DNS clássico (UDP/TCP 53)."
+        },
+        "dot_tcp_853": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 4,
+          "maxProperties": 4,
+          "required": [
+            "enabled",
+            "require_authenticated_pinned_upstreams",
+            "allow_silent_downgrade",
+            "allowed_upstreams"
+          ],
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "require_authenticated_pinned_upstreams": {
+              "type": "boolean",
+              "const": true
+            },
+            "allow_silent_downgrade": {
+              "type": "boolean",
+              "const": false
+            },
+            "allowed_upstreams": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/AllowedEncryptedUpstream"
+              }
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "enabled"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "allowed_upstreams": {
+                    "minItems": 1
+                  }
+                }
+              }
+            }
+          ],
+          "description": "Governança fail-closed para DNS over TLS (TCP 853)."
+        },
+        "doq_udp_853": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 4,
+          "maxProperties": 4,
+          "required": [
+            "enabled",
+            "require_authenticated_pinned_upstreams",
+            "allow_silent_downgrade",
+            "allowed_upstreams"
+          ],
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "require_authenticated_pinned_upstreams": {
+              "type": "boolean",
+              "const": true
+            },
+            "allow_silent_downgrade": {
+              "type": "boolean",
+              "const": false
+            },
+            "allowed_upstreams": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/AllowedEncryptedUpstream"
+              }
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "enabled"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "allowed_upstreams": {
+                    "minItems": 1
+                  }
+                }
+              }
+            }
+          ],
+          "description": "Governança fail-closed para DNS over QUIC (UDP 853)."
+        },
+        "doh_443": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 7,
+          "maxProperties": 7,
+          "required": [
+            "mode",
+            "blind_block_tcp_dport_443",
+            "blind_block_udp_dport_443",
+            "proxy_acl_configured",
+            "authorized_l7_routing",
+            "allowed_endpoints",
+            "allow_unauthorized_doh_bypass"
+          ],
+          "properties": {
+            "mode": {
+              "type": "string",
+              "const": "PROXY_ACL_EXPLICIT_ONLY"
+            },
+            "blind_block_tcp_dport_443": {
+              "type": "boolean",
+              "const": false
+            },
+            "blind_block_udp_dport_443": {
+              "type": "boolean",
+              "const": false
+            },
+            "proxy_acl_configured": {
+              "type": "boolean"
+            },
+            "authorized_l7_routing": {
+              "type": "boolean"
+            },
+            "allowed_endpoints": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/RedactedNonEmptyString"
+              }
+            },
+            "allow_unauthorized_doh_bypass": {
+              "type": "boolean",
+              "const": false
+            }
+          },
+          "description": "Governança L7 para DoH (TCP/UDP 443) sem bloqueio cego de porta 443."
+        },
+        "vpn_split_dns": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 2,
+          "maxProperties": 2,
+          "required": [
+            "vpn_interface_bound",
+            "fallback_policy"
+          ],
+          "properties": {
+            "vpn_interface_bound": {
+              "type": "boolean",
+              "const": true
+            },
+            "fallback_policy": {
+              "type": "string",
+              "const": "NONE"
+            }
+          },
+          "description": "Isolamento de Split DNS VPN sem fallback público."
+        },
+        "firewall_hygiene": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 4,
+          "maxProperties": 4,
+          "required": [
+            "table_name",
+            "preserve_loopback",
+            "contains_flush_ruleset",
+            "raw_nft_rules"
+          ],
+          "properties": {
+            "table_name": {
+              "type": "string",
+              "const": "table inet arkhe_dns"
+            },
+            "preserve_loopback": {
+              "type": "boolean",
+              "const": true
+            },
+            "contains_flush_ruleset": {
+              "type": "boolean",
+              "const": false
+            },
+            "raw_nft_rules": {
+              "type": "array",
+              "minItems": 1,
+              "contains": {
+                "type": "string",
+                "const": "oifname \"lo\" accept"
+              },
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "not": {
+                  "anyOf": [
+                    {
+                      "pattern": "flush\\s+ruleset"
+                    },
+                    {
+                      "pattern": "dport\\s+443\\b.*\\b(drop|reject)\\b"
+                    },
+                    {
+                      "pattern": "dport\\s*\\{[^}]*\\b443\\b[^}]*\\}\\s*(drop|reject)\\b"
+                    },
+                    {
+                      "$ref": "#/$defs/RawFqdnPattern"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "description": "Higiene normativa de firewall nftables em table inet arkhe_dns."
+        }
+      },
+      "allOf": [
+        {
+          "description": "DNS-EG-I04: proibido habilitar DoT e DoQ simultaneamente sem perfil único.",
+          "not": {
+            "properties": {
+              "dot_tcp_853": {
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "enabled"
+                ]
+              },
+              "doq_udp_853": {
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "enabled"
+                ]
+              }
+            },
+            "required": [
+              "dot_tcp_853",
+              "doq_udp_853"
+            ]
+          }
+        }
+      ],
+      "description": "Conjunto completo de regras de governança de egresso DNS por protocolo."
+    },
+    "telemetry": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 2,
+      "maxProperties": 2,
+      "required": [
+        "log_raw_fqdns",
+        "pseudonymization"
+      ],
+      "properties": {
+        "log_raw_fqdns": {
+          "type": "boolean",
+          "const": false
+        },
+        "pseudonymization": {
+          "type": "string",
+          "const": "HMAC-SHA-256"
+        }
+      },
+      "description": "Requisitos de privacidade e pseudonimização de telemetria de egresso."
+    },
+    "state_locks": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 5,
+      "maxProperties": 5,
+      "required": [
+        "EGRESS_POLICY",
+        "DOH_BYPASS_PREVENTION",
+        "EGRESS_ENFORCEMENT",
+        "IMPLEMENTATION",
+        "FREEZE"
+      ],
+      "properties": {
+        "EGRESS_POLICY": {
+          "type": "string",
+          "const": "EGRESS_POLICY_PROPOSED"
+        },
+        "DOH_BYPASS_PREVENTION": {
+          "type": "string",
+          "const": "NOT_ESTABLISHED"
+        },
+        "EGRESS_ENFORCEMENT": {
+          "type": "string",
+          "const": "NOT_PERFORMED"
+        },
+        "IMPLEMENTATION": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED"
+        },
+        "FREEZE": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED"
+        }
+      },
+      "description": "Travas epistêmicas imutáveis da proposta de política de egresso."
+    }
+  },
+  "allOf": [
+    {
+      "description": "Em perfil LOCAL_RECURSIVE, DoT (TCP 853) e DoQ (UDP 853) devem permanecer desabilitados.",
+      "if": {
+        "properties": {
+          "active_profile": {
+            "const": "LOCAL_RECURSIVE"
+          }
+        },
+        "required": [
+          "active_profile"
+        ]
+      },
+      "then": {
+        "properties": {
+          "rules": {
+            "properties": {
+              "dot_tcp_853": {
+                "properties": {
+                  "enabled": {
+                    "const": false
+                  }
+                }
+              },
+              "doq_udp_853": {
+                "properties": {
+                  "enabled": {
+                    "const": false
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "RawFqdnPattern": {
+      "title": "RawFqdnPattern",
+      "description": "Padrão estrutural para detecção e bloqueio fail-closed de FQDNs crus (domínios reais ou internos não redigidos/não hasheados).",
+      "type": "string",
+      "pattern": "(^|[^A-Za-z0-9_-])([A-Za-z0-9-]+\\.)+(com|COM|net|NET|org|ORG|io|IO|dev|DEV|gov|GOV|edu|EDU|mil|MIL|int|INT|br|BR|uk|UK|de|DE|fr|FR|jp|JP|au|AU|ca|CA|app|APP|cloud|CLOUD|xyz|XYZ|info|INFO|biz|BIZ|co|CO|me|ME|ai|AI|gg|GG|local|LOCAL|internal|INTERNAL|corp|CORP|lan|LAN|home|HOME|arpa|ARPA|test|TEST|example|EXAMPLE|invalid|INVALID|onion|ONION)([^A-Za-z0-9_-]|$)"
+    },
+    "RedactedNonEmptyString": {
+      "title": "RedactedNonEmptyString",
+      "description": "Texto não vazio proibido de conter FQDNs crus.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "\\S",
+      "not": {
+        "$ref": "#/$defs/RawFqdnPattern"
+      }
+    },
+    "PinnedUpstreamSpec": {
+      "title": "PinnedUpstreamSpec",
+      "description": "Especificação estruturada de upstream cifrado explicitamente homologado e pinado (DoT/DoQ).",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 2,
+      "maxProperties": 3,
+      "required": [
+        "endpoint",
+        "pin_verified"
+      ],
+      "properties": {
+        "endpoint": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "\\S",
+          "description": "Endpoint IP:porta do upstream cifrado homologado."
+        },
+        "sni": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "\\S",
+          "description": "SNI autenticado opcional associado ao certificado pinado do upstream."
+        },
+        "pin_verified": {
+          "type": "boolean",
+          "const": true,
+          "description": "Confirmação obrigatória (true) de verificação de pinning criptográfico do upstream."
+        }
+      }
+    },
+    "AllowedEncryptedUpstream": {
+      "title": "AllowedEncryptedUpstream",
+      "description": "Referência redigida ou especificação estruturada de upstream cifrado pinado.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/RedactedNonEmptyString"
+        },
+        {
+          "$ref": "#/$defs/PinnedUpstreamSpec"
+        }
+      ]
+    }
+  }
+}

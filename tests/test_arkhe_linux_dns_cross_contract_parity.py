@@ -1,11 +1,12 @@
-"""Suíte consumidora fail-closed para os schemas Draft 2020-12 e paridade cruzada DNS v0.1.
+"""Suíte consumidora fail-closed para os 3 schemas Draft 2020-12 individuais e paridade cruzada DNS v0.1.
 
 Valida diretamente do disco:
-1. `docs/contracts/ARKHE-LINUX-DNS-SCHEMAS-v0.1.schema.json` como JSON Schema Draft 2020-12
-   fechado (`additionalProperties: false` em todos os `$defs`) para os 3 payloads normativos:
-   - `DNSValidationManifest` (`ARKHE-LINUX-DNS-VALIDATION-PLAN-v0.1.md`)
-   - `DNSHostNetworkInventory` (`ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1.md`)
-   - `DNSEgressPolicyProposal` (`ARKHE-LINUX-DNS-EGRESS-POLICY-v0.1.md`)
+1. Os 3 arquivos JSON Schema Draft 2020-12 individuais e fechados (`additionalProperties: false`):
+   - `docs/contracts/ARKHE-LINUX-DNS-VALIDATION-MANIFEST-v0.1.schema.json` (`DNSValidationManifest`)
+   - `docs/contracts/ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1.schema.json` (`DNSHostNetworkInventory`)
+   - `docs/contracts/ARKHE-LINUX-DNS-EGRESS-POLICY-PROPOSAL-v0.1.schema.json` (`DNSEgressPolicyProposal`)
+   garantindo também a ausência do antigo guarda-chuva duplicado
+   `docs/contracts/ARKHE-LINUX-DNS-SCHEMAS-v0.1.schema.json`.
 2. Fixtures válidas (incluindo os blocos JSON canônicos extraídos diretamente dos 3 contratos
    Markdown) e fixtures negativas via `jsonschema.Draft202012Validator`, cobrindo rejeição de
    FQDNs crus, `NOT_RUN` com `exit_code`, campo desconhecido, promoção prematura de
@@ -15,7 +16,8 @@ Valida diretamente do disco:
      `VM_CREATION=NOT_PERFORMED`, `IMPLEMENTATION=NOT_AUTHORIZED`, `FREEZE=NOT_AUTHORIZED`);
    - Versões pinadas (`unbound 1.24.2-1ubuntu2.4`, `systemd 259.9-0ubuntu0.1`,
      `nftables 1.1.6-1`) e paridade dos 8 pacotes do snapshot APT;
-   - Grafo de referências cruzadas e baseline arquitetural compartilhado.
+   - Grafo de referências cruzadas (incluindo os 4 contratos irmãos referenciados em
+     `ARKHE-LINUX-DNS-IMPLEMENTATION-PROFILE-v0.1.md`) e baseline arquitetural compartilhado.
 """
 
 from __future__ import annotations
@@ -32,12 +34,40 @@ import pytest
 from jsonschema import Draft202012Validator, FormatChecker
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-LINUX-DNS-SCHEMAS-v0.1.schema.json")
-FORBIDDEN_DUPLICATE_SCHEMA_PATHS: tuple[Path, ...] = (
-    Path("docs/contracts/ARKHE-LINUX-DNS-VALIDATION-MANIFEST-v0.1.schema.json"),
-    Path("docs/contracts/ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1.schema.json"),
-    Path("docs/contracts/ARKHE-LINUX-DNS-EGRESS-POLICY-PROPOSAL-v0.1.schema.json"),
-)
+REMOVED_UMBRELLA_SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-LINUX-DNS-SCHEMAS-v0.1.schema.json")
+
+SCHEMA_PATHS: dict[str, Path] = {
+    "DNSValidationManifest": Path(
+        "docs/contracts/ARKHE-LINUX-DNS-VALIDATION-MANIFEST-v0.1.schema.json"
+    ),
+    "DNSHostNetworkInventory": Path(
+        "docs/contracts/ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1.schema.json"
+    ),
+    "DNSEgressPolicyProposal": Path(
+        "docs/contracts/ARKHE-LINUX-DNS-EGRESS-POLICY-PROPOSAL-v0.1.schema.json"
+    ),
+}
+
+EXPECTED_SCHEMA_METADATA: dict[str, dict[str, str]] = {
+    "DNSValidationManifest": {
+        "$id": "urn:arkhe:os:linux:dns:validation-manifest:json-schema:0.1.0",
+        "title": "ARKHE-LINUX-DNS-VALIDATION-MANIFEST-v0.1",
+        "contract_id": "ARKHE-LINUX-DNS-VALIDATION-PLAN-v0.1",
+        "schema_id": "ARKHE-LINUX-DNS-VALIDATION-MANIFEST",
+    },
+    "DNSHostNetworkInventory": {
+        "$id": "urn:arkhe:os:linux:dns:host-network-inventory:json-schema:0.1.0",
+        "title": "ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1",
+        "contract_id": "ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1",
+        "schema_id": "ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-SCHEMA",
+    },
+    "DNSEgressPolicyProposal": {
+        "$id": "urn:arkhe:os:linux:dns:egress-policy-proposal:json-schema:0.1.0",
+        "title": "ARKHE-LINUX-DNS-EGRESS-POLICY-PROPOSAL-v0.1",
+        "contract_id": "ARKHE-LINUX-DNS-EGRESS-POLICY-v0.1",
+        "schema_id": "ARKHE-LINUX-DNS-EGRESS-POLICY-PROPOSAL",
+    },
+}
 
 CONTRACT_PATHS: dict[str, Path] = {
     "protocol_catalog": Path(
@@ -263,19 +293,12 @@ def _build_format_checker() -> FormatChecker:
     return checker
 
 
-def _build_def_validator(schema: dict[str, Any], def_name: str) -> Draft202012Validator:
-    """Constrói Draft202012Validator direcionado a um `$defs/<def_name>` específico."""
-    sub_schema = {
-        "$schema": schema["$schema"],
-        "$defs": schema["$defs"],
-        "$ref": f"#/$defs/{def_name}",
-    }
-    return Draft202012Validator(sub_schema, format_checker=_build_format_checker())
-
-
-def _build_root_validator(schema: dict[str, Any]) -> Draft202012Validator:
-    """Constrói Draft202012Validator para a raiz `oneOf` do schema consolidado."""
-    return Draft202012Validator(schema, format_checker=_build_format_checker())
+def _build_schema_validator(
+    schemas: dict[str, dict[str, Any]],
+    schema_key: str,
+) -> Draft202012Validator:
+    """Constrói Draft202012Validator para um dos 3 arquivos JSON Schema individuais."""
+    return Draft202012Validator(schemas[schema_key], format_checker=_build_format_checker())
 
 
 def _assert_all_object_schemas_closed(node: Any, path: str = "$") -> None:
@@ -381,47 +404,47 @@ def _make_ready_host_network_inventory(base_template: dict[str, Any]) -> dict[st
     return payload
 
 
-def validate_dns_cross_contract_parity(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
-    """Valida em modo fail-closed o schema Draft 2020-12 e a paridade entre os 5 contratos DNS."""
-    _, schema = _load_strict_json(repo_root / SCHEMA_REL_PATH)
-    Draft202012Validator.check_schema(schema)
-    _assert_all_object_schemas_closed(schema.get("$defs", {}), "$defs")
+def validate_dns_cross_contract_parity(repo_root: Path = REPO_ROOT) -> dict[str, dict[str, Any]]:
+    """Valida em modo fail-closed os 3 schemas Draft 2020-12 individuais e a paridade DNS."""
+    if (repo_root / REMOVED_UMBRELLA_SCHEMA_REL_PATH).exists():
+        raise ValueError(
+            "FAIL_CLOSED: guarda-chuva duplicado não deve coexistir com os 3 schemas individuais: "
+            f"{REMOVED_UMBRELLA_SCHEMA_REL_PATH.as_posix()}"
+        )
 
+    schemas: dict[str, dict[str, Any]] = {}
     errors: list[str] = []
 
-    # 0. Guarda fail-closed de fonte única de verdade (proíbe reintrodução de schemas parciais #609)
-    for forbidden_rel in FORBIDDEN_DUPLICATE_SCHEMA_PATHS:
-        if (repo_root / forbidden_rel).exists():
-            errors.append(
-                f"schema JSON DNS parcial duplicado proibido reintroduzido: {forbidden_rel.as_posix()}"
-            )
-    contracts_dir = repo_root / SCHEMA_REL_PATH.parent
-    if contracts_dir.is_dir():
-        extra_dns_schemas = sorted(
-            p.relative_to(repo_root).as_posix()
-            for p in contracts_dir.glob("ARKHE-LINUX-DNS-*.schema.json")
-            if p.relative_to(repo_root) != SCHEMA_REL_PATH
-            and p.relative_to(repo_root) not in FORBIDDEN_DUPLICATE_SCHEMA_PATHS
-        )
-        for extra_schema in extra_dns_schemas:
-            errors.append(
-                f"schema JSON DNS fora da fonte única de verdade detectado: {extra_schema}"
-            )
+    # 1. Carregamento, metasschema Draft 2020-12, fechamento recursivo e metadados dos 3 schemas
+    for schema_key, rel_path in SCHEMA_PATHS.items():
+        _, schema = _load_strict_json(repo_root / rel_path)
+        Draft202012Validator.check_schema(schema)
+        _assert_all_object_schemas_closed(schema, f"{schema_key}$")
+        schemas[schema_key] = schema
 
-    meta = schema.get("x-arkhe-contract")
-    if not isinstance(meta, dict):
-        raise ValueError("FAIL_CLOSED: bloco x-arkhe-contract ausente ou inválido no schema")
+        expected_meta = EXPECTED_SCHEMA_METADATA[schema_key]
+        if schema.get("$id") != expected_meta["$id"]:
+            errors.append(f"{schema_key}: $id divergente ({schema.get('$id')!r})")
+        if schema.get("title") != expected_meta["title"]:
+            errors.append(f"{schema_key}: title divergente ({schema.get('title')!r})")
 
-    # 1. Metadados do schema e lista de contratos fonte
-    expected_sources = {k: v.as_posix() for k, v in CONTRACT_PATHS.items()}
-    if meta.get("source_contracts") != expected_sources:
-        errors.append("x-arkhe-contract.source_contracts diverge dos 5 contratos DNS canônicos")
-    if meta.get("pinned_package_versions") != EXPECTED_PINNED_VERSIONS:
-        errors.append("x-arkhe-contract.pinned_package_versions diverge das versões pinadas")
-    if set(meta.get("snapshot_packages", [])) != EXPECTED_SNAPSHOT_PACKAGES:
-        errors.append("x-arkhe-contract.snapshot_packages diverge dos 8 pacotes obrigatórios")
-    if meta.get("status_locks") != EXPECTED_STATUS_LOCKS:
-        errors.append("x-arkhe-contract.status_locks diverge das 5 travas normativas")
+        meta = schema.get("x-arkhe-contract")
+        if not isinstance(meta, dict):
+            errors.append(f"{schema_key}: bloco x-arkhe-contract ausente ou inválido")
+            continue
+        if meta.get("contract_id") != expected_meta["contract_id"]:
+            errors.append(
+                f"{schema_key}: x-arkhe-contract.contract_id divergente ({meta.get('contract_id')!r})"
+            )
+        if meta.get("schema_id") != expected_meta["schema_id"]:
+            errors.append(
+                f"{schema_key}: x-arkhe-contract.schema_id divergente ({meta.get('schema_id')!r})"
+            )
+        status_locks = meta.get("status_locks", {})
+        if status_locks.get("IMPLEMENTATION") != "NOT_AUTHORIZED":
+            errors.append(f"{schema_key}: trava IMPLEMENTATION deve ser NOT_AUTHORIZED")
+        if status_locks.get("FREEZE") != "NOT_AUTHORIZED":
+            errors.append(f"{schema_key}: trava FREEZE deve ser NOT_AUTHORIZED")
 
     # 2. Carregamento dos 5 contratos Markdown
     contents: dict[str, str] = {
@@ -489,14 +512,6 @@ def validate_dns_cross_contract_parity(repo_root: Path = REPO_ROOT) -> dict[str,
                 f"esperado {list(expected_sorted)}, obtido {list(observed_topology.get(cid, ()))}"
             )
 
-    schema_topology = meta.get("cross_reference_topology", {})
-    for cid, expected_refs in EXPECTED_XREF_TOPOLOGY.items():
-        if sorted(schema_topology.get(cid, [])) != sorted(expected_refs):
-            errors.append(
-                f"x-arkhe-contract.cross_reference_topology diverge para {cid}: "
-                f"esperado {sorted(expected_refs)}, obtido {schema_topology.get(cid)!r}"
-            )
-
     # Pré-requisito explícito de HNI -> Egress Policy
     if "PREREQUISITE_FOR=ARKHE-LINUX-DNS-EGRESS-POLICY" not in contents["host_network_inventory"]:
         errors.append(
@@ -516,33 +531,26 @@ def validate_dns_cross_contract_parity(repo_root: Path = REPO_ROOT) -> dict[str,
         ("host_network_inventory", "DNS-HNI-SCHEMA-JSON", "DNSHostNetworkInventory"),
         ("egress_policy", "DNS-EG-PROPOSAL-SCHEMA", "DNSEgressPolicyProposal"),
     )
-    root_validator = _build_root_validator(schema)
-    for contract_key, block_name, def_name in embedded_specs:
+    for contract_key, block_name, schema_key in embedded_specs:
         payload = _extract_marked_json(contents[contract_key], block_name)
-        def_validator = _build_def_validator(schema, def_name)
-        def_errors = list(def_validator.iter_errors(payload))
-        if def_errors:
+        validator = _build_schema_validator(schemas, schema_key)
+        validation_errors = list(validator.iter_errors(payload))
+        if validation_errors:
             errors.append(
-                f"bloco {block_name} em {CONTRACT_IDS[contract_key]} falhou no schema {def_name}: "
-                f"{def_errors[0].message}"
-            )
-        root_errors = list(root_validator.iter_errors(payload))
-        if root_errors:
-            errors.append(
-                f"bloco {block_name} em {CONTRACT_IDS[contract_key]} falhou na raiz oneOf: "
-                f"{root_errors[0].message}"
+                f"bloco {block_name} em {CONTRACT_IDS[contract_key]} falhou no schema {schema_key}: "
+                f"{validation_errors[0].message}"
             )
 
     if errors:
         joined = "\n - ".join(errors)
         raise ValueError(f"FAIL_CLOSED: violação de paridade cruzada DNS v0.1:\n - {joined}")
 
-    return schema
+    return schemas
 
 
 def _clone_dns_artifacts_to_tmp(tmp_path: Path) -> None:
-    """Clona o JSON Schema e os 5 contratos DNS para tmp_path para testes negativos."""
-    rel_paths = [SCHEMA_REL_PATH, *CONTRACT_PATHS.values()]
+    """Clona os 3 JSON Schemas individuais e os 5 contratos DNS para tmp_path."""
+    rel_paths = [*SCHEMA_PATHS.values(), *CONTRACT_PATHS.values()]
     for rel_path in rel_paths:
         dst = tmp_path / rel_path
         dst.parent.mkdir(parents=True, exist_ok=True)
@@ -550,11 +558,14 @@ def _clone_dns_artifacts_to_tmp(tmp_path: Path) -> None:
 
 
 @pytest.fixture(scope="module")
-def dns_schema() -> dict[str, Any]:
-    """Carrega e valida o metasschema Draft 2020-12 uma única vez por módulo."""
-    _, schema = _load_strict_json(REPO_ROOT / SCHEMA_REL_PATH)
-    Draft202012Validator.check_schema(schema)
-    return schema
+def dns_schemas() -> dict[str, dict[str, Any]]:
+    """Carrega e valida os 3 metasschemas Draft 2020-12 individuais uma única vez por módulo."""
+    loaded: dict[str, dict[str, Any]] = {}
+    for schema_key, rel_path in SCHEMA_PATHS.items():
+        _, schema = _load_strict_json(REPO_ROOT / rel_path)
+        Draft202012Validator.check_schema(schema)
+        loaded[schema_key] = schema
+    return loaded
 
 
 @pytest.fixture(scope="module")
@@ -577,27 +588,29 @@ def canonical_templates() -> dict[str, dict[str, Any]]:
 
 
 # =============================================================================
-# 1. Validação do Metasschema Draft 2020-12 e Paridade Viva em Disco
+# 1. Validação dos 3 Metasschemas Draft 2020-12 Individuais e Paridade Viva
 # =============================================================================
 
 
-def test_schema_is_valid_draft_2020_12_and_strictly_closed(dns_schema: dict[str, Any]) -> None:
-    """Schema deve ser Draft 2020-12 válido com additionalProperties=false em todos os objetos."""
-    assert dns_schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"
-    Draft202012Validator.check_schema(dns_schema)
-    _assert_all_object_schemas_closed(dns_schema["$defs"], "$defs")
-    for def_name in (
-        "DNSValidationManifest",
-        "DNSHostNetworkInventory",
-        "DNSEgressPolicyProposal",
-    ):
-        assert def_name in dns_schema["$defs"]
+def test_individual_schemas_are_valid_draft_2020_12_and_strictly_closed(
+    dns_schemas: dict[str, dict[str, Any]],
+) -> None:
+    """Os 3 schemas individuais devem ser Draft 2020-12 fechados e sem guarda-chuva duplicado."""
+    assert not (REPO_ROOT / REMOVED_UMBRELLA_SCHEMA_REL_PATH).exists(), (
+        "Guarda-chuva duplicado ARKHE-LINUX-DNS-SCHEMAS-v0.1.schema.json não deve existir"
+    )
+    for schema_key, schema in dns_schemas.items():
+        assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"
+        Draft202012Validator.check_schema(schema)
+        _assert_all_object_schemas_closed(schema, f"{schema_key}$")
 
 
 def test_cross_contract_parity_passes_on_repository_tree() -> None:
-    """Valida paridade completa entre o JSON Schema e os 5 contratos ARKHE-LINUX-DNS-*.md."""
-    schema = validate_dns_cross_contract_parity(REPO_ROOT)
-    assert schema["x-arkhe-contract"]["schema_id"] == "ARKHE-LINUX-DNS-SCHEMAS-v0.1"
+    """Valida paridade completa entre os 3 JSON Schemas individuais e os 5 contratos DNS."""
+    schemas = validate_dns_cross_contract_parity(REPO_ROOT)
+    assert set(schemas.keys()) == set(SCHEMA_PATHS.keys())
+    for schema_key, expected_meta in EXPECTED_SCHEMA_METADATA.items():
+        assert schemas[schema_key]["x-arkhe-contract"]["schema_id"] == expected_meta["schema_id"]
 
 
 # =============================================================================
@@ -606,20 +619,17 @@ def test_cross_contract_parity_passes_on_repository_tree() -> None:
 
 
 def test_validation_manifest_accepts_canonical_draft_and_full_pass_fixtures(
-    dns_schema: dict[str, Any],
+    dns_schemas: dict[str, dict[str, Any]],
     canonical_templates: dict[str, dict[str, Any]],
 ) -> None:
     """Aceita o rascunho canônico do contrato e um manifesto completo VALIDATION_PASS (37/37)."""
-    validator = _build_def_validator(dns_schema, "DNSValidationManifest")
-    root_validator = _build_root_validator(dns_schema)
+    validator = _build_schema_validator(dns_schemas, "DNSValidationManifest")
 
     draft = copy.deepcopy(canonical_templates["DNSValidationManifest"])
     assert list(validator.iter_errors(draft)) == []
-    assert list(root_validator.iter_errors(draft)) == []
 
     passing = _make_full_passing_validation_manifest()
     assert list(validator.iter_errors(passing)) == []
-    assert list(root_validator.iter_errors(passing)) == []
 
 
 @pytest.mark.parametrize(
@@ -702,13 +712,13 @@ def test_validation_manifest_accepts_canonical_draft_and_full_pass_fixtures(
     ],
 )
 def test_validation_manifest_rejects_negative_fixtures(
-    dns_schema: dict[str, Any],
+    dns_schemas: dict[str, dict[str, Any]],
     canonical_templates: dict[str, dict[str, Any]],
     case_name: str,
     mutator: Any,
 ) -> None:
     """Rejeita em modo fail-closed cada violação de DNSValidationManifest."""
-    validator = _build_def_validator(dns_schema, "DNSValidationManifest")
+    validator = _build_schema_validator(dns_schemas, "DNSValidationManifest")
     payload = copy.deepcopy(canonical_templates["DNSValidationManifest"])
     mutator(payload)
     errors = list(validator.iter_errors(payload))
@@ -749,12 +759,12 @@ def test_validation_manifest_rejects_negative_fixtures(
     ],
 )
 def test_validation_manifest_rejects_premature_validation_pass(
-    dns_schema: dict[str, Any],
+    dns_schemas: dict[str, dict[str, Any]],
     case_name: str,
     mutator: Any,
 ) -> None:
     """Bloqueia promoção prematura de VALIDATION_PASS se faltar qualquer condição da Seção 14."""
-    validator = _build_def_validator(dns_schema, "DNSValidationManifest")
+    validator = _build_schema_validator(dns_schemas, "DNSValidationManifest")
     payload = _make_full_passing_validation_manifest()
     mutator(payload)
     errors = list(validator.iter_errors(payload))
@@ -767,20 +777,17 @@ def test_validation_manifest_rejects_premature_validation_pass(
 
 
 def test_host_network_inventory_accepts_draft_and_ready_fixtures(
-    dns_schema: dict[str, Any],
+    dns_schemas: dict[str, dict[str, Any]],
     canonical_templates: dict[str, dict[str, Any]],
 ) -> None:
     """Aceita o template canônico SIMULATED e uma captura REAL_RUNTIME pronta para egress."""
-    validator = _build_def_validator(dns_schema, "DNSHostNetworkInventory")
-    root_validator = _build_root_validator(dns_schema)
+    validator = _build_schema_validator(dns_schemas, "DNSHostNetworkInventory")
 
     draft = copy.deepcopy(canonical_templates["DNSHostNetworkInventory"])
     assert list(validator.iter_errors(draft)) == []
-    assert list(root_validator.iter_errors(draft)) == []
 
     ready = _make_ready_host_network_inventory(draft)
     assert list(validator.iter_errors(ready)) == []
-    assert list(root_validator.iter_errors(ready)) == []
 
 
 @pytest.mark.parametrize(
@@ -831,13 +838,13 @@ def test_host_network_inventory_accepts_draft_and_ready_fixtures(
     ],
 )
 def test_host_network_inventory_rejects_negative_fixtures(
-    dns_schema: dict[str, Any],
+    dns_schemas: dict[str, dict[str, Any]],
     canonical_templates: dict[str, dict[str, Any]],
     case_name: str,
     mutator: Any,
 ) -> None:
     """Rejeita em modo fail-closed cada violação de DNSHostNetworkInventory."""
-    validator = _build_def_validator(dns_schema, "DNSHostNetworkInventory")
+    validator = _build_schema_validator(dns_schemas, "DNSHostNetworkInventory")
     payload = copy.deepcopy(canonical_templates["DNSHostNetworkInventory"])
     mutator(payload)
     errors = list(validator.iter_errors(payload))
@@ -876,13 +883,13 @@ def test_host_network_inventory_rejects_negative_fixtures(
     ],
 )
 def test_host_network_inventory_rejects_premature_egress_ready(
-    dns_schema: dict[str, Any],
+    dns_schemas: dict[str, dict[str, Any]],
     canonical_templates: dict[str, dict[str, Any]],
     case_name: str,
     mutator: Any,
 ) -> None:
     """Bloqueia EGRESS_POLICY_READY diante de qualquer violação de pré-requisito da Seção 1.1."""
-    validator = _build_def_validator(dns_schema, "DNSHostNetworkInventory")
+    validator = _build_schema_validator(dns_schemas, "DNSHostNetworkInventory")
     payload = _make_ready_host_network_inventory(canonical_templates["DNSHostNetworkInventory"])
     mutator(payload)
     errors = list(validator.iter_errors(payload))
@@ -895,16 +902,14 @@ def test_host_network_inventory_rejects_premature_egress_ready(
 
 
 def test_egress_policy_proposal_accepts_canonical_and_dot_profile_fixtures(
-    dns_schema: dict[str, Any],
+    dns_schemas: dict[str, dict[str, Any]],
     canonical_templates: dict[str, dict[str, Any]],
 ) -> None:
     """Aceita a proposta canônica LOCAL_RECURSIVE e variante ENCRYPTED_FORWARDING com DoT pinado."""
-    validator = _build_def_validator(dns_schema, "DNSEgressPolicyProposal")
-    root_validator = _build_root_validator(dns_schema)
+    validator = _build_schema_validator(dns_schemas, "DNSEgressPolicyProposal")
 
     baseline = copy.deepcopy(canonical_templates["DNSEgressPolicyProposal"])
     assert list(validator.iter_errors(baseline)) == []
-    assert list(root_validator.iter_errors(baseline)) == []
 
     dot_variant = copy.deepcopy(baseline)
     dot_variant["active_profile"] = "ENCRYPTED_FORWARDING"
@@ -986,13 +991,13 @@ def test_egress_policy_proposal_accepts_canonical_and_dot_profile_fixtures(
     ],
 )
 def test_egress_policy_proposal_rejects_negative_fixtures(
-    dns_schema: dict[str, Any],
+    dns_schemas: dict[str, dict[str, Any]],
     canonical_templates: dict[str, dict[str, Any]],
     case_name: str,
     mutator: Any,
 ) -> None:
     """Rejeita em modo fail-closed cada violação de DNSEgressPolicyProposal."""
-    validator = _build_def_validator(dns_schema, "DNSEgressPolicyProposal")
+    validator = _build_schema_validator(dns_schemas, "DNSEgressPolicyProposal")
     payload = copy.deepcopy(canonical_templates["DNSEgressPolicyProposal"])
     mutator(payload)
     errors = list(validator.iter_errors(payload))
@@ -1004,9 +1009,24 @@ def test_egress_policy_proposal_rejects_negative_fixtures(
 # =============================================================================
 
 
-def test_parity_fails_closed_when_schema_missing(tmp_path: Path) -> None:
-    """Ausência do arquivo de schema deve falhar imediatamente em modo fail-closed."""
+@pytest.mark.parametrize("missing_schema_key", tuple(SCHEMA_PATHS.keys()))
+def test_parity_fails_closed_when_individual_schema_missing(
+    tmp_path: Path,
+    missing_schema_key: str,
+) -> None:
+    """Ausência de qualquer um dos 3 schemas individuais deve falhar imediatamente."""
+    _clone_dns_artifacts_to_tmp(tmp_path)
+    (tmp_path / SCHEMA_PATHS[missing_schema_key]).unlink()
     with pytest.raises(ValueError, match="arquivo JSON ausente"):
+        validate_dns_cross_contract_parity(tmp_path)
+
+
+def test_parity_fails_closed_when_umbrella_schema_reintroduced(tmp_path: Path) -> None:
+    """Reintrodução do guarda-chuva duplicado deve falhar imediatamente em modo fail-closed."""
+    _clone_dns_artifacts_to_tmp(tmp_path)
+    umbrella = tmp_path / REMOVED_UMBRELLA_SCHEMA_REL_PATH
+    umbrella.write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match="guarda-chuva duplicado"):
         validate_dns_cross_contract_parity(tmp_path)
 
 
@@ -1096,41 +1116,6 @@ def test_parity_fails_closed_on_lock_version_or_xref_drift(
     original = target.read_text(encoding="utf-8")
     assert old_token in original
     target.write_text(original.replace(old_token, new_token), encoding="utf-8")
-
-    with pytest.raises(ValueError, match=expected_error):
-        validate_dns_cross_contract_parity(tmp_path)
-
-
-@pytest.mark.parametrize(
-    ("duplicate_rel_path", "expected_error"),
-    [
-        (
-            Path("docs/contracts/ARKHE-LINUX-DNS-VALIDATION-MANIFEST-v0.1.schema.json"),
-            "schema JSON DNS parcial duplicado proibido reintroduzido",
-        ),
-        (
-            Path("docs/contracts/ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1.schema.json"),
-            "schema JSON DNS parcial duplicado proibido reintroduzido",
-        ),
-        (
-            Path("docs/contracts/ARKHE-LINUX-DNS-EGRESS-POLICY-PROPOSAL-v0.1.schema.json"),
-            "schema JSON DNS parcial duplicado proibido reintroduzido",
-        ),
-        (
-            Path("docs/contracts/ARKHE-LINUX-DNS-ROGUE-v0.1.schema.json"),
-            "schema JSON DNS fora da fonte única de verdade detectado",
-        ),
-    ],
-)
-def test_parity_fails_closed_when_duplicate_dns_schema_reappears(
-    tmp_path: Path,
-    duplicate_rel_path: Path,
-    expected_error: str,
-) -> None:
-    """Reintrodução de qualquer schema JSON DNS parcial ou duplicado deve falhar imediatamente."""
-    _clone_dns_artifacts_to_tmp(tmp_path)
-    rogue_path = tmp_path / duplicate_rel_path
-    rogue_path.write_text("{}", encoding="utf-8")
 
     with pytest.raises(ValueError, match=expected_error):
         validate_dns_cross_contract_parity(tmp_path)

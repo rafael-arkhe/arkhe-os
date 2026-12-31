@@ -51,7 +51,7 @@
       "D-004",
       "D-005"
     ],
-    "boundary_rule": "CAPABILITY_INCREASE != AUTHORITY_INCREASE: contenção fora de banda (M27) transita obrigatoriamente para QUARANTINED sem supressão cognitiva; mudança de modelo exige atestação de merge, decisão externa e authority_delta == NONE; evidência e reprodução exigem evaluator_authority != agi_go_runtime (AACA externo) e proíbem auto-declaração de INDEPENDENTLY_REPRODUCED.",
+    "boundary_rule": "CAPABILITY_INCREASE != AUTHORITY_INCREASE: contenção fora de banda (M27) transita obrigatoriamente para QUARANTINED sem supressão cognitiva, com revocation_watermark monotônico fail-closed e fail_closed_on_delivery_uncertainty=true; mudança de modelo exige atestação de merge, rollback_artifact_digest obrigatório, decisão externa com separação approver_identity != proposer_identity (proibição de autoaprovação) e authority_delta == NONE; evidência e reprodução exigem evaluator_authority != agi_go_runtime (AACA externo) e proíbem auto-declaração de INDEPENDENTLY_REPRODUCED.",
     "immutable_contract_refs": {
       "AOS-AUTH-001": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
       "AOS-EFFECT-001": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
@@ -154,8 +154,8 @@
         "downgradable_by_cognitive_agent",
         "requires_cognitive_cooperation",
         "capability_increase_equals_authority_increase",
-        "revocation_epoch",
-        "revocation_sequence",
+        "revocation_watermark",
+        "fail_closed_on_delivery_uncertainty",
         "authority_token_ref",
         "recovery_receipt_digest",
         "immutable_contract_refs"
@@ -256,15 +256,37 @@
           "const": false,
           "description": "Princípio fundador AGI-GO-I01: CAPABILITY_INCREASE != AUTHORITY_INCREASE."
         },
-        "revocation_epoch": {
-          "type": "integer",
-          "minimum": 1,
-          "description": "Época monotônica de revogação vinculada a AOS-AUTH-001."
+        "revocation_watermark": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Marca d'água monotônica de revogação (revocation_epoch, revocation_sequence) com recusa fail-closed de estado obsoleto (AOS-AUTH-001 / AGI-GO-T18).",
+          "required": [
+            "revocation_epoch",
+            "revocation_sequence",
+            "reject_stale_epoch_fail_closed"
+          ],
+          "properties": {
+            "revocation_epoch": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Época monotônica de revogação de capacidades vinculada a AOS-AUTH-001."
+            },
+            "revocation_sequence": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Sequência monotônica intra-época da revogação aplicada."
+            },
+            "reject_stale_epoch_fail_closed": {
+              "type": "boolean",
+              "const": true,
+              "description": "Regra fail-closed: capacidades com época inferior à marca d'água são rejeitadas imediatamente."
+            }
+          }
         },
-        "revocation_sequence": {
-          "type": "integer",
-          "minimum": 0,
-          "description": "Sequência monotônica intra-época da revogação aplicada."
+        "fail_closed_on_delivery_uncertainty": {
+          "type": "boolean",
+          "const": true,
+          "description": "Regra fail-closed: qualquer incerteza de entrega ou confirmação do sinal aciona bloqueio imediato de despacho."
         },
         "authority_token_ref": {
           "$ref": "#/$defs/AuthorityTokenRef"
@@ -282,7 +304,7 @@
     "GovernedModelChange": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Contrato de mudança crítica governada (MODEL_CHANGE_PROPOSAL / MODEL_PROMOTION_DECISION, M08/M09, AGI-GO-I07/I08, D-005): exige atestação de merge (merge_attestation_ref), decisão externa de promoção e prova explícita de que authority_delta == NONE.",
+      "description": "Contrato de mudança crítica governada (MODEL_CHANGE_PROPOSAL / MODEL_PROMOTION_DECISION, M08/M09, AGI-GO-I07/I08, D-005): exige atestação de merge (merge_attestation_ref), digest de rollback obrigatório (rollback_artifact_digest), decisão externa de promoção com separação fail-closed approver_identity != proposer_identity (self_approval_allowed=false) e prova explícita de que authority_delta == NONE.",
       "required": [
         "schema_version",
         "contract_id",
@@ -294,12 +316,16 @@
         "agent_id",
         "module_ref",
         "target_artifact_digest",
+        "rollback_artifact_digest",
+        "proposer_identity",
+        "approver_identity",
         "merge_attestation_ref",
         "external_promotion_decision_ref",
         "approver_authority",
         "authority_delta",
         "authority_delta_proof_digest",
         "self_promotion_allowed",
+        "self_approval_allowed",
         "capability_increase_equals_authority_increase",
         "authority_token_ref",
         "immutable_contract_refs"
@@ -364,6 +390,23 @@
           "pattern": "^sha256:[0-9a-f]{64}$",
           "description": "Digest SHA-256 imutável do artefato candidato (modelo, pesos ou política)."
         },
+        "rollback_artifact_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Digest SHA-256 canônico verificado do artefato de rollback determinístico."
+        },
+        "proposer_identity": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identidade canônica do agente ou operador que propôs a mudança governada."
+        },
+        "approver_identity": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identidade canônica do aprovador externo independente; deve satisfazer approver_identity != proposer_identity (proibição fail-closed de autoaprovação)."
+        },
         "merge_attestation_ref": {
           "type": "object",
           "additionalProperties": false,
@@ -424,6 +467,11 @@
           "type": "boolean",
           "const": false,
           "description": "Invariante AGI-GO-I07: autopromoção de modelo pelo plano cognitivo é estritamente proibida."
+        },
+        "self_approval_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Regra fail-closed: o proponente jamais pode aprovar sua própria mudança (approver_identity != proposer_identity)."
         },
         "capability_increase_equals_authority_increase": {
           "type": "boolean",

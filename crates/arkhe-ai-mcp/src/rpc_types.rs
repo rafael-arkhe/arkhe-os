@@ -146,6 +146,8 @@ pub struct SubmitWorkArgs {
     pub adapter_manifest_id: Option<String>,
     #[serde(default)]
     pub telemetry: Option<TelemetryInput>,
+    #[serde(default)]
+    pub agi_protocol_envelope: Option<arkhe_usf::contracts::AgiProtocolDispatchEnvelope>,
 }
 
 impl SubmitWorkArgs {

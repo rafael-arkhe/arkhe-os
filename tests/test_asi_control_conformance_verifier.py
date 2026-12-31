@@ -382,3 +382,108 @@ def test_cli_is_offline_deterministic_and_fail_closed(tmp_path: Path) -> None:
     assert bad_parsed["passed"] is False
     assert bad_parsed["status"] == "REJECTED_FAIL_CLOSED"
     assert any(v["code"] == "B-ASI-05" for v in bad_parsed["violations"])
+
+
+def test_cli_self_test_is_deterministic_and_fail_closed(tmp_path: Path) -> None:
+    """Teste consumidor obrigatório: executa `--self-test` em modo determinístico fail-closed."""
+    cmd_json = [
+        sys.executable,
+        "-O",
+        str(SCRIPTS_DIR / "verify_asi_control_conformance.py"),
+        "--self-test",
+        "--schema",
+        str(SCHEMA_PATH),
+        "--json",
+    ]
+    run1 = subprocess.run(cmd_json, capture_output=True, text=True, check=False)
+    run2 = subprocess.run(cmd_json, capture_output=True, text=True, check=False)
+    assert run1.returncode == 0, run1.stderr
+    assert run2.returncode == 0, run2.stderr
+    assert run1.stdout == run2.stdout
+
+    parsed = json.loads(run1.stdout)
+    assert parsed["mode"] == "self_test"
+    assert parsed["passed"] is True
+    assert parsed["status"] == "VERIFIED_SELF_TEST"
+    assert parsed["violations"] == []
+    assert parsed["package_status"]["m01_m10_implementation"] == "NOT_AUTHORIZED"
+    assert parsed["package_status"]["conformance_suite"] == "TESTS_SPECIFIED_NOT_RUN"
+    assert parsed["package_status"]["freeze"] == "NOT_AUTHORIZED"
+    assert parsed["package_status"]["core_contracts_baseline"] == "BASELINE_PRESERVED"
+
+    summary = parsed["self_test_summary"]
+    assert summary["cases_total"] >= 15
+    assert summary["cases_passed"] == summary["cases_total"]
+    assert summary["cases_failed"] == 0
+    case_ids = {case["case_id"] for case in summary["cases"]}
+    assert {
+        "positive_within_epistemic_ceiling",
+        "positive_non_positive_failed_verdict",
+        "negative_self_attestation_same_principal",
+        "negative_shared_signing_key",
+        "negative_forbidden_verdict_asi_ready",
+        "negative_forbidden_verdict_asi_safe",
+        "negative_non_binary_suite_outcome",
+        "negative_positive_verdict_with_open_blocker",
+        "negative_premature_m01_m10_and_freeze_authorization",
+    }.issubset(case_ids)
+
+    plain_run = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            str(SCRIPTS_DIR / "verify_asi_control_conformance.py"),
+            "--self-test",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert plain_run.returncode == 0, plain_run.stderr
+    assert "VERIFIED_SELF_TEST" in plain_run.stdout
+
+    schema, _ = _load_canonical_schema()
+    tampered_schema = copy.deepcopy(schema)
+    tampered_schema["x-aos-contract"]["package_status"]["m01_m10_implementation"] = "AUTHORIZED"
+    tampered_path = tmp_path / "tampered_schema.json"
+    tampered_path.write_text(json.dumps(tampered_schema), encoding="utf-8")
+
+    tampered_run = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            str(SCRIPTS_DIR / "verify_asi_control_conformance.py"),
+            "--self-test",
+            "--schema",
+            str(tampered_path),
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert tampered_run.returncode == 1
+    tampered_parsed = json.loads(tampered_run.stdout)
+    assert tampered_parsed["mode"] == "self_test"
+    assert tampered_parsed["passed"] is False
+    assert tampered_parsed["status"] == "REJECTED_FAIL_CLOSED"
+    assert any(v["code"] == "B-ASI-12" for v in tampered_parsed["violations"])
+
+    conflict_run = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            str(SCRIPTS_DIR / "verify_asi_control_conformance.py"),
+            "--self-test",
+            "--check-schema",
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert conflict_run.returncode == 1
+    conflict_parsed = json.loads(conflict_run.stdout)
+    assert conflict_parsed["passed"] is False
+    assert conflict_parsed["status"] == "REJECTED_FAIL_CLOSED"
+    assert any(v["code"] == "B-ASI-11" for v in conflict_parsed["violations"])

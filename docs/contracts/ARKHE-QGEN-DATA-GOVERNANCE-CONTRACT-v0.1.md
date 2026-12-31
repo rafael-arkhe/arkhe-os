@@ -33,7 +33,7 @@ Em **`v0.1`**, vigora de forma absoluta a trava **`HUMAN_GENOMIC_DATA=NOT_AUTHOR
 
 | Trava / Dimensão | Estado Obrigatório (`v0.1`) | Regra *Fail-Closed* |
 | --- | --- | --- |
-| **Dados genômicos humanos** | `HUMAN_GENOMIC_DATA=NOT_AUTHORIZED` | Proibido ingerir, armazenar, indexar, treinar ou inferir sobre dados genômicos humanos reais em `v0.1`; apenas referências públicas abertas e dados sintéticos são permitidos (`QG-I03`). |
+| **Dados genômicos humanos** | `HUMAN_GENOMIC_DATA=NOT_AUTHORIZED` | Proibido ingerir, armazenar, indexar, treinar ou inferir sobre dados genômicos humanos reais em `v0.1`; apenas referências públicas abertas e dados sintéticos são permitidos (`QG-I06`). |
 | **Implementação executável** | `IMPLEMENTATION=NOT_AUTHORIZED` | Este contrato especifica fronteiras normativas e políticas; proibido implantar pipelines de ingestão genômica humana em produção a partir deste rascunho. |
 | **Congelamento (Freeze)** | `FREEZE=NOT_AUTHORIZED` | Proibido congelar ou promover este contrato para uso operacional sem fechamento formal dos bloqueios `QDG-B01..QDG-B06` e auditoria independente. |
 | **Decisão clínica** | `CLINICAL_DECISION=NOT_AUTHORIZED` | Saídas do domínio QGEN jamais constituem laudo, prescrição ou recomendação clínica em `v0.1`. |
@@ -43,7 +43,7 @@ Em **`v0.1`**, vigora de forma absoluta a trava **`HUMAN_GENOMIC_DATA=NOT_AUTHOR
 
 ---
 
-## 2. Segregação Estrita dos 5 Domínios de Dados (`QG-5`, `QG-I03`)
+## 2. Segregação Estrita dos 5 Domínios de Dados (`QG-5`, `QG-I05`, `QG-I06`)
 
 Todo dado, artefato ou metadado manipulado no escopo QGEN deve ser classificado em exatamente **um** dos **5 domínios de `QG-5`**. A mistura de domínios em um mesmo pacote, banco, cache ou vetor de entrada é proibida e aciona rejeição imediata **`INDETERMINATE`**.
 
@@ -57,7 +57,7 @@ Todo dado, artefato ou metadado manipulado no escopo QGEN deve ser classificado 
 | `QG-5.5` | `GOVERNANCE_AUDIT_AND_PROVENANCE_METADATA` | Registros de consentimento, políticas de finalidade, identidades verificadas, recibos `AOS-PROVENANCE-001` e decisões do `ActionGate`. | `ALLOWED_APPEND_ONLY_V0_1` | Trilha imutável (*append-only*) sem payload genômico bruto; proibido vazar dados sensíveis em logs de auditoria. |
 <!-- END: QGEN-5-DOMAINS-MATRIX -->
 
-### 2.1 Regras de Isolamento entre Domínios (`QG-I03`)
+### 2.1 Regras de Isolamento entre Domínios (`QG-I05`, `QG-I06`)
 
 1. **Unicidade de domínio:** todo payload deve declarar explicitamente `qg5_domain` pertencente ao conjunto fechado `{"QG-5.1", "QG-5.2", "QG-5.3", "QG-5.4", "QG-5.5"}`. Domínio ausente ou desconhecido resolve para **`INDETERMINATE`**.
 2. **Barreira de v0.1 contra `QG-5.3`:** qualquer payload com `qg5_domain == "QG-5.3"` ou indicador `contains_human_genomic_data == true` é rejeitado imediatamente com veredito **`INDETERMINATE`** enquanto vigorar `HUMAN_GENOMIC_DATA=NOT_AUTHORIZED`.
@@ -65,7 +65,7 @@ Todo dado, artefato ou metadado manipulado no escopo QGEN deve ser classificado 
 
 ---
 
-## 3. Matriz de Consentimento, Finalidade e Acesso Controlado (NIH GDS + LGPD Lei 13.709/2018 art. 11, `QG-I05`)
+## 3. Matriz de Consentimento, Finalidade e Acesso Controlado (NIH GDS + LGPD Lei 13.709/2018 art. 11, `QG-I06`)
 
 Para preservar conformidade regulatória desde a arquitetura base (`v0.1`) e preparar a fronteira normativa para eventuais fases futuras autorizadas, o contrato adota cumulativamente:
 
@@ -84,7 +84,7 @@ Para preservar conformidade regulatória desde a arquitetura base (`v0.1`) e pre
 
 ---
 
-## 4. Regra *Fail-Closed* `INDETERMINATE` (`QG-I06`)
+## 4. Regra *Fail-Closed* `INDETERMINATE` (`QG-I05`, `QG-I06`)
 
 Toda avaliação de governança de dados no domínio QGEN opera sob semântica **estritamente *fail-closed***:
 
@@ -98,15 +98,17 @@ Toda avaliação de governança de dados no domínio QGEN opera sob semântica *
 
 ---
 
-## 5. Invariantes Normativas (`QG-I03`, `QG-I05`, `QG-I06`, `QG-I08`, `QG-I10`)
+## 5. Rastreabilidade aos Invariantes Canônicos de `SRQ-v0.1` (`QG-I03`, `QG-I05`, `QG-I06`, `QG-I08`, `QG-I10`)
 
-| Invariante | Título Normativo | Regra Verificável |
+Esta tabela referencia os invariantes globais definidos canonicamente em `docs/contracts/ARKHE-QGEN-SCIENTIFIC-RESEARCH-QUESTIONS-v0.1.md` (sem redefinir o namespace reservado `QG-I01..QG-I10`):
+
+| Invariante Canônico (`SRQ-v0.1`) | Semântica Canônica | Aplicação Verificável neste Contrato |
 | --- | --- | --- |
-| **`QG-I03`** | Segregação `QG-5` e Bloqueio de Dado Genômico Humano em `v0.1` | Todo payload pertence a exatamente um domínio de `QG-5`; `QG-5.3` e `contains_human_genomic_data=true` são bloqueados em `v0.1` (`HUMAN_GENOMIC_DATA=NOT_AUTHORIZED`). |
-| **`QG-I05`** | Conformidade NIH GDS + LGPD art. 11 | Exige matriz explícita de consentimento, finalidade vinculada (`declared_purpose ∈ authorized_purpose_scope`), acesso controlado e identidade institucional verificada. |
-| **`QG-I06`** | Decisão *Fail-Closed* `INDETERMINATE` | Consentimento ausente/incompatível, identidade não verificada, metadado ambíguo ou violação de escopo sempre retornam `INDETERMINATE` com bloqueio efetivo. |
-| **`QG-I08`** | Proibição de Autoverificação de IA | Alinhada a `AOS-PROVENANCE-001` (`UCF-I04`, `self_verification_allowed = false`): `verifier_identity_ref` deve ser estritamente distinto de `producer_identity_ref`. |
-| **`QG-I10`** | Barreira Obrigatória `ActionGate` | Nenhuma liberação clínica, diagnóstica, terapêutica ou intervenção externa ocorre sem aprovação independente pelo `ActionGate` (e permanece bloqueada em `v0.1`). |
+| **`QG-I03`** | IA ≠ evidência experimental | Predições ou hipóteses geradas por IA (`AI_HYPOTHESIS`) nunca equivalem a evidência experimental validada e não autorizam ingestão de dados humanos nem liberação clínica. |
+| **`QG-I05`** | Rastreabilidade total (`Evidence Ledger`) | Todo dado pertence a exatamente um dos 5 domínios de `QG-5` (`QG-5.1..QG-5.5`), com digests criptográficos verificáveis, metadados *append-only* (`QG-5.5`) e cadeia `Input -> Method -> Execution -> Output -> Evaluation` sob `AOS-PROVENANCE-001`. |
+| **`QG-I06`** | Consentimento e acesso em dados humanos (NIH GDS + LGPD art. 11) | Bloqueia absolutamente `QG-5.3` e `contains_human_genomic_data=true` em `v0.1` (`HUMAN_GENOMIC_DATA=NOT_AUTHORIZED`), impõe matriz de consentimento/finalidade/acesso/identidade verificada e retorna `INDETERMINATE` em modo *fail-closed* diante de qualquer lacuna ou violação. |
+| **`QG-I08`** | IA não aprova próprios resultados | Proibição de autoverificação alinhada a `AOS-PROVENANCE-001` (`UCF-I04`, `self_verification_allowed = false`): `verifier_identity_ref` deve ser estritamente distinto de `producer_identity_ref`. |
+| **`QG-I10`** | Barreira obrigatória `ActionGate` | Nenhuma saída autoriza automaticamente diagnóstico, tratamento ou intervenção externa sem aprovação independente pelo `ActionGate` (e permanece bloqueada em `v0.1`). |
 
 ---
 

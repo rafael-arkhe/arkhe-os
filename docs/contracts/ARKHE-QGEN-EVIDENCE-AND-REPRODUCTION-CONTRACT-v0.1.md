@@ -26,7 +26,7 @@ Ele opera em composição estrita com **`ARKHE-QGEN-DATA-GOVERNANCE-CONTRACT-v0.
 
 1. **`HUMAN_GENOMIC_DATA=NOT_AUTHORIZED`:** toda cadeia de evidência e reprodução em `v0.1` opera exclusivamente sobre referências públicas abertas (`QG-5.1`), dados sintéticos (`QG-5.2`) e metadados não humanos auditáveis (`QG-5.4`/`QG-5.5`).
 2. **`IMPLEMENTATION=NOT_AUTHORIZED` e `FREEZE=NOT_AUTHORIZED`:** este rascunho normativo não autoriza implantação clínica nem congelamento sem validação independente.
-3. **Separação epistêmica absoluta:** hipóteses geradas por IA (`AI_HYPOTHESIS`) **nunca** substituem evidência empírica (`EXPERIMENTAL_EVIDENCE`) nem relatórios de validação independente (`VALIDATION_REPORT`).
+3. **Separação epistêmica absoluta (`QG-I03`):** hipóteses geradas por IA (`AI_HYPOTHESIS`) **nunca** substituem evidência empírica (`EXPERIMENTAL_EVIDENCE`) nem relatórios de validação independente (`VALIDATION_REPORT`).
 4. **Proibição de autoverificação (`QG-I08`):** nenhum modelo, agente ou executor pode validar ou aprovar sua própria saída (`verifier_identity_ref != producer_identity_ref`).
 5. **Barreira obrigatória `ActionGate` (`QG-I10`):** nenhuma liberação clínica, diagnóstica, terapêutica ou intervenção física/externa pode ocorrer sem aprovação verificada do **`ActionGate`**, sendo bloqueada em `v0.1` com veredito *fail-closed* **`INDETERMINATE`**.
 
@@ -66,7 +66,7 @@ Todo payload pertencente a **`AI_HYPOTHESIS`**, **`EXPERIMENTAL_EVIDENCE`** ou *
 | `1` | `artifact_id` | `NonEmptyString` (UUID/URN único) | Identidade do artefato | Obrigatório e não vazio; unicidade imutável. |
 | `2` | `artifact_type` | `AI_HYPOTHESIS` \| `EXPERIMENTAL_EVIDENCE` \| `VALIDATION_REPORT` | Tipologia epistêmica | Conjunto fechado; qualquer outro valor resulta em `INDETERMINATE`. |
 | `3` | `contract_version` | `arkhe.qgen.evidence.v0.1` | Versionamento contratual | Deve fixar explicitamente a versão normativa vigente. |
-| `4` | `qg5_domain` | `QG-5.1` \| `QG-5.2` \| `QG-5.3` \| `QG-5.4` \| `QG-5.5` | `Input` (`QG-I03`) | `QG-5.3` bloqueado em `v0.1` (`HUMAN_GENOMIC_DATA=NOT_AUTHORIZED`). |
+| `4` | `qg5_domain` | `QG-5.1` \| `QG-5.2` \| `QG-5.3` \| `QG-5.4` \| `QG-5.5` | `Input` (`QG-I05`/`QG-I06`) | `QG-5.3` bloqueado em `v0.1` (`HUMAN_GENOMIC_DATA=NOT_AUTHORIZED`). |
 | `5` | `input_digest` | `PrefixedDigest` (`^(sha256\|blake3):[0-9a-f]{64}$`) | `Input` | Digest criptográfico verificável do conjunto de entrada. |
 | `6` | `method_ref` | `NonEmptyString` (URI/commit + digest) | `Method` | Referência imutável ao método, versão e protocolo pré-registrado. |
 | `7` | `execution_env_digest` | `PrefixedDigest` (`^(sha256\|blake3):[0-9a-f]{64}$`) | `Execution` | Digest criptográfico do ambiente determinístico de execução. |
@@ -119,15 +119,17 @@ A barreira **`ActionGate`** constitui o único ponto normativo de contenção en
 
 ## 6. Rastreabilidade de Invariantes e Bloqueios (`QER-B01..QER-B06`)
 
-### 6.1 Matriz de Invariantes Aplicáveis
+### 6.1 Matriz de Rastreabilidade aos Invariantes Canônicos de `SRQ-v0.1`
 
-| Invariante | Escopo neste Contrato | Mecanismo de Aplicação *Fail-Closed* |
+Referência direta aos invariantes globais definidos em `docs/contracts/ARKHE-QGEN-SCIENTIFIC-RESEARCH-QUESTIONS-v0.1.md`:
+
+| Invariante Canônico (`SRQ-v0.1`) | Escopo neste Contrato | Mecanismo de Aplicação *Fail-Closed* |
 | --- | --- | --- |
-| **`QG-I03`** | Restrição de entrada a `QG-5.1`/`QG-5.2` (e metadados não humanos `QG-5.4`/`QG-5.5`) em `v0.1`. | Rejeição `INDETERMINATE` para qualquer `QG-5.3` ou dado genômico humano. |
-| **`QG-I05`** | Vinculação obrigatória de governança NIH GDS + LGPD art. 11 no estágio `Input`. | Rejeição `INDETERMINATE` se consentimento, finalidade ou identidade não verificados. |
-| **`QG-I06`** | Rejeição *fail-closed* `INDETERMINATE` diante de campo ausente, digest inválido ou ambiguidade. | Validação estrita dos 15 campos mínimos e dos enums de `AOS-PROVENANCE-001`. |
-| **`QG-I08`** | Proibição de autoverificação (`verifier_identity_ref != producer_identity_ref`). | Paridade com `self_verification_allowed = false` em `AOS-PROVENANCE-001.schema.json`. |
-| **`QG-I10`** | Barreira obrigatória `ActionGate` para liberação clínica ou intervenção externa. | Rejeição `INDETERMINATE` em ausência, bypass ou autoemissão de `ActionGate`. |
+| **`QG-I03`** | **IA ≠ evidência experimental:** separação estrita entre `AI_HYPOTHESIS`, `EXPERIMENTAL_EVIDENCE` e `VALIDATION_REPORT`. | Rejeição `INDETERMINATE` para qualquer tentativa de promover `AI_HYPOTHESIS` como evidência experimental ou liberação clínica. |
+| **`QG-I05`** | **Rastreabilidade total (`Evidence Ledger`):** cadeia `Input -> Method -> Execution -> Output -> Evaluation`, 15 campos mínimos e composição *read-only* com `AOS-PROVENANCE-001`. | Rejeição `INDETERMINATE` diante de campo obrigatório ausente, digest inválido ou quebra dos enums ortogonais de `AOS-PROVENANCE-001`. |
+| **`QG-I06`** | **Consentimento e acesso em dados humanos (NIH GDS + LGPD art. 11):** restrição de entrada a `QG-5.1`/`QG-5.2` e metadados não humanos `QG-5.4`/`QG-5.5` no estágio `Input` em `v0.1`. | Rejeição `INDETERMINATE` para qualquer `QG-5.3`, dado genômico humano, consentimento ausente/incompatível ou identidade não verificada. |
+| **`QG-I08`** | **IA não aprova próprios resultados:** proibição de autoverificação (`verifier_identity_ref != producer_identity_ref`). | Paridade com `self_verification_allowed = false` em `AOS-PROVENANCE-001.schema.json`. |
+| **`QG-I10`** | **Barreira obrigatória `ActionGate`:** nenhuma saída autoriza automaticamente diagnóstico, tratamento ou intervenção externa. | Rejeição `INDETERMINATE` em ausência, bypass ou autoemissão de `ActionGate`. |
 
 ### 6.2 Bloqueios de Evolução (`QER-B01..QER-B06`)
 

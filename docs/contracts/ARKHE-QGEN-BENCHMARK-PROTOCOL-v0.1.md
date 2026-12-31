@@ -57,9 +57,9 @@ T_total = T_preparação + T_codificação + T_execução + T_mitigação + T_p�
 
 ---
 
-## 3. Proibição de Usar Número de Qubits como Substituto de Desempenho (`QG-I04`)
+## 3. Proibição de Usar Número de Qubits como Substituto de Desempenho (`QG2-I04` / `QG-I04`)
 
-Em conformidade com o invariante **`QG-I04`**:
+Em conformidade com os invariantes **`QG2-I04`** e **`QG-I04`**:
 
 1. **Contagem de qubits não é métrica de desempenho:** número de qubits físicos, número de qubits lógicos nominais, contagem de portas ou métricas de marketing isoladas **jamais** podem ser usados como substituto (*proxy*) de tempo *end-to-end* (`T_total`), qualidade de solução, taxa de erro efetiva ou custo computacional.
 2. **Proibição de ranking por qubits:** qualquer relatório, tabela ou critério de promoção que declare ganho ou superioridade com base em "mais qubits" sem vencer o baseline clássico justo em `T_total` e qualidade de solução é rejeitado em modo *fail-closed* (`PROTOCOL_VIOLATION_REJECTED`).
@@ -67,7 +67,7 @@ Em conformidade com o invariante **`QG-I04`**:
 
 ---
 
-## 4. Baselines Clássicos Obrigatórios por Família de Problema (`QG-I07`)
+## 4. Baselines Clássicos Obrigatórios por Família de Problema (`QG2-I07` / `QG-I04`)
 
 Nenhum experimento comparativo pode ser aceito sem comparação justa contra baselines clássicos reconhecidos como estado da arte para sua classe de problema:
 
@@ -129,7 +129,7 @@ Qualquer tentativa de promover `QUANTUM_ADVANTAGE` para estado demonstrado sem o
 - `QNT08-AT-006`: Preservação das travas `QUANTUM_EXPERIMENTS=NOT_AUTHORIZED`, `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED` e `FREEZE=NOT_AUTHORIZED`.
 - `QNT08-NT-001`: Rejeição *fail-closed* de benchmark com qualquer parcela de `T_total` omitida ou inconsistente.
 - `QNT08-NT-002`: Rejeição *fail-closed* de benchmark que confunda `CLASSICAL_SIMULATOR` com `QUANTUM_HARDWARE` (`QG-I02`).
-- `QNT08-NT-003`: Rejeição *fail-closed* de benchmark sem baseline clássico justo (`QG-I07`).
+- `QNT08-NT-003`: Rejeição *fail-closed* de benchmark sem baseline clássico justo (`QG2-I07` / `QG-I04`).
 - `QNT08-NT-004`: Rejeição *fail-closed* de benchmark que use contagem de qubits como métrica substituta de desempenho (`QG-I04`).
 - `QNT08-NT-005`: Rejeição *fail-closed* de tentativa de promover `QUANTUM_ADVANTAGE` sem evidência experimental reproduzida em `QUANTUM_HARDWARE`.
 - `QNT08-NT-006`: Rejeição *fail-closed* de alteração não autorizada das travas de estado final.

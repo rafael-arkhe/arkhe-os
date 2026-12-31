@@ -27,21 +27,23 @@ Enquanto este contrato permanecer em `SPECIFICATION_DRAFT` e não houver fechame
 
 ---
 
-## 2. Invariantes Normativos (`QG-I01..QG-I10`)
+## 2. Invariantes Normativos (`QG2-I01..QG2-I10`)
+
+Os 10 invariantes locais abaixo adotam o namespace dedicado `QG2-I01..QG2-I10` (em paridade com `QG1-I01..I10` e `QG3-I01..I10`), preservando a unicidade global dos invariantes canônicos `QG-I01..QG-I10` definidos em `docs/contracts/ARKHE-QGEN-SCIENTIFIC-RESEARCH-QUESTIONS-v0.1.md` (`QG-I02` Simulado ≠ Hardware, `QG-I04` Comparação clássica justa, `QG-I05` Rastreabilidade total, `QG-I09` Fallback clássico e `QG-I10` Barreira `ActionGate`).
 
 <!-- BEGIN: QG-2-INVARIANTS -->
 | ID | Nome do Invariante | Regra Normativa Obrigatória | Critério *Fail-Closed* |
 | --- | --- | --- | --- |
-| `QG-I01` | **Não-Autoridade de Saídas Quânticas** | Todo resultado quântico carrega `authority_eligible = false` e atua exclusivamente como artefato observacional/experimental. | Qualquer payload com `authority_eligible != false` ou ausente é rejeitado imediatamente. |
-| `QG-I02` | **Separação Estrita Simulado ≠ Hardware** | Execuções em `CLASSICAL_SIMULATOR` ou `QUANTUM_INSPIRED_CLASSICAL` jamais podem ser rotuladas, agregadas ou promovidas como `QUANTUM_HARDWARE`. | Qualquer divergência entre `backend_class` e `execution_regime` (ex.: `QUANTUM_HARDWARE` com `local_aer_ideal` ou `local_aer_noisy`) dispara rejeição *fail-closed*. |
-| `QG-I03` | **Proveniência Criptográfica Completa** | Toda execução exige IR canônico (`openqasm3` ou `qir`), `circuit_hash` SHA-256 (64 hex minúsculos), `sdk_version`, `shots >= 1` e `provenance_signature`. | Ausência de hash, formato IR inválido ou assinatura de proveniência incompleta invalida o resultado. |
-| `QG-I04` | **Proibição de Contagem de Qubits como Substituto de Desempenho** | Número de qubits físicos ou lógicos nunca substitui tempo end-to-end (`T_total`), qualidade de solução ou comparação contra baseline clássico justo. | Qualquer relatório que use contagem de qubits como métrica principal de desempenho é rejeitado sob `QNT-08`. |
-| `QG-I05` | **Contabilização End-to-End Obrigatória (`QNT-08`)** | Todo benchmark registra integralmente as 5 parcelas de `T_total = T_preparação + T_codificação + T_execução + T_mitigação + T_pós-processamento`. | Omissão de qualquer parcela ou divergência aritmética em `T_total` invalida o benchmark. |
-| `QG-I06` | **Qualificação Explícita de Ruído e Calibração** | Execuções em `local_aer_noisy`, `ibm_quantum_qpu` e `azure_quantum_qpu` exigem `noise_model_applied = true` e `calibration_timestamp` RFC 3339 não nulo. | Execução ruidosa ou QPU sem `calibration_timestamp` ou com `noise_model_applied = false` é rejeitada. |
-| `QG-I07` | **Baseline Clássico Justo Obrigatório** | Nenhum experimento comparativo é válido sem baseline clássico estado da arte executado sobre o mesmo conjunto de instâncias e orçamento documentado. | Ausência de baseline clássico ou uso de baseline artificialmente fraco impõe `PROTOCOL_VIOLATION_REJECTED`. |
-| `QG-I08` | **Falsificabilidade e Registro de Resultados Negativos** | Encerramentos negativos são cientificamente válidos e devem ser preservados integralmente sem omissão ou edição seletiva. | Supressão de execução negativa ou promoção sem reprodução independente viola o protocolo. |
-| `QG-I09` | **Fallback Clássico Obrigatório** | Todo `QUANTUM_JOB_REQUEST` deve declarar `classical_fallback_ref` verificável e determinístico; nenhum fluxo crítico pode depender de disponibilidade quântica. | Requisição sem fallback clássico declarado e testável é rejeitada antes do agendamento. |
-| `QG-I10` | **Preservação das Travas Epistêmicas** | `QUANTUM_EXPERIMENTS=NOT_AUTHORIZED`, `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED` e `FREEZE=NOT_AUTHORIZED` permanecem inalteradas até fechamento formal de evidência. | Qualquer tentativa de promover as travas sem evidência reproduzida falha nos testes consumidores. |
+| `QG2-I01` | **Não-Autoridade de Saídas Quânticas** (`QG-I10`) | Todo resultado quântico carrega `authority_eligible = false` e atua exclusivamente como artefato observacional/experimental, sem autorizar decisão ou intervenção via `ActionGate` (`QG-I10`). | Qualquer payload com `authority_eligible != false` ou ausente é rejeitado imediatamente. |
+| `QG2-I02` | **Separação Estrita Simulado ≠ Hardware** (`QG-I02`) | Execuções em `CLASSICAL_SIMULATOR` ou `QUANTUM_INSPIRED_CLASSICAL` jamais podem ser rotuladas, agregadas ou promovidas como `QUANTUM_HARDWARE` (`QG-I02`). | Qualquer divergência entre `backend_class` e `execution_regime` (ex.: `QUANTUM_HARDWARE` com `local_aer_ideal` ou `local_aer_noisy`) dispara rejeição *fail-closed*. |
+| `QG2-I03` | **Proveniência Criptográfica Completa** (`QG-I05`) | Toda execução exige IR canônico (`openqasm3` ou `qir`), `circuit_hash` SHA-256 (64 hex minúsculos), `sdk_version`, `shots >= 1` e `provenance_signature` para rastreabilidade total (`QG-I05`). | Ausência de hash, formato IR inválido ou assinatura de proveniência incompleta invalida o resultado. |
+| `QG2-I04` | **Proibição de Contagem de Qubits como Substituto de Desempenho** (`QG-I04`) | Número de qubits físicos ou lógicos nunca substitui tempo end-to-end (`T_total`), qualidade de solução ou comparação contra baseline clássico justo (`QG-I04`). | Qualquer relatório que use contagem de qubits como métrica principal de desempenho é rejeitado sob `QNT-08`. |
+| `QG2-I05` | **Contabilização End-to-End Obrigatória (`QNT-08`, `QG-I04`/`QG-I05`)** | Todo benchmark registra integralmente as 5 parcelas de `T_total = T_preparação + T_codificação + T_execução + T_mitigação + T_pós-processamento`, garantindo comparação justa (`QG-I04`) e rastreabilidade total (`QG-I05`). | Omissão de qualquer parcela ou divergência aritmética em `T_total` invalida o benchmark. |
+| `QG2-I06` | **Qualificação Explícita de Ruído e Calibração** (`QG-I05`) | Execuções em `local_aer_noisy`, `ibm_quantum_qpu` e `azure_quantum_qpu` exigem `noise_model_applied = true` e `calibration_timestamp` RFC 3339 não nulo (`QG-I05`). | Execução ruidosa ou QPU sem `calibration_timestamp` ou com `noise_model_applied = false` é rejeitada. |
+| `QG2-I07` | **Baseline Clássico Justo Obrigatório** (`QG-I04`) | Nenhum experimento comparativo é válido sem baseline clássico estado da arte executado sobre o mesmo conjunto de instâncias e orçamento documentado (`QG-I04`). | Ausência de baseline clássico ou uso de baseline artificialmente fraco impõe `PROTOCOL_VIOLATION_REJECTED`. |
+| `QG2-I08` | **Falsificabilidade e Registro de Resultados Negativos** (`QG-I05`) | Encerramentos negativos são cientificamente válidos e devem ser preservados integralmente sem omissão ou edição seletiva no `Evidence Ledger` (`QG-I05`). | Supressão de execução negativa ou promoção sem reprodução independente viola o protocolo. |
+| `QG2-I09` | **Fallback Clássico Obrigatório** (`QG-I09`) | Todo `QUANTUM_JOB_REQUEST` deve declarar `classical_fallback_ref` verificável e determinístico; nenhum fluxo crítico pode depender de disponibilidade quântica (`QG-I09`). | Requisição sem fallback clássico declarado e testável é rejeitada antes do agendamento. |
+| `QG2-I10` | **Preservação das Travas Epistêmicas** | `QUANTUM_EXPERIMENTS=NOT_AUTHORIZED`, `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED` e `FREEZE=NOT_AUTHORIZED` permanecem inalteradas até fechamento formal de evidência. | Qualquer tentativa de promover as travas sem evidência reproduzida falha nos testes consumidores. |
 <!-- END: QG-2-INVARIANTS -->
 
 ---
@@ -120,7 +122,7 @@ Toda solicitação experimental submetida sob `QG-2` deve conformar-se ao contra
 | `08` | `shots` | `integer` (`>= 1`) | Sim | Número estritamente positivo de amostras solicitadas, limitado por `budget.max_shots`. |
 | `09` | `seed` | `integer \| null` (`>= 0`) | Sim | Semente determinística obrigatória em simuladores; pode ser `null` apenas em QPU real. |
 | `10` | `classical_fallback_ref` | `string` (não vazio) | Sim | Referência obrigatória ao algoritmo/serviço de fallback clássico determinístico (`QG-I09`, `QNT-06`). |
-| `11` | `classical_baseline_ref` | `string` (não vazio) | Sim | Referência obrigatória ao baseline clássico justo (`QNT-08`, `QG-I07`). |
+| `11` | `classical_baseline_ref` | `string` (não vazio) | Sim | Referência obrigatória ao baseline clássico justo (`QNT-08`, `QG2-I07` / `QG-I04`). |
 | `12` | `budget` | `object` | Sim | Contém `max_shots > 0`, `max_wall_time_s > 0` e `max_cost_usd >= 0` (`QNT-07`). |
 <!-- END: QUANTUM-JOB-REQUEST-FIELDS -->
 
@@ -145,7 +147,7 @@ Todo resultado emitido sob `QG-2` deve conter, no mínimo, os **15 campos obriga
 | `10` | `shots` | `integer` (`>= 1`) | `quantum-execution-envelope.schema.json` | Quantidade real de shots executados (`<= budget.max_shots`). |
 | `11` | `noise_model_applied` | `boolean` | `quantum-execution-envelope.schema.json` | `false` em `local_aer_ideal`; obrigatoriamente `true` em `local_aer_noisy`, `ibm_quantum_qpu` e `azure_quantum_qpu`. |
 | `12` | `calibration_timestamp` | `string (RFC 3339) \| null` | `quantum-execution-envelope.schema.json` | Não nulo (RFC 3339) sempre que `execution_regime` for ruidoso ou QPU real. |
-| `13` | `authority_eligible` | `boolean` (`const: false`) | `QG-I01` / `quantum-execution-envelope.schema.json` | Deve ser estritamente `false`; qualquer valor diferente causa rejeição imediata. |
+| `13` | `authority_eligible` | `boolean` (`const: false`) | `QG2-I01` / `QG-I10` / `quantum-execution-envelope.schema.json` | Deve ser estritamente `false`; qualquer valor diferente causa rejeição imediata. |
 | `14` | `timing_breakdown` | `object` (`QNT-08`) | `ARKHE-QGEN-BENCHMARK-PROTOCOL-v0.1` | Deve conter as 5 parcelas (`T_preparação`, `T_codificação`, `T_execução`, `T_mitigação`, `T_pós-processamento`) e `T_total` igual à soma exata. |
 | `15` | `provenance_signature` | `object` | `quantum-execution-envelope.schema.json` | Contém `algorithm` (`sha256-envelope-digest-v1` \| `ed25519` \| `ml-dsa-65`), `payload_sha256`, `signature_hex`, `signer_id` e `signed_at`. |
 <!-- END: QUANTUM-JOB-RESULT-MIN-FIELDS -->

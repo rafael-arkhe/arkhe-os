@@ -1321,3 +1321,211 @@ def test_excluded_fields_do_not_mutate_cou_digest() -> None:
         json.dumps(mutated, ensure_ascii=False).encode("utf-8"), strip_excluded_fields=True
     )
     assert digest_base == digest_mutated == v01["cou_digest_sha256"]
+
+
+# ---------------------------------------------------------------------------
+# F05: 4 estados independentes de verificação de digest e depreciação legada
+# ---------------------------------------------------------------------------
+
+EXPECTED_F05_DIGEST_STATES: tuple[str, ...] = (
+    "DIGEST_FORMAT_VALID",
+    "DIGEST_MATCH",
+    "DIGEST_MISMATCH",
+    "DIGEST_NOT_VERIFIED",
+)
+DEPRECATED_LEGACY_CONTRACT_TARGET = "ARKHE-BIOMEDICAL-CRYPTOGRAPHIC-VECTORS-v0.1"
+
+
+def evaluate_f05_digest_verification_state(
+    declared_digest: str,
+    raw_cou_bytes: bytes | None = None,
+    *,
+    domain_ascii: str = EXPECTED_S3_DIGEST_DOMAINS["cou_digest"],
+    execute_cryptographic_check: bool = True,
+) -> dict[str, Any]:
+    """Avalia fail-closed os 4 estados independentes F05 sem usar `assert`.
+
+    Separa estritamente a validade sintática (`DIGEST_FORMAT_VALID`, camada L1) da
+    recomputação criptográfica S3 (`DIGEST_MATCH`, `DIGEST_MISMATCH`,
+    `DIGEST_NOT_VERIFIED`, camada L4) e rejeita domínios legados delimitados por barra.
+    """
+    if DOMAIN_ASCII_RE.match(domain_ascii):
+        raise BioC14nRejectionError(
+            "REJECTED_DEPRECATED_LEGACY_DOMAIN_ALIAS",
+            f"domínio legado por barra '{domain_ascii}' é proibido em verificações S3/F05",
+        )
+    if domain_ascii not in EXPECTED_S3_DIGEST_DOMAINS.values():
+        raise BioC14nRejectionError(
+            "REJECTED_DIGEST_DOMAIN_CONFUSION",
+            f"domínio S3 desconhecido para verificação F05: {domain_ascii!r}",
+        )
+    if not isinstance(declared_digest, str) or not SHA256_HEX_RE.match(declared_digest):
+        raise BioC14nRejectionError(
+            "REJECTED_INVALID_DIGEST_FORMAT",
+            "digest declarado não satisfaz ^[0-9a-f]{64}$",
+        )
+
+    format_state = "DIGEST_FORMAT_VALID"
+    if raw_cou_bytes is None or not execute_cryptographic_check:
+        return {
+            "format_state": format_state,
+            "verification_state": "DIGEST_NOT_VERIFIED",
+            "authorizes_integrity_claim": False,
+        }
+
+    if domain_ascii == EXPECTED_S3_DIGEST_DOMAINS["cou_digest"]:
+        _, computed_digest = compute_s3_cou_digest(raw_cou_bytes, strip_excluded_fields=True)
+    else:
+        parsed = parse_and_validate_s3_biomedical_json(raw_cou_bytes)
+        canon_bytes = serialize_jcs(parsed).encode("utf-8")
+        computed_digest = compute_s3_domain_digest(domain_ascii, canon_bytes)
+
+    if computed_digest == declared_digest:
+        return {
+            "format_state": format_state,
+            "verification_state": "DIGEST_MATCH",
+            "authorizes_integrity_claim": True,
+        }
+    return {
+        "format_state": format_state,
+        "verification_state": "DIGEST_MISMATCH",
+        "authorizes_integrity_claim": False,
+    }
+
+
+def test_f05_four_independent_digest_verification_states() -> None:
+    """Valida o bloco normativo F05 (4 estados independentes) e a depreciação legada."""
+    contract = load_contract()
+
+    assert "F05_INDEPENDENT_DIGEST_VERIFICATION_STATES" in contract["scope"]["included_layers"]
+
+    f05 = contract["f05_digest_verification_states"]
+    assert f05["requirement_id"] == "F05"
+    assert f05["states_are_independent"] is True
+    assert f05["format_valid_never_implies_match"] is True
+    assert f05["not_verified_never_implies_match"] is True
+    assert f05["mismatch_is_fail_closed"] is True
+    assert f05["canonical_digest_spec_ref"] == "s3_cou_digest_spec"
+    assert f05["canonical_domain_separation_ref"] == "digest_domain_separation"
+    assert tuple(f05["required_states"]) == EXPECTED_F05_DIGEST_STATES
+
+    states_spec = f05["states"]
+    assert set(states_spec.keys()) == set(EXPECTED_F05_DIGEST_STATES)
+    assert states_spec["DIGEST_FORMAT_VALID"]["verification_layer"] == "L1_STRUCTURAL_FORMAT"
+    assert states_spec["DIGEST_FORMAT_VALID"]["implies_cryptographic_match"] is False
+    assert states_spec["DIGEST_FORMAT_VALID"]["authorizes_integrity_claim"] is False
+
+    assert states_spec["DIGEST_MATCH"]["verification_layer"] == "L4_EVIDENCE_INTEGRITY_VERIFIER"
+    assert states_spec["DIGEST_MATCH"]["implies_cryptographic_match"] is True
+    assert states_spec["DIGEST_MATCH"]["authorizes_integrity_claim"] is True
+
+    assert states_spec["DIGEST_MISMATCH"]["verification_layer"] == "L4_EVIDENCE_INTEGRITY_VERIFIER"
+    assert states_spec["DIGEST_MISMATCH"]["implies_cryptographic_match"] is False
+    assert states_spec["DIGEST_MISMATCH"]["authorizes_integrity_claim"] is False
+    assert (
+        states_spec["DIGEST_MISMATCH"]["fail_closed_rejection_code"] == "REJECTED_DIGEST_MISMATCH"
+    )
+
+    assert (
+        states_spec["DIGEST_NOT_VERIFIED"]["verification_layer"] == "L4_EVIDENCE_INTEGRITY_VERIFIER"
+    )
+    assert states_spec["DIGEST_NOT_VERIFIED"]["implies_cryptographic_match"] is False
+    assert states_spec["DIGEST_NOT_VERIFIED"]["authorizes_integrity_claim"] is False
+
+    state_schema = f05["state_schema"]
+    assert state_schema["additionalProperties"] is False
+    assert state_schema["properties"]["format_state"]["const"] == "DIGEST_FORMAT_VALID"
+    assert set(state_schema["properties"]["verification_state"]["enum"]) == {
+        "DIGEST_MATCH",
+        "DIGEST_MISMATCH",
+        "DIGEST_NOT_VERIFIED",
+    }
+
+    invariant_ids = {inv["id"] for inv in contract["s3_invariants"]}
+    assert "BIO-C14N-I07" in invariant_ids
+
+    # Verifica resolução de split-brain: seções legadas marcadas como DEPRECATED_LEGACY_ALIAS
+    dep_policy = contract["legacy_deprecation_policy"]
+    assert dep_policy["status"] == "DEPRECATED_LEGACY_ALIAS"
+    assert dep_policy["deprecated_sections"] == [
+        "domain_separators",
+        "cou_digest_spec",
+        "reference_vectors",
+    ]
+    assert DEPRECATED_LEGACY_CONTRACT_TARGET in dep_policy["forbidden_for_contracts"]
+    assert dep_policy["removal_target_version"] == "0.2.0"
+    assert "s3_cou_digest_spec" in dep_policy["canonical_authority_sections"]
+    assert "digest_domain_separation" in dep_policy["canonical_authority_sections"]
+    assert "f05_digest_verification_states" in dep_policy["canonical_authority_sections"]
+
+    for section_name in ("domain_separators", "cou_digest_spec"):
+        section = contract[section_name]
+        assert section["lifecycle_status"] == "DEPRECATED_LEGACY_ALIAS"
+        assert DEPRECATED_LEGACY_CONTRACT_TARGET in section["forbidden_for_contracts"]
+        assert section["removal_target_version"] == "0.2.0"
+
+    for vec_id, vec in contract["reference_vectors"].items():
+        assert vec["lifecycle_status"] == "DEPRECATED_LEGACY_ALIAS", vec_id
+        assert DEPRECATED_LEGACY_CONTRACT_TARGET in vec["forbidden_for_contracts"], vec_id
+        assert vec["removal_target_version"] == "0.2.0", vec_id
+
+    # Verificação comportamental dos 4 estados independentes sobre BIO-V01
+    v01 = contract["test_vectors"]["positive_vectors"]["BIO-V01"]
+    raw_v01 = v01["full_cou_input_json"].encode("utf-8")
+    expected_digest = v01["cou_digest_sha256"]
+
+    # 1. DIGEST_FORMAT_VALID + DIGEST_NOT_VERIFIED (sem payload ou sem checagem L4)
+    not_verified_no_payload = evaluate_f05_digest_verification_state(expected_digest, None)
+    assert not_verified_no_payload == {
+        "format_state": "DIGEST_FORMAT_VALID",
+        "verification_state": "DIGEST_NOT_VERIFIED",
+        "authorizes_integrity_claim": False,
+    }
+    not_verified_l1_only = evaluate_f05_digest_verification_state(
+        expected_digest, raw_v01, execute_cryptographic_check=False
+    )
+    assert not_verified_l1_only == {
+        "format_state": "DIGEST_FORMAT_VALID",
+        "verification_state": "DIGEST_NOT_VERIFIED",
+        "authorizes_integrity_claim": False,
+    }
+
+    # 2. DIGEST_FORMAT_VALID + DIGEST_MATCH (correspondência criptográfica S3)
+    matched = evaluate_f05_digest_verification_state(expected_digest, raw_v01)
+    assert matched == {
+        "format_state": "DIGEST_FORMAT_VALID",
+        "verification_state": "DIGEST_MATCH",
+        "authorizes_integrity_claim": True,
+    }
+
+    # 3. DIGEST_FORMAT_VALID + DIGEST_MISMATCH (formato válido, porém digest divergente)
+    mismatched_zero = evaluate_f05_digest_verification_state("0" * 64, raw_v01)
+    assert mismatched_zero == {
+        "format_state": "DIGEST_FORMAT_VALID",
+        "verification_state": "DIGEST_MISMATCH",
+        "authorizes_integrity_claim": False,
+    }
+
+    # Digest calculado sob o separador legado por barra deve resultar em DIGEST_MISMATCH sob S3
+    legacy_slash_domain = contract["cou_digest_spec"]["domain_separator_ascii"]
+    legacy_digest = compute_s3_domain_digest(
+        legacy_slash_domain, v01["canonical_jcs_utf8"].encode("utf-8")
+    )
+    assert legacy_digest != expected_digest
+    mismatched_legacy = evaluate_f05_digest_verification_state(legacy_digest, raw_v01)
+    assert mismatched_legacy == {
+        "format_state": "DIGEST_FORMAT_VALID",
+        "verification_state": "DIGEST_MISMATCH",
+        "authorizes_integrity_claim": False,
+    }
+
+    # 4. Formato inválido e domínio legado por barra falham fechados
+    with pytest.raises(BioC14nRejectionError) as fmt_err:
+        evaluate_f05_digest_verification_state("A" * 64, raw_v01)
+    assert fmt_err.value.code == "REJECTED_INVALID_DIGEST_FORMAT"
+
+    with pytest.raises(BioC14nRejectionError) as legacy_dom_err:
+        evaluate_f05_digest_verification_state(
+            expected_digest, raw_v01, domain_ascii=legacy_slash_domain
+        )
+    assert legacy_dom_err.value.code == "REJECTED_DEPRECATED_LEGACY_DOMAIN_ALIAS"

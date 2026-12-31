@@ -1,0 +1,435 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/aos/v1/ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1.schema.json",
+  "title": "ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1 — Registro de Arbitragem Semântica UCF",
+  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12, additionalProperties: false) para registros de arbitragem semântica (ArbitrationRecord) sob ARKHE-OS-UCF-SEMANTIC-ARBITRATION-ARCHITECTURE-v1.0. Impõe referência imutável à PSD (psd_ref), preservação integral de native_state (H-SA-I04), proibição de promoção automática para VERIFIED (promoted_to_verified: false, H-SA-I05), fail-closed em timeout ou avaliação incompleta (INSUFFICIENT_EVALUATION, H-SA-I10), preservação de contradições e dissenso sem CONSENSUS (H-SA-I06, H-SA-I09), assinatura Ed25519 sem campos de capacidade/autorização (H-SA-I07, H-SA-I08, H-SA-I12) e canonicalização AOS-JSON-C14N-1.",
+  "x-aos-contract": {
+    "contract_id": "ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1",
+    "architecture_ref": "ARKHE-OS-UCF-SEMANTIC-ARBITRATION-ARCHITECTURE-v1.0",
+    "version": "0.1.0-draft",
+    "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+    "canonicalization_profile": "AOS-JSON-C14N-1",
+    "excluded_digest_fields": [
+      "record_digest",
+      "signature"
+    ],
+    "forbidden_authority_fields": [
+      "capability",
+      "authority_grant",
+      "authorization"
+    ],
+    "invariants": [
+      "H-SA-I01",
+      "H-SA-I02",
+      "H-SA-I03",
+      "H-SA-I04",
+      "H-SA-I05",
+      "H-SA-I06",
+      "H-SA-I07",
+      "H-SA-I08",
+      "H-SA-I09",
+      "H-SA-I10",
+      "H-SA-I11",
+      "H-SA-I12"
+    ],
+    "epistemic_locks": {
+      "implementation": "IMPLEMENTATION_NOT_AUTHORIZED",
+      "freeze": "FREEZE_NOT_AUTHORIZED",
+      "arbitration_grants_authority": false
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "architecture_ref",
+    "record_id",
+    "evaluated_at_utc",
+    "psd_ref",
+    "native_state",
+    "promoted_to_verified",
+    "telemetry_timeout",
+    "evaluation_complete",
+    "outcome",
+    "contradiction_ledger",
+    "digest_canonicalization",
+    "epistemic_locks",
+    "record_digest",
+    "signature"
+  ],
+  "not": {
+    "anyOf": [
+      {
+        "required": [
+          "capability"
+        ]
+      },
+      {
+        "required": [
+          "authority_grant"
+        ]
+      },
+      {
+        "required": [
+          "authorization"
+        ]
+      }
+    ]
+  },
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "aos.ucf.arbitration_record.v0.1",
+      "description": "Identificador fechado da versão do schema ArbitrationRecord."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1",
+      "description": "Identificador normativo canônico do contrato ArbitrationRecord."
+    },
+    "architecture_ref": {
+      "type": "string",
+      "const": "ARKHE-OS-UCF-SEMANTIC-ARBITRATION-ARCHITECTURE-v1.0",
+      "description": "Referência normativa à arquitetura de Arbitragem Semântica de Protocolos UCF."
+    },
+    "record_id": {
+      "type": "string",
+      "pattern": "^ARB-[A-Z0-9-]+$",
+      "description": "Identificador único e auditável do registro de arbitragem."
+    },
+    "evaluated_at_utc": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+      "description": "Timestamp UTC em RFC 3339 do encerramento da avaliação semântica."
+    },
+    "psd_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "psd_id",
+        "psd_version",
+        "declaration_digest"
+      ],
+      "properties": {
+        "psd_id": {
+          "type": "string",
+          "pattern": "^PSDL-[A-Z0-9-]+$",
+          "description": "Identificador da PSD referenciada."
+        },
+        "psd_version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+          "description": "Versão imutável da PSD referenciada (H-SA-I02)."
+        },
+        "declaration_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "Digest SHA-256 canônico (AOS-JSON-C14N-1) da PSD referenciada."
+        }
+      },
+      "description": "Referência imutável e criptograficamente ancorada à PSD avaliada."
+    },
+    "native_state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol_id",
+        "native_status",
+        "raw_payload_digest",
+        "preserved_verbatim"
+      ],
+      "properties": {
+        "protocol_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[A-Z0-9-]+$",
+          "description": "Identificador canônico do protocolo de origem."
+        },
+        "native_status": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Estado nativo bruto observado no protocolo sem reinterpretação destrutiva."
+        },
+        "raw_payload_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "Digest SHA-256 do payload nativo preservado."
+        },
+        "preserved_verbatim": {
+          "type": "boolean",
+          "const": true,
+          "description": "Garante preservação integral do estado nativo do protocolo (H-SA-I04)."
+        }
+      },
+      "description": "Estado nativo do protocolo preservado integralmente sem distorção (H-SA-I04)."
+    },
+    "promoted_to_verified": {
+      "type": "boolean",
+      "const": false,
+      "description": "Arbitragem semântica nunca promove sinal nativo de protocolo para VERIFIED (H-SA-I05)."
+    },
+    "telemetry_timeout": {
+      "type": "boolean",
+      "description": "Indica se ocorreu timeout de telemetria durante a avaliação (força INSUFFICIENT_EVALUATION quando true)."
+    },
+    "evaluation_complete": {
+      "type": "boolean",
+      "description": "Indica se a avaliação semântica foi concluída integralmente (força INSUFFICIENT_EVALUATION quando false)."
+    },
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "ALIGNED_WITH_DECLARATION",
+        "CONTRADICTION_RECORDED",
+        "INSUFFICIENT_EVALUATION",
+        "UNDECLARED_BEHAVIOR"
+      ],
+      "description": "Resultado epistêmico fechado da arbitragem semântica; nunca equivale a VERIFIED ou AUTHORIZED."
+    },
+    "contradiction_ledger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "preserve_dissent",
+        "entries"
+      ],
+      "properties": {
+        "preserve_dissent": {
+          "type": "boolean",
+          "const": true,
+          "description": "Exige preservação explícita de dissenso e contradições observadas (H-SA-I06, H-SA-I09)."
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "contradiction_id",
+              "claim_ref",
+              "observed_evidence_digest",
+              "dissent_preserved",
+              "resolution_method",
+              "summary"
+            ],
+            "properties": {
+              "contradiction_id": {
+                "type": "string",
+                "pattern": "^CONTRA-[A-Z0-9-]+$",
+                "description": "Identificador único da contradição registrada."
+              },
+              "claim_ref": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": ".*\\S.*",
+                "description": "Referência à afirmação semântica em conflito."
+              },
+              "observed_evidence_digest": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$",
+                "description": "Digest SHA-256 da evidência observada que sustenta a contradição."
+              },
+              "dissent_preserved": {
+                "type": "boolean",
+                "const": true,
+                "description": "Confirma que o dissenso permanece preservado no registro (H-SA-I09)."
+              },
+              "resolution_method": {
+                "type": "string",
+                "enum": [
+                  "UNRESOLVED_PRESERVED",
+                  "EVIDENCE_SUPERSEDED",
+                  "HUMAN_REVIEW_REQUIRED",
+                  "EXPLICIT_ADJUDICATION"
+                ],
+                "description": "Método permitido de tratamento de contradição; CONSENSUS é explicitamente proibido (H-SA-I06, H-SA-I09)."
+              },
+              "summary": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": ".*\\S.*",
+                "description": "Resumo objetivo da divergência preservada."
+              }
+            }
+          },
+          "description": "Entradas de contradição e dissenso preservadas no registro."
+        }
+      },
+      "description": "Livro-razão de contradições que preserva dissenso sem resolução por CONSENSUS (H-SA-I06, H-SA-I09)."
+    },
+    "digest_canonicalization": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "profile",
+        "unicode_version",
+        "hash_algorithm",
+        "excluded_fields"
+      ],
+      "properties": {
+        "profile": {
+          "type": "string",
+          "const": "AOS-JSON-C14N-1",
+          "description": "Perfil normativo de canonicalização JSON."
+        },
+        "unicode_version": {
+          "type": "string",
+          "const": "18.0.0",
+          "description": "Versão Unicode NFC fixada em AOS-JSON-C14N-1."
+        },
+        "hash_algorithm": {
+          "type": "string",
+          "const": "SHA-256",
+          "description": "Algoritmo de hash criptográfico determinístico."
+        },
+        "excluded_fields": {
+          "type": "array",
+          "const": [
+            "record_digest",
+            "signature"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Lista fechada de campos excluídos antes do cálculo de record_digest para eliminar autorreferência."
+        }
+      },
+      "description": "Bloco normativo de canonicalização e exclusão de campos autorreferenciais."
+    },
+    "epistemic_locks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "implementation",
+        "freeze",
+        "arbitration_grants_authority",
+        "status"
+      ],
+      "properties": {
+        "implementation": {
+          "type": "string",
+          "const": "IMPLEMENTATION_NOT_AUTHORIZED",
+          "description": "Trava normativa impedindo implementação até fechamento formal do portão."
+        },
+        "freeze": {
+          "type": "string",
+          "const": "FREEZE_NOT_AUTHORIZED",
+          "description": "Trava normativa impedindo congelamento do contrato."
+        },
+        "arbitration_grants_authority": {
+          "type": "boolean",
+          "const": false,
+          "description": "Registro de arbitragem nunca concede capacidade nem autoridade operacional (H-SA-I07, H-SA-I08, H-SA-I12)."
+        },
+        "status": {
+          "type": "string",
+          "const": "SPECIFIED_DRAFT",
+          "description": "Estado epistêmico atual do artefato."
+        }
+      },
+      "description": "Travas epistêmicas obrigatórias do registro de arbitragem."
+    },
+    "record_digest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "Digest SHA-256 hex minúsculo do registro canonicalizado sob AOS-JSON-C14N-1 excluindo record_digest e signature."
+    },
+    "signature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "signature_profile",
+        "signer_id",
+        "public_key_hex",
+        "signature_hex",
+        "domain",
+        "contract_version"
+      ],
+      "properties": {
+        "signature_profile": {
+          "type": "string",
+          "const": "ED25519",
+          "description": "Perfil criptográfico RFC 8032 Ed25519."
+        },
+        "signer_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador auditável do assinante do registro de arbitragem."
+        },
+        "public_key_hex": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "Chave pública Ed25519 (32 bytes em hex minúsculo)."
+        },
+        "signature_hex": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{128}$",
+          "description": "Assinatura Ed25519 (64 bytes em hex minúsculo) sobre o preimage AOS-SIG-PREIMAGE-V1."
+        },
+        "domain": {
+          "type": "string",
+          "const": "ARKHE-OS:AOS-UCF-ARBITRATION-RECORD",
+          "description": "Domínio de separação criptográfica do ArbitrationRecord."
+        },
+        "contract_version": {
+          "type": "string",
+          "const": "0.1.0",
+          "description": "Versão do contrato no framing binário do preimage."
+        }
+      },
+      "description": "Assinatura Ed25519 obrigatória de integridade do registro, sem qualquer semântica de capability, authority_grant ou authorization (H-SA-I07, H-SA-I08, H-SA-I12)."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "telemetry_timeout": {
+            "const": true
+          }
+        },
+        "required": [
+          "telemetry_timeout"
+        ]
+      },
+      "then": {
+        "properties": {
+          "outcome": {
+            "const": "INSUFFICIENT_EVALUATION"
+          }
+        },
+        "required": [
+          "outcome"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evaluation_complete": {
+            "const": false
+          }
+        },
+        "required": [
+          "evaluation_complete"
+        ]
+      },
+      "then": {
+        "properties": {
+          "outcome": {
+            "const": "INSUFFICIENT_EVALUATION"
+          }
+        },
+        "required": [
+          "outcome"
+        ]
+      }
+    }
+  ]
+}

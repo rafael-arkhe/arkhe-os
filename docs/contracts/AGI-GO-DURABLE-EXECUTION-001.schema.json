@@ -17,6 +17,9 @@
       "AOS-RECOVERY-001": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
     },
     "invariants": [
+      "AGI-GO-I06",
+      "AGI-GO-I08",
+      "AGI-GO-I10",
       "AOS-I06",
       "AOS-I07",
       "AOS-I09",
@@ -26,7 +29,22 @@
       "AOS-I17",
       "AOS-I18",
       "AOS-I20"
-    ]
+    ],
+    "decisions": [
+      "D-003",
+      "D-005",
+      "D-007",
+      "D-008"
+    ],
+    "modules": [
+      "M13",
+      "M14",
+      "M15",
+      "M16",
+      "M17",
+      "M18"
+    ],
+    "boundary_rule": "A semântica do envelope mínimo de 14 campos para os 18 contratos lógicos é estritamente independente de transporte; timeout nunca é terminal, CANCEL_REQUESTED não interrompe efeito externo já despachado, ACKNOWLEDGED nunca equivale a COMPLETED, UNCONFIRMED exige reconciliação verificável sob AOS-RECOVERY-001 e reexecução cega é estritamente proibida."
   },
   "x-state-models": {
     "logical_contracts_count": 18,

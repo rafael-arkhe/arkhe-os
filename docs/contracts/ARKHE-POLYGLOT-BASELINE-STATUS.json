@@ -43,10 +43,74 @@
     "domain_separator": "ARKHE:POLYGLOT:FRAME:V1\u0000",
     "rationale": "Contrato binário ARKHEIPC consolidado como SSOT único da Fase F0 (cabeçalho fixo de 84 bytes + payload CBOR + trailer FRAME_DIGEST SHA-256 de 32 bytes sob separador ARKHE:POLYGLOT:FRAME:V1\\x00), mantendo IMPLEMENTATION = NOT_AUTHORIZED, PARSERS = NOT_AUTHORIZED e FREEZE = NOT_AUTHORIZED."
   },
+  "language_classes": {
+    "CLASS_A": "Núcleo de sistemas, runtimes determinísticos e fronteira nativa C-ABI/IPC (LANG-001..LANG-004)",
+    "CLASS_B": "Verificação independente, sandbox WASM/WASI, clientes de borda e contratos on-chain (LANG-005..LANG-009)",
+    "CLASS_C": "Especificação formal e prova mecanizada de invariantes (LANG-010..LANG-011)",
+    "CLASS_D": "Contratos de dados, schemas canônicos e operações determinísticas (LANG-012..LANG-015)"
+  },
+  "excluded_languages": [
+    {
+      "language": "Julia",
+      "extensions": [".jl"],
+      "adr_exception": null,
+      "policy": "FORBIDDEN_WITHOUT_FORMAL_ADR"
+    },
+    {
+      "language": "R",
+      "extensions": [".r", ".rmd"],
+      "adr_exception": null,
+      "policy": "FORBIDDEN_WITHOUT_FORMAL_ADR"
+    },
+    {
+      "language": "Java",
+      "extensions": [".java"],
+      "adr_exception": null,
+      "policy": "FORBIDDEN_WITHOUT_FORMAL_ADR"
+    },
+    {
+      "language": "Kotlin",
+      "extensions": [".kt"],
+      "adr_exception": "ADR-033",
+      "scope_repository": "rafael-arkhe/arkhe-chain",
+      "policy": "FORBIDDEN_OUTSIDE_ADR_033_ALLOWLIST"
+    },
+    {
+      "language": "Haskell",
+      "extensions": [".hs", ".lhs"],
+      "adr_exception": null,
+      "policy": "FORBIDDEN_WITHOUT_FORMAL_ADR"
+    },
+    {
+      "language": "Erlang",
+      "extensions": [".erl", ".hrl"],
+      "adr_exception": null,
+      "policy": "FORBIDDEN_WITHOUT_FORMAL_ADR"
+    },
+    {
+      "language": "Elixir",
+      "extensions": [".ex", ".exs"],
+      "adr_exception": null,
+      "policy": "FORBIDDEN_WITHOUT_FORMAL_ADR"
+    },
+    {
+      "language": "OCaml",
+      "extensions": [".ml", ".mli"],
+      "adr_exception": null,
+      "policy": "FORBIDDEN_WITHOUT_FORMAL_ADR"
+    },
+    {
+      "language": "Scala",
+      "extensions": [".scala", ".sc"],
+      "adr_exception": null,
+      "policy": "FORBIDDEN_WITHOUT_FORMAL_ADR"
+    }
+  ],
   "languages": [
     {
       "id": "LANG-001",
       "language": "Rust",
+      "language_class": "CLASS_A",
       "tier": "CORE",
       "interop_boundary": "Núcleo canônico do Arkhe-OS e Arkhe Trust Kernel (arkhe-os-core, arkhe-usf, arkhe-os-wormgraph, arkhe-exec, arkhe-ffi)",
       "baseline_status": "SPECIFIED_DRAFT",
@@ -55,6 +119,7 @@
     {
       "id": "LANG-002",
       "language": "Go",
+      "language_class": "CLASS_A",
       "tier": "FFI_BINDING",
       "interop_boundary": "Serviços de orquestração de agentes e governança AGI.go consumindo a fronteira C-ABI/IPC",
       "baseline_status": "SPECIFIED_DRAFT",
@@ -63,6 +128,7 @@
     {
       "id": "LANG-003",
       "language": "C",
+      "language_class": "CLASS_A",
       "tier": "FFI_BINDING",
       "interop_boundary": "Fronteira C-ABI e laboratórios de sistemas POSIX (bindings/c, c-systems-labs)",
       "baseline_status": "SPECIFIED_DRAFT",
@@ -71,6 +137,7 @@
     {
       "id": "LANG-004",
       "language": "C++",
+      "language_class": "CLASS_A",
       "tier": "FFI_BINDING",
       "interop_boundary": "Consumidor nativo via C-ABI/Diplomat para aceleração de runtime e interoperabilidade de bibliotecas",
       "baseline_status": "SPECIFIED_DRAFT",
@@ -79,6 +146,7 @@
     {
       "id": "LANG-005",
       "language": "Python",
+      "language_class": "CLASS_B",
       "tier": "VERIFICATION",
       "interop_boundary": "Validadores independentes (CDDL, Ed25519, AOS-JSON-C14N-1) e bindings SDK (bindings/python)",
       "baseline_status": "SPECIFIED_DRAFT",
@@ -87,6 +155,7 @@
     {
       "id": "LANG-006",
       "language": "TypeScript",
+      "language_class": "CLASS_B",
       "tier": "FFI_BINDING",
       "interop_boundary": "Clientes web, SDKs de borda, interfaces de controle e adaptadores MCP",
       "baseline_status": "SPECIFIED_DRAFT",
@@ -95,6 +164,7 @@
     {
       "id": "LANG-007",
       "language": "JavaScript",
+      "language_class": "CLASS_B",
       "tier": "OPS",
       "interop_boundary": "Guardas determinísticos Node/ESM de localização pt-BR, i18n e verificação de catálogos (scripts/ci/*.mjs)",
       "baseline_status": "SPECIFIED_DRAFT",
@@ -103,6 +173,7 @@
     {
       "id": "LANG-008",
       "language": "WebAssembly",
+      "language_class": "CLASS_B",
       "tier": "VERIFICATION",
       "interop_boundary": "Kernels portáteis de verificação em sandbox WASM/WASI com interface WIT (protocol/arkhe-ai.wit)",
       "baseline_status": "SPECIFIED_DRAFT",
@@ -111,6 +182,7 @@
     {
       "id": "LANG-009",
       "language": "Solidity",
+      "language_class": "CLASS_B",
       "tier": "ONCHAIN",
       "interop_boundary": "Contratos on-chain de liquidação, verificação e ancoragem (fronteira AGIEVM/Chain)",
       "baseline_status": "SPECIFIED_DRAFT",
@@ -119,6 +191,7 @@
     {
       "id": "LANG-010",
       "language": "Lean 4",
+      "language_class": "CLASS_C",
       "tier": "VERIFICATION",
       "interop_boundary": "Provas formais mecanizadas de invariantes constitucionais e de segurança sem sorry/axiomas",
       "baseline_status": "SPECIFIED_DRAFT",
@@ -127,6 +200,7 @@
     {
       "id": "LANG-011",
       "language": "TLA+",
+      "language_class": "CLASS_C",
       "tier": "VERIFICATION",
       "interop_boundary": "Especificação formal e verificação de modelos de máquinas de estado (formal/tla/*.tla)",
       "baseline_status": "SPECIFIED_DRAFT",
@@ -135,6 +209,7 @@
     {
       "id": "LANG-012",
       "language": "SQL",
+      "language_class": "CLASS_D",
       "tier": "DATA_CONTRACT",
       "interop_boundary": "Schemas relacionais determinísticos de persistência e auditoria PostgreSQL/SQLite (cybersecurity-labs/contracts/sql/)",
       "baseline_status": "SPECIFIED_DRAFT",
@@ -143,6 +218,7 @@
     {
       "id": "LANG-013",
       "language": "CDDL",
+      "language_class": "CLASS_D",
       "tier": "SCHEMA_CONTRACT",
       "interop_boundary": "Definição normativa RFC 8610 do perfil canônico AOS-CBOR-C14N-1 (docs/contracts/aos-core-v0.1.cddl)",
       "baseline_status": "SPECIFIED_DRAFT",
@@ -151,6 +227,7 @@
     {
       "id": "LANG-014",
       "language": "Protocol Buffers",
+      "language_class": "CLASS_D",
       "tier": "SCHEMA_CONTRACT",
       "interop_boundary": "Contratos tipados de mensagens e fronteira RPC/IPC (protocol/mcp.proto)",
       "baseline_status": "SPECIFIED_DRAFT",
@@ -159,6 +236,7 @@
     {
       "id": "LANG-015",
       "language": "Shell/POSIX",
+      "language_class": "CLASS_D",
       "tier": "OPS",
       "interop_boundary": "Scripts determinísticos de verificação, auditoria e portões operacionais (scripts/, arkhe-t0/)",
       "baseline_status": "SPECIFIED_DRAFT",

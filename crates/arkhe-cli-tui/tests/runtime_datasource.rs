@@ -304,6 +304,10 @@ fn live_inference_routes_to_v1_work_and_validates_record_hash() {
         review_decision: Option<Value>,
         #[serde(default)]
         human_review: Option<Value>,
+        #[serde(default)]
+        tau_epistemic_label: Option<String>,
+        #[serde(default)]
+        adapter_manifest_id: Option<String>,
     }
 
     let expected_hash = *blake3::hash(b"live-runtime-receipt").as_bytes();
@@ -343,13 +347,30 @@ fn live_inference_routes_to_v1_work_and_validates_record_hash() {
                     );
                     assert_eq!(body.intent.requested_by, "arkhe:operator-node");
                     assert_eq!(body.intent.intent_type, "DraftDocument");
+                    assert_eq!(
+                        body.tau_epistemic_label.as_deref(),
+                        Some(arkhe_cli_tui::runtime::DEFAULT_TUI_TAU_EPISTEMIC_LABEL)
+                    );
+                    assert_eq!(
+                        body.adapter_manifest_id.as_deref(),
+                        Some(arkhe_cli_tui::runtime::DEFAULT_TUI_ADAPTER_MANIFEST_ID)
+                    );
                     let telemetry = body.telemetry.expect("telemetry must be supplied");
-                    assert!(telemetry.cpu_usage >= 0.0);
-                    assert!(telemetry.network_latency >= 0.0);
-                    assert!(telemetry.active_connections >= 0.0);
-                    assert!(telemetry.memory_usage >= 0.0);
+                    assert!(telemetry.cpu_usage.is_finite() && telemetry.cpu_usage >= 0.0);
+                    assert!(
+                        telemetry.network_latency.is_finite() && telemetry.network_latency >= 0.0
+                    );
+                    assert!(
+                        telemetry.active_connections.is_finite()
+                            && telemetry.active_connections >= 1.0
+                    );
+                    assert!(telemetry.memory_usage.is_finite() && telemetry.memory_usage >= 0.0);
                     assert_eq!(telemetry.scenario_id.as_deref(), Some("text_generation"));
-                    assert!(telemetry.scenario_metadata.is_some());
+                    let metadata = telemetry
+                        .scenario_metadata
+                        .as_ref()
+                        .expect("scenario_metadata must be present");
+                    assert_eq!(metadata["telemetry_origin"], "host_proc_and_poll_rtt");
                     let prompt = telemetry.external_goal.unwrap_or_default();
                     if prompt == "trigger_error" {
                         return (StatusCode::FORBIDDEN, Json(json!({"error": "denied"})));

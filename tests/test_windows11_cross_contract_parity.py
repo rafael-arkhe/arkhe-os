@@ -26,11 +26,14 @@ Unifica duas camadas complementares de verificação fail-closed sobre todos os 
 
 2. Validador do índice externo de correspondência (`validate_windows11_crosswalk_index`):
    - carrega `docs/contracts/windows11-crosswalk-index-v0.1.json` em schema fechado;
-   - valida paridade estrita contra todos os 8 artefatos fonte (`CAT-B01..CAT-B09`,
-     `W11-BR-01..W11-BR-09`, `WIN-B01..WIN-B12`, `HG-B01..HG-B10`), reconciliação de
-     `deferred_scope` (`RESOLVED_IN_PR560` / `PR2 (#560)`), travas canônicas e específicas por
-     artefato, reconciliação dos dois oráculos de 16 campos (`W11-ORACLE-16-FIELDS` e
-     `HG-ORACLE-16-FIELDS`) e índice das 3 suítes de verificação (90 casos, todos `NOT_RUN`).
+   - valida paridade estrita contra todos os 11 artefatos fonte (`CAT-B01..CAT-B09`,
+     `W11-BR-01..W11-BR-09`, `WIN-B01..WIN-B12`, `HG-B01..HG-B10`), cobertura integral de todos
+     os arquivos `*windows11*` em `docs/contracts/**`, reconciliação de `deferred_scope`
+     (`RESOLVED_IN_PR560` / `PR2 (#560)`), travas canônicas e específicas por artefato,
+     reconciliação dos dois oráculos de 16 campos (`W11-ORACLE-16-FIELDS` e
+     `HG-ORACLE-16-FIELDS`) e índice das 3 suítes de verificação (90 casos, todos `NOT_RUN`),
+     incluindo bijeção explícita `WIN-VT-001..WIN-VT-034` ↔ `WIN-T001..T018` + `WSL-T001..T008`
+     + `GOV-T001..T008`.
 """
 
 from __future__ import annotations
@@ -78,7 +81,16 @@ EXPECTED_SOURCE_ARTIFACTS: dict[str, str] = {
     "integration_contract": "docs/contracts/ARKHE-WINDOWS11-INTEGRATION-CONTRACT-v0.2.md",
     "host_guest_contract": "docs/contracts/ARKHE-WINDOWS11-HOST-GUEST-CONTRACT-v0.3.md",
     "host_guest_oracle_schema": "docs/contracts/windows11-host-guest-oracle-v0.3.schema.json",
+    "host_guest_oracle_fixtures": "docs/contracts/fixtures/windows11-host-guest-oracle-fixtures-v0.3.json",
     "aos_bridge_mapping": "docs/contracts/windows11-aos-bridge-mapping-v0.1.json",
+    "e1_manifests_schema": "docs/contracts/windows11-e1-manifests-v0.1.schema.json",
+    "e1g_binary_manifest_schema": "docs/contracts/windows11-e1g-binary-manifest-v0.1.schema.json",
+}
+
+EXPECTED_WIN_VT_PARTITION: dict[str, dict[str, Any]] = {
+    "WIN-T": {"range": "WIN-T001..WIN-T018", "count": 18},
+    "WSL-T": {"range": "WSL-T001..WSL-T008", "count": 8},
+    "GOV-T": {"range": "GOV-T001..GOV-T008", "count": 8},
 }
 
 REQUIRED_TOP_LEVEL_KEYS: frozenset[str] = frozenset(
@@ -102,6 +114,7 @@ REQUIRED_TOP_LEVEL_KEYS: frozenset[str] = frozenset(
         "target_environment_parity",
         "blocker_series_summary",
         "blocker_crosswalk",
+        "e1_manifest_schemas_segregation",
         "oracle_schemas_reconciliation",
         "verification_suites_index",
     }
@@ -540,6 +553,72 @@ def validate_windows11_cross_contract_parity(repo_root: Path) -> None:
     if bridge_mapping.get("epistemic_policy", {}).get("fail_closed_default") is not True:
         errors.append("aos-bridge-mapping: epistemic_policy.fail_closed_default deve ser true")
 
+    # 3f. Segregação física W11-BR-09 entre E1-G (13 campos) e E1-X (20 campos), sem duplicação
+    e1_manifests_raw = json_raws["windows11-e1-manifests-v0.1.schema.json"]
+    e1g_manifest_raw = json_raws["windows11-e1g-binary-manifest-v0.1.schema.json"]
+    if "E1GBinaryManifestEntry" in e1_manifests_raw or "E1GBinaryManifestEntry" in (
+        e1_manifests_schema.get("$defs") or {}
+    ):
+        errors.append(
+            "windows11-e1-manifests-v0.1.schema.json: definição E1GBinaryManifestEntry duplicada "
+            "proibida (W11-BR-09)"
+        )
+    if "oneOf" in e1_manifests_schema:
+        errors.append(
+            "windows11-e1-manifests-v0.1.schema.json: oneOf raiz proibido no schema exclusivo E1-X"
+        )
+    if e1_manifests_meta.get("surface") != "E1-X":
+        errors.append(
+            f"windows11-e1-manifests-v0.1.schema.json: surface deve ser 'E1-X', "
+            f"obtido {e1_manifests_meta.get('surface')!r}"
+        )
+    if len(e1_manifests_schema.get("required", [])) != 20:
+        errors.append(
+            "windows11-e1-manifests-v0.1.schema.json: objeto raiz E1-X deve exigir 20 campos"
+        )
+    if e1_manifests_schema.get("properties", {}).get("declared_sha256", {}).get("const") != (
+        "HASH_PENDING"
+    ):
+        errors.append(
+            "windows11-e1-manifests-v0.1.schema.json: declared_sha256.const deve ser 'HASH_PENDING'"
+        )
+    if e1g_manifest_meta.get("surface") != "E1-G":
+        errors.append(
+            f"windows11-e1g-binary-manifest-v0.1.schema.json: surface deve ser 'E1-G', "
+            f"obtido {e1g_manifest_meta.get('surface')!r}"
+        )
+    if len(e1g_manifest_schema.get("required", [])) != 13:
+        errors.append(
+            "windows11-e1g-binary-manifest-v0.1.schema.json: objeto raiz E1-G deve exigir 13 campos"
+        )
+    if e1g_manifest_schema.get("properties", {}).get("sha256_digest", {}).get("const") != (
+        "HASH_PENDING"
+    ):
+        errors.append(
+            "windows11-e1g-binary-manifest-v0.1.schema.json: sha256_digest.const deve ser "
+            "'HASH_PENDING' em modo pré-VM"
+        )
+    if "windows11-e1x-staging-manifest-v0.1.schema.json" in e1g_manifest_raw:
+        errors.append(
+            "windows11-e1g-binary-manifest-v0.1.schema.json: referência obsoleta a "
+            "windows11-e1x-staging-manifest-v0.1.schema.json proibida"
+        )
+
+    e1g_schema_files = [
+        name
+        for name, doc in json_docs.items()
+        if name.endswith(".schema.json")
+        and (
+            doc.get("x-arkhe-contract", {}).get("surface") == "E1-G"
+            or "E1GBinaryManifestEntry" in (doc.get("$defs") or {})
+        )
+    ]
+    if e1g_schema_files != ["windows11-e1g-binary-manifest-v0.1.schema.json"]:
+        errors.append(
+            "definição E1-G deve existir exclusivamente em "
+            f"windows11-e1g-binary-manifest-v0.1.schema.json, encontrado em {e1g_schema_files}"
+        )
+
     # 4. Paridade fechada de IDs: CAT-B01..CAT-B09 ↔ W11-BR-01..W11-BR-09
     deferred_artifact = blockers_status.get("deferred_scope", {}).get("artifact")
     if deferred_artifact != "docs/contracts/ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md":
@@ -779,7 +858,10 @@ def validate_windows11_crosswalk_index(repo_root: Path = REPO_ROOT) -> dict[str,
     _load_non_empty_text(repo_root / sources["integration_contract"])
     host_guest_md = _load_non_empty_text(repo_root / sources["host_guest_contract"])
     _, hg_oracle_schema = _load_strict_json(repo_root / sources["host_guest_oracle_schema"])
+    _load_strict_json(repo_root / sources["host_guest_oracle_fixtures"])
     _, aos_bridge = _load_strict_json(repo_root / sources["aos_bridge_mapping"])
+    _, e1x_schema = _load_strict_json(repo_root / sources["e1_manifests_schema"])
+    _, e1g_schema = _load_strict_json(repo_root / sources["e1g_binary_manifest_schema"])
 
     # 5. Reconciliação de deferred_scope alinhada com windows11-blockers-status-v0.1.json
     deferred_rec = index.get("deferred_scope_reconciliation")
@@ -1052,6 +1134,52 @@ def validate_windows11_crosswalk_index(repo_root: Path = REPO_ROOT) -> dict[str,
     if blockers_status.get("metrics", {}).get("open_blocking_count") != 9:
         errors.append("win11-blockers-open-count deve permanecer 9")
 
+    # 9b. Registro de segregação física dos schemas E1-G e E1-X (W11-BR-09)
+    segregation = index.get("e1_manifest_schemas_segregation")
+    if not isinstance(segregation, dict):
+        errors.append("e1_manifest_schemas_segregation ausente ou inválida")
+    else:
+        if segregation.get("segregation_policy") != "PHYSICAL_PER_SURFACE_W11_BR_09":
+            errors.append(
+                "e1_manifest_schemas_segregation.segregation_policy deve ser "
+                "'PHYSICAL_PER_SURFACE_W11_BR_09'"
+            )
+        if segregation.get("approval_segregation_ref") != "W11-BR-09":
+            errors.append(
+                "e1_manifest_schemas_segregation.approval_segregation_ref deve ser 'W11-BR-09'"
+            )
+        if segregation.get("no_duplicate_e1g_definition") is not True:
+            errors.append(
+                "e1_manifest_schemas_segregation.no_duplicate_e1g_definition deve ser true"
+            )
+        e1g_reg = segregation.get("e1g_binary_manifest", {})
+        e1x_reg = segregation.get("e1x_staging_manifest", {})
+        if (
+            e1g_reg.get("surface") != "E1-G"
+            or e1g_reg.get("blocker_ref") != "W11-BR-03"
+            or e1g_reg.get("schema_artifact") != sources["e1g_binary_manifest_schema"]
+            or e1g_reg.get("field_count") != len(e1g_schema.get("required", []))
+            or e1g_reg.get("pre_vm_sha256_lock")
+            != e1g_schema.get("properties", {}).get("sha256_digest", {}).get("const")
+        ):
+            errors.append(
+                "e1_manifest_schemas_segregation.e1g_binary_manifest diverge de "
+                "windows11-e1g-binary-manifest-v0.1.schema.json"
+            )
+        if (
+            e1x_reg.get("surface") != "E1-X"
+            or e1x_reg.get("blocker_ref") != "W11-BR-07"
+            or e1x_reg.get("schema_artifact") != sources["e1_manifests_schema"]
+            or e1x_reg.get("field_count") != len(e1x_schema.get("required", []))
+            or e1x_reg.get("pre_vm_sha256_lock")
+            != e1x_schema.get("properties", {}).get("declared_sha256", {}).get("const")
+            or "E1GBinaryManifestEntry" in (e1x_schema.get("$defs") or {})
+        ):
+            errors.append(
+                "e1_manifest_schemas_segregation.e1x_staging_manifest diverge de "
+                "windows11-e1-manifests-v0.1.schema.json"
+            )
+
     # 10. Reconciliação dos dois oráculos distintos de 16 campos
     oracles = index.get("oracle_schemas_reconciliation", {})
     w11_oracle_md_fields = [
@@ -1119,11 +1247,68 @@ def validate_windows11_crosswalk_index(repo_root: Path = REPO_ROOT) -> dict[str,
     if any(t.get("status") != "NOT_RUN" for t in win_tests_json):
         errors.append("algum teste WIN-VT saiu de NOT_RUN em windows11-integration-traceability")
 
+    win_vt_suite = declared_suites.get("WIN-VT")
+    if isinstance(win_vt_suite, dict):
+        expected_win_vt_crosswalk = {
+            t["id"]: t["canonical_loop_test_id"]
+            for t in win_tests_json
+            if isinstance(t, dict) and "id" in t and "canonical_loop_test_id" in t
+        }
+        actual_partition = win_vt_suite.get("canonical_loop_test_id_partition")
+        if actual_partition != EXPECTED_WIN_VT_PARTITION:
+            errors.append(
+                "verification_suites_index.suites[WIN-VT].canonical_loop_test_id_partition "
+                f"divergente: esperado {EXPECTED_WIN_VT_PARTITION!r}, obtido {actual_partition!r}"
+            )
+        actual_crosswalk = win_vt_suite.get("canonical_loop_test_id_crosswalk")
+        if actual_crosswalk != expected_win_vt_crosswalk:
+            errors.append(
+                "verification_suites_index.suites[WIN-VT].canonical_loop_test_id_crosswalk "
+                "diverge da bijeção 1:1 de windows11-integration-traceability-v0.2.json"
+            )
+
     if errors:
         joined = "\n - ".join(errors)
         raise ValueError(f"FAIL_CLOSED: violação de {EXPECTED_INDEX_ID}:\n - {joined}")
 
     return index
+
+
+def discover_windows11_contract_artifacts(repo_root: Path = REPO_ROOT) -> set[str]:
+    """Lista recursivamente todos os arquivos `*windows11*` em `docs/contracts/**` exceto o índice."""
+    contracts_dir = repo_root / CONTRACTS_DIR_REL
+    if not contracts_dir.is_dir():
+        raise ValueError(f"FAIL_CLOSED: diretório de contratos ausente: {contracts_dir}")
+    crosswalk_posix = CROSSWALK_REL_PATH.as_posix()
+    return {
+        path.relative_to(repo_root).as_posix()
+        for path in contracts_dir.rglob("*")
+        if path.is_file()
+        and "windows11" in path.name.lower()
+        and path.relative_to(repo_root).as_posix() != crosswalk_posix
+    }
+
+
+def validate_crosswalk_covers_all_windows11_artifacts_on_disk(
+    repo_root: Path = REPO_ROOT,
+) -> set[str]:
+    """Falha fechado se qualquer artefato `*windows11*` em `docs/contracts/**` estiver fora de `source_artifacts`."""
+    _, index = _load_strict_json(repo_root / CROSSWALK_REL_PATH)
+    sources = index.get("source_artifacts")
+    if not isinstance(sources, dict) or not sources:
+        raise ValueError("FAIL_CLOSED: source_artifacts ausente ou inválido no crosswalk")
+
+    registered = set(sources.values())
+    discovered = discover_windows11_contract_artifacts(repo_root)
+    unregistered = sorted(discovered - registered)
+    missing_on_disk = sorted(registered - discovered)
+    if unregistered or missing_on_disk:
+        raise ValueError(
+            "FAIL_CLOSED: divergência entre arquivos *windows11* em docs/contracts/** e "
+            f"source_artifacts do crosswalk: não_registrados={unregistered}, "
+            f"ausentes_em_disco={missing_on_disk}"
+        )
+    return registered
 
 
 # =============================================================================
@@ -1142,7 +1327,7 @@ def _clone_all_windows11_contracts_to_tmp(tmp_path: Path) -> Path:
 
 
 def _clone_trail_to_tmp(tmp_path: Path) -> Path:
-    """Clona o índice de correspondência e os 8 artefatos fonte para tmp_path."""
+    """Clona o índice de correspondência e os 11 artefatos fonte para tmp_path."""
     rel_paths = [CROSSWALK_REL_PATH, *(Path(p) for p in EXPECTED_SOURCE_ARTIFACTS.values())]
     for rel_path in rel_paths:
         dst = tmp_path / rel_path
@@ -1173,6 +1358,13 @@ def test_windows11_crosswalk_index_and_cross_contract_parity() -> None:
     assert index["deferred_scope_reconciliation"]["preserved_value"] == "RESOLVED_IN_PR560"
     assert index["verification_suites_index"]["total_specified_cases"] == 90
     assert len(index["blocker_crosswalk"]) == 9
+
+
+def test_crosswalk_source_artifacts_covers_all_windows11_files_on_disk() -> None:
+    """Lista todos os arquivos `*windows11*` em `docs/contracts/**` e exige cobertura total em `source_artifacts`."""
+    registered = validate_crosswalk_covers_all_windows11_artifacts_on_disk(REPO_ROOT)
+    assert "docs/contracts/fixtures/windows11-host-guest-oracle-fixtures-v0.3.json" in registered
+    assert len(registered) == len(EXPECTED_SOURCE_ARTIFACTS)
 
 
 # =============================================================================
@@ -1407,4 +1599,68 @@ def test_fails_closed_when_source_artifact_missing(tmp_path: Path) -> None:
     (tmp_path / EXPECTED_SOURCE_ARTIFACTS["blockers_status_manifest"]).unlink()
 
     with pytest.raises(ValueError, match="artefato JSON ausente"):
+        validate_windows11_crosswalk_index(tmp_path)
+
+
+def test_fails_closed_when_unregistered_windows11_artifact_exists_on_disk(tmp_path: Path) -> None:
+    """Qualquer arquivo `*windows11*` em `docs/contracts/**` fora de `source_artifacts` deve falhar."""
+    _clone_trail_to_tmp(tmp_path)
+    orphan = tmp_path / "docs/contracts/fixtures/windows11-unregistered-orphan-v0.1.json"
+    orphan.parent.mkdir(parents=True, exist_ok=True)
+    orphan.write_text('{"orphan": true}\n', encoding="utf-8")
+
+    with pytest.raises(ValueError, match="não_registrados"):
+        validate_crosswalk_covers_all_windows11_artifacts_on_disk(tmp_path)
+
+
+def test_fails_closed_when_win_vt_canonical_crosswalk_drifts(tmp_path: Path) -> None:
+    """Qualquer deriva no mapeamento WIN-VT-001..WIN-VT-034 <-> WIN-T/WSL-T/GOV-T deve falhar."""
+    target = _clone_trail_to_tmp(tmp_path)
+    _, data = _load_strict_json(target)
+    for suite in data["verification_suites_index"]["suites"]:
+        if suite["suite_id"] == "WIN-VT":
+            suite["canonical_loop_test_id_crosswalk"]["WIN-VT-001"] = "GOV-T008"
+            break
+    _write_json(target, data)
+
+    with pytest.raises(ValueError, match="canonical_loop_test_id_crosswalk"):
+        validate_windows11_crosswalk_index(tmp_path)
+
+
+def test_fails_closed_when_duplicate_e1g_definition_reintroduced_in_e1x_schema(
+    tmp_path: Path,
+) -> None:
+    """Reintroduzir E1GBinaryManifestEntry no schema E1-X deve falhar fechado na paridade cruzada."""
+    target_dir = _clone_all_windows11_contracts_to_tmp(tmp_path)
+    e1x_path = target_dir / "windows11-e1-manifests-v0.1.schema.json"
+    data = json.loads(e1x_path.read_text(encoding="utf-8"))
+    data["$defs"] = {"E1GBinaryManifestEntry": {"type": "object"}}
+    _write_json(e1x_path, data)
+
+    with pytest.raises(ValueError, match="E1GBinaryManifestEntry duplicada"):
+        validate_windows11_cross_contract_parity(tmp_path)
+
+
+def test_fails_closed_when_e1g_schema_references_obsolete_e1x_filename(tmp_path: Path) -> None:
+    """Reintroduzir referência obsoleta a windows11-e1x-staging-manifest-v0.1.schema.json deve falhar."""
+    target_dir = _clone_all_windows11_contracts_to_tmp(tmp_path)
+    e1g_path = target_dir / "windows11-e1g-binary-manifest-v0.1.schema.json"
+    data = json.loads(e1g_path.read_text(encoding="utf-8"))
+    data["x-arkhe-contract"]["delivery_plan"]["e1x_surface"] = [
+        "docs/contracts/windows11-e1x-staging-manifest-v0.1.schema.json"
+    ]
+    _write_json(e1g_path, data)
+
+    with pytest.raises(ValueError, match="windows11-e1x-staging-manifest-v0.1.schema.json"):
+        validate_windows11_cross_contract_parity(tmp_path)
+
+
+def test_fails_closed_when_e1_manifest_segregation_in_crosswalk_drifts(tmp_path: Path) -> None:
+    """Alterar o registro de segregação E1-G/E1-X no crosswalk deve falhar fechado."""
+    target = _clone_trail_to_tmp(tmp_path)
+    _, data = _load_strict_json(target)
+    data["e1_manifest_schemas_segregation"]["e1x_staging_manifest"]["field_count"] = 13
+    _write_json(target, data)
+
+    with pytest.raises(ValueError, match="e1_manifest_schemas_segregation.e1x_staging_manifest"):
         validate_windows11_crosswalk_index(tmp_path)

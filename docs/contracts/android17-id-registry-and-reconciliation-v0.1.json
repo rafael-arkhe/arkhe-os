@@ -72,12 +72,12 @@
     "selinux_native_recovery": {
       "doc_id": "ARKHE-ANDROID17-SELINUX-AND-NATIVE-RECOVERY-CONTRACT-v0.1",
       "path": "docs/contracts/ARKHE-ANDROID17-SELINUX-AND-NATIVE-RECOVERY-CONTRACT-v0.1.md",
-      "role": "Contrato pré-implementação de políticas SELinux system_ext (AND-B07) e proteção da recuperação nativa Android (AND-B09 / AND-I07); proprietário exclusivo de AND-SR-I01..I10, AND-SR-NT-001..012 (NOT_RUN) e AND-SR-B01..B06."
+      "role": "Contrato SSOT único pré-implementação de políticas SELinux system_ext (AND-B07, nomenclatura canônica arkhe_*) e proteção da recuperação nativa Android (AND-B09 / AND-I07); proprietário exclusivo de AND-SR-I01..I10, AND-SR-NT-001..012 (NOT_RUN) e AND-SR-B01..B06."
     },
     "verification_privacy_attestation_quotas": {
       "doc_id": "ARKHE-ANDROID17-VERIFICATION-PRIVACY-ATTESTATION-QUOTAS-CONTRACT-v0.1",
       "path": "docs/contracts/ARKHE-ANDROID17-VERIFICATION-PRIVACY-ATTESTATION-QUOTAS-CONTRACT-v0.1.md",
-      "role": "Contrato consolidado pré-implementação cobrindo AND-B10 (Verificador Independente P1), AND-B11 (Exclusão LGPD P7/P1), AND-B12 (Atestação e limites de ro.boot.*) e AND-B13 (Quotas P3); proprietário exclusivo de AND-VQ-I01..I12, AND-VQ-NT-001..012 e AND-VQ-B01..B06."
+      "role": "Contrato SSOT único consolidado pré-implementação cobrindo AND-B10 (Verificador Independente P1), AND-B11 (Exclusão LGPD P7/P1), AND-B12 (Atestação e limites de ro.boot.*) e AND-B13 (Quotas P3); proprietário exclusivo de AND-VQ-I01..I12, AND-VQ-NT-001..012 e AND-VQ-B01..B06."
     },
     "authority_capability_issuance": {
       "doc_id": "ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1",
@@ -564,6 +564,7 @@
         "id": "AND-B07",
         "architecture_title": "Especificação Completa de Políticas system/sepolicy/",
         "architecture_status": "OPEN_BLOCKER",
+        "ssot_owner_doc": "selinux_native_recovery",
         "scoped_reuses": [
           {
             "doc": "identity_binder_trust",
@@ -586,6 +587,7 @@
         "id": "AND-B09",
         "architecture_title": "Contrato de Proteção da Recuperação Nativa Android",
         "architecture_status": "OPEN_BLOCKER",
+        "ssot_owner_doc": "selinux_native_recovery",
         "scoped_reuses": [],
         "related_blockers": ["AND-TR-B07", "AND-SR-B04", "AND-SR-B05", "AND-SR-B06"]
       },
@@ -593,6 +595,7 @@
         "id": "AND-B10",
         "architecture_title": "Especificação do Verificador Independente (P1)",
         "architecture_status": "OPEN_BLOCKER",
+        "ssot_owner_doc": "verification_privacy_attestation_quotas",
         "scoped_reuses": [],
         "related_blockers": ["AND-TR-B09", "AND-VQ-B01", "AND-VQ-B05", "AND-VQ-B06"]
       },
@@ -600,6 +603,7 @@
         "id": "AND-B11",
         "architecture_title": "Arquitetura de Exclusão de Dados Pessoais em P7/P1",
         "architecture_status": "OPEN_BLOCKER",
+        "ssot_owner_doc": "verification_privacy_attestation_quotas",
         "scoped_reuses": [],
         "related_blockers": ["AND-TR-B11", "AND-VQ-B02", "AND-VQ-B05", "AND-VQ-B06"]
       },
@@ -607,6 +611,7 @@
         "id": "AND-B12",
         "architecture_title": "Protocolo de Atestação e Limites de ro.boot.*",
         "architecture_status": "OPEN_BLOCKER",
+        "ssot_owner_doc": "verification_privacy_attestation_quotas",
         "scoped_reuses": [],
         "related_blockers": ["AND-TR-B10", "A17-B08", "AND-VQ-B03", "AND-VQ-B05", "AND-VQ-B06"]
       },
@@ -614,6 +619,7 @@
         "id": "AND-B13",
         "architecture_title": "Matriz de Orçamentos e Quotas (P3)",
         "architecture_status": "OPEN_BLOCKER",
+        "ssot_owner_doc": "verification_privacy_attestation_quotas",
         "scoped_reuses": [],
         "related_blockers": ["AND-TR-B12", "AND-VQ-B04", "AND-VQ-B05", "AND-VQ-B06"]
       },

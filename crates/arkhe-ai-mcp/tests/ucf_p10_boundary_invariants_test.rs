@@ -2244,3 +2244,594 @@ async fn cross_repo_work_contract_rejects_unknown_manifest_and_persists_tau_in_e
 
     rt_server.abort();
 }
+
+/// Teste de consumidor obrigatório (Guardrail Mecânico):
+/// valida ponta a ponta via HTTP `POST /mcp` (`tools/call` -> `arkhe_submit_work`) que
+/// `arkhe-ai-mcp` despacha efeitos externos protegidos obrigatoriamente através de
+/// `GuardedExternalEffectAdapter` -> `ExecutionBroker::dispatch_external_effect_guarded`,
+/// falhando fechado antes de emitir `POST /v1/work` ao `arkhe-runtime` sempre que o
+/// envelope USF (`P9 -> P8 -> P7-HLC -> P6` / `FREEZE = NOT_AUTHORIZED`) estiver ausente
+/// ou inválido.
+///
+/// Limitação explícita preservada: mantém `FREEZE = NOT_AUTHORIZED` nos Elos 3–5 até que
+/// `arkhe-broker-daemon` também verifique o envelope no lado servidor contra chamadas fora do MCP.
+#[tokio::test]
+async fn mcp_tool_call_fails_closed_when_usf_p8_p7_p6_envelope_is_invalid() {
+    use arkhe_ai_mcp::{GuardedExternalEffectBundle, ERROR_CODE_USF_GUARDED_DISPATCH_DENIED};
+    use arkhe_usf::canonical::sha256_digest;
+    use arkhe_usf::contracts::{
+        compute_aos_intent_k_idem, AgiProtocolDispatchEnvelope, AosCausalityRecord,
+        AosIdentityBindingRecord, AosIntentRecord, AosRiskTier, AuthTokenReference,
+        CausalFrontierRef, CausalOrderBasis, EffectLedgerRef, GenerationFencingGuard,
+        HybridLogicalClock, IdempotencyKeyDerivation, IdentityBindingScope,
+        IdentityBindingScopeKind, IdentityLifecycleState, ImmutableCoreContractRefs, OutboxStatus,
+        ProtocolIdentityClaim, ProtocolIdentityType, TraceCorrelation, TransactionalOutboxRecord,
+        AOS_CAUSALITY_CONTRACT_ID, AOS_CAUSALITY_SCHEMA_VERSION, AOS_CORE_AUTH_CONTRACT_ID,
+        AOS_CORE_EFFECT_CONTRACT_ID, AOS_IDENTITY_BINDING_CONTRACT_ID,
+        AOS_IDENTITY_BINDING_SCHEMA_VERSION, AOS_INTENT_CONTRACT_ID,
+        AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR, AOS_INTENT_SCHEMA_VERSION,
+    };
+    use arkhe_usf::execution_broker::{
+        compute_arguments_digest, compute_capability_digest, compute_delegation_chain_digest,
+        sign_approval_reference, AosDispatchRequest, ArkheCapability, DeterministicClock,
+        ExecutionBroker, ProcessStartIdentity,
+    };
+    use ed25519_dalek::SigningKey;
+
+    const TARGET_RESOURCE: &str = "ext:arkhe-runtime:work-submit";
+    const ACTION_NAME: &str = "submit_work";
+    const CONSISTENCY_DOMAIN: &str = "domain.arkhe.mcp.p7";
+    const BASE_PHYSICAL_MS: u64 = 1_798_500_000_000;
+
+    let observed_runtime_calls: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+    let calls_for_rt = Arc::clone(&observed_runtime_calls);
+
+    let mock_rt_app = Router::new().route(
+        "/v1/work",
+        post(move |Json(body): Json<Value>| {
+            let calls = Arc::clone(&calls_for_rt);
+            async move {
+                calls.lock().unwrap().push(body);
+                (
+                    StatusCode::ACCEPTED,
+                    Json(json!({
+                        "effect_state": "ACKNOWLEDGED",
+                        "formal_verdict": "HOLD",
+                        "freeze_gate": USF_FREEZE_GATE_CODE
+                    })),
+                )
+            }
+        }),
+    );
+    let rt_listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind mock arkhe-runtime para despacho guardado");
+    let rt_addr = rt_listener.local_addr().expect("endereço mock runtime");
+    let rt_server = tokio::spawn(async move {
+        let _ = axum::serve(rt_listener, mock_rt_app).await;
+    });
+
+    // Constrói ExecutionBroker real da arkhe-usf com capacidade e aprovador humano P9.
+    let clock = Arc::new(DeterministicClock::with_physical_ms(
+        1_000,
+        BASE_PHYSICAL_MS,
+    ));
+    let broker_key = SigningKey::from_bytes(&[0x51; 32]);
+    let approver_key = SigningKey::from_bytes(&[0x62; 32]);
+    let mut broker = ExecutionBroker::with_signing_key(
+        "broker.arkhe-ai-mcp.guarded.test",
+        "broker-ed25519-mcp-k01",
+        broker_key,
+        1,
+        clock,
+    );
+    broker.register_approver_key("human-approver-mcp-k01", approver_key.verifying_key());
+
+    let mut cap = ArkheCapability {
+        capability_id: "cap-mcp-guarded-work".to_string(),
+        capability_digest: String::new(),
+        issuer_id: "issuer.arkhe-os.p9".to_string(),
+        subject_id: "agent.mcp.executor".to_string(),
+        target_resource: TARGET_RESOURCE.to_string(),
+        allowed_actions: vec![ACTION_NAME.to_string()],
+        max_uses: 16,
+        revocation_epoch: 1,
+        monotonic_deadline_ns: 10_000_000_000,
+        wall_clock_expires_at: "2099-01-01T00:00:00Z".to_string(),
+        max_wall_clock_skew_ns: 5_000_000_000,
+        parent_capability_id: None,
+        delegation_depth: 0,
+        max_delegation_depth: 2,
+        delegation_chain_digest: String::new(),
+    };
+    let cap_digest = compute_capability_digest(&cap).expect("digest da capacidade");
+    cap.capability_digest = cap_digest.clone();
+    cap.delegation_chain_digest = compute_delegation_chain_digest(None, &cap_digest);
+    broker
+        .register_capability(cap)
+        .expect("registrar capacidade no ExecutionBroker");
+    let broker = Arc::new(broker);
+
+    let boot_manifest =
+        McpServer::validate_embedded_manifest().expect("manifesto embarcado válido");
+    let boot_manifest_id = boot_manifest.manifest_id().to_string();
+    let runtime_client = RuntimeHttpClient::try_new(format!("http://{rt_addr}"), None)
+        .expect("cliente runtime loopback válido")
+        .with_adapter_manifest(boot_manifest)
+        .with_execution_broker(Arc::clone(&broker));
+
+    let mcp_state = McpProbeState::new(true)
+        .with_mcp_token(TEST_MCP_TOKEN)
+        .expect("token MCP válido")
+        .with_runtime_client(Some(runtime_client));
+    let (mcp_url, mcp_server) = spawn_mcp_server(mcp_state).await;
+    let http = reqwest::Client::new();
+
+    let init_resp = http
+        .post(&mcp_url)
+        .bearer_auth(TEST_MCP_TOKEN)
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 9000,
+            "method": "initialize",
+            "params": { "protocolVersion": "2025-03-26" }
+        }))
+        .send()
+        .await
+        .expect("initialize MCP");
+    assert_eq!(init_resp.status(), reqwest::StatusCode::OK);
+    let session_id = init_resp
+        .headers()
+        .get("mcp-session-id")
+        .and_then(|v| v.to_str().ok())
+        .expect("Mcp-Session-Id esperado")
+        .to_string();
+
+    let make_bundle = |tag: &str,
+                       hlc_ms: u64,
+                       hlc_counter: u64,
+                       include_approval: bool,
+                       include_envelope: bool|
+     -> GuardedExternalEffectBundle {
+        let proc_id = ProcessStartIdentity {
+            pid: 9042,
+            start_time_ns: 1_200_000_000,
+            boot_id: "boot-arkhe-mcp-guarded-01".to_string(),
+            uid: 1000,
+            gid: 1000,
+            binary_hash: sha256_digest(b"/opt/arkhe/bin/arkhe-mcp"),
+        };
+        let request_id = format!("req-mcp-{tag}");
+        let decision_id = format!("dec-mcp-{tag}");
+        let nonce = format!("nonce-mcp-{tag}-0001");
+        let dispatch_args = json!({
+            "action": ACTION_NAME,
+            "target": TARGET_RESOURCE,
+            "tag": tag
+        });
+        let args_digest =
+            compute_arguments_digest(&dispatch_args).expect("digest dos argumentos de despacho");
+        let approval = if include_approval {
+            Some(
+                sign_approval_reference(
+                    &request_id,
+                    args_digest,
+                    TARGET_RESOURCE,
+                    ACTION_NAME,
+                    10_000_000_000,
+                    "human.operator.p9.mcp",
+                    "human-approver-mcp-k01",
+                    &approver_key,
+                )
+                .expect("assinar aprovação humana P9"),
+            )
+        } else {
+            None
+        };
+        let decision = broker
+            .issue_auth_decision(
+                "cap-mcp-guarded-work",
+                &decision_id,
+                &request_id,
+                ACTION_NAME,
+                &dispatch_args,
+                &nonce,
+                proc_id.clone(),
+                true,
+                approval.clone(),
+            )
+            .expect("emitir AosAuthDecision");
+        let dispatch = AosDispatchRequest {
+            contract_version: decision.contract_version.clone(),
+            request_id: decision.request_id.clone(),
+            decision_id: decision.decision_id.clone(),
+            capability_id: decision.capability_id.clone(),
+            capability_digest: decision.capability_digest.clone(),
+            revocation_epoch: decision.revocation_epoch,
+            nonce: decision.nonce.clone(),
+            target_resource: decision.target_resource.clone(),
+            action: decision.action.clone(),
+            arguments: dispatch_args,
+            process_start_identity: proc_id.clone(),
+            approval_reference: approval,
+        };
+        let envelope = if include_envelope {
+            let binding_id = "bind-p8-mcp-0001".to_string();
+            let causality_record_id = format!("caus-p7-mcp-{hlc_ms}-{hlc_counter}");
+            let intent_id = format!("intent-p6-mcp-{tag}");
+            let lineage_id = "lineage:arkhe:mcp:guarded:001".to_string();
+            let destination_id = "dest:arkhe-runtime:v1-work".to_string();
+            let k_idem_digest = compute_aos_intent_k_idem(
+                &intent_id,
+                &lineage_id,
+                TARGET_RESOURCE,
+                ACTION_NAME,
+                &destination_id,
+            )
+            .expect("calcular K_idem determinístico");
+            Some(AgiProtocolDispatchEnvelope {
+                freeze_gate: USF_FREEZE_GATE_CODE.to_string(),
+                require_human_boundary: true,
+                observed_physical_ms: hlc_ms,
+                identity_binding: AosIdentityBindingRecord {
+                    schema_version: AOS_IDENTITY_BINDING_SCHEMA_VERSION.to_string(),
+                    contract_id: AOS_IDENTITY_BINDING_CONTRACT_ID.to_string(),
+                    binding_id: binding_id.clone(),
+                    canonical_agent_id: "agent.mcp.executor".to_string(),
+                    protocol_identities: vec![ProtocolIdentityClaim {
+                        identity_type: ProtocolIdentityType::SpiffeX509Svid,
+                        identity_value: "spiffe://arkhe.prod/ns/mcp/sa/executor".to_string(),
+                        verification_method: "SPIRE_X509_BUNDLE_VERIFY".to_string(),
+                        claim_issuer: "spiffe://arkhe.prod/spire-server".to_string(),
+                        trust_domain: "arkhe.prod".to_string(),
+                        validity_not_before_utc: "2026-12-29T00:00:00Z".to_string(),
+                        validity_not_after_utc: "2027-01-01T00:00:00Z".to_string(),
+                        artifact_digest: Some(sha256_digest(b"spiffe-svid-mcp-executor")),
+                    }],
+                    binding_lifecycle_state: IdentityLifecycleState::VerifiedInScope,
+                    grants_arkhe_authority: false,
+                    authority_token_ref: Some(AuthTokenReference {
+                        auth_contract_id: AOS_CORE_AUTH_CONTRACT_ID.to_string(),
+                        auth_decision_id: decision_id.clone(),
+                        auth_capability_id: "cap-mcp-guarded-work".to_string(),
+                        auth_decision_digest: sha256_digest(decision_id.as_bytes()),
+                    }),
+                    workload_attestation_ref: Some("rats://verifier/mcp-01".to_string()),
+                    device_attestation_ref: None,
+                    key_possession_proof_ref: "proof:ed25519:mcp-pop-0001".to_string(),
+                    binding_policy_id: "ucf-binding-policy-mcp-v1".to_string(),
+                    binding_policy_version: "1.0.0".to_string(),
+                    binding_revocation_epoch: 1,
+                    issued_at_utc: "2026-12-29T00:00:00Z".to_string(),
+                    expires_at_utc: "2027-01-01T00:00:00Z".to_string(),
+                    binding_scope: Some(IdentityBindingScope {
+                        scope_kind: IdentityBindingScopeKind::Scoped,
+                        scope_id: "scope:mcp:br-east-1".to_string(),
+                        allowed_target_resources: vec![TARGET_RESOURCE.to_string()],
+                    }),
+                    immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
+                },
+                causality: AosCausalityRecord {
+                    schema_version: AOS_CAUSALITY_SCHEMA_VERSION.to_string(),
+                    contract_id: AOS_CAUSALITY_CONTRACT_ID.to_string(),
+                    causality_record_id: causality_record_id.clone(),
+                    event_ref: format!("evt-p7-mcp-{hlc_ms}-{hlc_counter}"),
+                    consistency_domain: CONSISTENCY_DOMAIN.to_string(),
+                    hlc: HybridLogicalClock {
+                        hlc_physical_ms: hlc_ms,
+                        hlc_logical_counter: hlc_counter,
+                        hlc_node_id: "node-p7-mcp-01".to_string(),
+                        max_physical_drift_ms: 500,
+                    },
+                    causal_frontier_ref: CausalFrontierRef {
+                        frontier_id: "frontier-mcp-001".to_string(),
+                        frontier_digest: sha256_digest(b"frontier-mcp-state-v1"),
+                        replica_count: 3,
+                    },
+                    causal_parent_event_ids: vec!["evt-p7-mcp-parent-root".to_string()],
+                    causal_order_basis: CausalOrderBasis::HlcAndParents,
+                    trace_correlation: TraceCorrelation {
+                        correlation_id: format!("corr-p7-mcp-{hlc_ms}-{hlc_counter}"),
+                        trace_id: "0123456789abcdef0123456789abcdef".to_string(),
+                        span_id: "0123456789abcdef".to_string(),
+                    },
+                    trace_correlation_implies_causal_order: false,
+                    observed_wall_time_utc: Some("2026-12-29T12:00:01Z".to_string()),
+                    immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
+                },
+                intent: AosIntentRecord {
+                    schema_version: AOS_INTENT_SCHEMA_VERSION.to_string(),
+                    contract_id: AOS_INTENT_CONTRACT_ID.to_string(),
+                    intent_id: intent_id.clone(),
+                    lineage_id: lineage_id.clone(),
+                    destination_id: destination_id.clone(),
+                    risk_tier: AosRiskTier::R3,
+                    k_idem: IdempotencyKeyDerivation {
+                        domain_separator: AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR.to_string(),
+                        intent_id,
+                        lineage_id,
+                        target_resource_id: TARGET_RESOURCE.to_string(),
+                        target_action_id: ACTION_NAME.to_string(),
+                        destination_id,
+                        k_idem_digest,
+                    },
+                    outbox_record: TransactionalOutboxRecord {
+                        outbox_id: format!("outbox-p6-mcp-{tag}"),
+                        local_tx_id: format!("tx-local-p6-mcp-{tag}"),
+                        outbox_status: OutboxStatus::HandoffReady,
+                        atomic_with_local_state: true,
+                        durable_fsync_confirmed: true,
+                        committed_at_utc: "2026-12-29T12:00:02Z".to_string(),
+                    },
+                    identity_binding_ref: binding_id,
+                    causality_record_ref: causality_record_id,
+                    auth_decision_ref: decision_id,
+                    effect_ledger_ref: EffectLedgerRef {
+                        effect_contract_id: AOS_CORE_EFFECT_CONTRACT_ID.to_string(),
+                        effect_intent_ref: format!("eff-intent-p6-mcp-{tag}"),
+                    },
+                    redefines_effect_states: false,
+                    fencing_guard: GenerationFencingGuard {
+                        generation_epoch: 1,
+                        fencing_token_id: "fence-token-mcp-gen-1".to_string(),
+                        fencing_scope_resource_id: TARGET_RESOURCE.to_string(),
+                        allow_stale_generation: false,
+                    },
+                    immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
+                },
+            })
+        } else {
+            None
+        };
+        GuardedExternalEffectBundle {
+            decision,
+            dispatch,
+            observed_process: proc_id,
+            envelope,
+        }
+    };
+
+    // 1. Sem `guarded_effect` com broker guardado ativo -> falha fechado sem atingir /v1/work.
+    let missing_bundle_resp: Value = http
+        .post(&mcp_url)
+        .bearer_auth(TEST_MCP_TOKEN)
+        .header(MCP_SESSION_ID_HEADER, &session_id)
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 9001,
+            "method": "tools/call",
+            "params": {
+                "name": "arkhe_submit_work",
+                "arguments": {
+                    "prompt": "efeito externo sem guarded_effect",
+                    "tau_epistemic_label": "HIPÓTESE",
+                    "adapter_manifest_id": boot_manifest_id
+                }
+            }
+        }))
+        .send()
+        .await
+        .expect("tools/call sem guarded_effect")
+        .json()
+        .await
+        .expect("JSON-RPC sem guarded_effect");
+    assert_eq!(missing_bundle_resp["result"]["isError"], true);
+    let missing_bundle_payload = parse_tool_text_payload(&missing_bundle_resp);
+    assert_eq!(
+        missing_bundle_payload["error_code"],
+        ERROR_CODE_USF_GUARDED_DISPATCH_DENIED
+    );
+    assert_eq!(
+        missing_bundle_payload["policy_code"],
+        "USF_GUARDED_ENVELOPE_MISSING"
+    );
+    assert_eq!(missing_bundle_payload["freeze_gate"], USF_FREEZE_GATE_CODE);
+
+    // Monta matriz exaustiva de envelopes inválidos (None, P9, P8, P7-HLC, P6, FREEZE).
+    let mut invalid_cases: Vec<(&str, GuardedExternalEffectBundle)> = Vec::new();
+    invalid_cases.push((
+        "envelope_ausente",
+        make_bundle("no-env", BASE_PHYSICAL_MS + 1, 1, true, false),
+    ));
+    invalid_cases.push((
+        "p9_sem_approval_reference",
+        make_bundle("no-p9", BASE_PHYSICAL_MS + 2, 1, false, true),
+    ));
+    {
+        let mut b = make_bundle("p8-unverified", BASE_PHYSICAL_MS + 3, 1, true, true);
+        b.envelope
+            .as_mut()
+            .unwrap()
+            .identity_binding
+            .binding_lifecycle_state = IdentityLifecycleState::Authenticated;
+        invalid_cases.push(("p8_fora_de_verified_in_scope", b));
+    }
+    {
+        let mut b = make_bundle("p8-grants-auth", BASE_PHYSICAL_MS + 4, 1, true, true);
+        b.envelope
+            .as_mut()
+            .unwrap()
+            .identity_binding
+            .grants_arkhe_authority = true;
+        invalid_cases.push(("p8_grants_arkhe_authority_true", b));
+    }
+    {
+        let mut b = make_bundle("p7-empty-parents", BASE_PHYSICAL_MS + 5, 1, true, true);
+        b.envelope
+            .as_mut()
+            .unwrap()
+            .causality
+            .causal_parent_event_ids
+            .clear();
+        invalid_cases.push(("p7_hlc_pais_causais_vazios", b));
+    }
+    {
+        let mut b = make_bundle("p7-trace-order", BASE_PHYSICAL_MS + 6, 1, true, true);
+        b.envelope
+            .as_mut()
+            .unwrap()
+            .causality
+            .trace_correlation_implies_causal_order = true;
+        invalid_cases.push(("p7_hlc_trace_implies_causal_order", b));
+    }
+    {
+        let mut b = make_bundle("p6-bad-kidem", BASE_PHYSICAL_MS + 7, 1, true, true);
+        b.envelope.as_mut().unwrap().intent.k_idem.k_idem_digest =
+            sha256_digest(b"forged-k-idem-digest");
+        invalid_cases.push(("p6_k_idem_adulterado", b));
+    }
+    {
+        let mut b = make_bundle("p6-no-fsync", BASE_PHYSICAL_MS + 8, 1, true, true);
+        b.envelope
+            .as_mut()
+            .unwrap()
+            .intent
+            .outbox_record
+            .durable_fsync_confirmed = false;
+        invalid_cases.push(("p6_outbox_sem_fsync", b));
+    }
+    {
+        let mut b = make_bundle("freeze-authorized", BASE_PHYSICAL_MS + 9, 1, true, true);
+        b.envelope.as_mut().unwrap().freeze_gate = "AUTHORIZED".to_string();
+        invalid_cases.push(("freeze_gate_violado", b));
+    }
+
+    for (idx, (case_name, bundle)) in invalid_cases.into_iter().enumerate() {
+        let resp: Value = http
+            .post(&mcp_url)
+            .bearer_auth(TEST_MCP_TOKEN)
+            .header(MCP_SESSION_ID_HEADER, &session_id)
+            .json(&json!({
+                "jsonrpc": "2.0",
+                "id": 9010 + idx,
+                "method": "tools/call",
+                "params": {
+                    "name": "arkhe_submit_work",
+                    "arguments": {
+                        "prompt": format!("submeter efeito protegido inválido: {case_name}"),
+                        "tau_epistemic_label": "HIPÓTESE",
+                        "adapter_manifest_id": boot_manifest_id,
+                        "guarded_effect": bundle
+                    }
+                }
+            }))
+            .send()
+            .await
+            .unwrap_or_else(|e| panic!("falha HTTP no caso {case_name}: {e}"))
+            .json()
+            .await
+            .unwrap_or_else(|e| panic!("JSON inválido no caso {case_name}: {e}"));
+        assert_eq!(
+            resp["result"]["isError"], true,
+            "caso inválido `{case_name}` deve falhar fechado: {resp}"
+        );
+        let payload = parse_tool_text_payload(&resp);
+        assert_eq!(
+            payload["error_code"], ERROR_CODE_USF_GUARDED_DISPATCH_DENIED,
+            "caso inválido `{case_name}` deve retornar {ERROR_CODE_USF_GUARDED_DISPATCH_DENIED}: {payload}"
+        );
+        assert_eq!(
+            payload["freeze_gate"], USF_FREEZE_GATE_CODE,
+            "caso inválido `{case_name}` deve preservar FREEZE = NOT_AUTHORIZED: {payload}"
+        );
+    }
+
+    assert!(
+        observed_runtime_calls.lock().unwrap().is_empty(),
+        "NENHUM envelope USF inválido pode alcançar POST /v1/work no arkhe-runtime"
+    );
+
+    // 2. Envelope válido P9 -> P8 -> P7-HLC -> P6 com FREEZE = NOT_AUTHORIZED deve passar
+    //    pelo ExecutionBroker::dispatch_external_effect_guarded e atingir POST /v1/work exatamente 1 vez.
+    let valid_bundle = make_bundle("valid-ok", BASE_PHYSICAL_MS + 10, 1, true, true);
+    let valid_decision_id = valid_bundle.decision.decision_id.clone();
+    let valid_resp: Value = http
+        .post(&mcp_url)
+        .bearer_auth(TEST_MCP_TOKEN)
+        .header(MCP_SESSION_ID_HEADER, &session_id)
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 9100,
+            "method": "tools/call",
+            "params": {
+                "name": "arkhe_submit_work",
+                "arguments": {
+                    "prompt": "efeito externo protegido com envelope USF P9->P8->P7-HLC->P6 válido",
+                    "tau_epistemic_label": "HIPÓTESE",
+                    "adapter_manifest_id": boot_manifest_id,
+                    "guarded_effect": valid_bundle
+                }
+            }
+        }))
+        .send()
+        .await
+        .expect("tools/call com envelope USF válido")
+        .json()
+        .await
+        .expect("JSON-RPC com envelope USF válido");
+    assert_eq!(
+        valid_resp["result"]["isError"], false,
+        "envelope USF válido deve ser aceito pelo ExecutionBroker: {valid_resp}"
+    );
+    {
+        let calls = observed_runtime_calls.lock().unwrap();
+        assert_eq!(
+            calls.len(),
+            1,
+            "POST /v1/work deve ter sido invocado exatamente 1 vez após validação USF"
+        );
+        let sent = &calls[0];
+        assert!(
+            sent.get("guarded_effect").is_none(),
+            "pacote bruto guarded_effect não deve vazar sem sanitização ao corpo RPC"
+        );
+        assert_eq!(
+            sent["usf_guarded_dispatch"]["decision_id"], valid_decision_id,
+            "comprovante de despacho guardado deve referenciar a AosAuthDecision validada: {sent}"
+        );
+        assert_eq!(
+            sent["usf_guarded_dispatch"]["freeze_gate"], USF_FREEZE_GATE_CODE,
+            "comprovante de despacho guardado deve manter FREEZE = NOT_AUTHORIZED: {sent}"
+        );
+    }
+
+    // 3. Replay do mesmo pacote/nonce deve falhar fechado no ExecutionBroker sem atingir POST /v1/work.
+    let replay_resp: Value = http
+        .post(&mcp_url)
+        .bearer_auth(TEST_MCP_TOKEN)
+        .header(MCP_SESSION_ID_HEADER, &session_id)
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 9101,
+            "method": "tools/call",
+            "params": {
+                "name": "arkhe_submit_work",
+                "arguments": {
+                    "prompt": "tentativa de replay do mesmo nonce",
+                    "tau_epistemic_label": "HIPÓTESE",
+                    "adapter_manifest_id": boot_manifest_id,
+                    "guarded_effect": valid_bundle
+                }
+            }
+        }))
+        .send()
+        .await
+        .expect("tools/call replay")
+        .json()
+        .await
+        .expect("JSON-RPC replay");
+    assert_eq!(replay_resp["result"]["isError"], true);
+    let replay_payload = parse_tool_text_payload(&replay_resp);
+    assert_eq!(
+        replay_payload["error_code"],
+        ERROR_CODE_USF_GUARDED_DISPATCH_DENIED
+    );
+    assert_eq!(
+        observed_runtime_calls.lock().unwrap().len(),
+        1,
+        "replay rejeitado pelo ExecutionBroker não pode reemitir POST /v1/work"
+    );
+
+    mcp_server.abort();
+    rt_server.abort();
+}

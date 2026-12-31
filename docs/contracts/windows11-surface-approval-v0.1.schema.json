@@ -1,0 +1,801 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:arkhe:os:windows11:surface-approval:json-schema:0.1.0",
+  "title": "ARKHE-WINDOWS11-SURFACE-APPROVAL-v0.1",
+  "description": "JSON Schema Draft 2020-12 fechado (additionalProperties: false) para os atos de aprovação estritamente segregados das superfícies E1-G, E1-H e E1-X (W11-BR-09 / CAT-B07, CAT-B08, CAT-B09) no ambiente ARKHE-WIN11-WSL2-E1-001. Proíbe estruturalmente aprovação combinada ou implícita, impõe o conjunto exato de pré-requisitos W11-BR-01..W11-BR-08 por superfície, preserva E2_PRIVILEGED_EFFECTS=BLOCKED e mantém todas as 9 travas epistêmicas até homologação independente real em VM descartável (JSON_SCHEMA_ACCEPTED != VM_EVIDENCE_VERIFIED).",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1",
+    "catalog_reference": "docs/contracts/ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1.md",
+    "blocker_resolution_ref": "docs/contracts/ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md",
+    "blockers_status_ref": "docs/contracts/windows11-blockers-status-v0.1.json",
+    "schema_id": "ARKHE-WINDOWS11-SURFACE-APPROVAL-v0.1",
+    "version": "0.1.0",
+    "json_schema_draft": "https://json-schema.org/draft/2020-12/schema",
+    "covered_blockers": [
+      "W11-BR-09"
+    ],
+    "prerequisite_blockers": [
+      "W11-BR-01",
+      "W11-BR-02",
+      "W11-BR-03",
+      "W11-BR-04",
+      "W11-BR-05",
+      "W11-BR-06",
+      "W11-BR-07",
+      "W11-BR-08"
+    ],
+    "catalog_blockers": [
+      "CAT-B07",
+      "CAT-B08",
+      "CAT-B09"
+    ],
+    "segregated_surfaces": [
+      "E1-G",
+      "E1-H",
+      "E1-X"
+    ],
+    "surface_prerequisites": {
+      "E1-G": [
+        "W11-BR-01",
+        "W11-BR-02",
+        "W11-BR-03",
+        "W11-BR-04",
+        "W11-BR-05",
+        "W11-BR-08"
+      ],
+      "E1-H": [
+        "W11-BR-02",
+        "W11-BR-05",
+        "W11-BR-06",
+        "W11-BR-08"
+      ],
+      "E1-X": [
+        "W11-BR-02",
+        "W11-BR-07",
+        "W11-BR-08"
+      ]
+    },
+    "target_environment_id": "ARKHE-WIN11-WSL2-E1-001",
+    "status_locks": {
+      "E1_G_BINARY_HASHES": "HASH_PENDING",
+      "ENVIRONMENT_INSTALLED": "NOT_VERIFIED",
+      "BINARY_MANIFEST": "NOT_GENERATED",
+      "IMPLEMENTATION": "NOT_AUTHORIZED",
+      "TESTS": "NOT_RUN",
+      "HOMOLOGATION": "NOT_ESTABLISHED",
+      "E1_PRODUCTION": "NOT_AUTHORIZED",
+      "E2_PRIVILEGED_EFFECTS": "BLOCKED",
+      "FREEZE": "NOT_AUTHORIZED"
+    },
+    "epistemic_boundary": {
+      "wsl2_not_adversarial_sandbox": true,
+      "fabricated_sha256_prohibited": true,
+      "disposable_vm_required": true,
+      "combined_surface_approval_prohibited": true,
+      "e2_privileged_effects_permanently_blocked": true,
+      "json_schema_accepted_ne_vm_evidence_verified": "JSON_SCHEMA_ACCEPTED != VM_EVIDENCE_VERIFIED"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "minProperties": 12,
+  "maxProperties": 12,
+  "required": [
+    "schema_id",
+    "schema_version",
+    "approval_id",
+    "environment_id",
+    "blocker_ref",
+    "surface",
+    "excluded_surfaces",
+    "approval_status",
+    "combined_approval_prohibited",
+    "e2_privileged_effects",
+    "prerequisite_blockers",
+    "reviewer_attestation"
+  ],
+  "properties": {
+    "schema_id": {
+      "type": "string",
+      "const": "ARKHE-WINDOWS11-SURFACE-APPROVAL-v0.1",
+      "description": "Identificador imutável deste schema de aprovação segregada por superfície."
+    },
+    "schema_version": {
+      "type": "string",
+      "const": "0.1.0",
+      "description": "Versão semântica imutável do schema."
+    },
+    "approval_id": {
+      "type": "string",
+      "pattern": "^W11-APP-(E1-G|E1-H|E1-X)-[0-9]{4}$",
+      "description": "Identificador único e nominal do ato de aprovação, acoplado à superfície única autorizada."
+    },
+    "environment_id": {
+      "type": "string",
+      "const": "ARKHE-WIN11-WSL2-E1-001",
+      "description": "Identificador fechado do ambiente descartável alvo."
+    },
+    "blocker_ref": {
+      "type": "string",
+      "const": "W11-BR-09",
+      "description": "Referência normativa ao bloqueio de revisão e aprovação segregada."
+    },
+    "surface": {
+      "type": "string",
+      "enum": [
+        "E1-G",
+        "E1-H",
+        "E1-X"
+      ],
+      "description": "Superfície operacional única coberta por este ato de aprovação (vedada aprovação combinada)."
+    },
+    "excluded_surfaces": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "E1-G",
+          "E1-H",
+          "E1-X"
+        ]
+      },
+      "description": "Lista explícita das duas demais superfícies expressamente excluídas deste ato de aprovação."
+    },
+    "approval_status": {
+      "type": "string",
+      "enum": [
+        "NOT_APPROVED",
+        "APPROVED"
+      ],
+      "description": "Estado da aprovação independente da superfície (NOT_APPROVED antes da revisão auditada de W11-BR-01..08)."
+    },
+    "combined_approval_prohibited": {
+      "type": "boolean",
+      "const": true,
+      "description": "Declaração estrutural obrigatória de proibição de aprovação combinada entre E1-G, E1-H e E1-X."
+    },
+    "e2_privileged_effects": {
+      "type": "string",
+      "const": "BLOCKED",
+      "description": "Trava permanente: efeitos privilegiados E2 permanecem bloqueados por design."
+    },
+    "prerequisite_blockers": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 6,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/prerequisite_blocker_record"
+      },
+      "description": "Conjunto fechado de bloqueios pré-requisito (W11-BR-01..W11-BR-08) exigidos para a superfície."
+    },
+    "reviewer_attestation": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 6,
+      "maxProperties": 6,
+      "required": [
+        "reviewer_id",
+        "independent_reviewer",
+        "wsl2_not_adversarial_sandbox_acknowledged",
+        "signature_algorithm",
+        "signature_status",
+        "signed_at_utc"
+      ],
+      "properties": {
+        "reviewer_id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^(PENDING_ASSIGNMENT|[a-z0-9][a-z0-9._-]{2,63})$",
+          "description": "Identificador nominal do revisor independente (ou PENDING_ASSIGNMENT sob NOT_APPROVED)."
+        },
+        "independent_reviewer": {
+          "type": "boolean",
+          "const": true,
+          "description": "Confirmação obrigatória de segregação entre executor e revisor independente."
+        },
+        "wsl2_not_adversarial_sandbox_acknowledged": {
+          "type": "boolean",
+          "const": true,
+          "description": "Reconhecimento explícito de que WSL2 não é sandbox contra workloads adversariais."
+        },
+        "signature_algorithm": {
+          "type": "string",
+          "const": "Ed25519",
+          "description": "Algoritmo criptográfico canônico da assinatura do termo de aprovação."
+        },
+        "signature_status": {
+          "type": "string",
+          "enum": [
+            "UNSIGNED_PENDING",
+            "SIGNED_VERIFIED"
+          ],
+          "description": "Estado da assinatura criptográfica do termo de aprovação."
+        },
+        "signed_at_utc": {
+          "type": "string",
+          "pattern": "^(NOT_SIGNED|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)$",
+          "description": "Timestamp UTC RFC 3339 da assinatura (ou NOT_SIGNED sob NOT_APPROVED)."
+        }
+      },
+      "description": "Atestação nominal e criptográfica do revisor independente."
+    }
+  },
+  "allOf": [
+    {
+      "description": "Segregação estrita da superfície E1-G: exclui E1-H e E1-X e exige exatamente os 6 pré-requisitos W11-BR-01, W11-BR-02, W11-BR-03, W11-BR-04, W11-BR-05 e W11-BR-08.",
+      "if": {
+        "properties": {
+          "surface": {
+            "const": "E1-G"
+          }
+        },
+        "required": [
+          "surface"
+        ]
+      },
+      "then": {
+        "properties": {
+          "approval_id": {
+            "pattern": "^W11-APP-E1-G-[0-9]{4}$"
+          },
+          "excluded_surfaces": {
+            "items": {
+              "enum": [
+                "E1-H",
+                "E1-X"
+              ]
+            },
+            "allOf": [
+              {
+                "contains": {
+                  "const": "E1-H"
+                }
+              },
+              {
+                "contains": {
+                  "const": "E1-X"
+                }
+              }
+            ]
+          },
+          "prerequisite_blockers": {
+            "minItems": 6,
+            "maxItems": 6,
+            "items": {
+              "properties": {
+                "blocker_id": {
+                  "enum": [
+                    "W11-BR-01",
+                    "W11-BR-02",
+                    "W11-BR-03",
+                    "W11-BR-04",
+                    "W11-BR-05",
+                    "W11-BR-08"
+                  ]
+                }
+              }
+            },
+            "allOf": [
+              {
+                "contains": {
+                  "properties": {
+                    "blocker_id": {
+                      "const": "W11-BR-01"
+                    }
+                  },
+                  "required": [
+                    "blocker_id"
+                  ]
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "blocker_id": {
+                      "const": "W11-BR-02"
+                    }
+                  },
+                  "required": [
+                    "blocker_id"
+                  ]
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "blocker_id": {
+                      "const": "W11-BR-03"
+                    }
+                  },
+                  "required": [
+                    "blocker_id"
+                  ]
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "blocker_id": {
+                      "const": "W11-BR-04"
+                    }
+                  },
+                  "required": [
+                    "blocker_id"
+                  ]
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "blocker_id": {
+                      "const": "W11-BR-05"
+                    }
+                  },
+                  "required": [
+                    "blocker_id"
+                  ]
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "blocker_id": {
+                      "const": "W11-BR-08"
+                    }
+                  },
+                  "required": [
+                    "blocker_id"
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "description": "Segregação estrita da superfície E1-H: exclui E1-G e E1-X e exige exatamente os 4 pré-requisitos W11-BR-02, W11-BR-05, W11-BR-06 e W11-BR-08.",
+      "if": {
+        "properties": {
+          "surface": {
+            "const": "E1-H"
+          }
+        },
+        "required": [
+          "surface"
+        ]
+      },
+      "then": {
+        "properties": {
+          "approval_id": {
+            "pattern": "^W11-APP-E1-H-[0-9]{4}$"
+          },
+          "excluded_surfaces": {
+            "items": {
+              "enum": [
+                "E1-G",
+                "E1-X"
+              ]
+            },
+            "allOf": [
+              {
+                "contains": {
+                  "const": "E1-G"
+                }
+              },
+              {
+                "contains": {
+                  "const": "E1-X"
+                }
+              }
+            ]
+          },
+          "prerequisite_blockers": {
+            "minItems": 4,
+            "maxItems": 4,
+            "items": {
+              "properties": {
+                "blocker_id": {
+                  "enum": [
+                    "W11-BR-02",
+                    "W11-BR-05",
+                    "W11-BR-06",
+                    "W11-BR-08"
+                  ]
+                }
+              }
+            },
+            "allOf": [
+              {
+                "contains": {
+                  "properties": {
+                    "blocker_id": {
+                      "const": "W11-BR-02"
+                    }
+                  },
+                  "required": [
+                    "blocker_id"
+                  ]
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "blocker_id": {
+                      "const": "W11-BR-05"
+                    }
+                  },
+                  "required": [
+                    "blocker_id"
+                  ]
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "blocker_id": {
+                      "const": "W11-BR-06"
+                    }
+                  },
+                  "required": [
+                    "blocker_id"
+                  ]
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "blocker_id": {
+                      "const": "W11-BR-08"
+                    }
+                  },
+                  "required": [
+                    "blocker_id"
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "description": "Segregação estrita da superfície E1-X: exclui E1-G e E1-H e exige exatamente os 3 pré-requisitos W11-BR-02, W11-BR-07 e W11-BR-08.",
+      "if": {
+        "properties": {
+          "surface": {
+            "const": "E1-X"
+          }
+        },
+        "required": [
+          "surface"
+        ]
+      },
+      "then": {
+        "properties": {
+          "approval_id": {
+            "pattern": "^W11-APP-E1-X-[0-9]{4}$"
+          },
+          "excluded_surfaces": {
+            "items": {
+              "enum": [
+                "E1-G",
+                "E1-H"
+              ]
+            },
+            "allOf": [
+              {
+                "contains": {
+                  "const": "E1-G"
+                }
+              },
+              {
+                "contains": {
+                  "const": "E1-H"
+                }
+              }
+            ]
+          },
+          "prerequisite_blockers": {
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "properties": {
+                "blocker_id": {
+                  "enum": [
+                    "W11-BR-02",
+                    "W11-BR-07",
+                    "W11-BR-08"
+                  ]
+                }
+              }
+            },
+            "allOf": [
+              {
+                "contains": {
+                  "properties": {
+                    "blocker_id": {
+                      "const": "W11-BR-02"
+                    }
+                  },
+                  "required": [
+                    "blocker_id"
+                  ]
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "blocker_id": {
+                      "const": "W11-BR-07"
+                    }
+                  },
+                  "required": [
+                    "blocker_id"
+                  ]
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "blocker_id": {
+                      "const": "W11-BR-08"
+                    }
+                  },
+                  "required": [
+                    "blocker_id"
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "description": "Trava epistêmica pré-aprovação: approval_status=NOT_APPROVED exige assinatura UNSIGNED_PENDING e signed_at_utc=NOT_SIGNED.",
+      "if": {
+        "properties": {
+          "approval_status": {
+            "const": "NOT_APPROVED"
+          }
+        },
+        "required": [
+          "approval_status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "reviewer_attestation": {
+            "properties": {
+              "signature_status": {
+                "const": "UNSIGNED_PENDING"
+              },
+              "signed_at_utc": {
+                "const": "NOT_SIGNED"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "Trava fail-closed de aprovação efetiva: approval_status=APPROVED exige todos os pré-requisitos em CLOSED_VERIFIED com evidência real (SHA-256 64 hex), revisor nominal e assinatura SIGNED_VERIFIED.",
+      "if": {
+        "properties": {
+          "approval_status": {
+            "const": "APPROVED"
+          }
+        },
+        "required": [
+          "approval_status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "prerequisite_blockers": {
+            "items": {
+              "properties": {
+                "status": {
+                  "const": "CLOSED_VERIFIED"
+                },
+                "evidence_bundle_ref": {
+                  "pattern": "^evidence/w11-br-0[1-8]/[A-Za-z0-9._/-]{3,128}$"
+                },
+                "evidence_sha256": {
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              }
+            }
+          },
+          "reviewer_attestation": {
+            "properties": {
+              "reviewer_id": {
+                "pattern": "^[a-z0-9][a-z0-9._-]{2,63}$"
+              },
+              "signature_status": {
+                "const": "SIGNED_VERIFIED"
+              },
+              "signed_at_utc": {
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "prerequisite_blocker_record": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 4,
+      "maxProperties": 4,
+      "required": [
+        "blocker_id",
+        "status",
+        "evidence_bundle_ref",
+        "evidence_sha256"
+      ],
+      "properties": {
+        "blocker_id": {
+          "type": "string",
+          "enum": [
+            "W11-BR-01",
+            "W11-BR-02",
+            "W11-BR-03",
+            "W11-BR-04",
+            "W11-BR-05",
+            "W11-BR-06",
+            "W11-BR-07",
+            "W11-BR-08"
+          ],
+          "description": "Identificador fechado do bloqueio pré-requisito (W11-BR-01..W11-BR-08)."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "BLOCKED",
+            "CLOSED_VERIFIED"
+          ],
+          "description": "Estado auditado do bloqueio pré-requisito."
+        },
+        "evidence_bundle_ref": {
+          "type": "string",
+          "pattern": "^(NOT_COLLECTED|evidence/w11-br-0[1-8]/[A-Za-z0-9._/-]{3,128})$",
+          "description": "Referência canônica do pacote de evidência (ou NOT_COLLECTED enquanto BLOCKED)."
+        },
+        "evidence_sha256": {
+          "type": "string",
+          "pattern": "^(HASH_PENDING|[0-9a-f]{64})$",
+          "description": "Digest SHA-256 do pacote de evidência (ou HASH_PENDING enquanto BLOCKED)."
+        }
+      },
+      "allOf": [
+        {
+          "description": "Bloqueio em BLOCKED exige evidence_bundle_ref=NOT_COLLECTED e evidence_sha256=HASH_PENDING.",
+          "if": {
+            "properties": {
+              "status": {
+                "const": "BLOCKED"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "evidence_bundle_ref": {
+                "const": "NOT_COLLECTED"
+              },
+              "evidence_sha256": {
+                "const": "HASH_PENDING"
+              }
+            }
+          }
+        },
+        {
+          "description": "Bloqueio em CLOSED_VERIFIED exige referência real de evidência e SHA-256 de 64 hex.",
+          "if": {
+            "properties": {
+              "status": {
+                "const": "CLOSED_VERIFIED"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "evidence_bundle_ref": {
+                "pattern": "^evidence/w11-br-0[1-8]/[A-Za-z0-9._/-]{3,128}$"
+              },
+              "evidence_sha256": {
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          }
+        }
+      ],
+      "description": "Registro fechado de status e evidência de um bloqueio pré-requisito W11-BR-01..W11-BR-08."
+    },
+    "segregated_approval_triad": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 6,
+      "maxProperties": 6,
+      "required": [
+        "schema_id",
+        "environment_id",
+        "blocker_ref",
+        "e1_g_approval",
+        "e1_h_approval",
+        "e1_x_approval"
+      ],
+      "properties": {
+        "schema_id": {
+          "type": "string",
+          "const": "ARKHE-WINDOWS11-SURFACE-APPROVAL-v0.1"
+        },
+        "environment_id": {
+          "type": "string",
+          "const": "ARKHE-WIN11-WSL2-E1-001"
+        },
+        "blocker_ref": {
+          "type": "string",
+          "const": "W11-BR-09"
+        },
+        "e1_g_approval": {
+          "allOf": [
+            {
+              "$ref": "#"
+            },
+            {
+              "properties": {
+                "surface": {
+                  "const": "E1-G"
+                }
+              }
+            }
+          ]
+        },
+        "e1_h_approval": {
+          "allOf": [
+            {
+              "$ref": "#"
+            },
+            {
+              "properties": {
+                "surface": {
+                  "const": "E1-H"
+                }
+              }
+            }
+          ]
+        },
+        "e1_x_approval": {
+          "allOf": [
+            {
+              "$ref": "#"
+            },
+            {
+              "properties": {
+                "surface": {
+                  "const": "E1-X"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "description": "Envelope fechado para validação dos três atos independentes de aprovação (E1-G, E1-H e E1-X) exigidos por W11-BR-09."
+    }
+  }
+}

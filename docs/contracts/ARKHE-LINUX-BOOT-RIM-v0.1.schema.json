@@ -1,0 +1,680 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/arkhe-linux/v0.1/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json",
+  "title": "ARKHE-LINUX-BOOT-RIM-v0.1 — JSON Schema Normativo do Boot Reference Integrity Manifest e Evidência",
+  "description": "Especificação normativa fechada (JSON Schema Draft 2020-12, additionalProperties: false) do Manifesto de Integridade de Referência (RIM) de Boot do ARKHE-LINUX e dos 19 campos de evidência de integridade de boot. Consome AOS-HW-001.schema.json, AOS-BOOT-001.schema.json e AOS-RECOVERY-001.schema.json exclusivamente em modo read-only, proíbe SHA-1 (exigindo hash_bank: SHA-256), valida challenge_nonce (>= 64 hex chars / 32 bytes), os 5 papéis de chave e os 9 estados normativos (UNVERIFIED..QUARANTINED), e bloqueia VERIFIED_WITHIN_SCOPE enquanto TPM_PROFILE=NOT_FROZEN ou PCR_PROFILE != FROZEN.",
+  "x-arkhe-contract": {
+    "document_id": "ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1",
+    "parent_contract": "ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1",
+    "pcr_profile_ref": "ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1",
+    "pcr_profile_path": "docs/contracts/ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md",
+    "version": "0.1.0-draft",
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+    "canonical_schemas_mutation_policy": "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
+    "canonical_schemas_readonly": [
+      "docs/contracts/AOS-HW-001.schema.json",
+      "docs/contracts/AOS-BOOT-001.schema.json",
+      "docs/contracts/AOS-RECOVERY-001.schema.json"
+    ],
+    "mandatory_locks": {
+      "CONTRACT": "SPECIFIED_DRAFT",
+      "RIM_SCHEMA": "SPECIFIED_DRAFT",
+      "PCR_PROFILE": "SPECIFIED_DRAFT",
+      "TPM_PROFILE": "NOT_FROZEN",
+      "ATTESTATION": "NOT_IMPLEMENTED",
+      "IMPLEMENTATION": "NOT_AUTHORIZED",
+      "FREEZE": "NOT_AUTHORIZED"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "rim_schema_version",
+    "rim_id",
+    "release_identifier",
+    "target_architecture",
+    "pcr_profile_ref",
+    "pcr_profile_status",
+    "tpm_profile_status",
+    "hash_bank",
+    "key_roles",
+    "uki_reference",
+    "expected_event_log_entries",
+    "expected_pcr_digests",
+    "quote_verification_policy",
+    "anti_rollback_reference",
+    "rim_signature",
+    "validity_window",
+    "evidence"
+  ],
+  "properties": {
+    "rim_schema_version": {
+      "type": "string",
+      "const": "arkhe.linux.boot.rim.v0.1-draft",
+      "description": "Versão canônica fechada da estrutura do Boot RIM v0.1."
+    },
+    "rim_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Identificador único e imutável do manifesto de integridade de referência."
+    },
+    "release_identifier": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Identificador da release ARKHE-LINUX (base proposta Ubuntu 26.04 LTS)."
+    },
+    "target_architecture": {
+      "type": "string",
+      "enum": [
+        "x86_64"
+      ],
+      "description": "Arquitetura alvo inicial (AOS-HW-REF-001); ARM64 permanece EXTENSION_PENDING_SCHEMA_V0_2."
+    },
+    "pcr_profile_ref": {
+      "type": "string",
+      "const": "ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1",
+      "description": "Referência normativa ao perfil de alocação de PCRs x86_64."
+    },
+    "pcr_profile_status": {
+      "$ref": "#/$defs/PcrProfileStatus",
+      "description": "Estado normativo do perfil PCR referenciado; fora de FROZEN impede VERIFIED_WITHIN_SCOPE."
+    },
+    "tpm_profile_status": {
+      "$ref": "#/$defs/TpmProfileStatus",
+      "description": "Estado normativo do perfil TPM 2.0; NOT_FROZEN impede VERIFIED_WITHIN_SCOPE."
+    },
+    "hash_bank": {
+      "type": "string",
+      "const": "SHA-256",
+      "description": "Banco criptográfico obrigatório do RIM; SHA-1 é estritamente proibido (fail-closed)."
+    },
+    "key_roles": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 5,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/KeyRole"
+      },
+      "description": "Conjunto fechado dos 5 papéis de chave segregados de AL-BOOT-I05."
+    },
+    "uki_reference": {
+      "$ref": "#/$defs/UkiReference",
+      "description": "Referência criptográfica fechada da Signed Unified Kernel Image (UKI)."
+    },
+    "expected_event_log_entries": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/EventLogEntry"
+      },
+      "description": "Sequência ordenada de medições esperadas no Event Log TPM 2.0 SHA-256."
+    },
+    "expected_pcr_digests": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "patternProperties": {
+        "^(?:[0-9]|1[0-9]|2[0-3])$": {
+          "$ref": "#/$defs/Sha256Hex"
+        }
+      },
+      "description": "Mapa fechado {pcr_index -> digest_sha256} resultante do replay determinístico em SHA-256."
+    },
+    "quote_verification_policy": {
+      "$ref": "#/$defs/QuoteVerificationPolicy",
+      "description": "Política normativa anti-replay e verificação de Quote TPM 2.0 com nonce e AK."
+    },
+    "anti_rollback_reference": {
+      "$ref": "#/$defs/AntiRollbackReference",
+      "description": "Referência monotônica de SVN e marcador obrigatório NOT_ENFORCED sem contador em hardware."
+    },
+    "rim_signature": {
+      "$ref": "#/$defs/RimSignature",
+      "description": "Assinatura criptográfica do próprio RIM ancorada exclusivamente em ARKHE-ROOT-RELEASE-KEY."
+    },
+    "validity_window": {
+      "$ref": "#/$defs/ValidityWindow",
+      "description": "Janela temporal UTC fechada de validade do manifesto RIM."
+    },
+    "evidence": {
+      "$ref": "#/$defs/BootEvidence",
+      "description": "Pacote fechado com os 19 campos normativos de evidência de integridade de boot."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "tpm_profile_status": {
+            "const": "NOT_FROZEN"
+          }
+        },
+        "required": [
+          "tpm_profile_status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "evidence": {
+            "properties": {
+              "boot_integrity_state": {
+                "not": {
+                  "const": "VERIFIED_WITHIN_SCOPE"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "pcr_profile_status": {
+            "enum": [
+              "NOT_SPECIFIED",
+              "SPECIFIED_DRAFT"
+            ]
+          }
+        },
+        "required": [
+          "pcr_profile_status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "evidence": {
+            "properties": {
+              "boot_integrity_state": {
+                "not": {
+                  "const": "VERIFIED_WITHIN_SCOPE"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence": {
+            "properties": {
+              "uki_signer_key_id": {
+                "not": {
+                  "const": "ARKHE-BOOT-SIGNING-KEY"
+                }
+              }
+            },
+            "required": [
+              "uki_signer_key_id"
+            ]
+          }
+        },
+        "required": [
+          "evidence"
+        ]
+      },
+      "then": {
+        "properties": {
+          "evidence": {
+            "properties": {
+              "boot_integrity_state": {
+                "not": {
+                  "const": "VERIFIED_WITHIN_SCOPE"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence": {
+            "properties": {
+              "kernel_lockdown_mode": {
+                "enum": [
+                  "none",
+                  "UNKNOWN"
+                ]
+              }
+            },
+            "required": [
+              "kernel_lockdown_mode"
+            ]
+          }
+        },
+        "required": [
+          "evidence"
+        ]
+      },
+      "then": {
+        "properties": {
+          "evidence": {
+            "properties": {
+              "boot_integrity_state": {
+                "not": {
+                  "const": "VERIFIED_WITHIN_SCOPE"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "Sha256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "Digest SHA-256 canônico em 64 caracteres hexadecimais minúsculos (32 bytes)."
+    },
+    "ChallengeNonceHex": {
+      "type": "string",
+      "minLength": 64,
+      "pattern": "^(?:[0-9a-f]{2}){32,}$",
+      "description": "Nonce de desafio anti-replay com no mínimo 32 bytes (>= 64 caracteres hexadecimais minúsculos)."
+    },
+    "UtcTimestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?Z$",
+      "description": "Marca temporal RFC 3339 em UTC (terminada em Z)."
+    },
+    "KeyRole": {
+      "type": "string",
+      "enum": [
+        "ARKHE-ROOT-RELEASE-KEY",
+        "ARKHE-BOOT-SIGNING-KEY",
+        "ARKHE-RECOVERY-SIGNING-KEY",
+        "ARKHE-REPOSITORY-KEY",
+        "ARKHE-ATTESTATION-AK"
+      ],
+      "description": "Um dos 5 papéis normativos de chave do ecossistema ARKHE-LINUX (AL-BOOT-I05)."
+    },
+    "BootIntegrityState": {
+      "type": "string",
+      "enum": [
+        "UNVERIFIED",
+        "VERIFIED_BOOT_CHAIN",
+        "MEASURED_BOOT_AVAILABLE",
+        "VERIFIED_WITHIN_SCOPE",
+        "INDETERMINATE",
+        "REJECTED",
+        "RECOVERY_REQUIRED",
+        "RECOVERY_BOOTED",
+        "QUARANTINED"
+      ],
+      "description": "Um dos 9 estados normativos da máquina de estados de integridade de boot."
+    },
+    "PcrProfileStatus": {
+      "type": "string",
+      "enum": [
+        "NOT_SPECIFIED",
+        "SPECIFIED_DRAFT",
+        "FROZEN"
+      ],
+      "description": "Estado de especificação/congelamento do perfil PCR."
+    },
+    "TpmProfileStatus": {
+      "type": "string",
+      "enum": [
+        "NOT_FROZEN",
+        "FROZEN"
+      ],
+      "description": "Estado de congelamento do perfil TPM 2.0."
+    },
+    "UkiReference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "systemd_stub_digest_sha256",
+        "kernel_digest_sha256",
+        "initramfs_digest_sha256",
+        "cmdline_digest_sha256",
+        "metadata_digest_sha256",
+        "uki_digest_sha256",
+        "uki_signer_key_id",
+        "security_version_number"
+      ],
+      "properties": {
+        "systemd_stub_digest_sha256": {
+          "$ref": "#/$defs/Sha256Hex"
+        },
+        "kernel_digest_sha256": {
+          "$ref": "#/$defs/Sha256Hex"
+        },
+        "initramfs_digest_sha256": {
+          "$ref": "#/$defs/Sha256Hex"
+        },
+        "cmdline_digest_sha256": {
+          "$ref": "#/$defs/Sha256Hex"
+        },
+        "metadata_digest_sha256": {
+          "$ref": "#/$defs/Sha256Hex"
+        },
+        "uki_digest_sha256": {
+          "$ref": "#/$defs/Sha256Hex"
+        },
+        "uki_signer_key_id": {
+          "type": "string",
+          "enum": [
+            "ARKHE-BOOT-SIGNING-KEY",
+            "ARKHE-RECOVERY-SIGNING-KEY"
+          ]
+        },
+        "security_version_number": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "EventLogEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sequence_index",
+        "pcr_index",
+        "event_type",
+        "digest_sha256",
+        "component_role",
+        "required"
+      ],
+      "properties": {
+        "sequence_index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pcr_index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 23
+        },
+        "event_type": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*"
+        },
+        "digest_sha256": {
+          "$ref": "#/$defs/Sha256Hex"
+        },
+        "component_role": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*"
+        },
+        "required": {
+          "type": "boolean"
+        }
+      }
+    },
+    "QuoteVerificationPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "min_nonce_bytes",
+        "ak_key_role",
+        "require_ak_cert_chain",
+        "require_event_log_quote_match",
+        "reject_sha1_only"
+      ],
+      "properties": {
+        "min_nonce_bytes": {
+          "type": "integer",
+          "minimum": 32
+        },
+        "ak_key_role": {
+          "type": "string",
+          "const": "ARKHE-ATTESTATION-AK"
+        },
+        "require_ak_cert_chain": {
+          "type": "boolean",
+          "const": true
+        },
+        "require_event_log_quote_match": {
+          "type": "boolean",
+          "const": true
+        },
+        "reject_sha1_only": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "AntiRollbackReference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "minimum_svn",
+        "hardware_counter_required",
+        "fallback_status"
+      ],
+      "properties": {
+        "minimum_svn": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "hardware_counter_required": {
+          "type": "boolean"
+        },
+        "fallback_status": {
+          "type": "string",
+          "const": "NOT_ENFORCED"
+        }
+      }
+    },
+    "RimSignature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "signer_key_role",
+        "signature_algorithm",
+        "signature_hex"
+      ],
+      "properties": {
+        "signer_key_role": {
+          "type": "string",
+          "const": "ARKHE-ROOT-RELEASE-KEY"
+        },
+        "signature_algorithm": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*"
+        },
+        "signature_hex": {
+          "type": "string",
+          "minLength": 64,
+          "pattern": "^(?:[0-9a-f]{2}){32,}$"
+        }
+      }
+    },
+    "ValidityWindow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "issued_at_utc",
+        "expires_at_utc"
+      ],
+      "properties": {
+        "issued_at_utc": {
+          "$ref": "#/$defs/UtcTimestamp"
+        },
+        "expires_at_utc": {
+          "$ref": "#/$defs/UtcTimestamp"
+        }
+      }
+    },
+    "AttestationQuoteEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "challenge_nonce",
+        "ak_id",
+        "ak_key_role",
+        "ak_cert_chain_verified",
+        "pcr_composite_digest_sha256",
+        "quote_signature_hex"
+      ],
+      "properties": {
+        "challenge_nonce": {
+          "$ref": "#/$defs/ChallengeNonceHex"
+        },
+        "ak_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*"
+        },
+        "ak_key_role": {
+          "type": "string",
+          "const": "ARKHE-ATTESTATION-AK"
+        },
+        "ak_cert_chain_verified": {
+          "type": "boolean"
+        },
+        "pcr_composite_digest_sha256": {
+          "$ref": "#/$defs/Sha256Hex"
+        },
+        "quote_signature_hex": {
+          "type": "string",
+          "minLength": 64,
+          "pattern": "^(?:[0-9a-f]{2}){32,}$"
+        }
+      }
+    },
+    "BootEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "evidence_schema_version",
+        "boot_session_id",
+        "timestamp_utc",
+        "platform_identity_ref",
+        "uefi_secure_boot_state",
+        "uefi_trust_variables_digest",
+        "bootloader_chain_status",
+        "uki_digest_sha256",
+        "uki_signer_key_id",
+        "kernel_cmdline_effective",
+        "kernel_lockdown_mode",
+        "kernel_module_enforcement_state",
+        "rootfs_integrity_state",
+        "tpm_hash_bank",
+        "tpm_pcr_profile_ref",
+        "tpm_event_log_digest_sha256",
+        "attestation_quote_envelope",
+        "anti_rollback_status",
+        "boot_integrity_state"
+      ],
+      "properties": {
+        "evidence_schema_version": {
+          "type": "string",
+          "const": "arkhe.linux.boot.evidence.v0.1-draft"
+        },
+        "boot_session_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*"
+        },
+        "timestamp_utc": {
+          "$ref": "#/$defs/UtcTimestamp"
+        },
+        "platform_identity_ref": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*"
+        },
+        "uefi_secure_boot_state": {
+          "type": "string",
+          "enum": [
+            "UserMode",
+            "SetupMode",
+            "AuditMode",
+            "ENFORCING",
+            "DISABLED",
+            "UNKNOWN"
+          ]
+        },
+        "uefi_trust_variables_digest": {
+          "$ref": "#/$defs/Sha256Hex"
+        },
+        "bootloader_chain_status": {
+          "type": "string",
+          "enum": [
+            "VERIFIED",
+            "UNVERIFIED",
+            "CORRUPTED",
+            "UNKNOWN"
+          ]
+        },
+        "uki_digest_sha256": {
+          "$ref": "#/$defs/Sha256Hex"
+        },
+        "uki_signer_key_id": {
+          "$ref": "#/$defs/KeyRole"
+        },
+        "kernel_cmdline_effective": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*"
+        },
+        "kernel_lockdown_mode": {
+          "type": "string",
+          "enum": [
+            "integrity",
+            "confidentiality",
+            "none",
+            "UNKNOWN"
+          ]
+        },
+        "kernel_module_enforcement_state": {
+          "type": "string",
+          "enum": [
+            "ENFORCED_SIGNED_ONLY",
+            "RELAXED",
+            "UNSIGNED_DETECTED",
+            "UNKNOWN"
+          ]
+        },
+        "rootfs_integrity_state": {
+          "type": "string",
+          "enum": [
+            "VERIFIED",
+            "UNVERIFIED",
+            "CORRUPTED",
+            "UNKNOWN"
+          ]
+        },
+        "tpm_hash_bank": {
+          "type": "string",
+          "const": "SHA-256"
+        },
+        "tpm_pcr_profile_ref": {
+          "type": "string",
+          "const": "ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1"
+        },
+        "tpm_event_log_digest_sha256": {
+          "$ref": "#/$defs/Sha256Hex"
+        },
+        "attestation_quote_envelope": {
+          "$ref": "#/$defs/AttestationQuoteEnvelope"
+        },
+        "anti_rollback_status": {
+          "type": "string",
+          "enum": [
+            "ENFORCED",
+            "NOT_ENFORCED"
+          ]
+        },
+        "boot_integrity_state": {
+          "$ref": "#/$defs/BootIntegrityState"
+        }
+      }
+    }
+  }
+}

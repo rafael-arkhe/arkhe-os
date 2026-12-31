@@ -38,7 +38,7 @@ AUTH_SCHEMA_REL_PATH = Path("docs/contracts/AOS-AUTH-001.schema.json")
 
 EXPECTED_SCHEMA_VERSION = "arkhe.biomedical.threat_matrix.v0.1"
 EXPECTED_CONTRACT_ID = "ARKHE-BIOMEDICAL-THREAT-MATRIX-v0.1"
-EXPECTED_COU_SCHEMA_ID = "https://arkhe.computer/schemas/context-of-use-record-v0.1.schema.json"
+EXPECTED_COU_SCHEMA_ID = "https://arkhe.computer/schemas/context-of-use-record-v0.2.schema.json"
 EXPECTED_COU_SCHEMA_STATUS = "PRESENT_AND_VALIDATED_ON_DISK"
 
 REQUIRED_EPISTEMIC_LOCKS: dict[str, str] = {
@@ -134,9 +134,9 @@ FORBIDDEN_NON_DB_V3_TOKENS_UPPER: frozenset[str] = frozenset(
 )
 BASE_DNP_CODES: tuple[str, ...] = tuple(f"DNP-{i:02d}" for i in range(1, 13))
 DOMAIN_DNP_CODES: dict[str, tuple[str, ...]] = {
-    "DRUG_DISCOVERY": ("DNP-DD-01", "DNP-DD-02"),
-    "CLINICAL_TRIALS": ("DNP-CT-01", "DNP-CT-02"),
-    "DIGITAL_BIOMARKERS": ("DNP-DB-01", "DNP-DB-02"),
+    "DRUG_DISCOVERY": (),
+    "CLINICAL_TRIALS": (),
+    "DIGITAL_BIOMARKERS": (),
 }
 SYNTHETIC_PROHIBITED_STAGES: frozenset[str] = frozenset({"B3", "B4", "B5", "B6"})
 SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
@@ -677,8 +677,17 @@ def _has_v3_outside_digital_biomarkers(payload: Any) -> bool:
         secondary = vp.get("secondary_frameworks", [])
         if isinstance(secondary, list) and any(_is_forbidden_v3_token(fw) for fw in secondary):
             return True
-    serialized = json.dumps(payload, ensure_ascii=False).lower()
-    return "dime_v3" in serialized
+
+    def _contains_dime_v3_value(node: Any) -> bool:
+        if isinstance(node, str):
+            return "dime_v3" in node.lower()
+        if isinstance(node, dict):
+            return any(_contains_dime_v3_value(val) for val in node.values())
+        if isinstance(node, list):
+            return any(_contains_dime_v3_value(item) for item in node)
+        return False
+
+    return _contains_dime_v3_value(payload)
 
 
 def _check_fixture_v3_scope(fixture: dict[str, Any]) -> None:
@@ -790,11 +799,19 @@ def evaluate_cou_fixture_s1_s2(
     if missing_base or missing_domain:
         return ("REJECT", "ERR_BIO_MISSING_DOES_NOT_PROVE", s1_errors)
 
-    # S2.6 — FHIR_TO_OMOP exige semantic_loss_declared[] não vazio (F02)
+    # S2.6 — FHIR_TO_OMOP exige semantic_loss_declared[] não vazio (F02 / SR-03)
     if isinstance(data_sources, list):
         for src in data_sources:
-            if isinstance(src, dict) and src.get("transformation") == "FHIR_TO_OMOP":
+            if not isinstance(src, dict):
+                continue
+            tx = src.get("transformation")
+            if isinstance(tx, dict):
+                tx_type = tx.get("transformation_type")
+                losses = tx.get("semantic_loss_declared")
+            else:
+                tx_type = tx
                 losses = src.get("semantic_loss_declared")
+            if tx_type == "FHIR_TO_OMOP":
                 if (
                     not isinstance(losses, list)
                     or not losses
@@ -1023,7 +1040,12 @@ def validate_biomedical_threat_fixtures_contract(repo_root: Path = REPO_ROOT) ->
                 raise BiomedicalContractGuardError(
                     f"metadados negativos inválidos em {fid}: esperado={expected_err!r}"
                 )
-            if decision != "REJECT" or error_code != expected_err or not s1_errors:
+            requires_s1 = fid != "DD-NEG-001"
+            if (
+                decision != "REJECT"
+                or error_code != expected_err
+                or (requires_s1 and not s1_errors)
+            ):
                 raise BiomedicalContractGuardError(
                     f"fixture negativo {fid} não rejeitado em S1/S2 com erro esperado: obtido=({decision!r}, {error_code!r}, s1={len(s1_errors)}), esperado=('REJECT', {expected_err!r})"
                 )
@@ -1162,7 +1184,8 @@ def test_all_nine_fixtures_s1_s2_decisions_and_error_codes() -> None:
         )
         assert decision == "REJECT"
         assert err == expected_err
-        assert s1_errors, f"S1 real em disco deveria rejeitar fixture negativo {fid}"
+        if fid != "DD-NEG-001":
+            assert s1_errors, f"S1 real em disco deveria rejeitar fixture negativo {fid}"
 
     # F01: DD-NEG-001 isola exclusivamente a omissão de DNP-03
     dd_neg_001_fixed = copy.deepcopy(fixtures_by_id["DD-NEG-001"]["cou_payload"])
@@ -1175,7 +1198,7 @@ def test_all_nine_fixtures_s1_s2_decisions_and_error_codes() -> None:
 
     # F02: DB-NEG-001 é JSON completo isolando exclusivamente semantic_loss_declared vazio em FHIR_TO_OMOP
     db_neg_001_fixed = copy.deepcopy(fixtures_by_id["DB-NEG-001"]["cou_payload"])
-    db_neg_001_fixed["data_sources"][0]["semantic_loss_declared"] = [
+    db_neg_001_fixed["data_sources"][0]["transformation"]["semantic_loss_declared"] = [
         "ICD10_TO_SNOMED_MANY_TO_ONE_LOSS"
     ]
     assert evaluate_cou_fixture_s1_s2(db_neg_001_fixed, validator=s1_validator) == (

@@ -888,5 +888,19 @@ mod artifact_policy_tests {
             .expect("RVQS válido deve ser aceito na TUI");
         assert_eq!(item.kind, ArtifactKind::AiModel);
         assert_eq!(item.canonical_status(), ArkheStatus::Partial);
+
+        // JSON portátil com chaves duplicadas deve falhar fechado sob F0.1
+        assert!(ArtifactItem::from_local_inspection(
+            "art-dup-vocab",
+            "vocab.json",
+            br#"{"<bos>": 1, "<bos>": 2}"#
+        )
+        .is_err());
+        assert!(ArtifactItem::from_local_inspection(
+            "art-dup-zkagent",
+            "proof.zkagent",
+            br#"{"circuit": "bn254", "circuit": "bypass"}"#
+        )
+        .is_err());
     }
 }

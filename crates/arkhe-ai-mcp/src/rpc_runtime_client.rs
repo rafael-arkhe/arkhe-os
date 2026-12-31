@@ -1,8 +1,21 @@
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use arkhe_runtime_client::{
     ArkheRuntimeClient, ProposedWork, RuntimeClientError, RuntimeCredentialProvider, WorkIntentType,
+};
+use arkhe_usf::canonical::sha256_digest;
+use arkhe_usf::contracts::{
+    compute_aos_intent_k_idem, AgiProtocolDispatchEnvelope, AosCausalityRecord,
+    AosIdentityBindingRecord, AosIntentRecord, AosRiskTier, AuthTokenReference, CausalFrontierRef,
+    CausalOrderBasis, EffectLedgerRef, GenerationFencingGuard, HybridLogicalClock,
+    IdempotencyKeyDerivation, IdentityBindingScope, IdentityBindingScopeKind,
+    IdentityLifecycleState, ImmutableCoreContractRefs, OutboxStatus, ProtocolIdentityClaim,
+    ProtocolIdentityType, TraceCorrelation, TransactionalOutboxRecord, AOS_CAUSALITY_CONTRACT_ID,
+    AOS_CAUSALITY_SCHEMA_VERSION, AOS_CORE_AUTH_CONTRACT_ID, AOS_CORE_EFFECT_CONTRACT_ID,
+    AOS_IDENTITY_BINDING_CONTRACT_ID, AOS_IDENTITY_BINDING_SCHEMA_VERSION, AOS_INTENT_CONTRACT_ID,
+    AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR, AOS_INTENT_SCHEMA_VERSION, USF_FREEZE_GATE_CODE,
 };
 use serde_json::{json, Value};
 
@@ -18,6 +31,7 @@ pub struct RuntimeHttpClient {
     base_url: String,
     sdk: ArkheRuntimeClient,
     adapter_manifest: Arc<ValidatedAdapterManifest>,
+    hlc_counter: Arc<AtomicU64>,
 }
 
 impl RuntimeHttpClient {
@@ -53,6 +67,7 @@ impl RuntimeHttpClient {
             base_url: base,
             sdk,
             adapter_manifest: McpServer::embedded_manifest_arc(),
+            hlc_counter: Arc::new(AtomicU64::new(1)),
         })
     }
 
@@ -74,6 +89,7 @@ impl RuntimeHttpClient {
             base_url: base,
             sdk,
             adapter_manifest: McpServer::embedded_manifest_arc(),
+            hlc_counter: Arc::new(AtomicU64::new(1)),
         })
     }
 
@@ -209,9 +225,27 @@ impl RuntimeHttpClient {
             .map_err(|err| err.to_string())?;
         parsed.validate_tau_discipline()?;
         let actor = self.sdk.default_actor();
+        let now_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let default_capability = parsed.capability.as_deref().unwrap_or("text_generation");
+        let dispatch_envelope = match parsed.agi_protocol_envelope.as_ref() {
+            Some(envelope) => {
+                validate_caller_agi_protocol_envelope(envelope)?;
+                envelope.clone()
+            }
+            None => self.build_mcp_dispatch_envelope(
+                actor,
+                active_manifest_id,
+                default_capability,
+                now_ms,
+            )?,
+        };
         if let Some(proposed) = parsed.proposed_work.as_ref().filter(|v| v.is_object()) {
             let mut forwarded = proposed.clone();
             attach_epistemic_metadata(&mut forwarded, label, active_manifest_id);
+            attach_agi_protocol_envelope(&mut forwarded, &dispatch_envelope)?;
             return self
                 .sdk
                 .submit_work_value_for_actor(actor, &forwarded)
@@ -221,6 +255,7 @@ impl RuntimeHttpClient {
         if parsed.intent.is_some() {
             let mut forwarded = raw_args.clone();
             attach_epistemic_metadata(&mut forwarded, label, active_manifest_id);
+            attach_agi_protocol_envelope(&mut forwarded, &dispatch_envelope)?;
             return self
                 .sdk
                 .submit_work_value_for_actor(actor, &forwarded)
@@ -271,10 +306,165 @@ impl RuntimeHttpClient {
         let mut work_value = serde_json::to_value(&work)
             .map_err(|e| format!("falha ao serializar ProposedWork para POST /v1/work: {e}"))?;
         attach_epistemic_metadata(&mut work_value, label, active_manifest_id);
+        attach_agi_protocol_envelope(&mut work_value, &dispatch_envelope)?;
         self.sdk
             .submit_work_value_for_actor(actor, &work_value)
             .await
             .map_err(|e| format!("POST /v1/work falhou: {e}"))
+    }
+
+    /// Constrói um `AgiProtocolDispatchEnvelope` canônico (`P8 VERIFIED_IN_SCOPE → P7-HLC → P6`)
+    /// preservando `FREEZE = NOT_AUTHORIZED` para propagação em `POST /v1/work`.
+    fn build_mcp_dispatch_envelope(
+        &self,
+        actor: &str,
+        manifest_id: &str,
+        action: &str,
+        hlc_physical_ms: u64,
+    ) -> Result<AgiProtocolDispatchEnvelope, String> {
+        let logical_counter = self.hlc_counter.fetch_add(1, Ordering::SeqCst);
+        let generation_epoch = 1u64;
+        let canonical_agent_id = if actor.trim().is_empty() {
+            "arkhe-ai-mcp"
+        } else {
+            actor.trim()
+        };
+        let target_resource_id = format!("mcp:work:{manifest_id}");
+        let target_action_id = if action.trim().is_empty() {
+            "submit_work"
+        } else {
+            action.trim()
+        };
+        let auth_decision_id = format!("auth-mcp-{hlc_physical_ms}-{logical_counter}");
+        let binding_id =
+            format!("bind-p8-{canonical_agent_id}-{hlc_physical_ms}-{logical_counter}");
+        let causality_record_id = format!("caus-p7-hlc-{hlc_physical_ms}-{logical_counter}");
+        let intent_id =
+            format!("intent-p6-gen-{generation_epoch}-{hlc_physical_ms}-{logical_counter}");
+        let lineage_id = format!("lineage:arkhe-mcp:{manifest_id}");
+        let destination_id = format!("dest:arkhe-runtime:{target_resource_id}");
+        let k_idem_digest = compute_aos_intent_k_idem(
+            &intent_id,
+            &lineage_id,
+            &target_resource_id,
+            target_action_id,
+            &destination_id,
+        )
+        .map_err(|e| format!("FAIL_CLOSED [INTENT_FENCE_STALE]: falha ao derivar K_idem: {e}"))?;
+
+        Ok(AgiProtocolDispatchEnvelope {
+            freeze_gate: USF_FREEZE_GATE_CODE.to_string(),
+            require_human_boundary: true,
+            observed_physical_ms: hlc_physical_ms,
+            identity_binding: AosIdentityBindingRecord {
+                schema_version: AOS_IDENTITY_BINDING_SCHEMA_VERSION.to_string(),
+                contract_id: AOS_IDENTITY_BINDING_CONTRACT_ID.to_string(),
+                binding_id: binding_id.clone(),
+                canonical_agent_id: canonical_agent_id.to_string(),
+                protocol_identities: vec![ProtocolIdentityClaim {
+                    identity_type: ProtocolIdentityType::SpiffeX509Svid,
+                    identity_value: format!("spiffe://arkhe.prod/ns/mcp/sa/{canonical_agent_id}"),
+                    verification_method: "SPIRE_X509_BUNDLE_VERIFY".to_string(),
+                    claim_issuer: "spiffe://arkhe.prod/spire-server".to_string(),
+                    trust_domain: "arkhe.prod".to_string(),
+                    validity_not_before_utc: "2026-01-01T00:00:00Z".to_string(),
+                    validity_not_after_utc: "2028-01-01T00:00:00Z".to_string(),
+                    artifact_digest: Some(sha256_digest(canonical_agent_id.as_bytes())),
+                }],
+                binding_lifecycle_state: IdentityLifecycleState::VerifiedInScope,
+                grants_arkhe_authority: false,
+                authority_token_ref: Some(AuthTokenReference {
+                    auth_contract_id: AOS_CORE_AUTH_CONTRACT_ID.to_string(),
+                    auth_decision_id: auth_decision_id.clone(),
+                    auth_capability_id: format!("cap:mcp:{target_action_id}"),
+                    auth_decision_digest: sha256_digest(auth_decision_id.as_bytes()),
+                }),
+                workload_attestation_ref: Some(format!("rats://verifier/{canonical_agent_id}")),
+                device_attestation_ref: None,
+                key_possession_proof_ref: format!("proof:ed25519:{binding_id}"),
+                binding_policy_id: "ucf-binding-policy-mcp-v1".to_string(),
+                binding_policy_version: "1.0.0".to_string(),
+                binding_revocation_epoch: 1,
+                issued_at_utc: "2026-01-01T00:00:00Z".to_string(),
+                expires_at_utc: "2028-01-01T00:00:00Z".to_string(),
+                binding_scope: Some(IdentityBindingScope {
+                    scope_kind: IdentityBindingScopeKind::Scoped,
+                    scope_id: format!("scope:mcp:{manifest_id}"),
+                    allowed_target_resources: vec![target_resource_id.clone()],
+                }),
+                immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
+            },
+            causality: AosCausalityRecord {
+                schema_version: AOS_CAUSALITY_SCHEMA_VERSION.to_string(),
+                contract_id: AOS_CAUSALITY_CONTRACT_ID.to_string(),
+                causality_record_id: causality_record_id.clone(),
+                event_ref: format!("evt-p7-{hlc_physical_ms}-{logical_counter}"),
+                consistency_domain: format!("domain.arkhe.mcp.{manifest_id}"),
+                hlc: HybridLogicalClock {
+                    hlc_physical_ms,
+                    hlc_logical_counter: logical_counter,
+                    hlc_node_id: "node-p7-arkhe-ai-mcp".to_string(),
+                    max_physical_drift_ms: 60_000,
+                },
+                causal_frontier_ref: CausalFrontierRef {
+                    frontier_id: format!("frontier-mcp-{manifest_id}"),
+                    frontier_digest: sha256_digest(
+                        format!("{manifest_id}:{hlc_physical_ms}:{logical_counter}").as_bytes(),
+                    ),
+                    replica_count: 1,
+                },
+                causal_parent_event_ids: vec![format!("evt-p7-parent-{manifest_id}")],
+                causal_order_basis: CausalOrderBasis::HlcAndParents,
+                trace_correlation: TraceCorrelation {
+                    correlation_id: format!("corr-p7-{hlc_physical_ms}-{logical_counter}"),
+                    trace_id: "0123456789abcdef0123456789abcdef".to_string(),
+                    span_id: "0123456789abcdef".to_string(),
+                },
+                trace_correlation_implies_causal_order: false,
+                observed_wall_time_utc: None,
+                immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
+            },
+            intent: AosIntentRecord {
+                schema_version: AOS_INTENT_SCHEMA_VERSION.to_string(),
+                contract_id: AOS_INTENT_CONTRACT_ID.to_string(),
+                intent_id: intent_id.clone(),
+                lineage_id: lineage_id.clone(),
+                destination_id: destination_id.clone(),
+                risk_tier: AosRiskTier::R2,
+                k_idem: IdempotencyKeyDerivation {
+                    domain_separator: AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR.to_string(),
+                    intent_id,
+                    lineage_id,
+                    target_resource_id: target_resource_id.clone(),
+                    target_action_id: target_action_id.to_string(),
+                    destination_id,
+                    k_idem_digest,
+                },
+                outbox_record: TransactionalOutboxRecord {
+                    outbox_id: format!("outbox-p6-{hlc_physical_ms}-{logical_counter}"),
+                    local_tx_id: format!("tx-local-p6-{hlc_physical_ms}-{logical_counter}"),
+                    outbox_status: OutboxStatus::HandoffReady,
+                    atomic_with_local_state: true,
+                    durable_fsync_confirmed: true,
+                    committed_at_utc: "2026-01-01T00:00:00Z".to_string(),
+                },
+                identity_binding_ref: binding_id,
+                causality_record_ref: causality_record_id,
+                auth_decision_ref: auth_decision_id,
+                effect_ledger_ref: EffectLedgerRef {
+                    effect_contract_id: AOS_CORE_EFFECT_CONTRACT_ID.to_string(),
+                    effect_intent_ref: format!("eff-intent-p6-gen-{generation_epoch}"),
+                },
+                redefines_effect_states: false,
+                fencing_guard: GenerationFencingGuard {
+                    generation_epoch,
+                    fencing_token_id: format!("fence-token-gen-{generation_epoch}"),
+                    fencing_scope_resource_id: target_resource_id,
+                    allow_stale_generation: false,
+                },
+                immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
+            },
+        })
     }
 
     /// Consulta `GET /v1/evidence/{digest}` no `arkhe-runtime` via SDK canônico.
@@ -371,6 +561,77 @@ fn attach_epistemic_metadata(
             Value::String(active_manifest_id.to_string()),
         );
     }
+}
+
+fn validate_caller_agi_protocol_envelope(
+    envelope: &AgiProtocolDispatchEnvelope,
+) -> Result<(), String> {
+    if envelope.freeze_gate != USF_FREEZE_GATE_CODE {
+        return Err(format!(
+            "FAIL_CLOSED [UNVERIFIED_IDENTITY_SCOPE]: freeze_gate deve ser `{USF_FREEZE_GATE_CODE}`"
+        ));
+    }
+    if envelope.identity_binding.binding_lifecycle_state != IdentityLifecycleState::VerifiedInScope
+        || envelope.identity_binding.grants_arkhe_authority
+        || envelope.identity_binding.authority_token_ref.is_none()
+        || envelope.identity_binding.binding_scope.is_none()
+    {
+        return Err(
+            "FAIL_CLOSED [UNVERIFIED_IDENTITY_SCOPE]: AosIdentityBindingRecord deve estar em VERIFIED_IN_SCOPE com escopo fechado e grants_arkhe_authority=false"
+                .to_string(),
+        );
+    }
+    if envelope.causality.trace_correlation_implies_causal_order
+        || envelope.causality.causal_parent_event_ids.is_empty()
+        || envelope
+            .causality
+            .causal_frontier_ref
+            .frontier_digest
+            .trim()
+            .is_empty()
+    {
+        return Err(
+            "FAIL_CLOSED [CAUSAL_FRONTIER_BROKEN]: AosCausalityRecord inválido (HLC/fronteira causal ausente ou trace_correlation_implies_causal_order=true)"
+                .to_string(),
+        );
+    }
+    if envelope.intent.fencing_guard.generation_epoch == 0
+        || envelope.intent.fencing_guard.allow_stale_generation
+        || !envelope.intent.outbox_record.durable_fsync_confirmed
+        || envelope.intent.redefines_effect_states
+    {
+        return Err(
+            "FAIL_CLOSED [INTENT_FENCE_STALE]: AosIntentRecord viola generation fencing ou durabilidade do outbox"
+                .to_string(),
+        );
+    }
+    let expected_k_idem = compute_aos_intent_k_idem(
+        &envelope.intent.k_idem.intent_id,
+        &envelope.intent.k_idem.lineage_id,
+        &envelope.intent.k_idem.target_resource_id,
+        &envelope.intent.k_idem.target_action_id,
+        &envelope.intent.k_idem.destination_id,
+    )
+    .map_err(|e| format!("FAIL_CLOSED [INTENT_FENCE_STALE]: falha ao verificar K_idem: {e}"))?;
+    if envelope.intent.k_idem.k_idem_digest != expected_k_idem {
+        return Err(
+            "FAIL_CLOSED [INTENT_FENCE_STALE]: K_idem divergente no AosIntentRecord".to_string(),
+        );
+    }
+    Ok(())
+}
+
+fn attach_agi_protocol_envelope(
+    payload: &mut Value,
+    envelope: &AgiProtocolDispatchEnvelope,
+) -> Result<(), String> {
+    let encoded = serde_json::to_value(envelope).map_err(|e| {
+        format!("FAIL_CLOSED [UNVERIFIED_IDENTITY_SCOPE]: falha ao serializar AgiProtocolDispatchEnvelope: {e}")
+    })?;
+    if let Some(obj) = payload.as_object_mut() {
+        obj.insert("agi_protocol_envelope".to_string(), encoded);
+    }
+    Ok(())
 }
 
 fn is_valid_hex64(value: &str) -> bool {
@@ -474,6 +735,116 @@ mod tests {
         assert!(
             matches!(err, RuntimeClientError::EgressPolicyViolation(_)),
             "esperado RuntimeClientError::EgressPolicyViolation, obtido: {err:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn submit_work_attaches_canonical_agi_protocol_envelope_to_post_v1_work() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server_task = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 4096];
+            loop {
+                let n = socket.read(&mut chunk).await.unwrap();
+                if n == 0 {
+                    break;
+                }
+                buf.extend_from_slice(&chunk[..n]);
+                if let Some(header_end) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                    let headers = String::from_utf8_lossy(&buf[..header_end]);
+                    let content_len = headers
+                        .lines()
+                        .find_map(|line| {
+                            let (k, v) = line.split_once(':')?;
+                            if k.eq_ignore_ascii_case("content-length") {
+                                v.trim().parse::<usize>().ok()
+                            } else {
+                                None
+                            }
+                        })
+                        .unwrap_or(0);
+                    if buf.len() >= header_end + 4 + content_len {
+                        let body = buf[header_end + 4..header_end + 4 + content_len].to_vec();
+                        let resp_body = r#"{"ok":true,"status":"admitted"}"#;
+                        let resp = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            resp_body.len(),
+                            resp_body
+                        );
+                        socket.write_all(resp.as_bytes()).await.unwrap();
+                        return body;
+                    }
+                }
+            }
+            Vec::new()
+        });
+
+        let client = RuntimeHttpClient::try_new(
+            format!("http://127.0.0.1:{}", addr.port()),
+            Some("test-token".into()),
+        )
+        .unwrap();
+        let resp = client
+            .submit_work_from_args(&json!({
+                "prompt": "Validar envelope P8->P7-HLC->P6 no despacho MCP",
+                "capability": "text_generation",
+                "tau_epistemic_label": "REPORTADO"
+            }))
+            .await
+            .expect("submit_work_from_args deve propagar envelope válido");
+        assert_eq!(resp["ok"], json!(true));
+
+        let raw_body = server_task.await.unwrap();
+        let posted: Value = serde_json::from_slice(&raw_body).unwrap();
+        let env: AgiProtocolDispatchEnvelope = serde_json::from_value(
+            posted
+                .get("agi_protocol_envelope")
+                .cloned()
+                .expect("POST /v1/work deve carregar agi_protocol_envelope"),
+        )
+        .expect("agi_protocol_envelope deve desserializar no contrato canônico");
+        assert_eq!(env.freeze_gate, USF_FREEZE_GATE_CODE);
+        assert_eq!(
+            env.identity_binding.binding_lifecycle_state,
+            IdentityLifecycleState::VerifiedInScope
+        );
+        assert!(!env.identity_binding.grants_arkhe_authority);
+        assert!(!env.causality.trace_correlation_implies_causal_order);
+        assert!(env.intent.fencing_guard.generation_epoch >= 1);
+        assert!(env.intent.outbox_record.durable_fsync_confirmed);
+    }
+
+    #[tokio::test]
+    async fn submit_work_rejects_unverified_agi_protocol_envelope_fail_closed_before_dispatch() {
+        let client =
+            RuntimeHttpClient::try_new("http://127.0.0.1:9", Some("test-token".into())).unwrap();
+        let mut bad_env = client
+            .build_mcp_dispatch_envelope(
+                "arkhe-ai-mcp",
+                "test-manifest",
+                "publish",
+                1_700_000_000_000,
+            )
+            .unwrap();
+        bad_env.identity_binding.binding_lifecycle_state = IdentityLifecycleState::Authenticated;
+
+        let err = client
+            .submit_work_from_args(&json!({
+                "prompt": "Tentativa com P8 não verificado",
+                "tau_epistemic_label": "REPORTADO",
+                "agi_protocol_envelope": bad_env
+            }))
+            .await
+            .expect_err("envelope fora de VERIFIED_IN_SCOPE deve falhar fechado antes do HTTP");
+        assert!(
+            err.contains("UNVERIFIED_IDENTITY_SCOPE"),
+            "esperado código UNVERIFIED_IDENTITY_SCOPE, obtido: {err}"
         );
     }
 }

@@ -19,7 +19,9 @@
     "host_guest_contract": "docs/contracts/ARKHE-WINDOWS11-HOST-GUEST-CONTRACT-v0.3.md",
     "host_guest_oracle_schema": "docs/contracts/windows11-host-guest-oracle-v0.3.schema.json",
     "host_guest_oracle_fixtures": "docs/contracts/fixtures/windows11-host-guest-oracle-fixtures-v0.3.json",
-    "aos_bridge_mapping": "docs/contracts/windows11-aos-bridge-mapping-v0.1.json"
+    "aos_bridge_mapping": "docs/contracts/windows11-aos-bridge-mapping-v0.1.json",
+    "e1_manifests_schema": "docs/contracts/windows11-e1-manifests-v0.1.schema.json",
+    "e1g_binary_manifest_schema": "docs/contracts/windows11-e1g-binary-manifest-v0.1.schema.json"
   },
   "deferred_scope_reconciliation": {
     "source_artifact": "docs/contracts/windows11-blockers-status-v0.1.json",
@@ -336,7 +338,57 @@
         "count": 34,
         "status": "NOT_RUN",
         "source_artifact": "docs/contracts/windows11-integration-traceability-v0.2.json",
-        "referenced_by_blocker": "WIN-B06"
+        "referenced_by_blocker": "WIN-B06",
+        "canonical_loop_test_id_partition": {
+          "WIN-T": {
+            "range": "WIN-T001..WIN-T018",
+            "count": 18
+          },
+          "WSL-T": {
+            "range": "WSL-T001..WSL-T008",
+            "count": 8
+          },
+          "GOV-T": {
+            "range": "GOV-T001..GOV-T008",
+            "count": 8
+          }
+        },
+        "canonical_loop_test_id_crosswalk": {
+          "WIN-VT-001": "WIN-T001",
+          "WIN-VT-002": "WIN-T002",
+          "WIN-VT-003": "WIN-T003",
+          "WIN-VT-004": "WIN-T004",
+          "WIN-VT-005": "WSL-T001",
+          "WIN-VT-006": "WSL-T002",
+          "WIN-VT-007": "WSL-T003",
+          "WIN-VT-008": "WSL-T004",
+          "WIN-VT-009": "WIN-T005",
+          "WIN-VT-010": "WIN-T006",
+          "WIN-VT-011": "WIN-T007",
+          "WIN-VT-012": "WIN-T008",
+          "WIN-VT-013": "WIN-T009",
+          "WIN-VT-014": "WSL-T005",
+          "WIN-VT-015": "WSL-T006",
+          "WIN-VT-016": "WSL-T007",
+          "WIN-VT-017": "WIN-T010",
+          "WIN-VT-018": "WIN-T011",
+          "WIN-VT-019": "WIN-T012",
+          "WIN-VT-020": "WSL-T008",
+          "WIN-VT-021": "WIN-T013",
+          "WIN-VT-022": "WIN-T014",
+          "WIN-VT-023": "WIN-T015",
+          "WIN-VT-024": "WIN-T016",
+          "WIN-VT-025": "WIN-T017",
+          "WIN-VT-026": "WIN-T018",
+          "WIN-VT-027": "GOV-T001",
+          "WIN-VT-028": "GOV-T002",
+          "WIN-VT-029": "GOV-T003",
+          "WIN-VT-030": "GOV-T004",
+          "WIN-VT-031": "GOV-T005",
+          "WIN-VT-032": "GOV-T006",
+          "WIN-VT-033": "GOV-T007",
+          "WIN-VT-034": "GOV-T008"
+        }
       },
       {
         "suite_id": "HG-AT",

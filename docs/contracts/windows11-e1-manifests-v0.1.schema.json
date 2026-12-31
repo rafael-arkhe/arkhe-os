@@ -2,21 +2,20 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:arkhe:os:windows11:e1:manifests:json-schema:0.1.0",
   "title": "ARKHE-WINDOWS11-E1-MANIFESTS-v0.1",
-  "description": "JSON Schema Draft 2020-12 fechado (additionalProperties: false) exclusivo do StagingManifest E1-X (20 campos, W11-BR-07), fisicamente segregado do manifesto de binários E1-G (windows11-e1g-binary-manifest-v0.1.schema.json) conforme W11-BR-09 e alinhado 1:1 com ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1 e ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1. Bloqueia estruturalmente hashes SHA-256 fabricados enquanto E1_G_BINARY_HASHES=HASH_PENDING e impõe limites de 1 MiB (1048576) a 250 MiB (262144000), controles anti-TOCTOU Windows/Linux e enum fechado dos 9 estados de quarentena.",
+  "description": "JSON Schema Draft 2020-12 fechado (additionalProperties: false) para o Manifesto de Binários E1-G (13 campos, W11-BR-03) e o StagingManifest E1-X (20 campos, W11-BR-07), alinhado 1:1 com ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1 e ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1. Bloqueia estruturalmente hashes SHA-256 fabricados enquanto E1_G_BINARY_HASHES=HASH_PENDING e impõe limites de 1 MiB (1048576) a 250 MiB (262144000), controles anti-TOCTOU Windows/Linux e enum fechado dos 9 estados de quarentena.",
   "x-arkhe-contract": {
     "schema_id": "ARKHE-WINDOWS11-E1-MANIFESTS-v0.1",
     "version": "0.1.0",
     "json_schema_draft": "https://json-schema.org/draft/2020-12/schema",
-    "surface": "E1-X",
-    "approval_segregation_ref": "W11-BR-09",
-    "segregated_e1g_schema_ref": "docs/contracts/windows11-e1g-binary-manifest-v0.1.schema.json",
     "catalog_reference": "docs/contracts/ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1.md",
     "blocker_protocol_reference": "docs/contracts/ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md",
     "target_environment_id": "ARKHE-WIN11-WSL2-E1-001",
     "covered_blockers": [
+      "W11-BR-03",
       "W11-BR-07"
     ],
     "manifest_field_counts": {
+      "E1GBinaryManifestEntry": 13,
       "E1XStagingManifest": 20
     },
     "size_limits_bytes": {
@@ -41,397 +40,951 @@
       "fabricated_sha256_forbidden": true
     }
   },
-  "type": "object",
-  "additionalProperties": false,
-  "minProperties": 20,
-  "maxProperties": 20,
-  "required": [
-    "manifest_version",
-    "transfer_id",
-    "direction",
-    "source_surface",
-    "target_surface",
-    "environment_id",
-    "actor_identity",
-    "capability_token_ref",
-    "operation_id",
-    "artifact_name_canonical",
-    "artifact_media_type",
-    "artifact_size_bytes",
-    "chunk_size_limit_bytes",
-    "batch_total_size_bytes",
-    "declared_sha256",
-    "source_file_identity",
-    "created_at_utc",
-    "expires_at_utc",
-    "quarantine_state",
-    "manifest_signature_ref"
+  "oneOf": [
+    {
+      "$ref": "#/$defs/E1GBinaryManifestEntry"
+    },
+    {
+      "$ref": "#/$defs/E1GBinaryManifestCollection"
+    },
+    {
+      "$ref": "#/$defs/E1XStagingManifest"
+    }
   ],
-  "properties": {
-    "manifest_version": {
-      "type": "string",
-      "const": "ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1",
-      "description": "Versão exata do contrato de catálogo de operações Windows 11 E1."
-    },
-    "transfer_id": {
-      "type": "string",
-      "minLength": 8,
-      "maxLength": 128,
-      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$",
-      "description": "Identificador único global não reutilizável da transferência (proteção anti-replay)."
-    },
-    "direction": {
-      "type": "string",
-      "enum": [
-        "HOST_TO_GUEST",
-        "GUEST_TO_HOST"
+  "$defs": {
+    "E1GBinaryManifestEntry": {
+      "title": "E1GBinaryManifestEntry",
+      "description": "Entrada fechada de exatamente 13 campos obrigatórios do Manifesto de Binários E1-G (W11-BR-03). Exige operações G-001..G-008, perfis G-READ..G-WORKSPACE e bloqueia digests SHA-256 sintéticos ou fabricados enquanto E1_G_BINARY_HASHES=HASH_PENDING.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 13,
+      "maxProperties": 13,
+      "required": [
+        "binary_id",
+        "operation_id",
+        "canonical_path",
+        "sha256_digest",
+        "package_name",
+        "package_version",
+        "image_origin_id",
+        "architecture",
+        "capability_profile",
+        "argument_constraints",
+        "env_allowlist",
+        "review_status",
+        "manifest_lock_state"
       ],
-      "description": "Direção da transferência controlada entre Host Windows e Guest WSL2."
-    },
-    "source_surface": {
-      "type": "string",
-      "enum": [
-        "E1-H",
-        "E1-G"
-      ],
-      "description": "Superfície de origem (E1-H ou E1-G), obrigatoriamente consistente com direction."
-    },
-    "target_surface": {
-      "type": "string",
-      "enum": [
-        "E1-G",
-        "E1-H"
-      ],
-      "description": "Superfície de destino (E1-G ou E1-H), obrigatoriamente distinta de source_surface."
-    },
-    "environment_id": {
-      "type": "string",
-      "const": "ARKHE-WIN11-WSL2-E1-001",
-      "description": "Identificador imutável do ambiente fechado alvo Windows 11 + WSL2."
-    },
-    "actor_identity": {
-      "type": "string",
-      "minLength": 3,
-      "maxLength": 128,
-      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{2,127}$",
-      "description": "Identidade autenticada do solicitante avaliada no predicado IdentityValid."
-    },
-    "capability_token_ref": {
-      "type": "string",
-      "minLength": 8,
-      "maxLength": 160,
-      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{7,159}$",
-      "description": "Referência à capacidade ativa verificada em CapabilityValid e RevocationActive."
-    },
-    "operation_id": {
-      "type": "string",
-      "pattern": "^(G-00[1-8]|H-00[1-8]|X-STEP-(0[1-9]|1[0-1]))$",
-      "description": "Operação registrada no catálogo E1 associada à origem ou ao consumo do artefato."
-    },
-    "artifact_name_canonical": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 255,
-      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$",
-      "not": {
-        "anyOf": [
-          {
-            "pattern": "\\.\\."
-          },
-          {
-            "pattern": "^([Cc][Oo][Nn]|[Pp][Rr][Nn]|[Aa][Uu][Xx]|[Nn][Uu][Ll]|[Cc][Oo][Mm][1-9]|[Ll][Pp][Tt][1-9])(\\..+)?$"
-          }
-        ]
-      },
-      "description": "Nome canônico relativo sem separadores de diretório, '..', caracteres de controle ou nomes reservados Windows."
-    },
-    "artifact_media_type": {
-      "type": "string",
-      "minLength": 3,
-      "maxLength": 128,
-      "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$",
-      "description": "Tipo de mídia MIME declarado contra a allowlist da política da operação."
-    },
-    "artifact_size_bytes": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 67108864,
-      "description": "Tamanho exato em bytes do artefato individual (teto máximo individual de 64 MiB = 67108864 bytes)."
-    },
-    "chunk_size_limit_bytes": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 1048576,
-      "description": "Tamanho máximo de unidade/bloco de transferência, limitado estritamente ao teto de 1 MiB (1048576 bytes)."
-    },
-    "batch_total_size_bytes": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 262144000,
-      "description": "Soma exata em bytes do lote de transferência, estritamente <= 250 MiB (262144000 bytes)."
-    },
-    "declared_sha256": {
-      "type": "string",
-      "const": "HASH_PENDING",
-      "description": "Digest SHA-256 esperado do payload; fixado estritamente em HASH_PENDING enquanto E1_G_BINARY_HASHES=HASH_PENDING e IMPLEMENTATION=NOT_AUTHORIZED."
-    },
-    "source_file_identity": {
-      "description": "Identidade imutável do arquivo de origem com controles anti-TOCTOU obrigatórios (Windows CreateFileW + FILE_ID_INFO ou Linux openat2 + O_NOFOLLOW + fstat).",
-      "oneOf": [
-        {
-          "title": "WindowsAntiToctouFileIdentity",
+      "properties": {
+        "binary_id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{2,127}$",
+          "description": "Identificador único e estável da entrada no manifesto de binários E1-G."
+        },
+        "operation_id": {
+          "type": "string",
+          "enum": [
+            "G-001",
+            "G-002",
+            "G-003",
+            "G-004",
+            "G-005",
+            "G-006",
+            "G-007",
+            "G-008"
+          ],
+          "description": "Referência exata a uma das 8 operações registradas em E1-G (G-001..G-008)."
+        },
+        "canonical_path": {
+          "type": "string",
+          "enum": [
+            "/usr/bin/head",
+            "/usr/bin/stat",
+            "/usr/bin/sha256sum",
+            "/usr/bin/grep",
+            "/usr/bin/jq",
+            "/usr/bin/diff",
+            "/usr/bin/tar",
+            "/usr/bin/install"
+          ],
+          "description": "Caminho absoluto POSIX canônico fechado dos 8 binários E1-G resolvidos sem symlinks dentro da imagem guest ArkheExec."
+        },
+        "sha256_digest": {
+          "type": "string",
+          "const": "HASH_PENDING",
+          "description": "Trava fail-closed: fixado estritamente em HASH_PENDING enquanto E1_G_BINARY_HASHES=HASH_PENDING, bloqueando qualquer digest SHA-256 fabricado ou sintético."
+        },
+        "package_name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-z0-9][a-z0-9+.-]{1,127}$",
+          "description": "Nome oficial do pacote Debian/Ubuntu de origem na imagem 24.04.5 LTS Noble Numbat."
+        },
+        "package_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[0-9A-Za-z.+:~-]+$",
+          "description": "Versão exata do pacote registrada no banco dpkg da imagem congelada."
+        },
+        "image_origin_id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^ARKHE-WIN11-WSL2-E1-001(:[A-Za-z0-9._-]+)?$",
+          "description": "Identificador imutável da imagem base ArkheExec vinculada a ARKHE-WIN11-WSL2-E1-001."
+        },
+        "architecture": {
+          "type": "string",
+          "const": "amd64",
+          "description": "Arquitetura binária verificada da imagem guest Ubuntu 24.04.5 LTS (estritamente amd64)."
+        },
+        "capability_profile": {
+          "type": "string",
+          "enum": [
+            "G-READ",
+            "G-TRANSFORM",
+            "G-PACKAGE",
+            "G-WORKSPACE"
+          ],
+          "description": "Um dos 4 perfis fechados de capacidade E1-G (G-READ..G-WORKSPACE)."
+        },
+        "argument_constraints": {
           "type": "object",
           "additionalProperties": false,
+          "minProperties": 6,
+          "maxProperties": 6,
           "required": [
-            "platform",
-            "open_api",
-            "open_flags",
-            "reparse_point_rejected",
-            "identity_api",
-            "info_class",
-            "volume_serial_number",
-            "file_id_128"
+            "allowed_flags",
+            "max_arity",
+            "forbid_shell_metacharacters",
+            "forbid_path_traversal",
+            "forbid_symlinks",
+            "workspace_root_confined"
           ],
           "properties": {
-            "platform": {
-              "type": "string",
-              "const": "WINDOWS"
-            },
-            "open_api": {
-              "type": "string",
-              "const": "CreateFileW"
-            },
-            "open_flags": {
+            "allowed_flags": {
               "type": "array",
               "uniqueItems": true,
-              "minItems": 1,
-              "maxItems": 8,
+              "maxItems": 32,
               "items": {
                 "type": "string",
-                "enum": [
-                  "FILE_FLAG_OPEN_REPARSE_POINT",
-                  "FILE_FLAG_BACKUP_SEMANTICS",
-                  "dwShareMode=0"
-                ]
+                "minLength": 2,
+                "maxLength": 34,
+                "pattern": "^--?[A-Za-z0-9][A-Za-z0-9_-]{0,31}$"
               },
-              "contains": {
-                "const": "FILE_FLAG_OPEN_REPARSE_POINT"
+              "description": "Lista fechada e única de flags POSIX explicitamente permitidas na invocação do binário."
+            },
+            "max_arity": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 32,
+              "description": "Aridade máxima de argumentos aceitos pela operação."
+            },
+            "forbid_shell_metacharacters": {
+              "type": "boolean",
+              "const": true,
+              "description": "Exige proibição explícita de metacaracteres de shell."
+            },
+            "forbid_path_traversal": {
+              "type": "boolean",
+              "const": true,
+              "description": "Exige proibição explícita de travessia de diretório (..)."
+            },
+            "forbid_symlinks": {
+              "type": "boolean",
+              "const": true,
+              "description": "Exige proibição explícita de travessia de symlinks (openat2 + RESOLVE_NO_SYMLINKS + O_NOFOLLOW)."
+            },
+            "workspace_root_confined": {
+              "type": "boolean",
+              "const": true,
+              "description": "Exige confinamento obrigatório à raiz do workspace do usuário arkhe-runner."
+            }
+          },
+          "description": "Gramática fechada de 6 campos obrigatórios com flags permitidas, aridade máxima e restrições anti-metacaracteres, anti-traversal, anti-symlinks e confinamento de workspace."
+        },
+        "env_allowlist": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 16,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Z_][A-Z0-9_]{0,63}$",
+            "not": {
+              "enum": [
+                "LD_PRELOAD",
+                "LD_LIBRARY_PATH",
+                "LD_AUDIT",
+                "PATH",
+                "PYTHONPATH",
+                "NODE_OPTIONS",
+                "BASH_ENV",
+                "ENV",
+                "IFS",
+                "WSLENV"
+              ]
+            }
+          },
+          "description": "Lista explícita e mínima de variáveis de ambiente permitidas (proibindo LD_PRELOAD, LD_LIBRARY_PATH, LD_AUDIT, PATH, PYTHONPATH, NODE_OPTIONS, BASH_ENV, ENV, IFS e WSLENV)."
+        },
+        "review_status": {
+          "type": "string",
+          "const": "PENDING_GENERATION",
+          "description": "Estado de revisão independente do manifesto (fixado estritamente em PENDING_GENERATION enquanto manifest_lock_state=NOT_GENERATED)."
+        },
+        "manifest_lock_state": {
+          "type": "string",
+          "const": "NOT_GENERATED",
+          "description": "Trava de ciclo de vida do manifesto de binários (preservada em NOT_GENERATED nesta fase)."
+        }
+      },
+      "allOf": [
+        {
+          "description": "Mapeamento canônico G-001 -> /usr/bin/head (perfil G-READ).",
+          "if": {
+            "properties": {
+              "operation_id": {
+                "const": "G-001"
               }
             },
-            "reparse_point_rejected": {
-              "type": "boolean",
-              "const": true
-            },
-            "identity_api": {
-              "type": "string",
-              "const": "GetFileInformationByHandleEx"
-            },
-            "info_class": {
-              "type": "string",
-              "const": "FILE_ID_INFO"
-            },
-            "volume_serial_number": {
-              "type": "string",
-              "minLength": 4,
-              "maxLength": 32,
-              "pattern": "^[0-9A-Fa-f-]+$"
-            },
-            "file_id_128": {
-              "type": "string",
-              "minLength": 8,
-              "maxLength": 48,
-              "pattern": "^[0-9A-Fa-f-]+$"
+            "required": [
+              "operation_id"
+            ]
+          },
+          "then": {
+            "properties": {
+              "canonical_path": {
+                "const": "/usr/bin/head"
+              },
+              "capability_profile": {
+                "const": "G-READ"
+              }
             }
           }
         },
         {
-          "title": "LinuxAntiToctouFileIdentity",
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "platform",
-            "open_api",
-            "resolve_flags",
-            "open_flags",
-            "fstat_is_regular_file",
-            "st_dev",
-            "st_ino"
-          ],
-          "properties": {
-            "platform": {
-              "type": "string",
-              "const": "LINUX"
-            },
-            "open_api": {
-              "type": "string",
-              "const": "openat2"
-            },
-            "resolve_flags": {
-              "type": "array",
-              "uniqueItems": true,
-              "minItems": 3,
-              "maxItems": 8,
-              "items": {
-                "type": "string",
-                "enum": [
-                  "RESOLVE_NO_SYMLINKS",
-                  "RESOLVE_BENEATH",
-                  "RESOLVE_NO_MAGICLINKS",
-                  "RESOLVE_NO_XDEV"
-                ]
-              },
-              "allOf": [
-                {
-                  "contains": {
-                    "const": "RESOLVE_NO_SYMLINKS"
-                  }
-                },
-                {
-                  "contains": {
-                    "const": "RESOLVE_BENEATH"
-                  }
-                },
-                {
-                  "contains": {
-                    "const": "RESOLVE_NO_MAGICLINKS"
-                  }
-                }
-              ]
-            },
-            "open_flags": {
-              "type": "array",
-              "uniqueItems": true,
-              "minItems": 1,
-              "maxItems": 8,
-              "items": {
-                "type": "string",
-                "enum": [
-                  "O_NOFOLLOW",
-                  "O_CLOEXEC",
-                  "O_RDONLY"
-                ]
-              },
-              "contains": {
-                "const": "O_NOFOLLOW"
+          "description": "Mapeamento canônico G-002 -> /usr/bin/stat (perfil G-READ).",
+          "if": {
+            "properties": {
+              "operation_id": {
+                "const": "G-002"
               }
             },
-            "fstat_is_regular_file": {
-              "type": "boolean",
-              "const": true
+            "required": [
+              "operation_id"
+            ]
+          },
+          "then": {
+            "properties": {
+              "canonical_path": {
+                "const": "/usr/bin/stat"
+              },
+              "capability_profile": {
+                "const": "G-READ"
+              }
+            }
+          }
+        },
+        {
+          "description": "Mapeamento canônico G-003 -> /usr/bin/sha256sum (perfil G-READ).",
+          "if": {
+            "properties": {
+              "operation_id": {
+                "const": "G-003"
+              }
             },
-            "st_dev": {
-              "type": "integer",
-              "minimum": 0
+            "required": [
+              "operation_id"
+            ]
+          },
+          "then": {
+            "properties": {
+              "canonical_path": {
+                "const": "/usr/bin/sha256sum"
+              },
+              "capability_profile": {
+                "const": "G-READ"
+              }
+            }
+          }
+        },
+        {
+          "description": "Mapeamento canônico G-004 -> /usr/bin/grep (perfil G-READ).",
+          "if": {
+            "properties": {
+              "operation_id": {
+                "const": "G-004"
+              }
             },
-            "st_ino": {
-              "type": "integer",
-              "minimum": 1
+            "required": [
+              "operation_id"
+            ]
+          },
+          "then": {
+            "properties": {
+              "canonical_path": {
+                "const": "/usr/bin/grep"
+              },
+              "capability_profile": {
+                "const": "G-READ"
+              }
+            }
+          }
+        },
+        {
+          "description": "Mapeamento canônico G-005 -> /usr/bin/jq (perfil G-TRANSFORM).",
+          "if": {
+            "properties": {
+              "operation_id": {
+                "const": "G-005"
+              }
+            },
+            "required": [
+              "operation_id"
+            ]
+          },
+          "then": {
+            "properties": {
+              "canonical_path": {
+                "const": "/usr/bin/jq"
+              },
+              "capability_profile": {
+                "const": "G-TRANSFORM"
+              }
+            }
+          }
+        },
+        {
+          "description": "Mapeamento canônico G-006 -> /usr/bin/diff (perfil G-TRANSFORM).",
+          "if": {
+            "properties": {
+              "operation_id": {
+                "const": "G-006"
+              }
+            },
+            "required": [
+              "operation_id"
+            ]
+          },
+          "then": {
+            "properties": {
+              "canonical_path": {
+                "const": "/usr/bin/diff"
+              },
+              "capability_profile": {
+                "const": "G-TRANSFORM"
+              }
+            }
+          }
+        },
+        {
+          "description": "Mapeamento canônico G-007 -> /usr/bin/tar (perfil G-PACKAGE).",
+          "if": {
+            "properties": {
+              "operation_id": {
+                "const": "G-007"
+              }
+            },
+            "required": [
+              "operation_id"
+            ]
+          },
+          "then": {
+            "properties": {
+              "canonical_path": {
+                "const": "/usr/bin/tar"
+              },
+              "capability_profile": {
+                "const": "G-PACKAGE"
+              }
+            }
+          }
+        },
+        {
+          "description": "Mapeamento canônico G-008 -> /usr/bin/install (perfil G-WORKSPACE).",
+          "if": {
+            "properties": {
+              "operation_id": {
+                "const": "G-008"
+              }
+            },
+            "required": [
+              "operation_id"
+            ]
+          },
+          "then": {
+            "properties": {
+              "canonical_path": {
+                "const": "/usr/bin/install"
+              },
+              "capability_profile": {
+                "const": "G-WORKSPACE"
+              }
+            }
+          }
+        },
+        {
+          "description": "Trava epistêmica pré-VM: enquanto manifest_lock_state=NOT_GENERATED, sha256_digest deve ser HASH_PENDING e review_status deve ser PENDING_GENERATION.",
+          "if": {
+            "properties": {
+              "manifest_lock_state": {
+                "const": "NOT_GENERATED"
+              }
+            },
+            "required": [
+              "manifest_lock_state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "sha256_digest": {
+                "const": "HASH_PENDING"
+              },
+              "review_status": {
+                "const": "PENDING_GENERATION"
+              }
             }
           }
         }
       ]
     },
-    "created_at_utc": {
-      "type": "string",
-      "format": "date-time",
-      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$",
-      "description": "Carimbo temporal UTC ISO-8601 estrito de criação do StagingManifest."
-    },
-    "expires_at_utc": {
-      "type": "string",
-      "format": "date-time",
-      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$",
-      "description": "Carimbo temporal UTC ISO-8601 estrito de expiração curta do StagingManifest."
-    },
-    "quarantine_state": {
-      "type": "string",
-      "enum": [
-        "RECEIVING",
-        "STAGED",
-        "VALIDATING_SCHEMA",
-        "VERIFYING_DIGEST",
-        "SCANNING_POLICY",
-        "APPROVED_FOR_RELEASE",
-        "RELEASED",
-        "REJECTED_PURGED",
-        "INDETERMINATE"
+    "E1GBinaryManifestCollection": {
+      "title": "E1GBinaryManifestCollection",
+      "description": "Envelope fechado para validação de lote completo das 8 entradas únicas do Manifesto de Binários E1-G (G-001..G-008).",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 4,
+      "maxProperties": 4,
+      "required": [
+        "schema_id",
+        "environment_id",
+        "surface",
+        "entries"
       ],
-      "description": "Estado atual na máquina fechada de exatamente 9 estados de quarentena (RECEIVING..INDETERMINATE)."
-    },
-    "manifest_signature_ref": {
-      "type": "string",
-      "minLength": 8,
-      "maxLength": 160,
-      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{7,159}$",
-      "description": "Referência à assinatura/autenticação íntegra do manifesto emitida pela autoridade de staging."
-    }
-  },
-  "allOf": [
-    {
-      "description": "Coerência direcional: HOST_TO_GUEST exige source_surface=E1-H, target_surface=E1-G e identidade anti-TOCTOU WINDOWS.",
-      "if": {
-        "properties": {
-          "direction": {
-            "const": "HOST_TO_GUEST"
-          }
+      "properties": {
+        "schema_id": {
+          "type": "string",
+          "const": "ARKHE-WINDOWS11-E1-MANIFESTS-v0.1"
         },
-        "required": [
-          "direction"
-        ]
-      },
-      "then": {
-        "properties": {
-          "source_surface": {
-            "const": "E1-H"
+        "environment_id": {
+          "type": "string",
+          "const": "ARKHE-WIN11-WSL2-E1-001"
+        },
+        "surface": {
+          "type": "string",
+          "const": "E1-G"
+        },
+        "entries": {
+          "type": "array",
+          "minItems": 8,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/E1GBinaryManifestEntry"
           },
-          "target_surface": {
-            "const": "E1-G"
-          },
-          "source_file_identity": {
-            "properties": {
-              "platform": {
-                "const": "WINDOWS"
+          "allOf": [
+            {
+              "contains": {
+                "properties": {
+                  "operation_id": {
+                    "const": "G-001"
+                  }
+                },
+                "required": [
+                  "operation_id"
+                ]
               }
             },
-            "required": [
-              "platform"
-            ]
-          }
+            {
+              "contains": {
+                "properties": {
+                  "operation_id": {
+                    "const": "G-002"
+                  }
+                },
+                "required": [
+                  "operation_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "operation_id": {
+                    "const": "G-003"
+                  }
+                },
+                "required": [
+                  "operation_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "operation_id": {
+                    "const": "G-004"
+                  }
+                },
+                "required": [
+                  "operation_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "operation_id": {
+                    "const": "G-005"
+                  }
+                },
+                "required": [
+                  "operation_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "operation_id": {
+                    "const": "G-006"
+                  }
+                },
+                "required": [
+                  "operation_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "operation_id": {
+                    "const": "G-007"
+                  }
+                },
+                "required": [
+                  "operation_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "operation_id": {
+                    "const": "G-008"
+                  }
+                },
+                "required": [
+                  "operation_id"
+                ]
+              }
+            }
+          ],
+          "description": "Conjunto completo e fechado das 8 entradas únicas do manifesto de binários E1-G (G-001..G-008)."
         }
       }
     },
-    {
-      "description": "Coerência direcional: GUEST_TO_HOST exige source_surface=E1-G, target_surface=E1-H e identidade anti-TOCTOU LINUX.",
-      "if": {
-        "properties": {
-          "direction": {
-            "const": "GUEST_TO_HOST"
-          }
+    "E1XStagingManifest": {
+      "title": "E1XStagingManifest",
+      "description": "Schema fechado de exatamente 20 campos obrigatórios do StagingManifest E1-X (W11-BR-07). Impõe limites numéricos de 1 MiB (1048576) a 250 MiB (262144000), controles anti-TOCTOU Windows/Linux e enum fechado dos 9 estados de quarentena (RECEIVING..INDETERMINATE).",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 20,
+      "maxProperties": 20,
+      "required": [
+        "manifest_version",
+        "transfer_id",
+        "direction",
+        "source_surface",
+        "target_surface",
+        "environment_id",
+        "actor_identity",
+        "capability_token_ref",
+        "operation_id",
+        "artifact_name_canonical",
+        "artifact_media_type",
+        "artifact_size_bytes",
+        "chunk_size_limit_bytes",
+        "batch_total_size_bytes",
+        "declared_sha256",
+        "source_file_identity",
+        "created_at_utc",
+        "expires_at_utc",
+        "quarantine_state",
+        "manifest_signature_ref"
+      ],
+      "properties": {
+        "manifest_version": {
+          "type": "string",
+          "const": "ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1",
+          "description": "Versão exata do contrato de catálogo de operações Windows 11 E1."
         },
-        "required": [
-          "direction"
-        ]
+        "transfer_id": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$",
+          "description": "Identificador único global não reutilizável da transferência (proteção anti-replay)."
+        },
+        "direction": {
+          "type": "string",
+          "enum": [
+            "HOST_TO_GUEST",
+            "GUEST_TO_HOST"
+          ],
+          "description": "Direção da transferência controlada entre Host Windows e Guest WSL2."
+        },
+        "source_surface": {
+          "type": "string",
+          "enum": [
+            "E1-H",
+            "E1-G"
+          ],
+          "description": "Superfície de origem (E1-H ou E1-G), obrigatoriamente consistente com direction."
+        },
+        "target_surface": {
+          "type": "string",
+          "enum": [
+            "E1-G",
+            "E1-H"
+          ],
+          "description": "Superfície de destino (E1-G ou E1-H), obrigatoriamente distinta de source_surface."
+        },
+        "environment_id": {
+          "type": "string",
+          "const": "ARKHE-WIN11-WSL2-E1-001",
+          "description": "Identificador imutável do ambiente fechado alvo Windows 11 + WSL2."
+        },
+        "actor_identity": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{2,127}$",
+          "description": "Identidade autenticada do solicitante avaliada no predicado IdentityValid."
+        },
+        "capability_token_ref": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 160,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{7,159}$",
+          "description": "Referência à capacidade ativa verificada em CapabilityValid e RevocationActive."
+        },
+        "operation_id": {
+          "type": "string",
+          "pattern": "^(G-00[1-8]|H-00[1-8]|X-STEP-(0[1-9]|1[0-1]))$",
+          "description": "Operação registrada no catálogo E1 associada à origem ou ao consumo do artefato."
+        },
+        "artifact_name_canonical": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$",
+          "not": {
+            "anyOf": [
+              {
+                "pattern": "\\.\\."
+              },
+              {
+                "pattern": "^([Cc][Oo][Nn]|[Pp][Rr][Nn]|[Aa][Uu][Xx]|[Nn][Uu][Ll]|[Cc][Oo][Mm][1-9]|[Ll][Pp][Tt][1-9])(\\..+)?$"
+              }
+            ]
+          },
+          "description": "Nome canônico relativo sem separadores de diretório, '..', caracteres de controle ou nomes reservados Windows."
+        },
+        "artifact_media_type": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$",
+          "description": "Tipo de mídia MIME declarado contra a allowlist da política da operação."
+        },
+        "artifact_size_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 67108864,
+          "description": "Tamanho exato em bytes do artefato individual (teto máximo individual de 64 MiB = 67108864 bytes)."
+        },
+        "chunk_size_limit_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1048576,
+          "description": "Tamanho máximo de unidade/bloco de transferência, limitado estritamente ao teto de 1 MiB (1048576 bytes)."
+        },
+        "batch_total_size_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 262144000,
+          "description": "Soma exata em bytes do lote de transferência, estritamente <= 250 MiB (262144000 bytes)."
+        },
+        "declared_sha256": {
+          "type": "string",
+          "const": "HASH_PENDING",
+          "description": "Digest SHA-256 esperado do payload; fixado estritamente em HASH_PENDING enquanto E1_G_BINARY_HASHES=HASH_PENDING e IMPLEMENTATION=NOT_AUTHORIZED."
+        },
+        "source_file_identity": {
+          "description": "Identidade imutável do arquivo de origem com controles anti-TOCTOU obrigatórios (Windows CreateFileW + FILE_ID_INFO ou Linux openat2 + O_NOFOLLOW + fstat).",
+          "oneOf": [
+            {
+              "title": "WindowsAntiToctouFileIdentity",
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "platform",
+                "open_api",
+                "open_flags",
+                "reparse_point_rejected",
+                "identity_api",
+                "info_class",
+                "volume_serial_number",
+                "file_id_128"
+              ],
+              "properties": {
+                "platform": {
+                  "type": "string",
+                  "const": "WINDOWS"
+                },
+                "open_api": {
+                  "type": "string",
+                  "const": "CreateFileW"
+                },
+                "open_flags": {
+                  "type": "array",
+                  "uniqueItems": true,
+                  "minItems": 1,
+                  "maxItems": 8,
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "FILE_FLAG_OPEN_REPARSE_POINT",
+                      "FILE_FLAG_BACKUP_SEMANTICS",
+                      "dwShareMode=0"
+                    ]
+                  },
+                  "contains": {
+                    "const": "FILE_FLAG_OPEN_REPARSE_POINT"
+                  }
+                },
+                "reparse_point_rejected": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "identity_api": {
+                  "type": "string",
+                  "const": "GetFileInformationByHandleEx"
+                },
+                "info_class": {
+                  "type": "string",
+                  "const": "FILE_ID_INFO"
+                },
+                "volume_serial_number": {
+                  "type": "string",
+                  "minLength": 4,
+                  "maxLength": 32,
+                  "pattern": "^[0-9A-Fa-f-]+$"
+                },
+                "file_id_128": {
+                  "type": "string",
+                  "minLength": 8,
+                  "maxLength": 48,
+                  "pattern": "^[0-9A-Fa-f-]+$"
+                }
+              }
+            },
+            {
+              "title": "LinuxAntiToctouFileIdentity",
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "platform",
+                "open_api",
+                "resolve_flags",
+                "open_flags",
+                "fstat_is_regular_file",
+                "st_dev",
+                "st_ino"
+              ],
+              "properties": {
+                "platform": {
+                  "type": "string",
+                  "const": "LINUX"
+                },
+                "open_api": {
+                  "type": "string",
+                  "const": "openat2"
+                },
+                "resolve_flags": {
+                  "type": "array",
+                  "uniqueItems": true,
+                  "minItems": 3,
+                  "maxItems": 8,
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "RESOLVE_NO_SYMLINKS",
+                      "RESOLVE_BENEATH",
+                      "RESOLVE_NO_MAGICLINKS",
+                      "RESOLVE_NO_XDEV"
+                    ]
+                  },
+                  "allOf": [
+                    {
+                      "contains": {
+                        "const": "RESOLVE_NO_SYMLINKS"
+                      }
+                    },
+                    {
+                      "contains": {
+                        "const": "RESOLVE_BENEATH"
+                      }
+                    },
+                    {
+                      "contains": {
+                        "const": "RESOLVE_NO_MAGICLINKS"
+                      }
+                    }
+                  ]
+                },
+                "open_flags": {
+                  "type": "array",
+                  "uniqueItems": true,
+                  "minItems": 1,
+                  "maxItems": 8,
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "O_NOFOLLOW",
+                      "O_CLOEXEC",
+                      "O_RDONLY"
+                    ]
+                  },
+                  "contains": {
+                    "const": "O_NOFOLLOW"
+                  }
+                },
+                "fstat_is_regular_file": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "st_dev": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "st_ino": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          ]
+        },
+        "created_at_utc": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$",
+          "description": "Carimbo temporal UTC ISO-8601 estrito de criação do StagingManifest."
+        },
+        "expires_at_utc": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$",
+          "description": "Carimbo temporal UTC ISO-8601 estrito de expiração curta do StagingManifest."
+        },
+        "quarantine_state": {
+          "type": "string",
+          "enum": [
+            "RECEIVING",
+            "STAGED",
+            "VALIDATING_SCHEMA",
+            "VERIFYING_DIGEST",
+            "SCANNING_POLICY",
+            "APPROVED_FOR_RELEASE",
+            "RELEASED",
+            "REJECTED_PURGED",
+            "INDETERMINATE"
+          ],
+          "description": "Estado atual na máquina fechada de exatamente 9 estados de quarentena (RECEIVING..INDETERMINATE)."
+        },
+        "manifest_signature_ref": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 160,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{7,159}$",
+          "description": "Referência à assinatura/autenticação íntegra do manifesto emitida pela autoridade de staging."
+        }
       },
-      "then": {
-        "properties": {
-          "source_surface": {
-            "const": "E1-G"
-          },
-          "target_surface": {
-            "const": "E1-H"
-          },
-          "source_file_identity": {
+      "allOf": [
+        {
+          "description": "Coerência direcional: HOST_TO_GUEST exige source_surface=E1-H, target_surface=E1-G e identidade anti-TOCTOU WINDOWS.",
+          "if": {
             "properties": {
-              "platform": {
-                "const": "LINUX"
+              "direction": {
+                "const": "HOST_TO_GUEST"
               }
             },
             "required": [
-              "platform"
+              "direction"
             ]
+          },
+          "then": {
+            "properties": {
+              "source_surface": {
+                "const": "E1-H"
+              },
+              "target_surface": {
+                "const": "E1-G"
+              },
+              "source_file_identity": {
+                "properties": {
+                  "platform": {
+                    "const": "WINDOWS"
+                  }
+                },
+                "required": [
+                  "platform"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "description": "Coerência direcional: GUEST_TO_HOST exige source_surface=E1-G, target_surface=E1-H e identidade anti-TOCTOU LINUX.",
+          "if": {
+            "properties": {
+              "direction": {
+                "const": "GUEST_TO_HOST"
+              }
+            },
+            "required": [
+              "direction"
+            ]
+          },
+          "then": {
+            "properties": {
+              "source_surface": {
+                "const": "E1-G"
+              },
+              "target_surface": {
+                "const": "E1-H"
+              },
+              "source_file_identity": {
+                "properties": {
+                  "platform": {
+                    "const": "LINUX"
+                  }
+                },
+                "required": [
+                  "platform"
+                ]
+              }
+            }
           }
         }
-      }
+      ]
     }
-  ]
+  }
 }

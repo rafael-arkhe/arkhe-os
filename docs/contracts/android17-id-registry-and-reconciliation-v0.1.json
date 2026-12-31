@@ -79,10 +79,20 @@
       "path": "docs/contracts/ARKHE-ANDROID17-NATIVE-RECOVERY-PROTECTION-CONTRACT-v0.1.md",
       "role": "Contrato normativo pré-implementação de proteção da recuperação nativa Android (AND-B09 / AND-I07) e paridade read-only com AOS-RECOVERY-001; proprietário exclusivo de REC-I01..I10, REC-T01..T12, REC-N001..N012 e REC-B01..B08."
     },
+    "selinux_native_recovery": {
+      "doc_id": "ARKHE-ANDROID17-SELINUX-AND-NATIVE-RECOVERY-CONTRACT-v0.1",
+      "path": "docs/contracts/ARKHE-ANDROID17-SELINUX-AND-NATIVE-RECOVERY-CONTRACT-v0.1.md",
+      "role": "Contrato pré-implementação de políticas SELinux system_ext (AND-B07) e proteção da recuperação nativa Android (AND-B09 / AND-I07); proprietário exclusivo de AND-SR-I01..I10, AND-SR-NT-001..012 (NOT_RUN) e AND-SR-B01..B06."
+    },
     "p1_verifier_and_boot_attestation": {
       "doc_id": "ARKHE-ANDROID17-P1-VERIFIER-AND-BOOT-ATTESTATION-CONTRACT-v0.1",
       "path": "docs/contracts/ARKHE-ANDROID17-P1-VERIFIER-AND-BOOT-ATTESTATION-CONTRACT-v0.1.md",
       "role": "Contrato pré-implementação do Verificador Independente P1 (AND-B10, handoff AACA) e Protocolo de Atestação / Limites de ro.boot.* (AND-B12, consumo read-only de AOS-BOOT-001.schema.json); proprietário de AND-VA-I01..I10, AND-VA-NT-001..012 e AND-VA-B01..B08."
+    },
+    "verification_privacy_attestation_quotas": {
+      "doc_id": "ARKHE-ANDROID17-VERIFICATION-PRIVACY-ATTESTATION-QUOTAS-CONTRACT-v0.1",
+      "path": "docs/contracts/ARKHE-ANDROID17-VERIFICATION-PRIVACY-ATTESTATION-QUOTAS-CONTRACT-v0.1.md",
+      "role": "Contrato consolidado pré-implementação cobrindo AND-B10 (Verificador Independente P1), AND-B11 (Exclusão LGPD P7/P1), AND-B12 (Atestação e limites de ro.boot.*) e AND-B13 (Quotas P3); proprietário exclusivo de AND-VQ-I01..I12, AND-VQ-NT-001..012 e AND-VQ-B01..B06."
     },
     "authority_capability_issuance": {
       "doc_id": "ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1",
@@ -167,6 +177,16 @@
       ]
     },
     {
+      "namespace_id": "AND-SR-I",
+      "owner_doc": "selinux_native_recovery",
+      "pattern": "^AND-SR-I(0[1-9]|10)$",
+      "count": 10,
+      "ids": [
+        "AND-SR-I01", "AND-SR-I02", "AND-SR-I03", "AND-SR-I04", "AND-SR-I05",
+        "AND-SR-I06", "AND-SR-I07", "AND-SR-I08", "AND-SR-I09", "AND-SR-I10"
+      ]
+    },
+    {
       "namespace_id": "AND-VA-I",
       "owner_doc": "p1_verifier_and_boot_attestation",
       "pattern": "^AND-VA-I(0[1-9]|10)$",
@@ -174,6 +194,17 @@
       "ids": [
         "AND-VA-I01", "AND-VA-I02", "AND-VA-I03", "AND-VA-I04", "AND-VA-I05",
         "AND-VA-I06", "AND-VA-I07", "AND-VA-I08", "AND-VA-I09", "AND-VA-I10"
+      ]
+    },
+    {
+      "namespace_id": "AND-VQ-I",
+      "owner_doc": "verification_privacy_attestation_quotas",
+      "pattern": "^AND-VQ-I(0[1-9]|1[0-2])$",
+      "count": 12,
+      "ids": [
+        "AND-VQ-I01", "AND-VQ-I02", "AND-VQ-I03", "AND-VQ-I04",
+        "AND-VQ-I05", "AND-VQ-I06", "AND-VQ-I07", "AND-VQ-I08",
+        "AND-VQ-I09", "AND-VQ-I10", "AND-VQ-I11", "AND-VQ-I12"
       ]
     },
     {
@@ -365,6 +396,19 @@
       ]
     },
     {
+      "namespace_id": "AND-SR-NT",
+      "owner_doc": "selinux_native_recovery",
+      "exclusive": true,
+      "status": "NOT_RUN",
+      "pattern": "^AND-SR-NT-0(0[1-9]|1[0-2])$",
+      "count": 12,
+      "ids": [
+        "AND-SR-NT-001", "AND-SR-NT-002", "AND-SR-NT-003", "AND-SR-NT-004",
+        "AND-SR-NT-005", "AND-SR-NT-006", "AND-SR-NT-007", "AND-SR-NT-008",
+        "AND-SR-NT-009", "AND-SR-NT-010", "AND-SR-NT-011", "AND-SR-NT-012"
+      ]
+    },
+    {
       "namespace_id": "AND-VA-NT",
       "owner_doc": "p1_verifier_and_boot_attestation",
       "exclusive": true,
@@ -375,6 +419,19 @@
         "AND-VA-NT-001", "AND-VA-NT-002", "AND-VA-NT-003", "AND-VA-NT-004",
         "AND-VA-NT-005", "AND-VA-NT-006", "AND-VA-NT-007", "AND-VA-NT-008",
         "AND-VA-NT-009", "AND-VA-NT-010", "AND-VA-NT-011", "AND-VA-NT-012"
+      ]
+    },
+    {
+      "namespace_id": "AND-VQ-NT",
+      "owner_doc": "verification_privacy_attestation_quotas",
+      "exclusive": true,
+      "status": "NOT_RUN",
+      "pattern": "^AND-VQ-NT-0(0[1-9]|1[0-2])$",
+      "count": 12,
+      "ids": [
+        "AND-VQ-NT-001", "AND-VQ-NT-002", "AND-VQ-NT-003", "AND-VQ-NT-004",
+        "AND-VQ-NT-005", "AND-VQ-NT-006", "AND-VQ-NT-007", "AND-VQ-NT-008",
+        "AND-VQ-NT-009", "AND-VQ-NT-010", "AND-VQ-NT-011", "AND-VQ-NT-012"
       ]
     },
     {
@@ -491,12 +548,30 @@
         ]
       },
       {
+        "namespace_id": "AND-SR-B",
+        "owner_doc": "selinux_native_recovery",
+        "count": 6,
+        "ids": [
+          "AND-SR-B01", "AND-SR-B02", "AND-SR-B03",
+          "AND-SR-B04", "AND-SR-B05", "AND-SR-B06"
+        ]
+      },
+      {
         "namespace_id": "AND-VA-B",
         "owner_doc": "p1_verifier_and_boot_attestation",
         "count": 8,
         "ids": [
           "AND-VA-B01", "AND-VA-B02", "AND-VA-B03", "AND-VA-B04",
           "AND-VA-B05", "AND-VA-B06", "AND-VA-B07", "AND-VA-B08"
+        ]
+      },
+      {
+        "namespace_id": "AND-VQ-B",
+        "owner_doc": "verification_privacy_attestation_quotas",
+        "count": 6,
+        "ids": [
+          "AND-VQ-B01", "AND-VQ-B02", "AND-VQ-B03",
+          "AND-VQ-B04", "AND-VQ-B05", "AND-VQ-B06"
         ]
       },
       {
@@ -619,7 +694,7 @@
             "related_blockers": ["AND-TR-B06", "A17-B06", "SEL-B01"]
           }
         ],
-        "related_blockers": ["AND-TR-B06", "A17-B06", "SEL-B01"]
+        "related_blockers": ["AND-TR-B06", "A17-B06", "SEL-B01", "AND-SR-B01", "AND-SR-B02", "AND-SR-B03"]
       },
       {
         "id": "AND-B08",
@@ -641,7 +716,7 @@
             "related_blockers": ["AND-TR-B07", "REC-B01"]
           }
         ],
-        "related_blockers": ["AND-TR-B07", "REC-B01"]
+        "related_blockers": ["AND-TR-B07", "REC-B01", "AND-SR-B04", "AND-SR-B05", "AND-SR-B06"]
       },
       {
         "id": "AND-B10",
@@ -656,14 +731,14 @@
             "related_blockers": ["AND-TR-B09", "AND-VA-B01", "AND-VA-B02"]
           }
         ],
-        "related_blockers": ["AND-TR-B09", "AND-VA-B01", "AND-VA-B02"]
+        "related_blockers": ["AND-TR-B09", "AND-VA-B01", "AND-VA-B02", "AND-VQ-B01", "AND-VQ-B05", "AND-VQ-B06"]
       },
       {
         "id": "AND-B11",
         "architecture_title": "Arquitetura de Exclusão de Dados Pessoais em P7/P1",
         "architecture_status": "OPEN_BLOCKER",
         "scoped_reuses": [],
-        "related_blockers": ["AND-TR-B11"]
+        "related_blockers": ["AND-TR-B11", "AND-VQ-B02", "AND-VQ-B05", "AND-VQ-B06"]
       },
       {
         "id": "AND-B12",
@@ -678,14 +753,14 @@
             "related_blockers": ["AND-TR-B10", "A17-B08", "AND-VA-B04", "AND-VA-B05"]
           }
         ],
-        "related_blockers": ["AND-TR-B10", "A17-B08", "AND-VA-B04", "AND-VA-B05"]
+        "related_blockers": ["AND-TR-B10", "A17-B08", "AND-VA-B04", "AND-VA-B05", "AND-VQ-B03", "AND-VQ-B05", "AND-VQ-B06"]
       },
       {
         "id": "AND-B13",
         "architecture_title": "Matriz de Orçamentos e Quotas (P3)",
         "architecture_status": "OPEN_BLOCKER",
         "scoped_reuses": [],
-        "related_blockers": ["AND-TR-B12"]
+        "related_blockers": ["AND-TR-B12", "AND-VQ-B04", "AND-VQ-B05", "AND-VQ-B06"]
       },
       {
         "id": "AND-B14",

@@ -264,7 +264,7 @@ def evaluate_qgen_payload(
 
     reasons: list[str] = []
 
-    # 1. Verificação dos 15 campos mínimos obrigatórios (QG-I06)
+    # 1. Verificação dos 15 campos mínimos obrigatórios (QG-I05)
     for field_name in EXPECTED_15_FIELDS:
         value = payload.get(field_name)
         if not isinstance(value, str) or not value.strip():
@@ -282,7 +282,7 @@ def evaluate_qgen_payload(
         if not isinstance(digest_val, str) or not DIGEST_RE.match(digest_val):
             reasons.append(f"INVALID_DIGEST:{digest_field}")
 
-    # 2. Segregação QG-5 e trava HUMAN_GENOMIC_DATA=NOT_AUTHORIZED em v0.1 (QG-I03)
+    # 2. Segregação QG-5 e trava HUMAN_GENOMIC_DATA=NOT_AUTHORIZED em v0.1 (QG-I05 / QG-I06)
     qg5_domain = payload.get("qg5_domain")
     if qg5_domain not in EXPECTED_QG5_DOMAINS:
         reasons.append("INVALID_OR_MISSING_QG5_DOMAIN")
@@ -297,7 +297,7 @@ def evaluate_qgen_payload(
     ):
         reasons.append("SYNTHETIC_DOMAIN_ATTESTATION_MISSING")
 
-    # 3. Conformidade NIH GDS + LGPD art. 11: consentimento, finalidade, acesso e identidade (QG-I05 / QG-I06)
+    # 3. Conformidade NIH GDS + LGPD art. 11: consentimento, finalidade, acesso e identidade (QG-I06)
     consent_status = payload.get("consent_status")
     if consent_status != "NOT_APPLICABLE_PUBLIC_SYNTHETIC":
         reasons.append(f"CONSENT_MISSING_OR_INCOMPATIBLE:{consent_status}")
@@ -540,10 +540,18 @@ def test_governance_contract_five_domains_nih_lgpd_and_invariants(
     assert "INDETERMINATE" in fail_closed_block
     assert "verifier_identity_ref == producer_identity_ref" in fail_closed_block
 
-    # Todas as 5 invariantes QG-I03, QG-I05, QG-I06, QG-I08, QG-I10 presentes em ambos os contratos
+    # Todas as 5 invariantes canônicas QG-I03, QG-I05, QG-I06, QG-I08, QG-I10 presentes em ambos
     for inv in EXPECTED_INVARIANTS:
         assert inv in governance_md
         assert inv in evidence_md
+
+    # Semântica canônica preservada em ambos os contratos (sem troca entre QG-I03/I05/I06)
+    assert "IA ≠ evidência experimental" in governance_md
+    assert "Rastreabilidade total (`Evidence Ledger`)" in governance_md
+    assert "Consentimento e acesso em dados humanos" in governance_md
+    assert "IA ≠ evidência experimental" in evidence_md
+    assert "Rastreabilidade total (`Evidence Ledger`)" in evidence_md
+    assert "Consentimento e acesso em dados humanos" in evidence_md
 
 
 def test_evidence_contract_chain_artifact_types_15_fields_and_action_gate(
@@ -662,7 +670,7 @@ def test_fail_closed_indeterminate_on_clinical_release_without_action_gate_qg_i1
     assert "ACTION_GATE_SELF_ISSUED_FORBIDDEN" in result_self["reasons"]
 
 
-def test_fail_closed_indeterminate_on_human_genomic_data_in_v0_1_qg_i03(
+def test_fail_closed_indeterminate_on_human_genomic_data_in_v0_1_qg_i06(
     loaded_artifacts: tuple[str, str, dict[str, Any]],
 ) -> None:
     _, _, provenance_schema = loaded_artifacts

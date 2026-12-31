@@ -187,7 +187,9 @@ def validate_qgen_data_governance_contract(repo_root: Path) -> None:
         errors.append("GovernanceInvariants.qg_i06_enforced deve fixar true")
 
     validator = _build_validator(schema)
-    if validator is not None:
+    if validator is None:
+        errors.append("dependência obrigatória jsonschema ausente — instale jsonschema==4.23.0")
+    else:
         valid_payload = _valid_data_governance_payload()
         errs = list(validator.iter_errors(valid_payload))
         if errs:

@@ -68,7 +68,10 @@ def _copy_windows11_repo_fixture(tmp_path: Path) -> Path:
 
 def _parse_json_stdout(proc: subprocess.CompletedProcess[str]) -> dict[str, Any]:
     parsed = json.loads(proc.stdout)
-    assert isinstance(parsed, dict)
+    if not isinstance(parsed, dict):
+        raise AssertionError(
+            f"FAIL_CLOSED: saída JSON esperada como objeto dict, obtido: {type(parsed).__name__}"
+        )
     return parsed
 
 
@@ -187,13 +190,13 @@ def test_cli_rejects_missing_registered_artifact(tmp_path: Path) -> None:
 def test_cli_rejects_duplicate_schema_id(tmp_path: Path) -> None:
     """Falha fechado quando dois schemas Windows 11 declaram o mesmo `$id`."""
     fake_root = _copy_windows11_repo_fixture(tmp_path)
-    env_lock_schema = fake_root / "docs/contracts/windows11-environment-lock-v0.1.schema.json"
-    surface_schema = fake_root / "docs/contracts/windows11-surface-approval-v0.1.schema.json"
+    vm_qual_schema = fake_root / "docs/contracts/windows11-vm-qualification-v0.1.schema.json"
+    e1_manifests_schema = fake_root / "docs/contracts/windows11-e1-manifests-v0.1.schema.json"
 
-    env_doc = json.loads(env_lock_schema.read_text(encoding="utf-8"))
-    surf_doc = json.loads(surface_schema.read_text(encoding="utf-8"))
-    surf_doc["$id"] = env_doc["$id"]
-    surface_schema.write_text(json.dumps(surf_doc, indent=2), encoding="utf-8")
+    vm_doc = json.loads(vm_qual_schema.read_text(encoding="utf-8"))
+    e1_doc = json.loads(e1_manifests_schema.read_text(encoding="utf-8"))
+    e1_doc["$id"] = vm_doc["$id"]
+    e1_manifests_schema.write_text(json.dumps(e1_doc, indent=2), encoding="utf-8")
 
     proc = _run_cli_optimized("--repo-root", str(fake_root), "--json")
     assert proc.returncode == 1
@@ -237,7 +240,7 @@ def test_cli_rejects_fabricated_sha256_hash(tmp_path: Path) -> None:
 def test_cli_rejects_corrupted_draft_2020_12_schema(tmp_path: Path) -> None:
     """Falha fechado quando um schema Windows 11 viola o meta-schema Draft 2020-12."""
     fake_root = _copy_windows11_repo_fixture(tmp_path)
-    schema_path = fake_root / "docs/contracts/windows11-environment-lock-v0.1.schema.json"
+    schema_path = fake_root / "docs/contracts/windows11-vm-qualification-v0.1.schema.json"
     schema_doc = json.loads(schema_path.read_text(encoding="utf-8"))
     schema_doc["type"] = "invalid_json_schema_type"
     schema_path.write_text(json.dumps(schema_doc, indent=2), encoding="utf-8")

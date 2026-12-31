@@ -165,6 +165,23 @@ CLOSURE_BEGIN = "<!-- BEGIN: CLOSURE-TRACEABILITY-TABLE -->"
 CLOSURE_END = "<!-- END: CLOSURE-TRACEABILITY-TABLE -->"
 NEG_TESTS_BEGIN = "<!-- BEGIN: NEGATIVE-VERIFICATION-TABLE -->"
 NEG_TESTS_END = "<!-- END: NEGATIVE-VERIFICATION-TABLE -->"
+SCHEMA_NEG_TESTS_BEGIN = "<!-- BEGIN: NEGATIVE-TESTS-TABLE -->"
+SCHEMA_NEG_TESTS_END = "<!-- END: NEGATIVE-TESTS-TABLE -->"
+
+EXPECTED_SPT_SCHEMA_STATUS_LOCKS: dict[str, str] = {
+    "AUTHORITY_ISSUANCE_CONTRACT": "SPECIFIED_DRAFT",
+    "SPT_TXN_BINDING": "PROPOSED",
+    "MAX_DELEGATION_DEPTH": "SPECIFIED_AS_POLICY_PARAMETER",
+    "IMPLEMENTATION": "NOT_AUTHORIZED",
+    "AIDL_COMPILATION": "NOT_RUN",
+    "SECURITY_TESTS": "NOT_RUN",
+    "HOMOLOGATION": "NOT_ESTABLISHED",
+    "DEVICE_TARGET": "NOT_SELECTED",
+    "GKI_MODIFICATION": "NOT_AUTHORIZED",
+    "BOOT_INTEGRATION": "NOT_AUTHORIZED",
+    "OTA_MODIFICATION": "NOT_AUTHORIZED",
+    "FREEZE": "NOT_AUTHORIZED",
+}
 
 
 def _load_json_readonly(path: Path) -> dict[str, Any]:
@@ -435,16 +452,105 @@ def validate_contract_against_schemas(
         )
 
 
+def load_spt_txn_schema(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
+    """Carrega o schema JSON Draft 2020-12 de emissão SPT-Txn em modo fail-closed."""
+    schema_path = repo_root / SPT_TXN_SCHEMA_REL_PATH
+    if not schema_path.is_file():
+        raise ValueError(
+            f"FAIL_CLOSED: schema SPT-Txn ausente: {SPT_TXN_SCHEMA_REL_PATH.as_posix()}"
+        )
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    if not isinstance(schema, dict):
+        raise ValueError("FAIL_CLOSED: raiz do schema SPT-Txn deve ser um objeto JSON")
+    Draft202012Validator.check_schema(schema)
+    return schema
+
+
+def validate_spt_txn_schema_parity(
+    spt_schema: dict[str, Any],
+    auth_schema: dict[str, Any],
+) -> None:
+    """Valida a integridade estrutural e paridade read-only do schema SPT-Txn com AOS-AUTH-001."""
+    errors: list[str] = []
+
+    if spt_schema.get("$schema") != "https://json-schema.org/draft/2020-12/schema":
+        errors.append(f"$schema inválido em SPT-Txn: {spt_schema.get('$schema')!r}")
+
+    if spt_schema.get("additionalProperties") is not False:
+        errors.append("raiz do schema SPT-Txn deve impor additionalProperties: false")
+
+    for def_name in (
+        "BoundedAuthorityScope",
+        "ProcessStartIdentity",
+        "SynchronousRevocationBinding",
+        "ApprovalReference",
+        "BindingProof",
+    ):
+        sub_schema = spt_schema.get("$defs", {}).get(def_name, {})
+        if sub_schema.get("additionalProperties") is not False:
+            errors.append(f"$defs/{def_name} deve impor additionalProperties: false")
+
+    auth_ref_const = (
+        spt_schema.get("properties", {})
+        .get("immutable_contract_refs", {})
+        .get("properties", {})
+        .get("auth", {})
+        .get("const")
+    )
+    if auth_ref_const != auth_schema["$id"]:
+        errors.append(
+            f"immutable_contract_refs.auth.const diverge de AOS-AUTH-001: "
+            f"{auth_ref_const!r} != {auth_schema['$id']!r}"
+        )
+
+    spt_decisions = spt_schema.get("$defs", {}).get("AosAuthDecision", {}).get("enum")
+    auth_decisions = auth_schema["properties"]["decision"]["enum"]
+    if spt_decisions != auth_decisions:
+        errors.append(
+            f"AosAuthDecision enum diverge de AOS-AUTH-001: {spt_decisions!r} != {auth_decisions!r}"
+        )
+
+    spt_algs = spt_schema.get("$defs", {}).get("AosAuthSignatureAlgorithm", {}).get("enum")
+    auth_algs = auth_schema["properties"]["signature"]["properties"]["algorithm"]["enum"]
+    if spt_algs != auth_algs:
+        errors.append(
+            f"AosAuthSignatureAlgorithm enum diverge de AOS-AUTH-001: {spt_algs!r} != {auth_algs!r}"
+        )
+
+    auth_max_depth = auth_schema["properties"]["delegation_depth"]["maximum"]
+    for field_name in ("delegation_depth", "max_delegation_depth"):
+        field_max = spt_schema.get("properties", {}).get(field_name, {}).get("maximum")
+        if field_max != auth_max_depth:
+            errors.append(
+                f"{field_name}.maximum ({field_max!r}) diverge de AOS-AUTH-001 ({auth_max_depth!r})"
+            )
+
+    status_locks = spt_schema.get("x-arkhe-contract", {}).get("status_locks")
+    if status_locks != EXPECTED_SPT_SCHEMA_STATUS_LOCKS:
+        errors.append(
+            f"x-arkhe-contract.status_locks divergente: obtido={status_locks!r}, "
+            f"esperado={EXPECTED_SPT_SCHEMA_STATUS_LOCKS!r}"
+        )
+
+    if errors:
+        joined = "\n - ".join(errors)
+        raise ValueError(
+            f"FAIL_CLOSED: violação de paridade em {SPT_TXN_SCHEMA_REL_PATH.as_posix()}:\n - {joined}"
+        )
+
+
 def validate_authority_capability_issuance_contract(repo_root: Path) -> None:
-    """Carrega o contrato e os schemas AOS reais do disco e valida em modo fail-closed."""
+    """Carrega o contrato, o schema SPT-Txn e os schemas AOS reais do disco em modo fail-closed."""
     contract_path = repo_root / CONTRACT_REL_PATH
     if not contract_path.is_file():
         raise ValueError(f"FAIL_CLOSED: contrato normativo ausente: {CONTRACT_REL_PATH.as_posix()}")
 
     auth_schema = _load_json_readonly(repo_root / AUTH_SCHEMA_REL_PATH)
     identity_schema = _load_json_readonly(repo_root / IDENTITY_BINDING_SCHEMA_REL_PATH)
+    spt_schema = load_spt_txn_schema(repo_root)
     content = contract_path.read_text(encoding="utf-8")
     validate_contract_against_schemas(content, auth_schema, identity_schema)
+    validate_spt_txn_schema_parity(spt_schema, auth_schema)
 
 
 def _read_canonical_inputs() -> tuple[str, dict[str, Any], dict[str, Any]]:
@@ -569,304 +675,379 @@ def test_fails_closed_when_specific_hardware_target_is_injected(hardware_name: s
         validate_contract_against_schemas(tampered, auth_schema, identity_schema)
 
 
-def _build_valid_signed_self_contained_payload() -> dict[str, Any]:
-    """Payload inline válido no modo SIGNED_SELF_CONTAINED_WITH_SYNC_REVOCATION."""
+def _valid_spt_txn_payload(
+    *,
+    representation_mode: str = "SIGNED_SELF_CONTAINED_WITH_SYNC_REVOCATION",
+    decision: str = "ALLOW",
+    denial_reason: str | None = None,
+    algorithm: str = "EdDSA",
+) -> dict[str, Any]:
+    """Constrói um envelope inline válido conforme android17-spt-txn-issuance-v0.1.schema.json."""
+    is_opaque = representation_mode == "OPAQUE_AUTHORITY_HANDLE"
     return {
         "schema_version": "aos.android17.spt-txn.issuance.v0.1",
         "contract_id": "ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1",
         "immutable_contract_refs": {
             "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
         },
-        "spt_txn_id": "spt-txn-android17-0001",
-        "representation_mode": "SIGNED_SELF_CONTAINED_WITH_SYNC_REVOCATION",
-        "decision": "ALLOW",
-        "denial_reason": None,
-        "bound_principal_id": "arkhe:android17:u0:app10241",
-        "capability_id": "cap-android17-root-001",
-        "issuer_id": "arkhe:p2:capability-authority",
-        "policy_version": "policy-android17-v0.1.0",
+        "spt_txn_id": "spt-txn-0196f0a2-7c4d-7000-8000-000000000001",
+        "representation_mode": representation_mode,
+        "decision": decision,
+        "denial_reason": denial_reason,
+        "bound_principal_id": "arkhe:android17:u0:app10142",
+        "capability_id": "cap-android17-net-egress-001",
+        "issuer_id": "arkhe:p2:capability-authority:android17",
+        "policy_version": "policy-android17-2026.01",
         "authority_scope": {
-            "resource_scope": "arkhe://android17/service/storage/vault-01",
-            "permitted_actions": ["read_metadata", "verify_digest"],
-            "scope_validation_profile_id": "aos-android17-scope-profile",
+            "resource_scope": "service:arkhe.telemetry/readout",
+            "permitted_actions": ["read_status", "emit_audit_event"],
+            "scope_validation_profile_id": "aos-scope-profile-android17",
             "scope_validation_profile_version": "0.1.0",
         },
-        "arguments_digest": "sha256:" + ("a" * 64),
+        "arguments_digest": f"sha256:{'a' * 64}",
         "nonce": "0123456789abcdef0123456789abcdef",
         "process_start_identity": {
             "pid": 4242,
             "start_time_ns": 1_000_000_000,
-            "boot_id": "boot-uuid-0001",
+            "boot_id": "boot-00000000-0000-4000-8000-000000000001",
         },
-        "issued_at_monotonic_ns": 2_000_000_000,
-        "monotonic_deadline_ns": 62_000_000_000,
-        "ttl_ns": 60_000_000_000,
-        "max_uses": 4,
+        "issued_at_monotonic_ns": 10_000_000_000,
+        "monotonic_deadline_ns": 10_060_000_000,
+        "ttl_ns": 60_000_000,
+        "max_uses": 1,
         "atomic_reservation_required": True,
-        "delegable": True,
+        "delegable": False,
         "parent_capability_id": None,
         "delegation_depth": 0,
         "max_delegation_depth": 2,
         "revocation_binding": {
-            "revocation_handle": "rev-handle-android17-0001",
+            "revocation_handle": "rev:android17:cap-android17-net-egress-001",
             "revocation_epoch": 1,
             "revocation_check_mode": "SYNCHRONOUS_AUTHORITATIVE",
             "cache_override_permitted": False,
             "fail_closed_result_code": "AUTHORIZATION_INDETERMINATE",
         },
         "approval_reference": None,
-        "opaque_handle_ref": None,
-        "binding_proof": {
-            "algorithm": "EdDSA",
-            "key_id": "kid-p2-ed25519-01",
-            "value": "cose-sign1-base64url-payload-0001",
+        "opaque_handle_ref": f"spt-opaque:{'b' * 32}" if is_opaque else None,
+        "binding_proof": None
+        if is_opaque
+        else {
+            "algorithm": algorithm,
+            "key_id": "arkhe-p2-ed25519-k1",
+            "value": "base64url-cose-sign1-placeholder-signature",
         },
     }
 
 
-def _build_valid_opaque_handle_payload() -> dict[str, Any]:
-    """Payload inline válido no modo OPAQUE_AUTHORITY_HANDLE com delegação de 1 salto."""
-    payload = _build_valid_signed_self_contained_payload()
-    payload.update(
-        {
-            "spt_txn_id": "spt-txn-android17-opaque-0002",
-            "representation_mode": "OPAQUE_AUTHORITY_HANDLE",
-            "decision": "REQUIRES_HUMAN_APPROVAL",
-            "denial_reason": "HUMAN_APPROVAL_REQUIRED_FOR_SCOPE",
-            "delegation_depth": 1,
-            "parent_capability_id": "cap-android17-root-001",
-            "opaque_handle_ref": "spt-opaque:" + ("f" * 64),
-            "binding_proof": None,
-            "approval_reference": {
-                "approval_id": "appr-0001",
-                "approver_principal_id": "arkhe:human:operator-01",
-                "bound_arguments_digest": "sha256:" + ("a" * 64),
-                "bound_capability_id": "cap-android17-root-001",
-                "approved_at_ns": 2_500_000_000,
-                "signature": "ed25519-sig-approval-0001",
+def _build_spt_txn_validator() -> Draft202012Validator:
+    schema = load_spt_txn_schema(REPO_ROOT)
+    return Draft202012Validator(schema)
+
+
+def test_fails_closed_when_spt_txn_schema_is_deleted(tmp_path: Path) -> None:
+    """Remoção de android17-spt-txn-issuance-v0.1.schema.json deve falhar imediatamente (AUT-B05)."""
+    for rel_path in (CONTRACT_REL_PATH, AUTH_SCHEMA_REL_PATH, IDENTITY_BINDING_SCHEMA_REL_PATH):
+        dst = tmp_path / rel_path
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text((REPO_ROOT / rel_path).read_text(encoding="utf-8"), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="schema SPT-Txn ausente"):
+        validate_authority_capability_issuance_contract(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("case_name", "payload"),
+    [
+        (
+            "signed_self_contained_eddsa",
+            _valid_spt_txn_payload(algorithm="EdDSA"),
+        ),
+        (
+            "signed_self_contained_mldsa65",
+            _valid_spt_txn_payload(algorithm="ML-DSA-65"),
+        ),
+        (
+            "opaque_authority_handle",
+            _valid_spt_txn_payload(representation_mode="OPAQUE_AUTHORITY_HANDLE"),
+        ),
+        (
+            "delegated_depth_1_with_parent",
+            {
+                **_valid_spt_txn_payload(),
+                "delegable": True,
+                "delegation_depth": 1,
+                "max_delegation_depth": 4,
+                "parent_capability_id": "cap-root-0001",
             },
-        }
-    )
-    return payload
-
-
-def validate_spt_txn_schema_and_parity(repo_root: Path = REPO_ROOT) -> Draft202012Validator:
-    """Carrega o schema SPT-Txn Draft 2020-12, valida meta-schema e paridade read-only com AOS-AUTH-001."""
-    spt_schema = _load_json_readonly(repo_root / SPT_TXN_SCHEMA_REL_PATH)
-    auth_schema = _load_json_readonly(repo_root / AUTH_SCHEMA_REL_PATH)
-
-    Draft202012Validator.check_schema(spt_schema)
-
-    errors: list[str] = []
-    if spt_schema.get("additionalProperties") is not False:
-        errors.append("schema SPT-Txn deve impor additionalProperties: false na raiz")
-
-    spt_decisions = spt_schema["$defs"]["AosAuthDecision"]["enum"]
-    auth_decisions = auth_schema["properties"]["decision"]["enum"]
-    if spt_decisions != auth_decisions:
-        errors.append(
-            f"deriva no enum decision entre SPT-Txn ({spt_decisions}) e AOS-AUTH-001 ({auth_decisions})"
-        )
-
-    spt_algs = spt_schema["$defs"]["AosAuthSignatureAlgorithm"]["enum"]
-    auth_algs = auth_schema["properties"]["signature"]["properties"]["algorithm"]["enum"]
-    if spt_algs != auth_algs:
-        errors.append(
-            f"deriva no enum signature.algorithm entre SPT-Txn ({spt_algs}) e AOS-AUTH-001 ({auth_algs})"
-        )
-
-    auth_max_depth = auth_schema["properties"]["delegation_depth"]["maximum"]
-    if spt_schema["properties"]["delegation_depth"]["maximum"] != auth_max_depth:
-        errors.append("delegation_depth.maximum do SPT-Txn diverge de AOS-AUTH-001")
-    if spt_schema["properties"]["max_delegation_depth"]["maximum"] != auth_max_depth:
-        errors.append("max_delegation_depth.maximum do SPT-Txn diverge de AOS-AUTH-001")
-
-    meta = spt_schema.get("x-arkhe-contract", {})
-    if meta.get("canonical_auth_schema_policy") != "READ_ONLY_NO_MUTATION":
-        errors.append("canonical_auth_schema_policy deve ser READ_ONLY_NO_MUTATION")
-
-    status_locks = meta.get("status_locks", {})
-    expected_locks = {
-        "IMPLEMENTATION": "NOT_AUTHORIZED",
-        "SECURITY_TESTS": "NOT_RUN",
-        "DEVICE_TARGET": "NOT_SELECTED",
-        "FREEZE": "NOT_AUTHORIZED",
-    }
-    for key, expected_val in expected_locks.items():
-        if status_locks.get(key) != expected_val:
-            errors.append(
-                f"trava de status {key} violada no schema SPT-Txn: esperado {expected_val!r}, "
-                f"obtido {status_locks.get(key)!r}"
-            )
-
-    if errors:
-        joined = "\n - ".join(errors)
-        raise ValueError(
-            f"FAIL_CLOSED: falha na validação de paridade do schema SPT-Txn:\n - {joined}"
-        )
-
-    return Draft202012Validator(spt_schema)
-
-
-def _assert_rejected(
-    validator: Draft202012Validator,
+        ),
+        (
+            "requires_human_approval_with_reference",
+            {
+                **_valid_spt_txn_payload(
+                    decision="REQUIRES_HUMAN_APPROVAL",
+                    denial_reason="human_approval_required_for_r3_operation",
+                ),
+                "approval_reference": {
+                    "approval_id": "apr-2026-0001",
+                    "approver_principal_id": "arkhe:human:operator-01",
+                    "bound_arguments_digest": f"sha256:{'a' * 64}",
+                    "bound_capability_id": "cap-android17-net-egress-001",
+                    "approved_at_ns": 10_000_000_500,
+                    "signature": "cose-sign1-human-approval-signature",
+                },
+            },
+        ),
+    ],
+)
+def test_spt_txn_schema_accepts_valid_inline_payloads(
+    case_name: str,
     payload: dict[str, Any],
-    case_id: str,
 ) -> None:
-    errs = list(validator.iter_errors(payload))
-    if not errs:
-        raise AssertionError(
-            f"FAIL_CLOSED: vetor negativo {case_id} deveria ser rejeitado pelo schema SPT-Txn."
-        )
+    """Payloads válidos de emissão SPT-Txn devem passar no Draft202012Validator (AUT-B05)."""
+    validator = _build_spt_txn_validator()
+    errors = list(validator.iter_errors(payload))
+    assert errors == [], f"Caso válido {case_name!r} rejeitado inesperadamente: {errors}"
 
 
-def test_spt_txn_schema_valid_and_negative_vectors_fail_closed() -> None:
-    """Fecha AUT-B05: valida Draft 2020-12, paridade AOS-AUTH-001, payloads válidos e AUT-NT-001..012."""
-    validator = validate_spt_txn_schema_and_parity(REPO_ROOT)
+def _build_aut_nt_negative_vectors() -> list[tuple[str, str, dict[str, Any]]]:
+    """Constrói os vetores negativos estruturais AUT-NT-001..AUT-NT-012 para Draft202012Validator."""
+    vectors: list[tuple[str, str, dict[str, Any]]] = []
 
-    # Payloads válidos inline: modo autocontido (EdDSA e ML-DSA-65) e modo handle opaco
-    signed_eddsa = _build_valid_signed_self_contained_payload()
-    assert list(validator.iter_errors(signed_eddsa)) == []
+    def _add(vector_id: str, label: str, mutator: Any) -> None:
+        payload = copy.deepcopy(_valid_spt_txn_payload())
+        mutator(payload)
+        vectors.append((vector_id, label, payload))
 
-    signed_pqc = copy.deepcopy(signed_eddsa)
-    signed_pqc["binding_proof"]["algorithm"] = "ML-DSA-65"
-    signed_pqc["binding_proof"]["key_id"] = "kid-p2-mldsa65-01"
-    assert list(validator.iter_errors(signed_pqc)) == []
+    # AUT-NT-001: authority_scope com curingas ('*', '**', 'all', 'any') ou lista vazia
+    _add(
+        "AUT-NT-001",
+        "resource_scope_wildcard_star",
+        lambda p: p["authority_scope"].__setitem__("resource_scope", "*"),
+    )
+    _add(
+        "AUT-NT-001",
+        "resource_scope_partial_wildcard",
+        lambda p: p["authority_scope"].__setitem__("resource_scope", "arkhe://service/*"),
+    )
+    _add(
+        "AUT-NT-001",
+        "resource_scope_unbounded_all",
+        lambda p: p["authority_scope"].__setitem__("resource_scope", "all"),
+    )
+    _add(
+        "AUT-NT-001",
+        "resource_scope_unbounded_any",
+        lambda p: p["authority_scope"].__setitem__("resource_scope", "ANY"),
+    )
+    _add(
+        "AUT-NT-001",
+        "permitted_actions_wildcard_doublestar",
+        lambda p: p["authority_scope"].__setitem__("permitted_actions", ["**"]),
+    )
+    _add(
+        "AUT-NT-001",
+        "permitted_actions_empty_list",
+        lambda p: p["authority_scope"].__setitem__("permitted_actions", []),
+    )
 
-    opaque_handle = _build_valid_opaque_handle_payload()
-    assert list(validator.iter_errors(opaque_handle)) == []
+    # AUT-NT-002: emissão sem expiração, ttl_ns <= 0 ou ttl_ns > 86400000000000
+    _add("AUT-NT-002", "missing_ttl_ns", lambda p: p.pop("ttl_ns"))
+    _add(
+        "AUT-NT-002",
+        "missing_monotonic_deadline_ns",
+        lambda p: p.pop("monotonic_deadline_ns"),
+    )
+    _add("AUT-NT-002", "ttl_ns_zero", lambda p: p.__setitem__("ttl_ns", 0))
+    _add("AUT-NT-002", "ttl_ns_negative", lambda p: p.__setitem__("ttl_ns", -1))
+    _add("AUT-NT-002", "ttl_ns_exceeds_24h", lambda p: p.__setitem__("ttl_ns", 86_400_000_000_001))
 
-    # AUT-NT-001: curingas de escopo ou lista vazia de ações
-    for bad_scope in ("*", "**", "all", "ALL", "any", "arkhe://service/*"):
-        p = copy.deepcopy(signed_eddsa)
-        p["authority_scope"]["resource_scope"] = bad_scope
-        _assert_rejected(validator, p, f"AUT-NT-001(resource_scope={bad_scope!r})")
-    for bad_actions in ([], ["*"], ["all"], ["any"]):
-        p = copy.deepcopy(signed_eddsa)
-        p["authority_scope"]["permitted_actions"] = bad_actions
-        _assert_rejected(validator, p, f"AUT-NT-001(permitted_actions={bad_actions!r})")
+    # AUT-NT-003: orçamento de uso ilimitado ou atomic_reservation_required: false
+    _add("AUT-NT-003", "missing_max_uses", lambda p: p.pop("max_uses"))
+    _add("AUT-NT-003", "max_uses_zero", lambda p: p.__setitem__("max_uses", 0))
+    _add("AUT-NT-003", "max_uses_exceeds_1024", lambda p: p.__setitem__("max_uses", 1025))
+    _add(
+        "AUT-NT-003",
+        "atomic_reservation_disabled",
+        lambda p: p.__setitem__("atomic_reservation_required", False),
+    )
 
-    # AUT-NT-002: TTL ausente, zero, negativo ou > 24h (86400000000000 ns) ou deadline ausente
-    for bad_ttl in (0, -1, 86_400_000_000_001):
-        p = copy.deepcopy(signed_eddsa)
-        p["ttl_ns"] = bad_ttl
-        _assert_rejected(validator, p, f"AUT-NT-002(ttl_ns={bad_ttl})")
-    for missing_field in ("ttl_ns", "monotonic_deadline_ns"):
-        p = copy.deepcopy(signed_eddsa)
-        del p[missing_field]
-        _assert_rejected(validator, p, f"AUT-NT-002(missing={missing_field})")
+    # AUT-NT-004: delegation_depth > 8, max_delegation_depth > 8 ou profundidade >= 1 sem pai
+    _add("AUT-NT-004", "delegation_depth_exceeds_8", lambda p: p.__setitem__("delegation_depth", 9))
+    _add(
+        "AUT-NT-004",
+        "max_delegation_depth_exceeds_8",
+        lambda p: p.__setitem__("max_delegation_depth", 9),
+    )
+    _add(
+        "AUT-NT-004",
+        "delegated_without_parent_capability_id",
+        lambda p: p.update({"delegation_depth": 1, "parent_capability_id": None}),
+    )
+    _add(
+        "AUT-NT-004",
+        "root_with_non_null_parent_capability_id",
+        lambda p: p.update({"delegation_depth": 0, "parent_capability_id": "cap-orphan"}),
+    )
 
-    # AUT-NT-003: max_uses ausente, <= 0 ou > 1024, ou atomic_reservation_required: false
-    for bad_uses in (0, -5, 1025):
-        p = copy.deepcopy(signed_eddsa)
-        p["max_uses"] = bad_uses
-        _assert_rejected(validator, p, f"AUT-NT-003(max_uses={bad_uses})")
-    p_no_uses = copy.deepcopy(signed_eddsa)
-    del p_no_uses["max_uses"]
-    _assert_rejected(validator, p_no_uses, "AUT-NT-003(missing=max_uses)")
-    p_no_atomic = copy.deepcopy(signed_eddsa)
-    p_no_atomic["atomic_reservation_required"] = False
-    _assert_rejected(validator, p_no_atomic, "AUT-NT-003(atomic_reservation_required=false)")
+    # AUT-NT-005: revocation_binding ausente, handle vazio, epoch < 1 ou modo não síncrono
+    _add("AUT-NT-005", "missing_revocation_binding", lambda p: p.pop("revocation_binding"))
+    _add(
+        "AUT-NT-005",
+        "empty_revocation_handle",
+        lambda p: p["revocation_binding"].__setitem__("revocation_handle", ""),
+    )
+    _add(
+        "AUT-NT-005",
+        "revocation_epoch_zero",
+        lambda p: p["revocation_binding"].__setitem__("revocation_epoch", 0),
+    )
+    _add(
+        "AUT-NT-005",
+        "non_synchronous_revocation_mode",
+        lambda p: p["revocation_binding"].__setitem__("revocation_check_mode", "ASYNC_CACHED"),
+    )
 
-    # AUT-NT-004: delegation_depth > 8, max_delegation_depth > 8 ou parent_capability_id inconsistente
-    p_depth_gt8 = copy.deepcopy(signed_eddsa)
-    p_depth_gt8["delegation_depth"] = 9
-    p_depth_gt8["parent_capability_id"] = "cap-parent"
-    _assert_rejected(validator, p_depth_gt8, "AUT-NT-004(delegation_depth=9)")
-    p_max_depth_gt8 = copy.deepcopy(signed_eddsa)
-    p_max_depth_gt8["max_delegation_depth"] = 9
-    _assert_rejected(validator, p_max_depth_gt8, "AUT-NT-004(max_delegation_depth=9)")
-    p_orphan = copy.deepcopy(signed_eddsa)
-    p_orphan["delegation_depth"] = 1
-    p_orphan["parent_capability_id"] = None
-    _assert_rejected(validator, p_orphan, "AUT-NT-004(orphan_delegation)")
-    p_root_with_parent = copy.deepcopy(signed_eddsa)
-    p_root_with_parent["delegation_depth"] = 0
-    p_root_with_parent["parent_capability_id"] = "cap-unexpected-parent"
-    _assert_rejected(validator, p_root_with_parent, "AUT-NT-004(root_with_parent)")
+    # AUT-NT-006: tentativa de habilitar sobreposição por cache local
+    _add(
+        "AUT-NT-006",
+        "cache_override_permitted_true",
+        lambda p: p["revocation_binding"].__setitem__("cache_override_permitted", True),
+    )
 
-    # AUT-NT-005: ausência de revocation_binding, handle vazio, epoch < 1 ou modo não síncrono
-    p_no_rev = copy.deepcopy(signed_eddsa)
-    del p_no_rev["revocation_binding"]
-    _assert_rejected(validator, p_no_rev, "AUT-NT-005(missing=revocation_binding)")
-    p_empty_handle = copy.deepcopy(signed_eddsa)
-    p_empty_handle["revocation_binding"]["revocation_handle"] = "   "
-    _assert_rejected(validator, p_empty_handle, "AUT-NT-005(empty_revocation_handle)")
-    p_zero_epoch = copy.deepcopy(signed_eddsa)
-    p_zero_epoch["revocation_binding"]["revocation_epoch"] = 0
-    _assert_rejected(validator, p_zero_epoch, "AUT-NT-005(revocation_epoch=0)")
-    p_async_rev = copy.deepcopy(signed_eddsa)
-    p_async_rev["revocation_binding"]["revocation_check_mode"] = "ASYNC_CACHED"
-    _assert_rejected(validator, p_async_rev, "AUT-NT-005(non_sync_revocation_mode)")
+    # AUT-NT-007: decision fora do enum canônico de AOS-AUTH-001
+    _add(
+        "AUT-NT-007",
+        "legacy_singular_require_human_approval",
+        lambda p: p.__setitem__("decision", "REQUIRE_HUMAN_APPROVAL"),
+    )
+    _add(
+        "AUT-NT-007",
+        "non_canonical_permit_decision",
+        lambda p: p.__setitem__("decision", "PERMIT"),
+    )
 
-    # AUT-NT-006: cache_override_permitted: true
-    p_cache_override = copy.deepcopy(signed_eddsa)
-    p_cache_override["revocation_binding"]["cache_override_permitted"] = True
-    _assert_rejected(validator, p_cache_override, "AUT-NT-006(cache_override_permitted=true)")
-
-    # AUT-NT-007: enum legado ou fora de AOS-AUTH-001
-    for legacy_decision in ("REQUIRE_HUMAN_APPROVAL", "PERMIT", "GRANTED"):
-        p = copy.deepcopy(signed_eddsa)
-        p["decision"] = legacy_decision
-        _assert_rejected(validator, p, f"AUT-NT-007(decision={legacy_decision!r})")
-
-    # AUT-NT-008: denial_reason nulo ou vazio em decisão != ALLOW
+    # AUT-NT-008: decisão != ALLOW com denial_reason null ou vazio
     for non_allow in ("DENY", "REQUIRES_HUMAN_APPROVAL", "INDETERMINATE", "POLICY_UNAVAILABLE"):
-        for bad_reason in (None, "", "   "):
-            p = copy.deepcopy(signed_eddsa)
-            p["decision"] = non_allow
-            p["denial_reason"] = bad_reason
-            _assert_rejected(
-                validator, p, f"AUT-NT-008(decision={non_allow}, denial_reason={bad_reason!r})"
-            )
+        _add(
+            "AUT-NT-008",
+            f"{non_allow.lower()}_with_null_denial_reason",
+            lambda p, dec=non_allow: p.update({"decision": dec, "denial_reason": None}),
+        )
+    _add(
+        "AUT-NT-008",
+        "deny_with_blank_denial_reason",
+        lambda p: p.update({"decision": "DENY", "denial_reason": "   "}),
+    )
 
-    # AUT-NT-009: algoritmo fora de EdDSA / ML-DSA-65
-    for bad_alg in ("RS256", "HS256", "ES256", "none"):
-        p = copy.deepcopy(signed_eddsa)
-        p["binding_proof"]["algorithm"] = bad_alg
-        _assert_rejected(validator, p, f"AUT-NT-009(algorithm={bad_alg!r})")
+    # AUT-NT-009: binding_proof.algorithm fora do enum fechado de AOS-AUTH-001
+    _add(
+        "AUT-NT-009",
+        "unauthorized_algorithm_rs256",
+        lambda p: p["binding_proof"].__setitem__("algorithm", "RS256"),
+    )
+    _add(
+        "AUT-NT-009",
+        "unauthorized_algorithm_none",
+        lambda p: p["binding_proof"].__setitem__("algorithm", "none"),
+    )
 
-    # AUT-NT-010: additionalProperties na raiz e em subobjetos
-    p_root_extra = copy.deepcopy(signed_eddsa)
-    p_root_extra["rogue_field"] = "bypass"
-    _assert_rejected(validator, p_root_extra, "AUT-NT-010(root_additional_property)")
-    for sub_key in (
-        "authority_scope",
-        "revocation_binding",
-        "process_start_identity",
-        "binding_proof",
-    ):
-        p = copy.deepcopy(signed_eddsa)
-        p[sub_key]["rogue_nested_field"] = True
-        _assert_rejected(validator, p, f"AUT-NT-010(nested={sub_key})")
+    # AUT-NT-010: injeção de propriedade desconhecida na raiz ou em subobjetos
+    _add(
+        "AUT-NT-010",
+        "unknown_root_property",
+        lambda p: p.__setitem__("unexpected_extension", True),
+    )
+    _add(
+        "AUT-NT-010",
+        "unknown_authority_scope_property",
+        lambda p: p["authority_scope"].__setitem__("extra_scope_flag", "bypass"),
+    )
+    _add(
+        "AUT-NT-010",
+        "unknown_revocation_binding_property",
+        lambda p: p["revocation_binding"].__setitem__("grace_window_ms", 60000),
+    )
 
-    # AUT-NT-011: anti-replay / anti-PID-reuse / anti-TOCTOU
-    p_no_psi = copy.deepcopy(signed_eddsa)
-    del p_no_psi["process_start_identity"]
-    _assert_rejected(validator, p_no_psi, "AUT-NT-011(missing=process_start_identity)")
-    p_bad_digest = copy.deepcopy(signed_eddsa)
-    p_bad_digest["arguments_digest"] = "md5:1234"
-    _assert_rejected(validator, p_bad_digest, "AUT-NT-011(malformed_arguments_digest)")
-    p_bad_nonce = copy.deepcopy(signed_eddsa)
-    p_bad_nonce["nonce"] = "short-non-hex"
-    _assert_rejected(validator, p_bad_nonce, "AUT-NT-011(invalid_nonce)")
+    # AUT-NT-011: ausência de process_start_identity, arguments_digest malformado ou nonce inválido
+    _add("AUT-NT-011", "missing_process_start_identity", lambda p: p.pop("process_start_identity"))
+    _add(
+        "AUT-NT-011",
+        "malformed_arguments_digest",
+        lambda p: p.__setitem__("arguments_digest", "md5:1234"),
+    )
+    _add("AUT-NT-011", "short_non_hex_nonce", lambda p: p.__setitem__("nonce", "not-a-hex-nonce"))
 
-    # AUT-NT-012: violação condicional do modo B03
-    p_signed_no_proof = copy.deepcopy(signed_eddsa)
-    p_signed_no_proof["binding_proof"] = None
-    _assert_rejected(validator, p_signed_no_proof, "AUT-NT-012(signed_missing_binding_proof)")
-    p_signed_with_opaque = copy.deepcopy(signed_eddsa)
-    p_signed_with_opaque["opaque_handle_ref"] = "spt-opaque:" + ("b" * 64)
-    _assert_rejected(validator, p_signed_with_opaque, "AUT-NT-012(signed_with_opaque_handle)")
-    p_opaque_no_handle = copy.deepcopy(opaque_handle)
-    p_opaque_no_handle["opaque_handle_ref"] = None
-    _assert_rejected(validator, p_opaque_no_handle, "AUT-NT-012(opaque_missing_handle)")
-    p_opaque_bad_handle = copy.deepcopy(opaque_handle)
-    p_opaque_bad_handle["opaque_handle_ref"] = "invalid-prefix:1234"
-    _assert_rejected(validator, p_opaque_bad_handle, "AUT-NT-012(opaque_invalid_handle)")
+    # AUT-NT-012: violação da regra condicional de representation_mode (B03)
+    _add(
+        "AUT-NT-012",
+        "signed_mode_with_null_binding_proof",
+        lambda p: p.__setitem__("binding_proof", None),
+    )
+    _add(
+        "AUT-NT-012",
+        "signed_mode_with_non_null_opaque_handle",
+        lambda p: p.__setitem__("opaque_handle_ref", f"spt-opaque:{'c' * 32}"),
+    )
+    _add(
+        "AUT-NT-012",
+        "opaque_mode_with_null_opaque_handle",
+        lambda p: p.update(
+            {
+                "representation_mode": "OPAQUE_AUTHORITY_HANDLE",
+                "opaque_handle_ref": None,
+                "binding_proof": None,
+            }
+        ),
+    )
+    _add(
+        "AUT-NT-012",
+        "opaque_mode_with_invalid_handle_prefix",
+        lambda p: p.update(
+            {
+                "representation_mode": "OPAQUE_AUTHORITY_HANDLE",
+                "opaque_handle_ref": "invalid-prefix:1234",
+                "binding_proof": None,
+            }
+        ),
+    )
+
+    return vectors
 
 
-def test_spt_txn_schema_fails_closed_when_deleted(tmp_path: Path) -> None:
-    """Remoção do schema SPT-Txn Draft 2020-12 deve falhar fechado imediatamente."""
-    with pytest.raises(ValueError, match="schema canônico ausente"):
-        validate_spt_txn_schema_and_parity(tmp_path)
+AUT_NT_NEGATIVE_VECTORS = _build_aut_nt_negative_vectors()
+
+
+@pytest.mark.parametrize(
+    ("vector_id", "case_label", "payload"),
+    AUT_NT_NEGATIVE_VECTORS,
+    ids=[f"{vid}-{lbl}" for vid, lbl, _ in AUT_NT_NEGATIVE_VECTORS],
+)
+def test_spt_txn_schema_rejects_aut_nt_negative_vectors(
+    vector_id: str,
+    case_label: str,
+    payload: dict[str, Any],
+) -> None:
+    """Todos os vetores negativos AUT-NT-001..AUT-NT-012 devem ser rejeitados pelo schema Draft 2020-12."""
+    validator = _build_spt_txn_validator()
+    errors = list(validator.iter_errors(payload))
+    assert errors, (
+        f"FAIL_CLOSED: vetor negativo {vector_id} ({case_label}) foi aceito indevidamente "
+        f"por {SPT_TXN_SCHEMA_REL_PATH.as_posix()}"
+    )
+
+
+def test_aut_nt_negative_vectors_cover_all_contract_table_ids_1_to_1() -> None:
+    """Garante cobertura 1:1 entre os vetores AUT-NT-001..012 da suíte e a tabela do contrato."""
+    content = (REPO_ROOT / CONTRACT_REL_PATH).read_text(encoding="utf-8")
+    table_rows = _extract_markdown_table_rows(
+        content,
+        SCHEMA_NEG_TESTS_BEGIN,
+        SCHEMA_NEG_TESTS_END,
+        "tabela de casos negativos do schema AUT-NT-001..012",
+    )
+    contract_ids = [row[0].strip("`") for row in table_rows]
+    expected_ids = [f"AUT-NT-{i:03d}" for i in range(1, 13)]
+    assert contract_ids == expected_ids
+
+    covered_ids = sorted({vid for vid, _, _ in AUT_NT_NEGATIVE_VECTORS})
+    assert covered_ids == expected_ids

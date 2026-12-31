@@ -97,12 +97,12 @@
     "authority_capability_issuance": {
       "doc_id": "ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1",
       "path": "docs/contracts/ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1.md",
-      "role": "Contrato normativo de emissão de autoridade e capacidades SPT-Txn no Android 17; proprietário de AUT-I01..I10, AUT-NT-001..012, AND-ISS-N001..N006 e AUT-B01..B08."
+      "role": "Contrato normativo de emissão de autoridade e capacidades SPT-Txn no Android 17; proprietário de AUT-I01..I10, AND-ISS-N001..N006, AUT-NT-001..012 e AUT-B01..B08."
     },
     "gm45k_baseline": {
       "doc_id": "ARKHE-GM45K-FACTORY-KERNEL-AND-BINDER-BASELINE-v0.1",
       "path": "docs/contracts/ARKHE-GM45K-FACTORY-KERNEL-AND-BINDER-BASELINE-v0.1.md",
-      "role": "Baseline documental de fábrica, kernel/GKI/KMI e adaptação Binder (GM45K), preservando DEVICE_TARGET_NOT_SELECTED nos contratos genéricos da Fase 1; proprietário de GM-I01..I12, GM-TM-01..07 e GM-CLOSE-01..05."
+      "role": "Baseline documental de fábrica, kernel/GKI/KMI e adaptação Binder para dispositivo de referência GM45K (sem selecionar alvo nos contratos genéricos da Fase 1); proprietário de GM-I01..I12, GM-TM-01..07 e GM-CLOSE-01..05."
     }
   },
   "invariant_namespaces": [
@@ -435,18 +435,6 @@
       ]
     },
     {
-      "namespace_id": "AUT-NT",
-      "owner_doc": "authority_capability_issuance",
-      "exclusive": true,
-      "status": "MIXED_SCHEMA_AND_NOT_RUN",
-      "pattern": "^AUT-NT-0(0[1-9]|1[0-2])$",
-      "count": 12,
-      "ids": [
-        "AUT-NT-001", "AUT-NT-002", "AUT-NT-003", "AUT-NT-004", "AUT-NT-005", "AUT-NT-006",
-        "AUT-NT-007", "AUT-NT-008", "AUT-NT-009", "AUT-NT-010", "AUT-NT-011", "AUT-NT-012"
-      ]
-    },
-    {
       "namespace_id": "AND-ISS-N",
       "owner_doc": "authority_capability_issuance",
       "exclusive": true,
@@ -455,6 +443,18 @@
       "count": 6,
       "ids": [
         "AND-ISS-N001", "AND-ISS-N002", "AND-ISS-N003", "AND-ISS-N004", "AND-ISS-N005", "AND-ISS-N006"
+      ]
+    },
+    {
+      "namespace_id": "AUT-NT",
+      "owner_doc": "authority_capability_issuance",
+      "exclusive": true,
+      "status": "NOT_RUN",
+      "pattern": "^AUT-NT-0(0[1-9]|1[0-2])$",
+      "count": 12,
+      "ids": [
+        "AUT-NT-001", "AUT-NT-002", "AUT-NT-003", "AUT-NT-004", "AUT-NT-005", "AUT-NT-006",
+        "AUT-NT-007", "AUT-NT-008", "AUT-NT-009", "AUT-NT-010", "AUT-NT-011", "AUT-NT-012"
       ]
     }
   ],

@@ -93,6 +93,16 @@
       "doc_id": "ARKHE-ANDROID17-VERIFICATION-PRIVACY-ATTESTATION-QUOTAS-CONTRACT-v0.1",
       "path": "docs/contracts/ARKHE-ANDROID17-VERIFICATION-PRIVACY-ATTESTATION-QUOTAS-CONTRACT-v0.1.md",
       "role": "Contrato consolidado pré-implementação cobrindo AND-B10 (Verificador Independente P1), AND-B11 (Exclusão LGPD P7/P1), AND-B12 (Atestação e limites de ro.boot.*) e AND-B13 (Quotas P3); proprietário exclusivo de AND-VQ-I01..I12, AND-VQ-NT-001..012 e AND-VQ-B01..B06."
+    },
+    "authority_capability_issuance": {
+      "doc_id": "ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1",
+      "path": "docs/contracts/ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1.md",
+      "role": "Contrato normativo de emissão de autoridade e capacidades SPT-Txn no Android 17; proprietário de AUT-I01..I10, AND-ISS-N001..N006, AUT-NT-001..012 e AUT-B01..B08."
+    },
+    "gm45k_baseline": {
+      "doc_id": "ARKHE-GM45K-FACTORY-KERNEL-AND-BINDER-BASELINE-v0.1",
+      "path": "docs/contracts/ARKHE-GM45K-FACTORY-KERNEL-AND-BINDER-BASELINE-v0.1.md",
+      "role": "Baseline documental de fábrica, kernel/GKI/KMI e adaptação Binder para dispositivo de referência GM45K (sem selecionar alvo nos contratos genéricos da Fase 1); proprietário de GM-I01..I12, GM-TM-01..07 e GM-CLOSE-01..05."
     }
   },
   "invariant_namespaces": [
@@ -196,6 +206,26 @@
         "AND-VQ-I05", "AND-VQ-I06", "AND-VQ-I07", "AND-VQ-I08",
         "AND-VQ-I09", "AND-VQ-I10", "AND-VQ-I11", "AND-VQ-I12"
       ]
+    },
+    {
+      "namespace_id": "AUT-I",
+      "owner_doc": "authority_capability_issuance",
+      "pattern": "^AUT-I(0[1-9]|10)$",
+      "count": 10,
+      "ids": [
+        "AUT-I01", "AUT-I02", "AUT-I03", "AUT-I04", "AUT-I05",
+        "AUT-I06", "AUT-I07", "AUT-I08", "AUT-I09", "AUT-I10"
+      ]
+    },
+    {
+      "namespace_id": "GM-I",
+      "owner_doc": "gm45k_baseline",
+      "pattern": "^GM-I(0[1-9]|1[0-2])$",
+      "count": 12,
+      "ids": [
+        "GM-I01", "GM-I02", "GM-I03", "GM-I04", "GM-I05", "GM-I06",
+        "GM-I07", "GM-I08", "GM-I09", "GM-I10", "GM-I11", "GM-I12"
+      ]
     }
   ],
   "threat_namespaces": [
@@ -240,6 +270,15 @@
       "ids": [
         "REC-T01", "REC-T02", "REC-T03", "REC-T04", "REC-T05", "REC-T06",
         "REC-T07", "REC-T08", "REC-T09", "REC-T10", "REC-T11", "REC-T12"
+      ]
+    },
+    {
+      "namespace_id": "GM-TM",
+      "owner_doc": "gm45k_baseline",
+      "pattern": "^GM-TM-0[1-7]$",
+      "count": 7,
+      "ids": [
+        "GM-TM-01", "GM-TM-02", "GM-TM-03", "GM-TM-04", "GM-TM-05", "GM-TM-06", "GM-TM-07"
       ]
     }
   ],
@@ -394,6 +433,29 @@
         "AND-VQ-NT-005", "AND-VQ-NT-006", "AND-VQ-NT-007", "AND-VQ-NT-008",
         "AND-VQ-NT-009", "AND-VQ-NT-010", "AND-VQ-NT-011", "AND-VQ-NT-012"
       ]
+    },
+    {
+      "namespace_id": "AND-ISS-N",
+      "owner_doc": "authority_capability_issuance",
+      "exclusive": true,
+      "status": "NOT_RUN",
+      "pattern": "^AND-ISS-N00[1-6]$",
+      "count": 6,
+      "ids": [
+        "AND-ISS-N001", "AND-ISS-N002", "AND-ISS-N003", "AND-ISS-N004", "AND-ISS-N005", "AND-ISS-N006"
+      ]
+    },
+    {
+      "namespace_id": "AUT-NT",
+      "owner_doc": "authority_capability_issuance",
+      "exclusive": true,
+      "status": "NOT_RUN",
+      "pattern": "^AUT-NT-0(0[1-9]|1[0-2])$",
+      "count": 12,
+      "ids": [
+        "AUT-NT-001", "AUT-NT-002", "AUT-NT-003", "AUT-NT-004", "AUT-NT-005", "AUT-NT-006",
+        "AUT-NT-007", "AUT-NT-008", "AUT-NT-009", "AUT-NT-010", "AUT-NT-011", "AUT-NT-012"
+      ]
     }
   ],
   "positive_test_namespaces": [
@@ -510,6 +572,24 @@
         "ids": [
           "AND-VQ-B01", "AND-VQ-B02", "AND-VQ-B03",
           "AND-VQ-B04", "AND-VQ-B05", "AND-VQ-B06"
+        ]
+      },
+      {
+        "namespace_id": "AUT-B",
+        "owner_doc": "authority_capability_issuance",
+        "count": 8,
+        "ids": [
+          "AUT-B01", "AUT-B02", "AUT-B03", "AUT-B04",
+          "AUT-B05", "AUT-B06", "AUT-B07", "AUT-B08"
+        ]
+      },
+      {
+        "namespace_id": "GM-CLOSE",
+        "owner_doc": "gm45k_baseline",
+        "local_prefix": "GM-CLOSE-",
+        "count": 5,
+        "ids": [
+          "GM-CLOSE-01", "GM-CLOSE-02", "GM-CLOSE-03", "GM-CLOSE-04", "GM-CLOSE-05"
         ]
       }
     ],

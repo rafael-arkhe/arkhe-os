@@ -29,6 +29,10 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 REGISTRY_PATH = (
     REPO_ROOT / "docs" / "contracts" / "android17-id-registry-and-reconciliation-v0.1.json"
 )
+ANDROID17_CONTRACT_DISCOVERY_GLOBS: tuple[str, ...] = (
+    "ARKHE-ANDROID*.md",
+    "ARKHE-GM45K-*.md",
+)
 
 FORBIDDEN_HARDWARE_TOKENS = (
     "pixel",
@@ -439,6 +443,83 @@ def test_android17_cross_contract_guard_fails_closed_on_unreconciled_blocker_or_
 
     with pytest.raises(ValueError, match="AND-HD-15"):
         validate_blockers_and_homologation_domains(tampered_registry, doc_texts)
+
+
+def validate_android17_contract_discovery(
+    registry: dict[str, Any],
+    repo_root: Path = REPO_ROOT,
+) -> None:
+    """Garante em modo fail-closed que todo contrato Android 17 / GM45K em docs/contracts/ está registrado."""
+    contracts_dir = repo_root / "docs" / "contracts"
+    if not contracts_dir.is_dir():
+        raise FileNotFoundError(f"Diretório de contratos ausente: {contracts_dir}")
+
+    discovered_paths = sorted(
+        {
+            path.relative_to(repo_root).as_posix()
+            for pattern in ANDROID17_CONTRACT_DISCOVERY_GLOBS
+            for path in contracts_dir.glob(pattern)
+            if path.is_file()
+        }
+    )
+    if not discovered_paths:
+        raise ValueError(
+            "FAIL_CLOSED: nenhum contrato Android 17/GM45K descoberto em docs/contracts/."
+        )
+
+    registered_paths = {meta["path"] for meta in registry["documents"].values()}
+    unregistered = sorted(set(discovered_paths) - registered_paths)
+    if unregistered:
+        raise ValueError(
+            "FAIL_CLOSED: contratos Android 17/GM45K fora do registro canônico "
+            f"android17-id-registry-and-reconciliation-v0.1.json: {unregistered}"
+        )
+
+    missing_on_disk = sorted(
+        meta["path"]
+        for meta in registry["documents"].values()
+        if not (repo_root / meta["path"]).is_file()
+    )
+    if missing_on_disk:
+        raise ValueError(
+            f"FAIL_CLOSED: documentos registrados ausentes no disco: {missing_on_disk}"
+        )
+
+
+def test_android17_and_gm45k_contracts_auto_discovered_in_registry() -> None:
+    """Garante que todos os contratos Android 17/GM45K no disco (incluindo AUT-* e GM-*) estão registrados."""
+    registry = load_registry()
+    assert "authority_capability_issuance" in registry["documents"]
+    assert "gm45k_baseline" in registry["documents"]
+    validate_android17_contract_discovery(registry, REPO_ROOT)
+
+
+@pytest.mark.parametrize(
+    "unregistered_filename",
+    [
+        "ARKHE-ANDROID17-UNREGISTERED-CONTRACT-v0.1.md",
+        "ARKHE-GM45K-UNREGISTERED-BASELINE-v0.1.md",
+    ],
+)
+def test_android17_contract_discovery_fails_closed_on_unregistered_contract(
+    tmp_path: Path,
+    unregistered_filename: str,
+) -> None:
+    """Teste negativo fail-closed: contrato Android 17/GM45K fora do registro deve falhar imediatamente."""
+    registry = load_registry()
+    contracts_dir = tmp_path / "docs" / "contracts"
+    contracts_dir.mkdir(parents=True, exist_ok=True)
+    for meta in registry["documents"].values():
+        dst = tmp_path / meta["path"]
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text("# placeholder\n", encoding="utf-8")
+
+    (contracts_dir / unregistered_filename).write_text(
+        "# contrato não registrado\n", encoding="utf-8"
+    )
+
+    with pytest.raises(ValueError, match=re.escape(unregistered_filename)):
+        validate_android17_contract_discovery(registry, tmp_path)
 
 
 def test_android17_id_registry_rejects_duplicate_json_keys() -> None:

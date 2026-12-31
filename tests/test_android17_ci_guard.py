@@ -6,7 +6,8 @@ efetivamente cobertos em:
 - `.github/workflows/contracts-guard.yml` (gatilhos `on.push.paths` e
   `on.pull_request.paths` incluindo `scripts/verify_android17_phase1_gate.py`
   e `scripts/verify_gm45k_readonly_inventory.py`, tupla `patterns` do passo de
-  execução fail-closed, passo `python3 -O scripts/verify_android17_phase1_gate.py --json`
+  execução fail-closed, passos `python3 -O scripts/verify_android17_phase1_gate.py --json`
+  e `python3 -O scripts/verify_gm45k_readonly_inventory.py --self-test --json`
   no job `contracts-guard` e dependências fixadas `pytest==9.2.0` e
   `jsonschema==4.23.0`);
 - `.github/workflows/python-lint.yml` (array `contract_suites` para
@@ -38,6 +39,13 @@ REQUIRED_VALIDATOR_SCRIPTS: tuple[str, ...] = (
     "scripts/verify_gm45k_readonly_inventory.py",
 )
 REQUIRED_ANDROID17_GATE_CMD = "python3 -O scripts/verify_android17_phase1_gate.py --json"
+REQUIRED_GM45K_SELF_TEST_CMD = (
+    "python3 -O scripts/verify_gm45k_readonly_inventory.py --self-test --json"
+)
+REQUIRED_CONTRACTS_GUARD_OPTIMIZED_COMMANDS: tuple[str, ...] = (
+    REQUIRED_ANDROID17_GATE_CMD,
+    REQUIRED_GM45K_SELF_TEST_CMD,
+)
 
 PINNED_PYTEST = "pytest==9.2.0"
 PINNED_JSONSCHEMA = "jsonschema==4.23.0"
@@ -241,6 +249,31 @@ def test_contracts_guard_triggers_and_pinned_dependencies() -> None:
     assert PINNED_JSONSCHEMA in workflow_text, (
         f"FAIL_CLOSED: dependência fixada `{PINNED_JSONSCHEMA}` ausente em contracts-guard.yml."
     )
+
+
+def test_contracts_guard_runs_android17_and_gm45k_validators_under_python_optimized() -> None:
+    """Exige execução direta sob `python3 -O` dos validadores Android 17 e GM45K no job `contracts-guard`."""
+    workflow_text = CONTRACTS_GUARD_WORKFLOW.read_text(encoding="utf-8")
+    run_commands = _extract_job_run_commands(workflow_text, "contracts-guard")
+    assert run_commands, (
+        "FAIL_CLOSED: nenhum comando `run:` encontrado no job `contracts-guard` de contracts-guard.yml."
+    )
+
+    for required_cmd in REQUIRED_CONTRACTS_GUARD_OPTIMIZED_COMMANDS:
+        assert required_cmd in run_commands, (
+            f"FAIL_CLOSED: comando obrigatório sob python3 -O ausente no job `contracts-guard` "
+            f"de contracts-guard.yml: `{required_cmd}` (encontrados: {run_commands!r})"
+        )
+
+    # Teste negativo anti-vacuidade: comentar ou remover qualquer um dos dois comandos deixa-o descoberto
+    for required_cmd in REQUIRED_CONTRACTS_GUARD_OPTIMIZED_COMMANDS:
+        commented_out = workflow_text.replace(f"run: {required_cmd}", f"# run: {required_cmd}")
+        assert required_cmd not in _extract_job_run_commands(commented_out, "contracts-guard"), (
+            f"FAIL_CLOSED: mutação negativa inválida — comentar `{required_cmd}` deve falhar a verificação."
+        )
+        commands_without = tuple(cmd for cmd in run_commands if cmd != required_cmd)
+        assert required_cmd not in commands_without
+        assert len(commands_without) == len(run_commands) - 1
 
 
 def test_contracts_guard_invokes_android17_phase1_gate_under_python_O() -> None:

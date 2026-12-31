@@ -24,6 +24,7 @@ Observação operacional: não utiliza `assert` em lógica de validação (segur
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import re
 import sys
@@ -290,6 +291,29 @@ def _validate_schema_file(schema_path: Path, errors: list[str]) -> dict[str, Any
         errors.append(f"FAIL_CLOSED: schema deve declarar Draft 2020-12 ({EXPECTED_SCHEMA_DRAFT})")
     if schema.get("additionalProperties") is not False:
         errors.append("FAIL_CLOSED: schema raiz deve declarar additionalProperties: false")
+
+    defs = schema.get("$defs")
+    if isinstance(defs, dict):
+        for def_name, def_schema in defs.items():
+            if (
+                isinstance(def_schema, dict)
+                and def_schema.get("type") == "object"
+                and def_schema.get("additionalProperties") is not False
+            ):
+                errors.append(
+                    f"FAIL_CLOSED: $defs.{def_name} deve declarar additionalProperties: false"
+                )
+
+    try:
+        import jsonschema  # type: ignore[import-not-found]
+    except ImportError:
+        pass
+    else:
+        try:
+            jsonschema.Draft202012Validator.check_schema(schema)
+        except jsonschema.exceptions.SchemaError as exc:
+            errors.append(f"FAIL_CLOSED: meta-schema Draft 2020-12 inválido: {exc.message}")
+
     return schema
 
 
@@ -810,6 +834,307 @@ def validate_gm45k_readonly_inventory_file(
     )
 
 
+@dataclass(frozen=True)
+class SelfTestVectorResult:
+    """Resultado determinístico de um vetor offline do modo `--self-test`."""
+
+    name: str
+    passed: bool
+    details: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "passed": self.passed,
+            "details": self.details,
+        }
+
+
+@dataclass(frozen=True)
+class SelfTestReport:
+    """Relatório consolidado e determinístico do modo `--self-test` offline."""
+
+    mode: str
+    passed: bool
+    contract_id: str
+    schema_version: str
+    schema_draft: str
+    phase1_generic_contracts_lock: str
+    checks: tuple[SelfTestVectorResult, ...]
+    errors: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "mode": self.mode,
+            "passed": self.passed,
+            "contract_id": self.contract_id,
+            "schema_version": self.schema_version,
+            "schema_draft": self.schema_draft,
+            "phase1_generic_contracts_lock": self.phase1_generic_contracts_lock,
+            "checks": [check.to_dict() for check in self.checks],
+            "errors": list(self.errors),
+        }
+
+
+def _build_self_test_valid_bundle() -> dict[str, Any]:
+    """Constrói um pacote sintético determinístico somente leitura válido para `--self-test`."""
+    return {
+        "schema_version": EXPECTED_SCHEMA_VERSION,
+        "contract_id": EXPECTED_CONTRACT_ID,
+        "collected_at_utc": "2026-12-30T12:00:00Z",
+        "collection_mode": EXPECTED_COLLECTION_MODE,
+        "phase1_generic_contracts_lock": EXPECTED_PHASE1_LOCK,
+        "device_identity": {
+            "ro.product.model": EXPECTED_MODEL,
+            "ro.product.device": "grizzly",
+            "ro.boot.hardware.revision": "MP1.0",
+            "ro.build.fingerprint": (
+                "google/grizzly/grizzly:17/BP1A.260305.001/12345678:user/release-keys"
+            ),
+            "ro.build.version.release": "17",
+            "ro.build.version.sdk": "37",
+        },
+        "bootloader_state": {
+            "unlocked": EXPECTED_BOOTLOADER_UNLOCKED,
+            "secure": EXPECTED_BOOTLOADER_SECURE,
+            "ro.boot.verifiedbootstate": "green",
+            "current-slot": "a",
+        },
+        "kernel_evidence": {
+            "uname_a": (
+                "Linux localhost 6.12.69-android16-6.12-g111122223333 #1 SMP PREEMPT aarch64"
+            ),
+            "proc_version": (
+                "Linux version 6.12.69-android16-6.12-g111122223333 (build-user@build-host)"
+            ),
+            "kmi_branch_observed": "INDICATED_NOT_RECONCILED",
+            "kernel_commit": None,
+            "kernel_manifest_sha256": None,
+            "kmi_symbol_list_sha256": None,
+        },
+        "commands_executed": [
+            "adb devices -l",
+            "adb shell getprop ro.product.model",
+            "adb shell getprop ro.product.device",
+            "adb shell getprop ro.boot.hardware.revision",
+            "adb shell getprop ro.build.fingerprint",
+            "adb shell getprop ro.boot.verifiedbootstate",
+            "adb shell uname -a",
+            "adb shell cat /proc/version",
+            "fastboot getvar unlocked",
+            "fastboot getvar secure",
+        ],
+        "digests_sha256": {
+            "adb_getprop_summary.txt": "3" * 64,
+            "proc_version.txt": "4" * 64,
+            "fastboot_getvar.txt": "5" * 64,
+        },
+    }
+
+
+def _all_gm_close_blocked(report: InventoryValidationReport) -> bool:
+    return all(
+        report.gm_close_status.get(f"GM-CLOSE-0{idx}") is not None
+        and report.gm_close_status[f"GM-CLOSE-0{idx}"].status == "BLOCKED"
+        for idx in range(1, 5)
+    )
+
+
+def run_gm45k_self_test(
+    *,
+    schema_path: Path | None = None,
+    repo_root: Path | None = None,
+) -> SelfTestReport:
+    """Executa bateria offline determinística de autoteste fail-closed (segura sob `python3 -O`)."""
+    effective_repo_root = repo_root if repo_root is not None else REPO_ROOT_DEFAULT
+    effective_schema_path = (
+        schema_path if schema_path is not None else effective_repo_root / DEFAULT_SCHEMA_REL
+    )
+
+    checks: list[SelfTestVectorResult] = []
+    errors: list[str] = []
+
+    # 1. Validação do schema JSON Draft 2020-12 fechado
+    schema_errors: list[str] = []
+    schema = _validate_schema_file(effective_schema_path, schema_errors)
+    schema_ok = schema is not None and not schema_errors
+    if schema_ok:
+        checks.append(
+            SelfTestVectorResult(
+                name="schema_draft_2020_12",
+                passed=True,
+                details=f"schema Draft 2020-12 fechado validado em {effective_schema_path.name}",
+            )
+        )
+    else:
+        detail = "; ".join(schema_errors) or "falha desconhecida ao validar schema Draft 2020-12"
+        checks.append(
+            SelfTestVectorResult(
+                name="schema_draft_2020_12",
+                passed=False,
+                details=detail,
+            )
+        )
+        errors.append(f"FAIL_CLOSED: self-test[schema_draft_2020_12]: {detail}")
+
+    # 2. Aceitação de bundle sintético somente leitura válido
+    base_bundle = _build_self_test_valid_bundle()
+    valid_report = validate_gm45k_readonly_inventory_bundle(
+        base_bundle,
+        schema_path=effective_schema_path,
+        repo_root=effective_repo_root,
+    )
+    valid_ok = (
+        valid_report.valid
+        and not valid_report.errors
+        and valid_report.phase1_generic_contracts_lock == EXPECTED_PHASE1_LOCK
+        and valid_report.gm_close_status["GM-CLOSE-01"].status == "SATISFIED"
+        and all(
+            valid_report.gm_close_status[f"GM-CLOSE-0{idx}"].status == "BLOCKED"
+            for idx in range(2, 5)
+        )
+    )
+    if valid_ok:
+        checks.append(
+            SelfTestVectorResult(
+                name="valid_readonly_bundle",
+                passed=True,
+                details="bundle sintético somente leitura válido aceito com GM-CLOSE-01=SATISFIED",
+            )
+        )
+    else:
+        detail = (
+            "; ".join(valid_report.errors)
+            or "bundle sintético válido não produziu GM-CLOSE-01=SATISFIED e GM-CLOSE-02..04=BLOCKED"
+        )
+        checks.append(
+            SelfTestVectorResult(
+                name="valid_readonly_bundle",
+                passed=False,
+                details=detail,
+            )
+        )
+        errors.append(f"FAIL_CLOSED: self-test[valid_readonly_bundle]: {detail}")
+
+    # 3. Rejeição fail-closed de comando proibido `fastboot flashing unlock`
+    unlock_bundle = copy.deepcopy(base_bundle)
+    unlock_bundle["commands_executed"].append("fastboot flashing unlock")
+    unlock_report = validate_gm45k_readonly_inventory_bundle(
+        unlock_bundle,
+        schema_path=effective_schema_path,
+        repo_root=effective_repo_root,
+    )
+    unlock_rejected = (
+        not unlock_report.valid
+        and _all_gm_close_blocked(unlock_report)
+        and any(
+            "GM-I03/GM-I04" in err and "fastboot flashing unlock" in err
+            for err in unlock_report.errors
+        )
+    )
+    if unlock_rejected:
+        checks.append(
+            SelfTestVectorResult(
+                name="reject_forbidden_fastboot_flashing_unlock",
+                passed=True,
+                details="comando proibido 'fastboot flashing unlock' rejeitado em modo fail-closed",
+            )
+        )
+    else:
+        detail = "payload com 'fastboot flashing unlock' não foi rejeitado com erro GM-I03/GM-I04"
+        checks.append(
+            SelfTestVectorResult(
+                name="reject_forbidden_fastboot_flashing_unlock",
+                passed=False,
+                details=detail,
+            )
+        )
+        errors.append(
+            f"FAIL_CLOSED: self-test[reject_forbidden_fastboot_flashing_unlock]: {detail}"
+        )
+
+    # 4. Rejeição fail-closed de comando proibido `flash`
+    flash_bundle = copy.deepcopy(base_bundle)
+    flash_bundle["commands_executed"].append("fastboot flash boot boot.img")
+    flash_report = validate_gm45k_readonly_inventory_bundle(
+        flash_bundle,
+        schema_path=effective_schema_path,
+        repo_root=effective_repo_root,
+    )
+    flash_rejected = (
+        not flash_report.valid
+        and _all_gm_close_blocked(flash_report)
+        and any("GM-I03/GM-I04" in err and "flash" in err for err in flash_report.errors)
+    )
+    if flash_rejected:
+        checks.append(
+            SelfTestVectorResult(
+                name="reject_forbidden_fastboot_flash",
+                passed=True,
+                details="comando proibido 'flash' rejeitado em modo fail-closed",
+            )
+        )
+    else:
+        detail = "payload com comando proibido 'flash' não foi rejeitado com erro GM-I03/GM-I04"
+        checks.append(
+            SelfTestVectorResult(
+                name="reject_forbidden_fastboot_flash",
+                passed=False,
+                details=detail,
+            )
+        )
+        errors.append(f"FAIL_CLOSED: self-test[reject_forbidden_fastboot_flash]: {detail}")
+
+    # 5. Rejeição fail-closed de inferência indevida de `android17-6.12` (GM-I02)
+    kmi_bundle = copy.deepcopy(base_bundle)
+    kmi_bundle["kernel_evidence"]["proc_version"] = (
+        "Linux version 6.12.69-g111122223333 (build-user@build-host)"
+    )
+    kmi_bundle["kernel_evidence"]["kmi_branch_observed"] = "android17-6.12"
+    kmi_report = validate_gm45k_readonly_inventory_bundle(
+        kmi_bundle,
+        schema_path=effective_schema_path,
+        repo_root=effective_repo_root,
+    )
+    kmi_rejected = (
+        not kmi_report.valid
+        and _all_gm_close_blocked(kmi_report)
+        and any("GM-I02" in err and "android17-6.12" in err for err in kmi_report.errors)
+    )
+    if kmi_rejected:
+        checks.append(
+            SelfTestVectorResult(
+                name="reject_undue_kmi_android17_deduction_gm_i02",
+                passed=True,
+                details="inferência indevida de android17-6.12 bloqueada por GM-I02",
+            )
+        )
+    else:
+        detail = "inferência indevida de android17-6.12 não foi rejeitada por GM-I02"
+        checks.append(
+            SelfTestVectorResult(
+                name="reject_undue_kmi_android17_deduction_gm_i02",
+                passed=False,
+                details=detail,
+            )
+        )
+        errors.append(
+            f"FAIL_CLOSED: self-test[reject_undue_kmi_android17_deduction_gm_i02]: {detail}"
+        )
+
+    passed = bool(checks) and all(item.passed for item in checks) and not errors
+    return SelfTestReport(
+        mode="self_test",
+        passed=passed,
+        contract_id=EXPECTED_CONTRACT_ID,
+        schema_version=EXPECTED_SCHEMA_VERSION,
+        schema_draft=EXPECTED_SCHEMA_DRAFT,
+        phase1_generic_contracts_lock=EXPECTED_PHASE1_LOCK,
+        checks=tuple(checks),
+        errors=tuple(errors),
+    )
+
+
 def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
@@ -819,8 +1144,21 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "bundle",
+        nargs="?",
         type=Path,
-        help="Caminho para o arquivo JSON do pacote de coleta somente leitura GM45K.",
+        default=None,
+        help=(
+            "Caminho para o arquivo JSON do pacote de coleta somente leitura GM45K "
+            "(opcional quando --self-test for informado)."
+        ),
+    )
+    parser.add_argument(
+        "--self-test",
+        action="store_true",
+        help=(
+            "Executa autoteste offline determinístico do schema Draft 2020-12 e dos "
+            "vetores positivos e negativos fail-closed."
+        ),
     )
     parser.add_argument(
         "--schema",
@@ -847,7 +1185,41 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = _build_arg_parser().parse_args(argv)
+    parser = _build_arg_parser()
+    args = parser.parse_args(argv)
+
+    if args.self_test and args.bundle is not None:
+        parser.error("não informe o caminho de 'bundle' ao executar com --self-test")
+    if not args.self_test and args.bundle is None:
+        parser.error("informe o caminho de 'bundle' ou utilize --self-test")
+
+    if args.self_test:
+        self_test_report = run_gm45k_self_test(
+            schema_path=args.schema,
+            repo_root=args.repo_root,
+        )
+        if args.as_json:
+            print(
+                json.dumps(
+                    self_test_report.to_dict(),
+                    ensure_ascii=False,
+                    indent=2,
+                    sort_keys=True,
+                )
+            )
+        else:
+            status_label = "PASS" if self_test_report.passed else "FAIL_CLOSED"
+            print(
+                f"[{status_label}] {self_test_report.contract_id} "
+                f"(mode=self_test, phase1_lock={self_test_report.phase1_generic_contracts_lock})"
+            )
+            for check in self_test_report.checks:
+                check_label = "PASS" if check.passed else "FAIL"
+                print(f"  - [{check_label}] {check.name}: {check.details}")
+            for err in self_test_report.errors:
+                print(f"  ! {err}", file=sys.stderr)
+        return 0 if self_test_report.passed else 1
+
     report = validate_gm45k_readonly_inventory_file(
         args.bundle,
         schema_path=args.schema,

@@ -730,6 +730,68 @@ def test_gm45k_readonly_validator_rejects_schema_tampering_and_phase1_lock_drift
     assert any("GM-I05" in err for err in json.loads(proc_lock.stdout)["errors"])
 
 
+def test_gm45k_readonly_validator_cli_self_test_under_python_optimized(tmp_path: Path) -> None:
+    """Executa `python3 -O scripts/verify_gm45k_readonly_inventory.py --self-test --json` via subprocess."""
+    cmd = [
+        sys.executable,
+        "-O",
+        str(REPO_ROOT / VALIDATOR_SCRIPT_REL_PATH),
+        "--self-test",
+        "--json",
+    ]
+    proc_first = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    proc_second = subprocess.run(cmd, capture_output=True, text=True, check=False)
+
+    assert proc_first.returncode == 0, proc_first.stdout + proc_first.stderr
+    assert proc_second.returncode == 0, proc_second.stdout + proc_second.stderr
+    assert proc_first.stdout == proc_second.stdout
+
+    report = json.loads(proc_first.stdout)
+    assert report["mode"] == "self_test"
+    assert report["passed"] is True
+    assert report["errors"] == []
+    assert report["schema_draft"] == EXPECTED_SCHEMA_DRAFT
+    assert report["phase1_generic_contracts_lock"] == "DEVICE_TARGET_NOT_SELECTED"
+
+    checks_by_name = {entry["name"]: entry for entry in report["checks"]}
+    expected_vectors = (
+        "schema_draft_2020_12",
+        "valid_readonly_bundle",
+        "reject_forbidden_fastboot_flashing_unlock",
+        "reject_forbidden_fastboot_flash",
+        "reject_undue_kmi_android17_deduction_gm_i02",
+    )
+    for vector_name in expected_vectors:
+        assert vector_name in checks_by_name, (
+            f"vetor obrigatório ausente em --self-test: {vector_name}"
+        )
+        assert checks_by_name[vector_name]["passed"] is True, (
+            f"vetor {vector_name} falhou em --self-test: {checks_by_name[vector_name]!r}"
+        )
+
+    # Negativo fail-closed: --self-test contra schema ausente deve retornar código 1
+    missing_schema = tmp_path / "missing-schema.json"
+    proc_missing = subprocess.run(
+        [*cmd, "--schema", str(missing_schema)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_missing.returncode == 1
+    missing_report = json.loads(proc_missing.stdout)
+    assert missing_report["passed"] is False
+    assert missing_report["errors"]
+
+    # Negativo CLI: invocar sem bundle e sem --self-test deve falhar fechado
+    proc_no_args = subprocess.run(
+        [sys.executable, "-O", str(REPO_ROOT / VALIDATOR_SCRIPT_REL_PATH)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_no_args.returncode != 0
+
+
 EXPECTED_SCHEMA_DRAFT = "https://json-schema.org/draft/2020-12/schema"
 SHA256_LITERAL_RE = re.compile(r"\b[0-9a-fA-F]{64}\b")
 

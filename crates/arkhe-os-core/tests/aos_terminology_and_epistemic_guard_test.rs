@@ -2747,7 +2747,7 @@ fn ucf_epistemic_gates_remain_fail_closed_before_s9() {
         .is_err(),
         "relatório de homologação com float deve falhar sob AOS-JSON-C14N-1"
     );
-    let mut report_forged_gate = report_val;
+    let mut report_forged_gate = report_val.clone();
     report_forged_gate["gates"]["freeze"] = serde_json::json!("FREEZE_AUTHORIZED");
     assert!(
         validate_ucf_homologation_report_bytes(
@@ -2757,6 +2757,56 @@ fn ucf_epistemic_gates_remain_fail_closed_before_s9() {
         )
         .is_err(),
         "relatório de homologação com FREEZE_AUTHORIZED deve falhar fail-closed"
+    );
+
+    // Negativo 10: closure.homologation_report_path nulo deve falhar fail-closed
+    let mut null_report_path = status.clone();
+    null_report_path["closure"]["homologation_report_path"] = serde_json::Value::Null;
+    assert!(
+        validate_ucf_baseline_status_and_schema(&null_report_path, &schema, &profile, &root)
+            .is_err(),
+        "closure.homologation_report_path=null deve falhar fail-closed"
+    );
+
+    // Negativo 11: ci_evidence.run_id divergente no relatório deve falhar fail-closed
+    let mut report_forged_run = report_val.clone();
+    report_forged_run["ci_evidence"]["run_id"] = serde_json::json!(99_999_999_999_u64);
+    assert!(
+        validate_ucf_homologation_report_bytes(
+            serde_json::to_string(&report_forged_run)
+                .unwrap()
+                .as_bytes()
+        )
+        .is_err(),
+        "ci_evidence.run_id divergente no relatório de homologação deve falhar fail-closed"
+    );
+
+    // Negativo 12: cross_implementation_parity.canonical_sha256 adulterado deve falhar fail-closed
+    let mut report_forged_sha = report_val.clone();
+    report_forged_sha["cross_implementation_parity"]["canonical_sha256"] =
+        serde_json::json!("0000000000000000000000000000000000000000000000000000000000000000");
+    assert!(
+        validate_ucf_homologation_report_bytes(
+            serde_json::to_string(&report_forged_sha)
+                .unwrap()
+                .as_bytes()
+        )
+        .is_err(),
+        "canonical_sha256 divergente no relatório de homologação deve falhar fail-closed"
+    );
+
+    // Negativo 13: promoção prematura de gates.fixture_generation no relatório deve falhar fail-closed
+    let mut report_forged_fixtures = report_val;
+    report_forged_fixtures["gates"]["fixture_generation"] =
+        serde_json::json!("FIXTURE_GENERATION_AUTHORIZED");
+    assert!(
+        validate_ucf_homologation_report_bytes(
+            serde_json::to_string(&report_forged_fixtures)
+                .unwrap()
+                .as_bytes()
+        )
+        .is_err(),
+        "promoção prematura de gates.fixture_generation no relatório deve falhar fail-closed"
     );
 }
 

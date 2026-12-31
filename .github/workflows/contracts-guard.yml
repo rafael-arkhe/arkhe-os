@@ -24,6 +24,7 @@ on:
       - 'tests/test_windows11*.py'
       - 'tools/juno_wss_conformance.py'
       - 'tools/scripts/verify_aos_json_c14n_1.py'
+      - 'tools/scripts/verify_aos_ucf_s0_s9.py'
       - 'crates/arkhe-usf/**'
       - 'crates/arkhe-os-core/**'
       - 'crates/arkhe-os-verify/**'
@@ -47,6 +48,7 @@ on:
       - 'tests/test_windows11*.py'
       - 'tools/juno_wss_conformance.py'
       - 'tools/scripts/verify_aos_json_c14n_1.py'
+      - 'tools/scripts/verify_aos_ucf_s0_s9.py'
       - 'crates/arkhe-usf/**'
       - 'crates/arkhe-os-core/**'
       - 'crates/arkhe-os-verify/**'
@@ -149,6 +151,9 @@ jobs:
       - name: Run independent Python AOS-JSON-C14N-1 verifier (fail-closed)
         run: python3 -O tools/scripts/verify_aos_json_c14n_1.py
 
+      - name: Run independent Python AOS-UCF S0-S9 verifier (fail-closed)
+        run: python3 -O tools/scripts/verify_aos_ucf_s0_s9.py --mode self-test
+
       - name: Run Rust AOS-JSON-C14N-1 and UCF suites (arkhe-usf)
         run: |
           cargo test --locked -p arkhe-usf \
@@ -156,6 +161,7 @@ jobs:
             --test aos_ucf_adapter_manifest_s0_s2_test \
             --test aos_ucf_adapter_manifest_s0_s9_test \
             --test aos_ucf_boundary_contracts_test \
+            --test aos_ucf_protocol_catalog_test \
             --test aos_ucf_risk_formula_test \
             --test aos_ucf_v03_adversarial_invariants_test \
             --test ucf_chaos_ct001_ct012_contract_test

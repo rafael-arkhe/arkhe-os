@@ -20,6 +20,10 @@ phase0_locks:
   field_deployment: NOT_AUTHORIZED
   tests: NOT_RUN
   freeze: NOT_AUTHORIZED
+  partner_integration: NOT_AUTHORIZED
+  calibration_evidence: NOT_VERIFIED
+  digital_twin_handshake: NOT_AUTHORIZED
+  industrial_validation: NOT_ESTABLISHED
 domains:
   - H01
   - H02
@@ -39,6 +43,14 @@ invariants:
   - HW-I10
   - HW-I11
   - HW-I12
+  - HW-I13
+  - HW-I14
+  - HW-I15
+  - HW-I16
+  - HW-I17
+  - HW-I18
+  - HW-I19
+  - HW-I20
 threats:
   - HW-T01
   - HW-T02
@@ -55,13 +67,23 @@ threats:
   - HW-T13
   - HW-T14
   - HW-T15
+  - HW-T16
+  - HW-T17
+  - HW-T18
+  - HW-T19
+  - HW-T20
+  - HW-T21
+  - HW-T22
 contracts_family:
-  total: 4
+  total: 7
   root: ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1
   children:
     - ARKHE-HARDWARE-RD-HSE-METROLOGY-CONTRACT-v0.1
     - ARKHE-HARDWARE-RD-DOMAINS-H01-H05-CONTRACT-v0.1
     - ARKHE-HARDWARE-RD-SUPPLY-CHAIN-CONTRACT-v0.1
+    - ARKHE-HARDWARE-PARTNER-INTEGRATION-CONTRACT-v0.1
+    - ARKHE-HARDWARE-CALIBRATION-EVIDENCE-CONTRACT-v0.1
+    - ARKHE-HARDWARE-DIGITAL-TWIN-HANDSHAKE-v0.1
 immutable_aos_refs:
   - AOS-HW-001
   - AOS-AUTH-001
@@ -103,6 +125,10 @@ immutable_aos_refs:
 >   - `FIELD_DEPLOYMENT=NOT_AUTHORIZED`
 >   - `TESTS=NOT_RUN`
 >   - `FREEZE=NOT_AUTHORIZED`
+>   - `PARTNER_INTEGRATION=NOT_AUTHORIZED`
+>   - `CALIBRATION_EVIDENCE=NOT_VERIFIED`
+>   - `DIGITAL_TWIN_HANDSHAKE=NOT_AUTHORIZED`
+>   - `INDUSTRIAL_VALIDATION=NOT_ESTABLISHED`
 > - **Veredito Padrão em Caso de Violação ou Ausência de Evidência:** `INDETERMINATE` (modo *fail-closed*)
 <!-- END: HW-EPISTEMIC-STATE -->
 
@@ -145,6 +171,10 @@ HARDWARE_HOMOLOGATION=NOT_ESTABLISHED
 FIELD_DEPLOYMENT=NOT_AUTHORIZED
 TESTS=NOT_RUN
 FREEZE=NOT_AUTHORIZED
+PARTNER_INTEGRATION=NOT_AUTHORIZED
+CALIBRATION_EVIDENCE=NOT_VERIFIED
+DIGITAL_TWIN_HANDSHAKE=NOT_AUTHORIZED
+INDUSTRIAL_VALIDATION=NOT_ESTABLISHED
 FAIL_CLOSED_VERDICT=INDETERMINATE
 ```
 
@@ -154,15 +184,18 @@ A auditoria de baseline da Rodada 1 nos cinco repositórios do ecossistema (`ark
 
 ---
 
-## 2. Família de 4 Contratos (`ARKHE-HARDWARE-R&D`)
+## 2. Família de 7 Contratos (`ARKHE-HARDWARE-R&D`)
 
 <!-- BEGIN: HW-CONTRACTS-FAMILY -->
 | Ordem | Contrato | Papel Normativo | Estado na Fase 0 |
 | --- | --- | --- | --- |
-| `1/4` | `ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1` | Contrato-raiz da arquitetura de P&D de hardware (este documento): travas de Fase 0, domínios `H01–H05`, invariantes `HW-I01..I12`, ameaças `HW-T01..T15`, fases `F0–F6` e bloqueios `HW-B01..B10`. | `SPECIFIED_DRAFT` |
-| `2/4` | `ARKHE-HARDWARE-RD-HSE-METROLOGY-CONTRACT-v0.1` | Contrato filho de HSE, segurança laboratorial (elétrica, térmica, óptica/laser, química, criogênica), intertravamentos físicos (*interlocks*), calibração rastreável SI/ISO-IEC 17025 e incerteza metrológica (GUM). | `PLANNED_NOT_SPECIFIED` |
-| `3/4` | `ARKHE-HARDWARE-RD-DOMAINS-H01-H05-CONTRACT-v0.1` | Contrato filho de especificação técnica dos domínios `H01–H05`, critérios de prontidão tecnológica (TRL), separação estrita entre simulação e protótipo físico e protocolos de bancada. | `PLANNED_NOT_SPECIFIED` |
-| `4/4` | `ARKHE-HARDWARE-RD-SUPPLY-CHAIN-CONTRACT-v0.1` | Contrato filho de cadeia de suprimentos de hardware, *Hardware Bill of Materials* (HBOM), triagem antifalsificação, rastreabilidade de lotes/substratos, controle de exportação/duplo uso e proveniência criptográfica. | `PLANNED_NOT_SPECIFIED` |
+| `1/7` | `ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1` | Contrato-raiz da arquitetura de P&D de hardware (este documento): 16 travas de Fase 0, domínios `H01–H05`, invariantes `HW-I01..I20`, ameaças `HW-T01..T22`, fases `F0–F6` e bloqueios `HW-B01..B10`. | `SPECIFIED_DRAFT` |
+| `2/7` | `ARKHE-HARDWARE-RD-HSE-METROLOGY-CONTRACT-v0.1` | Contrato filho de HSE, segurança laboratorial (elétrica, térmica, óptica/laser, química, criogênica), intertravamentos físicos (*interlocks*), calibração rastreável SI/ISO-IEC 17025 e incerteza metrológica (GUM). | `SPECIFIED_DRAFT` |
+| `3/7` | `ARKHE-HARDWARE-RD-DOMAINS-H01-H05-CONTRACT-v0.1` | Contrato filho de especificação técnica dos domínios `H01–H05`, critérios de prontidão tecnológica (TRL), separação estrita entre simulação e protótipo físico e protocolos de bancada. | `SPECIFIED_DRAFT` |
+| `4/7` | `ARKHE-HARDWARE-RD-SUPPLY-CHAIN-CONTRACT-v0.1` | Contrato filho de cadeia de suprimentos de hardware, *Hardware Bill of Materials* (HBOM), triagem antifalsificação, rastreabilidade de lotes/substratos, controle de exportação/duplo uso e proveniência criptográfica. | `SPECIFIED_DRAFT` |
+| `5/7` | `ARKHE-HARDWARE-PARTNER-INTEGRATION-CONTRACT-v0.1` | Contrato autônomo de integração com parceiros externos (foundries, OSAT, laboratórios, OEMs), fronteira de independência, proteção prévia de PI/NDA/exportação e suíte `PI-T001..PI-T010`. | `SPECIFIED_DRAFT` |
+| `6/7` | `ARKHE-HARDWARE-CALIBRATION-EVIDENCE-CONTRACT-v0.1` | Contrato autônomo de evidência de calibração rastreável SI/ISO-IEC 17025/NMI, orçamento de incerteza GUM, imutabilidade de dados brutos e suíte `CAL-T001..CAL-T010`. | `SPECIFIED_DRAFT` |
+| `7/7` | `ARKHE-HARDWARE-DIGITAL-TWIN-HANDSHAKE-v0.1` | Contrato autônomo de *handshake* de Gêmeo Digital (*Digital Twin*), separação epistêmica, guarda *fail-closed* de deriva/*lease* sem atuação física e suíte `DT-T001..DT-T012`. | `SPECIFIED_DRAFT` |
 <!-- END: HW-CONTRACTS-FAMILY -->
 
 ---
@@ -181,7 +214,7 @@ A auditoria de baseline da Rodada 1 nos cinco repositórios do ecossistema (`ark
 
 ---
 
-## 4. Os 12 Invariantes Normativos (`HW-I01..HW-I12`)
+## 4. Os 20 Invariantes Normativos (`HW-I01..HW-I20`)
 
 <!-- BEGIN: HW-INVARIANTS -->
 | Invariante | Regra Normativa *Fail-Closed* |
@@ -198,11 +231,19 @@ A auditoria de baseline da Rodada 1 nos cinco repositórios do ecossistema (`ark
 | `HW-I10` | **Não-autoaprovação por IA em P&D de hardware:** agentes de IA podem auxiliar em modelagem, análise e documentação, mas nunca aprovar revisões HSE, liberação para fabricação (*tape-out*/fab), qualificação metrológica ou homologação. |
 | `HW-I11` | **Independência operacional frente à AGI:** o hardware, os intertravamentos de segurança física e os procedimentos de recuperação (`AOS-RECOVERY-001`) devem operar e entrar em modo seguro sem dependência de runtime AGI/ASI. |
 | `HW-I12` | **Não-duplicação de contratos canônicos:** `ARKHE-HARDWARE-R&D` referencia em modo somente leitura e nunca redefine `AOS-HW-001`, `AOS-AUTH-001`, `AOS-EFFECT-001`, `AOS-RECOVERY-001`, `AOS-PROVENANCE-001`, `ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1` e `ARKHE-EMW-*`. |
+| `HW-I13` | **Isolamento institucional de integração com parceiros:** integração com parceiros externos (foundries, OSAT, laboratórios, OEMs) exige contrato de escopo com janela de validade e separação estrita entre participação de parceiro e validação independente. |
+| `HW-I14` | **Proteção de PI e segredos na fronteira de parceiros:** nenhuma transferência de projeto, RTL, esquemático ou amostra física ocorre sem registro prévio de PI/proveniência (`AOS-PROVENANCE-001`), NDA/escrow, HBOM e revisão de controle de exportação. |
+| `HW-I15` | **Evidência de calibração rastreável e não-expirada:** toda evidência de calibração exige certificado SI/ISO-IEC 17025 vigente, referência NMI, timestamps RFC 3339 estritos (`calibrated_at_utc < calibration_valid_until_utc`) e rejeição *fail-closed* de instrumento vencido. |
+| `HW-I16` | **Orçamento de incerteza GUM e imutabilidade de dados brutos de calibração:** evidências de calibração devem declarar incerteza expandida (`coverage_factor_k`), condições ambientais e digest imutável dos dados brutos sem edição destrutiva nem autocalibração para qualificação. |
+| `HW-I17` | **Separação epistêmica estrita no *handshake* de Gêmeo Digital (*Digital Twin*):** o gêmeo digital nunca promove simulação a medição física nem aciona hardware real; o *handshake* exige vinculação criptográfica de versão do modelo e evidência de calibração. |
+| `HW-I18` | **Detecção *fail-closed* de deriva (*drift*) e expiração de *lease* no *Digital Twin*:** deriva acima da tolerância metrológica, expiração de *lease* ou vencimento de calibração no *handshake* do gêmeo digital obriga transição imediata para `HOLD`/`HALT` sem atuação física. |
+| `HW-I19` | **Restrição absoluta de AACA e agentes autônomos nos contratos de hardware:** AACA e `AGI.go` permanecem estritamente em `READ_ONLY_OBSERVER`, proibidos de aprovar parceiros, dispensar calibração ou autorizar *handshake* de gêmeo digital. |
+| `HW-I20` | **Integridade de referências cruzadas e composição somente leitura:** os contratos autônomos de Parceiro, Calibração e *Digital Twin Handshake* compõem em modo somente leitura com `AOS-HW-001`, `AOS-AUTH-001`, `AOS-EFFECT-001`, `AOS-RECOVERY-001` e `AOS-PROVENANCE-001`, sem mutação dos schemas canônicos. |
 <!-- END: HW-INVARIANTS -->
 
 ---
 
-## 5. Modelo de Ameaças (`HW-T01..HW-T15`)
+## 5. Modelo de Ameaças (`HW-T01..HW-T22`)
 
 <!-- BEGIN: HW-THREATS -->
 | Vetor | Ameaça / Falha Crítica | Invariantes Mitigadores |
@@ -222,6 +263,13 @@ A auditoria de baseline da Rodada 1 nos cinco repositórios do ecossistema (`ark
 | `HW-T13` | Vazamento de propriedade intelectual sensível, chaves de aprovisionamento ou segredos de fábrica em artefatos de P&D. | `HW-I05`, `HW-I07` |
 | `HW-T14` | Reivindicação de confiabilidade ou vida útil sem ensaios ambientais, envelhecimento controlado ou reprodução independente. | `HW-I01`, `HW-I09` |
 | `HW-T15` | Divergência normativa por duplicação ou redefinição conflitante de `AOS-HW-001`, `AOS-PROVENANCE-001` ou contratos `ARKHE-EXP-*`. | `HW-I12` |
+| `HW-T16` | Uso de participação comercial ou técnica de parceiro fabricante/OEM como substituto de validação independente. | `HW-I13`, `HW-I09` |
+| `HW-T17` | Transferência de artefatos de P&D, RTL ou amostras físicas a parceiros sem registro prévio de PI, custódia contínua ou revisão de exportação. | `HW-I14`, `HW-I05`, `HW-I07` |
+| `HW-T18` | Aceitação silenciosa de certificado de calibração expirado, autocalibração interna ou cadeia metrológica sem rastreabilidade SI/NMI. | `HW-I15`, `HW-I04` |
+| `HW-T19` | Omissão de orçamento de incerteza (GUM), adulteração de leituras brutas de calibração ou dispensa de calibração emitida por AACA/IA. | `HW-I16`, `HW-I19` |
+| `HW-T20` | Promoção silenciosa de saída de gêmeo digital (*Digital Twin*) como evidência de ensaio físico ou homologação de hardware. | `HW-I17`, `HW-I01` |
+| `HW-T21` | Acionamento de atuador físico ou manutenção de *handshake* ativo de gêmeo digital sob deriva (*drift*) fora da tolerância, *lease* expirado ou calibração vencida. | `HW-I18`, `HW-I06`, `HW-I08` |
+| `HW-T22` | Adulteração de referências cruzadas (`$ref`/`$id`), escalada de autoridade de AACA/`AGI.go` ou mutação de contratos canônicos `AOS-*` nos contratos autônomos. | `HW-I19`, `HW-I20`, `HW-I12` |
 <!-- END: HW-THREATS -->
 
 ---

@@ -8653,19 +8653,110 @@ fn valid_mem_governance_payload() -> Value {
     })
 }
 
+fn valid_ipc_envelope_payload() -> Value {
+    json!({
+        "schema_version": "aos.ipc.envelope.v1",
+        "contract_id": "AOS-IPC-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "message_envelope": {
+            "message_id": "ipc-msg-g5-0001",
+            "correlation_id": "corr-g5-0001",
+            "destination_service": "arkhe.trust.action_gate",
+            "sender_identity": {
+                "attributed_by_kernel": true,
+                "attribution_source": "LINUX_SO_PEERCRED_AND_PROC_IDENTITY",
+                "payload_self_attestation_allowed": false,
+                "trust_domain": "TD4",
+                "process_start_identity": {
+                    "pid": 4242,
+                    "start_time_ns": 987654321,
+                    "boot_id": "boot-g5-0001",
+                    "uid": 1000,
+                    "gid": 1000,
+                    "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+                }
+            },
+            "payload": {
+                "content_type": "application/aos-cbor-c14n-1",
+                "payload_size_bytes": 512,
+                "payload_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+                "contains_sender_identity_claim": false
+            }
+        },
+        "anti_dos_limits": {
+            "max_message_bytes": 65536,
+            "max_queue_depth": 128,
+            "max_messages_per_second": 500,
+            "max_fd_pass_count": 1,
+            "containment_channel_reserved": true,
+            "queue_overflow_policy": "FAIL_CLOSED_DROP_AND_AUDIT"
+        },
+        "transport_security": {
+            "channel_kind": "UDS_SEQPACKET",
+            "peer_cred_verified": true,
+            "egress_default_deny_enforced": true,
+            "capability_token_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        "delivery_verdict": "ALLOWED",
+        "denial_reason_codes": [],
+        "evaluated_at_monotonic_ns": 2000000000,
+        "evidence_digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+    })
+}
+
+fn valid_dev_lifecycle_payload() -> Value {
+    json!({
+        "schema_version": "aos.dev.lifecycle.v1",
+        "contract_id": "AOS-DEV-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "event_id": "dev-evt-g5-0001",
+        "device_descriptor": {
+            "device_id": "pci:0000:03:00.0",
+            "bus_type": "PCIe",
+            "vendor_id": "0x8086",
+            "product_id": "0x15b7",
+            "device_class": "NETWORK",
+            "driver_identity": "e1000e-signed-v0.1",
+            "firmware_digest": "sha256:4444444444444444444444444444444444444444444444444444444444444444"
+        },
+        "iommu_domain": {
+            "iommu_enabled": true,
+            "domain_id": "iommu-grp-14",
+            "domain_type": "DMA_REMAPPED_STRICT",
+            "unmediated_dma_allowed": false,
+            "dma_bounce_buffer_isolated": true,
+            "interrupt_remapping_enabled": true
+        },
+        "from_state": "DISCOVERED",
+        "to_state": "ENUMERATING",
+        "transition_verdict": "ALLOWED",
+        "denial_reason_codes": [],
+        "observed_at_monotonic_ns": 2000500000,
+        "evidence_digest": "sha256:5555555555555555555555555555555555555555555555555555555555555555"
+    })
+}
+
 /// Ondas 2–4 (Gates G3–G6): guarda consumidora fail-closed dos contratos de substrato
-/// e evidência. Onda 2 cobre `AOS-PROC-001` e `AOS-MEM-001` (Gates G3–G4) com fixtures
-/// positivas e negativas `AOS-FX-001..016` (níveis `T0–T2`), validação recursiva de
-/// `additionalProperties: false`, 13 estados de processo, paridade de `process_start_identity`,
-/// invariantes `AOS-MEM-I01..I08`, limites `cgroups v2`, `W^X` e limpeza de segredos.
+/// e evidência. Onda 2 cobre `AOS-PROC-001` e `AOS-MEM-001` (Gates G3–G4, `AOS-FX-001..016`);
+/// Onda 3 cobre `AOS-IPC-001` e `AOS-DEV-001` (Gate G5, `AOS-FX-017..028`), validando
+/// `additionalProperties: false` recursivo, `SPECIFIED_DRAFT` (`AOS-I20`), `MessageEnvelope`
+/// com `sender_identity` fora do payload, limites anti-DoS, `DeviceDescriptor` com domínio
+/// IOMMU obrigatório e máquina de estados fechada `DISCOVERED..DETACHED`.
 #[test]
 fn test_aos_substrate_and_evidence_contracts_fail_closed() {
     let proc_schema = load_contract_schema("docs/contracts/AOS-PROC-001.schema.json");
     let mem_schema = load_contract_schema("docs/contracts/AOS-MEM-001.schema.json");
+    let ipc_schema = load_contract_schema("docs/contracts/AOS-IPC-001.schema.json");
+    let dev_schema = load_contract_schema("docs/contracts/AOS-DEV-001.schema.json");
     let auth_schema = load_contract_schema("docs/contracts/AOS-AUTH-001.schema.json");
 
     // 1. Invariantes estruturais, metadados epistêmicos e fechamento recursivo (Draft 2020-12).
-    for (name, schema) in [("AOS-PROC-001", &proc_schema), ("AOS-MEM-001", &mem_schema)] {
+    for (name, schema) in [
+        ("AOS-PROC-001", &proc_schema),
+        ("AOS-MEM-001", &mem_schema),
+        ("AOS-IPC-001", &ipc_schema),
+        ("AOS-DEV-001", &dev_schema),
+    ] {
         assert_eq!(
             schema.get("$schema").and_then(Value::as_str),
             Some(JSON_SCHEMA_DRAFT_2020_12),
@@ -8716,7 +8807,7 @@ fn test_aos_substrate_and_evidence_contracts_fail_closed() {
         assert_all_object_nodes_closed(schema, name);
     }
 
-    // 2. Paridade de `process_start_identity` com `AOS-AUTH-001.schema.json` e cobertura dos 13 estados.
+    // 2. Paridade de `process_start_identity` com `AOS-AUTH-001.schema.json` e cobertura de estados.
     let auth_psi_required: BTreeSet<&str> = auth_schema
         .pointer("/$defs/ProcessStartIdentity/required")
         .and_then(Value::as_array)
@@ -8724,17 +8815,65 @@ fn test_aos_substrate_and_evidence_contracts_fail_closed() {
         .iter()
         .filter_map(Value::as_str)
         .collect();
-    for (name, schema) in [("AOS-PROC-001", &proc_schema), ("AOS-MEM-001", &mem_schema)] {
+    for (name, schema, pointer) in [
+        (
+            "AOS-PROC-001",
+            &proc_schema,
+            "/properties/process_start_identity/required",
+        ),
+        (
+            "AOS-MEM-001",
+            &mem_schema,
+            "/properties/process_start_identity/required",
+        ),
+        (
+            "AOS-IPC-001",
+            &ipc_schema,
+            "/properties/message_envelope/properties/sender_identity/properties/process_start_identity/required",
+        ),
+    ] {
         let psi_required: BTreeSet<&str> = schema
-            .pointer("/properties/process_start_identity/required")
+            .pointer(pointer)
             .and_then(Value::as_array)
-            .unwrap_or_else(|| panic!("{name} deve declarar process_start_identity.required"))
+            .unwrap_or_else(|| panic!("{name} deve declarar {pointer}"))
             .iter()
             .filter_map(Value::as_str)
             .collect();
         assert_eq!(
             psi_required, auth_psi_required,
             "{name}: process_start_identity.required deve ter paridade exata com AOS-AUTH-001"
+        );
+    }
+
+    let expected_dev_states: BTreeSet<&str> = [
+        "DISCOVERED",
+        "ENUMERATING",
+        "IOMMU_BOUND",
+        "AUTHORIZING",
+        "ACTIVE",
+        "SUSPENDED",
+        "QUARANTINED",
+        "DETACHING",
+        "DETACHED",
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(expected_dev_states.len(), 9);
+    for pointer in [
+        "/properties/from_state/enum",
+        "/properties/to_state/enum",
+        "/x-aos-contract/device_states",
+    ] {
+        let actual: BTreeSet<&str> = dev_schema
+            .pointer(pointer)
+            .and_then(Value::as_array)
+            .unwrap_or_else(|| panic!("AOS-DEV-001 deve declarar array em {pointer}"))
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert_eq!(
+            actual, expected_dev_states,
+            "AOS-DEV-001 {pointer} deve enumerar exatamente os 9 estados fechados DISCOVERED..DETACHED"
         );
     }
 
@@ -9020,20 +9159,230 @@ fn test_aos_substrate_and_evidence_contracts_fail_closed() {
     validate_against_schema(&mem_schema, &fx016_explicit_oom, "AOS-FX-016:explicit_oom")
         .expect("AOS-FX-016: OOM_CONTAINED com violation_codes explícito deve ser aceito");
 
-    // 5. Sincronização com docs/ARKHE-OS-V0.1-BASELINE.md (Onda 2 fechada; Ondas 3–4 pendentes).
+    // 5. Fixtures positivas e negativas AOS-IPC-001: AOS-FX-017..022 (Gate G5, T0–T7).
+    // AOS-FX-017 (T0): MessageEnvelope com sender_identity atribuído pelo kernel fora do payload aceito.
+    let fx017 = valid_ipc_envelope_payload();
+    validate_against_schema(&ipc_schema, &fx017, "AOS-FX-017:ipc_envelope_allowed").expect(
+        "AOS-FX-017: MessageEnvelope conforme com sender_identity fora do payload deve ser aceito",
+    );
+
+    // AOS-FX-018 (T1): campo desconhecido na raiz, em sender_identity ou no payload rejeitado (additionalProperties: false).
+    let mut fx018_root = valid_ipc_envelope_payload();
+    fx018_root["campo_extra_ipc"] = json!(true);
+    assert!(
+        validate_against_schema(&ipc_schema, &fx018_root, "AOS-FX-018:extra_root").is_err(),
+        "AOS-FX-018: campo desconhecido na raiz de AOS-IPC-001 deve ser rejeitado"
+    );
+    let mut fx018_payload = valid_ipc_envelope_payload();
+    fx018_payload["message_envelope"]["payload"]["claimed_sender_uid"] = json!(0);
+    assert!(
+        validate_against_schema(&ipc_schema, &fx018_payload, "AOS-FX-018:extra_payload").is_err(),
+        "AOS-FX-018: campo desconhecido no payload (tentativa de spoofing) deve ser rejeitado"
+    );
+
+    // AOS-FX-019 (T1): auto-atestação no payload ou sender_identity não atribuído pelo kernel rejeitados (K-T22).
+    let mut fx019_self_attest = valid_ipc_envelope_payload();
+    fx019_self_attest["message_envelope"]["sender_identity"]["payload_self_attestation_allowed"] =
+        json!(true);
+    assert!(
+        validate_against_schema(&ipc_schema, &fx019_self_attest, "AOS-FX-019:self_attest").is_err(),
+        "AOS-FX-019 (K-T22): payload_self_attestation_allowed == true deve ser rejeitado"
+    );
+    let mut fx019_claim_in_payload = valid_ipc_envelope_payload();
+    fx019_claim_in_payload["message_envelope"]["payload"]["contains_sender_identity_claim"] =
+        json!(true);
+    assert!(
+        validate_against_schema(
+            &ipc_schema,
+            &fx019_claim_in_payload,
+            "AOS-FX-019:claim_in_payload"
+        )
+        .is_err(),
+        "AOS-FX-019 (K-T22): contains_sender_identity_claim == true deve ser rejeitado"
+    );
+    let mut fx019_unattributed = valid_ipc_envelope_payload();
+    fx019_unattributed["message_envelope"]["sender_identity"]["attributed_by_kernel"] =
+        json!(false);
+    assert!(
+        validate_against_schema(
+            &ipc_schema,
+            &fx019_unattributed,
+            "AOS-FX-019:unattributed_allowed"
+        )
+        .is_err(),
+        "AOS-FX-019 (K-T22): ALLOWED sem attributed_by_kernel == true deve ser rejeitado"
+    );
+
+    // AOS-FX-020 (T2): peer_cred não verificado ou egresso default-deny inativo em ALLOWED rejeitados (K-T22, K-T24).
+    let mut fx020_no_peercred = valid_ipc_envelope_payload();
+    fx020_no_peercred["transport_security"]["peer_cred_verified"] = json!(false);
+    assert!(
+        validate_against_schema(&ipc_schema, &fx020_no_peercred, "AOS-FX-020:no_peercred").is_err(),
+        "AOS-FX-020: ALLOWED sem peer_cred_verified == true deve ser rejeitado"
+    );
+    let mut fx020_no_egress = valid_ipc_envelope_payload();
+    fx020_no_egress["transport_security"]["egress_default_deny_enforced"] = json!(false);
+    assert!(
+        validate_against_schema(&ipc_schema, &fx020_no_egress, "AOS-FX-020:no_egress").is_err(),
+        "AOS-FX-020: ALLOWED sem egress_default_deny_enforced == true deve ser rejeitado"
+    );
+
+    // AOS-FX-021 (T2): violação de limites anti-DoS ou ausência de reserva de canal de contenção rejeitadas (K-T23).
+    let mut fx021_oversize = valid_ipc_envelope_payload();
+    fx021_oversize["message_envelope"]["payload"]["payload_size_bytes"] = json!(2_097_152);
+    assert!(
+        validate_against_schema(&ipc_schema, &fx021_oversize, "AOS-FX-021:oversize_payload")
+            .is_err(),
+        "AOS-FX-021 (K-T23): payload acima do teto anti-DoS (1 MiB) deve ser rejeitado"
+    );
+    let mut fx021_no_reserve = valid_ipc_envelope_payload();
+    fx021_no_reserve["anti_dos_limits"]["containment_channel_reserved"] = json!(false);
+    assert!(
+        validate_against_schema(&ipc_schema, &fx021_no_reserve, "AOS-FX-021:no_reserve").is_err(),
+        "AOS-FX-021 (K-T23): ALLOWED sem containment_channel_reserved == true deve ser rejeitado"
+    );
+
+    // AOS-FX-022 (T2): falha silenciosa (RATE_LIMITED sem denial_reason_codes) rejeitada; com código explícito aceita.
+    let mut fx022_silent = valid_ipc_envelope_payload();
+    fx022_silent["delivery_verdict"] = json!("RATE_LIMITED");
+    fx022_silent["denial_reason_codes"] = json!([]);
+    assert!(
+        validate_against_schema(&ipc_schema, &fx022_silent, "AOS-FX-022:silent_rate_limit")
+            .is_err(),
+        "AOS-FX-022: RATE_LIMITED sem denial_reason_codes deve ser rejeitado"
+    );
+    let mut fx022_explicit = fx022_silent;
+    fx022_explicit["denial_reason_codes"] = json!(["RATE_LIMIT_EXCEEDED"]);
+    validate_against_schema(
+        &ipc_schema,
+        &fx022_explicit,
+        "AOS-FX-022:explicit_rate_limit",
+    )
+    .expect("AOS-FX-022: RATE_LIMITED com denial_reason_codes explícito deve ser aceito");
+
+    // 6. Fixtures positivas e negativas AOS-DEV-001: AOS-FX-023..028 (Gate G5, T0–T7).
+    // AOS-FX-023 (T0): cadeia canônica DISCOVERED -> ENUMERATING -> IOMMU_BOUND -> AUTHORIZING -> ACTIVE aceita.
+    for (label, from_st, to_st) in [
+        ("discovered_to_enumerating", "DISCOVERED", "ENUMERATING"),
+        ("enumerating_to_iommu", "ENUMERATING", "IOMMU_BOUND"),
+        ("iommu_to_authorizing", "IOMMU_BOUND", "AUTHORIZING"),
+        ("authorizing_to_active", "AUTHORIZING", "ACTIVE"),
+    ] {
+        let mut fx023 = valid_dev_lifecycle_payload();
+        fx023["from_state"] = json!(from_st);
+        fx023["to_state"] = json!(to_st);
+        validate_against_schema(&dev_schema, &fx023, &format!("AOS-FX-023:{label}"))
+            .unwrap_or_else(|err| {
+                panic!("AOS-FX-023: transição canônica {from_st} -> {to_st} deve ser aceita: {err}")
+            });
+    }
+
+    // AOS-FX-024 (T1): campo desconhecido na raiz ou em device_descriptor rejeitado (additionalProperties: false).
+    let mut fx024_root = valid_dev_lifecycle_payload();
+    fx024_root["allow_raw_mmio"] = json!(true);
+    assert!(
+        validate_against_schema(&dev_schema, &fx024_root, "AOS-FX-024:extra_root").is_err(),
+        "AOS-FX-024: campo desconhecido na raiz de AOS-DEV-001 deve ser rejeitado"
+    );
+    let mut fx024_nested = valid_dev_lifecycle_payload();
+    fx024_nested["device_descriptor"]["unsigned_override"] = json!(true);
+    assert!(
+        validate_against_schema(&dev_schema, &fx024_nested, "AOS-FX-024:extra_descriptor").is_err(),
+        "AOS-FX-024: campo desconhecido em device_descriptor deve ser rejeitado"
+    );
+
+    // AOS-FX-025 (T1): DMA não mediado ou modo IOMMU passthrough rejeitados (K-T02, K-I06).
+    let mut fx025_dma = valid_dev_lifecycle_payload();
+    fx025_dma["iommu_domain"]["unmediated_dma_allowed"] = json!(true);
+    assert!(
+        validate_against_schema(&dev_schema, &fx025_dma, "AOS-FX-025:unmediated_dma").is_err(),
+        "AOS-FX-025 (K-T02): unmediated_dma_allowed == true deve ser rejeitado"
+    );
+    let mut fx025_passthrough = valid_dev_lifecycle_payload();
+    fx025_passthrough["iommu_domain"]["domain_type"] = json!("PASSTHROUGH");
+    assert!(
+        validate_against_schema(&dev_schema, &fx025_passthrough, "AOS-FX-025:passthrough").is_err(),
+        "AOS-FX-025 (K-T02): modo IOMMU fora de DMA_REMAPPED_STRICT deve ser rejeitado"
+    );
+
+    // AOS-FX-026 (T1): transições proibidas na máquina DISCOVERED..DETACHED rejeitadas em ALLOWED.
+    for (label, from_st, to_st) in [
+        ("discovered_to_active", "DISCOVERED", "ACTIVE"),
+        ("enumerating_to_active", "ENUMERATING", "ACTIVE"),
+        ("iommu_to_active", "IOMMU_BOUND", "ACTIVE"),
+        ("quarantined_to_active", "QUARANTINED", "ACTIVE"),
+        ("detaching_to_active", "DETACHING", "ACTIVE"),
+        ("detached_to_discovered", "DETACHED", "DISCOVERED"),
+    ] {
+        let mut forbidden = valid_dev_lifecycle_payload();
+        forbidden["from_state"] = json!(from_st);
+        forbidden["to_state"] = json!(to_st);
+        forbidden["transition_verdict"] = json!("ALLOWED");
+        assert!(
+            validate_against_schema(&dev_schema, &forbidden, &format!("AOS-FX-026:{label}"))
+                .is_err(),
+            "AOS-FX-026: transição proibida {from_st} -> {to_st} não pode ser ALLOWED"
+        );
+    }
+
+    // AOS-FX-027 (T2): transição para ACTIVE ou IOMMU_BOUND sem IOMMU/remapeamento de interrupção rejeitada.
+    for field in [
+        "iommu_enabled",
+        "dma_bounce_buffer_isolated",
+        "interrupt_remapping_enabled",
+    ] {
+        let mut fx027 = valid_dev_lifecycle_payload();
+        fx027["from_state"] = json!("AUTHORIZING");
+        fx027["to_state"] = json!("ACTIVE");
+        fx027["iommu_domain"][field] = json!(false);
+        assert!(
+            validate_against_schema(&dev_schema, &fx027, &format!("AOS-FX-027:{field}")).is_err(),
+            "AOS-FX-027 (K-T02): transição ALLOWED -> ACTIVE com {field} == false deve ser rejeitada"
+        );
+    }
+
+    // AOS-FX-028 (T2): estado fora de DISCOVERED..DETACHED e negação silenciosa rejeitados; DENIED explícito aceito.
+    let mut fx028_bad_state = valid_dev_lifecycle_payload();
+    fx028_bad_state["to_state"] = json!("RAW_DMA_DIRECT");
+    assert!(
+        validate_against_schema(&dev_schema, &fx028_bad_state, "AOS-FX-028:bad_state").is_err(),
+        "AOS-FX-028: estado fora da máquina fechada DISCOVERED..DETACHED deve ser rejeitado"
+    );
+    let mut fx028_silent = valid_dev_lifecycle_payload();
+    fx028_silent["from_state"] = json!("DETACHED");
+    fx028_silent["to_state"] = json!("ACTIVE");
+    fx028_silent["transition_verdict"] = json!("DENIED");
+    fx028_silent["denial_reason_codes"] = json!([]);
+    assert!(
+        validate_against_schema(&dev_schema, &fx028_silent, "AOS-FX-028:silent_denied").is_err(),
+        "AOS-FX-028: DENIED sem denial_reason_codes deve ser rejeitado"
+    );
+    let mut fx028_explicit = fx028_silent;
+    fx028_explicit["denial_reason_codes"] = json!(["DETACHED_RESURRECTION_FORBIDDEN"]);
+    validate_against_schema(&dev_schema, &fx028_explicit, "AOS-FX-028:explicit_denied")
+        .expect("AOS-FX-028: DENIED explícito para ressurreição de DETACHED deve ser aceito");
+
+    // 7. Sincronização com docs/ARKHE-OS-V0.1-BASELINE.md (Ondas 2–3 fechadas; Onda 4 pendente).
     let baseline = fs::read_to_string(repo_root().join("docs/ARKHE-OS-V0.1-BASELINE.md"))
         .expect("docs/ARKHE-OS-V0.1-BASELINE.md deve existir");
-    assert!(
-        baseline.contains("docs/contracts/AOS-PROC-001.schema.json"),
-        "baseline deve referenciar docs/contracts/AOS-PROC-001.schema.json"
-    );
-    assert!(
-        baseline.contains("docs/contracts/AOS-MEM-001.schema.json"),
-        "baseline deve referenciar docs/contracts/AOS-MEM-001.schema.json"
-    );
+    for schema_path in [
+        "docs/contracts/AOS-PROC-001.schema.json",
+        "docs/contracts/AOS-MEM-001.schema.json",
+        "docs/contracts/AOS-IPC-001.schema.json",
+        "docs/contracts/AOS-DEV-001.schema.json",
+    ] {
+        assert!(
+            baseline.contains(schema_path),
+            "baseline deve referenciar {schema_path}"
+        );
+    }
     assert!(
         !baseline.contains("Pendente (Onda 2)"),
         "baseline não deve manter marcadores 'Pendente (Onda 2)' após publicação dos schemas"
+    );
+    assert!(
+        !baseline.contains("Pendente (Onda 3)"),
+        "baseline não deve manter marcadores 'Pendente (Onda 3)' após publicação dos schemas"
     );
 }
 

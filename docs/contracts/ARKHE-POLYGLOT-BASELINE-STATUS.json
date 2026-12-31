@@ -43,124 +43,178 @@
     "domain_separator": "ARKHE:POLYGLOT:FRAME:V1\u0000",
     "rationale": "Contrato binário ARKHEIPC consolidado como SSOT único da Fase F0 (cabeçalho fixo de 84 bytes + payload CBOR + trailer FRAME_DIGEST SHA-256 de 32 bytes sob separador ARKHE:POLYGLOT:FRAME:V1\\x00), mantendo IMPLEMENTATION = NOT_AUTHORIZED, PARSERS = NOT_AUTHORIZED e FREEZE = NOT_AUTHORIZED."
   },
+  "controlled_exceptions": [
+    {
+      "adr_id": "ADR-033",
+      "scope_repository": "rafael-arkhe/arkhe-chain",
+      "classification": "CONTROLLED_MOBILE_EXCEPTION_OUT_OF_F0_BASELINE",
+      "rationale": "Exceção mobile controlada restrita a clientes móveis em rafael-arkhe/arkhe-chain; não integra o inventário oficial v0.1 LANG-001..015 do Arkhe-OS e não autoriza linguagens fora do baseline na Fase F0."
+    }
+  ],
+  "excluded_languages_v0_1": [
+    "Julia",
+    "R",
+    "Java",
+    "Kotlin",
+    "Haskell",
+    "Erlang",
+    "Elixir",
+    "OCaml",
+    "Scala"
+  ],
+  "contract_schema_formats": [
+    {
+      "format": "CDDL",
+      "standard": "RFC 8610",
+      "contract_ref": "docs/contracts/aos-core-v0.1.cddl",
+      "role": "Notação normativa de schema para o perfil canônico AOS-CBOR-C14N-1 (formato de contrato, não linguagem de runtime em LANG-001..015)."
+    },
+    {
+      "format": "JSON Schema Draft 2020-12",
+      "standard": "https://json-schema.org/draft/2020-12/schema",
+      "contract_ref": "docs/contracts/ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json",
+      "role": "Notação fechada de validação estrutural fail-closed para contratos normativos de docs/contracts/."
+    },
+    {
+      "format": "Protocol Buffers",
+      "standard": "proto3",
+      "contract_ref": "protocol/mcp.proto",
+      "role": "IDL tipado de contrato de mensagens na fronteira RPC/MCP (formato de contrato, não linguagem de runtime em LANG-001..015)."
+    }
+  ],
   "languages": [
     {
       "id": "LANG-001",
+      "language": "Go",
+      "class": "CLASS_A",
+      "tier": "CORE",
+      "interop_boundary": "Serviços de orquestração de agentes, plano de controle e governança AGI.go consumindo a fronteira C-ABI/IPC",
+      "baseline_status": "SPECIFIED_DRAFT",
+      "implementation_status": "NOT_AUTHORIZED"
+    },
+    {
+      "id": "LANG-002",
       "language": "Rust",
+      "class": "CLASS_A",
       "tier": "CORE",
       "interop_boundary": "Núcleo canônico do Arkhe-OS e Arkhe Trust Kernel (arkhe-os-core, arkhe-usf, arkhe-os-wormgraph, arkhe-exec, arkhe-ffi)",
       "baseline_status": "SPECIFIED_DRAFT",
       "implementation_status": "NOT_AUTHORIZED"
     },
     {
-      "id": "LANG-002",
-      "language": "Go",
-      "tier": "FFI_BINDING",
-      "interop_boundary": "Serviços de orquestração de agentes e governança AGI.go consumindo a fronteira C-ABI/IPC",
-      "baseline_status": "SPECIFIED_DRAFT",
-      "implementation_status": "NOT_AUTHORIZED"
-    },
-    {
       "id": "LANG-003",
-      "language": "C",
-      "tier": "FFI_BINDING",
-      "interop_boundary": "Fronteira C-ABI e laboratórios de sistemas POSIX (bindings/c, c-systems-labs)",
+      "language": "Python",
+      "class": "CLASS_A",
+      "tier": "VERIFICATION",
+      "interop_boundary": "Validadores independentes (CDDL, Ed25519, AOS-JSON-C14N-1), auditoria e bindings SDK (bindings/python)",
       "baseline_status": "SPECIFIED_DRAFT",
       "implementation_status": "NOT_AUTHORIZED"
     },
     {
       "id": "LANG-004",
-      "language": "C++",
-      "tier": "FFI_BINDING",
-      "interop_boundary": "Consumidor nativo via C-ABI/Diplomat para aceleração de runtime e interoperabilidade de bibliotecas",
-      "baseline_status": "SPECIFIED_DRAFT",
-      "implementation_status": "NOT_AUTHORIZED"
-    },
-    {
-      "id": "LANG-005",
-      "language": "Python",
-      "tier": "VERIFICATION",
-      "interop_boundary": "Validadores independentes (CDDL, Ed25519, AOS-JSON-C14N-1) e bindings SDK (bindings/python)",
-      "baseline_status": "SPECIFIED_DRAFT",
-      "implementation_status": "NOT_AUTHORIZED"
-    },
-    {
-      "id": "LANG-006",
-      "language": "TypeScript",
-      "tier": "FFI_BINDING",
-      "interop_boundary": "Clientes web, SDKs de borda, interfaces de controle e adaptadores MCP",
-      "baseline_status": "SPECIFIED_DRAFT",
-      "implementation_status": "NOT_AUTHORIZED"
-    },
-    {
-      "id": "LANG-007",
-      "language": "JavaScript",
-      "tier": "OPS",
-      "interop_boundary": "Guardas determinísticos Node/ESM de localização pt-BR, i18n e verificação de catálogos (scripts/ci/*.mjs)",
-      "baseline_status": "SPECIFIED_DRAFT",
-      "implementation_status": "NOT_AUTHORIZED"
-    },
-    {
-      "id": "LANG-008",
-      "language": "WebAssembly",
-      "tier": "VERIFICATION",
-      "interop_boundary": "Kernels portáteis de verificação em sandbox WASM/WASI com interface WIT (protocol/arkhe-ai.wit)",
-      "baseline_status": "SPECIFIED_DRAFT",
-      "implementation_status": "NOT_AUTHORIZED"
-    },
-    {
-      "id": "LANG-009",
-      "language": "Solidity",
-      "tier": "ONCHAIN",
-      "interop_boundary": "Contratos on-chain de liquidação, verificação e ancoragem (fronteira AGIEVM/Chain)",
-      "baseline_status": "SPECIFIED_DRAFT",
-      "implementation_status": "NOT_AUTHORIZED"
-    },
-    {
-      "id": "LANG-010",
       "language": "Lean 4",
+      "class": "CLASS_A",
       "tier": "VERIFICATION",
       "interop_boundary": "Provas formais mecanizadas de invariantes constitucionais e de segurança sem sorry/axiomas",
       "baseline_status": "SPECIFIED_DRAFT",
       "implementation_status": "NOT_AUTHORIZED"
     },
     {
-      "id": "LANG-011",
-      "language": "TLA+",
-      "tier": "VERIFICATION",
-      "interop_boundary": "Especificação formal e verificação de modelos de máquinas de estado (formal/tla/*.tla)",
+      "id": "LANG-005",
+      "language": "C",
+      "class": "CLASS_B",
+      "tier": "FFI_BINDING",
+      "interop_boundary": "Fronteira C-ABI e laboratórios de sistemas POSIX (bindings/c, c-systems-labs)",
       "baseline_status": "SPECIFIED_DRAFT",
       "implementation_status": "NOT_AUTHORIZED"
     },
     {
-      "id": "LANG-012",
+      "id": "LANG-006",
+      "language": "C++",
+      "class": "CLASS_B",
+      "tier": "FFI_BINDING",
+      "interop_boundary": "Consumidor nativo via C-ABI/Diplomat para aceleração de runtime e interoperabilidade de bibliotecas",
+      "baseline_status": "SPECIFIED_DRAFT",
+      "implementation_status": "NOT_AUTHORIZED"
+    },
+    {
+      "id": "LANG-007",
+      "language": "TypeScript",
+      "class": "CLASS_B",
+      "tier": "FFI_BINDING",
+      "interop_boundary": "Clientes web, SDKs de borda, interfaces de controle e adaptadores MCP tipados",
+      "baseline_status": "SPECIFIED_DRAFT",
+      "implementation_status": "NOT_AUTHORIZED"
+    },
+    {
+      "id": "LANG-008",
       "language": "SQL",
+      "class": "CLASS_B",
       "tier": "DATA_CONTRACT",
       "interop_boundary": "Schemas relacionais determinísticos de persistência e auditoria PostgreSQL/SQLite (cybersecurity-labs/contracts/sql/)",
       "baseline_status": "SPECIFIED_DRAFT",
       "implementation_status": "NOT_AUTHORIZED"
     },
     {
+      "id": "LANG-009",
+      "language": "SystemVerilog",
+      "class": "CLASS_C",
+      "tier": "HARDWARE",
+      "interop_boundary": "Especificação RTL, verificação formal de hardware e fronteira de substrato (AOS-HW-001)",
+      "baseline_status": "SPECIFIED_DRAFT",
+      "implementation_status": "NOT_AUTHORIZED"
+    },
+    {
+      "id": "LANG-010",
+      "language": "Solidity",
+      "class": "CLASS_C",
+      "tier": "ONCHAIN",
+      "interop_boundary": "Contratos on-chain de liquidação, verificação e ancoragem (fronteira AGIEVM/Chain)",
+      "baseline_status": "SPECIFIED_DRAFT",
+      "implementation_status": "NOT_AUTHORIZED"
+    },
+    {
+      "id": "LANG-011",
+      "language": "Assembly",
+      "class": "CLASS_C",
+      "tier": "HARDWARE",
+      "interop_boundary": "Rotinas críticas de boot, primitivas de baixo nível e isolamento de arquitetura (AOS-BOOT-001)",
+      "baseline_status": "SPECIFIED_DRAFT",
+      "implementation_status": "NOT_AUTHORIZED"
+    },
+    {
+      "id": "LANG-012",
+      "language": "Nix",
+      "class": "CLASS_D",
+      "tier": "OPS",
+      "interop_boundary": "Definição reprodutível de toolchains, ambientes herméticos e pacotes determinísticos",
+      "baseline_status": "SPECIFIED_DRAFT",
+      "implementation_status": "NOT_AUTHORIZED"
+    },
+    {
       "id": "LANG-013",
-      "language": "CDDL",
-      "tier": "SCHEMA_CONTRACT",
-      "interop_boundary": "Definição normativa RFC 8610 do perfil canônico AOS-CBOR-C14N-1 (docs/contracts/aos-core-v0.1.cddl)",
+      "language": "HCL",
+      "class": "CLASS_D",
+      "tier": "OPS",
+      "interop_boundary": "Infraestrutura declarativa como código e políticas de provisionamento auditáveis",
       "baseline_status": "SPECIFIED_DRAFT",
       "implementation_status": "NOT_AUTHORIZED"
     },
     {
       "id": "LANG-014",
-      "language": "Protocol Buffers",
-      "tier": "SCHEMA_CONTRACT",
-      "interop_boundary": "Contratos tipados de mensagens e fronteira RPC/IPC (protocol/mcp.proto)",
+      "language": "Bash",
+      "class": "CLASS_D",
+      "tier": "OPS",
+      "interop_boundary": "Scripts determinísticos de verificação, auditoria e portões operacionais fail-closed (scripts/, arkhe-t0/)",
       "baseline_status": "SPECIFIED_DRAFT",
       "implementation_status": "NOT_AUTHORIZED"
     },
     {
       "id": "LANG-015",
-      "language": "Shell/POSIX",
-      "tier": "OPS",
-      "interop_boundary": "Scripts determinísticos de verificação, auditoria e portões operacionais (scripts/, arkhe-t0/)",
+      "language": "CUDA C++",
+      "class": "CLASS_D",
+      "tier": "ACCELERATOR",
+      "interop_boundary": "Kernels de aceleração em GPU e fronteira auditável de computação paralela",
       "baseline_status": "SPECIFIED_DRAFT",
       "implementation_status": "NOT_AUTHORIZED"
     }
@@ -324,12 +378,12 @@
     {
       "id": "APL-B10",
       "status": "OPEN",
-      "description": "Assinatura criptográfica e verificação de proveniência para artefatos WASM (LANG-008) e módulos nativos."
+      "description": "Assinatura criptográfica e verificação de proveniência para artefatos binários, módulos nativos e fronteiras de execução isoladas."
     },
     {
       "id": "APL-B11",
       "status": "OPEN",
-      "description": "Paridade verificada entre provas formais Lean 4 (LANG-010) e kernels executáveis Rust/WASM sem sorry ou axiomas."
+      "description": "Paridade verificada entre provas formais Lean 4 (LANG-004) e kernels executáveis Rust (LANG-002) sem sorry ou axiomas."
     },
     {
       "id": "APL-B12",

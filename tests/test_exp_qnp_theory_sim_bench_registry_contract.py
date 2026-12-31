@@ -1,0 +1,503 @@
+"""Suíte consumidora fail-closed para `ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1`.
+
+Valida diretamente do disco (em modo somente leitura) o catálogo normativo fechado
+`docs/contracts/ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1.json` para as 17 frentes
+da auditoria Rodada 2 (Frentes 6, 9–18, 21–24 e 26–27), classificadas em 4 regimes
+estritos:
+- `NUMERICAL_SIMULATION_ONLY` (4 frentes): Frentes 6 (`Gunnarsson`), 12 (`Rahmani`
+  CsPbBr3), 14 (`Morrison` `fdtdx` 87Rb) e 18 (`Hayashi` `GOGP-net`).
+- `ANALYTICAL_THEORY_ONLY` (8 frentes): Frentes 9 (`Tibiássy` 4H-SiC V2),
+  10 (`Mansouri`), 21 (`Setty` zerons), 22 (`Barci & Aquino`), 23 (`Wei & Zhen`),
+  24 (`Pavón`), 26 (`Motovilov`) e 27 (`Bianchi I WDW`).
+- `LAB_BENCH_CHARACTERIZATION_ONLY` (4 frentes): Frentes 13 (`Speranza` `LoT-HPC`
+  DSSC 14,8%, com fronteira explícita `H03`/`MT50apLf6HA`), 15 (`Alpha-LFM`),
+  16 (`Bak` AZO33 NO2 em câmara N2) e 17 (`Sharma` MoTe2/WSe2 PVR=1,5).
+- `PENDING_QUANTITATIVE_INGEST` (1 frente): Frente 11 (`arXiv:2612.39872v1`,
+  bloqueada contra promoção até reenvio dos dados quantitativos).
+
+Executa mutações adversariais que DEVEM falhar fechado para impedir qualquer
+promoção para `FABRICATED_DEVICE_MEASURED`, `compiled_in_reality_ir=True`,
+`industrial_r2r_validated=True`, `authority_eligible=True` ou `device_fabricated=True`.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+REGISTRY_REL_PATH = Path("docs/contracts/ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1.json")
+REGISTRY_PATH = REPO_ROOT / REGISTRY_REL_PATH
+
+EXPECTED_CONTRACT_ID = "ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1"
+EXPECTED_SCHEMA_VERSION = "arkhe.exp_qnp.theory_sim_bench_registry.v0.1"
+EXPECTED_PARENT_CONTRACT_ID = "ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1"
+EXPECTED_ENTRY_COUNT = 17
+
+FORBIDDEN_EVIDENCE_TIERS: frozenset[str] = frozenset({"FABRICATED_DEVICE_MEASURED"})
+FORBIDDEN_PROMOTION_FLAGS: tuple[str, ...] = (
+    "compiled_in_reality_ir",
+    "industrial_r2r_validated",
+    "authority_eligible",
+    "device_fabricated",
+)
+
+EXPECTED_REGIME_SPECS: dict[str, dict[str, Any]] = {
+    "NUMERICAL_SIMULATION_ONLY": {
+        "expected_count": 4,
+        "allowed_evidence_tier": "NUMERICAL_FEM",
+        "allowed_homologation_status": "NOT_HOMOLOGATED",
+    },
+    "ANALYTICAL_THEORY_ONLY": {
+        "expected_count": 8,
+        "allowed_evidence_tier": "ANALYTICAL_MODEL",
+        "allowed_homologation_status": "NOT_HOMOLOGATED",
+    },
+    "LAB_BENCH_CHARACTERIZATION_ONLY": {
+        "expected_count": 4,
+        "allowed_evidence_tier": "TEST_SUBSTRATE_OPTICAL",
+        "allowed_homologation_status": "BENCH_PRELIMINARY",
+    },
+    "PENDING_QUANTITATIVE_INGEST": {
+        "expected_count": 1,
+        "allowed_evidence_tier": "LITERATURE_REVIEW",
+        "allowed_homologation_status": "NOT_HOMOLOGATED",
+    },
+}
+
+EXPECTED_FRONT_REGIMES: dict[int, tuple[str, str]] = {
+    6: ("NUMERICAL_SIMULATION_ONLY", "Gunnarsson"),
+    9: ("ANALYTICAL_THEORY_ONLY", "Tibiássy"),
+    10: ("ANALYTICAL_THEORY_ONLY", "Mansouri"),
+    11: ("PENDING_QUANTITATIVE_INGEST", "arXiv:2612.39872v1"),
+    12: ("NUMERICAL_SIMULATION_ONLY", "Rahmani"),
+    13: ("LAB_BENCH_CHARACTERIZATION_ONLY", "Speranza"),
+    14: ("NUMERICAL_SIMULATION_ONLY", "Morrison"),
+    15: ("LAB_BENCH_CHARACTERIZATION_ONLY", "Alpha-LFM"),
+    16: ("LAB_BENCH_CHARACTERIZATION_ONLY", "Bak"),
+    17: ("LAB_BENCH_CHARACTERIZATION_ONLY", "Sharma"),
+    18: ("NUMERICAL_SIMULATION_ONLY", "Hayashi"),
+    21: ("ANALYTICAL_THEORY_ONLY", "Setty"),
+    22: ("ANALYTICAL_THEORY_ONLY", "Barci & Aquino"),
+    23: ("ANALYTICAL_THEORY_ONLY", "Wei & Zhen"),
+    24: ("ANALYTICAL_THEORY_ONLY", "Pavón"),
+    26: ("ANALYTICAL_THEORY_ONLY", "Motovilov"),
+    27: ("ANALYTICAL_THEORY_ONLY", "Bianchi I WDW"),
+}
+
+EXPECTED_BOUNDARY_LOOPS: dict[str, str] = {
+    "reality_compiler": "yCnepnbMC1c",
+    "fotonica_cpo": "3GLRNV1z9q4",
+    "computacao_quantica": "iY9itmBSEs0",
+    "h03_photovoltaics": "MT50apLf6HA",
+}
+
+
+def _fail(message: str) -> None:
+    """Lança erro fail-closed sem depender de `assert` (seguro sob `python -O`)."""
+    raise ValueError(f"FAIL_CLOSED: {message}")
+
+
+def _require_dict(value: Any, path: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        _fail(f"{path} deve ser um objeto JSON.")
+    return value
+
+
+def _require_bool(value: Any, expected: bool, path: str) -> None:
+    if not isinstance(value, bool) or value is not expected:
+        _fail(f"{path} deve ser estritamente {expected!r}; obtido {value!r}.")
+
+
+def _require_non_empty_str(value: Any, path: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        _fail(f"{path} deve ser uma string não vazia.")
+    return value
+
+
+def _require_close(value: Any, expected: float, path: str, *, tol: float = 1e-9) -> None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        _fail(f"{path} deve ser numérico; obtido {value!r}.")
+    if not math.isclose(float(value), expected, rel_tol=0.0, abs_tol=tol):
+        _fail(f"{path} esperado={expected!r}, obtido={value!r}.")
+
+
+def _load_registry(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
+    path = repo_root / REGISTRY_REL_PATH
+    if not path.is_file():
+        _fail(f"catálogo ausente em {REGISTRY_REL_PATH.as_posix()}.")
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    return _require_dict(raw, "$")
+
+
+def _validate_front_specific_invariants(entry: dict[str, Any], front_number: int) -> None:
+    path = f"entries[FRONT-{front_number}]"
+
+    if front_number == 9 and entry.get("physical_system") != "4H-SiC V2":
+        _fail(f"{path}.physical_system deve ser '4H-SiC V2'.")
+
+    if front_number == 11:
+        citation = _require_dict(entry.get("citation"), f"{path}.citation")
+        if citation.get("arxiv_id") != "arXiv:2612.39872v1":
+            _fail(f"{path}.citation.arxiv_id deve ser 'arXiv:2612.39872v1'.")
+        _require_bool(
+            entry.get("quantitative_ingest_completed"),
+            False,
+            f"{path}.quantitative_ingest_completed",
+        )
+        blocking_reason = _require_non_empty_str(
+            entry.get("blocking_reason"),
+            f"{path}.blocking_reason",
+        )
+        if "arXiv:2612.39872v1" not in blocking_reason:
+            _fail(f"{path}.blocking_reason deve citar explicitamente 'arXiv:2612.39872v1'.")
+
+    if front_number == 12 and entry.get("material_system") != "CsPbBr3":
+        _fail(f"{path}.material_system deve ser 'CsPbBr3'.")
+
+    if front_number == 13:
+        if entry.get("device_architecture") != "LoT-HPC DSSC":
+            _fail(f"{path}.device_architecture deve ser 'LoT-HPC DSSC'.")
+        _require_close(entry.get("reported_pce_pct"), 14.8, f"{path}.reported_pce_pct")
+        boundary = _require_dict(entry.get("cross_loop_boundary"), f"{path}.cross_loop_boundary")
+        if boundary.get("boundary_code") != "H03":
+            _fail(f"{path}.cross_loop_boundary.boundary_code deve ser 'H03'.")
+        if boundary.get("loop_id") != "MT50apLf6HA":
+            _fail(f"{path}.cross_loop_boundary.loop_id deve ser 'MT50apLf6HA'.")
+        _require_bool(
+            boundary.get("replaces_external_loop"),
+            False,
+            f"{path}.cross_loop_boundary.replaces_external_loop",
+        )
+
+    if front_number == 14:
+        if entry.get("simulation_tool") != "fdtdx":
+            _fail(f"{path}.simulation_tool deve ser 'fdtdx'.")
+        if entry.get("physical_system") != "87Rb":
+            _fail(f"{path}.physical_system deve ser '87Rb'.")
+
+    if front_number == 16:
+        if entry.get("material_system") != "AZO33":
+            _fail(f"{path}.material_system deve ser 'AZO33'.")
+        if entry.get("target_gas") != "NO2":
+            _fail(f"{path}.target_gas deve ser 'NO2'.")
+        if entry.get("chamber_atmosphere") != "N2":
+            _fail(f"{path}.chamber_atmosphere deve ser 'N2'.")
+
+    if front_number == 17:
+        if entry.get("heterostructure") != "MoTe2/WSe2":
+            _fail(f"{path}.heterostructure deve ser 'MoTe2/WSe2'.")
+        _require_close(entry.get("peak_to_valley_ratio"), 1.5, f"{path}.peak_to_valley_ratio")
+
+    if front_number == 18 and entry.get("model_name") != "GOGP-net":
+        _fail(f"{path}.model_name deve ser 'GOGP-net'.")
+
+    if front_number == 21 and entry.get("theoretical_construct") != "zerons":
+        _fail(f"{path}.theoretical_construct deve ser 'zerons'.")
+
+
+def validate_theory_sim_bench_registry(registry: dict[str, Any]) -> None:
+    """Valida fail-closed o catálogo fechado das 17 frentes e suas travas de não-promoção."""
+    root = _require_dict(registry, "$")
+
+    if root.get("contract_id") != EXPECTED_CONTRACT_ID:
+        _fail(f"contract_id deve ser {EXPECTED_CONTRACT_ID!r}.")
+    if root.get("schema_version") != EXPECTED_SCHEMA_VERSION:
+        _fail(f"schema_version deve ser {EXPECTED_SCHEMA_VERSION!r}.")
+    if root.get("parent_evidence_contract_id") != EXPECTED_PARENT_CONTRACT_ID:
+        _fail(f"parent_evidence_contract_id deve ser {EXPECTED_PARENT_CONTRACT_ID!r}.")
+
+    taxonomy = _require_dict(root.get("regime_taxonomy"), "regime_taxonomy")
+    if set(taxonomy.keys()) != set(EXPECTED_REGIME_SPECS.keys()):
+        _fail(
+            "regime_taxonomy deve conter exatamente os 4 regimes fechados "
+            f"{sorted(EXPECTED_REGIME_SPECS.keys())}."
+        )
+    for regime_name, spec in EXPECTED_REGIME_SPECS.items():
+        node = _require_dict(taxonomy.get(regime_name), f"regime_taxonomy.{regime_name}")
+        if node.get("expected_count") != spec["expected_count"]:
+            _fail(
+                f"regime_taxonomy.{regime_name}.expected_count deve ser {spec['expected_count']}."
+            )
+        if node.get("allowed_evidence_tier") != spec["allowed_evidence_tier"]:
+            _fail(
+                f"regime_taxonomy.{regime_name}.allowed_evidence_tier deve ser "
+                f"{spec['allowed_evidence_tier']!r}."
+            )
+        if node.get("allowed_homologation_status") != spec["allowed_homologation_status"]:
+            _fail(
+                f"regime_taxonomy.{regime_name}.allowed_homologation_status deve ser "
+                f"{spec['allowed_homologation_status']!r}."
+            )
+        for flag in (
+            "device_fabricated_allowed",
+            "compiled_in_reality_ir_allowed",
+            "industrial_r2r_validated_allowed",
+            "authority_eligible_allowed",
+        ):
+            _require_bool(node.get(flag), False, f"regime_taxonomy.{regime_name}.{flag}")
+
+    locks = _require_dict(root.get("epistemic_locks"), "epistemic_locks")
+    if locks.get("closed_registry_entry_count") != EXPECTED_ENTRY_COUNT:
+        _fail(f"epistemic_locks.closed_registry_entry_count deve ser {EXPECTED_ENTRY_COUNT}.")
+    _require_bool(
+        locks.get("implicit_promotion_allowed"),
+        False,
+        "epistemic_locks.implicit_promotion_allowed",
+    )
+    _require_bool(
+        locks.get("pending_ingest_blocks_promotion"),
+        True,
+        "epistemic_locks.pending_ingest_blocks_promotion",
+    )
+    forbidden_tiers = locks.get("forbidden_evidence_tiers")
+    if not isinstance(forbidden_tiers, list) or not FORBIDDEN_EVIDENCE_TIERS.issubset(
+        set(forbidden_tiers)
+    ):
+        _fail("epistemic_locks.forbidden_evidence_tiers deve incluir 'FABRICATED_DEVICE_MEASURED'.")
+    forbidden_flags = locks.get("forbidden_promotion_flags")
+    if not isinstance(forbidden_flags, list) or not set(FORBIDDEN_PROMOTION_FLAGS).issubset(
+        set(forbidden_flags)
+    ):
+        _fail(
+            "epistemic_locks.forbidden_promotion_flags deve incluir "
+            f"{sorted(FORBIDDEN_PROMOTION_FLAGS)}."
+        )
+
+    boundaries = _require_dict(root.get("boundary_non_duplication"), "boundary_non_duplication")
+    for boundary_key, expected_loop_id in EXPECTED_BOUNDARY_LOOPS.items():
+        b_node = _require_dict(
+            boundaries.get(boundary_key),
+            f"boundary_non_duplication.{boundary_key}",
+        )
+        if b_node.get("loop_id") != expected_loop_id:
+            _fail(f"boundary_non_duplication.{boundary_key}.loop_id deve ser {expected_loop_id!r}.")
+        _require_bool(
+            b_node.get("replaces_loop"),
+            False,
+            f"boundary_non_duplication.{boundary_key}.replaces_loop",
+        )
+    if boundaries["h03_photovoltaics"].get("boundary_code") != "H03":
+        _fail("boundary_non_duplication.h03_photovoltaics.boundary_code deve ser 'H03'.")
+
+    entries = root.get("entries")
+    if not isinstance(entries, list):
+        _fail("entries deve ser uma lista JSON.")
+    if len(entries) != EXPECTED_ENTRY_COUNT:
+        _fail(
+            f"entries deve conter exatamente {EXPECTED_ENTRY_COUNT} frentes; obtido {len(entries)}."
+        )
+
+    seen_fronts: set[int] = set()
+    seen_keys: set[str] = set()
+    regime_counts: dict[str, int] = {name: 0 for name in EXPECTED_REGIME_SPECS}
+
+    for idx, raw_entry in enumerate(entries):
+        entry = _require_dict(raw_entry, f"entries[{idx}]")
+        front_number = entry.get("front_number")
+        if isinstance(front_number, bool) or not isinstance(front_number, int):
+            _fail(f"entries[{idx}].front_number deve ser inteiro.")
+        if front_number not in EXPECTED_FRONT_REGIMES:
+            _fail(
+                f"entries[{idx}].front_number={front_number} não pertence ao conjunto fechado das 17 frentes."
+            )
+        if front_number in seen_fronts:
+            _fail(f"front_number duplicado no catálogo: {front_number}.")
+        seen_fronts.add(front_number)
+
+        expected_front_id = f"FRONT-{front_number}"
+        if entry.get("front_id") != expected_front_id:
+            _fail(f"entries[{idx}].front_id deve ser {expected_front_id!r}.")
+
+        entry_key = _require_non_empty_str(entry.get("entry_key"), f"entries[{idx}].entry_key")
+        if entry_key in seen_keys:
+            _fail(f"entry_key duplicado no catálogo: {entry_key!r}.")
+        seen_keys.add(entry_key)
+
+        _require_non_empty_str(entry.get("title"), f"entries[{idx}].title")
+        _require_non_empty_str(entry.get("scope_summary"), f"entries[{idx}].scope_summary")
+        _require_non_empty_str(
+            entry.get("epistemic_boundary"),
+            f"entries[{idx}].epistemic_boundary",
+        )
+
+        expected_regime, expected_author = EXPECTED_FRONT_REGIMES[front_number]
+        citation = _require_dict(entry.get("citation"), f"entries[{idx}].citation")
+        if citation.get("authors") != expected_author:
+            _fail(
+                f"entries[FRONT-{front_number}].citation.authors deve ser {expected_author!r}; "
+                f"obtido {citation.get('authors')!r}."
+            )
+
+        regime = entry.get("regime")
+        if regime in FORBIDDEN_EVIDENCE_TIERS or regime not in EXPECTED_REGIME_SPECS:
+            _fail(f"entries[FRONT-{front_number}].regime inválido ou proibido: {regime!r}.")
+        if regime != expected_regime:
+            _fail(
+                f"entries[FRONT-{front_number}].regime deve ser {expected_regime!r}; "
+                f"obtido {regime!r}."
+            )
+        regime_counts[regime] += 1
+
+        spec = EXPECTED_REGIME_SPECS[regime]
+        evidence_tier = entry.get("evidence_tier")
+        if evidence_tier in FORBIDDEN_EVIDENCE_TIERS:
+            _fail(
+                f"entries[FRONT-{front_number}].evidence_tier proibido: {evidence_tier!r} "
+                "(promoção para FABRICATED_DEVICE_MEASURED bloqueada)."
+            )
+        if evidence_tier != spec["allowed_evidence_tier"]:
+            _fail(
+                f"entries[FRONT-{front_number}].evidence_tier deve ser "
+                f"{spec['allowed_evidence_tier']!r}; obtido {evidence_tier!r}."
+            )
+
+        homologation = entry.get("protocol_homologation_status")
+        if homologation != spec["allowed_homologation_status"]:
+            _fail(
+                f"entries[FRONT-{front_number}].protocol_homologation_status deve ser "
+                f"{spec['allowed_homologation_status']!r}; obtido {homologation!r}."
+            )
+
+        for flag in FORBIDDEN_PROMOTION_FLAGS:
+            _require_bool(entry.get(flag), False, f"entries[FRONT-{front_number}].{flag}")
+
+        _require_bool(
+            entry.get("promotion_blocked"),
+            True,
+            f"entries[FRONT-{front_number}].promotion_blocked",
+        )
+
+        _validate_front_specific_invariants(entry, front_number)
+
+    if seen_fronts != set(EXPECTED_FRONT_REGIMES.keys()):
+        missing = sorted(set(EXPECTED_FRONT_REGIMES.keys()) - seen_fronts)
+        _fail(f"frentes ausentes no catálogo fechado: {missing}.")
+
+    for regime_name, spec in EXPECTED_REGIME_SPECS.items():
+        if regime_counts[regime_name] != spec["expected_count"]:
+            _fail(
+                f"contagem do regime {regime_name} divergente: esperado "
+                f"{spec['expected_count']}, obtido {regime_counts[regime_name]}."
+            )
+
+
+def _find_entry(registry: dict[str, Any], front_number: int) -> dict[str, Any]:
+    for entry in registry["entries"]:
+        if entry["front_number"] == front_number:
+            return entry
+    raise AssertionError(f"Frente {front_number} não encontrada no baseline.")
+
+
+def test_canonical_theory_sim_bench_registry_is_valid() -> None:
+    """Garante que o catálogo fechado das 17 frentes publicado em disco passa na validação."""
+    registry = _load_registry()
+    validate_theory_sim_bench_registry(registry)
+
+
+def test_registry_is_covered_by_contracts_guard_workflow() -> None:
+    """Confirma que o catálogo e esta suíte estão cobertos por contracts-guard.yml."""
+    workflow_path = REPO_ROOT / ".github/workflows/contracts-guard.yml"
+    workflow_text = workflow_path.read_text(encoding="utf-8")
+    assert "docs/contracts/**" in workflow_text
+    assert "test_*contract*.py" in workflow_text
+    assert Path(__file__).name.startswith("test_")
+    assert "contract" in Path(__file__).name
+
+
+def test_rejects_promotion_of_theory_sim_bench_and_pending_entries() -> None:
+    """Teste consumidor obrigatório: rejeita fail-closed promoção em qualquer um dos 4 regimes.
+
+    Mutações adversariais que DEVEM falhar fechado:
+    1. Promover qualquer representante dos 4 regimes (Frente 6 simulação, Frente 9 teoria,
+       Frente 13 bancada e Frente 11 pendente) para `FABRICATED_DEVICE_MEASURED`
+       em `evidence_tier` ou `regime`.
+    2. Ativar `compiled_in_reality_ir=True`, `industrial_r2r_validated=True`,
+       `authority_eligible=True` ou `device_fabricated=True` em qualquer dos 4 regimes.
+    3. Desbloquear `promotion_blocked=False` ou promover a Frente 11 (`arXiv:2612.39872v1`)
+       para outro regime / `quantitative_ingest_completed=True` antes do reenvio quantitativo.
+    4. Adulterar a fronteira explícita `H03`/`MT50apLf6HA` da Frente 13 (`Speranza`).
+    """
+    baseline = _load_registry()
+    validate_theory_sim_bench_registry(baseline)
+
+    representative_fronts: tuple[tuple[int, str], ...] = (
+        (6, "NUMERICAL_SIMULATION_ONLY"),
+        (9, "ANALYTICAL_THEORY_ONLY"),
+        (13, "LAB_BENCH_CHARACTERIZATION_ONLY"),
+        (11, "PENDING_QUANTITATIVE_INGEST"),
+    )
+
+    for front_number, _regime in representative_fronts:
+        # 1a. Promoção de evidence_tier para FABRICATED_DEVICE_MEASURED
+        promoted_tier = copy.deepcopy(baseline)
+        _find_entry(promoted_tier, front_number)["evidence_tier"] = "FABRICATED_DEVICE_MEASURED"
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_theory_sim_bench_registry(promoted_tier)
+
+        # 1b. Promoção de regime para FABRICATED_DEVICE_MEASURED
+        promoted_regime = copy.deepcopy(baseline)
+        _find_entry(promoted_regime, front_number)["regime"] = "FABRICATED_DEVICE_MEASURED"
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_theory_sim_bench_registry(promoted_regime)
+
+        # 2. Ativação de cada flag proibida de promoção
+        for forbidden_flag in FORBIDDEN_PROMOTION_FLAGS:
+            mutated = copy.deepcopy(baseline)
+            _find_entry(mutated, front_number)[forbidden_flag] = True
+            with pytest.raises(ValueError, match="FAIL_CLOSED"):
+                validate_theory_sim_bench_registry(mutated)
+
+        # 3a. Remoção da trava promotion_blocked
+        unblocked = copy.deepcopy(baseline)
+        _find_entry(unblocked, front_number)["promotion_blocked"] = False
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_theory_sim_bench_registry(unblocked)
+
+    # 3b. Frente 11 (PENDING_QUANTITATIVE_INGEST): tentar marcar ingestão concluída ou promover regime
+    pending_ingested = copy.deepcopy(baseline)
+    _find_entry(pending_ingested, 11)["quantitative_ingest_completed"] = True
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_theory_sim_bench_registry(pending_ingested)
+
+    pending_promoted = copy.deepcopy(baseline)
+    f11 = _find_entry(pending_promoted, 11)
+    f11["regime"] = "LAB_BENCH_CHARACTERIZATION_ONLY"
+    f11["evidence_tier"] = "TEST_SUBSTRATE_OPTICAL"
+    f11["protocol_homologation_status"] = "BENCH_PRELIMINARY"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_theory_sim_bench_registry(pending_promoted)
+
+    # 4. Frente 13 (Speranza LoT-HPC DSSC 14,8%): adulteração da fronteira H03/MT50apLf6HA
+    h03_tampered_loop = copy.deepcopy(baseline)
+    _find_entry(h03_tampered_loop, 13)["cross_loop_boundary"]["loop_id"] = "tampered-loop"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_theory_sim_bench_registry(h03_tampered_loop)
+
+    h03_replaces_true = copy.deepcopy(baseline)
+    _find_entry(h03_replaces_true, 13)["cross_loop_boundary"]["replaces_external_loop"] = True
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_theory_sim_bench_registry(h03_replaces_true)
+
+
+def test_fails_closed_on_missing_file_or_entry_count_drift(tmp_path: Path) -> None:
+    """Ausência do catálogo ou remoção/duplicação de frente deve falhar imediatamente."""
+    with pytest.raises(ValueError, match="FAIL_CLOSED: catálogo ausente"):
+        _load_registry(tmp_path)
+
+    baseline = _load_registry()
+
+    missing_entry = copy.deepcopy(baseline)
+    missing_entry["entries"].pop()
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_theory_sim_bench_registry(missing_entry)
+
+    duplicated_entry = copy.deepcopy(baseline)
+    duplicated_entry["entries"][-1] = copy.deepcopy(duplicated_entry["entries"][0])
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_theory_sim_bench_registry(duplicated_entry)

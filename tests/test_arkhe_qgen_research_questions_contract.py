@@ -39,6 +39,8 @@ INVARIANTS_BEGIN = "<!-- BEGIN: ARKHE-QGEN-INVARIANTS -->"
 INVARIANTS_END = "<!-- END: ARKHE-QGEN-INVARIANTS -->"
 TRACEABILITY_BEGIN = "<!-- BEGIN: ARKHE-QGEN-TRACEABILITY-MATRIX -->"
 TRACEABILITY_END = "<!-- END: ARKHE-QGEN-TRACEABILITY-MATRIX -->"
+SRQ001_SUBTRACKS_BEGIN = "<!-- BEGIN: ARKHE-QGEN-SRQ001-SUBTRACKS -->"
+SRQ001_SUBTRACKS_END = "<!-- END: ARKHE-QGEN-SRQ001-SUBTRACKS -->"
 QG6_STAGES_BEGIN = "<!-- BEGIN: ARKHE-QGEN-QG6-MATURITY-STAGES -->"
 QG6_STAGES_END = "<!-- END: ARKHE-QGEN-QG6-MATURITY-STAGES -->"
 
@@ -82,6 +84,8 @@ EXPECTED_SRQ_GROUPS: dict[str, str] = {
 }
 
 EXPECTED_SRQ_IDS: tuple[str, ...] = tuple(f"QGEN-SRQ-{i:03d}" for i in range(1, 13))
+EXPECTED_SRQ001_SUBTRACKS: tuple[str, ...] = ("QGEN-SRQ-001A", "QGEN-SRQ-001B")
+REQUIRED_COORDINATE_BLOCK_TOKEN = "FAIL_REFERENCE_ASSEMBLY_MISMATCH"
 REQUIRED_EXECUTION_ORDER = "SRQ-001 -> SRQ-007 -> SRQ-004/009"
 
 EXPECTED_NEGATIVE_CLOSURE_STATES: tuple[str, ...] = (
@@ -199,6 +203,59 @@ def validate_arkhe_qgen_contract(repo_root: Path = REPO_ROOT) -> None:
                 f"esperado={expected_group!r}"
             )
 
+    # 2b. Separação normativa obrigatória de QGEN-SRQ-001 em sub-trilhas isoladas (001A vs 001B)
+    subtracks_block = _extract_block(
+        content,
+        SRQ001_SUBTRACKS_BEGIN,
+        SRQ001_SUBTRACKS_END,
+        "ARKHE-QGEN-SRQ001-SUBTRACKS",
+    )
+    subtrack_rows = _parse_markdown_table_rows(subtracks_block)
+    subtrack_ids = tuple(row[0].strip("`") for row in subtrack_rows)
+    if subtrack_ids != EXPECTED_SRQ001_SUBTRACKS:
+        raise EpistemicGuardError(
+            f"sub-trilhas de QGEN-SRQ-001 divergentes: obtido={subtrack_ids!r}, "
+            f"esperado={EXPECTED_SRQ001_SUBTRACKS!r}"
+        )
+
+    subtrack_by_id: dict[str, list[str]] = {}
+    for row in subtrack_rows:
+        if len(row) < 5:
+            raise EpistemicGuardError(f"linha incompleta na tabela de sub-trilhas SRQ-001: {row!r}")
+        subtrack_by_id[row[0].strip("`")] = row
+
+    row_001a = subtrack_by_id["QGEN-SRQ-001A"]
+    if "GRCh38" not in row_001a[1] or "GIAB v4.2.1" not in row_001a[2]:
+        raise EpistemicGuardError("QGEN-SRQ-001A deve vincular exclusivamente GRCh38 + GIAB v4.2.1")
+    if "T2T-HG002" in row_001a[1] or "v5.0q" in row_001a[2]:
+        raise EpistemicGuardError(
+            "mistura proibida de coordenadas/truth set em QGEN-SRQ-001A (T2T-HG002/v5.0q)"
+        )
+    if "Dataset Lock v0.1" not in row_001a[3]:
+        raise EpistemicGuardError("QGEN-SRQ-001A deve declarar estado ativo no Dataset Lock v0.1")
+
+    row_001b = subtrack_by_id["QGEN-SRQ-001B"]
+    if "T2T-HG002 v1.1" not in row_001b[1] or "GIAB v5.0q" not in row_001b[2]:
+        raise EpistemicGuardError(
+            "QGEN-SRQ-001B deve vincular exclusivamente T2T-HG002 v1.1 + GIAB v5.0q"
+        )
+    if "GRCh38" in row_001b[1] or "v4.2.1" in row_001b[2]:
+        raise EpistemicGuardError(
+            "mistura proibida de coordenadas/truth set em QGEN-SRQ-001B (GRCh38/v4.2.1)"
+        )
+    if "Fase 2+" not in row_001b[3]:
+        raise EpistemicGuardError("QGEN-SRQ-001B deve declarar diferimento explícito para Fase 2+")
+
+    for subtrack_id, row in subtrack_by_id.items():
+        if (
+            "mistura de coordenadas" not in row[4].lower()
+            or REQUIRED_COORDINATE_BLOCK_TOKEN not in row[4]
+        ):
+            raise EpistemicGuardError(
+                f"{subtrack_id} deve declarar bloqueio explícito de mistura de coordenadas "
+                f"({REQUIRED_COORDINATE_BLOCK_TOKEN})"
+            )
+
     # 3. 7 estados válidos de encerramento negativo
     neg_block = _extract_block(
         content,
@@ -246,11 +303,29 @@ def validate_arkhe_qgen_contract(repo_root: Path = REPO_ROOT) -> None:
 
     covered_invariants: set[str] = set()
     covered_phases: set[str] = set()
+    at_rows_by_id: dict[str, list[str]] = {}
     for row in trace_rows:
         if len(row) < 5:
             raise EpistemicGuardError(f"linha incompleta na matriz de rastreabilidade: {row!r}")
+        at_rows_by_id[row[0].strip("`")] = row
         covered_invariants.update(re.findall(r"QG-I\d{2}", row[1]))
         covered_phases.update(re.findall(r"Fase [0-6]", row[3]))
+
+    at001_row = at_rows_by_id["QG-AT-001"]
+    at001_text = " ".join(at001_row)
+    for required_token in (
+        "QGEN-SRQ-001A",
+        "QGEN-SRQ-001B",
+        "GRCh38",
+        "GIAB v4.2.1",
+        "T2T-HG002 v1.1",
+        "v5.0q",
+        REQUIRED_COORDINATE_BLOCK_TOKEN,
+    ):
+        if required_token not in at001_text:
+            raise EpistemicGuardError(
+                f"QG-AT-001 deve exigir separação SRQ-001A vs SRQ-001B (ausente: {required_token})"
+            )
 
     missing_invs = [inv for inv in EXPECTED_INVARIANTS if inv not in covered_invariants]
     if missing_invs:
@@ -369,7 +444,7 @@ def test_arkhe_qgen_negative_closure_states_fail_closed(tmp_path: Path) -> None:
 
 
 def test_arkhe_qgen_traceability_and_qg6_maturity_fail_closed(tmp_path: Path) -> None:
-    """Lacuna em QG-I01..I10, QG-AT-001..012, Fases 0..6 ou QG-6 falha fechado."""
+    """Lacuna em QG-I01..I10, QG-AT-001..012, sub-trilhas SRQ-001A/B, Fases 0..6 ou QG-6 falha fechado."""
     original = (REPO_ROOT / CONTRACT_REL_PATH).read_text(encoding="utf-8")
     dest = _copy_contract_to_tmp(tmp_path)
 
@@ -385,5 +460,58 @@ def test_arkhe_qgen_traceability_and_qg6_maturity_fail_closed(tmp_path: Path) ->
 
     # Remoção de estágio do Observatório QG-6
     dest.write_text(original.replace("| `QG6-S6` |", "| `QG6-S9` |"), encoding="utf-8")
+    with pytest.raises(EpistemicGuardError, match="INDETERMINATE"):
+        validate_arkhe_qgen_contract(tmp_path)
+
+    # Remoção da separação SRQ-001A vs SRQ-001B na tabela de sub-trilhas ou em QG-AT-001
+    for removed_token in (
+        "| `QGEN-SRQ-001A` |",
+        "| `QGEN-SRQ-001B` |",
+        REQUIRED_COORDINATE_BLOCK_TOKEN,
+    ):
+        dest.write_text(original.replace(removed_token, "REMOVED_TOKEN"), encoding="utf-8")
+        with pytest.raises(EpistemicGuardError, match="INDETERMINATE"):
+            validate_arkhe_qgen_contract(tmp_path)
+
+
+def test_arkhe_qgen_srq001_subtracks_isolation_fail_closed(tmp_path: Path) -> None:
+    """Mistura de coordenadas entre SRQ-001A (GRCh38/v4.2.1) e SRQ-001B (T2T/v5.0q) falha fechado."""
+    original = (REPO_ROOT / CONTRACT_REL_PATH).read_text(encoding="utf-8")
+    dest = _copy_contract_to_tmp(tmp_path)
+
+    # 1. Remoção do bloco de sub-trilhas
+    dest.write_text(original.replace(SRQ001_SUBTRACKS_BEGIN, ""), encoding="utf-8")
+    with pytest.raises(EpistemicGuardError, match="INDETERMINATE"):
+        validate_arkhe_qgen_contract(tmp_path)
+
+    # 2. Mistura proibida: colocar GIAB v5.0q na linha de QGEN-SRQ-001A (GRCh38)
+    dest.write_text(
+        original.replace(
+            "`GIAB v4.2.1` (`GIAB_V4.2.1`, `LEGACY_COMPATIBILITY_TRACK`)",
+            "`GIAB v5.0q` (`GIAB_V5.0Q`)",
+            1,
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(EpistemicGuardError, match="INDETERMINATE"):
+        validate_arkhe_qgen_contract(tmp_path)
+
+    # 3. Mistura proibida: colocar GRCh38 na linha de QGEN-SRQ-001B (GIAB v5.0q)
+    dest.write_text(
+        original.replace(
+            "`T2T-HG002 v1.1` (`T2T_HG002_V1.1`)",
+            "`GRCh38` (`GCA_000001405.15`)",
+            1,
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(EpistemicGuardError, match="INDETERMINATE"):
+        validate_arkhe_qgen_contract(tmp_path)
+
+    # 4. Remoção do diferimento de QGEN-SRQ-001B para Fase 2+
+    dest.write_text(
+        original.replace("**Diferida para Fase 2+**", "**Ativa na Fase 0**", 1),
+        encoding="utf-8",
+    )
     with pytest.raises(EpistemicGuardError, match="INDETERMINATE"):
         validate_arkhe_qgen_contract(tmp_path)

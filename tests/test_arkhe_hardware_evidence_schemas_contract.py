@@ -48,6 +48,7 @@ SCHEMA_DIR_REL = Path("docs/contracts/hardware-evidence/v0.2")
 SCHEMA_DIR = REPO_ROOT / SCHEMA_DIR_REL
 UCF_CATALOG_PATH = REPO_ROOT / "docs/contracts/ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1.json"
 UCF_CATALOG_SCHEMA_PATH = REPO_ROOT / "docs/contracts/AOS-UCF-PROTOCOL-CATALOG-v0.1.schema.json"
+MASTER_SCHEMA_PATH = REPO_ROOT / "docs/contracts/ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2.schema.json"
 
 EXPECTED_DRAFT = "https://json-schema.org/draft/2020-12/schema"
 EXPECTED_BASE_ID = "https://arkhe.computer/schemas/hardware-evidence/v0.2/"
@@ -59,6 +60,11 @@ EXPECTED_SCHEMA_FILES = (
     "ingestion-receipt.schema.json",
 )
 EXPECTED_INVARIANTS = ("HJS-I11", "HJS-I12", "HJS-I13", "HJS-I14", "HJS-I15")
+EXPECTED_EVD_INVARIANTS = tuple(f"EVD-I{idx:02d}" for idx in range(1, 11))
+EXPECTED_UTC_NANO_PATTERN = (
+    r"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])"
+    r"T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\.[0-9]{9}Z$"
+)
 EXPECTED_IMMUTABLE_REFS = {
     "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
     "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
@@ -403,7 +409,7 @@ def _valid_partner_package() -> dict[str, Any]:
                 "custody_event_id": "CUST-001",
                 "custodian_entity_id": "ORG-FOUNDRY-ALPHA",
                 "tamper_evident_seal_id": "SEAL-2026-991",
-                "recorded_at_utc": "2026-06-01T10:00:00Z",
+                "recorded_at_utc": "2026-06-01T10:00:00.000000000Z",
                 "event_digest": DIGEST_C,
             }
         ],
@@ -413,7 +419,7 @@ def _valid_partner_package() -> dict[str, Any]:
             "envelope_digest": DIGEST_D,
             "canonicalization_profile": "AOS-JSON-C14N-1",
         },
-        "submitted_at_utc": "2026-06-01T12:00:00Z",
+        "submitted_at_utc": "2026-06-01T12:00:00.000000000Z",
         "epistemic_locks": _base_epistemic_locks(),
         "immutable_contract_refs": copy.deepcopy(EXPECTED_IMMUTABLE_REFS),
     }
@@ -431,17 +437,17 @@ def _valid_calibration_evidence() -> dict[str, Any]:
         "calibration_lab_entity_id": "LAB-RBC-042",
         "certificate_id": "CERT-RBC-2026-102",
         "certificate_digest": DIGEST_A,
-        "calibrated_at_utc": "2026-01-15T09:00:00Z",
-        "calibration_valid_until_utc": "2027-01-15T09:00:00Z",
+        "calibrated_at_utc": "2026-01-15T09:00:00.000000000Z",
+        "calibration_valid_until_utc": "2027-01-15T09:00:00.000000000Z",
         "calibration_status": "VALID",
         "expired_calibration_fails_closed": True,
         "authority_eligible": False,
         "uncertainty_budget": {
             "measurand": "S21 insertion loss",
             "unit": "dB",
-            "expanded_uncertainty_value": 0.05,
-            "coverage_factor_k": 2.0,
-            "confidence_level_percent": 95.45,
+            "expanded_uncertainty_value": "0.05",
+            "coverage_factor_k": "2",
+            "confidence_level_percent": "95.45",
             "methodology_ref": "JCGM 100:2008 (GUM)",
         },
         "raw_calibration_log_digest": DIGEST_B,
@@ -474,17 +480,17 @@ def _valid_experiment_record() -> dict[str, Any]:
                 "calibration_evidence_id": "CAL-VNA-2026-0001",
                 "instrument_id": "INST-VNA-01",
                 "certificate_digest": DIGEST_A,
-                "calibration_valid_until_utc": "2027-01-15T09:00:00Z",
+                "calibration_valid_until_utc": "2027-01-15T09:00:00.000000000Z",
             }
         ],
         "hse_clearance_ref": "HSE-LOCK-PHASE0-NOT-ESTABLISHED",
         "environmental_conditions": {
-            "ambient_temperature_c": 23.0,
-            "relative_humidity_percent": 45.0,
-            "atmospheric_pressure_kpa": 101.3,
+            "ambient_temperature_c": "23",
+            "relative_humidity_percent": "45",
+            "atmospheric_pressure_kpa": "101.3",
         },
         "raw_data_digest": DIGEST_C,
-        "recorded_at_utc": "2026-06-02T14:30:00Z",
+        "recorded_at_utc": "2026-06-02T14:30:00.000000000Z",
         "epistemic_locks": _base_epistemic_locks(),
         "immutable_contract_refs": copy.deepcopy(EXPECTED_IMMUTABLE_REFS),
     }
@@ -505,9 +511,9 @@ def _valid_digital_twin_package() -> dict[str, Any]:
         "uncertainty_budget": {
             "measurand": "Effective refractive index",
             "unit": "dimensionless",
-            "expanded_uncertainty_value": 0.002,
-            "coverage_factor_k": 2.0,
-            "confidence_level_percent": 95.0,
+            "expanded_uncertainty_value": "0.002",
+            "coverage_factor_k": "2",
+            "confidence_level_percent": "95",
             "methodology_ref": "ASME V&V 20",
         },
         "vvuq_status": "VERIFIED_NUMERICALLY",
@@ -515,7 +521,7 @@ def _valid_digital_twin_package() -> dict[str, Any]:
         "authorizes_fabrication_or_energization": False,
         "authority_eligible": False,
         "referenced_experiment_record_ids": ["EXP-H05-2026-0001"],
-        "generated_at_utc": "2026-06-03T11:00:00Z",
+        "generated_at_utc": "2026-06-03T11:00:00.000000000Z",
         "epistemic_locks": _base_epistemic_locks(),
         "immutable_contract_refs": copy.deepcopy(EXPECTED_IMMUTABLE_REFS),
     }
@@ -545,10 +551,28 @@ def _valid_ingestion_receipt() -> dict[str, Any]:
         "fail_closed_verdict": "INDETERMINATE",
         "authority_eligible": False,
         "enforced_invariants": list(EXPECTED_INVARIANTS),
-        "received_at_utc": "2026-06-03T15:00:00Z",
+        "received_at_utc": "2026-06-03T15:00:00.000000000Z",
         "epistemic_locks": _base_epistemic_locks(),
         "immutable_contract_refs": copy.deepcopy(EXPECTED_IMMUTABLE_REFS),
     }
+
+
+def _assert_no_ieee754_number_and_closed_objects(node: Any, path: str = "$") -> None:
+    if isinstance(node, dict):
+        node_type = node.get("type")
+        if node_type == "number" or (isinstance(node_type, list) and "number" in node_type):
+            raise AssertionError(f"FAIL_CLOSED: tipo float IEEE-754 ('number') proibido em {path}")
+        if node_type == "object":
+            assert node.get("additionalProperties") is False, (
+                f"FAIL_CLOSED: objeto sem additionalProperties=false em {path}"
+            )
+        for key, value in node.items():
+            if key == "x-arkhe-contract":
+                continue
+            _assert_no_ieee754_number_and_closed_objects(value, f"{path}.{key}")
+    elif isinstance(node, list):
+        for idx, item in enumerate(node):
+            _assert_no_ieee754_number_and_closed_objects(item, f"{path}[{idx}]")
 
 
 def test_all_five_schemas_exist_and_declare_draft_2020_12_closed_metadata() -> None:
@@ -561,6 +585,7 @@ def test_all_five_schemas_exist_and_declare_draft_2020_12_closed_metadata() -> N
         assert doc["$id"] == f"{EXPECTED_BASE_ID}{filename}"
         assert doc["type"] == "object"
         assert doc["additionalProperties"] is False
+        _assert_no_ieee754_number_and_closed_objects(doc, path=f"${filename}")
 
         meta = doc["x-arkhe-contract"]
         assert meta["contract_id"] == "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2"
@@ -569,7 +594,27 @@ def test_all_five_schemas_exist_and_declare_draft_2020_12_closed_metadata() -> N
         assert meta["epistemic_status"] == "SPECIFIED_DRAFT"
         assert meta["implementation_lock"] == "IMPLEMENTATION_NOT_AUTHORIZED"
         assert meta["freeze_lock"] == "FREEZE_NOT_AUTHORIZED"
+        assert meta["normative_locks"] == {
+            "SEMANTIC_VALIDATORS": "NOT_IMPLEMENTED",
+            "CRYPTOGRAPHIC_VERIFIER": "NOT_IMPLEMENTED",
+            "IMPLEMENTATION": "NOT_AUTHORIZED",
+            "FREEZE": "NOT_AUTHORIZED",
+        }
         assert meta["envelope_type"] == "NETWORK_EVIDENCE_ENVELOPE"
+        assert (
+            meta["hardware_canonicalization_profile_ref"]
+            == "ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1"
+        )
+        assert meta["format_policy"]["date_time_policy"] == "STRICT_RFC3339_UTC_NANOSECOND_REQUIRED"
+        assert meta["format_policy"]["timestamp_pattern"] == EXPECTED_UTC_NANO_PATTERN
+        binding = meta["normative_contract_binding"]
+        assert binding["master_schema_ref"] == (
+            "docs/contracts/ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2.schema.json"
+        )
+        assert tuple(binding["evd_invariants"]) == EXPECTED_EVD_INVARIANTS
+        assert binding["external_semantic_rules_range"] == "SEM-001..SEM-027"
+        assert binding["migration_policy"] == "NON_DESTRUCTIVE_MIGRATION_RECORD_REQUIRED"
+        assert binding["migration_record_def"] == "MigrationRecordV02"
         assert meta["phase_0_locks"] == {
             "PHYSICAL_TESTS": "NOT_AUTHORIZED",
             "INDUSTRIAL_VALIDATION": "NOT_ESTABLISHED",
@@ -578,6 +623,9 @@ def test_all_five_schemas_exist_and_declare_draft_2020_12_closed_metadata() -> N
 
         if HAS_JSONSCHEMA:
             Draft202012Validator.check_schema(doc)
+
+    utc_def = schemas["partner_package.schema.json"]["$defs"]["UtcTimestamp"]
+    assert utc_def["pattern"] == EXPECTED_UTC_NANO_PATTERN
 
 
 def test_relative_refs_resolve_deterministically_across_all_five_schemas() -> None:
@@ -623,6 +671,15 @@ def test_ucf_protocol_catalog_binding_resolves_to_published_v02_schemas() -> Non
     binding_props = catalog_schema["$defs"]["HardwareEvidenceBinding"]["properties"]
     assert "schema_dir" in binding_props
     assert "schema_files" in binding_props
+
+    master_schema = json.loads(MASTER_SCHEMA_PATH.read_text(encoding="utf-8"))
+    master_boundary = master_schema["x-arkhe-contract"]["ucf_v01_boundary"]
+    assert master_boundary["contract_ref"] == binding["contract_ref"]
+    assert master_boundary["historical_contract_ref"] == "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.1"
+    assert master_boundary["schema_dir"] == binding["schema_dir"]
+    assert master_boundary["schema_files"] == binding["schema_files"]
+    assert master_boundary["envelope_type"] == binding["envelope_type"]
+    assert master_boundary["invariants"] == binding["invariants"]
 
 
 @pytest.mark.parametrize(
@@ -683,11 +740,11 @@ def test_rejects_adversarial_hjs_i11_to_i15_violations_fail_closed() -> None:
 
     # HJS-I13: janela de calibração invertida e timestamp RFC 3339 inexistente
     cal_inverted = _valid_calibration_evidence()
-    cal_inverted["calibration_valid_until_utc"] = "2026-01-14T09:00:00Z"
+    cal_inverted["calibration_valid_until_utc"] = "2026-01-14T09:00:00.000000000Z"
     assert _validate_instance("calibration-evidence.schema.json", cal_inverted, schemas)
 
     cal_bad_date = _valid_calibration_evidence()
-    cal_bad_date["calibrated_at_utc"] = "2026-02-30T09:00:00Z"
+    cal_bad_date["calibrated_at_utc"] = "2026-02-30T09:00:00.000000000Z"
     assert _validate_instance("calibration-evidence.schema.json", cal_bad_date, schemas)
 
     cal_aaca = _valid_calibration_evidence()
@@ -701,7 +758,7 @@ def test_rejects_adversarial_hjs_i11_to_i15_violations_fail_closed() -> None:
 
     exp_expired = _valid_experiment_record()
     exp_expired["calibration_evidence_refs"][0]["calibration_valid_until_utc"] = (
-        "2026-06-01T00:00:00Z"
+        "2026-06-01T00:00:00.000000000Z"
     )
     assert _validate_instance("experiment-record.schema.json", exp_expired, schemas)
 
@@ -723,3 +780,54 @@ def test_rejects_adversarial_hjs_i11_to_i15_violations_fail_closed() -> None:
     rcpt_bad_env = _valid_ingestion_receipt()
     rcpt_bad_env["envelope_type"] = "RAW_TELEMETRY"
     assert _validate_instance("ingestion-receipt.schema.json", rcpt_bad_env, schemas)
+
+
+def test_rejects_ieee754_floats_non_canonical_decimals_and_non_nanosecond_utc() -> None:
+    schemas = _load_all_schemas()
+
+    # Floats IEEE-754 devem ser rejeitados nos 6 campos numéricos migrados
+    for field, bad_float in (
+        ("expanded_uncertainty_value", 0.05),
+        ("coverage_factor_k", 2.0),
+        ("confidence_level_percent", 95.45),
+    ):
+        cal = _valid_calibration_evidence()
+        cal["uncertainty_budget"][field] = bad_float
+        assert _validate_instance("calibration-evidence.schema.json", cal, schemas)
+
+    for field, bad_float in (
+        ("ambient_temperature_c", 23.0),
+        ("relative_humidity_percent", 45.0),
+        ("atmospheric_pressure_kpa", 101.3),
+    ):
+        exp = _valid_experiment_record()
+        exp["environmental_conditions"][field] = bad_float
+        assert _validate_instance("experiment-record.schema.json", exp, schemas)
+
+    # Strings decimais não canônicas (exponencial, -0, NaN, Infinity, zero à direita)
+    for bad_dec in ("1e-2", "1E+2", "-0", "-0.0", "NaN", "Infinity", "-Infinity", "2.0", "01"):
+        cal = _valid_calibration_evidence()
+        cal["uncertainty_budget"]["expanded_uncertainty_value"] = bad_dec
+        assert _validate_instance("calibration-evidence.schema.json", cal, schemas)
+
+    # RatioDecimal fora de [0, 100] ou não canônico
+    for bad_ratio in ("-1", "-0", "100.1", "100.0", "95.0", "1e2", "NaN", "Infinity"):
+        exp = _valid_experiment_record()
+        exp["environmental_conditions"]["relative_humidity_percent"] = bad_ratio
+        assert _validate_instance("experiment-record.schema.json", exp, schemas)
+
+    # Temperatura negativa canônica em ScientificDecimal permanece aceita
+    exp_cold = _valid_experiment_record()
+    exp_cold["environmental_conditions"]["ambient_temperature_c"] = "-40.25"
+    assert _validate_instance("experiment-record.schema.json", exp_cold, schemas) == []
+
+    # Timestamps sem exatamente 9 dígitos fracionários UTC são rejeitados
+    for bad_ts in (
+        "2026-06-01T12:00:00Z",
+        "2026-06-01T12:00:00.123Z",
+        "2026-06-01T12:00:00.123456Z",
+        "2026-06-01T12:00:00.123456789+00:00",
+    ):
+        pkg = _valid_partner_package()
+        pkg["submitted_at_utc"] = bad_ts
+        assert _validate_instance("partner_package.schema.json", pkg, schemas)

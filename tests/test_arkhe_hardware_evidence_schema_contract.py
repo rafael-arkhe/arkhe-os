@@ -920,13 +920,40 @@ def test_v01_v02_routing_and_partner_authority_boundary_fail_closed() -> None:
     assert [rule["id"] for rule in sem_rules] == EXPECTED_SEM_RULES
     assert all(rule["status"] == "NOT_IMPLEMENTED" for rule in sem_rules)
 
-    # Paridade direta com ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1.json:10443
+    # Paridade direta com ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1.json
     ucf_binding = ucf_catalog["cross_layer_bindings"]["hardware_evidence_schema"]
     schema_boundary = meta["ucf_v01_boundary"]
-    assert ucf_binding["contract_ref"] == EXPECTED_SCHEMA_ID_V01
+    assert ucf_binding["contract_ref"] == EXPECTED_SCHEMA_ID_V02
     assert schema_boundary["contract_ref"] == ucf_binding["contract_ref"]
+    assert schema_boundary["historical_contract_ref"] == EXPECTED_SCHEMA_ID_V01
+    assert schema_boundary["schema_dir"] == ucf_binding["schema_dir"]
+    assert schema_boundary["schema_files"] == ucf_binding["schema_files"]
     assert schema_boundary["envelope_type"] == ucf_binding["envelope_type"]
     assert schema_boundary["invariants"] == ucf_binding["invariants"] == EXPECTED_HJS_INVARIANTS
+
+    # Paridade estrutural dos 5 schemas individuais publicados em schema_dir
+    expected_utc_nano_pattern = meta["timestamp_policy"]["pattern"]
+    schema_dir_path = REPO_ROOT / ucf_binding["schema_dir"]
+    for filename in ucf_binding["schema_files"]:
+        sub_schema = _load_json(schema_dir_path / filename)
+        assert sub_schema.get("$schema") == EXPECTED_DRAFT
+        Draft202012Validator.check_schema(sub_schema)
+        _assert_no_ieee754_number_type(sub_schema, path=f"${filename}")
+        sub_meta = sub_schema["x-arkhe-contract"]
+        assert sub_meta["format_policy"]["timestamp_pattern"] == expected_utc_nano_pattern
+        assert (
+            sub_meta["hardware_canonicalization_profile_ref"]
+            == "ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1"
+        )
+        assert sub_meta["normative_locks"] == meta["normative_locks"]
+        assert sub_meta["normative_contract_binding"]["evd_invariants"] == EXPECTED_EVD_INVARIANTS
+        assert (
+            sub_meta["normative_contract_binding"]["external_semantic_rules_range"]
+            == "SEM-001..SEM-027"
+        )
+        assert (
+            sub_meta["normative_contract_binding"]["migration_record_def"] == "MigrationRecordV02"
+        )
 
     # Roteamento positivo v0.1 e v0.2
     ok_v01, prof_v01, err_v01 = route_and_validate(_valid_network_envelope_v01(), schema)

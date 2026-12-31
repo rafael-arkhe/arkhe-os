@@ -1,25 +1,27 @@
 """Suíte consumidora fail-closed para ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001.
 
 Valida o contrato normativo em JSON Schema Draft 2020-12
-`docs/contracts/ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001.schema.json` garantindo:
+`docs/contracts/ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001.schema.json` alinhado a
+`F06` e `F03` de `ARKHE-BIOMEDICAL-SCHEMA-SEMANTIC-RESOLUTIONS-v0.1`, garantindo:
 - fechamento recursivo de objetos (`additionalProperties: false`);
 - proibição absoluta de ponto flutuante (`type: "number"` ausente, compatível com `AOS-JSON-C14N-1`);
+- escala de maturidade `B0–B6` e timestamps UTC com 9 dígitos fracionários (`F03`) +
+  validação calendárica gregoriana real (`EX-I03`);
 - separação estrita dos 4 objetos (Sensor observation -> Digital measure -> Candidate digital
   biomarker -> Qualified biomarker for a COU);
 - 12 grupos obrigatórios de metadados em `DHT_ACQUISITION_RECORD`,
   `wear_time_ratio != received_data_ratio` sem floats e exclusão de `quality_flag: FAIL`
   da análise primária;
-- `BRIDGING_TEST_RECORD` com 9 classes de mudança, 5 fases e bloqueio de herança ao COU de
-  destino (teto de destino <= `B2`, `destination_cou_inheritance_blocked=true`) sem apagar ou
-  rebaixar o COU de origem (`source_cou_downgraded=false`) quando `conclusion` for
-  `NOT_EQUIVALENT`, `INDETERMINATE` ou `INSUFFICIENT_EVIDENCE`, ou deriva acima do limite;
-- `BIAS_AUDIT_RECORD` obrigatório em `B3+` (`B3..B6`), 5 estados fechados de disparidade (`F06`),
-  subgrupos abaixo de `minimum_subgroup_size` com `INSUFFICIENT_DATA` (nunca omitidos) e
-  `disparity_flag: true` exigindo `mitigation_actions[]` não vazio;
-- `UtcTimestamp` travado em exatamente 9 dígitos fracionários (`F03`) com validação calendárica
-  gregoriana real;
+- `BRIDGING_TEST_RECORD` estruturado em 13 grupos conceituais (`F06`), 9 classes de mudança,
+  5 fases e bloqueio fail-closed de herança ao COU de destino sem apagar ou rebaixar o COU
+  de origem em `NOT_EQUIVALENT`, `INSUFFICIENT_EVIDENCE` ou deriva acima do limite;
+- `BIAS_AUDIT_RECORD` estruturado em 12 grupos (`F06`), obrigatório em `B3–B6`, com vocabulário
+  de 5 estados (`DISPARITY_FOUND`, `NO_DISPARITY_DETECTED_WITHIN_POWER`,
+  `INSUFFICIENT_EVIDENCE`, `NOT_ASSESSED`, `UNMITIGATED_DISPARITY`), distinguindo ausência de
+  significância de ausência de diferença;
 - preservação das travas `V3_SCOPE=DIGITAL_BIOMARKERS_ONLY`,
-  `REAL_PARTICIPANT_DATA=NOT_ACQUIRED` e `INDEPENDENT_SCIENTIFIC_REVIEW=PENDING_SUBMISSION`.
+  `REAL_PARTICIPANT_DATA=NOT_ACQUIRED`, `INDEPENDENT_SCIENTIFIC_REVIEW=PENDING_SUBMISSION`,
+  `AI_REVIEWER_PROHIBITED=TRUE` e `AUTHOR_SELF_REVIEW_PROHIBITED=TRUE`.
 """
 
 from __future__ import annotations
@@ -44,24 +46,6 @@ EXPECTED_SCHEMA_ID = (
     "ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001.schema.json"
 )
 EXPECTED_INVARIANTS = tuple(f"DB-I{i:02d}" for i in range(1, 13))
-EXPECTED_MATURITY_LEVELS = ("B0", "B1", "B2", "B3", "B4", "B5", "B6")
-EXPECTED_B3_PLUS_LEVELS = frozenset({"B3", "B4", "B5", "B6"})
-EXPECTED_BIAS_DISPARITY_STATES = (
-    "NO_DISPARITY_DETECTED_WITHIN_POWER",
-    "DISPARITY_FOUND",
-    "UNMITIGATED_DISPARITY",
-    "INSUFFICIENT_EVIDENCE",
-    "NOT_ASSESSED",
-)
-EXPECTED_UTC_9_DIGITS_PATTERN = (
-    r"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])"
-    r"T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\.[0-9]{9}Z$"
-)
-UTC_9_DIGITS_RE = re.compile(
-    r"^(?P<year>[0-9]{4})-(?P<month>0[1-9]|1[0-2])-(?P<day>0[1-9]|[12][0-9]|3[01])"
-    r"T(?P<hour>[01][0-9]|2[0-3]):(?P<minute>[0-5][0-9]):(?P<second>[0-5][0-9])"
-    r"\.(?P<nanos>[0-9]{9})Z$"
-)
 EXPECTED_PACKAGE_A_QUESTIONS = tuple(f"PKG-A-Q{i:02d}" for i in range(1, 11))
 EXPECTED_PACKAGE_B_QUESTIONS = tuple(f"PKG-B-Q{i:02d}" for i in range(1, 13))
 EXPECTED_FOUR_OBJECTS = (
@@ -70,6 +54,8 @@ EXPECTED_FOUR_OBJECTS = (
     "CANDIDATE_DIGITAL_BIOMARKER",
     "QUALIFIED_BIOMARKER_FOR_COU",
 )
+EXPECTED_MATURITY_LEVELS = ("B0", "B1", "B2", "B3", "B4", "B5", "B6")
+EXPECTED_B3_PLUS_LEVELS = ("B3", "B4", "B5", "B6")
 EXPECTED_DHT_METADATA_GROUPS = (
     "sensor_hardware",
     "firmware_and_software",
@@ -83,6 +69,21 @@ EXPECTED_DHT_METADATA_GROUPS = (
     "calibration_and_reference",
     "data_integrity_and_provenance",
     "governance_and_consent_boundary",
+)
+EXPECTED_BRIDGING_GROUPS_13 = (
+    "record_identity",
+    "source_cou_ref",
+    "destination_cou_ref",
+    "profile_transition",
+    "change_details",
+    "preregistered_protocol",
+    "bridging_scope",
+    "comparator_and_reference",
+    "results_and_uncertainty",
+    "denominators_and_coverage",
+    "protocol_deviations",
+    "bridging_conclusion",
+    "reviewer_decision",
 )
 EXPECTED_BRIDGING_CHANGE_CLASSES = (
     "SENSOR_HARDWARE_REVISION",
@@ -102,6 +103,57 @@ EXPECTED_BRIDGING_PHASES = (
     "phase_4_clinical_and_subgroup_sensitivity",
     "phase_5_disposition_and_maturity_decision",
 )
+EXPECTED_BIAS_AUDIT_GROUPS_12 = (
+    "audit_identity",
+    "audit_scope",
+    "population_profile",
+    "stratification_subgroups",
+    "denominators",
+    "coverage_assessment",
+    "evaluation_metrics",
+    "uncertainty_quantification",
+    "performance_summary",
+    "acquisition_quality_summary",
+    "disparity_determination",
+    "mitigation_governance",
+)
+EXPECTED_BIAS_DISPARITY_STATES = (
+    "DISPARITY_FOUND",
+    "NO_DISPARITY_DETECTED_WITHIN_POWER",
+    "INSUFFICIENT_EVIDENCE",
+    "NOT_ASSESSED",
+    "UNMITIGATED_DISPARITY",
+)
+UTC_9_DIGITS_RE = re.compile(
+    r"^(?P<year>[0-9]{4})-(?P<month>0[1-9]|1[0-2])-(?P<day>0[1-9]|[12][0-9]|3[01])"
+    r"T(?P<hour>[01][0-9]|2[0-3]):(?P<minute>[0-5][0-9]):(?P<second>[0-5][0-9])"
+    r"\.(?P<nanos>[0-9]{9})Z$"
+)
+
+
+def validate_real_utc_nanoseconds(value: object) -> None:
+    """F03 + EX-I03: exige UTC com exatamente 9 dígitos fracionários e data gregoriana real."""
+    if not isinstance(value, str):
+        raise ValueError("FAIL_CLOSED: timestamp UTC deve ser string com 9 dígitos fracionários")
+    match = UTC_9_DIGITS_RE.match(value)
+    if match is None:
+        raise ValueError(
+            f"FAIL_CLOSED: timestamp UTC fora do formato F03 (9 dígitos fracionários): {value!r}"
+        )
+    try:
+        datetime(
+            int(match.group("year")),
+            int(match.group("month")),
+            int(match.group("day")),
+            int(match.group("hour")),
+            int(match.group("minute")),
+            int(match.group("second")),
+            tzinfo=timezone.utc,
+        )
+    except ValueError as exc:
+        raise ValueError(
+            f"FAIL_CLOSED: timestamp UTC viola calendário gregoriano real (EX-I03): {value!r}"
+        ) from exc
 
 
 def _check_closed_objects_and_no_floats(node: Any, path: str, errors: list[str]) -> None:
@@ -135,31 +187,32 @@ def _assert_no_python_floats(node: Any, path: str = "$") -> None:
             _assert_no_python_floats(item, f"{path}[{idx}]")
 
 
+def _assert_all_utc_fields_ex_i03(node: Any, path: str = "$") -> None:
+    """Valida recursivamente campos *_utc contra F03 (9 dígitos) e EX-I03 (calendário real)."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            child_path = f"{path}.{key}"
+            if key.endswith("_utc"):
+                validate_real_utc_nanoseconds(value)
+            else:
+                _assert_all_utc_fields_ex_i03(value, child_path)
+    elif isinstance(node, list):
+        for idx, item in enumerate(node):
+            _assert_all_utc_fields_ex_i03(item, f"{path}[{idx}]")
+
+
 def _build_validator(schema: dict[str, Any]) -> Any:
-    """Instancia Draft202012Validator com FormatChecker RFC 3339 estrito."""
+    """Instancia Draft202012Validator com FormatChecker UTC 9 dígitos + calendário real (EX-I03)."""
     from jsonschema import Draft202012Validator, FormatChecker
 
     Draft202012Validator.check_schema(schema)
     checker = FormatChecker()
 
     @checker.checks("date-time", ValueError)
-    def _check_strict_rfc3339(value: object) -> bool:
+    def _check_strict_rfc3339_ex_i03(value: object) -> bool:
         if not isinstance(value, str):
             return True
-        match = UTC_9_DIGITS_RE.match(value)
-        if match is None:
-            raise ValueError(
-                "timestamp UTC deve seguir RFC 3339 com exatamente 9 dígitos fracionários (F03)"
-            )
-        datetime(
-            int(match.group("year")),
-            int(match.group("month")),
-            int(match.group("day")),
-            int(match.group("hour")),
-            int(match.group("minute")),
-            int(match.group("second")),
-            tzinfo=timezone.utc,
-        )
+        validate_real_utc_nanoseconds(value)
         return True
 
     return Draft202012Validator(schema, format_checker=checker)
@@ -301,23 +354,30 @@ def _valid_dht_acquisition_envelope(
                 },
             },
         },
-        "recorded_at_utc": "2026-12-31T01:00:00.000000000Z",
+        "recorded_at_utc": "2026-12-31T01:00:00.123456789Z",
         "immutable_contract_refs": _immutable_core_refs(),
     }
 
 
 def _valid_bridging_test_envelope(
     *,
-    conclusion: str = "EQUIVALENT",
+    equivalence_verdict: str = "EQUIVALENT",
+    protocol_outcome: str = "PASS",
     observed_drift_ppm: int = 4500,
     max_allowed_drift_ppm: int = 10000,
     drift_exceeds_threshold: bool = False,
-    maturity_ceiling: str = "B3",
-    destination_cou_inheritance_blocked: bool = False,
-    source_cou_downgraded: bool = False,
+    source_maturity_level: str = "B4",
+    target_maturity_level: str = "B4",
+    destination_inheritance_blocked: bool = False,
+    evidence_inheritance_status: str = "INHERITANCE_ALLOWED_FOR_DECLARED_SCOPE",
+    reviewer_decision: str = "PENDING_INDEPENDENT_REVIEW",
     envelope_maturity_level: str = "B2",
 ) -> dict[str, Any]:
     phase_digest = "sha256:" + "1" * 64
+    source_cou_digest = "sha256:" + "2" * 64
+    dest_cou_digest = "sha256:" + "3" * 64
+    protocol_digest = "sha256:" + "4" * 64
+    reference_digest = "sha256:" + "5" * 64
     phase_entry = {
         "phase_status": "PASS",
         "evidence_digest": phase_digest,
@@ -334,28 +394,101 @@ def _valid_bridging_test_envelope(
         "epistemic_locks": _epistemic_locks(),
         "record": {
             "record_type": "BRIDGING_TEST_RECORD",
-            "bridging_test_id": "bridging-2026-0001",
-            "baseline_acquisition_ref": "dht-acq-2026-0001",
-            "candidate_acquisition_ref": "dht-acq-2026-0002",
-            "change_class": "FIRMWARE_UPDATE",
-            "change_summary": "Atualização de firmware do filtro passa-banda PPG v1.2 -> v1.3",
-            "phases": {
-                "phase_1_change_impact_assessment": dict(phase_entry),
-                "phase_2_bench_and_signal_verification": dict(phase_entry),
-                "phase_3_analytical_comparability": dict(phase_entry),
-                "phase_4_clinical_and_subgroup_sensitivity": dict(phase_entry),
-                "phase_5_disposition_and_maturity_decision": dict(phase_entry),
+            "bridging_groups": {
+                "record_identity": {
+                    "bridging_test_id": "bridging-2026-0001",
+                    "c14n_profile": "AOS-JSON-C14N-1",
+                    "recorded_at_utc": "2026-12-31T01:00:00.123456789Z",
+                },
+                "source_cou_ref": {
+                    "cou_id": "COU-ORIGIN-HRV-001",
+                    "cou_version": "1.0.0",
+                    "cou_digest": source_cou_digest,
+                    "source_maturity_level": source_maturity_level,
+                    "source_cou_status_preserved": True,
+                    "source_cou_digest_immutable": True,
+                },
+                "destination_cou_ref": {
+                    "cou_id": "COU-DEST-HRV-002",
+                    "cou_version": "2.0.0",
+                    "cou_digest": dest_cou_digest,
+                    "target_maturity_level": target_maturity_level,
+                    "evidence_inheritance_status": evidence_inheritance_status,
+                },
+                "profile_transition": {
+                    "from_profile_ref": "profile-ppg-fw-1.2.0",
+                    "to_profile_ref": "profile-ppg-fw-1.3.0",
+                    "baseline_acquisition_ref": "dht-acq-2026-0001",
+                    "candidate_acquisition_ref": "dht-acq-2026-0002",
+                },
+                "change_details": {
+                    "change_class": "FIRMWARE_UPDATE",
+                    "change_summary": (
+                        "Atualização de firmware do filtro passa-banda PPG v1.2 -> v1.3"
+                    ),
+                    "phases": {
+                        "phase_1_change_impact_assessment": dict(phase_entry),
+                        "phase_2_bench_and_signal_verification": dict(phase_entry),
+                        "phase_3_analytical_comparability": dict(phase_entry),
+                        "phase_4_clinical_and_subgroup_sensitivity": dict(phase_entry),
+                        "phase_5_disposition_and_maturity_decision": dict(phase_entry),
+                    },
+                },
+                "preregistered_protocol": {
+                    "protocol_id": "proto-bridging-ppg-001",
+                    "protocol_version": "1.0.0",
+                    "protocol_digest": protocol_digest,
+                    "preregistered_at_utc": "2026-12-28T09:00:00.000000000Z",
+                },
+                "bridging_scope": {
+                    "declared_scope_summary": (
+                        "Comparabilidade analítica de HRV em repouso entre firmware v1.2 e v1.3."
+                    ),
+                    "in_scope_endpoints": ["hrv-rmssd-rest-ms"],
+                    "out_of_scope_claims": [
+                        "Diagnóstico clínico de arritmia ou extrapolação para coortes pediátricas."
+                    ],
+                },
+                "comparator_and_reference": {
+                    "comparator_id": "ecg-holter-bench-sim-v1",
+                    "reference_standard_ref": "IEC-60601-BENCH-REF-SIM",
+                    "reference_digest": reference_digest,
+                },
+                "results_and_uncertainty": {
+                    "observed_drift_ppm": observed_drift_ppm,
+                    "max_allowed_drift_ppm": max_allowed_drift_ppm,
+                    "drift_exceeds_threshold": drift_exceeds_threshold,
+                    "uncertainty_ci_lower_ppm": max(0, observed_drift_ppm - 1000),
+                    "uncertainty_ci_upper_ppm": observed_drift_ppm + 1000,
+                    "confidence_level_ppm": 950000,
+                },
+                "denominators_and_coverage": {
+                    "total_evaluated_units": 120,
+                    "paired_observations_count": 118,
+                    "coverage_ratio_ppm": 983333,
+                    "excluded_units_count": 2,
+                },
+                "protocol_deviations": {
+                    "deviations_present": False,
+                    "deviation_records": [],
+                },
+                "bridging_conclusion": {
+                    "equivalence_verdict": equivalence_verdict,
+                    "protocol_outcome": protocol_outcome,
+                    "destination_inheritance_blocked": destination_inheritance_blocked,
+                    "source_cou_downgraded": False,
+                },
+                "reviewer_decision": {
+                    "reviewer_id": "ext-human-biostat-001",
+                    "independent_human_reviewer": True,
+                    "ai_reviewer_prohibited": True,
+                    "author_self_review_prohibited": True,
+                    "decision": reviewer_decision,
+                    "decided_at_utc": "2026-12-31T00:30:00.000000000Z",
+                },
             },
-            "observed_drift_ppm": observed_drift_ppm,
-            "max_allowed_drift_ppm": max_allowed_drift_ppm,
-            "drift_exceeds_threshold": drift_exceeds_threshold,
-            "conclusion": conclusion,
-            "maturity_ceiling": maturity_ceiling,
-            "destination_cou_inheritance_blocked": destination_cou_inheritance_blocked,
-            "source_cou_downgraded": source_cou_downgraded,
-            "c14n_profile": "AOS-JSON-C14N-1",
         },
-        "recorded_at_utc": "2026-12-31T01:00:00.000000000Z",
+        "recorded_at_utc": "2026-12-31T01:00:00.123456789Z",
         "immutable_contract_refs": _immutable_core_refs(),
     }
     if envelope_maturity_level in EXPECTED_B3_PLUS_LEVELS:
@@ -366,26 +499,34 @@ def _valid_bridging_test_envelope(
 def _valid_bias_audit_envelope(
     *,
     target_maturity_level: str = "B3",
+    coverage_status: str = "ADEQUATE",
     disparity_state: str = "DISPARITY_FOUND",
     disparity_flag: bool = True,
     mitigation_actions: list[dict[str, Any]] | None = None,
     promotion_blocked_until_mitigated: bool = True,
 ) -> dict[str, Any]:
     if mitigation_actions is None:
-        mitigation_actions = [
-            {
-                "action_id": "mit-2026-0001",
-                "description": (
-                    "Recalibrar ganho óptico verde/infravermelho para estratos de fototipo "
-                    "mais escuro e reexecutar Bridging Fase 3-4."
-                ),
-                "target_subgroups": ["skin-tone-mst-08-10"],
-                "owner_role": "biomedical-signal-engineering",
-                "verification_criterion": "disparity_delta_ppm <= 15000 em replicação independente",
-                "status": "PLANNED",
-            }
-        ]
-    return {
+        if disparity_state == "DISPARITY_FOUND":
+            mitigation_actions = [
+                {
+                    "action_id": "mit-2026-0001",
+                    "description": (
+                        "Recalibrar ganho óptico verde/infravermelho para estratos de fototipo "
+                        "mais escuro e reexecutar Bridging Fase 3-4."
+                    ),
+                    "target_subgroups": ["skin-tone-mst-08-10"],
+                    "owner_role": "biomedical-signal-engineering",
+                    "verification_criterion": (
+                        "disparity_delta_ppm <= 15000 em replicação independente"
+                    ),
+                    "status": "PLANNED",
+                }
+            ]
+        else:
+            mitigation_actions = []
+
+    cou_digest = "sha256:" + "6" * 64
+    envelope: dict[str, Any] = {
         "schema_version": "arkhe.biomedical.digital_biomarkers.v0.1",
         "contract_id": "ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001",
         "architecture_ref": "ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1",
@@ -393,58 +534,137 @@ def _valid_bias_audit_envelope(
         "record_kind": "BIAS_AUDIT_RECORD",
         "biomarker_object_stage": "CANDIDATE_DIGITAL_BIOMARKER",
         "maturity_level": target_maturity_level,
-        "bias_audit_record_ref": "bias-audit-2026-0001",
         "epistemic_locks": _epistemic_locks(),
         "record": {
             "record_type": "BIAS_AUDIT_RECORD",
-            "bias_audit_id": "bias-audit-2026-0001",
-            "target_maturity_level": target_maturity_level,
-            "mandatory_for_b3_plus": target_maturity_level in EXPECTED_B3_PLUS_LEVELS,
-            "minimum_subgroup_size": 30,
-            "omitted_subgroups_count": 0,
-            "subgroup_results": [
-                {
-                    "subgroup_id": "skin-tone-mst-01-04",
-                    "stratification_axis": "SKIN_TONE_SCALE",
-                    "sample_size": 64,
-                    "below_minimum_subgroup_size": False,
-                    "evaluation_status": "EVALUATED_WITHIN_THRESHOLD",
-                    "error_rate_ppm": 12000,
-                    "disparity_delta_ppm": 0,
+            "bias_audit_groups": {
+                "audit_identity": {
+                    "bias_audit_id": "bias-audit-2026-0001",
+                    "c14n_profile": "AOS-JSON-C14N-1",
+                    "recorded_at_utc": "2026-12-31T01:00:00.123456789Z",
+                    "target_maturity_level": target_maturity_level,
+                    "mandatory_for_b3_plus": target_maturity_level in EXPECTED_B3_PLUS_LEVELS,
                 },
-                {
-                    "subgroup_id": "skin-tone-mst-08-10",
-                    "stratification_axis": "SKIN_TONE_SCALE",
-                    "sample_size": 48,
-                    "below_minimum_subgroup_size": False,
-                    "evaluation_status": "DISPARITY_DETECTED",
-                    "error_rate_ppm": 41000,
-                    "disparity_delta_ppm": 29000,
+                "audit_scope": {
+                    "cou_id": "COU-RESEARCH-SYNTHETIC-HRV-001",
+                    "cou_version": "1.0.0",
+                    "cou_digest": cou_digest,
+                    "protocol_ref": "proto-bias-audit-001",
                 },
-                {
-                    "subgroup_id": "age-band-85-plus",
-                    "stratification_axis": "AGE_BAND",
-                    "sample_size": 12,
-                    "below_minimum_subgroup_size": True,
-                    "evaluation_status": "INSUFFICIENT_DATA",
-                    "error_rate_ppm": 0,
-                    "disparity_delta_ppm": 0,
+                "population_profile": {
+                    "target_population_summary": (
+                        "Adultos 18-85+ estratificados por fototipo e faixa etária (bancada)."
+                    ),
+                    "observed_population_summary": (
+                        "Coorte sintética de referência estratificada sem dados de participantes reais."
+                    ),
+                    "synthetic_or_reference_only": True,
+                    "real_participant_data_status": "NOT_ACQUIRED",
                 },
-            ],
-            "disparity_state": disparity_state,
-            "disparity_flag": disparity_flag,
-            "promotion_blocked_until_mitigated": promotion_blocked_until_mitigated,
-            "mitigation_actions": mitigation_actions,
-            "c14n_profile": "AOS-JSON-C14N-1",
+                "stratification_subgroups": {
+                    "minimum_subgroup_size": 30,
+                    "omitted_subgroups_count": 0,
+                    "declared_axes": ["SKIN_TONE_SCALE", "AGE_BAND"],
+                    "subgroup_results": [
+                        {
+                            "subgroup_id": "skin-tone-mst-01-04",
+                            "stratification_axis": "SKIN_TONE_SCALE",
+                            "sample_size": 64,
+                            "below_minimum_subgroup_size": False,
+                            "coverage_status": "ADEQUATE",
+                            "disparity_state": "NO_DISPARITY_DETECTED_WITHIN_POWER",
+                            "error_rate_ppm": 12000,
+                            "disparity_delta_ppm": 0,
+                        },
+                        {
+                            "subgroup_id": "skin-tone-mst-08-10",
+                            "stratification_axis": "SKIN_TONE_SCALE",
+                            "sample_size": 48,
+                            "below_minimum_subgroup_size": False,
+                            "coverage_status": "ADEQUATE",
+                            "disparity_state": "DISPARITY_FOUND",
+                            "error_rate_ppm": 41000,
+                            "disparity_delta_ppm": 29000,
+                        },
+                        {
+                            "subgroup_id": "age-band-85-plus",
+                            "stratification_axis": "AGE_BAND",
+                            "sample_size": 12,
+                            "below_minimum_subgroup_size": True,
+                            "coverage_status": "INSUFFICIENT_EVIDENCE",
+                            "disparity_state": "INSUFFICIENT_EVIDENCE",
+                            "error_rate_ppm": 0,
+                            "disparity_delta_ppm": 0,
+                        },
+                        {
+                            "subgroup_id": "age-band-pediatric-out-of-scope",
+                            "stratification_axis": "AGE_BAND",
+                            "sample_size": 0,
+                            "below_minimum_subgroup_size": False,
+                            "coverage_status": "NOT_ASSESSED",
+                            "disparity_state": "NOT_ASSESSED",
+                            "error_rate_ppm": 0,
+                            "disparity_delta_ppm": 0,
+                        },
+                    ],
+                },
+                "denominators": {
+                    "total_target_units": 160,
+                    "total_observed_units": 124,
+                    "evaluated_subgroups_count": 4,
+                    "underpowered_subgroups_count": 1,
+                },
+                "coverage_assessment": {
+                    "coverage_status": coverage_status,
+                    "coverage_ratio_ppm": 775000,
+                    "minimum_required_coverage_ppm": 750000,
+                },
+                "evaluation_metrics": {
+                    "primary_metric_id": "hrv-rmssd-abs-error-ppm",
+                    "disparity_threshold_ppm": 15000,
+                    "max_observed_disparity_delta_ppm": 29000,
+                },
+                "uncertainty_quantification": {
+                    "confidence_level_ppm": 950000,
+                    "statistical_power_ppm": 800000,
+                    "ci_lower_ppm": 22000,
+                    "ci_upper_ppm": 36000,
+                },
+                "performance_summary": {
+                    "overall_error_rate_ppm": 24000,
+                    "worst_subgroup_error_rate_ppm": 41000,
+                    "best_subgroup_error_rate_ppm": 12000,
+                },
+                "acquisition_quality_summary": {
+                    "linked_dht_acquisition_refs": ["dht-acq-2026-0001"],
+                    "differential_quality_fail_rate_ppm": 8000,
+                    "differential_wear_time_delta_ppm": 15000,
+                },
+                "disparity_determination": {
+                    "disparity_state": disparity_state,
+                    "disparity_flag": disparity_flag,
+                    "absence_of_significance_not_equivalence": True,
+                    "universal_equivalence_claimed": False,
+                },
+                "mitigation_governance": {
+                    "promotion_blocked_until_mitigated": promotion_blocked_until_mitigated,
+                    "mitigation_actions": mitigation_actions,
+                    "independent_review_required": True,
+                },
+            },
         },
-        "recorded_at_utc": "2026-12-31T01:00:00.000000000Z",
+        "recorded_at_utc": "2026-12-31T01:00:00.123456789Z",
         "immutable_contract_refs": _immutable_core_refs(),
     }
+    if target_maturity_level in EXPECTED_B3_PLUS_LEVELS:
+        envelope["bias_audit_record_ref"] = "bias-audit-2026-0001"
+    return envelope
 
 
 def validate_record_semantics(envelope: dict[str, Any], validator: Any) -> None:
     """Valida envelope via JSON Schema Draft 2020-12 e aplica invariantes semânticos fail-closed."""
     _assert_no_python_floats(envelope)
+    _assert_all_utc_fields_ex_i03(envelope)
     schema_errors = sorted(validator.iter_errors(envelope), key=lambda err: list(err.path))
     if schema_errors:
         joined = "; ".join(f"{list(err.path)}: {err.message}" for err in schema_errors)
@@ -463,43 +683,101 @@ def validate_record_semantics(envelope: dict[str, Any], validator: Any) -> None:
         if wear["metric_semantics"] == recv["metric_semantics"]:
             raise ValueError("FAIL_CLOSED: wear_time_ratio e received_data_ratio colapsados")
     elif kind == "BRIDGING_TEST_RECORD":
-        if rec["source_cou_downgraded"] is not False:
+        groups = rec["bridging_groups"]
+        res = groups["results_and_uncertainty"]
+        denom = groups["denominators_and_coverage"]
+        concl = groups["bridging_conclusion"]
+        src_cou = groups["source_cou_ref"]
+        dst_cou = groups["destination_cou_ref"]
+        rev = groups["reviewer_decision"]
+
+        if res["uncertainty_ci_lower_ppm"] > res["uncertainty_ci_upper_ppm"]:
             raise ValueError(
-                "FAIL_CLOSED: DB-I07 proíbe rebaixar ou apagar o COU de origem em bridging"
+                "FAIL_CLOSED: uncertainty_ci_lower_ppm > uncertainty_ci_upper_ppm em bridging"
             )
-        drift_over = rec["observed_drift_ppm"] > rec["max_allowed_drift_ppm"]
-        if drift_over and not rec["drift_exceeds_threshold"]:
+        if denom["paired_observations_count"] > denom["total_evaluated_units"]:
+            raise ValueError(
+                "FAIL_CLOSED: paired_observations_count > total_evaluated_units em bridging"
+            )
+        drift_over = res["observed_drift_ppm"] > res["max_allowed_drift_ppm"]
+        if drift_over and not res["drift_exceeds_threshold"]:
             raise ValueError(
                 "FAIL_CLOSED: observed_drift_ppm > max_allowed_drift_ppm exige "
                 "drift_exceeds_threshold=true"
             )
-        if rec["conclusion"] in ("NOT_EQUIVALENT", "INDETERMINATE", "INSUFFICIENT_EVIDENCE") or (
-            drift_over
-        ):
-            if rec["maturity_ceiling"] not in ("B0", "B1", "B2"):
+        blocked_trigger = (
+            concl["equivalence_verdict"] in ("NOT_EQUIVALENT", "INSUFFICIENT_EVIDENCE")
+            or concl["protocol_outcome"]
+            in ("FAIL", "INCONCLUSIVE", "INSUFFICIENT_EVIDENCE", "NOT_RUN")
+            or drift_over
+        )
+        if blocked_trigger:
+            if not concl["destination_inheritance_blocked"]:
                 raise ValueError(
-                    "FAIL_CLOSED: falha de bridging ou deriva acima do limite deve limitar "
-                    "maturity_ceiling do COU de destino para no máximo B2"
+                    "FAIL_CLOSED: NOT_EQUIVALENT/INSUFFICIENT_EVIDENCE ou deriva exige "
+                    "destination_inheritance_blocked=true"
                 )
-            if not rec["destination_cou_inheritance_blocked"]:
+            if dst_cou["evidence_inheritance_status"] == "INHERITANCE_ALLOWED_FOR_DECLARED_SCOPE":
                 raise ValueError(
-                    "FAIL_CLOSED: falha de bridging ou deriva acima do limite deve bloquear "
-                    "herança ao COU de destino (destination_cou_inheritance_blocked=true)"
+                    "FAIL_CLOSED: herança ao COU de destino deve ser bloqueada em "
+                    "NOT_EQUIVALENT/INSUFFICIENT_EVIDENCE"
                 )
+            if rev["decision"] == "TRANSFER_ACCEPTED_FOR_DECLARED_SCOPE":
+                raise ValueError(
+                    "FAIL_CLOSED: decisão do revisor não pode aceitar transferência quando "
+                    "bridging falha ou tem evidência insuficiente"
+                )
+        if not src_cou["source_cou_status_preserved"] or not src_cou["source_cou_digest_immutable"]:
+            raise ValueError("FAIL_CLOSED: COU de origem deve permanecer imutável e preservado")
+        if concl["source_cou_downgraded"]:
+            raise ValueError("FAIL_CLOSED: bridging jamais pode rebaixar o COU de origem")
     elif kind == "BIAS_AUDIT_RECORD":
-        min_size = rec["minimum_subgroup_size"]
-        for entry in rec["subgroup_results"]:
-            if entry["sample_size"] < min_size:
+        groups = rec["bias_audit_groups"]
+        strat = groups["stratification_subgroups"]
+        unc = groups["uncertainty_quantification"]
+        perf = groups["performance_summary"]
+        cov = groups["coverage_assessment"]
+        disp = groups["disparity_determination"]
+        mit = groups["mitigation_governance"]
+
+        if unc["ci_lower_ppm"] > unc["ci_upper_ppm"]:
+            raise ValueError("FAIL_CLOSED: ci_lower_ppm > ci_upper_ppm em BIAS_AUDIT_RECORD")
+        if perf["best_subgroup_error_rate_ppm"] > perf["worst_subgroup_error_rate_ppm"]:
+            raise ValueError(
+                "FAIL_CLOSED: best_subgroup_error_rate_ppm > worst_subgroup_error_rate_ppm"
+            )
+
+        min_size = strat["minimum_subgroup_size"]
+        for entry in strat["subgroup_results"]:
+            if entry["coverage_status"] != "NOT_ASSESSED" and entry["sample_size"] < min_size:
                 if not entry["below_minimum_subgroup_size"]:
                     raise ValueError(
                         "FAIL_CLOSED: subgrupo abaixo de minimum_subgroup_size deve marcar "
                         "below_minimum_subgroup_size=true"
                     )
-                if entry["evaluation_status"] != "INSUFFICIENT_DATA":
+                if entry["disparity_state"] != "INSUFFICIENT_EVIDENCE":
                     raise ValueError(
                         "FAIL_CLOSED: subgrupo abaixo de minimum_subgroup_size deve receber "
-                        "INSUFFICIENT_DATA"
+                        "INSUFFICIENT_EVIDENCE"
                     )
+
+        if disp["disparity_state"] == "NO_DISPARITY_DETECTED_WITHIN_POWER" and (
+            cov["coverage_status"] != "ADEQUATE"
+        ):
+            raise ValueError(
+                "FAIL_CLOSED: NO_DISPARITY_DETECTED_WITHIN_POWER exige coverage_status=ADEQUATE"
+            )
+        if disp["disparity_state"] == "DISPARITY_FOUND" and len(mit["mitigation_actions"]) == 0:
+            raise ValueError("FAIL_CLOSED: DISPARITY_FOUND exige mitigation_actions[] não vazio")
+        if disp["disparity_state"] in (
+            "UNMITIGATED_DISPARITY",
+            "INSUFFICIENT_EVIDENCE",
+            "NOT_ASSESSED",
+        ) and (not mit["promotion_blocked_until_mitigated"]):
+            raise ValueError(
+                f"FAIL_CLOSED: {disp['disparity_state']} exige "
+                "promotion_blocked_until_mitigated=true"
+            )
 
 
 def validate_digital_biomarkers_schema_contract(repo_root: Path) -> dict[str, Any]:
@@ -528,7 +806,13 @@ def validate_digital_biomarkers_schema_contract(repo_root: Path) -> dict[str, An
     if tuple(contract.get("four_object_separation", [])) != EXPECTED_FOUR_OBJECTS:
         errors.append("separação dos 4 objetos ausente ou alterada")
     if tuple(contract.get("maturity_levels", [])) != EXPECTED_MATURITY_LEVELS:
-        errors.append("x-arkhe-contract.maturity_levels deve declarar exatamente B0..B6")
+        errors.append("x-arkhe-contract.maturity_levels deve cobrir exatamente B0..B6")
+    if contract.get("bridging_groups_count") != 13:
+        errors.append("x-arkhe-contract.bridging_groups_count deve ser 13 (F06)")
+    if contract.get("bias_audit_groups_count") != 12:
+        errors.append("x-arkhe-contract.bias_audit_groups_count deve ser 12 (F06)")
+    if tuple(contract.get("bias_disparity_states", [])) != EXPECTED_BIAS_DISPARITY_STATES:
+        errors.append("x-arkhe-contract.bias_disparity_states deve enumerar os 5 estados F06")
 
     locks = contract.get("epistemic_locks", {})
     if locks.get("V3_SCOPE") != "DIGITAL_BIOMARKERS_ONLY":
@@ -546,17 +830,17 @@ def validate_digital_biomarkers_schema_contract(repo_root: Path) -> dict[str, An
     if tuple(defs.get("MaturityLevel", {}).get("enum", [])) != EXPECTED_MATURITY_LEVELS:
         errors.append("$defs.MaturityLevel deve enumerar exatamente B0..B6")
 
-    if defs.get("UtcTimestamp", {}).get("pattern") != EXPECTED_UTC_9_DIGITS_PATTERN:
-        errors.append("$defs.UtcTimestamp deve travar exatamente 9 dígitos fracionários (F03)")
-
-    if tuple(defs.get("BiasDisparityState", {}).get("enum", [])) != EXPECTED_BIAS_DISPARITY_STATES:
-        errors.append(
-            "$defs.BiasDisparityState deve enumerar exatamente os 5 estados de disparidade (F06)"
-        )
+    utc_pattern = defs.get("UtcTimestamp", {}).get("pattern", "")
+    if not utc_pattern.endswith(r"\.[0-9]{9}Z$"):
+        errors.append("$defs.UtcTimestamp deve exigir exatamente 9 dígitos fracionários UTC (F03)")
 
     dht_groups = tuple(defs.get("DhtMetadataGroups12", {}).get("required", []))
     if dht_groups != EXPECTED_DHT_METADATA_GROUPS:
         errors.append("DhtMetadataGroups12 deve exigir exatamente os 12 grupos de metadados")
+
+    bridging_groups = tuple(defs.get("BridgingGroups13", {}).get("required", []))
+    if bridging_groups != EXPECTED_BRIDGING_GROUPS_13:
+        errors.append("BridgingGroups13 deve exigir exatamente os 13 grupos conceituais (F06)")
 
     change_classes = tuple(defs.get("BridgingChangeClass", {}).get("enum", []))
     if change_classes != EXPECTED_BRIDGING_CHANGE_CLASSES:
@@ -565,6 +849,14 @@ def validate_digital_biomarkers_schema_contract(repo_root: Path) -> dict[str, An
     phases = tuple(defs.get("BridgingPhases5", {}).get("required", []))
     if phases != EXPECTED_BRIDGING_PHASES:
         errors.append("BridgingPhases5 deve exigir exatamente 5 fases")
+
+    bias_groups = tuple(defs.get("BiasAuditGroups12", {}).get("required", []))
+    if bias_groups != EXPECTED_BIAS_AUDIT_GROUPS_12:
+        errors.append("BiasAuditGroups12 deve exigir exatamente os 12 grupos conceituais (F06)")
+
+    disparity_states = tuple(defs.get("BiasDisparityState", {}).get("enum", []))
+    if disparity_states != EXPECTED_BIAS_DISPARITY_STATES:
+        errors.append("BiasDisparityState deve enumerar exatamente os 5 estados (F06)")
 
     if errors:
         raise ValueError("FAIL_CLOSED: " + "; ".join(errors))
@@ -578,22 +870,6 @@ def test_schema_structure_closed_objects_and_no_floats() -> None:
     validate_record_semantics(_valid_dht_acquisition_envelope(), validator)
     validate_record_semantics(_valid_bridging_test_envelope(), validator)
     validate_record_semantics(_valid_bias_audit_envelope(), validator)
-
-    # B5 e B6 são aceitos em MaturityLevel (B0..B6) com bias_audit_record_ref
-    validate_record_semantics(_valid_bias_audit_envelope(target_maturity_level="B5"), validator)
-    validate_record_semantics(_valid_bias_audit_envelope(target_maturity_level="B6"), validator)
-
-    # UtcTimestamp exige exatamente 9 dígitos fracionários (F03) e data calendárica real
-    for bad_ts in (
-        "2026-12-31T01:00:00Z",
-        "2026-12-31T01:00:00.123Z",
-        "2026-12-31T01:00:00.123456Z",
-        "2026-02-31T01:00:00.000000000Z",
-    ):
-        bad_ts_env = _valid_dht_acquisition_envelope()
-        bad_ts_env["recorded_at_utc"] = bad_ts
-        with pytest.raises(ValueError, match="FAIL_CLOSED"):
-            validate_record_semantics(bad_ts_env, validator)
 
 
 def test_dht_quality_fail_excluded_from_primary_analysis() -> None:
@@ -658,107 +934,158 @@ def test_dht_rejects_floats_missing_group_and_extra_properties() -> None:
 
 
 def test_bridging_not_equivalent_or_drift_downgrades_ceiling_to_b2() -> None:
+    """F06/DB-I07: verifica 13 grupos de bridging e bloqueio de transferência ao COU destino
+    preservando imutável o status/digest do COU de origem (sem rebaixar o COU de origem)."""
     schema = validate_digital_biomarkers_schema_contract(REPO_ROOT)
     validator = _build_validator(schema)
 
-    # NOT_EQUIVALENT bloqueia herança ao COU de destino (teto B2) sem rebaixar o COU de origem
-    downgraded = _valid_bridging_test_envelope(
-        conclusion="NOT_EQUIVALENT",
+    # NOT_EQUIVALENT bloqueia herança ao COU destino e preserva COU de origem em B4 (imutável)
+    blocked_not_eq = _valid_bridging_test_envelope(
+        equivalence_verdict="NOT_EQUIVALENT",
+        protocol_outcome="FAIL",
         observed_drift_ppm=18000,
         max_allowed_drift_ppm=10000,
         drift_exceeds_threshold=True,
-        maturity_ceiling="B2",
-        destination_cou_inheritance_blocked=True,
-        source_cou_downgraded=False,
+        source_maturity_level="B4",
+        target_maturity_level="B4",
+        destination_inheritance_blocked=True,
+        evidence_inheritance_status="INHERITANCE_BLOCKED",
+        reviewer_decision="TRANSFER_BLOCKED",
     )
-    validate_record_semantics(downgraded, validator)
-
-    # INSUFFICIENT_EVIDENCE bloqueia herança ao COU de destino sem rebaixar o COU de origem
-    insufficient_bridging = _valid_bridging_test_envelope(
-        conclusion="INSUFFICIENT_EVIDENCE",
-        observed_drift_ppm=3000,
-        max_allowed_drift_ppm=10000,
-        drift_exceeds_threshold=False,
-        maturity_ceiling="B2",
-        destination_cou_inheritance_blocked=True,
-        source_cou_downgraded=False,
+    validate_record_semantics(blocked_not_eq, validator)
+    src_cou = blocked_not_eq["record"]["bridging_groups"]["source_cou_ref"]
+    assert src_cou["source_maturity_level"] == "B4"
+    assert src_cou["source_cou_status_preserved"] is True
+    assert src_cou["source_cou_digest_immutable"] is True
+    assert (
+        blocked_not_eq["record"]["bridging_groups"]["bridging_conclusion"]["source_cou_downgraded"]
+        is False
     )
-    validate_record_semantics(insufficient_bridging, validator)
 
-    # NOT_EQUIVALENT tentando permitir herança ao COU de destino deve falhar closed
-    unblocked_dest = copy.deepcopy(downgraded)
-    unblocked_dest["record"]["destination_cou_inheritance_blocked"] = False
+    # INSUFFICIENT_EVIDENCE também bloqueia herança ao COU destino preservando COU de origem (B5)
+    blocked_insuff = _valid_bridging_test_envelope(
+        equivalence_verdict="INSUFFICIENT_EVIDENCE",
+        protocol_outcome="INSUFFICIENT_EVIDENCE",
+        source_maturity_level="B5",
+        target_maturity_level="B5",
+        destination_inheritance_blocked=True,
+        evidence_inheritance_status="REASSESSMENT_REQUIRED",
+        reviewer_decision="REASSESSMENT_REQUIRED",
+    )
+    validate_record_semantics(blocked_insuff, validator)
+    assert (
+        blocked_insuff["record"]["bridging_groups"]["source_cou_ref"]["source_maturity_level"]
+        == "B5"
+    )
+
+    # NOT_EQUIVALENT tentando permitir herança ao COU destino deve falhar closed
+    bad_inherit_not_eq = copy.deepcopy(blocked_not_eq)
+    bad_inherit_not_eq["record"]["bridging_groups"]["bridging_conclusion"][
+        "destination_inheritance_blocked"
+    ] = False
+    bad_inherit_not_eq["record"]["bridging_groups"]["destination_cou_ref"][
+        "evidence_inheritance_status"
+    ] = "INHERITANCE_ALLOWED_FOR_DECLARED_SCOPE"
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_record_semantics(unblocked_dest, validator)
+        validate_record_semantics(bad_inherit_not_eq, validator)
 
-    # Tentativa de rebaixar o COU de origem deve falhar closed (DB-I07/F06)
-    downgraded_source = copy.deepcopy(downgraded)
-    downgraded_source["record"]["source_cou_downgraded"] = True
+    # INSUFFICIENT_EVIDENCE tentando aceitar transferência no revisor deve falhar closed
+    bad_rev_insuff = copy.deepcopy(blocked_insuff)
+    bad_rev_insuff["record"]["bridging_groups"]["reviewer_decision"]["decision"] = (
+        "TRANSFER_ACCEPTED_FOR_DECLARED_SCOPE"
+    )
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_record_semantics(downgraded_source, validator)
+        validate_record_semantics(bad_rev_insuff, validator)
 
-    # NOT_EQUIVALENT tentando manter teto B3 no COU de destino deve falhar closed
-    bad_ceiling_not_eq = copy.deepcopy(downgraded)
-    bad_ceiling_not_eq["record"]["maturity_ceiling"] = "B3"
+    # Tentativa de rebaixar ou apagar o COU de origem deve falhar closed
+    downgrade_source = copy.deepcopy(blocked_not_eq)
+    downgrade_source["record"]["bridging_groups"]["bridging_conclusion"][
+        "source_cou_downgraded"
+    ] = True
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_record_semantics(bad_ceiling_not_eq, validator)
+        validate_record_semantics(downgrade_source, validator)
 
-    # Deriva acima do limite mesmo com conclusion=EQUIVALENT tentando teto B4 deve falhar closed
-    bad_drift_ceiling = _valid_bridging_test_envelope(
-        conclusion="EQUIVALENT",
+    unpreserved_source = copy.deepcopy(blocked_not_eq)
+    unpreserved_source["record"]["bridging_groups"]["source_cou_ref"][
+        "source_cou_status_preserved"
+    ] = False
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(unpreserved_source, validator)
+
+    # Deriva acima do limite mesmo com EQUIVALENT tentando permitir herança deve falhar closed
+    bad_drift_inherit = _valid_bridging_test_envelope(
+        equivalence_verdict="EQUIVALENT",
+        protocol_outcome="PASS",
         observed_drift_ppm=15000,
         max_allowed_drift_ppm=10000,
         drift_exceeds_threshold=True,
-        maturity_ceiling="B4",
-        destination_cou_inheritance_blocked=True,
+        destination_inheritance_blocked=False,
+        evidence_inheritance_status="INHERITANCE_ALLOWED_FOR_DECLARED_SCOPE",
     )
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_record_semantics(bad_drift_ceiling, validator)
+        validate_record_semantics(bad_drift_inherit, validator)
 
     # Mentir drift_exceeds_threshold=False quando observed > max_allowed deve falhar closed
     lying_drift = _valid_bridging_test_envelope(
-        conclusion="EQUIVALENT",
+        equivalence_verdict="EQUIVALENT",
+        protocol_outcome="PASS",
         observed_drift_ppm=15000,
         max_allowed_drift_ppm=10000,
         drift_exceeds_threshold=False,
-        maturity_ceiling="B3",
     )
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_record_semantics(lying_drift, validator)
 
+    # Omissão de qualquer um dos 13 grupos conceituais deve falhar closed
+    missing_group = _valid_bridging_test_envelope()
+    del missing_group["record"]["bridging_groups"]["preregistered_protocol"]
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(missing_group, validator)
+
     # Classe de mudança inválida ou fase ausente deve falhar closed
     invalid_change_class = _valid_bridging_test_envelope()
-    invalid_change_class["record"]["change_class"] = "UNKNOWN_CHANGE_CLASS"
+    invalid_change_class["record"]["bridging_groups"]["change_details"]["change_class"] = (
+        "UNKNOWN_CHANGE_CLASS"
+    )
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_record_semantics(invalid_change_class, validator)
 
     missing_phase = _valid_bridging_test_envelope()
-    del missing_phase["record"]["phases"]["phase_4_clinical_and_subgroup_sensitivity"]
+    del missing_phase["record"]["bridging_groups"]["change_details"]["phases"][
+        "phase_4_clinical_and_subgroup_sensitivity"
+    ]
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_record_semantics(missing_phase, validator)
 
 
 def test_bias_audit_mandatory_b3_plus_insufficient_data_and_mitigation() -> None:
+    """F06/F03/EX-I03: valida obrigatoriedade em B3–B6, 12 grupos de auditoria de viés,
+    vocabulário de 5 estados de disparidade e rejeição de timestamps inválidos."""
     schema = validate_digital_biomarkers_schema_contract(REPO_ROOT)
     validator = _build_validator(schema)
 
-    # Envelopes B3, B5 e B6 sem bias_audit_record_ref devem falhar closed (DB-I08)
-    for level in ("B3", "B5", "B6"):
-        no_ref = _valid_bridging_test_envelope(envelope_maturity_level=level)
-        del no_ref["bias_audit_record_ref"]
+    # Envelope B3, B4, B5 e B6 sem bias_audit_record_ref deve falhar closed
+    for level in EXPECTED_B3_PLUS_LEVELS:
+        bx_no_ref = _valid_bridging_test_envelope(envelope_maturity_level=level)
+        del bx_no_ref["bias_audit_record_ref"]
         with pytest.raises(ValueError, match="FAIL_CLOSED"):
-            validate_record_semantics(no_ref, validator)
+            validate_record_semantics(bx_no_ref, validator)
 
-    # B5/B6 em BIAS_AUDIT_RECORD com mandatory_for_b3_plus=False deve falhar closed
-    for level in ("B5", "B6"):
-        b_plus_not_mandatory = _valid_bias_audit_envelope(target_maturity_level=level)
-        b_plus_not_mandatory["record"]["mandatory_for_b3_plus"] = False
-        with pytest.raises(ValueError, match="FAIL_CLOSED"):
-            validate_record_semantics(b_plus_not_mandatory, validator)
-
-    # Os 5 estados fechados de disparidade (F06) válidos em combinações consistentes
+    # Casos positivos para todos os 5 estados de disparidade (F06)
     validate_record_semantics(
         _valid_bias_audit_envelope(
+            target_maturity_level="B3",
+            coverage_status="ADEQUATE",
+            disparity_state="DISPARITY_FOUND",
+            disparity_flag=True,
+            promotion_blocked_until_mitigated=True,
+        ),
+        validator,
+    )
+    validate_record_semantics(
+        _valid_bias_audit_envelope(
+            target_maturity_level="B4",
+            coverage_status="ADEQUATE",
             disparity_state="NO_DISPARITY_DETECTED_WITHIN_POWER",
             disparity_flag=False,
             mitigation_actions=[],
@@ -768,22 +1095,8 @@ def test_bias_audit_mandatory_b3_plus_insufficient_data_and_mitigation() -> None
     )
     validate_record_semantics(
         _valid_bias_audit_envelope(
-            disparity_state="DISPARITY_FOUND",
-            disparity_flag=True,
-            promotion_blocked_until_mitigated=True,
-        ),
-        validator,
-    )
-    validate_record_semantics(
-        _valid_bias_audit_envelope(
-            disparity_state="UNMITIGATED_DISPARITY",
-            disparity_flag=True,
-            promotion_blocked_until_mitigated=True,
-        ),
-        validator,
-    )
-    validate_record_semantics(
-        _valid_bias_audit_envelope(
+            target_maturity_level="B5",
+            coverage_status="INSUFFICIENT_EVIDENCE",
             disparity_state="INSUFFICIENT_EVIDENCE",
             disparity_flag=False,
             mitigation_actions=[],
@@ -793,6 +1106,8 @@ def test_bias_audit_mandatory_b3_plus_insufficient_data_and_mitigation() -> None
     )
     validate_record_semantics(
         _valid_bias_audit_envelope(
+            target_maturity_level="B6",
+            coverage_status="NOT_ASSESSED",
             disparity_state="NOT_ASSESSED",
             disparity_flag=False,
             mitigation_actions=[],
@@ -800,65 +1115,118 @@ def test_bias_audit_mandatory_b3_plus_insufficient_data_and_mitigation() -> None
         ),
         validator,
     )
+    validate_record_semantics(
+        _valid_bias_audit_envelope(
+            target_maturity_level="B3",
+            coverage_status="ADEQUATE",
+            disparity_state="UNMITIGATED_DISPARITY",
+            disparity_flag=True,
+            mitigation_actions=[],
+            promotion_blocked_until_mitigated=True,
+        ),
+        validator,
+    )
 
-    # NOT_ASSESSED e INSUFFICIENT_EVIDENCE não equivalem a ausência de disparidade (bloqueio obrigatório)
-    for blocked_state in ("NOT_ASSESSED", "INSUFFICIENT_EVIDENCE"):
-        unblocked = _valid_bias_audit_envelope(
+    # Ausência de significância != ausência de diferença: NO_DISPARITY_DETECTED_WITHIN_POWER
+    # sob cobertura INSUFFICIENT_EVIDENCE ou NOT_ASSESSED deve falhar closed
+    false_no_disp_insuff = _valid_bias_audit_envelope(
+        coverage_status="INSUFFICIENT_EVIDENCE",
+        disparity_state="NO_DISPARITY_DETECTED_WITHIN_POWER",
+        disparity_flag=False,
+        mitigation_actions=[],
+        promotion_blocked_until_mitigated=False,
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(false_no_disp_insuff, validator)
+
+    false_no_disp_not_assessed = _valid_bias_audit_envelope(
+        coverage_status="NOT_ASSESSED",
+        disparity_state="NO_DISPARITY_DETECTED_WITHIN_POWER",
+        disparity_flag=False,
+        mitigation_actions=[],
+        promotion_blocked_until_mitigated=False,
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(false_no_disp_not_assessed, validator)
+
+    # DISPARITY_FOUND com mitigation_actions vazio deve falhar closed
+    empty_mitigation = _valid_bias_audit_envelope(
+        disparity_state="DISPARITY_FOUND",
+        disparity_flag=True,
+        mitigation_actions=[],
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(empty_mitigation, validator)
+
+    # UNMITIGATED_DISPARITY tentando liberar promoção deve falhar closed
+    unmitigated_unblocked = _valid_bias_audit_envelope(
+        disparity_state="UNMITIGATED_DISPARITY",
+        disparity_flag=True,
+        mitigation_actions=[],
+        promotion_blocked_until_mitigated=False,
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(unmitigated_unblocked, validator)
+
+    # INSUFFICIENT_EVIDENCE e NOT_ASSESSED não equivalem a ausência de disparidade
+    # e devem bloquear promoção fail-closed (promotion_blocked_until_mitigated=true)
+    for blocked_state in ("INSUFFICIENT_EVIDENCE", "NOT_ASSESSED"):
+        blocked_unblocked = _valid_bias_audit_envelope(
+            coverage_status=blocked_state,
             disparity_state=blocked_state,
             disparity_flag=False,
             mitigation_actions=[],
             promotion_blocked_until_mitigated=False,
         )
         with pytest.raises(ValueError, match="FAIL_CLOSED"):
-            validate_record_semantics(unblocked, validator)
+            validate_record_semantics(blocked_unblocked, validator)
 
-    # Inconsistência entre disparity_state e disparity_flag deve falhar closed
-    flag_state_mismatch = _valid_bias_audit_envelope(
-        disparity_state="NO_DISPARITY_DETECTED_WITHIN_POWER",
-        disparity_flag=True,
-    )
+    # Omissão de qualquer um dos 12 grupos conceituais deve falhar closed
+    missing_bias_group = _valid_bias_audit_envelope()
+    del missing_bias_group["record"]["bias_audit_groups"]["uncertainty_quantification"]
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_record_semantics(flag_state_mismatch, validator)
-
-    unmitigated_false_flag = _valid_bias_audit_envelope(
-        disparity_state="UNMITIGATED_DISPARITY",
-        disparity_flag=False,
-    )
-    with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_record_semantics(unmitigated_false_flag, validator)
-
-    # Estado de disparidade fora do enum fechado deve falhar closed
-    unknown_state = _valid_bias_audit_envelope(disparity_state="UNKNOWN_DISPARITY_STATE")
-    with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_record_semantics(unknown_state, validator)
-
-    # disparity_flag=True com mitigation_actions vazio deve falhar closed
-    empty_mitigation = _valid_bias_audit_envelope(disparity_flag=True, mitigation_actions=[])
-    with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_record_semantics(empty_mitigation, validator)
+        validate_record_semantics(missing_bias_group, validator)
 
     # Subgrupo omitido (omitted_subgroups_count > 0) deve falhar closed
     omitted_subgroup = _valid_bias_audit_envelope()
-    omitted_subgroup["record"]["omitted_subgroups_count"] = 1
+    omitted_subgroup["record"]["bias_audit_groups"]["stratification_subgroups"][
+        "omitted_subgroups_count"
+    ] = 1
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_record_semantics(omitted_subgroup, validator)
 
-    # Subgrupo abaixo de minimum_subgroup_size sem INSUFFICIENT_DATA deve falhar closed
+    # Subgrupo abaixo de minimum_subgroup_size tentando declarar NO_DISPARITY_DETECTED_WITHIN_POWER
     small_not_marked = _valid_bias_audit_envelope()
-    small_not_marked["record"]["subgroup_results"][2]["evaluation_status"] = (
-        "EVALUATED_WITHIN_THRESHOLD"
-    )
+    small_not_marked["record"]["bias_audit_groups"]["stratification_subgroups"]["subgroup_results"][
+        2
+    ]["disparity_state"] = "NO_DISPARITY_DETECTED_WITHIN_POWER"
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_record_semantics(small_not_marked, validator)
 
     # Subgrupo abaixo de minimum_subgroup_size tentando mentir below_minimum_subgroup_size=False
     small_lying_flag = _valid_bias_audit_envelope()
-    small_lying_flag["record"]["subgroup_results"][2]["below_minimum_subgroup_size"] = False
-    small_lying_flag["record"]["subgroup_results"][2]["evaluation_status"] = (
-        "EVALUATED_WITHIN_THRESHOLD"
-    )
+    small_entry = small_lying_flag["record"]["bias_audit_groups"]["stratification_subgroups"][
+        "subgroup_results"
+    ][2]
+    small_entry["below_minimum_subgroup_size"] = False
+    small_entry["coverage_status"] = "ADEQUATE"
+    small_entry["disparity_state"] = "NO_DISPARITY_DETECTED_WITHIN_POWER"
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_record_semantics(small_lying_flag, validator)
+
+    # F03 + EX-I03: rejeitar timestamps sem 9 dígitos fracionários ou datas gregorianas impossíveis
+    for bad_ts in (
+        "2026-12-31T01:00:00Z",
+        "2026-12-31T01:00:00.123Z",
+        "2026-12-31T01:00:00.123456Z",
+        "2026-02-31T00:00:00.000000000Z",
+        "2026-04-31T12:00:00.000000000Z",
+        "2025-02-29T00:00:00.000000000Z",
+    ):
+        bad_ts_env = _valid_bias_audit_envelope()
+        bad_ts_env["recorded_at_utc"] = bad_ts
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_record_semantics(bad_ts_env, validator)
 
 
 def test_epistemic_locks_and_four_object_separation_fail_closed() -> None:
@@ -928,7 +1296,14 @@ def validate_independent_review_packages_doc(repo_root: Path) -> str:
         "wear_time_ratio != received_data_ratio",
         "quality_flag: FAIL",
         "NOT_EQUIVALENT",
-        "INSUFFICIENT_DATA",
+        "INSUFFICIENT_EVIDENCE",
+        "NO_DISPARITY_DETECTED_WITHIN_POWER",
+        "NOT_ASSESSED",
+        "UNMITIGATED_DISPARITY",
+        "DISPARITY_FOUND",
+        "source_cou_status_preserved: true",
+        "destination_inheritance_blocked: true",
+        "B0–B6",
         "mitigation_actions[]",
     )
     for token in required_tokens:

@@ -2597,8 +2597,28 @@ fn ucf_adapter_interface_contract_enforces_p0_p10_m01_m20_req001_015_and_non_dup
         "promoção indevida de freeze_lock deve falhar fechado"
     );
 
-    // Paridade CI: `.github/workflows/contracts-guard.yml` deve conter o job `aos-json-c14n-ucf-guard`,
+    // Paridade CI: `ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft.json` e
+    // `.github/workflows/contracts-guard.yml` devem conter o job `aos-json-c14n-ucf-guard`,
     // os caminhos gatilho e todos os comandos normativos exigidos.
+    let ci_gate = contract
+        .get("ci_conformance_gate")
+        .and_then(Value::as_object)
+        .expect("ci_conformance_gate ausente em ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft.json");
+    let contract_trigger_paths: Vec<&str> = ci_gate
+        .get("required_trigger_paths")
+        .and_then(Value::as_array)
+        .expect("ci_conformance_gate.required_trigger_paths ausente")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let contract_checks: Vec<&str> = ci_gate
+        .get("required_checks")
+        .and_then(Value::as_array)
+        .expect("ci_conformance_gate.required_checks ausente")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+
     let workflow_path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join(CONTRACTS_GUARD_WORKFLOW_REL_PATH);
     let workflow_raw = fs::read_to_string(&workflow_path)
@@ -2610,11 +2630,16 @@ fn ucf_adapter_interface_contract_enforces_p0_p10_m01_m20_req001_015_and_non_dup
     for required_path in [
         "docs/contracts/**",
         "tools/scripts/verify_aos_json_c14n_1.py",
+        "tools/scripts/verify_aos_ucf_s0_s9.py",
         "crates/arkhe-usf/**",
         "crates/arkhe-os-core/**",
         "crates/arkhe-os-wormgraph/**",
         "crates/arkhe-ai-mcp/**",
     ] {
+        assert!(
+            contract_trigger_paths.contains(&required_path),
+            "gatilho '{required_path}' ausente em ci_conformance_gate.required_trigger_paths"
+        );
         assert!(
             workflow_raw.contains(required_path),
             "gatilho '{required_path}' ausente em .github/workflows/contracts-guard.yml"
@@ -2622,17 +2647,25 @@ fn ucf_adapter_interface_contract_enforces_p0_p10_m01_m20_req001_015_and_non_dup
     }
     for required_cmd in [
         "python3 -O tools/scripts/verify_aos_json_c14n_1.py",
+        "python3 -O tools/scripts/verify_aos_ucf_s0_s9.py",
         "cargo test --locked -p arkhe-usf",
         "--test aos_json_c14n_1_conformance_test",
         "--test aos_ucf_adapter_manifest_s0_s2_test",
         "--test aos_ucf_adapter_manifest_s0_s9_test",
         "--test aos_ucf_boundary_contracts_test",
+        "--test aos_ucf_protocol_catalog_test",
         "--test aos_ucf_risk_formula_test",
         "--test aos_ucf_v03_adversarial_invariants_test",
         "--test ucf_chaos_ct001_ct012_contract_test",
         "cargo test --locked -p arkhe-os-core --test aos_terminology_and_epistemic_guard_test",
         "cargo test --locked -p arkhe-ai-mcp --test ucf_p10_boundary_invariants_test",
     ] {
+        assert!(
+            contract_checks
+                .iter()
+                .any(|check| check.contains(required_cmd)),
+            "comando obrigatório ausente em ci_conformance_gate.required_checks: '{required_cmd}'"
+        );
         assert!(
             workflow_raw.contains(required_cmd),
             "comando obrigatório ausente no job aos-json-c14n-ucf-guard: '{required_cmd}'"

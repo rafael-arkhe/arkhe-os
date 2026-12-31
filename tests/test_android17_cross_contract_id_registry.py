@@ -372,6 +372,153 @@ REQUIRED_AUT_AND_GM_NAMESPACES: dict[str, tuple[str, ...]] = {
     "blocker_namespaces": ("AUT-B", "GM-CLOSE", "AND-GKI-B"),
 }
 
+SINGLE_OWNER_GUARDED_BLOCKERS: tuple[str, ...] = tuple(f"AND-B{i:02d}" for i in range(7, 14))
+
+EXPECTED_SSOT_OWNERS_B07_B13: dict[str, str] = {
+    "AND-B07": "selinux_native_recovery",
+    "AND-B09": "selinux_native_recovery",
+    "AND-B10": "verification_privacy_attestation_quotas",
+    "AND-B11": "verification_privacy_attestation_quotas",
+    "AND-B12": "verification_privacy_attestation_quotas",
+    "AND-B13": "verification_privacy_attestation_quotas",
+}
+
+NON_OWNER_CROSS_CUTTING_DOCS: frozenset[str] = frozenset(
+    {
+        "architecture",
+        "traceability_matrix",
+        "phase1_integration",
+        "identity_binder_trust",
+        "binder_delegation_revocation",
+        "homologation_protocol",
+        "qpr2_lock_device_gate",
+    }
+)
+
+FORBIDDEN_LEGACY_R2_DOCS: frozenset[str] = frozenset(
+    {
+        "selinux_policy_contract",
+        "native_recovery_protection_contract",
+        "p1_verifier_and_boot_attestation",
+    }
+)
+
+FORBIDDEN_LEGACY_R2_NAMESPACES: frozenset[str] = frozenset(
+    {
+        "SEL-I",
+        "SEL-T",
+        "SEL-N",
+        "SEL-B",
+        "REC-I",
+        "REC-T",
+        "REC-N",
+        "REC-B",
+        "AND-VA-I",
+        "AND-VA-NT",
+        "AND-VA-B",
+    }
+)
+
+
+def validate_single_canonical_owner_per_blocker_b07_b13(registry: dict[str, Any]) -> None:
+    """Guarda anti-split-brain fail-closed para AND-B07..AND-B13.
+
+    Garante que:
+    1. Nenhum contrato R2 redundante removido nem seus namespaces (SEL-*, REC-*,
+       AND-VA-*) existam no registro canônico.
+    2. Todo bloqueio em ``related_blockers`` de ``AND-B07..AND-B13`` aponte para
+       um namespace de bloqueios registrado (zero referências órfãs).
+    3. Cada bloqueio ``AND-B07..AND-B13`` possua no máximo um contrato
+       proprietário canônico SSOT, com ``AND-B07``/``AND-B09`` pertencendo
+       exclusivamente a ``selinux_native_recovery`` e ``AND-B10..AND-B13``
+       pertencendo exclusivamente a ``verification_privacy_attestation_quotas``.
+    """
+    docs = registry.get("documents", {})
+    reintroduced_docs = sorted(FORBIDDEN_LEGACY_R2_DOCS.intersection(docs.keys()))
+    if reintroduced_docs:
+        raise ValueError(
+            "FAIL_CLOSED: contratos R2 redundantes reintroduzidos no registro "
+            f"(split-brain): {reintroduced_docs}"
+        )
+
+    all_namespaces: list[dict[str, Any]] = [
+        *registry.get("invariant_namespaces", []),
+        *registry.get("threat_namespaces", []),
+        *registry.get("negative_test_namespaces", []),
+        *registry.get("positive_test_namespaces", []),
+        *registry.get("blocker_namespaces", {}).get("disjoint_namespaces", []),
+    ]
+    reintroduced_ns = sorted(
+        {
+            ns["namespace_id"]
+            for ns in all_namespaces
+            if ns.get("namespace_id") in FORBIDDEN_LEGACY_R2_NAMESPACES
+        }
+    )
+    if reintroduced_ns:
+        raise ValueError(
+            "FAIL_CLOSED: namespaces R2 redundantes reintroduzidos no registro "
+            f"(split-brain): {reintroduced_ns}"
+        )
+
+    blocker_id_to_owner: dict[str, str] = {}
+    for ns in registry["blocker_namespaces"]["disjoint_namespaces"]:
+        owner_doc = ns["owner_doc"]
+        for bid in ns["ids"]:
+            blocker_id_to_owner[bid] = owner_doc
+
+    reconciliation_by_id = {
+        entry["id"]: entry for entry in registry["blocker_namespaces"]["and_b_reconciliation"]
+    }
+
+    for blocker_id in SINGLE_OWNER_GUARDED_BLOCKERS:
+        if blocker_id not in reconciliation_by_id:
+            raise ValueError(f"FAIL_CLOSED: bloqueio {blocker_id} ausente em and_b_reconciliation.")
+        entry = reconciliation_by_id[blocker_id]
+        canonical_owners: set[str] = set()
+
+        ssot_owner = entry.get("ssot_owner_doc")
+        if ssot_owner is not None:
+            if not isinstance(ssot_owner, str) or ssot_owner not in docs:
+                raise ValueError(
+                    f"FAIL_CLOSED: ssot_owner_doc inválido em {blocker_id}: {ssot_owner!r}"
+                )
+            canonical_owners.add(ssot_owner)
+
+        for rel_id in entry.get("related_blockers", []):
+            if rel_id not in blocker_id_to_owner:
+                raise ValueError(
+                    f"FAIL_CLOSED: bloqueio relacionado órfão {rel_id!r} em {blocker_id}."
+                )
+            rel_owner = blocker_id_to_owner[rel_id]
+            if rel_owner not in NON_OWNER_CROSS_CUTTING_DOCS:
+                canonical_owners.add(rel_owner)
+
+        for reuse in entry.get("scoped_reuses", []):
+            reuse_doc = reuse.get("doc")
+            if reuse_doc not in docs:
+                raise ValueError(
+                    f"FAIL_CLOSED: documento ausente em scoped_reuses de {blocker_id}: {reuse_doc!r}"
+                )
+            if (
+                reuse.get("canonical_architecture_equivalent") == blocker_id
+                and reuse_doc not in NON_OWNER_CROSS_CUTTING_DOCS
+            ):
+                canonical_owners.add(reuse_doc)
+
+        if len(canonical_owners) > 1:
+            raise ValueError(
+                f"FAIL_CLOSED: split-brain detectado em {blocker_id}: "
+                f"múltiplos contratos proprietários canônicos {sorted(canonical_owners)}"
+            )
+
+        expected_owner = EXPECTED_SSOT_OWNERS_B07_B13.get(blocker_id)
+        if expected_owner is not None and canonical_owners != {expected_owner}:
+            raise ValueError(
+                f"FAIL_CLOSED: proprietário SSOT divergente em {blocker_id}: "
+                f"esperado={[expected_owner]!r}, encontrado={sorted(canonical_owners)!r}"
+            )
+
 
 def validate_all_android17_and_gm45k_contracts_registered(
     registry: dict[str, Any],
@@ -659,6 +806,104 @@ def test_and_b08_links_gki_kmi_non_modification_and_namespaces() -> None:
         "AND-GKI-B05",
     ):
         assert bid in and_b08["related_blockers"]
+
+
+def test_android17_blockers_b07_to_b13_have_at_most_one_canonical_owner() -> None:
+    """Garante SSOT único (sem split-brain) para todos os bloqueios AND-B07..AND-B13."""
+    registry = load_registry()
+    validate_single_canonical_owner_per_blocker_b07_b13(registry)
+
+
+@pytest.mark.parametrize("blocker_id", ["AND-B07", "AND-B09", "AND-B10", "AND-B12"])
+def test_fails_closed_when_split_brain_second_owner_injected_for_b07_to_b13(
+    blocker_id: str,
+) -> None:
+    """Reintroduzir segundo contrato proprietário para AND-B07/B09/B10/B12 deve falhar fechado."""
+    base_registry = load_registry()
+
+    # Vetor 1: segundo contrato proprietário via scoped_reuses
+    tampered_reuse = json.loads(json.dumps(base_registry))
+    tampered_reuse["documents"]["duplicate_r2_contract"] = {
+        "doc_id": "ARKHE-ANDROID17-DUPLICATE-R2-v0.1",
+        "path": "docs/contracts/ARKHE-ANDROID17-DUPLICATE-R2-v0.1.md",
+        "role": "Contrato duplicado injetado para teste anti-split-brain.",
+    }
+    for entry in tampered_reuse["blocker_namespaces"]["and_b_reconciliation"]:
+        if entry["id"] == blocker_id:
+            entry["scoped_reuses"].append(
+                {
+                    "doc": "duplicate_r2_contract",
+                    "scoped_title": "Segundo proprietário concorrente",
+                    "status": "SPECIFIED_DRAFT",
+                    "canonical_architecture_equivalent": blocker_id,
+                    "related_blockers": [],
+                }
+            )
+            break
+
+    with pytest.raises(ValueError, match="split-brain detectado"):
+        validate_single_canonical_owner_per_blocker_b07_b13(tampered_reuse)
+
+    # Vetor 2: segundo contrato proprietário via namespace de bloqueio em related_blockers
+    tampered_related = json.loads(json.dumps(base_registry))
+    tampered_related["documents"]["duplicate_r2_contract"] = {
+        "doc_id": "ARKHE-ANDROID17-DUPLICATE-R2-v0.1",
+        "path": "docs/contracts/ARKHE-ANDROID17-DUPLICATE-R2-v0.1.md",
+        "role": "Contrato duplicado injetado para teste anti-split-brain.",
+    }
+    tampered_related["blocker_namespaces"]["disjoint_namespaces"].append(
+        {
+            "namespace_id": "DUP-B",
+            "owner_doc": "duplicate_r2_contract",
+            "count": 1,
+            "ids": ["DUP-B01"],
+        }
+    )
+    for entry in tampered_related["blocker_namespaces"]["and_b_reconciliation"]:
+        if entry["id"] == blocker_id:
+            entry["related_blockers"].append("DUP-B01")
+            break
+
+    with pytest.raises(ValueError, match="split-brain detectado"):
+        validate_single_canonical_owner_per_blocker_b07_b13(tampered_related)
+
+
+@pytest.mark.parametrize(
+    "removed_ssot_doc",
+    ["selinux_native_recovery", "verification_privacy_attestation_quotas"],
+)
+def test_fails_closed_when_ssot_contract_for_b07_to_b13_is_removed(
+    removed_ssot_doc: str,
+) -> None:
+    """Remover qualquer contrato SSOT de AND-B07..AND-B13 do registro deve falhar fechado."""
+    tampered = json.loads(json.dumps(load_registry()))
+    del tampered["documents"][removed_ssot_doc]
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_single_canonical_owner_per_blocker_b07_b13(tampered)
+
+
+def test_fails_closed_when_legacy_r2_doc_or_namespace_reintroduced() -> None:
+    """Reintroduzir selinux_policy_contract ou namespace SEL-B deve falhar fechado."""
+    tampered_doc = json.loads(json.dumps(load_registry()))
+    tampered_doc["documents"]["selinux_policy_contract"] = {
+        "doc_id": "ARKHE-ANDROID17-SELINUX-POLICY-CONTRACT-v0.1",
+        "path": "docs/contracts/ARKHE-ANDROID17-SELINUX-POLICY-CONTRACT-v0.1.md",
+        "role": "Contrato R2 legado.",
+    }
+    with pytest.raises(ValueError, match="contratos R2 redundantes"):
+        validate_single_canonical_owner_per_blocker_b07_b13(tampered_doc)
+
+    tampered_ns = json.loads(json.dumps(load_registry()))
+    tampered_ns["blocker_namespaces"]["disjoint_namespaces"].append(
+        {
+            "namespace_id": "SEL-B",
+            "owner_doc": "selinux_native_recovery",
+            "count": 1,
+            "ids": ["SEL-B01"],
+        }
+    )
+    with pytest.raises(ValueError, match="namespaces R2 redundantes"):
+        validate_single_canonical_owner_per_blocker_b07_b13(tampered_ns)
 
 
 RETIRED_SPLIT_BRAIN_DOC_KEYS: frozenset[str] = frozenset(

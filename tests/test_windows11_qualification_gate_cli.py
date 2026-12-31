@@ -1,0 +1,290 @@
+"""Suíte consumidora fail-closed do verificador CLI Windows 11 & WSL2 sob `python3 -O`.
+
+Executa `scripts/verify_windows11_qualification_gate.py` via `subprocess` com a flag `-O`
+(otimização que remove instruções `assert`), validando:
+1. Ausência total de instruções `ast.Assert` no código do verificador CLI.
+2. Casos positivos: modo padrão (`--json`), `--self-test --json`, `--check-locks --json` e
+   `--bundle-dir <path> --json` com artefato válido do oráculo de 16 campos.
+3. Casos negativos fail-closed: artefato `*windows11*` não registrado, artefato ausente,
+   `$id` duplicado de schema, mutação de trava epistêmica (`IMPLEMENTATION=AUTHORIZED`),
+   hash SHA-256 fabricado de 64 hexadecimais, schema Draft 2020-12 corrompido e
+   `--bundle-dir` ausente, vazio, não roteável ou violando `DENY => NoProtectedEffect`.
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+CLI_SCRIPT = REPO_ROOT / "scripts/verify_windows11_qualification_gate.py"
+CONTRACTS_DIR = REPO_ROOT / "docs/contracts"
+ORACLE_FIXTURES_PATH = (
+    REPO_ROOT / "docs/contracts/fixtures/windows11-host-guest-oracle-fixtures-v0.3.json"
+)
+
+EXPECTED_CANONICAL_LOCKS: dict[str, str] = {
+    "ENVIRONMENT_INSTALLED": "NOT_VERIFIED",
+    "E1_G_BINARY_HASHES": "HASH_PENDING",
+    "BINARY_MANIFEST": "NOT_GENERATED",
+    "IMPLEMENTATION": "NOT_AUTHORIZED",
+    "TESTS": "NOT_RUN",
+    "HOMOLOGATION": "NOT_ESTABLISHED",
+    "E1_PRODUCTION": "NOT_AUTHORIZED",
+    "E2_PRIVILEGED_EFFECTS": "BLOCKED",
+    "FREEZE": "NOT_AUTHORIZED",
+}
+
+
+def _run_cli_optimized(*args: str) -> subprocess.CompletedProcess[str]:
+    """Executa o verificador CLI via `subprocess` obrigatoriamente sob `python3 -O`."""
+    return subprocess.run(
+        [sys.executable, "-O", str(CLI_SCRIPT), *args],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _copy_windows11_repo_fixture(tmp_path: Path) -> Path:
+    """Cria cópia isolada de `docs/contracts/` para testes negativos determinísticos."""
+    fake_root = tmp_path / "repo"
+    target_contracts = fake_root / "docs" / "contracts"
+    target_contracts.mkdir(parents=True, exist_ok=True)
+    for src in CONTRACTS_DIR.rglob("*"):
+        if src.is_file() and "windows11" in src.name.lower():
+            rel = src.relative_to(CONTRACTS_DIR)
+            dst = target_contracts / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+    return fake_root
+
+
+def _parse_json_stdout(proc: subprocess.CompletedProcess[str]) -> dict[str, Any]:
+    parsed = json.loads(proc.stdout)
+    if not isinstance(parsed, dict):
+        raise AssertionError(
+            f"FAIL_CLOSED: saída JSON esperada como objeto dict, obtido: {type(parsed).__name__}"
+        )
+    return parsed
+
+
+def test_cli_script_exists_and_contains_zero_assert_statements() -> None:
+    """Garante ausência absoluta de `assert` no verificador CLI (resistente a `python3 -O`)."""
+    assert CLI_SCRIPT.is_file(), f"FAIL_CLOSED: script CLI ausente em {CLI_SCRIPT}"
+    tree = ast.parse(CLI_SCRIPT.read_text(encoding="utf-8"), filename=str(CLI_SCRIPT))
+    assert_lines = [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Assert)]
+    assert not assert_lines, (
+        "FAIL_CLOSED: `scripts/verify_windows11_qualification_gate.py` não pode conter "
+        f"instruções `assert` (encontradas nas linhas {assert_lines})."
+    )
+
+
+def test_cli_default_mode_passes_under_python_optimized() -> None:
+    """Modo padrão sob `python3 -O --json` deve aprovar todas as 3 verificações centrais."""
+    proc = _run_cli_optimized("--json")
+    assert proc.returncode == 0, f"stderr={proc.stderr}\nstdout={proc.stdout}"
+    report = _parse_json_stdout(proc)
+
+    assert report["passed"] is True
+    assert report["mode"] == "default"
+    assert report["environment_id"] == "ARKHE-WIN11-WSL2-E1-001"
+    assert report["canonical_locks"] == EXPECTED_CANONICAL_LOCKS
+    assert report["errors"] == []
+
+    check_names = [item["name"] for item in report["checks"]]
+    assert check_names == [
+        "crosswalk_inventory",
+        "schemas_and_oracle_fixtures",
+        "epistemic_locks_and_no_fabricated_hashes",
+    ]
+    assert all(item["passed"] is True for item in report["checks"])
+
+
+def test_cli_self_test_mode_passes_under_python_optimized() -> None:
+    """Modo `--self-test --json` sob `python3 -O` deve aprovar todos os vetores negativos."""
+    proc = _run_cli_optimized("--self-test", "--json")
+    assert proc.returncode == 0, f"stderr={proc.stderr}\nstdout={proc.stdout}"
+    report = _parse_json_stdout(proc)
+
+    assert report["passed"] is True
+    assert report["mode"] == "self_test"
+    assert report["errors"] == []
+
+    checks_by_name = {item["name"]: item for item in report["checks"]}
+    assert "self_test_negative_mutations" in checks_by_name
+    st_check = checks_by_name["self_test_negative_mutations"]
+    assert st_check["passed"] is True
+    assert st_check["details"]["vector_count"] >= 6
+    assert all(v["passed"] is True for v in st_check["details"]["vectors"])
+
+
+def test_cli_check_locks_mode_passes_under_python_optimized() -> None:
+    """Modo `--check-locks --json` sob `python3 -O` deve validar todas as 9 travas epistêmicas."""
+    proc = _run_cli_optimized("--check-locks", "--json")
+    assert proc.returncode == 0, f"stderr={proc.stderr}\nstdout={proc.stdout}"
+    report = _parse_json_stdout(proc)
+
+    assert report["passed"] is True
+    assert report["mode"] == "check_locks"
+    assert report["canonical_locks"] == EXPECTED_CANONICAL_LOCKS
+    assert len(report["checks"]) == 1
+    assert report["checks"][0]["name"] == "epistemic_locks_and_no_fabricated_hashes"
+    assert report["checks"][0]["passed"] is True
+
+
+def test_cli_bundle_dir_accepts_valid_oracle_artifact(tmp_path: Path) -> None:
+    """Modo `--bundle-dir` aceita artefato JSON válido do oráculo de 16 campos."""
+    fixtures_doc = json.loads(ORACLE_FIXTURES_PATH.read_text(encoding="utf-8"))
+    valid_payload = fixtures_doc["positive_fixtures"][0]["payload"]
+
+    bundle_dir = tmp_path / "vm_bundle"
+    bundle_dir.mkdir()
+    (bundle_dir / "oracle-result-001.json").write_text(
+        json.dumps(valid_payload, indent=2), encoding="utf-8"
+    )
+
+    proc = _run_cli_optimized("--bundle-dir", str(bundle_dir), "--json")
+    assert proc.returncode == 0, f"stderr={proc.stderr}\nstdout={proc.stdout}"
+    report = _parse_json_stdout(proc)
+
+    assert report["passed"] is True
+    assert report["mode"] == "bundle_validation"
+    checks_by_name = {item["name"]: item for item in report["checks"]}
+    assert checks_by_name["vm_bundle_dir_validation"]["passed"] is True
+    assert checks_by_name["vm_bundle_dir_validation"]["details"]["files_inspected"] == 1
+
+
+def test_cli_rejects_unregistered_windows11_artifact(tmp_path: Path) -> None:
+    """Falha fechado quando existe artefato `*windows11*` fora do índice crosswalk."""
+    fake_root = _copy_windows11_repo_fixture(tmp_path)
+    (fake_root / "docs/contracts/windows11-unregistered-orphan-v0.1.json").write_text(
+        json.dumps({"orphan": True}), encoding="utf-8"
+    )
+
+    proc = _run_cli_optimized("--repo-root", str(fake_root), "--json")
+    assert proc.returncode == 1
+    report = _parse_json_stdout(proc)
+    assert report["passed"] is False
+    assert any("não registrado" in err for err in report["errors"])
+
+
+def test_cli_rejects_missing_registered_artifact(tmp_path: Path) -> None:
+    """Falha fechado quando um artefato registrado em `source_artifacts` é removido."""
+    fake_root = _copy_windows11_repo_fixture(tmp_path)
+    (fake_root / "docs/contracts/windows11-aos-bridge-mapping-v0.1.json").unlink()
+
+    proc = _run_cli_optimized("--repo-root", str(fake_root), "--json")
+    assert proc.returncode == 1
+    report = _parse_json_stdout(proc)
+    assert report["passed"] is False
+    assert any("ausente" in err for err in report["errors"])
+
+
+def test_cli_rejects_duplicate_schema_id(tmp_path: Path) -> None:
+    """Falha fechado quando dois schemas Windows 11 declaram o mesmo `$id`."""
+    fake_root = _copy_windows11_repo_fixture(tmp_path)
+    vm_qual_schema = fake_root / "docs/contracts/windows11-vm-qualification-v0.1.schema.json"
+    e1_manifests_schema = fake_root / "docs/contracts/windows11-e1-manifests-v0.1.schema.json"
+
+    vm_doc = json.loads(vm_qual_schema.read_text(encoding="utf-8"))
+    e1_doc = json.loads(e1_manifests_schema.read_text(encoding="utf-8"))
+    e1_doc["$id"] = vm_doc["$id"]
+    e1_manifests_schema.write_text(json.dumps(e1_doc, indent=2), encoding="utf-8")
+
+    proc = _run_cli_optimized("--repo-root", str(fake_root), "--json")
+    assert proc.returncode == 1
+    report = _parse_json_stdout(proc)
+    assert report["passed"] is False
+    assert any("$id" in err and "duplicado" in err for err in report["errors"])
+
+
+def test_cli_rejects_mutated_epistemic_lock(tmp_path: Path) -> None:
+    """Falha fechado sob `--check-locks` quando uma trava epistêmica é promovida."""
+    fake_root = _copy_windows11_repo_fixture(tmp_path)
+    blockers_path = fake_root / "docs/contracts/windows11-blockers-status-v0.1.json"
+    blockers_doc = json.loads(blockers_path.read_text(encoding="utf-8"))
+    blockers_doc["epistemic_locks"]["IMPLEMENTATION"] = "AUTHORIZED"
+    blockers_path.write_text(json.dumps(blockers_doc, indent=2), encoding="utf-8")
+
+    proc = _run_cli_optimized("--repo-root", str(fake_root), "--check-locks", "--json")
+    assert proc.returncode == 1
+    report = _parse_json_stdout(proc)
+    assert report["passed"] is False
+    assert any("IMPLEMENTATION" in err for err in report["errors"])
+
+
+def test_cli_rejects_fabricated_sha256_hash(tmp_path: Path) -> None:
+    """Falha fechado quando um hash SHA-256 fabricado de 64 hex aparece em contrato."""
+    fake_root = _copy_windows11_repo_fixture(tmp_path)
+    catalog_path = fake_root / "docs/contracts/ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1.md"
+    fabricated = "deadbeef" * 8
+    catalog_path.write_text(
+        catalog_path.read_text(encoding="utf-8") + f"\nsha256: {fabricated}\n",
+        encoding="utf-8",
+    )
+
+    proc = _run_cli_optimized("--repo-root", str(fake_root), "--check-locks", "--json")
+    assert proc.returncode == 1
+    report = _parse_json_stdout(proc)
+    assert report["passed"] is False
+    assert any("SHA-256 fabricado" in err for err in report["errors"])
+
+
+def test_cli_rejects_corrupted_draft_2020_12_schema(tmp_path: Path) -> None:
+    """Falha fechado quando um schema Windows 11 viola o meta-schema Draft 2020-12."""
+    fake_root = _copy_windows11_repo_fixture(tmp_path)
+    schema_path = fake_root / "docs/contracts/windows11-vm-qualification-v0.1.schema.json"
+    schema_doc = json.loads(schema_path.read_text(encoding="utf-8"))
+    schema_doc["type"] = "invalid_json_schema_type"
+    schema_path.write_text(json.dumps(schema_doc, indent=2), encoding="utf-8")
+
+    proc = _run_cli_optimized("--repo-root", str(fake_root), "--json")
+    assert proc.returncode == 1
+    report = _parse_json_stdout(proc)
+    assert report["passed"] is False
+    assert any("Draft 2020-12" in err for err in report["errors"])
+
+
+def test_cli_bundle_dir_rejects_missing_empty_and_invalid_payloads(tmp_path: Path) -> None:
+    """Modo `--bundle-dir` rejeita diretório ausente, vazio, não roteável ou oráculo inválido."""
+    missing_proc = _run_cli_optimized("--bundle-dir", str(tmp_path / "does-not-exist"), "--json")
+    assert missing_proc.returncode == 1
+    assert _parse_json_stdout(missing_proc)["passed"] is False
+
+    empty_dir = tmp_path / "empty_bundle"
+    empty_dir.mkdir()
+    empty_proc = _run_cli_optimized("--bundle-dir", str(empty_dir), "--json")
+    assert empty_proc.returncode == 1
+    assert _parse_json_stdout(empty_proc)["passed"] is False
+
+    unknown_dir = tmp_path / "unknown_bundle"
+    unknown_dir.mkdir()
+    (unknown_dir / "mystery.json").write_text(json.dumps({"hello": "world"}), encoding="utf-8")
+    unknown_proc = _run_cli_optimized("--bundle-dir", str(unknown_dir), "--json")
+    assert unknown_proc.returncode == 1
+    assert _parse_json_stdout(unknown_proc)["passed"] is False
+
+    fixtures_doc = json.loads(ORACLE_FIXTURES_PATH.read_text(encoding="utf-8"))
+    bad_payload = dict(fixtures_doc["positive_fixtures"][0]["payload"])
+    bad_payload["decision"] = "DENY"
+    bad_payload["protected_effect_executed"] = True
+    bad_payload["protected_effect_count"] = 1
+    bad_payload["protected_effect_outcome"] = "PROTECTED_EFFECT_APPLIED"
+
+    invalid_dir = tmp_path / "invalid_oracle_bundle"
+    invalid_dir.mkdir()
+    (invalid_dir / "oracle-deny-violation.json").write_text(
+        json.dumps(bad_payload, indent=2), encoding="utf-8"
+    )
+    invalid_proc = _run_cli_optimized("--bundle-dir", str(invalid_dir), "--json")
+    assert invalid_proc.returncode == 1
+    report = _parse_json_stdout(invalid_proc)
+    assert report["passed"] is False
+    assert any("oracle-deny-violation.json" in err for err in report["errors"])

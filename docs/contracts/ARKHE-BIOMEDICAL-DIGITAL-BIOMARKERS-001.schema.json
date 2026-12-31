@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://arkhe.computer/schemas/biomedical/v1/ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001.schema.json",
   "title": "ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001 — Contrato Normativo de Biomarcadores Digitais (DB-I01..I12, DHT_ACQUISITION_RECORD, BRIDGING_TEST_RECORD e BIAS_AUDIT_RECORD)",
-  "description": "Contrato normativo fechado em JSON Schema Draft 2020-12 para ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1 em rafael-arkhe/arkhe-os. Impõe separação estrita dos 4 objetos (Sensor observation -> Digital measure -> Candidate digital biomarker -> Qualified biomarker for a COU), 12 invariantes fail-closed (DB-I01..I12), codificação sem ponto flutuante compatível com AOS-JSON-C14N-1, DHT_ACQUISITION_RECORD com 12 grupos obrigatórios de metadados, BRIDGING_TEST_RECORD com 9 classes de mudança e 5 fases (rebaixamento automático para teto B2 em NOT_EQUIVALENT ou deriva acima do limite), BIAS_AUDIT_RECORD obrigatório em B3+ (INSUFFICIENT_DATA sem omissão e mitigation_actions[] não vazio quando disparity_flag=true) e preservação das travas V3_SCOPE=DIGITAL_BIOMARKERS_ONLY, REAL_PARTICIPANT_DATA=NOT_ACQUIRED e INDEPENDENT_SCIENTIFIC_REVIEW=PENDING_SUBMISSION.",
+  "description": "Contrato normativo fechado em JSON Schema Draft 2020-12 para ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1 em rafael-arkhe/arkhe-os. Impõe separação estrita dos 4 objetos (Sensor observation -> Digital measure -> Candidate digital biomarker -> Qualified biomarker for a COU), 12 invariantes fail-closed (DB-I01..I12), escala de maturidade B0..B6, timestamp UTC com exatamente 9 dígitos fracionários (F03), codificação sem ponto flutuante compatível com AOS-JSON-C14N-1, DHT_ACQUISITION_RECORD com 12 grupos obrigatórios de metadados, BRIDGING_TEST_RECORD com 9 classes de mudança e 5 fases (bloqueio de herança ao COU de destino sem rebaixar o COU de origem em NOT_EQUIVALENT, INDETERMINATE, INSUFFICIENT_EVIDENCE ou deriva acima do limite), BIAS_AUDIT_RECORD obrigatório em B3+ (B3..B6) com 5 estados fechados de disparidade (F06), INSUFFICIENT_DATA sem omissão e mitigation_actions[] não vazio quando disparity_flag=true, e preservação das travas V3_SCOPE=DIGITAL_BIOMARKERS_ONLY, REAL_PARTICIPANT_DATA=NOT_ACQUIRED e INDEPENDENT_SCIENTIFIC_REVIEW=PENDING_SUBMISSION.",
   "x-arkhe-contract": {
     "contract_id": "ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001",
     "architecture_ref": "ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1",
@@ -31,8 +31,8 @@
       "DB-I04": "Qualquer registro com quality_flag=FAIL é excluído fail-closed da análise primária (primary_analysis_eligible=false, excluded_from_primary_analysis=true).",
       "DB-I05": "Proibição absoluta de ponto flutuante (number/float) em DHT_ACQUISITION_RECORD, BRIDGING_TEST_RECORD e BIAS_AUDIT_RECORD; apenas inteiros seguros não-negativos (AOS-JSON-C14N-1).",
       "DB-I06": "BRIDGING_TEST_RECORD cobre exatamente 9 classes de mudança e 5 fases obrigatórias de comparabilidade antes de preservar ou promover maturidade.",
-      "DB-I07": "Conclusão NOT_EQUIVALENT (ou INDETERMINATE) ou deriva acima do limite permitido em BRIDGING_TEST_RECORD rebaixa automaticamente o teto de maturidade para B2.",
-      "DB-I08": "BIAS_AUDIT_RECORD é obrigatório para qualquer candidatura ou operação em maturidade B3+ (B3 ou B4).",
+      "DB-I07": "Conclusão NOT_EQUIVALENT, INDETERMINATE ou INSUFFICIENT_EVIDENCE, ou deriva acima do limite permitido em BRIDGING_TEST_RECORD, bloqueia a herança de evidência ao COU de destino (destination_cou_inheritance_blocked=true e teto de destino no máximo B2) sem apagar ou rebaixar o COU de origem (source_cou_downgraded=false).",
+      "DB-I08": "BIAS_AUDIT_RECORD é obrigatório para qualquer candidatura ou operação em maturidade B3+ (B3, B4, B5 ou B6), declarando explicitamente um dos 5 estados fechados de disparidade (F06).",
       "DB-I09": "Subgrupos com sample_size abaixo de minimum_subgroup_size recebem obrigatoriamente INSUFFICIENT_DATA e nunca podem ser omitidos (omitted_subgroups_count=0).",
       "DB-I10": "disparity_flag=true em BIAS_AUDIT_RECORD exige mitigation_actions[] não vazio (minItems=1) e bloqueia promoção automática até mitigação verificada.",
       "DB-I11": "Preservação obrigatória das travas V3_SCOPE=DIGITAL_BIOMARKERS_ONLY, REAL_PARTICIPANT_DATA=NOT_ACQUIRED e INDEPENDENT_SCIENTIFIC_REVIEW=PENDING_SUBMISSION.",
@@ -49,7 +49,9 @@
       "B1",
       "B2",
       "B3",
-      "B4"
+      "B4",
+      "B5",
+      "B6"
     ],
     "bridging_change_classes_count": 9,
     "bridging_phases_count": 5,
@@ -64,6 +66,7 @@
     },
     "format_policy": {
       "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+      "utc_timestamp_precision": "UTC_9_FRACTIONAL_DIGITS_NANOSECONDS",
       "draft_2020_12_annotation_trap_mitigated": true
     },
     "immutable_contract_refs": {
@@ -123,11 +126,11 @@
     },
     "maturity_level": {
       "$ref": "#/$defs/MaturityLevel",
-      "description": "Nível de maturidade declarado (B0..B4)."
+      "description": "Nível de maturidade declarado (B0..B6)."
     },
     "bias_audit_record_ref": {
       "$ref": "#/$defs/Identifier",
-      "description": "Referência obrigatória a um BIAS_AUDIT_RECORD quando maturity_level for B3 ou B4 (DB-I08)."
+      "description": "Referência obrigatória a um BIAS_AUDIT_RECORD quando maturity_level for B3+ (B3..B6) (DB-I08)."
     },
     "epistemic_locks": {
       "$ref": "#/$defs/EpistemicLocks",
@@ -139,7 +142,7 @@
     },
     "recorded_at_utc": {
       "$ref": "#/$defs/UtcTimestamp",
-      "description": "Instante UTC (RFC 3339 estrito) de emissão do registro."
+      "description": "Instante UTC (RFC 3339 estrito com exatamente 9 dígitos fracionários, F03) de emissão do registro."
     },
     "immutable_contract_refs": {
       "$ref": "#/$defs/ImmutableCoreContractRefs",
@@ -210,7 +213,9 @@
           "maturity_level": {
             "enum": [
               "B3",
-              "B4"
+              "B4",
+              "B5",
+              "B6"
             ]
           }
         },
@@ -289,7 +294,8 @@
     "UtcTimestamp": {
       "type": "string",
       "format": "date-time",
-      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$"
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\\.[0-9]{9}Z$",
+      "description": "Timestamp UTC estrito em RFC 3339 com exatamente 9 dígitos fracionários (nanossegundos, F03)."
     },
     "PrefixedDigest": {
       "type": "string",
@@ -312,9 +318,11 @@
         "B1",
         "B2",
         "B3",
-        "B4"
+        "B4",
+        "B5",
+        "B6"
       ],
-      "description": "Escala fechada de maturidade de biomarcadores digitais (B0..B4)."
+      "description": "Escala fechada de maturidade de biomarcadores digitais (B0..B6)."
     },
     "EpistemicLocks": {
       "type": "object",
@@ -955,7 +963,7 @@
     "BRIDGING_TEST_RECORD": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Registro fechado de teste de ponte/comparabilidade com 9 classes de mudança, 5 fases, deriva sem float e rebaixamento automático do teto de maturidade para B2 quando conclusion=NOT_EQUIVALENT (ou INDETERMINATE) ou drift_exceeds_threshold=true (DB-I06/DB-I07).",
+      "description": "Registro fechado de teste de ponte/comparabilidade com 9 classes de mudança, 5 fases, deriva sem float e bloqueio de herança ao COU de destino (teto de destino <= B2, destination_cou_inheritance_blocked=true) sem apagar ou rebaixar o COU de origem (source_cou_downgraded=false) quando conclusion=NOT_EQUIVALENT, INDETERMINATE ou INSUFFICIENT_EVIDENCE ou drift_exceeds_threshold=true (DB-I06/DB-I07/F06).",
       "required": [
         "record_type",
         "bridging_test_id",
@@ -969,6 +977,8 @@
         "drift_exceeds_threshold",
         "conclusion",
         "maturity_ceiling",
+        "destination_cou_inheritance_blocked",
+        "source_cou_downgraded",
         "c14n_profile"
       ],
       "properties": {
@@ -1009,11 +1019,22 @@
             "EQUIVALENT",
             "EQUIVALENT_WITH_CALIBRATION_OFFSET",
             "NOT_EQUIVALENT",
-            "INDETERMINATE"
+            "INDETERMINATE",
+            "INSUFFICIENT_EVIDENCE"
           ]
         },
         "maturity_ceiling": {
-          "$ref": "#/$defs/MaturityLevel"
+          "$ref": "#/$defs/MaturityLevel",
+          "description": "Teto de maturidade aplicável ao COU de destino (sem rebaixar o COU de origem; DB-I07/F06)."
+        },
+        "destination_cou_inheritance_blocked": {
+          "type": "boolean",
+          "description": "Bloqueia herança de evidência ao COU de destino quando o teste de bridging falha ou é inconclusivo (DB-I07/F06)."
+        },
+        "source_cou_downgraded": {
+          "type": "boolean",
+          "const": false,
+          "description": "Trava fail-closed garantindo que o COU de origem nunca é apagado ou rebaixado por falha de bridging (DB-I07/F06)."
         },
         "c14n_profile": {
           "type": "string",
@@ -1029,7 +1050,8 @@
                   "conclusion": {
                     "enum": [
                       "NOT_EQUIVALENT",
-                      "INDETERMINATE"
+                      "INDETERMINATE",
+                      "INSUFFICIENT_EVIDENCE"
                     ]
                   }
                 },
@@ -1057,6 +1079,12 @@
                   "B1",
                   "B2"
                 ]
+              },
+              "destination_cou_inheritance_blocked": {
+                "const": true
+              },
+              "source_cou_downgraded": {
+                "const": false
               }
             }
           }
@@ -1177,10 +1205,21 @@
         }
       }
     },
+    "BiasDisparityState": {
+      "type": "string",
+      "enum": [
+        "NO_DISPARITY_DETECTED_WITHIN_POWER",
+        "DISPARITY_FOUND",
+        "UNMITIGATED_DISPARITY",
+        "INSUFFICIENT_EVIDENCE",
+        "NOT_ASSESSED"
+      ],
+      "description": "Os 5 estados fechados de disparidade em BIAS_AUDIT_RECORD (F06): NOT_ASSESSED != ausência de disparidade e NO_DISPARITY_DETECTED_WITHIN_POWER != equivalência universal."
+    },
     "BIAS_AUDIT_RECORD": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Registro fechado de auditoria de viés em subgrupos, obrigatório em B3+, codificado sem float (AOS-JSON-C14N-1), impondo INSUFFICIENT_DATA sem omissão abaixo de minimum_subgroup_size e mitigation_actions[] não vazio quando disparity_flag=true (DB-I08/DB-I09/DB-I10).",
+      "description": "Registro fechado de auditoria de viés em subgrupos, obrigatório em B3+ (B3..B6), codificado sem float (AOS-JSON-C14N-1), declarando o enum fechado de 5 estados de disparidade (F06), impondo INSUFFICIENT_DATA sem omissão abaixo de minimum_subgroup_size e mitigation_actions[] não vazio quando disparity_flag=true (DB-I08/DB-I09/DB-I10).",
       "required": [
         "record_type",
         "bias_audit_id",
@@ -1189,6 +1228,7 @@
         "minimum_subgroup_size",
         "omitted_subgroups_count",
         "subgroup_results",
+        "disparity_state",
         "disparity_flag",
         "promotion_blocked_until_mitigated",
         "mitigation_actions",
@@ -1223,6 +1263,9 @@
             "$ref": "#/$defs/SubgroupAuditEntry"
           }
         },
+        "disparity_state": {
+          "$ref": "#/$defs/BiasDisparityState"
+        },
         "disparity_flag": {
           "type": "boolean"
         },
@@ -1247,7 +1290,9 @@
               "target_maturity_level": {
                 "enum": [
                   "B3",
-                  "B4"
+                  "B4",
+                  "B5",
+                  "B6"
                 ]
               }
             },
@@ -1276,11 +1321,67 @@
           },
           "then": {
             "properties": {
+              "disparity_state": {
+                "enum": [
+                  "DISPARITY_FOUND",
+                  "UNMITIGATED_DISPARITY"
+                ]
+              },
               "promotion_blocked_until_mitigated": {
                 "const": true
               },
               "mitigation_actions": {
                 "minItems": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "disparity_state": {
+                "enum": [
+                  "DISPARITY_FOUND",
+                  "UNMITIGATED_DISPARITY"
+                ]
+              }
+            },
+            "required": [
+              "disparity_state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "disparity_flag": {
+                "const": true
+              },
+              "promotion_blocked_until_mitigated": {
+                "const": true
+              },
+              "mitigation_actions": {
+                "minItems": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "disparity_state": {
+                "enum": [
+                  "INSUFFICIENT_EVIDENCE",
+                  "NOT_ASSESSED"
+                ]
+              }
+            },
+            "required": [
+              "disparity_state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "promotion_blocked_until_mitigated": {
+                "const": true
               }
             }
           }

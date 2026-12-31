@@ -10580,3 +10580,474 @@ fn enforces_ucf_semantic_arbitration_epistemic_locks() {
         "guarda deve rejeitar promoted_to_verified=true (H-SA-I05)"
     );
 }
+
+const REQUIRED_HOMOLOGATION_GATES: &[&str] = &[
+    "G0", "G1", "G2", "G3", "G4", "G5", "G6", "G7", "G8", "G9", "G10", "G11", "G12",
+];
+
+const REQUIRED_HOMOLOGATION_ACCEPTANCE_CRITERIA: &[&str] = &[
+    "AOS-AC01", "AOS-AC02", "AOS-AC03", "AOS-AC04", "AOS-AC05", "AOS-AC06", "AOS-AC07", "AOS-AC08",
+    "AOS-AC09", "AOS-AC10", "AOS-AC11", "AOS-AC12", "AOS-AC13", "AOS-AC14", "AOS-AC15", "AOS-AC16",
+    "AOS-AC17", "AOS-AC18", "AOS-AC19", "AOS-AC20",
+];
+
+const REQUIRED_HOMOLOGATION_INVARIANTS: &[&str] = &[
+    "AOS-I01", "AOS-I02", "AOS-I03", "AOS-I04", "AOS-I05", "AOS-I06", "AOS-I07", "AOS-I08",
+    "AOS-I09", "AOS-I10", "AOS-I11", "AOS-I12", "AOS-I13", "AOS-I14", "AOS-I15", "AOS-I16",
+    "AOS-I17", "AOS-I18", "AOS-I19", "AOS-I20",
+];
+
+const REQUIRED_HOMOLOGATION_THREATS: &[&str] = &[
+    "AOS-T01", "AOS-T02", "AOS-T03", "AOS-T04", "AOS-T05", "AOS-T06", "AOS-T07", "AOS-T08",
+    "AOS-T09", "AOS-T10", "AOS-T11", "AOS-T12", "AOS-T13", "AOS-T14", "AOS-T15", "AOS-T16",
+    "AOS-T17", "AOS-T18", "AOS-T19", "AOS-T20", "AOS-T21", "AOS-T22", "AOS-T23", "AOS-T24",
+];
+
+fn valid_homologation_report_payload() -> Value {
+    let gate_assessments: Vec<Value> = REQUIRED_HOMOLOGATION_GATES
+        .iter()
+        .map(|gate| {
+            let status = match *gate {
+                "G0" => "SPECIFIED_DRAFT",
+                "G11" => "NOT_ESTABLISHED",
+                "G12" => "PENDING",
+                _ => "NOT_STARTED",
+            };
+            json!({
+                "gate_id": gate,
+                "status": status,
+                "evidence_digest": Value::Null
+            })
+        })
+        .collect();
+
+    let acceptance_criteria_results: Vec<Value> = REQUIRED_HOMOLOGATION_ACCEPTANCE_CRITERIA
+        .iter()
+        .enumerate()
+        .map(|(idx, ac)| {
+            let gate = REQUIRED_HOMOLOGATION_GATES[idx % REQUIRED_HOMOLOGATION_GATES.len()];
+            json!({
+                "criterion_id": ac,
+                "status": "NOT_RUN",
+                "related_gates": [gate],
+                "evidence_digest": Value::Null
+            })
+        })
+        .collect();
+
+    let invariant_verifications: Vec<Value> = REQUIRED_HOMOLOGATION_INVARIANTS
+        .iter()
+        .map(|inv| {
+            json!({
+                "invariant_id": inv,
+                "status": "SPECIFIED_DRAFT",
+                "evidence_digest": Value::Null
+            })
+        })
+        .collect();
+
+    let threat_mitigation_results: Vec<Value> = REQUIRED_HOMOLOGATION_THREATS
+        .iter()
+        .map(|threat| {
+            json!({
+                "threat_id": threat,
+                "status": "NOT_RUN",
+                "evidence_digest": Value::Null
+            })
+        })
+        .collect();
+
+    json!({
+        "schema_version": "aos.homologation.report.v0.1",
+        "contract_id": "AOS-HOMOLOGATION-PACKAGE-v0.1",
+        "package_id": "AOS-HOMOLOGATION-PACKAGE",
+        "envelope_kind": "HOMOLOGATION-REPORT",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "report_id": "homologation-report-v0.1-draft-0001",
+        "target_release_version": "0.1.0-draft",
+        "evidence_package_ref": {
+            "source_contract_id": "AOS-EVIDENCE-001",
+            "producer_module": "ATK-M11",
+            "bundle_format": "AOS-CBOR-C14N-1",
+            "signature_profile": "COSE_Sign1_Ed25519_PURE",
+            "wormgraph_mmr_root": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "evidence_bundle_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+        },
+        "independent_reproduction": {
+            "executor_identity": "spiffe://arkhe.computer/aos/executor/atk-m06",
+            "verifier_identity": "spiffe://arkhe.computer/aos/auditor/independent-g12",
+            "self_attestation_allowed": false,
+            "independent_verifier_required": true,
+            "reproduction_status": "PENDING"
+        },
+        "epistemic_boundaries": {
+            "declared_epistemic_status": "SPECIFIED_DRAFT",
+            "implementation_status": "NOT_AUTHORIZED",
+            "tests_status": "NOT_RUN",
+            "homologation_status": "NOT_ESTABLISHED",
+            "homologation_lock": "HOMOLOGATION = NOT_ESTABLISHED",
+            "freeze_status": "FREEZE_NOT_AUTHORIZED",
+            "pref_pei_is_cryptographic_proof": false,
+            "pref_pei_is_formal_non_leakage_guarantee": false,
+            "pref_pei_disclaimer": "PREF/PEI != prova criptográfica ou garantia formal de não-vazamento"
+        },
+        "gate_assessments": gate_assessments,
+        "acceptance_criteria_results": acceptance_criteria_results,
+        "invariant_verifications": invariant_verifications,
+        "threat_mitigation_results": threat_mitigation_results,
+        "report_verdict": "NOT_ESTABLISHED",
+        "violation_codes": [],
+        "report_digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+    })
+}
+
+fn validate_homologation_report_envelope(
+    schema: &Value,
+    instance: &Value,
+    label: &str,
+) -> Result<(), String> {
+    validate_against_schema(schema, instance, label)?;
+
+    let executor = instance
+        .pointer("/independent_reproduction/executor_identity")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let verifier = instance
+        .pointer("/independent_reproduction/verifier_identity")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if executor == verifier {
+        return Err(format!(
+            "{label}: violação K-T38 (auto-atestação): executor_identity == verifier_identity ('{executor}')"
+        ));
+    }
+
+    for (array_key, id_key, expected, kind) in [
+        (
+            "gate_assessments",
+            "gate_id",
+            REQUIRED_HOMOLOGATION_GATES,
+            "gate G0–G12",
+        ),
+        (
+            "acceptance_criteria_results",
+            "criterion_id",
+            REQUIRED_HOMOLOGATION_ACCEPTANCE_CRITERIA,
+            "critério AOS-AC01..AC20",
+        ),
+        (
+            "invariant_verifications",
+            "invariant_id",
+            REQUIRED_HOMOLOGATION_INVARIANTS,
+            "invariante AOS-I01..I20",
+        ),
+        (
+            "threat_mitigation_results",
+            "threat_id",
+            REQUIRED_HOMOLOGATION_THREATS,
+            "ameaça AOS-T01..T24",
+        ),
+    ] {
+        let items = instance
+            .get(array_key)
+            .and_then(Value::as_array)
+            .ok_or_else(|| format!("{label}: array obrigatório '{array_key}' ausente"))?;
+        let actual_ids: Vec<&str> = items
+            .iter()
+            .filter_map(|item| item.get(id_key).and_then(Value::as_str))
+            .collect();
+        validate_id_coverage(kind, expected, &actual_ids)?;
+    }
+
+    Ok(())
+}
+
+/// Guarda consumidora *fail-closed* para o schema fechado
+/// `docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json` (Draft 2020-12),
+/// travando a interface de `HOMOLOGATION-REPORT` (`AOS-AC01..AC20`, `AOS-I01..I20`,
+/// `AOS-T01..T24`, `G0–G12`), fechamento recursivo `additionalProperties: false`,
+/// `HOMOLOGATION = NOT_ESTABLISHED` e `PREF/PEI != prova criptográfica`.
+#[test]
+fn enforces_aos_homologation_package_schema_fail_closed() {
+    let schema = load_contract_schema("docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json");
+
+    // 1. Metadados Draft 2020-12, fechamento recursivo e travas epistêmicas em x-aos-contract.
+    assert_eq!(
+        schema.get("$schema").and_then(Value::as_str),
+        Some(JSON_SCHEMA_DRAFT_2020_12),
+        "AOS-HOMOLOGATION-PACKAGE-v0.1 deve declarar JSON Schema Draft 2020-12"
+    );
+    assert_eq!(
+        schema.get("$id").and_then(Value::as_str),
+        Some("https://arkhe.computer/schemas/aos/v1/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json"),
+        "AOS-HOMOLOGATION-PACKAGE-v0.1 deve declarar $id canônico"
+    );
+    assert_all_object_nodes_closed(&schema, "AOS-HOMOLOGATION-PACKAGE-v0.1");
+
+    for (pointer, expected) in [
+        (
+            "/x-aos-contract/contract_id",
+            "AOS-HOMOLOGATION-PACKAGE-v0.1",
+        ),
+        ("/x-aos-contract/package_id", "AOS-HOMOLOGATION-PACKAGE"),
+        ("/x-aos-contract/envelope_kind", "HOMOLOGATION-REPORT"),
+        (
+            "/x-aos-contract/substrate",
+            "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        ),
+        ("/x-aos-contract/epistemic_status", "SPECIFIED_DRAFT"),
+        ("/x-aos-contract/implementation_status", "NOT_AUTHORIZED"),
+        ("/x-aos-contract/tests_status", "NOT_RUN"),
+        ("/x-aos-contract/homologation_status", "NOT_ESTABLISHED"),
+        ("/x-aos-contract/independent_reproduction_status", "PENDING"),
+        ("/x-aos-contract/freeze_status", "FREEZE_NOT_AUTHORIZED"),
+        (
+            "/x-aos-contract/homologation_epistemic_lock",
+            "HOMOLOGATION = NOT_ESTABLISHED",
+        ),
+        (
+            "/x-aos-contract/pref_pei_epistemic_lock",
+            "PREF/PEI != prova criptográfica ou garantia formal de não-vazamento",
+        ),
+    ] {
+        assert_eq!(
+            schema.pointer(pointer).and_then(Value::as_str),
+            Some(expected),
+            "metadado obrigatório {pointer} divergente em AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json"
+        );
+    }
+
+    for (pointer, expected, kind) in [
+        (
+            "/x-aos-contract/gates",
+            REQUIRED_HOMOLOGATION_GATES,
+            "x-aos-contract.gates",
+        ),
+        (
+            "/x-aos-contract/acceptance_criteria",
+            REQUIRED_HOMOLOGATION_ACCEPTANCE_CRITERIA,
+            "x-aos-contract.acceptance_criteria",
+        ),
+        (
+            "/x-aos-contract/invariants",
+            REQUIRED_HOMOLOGATION_INVARIANTS,
+            "x-aos-contract.invariants",
+        ),
+        (
+            "/x-aos-contract/threats",
+            REQUIRED_HOMOLOGATION_THREATS,
+            "x-aos-contract.threats",
+        ),
+        (
+            "/x-aos-contract/subsystem_contracts",
+            REQUIRED_CONTRACTS,
+            "x-aos-contract.subsystem_contracts",
+        ),
+    ] {
+        let actual: Vec<&str> = schema
+            .pointer(pointer)
+            .and_then(Value::as_array)
+            .unwrap_or_else(|| panic!("lista obrigatória {pointer} ausente no schema"))
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        validate_id_coverage(kind, expected, &actual)
+            .unwrap_or_else(|err| panic!("cobertura inválida em {pointer}: {err}"));
+    }
+
+    // 2. Payload válido (NOT_ESTABLISHED + cobertura integral G0–G12, AC01..20, I01..20, T01..24).
+    let valid_payload = valid_homologation_report_payload();
+    validate_homologation_report_envelope(&schema, &valid_payload, "homologation_report:valid")
+        .expect("payload HOMOLOGATION-REPORT válido em NOT_ESTABLISHED deve ser aceito");
+
+    // 3. Rejeição fail-closed de campos desconhecidos (additionalProperties: false).
+    let mut extra_root = valid_homologation_report_payload();
+    extra_root["bypass_homologation_gate"] = json!(true);
+    assert!(
+        validate_homologation_report_envelope(&schema, &extra_root, "homologation:extra_root")
+            .is_err(),
+        "campo desconhecido na raiz deve ser rejeitado por additionalProperties: false"
+    );
+
+    let mut extra_epistemic = valid_homologation_report_payload();
+    extra_epistemic["epistemic_boundaries"]["informal_approval"] = json!(true);
+    assert!(
+        validate_homologation_report_envelope(
+            &schema,
+            &extra_epistemic,
+            "homologation:extra_epistemic"
+        )
+        .is_err(),
+        "campo desconhecido em epistemic_boundaries deve ser rejeitado"
+    );
+
+    let mut extra_gate = valid_homologation_report_payload();
+    extra_gate["gate_assessments"][0]["override_gate"] = json!(true);
+    assert!(
+        validate_homologation_report_envelope(&schema, &extra_gate, "homologation:extra_gate")
+            .is_err(),
+        "campo desconhecido em gate_assessments[0] deve ser rejeitado"
+    );
+
+    // 4. Rejeição fail-closed de violação da trava HOMOLOGATION = NOT_ESTABLISHED e promoções falsas.
+    for (label, pointer, forged_value) in [
+        (
+            "homologation_status_established",
+            "/epistemic_boundaries/homologation_status",
+            json!("ESTABLISHED"),
+        ),
+        (
+            "homologation_lock_tampered",
+            "/epistemic_boundaries/homologation_lock",
+            json!("HOMOLOGATION = ESTABLISHED"),
+        ),
+        (
+            "freeze_authorized",
+            "/epistemic_boundaries/freeze_status",
+            json!("FREEZE_AUTHORIZED"),
+        ),
+        (
+            "implementation_authorized",
+            "/epistemic_boundaries/implementation_status",
+            json!("AUTHORIZED"),
+        ),
+        (
+            "declared_verified_in_scope",
+            "/epistemic_boundaries/declared_epistemic_status",
+            json!("VERIFIED_IN_SCOPE"),
+        ),
+        (
+            "tests_passed_forged",
+            "/epistemic_boundaries/tests_status",
+            json!("PASSED"),
+        ),
+        (
+            "verdict_verified_in_scope",
+            "/report_verdict",
+            json!("VERIFIED_IN_SCOPE"),
+        ),
+        (
+            "verdict_homologated",
+            "/report_verdict",
+            json!("HOMOLOGATED"),
+        ),
+        ("forbidden_substrate", "/substrate", json!("Kernel Arkhe")),
+    ] {
+        let mut forged = valid_homologation_report_payload();
+        *forged
+            .pointer_mut(pointer)
+            .unwrap_or_else(|| panic!("ponteiro {pointer} deve existir no payload")) = forged_value;
+        assert!(
+            validate_homologation_report_envelope(&schema, &forged, &format!("forged:{label}"))
+                .is_err(),
+            "guarda fail-closed deve rejeitar adulteração '{label}' em {pointer}"
+        );
+    }
+
+    // 5. Rejeição fail-closed de violação da trava PREF/PEI != prova criptográfica.
+    let mut pref_crypto = valid_homologation_report_payload();
+    pref_crypto["epistemic_boundaries"]["pref_pei_is_cryptographic_proof"] = json!(true);
+    assert!(
+        validate_homologation_report_envelope(&schema, &pref_crypto, "pref_pei:crypto").is_err(),
+        "pref_pei_is_cryptographic_proof == true deve ser rejeitado"
+    );
+
+    let mut pref_nonleak = valid_homologation_report_payload();
+    pref_nonleak["epistemic_boundaries"]["pref_pei_is_formal_non_leakage_guarantee"] = json!(true);
+    assert!(
+        validate_homologation_report_envelope(&schema, &pref_nonleak, "pref_pei:nonleak").is_err(),
+        "pref_pei_is_formal_non_leakage_guarantee == true deve ser rejeitado"
+    );
+
+    let mut pref_disclaimer = valid_homologation_report_payload();
+    pref_disclaimer["epistemic_boundaries"]["pref_pei_disclaimer"] =
+        json!("PREF/PEI equivale a prova criptográfica formal");
+    assert!(
+        validate_homologation_report_envelope(&schema, &pref_disclaimer, "pref_pei:disclaimer")
+            .is_err(),
+        "alteração do disclaimer normativo PREF/PEI deve ser rejeitada"
+    );
+
+    // 6. Rejeição fail-closed de auto-atestação (K-T38 / K-I12).
+    let mut self_attest_flag = valid_homologation_report_payload();
+    self_attest_flag["independent_reproduction"]["self_attestation_allowed"] = json!(true);
+    assert!(
+        validate_homologation_report_envelope(&schema, &self_attest_flag, "self_attest:flag_true")
+            .is_err(),
+        "self_attestation_allowed == true deve ser rejeitado"
+    );
+
+    let mut no_independent_verifier = valid_homologation_report_payload();
+    no_independent_verifier["independent_reproduction"]["independent_verifier_required"] =
+        json!(false);
+    assert!(
+        validate_homologation_report_envelope(
+            &schema,
+            &no_independent_verifier,
+            "self_attest:verifier_false"
+        )
+        .is_err(),
+        "independent_verifier_required == false deve ser rejeitado"
+    );
+
+    let mut same_identity = valid_homologation_report_payload();
+    same_identity["independent_reproduction"]["verifier_identity"] =
+        same_identity["independent_reproduction"]["executor_identity"].clone();
+    assert!(
+        validate_homologation_report_envelope(&schema, &same_identity, "self_attest:same_id")
+            .is_err(),
+        "executor_identity == verifier_identity deve ser rejeitado (K-T38)"
+    );
+
+    // 7. Rejeição fail-closed de cobertura incompleta ou duplicada em G0–G12, AC01..20, I01..20, T01..24.
+    for (array_key, id_key, duplicate_id) in [
+        ("gate_assessments", "gate_id", "G0"),
+        ("acceptance_criteria_results", "criterion_id", "AOS-AC01"),
+        ("invariant_verifications", "invariant_id", "AOS-I01"),
+        ("threat_mitigation_results", "threat_id", "AOS-T01"),
+    ] {
+        let mut truncated = valid_homologation_report_payload();
+        truncated[array_key]
+            .as_array_mut()
+            .expect("array mutável")
+            .pop();
+        assert!(
+            validate_homologation_report_envelope(
+                &schema,
+                &truncated,
+                &format!("truncated:{array_key}")
+            )
+            .is_err(),
+            "cobertura truncada em {array_key} deve ser rejeitada pelo schema"
+        );
+
+        let mut duplicated = valid_homologation_report_payload();
+        let arr = duplicated[array_key].as_array_mut().expect("array mutável");
+        let last = arr.last_mut().expect("último item");
+        last[id_key] = json!(duplicate_id);
+        assert!(
+            validate_homologation_report_envelope(
+                &schema,
+                &duplicated,
+                &format!("duplicated:{array_key}")
+            )
+            .is_err(),
+            "ID duplicado em {array_key} deve ser rejeitado pela guarda fail-closed"
+        );
+    }
+
+    // 8. Regra AOS-I18: FAILED_CLOSED sem violation_codes é rejeitado; com código explícito é aceito.
+    let mut silent_fail = valid_homologation_report_payload();
+    silent_fail["report_verdict"] = json!("FAILED_CLOSED");
+    silent_fail["violation_codes"] = json!([]);
+    assert!(
+        validate_homologation_report_envelope(&schema, &silent_fail, "failed_closed:silent")
+            .is_err(),
+        "FAILED_CLOSED sem violation_codes deve ser rejeitado (AOS-I18)"
+    );
+
+    let mut explicit_fail = silent_fail;
+    explicit_fail["violation_codes"] = json!(["FALSE_HOMOLOGATION_PROMOTION"]);
+    validate_homologation_report_envelope(&schema, &explicit_fail, "failed_closed:explicit")
+        .expect("FAILED_CLOSED com violation_codes explícito deve ser aceito");
+}

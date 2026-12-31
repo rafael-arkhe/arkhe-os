@@ -1685,4 +1685,18 @@ fn rejects_single_char_tampering_in_catalog_psdl_digests_fail_closed() {
         err_unknown.contains("não existe em ARKHE-OS-PSDL-FIXTURES-v0.1.json"),
         "mensagem inesperada: {err_unknown}"
     );
+
+    // 4. Adulteração de 1 caractere no declaration_digest de uma fixture PSDL falha fechado
+    let orig_fixture_digest = fixtures["positive_psds"][3]["declaration_digest"]
+        .as_str()
+        .unwrap();
+    let mut drifted_fixture = fixtures.clone();
+    drifted_fixture["positive_psds"][3]["declaration_digest"] =
+        json!(flip_last_hex_char(orig_fixture_digest));
+    let err_fixture = validate_catalog_psdl_fixture_cross_refs(&catalog, &drifted_fixture)
+        .expect_err("adulteração de declaration_digest em fixture PSDL deve falhar fechado");
+    assert!(
+        err_fixture.contains("divergência de declaration_digest"),
+        "mensagem inesperada: {err_fixture}"
+    );
 }

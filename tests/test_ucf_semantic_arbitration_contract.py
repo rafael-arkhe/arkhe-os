@@ -832,6 +832,14 @@ def test_catalog_psdl_cross_digest_verification_and_iot_wave2_fail_closed() -> N
     with pytest.raises(ValueError, match="TAX-CORR-16"):
         _validate_catalog_psdl_cross_digests(tampered_c2pa, fixtures, excluded)
 
+    # Negativo fail-closed: adulteração de 1 caractere no declaration_digest de uma fixture PSDL
+    drifted_fixture = copy.deepcopy(fixtures)
+    drifted_fixture["positive_psds"][3]["declaration_digest"] = _flip_last_hex_char(
+        fixtures["positive_psds"][3]["declaration_digest"]
+    )
+    with pytest.raises(ValueError, match="divergência de declaration_digest"):
+        validate_catalog_psdl_cross_refs(catalog, drifted_fixture)
+
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))

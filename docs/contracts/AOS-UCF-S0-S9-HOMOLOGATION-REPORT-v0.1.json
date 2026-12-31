@@ -1,0 +1,77 @@
+{
+  "schema_version": "aos.ucf.s0_s9.homologation_report.v0.1",
+  "report_id": "AOS-UCF-S0-S9-HOMOLOGATION-REPORT-v0.1",
+  "contract_id": "AOS-UCF-ADAPTER-MANIFEST-SCHEMA-v0.2",
+  "schema_path": "docs/contracts/AOS-UCF-ADAPTER-MANIFEST-v0.2.schema.json",
+  "schema_sha256": "9d690c631519557b0e19b5c2dea85faf010c66f5b5e4fd432fbe1b349512e74a",
+  "canonicalization_profile": "AOS-JSON-C14N-1",
+  "canonicalization_profile_path": "docs/contracts/AOS-JSON-C14N-1-PROFILE.json",
+  "canonicalization_profile_sha256": "2931a365e630fdc0e50c36c1df36df202897e1ba2abe281bc681b3fa1b812507",
+  "baseline_status_path": "docs/contracts/AOS-UCF-BASELINE-STATUS.json",
+  "homologation_mode": "READY_FOR_GOVERNANCE_SIGNOFF",
+  "c14n_b12_status": "BLOCKED_PENDING_GOVERNANCE_SIGNOFF",
+  "baseline_c14n_b12_status": "BLOCKED_PENDING_S0_S9_CLOSURE",
+  "ci_evidence": {
+    "repository": "rafael-arkhe/arkhe-os",
+    "workflow": ".github/workflows/contracts-guard.yml",
+    "job_name": "AOS-JSON-C14N-1 & UCF Conformance Gate (Rust + Python)",
+    "run_id": 52943184184,
+    "run_url": "https://github.com/rafael-arkhe/arkhe-os/actions/runs/52943184184",
+    "job_id": 163934247479,
+    "job_url": "https://github.com/rafael-arkhe/arkhe-os/actions/runs/52943184184/job/163934247479",
+    "head_sha": "14ac3fa789e4e9730c1a31d523bf3a0c0a1f7c9f",
+    "conclusion": "success",
+    "started_at": "2026-12-31T10:49:10Z",
+    "completed_at": "2026-12-31T10:56:56Z"
+  },
+  "cross_implementation_verification": {
+    "engines": [
+      "rust:arkhe-usf",
+      "python:tools/scripts/verify_aos_ucf_s0_s9.py"
+    ],
+    "stages_verified": [
+      "S0",
+      "S1",
+      "S2",
+      "S3",
+      "S4",
+      "S5",
+      "S6",
+      "S7",
+      "S8",
+      "S9"
+    ],
+    "deterministic_verdict": {
+      "stage": "S9",
+      "code": "OK_S0_S9_CANONICAL_ELIGIBLE",
+      "decision": "ALLOW",
+      "canonical_sha256": "33ab432a7b8c19f786e01fd186553a9742b124412c87bfe4e87fc1a000c91644"
+    },
+    "artifact_digests": {
+      "ucd_18_nfc_table_path": "docs/contracts/AOS-JSON-C14N-1-UCD-18.0.0-NFC-TABLE.json",
+      "ucd_18_nfc_table_sha256": "110134b26873862fa06f6996bf3e7d6bd57211825128ff80b046c24b451ffea9",
+      "extension_registry_path": "docs/contracts/AOS-UCF-EXTENSION-REGISTRY.json",
+      "extension_registry_sha256": "5a6529059b060ec874ad48441d1020203667cf91a6ed5d63b1309ac72ea8f3be",
+      "c14n_verifier_script": "tools/scripts/verify_aos_json_c14n_1.py",
+      "c14n_verifier_sha256": "6a8810022b11a25058b14260626d78e37c4780e6d92e2f64c6c8db5bfb9f020d",
+      "s0_s9_verifier_script": "tools/scripts/verify_aos_ucf_s0_s9.py",
+      "s0_s9_verifier_sha256": "419d7f34309ddaed91bf4148aa238aae8f94f6376c658a270b520871d949d86a"
+    }
+  },
+  "epistemic_gates": {
+    "s0_s9_cross_implementation_closed": false,
+    "c14n_b01_b12_closed": false,
+    "fixture_generation": "FIXTURE_GENERATION_NOT_AUTHORIZED",
+    "implementation": "IMPLEMENTATION_NOT_AUTHORIZED",
+    "freeze": "FREEZE_NOT_AUTHORIZED"
+  },
+  "governance_signoff": {
+    "required": true,
+    "status": "PENDING_EXPLICIT_HUMAN_APPROVAL",
+    "dual_approval_policy": "Preserva dupla aprovação humana para destravar FIXTURE_GENERATION, exigindo PR dedicado após aprovação explícita para promover s0_s9_cross_implementation_closed e zerar C14N-B12.",
+    "unlock_preconditions": [
+      "Aprovação humana explícita sobre a evidência do run 52943184184 e canonical_sha256 33ab432a7b8c19f786e01fd186553a9742b124412c87bfe4e87fc1a000c91644",
+      "PR dedicado de fechamento para atualizar s0_s9_cross_implementation_closed=true, c14n_b01_b12_closed=true e C14N-B12 em AOS-UCF-BASELINE-STATUS.json e AOS-JSON-C14N-1-PROFILE.json"
+    ]
+  }
+}

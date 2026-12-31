@@ -72,6 +72,13 @@ FRONT_PAYLOAD_FIELD: dict[str, str] = {
     "RHOMBOHEDRAL_HEXALAYER_GRAPHENE_CDW": "rhombohedral_graphene_cdw",
 }
 
+FORBIDDEN_SPLIT_CONTRACT_FILES: tuple[Path, ...] = (
+    Path("docs/contracts/ARKHE-EMW-KABAND-MTM-ANTENNA-v0.1.json"),
+    Path("docs/contracts/ARKHE-EMW-CORRELATED-PHASES-v0.1.json"),
+    Path("tests/test_emw_kaband_mtm_antenna_contract.py"),
+    Path("tests/test_emw_correlated_phases_contract.py"),
+)
+
 
 def _load_contract() -> dict[str, Any]:
     path = REPO_ROOT / CONTRACT_REL_PATH
@@ -164,6 +171,10 @@ def validate_emw_kaband_correlated_phases_record(
     ka_min_ghz = float(tolerances.get("ka_band_min_ghz", 26.5))
     ka_max_ghz = float(tolerances.get("ka_band_max_ghz", 40.0))
     passivity_tol = float(tolerances.get("passivity_tolerance", 0.001))
+    vswr_tol = float(tolerances.get("vswr_tolerance", 0.05))
+    gain_tol = float(tolerances.get("gain_directivity_db_tolerance", 0.1))
+    max_comp_mag = float(tolerances.get("max_compensated_net_magnetization_mu_b_per_fu", 0.05))
+    room_temp_k = float(tolerances.get("room_temperature_threshold_k", 300.0))
     temp_tol = float(tolerances.get("temperature_k_tolerance", 1e-6))
 
     ref_studies = meta.get("reference_studies", {})
@@ -412,14 +423,53 @@ def validate_emw_kaband_correlated_phases_record(
                 errors.append(
                     f"EMW-KAC-I03: violação de passividade return_loss_db={rl_db!r} > 0 dB"
                 )
+            vswr = ant.get("vswr_at_resonance")
+            if not _is_finite_number(vswr) or vswr < 1.0:
+                errors.append(
+                    f"EMW-KAC-I03: vswr_at_resonance deve ser >= 1,0 em antena passiva: {vswr!r}"
+                )
             s11_sq = ant.get("s11_mag_sq")
             if not _is_finite_number(s11_sq) or s11_sq < 0.0 or s11_sq > 1.0 + passivity_tol:
                 errors.append(
                     f"EMW-KAC-I03: violação de passividade s11_mag_sq={s11_sq!r} fora de [0, 1]"
                 )
+            elif _is_finite_number(vswr) and 0.0 <= s11_sq < 1.0:
+                gamma = math.sqrt(s11_sq)
+                expected_vswr = (1.0 + gamma) / (1.0 - gamma)
+                if abs(vswr - expected_vswr) > vswr_tol:
+                    errors.append(
+                        f"EMW-KAC-I03: vswr_at_resonance ({vswr:.3f}) inconsistente com |S11| "
+                        f"(esperado {expected_vswr:.3f})"
+                    )
+            directivity = ant.get("directivity_dbi")
+            realized_gain = ant.get("realized_gain_dbi")
+            if not _is_finite_number(directivity):
+                errors.append(f"EMW-KAC-I03: directivity_dbi não finito: {directivity!r}")
+            if not _is_finite_number(realized_gain):
+                errors.append(f"EMW-KAC-I03: realized_gain_dbi não finito: {realized_gain!r}")
+            if (
+                _is_finite_number(directivity)
+                and _is_finite_number(realized_gain)
+                and realized_gain > directivity + gain_tol
+            ):
+                errors.append(
+                    f"EMW-KAC-I03: violação de passividade — realized_gain_dbi ({realized_gain}) "
+                    f"excede directivity_dbi ({directivity}) + tolerância ({gain_tol} dB)"
+                )
             if not _is_finite_number(ant.get("peak_gain_dbi")):
                 errors.append(
                     f"EMW-KAC-I03: peak_gain_dbi não finito: {ant.get('peak_gain_dbi')!r}"
+                )
+            rad_eff = ant.get("radiation_efficiency")
+            tot_eff = ant.get("total_efficiency")
+            if not _is_finite_number(rad_eff) or not (0.0 < rad_eff <= 1.0):
+                errors.append(f"EMW-KAC-I03: radiation_efficiency fora de (0, 1]: {rad_eff!r}")
+            if not _is_finite_number(tot_eff) or not (0.0 < tot_eff <= 1.0):
+                errors.append(f"EMW-KAC-I03: total_efficiency fora de (0, 1]: {tot_eff!r}")
+            if _is_finite_number(rad_eff) and _is_finite_number(tot_eff) and tot_eff > rad_eff:
+                errors.append(
+                    f"EMW-KAC-I03: total_efficiency ({tot_eff}) não pode exceder "
+                    f"radiation_efficiency ({rad_eff})"
                 )
 
             metals = ant.get("target_toxic_metals")
@@ -495,6 +545,57 @@ def validate_emw_kaband_correlated_phases_record(
                 if not _is_finite_number(sval) or sval < 0.0:
                     errors.append(
                         f"EMW-KAC-I04: {split_field}={sval!r} deve ser número finito >= 0"
+                    )
+
+            net_mag = alt.get("net_magnetization_mu_b_per_fu")
+            if not _is_finite_number(net_mag) or abs(net_mag) > max_comp_mag:
+                errors.append(
+                    f"EMW-KAC-I04: magnetização líquida não compensada |M_net|={net_mag!r} "
+                    f"excede limite altermagnético ({max_comp_mag} mu_B/f.u.)"
+                )
+
+            meas_temp_k = alt.get("measurement_temperature_k")
+            t_neel_k = alt.get("neel_temperature_k")
+            if not _is_finite_number(meas_temp_k) or meas_temp_k <= 0.0:
+                errors.append(
+                    f"EMW-KAC-I04: measurement_temperature_k deve ser > 0 K: {meas_temp_k!r}"
+                )
+            if not _is_finite_number(t_neel_k) or t_neel_k <= 0.0:
+                errors.append(f"EMW-KAC-I04: neel_temperature_k deve ser > 0 K: {t_neel_k!r}")
+
+            alt_cryo_only = alt.get("cryogenic_regime_only")
+            alt_rt_ready = alt.get("room_temperature_device_ready")
+            if not isinstance(alt_cryo_only, bool):
+                errors.append("EMW-KAC-I04: cryogenic_regime_only deve ser bool")
+            if not isinstance(alt_rt_ready, bool):
+                errors.append("EMW-KAC-I04: room_temperature_device_ready deve ser bool")
+            elif alt_rt_ready is True:
+                if alt_cryo_only is True or (
+                    _is_finite_number(t_neel_k) and t_neel_k < room_temp_k
+                ):
+                    errors.append(
+                        "EMW-KAC-I04: room_temperature_device_ready=True proibido em regime "
+                        f"criogênico (cryogenic_regime_only={alt_cryo_only!r}, T_N={t_neel_k!r} K)"
+                    )
+                if (
+                    evidence_origin not in experimental_origins
+                    or not _is_finite_number(meas_temp_k)
+                    or meas_temp_k < room_temp_k
+                ):
+                    errors.append(
+                        "EMW-KAC-I04: room_temperature_device_ready=True exige evidência "
+                        f"experimental direta a >= {room_temp_k:.0f} K"
+                    )
+
+            alt_cryo_ref = alt.get("cryostat_thermometry_ref")
+            if evidence_origin == "ARPES_OR_INS_SINGLE_CRYSTAL" and (
+                alt_cryo_only is True
+                or (_is_finite_number(meas_temp_k) and meas_temp_k < room_temp_k)
+            ):
+                if not _is_valid_non_placeholder_id(alt_cryo_ref):
+                    errors.append(
+                        "EMW-KAC-I04: experimento criogênico ARPES/INS exige "
+                        "cryostat_thermometry_ref válido e calibrado"
                     )
 
             modality = alt.get("probe_modality")
@@ -607,6 +708,27 @@ def validate_emw_kaband_correlated_phases_record(
                     "competing_fm_omitted=True e critical_b_perp_overestimation_disclosed=True"
                 )
 
+            cdw_cryo_only = cdw.get("cryogenic_regime_only")
+            cdw_rt_ready = cdw.get("room_temperature_device_ready")
+            if cdw_cryo_only is not True:
+                errors.append(
+                    "EMW-KAC-I05: CDW em grafeno romboédrico hexacamada exige "
+                    "cryogenic_regime_only=True"
+                )
+            if cdw_rt_ready is not False:
+                errors.append(
+                    "EMW-KAC-I05: regime criogênico da CDW proíbe "
+                    "room_temperature_device_ready=True"
+                )
+
+            cdw_cryo_ref = cdw.get("cryostat_thermometry_ref")
+            if evidence_origin == "STM_NANOARPES_RAMAN_EXPERIMENTAL":
+                if not _is_valid_non_placeholder_id(cdw_cryo_ref):
+                    errors.append(
+                        "EMW-KAC-I05: experimento criogênico CDW exige cryostat_thermometry_ref "
+                        "válido e calibrado"
+                    )
+
             modality = cdw.get("probe_modality")
             allowed_mod = set(cdw_def["properties"]["probe_modality"]["enum"])
             if modality not in allowed_mod:
@@ -657,8 +779,13 @@ def _fixture_front5_hassan_2025_em_simulation() -> dict[str, Any]:
             "f_high_ghz": 40.0,
             "resonant_frequency_ghz": 33.2,
             "return_loss_db": -22.5,
+            "vswr_at_resonance": 1.162,
             "s11_mag_sq": 0.0056,
+            "directivity_dbi": 5.4,
+            "realized_gain_dbi": 4.8,
             "peak_gain_dbi": 4.8,
+            "radiation_efficiency": 0.90,
+            "total_efficiency": 0.87,
             "target_toxic_metals": ["Pb", "Hg", "Cd"],
             "particulate_sensing_medium": "Simulated-dielectric-particulate-aerosol-model",
             "real_particulate_reference_lot": None,
@@ -697,8 +824,13 @@ def _fixture_front5_independent_vna_particulate_experimental() -> dict[str, Any]
             "f_high_ghz": 39.4,
             "resonant_frequency_ghz": 33.45,
             "return_loss_db": -19.8,
+            "vswr_at_resonance": 1.228,
             "s11_mag_sq": 0.0105,
+            "directivity_dbi": 4.9,
+            "realized_gain_dbi": 4.2,
             "peak_gain_dbi": 4.2,
+            "radiation_efficiency": 0.88,
+            "total_efficiency": 0.85,
             "target_toxic_metals": ["Pb", "Cd"],
             "particulate_sensing_medium": "Certified-Pb-Cd-particulate-suspension-cell",
             "real_particulate_reference_lot": "NIST-SRM-2709a-PB-CD-LOT-2026-03",
@@ -740,6 +872,12 @@ def _fixture_front6_mazumdar_2026_band_magnon_model() -> dict[str, Any]:
             "magnonic_nematic_director_deg": 61.0,
             "spin_splitting_mev": 145.0,
             "magnon_chirality_splitting_mev": 18.4,
+            "net_magnetization_mu_b_per_fu": 0.0,
+            "measurement_temperature_k": 10.0,
+            "neel_temperature_k": 24.5,
+            "cryogenic_regime_only": True,
+            "room_temperature_device_ready": False,
+            "cryostat_thermometry_ref": None,
             "probe_modality": "THEORETICAL_BAND_MAGNON_CALCULATION",
         },
         "rhombohedral_graphene_cdw": None,
@@ -778,6 +916,12 @@ def _fixture_front6_independent_arpes_ins_experimental() -> dict[str, Any]:
             "magnonic_nematic_director_deg": 58.7,
             "spin_splitting_mev": 132.0,
             "magnon_chirality_splitting_mev": 16.1,
+            "net_magnetization_mu_b_per_fu": 0.004,
+            "measurement_temperature_k": 10.0,
+            "neel_temperature_k": 24.5,
+            "cryogenic_regime_only": True,
+            "room_temperature_device_ready": False,
+            "cryostat_thermometry_ref": "CAL-LAKESHORE-CERNOX-CX1050-2026-09",
             "probe_modality": "ARPES_AND_INS_SINGLE_CRYSTAL",
         },
         "rhombohedral_graphene_cdw": None,
@@ -820,6 +964,9 @@ def _fixture_front7_yan_2026_gl_sk_dft_model() -> dict[str, Any]:
             "supercell_wavevector_qx_reciprocal": 80.0,
             "competing_fm_omitted": True,
             "critical_b_perp_overestimation_disclosed": True,
+            "cryogenic_regime_only": True,
+            "room_temperature_device_ready": False,
+            "cryostat_thermometry_ref": None,
             "probe_modality": "GL_SK_DFT_MODEL_CALCULATION",
         },
         "vvuq_boundary": {
@@ -861,6 +1008,9 @@ def _fixture_front7_independent_stm_cryo_experimental() -> dict[str, Any]:
             "supercell_wavevector_qx_reciprocal": 80.0,
             "competing_fm_omitted": False,
             "critical_b_perp_overestimation_disclosed": True,
+            "cryogenic_regime_only": True,
+            "room_temperature_device_ready": False,
+            "cryostat_thermometry_ref": "CAL-LAKESHORE-RUO2-RX102A-2026-08",
             "probe_modality": "STM_NANOARPES_RAMAN_COMBINED",
         },
         "vvuq_boundary": {
@@ -1055,6 +1205,12 @@ def test_reference_non_authority_and_independent_experimental_fixtures_pass() ->
         ),
         ("violação passividade |S11|^2 > 1", {"s11_mag_sq": 1.05}),
         ("violação passividade return_loss_db > 0", {"return_loss_db": 1.5}),
+        ("VSWR < 1", {"vswr_at_resonance": 0.85}),
+        ("VSWR inconsistente com |S11|", {"vswr_at_resonance": 2.4}),
+        ("total_efficiency > radiation_efficiency", {"total_efficiency": 0.95}),
+        ("radiation_efficiency > 1", {"radiation_efficiency": 1.05}),
+        ("total_efficiency <= 0", {"total_efficiency": 0.0}),
+        ("realized_gain_dbi > directivity_dbi + tol", {"realized_gain_dbi": 5.8}),
     ],
 )
 def test_rejects_front5_out_of_kaband_and_passivity_violations(
@@ -1107,6 +1263,30 @@ def test_rejects_front6_mirror_planes_invalid_directors_and_cross_front_origin()
     errors_cross = validate_emw_kaband_correlated_phases_record(cross_origin, contract)
     assert any("EMW-KAC-I02" in err for err in errors_cross)
 
+    # Magnetização líquida não compensada |M_net| > 0,05 mu_B/f.u.
+    for bad_mag in (0.08, -0.12):
+        ferromagnetic = copy.deepcopy(_fixture_front6_mazumdar_2026_band_magnon_model())
+        ferromagnetic["c4_mirrorless_altermagnet"]["net_magnetization_mu_b_per_fu"] = bad_mag
+        errors_mag = validate_emw_kaband_correlated_phases_record(ferromagnetic, contract)
+        assert any("EMW-KAC-I04" in err and "|M_net|" in err for err in errors_mag)
+
+    # Alegação room_temperature_device_ready=True em regime criogênico na Frente 6
+    rt_alt = copy.deepcopy(_fixture_front6_independent_arpes_ins_experimental())
+    rt_alt["c4_mirrorless_altermagnet"]["room_temperature_device_ready"] = True
+    errors_rt_alt = validate_emw_kaband_correlated_phases_record(rt_alt, contract)
+    assert any(
+        "EMW-KAC-I04" in err and "room_temperature_device_ready" in err for err in errors_rt_alt
+    )
+
+    # Experimento criogênico ARPES/INS sem cryostat_thermometry_ref válido
+    for bad_thermo in (None, "N/A", "TBD"):
+        no_thermo = copy.deepcopy(_fixture_front6_independent_arpes_ins_experimental())
+        no_thermo["c4_mirrorless_altermagnet"]["cryostat_thermometry_ref"] = bad_thermo
+        errors_thermo = validate_emw_kaband_correlated_phases_record(no_thermo, contract)
+        assert any(
+            "EMW-KAC-I04" in err and "cryostat_thermometry_ref" in err for err in errors_thermo
+        )
+
 
 def test_rejects_front7_cryogenic_regime_violation_and_undisclosed_fm_omission() -> None:
     """Frente 7: rejeita CDW ativa em T > Tc, omissão de FM não declarada e layer_count != 6."""
@@ -1149,6 +1329,25 @@ def test_rejects_front7_cryogenic_regime_violation_and_undisclosed_fm_omission()
     errors_layers = validate_emw_kaband_correlated_phases_record(wrong_layers, contract)
     assert any("EMW-KAC-I05" in err and "layer_count=6" in err for err in errors_layers)
 
+    # Extrapolação room_temperature_device_ready=True ou cryogenic_regime_only=False na Frente 7
+    rt_cdw = copy.deepcopy(_fixture_front7_independent_stm_cryo_experimental())
+    rt_cdw["rhombohedral_graphene_cdw"]["cryogenic_regime_only"] = False
+    rt_cdw["rhombohedral_graphene_cdw"]["room_temperature_device_ready"] = True
+    errors_rt_cdw = validate_emw_kaband_correlated_phases_record(rt_cdw, contract)
+    assert any(
+        "EMW-KAC-I05" in err and "room_temperature_device_ready" in err for err in errors_rt_cdw
+    )
+    assert any("EMW-KAC-I05" in err and "cryogenic_regime_only" in err for err in errors_rt_cdw)
+
+    # Experimento criogênico CDW sem cryostat_thermometry_ref válido
+    for bad_thermo in (None, "N/A", "TBD"):
+        no_thermo = copy.deepcopy(_fixture_front7_independent_stm_cryo_experimental())
+        no_thermo["rhombohedral_graphene_cdw"]["cryostat_thermometry_ref"] = bad_thermo
+        errors_thermo = validate_emw_kaband_correlated_phases_record(no_thermo, contract)
+        assert any(
+            "EMW-KAC-I05" in err and "cryostat_thermometry_ref" in err for err in errors_thermo
+        )
+
 
 def test_rejects_missing_or_placeholder_physical_ids_and_extra_properties() -> None:
     """Rejeita IDs físicos ausentes/placeholder em experimento e campos extras (additionalProperties=false)."""
@@ -1170,3 +1369,16 @@ def test_rejects_missing_or_placeholder_physical_ids_and_extra_properties() -> N
     extra_nested["rhombohedral_graphene_cdw"]["room_temp_extrapolation"] = True
     errors_nested = validate_emw_kaband_correlated_phases_record(extra_nested, contract)
     assert any("additionalProperties=false" in err for err in errors_nested)
+
+
+def test_fail_closed_prevents_reintroduction_of_removed_split_contracts() -> None:
+    """Impede fail-closed a reintrodução dos 4 arquivos modulares removidos de #771 (SSOT único)."""
+    reintroduced = [
+        rel_path.as_posix()
+        for rel_path in FORBIDDEN_SPLIT_CONTRACT_FILES
+        if (REPO_ROOT / rel_path).exists()
+    ]
+    assert reintroduced == [], (
+        "FAIL_CLOSED: split-brain SSOT detectado nas Frentes 5–7 — os arquivos "
+        f"{reintroduced} não podem coexistir com {CONTRACT_REL_PATH.as_posix()}."
+    )

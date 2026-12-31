@@ -46,7 +46,7 @@ EXPECTED_KDOC_STATUSES: dict[str, str] = {
     "KDOC-12": "SPECIFIED_DRAFT",
     "KDOC-13": "SPECIFIED_DRAFT",
     "KDOC-14": "SPECIFIED_DRAFT",
-    "KDOC-15": "PRE_IMPLEMENTATION_PENDING",
+    "KDOC-15": "SPECIFIED_DRAFT",
     "KDOC-16": "PRE_IMPLEMENTATION_PENDING",
 }
 
@@ -57,6 +57,7 @@ SPECIFIED_KDOC_REL_PATHS: dict[str, Path] = {
     "KDOC-12": Path("docs/contracts/ARKHE-OS-KERNEL-USERSPACE-ABI-AUDIT-v0.1.md"),
     "KDOC-13": Path("docs/contracts/ARKHE-OS-KERNEL-SYSCALL-RESOURCE-PROFILE-v0.1.md"),
     "KDOC-14": Path("docs/contracts/ARKHE-OS-KERNEL-PLATFORM-REFERENCE-PROFILE-v0.1.md"),
+    "KDOC-15": Path("docs/contracts/ARKHE-OS-KERNEL-REPRODUCIBLE-BUILD-SPEC-v0.1.md"),
 }
 
 KDOC_09_REQUIRED_TOKENS: tuple[str, ...] = (
@@ -165,6 +166,27 @@ KDOC_REQUIRED_DOMAIN_TOKENS: dict[str, tuple[str, ...]] = {
         "AOS-HW-001",
         *(f"KPRP-I{i:02d}" for i in range(1, 11)),
         *(f"KPRP-NT-{i:02d}" for i in range(1, 11)),
+    ),
+    "KDOC-15": (
+        "SOURCE_DATE_EPOCH",
+        "GCC",
+        "Clang/LLVM",
+        "CFI",
+        "PAC",
+        "ShadowCallStack",
+        "KASLR",
+        "SPDX",
+        "ReferenceValueSet",
+        "KBI-ADR-008",
+        "KBI-B08",
+        "ARKHE-MOD-01",
+        "KSB-BM-09",
+        "KSB-BM-12",
+        "KSB-EV-03",
+        "KSB-EV-05",
+        "NOT_RUN",
+        *(f"RBS-I{i:02d}" for i in range(1, 11)),
+        *(f"RBS-NT-{i:02d}" for i in range(1, 11)),
     ),
 }
 
@@ -623,7 +645,7 @@ def test_kernel_open_decisions_fails_closed_when_dot_config_exists(tmp_path: Pat
 
 
 @pytest.mark.parametrize(
-    "kdoc_id", ["KDOC-09", "KDOC-10", "KDOC-11", "KDOC-12", "KDOC-13", "KDOC-14"]
+    "kdoc_id", ["KDOC-09", "KDOC-10", "KDOC-11", "KDOC-12", "KDOC-13", "KDOC-14", "KDOC-15"]
 )
 def test_kernel_open_decisions_fails_closed_when_kdoc_file_removed(
     tmp_path: Path,
@@ -652,12 +674,12 @@ def test_kernel_open_decisions_fails_closed_when_specified_draft_artifact_remove
 def test_kernel_open_decisions_fails_closed_when_pending_kdoc_promoted_without_artifact(
     tmp_path: Path,
 ) -> None:
-    """Promover KDOC-15..16 para SPECIFIED_DRAFT sem artefato correspondente deve falhar fechado."""
+    """Promover KDOC-16 para SPECIFIED_DRAFT sem artefato correspondente deve falhar fechado."""
     reg_copy = _clone_bundle_to_tmp(tmp_path)
     data = json.loads(reg_copy.read_text(encoding="utf-8"))
-    data["kdoc_track"][6]["status"] = "SPECIFIED_DRAFT"
-    data["kdoc_track"][6]["artifact_path"] = (
-        "docs/contracts/ARKHE-OS-KERNEL-REPRODUCIBLE-BUILD-SPEC-v0.1.md"
+    data["kdoc_track"][7]["status"] = "SPECIFIED_DRAFT"
+    data["kdoc_track"][7]["artifact_path"] = (
+        "docs/contracts/ARKHE-OS-KERNEL-VERIFICATION-HOMOLOGATION-PLAN-v0.1.md"
     )
     reg_copy.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
@@ -705,7 +727,7 @@ def test_kernel_open_decisions_fails_closed_when_kdoc_artifact_tampered(
 
 
 @pytest.mark.parametrize(
-    "kdoc_id", ["KDOC-09", "KDOC-10", "KDOC-11", "KDOC-12", "KDOC-13", "KDOC-14"]
+    "kdoc_id", ["KDOC-09", "KDOC-10", "KDOC-11", "KDOC-12", "KDOC-13", "KDOC-14", "KDOC-15"]
 )
 @pytest.mark.parametrize(
     "lock_token",
@@ -776,6 +798,17 @@ def test_kernel_open_decisions_fails_closed_when_kdoc_lock_tampered(
         ("KDOC-14", "AOS-HW-REF-001"),
         ("KDOC-14", "MT50apLf6HA"),
         ("KDOC-14", "HARDWARE/PCR/TRUST_ANCHORS = NOT_SELECTED"),
+        ("KDOC-15", "D03"),
+        ("KDOC-15", "D14"),
+        ("KDOC-15", "ADR-KSB-003"),
+        ("KDOC-15", "ADR-KSB-014"),
+        ("KDOC-15", "AK-PD-01"),
+        ("KDOC-15", "AK-PD-13"),
+        ("KDOC-15", "SOURCE_DATE_EPOCH"),
+        ("KDOC-15", "ReferenceValueSet"),
+        ("KDOC-15", "KBI-ADR-008"),
+        ("KDOC-15", "KBI-B08"),
+        ("KDOC-15", "SPDX"),
     ],
 )
 def test_kernel_open_decisions_fails_closed_when_kdoc_decision_anchor_removed(
@@ -804,6 +837,7 @@ def test_kernel_open_decisions_fails_closed_when_kdoc_decision_anchor_removed(
         (3, "PRE_IMPLEMENTATION_PENDING"),
         (4, "PRE_IMPLEMENTATION_PENDING"),
         (5, "PRE_IMPLEMENTATION_PENDING"),
+        (6, "PRE_IMPLEMENTATION_PENDING"),
     ],
 )
 def test_kernel_open_decisions_fails_closed_when_kdoc_status_mismatched(
@@ -1011,3 +1045,75 @@ def test_kdoc_13_and_14_specified_draft_and_locks_fail_closed(tmp_path: Path) ->
         (isolated / SPECIFIED_KDOC_REL_PATHS[kdoc_id]).unlink()
         with pytest.raises(ValueError, match=f"artefato obrigatório ausente para {kdoc_id}"):
             validate_kernel_open_decisions_register(isolated)
+
+
+def test_kdoc_15_reproducible_build_spec_fail_closed(tmp_path: Path) -> None:
+    """Teste consumidor fail-closed dedicado para KDOC-15 mantendo KDOC-16 em PRE_IMPLEMENTATION_PENDING."""
+    validate_kernel_open_decisions_register(REPO_ROOT)
+
+    register = json.loads((REPO_ROOT / REGISTER_REL_PATH).read_text(encoding="utf-8"))
+    if register["locks"] != REQUIRED_LOCKS:
+        raise AssertionError("Travas obrigatórias alteradas indevidamente no registro")
+
+    kdoc_by_id = {item["kdoc_id"]: item for item in register["kdoc_track"]}
+    kdoc_15 = kdoc_by_id["KDOC-15"]
+    if kdoc_15["status"] != "SPECIFIED_DRAFT":
+        raise AssertionError(f"KDOC-15 deve estar em SPECIFIED_DRAFT, obtido {kdoc_15['status']!r}")
+    if kdoc_15["artifact_path"] != SPECIFIED_KDOC_REL_PATHS["KDOC-15"].as_posix():
+        raise AssertionError(f"artifact_path inesperado para KDOC-15: {kdoc_15['artifact_path']!r}")
+    if kdoc_15["blocking_decisions"] != ["D03", "D14"]:
+        raise AssertionError(
+            f"blocking_decisions inesperadas para KDOC-15: {kdoc_15['blocking_decisions']!r}"
+        )
+    if kdoc_15["blocking_platform_decisions"] != ["AK-PD-01", "AK-PD-13"]:
+        raise AssertionError(
+            f"blocking_platform_decisions inesperadas para KDOC-15: {kdoc_15['blocking_platform_decisions']!r}"
+        )
+
+    kdoc_16 = kdoc_by_id["KDOC-16"]
+    if kdoc_16["status"] != "PRE_IMPLEMENTATION_PENDING":
+        raise AssertionError(
+            f"KDOC-16 deve permanecer PRE_IMPLEMENTATION_PENDING, obtido {kdoc_16['status']!r}"
+        )
+    if kdoc_16.get("artifact_path") is not None:
+        raise AssertionError(
+            "KDOC-16 em PRE_IMPLEMENTATION_PENDING não deve declarar artifact_path"
+        )
+
+    doc_text = (REPO_ROOT / SPECIFIED_KDOC_REL_PATHS["KDOC-15"]).read_text(encoding="utf-8")
+    for token in (*REQUIRED_LOCK_TOKENS, *KDOC_REQUIRED_DOMAIN_TOKENS["KDOC-15"]):
+        if token not in doc_text:
+            raise AssertionError(f"Cláusula obrigatória ausente em KDOC-15: {token}")
+
+    # 1. Remoção de KDOC-15 falha imediatamente em modo fail-closed.
+    removed_case = tmp_path / "missing_kdoc_15"
+    _clone_bundle_to_tmp(removed_case)
+    (removed_case / SPECIFIED_KDOC_REL_PATHS["KDOC-15"]).unlink()
+    with pytest.raises(ValueError, match="artefato obrigatório ausente para KDOC-15"):
+        validate_kernel_open_decisions_register(removed_case)
+
+    # 2. Adulteração de cláusulas críticas de KDOC-15 falha imediatamente em modo fail-closed.
+    for critical_clause in (
+        "SOURCE_DATE_EPOCH",
+        "GCC",
+        "Clang/LLVM",
+        "CFI",
+        "PAC",
+        "ShadowCallStack",
+        "KASLR",
+        "SPDX",
+        "ReferenceValueSet",
+        "KBI-ADR-008",
+        "KBI-B08",
+        "RBS-NT-01",
+        "RBS-NT-10",
+    ):
+        tampered_case = tmp_path / f"tampered_{re.sub(r'[^a-zA-Z0-9]+', '_', critical_clause)}"
+        _clone_bundle_to_tmp(tampered_case)
+        doc_path = tampered_case / SPECIFIED_KDOC_REL_PATHS["KDOC-15"]
+        original = doc_path.read_text(encoding="utf-8")
+        if critical_clause not in original:
+            raise AssertionError(f"Alvo de teste ausente em KDOC-15: {critical_clause}")
+        doc_path.write_text(original.replace(critical_clause, "REMOVED_CLAUSE"), encoding="utf-8")
+        with pytest.raises(ValueError, match="cláusula ou identificador obrigatório ausente"):
+            validate_kernel_open_decisions_register(tampered_case)

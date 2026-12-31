@@ -1,21 +1,28 @@
 """Suíte consumidora fail-closed para ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001.
 
-Valida o contrato JSON Schema Draft 2020-12 consolidado
+Valida o contrato normativo em JSON Schema Draft 2020-12
 `docs/contracts/ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001.schema.json` garantindo:
-- fechamento recursivo de objetos estruturais (`additionalProperties: false`);
-- cobertura explícita dos 12 invariantes `DB-I01..DB-I12` e dos dois tipos de registro
-  (`BRIDGING_TEST_RECORD` e `BIAS_AUDIT_RECORD`);
-- resolução offline do `$ref` para `docs/contracts/AOS-PROVENANCE-001.schema.json`
-  via `referencing.Registry` com `Draft202012Validator` e `FormatChecker` RFC 3339 estrito;
-- travas fail-closed contra autonomia clínica, alegação diagnóstica, ingestão de PHI/PII
-  (LGPD Art. 11), autovalidação, promoção sem bridging e aprovação com violação de viés;
-- cobertura automática garantida pelo workflow `.github/workflows/contracts-guard.yml`.
+- fechamento recursivo de objetos (`additionalProperties: false`);
+- proibição absoluta de ponto flutuante (`type: "number"` ausente, compatível com `AOS-JSON-C14N-1`);
+- separação estrita dos 4 objetos (Sensor observation -> Digital measure -> Candidate digital
+  biomarker -> Qualified biomarker for a COU);
+- 12 grupos obrigatórios de metadados em `DHT_ACQUISITION_RECORD`,
+  `wear_time_ratio != received_data_ratio` sem floats e exclusão de `quality_flag: FAIL`
+  da análise primária;
+- `BRIDGING_TEST_RECORD` com 9 classes de mudança, 5 fases e rebaixamento automático para
+  teto `B2` quando `conclusion: NOT_EQUIVALENT` (ou `INDETERMINATE`) ou deriva acima do limite;
+- `BIAS_AUDIT_RECORD` obrigatório em `B3+`, subgrupos abaixo de `minimum_subgroup_size`
+  com `INSUFFICIENT_DATA` (nunca omitidos) e `disparity_flag: true` exigindo
+  `mitigation_actions[]` não vazio;
+- preservação das travas `V3_SCOPE=DIGITAL_BIOMARKERS_ONLY`,
+  `REAL_PARTICIPANT_DATA=NOT_ACQUIRED` e `INDEPENDENT_SCIENTIFIC_REVIEW=PENDING_SUBMISSION`.
 """
 
 from __future__ import annotations
 
 import copy
 import json
+import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -24,305 +31,93 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001.schema.json")
-PROVENANCE_SCHEMA_REL_PATH = Path("docs/contracts/AOS-PROVENANCE-001.schema.json")
-WORKFLOW_REL_PATH = Path(".github/workflows/contracts-guard.yml")
-
+REVIEW_PACKAGES_REL_PATH = Path(
+    "docs/contracts/ARKHE-BIOMEDICAL-INDEPENDENT-REVIEW-PACKAGES-v0.1.md"
+)
 EXPECTED_DRAFT = "https://json-schema.org/draft/2020-12/schema"
 EXPECTED_SCHEMA_ID = (
     "https://arkhe.computer/schemas/biomedical/v1/"
     "ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001.schema.json"
 )
-EXPECTED_PROVENANCE_REF = "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
-EXPECTED_RECORD_TYPES: tuple[str, ...] = (
-    "BRIDGING_TEST_RECORD",
-    "BIAS_AUDIT_RECORD",
+EXPECTED_INVARIANTS = tuple(f"DB-I{i:02d}" for i in range(1, 13))
+EXPECTED_PACKAGE_A_QUESTIONS = tuple(f"PKG-A-Q{i:02d}" for i in range(1, 11))
+EXPECTED_PACKAGE_B_QUESTIONS = tuple(f"PKG-B-Q{i:02d}" for i in range(1, 13))
+EXPECTED_FOUR_OBJECTS = (
+    "SENSOR_OBSERVATION",
+    "DIGITAL_MEASURE",
+    "CANDIDATE_DIGITAL_BIOMARKER",
+    "QUALIFIED_BIOMARKER_FOR_COU",
 )
-EXPECTED_INVARIANTS: tuple[str, ...] = tuple(f"DB-I{i:02d}" for i in range(1, 13))
-REQUIRED_PROHIBITIONS: dict[str, str] = {
-    "CLINICAL_DECISION_AUTONOMY": "NOT_AUTHORIZED",
-    "DIAGNOSTIC_OR_THERAPEUTIC_CLAIM": "NOT_AUTHORIZED",
-    "HUMAN_PHI_INGESTION": "NOT_AUTHORIZED",
-    "SELF_VALIDATION": "PROHIBITED",
-    "UNBRIDGED_SENSOR_SUBSTITUTION": "PROHIBITED",
-    "UNSTRATIFIED_BIAS_WAIVER": "PROHIBITED",
-    "FREEZE": "NOT_AUTHORIZED",
-}
+EXPECTED_DHT_METADATA_GROUPS = (
+    "sensor_hardware",
+    "firmware_and_software",
+    "sampling_and_timing",
+    "wear_and_placement",
+    "signal_quality_and_completeness",
+    "preprocessing_and_filtering",
+    "environment_and_context",
+    "participant_cohort_scope",
+    "protocol_and_cou",
+    "calibration_and_reference",
+    "data_integrity_and_provenance",
+    "governance_and_consent_boundary",
+)
+EXPECTED_BRIDGING_CHANGE_CLASSES = (
+    "SENSOR_HARDWARE_REVISION",
+    "FIRMWARE_UPDATE",
+    "OPERATING_SYSTEM_OR_SDK_UPDATE",
+    "SAMPLING_RATE_OR_RESOLUTION_CHANGE",
+    "PREPROCESSING_OR_FILTER_CHANGE",
+    "FEATURE_EXTRACTION_ALGORITHM_CHANGE",
+    "WEAR_LOCATION_OR_ATTACHMENT_CHANGE",
+    "CALIBRATION_OR_REFERENCE_SHIFT",
+    "POPULATION_OR_COU_TRANSFER",
+)
+EXPECTED_BRIDGING_PHASES = (
+    "phase_1_change_impact_assessment",
+    "phase_2_bench_and_signal_verification",
+    "phase_3_analytical_comparability",
+    "phase_4_clinical_and_subgroup_sensitivity",
+    "phase_5_disposition_and_maturity_decision",
+)
 
 
-def _check_closed_objects(node: Any, path: str, errors: list[str]) -> None:
-    """Verifica recursivamente se todo objeto estrutural declara additionalProperties: false."""
+def _check_closed_objects_and_no_floats(node: Any, path: str, errors: list[str]) -> None:
+    """Verifica fechamento recursivo de objetos e ausência total de type=number/float no schema."""
     if isinstance(node, dict):
-        is_discriminated_payload = path == "$.properties.payload"
-        if (
-            node.get("type") == "object"
-            and not is_discriminated_payload
-            and node.get("additionalProperties") is not False
-        ):
-            errors.append(f"{path}: objeto estrutural sem additionalProperties: false")
+        if node.get("type") == "object" and node.get("additionalProperties") is not False:
+            # Permite apenas o campo polimórfico `record` no envelope raiz, validado pelos $defs fechados.
+            if path != "$.properties.record":
+                errors.append(f"{path}: objeto estrutural sem additionalProperties: false")
+        node_type = node.get("type")
+        if node_type == "number" or (isinstance(node_type, list) and "number" in node_type):
+            errors.append(f"{path}: tipo float/number proibido sob AOS-JSON-C14N-1")
         for key, value in node.items():
             if key in ("if", "then", "else", "x-arkhe-contract"):
                 continue
-            _check_closed_objects(value, f"{path}.{key}", errors)
+            _check_closed_objects_and_no_floats(value, f"{path}.{key}", errors)
     elif isinstance(node, list):
         for idx, item in enumerate(node):
-            _check_closed_objects(item, f"{path}[{idx}]", errors)
+            _check_closed_objects_and_no_floats(item, f"{path}[{idx}]", errors)
 
 
-def _valid_provenance_v01() -> dict[str, Any]:
-    """Retorna registro válido de AOS-PROVENANCE-001 v0.1 (encadeamento e verificação independente)."""
-    return {
-        "schema_version": "aos.ucf.provenance.v0.1",
-        "contract_id": "AOS-PROVENANCE-001",
-        "provenance_record_id": "prov-biomed-0001",
-        "hash_chain_profile": "AOS-EFFECT-HASH-1",
-        "previous_record_digest": "sha256:" + "0" * 64,
-        "current_record_digest": "sha256:" + "1" * 64,
-        "external_checkpoint_digest": "sha256:" + "2" * 64,
-        "executor_identity_ref": "biomed-pipeline-executor-01",
-        "independent_verifier_identity_ref": "biomed-independent-auditor-02",
-        "self_verification_allowed": False,
-        "fail_closed_on_fork_or_wal_corruption": True,
-        "wal_tail_truncation_audit_required": True,
-        "risk_tier": "R2",
-        "recorded_at_utc": "2026-12-31T08:00:00Z",
-        "immutable_contract_refs": {
-            "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
-            "effect_contract_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
-            "recovery_contract_id": (
-                "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
-            ),
-        },
-    }
+def _assert_no_python_floats(node: Any, path: str = "$") -> None:
+    """Rejeita fail-closed qualquer valor float em payloads (compatibilidade AOS-JSON-C14N-1)."""
+    if isinstance(node, float):
+        raise ValueError(f"FAIL_CLOSED: valor float proibido em {path}: {node!r}")
+    if isinstance(node, dict):
+        for key, value in node.items():
+            _assert_no_python_floats(value, f"{path}.{key}")
+    elif isinstance(node, list):
+        for idx, item in enumerate(node):
+            _assert_no_python_floats(item, f"{path}[{idx}]")
 
 
-def _valid_provenance_v04() -> dict[str, Any]:
-    """Retorna registro válido de AOS-PROVENANCE-001 v0.4 (integridade vs confiança)."""
-    return {
-        "schema_version": "aos.ucf.provenance.v0.4",
-        "contract_id": "AOS-PROVENANCE-001",
-        "provenance_record_id": "prov-biomed-0002",
-        "artifact_digest": "blake3:" + "b" * 64,
-        "integrity": "INTACT",
-        "trust": "TRUSTED_ANCHOR",
-        "scope_of_assertion": {
-            "asserted_claims": ["DIGEST_INTACT", "SIGNATURE_VERIFIED_BY_TRUSTED_ANCHOR"],
-            "excluded_claims": ["CLINICAL_EFFICACY_NOT_ASSERTED"],
-            "trust_anchor_ref": "arkhe-root-anchor-v1",
-            "integrity_implies_trust": False,
-        },
-        "evaluated_at_utc": "2026-12-31T08:05:00Z",
-        "immutable_contract_refs": {
-            "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
-            "effect_contract_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
-            "recovery_contract_id": (
-                "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
-            ),
-        },
-    }
-
-
-def _base_record(
-    *,
-    record_type: str,
-    epistemic_status: str,
-    payload: dict[str, Any],
-    provenance: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """Monta envelope canônico para ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001."""
-    return {
-        "schema_version": "arkhe.biomedical.digital_biomarkers.v0.1",
-        "contract_id": "ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001",
-        "record_id": f"biomed-{record_type.lower()}-2026-0001",
-        "record_type": record_type,
-        "biomarker_id": "dbm-ppg-hrv-rmssd-v1",
-        "epistemic_status": epistemic_status,
-        "authority_eligible": False,
-        "clinical_decision_autonomy_authorized": False,
-        "diagnostic_claim_authorized": False,
-        "data_scope": "SYNTHETIC_IN_SILICO",
-        "human_phi_ingestion_status": "NOT_AUTHORIZED",
-        "contains_pii_or_phi": False,
-        "self_validation_allowed": False,
-        "evaluator_identity_ref": "independent-biomed-qa-board-01",
-        "device_lineage": {
-            "sensor_hardware_id": "wearable-ppg-rev-b",
-            "sensor_modality": "PPG_OPTICAL",
-            "firmware_version": "fw-2.4.1",
-            "sampling_rate_hz": 128.0,
-            "feature_extractor_digest": "sha256:" + "a" * 64,
-            "model_artifact_digest": "sha256:" + "c" * 64,
-        },
-        "calibration_and_abstention": {
-            "abstention_enabled": True,
-            "ood_drift_fallback_action": "HOLD",
-            "max_allowed_ece": 0.05,
-            "observed_abstention_rate": 0.12,
-        },
-        "reproducibility": {
-            "dataset_digest": "sha256:" + "d" * 64,
-            "code_commit_digest": "sha256:" + "e" * 64,
-            "random_seed": 202601,
-            "deterministic_replay_verified": True,
-        },
-        "invariants_attestation": {
-            "db_i01_non_clinical_epistemic_separation": True,
-            "db_i02_independent_provenance_bound": True,
-            "db_i03_phi_pii_blocked_lgpd_art11": True,
-            "db_i04_device_firmware_lineage_pinned": True,
-            "db_i05_bridging_protocol_preregistered": True,
-            "db_i06_bridging_equivalence_quantified": True,
-            "db_i07_unbridged_substitution_blocked": True,
-            "db_i08_bias_audit_stratified": True,
-            "db_i09_disparity_thresholds_enforced": True,
-            "db_i10_calibrated_abstention_hold": True,
-            "db_i11_deterministic_reproducibility": True,
-            "db_i12_closed_schema_and_rfc3339": True,
-        },
-        "provenance": provenance if provenance is not None else _valid_provenance_v01(),
-        "payload": payload,
-        "recorded_at_utc": "2026-12-31T08:15:00Z",
-        "immutable_contract_refs": {
-            "provenance_contract_id": EXPECTED_PROVENANCE_REF,
-            "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
-            "effect_contract_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
-            "recovery_contract_id": (
-                "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
-            ),
-        },
-    }
-
-
-def _valid_bridging_test_record() -> dict[str, Any]:
-    """Retorna BRIDGING_TEST_RECORD válido (equivalência dentro da margem pré-registrada)."""
-    return _base_record(
-        record_type="BRIDGING_TEST_RECORD",
-        epistemic_status="BRIDGING_EVALUATED_NON_CLINICAL",
-        provenance=_valid_provenance_v01(),
-        payload={
-            "protocol_id": "proto-bridging-ppg-rev-a-to-b-v1",
-            "protocol_digest": "sha256:" + "3" * 64,
-            "change_category": "HARDWARE_SENSOR_REVISION",
-            "reference_configuration": {
-                "configuration_id": "cfg-ref-ppg-rev-a",
-                "sensor_hardware_id": "wearable-ppg-rev-a",
-                "firmware_version": "fw-2.3.0",
-                "sampling_rate_hz": 128.0,
-                "pipeline_digest": "sha256:" + "4" * 64,
-            },
-            "candidate_configuration": {
-                "configuration_id": "cfg-cand-ppg-rev-b",
-                "sensor_hardware_id": "wearable-ppg-rev-b",
-                "firmware_version": "fw-2.4.1",
-                "sampling_rate_hz": 128.0,
-                "pipeline_digest": "sha256:" + "5" * 64,
-            },
-            "preregistered_equivalence_margin": 0.05,
-            "agreement_metrics": {
-                "paired_sample_size": 120,
-                "confidence_level": 0.95,
-                "icc": 0.94,
-                "bland_altman_bias": 0.008,
-                "bland_altman_loa_lower": -0.032,
-                "bland_altman_loa_upper": 0.044,
-                "mae": 0.015,
-                "pearson_or_spearman_r": 0.95,
-            },
-            "equivalence_criterion_met": True,
-            "bridging_verdict": "EQUIVALENT_WITHIN_MARGIN",
-            "unbridged_substitution_blocked": True,
-            "requires_revalidation_on_drift": True,
-            "findings_summary": (
-                "Concordância analítica em traços sintéticos permaneceu dentro da margem "
-                "pré-registrada de equivalência, sem alegação clínica."
-            ),
-        },
-    )
-
-
-def _valid_bias_audit_record() -> dict[str, Any]:
-    """Retorna BIAS_AUDIT_RECORD válido (estratificado e dentro dos limiares declarados)."""
-    return _base_record(
-        record_type="BIAS_AUDIT_RECORD",
-        epistemic_status="BIAS_AUDITED_WITHIN_STRATA",
-        provenance=_valid_provenance_v04(),
-        payload={
-            "audit_protocol_id": "proto-bias-audit-ppg-strata-v1",
-            "audit_protocol_digest": "blake3:" + "6" * 64,
-            "evaluated_axes": [
-                "SKIN_TONE_FITZPATRICK_OR_MST",
-                "AGE_BAND",
-            ],
-            "subgroup_evaluations": [
-                {
-                    "subgroup_id": "stratum-mst-1-3",
-                    "stratification_axis": "SKIN_TONE_FITZPATRICK_OR_MST",
-                    "stratum_label": "Monk Skin Tone 1-3 (benchmark sintético)",
-                    "sample_size": 80,
-                    "sensitivity": 0.91,
-                    "specificity": 0.89,
-                    "auc_roc": 0.93,
-                    "ece": 0.025,
-                    "brier_score": 0.09,
-                    "missingness_rate": 0.01,
-                },
-                {
-                    "subgroup_id": "stratum-mst-8-10",
-                    "stratification_axis": "SKIN_TONE_FITZPATRICK_OR_MST",
-                    "stratum_label": "Monk Skin Tone 8-10 (benchmark sintético)",
-                    "sample_size": 80,
-                    "sensitivity": 0.89,
-                    "specificity": 0.88,
-                    "auc_roc": 0.91,
-                    "ece": 0.031,
-                    "brier_score": 0.10,
-                    "missingness_rate": 0.02,
-                },
-            ],
-            "disparity_summary": {
-                "max_auc_gap": 0.02,
-                "max_sensitivity_gap": 0.02,
-                "max_specificity_gap": 0.01,
-                "max_ece_gap": 0.006,
-                "predefined_max_gap_threshold": 0.05,
-                "all_subgroups_within_threshold": True,
-                "worst_performing_subgroup_id": "stratum-mst-8-10",
-            },
-            "unstratified_waiver_prohibited": True,
-            "audit_verdict": "PASS_WITHIN_DECLARED_STRATA",
-            "mitigation_actions_required": [
-                "MANTER_MONITORAMENTO_CONTINUO_DE_DERIVA_OPTICA_POR_ESTRATO"
-            ],
-            "findings_summary": (
-                "Disparidades entre estratos permaneceram abaixo do limiar pré-definido de 0.05 "
-                "no benchmark sintético, sem alegação de desempenho clínico."
-            ),
-        },
-    )
-
-
-def _build_validator(repo_root: Path, schema: dict[str, Any]) -> Any | None:
-    """Instancia Draft202012Validator com Registry offline para AOS-PROVENANCE-001."""
-    try:
-        from jsonschema import Draft202012Validator, FormatChecker
-        from referencing import Registry, Resource
-    except ImportError:
-        return None
-
-    provenance_path = repo_root / PROVENANCE_SCHEMA_REL_PATH
-    if not provenance_path.is_file():
-        raise ValueError(
-            f"FAIL_CLOSED: schema referenciado ausente: {PROVENANCE_SCHEMA_REL_PATH.as_posix()}"
-        )
-    provenance_schema = json.loads(provenance_path.read_text(encoding="utf-8"))
+def _build_validator(schema: dict[str, Any]) -> Any:
+    """Instancia Draft202012Validator com FormatChecker RFC 3339 estrito."""
+    from jsonschema import Draft202012Validator, FormatChecker
 
     Draft202012Validator.check_schema(schema)
-    Draft202012Validator.check_schema(provenance_schema)
-
-    registry = Registry().with_resource(
-        uri=EXPECTED_PROVENANCE_REF,
-        resource=Resource.from_contents(provenance_schema),
-    )
-
     checker = FormatChecker()
 
     @checker.checks("date-time", ValueError)
@@ -334,11 +129,332 @@ def _build_validator(repo_root: Path, schema: dict[str, Any]) -> Any | None:
         datetime.fromisoformat(value[:-1] + "+00:00")
         return True
 
-    return Draft202012Validator(schema, registry=registry, format_checker=checker)
+    return Draft202012Validator(schema, format_checker=checker)
 
 
-def validate_biomedical_digital_biomarkers_contract(repo_root: Path) -> None:
-    """Valida o contrato ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001 em modo fail-closed."""
+def _immutable_core_refs() -> dict[str, str]:
+    return {
+        "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+        "effect_contract_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+        "recovery_contract_id": (
+            "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        ),
+        "provenance_contract_id": (
+            "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
+        ),
+    }
+
+
+def _epistemic_locks() -> dict[str, str]:
+    return {
+        "V3_SCOPE": "DIGITAL_BIOMARKERS_ONLY",
+        "REAL_PARTICIPANT_DATA": "NOT_ACQUIRED",
+        "INDEPENDENT_SCIENTIFIC_REVIEW": "PENDING_SUBMISSION",
+    }
+
+
+def _valid_dht_acquisition_envelope(
+    *,
+    quality_flag: str = "PASS",
+    primary_analysis_eligible: bool = True,
+    excluded_from_primary_analysis: bool = False,
+) -> dict[str, Any]:
+    digest_a = "sha256:" + "a" * 64
+    digest_b = "sha256:" + "b" * 64
+    digest_c = "blake3:" + "c" * 64
+    digest_d = "sha256:" + "d" * 64
+    return {
+        "schema_version": "arkhe.biomedical.digital_biomarkers.v0.1",
+        "contract_id": "ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001",
+        "architecture_ref": "ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1",
+        "record_id": "db-env-dht-2026-0001",
+        "record_kind": "DHT_ACQUISITION_RECORD",
+        "biomarker_object_stage": "SENSOR_OBSERVATION",
+        "maturity_level": "B1",
+        "epistemic_locks": _epistemic_locks(),
+        "record": {
+            "record_type": "DHT_ACQUISITION_RECORD",
+            "acquisition_id": "dht-acq-2026-0001",
+            "c14n_profile": "AOS-JSON-C14N-1",
+            "metadata_groups": {
+                "sensor_hardware": {
+                    "device_model": "arkhe-dht-ppg-bench-v1",
+                    "hardware_revision": "rev-1.0",
+                    "sensor_modality": "PPG",
+                    "manufacturer_id": "arkhe-reference-bench",
+                    "calibration_certificate_digest": digest_a,
+                },
+                "firmware_and_software": {
+                    "firmware_version": "fw-1.2.0",
+                    "sdk_version": "sdk-2.0.1",
+                    "os_version": "aos-linux-6.12",
+                    "acquisition_app_version": "acq-0.1.0",
+                    "software_build_digest": digest_b,
+                },
+                "sampling_and_timing": {
+                    "nominal_sampling_rate_millihertz": 100000,
+                    "observed_sampling_rate_millihertz": 99980,
+                    "clock_sync_protocol": "NTP_V4",
+                    "max_clock_drift_milliseconds": 4,
+                    "utc_anchored": True,
+                },
+                "wear_and_placement": {
+                    "anatomical_site": "NON_DOMINANT_WRIST",
+                    "attachment_method": "calibrated-silicone-strap-v1",
+                    "orientation_frame": "ISO-8855-WRIST-NED",
+                    "wear_compliance_mode": "SUPERVISED_BENCH",
+                },
+                "signal_quality_and_completeness": {
+                    "wear_time_ratio": {
+                        "metric_semantics": "WEAR_TIME_OVER_SCHEDULED_WINDOW",
+                        "numerator_seconds": 82800,
+                        "denominator_seconds": 86400,
+                        "ratio_ppm": 958333,
+                    },
+                    "received_data_ratio": {
+                        "metric_semantics": "VALID_RECEIVED_SAMPLES_OVER_EXPECTED_SAMPLES",
+                        "received_samples": 7900000,
+                        "expected_samples": 8640000,
+                        "ratio_ppm": 914351,
+                    },
+                    "wear_time_and_received_data_distinct": True,
+                    "artifact_rate_ppm": 12500,
+                    "quality_flag": quality_flag,
+                    "primary_analysis_eligible": primary_analysis_eligible,
+                    "excluded_from_primary_analysis": excluded_from_primary_analysis,
+                },
+                "preprocessing_and_filtering": {
+                    "pipeline_id": "arkhe-ppg-preproc-v1",
+                    "pipeline_version": "0.1.0",
+                    "filter_spec_digest": digest_c,
+                    "resampling_policy": "NONE_NATIVE_GRID",
+                    "missing_data_imputation_policy": "NONE_FAIL_CLOSED",
+                },
+                "environment_and_context": {
+                    "acquisition_setting": "IN_SILICO_SYNTHETIC_BENCH",
+                    "activity_context": "RESTING_BENCH_SIMULATION",
+                    "ambient_interference_flags": [],
+                    "battery_state_class": "NOMINAL",
+                },
+                "participant_cohort_scope": {
+                    "cohort_id": "synthetic-bench-cohort-001",
+                    "synthetic_or_reference_only": True,
+                    "real_participant_data_status": "NOT_ACQUIRED",
+                    "deidentification_profile": "SYNTHETIC_NO_PII_PHI",
+                },
+                "protocol_and_cou": {
+                    "protocol_id": "arkhe-db-proto-001",
+                    "protocol_version": "0.1.0",
+                    "context_of_use_id": "COU-RESEARCH-SYNTHETIC-HRV-001",
+                    "declared_object_stage": "SENSOR_OBSERVATION",
+                },
+                "calibration_and_reference": {
+                    "reference_standard_id": "IEC-60601-BENCH-REF-SIM",
+                    "calibration_status": "VERIFIED_WITHIN_TOLERANCE",
+                    "last_calibration_utc": "2026-12-29T12:00:00Z",
+                    "reference_comparator_type": "SYNTHETIC_WAVEFORM_GENERATOR",
+                },
+                "data_integrity_and_provenance": {
+                    "raw_payload_digest": digest_d,
+                    "provenance_ref": "aos-prov-2026-0001",
+                    "capture_started_at_utc": "2026-12-30T00:00:00Z",
+                    "capture_ended_at_utc": "2026-12-31T00:00:00Z",
+                },
+                "governance_and_consent_boundary": {
+                    "v3_scope": "DIGITAL_BIOMARKERS_ONLY",
+                    "independent_scientific_review_status": "PENDING_SUBMISSION",
+                    "consent_scope_verified": True,
+                    "regulatory_boundary_acknowledged": True,
+                },
+            },
+        },
+        "recorded_at_utc": "2026-12-31T01:00:00Z",
+        "immutable_contract_refs": _immutable_core_refs(),
+    }
+
+
+def _valid_bridging_test_envelope(
+    *,
+    conclusion: str = "EQUIVALENT",
+    observed_drift_ppm: int = 4500,
+    max_allowed_drift_ppm: int = 10000,
+    drift_exceeds_threshold: bool = False,
+    maturity_ceiling: str = "B3",
+    envelope_maturity_level: str = "B2",
+) -> dict[str, Any]:
+    phase_digest = "sha256:" + "1" * 64
+    phase_entry = {
+        "phase_status": "PASS",
+        "evidence_digest": phase_digest,
+        "completed_at_utc": "2026-12-30T18:00:00Z",
+    }
+    envelope: dict[str, Any] = {
+        "schema_version": "arkhe.biomedical.digital_biomarkers.v0.1",
+        "contract_id": "ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001",
+        "architecture_ref": "ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1",
+        "record_id": "db-env-bridging-2026-0001",
+        "record_kind": "BRIDGING_TEST_RECORD",
+        "biomarker_object_stage": "DIGITAL_MEASURE",
+        "maturity_level": envelope_maturity_level,
+        "epistemic_locks": _epistemic_locks(),
+        "record": {
+            "record_type": "BRIDGING_TEST_RECORD",
+            "bridging_test_id": "bridging-2026-0001",
+            "baseline_acquisition_ref": "dht-acq-2026-0001",
+            "candidate_acquisition_ref": "dht-acq-2026-0002",
+            "change_class": "FIRMWARE_UPDATE",
+            "change_summary": "Atualização de firmware do filtro passa-banda PPG v1.2 -> v1.3",
+            "phases": {
+                "phase_1_change_impact_assessment": dict(phase_entry),
+                "phase_2_bench_and_signal_verification": dict(phase_entry),
+                "phase_3_analytical_comparability": dict(phase_entry),
+                "phase_4_clinical_and_subgroup_sensitivity": dict(phase_entry),
+                "phase_5_disposition_and_maturity_decision": dict(phase_entry),
+            },
+            "observed_drift_ppm": observed_drift_ppm,
+            "max_allowed_drift_ppm": max_allowed_drift_ppm,
+            "drift_exceeds_threshold": drift_exceeds_threshold,
+            "conclusion": conclusion,
+            "maturity_ceiling": maturity_ceiling,
+            "c14n_profile": "AOS-JSON-C14N-1",
+        },
+        "recorded_at_utc": "2026-12-31T01:00:00Z",
+        "immutable_contract_refs": _immutable_core_refs(),
+    }
+    if envelope_maturity_level in ("B3", "B4"):
+        envelope["bias_audit_record_ref"] = "bias-audit-2026-0001"
+    return envelope
+
+
+def _valid_bias_audit_envelope(
+    *,
+    target_maturity_level: str = "B3",
+    disparity_flag: bool = True,
+    mitigation_actions: list[dict[str, Any]] | None = None,
+    promotion_blocked_until_mitigated: bool = True,
+) -> dict[str, Any]:
+    if mitigation_actions is None:
+        mitigation_actions = [
+            {
+                "action_id": "mit-2026-0001",
+                "description": (
+                    "Recalibrar ganho óptico verde/infravermelho para estratos de fototipo "
+                    "mais escuro e reexecutar Bridging Fase 3-4."
+                ),
+                "target_subgroups": ["skin-tone-mst-08-10"],
+                "owner_role": "biomedical-signal-engineering",
+                "verification_criterion": "disparity_delta_ppm <= 15000 em replicação independente",
+                "status": "PLANNED",
+            }
+        ]
+    return {
+        "schema_version": "arkhe.biomedical.digital_biomarkers.v0.1",
+        "contract_id": "ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001",
+        "architecture_ref": "ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1",
+        "record_id": "db-env-bias-2026-0001",
+        "record_kind": "BIAS_AUDIT_RECORD",
+        "biomarker_object_stage": "CANDIDATE_DIGITAL_BIOMARKER",
+        "maturity_level": target_maturity_level,
+        "bias_audit_record_ref": "bias-audit-2026-0001",
+        "epistemic_locks": _epistemic_locks(),
+        "record": {
+            "record_type": "BIAS_AUDIT_RECORD",
+            "bias_audit_id": "bias-audit-2026-0001",
+            "target_maturity_level": target_maturity_level,
+            "mandatory_for_b3_plus": target_maturity_level in ("B3", "B4"),
+            "minimum_subgroup_size": 30,
+            "omitted_subgroups_count": 0,
+            "subgroup_results": [
+                {
+                    "subgroup_id": "skin-tone-mst-01-04",
+                    "stratification_axis": "SKIN_TONE_SCALE",
+                    "sample_size": 64,
+                    "below_minimum_subgroup_size": False,
+                    "evaluation_status": "EVALUATED_WITHIN_THRESHOLD",
+                    "error_rate_ppm": 12000,
+                    "disparity_delta_ppm": 0,
+                },
+                {
+                    "subgroup_id": "skin-tone-mst-08-10",
+                    "stratification_axis": "SKIN_TONE_SCALE",
+                    "sample_size": 48,
+                    "below_minimum_subgroup_size": False,
+                    "evaluation_status": "DISPARITY_DETECTED",
+                    "error_rate_ppm": 41000,
+                    "disparity_delta_ppm": 29000,
+                },
+                {
+                    "subgroup_id": "age-band-85-plus",
+                    "stratification_axis": "AGE_BAND",
+                    "sample_size": 12,
+                    "below_minimum_subgroup_size": True,
+                    "evaluation_status": "INSUFFICIENT_DATA",
+                    "error_rate_ppm": 0,
+                    "disparity_delta_ppm": 0,
+                },
+            ],
+            "disparity_flag": disparity_flag,
+            "promotion_blocked_until_mitigated": promotion_blocked_until_mitigated,
+            "mitigation_actions": mitigation_actions,
+            "c14n_profile": "AOS-JSON-C14N-1",
+        },
+        "recorded_at_utc": "2026-12-31T01:00:00Z",
+        "immutable_contract_refs": _immutable_core_refs(),
+    }
+
+
+def validate_record_semantics(envelope: dict[str, Any], validator: Any) -> None:
+    """Valida envelope via JSON Schema Draft 2020-12 e aplica invariantes semânticos fail-closed."""
+    _assert_no_python_floats(envelope)
+    schema_errors = sorted(validator.iter_errors(envelope), key=lambda err: list(err.path))
+    if schema_errors:
+        joined = "; ".join(f"{list(err.path)}: {err.message}" for err in schema_errors)
+        raise ValueError(f"FAIL_CLOSED: violação de schema: {joined}")
+
+    kind = envelope["record_kind"]
+    rec = envelope["record"]
+    if kind == "DHT_ACQUISITION_RECORD":
+        sig = rec["metadata_groups"]["signal_quality_and_completeness"]
+        wear = sig["wear_time_ratio"]
+        recv = sig["received_data_ratio"]
+        if wear["numerator_seconds"] > wear["denominator_seconds"]:
+            raise ValueError("FAIL_CLOSED: wear_time_ratio numerator_seconds > denominator_seconds")
+        if recv["received_samples"] > recv["expected_samples"]:
+            raise ValueError("FAIL_CLOSED: received_data_ratio received_samples > expected_samples")
+        if wear["metric_semantics"] == recv["metric_semantics"]:
+            raise ValueError("FAIL_CLOSED: wear_time_ratio e received_data_ratio colapsados")
+    elif kind == "BRIDGING_TEST_RECORD":
+        drift_over = rec["observed_drift_ppm"] > rec["max_allowed_drift_ppm"]
+        if drift_over and not rec["drift_exceeds_threshold"]:
+            raise ValueError(
+                "FAIL_CLOSED: observed_drift_ppm > max_allowed_drift_ppm exige "
+                "drift_exceeds_threshold=true"
+            )
+        if (rec["conclusion"] in ("NOT_EQUIVALENT", "INDETERMINATE") or drift_over) and rec[
+            "maturity_ceiling"
+        ] not in ("B0", "B1", "B2"):
+            raise ValueError(
+                "FAIL_CLOSED: NOT_EQUIVALENT ou deriva acima do limite deve rebaixar "
+                "maturity_ceiling para no máximo B2"
+            )
+    elif kind == "BIAS_AUDIT_RECORD":
+        min_size = rec["minimum_subgroup_size"]
+        for entry in rec["subgroup_results"]:
+            if entry["sample_size"] < min_size:
+                if not entry["below_minimum_subgroup_size"]:
+                    raise ValueError(
+                        "FAIL_CLOSED: subgrupo abaixo de minimum_subgroup_size deve marcar "
+                        "below_minimum_subgroup_size=true"
+                    )
+                if entry["evaluation_status"] != "INSUFFICIENT_DATA":
+                    raise ValueError(
+                        "FAIL_CLOSED: subgrupo abaixo de minimum_subgroup_size deve receber "
+                        "INSUFFICIENT_DATA"
+                    )
+
+
+def validate_digital_biomarkers_schema_contract(repo_root: Path) -> dict[str, Any]:
+    """Valida integridade estrutural fail-closed do schema ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001."""
     schema_path = repo_root / SCHEMA_REL_PATH
     if not schema_path.is_file():
         raise ValueError(f"FAIL_CLOSED: schema ausente: {SCHEMA_REL_PATH.as_posix()}")
@@ -351,293 +467,354 @@ def validate_biomedical_digital_biomarkers_contract(repo_root: Path) -> None:
     if schema.get("$id") != EXPECTED_SCHEMA_ID:
         errors.append(f"$id inválido: {schema.get('$id')!r}")
 
-    _check_closed_objects(schema, "$", errors)
+    _check_closed_objects_and_no_floats(schema, "$", errors)
 
     contract = schema.get("x-arkhe-contract", {})
     if contract.get("contract_id") != "ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001":
         errors.append("x-arkhe-contract.contract_id divergente")
-    if contract.get("package_id") != "ARKHE-BIOMEDICAL-SCHEMAS-AND-FIXTURES-v0.1":
-        errors.append("x-arkhe-contract.package_id divergente")
+    if contract.get("architecture_ref") != "ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1":
+        errors.append("x-arkhe-contract.architecture_ref divergente")
+    if tuple(contract.get("invariants", [])) != EXPECTED_INVARIANTS:
+        errors.append("x-arkhe-contract.invariants deve declarar exatamente DB-I01..DB-I12")
+    if tuple(contract.get("four_object_separation", [])) != EXPECTED_FOUR_OBJECTS:
+        errors.append("separação dos 4 objetos ausente ou alterada")
 
-    record_types = tuple(contract.get("record_types", []))
-    if record_types != EXPECTED_RECORD_TYPES:
-        errors.append(
-            f"x-arkhe-contract.record_types divergente: esperado {EXPECTED_RECORD_TYPES}, "
-            f"obtido {record_types}"
-        )
+    locks = contract.get("epistemic_locks", {})
+    if locks.get("V3_SCOPE") != "DIGITAL_BIOMARKERS_ONLY":
+        errors.append("trava V3_SCOPE=DIGITAL_BIOMARKERS_ONLY ausente")
+    if locks.get("REAL_PARTICIPANT_DATA") != "NOT_ACQUIRED":
+        errors.append("trava REAL_PARTICIPANT_DATA=NOT_ACQUIRED ausente")
+    if locks.get("INDEPENDENT_SCIENTIFIC_REVIEW") != "PENDING_SUBMISSION":
+        errors.append("trava INDEPENDENT_SCIENTIFIC_REVIEW=PENDING_SUBMISSION ausente")
 
-    invariants = tuple(contract.get("invariants", []))
-    if invariants != EXPECTED_INVARIANTS:
-        errors.append(
-            f"x-arkhe-contract.invariants deve declarar DB-I01..DB-I12 completos; obtido {invariants}"
-        )
+    defs = schema.get("$defs", {})
+    for req_def in ("DHT_ACQUISITION_RECORD", "BRIDGING_TEST_RECORD", "BIAS_AUDIT_RECORD"):
+        if req_def not in defs:
+            errors.append(f"$defs.{req_def} ausente")
 
-    prohibitions = contract.get("prohibitions", {})
-    for key, expected_val in REQUIRED_PROHIBITIONS.items():
-        if prohibitions.get(key) != expected_val:
-            errors.append(
-                f"proibição obrigatória ausente ou adulterada: {key}={expected_val} "
-                f"(obtido {prohibitions.get(key)!r})"
-            )
+    dht_groups = tuple(defs.get("DhtMetadataGroups12", {}).get("required", []))
+    if dht_groups != EXPECTED_DHT_METADATA_GROUPS:
+        errors.append("DhtMetadataGroups12 deve exigir exatamente os 12 grupos de metadados")
 
-    props = schema.get("properties", {})
-    actual_record_enum = tuple(props.get("record_type", {}).get("enum", []))
-    if actual_record_enum != EXPECTED_RECORD_TYPES:
-        errors.append(
-            f"properties.record_type.enum divergente: esperado {EXPECTED_RECORD_TYPES}, "
-            f"obtido {actual_record_enum}"
-        )
-    if props.get("authority_eligible", {}).get("const") is not False:
-        errors.append("properties.authority_eligible.const deve ser false")
-    if props.get("clinical_decision_autonomy_authorized", {}).get("const") is not False:
-        errors.append("properties.clinical_decision_autonomy_authorized.const deve ser false")
-    if props.get("diagnostic_claim_authorized", {}).get("const") is not False:
-        errors.append("properties.diagnostic_claim_authorized.const deve ser false")
-    if props.get("human_phi_ingestion_status", {}).get("const") != "NOT_AUTHORIZED":
-        errors.append("properties.human_phi_ingestion_status.const deve ser NOT_AUTHORIZED")
-    if props.get("contains_pii_or_phi", {}).get("const") is not False:
-        errors.append("properties.contains_pii_or_phi.const deve ser false")
-    if props.get("self_validation_allowed", {}).get("const") is not False:
-        errors.append("properties.self_validation_allowed.const deve ser false")
-    if props.get("provenance", {}).get("$ref") != EXPECTED_PROVENANCE_REF:
-        errors.append(f"properties.provenance.$ref deve apontar para {EXPECTED_PROVENANCE_REF}")
+    change_classes = tuple(defs.get("BridgingChangeClass", {}).get("enum", []))
+    if change_classes != EXPECTED_BRIDGING_CHANGE_CLASSES:
+        errors.append("BridgingChangeClass deve enumerar exatamente 9 classes de mudança")
 
-    validator = _build_validator(repo_root, schema)
-    if validator is not None:
-        for sample in (_valid_bridging_test_record(), _valid_bias_audit_record()):
-            errs = list(validator.iter_errors(sample))
-            if errs:
-                errors.append(
-                    f"registro positivo {sample['record_type']} rejeitado: {errs[0].message}"
-                )
+    phases = tuple(defs.get("BridgingPhases5", {}).get("required", []))
+    if phases != EXPECTED_BRIDGING_PHASES:
+        errors.append("BridgingPhases5 deve exigir exatamente 5 fases")
 
     if errors:
-        joined = "\n - ".join(errors)
+        raise ValueError("FAIL_CLOSED: " + "; ".join(errors))
+
+    return schema
+
+
+def test_schema_structure_closed_objects_and_no_floats() -> None:
+    schema = validate_digital_biomarkers_schema_contract(REPO_ROOT)
+    validator = _build_validator(schema)
+    validate_record_semantics(_valid_dht_acquisition_envelope(), validator)
+    validate_record_semantics(_valid_bridging_test_envelope(), validator)
+    validate_record_semantics(_valid_bias_audit_envelope(), validator)
+
+
+def test_dht_quality_fail_excluded_from_primary_analysis() -> None:
+    schema = validate_digital_biomarkers_schema_contract(REPO_ROOT)
+    validator = _build_validator(schema)
+
+    valid_fail = _valid_dht_acquisition_envelope(
+        quality_flag="FAIL",
+        primary_analysis_eligible=False,
+        excluded_from_primary_analysis=True,
+    )
+    validate_record_semantics(valid_fail, validator)
+
+    invalid_fail_eligible = _valid_dht_acquisition_envelope(
+        quality_flag="FAIL",
+        primary_analysis_eligible=True,
+        excluded_from_primary_analysis=True,
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(invalid_fail_eligible, validator)
+
+    invalid_fail_not_excluded = _valid_dht_acquisition_envelope(
+        quality_flag="FAIL",
+        primary_analysis_eligible=False,
+        excluded_from_primary_analysis=False,
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(invalid_fail_not_excluded, validator)
+
+
+def test_dht_rejects_floats_missing_group_and_extra_properties() -> None:
+    schema = validate_digital_biomarkers_schema_contract(REPO_ROOT)
+    validator = _build_validator(schema)
+
+    # Rejeita float em wear_time_ratio
+    float_payload = _valid_dht_acquisition_envelope()
+    float_payload["record"]["metadata_groups"]["signal_quality_and_completeness"][
+        "wear_time_ratio"
+    ]["ratio_ppm"] = 958333.5
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(float_payload, validator)
+
+    # Rejeita omissão de qualquer um dos 12 grupos de metadados
+    missing_group = _valid_dht_acquisition_envelope()
+    del missing_group["record"]["metadata_groups"]["calibration_and_reference"]
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(missing_group, validator)
+
+    # Rejeita propriedade desconhecida (additionalProperties: false)
+    extra_prop = _valid_dht_acquisition_envelope()
+    extra_prop["record"]["metadata_groups"]["sensor_hardware"]["unexpected_field"] = "x"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(extra_prop, validator)
+
+    # Rejeita colapso de wear_time_ratio com received_data_ratio
+    collapsed = _valid_dht_acquisition_envelope()
+    collapsed["record"]["metadata_groups"]["signal_quality_and_completeness"][
+        "wear_time_and_received_data_distinct"
+    ] = False
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(collapsed, validator)
+
+
+def test_bridging_not_equivalent_or_drift_downgrades_ceiling_to_b2() -> None:
+    schema = validate_digital_biomarkers_schema_contract(REPO_ROOT)
+    validator = _build_validator(schema)
+
+    # NOT_EQUIVALENT com teto B2 é válido
+    downgraded = _valid_bridging_test_envelope(
+        conclusion="NOT_EQUIVALENT",
+        observed_drift_ppm=18000,
+        max_allowed_drift_ppm=10000,
+        drift_exceeds_threshold=True,
+        maturity_ceiling="B2",
+    )
+    validate_record_semantics(downgraded, validator)
+
+    # NOT_EQUIVALENT tentando manter teto B3 deve falhar closed
+    bad_ceiling_not_eq = copy.deepcopy(downgraded)
+    bad_ceiling_not_eq["record"]["maturity_ceiling"] = "B3"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(bad_ceiling_not_eq, validator)
+
+    # Deriva acima do limite mesmo com conclusion=EQUIVALENT tentando teto B4 deve falhar closed
+    bad_drift_ceiling = _valid_bridging_test_envelope(
+        conclusion="EQUIVALENT",
+        observed_drift_ppm=15000,
+        max_allowed_drift_ppm=10000,
+        drift_exceeds_threshold=True,
+        maturity_ceiling="B4",
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(bad_drift_ceiling, validator)
+
+    # Mentir drift_exceeds_threshold=False quando observed > max_allowed deve falhar closed
+    lying_drift = _valid_bridging_test_envelope(
+        conclusion="EQUIVALENT",
+        observed_drift_ppm=15000,
+        max_allowed_drift_ppm=10000,
+        drift_exceeds_threshold=False,
+        maturity_ceiling="B3",
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(lying_drift, validator)
+
+    # Classe de mudança inválida ou fase ausente deve falhar closed
+    invalid_change_class = _valid_bridging_test_envelope()
+    invalid_change_class["record"]["change_class"] = "UNKNOWN_CHANGE_CLASS"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(invalid_change_class, validator)
+
+    missing_phase = _valid_bridging_test_envelope()
+    del missing_phase["record"]["phases"]["phase_4_clinical_and_subgroup_sensitivity"]
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(missing_phase, validator)
+
+
+def test_bias_audit_mandatory_b3_plus_insufficient_data_and_mitigation() -> None:
+    schema = validate_digital_biomarkers_schema_contract(REPO_ROOT)
+    validator = _build_validator(schema)
+
+    # Envelope B3 sem bias_audit_record_ref deve falhar closed
+    b3_no_ref = _valid_bridging_test_envelope(envelope_maturity_level="B3")
+    del b3_no_ref["bias_audit_record_ref"]
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(b3_no_ref, validator)
+
+    # disparity_flag=True com mitigation_actions vazio deve falhar closed
+    empty_mitigation = _valid_bias_audit_envelope(disparity_flag=True, mitigation_actions=[])
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(empty_mitigation, validator)
+
+    # Subgrupo omitido (omitted_subgroups_count > 0) deve falhar closed
+    omitted_subgroup = _valid_bias_audit_envelope()
+    omitted_subgroup["record"]["omitted_subgroups_count"] = 1
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(omitted_subgroup, validator)
+
+    # Subgrupo abaixo de minimum_subgroup_size sem INSUFFICIENT_DATA deve falhar closed
+    small_not_marked = _valid_bias_audit_envelope()
+    small_not_marked["record"]["subgroup_results"][2]["evaluation_status"] = (
+        "EVALUATED_WITHIN_THRESHOLD"
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(small_not_marked, validator)
+
+    # Subgrupo abaixo de minimum_subgroup_size tentando mentir below_minimum_subgroup_size=False
+    small_lying_flag = _valid_bias_audit_envelope()
+    small_lying_flag["record"]["subgroup_results"][2]["below_minimum_subgroup_size"] = False
+    small_lying_flag["record"]["subgroup_results"][2]["evaluation_status"] = (
+        "EVALUATED_WITHIN_THRESHOLD"
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(small_lying_flag, validator)
+
+
+def test_epistemic_locks_and_four_object_separation_fail_closed() -> None:
+    schema = validate_digital_biomarkers_schema_contract(REPO_ROOT)
+    validator = _build_validator(schema)
+
+    # Violação de V3_SCOPE
+    bad_scope = _valid_dht_acquisition_envelope()
+    bad_scope["epistemic_locks"]["V3_SCOPE"] = "FULL_CLINICAL_DIAGNOSTICS"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(bad_scope, validator)
+
+    # Violação de REAL_PARTICIPANT_DATA
+    bad_real_data = _valid_dht_acquisition_envelope()
+    bad_real_data["epistemic_locks"]["REAL_PARTICIPANT_DATA"] = "ACQUIRED"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(bad_real_data, validator)
+
+    # Violação de INDEPENDENT_SCIENTIFIC_REVIEW
+    bad_review = _valid_dht_acquisition_envelope()
+    bad_review["epistemic_locks"]["INDEPENDENT_SCIENTIFIC_REVIEW"] = "APPROVED"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(bad_review, validator)
+
+    # Tentativa de declarar QUALIFIED_BIOMARKER_FOR_COU enquanto REAL_PARTICIPANT_DATA=NOT_ACQUIRED
+    premature_qualified = _valid_dht_acquisition_envelope()
+    premature_qualified["biomarker_object_stage"] = "QUALIFIED_BIOMARKER_FOR_COU"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(premature_qualified, validator)
+
+
+def test_missing_schema_fails_closed(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="FAIL_CLOSED: schema ausente"):
+        validate_digital_biomarkers_schema_contract(tmp_path)
+
+
+def validate_independent_review_packages_doc(repo_root: Path) -> str:
+    """Valida em modo fail-closed o documento dos Pacotes A/B de revisão científica independente."""
+    doc_path = repo_root / REVIEW_PACKAGES_REL_PATH
+    if not doc_path.is_file():
         raise ValueError(
-            f"FAIL_CLOSED: violação de ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001:\n - {joined}"
+            f"FAIL_CLOSED: documento de pacotes de revisão ausente: "
+            f"{REVIEW_PACKAGES_REL_PATH.as_posix()}"
         )
 
+    text = doc_path.read_text(encoding="utf-8")
+    errors: list[str] = []
 
-def test_biomedical_digital_biomarkers_contract_fail_closed() -> None:
-    """Teste consumidor principal: valida o contrato real em docs/contracts/."""
-    validate_biomedical_digital_biomarkers_contract(REPO_ROOT)
+    required_tokens = (
+        "DOCUMENT_ID=ARKHE-BIOMEDICAL-INDEPENDENT-REVIEW-PACKAGES-v0.1",
+        "ARCHITECTURE_REF=ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1",
+        "SCHEMA_REF=ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001",
+        "C14N_PROFILE=AOS-JSON-C14N-1",
+        "V3_SCOPE=DIGITAL_BIOMARKERS_ONLY",
+        "REAL_PARTICIPANT_DATA=NOT_ACQUIRED",
+        "INDEPENDENT_SCIENTIFIC_REVIEW=PENDING_SUBMISSION",
+        "AI_REVIEWER_PROHIBITED=TRUE",
+        "AUTHOR_SELF_REVIEW_PROHIBITED=TRUE",
+        "IMPLEMENTATION=NOT_AUTHORIZED",
+        "FREEZE=NOT_AUTHORIZED",
+        "AI_REVIEWER_PROHIBITED",
+        "AUTHOR_SELF_REVIEW_PROHIBITED",
+        "SENSOR_OBSERVATION",
+        "DIGITAL_MEASURE",
+        "CANDIDATE_DIGITAL_BIOMARKER",
+        "QUALIFIED_BIOMARKER_FOR_COU",
+        "wear_time_ratio != received_data_ratio",
+        "quality_flag: FAIL",
+        "NOT_EQUIVALENT",
+        "INSUFFICIENT_DATA",
+        "mitigation_actions[]",
+    )
+    for token in required_tokens:
+        if token not in text:
+            errors.append(f"token normativo obrigatório ausente: {token}")
+
+    for inv in EXPECTED_INVARIANTS:
+        if f"`{inv}`" not in text:
+            errors.append(f"invariante obrigatório ausente no documento: {inv}")
+
+    pkg_a_found = tuple(dict.fromkeys(re.findall(r"`(PKG-A-Q\d{2})`", text)))
+    if pkg_a_found != EXPECTED_PACKAGE_A_QUESTIONS:
+        errors.append(
+            f"Pacote A deve conter exatamente 10 questões PKG-A-Q01..PKG-A-Q10; "
+            f"encontrado={pkg_a_found!r}"
+        )
+
+    pkg_b_found = tuple(dict.fromkeys(re.findall(r"`(PKG-B-Q\d{2})`", text)))
+    if pkg_b_found != EXPECTED_PACKAGE_B_QUESTIONS:
+        errors.append(
+            f"Pacote B deve conter exatamente 12 questões PKG-B-Q01..PKG-B-Q12; "
+            f"encontrado={pkg_b_found!r}"
+        )
+
+    if errors:
+        raise ValueError("FAIL_CLOSED: " + "; ".join(errors))
+
+    return text
 
 
-def test_contracts_guard_workflow_covers_biomedical_contract() -> None:
-    """Confirma que contracts-guard.yml inclui docs/contracts/** e test_*contract*.py."""
-    workflow_path = REPO_ROOT / WORKFLOW_REL_PATH
-    assert workflow_path.is_file(), "FAIL_CLOSED: contracts-guard.yml ausente"
-    content = workflow_path.read_text(encoding="utf-8")
-    assert "'docs/contracts/**'" in content
-    assert "'tests/test_*contract*.py'" in content
-    assert '"test_*contract*.py"' in content
+def test_independent_review_packages_doc_conformance() -> None:
+    text = validate_independent_review_packages_doc(REPO_ROOT)
+    assert "Pacote A" in text
+    assert "Pacote B" in text
 
 
-def test_biomedical_contract_fails_closed_when_schema_missing(tmp_path: Path) -> None:
-    """Remoção do schema deve falhar imediatamente em modo fail-closed."""
-    with pytest.raises(ValueError, match="FAIL_CLOSED: schema ausente"):
-        validate_biomedical_digital_biomarkers_contract(tmp_path)
+def test_independent_review_packages_doc_rejects_missing_or_tampered(tmp_path: Path) -> None:
+    # Documento ausente falha closed
+    with pytest.raises(ValueError, match="FAIL_CLOSED: documento de pacotes de revisão ausente"):
+        validate_independent_review_packages_doc(tmp_path)
 
-
-def test_biomedical_contract_fails_closed_when_invariant_dropped(tmp_path: Path) -> None:
-    """Remover qualquer invariante DB-I01..DB-I12 do contrato deve falhar fechado."""
-    target = tmp_path / SCHEMA_REL_PATH
+    original = (REPO_ROOT / REVIEW_PACKAGES_REL_PATH).read_text(encoding="utf-8")
+    target = tmp_path / REVIEW_PACKAGES_REL_PATH
     target.parent.mkdir(parents=True, exist_ok=True)
-    prov_target = tmp_path / PROVENANCE_SCHEMA_REL_PATH
-    prov_target.write_text(
-        (REPO_ROOT / PROVENANCE_SCHEMA_REL_PATH).read_text(encoding="utf-8"),
+
+    # Remover proibição de revisor de IA deve falhar closed
+    target.write_text(
+        original.replace("AI_REVIEWER_PROHIBITED", "AI_REVIEWER_ALLOWED"),
         encoding="utf-8",
     )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_independent_review_packages_doc(tmp_path)
 
-    schema = json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
-    schema["x-arkhe-contract"]["invariants"].remove("DB-I09")
-    target.write_text(json.dumps(schema, indent=2), encoding="utf-8")
-
-    with pytest.raises(ValueError, match="DB-I01..DB-I12"):
-        validate_biomedical_digital_biomarkers_contract(tmp_path)
-
-
-def test_biomedical_contract_fails_closed_when_prohibition_weakened(tmp_path: Path) -> None:
-    """Enfraquecer HUMAN_PHI_INGESTION=NOT_AUTHORIZED no schema deve falhar fechado."""
-    target = tmp_path / SCHEMA_REL_PATH
-    target.parent.mkdir(parents=True, exist_ok=True)
-    prov_target = tmp_path / PROVENANCE_SCHEMA_REL_PATH
-    prov_target.write_text(
-        (REPO_ROOT / PROVENANCE_SCHEMA_REL_PATH).read_text(encoding="utf-8"),
+    # Remover proibição de auto-revisão por autores deve falhar closed
+    target.write_text(
+        original.replace("AUTHOR_SELF_REVIEW_PROHIBITED", "AUTHOR_SELF_REVIEW_ALLOWED"),
         encoding="utf-8",
     )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_independent_review_packages_doc(tmp_path)
 
-    schema = json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
-    schema["x-arkhe-contract"]["prohibitions"]["HUMAN_PHI_INGESTION"] = "AUTHORIZED"
-    target.write_text(json.dumps(schema, indent=2), encoding="utf-8")
+    # Remover uma questão do Pacote A (deixando 9) deve falhar closed
+    target.write_text(original.replace("`PKG-A-Q10`", "`REMOVED-Q10`"), encoding="utf-8")
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_independent_review_packages_doc(tmp_path)
 
-    with pytest.raises(ValueError, match="HUMAN_PHI_INGESTION=NOT_AUTHORIZED"):
-        validate_biomedical_digital_biomarkers_contract(tmp_path)
+    # Remover uma questão do Pacote B (deixando 11) deve falhar closed
+    target.write_text(original.replace("`PKG-B-Q12`", "`REMOVED-Q12`"), encoding="utf-8")
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_independent_review_packages_doc(tmp_path)
 
-
-def test_biomedical_contract_fails_closed_when_object_opened(tmp_path: Path) -> None:
-    """Remover additionalProperties: false de um subobjeto deve falhar fechado."""
-    target = tmp_path / SCHEMA_REL_PATH
-    target.parent.mkdir(parents=True, exist_ok=True)
-    prov_target = tmp_path / PROVENANCE_SCHEMA_REL_PATH
-    prov_target.write_text(
-        (REPO_ROOT / PROVENANCE_SCHEMA_REL_PATH).read_text(encoding="utf-8"),
+    # Alterar trava epistêmica REAL_PARTICIPANT_DATA deve falhar closed
+    target.write_text(
+        original.replace("REAL_PARTICIPANT_DATA=NOT_ACQUIRED", "REAL_PARTICIPANT_DATA=ACQUIRED"),
         encoding="utf-8",
     )
-
-    schema = json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
-    schema["$defs"]["BiasDisparitySummary"]["additionalProperties"] = True
-    target.write_text(json.dumps(schema, indent=2), encoding="utf-8")
-
-    with pytest.raises(ValueError, match="additionalProperties: false"):
-        validate_biomedical_digital_biomarkers_contract(tmp_path)
-
-
-def test_biomedical_contract_accepts_blocked_bridging_and_bias_records() -> None:
-    """Aceita registros legitimamente bloqueados/HOLD quando veredito e status epistêmico coincidem."""
-    schema = json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
-    validator = _build_validator(REPO_ROOT, schema)
-    if validator is None:
-        pytest.skip("jsonschema não instalado neste ambiente")
-
-    blocked_bridging = _valid_bridging_test_record()
-    blocked_bridging["epistemic_status"] = "BLOCKED_NON_EQUIVALENT"
-    blocked_bridging["payload"]["equivalence_criterion_met"] = False
-    blocked_bridging["payload"]["bridging_verdict"] = "NON_EQUIVALENT_BLOCKED"
-    assert list(validator.iter_errors(blocked_bridging)) == []
-
-    blocked_bias = _valid_bias_audit_record()
-    blocked_bias["epistemic_status"] = "BLOCKED_BIAS_BREACH"
-    blocked_bias["payload"]["disparity_summary"]["all_subgroups_within_threshold"] = False
-    blocked_bias["payload"]["audit_verdict"] = "BIAS_THRESHOLD_BREACHED_HOLD"
-    assert list(validator.iter_errors(blocked_bias)) == []
-
-
-@pytest.mark.parametrize(
-    ("label", "base_factory", "mutator"),
-    [
-        (
-            "authority_eligible_true",
-            _valid_bridging_test_record,
-            lambda r: r.__setitem__("authority_eligible", True),
-        ),
-        (
-            "clinical_decision_autonomy_true",
-            _valid_bridging_test_record,
-            lambda r: r.__setitem__("clinical_decision_autonomy_authorized", True),
-        ),
-        (
-            "diagnostic_claim_authorized_true",
-            _valid_bias_audit_record,
-            lambda r: r.__setitem__("diagnostic_claim_authorized", True),
-        ),
-        (
-            "human_phi_ingestion_authorized",
-            _valid_bias_audit_record,
-            lambda r: r.__setitem__("human_phi_ingestion_status", "AUTHORIZED"),
-        ),
-        (
-            "contains_pii_or_phi_true",
-            _valid_bridging_test_record,
-            lambda r: r.__setitem__("contains_pii_or_phi", True),
-        ),
-        (
-            "self_validation_allowed_true",
-            _valid_bridging_test_record,
-            lambda r: r.__setitem__("self_validation_allowed", True),
-        ),
-        (
-            "bridging_equivalent_when_criterion_false",
-            _valid_bridging_test_record,
-            lambda r: r["payload"].__setitem__("equivalence_criterion_met", False),
-        ),
-        (
-            "bridging_optimistic_status_on_blocked_verdict",
-            _valid_bridging_test_record,
-            lambda r: (
-                r["payload"].__setitem__("equivalence_criterion_met", False),
-                r["payload"].__setitem__("bridging_verdict", "NON_EQUIVALENT_BLOCKED"),
-            ),
-        ),
-        (
-            "bridging_unbridged_substitution_not_blocked",
-            _valid_bridging_test_record,
-            lambda r: r["payload"].__setitem__("unbridged_substitution_blocked", False),
-        ),
-        (
-            "bridging_sample_size_below_minimum",
-            _valid_bridging_test_record,
-            lambda r: r["payload"]["agreement_metrics"].__setitem__("paired_sample_size", 12),
-        ),
-        (
-            "bias_pass_when_threshold_breached",
-            _valid_bias_audit_record,
-            lambda r: r["payload"]["disparity_summary"].__setitem__(
-                "all_subgroups_within_threshold", False
-            ),
-        ),
-        (
-            "bias_optimistic_status_on_breached_verdict",
-            _valid_bias_audit_record,
-            lambda r: (
-                r["payload"]["disparity_summary"].__setitem__(
-                    "all_subgroups_within_threshold", False
-                ),
-                r["payload"].__setitem__("audit_verdict", "BIAS_THRESHOLD_BREACHED_HOLD"),
-            ),
-        ),
-        (
-            "bias_fewer_than_two_subgroups",
-            _valid_bias_audit_record,
-            lambda r: r["payload"].__setitem__(
-                "subgroup_evaluations", [r["payload"]["subgroup_evaluations"][0]]
-            ),
-        ),
-        (
-            "bias_duplicate_subgroups",
-            _valid_bias_audit_record,
-            lambda r: r["payload"].__setitem__(
-                "subgroup_evaluations",
-                [
-                    r["payload"]["subgroup_evaluations"][0],
-                    copy.deepcopy(r["payload"]["subgroup_evaluations"][0]),
-                ],
-            ),
-        ),
-        (
-            "cross_record_payload_swap_bridging_with_bias_payload",
-            _valid_bridging_test_record,
-            lambda r: r.__setitem__("payload", _valid_bias_audit_record()["payload"]),
-        ),
-        (
-            "provenance_self_verification_true",
-            _valid_bridging_test_record,
-            lambda r: r["provenance"].__setitem__("self_verification_allowed", True),
-        ),
-        (
-            "unknown_extra_root_field",
-            _valid_bridging_test_record,
-            lambda r: r.__setitem__("unexpected_field", "tamper"),
-        ),
-        (
-            "invalid_rfc3339_timestamp",
-            _valid_bias_audit_record,
-            lambda r: r.__setitem__("recorded_at_utc", "2026-02-31T25:99:99Z"),
-        ),
-    ],
-)
-def test_biomedical_contract_rejects_invalid_payloads(
-    label: str,
-    base_factory: Any,
-    mutator: Any,
-) -> None:
-    """Rejeita em modo fail-closed qualquer violação dos invariantes DB-I01..DB-I12."""
-    schema = json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
-    validator = _build_validator(REPO_ROOT, schema)
-    if validator is None:
-        pytest.skip("jsonschema não instalado neste ambiente")
-
-    record = copy.deepcopy(base_factory())
-    mutator(record)
-    errors = list(validator.iter_errors(record))
-    assert errors, f"payload negativo deveria ser rejeitado pelo schema ({label})"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_independent_review_packages_doc(tmp_path)

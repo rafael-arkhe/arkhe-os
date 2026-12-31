@@ -1,17 +1,15 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://arkhe.computer/schemas/biomedical/v1/ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001.schema.json",
-  "title": "ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001 — Contrato Consolidado de Biomarcadores Digitais (BRIDGING_TEST_RECORD e BIAS_AUDIT_RECORD / DB-I01..DB-I12)",
-  "description": "Contrato normativo fechado em JSON Schema Draft 2020-12 para registros de validação analítica de biomarcadores digitais no Arkhe-OS, consolidando BRIDGING_TEST_RECORD (equivalência de sensor/firmware/pipeline/coorte) e BIAS_AUDIT_RECORD (auditoria estratificada de viés e calibração). Enforça os 12 invariantes DB-I01..DB-I12, composição somente leitura com AOS-PROVENANCE-001.schema.json, proteção de dados sensíveis sob LGPD Art. 11 (HUMAN_PHI_INGESTION=NOT_AUTHORIZED) e travas fail-closed sem autonomia clínica ou alegação diagnóstica. Os Pacotes A/B (22 questões de revisão científica independente) permanecem explicitamente adiados para a rodada seguinte.",
+  "title": "ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001 — Contrato Normativo de Biomarcadores Digitais (DB-I01..I12, DHT_ACQUISITION_RECORD, BRIDGING_TEST_RECORD e BIAS_AUDIT_RECORD)",
+  "description": "Contrato normativo fechado em JSON Schema Draft 2020-12 para ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1 em rafael-arkhe/arkhe-os. Impõe separação estrita dos 4 objetos (Sensor observation -> Digital measure -> Candidate digital biomarker -> Qualified biomarker for a COU), 12 invariantes fail-closed (DB-I01..I12), codificação sem ponto flutuante compatível com AOS-JSON-C14N-1, DHT_ACQUISITION_RECORD com 12 grupos obrigatórios de metadados, BRIDGING_TEST_RECORD com 9 classes de mudança e 5 fases (rebaixamento automático para teto B2 em NOT_EQUIVALENT ou deriva acima do limite), BIAS_AUDIT_RECORD obrigatório em B3+ (INSUFFICIENT_DATA sem omissão e mitigation_actions[] não vazio quando disparity_flag=true) e preservação das travas V3_SCOPE=DIGITAL_BIOMARKERS_ONLY, REAL_PARTICIPANT_DATA=NOT_ACQUIRED e INDEPENDENT_SCIENTIFIC_REVIEW=PENDING_SUBMISSION.",
   "x-arkhe-contract": {
     "contract_id": "ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001",
-    "package_id": "ARKHE-BIOMEDICAL-SCHEMAS-AND-FIXTURES-v0.1",
-    "version": "0.1.0",
-    "epistemic_status": "SPECIFIED",
-    "record_types": [
-      "BRIDGING_TEST_RECORD",
-      "BIAS_AUDIT_RECORD"
-    ],
+    "architecture_ref": "ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1",
+    "version": "0.1.0-draft",
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "c14n_profile": "AOS-JSON-C14N-1",
+    "no_floats_policy": "NON_NEGATIVE_SAFE_INTEGER_ONLY",
     "invariants": [
       "DB-I01",
       "DB-I02",
@@ -26,37 +24,53 @@
       "DB-I11",
       "DB-I12"
     ],
-    "regulatory_and_scientific_frameworks": [
-      "DiMe_V3_VERIFICATION_ANALYTICAL_CLINICAL",
-      "FDA_BIOMARKER_QUALIFICATION_BEST",
-      "FDA_PCCP_SAMD",
-      "ANVISA_RDC_657_2022",
-      "LGPD_ART_11",
-      "TRIPOD_AI_STARD"
+    "invariant_definitions": {
+      "DB-I01": "Separação estrita dos 4 objetos: Sensor observation -> Digital measure -> Candidate digital biomarker -> Qualified biomarker for a COU; nenhum estágio pode ser colapsado ou promovido sem evidência formal.",
+      "DB-I02": "DHT_ACQUISITION_RECORD exige os 12 grupos fechados de metadados de aquisição sem omissões.",
+      "DB-I03": "Separação métrica estrita wear_time_ratio != received_data_ratio, ambos codificados sem floats em conformidade com AOS-JSON-C14N-1.",
+      "DB-I04": "Qualquer registro com quality_flag=FAIL é excluído fail-closed da análise primária (primary_analysis_eligible=false, excluded_from_primary_analysis=true).",
+      "DB-I05": "Proibição absoluta de ponto flutuante (number/float) em DHT_ACQUISITION_RECORD, BRIDGING_TEST_RECORD e BIAS_AUDIT_RECORD; apenas inteiros seguros não-negativos (AOS-JSON-C14N-1).",
+      "DB-I06": "BRIDGING_TEST_RECORD cobre exatamente 9 classes de mudança e 5 fases obrigatórias de comparabilidade antes de preservar ou promover maturidade.",
+      "DB-I07": "Conclusão NOT_EQUIVALENT (ou INDETERMINATE) ou deriva acima do limite permitido em BRIDGING_TEST_RECORD rebaixa automaticamente o teto de maturidade para B2.",
+      "DB-I08": "BIAS_AUDIT_RECORD é obrigatório para qualquer candidatura ou operação em maturidade B3+ (B3 ou B4).",
+      "DB-I09": "Subgrupos com sample_size abaixo de minimum_subgroup_size recebem obrigatoriamente INSUFFICIENT_DATA e nunca podem ser omitidos (omitted_subgroups_count=0).",
+      "DB-I10": "disparity_flag=true em BIAS_AUDIT_RECORD exige mitigation_actions[] não vazio (minItems=1) e bloqueia promoção automática até mitigação verificada.",
+      "DB-I11": "Preservação obrigatória das travas V3_SCOPE=DIGITAL_BIOMARKERS_ONLY, REAL_PARTICIPANT_DATA=NOT_ACQUIRED e INDEPENDENT_SCIENTIFIC_REVIEW=PENDING_SUBMISSION.",
+      "DB-I12": "INDEPENDENT_SCIENTIFIC_REVIEW proíbe estritamente revisores de IA e autores do sistema/protocolo, exigindo adjudicação humana independente sobre os Pacotes A e B."
+    },
+    "four_object_separation": [
+      "SENSOR_OBSERVATION",
+      "DIGITAL_MEASURE",
+      "CANDIDATE_DIGITAL_BIOMARKER",
+      "QUALIFIED_BIOMARKER_FOR_COU"
     ],
-    "prohibitions": {
-      "CLINICAL_DECISION_AUTONOMY": "NOT_AUTHORIZED",
-      "DIAGNOSTIC_OR_THERAPEUTIC_CLAIM": "NOT_AUTHORIZED",
-      "HUMAN_PHI_INGESTION": "NOT_AUTHORIZED",
-      "SELF_VALIDATION": "PROHIBITED",
-      "UNBRIDGED_SENSOR_SUBSTITUTION": "PROHIBITED",
-      "UNSTRATIFIED_BIAS_WAIVER": "PROHIBITED",
+    "maturity_levels": [
+      "B0",
+      "B1",
+      "B2",
+      "B3",
+      "B4"
+    ],
+    "bridging_change_classes_count": 9,
+    "bridging_phases_count": 5,
+    "dht_metadata_groups_count": 12,
+    "epistemic_locks": {
+      "V3_SCOPE": "DIGITAL_BIOMARKERS_ONLY",
+      "REAL_PARTICIPANT_DATA": "NOT_ACQUIRED",
+      "INDEPENDENT_SCIENTIFIC_REVIEW": "PENDING_SUBMISSION",
+      "IMPLEMENTATION": "NOT_AUTHORIZED",
+      "CLINICAL_QUALIFICATION_CLAIM": "NOT_ESTABLISHED",
       "FREEZE": "NOT_AUTHORIZED"
     },
-    "deferred_scope": {
-      "independent_scientific_review_packages_ab": "DEFERRED_TO_NEXT_ROUND",
-      "deferred_question_count": 22
-    },
-    "boundary_rule": "Invariantes DB-I01..DB-I12: registros BRIDGING_TEST_RECORD e BIAS_AUDIT_RECORD operam em regime estritamente não clínico (authority_eligible=false, CLINICAL_DECISION_AUTONOMY=NOT_AUTHORIZED), sem ingestão de PHI/PII humano identificável (HUMAN_PHI_INGESTION=NOT_AUTHORIZED), com composição obrigatória por $ref contra AOS-PROVENANCE-001.schema.json (sem autoverificação), impedindo promoção silenciosa de sensor/firmware sem bridging aprovado ou aprovação de auditoria de viés com disparidade acima do limiar pré-registrado.",
     "format_policy": {
       "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
       "draft_2020_12_annotation_trap_mitigated": true
     },
     "immutable_contract_refs": {
-      "provenance": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
       "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
       "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
-      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
+      "provenance": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
     }
   },
   "type": "object",
@@ -64,24 +78,13 @@
   "required": [
     "schema_version",
     "contract_id",
+    "architecture_ref",
     "record_id",
-    "record_type",
-    "biomarker_id",
-    "epistemic_status",
-    "authority_eligible",
-    "clinical_decision_autonomy_authorized",
-    "diagnostic_claim_authorized",
-    "data_scope",
-    "human_phi_ingestion_status",
-    "contains_pii_or_phi",
-    "self_validation_allowed",
-    "evaluator_identity_ref",
-    "device_lineage",
-    "calibration_and_abstention",
-    "reproducibility",
-    "invariants_attestation",
-    "provenance",
-    "payload",
+    "record_kind",
+    "biomarker_object_stage",
+    "maturity_level",
+    "epistemic_locks",
+    "record",
     "recorded_at_utc",
     "immutable_contract_refs"
   ],
@@ -89,285 +92,164 @@
     "schema_version": {
       "type": "string",
       "const": "arkhe.biomedical.digital_biomarkers.v0.1",
-      "description": "Versão fechada do contrato consolidado de biomarcadores digitais."
+      "description": "Versão fechada do contrato normativo de biomarcadores digitais."
     },
     "contract_id": {
       "type": "string",
       "const": "ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001",
-      "description": "Identificador normativo imutável do contrato de biomarcadores digitais."
+      "description": "Identificador normativo canônico do contrato."
+    },
+    "architecture_ref": {
+      "type": "string",
+      "const": "ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1",
+      "description": "Referência normativa da arquitetura de biomarcadores digitais."
     },
     "record_id": {
       "$ref": "#/$defs/Identifier",
-      "description": "Identificador único e imutável deste registro de validação ou auditoria."
+      "description": "Identificador único e imutável deste envelope contratual."
     },
-    "record_type": {
+    "record_kind": {
       "type": "string",
       "enum": [
+        "DHT_ACQUISITION_RECORD",
         "BRIDGING_TEST_RECORD",
         "BIAS_AUDIT_RECORD"
       ],
-      "description": "Discriminador fechado que seleciona o contrato específico do payload (BRIDGING_TEST_RECORD ou BIAS_AUDIT_RECORD)."
+      "description": "Discriminador fechado do tipo de registro normativo contido no envelope."
     },
-    "biomarker_id": {
+    "biomarker_object_stage": {
+      "$ref": "#/$defs/BiomarkerObjectStage",
+      "description": "Estágio estrito na separação dos 4 objetos (DB-I01)."
+    },
+    "maturity_level": {
+      "$ref": "#/$defs/MaturityLevel",
+      "description": "Nível de maturidade declarado (B0..B4)."
+    },
+    "bias_audit_record_ref": {
       "$ref": "#/$defs/Identifier",
-      "description": "Identificador lógico do biomarcador digital avaliado (ex.: variabilidade de frequência cardíaca, marcha, voz ou PPG sintético)."
+      "description": "Referência obrigatória a um BIAS_AUDIT_RECORD quando maturity_level for B3 ou B4 (DB-I08)."
     },
-    "epistemic_status": {
-      "type": "string",
-      "enum": [
-        "BRIDGING_EVALUATED_NON_CLINICAL",
-        "BIAS_AUDITED_WITHIN_STRATA",
-        "INCONCLUSIVE_HOLD",
-        "BLOCKED_NON_EQUIVALENT",
-        "BLOCKED_BIAS_BREACH"
-      ],
-      "description": "Estado epistêmico estritamente restringido conforme record_type e veredito do payload (DB-I01)."
+    "epistemic_locks": {
+      "$ref": "#/$defs/EpistemicLocks",
+      "description": "Travas epistêmicas obrigatórias preservadas em modo fail-closed (DB-I11)."
     },
-    "authority_eligible": {
-      "type": "boolean",
-      "const": false,
-      "description": "Invariante DB-I01: registros de biomarcadores digitais nunca conferem autoridade autônoma de execução ou governança."
-    },
-    "clinical_decision_autonomy_authorized": {
-      "type": "boolean",
-      "const": false,
-      "description": "Trava fail-closed CLINICAL_DECISION_AUTONOMY=NOT_AUTHORIZED (DB-I01)."
-    },
-    "diagnostic_claim_authorized": {
-      "type": "boolean",
-      "const": false,
-      "description": "Trava fail-closed DIAGNOSTIC_OR_THERAPEUTIC_CLAIM=NOT_AUTHORIZED (DB-I01)."
-    },
-    "data_scope": {
-      "type": "string",
-      "enum": [
-        "SYNTHETIC_IN_SILICO",
-        "DEIDENTIFIED_PUBLIC_BENCHMARK",
-        "SIMULATED_SENSOR_TRACE"
-      ],
-      "description": "Escopo fechado de dados permitidos neste estágio; exclui PHI clínico humano identificável (DB-I03)."
-    },
-    "human_phi_ingestion_status": {
-      "type": "string",
-      "const": "NOT_AUTHORIZED",
-      "description": "Trava normativa obrigatória HUMAN_PHI_INGESTION=NOT_AUTHORIZED sob LGPD Art. 11 (DB-I03)."
-    },
-    "contains_pii_or_phi": {
-      "type": "boolean",
-      "const": false,
-      "description": "Proíbe presença de dados pessoais identificáveis (PII) ou informações protegidas de saúde (PHI) (DB-I03)."
-    },
-    "self_validation_allowed": {
-      "type": "boolean",
-      "const": false,
-      "description": "Proíbe autovalidação pelo mesmo executor que treinou ou alterou o biomarcador (DB-I02)."
-    },
-    "evaluator_identity_ref": {
-      "$ref": "#/$defs/Identifier",
-      "description": "Identificador auditável do avaliador independente responsável pelo registro (DB-I02)."
-    },
-    "device_lineage": {
-      "$ref": "#/$defs/DeviceLineage",
-      "description": "Linhagem imutável de hardware sensor, firmware, extrator de atributos e artefato de modelo (DB-I04)."
-    },
-    "calibration_and_abstention": {
-      "$ref": "#/$defs/CalibrationAndAbstentionPolicy",
-      "description": "Política de incerteza calibrada e abstenção fail-closed (HOLD) sob deriva OOD (DB-I10)."
-    },
-    "reproducibility": {
-      "$ref": "#/$defs/ReproducibilityAttestation",
-      "description": "Âncoras criptográficas de conjunto de dados, código e semente determinística para reprodução independente (DB-I11)."
-    },
-    "invariants_attestation": {
-      "$ref": "#/$defs/DigitalBiomarkersInvariantsAttestation",
-      "description": "Atestação explícita e fail-closed dos 12 invariantes DB-I01..DB-I12."
-    },
-    "provenance": {
-      "$ref": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
-      "description": "Registro de proveniência validado por $ref direto contra AOS-PROVENANCE-001.schema.json (DB-I02)."
-    },
-    "payload": {
+    "record": {
       "type": "object",
-      "description": "Corpo estruturado discriminado por record_type (BridgingTestPayload ou BiasAuditPayload)."
+      "description": "Corpo fechado validado pelo $def correspondente a record_kind."
     },
     "recorded_at_utc": {
       "$ref": "#/$defs/UtcTimestamp",
-      "description": "Instante UTC em formato RFC 3339 estrito da emissão do registro (DB-I12)."
+      "description": "Instante UTC (RFC 3339 estrito) de emissão do registro."
     },
     "immutable_contract_refs": {
       "$ref": "#/$defs/ImmutableCoreContractRefs",
-      "description": "Referências imutáveis por $id aos contratos centrais do Arkhe-OS (DB-I12)."
+      "description": "Referências imutáveis por $id aos contratos centrais do Arkhe-OS."
     }
   },
   "allOf": [
     {
       "if": {
         "properties": {
-          "record_type": {
-            "const": "BRIDGING_TEST_RECORD"
+          "record_kind": {
+            "const": "DHT_ACQUISITION_RECORD"
           }
         },
         "required": [
-          "record_type"
+          "record_kind"
         ]
       },
       "then": {
         "properties": {
-          "epistemic_status": {
+          "record": {
+            "$ref": "#/$defs/DHT_ACQUISITION_RECORD"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "record_kind": {
+            "const": "BRIDGING_TEST_RECORD"
+          }
+        },
+        "required": [
+          "record_kind"
+        ]
+      },
+      "then": {
+        "properties": {
+          "record": {
+            "$ref": "#/$defs/BRIDGING_TEST_RECORD"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "record_kind": {
+            "const": "BIAS_AUDIT_RECORD"
+          }
+        },
+        "required": [
+          "record_kind"
+        ]
+      },
+      "then": {
+        "properties": {
+          "record": {
+            "$ref": "#/$defs/BIAS_AUDIT_RECORD"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "maturity_level": {
             "enum": [
-              "BRIDGING_EVALUATED_NON_CLINICAL",
-              "INCONCLUSIVE_HOLD",
-              "BLOCKED_NON_EQUIVALENT"
+              "B3",
+              "B4"
             ]
-          },
-          "payload": {
-            "$ref": "#/$defs/BridgingTestPayload"
           }
-        }
+        },
+        "required": [
+          "maturity_level"
+        ]
+      },
+      "then": {
+        "required": [
+          "bias_audit_record_ref"
+        ]
       }
     },
     {
       "if": {
         "properties": {
-          "record_type": {
-            "const": "BIAS_AUDIT_RECORD"
+          "epistemic_locks": {
+            "properties": {
+              "REAL_PARTICIPANT_DATA": {
+                "const": "NOT_ACQUIRED"
+              }
+            },
+            "required": [
+              "REAL_PARTICIPANT_DATA"
+            ]
           }
         },
         "required": [
-          "record_type"
+          "epistemic_locks"
         ]
       },
       "then": {
         "properties": {
-          "epistemic_status": {
+          "biomarker_object_stage": {
             "enum": [
-              "BIAS_AUDITED_WITHIN_STRATA",
-              "INCONCLUSIVE_HOLD",
-              "BLOCKED_BIAS_BREACH"
+              "SENSOR_OBSERVATION",
+              "DIGITAL_MEASURE",
+              "CANDIDATE_DIGITAL_BIOMARKER"
             ]
-          },
-          "payload": {
-            "$ref": "#/$defs/BiasAuditPayload"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "record_type": {
-            "const": "BRIDGING_TEST_RECORD"
-          },
-          "payload": {
-            "properties": {
-              "bridging_verdict": {
-                "const": "NON_EQUIVALENT_BLOCKED"
-              }
-            },
-            "required": [
-              "bridging_verdict"
-            ]
-          }
-        },
-        "required": [
-          "record_type",
-          "payload"
-        ]
-      },
-      "then": {
-        "properties": {
-          "epistemic_status": {
-            "const": "BLOCKED_NON_EQUIVALENT"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "record_type": {
-            "const": "BRIDGING_TEST_RECORD"
-          },
-          "payload": {
-            "properties": {
-              "bridging_verdict": {
-                "const": "INCONCLUSIVE_HOLD"
-              }
-            },
-            "required": [
-              "bridging_verdict"
-            ]
-          }
-        },
-        "required": [
-          "record_type",
-          "payload"
-        ]
-      },
-      "then": {
-        "properties": {
-          "epistemic_status": {
-            "const": "INCONCLUSIVE_HOLD"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "record_type": {
-            "const": "BIAS_AUDIT_RECORD"
-          },
-          "payload": {
-            "properties": {
-              "audit_verdict": {
-                "const": "BIAS_THRESHOLD_BREACHED_HOLD"
-              }
-            },
-            "required": [
-              "audit_verdict"
-            ]
-          }
-        },
-        "required": [
-          "record_type",
-          "payload"
-        ]
-      },
-      "then": {
-        "properties": {
-          "epistemic_status": {
-            "const": "BLOCKED_BIAS_BREACH"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "record_type": {
-            "const": "BIAS_AUDIT_RECORD"
-          },
-          "payload": {
-            "properties": {
-              "audit_verdict": {
-                "const": "UNDERPOWERED_INCONCLUSIVE_HOLD"
-              }
-            },
-            "required": [
-              "audit_verdict"
-            ]
-          }
-        },
-        "required": [
-          "record_type",
-          "payload"
-        ]
-      },
-      "then": {
-        "properties": {
-          "epistemic_status": {
-            "const": "INCONCLUSIVE_HOLD"
           }
         }
       }
@@ -383,8 +265,26 @@
     "NonEmptyString": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 1024,
+      "maxLength": 512,
       "pattern": ".*\\S.*"
+    },
+    "SafeNonNegativeInt": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Inteiro seguro não-negativo compatível com AOS-JSON-C14N-1 (0..2^53-1), sem ponto flutuante."
+    },
+    "PositiveSafeInt": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991,
+      "description": "Inteiro seguro positivo compatível com AOS-JSON-C14N-1 (1..2^53-1), sem ponto flutuante."
+    },
+    "PartsPerMillionInt": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000000,
+      "description": "Proporção ou taxa codificada em partes por milhão (0..1000000) sem ponto flutuante (AOS-JSON-C14N-1)."
     },
     "UtcTimestamp": {
       "type": "string",
@@ -395,622 +295,63 @@
       "type": "string",
       "pattern": "^(sha256|blake3):[0-9a-f]{64}$"
     },
-    "UnitInterval": {
-      "type": "number",
-      "minimum": 0.0,
-      "maximum": 1.0
+    "BiomarkerObjectStage": {
+      "type": "string",
+      "enum": [
+        "SENSOR_OBSERVATION",
+        "DIGITAL_MEASURE",
+        "CANDIDATE_DIGITAL_BIOMARKER",
+        "QUALIFIED_BIOMARKER_FOR_COU"
+      ],
+      "description": "Os 4 objetos epistemicamente distintos de ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1 (DB-I01)."
     },
-    "DeviceLineage": {
+    "MaturityLevel": {
+      "type": "string",
+      "enum": [
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4"
+      ],
+      "description": "Escala fechada de maturidade de biomarcadores digitais (B0..B4)."
+    },
+    "EpistemicLocks": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Identificação imutável da cadeia de aquisição e inferência do biomarcador digital (DB-I04).",
       "required": [
-        "sensor_hardware_id",
-        "sensor_modality",
-        "firmware_version",
-        "sampling_rate_hz",
-        "feature_extractor_digest",
-        "model_artifact_digest"
+        "V3_SCOPE",
+        "REAL_PARTICIPANT_DATA",
+        "INDEPENDENT_SCIENTIFIC_REVIEW"
       ],
       "properties": {
-        "sensor_hardware_id": {
-          "$ref": "#/$defs/Identifier"
-        },
-        "sensor_modality": {
+        "V3_SCOPE": {
           "type": "string",
-          "enum": [
-            "PPG_OPTICAL",
-            "ECG_SINGLE_LEAD",
-            "IMU_ACCELEROMETRY",
-            "ACOUSTIC_SPEECH",
-            "KEYSTROKE_OR_TOUCH_DYNAMICS",
-            "MULTIMODAL_SYNTHETIC"
-          ]
+          "const": "DIGITAL_BIOMARKERS_ONLY",
+          "description": "Trava obrigatória de escopo v3 restrito exclusivamente a biomarcadores digitais (DB-I11)."
         },
-        "firmware_version": {
-          "$ref": "#/$defs/Identifier"
-        },
-        "sampling_rate_hz": {
-          "type": "number",
-          "exclusiveMinimum": 0.0,
-          "maximum": 100000.0
-        },
-        "feature_extractor_digest": {
-          "$ref": "#/$defs/PrefixedDigest"
-        },
-        "model_artifact_digest": {
-          "$ref": "#/$defs/PrefixedDigest"
-        }
-      }
-    },
-    "CalibrationAndAbstentionPolicy": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Disciplina de calibração de incerteza e abstenção fail-closed sob deriva OOD (DB-I10).",
-      "required": [
-        "abstention_enabled",
-        "ood_drift_fallback_action",
-        "max_allowed_ece",
-        "observed_abstention_rate"
-      ],
-      "properties": {
-        "abstention_enabled": {
-          "type": "boolean",
-          "const": true
-        },
-        "ood_drift_fallback_action": {
+        "REAL_PARTICIPANT_DATA": {
           "type": "string",
-          "const": "HOLD"
+          "const": "NOT_ACQUIRED",
+          "description": "Trava obrigatória declarando ausência de dados de participantes reais nesta fase (DB-I11)."
         },
-        "max_allowed_ece": {
-          "type": "number",
-          "exclusiveMinimum": 0.0,
-          "maximum": 0.25
-        },
-        "observed_abstention_rate": {
-          "$ref": "#/$defs/UnitInterval"
-        }
-      }
-    },
-    "ReproducibilityAttestation": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Âncoras imutáveis de reprodutibilidade determinística (DB-I11).",
-      "required": [
-        "dataset_digest",
-        "code_commit_digest",
-        "random_seed",
-        "deterministic_replay_verified"
-      ],
-      "properties": {
-        "dataset_digest": {
-          "$ref": "#/$defs/PrefixedDigest"
-        },
-        "code_commit_digest": {
-          "$ref": "#/$defs/PrefixedDigest"
-        },
-        "random_seed": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "deterministic_replay_verified": {
-          "type": "boolean",
-          "const": true
-        }
-      }
-    },
-    "DigitalBiomarkersInvariantsAttestation": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Atestação explícita dos 12 invariantes DB-I01..DB-I12.",
-      "required": [
-        "db_i01_non_clinical_epistemic_separation",
-        "db_i02_independent_provenance_bound",
-        "db_i03_phi_pii_blocked_lgpd_art11",
-        "db_i04_device_firmware_lineage_pinned",
-        "db_i05_bridging_protocol_preregistered",
-        "db_i06_bridging_equivalence_quantified",
-        "db_i07_unbridged_substitution_blocked",
-        "db_i08_bias_audit_stratified",
-        "db_i09_disparity_thresholds_enforced",
-        "db_i10_calibrated_abstention_hold",
-        "db_i11_deterministic_reproducibility",
-        "db_i12_closed_schema_and_rfc3339"
-      ],
-      "properties": {
-        "db_i01_non_clinical_epistemic_separation": {
-          "type": "boolean",
-          "const": true
-        },
-        "db_i02_independent_provenance_bound": {
-          "type": "boolean",
-          "const": true
-        },
-        "db_i03_phi_pii_blocked_lgpd_art11": {
-          "type": "boolean",
-          "const": true
-        },
-        "db_i04_device_firmware_lineage_pinned": {
-          "type": "boolean",
-          "const": true
-        },
-        "db_i05_bridging_protocol_preregistered": {
-          "type": "boolean",
-          "const": true
-        },
-        "db_i06_bridging_equivalence_quantified": {
-          "type": "boolean",
-          "const": true
-        },
-        "db_i07_unbridged_substitution_blocked": {
-          "type": "boolean",
-          "const": true
-        },
-        "db_i08_bias_audit_stratified": {
-          "type": "boolean",
-          "const": true
-        },
-        "db_i09_disparity_thresholds_enforced": {
-          "type": "boolean",
-          "const": true
-        },
-        "db_i10_calibrated_abstention_hold": {
-          "type": "boolean",
-          "const": true
-        },
-        "db_i11_deterministic_reproducibility": {
-          "type": "boolean",
-          "const": true
-        },
-        "db_i12_closed_schema_and_rfc3339": {
-          "type": "boolean",
-          "const": true
-        }
-      }
-    },
-    "ConfigurationEndpoint": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Configuração imutável de referência ou candidata em um Bridging Test (DB-I05).",
-      "required": [
-        "configuration_id",
-        "sensor_hardware_id",
-        "firmware_version",
-        "sampling_rate_hz",
-        "pipeline_digest"
-      ],
-      "properties": {
-        "configuration_id": {
-          "$ref": "#/$defs/Identifier"
-        },
-        "sensor_hardware_id": {
-          "$ref": "#/$defs/Identifier"
-        },
-        "firmware_version": {
-          "$ref": "#/$defs/Identifier"
-        },
-        "sampling_rate_hz": {
-          "type": "number",
-          "exclusiveMinimum": 0.0,
-          "maximum": 100000.0
-        },
-        "pipeline_digest": {
-          "$ref": "#/$defs/PrefixedDigest"
-        }
-      }
-    },
-    "BridgingAgreementMetrics": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Métricas quantitativas de concordância analítica entre configuração de referência e candidata (DB-I06).",
-      "required": [
-        "paired_sample_size",
-        "confidence_level",
-        "icc",
-        "bland_altman_bias",
-        "bland_altman_loa_lower",
-        "bland_altman_loa_upper",
-        "mae",
-        "pearson_or_spearman_r"
-      ],
-      "properties": {
-        "paired_sample_size": {
-          "type": "integer",
-          "minimum": 30
-        },
-        "confidence_level": {
-          "type": "number",
-          "minimum": 0.9,
-          "maximum": 0.999
-        },
-        "icc": {
-          "type": "number",
-          "minimum": -1.0,
-          "maximum": 1.0
-        },
-        "bland_altman_bias": {
-          "type": "number"
-        },
-        "bland_altman_loa_lower": {
-          "type": "number"
-        },
-        "bland_altman_loa_upper": {
-          "type": "number"
-        },
-        "mae": {
-          "type": "number",
-          "minimum": 0.0
-        },
-        "pearson_or_spearman_r": {
-          "type": "number",
-          "minimum": -1.0,
-          "maximum": 1.0
-        }
-      }
-    },
-    "BridgingTestPayload": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Payload fechado para BRIDGING_TEST_RECORD (invariantes DB-I05, DB-I06 e DB-I07).",
-      "required": [
-        "protocol_id",
-        "protocol_digest",
-        "change_category",
-        "reference_configuration",
-        "candidate_configuration",
-        "preregistered_equivalence_margin",
-        "agreement_metrics",
-        "equivalence_criterion_met",
-        "bridging_verdict",
-        "unbridged_substitution_blocked",
-        "requires_revalidation_on_drift",
-        "findings_summary"
-      ],
-      "properties": {
-        "protocol_id": {
-          "$ref": "#/$defs/Identifier"
-        },
-        "protocol_digest": {
-          "$ref": "#/$defs/PrefixedDigest"
-        },
-        "change_category": {
+        "INDEPENDENT_SCIENTIFIC_REVIEW": {
           "type": "string",
-          "enum": [
-            "HARDWARE_SENSOR_REVISION",
-            "FIRMWARE_OR_SAMPLING_RATE_CHANGE",
-            "FEATURE_PIPELINE_UPDATE",
-            "COHORT_OR_SITE_TRANSFER"
-          ]
-        },
-        "reference_configuration": {
-          "$ref": "#/$defs/ConfigurationEndpoint"
-        },
-        "candidate_configuration": {
-          "$ref": "#/$defs/ConfigurationEndpoint"
-        },
-        "preregistered_equivalence_margin": {
-          "type": "number",
-          "exclusiveMinimum": 0.0
-        },
-        "agreement_metrics": {
-          "$ref": "#/$defs/BridgingAgreementMetrics"
-        },
-        "equivalence_criterion_met": {
-          "type": "boolean"
-        },
-        "bridging_verdict": {
-          "type": "string",
-          "enum": [
-            "EQUIVALENT_WITHIN_MARGIN",
-            "NON_EQUIVALENT_BLOCKED",
-            "INCONCLUSIVE_HOLD"
-          ]
-        },
-        "unbridged_substitution_blocked": {
-          "type": "boolean",
-          "const": true,
-          "description": "Invariante DB-I07: proíbe substituição silenciosa de sensor, firmware ou pipeline sem bridging aprovado."
-        },
-        "requires_revalidation_on_drift": {
-          "type": "boolean",
-          "const": true
-        },
-        "findings_summary": {
-          "$ref": "#/$defs/NonEmptyString"
-        }
-      },
-      "allOf": [
-        {
-          "if": {
-            "properties": {
-              "equivalence_criterion_met": {
-                "const": false
-              }
-            },
-            "required": [
-              "equivalence_criterion_met"
-            ]
-          },
-          "then": {
-            "properties": {
-              "bridging_verdict": {
-                "enum": [
-                  "NON_EQUIVALENT_BLOCKED",
-                  "INCONCLUSIVE_HOLD"
-                ]
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "bridging_verdict": {
-                "const": "EQUIVALENT_WITHIN_MARGIN"
-              }
-            },
-            "required": [
-              "bridging_verdict"
-            ]
-          },
-          "then": {
-            "properties": {
-              "equivalence_criterion_met": {
-                "const": true
-              }
-            }
-          }
-        }
-      ]
-    },
-    "SubgroupEvaluation": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Métricas estratificadas de desempenho e calibração para um subgrupo em BIAS_AUDIT_RECORD (DB-I08).",
-      "required": [
-        "subgroup_id",
-        "stratification_axis",
-        "stratum_label",
-        "sample_size",
-        "sensitivity",
-        "specificity",
-        "auc_roc",
-        "ece",
-        "brier_score",
-        "missingness_rate"
-      ],
-      "properties": {
-        "subgroup_id": {
-          "$ref": "#/$defs/Identifier"
-        },
-        "stratification_axis": {
-          "type": "string",
-          "enum": [
-            "AGE_BAND",
-            "SEX_AT_BIRTH",
-            "SKIN_TONE_FITZPATRICK_OR_MST",
-            "ANCESTRY_OR_ETHNICITY",
-            "COMORBIDITY_STRATUM",
-            "DEVICE_FORM_FACTOR",
-            "SITE_OR_GEOGRAPHY"
-          ]
-        },
-        "stratum_label": {
-          "$ref": "#/$defs/NonEmptyString"
-        },
-        "sample_size": {
-          "type": "integer",
-          "minimum": 10
-        },
-        "sensitivity": {
-          "$ref": "#/$defs/UnitInterval"
-        },
-        "specificity": {
-          "$ref": "#/$defs/UnitInterval"
-        },
-        "auc_roc": {
-          "$ref": "#/$defs/UnitInterval"
-        },
-        "ece": {
-          "$ref": "#/$defs/UnitInterval"
-        },
-        "brier_score": {
-          "$ref": "#/$defs/UnitInterval"
-        },
-        "missingness_rate": {
-          "$ref": "#/$defs/UnitInterval"
+          "const": "PENDING_SUBMISSION",
+          "description": "Trava obrigatória declarando revisão científica independente pendente de submissão (DB-I11/DB-I12)."
         }
       }
-    },
-    "BiasDisparitySummary": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Resumo fechado de disparidades máximas entre subgrupos e checagem de limiar pré-definido (DB-I09).",
-      "required": [
-        "max_auc_gap",
-        "max_sensitivity_gap",
-        "max_specificity_gap",
-        "max_ece_gap",
-        "predefined_max_gap_threshold",
-        "all_subgroups_within_threshold",
-        "worst_performing_subgroup_id"
-      ],
-      "properties": {
-        "max_auc_gap": {
-          "$ref": "#/$defs/UnitInterval"
-        },
-        "max_sensitivity_gap": {
-          "$ref": "#/$defs/UnitInterval"
-        },
-        "max_specificity_gap": {
-          "$ref": "#/$defs/UnitInterval"
-        },
-        "max_ece_gap": {
-          "$ref": "#/$defs/UnitInterval"
-        },
-        "predefined_max_gap_threshold": {
-          "type": "number",
-          "exclusiveMinimum": 0.0,
-          "maximum": 0.25
-        },
-        "all_subgroups_within_threshold": {
-          "type": "boolean"
-        },
-        "worst_performing_subgroup_id": {
-          "$ref": "#/$defs/Identifier"
-        }
-      }
-    },
-    "BiasAuditPayload": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Payload fechado para BIAS_AUDIT_RECORD (invariantes DB-I08 e DB-I09).",
-      "required": [
-        "audit_protocol_id",
-        "audit_protocol_digest",
-        "evaluated_axes",
-        "subgroup_evaluations",
-        "disparity_summary",
-        "unstratified_waiver_prohibited",
-        "audit_verdict",
-        "mitigation_actions_required",
-        "findings_summary"
-      ],
-      "properties": {
-        "audit_protocol_id": {
-          "$ref": "#/$defs/Identifier"
-        },
-        "audit_protocol_digest": {
-          "$ref": "#/$defs/PrefixedDigest"
-        },
-        "evaluated_axes": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 7,
-          "uniqueItems": true,
-          "items": {
-            "type": "string",
-            "enum": [
-              "AGE_BAND",
-              "SEX_AT_BIRTH",
-              "SKIN_TONE_FITZPATRICK_OR_MST",
-              "ANCESTRY_OR_ETHNICITY",
-              "COMORBIDITY_STRATUM",
-              "DEVICE_FORM_FACTOR",
-              "SITE_OR_GEOGRAPHY"
-            ]
-          }
-        },
-        "subgroup_evaluations": {
-          "type": "array",
-          "minItems": 2,
-          "maxItems": 64,
-          "uniqueItems": true,
-          "items": {
-            "$ref": "#/$defs/SubgroupEvaluation"
-          }
-        },
-        "disparity_summary": {
-          "$ref": "#/$defs/BiasDisparitySummary"
-        },
-        "unstratified_waiver_prohibited": {
-          "type": "boolean",
-          "const": true,
-          "description": "Invariante DB-I08: proíbe dispensa de auditoria estratificada por médias agregadas."
-        },
-        "audit_verdict": {
-          "type": "string",
-          "enum": [
-            "PASS_WITHIN_DECLARED_STRATA",
-            "BIAS_THRESHOLD_BREACHED_HOLD",
-            "UNDERPOWERED_INCONCLUSIVE_HOLD"
-          ]
-        },
-        "mitigation_actions_required": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 32,
-          "uniqueItems": true,
-          "items": {
-            "$ref": "#/$defs/NonEmptyString"
-          }
-        },
-        "findings_summary": {
-          "$ref": "#/$defs/NonEmptyString"
-        }
-      },
-      "allOf": [
-        {
-          "if": {
-            "properties": {
-              "disparity_summary": {
-                "properties": {
-                  "all_subgroups_within_threshold": {
-                    "const": false
-                  }
-                },
-                "required": [
-                  "all_subgroups_within_threshold"
-                ]
-              }
-            },
-            "required": [
-              "disparity_summary"
-            ]
-          },
-          "then": {
-            "properties": {
-              "audit_verdict": {
-                "enum": [
-                  "BIAS_THRESHOLD_BREACHED_HOLD",
-                  "UNDERPOWERED_INCONCLUSIVE_HOLD"
-                ]
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "audit_verdict": {
-                "const": "PASS_WITHIN_DECLARED_STRATA"
-              }
-            },
-            "required": [
-              "audit_verdict"
-            ]
-          },
-          "then": {
-            "properties": {
-              "disparity_summary": {
-                "properties": {
-                  "all_subgroups_within_threshold": {
-                    "const": true
-                  }
-                },
-                "required": [
-                  "all_subgroups_within_threshold"
-                ]
-              }
-            }
-          }
-        }
-      ]
     },
     "ImmutableCoreContractRefs": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "provenance_contract_id",
         "auth_contract_id",
         "effect_contract_id",
-        "recovery_contract_id"
+        "recovery_contract_id",
+        "provenance_contract_id"
       ],
       "properties": {
-        "provenance_contract_id": {
-          "type": "string",
-          "const": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
-        },
         "auth_contract_id": {
           "type": "string",
           "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
@@ -1022,8 +363,929 @@
         "recovery_contract_id": {
           "type": "string",
           "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        },
+        "provenance_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
         }
       }
+    },
+    "WearTimeRatio": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "metric_semantics",
+        "numerator_seconds",
+        "denominator_seconds",
+        "ratio_ppm"
+      ],
+      "properties": {
+        "metric_semantics": {
+          "type": "string",
+          "const": "WEAR_TIME_OVER_SCHEDULED_WINDOW",
+          "description": "Semântica exclusiva de tempo de uso efetivo sobre a janela programada (distinta de received_data_ratio)."
+        },
+        "numerator_seconds": {
+          "$ref": "#/$defs/SafeNonNegativeInt"
+        },
+        "denominator_seconds": {
+          "$ref": "#/$defs/PositiveSafeInt"
+        },
+        "ratio_ppm": {
+          "$ref": "#/$defs/PartsPerMillionInt"
+        }
+      }
+    },
+    "ReceivedDataRatio": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "metric_semantics",
+        "received_samples",
+        "expected_samples",
+        "ratio_ppm"
+      ],
+      "properties": {
+        "metric_semantics": {
+          "type": "string",
+          "const": "VALID_RECEIVED_SAMPLES_OVER_EXPECTED_SAMPLES",
+          "description": "Semântica exclusiva de amostras válidas recebidas sobre amostras esperadas (distinta de wear_time_ratio)."
+        },
+        "received_samples": {
+          "$ref": "#/$defs/SafeNonNegativeInt"
+        },
+        "expected_samples": {
+          "$ref": "#/$defs/PositiveSafeInt"
+        },
+        "ratio_ppm": {
+          "$ref": "#/$defs/PartsPerMillionInt"
+        }
+      }
+    },
+    "DHT_ACQUISITION_RECORD": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Registro fechado de aquisição DHT com 12 grupos obrigatórios de metadados, codificação sem float (AOS-JSON-C14N-1), separação estrita wear_time_ratio != received_data_ratio e exclusão fail-closed de quality_flag=FAIL da análise primária.",
+      "required": [
+        "record_type",
+        "acquisition_id",
+        "c14n_profile",
+        "metadata_groups"
+      ],
+      "properties": {
+        "record_type": {
+          "type": "string",
+          "const": "DHT_ACQUISITION_RECORD"
+        },
+        "acquisition_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "c14n_profile": {
+          "type": "string",
+          "const": "AOS-JSON-C14N-1"
+        },
+        "metadata_groups": {
+          "$ref": "#/$defs/DhtMetadataGroups12"
+        }
+      }
+    },
+    "DhtMetadataGroups12": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Os 12 grupos obrigatórios de metadados de DHT_ACQUISITION_RECORD (DB-I02).",
+      "required": [
+        "sensor_hardware",
+        "firmware_and_software",
+        "sampling_and_timing",
+        "wear_and_placement",
+        "signal_quality_and_completeness",
+        "preprocessing_and_filtering",
+        "environment_and_context",
+        "participant_cohort_scope",
+        "protocol_and_cou",
+        "calibration_and_reference",
+        "data_integrity_and_provenance",
+        "governance_and_consent_boundary"
+      ],
+      "properties": {
+        "sensor_hardware": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "device_model",
+            "hardware_revision",
+            "sensor_modality",
+            "manufacturer_id",
+            "calibration_certificate_digest"
+          ],
+          "properties": {
+            "device_model": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "hardware_revision": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "sensor_modality": {
+              "type": "string",
+              "enum": [
+                "PPG",
+                "ECG",
+                "ACCELEROMETER_3AXIS",
+                "GYROSCOPE_3AXIS",
+                "EDA",
+                "SKIN_TEMPERATURE",
+                "VOICE_ACOUSTIC",
+                "GAIT_PRESSURE",
+                "MULTIMODAL_DHT"
+              ]
+            },
+            "manufacturer_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "calibration_certificate_digest": {
+              "$ref": "#/$defs/PrefixedDigest"
+            }
+          }
+        },
+        "firmware_and_software": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "firmware_version",
+            "sdk_version",
+            "os_version",
+            "acquisition_app_version",
+            "software_build_digest"
+          ],
+          "properties": {
+            "firmware_version": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "sdk_version": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "os_version": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "acquisition_app_version": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "software_build_digest": {
+              "$ref": "#/$defs/PrefixedDigest"
+            }
+          }
+        },
+        "sampling_and_timing": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "nominal_sampling_rate_millihertz",
+            "observed_sampling_rate_millihertz",
+            "clock_sync_protocol",
+            "max_clock_drift_milliseconds",
+            "utc_anchored"
+          ],
+          "properties": {
+            "nominal_sampling_rate_millihertz": {
+              "$ref": "#/$defs/PositiveSafeInt"
+            },
+            "observed_sampling_rate_millihertz": {
+              "$ref": "#/$defs/PositiveSafeInt"
+            },
+            "clock_sync_protocol": {
+              "type": "string",
+              "enum": [
+                "NTP_V4",
+                "PTP_IEEE_1588",
+                "BLE_HOST_UTC_SYNC",
+                "GNSS_PPS"
+              ]
+            },
+            "max_clock_drift_milliseconds": {
+              "$ref": "#/$defs/SafeNonNegativeInt"
+            },
+            "utc_anchored": {
+              "type": "boolean",
+              "const": true
+            }
+          }
+        },
+        "wear_and_placement": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "anatomical_site",
+            "attachment_method",
+            "orientation_frame",
+            "wear_compliance_mode"
+          ],
+          "properties": {
+            "anatomical_site": {
+              "type": "string",
+              "enum": [
+                "NON_DOMINANT_WRIST",
+                "DOMINANT_WRIST",
+                "CHEST_STERNUM",
+                "UPPER_ARM",
+                "FINGER_RING",
+                "LOWER_BACK_L5",
+                "ANKLE",
+                "AMBIENT_NON_CONTACT"
+              ]
+            },
+            "attachment_method": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "orientation_frame": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "wear_compliance_mode": {
+              "type": "string",
+              "enum": [
+                "CONTINUOUS_24H",
+                "SCHEDULED_ACTIVE_TASK",
+                "NOCTURNAL_ONLY",
+                "SUPERVISED_BENCH"
+              ]
+            }
+          }
+        },
+        "signal_quality_and_completeness": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "wear_time_ratio",
+            "received_data_ratio",
+            "wear_time_and_received_data_distinct",
+            "artifact_rate_ppm",
+            "quality_flag",
+            "primary_analysis_eligible",
+            "excluded_from_primary_analysis"
+          ],
+          "properties": {
+            "wear_time_ratio": {
+              "$ref": "#/$defs/WearTimeRatio"
+            },
+            "received_data_ratio": {
+              "$ref": "#/$defs/ReceivedDataRatio"
+            },
+            "wear_time_and_received_data_distinct": {
+              "type": "boolean",
+              "const": true,
+              "description": "Atesta que wear_time_ratio e received_data_ratio são métricas distintas e nunca colapsadas (DB-I03)."
+            },
+            "artifact_rate_ppm": {
+              "$ref": "#/$defs/PartsPerMillionInt"
+            },
+            "quality_flag": {
+              "type": "string",
+              "enum": [
+                "PASS",
+                "DEGRADED",
+                "FAIL"
+              ]
+            },
+            "primary_analysis_eligible": {
+              "type": "boolean"
+            },
+            "excluded_from_primary_analysis": {
+              "type": "boolean"
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "quality_flag": {
+                    "const": "FAIL"
+                  }
+                },
+                "required": [
+                  "quality_flag"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "primary_analysis_eligible": {
+                    "const": false
+                  },
+                  "excluded_from_primary_analysis": {
+                    "const": true
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "preprocessing_and_filtering": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "pipeline_id",
+            "pipeline_version",
+            "filter_spec_digest",
+            "resampling_policy",
+            "missing_data_imputation_policy"
+          ],
+          "properties": {
+            "pipeline_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "pipeline_version": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "filter_spec_digest": {
+              "$ref": "#/$defs/PrefixedDigest"
+            },
+            "resampling_policy": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "missing_data_imputation_policy": {
+              "type": "string",
+              "enum": [
+                "NONE_FAIL_CLOSED",
+                "EXPLICIT_MASKED_GAPS",
+                "BOUNDED_LINEAR_SECONDARY_ONLY"
+              ]
+            }
+          }
+        },
+        "environment_and_context": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "acquisition_setting",
+            "activity_context",
+            "ambient_interference_flags",
+            "battery_state_class"
+          ],
+          "properties": {
+            "acquisition_setting": {
+              "type": "string",
+              "enum": [
+                "IN_SILICO_SYNTHETIC_BENCH",
+                "LABORATORY_CONTROLLED",
+                "HOME_FREE_LIVING_PROSPECTIVE"
+              ]
+            },
+            "activity_context": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "ambient_interference_flags": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/Identifier"
+              }
+            },
+            "battery_state_class": {
+              "type": "string",
+              "enum": [
+                "NOMINAL",
+                "LOW_POWER_THROTTLED",
+                "CHARGING_BENCH",
+                "UNKNOWN_DEGRADED"
+              ]
+            }
+          }
+        },
+        "participant_cohort_scope": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "cohort_id",
+            "synthetic_or_reference_only",
+            "real_participant_data_status",
+            "deidentification_profile"
+          ],
+          "properties": {
+            "cohort_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "synthetic_or_reference_only": {
+              "type": "boolean",
+              "const": true
+            },
+            "real_participant_data_status": {
+              "type": "string",
+              "const": "NOT_ACQUIRED"
+            },
+            "deidentification_profile": {
+              "$ref": "#/$defs/Identifier"
+            }
+          }
+        },
+        "protocol_and_cou": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "protocol_id",
+            "protocol_version",
+            "context_of_use_id",
+            "declared_object_stage"
+          ],
+          "properties": {
+            "protocol_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "protocol_version": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "context_of_use_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "declared_object_stage": {
+              "$ref": "#/$defs/BiomarkerObjectStage"
+            }
+          }
+        },
+        "calibration_and_reference": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "reference_standard_id",
+            "calibration_status",
+            "last_calibration_utc",
+            "reference_comparator_type"
+          ],
+          "properties": {
+            "reference_standard_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "calibration_status": {
+              "type": "string",
+              "enum": [
+                "VERIFIED_WITHIN_TOLERANCE",
+                "PENDING_RECALIBRATION",
+                "OUT_OF_TOLERANCE"
+              ]
+            },
+            "last_calibration_utc": {
+              "$ref": "#/$defs/UtcTimestamp"
+            },
+            "reference_comparator_type": {
+              "$ref": "#/$defs/Identifier"
+            }
+          }
+        },
+        "data_integrity_and_provenance": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "raw_payload_digest",
+            "provenance_ref",
+            "capture_started_at_utc",
+            "capture_ended_at_utc"
+          ],
+          "properties": {
+            "raw_payload_digest": {
+              "$ref": "#/$defs/PrefixedDigest"
+            },
+            "provenance_ref": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "capture_started_at_utc": {
+              "$ref": "#/$defs/UtcTimestamp"
+            },
+            "capture_ended_at_utc": {
+              "$ref": "#/$defs/UtcTimestamp"
+            }
+          }
+        },
+        "governance_and_consent_boundary": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "v3_scope",
+            "independent_scientific_review_status",
+            "consent_scope_verified",
+            "regulatory_boundary_acknowledged"
+          ],
+          "properties": {
+            "v3_scope": {
+              "type": "string",
+              "const": "DIGITAL_BIOMARKERS_ONLY"
+            },
+            "independent_scientific_review_status": {
+              "type": "string",
+              "const": "PENDING_SUBMISSION"
+            },
+            "consent_scope_verified": {
+              "type": "boolean",
+              "const": true
+            },
+            "regulatory_boundary_acknowledged": {
+              "type": "boolean",
+              "const": true
+            }
+          }
+        }
+      }
+    },
+    "BridgingChangeClass": {
+      "type": "string",
+      "enum": [
+        "SENSOR_HARDWARE_REVISION",
+        "FIRMWARE_UPDATE",
+        "OPERATING_SYSTEM_OR_SDK_UPDATE",
+        "SAMPLING_RATE_OR_RESOLUTION_CHANGE",
+        "PREPROCESSING_OR_FILTER_CHANGE",
+        "FEATURE_EXTRACTION_ALGORITHM_CHANGE",
+        "WEAR_LOCATION_OR_ATTACHMENT_CHANGE",
+        "CALIBRATION_OR_REFERENCE_SHIFT",
+        "POPULATION_OR_COU_TRANSFER"
+      ],
+      "description": "As 9 classes fechadas de mudança cobertas por BRIDGING_TEST_RECORD (DB-I06)."
+    },
+    "BridgingPhaseRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "phase_status",
+        "evidence_digest",
+        "completed_at_utc"
+      ],
+      "properties": {
+        "phase_status": {
+          "type": "string",
+          "enum": [
+            "PASS",
+            "FAIL",
+            "INDETERMINATE",
+            "NOT_RUN"
+          ]
+        },
+        "evidence_digest": {
+          "$ref": "#/$defs/PrefixedDigest"
+        },
+        "completed_at_utc": {
+          "$ref": "#/$defs/UtcTimestamp"
+        }
+      }
+    },
+    "BridgingPhases5": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "As 5 fases obrigatórias do protocolo de ponte/comparabilidade (DB-I06).",
+      "required": [
+        "phase_1_change_impact_assessment",
+        "phase_2_bench_and_signal_verification",
+        "phase_3_analytical_comparability",
+        "phase_4_clinical_and_subgroup_sensitivity",
+        "phase_5_disposition_and_maturity_decision"
+      ],
+      "properties": {
+        "phase_1_change_impact_assessment": {
+          "$ref": "#/$defs/BridgingPhaseRecord"
+        },
+        "phase_2_bench_and_signal_verification": {
+          "$ref": "#/$defs/BridgingPhaseRecord"
+        },
+        "phase_3_analytical_comparability": {
+          "$ref": "#/$defs/BridgingPhaseRecord"
+        },
+        "phase_4_clinical_and_subgroup_sensitivity": {
+          "$ref": "#/$defs/BridgingPhaseRecord"
+        },
+        "phase_5_disposition_and_maturity_decision": {
+          "$ref": "#/$defs/BridgingPhaseRecord"
+        }
+      }
+    },
+    "BRIDGING_TEST_RECORD": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Registro fechado de teste de ponte/comparabilidade com 9 classes de mudança, 5 fases, deriva sem float e rebaixamento automático do teto de maturidade para B2 quando conclusion=NOT_EQUIVALENT (ou INDETERMINATE) ou drift_exceeds_threshold=true (DB-I06/DB-I07).",
+      "required": [
+        "record_type",
+        "bridging_test_id",
+        "baseline_acquisition_ref",
+        "candidate_acquisition_ref",
+        "change_class",
+        "change_summary",
+        "phases",
+        "observed_drift_ppm",
+        "max_allowed_drift_ppm",
+        "drift_exceeds_threshold",
+        "conclusion",
+        "maturity_ceiling",
+        "c14n_profile"
+      ],
+      "properties": {
+        "record_type": {
+          "type": "string",
+          "const": "BRIDGING_TEST_RECORD"
+        },
+        "bridging_test_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "baseline_acquisition_ref": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "candidate_acquisition_ref": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "change_class": {
+          "$ref": "#/$defs/BridgingChangeClass"
+        },
+        "change_summary": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "phases": {
+          "$ref": "#/$defs/BridgingPhases5"
+        },
+        "observed_drift_ppm": {
+          "$ref": "#/$defs/SafeNonNegativeInt"
+        },
+        "max_allowed_drift_ppm": {
+          "$ref": "#/$defs/SafeNonNegativeInt"
+        },
+        "drift_exceeds_threshold": {
+          "type": "boolean"
+        },
+        "conclusion": {
+          "type": "string",
+          "enum": [
+            "EQUIVALENT",
+            "EQUIVALENT_WITH_CALIBRATION_OFFSET",
+            "NOT_EQUIVALENT",
+            "INDETERMINATE"
+          ]
+        },
+        "maturity_ceiling": {
+          "$ref": "#/$defs/MaturityLevel"
+        },
+        "c14n_profile": {
+          "type": "string",
+          "const": "AOS-JSON-C14N-1"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "anyOf": [
+              {
+                "properties": {
+                  "conclusion": {
+                    "enum": [
+                      "NOT_EQUIVALENT",
+                      "INDETERMINATE"
+                    ]
+                  }
+                },
+                "required": [
+                  "conclusion"
+                ]
+              },
+              {
+                "properties": {
+                  "drift_exceeds_threshold": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "drift_exceeds_threshold"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "properties": {
+              "maturity_ceiling": {
+                "enum": [
+                  "B0",
+                  "B1",
+                  "B2"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "SubgroupAuditEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "subgroup_id",
+        "stratification_axis",
+        "sample_size",
+        "below_minimum_subgroup_size",
+        "evaluation_status",
+        "error_rate_ppm",
+        "disparity_delta_ppm"
+      ],
+      "properties": {
+        "subgroup_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "stratification_axis": {
+          "type": "string",
+          "enum": [
+            "AGE_BAND",
+            "SEX_AT_BIRTH",
+            "SKIN_TONE_SCALE",
+            "COMORBIDITY_PROFILE",
+            "DEVICE_FORM_FACTOR",
+            "GEOGRAPHIC_SITE",
+            "BASELINE_SEVERITY",
+            "ACCESS_AND_CONNECTIVITY_STRATUM"
+          ]
+        },
+        "sample_size": {
+          "$ref": "#/$defs/SafeNonNegativeInt"
+        },
+        "below_minimum_subgroup_size": {
+          "type": "boolean"
+        },
+        "evaluation_status": {
+          "type": "string",
+          "enum": [
+            "EVALUATED_WITHIN_THRESHOLD",
+            "DISPARITY_DETECTED",
+            "INSUFFICIENT_DATA"
+          ]
+        },
+        "error_rate_ppm": {
+          "$ref": "#/$defs/PartsPerMillionInt"
+        },
+        "disparity_delta_ppm": {
+          "$ref": "#/$defs/PartsPerMillionInt"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "below_minimum_subgroup_size": {
+                "const": true
+              }
+            },
+            "required": [
+              "below_minimum_subgroup_size"
+            ]
+          },
+          "then": {
+            "properties": {
+              "evaluation_status": {
+                "const": "INSUFFICIENT_DATA"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "MitigationAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action_id",
+        "description",
+        "target_subgroups",
+        "owner_role",
+        "verification_criterion",
+        "status"
+      ],
+      "properties": {
+        "action_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "description": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "target_subgroups": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/Identifier"
+          }
+        },
+        "owner_role": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "verification_criterion": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "PLANNED",
+            "IN_PROGRESS",
+            "VERIFIED_INDEPENDENTLY"
+          ]
+        }
+      }
+    },
+    "BIAS_AUDIT_RECORD": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Registro fechado de auditoria de viés em subgrupos, obrigatório em B3+, codificado sem float (AOS-JSON-C14N-1), impondo INSUFFICIENT_DATA sem omissão abaixo de minimum_subgroup_size e mitigation_actions[] não vazio quando disparity_flag=true (DB-I08/DB-I09/DB-I10).",
+      "required": [
+        "record_type",
+        "bias_audit_id",
+        "target_maturity_level",
+        "mandatory_for_b3_plus",
+        "minimum_subgroup_size",
+        "omitted_subgroups_count",
+        "subgroup_results",
+        "disparity_flag",
+        "promotion_blocked_until_mitigated",
+        "mitigation_actions",
+        "c14n_profile"
+      ],
+      "properties": {
+        "record_type": {
+          "type": "string",
+          "const": "BIAS_AUDIT_RECORD"
+        },
+        "bias_audit_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "target_maturity_level": {
+          "$ref": "#/$defs/MaturityLevel"
+        },
+        "mandatory_for_b3_plus": {
+          "type": "boolean"
+        },
+        "minimum_subgroup_size": {
+          "$ref": "#/$defs/PositiveSafeInt"
+        },
+        "omitted_subgroups_count": {
+          "type": "integer",
+          "const": 0,
+          "description": "Subgrupos abaixo do tamanho mínimo nunca podem ser omitidos; devem ser reportados como INSUFFICIENT_DATA (DB-I09)."
+        },
+        "subgroup_results": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/SubgroupAuditEntry"
+          }
+        },
+        "disparity_flag": {
+          "type": "boolean"
+        },
+        "promotion_blocked_until_mitigated": {
+          "type": "boolean"
+        },
+        "mitigation_actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MitigationAction"
+          }
+        },
+        "c14n_profile": {
+          "type": "string",
+          "const": "AOS-JSON-C14N-1"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "target_maturity_level": {
+                "enum": [
+                  "B3",
+                  "B4"
+                ]
+              }
+            },
+            "required": [
+              "target_maturity_level"
+            ]
+          },
+          "then": {
+            "properties": {
+              "mandatory_for_b3_plus": {
+                "const": true
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "disparity_flag": {
+                "const": true
+              }
+            },
+            "required": [
+              "disparity_flag"
+            ]
+          },
+          "then": {
+            "properties": {
+              "promotion_blocked_until_mitigated": {
+                "const": true
+              },
+              "mitigation_actions": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
     }
   }
 }

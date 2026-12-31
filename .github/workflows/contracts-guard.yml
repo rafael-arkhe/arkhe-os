@@ -26,6 +26,7 @@ on:
       - 'tests/test_boot*.py'
       - 'tests/test_windows11*.py'
       - 'scripts/verify_android17_phase1_gate.py'
+      - 'scripts/verify_aos_homologation_package.py'
       - 'scripts/verify_asi_control_conformance.py'
       - 'scripts/verify_gm45k_readonly_inventory.py'
       - 'scripts/verify_windows11_qualification_gate.py'
@@ -57,6 +58,7 @@ on:
       - 'tests/test_boot*.py'
       - 'tests/test_windows11*.py'
       - 'scripts/verify_android17_phase1_gate.py'
+      - 'scripts/verify_aos_homologation_package.py'
       - 'scripts/verify_asi_control_conformance.py'
       - 'scripts/verify_gm45k_readonly_inventory.py'
       - 'scripts/verify_windows11_qualification_gate.py'
@@ -98,8 +100,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install pinned pytest and jsonschema
-        run: python -m pip install --no-cache-dir pytest==9.2.0 jsonschema==4.23.0
+      - name: Install pinned pytest, jsonschema, and cryptography
+        run: python -m pip install --no-cache-dir pytest==9.2.0 jsonschema==4.23.0 cryptography==46.0.7
 
       - name: Run contract validation test suites (fail-closed)
         run: |
@@ -135,8 +137,11 @@ jobs:
           raise SystemExit(subprocess.call([sys.executable, "-m", "pytest", *selected, "-v"]))
           PY
 
-      - name: Run ASI control conformance verifier self-check (fail-closed)
-        run: python3 -O scripts/verify_asi_control_conformance.py --check-schema --json
+      - name: Run ASI control conformance verifier self-check and self-test (fail-closed)
+        run: python3 -O scripts/verify_asi_control_conformance.py --check-schema --json && python3 -O scripts/verify_asi_control_conformance.py --self-test --json
+
+      - name: Run AOS homologation package verifier self-test (fail-closed)
+        run: python3 -O scripts/verify_aos_homologation_package.py --self-test --json
 
       - name: Run ARKHE-LINUX offline contracts verifier self-test and lock checks (fail-closed)
         run: python3 -O tools/scripts/verify_arkhe_linux_contracts.py --self-test --check-locks

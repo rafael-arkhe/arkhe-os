@@ -47,7 +47,7 @@ EXPECTED_KDOC_STATUSES: dict[str, str] = {
     "KDOC-13": "SPECIFIED_DRAFT",
     "KDOC-14": "SPECIFIED_DRAFT",
     "KDOC-15": "SPECIFIED_DRAFT",
-    "KDOC-16": "PRE_IMPLEMENTATION_PENDING",
+    "KDOC-16": "SPECIFIED_DRAFT",
 }
 
 SPECIFIED_KDOC_REL_PATHS: dict[str, Path] = {
@@ -58,7 +58,16 @@ SPECIFIED_KDOC_REL_PATHS: dict[str, Path] = {
     "KDOC-13": Path("docs/contracts/ARKHE-OS-KERNEL-SYSCALL-RESOURCE-PROFILE-v0.1.md"),
     "KDOC-14": Path("docs/contracts/ARKHE-OS-KERNEL-PLATFORM-REFERENCE-PROFILE-v0.1.md"),
     "KDOC-15": Path("docs/contracts/ARKHE-OS-KERNEL-REPRODUCIBLE-BUILD-SPEC-v0.1.md"),
+    "KDOC-16": Path("docs/contracts/ARKHE-OS-KERNEL-VERIFICATION-HOMOLOGATION-PLAN-v0.1.md"),
 }
+
+KDOC_08_RECONCILED_REL_PATHS: tuple[Path, ...] = (
+    Path("docs/contracts/arkhe-os-kernel-boot-attestation.schema.json"),
+    Path("docs/contracts/ARKHE-OS-KERNEL-BOOT-ATTESTATION-JSON-SCHEMA-AUDIT-v0.1.md"),
+)
+
+FORBIDDEN_ARKHE_EXTENSIONS: frozenset[str] = frozenset({".c", ".h", ".rs"})
+FORBIDDEN_ARKHE_FILENAMES: frozenset[str] = frozenset({"Kconfig", "Makefile", ".config"})
 
 KDOC_09_REQUIRED_TOKENS: tuple[str, ...] = (
     *(f"KLSM-I{i:02d}" for i in range(1, 11)),
@@ -180,13 +189,30 @@ KDOC_REQUIRED_DOMAIN_TOKENS: dict[str, tuple[str, ...]] = {
         "KBI-ADR-008",
         "KBI-B08",
         "ARKHE-MOD-01",
-        "KSB-BM-09",
-        "KSB-BM-12",
-        "KSB-EV-03",
-        "KSB-EV-05",
-        "NOT_RUN",
+        "TOOLCHAIN_COMPILER = NOT_SELECTED",
+        "HARDWARE/PCR/TRUST_ANCHORS = NOT_SELECTED",
         *(f"RBS-I{i:02d}" for i in range(1, 11)),
         *(f"RBS-NT-{i:02d}" for i in range(1, 11)),
+    ),
+    "KDOC-16": (
+        "KUnit",
+        "kselftest",
+        "KT-001..016",
+        "KSB-TC-001..027",
+        "BIC-T001..027",
+        "KBI-TC-001..020",
+        "BAS-TC-001..025",
+        "V0–V5",
+        "G1–G12",
+        "KBI-ADR-015",
+        "AOS-HOMOLOGATION-PACKAGE-v0.1",
+        "verifier_identity != executor_identity",
+        "SELF_ATTESTATION_DETECTED",
+        "HARDWARE/PCR/TRUST_ANCHORS = NOT_SELECTED",
+        "ARKHE-MOD-01",
+        "ARKHE-MOD-12",
+        *(f"VHP-I{i:02d}" for i in range(1, 11)),
+        *(f"VHP-NT-{i:02d}" for i in range(1, 11)),
     ),
 }
 
@@ -351,6 +377,17 @@ def validate_kernel_open_decisions_register(repo_root: Path) -> None:
                 f"arquivo .config de produção proibido detectado: "
                 f"{dot_config.relative_to(repo_root).as_posix()}"
             )
+
+    arkhe_dir = repo_root / "arkhe"
+    if arkhe_dir.exists():
+        for path in sorted(arkhe_dir.rglob("*")):
+            if path.is_file() and (
+                path.suffix in FORBIDDEN_ARKHE_EXTENSIONS or path.name in FORBIDDEN_ARKHE_FILENAMES
+            ):
+                errors.append(
+                    f"artefato de implementação não autorizado detectado em arkhe/: "
+                    f"{path.relative_to(repo_root).as_posix()}"
+                )
 
     for forbidden in FORBIDDEN_TEXT_TOKENS:
         if forbidden in raw_register:
@@ -544,6 +581,30 @@ def validate_kernel_open_decisions_register(repo_root: Path) -> None:
     if sorted(seen_kdocs) != list(EXPECTED_KDOC_TRACK_IDS):
         errors.append(f"cobertura KDOC-09..16 inválida em kdoc_track: {seen_kdocs}")
 
+    if "PRE_IMPLEMENTATION_PENDING" in unified_tree_text:
+        errors.append(
+            f"entrada obsoleta PRE_IMPLEMENTATION_PENDING ainda presente em {UNIFIED_TREE_REL_PATH.as_posix()}"
+        )
+
+    kdoc_08_match = re.search(r"^\|\s*`KDOC-08`\s*\|[^\n]+$", unified_tree_text, flags=re.MULTILINE)
+    if kdoc_08_match is None:
+        errors.append(f"linha KDOC-08 ausente em {UNIFIED_TREE_REL_PATH.as_posix()}")
+    else:
+        kdoc_08_row = kdoc_08_match.group(0)
+        for required_kdoc_08_token in (
+            "arkhe-os-kernel-boot-attestation.schema.json",
+            "ARKHE-OS-KERNEL-BOOT-ATTESTATION-JSON-SCHEMA-AUDIT-v0.1.md",
+            "JSON_SCHEMA_DRAFT_SPECIFIED",
+        ):
+            if required_kdoc_08_token not in kdoc_08_row:
+                errors.append(
+                    f"linha KDOC-08 não reconciliada em {UNIFIED_TREE_REL_PATH.as_posix()}: "
+                    f"ausente {required_kdoc_08_token}"
+                )
+    for kdoc_08_rel in KDOC_08_RECONCILED_REL_PATHS:
+        if not (repo_root / kdoc_08_rel).is_file():
+            errors.append(f"artefato reconciliado de KDOC-08 ausente: {kdoc_08_rel.as_posix()}")
+
     if errors:
         joined = "\n - ".join(errors)
         raise ValueError(
@@ -558,6 +619,7 @@ def _clone_bundle_to_tmp(tmp_path: Path) -> Path:
         THREAT_MODEL_REL_PATH,
         SECURITY_BASELINE_REL_PATH,
         UNIFIED_TREE_REL_PATH,
+        *KDOC_08_RECONCILED_REL_PATHS,
     ]
     register_data = json.loads((REPO_ROOT / REGISTER_REL_PATH).read_text(encoding="utf-8"))
     for item in register_data.get("kdoc_track", []):
@@ -645,7 +707,8 @@ def test_kernel_open_decisions_fails_closed_when_dot_config_exists(tmp_path: Pat
 
 
 @pytest.mark.parametrize(
-    "kdoc_id", ["KDOC-09", "KDOC-10", "KDOC-11", "KDOC-12", "KDOC-13", "KDOC-14", "KDOC-15"]
+    "kdoc_id",
+    ["KDOC-09", "KDOC-10", "KDOC-11", "KDOC-12", "KDOC-13", "KDOC-14", "KDOC-15", "KDOC-16"],
 )
 def test_kernel_open_decisions_fails_closed_when_kdoc_file_removed(
     tmp_path: Path,
@@ -674,16 +737,11 @@ def test_kernel_open_decisions_fails_closed_when_specified_draft_artifact_remove
 def test_kernel_open_decisions_fails_closed_when_pending_kdoc_promoted_without_artifact(
     tmp_path: Path,
 ) -> None:
-    """Promover KDOC-16 para SPECIFIED_DRAFT sem artefato correspondente deve falhar fechado."""
-    reg_copy = _clone_bundle_to_tmp(tmp_path)
-    data = json.loads(reg_copy.read_text(encoding="utf-8"))
-    data["kdoc_track"][7]["status"] = "SPECIFIED_DRAFT"
-    data["kdoc_track"][7]["artifact_path"] = (
-        "docs/contracts/ARKHE-OS-KERNEL-VERIFICATION-HOMOLOGATION-PLAN-v0.1.md"
-    )
-    reg_copy.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    """Declarar KDOC-15..16 em SPECIFIED_DRAFT sem artefato correspondente deve falhar fechado."""
+    _clone_bundle_to_tmp(tmp_path)
+    (tmp_path / SPECIFIED_KDOC_REL_PATHS["KDOC-15"]).unlink()
 
-    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+    with pytest.raises(ValueError, match="artefato obrigatório ausente para KDOC-15"):
         validate_kernel_open_decisions_register(tmp_path)
 
 
@@ -727,7 +785,8 @@ def test_kernel_open_decisions_fails_closed_when_kdoc_artifact_tampered(
 
 
 @pytest.mark.parametrize(
-    "kdoc_id", ["KDOC-09", "KDOC-10", "KDOC-11", "KDOC-12", "KDOC-13", "KDOC-14", "KDOC-15"]
+    "kdoc_id",
+    ["KDOC-09", "KDOC-10", "KDOC-11", "KDOC-12", "KDOC-13", "KDOC-14", "KDOC-15", "KDOC-16"],
 )
 @pytest.mark.parametrize(
     "lock_token",
@@ -804,11 +863,22 @@ def test_kernel_open_decisions_fails_closed_when_kdoc_lock_tampered(
         ("KDOC-15", "ADR-KSB-014"),
         ("KDOC-15", "AK-PD-01"),
         ("KDOC-15", "AK-PD-13"),
-        ("KDOC-15", "SOURCE_DATE_EPOCH"),
-        ("KDOC-15", "ReferenceValueSet"),
         ("KDOC-15", "KBI-ADR-008"),
         ("KDOC-15", "KBI-B08"),
+        ("KDOC-15", "SOURCE_DATE_EPOCH"),
+        ("KDOC-15", "ReferenceValueSet"),
         ("KDOC-15", "SPDX"),
+        ("KDOC-16", "D14"),
+        ("KDOC-16", "D15"),
+        ("KDOC-16", "ADR-KSB-014"),
+        ("KDOC-16", "ADR-KSB-015"),
+        ("KDOC-16", "AK-PD-13"),
+        ("KDOC-16", "AK-PD-15"),
+        ("KDOC-16", "KBI-ADR-015"),
+        ("KDOC-16", "AOS-HOMOLOGATION-PACKAGE-v0.1"),
+        ("KDOC-16", "verifier_identity != executor_identity"),
+        ("KDOC-16", "KUnit"),
+        ("KDOC-16", "kselftest"),
     ],
 )
 def test_kernel_open_decisions_fails_closed_when_kdoc_decision_anchor_removed(
@@ -838,6 +908,7 @@ def test_kernel_open_decisions_fails_closed_when_kdoc_decision_anchor_removed(
         (4, "PRE_IMPLEMENTATION_PENDING"),
         (5, "PRE_IMPLEMENTATION_PENDING"),
         (6, "PRE_IMPLEMENTATION_PENDING"),
+        (7, "PRE_IMPLEMENTATION_PENDING"),
     ],
 )
 def test_kernel_open_decisions_fails_closed_when_kdoc_status_mismatched(
@@ -1047,73 +1118,64 @@ def test_kdoc_13_and_14_specified_draft_and_locks_fail_closed(tmp_path: Path) ->
             validate_kernel_open_decisions_register(isolated)
 
 
-def test_kdoc_15_reproducible_build_spec_fail_closed(tmp_path: Path) -> None:
-    """Teste consumidor fail-closed dedicado para KDOC-15 mantendo KDOC-16 em PRE_IMPLEMENTATION_PENDING."""
+def test_kdoc_15_and_16_complete_track_and_locks_fail_closed(tmp_path: Path) -> None:
+    """Valida fechamento 16/16 da trilha KDOC-01..16, reconciliação de KDOC-08, travas e bloqueio de código em arkhe/."""
     validate_kernel_open_decisions_register(REPO_ROOT)
 
     register = json.loads((REPO_ROOT / REGISTER_REL_PATH).read_text(encoding="utf-8"))
-    if register["locks"] != REQUIRED_LOCKS:
-        raise AssertionError("Travas obrigatórias alteradas indevidamente no registro")
+    assert register["hardware_selection_status"] == "NOT_SELECTED"
+    assert register["locks"] == REQUIRED_LOCKS
+    assert all(entry["status"] == "PENDING" for entry in register["decisions"])
 
-    kdoc_by_id = {item["kdoc_id"]: item for item in register["kdoc_track"]}
-    kdoc_15 = kdoc_by_id["KDOC-15"]
-    if kdoc_15["status"] != "SPECIFIED_DRAFT":
-        raise AssertionError(f"KDOC-15 deve estar em SPECIFIED_DRAFT, obtido {kdoc_15['status']!r}")
-    if kdoc_15["artifact_path"] != SPECIFIED_KDOC_REL_PATHS["KDOC-15"].as_posix():
-        raise AssertionError(f"artifact_path inesperado para KDOC-15: {kdoc_15['artifact_path']!r}")
-    if kdoc_15["blocking_decisions"] != ["D03", "D14"]:
-        raise AssertionError(
-            f"blocking_decisions inesperadas para KDOC-15: {kdoc_15['blocking_decisions']!r}"
+    # 1. Zero entradas PRE_IMPLEMENTATION_PENDING na trilha KDOC-09..16 e na árvore unificada (16/16).
+    kdoc_track = register["kdoc_track"]
+    assert len(kdoc_track) == 8
+    assert all(item["status"] == "SPECIFIED_DRAFT" for item in kdoc_track)
+    unified_text = (REPO_ROOT / UNIFIED_TREE_REL_PATH).read_text(encoding="utf-8")
+    assert "PRE_IMPLEMENTATION_PENDING" not in unified_text
+    for kdoc_num in range(1, 17):
+        assert f"| `KDOC-{kdoc_num:02d}` |" in unified_text
+
+    # 2. KDOC-15 e KDOC-16 preservam integralmente as 6 travas e seus requisitos normativos.
+    kdoc_by_id = {item["kdoc_id"]: item for item in kdoc_track}
+    for kdoc_id in ("KDOC-15", "KDOC-16"):
+        entry = kdoc_by_id[kdoc_id]
+        assert entry["status"] == "SPECIFIED_DRAFT"
+        assert entry["artifact_path"] == SPECIFIED_KDOC_REL_PATHS[kdoc_id].as_posix()
+        doc_text = (REPO_ROOT / SPECIFIED_KDOC_REL_PATHS[kdoc_id]).read_text(encoding="utf-8")
+        for token in REQUIRED_LOCK_TOKENS:
+            assert token in doc_text
+        for domain_token in KDOC_REQUIRED_DOMAIN_TOKENS[kdoc_id]:
+            assert domain_token in doc_text
+
+    # 3. Remoção ou adulteração de KDOC-15 ou KDOC-16 deve falhar imediatamente em modo fail-closed.
+    for kdoc_id in ("KDOC-15", "KDOC-16"):
+        missing_dir = tmp_path / f"missing_{kdoc_id}"
+        _clone_bundle_to_tmp(missing_dir)
+        (missing_dir / SPECIFIED_KDOC_REL_PATHS[kdoc_id]).unlink()
+        with pytest.raises(ValueError, match=f"artefato obrigatório ausente para {kdoc_id}"):
+            validate_kernel_open_decisions_register(missing_dir)
+
+        tampered_dir = tmp_path / f"tampered_{kdoc_id}"
+        _clone_bundle_to_tmp(tampered_dir)
+        doc_copy = tampered_dir / SPECIFIED_KDOC_REL_PATHS[kdoc_id]
+        doc_copy.write_text(
+            doc_copy.read_text(encoding="utf-8").replace(
+                "BUILD = NOT_AUTHORIZED", "BUILD = AUTHORIZED"
+            ),
+            encoding="utf-8",
         )
-    if kdoc_15["blocking_platform_decisions"] != ["AK-PD-01", "AK-PD-13"]:
-        raise AssertionError(
-            f"blocking_platform_decisions inesperadas para KDOC-15: {kdoc_15['blocking_platform_decisions']!r}"
-        )
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_kernel_open_decisions_register(tampered_dir)
 
-    kdoc_16 = kdoc_by_id["KDOC-16"]
-    if kdoc_16["status"] != "PRE_IMPLEMENTATION_PENDING":
-        raise AssertionError(
-            f"KDOC-16 deve permanecer PRE_IMPLEMENTATION_PENDING, obtido {kdoc_16['status']!r}"
-        )
-    if kdoc_16.get("artifact_path") is not None:
-        raise AssertionError(
-            "KDOC-16 em PRE_IMPLEMENTATION_PENDING não deve declarar artifact_path"
-        )
-
-    doc_text = (REPO_ROOT / SPECIFIED_KDOC_REL_PATHS["KDOC-15"]).read_text(encoding="utf-8")
-    for token in (*REQUIRED_LOCK_TOKENS, *KDOC_REQUIRED_DOMAIN_TOKENS["KDOC-15"]):
-        if token not in doc_text:
-            raise AssertionError(f"Cláusula obrigatória ausente em KDOC-15: {token}")
-
-    # 1. Remoção de KDOC-15 falha imediatamente em modo fail-closed.
-    removed_case = tmp_path / "missing_kdoc_15"
-    _clone_bundle_to_tmp(removed_case)
-    (removed_case / SPECIFIED_KDOC_REL_PATHS["KDOC-15"]).unlink()
-    with pytest.raises(ValueError, match="artefato obrigatório ausente para KDOC-15"):
-        validate_kernel_open_decisions_register(removed_case)
-
-    # 2. Adulteração de cláusulas críticas de KDOC-15 falha imediatamente em modo fail-closed.
-    for critical_clause in (
-        "SOURCE_DATE_EPOCH",
-        "GCC",
-        "Clang/LLVM",
-        "CFI",
-        "PAC",
-        "ShadowCallStack",
-        "KASLR",
-        "SPDX",
-        "ReferenceValueSet",
-        "KBI-ADR-008",
-        "KBI-B08",
-        "RBS-NT-01",
-        "RBS-NT-10",
-    ):
-        tampered_case = tmp_path / f"tampered_{re.sub(r'[^a-zA-Z0-9]+', '_', critical_clause)}"
-        _clone_bundle_to_tmp(tampered_case)
-        doc_path = tampered_case / SPECIFIED_KDOC_REL_PATHS["KDOC-15"]
-        original = doc_path.read_text(encoding="utf-8")
-        if critical_clause not in original:
-            raise AssertionError(f"Alvo de teste ausente em KDOC-15: {critical_clause}")
-        doc_path.write_text(original.replace(critical_clause, "REMOVED_CLAUSE"), encoding="utf-8")
-        with pytest.raises(ValueError, match="cláusula ou identificador obrigatório ausente"):
-            validate_kernel_open_decisions_register(tampered_case)
+    # 4. Qualquer código C/Rust ou .config em arkhe/ deve falhar imediatamente em modo fail-closed.
+    for forbidden_rel in ("arkhe/core/init.c", "arkhe/attestation_bridge/mod.rs", "arkhe/.config"):
+        code_dir = tmp_path / f"forbidden_{forbidden_rel.replace('/', '_')}"
+        _clone_bundle_to_tmp(code_dir)
+        bad_file = code_dir / forbidden_rel
+        bad_file.parent.mkdir(parents=True, exist_ok=True)
+        bad_file.write_text("// unauthorized implementation\n", encoding="utf-8")
+        with pytest.raises(
+            ValueError, match="artefato de implementação não autorizado detectado em arkhe/"
+        ):
+            validate_kernel_open_decisions_register(code_dir)

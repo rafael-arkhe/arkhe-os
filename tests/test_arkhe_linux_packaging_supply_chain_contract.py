@@ -15,6 +15,7 @@ bloqueios `#5`, `#8`, `#9`, `#10`, invariantes `AL-I08`/`AL-I09`/`AL-I12`, crit�
 
 from __future__ import annotations
 
+import importlib.util
 import re
 from pathlib import Path
 
@@ -34,9 +35,11 @@ REQUIRED_INVARIANTS: tuple[str, ...] = (
     "AL-I08",
     "AL-I09",
     "AL-I12",
-    "AL-I13",
-    "AL-I14",
+    "AL-PKG-I01",
+    "AL-PKG-I02",
 )
+
+ORPHAN_AL_INVARIANT_RE = re.compile(r"\bAL-I(?:1[3-9]|[2-9]\d|\d{3,})\b")
 
 REQUIRED_VARIANTS: tuple[str, ...] = (
     "DESKTOP",
@@ -194,15 +197,28 @@ def validate_arkhe_linux_packaging_supply_chain_contract(repo_root: Path) -> Non
             errors.append(f"regra semântica obrigatória ausente: {label}")
 
     # Tabela de invariantes normativos
+    orphan_ids = sorted(set(ORPHAN_AL_INVARIANT_RE.findall(content)))
+    if orphan_ids:
+        errors.append(
+            f"identificador(es) órfão(s) fora do conjunto fechado AL-I01..AL-I12: {orphan_ids}"
+        )
+
     try:
         inv_rows = _extract_marked_table_rows(content, "AL-INVARIANTS")
     except ValueError as exc:
         errors.append(str(exc))
     else:
-        inv_ids = [_strip_code_ticks(row[0]) for row in inv_rows if row]
+        inv_map = {_strip_code_ticks(row[0]): " | ".join(row) for row in inv_rows if row}
         for inv_id in REQUIRED_INVARIANTS:
-            if inv_id not in inv_ids:
+            if inv_id not in inv_map:
                 errors.append(f"invariante obrigatório ausente na tabela AL-INVARIANTS: {inv_id}")
+        for local_id in ("AL-PKG-I01", "AL-PKG-I02"):
+            if local_id in inv_map:
+                for canonical_ref in ("AL-I08", "AL-I09", "AL-I10"):
+                    if canonical_ref not in inv_map[local_id]:
+                        errors.append(
+                            f"invariante local {local_id} deve vincular-se a {canonical_ref}"
+                        )
 
     # Tabela das 5 variantes
     try:
@@ -424,6 +440,36 @@ def test_fails_closed_when_verification_criterion_claims_pass(tmp_path: Path) ->
     contract_copy.write_text(tampered, encoding="utf-8")
 
     with pytest.raises(ValueError, match="AL-T001"):
+        validate_arkhe_linux_packaging_supply_chain_contract(tmp_path)
+
+
+def _load_f0_taxonomy_validator():
+    """Carrega o validador taxonômico F0 sem depender de sys.path do runner pytest."""
+    module_path = Path(__file__).with_name("test_arkhe_linux_distribution_architecture.py")
+    spec = importlib.util.spec_from_file_location("arkhe_linux_f0_taxonomy", module_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"FAIL_CLOSED: não foi possível carregar {module_path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.validate_f0_planes_and_invariants_taxonomy_parity
+
+
+def test_f0_planes_and_invariants_taxonomy_parity() -> None:
+    """Guarda consumidora F0: valida paridade de P1–P10, AL-I01..AL-I12, zero AL-I13+ e RIM."""
+    validator = _load_f0_taxonomy_validator()
+    validator(REPO_ROOT)
+
+
+@pytest.mark.parametrize("orphan_id", ("AL-I13", "AL-I14"))
+def test_fails_closed_when_orphan_al_invariant_injected(tmp_path: Path, orphan_id: str) -> None:
+    """Reintroduzir AL-I13 ou AL-I14 no contrato de empacotamento deve falhar fechado."""
+    contract_copy = _clone_contract_to_tmp(tmp_path)
+    original = contract_copy.read_text(encoding="utf-8")
+    contract_copy.write_text(
+        f"{original}\n- Invariante órfão proibido: `{orphan_id}`\n", encoding="utf-8"
+    )
+
+    with pytest.raises(ValueError, match=re.escape(orphan_id)):
         validate_arkhe_linux_packaging_supply_chain_contract(tmp_path)
 
 

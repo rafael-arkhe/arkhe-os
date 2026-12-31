@@ -107,6 +107,7 @@ python3 scripts/check_docs_i18n_parity.py --mode strict
 python3 scripts/check_cargo_workspace_ci_coverage.py --repo-root .
 python3 scripts/check_single_workspace.py --repo-root .
 python3 scripts/ci/check_compose_yaml.py
+uv run --no-project --with pytest==9.2.0 --with jsonschema==4.23.0 python -m pytest tests/test_arkhe_qgen_*contract*.py -v
 node ../arkhe-chain/packages/i18n-kit/bin/arkhe-i18n.mjs --check --repo-root .
 node scripts/ci/check_ptbr_localization.mjs
 node scripts/ci/check_i18n_catalogs.mjs

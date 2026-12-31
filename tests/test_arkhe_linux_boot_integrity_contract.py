@@ -31,10 +31,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from jsonschema import Draft202012Validator
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_MD_REL_PATH = Path("docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md")
 CONTRACT_REL_PATH = CONTRACT_MD_REL_PATH
+PCR_PROFILE_REL_PATH = Path("docs/contracts/ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md")
+RIM_SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json")
+DISTRO_ARCH_REL_PATH = Path("docs/contracts/ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1.md")
 MATRIX_JSON_REL_PATH = Path("docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json")
 HW_SCHEMA_REL_PATH = Path("docs/contracts/AOS-HW-001.schema.json")
 BOOT_SCHEMA_REL_PATH = Path("docs/contracts/AOS-BOOT-001.schema.json")
@@ -585,11 +589,14 @@ def validate_contract_content(content: str) -> None:
             errors.append(f"limitação explícita obrigatória ausente: {lim_id}")
 
     for blocker_id in REQUIRED_BLOCKERS:
+        expected_status = "SPECIFIED_DRAFT" if blocker_id == "AL-BOOT-B02" else "BLOCKED"
         if not re.search(
-            rf"\|\s*`{re.escape(blocker_id)}`\s*\|[^\n]*\|\s*`BLOCKED`\s*\|",
+            rf"\|\s*`{re.escape(blocker_id)}`\s*\|[^\n]*\|\s*`{expected_status}`\s*\|",
             content,
         ):
-            errors.append(f"bloqueio da fase de boot ausente ou sem status BLOCKED: {blocker_id}")
+            errors.append(
+                f"bloqueio da fase de boot ausente ou sem status {expected_status}: {blocker_id}"
+            )
 
     for label, pattern in REQUIRED_SEMANTIC_PATTERNS:
         if not re.search(pattern, content):
@@ -1201,6 +1208,92 @@ def validate_arkhe_linux_boot_integrity_contract(repo_root: Path) -> None:
         )
 
 
+def validate_pcr_profile_and_rim_schema_parity(repo_root: Path = REPO_ROOT) -> None:
+    """Valida ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md, ARKHE-LINUX-BOOT-RIM-v0.1.schema.json e índice."""
+    pcr_path = repo_root / PCR_PROFILE_REL_PATH
+    rim_schema_path = repo_root / RIM_SCHEMA_REL_PATH
+    arch_path = repo_root / DISTRO_ARCH_REL_PATH
+
+    if not pcr_path.is_file():
+        raise FileNotFoundError(
+            f"FAIL_CLOSED: perfil PCR normativo ausente: {PCR_PROFILE_REL_PATH.as_posix()}"
+        )
+    if not rim_schema_path.is_file():
+        raise FileNotFoundError(
+            f"FAIL_CLOSED: JSON Schema do Boot RIM ausente: {RIM_SCHEMA_REL_PATH.as_posix()}"
+        )
+    if not arch_path.is_file():
+        raise FileNotFoundError(
+            f"FAIL_CLOSED: contrato de arquitetura ausente: {DISTRO_ARCH_REL_PATH.as_posix()}"
+        )
+
+    pcr_text = pcr_path.read_text(encoding="utf-8")
+    required_pcr_tokens = (
+        "ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1",
+        "PCR_PROFILE=SPECIFIED_DRAFT",
+        "TPM_PROFILE=NOT_FROZEN",
+        "ATTESTATION=NOT_IMPLEMENTED",
+        "IMPLEMENTATION=NOT_AUTHORIZED",
+        "FREEZE=NOT_AUTHORIZED",
+        "SHA-256",
+        "SHA-1",
+        "0x00^32",
+        "PCR 0",
+        "PCR 7",
+        "PCR 11",
+        "PCR 14",
+        "systemd-stub",
+        "shim",
+        "MOK",
+        "VERIFIED_WITHIN_SCOPE",
+        "INDETERMINATE",
+    )
+    for token in required_pcr_tokens:
+        if token not in pcr_text:
+            raise ValueError(
+                f"FAIL_CLOSED: token obrigatório ausente em {PCR_PROFILE_REL_PATH.as_posix()}: {token}"
+            )
+
+    for forbidden in (
+        "PCR_PROFILE=FROZEN",
+        "TPM_PROFILE=FROZEN",
+        "ATTESTATION=IMPLEMENTED",
+        "IMPLEMENTATION=AUTHORIZED",
+        "FREEZE=AUTHORIZED",
+    ):
+        if forbidden in pcr_text:
+            raise ValueError(
+                f"FAIL_CLOSED: alegação prematura proibida em {PCR_PROFILE_REL_PATH.as_posix()}: "
+                f"{forbidden}"
+            )
+
+    rim_schema = json.loads(rim_schema_path.read_text(encoding="utf-8"))
+    if rim_schema.get("$schema") != "https://json-schema.org/draft/2020-12/schema":
+        raise ValueError(
+            "FAIL_CLOSED: ARKHE-LINUX-BOOT-RIM-v0.1.schema.json deve usar Draft 2020-12"
+        )
+    if rim_schema.get("additionalProperties") is not False:
+        raise ValueError(
+            "FAIL_CLOSED: ARKHE-LINUX-BOOT-RIM-v0.1.schema.json deve fechar propriedades"
+        )
+    Draft202012Validator.check_schema(rim_schema)
+
+    evidence_def = rim_schema.get("$defs", {}).get("BootEvidence", {})
+    if evidence_def.get("additionalProperties") is not False:
+        raise ValueError("FAIL_CLOSED: BootEvidence deve declarar additionalProperties=false")
+    if set(evidence_def.get("required", ())) != set(REQUIRED_EVIDENCE_FIELDS):
+        raise ValueError(
+            "FAIL_CLOSED: BootEvidence no JSON Schema deve exigir exatamente os 19 campos de evidência"
+        )
+
+    arch_text = arch_path.read_text(encoding="utf-8")
+    for indexed_rel in (PCR_PROFILE_REL_PATH.as_posix(), RIM_SCHEMA_REL_PATH.as_posix()):
+        if indexed_rel not in arch_text:
+            raise ValueError(
+                f"FAIL_CLOSED: artefato {indexed_rel} não indexado em {DISTRO_ARCH_REL_PATH.as_posix()}"
+            )
+
+
 def validate_full_contract(repo_root: Path = REPO_ROOT) -> None:
     """Executa validação ponta a ponta fail-closed do contrato ARKHE-LINUX."""
     contract_md, matrix, hw_schema, boot_schema, recovery_schema, systemd_unit = load_artifacts(
@@ -1214,6 +1307,7 @@ def validate_full_contract(repo_root: Path = REPO_ROOT) -> None:
     validate_aos_recovery_001_parity(matrix, recovery_schema)
     validate_systemd_unit_binding(matrix, systemd_unit)
     validate_arkhe_linux_boot_integrity_contract(repo_root)
+    validate_pcr_profile_and_rim_schema_parity(repo_root)
 
 
 def _clone_bundle_to_tmp(tmp_path: Path) -> Path:
@@ -1646,3 +1740,55 @@ def test_fails_closed_when_forbidden_artifact_exists(
 
     with pytest.raises(ValueError, match="artefatos proibidos detectados"):
         validate_arkhe_linux_boot_integrity_contract(tmp_path)
+
+
+def test_fails_closed_when_al_boot_b02_status_is_cleared() -> None:
+    """Alterar AL-BOOT-B02 de SPECIFIED_DRAFT para CLOSED/RESOLVED deve falhar fechado."""
+    original = _read_canonical_contract()
+    tampered = re.sub(
+        r"(\|\s*`AL-BOOT-B02`\s*\|[^\n]*\|\s*)`SPECIFIED_DRAFT`(\s*\|)",
+        r"\1`CLOSED`\2",
+        original,
+        count=1,
+    )
+    assert tampered != original
+    with pytest.raises(ValueError, match="AL-BOOT-B02"):
+        validate_contract_content(tampered)
+
+
+def test_fails_closed_when_pcr_profile_or_rim_schema_removed(tmp_path: Path) -> None:
+    """Remover ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md ou ARKHE-LINUX-BOOT-RIM-v0.1.schema.json falha."""
+    for rel in (PCR_PROFILE_REL_PATH, RIM_SCHEMA_REL_PATH, DISTRO_ARCH_REL_PATH):
+        dst = tmp_path / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text((REPO_ROOT / rel).read_text(encoding="utf-8"), encoding="utf-8")
+
+    validate_pcr_profile_and_rim_schema_parity(tmp_path)
+
+    (tmp_path / PCR_PROFILE_REL_PATH).unlink()
+    with pytest.raises(FileNotFoundError, match="FAIL_CLOSED"):
+        validate_pcr_profile_and_rim_schema_parity(tmp_path)
+
+    (tmp_path / PCR_PROFILE_REL_PATH).write_text(
+        (REPO_ROOT / PCR_PROFILE_REL_PATH).read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    (tmp_path / RIM_SCHEMA_REL_PATH).unlink()
+    with pytest.raises(FileNotFoundError, match="FAIL_CLOSED"):
+        validate_pcr_profile_and_rim_schema_parity(tmp_path)
+
+
+def test_fails_closed_when_pcr_profile_claims_frozen(tmp_path: Path) -> None:
+    """Injetar TPM_PROFILE=FROZEN ou PCR_PROFILE=FROZEN no perfil PCR deve falhar fechado."""
+    for rel in (PCR_PROFILE_REL_PATH, RIM_SCHEMA_REL_PATH, DISTRO_ARCH_REL_PATH):
+        dst = tmp_path / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text((REPO_ROOT / rel).read_text(encoding="utf-8"), encoding="utf-8")
+
+    pcr_copy = tmp_path / PCR_PROFILE_REL_PATH
+    pcr_copy.write_text(
+        pcr_copy.read_text(encoding="utf-8") + "\nTPM_PROFILE=FROZEN\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_pcr_profile_and_rim_schema_parity(tmp_path)

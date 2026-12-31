@@ -1,0 +1,233 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/hardware-evidence/v0.2/calibration-evidence.schema.json",
+  "title": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2 — Evidência de Calibração Metrológica (calibration-evidence)",
+  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12, additionalProperties: false) para evidências de calibração metrológica rastreável SI/ISO-IEC 17025 na família ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2. Reutiliza primitivos compartilhados de ./partner_package.schema.json via $ref relativo, exige laboratório acreditado humano/institucional (nunca AACA), orçamento explícito de incerteza expandida (GUM), janela temporal válida (calibration_valid_until_utc > calibrated_at_utc) e falha fechada em caso de calibração expirada ou revogada (HJS-I13, HJS-I15).",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2",
+    "schema_artifact": "calibration-evidence.schema.json",
+    "version": "0.2.0-draft",
+    "supersedes": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.1",
+    "compatible_contract_refs": [
+      "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.1",
+      "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2"
+    ],
+    "domain": "hardware-evidence",
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
+    "freeze_lock": "FREEZE_NOT_AUTHORIZED",
+    "phase_0_locks": {
+      "PHYSICAL_TESTS": "NOT_AUTHORIZED",
+      "INDUSTRIAL_VALIDATION": "NOT_ESTABLISHED",
+      "authority_eligible": false
+    },
+    "envelope_type": "NETWORK_EVIDENCE_ENVELOPE",
+    "invariants": [
+      "HJS-I11",
+      "HJS-I13",
+      "HJS-I15"
+    ],
+    "cross_field_invariants": [
+      "calibration_valid_until_utc > calibrated_at_utc"
+    ],
+    "canonicalization_profile": "AOS-JSON-C14N-1",
+    "format_policy": {
+      "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+      "draft_2020_12_annotation_trap_mitigated": true
+    },
+    "immutable_contract_refs": {
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
+      "provenance": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+      "hw": "https://arkhe.computer/schemas/aos/v1/AOS-HW-001.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "calibration_evidence_id",
+    "instrument_id",
+    "serial_number",
+    "traceability_standard",
+    "accreditation_body_id",
+    "calibration_lab_entity_id",
+    "certificate_id",
+    "certificate_digest",
+    "calibrated_at_utc",
+    "calibration_valid_until_utc",
+    "calibration_status",
+    "expired_calibration_fails_closed",
+    "authority_eligible",
+    "uncertainty_budget",
+    "raw_calibration_log_digest",
+    "epistemic_locks",
+    "immutable_contract_refs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "arkhe.hardware_evidence.calibration_evidence.v0.2",
+      "description": "Versão fechada do esquema de evidência de calibração metrológica (v0.2)."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2",
+      "description": "Identificador normativo estável da família ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2."
+    },
+    "calibration_evidence_id": {
+      "$ref": "./partner_package.schema.json#/$defs/Identifier",
+      "description": "Identificador único e imutável deste registro de calibração metrológica."
+    },
+    "instrument_id": {
+      "$ref": "./partner_package.schema.json#/$defs/Identifier",
+      "description": "Identificador canônico do instrumento de medição (ex.: VNA, osciloscópio, câmara térmica)."
+    },
+    "serial_number": {
+      "$ref": "./partner_package.schema.json#/$defs/Identifier",
+      "description": "Número de série físico imutável do instrumento calibrado."
+    },
+    "traceability_standard": {
+      "type": "string",
+      "enum": [
+        "SI_ISO_IEC_17025",
+        "NIST_TRACEABLE_SI",
+        "PTB_TRACEABLE_SI",
+        "INMETRO_RBC_ISO_IEC_17025"
+      ],
+      "description": "Padrão de rastreabilidade metrológica reconhecido."
+    },
+    "accreditation_body_id": {
+      "$ref": "./partner_package.schema.json#/$defs/NonAacaEntityId",
+      "description": "Identificador do organismo acreditador metrológico (nunca AACA)."
+    },
+    "calibration_lab_entity_id": {
+      "$ref": "./partner_package.schema.json#/$defs/NonAacaEntityId",
+      "description": "Identificador do laboratório de calibração acreditado (nunca AACA)."
+    },
+    "certificate_id": {
+      "$ref": "./partner_package.schema.json#/$defs/Identifier",
+      "description": "Identificador oficial do certificado de calibração emitido pelo laboratório."
+    },
+    "certificate_digest": {
+      "$ref": "./partner_package.schema.json#/$defs/PrefixedDigest",
+      "description": "Digest criptográfico imutável do certificado de calibração."
+    },
+    "calibrated_at_utc": {
+      "$ref": "./partner_package.schema.json#/$defs/UtcTimestamp",
+      "description": "Instante UTC RFC 3339 estrito em que a calibração foi concluída."
+    },
+    "calibration_valid_until_utc": {
+      "$ref": "./partner_package.schema.json#/$defs/UtcTimestamp",
+      "description": "Instante UTC RFC 3339 estrito de expiração da calibração; deve ser estritamente posterior a calibrated_at_utc."
+    },
+    "calibration_status": {
+      "type": "string",
+      "enum": [
+        "VALID",
+        "EXPIRED",
+        "REVOKED",
+        "NOT_VERIFIED"
+      ],
+      "description": "Estado corrente da calibração metrológica."
+    },
+    "expired_calibration_fails_closed": {
+      "type": "boolean",
+      "const": true,
+      "description": "Invariante HJS-I13/HJS-I15: calibração expirada, revogada ou não verificada bloqueia aceitação em modo fail-closed."
+    },
+    "authority_eligible": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante HJS-I11: evidência de calibração não confere autoridade de energização ou operação."
+    },
+    "uncertainty_budget": {
+      "$ref": "#/$defs/UncertaintyBudget",
+      "description": "Orçamento explícito de incerteza expandida segundo GUM (JCGM 100)."
+    },
+    "raw_calibration_log_digest": {
+      "$ref": "./partner_package.schema.json#/$defs/PrefixedDigest",
+      "description": "Digest criptográfico dos dados brutos de calibração preservados sem edição destrutiva."
+    },
+    "epistemic_locks": {
+      "$ref": "./partner_package.schema.json#/$defs/EpistemicLocks",
+      "description": "Travas epistêmicas imutáveis de fase SPECIFIED_DRAFT."
+    },
+    "immutable_contract_refs": {
+      "$ref": "./partner_package.schema.json#/$defs/ImmutableContractRefs",
+      "description": "Referências imutáveis em modo somente leitura aos contratos centrais do Arkhe-OS."
+    }
+  },
+  "$defs": {
+    "UncertaintyBudget": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Orçamento de incerteza expandida (GUM) compartilhável entre evidência de calibração e gêmeo digital.",
+      "required": [
+        "measurand",
+        "unit",
+        "expanded_uncertainty_value",
+        "coverage_factor_k",
+        "confidence_level_percent",
+        "methodology_ref"
+      ],
+      "properties": {
+        "measurand": {
+          "$ref": "./partner_package.schema.json#/$defs/NonEmptyString",
+          "description": "Grandeza física medida ou modelada."
+        },
+        "unit": {
+          "$ref": "./partner_package.schema.json#/$defs/NonEmptyString",
+          "description": "Unidade SI ou derivada explícita da grandeza."
+        },
+        "expanded_uncertainty_value": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Valor numérico estritamente positivo da incerteza expandida."
+        },
+        "coverage_factor_k": {
+          "type": "number",
+          "minimum": 1.0,
+          "description": "Fator de abrangência k aplicado (tipicamente k = 2 para ~95%)."
+        },
+        "confidence_level_percent": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100,
+          "description": "Nível de confiança percentual associado ao fator de abrangência k."
+        },
+        "methodology_ref": {
+          "$ref": "./partner_package.schema.json#/$defs/NonEmptyString",
+          "description": "Referência normativa da metodologia de propagação de incerteza (ex.: JCGM 100:2008 / GUM)."
+        }
+      }
+    },
+    "CalibrationEvidenceRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referência imutável por identificador e digest a uma evidência de calibração metrológica.",
+      "required": [
+        "calibration_evidence_id",
+        "instrument_id",
+        "certificate_digest",
+        "calibration_valid_until_utc"
+      ],
+      "properties": {
+        "calibration_evidence_id": {
+          "$ref": "./partner_package.schema.json#/$defs/Identifier"
+        },
+        "instrument_id": {
+          "$ref": "./partner_package.schema.json#/$defs/Identifier"
+        },
+        "certificate_digest": {
+          "$ref": "./partner_package.schema.json#/$defs/PrefixedDigest"
+        },
+        "calibration_valid_until_utc": {
+          "$ref": "./partner_package.schema.json#/$defs/UtcTimestamp"
+        }
+      }
+    }
+  }
+}

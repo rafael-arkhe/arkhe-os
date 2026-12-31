@@ -67,6 +67,16 @@
       "doc_id": "ARKHE-OS-ANDROID17-QPR2-LOCK-AND-DEVICE-GATE-v0.1",
       "path": "docs/contracts/android17-qpr2-lock-and-device-gate-v0.1.json",
       "role": "Schema JSON Draft 2020-12 de lock de manifesto QPR2 e critérios agnósticos AND-DEV-CRIT-01..08."
+    },
+    "selinux_policy_contract": {
+      "doc_id": "ARKHE-ANDROID17-SELINUX-POLICY-CONTRACT-v0.1",
+      "path": "docs/contracts/ARKHE-ANDROID17-SELINUX-POLICY-CONTRACT-v0.1.md",
+      "role": "Contrato normativo pré-implementação de políticas SELinux system_ext (AND-B07); proprietário exclusivo de SEL-I01..I10, SEL-T01..T12, SEL-N001..N012 e SEL-B01..B08."
+    },
+    "native_recovery_protection_contract": {
+      "doc_id": "ARKHE-ANDROID17-NATIVE-RECOVERY-PROTECTION-CONTRACT-v0.1",
+      "path": "docs/contracts/ARKHE-ANDROID17-NATIVE-RECOVERY-PROTECTION-CONTRACT-v0.1.md",
+      "role": "Contrato normativo pré-implementação de proteção da recuperação nativa Android (AND-B09 / AND-I07) e paridade read-only com AOS-RECOVERY-001; proprietário exclusivo de REC-I01..I10, REC-T01..T12, REC-N001..N012 e REC-B01..B08."
     }
   },
   "invariant_namespaces": [
@@ -119,6 +129,26 @@
       "ids": [
         "AIDL-I01", "AIDL-I02", "AIDL-I03", "AIDL-I04", "AIDL-I05", "AIDL-I06", "AIDL-I07"
       ]
+    },
+    {
+      "namespace_id": "SEL-I",
+      "owner_doc": "selinux_policy_contract",
+      "pattern": "^SEL-I(0[1-9]|10)$",
+      "count": 10,
+      "ids": [
+        "SEL-I01", "SEL-I02", "SEL-I03", "SEL-I04", "SEL-I05",
+        "SEL-I06", "SEL-I07", "SEL-I08", "SEL-I09", "SEL-I10"
+      ]
+    },
+    {
+      "namespace_id": "REC-I",
+      "owner_doc": "native_recovery_protection_contract",
+      "pattern": "^REC-I(0[1-9]|10)$",
+      "count": 10,
+      "ids": [
+        "REC-I01", "REC-I02", "REC-I03", "REC-I04", "REC-I05",
+        "REC-I06", "REC-I07", "REC-I08", "REC-I09", "REC-I10"
+      ]
     }
   ],
   "threat_namespaces": [
@@ -143,6 +173,26 @@
         "AND-ID-T01", "AND-ID-T02", "AND-ID-T03", "AND-ID-T04", "AND-ID-T05", "AND-ID-T06",
         "AND-ID-T07", "AND-ID-T08", "AND-ID-T09", "AND-ID-T10", "AND-ID-T11", "AND-ID-T12",
         "AND-ID-T13", "AND-ID-T14", "AND-ID-T15", "AND-ID-T16", "AND-ID-T17", "AND-ID-T18"
+      ]
+    },
+    {
+      "namespace_id": "SEL-T",
+      "owner_doc": "selinux_policy_contract",
+      "pattern": "^SEL-T(0[1-9]|1[0-2])$",
+      "count": 12,
+      "ids": [
+        "SEL-T01", "SEL-T02", "SEL-T03", "SEL-T04", "SEL-T05", "SEL-T06",
+        "SEL-T07", "SEL-T08", "SEL-T09", "SEL-T10", "SEL-T11", "SEL-T12"
+      ]
+    },
+    {
+      "namespace_id": "REC-T",
+      "owner_doc": "native_recovery_protection_contract",
+      "pattern": "^REC-T(0[1-9]|1[0-2])$",
+      "count": 12,
+      "ids": [
+        "REC-T01", "REC-T02", "REC-T03", "REC-T04", "REC-T05", "REC-T06",
+        "REC-T07", "REC-T08", "REC-T09", "REC-T10", "REC-T11", "REC-T12"
       ]
     }
   ],
@@ -234,6 +284,30 @@
       "ids": [
         "AIDL-N001", "AIDL-N002", "AIDL-N003", "AIDL-N004", "AIDL-N005", "AIDL-N006"
       ]
+    },
+    {
+      "namespace_id": "SEL-N",
+      "owner_doc": "selinux_policy_contract",
+      "exclusive": true,
+      "status": "NOT_RUN",
+      "pattern": "^SEL-N0(0[1-9]|1[0-2])$",
+      "count": 12,
+      "ids": [
+        "SEL-N001", "SEL-N002", "SEL-N003", "SEL-N004", "SEL-N005", "SEL-N006",
+        "SEL-N007", "SEL-N008", "SEL-N009", "SEL-N010", "SEL-N011", "SEL-N012"
+      ]
+    },
+    {
+      "namespace_id": "REC-N",
+      "owner_doc": "native_recovery_protection_contract",
+      "exclusive": true,
+      "status": "NOT_RUN",
+      "pattern": "^REC-N0(0[1-9]|1[0-2])$",
+      "count": 12,
+      "ids": [
+        "REC-N001", "REC-N002", "REC-N003", "REC-N004", "REC-N005", "REC-N006",
+        "REC-N007", "REC-N008", "REC-N009", "REC-N010", "REC-N011", "REC-N012"
+      ]
     }
   ],
   "positive_test_namespaces": [
@@ -305,6 +379,24 @@
         "ids": [
           "A17-B01", "A17-B02", "A17-B03", "A17-B04", "A17-B05", "A17-B06",
           "A17-B07", "A17-B08", "A17-B09", "A17-B10", "A17-B11", "A17-B12"
+        ]
+      },
+      {
+        "namespace_id": "SEL-B",
+        "owner_doc": "selinux_policy_contract",
+        "count": 8,
+        "ids": [
+          "SEL-B01", "SEL-B02", "SEL-B03", "SEL-B04",
+          "SEL-B05", "SEL-B06", "SEL-B07", "SEL-B08"
+        ]
+      },
+      {
+        "namespace_id": "REC-B",
+        "owner_doc": "native_recovery_protection_contract",
+        "count": 8,
+        "ids": [
+          "REC-B01", "REC-B02", "REC-B03", "REC-B04",
+          "REC-B05", "REC-B06", "REC-B07", "REC-B08"
         ]
       }
     ],
@@ -400,9 +492,16 @@
             "status": "CLOSED_NORMATIVE_DRAFT_ONLY",
             "canonical_architecture_equivalent": "AND-B07",
             "related_blockers": ["AND-TR-B02", "AND-TR-B06", "AND-ID-B06"]
+          },
+          {
+            "doc": "selinux_policy_contract",
+            "scoped_title": "Especificação pré-implementação de políticas SELinux system_ext, domínios P1–P10 e neverallow P10–P6 (SELINUX_POLICY_NOT_IMPLEMENTED)",
+            "status": "SPECIFIED_DRAFT_PRE_IMPLEMENTATION",
+            "canonical_architecture_equivalent": "AND-B07",
+            "related_blockers": ["AND-TR-B06", "A17-B06", "SEL-B01"]
           }
         ],
-        "related_blockers": ["AND-TR-B06", "A17-B06"]
+        "related_blockers": ["AND-TR-B06", "A17-B06", "SEL-B01"]
       },
       {
         "id": "AND-B08",
@@ -415,8 +514,16 @@
         "id": "AND-B09",
         "architecture_title": "Contrato de Proteção da Recuperação Nativa Android",
         "architecture_status": "OPEN_BLOCKER",
-        "scoped_reuses": [],
-        "related_blockers": ["AND-TR-B07"]
+        "scoped_reuses": [
+          {
+            "doc": "native_recovery_protection_contract",
+            "scoped_title": "Proteção da recuperação nativa Android (AND-I07), Kill Switch P2, update_engine, IBootControl, Virtual A/B, Safe Mode, Rescue Party e paridade read-only com AOS-RECOVERY-001",
+            "status": "SPECIFIED_DRAFT_PRE_IMPLEMENTATION",
+            "canonical_architecture_equivalent": "AND-B09",
+            "related_blockers": ["AND-TR-B07", "REC-B01"]
+          }
+        ],
+        "related_blockers": ["AND-TR-B07", "REC-B01"]
       },
       {
         "id": "AND-B10",

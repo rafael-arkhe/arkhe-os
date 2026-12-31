@@ -162,10 +162,14 @@ jobs:
       - name: Run independent Python AOS-UCF S0-S9 verifier (fail-closed)
         run: python3 -O tools/scripts/verify_aos_ucf_s0_s9.py --mode self-test
 
-      - name: Run Rust AOS-JSON-C14N-1 and UCF suites (arkhe-usf)
+      - name: Run independent Python ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1 verifier (fail-closed)
+        run: python3 -O tests/test_arkhe_hardware_canonicalization_contract.py
+
+      - name: Run Rust AOS-JSON-C14N-1, Hardware C14N and UCF suites (arkhe-usf)
         run: |
           cargo test --locked -p arkhe-usf \
             --test aos_json_c14n_1_conformance_test \
+            --test arkhe_hardware_c14n_v01_conformance_test \
             --test aos_ucf_adapter_manifest_s0_s2_test \
             --test aos_ucf_adapter_manifest_s0_s9_test \
             --test aos_ucf_boundary_contracts_test \
@@ -242,5 +246,5 @@ jobs:
       - name: Run Python FFI smoke and adversarial self-tests (fail-closed)
         run: python3 bindings/python/arkhe_ffi.py
 
-      - name: Run arkhe-ffi-guard contract self-check (fail-closed)
-        run: python3 -m unittest tests/test_arkhe_ffi_guard_contract.py
+      - name: Run Python FFI contract and CI guard tests (fail-closed)
+        run: python3 -m unittest bindings/python/test_arkhe_ffi_contract.py

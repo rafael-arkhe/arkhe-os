@@ -24,6 +24,7 @@ from tools.juno_wss_conformance import (  # noqa: E402
     AOS_AUTH_EXTERNAL_AAD,
     AUTHORITY_PLANE,
     CANONICAL_ENDPOINT_REGISTRY,
+    CANONICAL_WSS_CONFORMANCE_DOC_REL_PATH,
     CANONICAL_WSS_REGISTRY_REL_PATH,
     CELESTIA_MOCHA_WSS_RECORDS,
     COSMOS_HUB_WSS_RECORDS,
@@ -1244,6 +1245,304 @@ def test_wss_layer_c_cbor_cose_adversarial_controls() -> None:
         layer_c_arkhe_contracts_pass=True,
         requested_classification=ConformanceClassification.CONFORMANCE_VERIFIED,
     )
+
+
+def test_wss_i03_rejects_automatic_https_to_wss_conversion() -> None:
+    """WSS-I03: rejeita fail-closed qualquer conversão automática https:// -> wss:// (e vice-versa)."""
+    rpc_record = next(rec for rec in JUNO_MAINNET_RECORDS if rec.record_id == "JNO-RPC-005")
+    wss_record = next(rec for rec in JUNO_MAINNET_RECORDS if rec.record_id == "JNO-WSS-001")
+
+    # 1. Conversão automática https:// -> wss:// e wss:// -> https:// falha fechado no validador de esquema
+    with pytest.raises(ProtocolConversionError) as exc_https_to_wss:
+        validate_protocol_and_scheme(rpc_record, "wss://juno-rpc.publicnode.com:443/websocket")
+    assert exc_https_to_wss.value.invariant_id == "JNO-I03"
+
+    with pytest.raises(ProtocolConversionError) as exc_wss_to_https:
+        validate_protocol_and_scheme(wss_record, "https://juno-rpc.publicnode.com/websocket")
+    assert exc_wss_to_https.value.invariant_id == "JNO-I03"
+
+    # 2. Registro que habilite conversão automática https:// -> wss:// ou injete https:// em wss_uri falha fechado
+    registry_path = REPO_ROOT / CANONICAL_WSS_REGISTRY_REL_PATH
+    registry_doc = json.loads(registry_path.read_text(encoding="utf-8"))
+
+    bad_boundary_conv = copy.deepcopy(registry_doc)
+    bad_boundary_conv["authority_boundary"]["invariants"][
+        "auto_https_to_wss_conversion_allowed"
+    ] = True
+    with pytest.raises(LayerCRejectionError) as exc_boundary_conv:
+        validate_wss_registry_document(bad_boundary_conv)
+    assert exc_boundary_conv.value.invariant_id == "WSS-I03"
+    assert exc_boundary_conv.value.error_code == "ERR_WSS_AUTO_CONVERSION_FORBIDDEN"
+
+    bad_entry_conv = copy.deepcopy(registry_doc)
+    bad_entry_conv["endpoints"][0]["auto_https_to_wss_conversion"] = True
+    with pytest.raises(LayerCRejectionError) as exc_entry_conv:
+        validate_wss_registry_document(bad_entry_conv)
+    assert exc_entry_conv.value.error_code == "ERR_WSS_AUTO_CONVERSION_FORBIDDEN"
+
+    bad_https_in_wss_slot = copy.deepcopy(registry_doc)
+    bad_https_in_wss_slot["endpoints"][0]["address_class"] = "wss_uri"
+    bad_https_in_wss_slot["endpoints"][0]["address"] = "https://juno-rpc.publicnode.com/websocket"
+    with pytest.raises(LayerCRejectionError) as exc_slot_conv:
+        validate_wss_registry_document(bad_https_in_wss_slot)
+    assert exc_slot_conv.value.invariant_id == "WSS-I03"
+    assert exc_slot_conv.value.error_code == "ERR_WSS_TAXONOMY_MISMATCH"
+
+    # 3. Camada C rejeita URI https:// onde se exige wss:// explícita
+    vectors = load_canonical_aos_cp_vectors()
+    root_vec = vectors["cose_sign1_vectors"][0]
+    verifier = WssLayerCVerifier(allowed_origins=("https://app.arkhe.internal",))
+    with pytest.raises(LayerCRejectionError) as exc_layer_c_https:
+        verifier.verify_envelope(
+            WssLayerCEnvelopeRequest(
+                endpoint_uri="https://juno-rpc.publicnode.com/websocket",
+                origin="https://app.arkhe.internal",
+                tls_verified=True,
+                tls_version="TLSv1.3",
+                frame_opcode="BINARY",
+                cose_sign1_cbor=bytes.fromhex(root_vec["cose_sign1_cbor_hex"]),
+                verifying_key=bytes.fromhex(root_vec["verifying_key_hex"]),
+                nonce="nonce-wss-i03-01",
+                monotonic_deadline_ns=2_000_000_000,
+                current_monotonic_ns=1_000_000_000,
+                revocation_state=(1, 1),
+                external_aad=AOS_AUTH_EXTERNAL_AAD,
+            )
+        )
+    assert exc_layer_c_https.value.error_code == "ERR_WSS_NON_WSS_URI"
+
+
+def test_wss_i07_rejects_authority_plane_membership_and_promoted_initial_identities() -> None:
+    """WSS-I07: rejeita registro com authority_plane_member != false ou identidade inicial promovida de NOT_OBSERVED."""
+    registry_path = REPO_ROOT / CANONICAL_WSS_REGISTRY_REL_PATH
+    registry_doc = json.loads(registry_path.read_text(encoding="utf-8"))
+    validate_wss_registry_document(registry_doc)
+
+    # 1. authority_plane_member != false no boundary ou em qualquer entrada falha fechado
+    for invalid_flag in (True, None, "false"):
+        bad_boundary = copy.deepcopy(registry_doc)
+        bad_boundary["authority_boundary"]["authority_plane_member"] = invalid_flag
+        with pytest.raises(LayerCRejectionError) as exc_boundary:
+            validate_wss_registry_document(bad_boundary)
+        assert exc_boundary.value.error_code == "ERR_WSS_AUTHORITY_PLANE_VIOLATION"
+
+        bad_entry = copy.deepcopy(registry_doc)
+        bad_entry["endpoints"][0]["authority_plane_member"] = invalid_flag
+        with pytest.raises(LayerCRejectionError) as exc_entry:
+            validate_wss_registry_document(bad_entry)
+        assert exc_entry.value.error_code == "ERR_WSS_AUTHORITY_PLANE_VIOLATION"
+
+    # 2. epistemic_gates.default_identity_state promovido de NOT_OBSERVED falha fechado
+    bad_default_id = copy.deepcopy(registry_doc)
+    bad_default_id["epistemic_gates"]["default_identity_state"] = "OBSERVED_UNVERIFIED"
+    with pytest.raises(LayerCRejectionError) as exc_default_id:
+        validate_wss_registry_document(bad_default_id)
+    assert exc_default_id.value.invariant_id == "WSS-I07"
+    assert exc_default_id.value.error_code == "ERR_WSS_INITIAL_IDENTITY_PROMOTED"
+
+    # 3. Qualquer identidade inicial promovida de NOT_OBSERVED (ou bloco ausente) falha fechado
+    for id_field in (
+        "tls_certificate_identity",
+        "provider_identity",
+        "protocol_peer_identity",
+    ):
+        for promoted_state in ("OBSERVED_UNVERIFIED", "VERIFIED_IN_SCOPE", "OBSERVED_MATCH"):
+            bad_identity = copy.deepcopy(registry_doc)
+            bad_identity["endpoints"][0]["identities"][id_field] = promoted_state
+            with pytest.raises(LayerCRejectionError) as exc_id:
+                validate_wss_registry_document(bad_identity)
+            assert exc_id.value.invariant_id == "WSS-I07"
+            assert exc_id.value.error_code == "ERR_WSS_INITIAL_IDENTITY_PROMOTED"
+
+    missing_identities = copy.deepcopy(registry_doc)
+    missing_identities["endpoints"][0]["identities"] = None
+    with pytest.raises(LayerCRejectionError) as exc_missing_id:
+        validate_wss_registry_document(missing_identities)
+    assert exc_missing_id.value.invariant_id == "WSS-I07"
+    assert exc_missing_id.value.error_code == "ERR_WSS_INITIAL_IDENTITY_INVALID"
+
+    # 4. Estado inicial acima do teto epistêmico (ex.: CONFORMANCE_VERIFIED) falha fechado
+    bad_ceiling = copy.deepcopy(registry_doc)
+    bad_ceiling["endpoints"][0]["discovery_state"] = "CONFORMANCE_VERIFIED"
+    with pytest.raises(LayerCRejectionError) as exc_ceiling:
+        validate_wss_registry_document(bad_ceiling)
+    assert exc_ceiling.value.invariant_id == "WSS-I07"
+    assert exc_ceiling.value.error_code == "ERR_WSS_INITIAL_STATE_CEILING_EXCEEDED"
+
+
+def test_wss_i11_rejects_cross_provider_chain_id_and_height_divergence() -> None:
+    """WSS-I11: rejeita divergência de chain_id e divergência de altura de bloco cross-provider."""
+    wss_juno = next(rec for rec in JUNO_MAINNET_RECORDS if rec.record_id == "JNO-WSS-001")
+
+    # 1. Divergência explícita de chain_id em endpoint WSS -> NON_CONFORMANT com WSS-I11
+    divergent_chain_obs = ProbeObservation(
+        record_id=wss_juno.record_id,
+        operation=ReadOnlyOperation.WSS_SUBSCRIBE_NEW_BLOCK.value,
+        probe_uri=wss_juno.endpoint_uri,
+        observed_at_utc=SNAPSHOT_UTC,
+        tls_verified=True,
+        tls_version="TLSv1.3",
+        http_status=101,
+        observed_chain_id="juno-2",
+        latest_block_height=45189830,
+        catching_up=False,
+        wss_newblock_height=45189830,
+        wss_unsubscribed_cleanly=True,
+        tls_subject="CN=PublicNode",
+        cometbft_node_id="node-jno-wss-001",
+        independent_verifier_id="verifier-offline-01",
+        executor_id="probe-harness-01",
+    )
+    eval_chain_div = evaluate_endpoint(wss_juno, divergent_chain_obs, reference_tip_height=45189830)
+    assert eval_chain_div.classification == ConformanceClassification.NON_CONFORMANT
+    assert "WSS-I11" in eval_chain_div.violated_invariants
+    assert eval_chain_div.cometbft_identity_status == IdentityObservationStatus.OBSERVED_MISMATCH
+
+    # 2. Ausência de chain_id em endpoint WSS -> NON_CONFORMANT com WSS-I11
+    missing_chain_obs = ProbeObservation(
+        record_id=wss_juno.record_id,
+        operation=ReadOnlyOperation.WSS_SUBSCRIBE_NEW_BLOCK.value,
+        probe_uri=wss_juno.endpoint_uri,
+        observed_at_utc=SNAPSHOT_UTC,
+        tls_verified=True,
+        tls_version="TLSv1.3",
+        http_status=101,
+        observed_chain_id=None,
+        latest_block_height=45189830,
+        catching_up=False,
+        wss_newblock_height=45189830,
+        wss_unsubscribed_cleanly=True,
+        tls_subject="CN=PublicNode",
+        cometbft_node_id="node-jno-wss-001",
+        independent_verifier_id="verifier-offline-01",
+        executor_id="probe-harness-01",
+    )
+    eval_chain_missing = evaluate_endpoint(
+        wss_juno, missing_chain_obs, reference_tip_height=45189830
+    )
+    assert eval_chain_missing.classification == ConformanceClassification.NON_CONFORMANT
+    assert "WSS-I11" in eval_chain_missing.violated_invariants
+
+    # 3. Divergência de altura cross-provider entre 3 provedores Cosmos Hub WSS no harness
+    cross_provider_obs: dict[str, ProbeObservation] = {}
+    for rec in COSMOS_HUB_WSS_RECORDS:
+        height = 34557400 if rec.record_id == "CSH-WSS-003" else 34557550
+        cross_provider_obs[rec.record_id] = ProbeObservation(
+            record_id=rec.record_id,
+            operation=ReadOnlyOperation.WSS_SUBSCRIBE_NEW_BLOCK.value,
+            probe_uri=rec.endpoint_uri,
+            observed_at_utc=SNAPSHOT_UTC,
+            tls_verified=True,
+            tls_version="TLSv1.3",
+            http_status=101,
+            observed_chain_id="cosmoshub-4",
+            latest_block_height=height,
+            catching_up=False,
+            wss_newblock_height=height,
+            wss_unsubscribed_cleanly=True,
+            tls_subject=f"CN={rec.provider}",
+            cometbft_node_id=f"node-{rec.record_id.lower()}",
+            independent_verifier_id="verifier-offline-01",
+            executor_id="probe-harness-01",
+        )
+
+    report = run_conformance_harness(
+        COSMOS_HUB_WSS_RECORDS,
+        FixtureProbeTransport(cross_provider_obs),
+        generated_at_utc=SNAPSHOT_UTC,
+    )
+    evals_by_id = {ev.record_id: ev for ev in report.evaluations}
+    assert (
+        evals_by_id["CSH-WSS-001"].classification == ConformanceClassification.CONFORMANCE_VERIFIED
+    )
+    assert (
+        evals_by_id["CSH-WSS-002"].classification == ConformanceClassification.CONFORMANCE_VERIFIED
+    )
+    assert evals_by_id["CSH-WSS-003"].classification == ConformanceClassification.NON_CONFORMANT
+    assert evals_by_id["CSH-WSS-003"].height_drift_from_tip == 150
+    assert "WSS-I11" in evals_by_id["CSH-WSS-003"].violated_invariants
+    assert report.network_summaries[0].verified_read_only_count == 2
+    assert report.network_summaries[0].non_conformant_count == 1
+
+    # 4. Endpoint archive com desvio cross-provider acima do limite -> DEGRADED com WSS-I11
+    archive_rec = next(rec for rec in JUNO_MAINNET_RECORDS if rec.record_id == "JNO-RPC-013")
+    archive_lag_obs = ProbeObservation(
+        record_id=archive_rec.record_id,
+        operation=ReadOnlyOperation.RPC_STATUS.value,
+        probe_uri=archive_rec.endpoint_uri,
+        observed_at_utc=SNAPSHOT_UTC,
+        tls_verified=True,
+        tls_version="TLSv1.3",
+        http_status=200,
+        observed_chain_id="juno-1",
+        latest_block_height=45189000,
+        catching_up=False,
+        tls_subject="CN=Juno Archive/Kintsugi",
+        cometbft_node_id="node-jno-rpc-013",
+        independent_verifier_id="verifier-offline-01",
+        executor_id="probe-harness-01",
+    )
+    eval_archive = evaluate_endpoint(archive_rec, archive_lag_obs, reference_tip_height=45189830)
+    assert eval_archive.classification == ConformanceClassification.DEGRADED
+    assert eval_archive.height_drift_from_tip == 830
+    assert "WSS-I11" in eval_archive.violated_invariants
+
+
+def test_wss_endpoint_conformance_contract_doc_present_and_complete() -> None:
+    """Falha fechado se docs/contracts/AOS-WSS-ENDPOINT-CONFORMANCE-v0.1.md for removido ou mutilado."""
+    contract_path = REPO_ROOT / CANONICAL_WSS_CONFORMANCE_DOC_REL_PATH
+    assert contract_path.is_file(), (
+        f"FAIL_CLOSED: contrato normativo obrigatório ausente em {CANONICAL_WSS_CONFORMANCE_DOC_REL_PATH}."
+    )
+    content = contract_path.read_text(encoding="utf-8")
+
+    # Travas epistêmicas, referência ao registro e trava arquitetural obrigatória
+    required_clauses = (
+        "AOS-WSS-ENDPOINT-CONFORMANCE-v0.1",
+        "AOS-WSS-ENDPOINT-REGISTRY-v0.1.json",
+        "ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1.md",
+        "IMPLEMENTATION = NOT_AUTHORIZED",
+        "FREEZE = NOT_AUTHORIZED",
+        "Authority Plane",
+        "Conexão segura ≠ autorização",
+        "Entrega confiável ≠ execução comprovada",
+        "Reconexão ≠ recuperação comprovada",
+        # Camada A: Transporte
+        "layer_a_transport",
+        "TLS",
+        "handshake",
+        "Peer ID",
+        # Camada B: Protocolo (7 famílias)
+        "layer_b_protocol",
+        "libp2p",
+        "Nostr",
+        "EVM",
+        "Solana",
+        "Substrate",
+        "Filecoin",
+        "Cosmos",
+        # Camada C: Contratos Arkhe
+        "layer_c_arkhe_contracts",
+        "CBOR",
+        "COSE_Sign1",
+        "replay",
+        "ACK != COMPLETED",
+        "UNCONFIRMED",
+        "AOS-CBOR-C14N-1",
+        "ARKHE-AOS-AUTH-001-v1",
+    )
+    for clause in required_clauses:
+        assert clause in content, (
+            f"FAIL_CLOSED: cláusula normativa obrigatória ausente em "
+            f"{CANONICAL_WSS_CONFORMANCE_DOC_REL_PATH}: {clause!r}"
+        )
+
+    # Cobertura 12/12 de WSS-I01..WSS-I12 no documento normativo
+    for idx in range(1, 13):
+        inv = f"WSS-I{idx:02d}"
+        assert inv in content, (
+            f"FAIL_CLOSED: invariante {inv} ausente em {CANONICAL_WSS_CONFORMANCE_DOC_REL_PATH}."
+        )
 
 
 def test_rejects_address_taxonomy_mixing_wss_i03() -> None:

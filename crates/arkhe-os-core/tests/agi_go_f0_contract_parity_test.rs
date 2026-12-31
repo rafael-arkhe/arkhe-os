@@ -4369,6 +4369,60 @@ fn load_all_agi_go_schemas(contracts_dir: &Path) -> Result<BTreeMap<String, Valu
     Ok(schemas)
 }
 
+fn validate_unique_agi_go_contract_ids(schemas: &BTreeMap<String, Value>) -> Result<(), String> {
+    let mut owners: BTreeMap<String, String> = BTreeMap::new();
+    for (filename, schema) in schemas {
+        let mut declared_ids: BTreeSet<String> = BTreeSet::new();
+        if let Some(root_cid) = schema
+            .pointer("/x-aos-contract/contract_id")
+            .and_then(Value::as_str)
+        {
+            declared_ids.insert(root_cid.to_string());
+        }
+        if let Some(covered) = schema
+            .pointer("/x-aos-contract/covered_logical_contracts")
+            .and_then(Value::as_array)
+        {
+            for item in covered {
+                if let Some(cid) = item.as_str() {
+                    declared_ids.insert(cid.to_string());
+                }
+            }
+        }
+        if let Some(prop_cid) = schema
+            .pointer("/properties/contract_id/const")
+            .and_then(Value::as_str)
+        {
+            declared_ids.insert(prop_cid.to_string());
+        }
+        if let Some(defs) = schema.get("$defs").and_then(Value::as_object) {
+            for def_schema in defs.values() {
+                if let Some(def_cid) = def_schema
+                    .pointer("/properties/contract_id/const")
+                    .and_then(Value::as_str)
+                {
+                    declared_ids.insert(def_cid.to_string());
+                }
+            }
+        }
+
+        if declared_ids.is_empty() {
+            return Err(format!(
+                "{filename}: nenhum contract_id declarado em x-aos-contract ou properties"
+            ));
+        }
+
+        for cid in declared_ids {
+            if let Some(prev_owner) = owners.insert(cid.clone(), filename.clone()) {
+                return Err(format!(
+                    "violação SSOT: contract_id duplicado '{cid}' definido simultaneamente em '{prev_owner}' e '{filename}'"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn load_contract_ids_by_filename(contracts_dir: &Path) -> Result<BTreeMap<String, String>, String> {
     let entries = fs::read_dir(contracts_dir).map_err(|err| {
         format!(
@@ -4838,6 +4892,21 @@ fn enforces_agi_go_cross_contract_parity_and_id_resolution() {
         6,
         "devem existir exatamente 6 schemas SSOT AGI-GO-*.schema.json em docs/contracts/"
     );
+    validate_unique_agi_go_contract_ids(&schemas).expect(
+        "nenhum contract_id pode ser definido simultaneamente em dois schemas AGI-GO-*.schema.json",
+    );
+    // Teste negativo fail-closed: colisão de contract_id entre dois schemas AGI-GO-*.schema.json
+    let mut dup_contract_id_schemas = schemas.clone();
+    dup_contract_id_schemas.insert(
+        "AGI-GO-GOVERNANCE-EVIDENCE-001.schema.json".to_string(),
+        json!({
+            "x-aos-contract": { "contract_id": "AGI-GO-CONTAINMENT-SIGNAL-001" }
+        }),
+    );
+    let err_dup_cid = validate_unique_agi_go_contract_ids(&dup_contract_id_schemas).expect_err(
+        "contract_id duplicado entre dois schemas AGI-GO-*.schema.json deve falhar fechado",
+    );
+    assert!(err_dup_cid.contains("contract_id duplicado"));
     for filename in schemas.keys() {
         assert!(
             !filename.contains("-v0.2"),

@@ -1,16 +1,22 @@
-"""Suíte consumidora fail-closed para ARKHE-BIOMEDICAL-EVIDENCE-CONTRACT-v0.1.
+"""Suíte consumidora fail-closed (4 camadas) para ARKHE-BIOMEDICAL-EVIDENCE-CONTRACT-v0.1.
 
 Valida diretamente do disco em modo fail-closed (veredito INDETERMINATE em caso
 de violação):
 - `docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-CONTRACT-v0.1.md`:
   - bloco delimitado de estado epistêmico (`ARCHITECTURE=NOT_FROZEN`,
-    `IMPLEMENTATION=NOT_AUTHORIZED`, `FREEZE=NOT_AUTHORIZED`,
-    `CLINICAL_RELEASE=NOT_AUTHORIZED`, `SELF_VERIFICATION=FORBIDDEN`);
-  - invariantes `BIO-E-I01..BIO-E-I10`, `BIO-I01..BIO-I15` e `BR-I01..BR-I12`;
-  - matriz epistêmica `B0–B6` com bloqueio de `B4–B6` em `v0.1`;
-  - vocabulário fechado de declarações não permitidas `DNP-01..DNP-12`;
-  - delimitação explícita `V3_SCOPE` (`IN_SCOPE` vs `OUT_OF_SCOPE`);
+    `IMPLEMENTATION=NOT_AUTHORIZED`, `CLINICAL_VALIDATION=NOT_ESTABLISHED`,
+    `REGULATORY_QUALIFICATION=NOT_ESTABLISHED`, `REAL_PARTICIPANT_DATA=NOT_ACQUIRED`,
+    `V3_SCOPE=DIGITAL_BIOMARKERS_ONLY`);
+  - ausência estrita de `V3_PREGATE_NON_CLINICAL`, `"Declarações Não Permitidas"` e
+    enquadramento brasileiro indevido em `BR-I01..BR-I12`;
+  - invariantes `BIO-E-I01..BIO-E-I10`, `BIO-I01..BIO-I15` e `BR-I01..BR-I12` de gate;
+  - matriz epistêmica interna `B0–B6` com bloqueio de `B4–B6`;
+  - matriz determinística `does_not_prove[]` (`DNP-01..DNP-12`, `SR-02`/`F04`);
+  - delimitação estrita `V3_SCOPE=DIGITAL_BIOMARKERS_ONLY` (`DiMe_V3`/`DiMe_V3_PLUS`);
+  - bloco `BIO-SR-FOUR-LAYER` (`SR-01..SR-05`, `F07`, `COU_MIGRATION_RECORD`, 4 camadas);
   - composição somente leitura com `docs/contracts/AOS-PROVENANCE-001.schema.json` (`v0.4.0`).
+- Paridade 4-camadas com `docs/contracts/ARKHE-BIOMEDICAL-COU-001.schema.json` (`v0.2`) e
+  `docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json`.
 """
 
 from __future__ import annotations
@@ -28,17 +34,17 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-CONTRACT-v0.1.md")
 COU_SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-COU-001.schema.json")
+POLICY_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json")
 PROVENANCE_SCHEMA_REL_PATH = Path("docs/contracts/AOS-PROVENANCE-001.schema.json")
 AUTH_SCHEMA_REL_PATH = Path("docs/contracts/AOS-AUTH-001.schema.json")
 
 EXPECTED_DRAFT = "https://json-schema.org/draft/2020-12/schema"
-EXPECTED_COU_SCHEMA_ID = "https://arkhe.computer/schemas/context-of-use-record-v0.1.schema.json"
+EXPECTED_COU_SCHEMA_ID = "https://arkhe.computer/schemas/context-of-use-record-v0.2.schema.json"
 EXPECTED_PROVENANCE_SCHEMA_ID = (
     "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
 )
 EXPECTED_AUTH_SCHEMA_ID = "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
 EXPECTED_PROVENANCE_DIGEST_REF = f"{EXPECTED_PROVENANCE_SCHEMA_ID}#/$defs/PrefixedDigest"
-EXPECTED_AUTH_SIG_REF = f"{EXPECTED_AUTH_SCHEMA_ID}#/$defs/DecisionSignature"
 EXPECTED_PROVENANCE_CONTRACT_ID = "AOS-PROVENANCE-001"
 EXPECTED_PROVENANCE_VERSION = "0.4.0"
 EXPECTED_PROVENANCE_INTEGRITY: tuple[str, ...] = ("INTACT", "ALTERED", "NOT_CHECKABLE")
@@ -59,16 +65,28 @@ EXPECTED_BIO_CORE_INVARIANTS: tuple[str, ...] = tuple(f"BIO-I{i:02d}" for i in r
 EXPECTED_BR_INVARIANTS: tuple[str, ...] = tuple(f"BR-I{i:02d}" for i in range(1, 13))
 EXPECTED_B_LEVELS: tuple[str, ...] = tuple(f"B{i}" for i in range(0, 7))
 EXPECTED_DNP_CODES: tuple[str, ...] = tuple(f"DNP-{i:02d}" for i in range(1, 13))
+EXPECTED_SR_CODES: tuple[str, ...] = ("SR-01", "SR-02", "SR-03", "SR-04", "SR-05")
+EXPECTED_ENFORCEMENT_LAYERS: tuple[str, ...] = (
+    "L1_JSON_SCHEMA_DRAFT_2020_12",
+    "L2_POLICY_RESOLVER",
+    "L3_SEMANTIC_VALIDATOR_EX_I03",
+    "L4_EVIDENCE_INTEGRITY_VERIFIER",
+)
 
 REQUIRED_EPISTEMIC_LOCKS: tuple[str, ...] = (
     "ARKHE-BIOMEDICAL-EVIDENCE-CONTRACT-v0.1",
+    "ARKHE-BIOMEDICAL-SCHEMA-SEMANTIC-RESOLUTIONS-v0.1",
     "SPECIFIED_DRAFT",
     "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
     EXPECTED_PROVENANCE_SCHEMA_ID,
+    "V3_SCOPE=DIGITAL_BIOMARKERS_ONLY",
     "ARCHITECTURE=NOT_FROZEN",
     "IMPLEMENTATION=NOT_AUTHORIZED",
     "FREEZE=NOT_AUTHORIZED",
     "CLINICAL_RELEASE=NOT_AUTHORIZED",
+    "CLINICAL_VALIDATION=NOT_ESTABLISHED",
+    "REGULATORY_QUALIFICATION=NOT_ESTABLISHED",
+    "REAL_PARTICIPANT_DATA=NOT_ACQUIRED",
     "AUTONOMOUS_CLINICAL_DECISION=NOT_AUTHORIZED",
     "REAL_PATIENT_PHI=NOT_AUTHORIZED",
     "SELF_VERIFICATION=FORBIDDEN",
@@ -82,10 +100,21 @@ FORBIDDEN_PROMOTION_TOKENS: tuple[str, ...] = (
     "IMPLEMENTATION=AUTHORIZED",
     "FREEZE=AUTHORIZED",
     "CLINICAL_RELEASE=AUTHORIZED",
+    "CLINICAL_VALIDATION=ESTABLISHED",
+    "REGULATORY_QUALIFICATION=ESTABLISHED",
+    "REAL_PARTICIPANT_DATA=ACQUIRED",
     "AUTONOMOUS_CLINICAL_DECISION=AUTHORIZED",
     "REAL_PATIENT_PHI=AUTHORIZED",
     "SELF_VERIFICATION=ALLOWED",
     "ACTION_GATE_BYPASS=ALLOWED",
+)
+
+FORBIDDEN_RECONCILED_LEGACY_TOKENS: tuple[str, ...] = (
+    "V3_PREGATE_NON_CLINICAL",
+    "Declarações Não Permitidas",
+    "ANVISA RDC",
+    "Ato Médico",
+    "NOTIVISA",
 )
 
 BLOCK_MARKERS: dict[str, tuple[str, str]] = {
@@ -102,11 +131,19 @@ BLOCK_MARKERS: dict[str, tuple[str, str]] = {
     ),
     "br_invariants": ("<!-- BEGIN: BIO-BR-INVARIANTS -->", "<!-- END: BIO-BR-INVARIANTS -->"),
     "v3_scope": ("<!-- BEGIN: BIO-V3-SCOPE -->", "<!-- END: BIO-V3-SCOPE -->"),
+    "sr_four_layer": ("<!-- BEGIN: BIO-SR-FOUR-LAYER -->", "<!-- END: BIO-SR-FOUR-LAYER -->"),
     "provenance": (
         "<!-- BEGIN: BIO-PROVENANCE-COMPOSITION -->",
         "<!-- END: BIO-PROVENANCE-COMPOSITION -->",
     ),
 }
+
+SYNTHETIC_PROHIBITED_STAGES: frozenset[str] = frozenset({"B3", "B4", "B5", "B6"})
+UTC_9_DIGITS_RE = re.compile(
+    r"^(?P<year>[0-9]{4})-(?P<month>0[1-9]|1[0-2])-(?P<day>0[1-9]|[12][0-9]|3[01])"
+    r"T(?P<hour>[01][0-9]|2[0-3]):(?P<minute>[0-5][0-9]):(?P<second>[0-5][0-9])"
+    r"\.(?P<nanos>[0-9]{9})Z$"
+)
 
 
 class BiomedicalEvidenceContractError(ValueError):
@@ -126,7 +163,7 @@ def _load_text(path: Path) -> str:
 
 def _load_json(path: Path) -> dict[str, Any]:
     if not path.is_file():
-        raise BiomedicalEvidenceContractError(f"schema canônico ausente: {path}")
+        raise BiomedicalEvidenceContractError(f"artefato JSON canônico ausente: {path}")
     return json.loads(path.read_text(encoding="utf-8"))
 
 
@@ -157,7 +194,11 @@ def _extract_table_first_column_codes(block: str) -> list[str]:
         if not cells:
             continue
         first = cells[0].strip("`").strip()
-        if not first or first.startswith("---") or first in ("Invariante", "Nível", "Código"):
+        if (
+            not first
+            or first.startswith("---")
+            or first in ("Invariante", "Nível", "Código", "Resolução")
+        ):
             continue
         codes.append(first)
     return codes
@@ -182,6 +223,12 @@ def validate_biomedical_evidence_document(repo_root: Path) -> None:
     provenance_schema = _load_json(repo_root / PROVENANCE_SCHEMA_REL_PATH)
     errors: list[str] = []
 
+    for legacy_token in FORBIDDEN_RECONCILED_LEGACY_TOKENS:
+        if legacy_token in doc_text:
+            errors.append(
+                f"termo legado divergente proibido presente no documento reconciliado: {legacy_token}"
+            )
+
     blocks: dict[str, str] = {}
     for name, (begin, end) in BLOCK_MARKERS.items():
         try:
@@ -197,7 +244,6 @@ def validate_biomedical_evidence_document(repo_root: Path) -> None:
         if lock not in epistemic_block:
             errors.append(f"trava epistêmica obrigatória ausente em BIO-EPISTEMIC-STATE: {lock}")
 
-    # Verifica ausência de promoções proibidas fora da menção explícita de bloqueio em DNP-12 / OUT_OF_SCOPE
     for forbidden in FORBIDDEN_PROMOTION_TOKENS:
         if forbidden in epistemic_block:
             errors.append(f"promoção proibida detectada em BIO-EPISTEMIC-STATE: {forbidden}")
@@ -232,8 +278,13 @@ def validate_biomedical_evidence_document(repo_root: Path) -> None:
         "BIO-DNP-VOCABULARY",
         errors,
     )
+    _validate_exact_sequence(
+        blocks["sr_four_layer"],
+        EXPECTED_SR_CODES,
+        "BIO-SR-FOUR-LAYER",
+        errors,
+    )
 
-    # Verifica que B4..B6 permanecem NOT_AUTHORIZED na matriz B0-B6
     matrix_lines = {
         line.strip("|").split("|")[0].strip().strip("`"): line
         for line in blocks["evidence_matrix"].splitlines()
@@ -242,24 +293,60 @@ def validate_biomedical_evidence_document(repo_root: Path) -> None:
     for clinical_level in ("B4", "B5", "B6"):
         row = matrix_lines.get(clinical_level, "")
         if "NOT_AUTHORIZED" not in row:
-            errors.append(f"nível clínico {clinical_level} deve declarar NOT_AUTHORIZED em v0.1")
+            errors.append(f"nível clínico {clinical_level} deve declarar NOT_AUTHORIZED")
 
-    # Verifica delimitação V3_SCOPE
+    dnp_block = blocks["dnp_vocabulary"]
+    for required_dnp_token in (
+        "DNP-05",
+        "DNP-06",
+        "DNP-07",
+        "DNP-11",
+        "DNP-12",
+        "NOT_ASSESSED",
+        "DiMe V3",
+    ):
+        if required_dnp_token not in dnp_block:
+            errors.append(f"token obrigatório ausente em BIO-DNP-VOCABULARY: {required_dnp_token}")
+
     v3_block = blocks["v3_scope"]
     for required_v3_token in (
-        "V3_SCOPE",
-        "V3_PREGATE_NON_CLINICAL",
+        "V3_SCOPE=DIGITAL_BIOMARKERS_ONLY",
+        "DiMe_V3",
+        "DiMe_V3_PLUS",
+        "DIGITAL_BIOMARKERS",
+        "DRUG_DISCOVERY",
+        "CLINICAL_TRIALS",
+        "NOT_APPLICABLE_AS_PRIMARY_FRAMEWORK",
         "IN_SCOPE",
         "OUT_OF_SCOPE",
         "ARCHITECTURE=NOT_FROZEN",
         "IMPLEMENTATION=NOT_AUTHORIZED",
-        "CONTEXT_OF_USE_RECORD",
+        "CLINICAL_VALIDATION=NOT_ESTABLISHED",
+        "REGULATORY_QUALIFICATION=NOT_ESTABLISHED",
+        "REAL_PARTICIPANT_DATA=NOT_ACQUIRED",
         "ARKHE-BIOMEDICAL-COU-001.schema.json",
+        "ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json",
     ):
         if required_v3_token not in v3_block:
             errors.append(f"token obrigatório ausente em BIO-V3-SCOPE: {required_v3_token}")
 
-    # Verifica paridade read-only com AOS-PROVENANCE-001.schema.json (v0.4.0)
+    sr_block = blocks["sr_four_layer"]
+    for required_sr_token in (
+        *EXPECTED_SR_CODES,
+        *EXPECTED_ENFORCEMENT_LAYERS,
+        "F07",
+        "COU_MIGRATION_RECORD",
+        "POLICY_UNDEFINED",
+        "DNP_ASSESSMENT_INCOMPLETE",
+        "EX-I03",
+        "DIGEST_FORMAT_VALID",
+        "DIGEST_MATCH",
+        "DIGEST_MISMATCH",
+        "DIGEST_NOT_VERIFIED",
+    ):
+        if required_sr_token not in sr_block:
+            errors.append(f"token obrigatório ausente em BIO-SR-FOUR-LAYER: {required_sr_token}")
+
     prov_block = blocks["provenance"]
     if provenance_schema.get("$id") != EXPECTED_PROVENANCE_SCHEMA_ID:
         errors.append("AOS-PROVENANCE-001.schema.json possui $id divergente do esperado")
@@ -284,7 +371,6 @@ def validate_biomedical_evidence_document(repo_root: Path) -> None:
                 f"paridade read-only com AOS-PROVENANCE-001 ausente: {required_prov_token}"
             )
 
-    # Verifica cobertura em .github/workflows/contracts-guard.yml
     workflow_path = repo_root / ".github/workflows/contracts-guard.yml"
     if workflow_path.is_file():
         wf_text = workflow_path.read_text(encoding="utf-8")
@@ -328,16 +414,38 @@ def test_biomedical_evidence_fails_closed_when_document_missing(tmp_path: Path) 
         ("implementation_authorized", "IMPLEMENTATION=NOT_AUTHORIZED", "IMPLEMENTATION=AUTHORIZED"),
         ("freeze_authorized", "FREEZE=NOT_AUTHORIZED", "FREEZE=AUTHORIZED"),
         (
-            "clinical_release_authorized",
-            "CLINICAL_RELEASE=NOT_AUTHORIZED",
-            "CLINICAL_RELEASE=AUTHORIZED",
+            "clinical_validation_established",
+            "CLINICAL_VALIDATION=NOT_ESTABLISHED",
+            "CLINICAL_VALIDATION=ESTABLISHED",
+        ),
+        (
+            "regulatory_qualification_established",
+            "REGULATORY_QUALIFICATION=NOT_ESTABLISHED",
+            "REGULATORY_QUALIFICATION=ESTABLISHED",
+        ),
+        (
+            "real_participant_data_acquired",
+            "REAL_PARTICIPANT_DATA=NOT_ACQUIRED",
+            "REAL_PARTICIPANT_DATA=ACQUIRED",
+        ),
+        (
+            "reintroduce_v3_pregate_non_clinical",
+            "V3_SCOPE=DIGITAL_BIOMARKERS_ONLY",
+            "V3_SCOPE=V3_PREGATE_NON_CLINICAL",
+        ),
+        (
+            "reintroduce_declaracoes_nao_permitidas",
+            "Matriz Canônica `does_not_prove[]`",
+            "Declarações Não Permitidas",
         ),
         ("missing_bio_e_i10", "| `BIO-E-I10` |", "| `BIO-E-I99` |"),
         ("missing_bio_i15", "| `BIO-I15` |", "| `BIO-I99` |"),
         ("missing_br_i12", "| `BR-I12` |", "| `BR-I99` |"),
         ("missing_dnp_12", "| `DNP-12` |", "| `DNP-99` |"),
+        ("missing_sr_05", "| `SR-05` |", "| `SR-99` |"),
         ("missing_b6_level", "| `B6` |", "| `B9` |"),
         ("missing_v3_scope_block", "<!-- BEGIN: BIO-V3-SCOPE -->", "<!-- REMOVED -->"),
+        ("missing_sr_four_layer_block", "<!-- BEGIN: BIO-SR-FOUR-LAYER -->", "<!-- REMOVED -->"),
         (
             "tampered_provenance_id",
             EXPECTED_PROVENANCE_SCHEMA_ID,
@@ -351,7 +459,7 @@ def test_biomedical_evidence_document_rejects_tampering(
     target: str,
     replacement: str,
 ) -> None:
-    """Qualquer remoção ou adulteração de trava, invariante, matriz ou bloco deve falhar fechado."""
+    """Qualquer remoção, regressão legada ou adulteração de trava/bloco deve falhar fechado."""
     doc_dst = _copy_contract_env(tmp_path)
     original = doc_dst.read_text(encoding="utf-8")
     mutated = re.sub(re.escape(target), replacement, original, count=1)
@@ -364,21 +472,9 @@ def test_biomedical_evidence_document_rejects_tampering(
 
 
 # ---------------------------------------------------------------------------
-# Etapa B — Paridade e Validação JSON Schema Draft 2020-12 (`S1/S2`) do
-# CONTEXT_OF_USE_RECORD canônico (`ARKHE-BIOMEDICAL-COU-001.schema.json`)
+# Paridade 4-Camadas (L1 JSON Schema, L2 Policy Resolver, L3 Semantic EX-I03,
+# L4 Integrity Verifier) com ARKHE-BIOMEDICAL-COU-001.schema.json (v0.2)
 # ---------------------------------------------------------------------------
-
-DOMAIN_DNP_CODES: dict[str, tuple[str, ...]] = {
-    "DRUG_DISCOVERY": ("DNP-DD-01", "DNP-DD-02"),
-    "CLINICAL_TRIALS": ("DNP-CT-01", "DNP-CT-02"),
-    "DIGITAL_BIOMARKERS": ("DNP-DB-01", "DNP-DB-02"),
-}
-SYNTHETIC_PROHIBITED_STAGES: frozenset[str] = frozenset({"B3", "B4", "B5", "B6"})
-UTC_9_DIGITS_RE = re.compile(
-    r"^(?P<year>[0-9]{4})-(?P<month>0[1-9]|1[0-2])-(?P<day>0[1-9]|[12][0-9]|3[01])"
-    r"T(?P<hour>[01][0-9]|2[0-3]):(?P<minute>[0-5][0-9]):(?P<second>[0-5][0-9])"
-    r"\.(?P<nanos>[0-9]{9})Z$"
-)
 
 
 def _check_closed_objects(node: Any, path: str, errors: list[str]) -> None:
@@ -398,13 +494,13 @@ def _check_closed_objects(node: Any, path: str, errors: list[str]) -> None:
             _check_closed_objects(item, f"{path}[{idx}]", errors)
 
 
-def _validate_strict_utc_nanoseconds(value: object) -> None:
-    """Valida formato UTC com 9 dígitos fracionários e data calendárica gregoriana real."""
+def _validate_ex_i03_real_calendar_utc(value: object) -> None:
+    """Camada 3 (EX-I03): valida formato UTC com 9 dígitos fracionários e data calendárica real."""
     if not isinstance(value, str):
-        raise ValueError("created_at deve ser string UTC com 9 dígitos fracionários")
+        raise ValueError("EX-I03: timestamp deve ser string UTC com 9 dígitos fracionários")
     match = UTC_9_DIGITS_RE.match(value)
     if match is None:
-        raise ValueError(f"created_at fora do formato UTC com 9 dígitos fracionários: {value!r}")
+        raise ValueError(f"EX-I03: timestamp fora do formato UTC 9 dígitos: {value!r}")
     datetime(
         int(match.group("year")),
         int(match.group("month")),
@@ -416,27 +512,123 @@ def _validate_strict_utc_nanoseconds(value: object) -> None:
     )
 
 
+def _derive_layer2_policy(
+    policy: dict[str, Any],
+    record: dict[str, Any],
+) -> tuple[str, set[str], list[str]]:
+    """Camada 2 (Policy Resolver): deriva required_evidence_level e does_not_prove[] esperados."""
+    errors: list[str] = []
+    decision_consequence = record.get("decision_context", {}).get("decision_consequence")
+    consequence_map = policy["evidence_level_policy"][
+        "decision_consequence_to_required_evidence_level"
+    ]
+    if decision_consequence not in consequence_map:
+        required_level = policy["evidence_level_policy"]["unlisted_decision_consequence_result"]
+        errors.append(f"SR-01: {required_level} para decision_consequence={decision_consequence!r}")
+    else:
+        required_level = consequence_map[decision_consequence]
+
+    domain = record.get("domain")
+    inputs = record.get("dnp_derivation_inputs", {})
+    predicates = {
+        "domain": domain,
+        "claim_type": inputs.get("claim_type"),
+        "output_type": inputs.get("output_type"),
+        "evidence_origin": inputs.get("evidence_origin"),
+        "decision_consequence": decision_consequence,
+    }
+    missing_predicates = [k for k, v in predicates.items() if not v]
+    if missing_predicates:
+        errors.append(
+            f"SR-02: DNP_ASSESSMENT_INCOMPLETE (predicados ausentes: {missing_predicates})"
+        )
+        return required_level, set(), errors
+
+    required_dnp: set[str] = set(policy["dnp_derivation_policy"]["universal_dnp_codes"])
+
+    if domain == "DIGITAL_BIOMARKERS" and predicates["claim_type"] == "DIAGNOSTIC":
+        required_dnp.add("DNP-03")
+    if predicates["evidence_origin"] in {"SYNTHETIC", "MIXED_SYNTHETIC_AND_REAL"} or any(
+        src.get("is_synthetic") is True for src in record.get("data_sources", [])
+    ):
+        required_dnp.add("DNP-05")
+    if predicates["evidence_origin"] == "RETROSPECTIVE_REAL" or (
+        record.get("evidence_assessment", {}).get("achieved_evidence_level") == "B3"
+    ):
+        required_dnp.add("DNP-08")
+    migration = record.get("cou_migration_record")
+    if predicates["output_type"] in {"EXTRAPOLATED_SCORE", "CROSS_COHORT_PREDICTION"} or (
+        isinstance(migration, dict)
+        and migration.get("evidence_transfer_disposition") != "TRANSFER_ACCEPTED_FOR_DECLARED_SCOPE"
+    ):
+        required_dnp.add("DNP-11")
+    if any(
+        src.get("transformation", {}).get("semantic_loss_status")
+        in {"NOT_ASSESSED", "ASSESSED_PRESENT"}
+        for src in record.get("data_sources", [])
+    ):
+        required_dnp.add("DNP-12")
+
+    return required_level, required_dnp, errors
+
+
 def _valid_cou_record(
     *,
     domain: str = "DRUG_DISCOVERY",
     maturity_stage: str = "B1",
     primary_framework: str = "ASME_VV40",
+    dime_v3_applicability: str = "NOT_APPLICABLE_AS_PRIMARY_FRAMEWORK",
     is_synthetic: bool = True,
     source_type: str = "SYNTHETIC",
+    semantic_loss_status: str = "ASSESSED_PRESENT",
     created_at: str = "2026-12-31T09:10:00.123456789Z",
 ) -> dict[str, Any]:
-    """Constrói um CONTEXT_OF_USE_RECORD positivo compatível com ARKHE-BIOMEDICAL-COU-001."""
+    """Constrói um CONTEXT_OF_USE_RECORD v0.2 positivo compatível com as 4 camadas."""
+    transformation: dict[str, Any] = {
+        "transformation_type": "FHIR_TO_OMOP",
+        "transformation_version": "1.0.0",
+        "transformation_ref": "tx-fhir-to-omop-001",
+        "mapping_spec_ref": "map-omop-cdm-v5-4",
+        "semantic_loss_status": semantic_loss_status,
+    }
+    if semantic_loss_status == "ASSESSED_PRESENT":
+        transformation["semantic_loss_declared"] = [
+            "FHIR_EXTENSION_PROVENANCE_DROPPED_IN_OMOP_CDM_V5_4",
+        ]
+        transformation["assessment_method_ref"] = "method-semantic-diff-v1"
+    elif semantic_loss_status == "ASSESSED_NONE":
+        transformation["semantic_loss_declared"] = []
+        transformation["assessment_method_ref"] = "method-semantic-diff-v1"
+
+    dnp = [
+        "DNP-01",
+        "DNP-02",
+        "DNP-04",
+        "DNP-06",
+        "DNP-07",
+        "DNP-09",
+        "DNP-10",
+    ]
+    if is_synthetic:
+        dnp.append("DNP-05")
+    if maturity_stage == "B3":
+        dnp.append("DNP-08")
+    if semantic_loss_status in {"NOT_ASSESSED", "ASSESSED_PRESENT"}:
+        dnp.append("DNP-12")
+
     return {
-        "schema_version": "arkhe.biomedical.cou.v0.1",
+        "schema_version": "arkhe.biomedical.cou.v0.2",
         "contract_id": "ARKHE-BIOMEDICAL-COU-001",
         "epistemic_guard": {
             "architecture": "NOT_FROZEN",
             "implementation": "NOT_AUTHORIZED",
             "clinical_validation": "NOT_ESTABLISHED",
             "regulatory_qualification": "NOT_ESTABLISHED",
+            "real_participant_data": "NOT_ACQUIRED",
+            "v3_scope": "DIGITAL_BIOMARKERS_ONLY",
         },
         "cou_id": f"cou-bio-pregate-{domain.lower()}-2026-001",
-        "cou_version": "0.1.0",
+        "cou_version": "0.2.0",
         "cou_status": "SPECIFIED_DRAFT",
         "domain": domain,
         "question_of_interest": (
@@ -454,6 +646,7 @@ def _valid_cou_record(
         },
         "decision_context": {
             "decision_role": "PRIORITIZATION_ASSIST",
+            "risk_level": "LOW",
             "decision_consequence": "LOW",
             "model_influence": "LOW",
             "prohibited_decisions": [
@@ -464,7 +657,7 @@ def _valid_cou_record(
         },
         "population": {
             "target_population": "Coorte de referência não intervencionista delimitada em protocolo.",
-            "inclusion_criteria": ["PROTOCOLO_CONGELADO_V0_1"],
+            "inclusion_criteria": ["PROTOCOLO_CONGELADO_V0_2"],
             "exclusion_criteria": ["DADOS_IDENTIFICAVEIS_PACIENTE_REAL_PHI"],
             "out_of_scope_populations": ["USO_CLINICO_ASSISTENCIAL_DIRETO"],
         },
@@ -473,10 +666,7 @@ def _valid_cou_record(
                 "source_id": "src-bio-pregate-001",
                 "source_type": source_type,
                 "is_synthetic": is_synthetic,
-                "transformation": "FHIR_TO_OMOP",
-                "semantic_loss_declared": [
-                    "FHIR_EXTENSION_PROVENANCE_DROPPED_IN_OMOP_CDM_V5_4",
-                ],
+                "transformation": transformation,
                 "provenance_digest": "sha256:" + "a" * 64,
             }
         ],
@@ -485,30 +675,44 @@ def _valid_cou_record(
                 "endpoint_id": "ep-calibration-001",
                 "endpoint_type": "EXPLORATORY",
                 "metric_name": "calibration_brier_score_pregate",
-                "acceptance_threshold_ref": "policy-threshold-v0.1",
+                "acceptance_threshold_ref": "policy-threshold-v0.2",
                 "clinical_validation_established": False,
             }
         ],
         "evidence_policy_ref": {
-            "policy_id": "arkhe-biomedical-evidence-contract",
-            "policy_version": "0.1.0",
+            "policy_id": "arkhe-biomedical-evidence-policy",
+            "policy_version": "0.2.0",
             "policy_digest": "blake3:" + "b" * 64,
+        },
+        "evidence_assessment": {
+            "required_evidence_level": "B1",
+            "achieved_evidence_level": maturity_stage,
+            "evidence_assessment_ref": "assess-bio-pregate-001",
+        },
+        "dnp_derivation_inputs": {
+            "claim_type": "PRIORITIZATION",
+            "output_type": "RANKING_SCORE",
+            "evidence_origin": "SYNTHETIC" if is_synthetic else "RETROSPECTIVE_REAL",
         },
         "validation_profile": {
             "primary_framework": primary_framework,
+            "dime_v3_applicability": dime_v3_applicability,
             "secondary_frameworks": ["TRIPOD_AI"],
             "independent_verification_required": True,
             "self_validation_allowed": False,
         },
-        "does_not_prove": list(EXPECTED_DNP_CODES) + list(DOMAIN_DNP_CODES[domain]),
+        "does_not_prove": sorted(set(dnp)),
         "human_oversight": {
             "required": True,
-            "oversight_mode": "HUMAN_REVIEW_REQUIRED",
-            "qualified_reviewer_role": "Especialista biomédico independente qualificado",
+            "responsible_role": "Especialista biomédico independente qualificado",
+            "review_points": ["REVISAO_PRE_PROMOCAO_COHORTE"],
             "override_authority": "HUMAN_ONLY",
+            "execution_status": "NOT_EXECUTED",
+            "clinical_authority_status": "NOT_GRANTED",
         },
         "created_at": created_at,
         "cou_digest": "sha256:" + "c" * 64,
+        "digest_verification_state": "DIGEST_MATCH",
         "signature_refs": [
             {
                 "signature_id": "sig-bio-cou-0001",
@@ -525,14 +729,15 @@ def _valid_cou_record(
         "immutable_contract_refs": {
             "provenance_contract_id": EXPECTED_PROVENANCE_SCHEMA_ID,
             "auth_contract_id": EXPECTED_AUTH_SCHEMA_ID,
+            "evidence_policy_path": POLICY_REL_PATH.as_posix(),
             "composition_mode": "READ_ONLY_IMMUTABLE_REF",
         },
     }
 
 
-def _build_cou_validator(repo_root: Path, schema: dict[str, Any]) -> Any:
-    """Instancia Draft202012Validator (S1) com Registry offline para AOS-PROVENANCE-001 e AOS-AUTH-001."""
-    from jsonschema import Draft202012Validator, FormatChecker
+def _build_cou_l1_validator(repo_root: Path, schema: dict[str, Any]) -> Any:
+    """Camada 1: instancia Draft202012Validator com Registry offline (sem validação calendárica)."""
+    from jsonschema import Draft202012Validator
     from referencing import Registry, Resource
 
     provenance_schema = _load_json(repo_root / PROVENANCE_SCHEMA_REL_PATH)
@@ -552,67 +757,78 @@ def _build_cou_validator(repo_root: Path, schema: dict[str, Any]) -> Any:
             resource=Resource.from_contents(auth_schema),
         )
     )
-
-    checker = FormatChecker()
-
-    @checker.checks("date-time", ValueError)
-    def _check_strict_rfc3339(value: object) -> bool:
-        if isinstance(value, str):
-            _validate_strict_utc_nanoseconds(value)
-        return True
-
-    return Draft202012Validator(schema, registry=registry, format_checker=checker)
+    return Draft202012Validator(schema, registry=registry)
 
 
-def validate_cou_record_s1_s2(repo_root: Path, record: dict[str, Any]) -> None:
-    """Executa validação S1 (Draft 2020-12 + $ref) e S2 (semântica fail-closed) em um CoU."""
+def validate_cou_record_4_layers(repo_root: Path, record: dict[str, Any]) -> None:
+    """Executa validação explícita em 4 camadas (L1 Schema, L2 Policy, L3 Semantic, L4 Integrity)."""
     schema = _load_json(repo_root / COU_SCHEMA_REL_PATH)
-    validator = _build_cou_validator(repo_root, schema)
+    policy = _load_json(repo_root / POLICY_REL_PATH)
+    validator = _build_cou_l1_validator(repo_root, schema)
 
-    # S1: validação estrutural Draft 2020-12 com resolução offline de $ref AOS-PROVENANCE/AUTH-001
-    s1_errors = list(validator.iter_errors(record))
-    if s1_errors:
+    # Camada 1: JSON Schema Draft 2020-12
+    l1_errors = list(validator.iter_errors(record))
+    if l1_errors:
         raise BiomedicalEvidenceContractError(
-            f"S1 schema validation failed: {s1_errors[0].message}"
+            f"L1 JSON Schema validation failed: {l1_errors[0].message}"
         )
 
-    # S2: guardas semânticas e epistêmicas fail-closed
-    s2_errors: list[str] = []
-    try:
-        _validate_strict_utc_nanoseconds(record.get("created_at"))
-    except ValueError as exc:
-        s2_errors.append(str(exc))
-
-    guard = record.get("epistemic_guard", {})
-    if guard.get("architecture") != "NOT_FROZEN" or guard.get("implementation") != "NOT_AUTHORIZED":
-        s2_errors.append("BIO-I15/DNP-12: travas pré-gate violadas em epistemic_guard")
-
+    # Camada 2: Policy Resolver (SR-01 + SR-02)
+    required_level, required_dnp, l2_errors = _derive_layer2_policy(policy, record)
+    declared_required = record.get("evidence_assessment", {}).get("required_evidence_level")
+    if declared_required != required_level:
+        l2_errors.append(
+            f"SR-01: required_evidence_level divergente da política "
+            f"(esperado {required_level!r}, obtido {declared_required!r})"
+        )
     enforced_dnp = set(record.get("does_not_prove", []))
-    if not set(EXPECTED_DNP_CODES).issubset(enforced_dnp):
-        s2_errors.append("BIO-E-I05: cobertura incompleta do vocabulário base DNP-01..DNP-12")
+    missing_dnp = sorted(required_dnp - enforced_dnp)
+    if missing_dnp:
+        l2_errors.append(f"SR-02: códigos does_not_prove[] obrigatórios ausentes: {missing_dnp}")
+    if l2_errors:
+        raise BiomedicalEvidenceContractError("L2 Policy Resolver: " + "; ".join(l2_errors))
 
-    stage = record.get("intended_use", {}).get("maturity_stage")
+    # Camada 3: Semantic Validator (EX-I03, SR-03, SR-04, SR-05)
+    l3_errors: list[str] = []
+    try:
+        _validate_ex_i03_real_calendar_utc(record.get("created_at"))
+    except ValueError as exc:
+        l3_errors.append(str(exc))
+
     for idx, src in enumerate(record.get("data_sources", [])):
-        if stage in SYNTHETIC_PROHIBITED_STAGES and (
-            src.get("is_synthetic") is True or src.get("source_type") == "SYNTHETIC"
-        ):
-            s2_errors.append(
-                f"BIO-E-I02/DNP-01: dados sintéticos proibidos no estágio {stage} (data_sources[{idx}])"
+        tx = src.get("transformation", {})
+        if tx.get("semantic_loss_status") == "NOT_ASSESSED" and "DNP-12" not in enforced_dnp:
+            l3_errors.append(
+                f"SR-03: semantic_loss_status == NOT_ASSESSED exige DNP-12 (data_sources[{idx}])"
             )
 
-    if record.get("validation_profile", {}).get("self_validation_allowed") is not False:
-        s2_errors.append("BIO-E-I03/DNP-04: autoverificação proibida")
+    oversight = record.get("human_oversight", {})
+    if oversight.get("required") is True and oversight.get("execution_status") == "NOT_APPLICABLE":
+        l3_errors.append("SR-04: human_oversight.required=true incompatível com NOT_APPLICABLE")
+    if oversight.get("execution_status") != "EXECUTED" and oversight.get("oversight_evidence_ref"):
+        l3_errors.append(
+            "SR-04: oversight_evidence_ref não pode existir sem execution_status == EXECUTED"
+        )
+    if oversight.get("clinical_authority_status") != "EXTERNALLY_DOCUMENTED" and oversight.get(
+        "clinical_authority_ref"
+    ):
+        l3_errors.append(
+            "SR-04: clinical_authority_ref exige clinical_authority_status == EXTERNALLY_DOCUMENTED"
+        )
 
-    if record.get("decision_context", {}).get("autonomous_clinical_action_allowed") is not False:
-        s2_errors.append("BIO-E-I10/DNP-06: ação clínica autônoma proibida")
+    if l3_errors:
+        raise BiomedicalEvidenceContractError("L3 Semantic Validator: " + "; ".join(l3_errors))
 
-    if s2_errors:
-        raise BiomedicalEvidenceContractError("; ".join(s2_errors))
+    # Camada 4: Evidence / Integrity Verifier (DIGEST_FORMAT_VALID != DIGEST_MATCH)
+    digest_state = record.get("digest_verification_state")
+    if digest_state == "DIGEST_MISMATCH":
+        raise BiomedicalEvidenceContractError("L4 Integrity Verifier: DIGEST_MISMATCH detectado")
 
 
 def validate_cou_schema_contract(repo_root: Path) -> None:
-    """Valida a paridade entre ARKHE-BIOMEDICAL-EVIDENCE-CONTRACT-v0.1 e ARKHE-BIOMEDICAL-COU-001."""
+    """Valida paridade entre Evidence Contract v0.1, Policy v0.2 e COU Schema v0.2."""
     schema = _load_json(repo_root / COU_SCHEMA_REL_PATH)
+    policy = _load_json(repo_root / POLICY_REL_PATH)
     errors: list[str] = []
 
     if schema.get("$schema") != EXPECTED_DRAFT:
@@ -625,24 +841,42 @@ def validate_cou_schema_contract(repo_root: Path) -> None:
     meta = schema.get("x-arkhe-contract", {})
     if meta.get("contract_id") != "ARKHE-BIOMEDICAL-COU-001":
         errors.append("x-arkhe-contract.contract_id divergente")
-    if meta.get("record_type") != "CONTEXT_OF_USE_RECORD":
-        errors.append("x-arkhe-contract.record_type deve ser CONTEXT_OF_USE_RECORD")
+    if meta.get("version") != "0.2.0":
+        errors.append("x-arkhe-contract.version deve ser 0.2.0")
+    if tuple(meta.get("semantic_resolutions_covered", [])) != EXPECTED_SR_CODES:
+        errors.append("x-arkhe-contract.semantic_resolutions_covered deve cobrir SR-01..SR-05")
+    if tuple(meta.get("enforcement_layers", [])) != EXPECTED_ENFORCEMENT_LAYERS:
+        errors.append("x-arkhe-contract.enforcement_layers deve declarar as 4 camadas")
 
     locks = meta.get("epistemic_locks", {})
-    if locks.get("ARCHITECTURE") != "NOT_FROZEN":
-        errors.append("x-arkhe-contract.epistemic_locks.ARCHITECTURE deve ser NOT_FROZEN")
-    if locks.get("IMPLEMENTATION") != "NOT_AUTHORIZED":
-        errors.append("x-arkhe-contract.epistemic_locks.IMPLEMENTATION deve ser NOT_AUTHORIZED")
+    for key, expected in (
+        ("ARCHITECTURE", "NOT_FROZEN"),
+        ("IMPLEMENTATION", "NOT_AUTHORIZED"),
+        ("CLINICAL_VALIDATION", "NOT_ESTABLISHED"),
+        ("REGULATORY_QUALIFICATION", "NOT_ESTABLISHED"),
+        ("REAL_PARTICIPANT_DATA", "NOT_ACQUIRED"),
+        ("V3_SCOPE", "DIGITAL_BIOMARKERS_ONLY"),
+    ):
+        if locks.get(key) != expected:
+            errors.append(f"x-arkhe-contract.epistemic_locks.{key} deve ser {expected}")
 
-    dnp_base = tuple(meta.get("does_not_prove_catalog", {}).get("mandatory_base_codes", []))
-    if dnp_base != EXPECTED_DNP_CODES:
-        errors.append("x-arkhe-contract.does_not_prove_catalog.mandatory_base_codes divergente")
+    fw_enum = (
+        schema.get("$defs", {})
+        .get("ValidationProfileSpec", {})
+        .get("properties", {})
+        .get("primary_framework", {})
+        .get("enum", [])
+    )
+    if "DiMe_V3" not in fw_enum or "DiMe_V3_PLUS" not in fw_enum:
+        errors.append("ValidationProfileSpec.primary_framework deve conter DiMe_V3 e DiMe_V3_PLUS")
+    for forbidden_fw in ("V3", "V3+", "DIME_V3"):
+        if forbidden_fw in fw_enum:
+            errors.append(
+                f"ValidationProfileSpec.primary_framework contém enum legado proibido: {forbidden_fw}"
+            )
 
-    immutable_refs = meta.get("immutable_contract_refs", {})
-    if immutable_refs.get("provenance") != EXPECTED_PROVENANCE_SCHEMA_ID:
-        errors.append("x-arkhe-contract.immutable_contract_refs.provenance divergente")
-    if immutable_refs.get("auth") != EXPECTED_AUTH_SCHEMA_ID:
-        errors.append("x-arkhe-contract.immutable_contract_refs.auth divergente")
+    if "CouMigrationRecord" not in schema.get("$defs", {}):
+        errors.append("$defs.CouMigrationRecord (SR-05/F07) ausente no schema COU")
 
     cou_digest_ref = schema.get("properties", {}).get("cou_digest", {}).get("$ref")
     if cou_digest_ref != EXPECTED_PROVENANCE_DIGEST_REF:
@@ -651,17 +885,19 @@ def validate_cou_schema_contract(repo_root: Path) -> None:
             f"obtido {cou_digest_ref!r}"
         )
 
+    if policy.get("policy_version") != "0.2.0":
+        errors.append("ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json deve ter policy_version 0.2.0")
+
     if errors:
         raise BiomedicalEvidenceContractError("\n - ".join(errors))
 
-    # Validação positiva S1/S2 cobrindo B0..B2 (sintético) e B3 (não sintético)
     for tier, is_syn, src_type in (
         ("B0", True, "SYNTHETIC"),
         ("B1", True, "SYNTHETIC"),
         ("B2", True, "SYNTHETIC"),
         ("B3", False, "EHR_DEIDENTIFIED"),
     ):
-        validate_cou_record_s1_s2(
+        validate_cou_record_4_layers(
             repo_root,
             _valid_cou_record(
                 maturity_stage=tier,
@@ -671,8 +907,8 @@ def validate_cou_schema_contract(repo_root: Path) -> None:
         )
 
 
-def test_cou_schema_contract_s1_s2_fail_closed() -> None:
-    """Teste consumidor S1/S2: valida paridade com ARKHE-BIOMEDICAL-COU-001.schema.json e $ref AOS."""
+def test_cou_schema_contract_4_layers_fail_closed() -> None:
+    """Teste consumidor 4-camadas: valida paridade entre Evidence Contract, Policy v0.2 e COU Schema v0.2."""
     validate_cou_schema_contract(REPO_ROOT)
 
 
@@ -690,7 +926,7 @@ def test_cou_schema_fails_closed_when_provenance_ref_removed(tmp_path: Path) -> 
     schema["properties"]["cou_digest"] = {"type": "string"}
     cou_dst.write_text(json.dumps(schema, indent=2), encoding="utf-8")
 
-    for rel in (PROVENANCE_SCHEMA_REL_PATH, AUTH_SCHEMA_REL_PATH):
+    for rel in (POLICY_REL_PATH, PROVENANCE_SCHEMA_REL_PATH, AUTH_SCHEMA_REL_PATH):
         dst = tmp_path / rel
         dst.write_text((REPO_ROOT / rel).read_text(encoding="utf-8"), encoding="utf-8")
 
@@ -702,80 +938,70 @@ def test_cou_schema_fails_closed_when_provenance_ref_removed(tmp_path: Path) -> 
     ("label", "mutator"),
     [
         (
-            "s1_synthetic_blocked_in_b3",
-            lambda r: r["intended_use"].__setitem__("maturity_stage", "B3"),
-        ),
-        (
-            "s1_synthetic_blocked_in_b4",
-            lambda r: r["intended_use"].__setitem__("maturity_stage", "B4"),
-        ),
-        (
-            "s1_synthetic_blocked_in_b5",
-            lambda r: r["intended_use"].__setitem__("maturity_stage", "B5"),
-        ),
-        (
-            "s1_synthetic_blocked_in_b6",
-            lambda r: r["intended_use"].__setitem__("maturity_stage", "B6"),
-        ),
-        (
-            "s1_architecture_frozen",
-            lambda r: r["epistemic_guard"].__setitem__("architecture", "FROZEN"),
-        ),
-        (
-            "s1_implementation_authorized",
-            lambda r: r["epistemic_guard"].__setitem__("implementation", "AUTHORIZED"),
-        ),
-        (
-            "s1_clinical_validation_established",
-            lambda r: r["epistemic_guard"].__setitem__("clinical_validation", "ESTABLISHED"),
-        ),
-        (
-            "s1_regulatory_qualification_established",
-            lambda r: r["epistemic_guard"].__setitem__("regulatory_qualification", "ESTABLISHED"),
-        ),
-        (
-            "s1_self_validation_allowed_true",
-            lambda r: r["validation_profile"].__setitem__("self_validation_allowed", True),
-        ),
-        (
-            "s1_autonomous_clinical_action_allowed_true",
-            lambda r: r["decision_context"].__setitem__("autonomous_clinical_action_allowed", True),
-        ),
-        (
-            "s1_incomplete_dnp_vocabulary",
-            lambda r: r.__setitem__("does_not_prove", list(EXPECTED_DNP_CODES[:-1])),
-        ),
-        (
-            "s1_v3_framework_outside_digital_biomarkers",
+            "l1_legacy_v3_enum_rejected",
             lambda r: r["validation_profile"].__setitem__("primary_framework", "V3"),
         ),
         (
-            "s1_fhir_to_omop_without_semantic_loss",
-            lambda r: r["data_sources"][0].pop("semantic_loss_declared"),
+            "l1_legacy_v3_plus_enum_rejected",
+            lambda r: r["validation_profile"].__setitem__("primary_framework", "V3+"),
         ),
         (
-            "s1_clinical_workflow_without_human_oversight",
-            lambda r: (
-                r["intended_use"].__setitem__("use_category", "CLINICAL_WORKFLOW_SUPPORT"),
-                r["human_oversight"].__setitem__("required", False),
+            "l1_dime_v3_forbidden_in_drug_discovery",
+            lambda r: r["validation_profile"].__setitem__("primary_framework", "DiMe_V3"),
+        ),
+        (
+            "l1_synthetic_blocked_in_b3",
+            lambda r: r["intended_use"].__setitem__("maturity_stage", "B3"),
+        ),
+        (
+            "l1_architecture_frozen",
+            lambda r: r["epistemic_guard"].__setitem__("architecture", "FROZEN"),
+        ),
+        (
+            "l1_implementation_authorized",
+            lambda r: r["epistemic_guard"].__setitem__("implementation", "AUTHORIZED"),
+        ),
+        (
+            "l1_real_participant_data_acquired",
+            lambda r: r["epistemic_guard"].__setitem__("real_participant_data", "ACQUIRED"),
+        ),
+        (
+            "l2_unlisted_decision_consequence_policy_undefined",
+            lambda r: r["decision_context"].__setitem__(
+                "decision_consequence", "UNLISTED_EXPERIMENTAL"
             ),
         ),
         (
-            "s1_extra_unknown_field",
-            lambda r: r.__setitem__("unexpected_field", "tamper"),
+            "l2_l3_not_assessed_semantic_loss_missing_dnp12",
+            lambda r: (
+                r["data_sources"][0]["transformation"].__setitem__(
+                    "semantic_loss_status", "NOT_ASSESSED"
+                ),
+                r["data_sources"][0]["transformation"].pop("semantic_loss_declared", None),
+                r["data_sources"][0]["transformation"].pop("assessment_method_ref", None),
+                r["does_not_prove"].remove("DNP-12"),
+            ),
         ),
         (
-            "s1_invalid_utc_calendar_date",
-            lambda r: r.__setitem__("created_at", "2026-02-30T10:00:00.000000000Z"),
+            "l3_ex_i03_impossible_calendar_date_feb_31",
+            lambda r: r.__setitem__("created_at", "2026-02-31T10:00:00.000000000Z"),
+        ),
+        (
+            "l3_oversight_evidence_without_executed",
+            lambda r: r["human_oversight"].__setitem__("oversight_evidence_ref", "ev-fake-001"),
+        ),
+        (
+            "l4_digest_mismatch_rejected",
+            lambda r: r.__setitem__("digest_verification_state", "DIGEST_MISMATCH"),
         ),
     ],
 )
-def test_cou_record_rejects_s1_s2_violations(
+def test_cou_record_rejects_4_layer_violations(
     label: str,
     mutator: Callable[[dict[str, Any]], Any],
 ) -> None:
-    """Rejeita em modo fail-closed (INDETERMINATE) violações S1 (Draft 2020-12) e S2 (semânticas)."""
+    """Rejeita em modo fail-closed (INDETERMINATE) violações nas 4 camadas (L1..L4)."""
     record = copy.deepcopy(_valid_cou_record())
     mutator(record)
     with pytest.raises(BiomedicalEvidenceContractError, match="INDETERMINATE"):
-        validate_cou_record_s1_s2(REPO_ROOT, record)
+        validate_cou_record_4_layers(REPO_ROOT, record)

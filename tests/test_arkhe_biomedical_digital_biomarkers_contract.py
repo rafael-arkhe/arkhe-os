@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -30,12 +31,17 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001.schema.json")
+REVIEW_PACKAGES_REL_PATH = Path(
+    "docs/contracts/ARKHE-BIOMEDICAL-INDEPENDENT-REVIEW-PACKAGES-v0.1.md"
+)
 EXPECTED_DRAFT = "https://json-schema.org/draft/2020-12/schema"
 EXPECTED_SCHEMA_ID = (
     "https://arkhe.computer/schemas/biomedical/v1/"
     "ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001.schema.json"
 )
 EXPECTED_INVARIANTS = tuple(f"DB-I{i:02d}" for i in range(1, 13))
+EXPECTED_PACKAGE_A_QUESTIONS = tuple(f"PKG-A-Q{i:02d}" for i in range(1, 11))
+EXPECTED_PACKAGE_B_QUESTIONS = tuple(f"PKG-B-Q{i:02d}" for i in range(1, 13))
 EXPECTED_FOUR_OBJECTS = (
     "SENSOR_OBSERVATION",
     "DIGITAL_MEASURE",
@@ -698,3 +704,117 @@ def test_epistemic_locks_and_four_object_separation_fail_closed() -> None:
 def test_missing_schema_fails_closed(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="FAIL_CLOSED: schema ausente"):
         validate_digital_biomarkers_schema_contract(tmp_path)
+
+
+def validate_independent_review_packages_doc(repo_root: Path) -> str:
+    """Valida em modo fail-closed o documento dos Pacotes A/B de revisão científica independente."""
+    doc_path = repo_root / REVIEW_PACKAGES_REL_PATH
+    if not doc_path.is_file():
+        raise ValueError(
+            f"FAIL_CLOSED: documento de pacotes de revisão ausente: "
+            f"{REVIEW_PACKAGES_REL_PATH.as_posix()}"
+        )
+
+    text = doc_path.read_text(encoding="utf-8")
+    errors: list[str] = []
+
+    required_tokens = (
+        "DOCUMENT_ID=ARKHE-BIOMEDICAL-INDEPENDENT-REVIEW-PACKAGES-v0.1",
+        "ARCHITECTURE_REF=ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1",
+        "SCHEMA_REF=ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001",
+        "C14N_PROFILE=AOS-JSON-C14N-1",
+        "V3_SCOPE=DIGITAL_BIOMARKERS_ONLY",
+        "REAL_PARTICIPANT_DATA=NOT_ACQUIRED",
+        "INDEPENDENT_SCIENTIFIC_REVIEW=PENDING_SUBMISSION",
+        "AI_REVIEWER_PROHIBITED=TRUE",
+        "AUTHOR_SELF_REVIEW_PROHIBITED=TRUE",
+        "IMPLEMENTATION=NOT_AUTHORIZED",
+        "FREEZE=NOT_AUTHORIZED",
+        "AI_REVIEWER_PROHIBITED",
+        "AUTHOR_SELF_REVIEW_PROHIBITED",
+        "SENSOR_OBSERVATION",
+        "DIGITAL_MEASURE",
+        "CANDIDATE_DIGITAL_BIOMARKER",
+        "QUALIFIED_BIOMARKER_FOR_COU",
+        "wear_time_ratio != received_data_ratio",
+        "quality_flag: FAIL",
+        "NOT_EQUIVALENT",
+        "INSUFFICIENT_DATA",
+        "mitigation_actions[]",
+    )
+    for token in required_tokens:
+        if token not in text:
+            errors.append(f"token normativo obrigatório ausente: {token}")
+
+    for inv in EXPECTED_INVARIANTS:
+        if f"`{inv}`" not in text:
+            errors.append(f"invariante obrigatório ausente no documento: {inv}")
+
+    pkg_a_found = tuple(dict.fromkeys(re.findall(r"`(PKG-A-Q\d{2})`", text)))
+    if pkg_a_found != EXPECTED_PACKAGE_A_QUESTIONS:
+        errors.append(
+            f"Pacote A deve conter exatamente 10 questões PKG-A-Q01..PKG-A-Q10; "
+            f"encontrado={pkg_a_found!r}"
+        )
+
+    pkg_b_found = tuple(dict.fromkeys(re.findall(r"`(PKG-B-Q\d{2})`", text)))
+    if pkg_b_found != EXPECTED_PACKAGE_B_QUESTIONS:
+        errors.append(
+            f"Pacote B deve conter exatamente 12 questões PKG-B-Q01..PKG-B-Q12; "
+            f"encontrado={pkg_b_found!r}"
+        )
+
+    if errors:
+        raise ValueError("FAIL_CLOSED: " + "; ".join(errors))
+
+    return text
+
+
+def test_independent_review_packages_doc_conformance() -> None:
+    text = validate_independent_review_packages_doc(REPO_ROOT)
+    assert "Pacote A" in text
+    assert "Pacote B" in text
+
+
+def test_independent_review_packages_doc_rejects_missing_or_tampered(tmp_path: Path) -> None:
+    # Documento ausente falha closed
+    with pytest.raises(ValueError, match="FAIL_CLOSED: documento de pacotes de revisão ausente"):
+        validate_independent_review_packages_doc(tmp_path)
+
+    original = (REPO_ROOT / REVIEW_PACKAGES_REL_PATH).read_text(encoding="utf-8")
+    target = tmp_path / REVIEW_PACKAGES_REL_PATH
+    target.parent.mkdir(parents=True, exist_ok=True)
+
+    # Remover proibição de revisor de IA deve falhar closed
+    target.write_text(
+        original.replace("AI_REVIEWER_PROHIBITED", "AI_REVIEWER_ALLOWED"),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_independent_review_packages_doc(tmp_path)
+
+    # Remover proibição de auto-revisão por autores deve falhar closed
+    target.write_text(
+        original.replace("AUTHOR_SELF_REVIEW_PROHIBITED", "AUTHOR_SELF_REVIEW_ALLOWED"),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_independent_review_packages_doc(tmp_path)
+
+    # Remover uma questão do Pacote A (deixando 9) deve falhar closed
+    target.write_text(original.replace("`PKG-A-Q10`", "`REMOVED-Q10`"), encoding="utf-8")
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_independent_review_packages_doc(tmp_path)
+
+    # Remover uma questão do Pacote B (deixando 11) deve falhar closed
+    target.write_text(original.replace("`PKG-B-Q12`", "`REMOVED-Q12`"), encoding="utf-8")
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_independent_review_packages_doc(tmp_path)
+
+    # Alterar trava epistêmica REAL_PARTICIPANT_DATA deve falhar closed
+    target.write_text(
+        original.replace("REAL_PARTICIPANT_DATA=NOT_ACQUIRED", "REAL_PARTICIPANT_DATA=ACQUIRED"),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_independent_review_packages_doc(tmp_path)

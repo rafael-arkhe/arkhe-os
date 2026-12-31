@@ -31,6 +31,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 EXPERIMENT_CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-QGEN-QUANTUM-EXPERIMENT-CONTRACT-v0.1.md")
 BENCHMARK_PROTOCOL_REL_PATH = Path("docs/contracts/ARKHE-QGEN-BENCHMARK-PROTOCOL-v0.1.md")
+SRQ_CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-QGEN-SCIENTIFIC-RESEARCH-QUESTIONS-v0.1.md")
 SIBLING_ENVELOPE_SCHEMA_PATH = (
     REPO_ROOT.parent / "arkhe-chain" / "schemas" / "quantum-execution-envelope.schema.json"
 )
@@ -152,6 +153,16 @@ EXPECTED_NEGATIVE_OUTCOME_STATES: tuple[str, ...] = (
     "BACKEND_UNAVAILABLE_FALLBACK_USED",
     "PROTOCOL_VIOLATION_REJECTED",
 )
+
+EXPECTED_NEGATIVE_OUTCOME_TO_SRQ_MAPPING: dict[str, str] = {
+    "NO_ADVANTAGE_OBSERVED": "NO_ADVANTAGE_DEMONSTRATED",
+    "CLASSICAL_BASELINE_SUPERIOR": "CLASSICAL_METHOD_SUPERIOR",
+    "INCONCLUSIVE_UNDER_NOISE": "INSUFFICIENT_EVIDENCE",
+    "OVERHEAD_DOMINATED": "NO_ADVANTAGE_DEMONSTRATED",
+    "INSUFFICIENT_STATISTICAL_POWER": "INSUFFICIENT_EVIDENCE",
+    "BACKEND_UNAVAILABLE_FALLBACK_USED": "INSUFFICIENT_EVIDENCE",
+    "PROTOCOL_VIOLATION_REJECTED": "FORMULATION_INVALID",
+}
 
 REQUIRED_MANDATORY_LOCKS: tuple[str, ...] = (
     "QUANTUM_EXPERIMENTS=NOT_AUTHORIZED",
@@ -402,6 +413,49 @@ def validate_quantum_job_result(result: dict[str, Any]) -> None:
     validate_timing_breakdown(result["timing_breakdown"])
 
 
+def validate_negative_outcome_srq_mapping(bench_md: str, srq_md: str) -> dict[str, str]:
+    """Valida em modo fail-closed o mapeamento dos 7 estados QNT-08 ao enum fechado SRQ-v0.1."""
+    srq_rows = _extract_marked_table_rows(srq_md, "ARKHE-QGEN-NEGATIVE-CLOSURE-STATES")
+    srq_closed_enum = tuple(_strip_code(row[0]) for row in srq_rows)
+    if len(srq_closed_enum) != 7:
+        raise ValueError(
+            "FAIL_CLOSED (SRQ-v0.1): enum fechado de encerramento negativo deve conter "
+            f"exatamente 7 estados, obtido {len(srq_closed_enum)}"
+        )
+    srq_allowed = frozenset(srq_closed_enum)
+
+    neg_block = _extract_marked_block(bench_md, "QNT-08-NEGATIVE-OUTCOMES")
+    if "Mapeamento Canônico SRQ-v0.1" not in neg_block:
+        raise ValueError(
+            "FAIL_CLOSED (QNT-08): coluna obrigatória 'Mapeamento Canônico SRQ-v0.1' "
+            "ausente em QNT-08-NEGATIVE-OUTCOMES"
+        )
+
+    neg_rows = _extract_marked_table_rows(bench_md, "QNT-08-NEGATIVE-OUTCOMES")
+    mapping: dict[str, str] = {}
+    for row in neg_rows:
+        if len(row) < 5:
+            raise ValueError(
+                "FAIL_CLOSED (QNT-08): linha incompleta na tabela QNT-08-NEGATIVE-OUTCOMES "
+                f"(esperado >= 5 colunas com Mapeamento Canônico SRQ-v0.1): {row!r}"
+            )
+        protocol_state = _strip_code(row[1])
+        srq_state = _strip_code(row[4])
+        if not srq_state or srq_state not in srq_allowed:
+            raise ValueError(
+                "FAIL_CLOSED (QNT-08): estado negativo do protocolo "
+                f"{protocol_state!r} mapeia para {srq_state!r}, fora do enum fechado "
+                f"de 7 estados de SRQ-v0.1 ({sorted(srq_allowed)})"
+            )
+        mapping[protocol_state] = srq_state
+
+    if tuple(mapping.keys()) != EXPECTED_NEGATIVE_OUTCOME_STATES:
+        raise ValueError(
+            "FAIL_CLOSED (QNT-08): conjunto de estados negativos divergente do catálogo de 7 estados"
+        )
+    return mapping
+
+
 def validate_qnt08_benchmark_record(
     record: dict[str, Any],
     *,
@@ -627,6 +681,10 @@ def test_benchmark_protocol_covers_qnt08_formula_baselines_and_7_negative_states
     assert len(neg_states) == 7
     assert neg_states == EXPECTED_NEGATIVE_OUTCOME_STATES
 
+    srq_md = _load_text(SRQ_CONTRACT_REL_PATH)
+    srq_mapping = validate_negative_outcome_srq_mapping(bench_md, srq_md)
+    assert srq_mapping == EXPECTED_NEGATIVE_OUTCOME_TO_SRQ_MAPPING
+
 
 @pytest.mark.parametrize("omitted_component", QNT08_TIMING_COMPONENTS)
 def test_fail_closed_rejects_benchmark_omitting_any_t_total_component(
@@ -742,6 +800,27 @@ def test_all_7_negative_outcome_states_are_accepted_when_protocol_is_intact(
 ) -> None:
     record = _valid_benchmark_record(outcome_status=negative_state)
     validate_qnt08_benchmark_record(record)
+    bench_md = _load_text(BENCHMARK_PROTOCOL_REL_PATH)
+    srq_md = _load_text(SRQ_CONTRACT_REL_PATH)
+    mapping = validate_negative_outcome_srq_mapping(bench_md, srq_md)
+    assert mapping[negative_state] == EXPECTED_NEGATIVE_OUTCOME_TO_SRQ_MAPPING[negative_state]
+
+
+def test_fail_closed_rejects_unmapped_or_unknown_srq_negative_outcome() -> None:
+    bench_md = _load_text(BENCHMARK_PROTOCOL_REL_PATH)
+    srq_md = _load_text(SRQ_CONTRACT_REL_PATH)
+
+    unknown_srq_md = bench_md.replace(
+        "| `NO_ADVANTAGE_DEMONSTRATED` |",
+        "| `UNKNOWN_SRQ_STATE` |",
+        1,
+    )
+    with pytest.raises(ValueError, match="fora do enum fechado de 7 estados de SRQ-v0.1"):
+        validate_negative_outcome_srq_mapping(unknown_srq_md, srq_md)
+
+    missing_col_md = bench_md.replace("Mapeamento Canônico SRQ-v0.1", "Coluna Removida")
+    with pytest.raises(ValueError, match="Mapeamento Canônico SRQ-v0.1"):
+        validate_negative_outcome_srq_mapping(missing_col_md, srq_md)
 
 
 @pytest.mark.parametrize("forbidden_lock", FORBIDDEN_PROMOTION_TOKENS)

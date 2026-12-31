@@ -183,7 +183,9 @@ def validate_qgen_data_governance_contract(repo_root: Path) -> None:
         errors.append("GovernanceInvariants.qg_i06_enforced deve fixar true")
 
     validator = _build_validator(schema)
-    if validator is not None:
+    if validator is None:
+        errors.append("dependência obrigatória jsonschema ausente — instale jsonschema==4.23.0")
+    else:
         valid_payload = _valid_data_governance_payload()
         errs = list(validator.iter_errors(valid_payload))
         if errs:
@@ -222,7 +224,9 @@ def test_qgen_data_governance_accepts_non_human_reference_payload() -> None:
     schema = json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
     validator = _build_validator(schema)
     if validator is None:
-        pytest.skip("jsonschema não instalado neste ambiente")
+        pytest.fail(
+            "FAIL_CLOSED: dependência obrigatória jsonschema ausente — instale jsonschema==4.23.0"
+        )
 
     payload = _valid_data_governance_payload()
     payload["data_origin"] = "PUBLIC_NON_HUMAN_REFERENCE"
@@ -292,7 +296,9 @@ def test_qgen_data_governance_rejects_invalid_payloads(
     schema = json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
     validator = _build_validator(schema)
     if validator is None:
-        pytest.skip("jsonschema não instalado neste ambiente")
+        pytest.fail(
+            "FAIL_CLOSED: dependência obrigatória jsonschema ausente — instale jsonschema==4.23.0"
+        )
 
     payload = copy.deepcopy(_valid_data_governance_payload())
     mutator(payload)

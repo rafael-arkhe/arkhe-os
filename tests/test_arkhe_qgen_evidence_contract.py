@@ -293,7 +293,9 @@ def validate_qgen_evidence_contract(repo_root: Path) -> None:
         )
 
     validator = _build_validator(repo_root, schema)
-    if validator is not None:
+    if validator is None:
+        errors.append("dependência obrigatória jsonschema ausente — instale jsonschema==4.23.0")
+    else:
         for entry in (
             _valid_ai_hypothesis_entry(),
             _valid_experimental_evidence_entry(),
@@ -449,7 +451,9 @@ def test_qgen_evidence_rejects_invalid_entries(
     schema = json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
     validator = _build_validator(REPO_ROOT, schema)
     if validator is None:
-        pytest.skip("jsonschema não instalado neste ambiente")
+        pytest.fail(
+            "FAIL_CLOSED: dependência obrigatória jsonschema ausente — instale jsonschema==4.23.0"
+        )
 
     entry = copy.deepcopy(entry_factory())
     mutator(entry)

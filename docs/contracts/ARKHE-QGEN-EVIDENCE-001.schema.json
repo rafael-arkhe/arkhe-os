@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://arkhe.computer/schemas/qgen/v1/ARKHE-QGEN-EVIDENCE-001.schema.json",
   "title": "ARKHE-QGEN-EVIDENCE-001 — Contrato do Evidence Ledger de QGEN (QG-5)",
-  "description": "Contrato normativo fechado em JSON Schema Draft 2020-12 para o Evidence Ledger do portão QG-5 no Arkhe-OS. Impõe separação epistêmica estrita entre AI_HYPOTHESIS, EXPERIMENTAL_EVIDENCE e VALIDATION_REPORT (QG-I03), composição obrigatória por $ref imutável para AOS-PROVENANCE-001.schema.json (QG-I05), rastreabilidade e reprodutibilidade do ledger encadeado com vínculo a ARKHE-QGEN-DATA-GOVERNANCE-001 (QG-I08) e disciplina fail-closed de abstenção/incerteza sem autonomia clínica (QG-I10).",
+  "description": "Contrato normativo fechado em JSON Schema Draft 2020-12 para o Evidence Ledger do portão QG-5 no Arkhe-OS. Impõe separação epistêmica estrita entre AI_HYPOTHESIS, EXPERIMENTAL_EVIDENCE e VALIDATION_REPORT (QG-I03), rastreabilidade total e reprodutibilidade do ledger encadeado com composição obrigatória por $ref imutável para AOS-PROVENANCE-001.schema.json e vínculo a ARKHE-QGEN-DATA-GOVERNANCE-001 (QG-I05/QG-I06), proibição absoluta de autoaprovação/autoverificação por IA (QG-I08) e barreira obrigatória ActionGate sem autonomia clínica ou de intervenção (QG-I10).",
   "x-arkhe-contract": {
     "contract_id": "ARKHE-QGEN-EVIDENCE-001",
     "gate": "QG-5",
@@ -27,7 +27,7 @@
       "AI_HYPOTHESIS_AS_EXPERIMENTAL_EVIDENCE": "PROHIBITED",
       "FREEZE": "NOT_AUTHORIZED"
     },
-    "boundary_rule": "Evidence Ledger imutável: AI_HYPOTHESIS nunca pode ser promovida a EXPERIMENTAL_EVIDENCE ou VALIDATION_REPORT sem validação experimental independente (QG-I03); todo registro incorpora proveniência validada por $ref para AOS-PROVENANCE-001.schema.json sem autoverificação (QG-I05); cada entrada preserva encadeamento criptográfico, reprodutibilidade e referência a ARKHE-QGEN-DATA-GOVERNANCE-001 (QG-I08); incerteza calibrada e abstenção fail-closed permanecem obrigatórias sem alegações clínicas (QG-I10).",
+    "boundary_rule": "Evidence Ledger imutável: AI_HYPOTHESIS nunca pode ser promovida a EXPERIMENTAL_EVIDENCE ou VALIDATION_REPORT sem validação experimental independente (QG-I03); cada entrada preserva encadeamento criptográfico, reprodutibilidade, proveniência validada por $ref para AOS-PROVENANCE-001.schema.json e referência a ARKHE-QGEN-DATA-GOVERNANCE-001 (QG-I05/QG-I06); IA é estritamente proibida de aprovar ou autoverificar próprios resultados (QG-I08); nenhuma saída autoriza diagnóstico, tratamento ou intervenção sem barreira ActionGate, mantendo incerteza calibrada e abstenção fail-closed (QG-I10).",
     "format_policy": {
       "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
       "draft_2020_12_annotation_trap_mitigated": true
@@ -113,11 +113,11 @@
     },
     "data_governance_ref": {
       "$ref": "#/$defs/Identifier",
-      "description": "Referência imutável ao registro aprovado de ARKHE-QGEN-DATA-GOVERNANCE-001 (QG-I08)."
+      "description": "Referência imutável ao registro aprovado de ARKHE-QGEN-DATA-GOVERNANCE-001 (QG-I05/QG-I06)."
     },
     "provenance": {
       "$ref": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
-      "description": "Registro de proveniência validado por $ref direto contra AOS-PROVENANCE-001.schema.json (QG-I05)."
+      "description": "Registro de proveniência validado por $ref direto contra AOS-PROVENANCE-001.schema.json (QG-I05/QG-I08)."
     },
     "payload": {
       "type": "object",
@@ -321,7 +321,7 @@
     "ExperimentalEvidencePayload": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Evidência empírica obtida em ensaio/experimento reproduzível independente do gerador de IA (QG-I03/QG-I08).",
+      "description": "Evidência empírica obtida em ensaio/experimento reproduzível independente do gerador de IA (QG-I03/QG-I05/QG-I08).",
       "required": [
         "protocol_id",
         "assay_type",
@@ -391,7 +391,7 @@
     "ValidationReportPayload": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Relatório de validação independente sobre entradas do Evidence Ledger sem autoverificação (QG-I03/QG-I05/QG-I10).",
+      "description": "Relatório de validação independente sobre entradas do Evidence Ledger sem autoverificação (QG-I03/QG-I05/QG-I08/QG-I10).",
       "required": [
         "target_entry_ids",
         "validator_identity_ref",
@@ -426,7 +426,7 @@
         "self_validation_allowed": {
           "type": "boolean",
           "const": false,
-          "description": "Invariante QG-I05: autoverificação é proibida no VALIDATION_REPORT."
+          "description": "Invariante QG-I08: autoverificação/autoaprovação por IA é proibida no VALIDATION_REPORT."
         },
         "calibration_metrics": {
           "$ref": "#/$defs/CalibrationMetrics"
@@ -437,7 +437,7 @@
         "clinical_claim_authorized": {
           "type": "boolean",
           "const": false,
-          "description": "Invariante QG-I10: relatório técnico de validação não autoriza decisão clínica autônoma."
+          "description": "Invariante QG-I10: barreira ActionGate — relatório técnico de validação não autoriza diagnóstico, tratamento ou decisão clínica autônoma."
         }
       }
     },
@@ -447,8 +447,8 @@
       "required": [
         "qg_i03_epistemic_separation",
         "qg_i05_provenance_bound",
-        "qg_i08_reproducibility_ledger_intact",
-        "qg_i10_fail_closed_abstention"
+        "qg_i08_no_ai_self_approval",
+        "qg_i10_action_gate_barrier"
       ],
       "properties": {
         "qg_i03_epistemic_separation": {
@@ -459,11 +459,11 @@
           "type": "boolean",
           "const": true
         },
-        "qg_i08_reproducibility_ledger_intact": {
+        "qg_i08_no_ai_self_approval": {
           "type": "boolean",
           "const": true
         },
-        "qg_i10_fail_closed_abstention": {
+        "qg_i10_action_gate_barrier": {
           "type": "boolean",
           "const": true
         }

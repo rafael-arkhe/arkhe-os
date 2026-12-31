@@ -82,6 +82,33 @@ fn load_contract_schema(rel_path: &str) -> Value {
     })
 }
 
+fn extract_rust_test_fn_names(source: &str) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    let mut pending_test_attr = false;
+    for raw_line in source.lines() {
+        let line = raw_line.trim();
+        if line == "#[test]" || line.starts_with("#[test]") {
+            pending_test_attr = true;
+            continue;
+        }
+        if !pending_test_attr {
+            continue;
+        }
+        if line.is_empty() || line.starts_with("//") || line.starts_with("#[") {
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("fn ") {
+            if let Some(name) = rest.split('(').next().map(str::trim) {
+                if !name.is_empty() {
+                    names.insert(name.to_string());
+                }
+            }
+        }
+        pending_test_attr = false;
+    }
+    names
+}
+
 fn assert_all_object_nodes_closed(node: &Value, path: &str) {
     let Some(obj) = node.as_object() else {
         return;
@@ -3692,6 +3719,200 @@ fn enforces_agi_go_adversarial_matrix_completeness() {
     let err_ev = validate_agi_go_blocker_predicates(&premature_evidence, &root)
         .expect_err("evidence_status != NOT_COLLECTED sob OPEN (BLOCKING) deve falhar fechado");
     assert!(err_ev.contains("NOT_COLLECTED"));
+}
+
+fn validate_agi_go_f0_gates_cross_parity(
+    matrix: &AgiGoAdversarialMatrix,
+    test_source: &str,
+    scan_root: &Path,
+) -> Result<(), String> {
+    const F0_GATES: &[&str] = &[
+        "AGI-GO-B01",
+        "AGI-GO-B02",
+        "AGI-GO-B03",
+        "AGI-GO-B04",
+        "AGI-GO-B05",
+    ];
+    const TEST_FILE_PREFIX: &str = "crates/arkhe-os-core/tests/agi_go_f0_contract_parity_test.rs::";
+
+    let defined_tests = extract_rust_test_fn_names(test_source);
+    let matrix_by_id: BTreeMap<&str, &AgiGoBlockerEntry> =
+        matrix.blockers.iter().map(|b| (b.id.as_str(), b)).collect();
+
+    for &bid in F0_GATES {
+        let mb = matrix_by_id
+            .get(bid)
+            .ok_or_else(|| format!("gate F0 `{bid}` ausente em matrix.blockers"))?;
+
+        if mb.phase_gate != "F0"
+            || mb.status != "OPEN (BLOCKING)"
+            || mb.evidence_status != "NOT_COLLECTED"
+            || mb.evidence_ref.is_some()
+        {
+            return Err(format!(
+                "violação F0 em `{bid}`: gate deve permanecer OPEN (BLOCKING) em F0 sem evidência coletada"
+            ));
+        }
+
+        let test_fn = mb
+            .verified_by_test
+            .strip_prefix(TEST_FILE_PREFIX)
+            .ok_or_else(|| {
+                format!(
+                    "drift de teste em `{bid}`: verified_by_test deve iniciar com `{TEST_FILE_PREFIX}` (obtido `{}`)",
+                    mb.verified_by_test
+                )
+            })?;
+        if !defined_tests.contains(test_fn) {
+            return Err(format!(
+                "anti-test-name-drift em `{bid}`: função de teste `{test_fn}` não existe em agi_go_f0_contract_parity_test.rs"
+            ));
+        }
+        let expected_cmd = format!(
+            "cargo test -p arkhe-os-core --test agi_go_f0_contract_parity_test {test_fn} --locked"
+        );
+        if mb.required_verification_command != expected_cmd {
+            return Err(format!(
+                "drift de comando verificador em `{bid}`: esperado `{expected_cmd}`, matriz declara `{}`",
+                mb.required_verification_command
+            ));
+        }
+
+        if mb.required_artifacts.is_empty() {
+            return Err(format!(
+                "artefatos F0 ausentes em `{bid}`: required_artifacts não pode ser vazio"
+            ));
+        }
+        for spec_path in &mb.required_artifacts {
+            if !spec_path.starts_with("docs/") || spec_path.starts_with("evidence/agi-go/") {
+                return Err(format!(
+                    "contaminação de escopo em `{bid}`: artefato de especificação F0 deve residir em `docs/` (obtido `{spec_path}`)"
+                ));
+            }
+            let abs = scan_root.join(spec_path);
+            if !fs::metadata(&abs)
+                .map(|m| m.is_file() && m.len() > 0)
+                .unwrap_or(false)
+            {
+                return Err(format!(
+                    "artefato de especificação F0 ausente ou vazio em `{bid}`: `{spec_path}`"
+                ));
+            }
+        }
+
+        if !mb
+            .required_evidence_artifact
+            .starts_with("evidence/agi-go/")
+        {
+            return Err(format!(
+                "required_evidence_artifact F2+ inválido em `{bid}`: `{}`",
+                mb.required_evidence_artifact
+            ));
+        }
+    }
+
+    for (bid, mb) in &matrix_by_id {
+        if F0_GATES.contains(bid) {
+            continue;
+        }
+        if !mb
+            .required_evidence_artifact
+            .starts_with("evidence/agi-go/")
+            || !mb
+                .required_artifacts
+                .iter()
+                .any(|artifact| artifact == &mb.required_evidence_artifact)
+        {
+            return Err(format!(
+                "drift de evidência pós-F0 em `{bid}`: required_evidence_artifact `{}` deve constar em required_artifacts {:?}",
+                mb.required_evidence_artifact, mb.required_artifacts
+            ));
+        }
+        for artifact in &mb.required_artifacts {
+            if !artifact.starts_with("evidence/agi-go/") {
+                return Err(format!(
+                    "contaminação de escopo pós-F0 em `{bid}`: artefato deve residir em `evidence/agi-go/` (obtido `{artifact}`)"
+                ));
+            }
+        }
+    }
+
+    Ok(())
+}
+
+#[test]
+fn enforces_agi_go_f0_gates_cross_file_parity_and_test_existence() {
+    let root = repo_root();
+    let matrix_raw =
+        fs::read_to_string(root.join("docs/contracts/agi-go-adversarial-matrix-v0.1.json"))
+            .expect("falha ao ler docs/contracts/agi-go-adversarial-matrix-v0.1.json");
+    let matrix: AgiGoAdversarialMatrix = serde_json::from_str(&matrix_raw).expect(
+        "docs/contracts/agi-go-adversarial-matrix-v0.1.json deve obedecer ao schema fechado",
+    );
+    let test_source = fs::read_to_string(
+        root.join("crates/arkhe-os-core/tests/agi_go_f0_contract_parity_test.rs"),
+    )
+    .expect("falha ao ler crates/arkhe-os-core/tests/agi_go_f0_contract_parity_test.rs");
+
+    validate_agi_go_f0_gates_cross_parity(&matrix, &test_source, &root).expect(
+        "gates AGI-GO-B01..B18 na matriz SSOT devem manter paridade 1:1 e anti-test-name-drift",
+    );
+
+    // Caso negativo 1: drift de comando verificador entre verified_by_test e required_verification_command
+    let mut drifted_cmd = matrix.clone();
+    drifted_cmd.blockers[0].required_verification_command =
+        "cargo test -p arkhe-os-core --test agi_go_f0_contract_parity_test --locked".to_string();
+    let err_cmd = validate_agi_go_f0_gates_cross_parity(&drifted_cmd, &test_source, &root)
+        .expect_err(
+        "comando verificador genérico sem nome exato do teste em AGI-GO-B01 deve falhar fechado",
+    );
+    assert!(err_cmd.contains("drift de comando verificador"));
+
+    // Caso negativo 2: anti-test-name-drift (nome de função #[test] inexistente)
+    let mut missing_fn = matrix.clone();
+    missing_fn.blockers[3].verified_by_test =
+        "crates/arkhe-os-core/tests/agi_go_f0_contract_parity_test.rs::enforces_nonexistent_durable_execution_test"
+            .to_string();
+    missing_fn.blockers[3].required_verification_command =
+        "cargo test -p arkhe-os-core --test agi_go_f0_contract_parity_test enforces_nonexistent_durable_execution_test --locked"
+            .to_string();
+    let err_missing_fn = validate_agi_go_f0_gates_cross_parity(&missing_fn, &test_source, &root)
+        .expect_err("nome de teste inexistente em verified_by_test deve falhar fechado");
+    assert!(err_missing_fn.contains("anti-test-name-drift"));
+
+    // Caso negativo 3: contaminação de escopo (evidence/agi-go/ em required_artifacts de gate F0)
+    let mut contaminated_f0 = matrix.clone();
+    contaminated_f0.blockers[1]
+        .required_artifacts
+        .push("evidence/agi-go/t2-identity-lineage-binding-report.json".to_string());
+    let err_scope = validate_agi_go_f0_gates_cross_parity(&contaminated_f0, &test_source, &root)
+        .expect_err("evidência F2+ misturada em required_artifacts de gate F0 deve falhar fechado");
+    assert!(err_scope.contains("contaminação de escopo"));
+
+    // Caso negativo 4: artefato de especificação F0 inexistente em disco
+    let mut missing_spec = matrix.clone();
+    missing_spec.blockers[2]
+        .required_artifacts
+        .push("docs/contracts/AGI-GO-NONEXISTENT-999.schema.json".to_string());
+    let err_missing_spec =
+        validate_agi_go_f0_gates_cross_parity(&missing_spec, &test_source, &root)
+            .expect_err("artefato de especificação F0 ausente em disco deve falhar fechado");
+    assert!(err_missing_spec.contains("ausente ou vazio"));
+
+    // Caso negativo 5: drift de required_evidence_artifact em gate pós-F0 (B06..B18)
+    let mut drifted_post_f0 = matrix.clone();
+    drifted_post_f0.blockers[5].required_evidence_artifact =
+        "evidence/agi-go/other-unrelated-report.json".to_string();
+    let err_post_f0 = validate_agi_go_f0_gates_cross_parity(&drifted_post_f0, &test_source, &root)
+        .expect_err("required_evidence_artifact divergente em gate pós-F0 deve falhar fechado");
+    assert!(err_post_f0.contains("drift de evidência pós-F0"));
+
+    // Caso negativo 6: fechamento prematuro de gate F0
+    let mut closed_f0 = matrix.clone();
+    closed_f0.blockers[0].status = "CLOSED_VERIFIED".to_string();
+    let err_closed = validate_agi_go_f0_gates_cross_parity(&closed_f0, &test_source, &root)
+        .expect_err("fechamento prematuro de gate F0 deve falhar fechado");
+    assert!(err_closed.contains("violação F0"));
 }
 
 const REQUIRED_CONSUMED_AOS_CONTRACTS: &[&str] = &[

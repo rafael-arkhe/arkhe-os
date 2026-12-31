@@ -208,7 +208,7 @@
         "Matriz adversarial docs/contracts/agi-go-adversarial-matrix-v0.1.json consolidada como fonte única (SSOT) dos gates AGI-GO-B01..B18 sem manifesto paralelo sujeito a drift.",
         "Trava epistêmica F0 confirmada com zero arquivos .go no repositório e aprovação formal de abertura da Fase F1."
       ],
-      "required_verification_command": "cargo test -p arkhe-os-core --test agi_go_f0_contract_parity_test --locked",
+      "required_verification_command": "cargo test -p arkhe-os-core --test agi_go_f0_contract_parity_test enforces_agi_go_v01_baseline_adversarial_matrix_and_epistemic_lock --locked",
       "required_evidence_artifact": "evidence/agi-go/t9-epistemic-lock-independent-repro-report.json",
       "requires_independent_verification": true,
       "evidence_status": "NOT_COLLECTED",

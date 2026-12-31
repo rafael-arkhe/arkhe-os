@@ -1,35 +1,54 @@
 //! Verificador paralelo em Rust para `ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1`
-//! e suíte completa de 32 vetores `CAN-T001..CAN-T032` (RFC 8785 JCS, UTF-8/Unicode 18.0.0 NFC,
-//! domínio numérico sem ponto flutuante, separação de 6 domínios SHA-256 e assinatura
-//! PureEdDSA Ed25519 RFC 8032 com `LENGTH_PREFIX UINT32_BE`).
+//! e suíte completa de 32 vetores `CAN-T001..CAN-T032` (RFC 8785 JCS, ponte Unicode
+//! 15.1.0 NFC ↔ 18.0.0 NFC, inteiros seguros com sinal `[-(2^53-1), +(2^53-1)]` rejeitando `-0`,
+//! limites operacionais fail-closed, 14 invariantes `CAN-I01..I14`, 12 ameaças `CAN-T01..T12`,
+//! 27 códigos de erro `CAN-E001..E027`, digest documental separado de arquivo bruto e assinatura
+//! PureEdDSA Ed25519 RFC 8032 nos 9 domínios `PARTNER_SUBMISSION..EVIDENCE_EVENT`).
 //!
-//! Reutiliza diretamente `arkhe_usf::aos_json_c14n_1` e `usf_contracts::canon::sha256_bytes_hex`,
-//! garantindo paridade bit-a-bit contra `tests/test_arkhe_hardware_canonicalization_contract.py`
-//! no job `aos-json-c14n-ucf-guard` de `.github/workflows/contracts-guard.yml`.
+//! Reutiliza diretamente `arkhe_usf::aos_json_c14n_1` (primitivas Ed25519 e constantes pai) e
+//! `usf_contracts::canon::sha256_bytes_hex`, garantindo paridade bit-a-bit contra
+//! `tests/test_arkhe_hardware_canonicalization_contract.py` no job `aos-json-c14n-ucf-guard`
+//! de `.github/workflows/contracts-guard.yml`.
 //!
 //! Guardrail 1 (teste consumidor que falha se o perfil ou vetores forem removidos/alterados):
 //! `crates/arkhe-usf/tests/arkhe_hardware_c14n_v01_conformance_test.rs::verifies_all_can_t001_to_t032_vectors_bit_exact_and_fail_closed`
 
-use std::collections::BTreeSet;
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use arkhe_usf::aos_json_c14n_1::{
-    canonicalize_aos_json_c14n_1, parse_aos_json_c14n_1_bytes, sign_ed25519_preimage,
-    verify_ed25519_preimage, AosJsonC14nError, ArrayPolicy, ArraySemantics, CanonicalizeOptions,
-    AOS_JSON_C14N_1_SAFE_UINT_MAX, AOS_JSON_C14N_1_UNICODE_VERSION,
+    sign_ed25519_preimage, verify_ed25519_preimage, AOS_JSON_C14N_1_SAFE_UINT_MAX,
+    AOS_JSON_C14N_1_UNICODE_VERSION,
 };
-use serde_json::Value;
+use serde_json::{Map, Number, Value};
 use unicode_normalization::is_nfc;
 use usf_contracts::canon::sha256_bytes_hex;
 
 const PROFILE_REL_PATH: &str = "docs/contracts/ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1.json";
 const PARENT_PROFILE_REL_PATH: &str = "docs/contracts/AOS-JSON-C14N-1-PROFILE.json";
+const UCD_18_TABLE_PATH: &str = "docs/contracts/AOS-JSON-C14N-1-UCD-18.0.0-NFC-TABLE.json";
+const UCD_18_TABLE_SHA256: &str =
+    "110134b26873862fa06f6996bf3e7d6bd57211825128ff80b046c24b451ffea9";
+
 const SIG_MAGIC_NULL_TERMINATED: &[u8] = b"ARKHE:HARDWARE:SIG:V1\0";
-const PPM_MAX: u64 = 1_000_000;
-const PPB_MAX: u64 = 1_000_000_000;
-const BPS_MAX: u64 = 10_000;
+const DOCUMENT_DIGEST_PREFIX_NULL_TERMINATED: &[u8] = b"ARKHE:HARDWARE:DOCUMENT:DIGEST:V1\0";
+const NORMATIVE_SIG_MAGIC_NULL_TERMINATED: &[u8] = b"ARKHE:HARDWARE:SIGNATURE:V1\0";
+
+const SAFE_INT_MIN: i64 = -9_007_199_254_740_991;
+const SAFE_INT_MAX: i64 = 9_007_199_254_740_991;
+const MAX_DOCUMENT_BYTES: usize = 16_777_216;
+const MAX_DEPTH: usize = 32;
+const MAX_PROPERTIES: usize = 4_096;
+const MAX_ARRAY_ITEMS: usize = 65_536;
+const MAX_STRING_BYTES: usize = 1_048_576;
+const MAX_KEY_UTF8_BYTES: usize = 256;
+
+const PPM_MAX: i64 = 1_000_000;
+const PPB_MAX: i64 = 1_000_000_000;
+const BPS_MAX: i64 = 10_000;
 const MAX_DECIMAL_FRAC_DIGITS: usize = 12;
-const MAX_SIGNED_SCALE_POWER10: u64 = 12;
+const MAX_SIGNED_SCALE_POWER10: i64 = 12;
 const MAX_LENGTH_PREFIX_BYTES: usize = 65_535;
 
 const FORBIDDEN_HW_ENVELOPE_FIELDS: &[&str] = &[
@@ -54,11 +73,72 @@ const EXPECTED_DOMAINS: &[(&str, &str)] = &[
     ),
 ];
 
+const EXPECTED_SIGNATURE_DOMAINS: &[&str] = &[
+    "PARTNER_SUBMISSION",
+    "CALIBRATION_CERT",
+    "BENCH_RECORD",
+    "HSE_CLEARANCE",
+    "HBOM_MANIFEST",
+    "ARTIFACT",
+    "DIGITAL_TWIN_HANDSHAKE",
+    "HOMOLOGATION_DOSSIER",
+    "EVIDENCE_EVENT",
+];
+
 /// Ordem do subgrupo Ed25519 `L = 2^252 + 27742317777372353535851937790883648493` em little-endian.
 const ED25519_ORDER_L_LE: [u8; 32] = [
     0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9, 0xde, 0x14,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10,
 ];
+
+#[derive(Debug, Clone)]
+enum HwArrayRule {
+    Sequence,
+    SetStrings,
+    SetCatalogByKey(String),
+}
+
+type HwArrayPolicy = BTreeMap<String, HwArrayRule>;
+
+fn symbolic_to_can_error(sym: &str) -> &'static str {
+    match sym {
+        "REJECTED_EMPTY_INPUT" => "CAN-E001",
+        "REJECTED_UTF8_BOM" => "CAN-E002",
+        "REJECTED_INVALID_UTF8" => "CAN-E003",
+        "REJECTED_LONE_SURROGATE" => "CAN-E004",
+        "REJECTED_NON_NFC_STRING" => "CAN-E005",
+        "REJECTED_JSON_SYNTAX" => "CAN-E006",
+        "REJECTED_TRAILING_DATA" => "CAN-E007",
+        "REJECTED_ROOT_MUST_BE_OBJECT" => "CAN-E008",
+        "REJECTED_DUPLICATE_KEY" => "CAN-E009",
+        "REJECTED_FLOAT_OR_EXPONENT" => "CAN-E010",
+        "REJECTED_NEGATIVE_ZERO" => "CAN-E011",
+        "REJECTED_LEADING_ZERO_NUMBER" => "CAN-E012",
+        "REJECTED_NON_FINITE_NUMBER" => "CAN-E013",
+        "REJECTED_INTEGER_OUT_OF_SAFE_RANGE" => "CAN-E014",
+        "REJECTED_MAX_DOCUMENT_BYTES_EXCEEDED" => "CAN-E015",
+        "REJECTED_MAX_DEPTH_EXCEEDED" => "CAN-E016",
+        "REJECTED_MAX_PROPERTIES_EXCEEDED" => "CAN-E017",
+        "REJECTED_MAX_ARRAY_ITEMS_EXCEEDED" => "CAN-E018",
+        "REJECTED_MAX_STRING_BYTES_EXCEEDED" => "CAN-E019",
+        "REJECTED_MAX_KEY_UTF8_BYTES_EXCEEDED" => "CAN-E020",
+        "REJECTED_HARDWARE_METRIC_OUT_OF_RANGE"
+        | "REJECTED_NON_CANONICAL_DECIMAL_STRING"
+        | "REJECTED_ZERO_DENOMINATOR"
+        | "REJECTED_UNREDUCED_RATIONAL"
+        | "REJECTED_INVALID_RATIO_SIGN"
+        | "REJECTED_RATIO_SCALE_OUT_OF_BOUNDS" => "CAN-E021",
+        "REJECTED_ENVELOPE_FIELD_IN_PAYLOAD" => "CAN-E022",
+        "REJECTED_DUPLICATE_SET_MEMBER" | "REJECTED_INVALID_SET_ELEMENT" => "CAN-E023",
+        "REJECTED_DIGEST_DOMAIN_CONFUSION" => "CAN-E024",
+        "REJECTED_LENGTH_PREFIX_OVERFLOW" | "REJECTED_INVALID_DIGEST" => "CAN-E025",
+        "REJECTED_ED25519_INVALID_KEY" | "REJECTED_ED25519_INVALID_SIGNATURE" => "CAN-E026",
+        "REJECTED_ED25519_SIGNATURE_MISMATCH" | "REJECTED_ED25519_MALLEABLE_SIGNATURE" => {
+            "CAN-E027"
+        }
+        _ => "CAN-E006",
+    }
+}
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -73,6 +153,23 @@ fn load_profile_json() -> Value {
     let raw = std::fs::read_to_string(repo_root().join(PROFILE_REL_PATH))
         .expect("ler ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1.json");
     serde_json::from_str(&raw).expect("JSON válido em ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1")
+}
+
+fn cmp_utf16_code_units(a: &str, b: &str) -> Ordering {
+    let mut ia = a.encode_utf16();
+    let mut ib = b.encode_utf16();
+    loop {
+        match (ia.next(), ib.next()) {
+            (Some(ca), Some(cb)) => {
+                if ca != cb {
+                    return ca.cmp(&cb);
+                }
+            }
+            (Some(_), None) => return Ordering::Greater,
+            (None, Some(_)) => return Ordering::Less,
+            (None, None) => return Ordering::Equal,
+        }
+    }
 }
 
 fn gcd_u64(mut a: u64, mut b: u64) -> u64 {
@@ -111,31 +208,334 @@ fn is_canonical_decimal_string(s: &str) -> bool {
     true
 }
 
-fn map_aos_error_code(err: &AosJsonC14nError) -> &'static str {
-    match err {
-        AosJsonC14nError::InvalidUtf8 { .. } => "REJECTED_INVALID_UTF8",
-        AosJsonC14nError::Utf8BomForbidden => "REJECTED_UTF8_BOM",
-        AosJsonC14nError::EmptyInput => "REJECTED_EMPTY_INPUT",
-        AosJsonC14nError::MaxDepthExceeded { .. } => "REJECTED_MAX_DEPTH_EXCEEDED",
-        AosJsonC14nError::JsonSyntax { .. } => "REJECTED_JSON_SYNTAX",
-        AosJsonC14nError::TrailingData { .. } => "REJECTED_TRAILING_DATA",
-        AosJsonC14nError::RootMustBeObject => "REJECTED_ROOT_MUST_BE_OBJECT",
-        AosJsonC14nError::LoneSurrogate { .. } => "REJECTED_LONE_SURROGATE",
-        AosJsonC14nError::RejectedNonNfcString { .. } => "REJECTED_NON_NFC_STRING",
-        AosJsonC14nError::RejectedDuplicateKey { .. } => "REJECTED_DUPLICATE_KEY",
-        AosJsonC14nError::RejectedNegativeOrNegZero { .. } => "REJECTED_NEGATIVE_OR_NEG_ZERO",
-        AosJsonC14nError::RejectedFloatOrExponent { .. } => "REJECTED_FLOAT_OR_EXPONENT",
-        AosJsonC14nError::RejectedLeadingZeroNumber { .. } => "REJECTED_LEADING_ZERO_NUMBER",
-        AosJsonC14nError::RejectedIntegerOutOfSafeRange { .. } => {
-            "REJECTED_INTEGER_OUT_OF_SAFE_RANGE"
+/// Parser JSON lexical estrito dedicado para `ARKHE-HARDWARE-C14N-1` (inteiros seguros com sinal,
+/// limites operacionais fail-closed, Unicode 18.0.0 NFC sem auto-normalização e chaves duplicadas).
+struct StrictHardwareJsonParser<'a> {
+    src: &'a str,
+    bytes: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> StrictHardwareJsonParser<'a> {
+    fn new(src: &'a str) -> Self {
+        Self {
+            src,
+            bytes: src.as_bytes(),
+            pos: 0,
         }
-        AosJsonC14nError::RejectedNonFiniteNumber { .. } => "REJECTED_NON_FINITE_NUMBER",
-        AosJsonC14nError::RejectedDuplicateSetMember { .. } => "REJECTED_DUPLICATE_SET_MEMBER",
-        AosJsonC14nError::RejectedInvalidSetElement { .. } => "REJECTED_INVALID_SET_ELEMENT",
-        AosJsonC14nError::RejectedEnvelopeFieldInPayload { .. } => {
-            "REJECTED_ENVELOPE_FIELD_IN_PAYLOAD"
+    }
+
+    fn skip_ws(&mut self) {
+        while self.pos < self.bytes.len() {
+            match self.bytes[self.pos] {
+                b' ' | b'\t' | b'\r' | b'\n' => self.pos += 1,
+                _ => break,
+            }
         }
-        _ => "REJECTED_OTHER",
+    }
+
+    fn parse(&mut self, require_root_object: bool) -> Result<Value, &'static str> {
+        self.skip_ws();
+        if self.pos >= self.bytes.len() {
+            return Err("REJECTED_EMPTY_INPUT");
+        }
+        let val = self.parse_value(0)?;
+        self.skip_ws();
+        if self.pos < self.bytes.len() {
+            return Err("REJECTED_TRAILING_DATA");
+        }
+        if require_root_object && !val.is_object() {
+            return Err("REJECTED_ROOT_MUST_BE_OBJECT");
+        }
+        Ok(val)
+    }
+
+    fn parse_value(&mut self, depth: usize) -> Result<Value, &'static str> {
+        self.skip_ws();
+        if self.pos >= self.bytes.len() {
+            return Err("REJECTED_JSON_SYNTAX");
+        }
+        let rest = &self.src[self.pos..];
+        match self.bytes[self.pos] {
+            b'{' => {
+                if depth + 1 > MAX_DEPTH {
+                    return Err("REJECTED_MAX_DEPTH_EXCEEDED");
+                }
+                self.parse_object(depth + 1)
+            }
+            b'[' => {
+                if depth + 1 > MAX_DEPTH {
+                    return Err("REJECTED_MAX_DEPTH_EXCEEDED");
+                }
+                self.parse_array(depth + 1)
+            }
+            b'"' => Ok(Value::String(self.parse_string(false)?)),
+            b't' if rest.starts_with("true") => {
+                self.pos += 4;
+                Ok(Value::Bool(true))
+            }
+            b'f' if rest.starts_with("false") => {
+                self.pos += 5;
+                Ok(Value::Bool(false))
+            }
+            b'n' if rest.starts_with("null") => {
+                self.pos += 4;
+                Ok(Value::Null)
+            }
+            b'N' if rest.starts_with("NaN") => Err("REJECTED_NON_FINITE_NUMBER"),
+            b'I' if rest.starts_with("Infinity") => Err("REJECTED_NON_FINITE_NUMBER"),
+            b'-' | b'0'..=b'9' => self.parse_number(),
+            _ => Err("REJECTED_JSON_SYNTAX"),
+        }
+    }
+
+    fn parse_object(&mut self, depth: usize) -> Result<Value, &'static str> {
+        self.pos += 1;
+        self.skip_ws();
+        let mut map = Map::new();
+        if self.pos < self.bytes.len() && self.bytes[self.pos] == b'}' {
+            self.pos += 1;
+            return Ok(Value::Object(map));
+        }
+        loop {
+            self.skip_ws();
+            if self.pos >= self.bytes.len() || self.bytes[self.pos] != b'"' {
+                return Err("REJECTED_JSON_SYNTAX");
+            }
+            let key = self.parse_string(true)?;
+            if map.contains_key(&key) {
+                return Err("REJECTED_DUPLICATE_KEY");
+            }
+            if map.len() >= MAX_PROPERTIES {
+                return Err("REJECTED_MAX_PROPERTIES_EXCEEDED");
+            }
+            self.skip_ws();
+            if self.pos >= self.bytes.len() || self.bytes[self.pos] != b':' {
+                return Err("REJECTED_JSON_SYNTAX");
+            }
+            self.pos += 1;
+            let val = self.parse_value(depth)?;
+            map.insert(key, val);
+            self.skip_ws();
+            if self.pos >= self.bytes.len() {
+                return Err("REJECTED_JSON_SYNTAX");
+            }
+            match self.bytes[self.pos] {
+                b',' => {
+                    self.pos += 1;
+                }
+                b'}' => {
+                    self.pos += 1;
+                    return Ok(Value::Object(map));
+                }
+                _ => return Err("REJECTED_JSON_SYNTAX"),
+            }
+        }
+    }
+
+    fn parse_array(&mut self, depth: usize) -> Result<Value, &'static str> {
+        self.pos += 1;
+        self.skip_ws();
+        let mut items = Vec::new();
+        if self.pos < self.bytes.len() && self.bytes[self.pos] == b']' {
+            self.pos += 1;
+            return Ok(Value::Array(items));
+        }
+        loop {
+            if items.len() >= MAX_ARRAY_ITEMS {
+                return Err("REJECTED_MAX_ARRAY_ITEMS_EXCEEDED");
+            }
+            items.push(self.parse_value(depth)?);
+            self.skip_ws();
+            if self.pos >= self.bytes.len() {
+                return Err("REJECTED_JSON_SYNTAX");
+            }
+            match self.bytes[self.pos] {
+                b',' => {
+                    self.pos += 1;
+                }
+                b']' => {
+                    self.pos += 1;
+                    return Ok(Value::Array(items));
+                }
+                _ => return Err("REJECTED_JSON_SYNTAX"),
+            }
+        }
+    }
+
+    fn parse_hex4(&mut self) -> Result<u16, &'static str> {
+        if self.pos + 4 > self.bytes.len() {
+            return Err("REJECTED_JSON_SYNTAX");
+        }
+        let chunk = &self.src[self.pos..self.pos + 4];
+        let val = u16::from_str_radix(chunk, 16).map_err(|_| "REJECTED_JSON_SYNTAX")?;
+        self.pos += 4;
+        Ok(val)
+    }
+
+    fn parse_string(&mut self, is_key: bool) -> Result<String, &'static str> {
+        self.pos += 1;
+        let mut out = String::new();
+        while self.pos < self.bytes.len() {
+            let b = self.bytes[self.pos];
+            if b == b'"' {
+                self.pos += 1;
+                if is_key {
+                    if out.len() > MAX_KEY_UTF8_BYTES {
+                        return Err("REJECTED_MAX_KEY_UTF8_BYTES_EXCEEDED");
+                    }
+                } else if out.len() > MAX_STRING_BYTES {
+                    return Err("REJECTED_MAX_STRING_BYTES_EXCEEDED");
+                }
+                if !is_nfc(&out) {
+                    return Err("REJECTED_NON_NFC_STRING");
+                }
+                return Ok(out);
+            }
+            if b == b'\\' {
+                self.pos += 1;
+                if self.pos >= self.bytes.len() {
+                    return Err("REJECTED_JSON_SYNTAX");
+                }
+                let esc = self.bytes[self.pos];
+                self.pos += 1;
+                match esc {
+                    b'"' => out.push('"'),
+                    b'\\' => out.push('\\'),
+                    b'/' => out.push('/'),
+                    b'b' => out.push('\u{0008}'),
+                    b'f' => out.push('\u{000C}'),
+                    b'n' => out.push('\n'),
+                    b'r' => out.push('\r'),
+                    b't' => out.push('\t'),
+                    b'u' => {
+                        let unit = self.parse_hex4()?;
+                        if (0xD800..=0xDBFF).contains(&unit) {
+                            if !self.src[self.pos..].starts_with("\\u") {
+                                return Err("REJECTED_LONE_SURROGATE");
+                            }
+                            self.pos += 2;
+                            let low = self.parse_hex4()?;
+                            if !(0xDC00..=0xDFFF).contains(&low) {
+                                return Err("REJECTED_LONE_SURROGATE");
+                            }
+                            let scalar = 0x10000
+                                + ((u32::from(unit) - 0xD800) << 10)
+                                + (u32::from(low) - 0xDC00);
+                            let ch = char::from_u32(scalar).ok_or("REJECTED_LONE_SURROGATE")?;
+                            out.push(ch);
+                        } else if (0xDC00..=0xDFFF).contains(&unit) {
+                            return Err("REJECTED_LONE_SURROGATE");
+                        } else {
+                            let ch =
+                                char::from_u32(u32::from(unit)).ok_or("REJECTED_JSON_SYNTAX")?;
+                            out.push(ch);
+                        }
+                    }
+                    _ => return Err("REJECTED_JSON_SYNTAX"),
+                }
+            } else if b <= 0x1F {
+                return Err("REJECTED_JSON_SYNTAX");
+            } else {
+                let ch = self.src[self.pos..]
+                    .chars()
+                    .next()
+                    .ok_or("REJECTED_JSON_SYNTAX")?;
+                out.push(ch);
+                self.pos += ch.len_utf8();
+            }
+        }
+        Err("REJECTED_JSON_SYNTAX")
+    }
+
+    fn parse_number(&mut self) -> Result<Value, &'static str> {
+        let start = self.pos;
+        let rest = &self.src[start..];
+        if rest.starts_with("-NaN") || rest.starts_with("-Infinity") {
+            return Err("REJECTED_NON_FINITE_NUMBER");
+        }
+        while self.pos < self.bytes.len() {
+            match self.bytes[self.pos] {
+                b'-' | b'+' | b'0'..=b'9' | b'.' | b'e' | b'E' => self.pos += 1,
+                _ => break,
+            }
+        }
+        let token = &self.src[start..self.pos];
+        if token.contains('.') || token.contains('e') || token.contains('E') {
+            return Err("REJECTED_FLOAT_OR_EXPONENT");
+        }
+        if token == "-0" {
+            return Err("REJECTED_NEGATIVE_ZERO");
+        }
+        let digits = token.strip_prefix('-').unwrap_or(token);
+        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return Err("REJECTED_JSON_SYNTAX");
+        }
+        if digits.len() > 1 && digits.starts_with('0') {
+            return Err("REJECTED_LEADING_ZERO_NUMBER");
+        }
+        let parsed = token
+            .parse::<i64>()
+            .map_err(|_| "REJECTED_INTEGER_OUT_OF_SAFE_RANGE")?;
+        if !(SAFE_INT_MIN..=SAFE_INT_MAX).contains(&parsed) {
+            return Err("REJECTED_INTEGER_OUT_OF_SAFE_RANGE");
+        }
+        Ok(Value::Number(Number::from(parsed)))
+    }
+}
+
+fn serialize_jcs_str(text: &str, out: &mut String) {
+    out.push('"');
+    for ch in text.chars() {
+        let code = ch as u32;
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\u{0008}' => out.push_str("\\b"),
+            '\u{000C}' => out.push_str("\\f"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            _ if code < 0x20 => {
+                use std::fmt::Write as _;
+                let _ = write!(out, "\\u{code:04x}");
+            }
+            _ => out.push(ch),
+        }
+    }
+    out.push('"');
+}
+
+fn serialize_jcs_value(value: &Value, out: &mut String) {
+    match value {
+        Value::Null => out.push_str("null"),
+        Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+        Value::Number(n) => out.push_str(&n.to_string()),
+        Value::String(s) => serialize_jcs_str(s, out),
+        Value::Array(items) => {
+            out.push('[');
+            for (idx, item) in items.iter().enumerate() {
+                if idx > 0 {
+                    out.push(',');
+                }
+                serialize_jcs_value(item, out);
+            }
+            out.push(']');
+        }
+        Value::Object(map) => {
+            let mut entries: Vec<(&String, &Value)> = map.iter().collect();
+            entries.sort_by(|(ka, _), (kb, _)| cmp_utf16_code_units(ka, kb));
+            out.push('{');
+            for (idx, (k, v)) in entries.into_iter().enumerate() {
+                if idx > 0 {
+                    out.push(',');
+                }
+                serialize_jcs_str(k, out);
+                out.push(':');
+                serialize_jcs_value(v, out);
+            }
+            out.push('}');
+        }
     }
 }
 
@@ -143,15 +543,18 @@ fn validate_hardware_metrology_fields(node: &Value) -> Result<(), &'static str> 
     match node {
         Value::Object(map) => {
             if map.len() == 2 && map.contains_key("numerator") && map.contains_key("denominator") {
-                let num = map["numerator"].as_u64().ok_or("REJECTED_JSON_SYNTAX")?;
-                let den = map["denominator"].as_u64().ok_or("REJECTED_JSON_SYNTAX")?;
+                let num = map["numerator"].as_i64().ok_or("REJECTED_JSON_SYNTAX")?;
+                let den = map["denominator"].as_i64().ok_or("REJECTED_JSON_SYNTAX")?;
+                if num < 0 || den < 0 {
+                    return Err("REJECTED_HARDWARE_METRIC_OUT_OF_RANGE");
+                }
                 if den == 0 {
                     return Err("REJECTED_ZERO_DENOMINATOR");
                 }
                 if num == 0 && den != 1 {
                     return Err("REJECTED_UNREDUCED_RATIONAL");
                 }
-                if num > 0 && gcd_u64(num, den) != 1 {
+                if num > 0 && gcd_u64(num as u64, den as u64) != 1 {
                     return Err("REJECTED_UNREDUCED_RATIONAL");
                 }
                 return Ok(());
@@ -166,16 +569,16 @@ fn validate_hardware_metrology_fields(node: &Value) -> Result<(), &'static str> 
                     return Err("REJECTED_INVALID_RATIO_SIGN");
                 }
                 let mag = map["magnitude_scaled"]
-                    .as_u64()
+                    .as_i64()
                     .ok_or("REJECTED_JSON_SYNTAX")?;
                 let scale = map["scale_power10"]
-                    .as_u64()
+                    .as_i64()
                     .ok_or("REJECTED_JSON_SYNTAX")?;
-                if scale > MAX_SIGNED_SCALE_POWER10 {
+                if mag < 0 || !(0..=MAX_SIGNED_SCALE_POWER10).contains(&scale) {
                     return Err("REJECTED_RATIO_SCALE_OUT_OF_BOUNDS");
                 }
                 if mag == 0 && sign == "NEG" {
-                    return Err("REJECTED_NEGATIVE_OR_NEG_ZERO");
+                    return Err("REJECTED_NEGATIVE_ZERO");
                 }
                 return Ok(());
             }
@@ -183,23 +586,23 @@ fn validate_hardware_metrology_fields(node: &Value) -> Result<(), &'static str> 
             for (key, value) in map {
                 if key.ends_with("_ppm") {
                     let v = value
-                        .as_u64()
+                        .as_i64()
                         .ok_or("REJECTED_HARDWARE_METRIC_OUT_OF_RANGE")?;
-                    if v > PPM_MAX {
+                    if !(0..=PPM_MAX).contains(&v) {
                         return Err("REJECTED_HARDWARE_METRIC_OUT_OF_RANGE");
                     }
                 } else if key.ends_with("_ppb") {
                     let v = value
-                        .as_u64()
+                        .as_i64()
                         .ok_or("REJECTED_HARDWARE_METRIC_OUT_OF_RANGE")?;
-                    if v > PPB_MAX {
+                    if !(0..=PPB_MAX).contains(&v) {
                         return Err("REJECTED_HARDWARE_METRIC_OUT_OF_RANGE");
                     }
                 } else if key.ends_with("_bps") {
                     let v = value
-                        .as_u64()
+                        .as_i64()
                         .ok_or("REJECTED_HARDWARE_METRIC_OUT_OF_RANGE")?;
-                    if v > BPS_MAX {
+                    if !(0..=BPS_MAX).contains(&v) {
                         return Err("REJECTED_HARDWARE_METRIC_OUT_OF_RANGE");
                     }
                 } else if key.ends_with("_dec") {
@@ -225,8 +628,8 @@ fn validate_hardware_metrology_fields(node: &Value) -> Result<(), &'static str> 
     }
 }
 
-fn build_array_policy(rules_val: Option<&Value>) -> ArrayPolicy {
-    let mut policy = ArrayPolicy::empty();
+fn build_array_policy(rules_val: Option<&Value>) -> HwArrayPolicy {
+    let mut policy = HwArrayPolicy::new();
     let Some(arr) = rules_val.and_then(Value::as_array) else {
         return policy;
     };
@@ -234,24 +637,99 @@ fn build_array_policy(rules_val: Option<&Value>) -> ArrayPolicy {
         let ptr = rule["pointer"].as_str().expect("pointer string");
         let kind = rule["kind"].as_str().expect("kind string");
         let sem = match kind {
-            "sequence" => ArraySemantics::Sequence,
-            "set_strings" => ArraySemantics::SetStrings,
+            "sequence" => HwArrayRule::Sequence,
+            "set_strings" => HwArrayRule::SetStrings,
             "set_catalog" => {
                 let sort_key = rule["sort_key"].as_str().expect("sort_key string");
-                ArraySemantics::SetCatalogByKey(sort_key.to_string())
+                HwArrayRule::SetCatalogByKey(sort_key.to_string())
             }
             other => panic!("semântica de array desconhecida: {other}"),
         };
-        policy = policy.with_rule(ptr, sem);
+        policy.insert(ptr.to_string(), sem);
     }
     policy
 }
 
+fn project_arrays(
+    node: Value,
+    segments: &mut Vec<String>,
+    rules: &HwArrayPolicy,
+) -> Result<Value, &'static str> {
+    match node {
+        Value::Object(map) => {
+            let mut out = Map::new();
+            for (k, v) in map {
+                segments.push(k.clone());
+                let pv = project_arrays(v, segments, rules)?;
+                segments.pop();
+                out.insert(k, pv);
+            }
+            Ok(Value::Object(out))
+        }
+        Value::Array(items) => {
+            let pointer = if segments.is_empty() {
+                String::new()
+            } else {
+                format!("/{}", segments.join("/"))
+            };
+            let mut projected = Vec::with_capacity(items.len());
+            for (idx, item) in items.into_iter().enumerate() {
+                segments.push(idx.to_string());
+                projected.push(project_arrays(item, segments, rules)?);
+                segments.pop();
+            }
+            match rules.get(&pointer) {
+                None | Some(HwArrayRule::Sequence) => Ok(Value::Array(projected)),
+                Some(HwArrayRule::SetStrings) => {
+                    let mut seen = BTreeSet::new();
+                    for item in &projected {
+                        let s = item.as_str().ok_or("REJECTED_INVALID_SET_ELEMENT")?;
+                        if !seen.insert(s.to_string()) {
+                            return Err("REJECTED_DUPLICATE_SET_MEMBER");
+                        }
+                    }
+                    projected.sort_by(|a, b| {
+                        cmp_utf16_code_units(a.as_str().unwrap(), b.as_str().unwrap())
+                    });
+                    Ok(Value::Array(projected))
+                }
+                Some(HwArrayRule::SetCatalogByKey(sort_key)) => {
+                    let mut seen = BTreeSet::new();
+                    for item in &projected {
+                        let k = item
+                            .as_object()
+                            .and_then(|o| o.get(sort_key))
+                            .and_then(Value::as_str)
+                            .ok_or("REJECTED_INVALID_SET_ELEMENT")?;
+                        if !seen.insert(k.to_string()) {
+                            return Err("REJECTED_DUPLICATE_SET_MEMBER");
+                        }
+                    }
+                    projected.sort_by(|a, b| {
+                        let ka = a.as_object().unwrap()[sort_key].as_str().unwrap();
+                        let kb = b.as_object().unwrap()[sort_key].as_str().unwrap();
+                        cmp_utf16_code_units(ka, kb)
+                    });
+                    Ok(Value::Array(projected))
+                }
+            }
+        }
+        other => Ok(other),
+    }
+}
+
 fn canonicalize_hardware_json(
     raw: &[u8],
-    array_policy: ArrayPolicy,
+    array_policy: &HwArrayPolicy,
 ) -> Result<(Vec<u8>, String), &'static str> {
-    let parsed = parse_aos_json_c14n_1_bytes(raw, true).map_err(|e| map_aos_error_code(&e))?;
+    if raw.len() > MAX_DOCUMENT_BYTES {
+        return Err("REJECTED_MAX_DOCUMENT_BYTES_EXCEEDED");
+    }
+    if raw.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        return Err("REJECTED_UTF8_BOM");
+    }
+    let text = std::str::from_utf8(raw).map_err(|_| "REJECTED_INVALID_UTF8")?;
+    let parsed = StrictHardwareJsonParser::new(text).parse(true)?;
     if let Some(root_map) = parsed.as_object() {
         for field in FORBIDDEN_HW_ENVELOPE_FIELDS {
             if root_map.contains_key(*field) {
@@ -260,21 +738,35 @@ fn canonicalize_hardware_json(
         }
     }
     validate_hardware_metrology_fields(&parsed)?;
+    let mut segments = Vec::new();
+    let projected = project_arrays(parsed, &mut segments, array_policy)?;
+    let mut jcs = String::new();
+    serialize_jcs_value(&projected, &mut jcs);
+    let canon_bytes = jcs.into_bytes();
+    let jcs_sha = sha256_bytes_hex(&canon_bytes);
+    Ok((canon_bytes, jcs_sha))
+}
 
-    let opts = CanonicalizeOptions {
-        require_root_object: true,
-        reject_envelope_fields_in_root: false,
-        array_policy,
-        extension_registry: None,
-    };
-    let out = canonicalize_aos_json_c14n_1(raw, &opts).map_err(|e| map_aos_error_code(&e))?;
-    Ok((out.bytes, out.sha256_hex))
+fn compute_document_digest(canonical_bytes: &[u8]) -> String {
+    let mut preimage =
+        Vec::with_capacity(DOCUMENT_DIGEST_PREFIX_NULL_TERMINATED.len() + canonical_bytes.len());
+    preimage.extend_from_slice(DOCUMENT_DIGEST_PREFIX_NULL_TERMINATED);
+    preimage.extend_from_slice(canonical_bytes);
+    sha256_bytes_hex(&preimage)
+}
+
+fn compute_raw_file_digest(original_file_bytes: &[u8]) -> String {
+    sha256_bytes_hex(original_file_bytes)
 }
 
 fn is_allowed_domain(domain_ascii: &str) -> bool {
     EXPECTED_DOMAINS
         .iter()
         .any(|(_, ascii)| *ascii == domain_ascii)
+}
+
+fn is_allowed_signature_domain(purpose: &str) -> bool {
+    EXPECTED_SIGNATURE_DOMAINS.contains(&purpose)
 }
 
 fn compute_hardware_domain_digest(
@@ -299,6 +791,37 @@ fn push_length_prefixed(out: &mut Vec<u8>, bytes: &[u8]) -> Result<(), &'static 
     out.extend_from_slice(&len_u32.to_be_bytes());
     out.extend_from_slice(bytes);
     Ok(())
+}
+
+fn build_normative_ed25519_preimage(
+    purpose: &str,
+    schema_id: &str,
+    schema_version: &str,
+    document_digest_hex: &str,
+    expected_purpose: Option<&str>,
+) -> Result<Vec<u8>, &'static str> {
+    if !is_nfc(purpose) || !is_nfc(schema_id) || !is_nfc(schema_version) {
+        return Err("REJECTED_NON_NFC_STRING");
+    }
+    if !is_allowed_signature_domain(purpose) {
+        return Err("REJECTED_DIGEST_DOMAIN_CONFUSION");
+    }
+    if let Some(exp) = expected_purpose {
+        if purpose != exp {
+            return Err("REJECTED_DIGEST_DOMAIN_CONFUSION");
+        }
+    }
+    let digest_bytes = hex::decode(document_digest_hex).map_err(|_| "REJECTED_INVALID_DIGEST")?;
+    if digest_bytes.len() != 32 {
+        return Err("REJECTED_INVALID_DIGEST");
+    }
+    let mut out = Vec::new();
+    out.extend_from_slice(NORMATIVE_SIG_MAGIC_NULL_TERMINATED);
+    push_length_prefixed(&mut out, purpose.as_bytes())?;
+    push_length_prefixed(&mut out, schema_id.as_bytes())?;
+    push_length_prefixed(&mut out, schema_version.as_bytes())?;
+    out.extend_from_slice(&digest_bytes);
+    Ok(out)
 }
 
 fn build_hardware_signing_preimage(
@@ -413,18 +936,138 @@ fn verifies_profile_metadata_parent_parity_and_epistemic_locks() {
         profile["unicode_policy"]["pinned_version"].as_str(),
         parent["unicode_policy"]["pinned_version"].as_str()
     );
+
+    // Ponte de compatibilidade Unicode 15.1.0 NFC <-> 18.0.0 NFC
+    let bridge = &profile["unicode_policy"]["compatibility_bridge"];
     assert_eq!(
-        profile["numeric_domain"]["max_value"].as_u64(),
+        bridge["baseline_spec_unicode_version"].as_str(),
+        Some("15.1.0")
+    );
+    assert_eq!(
+        bridge["pinned_runtime_unicode_version"].as_str(),
+        Some("18.0.0")
+    );
+    assert_eq!(bridge["normalization_form"].as_str(), Some("NFC"));
+    assert_eq!(
+        bridge["pinned_table_path"].as_str(),
+        Some(UCD_18_TABLE_PATH)
+    );
+    assert_eq!(
+        bridge["pinned_table_sha256"].as_str(),
+        Some(UCD_18_TABLE_SHA256)
+    );
+
+    // Domínio numérico com sinal [-(2^53-1), +(2^53-1)]
+    let num = &profile["numeric_domain"];
+    assert_eq!(
+        num["allowed_kind"].as_str(),
+        Some("SIGNED_SAFE_INTEGER_ONLY")
+    );
+    assert_eq!(num["min_value"].as_i64(), Some(SAFE_INT_MIN));
+    assert_eq!(num["max_value"].as_i64(), Some(SAFE_INT_MAX));
+    assert_eq!(
+        num["max_value"].as_u64(),
         Some(AOS_JSON_C14N_1_SAFE_UINT_MAX)
     );
+    assert_eq!(num["forbid_negative"].as_bool(), Some(false));
+    assert_eq!(num["forbid_negative_zero"].as_bool(), Some(true));
+    assert_eq!(num["forbid_floats"].as_bool(), Some(true));
+    assert_eq!(num["forbid_exponents"].as_bool(), Some(true));
+    assert_eq!(num["forbid_leading_zeros"].as_bool(), Some(true));
+
+    // Limites operacionais
+    let limits = &profile["operational_limits"];
     assert_eq!(
-        profile["numeric_domain"]["forbid_floats"].as_bool(),
+        limits["max_document_bytes"].as_u64(),
+        Some(MAX_DOCUMENT_BYTES as u64)
+    );
+    assert_eq!(limits["max_depth"].as_u64(), Some(MAX_DEPTH as u64));
+    assert_eq!(
+        limits["max_properties"].as_u64(),
+        Some(MAX_PROPERTIES as u64)
+    );
+    assert_eq!(
+        limits["max_array_items"].as_u64(),
+        Some(MAX_ARRAY_ITEMS as u64)
+    );
+    assert_eq!(
+        limits["max_string_bytes"].as_u64(),
+        Some(MAX_STRING_BYTES as u64)
+    );
+    assert_eq!(
+        limits["max_key_utf8_bytes"].as_u64(),
+        Some(MAX_KEY_UTF8_BYTES as u64)
+    );
+    assert_eq!(
+        profile["object_rules"]["max_nesting_depth"].as_u64(),
+        Some(MAX_DEPTH as u64)
+    );
+
+    // 14 invariantes (CAN-I01..CAN-I14)
+    let invs = profile["invariants"].as_array().expect("invariants array");
+    assert_eq!(invs.len(), 14);
+    for (idx, inv) in invs.iter().enumerate() {
+        let expected = format!("CAN-I{:02}", idx + 1);
+        assert_eq!(inv["id"].as_str(), Some(expected.as_str()));
+    }
+
+    // 12 ameaças (CAN-T01..CAN-T12)
+    let threats = profile["threats"].as_array().expect("threats array");
+    assert_eq!(threats.len(), 12);
+    for (idx, threat) in threats.iter().enumerate() {
+        let expected = format!("CAN-T{:02}", idx + 1);
+        assert_eq!(threat["id"].as_str(), Some(expected.as_str()));
+    }
+
+    // 27 códigos de erro (CAN-E001..CAN-E027)
+    let errors = profile["error_codes"]
+        .as_array()
+        .expect("error_codes array");
+    assert_eq!(errors.len(), 27);
+    for (idx, err) in errors.iter().enumerate() {
+        let expected = format!("CAN-E{:03}", idx + 1);
+        assert_eq!(err["code"].as_str(), Some(expected.as_str()));
+        let sym = err["symbolic_name"].as_str().expect("symbolic_name");
+        assert_eq!(symbolic_to_can_error(sym), expected.as_str());
+    }
+
+    // Digest documental
+    let doc_dig = &profile["document_digest"];
+    assert_eq!(
+        doc_dig["domain_prefix_ascii"].as_str(),
+        Some("ARKHE:HARDWARE:DOCUMENT:DIGEST:V1")
+    );
+    assert_eq!(
+        doc_dig["domain_prefix_null_terminated_hex"].as_str(),
+        Some(hex::encode(DOCUMENT_DIGEST_PREFIX_NULL_TERMINATED).as_str())
+    );
+    assert_eq!(
+        doc_dig["raw_vs_canonical_separation_required"].as_bool(),
         Some(true)
     );
+
+    // Framing Ed25519 normativo e 9 domínios (PARTNER_SUBMISSION..EVIDENCE_EVENT)
     assert_eq!(
         profile["hardware_signature_envelope"]["envelope_schema"]["additionalProperties"].as_bool(),
         Some(false)
     );
+    let norm_framing = &profile["hardware_signature_envelope"]["normative_ed25519_framing"];
+    assert_eq!(
+        norm_framing["magic_ascii"].as_str(),
+        Some("ARKHE:HARDWARE:SIGNATURE:V1")
+    );
+    assert_eq!(
+        norm_framing["magic_null_terminated_hex"].as_str(),
+        Some(hex::encode(NORMATIVE_SIG_MAGIC_NULL_TERMINATED).as_str())
+    );
+    assert_eq!(norm_framing["domain_count"].as_u64(), Some(9));
+    let doms = norm_framing["domains"]
+        .as_array()
+        .expect("normative domains");
+    assert_eq!(doms.len(), EXPECTED_SIGNATURE_DOMAINS.len());
+    for (dom, expected_purpose) in doms.iter().zip(EXPECTED_SIGNATURE_DOMAINS.iter()) {
+        assert_eq!(dom["purpose"].as_str(), Some(*expected_purpose));
+    }
 
     let epistemic = &profile["epistemic_state"];
     assert_eq!(
@@ -439,12 +1082,12 @@ fn verifies_profile_metadata_parent_parity_and_epistemic_locks() {
     assert_eq!(epistemic["FABRICATION"].as_str(), Some("NOT_AUTHORIZED"));
     assert_eq!(epistemic["FREEZE"].as_str(), Some("NOT_AUTHORIZED"));
 
-    // Valida os 6 separadores de domínio (prefix-free, null-terminated)
+    // Valida os 6 separadores de domínio + prefixo documental (prefix-free, null-terminated)
     let entries = profile["domain_separators"]["entries"]
         .as_array()
         .expect("domain_separators.entries");
     assert_eq!(entries.len(), EXPECTED_DOMAINS.len());
-    let mut raw_domains = Vec::with_capacity(entries.len());
+    let mut raw_domains = vec![DOCUMENT_DIGEST_PREFIX_NULL_TERMINATED.to_vec()];
     for (entry, (expected_key, expected_ascii)) in entries.iter().zip(EXPECTED_DOMAINS.iter()) {
         assert_eq!(entry["key"].as_str(), Some(*expected_key));
         assert_eq!(entry["ascii"].as_str(), Some(*expected_ascii));
@@ -477,6 +1120,8 @@ fn verifies_all_can_t001_to_t032_vectors_bit_exact_and_fail_closed() {
         .expect("conformance_vectors object");
     assert_eq!(vectors.len(), 32);
 
+    let empty_policy = HwArrayPolicy::new();
+
     for idx in 1..=32 {
         let vec_id = format!("CAN-T{idx:03}");
         let vec = vectors
@@ -491,9 +1136,9 @@ fn verifies_all_can_t001_to_t032_vectors_bit_exact_and_fail_closed() {
             "positive" => match cat {
                 "sha256_six_domain_separation" => {
                     let raw = vec["input_json"].as_str().expect("input_json").as_bytes();
-                    let (canon_bytes, jcs_sha) =
-                        canonicalize_hardware_json(raw, ArrayPolicy::empty())
-                            .expect("CAN-T025 canonicalize");
+                    let (canon_bytes, jcs_sha) = canonicalize_hardware_json(raw, &empty_policy)
+                        .expect("CAN-T025 canonicalize");
+                    let doc_sha = compute_document_digest(&canon_bytes);
                     assert_eq!(
                         std::str::from_utf8(&canon_bytes).unwrap(),
                         vec["canonical_utf8"].as_str().unwrap()
@@ -503,11 +1148,14 @@ fn verifies_all_can_t001_to_t032_vectors_bit_exact_and_fail_closed() {
                         vec["canonical_hex"].as_str().unwrap()
                     );
                     assert_eq!(jcs_sha, vec["jcs_sha256"].as_str().unwrap());
+                    assert_eq!(doc_sha, vec["document_digest_sha256"].as_str().unwrap());
+                    assert_ne!(doc_sha, jcs_sha);
 
                     let expected_map = vec["expected_domain_digests"]
                         .as_object()
                         .expect("expected_domain_digests");
                     let mut distinct = BTreeSet::new();
+                    distinct.insert(doc_sha);
                     for (dom_key, dom_ascii) in EXPECTED_DOMAINS {
                         let actual = compute_hardware_domain_digest(dom_ascii, &canon_bytes)
                             .expect("domain digest");
@@ -516,17 +1164,18 @@ fn verifies_all_can_t001_to_t032_vectors_bit_exact_and_fail_closed() {
                         assert_ne!(actual, jcs_sha, "{vec_id}:{dom_key} == jcs");
                         distinct.insert(actual);
                     }
-                    assert_eq!(distinct.len(), 6);
+                    assert_eq!(distinct.len(), 7);
                 }
                 "sha256_avalanche_sensitivity" => {
                     let raw = vec["input_json"].as_str().expect("input_json").as_bytes();
                     let dom = vec["digest_domain"].as_str().expect("digest_domain");
-                    let (canon_bytes, jcs_sha) =
-                        canonicalize_hardware_json(raw, ArrayPolicy::empty())
-                            .expect("CAN-T026 canonicalize");
+                    let (canon_bytes, jcs_sha) = canonicalize_hardware_json(raw, &empty_policy)
+                        .expect("CAN-T026 canonicalize");
+                    let doc_sha = compute_document_digest(&canon_bytes);
                     let dom_sha =
                         compute_hardware_domain_digest(dom, &canon_bytes).expect("dom digest");
                     assert_eq!(jcs_sha, vec["jcs_sha256"].as_str().unwrap());
+                    assert_eq!(doc_sha, vec["document_digest_sha256"].as_str().unwrap());
                     assert_eq!(dom_sha, vec["domain_digest_sha256"].as_str().unwrap());
 
                     let mut mutated = canon_bytes.clone();
@@ -534,10 +1183,12 @@ fn verifies_all_can_t001_to_t032_vectors_bit_exact_and_fail_closed() {
                     let mask = vec["flip_xor_mask"].as_u64().unwrap() as u8;
                     mutated[flip_idx] ^= mask;
                     let mut_jcs = sha256_bytes_hex(&mutated);
+                    let mut_doc = compute_document_digest(&mutated);
                     let mut_dom =
                         compute_hardware_domain_digest(dom, &mutated).expect("mut dom digest");
                     assert_eq!(mut_jcs, vec["mutated_jcs_sha256"].as_str().unwrap());
                     assert_ne!(mut_jcs, jcs_sha);
+                    assert_ne!(mut_doc, doc_sha);
                     assert_eq!(
                         mut_dom,
                         vec["mutated_domain_digest_sha256"].as_str().unwrap()
@@ -549,8 +1200,9 @@ fn verifies_all_can_t001_to_t032_vectors_bit_exact_and_fail_closed() {
                     let raw = vec["input_json"].as_str().expect("input_json").as_bytes();
                     let dom = vec["digest_domain"].as_str().expect("digest_domain");
 
-                    let (canon_bytes, jcs_sha) = canonicalize_hardware_json(raw, policy.clone())
+                    let (canon_bytes, jcs_sha) = canonicalize_hardware_json(raw, &policy)
                         .unwrap_or_else(|e| panic!("{vec_id}: falha inesperada: {e}"));
+                    let doc_sha = compute_document_digest(&canon_bytes);
                     let dom_sha =
                         compute_hardware_domain_digest(dom, &canon_bytes).expect("dom digest");
 
@@ -570,21 +1222,37 @@ fn verifies_all_can_t001_to_t032_vectors_bit_exact_and_fail_closed() {
                         "{vec_id}: jcs_sha256"
                     );
                     assert_eq!(
+                        doc_sha,
+                        vec["document_digest_sha256"].as_str().unwrap(),
+                        "{vec_id}: document_digest_sha256"
+                    );
+                    assert_ne!(doc_sha, jcs_sha, "{vec_id}: document_digest != jcs_sha256");
+                    assert_eq!(
                         dom_sha,
                         vec["domain_digest_sha256"].as_str().unwrap(),
                         "{vec_id}: domain_digest_sha256"
                     );
                     assert_ne!(dom_sha, jcs_sha, "{vec_id}: domain separation");
+                    assert_ne!(dom_sha, doc_sha, "{vec_id}: domain vs document");
+
+                    if let Some(expected_raw_sha) =
+                        vec.get("raw_file_sha256").and_then(Value::as_str)
+                    {
+                        let raw_sha = compute_raw_file_digest(raw);
+                        assert_eq!(raw_sha, expected_raw_sha, "{vec_id}: raw_file_sha256");
+                        assert_ne!(raw_sha, doc_sha, "{vec_id}: raw != document_digest");
+                        assert_ne!(raw_sha, jcs_sha, "{vec_id}: raw != jcs_sha256");
+                    }
 
                     // Idempotência
-                    let (recanon, rejcs) = canonicalize_hardware_json(&canon_bytes, policy.clone())
-                        .expect("idempotência");
+                    let (recanon, rejcs) =
+                        canonicalize_hardware_json(&canon_bytes, &policy).expect("idempotência");
                     assert_eq!(recanon, canon_bytes, "{vec_id}: idempotência bytes");
                     assert_eq!(rejcs, jcs_sha, "{vec_id}: idempotência sha256");
 
                     if let Some(alt) = vec.get("input_json_alt").and_then(Value::as_str) {
                         let (alt_bytes, alt_sha) =
-                            canonicalize_hardware_json(alt.as_bytes(), policy.clone())
+                            canonicalize_hardware_json(alt.as_bytes(), &policy)
                                 .expect("input_json_alt");
                         assert_eq!(alt_bytes, canon_bytes, "{vec_id}: alt bytes");
                         assert_eq!(alt_sha, jcs_sha, "{vec_id}: alt sha256");
@@ -592,7 +1260,7 @@ fn verifies_all_can_t001_to_t032_vectors_bit_exact_and_fail_closed() {
 
                     if let Some(perm) = vec.get("input_json_permuted").and_then(Value::as_str) {
                         let (perm_bytes, perm_sha) =
-                            canonicalize_hardware_json(perm.as_bytes(), policy)
+                            canonicalize_hardware_json(perm.as_bytes(), &policy)
                                 .expect("input_json_permuted");
                         assert_ne!(perm_bytes, canon_bytes, "{vec_id}: sequence order");
                         assert_ne!(perm_sha, jcs_sha, "{vec_id}: sequence sha256");
@@ -624,7 +1292,6 @@ fn verifies_all_can_t001_to_t032_vectors_bit_exact_and_fail_closed() {
                             "{vec_id}: preimage sha256"
                         );
 
-                        // Reprodução determinística Ed25519 via seed + verify_strict
                         let seed_vec =
                             hex::decode(vec["ed25519_seed_hex"].as_str().unwrap()).unwrap();
                         let seed: [u8; 32] = seed_vec.try_into().expect("seed 32 bytes");
@@ -642,6 +1309,117 @@ fn verifies_all_can_t001_to_t032_vectors_bit_exact_and_fail_closed() {
                         verify_hardware_ed25519(&pk, &preimage, &sig)
                             .expect("Ed25519 verify_strict");
                     }
+
+                    if let Some(nsig) = vec.get("normative_ed25519_signature") {
+                        assert_eq!(
+                            nsig["document_digest_sha256"].as_str().unwrap(),
+                            doc_sha,
+                            "{vec_id}: norm doc digest"
+                        );
+                        let npre = build_normative_ed25519_preimage(
+                            nsig["purpose"].as_str().unwrap(),
+                            nsig["schema_id"].as_str().unwrap(),
+                            nsig["schema_version"].as_str().unwrap(),
+                            nsig["document_digest_sha256"].as_str().unwrap(),
+                            Some(nsig["purpose"].as_str().unwrap()),
+                        )
+                        .expect("normative preimage");
+                        assert_eq!(
+                            npre.len() as u64,
+                            nsig["signing_preimage_byte_length"].as_u64().unwrap(),
+                            "{vec_id}: norm pre len"
+                        );
+                        assert_eq!(
+                            hex::encode(&npre),
+                            nsig["signing_preimage_hex"].as_str().unwrap(),
+                            "{vec_id}: norm pre hex"
+                        );
+                        assert_eq!(
+                            sha256_bytes_hex(&npre),
+                            nsig["signing_preimage_sha256"].as_str().unwrap(),
+                            "{vec_id}: norm pre sha256"
+                        );
+
+                        let seed_vec =
+                            hex::decode(vec["ed25519_seed_hex"].as_str().unwrap()).unwrap();
+                        let seed: [u8; 32] = seed_vec.try_into().expect("seed 32 bytes");
+                        let (pk, sig) = sign_ed25519_preimage(&seed, &npre);
+                        assert_eq!(
+                            hex::encode(pk),
+                            nsig["public_key_hex"].as_str().unwrap(),
+                            "{vec_id}: norm pk parity"
+                        );
+                        assert_eq!(
+                            hex::encode(sig),
+                            nsig["signature_hex"].as_str().unwrap(),
+                            "{vec_id}: norm sig parity"
+                        );
+                        verify_hardware_ed25519(&pk, &npre, &sig)
+                            .expect("normative Ed25519 verify");
+                    }
+
+                    if let Some(nine_map) = vec
+                        .get("normative_nine_domain_signatures")
+                        .and_then(Value::as_object)
+                    {
+                        assert_eq!(nine_map.len(), EXPECTED_SIGNATURE_DOMAINS.len());
+                        let seed_vec =
+                            hex::decode(vec["ed25519_seed_hex"].as_str().unwrap()).unwrap();
+                        let seed: [u8; 32] = seed_vec.try_into().expect("seed 32 bytes");
+                        let mut seen_sigs = BTreeSet::new();
+                        for dom_purpose in EXPECTED_SIGNATURE_DOMAINS {
+                            let entry = &nine_map[*dom_purpose];
+                            let npre = build_normative_ed25519_preimage(
+                                entry["purpose"].as_str().unwrap(),
+                                entry["schema_id"].as_str().unwrap(),
+                                entry["schema_version"].as_str().unwrap(),
+                                &doc_sha,
+                                Some(dom_purpose),
+                            )
+                            .expect("nine-domain normative preimage");
+                            assert_eq!(
+                                npre.len() as u64,
+                                entry["signing_preimage_byte_length"].as_u64().unwrap(),
+                                "{vec_id}:{dom_purpose}: len"
+                            );
+                            assert_eq!(
+                                hex::encode(&npre),
+                                entry["signing_preimage_hex"].as_str().unwrap(),
+                                "{vec_id}:{dom_purpose}: hex"
+                            );
+                            assert_eq!(
+                                sha256_bytes_hex(&npre),
+                                entry["signing_preimage_sha256"].as_str().unwrap(),
+                                "{vec_id}:{dom_purpose}: sha256"
+                            );
+                            let (pk, sig) = sign_ed25519_preimage(&seed, &npre);
+                            assert_eq!(
+                                hex::encode(pk),
+                                entry["public_key_hex"].as_str().unwrap(),
+                                "{vec_id}:{dom_purpose}: pk"
+                            );
+                            assert_eq!(
+                                hex::encode(sig),
+                                entry["signature_hex"].as_str().unwrap(),
+                                "{vec_id}:{dom_purpose}: sig"
+                            );
+                            verify_hardware_ed25519(&pk, &npre, &sig)
+                                .expect("nine-domain Ed25519 verify");
+                            seen_sigs.insert(entry["signature_hex"].as_str().unwrap().to_string());
+                        }
+                        assert_eq!(seen_sigs.len(), 9, "{vec_id}: 9 assinaturas distintas");
+
+                        // Replay cruzado entre PARTNER_SUBMISSION e EVIDENCE_EVENT deve falhar fechado
+                        let ps = &nine_map["PARTNER_SUBMISSION"];
+                        let ev = &nine_map["EVIDENCE_EVENT"];
+                        let pk_ps = hex::decode(ps["public_key_hex"].as_str().unwrap()).unwrap();
+                        let sig_ps = hex::decode(ps["signature_hex"].as_str().unwrap()).unwrap();
+                        let pre_ev =
+                            hex::decode(ev["signing_preimage_hex"].as_str().unwrap()).unwrap();
+                        let err = verify_hardware_ed25519(&pk_ps, &pre_ev, &sig_ps)
+                            .expect_err("replay cruzado PARTNER_SUBMISSION -> EVIDENCE_EVENT");
+                        assert_eq!(err, "REJECTED_ED25519_SIGNATURE_MISMATCH");
+                    }
                 }
             },
             "negative" => {
@@ -652,7 +1430,7 @@ fn verifies_all_can_t001_to_t032_vectors_bit_exact_and_fail_closed() {
                         let policy = build_array_policy(case.get("array_policy"));
                         let expected_err = case["expected_error"].as_str().unwrap();
                         let label = case["label"].as_str().unwrap();
-                        let err = canonicalize_hardware_json(&raw, policy)
+                        let err = canonicalize_hardware_json(&raw, &policy)
                             .expect_err(&format!("{vec_id}:{label} deve falhar fechado"));
                         assert_eq!(err, expected_err, "{vec_id}:{label}");
                     }
@@ -757,5 +1535,200 @@ fn verifies_all_can_t001_to_t032_vectors_bit_exact_and_fail_closed() {
             }
             other => panic!("kind inválido '{other}' em {vec_id}"),
         }
+    }
+}
+
+#[test]
+fn verifies_operational_limits_and_all_27_can_error_codes_fail_closed() {
+    let empty_policy = HwArrayPolicy::new();
+
+    // Fronteiras válidas positivas: depth=32, key=256 bytes, inteiro negativo seguro
+    let depth_32 = format!(
+        "{}{{}}{}",
+        "{\"a\":".repeat(MAX_DEPTH - 1),
+        "}".repeat(MAX_DEPTH - 1)
+    );
+    canonicalize_hardware_json(depth_32.as_bytes(), &empty_policy).expect("depth 32 válida");
+    let key_256 = format!("{{\"{}\":-1}}", "k".repeat(MAX_KEY_UTF8_BYTES));
+    canonicalize_hardware_json(key_256.as_bytes(), &empty_policy)
+        .expect("chave 256 bytes e -1 válidos");
+
+    // 6 estouros de limites operacionais (CAN-E015..CAN-E020)
+    let mut oversized_doc = Vec::with_capacity(MAX_DOCUMENT_BYTES + 2);
+    oversized_doc.push(b'{');
+    oversized_doc.resize(MAX_DOCUMENT_BYTES + 1, b' ');
+    oversized_doc.push(b'}');
+
+    let depth_33 = format!(
+        "{}{{}}{}",
+        "{\"a\":".repeat(MAX_DEPTH),
+        "}".repeat(MAX_DEPTH)
+    );
+
+    let mut props_4097 = String::from("{");
+    for idx in 0..=MAX_PROPERTIES {
+        if idx > 0 {
+            props_4097.push(',');
+        }
+        use std::fmt::Write as _;
+        let _ = write!(props_4097, "\"k{idx}\":0");
+    }
+    props_4097.push('}');
+
+    let mut items_65537 = String::from("{\"a\":[");
+    for idx in 0..=MAX_ARRAY_ITEMS {
+        if idx > 0 {
+            items_65537.push(',');
+        }
+        items_65537.push('0');
+    }
+    items_65537.push_str("]}");
+
+    let str_over_1m = format!("{{\"s\":\"{}\"}}", "x".repeat(MAX_STRING_BYTES + 1));
+    let key_257 = format!("{{\"{}\":1}}", "k".repeat(MAX_KEY_UTF8_BYTES + 1));
+
+    let profile = load_profile_json();
+    let t028_nsig = &profile["conformance_vectors"]["CAN-T028"]["normative_ed25519_signature"];
+    let t028_pk = hex::decode(t028_nsig["public_key_hex"].as_str().unwrap()).unwrap();
+    let t028_pre = hex::decode(t028_nsig["signing_preimage_hex"].as_str().unwrap()).unwrap();
+    let t028_sig = hex::decode(t028_nsig["signature_hex"].as_str().unwrap()).unwrap();
+    let mut bad_pre = t028_pre.clone();
+    let last_idx = bad_pre.len() - 1;
+    bad_pre[last_idx] ^= 0x01;
+
+    let mut set_policy = HwArrayPolicy::new();
+    set_policy.insert("/domains".to_string(), HwArrayRule::SetStrings);
+
+    let mut lp_buf = Vec::new();
+    let lp_over = vec![b'x'; MAX_LENGTH_PREFIX_BYTES + 1];
+
+    let results: Vec<(&str, &'static str)> = vec![
+        (
+            "CAN-E001",
+            canonicalize_hardware_json(b"   ", &empty_policy).unwrap_err(),
+        ),
+        (
+            "CAN-E002",
+            canonicalize_hardware_json(b"\xef\xbb\xbf{}", &empty_policy).unwrap_err(),
+        ),
+        (
+            "CAN-E003",
+            canonicalize_hardware_json(b"{\"a\":\"\xff\xfe\"}", &empty_policy).unwrap_err(),
+        ),
+        (
+            "CAN-E004",
+            canonicalize_hardware_json(b"{\"a\":\"\\ud800\"}", &empty_policy).unwrap_err(),
+        ),
+        (
+            "CAN-E005",
+            canonicalize_hardware_json(b"{\"a\":\"e\\u0301\"}", &empty_policy).unwrap_err(),
+        ),
+        (
+            "CAN-E006",
+            canonicalize_hardware_json(b"{\"a\":}", &empty_policy).unwrap_err(),
+        ),
+        (
+            "CAN-E007",
+            canonicalize_hardware_json(b"{} 123", &empty_policy).unwrap_err(),
+        ),
+        (
+            "CAN-E008",
+            canonicalize_hardware_json(b"[1,2]", &empty_policy).unwrap_err(),
+        ),
+        (
+            "CAN-E009",
+            canonicalize_hardware_json(b"{\"a\":1,\"a\":2}", &empty_policy).unwrap_err(),
+        ),
+        (
+            "CAN-E010",
+            canonicalize_hardware_json(b"{\"v\":1.5}", &empty_policy).unwrap_err(),
+        ),
+        (
+            "CAN-E011",
+            canonicalize_hardware_json(b"{\"v\":-0}", &empty_policy).unwrap_err(),
+        ),
+        (
+            "CAN-E012",
+            canonicalize_hardware_json(b"{\"v\":-01}", &empty_policy).unwrap_err(),
+        ),
+        (
+            "CAN-E013",
+            canonicalize_hardware_json(b"{\"v\":NaN}", &empty_policy).unwrap_err(),
+        ),
+        (
+            "CAN-E014",
+            canonicalize_hardware_json(b"{\"v\":-9007199254740992}", &empty_policy).unwrap_err(),
+        ),
+        (
+            "CAN-E015",
+            canonicalize_hardware_json(&oversized_doc, &empty_policy).unwrap_err(),
+        ),
+        (
+            "CAN-E016",
+            canonicalize_hardware_json(depth_33.as_bytes(), &empty_policy).unwrap_err(),
+        ),
+        (
+            "CAN-E017",
+            canonicalize_hardware_json(props_4097.as_bytes(), &empty_policy).unwrap_err(),
+        ),
+        (
+            "CAN-E018",
+            canonicalize_hardware_json(items_65537.as_bytes(), &empty_policy).unwrap_err(),
+        ),
+        (
+            "CAN-E019",
+            canonicalize_hardware_json(str_over_1m.as_bytes(), &empty_policy).unwrap_err(),
+        ),
+        (
+            "CAN-E020",
+            canonicalize_hardware_json(key_257.as_bytes(), &empty_policy).unwrap_err(),
+        ),
+        (
+            "CAN-E021",
+            canonicalize_hardware_json(b"{\"tolerance_ppm\":-1}", &empty_policy).unwrap_err(),
+        ),
+        (
+            "CAN-E022",
+            canonicalize_hardware_json(b"{\"signature\":\"aa\"}", &empty_policy).unwrap_err(),
+        ),
+        (
+            "CAN-E023",
+            canonicalize_hardware_json(b"{\"domains\":[\"H01\",\"H01\"]}", &set_policy)
+                .unwrap_err(),
+        ),
+        (
+            "CAN-E024",
+            build_normative_ed25519_preimage(
+                "UNKNOWN_DOMAIN",
+                "ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1",
+                "0.1.0",
+                t028_nsig["document_digest_sha256"].as_str().unwrap(),
+                None,
+            )
+            .unwrap_err(),
+        ),
+        (
+            "CAN-E025",
+            push_length_prefixed(&mut lp_buf, &lp_over).unwrap_err(),
+        ),
+        (
+            "CAN-E026",
+            verify_hardware_ed25519(&[0xAA; 31], &t028_pre, &t028_sig).unwrap_err(),
+        ),
+        (
+            "CAN-E027",
+            verify_hardware_ed25519(&t028_pk, &bad_pre, &t028_sig).unwrap_err(),
+        ),
+    ];
+
+    assert_eq!(results.len(), 27);
+    for (idx, (expected_can, actual_sym)) in results.into_iter().enumerate() {
+        let seq_code = format!("CAN-E{:03}", idx + 1);
+        assert_eq!(expected_can, seq_code.as_str());
+        assert_eq!(
+            symbolic_to_can_error(actual_sym),
+            expected_can,
+            "probe {expected_can} retornou {actual_sym}"
+        );
     }
 }

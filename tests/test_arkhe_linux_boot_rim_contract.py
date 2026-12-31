@@ -63,6 +63,46 @@ REQUIRED_BOOT_INVARIANTS: tuple[str, ...] = tuple(f"AL-BOOT-I{i:02d}" for i in r
 REQUIRED_BOOT_ACCEPTANCE_CRITERIA: tuple[str, ...] = tuple(f"BOOT-AT-{i:03d}" for i in range(1, 19))
 REQUIRED_RIM_INVARIANTS: tuple[str, ...] = tuple(f"AL-RIM-I{i:02d}" for i in range(1, 9))
 REQUIRED_RIM_BLOCKERS: tuple[str, ...] = tuple(f"AL-RIM-B{i:02d}" for i in range(1, 7))
+REQUIRED_PCR_PROFILE_INVARIANTS: tuple[str, ...] = tuple(f"AL-PCR-I{i:02d}" for i in range(1, 7))
+REQUIRED_PCR_PROFILE_BLOCKERS: tuple[str, ...] = tuple(f"AL-PCR-B{i:02d}" for i in range(1, 5))
+
+REQUIRED_PCR_PROFILE_LOCKS: tuple[str, ...] = (
+    "PCR_PROFILE=SPECIFIED_DRAFT",
+    "TPM_PROFILE=NOT_FROZEN",
+    "CONTRACT=SPECIFIED_DRAFT",
+    "ATTESTATION=NOT_IMPLEMENTED",
+    "BOOT_CHAIN=NOT_IMPLEMENTED",
+    "KEY_CEREMONY=NOT_EXECUTED",
+    "TRUST_ANCHORS=NOT_SELECTED",
+    "TESTS=NOT_RUN",
+    "HOMOLOGATION=NOT_ESTABLISHED",
+    "IMPLEMENTATION=NOT_AUTHORIZED",
+    "FREEZE=NOT_AUTHORIZED",
+)
+
+REQUIRED_PCR_PROFILE_TOKENS: tuple[str, ...] = (
+    "ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1",
+    "ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1",
+    "ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1",
+    "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+    "AOS-HW-REF-001",
+    "x86_64",
+    "SHA-256",
+    "0x00^32",
+    "PCR 0",
+    "PCR 4",
+    "PCR 7",
+    "PCR 11",
+    "PCR 14",
+    "PCR 15",
+    "ARKHE-ATTESTATION-AK",
+    "qualifying_data",
+    "Boot verification ≠ Measured boot ≠ Remote attestation",
+    "DATA_STRUCTURE ≠ CRYPTOGRAPHIC_VALIDATION ≠ SEMANTIC_VALIDATION ≠ POLICY_DECISION",
+    "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
+    "storage_encryption.proves_boot_integrity = false",
+    "PCR_new[p] = SHA-256(PCR_old[p] || bytes(e_k.digest_sha256))",
+)
 
 REQUIRED_RIM_LOCKS: tuple[str, ...] = (
     "CONTRACT=SPECIFIED_DRAFT",
@@ -260,6 +300,52 @@ def validate_rim_contract_on_disk(repo_root: Path = REPO_ROOT) -> None:
         rim_path.read_text(encoding="utf-8"),
         boot_path.read_text(encoding="utf-8"),
     )
+
+
+def validate_pcr_profile_document_content(pcr_content: str) -> None:
+    """Valida o perfil normativo ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1 em modo fail-closed."""
+    if not pcr_content or not pcr_content.strip():
+        raise ValueError("FAIL_CLOSED: documento ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1 está vazio")
+
+    errors: list[str] = []
+
+    for token in REQUIRED_PCR_PROFILE_TOKENS:
+        if token not in pcr_content:
+            errors.append(f"token técnico obrigatório ausente no perfil PCR: {token}")
+
+    for lock in REQUIRED_PCR_PROFILE_LOCKS:
+        if lock not in pcr_content:
+            errors.append(f"trava obrigatória ausente no perfil PCR: {lock}")
+
+    for inv_id in REQUIRED_PCR_PROFILE_INVARIANTS:
+        if not re.search(rf"\|\s*`{re.escape(inv_id)}`\s*\|", pcr_content):
+            errors.append(f"invariante do perfil PCR ausente na tabela: {inv_id}")
+
+    for blocker_id in REQUIRED_PCR_PROFILE_BLOCKERS:
+        if not re.search(
+            rf"\|\s*`{re.escape(blocker_id)}`\s*\|[^\n]*\|\s*`BLOCKED`\s*\|",
+            pcr_content,
+        ):
+            errors.append(f"bloqueio do perfil PCR ausente ou sem status BLOCKED: {blocker_id}")
+
+    for forbidden in FORBIDDEN_PREMATURE_CLAIMS:
+        if forbidden in pcr_content:
+            errors.append(f"alegação prematura proibida detectada no perfil PCR: {forbidden}")
+
+    if errors:
+        joined = "\n - ".join(errors)
+        raise ValueError(
+            f"FAIL_CLOSED: violação de ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1:\n - {joined}"
+        )
+
+
+def validate_pcr_profile_contract_on_disk(repo_root: Path = REPO_ROOT) -> None:
+    """Carrega e valida ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1 diretamente do disco."""
+    pcr_path = repo_root / PCR_PROFILE_REL_PATH
+    if not pcr_path.is_file():
+        raise FileNotFoundError(f"FAIL_CLOSED: perfil PCR x86_64 ausente: {PCR_PROFILE_REL_PATH}")
+
+    validate_pcr_profile_document_content(pcr_path.read_text(encoding="utf-8"))
 
 
 # ---------------------------------------------------------------------------
@@ -598,6 +684,25 @@ def test_rim_contract_and_boot_contract_parity_on_disk() -> None:
     validate_rim_contract_on_disk(REPO_ROOT)
 
 
+def test_pcr_profile_x86_64_contract_exists() -> None:
+    """Teste consumidor principal: exige existência e travas de ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1."""
+    validate_pcr_profile_contract_on_disk(REPO_ROOT)
+
+
+def test_al_boot_b02_reconciled_with_published_rim() -> None:
+    """AL-BOOT-B02 deve referenciar o RIM e seu JSON Schema em rascunho normativo (SPECIFIED_DRAFT)."""
+    boot_text = (REPO_ROOT / BOOT_CONTRACT_REL_PATH).read_text(encoding="utf-8")
+    match = re.search(r"^\|\s*2\s*\|\s*`AL-BOOT-B02`\s*\|(?P<row>[^\n]+)$", boot_text, re.MULTILINE)
+    assert match is not None
+    row = match.group("row")
+    assert "docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md" in row
+    assert "docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json" in row
+    assert "RIM_SCHEMA=SPECIFIED_DRAFT" in row
+    assert "IMPLEMENTATION=NOT_AUTHORIZED" in row
+    assert "`SPECIFIED_DRAFT`" in row
+    assert "próximo documento recomendado" not in row
+
+
 def test_in_memory_rim_replay_and_quote_verification_succeeds_only_when_complete() -> None:
     """Replay determinístico SHA-256 e Quote válido com nonce + AK produzem VERIFIED_WITHIN_SCOPE."""
     evidence, rim, nonce_hex = _build_synthetic_valid_bundle()
@@ -677,6 +782,17 @@ def test_pcr_profile_not_specified_forces_indeterminate() -> None:
     evidence, rim, nonce_hex = _build_synthetic_valid_bundle()
     evidence["tpm_pcr_profile_status"] = "NOT_SPECIFIED"
     rim["pcr_profile_status"] = "NOT_SPECIFIED"
+
+    state = evaluate_boot_rim_state(evidence, rim, expected_nonce_hex=nonce_hex)
+    assert state == "INDETERMINATE"
+    assert state in UNCERTAINTY_FAIL_CLOSED_STATES
+
+
+def test_pcr_profile_specified_draft_still_forces_indeterminate() -> None:
+    """Com PCR_PROFILE=SPECIFIED_DRAFT (não congelado), nunca emite VERIFIED_WITHIN_SCOPE."""
+    evidence, rim, nonce_hex = _build_synthetic_valid_bundle()
+    evidence["tpm_pcr_profile_status"] = "SPECIFIED_DRAFT"
+    rim["pcr_profile_status"] = "SPECIFIED_DRAFT"
 
     state = evaluate_boot_rim_state(evidence, rim, expected_nonce_hex=nonce_hex)
     assert state == "INDETERMINATE"
@@ -846,6 +962,56 @@ def test_fails_closed_when_premature_claim_injected_in_rim_document(premature_cl
     tampered_rim = f"{rim_text}\n{premature_claim}\n"
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_rim_document_content(tampered_rim, boot_text)
+
+
+def test_fails_closed_when_pcr_profile_document_is_missing(tmp_path: Path) -> None:
+    """Ausência de ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md em disco deve falhar imediatamente."""
+    with pytest.raises(FileNotFoundError, match="FAIL_CLOSED"):
+        validate_pcr_profile_contract_on_disk(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "critical_token",
+    [
+        "PCR_PROFILE=SPECIFIED_DRAFT",
+        "TPM_PROFILE=NOT_FROZEN",
+        "IMPLEMENTATION=NOT_AUTHORIZED",
+        "FREEZE=NOT_AUTHORIZED",
+        "PCR 0",
+        "PCR 4",
+        "PCR 7",
+        "PCR 11",
+        "PCR 14",
+        "AL-PCR-I01",
+        "AL-PCR-I06",
+        "AL-PCR-B01",
+        "AL-PCR-B04",
+    ],
+)
+def test_fails_closed_when_critical_token_removed_from_pcr_profile(critical_token: str) -> None:
+    """Remover trava, índice PCR, invariante ou bloqueio do perfil PCR deve falhar fechado."""
+    pcr_text = (REPO_ROOT / PCR_PROFILE_REL_PATH).read_text(encoding="utf-8")
+    tampered_pcr = pcr_text.replace(critical_token, "REMOVED_BY_MUTATION_TEST")
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_pcr_profile_document_content(tampered_pcr)
+
+
+@pytest.mark.parametrize(
+    "premature_claim",
+    [
+        "PCR_PROFILE=FROZEN",
+        "TPM_PROFILE=FROZEN",
+        "IMPLEMENTATION=AUTHORIZED",
+        "FREEZE=AUTHORIZED",
+        "TESTS=PASS",
+    ],
+)
+def test_fails_closed_when_premature_claim_injected_in_pcr_profile(premature_claim: str) -> None:
+    """Injetar alegação prematura de freeze ou autorização no perfil PCR deve falhar fechado."""
+    pcr_text = (REPO_ROOT / PCR_PROFILE_REL_PATH).read_text(encoding="utf-8")
+    tampered_pcr = f"{pcr_text}\n{premature_claim}\n"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_pcr_profile_document_content(tampered_pcr)
 
 
 # ---------------------------------------------------------------------------

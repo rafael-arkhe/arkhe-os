@@ -2,7 +2,8 @@
 
 Valida diretamente do disco (em modo somente leitura) o contrato unificado
 `docs/contracts/ARKHE-EXP-NANOPHOTONICS-DEVICES-CONTRACT-v0.1.json` cobrindo
-as Frentes 2, 4 e 5 e executa mutações adversariais que DEVEM falhar fechado:
+as Frentes 2, 4, 5, 7, 8, 19, 20 e 25 e executa mutações adversariais que DEVEM
+falhar fechado:
 - Frente 2 (Diamante NV — Roy, Hu & Momeen): `NUMERICAL_FEM`, micro-guia +
   e-SIL + filtro 8 camadas SiO2/Ta2O5 (637 nm emissão / 532 nm excitação),
   com `device_fabricated=False` e `experimental_snr_measured=False`.
@@ -21,6 +22,26 @@ as Frentes 2, 4 e 5 e executa mutações adversariais que DEVEM falhar fechado:
   SSIM 0,932-0,936, bordas 1D 6,2 um em 1431-1501 nm, NA=0,64) e
   `broken_symmetry_2d_circular_variant` (`NUMERICAL_FEM`, < 5 um em 1453 nm,
   `device_fabricated=False`).
+- Frente 7 (Fusão time-bin em fibra telecom — Dalidet et al.,
+  arXiv:2612.39941v1): `OPTICAL_BENCH_MEASURED`, `F_swap_max = 0,90 +- 0,02`,
+  `F_GHZ_max = 0,82 +- 0,02`, `g_h^(2)(0) ~= 0,04`, pós-seleção 50%, fase
+  otimizada e `deterministic_scalable_generation=False`.
+- Frente 8 (LCOS-SLM UV 411 nm — Suganthi et al., arXiv:2612.39902v1):
+  separação estrita entre `cmos_mach_zehnder_bench` (`OPTICAL_BENCH_MEASURED`,
+  11x11 `eta=19,3%`, 33x33 `F=0,999`, `ion_atom_gate_fidelity_measured=False`)
+  e `scale_100x100_numerical` (`NUMERICAL_SIMULATION`).
+- Frente 19 (Gating óptico pulsado em QD InAs/GaAs — Gaignard et al.,
+  arXiv:2612.41136v1): `OPTICAL_BENCH_MEASURED`, micro-PL criogênica 3,7 K,
+  `g^(2)(0) < 0,03`, HOM `0,25 -> 0,59`, `p_loss = 3-8%`,
+  `integrated_deterministic_source=False`.
+- Frente 20 (Acoplador tridente 3D Si3N4 — Xu et al., LAM 2027): separação
+  estrita entre `lensed_fiber_narrow_window_measured` (`1,09 dB/face` em
+  1045-1085 nm, `1,41 dB/face` em 770-780 nm, fora de `MT50apLf6HA` e
+  `3GLRNV1z9q4`) e `fdtd_fau_continuous_band_numerical` (`NUMERICAL_FEM`).
+- Frente 25 (Lente zoom eletro-molhável + metalente Si — Liu et al., OEA 2026):
+  940 nm, zoom 1,65x, 59,06%, 75/80 ms, banda estreita 930-950 nm, abertura
+  efetiva 1,47 mm, ciclagem 0-150 V, `white_light_achromatic=False` e
+  `voltage_cycling_aging_validated=False`.
 """
 
 from __future__ import annotations
@@ -42,7 +63,9 @@ EXPECTED_SCHEMA_VERSION = "arkhe.exp.nanophotonics.devices.v0.1"
 ALLOWED_EVIDENCE_TIERS: frozenset[str] = frozenset(
     {
         "NUMERICAL_FEM",
+        "NUMERICAL_SIMULATION",
         "TEST_SUBSTRATE_OPTICAL",
+        "OPTICAL_BENCH_MEASURED",
         "FABRICATED_DEVICE_MEASURED",
     }
 )
@@ -51,6 +74,17 @@ EXPECTED_FRONT_KEYS: frozenset[str] = frozenset(
         "front_2_diamond_nv",
         "front_4_dl_cis_color_routers",
         "front_5_asi_phc_sp_bic_mie_qbic",
+        "front_7_telecom_time_bin_fusion",
+        "front_8_uv_lcos_slm",
+        "front_19_qd_optical_gating",
+        "front_20_si3n4_trident_coupler",
+        "front_25_electrowetting_si_metalens",
+    }
+)
+EXPECTED_EXCLUDED_QUALIFICATION_SCOPES_F20: frozenset[str] = frozenset(
+    {
+        "MT50apLf6HA",
+        "3GLRNV1z9q4",
     }
 )
 EXPECTED_COUPLING_FACTORS: frozenset[str] = frozenset(
@@ -430,8 +464,346 @@ def _validate_front_5_phc(front_5: dict[str, Any]) -> None:
     )
 
 
+def _reject_unprovided_doi(citation: dict[str, Any], path: str) -> None:
+    if "doi" in citation:
+        _fail(f"{path} não pode inventar ou declarar campo 'doi' não fornecido na auditoria.")
+
+
+def _validate_front_7_time_bin(front_7: dict[str, Any]) -> None:
+    if front_7.get("front_id") != "FRONT-7":
+        _fail("front_7_telecom_time_bin_fusion.front_id deve ser 'FRONT-7'.")
+
+    citation = _require_dict(
+        front_7.get("citation"),
+        "fronts.front_7_telecom_time_bin_fusion.citation",
+    )
+    _reject_unprovided_doi(citation, "fronts.front_7_telecom_time_bin_fusion.citation")
+    if citation.get("authors") != "Dalidet et al.":
+        _fail("Frente 7 deve citar 'Dalidet et al.'.")
+    if citation.get("arxiv_id") != "2612.39941v1":
+        _fail("Frente 7 exige arxiv_id == '2612.39941v1'.")
+
+    if front_7.get("evidence_tier") != "OPTICAL_BENCH_MEASURED":
+        _fail(
+            "Frente 7 exige evidence_tier == 'OPTICAL_BENCH_MEASURED'; "
+            f"obtido {front_7.get('evidence_tier')!r}."
+        )
+    _require_bool(
+        front_7.get("postselected_state"),
+        True,
+        "fronts.front_7_telecom_time_bin_fusion.postselected_state",
+    )
+    _require_close(
+        front_7.get("postselection_probability_pct"),
+        50.0,
+        "fronts.front_7_telecom_time_bin_fusion.postselection_probability_pct",
+    )
+    _require_bool(
+        front_7.get("phase_optimized"),
+        True,
+        "fronts.front_7_telecom_time_bin_fusion.phase_optimized",
+    )
+    _require_bool(
+        front_7.get("deterministic_scalable_generation"),
+        False,
+        "fronts.front_7_telecom_time_bin_fusion.deterministic_scalable_generation",
+    )
+
+    metrics = _require_dict(
+        front_7.get("metrics"),
+        "fronts.front_7_telecom_time_bin_fusion.metrics",
+    )
+    f_swap = _require_dict(metrics.get("f_swap_max"), "front_7.metrics.f_swap_max")
+    _require_close(f_swap.get("value"), 0.90, "front_7.metrics.f_swap_max.value")
+    _require_close(f_swap.get("uncertainty"), 0.02, "front_7.metrics.f_swap_max.uncertainty")
+
+    f_ghz = _require_dict(metrics.get("f_ghz_max"), "front_7.metrics.f_ghz_max")
+    _require_close(f_ghz.get("value"), 0.82, "front_7.metrics.f_ghz_max.value")
+    _require_close(f_ghz.get("uncertainty"), 0.02, "front_7.metrics.f_ghz_max.uncertainty")
+
+    _require_close(metrics.get("g_h_2_0_approx"), 0.04, "front_7.metrics.g_h_2_0_approx")
+
+
+def _validate_front_8_lcos_slm(front_8: dict[str, Any]) -> None:
+    if front_8.get("front_id") != "FRONT-8":
+        _fail("front_8_uv_lcos_slm.front_id deve ser 'FRONT-8'.")
+
+    citation = _require_dict(front_8.get("citation"), "fronts.front_8_uv_lcos_slm.citation")
+    _reject_unprovided_doi(citation, "fronts.front_8_uv_lcos_slm.citation")
+    if citation.get("authors") != "Suganthi et al.":
+        _fail("Frente 8 deve citar 'Suganthi et al.'.")
+    if citation.get("arxiv_id") != "2612.39902v1":
+        _fail("Frente 8 exige arxiv_id == '2612.39902v1'.")
+
+    _require_close(front_8.get("wavelength_nm"), 411.0, "fronts.front_8_uv_lcos_slm.wavelength_nm")
+    _require_bool(
+        front_8.get("strict_block_separation_required"),
+        True,
+        "fronts.front_8_uv_lcos_slm.strict_block_separation_required",
+    )
+
+    bench = _require_dict(
+        front_8.get("cmos_mach_zehnder_bench"),
+        "fronts.front_8_uv_lcos_slm.cmos_mach_zehnder_bench",
+    )
+    if bench.get("evidence_tier") != "OPTICAL_BENCH_MEASURED":
+        _fail(
+            "cmos_mach_zehnder_bench exige evidence_tier == 'OPTICAL_BENCH_MEASURED'; "
+            f"obtido {bench.get('evidence_tier')!r}."
+        )
+    _require_close(
+        bench.get("array_11x11_eta_pct"), 19.3, "cmos_mach_zehnder_bench.array_11x11_eta_pct"
+    )
+    _require_close(
+        bench.get("array_33x33_fidelity"),
+        0.999,
+        "cmos_mach_zehnder_bench.array_33x33_fidelity",
+    )
+    _require_bool(
+        bench.get("ion_atom_gate_fidelity_measured"),
+        False,
+        "fronts.front_8_uv_lcos_slm.cmos_mach_zehnder_bench.ion_atom_gate_fidelity_measured",
+    )
+
+    scale_100 = _require_dict(
+        front_8.get("scale_100x100_numerical"),
+        "fronts.front_8_uv_lcos_slm.scale_100x100_numerical",
+    )
+    if scale_100.get("evidence_tier") != "NUMERICAL_SIMULATION":
+        _fail(
+            "scale_100x100_numerical exige evidence_tier == 'NUMERICAL_SIMULATION'; "
+            f"obtido {scale_100.get('evidence_tier')!r}."
+        )
+    _require_bool(
+        scale_100.get("device_fabricated"),
+        False,
+        "fronts.front_8_uv_lcos_slm.scale_100x100_numerical.device_fabricated",
+    )
+    _require_bool(
+        scale_100.get("experimental_measurement_claimed"),
+        False,
+        "fronts.front_8_uv_lcos_slm.scale_100x100_numerical.experimental_measurement_claimed",
+    )
+    if scale_100.get("grid_scale") != "100x100":
+        _fail("scale_100x100_numerical.grid_scale deve ser '100x100'.")
+
+
+def _validate_front_19_qd_gating(front_19: dict[str, Any]) -> None:
+    if front_19.get("front_id") != "FRONT-19":
+        _fail("front_19_qd_optical_gating.front_id deve ser 'FRONT-19'.")
+
+    citation = _require_dict(
+        front_19.get("citation"),
+        "fronts.front_19_qd_optical_gating.citation",
+    )
+    _reject_unprovided_doi(citation, "fronts.front_19_qd_optical_gating.citation")
+    if citation.get("authors") != "Gaignard et al.":
+        _fail("Frente 19 deve citar 'Gaignard et al.'.")
+    if citation.get("arxiv_id") != "2612.41136v1":
+        _fail("Frente 19 exige arxiv_id == '2612.41136v1'.")
+
+    if front_19.get("evidence_tier") != "OPTICAL_BENCH_MEASURED":
+        _fail(
+            "Frente 19 exige evidence_tier == 'OPTICAL_BENCH_MEASURED'; "
+            f"obtido {front_19.get('evidence_tier')!r}."
+        )
+    if front_19.get("emitter_platform") != "QD InAs/GaAs":
+        _fail("Frente 19 exige emitter_platform == 'QD InAs/GaAs'.")
+    if front_19.get("measurement_setup") != "cryogenic_micro_pl":
+        _fail("Frente 19 exige measurement_setup == 'cryogenic_micro_pl'.")
+    _require_close(
+        front_19.get("temperature_k"), 3.7, "fronts.front_19_qd_optical_gating.temperature_k"
+    )
+    _require_bool(
+        front_19.get("integrated_deterministic_source"),
+        False,
+        "fronts.front_19_qd_optical_gating.integrated_deterministic_source",
+    )
+
+    metrics = _require_dict(front_19.get("metrics"), "fronts.front_19_qd_optical_gating.metrics")
+    _require_close(metrics.get("g2_zero_max"), 0.03, "front_19.metrics.g2_zero_max")
+    _require_close(
+        metrics.get("hom_visibility_before"), 0.25, "front_19.metrics.hom_visibility_before"
+    )
+    _require_close(
+        metrics.get("hom_visibility_after"), 0.59, "front_19.metrics.hom_visibility_after"
+    )
+    p_loss = _require_dict(metrics.get("p_loss_pct_range"), "front_19.metrics.p_loss_pct_range")
+    _require_close(p_loss.get("min"), 3.0, "front_19.metrics.p_loss_pct_range.min")
+    _require_close(p_loss.get("max"), 8.0, "front_19.metrics.p_loss_pct_range.max")
+
+
+def _validate_front_20_trident(front_20: dict[str, Any]) -> None:
+    if front_20.get("front_id") != "FRONT-20":
+        _fail("front_20_si3n4_trident_coupler.front_id deve ser 'FRONT-20'.")
+
+    citation = _require_dict(
+        front_20.get("citation"),
+        "fronts.front_20_si3n4_trident_coupler.citation",
+    )
+    _reject_unprovided_doi(citation, "fronts.front_20_si3n4_trident_coupler.citation")
+    if (
+        citation.get("authors") != "Xu et al."
+        or citation.get("venue") != "LAM"
+        or citation.get("year") != 2027
+    ):
+        _fail("Frente 20 deve citar 'Xu et al.', LAM 2027.")
+
+    if front_20.get("material") != "Si3N4":
+        _fail("Frente 20 exige material == 'Si3N4'.")
+    _require_bool(
+        front_20.get("strict_block_separation_required"),
+        True,
+        "fronts.front_20_si3n4_trident_coupler.strict_block_separation_required",
+    )
+
+    measured = _require_dict(
+        front_20.get("lensed_fiber_narrow_window_measured"),
+        "fronts.front_20_si3n4_trident_coupler.lensed_fiber_narrow_window_measured",
+    )
+    if measured.get("evidence_tier") != "FABRICATED_DEVICE_MEASURED":
+        _fail(
+            "lensed_fiber_narrow_window_measured exige evidence_tier == 'FABRICATED_DEVICE_MEASURED'; "
+            f"obtido {measured.get('evidence_tier')!r}."
+        )
+    _require_bool(
+        measured.get("device_fabricated"),
+        True,
+        "lensed_fiber_narrow_window_measured.device_fabricated",
+    )
+    if measured.get("measurement_setup") != "lensed_fiber_narrow_windows":
+        _fail(
+            "lensed_fiber_narrow_window_measured exige measurement_setup == 'lensed_fiber_narrow_windows'."
+        )
+
+    windows = _require_dict(
+        measured.get("insertion_loss_windows_db_per_facet"),
+        "lensed_fiber_narrow_window_measured.insertion_loss_windows_db_per_facet",
+    )
+    w_1045 = _require_dict(windows.get("window_1045_1085_nm"), "window_1045_1085_nm")
+    w_1045_rng = _require_dict(
+        w_1045.get("wavelength_range_nm"), "window_1045_1085_nm.wavelength_range_nm"
+    )
+    _require_close(w_1045_rng.get("min"), 1045.0, "window_1045_1085_nm.wavelength_range_nm.min")
+    _require_close(w_1045_rng.get("max"), 1085.0, "window_1045_1085_nm.wavelength_range_nm.max")
+    _require_close(w_1045.get("loss_db_per_facet"), 1.09, "window_1045_1085_nm.loss_db_per_facet")
+
+    w_770 = _require_dict(windows.get("window_770_780_nm"), "window_770_780_nm")
+    w_770_rng = _require_dict(
+        w_770.get("wavelength_range_nm"), "window_770_780_nm.wavelength_range_nm"
+    )
+    _require_close(w_770_rng.get("min"), 770.0, "window_770_780_nm.wavelength_range_nm.min")
+    _require_close(w_770_rng.get("max"), 780.0, "window_770_780_nm.wavelength_range_nm.max")
+    _require_close(w_770.get("loss_db_per_facet"), 1.41, "window_770_780_nm.loss_db_per_facet")
+
+    _require_bool(
+        measured.get("packaging_qualified"),
+        False,
+        "lensed_fiber_narrow_window_measured.packaging_qualified",
+    )
+    _require_bool(
+        measured.get("cpo_qualified"),
+        False,
+        "lensed_fiber_narrow_window_measured.cpo_qualified",
+    )
+    excluded = measured.get("excluded_qualification_scopes")
+    if (
+        not isinstance(excluded, list)
+        or set(excluded) != EXPECTED_EXCLUDED_QUALIFICATION_SCOPES_F20
+    ):
+        _fail(
+            "lensed_fiber_narrow_window_measured.excluded_qualification_scopes deve conter "
+            f"exatamente {sorted(EXPECTED_EXCLUDED_QUALIFICATION_SCOPES_F20)}."
+        )
+
+    fdtd = _require_dict(
+        front_20.get("fdtd_fau_continuous_band_numerical"),
+        "fronts.front_20_si3n4_trident_coupler.fdtd_fau_continuous_band_numerical",
+    )
+    if fdtd.get("evidence_tier") != "NUMERICAL_FEM":
+        _fail(
+            "fdtd_fau_continuous_band_numerical exige evidence_tier == 'NUMERICAL_FEM'; "
+            f"obtido {fdtd.get('evidence_tier')!r}."
+        )
+    _require_bool(
+        fdtd.get("device_fabricated"),
+        False,
+        "fdtd_fau_continuous_band_numerical.device_fabricated",
+    )
+    _require_bool(
+        fdtd.get("experimental_measurement_claimed"),
+        False,
+        "fdtd_fau_continuous_band_numerical.experimental_measurement_claimed",
+    )
+    _require_bool(
+        fdtd.get("continuous_band_experimentally_measured"),
+        False,
+        "fdtd_fau_continuous_band_numerical.continuous_band_experimentally_measured",
+    )
+
+
+def _validate_front_25_metalens(front_25: dict[str, Any]) -> None:
+    if front_25.get("front_id") != "FRONT-25":
+        _fail("front_25_electrowetting_si_metalens.front_id deve ser 'FRONT-25'.")
+
+    citation = _require_dict(
+        front_25.get("citation"),
+        "fronts.front_25_electrowetting_si_metalens.citation",
+    )
+    _reject_unprovided_doi(citation, "fronts.front_25_electrowetting_si_metalens.citation")
+    if (
+        citation.get("authors") != "Liu et al."
+        or citation.get("venue") != "OEA"
+        or citation.get("year") != 2026
+    ):
+        _fail("Frente 25 deve citar 'Liu et al.', OEA 2026.")
+
+    if front_25.get("evidence_tier") != "FABRICATED_DEVICE_MEASURED":
+        _fail(
+            "Frente 25 exige evidence_tier == 'FABRICATED_DEVICE_MEASURED'; "
+            f"obtido {front_25.get('evidence_tier')!r}."
+        )
+    _require_bool(
+        front_25.get("device_fabricated"),
+        True,
+        "fronts.front_25_electrowetting_si_metalens.device_fabricated",
+    )
+    if front_25.get("material") != "Si":
+        _fail("Frente 25 exige material == 'Si'.")
+    _require_close(front_25.get("design_wavelength_nm"), 940.0, "front_25.design_wavelength_nm")
+    narrow_band = _require_dict(front_25.get("narrow_band_nm"), "front_25.narrow_band_nm")
+    _require_close(narrow_band.get("min"), 930.0, "front_25.narrow_band_nm.min")
+    _require_close(narrow_band.get("max"), 950.0, "front_25.narrow_band_nm.max")
+    _require_close(front_25.get("effective_aperture_mm"), 1.47, "front_25.effective_aperture_mm")
+    _require_close(front_25.get("zoom_ratio"), 1.65, "front_25.zoom_ratio")
+    _require_close(
+        front_25.get("focusing_efficiency_pct"), 59.06, "front_25.focusing_efficiency_pct"
+    )
+
+    resp = _require_dict(front_25.get("response_times_ms"), "front_25.response_times_ms")
+    _require_close(resp.get("rise_ms"), 75.0, "front_25.response_times_ms.rise_ms")
+    _require_close(resp.get("fall_ms"), 80.0, "front_25.response_times_ms.fall_ms")
+
+    voltage = _require_dict(
+        front_25.get("voltage_cycling_range_v"), "front_25.voltage_cycling_range_v"
+    )
+    _require_close(voltage.get("min"), 0.0, "front_25.voltage_cycling_range_v.min")
+    _require_close(voltage.get("max"), 150.0, "front_25.voltage_cycling_range_v.max")
+
+    _require_bool(
+        front_25.get("white_light_achromatic"),
+        False,
+        "fronts.front_25_electrowetting_si_metalens.white_light_achromatic",
+    )
+    _require_bool(
+        front_25.get("voltage_cycling_aging_validated"),
+        False,
+        "fronts.front_25_electrowetting_si_metalens.voltage_cycling_aging_validated",
+    )
+
+
 def validate_nanophotonics_devices_contract(contract: dict[str, Any]) -> None:
-    """Valida fail-closed a integridade estrutural e epistêmica das Frentes 2, 4 e 5."""
+    """Valida fail-closed a integridade estrutural e epistêmica das Frentes 2, 4, 5, 7, 8, 19, 20 e 25."""
     root = _require_dict(contract, "$")
 
     if root.get("contract_id") != EXPECTED_CONTRACT_ID:
@@ -469,6 +841,36 @@ def validate_nanophotonics_devices_contract(contract: dict[str, Any]) -> None:
         True,
         "epistemic_locks.phc_2d_variant_to_fabricated_conflation_forbidden",
     )
+    _require_bool(
+        locks.get("postselected_to_deterministic_scalable_conflation_forbidden"),
+        True,
+        "epistemic_locks.postselected_to_deterministic_scalable_conflation_forbidden",
+    )
+    _require_bool(
+        locks.get("cmos_bench_to_ion_gate_fidelity_conflation_forbidden"),
+        True,
+        "epistemic_locks.cmos_bench_to_ion_gate_fidelity_conflation_forbidden",
+    )
+    _require_bool(
+        locks.get("lcos_100x100_numerical_to_measured_conflation_forbidden"),
+        True,
+        "epistemic_locks.lcos_100x100_numerical_to_measured_conflation_forbidden",
+    )
+    _require_bool(
+        locks.get("cryo_micro_pl_to_integrated_source_conflation_forbidden"),
+        True,
+        "epistemic_locks.cryo_micro_pl_to_integrated_source_conflation_forbidden",
+    )
+    _require_bool(
+        locks.get("lensed_fiber_to_fdtd_or_qualified_packaging_conflation_forbidden"),
+        True,
+        "epistemic_locks.lensed_fiber_to_fdtd_or_qualified_packaging_conflation_forbidden",
+    )
+    _require_bool(
+        locks.get("narrowband_metalens_to_white_light_or_aging_conflation_forbidden"),
+        True,
+        "epistemic_locks.narrowband_metalens_to_white_light_or_aging_conflation_forbidden",
+    )
 
     fronts = _require_dict(root.get("fronts"), "fronts")
     if set(fronts.keys()) != EXPECTED_FRONT_KEYS:
@@ -487,6 +889,36 @@ def validate_nanophotonics_devices_contract(contract: dict[str, Any]) -> None:
         _require_dict(
             fronts.get("front_5_asi_phc_sp_bic_mie_qbic"),
             "fronts.front_5_asi_phc_sp_bic_mie_qbic",
+        )
+    )
+    _validate_front_7_time_bin(
+        _require_dict(
+            fronts.get("front_7_telecom_time_bin_fusion"),
+            "fronts.front_7_telecom_time_bin_fusion",
+        )
+    )
+    _validate_front_8_lcos_slm(
+        _require_dict(
+            fronts.get("front_8_uv_lcos_slm"),
+            "fronts.front_8_uv_lcos_slm",
+        )
+    )
+    _validate_front_19_qd_gating(
+        _require_dict(
+            fronts.get("front_19_qd_optical_gating"),
+            "fronts.front_19_qd_optical_gating",
+        )
+    )
+    _validate_front_20_trident(
+        _require_dict(
+            fronts.get("front_20_si3n4_trident_coupler"),
+            "fronts.front_20_si3n4_trident_coupler",
+        )
+    )
+    _validate_front_25_metalens(
+        _require_dict(
+            fronts.get("front_25_electrowetting_si_metalens"),
+            "fronts.front_25_electrowetting_si_metalens",
         )
     )
 
@@ -610,3 +1042,130 @@ def test_rejects_missing_coupling_factors_and_doi_drift() -> None:
     )
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_nanophotonics_devices_contract(corrupted_doi_f5)
+
+
+def test_rejects_photonic_bench_and_postselected_conflation() -> None:
+    """Teste consumidor obrigatório (Rodada 2): rejeita conflação de bancada e pós-seleção.
+
+    Seguro sob `python -O` (o validador lança `ValueError("FAIL_CLOSED: ...")`
+    sem depender de `assert`). Mutações adversariais que DEVEM falhar fechado:
+    1. Frente 7 (Dalidet et al., arXiv:2612.39941v1): promover fusão time-bin
+       pós-selecionada (50%) para `deterministic_scalable_generation=True` ou
+       `FABRICATED_DEVICE_MEASURED`, ou injetar DOI inventado.
+    2. Frente 8 (Suganthi et al., arXiv:2612.39902v1): equiparar bancada
+       CMOS/Mach-Zehnder a fidelidade de porta quântica em íons
+       (`ion_atom_gate_fidelity_measured=True`) ou promover escala `100x100`
+       (`NUMERICAL_SIMULATION`) para medição experimental/fabricada.
+    3. Frente 19 (Gaignard et al., arXiv:2612.41136v1): promover micro-PL
+       criogênica em QD InAs/GaAs para `integrated_deterministic_source=True`
+       ou `FABRICATED_DEVICE_MEASURED`.
+    4. Frente 20 (Xu et al., LAM 2027): promover banda contínua FDTD/FAU
+       (`NUMERICAL_FEM`) para medida experimentalmente, ou marcar empacotamento
+       qualificado (`MT50apLf6HA`) / CPO (`3GLRNV1z9q4`) como validado.
+    5. Frente 25 (Liu et al., OEA 2026): marcar lente zoom + metalente Si em
+       940 nm (banda estreita 930-950 nm) como `white_light_achromatic=True` ou
+       `voltage_cycling_aging_validated=True`.
+    """
+    baseline = _load_contract()
+    validate_nanophotonics_devices_contract(baseline)
+
+    # 1a. Frente 7: promover estado pós-selecionado para geração determinística escalável
+    f7_deterministic = copy.deepcopy(baseline)
+    f7_deterministic["fronts"]["front_7_telecom_time_bin_fusion"][
+        "deterministic_scalable_generation"
+    ] = True
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(f7_deterministic)
+
+    # 1b. Frente 7: promover evidence_tier para FABRICATED_DEVICE_MEASURED
+    f7_promoted = copy.deepcopy(baseline)
+    f7_promoted["fronts"]["front_7_telecom_time_bin_fusion"]["evidence_tier"] = (
+        "FABRICATED_DEVICE_MEASURED"
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(f7_promoted)
+
+    # 1c. Frente 7: injetar DOI inventado não fornecido na auditoria
+    f7_invented_doi = copy.deepcopy(baseline)
+    f7_invented_doi["fronts"]["front_7_telecom_time_bin_fusion"]["citation"]["doi"] = (
+        "10.0000/invented"
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(f7_invented_doi)
+
+    # 2a. Frente 8: conflar bancada CMOS/Mach-Zehnder com fidelidade de porta em íons/átomos
+    f8_ion_gate = copy.deepcopy(baseline)
+    f8_ion_gate["fronts"]["front_8_uv_lcos_slm"]["cmos_mach_zehnder_bench"][
+        "ion_atom_gate_fidelity_measured"
+    ] = True
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(f8_ion_gate)
+
+    # 2b. Frente 8: promover escala 100x100 (NUMERICAL_SIMULATION) para OPTICAL_BENCH_MEASURED
+    f8_scale_promoted = copy.deepcopy(baseline)
+    f8_scale_promoted["fronts"]["front_8_uv_lcos_slm"]["scale_100x100_numerical"][
+        "evidence_tier"
+    ] = "OPTICAL_BENCH_MEASURED"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(f8_scale_promoted)
+
+    # 3a. Frente 19: promover micro-PL criogênica para fonte determinística integrada
+    f19_integrated = copy.deepcopy(baseline)
+    f19_integrated["fronts"]["front_19_qd_optical_gating"]["integrated_deterministic_source"] = True
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(f19_integrated)
+
+    # 3b. Frente 19: promover evidence_tier para FABRICATED_DEVICE_MEASURED
+    f19_promoted = copy.deepcopy(baseline)
+    f19_promoted["fronts"]["front_19_qd_optical_gating"]["evidence_tier"] = (
+        "FABRICATED_DEVICE_MEASURED"
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(f19_promoted)
+
+    # 4a. Frente 20: promover banda contínua FDTD/FAU (NUMERICAL_FEM) para FABRICATED_DEVICE_MEASURED
+    f20_fdtd_promoted = copy.deepcopy(baseline)
+    f20_fdtd_promoted["fronts"]["front_20_si3n4_trident_coupler"][
+        "fdtd_fau_continuous_band_numerical"
+    ]["evidence_tier"] = "FABRICATED_DEVICE_MEASURED"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(f20_fdtd_promoted)
+
+    # 4b. Frente 20: alegar empacotamento qualificado (MT50apLf6HA) ou CPO (3GLRNV1z9q4)
+    f20_packaging = copy.deepcopy(baseline)
+    f20_packaging["fronts"]["front_20_si3n4_trident_coupler"][
+        "lensed_fiber_narrow_window_measured"
+    ]["packaging_qualified"] = True
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(f20_packaging)
+
+    f20_cpo = copy.deepcopy(baseline)
+    f20_cpo["fronts"]["front_20_si3n4_trident_coupler"]["lensed_fiber_narrow_window_measured"][
+        "cpo_qualified"
+    ] = True
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(f20_cpo)
+
+    # 4c. Frente 20: remover referência de escopo excluído (MT50apLf6HA / 3GLRNV1z9q4)
+    f20_missing_scope = copy.deepcopy(baseline)
+    f20_missing_scope["fronts"]["front_20_si3n4_trident_coupler"][
+        "lensed_fiber_narrow_window_measured"
+    ]["excluded_qualification_scopes"] = ["MT50apLf6HA"]
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(f20_missing_scope)
+
+    # 5a. Frente 25: alegar acromatismo em luz branca a partir da banda estreita 930-950 nm
+    f25_white_light = copy.deepcopy(baseline)
+    f25_white_light["fronts"]["front_25_electrowetting_si_metalens"]["white_light_achromatic"] = (
+        True
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(f25_white_light)
+
+    # 5b. Frente 25: alegar envelhecimento por ciclagem 0-150 V validado
+    f25_aging = copy.deepcopy(baseline)
+    f25_aging["fronts"]["front_25_electrowetting_si_metalens"][
+        "voltage_cycling_aging_validated"
+    ] = True
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(f25_aging)

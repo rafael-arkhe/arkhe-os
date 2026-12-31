@@ -345,6 +345,10 @@ impl CanonicalMcpToolCatalog {
                         "guarded_effect": {
                             "type": "object",
                             "description": "Pacote opcional/obrigatório de efeito externo protegido (AosAuthDecision, AosDispatchRequest, ProcessStartIdentity e AgiProtocolDispatchEnvelope P9->P8->P7-HLC->P6) validado via ExecutionBroker::dispatch_external_effect_guarded antes da emissão RPC (mantendo FREEZE = NOT_AUTHORIZED)."
+                        },
+                        "agi_protocol_envelope": {
+                            "type": "object",
+                            "description": "Envelope canônico AgiProtocolDispatchEnvelope (P8 AosIdentityBindingRecord VERIFIED_IN_SCOPE + P7-HLC AosCausalityRecord + P6 AosIntentRecord com generation fencing, preservando FREEZE = NOT_AUTHORIZED)."
                         }
                     }
                 }),
@@ -356,6 +360,9 @@ impl CanonicalMcpToolCatalog {
                     "ARKHE_TAU_EPISTEMIC_VIOLATION".to_string(),
                     "ARKHE_P9_CONTRACT_VIOLATION".to_string(),
                     "ARKHE_USF_GUARDED_DISPATCH_DENIED".to_string(),
+                    "UNVERIFIED_IDENTITY_SCOPE".to_string(),
+                    "CAUSAL_FRONTIER_BROKEN".to_string(),
+                    "INTENT_FENCE_STALE".to_string(),
                 ],
                 available_in_sync_rpc: false,
             },

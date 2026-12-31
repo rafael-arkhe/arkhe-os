@@ -149,6 +149,8 @@ pub struct SubmitWorkArgs {
     pub telemetry: Option<TelemetryInput>,
     #[serde(default)]
     pub guarded_effect: Option<GuardedExternalEffectBundle>,
+    #[serde(default)]
+    pub agi_protocol_envelope: Option<arkhe_usf::contracts::AgiProtocolDispatchEnvelope>,
 }
 
 impl SubmitWorkArgs {

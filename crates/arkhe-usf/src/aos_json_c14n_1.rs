@@ -918,16 +918,23 @@ pub fn validate_aos_json_c14n_1_profile_contract(raw: &str) -> Result<Value, Aos
     let b12_status = req_str("/blockers_status/C14N-B12/status")?;
     let fixture_generation = req_str("/epistemic_state/fixture_generation")?;
     let freeze_state = req_str("/epistemic_state/freeze")?;
+    let implementation_state = doc
+        .pointer("/epistemic_state/implementation")
+        .and_then(Value::as_str);
 
     let b12_unlocked = b12_status.contains("UNLOCKED") || b12_status.contains("AUTHORIZED");
-    let fixture_authorized = fixture_generation == "AUTHORIZED";
-    if b12_unlocked != fixture_authorized
-        || (fixture_generation == "NOT_AUTHORIZED"
-            && (!b12_status.starts_with("BLOCKED_") || freeze_state != "NOT_AUTHORIZED"))
+    let b12_valid_state = b12_status == "CLOSED_VERIFIED" || b12_status.starts_with("BLOCKED_");
+    let impl_forbidden_promotion = matches!(implementation_state, Some(s) if s != "NOT_AUTHORIZED")
+        || (b12_status == "CLOSED_VERIFIED" && implementation_state != Some("NOT_AUTHORIZED"));
+    if b12_unlocked
+        || !b12_valid_state
+        || fixture_generation != "NOT_AUTHORIZED"
+        || freeze_state != "NOT_AUTHORIZED"
+        || impl_forbidden_promotion
     {
         return Err(AosJsonC14nError::ContractValidationFailure {
             detail: format!(
-                "contradição fail-closed: blockers_status.C14N-B12.status='{b12_status}' diverge de epistemic_state.fixture_generation='{fixture_generation}' / freeze='{freeze_state}'"
+                "contradição fail-closed: blockers_status.C14N-B12.status='{b12_status}' diverge de epistemic_state (fixture_generation='{fixture_generation}', implementation='{implementation_state:?}', freeze='{freeze_state}')"
             ),
         });
     }

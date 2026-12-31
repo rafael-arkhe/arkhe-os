@@ -48,6 +48,15 @@ Enquanto este perfil permanecer em `IMPLEMENTATION_PROFILE=SPECIFIED_DRAFT`, sã
 6. **Sem recursão pública para zonas privadas:** quando zonas privadas via VPN forem declaradas na implantação (Seção 9), a resolução permanece isolada à interface VPN com `FALLBACK=NONE`, sem vazamento para recursão pública.
 7. **Sem geração de ISO ou alteração de kernel:** nenhuma imagem `.iso`, parâmetro de compilação, módulo ou patch de kernel Linux é alterado por este perfil.
 
+### 1.3 Referências Cruzadas com os Contratos DNS Irmãos e Schemas Draft 2020-12
+
+Este perfil de implementação integra a cadeia normativa DNS v0.1 do Arkhe Linux (`DF6bLBQPcZw`) e referencia explicitamente os **4 contratos DNS irmãos** e os **3 schemas JSON Draft 2020-12 individuais** correspondentes:
+
+- **Catálogo de Protocolos e Arquitetura do Resolver Seguro:** `docs/contracts/ARKHE-LINUX-DNS-PROTOCOL-CATALOG-AND-SECURE-RESOLVER-v0.1.md` (`ARKHE-LINUX-DNS-PROTOCOL-CATALOG-AND-SECURE-RESOLVER-v0.1`) — define a taxonomia de protocolos (DNS clássico, DoT, DoH, DoQ), o modo `LOCAL_RECURSIVE` e a fronteira arquitetural base.
+- **Plano de Validação em VM Descartável:** `docs/contracts/ARKHE-LINUX-DNS-VALIDATION-PLAN-v0.1.md` (`ARKHE-LINUX-DNS-VALIDATION-PLAN-v0.1`) e schema `docs/contracts/ARKHE-LINUX-DNS-VALIDATION-MANIFEST-v0.1.schema.json` — governa o protocolo de validação isolada (`DISPOSABLE_VM_ONLY`), o snapshot APT de 8 pacotes e o manifesto `manifest.json` v0.1.
+- **Inventário de Rede do Host (Pré-requisito de Egresso):** `docs/contracts/ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1.md` (`ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1`) e schema `docs/contracts/ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1.schema.json` — especifica a captura somente leitura das 6 categorias de rede do host antes de qualquer política de egresso.
+- **Política de Egresso DNS por Protocolo:** `docs/contracts/ARKHE-LINUX-DNS-EGRESS-POLICY-v0.1.md` (`ARKHE-LINUX-DNS-EGRESS-POLICY-v0.1`) e schema `docs/contracts/ARKHE-LINUX-DNS-EGRESS-POLICY-PROPOSAL-v0.1.schema.json` — governa a contenção fail-closed por porta/protocolo (`UDP/TCP 53`, `TCP 853`, `UDP 853`, `TCP/UDP 443` sem bloqueio cego) e a mediação obrigatória por `ActionGate`.
+
 ---
 
 ## 2. Invariantes Normativos e Matriz de Ameaças

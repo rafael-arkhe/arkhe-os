@@ -1044,47 +1044,186 @@ fn epistemic_state_and_blockers_status_are_mutually_consistent() {
         Some(&serde_json::json!("18.0.0"))
     );
 
-    // 2. C14N-B01..B11 fechados e verificados localmente em Rust + Python Unicode 18.0.0.
+    // 2. C14N-B01..B12 todos fechados e verificados (paridade Rust + Python Unicode 18.0.0 e CI remoto).
     for blocker in [
         "C14N-B01", "C14N-B02", "C14N-B03", "C14N-B04", "C14N-B05", "C14N-B06", "C14N-B07",
-        "C14N-B08", "C14N-B09", "C14N-B10", "C14N-B11",
+        "C14N-B08", "C14N-B09", "C14N-B10", "C14N-B11", "C14N-B12",
     ] {
         let ptr = format!("/blockers_status/{blocker}/status");
         assert_eq!(
             profile.pointer(&ptr).and_then(serde_json::Value::as_str),
             Some("CLOSED_VERIFIED"),
-            "{blocker} deve permanecer CLOSED_VERIFIED"
+            "{blocker} deve permanecer CLOSED_VERIFIED em AOS-JSON-C14N-1-PROFILE.json"
         );
-    }
-
-    // 3. Enquanto S0–S9 não fecharem em main, C14N-B12 e epistemic_state devem permanecer bloqueados.
-    let s0_s9_closed = baseline
-        .pointer("/closure/s0_s9_cross_implementation_closed")
-        .and_then(serde_json::Value::as_bool)
-        .unwrap_or(false);
-    let b12_status = profile
-        .pointer("/blockers_status/C14N-B12/status")
-        .and_then(serde_json::Value::as_str)
-        .expect("blockers_status.C14N-B12.status");
-    let fixture_gen = profile
-        .pointer("/epistemic_state/fixture_generation")
-        .and_then(serde_json::Value::as_str)
-        .expect("epistemic_state.fixture_generation");
-    let freeze = profile
-        .pointer("/epistemic_state/freeze")
-        .and_then(serde_json::Value::as_str)
-        .expect("epistemic_state.freeze");
-
-    if !s0_s9_closed {
+        let baseline_ptr = format!("/c14n_blockers/{blocker}");
         assert_eq!(
-            b12_status, "BLOCKED_PENDING_S0_S9_CLOSURE",
-            "C14N-B12 deve permanecer bloqueado enquanto S0–S9 não fecharem em main"
+            baseline
+                .pointer(&baseline_ptr)
+                .and_then(serde_json::Value::as_str),
+            Some("CLOSED_VERIFIED"),
+            "{blocker} deve permanecer CLOSED_VERIFIED em AOS-UCF-BASELINE-STATUS.json"
         );
-        assert_eq!(fixture_gen, "NOT_AUTHORIZED");
-        assert_eq!(freeze, "NOT_AUTHORIZED");
     }
 
-    // 4. Testes negativos fail-closed: contradições entre C14N-B12/epistemic_state ou retorno à emenda 15.0.0 devem falhar em ambos validadores.
+    // 3. Fechamento S0–S9 verificado em CI remoto + relatório de homologação válido sob AOS-JSON-C14N-1,
+    //    mantendo explicitamente FIXTURE_GENERATION_NOT_AUTHORIZED, IMPLEMENTATION_NOT_AUTHORIZED e FREEZE_NOT_AUTHORIZED.
+    for stage in ["S0", "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9"] {
+        let ptr = format!("/validation_stages/{stage}/status");
+        assert_eq!(
+            baseline.pointer(&ptr).and_then(serde_json::Value::as_str),
+            Some("CLOSED_VERIFIED_CI"),
+            "estágio {stage} deve estar CLOSED_VERIFIED_CI em AOS-UCF-BASELINE-STATUS.json"
+        );
+    }
+    assert_eq!(
+        baseline
+            .pointer("/closure/s0_s9_cross_implementation_closed")
+            .and_then(serde_json::Value::as_bool),
+        Some(true)
+    );
+    assert_eq!(
+        baseline
+            .pointer("/closure/c14n_b01_b12_closed")
+            .and_then(serde_json::Value::as_bool),
+        Some(true)
+    );
+    let report_rel = baseline
+        .pointer("/closure/homologation_report_path")
+        .and_then(serde_json::Value::as_str)
+        .expect("closure.homologation_report_path deve ser string não nula");
+    assert_eq!(
+        report_rel,
+        "docs/contracts/AOS-UCF-S0-S9-HOMOLOGATION-REPORT-v0.1.json"
+    );
+    assert_eq!(
+        profile
+            .pointer("/epistemic_state/homologation_report_path")
+            .and_then(serde_json::Value::as_str),
+        Some(report_rel)
+    );
+    assert_eq!(
+        profile
+            .pointer("/epistemic_state/fixture_generation")
+            .and_then(serde_json::Value::as_str),
+        Some("NOT_AUTHORIZED")
+    );
+    assert_eq!(
+        profile
+            .pointer("/epistemic_state/implementation")
+            .and_then(serde_json::Value::as_str),
+        Some("NOT_AUTHORIZED")
+    );
+    assert_eq!(
+        profile
+            .pointer("/epistemic_state/freeze")
+            .and_then(serde_json::Value::as_str),
+        Some("NOT_AUTHORIZED")
+    );
+    assert_eq!(
+        baseline
+            .pointer("/gates/fixture_generation")
+            .and_then(serde_json::Value::as_str),
+        Some("FIXTURE_GENERATION_NOT_AUTHORIZED")
+    );
+    assert_eq!(
+        baseline
+            .pointer("/gates/implementation")
+            .and_then(serde_json::Value::as_str),
+        Some("IMPLEMENTATION_NOT_AUTHORIZED")
+    );
+    assert_eq!(
+        baseline
+            .pointer("/gates/freeze")
+            .and_then(serde_json::Value::as_str),
+        Some("FREEZE_NOT_AUTHORIZED")
+    );
+
+    // 3.1 Relatório de homologação deve existir e ser estritamente válido sob AOS-JSON-C14N-1 em ambos os motores Rust.
+    let report_path = repo_root().join(report_rel);
+    assert!(
+        report_path.is_file(),
+        "homologation_report_path deve apontar para arquivo existente: {}",
+        report_path.display()
+    );
+    let report_bytes = std::fs::read(&report_path)
+        .unwrap_or_else(|err| panic!("falha ao ler {}: {err}", report_path.display()));
+    let report_canon_a =
+        canonicalize_aos_json_c14n_1(&report_bytes, &CanonicalizeOptions::default())
+            .expect("relatório de homologação deve ser válido sob aos_json_c14n_1");
+    let report_canon_b = canonical_aos_json_c14n_1(&report_bytes).expect(
+        "relatório de homologação deve ser válido sob canonical::canonicalize_aos_json_c14n_1",
+    );
+    assert_eq!(
+        report_canon_a.bytes, report_canon_b,
+        "canonicalização AOS-JSON-C14N-1 do relatório de homologação deve coincidir byte-a-byte entre os motores Rust"
+    );
+
+    let report: serde_json::Value =
+        serde_json::from_slice(&report_bytes).expect("relatório de homologação JSON válido");
+    assert_eq!(
+        report
+            .pointer("/ci_evidence/commit_sha_short")
+            .and_then(serde_json::Value::as_str),
+        Some("14ac3fa")
+    );
+    assert_eq!(
+        report
+            .pointer("/ci_evidence/workflow")
+            .and_then(serde_json::Value::as_str),
+        Some("contracts-guard.yml")
+    );
+    assert_eq!(
+        report
+            .pointer("/ci_evidence/run_id")
+            .and_then(serde_json::Value::as_u64),
+        Some(52_943_184_184)
+    );
+    assert_eq!(
+        report
+            .pointer("/cross_implementation_parity/canonical_sha256")
+            .and_then(serde_json::Value::as_str),
+        Some("33ab432a7b8c19f786e01fd186553a9742b124412c87bfe4e87fc1a000c91644")
+    );
+    assert_eq!(
+        report
+            .pointer("/c14n_blockers_closure/open_count")
+            .and_then(serde_json::Value::as_u64),
+        Some(0)
+    );
+    assert_eq!(
+        report
+            .pointer("/epistemic_separation/c14n_b12_status")
+            .and_then(serde_json::Value::as_str),
+        Some("CLOSED_VERIFIED")
+    );
+    assert_eq!(
+        report
+            .pointer("/epistemic_separation/implementation_gate")
+            .and_then(serde_json::Value::as_str),
+        Some("IMPLEMENTATION_NOT_AUTHORIZED")
+    );
+    assert_eq!(
+        report
+            .pointer("/epistemic_separation/freeze_gate")
+            .and_then(serde_json::Value::as_str),
+        Some("FREEZE_NOT_AUTHORIZED")
+    );
+    assert_eq!(
+        report
+            .pointer("/gates/implementation")
+            .and_then(serde_json::Value::as_str),
+        Some("IMPLEMENTATION_NOT_AUTHORIZED")
+    );
+    assert_eq!(
+        report
+            .pointer("/gates/freeze")
+            .and_then(serde_json::Value::as_str),
+        Some("FREEZE_NOT_AUTHORIZED")
+    );
+
+    // 4. Testes negativos fail-closed: contradições entre C14N-B12/epistemic_state, remoção de
+    //    IMPLEMENTATION_NOT_AUTHORIZED/FREEZE_NOT_AUTHORIZED, relatório inválido sob AOS-JSON-C14N-1
+    //    ou retorno à emenda 15.0.0 devem falhar em ambos validadores.
     let mut contradictory_b12 = profile.clone();
     contradictory_b12["blockers_status"]["C14N-B12"]["status"] =
         serde_json::json!("UNLOCKED_FIXTURE_GENERATION_AUTHORIZED");
@@ -1103,6 +1242,96 @@ fn epistemic_state_and_blockers_status_are_mutually_consistent() {
             Err(AosJsonC14nError::ContractValidationFailure { .. })
         ),
         "validate_aos_json_c14n_1_profile_contract deve rejeitar C14N-B12 desbloqueado com fixture_generation=NOT_AUTHORIZED"
+    );
+
+    let mut forged_impl = profile.clone();
+    forged_impl["epistemic_state"]["implementation"] = serde_json::json!("AUTHORIZED");
+    assert!(
+        matches!(
+            validate_aos_json_c14n_1_profile(&forged_impl),
+            Err(CanonicalAosJsonC14nError::ProfileContractMismatch { .. })
+        ),
+        "remoção/promoção de implementation=NOT_AUTHORIZED deve falhar fail-closed"
+    );
+    assert!(
+        matches!(
+            validate_aos_json_c14n_1_profile_contract(
+                &serde_json::to_string(&forged_impl).unwrap()
+            ),
+            Err(AosJsonC14nError::ContractValidationFailure { .. })
+        ),
+        "validate_aos_json_c14n_1_profile_contract deve rejeitar promoção de implementation"
+    );
+
+    let mut removed_impl = profile.clone();
+    removed_impl["epistemic_state"]
+        .as_object_mut()
+        .unwrap()
+        .remove("implementation");
+    assert!(
+        matches!(
+            validate_aos_json_c14n_1_profile(&removed_impl),
+            Err(CanonicalAosJsonC14nError::ProfileContractMismatch { .. })
+        ),
+        "omissão de epistemic_state.implementation com C14N-B12=CLOSED_VERIFIED deve falhar fail-closed"
+    );
+    assert!(
+        matches!(
+            validate_aos_json_c14n_1_profile_contract(
+                &serde_json::to_string(&removed_impl).unwrap()
+            ),
+            Err(AosJsonC14nError::ContractValidationFailure { .. })
+        ),
+        "validate_aos_json_c14n_1_profile_contract deve rejeitar omissão de epistemic_state.implementation"
+    );
+
+    let mut forged_freeze = profile.clone();
+    forged_freeze["epistemic_state"]["freeze"] = serde_json::json!("FREEZE_AUTHORIZED");
+    assert!(
+        matches!(
+            validate_aos_json_c14n_1_profile(&forged_freeze),
+            Err(CanonicalAosJsonC14nError::ProfileContractMismatch { .. })
+        ),
+        "remoção/promoção de freeze=NOT_AUTHORIZED deve falhar fail-closed"
+    );
+    assert!(
+        matches!(
+            validate_aos_json_c14n_1_profile_contract(
+                &serde_json::to_string(&forged_freeze).unwrap()
+            ),
+            Err(AosJsonC14nError::ContractValidationFailure { .. })
+        ),
+        "validate_aos_json_c14n_1_profile_contract deve rejeitar promoção de freeze"
+    );
+
+    // Relatório de homologação com campo de envelope proibido ou float deve falhar sob AOS-JSON-C14N-1.
+    let invalid_report_float = inject_json_root_prefix(
+        std::str::from_utf8(&report_bytes).unwrap(),
+        r#""score":1.5,"#,
+    );
+    assert!(
+        matches!(
+            canonicalize_aos_json_c14n_1(
+                invalid_report_float.as_bytes(),
+                &CanonicalizeOptions::default()
+            ),
+            Err(AosJsonC14nError::RejectedFloatOrExponent { .. })
+        ),
+        "relatório de homologação com float deve ser rejeitado sob AOS-JSON-C14N-1"
+    );
+    let invalid_report_envelope = inject_json_root_prefix(
+        std::str::from_utf8(&report_bytes).unwrap(),
+        r#""signature":"forged","#,
+    );
+    assert!(
+        matches!(
+            canonicalize_aos_json_c14n_1(
+                invalid_report_envelope.as_bytes(),
+                &CanonicalizeOptions::default()
+            ),
+            Err(AosJsonC14nError::RejectedEnvelopeFieldInPayload { .. })
+        ),
+        "relatório de homologação com campo de envelope proibido deve ser rejeitado sob AOS-JSON-C14N-1"
     );
 
     let mut legacy_adr = profile.clone();

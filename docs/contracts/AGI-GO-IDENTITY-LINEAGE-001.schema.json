@@ -5,7 +5,7 @@
   "description": "Contrato de fronteira fechado (JSON Schema Draft 2020-12) para identidade, cadeia de linhagem imutável, ciclo de vida fechado de 12 estados e governança de promoção de modelo de agentes (AGENT_CREATE, AGENT_REGISTER, MODEL_CHANGE_PROPOSAL e MODEL_PROMOTION_DECISION). Vincula-se de forma imutável a AOS-IDENTITY-BINDING-001 e AOS-AUTH-001, impõe os invariantes AGI-GO-I01 e AGI-GO-I07 (identidade e atualização de aprendizado jamais concedem autoridade externa) e proíbe saída de QUARANTINED ou promoção de modelo por iniciativa cognitiva própria (M07–M09).",
   "x-aos-contract": {
     "contract_id": "AGI-GO-IDENTITY-LINEAGE-001",
-    "version": "0.1.0-draft",
+    "version": "1.0.0-draft",
     "epistemic_status": "SPECIFIED",
     "implementation_lock": "NOT_AUTHORIZED",
     "go_code_authorized": false,

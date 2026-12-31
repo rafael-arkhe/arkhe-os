@@ -48,6 +48,20 @@ Enquanto este perfil permanecer em `IMPLEMENTATION_PROFILE=SPECIFIED_DRAFT`, sã
 6. **Sem recursão pública para zonas privadas:** quando zonas privadas via VPN forem declaradas na implantação (Seção 9), a resolução permanece isolada à interface VPN com `FALLBACK=NONE`, sem vazamento para recursão pública.
 7. **Sem geração de ISO ou alteração de kernel:** nenhuma imagem `.iso`, parâmetro de compilação, módulo ou patch de kernel Linux é alterado por este perfil.
 
+### 1.3 Referências Cruzadas aos Contratos DNS Irmãos e Schema Canônico
+
+Este perfil integra diretamente a cadeia normativa de DNS do Arkhe Linux no repositório `rafael-arkhe/arkhe-os` e referencia de forma bidirecional os 4 contratos irmãos e a fonte única de verdade de schemas JSON Draft 2020-12:
+
+<!-- BEGIN: DNS-IM-CROSS-REFERENCES -->
+| ID Relação | Artefato Normativo Canônico | Caminho no Repositório | Vínculo Normativo |
+| --- | --- | --- | --- |
+| `XREF-IM-01` | `ARKHE-LINUX-DNS-PROTOCOL-CATALOG-AND-SECURE-RESOLVER-v0.1` | `docs/contracts/ARKHE-LINUX-DNS-PROTOCOL-CATALOG-AND-SECURE-RESOLVER-v0.1.md` | Define o catálogo de protocolos DNS, a arquitetura de resolução segura, a proibição de exposição externa e as regras de DNSSEC e Split DNS herdadas por este perfil. |
+| `XREF-IM-02` | `ARKHE-LINUX-DNS-VALIDATION-PLAN-v0.1` | `docs/contracts/ARKHE-LINUX-DNS-VALIDATION-PLAN-v0.1.md` | Define o plano de validação em VM descartável (`arkhe-dns-validation-01`), o preflight `DNS-IM-AT-000`, a matriz de 37 testes (`DNS-IM-AT-000..024`, `DNS-IM-NT-001..012`), o manifesto `manifest.json v0.1` e o algoritmo `VALIDATION_PASS`. |
+| `XREF-IM-03` | `ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1` | `docs/contracts/ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1.md` | Define o inventário determinístico da topologia de rede do host (interfaces, DHCP, VPNs, proxies, namespaces/containers e listeners locais) como pré-requisito *fail-closed* antes de qualquer política de egresso. |
+| `XREF-IM-04` | `ARKHE-LINUX-DNS-EGRESS-POLICY-v0.1` | `docs/contracts/ARKHE-LINUX-DNS-EGRESS-POLICY-v0.1.md` | Define a governança normativa de egresso DNS por protocolo (`UDP/TCP 53`, `TCP 853`, `UDP 853`, `TCP/UDP 443` via proxy/ACL explícita), proibição de `flush ruleset` e de bloqueio cego de `tcp dport 443`. |
+| `XREF-IM-05` | `ARKHE-LINUX-DNS-SCHEMAS-v0.1` | `docs/contracts/ARKHE-LINUX-DNS-SCHEMAS-v0.1.schema.json` | Fonte única de verdade em JSON Schema Draft 2020-12 (`additionalProperties: false`) consolidando `#/$defs/DNSValidationManifest`, `#/$defs/DNSHostNetworkInventory` e `#/$defs/DNSEgressPolicyProposal`. |
+<!-- END: DNS-IM-CROSS-REFERENCES -->
+
 ---
 
 ## 2. Invariantes Normativos e Matriz de Ameaças

@@ -1,3 +1,4 @@
+use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -17,20 +18,44 @@ use arkhe_usf::contracts::{
     AOS_IDENTITY_BINDING_CONTRACT_ID, AOS_IDENTITY_BINDING_SCHEMA_VERSION, AOS_INTENT_CONTRACT_ID,
     AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR, AOS_INTENT_SCHEMA_VERSION, USF_FREEZE_GATE_CODE,
 };
+use arkhe_usf::execution_broker::ExecutionBroker;
 use serde_json::{json, Value};
 
+use crate::guarded_effect_adapter::{
+    ExecutionBrokerEffectAdapter, GuardedExternalEffectAdapter, GuardedExternalEffectBundle,
+    GuardedExternalEffectError,
+};
 use crate::rpc::{validate_submit_work_p9_tau, SubmitWorkArgs, TauEpistemicLabel};
 use crate::server::{McpServer, ValidatedAdapterManifest};
 
 /// Timeout padrão aplicado às chamadas HTTP para o `arkhe-runtime`.
 pub const DEFAULT_RUNTIME_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Adaptador assíncrono de `arkhe-ai-mcp` sobre o SDK canônico [`ArkheRuntimeClient`].
+/// Erro estruturado da submissão de trabalho no `RuntimeHttpClient`, separando
+/// bloqueios *fail-closed* do [`GuardedExternalEffectAdapter`] de falhas HTTP/RPC.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum SubmitWorkDispatchError {
+    GuardedDispatchDenied(GuardedExternalEffectError),
+    RuntimeRequestFailed(String),
+}
+
+impl fmt::Display for SubmitWorkDispatchError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::GuardedDispatchDenied(err) => fmt::Display::fmt(err, f),
+            Self::RuntimeRequestFailed(msg) => f.write_str(msg),
+        }
+    }
+}
+
+/// Adaptador assíncrono de `arkhe-ai-mcp` sobre o SDK canônico [`ArkheRuntimeClient`],
+/// acoplado ao [`GuardedExternalEffectAdapter`] para despacho guardado de efeitos externos.
 #[derive(Debug, Clone)]
 pub struct RuntimeHttpClient {
     base_url: String,
     sdk: ArkheRuntimeClient,
     adapter_manifest: Arc<ValidatedAdapterManifest>,
+    guarded_effect_adapter: Arc<dyn GuardedExternalEffectAdapter>,
     hlc_counter: Arc<AtomicU64>,
 }
 
@@ -67,6 +92,9 @@ impl RuntimeHttpClient {
             base_url: base,
             sdk,
             adapter_manifest: McpServer::embedded_manifest_arc(),
+            guarded_effect_adapter: Arc::new(
+                ExecutionBrokerEffectAdapter::new_default_fail_closed_on_envelope(),
+            ),
             hlc_counter: Arc::new(AtomicU64::new(1)),
         })
     }
@@ -89,6 +117,9 @@ impl RuntimeHttpClient {
             base_url: base,
             sdk,
             adapter_manifest: McpServer::embedded_manifest_arc(),
+            guarded_effect_adapter: Arc::new(
+                ExecutionBrokerEffectAdapter::new_default_fail_closed_on_envelope(),
+            ),
             hlc_counter: Arc::new(AtomicU64::new(1)),
         })
     }
@@ -172,6 +203,31 @@ impl RuntimeHttpClient {
         self.adapter_manifest.manifest_id()
     }
 
+    /// Associa um [`GuardedExternalEffectAdapter`] explícito ao cliente runtime para
+    /// enforçar despacho guardado via `ExecutionBroker::dispatch_external_effect_guarded`
+    /// antes da emissão RPC ao `arkhe-runtime`.
+    #[must_use]
+    pub fn with_guarded_effect_adapter(
+        mut self,
+        adapter: Arc<dyn GuardedExternalEffectAdapter>,
+    ) -> Self {
+        self.guarded_effect_adapter = adapter;
+        self
+    }
+
+    /// Associa um [`ExecutionBroker`] da `arkhe-usf` em modo estrito (*fail-closed*),
+    /// exigindo `AgiProtocolDispatchEnvelope` válido em todas as chamadas `arkhe_submit_work`.
+    #[must_use]
+    pub fn with_execution_broker(self, broker: Arc<ExecutionBroker>) -> Self {
+        self.with_guarded_effect_adapter(Arc::new(ExecutionBrokerEffectAdapter::new(broker)))
+    }
+
+    /// Retorna o [`GuardedExternalEffectAdapter`] ativo neste cliente runtime.
+    #[must_use]
+    pub fn guarded_effect_adapter(&self) -> &Arc<dyn GuardedExternalEffectAdapter> {
+        &self.guarded_effect_adapter
+    }
+
     /// Consulta `GET /health` no `arkhe-runtime` via SDK canônico.
     pub async fn check_health(&self) -> Value {
         let url = format!("{}/health", self.base_url);
@@ -212,18 +268,22 @@ impl RuntimeHttpClient {
     pub async fn submit_work_from_args(&self, args: &Value) -> Result<Value, String> {
         let parsed: SubmitWorkArgs = serde_json::from_value(args.clone())
             .map_err(|e| format!("argumentos inválidos para arkhe_submit_work: {e}"))?;
-        self.submit_work_from_parsed(&parsed, args).await
+        self.submit_work_from_parsed(&parsed, args)
+            .await
+            .map_err(|err| err.to_string())
     }
 
     pub(crate) async fn submit_work_from_parsed(
         &self,
         parsed: &SubmitWorkArgs,
         raw_args: &Value,
-    ) -> Result<Value, String> {
+    ) -> Result<Value, SubmitWorkDispatchError> {
         let active_manifest_id = self.active_manifest_id();
         let label = validate_submit_work_p9_tau(parsed, raw_args, active_manifest_id)
-            .map_err(|err| err.to_string())?;
-        parsed.validate_tau_discipline()?;
+            .map_err(|err| SubmitWorkDispatchError::RuntimeRequestFailed(err.to_string()))?;
+        parsed
+            .validate_tau_discipline()
+            .map_err(SubmitWorkDispatchError::RuntimeRequestFailed)?;
         let actor = self.sdk.default_actor();
         let now_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -232,85 +292,140 @@ impl RuntimeHttpClient {
         let default_capability = parsed.capability.as_deref().unwrap_or("text_generation");
         let dispatch_envelope = match parsed.agi_protocol_envelope.as_ref() {
             Some(envelope) => {
-                validate_caller_agi_protocol_envelope(envelope)?;
+                validate_caller_agi_protocol_envelope(envelope)
+                    .map_err(SubmitWorkDispatchError::RuntimeRequestFailed)?;
                 envelope.clone()
             }
-            None => self.build_mcp_dispatch_envelope(
-                actor,
-                active_manifest_id,
-                default_capability,
-                now_ms,
-            )?,
+            None => self
+                .build_mcp_dispatch_envelope(actor, active_manifest_id, default_capability, now_ms)
+                .map_err(SubmitWorkDispatchError::RuntimeRequestFailed)?,
         };
-        if let Some(proposed) = parsed.proposed_work.as_ref().filter(|v| v.is_object()) {
-            let mut forwarded = proposed.clone();
-            attach_epistemic_metadata(&mut forwarded, label, active_manifest_id);
-            attach_agi_protocol_envelope(&mut forwarded, &dispatch_envelope)?;
-            return self
-                .sdk
-                .submit_work_value_for_actor(actor, &forwarded)
-                .await
-                .map_err(|e| format!("POST /v1/work falhou: {e}"));
-        }
-        if parsed.intent.is_some() {
-            let mut forwarded = raw_args.clone();
-            attach_epistemic_metadata(&mut forwarded, label, active_manifest_id);
-            attach_agi_protocol_envelope(&mut forwarded, &dispatch_envelope)?;
-            return self
-                .sdk
-                .submit_work_value_for_actor(actor, &forwarded)
-                .await
-                .map_err(|e| format!("POST /v1/work falhou: {e}"));
+
+        let mut forwarded = if let Some(proposed) =
+            parsed.proposed_work.as_ref().filter(|v| v.is_object())
+        {
+            proposed.clone()
+        } else if parsed.intent.is_some() {
+            raw_args.clone()
+        } else {
+            let prompt = parsed
+                .prompt
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| {
+                    SubmitWorkDispatchError::RuntimeRequestFailed(
+                        "parâmetro obrigatório ausente: `prompt` ou `proposed_work`".to_string(),
+                    )
+                })?;
+            let capability = default_capability;
+            let requested_by = parsed
+                .requested_by
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(actor);
+            let now_secs = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0);
+
+            let mut work =
+                ProposedWork::from_prompt(requested_by, prompt, capability, None, now_secs);
+            if capability.trim().eq_ignore_ascii_case("text_generation") {
+                work.intent.intent_type = WorkIntentType::DraftDocument;
+            }
+            // Disciplina epistêmica τ / P10: nunca fabricar telemetria sintética (sobrescreve o
+            // default de ProposedWork::from_prompt com None quando o chamador omitir telemetry)
+            // e propaga explicitamente o selo τ validado junto do `adapter_manifest_id` ativo.
+            work.telemetry = parsed.telemetry.clone();
+            if let Some(record) = work.worker_record.as_mut() {
+                record.confidence_bps = None;
+                let telemetry_context = if work.telemetry.is_some() {
+                    "telemetria declarada pelo chamador via arkhe-ai-mcp sem atestação criptográfica do host"
+                } else {
+                    "telemetria de host ausente; proposta submetida via arkhe-ai-mcp sem síntese de métricas"
+                };
+                record.uncertainty_note = Some(format!(
+                    "tau={label}; adapter_manifest_id={active_manifest_id}; {telemetry_context}"
+                ));
+            }
+
+            serde_json::to_value(&work).map_err(|e| {
+                SubmitWorkDispatchError::RuntimeRequestFailed(format!(
+                    "falha ao serializar ProposedWork para POST /v1/work: {e}"
+                ))
+            })?
+        };
+
+        attach_epistemic_metadata(&mut forwarded, label, active_manifest_id);
+        attach_agi_protocol_envelope(&mut forwarded, &dispatch_envelope)
+            .map_err(SubmitWorkDispatchError::RuntimeRequestFailed)?;
+        self.dispatch_work_via_guarded_adapter(
+            actor,
+            &mut forwarded,
+            parsed.guarded_effect.as_ref(),
+        )
+        .await
+    }
+
+    async fn dispatch_work_via_guarded_adapter(
+        &self,
+        actor: &str,
+        forwarded: &mut Value,
+        guarded_effect: Option<&GuardedExternalEffectBundle>,
+    ) -> Result<Value, SubmitWorkDispatchError> {
+        if let Some(obj) = forwarded.as_object_mut() {
+            obj.remove("guarded_effect");
         }
 
-        let prompt = parsed
-            .prompt
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| {
-                "parâmetro obrigatório ausente: `prompt` ou `proposed_work`".to_string()
-            })?;
-        let capability = parsed.capability.as_deref().unwrap_or("text_generation");
-        let requested_by = parsed
-            .requested_by
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or(actor);
-        let now_secs = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0);
+        match guarded_effect {
+            Some(bundle) => {
+                let payload_bytes = serde_json::to_vec(forwarded).map_err(|e| {
+                    SubmitWorkDispatchError::RuntimeRequestFailed(format!(
+                        "falha ao serializar payload para despacho guardado USF: {e}"
+                    ))
+                })?;
+                let guarded = self
+                    .guarded_effect_adapter
+                    .dispatch_external_effect(
+                        &bundle.decision,
+                        &bundle.dispatch,
+                        &bundle.observed_process,
+                        bundle.envelope.as_ref(),
+                        &payload_bytes,
+                    )
+                    .map_err(SubmitWorkDispatchError::GuardedDispatchDenied)?;
 
-        let mut work = ProposedWork::from_prompt(requested_by, prompt, capability, None, now_secs);
-        if capability.trim().eq_ignore_ascii_case("text_generation") {
-            work.intent.intent_type = WorkIntentType::DraftDocument;
-        }
-        // Disciplina epistêmica τ / P10: nunca fabricar telemetria sintética (sobrescreve o
-        // default de ProposedWork::from_prompt com None quando o chamador omitir telemetry)
-        // e propaga explicitamente o selo τ validado junto do `adapter_manifest_id` ativo.
-        work.telemetry = parsed.telemetry.clone();
-        if let Some(record) = work.worker_record.as_mut() {
-            record.confidence_bps = None;
-            let telemetry_context = if work.telemetry.is_some() {
-                "telemetria declarada pelo chamador via arkhe-ai-mcp sem atestação criptográfica do host"
-            } else {
-                "telemetria de host ausente; proposta submetida via arkhe-ai-mcp sem síntese de métricas"
-            };
-            record.uncertainty_note = Some(format!(
-                "tau={label}; adapter_manifest_id={active_manifest_id}; {telemetry_context}"
-            ));
+                if let Some(obj) = forwarded.as_object_mut() {
+                    obj.insert(
+                        "usf_guarded_dispatch".to_string(),
+                        json!({
+                            "execution_id": guarded.outcome.execution_id,
+                            "decision_id": guarded.reservation.decision_id,
+                            "use_sequence_token": guarded.reservation.use_sequence_token,
+                            "output_digest": guarded.outcome.output_digest,
+                            "freeze_gate": USF_FREEZE_GATE_CODE,
+                        }),
+                    );
+                }
+            }
+            None if self.guarded_effect_adapter.requires_guarded_envelope() => {
+                return Err(SubmitWorkDispatchError::GuardedDispatchDenied(
+                    GuardedExternalEffectError::MissingEnvelope {
+                        detail: "efeito externo protegido rejeitado fail-closed: pacote `guarded_effect` com `AgiProtocolDispatchEnvelope` (P9->P8->P7-HLC->P6) ausente".to_string(),
+                    },
+                ));
+            }
+            None => {}
         }
 
-        let mut work_value = serde_json::to_value(&work)
-            .map_err(|e| format!("falha ao serializar ProposedWork para POST /v1/work: {e}"))?;
-        attach_epistemic_metadata(&mut work_value, label, active_manifest_id);
-        attach_agi_protocol_envelope(&mut work_value, &dispatch_envelope)?;
         self.sdk
-            .submit_work_value_for_actor(actor, &work_value)
+            .submit_work_value_for_actor(actor, forwarded)
             .await
-            .map_err(|e| format!("POST /v1/work falhou: {e}"))
+            .map_err(|e| {
+                SubmitWorkDispatchError::RuntimeRequestFailed(format!("POST /v1/work falhou: {e}"))
+            })
     }
 
     /// Constrói um `AgiProtocolDispatchEnvelope` canônico (`P8 VERIFIED_IN_SCOPE → P7-HLC → P6`)

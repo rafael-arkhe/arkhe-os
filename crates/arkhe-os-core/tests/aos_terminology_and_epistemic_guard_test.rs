@@ -2463,6 +2463,361 @@ fn ucf_epistemic_gates_remain_fail_closed_before_s9() {
     );
 }
 
+const UCF_S0_S9_HOMOLOGATION_REPORT_PATH: &str =
+    "docs/contracts/AOS-UCF-S0-S9-HOMOLOGATION-REPORT-v0.1.json";
+const UCF_S0_S9_CI_RUN_ID: u64 = 52_943_184_184;
+const UCF_S0_S9_CI_RUN_URL: &str =
+    "https://github.com/rafael-arkhe/arkhe-os/actions/runs/52943184184";
+const UCF_S0_S9_CI_JOB_ID: u64 = 163_934_247_479;
+const UCF_S0_S9_CI_HEAD_SHA: &str = "14ac3fa789e4e9730c1a31d523bf3a0c0a1f7c9f";
+const UCF_S0_S9_CANONICAL_SHA256: &str =
+    "33ab432a7b8c19f786e01fd186553a9742b124412c87bfe4e87fc1a000c91644";
+
+fn is_lowercase_hex_of_len(value: &str, expected_len: usize) -> bool {
+    value.len() == expected_len
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn validate_ucf_s0_s9_homologation_report(
+    status: &serde_json::Value,
+    profile: &serde_json::Value,
+    report: &serde_json::Value,
+    root: &Path,
+) -> Result<(), String> {
+    let report_rel_str = status
+        .pointer("/closure/homologation_report_path")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| {
+            "UCF S0-S9: closure.homologation_report_path deve apontar para o relatório de evidência"
+                .to_string()
+        })?;
+    if report_rel_str != UCF_S0_S9_HOMOLOGATION_REPORT_PATH {
+        return Err(format!(
+            "UCF S0-S9: closure.homologation_report_path inesperado '{report_rel_str}'"
+        ));
+    }
+    let report_rel = Path::new(report_rel_str);
+    if report_rel.is_absolute()
+        || report_rel
+            .components()
+            .any(|c| matches!(c, Component::ParentDir | Component::RootDir))
+    {
+        return Err(format!(
+            "UCF S0-S9: closure.homologation_report_path inválido (path traversal): '{report_rel_str}'"
+        ));
+    }
+    let report_abs = root.join(report_rel);
+    match fs::metadata(&report_abs) {
+        Ok(meta) if meta.is_file() && meta.len() > 0 => {}
+        _ => {
+            return Err(format!(
+                "UCF S0-S9: arquivo de relatório ausente ou vazio em '{}'",
+                report_abs.display()
+            ));
+        }
+    }
+
+    if report
+        .get("schema_version")
+        .and_then(serde_json::Value::as_str)
+        != Some("aos.ucf.s0_s9.homologation_report.v0.1")
+    {
+        return Err("UCF S0-S9: schema_version inválido no relatório de homologação".to_string());
+    }
+    if report.get("report_id").and_then(serde_json::Value::as_str)
+        != Some("AOS-UCF-S0-S9-HOMOLOGATION-REPORT-v0.1")
+    {
+        return Err("UCF S0-S9: report_id inválido no relatório de homologação".to_string());
+    }
+    if report
+        .get("homologation_mode")
+        .and_then(serde_json::Value::as_str)
+        != Some("READY_FOR_GOVERNANCE_SIGNOFF")
+    {
+        return Err(
+            "UCF S0-S9: homologation_mode deve permanecer READY_FOR_GOVERNANCE_SIGNOFF até aprovação humana explícita"
+                .to_string(),
+        );
+    }
+    if report
+        .get("c14n_b12_status")
+        .and_then(serde_json::Value::as_str)
+        != Some("BLOCKED_PENDING_GOVERNANCE_SIGNOFF")
+    {
+        return Err(
+            "UCF S0-S9: c14n_b12_status no relatório deve permanecer BLOCKED_PENDING_GOVERNANCE_SIGNOFF"
+                .to_string(),
+        );
+    }
+    if report
+        .get("baseline_c14n_b12_status")
+        .and_then(serde_json::Value::as_str)
+        != Some("BLOCKED_PENDING_S0_S9_CLOSURE")
+    {
+        return Err(
+            "UCF S0-S9: baseline_c14n_b12_status deve preservar BLOCKED_PENDING_S0_S9_CLOSURE"
+                .to_string(),
+        );
+    }
+
+    // Baseline e perfil permanecem bloqueados até PR dedicado pós-aprovação humana
+    if status
+        .pointer("/closure/s0_s9_cross_implementation_closed")
+        .and_then(serde_json::Value::as_bool)
+        != Some(false)
+        || status
+            .pointer("/closure/c14n_b01_b12_closed")
+            .and_then(serde_json::Value::as_bool)
+            != Some(false)
+    {
+        return Err(
+            "UCF S0-S9: closure.s0_s9_cross_implementation_closed e c14n_b01_b12_closed devem permanecer false sem aprovação humana explícita"
+                .to_string(),
+        );
+    }
+    if status
+        .pointer("/c14n_blockers/C14N-B12")
+        .and_then(serde_json::Value::as_str)
+        != Some("BLOCKED_PENDING_S0_S9_CLOSURE")
+        || profile
+            .pointer("/blockers_status/C14N-B12/status")
+            .and_then(serde_json::Value::as_str)
+            != Some("BLOCKED_PENDING_S0_S9_CLOSURE")
+    {
+        return Err(
+            "UCF S0-S9: C14N-B12 no baseline e no perfil C14N deve permanecer BLOCKED_PENDING_S0_S9_CLOSURE"
+                .to_string(),
+        );
+    }
+
+    // Evidência CI verificável (run 52943184184)
+    if report
+        .pointer("/ci_evidence/repository")
+        .and_then(serde_json::Value::as_str)
+        != Some("rafael-arkhe/arkhe-os")
+        || report
+            .pointer("/ci_evidence/workflow")
+            .and_then(serde_json::Value::as_str)
+            != Some(".github/workflows/contracts-guard.yml")
+        || report
+            .pointer("/ci_evidence/run_id")
+            .and_then(serde_json::Value::as_u64)
+            != Some(UCF_S0_S9_CI_RUN_ID)
+        || report
+            .pointer("/ci_evidence/run_url")
+            .and_then(serde_json::Value::as_str)
+            != Some(UCF_S0_S9_CI_RUN_URL)
+        || report
+            .pointer("/ci_evidence/job_id")
+            .and_then(serde_json::Value::as_u64)
+            != Some(UCF_S0_S9_CI_JOB_ID)
+        || report
+            .pointer("/ci_evidence/conclusion")
+            .and_then(serde_json::Value::as_str)
+            != Some("success")
+    {
+        return Err(
+            "UCF S0-S9: ci_evidence deve vincular o run 52943184184 concluído com sucesso em contracts-guard.yml"
+                .to_string(),
+        );
+    }
+    let head_sha = report
+        .pointer("/ci_evidence/head_sha")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("");
+    if head_sha != UCF_S0_S9_CI_HEAD_SHA || !is_lowercase_hex_of_len(head_sha, 40) {
+        return Err(format!(
+            "UCF S0-S9: ci_evidence.head_sha inválido: '{head_sha}'"
+        ));
+    }
+
+    // Paridade cross-implementation Rust + Python e veredito determinístico S9
+    let engines: Vec<&str> = report
+        .pointer("/cross_implementation_verification/engines")
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| "UCF S0-S9: cross_implementation_verification.engines ausente".to_string())?
+        .iter()
+        .filter_map(serde_json::Value::as_str)
+        .collect();
+    if !engines.contains(&"rust:arkhe-usf")
+        || !engines.contains(&"python:tools/scripts/verify_aos_ucf_s0_s9.py")
+    {
+        return Err(format!(
+            "UCF S0-S9: engines cross-implementation incompletos: {engines:?}"
+        ));
+    }
+    let stages: Vec<&str> = report
+        .pointer("/cross_implementation_verification/stages_verified")
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| {
+            "UCF S0-S9: cross_implementation_verification.stages_verified ausente".to_string()
+        })?
+        .iter()
+        .filter_map(serde_json::Value::as_str)
+        .collect();
+    if stages != REQUIRED_UCF_STAGES {
+        return Err(format!(
+            "UCF S0-S9: stages_verified deve cobrir S0..S9 em ordem canônica: {stages:?}"
+        ));
+    }
+    if report
+        .pointer("/cross_implementation_verification/deterministic_verdict/stage")
+        .and_then(serde_json::Value::as_str)
+        != Some("S9")
+        || report
+            .pointer("/cross_implementation_verification/deterministic_verdict/code")
+            .and_then(serde_json::Value::as_str)
+            != Some("OK_S0_S9_CANONICAL_ELIGIBLE")
+        || report
+            .pointer("/cross_implementation_verification/deterministic_verdict/decision")
+            .and_then(serde_json::Value::as_str)
+            != Some("ALLOW")
+    {
+        return Err(
+            "UCF S0-S9: deterministic_verdict deve registrar S9 / OK_S0_S9_CANONICAL_ELIGIBLE / ALLOW"
+                .to_string(),
+        );
+    }
+    let canonical_sha256 = report
+        .pointer("/cross_implementation_verification/deterministic_verdict/canonical_sha256")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("");
+    if canonical_sha256 != UCF_S0_S9_CANONICAL_SHA256
+        || !is_lowercase_hex_of_len(canonical_sha256, 64)
+    {
+        return Err(format!(
+            "UCF S0-S9: deterministic_verdict.canonical_sha256 inválido ou divergente: '{canonical_sha256}'"
+        ));
+    }
+
+    // Portões epistêmicos e exigência de aprovação humana explícita
+    if report
+        .pointer("/epistemic_gates/s0_s9_cross_implementation_closed")
+        .and_then(serde_json::Value::as_bool)
+        != Some(false)
+        || report
+            .pointer("/epistemic_gates/c14n_b01_b12_closed")
+            .and_then(serde_json::Value::as_bool)
+            != Some(false)
+        || report
+            .pointer("/epistemic_gates/fixture_generation")
+            .and_then(serde_json::Value::as_str)
+            != Some("FIXTURE_GENERATION_NOT_AUTHORIZED")
+        || report
+            .pointer("/epistemic_gates/implementation")
+            .and_then(serde_json::Value::as_str)
+            != Some("IMPLEMENTATION_NOT_AUTHORIZED")
+        || report
+            .pointer("/epistemic_gates/freeze")
+            .and_then(serde_json::Value::as_str)
+            != Some("FREEZE_NOT_AUTHORIZED")
+    {
+        return Err(
+            "UCF S0-S9: epistemic_gates do relatório devem permanecer fail-closed (*_NOT_AUTHORIZED)"
+                .to_string(),
+        );
+    }
+    if report
+        .pointer("/governance_signoff/required")
+        .and_then(serde_json::Value::as_bool)
+        != Some(true)
+        || report
+            .pointer("/governance_signoff/status")
+            .and_then(serde_json::Value::as_str)
+            != Some("PENDING_EXPLICIT_HUMAN_APPROVAL")
+    {
+        return Err(
+            "UCF S0-S9: governance_signoff deve exigir aprovação humana explícita (PENDING_EXPLICIT_HUMAN_APPROVAL)"
+                .to_string(),
+        );
+    }
+
+    Ok(())
+}
+
+#[test]
+fn ucf_s0_s9_homologation_report_ready_for_governance_signoff_stays_fail_closed() {
+    let root = repo_root();
+    let status_path = root.join("docs/contracts/AOS-UCF-BASELINE-STATUS.json");
+    let profile_path = root.join("docs/contracts/AOS-JSON-C14N-1-PROFILE.json");
+    let report_path = root.join(UCF_S0_S9_HOMOLOGATION_REPORT_PATH);
+
+    let status: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(&status_path)
+            .unwrap_or_else(|err| panic!("falha ao ler {}: {err}", status_path.display())),
+    )
+    .expect("AOS-UCF-BASELINE-STATUS.json deve ser JSON válido");
+
+    let profile: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(&profile_path)
+            .unwrap_or_else(|err| panic!("falha ao ler {}: {err}", profile_path.display())),
+    )
+    .expect("AOS-JSON-C14N-1-PROFILE.json deve ser JSON válido");
+
+    let report: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(&report_path)
+            .unwrap_or_else(|err| panic!("falha ao ler {}: {err}", report_path.display())),
+    )
+    .expect("AOS-UCF-S0-S9-HOMOLOGATION-REPORT-v0.1.json deve ser JSON válido");
+
+    validate_ucf_s0_s9_homologation_report(&status, &profile, &report, &root).expect(
+        "relatório de homologação S0-S9 deve permanecer em READY_FOR_GOVERNANCE_SIGNOFF com C14N-B12 bloqueado e evidência do run 52943184184",
+    );
+
+    // Negativo 1: closure.homologation_report_path nulo ou inexistente deve falhar
+    let mut null_report_path = status.clone();
+    null_report_path["closure"]["homologation_report_path"] = serde_json::Value::Null;
+    assert!(
+        validate_ucf_s0_s9_homologation_report(&null_report_path, &profile, &report, &root)
+            .is_err(),
+        "closure.homologation_report_path=null deve falhar fail-closed"
+    );
+
+    // Negativo 2: promoção indevida de homologation_mode deve falhar
+    let mut forged_mode = report.clone();
+    forged_mode["homologation_mode"] = serde_json::json!("HOMOLOGATED");
+    assert!(
+        validate_ucf_s0_s9_homologation_report(&status, &profile, &forged_mode, &root).is_err(),
+        "promoção de homologation_mode sem aprovação humana deve falhar fail-closed"
+    );
+
+    // Negativo 3: destravamento prematuro de c14n_b12_status no relatório deve falhar
+    let mut unlocked_b12 = report.clone();
+    unlocked_b12["c14n_b12_status"] = serde_json::json!("CLOSED_VERIFIED");
+    assert!(
+        validate_ucf_s0_s9_homologation_report(&status, &profile, &unlocked_b12, &root).is_err(),
+        "destravamento de c14n_b12_status sem aprovação humana deve falhar fail-closed"
+    );
+
+    // Negativo 4: run_id divergente ou conclusão diferente de success deve falhar
+    let mut forged_run = report.clone();
+    forged_run["ci_evidence"]["run_id"] = serde_json::json!(99999999999_u64);
+    assert!(
+        validate_ucf_s0_s9_homologation_report(&status, &profile, &forged_run, &root).is_err(),
+        "ci_evidence.run_id divergente deve falhar fail-closed"
+    );
+
+    // Negativo 5: canonical_sha256 adulterado deve falhar
+    let mut forged_sha = report.clone();
+    forged_sha["cross_implementation_verification"]["deterministic_verdict"]["canonical_sha256"] =
+        serde_json::json!("0000000000000000000000000000000000000000000000000000000000000000");
+    assert!(
+        validate_ucf_s0_s9_homologation_report(&status, &profile, &forged_sha, &root).is_err(),
+        "canonical_sha256 divergente deve falhar fail-closed"
+    );
+
+    // Negativo 6: promoção prematura de fixture_generation no relatório deve falhar
+    let mut forged_gate = report;
+    forged_gate["epistemic_gates"]["fixture_generation"] =
+        serde_json::json!("FIXTURE_GENERATION_AUTHORIZED");
+    assert!(
+        validate_ucf_s0_s9_homologation_report(&status, &profile, &forged_gate, &root).is_err(),
+        "promoção prematura de epistemic_gates.fixture_generation deve falhar fail-closed"
+    );
+}
+
 const AOS_CORE_GATE_G0_CDDL_SHA256: &str =
     "256f2b8b2afe6ff326b3b443f5cdafdbcd544a81273b2213b8dd09fd1b924a5a";
 

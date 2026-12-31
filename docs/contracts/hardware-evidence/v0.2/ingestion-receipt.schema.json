@@ -1,0 +1,235 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/hardware-evidence/v0.2/ingestion-receipt.schema.json",
+  "title": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2 — Recibo de Ingestão e Envelope NETWORK_EVIDENCE_ENVELOPE (ingestion-receipt)",
+  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12, additionalProperties: false) para recibos de ingestão de evidências de hardware transportadas sob NETWORK_EVIDENCE_ENVELOPE na família ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2. Resolve diretamente o vínculo cross_layer_bindings.hardware_evidence_schema do Catálogo UCF (HJS-I11..HJS-I15), compõe via $ref relativo com os outros 4 schemas desta família e em modo somente leitura com AOS-PROVENANCE-001 (AOS-EFFECT-HASH-1 e separação ortogonal integrity vs trust), falhando fechado em INDETERMINATE sem jamais conceder autoridade (authority_eligible: false).",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2",
+    "schema_artifact": "ingestion-receipt.schema.json",
+    "version": "0.2.0-draft",
+    "supersedes": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.1",
+    "compatible_contract_refs": [
+      "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.1",
+      "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2"
+    ],
+    "domain": "hardware-evidence",
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
+    "freeze_lock": "FREEZE_NOT_AUTHORIZED",
+    "phase_0_locks": {
+      "PHYSICAL_TESTS": "NOT_AUTHORIZED",
+      "INDUSTRIAL_VALIDATION": "NOT_ESTABLISHED",
+      "authority_eligible": false
+    },
+    "envelope_type": "NETWORK_EVIDENCE_ENVELOPE",
+    "invariants": [
+      "HJS-I11",
+      "HJS-I12",
+      "HJS-I13",
+      "HJS-I14",
+      "HJS-I15"
+    ],
+    "canonicalization_profile": "AOS-JSON-C14N-1",
+    "provenance_hash_chain_profile": "AOS-EFFECT-HASH-1",
+    "format_policy": {
+      "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+      "draft_2020_12_annotation_trap_mitigated": true
+    },
+    "immutable_contract_refs": {
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
+      "provenance": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+      "hw": "https://arkhe.computer/schemas/aos/v1/AOS-HW-001.schema.json",
+      "ucf_protocol_catalog": "https://arkhe.computer/schemas/aos/v1/AOS-UCF-PROTOCOL-CATALOG-v0.1.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "ingestion_receipt_id",
+    "envelope_type",
+    "ucf_protocol_id",
+    "canonicalization_profile",
+    "provenance_hash_chain_profile",
+    "ingested_artifact_kind",
+    "ingested_artifact_ref",
+    "ingested_artifact_digest",
+    "envelope_digest",
+    "previous_receipt_digest",
+    "integrity_status",
+    "trust_status",
+    "ingestion_verdict",
+    "fail_closed_verdict",
+    "authority_eligible",
+    "enforced_invariants",
+    "received_at_utc",
+    "epistemic_locks",
+    "immutable_contract_refs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "arkhe.hardware_evidence.ingestion_receipt.v0.2",
+      "description": "Versão fechada do esquema de recibo de ingestão de evidências de hardware (v0.2)."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2",
+      "description": "Identificador normativo estável da família ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2."
+    },
+    "ingestion_receipt_id": {
+      "$ref": "./partner_package.schema.json#/$defs/Identifier",
+      "description": "Identificador único e imutável deste recibo de ingestão."
+    },
+    "envelope_type": {
+      "type": "string",
+      "const": "NETWORK_EVIDENCE_ENVELOPE",
+      "description": "Tipo canônico de envelope exigido por cross_layer_bindings.hardware_evidence_schema no Catálogo UCF."
+    },
+    "ucf_protocol_id": {
+      "type": "string",
+      "pattern": "^UCF-(NET|API|MSG|P2P|ID|STO|OT|HPC|OBS|FIN|TEL)-[0-9]{3}$",
+      "description": "Identificador canônico do protocolo UCF pelo qual o envelope foi recebido."
+    },
+    "canonicalization_profile": {
+      "type": "string",
+      "const": "AOS-JSON-C14N-1",
+      "description": "Perfil determinístico de canonicalização aplicado antes do cálculo de digest (HJS-I11)."
+    },
+    "provenance_hash_chain_profile": {
+      "type": "string",
+      "const": "AOS-EFFECT-HASH-1",
+      "description": "Perfil canônico de encadeamento em composição somente leitura com AOS-PROVENANCE-001 (HJS-I15)."
+    },
+    "ingested_artifact_kind": {
+      "type": "string",
+      "enum": [
+        "PARTNER_PACKAGE",
+        "CALIBRATION_EVIDENCE",
+        "EXPERIMENT_RECORD",
+        "DIGITAL_TWIN_PACKAGE"
+      ],
+      "description": "Classe fechada do artefato de evidência de hardware encapsulado no envelope."
+    },
+    "ingested_artifact_ref": {
+      "oneOf": [
+        {
+          "$ref": "./partner_package.schema.json#/$defs/PartnerPackageRef"
+        },
+        {
+          "$ref": "./calibration-evidence.schema.json#/$defs/CalibrationEvidenceRef"
+        },
+        {
+          "$ref": "./experiment-record.schema.json#/$defs/ExperimentRecordRef"
+        },
+        {
+          "$ref": "./digital-twin-package.schema.json#/$defs/DigitalTwinPackageRef"
+        }
+      ],
+      "description": "Referência estruturada imutável ao artefato ingerido em um dos 4 schemas irmãos desta família."
+    },
+    "ingested_artifact_digest": {
+      "$ref": "./partner_package.schema.json#/$defs/PrefixedDigest",
+      "description": "Digest criptográfico verificado do artefato de evidência ingerido."
+    },
+    "envelope_digest": {
+      "$ref": "./partner_package.schema.json#/$defs/PrefixedDigest",
+      "description": "Digest criptográfico do envelope NETWORK_EVIDENCE_ENVELOPE completo."
+    },
+    "previous_receipt_digest": {
+      "$ref": "./partner_package.schema.json#/$defs/PrefixedDigest",
+      "description": "Digest do recibo anterior na cadeia imutável AOS-EFFECT-HASH-1."
+    },
+    "integrity_status": {
+      "type": "string",
+      "enum": [
+        "INTACT",
+        "ALTERED",
+        "NOT_CHECKABLE"
+      ],
+      "description": "Eixo de integridade em composição somente leitura com AOS-PROVENANCE-001 (Integridade != Confiança)."
+    },
+    "trust_status": {
+      "type": "string",
+      "enum": [
+        "TRUSTED_ANCHOR",
+        "UNTRUSTED_ANCHOR",
+        "NO_ANCHOR",
+        "NOT_APPLICABLE"
+      ],
+      "description": "Eixo ortogonal de confiança em composição somente leitura com AOS-PROVENANCE-001."
+    },
+    "ingestion_verdict": {
+      "type": "string",
+      "enum": [
+        "ACCEPTED_FOR_AUDIT",
+        "REJECTED",
+        "INDETERMINATE"
+      ],
+      "description": "Veredito da ingestão: ACCEPTED_FOR_AUDIT registra apenas custódia auditável e jamais aprovação operacional."
+    },
+    "fail_closed_verdict": {
+      "type": "string",
+      "const": "INDETERMINATE",
+      "description": "Invariante HJS-I15: qualquer anomalia, ausência de calibração ou violação de cadeia resulta em falha fechada."
+    },
+    "authority_eligible": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante HJS-I11: recibo de ingestão nunca confere autoridade executiva ou homologação."
+    },
+    "enforced_invariants": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 5,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "./partner_package.schema.json#/$defs/HardwareEvidenceInvariantId"
+      },
+      "description": "Conjunto completo dos 5 invariantes normativos HJS-I11..HJS-I15 aplicados na ingestão."
+    },
+    "received_at_utc": {
+      "$ref": "./partner_package.schema.json#/$defs/UtcTimestamp",
+      "description": "Instante UTC RFC 3339 estrito do recebimento do envelope."
+    },
+    "epistemic_locks": {
+      "$ref": "./partner_package.schema.json#/$defs/EpistemicLocks",
+      "description": "Travas epistêmicas imutáveis de fase SPECIFIED_DRAFT."
+    },
+    "immutable_contract_refs": {
+      "$ref": "./partner_package.schema.json#/$defs/ImmutableContractRefs",
+      "description": "Referências imutáveis em modo somente leitura aos contratos centrais do Arkhe-OS."
+    }
+  },
+  "allOf": [
+    {
+      "description": "Invariante HJS-I15 (fail-closed): integridade ALTERED ou NOT_CHECKABLE impede ACCEPTED_FOR_AUDIT.",
+      "if": {
+        "properties": {
+          "integrity_status": {
+            "enum": [
+              "ALTERED",
+              "NOT_CHECKABLE"
+            ]
+          }
+        },
+        "required": [
+          "integrity_status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "ingestion_verdict": {
+            "enum": [
+              "REJECTED",
+              "INDETERMINATE"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

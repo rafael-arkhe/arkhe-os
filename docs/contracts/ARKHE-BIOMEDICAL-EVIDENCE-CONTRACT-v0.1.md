@@ -34,7 +34,7 @@
 
 ## 1. Propósito, Princípio Estruturante e Disciplina *Fail-Closed*
 
-Este documento estabelece o contrato normativo **`ARKHE-BIOMEDICAL-EVIDENCE-CONTRACT-v0.1`** no repositório `rafael-arkhe/arkhe-os`, formalmente reconciliado com **`ARKHE-BIOMEDICAL-SCHEMA-SEMANTIC-RESOLUTIONS-v0.1`** (`SR-01..SR-05`, `SR-I01..SR-I07`, `F01..F07`). Seu objetivo é fixar, de forma verificável em CI por `.github/workflows/contracts-guard.yml`, os invariantes de evidência biomédica (`BIO-E-I01..BIO-E-I10`), sua rastreabilidade cruzada frente aos invariantes centrais biomédicos (`BIO-I01..BIO-I15`) e invariantes de gate de evidência biomédica (`BR-I01..BR-I12`), a matriz epistêmica interna **`B0–B6`**, a matriz determinística **`does_not_prove[]`** (`DNP-01..DNP-12`), a delimitação estrita **`V3_SCOPE=DIGITAL_BIOMARKERS_ONLY`**, a arquitetura de enforcement em **4 camadas** e a composição somente leitura com **`AOS-PROVENANCE-001.schema.json`** (`v0.4.0`) e **`AOS-AUTH-001.schema.json`**.
+Este documento estabelece o contrato normativo **`ARKHE-BIOMEDICAL-EVIDENCE-CONTRACT-v0.1`** no repositório `rafael-arkhe/arkhe-os`, formalmente reconciliado com **`ARKHE-BIOMEDICAL-SCHEMA-SEMANTIC-RESOLUTIONS-v0.1`** (`SR-01..SR-05`, `SR-I01..SR-I07`, `F01..F07`). Seu objetivo é fixar, de forma verificável em CI por `.github/workflows/contracts-guard.yml`, os invariantes de evidência biomédica (`BIO-E-I01..BIO-E-I10`), sua rastreabilidade cruzada frente aos invariantes centrais biomédicos (`BIO-I01..BIO-I15`) e invariantes de pesquisa biomédica e gate de evidência (`BR-I01..BR-I12`, *Biomedical Research*), a matriz epistêmica interna **`B0–B6`**, a matriz determinística **`does_not_prove[]`** (`DNP-01..DNP-12`), a delimitação estrita **`V3_SCOPE=DIGITAL_BIOMARKERS_ONLY`**, a arquitetura de enforcement em **4 camadas** e a composição somente leitura com **`AOS-PROVENANCE-001.schema.json`** (`v0.4.0`) e **`AOS-AUTH-001.schema.json`**.
 
 > **Princípio Estruturante Obrigatório:**
 > **`Hipótese in silico (B0) ≠ benchmark sintético (B1) ≠ ensaio pré-clínico (B2) ≠ evidência retrospectiva real (B3) ≠ modo sombra prospectivo (B4) ≠ ensaio clínico pivotal (B5) ≠ vigilância pós-mercado (B6)`**
@@ -113,7 +113,7 @@ A matriz **`does_not_prove[]`** (`DNP-01..DNP-12`) formaliza os limites epistêm
 
 ---
 
-## 5. Rastreabilidade Cruzada: Invariantes Biomédicos Centrais (`BIO-I01..BIO-I15`) e Invariantes de Gate (`BR-I01..BR-I12`)
+## 5. Rastreabilidade Cruzada: Invariantes Biomédicos Centrais (`BIO-I01..BIO-I15`) e Invariantes de Pesquisa Biomédica e Gate (`BR-I01..BR-I12`)
 
 ### 5.1 Invariantes Biomédicos Centrais (`BIO-I01..BIO-I15`)
 
@@ -137,12 +137,12 @@ A matriz **`does_not_prove[]`** (`DNP-01..DNP-12`) formaliza os limites epistêm
 | `BIO-I15` | Manutenção inviolável das travas de gate (`ARCHITECTURE=NOT_FROZEN`, `IMPLEMENTATION=NOT_AUTHORIZED`, `REAL_PARTICIPANT_DATA=NOT_ACQUIRED`). | `BIO-E-I09`, `V3_SCOPE=DIGITAL_BIOMARKERS_ONLY`, `BR-I12` |
 <!-- END: BIO-CORE-INVARIANTS -->
 
-### 5.2 Invariantes de Gate de Evidência Biomédica e Resoluções Semânticas (`BR-I01..BR-I12`)
+### 5.2 Invariantes de Pesquisa Biomédica e Gate de Evidência (`BR-I01..BR-I12` — *Biomedical Research*)
 
 <!-- BEGIN: BIO-BR-INVARIANTS -->
-| Invariante | Regra Normativa de Gate (`ARKHE-BIOMEDICAL-SCHEMA-SEMANTIC-RESOLUTIONS-v0.1`) | Aplicação *Fail-Closed* |
+| Invariante | Domínio de Pesquisa Biomédica (*Biomedical Research*) / Regra Normativa de Gate (`ARKHE-BIOMEDICAL-SCHEMA-SEMANTIC-RESOLUTIONS-v0.1`) | Aplicação *Fail-Closed* |
 | --- | --- | --- |
-| `BR-I01` | Isolamento estrito de domínio e `V3_SCOPE=DIGITAL_BIOMARKERS_ONLY` (`SR-I01`). | `DiMe_V3` e `DiMe_V3_PLUS` permitidos exclusivamente em `DIGITAL_BIOMARKERS`; `DRUG_DISCOVERY` e `CLINICAL_TRIALS` marcados `NOT_APPLICABLE_AS_PRIMARY_FRAMEWORK`; rejeita enums legados `"V3"`, `"V3+"` e `"DIME_V3"`. |
+| `BR-I01` | Isolamento estrito de domínio e `V3_SCOPE=DIGITAL_BIOMARKERS_ONLY` (`SR-I01`). | `DiMe_V3` e `DiMe_V3_PLUS` permitidos exclusivamente em `DIGITAL_BIOMARKERS`; `DRUG_DISCOVERY` e `CLINICAL_TRIALS` marcados `NOT_APPLICABLE_AS_PRIMARY_FRAMEWORK`; rejeita enums legados `"V3"`, `"V3+"` e grafias fora do casing canônico. |
 | `BR-I02` | Separação de evidência `SR-01` (`required_evidence_level`, `achieved_evidence_level`, `evidence_policy_ref`, `evidence_assessment_ref`). | `decision_consequence` não listado na política versionada retorna obrigatoriamente `POLICY_UNDEFINED`. |
 | `BR-I03` | Derivação determinística da matriz `does_not_prove[]` (`SR-02` / `F04`, `SR-I02`). | Deriva `DNP-01..DNP-12` sobre `domain × claim_type × output_type × evidence_origin × decision_consequence`; predicado ausente retorna `DNP_ASSESSMENT_INCOMPLETE`; listas legadas de 22 termos permanecem `MAPPING_UNRESOLVED`. |
 | `BR-I04` | Universalidade de `DNP-06` sem `DiMe V3` universal e imutabilidade de `DNP-05/07/11/12` sob promoção de `B-level`. | `DNP-06` é obrigatório em todos os domínios sem impor `DiMe_V3`; promoção isolada de `B-level` nunca remove `DNP-05`, `DNP-07`, `DNP-11` ou `DNP-12`. |
@@ -164,7 +164,7 @@ A matriz **`does_not_prove[]`** (`DNP-01..DNP-12`) formaliza os limites epistêm
 A delimitação **`V3_SCOPE=DIGITAL_BIOMARKERS_ONLY`** restringe o framework `DiMe V3` / `DiMe V3+` exclusivamente ao domínio `DIGITAL_BIOMARKERS`:
 
 - **Identificador de Escopo:** `V3_SCOPE=DIGITAL_BIOMARKERS_ONLY`
-- **Enums Canônicos Legíveis por Máquina:** `DiMe_V3` e `DiMe_V3_PLUS` (proibidos: `"V3"`, `"V3+"` e `"DIME_V3"`)
+- **Enums Canônicos Legíveis por Máquina:** `DiMe_V3` e `DiMe_V3_PLUS` (uso exclusivo destes identificadores exatos; proibidos enums legados `"V3"`, `"V3+"` e grafias em caixa alta fora do padrão)
 - **Aplicabilidade por Domínio:**
   - `DIGITAL_BIOMARKERS`: `DiMe_V3` e `DiMe_V3_PLUS` permitidos como `primary_framework`
   - `DRUG_DISCOVERY`: `NOT_APPLICABLE_AS_PRIMARY_FRAMEWORK`
@@ -173,7 +173,7 @@ A delimitação **`V3_SCOPE=DIGITAL_BIOMARKERS_ONLY`** restringe o framework `Di
 - **Travas de Fase:** `ARCHITECTURE=NOT_FROZEN`, `IMPLEMENTATION=NOT_AUTHORIZED`, `FREEZE=NOT_AUTHORIZED`, `CLINICAL_VALIDATION=NOT_ESTABLISHED`, `REGULATORY_QUALIFICATION=NOT_ESTABLISHED`, `REAL_PARTICIPANT_DATA=NOT_ACQUIRED`, `PRODUCTION_CODE_IN_DELIVERY=FORBIDDEN`
 - **Permitido (`IN_SCOPE`):**
   1. Reconciliação normativa de `docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-CONTRACT-v0.1.md` com `ARKHE-BIOMEDICAL-SCHEMA-SEMANTIC-RESOLUTIONS-v0.1` (`SR-01..SR-05`, `F04`, `F07`, `BR-I01..BR-I12`, matriz `B0–B6`, matriz `does_not_prove[]` `DNP-01..DNP-12` e `V3_SCOPE=DIGITAL_BIOMARKERS_ONLY`).
-  2. Evolução de `docs/contracts/ARKHE-BIOMEDICAL-COU-001.schema.json` (`v0.2`, JSON Schema Draft 2020-12 fechado) e publicação da política versionada da Camada 2 `docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json`.
+  2. Evolução de `docs/contracts/ARKHE-BIOMEDICAL-COU-001.schema.json` (`CONTEXT_OF_USE_RECORD`, `v0.2`, JSON Schema Draft 2020-12 fechado) e publicação da política versionada da Camada 2 `docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json`.
   3. Suítes consumidoras *fail-closed* em `tests/test_arkhe_biomedical_evidence_contract.py` e `tests/test_arkhe_biomedical_cou_contract.py` executadas por `.github/workflows/contracts-guard.yml` com separação explícita das 4 camadas.
 - **Estritamente Proibido (`OUT_OF_SCOPE`):**
   1. Qualquer código de produção (Rust, Python, C, TypeScript, Solidity ou pipelines clínicos executáveis).
@@ -219,7 +219,7 @@ Este contrato e o schema associado `docs/contracts/ARKHE-BIOMEDICAL-COU-001.sche
   - `trust`: `TRUSTED_ANCHOR` | `UNTRUSTED_ANCHOR` | `NO_ANCHOR` | `NOT_APPLICABLE`
   - Regra imutável: `scope_of_assertion.integrity_implies_trust = false` (`DNP-10`)
 - **Proibição de autoverificação (`UCF-I04` / `BIO-E-I03`):**
-  - Regra imutável: `self_verification_allowed = false` e `independent_verifier_identity_ref != executor_identity_ref` (`DNP-04`)
+  - Regra imutável: `self_verification_allowed = false` e `independent_verifier_identity_ref != executor_identity_ref` (`DNP-08`)
 - **Referências imutáveis aos contratos centrais herdadas:**
   - `auth_contract_id`: `https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json`
   - `effect_contract_id`: `https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json`

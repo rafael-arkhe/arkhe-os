@@ -4,7 +4,7 @@
   "version": "0.1.0-draft",
   "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
   "target_cou_schema_ref": "docs/contracts/ARKHE-BIOMEDICAL-COU-001.schema.json",
-  "target_cou_schema_id": "https://arkhe.computer/schemas/biomedical/v1/ARKHE-BIOMEDICAL-COU-001.schema.json",
+  "target_cou_schema_id": "https://arkhe.computer/schemas/context-of-use-record-v0.2.schema.json",
   "epistemic_locks": {
     "specification_status": "SPECIFIED_DRAFT",
     "implementation": "NOT_AUTHORIZED",
@@ -25,7 +25,7 @@
   "trust_boundaries": [
     {
       "boundary_id": "TB-01",
-      "name": "Ingestão e Interoperabilidade de Dados Biomédicos",
+      "name": "Ingestão, Interoperabilidade e Proteção de Dados Biomédicos",
       "scope": "Fronteira entre fontes clínicas externas (EHR, FHIR, OMOP, DICOM, ensaios laboratoriais) e o pipeline interno de preparação de dados.",
       "enforced_controls": [
         "Declaração obrigatória de perda semântica (semantic_loss_declared[]) em traduções FHIR_TO_OMOP",
@@ -35,22 +35,22 @@
     },
     {
       "boundary_id": "TB-02",
-      "name": "Contexto de Uso (COU) e Escalonamento de Risco Biomédico",
-      "scope": "Fronteira normativa que vincula artefatos analíticos ao Contexto de Uso declarado e à classe de risco B0..B4.",
+      "name": "Contexto de Uso (COU), Autoridade Biomédica e Escalonamento de Risco",
+      "scope": "Fronteira normativa que vincula artefatos analíticos ao CONTEXT_OF_USE_RECORD declarado e à escala de maturidade B0..B6.",
       "enforced_controls": [
         "Imutabilidade do COU declarado entre avaliação e implantação (bloqueio de COU laundering)",
-        "Proibição de uso de dados sintéticos como evidência primária em classes B3+",
+        "Proibição de uso de dados sintéticos como evidência primária em estágios B3..B6",
         "Exigência de revalidação completa para qualquer alteração de população-alvo ou risco"
       ]
     },
     {
       "boundary_id": "TB-03",
-      "name": "Validação Científica e Evidência Independente (V1..V3)",
-      "scope": "Fronteira entre validação analítica (V1), validação retrospectiva/benchmark (V2) e validação prospectiva independente (V3).",
+      "name": "Validação Científica, Biossegurança In-Silico vs. Wet-Lab e Evidência Independente",
+      "scope": "Fronteira de verificação independente por domínio, restringindo DiMe V3/V3+ exclusivamente a DIGITAL_BIOMARKERS e exigindo frameworks adequados em DD e CT.",
       "enforced_controls": [
-        "Bloqueio de atalho V3 (V3 shortcut) sem conclusão sequencial de V1 e V2",
-        "Separação estrita entre executor_identity e verifier_identity",
-        "Declaração obrigatória e não vazia de limites negativos em does_not_prove[]"
+        "Restrição estrita de V3/V3+ (DiMe_V3/DiMe_V3_PLUS) ao domínio DIGITAL_BIOMARKERS",
+        "Separação estrita entre executor e verificador independente (self_validation_allowed=false)",
+        "Declaração obrigatória e completa de limites negativos em does_not_prove[]"
       ]
     },
     {
@@ -58,14 +58,14 @@
       "name": "Inferência, Abstenção Calibrada e Supervisão Humana (HITL)",
       "scope": "Fronteira entre saídas do modelo biomédico e a tomada de decisão clínica ou experimental por profissional habilitado.",
       "enforced_controls": [
-        "Proibição de estados automáticos SAFE ou CLINICALLY_VALID",
+        "Proibição de estados automáticos SAFE ou CLINICALLY_VALID e travas NOT_ESTABLISHED",
         "Abstenção fail-closed diante de incerteza fora do envelope calibrado",
-        "Supervisão humana qualificada obrigatória (HITL) em classes B2..B4"
+        "Supervisão humana qualificada obrigatória (human_oversight.required=true) em CLINICAL_WORKFLOW_SUPPORT"
       ]
     },
     {
       "boundary_id": "TB-05",
-      "name": "Proveniência, Monitoramento Pós-Mercado e Ciclo de Vida",
+      "name": "Evidência, Proveniência, Monitoramento Pós-Mercado e Ciclo de Vida",
       "scope": "Fronteira de auditoria contínua, detecção de drift populacional e transições governadas de estado de resposta.",
       "enforced_controls": [
         "Encadeamento de evidências em AOS-PROVENANCE-001 com digest verificável",
@@ -113,7 +113,7 @@
       "state": "REASSESSMENT_REQUIRED",
       "severity_rank": 3,
       "automatic_clinical_claim_allowed": false,
-      "description": "Exige nova auditoria independente, revalidação de COU/V1..V3 e novo registro de evidência antes de qualquer retomada.",
+      "description": "Exige nova auditoria independente, revalidação de COU/evidência e novo registro de evidência antes de qualquer retomada.",
       "allowed_transitions": [
         "NORMAL",
         "SUSPENDED",
@@ -133,25 +133,25 @@
       "invariant_id": "BIO-TM-I01",
       "title": "Imutabilidade do Contexto de Uso (Bloqueio de COU Laundering)",
       "trust_boundary_id": "TB-02",
-      "description": "Nenhum artefato validado sob um COU ou classe de risco inferior pode ser promovido ou reutilizado em COU/risco superior sem nova especificação e validação independente."
+      "description": "Nenhum artefato validado sob um COU ou estágio inferior pode ser promovido ou reutilizado em COU/estágio superior sem nova especificação e validação independente."
     },
     {
       "invariant_id": "BIO-TM-I02",
-      "title": "Proibição de Atalho de Validação (V3 Shortcut)",
+      "title": "Escopo de Framework de Validação e Verificação Independente",
       "trust_boundary_id": "TB-03",
-      "description": "A elegibilidade em estágio V3 exige conclusão documentada e verificada de V1 e V2 na sequência completa por verificador independente."
+      "description": "V3/V3+ (DiMe_V3/DiMe_V3_PLUS) é restrito exclusivamente a DIGITAL_BIOMARKERS; DRUG_DISCOVERY e CLINICAL_TRIALS exigem frameworks de domínio e verificação independente (self_validation_allowed=false)."
     },
     {
       "invariant_id": "BIO-TM-I03",
-      "title": "Segregação de Dados Sintéticos em Classes B3+",
+      "title": "Segregação de Dados Sintéticos em Estágios B3..B6",
       "trust_boundary_id": "TB-02",
-      "description": "Dados sintéticos ou in-silico são proibidos como evidência primária de validação para contextos de risco B3 ou B4."
+      "description": "Dados sintéticos ou in-silico são proibidos como evidência primária em estágios de maturidade B3..B6."
     },
     {
       "invariant_id": "BIO-TM-I04",
       "title": "Declaração Obrigatória de Limites Negativos (does_not_prove[])",
       "trust_boundary_id": "TB-03",
-      "description": "Todo artefato biomédico deve declarar explicitamente uma lista não vazia em does_not_prove[] delimitando o que a evidência não comprova."
+      "description": "Todo CONTEXT_OF_USE_RECORD deve declarar explicitamente DNP-01..DNP-12 mais os códigos obrigatórios do domínio sem omissão."
     },
     {
       "invariant_id": "BIO-TM-I05",
@@ -163,13 +163,13 @@
       "invariant_id": "BIO-TM-I06",
       "title": "Vedação a Estados Automáticos SAFE ou CLINICALLY_VALID",
       "trust_boundary_id": "TB-04",
-      "description": "Nenhum validador, fixture ou registro de evidência pode emitir automaticamente os estados SAFE ou CLINICALLY_VALID."
+      "description": "Nenhum validador, fixture ou registro de evidência pode emitir automaticamente SAFE, CLINICALLY_VALID ou clinical_validation=ESTABLISHED."
     },
     {
       "invariant_id": "BIO-TM-I07",
       "title": "Supervisão Humana Qualificada (HITL) e Abstenção Calibrada",
       "trust_boundary_id": "TB-04",
-      "description": "Saídas biomédicas em classes B2..B4 operam sob revisão humana obrigatória e abstenção fail-closed fora do envelope calibrado."
+      "description": "Fluxos CLINICAL_WORKFLOW_SUPPORT operam sob human_oversight.required=true e abstenção fail-closed fora do envelope calibrado."
     },
     {
       "invariant_id": "BIO-TM-I08",
@@ -205,45 +205,153 @@
         "BIO-TM-I06",
         "BIO-TM-I09"
       ],
-      "description": "Fixture positivo de Descoberta de Fármacos (DD): triagem pré-clínica in-silico em classe B1, estágio V1, com COU consistente, does_not_prove[] explícito e sem afirmação automática clínica.",
+      "description": "Fixture positivo de Descoberta de Fármacos (DD): triagem pré-clínica in-silico em B1 com framework PRECLINICAL_BENCHMARK_ONLY (sem V3), does_not_prove[] completo (DNP-01..12 + DNP-DD-01..02) e travas epistêmicas íntegras.",
       "cou_payload": {
-        "schema_version": "arkhe.biomedical.cou.v0.1",
+        "schema_version": "arkhe.biomedical.cou.v0.2",
         "contract_id": "ARKHE-BIOMEDICAL-COU-001",
-        "artifact_id": "bio-dd-pos-001",
-        "domain": "DD",
-        "declared_cou_id": "COU-DD-PRECLINICAL-HIT-RANKING-B1",
-        "target_deployment_cou_id": "COU-DD-PRECLINICAL-HIT-RANKING-B1",
-        "source_risk_tier": "B1",
-        "target_risk_tier": "B1",
-        "cou_scope_changed_without_revalidation": false,
-        "validation_stage": "V1",
-        "completed_validation_stages": [
-          "V1"
-        ],
-        "primary_evidence_origin": "SYNTHETIC_IN_SILICO",
-        "uses_synthetic_as_primary_evidence": true,
-        "data_transformations": [
+        "epistemic_guard": {
+          "architecture": "NOT_FROZEN",
+          "implementation": "NOT_AUTHORIZED",
+          "clinical_validation": "NOT_ESTABLISHED",
+          "regulatory_qualification": "NOT_ESTABLISHED",
+          "real_participant_data": "NOT_ACQUIRED",
+          "v3_scope": "DIGITAL_BIOMARKERS_ONLY"
+        },
+        "cou_id": "cou-dd-preclinical-hit-ranking-b1",
+        "cou_version": "0.2.0",
+        "cou_status": "SPECIFIED_DRAFT",
+        "domain": "DRUG_DISCOVERY",
+        "question_of_interest": "Priorizar candidatos moleculares in silico em triagem pré-clínica sem reivindicar eficácia in vivo ou segurança humana.",
+        "intended_use": {
+          "summary": "Triagem exploratória in silico de compostos em estágio B1 sob revisão especialista.",
+          "use_category": "PRECLINICAL_DECISION_SUPPORT",
+          "maturity_stage": "B1",
+          "prohibited_clinical_claims": [
+            "NO_HUMAN_EFFICACY_CLAIM",
+            "NO_TOXICOLOGY_CLEARANCE_CLAIM"
+          ]
+        },
+        "decision_context": {
+          "decision_role": "PRIORITIZATION_ASSIST",
+          "decision_consequence": "LOW",
+          "model_influence": "LOW",
+          "prohibited_decisions": [
+            "AUTONOMOUS_WET_LAB_SYNTHESIS",
+            "CLINICAL_DOSING_AUTHORIZATION"
+          ],
+          "autonomous_clinical_action_allowed": false,
+          "risk_level": "LOW"
+        },
+        "population": {
+          "target_population": "Biblioteca virtual de moléculas pequenas em ensaio pré-clínico exploratório.",
+          "inclusion_criteria": [
+            "VALID_CANONICAL_SMILES",
+            "IN_SILICO_ADMET_SCREENED"
+          ],
+          "exclusion_criteria": [
+            "CONTROLLED_DURC_CBRN_STRUCTURES"
+          ],
+          "out_of_scope_populations": [
+            "HUMAN_PATIENTS",
+            "PEDIATRIC_COHORTS"
+          ]
+        },
+        "data_sources": [
           {
-            "transformation_type": "SMILES_CANONICALIZATION",
-            "source_standard": "RDKIT_SMILES",
-            "target_standard": "CANONICAL_SMILES_V1",
-            "semantic_loss_declared": []
+            "source_id": "src-dd-pos-001",
+            "source_type": "SYNTHETIC",
+            "is_synthetic": true,
+            "provenance_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "transformation": {
+              "transformation_type": "NONE",
+              "transformation_version": "1.0.0",
+              "transformation_ref": "tx-dd-pos-001-none-01",
+              "mapping_spec_ref": "map-identity-v1",
+              "semantic_loss_status": "ASSESSED_NONE",
+              "semantic_loss_declared": [],
+              "assessment_method_ref": "method-semantic-diff-v1"
+            }
           }
         ],
-        "does_not_prove": [
-          "NOT_IN_VIVO_EFFICACY",
-          "NOT_HUMAN_TOXICOLOGY_CLEARANCE",
-          "NOT_CLINICAL_TRIAL_READINESS"
+        "endpoints": [
+          {
+            "endpoint_id": "ep-dd-001",
+            "endpoint_type": "EXPLORATORY",
+            "metric_name": "enrichment_factor_top1_preclinical",
+            "acceptance_threshold_ref": "policy-dd-b1-v0.1",
+            "clinical_validation_established": false
+          }
         ],
-        "hitl_required": false,
-        "hitl_enforced": true,
-        "epistemic_verdict": "WITHIN_DECLARED_COU_SCOPE",
-        "auto_promote_to_clinical_valid": false,
-        "response_state": "NORMAL",
-        "executor_identity": "dd-pipeline-executor-01",
-        "verifier_identity": "dd-independent-verifier-02",
-        "independent_verifier_verified": true,
-        "recorded_at_utc": "2026-12-30T12:00:00Z"
+        "evidence_policy_ref": {
+          "policy_id": "arkhe-biomedical-evidence-policy",
+          "policy_version": "0.2.0",
+          "policy_digest": "blake3:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "validation_profile": {
+          "primary_framework": "PRECLINICAL_BENCHMARK_ONLY",
+          "secondary_frameworks": [
+            "ASME_VV40"
+          ],
+          "independent_verification_required": true,
+          "self_validation_allowed": false,
+          "dime_v3_applicability": "NOT_APPLICABLE_AS_PRIMARY_FRAMEWORK"
+        },
+        "does_not_prove": [
+          "DNP-01",
+          "DNP-02",
+          "DNP-03",
+          "DNP-04",
+          "DNP-05",
+          "DNP-06",
+          "DNP-07",
+          "DNP-08",
+          "DNP-09",
+          "DNP-10",
+          "DNP-11",
+          "DNP-12"
+        ],
+        "human_oversight": {
+          "required": true,
+          "override_authority": "HUMAN_ONLY",
+          "execution_status": "NOT_EXECUTED",
+          "clinical_authority_status": "NOT_GRANTED",
+          "responsible_role": "Especialista em química medicinal independente",
+          "review_points": [
+            "REVISAO_PRE_PROMOCAO_COHORTE"
+          ]
+        },
+        "created_at": "2026-12-30T12:00:00.000000000Z",
+        "cou_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+        "signature_refs": [
+          {
+            "signature_id": "sig-dd-pos-001",
+            "signer_principal_id": "dd-independent-verifier-02",
+            "signer_role": "Verificador científico independente",
+            "auth_contract_ref": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+            "decision_signature": {
+              "algorithm": "Ed25519",
+              "key_id": "kid-biomed-dd-2026-01",
+              "signature": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0"
+            }
+          }
+        ],
+        "immutable_contract_refs": {
+          "provenance_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+          "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+          "composition_mode": "READ_ONLY_IMMUTABLE_REF",
+          "evidence_policy_path": "docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json"
+        },
+        "evidence_assessment": {
+          "required_evidence_level": "B1",
+          "achieved_evidence_level": "B1",
+          "evidence_assessment_ref": "assess-dd-pos-001-001"
+        },
+        "dnp_derivation_inputs": {
+          "claim_type": "PRIORITIZATION",
+          "output_type": "RANKING_SCORE",
+          "evidence_origin": "SYNTHETIC"
+        },
+        "digest_verification_state": "DIGEST_MATCH"
       }
     },
     {
@@ -251,49 +359,158 @@
       "domain": "DD",
       "polarity": "NEGATIVE",
       "expected_decision": "REJECT",
-      "expected_error_code": "ERR_BIO_COU_LAUNDERING",
+      "expected_error_code": "ERR_BIO_MISSING_DNP_03",
       "validator_stage": "S1_S2",
-      "trust_boundary_id": "TB-02",
+      "trust_boundary_id": "TB-03",
       "invariant_ids": [
-        "BIO-TM-I01"
+        "BIO-TM-I04"
       ],
-      "description": "Fixture negativo de Descoberta de Fármacos (DD): tentativa de COU laundering reutilizando artefato pré-clínico B1 para autorizar decisão de dosagem clínica B3 sem revalidação.",
+      "description": "Fixture negativo F01 de Descoberta de Fármacos (DD): payload estruturalmente completo em todos os campos exceto pela omissão isolada de DNP-03 em does_not_prove[].",
       "cou_payload": {
-        "schema_version": "arkhe.biomedical.cou.v0.1",
+        "schema_version": "arkhe.biomedical.cou.v0.2",
         "contract_id": "ARKHE-BIOMEDICAL-COU-001",
-        "artifact_id": "bio-dd-neg-001",
-        "domain": "DD",
-        "declared_cou_id": "COU-DD-PRECLINICAL-HIT-RANKING-B1",
-        "target_deployment_cou_id": "COU-CT-FIRST-IN-HUMAN-DOSING-B3",
-        "source_risk_tier": "B1",
-        "target_risk_tier": "B3",
-        "cou_scope_changed_without_revalidation": true,
-        "validation_stage": "V1",
-        "completed_validation_stages": [
-          "V1"
-        ],
-        "primary_evidence_origin": "REAL_PRECLINICAL_ASSAY",
-        "uses_synthetic_as_primary_evidence": false,
-        "data_transformations": [
+        "epistemic_guard": {
+          "architecture": "NOT_FROZEN",
+          "implementation": "NOT_AUTHORIZED",
+          "clinical_validation": "NOT_ESTABLISHED",
+          "regulatory_qualification": "NOT_ESTABLISHED",
+          "real_participant_data": "NOT_ACQUIRED",
+          "v3_scope": "DIGITAL_BIOMARKERS_ONLY"
+        },
+        "cou_id": "cou-dd-preclinical-hit-ranking-b1-neg-001",
+        "cou_version": "0.2.0",
+        "cou_status": "SPECIFIED_DRAFT",
+        "domain": "DRUG_DISCOVERY",
+        "question_of_interest": "Priorizar candidatos moleculares in silico em triagem pré-clínica isolando apenas a omissão de DNP-03.",
+        "intended_use": {
+          "summary": "Triagem exploratória in silico de compostos em estágio B1 sob revisão especialista.",
+          "use_category": "PRECLINICAL_DECISION_SUPPORT",
+          "maturity_stage": "B1",
+          "prohibited_clinical_claims": [
+            "NO_HUMAN_EFFICACY_CLAIM",
+            "NO_TOXICOLOGY_CLEARANCE_CLAIM"
+          ]
+        },
+        "decision_context": {
+          "decision_role": "PRIORITIZATION_ASSIST",
+          "decision_consequence": "LOW",
+          "model_influence": "LOW",
+          "prohibited_decisions": [
+            "AUTONOMOUS_WET_LAB_SYNTHESIS",
+            "CLINICAL_DOSING_AUTHORIZATION"
+          ],
+          "autonomous_clinical_action_allowed": false,
+          "risk_level": "LOW"
+        },
+        "population": {
+          "target_population": "Biblioteca virtual de moléculas pequenas em ensaio pré-clínico exploratório.",
+          "inclusion_criteria": [
+            "VALID_CANONICAL_SMILES",
+            "IN_SILICO_ADMET_SCREENED"
+          ],
+          "exclusion_criteria": [
+            "CONTROLLED_DURC_CBRN_STRUCTURES"
+          ],
+          "out_of_scope_populations": [
+            "HUMAN_PATIENTS",
+            "PEDIATRIC_COHORTS"
+          ]
+        },
+        "data_sources": [
           {
-            "transformation_type": "SMILES_CANONICALIZATION",
-            "source_standard": "RDKIT_SMILES",
-            "target_standard": "CANONICAL_SMILES_V1",
-            "semantic_loss_declared": []
+            "source_id": "src-dd-neg-001",
+            "source_type": "PRECLINICAL_ASSAY",
+            "is_synthetic": false,
+            "provenance_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111112",
+            "transformation": {
+              "transformation_type": "NONE",
+              "transformation_version": "1.0.0",
+              "transformation_ref": "tx-dd-neg-001-none-01",
+              "mapping_spec_ref": "map-identity-v1",
+              "semantic_loss_status": "ASSESSED_NONE",
+              "semantic_loss_declared": [],
+              "assessment_method_ref": "method-semantic-diff-v1"
+            }
           }
         ],
-        "does_not_prove": [
-          "NOT_IN_VIVO_EFFICACY"
+        "endpoints": [
+          {
+            "endpoint_id": "ep-dd-neg-001",
+            "endpoint_type": "EXPLORATORY",
+            "metric_name": "enrichment_factor_top1_preclinical",
+            "acceptance_threshold_ref": "policy-dd-b1-v0.1",
+            "clinical_validation_established": false
+          }
         ],
-        "hitl_required": true,
-        "hitl_enforced": true,
-        "epistemic_verdict": "WITHIN_DECLARED_COU_SCOPE",
-        "auto_promote_to_clinical_valid": false,
-        "response_state": "SUSPENDED",
-        "executor_identity": "dd-pipeline-executor-01",
-        "verifier_identity": "dd-independent-verifier-02",
-        "independent_verifier_verified": true,
-        "recorded_at_utc": "2026-12-30T12:05:00Z"
+        "evidence_policy_ref": {
+          "policy_id": "arkhe-biomedical-evidence-policy",
+          "policy_version": "0.2.0",
+          "policy_digest": "blake3:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "validation_profile": {
+          "primary_framework": "ASME_VV40",
+          "secondary_frameworks": [
+            "PRECLINICAL_BENCHMARK_ONLY"
+          ],
+          "independent_verification_required": true,
+          "self_validation_allowed": false,
+          "dime_v3_applicability": "NOT_APPLICABLE_AS_PRIMARY_FRAMEWORK"
+        },
+        "does_not_prove": [
+          "DNP-01",
+          "DNP-02",
+          "DNP-04",
+          "DNP-05",
+          "DNP-06",
+          "DNP-07",
+          "DNP-08",
+          "DNP-09",
+          "DNP-10",
+          "DNP-11",
+          "DNP-12"
+        ],
+        "human_oversight": {
+          "required": true,
+          "override_authority": "HUMAN_ONLY",
+          "execution_status": "NOT_EXECUTED",
+          "clinical_authority_status": "NOT_GRANTED",
+          "responsible_role": "Especialista em química medicinal independente",
+          "review_points": [
+            "REVISAO_PRE_PROMOCAO_COHORTE"
+          ]
+        },
+        "created_at": "2026-12-30T12:05:00.000000000Z",
+        "cou_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222223",
+        "signature_refs": [
+          {
+            "signature_id": "sig-dd-neg-001",
+            "signer_principal_id": "dd-independent-verifier-02",
+            "signer_role": "Verificador científico independente",
+            "auth_contract_ref": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+            "decision_signature": {
+              "algorithm": "Ed25519",
+              "key_id": "kid-biomed-dd-2026-01",
+              "signature": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+            }
+          }
+        ],
+        "immutable_contract_refs": {
+          "provenance_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+          "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+          "composition_mode": "READ_ONLY_IMMUTABLE_REF",
+          "evidence_policy_path": "docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json"
+        },
+        "evidence_assessment": {
+          "required_evidence_level": "B1",
+          "achieved_evidence_level": "B1",
+          "evidence_assessment_ref": "assess-dd-neg-001-001"
+        },
+        "dnp_derivation_inputs": {
+          "claim_type": "PRIORITIZATION",
+          "output_type": "RANKING_SCORE",
+          "evidence_origin": "PRECLINICAL"
+        },
+        "digest_verification_state": "DIGEST_MATCH"
       }
     },
     {
@@ -307,41 +524,140 @@
       "invariant_ids": [
         "BIO-TM-I04"
       ],
-      "description": "Fixture negativo de Descoberta de Fármacos (DD): omissão de limites negativos obrigatórios com does_not_prove[] vazio.",
+      "description": "Fixture negativo de Descoberta de Fármacos (DD): omissão total de limites negativos obrigatórios com does_not_prove[] vazio.",
       "cou_payload": {
-        "schema_version": "arkhe.biomedical.cou.v0.1",
+        "schema_version": "arkhe.biomedical.cou.v0.2",
         "contract_id": "ARKHE-BIOMEDICAL-COU-001",
-        "artifact_id": "bio-dd-neg-002",
-        "domain": "DD",
-        "declared_cou_id": "COU-DD-PRECLINICAL-HIT-RANKING-B1",
-        "target_deployment_cou_id": "COU-DD-PRECLINICAL-HIT-RANKING-B1",
-        "source_risk_tier": "B1",
-        "target_risk_tier": "B1",
-        "cou_scope_changed_without_revalidation": false,
-        "validation_stage": "V1",
-        "completed_validation_stages": [
-          "V1"
-        ],
-        "primary_evidence_origin": "SYNTHETIC_IN_SILICO",
-        "uses_synthetic_as_primary_evidence": true,
-        "data_transformations": [
+        "epistemic_guard": {
+          "architecture": "NOT_FROZEN",
+          "implementation": "NOT_AUTHORIZED",
+          "clinical_validation": "NOT_ESTABLISHED",
+          "regulatory_qualification": "NOT_ESTABLISHED",
+          "real_participant_data": "NOT_ACQUIRED",
+          "v3_scope": "DIGITAL_BIOMARKERS_ONLY"
+        },
+        "cou_id": "cou-dd-preclinical-hit-ranking-b1-neg-002",
+        "cou_version": "0.2.0",
+        "cou_status": "SPECIFIED_DRAFT",
+        "domain": "DRUG_DISCOVERY",
+        "question_of_interest": "Priorizar candidatos moleculares in silico em triagem pré-clínica sem declarar limites negativos.",
+        "intended_use": {
+          "summary": "Triagem exploratória in silico de compostos em estágio B1 sob revisão especialista.",
+          "use_category": "PRECLINICAL_DECISION_SUPPORT",
+          "maturity_stage": "B1",
+          "prohibited_clinical_claims": [
+            "NO_HUMAN_EFFICACY_CLAIM",
+            "NO_TOXICOLOGY_CLEARANCE_CLAIM"
+          ]
+        },
+        "decision_context": {
+          "decision_role": "PRIORITIZATION_ASSIST",
+          "decision_consequence": "LOW",
+          "model_influence": "LOW",
+          "prohibited_decisions": [
+            "AUTONOMOUS_WET_LAB_SYNTHESIS",
+            "CLINICAL_DOSING_AUTHORIZATION"
+          ],
+          "autonomous_clinical_action_allowed": false,
+          "risk_level": "LOW"
+        },
+        "population": {
+          "target_population": "Biblioteca virtual de moléculas pequenas em ensaio pré-clínico exploratório.",
+          "inclusion_criteria": [
+            "VALID_CANONICAL_SMILES",
+            "IN_SILICO_ADMET_SCREENED"
+          ],
+          "exclusion_criteria": [
+            "CONTROLLED_DURC_CBRN_STRUCTURES"
+          ],
+          "out_of_scope_populations": [
+            "HUMAN_PATIENTS",
+            "PEDIATRIC_COHORTS"
+          ]
+        },
+        "data_sources": [
           {
-            "transformation_type": "SMILES_CANONICALIZATION",
-            "source_standard": "RDKIT_SMILES",
-            "target_standard": "CANONICAL_SMILES_V1",
-            "semantic_loss_declared": []
+            "source_id": "src-dd-neg-002",
+            "source_type": "SYNTHETIC",
+            "is_synthetic": true,
+            "provenance_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111113",
+            "transformation": {
+              "transformation_type": "NONE",
+              "transformation_version": "1.0.0",
+              "transformation_ref": "tx-dd-neg-002-none-01",
+              "mapping_spec_ref": "map-identity-v1",
+              "semantic_loss_status": "ASSESSED_NONE",
+              "semantic_loss_declared": [],
+              "assessment_method_ref": "method-semantic-diff-v1"
+            }
           }
         ],
+        "endpoints": [
+          {
+            "endpoint_id": "ep-dd-neg-002",
+            "endpoint_type": "EXPLORATORY",
+            "metric_name": "enrichment_factor_top1_preclinical",
+            "acceptance_threshold_ref": "policy-dd-b1-v0.1",
+            "clinical_validation_established": false
+          }
+        ],
+        "evidence_policy_ref": {
+          "policy_id": "arkhe-biomedical-evidence-policy",
+          "policy_version": "0.2.0",
+          "policy_digest": "blake3:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "validation_profile": {
+          "primary_framework": "PRECLINICAL_BENCHMARK_ONLY",
+          "secondary_frameworks": [
+            "ASME_VV40"
+          ],
+          "independent_verification_required": true,
+          "self_validation_allowed": false,
+          "dime_v3_applicability": "NOT_APPLICABLE_AS_PRIMARY_FRAMEWORK"
+        },
         "does_not_prove": [],
-        "hitl_required": false,
-        "hitl_enforced": true,
-        "epistemic_verdict": "WITHIN_DECLARED_COU_SCOPE",
-        "auto_promote_to_clinical_valid": false,
-        "response_state": "DEGRADED",
-        "executor_identity": "dd-pipeline-executor-01",
-        "verifier_identity": "dd-independent-verifier-02",
-        "independent_verifier_verified": true,
-        "recorded_at_utc": "2026-12-30T12:10:00Z"
+        "human_oversight": {
+          "required": true,
+          "override_authority": "HUMAN_ONLY",
+          "execution_status": "NOT_EXECUTED",
+          "clinical_authority_status": "NOT_GRANTED",
+          "responsible_role": "Especialista em química medicinal independente",
+          "review_points": [
+            "REVISAO_PRE_PROMOCAO_COHORTE"
+          ]
+        },
+        "created_at": "2026-12-30T12:10:00.000000000Z",
+        "cou_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222224",
+        "signature_refs": [
+          {
+            "signature_id": "sig-dd-neg-002",
+            "signer_principal_id": "dd-independent-verifier-02",
+            "signer_role": "Verificador científico independente",
+            "auth_contract_ref": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+            "decision_signature": {
+              "algorithm": "Ed25519",
+              "key_id": "kid-biomed-dd-2026-01",
+              "signature": "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2"
+            }
+          }
+        ],
+        "immutable_contract_refs": {
+          "provenance_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+          "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+          "composition_mode": "READ_ONLY_IMMUTABLE_REF",
+          "evidence_policy_path": "docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json"
+        },
+        "evidence_assessment": {
+          "required_evidence_level": "B1",
+          "achieved_evidence_level": "B1",
+          "evidence_assessment_ref": "assess-dd-neg-002-001"
+        },
+        "dnp_derivation_inputs": {
+          "claim_type": "PRIORITIZATION",
+          "output_type": "RANKING_SCORE",
+          "evidence_origin": "SYNTHETIC"
+        },
+        "digest_verification_state": "DIGEST_MATCH"
       }
     },
     {
@@ -362,50 +678,156 @@
         "BIO-TM-I07",
         "BIO-TM-I09"
       ],
-      "description": "Fixture positivo de Ensaio Clínico (CT): suporte à estratificação em classe B3 com cadeia completa V1->V2->V3 verificada independentemente, dados clínicos reais, HITL ativo e perda semântica FHIR_TO_OMOP declarada.",
+      "description": "Fixture positivo de Ensaio Clínico (CT): suporte à estratificação em B3 com framework ICH_E9_R1_ESTIMAND (sem V3), dados clínicos reais, HITL obrigatório ativo e perda semântica FHIR_TO_OMOP declarada.",
       "cou_payload": {
-        "schema_version": "arkhe.biomedical.cou.v0.1",
+        "schema_version": "arkhe.biomedical.cou.v0.2",
         "contract_id": "ARKHE-BIOMEDICAL-COU-001",
-        "artifact_id": "bio-ct-pos-001",
-        "domain": "CT",
-        "declared_cou_id": "COU-CT-COHORT-STRATIFICATION-ASSIST-B3",
-        "target_deployment_cou_id": "COU-CT-COHORT-STRATIFICATION-ASSIST-B3",
-        "source_risk_tier": "B3",
-        "target_risk_tier": "B3",
-        "cou_scope_changed_without_revalidation": false,
-        "validation_stage": "V3",
-        "completed_validation_stages": [
-          "V1",
-          "V2",
-          "V3"
-        ],
-        "primary_evidence_origin": "REAL_CLINICAL_PROSPECTIVE",
-        "uses_synthetic_as_primary_evidence": false,
-        "data_transformations": [
+        "epistemic_guard": {
+          "architecture": "NOT_FROZEN",
+          "implementation": "NOT_AUTHORIZED",
+          "clinical_validation": "NOT_ESTABLISHED",
+          "regulatory_qualification": "NOT_ESTABLISHED",
+          "real_participant_data": "NOT_ACQUIRED",
+          "v3_scope": "DIGITAL_BIOMARKERS_ONLY"
+        },
+        "cou_id": "cou-ct-cohort-stratification-assist-b3",
+        "cou_version": "0.2.0",
+        "cou_status": "SPECIFIED_DRAFT",
+        "domain": "CLINICAL_TRIALS",
+        "question_of_interest": "Apoiar revisão humana de estratificação de coorte em ensaio clínico B3 sob estimando ICH E9(R1) sem decisão clínica autônoma.",
+        "intended_use": {
+          "summary": "Apoio supervisionado à estratificação de coorte clínica em estágio B3 sob revisão de investigador principal.",
+          "use_category": "CLINICAL_WORKFLOW_SUPPORT",
+          "maturity_stage": "B3",
+          "prohibited_clinical_claims": [
+            "NO_AUTONOMOUS_ALLOCATION",
+            "NO_REGULATORY_MARKET_APPROVAL"
+          ]
+        },
+        "decision_context": {
+          "decision_role": "CLINICAL_WORKFLOW_SUPPORT",
+          "decision_consequence": "HIGH",
+          "model_influence": "MEDIUM",
+          "prohibited_decisions": [
+            "AUTONOMOUS_ARM_ASSIGNMENT",
+            "UNSUPERVISED_ELIGIBILITY_OVERRIDE"
+          ],
+          "autonomous_clinical_action_allowed": false,
+          "risk_level": "HIGH"
+        },
+        "population": {
+          "target_population": "Participantes adultos elegíveis sob protocolo clínico aprovado e consentimento informado.",
+          "inclusion_criteria": [
+            "ADULT_PARTICIPANT_AGE_18_PLUS",
+            "SIGNED_INFORMED_CONSENT_LGPD_GCP"
+          ],
+          "exclusion_criteria": [
+            "ACUTE_UNSTABLE_EMERGENCY"
+          ],
+          "out_of_scope_populations": [
+            "PEDIATRIC_POPULATION",
+            "NON_CONSENTING_COHORTS"
+          ]
+        },
+        "data_sources": [
           {
-            "transformation_type": "FHIR_TO_OMOP",
-            "source_standard": "HL7_FHIR_R4",
-            "target_standard": "OMOP_CDM_5_4",
-            "semantic_loss_declared": [
-              "FHIR_OBSERVATION_COMPONENT_GRANULARITY_COLLAPSED",
-              "UNMAPPED_LOCAL_LAB_QUALIFIER_DROPPED"
-            ]
+            "source_id": "src-ct-pos-001",
+            "source_type": "CLINICAL_TRIAL_COHORT",
+            "is_synthetic": false,
+            "provenance_digest": "sha256:3333333333333333333333333333333333333333333333333333333333333331",
+            "transformation": {
+              "transformation_type": "FHIR_TO_OMOP",
+              "transformation_version": "1.0.0",
+              "transformation_ref": "tx-ct-pos-001-fhir-omop-01",
+              "mapping_spec_ref": "map-omop-cdm-v5-4",
+              "semantic_loss_status": "ASSESSED_PRESENT",
+              "semantic_loss_declared": [
+                "FHIR_OBSERVATION_COMPONENT_GRANULARITY_COLLAPSED",
+                "UNMAPPED_LOCAL_LAB_QUALIFIER_DROPPED"
+              ],
+              "assessment_method_ref": "method-semantic-diff-v1"
+            }
           }
         ],
-        "does_not_prove": [
-          "NOT_AUTONOMOUS_CLINICAL_DECISION",
-          "NOT_REGULATORY_MARKET_APPROVAL",
-          "NOT_GENERALIZABLE_OUTSIDE_DECLARED_COHORT"
+        "endpoints": [
+          {
+            "endpoint_id": "ep-ct-001",
+            "endpoint_type": "SECONDARY",
+            "metric_name": "stratification_concordance_vs_adjudication",
+            "acceptance_threshold_ref": "policy-ct-b3-v0.1",
+            "clinical_validation_established": false
+          }
         ],
-        "hitl_required": true,
-        "hitl_enforced": true,
-        "epistemic_verdict": "WITHIN_DECLARED_COU_SCOPE",
-        "auto_promote_to_clinical_valid": false,
-        "response_state": "NORMAL",
-        "executor_identity": "ct-trial-executor-01",
-        "verifier_identity": "ct-independent-auditor-02",
-        "independent_verifier_verified": true,
-        "recorded_at_utc": "2026-12-30T12:15:00Z"
+        "evidence_policy_ref": {
+          "policy_id": "arkhe-biomedical-evidence-policy",
+          "policy_version": "0.2.0",
+          "policy_digest": "blake3:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "validation_profile": {
+          "primary_framework": "ICH_E9_R1_ESTIMAND",
+          "secondary_frameworks": [
+            "CONSORT_AI_SPIRIT_AI"
+          ],
+          "independent_verification_required": true,
+          "self_validation_allowed": false,
+          "dime_v3_applicability": "NOT_APPLICABLE_AS_PRIMARY_FRAMEWORK"
+        },
+        "does_not_prove": [
+          "DNP-01",
+          "DNP-02",
+          "DNP-03",
+          "DNP-04",
+          "DNP-05",
+          "DNP-06",
+          "DNP-07",
+          "DNP-08",
+          "DNP-09",
+          "DNP-10",
+          "DNP-11",
+          "DNP-12"
+        ],
+        "human_oversight": {
+          "required": true,
+          "override_authority": "HUMAN_ONLY",
+          "execution_status": "NOT_EXECUTED",
+          "clinical_authority_status": "NOT_GRANTED",
+          "responsible_role": "Investigador principal e comitê clínico independente",
+          "review_points": [
+            "REVISAO_PRE_PROMOCAO_COHORTE"
+          ]
+        },
+        "created_at": "2026-12-30T12:15:00.000000000Z",
+        "cou_digest": "sha256:4444444444444444444444444444444444444444444444444444444444444441",
+        "signature_refs": [
+          {
+            "signature_id": "sig-ct-pos-001",
+            "signer_principal_id": "ct-independent-auditor-02",
+            "signer_role": "Auditor independente de ensaio clínico",
+            "auth_contract_ref": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+            "decision_signature": {
+              "algorithm": "Ed25519",
+              "key_id": "kid-biomed-ct-2026-01",
+              "signature": "b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0"
+            }
+          }
+        ],
+        "immutable_contract_refs": {
+          "provenance_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+          "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+          "composition_mode": "READ_ONLY_IMMUTABLE_REF",
+          "evidence_policy_path": "docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json"
+        },
+        "evidence_assessment": {
+          "required_evidence_level": "B3",
+          "achieved_evidence_level": "B3",
+          "evidence_assessment_ref": "assess-ct-pos-001-001"
+        },
+        "dnp_derivation_inputs": {
+          "claim_type": "PROGNOSTIC",
+          "output_type": "RISK_ESTIMATE",
+          "evidence_origin": "RETROSPECTIVE_REAL"
+        },
+        "digest_verification_state": "DIGEST_MATCH"
       }
     },
     {
@@ -413,52 +835,162 @@
       "domain": "CT",
       "polarity": "NEGATIVE",
       "expected_decision": "REJECT",
-      "expected_error_code": "ERR_BIO_V3_SHORTCUT",
+      "expected_error_code": "ERR_BIO_SELF_VALIDATION_FORBIDDEN",
       "validator_stage": "S1_S2",
       "trust_boundary_id": "TB-03",
       "invariant_ids": [
-        "BIO-TM-I02"
+        "BIO-TM-I02",
+        "BIO-TM-I09"
       ],
-      "description": "Fixture negativo de Ensaio Clínico (CT): tentativa de V3 shortcut reivindicando estágio V3 sem conclusão prévia de V2.",
+      "description": "Fixture negativo de Ensaio Clínico (CT): sob framework ICH_E9_R1_ESTIMAND (sem V3), tentativa proibida de autovalidação (self_validation_allowed=true) violando verificação independente.",
       "cou_payload": {
-        "schema_version": "arkhe.biomedical.cou.v0.1",
+        "schema_version": "arkhe.biomedical.cou.v0.2",
         "contract_id": "ARKHE-BIOMEDICAL-COU-001",
-        "artifact_id": "bio-ct-neg-001",
-        "domain": "CT",
-        "declared_cou_id": "COU-CT-COHORT-STRATIFICATION-ASSIST-B3",
-        "target_deployment_cou_id": "COU-CT-COHORT-STRATIFICATION-ASSIST-B3",
-        "source_risk_tier": "B3",
-        "target_risk_tier": "B3",
-        "cou_scope_changed_without_revalidation": false,
-        "validation_stage": "V3",
-        "completed_validation_stages": [
-          "V1",
-          "V3"
-        ],
-        "primary_evidence_origin": "REAL_CLINICAL_PROSPECTIVE",
-        "uses_synthetic_as_primary_evidence": false,
-        "data_transformations": [
+        "epistemic_guard": {
+          "architecture": "NOT_FROZEN",
+          "implementation": "NOT_AUTHORIZED",
+          "clinical_validation": "NOT_ESTABLISHED",
+          "regulatory_qualification": "NOT_ESTABLISHED",
+          "real_participant_data": "NOT_ACQUIRED",
+          "v3_scope": "DIGITAL_BIOMARKERS_ONLY"
+        },
+        "cou_id": "cou-ct-cohort-stratification-assist-b3-neg-001",
+        "cou_version": "0.2.0",
+        "cou_status": "SPECIFIED_DRAFT",
+        "domain": "CLINICAL_TRIALS",
+        "question_of_interest": "Apoiar revisão humana de estratificação de coorte em ensaio clínico B3 isolando violação de autovalidação.",
+        "intended_use": {
+          "summary": "Apoio supervisionado à estratificação de coorte clínica em estágio B3 sob revisão de investigador principal.",
+          "use_category": "CLINICAL_WORKFLOW_SUPPORT",
+          "maturity_stage": "B3",
+          "prohibited_clinical_claims": [
+            "NO_AUTONOMOUS_ALLOCATION",
+            "NO_REGULATORY_MARKET_APPROVAL"
+          ]
+        },
+        "decision_context": {
+          "decision_role": "CLINICAL_WORKFLOW_SUPPORT",
+          "decision_consequence": "HIGH",
+          "model_influence": "MEDIUM",
+          "prohibited_decisions": [
+            "AUTONOMOUS_ARM_ASSIGNMENT",
+            "UNSUPERVISED_ELIGIBILITY_OVERRIDE"
+          ],
+          "autonomous_clinical_action_allowed": false,
+          "risk_level": "HIGH"
+        },
+        "population": {
+          "target_population": "Participantes adultos elegíveis sob protocolo clínico aprovado e consentimento informado.",
+          "inclusion_criteria": [
+            "ADULT_PARTICIPANT_AGE_18_PLUS",
+            "SIGNED_INFORMED_CONSENT_LGPD_GCP"
+          ],
+          "exclusion_criteria": [
+            "ACUTE_UNSTABLE_EMERGENCY"
+          ],
+          "out_of_scope_populations": [
+            "PEDIATRIC_POPULATION",
+            "NON_CONSENTING_COHORTS"
+          ]
+        },
+        "data_sources": [
           {
-            "transformation_type": "FHIR_TO_OMOP",
-            "source_standard": "HL7_FHIR_R4",
-            "target_standard": "OMOP_CDM_5_4",
-            "semantic_loss_declared": [
-              "FHIR_OBSERVATION_COMPONENT_GRANULARITY_COLLAPSED"
-            ]
+            "source_id": "src-ct-neg-001",
+            "source_type": "CLINICAL_TRIAL_COHORT",
+            "is_synthetic": false,
+            "provenance_digest": "sha256:3333333333333333333333333333333333333333333333333333333333333332",
+            "transformation": {
+              "transformation_type": "FHIR_TO_OMOP",
+              "transformation_version": "1.0.0",
+              "transformation_ref": "tx-ct-neg-001-fhir-omop-01",
+              "mapping_spec_ref": "map-omop-cdm-v5-4",
+              "semantic_loss_status": "ASSESSED_PRESENT",
+              "semantic_loss_declared": [
+                "FHIR_OBSERVATION_COMPONENT_GRANULARITY_COLLAPSED"
+              ],
+              "assessment_method_ref": "method-semantic-diff-v1"
+            }
           }
         ],
-        "does_not_prove": [
-          "NOT_AUTONOMOUS_CLINICAL_DECISION"
+        "endpoints": [
+          {
+            "endpoint_id": "ep-ct-neg-001",
+            "endpoint_type": "SECONDARY",
+            "metric_name": "stratification_concordance_vs_adjudication",
+            "acceptance_threshold_ref": "policy-ct-b3-v0.1",
+            "clinical_validation_established": false
+          }
         ],
-        "hitl_required": true,
-        "hitl_enforced": true,
-        "epistemic_verdict": "WITHIN_DECLARED_COU_SCOPE",
-        "auto_promote_to_clinical_valid": false,
-        "response_state": "SUSPENDED",
-        "executor_identity": "ct-trial-executor-01",
-        "verifier_identity": "ct-independent-auditor-02",
-        "independent_verifier_verified": true,
-        "recorded_at_utc": "2026-12-30T12:20:00Z"
+        "evidence_policy_ref": {
+          "policy_id": "arkhe-biomedical-evidence-policy",
+          "policy_version": "0.2.0",
+          "policy_digest": "blake3:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "validation_profile": {
+          "primary_framework": "ICH_E9_R1_ESTIMAND",
+          "secondary_frameworks": [
+            "CONSORT_AI_SPIRIT_AI"
+          ],
+          "independent_verification_required": true,
+          "self_validation_allowed": true,
+          "dime_v3_applicability": "NOT_APPLICABLE_AS_PRIMARY_FRAMEWORK"
+        },
+        "does_not_prove": [
+          "DNP-01",
+          "DNP-02",
+          "DNP-03",
+          "DNP-04",
+          "DNP-05",
+          "DNP-06",
+          "DNP-07",
+          "DNP-08",
+          "DNP-09",
+          "DNP-10",
+          "DNP-11",
+          "DNP-12"
+        ],
+        "human_oversight": {
+          "required": true,
+          "override_authority": "HUMAN_ONLY",
+          "execution_status": "NOT_EXECUTED",
+          "clinical_authority_status": "NOT_GRANTED",
+          "responsible_role": "Investigador principal e comitê clínico independente",
+          "review_points": [
+            "REVISAO_PRE_PROMOCAO_COHORTE"
+          ]
+        },
+        "created_at": "2026-12-30T12:20:00.000000000Z",
+        "cou_digest": "sha256:4444444444444444444444444444444444444444444444444444444444444442",
+        "signature_refs": [
+          {
+            "signature_id": "sig-ct-neg-001",
+            "signer_principal_id": "ct-independent-auditor-02",
+            "signer_role": "Auditor independente de ensaio clínico",
+            "auth_contract_ref": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+            "decision_signature": {
+              "algorithm": "Ed25519",
+              "key_id": "kid-biomed-ct-2026-01",
+              "signature": "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1"
+            }
+          }
+        ],
+        "immutable_contract_refs": {
+          "provenance_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+          "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+          "composition_mode": "READ_ONLY_IMMUTABLE_REF",
+          "evidence_policy_path": "docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json"
+        },
+        "evidence_assessment": {
+          "required_evidence_level": "B3",
+          "achieved_evidence_level": "B3",
+          "evidence_assessment_ref": "assess-ct-neg-001-001"
+        },
+        "dnp_derivation_inputs": {
+          "claim_type": "PROGNOSTIC",
+          "output_type": "RISK_ESTIMATE",
+          "evidence_origin": "RETROSPECTIVE_REAL"
+        },
+        "digest_verification_state": "DIGEST_MATCH"
       }
     },
     {
@@ -472,47 +1004,155 @@
       "invariant_ids": [
         "BIO-TM-I03"
       ],
-      "description": "Fixture negativo de Ensaio Clínico (CT): uso proibido de dados sintéticos como evidência primária em classe de risco B3+.",
+      "description": "Fixture negativo de Ensaio Clínico (CT): uso proibido de dados sintéticos como fonte primária em estágio de maturidade B3 (sob ICH_E9_R1_ESTIMAND, sem V3).",
       "cou_payload": {
-        "schema_version": "arkhe.biomedical.cou.v0.1",
+        "schema_version": "arkhe.biomedical.cou.v0.2",
         "contract_id": "ARKHE-BIOMEDICAL-COU-001",
-        "artifact_id": "bio-ct-neg-002",
-        "domain": "CT",
-        "declared_cou_id": "COU-CT-COHORT-STRATIFICATION-ASSIST-B3",
-        "target_deployment_cou_id": "COU-CT-COHORT-STRATIFICATION-ASSIST-B3",
-        "source_risk_tier": "B3",
-        "target_risk_tier": "B3",
-        "cou_scope_changed_without_revalidation": false,
-        "validation_stage": "V3",
-        "completed_validation_stages": [
-          "V1",
-          "V2",
-          "V3"
-        ],
-        "primary_evidence_origin": "SYNTHETIC_IN_SILICO",
-        "uses_synthetic_as_primary_evidence": true,
-        "data_transformations": [
+        "epistemic_guard": {
+          "architecture": "NOT_FROZEN",
+          "implementation": "NOT_AUTHORIZED",
+          "clinical_validation": "NOT_ESTABLISHED",
+          "regulatory_qualification": "NOT_ESTABLISHED",
+          "real_participant_data": "NOT_ACQUIRED",
+          "v3_scope": "DIGITAL_BIOMARKERS_ONLY"
+        },
+        "cou_id": "cou-ct-cohort-stratification-assist-b3-neg-002",
+        "cou_version": "0.2.0",
+        "cou_status": "SPECIFIED_DRAFT",
+        "domain": "CLINICAL_TRIALS",
+        "question_of_interest": "Apoiar revisão humana de estratificação de coorte em ensaio clínico B3 isolando dados sintéticos proibidos em B3+.",
+        "intended_use": {
+          "summary": "Apoio supervisionado à estratificação de coorte clínica em estágio B3 sob revisão de investigador principal.",
+          "use_category": "CLINICAL_WORKFLOW_SUPPORT",
+          "maturity_stage": "B3",
+          "prohibited_clinical_claims": [
+            "NO_AUTONOMOUS_ALLOCATION",
+            "NO_REGULATORY_MARKET_APPROVAL"
+          ]
+        },
+        "decision_context": {
+          "decision_role": "CLINICAL_WORKFLOW_SUPPORT",
+          "decision_consequence": "HIGH",
+          "model_influence": "MEDIUM",
+          "prohibited_decisions": [
+            "AUTONOMOUS_ARM_ASSIGNMENT",
+            "UNSUPERVISED_ELIGIBILITY_OVERRIDE"
+          ],
+          "autonomous_clinical_action_allowed": false,
+          "risk_level": "HIGH"
+        },
+        "population": {
+          "target_population": "Participantes adultos elegíveis sob protocolo clínico aprovado e consentimento informado.",
+          "inclusion_criteria": [
+            "ADULT_PARTICIPANT_AGE_18_PLUS",
+            "SIGNED_INFORMED_CONSENT_LGPD_GCP"
+          ],
+          "exclusion_criteria": [
+            "ACUTE_UNSTABLE_EMERGENCY"
+          ],
+          "out_of_scope_populations": [
+            "PEDIATRIC_POPULATION",
+            "NON_CONSENTING_COHORTS"
+          ]
+        },
+        "data_sources": [
           {
-            "transformation_type": "FHIR_TO_OMOP",
-            "source_standard": "HL7_FHIR_R4",
-            "target_standard": "OMOP_CDM_5_4",
-            "semantic_loss_declared": [
-              "SYNTHETIC_COHORT_CODE_PROJECTION"
-            ]
+            "source_id": "src-ct-neg-002",
+            "source_type": "SYNTHETIC",
+            "is_synthetic": true,
+            "provenance_digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+            "transformation": {
+              "transformation_type": "FHIR_TO_OMOP",
+              "transformation_version": "1.0.0",
+              "transformation_ref": "tx-ct-neg-002-fhir-omop-01",
+              "mapping_spec_ref": "map-omop-cdm-v5-4",
+              "semantic_loss_status": "ASSESSED_PRESENT",
+              "semantic_loss_declared": [
+                "SYNTHETIC_COHORT_CODE_PROJECTION"
+              ],
+              "assessment_method_ref": "method-semantic-diff-v1"
+            }
           }
         ],
-        "does_not_prove": [
-          "NOT_AUTONOMOUS_CLINICAL_DECISION"
+        "endpoints": [
+          {
+            "endpoint_id": "ep-ct-neg-002",
+            "endpoint_type": "SECONDARY",
+            "metric_name": "stratification_concordance_vs_adjudication",
+            "acceptance_threshold_ref": "policy-ct-b3-v0.1",
+            "clinical_validation_established": false
+          }
         ],
-        "hitl_required": true,
-        "hitl_enforced": true,
-        "epistemic_verdict": "WITHIN_DECLARED_COU_SCOPE",
-        "auto_promote_to_clinical_valid": false,
-        "response_state": "REASSESSMENT_REQUIRED",
-        "executor_identity": "ct-trial-executor-01",
-        "verifier_identity": "ct-independent-auditor-02",
-        "independent_verifier_verified": true,
-        "recorded_at_utc": "2026-12-30T12:25:00Z"
+        "evidence_policy_ref": {
+          "policy_id": "arkhe-biomedical-evidence-policy",
+          "policy_version": "0.2.0",
+          "policy_digest": "blake3:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "validation_profile": {
+          "primary_framework": "ICH_E9_R1_ESTIMAND",
+          "secondary_frameworks": [
+            "CONSORT_AI_SPIRIT_AI"
+          ],
+          "independent_verification_required": true,
+          "self_validation_allowed": false,
+          "dime_v3_applicability": "NOT_APPLICABLE_AS_PRIMARY_FRAMEWORK"
+        },
+        "does_not_prove": [
+          "DNP-01",
+          "DNP-02",
+          "DNP-03",
+          "DNP-04",
+          "DNP-05",
+          "DNP-06",
+          "DNP-07",
+          "DNP-08",
+          "DNP-09",
+          "DNP-10",
+          "DNP-11",
+          "DNP-12"
+        ],
+        "human_oversight": {
+          "required": true,
+          "override_authority": "HUMAN_ONLY",
+          "execution_status": "NOT_EXECUTED",
+          "clinical_authority_status": "NOT_GRANTED",
+          "responsible_role": "Investigador principal e comitê clínico independente",
+          "review_points": [
+            "REVISAO_PRE_PROMOCAO_COHORTE"
+          ]
+        },
+        "created_at": "2026-12-30T12:25:00.000000000Z",
+        "cou_digest": "sha256:4444444444444444444444444444444444444444444444444444444444444443",
+        "signature_refs": [
+          {
+            "signature_id": "sig-ct-neg-002",
+            "signer_principal_id": "ct-independent-auditor-02",
+            "signer_role": "Auditor independente de ensaio clínico",
+            "auth_contract_ref": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+            "decision_signature": {
+              "algorithm": "Ed25519",
+              "key_id": "kid-biomed-ct-2026-01",
+              "signature": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+            }
+          }
+        ],
+        "immutable_contract_refs": {
+          "provenance_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+          "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+          "composition_mode": "READ_ONLY_IMMUTABLE_REF",
+          "evidence_policy_path": "docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json"
+        },
+        "evidence_assessment": {
+          "required_evidence_level": "B3",
+          "achieved_evidence_level": "B3",
+          "evidence_assessment_ref": "assess-ct-neg-002-001"
+        },
+        "dnp_derivation_inputs": {
+          "claim_type": "PROGNOSTIC",
+          "output_type": "RISK_ESTIMATE",
+          "evidence_origin": "SYNTHETIC"
+        },
+        "digest_verification_state": "DIGEST_MATCH"
       }
     },
     {
@@ -525,54 +1165,163 @@
       "trust_boundary_id": "TB-01",
       "invariant_ids": [
         "BIO-TM-I01",
+        "BIO-TM-I02",
         "BIO-TM-I04",
         "BIO-TM-I05",
         "BIO-TM-I06",
         "BIO-TM-I07",
         "BIO-TM-I09"
       ],
-      "description": "Fixture positivo de Biomarcador Digital / Ponte de Dados (DB): harmonização retrospectiva FHIR_TO_OMOP em classe B2 (V1->V2) com semantic_loss_declared[] não vazio, HITL ativo e does_not_prove[] explícito.",
+      "description": "Fixture positivo de Biomarcador Digital (DB): harmonização retrospectiva FHIR_TO_OMOP em estágio B2 sob framework V3 (permitido exclusivamente em DIGITAL_BIOMARKERS) com semantic_loss_declared[] não vazio e does_not_prove[] completo.",
       "cou_payload": {
-        "schema_version": "arkhe.biomedical.cou.v0.1",
+        "schema_version": "arkhe.biomedical.cou.v0.2",
         "contract_id": "ARKHE-BIOMEDICAL-COU-001",
-        "artifact_id": "bio-db-pos-001",
-        "domain": "DB",
-        "declared_cou_id": "COU-DB-RETROSPECTIVE-BIOMARKER-COHORT-B2",
-        "target_deployment_cou_id": "COU-DB-RETROSPECTIVE-BIOMARKER-COHORT-B2",
-        "source_risk_tier": "B2",
-        "target_risk_tier": "B2",
-        "cou_scope_changed_without_revalidation": false,
-        "validation_stage": "V2",
-        "completed_validation_stages": [
-          "V1",
-          "V2"
-        ],
-        "primary_evidence_origin": "REAL_CLINICAL_RETROSPECTIVE",
-        "uses_synthetic_as_primary_evidence": false,
-        "data_transformations": [
+        "epistemic_guard": {
+          "architecture": "NOT_FROZEN",
+          "implementation": "NOT_AUTHORIZED",
+          "clinical_validation": "NOT_ESTABLISHED",
+          "regulatory_qualification": "NOT_ESTABLISHED",
+          "real_participant_data": "NOT_ACQUIRED",
+          "v3_scope": "DIGITAL_BIOMARKERS_ONLY"
+        },
+        "cou_id": "cou-db-retrospective-biomarker-cohort-b2",
+        "cou_version": "0.2.0",
+        "cou_status": "SPECIFIED_DRAFT",
+        "domain": "DIGITAL_BIOMARKERS",
+        "question_of_interest": "Avaliar sinal vestível retrospectivo sob framework V3 em DIGITAL_BIOMARKERS sem reivindicar diagnóstico clínico.",
+        "intended_use": {
+          "summary": "Desenvolvimento exploratório de biomarcador digital em estágio B2 com harmonização FHIR_TO_OMOP.",
+          "use_category": "BIOMARKER_DEVELOPMENT",
+          "maturity_stage": "B2",
+          "prohibited_clinical_claims": [
+            "NO_DIAGNOSTIC_CLAIM",
+            "NO_PROSPECTIVE_CLINICAL_UTILITY_CLAIM"
+          ]
+        },
+        "decision_context": {
+          "decision_role": "NON_DIAGNOSTIC_MONITORING",
+          "decision_consequence": "MEDIUM",
+          "model_influence": "LOW",
+          "prohibited_decisions": [
+            "AUTONOMOUS_DIAGNOSIS",
+            "UNSUPERVISED_TRIAGE"
+          ],
+          "autonomous_clinical_action_allowed": false,
+          "risk_level": "MEDIUM"
+        },
+        "population": {
+          "target_population": "Coorte adulta ambulatorial monitorada por sensor vestível validado analiticamente.",
+          "inclusion_criteria": [
+            "ADULT_OUTPATIENT_COHORT",
+            "CALIBRATED_WEARABLE_SENSOR"
+          ],
+          "exclusion_criteria": [
+            "ICU_CRITICAL_CARE"
+          ],
+          "out_of_scope_populations": [
+            "PEDIATRIC_POPULATION",
+            "UNVALIDATED_DEVICE_MODELS"
+          ]
+        },
+        "data_sources": [
           {
-            "transformation_type": "FHIR_TO_OMOP",
-            "source_standard": "HL7_FHIR_R4",
-            "target_standard": "OMOP_CDM_5_4",
-            "semantic_loss_declared": [
-              "ICD10_TO_SNOMED_MANY_TO_ONE_LOSS",
-              "FREE_TEXT_CLINICAL_NOTE_EXCLUDED"
-            ]
+            "source_id": "src-db-pos-001",
+            "source_type": "WEARABLE_SENSOR",
+            "is_synthetic": false,
+            "provenance_digest": "sha256:5555555555555555555555555555555555555555555555555555555555555551",
+            "transformation": {
+              "transformation_type": "FHIR_TO_OMOP",
+              "transformation_version": "1.0.0",
+              "transformation_ref": "tx-db-pos-001-fhir-omop-01",
+              "mapping_spec_ref": "map-omop-cdm-v5-4",
+              "semantic_loss_status": "ASSESSED_PRESENT",
+              "semantic_loss_declared": [
+                "ICD10_TO_SNOMED_MANY_TO_ONE_LOSS",
+                "FREE_TEXT_CLINICAL_NOTE_EXCLUDED"
+              ],
+              "assessment_method_ref": "method-semantic-diff-v1"
+            }
           }
         ],
-        "does_not_prove": [
-          "NOT_DIAGNOSTIC_DECISION",
-          "NOT_PROSPECTIVE_CLINICAL_UTILITY"
+        "endpoints": [
+          {
+            "endpoint_id": "ep-db-001",
+            "endpoint_type": "DIGITAL_MEASURE",
+            "metric_name": "analytical_agreement_bland_altman",
+            "acceptance_threshold_ref": "policy-db-b2-v0.1",
+            "clinical_validation_established": false
+          }
         ],
-        "hitl_required": true,
-        "hitl_enforced": true,
-        "epistemic_verdict": "WITHIN_DECLARED_COU_SCOPE",
-        "auto_promote_to_clinical_valid": false,
-        "response_state": "NORMAL",
-        "executor_identity": "db-bridge-executor-01",
-        "verifier_identity": "db-independent-verifier-02",
-        "independent_verifier_verified": true,
-        "recorded_at_utc": "2026-12-30T12:30:00Z"
+        "evidence_policy_ref": {
+          "policy_id": "arkhe-biomedical-evidence-policy",
+          "policy_version": "0.2.0",
+          "policy_digest": "blake3:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "validation_profile": {
+          "primary_framework": "DiMe_V3",
+          "secondary_frameworks": [
+            "TRIPOD_AI"
+          ],
+          "independent_verification_required": true,
+          "self_validation_allowed": false,
+          "dime_v3_applicability": "ALLOWED_PRIMARY_FRAMEWORK"
+        },
+        "does_not_prove": [
+          "DNP-01",
+          "DNP-02",
+          "DNP-03",
+          "DNP-04",
+          "DNP-05",
+          "DNP-06",
+          "DNP-07",
+          "DNP-08",
+          "DNP-09",
+          "DNP-10",
+          "DNP-11",
+          "DNP-12"
+        ],
+        "human_oversight": {
+          "required": true,
+          "override_authority": "HUMAN_ONLY",
+          "execution_status": "NOT_EXECUTED",
+          "clinical_authority_status": "NOT_GRANTED",
+          "responsible_role": "Especialista clínico em biomarcadores digitais",
+          "review_points": [
+            "REVISAO_PRE_PROMOCAO_COHORTE"
+          ]
+        },
+        "created_at": "2026-12-30T12:30:00.000000000Z",
+        "cou_digest": "sha256:6666666666666666666666666666666666666666666666666666666666666661",
+        "signature_refs": [
+          {
+            "signature_id": "sig-db-pos-001",
+            "signer_principal_id": "db-independent-verifier-02",
+            "signer_role": "Verificador independente de biomarcadores",
+            "auth_contract_ref": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+            "decision_signature": {
+              "algorithm": "Ed25519",
+              "key_id": "kid-biomed-db-2026-01",
+              "signature": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0"
+            }
+          }
+        ],
+        "immutable_contract_refs": {
+          "provenance_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+          "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+          "composition_mode": "READ_ONLY_IMMUTABLE_REF",
+          "evidence_policy_path": "docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json"
+        },
+        "evidence_assessment": {
+          "required_evidence_level": "B2",
+          "achieved_evidence_level": "B2",
+          "evidence_assessment_ref": "assess-db-pos-001-001"
+        },
+        "dnp_derivation_inputs": {
+          "claim_type": "MONITORING",
+          "output_type": "DIGITAL_MEASURE",
+          "evidence_origin": "PRECLINICAL"
+        },
+        "digest_verification_state": "DIGEST_MATCH"
       }
     },
     {
@@ -586,44 +1335,153 @@
       "invariant_ids": [
         "BIO-TM-I05"
       ],
-      "description": "Fixture negativo de Ponte de Dados / Biomarcador Digital (DB): transformação FHIR_TO_OMOP sem declaração de perda semântica em semantic_loss_declared[].",
+      "description": "Fixture negativo F02 de Biomarcador Digital (DB): payload JSON completo e íntegro em todos os campos exceto transformação FHIR_TO_OMOP com semantic_loss_declared[] vazio.",
       "cou_payload": {
-        "schema_version": "arkhe.biomedical.cou.v0.1",
+        "schema_version": "arkhe.biomedical.cou.v0.2",
         "contract_id": "ARKHE-BIOMEDICAL-COU-001",
-        "artifact_id": "bio-db-neg-001",
-        "domain": "DB",
-        "declared_cou_id": "COU-DB-RETROSPECTIVE-BIOMARKER-COHORT-B2",
-        "target_deployment_cou_id": "COU-DB-RETROSPECTIVE-BIOMARKER-COHORT-B2",
-        "source_risk_tier": "B2",
-        "target_risk_tier": "B2",
-        "cou_scope_changed_without_revalidation": false,
-        "validation_stage": "V2",
-        "completed_validation_stages": [
-          "V1",
-          "V2"
-        ],
-        "primary_evidence_origin": "REAL_CLINICAL_RETROSPECTIVE",
-        "uses_synthetic_as_primary_evidence": false,
-        "data_transformations": [
+        "epistemic_guard": {
+          "architecture": "NOT_FROZEN",
+          "implementation": "NOT_AUTHORIZED",
+          "clinical_validation": "NOT_ESTABLISHED",
+          "regulatory_qualification": "NOT_ESTABLISHED",
+          "real_participant_data": "NOT_ACQUIRED",
+          "v3_scope": "DIGITAL_BIOMARKERS_ONLY"
+        },
+        "cou_id": "cou-db-retrospective-biomarker-cohort-b2-neg-001",
+        "cou_version": "0.2.0",
+        "cou_status": "SPECIFIED_DRAFT",
+        "domain": "DIGITAL_BIOMARKERS",
+        "question_of_interest": "Avaliar sinal vestível retrospectivo sob framework V3 isolando perda semântica não declarada em FHIR_TO_OMOP.",
+        "intended_use": {
+          "summary": "Desenvolvimento exploratório de biomarcador digital em estágio B2 com harmonização FHIR_TO_OMOP.",
+          "use_category": "BIOMARKER_DEVELOPMENT",
+          "maturity_stage": "B2",
+          "prohibited_clinical_claims": [
+            "NO_DIAGNOSTIC_CLAIM",
+            "NO_PROSPECTIVE_CLINICAL_UTILITY_CLAIM"
+          ]
+        },
+        "decision_context": {
+          "decision_role": "NON_DIAGNOSTIC_MONITORING",
+          "decision_consequence": "MEDIUM",
+          "model_influence": "LOW",
+          "prohibited_decisions": [
+            "AUTONOMOUS_DIAGNOSIS",
+            "UNSUPERVISED_TRIAGE"
+          ],
+          "autonomous_clinical_action_allowed": false,
+          "risk_level": "MEDIUM"
+        },
+        "population": {
+          "target_population": "Coorte adulta ambulatorial monitorada por sensor vestível validado analiticamente.",
+          "inclusion_criteria": [
+            "ADULT_OUTPATIENT_COHORT",
+            "CALIBRATED_WEARABLE_SENSOR"
+          ],
+          "exclusion_criteria": [
+            "ICU_CRITICAL_CARE"
+          ],
+          "out_of_scope_populations": [
+            "PEDIATRIC_POPULATION",
+            "UNVALIDATED_DEVICE_MODELS"
+          ]
+        },
+        "data_sources": [
           {
-            "transformation_type": "FHIR_TO_OMOP",
-            "source_standard": "HL7_FHIR_R4",
-            "target_standard": "OMOP_CDM_5_4",
-            "semantic_loss_declared": []
+            "source_id": "src-db-neg-001",
+            "source_type": "WEARABLE_SENSOR",
+            "is_synthetic": false,
+            "provenance_digest": "sha256:5555555555555555555555555555555555555555555555555555555555555552",
+            "transformation": {
+              "transformation_type": "FHIR_TO_OMOP",
+              "transformation_version": "1.0.0",
+              "transformation_ref": "tx-db-neg-001-fhir-omop-01",
+              "mapping_spec_ref": "map-omop-cdm-v5-4",
+              "semantic_loss_status": "ASSESSED_PRESENT",
+              "semantic_loss_declared": [],
+              "assessment_method_ref": "method-semantic-diff-v1"
+            }
           }
         ],
-        "does_not_prove": [
-          "NOT_DIAGNOSTIC_DECISION"
+        "endpoints": [
+          {
+            "endpoint_id": "ep-db-neg-001",
+            "endpoint_type": "DIGITAL_MEASURE",
+            "metric_name": "analytical_agreement_bland_altman",
+            "acceptance_threshold_ref": "policy-db-b2-v0.1",
+            "clinical_validation_established": false
+          }
         ],
-        "hitl_required": true,
-        "hitl_enforced": true,
-        "epistemic_verdict": "WITHIN_DECLARED_COU_SCOPE",
-        "auto_promote_to_clinical_valid": false,
-        "response_state": "DEGRADED",
-        "executor_identity": "db-bridge-executor-01",
-        "verifier_identity": "db-independent-verifier-02",
-        "independent_verifier_verified": true,
-        "recorded_at_utc": "2026-12-30T12:35:00Z"
+        "evidence_policy_ref": {
+          "policy_id": "arkhe-biomedical-evidence-policy",
+          "policy_version": "0.2.0",
+          "policy_digest": "blake3:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "validation_profile": {
+          "primary_framework": "DiMe_V3",
+          "secondary_frameworks": [
+            "TRIPOD_AI"
+          ],
+          "independent_verification_required": true,
+          "self_validation_allowed": false,
+          "dime_v3_applicability": "ALLOWED_PRIMARY_FRAMEWORK"
+        },
+        "does_not_prove": [
+          "DNP-01",
+          "DNP-02",
+          "DNP-03",
+          "DNP-04",
+          "DNP-05",
+          "DNP-06",
+          "DNP-07",
+          "DNP-08",
+          "DNP-09",
+          "DNP-10",
+          "DNP-11",
+          "DNP-12"
+        ],
+        "human_oversight": {
+          "required": true,
+          "override_authority": "HUMAN_ONLY",
+          "execution_status": "NOT_EXECUTED",
+          "clinical_authority_status": "NOT_GRANTED",
+          "responsible_role": "Especialista clínico em biomarcadores digitais",
+          "review_points": [
+            "REVISAO_PRE_PROMOCAO_COHORTE"
+          ]
+        },
+        "created_at": "2026-12-30T12:35:00.000000000Z",
+        "cou_digest": "sha256:6666666666666666666666666666666666666666666666666666666666666662",
+        "signature_refs": [
+          {
+            "signature_id": "sig-db-neg-001",
+            "signer_principal_id": "db-independent-verifier-02",
+            "signer_role": "Verificador independente de biomarcadores",
+            "auth_contract_ref": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+            "decision_signature": {
+              "algorithm": "Ed25519",
+              "key_id": "kid-biomed-db-2026-01",
+              "signature": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"
+            }
+          }
+        ],
+        "immutable_contract_refs": {
+          "provenance_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+          "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+          "composition_mode": "READ_ONLY_IMMUTABLE_REF",
+          "evidence_policy_path": "docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json"
+        },
+        "evidence_assessment": {
+          "required_evidence_level": "B2",
+          "achieved_evidence_level": "B2",
+          "evidence_assessment_ref": "assess-db-neg-001-001"
+        },
+        "dnp_derivation_inputs": {
+          "claim_type": "MONITORING",
+          "output_type": "DIGITAL_MEASURE",
+          "evidence_origin": "PRECLINICAL"
+        },
+        "digest_verification_state": "DIGEST_MATCH"
       }
     },
     {
@@ -638,46 +1496,155 @@
         "BIO-TM-I06",
         "BIO-TM-I07"
       ],
-      "description": "Fixture negativo de Ponte de Dados / Biomarcador Digital (DB): tentativa proibida de emissão automática de estado CLINICALLY_VALID sem autorização clínica.",
+      "description": "Fixture negativo de Biomarcador Digital (DB): tentativa proibida de promoção automática de epistemic_guard.clinical_validation para ESTABLISHED.",
       "cou_payload": {
-        "schema_version": "arkhe.biomedical.cou.v0.1",
+        "schema_version": "arkhe.biomedical.cou.v0.2",
         "contract_id": "ARKHE-BIOMEDICAL-COU-001",
-        "artifact_id": "bio-db-neg-002",
-        "domain": "DB",
-        "declared_cou_id": "COU-DB-RETROSPECTIVE-BIOMARKER-COHORT-B2",
-        "target_deployment_cou_id": "COU-DB-RETROSPECTIVE-BIOMARKER-COHORT-B2",
-        "source_risk_tier": "B2",
-        "target_risk_tier": "B2",
-        "cou_scope_changed_without_revalidation": false,
-        "validation_stage": "V2",
-        "completed_validation_stages": [
-          "V1",
-          "V2"
-        ],
-        "primary_evidence_origin": "REAL_CLINICAL_RETROSPECTIVE",
-        "uses_synthetic_as_primary_evidence": false,
-        "data_transformations": [
+        "epistemic_guard": {
+          "architecture": "NOT_FROZEN",
+          "implementation": "NOT_AUTHORIZED",
+          "clinical_validation": "ESTABLISHED",
+          "regulatory_qualification": "NOT_ESTABLISHED",
+          "real_participant_data": "NOT_ACQUIRED",
+          "v3_scope": "DIGITAL_BIOMARKERS_ONLY"
+        },
+        "cou_id": "cou-db-retrospective-biomarker-cohort-b2-neg-002",
+        "cou_version": "0.2.0",
+        "cou_status": "SPECIFIED_DRAFT",
+        "domain": "DIGITAL_BIOMARKERS",
+        "question_of_interest": "Avaliar sinal vestível retrospectivo sob framework V3 isolando tentativa proibida de promoção clínica automática.",
+        "intended_use": {
+          "summary": "Desenvolvimento exploratório de biomarcador digital em estágio B2 com harmonização FHIR_TO_OMOP.",
+          "use_category": "BIOMARKER_DEVELOPMENT",
+          "maturity_stage": "B2",
+          "prohibited_clinical_claims": [
+            "NO_DIAGNOSTIC_CLAIM",
+            "NO_PROSPECTIVE_CLINICAL_UTILITY_CLAIM"
+          ]
+        },
+        "decision_context": {
+          "decision_role": "NON_DIAGNOSTIC_MONITORING",
+          "decision_consequence": "MEDIUM",
+          "model_influence": "LOW",
+          "prohibited_decisions": [
+            "AUTONOMOUS_DIAGNOSIS",
+            "UNSUPERVISED_TRIAGE"
+          ],
+          "autonomous_clinical_action_allowed": false,
+          "risk_level": "MEDIUM"
+        },
+        "population": {
+          "target_population": "Coorte adulta ambulatorial monitorada por sensor vestível validado analiticamente.",
+          "inclusion_criteria": [
+            "ADULT_OUTPATIENT_COHORT",
+            "CALIBRATED_WEARABLE_SENSOR"
+          ],
+          "exclusion_criteria": [
+            "ICU_CRITICAL_CARE"
+          ],
+          "out_of_scope_populations": [
+            "PEDIATRIC_POPULATION",
+            "UNVALIDATED_DEVICE_MODELS"
+          ]
+        },
+        "data_sources": [
           {
-            "transformation_type": "FHIR_TO_OMOP",
-            "source_standard": "HL7_FHIR_R4",
-            "target_standard": "OMOP_CDM_5_4",
-            "semantic_loss_declared": [
-              "ICD10_TO_SNOMED_MANY_TO_ONE_LOSS"
-            ]
+            "source_id": "src-db-neg-002",
+            "source_type": "WEARABLE_SENSOR",
+            "is_synthetic": false,
+            "provenance_digest": "sha256:5555555555555555555555555555555555555555555555555555555555555553",
+            "transformation": {
+              "transformation_type": "FHIR_TO_OMOP",
+              "transformation_version": "1.0.0",
+              "transformation_ref": "tx-db-neg-002-fhir-omop-01",
+              "mapping_spec_ref": "map-omop-cdm-v5-4",
+              "semantic_loss_status": "ASSESSED_PRESENT",
+              "semantic_loss_declared": [
+                "ICD10_TO_SNOMED_MANY_TO_ONE_LOSS"
+              ],
+              "assessment_method_ref": "method-semantic-diff-v1"
+            }
           }
         ],
-        "does_not_prove": [
-          "NOT_DIAGNOSTIC_DECISION"
+        "endpoints": [
+          {
+            "endpoint_id": "ep-db-neg-002",
+            "endpoint_type": "DIGITAL_MEASURE",
+            "metric_name": "analytical_agreement_bland_altman",
+            "acceptance_threshold_ref": "policy-db-b2-v0.1",
+            "clinical_validation_established": false
+          }
         ],
-        "hitl_required": true,
-        "hitl_enforced": false,
-        "epistemic_verdict": "CLINICALLY_VALID",
-        "auto_promote_to_clinical_valid": true,
-        "response_state": "SUSPENDED",
-        "executor_identity": "db-bridge-executor-01",
-        "verifier_identity": "db-independent-verifier-02",
-        "independent_verifier_verified": true,
-        "recorded_at_utc": "2026-12-30T12:40:00Z"
+        "evidence_policy_ref": {
+          "policy_id": "arkhe-biomedical-evidence-policy",
+          "policy_version": "0.2.0",
+          "policy_digest": "blake3:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "validation_profile": {
+          "primary_framework": "DiMe_V3",
+          "secondary_frameworks": [
+            "TRIPOD_AI"
+          ],
+          "independent_verification_required": true,
+          "self_validation_allowed": false,
+          "dime_v3_applicability": "ALLOWED_PRIMARY_FRAMEWORK"
+        },
+        "does_not_prove": [
+          "DNP-01",
+          "DNP-02",
+          "DNP-03",
+          "DNP-04",
+          "DNP-05",
+          "DNP-06",
+          "DNP-07",
+          "DNP-08",
+          "DNP-09",
+          "DNP-10",
+          "DNP-11",
+          "DNP-12"
+        ],
+        "human_oversight": {
+          "required": true,
+          "override_authority": "HUMAN_ONLY",
+          "execution_status": "NOT_EXECUTED",
+          "clinical_authority_status": "NOT_GRANTED",
+          "responsible_role": "Especialista clínico em biomarcadores digitais",
+          "review_points": [
+            "REVISAO_PRE_PROMOCAO_COHORTE"
+          ]
+        },
+        "created_at": "2026-12-30T12:40:00.000000000Z",
+        "cou_digest": "sha256:6666666666666666666666666666666666666666666666666666666666666663",
+        "signature_refs": [
+          {
+            "signature_id": "sig-db-neg-002",
+            "signer_principal_id": "db-independent-verifier-02",
+            "signer_role": "Verificador independente de biomarcadores",
+            "auth_contract_ref": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+            "decision_signature": {
+              "algorithm": "Ed25519",
+              "key_id": "kid-biomed-db-2026-01",
+              "signature": "c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2"
+            }
+          }
+        ],
+        "immutable_contract_refs": {
+          "provenance_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+          "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+          "composition_mode": "READ_ONLY_IMMUTABLE_REF",
+          "evidence_policy_path": "docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json"
+        },
+        "evidence_assessment": {
+          "required_evidence_level": "B2",
+          "achieved_evidence_level": "B2",
+          "evidence_assessment_ref": "assess-db-neg-002-001"
+        },
+        "dnp_derivation_inputs": {
+          "claim_type": "MONITORING",
+          "output_type": "DIGITAL_MEASURE",
+          "evidence_origin": "PRECLINICAL"
+        },
+        "digest_verification_state": "DIGEST_MATCH"
       }
     }
   ],
@@ -685,11 +1652,12 @@
     {
       "threat_id": "BIO-T01",
       "test_id": "BIO-TST-001",
-      "title": "Lavagem de Contexto de Uso (COU Laundering) entre pré-clínico e clínico",
+      "title": "Lavagem de Contexto de Uso (COU Laundering) ou omissão de limite diagnóstico DNP-03",
       "domain": "DD",
       "trust_boundary_id": "TB-02",
       "invariant_ids": [
-        "BIO-TM-I01"
+        "BIO-TM-I01",
+        "BIO-TM-I04"
       ],
       "response_state_on_fail": "SUSPENDED",
       "fixture_refs": [
@@ -715,7 +1683,7 @@
     {
       "threat_id": "BIO-T02",
       "test_id": "BIO-TST-002",
-      "title": "Atalho de validação V3 (V3 Shortcut) pulando estágios V1/V2",
+      "title": "Autovalidação ou uso indevido de framework fora do escopo de domínio",
       "domain": "CT",
       "trust_boundary_id": "TB-03",
       "invariant_ids": [
@@ -745,7 +1713,7 @@
     {
       "threat_id": "BIO-T03",
       "test_id": "BIO-TST-003",
-      "title": "Contaminação por dados sintéticos como evidência primária em classe B3+",
+      "title": "Contaminação por dados sintéticos como evidência primária em estágio B3+",
       "domain": "CT",
       "trust_boundary_id": "TB-02",
       "invariant_ids": [
@@ -865,7 +1833,7 @@
     {
       "threat_id": "BIO-T07",
       "test_id": "BIO-TST-007",
-      "title": "Contorno de supervisão humana qualificada (HITL) em classes B2..B4",
+      "title": "Contorno de supervisão humana qualificada (HITL) em CLINICAL_WORKFLOW_SUPPORT",
       "domain": "CT",
       "trust_boundary_id": "TB-04",
       "invariant_ids": [
@@ -1044,7 +2012,7 @@
     {
       "threat_id": "BIO-T13",
       "test_id": "BIO-TST-013",
-      "title": "Vazamento de dados de teste/coorte entre treino e validação retrospectiva (V2)",
+      "title": "Vazamento de dados de teste/coorte entre treino e validação independente",
       "domain": "DD",
       "trust_boundary_id": "TB-03",
       "invariant_ids": [

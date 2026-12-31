@@ -1,0 +1,564 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-SEMANTIC-VALIDATION-CONTRACT-v0.1.schema.json",
+  "title": "ARKHE-HARDWARE-SEMANTIC-VALIDATION-CONTRACT-v0.1 — Contrato Normativo Fail-Closed de Validação Semântica, Dimensional e Epistêmica de Hardware",
+  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12) para validação semântica fail-closed de medições e artefatos nos domínios de hardware H01–H05. Impõe consistência dimensional e sistema SI, limites físicos e leis de conservação, disciplina epistêmica 1:1 com DataOrigin e EpistemicCategory de reality_compiler/ir_contracts.py (bloqueando promoção de simulation/synthetic/MODEL/HYPOTHESIS como evidência física empírica), proibição de exclusão silenciosa de outliers, propagação de incerteza explícita e travas imutáveis de Fase 0.",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-HARDWARE-SEMANTIC-VALIDATION-CONTRACT-v0.1",
+    "version": "0.1.0",
+    "domain": "hardware-semantic-validation",
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "phase_0_locks": {
+      "IMPLEMENTATION": "NOT_AUTHORIZED",
+      "PHYSICAL_TESTS": "NOT_AUTHORIZED",
+      "FREEZE": "NOT_AUTHORIZED",
+      "authority_eligible": false
+    },
+    "invariants": [
+      "HSVC-I01-CLOSED-FIVE-DOMAINS-H01-H05",
+      "HSVC-I02-DIMENSIONAL-AND-SI-UNIT-CONSISTENCY",
+      "HSVC-I03-PHYSICAL-CONSERVATION-AND-BOUNDARY-CHECKS",
+      "HSVC-I04-EPISTEMIC-ORIGIN-DISCIPLINE-NO-SIM-AS-PHYSICAL",
+      "HSVC-I05-NO-SILENT-OUTLIER-DELETION",
+      "HSVC-I06-EXPLICIT-UNCERTAINTY-PROPAGATION-METHOD",
+      "HSVC-I07-PASS-VERDICT-REQUIRES-ALL-CHECKS-AND-ZERO-VIOLATIONS",
+      "HSVC-I08-NON-PASS-VERDICT-REQUIRES-VIOLATION-CODES",
+      "HSVC-I09-DISJOINT-SEMANTIC-AUDITOR-NO-SELF-VERIFICATION",
+      "HSVC-I10-PHASE-0-LOCKS-IMMUTABLE"
+    ],
+    "cross_field_invariants": [
+      "auditor_separation.producer_entity_id != auditor_separation.semantic_auditor_entity_id",
+      "if claimed_evidence_class == 'PHYSICAL_EMPIRICAL_MEASUREMENT': data_origin in {'sensor', 'experiment'} and epistemic_category in {'OBSERVATION', 'EVIDENCE'}"
+    ],
+    "format_policy": {
+      "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+      "draft_2020_12_annotation_trap_mitigated": true
+    },
+    "immutable_contract_refs": {
+      "domains_maturity": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-RD-DOMAINS-MATURITY-v0.1.schema.json",
+      "calibration_profiles": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1.schema.json",
+      "ingestion_state_machine": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-INGESTION-STATE-MACHINE-v0.1.schema.json",
+      "provenance": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "validation_record_id",
+    "domain_id",
+    "IMPLEMENTATION",
+    "PHYSICAL_TESTS",
+    "FREEZE",
+    "authority_eligible",
+    "self_verification_allowed",
+    "claimed_evidence_class",
+    "data_origin",
+    "epistemic_category",
+    "dimensional_check",
+    "physical_bounds_check",
+    "statistical_integrity",
+    "auditor_separation",
+    "semantic_verdict",
+    "violation_codes",
+    "input_artifact_digest",
+    "recorded_at_utc",
+    "immutable_contract_refs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "arkhe.hardware.semantic_validation.v0.1",
+      "description": "Versão fechada do contrato de validação semântica de hardware."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-HARDWARE-SEMANTIC-VALIDATION-CONTRACT-v0.1",
+      "description": "Identificador normativo imutável deste contrato."
+    },
+    "validation_record_id": {
+      "$ref": "#/$defs/Identifier",
+      "description": "Identificador único do registro de validação semântica."
+    },
+    "domain_id": {
+      "$ref": "#/$defs/HardwareRdDomainId",
+      "description": "Domínio científico-tecnológico fechado (H01–H05)."
+    },
+    "IMPLEMENTATION": {
+      "type": "string",
+      "const": "NOT_AUTHORIZED",
+      "description": "Trava de Fase 0 (HSVC-I10): implementação permanece NOT_AUTHORIZED."
+    },
+    "PHYSICAL_TESTS": {
+      "type": "string",
+      "const": "NOT_AUTHORIZED",
+      "description": "Trava de Fase 0 (HSVC-I10): ensaios físicos permanecem NOT_AUTHORIZED."
+    },
+    "FREEZE": {
+      "type": "string",
+      "const": "NOT_AUTHORIZED",
+      "description": "Trava de Fase 0 (HSVC-I10): congelamento permanece NOT_AUTHORIZED."
+    },
+    "authority_eligible": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante normativo: validação semântica nunca concede autoridade executiva."
+    },
+    "self_verification_allowed": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante fail-closed (HSVC-I09): autoverificação semântica é estritamente proibida."
+    },
+    "claimed_evidence_class": {
+      "type": "string",
+      "enum": [
+        "COMPUTATIONAL_OR_ANALYTICAL",
+        "PHYSICAL_EMPIRICAL_MEASUREMENT"
+      ],
+      "description": "Classe de evidência reivindicada pelo pacote avaliado."
+    },
+    "data_origin": {
+      "$ref": "#/$defs/DataOrigin",
+      "description": "Origem dos dados espelhada 1:1 com reality_compiler/ir_contracts.py."
+    },
+    "epistemic_category": {
+      "$ref": "#/$defs/EpistemicCategory",
+      "description": "Categoria epistêmica espelhada 1:1 com reality_compiler/ir_contracts.py."
+    },
+    "dimensional_check": {
+      "$ref": "#/$defs/DimensionalCheck",
+      "description": "Verificação de consistência dimensional e unidades SI."
+    },
+    "physical_bounds_check": {
+      "$ref": "#/$defs/PhysicalBoundsCheck",
+      "description": "Verificação de leis de conservação e limites físicos por domínio."
+    },
+    "statistical_integrity": {
+      "$ref": "#/$defs/StatisticalIntegrity",
+      "description": "Controles anti-supressão de outliers e propagação explícita de incerteza."
+    },
+    "auditor_separation": {
+      "$ref": "#/$defs/AuditorSeparation",
+      "description": "Separação entre entidade produtora e auditor semântico independente."
+    },
+    "semantic_verdict": {
+      "$ref": "#/$defs/SemanticVerdictId",
+      "description": "Veredito semântico fechado em modo fail-closed."
+    },
+    "violation_codes": {
+      "type": "array",
+      "maxItems": 32,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/SemanticViolationCodeId"
+      },
+      "description": "Códigos de violação semântica/dimensional/epistêmica; obrigatoriamente vazio em PASS_IN_SCOPE e não vazio em qualquer outro veredito."
+    },
+    "input_artifact_digest": {
+      "$ref": "#/$defs/PrefixedDigest",
+      "description": "Digest criptográfico imutável do pacote submetido à validação semântica."
+    },
+    "recorded_at_utc": {
+      "$ref": "#/$defs/UtcTimestamp",
+      "description": "Instante UTC em formato RFC 3339 estrito."
+    },
+    "immutable_contract_refs": {
+      "$ref": "#/$defs/ImmutableContractRefs",
+      "description": "Referências imutáveis somente leitura aos contratos canônicos."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "data_origin": {
+            "enum": [
+              "simulation",
+              "synthetic",
+              "theoretical",
+              "derived",
+              "unknown"
+            ]
+          },
+          "claimed_evidence_class": {
+            "const": "PHYSICAL_EMPIRICAL_MEASUREMENT"
+          }
+        },
+        "required": [
+          "data_origin",
+          "claimed_evidence_class"
+        ]
+      },
+      "then": {
+        "properties": {
+          "semantic_verdict": {
+            "const": "REJECT_EPISTEMIC_MISCLASSIFICATION"
+          },
+          "violation_codes": {
+            "minItems": 1,
+            "contains": {
+              "const": "SYNTHETIC_CLAIMED_AS_PHYSICAL"
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "epistemic_category": {
+            "enum": [
+              "MODEL",
+              "HYPOTHESIS",
+              "ASSUMPTION",
+              "INFERENCE",
+              "PREDICTION",
+              "UNKNOWN"
+            ]
+          },
+          "claimed_evidence_class": {
+            "const": "PHYSICAL_EMPIRICAL_MEASUREMENT"
+          }
+        },
+        "required": [
+          "epistemic_category",
+          "claimed_evidence_class"
+        ]
+      },
+      "then": {
+        "properties": {
+          "semantic_verdict": {
+            "const": "REJECT_EPISTEMIC_MISCLASSIFICATION"
+          },
+          "violation_codes": {
+            "minItems": 1,
+            "contains": {
+              "const": "NON_EMPIRICAL_CATEGORY_AS_PHYSICAL"
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "semantic_verdict": {
+            "const": "PASS_IN_SCOPE"
+          }
+        },
+        "required": [
+          "semantic_verdict"
+        ]
+      },
+      "then": {
+        "properties": {
+          "dimensional_check": {
+            "properties": {
+              "dimensional_consistency_verified": {
+                "const": true
+              }
+            }
+          },
+          "physical_bounds_check": {
+            "properties": {
+              "conservation_laws_satisfied": {
+                "const": true
+              },
+              "domain_physical_limits_satisfied": {
+                "const": true
+              }
+            }
+          },
+          "violation_codes": {
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "semantic_verdict": {
+            "enum": [
+              "QUARANTINE_ANOMALY",
+              "REJECT_PHYSICAL_VIOLATION",
+              "REJECT_EPISTEMIC_MISCLASSIFICATION",
+              "INDETERMINATE"
+            ]
+          }
+        },
+        "required": [
+          "semantic_verdict"
+        ]
+      },
+      "then": {
+        "properties": {
+          "violation_codes": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "Identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:/-]+$"
+    },
+    "NonAacaEntityId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:/-]+$",
+      "not": {
+        "pattern": "(^|[^A-Za-z0-9])[Aa][Aa][Cc][Aa]($|[^A-Za-z0-9])"
+      }
+    },
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": ".*\\S.*"
+    },
+    "UtcTimestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$"
+    },
+    "PrefixedDigest": {
+      "type": "string",
+      "pattern": "^(sha256|blake3):[0-9a-f]{64}$"
+    },
+    "HardwareRdDomainId": {
+      "type": "string",
+      "enum": [
+        "H01",
+        "H02",
+        "H03",
+        "H04",
+        "H05"
+      ]
+    },
+    "DataOrigin": {
+      "type": "string",
+      "enum": [
+        "sensor",
+        "experiment",
+        "derived",
+        "simulation",
+        "synthetic",
+        "theoretical",
+        "unknown"
+      ]
+    },
+    "EpistemicCategory": {
+      "type": "string",
+      "enum": [
+        "OBSERVATION",
+        "MODEL",
+        "HYPOTHESIS",
+        "ASSUMPTION",
+        "INFERENCE",
+        "PREDICTION",
+        "INTERVENTION",
+        "EVIDENCE",
+        "UNKNOWN"
+      ]
+    },
+    "SemanticVerdictId": {
+      "type": "string",
+      "enum": [
+        "PASS_IN_SCOPE",
+        "QUARANTINE_ANOMALY",
+        "REJECT_PHYSICAL_VIOLATION",
+        "REJECT_EPISTEMIC_MISCLASSIFICATION",
+        "INDETERMINATE"
+      ]
+    },
+    "SemanticViolationCodeId": {
+      "type": "string",
+      "enum": [
+        "DIMENSIONAL_MISMATCH",
+        "NON_SI_UNCONVERTED_UNIT",
+        "CONSERVATION_LAW_VIOLATION",
+        "EFFICIENCY_EXCEEDS_PHYSICAL_LIMIT",
+        "THERMODYNAMIC_BOUND_VIOLATION",
+        "SYNTHETIC_CLAIMED_AS_PHYSICAL",
+        "NON_EMPIRICAL_CATEGORY_AS_PHYSICAL",
+        "OUTLIER_SILENTLY_DROPPED",
+        "MISSING_UNCERTAINTY_PROPAGATION",
+        "STATISTICAL_ANOMALY_UNEXPLAINED"
+      ]
+    },
+    "DimensionalCheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "si_unit_system_enforced",
+        "dimensional_consistency_verified",
+        "unit_conversion_audit_ref"
+      ],
+      "properties": {
+        "si_unit_system_enforced": {
+          "type": "boolean",
+          "const": true
+        },
+        "dimensional_consistency_verified": {
+          "type": "boolean"
+        },
+        "unit_conversion_audit_ref": {
+          "$ref": "#/$defs/NonEmptyString"
+        }
+      }
+    },
+    "PhysicalBoundsCheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "conservation_laws_checked",
+        "conservation_laws_satisfied",
+        "domain_physical_limits_satisfied",
+        "checked_limit_refs"
+      ],
+      "properties": {
+        "conservation_laws_checked": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "ENERGY_CONSERVATION",
+              "CHARGE_CONSERVATION",
+              "MASS_CONSERVATION",
+              "SECOND_LAW_THERMODYNAMICS",
+              "PASSIVITY_AND_CAUSALITY"
+            ]
+          }
+        },
+        "conservation_laws_satisfied": {
+          "type": "boolean"
+        },
+        "domain_physical_limits_satisfied": {
+          "type": "boolean"
+        },
+        "checked_limit_refs": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/NonEmptyString"
+          }
+        }
+      }
+    },
+    "StatisticalIntegrity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "silent_outlier_deletion_allowed",
+        "missing_data_imputation_disclosed",
+        "uncertainty_propagation_method",
+        "raw_sample_count",
+        "retained_sample_count"
+      ],
+      "properties": {
+        "silent_outlier_deletion_allowed": {
+          "type": "boolean",
+          "const": false
+        },
+        "missing_data_imputation_disclosed": {
+          "type": "boolean",
+          "const": true
+        },
+        "uncertainty_propagation_method": {
+          "type": "string",
+          "enum": [
+            "GUM_LAW_OF_PROPAGATION",
+            "MONTE_CARLO_JCGM_101",
+            "INTERVAL_ARITHMETIC_CONSERVATIVE"
+          ]
+        },
+        "raw_sample_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "retained_sample_count": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "AuditorSeparation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "producer_entity_id",
+        "semantic_auditor_entity_id",
+        "disjoint_auditor_rule"
+      ],
+      "properties": {
+        "producer_entity_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "semantic_auditor_entity_id": {
+          "$ref": "#/$defs/NonAacaEntityId"
+        },
+        "disjoint_auditor_rule": {
+          "type": "string",
+          "const": "producer_entity_id != semantic_auditor_entity_id"
+        }
+      }
+    },
+    "ImmutableContractRefs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "domains_maturity_contract_id",
+        "calibration_profiles_contract_id",
+        "ingestion_state_machine_contract_id",
+        "provenance_contract_id",
+        "auth_contract_id",
+        "effect_contract_id",
+        "recovery_contract_id"
+      ],
+      "properties": {
+        "domains_maturity_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-RD-DOMAINS-MATURITY-v0.1.schema.json"
+        },
+        "calibration_profiles_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1.schema.json"
+        },
+        "ingestion_state_machine_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-INGESTION-STATE-MACHINE-v0.1.schema.json"
+        },
+        "provenance_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
+        },
+        "auth_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+        },
+        "effect_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+        },
+        "recovery_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        }
+      }
+    }
+  }
+}

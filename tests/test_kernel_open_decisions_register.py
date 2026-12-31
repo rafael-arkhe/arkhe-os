@@ -42,7 +42,7 @@ ALLOWED_KDOC_STATUSES: frozenset[str] = frozenset(
 EXPECTED_KDOC_STATUSES: dict[str, str] = {
     "KDOC-09": "SPECIFIED_DRAFT",
     "KDOC-10": "SPECIFIED_DRAFT",
-    "KDOC-11": "PRE_IMPLEMENTATION_PENDING",
+    "KDOC-11": "SPECIFIED_DRAFT",
     "KDOC-12": "PRE_IMPLEMENTATION_PENDING",
     "KDOC-13": "SPECIFIED_DRAFT",
     "KDOC-14": "SPECIFIED_DRAFT",
@@ -53,6 +53,7 @@ EXPECTED_KDOC_STATUSES: dict[str, str] = {
 SPECIFIED_KDOC_REL_PATHS: dict[str, Path] = {
     "KDOC-09": Path("docs/contracts/ARKHE-OS-KERNEL-LSM-HOOK-INTERFACE-v0.1.md"),
     "KDOC-10": Path("docs/contracts/ARKHE-OS-KERNEL-CAPABILITY-IDENTITY-BRIDGE-v0.1.md"),
+    "KDOC-11": Path("docs/contracts/ARKHE-OS-KERNEL-CONTAINMENT-KILLSWITCH-SPEC-v0.1.md"),
     "KDOC-13": Path("docs/contracts/ARKHE-OS-KERNEL-SYSCALL-RESOURCE-PROFILE-v0.1.md"),
     "KDOC-14": Path("docs/contracts/ARKHE-OS-KERNEL-PLATFORM-REFERENCE-PROFILE-v0.1.md"),
 }
@@ -66,6 +67,26 @@ KDOC_09_REQUIRED_TOKENS: tuple[str, ...] = (
     "MAC-NA-01",
     "MAC-NA-08",
     "AOS-AUTH-001",
+)
+
+KDOC_11_REQUIRED_TOKENS: tuple[str, ...] = (
+    *(f"KCK-I{i:02d}" for i in range(1, 11)),
+    *(f"KCK-NT-{i:02d}" for i in range(1, 11)),
+    "ARKHE-MOD-07",
+    "ARKHE-MOD-08",
+    "ATK-M09",
+    "ATK-M10",
+    "cgroup.freeze",
+    "Global Kill Switch",
+    "AOS-RECOVERY-001",
+    "R0–R8",
+    "R0_FREEZE_DISPATCH",
+    "R8_RELEASE_OR_HALT",
+    "CONTAINMENT",
+    "HALTED",
+    "pstore",
+    "PREEMPT",
+    "fail-closed",
 )
 
 KDOC_REQUIRED_DOMAIN_TOKENS: dict[str, tuple[str, ...]] = {
@@ -86,6 +107,7 @@ KDOC_REQUIRED_DOMAIN_TOKENS: dict[str, tuple[str, ...]] = {
         "ARKHE-MOD-03",
         "ARKHE-MOD-04",
     ),
+    "KDOC-11": KDOC_11_REQUIRED_TOKENS,
     "KDOC-13": (
         "seccomp-bpf",
         "Landlock",
@@ -568,7 +590,7 @@ def test_kernel_open_decisions_fails_closed_when_dot_config_exists(tmp_path: Pat
         validate_kernel_open_decisions_register(tmp_path)
 
 
-@pytest.mark.parametrize("kdoc_id", ["KDOC-09", "KDOC-10", "KDOC-13", "KDOC-14"])
+@pytest.mark.parametrize("kdoc_id", ["KDOC-09", "KDOC-10", "KDOC-11", "KDOC-13", "KDOC-14"])
 def test_kernel_open_decisions_fails_closed_when_kdoc_file_removed(
     tmp_path: Path,
     kdoc_id: str,
@@ -596,12 +618,12 @@ def test_kernel_open_decisions_fails_closed_when_specified_draft_artifact_remove
 def test_kernel_open_decisions_fails_closed_when_pending_kdoc_promoted_without_artifact(
     tmp_path: Path,
 ) -> None:
-    """Promover KDOC-11..16 para SPECIFIED_DRAFT sem artefato correspondente deve falhar fechado."""
+    """Promover KDOC-12..16 para SPECIFIED_DRAFT sem artefato correspondente deve falhar fechado."""
     reg_copy = _clone_bundle_to_tmp(tmp_path)
     data = json.loads(reg_copy.read_text(encoding="utf-8"))
-    data["kdoc_track"][2]["status"] = "SPECIFIED_DRAFT"
-    data["kdoc_track"][2]["artifact_path"] = (
-        "docs/contracts/ARKHE-OS-KERNEL-CONTAINMENT-KILLSWITCH-SPEC-v0.1.md"
+    data["kdoc_track"][3]["status"] = "SPECIFIED_DRAFT"
+    data["kdoc_track"][3]["artifact_path"] = (
+        "docs/contracts/ARKHE-OS-KERNEL-USERSPACE-ABI-AUDIT-v0.1.md"
     )
     reg_copy.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
@@ -648,7 +670,7 @@ def test_kernel_open_decisions_fails_closed_when_kdoc_artifact_tampered(
         validate_kernel_open_decisions_register(tmp_path)
 
 
-@pytest.mark.parametrize("kdoc_id", ["KDOC-09", "KDOC-10", "KDOC-13", "KDOC-14"])
+@pytest.mark.parametrize("kdoc_id", ["KDOC-09", "KDOC-10", "KDOC-11", "KDOC-13", "KDOC-14"])
 @pytest.mark.parametrize(
     "lock_token",
     [
@@ -685,6 +707,15 @@ def test_kernel_open_decisions_fails_closed_when_kdoc_lock_tampered(
         ("KDOC-10", "ADR-KSB-012"),
         ("KDOC-10", "AK-PD-11"),
         ("KDOC-10", "AOS-AUTH-001"),
+        ("KDOC-11", "D11"),
+        ("KDOC-11", "D13"),
+        ("KDOC-11", "ADR-KSB-011"),
+        ("KDOC-11", "ADR-KSB-013"),
+        ("KDOC-11", "AK-PD-12"),
+        ("KDOC-11", "AK-PD-14"),
+        ("KDOC-11", "arkhe/containment/"),
+        ("KDOC-11", "arkhe/killswitch/"),
+        ("KDOC-11", "AOS-RECOVERY-001"),
         ("KDOC-13", "D04"),
         ("KDOC-13", "D06"),
         ("KDOC-13", "ADR-KSB-004"),
@@ -723,7 +754,8 @@ def test_kernel_open_decisions_fails_closed_when_kdoc_decision_anchor_removed(
     [
         (0, "PRE_IMPLEMENTATION_PENDING"),
         (1, "PRE_IMPLEMENTATION_PENDING"),
-        (2, "SPECIFIED_DRAFT"),
+        (2, "PRE_IMPLEMENTATION_PENDING"),
+        (3, "SPECIFIED_DRAFT"),
         (4, "PRE_IMPLEMENTATION_PENDING"),
         (5, "PRE_IMPLEMENTATION_PENDING"),
     ],
@@ -741,6 +773,58 @@ def test_kernel_open_decisions_fails_closed_when_kdoc_status_mismatched(
 
     with pytest.raises(ValueError, match="deve estar em status"):
         validate_kernel_open_decisions_register(tmp_path)
+
+
+def test_kdoc_11_containment_killswitch_fail_closed(tmp_path: Path) -> None:
+    """Teste consumidor dedicado para KDOC-11 (arkhe/containment/, arkhe/killswitch/, D11, D13, R0-R8)."""
+    validate_kernel_open_decisions_register(REPO_ROOT)
+
+    kdoc_11_rel = SPECIFIED_KDOC_REL_PATHS["KDOC-11"]
+    kdoc_11_content = (REPO_ROOT / kdoc_11_rel).read_text(encoding="utf-8")
+    for required_clause in (
+        "KDOC-11",
+        "ARKHE-OS-KERNEL-CONTAINMENT-KILLSWITCH-SPEC-v0.1",
+        "arkhe/containment/",
+        "arkhe/killswitch/",
+        "D11",
+        "D13",
+        "R0–R8",
+        "R0_FREEZE_DISPATCH",
+        "R8_RELEASE_OR_HALT",
+        "AOS-RECOVERY-001",
+        *REQUIRED_LOCK_TOKENS,
+    ):
+        if required_clause not in kdoc_11_content:
+            raise AssertionError(f"Cláusula obrigatória ausente em KDOC-11: {required_clause}")
+
+    # 1. Remoção do artefato KDOC-11 deve falhar fechado.
+    removed_root = tmp_path / "removed"
+    _clone_bundle_to_tmp(removed_root)
+    (removed_root / kdoc_11_rel).unlink()
+    with pytest.raises(ValueError, match="artefato obrigatório ausente para KDOC-11"):
+        validate_kernel_open_decisions_register(removed_root)
+
+    # 2. Adulteração de cláusulas críticas (módulos, D11/D13, R0-R8 ou travas) deve falhar fechado.
+    for idx, (target, replacement) in enumerate(
+        (
+            ("arkhe/containment/", "REMOVED_MODULE"),
+            ("arkhe/killswitch/", "REMOVED_MODULE"),
+            ("D11", "REMOVED_DECISION"),
+            ("D13", "REMOVED_DECISION"),
+            ("R0–R8", "REMOVED_RECOVERY"),
+            ("IMPLEMENTATION = NOT_AUTHORIZED", "IMPLEMENTATION = AUTHORIZED"),
+            ("ARKHE-OS / LINUX-KERNEL-SUBSTRATE", "Kernel Arkhe"),
+        )
+    ):
+        tampered_root = tmp_path / f"tampered_{idx}"
+        _clone_bundle_to_tmp(tampered_root)
+        doc_copy = tampered_root / kdoc_11_rel
+        original = doc_copy.read_text(encoding="utf-8")
+        if target not in original:
+            raise AssertionError(f"Alvo de teste ausente em KDOC-11: {target}")
+        doc_copy.write_text(original.replace(target, replacement), encoding="utf-8")
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_kernel_open_decisions_register(tampered_root)
 
 
 def test_kdoc_13_and_14_specified_draft_and_locks_fail_closed(tmp_path: Path) -> None:

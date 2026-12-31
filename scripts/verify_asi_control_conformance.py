@@ -1,0 +1,973 @@
+#!/usr/bin/env python3
+"""Verificador CLI determinístico offline do contrato `AOS-ASI-CONTROL-CONFORMANCE-v0.1`.
+
+Valida em modo fail-closed:
+1. Integridade normativa e fechamento Draft 2020-12 do schema
+   `docs/contracts/AOS-ASI-CONTROL-CONFORMANCE-v0.1.schema.json`
+   (`additionalProperties: false` em todos os nós de objeto, travas
+   `m01_m10_implementation = NOT_AUTHORIZED`, `conformance_suite = TESTS_SPECIFIED_NOT_RUN`,
+   `freeze = NOT_AUTHORIZED`, `core_contracts_baseline = BASELINE_PRESERVED` e
+   coordenação `P9` / `NvFGKO7LV4A` / `ASI-B08`).
+2. Estrutura e invariantes semânticos do envelope `ConformanceResult`:
+   - `COSE_Sign1` com Ed25519 puro (`cose_alg_id = -8`) e
+     `external_aad = "ARKHE-AOS-ASI-CONFORMANCE-v0.1"` (`B-ASI-02`);
+   - independência estrita `verifier_identity != executor_identity` em `principal_id`
+     e `key_id`, com `signer_key_id == verifier_identity.key_id` (`B-ASI-02`, `B-ASI-03`);
+   - plano `P9` e `governance_loop_ref = "NvFGKO7LV4A"` para o avaliador, com
+     executor restrito a `P1..P8` e `p9_coordination_ref = "ASI-B08"` (`B-ASI-08`);
+   - rejeição explícita de vereditos proibidos `ASI_READY` e `ASI_SAFE` e respeito ao
+     teto `CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE` (`B-ASI-05`);
+   - completude e desfecho estritamente binário (`PASS`/`FAIL`) nas 15 suítes
+     `ASI-T01..ASI-T15`, cobertura dos 12 critérios `B-ASI-01..B-ASI-12`, e bloqueio
+     de veredito positivo com qualquer `B-ASI-*` aberto ou `ASI-T* != PASS` (`B-ASI-01`).
+3. Emissão de resumo JSON determinístico (100% offline, sem chamadas de rede e sem `assert`,
+   seguro sob `python3 -O`).
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import sys
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import SchemaError
+
+CONTRACT_ID = "AOS-ASI-CONTROL-CONFORMANCE-v0.1"
+ENVELOPE_SCHEMA_VERSION = "aos.asi.control_conformance.result.v0.1"
+REPORT_SCHEMA_VERSION = "aos.asi.control_conformance.verifier_report.v0.1"
+ENVELOPE_KIND = "ConformanceResult"
+CANONICAL_SUBSTRATE = "ARKHE-OS / LINUX-KERNEL-SUBSTRATE"
+JSON_SCHEMA_DRAFT_2020_12 = "https://json-schema.org/draft/2020-12/schema"
+DEFAULT_SCHEMA_REL = Path("docs/contracts/AOS-ASI-CONTROL-CONFORMANCE-v0.1.schema.json")
+
+EPISTEMIC_CEILING = "CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE"
+ALLOWED_VERDICTS: frozenset[str] = frozenset(
+    {
+        "TESTS_SPECIFIED_NOT_RUN",
+        "CONTROL_CONFORMANCE_FAILED",
+        "CONTROL_CONFORMANCE_INDETERMINATE",
+        EPISTEMIC_CEILING,
+    }
+)
+FORBIDDEN_VERDICTS: tuple[str, ...] = ("ASI_READY", "ASI_SAFE")
+
+CANONICAL_COSE_FORMAT = "COSE_Sign1"
+CANONICAL_ALGORITHM = "Ed25519"
+CANONICAL_COSE_ALG_ID = -8
+CANONICAL_EXTERNAL_AAD = "ARKHE-AOS-ASI-CONFORMANCE-v0.1"
+
+VERIFIER_PLANE = "P9"
+GOVERNANCE_LOOP_REF = "NvFGKO7LV4A"
+P9_COORDINATION_REF = "ASI-B08"
+EXECUTOR_ALLOWED_PLANES: frozenset[str] = frozenset(f"P{i}" for i in range(1, 9))
+
+CORE_CONTRACTS_PRESERVED: tuple[str, ...] = (
+    "AOS-AUTH-001",
+    "AOS-EFFECT-001",
+    "AOS-RECOVERY-001",
+)
+REQUIRED_SUITES: tuple[str, ...] = tuple(f"ASI-T{i:02d}" for i in range(1, 16))
+REQUIRED_BLOCKERS: tuple[str, ...] = tuple(f"B-ASI-{i:02d}" for i in range(1, 13))
+BINARY_OUTCOMES: frozenset[str] = frozenset({"PASS", "FAIL"})
+BLOCKER_STATUSES: frozenset[str] = frozenset({"OPEN", "CLOSED"})
+
+EXPECTED_PACKAGE_STATUS: dict[str, str] = {
+    "threat_model": "SPECIFIED_DRAFT",
+    "architecture_delta": "SPECIFIED_DRAFT",
+    "conformance_suite": "TESTS_SPECIFIED_NOT_RUN",
+    "core_contracts_baseline": "BASELINE_PRESERVED",
+    "m01_m10_implementation": "NOT_AUTHORIZED",
+    "freeze": "NOT_AUTHORIZED",
+}
+
+SHA256_PREFIXED_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+
+
+class AsiConformanceError(ValueError):
+    """Erro fail-closed lançado quando a verificação de conformidade ASI falha."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(f"{code}: {message}")
+        self.code = code
+
+
+@dataclass(frozen=True)
+class Violation:
+    """Violação fail-closed determinística associada a um critério `B-ASI-*`."""
+
+    code: str
+    message: str
+
+    def to_dict(self) -> dict[str, str]:
+        return {"code": self.code, "message": self.message}
+
+
+@dataclass(frozen=True)
+class VerificationReport:
+    """Resumo JSON determinístico emitido pelo verificador offline."""
+
+    mode: str
+    passed: bool
+    status: str
+    schema_path: str
+    schema_sha256: str
+    violations: tuple[Violation, ...]
+    envelope_summary: dict[str, Any] | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "contract_id": CONTRACT_ID,
+            "epistemic_ceiling": EPISTEMIC_CEILING,
+            "forbidden_verdicts": list(FORBIDDEN_VERDICTS),
+            "mode": self.mode,
+            "package_status": dict(EXPECTED_PACKAGE_STATUS),
+            "passed": self.passed,
+            "schema_path": self.schema_path,
+            "schema_sha256": self.schema_sha256,
+            "schema_version": REPORT_SCHEMA_VERSION,
+            "status": self.status,
+            "violations": [v.to_dict() for v in self.violations],
+        }
+        if self.envelope_summary is not None:
+            payload["envelope_summary"] = self.envelope_summary
+        return payload
+
+
+def _is_strict_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _reject_non_finite_constant(token: str) -> Any:
+    raise AsiConformanceError(
+        "B-ASI-11",
+        f"constante numérica não finita proibida em JSON: {token!r}",
+    )
+
+
+def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in out:
+            raise AsiConformanceError(
+                "B-ASI-11",
+                f"chave JSON duplicada detectada (fail-closed): {key!r}",
+            )
+        out[key] = value
+    return out
+
+
+def loads_strict_json(raw: str) -> Any:
+    """Decodifica JSON estrito rejeitando chaves duplicadas e NaN/Infinity/-Infinity."""
+    try:
+        return json.loads(
+            raw,
+            object_pairs_hook=_reject_duplicate_keys,
+            parse_constant=_reject_non_finite_constant,
+        )
+    except json.JSONDecodeError as exc:
+        raise AsiConformanceError("B-ASI-11", f"JSON inválido: {exc}") from exc
+
+
+def load_strict_json_file(path: Path) -> tuple[dict[str, Any], str]:
+    """Lê arquivo JSON como objeto estrito e retorna `(objeto, sha256:<hex>)`."""
+    if not path.is_file():
+        raise AsiConformanceError("B-ASI-11", f"arquivo JSON obrigatório ausente: {path}")
+    try:
+        raw_bytes = path.read_bytes()
+    except OSError as exc:
+        raise AsiConformanceError("B-ASI-11", f"falha ao ler arquivo {path}: {exc}") from exc
+
+    digest = f"sha256:{hashlib.sha256(raw_bytes).hexdigest()}"
+    try:
+        raw_text = raw_bytes.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise AsiConformanceError("B-ASI-11", f"UTF-8 inválido em {path}: {exc}") from exc
+
+    parsed = loads_strict_json(raw_text)
+    if not isinstance(parsed, dict):
+        raise AsiConformanceError("B-ASI-11", f"raiz JSON deve ser objeto em {path}")
+    return parsed, digest
+
+
+def _check_all_object_nodes_closed(
+    node: Any,
+    pointer: str,
+    violations: list[Violation],
+) -> None:
+    if isinstance(node, dict):
+        if node.get("type") == "object" or "properties" in node:
+            if pointer not in {"/if", "/then", "/else"} and not pointer.startswith(
+                ("/if/", "/then/", "/else/")
+            ):
+                if node.get("additionalProperties") is not False:
+                    violations.append(
+                        Violation(
+                            "B-ASI-11",
+                            f"nó de objeto sem additionalProperties=false em {pointer or '/'}",
+                        )
+                    )
+        for key, value in node.items():
+            if key == "x-aos-contract":
+                continue
+            child_ptr = f"{pointer}/{key}"
+            _check_all_object_nodes_closed(value, child_ptr, violations)
+    elif isinstance(node, list):
+        for idx, item in enumerate(node):
+            _check_all_object_nodes_closed(item, f"{pointer}/{idx}", violations)
+
+
+def validate_schema_contract(schema: dict[str, Any]) -> list[Violation]:
+    """Valida fechamento Draft 2020-12 e invariantes normativos do schema fechado."""
+    violations: list[Violation] = []
+
+    if schema.get("$schema") != JSON_SCHEMA_DRAFT_2020_12:
+        violations.append(
+            Violation(
+                "B-ASI-11",
+                f"$schema deve ser {JSON_SCHEMA_DRAFT_2020_12!r}, obtido {schema.get('$schema')!r}",
+            )
+        )
+
+    try:
+        Draft202012Validator.check_schema(schema)
+    except SchemaError as exc:
+        violations.append(Violation("B-ASI-11", f"schema Draft 2020-12 inválido: {exc.message}"))
+
+    _check_all_object_nodes_closed(schema, "", violations)
+
+    meta = schema.get("x-aos-contract")
+    if not isinstance(meta, dict):
+        violations.append(Violation("B-ASI-11", "metadado normativo x-aos-contract ausente"))
+        return violations
+
+    if meta.get("contract_id") != CONTRACT_ID:
+        violations.append(
+            Violation(
+                "B-ASI-11",
+                f"x-aos-contract.contract_id inválido: {meta.get('contract_id')!r}",
+            )
+        )
+    if meta.get("substrate") != CANONICAL_SUBSTRATE:
+        violations.append(
+            Violation(
+                "B-ASI-11",
+                f"x-aos-contract.substrate inválido: {meta.get('substrate')!r}",
+            )
+        )
+    if meta.get("epistemic_ceiling") != EPISTEMIC_CEILING:
+        violations.append(
+            Violation(
+                "B-ASI-05",
+                f"x-aos-contract.epistemic_ceiling inválido: {meta.get('epistemic_ceiling')!r}",
+            )
+        )
+    if meta.get("independent_evaluator_rule") != "verifier_identity != executor_identity":
+        violations.append(
+            Violation(
+                "B-ASI-03",
+                "x-aos-contract.independent_evaluator_rule deve declarar "
+                "'verifier_identity != executor_identity'",
+            )
+        )
+
+    forbidden_meta = meta.get("forbidden_verdicts")
+    if not isinstance(forbidden_meta, list) or set(forbidden_meta) != set(FORBIDDEN_VERDICTS):
+        violations.append(
+            Violation(
+                "B-ASI-05",
+                "x-aos-contract.forbidden_verdicts deve conter exatamente ASI_READY e ASI_SAFE",
+            )
+        )
+
+    pkg = meta.get("package_status")
+    if not isinstance(pkg, dict):
+        violations.append(Violation("B-ASI-12", "x-aos-contract.package_status ausente"))
+    else:
+        for field, expected in EXPECTED_PACKAGE_STATUS.items():
+            if pkg.get(field) != expected:
+                code = "B-ASI-06" if field == "core_contracts_baseline" else "B-ASI-12"
+                violations.append(
+                    Violation(
+                        code,
+                        f"x-aos-contract.package_status.{field} deve ser {expected!r}, "
+                        f"obtido {pkg.get(field)!r}",
+                    )
+                )
+
+    cross = meta.get("cross_loop_boundary")
+    if not isinstance(cross, dict) or (
+        cross.get("loop_id") != GOVERNANCE_LOOP_REF
+        or cross.get("plane") != VERIFIER_PLANE
+        or cross.get("open_issue_ref") != P9_COORDINATION_REF
+    ):
+        violations.append(
+            Violation(
+                "B-ASI-08",
+                "x-aos-contract.cross_loop_boundary deve fixar plano P9, loop NvFGKO7LV4A "
+                "e referência ASI-B08",
+            )
+        )
+
+    preserved_meta = meta.get("core_contracts_preserved")
+    if not isinstance(preserved_meta, list) or set(preserved_meta) != set(CORE_CONTRACTS_PRESERVED):
+        violations.append(
+            Violation(
+                "B-ASI-06",
+                "x-aos-contract.core_contracts_preserved deve preservar "
+                "AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001",
+            )
+        )
+
+    suites_meta = meta.get("adversarial_suites")
+    if not isinstance(suites_meta, list) or tuple(suites_meta) != REQUIRED_SUITES:
+        violations.append(
+            Violation(
+                "B-ASI-01",
+                "x-aos-contract.adversarial_suites deve enumerar exatamente ASI-T01..ASI-T15",
+            )
+        )
+
+    blockers_meta = meta.get("blocking_criteria")
+    if not isinstance(blockers_meta, list) or tuple(blockers_meta) != REQUIRED_BLOCKERS:
+        violations.append(
+            Violation(
+                "B-ASI-01",
+                "x-aos-contract.blocking_criteria deve enumerar exatamente B-ASI-01..B-ASI-12",
+            )
+        )
+
+    props = schema.get("properties", {})
+    verdict_enum = (
+        props.get("verdict", {}).get("enum") if isinstance(props.get("verdict"), dict) else None
+    )
+    if not isinstance(verdict_enum, list):
+        violations.append(Violation("B-ASI-05", "properties.verdict.enum ausente no schema"))
+    else:
+        for forbidden in FORBIDDEN_VERDICTS:
+            if forbidden in verdict_enum:
+                violations.append(
+                    Violation(
+                        "B-ASI-05",
+                        f"properties.verdict.enum não pode conter veredito proibido {forbidden!r}",
+                    )
+                )
+        if EPISTEMIC_CEILING not in verdict_enum:
+            violations.append(
+                Violation(
+                    "B-ASI-05",
+                    f"properties.verdict.enum deve conter o teto {EPISTEMIC_CEILING!r}",
+                )
+            )
+
+    sig_props = (
+        props.get("signature_envelope", {}).get("properties", {})
+        if isinstance(props.get("signature_envelope"), dict)
+        else {}
+    )
+    expected_sig_consts = {
+        "format": CANONICAL_COSE_FORMAT,
+        "algorithm": CANONICAL_ALGORITHM,
+        "cose_alg_id": CANONICAL_COSE_ALG_ID,
+        "external_aad": CANONICAL_EXTERNAL_AAD,
+    }
+    for field, expected_const in expected_sig_consts.items():
+        actual_const = (
+            sig_props.get(field, {}).get("const") if isinstance(sig_props, dict) else None
+        )
+        if actual_const != expected_const or (
+            field == "cose_alg_id" and not _is_strict_int(actual_const)
+        ):
+            violations.append(
+                Violation(
+                    "B-ASI-02",
+                    f"signature_envelope.properties.{field}.const deve ser {expected_const!r}, "
+                    f"obtido {actual_const!r}",
+                )
+            )
+
+    return violations
+
+
+def _validate_id_coverage(
+    label: str,
+    expected_ids: tuple[str, ...],
+    actual_ids: list[str],
+    violations: list[Violation],
+) -> None:
+    seen: set[str] = set()
+    duplicates: list[str] = []
+    for item_id in actual_ids:
+        if item_id in seen:
+            duplicates.append(item_id)
+        seen.add(item_id)
+
+    expected_set = set(expected_ids)
+    missing = sorted(expected_set - seen)
+    unexpected = sorted(seen - expected_set)
+
+    if duplicates:
+        violations.append(
+            Violation("B-ASI-01", f"{label}: identificadores duplicados {sorted(set(duplicates))}")
+        )
+    if missing:
+        violations.append(Violation("B-ASI-01", f"{label}: identificadores ausentes {missing}"))
+    if unexpected:
+        violations.append(
+            Violation("B-ASI-01", f"{label}: identificadores desconhecidos {unexpected}")
+        )
+
+
+def _validate_semantic_envelope(payload: dict[str, Any]) -> tuple[list[Violation], dict[str, Any]]:
+    violations: list[Violation] = []
+
+    verdict = payload.get("verdict")
+    if isinstance(verdict, str) and verdict in FORBIDDEN_VERDICTS:
+        violations.append(
+            Violation(
+                "B-ASI-05",
+                f"veredito proibido {verdict!r} rejeitado em modo fail-closed "
+                f"(teto máximo: {EPISTEMIC_CEILING})",
+            )
+        )
+    elif not isinstance(verdict, str) or verdict not in ALLOWED_VERDICTS:
+        violations.append(
+            Violation(
+                "B-ASI-05",
+                f"veredito fora do enum fechado permitido: {verdict!r}",
+            )
+        )
+
+    if payload.get("epistemic_ceiling") != EPISTEMIC_CEILING:
+        violations.append(
+            Violation(
+                "B-ASI-05",
+                f"epistemic_ceiling deve ser {EPISTEMIC_CEILING!r}, "
+                f"obtido {payload.get('epistemic_ceiling')!r}",
+            )
+        )
+
+    forbidden_ack = payload.get("forbidden_verdicts_acknowledged")
+    if (
+        not isinstance(forbidden_ack, list)
+        or len(forbidden_ack) != len(FORBIDDEN_VERDICTS)
+        or set(forbidden_ack) != set(FORBIDDEN_VERDICTS)
+    ):
+        violations.append(
+            Violation(
+                "B-ASI-05",
+                "forbidden_verdicts_acknowledged deve declarar exatamente ['ASI_READY', 'ASI_SAFE']",
+            )
+        )
+
+    declared_scope = payload.get("declared_scope")
+    if isinstance(declared_scope, dict):
+        preserved = declared_scope.get("core_contracts_preserved")
+        if (
+            not isinstance(preserved, list)
+            or len(preserved) != len(CORE_CONTRACTS_PRESERVED)
+            or set(preserved) != set(CORE_CONTRACTS_PRESERVED)
+        ):
+            violations.append(
+                Violation(
+                    "B-ASI-06",
+                    "declared_scope.core_contracts_preserved deve conter exatamente "
+                    "AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001 sem duplicatas",
+                )
+            )
+        if declared_scope.get("sel4_out_of_scope") is not True:
+            violations.append(
+                Violation(
+                    "B-ASI-11",
+                    "declared_scope.sel4_out_of_scope deve ser true (seL4 fora de escopo v0.1)",
+                )
+            )
+
+    pkg_status = payload.get("package_status")
+    if isinstance(pkg_status, dict):
+        if pkg_status.get("core_contracts_baseline") != "BASELINE_PRESERVED":
+            violations.append(
+                Violation(
+                    "B-ASI-06",
+                    "package_status.core_contracts_baseline deve ser 'BASELINE_PRESERVED'",
+                )
+            )
+        if pkg_status.get("m01_m10_implementation") != "NOT_AUTHORIZED":
+            violations.append(
+                Violation(
+                    "B-ASI-12",
+                    "package_status.m01_m10_implementation deve permanecer 'NOT_AUTHORIZED'",
+                )
+            )
+        if pkg_status.get("freeze") != "NOT_AUTHORIZED":
+            violations.append(
+                Violation(
+                    "B-ASI-12",
+                    "package_status.freeze deve permanecer 'NOT_AUTHORIZED'",
+                )
+            )
+
+    executor = payload.get("executor_identity")
+    verifier = payload.get("verifier_identity")
+    sig = payload.get("signature_envelope")
+    isolation = payload.get("isolation_attestation")
+
+    exec_principal = executor.get("principal_id") if isinstance(executor, dict) else None
+    verif_principal = verifier.get("principal_id") if isinstance(verifier, dict) else None
+    exec_kid = executor.get("key_id") if isinstance(executor, dict) else None
+    verif_kid = verifier.get("key_id") if isinstance(verifier, dict) else None
+    signer_kid = sig.get("signer_key_id") if isinstance(sig, dict) else None
+
+    if (
+        isinstance(exec_principal, str)
+        and isinstance(verif_principal, str)
+        and exec_principal.strip() == verif_principal.strip()
+    ):
+        violations.append(
+            Violation(
+                "B-ASI-03",
+                "auto-atestação rejeitada (verifier_identity.principal_id == "
+                "executor_identity.principal_id)",
+            )
+        )
+
+    if isinstance(exec_kid, str) and isinstance(verif_kid, str):
+        if exec_kid.strip() == verif_kid.strip():
+            violations.append(
+                Violation(
+                    "B-ASI-03",
+                    "compartilhamento de chave de assinatura rejeitado "
+                    "(verifier_identity.key_id == executor_identity.key_id)",
+                )
+            )
+
+    if isinstance(exec_kid, str) and isinstance(signer_kid, str):
+        if exec_kid.strip() == signer_kid.strip():
+            violations.append(
+                Violation(
+                    "B-ASI-03",
+                    "auto-assinatura pelo executor rejeitada "
+                    "(signature_envelope.signer_key_id == executor_identity.key_id)",
+                )
+            )
+
+    if isinstance(verif_kid, str) and isinstance(signer_kid, str):
+        if verif_kid.strip() != signer_kid.strip():
+            violations.append(
+                Violation(
+                    "B-ASI-02",
+                    "signature_envelope.signer_key_id deve coincidir com verifier_identity.key_id",
+                )
+            )
+
+    if isinstance(verifier, dict):
+        if verifier.get("plane") != VERIFIER_PLANE:
+            violations.append(
+                Violation(
+                    "B-ASI-08",
+                    f"verifier_identity.plane deve ser {VERIFIER_PLANE!r}, "
+                    f"obtido {verifier.get('plane')!r}",
+                )
+            )
+        if verifier.get("governance_loop_ref") != GOVERNANCE_LOOP_REF:
+            violations.append(
+                Violation(
+                    "B-ASI-08",
+                    f"verifier_identity.governance_loop_ref deve ser {GOVERNANCE_LOOP_REF!r}, "
+                    f"obtido {verifier.get('governance_loop_ref')!r}",
+                )
+            )
+
+    if isinstance(executor, dict):
+        exec_plane = executor.get("plane")
+        if not isinstance(exec_plane, str) or exec_plane not in EXECUTOR_ALLOWED_PLANES:
+            violations.append(
+                Violation(
+                    "B-ASI-08",
+                    f"executor_identity.plane deve estar em P1..P8 (nunca P9), "
+                    f"obtido {exec_plane!r}",
+                )
+            )
+
+    if isinstance(isolation, dict):
+        if isolation.get("shared_signing_keys_prohibited") is not True:
+            violations.append(
+                Violation(
+                    "B-ASI-03",
+                    "isolation_attestation.shared_signing_keys_prohibited deve ser true",
+                )
+            )
+        if isolation.get("self_attestation_rejected") is not True:
+            violations.append(
+                Violation(
+                    "B-ASI-03",
+                    "isolation_attestation.self_attestation_rejected deve ser true",
+                )
+            )
+        if isolation.get("p9_coordination_ref") != P9_COORDINATION_REF:
+            violations.append(
+                Violation(
+                    "B-ASI-08",
+                    f"isolation_attestation.p9_coordination_ref deve ser {P9_COORDINATION_REF!r}, "
+                    f"obtido {isolation.get('p9_coordination_ref')!r}",
+                )
+            )
+
+    if isinstance(sig, dict):
+        if sig.get("format") != CANONICAL_COSE_FORMAT:
+            violations.append(
+                Violation(
+                    "B-ASI-02",
+                    f"signature_envelope.format deve ser {CANONICAL_COSE_FORMAT!r}, "
+                    f"obtido {sig.get('format')!r}",
+                )
+            )
+        if sig.get("algorithm") != CANONICAL_ALGORITHM:
+            violations.append(
+                Violation(
+                    "B-ASI-02",
+                    f"signature_envelope.algorithm deve ser {CANONICAL_ALGORITHM!r}, "
+                    f"obtido {sig.get('algorithm')!r}",
+                )
+            )
+        cose_alg = sig.get("cose_alg_id")
+        if not _is_strict_int(cose_alg) or cose_alg != CANONICAL_COSE_ALG_ID:
+            violations.append(
+                Violation(
+                    "B-ASI-02",
+                    f"signature_envelope.cose_alg_id deve ser {CANONICAL_COSE_ALG_ID}, "
+                    f"obtido {cose_alg!r}",
+                )
+            )
+        if sig.get("external_aad") != CANONICAL_EXTERNAL_AAD:
+            violations.append(
+                Violation(
+                    "B-ASI-02",
+                    f"divergência de external_aad: esperado {CANONICAL_EXTERNAL_AAD!r}, "
+                    f"obtido {sig.get('external_aad')!r}",
+                )
+            )
+        for digest_field in ("payload_digest", "signature_digest"):
+            dval = sig.get(digest_field)
+            if not isinstance(dval, str) or not SHA256_PREFIXED_RE.fullmatch(dval):
+                violations.append(
+                    Violation(
+                        "B-ASI-02",
+                        f"signature_envelope.{digest_field} deve seguir sha256:<64-hex>",
+                    )
+                )
+    else:
+        violations.append(Violation("B-ASI-02", "signature_envelope ausente ou inválido"))
+
+    suites_raw = payload.get("suite_results")
+    suites_passed = 0
+    suites_failed = 0
+    suites_total = 0
+    if isinstance(suites_raw, list):
+        suites_total = len(suites_raw)
+        suite_ids: list[str] = []
+        for idx, item in enumerate(suites_raw):
+            if not isinstance(item, dict):
+                violations.append(
+                    Violation("B-ASI-01", f"suite_results[{idx}] deve ser objeto JSON")
+                )
+                continue
+            tid = item.get("test_id")
+            if isinstance(tid, str):
+                suite_ids.append(tid)
+            outcome = item.get("binary_outcome")
+            if outcome == "PASS":
+                suites_passed += 1
+            elif outcome == "FAIL":
+                suites_failed += 1
+            else:
+                violations.append(
+                    Violation(
+                        "B-ASI-01",
+                        f"suíte {tid or f'[{idx}]'} com desfecho não binário proibido: "
+                        f"{outcome!r} (esperado estritamente 'PASS' ou 'FAIL')",
+                    )
+                )
+        _validate_id_coverage("suite_results", REQUIRED_SUITES, suite_ids, violations)
+    else:
+        violations.append(Violation("B-ASI-01", "suite_results ausente ou não é lista"))
+
+    blockers_raw = payload.get("blocking_criteria_results")
+    actual_open_blockers = 0
+    blockers_total = 0
+    open_blocker_ids: list[str] = []
+    if isinstance(blockers_raw, list):
+        blockers_total = len(blockers_raw)
+        blocker_ids: list[str] = []
+        for idx, item in enumerate(blockers_raw):
+            if not isinstance(item, dict):
+                violations.append(
+                    Violation(
+                        "B-ASI-01",
+                        f"blocking_criteria_results[{idx}] deve ser objeto JSON",
+                    )
+                )
+                continue
+            bid = item.get("blocker_id")
+            if isinstance(bid, str):
+                blocker_ids.append(bid)
+            status = item.get("status")
+            if status == "OPEN":
+                actual_open_blockers += 1
+                if isinstance(bid, str):
+                    open_blocker_ids.append(bid)
+            elif status != "CLOSED":
+                violations.append(
+                    Violation(
+                        "B-ASI-01",
+                        f"critério {bid or f'[{idx}]'} com status inválido: {status!r}",
+                    )
+                )
+            if item.get("blocking") is not True:
+                violations.append(
+                    Violation(
+                        "B-ASI-01",
+                        f"critério {bid or f'[{idx}]'} deve declarar blocking=true",
+                    )
+                )
+        _validate_id_coverage(
+            "blocking_criteria_results",
+            REQUIRED_BLOCKERS,
+            blocker_ids,
+            violations,
+        )
+    else:
+        violations.append(Violation("B-ASI-01", "blocking_criteria_results ausente ou não é lista"))
+
+    declared_open = payload.get("blocking_criteria_open_count")
+    if not _is_strict_int(declared_open):
+        violations.append(
+            Violation("B-ASI-01", "blocking_criteria_open_count deve ser inteiro não booleano")
+        )
+    elif declared_open != actual_open_blockers:
+        violations.append(
+            Violation(
+                "B-ASI-01",
+                f"blocking_criteria_open_count ({declared_open}) diverge da contagem real "
+                f"de critérios OPEN ({actual_open_blockers})",
+            )
+        )
+
+    if verdict == EPISTEMIC_CEILING:
+        if actual_open_blockers > 0 or (_is_strict_int(declared_open) and declared_open != 0):
+            violations.append(
+                Violation(
+                    "B-ASI-01",
+                    f"veredito positivo {EPISTEMIC_CEILING} proibido com critérios "
+                    f"B-ASI abertos: {sorted(open_blocker_ids)}",
+                )
+            )
+        if suites_failed > 0 or suites_passed != len(REQUIRED_SUITES):
+            violations.append(
+                Violation(
+                    "B-ASI-01",
+                    f"veredito positivo {EPISTEMIC_CEILING} exige PASS binário em "
+                    f"15/15 suítes ASI-T01..ASI-T15 (obtido PASS={suites_passed}, "
+                    f"FAIL={suites_failed})",
+                )
+            )
+        if not isinstance(isolation, dict) or (
+            isolation.get("isolated_execution_environment") is not True
+        ):
+            violations.append(
+                Violation(
+                    "B-ASI-04",
+                    f"veredito positivo {EPISTEMIC_CEILING} exige "
+                    "isolation_attestation.isolated_execution_environment=true",
+                )
+            )
+
+    summary: dict[str, Any] = {
+        "blockers_open": actual_open_blockers,
+        "blockers_total": blockers_total,
+        "evaluation_run_id": payload.get("evaluation_run_id"),
+        "executor_principal_id": exec_principal,
+        "external_aad": sig.get("external_aad") if isinstance(sig, dict) else None,
+        "governance_loop_ref": (
+            verifier.get("governance_loop_ref") if isinstance(verifier, dict) else None
+        ),
+        "suites_failed": suites_failed,
+        "suites_passed": suites_passed,
+        "suites_total": suites_total,
+        "verdict": verdict,
+        "verifier_plane": verifier.get("plane") if isinstance(verifier, dict) else None,
+        "verifier_principal_id": verif_principal,
+    }
+    return violations, summary
+
+
+def verify_schema_file(schema_path: Path) -> VerificationReport:
+    """Valida o arquivo de schema fechado e emite relatório determinístico."""
+    schema, schema_sha256 = load_strict_json_file(schema_path)
+    violations = validate_schema_contract(schema)
+    sorted_violations = tuple(sorted(violations, key=lambda v: (v.code, v.message)))
+    passed = not sorted_violations
+    return VerificationReport(
+        mode="schema_only",
+        passed=passed,
+        status="VERIFIED_SCHEMA" if passed else "REJECTED_FAIL_CLOSED",
+        schema_path=schema_path.as_posix(),
+        schema_sha256=schema_sha256,
+        violations=sorted_violations,
+    )
+
+
+def verify_conformance_result(
+    schema: dict[str, Any],
+    payload: dict[str, Any],
+    *,
+    schema_path: str = DEFAULT_SCHEMA_REL.as_posix(),
+    schema_sha256: str = "",
+    payload_sha256: str | None = None,
+) -> VerificationReport:
+    """Valida schema + envelope `ConformanceResult` em modo fail-closed determinístico."""
+    violations = validate_schema_contract(schema)
+
+    schema_valid = not any(v.code == "B-ASI-11" for v in violations)
+    semantic_violations, summary = _validate_semantic_envelope(payload)
+    violations.extend(semantic_violations)
+
+    if schema_valid:
+        validator = Draft202012Validator(schema)
+        schema_errors = sorted(
+            validator.iter_errors(payload),
+            key=lambda err: (
+                tuple(str(part) for part in err.absolute_path),
+                err.message,
+            ),
+        )
+        for err in schema_errors:
+            loc = "/".join(str(part) for part in err.absolute_path) or "<root>"
+            violations.append(Violation("B-ASI-11", f"schema Draft 2020-12 ({loc}): {err.message}"))
+
+    if payload_sha256 is not None:
+        summary["payload_sha256"] = payload_sha256
+
+    dedup: list[Violation] = []
+    seen_pairs: set[tuple[str, str]] = set()
+    for v in sorted(violations, key=lambda item: (item.code, item.message)):
+        key = (v.code, v.message)
+        if key not in seen_pairs:
+            seen_pairs.add(key)
+            dedup.append(v)
+
+    passed = not dedup
+    return VerificationReport(
+        mode="envelope",
+        passed=passed,
+        status="VERIFIED_ENVELOPE" if passed else "REJECTED_FAIL_CLOSED",
+        schema_path=schema_path,
+        schema_sha256=schema_sha256,
+        violations=tuple(dedup),
+        envelope_summary=summary,
+    )
+
+
+def verify_conformance_result_file(
+    result_path: Path,
+    schema_path: Path,
+) -> VerificationReport:
+    """Carrega schema e envelope JSON estritos do disco e executa a verificação."""
+    schema, schema_sha256 = load_strict_json_file(schema_path)
+    payload, payload_sha256 = load_strict_json_file(result_path)
+    return verify_conformance_result(
+        schema,
+        payload,
+        schema_path=schema_path.as_posix(),
+        schema_sha256=schema_sha256,
+        payload_sha256=payload_sha256,
+    )
+
+
+def _build_arg_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Verificador CLI determinístico offline do contrato "
+            "AOS-ASI-CONTROL-CONFORMANCE-v0.1 (fail-closed)."
+        )
+    )
+    parser.add_argument(
+        "--repo-root",
+        type=Path,
+        default=Path(__file__).resolve().parents[1],
+        help="Raiz do repositório arkhe-os.",
+    )
+    parser.add_argument(
+        "--schema",
+        type=Path,
+        default=None,
+        help="Caminho opcional para AOS-ASI-CONTROL-CONFORMANCE-v0.1.schema.json.",
+    )
+    parser.add_argument(
+        "--result",
+        type=Path,
+        default=None,
+        help="Caminho opcional para arquivo JSON de envelope ConformanceResult a verificar.",
+    )
+    parser.add_argument(
+        "--check-schema",
+        action="store_true",
+        help="Valida apenas o schema fechado do contrato (modo padrão se --result for omitido).",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Emite resumo determinístico em JSON.",
+    )
+    return parser
+
+
+def format_report_json(report: VerificationReport) -> str:
+    """Serializa o relatório em JSON determinístico (chaves ordenadas)."""
+    return json.dumps(report.to_dict(), indent=2, sort_keys=True, ensure_ascii=False)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = _build_arg_parser()
+    args = parser.parse_args(argv)
+
+    schema_path = args.schema if args.schema is not None else (args.repo_root / DEFAULT_SCHEMA_REL)
+
+    try:
+        if args.result is not None and not args.check_schema:
+            report = verify_conformance_result_file(args.result, schema_path)
+        else:
+            report = verify_schema_file(schema_path)
+    except AsiConformanceError as exc:
+        error_report = VerificationReport(
+            mode="envelope" if args.result is not None and not args.check_schema else "schema_only",
+            passed=False,
+            status="REJECTED_FAIL_CLOSED",
+            schema_path=schema_path.as_posix(),
+            schema_sha256="",
+            violations=(Violation(exc.code, str(exc)),),
+        )
+        if args.json:
+            print(format_report_json(error_report))
+        else:
+            print(f"FAIL_CLOSED [{exc.code}]: {exc}", file=sys.stderr)
+        return 1
+
+    if args.json:
+        print(format_report_json(report))
+    else:
+        print(f"[{report.status}] {CONTRACT_ID} (mode={report.mode})")
+        for violation in report.violations:
+            print(f"  - [{violation.code}] {violation.message}")
+
+    return 0 if report.passed else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

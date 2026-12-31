@@ -139,6 +139,13 @@ REQUIRED_CHILD_CONTRACTS: tuple[tuple[str, str], ...] = (
 
 RIM_CONTRACT_ID = "ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1"
 RIM_CONTRACT_REL_PATH = "docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md"
+REQUIRED_CROSSWALK_SECTION_HEADING = "Crosswalk de Planos e Invariantes F0"
+REQUIRED_CROSSWALK_PLANES: tuple[str, ...] = ("P7", "P8", "P9")
+REQUIRED_LOCAL_PACKAGING_INVARIANTS: tuple[str, ...] = ("AL-PKG-I01", "AL-PKG-I02")
+REQUIRED_CROSSWALK_INVARIANTS: tuple[str, ...] = (
+    *(f"AL-I{i:02d}" for i in range(1, 13)),
+    *REQUIRED_LOCAL_PACKAGING_INVARIANTS,
+)
 
 REQUIRED_PLANE_IDS: tuple[str, ...] = tuple(f"P{i}" for i in range(1, 11))
 
@@ -471,7 +478,7 @@ def validate_arkhe_linux_distribution_architecture_text(content: str) -> None:
             f"{REQUIRED_EDGE_TELEMETRY_AXIOM}"
         )
 
-    # Índice normativo dos contratos filhos (Boot + 5 DNS + Governança/MAC + Empacotamento)
+    # Índice normativo dos contratos filhos (Boot + RIM + 5 DNS + Governança/MAC + Empacotamento)
     try:
         child_rows = _extract_marked_table_rows(content, "AL-CHILD-CONTRACTS")
     except ValueError as exc:
@@ -483,6 +490,49 @@ def validate_arkhe_linux_distribution_architecture_text(content: str) -> None:
             f"índice de contratos filhos esperado {list(REQUIRED_CHILD_CONTRACTS)}, "
             f"encontrado {child_pairs}"
         )
+
+    # Crosswalk normativo de planos (P7/P8/P9) e invariantes F0 (AL-I01..AL-I12 + AL-I13/AL-I14)
+    if REQUIRED_CROSSWALK_SECTION_HEADING not in content:
+        errors.append(
+            f"seção obrigatória de crosswalk ausente no contrato: "
+            f"{REQUIRED_CROSSWALK_SECTION_HEADING}"
+        )
+
+    try:
+        plane_cw_rows = _extract_marked_table_rows(content, "AL-PLANE-CROSSWALK")
+    except ValueError as exc:
+        errors.append(str(exc))
+        plane_cw_rows = []
+    plane_cw_ids = [row[0].strip("`") for row in plane_cw_rows]
+    if plane_cw_ids != list(REQUIRED_CROSSWALK_PLANES):
+        errors.append(
+            f"crosswalk de planos esperado {list(REQUIRED_CROSSWALK_PLANES)}, "
+            f"encontrado {plane_cw_ids}"
+        )
+    plane_cw_text = "\n".join(" | ".join(row) for row in plane_cw_rows)
+    for token in ("P8 AGI.go", "P7_ARKHE_TRUST_LAYER", "P8_AGI_GO_RUNTIME"):
+        if token not in plane_cw_text:
+            errors.append(f"referência obrigatória ausente em AL-PLANE-CROSSWALK: {token}")
+
+    try:
+        inv_cw_rows = _extract_marked_table_rows(content, "AL-INVARIANT-CROSSWALK")
+    except ValueError as exc:
+        errors.append(str(exc))
+        inv_cw_rows = []
+    inv_cw_ids = [row[0].strip("`") for row in inv_cw_rows]
+    if inv_cw_ids != list(REQUIRED_CROSSWALK_INVARIANTS):
+        errors.append(
+            f"crosswalk de invariantes esperado {list(REQUIRED_CROSSWALK_INVARIANTS)}, "
+            f"encontrado {inv_cw_ids}"
+        )
+    inv_cw_by_id = {row[0].strip("`"): row for row in inv_cw_rows if len(row) >= 5}
+    for local_id in REQUIRED_LOCAL_PACKAGING_INVARIANTS:
+        row = inv_cw_by_id.get(local_id)
+        if row is None or "LOCAL_PACKAGING_MAPPED" not in row[-1]:
+            errors.append(
+                f"invariante local de empacotamento {local_id} deve estar mapeado com status "
+                f"LOCAL_PACKAGING_MAPPED em AL-INVARIANT-CROSSWALK"
+            )
 
     # 12 Invariantes (AL-I01..AL-I12)
     try:
@@ -745,6 +795,59 @@ def validate_arkhe_linux_baseline_status_manifest(repo_root: Path) -> None:
     if "OPEN_DEFERRED_TO_PR2" in raw_text:
         errors.append("marcador obsoleto OPEN_DEFERRED_TO_PR2 ainda presente no manifesto")
 
+    crosswalk = data.get("f0_taxonomy_crosswalk")
+    if not isinstance(crosswalk, dict):
+        errors.append("bloco f0_taxonomy_crosswalk ausente ou inválido no manifesto")
+    else:
+        if crosswalk.get("child_contracts_unified") is not True:
+            errors.append("f0_taxonomy_crosswalk.child_contracts_unified deve ser true")
+        rim_entry = crosswalk.get("rim_indexed_in_child_contracts")
+        if not isinstance(rim_entry, dict) or (
+            rim_entry.get("contract_id") != RIM_CONTRACT_ID
+            or rim_entry.get("path") != RIM_CONTRACT_REL_PATH
+        ):
+            errors.append(
+                f"f0_taxonomy_crosswalk.rim_indexed_in_child_contracts deve referenciar "
+                f"{RIM_CONTRACT_ID} ({RIM_CONTRACT_REL_PATH})"
+            )
+
+        cw_planes = crosswalk.get("planes")
+        if not isinstance(cw_planes, list):
+            errors.append("f0_taxonomy_crosswalk.planes ausente ou inválido no manifesto")
+        else:
+            cw_plane_ids = [
+                item.get("canonical_plane") for item in cw_planes if isinstance(item, dict)
+            ]
+            if tuple(cw_plane_ids) != REQUIRED_CROSSWALK_PLANES:
+                errors.append(
+                    f"f0_taxonomy_crosswalk.planes esperados {list(REQUIRED_CROSSWALK_PLANES)}, "
+                    f"encontrados {cw_plane_ids}"
+                )
+
+        cw_invs = crosswalk.get("invariants")
+        if not isinstance(cw_invs, list):
+            errors.append("f0_taxonomy_crosswalk.invariants ausente ou inválido no manifesto")
+        else:
+            cw_inv_ids = [item.get("id") for item in cw_invs if isinstance(item, dict)]
+            if tuple(cw_inv_ids) != REQUIRED_CROSSWALK_INVARIANTS:
+                errors.append(
+                    f"f0_taxonomy_crosswalk.invariants esperados "
+                    f"{list(REQUIRED_CROSSWALK_INVARIANTS)}, encontrados {cw_inv_ids}"
+                )
+            cw_inv_map = {item.get("id"): item for item in cw_invs if isinstance(item, dict)}
+            for local_id in REQUIRED_LOCAL_PACKAGING_INVARIANTS:
+                entry = cw_inv_map.get(local_id)
+                if not isinstance(entry, dict) or entry.get("local_child_invariant") is not True:
+                    errors.append(
+                        f"f0_taxonomy_crosswalk.invariants[{local_id!r}] deve marcar "
+                        f"local_child_invariant=true"
+                    )
+                elif not entry.get("root_equivalents"):
+                    errors.append(
+                        f"f0_taxonomy_crosswalk.invariants[{local_id!r}] deve declarar "
+                        f"root_equivalents não vazio"
+                    )
+
     if errors:
         joined = "\n - ".join(errors)
         raise ValueError(
@@ -843,6 +946,35 @@ def test_arkhe_linux_distribution_architecture_contract_fail_closed() -> None:
     validate_arkhe_linux_distribution_architecture_contract(REPO_ROOT)
     validate_arkhe_linux_baseline_status_manifest(REPO_ROOT)
     validate_all_arkhe_linux_json_manifests_fail_closed(REPO_ROOT)
+    validate_arkhe_linux_child_contracts_exist(REPO_ROOT)
+
+
+def test_child_contracts_and_crosswalk() -> None:
+    """Teste consumidor do crosswalk taxonômico F0 (P7/P8/P9, AL-I01..AL-I12, AL-PKG-I01/I02) e RIM."""
+    content = _read_contract_text()
+    assert REQUIRED_CROSSWALK_SECTION_HEADING in content
+
+    child_rows = _extract_marked_table_rows(content, "AL-CHILD-CONTRACTS")
+    child_pairs = [(row[1].strip("`"), row[2].strip("`")) for row in child_rows if len(row) >= 3]
+    assert (RIM_CONTRACT_ID, RIM_CONTRACT_REL_PATH) in child_pairs
+    assert (REPO_ROOT / RIM_CONTRACT_REL_PATH).is_file()
+
+    plane_cw_rows = _extract_marked_table_rows(content, "AL-PLANE-CROSSWALK")
+    assert [row[0].strip("`") for row in plane_cw_rows] == list(REQUIRED_CROSSWALK_PLANES)
+
+    inv_cw_rows = _extract_marked_table_rows(content, "AL-INVARIANT-CROSSWALK")
+    assert [row[0].strip("`") for row in inv_cw_rows] == list(REQUIRED_CROSSWALK_INVARIANTS)
+
+    manifest = json.loads((REPO_ROOT / BASELINE_STATUS_REL_PATH).read_text(encoding="utf-8"))
+    crosswalk = manifest["f0_taxonomy_crosswalk"]
+    assert crosswalk["child_contracts_unified"] is True
+    assert crosswalk["rim_indexed_in_child_contracts"]["contract_id"] == RIM_CONTRACT_ID
+    assert crosswalk["rim_indexed_in_child_contracts"]["path"] == RIM_CONTRACT_REL_PATH
+    assert [p["canonical_plane"] for p in crosswalk["planes"]] == list(REQUIRED_CROSSWALK_PLANES)
+    assert [i["id"] for i in crosswalk["invariants"]] == list(REQUIRED_CROSSWALK_INVARIANTS)
+
+    validate_arkhe_linux_distribution_architecture_text(content)
+    validate_arkhe_linux_baseline_status_manifest(REPO_ROOT)
     validate_arkhe_linux_child_contracts_exist(REPO_ROOT)
 
 
@@ -1420,3 +1552,35 @@ def test_fails_closed_when_arkhe_linux_json_diverges_from_official_variants(
 
     with pytest.raises(ValueError, match="diverge das 5 variantes oficiais"):
         validate_all_arkhe_linux_json_manifests_fail_closed(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "crosswalk_marker",
+    [
+        "AL-PLANE-CROSSWALK",
+        "AL-INVARIANT-CROSSWALK",
+        "AL-PKG-I01",
+        "AL-PKG-I02",
+        "P7_ARKHE_TRUST_LAYER",
+        "P8_AGI_GO_RUNTIME",
+    ],
+)
+def test_fails_closed_when_f0_crosswalk_is_removed_from_contract(
+    crosswalk_marker: str,
+) -> None:
+    """Remover marcadores, planos ou invariantes locais do crosswalk F0 deve falhar fechado."""
+    tampered = _read_contract_text().replace(crosswalk_marker, "REMOVED_CROSSWALK_ITEM")
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_arkhe_linux_distribution_architecture_text(tampered)
+
+
+def test_fails_closed_when_f0_crosswalk_is_missing_from_baseline_json(tmp_path: Path) -> None:
+    """Remover f0_taxonomy_crosswalk de baseline-status JSON deve falhar fechado."""
+    target = tmp_path / BASELINE_STATUS_REL_PATH
+    target.parent.mkdir(parents=True, exist_ok=True)
+    data = json.loads((REPO_ROOT / BASELINE_STATUS_REL_PATH).read_text(encoding="utf-8"))
+    del data["f0_taxonomy_crosswalk"]
+    target.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="f0_taxonomy_crosswalk"):
+        validate_arkhe_linux_baseline_status_manifest(tmp_path)

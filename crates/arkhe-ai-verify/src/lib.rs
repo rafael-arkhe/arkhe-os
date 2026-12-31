@@ -486,4 +486,69 @@ mod tests {
             "parse_bundle deve rejeitar campo desconhecido"
         );
     }
+
+    #[tokio::test]
+    async fn verify_artifact_rejects_duplicate_json_keys_in_portable_artifacts() {
+        let dir = tempfile::tempdir().unwrap();
+        let anchor = crate::TrustAnchor::default();
+
+        // .zkagent com chave duplicada deve ser bloqueado no Gate 1
+        let dup_zkagent = dir.path().join("proof.zkagent");
+        std::fs::write(
+            &dup_zkagent,
+            br#"{"circuit": "bn254", "circuit": "tampered"}"#,
+        )
+        .unwrap();
+        let res = crate::verify_artifact(&dup_zkagent, None, &anchor)
+            .await
+            .expect("verify_artifact deve retornar VerifyResult Blocked para .zkagent duplicado");
+        assert_eq!(res.status, crate::ArkheStatus::Blocked);
+        assert_eq!(res.gates[0].status, crate::ArkheStatus::Verified);
+        assert_eq!(res.gates[1].status, crate::ArkheStatus::Blocked);
+
+        // vocab.json com chave duplicada deve ser bloqueado no Gate 1
+        let dup_vocab = dir.path().join("vocab.json");
+        std::fs::write(&dup_vocab, br#"{"<bos>": 1, "<bos>": 999}"#).unwrap();
+        let res = crate::verify_artifact(&dup_vocab, None, &anchor)
+            .await
+            .expect("verify_artifact deve retornar VerifyResult Blocked para vocab.json duplicado");
+        assert_eq!(res.status, crate::ArkheStatus::Blocked);
+        assert_eq!(res.gates[0].status, crate::ArkheStatus::Verified);
+        assert_eq!(res.gates[1].status, crate::ArkheStatus::Blocked);
+
+        // .og e .gai com chave duplicada contendo marcadores textuais não devem passar via fallback
+        let dup_og = dir.path().join("ontology.og");
+        std::fs::write(&dup_og, br#"{"node": "a -> b", "node": "c -> d"}"#).unwrap();
+        let res = crate::verify_artifact(&dup_og, None, &anchor)
+            .await
+            .expect("verify_artifact deve retornar VerifyResult Blocked para .og duplicado");
+        assert_eq!(res.status, crate::ArkheStatus::Blocked);
+        assert_eq!(res.gates[1].status, crate::ArkheStatus::Blocked);
+
+        let dup_gai = dir.path().join("agent.gai");
+        std::fs::write(&dup_gai, br#"{"name": "k=v", "name": "evil=1"}"#).unwrap();
+        let res = crate::verify_artifact(&dup_gai, None, &anchor)
+            .await
+            .expect("verify_artifact deve retornar VerifyResult Blocked para .gai duplicado");
+        assert_eq!(res.status, crate::ArkheStatus::Blocked);
+        assert_eq!(res.gates[1].status, crate::ArkheStatus::Blocked);
+
+        // Artefatos JSON válidos sem chaves duplicadas continuam passando no Gate 1
+        let valid_zkagent = dir.path().join("valid.zkagent");
+        std::fs::write(&valid_zkagent, br#"{"circuit": "bn254", "version": 1}"#).unwrap();
+        let ok = crate::verify_artifact(&valid_zkagent, None, &anchor)
+            .await
+            .expect(".zkagent válido deve passar");
+        assert_eq!(ok.status, crate::ArkheStatus::Partial);
+        assert_eq!(ok.gates[1].status, crate::ArkheStatus::Verified);
+
+        let valid_vocab_dir = tempfile::tempdir().unwrap();
+        let valid_vocab = valid_vocab_dir.path().join("vocab.json");
+        std::fs::write(&valid_vocab, br#"{"<bos>": 1, "arkhe": 2}"#).unwrap();
+        let ok = crate::verify_artifact(&valid_vocab, None, &anchor)
+            .await
+            .expect("vocab.json válido deve passar");
+        assert_eq!(ok.status, crate::ArkheStatus::Partial);
+        assert_eq!(ok.gates[1].status, crate::ArkheStatus::Verified);
+    }
 }

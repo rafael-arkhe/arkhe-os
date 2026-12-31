@@ -67,6 +67,11 @@
       "doc_id": "ARKHE-OS-ANDROID17-QPR2-LOCK-AND-DEVICE-GATE-v0.1",
       "path": "docs/contracts/android17-qpr2-lock-and-device-gate-v0.1.json",
       "role": "Schema JSON Draft 2020-12 de lock de manifesto QPR2 e critérios agnósticos AND-DEV-CRIT-01..08."
+    },
+    "selinux_native_recovery": {
+      "doc_id": "ARKHE-ANDROID17-SELINUX-AND-NATIVE-RECOVERY-CONTRACT-v0.1",
+      "path": "docs/contracts/ARKHE-ANDROID17-SELINUX-AND-NATIVE-RECOVERY-CONTRACT-v0.1.md",
+      "role": "Contrato pré-implementação de políticas SELinux system_ext (AND-B07) e proteção da recuperação nativa Android (AND-B09 / AND-I07); proprietário exclusivo de AND-SR-I01..I10, AND-SR-NT-001..012 (NOT_RUN) e AND-SR-B01..B06."
     }
   },
   "invariant_namespaces": [
@@ -118,6 +123,16 @@
       "count": 7,
       "ids": [
         "AIDL-I01", "AIDL-I02", "AIDL-I03", "AIDL-I04", "AIDL-I05", "AIDL-I06", "AIDL-I07"
+      ]
+    },
+    {
+      "namespace_id": "AND-SR-I",
+      "owner_doc": "selinux_native_recovery",
+      "pattern": "^AND-SR-I(0[1-9]|10)$",
+      "count": 10,
+      "ids": [
+        "AND-SR-I01", "AND-SR-I02", "AND-SR-I03", "AND-SR-I04", "AND-SR-I05",
+        "AND-SR-I06", "AND-SR-I07", "AND-SR-I08", "AND-SR-I09", "AND-SR-I10"
       ]
     }
   ],
@@ -234,6 +249,19 @@
       "ids": [
         "AIDL-N001", "AIDL-N002", "AIDL-N003", "AIDL-N004", "AIDL-N005", "AIDL-N006"
       ]
+    },
+    {
+      "namespace_id": "AND-SR-NT",
+      "owner_doc": "selinux_native_recovery",
+      "exclusive": true,
+      "status": "NOT_RUN",
+      "pattern": "^AND-SR-NT-0(0[1-9]|1[0-2])$",
+      "count": 12,
+      "ids": [
+        "AND-SR-NT-001", "AND-SR-NT-002", "AND-SR-NT-003", "AND-SR-NT-004",
+        "AND-SR-NT-005", "AND-SR-NT-006", "AND-SR-NT-007", "AND-SR-NT-008",
+        "AND-SR-NT-009", "AND-SR-NT-010", "AND-SR-NT-011", "AND-SR-NT-012"
+      ]
     }
   ],
   "positive_test_namespaces": [
@@ -305,6 +333,15 @@
         "ids": [
           "A17-B01", "A17-B02", "A17-B03", "A17-B04", "A17-B05", "A17-B06",
           "A17-B07", "A17-B08", "A17-B09", "A17-B10", "A17-B11", "A17-B12"
+        ]
+      },
+      {
+        "namespace_id": "AND-SR-B",
+        "owner_doc": "selinux_native_recovery",
+        "count": 6,
+        "ids": [
+          "AND-SR-B01", "AND-SR-B02", "AND-SR-B03",
+          "AND-SR-B04", "AND-SR-B05", "AND-SR-B06"
         ]
       }
     ],
@@ -402,7 +439,7 @@
             "related_blockers": ["AND-TR-B02", "AND-TR-B06", "AND-ID-B06"]
           }
         ],
-        "related_blockers": ["AND-TR-B06", "A17-B06"]
+        "related_blockers": ["AND-TR-B06", "A17-B06", "AND-SR-B01", "AND-SR-B02", "AND-SR-B03"]
       },
       {
         "id": "AND-B08",
@@ -416,7 +453,7 @@
         "architecture_title": "Contrato de Proteção da Recuperação Nativa Android",
         "architecture_status": "OPEN_BLOCKER",
         "scoped_reuses": [],
-        "related_blockers": ["AND-TR-B07"]
+        "related_blockers": ["AND-TR-B07", "AND-SR-B04", "AND-SR-B05", "AND-SR-B06"]
       },
       {
         "id": "AND-B10",

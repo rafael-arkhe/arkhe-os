@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://arkhe.computer/schemas/aos/v1/AOS-UCF-PROTOCOL-CATALOG-v0.1.schema.json",
   "title": "AOS-UCF-PROTOCOL-CATALOG-v0.1 — Esquema Normativo do Catálogo Universal de Protocolos UCF",
-  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12) para ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1. Define o modelo canônico de 16 campos obrigatórios por registro de protocolo, os enums fechados de planos arquiteturais (P0–P10), classes de risco (R0–R4), etapas de homologação (H0–H5), requisitos universais (UCF-REQ-001..015), 16 regras de não-colapso taxonômico, 5 casos IoT/Telemetria sem colapso de IDENTITY_BINDING_RECORD ou AOS-CAUSALITY-001, a cadeia de confirmação com ACKNOWLEDGED != VERIFIED e UNCONFIRMED, e as travas epistêmicas IMPLEMENTATION_NOT_AUTHORIZED e FREEZE_NOT_AUTHORIZED.",
+  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12) para ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1. Define o modelo canônico de 16 campos obrigatórios e o campo opcional psd_ref por registro de protocolo (com a regra condicional H-SA-I02 bloqueando promoção de NOT_ASSESSED para H0–H5 em protocolos R2–R4 sem psd_ref válido), os enums fechados de planos arquiteturais (P0–P10), classes de risco (R0–R4), etapas de homologação (H0–H5), requisitos universais (UCF-REQ-001..015), 16 regras de não-colapso taxonômico, 5 casos IoT/Telemetria sem colapso de IDENTITY_BINDING_RECORD ou AOS-CAUSALITY-001, a cadeia de confirmação com ACKNOWLEDGED != VERIFIED e UNCONFIRMED, e as travas epistêmicas IMPLEMENTATION_NOT_AUTHORIZED e FREEZE_NOT_AUTHORIZED.",
   "x-aos-contract": {
     "contract_id": "ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1",
     "schema_contract_id": "AOS-UCF-PROTOCOL-CATALOG-v0.1",
@@ -136,6 +136,12 @@
       "type": "string",
       "minLength": 1,
       "pattern": ".*\\S.*"
+    },
+    "PsdRef": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(PSDL-T[0-9]{3}|PSD-[A-Z0-9][A-Z0-9._-]*|https://\\S+|urn:arkhe:psd:\\S+|docs/contracts/\\S+)$",
+      "description": "Referência normativa válida a um Protocol Specification Document (PSD), como PSDL-T001..T012, identificador PSD-*, URI https://, URN urn:arkhe:psd:* ou caminho canônico em docs/contracts/*."
     },
     "ArchitecturalPlane": {
       "type": "string",
@@ -548,7 +554,7 @@
     "ProtocolRecord": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Modelo canônico de 16 campos obrigatórios por registro de protocolo (Seção 4).",
+      "description": "Modelo canônico de 16 campos obrigatórios e campo opcional psd_ref por registro de protocolo (Seção 4), sujeito à regra condicional H-SA-I02.",
       "required": [
         "protocol_id",
         "name",
@@ -642,8 +648,56 @@
         "conformance_state": {
           "$ref": "#/$defs/ConformanceState",
           "description": "Estado de homologação separado do estado documental."
+        },
+        "psd_ref": {
+          "$ref": "#/$defs/PsdRef",
+          "description": "Referência opcional a um Protocol Specification Document (PSD); obrigatória pela regra H-SA-I02 ao promover protocolos R2–R4 de NOT_ASSESSED para estados de homologação H0–H5."
         }
-      }
+      },
+      "allOf": [
+        {
+          "x-aos-rule-id": "H-SA-I02",
+          "description": "Regra condicional H-SA-I02 (fail-closed): protocolos com classe de risco R2–R4 em operation_classes não podem ser promovidos de NOT_ASSESSED para estados de homologação H0–H5 (DISCOVERED, TRANSPORT_VERIFIED, PROTOCOL_VERIFIED, IDENTITY_VERIFIED, AUTHORITY_BOUND, EFFECT_RECONCILED, CONFORMANCE_VERIFIED) sem referência válida em psd_ref.",
+          "if": {
+            "required": [
+              "operation_classes",
+              "conformance_state"
+            ],
+            "properties": {
+              "operation_classes": {
+                "contains": {
+                  "enum": [
+                    "R2",
+                    "R3",
+                    "R4"
+                  ]
+                }
+              },
+              "conformance_state": {
+                "enum": [
+                  "DISCOVERED",
+                  "TRANSPORT_VERIFIED",
+                  "PROTOCOL_VERIFIED",
+                  "IDENTITY_VERIFIED",
+                  "AUTHORITY_BOUND",
+                  "EFFECT_RECONCILED",
+                  "CONFORMANCE_VERIFIED"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "psd_ref"
+            ],
+            "properties": {
+              "psd_ref": {
+                "$ref": "#/$defs/PsdRef"
+              }
+            }
+          }
+        }
+      ]
     },
     "TaxonomicCorrection": {
       "type": "object",

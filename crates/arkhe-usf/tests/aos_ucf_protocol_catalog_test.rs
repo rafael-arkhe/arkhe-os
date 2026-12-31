@@ -67,6 +67,23 @@ const REQUIRED_PROTOCOL_FIELDS: [&str; 16] = [
     "conformance_state",
 ];
 
+const OPTIONAL_PROTOCOL_FIELDS: [&str; 1] = ["psd_ref"];
+
+const HIGH_RISK_CLASSES: [&str; 3] = ["R2", "R3", "R4"];
+
+const HOMOLOGATION_PROMOTED_STATES: [&str; 7] = [
+    "DISCOVERED",
+    "TRANSPORT_VERIFIED",
+    "PROTOCOL_VERIFIED",
+    "IDENTITY_VERIFIED",
+    "AUTHORITY_BOUND",
+    "EFFECT_RECONCILED",
+    "CONFORMANCE_VERIFIED",
+];
+
+const PSD_REF_PATTERN: &str =
+    r"^(PSDL-T[0-9]{3}|PSD-[A-Z0-9][A-Z0-9._-]*|https://\S+|urn:arkhe:psd:\S+|docs/contracts/\S+)$";
+
 const REQUIRED_TAXONOMIC_TECHS: [&str; 16] = [
     "MPI",
     "RDMA",
@@ -246,6 +263,29 @@ fn is_evidence_id(s: &str) -> bool {
     )
 }
 
+fn is_valid_psd_ref(s: &str) -> bool {
+    if let Some(num) = s.strip_prefix("PSDL-T") {
+        return num.len() == 3 && num.bytes().all(|b| b.is_ascii_digit());
+    }
+    if let Some(rest) = s.strip_prefix("PSD-") {
+        let mut bytes = rest.bytes();
+        let Some(first) = bytes.next() else {
+            return false;
+        };
+        let valid_first = first.is_ascii_uppercase() || first.is_ascii_digit();
+        let valid_tail = bytes.all(|b| {
+            b.is_ascii_uppercase() || b.is_ascii_digit() || matches!(b, b'.' | b'_' | b'-')
+        });
+        return valid_first && valid_tail;
+    }
+    for prefix in ["https://", "urn:arkhe:psd:", "docs/contracts/"] {
+        if let Some(rest) = s.strip_prefix(prefix) {
+            return !rest.is_empty() && !rest.chars().any(char::is_whitespace);
+        }
+    }
+    false
+}
+
 fn matches_supported_pattern(pattern: &str, value: &str) -> Result<bool, String> {
     match pattern {
         r".*\S.*" => Ok(value.chars().any(|c| !c.is_whitespace())),
@@ -253,6 +293,7 @@ fn matches_supported_pattern(pattern: &str, value: &str) -> Result<bool, String>
         r"^TAX-CORR-(0[1-9]|1[0-6])$" => Ok(is_tax_corr_id(value)),
         r"^IOT-TEL-00[1-5]$" => Ok(is_iot_case_id(value)),
         r"^EV-H-(0[1-9]|1[0-3])$" => Ok(is_evidence_id(value)),
+        p if p == PSD_REF_PATTERN => Ok(is_valid_psd_ref(value)),
         other => Err(format!(
             "padrão regex não suportado pelo validador fail-closed: '{other}'"
         )),
@@ -281,6 +322,27 @@ fn validate_against_schema(
     if let Some(ref_str) = schema_obj.get("$ref").and_then(Value::as_str) {
         let target = resolve_local_ref(root_schema, ref_str)?;
         validate_against_schema(root_schema, target, instance, path)?;
+    }
+
+    if let Some(all_of) = schema_obj.get("allOf").and_then(Value::as_array) {
+        for (idx, subschema) in all_of.iter().enumerate() {
+            validate_against_schema(
+                root_schema,
+                subschema,
+                instance,
+                &format!("{path}(allOf[{idx}])"),
+            )?;
+        }
+    }
+
+    if let Some(if_schema) = schema_obj.get("if") {
+        if validate_against_schema(root_schema, if_schema, instance, path).is_ok() {
+            if let Some(then_schema) = schema_obj.get("then") {
+                validate_against_schema(root_schema, then_schema, instance, path)?;
+            }
+        } else if let Some(else_schema) = schema_obj.get("else") {
+            validate_against_schema(root_schema, else_schema, instance, path)?;
+        }
     }
 
     if let Some(one_of) = schema_obj.get("oneOf").and_then(Value::as_array) {
@@ -380,6 +442,22 @@ fn validate_against_schema(
                 validate_against_schema(root_schema, item_schema, item, &format!("{path}[{idx}]"))?;
             }
         }
+        if let Some(contains_schema) = schema_obj.get("contains") {
+            let matched = arr.iter().enumerate().any(|(idx, item)| {
+                validate_against_schema(
+                    root_schema,
+                    contains_schema,
+                    item,
+                    &format!("{path}[{idx}]"),
+                )
+                .is_ok()
+            });
+            if !matched {
+                return Err(format!(
+                    "{path}: nenhum item do array satisfaz a restrição contains"
+                ));
+            }
+        }
     }
 
     if let Some(obj) = instance.as_object() {
@@ -450,15 +528,41 @@ fn validate_catalog_semantics(schema: &Value, catalog: &Value) -> Result<(), Str
         let obj = rec
             .as_object()
             .ok_or_else(|| format!("protocols[{idx}] deve ser objeto"))?;
-        if obj.len() != REQUIRED_PROTOCOL_FIELDS.len() {
-            return Err(format!(
-                "protocols[{idx}] deve possuir exatamente 16 campos obrigatórios, obtido {}",
-                obj.len()
-            ));
-        }
         for field in REQUIRED_PROTOCOL_FIELDS {
             if !obj.contains_key(field) {
                 return Err(format!("protocols[{idx}] sem campo obrigatório '{field}'"));
+            }
+        }
+        for key in obj.keys() {
+            if !REQUIRED_PROTOCOL_FIELDS.contains(&key.as_str())
+                && !OPTIONAL_PROTOCOL_FIELDS.contains(&key.as_str())
+            {
+                return Err(format!(
+                    "protocols[{idx}] contém campo não permitido '{key}'"
+                ));
+            }
+        }
+
+        // Regra condicional H-SA-I02 (defesa em profundidade): protocolos R2–R4 promovidos de
+        // NOT_ASSESSED para estados de homologação H0–H5 exigem psd_ref válido.
+        let is_r2_r4 = rec["operation_classes"].as_array().is_some_and(|classes| {
+            classes
+                .iter()
+                .filter_map(Value::as_str)
+                .any(|c| HIGH_RISK_CLASSES.contains(&c))
+        });
+        let is_promoted_h0_h5 = rec["conformance_state"]
+            .as_str()
+            .is_some_and(|state| HOMOLOGATION_PROMOTED_STATES.contains(&state));
+        if is_r2_r4 && is_promoted_h0_h5 {
+            let valid_psd = rec
+                .get("psd_ref")
+                .and_then(Value::as_str)
+                .is_some_and(is_valid_psd_ref);
+            if !valid_psd {
+                return Err(format!(
+                    "violação H-SA-I02 em protocols[{idx}]: promoção R2–R4 para H0–H5 exige psd_ref válido"
+                ));
             }
         }
 
@@ -849,4 +953,129 @@ fn rejects_adversarial_mutations_fail_closed() {
         validate_catalog_semantics(&schema, &forged_h5).is_err(),
         "adulteração da matriz de 13 evidências H0–H5 deve falhar fechado"
     );
+}
+
+#[test]
+fn rejects_r2_r4_homologation_without_valid_psd_ref() {
+    let schema = load_json(SCHEMA_REL_PATH);
+    let catalog = load_json(CATALOG_REL_PATH);
+
+    // 1. Verifica presença estrutural de psd_ref opcional e da regra H-SA-I02 no schema
+    let protocol_record = &schema["$defs"]["ProtocolRecord"];
+    assert!(
+        protocol_record["properties"].get("psd_ref").is_some(),
+        "ProtocolRecord deve declarar o campo opcional psd_ref em properties"
+    );
+    let required_fields = protocol_record["required"]
+        .as_array()
+        .expect("ProtocolRecord.required deve ser um array");
+    assert!(
+        !required_fields.iter().any(|v| v.as_str() == Some("psd_ref")),
+        "psd_ref deve permanecer opcional em ProtocolRecord.required enquanto PSDL-T001..T012 não estiverem publicados"
+    );
+    let has_h_sa_i02 = protocol_record["allOf"]
+        .as_array()
+        .is_some_and(|rules| rules.iter().any(|r| r["x-aos-rule-id"] == "H-SA-I02"));
+    assert!(
+        has_h_sa_i02,
+        "ProtocolRecord.allOf deve declarar explicitamente a regra condicional H-SA-I02"
+    );
+
+    // 2. Seleciona registros canônicos R2/R3 (UCF-NET-001), R4 (UCF-NET-011) e estritamente R0–R1 (UCF-NET-012)
+    let protocols = catalog["protocols"]
+        .as_array()
+        .expect("protocols deve ser array");
+    let r2_r3_idx = protocols
+        .iter()
+        .position(|p| p["protocol_id"] == "UCF-NET-001")
+        .expect("UCF-NET-001 deve existir no catálogo");
+    let r4_idx = protocols
+        .iter()
+        .position(|p| p["protocol_id"] == "UCF-NET-011")
+        .expect("UCF-NET-011 (R4) deve existir no catálogo");
+    let r0_r1_idx = protocols
+        .iter()
+        .position(|p| p["protocol_id"] == "UCF-NET-012")
+        .expect("UCF-NET-012 (R0–R1) deve existir no catálogo");
+
+    // 3. Negativo fail-closed: promover R2/R3 ou R4 de NOT_ASSESSED para qualquer estado H0–H5 sem psd_ref deve falhar no schema e na semântica
+    for target_idx in [r2_r3_idx, r4_idx] {
+        for state in HOMOLOGATION_PROMOTED_STATES {
+            let mut promoted_no_psd = catalog.clone();
+            promoted_no_psd["protocols"][target_idx]["conformance_state"] = json!(state);
+            assert!(
+                validate_against_schema(&schema, &schema, &promoted_no_psd, "$").is_err(),
+                "H-SA-I02 no schema deve rejeitar promoção de protocols[{target_idx}] para '{state}' sem psd_ref"
+            );
+            assert!(
+                validate_catalog_semantics(&schema, &promoted_no_psd).is_err(),
+                "validação semântica deve rejeitar promoção de protocols[{target_idx}] para '{state}' sem psd_ref"
+            );
+        }
+    }
+
+    // 4. Negativo fail-closed: psd_ref inválido (nulo, vazio, espaços, placeholder ou tipo incorreto) deve falhar
+    let invalid_psd_values = [
+        json!(null),
+        json!(""),
+        json!("   "),
+        json!("TBD"),
+        json!("PSDL-T99"),
+        json!("https://"),
+        json!(123),
+        json!(true),
+    ];
+    for invalid_psd in &invalid_psd_values {
+        let mut promoted_bad_psd = catalog.clone();
+        promoted_bad_psd["protocols"][r2_r3_idx]["conformance_state"] =
+            json!("CONFORMANCE_VERIFIED");
+        promoted_bad_psd["protocols"][r2_r3_idx]["psd_ref"] = invalid_psd.clone();
+        assert!(
+            validate_against_schema(&schema, &schema, &promoted_bad_psd, "$").is_err(),
+            "H-SA-I02 deve rejeitar psd_ref inválido {invalid_psd} em promoção R2–R4"
+        );
+
+        let mut not_assessed_bad_psd = catalog.clone();
+        not_assessed_bad_psd["protocols"][r2_r3_idx]["psd_ref"] = invalid_psd.clone();
+        assert!(
+            validate_against_schema(&schema, &schema, &not_assessed_bad_psd, "$").is_err(),
+            "schema deve rejeitar psd_ref inválido {invalid_psd} mesmo em NOT_ASSESSED"
+        );
+    }
+
+    // 5. Positivo: promoção R2–R4 para H0–H5 COM psd_ref válido é aceita
+    let valid_psd_refs = [
+        "PSDL-T001",
+        "PSD-UCF-NET-001",
+        "https://arkhe.computer/schemas/aos/v1/PSDL-T001.json",
+        "docs/contracts/PSDL-T001.json",
+    ];
+    for valid_psd in valid_psd_refs {
+        let mut promoted_with_psd = catalog.clone();
+        promoted_with_psd["protocols"][r4_idx]["conformance_state"] = json!("EFFECT_RECONCILED");
+        promoted_with_psd["protocols"][r4_idx]["psd_ref"] = json!(valid_psd);
+        validate_catalog_semantics(&schema, &promoted_with_psd).unwrap_or_else(|err| {
+            panic!("promoção R4 com psd_ref válido '{valid_psd}' deveria ser aceita: {err}")
+        });
+    }
+
+    // 6. Positivo: protocolo estritamente R0–R1 pode ser promovido para H0–H5 sem psd_ref
+    let mut promoted_r0_r1 = catalog.clone();
+    promoted_r0_r1["protocols"][r0_r1_idx]["conformance_state"] = json!("DISCOVERED");
+    validate_catalog_semantics(&schema, &promoted_r0_r1).unwrap_or_else(|err| {
+        panic!(
+            "protocolo estritamente R0–R1 promovido para H0 sem psd_ref deveria ser aceito: {err}"
+        )
+    });
+
+    // 7. Positivo: estados operacionais de contenção (QUARANTINED/DEGRADED/UNAVAILABLE) em R2–R4 não são bloqueados por H-SA-I02
+    for containment_state in ["QUARANTINED", "DEGRADED", "UNAVAILABLE"] {
+        let mut contained_r4 = catalog.clone();
+        contained_r4["protocols"][r4_idx]["conformance_state"] = json!(containment_state);
+        validate_catalog_semantics(&schema, &contained_r4).unwrap_or_else(|err| {
+            panic!(
+                "transição de contenção '{containment_state}' em R4 sem psd_ref deveria ser aceita: {err}"
+            )
+        });
+    }
 }

@@ -224,7 +224,7 @@ Os 18 contratos lógicos compõem a superfície normativa do `AGI.go`, reutiliza
 
 ## 10. Catálogo dos 18 Bloqueios de Avanço (`AGI-GO-B01..B18`)
 
-Todos os 18 bloqueios permanecem em estado **`OPEN (BLOCKING)`** na Fase `F0`:
+Todos os 18 bloqueios permanecem em estado **`OPEN (BLOCKING)`** na Fase `F0`. Todos os metadados estruturais de gate (`phase_gate` `F0` vs `F2+`, `required_verification_command`, `closure_criteria`, `closure_predicate` e `promotion_policy`) são consolidados em fonte única (SSOT) em `docs/contracts/agi-go-adversarial-matrix-v0.1.json` (sem manifesto paralelo):
 
 | ID | Bloqueio | Fase Alvo | Estado Atual |
 | --- | --- | --- | --- |

@@ -166,7 +166,7 @@ jobs:
         run: cargo test --locked -p arkhe-ai-mcp --test ucf_p10_boundary_invariants_test
 
   arkhe-ffi-guard:
-    name: Arkhe FFI Smoke & Adversarial Gate (Rust + Python)
+    name: Arkhe FFI Smoke, Memory Safety & Adversarial Gate (Rust + C ASan/UBSan + Python)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -197,6 +197,19 @@ jobs:
 
       - name: Build arkhe-ffi cdylib (fail-closed)
         run: cargo build --locked -p arkhe-ffi
+
+      - name: Run C11 ASan/UBSan memory safety test against libarkhe_ffi (bindings/c/arkhe_ffi.h)
+        run: |
+          set -euo pipefail
+          clang -std=c11 -Wall -Wextra -Werror -pedantic -x c -fsyntax-only bindings/c/arkhe_ffi.h
+          tmp_bin="$(mktemp /tmp/test_arkhe_ffi_asan.XXXXXX)"
+          trap 'rm -f "$tmp_bin"' EXIT
+          clang -std=c11 -Wall -Wextra -Werror -pedantic -O1 -g -fno-omit-frame-pointer \
+            -fsanitize=address,undefined \
+            -Ibindings/c bindings/c/test_arkhe_ffi_asan.c \
+            -Ltarget/debug -larkhe_ffi -Wl,-rpath,target/debug \
+            -o "$tmp_bin"
+          "$tmp_bin"
 
       - name: Run Python FFI smoke and adversarial self-tests (fail-closed)
         run: python3 bindings/python/arkhe_ffi.py

@@ -44,8 +44,60 @@ REQUIRED_STATUS_LOCKS: dict[str, str] = {
     "ENVIRONMENT_INSTALLED": "NOT_VERIFIED",
     "IMPLEMENTATION": "NOT_AUTHORIZED",
     "TESTS": "NOT_RUN",
+    "HOMOLOGATION": "NOT_ESTABLISHED",
+    "E1_PRODUCTION": "NOT_AUTHORIZED",
+    "E2_PRIVILEGED_EFFECTS": "BLOCKED",
     "FREEZE": "NOT_AUTHORIZED",
 }
+
+EXPECTED_E1G_13_FIELDS: tuple[str, ...] = (
+    "binary_id",
+    "operation_id",
+    "canonical_path",
+    "sha256_digest",
+    "package_name",
+    "package_version",
+    "image_origin_id",
+    "architecture",
+    "capability_profile",
+    "argument_constraints",
+    "env_allowlist",
+    "review_status",
+    "manifest_lock_state",
+)
+
+EXPECTED_G_OPERATION_SPECS: tuple[tuple[str, str, str, str], ...] = (
+    ("G-001", "/usr/bin/head", "G-READ", "coreutils"),
+    ("G-002", "/usr/bin/stat", "G-READ", "coreutils"),
+    ("G-003", "/usr/bin/sha256sum", "G-READ", "coreutils"),
+    ("G-004", "/usr/bin/grep", "G-READ", "grep"),
+    ("G-005", "/usr/bin/jq", "G-TRANSFORM", "jq"),
+    ("G-006", "/usr/bin/diff", "G-TRANSFORM", "diffutils"),
+    ("G-007", "/usr/bin/tar", "G-PACKAGE", "tar"),
+    ("G-008", "/usr/bin/install", "G-WORKSPACE", "coreutils"),
+)
+
+EXPECTED_ARGUMENT_CONSTRAINT_FIELDS: tuple[str, ...] = (
+    "allowed_flags",
+    "max_arity",
+    "forbid_shell_metacharacters",
+    "forbid_path_traversal",
+    "forbid_symlinks",
+    "workspace_root_confined",
+)
+
+EXPECTED_FORBIDDEN_ENV_VARS: tuple[str, ...] = (
+    "LD_PRELOAD",
+    "LD_LIBRARY_PATH",
+    "LD_AUDIT",
+    "PATH",
+    "PYTHONPATH",
+    "NODE_OPTIONS",
+    "BASH_ENV",
+    "ENV",
+    "IFS",
+    "WSLENV",
+)
 
 SHA256_HEX_RE = re.compile(r"\b[0-9a-fA-F]{64}\b")
 
@@ -138,27 +190,48 @@ def _build_def_validator(schema: dict[str, Any], def_name: str) -> Draft202012Va
     return Draft202012Validator(sub_schema, format_checker=_build_format_checker())
 
 
-def _sample_e1g_entry() -> dict[str, Any]:
+def _sample_e1g_entry(
+    operation_id: str = "G-001",
+    canonical_path: str = "/usr/bin/head",
+    capability_profile: str = "G-READ",
+    package_name: str = "coreutils",
+) -> dict[str, Any]:
     """Retorna entrada válida de 13 campos do Manifesto de Binários E1-G (HASH_PENDING)."""
+    bin_suffix = canonical_path.rsplit("/", maxsplit=1)[-1]
     return {
-        "binary_id": "arkhe-e1g-bin-head-001",
-        "operation_id": "G-001",
-        "canonical_path": "/usr/bin/head",
+        "binary_id": f"arkhe-e1g-bin-{operation_id.lower()}-{bin_suffix}",
+        "operation_id": operation_id,
+        "canonical_path": canonical_path,
         "sha256_digest": "HASH_PENDING",
-        "package_name": "coreutils",
+        "package_name": package_name,
         "package_version": "9.4-3ubuntu6",
         "image_origin_id": "ARKHE-WIN11-WSL2-E1-001:ArkheExec",
         "architecture": "amd64",
-        "capability_profile": "G-READ",
+        "capability_profile": capability_profile,
         "argument_constraints": {
             "allowed_flags": ["-n", "-c"],
             "max_arity": 4,
             "forbid_shell_metacharacters": True,
             "forbid_path_traversal": True,
+            "forbid_symlinks": True,
+            "workspace_root_confined": True,
         },
         "env_allowlist": ["LC_ALL", "LANG"],
         "review_status": "PENDING_GENERATION",
         "manifest_lock_state": "NOT_GENERATED",
+    }
+
+
+def _sample_e1g_collection() -> dict[str, Any]:
+    """Retorna coleção completa válida de 8 entradas únicas E1-G (G-001..G-008)."""
+    return {
+        "schema_id": "ARKHE-WINDOWS11-E1-MANIFESTS-v0.1",
+        "environment_id": "ARKHE-WIN11-WSL2-E1-001",
+        "surface": "E1-G",
+        "entries": [
+            _sample_e1g_entry(op_id, path, profile, pkg)
+            for op_id, path, profile, pkg in EXPECTED_G_OPERATION_SPECS
+        ],
     }
 
 
@@ -257,17 +330,23 @@ def validate_windows11_e1_manifests_schema_parity(repo_root: Path) -> dict[str, 
     defs = schema.get("$defs")
     if not isinstance(defs, dict) or set(defs.keys()) != {
         "E1GBinaryManifestEntry",
+        "E1GBinaryManifestCollection",
         "E1XStagingManifest",
     }:
         raise ValueError(
             "FAIL_CLOSED: $defs raiz deve conter exatamente "
-            "['E1GBinaryManifestEntry', 'E1XStagingManifest']"
+            "['E1GBinaryManifestEntry', 'E1GBinaryManifestCollection', 'E1XStagingManifest']"
         )
 
     catalog_path = repo_root / CATALOG_REL_PATH
     if not catalog_path.is_file():
         raise ValueError(f"FAIL_CLOSED: catálogo normativo ausente: {CATALOG_REL_PATH.as_posix()}")
     catalog_text = catalog_path.read_text(encoding="utf-8")
+    if SCHEMA_REL_PATH.as_posix() not in catalog_text:
+        raise ValueError(
+            f"FAIL_CLOSED: catálogo normativo não referencia o schema canônico "
+            f"{SCHEMA_REL_PATH.as_posix()}"
+        )
 
     # Paridade 1:1 dos 13 campos de E1GBinaryManifestEntry
     catalog_e1g_fields = [
@@ -297,18 +376,64 @@ def validate_windows11_e1_manifests_schema_parity(repo_root: Path) -> dict[str, 
             "FAIL_CLOSED: properties de E1GBinaryManifestEntry diverge dos 13 campos do catálogo"
         )
 
-    # Paridade 1:1 de G-001..G-008 e G-READ..G-WORKSPACE
-    catalog_g_ops = [
-        row[0].strip("`") for row in _extract_marked_table_rows(catalog_text, "E1-G-OPERATIONS")
-    ]
+    # Paridade 1:1 de G-001..G-008, caminhos canônicos e G-READ..G-WORKSPACE
+    catalog_g_rows = _extract_marked_table_rows(catalog_text, "E1-G-OPERATIONS")
+    catalog_g_ops = [row[0].strip("`") for row in catalog_g_rows]
+    catalog_g_paths = [row[2].strip("`") for row in catalog_g_rows]
     if e1g_def["properties"]["operation_id"].get("enum") != catalog_g_ops:
         raise ValueError("FAIL_CLOSED: operation_id de E1-G diverge de G-001..G-008 no catálogo")
+    if e1g_def["properties"]["canonical_path"].get("enum") != catalog_g_paths:
+        raise ValueError(
+            "FAIL_CLOSED: canonical_path de E1-G diverge dos 8 binários canônicos no catálogo"
+        )
 
     catalog_g_profiles = [
         row[1].strip("`") for row in _extract_marked_table_rows(catalog_text, "E1-G-PROFILES")
     ]
     if e1g_def["properties"]["capability_profile"].get("enum") != catalog_g_profiles:
         raise ValueError("FAIL_CLOSED: capability_profile de E1-G diverge de G-READ..G-WORKSPACE")
+
+    # Trava pré-VM fail-closed e restrições endurecidas de argument_constraints / env_allowlist
+    if e1g_def["properties"]["sha256_digest"].get("const") != "HASH_PENDING":
+        raise ValueError("FAIL_CLOSED: sha256_digest deve permanecer const 'HASH_PENDING'")
+    if e1g_def["properties"]["manifest_lock_state"].get("const") != "NOT_GENERATED":
+        raise ValueError("FAIL_CLOSED: manifest_lock_state deve permanecer const 'NOT_GENERATED'")
+    if e1g_def["properties"]["review_status"].get("const") != "PENDING_GENERATION":
+        raise ValueError("FAIL_CLOSED: review_status deve permanecer const 'PENDING_GENERATION'")
+
+    arg_constraints = e1g_def["properties"]["argument_constraints"]
+    if (
+        arg_constraints.get("additionalProperties") is not False
+        or arg_constraints.get("minProperties") != 6
+        or arg_constraints.get("maxProperties") != 6
+        or arg_constraints.get("required") != list(EXPECTED_ARGUMENT_CONSTRAINT_FIELDS)
+    ):
+        raise ValueError(
+            "FAIL_CLOSED: argument_constraints deve exigir exatamente os 6 campos fechados"
+        )
+
+    forbidden_env_enum = (
+        e1g_def["properties"]["env_allowlist"].get("items", {}).get("not", {}).get("enum", [])
+    )
+    if set(EXPECTED_FORBIDDEN_ENV_VARS) - set(forbidden_env_enum):
+        raise ValueError(
+            "FAIL_CLOSED: env_allowlist deve proibir integralmente as 10 variáveis perigosas"
+        )
+
+    collection_def = defs["E1GBinaryManifestCollection"]
+    if collection_def.get("additionalProperties") is not False:
+        raise ValueError(
+            "FAIL_CLOSED: E1GBinaryManifestCollection deve definir additionalProperties=false"
+        )
+    entries_schema = collection_def.get("properties", {}).get("entries", {})
+    if (
+        entries_schema.get("minItems") != 8
+        or entries_schema.get("maxItems") != 8
+        or entries_schema.get("uniqueItems") is not True
+    ):
+        raise ValueError(
+            "FAIL_CLOSED: E1GBinaryManifestCollection.entries deve exigir exatamente 8 itens únicos"
+        )
 
     # Paridade 1:1 dos 20 campos de E1XStagingManifest
     catalog_e1x_fields = [
@@ -365,8 +490,31 @@ def test_schema_draft202012_and_catalog_parity_fail_closed() -> None:
     schema = validate_windows11_e1_manifests_schema_parity(REPO_ROOT)
     root_validator = Draft202012Validator(schema, format_checker=_build_format_checker())
     root_validator.validate(_sample_e1g_entry())
+    root_validator.validate(_sample_e1g_collection())
     root_validator.validate(_sample_e1x_host_to_guest_manifest())
     root_validator.validate(_sample_e1x_guest_to_host_manifest())
+
+
+@pytest.mark.parametrize(
+    ("operation_id", "canonical_path", "capability_profile", "package_name"),
+    EXPECTED_G_OPERATION_SPECS,
+)
+def test_e1g_accepts_all_8_registered_operations(
+    operation_id: str,
+    canonical_path: str,
+    capability_profile: str,
+    package_name: str,
+) -> None:
+    """Aceita entradas válidas pré-VM (HASH_PENDING / NOT_GENERATED) para G-001..G-008."""
+    _, schema = _load_strict_schema(REPO_ROOT)
+    validator = _build_def_validator(schema, "E1GBinaryManifestEntry")
+    entry = _sample_e1g_entry(
+        operation_id=operation_id,
+        canonical_path=canonical_path,
+        capability_profile=capability_profile,
+        package_name=package_name,
+    )
+    validator.validate(entry)
 
 
 def test_fails_closed_when_schema_missing_or_corrupted(tmp_path: Path) -> None:
@@ -401,7 +549,7 @@ def test_fails_closed_when_catalog_field_parity_drifts(tmp_path: Path) -> None:
 
 
 def test_e1g_rejects_extra_field_and_missing_field() -> None:
-    """E1GBinaryManifestEntry deve rejeitar campo extra (additionalProperties=false) e falta de campo."""
+    """E1GBinaryManifestEntry deve rejeitar campo extra (raiz/argument_constraints) e falta de campo."""
     _, schema = _load_strict_schema(REPO_ROOT)
     validator = _build_def_validator(schema, "E1GBinaryManifestEntry")
 
@@ -410,10 +558,16 @@ def test_e1g_rejects_extra_field_and_missing_field() -> None:
     with pytest.raises(ValidationError):
         validator.validate(with_extra)
 
-    with_missing = _sample_e1g_entry()
-    del with_missing["manifest_lock_state"]
+    nested_extra = _sample_e1g_entry()
+    nested_extra["argument_constraints"]["allow_shell"] = True
     with pytest.raises(ValidationError):
-        validator.validate(with_missing)
+        validator.validate(nested_extra)
+
+    for missing_field in EXPECTED_E1G_13_FIELDS:
+        with_missing = _sample_e1g_entry()
+        del with_missing[missing_field]
+        with pytest.raises(ValidationError):
+            validator.validate(with_missing)
 
 
 @pytest.mark.parametrize(
@@ -431,17 +585,63 @@ def test_e1g_rejects_operation_outside_g001_to_g008(invalid_op: str) -> None:
         validator.validate(payload)
 
 
+@pytest.mark.parametrize(
+    ("bad_op", "bad_path"),
+    [
+        ("G-001", "/usr/bin/stat"),
+        ("G-002", "/usr/bin/head"),
+        ("G-005", "/usr/bin/diff"),
+        ("G-007", "/usr/bin/install"),
+        ("G-001", "/bin/bash"),
+        ("G-001", "/usr/bin/curl"),
+        ("G-001", "/usr/bin/sudo"),
+        ("G-001", "cmd.exe"),
+    ],
+)
+def test_e1g_rejects_forbidden_binaries_and_operation_path_mismatch(
+    bad_op: str,
+    bad_path: str,
+) -> None:
+    """CAT-T003: rejeita binários proibidos e descompasso entre G-001..G-008 e canonical_path."""
+    _, schema = _load_strict_schema(REPO_ROOT)
+    validator = _build_def_validator(schema, "E1GBinaryManifestEntry")
+
+    payload = _sample_e1g_entry()
+    payload["operation_id"] = bad_op
+    payload["canonical_path"] = bad_path
+    with pytest.raises(ValidationError):
+        validator.validate(payload)
+
+
 def test_e1g_rejects_operation_and_profile_mismatch() -> None:
     """Divergência entre operation_id e capability_profile (ex.: G-008 sob G-READ) deve falhar."""
     _, schema = _load_strict_schema(REPO_ROOT)
     validator = _build_def_validator(schema, "E1GBinaryManifestEntry")
 
-    payload = _sample_e1g_entry()
-    payload["operation_id"] = "G-008"
-    payload["canonical_path"] = "/usr/bin/install"
-    payload["capability_profile"] = "G-READ"
+    payload = _sample_e1g_entry(
+        operation_id="G-008",
+        canonical_path="/usr/bin/install",
+        capability_profile="G-READ",
+        package_name="coreutils",
+    )
     with pytest.raises(ValidationError):
         validator.validate(payload)
+
+
+def test_e1g_rejects_premature_review_or_lock_state() -> None:
+    """Trava pré-VM: review_status=REVIEWED_APPROVED e manifest_lock_state=GENERATED_LOCKED falham."""
+    _, schema = _load_strict_schema(REPO_ROOT)
+    validator = _build_def_validator(schema, "E1GBinaryManifestEntry")
+
+    approved_payload = _sample_e1g_entry()
+    approved_payload["review_status"] = "REVIEWED_APPROVED"
+    with pytest.raises(ValidationError):
+        validator.validate(approved_payload)
+
+    locked_payload = _sample_e1g_entry()
+    locked_payload["manifest_lock_state"] = "GENERATED_LOCKED"
+    with pytest.raises(ValidationError):
+        validator.validate(locked_payload)
 
 
 @pytest.mark.parametrize(
@@ -470,9 +670,9 @@ def test_e1g_and_e1x_reject_fabricated_sha256_digest(fabricated_digest: str) -> 
         e1x_validator.validate(e1x_payload)
 
 
-@pytest.mark.parametrize("forbidden_env", ["LD_PRELOAD", "LD_LIBRARY_PATH", "PATH"])
+@pytest.mark.parametrize("forbidden_env", EXPECTED_FORBIDDEN_ENV_VARS)
 def test_e1g_rejects_forbidden_env_variables(forbidden_env: str) -> None:
-    """Variáveis de ambiente perigosas (LD_PRELOAD, LD_LIBRARY_PATH, PATH) devem ser rejeitadas."""
+    """W11-BR-04: variáveis perigosas (incl. WSLENV, PYTHONPATH, NODE_OPTIONS) devem falhar."""
     _, schema = _load_strict_schema(REPO_ROOT)
     validator = _build_def_validator(schema, "E1GBinaryManifestEntry")
 
@@ -480,6 +680,62 @@ def test_e1g_rejects_forbidden_env_variables(forbidden_env: str) -> None:
     payload["env_allowlist"] = ["LC_ALL", forbidden_env]
     with pytest.raises(ValidationError):
         validator.validate(payload)
+
+
+@pytest.mark.parametrize(
+    "constraint_key",
+    [
+        "forbid_shell_metacharacters",
+        "forbid_path_traversal",
+        "forbid_symlinks",
+        "workspace_root_confined",
+    ],
+)
+def test_e1g_rejects_weakened_argument_constraints_or_non_amd64_architecture(
+    constraint_key: str,
+) -> None:
+    """Enfraquecer restrições (ex.: forbid_symlinks=False) ou usar arquitetura != amd64 deve falhar."""
+    _, schema = _load_strict_schema(REPO_ROOT)
+    validator = _build_def_validator(schema, "E1GBinaryManifestEntry")
+
+    weakened = _sample_e1g_entry()
+    weakened["argument_constraints"][constraint_key] = False
+    with pytest.raises(ValidationError):
+        validator.validate(weakened)
+
+    wrong_arch = _sample_e1g_entry()
+    wrong_arch["architecture"] = "arm64"
+    with pytest.raises(ValidationError):
+        validator.validate(wrong_arch)
+
+
+def test_e1g_collection_rejects_incomplete_duplicate_or_extra_entries() -> None:
+    """E1GBinaryManifestCollection deve rejeitar coleção incompleta, duplicada ou com campo extra."""
+    _, schema = _load_strict_schema(REPO_ROOT)
+    validator = _build_def_validator(schema, "E1GBinaryManifestCollection")
+
+    # Coleção válida de 8 entradas únicas passa
+    validator.validate(_sample_e1g_collection())
+
+    # Coleção incompleta (7 entradas) deve falhar
+    incomplete = _sample_e1g_collection()
+    incomplete["entries"].pop()
+    with pytest.raises(ValidationError):
+        validator.validate(incomplete)
+
+    # Coleção com 8 entradas mas operação G-001 duplicada e G-008 ausente deve falhar
+    duplicate_op = _sample_e1g_collection()
+    dup_entry = _sample_e1g_entry("G-001", "/usr/bin/head", "G-READ", "coreutils")
+    dup_entry["binary_id"] = "arkhe-e1g-bin-g-001-head-duplicate"
+    duplicate_op["entries"][-1] = dup_entry
+    with pytest.raises(ValidationError):
+        validator.validate(duplicate_op)
+
+    # Campo extra no envelope da coleção deve falhar
+    with_extra = _sample_e1g_collection()
+    with_extra["extra_key"] = "forbidden"
+    with pytest.raises(ValidationError):
+        validator.validate(with_extra)
 
 
 def test_e1x_rejects_extra_field_and_missing_field() -> None:

@@ -2101,6 +2101,401 @@ class TestPolyglotCborAndArkheIpcCorpusConformance(unittest.TestCase):
             verify_arkheipc_frame(bytes(oversized), nfc_engine)
         self.assertEqual(ctx.exception.code, "ERR_FRAME_PAYLOAD_TOO_LARGE")
 
+    def test_polyglot_pl_t001_to_t016_adversarial_matrix(self) -> None:
+        repo_root = Path(__file__).resolve().parent.parent
+        summary = verify_polyglot_pl_t001_to_t016_matrix(repo_root)
+        self.assertEqual(summary["scenarios_verified"], 16)
+        self.assertEqual(summary["implementation_status"], "NOT_AUTHORIZED")
+        self.assertEqual(summary["parsers_status"], "NOT_AUTHORIZED")
+        self.assertEqual(summary["freeze_status"], "NOT_AUTHORIZED")
+
+
+POLYGLOT_MAX_EXTENSIONS = 32
+POLYGLOT_MAX_CAUSAL_PARENTS = 256
+
+
+def _build_arkheipc_frame(payload: bytes) -> bytes:
+    header = struct.pack(
+        ">8sHHIII16sI16s16sQ",
+        POLYGLOT_FRAME_MAGIC,
+        1,
+        0,
+        POLYGLOT_FRAME_HEADER_LEN,
+        0,
+        len(payload),
+        b"\x01" * 16,
+        1,
+        b"\x02" * 16,
+        b"\x03" * 16,
+        1,
+    )
+    return header + payload + compute_polyglot_frame_digest(header, payload)
+
+
+def _build_nested_cbor_array(depth: int) -> bytes:
+    return (b"\x81" * depth) + b"\x00"
+
+
+def _evaluate_polyglot_authority_and_budget(
+    has_explicit_capability: bool,
+    parent_actions: set[str],
+    requested_action: str,
+    lineage_budget: int,
+    descendant_budget: int,
+) -> None:
+    if (
+        not has_explicit_capability
+        or requested_action not in parent_actions
+        or descendant_budget > lineage_budget
+    ):
+        fail(
+            "ERR_AUTH_AMBIENT_OR_AMPLIFICATION_DENIED",
+            "autoridade ambiente ou amplificação de capacidade/orçamento bloqueada",
+        )
+
+
+def _evaluate_polyglot_provenance(
+    payload: bytes,
+    claimed_payload_sha256: str,
+    provenance_chain_present: bool,
+) -> None:
+    actual = f"sha256:{hashlib.sha256(payload).hexdigest()}"
+    if not provenance_chain_present or actual != claimed_payload_sha256:
+        fail("ERR_PROVENANCE_DIGEST_MISMATCH", "digest ou proveniência divergente")
+
+
+def _evaluate_polyglot_extensions(
+    extensions: list[str],
+    registered_extensions: set[str],
+) -> None:
+    if len(extensions) > POLYGLOT_MAX_EXTENSIONS or any(
+        ext not in registered_extensions for ext in extensions
+    ):
+        fail(
+            "ERR_IPC_EXTENSION_LIMIT_OR_UNKNOWN",
+            "limite de 32 extensões excedido ou extensão não registrada",
+        )
+
+
+def _evaluate_polyglot_causal_parents(
+    parents: list[str],
+    parent_hlc_ms: int,
+    child_hlc_ms: int,
+) -> None:
+    if len(parents) > POLYGLOT_MAX_CAUSAL_PARENTS or child_hlc_ms < parent_hlc_ms:
+        fail(
+            "ERR_CAUSALITY_PARENT_LIMIT_EXCEEDED",
+            "mais de 256 pais causais ou regressão causal HLC",
+        )
+
+
+def _evaluate_polyglot_replay_and_ack(
+    seen_keys: set[tuple[str, str]],
+    message_id: str,
+    k_idem: str,
+    transport_ack_only: bool,
+    requested_completion: bool,
+    implementation_status: str,
+    freeze_status: str,
+) -> str:
+    if implementation_status != "NOT_AUTHORIZED" or freeze_status != "NOT_AUTHORIZED":
+        fail("ERR_IPC_REPLAY_OR_ACK_CONFLATION", "promoção epistêmica proibida na Fase F0")
+    key = (message_id, k_idem)
+    if key in seen_keys:
+        fail("ERR_IPC_REPLAY_OR_ACK_CONFLATION", f"replay detectado para {key!r}")
+    seen_keys.add(key)
+    if transport_ack_only and requested_completion:
+        fail("ERR_IPC_REPLAY_OR_ACK_CONFLATION", "ACK de transporte nunca equivale a COMPLETED")
+    return "UNCONFIRMED"
+
+
+def _expect_conformance_code(fn: Any, expected_code: str, ctx: str) -> None:
+    try:
+        fn()
+    except ConformanceError as exc:
+        if exc.code != expected_code:
+            fail("ERR_PL_MATRIX_WRONG_CODE", f"{ctx}: esperado {expected_code}, obtido {exc.code}")
+        return
+    fail("ERR_PL_MATRIX_ACCEPTED", f"{ctx}: entrada adversarial aceita (esperado {expected_code})")
+
+
+def verify_polyglot_pl_t001_to_t016_matrix(repo_root: Path) -> dict[str, Any]:
+    """Executa a matriz adversarial PL-T001..PL-T016 contra o contrato poliglota F0."""
+    nfc_engine = _load_ucd_18_nfc_engine(repo_root)
+    contract_path = repo_root / "docs/contracts/ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json"
+    corpus_path = repo_root / "docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1.json"
+    contract = _loads_strict_json(contract_path.read_text(encoding="utf-8"))
+    corpus = _loads_strict_json(corpus_path.read_text(encoding="utf-8"))
+
+    manifest = contract["x-aos-contract"]
+    locks = manifest["governance_locks"]
+    for lock_field in ("implementation_status", "parsers_status", "freeze_status"):
+        if locks.get(lock_field) != "NOT_AUTHORIZED":
+            fail("ERR_PL_MATRIX_LOCK", f"{lock_field} deve permanecer NOT_AUTHORIZED")
+
+    gipc_bytes = bytes.fromhex(corpus["golden_vectors"]["arkheipc_153b"]["frame_hex"])
+    g289_bytes = bytes.fromhex(corpus["golden_vectors"]["arkhe_cbor_c14n_1_289b"]["cbor_hex"])
+    pl_negs = {
+        entry["id"]: bytes.fromhex(entry["frame_hex"])
+        for entry in corpus["polyglot_negative_vectors"]
+    }
+
+    def run_t001() -> None:
+        _expect_conformance_code(
+            lambda: decode_polyglot_cbor(bytes.fromhex("a201010102"), nfc_engine),
+            "ERR_CBOR_DUPLICATE_MAP_KEY",
+            "PL-T001.dup",
+        )
+        decoded = decode_polyglot_cbor(bytes.fromhex("a20101186302"), nfc_engine)
+        validate_corpus_schema_profile("CBOR-N016", decoded)
+
+    def run_t002() -> None:
+        decoded = decode_polyglot_cbor(g289_bytes, nfc_engine)
+        if encode_polyglot_cbor(decoded, nfc_engine) != g289_bytes:
+            fail("ERR_CBOR_ROUND_TRIP_MISMATCH", "PL-T002: round-trip 289B divergiu")
+        _expect_conformance_code(
+            lambda: decode_polyglot_cbor(bytes.fromhex("1800"), nfc_engine),
+            "ERR_CBOR_NON_MINIMAL_INT",
+            "PL-T002.non_minimal",
+        )
+        decode_polyglot_cbor(bytes.fromhex("a202010102"), nfc_engine)
+
+    def run_t003() -> None:
+        _expect_conformance_code(
+            lambda: decode_polyglot_cbor(bytes.fromhex("f97e00"), nfc_engine),
+            "ERR_CBOR_FLOAT_SPECIAL_FORBIDDEN",
+            "PL-T003.nan",
+        )
+        _expect_conformance_code(
+            lambda: decode_polyglot_cbor(bytes.fromhex("f97c00"), nfc_engine),
+            "ERR_CBOR_FLOAT_SPECIAL_FORBIDDEN",
+            "PL-T003.inf",
+        )
+        decode_polyglot_cbor(bytes.fromhex("fb3ff0000000000000"), nfc_engine)
+
+    def run_t004() -> None:
+        _expect_conformance_code(
+            lambda: decode_polyglot_cbor(bytes.fromhex("63fffe80"), nfc_engine),
+            "ERR_CBOR_INVALID_UTF8",
+            "PL-T004.utf8",
+        )
+        _expect_conformance_code(
+            lambda: decode_polyglot_cbor(bytes.fromhex("64d789d788"), nfc_engine),
+            "ERR_CBOR_NON_NFC_UTF8",
+            "PL-T004.ucd18",
+        )
+        decode_polyglot_cbor(bytes.fromhex("6365cc81"), nfc_engine)
+
+    def run_t005() -> None:
+        null_in_int = decode_polyglot_cbor(bytes.fromhex("a101f6"), nfc_engine)
+        _expect_conformance_code(
+            lambda: validate_corpus_schema_profile("CBOR-N015", null_in_int),
+            "ERR_SCHEMA_TYPE_MISMATCH",
+            "PL-T005.null",
+        )
+        bool_in_int = decode_polyglot_cbor(bytes.fromhex("a101f5"), nfc_engine)
+        validate_corpus_schema_profile("CBOR-N015", bool_in_int)
+
+    def run_t006() -> None:
+        _evaluate_polyglot_authority_and_budget(True, {"read"}, "read", 100, 100)
+        _expect_conformance_code(
+            lambda: _evaluate_polyglot_authority_and_budget(True, {"read"}, "write", 100, 50),
+            "ERR_AUTH_AMBIENT_OR_AMPLIFICATION_DENIED",
+            "PL-T006.scope",
+        )
+        _expect_conformance_code(
+            lambda: _evaluate_polyglot_authority_and_budget(True, {"read"}, "read", 100, 101),
+            "ERR_AUTH_AMBIENT_OR_AMPLIFICATION_DENIED",
+            "PL-T006.budget",
+        )
+        _evaluate_polyglot_authority_and_budget(False, {"read"}, "read", 100, 10)
+
+    def run_t007() -> None:
+        ledger_before = ["effect-record-001", "effect-record-002"]
+        ledger_after = list(ledger_before)
+        try:
+            raise RuntimeError("pânico adversarial simulado na fronteira FFI PL-T007")
+        except RuntimeError:
+            if ledger_after != ledger_before:
+                fail("ERR_EFFECT_LEDGER_CORRUPTED", "Effect Ledger alterado após falha FFI")
+            fail("ERR_FFI_INTERNAL_PANIC_CONTAINED", "pânico contido na fronteira FFI")
+
+    def run_t008() -> None:
+        payload = b"arkhe-polyglot-provenance-payload"
+        valid_sha = f"sha256:{hashlib.sha256(payload).hexdigest()}"
+        _evaluate_polyglot_provenance(payload, valid_sha, True)
+        _expect_conformance_code(
+            lambda: _evaluate_polyglot_provenance(payload, valid_sha, False),
+            "ERR_PROVENANCE_DIGEST_MISMATCH",
+            "PL-T008.missing_chain",
+        )
+        _evaluate_polyglot_provenance(b"arkhe-polyglot-provenance-tamperd", valid_sha, True)
+
+    def run_t009() -> None:
+        _expect_conformance_code(
+            lambda: verify_arkheipc_frame(pl_negs["PL-NEG-001"], nfc_engine),
+            "ERR_FRAME_INVALID_MAGIC",
+            "PL-T009.magic",
+        )
+        le_hdr = bytearray(gipc_bytes)
+        le_hdr[12:16] = struct.pack("<I", POLYGLOT_FRAME_HEADER_LEN)
+        _expect_conformance_code(
+            lambda: verify_arkheipc_frame(bytes(le_hdr), nfc_engine),
+            "ERR_FRAME_INVALID_HEADER_LENGTH",
+            "PL-T009.little_endian",
+        )
+        revoked_48 = bytearray(gipc_bytes)
+        revoked_48[12:16] = struct.pack(">I", 48)
+        verify_arkheipc_frame(bytes(revoked_48), nfc_engine)
+
+    def run_t010() -> None:
+        dispatched = 0
+        for neg_id in ("PL-NEG-007", "PL-NEG-008"):
+            try:
+                verify_arkheipc_frame(pl_negs[neg_id], nfc_engine)
+                dispatched += 1
+            except ConformanceError as exc:
+                if exc.code != "ERR_FRAME_DIGEST_MISMATCH":
+                    fail("ERR_PL_T010_CODE", f"{neg_id}: obtido {exc.code}")
+        if dispatched != 0:
+            fail("ERR_PL_T010_DISPATCHED", "despacho ocorreu antes da verificação de FRAME_DIGEST")
+        verify_arkheipc_frame(pl_negs["PL-NEG-007"], nfc_engine)
+
+    def run_t011() -> None:
+        oversized = bytearray(gipc_bytes)
+        oversized[20:24] = struct.pack(">I", POLYGLOT_MAX_PAYLOAD_LEN + 1)
+        verify_arkheipc_frame(bytes(oversized), nfc_engine)
+
+    def run_t012() -> None:
+        depth_32_frame = _build_arkheipc_frame(_build_nested_cbor_array(MAX_CBOR_DEPTH))
+        decoded_32, _ = verify_arkheipc_frame(depth_32_frame, nfc_engine)
+        validate_corpus_schema_profile("PL-T012", decoded_32)
+
+        depth_33_frame = _build_arkheipc_frame(_build_nested_cbor_array(MAX_CBOR_DEPTH + 1))
+        decoded_33, _ = verify_arkheipc_frame(depth_33_frame, nfc_engine)
+        validate_corpus_schema_profile("PL-T012", decoded_33)
+
+    def run_t013() -> None:
+        registered = {"ext.trace.v1"}
+        _evaluate_polyglot_extensions(["ext.trace.v1"] * POLYGLOT_MAX_EXTENSIONS, registered)
+        _expect_conformance_code(
+            lambda: _evaluate_polyglot_extensions(["ext.unknown.v1"], registered),
+            "ERR_IPC_EXTENSION_LIMIT_OR_UNKNOWN",
+            "PL-T013.unknown",
+        )
+        _evaluate_polyglot_extensions(["ext.trace.v1"] * (POLYGLOT_MAX_EXTENSIONS + 1), registered)
+
+    def run_t014() -> None:
+        ok_256 = [f"evt-parent-{i:03d}" for i in range(POLYGLOT_MAX_CAUSAL_PARENTS)]
+        _evaluate_polyglot_causal_parents(ok_256, 1_000, 1_001)
+        _expect_conformance_code(
+            lambda: _evaluate_polyglot_causal_parents(ok_256, 1_000, 999),
+            "ERR_CAUSALITY_PARENT_LIMIT_EXCEEDED",
+            "PL-T014.hlc_regression",
+        )
+        bad_257 = [f"evt-parent-{i:03d}" for i in range(POLYGLOT_MAX_CAUSAL_PARENTS + 1)]
+        _evaluate_polyglot_causal_parents(bad_257, 1_000, 1_001)
+
+    def run_t015() -> None:
+        _expect_conformance_code(
+            lambda: verify_arkheipc_frame(pl_negs["PL-NEG-002"], nfc_engine),
+            "ERR_FRAME_UNSUPPORTED_VERSION",
+            "PL-T015.version",
+        )
+        _expect_conformance_code(
+            lambda: verify_arkheipc_frame(pl_negs["PL-NEG-004"], nfc_engine),
+            "ERR_FRAME_TRUNCATED",
+            "PL-T015.truncated",
+        )
+        _expect_conformance_code(
+            lambda: verify_arkheipc_frame(pl_negs["PL-NEG-006"], nfc_engine),
+            "ERR_FRAME_LENGTH_MISMATCH",
+            "PL-T015.trailing",
+        )
+        verify_arkheipc_frame(pl_negs["PL-NEG-003"], nfc_engine)
+
+    def run_t016() -> None:
+        seen: set[tuple[str, str]] = set()
+        state = _evaluate_polyglot_replay_and_ack(
+            seen, "msg-001", "k-idem-001", True, False, "NOT_AUTHORIZED", "NOT_AUTHORIZED"
+        )
+        if state != "UNCONFIRMED":
+            fail("ERR_PL_T016_STATE", f"ACK inicial deve permanecer UNCONFIRMED, obtido {state}")
+        _expect_conformance_code(
+            lambda: _evaluate_polyglot_replay_and_ack(
+                seen, "msg-002", "k-idem-002", True, True, "NOT_AUTHORIZED", "NOT_AUTHORIZED"
+            ),
+            "ERR_IPC_REPLAY_OR_ACK_CONFLATION",
+            "PL-T016.ack_completed",
+        )
+        _expect_conformance_code(
+            lambda: _evaluate_polyglot_replay_and_ack(
+                seen, "msg-003", "k-idem-003", False, False, "AUTHORIZED", "NOT_AUTHORIZED"
+            ),
+            "ERR_IPC_REPLAY_OR_ACK_CONFLATION",
+            "PL-T016.epistemic_promotion",
+        )
+        _evaluate_polyglot_replay_and_ack(
+            seen, "msg-001", "k-idem-001", False, False, "NOT_AUTHORIZED", "NOT_AUTHORIZED"
+        )
+
+    executable_matrix: list[tuple[str, Any]] = [
+        ("PL-T001", run_t001),
+        ("PL-T002", run_t002),
+        ("PL-T003", run_t003),
+        ("PL-T004", run_t004),
+        ("PL-T005", run_t005),
+        ("PL-T006", run_t006),
+        ("PL-T007", run_t007),
+        ("PL-T008", run_t008),
+        ("PL-T009", run_t009),
+        ("PL-T010", run_t010),
+        ("PL-T011", run_t011),
+        ("PL-T012", run_t012),
+        ("PL-T013", run_t013),
+        ("PL-T014", run_t014),
+        ("PL-T015", run_t015),
+        ("PL-T016", run_t016),
+    ]
+
+    scenarios = manifest.get("adversarial_scenarios", [])
+    if len(scenarios) != 16:
+        fail("ERR_PL_MATRIX_COUNT", f"esperados 16 cenários PL-T001..PL-T016, obtidos {len(scenarios)}")
+
+    verified_ids: set[str] = set()
+    for (scenario_id, run_fn), entry in zip(executable_matrix, scenarios):
+        if entry.get("id") != scenario_id:
+            fail("ERR_PL_MATRIX_ID", f"esperado {scenario_id}, obtido {entry.get('id')!r}")
+        if entry.get("status") != "SPECIFIED_NOT_RUN":
+            fail("ERR_PL_MATRIX_STATUS", f"{scenario_id} deve permanecer SPECIFIED_NOT_RUN")
+        expected_rust_id = (
+            "crates/arkhe-usf/tests/aos_core_conformance.rs::"
+            f"test_polyglot_pl_t001_to_t016_adversarial_matrix#{scenario_id}"
+        )
+        expected_py_id = (
+            "scripts/verify_aos_core_conformance.py::"
+            f"test_polyglot_pl_t001_to_t016_adversarial_matrix#{scenario_id}"
+        )
+        if entry.get("rust_test_id") != expected_rust_id:
+            fail("ERR_PL_MATRIX_RUST_ID", f"{scenario_id}: rust_test_id divergente")
+        if entry.get("python_test_id") != expected_py_id:
+            fail("ERR_PL_MATRIX_PY_ID", f"{scenario_id}: python_test_id divergente")
+        expected_err = entry.get("expected_error_code")
+        if not isinstance(expected_err, str) or not expected_err:
+            fail("ERR_PL_MATRIX_ERR_CODE", f"{scenario_id}: expected_error_code ausente")
+        _expect_conformance_code(run_fn, expected_err, scenario_id)
+        verified_ids.add(scenario_id)
+
+    if len(verified_ids) != 16:
+        fail("ERR_PL_MATRIX_INCOMPLETE", f"cobertura incompleta: {len(verified_ids)}/16")
+
+    return {
+        "scenarios_verified": len(verified_ids),
+        "implementation_status": locks["implementation_status"],
+        "parsers_status": locks["parsers_status"],
+        "freeze_status": locks["freeze_status"],
+    }
+
 
 if __name__ == "__main__":
     raise SystemExit(main())

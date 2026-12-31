@@ -147,10 +147,10 @@
       }
     ],
     "language_classes": {
-      "CLASS_A": "Núcleo de sistemas, runtimes determinísticos e fronteira nativa C-ABI/IPC (LANG-001..LANG-004)",
-      "CLASS_B": "Verificação independente, sandbox WASM/WASI, clientes de borda e contratos on-chain (LANG-005..LANG-009)",
-      "CLASS_C": "Especificação formal e prova mecanizada de invariantes (LANG-010..LANG-011)",
-      "CLASS_D": "Contratos de dados, schemas canônicos e operações determinísticas (LANG-012..LANG-015)"
+      "CLASS_A": "Núcleo determinístico, orquestração, verificação independente e prova formal (LANG-001..LANG-004)",
+      "CLASS_B": "Fronteira C-ABI, runtime nativo, clientes tipados e persistência relacional (LANG-005..LANG-008)",
+      "CLASS_C": "Hardware RTL, contratos on-chain e primitivas críticas de baixo nível (LANG-009..LANG-011)",
+      "CLASS_D": "Toolchains reprodutíveis, infraestrutura declarativa, portões operacionais e aceleração GPU (LANG-012..LANG-015)"
     },
     "excluded_languages": [
       { "language": "Julia", "extensions": [".jl"], "adr_exception": null, "policy": "FORBIDDEN_WITHOUT_FORMAL_ADR" },
@@ -163,22 +163,53 @@
       { "language": "OCaml", "extensions": [".ml", ".mli"], "adr_exception": null, "policy": "FORBIDDEN_WITHOUT_FORMAL_ADR" },
       { "language": "Scala", "extensions": [".scala", ".sc"], "adr_exception": null, "policy": "FORBIDDEN_WITHOUT_FORMAL_ADR" }
     ],
+    "excluded_languages_v0_1": [
+      "Julia",
+      "R",
+      "Java",
+      "Kotlin",
+      "Haskell",
+      "Erlang",
+      "Elixir",
+      "OCaml",
+      "Scala"
+    ],
+    "contract_schema_formats": [
+      {
+        "format": "CDDL",
+        "standard": "RFC 8610",
+        "contract_ref": "docs/contracts/aos-core-v0.1.cddl",
+        "role": "Notação normativa de schema para o perfil canônico AOS-CBOR-C14N-1 (formato de contrato, não linguagem de runtime em LANG-001..015)."
+      },
+      {
+        "format": "JSON Schema Draft 2020-12",
+        "standard": "https://json-schema.org/draft/2020-12/schema",
+        "contract_ref": "docs/contracts/ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json",
+        "role": "Notação fechada de validação estrutural fail-closed para contratos normativos de docs/contracts/."
+      },
+      {
+        "format": "Protocol Buffers",
+        "standard": "proto3",
+        "contract_ref": "protocol/mcp.proto",
+        "role": "IDL tipado de contrato de mensagens na fronteira RPC/MCP (formato de contrato, não linguagem de runtime em LANG-001..015)."
+      }
+    ],
     "language_profiles": [
-      { "id": "LANG-001", "language": "Rust", "language_class": "CLASS_A", "boundary_role": "Referência primária de núcleo e verificador determinístico", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-002", "language": "Go", "language_class": "CLASS_A", "boundary_role": "Orquestração de agentes e governança AGI.go", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-003", "language": "C", "language_class": "CLASS_A", "boundary_role": "Fronteira de sistemas e módulos de contenção de baixo nível", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-004", "language": "C++", "language_class": "CLASS_A", "boundary_role": "Aceleração de runtime nativo e interoperabilidade de bibliotecas", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-005", "language": "Python", "language_class": "CLASS_B", "boundary_role": "Verificadores independentes, auditoria e pipelines analíticos", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-006", "language": "TypeScript", "language_class": "CLASS_B", "boundary_role": "Clientes de controle, interfaces web e adaptadores MCP", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-007", "language": "JavaScript", "language_class": "CLASS_B", "boundary_role": "Guardas determinísticos Node/ESM de localização pt-BR, i18n e verificação de catálogos", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-008", "language": "WebAssembly", "language_class": "CLASS_B", "boundary_role": "Execução isolada em sandbox determinística WASI com interface WIT", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-009", "language": "Solidity", "language_class": "CLASS_B", "boundary_role": "Contratos on-chain de liquidação, verificação e ancoragem (AGIEVM/Chain)", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-010", "language": "Lean 4", "language_class": "CLASS_C", "boundary_role": "Especificação formal e prova estrutural de invariantes sem sorry/axiomas", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-011", "language": "TLA+", "language_class": "CLASS_C", "boundary_role": "Especificação formal e verificação de modelos de máquinas de estado", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-012", "language": "SQL", "language_class": "CLASS_D", "boundary_role": "Schemas relacionais determinísticos de persistência e auditoria PostgreSQL/SQLite", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-013", "language": "CDDL", "language_class": "CLASS_D", "boundary_role": "Definição normativa RFC 8610 do perfil canônico AOS-CBOR-C14N-1", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-014", "language": "Protocol Buffers", "language_class": "CLASS_D", "boundary_role": "Contratos tipados de mensagens e fronteira RPC/IPC (protocol/mcp.proto)", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-015", "language": "Shell/POSIX", "language_class": "CLASS_D", "boundary_role": "Scripts determinísticos de verificação, auditoria e portões operacionais", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" }
+      { "id": "LANG-001", "language": "Go", "language_class": "CLASS_A", "boundary_role": "Orquestração de agentes, serviços de controle e governança AGI.go", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-002", "language": "Rust", "language_class": "CLASS_A", "boundary_role": "Referência primária de núcleo, Arkhe Trust Kernel e verificador determinístico", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-003", "language": "Python", "language_class": "CLASS_A", "boundary_role": "Verificadores independentes, auditoria, SDKs e pipelines analíticos", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-004", "language": "Lean 4", "language_class": "CLASS_A", "boundary_role": "Especificação formal e prova estrutural de invariantes sem sorry/axiomas", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-005", "language": "C", "language_class": "CLASS_B", "boundary_role": "Fronteira C-ABI, módulos de contenção de baixo nível e sistemas POSIX", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-006", "language": "C++", "language_class": "CLASS_B", "boundary_role": "Aceleração de runtime nativo e interoperabilidade de bibliotecas via C-ABI", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-007", "language": "TypeScript", "language_class": "CLASS_B", "boundary_role": "Clientes de controle, interfaces web e adaptadores MCP tipados", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-008", "language": "SQL", "language_class": "CLASS_B", "boundary_role": "Schemas relacionais determinísticos de persistência e auditoria PostgreSQL/SQLite", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-009", "language": "SystemVerilog", "language_class": "CLASS_C", "boundary_role": "Especificação RTL, verificação formal de hardware e fronteira de substrato", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-010", "language": "Solidity", "language_class": "CLASS_C", "boundary_role": "Contratos on-chain de liquidação, verificação e ancoragem (AGIEVM/Chain)", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-011", "language": "Assembly", "language_class": "CLASS_C", "boundary_role": "Rotinas críticas de boot, primitivas de baixo nível e isolamento de arquitetura", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-012", "language": "Nix", "language_class": "CLASS_D", "boundary_role": "Definição reprodutível de toolchains, ambientes herméticos e pacotes determinísticos", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-013", "language": "HCL", "language_class": "CLASS_D", "boundary_role": "Infraestrutura declarativa como código e políticas de provisionamento auditáveis", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-014", "language": "Bash", "language_class": "CLASS_D", "boundary_role": "Scripts determinísticos de verificação, auditoria e portões operacionais fail-closed", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-015", "language": "CUDA C++", "language_class": "CLASS_D", "boundary_role": "Kernels de aceleração em GPU e fronteira auditável de computação paralela", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" }
     ],
     "language_invariants": [
       { "id": "LANG-I01", "summary": "Parsing estritamente fail-closed: campos desconhecidos, chaves duplicadas ou tipos ambíguos resultam em rejeição imediata." },
@@ -413,7 +444,10 @@
         "status": "SPECIFIED_NOT_RUN",
         "tests_marker": "TESTS = NOT_RUN",
         "invariants": ["LANG-I01", "LANG-I07"],
-        "expected_behavior": "Rejeição imediata em modo fail-closed com código de erro determinístico, sem degradar para ALLOW ou COMPLETED."
+        "expected_behavior": "Rejeição imediata em modo fail-closed com código de erro determinístico, sem degradar para ALLOW ou COMPLETED.",
+        "rust_test_id": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T001",
+        "python_test_id": "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T001",
+        "expected_error_code": "ERR_SCHEMA_UNKNOWN_FIELD"
       },
       {
         "id": "PL-T002",
@@ -421,7 +455,10 @@
         "status": "SPECIFIED_NOT_RUN",
         "tests_marker": "TESTS = NOT_RUN",
         "invariants": ["LANG-I02", "LANG-I10"],
-        "expected_behavior": "Qualquer divergência byte-a-byte em reserialização ou entre duas linguagens independentes bloqueia promoção e falha fechado."
+        "expected_behavior": "Qualquer divergência byte-a-byte em reserialização ou entre duas linguagens independentes bloqueia promoção e falha fechado.",
+        "rust_test_id": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T002",
+        "python_test_id": "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T002",
+        "expected_error_code": "ERR_CBOR_UNSORTED_MAP_KEYS"
       },
       {
         "id": "PL-T003",
@@ -429,7 +466,10 @@
         "status": "SPECIFIED_NOT_RUN",
         "tests_marker": "TESTS = NOT_RUN",
         "invariants": ["LANG-I03", "LANG-I05"],
-        "expected_behavior": "Rejeição imediata antes da avaliação semântica, sem coerção numérica implícita."
+        "expected_behavior": "Rejeição imediata antes da avaliação semântica, sem coerção numérica implícita.",
+        "rust_test_id": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T003",
+        "python_test_id": "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T003",
+        "expected_error_code": "ERR_CBOR_FLOAT_FORBIDDEN"
       },
       {
         "id": "PL-T004",
@@ -437,7 +477,10 @@
         "status": "SPECIFIED_NOT_RUN",
         "tests_marker": "TESTS = NOT_RUN",
         "invariants": ["LANG-I04", "LANG-I07"],
-        "expected_behavior": "Descarte fail-closed com erro estruturado determinístico, proibindo substituição silenciosa de codepoints."
+        "expected_behavior": "Descarte fail-closed com erro estruturado determinístico, proibindo substituição silenciosa de codepoints.",
+        "rust_test_id": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T004",
+        "python_test_id": "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T004",
+        "expected_error_code": "ERR_CBOR_NON_NFC_UTF8"
       },
       {
         "id": "PL-T005",
@@ -445,7 +488,10 @@
         "status": "SPECIFIED_NOT_RUN",
         "tests_marker": "TESTS = NOT_RUN",
         "invariants": ["LANG-I05", "LANG-I01"],
-        "expected_behavior": "Validação de tipo estrita rejeita o payload sem conversão implícita na borda."
+        "expected_behavior": "Validação de tipo estrita rejeita o payload sem conversão implícita na borda.",
+        "rust_test_id": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T005",
+        "python_test_id": "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T005",
+        "expected_error_code": "ERR_SCHEMA_TYPE_MISMATCH_BOOL_AS_INT"
       },
       {
         "id": "PL-T006",
@@ -453,7 +499,10 @@
         "status": "SPECIFIED_NOT_RUN",
         "tests_marker": "TESTS = NOT_RUN",
         "invariants": ["LANG-I06", "POLY-IPC-I11"],
-        "expected_behavior": "Operação bloqueada por ausência de capacidade explícita AOS-AUTH-001 ou violação de EffectiveAuthority e B_descendentes <= B_linhagem."
+        "expected_behavior": "Operação bloqueada por ausência de capacidade explícita AOS-AUTH-001 ou violação de EffectiveAuthority e B_descendentes <= B_linhagem.",
+        "rust_test_id": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T006",
+        "python_test_id": "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T006",
+        "expected_error_code": "ERR_AUTH_AMBIENT_OR_AMPLIFICATION_DENIED"
       },
       {
         "id": "PL-T007",
@@ -461,7 +510,10 @@
         "status": "SPECIFIED_NOT_RUN",
         "tests_marker": "TESTS = NOT_RUN",
         "invariants": ["LANG-I11", "LANG-I07"],
-        "expected_behavior": "Falha contida na fronteira sem vazamento de unwind nem corrupção do Effect Ledger, retornando erro determinístico fail-closed."
+        "expected_behavior": "Falha contida na fronteira sem vazamento de unwind nem corrupção do Effect Ledger, retornando erro determinístico fail-closed.",
+        "rust_test_id": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T007",
+        "python_test_id": "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T007",
+        "expected_error_code": "ERR_FFI_INTERNAL_PANIC_CONTAINED"
       },
       {
         "id": "PL-T008",
@@ -469,7 +521,10 @@
         "status": "SPECIFIED_NOT_RUN",
         "tests_marker": "TESTS = NOT_RUN",
         "invariants": ["LANG-I09", "POLY-IPC-I03"],
-        "expected_behavior": "Verificação de integridade detecta divergência de digest/proveniência e rejeita o quadro antes do despacho."
+        "expected_behavior": "Verificação de integridade detecta divergência de digest/proveniência e rejeita o quadro antes do despacho.",
+        "rust_test_id": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T008",
+        "python_test_id": "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T008",
+        "expected_error_code": "ERR_PROVENANCE_DIGEST_MISMATCH"
       },
       {
         "id": "PL-T009",
@@ -477,7 +532,10 @@
         "status": "SPECIFIED_NOT_RUN",
         "tests_marker": "TESTS = NOT_RUN",
         "invariants": ["POLY-IPC-I01", "POLY-IPC-I02"],
-        "expected_behavior": "Descarte imediato fail-closed sem leitura nem alocação do payload."
+        "expected_behavior": "Descarte imediato fail-closed sem leitura nem alocação do payload.",
+        "rust_test_id": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T009",
+        "python_test_id": "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T009",
+        "expected_error_code": "ERR_FRAME_INVALID_HEADER_LENGTH"
       },
       {
         "id": "PL-T010",
@@ -485,7 +543,10 @@
         "status": "SPECIFIED_NOT_RUN",
         "tests_marker": "TESTS = NOT_RUN",
         "invariants": ["POLY-IPC-I03", "LANG-I07"],
-        "expected_behavior": "Quadro rejeitado antes de qualquer despacho quando o digest com separador 'ARKHE:POLYGLOT:FRAME:V1\\x00' não corresponde."
+        "expected_behavior": "Quadro rejeitado antes de qualquer despacho quando o digest com separador 'ARKHE:POLYGLOT:FRAME:V1\\x00' não corresponde.",
+        "rust_test_id": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T010",
+        "python_test_id": "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T010",
+        "expected_error_code": "ERR_FRAME_DIGEST_MISMATCH"
       },
       {
         "id": "PL-T011",
@@ -493,7 +554,10 @@
         "status": "SPECIFIED_NOT_RUN",
         "tests_marker": "TESTS = NOT_RUN",
         "invariants": ["POLY-IPC-I04", "LANG-I08"],
-        "expected_behavior": "Rejeição imediata com erro PAYLOAD_TOO_LARGE antes da alocação ou desreferência completa do buffer."
+        "expected_behavior": "Rejeição imediata com erro PAYLOAD_TOO_LARGE antes da alocação ou desreferência completa do buffer.",
+        "rust_test_id": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T011",
+        "python_test_id": "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T011",
+        "expected_error_code": "ERR_FRAME_PAYLOAD_TOO_LARGE"
       },
       {
         "id": "PL-T012",
@@ -501,7 +565,10 @@
         "status": "SPECIFIED_NOT_RUN",
         "tests_marker": "TESTS = NOT_RUN",
         "invariants": ["POLY-IPC-I05", "LANG-I08"],
-        "expected_behavior": "Decodificação interrompida em modo fail-closed ao ultrapassar o limite normativo de 32 níveis."
+        "expected_behavior": "Decodificação interrompida em modo fail-closed ao ultrapassar o limite normativo de 32 níveis.",
+        "rust_test_id": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T012",
+        "python_test_id": "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T012",
+        "expected_error_code": "ERR_SCHEMA_DEPTH_LIMIT_EXCEEDED"
       },
       {
         "id": "PL-T013",
@@ -509,7 +576,10 @@
         "status": "SPECIFIED_NOT_RUN",
         "tests_marker": "TESTS = NOT_RUN",
         "invariants": ["POLY-IPC-I06", "POLY-IPC-I08"],
-        "expected_behavior": "Quadro descartado em modo fail-closed para extension_count > 32 ou extensão fora do registro fechado."
+        "expected_behavior": "Quadro descartado em modo fail-closed para extension_count > 32 ou extensão fora do registro fechado.",
+        "rust_test_id": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T013",
+        "python_test_id": "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T013",
+        "expected_error_code": "ERR_IPC_EXTENSION_LIMIT_OR_UNKNOWN"
       },
       {
         "id": "PL-T014",
@@ -517,7 +587,10 @@
         "status": "SPECIFIED_NOT_RUN",
         "tests_marker": "TESTS = NOT_RUN",
         "invariants": ["POLY-IPC-I07"],
-        "expected_behavior": "Rejeição determinística para causal_parent_count > 256 ou quebra de ordem causal HLC."
+        "expected_behavior": "Rejeição determinística para causal_parent_count > 256 ou quebra de ordem causal HLC.",
+        "rust_test_id": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T014",
+        "python_test_id": "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T014",
+        "expected_error_code": "ERR_CAUSALITY_PARENT_LIMIT_EXCEEDED"
       },
       {
         "id": "PL-T015",
@@ -525,7 +598,10 @@
         "status": "SPECIFIED_NOT_RUN",
         "tests_marker": "TESTS = NOT_RUN",
         "invariants": ["POLY-IPC-I08", "POLY-IPC-I09"],
-        "expected_behavior": "Enquadramento rejeitado em modo fail-closed sem preenchimento implícito nem truncamento silencioso."
+        "expected_behavior": "Enquadramento rejeitado em modo fail-closed sem preenchimento implícito nem truncamento silencioso.",
+        "rust_test_id": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T015",
+        "python_test_id": "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T015",
+        "expected_error_code": "ERR_FRAME_INVALID_FLAGS"
       },
       {
         "id": "PL-T016",
@@ -533,7 +609,10 @@
         "status": "SPECIFIED_NOT_RUN",
         "tests_marker": "TESTS = NOT_RUN",
         "invariants": ["POLY-IPC-I10", "POLY-IPC-I12", "LANG-I12"],
-        "expected_behavior": "Rejeição de replay, preservação da distinção ACK != COMPLETED e manutenção estrita de IMPLEMENTATION = NOT_AUTHORIZED na Fase F0."
+        "expected_behavior": "Rejeição de replay, preservação da distinção ACK != COMPLETED e manutenção estrita de IMPLEMENTATION = NOT_AUTHORIZED na Fase F0.",
+        "rust_test_id": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T016",
+        "python_test_id": "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T016",
+        "expected_error_code": "ERR_IPC_REPLAY_OR_ACK_CONFLATION"
       }
     ]
   },

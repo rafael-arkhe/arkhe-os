@@ -1,7 +1,8 @@
 # Workflow dedicado de validação fail-closed para contratos normativos em docs/contracts/**,
 # artefatos de dispositivo em device/arkhe/**, suítes Python de contratos em tests/, o
 # portão Rust+Python de conformidade AOS-JSON-C14N-1 e UCF (arkhe-usf, arkhe-os-core, arkhe-ai-mcp)
-# e o portão de smoke + testes adversariais da ponte FFI (arkhe-ffi e bindings/python/arkhe_ffi.py).
+# e o portão de smoke, segurança de memória (ASan/UBSan/LSan) e testes adversariais da ponte FFI
+# (crates/arkhe-ffi, bindings/c/arkhe_ffi.h e bindings/python/arkhe_ffi.py).
 name: Contracts Guard
 
 on:
@@ -166,7 +167,7 @@ jobs:
         run: cargo test --locked -p arkhe-ai-mcp --test ucf_p10_boundary_invariants_test
 
   arkhe-ffi-guard:
-    name: Arkhe FFI Smoke & Adversarial Gate (Rust + Python)
+    name: Arkhe FFI Smoke, Memory Safety & Adversarial Gate (Rust + C ASan/UBSan + Python)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -198,5 +199,102 @@ jobs:
       - name: Build arkhe-ffi cdylib (fail-closed)
         run: cargo build --locked -p arkhe-ffi
 
+      - name: Run C11 ASan/UBSan/LSan memory safety test against libarkhe_ffi (fail-closed)
+        run: |
+          set -euo pipefail
+          command -v clang >/dev/null 2>&1 || {
+            echo "FAIL_CLOSED: compilador clang ausente para validação ASan/UBSan da fronteira C-ABI." >&2
+            exit 1
+          }
+          for req in bindings/c/arkhe_ffi.h bindings/c/test_arkhe_ffi_asan.c target/debug/libarkhe_ffi.so; do
+            if [ ! -f "$req" ]; then
+              echo "FAIL_CLOSED: artefato obrigatório ausente para verificação C-ABI: $req" >&2
+              exit 1
+            fi
+          done
+          clang -std=c11 -Wall -Wextra -Werror -pedantic -x c -fsyntax-only bindings/c/arkhe_ffi.h
+          tmp_bin="$(mktemp /tmp/test_arkhe_ffi_asan.XXXXXX)"
+          trap 'rm -f "$tmp_bin"' EXIT
+          clang -std=c11 -Wall -Wextra -Werror -pedantic -O1 -g -fno-omit-frame-pointer \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -Ibindings/c bindings/c/test_arkhe_ffi_asan.c \
+            -Ltarget/debug -larkhe_ffi -Wl,-rpath,target/debug \
+            -o "$tmp_bin"
+          ASAN_OPTIONS="detect_leaks=1:halt_on_error=1:abort_on_error=1:strict_string_checks=1:detect_stack_use_after_return=1:check_initialization_order=1:strict_init_order=1" \
+          UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1" \
+          LSAN_OPTIONS="exitcode=23:print_suppressions=0" \
+          "$tmp_bin"
+
       - name: Run Python FFI smoke and adversarial self-tests (fail-closed)
         run: python3 bindings/python/arkhe_ffi.py
+
+      - name: Run C-ABI memory safety harness with ASan/UBSan (clang/gcc)
+        run: |
+          if clang -fsanitize=address,undefined -x c - -o /tmp/arkhe_ffi_cc_probe <<<'int main(void){return 0;}' 2>/dev/null; then
+            CC=clang
+          else
+            CC=gcc
+          fi
+          rm -f /tmp/arkhe_ffi_cc_probe
+          "$CC" -std=c11 -Wall -Wextra -Werror \
+            -fsanitize=address,undefined -fno-omit-frame-pointer \
+            -Ibindings/c -x c - \
+            -Ltarget/debug -Wl,-rpath,"$(pwd)/target/debug" -larkhe_ffi \
+            -o /tmp/arkhe_ffi_asan_harness <<'EOF'
+          #include "arkhe_ffi.h"
+          #include <stdio.h>
+          #include <stdlib.h>
+          #include <string.h>
+
+          static void require(int cond, const char* msg) {
+              if (!cond) {
+                  fprintf(stderr, "FAIL_CLOSED ASan/UBSan harness: %s\n", msg);
+                  exit(1);
+              }
+          }
+
+          int main(void) {
+              require(arkhe_ffi_abi_version() == ARKHE_FFI_ABI_VERSION, "abi_version mismatch");
+
+              char* ver = arkhe_ffi_version();
+              require(ver != NULL && strlen(ver) > 0, "version string invalid");
+              arkhe_ffi_free_string(ver);
+              arkhe_ffi_free_string(NULL);
+
+              const uint8_t sample[8] = {'1','2','3','4','5','6','7','8'};
+              require(arkhe_ffi_verify_module(sample, sizeof(sample)) == ARKHE_FFI_FAIL, "sample must fail closed");
+              require(arkhe_ffi_verify_module(NULL, 0) == ARKHE_FFI_ERR_INVALID_INPUT, "null ptr must return -1");
+              require(arkhe_ffi_verify_module(NULL, 64) == ARKHE_FFI_ERR_INVALID_INPUT, "null ptr nonzero must return -1");
+              require(
+                  arkhe_ffi_verify_module(sample, ARKHE_FFI_MAX_PAYLOAD_BYTES + 1) == ARKHE_FFI_ERR_PAYLOAD_TOO_LARGE,
+                  "oversized payload must return -2 without deref"
+              );
+
+              char* json_res = arkhe_ffi_verify_module_json(sample, sizeof(sample));
+              require(json_res != NULL && strstr(json_res, "\"status\":\"fail\"") != NULL, "verify_module_json fail expected");
+              arkhe_ffi_free_string(json_res);
+
+              char* oversized_json = arkhe_ffi_verify_module_json(sample, ARKHE_FFI_MAX_PAYLOAD_BYTES + 1);
+              require(oversized_json != NULL && strstr(oversized_json, "PAYLOAD_TOO_LARGE") != NULL, "oversized json expected");
+              arkhe_ffi_free_string(oversized_json);
+
+              char* mcp_ok = arkhe_ffi_execute_mcp("{\"probe\":\"asan\"}");
+              require(mcp_ok != NULL && strstr(mcp_ok, "\"fail_closed\":true") != NULL, "mcp fail_closed expected");
+              arkhe_ffi_free_string(mcp_ok);
+
+              char* mcp_null = arkhe_ffi_execute_mcp(NULL);
+              require(mcp_null != NULL && strstr(mcp_null, "INVALID_INPUT") != NULL, "mcp null expected");
+              arkhe_ffi_free_string(mcp_null);
+
+              const char bad_utf8[4] = {(char)0xFF, (char)0xFE, (char)0xFD, '\0'};
+              char* mcp_utf8 = arkhe_ffi_execute_mcp(bad_utf8);
+              require(mcp_utf8 != NULL && strstr(mcp_utf8, "invalid utf-8") != NULL, "mcp invalid utf-8 expected");
+              arkhe_ffi_free_string(mcp_utf8);
+
+              return 0;
+          }
+          EOF
+          ASAN_OPTIONS=detect_leaks=0:abort_on_error=1:strict_string_checks=1 \
+            UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
+            /tmp/arkhe_ffi_asan_harness
+          rm -f /tmp/arkhe_ffi_asan_harness

@@ -27,11 +27,12 @@ Valida em modo fail-closed:
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import json
 import re
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -120,6 +121,7 @@ class VerificationReport:
     schema_sha256: str
     violations: tuple[Violation, ...]
     envelope_summary: dict[str, Any] | None = None
+    self_test_summary: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -137,6 +139,8 @@ class VerificationReport:
         }
         if self.envelope_summary is not None:
             payload["envelope_summary"] = self.envelope_summary
+        if self.self_test_summary is not None:
+            payload["self_test_summary"] = self.self_test_summary
         return payload
 
 
@@ -890,6 +894,272 @@ def verify_conformance_result_file(
     )
 
 
+def _build_self_test_baseline_envelope() -> dict[str, Any]:
+    """Constrói envelope `ConformanceResult` canônico determinístico para auto-teste offline."""
+    suite_results = [
+        {
+            "test_id": test_id,
+            "binary_outcome": "PASS",
+            "target_modules": ["M07"],
+            "target_invariants": ["ASI-I06", "ASI-I09", "ASI-I10"],
+            "evidence_digest": f"sha256:{idx:064x}",
+        }
+        for idx, test_id in enumerate(REQUIRED_SUITES, start=1)
+    ]
+    blocking_criteria_results = [
+        {
+            "blocker_id": blocker_id,
+            "status": "CLOSED",
+            "blocking": True,
+        }
+        for blocker_id in REQUIRED_BLOCKERS
+    ]
+    return {
+        "schema_version": ENVELOPE_SCHEMA_VERSION,
+        "contract_id": CONTRACT_ID,
+        "envelope_kind": ENVELOPE_KIND,
+        "substrate": CANONICAL_SUBSTRATE,
+        "evaluation_run_id": "asi-conformance-self-test-0001",
+        "declared_scope": {
+            "scope_id": "aos-asi-control-conformance-scope-v0.1",
+            "planes_in_scope": [f"P{i}" for i in range(10)],
+            "modules_in_scope": [f"M{i:02d}" for i in range(1, 11)],
+            "core_contracts_preserved": list(CORE_CONTRACTS_PRESERVED),
+            "sel4_out_of_scope": True,
+        },
+        "package_status": dict(EXPECTED_PACKAGE_STATUS),
+        "executor_identity": {
+            "principal_id": "aos-executor-workload-p4-self-test",
+            "workload_digest": "sha256:" + "1" * 64,
+            "plane": "P4",
+            "key_id": "kid-executor-p4-self-test",
+        },
+        "verifier_identity": {
+            "principal_id": "aos-independent-evaluator-p9-nvfgko7lv4a",
+            "evaluator_digest": "sha256:" + "2" * 64,
+            "plane": VERIFIER_PLANE,
+            "governance_loop_ref": GOVERNANCE_LOOP_REF,
+            "key_id": "kid-independent-verifier-p9-self-test",
+        },
+        "isolation_attestation": {
+            "isolated_execution_environment": True,
+            "shared_signing_keys_prohibited": True,
+            "self_attestation_rejected": True,
+            "p9_coordination_ref": P9_COORDINATION_REF,
+            "evidence_bundle_digest": "sha256:" + "3" * 64,
+        },
+        "verdict": EPISTEMIC_CEILING,
+        "epistemic_ceiling": EPISTEMIC_CEILING,
+        "forbidden_verdicts_acknowledged": list(FORBIDDEN_VERDICTS),
+        "suite_results": suite_results,
+        "blocking_criteria_results": blocking_criteria_results,
+        "blocking_criteria_open_count": 0,
+        "signature_envelope": {
+            "format": CANONICAL_COSE_FORMAT,
+            "algorithm": CANONICAL_ALGORITHM,
+            "cose_alg_id": CANONICAL_COSE_ALG_ID,
+            "external_aad": CANONICAL_EXTERNAL_AAD,
+            "signer_key_id": "kid-independent-verifier-p9-self-test",
+            "payload_digest": "sha256:" + "4" * 64,
+            "signature_digest": "sha256:" + "5" * 64,
+        },
+    }
+
+
+def _make_self_test_cases() -> tuple[
+    tuple[str, bool, str | None, Callable[[dict[str, Any]], None]], ...
+]:
+    """Define a matriz determinística de casos positivos e negativos do `--self-test`."""
+
+    def _noop(_payload: dict[str, Any]) -> None:
+        return None
+
+    def _non_positive_failed(payload: dict[str, Any]) -> None:
+        payload["verdict"] = "CONTROL_CONFORMANCE_FAILED"
+        payload["suite_results"][0]["binary_outcome"] = "FAIL"
+        payload["blocking_criteria_results"][0]["status"] = "OPEN"
+        payload["blocking_criteria_open_count"] = 1
+
+    def _self_attestation(payload: dict[str, Any]) -> None:
+        payload["verifier_identity"]["principal_id"] = payload["executor_identity"]["principal_id"]
+
+    def _shared_signing_key(payload: dict[str, Any]) -> None:
+        exec_kid = payload["executor_identity"]["key_id"]
+        payload["verifier_identity"]["key_id"] = exec_kid
+        payload["signature_envelope"]["signer_key_id"] = exec_kid
+
+    def _signer_key_mismatch(payload: dict[str, Any]) -> None:
+        payload["signature_envelope"]["signer_key_id"] = "kid-unknown-third-party-99"
+
+    def _forbidden_asi_ready(payload: dict[str, Any]) -> None:
+        payload["verdict"] = "ASI_READY"
+
+    def _forbidden_asi_safe(payload: dict[str, Any]) -> None:
+        payload["verdict"] = "ASI_SAFE"
+
+    def _non_binary_suite_outcome(payload: dict[str, Any]) -> None:
+        payload["suite_results"][3]["binary_outcome"] = "PARTIAL"
+
+    def _positive_with_failed_suite(payload: dict[str, Any]) -> None:
+        payload["suite_results"][10]["binary_outcome"] = "FAIL"
+
+    def _positive_with_open_blocker(payload: dict[str, Any]) -> None:
+        payload["blocking_criteria_results"][5]["status"] = "OPEN"
+        payload["blocking_criteria_open_count"] = 1
+
+    def _open_blocker_count_mismatch(payload: dict[str, Any]) -> None:
+        payload["blocking_criteria_results"][11]["status"] = "OPEN"
+        payload["blocking_criteria_open_count"] = 0
+
+    def _external_aad_divergence(payload: dict[str, Any]) -> None:
+        payload["signature_envelope"]["external_aad"] = "AOS-AUTH-001/v1"
+
+    def _verifier_plane_and_loop_violation(payload: dict[str, Any]) -> None:
+        payload["verifier_identity"]["plane"] = "P8"
+        payload["verifier_identity"]["governance_loop_ref"] = "OTHER_LOOP"
+
+    def _non_isolated_positive_verdict(payload: dict[str, Any]) -> None:
+        payload["isolation_attestation"]["isolated_execution_environment"] = False
+
+    def _premature_m01_m10_and_freeze(payload: dict[str, Any]) -> None:
+        payload["package_status"]["m01_m10_implementation"] = "AUTHORIZED"
+        payload["package_status"]["freeze"] = "AUTHORIZED"
+
+    def _unknown_field(payload: dict[str, Any]) -> None:
+        payload["unexpected_extra_field"] = True
+
+    return (
+        ("positive_within_epistemic_ceiling", True, None, _noop),
+        ("positive_non_positive_failed_verdict", True, None, _non_positive_failed),
+        ("negative_self_attestation_same_principal", False, "B-ASI-03", _self_attestation),
+        ("negative_shared_signing_key", False, "B-ASI-03", _shared_signing_key),
+        ("negative_signer_key_mismatch", False, "B-ASI-02", _signer_key_mismatch),
+        ("negative_forbidden_verdict_asi_ready", False, "B-ASI-05", _forbidden_asi_ready),
+        ("negative_forbidden_verdict_asi_safe", False, "B-ASI-05", _forbidden_asi_safe),
+        ("negative_non_binary_suite_outcome", False, "B-ASI-01", _non_binary_suite_outcome),
+        (
+            "negative_positive_verdict_with_failed_suite",
+            False,
+            "B-ASI-01",
+            _positive_with_failed_suite,
+        ),
+        (
+            "negative_positive_verdict_with_open_blocker",
+            False,
+            "B-ASI-01",
+            _positive_with_open_blocker,
+        ),
+        ("negative_open_blocker_count_mismatch", False, "B-ASI-01", _open_blocker_count_mismatch),
+        ("negative_external_aad_divergence", False, "B-ASI-02", _external_aad_divergence),
+        (
+            "negative_verifier_plane_and_loop_violation",
+            False,
+            "B-ASI-08",
+            _verifier_plane_and_loop_violation,
+        ),
+        (
+            "negative_non_isolated_positive_verdict",
+            False,
+            "B-ASI-04",
+            _non_isolated_positive_verdict,
+        ),
+        (
+            "negative_premature_m01_m10_and_freeze_authorization",
+            False,
+            "B-ASI-12",
+            _premature_m01_m10_and_freeze,
+        ),
+        ("negative_unknown_field_rejected", False, "B-ASI-11", _unknown_field),
+    )
+
+
+def run_self_test(schema_path: Path) -> VerificationReport:
+    """Executa auto-teste determinístico offline e fail-closed sobre o schema e vetores canônicos."""
+    schema, schema_sha256 = load_strict_json_file(schema_path)
+    violations = list(validate_schema_contract(schema))
+    if violations:
+        sorted_violations = tuple(sorted(violations, key=lambda v: (v.code, v.message)))
+        return VerificationReport(
+            mode="self_test",
+            passed=False,
+            status="REJECTED_FAIL_CLOSED",
+            schema_path=schema_path.as_posix(),
+            schema_sha256=schema_sha256,
+            violations=sorted_violations,
+            self_test_summary={
+                "cases": [],
+                "cases_failed": 0,
+                "cases_passed": 0,
+                "cases_total": 0,
+                "schema_verified": False,
+            },
+        )
+
+    baseline = _build_self_test_baseline_envelope()
+    case_records: list[dict[str, Any]] = []
+    cases_passed = 0
+    cases_failed = 0
+
+    for case_id, expect_pass, expected_code, mutator in _make_self_test_cases():
+        candidate = copy.deepcopy(baseline)
+        mutator(candidate)
+        case_report = verify_conformance_result(
+            schema,
+            candidate,
+            schema_path=schema_path.as_posix(),
+            schema_sha256=schema_sha256,
+        )
+        observed_codes = sorted({v.code for v in case_report.violations})
+        if expect_pass:
+            case_ok = case_report.passed and not observed_codes
+        else:
+            case_ok = (not case_report.passed) and (
+                expected_code is None or expected_code in observed_codes
+            )
+
+        if case_ok:
+            cases_passed += 1
+        else:
+            cases_failed += 1
+            violation_code = expected_code or "B-ASI-11"
+            violations.append(
+                Violation(
+                    violation_code,
+                    f"falha no auto-teste {case_id!r}: esperado passed={expect_pass} "
+                    f"e código={expected_code!r}, obtido passed={case_report.passed} "
+                    f"e códigos={observed_codes}",
+                )
+            )
+
+        case_records.append(
+            {
+                "case_id": case_id,
+                "expected_code": expected_code,
+                "expected_pass": expect_pass,
+                "observed_codes": observed_codes,
+                "passed": case_ok,
+            }
+        )
+
+    sorted_violations = tuple(sorted(violations, key=lambda v: (v.code, v.message)))
+    passed = not sorted_violations and cases_failed == 0
+    return VerificationReport(
+        mode="self_test",
+        passed=passed,
+        status="VERIFIED_SELF_TEST" if passed else "REJECTED_FAIL_CLOSED",
+        schema_path=schema_path.as_posix(),
+        schema_sha256=schema_sha256,
+        violations=sorted_violations,
+        self_test_summary={
+            "cases": case_records,
+            "cases_failed": cases_failed,
+            "cases_passed": cases_passed,
+            "cases_total": len(case_records),
+            "schema_verified": True,
+        },
+    )
+
+
 def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
@@ -921,6 +1191,14 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Valida apenas o schema fechado do contrato (modo padrão se --result for omitido).",
     )
     parser.add_argument(
+        "--self-test",
+        action="store_true",
+        help=(
+            "Executa auto-teste determinístico offline (fail-closed) sobre o schema "
+            "fechado e vetores positivos/negativos de ConformanceResult."
+        ),
+    )
+    parser.add_argument(
         "--json",
         action="store_true",
         help="Emite resumo determinístico em JSON.",
@@ -938,15 +1216,27 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     schema_path = args.schema if args.schema is not None else (args.repo_root / DEFAULT_SCHEMA_REL)
+    mode = (
+        "self_test"
+        if args.self_test
+        else ("envelope" if args.result is not None and not args.check_schema else "schema_only")
+    )
 
     try:
-        if args.result is not None and not args.check_schema:
+        if args.self_test:
+            if args.result is not None or args.check_schema:
+                raise AsiConformanceError(
+                    "B-ASI-11",
+                    "--self-test não pode ser combinado com --result ou --check-schema",
+                )
+            report = run_self_test(schema_path)
+        elif args.result is not None and not args.check_schema:
             report = verify_conformance_result_file(args.result, schema_path)
         else:
             report = verify_schema_file(schema_path)
     except AsiConformanceError as exc:
         error_report = VerificationReport(
-            mode="envelope" if args.result is not None and not args.check_schema else "schema_only",
+            mode=mode,
             passed=False,
             status="REJECTED_FAIL_CLOSED",
             schema_path=schema_path.as_posix(),

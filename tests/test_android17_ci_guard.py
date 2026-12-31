@@ -36,6 +36,10 @@ REQUIRED_VALIDATOR_SCRIPTS: tuple[str, ...] = (
     "scripts/verify_android17_phase1_gate.py",
     "scripts/verify_gm45k_readonly_inventory.py",
 )
+REQUIRED_CONTRACTS_GUARD_OPTIMIZED_COMMANDS: tuple[str, ...] = (
+    "python3 -O scripts/verify_android17_phase1_gate.py --json",
+    "python3 -O scripts/verify_gm45k_readonly_inventory.py --self-test --json",
+)
 
 PINNED_PYTEST = "pytest==9.2.0"
 PINNED_JSONSCHEMA = "jsonschema==4.23.0"
@@ -127,6 +131,45 @@ def _extract_python_lint_contract_suites(workflow_text: str) -> tuple[str, ...]:
     return tuple(entries)
 
 
+def _extract_job_run_commands(workflow_text: str, job_name: str) -> tuple[str, ...]:
+    """Extrai comandos `run:` de linha única dentro de `jobs.<job_name>:` sem depender de PyYAML."""
+    lines = workflow_text.splitlines()
+    in_jobs = False
+    in_job = False
+    job_indent = -1
+    commands: list[str] = []
+
+    for raw_line in lines:
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(raw_line) - len(raw_line.lstrip(" "))
+
+        if not in_jobs:
+            if indent == 0 and stripped == "jobs:":
+                in_jobs = True
+            continue
+
+        if indent == 0:
+            break
+
+        if not in_job:
+            if stripped == f"{job_name}:":
+                in_job = True
+                job_indent = indent
+            continue
+
+        if indent <= job_indent:
+            break
+
+        if stripped.startswith("run:"):
+            cmd = stripped[4:].strip()
+            if cmd and cmd != "|":
+                commands.append(cmd)
+
+    return tuple(commands)
+
+
 def _select_suites_by_tests_dir_patterns(patterns: tuple[str, ...]) -> set[str]:
     """Reproduz a lógica de seleção de `contracts-guard.yml` sobre `tests/`."""
     return {
@@ -199,6 +242,27 @@ def test_contracts_guard_triggers_and_pinned_dependencies() -> None:
     assert PINNED_JSONSCHEMA in workflow_text, (
         f"FAIL_CLOSED: dependência fixada `{PINNED_JSONSCHEMA}` ausente em contracts-guard.yml."
     )
+
+
+def test_contracts_guard_runs_android17_and_gm45k_validators_under_python_optimized() -> None:
+    """Exige execução direta sob `python3 -O` dos validadores Android 17 e GM45K no job `contracts-guard`."""
+    workflow_text = CONTRACTS_GUARD_WORKFLOW.read_text(encoding="utf-8")
+    run_commands = _extract_job_run_commands(workflow_text, "contracts-guard")
+    assert run_commands, (
+        "FAIL_CLOSED: nenhum comando `run:` encontrado no job `contracts-guard` de contracts-guard.yml."
+    )
+
+    for required_cmd in REQUIRED_CONTRACTS_GUARD_OPTIMIZED_COMMANDS:
+        assert required_cmd in run_commands, (
+            f"FAIL_CLOSED: comando obrigatório sob python3 -O ausente no job `contracts-guard` "
+            f"de contracts-guard.yml: `{required_cmd}` (encontrados: {run_commands!r})"
+        )
+
+    # Teste negativo anti-vacuidade: remover qualquer um dos dois comandos deixa-o descoberto
+    for required_cmd in REQUIRED_CONTRACTS_GUARD_OPTIMIZED_COMMANDS:
+        commands_without = tuple(cmd for cmd in run_commands if cmd != required_cmd)
+        assert required_cmd not in commands_without
+        assert len(commands_without) == len(run_commands) - 1
 
 
 def test_python_lint_contract_suites_covers_all_android_and_gm45k_suites_on_disk() -> None:

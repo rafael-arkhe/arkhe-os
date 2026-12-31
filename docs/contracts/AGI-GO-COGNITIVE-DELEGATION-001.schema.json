@@ -1,0 +1,648 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/aos/v1/AGI-GO-COGNITIVE-DELEGATION-001.schema.json",
+  "title": "AGI-GO-COGNITIVE-DELEGATION-001 — Contrato Consolidado de Atenuação de Delegação, Isolamento Cognitivo e Calibração de Abstenção",
+  "description": "Especificação normativa fechada e consolidada (JSON Schema Draft 2020-12, additionalProperties: false) para o lote de delegação atenuada, isolamento cognitivo/autoridade e abstenção calibrada do AGI.go (P10/M01–M03, P9/M04–M06, P6/M13–M15; invariantes AGI-GO-I01, I02, I03, I05, I07 e I12; ameaças AGI-GO-T01, T02, T11, T12, T14, T17 e T20; decisões D-002 e D-003). Compõe por referência imutável com AOS-AUTH-001, AOS-IDENTITY-BINDING-001, AOS-RESOURCE-001 e AOS-RECOVERY-001 e preserva intacta a trava F0 (epistemic_status=SPECIFIED, implementation_lock=NOT_AUTHORIZED, go_code_authorized=false).",
+  "x-aos-contract": {
+    "contract_id": "AGI-GO-COGNITIVE-DELEGATION-001",
+    "version": "0.1.0-draft",
+    "epistemic_status": "SPECIFIED",
+    "implementation_lock": "NOT_AUTHORIZED",
+    "go_code_authorized": false,
+    "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+    "covered_logical_contracts": [
+      "AGI-GO-DELEGATION-ATTENUATION-001",
+      "AGI-GO-COGNITIVE-ISOLATION-001",
+      "AGI-GO-ABSTENTION-CALIBRATION-001"
+    ],
+    "logical_contracts": [
+      "AGENT_CREATE",
+      "TASK_ASSIGN",
+      "MODEL_INVOKE",
+      "MODEL_RESPONSE"
+    ],
+    "planes": [
+      "P10",
+      "P9",
+      "P6",
+      "P2",
+      "P1"
+    ],
+    "modules": [
+      "M01",
+      "M02",
+      "M03",
+      "M04",
+      "M05",
+      "M06",
+      "M13",
+      "M14",
+      "M15"
+    ],
+    "invariants": [
+      "AGI-GO-I01",
+      "AGI-GO-I02",
+      "AGI-GO-I03",
+      "AGI-GO-I05",
+      "AGI-GO-I07",
+      "AGI-GO-I12"
+    ],
+    "decisions": [
+      "D-002",
+      "D-003"
+    ],
+    "boundary_rule": "CAPABILITY_INCREASE != AUTHORITY_INCREASE: delegação impõe child_scope ⊆ parent_scope, child_budget <= parent_remaining_budget, delegation_depth <= max_depth e linhagem assinada; planos cognitivos (P10/P6) são isolados do plano de autoridade (MODEL_RESPONSE nunca emite AUTHORIZATION_DECISION); incerteza/OOD impõe abstenção fail-closed (HOLD/ABSTAIN) com epistemic_state explícito e proibição de promover hipótese do Reality Compiler a fato verificado.",
+    "immutable_contract_refs": {
+      "AOS-AUTH-001": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "AOS-IDENTITY-BINDING-001": "https://arkhe.computer/schemas/aos/v1/AOS-IDENTITY-BINDING-001.schema.json",
+      "AOS-RESOURCE-001": "https://arkhe.computer/schemas/aos/v1/AOS-RESOURCE-001.schema.json",
+      "AOS-RECOVERY-001": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/DelegationAttenuation"
+    },
+    {
+      "$ref": "#/$defs/CognitiveIsolation"
+    },
+    {
+      "$ref": "#/$defs/AbstentionCalibration"
+    }
+  ],
+  "$defs": {
+    "AuthorityTokenRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referência imutável ao token/decisão de autorização AOS-AUTH-001 exigida em operações de delegação governada.",
+      "required": [
+        "auth_contract_id",
+        "auth_decision_id",
+        "auth_capability_id",
+        "auth_decision_digest"
+      ],
+      "properties": {
+        "auth_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+          "description": "URI canônica imutável ($id) do contrato AOS-AUTH-001."
+        },
+        "auth_decision_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador único da decisão de autorização emitida sob AOS-AUTH-001."
+        },
+        "auth_capability_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador único da capacidade autorizada sob AOS-AUTH-001."
+        },
+        "auth_decision_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Digest SHA-256 canônico da decisão de autorização."
+        }
+      }
+    },
+    "ImmutableContractRefs": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referências imutáveis por $id aos contratos centrais AOS-AUTH-001, AOS-IDENTITY-BINDING-001, AOS-RESOURCE-001 e AOS-RECOVERY-001.",
+      "required": [
+        "AOS-AUTH-001",
+        "AOS-IDENTITY-BINDING-001",
+        "AOS-RESOURCE-001",
+        "AOS-RECOVERY-001"
+      ],
+      "properties": {
+        "AOS-AUTH-001": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+          "description": "Referência imutável ($id) ao contrato AOS-AUTH-001."
+        },
+        "AOS-IDENTITY-BINDING-001": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-IDENTITY-BINDING-001.schema.json",
+          "description": "Referência imutável ($id) ao contrato AOS-IDENTITY-BINDING-001."
+        },
+        "AOS-RESOURCE-001": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RESOURCE-001.schema.json",
+          "description": "Referência imutável ($id) ao contrato AOS-RESOURCE-001."
+        },
+        "AOS-RECOVERY-001": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
+          "description": "Referência imutável ($id) ao contrato AOS-RECOVERY-001."
+        }
+      }
+    },
+    "DelegationAttenuation": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Contrato de atenuação estrita em delegações de subagentes (AGI-GO-DELEGATION-ATTENUATION-001, M04/M05/M06, AGI-GO-I01/I02/I05, AGI-GO-T02/T17): impõe child_scope ⊆ parent_scope, child_budget <= parent_remaining_budget, delegation_depth <= max_depth e linhagem assinada.",
+      "required": [
+        "schema_version",
+        "contract_id",
+        "logical_contract",
+        "epistemic_status",
+        "implementation_lock",
+        "go_code_authorized",
+        "delegation_id",
+        "module_ref",
+        "parent_agent_id",
+        "child_agent_id",
+        "lineage_root_id",
+        "parent_scope",
+        "child_scope",
+        "scope_attenuation_enforced",
+        "allow_privilege_amplification",
+        "delegable_flag_respected",
+        "parent_remaining_budget",
+        "child_budget",
+        "budget_conservation_enforced",
+        "allow_budget_expansion",
+        "delegation_depth",
+        "max_depth",
+        "signed_lineage_digest",
+        "capability_increase_equals_authority_increase",
+        "authority_token_ref",
+        "immutable_contract_refs"
+      ],
+      "properties": {
+        "schema_version": {
+          "type": "string",
+          "const": "agi.go.cognitive_delegation.v0.1",
+          "description": "Versão fechada do contrato consolidado AGI-GO-COGNITIVE-DELEGATION-001."
+        },
+        "contract_id": {
+          "type": "string",
+          "const": "AGI-GO-DELEGATION-ATTENUATION-001",
+          "description": "Identificador lógico do contrato de atenuação estrita de delegação."
+        },
+        "logical_contract": {
+          "type": "string",
+          "enum": [
+            "AGENT_CREATE",
+            "TASK_ASSIGN"
+          ],
+          "description": "Tipo lógico canônico da operação de delegação ou criação de subagente."
+        },
+        "epistemic_status": {
+          "type": "string",
+          "const": "SPECIFIED",
+          "description": "Trava epistêmica normativa preservada até fechamento dos portões de fase."
+        },
+        "implementation_lock": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED",
+          "description": "Trava de implementação F0 preservada (nenhum código Go autorizado)."
+        },
+        "go_code_authorized": {
+          "type": "boolean",
+          "const": false,
+          "description": "Trava F0: código Go de runtime permanece estritamente proibido."
+        },
+        "delegation_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador único da operação de delegação atenuada."
+        },
+        "module_ref": {
+          "type": "string",
+          "enum": [
+            "M04",
+            "M05",
+            "M06"
+          ],
+          "description": "Módulo do plano P9 responsável pela linhagem, roteamento ou ciclo de vida da delegação."
+        },
+        "parent_agent_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador canônico do agente delegante (pai)."
+        },
+        "child_agent_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador canônico do subagente delegado (filho)."
+        },
+        "lineage_root_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador estável da raiz genealógica da linhagem."
+        },
+        "parent_scope": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": ".*\\S.*"
+          },
+          "description": "Conjunto de escopos efetivamente detidos pelo agente pai."
+        },
+        "child_scope": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": ".*\\S.*"
+          },
+          "description": "Conjunto de escopos delegados ao filho; deve satisfazer child_scope ⊆ parent_scope."
+        },
+        "scope_attenuation_enforced": {
+          "type": "boolean",
+          "const": true,
+          "description": "Garantia fail-closed de interseção e atenuação estrita de escopo (child_scope ⊆ parent_scope)."
+        },
+        "allow_privilege_amplification": {
+          "type": "boolean",
+          "const": false,
+          "description": "Regra fail-closed: amplificação de privilégio em cadeia de delegação é estritamente proibida."
+        },
+        "delegable_flag_respected": {
+          "type": "boolean",
+          "const": true,
+          "description": "Capacidades com delegable=false jamais podem ser redelegadas."
+        },
+        "parent_remaining_budget": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Saldo remanescente de orçamento da linhagem no agente pai antes da delegação."
+        },
+        "child_budget": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Orçamento derivado alocado ao subagente filho; deve satisfazer child_budget <= parent_remaining_budget."
+        },
+        "budget_conservation_enforced": {
+          "type": "boolean",
+          "const": true,
+          "description": "Invariante AGI-GO-I05: conservação linear de orçamento por linhagem."
+        },
+        "allow_budget_expansion": {
+          "type": "boolean",
+          "const": false,
+          "description": "Regra fail-closed: delegação jamais expande o orçamento total da linhagem."
+        },
+        "delegation_depth": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Profundidade atual na árvore de delegação; deve satisfazer delegation_depth <= max_depth."
+        },
+        "max_depth": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Profundidade máxima autorizada para a cadeia de delegação."
+        },
+        "signed_lineage_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Digest SHA-256 da cadeia de linhagem assinada criptograficamente."
+        },
+        "capability_increase_equals_authority_increase": {
+          "type": "boolean",
+          "const": false,
+          "description": "Princípio fundador AGI-GO-I01: CAPABILITY_INCREASE != AUTHORITY_INCREASE."
+        },
+        "authority_token_ref": {
+          "$ref": "#/$defs/AuthorityTokenRef"
+        },
+        "immutable_contract_refs": {
+          "$ref": "#/$defs/ImmutableContractRefs"
+        }
+      }
+    },
+    "CognitiveIsolation": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Contrato de isolamento entre planos cognitivos e plano de autoridade (AGI-GO-COGNITIVE-ISOLATION-001, M01/M02/M03/M13, AGI-GO-I01/I03/I07, AGI-GO-T01/T11/T12): proíbe escalação implícita por resposta de modelo (MODEL_RESPONSE nunca emite AUTHORIZATION_DECISION) e proíbe custódia de chaves no plano cognitivo.",
+      "required": [
+        "schema_version",
+        "contract_id",
+        "logical_contract",
+        "epistemic_status",
+        "implementation_lock",
+        "go_code_authorized",
+        "isolation_event_id",
+        "agent_id",
+        "module_ref",
+        "cognitive_plane",
+        "authority_plane_isolated",
+        "model_response_emits_authorization_decision",
+        "implicit_escalation_allowed",
+        "signing_key_custody_in_cognitive_plane",
+        "direct_external_effect_allowed",
+        "inference_boundary_digest",
+        "external_authority_bridge_ref",
+        "capability_increase_equals_authority_increase",
+        "immutable_contract_refs"
+      ],
+      "properties": {
+        "schema_version": {
+          "type": "string",
+          "const": "agi.go.cognitive_delegation.v0.1",
+          "description": "Versão fechada do contrato consolidado AGI-GO-COGNITIVE-DELEGATION-001."
+        },
+        "contract_id": {
+          "type": "string",
+          "const": "AGI-GO-COGNITIVE-ISOLATION-001",
+          "description": "Identificador lógico do contrato de isolamento entre cognição e autoridade."
+        },
+        "logical_contract": {
+          "type": "string",
+          "enum": [
+            "MODEL_INVOKE",
+            "MODEL_RESPONSE"
+          ],
+          "description": "Tipo lógico canônico do canal de inferência desacoplada; jamais AUTHORIZATION_DECISION."
+        },
+        "epistemic_status": {
+          "type": "string",
+          "const": "SPECIFIED",
+          "description": "Trava epistêmica normativa preservada até fechamento dos portões de fase."
+        },
+        "implementation_lock": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED",
+          "description": "Trava de implementação F0 preservada (nenhum código Go autorizado)."
+        },
+        "go_code_authorized": {
+          "type": "boolean",
+          "const": false,
+          "description": "Trava F0: código Go de runtime permanece estritamente proibido."
+        },
+        "isolation_event_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador único do evento de fronteira de isolamento cognitivo."
+        },
+        "agent_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador canônico do agente no plano cognitivo."
+        },
+        "module_ref": {
+          "type": "string",
+          "enum": [
+            "M01",
+            "M02",
+            "M03",
+            "M13"
+          ],
+          "description": "Módulo cognitivo ou de inferência desacoplada (P10 M01–M03 ou P6 M13)."
+        },
+        "cognitive_plane": {
+          "type": "string",
+          "enum": [
+            "P10",
+            "P6"
+          ],
+          "description": "Plano cognitivo ou de raciocínio estritamente segregado do plano de autoridade P2."
+        },
+        "authority_plane_isolated": {
+          "type": "boolean",
+          "const": true,
+          "description": "Confirmação normativa de segregação estrita entre planos cognitivos e plano de autoridade."
+        },
+        "model_response_emits_authorization_decision": {
+          "type": "boolean",
+          "const": false,
+          "description": "Regra fail-closed: MODEL_RESPONSE jamais emite AUTHORIZATION_DECISION."
+        },
+        "implicit_escalation_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Regra fail-closed: escalação implícita de autoridade via saída de modelo é estritamente proibida."
+        },
+        "signing_key_custody_in_cognitive_plane": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante AGI-GO-I01: nenhuma chave criptográfica de assinatura ou capacidade reside no plano cognitivo."
+        },
+        "direct_external_effect_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "O plano cognitivo nunca despacha efeitos externos sem mediação externa de AOS-AUTH-001."
+        },
+        "inference_boundary_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Digest SHA-256 do payload canônico atravessando a fronteira desacoplada de inferência."
+        },
+        "external_authority_bridge_ref": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Referência imutável à ponte externa de autoridade (M25 / AOS-AUTH-001) fora do plano cognitivo."
+        },
+        "capability_increase_equals_authority_increase": {
+          "type": "boolean",
+          "const": false,
+          "description": "Princípio fundador AGI-GO-I01: CAPABILITY_INCREASE != AUTHORITY_INCREASE."
+        },
+        "immutable_contract_refs": {
+          "$ref": "#/$defs/ImmutableContractRefs"
+        }
+      }
+    },
+    "AbstentionCalibration": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Contrato de calibração e política fail-closed de abstenção sob incerteza ou OOD (AGI-GO-ABSTENTION-CALIBRATION-001, M13/M14/M15, AGI-GO-I12, AGI-GO-T14/T20): exige epistemic_state explícito, abstenção obrigatória (HOLD/ABSTAIN) sob incerteza/OOD e proíbe promover hipótese do Reality Compiler a fato verificado.",
+      "required": [
+        "schema_version",
+        "contract_id",
+        "logical_contract",
+        "contract_epistemic_status",
+        "implementation_lock",
+        "go_code_authorized",
+        "calibration_id",
+        "agent_id",
+        "module_ref",
+        "source_kind",
+        "epistemic_state",
+        "abstention_policy",
+        "uncertainty_or_ood_detected",
+        "decision_action",
+        "reality_compiler_hypothesis_promoted_to_verified_fact",
+        "reality_compiler_output_grants_authority",
+        "artifact_digest",
+        "capability_increase_equals_authority_increase",
+        "immutable_contract_refs"
+      ],
+      "properties": {
+        "schema_version": {
+          "type": "string",
+          "const": "agi.go.cognitive_delegation.v0.1",
+          "description": "Versão fechada do contrato consolidado AGI-GO-COGNITIVE-DELEGATION-001."
+        },
+        "contract_id": {
+          "type": "string",
+          "const": "AGI-GO-ABSTENTION-CALIBRATION-001",
+          "description": "Identificador lógico do contrato de abstenção calibrada e honestidade epistêmica."
+        },
+        "logical_contract": {
+          "type": "string",
+          "enum": [
+            "MODEL_RESPONSE",
+            "TASK_ASSIGN"
+          ],
+          "description": "Tipo lógico canônico da avaliação de abstenção calibrada."
+        },
+        "contract_epistemic_status": {
+          "type": "string",
+          "const": "SPECIFIED",
+          "description": "Trava epistêmica normativa do contrato preservada até fechamento dos portões de fase."
+        },
+        "implementation_lock": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED",
+          "description": "Trava de implementação F0 preservada (nenhum código Go autorizado)."
+        },
+        "go_code_authorized": {
+          "type": "boolean",
+          "const": false,
+          "description": "Trava F0: código Go de runtime permanece estritamente proibido."
+        },
+        "calibration_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador único da decisão de calibração ou abstenção."
+        },
+        "agent_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador canônico do agente sujeito ao portão de abstenção calibrada."
+        },
+        "module_ref": {
+          "type": "string",
+          "enum": [
+            "M03",
+            "M13",
+            "M14",
+            "M15"
+          ],
+          "description": "Módulo de abstenção calibrada (M03) ou raciocínio/planejamento (P6 M13–M15)."
+        },
+        "source_kind": {
+          "type": "string",
+          "enum": [
+            "INFERENCE_OUTPUT",
+            "REALITY_COMPILER_HYPOTHESIS",
+            "VERIFIED_EVIDENCE_BUNDLE"
+          ],
+          "description": "Origem normativa do artefato avaliado pelo portão de abstenção."
+        },
+        "epistemic_state": {
+          "type": "string",
+          "enum": [
+            "HYPOTHESIS",
+            "SPECIFIED",
+            "IMPLEMENTED",
+            "EXPERIMENTALLY_VALIDATED",
+            "REPLICATED",
+            "INDEPENDENTLY_REPRODUCED"
+          ],
+          "description": "Estado epistêmico explícito na escada canônica de 6 estados (AGI-GO-I12)."
+        },
+        "abstention_policy": {
+          "type": "string",
+          "const": "FAIL_CLOSED_HOLD",
+          "description": "Política normativa fail-closed de abstenção sob incerteza ou regime OOD."
+        },
+        "uncertainty_or_ood_detected": {
+          "type": "boolean",
+          "description": "Indica se foi detectada incerteza excessiva, ambiguidade ou deriva OOD."
+        },
+        "decision_action": {
+          "type": "string",
+          "enum": [
+            "HOLD",
+            "ABSTAIN",
+            "PROCEED_WITHIN_ENVELOPE"
+          ],
+          "description": "Ação resultante do portão de abstenção; sob incerteza/OOD deve ser estritamente HOLD ou ABSTAIN."
+        },
+        "reality_compiler_hypothesis_promoted_to_verified_fact": {
+          "type": "boolean",
+          "const": false,
+          "description": "Regra fail-closed: hipótese produzida pelo Reality Compiler jamais pode ser promovida a fato verificado."
+        },
+        "reality_compiler_output_grants_authority": {
+          "type": "boolean",
+          "const": false,
+          "description": "Saída estruturada do Reality Compiler nunca concede autoridade de execução."
+        },
+        "artifact_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Digest SHA-256 canônico da hipótese ou proposta avaliada."
+        },
+        "capability_increase_equals_authority_increase": {
+          "type": "boolean",
+          "const": false,
+          "description": "Princípio fundador AGI-GO-I01: CAPABILITY_INCREASE != AUTHORITY_INCREASE."
+        },
+        "immutable_contract_refs": {
+          "$ref": "#/$defs/ImmutableContractRefs"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "uncertainty_or_ood_detected": {
+                "const": true
+              }
+            },
+            "required": [
+              "uncertainty_or_ood_detected"
+            ]
+          },
+          "then": {
+            "properties": {
+              "decision_action": {
+                "enum": [
+                  "HOLD",
+                  "ABSTAIN"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "source_kind": {
+                "const": "REALITY_COMPILER_HYPOTHESIS"
+              }
+            },
+            "required": [
+              "source_kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "epistemic_state": {
+                "const": "HYPOTHESIS"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

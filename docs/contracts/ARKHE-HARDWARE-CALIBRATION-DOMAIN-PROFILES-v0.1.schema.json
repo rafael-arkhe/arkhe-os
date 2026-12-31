@@ -25,7 +25,9 @@
       "HCDP-I07-NO-SELF-VERIFICATION-AND-NO-AACA-CERTIFIER",
       "HCDP-I08-DRIFT-THRESHOLD-RECALIBRATION-TRIGGER",
       "HCDP-I09-READONLY-COMPOSITION-WITH-AOS-CONTRACTS",
-      "HCDP-I10-PHASE-0-LOCKS-IMMUTABLE"
+      "HCDP-I10-PHASE-0-LOCKS-IMMUTABLE",
+      "HCDP-I11-EXTRAPOLATION-RISK-CLASSES-BLOCK-H4-H6-PROMOTION",
+      "HCDP-I12-DOMAIN-METROLOGY-CONTROLS-REQUIRED"
     ],
     "cross_field_invariants": [
       "calibration_window.calibration_valid_until_utc > calibration_window.calibrated_at_utc",
@@ -43,7 +45,16 @@
           "DIE_THERMAL_TEMPERATURE_K",
           "SIGNAL_INTEGRITY_IMPEDANCE_OHM"
         ],
-        "max_calibration_interval_days": 365
+        "max_calibration_interval_days": 365,
+        "blocked_extrapolation_risk_classes": [
+          "UNILATERAL_SNR_OR_INSUFFICIENT_INFO_SUPPORT"
+        ],
+        "mandatory_domain_controls": [
+          "marginalized_info_gating_enforced",
+          "clock_synchronization_verified",
+          "saturation_detection_enabled",
+          "discard_rate_by_time_window_logged"
+        ]
       },
       "H02": {
         "name": "Battery & Energy Storage",
@@ -54,7 +65,13 @@
           "CALORIMETRY_THERMAL_RUNAWAY_W",
           "CHAMBER_TEMPERATURE_HUMIDITY"
         ],
-        "max_calibration_interval_days": 180
+        "max_calibration_interval_days": 180,
+        "blocked_extrapolation_risk_classes": [
+          "INDICATIVE_EV_SECOND_LIFE_OR_WEEE_TRIAGE"
+        ],
+        "mandatory_domain_controls": [
+          "cell_safety_qualification_from_indicative_triage_blocked"
+        ]
       },
       "H03": {
         "name": "Photovoltaics & Solar Energy",
@@ -65,7 +82,14 @@
           "REFERENCE_CELL_IV_FILL_FACTOR",
           "PHOTOTHERMAL_STABILITY_K"
         ],
-        "max_calibration_interval_days": 180
+        "max_calibration_interval_days": 180,
+        "blocked_extrapolation_risk_classes": [
+          "IDEAL_RAYTRACING_OR_ISC_ONLY_PV_PROTOTYPE"
+        ],
+        "mandatory_domain_controls": [
+          "full_iv_curve_mpp_pce_verified",
+          "thermal_uv_cycling_and_tir_dichroic_modeled"
+        ]
       },
       "H04": {
         "name": "Electronic Systems",
@@ -76,7 +100,27 @@
           "DIELECTRIC_ISOLATION_HIPOT",
           "VNA_OSCILLOSCOPE_BANDWIDTH"
         ],
-        "max_calibration_interval_days": 365
+        "max_calibration_interval_days": 365,
+        "blocked_extrapolation_risk_classes": [
+          "UNILATERAL_SNR_OR_INSUFFICIENT_INFO_SUPPORT",
+          "INDICATIVE_EV_SECOND_LIFE_OR_WEEE_TRIAGE",
+          "SURFACE_SOIL_SPECTROMETRY_IOT_DRIFT",
+          "UNENCAPSULATED_MXENE_BENCH_DRIFT",
+          "SATURATED_8BIT_OPEN_RESERVOIR_ELECTROKINETIC_BENCH",
+          "SYNTHETIC_PNL_FASTICA_WITHOUT_LEO_HIL"
+        ],
+        "mandatory_domain_controls": [
+          "marginalized_info_gating_enforced",
+          "clock_synchronization_verified",
+          "saturation_detection_enabled",
+          "discard_rate_by_time_window_logged",
+          "cell_safety_qualification_from_indicative_triage_blocked",
+          "cross_sensitivity_compensation_logged",
+          "local_lab_calibration_verified",
+          "encapsulation_rh_oxidation_thermal_logged",
+          "final_ph_conductivity_and_replicates_logged",
+          "dynamic_leo_hil_and_hyperparameter_consistency_verified"
+        ]
       },
       "H05": {
         "name": "Advanced Materials & Manufacturing",
@@ -87,8 +131,122 @@
           "COMPOSITIONAL_XRD_SEM_EDS",
           "PROCESS_ENVIRONMENT_CONTROL"
         ],
-        "max_calibration_interval_days": 365
+        "max_calibration_interval_days": 365,
+        "blocked_extrapolation_risk_classes": [
+          "INDICATIVE_EV_SECOND_LIFE_OR_WEEE_TRIAGE",
+          "UNENCAPSULATED_MXENE_BENCH_DRIFT"
+        ],
+        "mandatory_domain_controls": [
+          "cell_safety_qualification_from_indicative_triage_blocked",
+          "encapsulation_rh_oxidation_thermal_logged"
+        ]
       }
+    },
+    "extrapolation_risk_locks": {
+      "blocked_for_h4_h6": [
+        {
+          "classification": "UNILATERAL_SNR_OR_INSUFFICIENT_INFO_SUPPORT",
+          "source_reference": "Sensors 2026, 26(23): 7719, 7706, 7745, 7737, 7444",
+          "affected_domains": [
+            "H01",
+            "H04"
+          ],
+          "max_maturity_state": "H3_LAB_PROTOTYPE",
+          "h4_plus_eligible": false,
+          "required_controls": [
+            "marginalized_info_gating_enforced",
+            "data_accepted_proves_model_validated=false",
+            "clock_synchronization_verified",
+            "saturation_detection_enabled",
+            "discard_rate_by_time_window_logged"
+          ],
+          "description": "Gating unilateral por SNR ou suporte informacional insuficiente; exige gating por informação marginalizada, impede que q >= 10 prove exatidão (DATA_ACCEPTED != MODEL_VALIDATED), exige sincronização de relógio, detecção de saturação e registro da taxa de descarte por janela temporal."
+        },
+        {
+          "classification": "INDICATIVE_EV_SECOND_LIFE_OR_WEEE_TRIAGE",
+          "source_reference": "Mohsin 2026",
+          "affected_domains": [
+            "H02",
+            "H04",
+            "H05"
+          ],
+          "max_maturity_state": "H3_LAB_PROTOTYPE",
+          "h4_plus_eligible": false,
+          "required_controls": [
+            "cell_safety_qualification_from_indicative_triage_blocked"
+          ],
+          "description": "Triagem indicativa de segunda vida de baterias EV (SOH) ou resíduos eletroeletrônicos (WEEE); bloqueia promoção de faixas indicativas a qualificação de segurança de células."
+        },
+        {
+          "classification": "SURFACE_SOIL_SPECTROMETRY_IOT_DRIFT",
+          "source_reference": "Nenciu 2026",
+          "affected_domains": [
+            "H04"
+          ],
+          "max_maturity_state": "H3_LAB_PROTOTYPE",
+          "h4_plus_eligible": false,
+          "required_controls": [
+            "cross_sensitivity_compensation_logged",
+            "local_lab_calibration_verified"
+          ],
+          "description": "Deriva de espectrometria superficial de solo baseada em IoT sem compensação de sensibilidade cruzada (umidade/salinidade) e calibração laboratorial local."
+        },
+        {
+          "classification": "UNENCAPSULATED_MXENE_BENCH_DRIFT",
+          "source_reference": "Choi 2025",
+          "affected_domains": [
+            "H04",
+            "H05"
+          ],
+          "max_maturity_state": "H3_LAB_PROTOTYPE",
+          "h4_plus_eligible": false,
+          "required_controls": [
+            "encapsulation_rh_oxidation_thermal_logged"
+          ],
+          "description": "Estabilidade de bancada de 35–60 dias de MXene Nb2CTx não encapsulado; bloqueia extrapolação como vida útil industrial ou clínica e exige registro de encapsulamento, umidade relativa (RH), oxidação e compensação térmica."
+        },
+        {
+          "classification": "SATURATED_8BIT_OPEN_RESERVOIR_ELECTROKINETIC_BENCH",
+          "source_reference": "Yan 2026 (fronteira KznDTqcAhNc)",
+          "affected_domains": [
+            "H04"
+          ],
+          "max_maturity_state": "H3_LAB_PROTOTYPE",
+          "h4_plus_eligible": false,
+          "required_controls": [
+            "saturation_detection_enabled",
+            "final_ph_conductivity_and_replicates_logged"
+          ],
+          "description": "Bancada eletrocinética com imagem JPEG 8-bit saturada, reservatório aberto sem pH/condutividade final e controle n=1; bloqueada como qualificação ISO/IEC 17025."
+        },
+        {
+          "classification": "IDEAL_RAYTRACING_OR_ISC_ONLY_PV_PROTOTYPE",
+          "source_reference": "Pietralunga 2026 (H03/P4/P6)",
+          "affected_domains": [
+            "H03"
+          ],
+          "max_maturity_state": "H3_LAB_PROTOTYPE",
+          "h4_plus_eligible": false,
+          "required_controls": [
+            "full_iv_curve_mpp_pce_verified",
+            "thermal_uv_cycling_and_tir_dichroic_modeled"
+          ],
+          "description": "Ray-tracing ideal ou validação outdoor fotovoltaica restrita a I_sc sem curva I–V completa, MPP/PCE, ciclagem térmica/UV ou modelagem de TIR/desvio dicroico."
+        },
+        {
+          "classification": "SYNTHETIC_PNL_FASTICA_WITHOUT_LEO_HIL",
+          "source_reference": "Sun 2025 (H04/P4)",
+          "affected_domains": [
+            "H04"
+          ],
+          "max_maturity_state": "H2_COMPUTATIONAL_SIMULATION",
+          "h4_plus_eligible": false,
+          "required_controls": [
+            "dynamic_leo_hil_and_hyperparameter_consistency_verified"
+          ],
+          "description": "Simulação sintética pós-não-linear (tanh/FastICA) sem canal LEO dinâmico/HIL; bloqueada para H3–H6 e exige verificação de consistência interna de hiperparâmetros."
+        }
+      ]
     },
     "format_policy": {
       "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
@@ -112,6 +270,9 @@
     "profile_record_id",
     "domain_id",
     "domain_profile_id",
+    "target_maturity_state",
+    "evidence_classification",
+    "h4_plus_eligible",
     "IMPLEMENTATION",
     "PHYSICAL_TESTS",
     "INDUSTRIAL_VALIDATION",
@@ -126,6 +287,7 @@
     "environmental_conditions",
     "metrology_authority",
     "drift_control_policy",
+    "domain_metrology_controls",
     "artifact_digest",
     "recorded_at_utc",
     "immutable_contract_refs"
@@ -152,6 +314,18 @@
     "domain_profile_id": {
       "$ref": "#/$defs/CalibrationDomainProfileId",
       "description": "Perfil metrológico canônico bijetivamente vinculado a domain_id."
+    },
+    "target_maturity_state": {
+      "$ref": "#/$defs/MaturityStateId",
+      "description": "Estado de maturidade alvo na escada fechada H0–H6."
+    },
+    "evidence_classification": {
+      "$ref": "#/$defs/EvidenceClassificationId",
+      "description": "Classificação epistêmica da evidência, distinguindo classes empíricas acreditadas das classes de literatura e risco de extrapolação bloqueadas para H4–H6."
+    },
+    "h4_plus_eligible": {
+      "type": "boolean",
+      "description": "Indica elegibilidade para promoção automática a H4–H6; obrigatoriamente false para todas as classes bloqueadas de literatura e risco de extrapolação."
     },
     "IMPLEMENTATION": {
       "type": "string",
@@ -239,6 +413,10 @@
       "$ref": "#/$defs/DriftControlPolicy",
       "description": "Política de monitoramento de deriva instrumental e gatilho obrigatório de recalibração."
     },
+    "domain_metrology_controls": {
+      "$ref": "#/$defs/DomainMetrologyControls",
+      "description": "Controles metrológicos obrigatórios por domínio H01–H05 contra extrapolação, saturação, taxa de descarte, validação I–V/MPP e consistência de hiperparâmetros."
+    },
     "artifact_digest": {
       "$ref": "#/$defs/PrefixedDigest",
       "description": "Digest criptográfico imutável (sha256 ou blake3) do pacote de perfil de calibração."
@@ -289,6 +467,22 @@
                 }
               }
             }
+          },
+          "domain_metrology_controls": {
+            "properties": {
+              "marginalized_info_gating_enforced": {
+                "const": true
+              },
+              "clock_synchronization_verified": {
+                "const": true
+              },
+              "saturation_detection_enabled": {
+                "const": true
+              },
+              "discard_rate_by_time_window_logged": {
+                "const": true
+              }
+            }
           }
         }
       }
@@ -327,6 +521,13 @@
                     "CHAMBER_TEMPERATURE_HUMIDITY"
                   ]
                 }
+              }
+            }
+          },
+          "domain_metrology_controls": {
+            "properties": {
+              "cell_safety_qualification_from_indicative_triage_blocked": {
+                "const": true
               }
             }
           }
@@ -369,6 +570,16 @@
                 }
               }
             }
+          },
+          "domain_metrology_controls": {
+            "properties": {
+              "full_iv_curve_mpp_pce_verified": {
+                "const": true
+              },
+              "thermal_uv_cycling_and_tir_dichroic_modeled": {
+                "const": true
+              }
+            }
           }
         }
       }
@@ -407,6 +618,40 @@
                     "VNA_OSCILLOSCOPE_BANDWIDTH"
                   ]
                 }
+              }
+            }
+          },
+          "domain_metrology_controls": {
+            "properties": {
+              "marginalized_info_gating_enforced": {
+                "const": true
+              },
+              "clock_synchronization_verified": {
+                "const": true
+              },
+              "saturation_detection_enabled": {
+                "const": true
+              },
+              "discard_rate_by_time_window_logged": {
+                "const": true
+              },
+              "cell_safety_qualification_from_indicative_triage_blocked": {
+                "const": true
+              },
+              "cross_sensitivity_compensation_logged": {
+                "const": true
+              },
+              "local_lab_calibration_verified": {
+                "const": true
+              },
+              "encapsulation_rh_oxidation_thermal_logged": {
+                "const": true
+              },
+              "final_ph_conductivity_and_replicates_logged": {
+                "const": true
+              },
+              "dynamic_leo_hil_and_hyperparameter_consistency_verified": {
+                "const": true
               }
             }
           }
@@ -449,6 +694,135 @@
                 }
               }
             }
+          },
+          "domain_metrology_controls": {
+            "properties": {
+              "cell_safety_qualification_from_indicative_triage_blocked": {
+                "const": true
+              },
+              "encapsulation_rh_oxidation_thermal_logged": {
+                "const": true
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence_classification": {
+            "enum": [
+              "SCOPUS_SYSTEMATIC_REVIEW",
+              "BIM_MQTT_TELEMETRY",
+              "CRYOGENIC_CRYSTAL_36K",
+              "ACADEMIC_SEMG_PROTOTYPE",
+              "SIMULATOR_DSE_AIG",
+              "UNILATERAL_SNR_OR_INSUFFICIENT_INFO_SUPPORT",
+              "INDICATIVE_EV_SECOND_LIFE_OR_WEEE_TRIAGE",
+              "SURFACE_SOIL_SPECTROMETRY_IOT_DRIFT",
+              "UNENCAPSULATED_MXENE_BENCH_DRIFT",
+              "SATURATED_8BIT_OPEN_RESERVOIR_ELECTROKINETIC_BENCH",
+              "IDEAL_RAYTRACING_OR_ISC_ONLY_PV_PROTOTYPE",
+              "SYNTHETIC_PNL_FASTICA_WITHOUT_LEO_HIL"
+            ]
+          }
+        },
+        "required": [
+          "evidence_classification"
+        ]
+      },
+      "then": {
+        "properties": {
+          "h4_plus_eligible": {
+            "const": false
+          },
+          "target_maturity_state": {
+            "enum": [
+              "H0_RESEARCH",
+              "H1_THEORETICAL_MODEL",
+              "H2_COMPUTATIONAL_SIMULATION",
+              "H3_LAB_PROTOTYPE"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence_classification": {
+            "const": "SCOPUS_SYSTEMATIC_REVIEW"
+          }
+        },
+        "required": [
+          "evidence_classification"
+        ]
+      },
+      "then": {
+        "properties": {
+          "target_maturity_state": {
+            "enum": [
+              "H0_RESEARCH",
+              "H1_THEORETICAL_MODEL"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence_classification": {
+            "enum": [
+              "SIMULATOR_DSE_AIG",
+              "SYNTHETIC_PNL_FASTICA_WITHOUT_LEO_HIL"
+            ]
+          }
+        },
+        "required": [
+          "evidence_classification"
+        ]
+      },
+      "then": {
+        "properties": {
+          "target_maturity_state": {
+            "enum": [
+              "H0_RESEARCH",
+              "H1_THEORETICAL_MODEL",
+              "H2_COMPUTATIONAL_SIMULATION"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "target_maturity_state": {
+            "enum": [
+              "H4_INDEPENDENT_METROLOGY",
+              "H5_PILOT_QUALIFICATION",
+              "H6_INDUSTRIALLY_VALIDATED"
+            ]
+          }
+        },
+        "required": [
+          "target_maturity_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "h4_plus_eligible": {
+            "const": true
+          },
+          "evidence_classification": {
+            "enum": [
+              "ACCREDITED_PHYSICAL_MEASUREMENT",
+              "INDEPENDENT_METROLOGY_REPORT",
+              "PILOT_LOT_QUALIFICATION_DATA",
+              "INDUSTRIAL_PRODUCTION_VALIDATION_DATA"
+            ]
           }
         }
       }
@@ -504,6 +878,39 @@
         "H03_PHOTOVOLTAICS_SOLAR_PROFILE",
         "H04_ELECTRONIC_SYSTEMS_PROFILE",
         "H05_MATERIALS_MANUFACTURING_PROFILE"
+      ]
+    },
+    "MaturityStateId": {
+      "type": "string",
+      "enum": [
+        "H0_RESEARCH",
+        "H1_THEORETICAL_MODEL",
+        "H2_COMPUTATIONAL_SIMULATION",
+        "H3_LAB_PROTOTYPE",
+        "H4_INDEPENDENT_METROLOGY",
+        "H5_PILOT_QUALIFICATION",
+        "H6_INDUSTRIALLY_VALIDATED"
+      ]
+    },
+    "EvidenceClassificationId": {
+      "type": "string",
+      "enum": [
+        "SCOPUS_SYSTEMATIC_REVIEW",
+        "BIM_MQTT_TELEMETRY",
+        "CRYOGENIC_CRYSTAL_36K",
+        "ACADEMIC_SEMG_PROTOTYPE",
+        "SIMULATOR_DSE_AIG",
+        "UNILATERAL_SNR_OR_INSUFFICIENT_INFO_SUPPORT",
+        "INDICATIVE_EV_SECOND_LIFE_OR_WEEE_TRIAGE",
+        "SURFACE_SOIL_SPECTROMETRY_IOT_DRIFT",
+        "UNENCAPSULATED_MXENE_BENCH_DRIFT",
+        "SATURATED_8BIT_OPEN_RESERVOIR_ELECTROKINETIC_BENCH",
+        "IDEAL_RAYTRACING_OR_ISC_ONLY_PV_PROTOTYPE",
+        "SYNTHETIC_PNL_FASTICA_WITHOUT_LEO_HIL",
+        "ACCREDITED_PHYSICAL_MEASUREMENT",
+        "INDEPENDENT_METROLOGY_REPORT",
+        "PILOT_LOT_QUALIFICATION_DATA",
+        "INDUSTRIAL_PRODUCTION_VALIDATION_DATA"
       ]
     },
     "VerificationTrackId": {
@@ -757,6 +1164,94 @@
         "silent_drift_compensation_allowed": {
           "type": "boolean",
           "const": false
+        }
+      }
+    },
+    "DomainMetrologyControls": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "marginalized_info_gating_enforced",
+        "data_accepted_proves_model_validated",
+        "clock_synchronization_verified",
+        "saturation_detection_enabled",
+        "discard_rate_by_time_window_logged",
+        "discard_rate_window_seconds",
+        "discard_rate_percent",
+        "cell_safety_qualification_from_indicative_triage_blocked",
+        "cross_sensitivity_compensation_logged",
+        "local_lab_calibration_verified",
+        "encapsulation_rh_oxidation_thermal_logged",
+        "final_ph_conductivity_and_replicates_logged",
+        "full_iv_curve_mpp_pce_verified",
+        "thermal_uv_cycling_and_tir_dichroic_modeled",
+        "dynamic_leo_hil_and_hyperparameter_consistency_verified"
+      ],
+      "properties": {
+        "marginalized_info_gating_enforced": {
+          "type": "boolean",
+          "description": "Exige gating por informação marginalizada (obrigatório true em H01/H04)."
+        },
+        "data_accepted_proves_model_validated": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante fail-closed: q >= 10 ou aceitação de dados nunca prova exatidão do modelo (DATA_ACCEPTED != MODEL_VALIDATED)."
+        },
+        "clock_synchronization_verified": {
+          "type": "boolean",
+          "description": "Indica sincronização de relógio verificada (obrigatório true em H01/H04)."
+        },
+        "saturation_detection_enabled": {
+          "type": "boolean",
+          "description": "Indica detecção ativa de saturação de sinal/imagem (obrigatório true em H01/H04)."
+        },
+        "discard_rate_by_time_window_logged": {
+          "type": "boolean",
+          "description": "Indica registro explícito da taxa de descarte por janela temporal (obrigatório true em H01/H04)."
+        },
+        "discard_rate_window_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400,
+          "description": "Duração da janela temporal de apuração da taxa de descarte em segundos."
+        },
+        "discard_rate_percent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Percentual de amostras descartadas na janela temporal observada."
+        },
+        "cell_safety_qualification_from_indicative_triage_blocked": {
+          "type": "boolean",
+          "description": "Bloqueia promoção de triagem indicativa SOH/WEEE a qualificação de segurança de células (obrigatório true em H02/H04/H05)."
+        },
+        "cross_sensitivity_compensation_logged": {
+          "type": "boolean",
+          "description": "Registra compensação de sensibilidade cruzada (umidade/salinidade) para sensores em campo/IoT (obrigatório true em H04)."
+        },
+        "local_lab_calibration_verified": {
+          "type": "boolean",
+          "description": "Confirma calibração laboratorial local rastreável (obrigatório true em H04)."
+        },
+        "encapsulation_rh_oxidation_thermal_logged": {
+          "type": "boolean",
+          "description": "Registra encapsulamento, umidade relativa (RH), oxidação e compensação térmica (obrigatório true em H04/H05)."
+        },
+        "final_ph_conductivity_and_replicates_logged": {
+          "type": "boolean",
+          "description": "Registra pH/condutividade final e réplicas n > 1 em bancadas eletrocinéticas/fluídicas (obrigatório true em H04)."
+        },
+        "full_iv_curve_mpp_pce_verified": {
+          "type": "boolean",
+          "description": "Exige curva I–V completa com MPP e PCE em vez de validação apenas por I_sc (obrigatório true em H03)."
+        },
+        "thermal_uv_cycling_and_tir_dichroic_modeled": {
+          "type": "boolean",
+          "description": "Exige ciclagem térmica/UV e modelagem de TIR/desvio dicroico (obrigatório true em H03)."
+        },
+        "dynamic_leo_hil_and_hyperparameter_consistency_verified": {
+          "type": "boolean",
+          "description": "Exige canal LEO dinâmico/HIL e verificação de consistência interna de hiperparâmetros (obrigatório true em H04)."
         }
       }
     },

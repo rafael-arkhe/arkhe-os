@@ -354,6 +354,7 @@ def _valid_pre_vm_environment_lock(
             "build_ubr": build_ubr,
             "build_string": f"{build_major}.{build_ubr}",
             "edition": edition,
+            "windows_baseline_protection_excluded": True,
         },
         "wsl2": {
             "wsl_version": "3.1.0",
@@ -490,6 +491,10 @@ def validate_environment_lock_schema(repo_root: Path) -> dict[str, Any]:
                 errors.append("epistemic_boundary.fabricated_sha256_prohibited deve ser true")
             if boundary.get("disposable_vm_required") is not True:
                 errors.append("epistemic_boundary.disposable_vm_required deve ser true")
+            if boundary.get("windows_baseline_protection_excluded") is not True:
+                errors.append(
+                    "epistemic_boundary.windows_baseline_protection_excluded deve ser true"
+                )
 
     if errors:
         joined = "\n - ".join(errors)
@@ -580,6 +585,19 @@ def test_rejects_non_pro_enterprise_edition(bad_edition: str) -> None:
     schema = validate_environment_lock_schema(REPO_ROOT)
     lock = _valid_pre_vm_environment_lock(edition=bad_edition)
     _assert_instance_invalid(schema, lock)
+
+
+def test_rejects_windows_baseline_protection_excluded_false_or_missing() -> None:
+    """W11-BR-02: windows_baseline_protection_excluded=false ou ausente deve falhar fechado."""
+    schema = validate_environment_lock_schema(REPO_ROOT)
+
+    false_lock = _valid_pre_vm_environment_lock()
+    false_lock["host"]["windows_baseline_protection_excluded"] = False
+    _assert_instance_invalid(schema, false_lock)
+
+    missing_lock = _valid_pre_vm_environment_lock()
+    del missing_lock["host"]["windows_baseline_protection_excluded"]
+    _assert_instance_invalid(schema, missing_lock)
 
 
 @pytest.mark.parametrize(

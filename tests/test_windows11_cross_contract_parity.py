@@ -72,7 +72,6 @@ EXPECTED_JSON_CONTRACTS: tuple[str, ...] = (
     "windows11-host-guest-oracle-v0.3.schema.json",
     "windows11-integration-traceability-v0.2.json",
     "windows11-surface-approval-v0.1.schema.json",
-    "windows11-vm-qualification-v0.1.schema.json",
 )
 
 EXPECTED_WINDOWS11_FIXTURES: tuple[str, ...] = (
@@ -89,6 +88,7 @@ EXPECTED_ALL_WINDOWS11_FILES: tuple[str, ...] = tuple(
     )
 )
 CANONICAL_E1_SCHEMA_FILENAME = "windows11-e1-manifests-v0.1.schema.json"
+FORBIDDEN_DUPLICATE_VM_QUALIFICATION_GLOB = "windows11-vm-qualification*.schema.json"
 
 EXPECTED_SCHEMA_VERSION = "aos.windows11.crosswalk-index.v0.1"
 EXPECTED_INDEX_ID = "ARKHE-WINDOWS11-CROSSWALK-INDEX-v0.1"
@@ -108,7 +108,6 @@ EXPECTED_SOURCE_ARTIFACTS: dict[str, str] = {
     "aos_bridge_mapping": "docs/contracts/windows11-aos-bridge-mapping-v0.1.json",
     "environment_lock_schema": "docs/contracts/windows11-environment-lock-v0.1.schema.json",
     "surface_approval_schema": "docs/contracts/windows11-surface-approval-v0.1.schema.json",
-    "vm_qualification_schema": "docs/contracts/windows11-vm-qualification-v0.1.schema.json",
 }
 
 EXPECTED_WIN_VT_PARTITION: dict[str, dict[str, Any]] = {
@@ -351,6 +350,9 @@ def validate_windows11_cross_contract_parity(repo_root: Path) -> None:
     discovered_e1_schemas = tuple(
         sorted(p.name for p in contracts_dir.glob("windows11-e1*.schema.json"))
     )
+    discovered_vm_qual_schemas = tuple(
+        sorted(p.name for p in contracts_dir.glob(FORBIDDEN_DUPLICATE_VM_QUALIFICATION_GLOB))
+    )
     discovered_all_windows11 = tuple(
         sorted(
             p.relative_to(contracts_dir).as_posix()
@@ -363,6 +365,13 @@ def validate_windows11_cross_contract_parity(repo_root: Path) -> None:
         errors.append(
             f"deve existir exatamente um schema E1 canônico em docs/contracts/: "
             f"esperado {[CANONICAL_E1_SCHEMA_FILENAME]}, encontrado {list(discovered_e1_schemas)}"
+        )
+    if discovered_vm_qual_schemas:
+        errors.append(
+            "schema duplicado windows11-vm-qualification proibido em docs/contracts/ "
+            "(SSOT segregado: windows11-environment-lock-v0.1.schema.json + "
+            "windows11-surface-approval-v0.1.schema.json): "
+            f"encontrado {list(discovered_vm_qual_schemas)}"
         )
     if discovered_md != EXPECTED_MD_CONTRACTS:
         errors.append(
@@ -465,7 +474,6 @@ def validate_windows11_cross_contract_parity(repo_root: Path) -> None:
     oracle_fixtures = json_docs["fixtures/windows11-host-guest-oracle-fixtures-v0.3.json"]
     surface_approval_schema = json_docs["windows11-surface-approval-v0.1.schema.json"]
     bridge_mapping = json_docs["windows11-aos-bridge-mapping-v0.1.json"]
-    vm_qualification_schema = json_docs["windows11-vm-qualification-v0.1.schema.json"]
 
     # 3a. target_environment em windows11-integration-traceability-v0.2.json
     target_env = trace.get("target_environment", {})
@@ -572,12 +580,6 @@ def validate_windows11_cross_contract_parity(repo_root: Path) -> None:
             f"aos-bridge-mapping.target_environment_id divergente: "
             f"{bridge_mapping.get('target_environment_id')!r}"
         )
-    vm_qualification_meta = vm_qualification_schema.get("x-arkhe-contract", {})
-    if vm_qualification_meta.get("target_environment_id") != EXPECTED_ENVIRONMENT_ID:
-        errors.append(
-            f"vm-qualification-schema.x-arkhe-contract.target_environment_id divergente: "
-            f"{vm_qualification_meta.get('target_environment_id')!r}"
-        )
     if oracle_fixtures.get("target_environment_id") != EXPECTED_ENVIRONMENT_ID:
         errors.append(
             f"oracle-fixtures.target_environment_id divergente: "
@@ -633,10 +635,6 @@ def validate_windows11_cross_contract_parity(repo_root: Path) -> None:
             "windows11-surface-approval-v0.1.schema.json",
             surface_approval_meta.get("status_locks", {}),
         ),
-        (
-            "windows11-vm-qualification-v0.1.schema.json",
-            vm_qualification_meta.get("status_locks", {}),
-        ),
     )
     for source_name, locks_map in json_lock_sources:
         for lock_key, expected_val in SHARED_EPISTEMIC_LOCKS.items():
@@ -676,11 +674,6 @@ def validate_windows11_cross_contract_parity(repo_root: Path) -> None:
         is not True
     ):
         errors.append("surface-approval-schema: wsl2_not_adversarial_sandbox deve ser true")
-    if (
-        vm_qualification_meta.get("epistemic_boundary", {}).get("wsl2_not_adversarial_sandbox")
-        is not True
-    ):
-        errors.append("vm-qualification-schema: wsl2_not_adversarial_sandbox deve ser true")
     if trace.get("epistemic_policy", {}).get("wsl2_is_adversarial_sandbox") is not False:
         errors.append("traceability: wsl2_is_adversarial_sandbox deve ser false")
     if bridge_mapping.get("epistemic_policy", {}).get("fail_closed_default") is not True:
@@ -920,6 +913,16 @@ def validate_windows11_crosswalk_index(repo_root: Path = REPO_ROOT) -> dict[str,
             f"deve existir exatamente um schema E1 canônico em docs/contracts/: "
             f"esperado {[CANONICAL_E1_SCHEMA_FILENAME]}, encontrado {list(discovered_e1_schemas)}"
         )
+    discovered_vm_qual_schemas = tuple(
+        sorted(p.name for p in contracts_dir.glob(FORBIDDEN_DUPLICATE_VM_QUALIFICATION_GLOB))
+    )
+    if discovered_vm_qual_schemas:
+        errors.append(
+            "schema duplicado windows11-vm-qualification proibido em docs/contracts/ "
+            "(SSOT segregado: windows11-environment-lock-v0.1.schema.json + "
+            "windows11-surface-approval-v0.1.schema.json): "
+            f"encontrado {list(discovered_vm_qual_schemas)}"
+        )
 
     sources = index.get("source_artifacts")
     if sources != EXPECTED_SOURCE_ARTIFACTS:
@@ -938,7 +941,8 @@ def validate_windows11_crosswalk_index(repo_root: Path = REPO_ROOT) -> dict[str,
     _, hg_oracle_schema = _load_strict_json(repo_root / sources["host_guest_oracle_schema"])
     _, hg_oracle_fixtures = _load_strict_json(repo_root / sources["host_guest_oracle_fixtures"])
     _, aos_bridge = _load_strict_json(repo_root / sources["aos_bridge_mapping"])
-    _, vm_qual_schema = _load_strict_json(repo_root / sources["vm_qualification_schema"])
+    _, env_lock_schema = _load_strict_json(repo_root / sources["environment_lock_schema"])
+    _, surface_approval_schema = _load_strict_json(repo_root / sources["surface_approval_schema"])
 
     # 5. Reconciliação de deferred_scope alinhada com windows11-blockers-status-v0.1.json
     deferred_rec = index.get("deferred_scope_reconciliation")
@@ -1062,11 +1066,18 @@ def validate_windows11_crosswalk_index(repo_root: Path = REPO_ROOT) -> dict[str,
     if aos_bridge.get("target_environment_id") != EXPECTED_ENVIRONMENT_ID:
         errors.append("target_environment_id divergente em windows11-aos-bridge-mapping-v0.1.json")
     if (
-        vm_qual_schema.get("x-arkhe-contract", {}).get("target_environment_id")
+        env_lock_schema.get("x-arkhe-contract", {}).get("target_environment_id")
         != EXPECTED_ENVIRONMENT_ID
     ):
         errors.append(
-            "target_environment_id divergente em windows11-vm-qualification-v0.1.schema.json"
+            "target_environment_id divergente em windows11-environment-lock-v0.1.schema.json"
+        )
+    if (
+        surface_approval_schema.get("x-arkhe-contract", {}).get("target_environment_id")
+        != EXPECTED_ENVIRONMENT_ID
+    ):
+        errors.append(
+            "target_environment_id divergente em windows11-surface-approval-v0.1.schema.json"
         )
     if hg_oracle_fixtures.get("target_environment_id") != EXPECTED_ENVIRONMENT_ID:
         errors.append(
@@ -1482,7 +1493,7 @@ def test_windows11_crosswalk_index_and_cross_contract_parity() -> None:
     index = validate_windows11_crosswalk_index(REPO_ROOT)
     assert index["index_id"] == EXPECTED_INDEX_ID
     assert index["deferred_scope_reconciliation"]["preserved_value"] == "RESOLVED_IN_PR560"
-    assert len(index["source_artifacts"]) == 13
+    assert len(index["source_artifacts"]) == 12
     assert (
         index["source_artifacts"]["host_guest_oracle_fixtures"]
         == "docs/contracts/fixtures/windows11-host-guest-oracle-fixtures-v0.3.json"
@@ -1748,6 +1759,21 @@ def test_fails_closed_when_duplicate_e1_schema_reappears(tmp_path: Path) -> None
         validate_windows11_cross_contract_parity(tmp_path)
 
     with pytest.raises(ValueError, match="exatamente um schema E1 canônico"):
+        validate_windows11_crosswalk_index(tmp_path)
+
+
+def test_fails_closed_when_duplicate_vm_qualification_schema_reappears(tmp_path: Path) -> None:
+    """Reaparecimento do schema duplicado windows11-vm-qualification deve falhar fechado."""
+    target_dir = _clone_all_windows11_contracts_to_tmp(tmp_path)
+    duplicate_path = target_dir / "windows11-vm-qualification-v0.1.schema.json"
+    duplicate_path.write_text(
+        '{"$schema": "https://json-schema.org/draft/2020-12/schema"}\n', encoding="utf-8"
+    )
+
+    with pytest.raises(ValueError, match="schema duplicado windows11-vm-qualification proibido"):
+        validate_windows11_cross_contract_parity(tmp_path)
+
+    with pytest.raises(ValueError, match="schema duplicado windows11-vm-qualification proibido"):
         validate_windows11_crosswalk_index(tmp_path)
 
 

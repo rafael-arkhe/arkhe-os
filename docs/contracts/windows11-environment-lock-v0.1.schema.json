@@ -44,6 +44,7 @@
       "wsl2_not_adversarial_sandbox": true,
       "fabricated_sha256_prohibited": true,
       "disposable_vm_required": true,
+      "windows_baseline_protection_excluded": true,
       "json_schema_accepted_ne_vm_evidence_verified": "JSON_SCHEMA_ACCEPTED != VM_EVIDENCE_VERIFIED"
     }
   },
@@ -101,8 +102,8 @@
     "host": {
       "type": "object",
       "additionalProperties": false,
-      "minProperties": 7,
-      "maxProperties": 7,
+      "minProperties": 8,
+      "maxProperties": 8,
       "required": [
         "os_family",
         "os_release",
@@ -110,7 +111,8 @@
         "build_major",
         "build_ubr",
         "build_string",
-        "edition"
+        "edition",
+        "windows_baseline_protection_excluded"
       ],
       "properties": {
         "os_family": {
@@ -150,6 +152,11 @@
             "Enterprise"
           ],
           "description": "Edição permitida do Windows 11 (estritamente Pro ou Enterprise; Home rejeitada)."
+        },
+        "windows_baseline_protection_excluded": {
+          "type": "boolean",
+          "const": true,
+          "description": "Declaração normativa obrigatória de que Windows Baseline Protection é explicitamente excluído do escopo."
         }
       },
       "allOf": [

@@ -1,22 +1,38 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://arkhe.computer/schemas/context-of-use-record-v0.1.schema.json",
-  "title": "ARKHE-BIOMEDICAL-COU-001 — Contrato Fechado CONTEXT_OF_USE_RECORD (v0.1)",
-  "description": "Contrato normativo fechado em JSON Schema Draft 2020-12 para registros CONTEXT_OF_USE_RECORD (COU-R01..COU-R10) com guarda epistêmica em camadas S1/S2 no Arkhe-OS. Mantém estritamente ARCHITECTURE=NOT_FROZEN, IMPLEMENTATION=NOT_AUTHORIZED, CLINICAL_VALIDATION=NOT_ESTABLISHED e REGULATORY_QUALIFICATION=NOT_ESTABLISHED, aplica fechamento recursivo (additionalProperties: false e unevaluatedProperties: false), trava B0–B6 para dados sintéticos (rejeição fail-closed em B3+), condicionalidade de V3/V3+ exclusivamente em DIGITAL_BIOMARKERS, obrigatoriedade de does_not_prove[] sem omissão, declaração de perda semântica em FHIR_TO_OMOP, supervisão humana obrigatória em CLINICAL_WORKFLOW_SUPPORT e composição somente leitura por referência imutável para AOS-PROVENANCE-001.schema.json e AOS-AUTH-001.schema.json.",
+  "$id": "https://arkhe.computer/schemas/context-of-use-record-v0.2.schema.json",
+  "title": "ARKHE-BIOMEDICAL-COU-001 — Contrato Fechado CONTEXT_OF_USE_RECORD (v0.2, 4 Camadas, SR-01..SR-05, F07)",
+  "description": "Contrato normativo fechado em JSON Schema Draft 2020-12 (Camada 1) para registros CONTEXT_OF_USE_RECORD (COU-R01..COU-R10) reconciliado com ARKHE-BIOMEDICAL-SCHEMA-SEMANTIC-RESOLUTIONS-v0.1 (SR-01..SR-05, F04, F07, COU_MIGRATION_RECORD) sob arquitetura de enforcement em 4 camadas no Arkhe-OS. Mantém estritamente ARCHITECTURE=NOT_FROZEN, IMPLEMENTATION=NOT_AUTHORIZED, CLINICAL_VALIDATION=NOT_ESTABLISHED, REGULATORY_QUALIFICATION=NOT_ESTABLISHED, REAL_PARTICIPANT_DATA=NOT_ACQUIRED e V3_SCOPE=DIGITAL_BIOMARKERS_ONLY; aplica fechamento recursivo (additionalProperties: false e unevaluatedProperties: false), trava B0–B6 para dados sintéticos (proibidos acima de B2), restringe DiMe_V3/DiMe_V3_PLUS exclusivamente a DIGITAL_BIOMARKERS (DRUG_DISCOVERY e CLINICAL_TRIALS marcados NOT_APPLICABLE_AS_PRIMARY_FRAMEWORK), separa evidência (SR-01), suporta derivação determinística does_not_prove[] (SR-02/F04), exige objeto estruturado de transformação e perda semântica (SR-03), separa human_oversight em declaração/execução/autoridade clínica (SR-04), formaliza COU_MIGRATION_RECORD sem herança automática (SR-05/F07) e compõe somente leitura por referência imutável com AOS-PROVENANCE-001.schema.json e AOS-AUTH-001.schema.json.",
   "x-arkhe-contract": {
     "contract_id": "ARKHE-BIOMEDICAL-COU-001",
     "record_type": "CONTEXT_OF_USE_RECORD",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "epistemic_status": "SPECIFIED_DRAFT",
-    "layers": [
-      "S1_STRUCTURAL_JSON_SCHEMA_DRAFT_2020_12",
-      "S2_EPISTEMIC_SEMANTIC_CALENDAR_GUARD"
+    "semantic_resolutions_ref": "ARKHE-BIOMEDICAL-SCHEMA-SEMANTIC-RESOLUTIONS-v0.1",
+    "semantic_resolutions_covered": [
+      "SR-01",
+      "SR-02",
+      "SR-03",
+      "SR-04",
+      "SR-05"
+    ],
+    "auxiliary_findings_covered": [
+      "F04",
+      "F07"
+    ],
+    "enforcement_layers": [
+      "L1_JSON_SCHEMA_DRAFT_2020_12",
+      "L2_POLICY_RESOLVER",
+      "L3_SEMANTIC_VALIDATOR_EX_I03",
+      "L4_EVIDENCE_INTEGRITY_VERIFIER"
     ],
     "epistemic_locks": {
       "ARCHITECTURE": "NOT_FROZEN",
       "IMPLEMENTATION": "NOT_AUTHORIZED",
       "CLINICAL_VALIDATION": "NOT_ESTABLISHED",
-      "REGULATORY_QUALIFICATION": "NOT_ESTABLISHED"
+      "REGULATORY_QUALIFICATION": "NOT_ESTABLISHED",
+      "REAL_PARTICIPANT_DATA": "NOT_ACQUIRED",
+      "V3_SCOPE": "DIGITAL_BIOMARKERS_ONLY"
     },
     "requirements_covered": [
       "COU-R01",
@@ -45,16 +61,27 @@
       "enforcement": "FAIL_CLOSED"
     },
     "validation_framework_domain_policy": {
-      "v3_v3_plus_allowed_domains": [
+      "v3_scope": "DIGITAL_BIOMARKERS_ONLY",
+      "dime_v3_allowed_domains": [
         "DIGITAL_BIOMARKERS"
       ],
-      "v3_v3_plus_prohibited_primary_domains": [
-        "DRUG_DISCOVERY",
-        "CLINICAL_TRIALS"
-      ]
+      "dime_v3_allowed_enums": [
+        "DiMe_V3",
+        "DiMe_V3_PLUS"
+      ],
+      "forbidden_legacy_enums": [
+        "V3",
+        "V3+",
+        "DIME_V3"
+      ],
+      "domain_applicability": {
+        "DIGITAL_BIOMARKERS": "ALLOWED_PRIMARY_FRAMEWORK",
+        "DRUG_DISCOVERY": "NOT_APPLICABLE_AS_PRIMARY_FRAMEWORK",
+        "CLINICAL_TRIALS": "NOT_APPLICABLE_AS_PRIMARY_FRAMEWORK"
+      }
     },
     "does_not_prove_catalog": {
-      "mandatory_base_codes": [
+      "canonical_codes": [
         "DNP-01",
         "DNP-02",
         "DNP-03",
@@ -68,30 +95,26 @@
         "DNP-11",
         "DNP-12"
       ],
-      "mandatory_domain_codes": {
-        "DRUG_DISCOVERY": [
-          "DNP-DD-01",
-          "DNP-DD-02"
-        ],
-        "CLINICAL_TRIALS": [
-          "DNP-CT-01",
-          "DNP-CT-02"
-        ],
-        "DIGITAL_BIOMARKERS": [
-          "DNP-DB-01",
-          "DNP-DB-02"
-        ]
-      }
+      "dnp_06_universal_without_universal_v3": true,
+      "non_removable_by_b_level_promotion": [
+        "DNP-05",
+        "DNP-07",
+        "DNP-11",
+        "DNP-12"
+      ],
+      "legacy_22_term_list_status": "MAPPING_UNRESOLVED"
     },
     "format_policy": {
       "created_at_precision": "UTC_9_FRACTIONAL_DIGITS_NANOSECONDS",
-      "calendar_validation_layer": "S2_REAL_GREGORIAN_CALENDAR_REQUIRED",
-      "closed_object_policy": "ADDITIONAL_AND_UNEVALUATED_PROPERTIES_FALSE"
+      "calendar_validation_layer": "L3_SEMANTIC_VALIDATOR_EX_I03_REAL_GREGORIAN_CALENDAR",
+      "closed_object_policy": "ADDITIONAL_AND_UNEVALUATED_PROPERTIES_FALSE",
+      "digest_verification_layer": "L4_EVIDENCE_INTEGRITY_VERIFIER_FORMAT_NEQ_MATCH"
     },
-    "boundary_rule": "Contrato pré-implementação estritamente fechado: proíbe promoção para ARCHITECTURE=FROZEN, IMPLEMENTATION=AUTHORIZED, CLINICAL_VALIDATION=ESTABLISHED ou REGULATORY_QUALIFICATION=ESTABLISHED; rejeita em modo fail-closed dados sintéticos em estágios B3–B6, V3/V3+ como framework primário fora de DIGITAL_BIOMARKERS, FHIR_TO_OMOP sem declaração de perda semântica, CLINICAL_WORKFLOW_SUPPORT sem supervisão humana obrigatória e qualquer omissão de códigos does_not_prove[]. Compõe em modo somente leitura por $ref e immutable_contract_refs com AOS-PROVENANCE-001.schema.json e AOS-AUTH-001.schema.json sem mutar os schemas base.",
+    "boundary_rule": "Contrato pré-implementação estritamente fechado (v0.2, 4 camadas): proíbe promoção para ARCHITECTURE=FROZEN, IMPLEMENTATION=AUTHORIZED, CLINICAL_VALIDATION=ESTABLISHED, REGULATORY_QUALIFICATION=ESTABLISHED ou REAL_PARTICIPANT_DATA=ACQUIRED; restringe DiMe_V3/DiMe_V3_PLUS exclusivamente a DIGITAL_BIOMARKERS; separa evidência (SR-01), derivação determinística does_not_prove[] (SR-02/F04), perda semântica em transformações com NOT_ASSESSED -> DNP-12 (SR-03), human_oversight em declaração/execução/autoridade clínica (SR-04), e migração de COU sem herança automática via COU_MIGRATION_RECORD (SR-05/F07). Compõe em modo somente leitura por $ref e immutable_contract_refs com AOS-PROVENANCE-001.schema.json e AOS-AUTH-001.schema.json sem mutar os schemas base.",
     "immutable_contract_refs": {
       "provenance": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
-      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "evidence_policy": "docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json"
     }
   },
   "type": "object",
@@ -112,19 +135,22 @@
     "data_sources",
     "endpoints",
     "evidence_policy_ref",
+    "evidence_assessment",
+    "dnp_derivation_inputs",
     "validation_profile",
     "does_not_prove",
     "human_oversight",
     "created_at",
     "cou_digest",
+    "digest_verification_state",
     "signature_refs",
     "immutable_contract_refs"
   ],
   "properties": {
     "schema_version": {
       "type": "string",
-      "const": "arkhe.biomedical.cou.v0.1",
-      "description": "Versão fechada do contrato CONTEXT_OF_USE_RECORD."
+      "const": "arkhe.biomedical.cou.v0.2",
+      "description": "Versão fechada v0.2 do contrato CONTEXT_OF_USE_RECORD (4 camadas, SR-01..SR-05, F07)."
     },
     "contract_id": {
       "type": "string",
@@ -133,15 +159,15 @@
     },
     "epistemic_guard": {
       "$ref": "#/$defs/EpistemicGuardLocks",
-      "description": "Travas epistêmicas imutáveis que bloqueiam promoção indevida de arquitetura, implementação, validação clínica ou qualificação regulatória."
+      "description": "Travas epistêmicas imutáveis que bloqueiam promoção indevida de arquitetura, implementação, validação clínica, qualificação regulatória, aquisição de dados reais ou ampliação de V3_SCOPE."
     },
     "cou_id": {
       "$ref": "#/$defs/Identifier",
-      "description": "COU-R01: identificador único e estável do registro CONTEXT_OF_USE_RECORD."
+      "description": "COU-R01 / SR-I04: identificador único e imutável do registro CONTEXT_OF_USE_RECORD."
     },
     "cou_version": {
       "$ref": "#/$defs/SemVer",
-      "description": "COU-R02: versão semântica do Context of Use."
+      "description": "COU-R02 / SR-I04: versão semântica imutável do Context of Use."
     },
     "cou_status": {
       "type": "string",
@@ -161,7 +187,7 @@
         "CLINICAL_TRIALS",
         "DIGITAL_BIOMARKERS"
       ],
-      "description": "COU-R04: domínio biomédico fechado que condiciona validation_profile e códigos obrigatórios de does_not_prove[]."
+      "description": "COU-R04 / SR-I01: domínio biomédico fechado que condiciona validation_profile e a derivação de does_not_prove[]."
     },
     "question_of_interest": {
       "type": "string",
@@ -176,7 +202,7 @@
     },
     "decision_context": {
       "$ref": "#/$defs/DecisionContextSpec",
-      "description": "COU-R07: contexto decisório com papel do modelo, consequência, influência e decisões explicitamente proibidas (prohibited_decisions)."
+      "description": "COU-R07 / SR-04: contexto decisório com papel do modelo, risco, consequência, influência e decisões explicitamente proibidas."
     },
     "population": {
       "$ref": "#/$defs/PopulationSpec",
@@ -189,7 +215,7 @@
       "items": {
         "$ref": "#/$defs/DataSourceRecord"
       },
-      "description": "COU-R09: fontes de dados declaradas, sujeitas à trava B0–B6 para dados sintéticos e declaração obrigatória de perda semântica em FHIR_TO_OMOP."
+      "description": "COU-R09 / SR-03: fontes de dados declaradas com trava B0–B2 para dados sintéticos e objeto estruturado de transformação e perda semântica."
     },
     "endpoints": {
       "type": "array",
@@ -202,27 +228,49 @@
     },
     "evidence_policy_ref": {
       "$ref": "#/$defs/EvidencePolicyRef",
-      "description": "Referência imutável e versionada à política de evidência biomédica aplicável."
+      "description": "SR-01: referência imutável e versionada à política de evidência biomédica da Camada 2."
+    },
+    "evidence_assessment": {
+      "$ref": "#/$defs/EvidenceAssessmentSpec",
+      "description": "SR-01: separação estrita entre required_evidence_level, achieved_evidence_level e evidence_assessment_ref."
+    },
+    "dnp_derivation_inputs": {
+      "$ref": "#/$defs/DnpDerivationInputsSpec",
+      "description": "SR-02 / F04: predicados fechados que compõem a tupla mínima domain x claim_type x output_type x evidence_origin x decision_consequence."
     },
     "validation_profile": {
       "$ref": "#/$defs/ValidationProfileSpec",
-      "description": "Perfil de validação condicionado ao domínio: V3/V3+ permitido exclusivamente em DIGITAL_BIOMARKERS e proibido como framework primário em DRUG_DISCOVERY e CLINICAL_TRIALS."
+      "description": "Perfil de validação condicionado ao domínio: DiMe_V3/DiMe_V3_PLUS permitidos exclusivamente em DIGITAL_BIOMARKERS; DRUG_DISCOVERY e CLINICAL_TRIALS marcados NOT_APPLICABLE_AS_PRIMARY_FRAMEWORK."
     },
     "does_not_prove": {
       "$ref": "#/$defs/DoesNotProveList",
-      "description": "Lista fechada e obrigatória de limites epistêmicos (DNP-01..DNP-12 mais códigos obrigatórios do domínio), sem omissão."
+      "description": "SR-02 / F04: lista fechada de códigos DNP-01..DNP-12 derivados deterministicamente pela Camada 2 e verificados pela Camada 3."
     },
     "human_oversight": {
       "$ref": "#/$defs/HumanOversightSpec",
-      "description": "Política de supervisão humana com required: true obrigatório via if/then em CLINICAL_WORKFLOW_SUPPORT."
+      "description": "SR-04: supervisão humana separada em declaração, estado de execução e estado de autoridade clínica."
+    },
+    "cou_migration_record": {
+      "$ref": "#/$defs/CouMigrationRecord",
+      "description": "SR-05 / F07: registro opcional de migração entre versões de COU sem herança automática de evidência."
     },
     "created_at": {
       "$ref": "#/$defs/UtcTimestampNanoseconds",
-      "description": "Instante UTC de criação com exatamente 9 dígitos fracionários (nanossegundos) validado sintaticamente em S1 e calendariamente em S2."
+      "description": "Instante UTC de criação com exatamente 9 dígitos fracionários (nanossegundos), validado sintaticamente na Camada 1 e calendariamente na Camada 3 (EX-I03)."
     },
     "cou_digest": {
       "$ref": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json#/$defs/PrefixedDigest",
       "description": "Digest criptográfico canônico do registro COU composto somente leitura via $ref para AOS-PROVENANCE-001.schema.json."
+    },
+    "digest_verification_state": {
+      "type": "string",
+      "enum": [
+        "DIGEST_FORMAT_VALID",
+        "DIGEST_MATCH",
+        "DIGEST_MISMATCH",
+        "DIGEST_NOT_VERIFIED"
+      ],
+      "description": "Camada 4: estado explícito de verificação do cou_digest; DIGEST_FORMAT_VALID nunca equivale a DIGEST_MATCH."
     },
     "signature_refs": {
       "type": "array",
@@ -236,7 +284,7 @@
     },
     "immutable_contract_refs": {
       "$ref": "#/$defs/ImmutableBiomedicalContractRefs",
-      "description": "Referências imutáveis somente leitura aos contratos base AOS-PROVENANCE-001.schema.json e AOS-AUTH-001.schema.json."
+      "description": "Referências imutáveis somente leitura aos contratos base AOS-PROVENANCE-001.schema.json, AOS-AUTH-001.schema.json e política da Camada 2."
     }
   },
   "allOf": [
@@ -261,12 +309,18 @@
               "primary_framework": {
                 "not": {
                   "enum": [
-                    "V3",
-                    "V3+"
+                    "DiMe_V3",
+                    "DiMe_V3_PLUS"
                   ]
                 }
+              },
+              "dime_v3_applicability": {
+                "const": "NOT_APPLICABLE_AS_PRIMARY_FRAMEWORK"
               }
-            }
+            },
+            "required": [
+              "dime_v3_applicability"
+            ]
           }
         }
       }
@@ -278,8 +332,8 @@
             "properties": {
               "primary_framework": {
                 "enum": [
-                  "V3",
-                  "V3+"
+                  "DiMe_V3",
+                  "DiMe_V3_PLUS"
                 ]
               }
             },
@@ -296,65 +350,15 @@
         "properties": {
           "domain": {
             "const": "DIGITAL_BIOMARKERS"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "domain": {
-            "const": "DRUG_DISCOVERY"
-          }
-        },
-        "required": [
-          "domain"
-        ]
-      },
-      "then": {
-        "properties": {
-          "does_not_prove": {
-            "allOf": [
-              {
-                "contains": {
-                  "const": "DNP-DD-01"
-                }
-              },
-              {
-                "contains": {
-                  "const": "DNP-DD-02"
-                }
+          },
+          "validation_profile": {
+            "properties": {
+              "dime_v3_applicability": {
+                "const": "ALLOWED_PRIMARY_FRAMEWORK"
               }
-            ]
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "domain": {
-            "const": "CLINICAL_TRIALS"
-          }
-        },
-        "required": [
-          "domain"
-        ]
-      },
-      "then": {
-        "properties": {
-          "does_not_prove": {
-            "allOf": [
-              {
-                "contains": {
-                  "const": "DNP-CT-01"
-                }
-              },
-              {
-                "contains": {
-                  "const": "DNP-CT-02"
-                }
-              }
+            },
+            "required": [
+              "dime_v3_applicability"
             ]
           }
         }
@@ -365,27 +369,60 @@
         "properties": {
           "domain": {
             "const": "DIGITAL_BIOMARKERS"
+          },
+          "dnp_derivation_inputs": {
+            "properties": {
+              "claim_type": {
+                "const": "DIAGNOSTIC"
+              }
+            },
+            "required": [
+              "claim_type"
+            ]
           }
         },
         "required": [
-          "domain"
+          "domain",
+          "dnp_derivation_inputs"
         ]
       },
       "then": {
         "properties": {
           "does_not_prove": {
-            "allOf": [
-              {
-                "contains": {
-                  "const": "DNP-DB-01"
-                }
-              },
-              {
-                "contains": {
-                  "const": "DNP-DB-02"
-                }
+            "contains": {
+              "const": "DNP-03"
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "dnp_derivation_inputs": {
+            "properties": {
+              "evidence_origin": {
+                "enum": [
+                  "SYNTHETIC",
+                  "MIXED_SYNTHETIC_AND_REAL"
+                ]
               }
+            },
+            "required": [
+              "evidence_origin"
             ]
+          }
+        },
+        "required": [
+          "dnp_derivation_inputs"
+        ]
+      },
+      "then": {
+        "properties": {
+          "does_not_prove": {
+            "contains": {
+              "const": "DNP-05"
+            }
           }
         }
       }
@@ -439,6 +476,18 @@
             },
             "required": [
               "required"
+            ]
+          },
+          "decision_context": {
+            "properties": {
+              "risk_level": {
+                "not": {
+                  "const": "UNASSESSED"
+                }
+              }
+            },
+            "required": [
+              "risk_level"
             ]
           }
         }
@@ -508,19 +557,33 @@
     },
     "UtcTimestampNanoseconds": {
       "type": "string",
-      "format": "date-time",
-      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\\.[0-9]{9}Z$"
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\\.[0-9]{9}Z$",
+      "description": "Formato sintático UTC com 9 dígitos fracionários (Camada 1); validade calendárica real verificada na Camada 3 (EX-I03)."
+    },
+    "EvidenceLevel": {
+      "type": "string",
+      "enum": [
+        "B0",
+        "B1",
+        "B2",
+        "B3",
+        "B4",
+        "B5",
+        "B6"
+      ]
     },
     "EpistemicGuardLocks": {
       "type": "object",
       "additionalProperties": false,
       "unevaluatedProperties": false,
-      "description": "Travas epistêmicas imutáveis do contrato pré-implementação ARKHE-BIOMEDICAL-COU-001.",
+      "description": "Travas epistêmicas imutáveis do contrato pré-implementação ARKHE-BIOMEDICAL-COU-001 (v0.2).",
       "required": [
         "architecture",
         "implementation",
         "clinical_validation",
-        "regulatory_qualification"
+        "regulatory_qualification",
+        "real_participant_data",
+        "v3_scope"
       ],
       "properties": {
         "architecture": {
@@ -538,6 +601,14 @@
         "regulatory_qualification": {
           "type": "string",
           "const": "NOT_ESTABLISHED"
+        },
+        "real_participant_data": {
+          "type": "string",
+          "const": "NOT_ACQUIRED"
+        },
+        "v3_scope": {
+          "type": "string",
+          "const": "DIGITAL_BIOMARKERS_ONLY"
         }
       }
     },
@@ -545,7 +616,7 @@
       "type": "object",
       "additionalProperties": false,
       "unevaluatedProperties": false,
-      "description": "COU-R06: uso pretendido e estágio de maturidade biomédica B0–B6.",
+      "description": "COU-R06: uso pretendido e estágio de maturidade biomédica interna B0–B6.",
       "required": [
         "summary",
         "use_category",
@@ -567,17 +638,8 @@
           ]
         },
         "maturity_stage": {
-          "type": "string",
-          "enum": [
-            "B0",
-            "B1",
-            "B2",
-            "B3",
-            "B4",
-            "B5",
-            "B6"
-          ],
-          "description": "Escala de maturidade B0–B6; dados sintéticos são permitidos apenas em B0–B2 e rejeitados em B3–B6."
+          "$ref": "#/$defs/EvidenceLevel",
+          "description": "Escala interna Arkhe B0–B6; dados sintéticos proibidos acima de B2."
         },
         "prohibited_clinical_claims": {
           "type": "array",
@@ -594,9 +656,10 @@
       "type": "object",
       "additionalProperties": false,
       "unevaluatedProperties": false,
-      "description": "COU-R07: contexto de decisão, risco decisório e decisões estritamente proibidas.",
+      "description": "COU-R07 / SR-04: contexto de decisão, nível de risco, consequência decisória e decisões proibidas.",
       "required": [
         "decision_role",
+        "risk_level",
         "decision_consequence",
         "model_influence",
         "prohibited_decisions",
@@ -613,13 +676,25 @@
             "NON_DIAGNOSTIC_MONITORING"
           ]
         },
+        "risk_level": {
+          "type": "string",
+          "enum": [
+            "UNASSESSED",
+            "LOW",
+            "MEDIUM",
+            "HIGH"
+          ],
+          "description": "SR-04: CLINICAL_WORKFLOW_SUPPORT exige risk_level != UNASSESSED."
+        },
         "decision_consequence": {
           "type": "string",
           "enum": [
             "LOW",
             "MEDIUM",
-            "HIGH"
-          ]
+            "HIGH",
+            "UNLISTED_EXPERIMENTAL"
+          ],
+          "description": "SR-01: consequência decisória resolvida pela Camada 2; valores não listados na política retornam POLICY_UNDEFINED."
         },
         "model_influence": {
           "type": "string",
@@ -688,11 +763,113 @@
         }
       }
     },
+    "TransformationSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "unevaluatedProperties": false,
+      "description": "SR-03: especificação estruturada de transformação e avaliação de perda semântica; NOT_ASSESSED impõe DNP-12.",
+      "required": [
+        "transformation_type",
+        "transformation_version",
+        "transformation_ref",
+        "mapping_spec_ref",
+        "semantic_loss_status"
+      ],
+      "properties": {
+        "transformation_type": {
+          "type": "string",
+          "enum": [
+            "NONE",
+            "FHIR_TO_OMOP",
+            "CDISC_SDTM_TO_ADAM",
+            "DICOM_DEID",
+            "SIGNAL_PREPROCESSING",
+            "OTHER_DECLARED"
+          ]
+        },
+        "transformation_version": {
+          "$ref": "#/$defs/SemVer"
+        },
+        "transformation_ref": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "mapping_spec_ref": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "semantic_loss_status": {
+          "type": "string",
+          "enum": [
+            "ASSESSED_NONE",
+            "ASSESSED_PRESENT",
+            "NOT_ASSESSED"
+          ],
+          "description": "SR-03: NOT_ASSESSED exige obrigatoriamente DNP-12 em does_not_prove[]."
+        },
+        "semantic_loss_declared": {
+          "type": "array",
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/NonEmptyString"
+          }
+        },
+        "assessment_method_ref": {
+          "$ref": "#/$defs/Identifier"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "semantic_loss_status": {
+                "const": "ASSESSED_PRESENT"
+              }
+            },
+            "required": [
+              "semantic_loss_status"
+            ]
+          },
+          "then": {
+            "required": [
+              "semantic_loss_declared",
+              "assessment_method_ref"
+            ],
+            "properties": {
+              "semantic_loss_declared": {
+                "minItems": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "semantic_loss_status": {
+                "const": "ASSESSED_NONE"
+              }
+            },
+            "required": [
+              "semantic_loss_status"
+            ]
+          },
+          "then": {
+            "required": [
+              "assessment_method_ref"
+            ],
+            "properties": {
+              "semantic_loss_declared": {
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      ]
+    },
     "DataSourceRecord": {
       "type": "object",
       "additionalProperties": false,
       "unevaluatedProperties": false,
-      "description": "COU-R09: registro fechado de fonte de dados com declaração obrigatória de perda semântica quando transformation == FHIR_TO_OMOP.",
+      "description": "COU-R09 / SR-03: registro fechado de fonte de dados com objeto estruturado transformation.",
       "required": [
         "source_id",
         "source_type",
@@ -720,51 +897,13 @@
           "type": "boolean"
         },
         "transformation": {
-          "type": "string",
-          "enum": [
-            "NONE",
-            "FHIR_TO_OMOP",
-            "CDISC_SDTM_TO_ADAM",
-            "DICOM_DEID",
-            "SIGNAL_PREPROCESSING",
-            "OTHER_DECLARED"
-          ]
-        },
-        "semantic_loss_declared": {
-          "type": "array",
-          "maxItems": 64,
-          "uniqueItems": true,
-          "items": {
-            "$ref": "#/$defs/NonEmptyString"
-          }
+          "$ref": "#/$defs/TransformationSpec"
         },
         "provenance_digest": {
           "$ref": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json#/$defs/PrefixedDigest"
         }
       },
       "allOf": [
-        {
-          "if": {
-            "properties": {
-              "transformation": {
-                "const": "FHIR_TO_OMOP"
-              }
-            },
-            "required": [
-              "transformation"
-            ]
-          },
-          "then": {
-            "required": [
-              "semantic_loss_declared"
-            ],
-            "properties": {
-              "semantic_loss_declared": {
-                "minItems": 1
-              }
-            }
-          }
-        },
         {
           "if": {
             "properties": {
@@ -847,7 +986,7 @@
       "type": "object",
       "additionalProperties": false,
       "unevaluatedProperties": false,
-      "description": "Referência imutável à política de evidência biomédica.",
+      "description": "SR-01: referência imutável à política versionada da Camada 2.",
       "required": [
         "policy_id",
         "policy_version",
@@ -865,13 +1004,102 @@
         }
       }
     },
+    "EvidenceAssessmentSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "unevaluatedProperties": false,
+      "description": "SR-01: separação entre nível de evidência requerido, nível alcançado e referência externa de avaliação.",
+      "required": [
+        "required_evidence_level",
+        "achieved_evidence_level",
+        "evidence_assessment_ref"
+      ],
+      "properties": {
+        "required_evidence_level": {
+          "type": "string",
+          "enum": [
+            "B0",
+            "B1",
+            "B2",
+            "B3",
+            "B4",
+            "B5",
+            "B6",
+            "POLICY_UNDEFINED"
+          ]
+        },
+        "achieved_evidence_level": {
+          "type": "string",
+          "enum": [
+            "NONE",
+            "B0",
+            "B1",
+            "B2",
+            "B3",
+            "B4",
+            "B5",
+            "B6"
+          ]
+        },
+        "evidence_assessment_ref": {
+          "$ref": "#/$defs/Identifier",
+          "description": "Referência externa verificável pela Camada 4 ao registro independente de avaliação de evidência."
+        }
+      }
+    },
+    "DnpDerivationInputsSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "unevaluatedProperties": false,
+      "description": "SR-02 / F04: predicados que, junto com domain e decision_consequence, alimentam o Policy Resolver de does_not_prove[].",
+      "required": [
+        "claim_type",
+        "output_type",
+        "evidence_origin"
+      ],
+      "properties": {
+        "claim_type": {
+          "type": "string",
+          "enum": [
+            "EXPLORATORY",
+            "PRIORITIZATION",
+            "PROGNOSTIC",
+            "DIAGNOSTIC",
+            "MONITORING",
+            "THERAPEUTIC_HYPOTHESIS"
+          ]
+        },
+        "output_type": {
+          "type": "string",
+          "enum": [
+            "RANKING_SCORE",
+            "RISK_ESTIMATE",
+            "CLASSIFICATION_LABEL",
+            "DIGITAL_MEASURE",
+            "EXTRAPOLATED_SCORE",
+            "CROSS_COHORT_PREDICTION"
+          ]
+        },
+        "evidence_origin": {
+          "type": "string",
+          "enum": [
+            "SYNTHETIC",
+            "PRECLINICAL",
+            "RETROSPECTIVE_REAL",
+            "PROSPECTIVE_REAL",
+            "MIXED_SYNTHETIC_AND_REAL"
+          ]
+        }
+      }
+    },
     "ValidationProfileSpec": {
       "type": "object",
       "additionalProperties": false,
       "unevaluatedProperties": false,
-      "description": "Perfil de validação condicionado ao domínio biomédico.",
+      "description": "Perfil de validação condicionado ao domínio biomédico (DiMe_V3 / DiMe_V3_PLUS exclusivos de DIGITAL_BIOMARKERS).",
       "required": [
         "primary_framework",
+        "dime_v3_applicability",
         "independent_verification_required",
         "self_validation_allowed"
       ],
@@ -879,14 +1107,21 @@
         "primary_framework": {
           "type": "string",
           "enum": [
-            "V3",
-            "V3+",
+            "DiMe_V3",
+            "DiMe_V3_PLUS",
             "ASME_VV40",
             "FDA_MIDD_CREDIBILITY",
             "ICH_E9_R1_ESTIMAND",
             "CONSORT_AI_SPIRIT_AI",
             "TRIPOD_AI",
             "PRECLINICAL_BENCHMARK_ONLY"
+          ]
+        },
+        "dime_v3_applicability": {
+          "type": "string",
+          "enum": [
+            "ALLOWED_PRIMARY_FRAMEWORK",
+            "NOT_APPLICABLE_AS_PRIMARY_FRAMEWORK"
           ]
         },
         "secondary_frameworks": {
@@ -929,118 +1164,220 @@
         "DNP-09",
         "DNP-10",
         "DNP-11",
-        "DNP-12",
-        "DNP-DD-01",
-        "DNP-DD-02",
-        "DNP-CT-01",
-        "DNP-CT-02",
-        "DNP-DB-01",
-        "DNP-DB-02"
+        "DNP-12"
       ]
     },
     "DoesNotProveList": {
       "type": "array",
-      "minItems": 14,
-      "maxItems": 18,
+      "minItems": 1,
+      "maxItems": 12,
       "uniqueItems": true,
       "items": {
         "$ref": "#/$defs/DoesNotProveCode"
       },
-      "allOf": [
-        {
-          "contains": {
-            "const": "DNP-01"
-          }
-        },
-        {
-          "contains": {
-            "const": "DNP-02"
-          }
-        },
-        {
-          "contains": {
-            "const": "DNP-03"
-          }
-        },
-        {
-          "contains": {
-            "const": "DNP-04"
-          }
-        },
-        {
-          "contains": {
-            "const": "DNP-05"
-          }
-        },
-        {
-          "contains": {
-            "const": "DNP-06"
-          }
-        },
-        {
-          "contains": {
-            "const": "DNP-07"
-          }
-        },
-        {
-          "contains": {
-            "const": "DNP-08"
-          }
-        },
-        {
-          "contains": {
-            "const": "DNP-09"
-          }
-        },
-        {
-          "contains": {
-            "const": "DNP-10"
-          }
-        },
-        {
-          "contains": {
-            "const": "DNP-11"
-          }
-        },
-        {
-          "contains": {
-            "const": "DNP-12"
-          }
-        }
-      ]
+      "contains": {
+        "const": "DNP-06"
+      },
+      "description": "SR-02 / F04: DNP-06 é obrigatório em todos os domínios; o conjunto completo é derivado pela Camada 2 e verificado pela Camada 3."
     },
     "HumanOversightSpec": {
       "type": "object",
       "additionalProperties": false,
       "unevaluatedProperties": false,
-      "description": "Política de supervisão humana; required=true é obrigatório via if/then em CLINICAL_WORKFLOW_SUPPORT.",
+      "description": "SR-04: separa declaração (required, responsible_role, review_points), execução (execution_status, oversight_evidence_ref) e autoridade clínica (clinical_authority_status, clinical_authority_ref).",
       "required": [
         "required",
-        "oversight_mode",
-        "qualified_reviewer_role",
-        "override_authority"
+        "responsible_role",
+        "review_points",
+        "override_authority",
+        "execution_status",
+        "clinical_authority_status"
       ],
       "properties": {
         "required": {
           "type": "boolean"
         },
-        "oversight_mode": {
-          "type": "string",
-          "enum": [
-            "HUMAN_IN_THE_LOOP",
-            "HUMAN_ON_THE_LOOP",
-            "HUMAN_REVIEW_REQUIRED",
-            "EXPERT_ADVISORY_ONLY"
-          ]
-        },
-        "qualified_reviewer_role": {
+        "responsible_role": {
           "$ref": "#/$defs/NonEmptyString"
+        },
+        "review_points": {
+          "type": "array",
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/NonEmptyString"
+          }
         },
         "override_authority": {
           "type": "string",
           "const": "HUMAN_ONLY"
+        },
+        "execution_status": {
+          "type": "string",
+          "enum": [
+            "NOT_EXECUTED",
+            "EXECUTED",
+            "NOT_APPLICABLE"
+          ]
+        },
+        "oversight_evidence_ref": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "clinical_authority_status": {
+          "type": "string",
+          "enum": [
+            "NOT_GRANTED",
+            "EXTERNALLY_DOCUMENTED",
+            "SUSPENDED",
+            "EXPIRED"
+          ]
+        },
+        "clinical_authority_ref": {
+          "$ref": "#/$defs/Identifier"
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "required": {
+                "const": true
+              }
+            },
+            "required": [
+              "required"
+            ]
+          },
+          "then": {
+            "properties": {
+              "review_points": {
+                "minItems": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "execution_status": {
+                "const": "EXECUTED"
+              }
+            },
+            "required": [
+              "execution_status"
+            ]
+          },
+          "then": {
+            "required": [
+              "oversight_evidence_ref"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "clinical_authority_status": {
+                "const": "EXTERNALLY_DOCUMENTED"
+              }
+            },
+            "required": [
+              "clinical_authority_status"
+            ]
+          },
+          "then": {
+            "required": [
+              "clinical_authority_ref"
+            ]
+          }
+        }
+      ]
+    },
+    "CouMigrationRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "unevaluatedProperties": false,
+      "description": "SR-05 / F07: registro fechado COU_MIGRATION_RECORD rastreando migrações de COU sem herança automática de evidência.",
+      "required": [
+        "record_type",
+        "migration_id",
+        "source_cou_id",
+        "source_cou_version",
+        "source_cou_digest",
+        "destination_cou_id",
+        "destination_cou_version",
+        "destination_cou_digest",
+        "change_summary",
+        "evidence_transfer_disposition",
+        "automatic_evidence_inheritance_allowed",
+        "migrated_at"
+      ],
+      "properties": {
+        "record_type": {
+          "type": "string",
+          "const": "COU_MIGRATION_RECORD"
+        },
+        "migration_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "source_cou_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "source_cou_version": {
+          "$ref": "#/$defs/SemVer"
+        },
+        "source_cou_digest": {
+          "$ref": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json#/$defs/PrefixedDigest"
+        },
+        "destination_cou_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "destination_cou_version": {
+          "$ref": "#/$defs/SemVer"
+        },
+        "destination_cou_digest": {
+          "$ref": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json#/$defs/PrefixedDigest"
+        },
+        "change_summary": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "evidence_transfer_disposition": {
+          "type": "string",
+          "enum": [
+            "NO_TRANSFER",
+            "REASSESSMENT_REQUIRED",
+            "TRANSFER_ACCEPTED_FOR_DECLARED_SCOPE"
+          ]
+        },
+        "automatic_evidence_inheritance_allowed": {
+          "type": "boolean",
+          "const": false
+        },
+        "bridging_test_record_ref": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "migrated_at": {
+          "$ref": "#/$defs/UtcTimestampNanoseconds"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "evidence_transfer_disposition": {
+                "const": "TRANSFER_ACCEPTED_FOR_DECLARED_SCOPE"
+              }
+            },
+            "required": [
+              "evidence_transfer_disposition"
+            ]
+          },
+          "then": {
+            "required": [
+              "bridging_test_record_ref"
+            ]
+          }
+        }
+      ]
     },
     "SignatureRef": {
       "type": "object",
@@ -1077,10 +1414,11 @@
       "type": "object",
       "additionalProperties": false,
       "unevaluatedProperties": false,
-      "description": "Composição somente leitura por referência imutável para AOS-PROVENANCE-001.schema.json e AOS-AUTH-001.schema.json.",
+      "description": "Composição somente leitura por referência imutável para AOS-PROVENANCE-001.schema.json, AOS-AUTH-001.schema.json e política da Camada 2.",
       "required": [
         "provenance_contract_id",
         "auth_contract_id",
+        "evidence_policy_path",
         "composition_mode"
       ],
       "properties": {
@@ -1091,6 +1429,10 @@
         "auth_contract_id": {
           "type": "string",
           "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+        },
+        "evidence_policy_path": {
+          "type": "string",
+          "const": "docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json"
         },
         "composition_mode": {
           "type": "string",

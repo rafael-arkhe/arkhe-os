@@ -34,7 +34,7 @@ const UCD_18_TABLE_SHA256: &str =
 const SIG_MAGIC_NULL_TERMINATED: &[u8] = b"ARKHE:HARDWARE:SIG:V1\0";
 const DOCUMENT_DIGEST_PREFIX_NULL_TERMINATED: &[u8] = b"ARKHE:HARDWARE:DOCUMENT:DIGEST:V1\0";
 const NORMATIVE_SIG_MAGIC_NULL_TERMINATED: &[u8] = b"ARKHE:HARDWARE:SIGNATURE:V1\0";
-const SIGNATURE_V1_MAGIC_NULL_TERMINATED: &[u8] = NORMATIVE_SIG_MAGIC_NULL_TERMINATED;
+const SIGNATURE_V1_MAGIC_NULL_TERMINATED: &[u8] = SIG_MAGIC_NULL_TERMINATED;
 
 const SAFE_INT_MIN: i64 = -9_007_199_254_740_991;
 const SAFE_INT_MAX: i64 = 9_007_199_254_740_991;
@@ -1846,7 +1846,7 @@ impl<'a> StrictEvidenceV02Parser<'a> {
                 return Err("REJECTED_DUPLICATE_KEY");
             }
             if map.len() + 1 > EVIDENCE_V02_MAX_OBJECT_PROPERTIES {
-                return Err("REJECTED_MAX_OBJECT_PROPERTIES_EXCEEDED");
+                return Err("REJECTED_MAX_PROPERTIES_EXCEEDED");
             }
             self.skip_ws();
             if self.pos >= self.src.len() || self.src[self.pos] != b':' {
@@ -2004,7 +2004,7 @@ impl<'a> StrictEvidenceV02Parser<'a> {
             return Err("REJECTED_FLOAT_OR_EXPONENT");
         }
         if token == "-0" {
-            return Err("REJECTED_NEGATIVE_OR_NEG_ZERO");
+            return Err("REJECTED_NEGATIVE_ZERO");
         }
         let digits = token.strip_prefix('-').unwrap_or(token);
         if digits.len() > 1 && digits.starts_with('0') {
@@ -2025,7 +2025,7 @@ impl<'a> StrictEvidenceV02Parser<'a> {
 
 fn canonicalize_hardware_evidence_v02_json(raw: &[u8]) -> Result<(Vec<u8>, String), &'static str> {
     if raw.len() > EVIDENCE_V02_MAX_PAYLOAD_BYTES {
-        return Err("REJECTED_MAX_PAYLOAD_BYTES_EXCEEDED");
+        return Err("REJECTED_MAX_DOCUMENT_BYTES_EXCEEDED");
     }
     if raw.starts_with(&[0xEF, 0xBB, 0xBF]) {
         return Err("REJECTED_UTF8_BOM");
@@ -2122,9 +2122,14 @@ fn verifies_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() {
     assert!(!target_contracts.is_empty());
     for rel in target_contracts {
         let rel_str = rel.as_str().expect("target contract string");
-        assert!(
-            root.join(rel_str).is_file(),
-            "contrato alvo ausente: {rel_str}"
+        let schema_path = root.join(rel_str);
+        assert!(schema_path.is_file(), "contrato alvo ausente: {rel_str}");
+        let schema_raw = std::fs::read_to_string(&schema_path).expect("ler schema v0.2");
+        let schema_doc: Value = serde_json::from_str(&schema_raw).expect("JSON válido schema v0.2");
+        assert_eq!(
+            schema_doc["x-arkhe-contract"]["hardware_canonicalization_profile"].as_str(),
+            Some("ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1"),
+            "{rel_str} deve referenciar ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1 em x-arkhe-contract"
         );
     }
 
@@ -2150,19 +2155,19 @@ fn verifies_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() {
     );
     assert_eq!(
         limits["rejection_codes"]["max_payload_bytes_exceeded"].as_str(),
-        Some("CAN-E022")
+        Some("CAN-E015")
     );
     assert_eq!(
         limits["rejection_codes"]["max_nesting_depth_exceeded"].as_str(),
-        Some("CAN-E023")
+        Some("CAN-E016")
     );
     assert_eq!(
         limits["rejection_codes"]["max_object_properties_exceeded"].as_str(),
-        Some("CAN-E024")
+        Some("CAN-E017")
     );
     assert_eq!(
         limits["rejection_codes"]["max_array_items_exceeded"].as_str(),
-        Some("CAN-E025")
+        Some("CAN-E018")
     );
 
     // 2. Domínio inteiro seguro com negativos (v0.2) preservando v0.1
@@ -2183,6 +2188,26 @@ fn verifies_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() {
     assert_eq!(signed_dom["forbid_leading_zeros"].as_bool(), Some(true));
     assert_eq!(signed_dom["forbid_plus_sign"].as_bool(), Some(true));
     assert_eq!(
+        signed_dom["rejection_codes"]["float_or_exponent"].as_str(),
+        Some("CAN-E010")
+    );
+    assert_eq!(
+        signed_dom["rejection_codes"]["negative_zero"].as_str(),
+        Some("CAN-E011")
+    );
+    assert_eq!(
+        signed_dom["rejection_codes"]["leading_zero_or_plus"].as_str(),
+        Some("CAN-E012")
+    );
+    assert_eq!(
+        signed_dom["rejection_codes"]["non_finite"].as_str(),
+        Some("CAN-E013")
+    );
+    assert_eq!(
+        signed_dom["rejection_codes"]["out_of_safe_range"].as_str(),
+        Some("CAN-E014")
+    );
+    assert_eq!(
         profile["numeric_domain"]["forbid_negative"].as_bool(),
         Some(false)
     );
@@ -2200,6 +2225,10 @@ fn verifies_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() {
         .as_array()
         .expect("v0.1 domain_separators");
     let v02_dom = &binding["domain_separators_v02"];
+    assert_eq!(
+        v02_dom["confusion_rejection_code"].as_str(),
+        Some("CAN-E024")
+    );
     let v02_entries = v02_dom["entries"]
         .as_array()
         .expect("v0.2 domain_separators_v02");
@@ -2252,27 +2281,109 @@ fn verifies_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() {
         }
     }
 
-    // 4. Framing ARKHE:HARDWARE:SIGNATURE:V1 preservando ARKHE:HARDWARE:SIG:V1 na raiz
+    // 4. Unicidade de magic por layout binário:
+    //    - ARKHE:HARDWARE:SIGNATURE:V1\0 exclusivo ao layout normativo (LP32(purpose/schema_id/schema_version) || document_digest)
+    //    - ARKHE:HARDWARE:SIG:V1\0 (DEPRECATED_V01_COMPAT) exclusivo ao layout legado signer_role/key_id
     let framing = &binding["signature_framing_v1"];
+    let root_legacy_framing = &profile["hardware_signature_envelope"]["signing_input_framing"];
+    let normative_framing = &profile["hardware_signature_envelope"]["normative_ed25519_framing"];
+    assert_eq!(framing["status"].as_str(), Some("DEPRECATED_V01_COMPAT"));
     assert_eq!(
         framing["magic_ascii"].as_str(),
-        Some("ARKHE:HARDWARE:SIGNATURE:V1")
+        Some("ARKHE:HARDWARE:SIG:V1")
     );
     assert_eq!(
         framing["magic_null_terminated_hex"].as_str(),
-        Some(hex::encode(SIGNATURE_V1_MAGIC_NULL_TERMINATED).as_str())
+        Some(hex::encode(SIG_MAGIC_NULL_TERMINATED).as_str())
     );
     assert_eq!(
         framing["magic_bytes"].as_u64(),
-        Some(SIGNATURE_V1_MAGIC_NULL_TERMINATED.len() as u64)
+        Some(SIG_MAGIC_NULL_TERMINATED.len() as u64)
     );
     assert_eq!(
         framing["v01_legacy_magic_preserved"].as_str(),
         Some("ARKHE:HARDWARE:SIG:V1")
     );
     assert_eq!(
-        profile["hardware_signature_envelope"]["signing_input_framing"]["magic_ascii"].as_str(),
+        framing["normative_framing_magic_reserved"].as_str(),
+        Some("ARKHE:HARDWARE:SIGNATURE:V1")
+    );
+    assert_eq!(
+        root_legacy_framing["magic_ascii"].as_str(),
         Some("ARKHE:HARDWARE:SIG:V1")
+    );
+    assert_eq!(
+        normative_framing["magic_ascii"].as_str(),
+        Some("ARKHE:HARDWARE:SIGNATURE:V1")
+    );
+    assert_ne!(
+        framing["magic_null_terminated_hex"].as_str(),
+        normative_framing["magic_null_terminated_hex"].as_str(),
+        "split-brain proibido: layout signer_role/key_id não pode compartilhar magic com layout normativo"
+    );
+
+    let mut magic_to_layout: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (label, block) in [
+        ("signing_input_framing", root_legacy_framing),
+        ("normative_ed25519_framing", normative_framing),
+        ("evidence_v02_binding.signature_framing_v1", framing),
+    ] {
+        let magic_hex = block["magic_null_terminated_hex"]
+            .as_str()
+            .expect("magic_null_terminated_hex")
+            .to_string();
+        let layout: Vec<String> = block["fields_order"]
+            .as_array()
+            .expect("fields_order")
+            .iter()
+            .map(|v| v.as_str().expect("field str").to_string())
+            .collect();
+        if let Some(prev) = magic_to_layout.get(&magic_hex) {
+            assert_eq!(
+                prev, &layout,
+                "colisão de magic '{magic_hex}' com layouts binários distintos em {label}"
+            );
+        } else {
+            magic_to_layout.insert(magic_hex, layout);
+        }
+    }
+    assert_eq!(magic_to_layout.len(), 2);
+    assert_eq!(
+        magic_to_layout.get(&hex::encode(NORMATIVE_SIG_MAGIC_NULL_TERMINATED)),
+        Some(&vec![
+            "magic_null_terminated".to_string(),
+            "LP32(purpose)".to_string(),
+            "LP32(schema_id)".to_string(),
+            "LP32(schema_version)".to_string(),
+            "document_digest".to_string(),
+        ])
+    );
+    assert_eq!(
+        magic_to_layout.get(&hex::encode(SIG_MAGIC_NULL_TERMINATED)),
+        Some(&vec![
+            "magic_null_terminated".to_string(),
+            "LENGTH_PREFIX(signer_role)".to_string(),
+            "LENGTH_PREFIX(key_id)".to_string(),
+            "LENGTH_PREFIX(signature_profile)".to_string(),
+            "LENGTH_PREFIX(digest_domain)".to_string(),
+            "LENGTH_PREFIX(payload_digest_bytes)".to_string(),
+        ])
+    );
+    assert_eq!(
+        framing["rejection_codes"]["digest_domain_confusion"].as_str(),
+        Some("CAN-E024")
+    );
+    assert_eq!(
+        framing["rejection_codes"]["length_prefix_overflow"].as_str(),
+        Some("CAN-E025")
+    );
+    assert_eq!(
+        framing["rejection_codes"]["invalid_key_or_signature"].as_str(),
+        Some("CAN-E026")
+    );
+    assert_eq!(
+        framing["rejection_codes"]["signature_invalid"].as_str(),
+        Some("CAN-E027")
     );
     let allowed_domains = framing["allowed_domains"]
         .as_array()
@@ -2310,11 +2421,22 @@ fn verifies_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() {
     let can_errors = mapping["can_error_codes"]
         .as_array()
         .expect("can_error_codes");
+    let top_errors = profile["error_codes"]
+        .as_array()
+        .expect("top-level error_codes");
     assert_eq!(can_errors.len(), 27);
-    for (idx, err) in can_errors.iter().enumerate() {
+    assert_eq!(top_errors.len(), 27);
+    for (idx, (err, top_err)) in can_errors.iter().zip(top_errors.iter()).enumerate() {
         let expected_code = format!("CAN-E{:03}", idx + 1);
         assert_eq!(err["code"].as_str(), Some(expected_code.as_str()));
-        assert!(!err["legacy_code"].as_str().unwrap_or("").is_empty());
+        assert_eq!(top_err["code"].as_str(), Some(expected_code.as_str()));
+        let legacy_code = err["legacy_code"].as_str().expect("legacy_code");
+        let top_sym = top_err["symbolic_name"].as_str().expect("symbolic_name");
+        assert_eq!(
+            legacy_code, top_sym,
+            "colisão em {expected_code}: evidence_v02_binding='{legacy_code}' != top-level='{top_sym}'"
+        );
+        assert_eq!(symbolic_to_can_error(legacy_code), expected_code.as_str());
         let invs = err["invariants"].as_array().expect("error invariants");
         assert!(!invs.is_empty());
         for inv_id in invs {
@@ -2348,7 +2470,7 @@ fn verifies_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() {
         "REJECTED_NEGATIVE_ZERO"
     );
     for (raw_bad, expected_err) in [
-        (&b"{\"x\":-0}"[..], "REJECTED_NEGATIVE_OR_NEG_ZERO"),
+        (&b"{\"x\":-0}"[..], "REJECTED_NEGATIVE_ZERO"),
         (&b"{\"x\":-01}"[..], "REJECTED_LEADING_ZERO_NUMBER"),
         (&b"{\"x\":+1}"[..], "REJECTED_LEADING_ZERO_NUMBER"),
         (
@@ -2393,7 +2515,7 @@ fn verifies_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() {
     );
     assert_eq!(
         canonicalize_hardware_evidence_v02_json(props_4097.as_bytes()).unwrap_err(),
-        "REJECTED_MAX_OBJECT_PROPERTIES_EXCEEDED"
+        "REJECTED_MAX_PROPERTIES_EXCEEDED"
     );
 
     let items_65536 = format!("{{\"a\":[{}]}}", vec!["0"; 65536].join(","));
@@ -2410,10 +2532,10 @@ fn verifies_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() {
     oversize.extend_from_slice(br#""}"#);
     assert_eq!(
         canonicalize_hardware_evidence_v02_json(&oversize).unwrap_err(),
-        "REJECTED_MAX_PAYLOAD_BYTES_EXCEEDED"
+        "REJECTED_MAX_DOCUMENT_BYTES_EXCEEDED"
     );
 
-    // 9. Validação comportamental em runtime: 9 domínios distintos + framing ARKHE:HARDWARE:SIGNATURE:V1 + Ed25519
+    // 9. Validação comportamental em runtime: 9 domínios distintos + framing legado ARKHE:HARDWARE:SIG:V1 (DEPRECATED_V01_COMPAT) + Ed25519
     let mut distinct_9 = BTreeSet::new();
     for (_, dom_ascii) in EXPECTED_V02_DOMAINS {
         let d_hex = compute_hardware_v02_domain_digest(dom_ascii, &canon_signed)
@@ -2434,8 +2556,9 @@ fn verifies_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() {
         &partner_digest,
         Some("ARKHE:HARDWARE:PARTNER_PACKAGE:V1"),
     )
-    .expect("SIGNATURE:V1 preimage");
-    assert!(pre_v1.starts_with(SIGNATURE_V1_MAGIC_NULL_TERMINATED));
+    .expect("legacy SIG:V1 preimage");
+    assert!(pre_v1.starts_with(SIG_MAGIC_NULL_TERMINATED));
+    assert!(!pre_v1.starts_with(NORMATIVE_SIG_MAGIC_NULL_TERMINATED));
 
     let (pk, sig) = sign_ed25519_preimage(&[0x77u8; 32], &pre_v1);
     verify_hardware_ed25519(&pk, &pre_v1, &sig).expect("Ed25519 SIGNATURE:V1 verify");

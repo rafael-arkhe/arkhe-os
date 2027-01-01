@@ -90,7 +90,7 @@ FORBIDDEN_ENVELOPE_FIELDS = (
 SIG_MAGIC_NULL_TERMINATED = b"ARKHE:HARDWARE:SIG:V1\x00"
 DOCUMENT_DIGEST_PREFIX_NULL_TERMINATED = b"ARKHE:HARDWARE:DOCUMENT:DIGEST:V1\x00"
 NORMATIVE_SIG_MAGIC_NULL_TERMINATED = b"ARKHE:HARDWARE:SIGNATURE:V1\x00"
-SIGNATURE_V1_MAGIC_NULL_TERMINATED = NORMATIVE_SIG_MAGIC_NULL_TERMINATED
+SIGNATURE_V1_MAGIC_NULL_TERMINATED = SIG_MAGIC_NULL_TERMINATED
 EXPECTED_SIGNATURE_DOMAINS = (
     "PARTNER_SUBMISSION",
     "CALIBRATION_CERT",
@@ -936,7 +936,7 @@ def canonicalize_hardware_evidence_v02_json(
     """Pipeline Evidence v0.2 (16 MiB, prof. 32, 4.096 props, 65.536 itens, inteiros negativos seguros)."""
     if len(raw_bytes) > EVIDENCE_V02_MAX_PAYLOAD_BYTES:
         raise HardwareC14nRejectionError(
-            "REJECTED_MAX_PAYLOAD_BYTES_EXCEEDED",
+            "REJECTED_MAX_DOCUMENT_BYTES_EXCEEDED",
             f"payload excede {EVIDENCE_V02_MAX_PAYLOAD_BYTES} bytes",
         )
     if raw_bytes.startswith(b"\xef\xbb\xbf"):
@@ -953,8 +953,8 @@ def canonicalize_hardware_evidence_v02_json(
         max_depth=EVIDENCE_V02_MAX_NESTING_DEPTH,
         max_object_properties=EVIDENCE_V02_MAX_OBJECT_PROPERTIES,
         max_array_items=EVIDENCE_V02_MAX_ARRAY_ITEMS,
-        neg_zero_error_code="REJECTED_NEGATIVE_OR_NEG_ZERO",
-        max_properties_error_code="REJECTED_MAX_OBJECT_PROPERTIES_EXCEEDED",
+        neg_zero_error_code="REJECTED_NEGATIVE_ZERO",
+        max_properties_error_code="REJECTED_MAX_PROPERTIES_EXCEEDED",
     ).parse(require_root_object=True)
     if reject_envelope_fields:
         for field in FORBIDDEN_ENVELOPE_FIELDS:
@@ -986,7 +986,7 @@ def build_hardware_signature_v1_preimage(
     payload_digest_hex: str,
     expected_domain: str | None = None,
 ) -> bytes:
-    """Constrói preimage sob framing ARKHE:HARDWARE:SIGNATURE:V1 cobrindo os 9 domínios."""
+    """Constrói preimage legado DEPRECATED_V01_COMPAT sob framing ARKHE:HARDWARE:SIG:V1 cobrindo os 9 domínios."""
     nfc = get_nfc_checker()
     if not nfc.is_nfc(signer_role):
         raise HardwareC14nRejectionError("REJECTED_NON_NFC_STRING", "signer_role fora de NFC")
@@ -1750,9 +1750,16 @@ def test_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() -> N
         "preserves_v01_domains == HW-DOM-01..06",
     )
     for rel_path in binding["target_evidence_contracts"]:
+        target_path = REPO_ROOT / rel_path
         require(
-            (REPO_ROOT / rel_path).is_file(),
+            target_path.is_file(),
             f"contrato alvo de evidence_v02_binding ausente: '{rel_path}'",
+        )
+        schema_doc = json.loads(target_path.read_text(encoding="utf-8"))
+        require(
+            schema_doc.get("x-arkhe-contract", {}).get("hardware_canonicalization_profile")
+            == "ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1",
+            f"{rel_path}: x-arkhe-contract.hardware_canonicalization_profile deve referenciar ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1",
         )
 
     # 1. Limites operacionais fechados (16 MiB, prof. 32, 4.096 props, 65.536 itens)
@@ -1778,12 +1785,12 @@ def test_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() -> N
     require(
         limits["rejection_codes"]
         == {
-            "max_payload_bytes_exceeded": "CAN-E022",
-            "max_nesting_depth_exceeded": "CAN-E023",
-            "max_object_properties_exceeded": "CAN-E024",
-            "max_array_items_exceeded": "CAN-E025",
+            "max_payload_bytes_exceeded": "CAN-E015",
+            "max_nesting_depth_exceeded": "CAN-E016",
+            "max_object_properties_exceeded": "CAN-E017",
+            "max_array_items_exceeded": "CAN-E018",
         },
-        "operational_limits.rejection_codes",
+        "operational_limits.rejection_codes alinhado ao top-level CAN-E015..E018",
     )
 
     # 2. Suporte a inteiros negativos seguros [-(2^53-1), +(2^53-1)] alinhado à raiz
@@ -1801,6 +1808,17 @@ def test_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() -> N
     require(signed_dom["forbid_leading_zeros"] is True, "forbid_leading_zeros")
     require(signed_dom["forbid_plus_sign"] is True, "forbid_plus_sign")
     require(
+        signed_dom["rejection_codes"]
+        == {
+            "float_or_exponent": "CAN-E010",
+            "negative_zero": "CAN-E011",
+            "leading_zero_or_plus": "CAN-E012",
+            "non_finite": "CAN-E013",
+            "out_of_safe_range": "CAN-E014",
+        },
+        "signed_safe_integer_domain.rejection_codes alinhado ao top-level CAN-E010..E014",
+    )
+    require(
         contract["numeric_domain"]["forbid_negative"] is False
         and contract["numeric_domain"]["forbid_negative_zero"] is True
         and contract["numeric_domain"]["min_value"] == SAFE_SIGNED_INT_MIN,
@@ -1810,6 +1828,10 @@ def test_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() -> N
     # 3. 9 domínios prefix-free preservando HW-DOM-01..06 byte-a-byte
     v01_entries = contract["domain_separators"]["entries"]
     dom_v02 = binding["domain_separators_v02"]
+    require(
+        dom_v02["confusion_rejection_code"] == "CAN-E024",
+        "domain_separators_v02.confusion_rejection_code == CAN-E024",
+    )
     v02_entries = dom_v02["entries"]
     require(dom_v02["count"] == 9 and len(v02_entries) == 9, "exatamente 9 domínios em v0.2")
     require(dom_v02["v01_preserved_count"] == 6, "v01_preserved_count == 6")
@@ -1856,19 +1878,81 @@ def test_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() -> N
             if i != j:
                 require(not b.startswith(a), "9 domínios devem ser mutuamente livres de prefixo")
 
-    # 4. Framing ARKHE:HARDWARE:SIGNATURE:V1 preservando ARKHE:HARDWARE:SIG:V1 na raiz
+    # 4. Unicidade de magic por layout binário:
+    #    - ARKHE:HARDWARE:SIGNATURE:V1\x00 exclusivo ao layout normativo (LP32(purpose/schema_id/schema_version) || document_digest)
+    #    - ARKHE:HARDWARE:SIG:V1\x00 (DEPRECATED_V01_COMPAT) exclusivo ao layout legado signer_role/key_id
     framing = binding["signature_framing_v1"]
-    require(framing["magic_ascii"] == "ARKHE:HARDWARE:SIGNATURE:V1", "magic_ascii SIGNATURE:V1")
+    root_legacy_framing = contract["hardware_signature_envelope"]["signing_input_framing"]
+    normative_framing = contract["hardware_signature_envelope"]["normative_ed25519_framing"]
     require(
-        framing["magic_null_terminated_hex"] == SIGNATURE_V1_MAGIC_NULL_TERMINATED.hex(),
-        "magic_null_terminated_hex SIGNATURE:V1",
+        framing["status"] == "DEPRECATED_V01_COMPAT",
+        "evidence_v02_binding.signature_framing_v1 deve estar marcado como DEPRECATED_V01_COMPAT",
     )
-    require(framing["magic_bytes"] == len(SIGNATURE_V1_MAGIC_NULL_TERMINATED) == 28, "magic_bytes")
+    require(framing["magic_ascii"] == "ARKHE:HARDWARE:SIG:V1", "magic_ascii legado SIG:V1")
+    require(
+        framing["magic_null_terminated_hex"] == SIG_MAGIC_NULL_TERMINATED.hex(),
+        "magic_null_terminated_hex legado SIG:V1",
+    )
+    require(framing["magic_bytes"] == len(SIG_MAGIC_NULL_TERMINATED) == 22, "magic_bytes == 22")
     require(
         framing["v01_legacy_magic_preserved"] == "ARKHE:HARDWARE:SIG:V1"
-        and contract["hardware_signature_envelope"]["signing_input_framing"]["magic_ascii"]
-        == "ARKHE:HARDWARE:SIG:V1",
+        and root_legacy_framing["magic_ascii"] == "ARKHE:HARDWARE:SIG:V1",
         "framing v0.1 ARKHE:HARDWARE:SIG:V1 deve permanecer intacto",
+    )
+    require(
+        framing["normative_framing_magic_reserved"] == "ARKHE:HARDWARE:SIGNATURE:V1"
+        and normative_framing["magic_ascii"] == "ARKHE:HARDWARE:SIGNATURE:V1",
+        "ARKHE:HARDWARE:SIGNATURE:V1 deve permanecer reservado exclusivamente ao layout normativo",
+    )
+    require(
+        framing["magic_null_terminated_hex"] != normative_framing["magic_null_terminated_hex"],
+        "split-brain proibido: layout signer_role/key_id não pode compartilhar magic com layout normativo",
+    )
+    magic_to_layout: dict[str, tuple[str, ...]] = {}
+    for label, block in (
+        ("signing_input_framing", root_legacy_framing),
+        ("normative_ed25519_framing", normative_framing),
+        ("evidence_v02_binding.signature_framing_v1", framing),
+    ):
+        magic_hex = block["magic_null_terminated_hex"]
+        layout = tuple(block["fields_order"])
+        if magic_hex in magic_to_layout:
+            require(
+                magic_to_layout[magic_hex] == layout,
+                f"colisão de magic '{magic_hex}' com layouts binários distintos em {label}",
+            )
+        else:
+            magic_to_layout[magic_hex] = layout
+    require(
+        len(magic_to_layout) == 2
+        and magic_to_layout[NORMATIVE_SIG_MAGIC_NULL_TERMINATED.hex()]
+        == (
+            "magic_null_terminated",
+            "LP32(purpose)",
+            "LP32(schema_id)",
+            "LP32(schema_version)",
+            "document_digest",
+        )
+        and magic_to_layout[SIG_MAGIC_NULL_TERMINATED.hex()]
+        == (
+            "magic_null_terminated",
+            "LENGTH_PREFIX(signer_role)",
+            "LENGTH_PREFIX(key_id)",
+            "LENGTH_PREFIX(signature_profile)",
+            "LENGTH_PREFIX(digest_domain)",
+            "LENGTH_PREFIX(payload_digest_bytes)",
+        ),
+        "cada magic deve mapear univocamente para um único layout binário",
+    )
+    require(
+        framing["rejection_codes"]
+        == {
+            "digest_domain_confusion": "CAN-E024",
+            "length_prefix_overflow": "CAN-E025",
+            "invalid_key_or_signature": "CAN-E026",
+            "signature_invalid": "CAN-E027",
+        },
+        "signature_framing_v1.rejection_codes alinhado ao top-level CAN-E024..E027",
     )
     require(
         tuple(framing["allowed_domains"]) == tuple(e["ascii"] for e in v02_entries),
@@ -1904,12 +1988,25 @@ def test_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() -> N
         )
 
     can_errors = mapping["can_error_codes"]
+    top_errors = contract["error_codes"]
     require(
         tuple(err["code"] for err in can_errors) == EXPECTED_CAN_ERROR_CODES,
         "can_error_codes == CAN-E001..E027",
     )
-    for err in can_errors:
-        require(bool(err["legacy_code"]), f"{err['code']} sem legacy_code")
+    require(len(can_errors) == len(top_errors) == 27, "exatamente 27 códigos CAN-E001..E027")
+    for err, top_err in zip(can_errors, top_errors, strict=True):
+        require(
+            err["code"] == top_err["code"],
+            f"código divergente: {err['code']} vs {top_err['code']}",
+        )
+        require(
+            err["legacy_code"] == top_err["symbolic_name"],
+            f"colisão em {err['code']}: evidence_v02_binding='{err['legacy_code']}' != top-level='{top_err['symbolic_name']}'",
+        )
+        require(
+            SYMBOLIC_TO_CAN_ERROR[err["legacy_code"]] == err["code"],
+            f"{err['legacy_code']} deve mapear para {err['code']}",
+        )
         require(len(err["invariants"]) >= 1, f"{err['code']} sem invariantes")
         for inv_id in err["invariants"]:
             require(inv_id in EXPECTED_CAN_INVARIANT_IDS, f"{err['code']} -> {inv_id} inválido")
@@ -1943,7 +2040,7 @@ def test_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() -> N
         "raiz deve rejeitar -0",
     )
     for label, raw_bad, expected_err in (
-        ("v02_neg_zero", b'{"x":-0}', "REJECTED_NEGATIVE_OR_NEG_ZERO"),
+        ("v02_neg_zero", b'{"x":-0}', "REJECTED_NEGATIVE_ZERO"),
         ("v02_neg_leading_zero", b'{"x":-01}', "REJECTED_LEADING_ZERO_NUMBER"),
         ("v02_plus_sign", b'{"x":+1}', "REJECTED_LEADING_ZERO_NUMBER"),
         (
@@ -1975,7 +2072,7 @@ def test_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() -> N
     props_4097 = ("{" + ",".join(f'"k{i}":1' for i in range(4097)) + "}").encode("ascii")
     _expect_rejection(
         lambda: canonicalize_hardware_evidence_v02_json(props_4097),
-        "REJECTED_MAX_OBJECT_PROPERTIES_EXCEEDED",
+        "REJECTED_MAX_PROPERTIES_EXCEEDED",
         "v02_props_4097",
     )
 
@@ -1991,11 +2088,11 @@ def test_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() -> N
     oversize_payload = b'{"s":"' + (b"a" * (EVIDENCE_V02_MAX_PAYLOAD_BYTES + 1)) + b'"}'
     _expect_rejection(
         lambda: canonicalize_hardware_evidence_v02_json(oversize_payload),
-        "REJECTED_MAX_PAYLOAD_BYTES_EXCEEDED",
+        "REJECTED_MAX_DOCUMENT_BYTES_EXCEEDED",
         "v02_payload_over_16mib",
     )
 
-    # 9. Validação comportamental em runtime: 9 domínios distintos + framing ARKHE:HARDWARE:SIGNATURE:V1
+    # 9. Validação comportamental em runtime: 9 domínios distintos + framing legado ARKHE:HARDWARE:SIG:V1 (DEPRECATED_V01_COMPAT)
     seen_9_digests: set[str] = set()
     for dom_ascii in framing["allowed_domains"]:
         d_hex = compute_hardware_v02_domain_digest(dom_ascii, canon_signed)
@@ -2015,8 +2112,9 @@ def test_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() -> N
         expected_domain="ARKHE:HARDWARE:PARTNER_PACKAGE:V1",
     )
     require(
-        pre_v1.startswith(SIGNATURE_V1_MAGIC_NULL_TERMINATED),
-        "preimage v0.2 deve iniciar com ARKHE:HARDWARE:SIGNATURE:V1\\0",
+        pre_v1.startswith(SIG_MAGIC_NULL_TERMINATED)
+        and not pre_v1.startswith(NORMATIVE_SIG_MAGIC_NULL_TERMINATED),
+        "preimage legado signer_role/key_id deve iniciar com ARKHE:HARDWARE:SIG:V1\\0 e nunca com ARKHE:HARDWARE:SIGNATURE:V1\\0",
     )
     _expect_rejection(
         lambda: build_hardware_signature_v1_preimage(

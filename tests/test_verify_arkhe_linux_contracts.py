@@ -117,7 +117,7 @@ def test_cli_self_test_and_check_locks_pass_under_python_O() -> None:
     checks = {item["check"]: item for item in payload["results"]}
     assert checks["self_test"]["status"] == "PASS"
     assert checks["locks"]["status"] == "PASS"
-    assert checks["locks"]["contracts_checked"] == 10
+    assert checks["locks"]["contracts_checked"] == 11
 
 
 def test_cli_verify_boot_rim_accepts_valid_bundle(tmp_path: Path) -> None:

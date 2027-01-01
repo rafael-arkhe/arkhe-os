@@ -42,6 +42,7 @@ PACKAGING_CONTRACT_REL_PATH = Path(
 PQC_POLICY_MD_REL_PATH = Path("docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.md")
 PQC_POLICY_SCHEMA_REL_PATH = Path("docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json")
 PCR_PROFILE_REL_PATH = Path("docs/contracts/ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md")
+RIM_CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md")
 RIM_SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json")
 DISTRO_ARCH_REL_PATH = Path("docs/contracts/ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1.md")
 MATRIX_JSON_REL_PATH = Path("docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json")
@@ -76,7 +77,7 @@ EXPECTED_MANDATORY_LOCKS: dict[str, str] = {
     "KEY_CEREMONY": "NOT_EXECUTED",
     "TRUST_ANCHORS": "NOT_SELECTED",
     "TPM_PROFILE": "NOT_FROZEN",
-    "PCR_PROFILE": "NOT_SPECIFIED",
+    "PCR_PROFILE": "SPECIFIED_DRAFT",
     "ATTESTATION": "NOT_IMPLEMENTED",
     "ANTI_ROLLBACK": "PLATFORM_DEPENDENT",
     "RECOVERY": "NOT_IMPLEMENTED",
@@ -211,7 +212,7 @@ REQUIRED_STATUS_LOCKS: tuple[str, ...] = (
     "UKI_PROFILE=PROPOSED",
     "KEY_HIERARCHY=SPECIFIED_DRAFT",
     "TPM_PROFILE=NOT_FROZEN",
-    "PCR_PROFILE=NOT_SPECIFIED",
+    "PCR_PROFILE=SPECIFIED_DRAFT",
     "ATTESTATION=NOT_IMPLEMENTED",
     "ANTI_ROLLBACK=PLATFORM_DEPENDENT",
     "RECOVERY=NOT_IMPLEMENTED",
@@ -728,9 +729,9 @@ def validate_matrix_structure_and_locks(matrix: dict[str, Any]) -> None:
             "FAIL_CLOSED: x86_64.measured_boot.pcr_profile_ref deve referenciar "
             "ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1"
         )
-    if x86_mb.get("pcr_profile_status") != "NOT_SPECIFIED":
+    if x86_mb.get("pcr_profile_status") != "SPECIFIED_DRAFT":
         raise ValueError(
-            "FAIL_CLOSED: x86_64.measured_boot.pcr_profile_status deve permanecer NOT_SPECIFIED"
+            "FAIL_CLOSED: x86_64.measured_boot.pcr_profile_status deve permanecer SPECIFIED_DRAFT"
         )
 
     state_machine = matrix.get("boot_integrity_state_machine", {})
@@ -773,9 +774,9 @@ def validate_matrix_structure_and_locks(matrix: dict[str, Any]) -> None:
             "FAIL_CLOSED: reference_integrity_manifest.document_id deve referenciar "
             "ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1"
         )
-    if rim.get("pcr_profile_status") != "NOT_SPECIFIED":
+    if rim.get("pcr_profile_status") != "SPECIFIED_DRAFT":
         raise ValueError(
-            "FAIL_CLOSED: reference_integrity_manifest.pcr_profile_status deve ser NOT_SPECIFIED"
+            "FAIL_CLOSED: reference_integrity_manifest.pcr_profile_status deve ser SPECIFIED_DRAFT"
         )
 
 
@@ -1436,6 +1437,72 @@ def validate_aos_pqc_transition_policy_binding(repo_root: Path = REPO_ROOT) -> N
         )
 
 
+def validate_boot_artifacts_pcr_profile_parity(repo_root: Path = REPO_ROOT) -> None:
+    """Valida em modo fail-closed que os artefatos de boot concordam em PCR_PROFILE=SPECIFIED_DRAFT."""
+    markdown_targets = (
+        CONTRACT_MD_REL_PATH,
+        RIM_CONTRACT_REL_PATH,
+        PCR_PROFILE_REL_PATH,
+    )
+    errors: list[str] = []
+
+    for rel_path in markdown_targets:
+        text = _load_text(repo_root / rel_path)
+        for required_lock in (
+            "PCR_PROFILE=SPECIFIED_DRAFT",
+            "TPM_PROFILE=NOT_FROZEN",
+            "ATTESTATION=NOT_IMPLEMENTED",
+        ):
+            if required_lock not in text:
+                errors.append(
+                    f"trava obrigatória ausente em {rel_path.as_posix()}: {required_lock}"
+                )
+        for forbidden_lock in ("PCR_PROFILE=NOT_SPECIFIED", "PCR_PROFILE=FROZEN"):
+            if forbidden_lock in text:
+                errors.append(
+                    f"contradição ou promoção proibida em {rel_path.as_posix()}: {forbidden_lock}"
+                )
+
+    matrix = _load_json(repo_root / MATRIX_JSON_REL_PATH)
+    locks = matrix.get("mandatory_locks", {})
+    if locks.get("PCR_PROFILE") != "SPECIFIED_DRAFT":
+        errors.append(
+            f"mandatory_locks.PCR_PROFILE diverge em {MATRIX_JSON_REL_PATH.as_posix()}: "
+            f"{locks.get('PCR_PROFILE')!r}"
+        )
+    if locks.get("TPM_PROFILE") != "NOT_FROZEN":
+        errors.append(
+            f"mandatory_locks.TPM_PROFILE diverge em {MATRIX_JSON_REL_PATH.as_posix()}: "
+            f"{locks.get('TPM_PROFILE')!r}"
+        )
+    if locks.get("ATTESTATION") != "NOT_IMPLEMENTED":
+        errors.append(
+            f"mandatory_locks.ATTESTATION diverge em {MATRIX_JSON_REL_PATH.as_posix()}: "
+            f"{locks.get('ATTESTATION')!r}"
+        )
+
+    x86_status = (
+        matrix.get("architectures", {})
+        .get("x86_64", {})
+        .get("measured_boot", {})
+        .get("pcr_profile_status")
+    )
+    if x86_status != "SPECIFIED_DRAFT":
+        errors.append(
+            f"architectures.x86_64.measured_boot.pcr_profile_status diverge: {x86_status!r}"
+        )
+
+    rim_status = matrix.get("reference_integrity_manifest", {}).get("pcr_profile_status")
+    if rim_status != "SPECIFIED_DRAFT":
+        errors.append(f"reference_integrity_manifest.pcr_profile_status diverge: {rim_status!r}")
+
+    if errors:
+        joined = "\n - ".join(errors)
+        raise ValueError(
+            f"FAIL_CLOSED: divergência de paridade PCR_PROFILE=SPECIFIED_DRAFT:\n - {joined}"
+        )
+
+
 def validate_full_contract(repo_root: Path = REPO_ROOT) -> None:
     """Executa validação ponta a ponta fail-closed do contrato ARKHE-LINUX."""
     contract_md, matrix, hw_schema, boot_schema, recovery_schema, systemd_unit = load_artifacts(
@@ -1450,6 +1517,7 @@ def validate_full_contract(repo_root: Path = REPO_ROOT) -> None:
     validate_systemd_unit_binding(matrix, systemd_unit)
     validate_arkhe_linux_boot_integrity_contract(repo_root)
     validate_pcr_profile_and_rim_schema_parity(repo_root)
+    validate_boot_artifacts_pcr_profile_parity(repo_root)
     validate_aos_pqc_transition_policy_binding(repo_root)
 
 
@@ -1492,6 +1560,43 @@ def test_boot_contract_references_aos_pqc_transition_policy() -> None:
     validate_aos_pqc_transition_policy_binding(REPO_ROOT)
 
 
+def test_boot_artifacts_agree_on_pcr_profile_specified_draft(tmp_path: Path) -> None:
+    """Teste consumidor fail-closed: todos os artefatos de boot concordam em PCR_PROFILE=SPECIFIED_DRAFT."""
+    validate_boot_artifacts_pcr_profile_parity(REPO_ROOT)
+
+    for rel in (
+        CONTRACT_MD_REL_PATH,
+        RIM_CONTRACT_REL_PATH,
+        PCR_PROFILE_REL_PATH,
+        MATRIX_JSON_REL_PATH,
+    ):
+        dst = tmp_path / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text((REPO_ROOT / rel).read_text(encoding="utf-8"), encoding="utf-8")
+
+    validate_boot_artifacts_pcr_profile_parity(tmp_path)
+
+    for md_rel in (CONTRACT_MD_REL_PATH, RIM_CONTRACT_REL_PATH):
+        target = tmp_path / md_rel
+        original = target.read_text(encoding="utf-8")
+        target.write_text(
+            original.replace("PCR_PROFILE=SPECIFIED_DRAFT", "PCR_PROFILE=NOT_SPECIFIED", 1),
+            encoding="utf-8",
+        )
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_boot_artifacts_pcr_profile_parity(tmp_path)
+        target.write_text(original, encoding="utf-8")
+
+    matrix_target = tmp_path / MATRIX_JSON_REL_PATH
+    original_matrix = matrix_target.read_text(encoding="utf-8")
+    matrix_data = json.loads(original_matrix)
+    matrix_data["mandatory_locks"]["PCR_PROFILE"] = "NOT_SPECIFIED"
+    matrix_target.write_text(json.dumps(matrix_data, indent=2), encoding="utf-8")
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_boot_artifacts_pcr_profile_parity(tmp_path)
+    matrix_target.write_text(original_matrix, encoding="utf-8")
+
+
 # ---------------------------------------------------------------------------
 # Testes Negativos Fail-Closed (Matriz JSON + Paridade AOS-HW/BOOT/RECOVERY + Systemd)
 # ---------------------------------------------------------------------------
@@ -1508,6 +1613,7 @@ def test_fails_closed_when_contract_files_removed(tmp_path: Path) -> None:
     [
         ("KERNEL_BASELINE", "FROZEN"),
         ("BOOT_CHAIN", "IMPLEMENTED"),
+        ("PCR_PROFILE", "NOT_SPECIFIED"),
         ("PCR_PROFILE", "FROZEN"),
         ("TPM_PROFILE", "FROZEN"),
         ("IMPLEMENTATION", "AUTHORIZED"),

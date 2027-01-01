@@ -107,7 +107,7 @@ REQUIRED_PCR_PROFILE_TOKENS: tuple[str, ...] = (
 REQUIRED_RIM_LOCKS: tuple[str, ...] = (
     "CONTRACT=SPECIFIED_DRAFT",
     "RIM_SCHEMA=SPECIFIED_DRAFT",
-    "PCR_PROFILE=NOT_SPECIFIED",
+    "PCR_PROFILE=SPECIFIED_DRAFT",
     "TPM_PROFILE=NOT_FROZEN",
     "ATTESTATION=NOT_IMPLEMENTED",
     "BOOT_CHAIN=NOT_IMPLEMENTED",
@@ -267,13 +267,21 @@ def validate_rim_document_content(rim_content: str, boot_content: str) -> None:
         )
 
     for critical_lock in (
-        "PCR_PROFILE=NOT_SPECIFIED",
+        "PCR_PROFILE=SPECIFIED_DRAFT",
+        "TPM_PROFILE=NOT_FROZEN",
         "ATTESTATION=NOT_IMPLEMENTED",
         "IMPLEMENTATION=NOT_AUTHORIZED",
         "FREEZE=NOT_AUTHORIZED",
     ):
         if critical_lock not in boot_content:
             errors.append(f"trava crítica ausente no contrato de boot: {critical_lock}")
+
+    if "PCR_PROFILE=NOT_SPECIFIED" in rim_content:
+        errors.append("contradição proibida detectada no RIM: PCR_PROFILE=NOT_SPECIFIED")
+    if "PCR_PROFILE=NOT_SPECIFIED" in boot_content:
+        errors.append(
+            "contradição proibida detectada no contrato de boot: PCR_PROFILE=NOT_SPECIFIED"
+        )
 
     for forbidden in FORBIDDEN_PREMATURE_CLAIMS:
         if forbidden in rim_content:
@@ -928,7 +936,8 @@ def test_fails_closed_when_rim_document_is_missing(tmp_path: Path) -> None:
         "systemd-stub",
         "boot manager",
         "ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1",
-        "PCR_PROFILE=NOT_SPECIFIED",
+        "PCR_PROFILE=SPECIFIED_DRAFT",
+        "TPM_PROFILE=NOT_FROZEN",
         "ATTESTATION=NOT_IMPLEMENTED",
         "IMPLEMENTATION=NOT_AUTHORIZED",
         "FREEZE=NOT_AUTHORIZED",
@@ -947,6 +956,7 @@ def test_fails_closed_when_critical_token_removed_from_rim_document(critical_tok
 @pytest.mark.parametrize(
     "premature_claim",
     [
+        "PCR_PROFILE=NOT_SPECIFIED",
         "PCR_PROFILE=FROZEN",
         "ATTESTATION=IMPLEMENTED",
         "IMPLEMENTATION=AUTHORIZED",

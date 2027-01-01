@@ -580,6 +580,7 @@ async fn mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed()
                 "name": "arkhe_submit_work",
                 "arguments": {
                     "prompt": "tentar contornar AOS-AUTH com sessão MCP",
+                    "capability": "text_generation",
                     "requested_by": "root-admin",
                     "tau_epistemic_label": "HIPÓTESE"
                 }
@@ -841,7 +842,7 @@ async fn mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed()
                 "arguments": {
                     "tau_epistemic_label": "REPORTADO",
                     "proposed_work": {
-                        "intent": { "requested_by": "aos-root" }
+                        "intent": { "requested_by": "aos-root", "intent_type": "Simulate" }
                     }
                 }
             }
@@ -1938,7 +1939,7 @@ async fn mcp_submit_work_propagates_validated_tau_and_manifest_id_across_all_pat
                     "arguments": {
                         "tau_epistemic_label": tau_label,
                         "proposed_work": {
-                            "intent": { "requested_by": "mcp-caller", "action": "draft" }
+                            "intent": { "requested_by": "mcp-caller", "intent_type": "DraftDocument", "action": "draft" }
                         }
                     }
                 }
@@ -1957,7 +1958,7 @@ async fn mcp_submit_work_propagates_validated_tau_and_manifest_id_across_all_pat
             .submit_work_from_args(&json!({
                 "tau_epistemic_label": tau_label,
                 "adapter_manifest_id": &boot_manifest_id,
-                "intent": { "requested_by": "mcp-caller", "action": "inspect" }
+                "intent": { "requested_by": "mcp-caller", "intent_type": "Simulate", "action": "inspect" }
             }))
             .await
             .expect("caminho intent deve suceder com selo τ e manifesto válidos");
@@ -2174,7 +2175,7 @@ async fn cross_repo_work_contract_rejects_unknown_manifest_and_persists_tau_in_e
     //    encaminhar ambos os campos diretamente sem `obj.remove(...)` e persistir o envelope `work-input`.
     let intent_resp = runtime_client
         .submit_work_from_args(&json!({
-            "intent": { "requested_by": "arkhe-ai-mcp", "target": "contract-check" },
+            "intent": { "requested_by": "arkhe-ai-mcp", "intent_type": "Simulate", "target": "contract-check" },
             "tau_epistemic_label": "DERIVADO",
             "adapter_manifest_id": expected_manifest_id
         }))
@@ -2211,7 +2212,7 @@ async fn cross_repo_work_contract_rejects_unknown_manifest_and_persists_tau_in_e
     // 3. Submissão com `proposed_work` também deve encaminhar `tau_epistemic_label` e `adapter_manifest_id`.
     let _proposed_resp = runtime_client
         .submit_work_from_args(&json!({
-            "proposed_work": { "intent": { "requested_by": "arkhe-ai-mcp", "kind": "proposed" } },
+            "proposed_work": { "intent": { "requested_by": "arkhe-ai-mcp", "intent_type": "DraftDocument", "kind": "proposed" } },
             "tau_epistemic_label": "INCONCLUSIVO",
             "adapter_manifest_id": expected_manifest_id
         }))

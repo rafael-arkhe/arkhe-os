@@ -64,12 +64,15 @@ def _run_cli(*args: str) -> subprocess.CompletedProcess[str]:
 
 
 def _clone_arkhe_linux_contracts(tmp_path: Path) -> Path:
-    """Clona os 11 contratos ARKHE-LINUX/PCR e os schemas JSON para um repositório temporário."""
+    """Clona os 12 contratos MD, o manifesto/schema de travas JSON, os 3 JSONs de estado e os schemas DNS/RIM."""
     rel_paths = [
         *VERIFIER.ARKHE_LINUX_LOCK_CONTRACTS.keys(),
         VERIFIER.BOOT_RIM_SCHEMA_REL_PATH,
         VERIFIER.DNS_SCHEMA_REL_PATH,
         *VERIFIER.ADDITIONAL_DNS_SCHEMA_LOCKS.keys(),
+        VERIFIER.STATE_LOCKS_MANIFEST_REL_PATH,
+        VERIFIER.STATE_LOCKS_MANIFEST_SCHEMA_REL_PATH,
+        *VERIFIER.REQUIRED_JSON_STATE_CONTRACTS,
     ]
     for rel_path in rel_paths:
         dst = tmp_path / rel_path
@@ -126,6 +129,10 @@ def test_cli_self_test_and_check_locks_pass_under_python_O() -> None:
     assert checks["self_test"]["status"] == "PASS"
     assert checks["locks"]["status"] == "PASS"
     assert checks["locks"]["contracts_checked"] == 12
+    assert checks["locks"]["json_state_contracts_checked"] == 3
+    assert checks["locks"]["state_locks_manifest"] == (
+        "docs/contracts/arkhe-linux-state-locks-manifest-v0.1.json"
+    )
 
 
 def test_cli_boot_rim_bundle_conforms_to_official_schema(tmp_path: Path) -> None:
@@ -434,6 +441,64 @@ def test_cli_check_locks_fails_on_premature_promotion_token(tmp_path: Path) -> N
     proc = _run_cli("--check-locks", "--repo-root", str(fake_repo))
     assert proc.returncode != 0
     assert "IMPLEMENTATION=AUTHORIZED" in proc.stderr
+
+
+@pytest.mark.parametrize(
+    ("json_rel", "locks_field", "lock_key", "tampered_val"),
+    [
+        (
+            Path("docs/contracts/arkhe-linux-baseline-status-v0.1.json"),
+            "lock_states",
+            "IMPLEMENTATION",
+            "AUTHORIZED",
+        ),
+        (
+            Path("docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json"),
+            "mandatory_locks",
+            "UKI_PROFILE",
+            "PROPOSED",
+        ),
+        (
+            Path("docs/contracts/arkhe-linux-governance-mac-bridge-v0.1.json"),
+            "epistemic_and_integration_locks",
+            "ARKHE_GOVERNANCE",
+            "IMPLEMENTED",
+        ),
+    ],
+)
+def test_cli_check_locks_covers_all_three_json_state_contracts_fail_closed(
+    tmp_path: Path,
+    json_rel: Path,
+    locks_field: str,
+    lock_key: str,
+    tampered_val: str,
+) -> None:
+    """Teste consumidor: adulterar trava em qualquer um dos 3 contratos JSON de estado falha --check-locks."""
+    fake_repo = _clone_arkhe_linux_contracts(tmp_path)
+    target = fake_repo / json_rel
+    payload = json.loads(target.read_text(encoding="utf-8"))
+    payload[locks_field][lock_key] = tampered_val
+    target.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+    proc = _run_cli("--check-locks", "--repo-root", str(fake_repo))
+    assert proc.returncode != 0
+    assert "FAIL_CLOSED" in proc.stderr
+    assert lock_key in proc.stderr
+
+
+def test_cli_check_locks_fails_when_json_state_contract_or_manifest_missing(
+    tmp_path: Path,
+) -> None:
+    """Remover o manifesto de travas JSON ou qualquer um dos 3 JSONs de estado deve falhar fechado."""
+    for missing_rel in (
+        VERIFIER.STATE_LOCKS_MANIFEST_REL_PATH,
+        *VERIFIER.REQUIRED_JSON_STATE_CONTRACTS,
+    ):
+        fake_repo = _clone_arkhe_linux_contracts(tmp_path / missing_rel.stem)
+        (fake_repo / missing_rel).unlink()
+        proc = _run_cli("--check-locks", "--repo-root", str(fake_repo))
+        assert proc.returncode != 0, f"Ausência de {missing_rel.as_posix()} deveria falhar fechado"
+        assert "FAIL_CLOSED" in proc.stderr
 
 
 # ---------------------------------------------------------------------------

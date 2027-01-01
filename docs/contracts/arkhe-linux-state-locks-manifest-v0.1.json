@@ -1,0 +1,121 @@
+{
+  "schema_version": "arkhe.linux.state.locks.manifest.v0.1",
+  "contract_id": "ARKHE-LINUX-STATE-LOCKS-MANIFEST-v0.1",
+  "version": "0.1.0",
+  "epistemic_status": "SPECIFIED_DRAFT",
+  "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+  "mandatory_locks": {
+    "CONTRACT": "SPECIFIED_DRAFT",
+    "UKI_PROFILE": "SPECIFIED_DRAFT",
+    "PCR_PROFILE": "SPECIFIED_DRAFT",
+    "TPM_PROFILE": "NOT_FROZEN",
+    "ATTESTATION": "NOT_IMPLEMENTED",
+    "IMPLEMENTATION": "NOT_AUTHORIZED",
+    "FREEZE": "NOT_AUTHORIZED"
+  },
+  "json_state_contracts": [
+    {
+      "contract_id": "ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1",
+      "path": "docs/contracts/arkhe-linux-baseline-status-v0.1.json",
+      "locks_field": "lock_states",
+      "required_locks": {
+        "ARTIFACT_STATUS": "ARCHITECTURE_PROPOSAL",
+        "ARCHITECTURE": "SPECIFIED_DRAFT",
+        "BASE_DISTRIBUTION": "PROPOSED",
+        "KERNEL_BASELINE": "NOT_FROZEN",
+        "KERNEL_CONFIG": "NOT_GENERATED",
+        "BOOT_CHAIN": "NOT_IMPLEMENTED",
+        "BOOTABLE_ISO": "NOT_IMPLEMENTED",
+        "ARKHE_GOVERNANCE": "NOT_IMPLEMENTED",
+        "AGI_RUNTIME": "NOT_INTEGRATED",
+        "BUILD_PIPELINE": "NOT_IMPLEMENTED",
+        "IMAGE_BUILD": "NOT_AUTHORIZED",
+        "PACKAGE_REPO": "NOT_PROVISIONED",
+        "HARDWARE_TARGET": "NOT_SELECTED",
+        "REPRODUCIBLE_BUILD": "NOT_VERIFIED",
+        "SBOM": "NOT_GENERATED",
+        "TESTS": "NOT_RUN",
+        "HOMOLOGATION": "NOT_ESTABLISHED",
+        "SECURITY_HOMOLOGATION": "NOT_ESTABLISHED",
+        "IMPLEMENTATION": "NOT_AUTHORIZED",
+        "PRODUCTION_RELEASE": "NOT_AUTHORIZED",
+        "FREEZE": "NOT_AUTHORIZED"
+      },
+      "forbidden_values": [
+        "AUTHORIZED",
+        "FROZEN",
+        "IMPLEMENTED",
+        "INTEGRATED",
+        "ESTABLISHED",
+        "PASS",
+        "PASSED",
+        "GENERATED",
+        "VERIFIED",
+        "PROVISIONED",
+        "SELECTED"
+      ]
+    },
+    {
+      "contract_id": "ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1",
+      "path": "docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json",
+      "locks_field": "mandatory_locks",
+      "required_locks": {
+        "CONTRACT": "SPECIFIED_DRAFT",
+        "KERNEL_BASELINE": "NOT_FROZEN",
+        "BOOT_CHAIN": "NOT_IMPLEMENTED",
+        "UKI_PROFILE": "SPECIFIED_DRAFT",
+        "KEY_HIERARCHY": "SPECIFIED_DRAFT",
+        "KEY_CEREMONY": "NOT_EXECUTED",
+        "TRUST_ANCHORS": "NOT_SELECTED",
+        "TPM_PROFILE": "NOT_FROZEN",
+        "PCR_PROFILE": "SPECIFIED_DRAFT",
+        "ATTESTATION": "NOT_IMPLEMENTED",
+        "ANTI_ROLLBACK": "PLATFORM_DEPENDENT",
+        "RECOVERY": "NOT_IMPLEMENTED",
+        "TESTS": "NOT_RUN",
+        "HOMOLOGATION": "NOT_ESTABLISHED",
+        "KERNEL_CONFIG": "NOT_GENERATED",
+        "PRODUCTION_CONFIG": "NOT_GENERATED",
+        "ISO": "NOT_GENERATED",
+        "INSTALLER": "NOT_GENERATED",
+        "KERNEL_CUSTOMIZATION": "NOT_AUTHORIZED",
+        "IMPLEMENTATION": "NOT_AUTHORIZED",
+        "FREEZE": "NOT_AUTHORIZED"
+      },
+      "forbidden_values": [
+        "AUTHORIZED",
+        "FROZEN",
+        "IMPLEMENTED",
+        "EXECUTED",
+        "SELECTED",
+        "ESTABLISHED",
+        "PASS",
+        "PASSED",
+        "GENERATED",
+        "PROPOSED"
+      ]
+    },
+    {
+      "contract_id": "ARKHE-LINUX-GOVERNANCE-MAC-BRIDGE-v0.1",
+      "path": "docs/contracts/arkhe-linux-governance-mac-bridge-v0.1.json",
+      "locks_field": "epistemic_and_integration_locks",
+      "required_locks": {
+        "ARKHE_GOVERNANCE": "NOT_IMPLEMENTED",
+        "AGI_RUNTIME": "NOT_INTEGRATED",
+        "mac_policy_homologation": "PENDING_HOMOLOGATION",
+        "canonical_schemas_mutation_policy": "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
+        "fail_closed_default": true,
+        "unknown_field_or_enum_policy": "REJECT_FAIL_CLOSED"
+      },
+      "forbidden_values": [
+        "IMPLEMENTED",
+        "INTEGRATED",
+        "AUTHORIZED",
+        "HOMOLOGATED",
+        "ESTABLISHED",
+        "ALLOW",
+        "PERMISSIVE"
+      ]
+    }
+  ]
+}

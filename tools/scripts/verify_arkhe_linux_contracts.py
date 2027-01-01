@@ -56,6 +56,24 @@ DNS_INVENTORY_SCHEMA_REL_PATH = Path(
 DNS_EGRESS_SCHEMA_REL_PATH = Path(
     "docs/contracts/ARKHE-LINUX-DNS-EGRESS-POLICY-PROPOSAL-v0.1.schema.json"
 )
+STATE_LOCKS_MANIFEST_REL_PATH = Path("docs/contracts/arkhe-linux-state-locks-manifest-v0.1.json")
+STATE_LOCKS_MANIFEST_SCHEMA_REL_PATH = Path(
+    "docs/contracts/ARKHE-LINUX-STATE-LOCKS-MANIFEST-v0.1.schema.json"
+)
+STATE_LOCKS_MANIFEST_REQUIRED_LOCKS: dict[str, str] = {
+    "CONTRACT": "SPECIFIED_DRAFT",
+    "UKI_PROFILE": "SPECIFIED_DRAFT",
+    "PCR_PROFILE": "SPECIFIED_DRAFT",
+    "TPM_PROFILE": "NOT_FROZEN",
+    "ATTESTATION": "NOT_IMPLEMENTED",
+    "IMPLEMENTATION": "NOT_AUTHORIZED",
+    "FREEZE": "NOT_AUTHORIZED",
+}
+REQUIRED_JSON_STATE_CONTRACTS: tuple[Path, ...] = (
+    Path("docs/contracts/arkhe-linux-baseline-status-v0.1.json"),
+    Path("docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json"),
+    Path("docs/contracts/arkhe-linux-governance-mac-bridge-v0.1.json"),
+)
 BOOT_RIM_SCHEMA_REQUIRED_LOCKS: dict[str, str] = {
     "PCR_PROFILE": "SPECIFIED_DRAFT",
     "TPM_PROFILE": "NOT_FROZEN",
@@ -110,6 +128,7 @@ ARKHE_LINUX_LOCK_CONTRACTS: dict[Path, tuple[str, ...]] = {
         "FREEZE=NOT_AUTHORIZED",
     ),
     Path("docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md"): (
+        "UKI_PROFILE=SPECIFIED_DRAFT",
         "IMPLEMENTATION=NOT_AUTHORIZED",
         "FREEZE=NOT_AUTHORIZED",
     ),
@@ -180,6 +199,10 @@ FORBIDDEN_PROMOTION_TOKENS: tuple[str, ...] = (
     "DOH_COVERAGE=ESTABLISHED",
     "PCR_PROFILE=FROZEN",
     "TPM_PROFILE=FROZEN",
+    "UKI_PROFILE=PROPOSED",
+    "UKI_PROFILE=FROZEN",
+    "KEY_CEREMONY=EXECUTED",
+    "TRUST_ANCHORS=SELECTED",
     "ATTESTATION=IMPLEMENTED",
     "BOOT_CHAIN=IMPLEMENTED",
 )
@@ -294,10 +317,49 @@ def validate_contract_locks_text(
     return errors
 
 
+def validate_json_state_contract_locks(
+    contract_name: str,
+    payload: dict[str, Any],
+    *,
+    locks_field: str,
+    required_locks: dict[str, Any],
+    forbidden_values: Sequence[str],
+) -> list[str]:
+    """Valida travas obrigatórias e ausência de promoções prematuras em contrato JSON de estado."""
+    errors: list[str] = []
+    locks_block = payload.get(locks_field)
+    if not isinstance(locks_block, dict):
+        return [f"bloco {locks_field!r} ausente ou inválido em {contract_name}"]
+
+    for lock_key, expected_val in required_locks.items():
+        if lock_key not in locks_block:
+            errors.append(
+                f"trava obrigatória ausente em {contract_name} ({locks_field}.{lock_key})"
+            )
+            continue
+        actual_val = locks_block[lock_key]
+        if type(actual_val) is not type(expected_val) or actual_val != expected_val:
+            errors.append(
+                f"trava divergente em {contract_name} ({locks_field}.{lock_key}): "
+                f"esperado {expected_val!r}, obtido {actual_val!r}"
+            )
+
+    forbidden_set = set(forbidden_values)
+    for lock_key, actual_val in locks_block.items():
+        if isinstance(actual_val, str) and actual_val in forbidden_set:
+            errors.append(
+                f"promoção prematura proibida em {contract_name} "
+                f"({locks_field}.{lock_key}={actual_val!r})"
+            )
+
+    return errors
+
+
 def check_locks(repo_root: Path = REPO_ROOT_DEFAULT) -> dict[str, Any]:
-    """Valida em modo fail-closed todas as travas F0 obrigatórias em disco."""
+    """Valida em modo fail-closed todas as travas F0 obrigatórias em disco (MD, schemas e 3 JSONs de estado)."""
     errors: list[str] = []
     checked_contracts: list[str] = []
+    checked_json_state_contracts: list[str] = []
 
     for rel_path, required_locks in ARKHE_LINUX_LOCK_CONTRACTS.items():
         full_path = repo_root / rel_path
@@ -347,6 +409,55 @@ def check_locks(repo_root: Path = REPO_ROOT_DEFAULT) -> dict[str, Any]:
         if (repo_root / extra_schema_rel).is_file():
             _validate_schema_locks(extra_schema_rel, expected_locks)
 
+    # Validação fail-closed do manifesto/schema de travas JSON e dos 3 contratos JSON de estado
+    _validate_schema_locks(
+        STATE_LOCKS_MANIFEST_SCHEMA_REL_PATH,
+        STATE_LOCKS_MANIFEST_REQUIRED_LOCKS,
+        locks_field="mandatory_locks",
+    )
+    try:
+        manifest_validator = load_state_locks_manifest_validator(repo_root)
+        manifest_path = repo_root / STATE_LOCKS_MANIFEST_REL_PATH
+        manifest = load_strict_json_object(manifest_path)
+        verify_schema_payload(
+            manifest,
+            validator=manifest_validator,
+            artifact_label="manifesto de travas JSON de estado",
+            source_label=manifest_path.as_posix(),
+        )
+    except VerificationError as exc:
+        errors.append(str(exc))
+        manifest = None
+
+    if manifest is not None:
+        manifest_entries = manifest.get("json_state_contracts", [])
+        declared_paths = [entry["path"] for entry in manifest_entries]
+        expected_paths = {p.as_posix() for p in REQUIRED_JSON_STATE_CONTRACTS}
+        if len(declared_paths) != len(set(declared_paths)) or set(declared_paths) != expected_paths:
+            errors.append(
+                f"cobertura divergente em {STATE_LOCKS_MANIFEST_REL_PATH.as_posix()}: "
+                f"esperado {sorted(expected_paths)!r}, obtido {sorted(declared_paths)!r}"
+            )
+        else:
+            for entry in manifest_entries:
+                rel_str = entry["path"]
+                checked_json_state_contracts.append(rel_str)
+                json_path = repo_root / rel_str
+                try:
+                    state_payload = load_strict_json_object(json_path)
+                except VerificationError as exc:
+                    errors.append(str(exc))
+                    continue
+                errors.extend(
+                    validate_json_state_contract_locks(
+                        rel_str,
+                        state_payload,
+                        locks_field=entry["locks_field"],
+                        required_locks=entry["required_locks"],
+                        forbidden_values=entry["forbidden_values"],
+                    )
+                )
+
     if errors:
         joined = "\n - ".join(errors)
         raise VerificationError(
@@ -357,6 +468,8 @@ def check_locks(repo_root: Path = REPO_ROOT_DEFAULT) -> dict[str, Any]:
         "check": "locks",
         "status": "PASS",
         "contracts_checked": len(checked_contracts),
+        "json_state_contracts_checked": len(checked_json_state_contracts),
+        "state_locks_manifest": STATE_LOCKS_MANIFEST_REL_PATH.as_posix(),
         "required_locks": [f"{k}={v}" for k, v in REQUIRED_STATUS_LOCKS.items()],
     }
 
@@ -786,6 +899,13 @@ def load_dns_inventory_validator(repo_root: Path = REPO_ROOT_DEFAULT) -> Draft20
 def load_dns_egress_validator(repo_root: Path = REPO_ROOT_DEFAULT) -> Draft202012Validator:
     """Carrega e valida o schema fechado de proposta de política de egresso DNS."""
     return load_closed_schema_validator(DNS_EGRESS_SCHEMA_REL_PATH, repo_root)
+
+
+def load_state_locks_manifest_validator(
+    repo_root: Path = REPO_ROOT_DEFAULT,
+) -> Draft202012Validator:
+    """Carrega e valida o schema fechado do manifesto de travas JSON de estado."""
+    return load_closed_schema_validator(STATE_LOCKS_MANIFEST_SCHEMA_REL_PATH, repo_root)
 
 
 def verify_schema_payload(
@@ -1486,6 +1606,20 @@ def run_self_test(repo_root: Path = REPO_ROOT_DEFAULT) -> dict[str, Any]:
     _require_condition(
         bool(premature_errors),
         "promoção prematura FREEZE=AUTHORIZED deveria produzir erro",
+    )
+
+    # 5. Manifesto de travas JSON de estado (schema fechado + casos negativos em memória)
+    load_state_locks_manifest_validator(repo_root)
+    json_lock_regression = validate_json_state_contract_locks(
+        "synthetic-hardware-boot-matrix.json",
+        {"mandatory_locks": {"UKI_PROFILE": "PROPOSED", "IMPLEMENTATION": "NOT_AUTHORIZED"}},
+        locks_field="mandatory_locks",
+        required_locks={"UKI_PROFILE": "SPECIFIED_DRAFT", "IMPLEMENTATION": "NOT_AUTHORIZED"},
+        forbidden_values=("PROPOSED", "AUTHORIZED"),
+    )
+    _require_condition(
+        len(json_lock_regression) >= 2,
+        "regressão UKI_PROFILE=PROPOSED em contrato JSON deveria produzir erro fail-closed",
     )
     executed_checks.append("locks_negative_in_memory")
 

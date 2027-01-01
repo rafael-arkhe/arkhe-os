@@ -330,6 +330,10 @@ def test_cli_verifier_self_test_and_ci_wiring(tmp_path: Path) -> None:
     assert checks["self_test"]["status"] == "PASS"
     assert checks["locks"]["status"] == "PASS"
     assert checks["locks"]["contracts_checked"] == 12
+    assert checks["locks"]["json_state_contracts_checked"] == 3
+    assert checks["locks"]["state_locks_manifest"] == (
+        "docs/contracts/arkhe-linux-state-locks-manifest-v0.1.json"
+    )
 
     # 3. Caminhos negativos fail-closed via subprocesso sob `-O`
     no_mode = subprocess.run(

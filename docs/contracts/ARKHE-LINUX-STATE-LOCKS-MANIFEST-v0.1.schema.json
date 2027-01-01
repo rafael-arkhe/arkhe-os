@@ -1,0 +1,175 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/arkhe-linux/v0.1/ARKHE-LINUX-STATE-LOCKS-MANIFEST-v0.1.schema.json",
+  "title": "ARKHE-LINUX-STATE-LOCKS-MANIFEST-v0.1 — Schema Fechado do Manifesto de Travas JSON de Estado",
+  "description": "JSON Schema Draft 2020-12 fechado (additionalProperties: false em todos os objetos) para o manifesto normativo de travas de estado dos 3 contratos JSON do ARKHE-LINUX (arkhe-linux-baseline-status-v0.1.json, arkhe-linux-hardware-boot-matrix-v0.1.json e arkhe-linux-governance-mac-bridge-v0.1.json), consumido em modo fail-closed por tools/scripts/verify_arkhe_linux_contracts.py --check-locks.",
+  "x-arkhe-contract": {
+    "document_id": "ARKHE-LINUX-STATE-LOCKS-MANIFEST-v0.1",
+    "version": "0.1.0-draft",
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+    "mandatory_locks": {
+      "CONTRACT": "SPECIFIED_DRAFT",
+      "UKI_PROFILE": "SPECIFIED_DRAFT",
+      "PCR_PROFILE": "SPECIFIED_DRAFT",
+      "TPM_PROFILE": "NOT_FROZEN",
+      "ATTESTATION": "NOT_IMPLEMENTED",
+      "IMPLEMENTATION": "NOT_AUTHORIZED",
+      "FREEZE": "NOT_AUTHORIZED"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "version",
+    "epistemic_status",
+    "substrate",
+    "mandatory_locks",
+    "json_state_contracts"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "arkhe.linux.state.locks.manifest.v0.1",
+      "description": "Versão canônica fechada do manifesto de travas JSON de estado do ARKHE-LINUX."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-LINUX-STATE-LOCKS-MANIFEST-v0.1",
+      "description": "Identificador normativo do manifesto de travas JSON."
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+      "description": "Versão semântica do manifesto."
+    },
+    "epistemic_status": {
+      "type": "string",
+      "const": "SPECIFIED_DRAFT",
+      "description": "Estado epistêmico do manifesto (nunca promovido antes dos gates formais)."
+    },
+    "substrate": {
+      "type": "string",
+      "const": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+      "description": "Substrato oficial da série v0.1."
+    },
+    "mandatory_locks": {
+      "$ref": "#/$defs/ManifestMandatoryLocks"
+    },
+    "json_state_contracts": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/JsonStateContractLockSpec"
+      },
+      "description": "Lista fechada dos 3 contratos JSON de estado do ARKHE-LINUX auditados por --check-locks."
+    }
+  },
+  "$defs": {
+    "ManifestMandatoryLocks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "CONTRACT",
+        "UKI_PROFILE",
+        "PCR_PROFILE",
+        "TPM_PROFILE",
+        "ATTESTATION",
+        "IMPLEMENTATION",
+        "FREEZE"
+      ],
+      "properties": {
+        "CONTRACT": {
+          "type": "string",
+          "const": "SPECIFIED_DRAFT"
+        },
+        "UKI_PROFILE": {
+          "type": "string",
+          "const": "SPECIFIED_DRAFT"
+        },
+        "PCR_PROFILE": {
+          "type": "string",
+          "const": "SPECIFIED_DRAFT"
+        },
+        "TPM_PROFILE": {
+          "type": "string",
+          "const": "NOT_FROZEN"
+        },
+        "ATTESTATION": {
+          "type": "string",
+          "const": "NOT_IMPLEMENTED"
+        },
+        "IMPLEMENTATION": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED"
+        },
+        "FREEZE": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED"
+        }
+      }
+    },
+    "LockMap": {
+      "type": "object",
+      "minProperties": 1,
+      "patternProperties": {
+        "^[A-Za-z0-9_]+$": {
+          "type": [
+            "string",
+            "boolean"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "JsonStateContractLockSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_id",
+        "path",
+        "locks_field",
+        "required_locks",
+        "forbidden_values"
+      ],
+      "properties": {
+        "contract_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "string",
+          "enum": [
+            "docs/contracts/arkhe-linux-baseline-status-v0.1.json",
+            "docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json",
+            "docs/contracts/arkhe-linux-governance-mac-bridge-v0.1.json"
+          ]
+        },
+        "locks_field": {
+          "type": "string",
+          "enum": [
+            "lock_states",
+            "mandatory_locks",
+            "epistemic_and_integration_locks"
+          ]
+        },
+        "required_locks": {
+          "$ref": "#/$defs/LockMap"
+        },
+        "forbidden_values": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  }
+}

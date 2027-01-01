@@ -1097,3 +1097,95 @@ def test_cou_record_rejects_4_layer_violations(
     mutator(record)
     with pytest.raises(BiomedicalEvidenceContractError, match="INDETERMINATE"):
         validate_cou_record_4_layers(REPO_ROOT, record)
+
+
+# ---------------------------------------------------------------------------
+# Guardrail Mecânico — Verificador CLI offline (python3 -O) e Gate G3 Ajv2020
+# ---------------------------------------------------------------------------
+
+VERIFIER_SCRIPT_REL_PATH = Path("scripts/verify_arkhe_biomedical_contracts.py")
+AJV2020_SCRIPT_REL_PATH = Path("scripts/check_biomedical_ajv2020.mjs")
+CONTRACTS_GUARD_WORKFLOW_REL_PATH = Path(".github/workflows/contracts-guard.yml")
+
+
+def test_biomedical_contracts_guard_workflow_enforces_verifier_and_ajv2020() -> None:
+    """Teste consumidor: contracts-guard.yml deve ativar o verificador sob python3 -O e Ajv2020."""
+    verifier_path = REPO_ROOT / VERIFIER_SCRIPT_REL_PATH
+    ajv_path = REPO_ROOT / AJV2020_SCRIPT_REL_PATH
+    workflow_path = REPO_ROOT / CONTRACTS_GUARD_WORKFLOW_REL_PATH
+
+    if not verifier_path.is_file():
+        pytest.fail(f"FAIL_CLOSED: verificador CLI ausente: {VERIFIER_SCRIPT_REL_PATH.as_posix()}")
+    if not ajv_path.is_file():
+        pytest.fail(f"FAIL_CLOSED: harness Ajv2020 ausente: {AJV2020_SCRIPT_REL_PATH.as_posix()}")
+    if not workflow_path.is_file():
+        pytest.fail(
+            f"FAIL_CLOSED: workflow de guarda ausente: {CONTRACTS_GUARD_WORKFLOW_REL_PATH.as_posix()}"
+        )
+
+    wf_text = workflow_path.read_text(encoding="utf-8")
+    required_snippets = (
+        "scripts/verify_arkhe_biomedical_contracts.py",
+        "scripts/check_biomedical_ajv2020.mjs",
+        "python3 -O scripts/verify_arkhe_biomedical_contracts.py --self-test --json",
+        "ajv@8.17.1",
+        "ajv-formats@3.0.1",
+        "node scripts/check_biomedical_ajv2020.mjs",
+    )
+    missing = [snippet for snippet in required_snippets if snippet not in wf_text]
+    if missing:
+        pytest.fail(
+            "FAIL_CLOSED: .github/workflows/contracts-guard.yml omitiu passo(s) obrigatório(s) "
+            f"do verificador biomédico / Gate G3 Ajv2020: {missing}"
+        )
+
+
+def test_biomedical_verifier_has_no_bare_assert_statements() -> None:
+    """Garante que verify_arkhe_biomedical_contracts.py não usa `assert` nu (seguro sob python3 -O)."""
+    import ast
+
+    verifier_path = REPO_ROOT / VERIFIER_SCRIPT_REL_PATH
+    tree = ast.parse(verifier_path.read_text(encoding="utf-8"), filename=str(verifier_path))
+    assert_lines = [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Assert)]
+    if assert_lines:
+        pytest.fail(
+            f"FAIL_CLOSED: instrução `assert` nua proibida em {VERIFIER_SCRIPT_REL_PATH.as_posix()} "
+            f"(linhas {assert_lines}); use exceções explícitas para funcionar sob python3 -O"
+        )
+
+
+def test_biomedical_verifier_cli_self_test_under_python_o() -> None:
+    """Executa verify_arkhe_biomedical_contracts.py --self-test --json via subprocesso python3 -O."""
+    import subprocess
+    import sys
+
+    verifier_path = REPO_ROOT / VERIFIER_SCRIPT_REL_PATH
+    proc = subprocess.run(
+        [sys.executable, "-O", str(verifier_path), "--self-test", "--json"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        pytest.fail(
+            f"FAIL_CLOSED: verify_arkhe_biomedical_contracts.py --self-test falhou "
+            f"(rc={proc.returncode}): stdout={proc.stdout}\nstderr={proc.stderr}"
+        )
+
+    report = json.loads(proc.stdout)
+    if report.get("passed") is not True:
+        pytest.fail(f"FAIL_CLOSED: relatório --self-test retornou passed != True: {report}")
+    if report.get("self_test_summary", {}).get("python_optimize_flag", 0) < 1:
+        pytest.fail(f"FAIL_CLOSED: subprocesso não executou sob -O: {report}")
+    if report.get("epistemic_locks", {}).get("IMPLEMENTATION") != "NOT_AUTHORIZED":
+        pytest.fail(f"FAIL_CLOSED: trava IMPLEMENTATION=NOT_AUTHORIZED violada: {report}")
+    if report.get("epistemic_locks", {}).get("DEPLOYMENT") != "NOT_AUTHORIZED":
+        pytest.fail(f"FAIL_CLOSED: trava DEPLOYMENT=NOT_AUTHORIZED violada: {report}")
+    if report.get("epistemic_locks", {}).get("V3_SCOPE") != "DIGITAL_BIOMARKERS_ONLY":
+        pytest.fail(f"FAIL_CLOSED: trava V3_SCOPE=DIGITAL_BIOMARKERS_ONLY violada: {report}")
+    f05_stage = report.get("stages", {}).get("stage_4_semantic_and_f05_integrity", {})
+    if f05_stage.get("f05_match_requires_jcs_sha256_recalculation") is not True:
+        pytest.fail(f"FAIL_CLOSED: estágio F05 não confirmou recálculo JCS/SHA-256: {report}")
+    if sorted(f05_stage.get("f05_vectors_verified", [])) != ["BIO-V01", "BIO-V02", "BIO-V03"]:
+        pytest.fail(f"FAIL_CLOSED: vetores F05 incompletos: {f05_stage}")

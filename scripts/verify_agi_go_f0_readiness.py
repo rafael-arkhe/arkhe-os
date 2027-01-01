@@ -1,16 +1,25 @@
 #!/usr/bin/env python3
 """Verificador CLI offline fail-closed de prontidão da Fase F0 do AGI.go.
 
-Contrato de interface e esquema de relatório JSON (Commit 1):
-- Somente leitura (read-only) e fail-closed, compatível com `python3 -O` (sem `assert`).
-- Valida inventário fechado dos 8 schemas `docs/contracts/AGI-GO-*.schema.json`
-  (Draft 2020-12 e uniformidade `x-aos-contract`), paridade da trava epistêmica em
-  `docs/ARKHE-AGI-GO-V0.1-BASELINE.md` e `docs/contracts/agi-go-adversarial-matrix-v0.1.json`,
-  ausência absoluta de arquivos `.go` no repositório e inventário/hashes `sha256:` dos
-  `required_artifacts` de `AGI-GO-B01..B05` em `OPEN (BLOCKING)` com
-  `evidence_status == "NOT_COLLECTED"`.
-- Emite saída JSON determinística (`sort_keys=True`) pronta para consumo por revisor
-  independente (`verifier_identity != executor_identity`, `D-004`/`AGI-GO-I09`).
+Valida em modo estritamente somente leitura (read-only) e fail-closed:
+1. Inventário fechado exato dos 8 schemas `docs/contracts/AGI-GO-*.schema.json`,
+   validação meta-schema Draft 2020-12 (`Draft202012Validator.check_schema`) e
+   uniformidade de `x-aos-contract` (`version == "1.0.0-draft"`,
+   `epistemic_status == "SPECIFIED"`, `implementation_lock == "NOT_AUTHORIZED"`,
+   `go_code_authorized == false`).
+2. Paridade da trava epistêmica entre `docs/ARKHE-AGI-GO-V0.1-BASELINE.md` e
+   `docs/contracts/agi-go-adversarial-matrix-v0.1.json`
+   (`IMPLEMENTATION = NOT_AUTHORIZED`, `FREEZE = NOT_AUTHORIZED`,
+   `go_runtime_files_permitted == false`) e varredura recursiva garantindo `0`
+   arquivos `.go` no repositório.
+3. Inventário e hashes `sha256:` determinísticos de todos os `required_artifacts`
+   de `AGI-GO-B01..B05`, confirmando que todos permanecem em `OPEN (BLOCKING)`
+   com `evidence_status == "NOT_COLLECTED"` (nunca promovendo bloqueios).
+4. Emissão de saída JSON determinística (`sort_keys=True`) com digest canônico e
+   metadados de revisão independente (`verifier_identity != executor_identity`,
+   `D-004`/`AGI-GO-I09`).
+5. Modo `--self-test` compatível com `python3 -O` (zero uso de `assert`),
+   exercitando casos negativos embutidos em diretório temporário isolado.
 """
 
 from __future__ import annotations
@@ -18,11 +27,17 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
+import shutil
 import sys
-from collections.abc import Sequence
+import tempfile
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import SchemaError
 
 REPO_ROOT_DEFAULT = Path(__file__).resolve().parents[1]
 
@@ -102,6 +117,8 @@ EXPECTED_F0_BLOCKER_IDS: tuple[str, ...] = (
 
 EXPECTED_BLOCKER_STATUS = "OPEN (BLOCKING)"
 EXPECTED_BLOCKER_EVIDENCE_STATUS = "NOT_COLLECTED"
+
+IGNORED_GO_SCAN_DIRS: frozenset[str] = frozenset({".git", "target"})
 
 INDEPENDENT_REVIEW_CONTRACT: dict[str, Any] = {
     "auto_promotion_allowed": False,
@@ -198,25 +215,884 @@ class ReadinessReport:
         return payload
 
 
-def format_report_json(report: ReadinessReport) -> str:
-    """Serializa o relatório em JSON determinístico com chaves ordenadas."""
-    return json.dumps(report.to_dict(), ensure_ascii=False, indent=2, sort_keys=True)
+def _reject_non_finite_constant(token: str) -> Any:
+    raise AgiGoF0ReadinessError(
+        "SCHEMA_VALIDATION_FAILED",
+        f"constante numérica não finita proibida em JSON: {token!r}",
+    )
+
+
+def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in out:
+            raise AgiGoF0ReadinessError(
+                "SCHEMA_VALIDATION_FAILED",
+                f"chave JSON duplicada detectada (fail-closed): {key!r}",
+            )
+        out[key] = value
+    return out
+
+
+def compute_file_sha256(path: Path) -> str:
+    """Calcula digest determinístico `sha256:<64-hex>` dos bytes de um arquivo."""
+    if not path.is_file():
+        raise AgiGoF0ReadinessError(
+            "REQUIRED_ARTIFACT_MISSING",
+            f"arquivo obrigatório ausente: {path.as_posix()}",
+        )
+    try:
+        raw_bytes = path.read_bytes()
+    except OSError as exc:
+        raise AgiGoF0ReadinessError(
+            "REQUIRED_ARTIFACT_MISSING",
+            f"falha ao ler arquivo {path.as_posix()}: {exc}",
+        ) from exc
+    if not raw_bytes:
+        raise AgiGoF0ReadinessError(
+            "REQUIRED_ARTIFACT_MISSING",
+            f"arquivo obrigatório vazio: {path.as_posix()}",
+        )
+    return f"sha256:{hashlib.sha256(raw_bytes).hexdigest()}"
+
+
+def load_strict_json_file(path: Path) -> tuple[dict[str, Any], str]:
+    """Lê JSON estrito (UTF-8 sem BOM, sem chaves duplicadas/NaN) e retorna `(obj, sha256:)`."""
+    if not path.is_file():
+        raise AgiGoF0ReadinessError(
+            "SCHEMA_VALIDATION_FAILED",
+            f"arquivo JSON obrigatório ausente: {path.as_posix()}",
+        )
+    try:
+        raw_bytes = path.read_bytes()
+    except OSError as exc:
+        raise AgiGoF0ReadinessError(
+            "SCHEMA_VALIDATION_FAILED",
+            f"falha ao ler arquivo JSON {path.as_posix()}: {exc}",
+        ) from exc
+
+    if raw_bytes.startswith(b"\xef\xbb\xbf"):
+        raise AgiGoF0ReadinessError(
+            "SCHEMA_VALIDATION_FAILED",
+            f"UTF-8 BOM proibido em {path.as_posix()}",
+        )
+
+    digest = f"sha256:{hashlib.sha256(raw_bytes).hexdigest()}"
+    try:
+        raw_text = raw_bytes.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise AgiGoF0ReadinessError(
+            "SCHEMA_VALIDATION_FAILED",
+            f"UTF-8 inválido em {path.as_posix()}: {exc}",
+        ) from exc
+
+    if not raw_text.strip():
+        raise AgiGoF0ReadinessError(
+            "SCHEMA_VALIDATION_FAILED",
+            f"arquivo JSON vazio em {path.as_posix()}",
+        )
+
+    try:
+        parsed = json.loads(
+            raw_text,
+            object_pairs_hook=_reject_duplicate_keys,
+            parse_constant=_reject_non_finite_constant,
+        )
+    except json.JSONDecodeError as exc:
+        raise AgiGoF0ReadinessError(
+            "SCHEMA_VALIDATION_FAILED",
+            f"JSON inválido em {path.as_posix()}: {exc}",
+        ) from exc
+
+    if not isinstance(parsed, dict):
+        raise AgiGoF0ReadinessError(
+            "SCHEMA_VALIDATION_FAILED",
+            f"raiz JSON deve ser objeto em {path.as_posix()}",
+        )
+    return parsed, digest
+
+
+def _dedupe_and_sort_violations(violations: Sequence[Violation]) -> tuple[Violation, ...]:
+    seen: set[tuple[str, str]] = set()
+    unique: list[Violation] = []
+    for item in violations:
+        key = (item.code, item.message)
+        if key not in seen:
+            seen.add(key)
+            unique.append(item)
+    unique.sort(key=lambda item: (item.code, item.message))
+    return tuple(unique)
+
+
+def _is_epistemic_prohibition_line(line_lower: str) -> bool:
+    return any(marker in line_lower for marker in EPISTEMIC_PROHIBITION_MARKERS)
+
+
+def _is_safe_relative_artifact_path(rel_path: str) -> bool:
+    if not isinstance(rel_path, str) or not rel_path.strip():
+        return False
+    normalized = rel_path.strip()
+    if normalized.startswith("/") or "\\" in normalized:
+        return False
+    parts = Path(normalized).parts
+    return bool(parts) and all(part not in ("..", "", ".") for part in parts)
+
+
+def scan_go_files_recursive(repo_root: Path) -> tuple[str, ...]:
+    """Varre recursivamente o repositório (ignorando `.git` e `target`) por arquivos `.go`."""
+    found: list[str] = []
+    for current_dir, dirnames, filenames in os.walk(repo_root):
+        dirnames[:] = sorted(d for d in dirnames if d not in IGNORED_GO_SCAN_DIRS)
+        for filename in sorted(filenames):
+            if filename.endswith(".go"):
+                full_path = Path(current_dir) / filename
+                found.append(full_path.relative_to(repo_root).as_posix())
+    return tuple(sorted(found))
+
+
+def check_closed_schema_inventory(
+    repo_root: Path,
+) -> tuple[CheckResult, tuple[dict[str, Any], ...]]:
+    """Verificação 1: inventário fechado dos 8 schemas AGI-GO, Draft 2020-12 e `x-aos-contract`."""
+    violations: list[Violation] = []
+    schema_records: list[dict[str, Any]] = []
+
+    contracts_dir = repo_root / CONTRACTS_DIR_REL
+    if not contracts_dir.is_dir():
+        violations.append(
+            Violation(
+                "SCHEMA_INVENTORY_MISMATCH",
+                f"diretório obrigatório de contratos ausente: {CONTRACTS_DIR_REL.as_posix()}",
+            )
+        )
+        discovered: tuple[str, ...] = ()
+    else:
+        discovered = tuple(
+            sorted(
+                p.relative_to(repo_root).as_posix()
+                for p in contracts_dir.glob("AGI-GO-*.schema.json")
+                if p.is_file()
+            )
+        )
+
+    expected_set = set(EXPECTED_AGI_GO_SCHEMAS)
+    discovered_set = set(discovered)
+    missing = sorted(expected_set - discovered_set)
+    extra = sorted(discovered_set - expected_set)
+
+    if missing:
+        violations.append(
+            Violation(
+                "SCHEMA_INVENTORY_MISMATCH",
+                f"schema(s) AGI-GO F0 obrigatório(s) ausente(s): {missing}",
+            )
+        )
+    if extra:
+        violations.append(
+            Violation(
+                "SCHEMA_INVENTORY_MISMATCH",
+                f"schema(s) AGI-GO-* não registrado(s) no inventário fechado: {extra}",
+            )
+        )
+
+    for rel_path in discovered:
+        full_path = repo_root / rel_path
+        try:
+            schema_doc, digest = load_strict_json_file(full_path)
+        except AgiGoF0ReadinessError as exc:
+            violations.append(Violation(exc.code, str(exc)))
+            continue
+
+        schema_draft = schema_doc.get("$schema")
+        if schema_draft != JSON_SCHEMA_DRAFT_2020_12:
+            violations.append(
+                Violation(
+                    "SCHEMA_VALIDATION_FAILED",
+                    f"{rel_path}: $schema deve ser {JSON_SCHEMA_DRAFT_2020_12!r}, "
+                    f"encontrado {schema_draft!r}",
+                )
+            )
+
+        try:
+            Draft202012Validator.check_schema(schema_doc)
+        except SchemaError as exc:
+            violations.append(
+                Violation(
+                    "SCHEMA_VALIDATION_FAILED",
+                    f"{rel_path}: violação Draft202012Validator.check_schema: {exc.message}",
+                )
+            )
+
+        meta = schema_doc.get("x-aos-contract")
+        if not isinstance(meta, dict):
+            violations.append(
+                Violation(
+                    "SCHEMA_METADATA_MISMATCH",
+                    f"{rel_path}: bloco obrigatório `x-aos-contract` ausente ou inválido",
+                )
+            )
+            meta = {}
+        else:
+            version = meta.get("version")
+            if version != EXPECTED_SCHEMA_X_AOS_VERSION:
+                violations.append(
+                    Violation(
+                        "SCHEMA_METADATA_MISMATCH",
+                        f"{rel_path}: x-aos-contract.version deve ser "
+                        f"{EXPECTED_SCHEMA_X_AOS_VERSION!r}, encontrado {version!r}",
+                    )
+                )
+            epistemic_status = meta.get("epistemic_status")
+            if epistemic_status != EXPECTED_SCHEMA_EPISTEMIC_STATUS:
+                violations.append(
+                    Violation(
+                        "SCHEMA_METADATA_MISMATCH",
+                        f"{rel_path}: x-aos-contract.epistemic_status deve ser "
+                        f"{EXPECTED_SCHEMA_EPISTEMIC_STATUS!r}, encontrado {epistemic_status!r}",
+                    )
+                )
+            impl_lock = meta.get("implementation_lock")
+            if impl_lock != EXPECTED_SCHEMA_IMPLEMENTATION_LOCK:
+                violations.append(
+                    Violation(
+                        "SCHEMA_METADATA_MISMATCH",
+                        f"{rel_path}: x-aos-contract.implementation_lock deve ser "
+                        f"{EXPECTED_SCHEMA_IMPLEMENTATION_LOCK!r}, encontrado {impl_lock!r}",
+                    )
+                )
+            go_auth = meta.get("go_code_authorized")
+            if go_auth is not False:
+                violations.append(
+                    Violation(
+                        "SCHEMA_METADATA_MISMATCH",
+                        f"{rel_path}: x-aos-contract.go_code_authorized deve ser false, "
+                        f"encontrado {go_auth!r}",
+                    )
+                )
+
+        schema_records.append(
+            {
+                "contract_id": meta.get("contract_id"),
+                "epistemic_status": meta.get("epistemic_status"),
+                "go_code_authorized": meta.get("go_code_authorized"),
+                "implementation_lock": meta.get("implementation_lock"),
+                "path": rel_path,
+                "schema_id": schema_doc.get("$id"),
+                "sha256": digest,
+                "version": meta.get("version"),
+            }
+        )
+
+    sorted_violations = _dedupe_and_sort_violations(violations)
+    passed = len(sorted_violations) == 0 and discovered == EXPECTED_AGI_GO_SCHEMAS
+    result = CheckResult(
+        name="closed_schema_inventory",
+        passed=passed,
+        code="OK" if passed else "FAIL_CLOSED",
+        violations=sorted_violations,
+        details={
+            "discovered_count": len(discovered),
+            "expected_count": len(EXPECTED_AGI_GO_SCHEMAS),
+            "extra_schemas": extra,
+            "missing_schemas": missing,
+        },
+    )
+    return result, tuple(schema_records)
+
+
+def check_epistemic_lock_and_zero_go(
+    repo_root: Path,
+    matrix_doc: dict[str, Any] | None,
+) -> CheckResult:
+    """Verificação 2: paridade da trava epistêmica (baseline MD + matriz) e 0 arquivos `.go`."""
+    violations: list[Violation] = []
+
+    baseline_path = repo_root / BASELINE_DOC_REL
+    baseline_sha256 = ""
+    if not baseline_path.is_file():
+        violations.append(
+            Violation(
+                "EPISTEMIC_LOCK_VIOLATION",
+                f"documento normativo ausente: {BASELINE_DOC_REL.as_posix()}",
+            )
+        )
+    else:
+        try:
+            raw_bytes = baseline_path.read_bytes()
+            if raw_bytes.startswith(b"\xef\xbb\xbf"):
+                violations.append(
+                    Violation(
+                        "EPISTEMIC_LOCK_VIOLATION",
+                        f"UTF-8 BOM proibido em {BASELINE_DOC_REL.as_posix()}",
+                    )
+                )
+            baseline_sha256 = f"sha256:{hashlib.sha256(raw_bytes).hexdigest()}"
+            baseline_text = raw_bytes.decode("utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            violations.append(
+                Violation(
+                    "EPISTEMIC_LOCK_VIOLATION",
+                    f"falha ao ler {BASELINE_DOC_REL.as_posix()}: {exc}",
+                )
+            )
+            baseline_text = ""
+
+        if baseline_text:
+            for marker in EXPECTED_BASELINE_LOCK_MARKERS:
+                if marker not in baseline_text:
+                    violations.append(
+                        Violation(
+                            "EPISTEMIC_LOCK_VIOLATION",
+                            f"marcador obrigatório de trava ausente em "
+                            f"{BASELINE_DOC_REL.as_posix()}: {marker!r}",
+                        )
+                    )
+
+            for lineno, line in enumerate(baseline_text.splitlines(), start=1):
+                line_lower = line.lower()
+                if _is_epistemic_prohibition_line(line_lower):
+                    continue
+                for forbidden in FORBIDDEN_BASELINE_PROMOTIONS:
+                    if forbidden in line:
+                        violations.append(
+                            Violation(
+                                "EPISTEMIC_LOCK_VIOLATION",
+                                f"promoção prematura proibida em "
+                                f"{BASELINE_DOC_REL.as_posix()}:{lineno}: {forbidden!r}",
+                            )
+                        )
+
+    if matrix_doc is None:
+        violations.append(
+            Violation(
+                "EPISTEMIC_LOCK_VIOLATION",
+                f"matriz adversarial indisponível: {ADVERSARIAL_MATRIX_REL.as_posix()}",
+            )
+        )
+    else:
+        locks = matrix_doc.get("epistemic_locks")
+        if not isinstance(locks, dict):
+            violations.append(
+                Violation(
+                    "EPISTEMIC_LOCK_VIOLATION",
+                    f"bloco `epistemic_locks` ausente ou inválido em "
+                    f"{ADVERSARIAL_MATRIX_REL.as_posix()}",
+                )
+            )
+        else:
+            for key, expected_value in EXPECTED_MATRIX_EPISTEMIC_LOCKS.items():
+                observed = locks.get(key)
+                if observed != expected_value or type(observed) is not type(expected_value):
+                    violations.append(
+                        Violation(
+                            "EPISTEMIC_LOCK_VIOLATION",
+                            f"trava epistêmica violada em {ADVERSARIAL_MATRIX_REL.as_posix()}"
+                            f"#epistemic_locks.{key}: esperado {expected_value!r}, "
+                            f"encontrado {observed!r}",
+                        )
+                    )
+
+    go_files = scan_go_files_recursive(repo_root)
+    if go_files:
+        violations.append(
+            Violation(
+                "GO_SOURCE_FILE_FORBIDDEN",
+                f"detectado(s) {len(go_files)} arquivo(s) `.go` sob trava F0 "
+                f"(go_runtime_files_permitted=false): {list(go_files[:10])}",
+            )
+        )
+
+    sorted_violations = _dedupe_and_sort_violations(violations)
+    passed = len(sorted_violations) == 0
+    return CheckResult(
+        name="epistemic_lock_and_zero_go",
+        passed=passed,
+        code="OK" if passed else "FAIL_CLOSED",
+        violations=sorted_violations,
+        details={
+            "baseline_doc_path": BASELINE_DOC_REL.as_posix(),
+            "baseline_doc_sha256": baseline_sha256,
+            "go_files_count": len(go_files),
+            "go_files_found": list(go_files),
+            "matrix_path": ADVERSARIAL_MATRIX_REL.as_posix(),
+        },
+    )
+
+
+def check_f0_blockers_b01_b05_inventory(
+    repo_root: Path,
+    matrix_doc: dict[str, Any] | None,
+) -> tuple[CheckResult, tuple[dict[str, Any], ...], dict[str, str]]:
+    """Verificação 3: `AGI-GO-B01..B05` em `OPEN (BLOCKING)` e `sha256:` dos artefatos."""
+    violations: list[Violation] = []
+    blocker_records: list[dict[str, Any]] = []
+    artifact_hashes: dict[str, str] = {}
+
+    if matrix_doc is None:
+        violations.append(
+            Violation(
+                "BLOCKER_INVENTORY_MISMATCH",
+                f"matriz adversarial indisponível: {ADVERSARIAL_MATRIX_REL.as_posix()}",
+            )
+        )
+        sorted_violations = _dedupe_and_sort_violations(violations)
+        return (
+            CheckResult(
+                name="f0_blockers_b01_b05_inventory",
+                passed=False,
+                code="FAIL_CLOSED",
+                violations=sorted_violations,
+                details={
+                    "expected_blockers": list(EXPECTED_F0_BLOCKER_IDS),
+                    "verified_blockers_count": 0,
+                    "unique_required_artifacts_count": 0,
+                },
+            ),
+            (),
+            {},
+        )
+
+    promo_policy = matrix_doc.get("promotion_policy")
+    if not isinstance(promo_policy, dict):
+        violations.append(
+            Violation(
+                "BLOCKER_PREMATURE_PROMOTION",
+                f"bloco `promotion_policy` ausente ou inválido em "
+                f"{ADVERSARIAL_MATRIX_REL.as_posix()}",
+            )
+        )
+    else:
+        if promo_policy.get("fail_closed") is not True:
+            violations.append(
+                Violation(
+                    "BLOCKER_PREMATURE_PROMOTION",
+                    "promotion_policy.fail_closed deve ser true",
+                )
+            )
+        if promo_policy.get("current_required_status") != EXPECTED_BLOCKER_STATUS:
+            violations.append(
+                Violation(
+                    "BLOCKER_PREMATURE_PROMOTION",
+                    "promotion_policy.current_required_status deve ser "
+                    f"{EXPECTED_BLOCKER_STATUS!r}, encontrado "
+                    f"{promo_policy.get('current_required_status')!r}",
+                )
+            )
+
+    raw_blockers = matrix_doc.get("blockers")
+    if not isinstance(raw_blockers, list):
+        violations.append(
+            Violation(
+                "BLOCKER_INVENTORY_MISMATCH",
+                f"lista `blockers` ausente ou inválida em {ADVERSARIAL_MATRIX_REL.as_posix()}",
+            )
+        )
+        raw_blockers = []
+
+    blockers_by_id: dict[str, dict[str, Any]] = {}
+    for idx, entry in enumerate(raw_blockers):
+        if not isinstance(entry, dict):
+            violations.append(
+                Violation(
+                    "BLOCKER_INVENTORY_MISMATCH",
+                    f"blockers[{idx}] deve ser objeto JSON",
+                )
+            )
+            continue
+        bid = entry.get("id")
+        if not isinstance(bid, str) or not bid.strip():
+            violations.append(
+                Violation(
+                    "BLOCKER_INVENTORY_MISMATCH",
+                    f"blockers[{idx}] sem identificador `id` válido",
+                )
+            )
+            continue
+        if bid in blockers_by_id:
+            violations.append(
+                Violation(
+                    "BLOCKER_INVENTORY_MISMATCH",
+                    f"bloqueio duplicado na matriz adversarial: {bid!r}",
+                )
+            )
+            continue
+        blockers_by_id[bid] = entry
+
+    for bid in EXPECTED_F0_BLOCKER_IDS:
+        entry = blockers_by_id.get(bid)
+        if entry is None:
+            violations.append(
+                Violation(
+                    "BLOCKER_INVENTORY_MISMATCH",
+                    f"bloqueio F0 obrigatório ausente na matriz: {bid}",
+                )
+            )
+            continue
+
+        phase_gate = entry.get("phase_gate")
+        if phase_gate != "F0":
+            violations.append(
+                Violation(
+                    "BLOCKER_INVENTORY_MISMATCH",
+                    f"{bid}: phase_gate deve ser 'F0', encontrado {phase_gate!r}",
+                )
+            )
+
+        status = entry.get("status")
+        if status != EXPECTED_BLOCKER_STATUS:
+            violations.append(
+                Violation(
+                    "BLOCKER_PREMATURE_PROMOTION",
+                    f"{bid}: status deve permanecer {EXPECTED_BLOCKER_STATUS!r} na Fase F0, "
+                    f"encontrado {status!r}",
+                )
+            )
+
+        evidence_status = entry.get("evidence_status")
+        if evidence_status != EXPECTED_BLOCKER_EVIDENCE_STATUS:
+            violations.append(
+                Violation(
+                    "BLOCKER_PREMATURE_PROMOTION",
+                    f"{bid}: evidence_status deve permanecer "
+                    f"{EXPECTED_BLOCKER_EVIDENCE_STATUS!r}, encontrado {evidence_status!r}",
+                )
+            )
+
+        evidence_ref = entry.get("evidence_ref")
+        if evidence_ref is not None:
+            violations.append(
+                Violation(
+                    "BLOCKER_PREMATURE_PROMOTION",
+                    f"{bid}: evidence_ref deve ser null enquanto evidence_status=NOT_COLLECTED, "
+                    f"encontrado {evidence_ref!r}",
+                )
+            )
+
+        if entry.get("requires_independent_verification") is not True:
+            violations.append(
+                Violation(
+                    "BLOCKER_PREMATURE_PROMOTION",
+                    f"{bid}: requires_independent_verification deve ser true",
+                )
+            )
+
+        req_artifacts = entry.get("required_artifacts")
+        blocker_artifact_entries: list[dict[str, str]] = []
+        if not isinstance(req_artifacts, list) or not req_artifacts:
+            violations.append(
+                Violation(
+                    "REQUIRED_ARTIFACT_MISSING",
+                    f"{bid}: required_artifacts ausente ou vazio",
+                )
+            )
+        else:
+            for rel_artifact in req_artifacts:
+                if not _is_safe_relative_artifact_path(rel_artifact):
+                    violations.append(
+                        Violation(
+                            "REQUIRED_ARTIFACT_MISSING",
+                            f"{bid}: caminho de artefato obrigatório inválido: {rel_artifact!r}",
+                        )
+                    )
+                    continue
+                if rel_artifact not in artifact_hashes:
+                    try:
+                        artifact_hashes[rel_artifact] = compute_file_sha256(
+                            repo_root / rel_artifact
+                        )
+                    except AgiGoF0ReadinessError as exc:
+                        violations.append(Violation(exc.code, f"{bid}: {exc}"))
+                        continue
+                blocker_artifact_entries.append(
+                    {
+                        "path": rel_artifact,
+                        "sha256": artifact_hashes[rel_artifact],
+                    }
+                )
+
+        blocker_records.append(
+            {
+                "evidence_ref": evidence_ref,
+                "evidence_status": evidence_status,
+                "id": bid,
+                "phase_gate": phase_gate,
+                "required_artifacts": blocker_artifact_entries,
+                "requires_independent_verification": entry.get("requires_independent_verification"),
+                "status": status,
+                "target_phase": entry.get("target_phase"),
+            }
+        )
+
+    sorted_violations = _dedupe_and_sort_violations(violations)
+    passed = len(sorted_violations) == 0 and len(blocker_records) == len(EXPECTED_F0_BLOCKER_IDS)
+    result = CheckResult(
+        name="f0_blockers_b01_b05_inventory",
+        passed=passed,
+        code="OK" if passed else "FAIL_CLOSED",
+        violations=sorted_violations,
+        details={
+            "expected_blockers": list(EXPECTED_F0_BLOCKER_IDS),
+            "unique_required_artifacts_count": len(artifact_hashes),
+            "verified_blockers_count": len(blocker_records),
+        },
+    )
+    return result, tuple(blocker_records), dict(sorted(artifact_hashes.items()))
 
 
 def verify_f0_readiness(repo_root: Path = REPO_ROOT_DEFAULT) -> ReadinessReport:
-    """Executa a verificação offline fail-closed de prontidão da Fase F0."""
-    raise AgiGoF0ReadinessError(
-        "NOT_IMPLEMENTED",
-        f"verificação F0 pendente de implementação completa para {repo_root.as_posix()}",
+    """Executa todas as verificações offline fail-closed de prontidão da Fase F0."""
+    resolved_root = repo_root.resolve()
+    matrix_doc: dict[str, Any] | None = None
+    matrix_load_violations: list[Violation] = []
+
+    try:
+        matrix_doc, _ = load_strict_json_file(resolved_root / ADVERSARIAL_MATRIX_REL)
+    except AgiGoF0ReadinessError as exc:
+        matrix_load_violations.append(Violation(exc.code, str(exc)))
+
+    schema_check, schema_records = check_closed_schema_inventory(resolved_root)
+    lock_check = check_epistemic_lock_and_zero_go(resolved_root, matrix_doc)
+    blockers_check, blocker_records, artifact_hashes = check_f0_blockers_b01_b05_inventory(
+        resolved_root, matrix_doc
+    )
+
+    checks = (schema_check, lock_check, blockers_check)
+    all_violations: list[Violation] = list(matrix_load_violations)
+    for check in checks:
+        all_violations.extend(check.violations)
+
+    sorted_violations = _dedupe_and_sort_violations(all_violations)
+    passed = len(sorted_violations) == 0 and all(check.passed for check in checks)
+    return ReadinessReport(
+        mode="readiness",
+        repo_root=resolved_root.as_posix(),
+        passed=passed,
+        status="READY_FOR_INDEPENDENT_F0_REVIEW" if passed else "REJECTED_FAIL_CLOSED",
+        checks=checks,
+        violations=sorted_violations,
+        schemas=schema_records,
+        blockers=blocker_records,
+        required_artifacts_sha256=artifact_hashes,
+    )
+
+
+def _stage_minimal_f0_workspace(source_root: Path, target_root: Path) -> None:
+    """Copia apenas os artefatos normativos da Fase F0 para um diretório temporário isolado."""
+    matrix_doc, _ = load_strict_json_file(source_root / ADVERSARIAL_MATRIX_REL)
+    paths_to_copy: set[str] = {
+        BASELINE_DOC_REL.as_posix(),
+        ADVERSARIAL_MATRIX_REL.as_posix(),
+        *EXPECTED_AGI_GO_SCHEMAS,
+    }
+    raw_blockers = matrix_doc.get("blockers")
+    if isinstance(raw_blockers, list):
+        for entry in raw_blockers:
+            if isinstance(entry, dict) and entry.get("id") in EXPECTED_F0_BLOCKER_IDS:
+                req_artifacts = entry.get("required_artifacts")
+                if isinstance(req_artifacts, list):
+                    for rel_path in req_artifacts:
+                        if _is_safe_relative_artifact_path(rel_path):
+                            paths_to_copy.add(rel_path)
+
+    for rel_path in sorted(paths_to_copy):
+        src = source_root / rel_path
+        dst = target_root / rel_path
+        if not src.is_file():
+            raise AgiGoF0ReadinessError(
+                "SELF_TEST_FAILED",
+                f"artefato base ausente para staging do autoteste: {rel_path}",
+            )
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+
+
+def _mutate_missing_schema(tmp_root: Path) -> None:
+    (tmp_root / EXPECTED_AGI_GO_SCHEMAS[0]).unlink()
+
+
+def _mutate_extra_schema(tmp_root: Path) -> None:
+    extra_path = tmp_root / CONTRACTS_DIR_REL / "AGI-GO-UNREGISTERED-999.schema.json"
+    shutil.copy2(tmp_root / EXPECTED_AGI_GO_SCHEMAS[0], extra_path)
+
+
+def _mutate_inject_go_file(tmp_root: Path) -> None:
+    go_file = tmp_root / "runtime" / "premature_agent.go"
+    go_file.parent.mkdir(parents=True, exist_ok=True)
+    go_file.write_text("package runtime\n", encoding="utf-8")
+
+
+def _mutate_implementation_lock(tmp_root: Path) -> None:
+    matrix_path = tmp_root / ADVERSARIAL_MATRIX_REL
+    matrix_doc, _ = load_strict_json_file(matrix_path)
+    matrix_doc["epistemic_locks"]["implementation"] = "AUTHORIZED"
+    matrix_path.write_text(
+        json.dumps(matrix_doc, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _mutate_promote_b01_closed_verified(tmp_root: Path) -> None:
+    matrix_path = tmp_root / ADVERSARIAL_MATRIX_REL
+    matrix_doc, _ = load_strict_json_file(matrix_path)
+    for entry in matrix_doc["blockers"]:
+        if entry.get("id") == "AGI-GO-B01":
+            entry["status"] = "CLOSED_VERIFIED"
+            break
+    matrix_path.write_text(
+        json.dumps(matrix_doc, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _mutate_schema_x_aos_version(tmp_root: Path) -> None:
+    schema_path = tmp_root / EXPECTED_AGI_GO_SCHEMAS[0]
+    schema_doc, _ = load_strict_json_file(schema_path)
+    schema_doc["x-aos-contract"]["version"] = "2.0.0-tampered"
+    schema_path.write_text(
+        json.dumps(schema_doc, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _mutate_b01_evidence_status(tmp_root: Path) -> None:
+    matrix_path = tmp_root / ADVERSARIAL_MATRIX_REL
+    matrix_doc, _ = load_strict_json_file(matrix_path)
+    for entry in matrix_doc["blockers"]:
+        if entry.get("id") == "AGI-GO-B01":
+            entry["evidence_status"] = "COLLECTED"
+            break
+    matrix_path.write_text(
+        json.dumps(matrix_doc, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _make_self_test_cases() -> tuple[tuple[str, bool, str | None, Callable[[Path], None]], ...]:
+    return (
+        ("clean_f0_baseline_passes", True, None, lambda _root: None),
+        (
+            "reject_missing_agi_go_schema",
+            False,
+            "SCHEMA_INVENTORY_MISMATCH",
+            _mutate_missing_schema,
+        ),
+        ("reject_extra_agi_go_schema", False, "SCHEMA_INVENTORY_MISMATCH", _mutate_extra_schema),
+        ("reject_injected_go_file", False, "GO_SOURCE_FILE_FORBIDDEN", _mutate_inject_go_file),
+        (
+            "reject_mutated_implementation_lock",
+            False,
+            "EPISTEMIC_LOCK_VIOLATION",
+            _mutate_implementation_lock,
+        ),
+        (
+            "reject_premature_b01_promotion",
+            False,
+            "BLOCKER_PREMATURE_PROMOTION",
+            _mutate_promote_b01_closed_verified,
+        ),
+        (
+            "reject_schema_x_aos_version_drift",
+            False,
+            "SCHEMA_METADATA_MISMATCH",
+            _mutate_schema_x_aos_version,
+        ),
+        (
+            "reject_b01_evidence_status_promotion",
+            False,
+            "BLOCKER_PREMATURE_PROMOTION",
+            _mutate_b01_evidence_status,
+        ),
     )
 
 
 def run_self_test(repo_root: Path = REPO_ROOT_DEFAULT) -> ReadinessReport:
-    """Executa autoteste determinístico fail-closed compatível com `python3 -O`."""
-    raise AgiGoF0ReadinessError(
-        "NOT_IMPLEMENTED",
-        f"autoteste F0 pendente de implementação completa para {repo_root.as_posix()}",
+    """Executa validação do repositório + autoteste negativo isolado sem uso de `assert`."""
+    resolved_root = repo_root.resolve()
+    baseline_report = verify_f0_readiness(resolved_root)
+
+    violations: list[Violation] = list(baseline_report.violations)
+    case_records: list[dict[str, Any]] = []
+    cases_passed = 0
+    cases_failed = 0
+
+    for case_id, expect_pass, expected_code, mutator in _make_self_test_cases():
+        with tempfile.TemporaryDirectory(prefix="agi-go-f0-selftest-") as tmp_dir:
+            tmp_root = Path(tmp_dir)
+            _stage_minimal_f0_workspace(resolved_root, tmp_root)
+            mutator(tmp_root)
+            case_report = verify_f0_readiness(tmp_root)
+
+        observed_codes = sorted({v.code for v in case_report.violations})
+        if expect_pass:
+            case_ok = case_report.passed and len(observed_codes) == 0
+        else:
+            case_ok = (not case_report.passed) and (
+                expected_code is None or expected_code in observed_codes
+            )
+
+        if case_ok:
+            cases_passed += 1
+        else:
+            cases_failed += 1
+            violations.append(
+                Violation(
+                    "SELF_TEST_FAILED",
+                    f"falha no autoteste {case_id!r}: esperado passed={expect_pass} "
+                    f"e código={expected_code!r}, obtido passed={case_report.passed} "
+                    f"e códigos={observed_codes}",
+                )
+            )
+
+        case_records.append(
+            {
+                "case_id": case_id,
+                "expected_code": expected_code,
+                "expected_pass": expect_pass,
+                "observed_codes": observed_codes,
+                "passed": case_ok,
+            }
+        )
+
+    self_test_violations = _dedupe_and_sort_violations(
+        [v for v in violations if v.code == "SELF_TEST_FAILED"]
     )
+    self_test_check = CheckResult(
+        name="self_test_negative_mutations",
+        passed=cases_failed == 0 and len(self_test_violations) == 0,
+        code="OK" if cases_failed == 0 and len(self_test_violations) == 0 else "FAIL_CLOSED",
+        violations=self_test_violations,
+        details={
+            "cases_failed": cases_failed,
+            "cases_passed": cases_passed,
+            "cases_total": len(case_records),
+        },
+    )
+
+    sorted_violations = _dedupe_and_sort_violations(violations)
+    passed = baseline_report.passed and self_test_check.passed and len(sorted_violations) == 0
+    return ReadinessReport(
+        mode="self_test",
+        repo_root=resolved_root.as_posix(),
+        passed=passed,
+        status="VERIFIED_SELF_TEST" if passed else "REJECTED_FAIL_CLOSED",
+        checks=(*baseline_report.checks, self_test_check),
+        violations=sorted_violations,
+        schemas=baseline_report.schemas,
+        blockers=baseline_report.blockers,
+        required_artifacts_sha256=baseline_report.required_artifacts_sha256,
+        self_test_summary={
+            "baseline_verified": baseline_report.passed,
+            "cases": case_records,
+            "cases_failed": cases_failed,
+            "cases_passed": cases_passed,
+            "cases_total": len(case_records),
+        },
+    )
+
+
+def format_report_json(report: ReadinessReport) -> str:
+    """Serializa o relatório em JSON determinístico com chaves ordenadas."""
+    return json.dumps(report.to_dict(), ensure_ascii=False, indent=2, sort_keys=True)
 
 
 def _build_arg_parser() -> argparse.ArgumentParser:

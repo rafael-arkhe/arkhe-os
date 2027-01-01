@@ -12,7 +12,7 @@
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 use std::thread;
 
@@ -23,17 +23,19 @@ use arkhe_usf::contracts::{
     CausalOrderBasis, EffectLedgerRef, GenerationFencingGuard, HybridLogicalClock,
     IdempotencyKeyDerivation, IdentityBindingScope, IdentityBindingScopeKind,
     IdentityLifecycleState, ImmutableCoreContractRefs, OutboxStatus, ProtocolIdentityClaim,
-    ProtocolIdentityType, TraceCorrelation, TransactionalOutboxRecord, AOS_CAUSALITY_CONTRACT_ID,
-    AOS_CAUSALITY_SCHEMA_VERSION, AOS_CORE_AUTH_CONTRACT_ID, AOS_CORE_EFFECT_CONTRACT_ID,
-    AOS_IDENTITY_BINDING_CONTRACT_ID, AOS_IDENTITY_BINDING_SCHEMA_VERSION, AOS_INTENT_CONTRACT_ID,
+    ProtocolIdentityType, TraceCorrelation, TransactionalOutboxRecord, UsfError,
+    AOS_CAUSALITY_CONTRACT_ID, AOS_CAUSALITY_SCHEMA_VERSION, AOS_CORE_AUTH_CONTRACT_ID,
+    AOS_CORE_EFFECT_CONTRACT_ID, AOS_IDENTITY_BINDING_CONTRACT_ID,
+    AOS_IDENTITY_BINDING_SCHEMA_VERSION, AOS_INTENT_CONTRACT_ID,
     AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR, AOS_INTENT_SCHEMA_VERSION, USF_FREEZE_GATE_CODE,
 };
 use arkhe_usf::execution_broker::{
     compute_arguments_digest, compute_capability_digest, compute_delegation_chain_digest,
     sign_approval_reference, AosAuthDecision, AosDispatchRequest, ArkheCapability,
-    DeterministicClock, ExecutionBroker, ProcessStartIdentity, AOS_AUTH_001_ARGS_DOMAIN,
+    BitstringStatusBinding, BitstringStatusPurpose, DeterministicClock, ExecutionBroker,
+    ProcessStartIdentity, W3cBitstringStatusList, AOS_AUTH_001_ARGS_DOMAIN,
     AOS_AUTH_001_CANONICALIZATION_PROFILE, AOS_AUTH_001_EPISTEMIC_STATUS,
-    AOS_AUTH_001_INTENT_TRANSITION, AOS_AUTH_001_VERSION,
+    AOS_AUTH_001_INTENT_TRANSITION, AOS_AUTH_001_VERSION, AOS_REVOCATION_CODE_REVOKED_AT_USE,
 };
 use ed25519_dalek::SigningKey;
 use serde_json::json;
@@ -1024,4 +1026,460 @@ fn schema_artifact_declares_g0_vectors_and_epistemic_discipline() {
         schema["$defs"]["AuthorizationDecision"]["properties"]["contract_version"]["const"],
         AOS_AUTH_001_VERSION
     );
+}
+
+/// `P4-R2` (`ADV-SA-04`):
+/// Teste de integração concorrente em processo único combinando mutação de uma
+/// W3C Bitstring Status List v1.0 imediatamente antes do aceite no receptor-alvo
+/// (`ExecutionBroker`) e disputa concorrente de `max_uses`, provando:
+/// 1. Nenhuma chamada é aceita após a mutação do bit (`UsfError::RevokedAtUse` / `REVOKED_AT_USE`);
+/// 2. `max_uses` permanece estritamente linearizado sem dupla execução;
+/// 3. Revogação na capacidade pai propaga em cascata para delegadas e rollback/índice inválido falham fechados.
+#[test]
+fn adv_sa_04_rejects_toctou_bitstring_revocation_at_use_and_linearizes_max_uses() {
+    // -------------------------------------------------------------------------
+    // Fase 1: Janela TOCTOU determinística sincronizada por `Barrier` entre
+    // thread revogadora mutando o bit da W3C Bitstring Status List imediatamente
+    // antes do aceite no receptor-alvo e thread despachante submetendo decisão
+    // já emitida enquanto o bit ainda era `0`.
+    // -------------------------------------------------------------------------
+    let clock_p1 = Arc::new(DeterministicClock::new(5_000));
+    let broker_key_p1 = SigningKey::from_bytes(&[0x61; 32]);
+    let approver_key_p1 = SigningKey::from_bytes(&[0x62; 32]);
+    let mut broker_p1 = ExecutionBroker::with_signing_key(
+        "broker.aos.p4r2.phase1",
+        "broker-ed25519-p4r2-01",
+        broker_key_p1,
+        1,
+        clock_p1,
+    );
+    broker_p1.register_approver_key("approver-p4r2-01", approver_key_p1.verifying_key());
+    let broker_p1 = Arc::new(broker_p1);
+
+    let status_list_p1 = Arc::new(
+        W3cBitstringStatusList::new(
+            "https://status.arkhe.local/bsl/p4-r2-phase1",
+            BitstringStatusPurpose::Revocation,
+            1,
+        )
+        .expect("criar W3C Bitstring Status List v1.0"),
+    );
+    assert!(!status_list_p1.is_revoked(42).expect("consultar bit 42"));
+
+    let cap_p1 = build_root_capability(
+        "cap-p4r2-toctou",
+        "kms:sign-payout",
+        &["sign"],
+        3,
+        1,
+        50_000_000_000,
+        1,
+    );
+    broker_p1
+        .register_capability(cap_p1)
+        .expect("registrar capacidade fase 1");
+    broker_p1
+        .bind_bitstring_status_revocation(
+            "cap-p4r2-toctou",
+            BitstringStatusBinding {
+                status_list_id: status_list_p1.status_list_id().to_string(),
+                status_list_index: 42,
+                status_purpose: BitstringStatusPurpose::Revocation,
+                minimum_sequence: 1,
+            },
+            Arc::clone(&status_list_p1) as Arc<_>,
+        )
+        .expect("vincular W3C Bitstring Status List à capacidade");
+
+    // Emitir decisão e aprovação válidas ANTES da revogação (bit 42 == 0).
+    let proc_p1 = sample_process_identity(7101, 4_000_000_000);
+    let args_p1 = json!({"tx": "0xdeadbeef", "amount_cents": 5000});
+    let args_digest_p1 = compute_arguments_digest(&args_p1).expect("digest args fase 1");
+    let approval_p1 = sign_approval_reference(
+        "req-p4r2-toctou-001",
+        &args_digest_p1,
+        "kms:sign-payout",
+        "sign",
+        50_000_000_000,
+        "human.approver.p4r2",
+        "approver-p4r2-01",
+        &approver_key_p1,
+    )
+    .expect("assinar aprovação fase 1");
+    let decision_p1 = broker_p1
+        .issue_auth_decision(
+            "cap-p4r2-toctou",
+            "dec-p4r2-toctou-001",
+            "req-p4r2-toctou-001",
+            "sign",
+            &args_p1,
+            "nonce-p4r2-toctou-00000001",
+            proc_p1.clone(),
+            true,
+            Some(approval_p1),
+        )
+        .expect("decisão deve ser emitida enquanto bit 42 == 0");
+    let dispatch_p1 = build_dispatch_from_decision(&decision_p1, args_p1);
+    let guard_p1 = build_test_cross_plane_guard(
+        &decision_p1.decision_id,
+        "kms:sign-payout",
+        "sign",
+        1,
+        "domain.p4r2.phase1",
+        5_000,
+        1,
+    );
+
+    // Sincronizar revogadora e despachante em processo único com Barrier:
+    // revogadora muta o bit 42 imediatamente antes do despacho chegar ao receptor-alvo.
+    let ready_barrier = Arc::new(Barrier::new(2));
+    let revoked_barrier = Arc::new(Barrier::new(2));
+    let executed_p1 = Arc::new(AtomicUsize::new(0));
+
+    let revoker_handle = {
+        let list = Arc::clone(&status_list_p1);
+        let ready = Arc::clone(&ready_barrier);
+        let revoked = Arc::clone(&revoked_barrier);
+        thread::spawn(move || {
+            ready.wait();
+            let seq = list.revoke_index(42).expect("mutar bit 42 na BSL");
+            revoked.wait();
+            seq
+        })
+    };
+
+    let dispatcher_handle = {
+        let broker = Arc::clone(&broker_p1);
+        let ready = Arc::clone(&ready_barrier);
+        let revoked = Arc::clone(&revoked_barrier);
+        let exec_counter = Arc::clone(&executed_p1);
+        thread::spawn(move || {
+            ready.wait();
+            revoked.wait();
+            broker.dispatch_external_effect_guarded(
+                &decision_p1,
+                &dispatch_p1,
+                &proc_p1,
+                Some(&guard_p1),
+                || {
+                    exec_counter.fetch_add(1, Ordering::SeqCst);
+                    Ok(b"must-never-execute-after-revocation".to_vec())
+                },
+            )
+        })
+    };
+
+    let new_seq = revoker_handle.join().expect("thread revogadora sem panic");
+    assert_eq!(new_seq, 2);
+    let dispatch_err = dispatcher_handle
+        .join()
+        .expect("thread despachante sem panic")
+        .expect_err(
+            "despacho imediatamente após mutação do bit deve ser rejeitado (REVOKED_AT_USE)",
+        );
+    assert!(
+        matches!(
+            &dispatch_err,
+            UsfError::RevokedAtUse {
+                capability_id,
+                status_list_id,
+                bit_index: 42,
+                sequence: 2,
+                ..
+            } if capability_id == "cap-p4r2-toctou"
+                && status_list_id == "https://status.arkhe.local/bsl/p4-r2-phase1"
+        ),
+        "esperado UsfError::RevokedAtUse para índice 42 / seq 2, obtido: {dispatch_err}"
+    );
+    assert!(
+        dispatch_err
+            .to_string()
+            .contains(AOS_REVOCATION_CODE_REVOKED_AT_USE),
+        "mensagem de erro deve conter {AOS_REVOCATION_CODE_REVOKED_AT_USE}: {dispatch_err}"
+    );
+    assert_eq!(executed_p1.load(Ordering::SeqCst), 0);
+    assert!(broker_p1
+        .intent_ledger_snapshot()
+        .expect("snapshot ledger fase 1")
+        .is_empty());
+    assert_eq!(
+        broker_p1
+            .capability_lease("cap-p4r2-toctou")
+            .expect("consultar lease")
+            .expect("lease existente")
+            .consumed_uses,
+        0
+    );
+    // Isolamento MSB-first W3C BSL v1.0: bit 42 revogado; vizinhos 41 e 43 intactos.
+    assert!(status_list_p1.is_revoked(42).expect("bit 42"));
+    assert!(!status_list_p1.is_revoked(41).expect("bit 41"));
+    assert!(!status_list_p1.is_revoked(43).expect("bit 43"));
+
+    // -------------------------------------------------------------------------
+    // Fase 2: Corrida concorrente real em processo único (`16` despachantes +
+    // `1` revogadora liberados simultaneamente por `Barrier::new(17)`) disputando
+    // `max_uses = 3`, seguida por onda pós-revogação de `8` despachos pré-emitidos.
+    // -------------------------------------------------------------------------
+    let clock_p2 = Arc::new(DeterministicClock::new(6_000));
+    let broker_key_p2 = SigningKey::from_bytes(&[0x63; 32]);
+    let approver_key_p2 = SigningKey::from_bytes(&[0x64; 32]);
+    let mut broker_p2 = ExecutionBroker::with_signing_key(
+        "broker.aos.p4r2.phase2",
+        "broker-ed25519-p4r2-02",
+        broker_key_p2,
+        1,
+        clock_p2,
+    );
+    broker_p2.register_approver_key("approver-p4r2-02", approver_key_p2.verifying_key());
+    let broker_p2 = Arc::new(broker_p2);
+
+    let status_list_p2 = Arc::new(
+        W3cBitstringStatusList::new(
+            "https://status.arkhe.local/bsl/p4-r2-phase2",
+            BitstringStatusPurpose::Revocation,
+            10,
+        )
+        .expect("criar BSL fase 2"),
+    );
+
+    const RACE_DISPATCHERS: usize = 16;
+    const POST_REVOCATION_WAVE: usize = 8;
+    const MAX_USES: usize = 3;
+    const BIT_INDEX: u32 = 777;
+
+    let cap_p2 = build_root_capability(
+        "cap-p4r2-race",
+        "kms:sign-batch",
+        &["sign"],
+        MAX_USES as u64,
+        1,
+        60_000_000_000,
+        1,
+    );
+    broker_p2
+        .register_capability(cap_p2.clone())
+        .expect("registrar capacidade fase 2");
+    broker_p2
+        .bind_bitstring_status_revocation(
+            "cap-p4r2-race",
+            BitstringStatusBinding {
+                status_list_id: status_list_p2.status_list_id().to_string(),
+                status_list_index: BIT_INDEX,
+                status_purpose: BitstringStatusPurpose::Revocation,
+                minimum_sequence: 10,
+            },
+            Arc::clone(&status_list_p2) as Arc<_>,
+        )
+        .expect("vincular BSL fase 2");
+
+    // Também registrar capacidade delegada para validar cascata na Fase 3.
+    let child_cap_p2 =
+        build_delegated_capability(&cap_p2, "cap-p4r2-race-child", 2, 55_000_000_000);
+    broker_p2
+        .register_capability(child_cap_p2)
+        .expect("registrar capacidade delegada");
+
+    let proc_p2 = sample_process_identity(7202, 5_000_000_000);
+    let args_p2 = json!({"batch_id": "p4-r2-race", "chain_id": 42161});
+    let args_digest_p2 = compute_arguments_digest(&args_p2).expect("digest args fase 2");
+
+    let build_job = |idx: usize, cap_id: &str| {
+        let req_id = format!("req-p4r2-{cap_id}-{idx:02}");
+        let deadline = if cap_id == "cap-p4r2-race-child" {
+            55_000_000_000
+        } else {
+            60_000_000_000
+        };
+        let approval = sign_approval_reference(
+            &req_id,
+            &args_digest_p2,
+            "kms:sign-batch",
+            "sign",
+            deadline,
+            "human.approver.p4r2",
+            "approver-p4r2-02",
+            &approver_key_p2,
+        )
+        .expect("assinar approval");
+        let decision = broker_p2
+            .issue_auth_decision(
+                cap_id,
+                format!("dec-p4r2-{cap_id}-{idx:02}"),
+                req_id,
+                "sign",
+                &args_p2,
+                format!("nonce-p4r2-{cap_id}-{idx:04}"),
+                proc_p2.clone(),
+                true,
+                Some(approval),
+            )
+            .expect("emitir decisão antes da revogação");
+        let dispatch = build_dispatch_from_decision(&decision, args_p2.clone());
+        let guard = build_test_cross_plane_guard(
+            &decision.decision_id,
+            "kms:sign-batch",
+            "sign",
+            1,
+            &format!("domain.p4r2.{cap_id}.{idx:02}"),
+            6_000,
+            1,
+        );
+        (decision, dispatch, guard)
+    };
+
+    let race_jobs: Vec<_> = (0..RACE_DISPATCHERS)
+        .map(|i| build_job(i, "cap-p4r2-race"))
+        .collect();
+    let post_wave_jobs: Vec<_> = (RACE_DISPATCHERS..(RACE_DISPATCHERS + POST_REVOCATION_WAVE))
+        .map(|i| build_job(i, "cap-p4r2-race"))
+        .collect();
+    let child_post_job = build_job(99, "cap-p4r2-race-child");
+
+    let race_barrier = Arc::new(Barrier::new(RACE_DISPATCHERS + 1));
+    let revoked_completed = Arc::new(AtomicBool::new(false));
+    let executed_p2 = Arc::new(AtomicUsize::new(0));
+
+    let race_revoker = {
+        let list = Arc::clone(&status_list_p2);
+        let barrier = Arc::clone(&race_barrier);
+        let done = Arc::clone(&revoked_completed);
+        thread::spawn(move || {
+            barrier.wait();
+            let seq = list.revoke_index(BIT_INDEX).expect("revogar bit 777");
+            done.store(true, Ordering::SeqCst);
+            seq
+        })
+    };
+
+    let mut race_handles = Vec::with_capacity(RACE_DISPATCHERS);
+    for (decision, dispatch, guard) in race_jobs {
+        let broker = Arc::clone(&broker_p2);
+        let barrier = Arc::clone(&race_barrier);
+        let done = Arc::clone(&revoked_completed);
+        let proc_ref = proc_p2.clone();
+        let exec_counter = Arc::clone(&executed_p2);
+        race_handles.push(thread::spawn(move || {
+            barrier.wait();
+            let observed_revoked_before_call = done.load(Ordering::SeqCst);
+            let res = broker.dispatch_external_effect_guarded(
+                &decision,
+                &dispatch,
+                &proc_ref,
+                Some(&guard),
+                || {
+                    exec_counter.fetch_add(1, Ordering::SeqCst);
+                    Ok(b"signed-batch".to_vec())
+                },
+            );
+            (observed_revoked_before_call, res)
+        }));
+    }
+
+    assert_eq!(race_revoker.join().expect("revogadora fase 2"), 11);
+
+    let mut accepted_tokens = Vec::new();
+    for handle in race_handles {
+        let (started_after_revocation, res) = handle.join().expect("despachante fase 2");
+        match res {
+            Ok((reservation, _outcome)) => {
+                assert!(
+                    !started_after_revocation,
+                    "nenhuma chamada iniciada após a revogação pode ser aceita (TOCTOU)"
+                );
+                accepted_tokens.push(reservation.use_sequence_token);
+            }
+            Err(err) => {
+                assert!(
+                    matches!(
+                        err,
+                        UsfError::RevokedAtUse { .. } | UsfError::PolicyDenied { .. }
+                    ),
+                    "erro inesperado na corrida concorrente: {err}"
+                );
+            }
+        }
+    }
+
+    assert!(
+        accepted_tokens.len() <= MAX_USES,
+        "linearização de max_uses violada: {} > {MAX_USES}",
+        accepted_tokens.len()
+    );
+    assert_eq!(
+        executed_p2.load(Ordering::SeqCst),
+        accepted_tokens.len(),
+        "contagem de execuções deve ser exatamente igual às reservas linearizadas (sem dupla execução)"
+    );
+    let expected_tokens: BTreeSet<u64> = (1..=(accepted_tokens.len() as u64)).collect();
+    let observed_tokens: BTreeSet<u64> = accepted_tokens.iter().copied().collect();
+    assert_eq!(
+        observed_tokens, expected_tokens,
+        "use_sequence_token deve permanecer contíguo e sem duplicatas"
+    );
+
+    // Onda pós-revogação: TODAS as 8 decisões pré-emitidas devem falhar com REVOKED_AT_USE.
+    let accepted_before_wave = executed_p2.load(Ordering::SeqCst);
+    for (decision, dispatch, guard) in post_wave_jobs {
+        let err = broker_p2
+            .dispatch_external_effect_guarded(&decision, &dispatch, &proc_p2, Some(&guard), || {
+                executed_p2.fetch_add(1, Ordering::SeqCst);
+                Ok(b"post-revocation-never".to_vec())
+            })
+            .expect_err("toda chamada pós-revogação deve falhar com REVOKED_AT_USE");
+        assert!(
+            matches!(
+                err,
+                UsfError::RevokedAtUse {
+                    bit_index: BIT_INDEX,
+                    sequence: 11,
+                    ..
+                }
+            ),
+            "esperado UsfError::RevokedAtUse na onda pós-revogação, obtido: {err}"
+        );
+    }
+    assert_eq!(executed_p2.load(Ordering::SeqCst), accepted_before_wave);
+
+    // -------------------------------------------------------------------------
+    // Fase 3: Cascata de revogação em capacidade delegada + fail-closed em
+    // rollback de sequência e índice fora da faixa.
+    // -------------------------------------------------------------------------
+    let (child_dec, child_disp, child_guard) = child_post_job;
+    let child_err = broker_p2
+        .dispatch_external_effect_guarded(
+            &child_dec,
+            &child_disp,
+            &proc_p2,
+            Some(&child_guard),
+            || Ok(b"child-never".to_vec()),
+        )
+        .expect_err("revogação do pai na W3C BSL deve revogar em cascata a capacidade delegada");
+    assert!(
+        matches!(
+            child_err,
+            UsfError::RevokedAtUse {
+                bit_index: BIT_INDEX,
+                sequence: 11,
+                ..
+            }
+        ),
+        "esperado UsfError::RevokedAtUse na cascata delegada, obtido: {child_err}"
+    );
+
+    // Rollback de minimum_sequence e índice fora da faixa devem falhar fechados.
+    broker_p2
+        .bind_bitstring_status_revocation(
+            "cap-p4r2-race",
+            BitstringStatusBinding {
+                status_list_id: status_list_p2.status_list_id().to_string(),
+                status_list_index: BIT_INDEX,
+                status_purpose: BitstringStatusPurpose::Revocation,
+                minimum_sequence: 1,
+            },
+            Arc::clone(&status_list_p2) as Arc<_>,
+        )
+        .expect_err("rollback de minimum_sequence deve ser rejeitado fail-closed");
+    status_list_p2
+        .revoke_index(u32::MAX)
+        .expect_err("índice fora da faixa da W3C BSL deve falhar fechado");
 }

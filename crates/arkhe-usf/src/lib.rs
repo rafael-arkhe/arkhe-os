@@ -102,8 +102,8 @@ pub use crate::econ_isolation::{
 };
 pub use crate::execution_broker::{
     BitstringRevocationCheckResult, BitstringStatusBinding, BitstringStatusPurpose,
-    W3cBitstringRevocationVerifier, ADV_SA_04_CONTROL_ID, AOS_REVOCATION_CODE_REVOKED_AT_USE,
-    W3C_BITSTRING_MIN_BYTES, W3C_BITSTRING_STATUS_LIST_PROFILE,
+    W3cBitstringRevocationVerifier, W3cBitstringStatusList, ADV_SA_04_CONTROL_ID,
+    AOS_REVOCATION_CODE_REVOKED_AT_USE, W3C_BITSTRING_MIN_BYTES, W3C_BITSTRING_STATUS_LIST_PROFILE,
 };
 pub use crate::labs_f7::{
     default_repo_root, verify_c11_binding, verify_hog_cli_c11_binding,

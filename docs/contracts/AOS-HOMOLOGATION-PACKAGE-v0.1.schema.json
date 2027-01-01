@@ -15,6 +15,7 @@
     "homologation_status": "NOT_ESTABLISHED",
     "reproduction_status": "PENDING",
     "freeze_status": "FREEZE_NOT_AUTHORIZED",
+    "pqc_transition_policy": "AOS-PQC-TRANSITION-POLICY-v0.1",
     "pref_pei_epistemic_lock": "PREF/PEI != prova criptográfica ou garantia formal de não-vazamento",
     "g12_independent_verifier_rule": "verifier_identity != executor_identity",
     "closed_contracts": [

@@ -98,6 +98,19 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
         self.assertTrue(review["read_only"])
         self.assertFalse(review["auto_promotion_allowed"])
 
+        # Verificação semântica da matriz, paridade AACA e resolução de refs AOS.
+        checks_by_name = {check["name"]: check for check in payload["checks"]}
+        self.assertIn("semantic_matrix_and_ref_integrity", checks_by_name)
+        semantic_check = checks_by_name["semantic_matrix_and_ref_integrity"]
+        self.assertTrue(semantic_check["passed"])
+        self.assertEqual(semantic_check["details"]["epistemic_ladder_count"], 6)
+        self.assertEqual(semantic_check["details"]["verified_invariants_count"], 12)
+        self.assertEqual(semantic_check["details"]["verified_threats_count"], 20)
+        self.assertEqual(semantic_check["details"]["verified_logical_contracts_count"], 18)
+        self.assertEqual(semantic_check["details"]["aaca_mapping_mode"], "READ_ONLY")
+        self.assertEqual(semantic_check["details"]["aaca_target_loop_id"], "u9d5cRrs1Gw")
+        self.assertGreater(semantic_check["details"]["resolved_immutable_refs_count"], 0)
+
         # Inventário fechado dos 8 schemas AGI-GO.
         self.assertEqual(len(payload["schemas"]), 8)
         schema_paths = tuple(item["path"] for item in payload["schemas"])
@@ -140,7 +153,7 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
         summary = payload["self_test_summary"]
         self.assertTrue(summary["baseline_verified"])
         self.assertEqual(summary["cases_failed"], 0)
-        self.assertGreaterEqual(summary["cases_total"], 8)
+        self.assertEqual(summary["cases_total"], 13)
         self.assertEqual(summary["cases_passed"], summary["cases_total"])
 
     def test_rejects_missing_and_extra_agi_go_schema(self) -> None:
@@ -369,7 +382,7 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
             self.assertFalse(payload["passed"])
             self.assertEqual(payload["status"], "REJECTED_FAIL_CLOSED")
             codes = {v["code"] for v in payload["violations"]}
-            self.assertIn("SCHEMA_METADATA_MISMATCH", codes)
+            self.assertIn("EPISTEMIC_LADDER_PARITY_VIOLATION", codes)
             self.assertTrue(
                 any(
                     "properties.epistemic_label.enum" in v["message"] for v in payload["violations"]
@@ -387,7 +400,7 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
             report = verifier.verify_f0_readiness(tmp_root)
             self.assertFalse(report.passed)
             codes = {v.code for v in report.violations}
-            self.assertIn("SCHEMA_METADATA_MISMATCH", codes)
+            self.assertIn("EPISTEMIC_LADDER_PARITY_VIOLATION", codes)
 
         # 3. Auto-homologação AACA habilitada (auto_homologation_allowed=True) via CLI -O.
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -403,7 +416,7 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
             self.assertFalse(payload["passed"])
             self.assertEqual(payload["status"], "REJECTED_FAIL_CLOSED")
             codes = {v["code"] for v in payload["violations"]}
-            self.assertIn("SCHEMA_METADATA_MISMATCH", codes)
+            self.assertIn("AACA_MAPPING_CONTRACT_VIOLATION", codes)
             self.assertTrue(
                 any("auto_homologation_allowed" in v["message"] for v in payload["violations"])
             )
@@ -419,7 +432,7 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
             report = verifier.verify_f0_readiness(tmp_root)
             self.assertFalse(report.passed)
             codes = {v.code for v in report.violations}
-            self.assertIn("SCHEMA_METADATA_MISMATCH", codes)
+            self.assertIn("AACA_MAPPING_CONTRACT_VIOLATION", codes)
 
         # 5. Drift em matrix.epistemic_ladder divergindo do schema.
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -432,7 +445,76 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
             report = verifier.verify_f0_readiness(tmp_root)
             self.assertFalse(report.passed)
             codes = {v.code for v in report.violations}
-            self.assertIn("SCHEMA_METADATA_MISMATCH", codes)
+            self.assertIn("MATRIX_SEMANTIC_INTEGRITY_VIOLATION", codes)
+
+    def test_rejects_semantic_matrix_epistemic_aaca_and_ref_mutations(self) -> None:
+        def mutate_epistemic_label_enum(tmp_root: Path) -> None:
+            schema_path = tmp_root / verifier.EVIDENCE_REPLAY_SCHEMA_REL
+            doc = json.loads(schema_path.read_text(encoding="utf-8"))
+            doc["properties"]["epistemic_label"]["enum"][1] = "SPECIFIED_DRAFT"
+            schema_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        def mutate_aaca_auto_homologation(tmp_root: Path) -> None:
+            schema_path = tmp_root / verifier.EVIDENCE_REPLAY_SCHEMA_REL
+            doc = json.loads(schema_path.read_text(encoding="utf-8"))
+            doc["x-aos-contract"]["aaca_epistemic_mapping"]["auto_homologation_allowed"] = True
+            doc["x-aos-contract"]["aaca_epistemic_mapping"]["mode"] = "READ_WRITE"
+            doc["x-aos-contract"]["aaca_epistemic_mapping"]["target_loop_id"] = "tamperedLoopId"
+            schema_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        def mutate_unresolved_immutable_ref(tmp_root: Path) -> None:
+            schema_path = tmp_root / verifier.EXPECTED_AGI_GO_SCHEMAS[0]
+            doc = json.loads(schema_path.read_text(encoding="utf-8"))
+            first_key = next(iter(doc["x-aos-contract"]["immutable_contract_refs"]))
+            doc["x-aos-contract"]["immutable_contract_refs"][first_key] = (
+                "https://arkhe.computer/schemas/aos/v1/AOS-NONEXISTENT-999.schema.json"
+            )
+            schema_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        def mutate_matrix_semantic_inventory(tmp_root: Path) -> None:
+            matrix_path = tmp_root / verifier.ADVERSARIAL_MATRIX_REL
+            doc = json.loads(matrix_path.read_text(encoding="utf-8"))
+            doc["invariants"] = []
+            doc["threats"] = []
+            doc["logical_message_contracts"] = doc["logical_message_contracts"][:-1]
+            doc["epistemic_ladder"] = list(reversed(doc["epistemic_ladder"]))
+            matrix_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        cases = (
+            (
+                "epistemic_label_enum_drift",
+                mutate_epistemic_label_enum,
+                "EPISTEMIC_LADDER_PARITY_VIOLATION",
+            ),
+            (
+                "aaca_mapping_mutation",
+                mutate_aaca_auto_homologation,
+                "AACA_MAPPING_CONTRACT_VIOLATION",
+            ),
+            (
+                "unresolved_immutable_contract_ref",
+                mutate_unresolved_immutable_ref,
+                "IMMUTABLE_REF_UNRESOLVED",
+            ),
+            (
+                "matrix_semantic_inventory_emptied",
+                mutate_matrix_semantic_inventory,
+                "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
+            ),
+        )
+
+        for label, mutator, expected_code in cases:
+            with self.subTest(case=label):
+                with tempfile.TemporaryDirectory() as tmp_dir:
+                    tmp_root = self._stage_clean_workspace(tmp_dir)
+                    mutator(tmp_root)
+                    proc = _run_cli_optimized("--repo-root", str(tmp_root), "--json")
+                    self.assertEqual(proc.returncode, 1, proc.stderr)
+                    payload = json.loads(proc.stdout)
+                    self.assertFalse(payload["passed"])
+                    self.assertEqual(payload["status"], "REJECTED_FAIL_CLOSED")
+                    codes = {v["code"] for v in payload["violations"]}
+                    self.assertIn(expected_code, codes)
 
     def test_contracts_guard_workflow_wires_verifier_and_unittest_suite(self) -> None:
         workflow = WORKFLOW_PATH.read_text(encoding="utf-8")

@@ -17,10 +17,16 @@ Valida em modo estritamente somente leitura (read-only) e fail-closed:
    fechado completo `AGI-GO-B01..B18` (`status == "OPEN (BLOCKING)"`,
    `evidence_status == "NOT_COLLECTED"`, `evidence_ref is None`, sem omissões ou
    duplicatas).
-4. Emissão de saída JSON determinística (`sort_keys=True`) com `report_digest`
+4. Integridade semântica da matriz adversarial (`epistemic_ladder` canônica de 6
+   estados, `invariants` `AGI-GO-I01..I12`, `threats` `AGI-GO-T01..T20`,
+   `logical_message_contracts` canônicos de 18 contratos), paridade `AGI.go ↔ AACA`
+   em `AGI-GO-EVIDENCE-REPLAY-001.schema.json` e resolução real em disco de todos
+   os `x-aos-contract.immutable_contract_refs` contra os `$id` de
+   `docs/contracts/AOS-*.schema.json`.
+5. Emissão de saída JSON determinística (`sort_keys=True`) com `report_digest`
    canônico independente de `repo_root` e metadados de revisão independente
    (`verifier_identity != executor_identity`, `D-004`/`AGI-GO-I09`).
-5. Modo `--self-test` compatível com `python3 -O` (zero uso de `assert`),
+6. Modo `--self-test` compatível com `python3 -O` (zero uso de `assert`),
    exercitando casos negativos embutidos em diretório temporário isolado, e
    tratamento fail-closed estruturado (`DEPENDENCY_MISSING`) na ausência de
    `jsonschema`.
@@ -58,16 +64,48 @@ JSON_SCHEMA_DRAFT_2020_12 = "https://json-schema.org/draft/2020-12/schema"
 
 BASELINE_DOC_REL = Path("docs/ARKHE-AGI-GO-V0.1-BASELINE.md")
 ADVERSARIAL_MATRIX_REL = Path("docs/contracts/agi-go-adversarial-matrix-v0.1.json")
+EVIDENCE_REPLAY_SCHEMA_REL = Path("docs/contracts/AGI-GO-EVIDENCE-REPLAY-001.schema.json")
 CONTRACTS_DIR_REL = Path("docs/contracts")
 
-EVIDENCE_REPLAY_SCHEMA_REL = "docs/contracts/AGI-GO-EVIDENCE-REPLAY-001.schema.json"
+EXPECTED_EPISTEMIC_LADDER: tuple[str, ...] = (
+    "HYPOTHESIS",
+    "SPECIFIED",
+    "IMPLEMENTED",
+    "EXPERIMENTALLY_VALIDATED",
+    "REPLICATED",
+    "INDEPENDENTLY_REPRODUCED",
+)
+EXPECTED_INVARIANT_IDS: tuple[str, ...] = tuple(f"AGI-GO-I{idx:02d}" for idx in range(1, 13))
+EXPECTED_THREAT_IDS: tuple[str, ...] = tuple(f"AGI-GO-T{idx:02d}" for idx in range(1, 21))
+EXPECTED_LOGICAL_MESSAGE_CONTRACTS: tuple[str, ...] = (
+    "AGENT_CREATE",
+    "AGENT_REGISTER",
+    "TASK_SUBMIT",
+    "TASK_ASSIGN",
+    "TASK_RESULT",
+    "MODEL_INVOKE",
+    "MODEL_RESPONSE",
+    "MEMORY_QUERY",
+    "MEMORY_WRITE_PROPOSAL",
+    "TOOL_DISCOVER",
+    "TOOL_EXECUTION_REQUEST",
+    "AUTHORIZATION_DECISION",
+    "EFFECT_OUTCOME",
+    "CONTAINMENT_REQUEST",
+    "EVALUATION_SUBMISSION",
+    "MODEL_CHANGE_PROPOSAL",
+    "MODEL_PROMOTION_DECISION",
+    "REPRODUCTION_PACKAGE",
+)
+EXPECTED_AACA_MAPPING_MODE = "READ_ONLY"
+EXPECTED_AACA_TARGET_LOOP_ID = "u9d5cRrs1Gw"
 
 EXPECTED_AGI_GO_SCHEMAS: tuple[str, ...] = (
     "docs/contracts/AGI-GO-CHANGE-APPROVAL-001.schema.json",
     "docs/contracts/AGI-GO-COGNITIVE-DELEGATION-001.schema.json",
     "docs/contracts/AGI-GO-CONTAINMENT-SIGNAL-001.schema.json",
     "docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json",
-    EVIDENCE_REPLAY_SCHEMA_REL,
+    "docs/contracts/AGI-GO-EVIDENCE-REPLAY-001.schema.json",
     "docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json",
     "docs/contracts/AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json",
     "docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json",
@@ -367,7 +405,6 @@ def scan_go_files_recursive(repo_root: Path) -> tuple[str, ...]:
 
 def check_closed_schema_inventory(
     repo_root: Path,
-    matrix_doc: dict[str, Any] | None = None,
 ) -> tuple[CheckResult, tuple[dict[str, Any], ...]]:
     """Verificação 1: inventário fechado dos 8 schemas AGI-GO, Draft 2020-12 e `x-aos-contract`."""
     violations: list[Violation] = []
@@ -495,68 +532,6 @@ def check_closed_schema_inventory(
                         f"encontrado {go_auth!r}",
                     )
                 )
-
-            if rel_path == EVIDENCE_REPLAY_SCHEMA_REL:
-                aaca_mapping = meta.get("aaca_epistemic_mapping")
-                if not isinstance(aaca_mapping, dict):
-                    violations.append(
-                        Violation(
-                            "SCHEMA_METADATA_MISMATCH",
-                            f"{rel_path}: bloco obrigatório "
-                            "`x-aos-contract.aaca_epistemic_mapping` ausente ou inválido",
-                        )
-                    )
-                else:
-                    auto_homolog = aaca_mapping.get("auto_homologation_allowed")
-                    if auto_homolog is not False:
-                        violations.append(
-                            Violation(
-                                "SCHEMA_METADATA_MISMATCH",
-                                f"{rel_path}: x-aos-contract.aaca_epistemic_mapping."
-                                f"auto_homologation_allowed deve ser false, "
-                                f"encontrado {auto_homolog!r}",
-                            )
-                        )
-
-        if rel_path == EVIDENCE_REPLAY_SCHEMA_REL:
-            expected_ladder = (
-                matrix_doc.get("epistemic_ladder") if isinstance(matrix_doc, dict) else None
-            )
-            if (
-                not isinstance(expected_ladder, list)
-                or not expected_ladder
-                or not all(isinstance(item, str) and bool(item.strip()) for item in expected_ladder)
-            ):
-                violations.append(
-                    Violation(
-                        "SCHEMA_METADATA_MISMATCH",
-                        f"{ADVERSARIAL_MATRIX_REL.as_posix()}: `epistemic_ladder` ausente ou "
-                        f"inválido para paridade com {rel_path}",
-                    )
-                )
-            else:
-                props = schema_doc.get("properties")
-                epistemic_label_prop = (
-                    props.get("epistemic_label") if isinstance(props, dict) else None
-                )
-                observed_enum = (
-                    epistemic_label_prop.get("enum")
-                    if isinstance(epistemic_label_prop, dict)
-                    else None
-                )
-                if (
-                    not isinstance(observed_enum, list)
-                    or not all(isinstance(item, str) for item in observed_enum)
-                    or observed_enum != expected_ladder
-                ):
-                    violations.append(
-                        Violation(
-                            "SCHEMA_METADATA_MISMATCH",
-                            f"{rel_path}: properties.epistemic_label.enum ({observed_enum!r}) "
-                            f"diverge de {ADVERSARIAL_MATRIX_REL.as_posix()}#epistemic_ladder "
-                            f"({expected_ladder!r})",
-                        )
-                    )
 
         schema_records.append(
             {
@@ -957,6 +932,317 @@ def check_f0_blockers_b01_b05_inventory(
     return result, tuple(blocker_records), dict(sorted(artifact_hashes.items()))
 
 
+def _validate_closed_id_inventory(
+    raw_items: Any,
+    field_name: str,
+    expected_ids: tuple[str, ...],
+    violations: list[Violation],
+) -> int:
+    """Valida inventário fechado de objetos com `id` único sem omissões ou extras."""
+    if not isinstance(raw_items, list):
+        violations.append(
+            Violation(
+                "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
+                f"lista `{field_name}` ausente ou inválida em {ADVERSARIAL_MATRIX_REL.as_posix()}",
+            )
+        )
+        return 0
+
+    seen_ids: set[str] = set()
+    for idx, entry in enumerate(raw_items):
+        if not isinstance(entry, dict):
+            violations.append(
+                Violation(
+                    "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
+                    f"{field_name}[{idx}] deve ser objeto JSON em "
+                    f"{ADVERSARIAL_MATRIX_REL.as_posix()}",
+                )
+            )
+            continue
+        item_id = entry.get("id")
+        if not isinstance(item_id, str) or not item_id.strip():
+            violations.append(
+                Violation(
+                    "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
+                    f"{field_name}[{idx}] sem identificador `id` válido em "
+                    f"{ADVERSARIAL_MATRIX_REL.as_posix()}",
+                )
+            )
+            continue
+        if item_id in seen_ids:
+            violations.append(
+                Violation(
+                    "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
+                    f"identificador duplicado em {field_name} na matriz adversarial: {item_id!r}",
+                )
+            )
+            continue
+        seen_ids.add(item_id)
+
+    expected_set = set(expected_ids)
+    missing = sorted(expected_set - seen_ids)
+    extra = sorted(seen_ids - expected_set)
+    if missing:
+        violations.append(
+            Violation(
+                "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
+                f"identificador(es) obrigatório(s) ausente(s) em `{field_name}`: {missing}",
+            )
+        )
+    if extra:
+        violations.append(
+            Violation(
+                "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
+                f"identificador(es) não registrado(s) em `{field_name}`: {extra}",
+            )
+        )
+    return len(seen_ids & expected_set)
+
+
+def check_semantic_matrix_and_ref_integrity(
+    resolved_root: Path,
+    matrix_doc: dict[str, Any] | None,
+) -> CheckResult:
+    """Verificação 4: integridade semântica da matriz, paridade AGI.go↔AACA e refs AOS."""
+    violations: list[Violation] = []
+    matrix_ladder: list[str] | None = None
+    verified_invariants = 0
+    verified_threats = 0
+    verified_logical_contracts = 0
+    aaca_mode_observed: Any = None
+    aaca_target_loop_observed: Any = None
+    resolved_immutable_refs_count = 0
+
+    # 1. Integridade semântica da matriz adversarial.
+    if matrix_doc is None:
+        violations.append(
+            Violation(
+                "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
+                f"matriz adversarial indisponível: {ADVERSARIAL_MATRIX_REL.as_posix()}",
+            )
+        )
+    else:
+        raw_ladder = matrix_doc.get("epistemic_ladder")
+        if (
+            not isinstance(raw_ladder, list)
+            or not all(isinstance(item, str) for item in raw_ladder)
+            or tuple(raw_ladder) != EXPECTED_EPISTEMIC_LADDER
+        ):
+            violations.append(
+                Violation(
+                    "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
+                    f"{ADVERSARIAL_MATRIX_REL.as_posix()}#epistemic_ladder deve ser "
+                    f"exatamente {list(EXPECTED_EPISTEMIC_LADDER)!r}, encontrado {raw_ladder!r}",
+                )
+            )
+        else:
+            matrix_ladder = list(raw_ladder)
+
+        verified_invariants = _validate_closed_id_inventory(
+            matrix_doc.get("invariants"),
+            "invariants",
+            EXPECTED_INVARIANT_IDS,
+            violations,
+        )
+        verified_threats = _validate_closed_id_inventory(
+            matrix_doc.get("threats"),
+            "threats",
+            EXPECTED_THREAT_IDS,
+            violations,
+        )
+
+        raw_logical = matrix_doc.get("logical_message_contracts")
+        if not isinstance(raw_logical, list) or not all(
+            isinstance(item, str) and item.strip() for item in raw_logical
+        ):
+            violations.append(
+                Violation(
+                    "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
+                    f"lista `logical_message_contracts` ausente ou inválida em "
+                    f"{ADVERSARIAL_MATRIX_REL.as_posix()}",
+                )
+            )
+        else:
+            seen_contracts: set[str] = set()
+            for contract_name in raw_logical:
+                if contract_name in seen_contracts:
+                    violations.append(
+                        Violation(
+                            "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
+                            f"contrato lógico duplicado em `logical_message_contracts`: "
+                            f"{contract_name!r}",
+                        )
+                    )
+                seen_contracts.add(contract_name)
+            expected_contracts_set = set(EXPECTED_LOGICAL_MESSAGE_CONTRACTS)
+            missing_contracts = sorted(expected_contracts_set - seen_contracts)
+            extra_contracts = sorted(seen_contracts - expected_contracts_set)
+            if missing_contracts:
+                violations.append(
+                    Violation(
+                        "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
+                        f"contrato(s) lógico(s) obrigatório(s) ausente(s) em "
+                        f"`logical_message_contracts`: {missing_contracts}",
+                    )
+                )
+            if extra_contracts:
+                violations.append(
+                    Violation(
+                        "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
+                        f"contrato(s) lógico(s) não registrado(s) em "
+                        f"`logical_message_contracts`: {extra_contracts}",
+                    )
+                )
+            verified_logical_contracts = len(seen_contracts & expected_contracts_set)
+
+    # 2. Paridade AGI.go <-> AACA em AGI-GO-EVIDENCE-REPLAY-001.schema.json.
+    evidence_path = resolved_root / EVIDENCE_REPLAY_SCHEMA_REL
+    try:
+        evidence_doc, _ = load_strict_json_file(evidence_path)
+    except AgiGoF0ReadinessError as exc:
+        violations.append(Violation(exc.code, str(exc)))
+        evidence_doc = None
+
+    if evidence_doc is not None:
+        props = evidence_doc.get("properties")
+        epistemic_label_prop = props.get("epistemic_label") if isinstance(props, dict) else None
+        enum_values = (
+            epistemic_label_prop.get("enum") if isinstance(epistemic_label_prop, dict) else None
+        )
+        expected_ladder_list = (
+            matrix_ladder if matrix_ladder is not None else list(EXPECTED_EPISTEMIC_LADDER)
+        )
+        if (
+            not isinstance(enum_values, list)
+            or not all(isinstance(item, str) for item in enum_values)
+            or enum_values != expected_ladder_list
+            or tuple(enum_values) != EXPECTED_EPISTEMIC_LADDER
+        ):
+            violations.append(
+                Violation(
+                    "EPISTEMIC_LADDER_PARITY_VIOLATION",
+                    f"{EVIDENCE_REPLAY_SCHEMA_REL.as_posix()}#properties.epistemic_label.enum "
+                    f"deve corresponder 1:1 (ordem e conteúdo) a matrix.epistemic_ladder "
+                    f"{list(EXPECTED_EPISTEMIC_LADDER)!r}, encontrado {enum_values!r}",
+                )
+            )
+
+        evidence_meta = evidence_doc.get("x-aos-contract")
+        aaca_mapping = (
+            evidence_meta.get("aaca_epistemic_mapping") if isinstance(evidence_meta, dict) else None
+        )
+        if not isinstance(aaca_mapping, dict):
+            violations.append(
+                Violation(
+                    "AACA_MAPPING_CONTRACT_VIOLATION",
+                    f"{EVIDENCE_REPLAY_SCHEMA_REL.as_posix()}: bloco obrigatório "
+                    "`x-aos-contract.aaca_epistemic_mapping` ausente ou inválido",
+                )
+            )
+        else:
+            aaca_mode_observed = aaca_mapping.get("mode")
+            if aaca_mode_observed != EXPECTED_AACA_MAPPING_MODE:
+                violations.append(
+                    Violation(
+                        "AACA_MAPPING_CONTRACT_VIOLATION",
+                        f"{EVIDENCE_REPLAY_SCHEMA_REL.as_posix()}"
+                        f"#x-aos-contract.aaca_epistemic_mapping.mode deve ser "
+                        f"{EXPECTED_AACA_MAPPING_MODE!r}, encontrado {aaca_mode_observed!r}",
+                    )
+                )
+            auto_homolog = aaca_mapping.get("auto_homologation_allowed")
+            if auto_homolog is not False:
+                violations.append(
+                    Violation(
+                        "AACA_MAPPING_CONTRACT_VIOLATION",
+                        f"{EVIDENCE_REPLAY_SCHEMA_REL.as_posix()}"
+                        "#x-aos-contract.aaca_epistemic_mapping.auto_homologation_allowed "
+                        f"deve ser false, encontrado {auto_homolog!r}",
+                    )
+                )
+            aaca_target_loop_observed = aaca_mapping.get("target_loop_id")
+            if aaca_target_loop_observed != EXPECTED_AACA_TARGET_LOOP_ID:
+                violations.append(
+                    Violation(
+                        "AACA_MAPPING_CONTRACT_VIOLATION",
+                        f"{EVIDENCE_REPLAY_SCHEMA_REL.as_posix()}"
+                        f"#x-aos-contract.aaca_epistemic_mapping.target_loop_id deve ser "
+                        f"{EXPECTED_AACA_TARGET_LOOP_ID!r}, encontrado "
+                        f"{aaca_target_loop_observed!r}",
+                    )
+                )
+
+    # 3. Resolução real de x-aos-contract.immutable_contract_refs contra $id de AOS-*.schema.json.
+    aos_schema_ids: set[str] = set()
+    contracts_dir = resolved_root / CONTRACTS_DIR_REL
+    if contracts_dir.is_dir():
+        for aos_path in sorted(contracts_dir.glob("AOS-*.schema.json")):
+            if not aos_path.is_file():
+                continue
+            try:
+                aos_doc, _ = load_strict_json_file(aos_path)
+            except AgiGoF0ReadinessError as exc:
+                violations.append(Violation(exc.code, str(exc)))
+                continue
+            aos_id = aos_doc.get("$id")
+            if isinstance(aos_id, str) and aos_id.strip():
+                aos_schema_ids.add(aos_id.strip())
+
+    for rel_path in EXPECTED_AGI_GO_SCHEMAS:
+        full_path = resolved_root / rel_path
+        if not full_path.is_file():
+            continue
+        try:
+            schema_doc, _ = load_strict_json_file(full_path)
+        except AgiGoF0ReadinessError:
+            continue
+        meta = schema_doc.get("x-aos-contract")
+        refs = meta.get("immutable_contract_refs") if isinstance(meta, dict) else None
+        if not isinstance(refs, dict) or not refs:
+            violations.append(
+                Violation(
+                    "IMMUTABLE_REF_UNRESOLVED",
+                    f"{rel_path}: bloco obrigatório `x-aos-contract.immutable_contract_refs` "
+                    "ausente, inválido ou vazio",
+                )
+            )
+            continue
+        for ref_key, ref_uri in sorted(refs.items()):
+            if (
+                not isinstance(ref_uri, str)
+                or not ref_uri.strip()
+                or ref_uri.strip() not in aos_schema_ids
+            ):
+                violations.append(
+                    Violation(
+                        "IMMUTABLE_REF_UNRESOLVED",
+                        f"{rel_path}#x-aos-contract.immutable_contract_refs.{ref_key}: "
+                        f"URI {ref_uri!r} não corresponde a nenhum `$id` canônico de "
+                        "docs/contracts/AOS-*.schema.json em disco",
+                    )
+                )
+            else:
+                resolved_immutable_refs_count += 1
+
+    sorted_violations = _dedupe_and_sort_violations(violations)
+    passed = len(sorted_violations) == 0
+    return CheckResult(
+        name="semantic_matrix_and_ref_integrity",
+        passed=passed,
+        code="OK" if passed else "FAIL_CLOSED",
+        violations=sorted_violations,
+        details={
+            "aaca_mapping_mode": aaca_mode_observed,
+            "aaca_target_loop_id": aaca_target_loop_observed,
+            "epistemic_ladder_count": len(matrix_ladder) if matrix_ladder is not None else 0,
+            "resolved_immutable_refs_count": resolved_immutable_refs_count,
+            "verified_invariants_count": verified_invariants,
+            "verified_logical_contracts_count": verified_logical_contracts,
+            "verified_threats_count": verified_threats,
+        },
+    )
+
+
 def verify_f0_readiness(repo_root: Path = REPO_ROOT_DEFAULT) -> ReadinessReport:
     """Executa todas as verificações offline fail-closed de prontidão da Fase F0."""
     resolved_root = repo_root.resolve()
@@ -968,13 +1254,14 @@ def verify_f0_readiness(repo_root: Path = REPO_ROOT_DEFAULT) -> ReadinessReport:
     except AgiGoF0ReadinessError as exc:
         matrix_load_violations.append(Violation(exc.code, str(exc)))
 
-    schema_check, schema_records = check_closed_schema_inventory(resolved_root, matrix_doc)
+    schema_check, schema_records = check_closed_schema_inventory(resolved_root)
     lock_check = check_epistemic_lock_and_zero_go(resolved_root, matrix_doc)
     blockers_check, blocker_records, artifact_hashes = check_f0_blockers_b01_b05_inventory(
         resolved_root, matrix_doc
     )
+    semantic_check = check_semantic_matrix_and_ref_integrity(resolved_root, matrix_doc)
 
-    checks = (schema_check, lock_check, blockers_check)
+    checks = (schema_check, lock_check, blockers_check, semantic_check)
     all_violations: list[Violation] = list(matrix_load_violations)
     for check in checks:
         all_violations.extend(check.violations)
@@ -1098,25 +1385,45 @@ def _mutate_promote_b06_closed_verified(tmp_root: Path) -> None:
     )
 
 
-def _mutate_evidence_replay_epistemic_label_drift(tmp_root: Path) -> None:
+def _mutate_evidence_epistemic_label_enum(tmp_root: Path) -> None:
     schema_path = tmp_root / EVIDENCE_REPLAY_SCHEMA_REL
     schema_doc, _ = load_strict_json_file(schema_path)
-    enum_values = schema_doc["properties"]["epistemic_label"]["enum"]
-    schema_doc["properties"]["epistemic_label"]["enum"] = [
-        "SPECIFIED_DRAFT" if item == "SPECIFIED" else item for item in enum_values
-    ]
+    schema_doc["properties"]["epistemic_label"]["enum"][1] = "SPECIFIED_DRAFT"
     schema_path.write_text(
         json.dumps(schema_doc, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
 
 
-def _mutate_aaca_auto_homologation_allowed(tmp_root: Path) -> None:
+def _mutate_aaca_auto_homologation_true(tmp_root: Path) -> None:
     schema_path = tmp_root / EVIDENCE_REPLAY_SCHEMA_REL
     schema_doc, _ = load_strict_json_file(schema_path)
     schema_doc["x-aos-contract"]["aaca_epistemic_mapping"]["auto_homologation_allowed"] = True
     schema_path.write_text(
         json.dumps(schema_doc, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _mutate_unresolved_immutable_contract_ref(tmp_root: Path) -> None:
+    schema_path = tmp_root / EVIDENCE_REPLAY_SCHEMA_REL
+    schema_doc, _ = load_strict_json_file(schema_path)
+    schema_doc["x-aos-contract"]["immutable_contract_refs"]["AOS-AUTH-001"] = (
+        "https://arkhe.computer/schemas/aos/v1/AOS-UNRESOLVED-FAKE-999.schema.json"
+    )
+    schema_path.write_text(
+        json.dumps(schema_doc, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _mutate_empty_matrix_invariants_and_threats(tmp_root: Path) -> None:
+    matrix_path = tmp_root / ADVERSARIAL_MATRIX_REL
+    matrix_doc, _ = load_strict_json_file(matrix_path)
+    matrix_doc["invariants"] = []
+    matrix_doc["threats"] = []
+    matrix_path.write_text(
+        json.dumps(matrix_doc, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
 
@@ -1163,16 +1470,28 @@ def _make_self_test_cases() -> tuple[tuple[str, bool, str | None, Callable[[Path
             _mutate_promote_b06_closed_verified,
         ),
         (
-            "reject_evidence_replay_epistemic_label_drift",
+            "reject_mutated_epistemic_label_enum",
             False,
-            "SCHEMA_METADATA_MISMATCH",
-            _mutate_evidence_replay_epistemic_label_drift,
+            "EPISTEMIC_LADDER_PARITY_VIOLATION",
+            _mutate_evidence_epistemic_label_enum,
         ),
         (
-            "reject_aaca_auto_homologation_allowed",
+            "reject_aaca_auto_homologation_enabled",
             False,
-            "SCHEMA_METADATA_MISMATCH",
-            _mutate_aaca_auto_homologation_allowed,
+            "AACA_MAPPING_CONTRACT_VIOLATION",
+            _mutate_aaca_auto_homologation_true,
+        ),
+        (
+            "reject_unresolved_immutable_contract_ref",
+            False,
+            "IMMUTABLE_REF_UNRESOLVED",
+            _mutate_unresolved_immutable_contract_ref,
+        ),
+        (
+            "reject_emptied_matrix_invariants_and_threats",
+            False,
+            "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
+            _mutate_empty_matrix_invariants_and_threats,
         ),
     )
 

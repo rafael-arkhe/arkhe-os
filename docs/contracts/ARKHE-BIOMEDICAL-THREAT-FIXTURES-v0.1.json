@@ -351,7 +351,7 @@
           "output_type": "RANKING_SCORE",
           "evidence_origin": "SYNTHETIC"
         },
-        "digest_verification_state": "DIGEST_MATCH"
+        "digest_verification_state": "DIGEST_FORMAT_VALID"
       }
     },
     {
@@ -510,7 +510,7 @@
           "output_type": "RANKING_SCORE",
           "evidence_origin": "PRECLINICAL"
         },
-        "digest_verification_state": "DIGEST_MATCH"
+        "digest_verification_state": "DIGEST_FORMAT_VALID"
       }
     },
     {
@@ -657,7 +657,7 @@
           "output_type": "RANKING_SCORE",
           "evidence_origin": "SYNTHETIC"
         },
-        "digest_verification_state": "DIGEST_MATCH"
+        "digest_verification_state": "DIGEST_FORMAT_VALID"
       }
     },
     {
@@ -827,7 +827,7 @@
           "output_type": "RISK_ESTIMATE",
           "evidence_origin": "RETROSPECTIVE_REAL"
         },
-        "digest_verification_state": "DIGEST_MATCH"
+        "digest_verification_state": "DIGEST_FORMAT_VALID"
       }
     },
     {
@@ -990,7 +990,7 @@
           "output_type": "RISK_ESTIMATE",
           "evidence_origin": "RETROSPECTIVE_REAL"
         },
-        "digest_verification_state": "DIGEST_MATCH"
+        "digest_verification_state": "DIGEST_FORMAT_VALID"
       }
     },
     {
@@ -1152,7 +1152,7 @@
           "output_type": "RISK_ESTIMATE",
           "evidence_origin": "SYNTHETIC"
         },
-        "digest_verification_state": "DIGEST_MATCH"
+        "digest_verification_state": "DIGEST_FORMAT_VALID"
       }
     },
     {
@@ -1321,7 +1321,7 @@
           "output_type": "DIGITAL_MEASURE",
           "evidence_origin": "PRECLINICAL"
         },
-        "digest_verification_state": "DIGEST_MATCH"
+        "digest_verification_state": "DIGEST_FORMAT_VALID"
       }
     },
     {
@@ -1481,7 +1481,7 @@
           "output_type": "DIGITAL_MEASURE",
           "evidence_origin": "PRECLINICAL"
         },
-        "digest_verification_state": "DIGEST_MATCH"
+        "digest_verification_state": "DIGEST_FORMAT_VALID"
       }
     },
     {
@@ -1644,7 +1644,7 @@
           "output_type": "DIGITAL_MEASURE",
           "evidence_origin": "PRECLINICAL"
         },
-        "digest_verification_state": "DIGEST_MATCH"
+        "digest_verification_state": "DIGEST_FORMAT_VALID"
       }
     }
   ],

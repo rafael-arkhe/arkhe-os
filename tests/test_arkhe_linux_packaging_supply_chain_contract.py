@@ -24,8 +24,11 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md")
 DEPRECATED_DUPLICATE_REL_PATH = Path("docs/contracts/ARKHE-LINUX-PACKAGE-REPO-CONTRACT-v0.1.md")
-KDOC15_REF_REL_PATH = Path("docs/contracts/ARKHE-OS-KERNEL-REPRODUCIBLE-BUILD-SPEC-v0.1.md")
-HOMOLOGATION_PACKAGE_REF_REL_PATH = Path("docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.md")
+READONLY_BOUND_CONTRACTS: tuple[Path, ...] = (
+    Path("docs/contracts/ARKHE-OS-KERNEL-REPRODUCIBLE-BUILD-SPEC-v0.1.md"),
+    Path("docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.md"),
+    Path("docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json"),
+)
 
 GLOBAL_ACCEPT_CRITERION = (
     "ACCEPT_ARTIFACT = SignatureValid ∧ DigestMatchesIndex ∧ FreshnessValid ∧ "
@@ -85,16 +88,18 @@ REQUIRED_CORE_TOKENS: tuple[str, ...] = (
     "packaging/debian/rules",
     ".github/workflows/packaging.yml",
     ".github/workflows/contracts-guard.yml",
-    "KDOC-15",
-    "ARKHE-OS-KERNEL-REPRODUCIBLE-BUILD-SPEC-v0.1",
-    "docs/contracts/ARKHE-OS-KERNEL-REPRODUCIBLE-BUILD-SPEC-v0.1.md",
-    "AOS-HOMOLOGATION-PACKAGE-v0.1",
-    "docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.md",
     "DEB822",
     "version clobbering",
     "<= 14 dias",
     "<= 7 dias",
     "30 dias",
+    "KDOC-15",
+    "ARKHE-OS-KERNEL-REPRODUCIBLE-BUILD-SPEC-v0.1",
+    "docs/contracts/ARKHE-OS-KERNEL-REPRODUCIBLE-BUILD-SPEC-v0.1.md",
+    "AOS-HOMOLOGATION-PACKAGE-v0.1",
+    "docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.md",
+    "docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json",
+    "AL-B10",
 )
 
 REQUIRED_STATUS_LOCKS: tuple[str, ...] = (
@@ -144,11 +149,11 @@ REQUIRED_SEMANTIC_PATTERNS: tuple[tuple[str, str], ...] = (
     ),
     (
         "vínculo read-only com KDOC-15",
-        r"(?i)read-only[^\n]*KDOC-15",
+        r"(?i)(?:read-only[^\n]*KDOC-15|KDOC-15[^\n]*read-only)",
     ),
     (
         "vínculo read-only com AOS-HOMOLOGATION-PACKAGE-v0.1",
-        r"(?i)read-only[^\n]*AOS-HOMOLOGATION-PACKAGE-v0\.1",
+        r"(?i)(?:read-only[^\n]*AOS-HOMOLOGATION-PACKAGE-v0\.1|AOS-HOMOLOGATION-PACKAGE-v0\.1[^\n]*read-only)",
     ),
 )
 
@@ -334,6 +339,57 @@ def validate_arkhe_linux_packaging_supply_chain_contract(repo_root: Path) -> Non
         )
 
 
+def validate_packaging_readonly_bindings(repo_root: Path) -> None:
+    """Valida existência em disco e referências read-only a KDOC-15 e AOS-HOMOLOGATION-PACKAGE."""
+    contract_path = repo_root / CONTRACT_REL_PATH
+    if not contract_path.is_file():
+        raise ValueError(f"FAIL_CLOSED: contrato normativo ausente em {CONTRACT_REL_PATH}")
+
+    content = contract_path.read_text(encoding="utf-8")
+    if not content.strip():
+        raise ValueError(f"FAIL_CLOSED: contrato normativo vazio em {CONTRACT_REL_PATH}")
+
+    errors: list[str] = []
+
+    for ref_rel in READONLY_BOUND_CONTRACTS:
+        ref_path = repo_root / ref_rel
+        if not ref_path.is_file():
+            errors.append(f"contrato referenciado read-only ausente em disco: {ref_rel.as_posix()}")
+        elif not ref_path.read_text(encoding="utf-8").strip():
+            errors.append(f"contrato referenciado read-only vazio em disco: {ref_rel.as_posix()}")
+        if ref_rel.as_posix() not in content:
+            errors.append(f"referência read-only ausente no contrato: {ref_rel.as_posix()}")
+
+    for required_token in ("KDOC-15", "AOS-HOMOLOGATION-PACKAGE-v0.1", "AL-B10"):
+        if required_token not in content:
+            errors.append(f"identificador de vínculo read-only ausente: {required_token}")
+
+    if not re.search(r"(?i)(?:read-only[^\n]*KDOC-15|KDOC-15[^\n]*read-only)", content):
+        errors.append("cláusula explícita de vínculo read-only com KDOC-15 ausente")
+    if not re.search(
+        r"(?i)(?:read-only[^\n]*AOS-HOMOLOGATION-PACKAGE-v0\.1|AOS-HOMOLOGATION-PACKAGE-v0\.1[^\n]*read-only)",
+        content,
+    ):
+        errors.append(
+            "cláusula explícita de vínculo read-only com AOS-HOMOLOGATION-PACKAGE-v0.1 ausente"
+        )
+
+    for lock in REQUIRED_STATUS_LOCKS:
+        if lock not in content:
+            errors.append(f"trava obrigatória de status ausente após vínculo read-only: {lock}")
+
+    for forbidden in FORBIDDEN_CLAIM_TOKENS:
+        if forbidden in content:
+            errors.append(f"alegação proibida detectada no contrato: {forbidden}")
+
+    if errors:
+        joined = "\n - ".join(errors)
+        raise ValueError(
+            "FAIL_CLOSED: violação de vínculo read-only em "
+            f"ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1:\n - {joined}"
+        )
+
+
 def _clone_contract_to_tmp(tmp_path: Path) -> Path:
     """Cria cópia isolada do contrato em tmp_path para testes negativos de adulteração."""
     target = tmp_path / CONTRACT_REL_PATH
@@ -399,7 +455,11 @@ def test_fails_closed_when_document_empty(tmp_path: Path) -> None:
         "FREEZE=NOT_AUTHORIZED",
         "KDOC-15",
         "ARKHE-OS-KERNEL-REPRODUCIBLE-BUILD-SPEC-v0.1",
+        "docs/contracts/ARKHE-OS-KERNEL-REPRODUCIBLE-BUILD-SPEC-v0.1.md",
         "AOS-HOMOLOGATION-PACKAGE-v0.1",
+        "docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.md",
+        "docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json",
+        "AL-B10",
     ],
 )
 def test_fails_closed_when_critical_token_removed(
@@ -503,11 +563,24 @@ def test_fails_closed_when_redundant_package_repo_contract_reintroduced(tmp_path
         validate_arkhe_linux_packaging_supply_chain_contract(tmp_path)
 
 
-def test_referenced_kdoc15_and_homologation_contracts_exist_on_disk() -> None:
-    """Os documentos referenciados em modo read-only (KDOC-15 e AOS-HOMOLOGATION) devem existir."""
-    for rel_path in (KDOC15_REF_REL_PATH, HOMOLOGATION_PACKAGE_REF_REL_PATH):
-        target = REPO_ROOT / rel_path
-        assert target.is_file(), f"FAIL_CLOSED: contrato referenciado ausente: {rel_path}"
-        assert target.read_text(encoding="utf-8").strip(), (
-            f"FAIL_CLOSED: contrato referenciado vazio: {rel_path}"
-        )
+def test_packaging_contract_binds_kdoc15_and_aos_homologation_readonly() -> None:
+    """Teste consumidor: valida existência em disco e vínculo read-only a KDOC-15 e AOS-HOMOLOGATION-PACKAGE."""
+    validate_packaging_readonly_bindings(REPO_ROOT)
+
+
+@pytest.mark.parametrize("missing_ref", READONLY_BOUND_CONTRACTS)
+def test_fails_closed_when_readonly_bound_contract_missing_on_disk(
+    tmp_path: Path,
+    missing_ref: Path,
+) -> None:
+    """Ausência em disco de KDOC-15 ou AOS-HOMOLOGATION-PACKAGE-v0.1 (.md/.schema.json) deve falhar fechado."""
+    _clone_contract_to_tmp(tmp_path)
+    for ref_rel in READONLY_BOUND_CONTRACTS:
+        if ref_rel == missing_ref:
+            continue
+        dst = tmp_path / ref_rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text((REPO_ROOT / ref_rel).read_text(encoding="utf-8"), encoding="utf-8")
+
+    with pytest.raises(ValueError, match=re.escape(missing_ref.as_posix())):
+        validate_packaging_readonly_bindings(tmp_path)

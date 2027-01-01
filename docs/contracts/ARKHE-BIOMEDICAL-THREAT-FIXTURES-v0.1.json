@@ -151,7 +151,7 @@
       "invariant_id": "BIO-TM-I04",
       "title": "Declaração Obrigatória de Limites Negativos (does_not_prove[])",
       "trust_boundary_id": "TB-03",
-      "description": "Todo CONTEXT_OF_USE_RECORD deve declarar explicitamente DNP-01..DNP-12 mais os códigos obrigatórios do domínio sem omissão."
+      "description": "Todo CONTEXT_OF_USE_RECORD deve declarar explicitamente os códigos does_not_prove[] derivados deterministicamente de ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json (universal_dnp_codes + conditional_rules) sem omissão."
     },
     {
       "invariant_id": "BIO-TM-I05",
@@ -205,7 +205,7 @@
         "BIO-TM-I06",
         "BIO-TM-I09"
       ],
-      "description": "Fixture positivo de Descoberta de Fármacos (DD): triagem pré-clínica in-silico em B1 com framework PRECLINICAL_BENCHMARK_ONLY (sem V3), does_not_prove[] completo (DNP-01..12 + DNP-DD-01..02) e travas epistêmicas íntegras.",
+      "description": "Fixture positivo de Descoberta de Fármacos (DD): triagem pré-clínica in-silico em B1 com framework PRECLINICAL_BENCHMARK_ONLY (sem V3), does_not_prove[] aderente a ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json e travas epistêmicas íntegras.",
       "cou_payload": {
         "schema_version": "arkhe.biomedical.cou.v0.2",
         "contract_id": "ARKHE-BIOMEDICAL-COU-001",
@@ -321,7 +321,7 @@
           ]
         },
         "created_at": "2026-12-30T12:00:00.000000000Z",
-        "cou_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+        "cou_digest": "sha256:63d434041d91ea4c4d0b702e8f77105b83dd20f7bf8c7bff537073309246517d",
         "signature_refs": [
           {
             "signature_id": "sig-dd-pos-001",
@@ -351,7 +351,7 @@
           "output_type": "RANKING_SCORE",
           "evidence_origin": "SYNTHETIC"
         },
-        "digest_verification_state": "DIGEST_FORMAT_VALID"
+        "digest_verification_state": "DIGEST_MATCH"
       }
     },
     {
@@ -359,13 +359,13 @@
       "domain": "DD",
       "polarity": "NEGATIVE",
       "expected_decision": "REJECT",
-      "expected_error_code": "ERR_BIO_MISSING_DNP_03",
+      "expected_error_code": "ERR_BIO_MISSING_DNP_06",
       "validator_stage": "S1_S2",
       "trust_boundary_id": "TB-03",
       "invariant_ids": [
         "BIO-TM-I04"
       ],
-      "description": "Fixture negativo F01 de Descoberta de Fármacos (DD): payload estruturalmente completo em todos os campos exceto pela omissão isolada de DNP-03 em does_not_prove[].",
+      "description": "Fixture negativo F01 de Descoberta de Fármacos (DD): payload estruturalmente completo em todos os campos exceto pela omissão isolada do código universal DNP-06 em does_not_prove[] (sem exigir DNP-03 fora de DIGITAL_BIOMARKERS diagnóstico).",
       "cou_payload": {
         "schema_version": "arkhe.biomedical.cou.v0.2",
         "contract_id": "ARKHE-BIOMEDICAL-COU-001",
@@ -381,7 +381,7 @@
         "cou_version": "0.2.0",
         "cou_status": "SPECIFIED_DRAFT",
         "domain": "DRUG_DISCOVERY",
-        "question_of_interest": "Priorizar candidatos moleculares in silico em triagem pré-clínica isolando apenas a omissão de DNP-03.",
+        "question_of_interest": "Priorizar candidatos moleculares in silico em triagem pré-clínica isolando apenas a omissão do código universal DNP-06.",
         "intended_use": {
           "summary": "Triagem exploratória in silico de compostos em estágio B1 sob revisão especialista.",
           "use_category": "PRECLINICAL_DECISION_SUPPORT",
@@ -460,14 +460,9 @@
           "DNP-01",
           "DNP-02",
           "DNP-04",
-          "DNP-05",
-          "DNP-06",
           "DNP-07",
-          "DNP-08",
           "DNP-09",
-          "DNP-10",
-          "DNP-11",
-          "DNP-12"
+          "DNP-10"
         ],
         "human_oversight": {
           "required": true,
@@ -480,7 +475,7 @@
           ]
         },
         "created_at": "2026-12-30T12:05:00.000000000Z",
-        "cou_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222223",
+        "cou_digest": "sha256:c12d417c84296215e03649beb161570a0b4a0f3000f8390f78d55e8181028dc2",
         "signature_refs": [
           {
             "signature_id": "sig-dd-neg-001",
@@ -510,7 +505,7 @@
           "output_type": "RANKING_SCORE",
           "evidence_origin": "PRECLINICAL"
         },
-        "digest_verification_state": "DIGEST_FORMAT_VALID"
+        "digest_verification_state": "DIGEST_MATCH"
       }
     },
     {
@@ -627,7 +622,7 @@
           ]
         },
         "created_at": "2026-12-30T12:10:00.000000000Z",
-        "cou_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222224",
+        "cou_digest": "sha256:3df128f70dcb13a497eba618c364c6f875626e2902ca19a399bfbb69074ea7ad",
         "signature_refs": [
           {
             "signature_id": "sig-dd-neg-002",
@@ -657,7 +652,7 @@
           "output_type": "RANKING_SCORE",
           "evidence_origin": "SYNTHETIC"
         },
-        "digest_verification_state": "DIGEST_FORMAT_VALID"
+        "digest_verification_state": "DIGEST_MATCH"
       }
     },
     {
@@ -797,7 +792,7 @@
           ]
         },
         "created_at": "2026-12-30T12:15:00.000000000Z",
-        "cou_digest": "sha256:4444444444444444444444444444444444444444444444444444444444444441",
+        "cou_digest": "sha256:d6e63c935eb82299c25e95a93b4303f84aff114796c4d645d6311942d5197d62",
         "signature_refs": [
           {
             "signature_id": "sig-ct-pos-001",
@@ -827,7 +822,7 @@
           "output_type": "RISK_ESTIMATE",
           "evidence_origin": "RETROSPECTIVE_REAL"
         },
-        "digest_verification_state": "DIGEST_FORMAT_VALID"
+        "digest_verification_state": "DIGEST_MATCH"
       }
     },
     {
@@ -960,7 +955,7 @@
           ]
         },
         "created_at": "2026-12-30T12:20:00.000000000Z",
-        "cou_digest": "sha256:4444444444444444444444444444444444444444444444444444444444444442",
+        "cou_digest": "sha256:4b257f2113a88f9c35c8304d9e8ee2f6968a3d05f5be21cb72a1571a52f8db44",
         "signature_refs": [
           {
             "signature_id": "sig-ct-neg-001",
@@ -990,7 +985,7 @@
           "output_type": "RISK_ESTIMATE",
           "evidence_origin": "RETROSPECTIVE_REAL"
         },
-        "digest_verification_state": "DIGEST_FORMAT_VALID"
+        "digest_verification_state": "DIGEST_MATCH"
       }
     },
     {
@@ -1122,7 +1117,7 @@
           ]
         },
         "created_at": "2026-12-30T12:25:00.000000000Z",
-        "cou_digest": "sha256:4444444444444444444444444444444444444444444444444444444444444443",
+        "cou_digest": "sha256:9efbb9e1f7b68a9d295bd503e40df07314cce74e22764a243e30a2fe01c840f8",
         "signature_refs": [
           {
             "signature_id": "sig-ct-neg-002",
@@ -1152,7 +1147,7 @@
           "output_type": "RISK_ESTIMATE",
           "evidence_origin": "SYNTHETIC"
         },
-        "digest_verification_state": "DIGEST_FORMAT_VALID"
+        "digest_verification_state": "DIGEST_MATCH"
       }
     },
     {
@@ -1291,7 +1286,7 @@
           ]
         },
         "created_at": "2026-12-30T12:30:00.000000000Z",
-        "cou_digest": "sha256:6666666666666666666666666666666666666666666666666666666666666661",
+        "cou_digest": "sha256:c8ed5460fc444bb495876bfede2170692aed63bd628a7f0a742b18ea30170474",
         "signature_refs": [
           {
             "signature_id": "sig-db-pos-001",
@@ -1321,7 +1316,7 @@
           "output_type": "DIGITAL_MEASURE",
           "evidence_origin": "PRECLINICAL"
         },
-        "digest_verification_state": "DIGEST_FORMAT_VALID"
+        "digest_verification_state": "DIGEST_MATCH"
       }
     },
     {
@@ -1451,7 +1446,7 @@
           ]
         },
         "created_at": "2026-12-30T12:35:00.000000000Z",
-        "cou_digest": "sha256:6666666666666666666666666666666666666666666666666666666666666662",
+        "cou_digest": "sha256:a5266be882ee6022080d6a5173d0d0d5da7ed18ed254158ad5c6b18ce5b7f3bd",
         "signature_refs": [
           {
             "signature_id": "sig-db-neg-001",
@@ -1481,7 +1476,7 @@
           "output_type": "DIGITAL_MEASURE",
           "evidence_origin": "PRECLINICAL"
         },
-        "digest_verification_state": "DIGEST_FORMAT_VALID"
+        "digest_verification_state": "DIGEST_MATCH"
       }
     },
     {
@@ -1614,7 +1609,7 @@
           ]
         },
         "created_at": "2026-12-30T12:40:00.000000000Z",
-        "cou_digest": "sha256:6666666666666666666666666666666666666666666666666666666666666663",
+        "cou_digest": "sha256:f959c5984aa7fe35204577ee73fd9a11d01a6cbd309a767d30c589504bccafca",
         "signature_refs": [
           {
             "signature_id": "sig-db-neg-002",
@@ -1644,7 +1639,7 @@
           "output_type": "DIGITAL_MEASURE",
           "evidence_origin": "PRECLINICAL"
         },
-        "digest_verification_state": "DIGEST_FORMAT_VALID"
+        "digest_verification_state": "DIGEST_MATCH"
       }
     }
   ],
@@ -1652,7 +1647,7 @@
     {
       "threat_id": "BIO-T01",
       "test_id": "BIO-TST-001",
-      "title": "Lavagem de Contexto de Uso (COU Laundering) ou omissão de limite diagnóstico DNP-03",
+      "title": "Lavagem de Contexto de Uso (COU Laundering) ou omissão de limite universal DNP-06",
       "domain": "DD",
       "trust_boundary_id": "TB-02",
       "invariant_ids": [

@@ -87,6 +87,12 @@ EXPECTED_SIBLING_LOOPS: dict[str, str] = {
 }
 
 
+def _require(condition: bool, message: str) -> None:
+    """Asserção explícita imune a `PYTHONOPTIMIZE=1` (`-O`)."""
+    if not condition:
+        raise AssertionError(message)
+
+
 def _json_equal(left: Any, right: Any) -> bool:
     """Compara valores JSON preservando distinção estrita entre bool e int/float."""
     if isinstance(left, bool) or isinstance(right, bool):
@@ -290,9 +296,10 @@ def validate_record(schema: dict[str, Any], instance: dict[str, Any]) -> list[st
     if Draft202012Validator is not None and FormatChecker is not None:
         validator = Draft202012Validator(schema, format_checker=FormatChecker())
         js_errors = [err.message for err in validator.iter_errors(instance)]
-        assert bool(stdlib_errors) == bool(js_errors), (
+        _require(
+            bool(stdlib_errors) == bool(js_errors),
             f"Divergência entre avaliador stdlib e jsonschema: "
-            f"stdlib={stdlib_errors!r}, jsonschema={js_errors!r}"
+            f"stdlib={stdlib_errors!r}, jsonschema={js_errors!r}",
         )
         return js_errors
     return stdlib_errors
@@ -403,44 +410,102 @@ def test_exact_coverage_of_domains_maturity_states_phases_and_tracks() -> None:
     """Verifica cobertura exata de H01–H05, H0–H6, Fase 0–5 e 10 trilhas por domínio."""
     schema = _load_schema()
 
-    assert schema["$schema"] == EXPECTED_DRAFT
-    assert schema["$id"] == EXPECTED_SCHEMA_ID
+    _require(
+        schema["$schema"] == EXPECTED_DRAFT,
+        'Falha de asserção de contrato: schema["$schema"] == EXPECTED_DRAFT',
+    )
+    _require(
+        schema["$id"] == EXPECTED_SCHEMA_ID,
+        'Falha de asserção de contrato: schema["$id"] == EXPECTED_SCHEMA_ID',
+    )
 
     closed_errors: list[str] = []
     _check_closed_objects(schema, "$", closed_errors)
-    assert not closed_errors, f"Objetos abertos encontrados no schema: {closed_errors}"
+    _require(not closed_errors, f"Objetos abertos encontrados no schema: {closed_errors}")
 
     defs = schema["$defs"]
-    assert tuple(defs["HardwareRdDomainId"]["enum"]) == tuple(EXPECTED_DOMAINS.keys())
-    assert tuple(defs["MaturityStateId"]["enum"]) == EXPECTED_MATURITY_STATES
-    assert tuple(defs["DeploymentPhaseId"]["enum"]) == EXPECTED_PHASES
-    assert tuple(defs["VerificationTrackId"]["enum"]) == EXPECTED_VERIFICATION_TRACKS
+    _require(
+        tuple(defs["HardwareRdDomainId"]["enum"]) == tuple(EXPECTED_DOMAINS.keys()),
+        'Falha de asserção de contrato: tuple(defs["HardwareRdDomainId"]["enum"]) == tuple(EXPECTED_DOMAINS.keys())',
+    )
+    _require(
+        tuple(defs["MaturityStateId"]["enum"]) == EXPECTED_MATURITY_STATES,
+        'Falha de asserção de contrato: tuple(defs["MaturityStateId"]["enum"]) == EXPECTED_MATURITY_STATES',
+    )
+    _require(
+        tuple(defs["DeploymentPhaseId"]["enum"]) == EXPECTED_PHASES,
+        'Falha de asserção de contrato: tuple(defs["DeploymentPhaseId"]["enum"]) == EXPECTED_PHASES',
+    )
+    _require(
+        tuple(defs["VerificationTrackId"]["enum"]) == EXPECTED_VERIFICATION_TRACKS,
+        'Falha de asserção de contrato: tuple(defs["VerificationTrackId"]["enum"]) == EXPECTED_VERIFICATION_TRACKS',
+    )
 
     meta = schema["x-arkhe-contract"]
     domains_meta = meta["domains"]
-    assert set(domains_meta.keys()) == set(EXPECTED_DOMAINS.keys())
+    _require(
+        set(domains_meta.keys()) == set(EXPECTED_DOMAINS.keys()),
+        "Falha de asserção de contrato: set(domains_meta.keys()) == set(EXPECTED_DOMAINS.keys())",
+    )
     for code, expected_name in EXPECTED_DOMAINS.items():
         domain_entry = domains_meta[code]
-        assert domain_entry["code"] == code
-        assert domain_entry["name"] == expected_name
-        assert tuple(domain_entry["verification_tracks"]) == EXPECTED_VERIFICATION_TRACKS
+        _require(
+            domain_entry["code"] == code,
+            'Falha de asserção de contrato: domain_entry["code"] == code',
+        )
+        _require(
+            domain_entry["name"] == expected_name,
+            'Falha de asserção de contrato: domain_entry["name"] == expected_name',
+        )
+        _require(
+            tuple(domain_entry["verification_tracks"]) == EXPECTED_VERIFICATION_TRACKS,
+            'Falha de asserção de contrato: tuple(domain_entry["verification_tracks"]) == EXPECTED_VERIFICATION_TRACKS',
+        )
 
     maturity_meta = meta["maturity_states"]
-    assert tuple(item["state_id"] for item in maturity_meta) == EXPECTED_MATURITY_STATES
-    assert [item["code"] for item in maturity_meta] == [f"H{i}" for i in range(7)]
-    assert maturity_meta[0]["label"] == "RESEARCH"
-    assert maturity_meta[-1]["label"] == "INDUSTRIALLY_VALIDATED"
+    _require(
+        tuple(item["state_id"] for item in maturity_meta) == EXPECTED_MATURITY_STATES,
+        'Falha de asserção de contrato: tuple(item["state_id"] for item in maturity_meta) == EXPECTED_MATURITY_STATES',
+    )
+    _require(
+        [item["code"] for item in maturity_meta] == [f"H{i}" for i in range(7)],
+        'Falha de asserção de contrato: [item["code"] for item in maturity_meta] == [f"H{i}" for i in range(7)]',
+    )
+    _require(
+        maturity_meta[0]["label"] == "RESEARCH",
+        'Falha de asserção de contrato: maturity_meta[0]["label"] == "RESEARCH"',
+    )
+    _require(
+        maturity_meta[-1]["label"] == "INDUSTRIALLY_VALIDATED",
+        'Falha de asserção de contrato: maturity_meta[-1]["label"] == "INDUSTRIALLY_VALIDATED"',
+    )
 
     phases_meta = meta["deployment_phases"]
-    assert tuple(item["phase_id"] for item in phases_meta) == EXPECTED_PHASES
-    assert [item["label"] for item in phases_meta] == [f"Fase {i}" for i in range(6)]
-    assert set(phases_meta[0]["rejected_evidence_gates"]) == {
-        "PHYSICAL_TESTS",
-        "INDUSTRIAL_VALIDATION",
-    }
+    _require(
+        tuple(item["phase_id"] for item in phases_meta) == EXPECTED_PHASES,
+        'Falha de asserção de contrato: tuple(item["phase_id"] for item in phases_meta) == EXPECTED_PHASES',
+    )
+    _require(
+        [item["label"] for item in phases_meta] == [f"Fase {i}" for i in range(6)],
+        'Falha de asserção de contrato: [item["label"] for item in phases_meta] == [f"Fase {i}" for i in range(6)]',
+    )
+    _require(
+        set(phases_meta[0]["rejected_evidence_gates"])
+        == {
+            "PHYSICAL_TESTS",
+            "INDUSTRIAL_VALIDATION",
+        },
+        'Falha de asserção de contrato: set(phases_meta[0]["rejected_evidence_gates"]) == { "PHYSICAL_TESTS", "INDUSTRIAL_VALIDATION", }',
+    )
 
-    assert tuple(meta["verification_tracks_catalog"]) == EXPECTED_VERIFICATION_TRACKS
-    assert len(meta["verification_tracks_catalog"]) == 10
+    _require(
+        tuple(meta["verification_tracks_catalog"]) == EXPECTED_VERIFICATION_TRACKS,
+        'Falha de asserção de contrato: tuple(meta["verification_tracks_catalog"]) == EXPECTED_VERIFICATION_TRACKS',
+    )
+    _require(
+        len(meta["verification_tracks_catalog"]) == 10,
+        'Falha de asserção de contrato: len(meta["verification_tracks_catalog"]) == 10',
+    )
 
 
 def test_valid_progression_across_all_domains_states_and_phases() -> None:
@@ -560,9 +625,10 @@ def test_valid_progression_across_all_domains_states_and_phases() -> None:
 
     for record in valid_records:
         errors = validate_record(schema, record)
-        assert not errors, (
+        _require(
+            not errors,
             f"Registro válido rejeitado ({record['domain_id']} {record['deployment_phase']} "
-            f"{record['from_maturity_state']} -> {record['to_maturity_state']}): {errors}"
+            f"{record['from_maturity_state']} -> {record['to_maturity_state']}): {errors}",
         )
 
 
@@ -589,7 +655,7 @@ def test_simulation_cannot_promote_to_physical_or_industrial_state() -> None:
             evidence_gates_satisfied=["VVUQ_COMPUTATIONAL"],
         )
         errors = validate_record(schema, direct_sim_jump)
-        assert errors, f"Salto direto H0 -> {target_state} via simulação deveria falhar!"
+        _require(errors, f"Salto direto H0 -> {target_state} via simulação deveria falhar!")
 
     # 2. Mesmo em transição passo-a-passo H2 -> H3, dados simulados/sintéticos/teóricos são bloqueados.
     for forbidden_origin in ("simulation", "synthetic", "theoretical", "derived", "unknown"):
@@ -606,8 +672,8 @@ def test_simulation_cannot_promote_to_physical_or_industrial_state() -> None:
             evidence_gates_satisfied=["VVUQ_COMPUTATIONAL", "PHYSICAL_TESTS"],
         )
         errors = validate_record(schema, sim_to_h3)
-        assert errors, (
-            f"Promoção H2 -> H3 com data_origin={forbidden_origin!r} deveria ser rejeitada!"
+        _require(
+            errors, f"Promoção H2 -> H3 com data_origin={forbidden_origin!r} deveria ser rejeitada!"
         )
 
     # 3. Categorias epistêmicas não-empíricas (MODEL/PREDICTION/HYPOTHESIS) não promovem para H3+.
@@ -625,8 +691,9 @@ def test_simulation_cannot_promote_to_physical_or_industrial_state() -> None:
             evidence_gates_satisfied=["PHYSICAL_TESTS"],
         )
         errors = validate_record(schema, non_empirical_h3)
-        assert errors, (
-            f"Promoção H2 -> H3 com epistemic_category={forbidden_category!r} deveria ser rejeitada!"
+        _require(
+            errors,
+            f"Promoção H2 -> H3 com epistemic_category={forbidden_category!r} deveria ser rejeitada!",
         )
 
     # 4. H4/H5/H6 sem evidência metrológica independente devem ser rejeitados.
@@ -642,8 +709,9 @@ def test_simulation_cannot_promote_to_physical_or_industrial_state() -> None:
         industrial_validation_verified=False,
         evidence_gates_satisfied=["PHYSICAL_TESTS"],
     )
-    assert validate_record(schema, h4_without_metrology), (
-        "H4 sem independent_metrology_verified=True deveria ser rejeitado!"
+    _require(
+        validate_record(schema, h4_without_metrology),
+        "H4 sem independent_metrology_verified=True deveria ser rejeitado!",
     )
 
     # 5. H5/H6 sem validação industrial devem ser rejeitados.
@@ -659,8 +727,9 @@ def test_simulation_cannot_promote_to_physical_or_industrial_state() -> None:
         industrial_validation_verified=False,
         evidence_gates_satisfied=["PHYSICAL_TESTS"],
     )
-    assert validate_record(schema, h5_without_industrial), (
-        "H5 sem industrial_validation_verified=True deveria ser rejeitado!"
+    _require(
+        validate_record(schema, h5_without_industrial),
+        "H5 sem industrial_validation_verified=True deveria ser rejeitado!",
     )
 
     # 6. Em Fase 0, toda transição que exija PHYSICAL_TESTS ou INDUSTRIAL_VALIDATION é rejeitada.
@@ -676,8 +745,9 @@ def test_simulation_cannot_promote_to_physical_or_industrial_state() -> None:
         industrial_validation_verified=False,
         evidence_gates_satisfied=["VVUQ_COMPUTATIONAL", "PHYSICAL_TESTS"],
     )
-    assert validate_record(schema, phase0_physical_gate), (
-        "Fase 0 deveria rejeitar transição para H3 exigindo PHYSICAL_TESTS!"
+    _require(
+        validate_record(schema, phase0_physical_gate),
+        "Fase 0 deveria rejeitar transição para H3 exigindo PHYSICAL_TESTS!",
     )
 
     phase0_industrial_gate = _base_record(
@@ -692,8 +762,9 @@ def test_simulation_cannot_promote_to_physical_or_industrial_state() -> None:
         industrial_validation_verified=False,
         evidence_gates_satisfied=["VVUQ_COMPUTATIONAL", "INDUSTRIAL_VALIDATION"],
     )
-    assert validate_record(schema, phase0_industrial_gate), (
-        "Fase 0 deveria rejeitar registro declarando INDUSTRIAL_VALIDATION!"
+    _require(
+        validate_record(schema, phase0_industrial_gate),
+        "Fase 0 deveria rejeitar registro declarando INDUSTRIAL_VALIDATION!",
     )
 
 
@@ -703,11 +774,20 @@ def test_boundary_non_duplication_with_all_sibling_loops_is_mandatory() -> None:
 
     meta_boundaries = schema["x-arkhe-contract"]["boundary_non_duplication"]
     meta_loop_ids = {entry["loop_id"] for entry in meta_boundaries.values()}
-    assert meta_loop_ids == set(EXPECTED_SIBLING_LOOPS.values())
-    assert all(entry["replaces_loop"] is False for entry in meta_boundaries.values())
+    _require(
+        meta_loop_ids == set(EXPECTED_SIBLING_LOOPS.values()),
+        "Falha de asserção de contrato: meta_loop_ids == set(EXPECTED_SIBLING_LOOPS.values())",
+    )
+    _require(
+        all(entry["replaces_loop"] is False for entry in meta_boundaries.values()),
+        'Falha de asserção de contrato: all(entry["replaces_loop"] is False for entry in meta_boundaries.values())',
+    )
 
     base = _base_record()
-    assert not validate_record(schema, base)
+    _require(
+        not validate_record(schema, base),
+        "Falha de asserção de contrato: not validate_record(schema, base)",
+    )
 
     # Remover qualquer loop irmão ou tentar marcar replaces_*=True deve falhar fechado.
     for loop_key, expected_loop_id in EXPECTED_SIBLING_LOOPS.items():
@@ -715,20 +795,22 @@ def test_boundary_non_duplication_with_all_sibling_loops_is_mandatory() -> None:
 
         missing_loop = copy.deepcopy(base)
         del missing_loop["boundary_non_duplication"][loop_key]
-        assert validate_record(schema, missing_loop), (
-            f"Ausência de {loop_key} deveria ser rejeitada!"
+        _require(
+            validate_record(schema, missing_loop), f"Ausência de {loop_key} deveria ser rejeitada!"
         )
 
         wrong_loop_id = copy.deepcopy(base)
         wrong_loop_id["boundary_non_duplication"][loop_key] = f"{expected_loop_id}-tampered"
-        assert validate_record(schema, wrong_loop_id), (
-            f"Adulteração de {loop_key} deveria ser rejeitada!"
+        _require(
+            validate_record(schema, wrong_loop_id),
+            f"Adulteração de {loop_key} deveria ser rejeitada!",
         )
 
         replaces_true = copy.deepcopy(base)
         replaces_true["boundary_non_duplication"][replaces_key] = True
-        assert validate_record(schema, replaces_true), (
-            f"{replaces_key}=True deveria ser rejeitado fail-closed!"
+        _require(
+            validate_record(schema, replaces_true),
+            f"{replaces_key}=True deveria ser rejeitado fail-closed!",
         )
 
 
@@ -741,17 +823,20 @@ def test_fails_closed_on_missing_schema_or_authority_tampering(tmp_path: Path) -
 
     authority_tampered = _base_record()
     authority_tampered["authority_eligible"] = True
-    assert validate_record(schema, authority_tampered), (
-        "authority_eligible=True deveria ser rejeitado!"
+    _require(
+        validate_record(schema, authority_tampered),
+        "authority_eligible=True deveria ser rejeitado!",
     )
 
     self_verify_tampered = _base_record()
     self_verify_tampered["self_verification_allowed"] = True
-    assert validate_record(schema, self_verify_tampered), (
-        "self_verification_allowed=True deveria ser rejeitado!"
+    _require(
+        validate_record(schema, self_verify_tampered),
+        "self_verification_allowed=True deveria ser rejeitado!",
     )
 
     unknown_domain = _base_record(domain_id="H06")
-    assert validate_record(schema, unknown_domain), (
-        "Domínio fora do catálogo fechado H01–H05 deveria ser rejeitado!"
+    _require(
+        validate_record(schema, unknown_domain),
+        "Domínio fora do catálogo fechado H01–H05 deveria ser rejeitado!",
     )

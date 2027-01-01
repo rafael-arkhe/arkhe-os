@@ -54,6 +54,12 @@ NON_EMPIRICAL_CATEGORIES = {
 }
 
 
+def _require(condition: bool, message: str) -> None:
+    """Asserção explícita imune a `PYTHONOPTIMIZE=1` (`-O`)."""
+    if not condition:
+        raise AssertionError(message)
+
+
 def _parse_strict_rfc3339_utc(value: str) -> datetime | None:
     if not isinstance(value, str) or not value.endswith("Z"):
         return None
@@ -255,23 +261,38 @@ def _make_valid_record(
 
 def test_schema_metadata_and_draft_2020_12_validity() -> None:
     schema = _load_schema()
-    assert schema["$schema"] == EXPECTED_DRAFT
-    assert schema["$id"] == EXPECTED_SCHEMA_ID
-    assert schema["additionalProperties"] is False
+    _require(
+        schema["$schema"] == EXPECTED_DRAFT,
+        'Falha de asserção de contrato: schema["$schema"] == EXPECTED_DRAFT',
+    )
+    _require(
+        schema["$id"] == EXPECTED_SCHEMA_ID,
+        'Falha de asserção de contrato: schema["$id"] == EXPECTED_SCHEMA_ID',
+    )
+    _require(
+        schema["additionalProperties"] is False,
+        'Falha de asserção de contrato: schema["additionalProperties"] is False',
+    )
     if Draft202012Validator is not None:
         Draft202012Validator.check_schema(schema)
 
 
 def test_valid_computational_and_empirical_records_pass() -> None:
     schema = _load_schema()
-    assert _validate_record(schema, _make_valid_record()) == []
+    _require(
+        _validate_record(schema, _make_valid_record()) == [],
+        "Falha de asserção de contrato: _validate_record(schema, _make_valid_record()) == []",
+    )
 
     empirical = _make_valid_record(
         claimed_class="PHYSICAL_EMPIRICAL_MEASUREMENT",
         data_origin="experiment",
         epistemic_category="EVIDENCE",
     )
-    assert _validate_record(schema, empirical) == []
+    _require(
+        _validate_record(schema, empirical) == [],
+        "Falha de asserção de contrato: _validate_record(schema, empirical) == []",
+    )
 
 
 def test_simulation_or_model_claimed_as_physical_cannot_pass() -> None:
@@ -284,7 +305,10 @@ def test_simulation_or_model_claimed_as_physical_cannot_pass() -> None:
         verdict="PASS_IN_SCOPE",
         violation_codes=[],
     )
-    assert _validate_record(schema, bad_sim)
+    _require(
+        _validate_record(schema, bad_sim),
+        "Falha de asserção de contrato: _validate_record(schema, bad_sim)",
+    )
 
     # Rejeição epistêmica explícita com códigos obrigatórios é aceita como registro de rejeição
     properly_rejected = _make_valid_record(
@@ -297,20 +321,29 @@ def test_simulation_or_model_claimed_as_physical_cannot_pass() -> None:
             "NON_EMPIRICAL_CATEGORY_AS_PHYSICAL",
         ],
     )
-    assert _validate_record(schema, properly_rejected) == []
+    _require(
+        _validate_record(schema, properly_rejected) == [],
+        "Falha de asserção de contrato: _validate_record(schema, properly_rejected) == []",
+    )
 
 
 def test_physical_violation_cannot_produce_pass_verdict() -> None:
     schema = _load_schema()
     record = _make_valid_record()
     record["physical_bounds_check"]["conservation_laws_satisfied"] = False
-    assert _validate_record(schema, record)
+    _require(
+        _validate_record(schema, record),
+        "Falha de asserção de contrato: _validate_record(schema, record)",
+    )
 
 
 def test_non_pass_verdict_without_violation_codes_fails_closed() -> None:
     schema = _load_schema()
     record = _make_valid_record(verdict="REJECT_PHYSICAL_VIOLATION", violation_codes=[])
-    assert _validate_record(schema, record)
+    _require(
+        _validate_record(schema, record),
+        "Falha de asserção de contrato: _validate_record(schema, record)",
+    )
 
 
 def test_silent_outlier_deletion_or_sample_inflation_fails_closed() -> None:
@@ -318,11 +351,17 @@ def test_silent_outlier_deletion_or_sample_inflation_fails_closed() -> None:
 
     silent_drop = _make_valid_record()
     silent_drop["statistical_integrity"]["silent_outlier_deletion_allowed"] = True
-    assert _validate_record(schema, silent_drop)
+    _require(
+        _validate_record(schema, silent_drop),
+        "Falha de asserção de contrato: _validate_record(schema, silent_drop)",
+    )
 
     inflated = _make_valid_record()
     inflated["statistical_integrity"]["retained_sample_count"] = 250
-    assert _validate_record(schema, inflated)
+    _require(
+        _validate_record(schema, inflated),
+        "Falha de asserção de contrato: _validate_record(schema, inflated)",
+    )
 
 
 def test_self_audit_and_aaca_auditor_fail_closed() -> None:
@@ -332,11 +371,17 @@ def test_self_audit_and_aaca_auditor_fail_closed() -> None:
     self_audit["auditor_separation"]["semantic_auditor_entity_id"] = self_audit[
         "auditor_separation"
     ]["producer_entity_id"]
-    assert _validate_record(schema, self_audit)
+    _require(
+        _validate_record(schema, self_audit),
+        "Falha de asserção de contrato: _validate_record(schema, self_audit)",
+    )
 
     aaca_audit = _make_valid_record()
     aaca_audit["auditor_separation"]["semantic_auditor_entity_id"] = "arkhe-aaca-semantic"
-    assert _validate_record(schema, aaca_audit)
+    _require(
+        _validate_record(schema, aaca_audit),
+        "Falha de asserção de contrato: _validate_record(schema, aaca_audit)",
+    )
 
 
 @pytest.mark.parametrize(
@@ -353,7 +398,10 @@ def test_phase0_locks_cannot_be_weakened(field: str, bad_value: Any) -> None:
     schema = _load_schema()
     record = copy.deepcopy(_make_valid_record())
     record[field] = bad_value
-    assert _validate_record(schema, record)
+    _require(
+        _validate_record(schema, record),
+        "Falha de asserção de contrato: _validate_record(schema, record)",
+    )
 
 
 def test_fallback_unique_items_violation_codes_and_conservation_laws_fail_closed(
@@ -364,15 +412,19 @@ def test_fallback_unique_items_violation_codes_and_conservation_laws_fail_closed
     schema = _load_schema()
 
     valid = _make_valid_record()
-    assert _validate_record(schema, valid) == []
+    _require(
+        _validate_record(schema, valid) == [],
+        "Falha de asserção de contrato: _validate_record(schema, valid) == []",
+    )
 
     dup_violations = _make_valid_record(
         verdict="REJECT_PHYSICAL_VIOLATION",
         violation_codes=["CONSERVATION_LAW_VIOLATED", "CONSERVATION_LAW_VIOLATED"],
     )
     err_vc = _validate_record(schema, dup_violations)
-    assert any("$.violation_codes" in err and "uniqueItems: true" in err for err in err_vc), (
-        f"FAIL_CLOSED: fallback deveria rejeitar violation_codes duplicados; erros={err_vc}"
+    _require(
+        any("$.violation_codes" in err and "uniqueItems: true" in err for err in err_vc),
+        f"FAIL_CLOSED: fallback deveria rejeitar violation_codes duplicados; erros={err_vc}",
     )
 
     dup_laws = _make_valid_record()
@@ -381,9 +433,11 @@ def test_fallback_unique_items_violation_codes_and_conservation_laws_fail_closed
         "ENERGY_CONSERVATION",
     ]
     err_clc = _validate_record(schema, dup_laws)
-    assert any(
-        "$.physical_bounds_check.conservation_laws_checked" in err and "uniqueItems: true" in err
-        for err in err_clc
-    ), (
-        f"FAIL_CLOSED: fallback deveria rejeitar conservation_laws_checked duplicados; erros={err_clc}"
+    _require(
+        any(
+            "$.physical_bounds_check.conservation_laws_checked" in err
+            and "uniqueItems: true" in err
+            for err in err_clc
+        ),
+        f"FAIL_CLOSED: fallback deveria rejeitar conservation_laws_checked duplicados; erros={err_clc}",
     )

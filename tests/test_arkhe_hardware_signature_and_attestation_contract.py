@@ -50,6 +50,12 @@ EXPECTED_SCHEMA_ID = (
 EXPECTED_PROVENANCE_ID = "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
 
 
+def _require(condition: bool, message: str) -> None:
+    """Asserção explícita imune a `PYTHONOPTIMIZE=1` (`-O`)."""
+    if not condition:
+        raise AssertionError(message)
+
+
 def _parse_strict_rfc3339_utc(value: str) -> datetime | None:
     if not isinstance(value, str) or not value.endswith("Z"):
         return None
@@ -289,10 +295,22 @@ def _make_valid_record() -> dict[str, Any]:
 
 def test_schema_metadata_and_readonly_provenance_composition() -> None:
     schema, prov_schema = _load_schemas()
-    assert schema["$schema"] == EXPECTED_DRAFT
-    assert schema["$id"] == EXPECTED_SCHEMA_ID
-    assert schema["additionalProperties"] is False
-    assert prov_schema["$id"] == EXPECTED_PROVENANCE_ID
+    _require(
+        schema["$schema"] == EXPECTED_DRAFT,
+        'Falha de asserção de contrato: schema["$schema"] == EXPECTED_DRAFT',
+    )
+    _require(
+        schema["$id"] == EXPECTED_SCHEMA_ID,
+        'Falha de asserção de contrato: schema["$id"] == EXPECTED_SCHEMA_ID',
+    )
+    _require(
+        schema["additionalProperties"] is False,
+        'Falha de asserção de contrato: schema["additionalProperties"] is False',
+    )
+    _require(
+        prov_schema["$id"] == EXPECTED_PROVENANCE_ID,
+        'Falha de asserção de contrato: prov_schema["$id"] == EXPECTED_PROVENANCE_ID',
+    )
     if Draft202012Validator is not None:
         Draft202012Validator.check_schema(schema)
 
@@ -300,7 +318,10 @@ def test_schema_metadata_and_readonly_provenance_composition() -> None:
 def test_valid_signature_attestation_and_custody_record_passes() -> None:
     schema, prov_schema = _load_schemas()
     record = _make_valid_record()
-    assert _validate_record(schema, prov_schema, record) == []
+    _require(
+        _validate_record(schema, prov_schema, record) == [],
+        "Falha de asserção de contrato: _validate_record(schema, prov_schema, record) == []",
+    )
 
 
 def test_broken_seal_cannot_claim_verified_custody() -> None:
@@ -308,14 +329,20 @@ def test_broken_seal_cannot_claim_verified_custody() -> None:
     record = _make_valid_record()
     record["custody_controls_beyond_signature"]["seal_integrity_status"] = "BROKEN"
     record["custody_controls_beyond_signature"]["custody_verdict"] = "CUSTODY_VERIFIED_IN_SCOPE"
-    assert _validate_record(schema, prov_schema, record)
+    _require(
+        _validate_record(schema, prov_schema, record),
+        "Falha de asserção de contrato: _validate_record(schema, prov_schema, record)",
+    )
 
     # Mas transição fail-closed para QUARANTINED com custody_chain_continuous=False é aceita
     quarantined = _make_valid_record()
     quarantined["custody_controls_beyond_signature"]["seal_integrity_status"] = "BROKEN"
     quarantined["custody_controls_beyond_signature"]["custody_chain_continuous"] = False
     quarantined["custody_controls_beyond_signature"]["custody_verdict"] = "QUARANTINED"
-    assert _validate_record(schema, prov_schema, quarantined) == []
+    _require(
+        _validate_record(schema, prov_schema, quarantined) == [],
+        "Falha de asserção de contrato: _validate_record(schema, prov_schema, quarantined) == []",
+    )
 
 
 def test_dual_control_witness_and_attestation_verifier_must_be_disjoint_and_non_aaca() -> None:
@@ -325,19 +352,28 @@ def test_dual_control_witness_and_attestation_verifier_must_be_disjoint_and_non_
     same_witness["custody_controls_beyond_signature"]["dual_control_witness_entity_id"] = (
         same_witness["signature_envelope"]["signer_entity_id"]
     )
-    assert _validate_record(schema, prov_schema, same_witness)
+    _require(
+        _validate_record(schema, prov_schema, same_witness),
+        "Falha de asserção de contrato: _validate_record(schema, prov_schema, same_witness)",
+    )
 
     same_verifier = _make_valid_record()
     same_verifier["hardware_attestation"]["attestation_verifier_entity_id"] = same_verifier[
         "signature_envelope"
     ]["signer_entity_id"]
-    assert _validate_record(schema, prov_schema, same_verifier)
+    _require(
+        _validate_record(schema, prov_schema, same_verifier),
+        "Falha de asserção de contrato: _validate_record(schema, prov_schema, same_verifier)",
+    )
 
     aaca_witness = _make_valid_record()
     aaca_witness["custody_controls_beyond_signature"]["dual_control_witness_entity_id"] = (
         "AACA-witness-01"
     )
-    assert _validate_record(schema, prov_schema, aaca_witness)
+    _require(
+        _validate_record(schema, prov_schema, aaca_witness),
+        "Falha de asserção de contrato: _validate_record(schema, prov_schema, aaca_witness)",
+    )
 
 
 @pytest.mark.parametrize(
@@ -357,7 +393,10 @@ def test_custody_and_phase0_invariants_cannot_be_weakened(field: str, bad_value:
     schema, prov_schema = _load_schemas()
     record = copy.deepcopy(_make_valid_record())
     record[field] = bad_value
-    assert _validate_record(schema, prov_schema, record)
+    _require(
+        _validate_record(schema, prov_schema, record),
+        "Falha de asserção de contrato: _validate_record(schema, prov_schema, record)",
+    )
 
 
 def test_exportable_key_or_unchecked_revocation_fails_closed() -> None:
@@ -365,11 +404,17 @@ def test_exportable_key_or_unchecked_revocation_fails_closed() -> None:
 
     exp_key = _make_valid_record()
     exp_key["signature_envelope"]["exportable_private_key_allowed"] = True
-    assert _validate_record(schema, prov_schema, exp_key)
+    _require(
+        _validate_record(schema, prov_schema, exp_key),
+        "Falha de asserção de contrato: _validate_record(schema, prov_schema, exp_key)",
+    )
 
     no_rev = _make_valid_record()
     no_rev["signature_envelope"]["revocation_checked"] = False
-    assert _validate_record(schema, prov_schema, no_rev)
+    _require(
+        _validate_record(schema, prov_schema, no_rev),
+        "Falha de asserção de contrato: _validate_record(schema, prov_schema, no_rev)",
+    )
 
 
 def test_fallback_unique_items_custody_and_provenance_claims_fail_closed(
@@ -380,7 +425,10 @@ def test_fallback_unique_items_custody_and_provenance_claims_fail_closed(
     schema, prov_schema = _load_schemas()
 
     valid = _make_valid_record()
-    assert _validate_record(schema, prov_schema, valid) == []
+    _require(
+        _validate_record(schema, prov_schema, valid) == [],
+        "Falha de asserção de contrato: _validate_record(schema, prov_schema, valid) == []",
+    )
 
     dup_controls = _make_valid_record()
     dup_controls["custody_controls_beyond_signature"]["cherry_picking_prevention_controls"] = [
@@ -388,13 +436,14 @@ def test_fallback_unique_items_custody_and_provenance_claims_fail_closed(
         "FULL_RAW_CAPTURE_ARCHIVED",
     ]
     err_ctrl = _validate_record(schema, prov_schema, dup_controls)
-    assert any(
-        "$.custody_controls_beyond_signature.cherry_picking_prevention_controls" in err
-        and "uniqueItems: true" in err
-        for err in err_ctrl
-    ), (
+    _require(
+        any(
+            "$.custody_controls_beyond_signature.cherry_picking_prevention_controls" in err
+            and "uniqueItems: true" in err
+            for err in err_ctrl
+        ),
         "FAIL_CLOSED: fallback deveria rejeitar cherry_picking_prevention_controls duplicados; "
-        f"erros={err_ctrl}"
+        f"erros={err_ctrl}",
     )
 
     dup_asserted = _make_valid_record()
@@ -402,8 +451,9 @@ def test_fallback_unique_items_custody_and_provenance_claims_fail_closed(
         "asserted_claims"
     ] = ["Claim duplicado.", "Claim duplicado."]
     err_asserted = _validate_record(schema, prov_schema, dup_asserted)
-    assert any("asserted_claims" in err and "uniqueItems: true" in err for err in err_asserted), (
-        f"FAIL_CLOSED: fallback deveria rejeitar asserted_claims duplicados; erros={err_asserted}"
+    _require(
+        any("asserted_claims" in err and "uniqueItems: true" in err for err in err_asserted),
+        f"FAIL_CLOSED: fallback deveria rejeitar asserted_claims duplicados; erros={err_asserted}",
     )
 
     dup_excluded = _make_valid_record()
@@ -411,6 +461,7 @@ def test_fallback_unique_items_custody_and_provenance_claims_fail_closed(
         "excluded_claims"
     ] = ["Exclusão duplicada.", "Exclusão duplicada."]
     err_excluded = _validate_record(schema, prov_schema, dup_excluded)
-    assert any("excluded_claims" in err and "uniqueItems: true" in err for err in err_excluded), (
-        f"FAIL_CLOSED: fallback deveria rejeitar excluded_claims duplicados; erros={err_excluded}"
+    _require(
+        any("excluded_claims" in err and "uniqueItems: true" in err for err in err_excluded),
+        f"FAIL_CLOSED: fallback deveria rejeitar excluded_claims duplicados; erros={err_excluded}",
     )

@@ -42,6 +42,12 @@ EXPECTED_SCHEMA_ID = (
 EXPECTED_PROVENANCE_REF = "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
 
 
+def _require(condition: bool, message: str) -> None:
+    """Asserção explícita imune a `PYTHONOPTIMIZE=1` (`-O`)."""
+    if not condition:
+        raise AssertionError(message)
+
+
 def _json_equal(left: Any, right: Any) -> bool:
     """Compara valores JSON preservando distinção estrita entre bool e int/float."""
     if isinstance(left, bool) or isinstance(right, bool):
@@ -836,34 +842,60 @@ def test_rejects_partner_self_validation_and_aaca_hse_authority() -> None:
         candidate = copy.deepcopy(_valid_hardware_rd_record())
         mutator(candidate)
         validation_errors = validate_record_fail_closed(candidate, schema, registry)
-        assert validation_errors, (
-            f"FAIL_CLOSED: vetor negativo deveria ser rejeitado pelo contrato ({label})"
+        _require(
+            validation_errors,
+            f"FAIL_CLOSED: vetor negativo deveria ser rejeitado pelo contrato ({label})",
         )
 
 
 def test_aos_provenance_001_readonly_integrity() -> None:
     """Garante integridade somente leitura de AOS-PROVENANCE-001.schema.json (v0.4.0)."""
     provenance_path = REPO_ROOT / PROVENANCE_SCHEMA_REL_PATH
-    assert provenance_path.is_file(), "AOS-PROVENANCE-001.schema.json ausente"
+    _require(provenance_path.is_file(), "AOS-PROVENANCE-001.schema.json ausente")
     provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
 
-    assert provenance.get("$id") == EXPECTED_PROVENANCE_REF
+    _require(
+        provenance.get("$id") == EXPECTED_PROVENANCE_REF,
+        'Falha de asserção de contrato: provenance.get("$id") == EXPECTED_PROVENANCE_REF',
+    )
     meta = provenance.get("x-aos-contract", {})
-    assert meta.get("contract_id") == "AOS-PROVENANCE-001"
-    assert meta.get("version") == "0.4.0"
+    _require(
+        meta.get("contract_id") == "AOS-PROVENANCE-001",
+        'Falha de asserção de contrato: meta.get("contract_id") == "AOS-PROVENANCE-001"',
+    )
+    _require(
+        meta.get("version") == "0.4.0",
+        'Falha de asserção de contrato: meta.get("version") == "0.4.0"',
+    )
 
     props = provenance.get("properties", {})
-    assert props.get("hash_chain_profile", {}).get("const") == "AOS-EFFECT-HASH-1"
-    assert props.get("self_verification_allowed", {}).get("const") is False
-    assert props.get("integrity", {}).get("enum") == ["INTACT", "ALTERED", "NOT_CHECKABLE"]
-    assert props.get("trust", {}).get("enum") == [
-        "TRUSTED_ANCHOR",
-        "UNTRUSTED_ANCHOR",
-        "NO_ANCHOR",
-        "NOT_APPLICABLE",
-    ]
+    _require(
+        props.get("hash_chain_profile", {}).get("const") == "AOS-EFFECT-HASH-1",
+        'Falha de asserção de contrato: props.get("hash_chain_profile", {}).get("const") == "AOS-EFFECT-HASH-1"',
+    )
+    _require(
+        props.get("self_verification_allowed", {}).get("const") is False,
+        'Falha de asserção de contrato: props.get("self_verification_allowed", {}).get("const") is False',
+    )
+    _require(
+        props.get("integrity", {}).get("enum") == ["INTACT", "ALTERED", "NOT_CHECKABLE"],
+        'Falha de asserção de contrato: props.get("integrity", {}).get("enum") == ["INTACT", "ALTERED", "NOT_CHECKABLE"]',
+    )
+    _require(
+        props.get("trust", {}).get("enum")
+        == [
+            "TRUSTED_ANCHOR",
+            "UNTRUSTED_ANCHOR",
+            "NO_ANCHOR",
+            "NOT_APPLICABLE",
+        ],
+        'Falha de asserção de contrato: props.get("trust", {}).get("enum") == [ "TRUSTED_ANCHOR", "UNTRUSTED_ANCHOR", "NO_ANCHOR", "NOT_A...',
+    )
     scope_props = provenance.get("$defs", {}).get("ScopeOfAssertion", {}).get("properties", {})
-    assert scope_props.get("integrity_implies_trust", {}).get("const") is False
+    _require(
+        scope_props.get("integrity_implies_trust", {}).get("const") is False,
+        'Falha de asserção de contrato: scope_props.get("integrity_implies_trust", {}).get("const") is False',
+    )
 
 
 def test_fails_closed_when_schema_missing(tmp_path: Path) -> None:

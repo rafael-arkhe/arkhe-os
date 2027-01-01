@@ -454,7 +454,7 @@ def _valid_digital_twin_handshake_record(
         "handshake_id": "hwrd-dt-2026-0001",
         "epistemic_status": "SPECIFIED_DRAFT",
         "phase0_locks": {
-            "DIGITAL_TWIN_HANDSHAKE": "NOT_AUTHORIZED",
+            "DIGITAL_TWIN_HANDSHAKE": "SPECIFIED_DRAFT",
             "LAB_ENERGIZATION": "NOT_AUTHORIZED",
             "PHYSICAL_TESTS": "NOT_AUTHORIZED",
             "FREEZE": "NOT_AUTHORIZED",
@@ -545,6 +545,8 @@ def test_dt_t002_phase0_locks_reject_premature_promotion() -> None:
     schema, registry = _load_schema_and_registry()
     mutations: tuple[tuple[str, Any], ...] = (
         ("DIGITAL_TWIN_HANDSHAKE", "AUTHORIZED"),
+        ("DIGITAL_TWIN_HANDSHAKE", "NOT_AUTHORIZED"),
+        ("DIGITAL_TWIN_HANDSHAKE", "FROZEN"),
         ("LAB_ENERGIZATION", "AUTHORIZED"),
         ("PHYSICAL_TESTS", "AUTHORIZED"),
         ("FREEZE", "AUTHORIZED"),

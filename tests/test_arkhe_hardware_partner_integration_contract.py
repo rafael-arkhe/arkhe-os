@@ -433,6 +433,7 @@ def _valid_partner_integration_record(
         "integration_record_id": "hwrd-pi-2026-0001",
         "epistemic_status": "SPECIFIED_DRAFT",
         "phase0_locks": {
+            "PARTNER_INTEGRATION_CONTRACT": "SPECIFIED_DRAFT",
             "PARTNER_INTEGRATION": "NOT_AUTHORIZED",
             "PARTNERSHIPS": "NOT_ESTABLISHED",
             "FABRICATION": "NOT_AUTHORIZED",
@@ -510,6 +511,8 @@ def test_pi_t002_phase0_locks_reject_premature_promotion() -> None:
     """PI-T002: rejeita fail-closed promoção prematura de qualquer trava de Fase 0."""
     schema, registry = _load_schema_and_registry()
     mutations: tuple[tuple[str, Any], ...] = (
+        ("PARTNER_INTEGRATION_CONTRACT", "AUTHORIZED"),
+        ("PARTNER_INTEGRATION_CONTRACT", "FROZEN"),
         ("PARTNER_INTEGRATION", "AUTHORIZED"),
         ("PARTNERSHIPS", "ESTABLISHED"),
         ("FABRICATION", "AUTHORIZED"),

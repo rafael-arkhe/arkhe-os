@@ -50,6 +50,12 @@ COMPUTATIONAL_STATES = {
 }
 
 
+def _require(condition: bool, message: str) -> None:
+    """Asserção explícita imune a `PYTHONOPTIMIZE=1` (`-O`)."""
+    if not condition:
+        raise AssertionError(message)
+
+
 def _parse_strict_rfc3339_utc(value: str) -> datetime | None:
     if not isinstance(value, str) or not value.endswith("Z"):
         return None
@@ -242,9 +248,18 @@ def _make_valid_record(
 
 def test_schema_metadata_and_draft_2020_12_validity() -> None:
     schema = _load_schema()
-    assert schema["$schema"] == EXPECTED_DRAFT
-    assert schema["$id"] == EXPECTED_SCHEMA_ID
-    assert schema["additionalProperties"] is False
+    _require(
+        schema["$schema"] == EXPECTED_DRAFT,
+        'Falha de asserção de contrato: schema["$schema"] == EXPECTED_DRAFT',
+    )
+    _require(
+        schema["$id"] == EXPECTED_SCHEMA_ID,
+        'Falha de asserção de contrato: schema["$id"] == EXPECTED_SCHEMA_ID',
+    )
+    _require(
+        schema["additionalProperties"] is False,
+        'Falha de asserção de contrato: schema["additionalProperties"] is False',
+    )
     if Draft202012Validator is not None:
         Draft202012Validator.check_schema(schema)
 
@@ -253,20 +268,32 @@ def test_schema_metadata_and_draft_2020_12_validity() -> None:
 def test_valid_phase0_digital_twin_records_pass_for_all_domains(domain_id: str) -> None:
     schema = _load_schema()
     record = _make_valid_record(domain_id=domain_id)
-    assert _validate_record(schema, record) == []
+    _require(
+        _validate_record(schema, record) == [],
+        "Falha de asserção de contrato: _validate_record(schema, record) == []",
+    )
 
 
 def test_phase0_cannot_claim_physical_correlation_or_h3_plus() -> None:
     schema = _load_schema()
 
     claim_corr = _make_valid_record(physical_correlation_claimed=True)
-    assert _validate_record(schema, claim_corr)
+    _require(
+        _validate_record(schema, claim_corr),
+        "Falha de asserção de contrato: _validate_record(schema, claim_corr)",
+    )
 
     claim_h3 = _make_valid_record(max_maturity="H3_LAB_PROTOTYPE")
-    assert _validate_record(schema, claim_h3)
+    _require(
+        _validate_record(schema, claim_h3),
+        "Falha de asserção de contrato: _validate_record(schema, claim_h3)",
+    )
 
     claim_stage2 = _make_valid_record(validation_stage="STAGE_2_INDEPENDENT_METROLOGY_CORRELATION")
-    assert _validate_record(schema, claim_stage2)
+    _require(
+        _validate_record(schema, claim_stage2),
+        "Falha de asserção de contrato: _validate_record(schema, claim_stage2)",
+    )
 
 
 def test_computational_only_without_physical_correlation_cannot_exceed_h2() -> None:
@@ -277,7 +304,10 @@ def test_computational_only_without_physical_correlation_cannot_exceed_h2() -> N
         max_maturity="H4_INDEPENDENT_METROLOGY",
         physical_correlation_claimed=False,
     )
-    assert _validate_record(schema, record)
+    _require(
+        _validate_record(schema, record),
+        "Falha de asserção de contrato: _validate_record(schema, record)",
+    )
 
 
 def test_envelope_extrapolation_and_silent_recalibration_fail_closed() -> None:
@@ -285,11 +315,17 @@ def test_envelope_extrapolation_and_silent_recalibration_fail_closed() -> None:
 
     extrap = _make_valid_record()
     extrap["validity_envelope"]["extrapolation_beyond_envelope_allowed"] = True
-    assert _validate_record(schema, extrap)
+    _require(
+        _validate_record(schema, extrap),
+        "Falha de asserção de contrato: _validate_record(schema, extrap)",
+    )
 
     auto_recal = _make_valid_record()
     auto_recal["drift_invalidation_policy"]["silent_auto_recalibration_allowed"] = True
-    assert _validate_record(schema, auto_recal)
+    _require(
+        _validate_record(schema, auto_recal),
+        "Falha de asserção de contrato: _validate_record(schema, auto_recal)",
+    )
 
 
 def test_self_validation_and_aaca_validator_fail_closed() -> None:
@@ -299,11 +335,17 @@ def test_self_validation_and_aaca_validator_fail_closed() -> None:
     self_val["validator_separation"]["independent_validator_entity_id"] = self_val[
         "validator_separation"
     ]["twin_author_entity_id"]
-    assert _validate_record(schema, self_val)
+    _require(
+        _validate_record(schema, self_val),
+        "Falha de asserção de contrato: _validate_record(schema, self_val)",
+    )
 
     aaca_val = _make_valid_record()
     aaca_val["validator_separation"]["independent_validator_entity_id"] = "arkhe-AACA-twin"
-    assert _validate_record(schema, aaca_val)
+    _require(
+        _validate_record(schema, aaca_val),
+        "Falha de asserção de contrato: _validate_record(schema, aaca_val)",
+    )
 
 
 @pytest.mark.parametrize(
@@ -324,7 +366,10 @@ def test_digital_twin_and_phase0_invariants_cannot_be_weakened(field: str, bad_v
     schema = _load_schema()
     record = copy.deepcopy(_make_valid_record())
     record[field] = bad_value
-    assert _validate_record(schema, record)
+    _require(
+        _validate_record(schema, record),
+        "Falha de asserção de contrato: _validate_record(schema, record)",
+    )
 
 
 def test_fallback_unique_items_discrepancy_metrics_fails_closed(
@@ -335,12 +380,18 @@ def test_fallback_unique_items_discrepancy_metrics_fails_closed(
     schema = _load_schema()
 
     valid = _make_valid_record()
-    assert _validate_record(schema, valid) == []
+    _require(
+        _validate_record(schema, valid) == [],
+        "Falha de asserção de contrato: _validate_record(schema, valid) == []",
+    )
 
     dup_metrics = _make_valid_record()
     dup_metrics["discrepancy_protocol"]["discrepancy_metrics"] = ["RMSE", "RMSE"]
     errors = _validate_record(schema, dup_metrics)
-    assert any(
-        "$.discrepancy_protocol.discrepancy_metrics" in err and "uniqueItems: true" in err
-        for err in errors
-    ), f"FAIL_CLOSED: fallback deveria rejeitar discrepancy_metrics duplicados; erros={errors}"
+    _require(
+        any(
+            "$.discrepancy_protocol.discrepancy_metrics" in err and "uniqueItems: true" in err
+            for err in errors
+        ),
+        f"FAIL_CLOSED: fallback deveria rejeitar discrepancy_metrics duplicados; erros={errors}",
+    )

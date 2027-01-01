@@ -52,6 +52,12 @@ ALLOWED_TRANSITIONS: dict[str, set[str]] = {
 }
 
 
+def _require(condition: bool, message: str) -> None:
+    """Asserção explícita imune a `PYTHONOPTIMIZE=1` (`-O`)."""
+    if not condition:
+        raise AssertionError(message)
+
+
 def _parse_strict_rfc3339_utc(value: str) -> datetime | None:
     if not isinstance(value, str) or not value.endswith("Z"):
         return None
@@ -245,10 +251,22 @@ def _make_transition(
 
 def test_schema_metadata_and_draft_2020_12_validity() -> None:
     schema = _load_schema()
-    assert schema["$schema"] == EXPECTED_DRAFT
-    assert schema["$id"] == EXPECTED_SCHEMA_ID
-    assert schema["additionalProperties"] is False
-    assert len(schema["x-arkhe-contract"]["states"]) == 8
+    _require(
+        schema["$schema"] == EXPECTED_DRAFT,
+        'Falha de asserção de contrato: schema["$schema"] == EXPECTED_DRAFT',
+    )
+    _require(
+        schema["$id"] == EXPECTED_SCHEMA_ID,
+        'Falha de asserção de contrato: schema["$id"] == EXPECTED_SCHEMA_ID',
+    )
+    _require(
+        schema["additionalProperties"] is False,
+        'Falha de asserção de contrato: schema["additionalProperties"] is False',
+    )
+    _require(
+        len(schema["x-arkhe-contract"]["states"]) == 8,
+        'Falha de asserção de contrato: len(schema["x-arkhe-contract"]["states"]) == 8',
+    )
     if Draft202012Validator is not None:
         Draft202012Validator.check_schema(schema)
 
@@ -272,7 +290,10 @@ def test_valid_monotonic_and_containment_transitions_pass(
 ) -> None:
     schema = _load_schema()
     record = _make_transition(from_state, to_state, blocking_codes=blocking)
-    assert _validate_record(schema, record) == []
+    _require(
+        _validate_record(schema, record) == [],
+        "Falha de asserção de contrato: _validate_record(schema, record) == []",
+    )
 
 
 @pytest.mark.parametrize(
@@ -293,7 +314,10 @@ def test_valid_monotonic_and_containment_transitions_pass(
 def test_silent_skip_and_terminal_escape_fail_closed(from_state: str, to_state: str) -> None:
     schema = _load_schema()
     record = _make_transition(from_state, to_state)
-    assert _validate_record(schema, record)
+    _require(
+        _validate_record(schema, record),
+        "Falha de asserção de contrato: _validate_record(schema, record)",
+    )
 
 
 def test_acceptance_without_all_gates_or_with_blocking_codes_fails_closed() -> None:
@@ -304,22 +328,34 @@ def test_acceptance_without_all_gates_or_with_blocking_codes_fails_closed() -> N
         "INDEPENDENTLY_ACCEPTED",
         gates={"calibration_profile_verified": False},
     )
-    assert _validate_record(schema, missing_cal)
+    _require(
+        _validate_record(schema, missing_cal),
+        "Falha de asserção de contrato: _validate_record(schema, missing_cal)",
+    )
 
     with_blocker = _make_transition(
         "SEMANTICALLY_VALIDATED",
         "INDEPENDENTLY_ACCEPTED",
         blocking_codes=["CALIBRATION_EXPIRED"],
     )
-    assert _validate_record(schema, with_blocker)
+    _require(
+        _validate_record(schema, with_blocker),
+        "Falha de asserção de contrato: _validate_record(schema, with_blocker)",
+    )
 
 
 def test_quarantine_and_reject_without_blocking_codes_fail_closed() -> None:
     schema = _load_schema()
     q_rec = _make_transition("SIGNATURE_ATTESTED", "QUARANTINED", blocking_codes=[])
     r_rec = _make_transition("SIGNATURE_ATTESTED", "REJECTED_FAIL_CLOSED", blocking_codes=[])
-    assert _validate_record(schema, q_rec)
-    assert _validate_record(schema, r_rec)
+    _require(
+        _validate_record(schema, q_rec),
+        "Falha de asserção de contrato: _validate_record(schema, q_rec)",
+    )
+    _require(
+        _validate_record(schema, r_rec),
+        "Falha de asserção de contrato: _validate_record(schema, r_rec)",
+    )
 
 
 def test_self_verification_and_aaca_verifier_fail_closed() -> None:
@@ -329,11 +365,17 @@ def test_self_verification_and_aaca_verifier_fail_closed() -> None:
     self_ver["actor_separation"]["independent_verifier_entity_id"] = self_ver["actor_separation"][
         "ingestor_entity_id"
     ]
-    assert _validate_record(schema, self_ver)
+    _require(
+        _validate_record(schema, self_ver),
+        "Falha de asserção de contrato: _validate_record(schema, self_ver)",
+    )
 
     aaca_ver = _make_transition("SEMANTICALLY_VALIDATED", "INDEPENDENTLY_ACCEPTED")
     aaca_ver["actor_separation"]["independent_verifier_entity_id"] = "aaca-auto-verifier"
-    assert _validate_record(schema, aaca_ver)
+    _require(
+        _validate_record(schema, aaca_ver),
+        "Falha de asserção de contrato: _validate_record(schema, aaca_ver)",
+    )
 
 
 @pytest.mark.parametrize(
@@ -351,7 +393,10 @@ def test_phase0_locks_cannot_be_weakened(field: str, bad_value: Any) -> None:
     schema = _load_schema()
     record = copy.deepcopy(_make_transition("CAPTURED_RAW", "CUSTODY_SEALED"))
     record[field] = bad_value
-    assert _validate_record(schema, record)
+    _require(
+        _validate_record(schema, record),
+        "Falha de asserção de contrato: _validate_record(schema, record)",
+    )
 
 
 def test_schema_missing_and_closed_objects_fail_closed(tmp_path: Path) -> None:
@@ -361,7 +406,7 @@ def test_schema_missing_and_closed_objects_fail_closed(tmp_path: Path) -> None:
     schema = _load_schema()
     closed_errors: list[str] = []
     _check_closed_objects(schema, "$", closed_errors)
-    assert closed_errors == [], f"Objetos estruturais abertos encontrados: {closed_errors}"
+    _require(closed_errors == [], f"Objetos estruturais abertos encontrados: {closed_errors}")
 
 
 def test_regression_replay_digest_duplicate_blockers_and_invalid_calendar_fail_closed() -> None:
@@ -374,15 +419,17 @@ def test_regression_replay_digest_duplicate_blockers_and_invalid_calendar_fail_c
         ("CALIBRATION_VERIFIED", "CUSTODY_SEALED"),
         ("SIGNATURE_ATTESTED", "CAPTURED_RAW"),
     ):
-        assert _validate_record(schema, _make_transition(src, dst)), (
-            f"FAIL_CLOSED: regressão ilegal {src} -> {dst} deveria ser rejeitada"
+        _require(
+            _validate_record(schema, _make_transition(src, dst)),
+            f"FAIL_CLOSED: regressão ilegal {src} -> {dst} deveria ser rejeitada",
         )
 
     # Anti-replay: mudança de estado com previous_transition_digest == current_transition_digest
     replay_rec = _make_transition("CAPTURED_RAW", "CUSTODY_SEALED")
     replay_rec["current_transition_digest"] = replay_rec["previous_transition_digest"]
-    assert _validate_record(schema, replay_rec), (
-        "FAIL_CLOSED: transição com digest repetido (replay) deveria ser rejeitada"
+    _require(
+        _validate_record(schema, replay_rec),
+        "FAIL_CLOSED: transição com digest repetido (replay) deveria ser rejeitada",
     )
 
     # Duplicata em blocking_codes falha fechado (uniqueItems: true)
@@ -391,15 +438,17 @@ def test_regression_replay_digest_duplicate_blockers_and_invalid_calendar_fail_c
         "QUARANTINED",
         blocking_codes=["CALIBRATION_EXPIRED", "CALIBRATION_EXPIRED"],
     )
-    assert _validate_record(schema, dup_blockers), (
-        "FAIL_CLOSED: blocking_codes duplicados deveriam ser rejeitados"
+    _require(
+        _validate_record(schema, dup_blockers),
+        "FAIL_CLOSED: blocking_codes duplicados deveriam ser rejeitados",
     )
 
     # Data de calendário inválida (2026-02-30) falha fechado
     bad_date = _make_transition("CAPTURED_RAW", "CUSTODY_SEALED")
     bad_date["recorded_at_utc"] = "2026-02-30T14:00:00Z"
-    assert _validate_record(schema, bad_date), (
-        "FAIL_CLOSED: timestamp RFC 3339 com data inexistente deveria ser rejeitado"
+    _require(
+        _validate_record(schema, bad_date),
+        "FAIL_CLOSED: timestamp RFC 3339 com data inexistente deveria ser rejeitado",
     )
 
 
@@ -415,7 +464,10 @@ def test_fallback_unique_items_blocking_codes_fails_closed(
         "QUARANTINED",
         blocking_codes=["CALIBRATION_EXPIRED"],
     )
-    assert _validate_record(schema, valid) == []
+    _require(
+        _validate_record(schema, valid) == [],
+        "Falha de asserção de contrato: _validate_record(schema, valid) == []",
+    )
 
     dup_blockers = _make_transition(
         "CALIBRATION_VERIFIED",
@@ -423,6 +475,7 @@ def test_fallback_unique_items_blocking_codes_fails_closed(
         blocking_codes=["CALIBRATION_EXPIRED", "CALIBRATION_EXPIRED"],
     )
     errors = _validate_record(schema, dup_blockers)
-    assert any("$.blocking_codes" in err and "uniqueItems: true" in err for err in errors), (
-        f"FAIL_CLOSED: fallback deveria rejeitar blocking_codes duplicados; erros={errors}"
+    _require(
+        any("$.blocking_codes" in err and "uniqueItems: true" in err for err in errors),
+        f"FAIL_CLOSED: fallback deveria rejeitar blocking_codes duplicados; erros={errors}",
     )

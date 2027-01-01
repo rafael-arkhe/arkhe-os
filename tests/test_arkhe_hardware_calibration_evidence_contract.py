@@ -436,6 +436,7 @@ def _valid_calibration_evidence_record(
         "calibration_evidence_id": "hwrd-cal-2026-0001",
         "epistemic_status": "SPECIFIED_DRAFT",
         "phase0_locks": {
+            "CALIBRATION_EVIDENCE_CONTRACT": "SPECIFIED_DRAFT",
             "CALIBRATION_EVIDENCE": "NOT_VERIFIED",
             "METROLOGY_CALIBRATION": "NOT_VERIFIED",
             "PHYSICAL_TESTS": "NOT_AUTHORIZED",
@@ -522,6 +523,8 @@ def test_cal_t002_phase0_locks_reject_premature_promotion() -> None:
     """CAL-T002: rejeita fail-closed promoção prematura de qualquer trava de Fase 0."""
     schema, registry = _load_schema_and_registry()
     mutations: tuple[tuple[str, Any], ...] = (
+        ("CALIBRATION_EVIDENCE_CONTRACT", "VERIFIED"),
+        ("CALIBRATION_EVIDENCE_CONTRACT", "FROZEN"),
         ("CALIBRATION_EVIDENCE", "VERIFIED"),
         ("METROLOGY_CALIBRATION", "VERIFIED"),
         ("PHYSICAL_TESTS", "AUTHORIZED"),

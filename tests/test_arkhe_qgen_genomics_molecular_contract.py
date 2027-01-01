@@ -45,6 +45,7 @@ GENOMIC_DATASET_SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-QGEN-GENOMIC-DATASE
 GENOMIC_VARIANT_SET_SCHEMA_REL_PATH = Path(
     "docs/contracts/ARKHE-QGEN-GENOMIC-VARIANT-SET-001.schema.json"
 )
+MOLECULAR_MODEL_SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-QGEN-MOLECULAR-MODEL-001.schema.json")
 
 REQUIRED_AOS_SCHEMAS: tuple[Path, ...] = (
     Path("docs/contracts/AOS-AUTH-001.schema.json"),
@@ -1781,3 +1782,81 @@ def test_qg1_json_schemas_fail_closed_when_jsonschema_missing(
     monkeypatch.setitem(sys.modules, "jsonschema", None)
     with pytest.raises(ValueError, match="FAIL_CLOSED: dependência obrigatória jsonschema"):
         _build_draft202012_validator({"type": "object"})
+
+
+def test_qg3_molecular_model_json_schema_valid_draft202012_fail_closed() -> None:
+    """Valida schema Draft 2020-12 de MOLECULAR_MODEL no disco em modo fail-closed."""
+    qg3_locks = {
+        "PHYSICAL_SYNTHESIS_EXECUTION": "PROHIBITED",
+        "MOLECULAR_SIMULATION": "NOT_AUTHORIZED",
+        "CLASSICAL_BASELINE": "NOT_IMPLEMENTED",
+        "QUANTUM_ADVANTAGE_CLAIM": "PROHIBITED",
+        "IMPLEMENTATION": "NOT_AUTHORIZED",
+        "FREEZE": "NOT_AUTHORIZED",
+    }
+    mol_validator = validate_qgen_json_schema_contract(
+        REPO_ROOT,
+        MOLECULAR_MODEL_SCHEMA_REL_PATH,
+        expected_contract_id="ARKHE-QGEN-MOLECULAR-MODEL-001",
+        expected_gate="QG-3",
+        expected_required_fields=MOLECULAR_MODEL_MIN_FIELDS,
+        expected_prohibitions=qg3_locks,
+        sample_payload=_valid_molecular_model_record(),
+    )
+
+    extra_mol = _valid_molecular_model_record()
+    extra_mol["unexpected_field"] = "forbidden"
+    _assert_schema_rejects(mol_validator, extra_mol, "molecular_model_extra_field")
+
+    for forbidden_target in ("CHROMOSOME", "CELL", "ORGANISM", "CROMOSSOMO", "ORGANISMO"):
+        extrapolated = _valid_molecular_model_record()
+        extrapolated["fragment_scope_declaration"] = f"FRAGMENT_ONLY:{forbidden_target}_SCALE"
+        _assert_schema_rejects(
+            mol_validator,
+            extrapolated,
+            f"molecular_model_extrapolation_{forbidden_target.lower()}",
+        )
+
+    vqe_missing_spec = _valid_molecular_model_record()
+    vqe_missing_spec["hybrid_vqe_spec"] = "NOT_APPLICABLE"
+    _assert_schema_rejects(mol_validator, vqe_missing_spec, "molecular_model_vqe_not_applicable")
+
+    bad_spin = _valid_molecular_model_record()
+    bad_spin["spin_multiplicity"] = 0
+    _assert_schema_rejects(mol_validator, bad_spin, "molecular_model_invalid_spin")
+
+
+def test_qg3_molecular_model_json_schema_fails_closed_when_removed_or_weakened(
+    tmp_path: Path,
+) -> None:
+    """Remoção do schema MOLECULAR_MODEL ou enfraquecimento de travas falha fechado."""
+    qg3_locks = {
+        "PHYSICAL_SYNTHESIS_EXECUTION": "PROHIBITED",
+        "IMPLEMENTATION": "NOT_AUTHORIZED",
+    }
+    with pytest.raises(ValueError, match="FAIL_CLOSED: schema ausente"):
+        validate_qgen_json_schema_contract(
+            tmp_path,
+            MOLECULAR_MODEL_SCHEMA_REL_PATH,
+            expected_contract_id="ARKHE-QGEN-MOLECULAR-MODEL-001",
+            expected_gate="QG-3",
+            expected_required_fields=MOLECULAR_MODEL_MIN_FIELDS,
+            expected_prohibitions=qg3_locks,
+            sample_payload=_valid_molecular_model_record(),
+        )
+
+    weakened = tmp_path / MOLECULAR_MODEL_SCHEMA_REL_PATH
+    weakened.parent.mkdir(parents=True, exist_ok=True)
+    schema = json.loads((REPO_ROOT / MOLECULAR_MODEL_SCHEMA_REL_PATH).read_text(encoding="utf-8"))
+    schema["x-arkhe-contract"]["prohibitions"]["PHYSICAL_SYNTHESIS_EXECUTION"] = "ALLOWED"
+    weakened.write_text(json.dumps(schema, indent=2), encoding="utf-8")
+    with pytest.raises(ValueError, match="PHYSICAL_SYNTHESIS_EXECUTION=PROHIBITED"):
+        validate_qgen_json_schema_contract(
+            tmp_path,
+            MOLECULAR_MODEL_SCHEMA_REL_PATH,
+            expected_contract_id="ARKHE-QGEN-MOLECULAR-MODEL-001",
+            expected_gate="QG-3",
+            expected_required_fields=MOLECULAR_MODEL_MIN_FIELDS,
+            expected_prohibitions=qg3_locks,
+            sample_payload=_valid_molecular_model_record(),
+        )

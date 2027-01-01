@@ -293,8 +293,8 @@
         "description": "Proíbe qualquer consumidor de promover SCHEMA_PASS isoladamente para VERIFIED, ACCEPTED ou H4 sem camadas criptográfica, semântica e de política."
       }
     ],
-    "canonicalization_profile": "AOS-JSON-C14N-1",
-    "hardware_canonicalization_profile": "ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1",
+    "canonicalization_profile": "ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1",
+    "parent_canonicalization_profile": "AOS-JSON-C14N-1",
     "format_policy": {
       "date_time_policy": "STRICT_RFC3339_UTC_NANOSECOND_REQUIRED",
       "draft_2020_12_annotation_trap_mitigated": true
@@ -1047,8 +1047,11 @@
         },
         "canonicalization_profile": {
           "type": "string",
-          "const": "AOS-JSON-C14N-1",
-          "description": "Perfil canônico de serialização determinística."
+          "enum": [
+            "ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1",
+            "AOS-JSON-C14N-1"
+          ],
+          "description": "Perfil canônico de serialização determinística (perfil normativo de hardware v0.1 ou perfil pai herdado AOS-JSON-C14N-1 para envelopes legados)."
         }
       }
     },

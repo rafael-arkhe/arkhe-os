@@ -55,8 +55,8 @@
       "EVD-I09",
       "EVD-I10"
     ],
-    "canonicalization_profile": "AOS-JSON-C14N-1",
-    "hardware_canonicalization_profile": "ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1",
+    "canonicalization_profile": "ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1",
+    "parent_canonicalization_profile": "AOS-JSON-C14N-1",
     "provenance_hash_chain_profile": "AOS-EFFECT-HASH-1",
     "format_policy": {
       "date_time_policy": "STRICT_RFC3339_UTC_NANOSECOND_REQUIRED",
@@ -140,8 +140,8 @@
     },
     "canonicalization_profile": {
       "type": "string",
-      "const": "AOS-JSON-C14N-1",
-      "description": "Perfil determinístico de canonicalização aplicado antes do cálculo de digest (HJS-I11)."
+      "const": "ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1",
+      "description": "Perfil determinístico de canonicalização de hardware (herda AOS-JSON-C14N-1) aplicado antes do cálculo de digest (HJS-I11)."
     },
     "provenance_hash_chain_profile": {
       "type": "string",

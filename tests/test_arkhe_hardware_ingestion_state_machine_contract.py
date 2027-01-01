@@ -18,6 +18,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -121,6 +122,8 @@ def _validate_record(schema: dict[str, Any], record: dict[str, Any]) -> list[str
             errors.append(f"$: transição proibida {from_s!r} -> {to_s!r}")
         gs = record.get("gate_status", {})
         bc = record.get("blocking_codes", [])
+        if isinstance(bc, list) and len(bc) != len(set(bc)):
+            errors.append("$.blocking_codes: itens duplicados proibidos")
         if to_s == "INDEPENDENTLY_ACCEPTED":
             if not all(
                 gs.get(k) is True
@@ -138,6 +141,8 @@ def _validate_record(schema: dict[str, Any], record: dict[str, Any]) -> list[str
                 errors.append("$.blocking_codes: deve ser vazio em INDEPENDENTLY_ACCEPTED")
         if to_s in {"QUARANTINED", "REJECTED_FAIL_CLOSED"} and not bc:
             errors.append("$.blocking_codes: obrigatório em QUARANTINED/REJECTED_FAIL_CLOSED")
+        if isinstance(bc, list) and len(bc) != len(set(bc)):
+            errors.append("$.blocking_codes: itens duplicados proibidos (uniqueItems: true)")
         sep = record.get("actor_separation", {})
         if re.search(
             r"(^|[^A-Za-z0-9])[Aa][Aa][Cc][Aa]($|[^A-Za-z0-9])",
@@ -395,4 +400,29 @@ def test_regression_replay_digest_duplicate_blockers_and_invalid_calendar_fail_c
     bad_date["recorded_at_utc"] = "2026-02-30T14:00:00Z"
     assert _validate_record(schema, bad_date), (
         "FAIL_CLOSED: timestamp RFC 3339 com data inexistente deveria ser rejeitado"
+    )
+
+
+def test_fallback_unique_items_blocking_codes_fails_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Exercita explicitamente o ramo fallback stdlib para uniqueItems em blocking_codes."""
+    monkeypatch.setattr(sys.modules[__name__], "Draft202012Validator", None)
+    schema = _load_schema()
+
+    valid = _make_transition(
+        "CALIBRATION_VERIFIED",
+        "QUARANTINED",
+        blocking_codes=["CALIBRATION_EXPIRED"],
+    )
+    assert _validate_record(schema, valid) == []
+
+    dup_blockers = _make_transition(
+        "CALIBRATION_VERIFIED",
+        "QUARANTINED",
+        blocking_codes=["CALIBRATION_EXPIRED", "CALIBRATION_EXPIRED"],
+    )
+    errors = _validate_record(schema, dup_blockers)
+    assert any("$.blocking_codes" in err and "uniqueItems: true" in err for err in errors), (
+        f"FAIL_CLOSED: fallback deveria rejeitar blocking_codes duplicados; erros={errors}"
     )

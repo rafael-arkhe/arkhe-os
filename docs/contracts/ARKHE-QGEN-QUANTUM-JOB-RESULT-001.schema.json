@@ -1,0 +1,462 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/qgen/v1/ARKHE-QGEN-QUANTUM-JOB-RESULT-001.schema.json",
+  "title": "ARKHE-QGEN-QUANTUM-JOB-RESULT-001 — Contrato de Resultado de Job Quântico (QG-2 / QNT-08)",
+  "description": "Contrato normativo fechado em JSON Schema Draft 2020-12 para o objeto QUANTUM_JOB_RESULT no marco QG-2 do observatório ARKHE-QGEN. Exige integralmente os 15 campos mínimos obrigatórios com fechamento recursivo (additionalProperties: false), os 4 estados estritos de backend (QG2-I02), barreira de não-autoridade (authority_eligible: false), contabilização integral das 5 parcelas de T_total (QNT-08) e compatibilidade somente leitura com quantum-execution-envelope.schema.json.",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-QGEN-QUANTUM-JOB-RESULT-001",
+    "gate": "QG-2",
+    "version": "0.1.0",
+    "epistemic_status": "SPECIFIED",
+    "source_document": "docs/contracts/ARKHE-QGEN-QUANTUM-EXPERIMENT-CONTRACT-v0.1.md",
+    "benchmark_protocol_document": "docs/contracts/ARKHE-QGEN-BENCHMARK-PROTOCOL-v0.1.md",
+    "invariants": [
+      "QG2-I01",
+      "QG2-I02",
+      "QG2-I03",
+      "QG2-I05",
+      "QG2-I06",
+      "QG2-I08",
+      "QG2-I10"
+    ],
+    "prohibitions": {
+      "QUANTUM_EXPERIMENTS": "NOT_AUTHORIZED",
+      "QUANTUM_ADVANTAGE": "NOT_DEMONSTRATED",
+      "HARDWARE_ACCESS": "NOT_AUTHORIZED",
+      "IMPLEMENTATION": "NOT_AUTHORIZED",
+      "FREEZE": "NOT_AUTHORIZED"
+    },
+    "readonly_envelope_ref": {
+      "schema_id": "https://arkhe.dev/schemas/quantum-execution-envelope.schema.json",
+      "schema_version": "1.0.0",
+      "mode": "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
+      "loop_id": "iY9itmBSEs0"
+    },
+    "boundary_rule": "Contrato fechado QUANTUM_JOB_RESULT (QG-2 / QNT-08): exige 15 campos mínimos obrigatórios, 4 estados fechados de backend_class com separação simulado != hardware (QG2-I02), authority_eligible: false (QG2-I01), timing_breakdown com as 5 parcelas obrigatórias de QNT-08 e provenance_signature compatível somente leitura com quantum-execution-envelope.schema.json.",
+    "format_policy": {
+      "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+      "draft_2020_12_annotation_trap_mitigated": true
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "job_id",
+    "request_hash",
+    "backend_class",
+    "execution_regime",
+    "provider",
+    "backend_name",
+    "sdk_version",
+    "circuit_ir_format",
+    "circuit_hash",
+    "shots",
+    "noise_model_applied",
+    "calibration_timestamp",
+    "authority_eligible",
+    "timing_breakdown",
+    "provenance_signature"
+  ],
+  "properties": {
+    "job_id": {
+      "$ref": "#/$defs/StableIdentifier",
+      "description": "Identificador único da execução concluída ou abortada."
+    },
+    "request_hash": {
+      "$ref": "#/$defs/Sha256Hex64",
+      "description": "Digest SHA-256 canônico (64 hex minúsculos) do QUANTUM_JOB_REQUEST original."
+    },
+    "backend_class": {
+      "$ref": "#/$defs/BackendClass",
+      "description": "Um dos 4 estados fechados de backend (QNT-02 / QG2-I02); jamais promove simulado a hardware."
+    },
+    "execution_regime": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Regime efetivamente executado, estritamente consistente com backend_class e quantum-execution-envelope.schema.json."
+    },
+    "provider": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Adaptador de provedor compatível com execution_regime."
+    },
+    "backend_name": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Nome explícito do backend, simulador ou QPU utilizado."
+    },
+    "sdk_version": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Versão exata e fixada do SDK utilizado."
+    },
+    "circuit_ir_format": {
+      "type": "string",
+      "enum": [
+        "openqasm3",
+        "qir"
+      ],
+      "description": "Formato intermediário canônico do circuito efetivamente executado."
+    },
+    "circuit_hash": {
+      "$ref": "#/$defs/Sha256Hex64",
+      "description": "Digest SHA-256 minúsculo (64 hex) do circuito executado."
+    },
+    "shots": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Quantidade real de shots executados (>= 1)."
+    },
+    "noise_model_applied": {
+      "type": "boolean",
+      "description": "false em local_aer_ideal; obrigatoriamente true em local_aer_noisy, ibm_quantum_qpu e azure_quantum_qpu."
+    },
+    "calibration_timestamp": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+      "description": "Timestamp RFC 3339 da calibração de ruído/QPU; obrigatório e não nulo para local_aer_noisy, ibm_quantum_qpu e azure_quantum_qpu."
+    },
+    "authority_eligible": {
+      "type": "boolean",
+      "const": false,
+      "description": "Barreira epistêmica obrigatória (QG2-I01): resultados quânticos nunca são elegíveis como prova de autoridade."
+    },
+    "timing_breakdown": {
+      "$ref": "#/$defs/Qnt08TimingBreakdown",
+      "description": "Contabilização end-to-end obrigatória das 5 parcelas de T_total do gate QNT-08."
+    },
+    "provenance_signature": {
+      "$ref": "#/$defs/ProvenanceSignature",
+      "description": "Assinatura de proveniência compatível somente leitura com quantum-execution-envelope.schema.json."
+    },
+    "seed": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "Campo complementar opcional: semente determinística utilizada na execução."
+    },
+    "classical_fallback_used": {
+      "type": "boolean",
+      "description": "Campo complementar opcional: indica se o caminho de fallback clássico foi acionado."
+    },
+    "outcome_status": {
+      "type": "string",
+      "enum": [
+        "NO_ADVANTAGE_OBSERVED",
+        "CLASSICAL_BASELINE_SUPERIOR",
+        "INCONCLUSIVE_UNDER_NOISE",
+        "OVERHEAD_DOMINATED",
+        "INSUFFICIENT_STATISTICAL_POWER",
+        "BACKEND_UNAVAILABLE_FALLBACK_USED",
+        "PROTOCOL_VIOLATION_REJECTED"
+      ],
+      "description": "Campo complementar opcional: um dos 7 estados negativos válidos de ARKHE-QGEN-BENCHMARK-PROTOCOL-v0.1."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "backend_class": {
+            "const": "CLASSICAL_SIMULATOR"
+          }
+        },
+        "required": [
+          "backend_class"
+        ]
+      },
+      "then": {
+        "properties": {
+          "execution_regime": {
+            "enum": [
+              "local_aer_ideal",
+              "local_aer_noisy"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "backend_class": {
+            "const": "QUANTUM_HARDWARE"
+          }
+        },
+        "required": [
+          "backend_class"
+        ]
+      },
+      "then": {
+        "properties": {
+          "execution_regime": {
+            "enum": [
+              "ibm_quantum_qpu",
+              "azure_quantum_qpu"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "backend_class": {
+            "const": "QUANTUM_INSPIRED_CLASSICAL"
+          }
+        },
+        "required": [
+          "backend_class"
+        ]
+      },
+      "then": {
+        "properties": {
+          "execution_regime": {
+            "not": {
+              "enum": [
+                "local_aer_ideal",
+                "local_aer_noisy",
+                "ibm_quantum_qpu",
+                "azure_quantum_qpu"
+              ]
+            }
+          },
+          "noise_model_applied": {
+            "const": false
+          },
+          "calibration_timestamp": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "backend_class": {
+            "const": "HYBRID_QUANTUM_CLASSICAL"
+          }
+        },
+        "required": [
+          "backend_class"
+        ]
+      },
+      "then": {
+        "properties": {
+          "execution_regime": {
+            "enum": [
+              "local_aer_ideal",
+              "local_aer_noisy",
+              "ibm_quantum_qpu",
+              "azure_quantum_qpu"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "execution_regime": {
+            "const": "local_aer_ideal"
+          }
+        },
+        "required": [
+          "execution_regime"
+        ]
+      },
+      "then": {
+        "properties": {
+          "provider": {
+            "enum": [
+              "qiskit_statevector_sampler",
+              "qiskit_aer_simulator"
+            ]
+          },
+          "noise_model_applied": {
+            "const": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "execution_regime": {
+            "const": "local_aer_noisy"
+          }
+        },
+        "required": [
+          "execution_regime"
+        ]
+      },
+      "then": {
+        "properties": {
+          "provider": {
+            "const": "qiskit_aer_simulator"
+          },
+          "noise_model_applied": {
+            "const": true
+          },
+          "calibration_timestamp": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "execution_regime": {
+            "const": "ibm_quantum_qpu"
+          }
+        },
+        "required": [
+          "execution_regime"
+        ]
+      },
+      "then": {
+        "properties": {
+          "provider": {
+            "const": "ibm_quantum_runtime"
+          },
+          "noise_model_applied": {
+            "const": true
+          },
+          "calibration_timestamp": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "execution_regime": {
+            "const": "azure_quantum_qpu"
+          }
+        },
+        "required": [
+          "execution_regime"
+        ]
+      },
+      "then": {
+        "properties": {
+          "provider": {
+            "const": "azure_quantum"
+          },
+          "noise_model_applied": {
+            "const": true
+          },
+          "calibration_timestamp": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "StableIdentifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[A-Za-z0-9._:/-]+$"
+    },
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": ".*\\S.*"
+    },
+    "Sha256Hex64": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "BackendClass": {
+      "type": "string",
+      "enum": [
+        "CLASSICAL_SIMULATOR",
+        "QUANTUM_INSPIRED_CLASSICAL",
+        "QUANTUM_HARDWARE",
+        "HYBRID_QUANTUM_CLASSICAL"
+      ]
+    },
+    "Qnt08TimingBreakdown": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Parcelas obrigatórias de T_total = T_preparação + T_codificação + T_execução + T_mitigação + T_pós-processamento (QNT-08).",
+      "required": [
+        "T_preparação",
+        "T_codificação",
+        "T_execução",
+        "T_mitigação",
+        "T_pós-processamento",
+        "T_total"
+      ],
+      "properties": {
+        "T_preparação": {
+          "type": "number",
+          "minimum": 0
+        },
+        "T_codificação": {
+          "type": "number",
+          "minimum": 0
+        },
+        "T_execução": {
+          "type": "number",
+          "minimum": 0
+        },
+        "T_mitigação": {
+          "type": "number",
+          "minimum": 0
+        },
+        "T_pós-processamento": {
+          "type": "number",
+          "minimum": 0
+        },
+        "T_total": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "ProvenanceSignature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "algorithm",
+        "payload_sha256",
+        "signature_hex",
+        "signer_id",
+        "signed_at"
+      ],
+      "properties": {
+        "algorithm": {
+          "type": "string",
+          "enum": [
+            "sha256-envelope-digest-v1",
+            "ed25519",
+            "ml-dsa-65"
+          ]
+        },
+        "payload_sha256": {
+          "$ref": "#/$defs/Sha256Hex64"
+        },
+        "signature_hex": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64,16384}$"
+        },
+        "signer_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "signed_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+        }
+      }
+    }
+  }
+}

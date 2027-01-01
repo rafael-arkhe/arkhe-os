@@ -414,7 +414,7 @@ dependencies = [
 [[package]]
 name = "arkhe-core"
 version = "0.1.0"
-source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=4882b6c174942961766d775b607748a43be38c15#4882b6c174942961766d775b607748a43be38c15"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=6182cec2129092184e1d110f814b6178bb3439a3#6182cec2129092184e1d110f814b6178bb3439a3"
 dependencies = [
  "arkhe-mmr",
  "async-trait",
@@ -425,6 +425,7 @@ dependencies = [
  "sha2 0.10.9",
  "thiserror 2.0.27",
  "tokio",
+ "unicode-normalization",
 ]
 
 [[package]]
@@ -485,7 +486,7 @@ dependencies = [
 [[package]]
 name = "arkhe-governance"
 version = "0.1.0"
-source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=4882b6c174942961766d775b607748a43be38c15#4882b6c174942961766d775b607748a43be38c15"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=6182cec2129092184e1d110f814b6178bb3439a3#6182cec2129092184e1d110f814b6178bb3439a3"
 dependencies = [
  "arkhe-core",
  "arkhe-tee",
@@ -501,7 +502,7 @@ dependencies = [
 [[package]]
 name = "arkhe-health"
 version = "0.1.0"
-source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=4882b6c174942961766d775b607748a43be38c15#4882b6c174942961766d775b607748a43be38c15"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=6182cec2129092184e1d110f814b6178bb3439a3#6182cec2129092184e1d110f814b6178bb3439a3"
 dependencies = [
  "arkhe-observability",
  "arkhe-telemetry",
@@ -529,7 +530,7 @@ dependencies = [
 [[package]]
 name = "arkhe-l10n"
 version = "0.1.0"
-source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=4882b6c174942961766d775b607748a43be38c15#4882b6c174942961766d775b607748a43be38c15"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=6182cec2129092184e1d110f814b6178bb3439a3#6182cec2129092184e1d110f814b6178bb3439a3"
 
 [[package]]
 name = "arkhe-mmr"
@@ -557,11 +558,11 @@ dependencies = [
 [[package]]
 name = "arkhe-observability"
 version = "0.1.0"
-source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=4882b6c174942961766d775b607748a43be38c15#4882b6c174942961766d775b607748a43be38c15"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=6182cec2129092184e1d110f814b6178bb3439a3#6182cec2129092184e1d110f814b6178bb3439a3"
 dependencies = [
  "arkhe-governance",
  "axum",
- "metrics",
+ "metrics 0.25.1",
  "metrics-exporter-prometheus",
  "opentelemetry",
  "subtle",
@@ -581,7 +582,7 @@ dependencies = [
  "blake3",
  "hex",
  "http-body-util",
- "metrics",
+ "metrics 0.24.6",
  "opentelemetry",
  "opentelemetry_sdk",
  "reqwest 0.13.5",
@@ -606,6 +607,7 @@ dependencies = [
  "arkhe-mmr",
  "arkhe-os-core",
  "arkhe-pqc-core",
+ "arkhe-strict-json",
  "arkhe-usf",
  "arkhe-verify-primitives",
  "blake3",
@@ -665,7 +667,7 @@ dependencies = [
 [[package]]
 name = "arkhe-runtime-client"
 version = "0.1.0"
-source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=4882b6c174942961766d775b607748a43be38c15#4882b6c174942961766d775b607748a43be38c15"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=6182cec2129092184e1d110f814b6178bb3439a3#6182cec2129092184e1d110f814b6178bb3439a3"
 dependencies = [
  "arkhe-core",
  "arkhe-telemetry",
@@ -685,7 +687,7 @@ dependencies = [
 [[package]]
 name = "arkhe-spdx-eval"
 version = "0.1.0"
-source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=4882b6c174942961766d775b607748a43be38c15#4882b6c174942961766d775b607748a43be38c15"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=6182cec2129092184e1d110f814b6178bb3439a3#6182cec2129092184e1d110f814b6178bb3439a3"
 dependencies = [
  "arkhe-core",
  "ed25519-dalek 2.2.0",
@@ -699,8 +701,9 @@ dependencies = [
 [[package]]
 name = "arkhe-sql"
 version = "0.1.0"
-source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=4882b6c174942961766d775b607748a43be38c15#4882b6c174942961766d775b607748a43be38c15"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=6182cec2129092184e1d110f814b6178bb3439a3#6182cec2129092184e1d110f814b6178bb3439a3"
 dependencies = [
+ "arkhe-sql-pool",
  "arkhe-verify-core",
  "async-trait",
  "blake3",
@@ -714,9 +717,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "arkhe-sql-pool"
+version = "0.1.0"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=6182cec2129092184e1d110f814b6178bb3439a3#6182cec2129092184e1d110f814b6178bb3439a3"
+dependencies = [
+ "sqlx",
+ "thiserror 2.0.27",
+]
+
+[[package]]
+name = "arkhe-strict-json"
+version = "0.1.0"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=6182cec2129092184e1d110f814b6178bb3439a3#6182cec2129092184e1d110f814b6178bb3439a3"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.27",
+ "unicode-normalization",
+]
+
+[[package]]
 name = "arkhe-tee"
 version = "0.1.0"
-source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=4882b6c174942961766d775b607748a43be38c15#4882b6c174942961766d775b607748a43be38c15"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=6182cec2129092184e1d110f814b6178bb3439a3#6182cec2129092184e1d110f814b6178bb3439a3"
 dependencies = [
  "blake3",
  "chrono",
@@ -733,7 +756,7 @@ dependencies = [
 [[package]]
 name = "arkhe-telemetry"
 version = "0.1.0"
-source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=4882b6c174942961766d775b607748a43be38c15#4882b6c174942961766d775b607748a43be38c15"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=6182cec2129092184e1d110f814b6178bb3439a3#6182cec2129092184e1d110f814b6178bb3439a3"
 dependencies = [
  "axum",
  "opentelemetry",
@@ -788,12 +811,13 @@ dependencies = [
 [[package]]
 name = "arkhe-verify-core"
 version = "0.1.0"
-source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=4882b6c174942961766d775b607748a43be38c15#4882b6c174942961766d775b607748a43be38c15"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=6182cec2129092184e1d110f814b6178bb3439a3#6182cec2129092184e1d110f814b6178bb3439a3"
 dependencies = [
  "arkhe-core",
  "arkhe-mmr",
  "arkhe-pqc-core",
  "arkhe-spdx-eval",
+ "arkhe-strict-json",
  "arkhe-tee",
  "arkhe-verify-primitives",
  "blake3",
@@ -835,7 +859,7 @@ dependencies = [
 [[package]]
 name = "arkhe-wormgraph"
 version = "0.1.0"
-source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=4882b6c174942961766d775b607748a43be38c15#4882b6c174942961766d775b607748a43be38c15"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=6182cec2129092184e1d110f814b6178bb3439a3#6182cec2129092184e1d110f814b6178bb3439a3"
 dependencies = [
  "arkhe-core",
  "arkhe-mmr",
@@ -3432,15 +3456,25 @@ dependencies = [
 ]
 
 [[package]]
-name = "metrics-exporter-prometheus"
-version = "0.18.3"
+name = "metrics"
+version = "0.25.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1db0d8f1fc9e62caebd0319e11eaec5822b0186c171568f0480b46a0137f9108"
+checksum = "eb1b882a87a42420c952fbb7173ff4fa5d380b51eb26c95bf77435811201db7a"
 dependencies = [
- "base64 0.22.1",
+ "portable-atomic",
+ "rapidhash",
+]
+
+[[package]]
+name = "metrics-exporter-prometheus"
+version = "0.19.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "35b1bf7b78f45da08f1b25d6ca972ba8ea827ecb212ce84ea9356ccc0d34887f"
+dependencies = [
+ "base64 0.23.1",
  "evmap",
  "indexmap",
- "metrics",
+ "metrics 0.25.1",
  "metrics-util",
  "quanta",
  "thiserror 2.0.27",
@@ -3448,16 +3482,16 @@ dependencies = [
 
 [[package]]
 name = "metrics-util"
-version = "0.20.4"
+version = "0.21.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "96f8722f8562635f92f8ed992f26df0532266eb03d5202607c20c0d7e9745e13"
+checksum = "d79fb220b4d9d7f17069360c58dfcefa37cc9d1eb455b340de00551d14139d89"
 dependencies = [
- "crossbeam-epoch",
  "crossbeam-utils",
- "hashbrown 0.16.1",
- "metrics",
+ "hashbrown 0.17.1",
+ "loom",
+ "metrics 0.25.1",
  "quanta",
- "rand 0.9.5",
+ "rand 0.10.5",
  "rand_xoshiro",
  "rapidhash",
  "sketches-ddsketch",
@@ -4467,11 +4501,11 @@ dependencies = [
 
 [[package]]
 name = "rand_xoshiro"
-version = "0.7.0"
+version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f703f4665700daf5512dcca5f43afa6af89f09db47fb56be587f80636bda2d41"
+checksum = "905ba3ffb2d41441ed3382287a8c9d7cde1bdf49c33db808956e9f01ebb13436"
 dependencies = [
- "rand_core 0.9.5",
+ "rand_core 0.10.1",
 ]
 
 [[package]]
@@ -5474,9 +5508,9 @@ checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
 
 [[package]]
 name = "sketches-ddsketch"
-version = "0.3.2"
+version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "45f82fa313d625dd72aaa65ec0c9f8c95407add0510c1bef3c18ea7257ec34ce"
+checksum = "e53e2f8d4e9c692f23a90208fad6a64862f413e286d533f1f649f160e2d5caee"
 
 [[package]]
 name = "slab"
@@ -5505,9 +5539,9 @@ dependencies = [
 
 [[package]]
 name = "spdx"
-version = "0.13.5"
+version = "0.13.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "081670c233dfbed55690cc0cd38424e0e24ac1b2673d0b408b3f7b684738dfa9"
+checksum = "25ee68a0bcb4ca2153e4ddaafe134777134e46913edbb2707e139ab5225959f6"
 dependencies = [
  "smallvec",
 ]
@@ -6447,7 +6481,7 @@ checksum = "daf8dba3b7eb870caf1ddeed7bc9d2a049f3cfdfae7cb521b087cc33ae4c49da"
 [[package]]
 name = "usf-contracts"
 version = "0.1.0"
-source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=4882b6c174942961766d775b607748a43be38c15#4882b6c174942961766d775b607748a43be38c15"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=6182cec2129092184e1d110f814b6178bb3439a3#6182cec2129092184e1d110f814b6178bb3439a3"
 dependencies = [
  "hex",
  "serde",

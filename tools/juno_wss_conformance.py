@@ -246,9 +246,58 @@ class ReadOnlyOperation(str, Enum):
     GRPC_GET_NODE_INFO = "gRPC GetNodeInfo"
     GRPCWEB_GET_NODE_INFO = "gRPC-Web GetNodeInfo"
     SQS_HEALTHCHECK = "SQS /healthcheck"
+    NOSTR_REQ = "Nostr REQ"
+    NOSTR_EOSE = "Nostr EOSE"
+    NOSTR_CLOSE = "Nostr CLOSE"
+    FILECOIN_VERSION = "Filecoin.Version"
+    FILECOIN_CHAIN_HEAD = "Filecoin.ChainHead"
+    FILECOIN_CHAIN_NOTIFY = "Filecoin.ChainNotify"
 
 
 ALLOWED_READ_ONLY_OPERATIONS: frozenset[str] = frozenset(op.value for op in ReadOnlyOperation)
+
+REQUIRED_PRIORITIZED_WEB3_FAMILIES: dict[str, tuple[str, ...]] = {
+    "libp2p/IPFS": ("libp2p-wss-transport", "ipfs-http-gateway"),
+    "HashTree/Nostr": ("hashtree-nostr-nip01-wss",),
+    "RPC WSS": ("cosmos-cometbft-rpc-wss", "evm-jsonrpc-wss"),
+    "Filecoin": ("filecoin-lotus-jsonrpc-wss",),
+}
+
+PROTOCOL_FAMILY_READ_ONLY_OPERATIONS: dict[str, frozenset[ReadOnlyOperation]] = {
+    "hashtree-nostr-nip01-wss": frozenset(
+        {
+            ReadOnlyOperation.NOSTR_REQ,
+            ReadOnlyOperation.NOSTR_EOSE,
+            ReadOnlyOperation.NOSTR_CLOSE,
+        }
+    ),
+    "filecoin-lotus-jsonrpc-wss": frozenset(
+        {
+            ReadOnlyOperation.FILECOIN_VERSION,
+            ReadOnlyOperation.FILECOIN_CHAIN_HEAD,
+            ReadOnlyOperation.FILECOIN_CHAIN_NOTIFY,
+        }
+    ),
+    "cosmos-cometbft-rpc-wss": frozenset(
+        {
+            ReadOnlyOperation.WSS_STATUS,
+            ReadOnlyOperation.WSS_SUBSCRIBE_NEW_BLOCK,
+            ReadOnlyOperation.WSS_UNSUBSCRIBE_ALL,
+        }
+    ),
+}
+
+PROTOCOL_FAMILY_FORBIDDEN_MUTATING_OPERATIONS: dict[str, frozenset[str]] = {
+    "hashtree-nostr-nip01-wss": frozenset({"EVENT", "NOSTR EVENT"}),
+    "filecoin-lotus-jsonrpc-wss": frozenset(
+        {
+            "MPOOLPUSH",
+            "FILECOIN.MPOOLPUSH",
+            "MPOOLPUSHMESSAGE",
+            "FILECOIN.MPOOLPUSHMESSAGE",
+        }
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -1124,6 +1173,55 @@ def assert_read_only_operation(operation: str) -> ReadOnlyOperation:
         "JNO-I09",
         f"Operação fora da allowlist read-only bloqueada (zero efeitos externos): {operation!r}.",
     )
+
+
+def assert_protocol_family_read_only_probe(
+    protocol_family: str,
+    operation: str,
+) -> ReadOnlyOperation:
+    """Valida de forma fail-closed sondas somente leitura por família Web3 (JNO-I09 / WSS-I11).
+
+    Rejeita explicitamente mutações de estado como `EVENT` (Nostr) e `MpoolPush` (Filecoin),
+    além de impedir mistura de operações entre famílias de protocolo distintas.
+    """
+    normalized_family = protocol_family.strip()
+    normalized_op = operation.strip()
+    upper_op = normalized_op.upper()
+
+    if normalized_family == "hashtree-nostr-nip01-wss":
+        if (
+            upper_op in PROTOCOL_FAMILY_FORBIDDEN_MUTATING_OPERATIONS["hashtree-nostr-nip01-wss"]
+            or upper_op.startswith("EVENT")
+            or upper_op.startswith('["EVENT"')
+        ):
+            raise ExternalEffectForbiddenError(
+                "JNO-I09",
+                f"Operação mutável Nostr ('EVENT') bloqueada em homologação somente leitura: {operation!r}.",
+            )
+    elif normalized_family == "filecoin-lotus-jsonrpc-wss":
+        if (
+            upper_op in PROTOCOL_FAMILY_FORBIDDEN_MUTATING_OPERATIONS["filecoin-lotus-jsonrpc-wss"]
+            or "MPOOLPUSH" in upper_op
+        ):
+            raise ExternalEffectForbiddenError(
+                "JNO-I09",
+                f"Operação mutável Filecoin ('MpoolPush') bloqueada em homologação somente leitura: {operation!r}.",
+            )
+
+    allowed_for_family = PROTOCOL_FAMILY_READ_ONLY_OPERATIONS.get(normalized_family)
+    if allowed_for_family is None:
+        raise ExternalEffectForbiddenError(
+            "JNO-I09",
+            f"Família de protocolo sem allowlist read-only declarada: {protocol_family!r}.",
+        )
+
+    parsed_op = assert_read_only_operation(normalized_op)
+    if parsed_op not in allowed_for_family:
+        raise ExternalEffectForbiddenError(
+            "JNO-I09",
+            f"Operação {operation!r} não pertence à allowlist somente leitura de {normalized_family!r}.",
+        )
+    return parsed_op
 
 
 def classify_address_taxonomy(uri: str) -> AddressTaxonomy:
@@ -2673,8 +2771,42 @@ def validate_wss_registry_document(registry_doc: dict[str, Any]) -> None:
             "Registro WSS deve conter ao menos uma entrada auditável.",
         )
 
+    expected_source_count = registry_doc.get("expected_source_count")
+    if (
+        not isinstance(expected_source_count, int)
+        or isinstance(expected_source_count, bool)
+        or expected_source_count != len(endpoints)
+    ):
+        raise LayerCRejectionError(
+            "WSS-I07",
+            "ERR_WSS_SOURCE_COUNT_MISMATCH",
+            f"expected_source_count ({expected_source_count!r}) diverge da quantidade de entradas "
+            f"em endpoints ({len(endpoints)}).",
+        )
+
+    seen_entry_ids: set[str] = set()
+    seen_source_ids: set[str] = set()
+    seen_addresses: set[str] = set()
+    seen_protocol_families: set[str] = set()
+
     for entry in endpoints:
         entry_id = str(entry.get("entry_id", "<unknown>"))
+        source_id = str(entry.get("source_id", ""))
+        protocol_family = str(entry.get("protocol_family", ""))
+        if entry_id in seen_entry_ids:
+            raise LayerCRejectionError(
+                "WSS-I07",
+                "ERR_WSS_DUPLICATE_ENTRY_ID",
+                f"entry_id duplicado no registro WSS: {entry_id!r}.",
+            )
+        seen_entry_ids.add(entry_id)
+        if not source_id or source_id in seen_source_ids:
+            raise LayerCRejectionError(
+                "WSS-I07",
+                "ERR_WSS_DUPLICATE_SOURCE_ID",
+                f"source_id inválido ou duplicado em {entry_id}: {source_id!r}.",
+            )
+        seen_source_ids.add(source_id)
         if entry.get("authority_plane_member") is not False:
             raise LayerCRejectionError(
                 "WSS-I06",
@@ -2721,6 +2853,14 @@ def validate_wss_registry_document(registry_doc: dict[str, Any]) -> None:
                     f"(obrigatório 'NOT_OBSERVED' fora do Authority Plane).",
                 )
         address = str(entry.get("address", ""))
+        if address in seen_addresses:
+            raise LayerCRejectionError(
+                "WSS-I07",
+                "ERR_WSS_DUPLICATE_ADDRESS",
+                f"Endereço duplicado no registro WSS ({entry_id}): {address!r}.",
+            )
+        seen_addresses.add(address)
+        assert_no_hardcoded_api_keys(address)
         address_class = str(entry.get("address_class", ""))
         taxonomy = classify_address_taxonomy(address)
         expected_taxonomy = {
@@ -2733,6 +2873,17 @@ def validate_wss_registry_document(registry_doc: dict[str, Any]) -> None:
                 "WSS-I03",
                 "ERR_WSS_TAXONOMY_MISMATCH",
                 f"Entrada {entry_id} mistura classe {address_class!r} com endereço {address!r} ({taxonomy.value}).",
+            )
+        if protocol_family:
+            seen_protocol_families.add(protocol_family)
+
+    for family_label, required_protocol_families in REQUIRED_PRIORITIZED_WEB3_FAMILIES.items():
+        if not any(pf in seen_protocol_families for pf in required_protocol_families):
+            raise LayerCRejectionError(
+                "WSS-I07",
+                "ERR_WSS_MISSING_PRIORITIZED_FAMILY",
+                f"Família Web3 priorizada ausente no registro WSS: {family_label} "
+                f"(esperado um de {required_protocol_families}).",
             )
 
 
@@ -2973,9 +3124,19 @@ def _run_self_check() -> int:
         for op in record.read_only_ops:
             assert_read_only_operation(op.value)
 
+    registry_path = Path(__file__).resolve().parents[1] / CANONICAL_WSS_REGISTRY_REL_PATH
+    if not registry_path.is_file():
+        raise ConformanceContractError(
+            "WSS-I07",
+            f"Catálogo canônico WSS ausente em {registry_path}.",
+        )
+    registry_doc: dict[str, Any] = json.loads(registry_path.read_text(encoding="utf-8"))
+    validate_wss_registry_document(registry_doc)
+
     print(
         f"ok: {JUNO_CONTRACT_ID} + {WSS_CONTRACT_ID} self-check aprovado "
         f"({len(CANONICAL_ENDPOINT_REGISTRY)} registros, {len(JUNO_MAINNET_RECORDS)} juno-1, "
+        f"{len(registry_doc['endpoints'])} fontes WSS, "
         f"authority_plane={AUTHORITY_PLANE}, implementation={IMPLEMENTATION_STATUS})."
     )
     return 0

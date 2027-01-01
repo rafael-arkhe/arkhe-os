@@ -45,6 +45,12 @@ EXPECTED_SCHEMA_ID = (
 EXPECTED_PROVENANCE_REF = "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
 
 
+def _require(condition: bool, message: str) -> None:
+    """Asserção explícita imune a `PYTHONOPTIMIZE=1` (`-O`)."""
+    if not condition:
+        raise AssertionError(message)
+
+
 def _json_equal(left: Any, right: Any) -> bool:
     """Compara valores JSON preservando distinção estrita entre bool e int/float."""
     if isinstance(left, bool) or isinstance(right, bool):
@@ -839,34 +845,60 @@ def test_rejects_partner_self_validation_and_aaca_hse_authority() -> None:
         candidate = copy.deepcopy(_valid_hardware_rd_record())
         mutator(candidate)
         validation_errors = validate_record_fail_closed(candidate, schema, registry)
-        assert validation_errors, (
-            f"FAIL_CLOSED: vetor negativo deveria ser rejeitado pelo contrato ({label})"
+        _require(
+            validation_errors,
+            f"FAIL_CLOSED: vetor negativo deveria ser rejeitado pelo contrato ({label})",
         )
 
 
 def test_aos_provenance_001_readonly_integrity() -> None:
     """Garante integridade somente leitura de AOS-PROVENANCE-001.schema.json (v0.4.0)."""
     provenance_path = REPO_ROOT / PROVENANCE_SCHEMA_REL_PATH
-    assert provenance_path.is_file(), "AOS-PROVENANCE-001.schema.json ausente"
+    _require(provenance_path.is_file(), "AOS-PROVENANCE-001.schema.json ausente")
     provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
 
-    assert provenance.get("$id") == EXPECTED_PROVENANCE_REF
+    _require(
+        provenance.get("$id") == EXPECTED_PROVENANCE_REF,
+        'Falha de asserção de contrato: provenance.get("$id") == EXPECTED_PROVENANCE_REF',
+    )
     meta = provenance.get("x-aos-contract", {})
-    assert meta.get("contract_id") == "AOS-PROVENANCE-001"
-    assert meta.get("version") == "0.4.0"
+    _require(
+        meta.get("contract_id") == "AOS-PROVENANCE-001",
+        'Falha de asserção de contrato: meta.get("contract_id") == "AOS-PROVENANCE-001"',
+    )
+    _require(
+        meta.get("version") == "0.4.0",
+        'Falha de asserção de contrato: meta.get("version") == "0.4.0"',
+    )
 
     props = provenance.get("properties", {})
-    assert props.get("hash_chain_profile", {}).get("const") == "AOS-EFFECT-HASH-1"
-    assert props.get("self_verification_allowed", {}).get("const") is False
-    assert props.get("integrity", {}).get("enum") == ["INTACT", "ALTERED", "NOT_CHECKABLE"]
-    assert props.get("trust", {}).get("enum") == [
-        "TRUSTED_ANCHOR",
-        "UNTRUSTED_ANCHOR",
-        "NO_ANCHOR",
-        "NOT_APPLICABLE",
-    ]
+    _require(
+        props.get("hash_chain_profile", {}).get("const") == "AOS-EFFECT-HASH-1",
+        'Falha de asserção de contrato: props.get("hash_chain_profile", {}).get("const") == "AOS-EFFECT-HASH-1"',
+    )
+    _require(
+        props.get("self_verification_allowed", {}).get("const") is False,
+        'Falha de asserção de contrato: props.get("self_verification_allowed", {}).get("const") is False',
+    )
+    _require(
+        props.get("integrity", {}).get("enum") == ["INTACT", "ALTERED", "NOT_CHECKABLE"],
+        'Falha de asserção de contrato: props.get("integrity", {}).get("enum") == ["INTACT", "ALTERED", "NOT_CHECKABLE"]',
+    )
+    _require(
+        props.get("trust", {}).get("enum")
+        == [
+            "TRUSTED_ANCHOR",
+            "UNTRUSTED_ANCHOR",
+            "NO_ANCHOR",
+            "NOT_APPLICABLE",
+        ],
+        'Falha de asserção de contrato: props.get("trust", {}).get("enum") == [ "TRUSTED_ANCHOR", "UNTRUSTED_ANCHOR", "NO_ANCHOR", "NOT_A...',
+    )
     scope_props = provenance.get("$defs", {}).get("ScopeOfAssertion", {}).get("properties", {})
-    assert scope_props.get("integrity_implies_trust", {}).get("const") is False
+    _require(
+        scope_props.get("integrity_implies_trust", {}).get("const") is False,
+        'Falha de asserção de contrato: scope_props.get("integrity_implies_trust", {}).get("const") is False',
+    )
 
 
 def test_fails_closed_when_schema_missing(tmp_path: Path) -> None:
@@ -925,37 +957,75 @@ def test_p6_mv_cable_splice_standards_require_field_qualification() -> None:
         (REPO_ROOT / CALIBRATION_PROFILES_SCHEMA_REL_PATH).read_text(encoding="utf-8")
     )
 
-    assert (
+    _require(
         "HWRD-I11-P6-MV-CABLE-SPLICE-FIELD-QUALIFICATION-LOCK"
-        in schema["x-arkhe-contract"]["invariants"]
+        in schema["x-arkhe-contract"]["invariants"],
+        'Falha de asserção de contrato: "HWRD-I11-P6-MV-CABLE-SPLICE-FIELD-QUALIFICATION-LOCK" '
+        'ausente em schema["x-arkhe-contract"]["invariants"]',
     )
     mirrored = schema["x-arkhe-contract"]["p6_field_vs_bench_locks"][
         "mingotti_2025_mv_cable_splice"
     ]
-    assert mirrored["protocol_stage"] == "P6"
-    assert mirrored["mirrored_domain_id"] == "H04"
-    assert mirrored["mirrored_literature_classification"] == "MINGOTTI_2025"
-    assert mirrored["normative_standards"] == ["IEEE_STD_404_2022", "IEC_60502_4"]
-    assert mirrored["bench_test_counts_as_field_qualification"] is False
-    assert mirrored["requires_accredited_field_qualification"] is True
+    _require(
+        mirrored["protocol_stage"] == "P6",
+        'Falha de asserção de contrato: mirrored["protocol_stage"] == "P6"',
+    )
+    _require(
+        mirrored["mirrored_domain_id"] == "H04",
+        'Falha de asserção de contrato: mirrored["mirrored_domain_id"] == "H04"',
+    )
+    _require(
+        mirrored["mirrored_literature_classification"] == "MINGOTTI_2025",
+        'Falha de asserção de contrato: mirrored["mirrored_literature_classification"] == "MINGOTTI_2025"',
+    )
+    _require(
+        mirrored["normative_standards"] == ["IEEE_STD_404_2022", "IEC_60502_4"],
+        'Falha de asserção de contrato: mirrored["normative_standards"] == ["IEEE_STD_404_2022", "IEC_60502_4"]',
+    )
+    _require(
+        mirrored["bench_test_counts_as_field_qualification"] is False,
+        'Falha de asserção de contrato: mirrored["bench_test_counts_as_field_qualification"] is False',
+    )
+    _require(
+        mirrored["requires_accredited_field_qualification"] is True,
+        'Falha de asserção de contrato: mirrored["requires_accredited_field_qualification"] is True',
+    )
 
     # Consistência cruzada com ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1.schema.json
-    assert mirrored["mirrored_from_contract_id"] == cal_schema["$id"]
+    _require(
+        mirrored["mirrored_from_contract_id"] == cal_schema["$id"],
+        'Falha de asserção de contrato: mirrored["mirrored_from_contract_id"] == cal_schema["$id"]',
+    )
     cal_lit_classes = {
         item["classification"]
         for item in cal_schema["x-arkhe-contract"]["literature_evidence_locks"]["blocked_for_h4_h6"]
     }
-    assert mirrored["mirrored_literature_classification"] in cal_lit_classes
+    _require(
+        mirrored["mirrored_literature_classification"] in cal_lit_classes,
+        'Falha de asserção de contrato: mirrored["mirrored_literature_classification"] in cal_lit_classes',
+    )
 
     cal_extrapolation = {
         item["classification"]: item
         for item in cal_schema["x-arkhe-contract"]["extrapolation_risk_locks"]["blocked_for_h4_h6"]
     }
     cal_mingotti = cal_extrapolation[mirrored["mirrored_extrapolation_risk_class"]]
-    assert cal_mingotti["affected_domains"] == [mirrored["mirrored_domain_id"]]
-    assert cal_mingotti["protocol_stage"] == mirrored["protocol_stage"]
-    assert cal_mingotti["normative_standards"] == mirrored["normative_standards"]
-    assert cal_mingotti["h4_plus_eligible"] is False
+    _require(
+        cal_mingotti["affected_domains"] == [mirrored["mirrored_domain_id"]],
+        'Falha de asserção de contrato: cal_mingotti["affected_domains"] == [mirrored["mirrored_domain_id"]]',
+    )
+    _require(
+        cal_mingotti["protocol_stage"] == mirrored["protocol_stage"],
+        'Falha de asserção de contrato: cal_mingotti["protocol_stage"] == mirrored["protocol_stage"]',
+    )
+    _require(
+        cal_mingotti["normative_standards"] == mirrored["normative_standards"],
+        'Falha de asserção de contrato: cal_mingotti["normative_standards"] == mirrored["normative_standards"]',
+    )
+    _require(
+        cal_mingotti["h4_plus_eligible"] is False,
+        'Falha de asserção de contrato: cal_mingotti["h4_plus_eligible"] is False',
+    )
 
     # Vetores positivos: IEEE_STD_404_2022, IEC_60502_4 e ambos
     for standards in (
@@ -970,7 +1040,10 @@ def test_p6_mv_cable_splice_standards_require_field_qualification() -> None:
             field_qualification_claimed=False,
             field_qualification_verified=False,
         )
-        assert validate_record_fail_closed(bench_only, schema, registry) == []
+        _require(
+            validate_record_fail_closed(bench_only, schema, registry) == [],
+            f"Falha de asserção de contrato: bench_only válido rejeitado para {standards}",
+        )
 
         field_qualified = _valid_hardware_rd_record()
         field_qualified["p6_field_qualification_gate"] = _valid_p6_mv_cable_splice_gate(
@@ -979,7 +1052,10 @@ def test_p6_mv_cable_splice_standards_require_field_qualification() -> None:
             field_qualification_claimed=True,
             field_qualification_verified=True,
         )
-        assert validate_record_fail_closed(field_qualified, schema, registry) == []
+        _require(
+            validate_record_fail_closed(field_qualified, schema, registry) == [],
+            f"Falha de asserção de contrato: field_qualified válido rejeitado para {standards}",
+        )
 
     # Vetores negativos fail-closed: bancada tentando reivindicar qualificação de campo
     negative_cases: list[tuple[str, dict[str, Any]]] = [
@@ -1059,6 +1135,7 @@ def test_p6_mv_cable_splice_standards_require_field_qualification() -> None:
     for label, gate_payload in negative_cases:
         candidate = _valid_hardware_rd_record()
         candidate["p6_field_qualification_gate"] = gate_payload
-        assert validate_record_fail_closed(candidate, schema, registry), (
-            f"FAIL_CLOSED: vetor negativo P6 deveria ser rejeitado ({label})"
+        _require(
+            bool(validate_record_fail_closed(candidate, schema, registry)),
+            f"FAIL_CLOSED: vetor negativo P6 deveria ser rejeitado ({label})",
         )

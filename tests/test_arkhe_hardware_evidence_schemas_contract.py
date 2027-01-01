@@ -117,11 +117,17 @@ DIGEST_D = "sha256:" + ("d" * 64)
 DIGEST_E = "sha256:" + ("e" * 64)
 
 
+def _require(condition: bool, message: str) -> None:
+    """Asserção explícita imune a `PYTHONOPTIMIZE=1` (`-O`)."""
+    if not condition:
+        raise AssertionError(message)
+
+
 def _load_all_schemas() -> dict[str, dict[str, Any]]:
     schemas: dict[str, dict[str, Any]] = {}
     for filename in EXPECTED_SCHEMA_FILES:
         path = SCHEMA_DIR / filename
-        assert path.is_file(), f"FAIL_CLOSED: schema ausente em {path}"
+        _require(path.is_file(), f"FAIL_CLOSED: schema ausente em {path}")
         schemas[filename] = json.loads(path.read_text(encoding="utf-8"))
     return schemas
 
@@ -472,8 +478,9 @@ def _validate_against_subschema(
         )
         js_errors = [err.message for err in validator.iter_errors(instance)]
         # Garante paridade entre avaliador stdlib e jsonschema Draft 2020-12
-        assert bool(errors) == bool(js_errors), (
-            f"Divergência entre stdlib ({errors}) e jsonschema ({js_errors}) em {filename}"
+        _require(
+            bool(errors) == bool(js_errors),
+            f"Divergência entre stdlib ({errors}) e jsonschema ({js_errors}) em {filename}",
         )
 
     errors.extend(_validate_cross_field_rules(filename, instance))
@@ -1212,8 +1219,9 @@ def _assert_recursive_closed_objects(
 ) -> None:
     if isinstance(node, dict):
         if not in_conditional and (node.get("type") == "object" or "properties" in node):
-            assert node.get("additionalProperties") is False, (
-                f"FAIL_CLOSED: objeto sem additionalProperties=false em {path}"
+            _require(
+                node.get("additionalProperties") is False,
+                f"FAIL_CLOSED: objeto sem additionalProperties=false em {path}",
             )
         for key, value in node.items():
             if key == "x-arkhe-contract":
@@ -1243,69 +1251,149 @@ def _assert_no_ieee754_number_type(node: Any, path: str = "$") -> None:
 
 
 def test_all_five_schemas_exist_and_declare_draft_2020_12_closed_metadata() -> None:
-    assert not LEGACY_MONOLITH_PATH.exists(), (
-        f"FAIL_CLOSED: monólito duplicado deve permanecer removido ({LEGACY_MONOLITH_PATH})"
+    _require(
+        not LEGACY_MONOLITH_PATH.exists(),
+        f"FAIL_CLOSED: monólito duplicado deve permanecer removido ({LEGACY_MONOLITH_PATH})",
     )
 
     schemas = _load_all_schemas()
     actual_files = sorted(p.name for p in SCHEMA_DIR.glob("*.schema.json"))
-    assert actual_files == sorted(EXPECTED_SCHEMA_FILES)
+    _require(
+        actual_files == sorted(EXPECTED_SCHEMA_FILES),
+        "Falha de asserção de contrato: actual_files == sorted(EXPECTED_SCHEMA_FILES)",
+    )
 
     for filename, doc in schemas.items():
-        assert doc["$schema"] == EXPECTED_DRAFT
-        assert doc["$id"] == f"{EXPECTED_BASE_ID}{filename}"
-        assert doc["type"] == "object"
-        assert doc["additionalProperties"] is False
+        _require(
+            doc["$schema"] == EXPECTED_DRAFT,
+            'Falha de asserção de contrato: doc["$schema"] == EXPECTED_DRAFT',
+        )
+        _require(
+            doc["$id"] == f"{EXPECTED_BASE_ID}{filename}",
+            'Falha de asserção de contrato: doc["$id"] == f"{EXPECTED_BASE_ID}{filename}"',
+        )
+        _require(doc["type"] == "object", 'Falha de asserção de contrato: doc["type"] == "object"')
+        _require(
+            doc["additionalProperties"] is False,
+            'Falha de asserção de contrato: doc["additionalProperties"] is False',
+        )
         _assert_recursive_closed_objects(doc, filename)
         _assert_no_ieee754_number_type(doc, filename)
 
         meta = doc["x-arkhe-contract"]
-        assert meta["contract_id"] == EXPECTED_SCHEMA_ID_V02
-        assert meta["schema_artifact"] == filename
-        assert meta["supersedes"] == EXPECTED_SCHEMA_ID_V01
-        assert meta["epistemic_status"] == "SPECIFIED_DRAFT"
-        assert meta["implementation_lock"] == "IMPLEMENTATION_NOT_AUTHORIZED"
-        assert meta["freeze_lock"] == "FREEZE_NOT_AUTHORIZED"
-        assert meta["envelope_type"] == "NETWORK_EVIDENCE_ENVELOPE"
-        assert meta["canonicalization_profile"] == "ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1"
-        assert meta["parent_canonicalization_profile"] == "AOS-JSON-C14N-1"
-        assert meta["normative_locks"] == EXPECTED_NORMATIVE_LOCKS
-        assert meta["format_policy"]["date_time_policy"] == "STRICT_RFC3339_UTC_NANOSECOND_REQUIRED"
-        assert meta["routing_policy"]["v0_1_schema_id"] == EXPECTED_SCHEMA_ID_V01
-        assert meta["routing_policy"]["v0_2_schema_id"] == EXPECTED_SCHEMA_ID_V02
-        assert (
+        _require(
+            meta["contract_id"] == EXPECTED_SCHEMA_ID_V02,
+            'Falha de asserção de contrato: meta["contract_id"] == EXPECTED_SCHEMA_ID_V02',
+        )
+        _require(
+            meta["schema_artifact"] == filename,
+            'Falha de asserção de contrato: meta["schema_artifact"] == filename',
+        )
+        _require(
+            meta["supersedes"] == EXPECTED_SCHEMA_ID_V01,
+            'Falha de asserção de contrato: meta["supersedes"] == EXPECTED_SCHEMA_ID_V01',
+        )
+        _require(
+            meta["epistemic_status"] == "SPECIFIED_DRAFT",
+            'Falha de asserção de contrato: meta["epistemic_status"] == "SPECIFIED_DRAFT"',
+        )
+        _require(
+            meta["implementation_lock"] == "IMPLEMENTATION_NOT_AUTHORIZED",
+            'Falha de asserção de contrato: meta["implementation_lock"] == "IMPLEMENTATION_NOT_AUTHORIZED"',
+        )
+        _require(
+            meta["freeze_lock"] == "FREEZE_NOT_AUTHORIZED",
+            'Falha de asserção de contrato: meta["freeze_lock"] == "FREEZE_NOT_AUTHORIZED"',
+        )
+        _require(
+            meta["envelope_type"] == "NETWORK_EVIDENCE_ENVELOPE",
+            'Falha de asserção de contrato: meta["envelope_type"] == "NETWORK_EVIDENCE_ENVELOPE"',
+        )
+        _require(
+            meta["canonicalization_profile"] == "ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1",
+            'Falha de asserção de contrato: meta["canonicalization_profile"] == "ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1"',
+        )
+        _require(
+            meta["parent_canonicalization_profile"] == "AOS-JSON-C14N-1",
+            'Falha de asserção de contrato: meta["parent_canonicalization_profile"] == "AOS-JSON-C14N-1"',
+        )
+        _require(
+            meta["normative_locks"] == EXPECTED_NORMATIVE_LOCKS,
+            'Falha de asserção de contrato: meta["normative_locks"] == EXPECTED_NORMATIVE_LOCKS',
+        )
+        _require(
+            meta["format_policy"]["date_time_policy"] == "STRICT_RFC3339_UTC_NANOSECOND_REQUIRED",
+            'Falha de asserção de contrato: meta["format_policy"]["date_time_policy"] == "STRICT_RFC3339_UTC_NANOSECOND_REQUIRED"',
+        )
+        _require(
+            meta["routing_policy"]["v0_1_schema_id"] == EXPECTED_SCHEMA_ID_V01,
+            'Falha de asserção de contrato: meta["routing_policy"]["v0_1_schema_id"] == EXPECTED_SCHEMA_ID_V01',
+        )
+        _require(
+            meta["routing_policy"]["v0_2_schema_id"] == EXPECTED_SCHEMA_ID_V02,
+            'Falha de asserção de contrato: meta["routing_policy"]["v0_2_schema_id"] == EXPECTED_SCHEMA_ID_V02',
+        )
+        _require(
             meta["routing_policy"]["missing_version_rejection_code"]
-            == "REJECT_SCHEMA_VERSION_MISSING"
+            == "REJECT_SCHEMA_VERSION_MISSING",
+            'Falha de asserção de contrato: meta["routing_policy"]["missing_version_rejection_code"] == "REJECT_SCHEMA_VERSION_MISSING"',
         )
-        assert (
+        _require(
             meta["routing_policy"]["unsupported_version_rejection_code"]
-            == "REJECT_UNSUPPORTED_SCHEMA_VERSION"
+            == "REJECT_UNSUPPORTED_SCHEMA_VERSION",
+            'Falha de asserção de contrato: meta["routing_policy"]["unsupported_version_rejection_code"] == "REJECT_UNSUPPORTED_SCHEMA_VERSION"',
         )
-        assert meta["phase_0_locks"] == {
-            "PHYSICAL_TESTS": "NOT_AUTHORIZED",
-            "INDUSTRIAL_VALIDATION": "NOT_ESTABLISHED",
-            "authority_eligible": False,
-        }
+        _require(
+            meta["phase_0_locks"]
+            == {
+                "PHYSICAL_TESTS": "NOT_AUTHORIZED",
+                "INDUSTRIAL_VALIDATION": "NOT_ESTABLISHED",
+                "authority_eligible": False,
+            },
+            'Falha de asserção de contrato: meta["phase_0_locks"] == { "PHYSICAL_TESTS": "NOT_AUTHORIZED", "INDUSTRIAL_VALIDATION": "NOT_ESTA...',
+        )
 
         if HAS_JSONSCHEMA:
             Draft202012Validator.check_schema(doc)
 
     # Metadados normativos consolidados na âncora partner_package.schema.json
     ingestion_props = schemas["ingestion-receipt.schema.json"]["properties"]
-    assert (
+    _require(
         ingestion_props["canonicalization_profile"]["const"]
-        == "ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1"
+        == "ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1",
+        'Falha de asserção de contrato: ingestion_props["canonicalization_profile"]["const"] == "ARKHE-HARDWARE-CANONICALIZATION-PROFILE-...',
     )
     partner_meta = schemas["partner_package.schema.json"]["x-arkhe-contract"]
     partner_defs = schemas["partner_package.schema.json"]["$defs"]
-    assert list(partner_meta["evd_invariants"].keys()) == EXPECTED_EVD_INVARIANTS
+    _require(
+        list(partner_meta["evd_invariants"].keys()) == EXPECTED_EVD_INVARIANTS,
+        'Falha de asserção de contrato: list(partner_meta["evd_invariants"].keys()) == EXPECTED_EVD_INVARIANTS',
+    )
     sem_rules = partner_meta["external_semantic_rules"]
-    assert [rule["id"] for rule in sem_rules] == EXPECTED_SEM_RULES
-    assert all(rule["status"] == "NOT_IMPLEMENTED" for rule in sem_rules)
-    assert partner_meta["numeric_classes_v02"] == EXPECTED_NUMERIC_CLASSES
-    assert partner_meta["timestamp_policy"]["format_label"] == "YYYY-MM-DDTHH:mm:ss.fffffffffZ"
-    assert set(EXPECTED_NUMERIC_CLASSES).issubset(partner_defs.keys())
-    assert {"NetworkEvidenceEnvelopeV01", "MigrationRecord"}.issubset(partner_defs.keys())
+    _require(
+        [rule["id"] for rule in sem_rules] == EXPECTED_SEM_RULES,
+        'Falha de asserção de contrato: [rule["id"] for rule in sem_rules] == EXPECTED_SEM_RULES',
+    )
+    _require(
+        all(rule["status"] == "NOT_IMPLEMENTED" for rule in sem_rules),
+        'Falha de asserção de contrato: all(rule["status"] == "NOT_IMPLEMENTED" for rule in sem_rules)',
+    )
+    _require(
+        partner_meta["numeric_classes_v02"] == EXPECTED_NUMERIC_CLASSES,
+        'Falha de asserção de contrato: partner_meta["numeric_classes_v02"] == EXPECTED_NUMERIC_CLASSES',
+    )
+    _require(
+        partner_meta["timestamp_policy"]["format_label"] == "YYYY-MM-DDTHH:mm:ss.fffffffffZ",
+        'Falha de asserção de contrato: partner_meta["timestamp_policy"]["format_label"] == "YYYY-MM-DDTHH:mm:ss.fffffffffZ"',
+    )
+    _require(
+        set(EXPECTED_NUMERIC_CLASSES).issubset(partner_defs.keys()),
+        "Falha de asserção de contrato: set(EXPECTED_NUMERIC_CLASSES).issubset(partner_defs.keys())",
+    )
+    _require(
+        {"NetworkEvidenceEnvelopeV01", "MigrationRecord"}.issubset(partner_defs.keys()),
+        'Falha de asserção de contrato: {"NetworkEvidenceEnvelopeV01", "MigrationRecord"}.issubset(partner_defs.keys())',
+    )
 
 
 def test_relative_refs_resolve_deterministically_across_all_five_schemas() -> None:
@@ -1318,7 +1406,9 @@ def test_relative_refs_resolve_deterministically_across_all_five_schemas() -> No
         if isinstance(node, dict):
             if "$ref" in node:
                 ref = node["$ref"]
-                assert isinstance(ref, str)
+                _require(
+                    isinstance(ref, str), "Falha de asserção de contrato: isinstance(ref, str)"
+                )
                 if ref.startswith("./"):
                     relative_refs_found += 1
                 _resolve_ref(ref, current_doc, by_id)
@@ -1331,7 +1421,7 @@ def test_relative_refs_resolve_deterministically_across_all_five_schemas() -> No
     for doc in schemas.values():
         _walk(doc, doc)
 
-    assert relative_refs_found >= 10, "Esperava composição via $ref relativo entre os 5 schemas."
+    _require(relative_refs_found >= 10, "Esperava composição via $ref relativo entre os 5 schemas.")
 
 
 def test_ucf_protocol_catalog_binding_resolves_to_published_v02_schemas() -> None:
@@ -1339,18 +1429,42 @@ def test_ucf_protocol_catalog_binding_resolves_to_published_v02_schemas() -> Non
     catalog_schema = json.loads(UCF_CATALOG_SCHEMA_PATH.read_text(encoding="utf-8"))
     binding = catalog["cross_layer_bindings"]["hardware_evidence_schema"]
 
-    assert binding["contract_ref"] == EXPECTED_SCHEMA_ID_V02
-    assert binding["envelope_type"] == "NETWORK_EVIDENCE_ENVELOPE"
-    assert tuple(binding["invariants"]) == EXPECTED_INVARIANTS
-    assert binding["schema_dir"] == SCHEMA_DIR_REL.as_posix()
-    assert tuple(binding["schema_files"]) == EXPECTED_SCHEMA_FILES
+    _require(
+        binding["contract_ref"] == EXPECTED_SCHEMA_ID_V02,
+        'Falha de asserção de contrato: binding["contract_ref"] == EXPECTED_SCHEMA_ID_V02',
+    )
+    _require(
+        binding["envelope_type"] == "NETWORK_EVIDENCE_ENVELOPE",
+        'Falha de asserção de contrato: binding["envelope_type"] == "NETWORK_EVIDENCE_ENVELOPE"',
+    )
+    _require(
+        tuple(binding["invariants"]) == EXPECTED_INVARIANTS,
+        'Falha de asserção de contrato: tuple(binding["invariants"]) == EXPECTED_INVARIANTS',
+    )
+    _require(
+        binding["schema_dir"] == SCHEMA_DIR_REL.as_posix(),
+        'Falha de asserção de contrato: binding["schema_dir"] == SCHEMA_DIR_REL.as_posix()',
+    )
+    _require(
+        tuple(binding["schema_files"]) == EXPECTED_SCHEMA_FILES,
+        'Falha de asserção de contrato: tuple(binding["schema_files"]) == EXPECTED_SCHEMA_FILES',
+    )
 
     for filename in binding["schema_files"]:
-        assert (REPO_ROOT / binding["schema_dir"] / filename).is_file()
+        _require(
+            (REPO_ROOT / binding["schema_dir"] / filename).is_file(),
+            'Falha de asserção de contrato: (REPO_ROOT / binding["schema_dir"] / filename).is_file()',
+        )
 
     binding_props = catalog_schema["$defs"]["HardwareEvidenceBinding"]["properties"]
-    assert "schema_dir" in binding_props
-    assert "schema_files" in binding_props
+    _require(
+        "schema_dir" in binding_props,
+        'Falha de asserção de contrato: "schema_dir" in binding_props',
+    )
+    _require(
+        "schema_files" in binding_props,
+        'Falha de asserção de contrato: "schema_files" in binding_props',
+    )
 
 
 @pytest.mark.parametrize(
@@ -1366,7 +1480,7 @@ def test_ucf_protocol_catalog_binding_resolves_to_published_v02_schemas() -> Non
 def test_canonical_valid_instances_pass_all_five_schemas(filename: str, builder: Any) -> None:
     schemas = _load_all_schemas()
     errors = _validate_instance(filename, builder(), schemas)
-    assert errors == [], f"Instância canônica de {filename} falhou: {errors}"
+    _require(errors == [], f"Instância canônica de {filename} falhou: {errors}")
 
 
 @pytest.mark.parametrize(
@@ -1388,9 +1502,11 @@ def test_v01_v02_routing_and_migration_record_validate(
 ) -> None:
     schemas = _load_all_schemas()
     ok, profile, errors = route_and_validate(factory(), schemas)
-    assert ok, f"{fixture_name} deveria passar: {errors}"
-    assert profile == expected_profile
-    assert errors == []
+    _require(ok, f"{fixture_name} deveria passar: {errors}")
+    _require(
+        profile == expected_profile, "Falha de asserção de contrato: profile == expected_profile"
+    )
+    _require(errors == [], "Falha de asserção de contrato: errors == []")
 
 
 @pytest.mark.parametrize(
@@ -1410,15 +1526,24 @@ def test_rejects_extra_properties_and_authority_escalation_fail_closed(
 
     extra = builder()
     extra["unexpected_field"] = True
-    assert _validate_instance(filename, extra, schemas)
+    _require(
+        _validate_instance(filename, extra, schemas),
+        "Falha de asserção de contrato: _validate_instance(filename, extra, schemas)",
+    )
 
     auth_escalation = builder()
     auth_escalation["authority_eligible"] = True
-    assert _validate_instance(filename, auth_escalation, schemas)
+    _require(
+        _validate_instance(filename, auth_escalation, schemas),
+        "Falha de asserção de contrato: _validate_instance(filename, auth_escalation, schemas)",
+    )
 
     freeze_tamper = builder()
     freeze_tamper["epistemic_locks"]["freeze_lock"] = "FROZEN"
-    assert _validate_instance(filename, freeze_tamper, schemas)
+    _require(
+        _validate_instance(filename, freeze_tamper, schemas),
+        "Falha de asserção de contrato: _validate_instance(filename, freeze_tamper, schemas)",
+    )
 
 
 def test_rejects_adversarial_hjs_i11_to_i15_violations_fail_closed() -> None:
@@ -1427,64 +1552,103 @@ def test_rejects_adversarial_hjs_i11_to_i15_violations_fail_closed() -> None:
     # HJS-I12: parceiro como verificador independente ou AACA
     pkg_same = _valid_partner_package()
     pkg_same["independent_verifier_entity_id"] = pkg_same["partner_identity"]["partner_entity_id"]
-    assert _validate_instance("partner_package.schema.json", pkg_same, schemas)
+    _require(
+        _validate_instance("partner_package.schema.json", pkg_same, schemas),
+        'Falha de asserção de contrato: _validate_instance("partner_package.schema.json", pkg_same, schemas)',
+    )
 
     pkg_aaca = _valid_partner_package()
     pkg_aaca["independent_verifier_entity_id"] = "AACA-AUDITOR-01"
-    assert _validate_instance("partner_package.schema.json", pkg_aaca, schemas)
+    _require(
+        _validate_instance("partner_package.schema.json", pkg_aaca, schemas),
+        'Falha de asserção de contrato: _validate_instance("partner_package.schema.json", pkg_aaca, schemas)',
+    )
 
     # HJS-I13: janela de calibração invertida e timestamp RFC 3339 inexistente
     cal_inverted = _valid_calibration_evidence()
     cal_inverted["calibration_valid_until_utc"] = "2026-01-14T09:00:00.000000000Z"
-    assert _validate_instance("calibration-evidence.schema.json", cal_inverted, schemas)
+    _require(
+        _validate_instance("calibration-evidence.schema.json", cal_inverted, schemas),
+        'Falha de asserção de contrato: _validate_instance("calibration-evidence.schema.json", cal_inverted, schemas)',
+    )
 
     cal_bad_date = _valid_calibration_evidence()
     cal_bad_date["calibrated_at_utc"] = "2026-02-30T09:00:00.000000000Z"
-    assert _validate_instance("calibration-evidence.schema.json", cal_bad_date, schemas)
+    _require(
+        _validate_instance("calibration-evidence.schema.json", cal_bad_date, schemas),
+        'Falha de asserção de contrato: _validate_instance("calibration-evidence.schema.json", cal_bad_date, schemas)',
+    )
 
     cal_aaca = _valid_calibration_evidence()
     cal_aaca["calibration_lab_entity_id"] = "LAB-AACA-01"
-    assert _validate_instance("calibration-evidence.schema.json", cal_aaca, schemas)
+    _require(
+        _validate_instance("calibration-evidence.schema.json", cal_aaca, schemas),
+        'Falha de asserção de contrato: _validate_instance("calibration-evidence.schema.json", cal_aaca, schemas)',
+    )
 
     # HJS-I12/I13 em experiment-record: autoverificação e calibração expirada
     exp_self = _valid_experiment_record()
     exp_self["independent_verifier_entity_id"] = exp_self["executor_entity_id"]
-    assert _validate_instance("experiment-record.schema.json", exp_self, schemas)
+    _require(
+        _validate_instance("experiment-record.schema.json", exp_self, schemas),
+        'Falha de asserção de contrato: _validate_instance("experiment-record.schema.json", exp_self, schemas)',
+    )
 
     exp_expired = _valid_experiment_record()
     exp_expired["calibration_evidence_refs"][0]["calibration_valid_until_utc"] = (
         "2026-06-01T00:00:00.000000000Z"
     )
-    assert _validate_instance("experiment-record.schema.json", exp_expired, schemas)
+    _require(
+        _validate_instance("experiment-record.schema.json", exp_expired, schemas),
+        'Falha de asserção de contrato: _validate_instance("experiment-record.schema.json", exp_expired, schemas)',
+    )
 
     # HJS-I14: gêmeo digital promovido a evidência física ou autorização de fabricação
     dt_phys = _valid_digital_twin_package()
     dt_phys["counts_as_physical_hardware_evidence"] = True
-    assert _validate_instance("digital-twin-package.schema.json", dt_phys, schemas)
+    _require(
+        _validate_instance("digital-twin-package.schema.json", dt_phys, schemas),
+        'Falha de asserção de contrato: _validate_instance("digital-twin-package.schema.json", dt_phys, schemas)',
+    )
 
     dt_fab = _valid_digital_twin_package()
     dt_fab["authorizes_fabrication_or_energization"] = True
-    assert _validate_instance("digital-twin-package.schema.json", dt_fab, schemas)
+    _require(
+        _validate_instance("digital-twin-package.schema.json", dt_fab, schemas),
+        'Falha de asserção de contrato: _validate_instance("digital-twin-package.schema.json", dt_fab, schemas)',
+    )
 
     # HJS-I15: integridade ALTERED aceita para auditoria ou envelope_type inválido
     rcpt_altered = _valid_ingestion_receipt()
     rcpt_altered["integrity_status"] = "ALTERED"
     rcpt_altered["ingestion_verdict"] = "ACCEPTED_FOR_AUDIT"
-    assert _validate_instance("ingestion-receipt.schema.json", rcpt_altered, schemas)
+    _require(
+        _validate_instance("ingestion-receipt.schema.json", rcpt_altered, schemas),
+        'Falha de asserção de contrato: _validate_instance("ingestion-receipt.schema.json", rcpt_altered, schemas)',
+    )
 
     rcpt_bad_env = _valid_ingestion_receipt()
     rcpt_bad_env["envelope_type"] = "RAW_TELEMETRY"
-    assert _validate_instance("ingestion-receipt.schema.json", rcpt_bad_env, schemas)
+    _require(
+        _validate_instance("ingestion-receipt.schema.json", rcpt_bad_env, schemas),
+        'Falha de asserção de contrato: _validate_instance("ingestion-receipt.schema.json", rcpt_bad_env, schemas)',
+    )
 
     rcpt_legacy_c14n = _valid_ingestion_receipt()
     rcpt_legacy_c14n["canonicalization_profile"] = "AOS-JSON-C14N-1"
-    assert _validate_instance("ingestion-receipt.schema.json", rcpt_legacy_c14n, schemas)
+    _require(
+        _validate_instance("ingestion-receipt.schema.json", rcpt_legacy_c14n, schemas),
+        'Falha de asserção de contrato: _validate_instance("ingestion-receipt.schema.json", rcpt_legacy_c14n, schemas)',
+    )
 
     # EVD-I04/SEM-024: colisão de digests em MigrationRecord
     mig_collision = _valid_migration_record()
     mig_collision["target_artifact_digest"] = mig_collision["source_artifact_digest"]
     ok_mig, code_mig, _ = route_and_validate(mig_collision, schemas)
-    assert not ok_mig and code_mig == "REJECT_STRUCTURAL"
+    _require(
+        not ok_mig and code_mig == "REJECT_STRUCTURAL",
+        'Falha de asserção de contrato: not ok_mig and code_mig == "REJECT_STRUCTURAL"',
+    )
 
 
 def test_partner_authority_boundary_blocks_all_forbidden_claims() -> None:
@@ -1495,14 +1659,16 @@ def test_partner_authority_boundary_blocks_all_forbidden_claims() -> None:
             lambda d, tok=forbidden: d.__setitem__("submission_status", tok),
         )
         ok, code, _ = route_and_validate(mutated_status, schemas)
-        assert not ok and code == "REJECT_STRUCTURAL", f"Parceiro não pode declarar {forbidden}"
+        _require(not ok and code == "REJECT_STRUCTURAL", f"Parceiro não pode declarar {forbidden}")
 
         mutated_maturity = _mutate(
             _valid_partner_package,
             lambda d, tok=forbidden: d.__setitem__("declared_maturity", tok),
         )
         ok_m, code_m, _ = route_and_validate(mutated_maturity, schemas)
-        assert not ok_m and code_m == "REJECT_STRUCTURAL", f"Parceiro não pode declarar {forbidden}"
+        _require(
+            not ok_m and code_m == "REJECT_STRUCTURAL", f"Parceiro não pode declarar {forbidden}"
+        )
 
 
 @pytest.mark.parametrize(
@@ -1518,5 +1684,17 @@ def test_adversarial_mutations_evd_t001_to_t038_rejected(
     """Cada mutação adversarial EVD-T001..EVD-T038 deve falhar fechada com o código esperado."""
     schemas = _load_all_schemas()
     ok, code, errors = route_and_validate(payload, schemas)
-    assert not ok, f"{case_id}: mutação adversarial aceita indevidamente"
-    assert code == expected_code, f"{case_id}: esperado {expected_code}, obtido {code} ({errors})"
+    _require(not ok, f"{case_id}: mutação adversarial aceita indevidamente")
+    _require(
+        code == expected_code, f"{case_id}: esperado {expected_code}, obtido {code} ({errors})"
+    )
+
+
+def test_partner_package_digest_description_references_hardware_canonicalization_profile() -> None:
+    """Garante que partner_package.schema.json referencia ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1 em package_digest."""
+    schemas = _load_all_schemas()
+    desc = schemas["partner_package.schema.json"]["properties"]["package_digest"]["description"]
+    _require(
+        "ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1" in desc,
+        f"package_digest.description deve referenciar ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1: {desc!r}",
+    )

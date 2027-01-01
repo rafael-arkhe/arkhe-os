@@ -121,6 +121,12 @@ NEW_EXTRAPOLATION_RISK_CLASSES: tuple[tuple[str, str, str], ...] = (
 )
 
 
+def _require(condition: bool, message: str) -> None:
+    """Asserção explícita imune a `PYTHONOPTIMIZE=1` (`-O`)."""
+    if not condition:
+        raise AssertionError(message)
+
+
 def _parse_strict_rfc3339_utc(value: str) -> datetime | None:
     if not isinstance(value, str) or not value.endswith("Z"):
         return None
@@ -445,66 +451,106 @@ def _make_valid_record(domain_id: str = "H01") -> dict[str, Any]:
 
 def test_schema_metadata_and_draft_2020_12_validity() -> None:
     schema = _load_schema()
-    assert schema["$schema"] == EXPECTED_DRAFT
-    assert schema["$id"] == EXPECTED_SCHEMA_ID
-    assert schema["additionalProperties"] is False
+    _require(
+        schema["$schema"] == EXPECTED_DRAFT,
+        'Falha de asserção de contrato: schema["$schema"] == EXPECTED_DRAFT',
+    )
+    _require(
+        schema["$id"] == EXPECTED_SCHEMA_ID,
+        'Falha de asserção de contrato: schema["$id"] == EXPECTED_SCHEMA_ID',
+    )
+    _require(
+        schema["additionalProperties"] is False,
+        'Falha de asserção de contrato: schema["additionalProperties"] is False',
+    )
     if Draft202012Validator is not None:
         Draft202012Validator.check_schema(schema)
 
     domains_schema = json.loads((REPO_ROOT / DOMAINS_SCHEMA_REL_PATH).read_text(encoding="utf-8"))
-    assert set(schema["x-arkhe-contract"]["domain_profile_catalog"].keys()) == set(
-        domains_schema["x-arkhe-contract"]["domains"].keys()
+    _require(
+        set(schema["x-arkhe-contract"]["domain_profile_catalog"].keys())
+        == set(domains_schema["x-arkhe-contract"]["domains"].keys()),
+        'Falha de asserção de contrato: set(schema["x-arkhe-contract"]["domain_profile_catalog"].keys()) == set( domains_schema["x-arkhe-...',
     )
-    assert schema["$defs"]["DomainMetrologyControls"]["additionalProperties"] is False
+    _require(
+        schema["$defs"]["DomainMetrologyControls"]["additionalProperties"] is False,
+        'Falha de asserção de contrato: schema["$defs"]["DomainMetrologyControls"]["additionalProperties"] is False',
+    )
 
     blocked_locks = schema["x-arkhe-contract"]["extrapolation_risk_locks"]["blocked_for_h4_h6"]
-    assert tuple(item["classification"] for item in blocked_locks) == tuple(
-        cls for cls, _, _ in NEW_EXTRAPOLATION_RISK_CLASSES
+    _require(
+        tuple(item["classification"] for item in blocked_locks)
+        == tuple(cls for cls, _, _ in NEW_EXTRAPOLATION_RISK_CLASSES),
+        'Falha de asserção de contrato: tuple(item["classification"] for item in blocked_locks) == tuple( cls for cls, _, _ in NEW_EXTRAP...',
     )
-    assert all(item["h4_plus_eligible"] is False for item in blocked_locks)
-    assert all(item["max_maturity_state"] not in H4_PLUS_STATES for item in blocked_locks)
+    _require(
+        all(item["h4_plus_eligible"] is False for item in blocked_locks),
+        'Falha de asserção de contrato: all(item["h4_plus_eligible"] is False for item in blocked_locks)',
+    )
+    _require(
+        all(item["max_maturity_state"] not in H4_PLUS_STATES for item in blocked_locks),
+        'Falha de asserção de contrato: all(item["max_maturity_state"] not in H4_PLUS_STATES for item in blocked_locks)',
+    )
 
 
 @pytest.mark.parametrize("domain_id", ["H01", "H02", "H03", "H04", "H05"])
 def test_valid_records_pass_for_all_domains_h01_to_h05(domain_id: str) -> None:
     schema = _load_schema()
     record = _make_valid_record(domain_id)
-    assert _validate_record(schema, record) == []
+    _require(
+        _validate_record(schema, record) == [],
+        "Falha de asserção de contrato: _validate_record(schema, record) == []",
+    )
 
 
 def test_domain_to_profile_mismatch_fails_closed() -> None:
     schema = _load_schema()
     record = _make_valid_record("H02")
     record["domain_profile_id"] = "H01_COMPUTING_METROLOGY_PROFILE"
-    assert _validate_record(schema, record)
+    _require(
+        _validate_record(schema, record),
+        "Falha de asserção de contrato: _validate_record(schema, record)",
+    )
 
 
 def test_cross_domain_measurand_fails_closed() -> None:
     schema = _load_schema()
     record = _make_valid_record("H03")
     record["measurand_profiles"][0]["measurand_class"] = "TIMING_JITTER_PS"
-    assert _validate_record(schema, record)
+    _require(
+        _validate_record(schema, record),
+        "Falha de asserção de contrato: _validate_record(schema, record)",
+    )
 
 
 def test_h02_interval_above_180_days_fails_closed() -> None:
     schema = _load_schema()
     record = _make_valid_record("H02")
     record["calibration_window"]["max_calibration_interval_days"] = 365
-    assert _validate_record(schema, record)
+    _require(
+        _validate_record(schema, record),
+        "Falha de asserção de contrato: _validate_record(schema, record)",
+    )
 
 
 def test_expired_or_inverted_calibration_window_fails_closed() -> None:
     schema = _load_schema()
     record = _make_valid_record("H01")
     record["calibration_window"]["calibration_valid_until_utc"] = "2026-01-15T10:00:00Z"
-    assert _validate_record(schema, record)
+    _require(
+        _validate_record(schema, record),
+        "Falha de asserção de contrato: _validate_record(schema, record)",
+    )
 
 
 def test_invalid_calendar_rfc3339_timestamp_fails_closed() -> None:
     schema = _load_schema()
     record = _make_valid_record("H01")
     record["recorded_at_utc"] = "2026-02-30T12:00:00Z"
-    assert _validate_record(schema, record)
+    _require(
+        _validate_record(schema, record),
+        "Falha de asserção de contrato: _validate_record(schema, record)",
+    )
 
 
 def test_self_verification_and_aaca_certifier_fail_closed() -> None:
@@ -514,11 +560,17 @@ def test_self_verification_and_aaca_certifier_fail_closed() -> None:
     self_ver["metrology_authority"]["metrology_certifier_entity_id"] = self_ver[
         "metrology_authority"
     ]["executor_entity_id"]
-    assert _validate_record(schema, self_ver)
+    _require(
+        _validate_record(schema, self_ver),
+        "Falha de asserção de contrato: _validate_record(schema, self_ver)",
+    )
 
     aaca_cert = _make_valid_record("H04")
     aaca_cert["metrology_authority"]["metrology_certifier_entity_id"] = "arkhe-AACA-certifier"
-    assert _validate_record(schema, aaca_cert)
+    _require(
+        _validate_record(schema, aaca_cert),
+        "Falha de asserção de contrato: _validate_record(schema, aaca_cert)",
+    )
 
 
 def test_uncertainty_budget_exceeded_fails_closed() -> None:
@@ -526,7 +578,10 @@ def test_uncertainty_budget_exceeded_fails_closed() -> None:
     record = _make_valid_record("H05")
     record["uncertainty_budget"]["expanded_uncertainty_percent"] = 0.75
     record["uncertainty_budget"]["max_relative_uncertainty_percent"] = 0.5
-    assert _validate_record(schema, record)
+    _require(
+        _validate_record(schema, record),
+        "Falha de asserção de contrato: _validate_record(schema, record)",
+    )
 
 
 @pytest.mark.parametrize(
@@ -545,14 +600,20 @@ def test_phase0_locks_and_fail_closed_consts_cannot_be_weakened(field: str, bad_
     schema = _load_schema()
     record = copy.deepcopy(_make_valid_record("H01"))
     record[field] = bad_value
-    assert _validate_record(schema, record)
+    _require(
+        _validate_record(schema, record),
+        "Falha de asserção de contrato: _validate_record(schema, record)",
+    )
 
 
 def test_unknown_additional_property_fails_closed() -> None:
     schema = _load_schema()
     record = _make_valid_record("H01")
     record["unexpected_override"] = True
-    assert _validate_record(schema, record)
+    _require(
+        _validate_record(schema, record),
+        "Falha de asserção de contrato: _validate_record(schema, record)",
+    )
 
 
 @pytest.mark.parametrize(
@@ -573,17 +634,19 @@ def test_extrapolation_risk_classes_rejected_for_h4_to_h6_promotion(
             promoted["evidence_classification"] = risk_class
             promoted["target_maturity_state"] = target_state
             promoted["h4_plus_eligible"] = eligible_flag
-            assert _validate_record(schema, promoted), (
+            _require(
+                _validate_record(schema, promoted),
                 f"{risk_class} não deveria ser aceito para {target_state} "
-                f"(h4_plus_eligible={eligible_flag})"
+                f"(h4_plus_eligible={eligible_flag})",
             )
 
     bad_eligible = copy.deepcopy(_make_valid_record(domain_id))
     bad_eligible["evidence_classification"] = risk_class
     bad_eligible["target_maturity_state"] = max_allowed_state
     bad_eligible["h4_plus_eligible"] = True
-    assert _validate_record(schema, bad_eligible), (
-        f"{risk_class} com h4_plus_eligible=True deveria falhar fechado mesmo em {max_allowed_state}"
+    _require(
+        _validate_record(schema, bad_eligible),
+        f"{risk_class} com h4_plus_eligible=True deveria falhar fechado mesmo em {max_allowed_state}",
     )
 
     if max_allowed_state == "H2_COMPUTATIONAL_SIMULATION":
@@ -591,15 +654,19 @@ def test_extrapolation_risk_classes_rejected_for_h4_to_h6_promotion(
         bad_h3["evidence_classification"] = risk_class
         bad_h3["target_maturity_state"] = "H3_LAB_PROTOTYPE"
         bad_h3["h4_plus_eligible"] = False
-        assert _validate_record(schema, bad_h3), (
-            f"{risk_class} não deveria promover para H3_LAB_PROTOTYPE"
+        _require(
+            _validate_record(schema, bad_h3),
+            f"{risk_class} não deveria promover para H3_LAB_PROTOTYPE",
         )
 
     allowed = copy.deepcopy(_make_valid_record(domain_id))
     allowed["evidence_classification"] = risk_class
     allowed["target_maturity_state"] = max_allowed_state
     allowed["h4_plus_eligible"] = False
-    assert _validate_record(schema, allowed) == []
+    _require(
+        _validate_record(schema, allowed) == [],
+        "Falha de asserção de contrato: _validate_record(schema, allowed) == []",
+    )
 
 
 @pytest.mark.parametrize(
@@ -639,8 +706,9 @@ def test_mandatory_domain_metrology_controls_fail_closed(
     schema = _load_schema()
     record = copy.deepcopy(_make_valid_record(domain_id))
     record["domain_metrology_controls"][control_field] = bad_value
-    assert _validate_record(schema, record), (
-        f"Domínio {domain_id} deveria falhar fechado quando {control_field}={bad_value!r}"
+    _require(
+        _validate_record(schema, record),
+        f"Domínio {domain_id} deveria falhar fechado quando {control_field}={bad_value!r}",
     )
 
 
@@ -651,7 +719,7 @@ def test_schema_missing_and_closed_objects_fail_closed(tmp_path: Path) -> None:
     schema = _load_schema()
     closed_errors: list[str] = []
     _check_closed_objects(schema, "$", closed_errors)
-    assert closed_errors == [], f"Objetos estruturais abertos encontrados: {closed_errors}"
+    _require(closed_errors == [], f"Objetos estruturais abertos encontrados: {closed_errors}")
 
 
 def test_literature_evidence_locks_metadata_and_fail_closed_enforcement() -> None:
@@ -660,11 +728,25 @@ def test_literature_evidence_locks_metadata_and_fail_closed_enforcement() -> Non
     locks = schema["x-arkhe-contract"]["literature_evidence_locks"]
 
     blocked_entries = locks["blocked_for_h4_h6"]
-    assert len(blocked_entries) == 14
-    assert tuple(item["classification"] for item in blocked_entries) == BLOCKED_LITERATURE_CLASSES
-    assert all(item["h4_plus_eligible"] is False for item in blocked_entries)
-    assert all(item["max_maturity_state"] not in H4_PLUS_STATES for item in blocked_entries)
-    assert tuple(locks["qualified_empirical_classes"]) == QUALIFIED_EMPIRICAL_CLASSES
+    _require(
+        len(blocked_entries) == 14, "Falha de asserção de contrato: len(blocked_entries) == 14"
+    )
+    _require(
+        tuple(item["classification"] for item in blocked_entries) == BLOCKED_LITERATURE_CLASSES,
+        'Falha de asserção de contrato: tuple(item["classification"] for item in blocked_entries) == BLOCKED_LITERATURE_CLASSES',
+    )
+    _require(
+        all(item["h4_plus_eligible"] is False for item in blocked_entries),
+        'Falha de asserção de contrato: all(item["h4_plus_eligible"] is False for item in blocked_entries)',
+    )
+    _require(
+        all(item["max_maturity_state"] not in H4_PLUS_STATES for item in blocked_entries),
+        'Falha de asserção de contrato: all(item["max_maturity_state"] not in H4_PLUS_STATES for item in blocked_entries)',
+    )
+    _require(
+        tuple(locks["qualified_empirical_classes"]) == QUALIFIED_EMPIRICAL_CLASSES,
+        'Falha de asserção de contrato: tuple(locks["qualified_empirical_classes"]) == QUALIFIED_EMPIRICAL_CLASSES',
+    )
 
     # Classes de literatura/protótipo/simulador aceitas apenas abaixo de H4 (H0–H3)
     literature_allowed = [
@@ -688,8 +770,9 @@ def test_literature_evidence_locks_metadata_and_fail_closed_enforcement() -> Non
         rec["evidence_classification"] = classification
         rec["target_maturity_state"] = target_state
         rec["h4_plus_eligible"] = False
-        assert _validate_record(schema, rec) == [], (
-            f"Registro não-H4+ ({classification} -> {target_state}) deveria ser aceito"
+        _require(
+            _validate_record(schema, rec) == [],
+            f"Registro não-H4+ ({classification} -> {target_state}) deveria ser aceito",
         )
 
     # Classes empíricas qualificadas aceitas em H4–H6 com h4_plus_eligible=True
@@ -698,8 +781,9 @@ def test_literature_evidence_locks_metadata_and_fail_closed_enforcement() -> Non
         rec["evidence_classification"] = emp_class
         rec["target_maturity_state"] = "H4_INDEPENDENT_METROLOGY"
         rec["h4_plus_eligible"] = True
-        assert _validate_record(schema, rec) == [], (
-            f"Registro empírico qualificado {emp_class} em H4 deveria ser aceito"
+        _require(
+            _validate_record(schema, rec) == [],
+            f"Registro empírico qualificado {emp_class} em H4 deveria ser aceito",
         )
 
     # Todas as 14 classes de literatura bloqueadas para H4–H6 (com h4_plus_eligible True ou False)
@@ -710,9 +794,10 @@ def test_literature_evidence_locks_metadata_and_fail_closed_enforcement() -> Non
                 bad_rec["evidence_classification"] = blocked_class
                 bad_rec["target_maturity_state"] = h4_plus_state
                 bad_rec["h4_plus_eligible"] = eligible_flag
-                assert _validate_record(schema, bad_rec), (
+                _require(
+                    _validate_record(schema, bad_rec),
                     f"FAIL_CLOSED: {blocked_class} -> {h4_plus_state} "
-                    f"(h4_plus_eligible={eligible_flag}) deveria ser rejeitado"
+                    f"(h4_plus_eligible={eligible_flag}) deveria ser rejeitado",
                 )
 
     # Scopus e simulador DSE/AIG tampouco podem promover para H3_LAB_PROTOTYPE
@@ -721,8 +806,9 @@ def test_literature_evidence_locks_metadata_and_fail_closed_enforcement() -> Non
         bad_h3["evidence_classification"] = non_physical_class
         bad_h3["target_maturity_state"] = "H3_LAB_PROTOTYPE"
         bad_h3["h4_plus_eligible"] = False
-        assert _validate_record(schema, bad_h3), (
-            f"FAIL_CLOSED: {non_physical_class} não pode promover para H3_LAB_PROTOTYPE"
+        _require(
+            _validate_record(schema, bad_h3),
+            f"FAIL_CLOSED: {non_physical_class} não pode promover para H3_LAB_PROTOTYPE",
         )
 
     # Scopus não pode promover para H2_COMPUTATIONAL_SIMULATION
@@ -730,8 +816,9 @@ def test_literature_evidence_locks_metadata_and_fail_closed_enforcement() -> Non
     bad_scopus_h2["evidence_classification"] = "SCOPUS_SYSTEMATIC_REVIEW"
     bad_scopus_h2["target_maturity_state"] = "H2_COMPUTATIONAL_SIMULATION"
     bad_scopus_h2["h4_plus_eligible"] = False
-    assert _validate_record(schema, bad_scopus_h2), (
-        "FAIL_CLOSED: SCOPUS_SYSTEMATIC_REVIEW não pode promover para H2_COMPUTATIONAL_SIMULATION"
+    _require(
+        _validate_record(schema, bad_scopus_h2),
+        "FAIL_CLOSED: SCOPUS_SYSTEMATIC_REVIEW não pode promover para H2_COMPUTATIONAL_SIMULATION",
     )
 
     # dependentRequired/required: declarar evidence_classification sem target_maturity_state/h4_plus_eligible falha
@@ -739,8 +826,9 @@ def test_literature_evidence_locks_metadata_and_fail_closed_enforcement() -> Non
     partial_lit["evidence_classification"] = "SCOPUS_SYSTEMATIC_REVIEW"
     partial_lit.pop("target_maturity_state", None)
     partial_lit.pop("h4_plus_eligible", None)
-    assert _validate_record(schema, partial_lit), (
-        "FAIL_CLOSED: evidence_classification isolado sem target_maturity_state/h4_plus_eligible"
+    _require(
+        _validate_record(schema, partial_lit),
+        "FAIL_CLOSED: evidence_classification isolado sem target_maturity_state/h4_plus_eligible",
     )
 
 
@@ -752,24 +840,29 @@ def test_all_14_blocked_literature_categories_block_h4_h6_promotion(
 ) -> None:
     """Verifica que todas as 14 categorias de literatura bloqueiam promoção H4–H6 (fail-closed)."""
     schema = _load_schema()
-    assert len(BLOCKED_LITERATURE_CLASSES) == 14
+    _require(
+        len(BLOCKED_LITERATURE_CLASSES) == 14,
+        "Falha de asserção de contrato: len(BLOCKED_LITERATURE_CLASSES) == 14",
+    )
 
     promoted_true = _make_valid_record("H01")
     promoted_true["target_maturity_state"] = h4_plus_state
     promoted_true["evidence_classification"] = blocked_class
     promoted_true["h4_plus_eligible"] = True
-    assert _validate_record(schema, promoted_true), (
+    _require(
+        _validate_record(schema, promoted_true),
         f"{blocked_class} promovido para {h4_plus_state} com h4_plus_eligible=True "
-        "deveria ser rejeitado fail-closed!"
+        "deveria ser rejeitado fail-closed!",
     )
 
     promoted_false = _make_valid_record("H01")
     promoted_false["target_maturity_state"] = h4_plus_state
     promoted_false["evidence_classification"] = blocked_class
     promoted_false["h4_plus_eligible"] = False
-    assert _validate_record(schema, promoted_false), (
+    _require(
+        _validate_record(schema, promoted_false),
         f"{blocked_class} promovido para {h4_plus_state} com h4_plus_eligible=False "
-        "deveria ser rejeitado fail-closed!"
+        "deveria ser rejeitado fail-closed!",
     )
 
 
@@ -781,7 +874,10 @@ def test_fallback_unique_items_mandatory_verification_tracks_fails_closed(
     schema = _load_schema()
 
     valid = _make_valid_record("H01")
-    assert _validate_record(schema, valid) == []
+    _require(
+        _validate_record(schema, valid) == [],
+        "Falha de asserção de contrato: _validate_record(schema, valid) == []",
+    )
 
     dup_tracks = _make_valid_record("H01")
     dup_tracks["mandatory_verification_tracks"] = [
@@ -789,9 +885,13 @@ def test_fallback_unique_items_mandatory_verification_tracks_fails_closed(
         "VT02_DIMENSIONAL_AND_PHYSICAL_CONSISTENCY",
     ]
     errors = _validate_record(schema, dup_tracks)
-    assert any(
-        "$.mandatory_verification_tracks" in err and "uniqueItems: true" in err for err in errors
-    ), f"FAIL_CLOSED: fallback deveria rejeitar trilhas duplicadas; erros={errors}"
+    _require(
+        any(
+            "$.mandatory_verification_tracks" in err and "uniqueItems: true" in err
+            for err in errors
+        ),
+        f"FAIL_CLOSED: fallback deveria rejeitar trilhas duplicadas; erros={errors}",
+    )
 
 
 def test_rejects_zhao_2025_and_mingotti_2025_h4_h6_promotion() -> None:
@@ -802,70 +902,169 @@ def test_rejects_zhao_2025_and_mingotti_2025_h4_h6_promotion() -> None:
     )
 
     phase_0 = schema["x-arkhe-contract"]["phase_0_locks"]
-    assert phase_0["IMPLEMENTATION"] == "NOT_AUTHORIZED"
-    assert phase_0["PHYSICAL_TESTS"] == "NOT_AUTHORIZED"
-    assert phase_0["INDUSTRIAL_VALIDATION"] == "NOT_ESTABLISHED"
-    assert phase_0["FREEZE"] == "NOT_AUTHORIZED"
-    assert phase_0["authority_eligible"] is False
+    _require(
+        phase_0["IMPLEMENTATION"] == "NOT_AUTHORIZED",
+        'Falha de asserção de contrato: phase_0["IMPLEMENTATION"] == "NOT_AUTHORIZED"',
+    )
+    _require(
+        phase_0["PHYSICAL_TESTS"] == "NOT_AUTHORIZED",
+        'Falha de asserção de contrato: phase_0["PHYSICAL_TESTS"] == "NOT_AUTHORIZED"',
+    )
+    _require(
+        phase_0["INDUSTRIAL_VALIDATION"] == "NOT_ESTABLISHED",
+        'Falha de asserção de contrato: phase_0["INDUSTRIAL_VALIDATION"] == "NOT_ESTABLISHED"',
+    )
+    _require(
+        phase_0["FREEZE"] == "NOT_AUTHORIZED",
+        'Falha de asserção de contrato: phase_0["FREEZE"] == "NOT_AUTHORIZED"',
+    )
+    _require(
+        phase_0["authority_eligible"] is False,
+        'Falha de asserção de contrato: phase_0["authority_eligible"] is False',
+    )
 
     lit_by_cls = {
         item["classification"]: item
         for item in schema["x-arkhe-contract"]["literature_evidence_locks"]["blocked_for_h4_h6"]
     }
-    assert lit_by_cls["ZHAO_2025"]["max_maturity_state"] == "H3_LAB_PROTOTYPE"
-    assert lit_by_cls["ZHAO_2025"]["h4_plus_eligible"] is False
-    assert lit_by_cls["MINGOTTI_2025"]["max_maturity_state"] == "H1_THEORETICAL_MODEL"
-    assert lit_by_cls["MINGOTTI_2025"]["h4_plus_eligible"] is False
+    _require(
+        lit_by_cls["ZHAO_2025"]["max_maturity_state"] == "H3_LAB_PROTOTYPE",
+        'Falha de asserção de contrato: lit_by_cls["ZHAO_2025"]["max_maturity_state"] == "H3_LAB_PROTOTYPE"',
+    )
+    _require(
+        lit_by_cls["ZHAO_2025"]["h4_plus_eligible"] is False,
+        'Falha de asserção de contrato: lit_by_cls["ZHAO_2025"]["h4_plus_eligible"] is False',
+    )
+    _require(
+        lit_by_cls["MINGOTTI_2025"]["max_maturity_state"] == "H1_THEORETICAL_MODEL",
+        'Falha de asserção de contrato: lit_by_cls["MINGOTTI_2025"]["max_maturity_state"] == "H1_THEORETICAL_MODEL"',
+    )
+    _require(
+        lit_by_cls["MINGOTTI_2025"]["h4_plus_eligible"] is False,
+        'Falha de asserção de contrato: lit_by_cls["MINGOTTI_2025"]["h4_plus_eligible"] is False',
+    )
 
     risk_by_cls = {
         item["classification"]: item
         for item in schema["x-arkhe-contract"]["extrapolation_risk_locks"]["blocked_for_h4_h6"]
     }
     zhao_risk = risk_by_cls["SYNTHETIC_LOSS_BENCH_MODBUS_GATEWAY_WITHOUT_EMC_AUTH"]
-    assert zhao_risk["source_reference"] == "Zhao 2025 (Sensors 2025, 25(13), 3861)"
-    assert zhao_risk["affected_domains"] == ["H04"]
-    assert zhao_risk["max_maturity_state"] == "H3_LAB_PROTOTYPE"
-    assert zhao_risk["h4_plus_eligible"] is False
-    assert zhao_risk["required_controls"] == [
-        "multi_slave_noisy_rs485_field_verified",
-        "emc_esd_and_crypto_auth_verified",
-    ]
+    _require(
+        zhao_risk["source_reference"] == "Zhao 2025 (Sensors 2025, 25(13), 3861)",
+        'Falha de asserção de contrato: zhao_risk["source_reference"] == "Zhao 2025 (Sensors 2025, 25(13), 3861)"',
+    )
+    _require(
+        zhao_risk["affected_domains"] == ["H04"],
+        'Falha de asserção de contrato: zhao_risk["affected_domains"] == ["H04"]',
+    )
+    _require(
+        zhao_risk["max_maturity_state"] == "H3_LAB_PROTOTYPE",
+        'Falha de asserção de contrato: zhao_risk["max_maturity_state"] == "H3_LAB_PROTOTYPE"',
+    )
+    _require(
+        zhao_risk["h4_plus_eligible"] is False,
+        'Falha de asserção de contrato: zhao_risk["h4_plus_eligible"] is False',
+    )
+    _require(
+        zhao_risk["required_controls"]
+        == [
+            "multi_slave_noisy_rs485_field_verified",
+            "emc_esd_and_crypto_auth_verified",
+        ],
+        'Falha de asserção de contrato: zhao_risk["required_controls"] divergente',
+    )
 
     mingotti_risk = risk_by_cls["ISOLATED_LAB_MV_CABLE_SPLICE_STANDARDS_REVIEW"]
-    assert mingotti_risk["source_reference"] == "Mingotti 2025 (Sensors 2025, 25(13), 3843)"
-    assert mingotti_risk["affected_domains"] == ["H04"]
-    assert mingotti_risk["max_maturity_state"] == "H3_LAB_PROTOTYPE"
-    assert mingotti_risk["h4_plus_eligible"] is False
-    assert mingotti_risk["required_controls"] == [
-        "localized_splice_vs_global_tan_delta_separated",
-        "vlf_vs_50hz_dac_pd_attenuation_and_compound_stress_logged",
-    ]
+    _require(
+        mingotti_risk["source_reference"] == "Mingotti 2025 (Sensors 2025, 25(13), 3843)",
+        'Falha de asserção de contrato: mingotti_risk["source_reference"] == "Mingotti 2025 (Sensors 2025, 25(13), 3843)"',
+    )
+    _require(
+        mingotti_risk["affected_domains"] == ["H04"],
+        'Falha de asserção de contrato: mingotti_risk["affected_domains"] == ["H04"]',
+    )
+    _require(
+        mingotti_risk["max_maturity_state"] == "H3_LAB_PROTOTYPE",
+        'Falha de asserção de contrato: mingotti_risk["max_maturity_state"] == "H3_LAB_PROTOTYPE"',
+    )
+    _require(
+        mingotti_risk["h4_plus_eligible"] is False,
+        'Falha de asserção de contrato: mingotti_risk["h4_plus_eligible"] is False',
+    )
+    _require(
+        mingotti_risk["required_controls"]
+        == [
+            "localized_splice_vs_global_tan_delta_separated",
+            "vlf_vs_50hz_dac_pd_attenuation_and_compound_stress_logged",
+        ],
+        'Falha de asserção de contrato: mingotti_risk["required_controls"] divergente',
+    )
 
     zhao_lock = risk_by_cls["ZHAO_2025_BENCH_WITHOUT_ACCREDITED_H04_METROLOGY"]
-    assert zhao_lock["affected_domains"] == ["H04"]
-    assert zhao_lock["max_maturity_state"] == "H3_LAB_PROTOTYPE"
-    assert zhao_lock["h4_plus_eligible"] is False
+    _require(
+        zhao_lock["affected_domains"] == ["H04"],
+        'Falha de asserção de contrato: zhao_lock["affected_domains"] == ["H04"]',
+    )
+    _require(
+        zhao_lock["max_maturity_state"] == "H3_LAB_PROTOTYPE",
+        'Falha de asserção de contrato: zhao_lock["max_maturity_state"] == "H3_LAB_PROTOTYPE"',
+    )
+    _require(
+        zhao_lock["h4_plus_eligible"] is False,
+        'Falha de asserção de contrato: zhao_lock["h4_plus_eligible"] is False',
+    )
 
     mingotti_lock = risk_by_cls["MV_CABLE_SPLICE_BENCH_ONLY_WITHOUT_FIELD_QUALIFICATION"]
-    assert mingotti_lock["affected_domains"] == ["H04"]
-    assert mingotti_lock["protocol_stage"] == "P6"
-    assert mingotti_lock["normative_standards"] == ["IEEE_STD_404_2022", "IEC_60502_4"]
-    assert mingotti_lock["max_maturity_state"] == "H3_LAB_PROTOTYPE"
-    assert mingotti_lock["h4_plus_eligible"] is False
+    _require(
+        mingotti_lock["affected_domains"] == ["H04"],
+        'Falha de asserção de contrato: mingotti_lock["affected_domains"] == ["H04"]',
+    )
+    _require(
+        mingotti_lock["protocol_stage"] == "P6",
+        'Falha de asserção de contrato: mingotti_lock["protocol_stage"] == "P6"',
+    )
+    _require(
+        mingotti_lock["normative_standards"] == ["IEEE_STD_404_2022", "IEC_60502_4"],
+        'Falha de asserção de contrato: mingotti_lock["normative_standards"] == ["IEEE_STD_404_2022", "IEC_60502_4"]',
+    )
+    _require(
+        mingotti_lock["max_maturity_state"] == "H3_LAB_PROTOTYPE",
+        'Falha de asserção de contrato: mingotti_lock["max_maturity_state"] == "H3_LAB_PROTOTYPE"',
+    )
+    _require(
+        mingotti_lock["h4_plus_eligible"] is False,
+        'Falha de asserção de contrato: mingotti_lock["h4_plus_eligible"] is False',
+    )
 
     # Consistência cruzada com ARKHE-HARDWARE-RD-METROLOGY-HSE-EVIDENCE-v0.1.schema.json
     mirrored = metrology_hse_schema["x-arkhe-contract"]["p6_field_vs_bench_locks"][
         "mingotti_2025_mv_cable_splice"
     ]
-    assert mirrored["mirrored_literature_classification"] == "MINGOTTI_2025"
-    assert (
-        mirrored["mirrored_extrapolation_risk_class"]
-        == "MV_CABLE_SPLICE_BENCH_ONLY_WITHOUT_FIELD_QUALIFICATION"
+    _require(
+        mirrored["mirrored_literature_classification"] == "MINGOTTI_2025",
+        'Falha de asserção de contrato: mirrored["mirrored_literature_classification"] == "MINGOTTI_2025"',
     )
-    assert mirrored["mirrored_domain_id"] == "H04"
-    assert mirrored["protocol_stage"] == mingotti_lock["protocol_stage"]
-    assert mirrored["normative_standards"] == mingotti_lock["normative_standards"]
-    assert mirrored["mirrored_from_contract_id"] == EXPECTED_SCHEMA_ID
+    _require(
+        mirrored["mirrored_extrapolation_risk_class"]
+        == "MV_CABLE_SPLICE_BENCH_ONLY_WITHOUT_FIELD_QUALIFICATION",
+        'Falha de asserção de contrato: mirrored["mirrored_extrapolation_risk_class"] divergente',
+    )
+    _require(
+        mirrored["mirrored_domain_id"] == "H04",
+        'Falha de asserção de contrato: mirrored["mirrored_domain_id"] == "H04"',
+    )
+    _require(
+        mirrored["protocol_stage"] == mingotti_lock["protocol_stage"],
+        'Falha de asserção de contrato: mirrored["protocol_stage"] == mingotti_lock["protocol_stage"]',
+    )
+    _require(
+        mirrored["normative_standards"] == mingotti_lock["normative_standards"],
+        'Falha de asserção de contrato: mirrored["normative_standards"] == mingotti_lock["normative_standards"]',
+    )
+    _require(
+        mirrored["mirrored_from_contract_id"] == EXPECTED_SCHEMA_ID,
+        'Falha de asserção de contrato: mirrored["mirrored_from_contract_id"] == EXPECTED_SCHEMA_ID',
+    )
 
     blocked_classifications = (
         ("ZHAO_2025", "H3_LAB_PROTOTYPE"),
@@ -882,25 +1081,28 @@ def test_rejects_zhao_2025_and_mingotti_2025_h4_h6_promotion() -> None:
                 promoted["evidence_classification"] = classification
                 promoted["target_maturity_state"] = h4_plus_state
                 promoted["h4_plus_eligible"] = eligible_flag
-                assert _validate_record(schema, promoted), (
+                _require(
+                    bool(_validate_record(schema, promoted)),
                     f"FAIL_CLOSED: {classification} não pode promover para {h4_plus_state} "
-                    f"(h4_plus_eligible={eligible_flag})"
+                    f"(h4_plus_eligible={eligible_flag})",
                 )
 
         bad_eligible = _make_valid_record("H04")
         bad_eligible["evidence_classification"] = classification
         bad_eligible["target_maturity_state"] = max_state
         bad_eligible["h4_plus_eligible"] = True
-        assert _validate_record(schema, bad_eligible), (
-            f"FAIL_CLOSED: {classification} com h4_plus_eligible=True deve falhar mesmo em {max_state}"
+        _require(
+            bool(_validate_record(schema, bad_eligible)),
+            f"FAIL_CLOSED: {classification} com h4_plus_eligible=True deve falhar mesmo em {max_state}",
         )
 
         allowed = _make_valid_record("H04")
         allowed["evidence_classification"] = classification
         allowed["target_maturity_state"] = max_state
         allowed["h4_plus_eligible"] = False
-        assert _validate_record(schema, allowed) == [], (
-            f"{classification} deveria ser aceito em {max_state} com h4_plus_eligible=False"
+        _require(
+            _validate_record(schema, allowed) == [],
+            f"{classification} deveria ser aceito em {max_state} com h4_plus_eligible=False",
         )
 
     # MINGOTTI_2025 é revisão teórica (teto H1_THEORETICAL_MODEL) e não pode promover para H2/H3
@@ -909,8 +1111,9 @@ def test_rejects_zhao_2025_and_mingotti_2025_h4_h6_promotion() -> None:
         bad_mingotti["evidence_classification"] = "MINGOTTI_2025"
         bad_mingotti["target_maturity_state"] = disallowed_state
         bad_mingotti["h4_plus_eligible"] = False
-        assert _validate_record(schema, bad_mingotti), (
-            f"FAIL_CLOSED: MINGOTTI_2025 não pode promover para {disallowed_state}"
+        _require(
+            bool(_validate_record(schema, bad_mingotti)),
+            f"FAIL_CLOSED: MINGOTTI_2025 não pode promover para {disallowed_state}",
         )
 
 
@@ -918,7 +1121,10 @@ def test_h04_domain_profile_enforces_zhao_and_mingotti_controls() -> None:
     """Valida vínculo no catálogo H04 e rejeição fail-closed dos controles Zhao e Mingotti."""
     schema = _load_schema()
     h04_catalog = schema["x-arkhe-contract"]["domain_profile_catalog"]["H04"]
-    assert h04_catalog["profile_id"] == "H04_ELECTRONIC_SYSTEMS_PROFILE"
+    _require(
+        h04_catalog["profile_id"] == "H04_ELECTRONIC_SYSTEMS_PROFILE",
+        'Falha de asserção de contrato: h04_catalog["profile_id"] == "H04_ELECTRONIC_SYSTEMS_PROFILE"',
+    )
 
     expected_risk_classes = (
         "SYNTHETIC_LOSS_BENCH_MODBUS_GATEWAY_WITHOUT_EMC_AUTH",
@@ -927,7 +1133,10 @@ def test_h04_domain_profile_enforces_zhao_and_mingotti_controls() -> None:
         "MV_CABLE_SPLICE_BENCH_ONLY_WITHOUT_FIELD_QUALIFICATION",
     )
     for risk_class in expected_risk_classes:
-        assert risk_class in h04_catalog["blocked_extrapolation_risk_classes"]
+        _require(
+            risk_class in h04_catalog["blocked_extrapolation_risk_classes"],
+            f'Falha de asserção de contrato: {risk_class} ausente em h04_catalog["blocked_extrapolation_risk_classes"]',
+        )
 
     expected_controls = (
         "multi_slave_noisy_rs485_field_verified",
@@ -938,20 +1147,28 @@ def test_h04_domain_profile_enforces_zhao_and_mingotti_controls() -> None:
         "mv_cable_splice_field_qualification_verified",
     )
     for control in expected_controls:
-        assert control in h04_catalog["mandatory_domain_controls"]
+        _require(
+            control in h04_catalog["mandatory_domain_controls"],
+            f'Falha de asserção de contrato: {control} ausente em h04_catalog["mandatory_domain_controls"]',
+        )
 
     valid_h04 = _make_valid_record("H04")
-    assert _validate_record(schema, valid_h04) == []
+    _require(
+        _validate_record(schema, valid_h04) == [],
+        "Falha de asserção de contrato: _validate_record(schema, valid_h04) == []",
+    )
 
     for control in expected_controls:
         false_record = copy.deepcopy(valid_h04)
         false_record["domain_metrology_controls"][control] = False
-        assert _validate_record(schema, false_record), (
-            f"FAIL_CLOSED: H04 deveria rejeitar {control}=False"
+        _require(
+            bool(_validate_record(schema, false_record)),
+            f"FAIL_CLOSED: H04 deveria rejeitar {control}=False",
         )
 
         missing_record = copy.deepcopy(valid_h04)
         missing_record["domain_metrology_controls"].pop(control)
-        assert _validate_record(schema, missing_record), (
-            f"FAIL_CLOSED: H04 deveria rejeitar ausência de {control}"
+        _require(
+            bool(_validate_record(schema, missing_record)),
+            f"FAIL_CLOSED: H04 deveria rejeitar ausência de {control}",
         )

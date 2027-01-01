@@ -20,6 +20,7 @@ Compatível com o ambiente enxuto de `.github/workflows/contracts-guard.yml`
 
 from __future__ import annotations
 
+import ast
 import copy
 import json
 import re
@@ -1260,8 +1261,9 @@ def _evaluate_both(
     )
     js_errors = _validate_with_jsonschema_if_available(instance, schema, registry)
     if js_errors is not None:
-        assert bool(stdlib_errors) == bool(js_errors), (
-            f"Divergência entre avaliador stdlib ({stdlib_errors}) e jsonschema ({js_errors})"
+        _require(
+            bool(stdlib_errors) == bool(js_errors),
+            f"Divergência entre avaliador stdlib ({stdlib_errors}) e jsonschema ({js_errors})",
         )
     return stdlib_errors
 
@@ -1270,27 +1272,51 @@ def test_hardware_rd_architecture_contract_structure_and_positive_records() -> N
     """Verifica estrutura fechada do contrato raiz, $defs embutidos e registros positivos."""
     schema, registry = _load_schema_and_registry()
 
-    assert schema["$schema"] == EXPECTED_DRAFT
-    assert schema["$id"] == EXPECTED_SCHEMA_ID
-    assert schema["additionalProperties"] is False
+    _require(
+        schema["$schema"] == EXPECTED_DRAFT,
+        'Falha de asserção de contrato: schema["$schema"] == EXPECTED_DRAFT',
+    )
+    _require(
+        schema["$id"] == EXPECTED_SCHEMA_ID,
+        'Falha de asserção de contrato: schema["$id"] == EXPECTED_SCHEMA_ID',
+    )
+    _require(
+        schema["additionalProperties"] is False,
+        'Falha de asserção de contrato: schema["additionalProperties"] is False',
+    )
 
     meta = schema["x-arkhe-contract"]
-    assert meta["contract_id"] == "ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1"
-    assert meta["freeze_gate"] == "NOT_AUTHORIZED"
-    assert meta["reference_boundaries"]["software_estop_substitutes_physical_hse"] is False
-    assert set(meta["planes_coupled"]) == {"P1", "P2", "P5", "P6", "P8", "P9"}
+    _require(
+        meta["contract_id"] == "ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1",
+        'Falha de asserção de contrato: meta["contract_id"] == "ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1"',
+    )
+    _require(
+        meta["freeze_gate"] == "NOT_AUTHORIZED",
+        'Falha de asserção de contrato: meta["freeze_gate"] == "NOT_AUTHORIZED"',
+    )
+    _require(
+        meta["reference_boundaries"]["software_estop_substitutes_physical_hse"] is False,
+        'Falha de asserção de contrato: meta["reference_boundaries"]["software_estop_substitutes_physical_hse"] is False',
+    )
+    _require(
+        set(meta["planes_coupled"]) == {"P1", "P2", "P5", "P6", "P8", "P9"},
+        'Falha de asserção de contrato: set(meta["planes_coupled"]) == {"P1", "P2", "P5", "P6", "P8", "P9"}',
+    )
 
     defs = schema.get("$defs", {})
     for required_def in REQUIRED_EMBEDDED_DEFS:
-        assert required_def in defs, f"$defs obrigatório ausente: {required_def}"
+        _require(required_def in defs, f"$defs obrigatório ausente: {required_def}")
 
     # Confirma composição somente leitura com AOS-PROVENANCE-001 via $ref direto.
     provenance_prop = defs["ProvenanceIpSpec"]["properties"]["provenance"]
-    assert provenance_prop["$ref"] == EXPECTED_PROVENANCE_REF
+    _require(
+        provenance_prop["$ref"] == EXPECTED_PROVENANCE_REF,
+        'Falha de asserção de contrato: provenance_prop["$ref"] == EXPECTED_PROVENANCE_REF',
+    )
 
     closed_errors: list[str] = []
     _check_closed_objects(schema, "$", closed_errors)
-    assert closed_errors == [], f"Objetos abertos encontrados: {closed_errors}"
+    _require(closed_errors == [], f"Objetos abertos encontrados: {closed_errors}")
 
     # Registro positivo Fase 0 + AOS-PROVENANCE-001 v0.1 (AOS-EFFECT-HASH-1).
     rec_phase0 = _valid_architecture_record(
@@ -1298,8 +1324,14 @@ def test_hardware_rd_architecture_contract_structure_and_positive_records() -> N
         reproducibility_status="NOT_RUN",
         provenance=_valid_provenance_v01(),
     )
-    assert _evaluate_both(rec_phase0, schema, registry) == []
-    assert validate_cross_field_invariants(rec_phase0) == []
+    _require(
+        _evaluate_both(rec_phase0, schema, registry) == [],
+        "Falha de asserção de contrato: _evaluate_both(rec_phase0, schema, registry) == []",
+    )
+    _require(
+        validate_cross_field_invariants(rec_phase0) == [],
+        "Falha de asserção de contrato: validate_cross_field_invariants(rec_phase0) == []",
+    )
 
     # Registro positivo Fase 1 + AOS-PROVENANCE-001 v0.4 (integridade vs confiança).
     rec_phase1 = _valid_architecture_record(
@@ -1307,8 +1339,14 @@ def test_hardware_rd_architecture_contract_structure_and_positive_records() -> N
         reproducibility_status="BENCH_PRELIMINARY",
         provenance=_valid_provenance_v04(),
     )
-    assert _evaluate_both(rec_phase1, schema, registry) == []
-    assert validate_cross_field_invariants(rec_phase1) == []
+    _require(
+        _evaluate_both(rec_phase1, schema, registry) == [],
+        "Falha de asserção de contrato: _evaluate_both(rec_phase1, schema, registry) == []",
+    )
+    _require(
+        validate_cross_field_invariants(rec_phase1) == [],
+        "Falha de asserção de contrato: validate_cross_field_invariants(rec_phase1) == []",
+    )
 
 
 def test_hse_metrology_defs_block_self_validation_and_aaca_authority() -> None:
@@ -1322,8 +1360,9 @@ def test_hse_metrology_defs_block_self_validation_and_aaca_authority() -> None:
         "IndependentTestingSpec",
         "ProvenanceIpSpec",
     ):
-        assert required_def in schema.get("$defs", {}), (
-            f"FAIL_CLOSED: $defs/{required_def} removido do contrato raiz"
+        _require(
+            required_def in schema.get("$defs", {}),
+            f"FAIL_CLOSED: $defs/{required_def} removido do contrato raiz",
         )
 
     def _mutate(
@@ -1541,20 +1580,26 @@ def test_hse_metrology_defs_block_self_validation_and_aaca_authority() -> None:
 
     for label, mutated_record in negative_cases:
         errors = _evaluate_both(mutated_record, schema, registry)
-        assert errors, f"FAIL_CLOSED: caso negativo '{label}' foi aceito indevidamente"
+        _require(errors, f"FAIL_CLOSED: caso negativo '{label}' foi aceito indevidamente")
 
     # 4. Invariantes relacionais (identidades iguais ou calibração expirada antes da emissão).
     same_hse = _mutate(
         lambda r: r["hse_safety"].update({"safety_officer_identity_ref": "bench-operator-07"})
     )
-    assert validate_cross_field_invariants(same_hse)
+    _require(
+        validate_cross_field_invariants(same_hse),
+        "Falha de asserção de contrato: validate_cross_field_invariants(same_hse)",
+    )
 
     same_lab = _mutate(
         lambda r: r["independent_testing"].update(
             {"independent_lab_identity_ref": "hwrd-design-team-alpha"}
         )
     )
-    assert validate_cross_field_invariants(same_lab)
+    _require(
+        validate_cross_field_invariants(same_lab),
+        "Falha de asserção de contrato: validate_cross_field_invariants(same_lab)",
+    )
 
     same_verifier = _mutate(
         lambda r: r["provenance_ip"]["provenance"].update(
@@ -1562,7 +1607,10 @@ def test_hse_metrology_defs_block_self_validation_and_aaca_authority() -> None:
         ),
         base_provenance=_valid_provenance_v01(),
     )
-    assert validate_cross_field_invariants(same_verifier)
+    _require(
+        validate_cross_field_invariants(same_verifier),
+        "Falha de asserção de contrato: validate_cross_field_invariants(same_verifier)",
+    )
 
     inverted_cal = _mutate(
         lambda r: r["metrology_calibration"].update(
@@ -1572,7 +1620,10 @@ def test_hse_metrology_defs_block_self_validation_and_aaca_authority() -> None:
             }
         )
     )
-    assert validate_cross_field_invariants(inverted_cal)
+    _require(
+        validate_cross_field_invariants(inverted_cal),
+        "Falha de asserção de contrato: validate_cross_field_invariants(inverted_cal)",
+    )
 
 
 def test_fails_closed_when_schema_or_provenance_ref_missing_or_tampered(tmp_path: Path) -> None:
@@ -1592,7 +1643,10 @@ def test_fails_closed_when_schema_or_provenance_ref_missing_or_tampered(tmp_path
         root_schema=tampered_schema,
         registry=registry,
     )
-    assert any("$ref externo não registrado" in err for err in errors)
+    _require(
+        any("$ref externo não registrado" in err for err in errors),
+        'Falha de asserção de contrato: any("$ref externo não registrado" in err for err in errors)',
+    )
 
 
 AOS_HW_SCHEMA_REL_PATH = Path("docs/contracts/AOS-HW-001.schema.json")
@@ -1673,6 +1727,7 @@ def _valid_partner_integration_contract() -> dict[str, Any]:
         "integration_record_id": "hwrd-pi-2026-0001",
         "epistemic_status": "SPECIFIED_DRAFT",
         "phase0_locks": {
+            "PARTNER_INTEGRATION_CONTRACT": "SPECIFIED_DRAFT",
             "PARTNER_INTEGRATION": "NOT_AUTHORIZED",
             "PARTNERSHIPS": "NOT_ESTABLISHED",
             "FABRICATION": "NOT_AUTHORIZED",
@@ -1726,6 +1781,7 @@ def _valid_calibration_evidence_contract() -> dict[str, Any]:
         "calibration_evidence_id": "hwrd-cal-2026-0001",
         "epistemic_status": "SPECIFIED_DRAFT",
         "phase0_locks": {
+            "CALIBRATION_EVIDENCE_CONTRACT": "SPECIFIED_DRAFT",
             "CALIBRATION_EVIDENCE": "NOT_VERIFIED",
             "METROLOGY_CALIBRATION": "NOT_VERIFIED",
             "PHYSICAL_TESTS": "NOT_AUTHORIZED",
@@ -1788,7 +1844,7 @@ def _valid_digital_twin_handshake() -> dict[str, Any]:
         "handshake_id": "hwrd-dt-2026-0001",
         "epistemic_status": "SPECIFIED_DRAFT",
         "phase0_locks": {
-            "DIGITAL_TWIN_HANDSHAKE": "NOT_AUTHORIZED",
+            "DIGITAL_TWIN_HANDSHAKE": "SPECIFIED_DRAFT",
             "LAB_ENERGIZATION": "NOT_AUTHORIZED",
             "PHYSICAL_TESTS": "NOT_AUTHORIZED",
             "FREEZE": "NOT_AUTHORIZED",
@@ -1951,18 +2007,24 @@ def test_meta_schema_and_phase0_reference_payload() -> None:
     """Valida meta-schema Draft 2020-12, fechamento de objetos e payload de referência Fase 0."""
     schema, registry = _load_schema_and_registry()
 
-    assert schema.get("$schema") == EXPECTED_DRAFT
-    assert schema.get("$id") == EXPECTED_SCHEMA_ID
+    _require(
+        schema.get("$schema") == EXPECTED_DRAFT,
+        'Falha de asserção de contrato: schema.get("$schema") == EXPECTED_DRAFT',
+    )
+    _require(
+        schema.get("$id") == EXPECTED_SCHEMA_ID,
+        'Falha de asserção de contrato: schema.get("$id") == EXPECTED_SCHEMA_ID',
+    )
     if jsonschema is not None:
         jsonschema.Draft202012Validator.check_schema(schema)
 
     closure_errors: list[str] = []
     _check_closed_objects(schema, "$", closure_errors)
-    assert not closure_errors, f"Objetos estruturais abertos encontrados: {closure_errors}"
+    _require(not closure_errors, f"Objetos estruturais abertos encontrados: {closure_errors}")
 
     reference = _phase0_reference_payload()
     errors = _validate_errors(schema, reference, registry)
-    assert not errors, f"Payload de referência Fase 0 deveria ser válido: {errors}"
+    _require(not errors, f"Payload de referência Fase 0 deveria ser válido: {errors}")
 
 
 def test_phase0_epistemic_locks_fail_closed() -> None:
@@ -1971,16 +2033,18 @@ def test_phase0_epistemic_locks_fail_closed() -> None:
 
     normative_props = schema["$defs"]["NormativeStatus"]["properties"]
     for key, expected_const in EXPECTED_NORMATIVE_STATUS.items():
-        assert normative_props[key]["const"] == expected_const, (
-            f"Chave epistêmica {key} deve estar travada por const={expected_const!r}"
+        _require(
+            normative_props[key]["const"] == expected_const,
+            f"Chave epistêmica {key} deve estar travada por const={expected_const!r}",
         )
 
     for key, promoted_value in PREMATURE_PROMOTION_CASES:
         candidate = copy.deepcopy(_phase0_reference_payload())
         candidate["normative_status"][key] = promoted_value
         errors = _validate_errors(schema, candidate, registry)
-        assert errors, (
-            f"FAIL_CLOSED: promoção prematura {key}={promoted_value!r} deveria ser rejeitada"
+        _require(
+            errors,
+            f"FAIL_CLOSED: promoção prematura {key}={promoted_value!r} deveria ser rejeitada",
         )
 
     institutional_negative_cases: list[tuple[str, Callable[[dict[str, Any]], None]]] = [
@@ -2054,7 +2118,7 @@ def test_phase0_epistemic_locks_fail_closed() -> None:
         candidate = copy.deepcopy(_phase0_reference_payload())
         mutator(candidate)
         errors = _validate_errors(schema, candidate, registry)
-        assert errors, f"FAIL_CLOSED: vetor negativo deveria ser rejeitado ({label})"
+        _require(errors, f"FAIL_CLOSED: vetor negativo deveria ser rejeitado ({label})")
 
 
 def test_root_schema_covers_all_invariants_and_threats() -> None:
@@ -2062,13 +2126,34 @@ def test_root_schema_covers_all_invariants_and_threats() -> None:
     schema, registry = _load_schema_and_registry()
     defs = schema["$defs"]
 
-    assert tuple(defs["PlanId"]["enum"]) == EXPECTED_PLANS
-    assert tuple(defs["ModuleId"]["enum"]) == EXPECTED_MODULES
-    assert tuple(defs["InvariantId"]["enum"]) == EXPECTED_INVARIANTS
-    assert tuple(defs["ThreatId"]["enum"]) == EXPECTED_THREATS
-    assert tuple(defs["VerificationTrackId"]["enum"]) == EXPECTED_VERIFICATION_TRACKS
-    assert tuple(defs["MaturityStateId"]["enum"]) == EXPECTED_MATURITY_STATES
-    assert tuple(defs["DeploymentPhaseId"]["enum"]) == EXPECTED_DEPLOYMENT_PHASES
+    _require(
+        tuple(defs["PlanId"]["enum"]) == EXPECTED_PLANS,
+        'Falha de asserção de contrato: tuple(defs["PlanId"]["enum"]) == EXPECTED_PLANS',
+    )
+    _require(
+        tuple(defs["ModuleId"]["enum"]) == EXPECTED_MODULES,
+        'Falha de asserção de contrato: tuple(defs["ModuleId"]["enum"]) == EXPECTED_MODULES',
+    )
+    _require(
+        tuple(defs["InvariantId"]["enum"]) == EXPECTED_INVARIANTS,
+        'Falha de asserção de contrato: tuple(defs["InvariantId"]["enum"]) == EXPECTED_INVARIANTS',
+    )
+    _require(
+        tuple(defs["ThreatId"]["enum"]) == EXPECTED_THREATS,
+        'Falha de asserção de contrato: tuple(defs["ThreatId"]["enum"]) == EXPECTED_THREATS',
+    )
+    _require(
+        tuple(defs["VerificationTrackId"]["enum"]) == EXPECTED_VERIFICATION_TRACKS,
+        'Falha de asserção de contrato: tuple(defs["VerificationTrackId"]["enum"]) == EXPECTED_VERIFICATION_TRACKS',
+    )
+    _require(
+        tuple(defs["MaturityStateId"]["enum"]) == EXPECTED_MATURITY_STATES,
+        'Falha de asserção de contrato: tuple(defs["MaturityStateId"]["enum"]) == EXPECTED_MATURITY_STATES',
+    )
+    _require(
+        tuple(defs["DeploymentPhaseId"]["enum"]) == EXPECTED_DEPLOYMENT_PHASES,
+        'Falha de asserção de contrato: tuple(defs["DeploymentPhaseId"]["enum"]) == EXPECTED_DEPLOYMENT_PHASES',
+    )
 
     # Omissão de qualquer HW-I01..HW-I12 deve falhar fechado (tanto por remoção quanto por substituição duplicada)
     for missing_inv in EXPECTED_INVARIANTS:
@@ -2076,8 +2161,9 @@ def test_root_schema_covers_all_invariants_and_threats() -> None:
         candidate["invariants"] = [
             entry for entry in candidate["invariants"] if entry["id"] != missing_inv
         ]
-        assert _validate_errors(schema, candidate, registry), (
-            f"FAIL_CLOSED: omissão do invariante {missing_inv} deveria ser rejeitada"
+        _require(
+            _validate_errors(schema, candidate, registry),
+            f"FAIL_CLOSED: omissão do invariante {missing_inv} deveria ser rejeitada",
         )
 
         # Mesmo mantendo 12 itens (duplicando outro ID para mascarar a omissão), deve falhar fechado
@@ -2089,8 +2175,9 @@ def test_root_schema_covers_all_invariants_and_threats() -> None:
                 "enforcement_mode": "FAIL_CLOSED_CI",
             }
         )
-        assert _validate_errors(schema, candidate, registry), (
-            f"FAIL_CLOSED: substituição mascarada de {missing_inv} deveria ser rejeitada"
+        _require(
+            _validate_errors(schema, candidate, registry),
+            f"FAIL_CLOSED: substituição mascarada de {missing_inv} deveria ser rejeitada",
         )
 
     # Omissão de qualquer HW-T01..HW-T15 deve falhar fechado
@@ -2099,8 +2186,9 @@ def test_root_schema_covers_all_invariants_and_threats() -> None:
         candidate["threats"] = [
             entry for entry in candidate["threats"] if entry["id"] != missing_threat
         ]
-        assert _validate_errors(schema, candidate, registry), (
-            f"FAIL_CLOSED: omissão da ameaça {missing_threat} deveria ser rejeitada"
+        _require(
+            _validate_errors(schema, candidate, registry),
+            f"FAIL_CLOSED: omissão da ameaça {missing_threat} deveria ser rejeitada",
         )
 
         replacement_id = "HW-T02" if missing_threat == "HW-T01" else "HW-T01"
@@ -2111,8 +2199,9 @@ def test_root_schema_covers_all_invariants_and_threats() -> None:
                 "mitigated_by_invariants": ["HW-I01"],
             }
         )
-        assert _validate_errors(schema, candidate, registry), (
-            f"FAIL_CLOSED: substituição mascarada de {missing_threat} deveria ser rejeitada"
+        _require(
+            _validate_errors(schema, candidate, registry),
+            f"FAIL_CLOSED: substituição mascarada de {missing_threat} deveria ser rejeitada",
         )
 
     # Omissão representativa em planos, módulos, trilhas, estados de maturidade e fases de implantação
@@ -2128,8 +2217,9 @@ def test_root_schema_covers_all_invariants_and_threats() -> None:
         candidate[field_name] = [
             entry for entry in candidate[field_name] if entry["id"] != omitted_id
         ]
-        assert _validate_errors(schema, candidate, registry), (
-            f"FAIL_CLOSED: omissão de {omitted_id} em {field_name} deveria ser rejeitada"
+        _require(
+            _validate_errors(schema, candidate, registry),
+            f"FAIL_CLOSED: omissão de {omitted_id} em {field_name} deveria ser rejeitada",
         )
 
 
@@ -2138,9 +2228,10 @@ def test_canonical_schemas_intact_and_readonly() -> None:
     aos_hw_path = REPO_ROOT / AOS_HW_SCHEMA_REL_PATH
     aos_prov_path = REPO_ROOT / AOS_PROVENANCE_SCHEMA_REL_PATH
 
-    assert aos_hw_path.is_file(), f"Schema canônico ausente: {AOS_HW_SCHEMA_REL_PATH.as_posix()}"
-    assert aos_prov_path.is_file(), (
-        f"Schema canônico ausente: {AOS_PROVENANCE_SCHEMA_REL_PATH.as_posix()}"
+    _require(aos_hw_path.is_file(), f"Schema canônico ausente: {AOS_HW_SCHEMA_REL_PATH.as_posix()}")
+    _require(
+        aos_prov_path.is_file(),
+        f"Schema canônico ausente: {AOS_PROVENANCE_SCHEMA_REL_PATH.as_posix()}",
     )
 
     aos_hw_raw = aos_hw_path.read_text(encoding="utf-8")
@@ -2153,25 +2244,49 @@ def test_canonical_schemas_intact_and_readonly() -> None:
         jsonschema.Draft202012Validator.check_schema(aos_hw)
         jsonschema.Draft202012Validator.check_schema(aos_prov)
 
-    assert aos_hw.get("$schema") == EXPECTED_DRAFT
-    assert aos_hw.get("$id") == EXPECTED_AOS_HW_ID
-    assert aos_hw.get("additionalProperties") is False
-    assert aos_hw.get("properties", {}).get("contract_id", {}).get("const") == "AOS-HW-001"
+    _require(
+        aos_hw.get("$schema") == EXPECTED_DRAFT,
+        'Falha de asserção de contrato: aos_hw.get("$schema") == EXPECTED_DRAFT',
+    )
+    _require(
+        aos_hw.get("$id") == EXPECTED_AOS_HW_ID,
+        'Falha de asserção de contrato: aos_hw.get("$id") == EXPECTED_AOS_HW_ID',
+    )
+    _require(
+        aos_hw.get("additionalProperties") is False,
+        'Falha de asserção de contrato: aos_hw.get("additionalProperties") is False',
+    )
+    _require(
+        aos_hw.get("properties", {}).get("contract_id", {}).get("const") == "AOS-HW-001",
+        'Falha de asserção de contrato: aos_hw.get("properties", {}).get("contract_id", {}).get("const") == "AOS-HW-001"',
+    )
 
-    assert aos_prov.get("$schema") == EXPECTED_DRAFT
-    assert aos_prov.get("$id") == EXPECTED_AOS_PROVENANCE_ID
-    assert aos_prov.get("additionalProperties") is False
-    assert (
-        aos_prov.get("properties", {}).get("contract_id", {}).get("const") == "AOS-PROVENANCE-001"
+    _require(
+        aos_prov.get("$schema") == EXPECTED_DRAFT,
+        'Falha de asserção de contrato: aos_prov.get("$schema") == EXPECTED_DRAFT',
+    )
+    _require(
+        aos_prov.get("$id") == EXPECTED_AOS_PROVENANCE_ID,
+        'Falha de asserção de contrato: aos_prov.get("$id") == EXPECTED_AOS_PROVENANCE_ID',
+    )
+    _require(
+        aos_prov.get("additionalProperties") is False,
+        'Falha de asserção de contrato: aos_prov.get("additionalProperties") is False',
+    )
+    _require(
+        aos_prov.get("properties", {}).get("contract_id", {}).get("const") == "AOS-PROVENANCE-001",
+        'Falha de asserção de contrato: aos_prov.get("properties", {}).get("contract_id", {}).get("const") == "AOS-PROVENANCE-001"',
     )
 
     # Garante que nenhuma mutação ou acoplamento reverso foi introduzido nos schemas canônicos
     for forbidden_token in ("ARKHE-HARDWARE-R&D", "ARKHE-HARDWARE-RD", "HW-I01", "HW-T01"):
-        assert forbidden_token not in aos_hw_raw, (
-            f"Mutação indevida detectada em AOS-HW-001.schema.json: {forbidden_token}"
+        _require(
+            forbidden_token not in aos_hw_raw,
+            f"Mutação indevida detectada em AOS-HW-001.schema.json: {forbidden_token}",
         )
-        assert forbidden_token not in aos_prov_raw, (
-            f"Mutação indevida detectada em AOS-PROVENANCE-001.schema.json: {forbidden_token}"
+        _require(
+            forbidden_token not in aos_prov_raw,
+            f"Mutação indevida detectada em AOS-PROVENANCE-001.schema.json: {forbidden_token}",
         )
 
 
@@ -2431,4 +2546,64 @@ def test_consolidated_hw_i01_i20_and_tripartite_decision_separation() -> None:
     _require(
         tuple(matrices["DIGITAL_TWIN_HANDSHAKE"]) == EXPECTED_DT_TEST_IDS,
         "Matriz planejada DT-T001..012 divergente em x-arkhe-contract",
+    )
+
+
+def test_operational_subcontracts_phase0_locks_align_literally_with_normative_status() -> None:
+    """Garante paridade literal entre Phase0Locks dos 3 contratos operacionais e NormativeStatus."""
+    root_schema = _load_root_schema()
+    normative_props = root_schema["$defs"]["NormativeStatus"]["properties"]
+
+    operational_schemas: tuple[tuple[Path, str], ...] = (
+        (PARTNER_INTEGRATION_SCHEMA_REL_PATH, "PARTNER_INTEGRATION_CONTRACT"),
+        (CALIBRATION_EVIDENCE_SCHEMA_REL_PATH, "CALIBRATION_EVIDENCE_CONTRACT"),
+        (DIGITAL_TWIN_HANDSHAKE_SCHEMA_REL_PATH, "DIGITAL_TWIN_HANDSHAKE"),
+    )
+
+    for rel_path, expected_normative_key in operational_schemas:
+        sub_schema = json.loads((REPO_ROOT / rel_path).read_text(encoding="utf-8"))
+        phase0_locks = sub_schema["$defs"]["Phase0Locks"]
+        lock_props = phase0_locks["properties"]
+        lock_required = set(phase0_locks["required"])
+
+        _require(
+            expected_normative_key in lock_props and expected_normative_key in lock_required,
+            f"{rel_path}: Phase0Locks deve exigir a chave canônica {expected_normative_key}",
+        )
+        for key, prop_spec in lock_props.items():
+            if key in normative_props:
+                _require(
+                    prop_spec.get("const") == normative_props[key].get("const"),
+                    (
+                        f"{rel_path}: divergência literal em Phase0Locks.{key} "
+                        f"({prop_spec.get('const')!r} != {normative_props[key].get('const')!r})"
+                    ),
+                )
+
+
+def test_all_hardware_contract_suites_are_o_safe_and_enforced_in_ci() -> None:
+    """Garante 0 `assert` nus em todas as suítes `test_arkhe_hardware*contract*.py` e step `-O` no CI."""
+    suites = sorted((REPO_ROOT / "tests").glob("test_arkhe_hardware*contract*.py"))
+    _require(
+        len(suites) >= 14, f"Esperava ao menos 14 suítes de contrato hardware, obtido {len(suites)}"
+    )
+
+    offenders: dict[str, list[int]] = {}
+    for suite_path in suites:
+        tree = ast.parse(suite_path.read_text(encoding="utf-8"), str(suite_path))
+        assert_lines = sorted(
+            node.lineno for node in ast.walk(tree) if isinstance(node, ast.Assert)
+        )
+        if assert_lines:
+            offenders[suite_path.relative_to(REPO_ROOT).as_posix()] = assert_lines
+
+    _require(
+        not offenders,
+        f"FAIL_CLOSED: `assert` nus encontrados em suítes de contrato hardware (vulnerável a -O): {offenders}",
+    )
+
+    workflow_text = (REPO_ROOT / WORKFLOW_REL_PATH).read_text(encoding="utf-8")
+    _require(
+        "python3 -O -m pytest tests/test_arkhe_hardware*contract*.py -q" in workflow_text,
+        "FAIL_CLOSED: contracts-guard.yml deve executar `python3 -O -m pytest tests/test_arkhe_hardware*contract*.py -q`",
     )

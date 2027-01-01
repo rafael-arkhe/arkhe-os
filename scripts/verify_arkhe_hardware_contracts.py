@@ -114,9 +114,9 @@ EXPECTED_NORMATIVE_STATUS_LOCKS: dict[str, str] = {
 OPERATIONAL_PHASE0_LOCK_RECONCILIATION: dict[str, dict[str, tuple[Any, str | None, str]]] = {
     "docs/contracts/ARKHE-HARDWARE-DIGITAL-TWIN-HANDSHAKE-v0.1.schema.json": {
         "DIGITAL_TWIN_HANDSHAKE": (
-            "NOT_AUTHORIZED",
+            "SPECIFIED_DRAFT",
             "DIGITAL_TWIN_HANDSHAKE",
-            "CONSERVATIVE_TIGHTENING_NEVER_RELAXES",
+            "EXACT_MATCH",
         ),
         "LAB_ENERGIZATION": (
             "NOT_AUTHORIZED",
@@ -128,6 +128,11 @@ OPERATIONAL_PHASE0_LOCK_RECONCILIATION: dict[str, dict[str, tuple[Any, str | Non
         "authority_eligible": (False, None, "NON_AUTHORITY_LOCK"),
     },
     "docs/contracts/ARKHE-HARDWARE-PARTNER-INTEGRATION-CONTRACT-v0.1.schema.json": {
+        "PARTNER_INTEGRATION_CONTRACT": (
+            "SPECIFIED_DRAFT",
+            "PARTNER_INTEGRATION_CONTRACT",
+            "EXACT_MATCH",
+        ),
         "PARTNER_INTEGRATION": (
             "NOT_AUTHORIZED",
             "PARTNER_INTEGRATION_CONTRACT",
@@ -143,6 +148,11 @@ OPERATIONAL_PHASE0_LOCK_RECONCILIATION: dict[str, dict[str, tuple[Any, str | Non
         "authority_eligible": (False, None, "NON_AUTHORITY_LOCK"),
     },
     "docs/contracts/ARKHE-HARDWARE-CALIBRATION-EVIDENCE-CONTRACT-v0.1.schema.json": {
+        "CALIBRATION_EVIDENCE_CONTRACT": (
+            "SPECIFIED_DRAFT",
+            "CALIBRATION_EVIDENCE_CONTRACT",
+            "EXACT_MATCH",
+        ),
         "CALIBRATION_EVIDENCE": (
             "NOT_VERIFIED",
             "CALIBRATION_EVIDENCE_CONTRACT",

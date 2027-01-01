@@ -84,7 +84,7 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
         self.assertRegex(payload["report_digest"], SHA256_PREFIXED_RE)
 
         reconciliations = payload["phase0_lock_reconciliation"]
-        self.assertEqual(len(reconciliations), 15)
+        self.assertEqual(len(reconciliations), 17)
         for entry in reconciliations:
             self.assertTrue(entry["reconciled"])
             if entry["phase0_lock_key"] == "authority_eligible":

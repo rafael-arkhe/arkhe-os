@@ -194,7 +194,7 @@
     "Phase0Locks": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Travas obrigatórias de Fase 0 para o handshake de gêmeo digital (HW-I02, HW-I17).",
+      "description": "Travas obrigatórias de Fase 0 para o handshake de gêmeo digital (HW-I02, HW-I17), alinhadas literalmente a NormativeStatus em ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1.schema.json (DIGITAL_TWIN_HANDSHAKE=SPECIFIED_DRAFT, PHYSICAL_TESTS=NOT_AUTHORIZED, FREEZE=NOT_AUTHORIZED) mantendo travas operacionais de bancada (LAB_ENERGIZATION=NOT_AUTHORIZED, authority_eligible=false).",
       "required": [
         "DIGITAL_TWIN_HANDSHAKE",
         "LAB_ENERGIZATION",
@@ -205,8 +205,8 @@
       "properties": {
         "DIGITAL_TWIN_HANDSHAKE": {
           "type": "string",
-          "const": "NOT_AUTHORIZED",
-          "description": "Handshake operacional de gêmeo digital permanece NOT_AUTHORIZED na Fase 0."
+          "const": "SPECIFIED_DRAFT",
+          "description": "Estado epistêmico do contrato de handshake de gêmeo digital alinhado literalmente a NormativeStatus.DIGITAL_TWIN_HANDSHAKE (SPECIFIED_DRAFT na Fase 0, sem operação autorizada)."
         },
         "LAB_ENERGIZATION": {
           "type": "string",

@@ -841,10 +841,22 @@
         "UCF-NET-001"
       ],
       "known_limitations": "Operação típica 'Anúncio de rotas' (Roteamento); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED",
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
       "psd_ref": {
-        "status": "PENDING_PSD"
+        "psd_id": "PSDL-T035",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:943294843e91b369d4a5ce42ec351ca711cd2ecccce82ecf2c131846450b393a"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T035@0.1.0#UCF-NET-011/H0",
+        "artifact_digest": "sha256:943294843e91b369d4a5ce42ec351ca711cd2ecccce82ecf2c131846450b393a"
       }
     },
     {
@@ -4358,10 +4370,22 @@
         "UCF-NET-002"
       ],
       "known_limitations": "Operação típica 'Handshake e criptografia' (Segurança de canal); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED",
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
       "psd_ref": {
-        "status": "PENDING_PSD"
+        "psd_id": "PSDL-T034",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:a41eb66820a3d12382f408024cc2e67b1a600b5b5e1248be198049294ed315ed"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T034@0.1.0#UCF-P2P-007/H0",
+        "artifact_digest": "sha256:a41eb66820a3d12382f408024cc2e67b1a600b5b5e1248be198049294ed315ed"
       }
     },
     {
@@ -6054,10 +6078,22 @@
         "UCF-ID-012"
       ],
       "known_limitations": "Operação típica 'SVID e atestação' (Emissão de identidade); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED",
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
       "psd_ref": {
-        "status": "PENDING_PSD"
+        "psd_id": "PSDL-T032",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:48fa4f4cfac46cda49edf23ce25d47ae81be2dfd27ff11fd4adf94abeafc93e6"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T032@0.1.0#UCF-ID-004/H0",
+        "artifact_digest": "sha256:48fa4f4cfac46cda49edf23ce25d47ae81be2dfd27ff11fd4adf94abeafc93e6"
       }
     },
     {
@@ -6209,10 +6245,22 @@
         "UCF-NET-014"
       ],
       "known_limitations": "Operação típica 'Mensagens autenticadas' (Comunicação entre DIDs); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED",
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
       "psd_ref": {
-        "status": "PENDING_PSD"
+        "psd_id": "PSDL-T033",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:9b6b6447a66fac0a2762e2a98c62b288d8eea66a707de8f9c4f46260bbd640bb"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T033@0.1.0#UCF-ID-006/H0",
+        "artifact_digest": "sha256:9b6b6447a66fac0a2762e2a98c62b288d8eea66a707de8f9c4f46260bbd640bb"
       }
     },
     {
@@ -8578,10 +8626,22 @@
         "UCF-NET-001"
       ],
       "known_limitations": "Operação típica 'Comunicação entre processos' (Programação paralela); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED",
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
       "psd_ref": {
-        "status": "PENDING_PSD"
+        "psd_id": "PSDL-T027",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:754e21d84782436c990bcf1a3d39af7b9a4e09c1e3cff647f153d252115fe32d"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T027@0.1.0#UCF-HPC-001/H0",
+        "artifact_digest": "sha256:754e21d84782436c990bcf1a3d39af7b9a4e09c1e3cff647f153d252115fe32d"
       }
     },
     {
@@ -8818,10 +8878,22 @@
         "UCF-NET-001"
       ],
       "known_limitations": "Operação típica 'Transferência de memória' (RDMA sobre TCP); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED",
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
       "psd_ref": {
-        "status": "PENDING_PSD"
+        "psd_id": "PSDL-T028",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:70c83479e6c69c26afc5cb7b2c2e2704e07f095e785c75c29279179abd2859a4"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T028@0.1.0#UCF-HPC-004/H0",
+        "artifact_digest": "sha256:70c83479e6c69c26afc5cb7b2c2e2704e07f095e785c75c29279179abd2859a4"
       }
     },
     {
@@ -8960,10 +9032,22 @@
       },
       "dependencies": [],
       "known_limitations": "Operação típica 'Transferência GPU-GPU' (Interconexão GPU); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED",
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
       "psd_ref": {
-        "status": "PENDING_PSD"
+        "psd_id": "PSDL-T029",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:fcbaaafa12f494da5583d4fe6be1e2852b0aac4cfd105b492091b38c2548ff54"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T029@0.1.0#UCF-HPC-006/H0",
+        "artifact_digest": "sha256:fcbaaafa12f494da5583d4fe6be1e2852b0aac4cfd105b492091b38c2548ff54"
       }
     },
     {
@@ -9032,10 +9116,22 @@
         "PCIe"
       ],
       "known_limitations": "Operação típica 'Acesso a memória e dispositivos' (Interconexão de memória/dispositivos); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído.",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED",
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
       "psd_ref": {
-        "status": "PENDING_PSD"
+        "psd_id": "PSDL-T030",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:684e8da95690f60ef0ba881ad286b628faabe67d33c26ede27c14b2156e51d3e"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T030@0.1.0#UCF-HPC-007/H0",
+        "artifact_digest": "sha256:684e8da95690f60ef0ba881ad286b628faabe67d33c26ede27c14b2156e51d3e"
       }
     },
     {
@@ -9590,10 +9686,22 @@
         "UCF-NET-004"
       ],
       "known_limitations": "Operação típica 'Ordens e execução' (Mensageria financeira); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Homologação de laboratório nunca autoriza operações reais em produção.",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED",
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
       "psd_ref": {
-        "status": "PENDING_PSD"
+        "psd_id": "PSDL-T036",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:d3c9981265cf3bb16d068e49aadba85817b32c1ddb8ed99551bb97dac87b5b7c"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T036@0.1.0#UCF-FIN-001/H0",
+        "artifact_digest": "sha256:d3c9981265cf3bb16d068e49aadba85817b32c1ddb8ed99551bb97dac87b5b7c"
       }
     },
     {
@@ -9745,10 +9853,22 @@
         "UCF-ID-012"
       ],
       "known_limitations": "Operação típica 'Mensagens interbancárias' (Rede financeira); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Homologação de laboratório nunca autoriza operações reais em produção.",
-      "documentary_state": "CLASSIFIED",
-      "conformance_state": "NOT_ASSESSED",
+      "documentary_state": "PROFILE_SPECIFIED",
+      "conformance_state": "DISCOVERED",
       "psd_ref": {
-        "status": "PENDING_PSD"
+        "psd_id": "PSDL-T031",
+        "psd_version": "0.1.0",
+        "declaration_digest": "sha256:f9f75ccad30acfe18b34dbf91bb4fd665457530f97c545e17ed1b5cfd6f185a7"
+      },
+      "homologation_evidence": {
+        "achieved_stage": "H0",
+        "evidence_ids": [
+          "EV-H-01",
+          "EV-H-02",
+          "EV-H-13"
+        ],
+        "artifact_ref": "psdl://PSDL-T031@0.1.0#UCF-FIN-003/H0",
+        "artifact_digest": "sha256:f9f75ccad30acfe18b34dbf91bb4fd665457530f97c545e17ed1b5cfd6f185a7"
       }
     },
     {

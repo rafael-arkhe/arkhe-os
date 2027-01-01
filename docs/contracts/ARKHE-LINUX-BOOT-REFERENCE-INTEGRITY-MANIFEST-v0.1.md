@@ -12,7 +12,7 @@
 > - **Substrato Oficial (`§2.4`):** `ARKHE-OS / LINUX-KERNEL-SUBSTRATE` (`seL4` permanece apenas referência de pesquisa futura em `AOS-MICROKERNEL`, fora do escopo `v0.1`)
 > - **Estado Normativo Obrigatório:** `CONTRACT=SPECIFIED_DRAFT`, `RIM_SCHEMA=SPECIFIED_DRAFT`
 > - **Separação Arquitetural Obrigatória:** `Boot verification ≠ Measured boot ≠ Remote attestation` e `DATA_STRUCTURE ≠ CRYPTOGRAPHIC_VALIDATION ≠ SEMANTIC_VALIDATION ≠ POLICY_DECISION`
-> - **Perfil de PCR Referenciado:** `ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1` (`PCR_PROFILE=NOT_SPECIFIED`, `TPM_PROFILE=NOT_FROZEN`)
+> - **Perfil de PCR Referenciado:** `ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1` (`PCR_PROFILE=SPECIFIED_DRAFT`, `TPM_PROFILE=NOT_FROZEN`)
 > - **Escopo desta Versão:** Especificação estritamente documental e contratual em modo *fail-closed* para a estrutura do Manifesto de Integridade de Referência (RIM), replay determinístico de `Event Log` TPM 2.0 `SHA-256` e verificação de `Quote` com `nonce` de desafio e `AK`. Não gera `.config` de kernel, imagem ISO, instalador, chaves de produção nem autoriza implementação operacional ou congelamento (*freeze*).
 
 ---
@@ -52,7 +52,7 @@ Todas as travas de não-autorização herdadas de `ARKHE-LINUX-BOOT-INTEGRITY-CO
 | --- | --- | --- |
 | 1 | `CONTRACT=SPECIFIED_DRAFT` | Contrato RIM especificado em rascunho normativo; sem congelamento. |
 | 2 | `RIM_SCHEMA=SPECIFIED_DRAFT` | Estrutura normativa do RIM em rascunho; sem geração de artefatos de produção. |
-| 3 | `PCR_PROFILE=NOT_SPECIFIED` | Perfil `ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1` ainda não especificado nem congelado; impede promoção para `VERIFIED_WITHIN_SCOPE`. |
+| 3 | `PCR_PROFILE=SPECIFIED_DRAFT` | Perfil `ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1` especificado em rascunho normativo, ainda não congelado (`TPM_PROFILE=NOT_FROZEN`); impede promoção para `VERIFIED_WITHIN_SCOPE`. |
 | 4 | `TPM_PROFILE=NOT_FROZEN` | Perfil de uso do TPM 2.0 não está congelado. |
 | 5 | `ATTESTATION=NOT_IMPLEMENTED` | Protocolo de atestação remota (`nonce` + `Quote` + `AK`) não implementado em runtime. |
 | 6 | `BOOT_CHAIN=NOT_IMPLEMENTED` | Cadeia UKI (`shim` + `boot manager` + `systemd-stub`) não compilada nem homologada. |
@@ -75,7 +75,7 @@ O RIM é um objeto fechado (*unknown fields rejected* em validação estrita). A
 | 2 | `rim_id` | Identificador único e imutável do manifesto | Vincula o manifesto à revisão de release e ao histórico de auditoria. |
 | 3 | `release_identifier` | Identificador da release `ARKHE-LINUX` (base `Ubuntu 26.04 LTS`) | Correlaciona o RIM à variante de implantação e ao `security_version_number` (`SVN`). |
 | 4 | `target_architecture` | `x86_64` (inicial `AOS-HW-REF-001`); `ARM64` (`EXTENSION_PENDING_SCHEMA_V0_2`) | Impede aplicação cruzada de manifestos entre arquiteturas incompatíveis. |
-| 5 | `pcr_profile_ref` | Referência normativa a `ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1` e status (`NOT_SPECIFIED` atual) | Enquanto `PCR_PROFILE=NOT_SPECIFIED`, nenhum avaliador pode emitir `VERIFIED_WITHIN_SCOPE`. |
+| 5 | `pcr_profile_ref` | Referência normativa a `ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1` e status (`SPECIFIED_DRAFT` atual) | Enquanto `PCR_PROFILE=SPECIFIED_DRAFT` ou `TPM_PROFILE=NOT_FROZEN`, nenhum avaliador pode emitir `VERIFIED_WITHIN_SCOPE`. |
 | 6 | `hash_bank` | Constante obrigatória `SHA-256` | Bloqueia downgrade para `SHA-1` ou algoritmos não autorizados. |
 | 7 | `uki_reference` | Objeto fechado com `systemd_stub_digest_sha256`, `kernel_digest_sha256`, `initramfs_digest_sha256`, `cmdline_digest_sha256`, `metadata_digest_sha256`, `uki_digest_sha256`, `uki_signer_key_id` e `security_version_number` | Garante integridade atômica da UKI (`systemd-stub` + kernel + `initramfs` + `cmdline` + metadados) e papel correto da chave. |
 | 8 | `expected_event_log_entries` | Lista ordenada de entradas esperadas (`sequence_index`, `pcr_index`, `event_type`, `digest_sha256`, `component_role`, `required`) | Define a sequência de medições `SHA-256` esperada para o replay do `Event Log` TPM 2.0. |
@@ -141,7 +141,7 @@ A verificação do `Quote` TPM 2.0 executa cinco etapas sequenciais e *fail-clos
    - Divergência entre `Event Log` e `Quote` indica adulteração ou omissão do log de eventos e impõe **`REJECTED`**.
 5. **Cruzamento `Quote` <-> RIM e Estado do Perfil PCR:**
    - Os valores de PCR validados pelo `Quote` devem coincidir com `expected_pcr_digests` do RIM.
-   - Se `pcr_profile_ref` estiver em `PCR_PROFILE=NOT_SPECIFIED` ou `TPM_PROFILE=NOT_FROZEN`, a avaliação **nunca** pode retornar `VERIFIED_WITHIN_SCOPE`, devendo retornar obrigatoriamente **`INDETERMINATE`**.
+   - Se `pcr_profile_ref` estiver em `PCR_PROFILE=SPECIFIED_DRAFT` (não congelado) ou `TPM_PROFILE=NOT_FROZEN`, a avaliação **nunca** pode retornar `VERIFIED_WITHIN_SCOPE`, devendo retornar obrigatoriamente **`INDETERMINATE`**.
 
 ---
 
@@ -153,14 +153,14 @@ O avaliador do RIM consome os 19 campos de evidência de `ARKHE-LINUX-BOOT-INTEG
 
 ### 6.1 Regra Absoluta sob Incerteza (*Fail-Closed*)
 
-> Incerteza, lacuna, ausência de campo obrigatório, perfil pendente (`PCR_PROFILE=NOT_SPECIFIED`), evidência truncada ou impossibilidade técnica de confirmar qualquer propriedade obrigatória **nunca** produz `VERIFIED_WITHIN_SCOPE`, forçando obrigatoriamente **`INDETERMINATE`**, **`REJECTED`** ou **`RECOVERY_REQUIRED`**.
+> Incerteza, lacuna, ausência de campo obrigatório, perfil não congelado (`PCR_PROFILE=SPECIFIED_DRAFT`, `TPM_PROFILE=NOT_FROZEN`), evidência truncada ou impossibilidade técnica de confirmar qualquer propriedade obrigatória **nunca** produz `VERIFIED_WITHIN_SCOPE`, forçando obrigatoriamente **`INDETERMINATE`**, **`REJECTED`** ou **`RECOVERY_REQUIRED`**.
 
 | Condição Observada na Avaliação | Estado Resultante Obrigatório | Pode Produzir `VERIFIED_WITHIN_SCOPE`? |
 | --- | --- | --- |
 | Antes de iniciar qualquer verificação | `UNVERIFIED` | Não |
 | Cadeia local verificada sem medição TPM / atestação completa | `VERIFIED_BOOT_CHAIN` | Não |
 | Medições TPM `SHA-256` presentes, porém sem verificação completa de RIM/política | `MEASURED_BOOT_AVAILABLE` | Não |
-| `PCR_PROFILE=NOT_SPECIFIED`, campo obrigatório ausente/`UNKNOWN`, cadeia de `AK` indisponível ou `Event Log` incompleto | `INDETERMINATE` | **Nunca** |
+| `PCR_PROFILE=SPECIFIED_DRAFT` / `TPM_PROFILE=NOT_FROZEN`, campo obrigatório ausente/`UNKNOWN`, cadeia de `AK` indisponível ou `Event Log` incompleto | `INDETERMINATE` | **Nunca** |
 | Assinatura inválida (UKI, RIM ou `Quote`), `nonce` ausente/curto/divergente/reutilizado, chave fora de papel, banco `SHA-1`, divergência `Event Log` vs `Quote`, violação de `lockdown`/módulos ou alegação de anti-rollback sem contador de hardware | `REJECTED` | **Nunca** |
 | Corrupção crítica da cadeia de boot operacional, falha de integridade de `Root Filesystem` ou UKI operacional inutilizável exigindo intervenção isolada | `RECOVERY_REQUIRED` | **Nunca** |
 | Inicialização autenticada por `ARKHE-RECOVERY-SIGNING-KEY` no ambiente isolado `ARKHE-RECOVERY` | `RECOVERY_BOOTED` | **Nunca** |
@@ -176,11 +176,11 @@ O avaliador do RIM consome os 19 campos de evidência de `ARKHE-LINUX-BOOT-INTEG
 | `AL-RIM-I01` | **Replay Determinístico em `SHA-256`:** o replay do `Event Log` usa exclusivamente `SHA-256` (`PCR_new = SHA-256(PCR_old || digest)`) com sequência monotônica sem lacunas; `SHA-1` é rejeitado. | `AL-BOOT-I08`, `BOOT-AT-011` (`NOT_RUN`) |
 | `AL-RIM-I02` | **Vinculação Obrigatória `Event Log` <-> `Quote`:** os PCRs reconstruídos pelo replay devem coincidir exatamente com o digest assinado no `Quote`; qualquer divergência impõe `REJECTED`. | `AL-BOOT-I08`, `AL-BOOT-I09`, `BOOT-AT-011` (`NOT_RUN`) |
 | `AL-RIM-I03` | **Anti-Replay Estrito via `nonce` e `AK`:** todo `Quote` exige `challenge_nonce` fresco (`>= 32` bytes) vinculado a `qualifying_data` e assinado por `ARKHE-ATTESTATION-AK`; replay ou divergência impõe `REJECTED`. | `AL-BOOT-I09`, `BOOT-AT-013`, `BOOT-AT-014` (`NOT_RUN`) |
-| `AL-RIM-I04` | **Incerteza Nunca Promove para `VERIFIED_WITHIN_SCOPE`:** qualquer propriedade obrigatória ausente, desconhecida, truncada ou sob `PCR_PROFILE=NOT_SPECIFIED` força `INDETERMINATE`, `REJECTED` ou `RECOVERY_REQUIRED`. | `AL-BOOT-I02`, `BOOT-AT-002`, `BOOT-AT-012` (`NOT_RUN`) |
+| `AL-RIM-I04` | **Incerteza Nunca Promove para `VERIFIED_WITHIN_SCOPE`:** qualquer propriedade obrigatória ausente, desconhecida, truncada ou sob `PCR_PROFILE=SPECIFIED_DRAFT` / `TPM_PROFILE=NOT_FROZEN` força `INDETERMINATE`, `REJECTED` ou `RECOVERY_REQUIRED`. | `AL-BOOT-I02`, `BOOT-AT-002`, `BOOT-AT-012` (`NOT_RUN`) |
 | `AL-RIM-I05` | **Segregação das 5 Chaves no RIM:** `ARKHE-ROOT-RELEASE-KEY`, `ARKHE-BOOT-SIGNING-KEY`, `ARKHE-RECOVERY-SIGNING-KEY`, `ARKHE-REPOSITORY-KEY` e `ARKHE-ATTESTATION-AK` têm escopos disjuntos; uso cruzado impõe `REJECTED`. | `AL-BOOT-I05`, `BOOT-AT-006`, `BOOT-AT-007` (`NOT_RUN`) |
 | `AL-RIM-I06` | **Cobertura Atômica da Cadeia UKI:** o RIM referencia explicitamente `shim`, `boot manager`, `systemd-stub`, kernel, `initramfs`, `cmdline` e metadados; mutação de qualquer componente invalida a referência. | `AL-BOOT-I03`, `AL-BOOT-I06`, `BOOT-AT-003`, `BOOT-AT-008` (`NOT_RUN`) |
 | `AL-RIM-I07` | **Honestidade de Anti-Rollback e Isolamento de Recuperação:** ausência de contador monotônico em hardware permanece `NOT_ENFORCED`; `RECOVERY_BOOTED` permanece independente de rede, `AGI.go` e `Arkhe Governance Runtime`. | `AL-BOOT-I10`, `AL-BOOT-I11`, `BOOT-AT-015`, `BOOT-AT-017` (`NOT_RUN`) |
-| `AL-RIM-I08` | **Preservação de Travas e Consumo *Read-Only*:** nenhuma cláusula do RIM pode mutar `AOS-HW-001.schema.json`, `AOS-BOOT-001.schema.json` ou `AOS-RECOVERY-001.schema.json`, nem remover `PCR_PROFILE=NOT_SPECIFIED`, `ATTESTATION=NOT_IMPLEMENTED`, `IMPLEMENTATION=NOT_AUTHORIZED` ou `FREEZE=NOT_AUTHORIZED`. | `AL-BOOT-I01`, `AL-BOOT-I12`, `BOOT-AT-001`, `BOOT-AT-018` (`NOT_RUN`) |
+| `AL-RIM-I08` | **Preservação de Travas e Consumo *Read-Only*:** nenhuma cláusula do RIM pode mutar `AOS-HW-001.schema.json`, `AOS-BOOT-001.schema.json` ou `AOS-RECOVERY-001.schema.json`, nem remover `PCR_PROFILE=SPECIFIED_DRAFT`, `TPM_PROFILE=NOT_FROZEN`, `ATTESTATION=NOT_IMPLEMENTED`, `IMPLEMENTATION=NOT_AUTHORIZED` ou `FREEZE=NOT_AUTHORIZED`. | `AL-BOOT-I01`, `AL-BOOT-I12`, `BOOT-AT-001`, `BOOT-AT-018` (`NOT_RUN`) |
 
 ### 7.1 Rastreabilidade Completa com `AL-BOOT-I01..AL-BOOT-I12` e `BOOT-AT-001..BOOT-AT-018` (`NOT_RUN`)
 
@@ -193,7 +193,7 @@ O avaliador do RIM consome os 19 campos de evidência de `ARKHE-LINUX-BOOT-INTEG
 
 | # | Bloqueio | Condição Bloqueante Objetiva | Trava Associada | Status |
 | --- | --- | --- | --- | --- |
-| 1 | `AL-RIM-B01` | Especificação e congelamento formal de `ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1` definindo índices de PCR e localidades iniciais. | `PCR_PROFILE=NOT_SPECIFIED` / `TPM_PROFILE=NOT_FROZEN` | `BLOCKED` |
+| 1 | `AL-RIM-B01` | Revisão de segurança e congelamento formal de `ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1` definindo índices de PCR e localidades iniciais. | `PCR_PROFILE=SPECIFIED_DRAFT` / `TPM_PROFILE=NOT_FROZEN` | `BLOCKED` |
 | 2 | `AL-RIM-B02` | Cerimônia offline de chaves e definição de âncoras de confiança para assinatura do RIM (`ARKHE-ROOT-RELEASE-KEY`) e cadeia da `AK` (`ARKHE-ATTESTATION-AK`). | `KEY_CEREMONY=NOT_EXECUTED` / `TRUST_ANCHORS=NOT_SELECTED` | `BLOCKED` |
 | 3 | `AL-RIM-B03` | Homologação da cadeia UKI (`shim` + `boot manager` + `systemd-stub`) e estabilização dos formatos de metadados de build reproduzível. | `BOOT_CHAIN=NOT_IMPLEMENTED` / `HOMOLOGATION=NOT_ESTABLISHED` | `BLOCKED` |
 | 4 | `AL-RIM-B04` | Implementação e auditoria independente do parser de `Event Log` TCG PC Client `SHA-256` e verificador de `Quote` TPM 2.0. | `ATTESTATION=NOT_IMPLEMENTED` / `IMPLEMENTATION=NOT_AUTHORIZED` | `BLOCKED` |

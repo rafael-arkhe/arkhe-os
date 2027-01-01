@@ -14,7 +14,7 @@
     "KEY_CEREMONY": "NOT_EXECUTED",
     "TRUST_ANCHORS": "NOT_SELECTED",
     "TPM_PROFILE": "NOT_FROZEN",
-    "PCR_PROFILE": "NOT_SPECIFIED",
+    "PCR_PROFILE": "SPECIFIED_DRAFT",
     "ATTESTATION": "NOT_IMPLEMENTED",
     "ANTI_ROLLBACK": "PLATFORM_DEPENDENT",
     "RECOVERY": "NOT_IMPLEMENTED",
@@ -83,7 +83,7 @@
           "SHA384"
         ],
         "pcr_profile_ref": "ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1",
-        "pcr_profile_status": "NOT_SPECIFIED",
+        "pcr_profile_status": "SPECIFIED_DRAFT",
         "pcr_index_allocation": "NOT_SELECTED"
       },
       "anti_rollback_storage": [
@@ -708,6 +708,6 @@
     "document_id": "ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1",
     "path": "docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md",
     "pcr_profile_ref": "ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1",
-    "pcr_profile_status": "NOT_SPECIFIED"
+    "pcr_profile_status": "SPECIFIED_DRAFT"
   }
 }

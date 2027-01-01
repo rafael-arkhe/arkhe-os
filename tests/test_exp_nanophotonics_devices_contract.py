@@ -99,6 +99,7 @@ EXPECTED_FRONT_KEYS: frozenset[str] = frozenset(
         "front_25_electrowetting_si_metalens",
         "front_28_pv_dichroic_optics",
         "front_33_sr88_bogoliubov_thermometry",
+        "front_34_tflt_vis_nir_eoc",
     }
 )
 FORBIDDEN_DUPLICATED_H03_PV_KEYS: frozenset[str] = frozenset(
@@ -130,6 +131,16 @@ EXPECTED_FORBIDDEN_CLAIM_F33_GATE = (
 )
 EXPECTED_FORBIDDEN_CLAIM_F33_LONG_CHAIN = (
     "SR88_SINGLE_ION_WEAK_BOGOLIUBOV_AS_SCALABLE_LONG_CHAIN_THERMOMETRY"
+)
+EXPECTED_EXCLUDED_QUALIFICATION_SCOPES_F34: frozenset[str] = frozenset(
+    {
+        "3GLRNV1z9q4",
+        "MT50apLf6HA",
+    }
+)
+EXPECTED_FORBIDDEN_CLAIM_F34_CPO = "TFLT_VIS_NIR_EOC_RESEARCH_CHIP_AS_CPO_QUALIFIED_3GLRNV1Z9Q4"
+EXPECTED_FORBIDDEN_CLAIM_F34_PRODUCTION = (
+    "TFLT_VIS_NIR_EOC_RESEARCH_CHIP_AS_PRODUCTION_EOC_QUALIFIED_MT50APLF6HA"
 )
 EXPECTED_COUPLING_FACTORS: frozenset[str] = frozenset(
     {

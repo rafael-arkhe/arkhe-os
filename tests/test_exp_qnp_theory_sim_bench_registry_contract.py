@@ -50,7 +50,7 @@ EXPECTED_PARENT_EVIDENCE_REF = (
     "https://arkhe.computer/schemas/exp-qnp/v0.2/ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2.schema.json"
 )
 EXPECTED_PROVENANCE_REF = "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
-EXPECTED_ENTRY_COUNT = 21
+EXPECTED_ENTRY_COUNT = 24
 FORBIDDEN_PT_PT_TERMS: tuple[str, ...] = (
     "ficheiro",
     "registo",
@@ -69,17 +69,17 @@ FORBIDDEN_PROMOTION_FLAGS: tuple[str, ...] = (
 
 EXPECTED_REGIME_SPECS: dict[str, dict[str, Any]] = {
     "NUMERICAL_SIMULATION_ONLY": {
-        "expected_count": 6,
+        "expected_count": 7,
         "allowed_evidence_tier": "NUMERICAL_FEM",
         "allowed_homologation_status": "NOT_HOMOLOGATED",
     },
     "ANALYTICAL_THEORY_ONLY": {
-        "expected_count": 10,
+        "expected_count": 11,
         "allowed_evidence_tier": "ANALYTICAL_MODEL",
         "allowed_homologation_status": "NOT_HOMOLOGATED",
     },
     "LAB_BENCH_CHARACTERIZATION_ONLY": {
-        "expected_count": 4,
+        "expected_count": 5,
         "allowed_evidence_tier": "TEST_SUBSTRATE_OPTICAL",
         "allowed_homologation_status": "BENCH_PRELIMINARY",
     },
@@ -112,6 +112,9 @@ EXPECTED_FRONT_REGIMES: dict[int, tuple[str, str]] = {
     30: ("ANALYTICAL_THEORY_ONLY", "Jin"),
     31: ("NUMERICAL_SIMULATION_ONLY", "Jilek & Bergfield"),
     32: ("NUMERICAL_SIMULATION_ONLY", "Taylor & Das Sarma"),
+    35: ("NUMERICAL_SIMULATION_ONLY", "Ozturk, Tasgin & Sahin"),
+    36: ("LAB_BENCH_CHARACTERIZATION_ONLY", "Xu et al."),
+    37: ("ANALYTICAL_THEORY_ONLY", "Saltykova, Kudlis, Yulin & Shelykh"),
 }
 
 EXPECTED_BOUNDARY_LOOPS: dict[str, str] = {

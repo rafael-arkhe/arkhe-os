@@ -523,8 +523,13 @@ def test_adversarial_multi_arm_inverted_dir_always_armed_and_low_vbat() -> None:
     assert res_multi_other.betaflight_summary["arm_on_aux1"] is False
     assert "BF_AUX_ARM_MULTIPLE_SLOTS" in res_multi_other.failed_rule_ids
 
-    # BF-ARM-RANGE-03: faixas always-armed (900..2100 e 1000..2000).
-    for arm_line in ("aux 0 0 0 900 2100 0 0", "aux 0 0 0 1000 2000 0 0"):
+    # BF-ARM-RANGE-03: faixas always-armed cobrindo [1000, 2000].
+    for arm_line in (
+        "aux 0 0 0 900 2100 0 0",
+        "aux 0 0 0 1000 2000 0 0",
+        "aux 0 0 0 900 2000 0 0",
+        "aux 0 0 0 1000 2100 0 0",
+    ):
         always_armed = VALID_5INCH_6S_DIFF_ALL.replace("aux 0 0 0 1700 2100 0 0", arm_line)
         res_always = audit_flight_config(always_armed, _valid_elrs_profile_dict())
         assert res_always.passed is False
@@ -553,13 +558,18 @@ def test_adversarial_multi_arm_inverted_dir_always_armed_and_low_vbat() -> None:
     with pytest.raises(ValueError, match="BF_PARSE_ERROR"):
         parse_betaflight_diff(invalid_dir)
 
-    # BF-VBAT-05: limites de célula VBAT inseguros ou incoerentes.
+    # BF-VBAT-05: limites de célula VBAT inseguros (abaixo/acima) ou incoerentes.
     bad_vbat_diffs = [
         VALID_5INCH_6S_DIFF_ALL.replace(
             "set vbat_min_cell_voltage = 350",
             "set vbat_min_cell_voltage = 250",
         ),
+        VALID_5INCH_6S_DIFF_ALL.replace(
+            "set vbat_min_cell_voltage = 350",
+            "set vbat_min_cell_voltage = 390",
+        ),
         VALID_5INCH_6S_DIFF_ALL + "\nset vbat_warning_cell_voltage = 320\n",
+        VALID_5INCH_6S_DIFF_ALL + "\nset vbat_warning_cell_voltage = 400\n",
         VALID_5INCH_6S_DIFF_ALL + "\nset vbat_warning_cell_voltage = 340\n",
         VALID_5INCH_6S_DIFF_ALL.replace(
             "set vbat_min_cell_voltage = 350",
@@ -571,7 +581,7 @@ def test_adversarial_multi_arm_inverted_dir_always_armed_and_low_vbat() -> None:
         assert res_vbat.passed is False
         assert "BF_VBAT_CELL_LIMITS" in res_vbat.failed_rule_ids
 
-    # Borda válida (min=300, warning=330) deve aprovar.
+    # Bordas válidas (min=300/warning=330 e warning == min=350) devem aprovar.
     valid_vbat_boundary = (
         VALID_5INCH_6S_DIFF_ALL.replace(
             "set vbat_min_cell_voltage = 350",
@@ -581,3 +591,7 @@ def test_adversarial_multi_arm_inverted_dir_always_armed_and_low_vbat() -> None:
     )
     res_ok = audit_flight_config(valid_vbat_boundary, _valid_elrs_profile_dict())
     assert res_ok.passed is True
+
+    equal_vbat = VALID_5INCH_6S_DIFF_ALL + "\nset vbat_warning_cell_voltage = 350\n"
+    res_equal = audit_flight_config(equal_vbat, _valid_elrs_profile_dict())
+    assert res_equal.passed is True

@@ -19,7 +19,8 @@ use crate::{
     BetaflightDiffPolicy, BetaflightSummary, ElrsProfileInput, ElrsRadioPolicy, ElrsSummary,
     FlightAuditError, FlightConfigAuditResult, ParsedBetaflightDiff, SerialPortConfig,
     BETAFLIGHT_AUX1_CHANNEL_INDEX, BETAFLIGHT_MODE_ANGLE_ID, BETAFLIGHT_MODE_ARM_ID,
-    BETAFLIGHT_VBAT_MIN_CELL_CENTIVOLTS, BETAFLIGHT_VBAT_WARNING_CELL_CENTIVOLTS,
+    BETAFLIGHT_VBAT_MIN_CELL_CENTIVOLTS, BETAFLIGHT_VBAT_MIN_CELL_MAX_CENTIVOLTS,
+    BETAFLIGHT_VBAT_WARNING_CELL_CENTIVOLTS, BETAFLIGHT_VBAT_WARNING_CELL_MAX_CENTIVOLTS,
 };
 
 const PLAINTEXT_SECRET_KEYS: &[&str] = &[
@@ -880,17 +881,23 @@ fn audit_betaflight(
 fn audit_vbat_cell_limits(settings: &BTreeMap<String, String>, findings: &mut Vec<AuditFinding>) {
     let min_cell_cv = match settings.get("vbat_min_cell_voltage") {
         Some(raw) => match raw.parse::<i64>() {
-            Ok(val) if val >= BETAFLIGHT_VBAT_MIN_CELL_CENTIVOLTS => Some(val),
+            Ok(val)
+                if (BETAFLIGHT_VBAT_MIN_CELL_CENTIVOLTS
+                    ..=BETAFLIGHT_VBAT_MIN_CELL_MAX_CENTIVOLTS)
+                    .contains(&val) =>
+            {
+                Some(val)
+            }
             Ok(val) => {
                 findings.push(AuditFinding {
                     rule_id: "BF_VBAT_CELL_LIMITS".to_string(),
                     scope: "betaflight".to_string(),
                     severity: AuditSeverity::Error,
                     message: format!(
-                        "Tensão mínima por célula LiPo insegura em `vbat_min_cell_voltage`: {val} (< {BETAFLIGHT_VBAT_MIN_CELL_CENTIVOLTS}, equivalente a 3.0 V)."
+                        "Tensão mínima por célula LiPo insegura em `vbat_min_cell_voltage`: {val} (fora de {BETAFLIGHT_VBAT_MIN_CELL_CENTIVOLTS}..={BETAFLIGHT_VBAT_MIN_CELL_MAX_CENTIVOLTS}, equivalente a 3.0–3.8 V)."
                     ),
                     expected: format!(
-                        "vbat_min_cell_voltage >= {BETAFLIGHT_VBAT_MIN_CELL_CENTIVOLTS} (3.0 V)"
+                        "vbat_min_cell_voltage em {BETAFLIGHT_VBAT_MIN_CELL_CENTIVOLTS}..={BETAFLIGHT_VBAT_MIN_CELL_MAX_CENTIVOLTS} (3.0–3.8 V)"
                     ),
                     observed: format!("vbat_min_cell_voltage={val}"),
                 });
@@ -902,9 +909,11 @@ fn audit_vbat_cell_limits(settings: &BTreeMap<String, String>, findings: &mut Ve
                     scope: "betaflight".to_string(),
                     severity: AuditSeverity::Error,
                     message: format!(
-                        "Valor inválido para `vbat_min_cell_voltage`: `{raw}` (esperado inteiro em centivolts >= {BETAFLIGHT_VBAT_MIN_CELL_CENTIVOLTS})."
+                        "Valor inválido para `vbat_min_cell_voltage`: `{raw}` (esperado inteiro em centivolts em {BETAFLIGHT_VBAT_MIN_CELL_CENTIVOLTS}..={BETAFLIGHT_VBAT_MIN_CELL_MAX_CENTIVOLTS})."
                     ),
-                    expected: format!("inteiro >= {BETAFLIGHT_VBAT_MIN_CELL_CENTIVOLTS} (3.0 V)"),
+                    expected: format!(
+                        "inteiro em {BETAFLIGHT_VBAT_MIN_CELL_CENTIVOLTS}..={BETAFLIGHT_VBAT_MIN_CELL_MAX_CENTIVOLTS} (3.0–3.8 V)"
+                    ),
                     observed: format!("vbat_min_cell_voltage={raw}"),
                 });
                 None
@@ -915,17 +924,23 @@ fn audit_vbat_cell_limits(settings: &BTreeMap<String, String>, findings: &mut Ve
 
     let warning_cell_cv = match settings.get("vbat_warning_cell_voltage") {
         Some(raw) => match raw.parse::<i64>() {
-            Ok(val) if val >= BETAFLIGHT_VBAT_WARNING_CELL_CENTIVOLTS => Some(val),
+            Ok(val)
+                if (BETAFLIGHT_VBAT_WARNING_CELL_CENTIVOLTS
+                    ..=BETAFLIGHT_VBAT_WARNING_CELL_MAX_CENTIVOLTS)
+                    .contains(&val) =>
+            {
+                Some(val)
+            }
             Ok(val) => {
                 findings.push(AuditFinding {
                     rule_id: "BF_VBAT_CELL_LIMITS".to_string(),
                     scope: "betaflight".to_string(),
                     severity: AuditSeverity::Error,
                     message: format!(
-                        "Tensão de alerta por célula LiPo insegura em `vbat_warning_cell_voltage`: {val} (< {BETAFLIGHT_VBAT_WARNING_CELL_CENTIVOLTS}, equivalente a 3.3 V)."
+                        "Tensão de alerta por célula LiPo insegura em `vbat_warning_cell_voltage`: {val} (fora de {BETAFLIGHT_VBAT_WARNING_CELL_CENTIVOLTS}..={BETAFLIGHT_VBAT_WARNING_CELL_MAX_CENTIVOLTS}, equivalente a 3.3–3.9 V)."
                     ),
                     expected: format!(
-                        "vbat_warning_cell_voltage >= {BETAFLIGHT_VBAT_WARNING_CELL_CENTIVOLTS} (3.3 V)"
+                        "vbat_warning_cell_voltage em {BETAFLIGHT_VBAT_WARNING_CELL_CENTIVOLTS}..={BETAFLIGHT_VBAT_WARNING_CELL_MAX_CENTIVOLTS} (3.3–3.9 V)"
                     ),
                     observed: format!("vbat_warning_cell_voltage={val}"),
                 });
@@ -937,10 +952,10 @@ fn audit_vbat_cell_limits(settings: &BTreeMap<String, String>, findings: &mut Ve
                     scope: "betaflight".to_string(),
                     severity: AuditSeverity::Error,
                     message: format!(
-                        "Valor inválido para `vbat_warning_cell_voltage`: `{raw}` (esperado inteiro em centivolts >= {BETAFLIGHT_VBAT_WARNING_CELL_CENTIVOLTS})."
+                        "Valor inválido para `vbat_warning_cell_voltage`: `{raw}` (esperado inteiro em centivolts em {BETAFLIGHT_VBAT_WARNING_CELL_CENTIVOLTS}..={BETAFLIGHT_VBAT_WARNING_CELL_MAX_CENTIVOLTS})."
                     ),
                     expected: format!(
-                        "inteiro >= {BETAFLIGHT_VBAT_WARNING_CELL_CENTIVOLTS} (3.3 V)"
+                        "inteiro em {BETAFLIGHT_VBAT_WARNING_CELL_CENTIVOLTS}..={BETAFLIGHT_VBAT_WARNING_CELL_MAX_CENTIVOLTS} (3.3–3.9 V)"
                     ),
                     observed: format!("vbat_warning_cell_voltage={raw}"),
                 });

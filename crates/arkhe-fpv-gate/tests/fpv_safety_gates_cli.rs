@@ -1332,10 +1332,25 @@ fn stage5_betaflight_diff_rejects_multi_arm_inverted_dir_always_armed_and_unsafe
         report.failed_rule_ids
     );
 
-    // BF-ARM-RANGE-03: faixa always-armed (900..2100 e 1000..2000 cobrindo ambos os extremos).
+    // Controle LWW: limpar slot 0 (900..900) e redefinir ARM único válido em slot 3 deve aprovar.
+    let lww_moved =
+        format!("{VALID_5INCH_6S_DIFF_ALL}\naux 0 0 0 900 900 0 0\naux 3 0 0 1700 2100 0 0\n");
+    let (code, stdout, stderr) = run_audit_flight_cli(&lww_moved, VALID_ELRS_PROFILE_JSON);
+    assert_eq!(
+        code, 0,
+        "LWW movendo ARM único para slot 3 deve aprovar; stderr={stderr}"
+    );
+    let ok_report: arkhe_fpv_gate::FlightConfigAuditResult =
+        serde_json::from_str(&stdout).expect("JSON válido");
+    assert!(ok_report.passed);
+    assert!(ok_report.betaflight_summary.arm_on_aux1);
+
+    // BF-ARM-RANGE-03: faixas always-armed cobrindo ambos os extremos [1000, 2000].
     for (label, arm_line) in [
         ("900..2100", "aux 0 0 0 900 2100 0 0"),
         ("1000..2000", "aux 0 0 0 1000 2000 0 0"),
+        ("900..2000", "aux 0 0 0 900 2000 0 0"),
+        ("1000..2100", "aux 0 0 0 1000 2100 0 0"),
     ] {
         let always_armed = VALID_5INCH_6S_DIFF_ALL.replace("aux 0 0 0 1700 2100 0 0", arm_line);
         let (code, stdout, stderr) = run_audit_flight_cli(&always_armed, VALID_ELRS_PROFILE_JSON);
@@ -1399,8 +1414,19 @@ fn stage5_betaflight_diff_rejects_multi_arm_inverted_dir_always_armed_and_unsafe
             ),
         ),
         (
+            "min > 380 (390)",
+            VALID_5INCH_6S_DIFF_ALL.replace(
+                "set vbat_min_cell_voltage = 350",
+                "set vbat_min_cell_voltage = 390",
+            ),
+        ),
+        (
             "warning < 330 (320)",
             format!("{VALID_5INCH_6S_DIFF_ALL}\nset vbat_warning_cell_voltage = 320\n"),
+        ),
+        (
+            "warning > 390 (400)",
+            format!("{VALID_5INCH_6S_DIFF_ALL}\nset vbat_warning_cell_voltage = 400\n"),
         ),
         (
             "warning < min (340 < 350)",
@@ -1433,20 +1459,30 @@ fn stage5_betaflight_diff_rejects_multi_arm_inverted_dir_always_armed_and_unsafe
         );
     }
 
-    // Limites de borda válidos (min=300, warning=330) devem aprovar.
-    let vbat_boundary_ok = format!(
-        "{}\nset vbat_warning_cell_voltage = 330\n",
-        VALID_5INCH_6S_DIFF_ALL.replace(
-            "set vbat_min_cell_voltage = 350",
-            "set vbat_min_cell_voltage = 300",
-        )
-    );
-    let (code, stdout, stderr) = run_audit_flight_cli(&vbat_boundary_ok, VALID_ELRS_PROFILE_JSON);
-    assert_eq!(
-        code, 0,
-        "borda válida min=300/warning=330 deve aprovar; stderr={stderr}"
-    );
-    let ok_report: arkhe_fpv_gate::FlightConfigAuditResult =
-        serde_json::from_str(&stdout).expect("JSON válido");
-    assert!(ok_report.passed);
+    // Limites de borda válidos (min=300/warning=330 e warning == min=350) devem aprovar.
+    for (label, ok_diff) in [
+        (
+            "min=300/warning=330",
+            format!(
+                "{}\nset vbat_warning_cell_voltage = 330\n",
+                VALID_5INCH_6S_DIFF_ALL.replace(
+                    "set vbat_min_cell_voltage = 350",
+                    "set vbat_min_cell_voltage = 300",
+                )
+            ),
+        ),
+        (
+            "warning == min (350)",
+            format!("{VALID_5INCH_6S_DIFF_ALL}\nset vbat_warning_cell_voltage = 350\n"),
+        ),
+    ] {
+        let (code, stdout, stderr) = run_audit_flight_cli(&ok_diff, VALID_ELRS_PROFILE_JSON);
+        assert_eq!(
+            code, 0,
+            "borda válida {label} deve aprovar; stderr={stderr}"
+        );
+        let ok_report: arkhe_fpv_gate::FlightConfigAuditResult =
+            serde_json::from_str(&stdout).expect("JSON válido");
+        assert!(ok_report.passed);
+    }
 }

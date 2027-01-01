@@ -1541,3 +1541,102 @@ def test_android17_schema_discovery_fails_closed_on_missing_schema_on_disk(
 
     with pytest.raises(ValueError, match="schemas registrados ausentes no disco"):
         validate_android17_and_gm45k_schemas_registered(registry, tmp_path)
+
+
+def validate_qpr2_scoped_reuses_reconciliation(
+    registry: dict[str, Any],
+    qpr2_contract: dict[str, Any],
+    raw_registry_text: str | None = None,
+) -> None:
+    """Garante ausência de DEFERRED_TO_PR2 no registro e paridade 1:1 com x-deferred-scope.deferred_blockers."""
+    serialized_registry = (
+        raw_registry_text
+        if raw_registry_text is not None
+        else json.dumps(registry, ensure_ascii=False)
+    )
+    if "DEFERRED_TO_PR2" in serialized_registry:
+        raise ValueError(
+            "FAIL_CLOSED: marcador obsoleto 'DEFERRED_TO_PR2' encontrado em "
+            "android17-id-registry-and-reconciliation-v0.1.json"
+        )
+
+    deferred_scope = qpr2_contract.get("x-deferred-scope")
+    if not isinstance(deferred_scope, dict):
+        raise ValueError("FAIL_CLOSED: x-deferred-scope ausente em qpr2_lock_device_gate")
+    deferred_blockers = deferred_scope.get("deferred_blockers")
+    if not isinstance(deferred_blockers, list) or not deferred_blockers:
+        raise ValueError(
+            "FAIL_CLOSED: x-deferred-scope.deferred_blockers ausente ou vazio em qpr2_lock_device_gate"
+        )
+
+    expected_statuses: dict[str, str] = {}
+    for item in deferred_blockers:
+        if not isinstance(item, dict) or not isinstance(item.get("id"), str):
+            raise ValueError(
+                f"FAIL_CLOSED: item inválido em x-deferred-scope.deferred_blockers: {item!r}"
+            )
+        expected_statuses[item["id"]] = str(item.get("status"))
+
+    if expected_statuses != {"AND-B15": "OPEN_BLOCKER", "AND-B16": "OPEN_BLOCKER"}:
+        raise ValueError(
+            "FAIL_CLOSED: x-deferred-scope.deferred_blockers em qpr2_lock_device_gate deve fixar "
+            f"AND-B15/AND-B16 em OPEN_BLOCKER; obtido={expected_statuses!r}"
+        )
+
+    reconciliation_by_id = {
+        entry["id"]: entry for entry in registry["blocker_namespaces"]["and_b_reconciliation"]
+    }
+    for blocker_id, expected_status in expected_statuses.items():
+        entry = reconciliation_by_id.get(blocker_id)
+        if entry is None:
+            raise ValueError(f"FAIL_CLOSED: bloqueio {blocker_id} ausente em and_b_reconciliation")
+        if entry.get("architecture_status") != "OPEN_BLOCKER":
+            raise ValueError(
+                f"FAIL_CLOSED: architecture_status de {blocker_id} deve ser 'OPEN_BLOCKER', "
+                f"obtido={entry.get('architecture_status')!r}"
+            )
+        qpr2_reuses = [
+            reuse
+            for reuse in entry.get("scoped_reuses", [])
+            if isinstance(reuse, dict) and reuse.get("doc") == "qpr2_lock_device_gate"
+        ]
+        if len(qpr2_reuses) != 1:
+            raise ValueError(
+                f"FAIL_CLOSED: {blocker_id} deve declarar exatamente 1 entrada scoped_reuses para "
+                f"qpr2_lock_device_gate; encontrado={len(qpr2_reuses)}"
+            )
+        actual_status = qpr2_reuses[0].get("status")
+        if actual_status != expected_status:
+            raise ValueError(
+                f"FAIL_CLOSED: deriva de status em scoped_reuses de {blocker_id} "
+                f"(qpr2_lock_device_gate): esperado={expected_status!r}, obtido={actual_status!r}"
+            )
+
+
+def test_registry_qpr2_scoped_reuses_match_open_blocker_without_stale_deferred_to_pr2() -> None:
+    """Guarda cruzada fail-closed: registro sem DEFERRED_TO_PR2 e em paridade 1:1 com qpr2-lock."""
+    raw_registry = REGISTRY_PATH.read_text(encoding="utf-8")
+    registry = load_strict_json(raw_registry)
+    qpr2_path = REPO_ROOT / registry["documents"]["qpr2_lock_device_gate"]["path"]
+    qpr2_contract = load_strict_json(qpr2_path.read_text(encoding="utf-8"))
+
+    validate_qpr2_scoped_reuses_reconciliation(registry, qpr2_contract, raw_registry)
+
+    for blocker_id in ("AND-B15", "AND-B16"):
+        tampered = json.loads(raw_registry)
+        for entry in tampered["blocker_namespaces"]["and_b_reconciliation"]:
+            if entry["id"] == blocker_id:
+                for reuse in entry["scoped_reuses"]:
+                    if reuse["doc"] == "qpr2_lock_device_gate":
+                        reuse["status"] = "DEFERRED_TO_PR2"
+        with pytest.raises(ValueError, match="DEFERRED_TO_PR2"):
+            validate_qpr2_scoped_reuses_reconciliation(tampered, qpr2_contract)
+
+        tampered_drift = json.loads(raw_registry)
+        for entry in tampered_drift["blocker_namespaces"]["and_b_reconciliation"]:
+            if entry["id"] == blocker_id:
+                for reuse in entry["scoped_reuses"]:
+                    if reuse["doc"] == "qpr2_lock_device_gate":
+                        reuse["status"] = "BLOCKED"
+        with pytest.raises(ValueError, match="deriva de status em scoped_reuses"):
+            validate_qpr2_scoped_reuses_reconciliation(tampered_drift, qpr2_contract)

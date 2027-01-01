@@ -12,6 +12,7 @@
 > - **Inventário de Rede Obrigatório:** `ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1`
 > - **Contratos DNS Irmãos:** `ARKHE-LINUX-DNS-PROTOCOL-CATALOG-AND-SECURE-RESOLVER-v0.1`, `ARKHE-LINUX-DNS-IMPLEMENTATION-PROFILE-v0.1`, `ARKHE-LINUX-DNS-VALIDATION-PLAN-v0.1`
 > - **Contratos de Rede/Egresso Base:** `AOS-NET-001`, `AOS-EGRESS-001`
+> - **JSON Schema Draft 2020-12 consolidado:** `docs/contracts/ARKHE-LINUX-DNS-EGRESS-POLICY-PROPOSAL-v0.1.schema.json`
 > - **Travas Obrigatórias de Cabeçalho:**
 >   - `EGRESS_POLICY=EGRESS_POLICY_PROPOSED`
 >   - `DOH_BYPASS_PREVENTION=NOT_ESTABLISHED`
@@ -204,6 +205,8 @@ table inet arkhe_dns {
 ---
 
 ## 6. Schema Determinístico de Proposta de Política (`ARKHE-LINUX-DNS-EGRESS-POLICY-PROPOSAL` v0.1)
+
+O contrato estrutural fechado (*Draft 2020-12*, `additionalProperties: false`) consolidado desta proposta está publicado em **`docs/contracts/ARKHE-LINUX-DNS-EGRESS-POLICY-PROPOSAL-v0.1.schema.json`**.
 
 Para permitir verificação determinística em memória (sem efeitos colaterais de rede ou sistema), toda proposta de configuração de egresso DNS deve obedecer ao schema JSON abaixo e ser avaliada em modo *fail-closed*:
 

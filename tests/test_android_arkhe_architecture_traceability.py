@@ -29,6 +29,9 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ARCH_REL_PATH = Path("docs/contracts/ARKHE-ANDROID-ARKHE-AGI-ASI-ARCHITECTURE-v0.1.md")
 MATRIX_REL_PATH = Path("docs/contracts/ARKHE-ANDROID17-ARCHITECTURE-TRACEABILITY-MATRIX-v0.1.md")
+IDENTITY_CONTRACT_REL_PATH = Path(
+    "docs/contracts/ARKHE-ANDROID17-IDENTITY-AND-BINDER-TRUST-CONTRACT-v0.1.md"
+)
 DELEGATION_CONTRACT_REL_PATH = Path(
     "docs/contracts/ARKHE-ANDROID17-BINDER-IDENTITY-DELEGATION-AND-REVOCATION-CONTRACT-v0.1.md"
 )
@@ -1144,6 +1147,12 @@ def validate_android_arkhe_architecture_and_traceability(repo_root: Path) -> Non
         if section_heading not in matrix_content:
             errors.append(f"matriz-governança: seção obrigatória ausente: {section_heading}")
 
+    # 15.1 Paridade de AND-TR-B02 e Seção 8.4 com o contrato de identidade já especificado
+    try:
+        validate_matrix_tr_b02_identity_contract_status(matrix_content)
+    except ValueError as exc:
+        errors.append(str(exc))
+
     # 16. Paridade direta com o enum fechado de vereditos em AOS-AUTH-001.schema.json
     aos_auth_verdicts = _load_aos_auth_decision_enum(repo_root)
     _check_aos_auth_verdict_parity("arquitetura", arch_content, aos_auth_verdicts, errors)
@@ -1692,6 +1701,118 @@ def test_fails_closed_when_and_b08_readonly_bridge_or_userspace_rule_removed(
     )
     with pytest.raises(ValueError, match="arquitetura-AND-B08"):
         validate_android_arkhe_architecture_and_traceability(tmp_path)
+
+
+def validate_matrix_tr_b02_identity_contract_status(matrix_content: str) -> None:
+    """Valida que AND-TR-B02 e Seção 8.4 refletem o contrato de identidade já especificado."""
+    errors: list[str] = []
+
+    tr_blk_rows = _parse_markdown_table(
+        matrix_content,
+        TR_BLOCKERS_BEGIN,
+        TR_BLOCKERS_END,
+        expected_columns=4,
+        label="TRACEABILITY-BLOCKERS-MATRIX",
+    )
+    tr_b02_rows = [row for row in tr_blk_rows if row[0].strip("`") == "AND-TR-B02"]
+    if len(tr_b02_rows) != 1:
+        errors.append(
+            "AND-TR-B02: entrada única obrigatória ausente em TRACEABILITY-BLOCKERS-MATRIX"
+        )
+    else:
+        tr_b02_row = tr_b02_rows[0]
+        tr_b02_text = " | ".join(tr_b02_row)
+        if tr_b02_row[3].strip("`") != "OPEN_BLOCKER":
+            errors.append(
+                f"AND-TR-B02: status deve permanecer OPEN_BLOCKER (encontrado {tr_b02_row[3]!r})"
+            )
+        for obsolete_phrase in (
+            "Contrato de identidade e confiança Binder pendente",
+            "Publicação e revisão de",
+        ):
+            if obsolete_phrase in tr_b02_text:
+                errors.append(
+                    f"AND-TR-B02: texto obsoleto de pendência de publicação detectado: {obsolete_phrase!r}"
+                )
+        for required_token in (
+            REQUIRED_NEXT_ARTIFACT,
+            IDENTITY_CONTRACT_REL_PATH.as_posix(),
+            "IDENTITY_CONTRACT=SPECIFIED_DRAFT",
+            "AND-ID-B01..AND-ID-B15",
+        ):
+            if required_token not in tr_b02_text:
+                errors.append(
+                    f"AND-TR-B02: referência obrigatória ao contrato já especificado ausente: {required_token}"
+                )
+
+    sec_84_marker = "### 8.4 Próximo Artefato Recomendado"
+    sec_84_idx = matrix_content.find(sec_84_marker)
+    if sec_84_idx == -1:
+        errors.append("Seção 8.4: cabeçalho obrigatório ausente na matriz de rastreabilidade")
+    else:
+        next_sec_idx = matrix_content.find("\n## 9.", sec_84_idx)
+        sec_84_block = (
+            matrix_content[sec_84_idx:next_sec_idx]
+            if next_sec_idx != -1
+            else matrix_content[sec_84_idx:]
+        )
+        for required_token in (
+            "já foi publicado",
+            "rascunho normativo",
+            REQUIRED_NEXT_ARTIFACT,
+            IDENTITY_CONTRACT_REL_PATH.as_posix(),
+            "IDENTITY_CONTRACT=SPECIFIED_DRAFT",
+            "AND-TR-B02",
+            "OPEN_BLOCKER",
+            "AND-ID-B01..AND-ID-B15",
+        ):
+            if required_token not in sec_84_block:
+                errors.append(
+                    f"Seção 8.4: referência obrigatória ao contrato já especificado ausente: {required_token}"
+                )
+
+    if errors:
+        joined = "\n - ".join(errors)
+        raise ValueError(
+            "FAIL_CLOSED: AND-TR-B02 / Seção 8.4 desatualizados na matriz de rastreabilidade:\n"
+            f" - {joined}"
+        )
+
+
+def test_matrix_tr_b02_reflects_specified_identity_contract(tmp_path: Path) -> None:
+    """Garante que AND-TR-B02 e Seção 8.4 refletem o contrato de identidade já publicado e falham fechado se revertidos."""
+    identity_doc = REPO_ROOT / IDENTITY_CONTRACT_REL_PATH
+    assert identity_doc.is_file(), f"Contrato esperado ausente: {IDENTITY_CONTRACT_REL_PATH}"
+    assert "IDENTITY_CONTRACT=SPECIFIED_DRAFT" in identity_doc.read_text(encoding="utf-8")
+
+    matrix_content = (REPO_ROOT / MATRIX_REL_PATH).read_text(encoding="utf-8")
+    validate_matrix_tr_b02_identity_contract_status(matrix_content)
+
+    # Mutação 1: reverter AND-TR-B02 para texto obsoleto deve falhar fechado
+    _, matrix_copy = _clone_docs_to_tmp(tmp_path)
+    obsolete_tr_b02_line = (
+        "| `AND-TR-B02` | Contrato de identidade e confiança Binder pendente | "
+        "Publicação e revisão de `ARKHE-ANDROID17-IDENTITY-AND-BINDER-TRUST-CONTRACT-v0.1`. | "
+        "`OPEN_BLOCKER` |"
+    )
+    reverted_tr_b02 = "\n".join(
+        obsolete_tr_b02_line if line.startswith("| `AND-TR-B02` |") else line
+        for line in matrix_content.splitlines()
+    )
+    with pytest.raises(ValueError, match="AND-TR-B02"):
+        validate_matrix_tr_b02_identity_contract_status(reverted_tr_b02)
+
+    matrix_copy.write_text(reverted_tr_b02 + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="AND-TR-B02"):
+        validate_android_arkhe_architecture_and_traceability(tmp_path)
+
+    # Mutação 2: remover estado publicado da Seção 8.4 deve falhar fechado
+    reverted_sec_84 = matrix_content.replace(
+        "já foi publicado",
+        "pendente de publicação",
+    )
+    with pytest.raises(ValueError, match="Seção 8.4"):
+        validate_matrix_tr_b02_identity_contract_status(reverted_sec_84)
 
 
 def _load_registered_android17_contracts(repo_root: Path) -> dict[str, tuple[str, str]]:

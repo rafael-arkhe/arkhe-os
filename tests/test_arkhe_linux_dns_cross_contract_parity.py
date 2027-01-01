@@ -1119,3 +1119,76 @@ def test_parity_fails_closed_on_lock_version_or_xref_drift(
 
     with pytest.raises(ValueError, match=expected_error):
         validate_dns_cross_contract_parity(tmp_path)
+
+
+DNS_MARKDOWN_TO_CONSOLIDATED_SCHEMA: tuple[tuple[str, str], ...] = (
+    ("validation_plan", "DNSValidationManifest"),
+    ("host_network_inventory", "DNSHostNetworkInventory"),
+    ("egress_policy", "DNSEgressPolicyProposal"),
+)
+
+
+def validate_dns_bidirectional_schema_references(repo_root: Path = REPO_ROOT) -> None:
+    """Exige referência bidirecional entre cada contrato DNS Markdown e seu .schema.json consolidado."""
+    errors: list[str] = []
+    for contract_key, schema_key in DNS_MARKDOWN_TO_CONSOLIDATED_SCHEMA:
+        md_rel = CONTRACT_PATHS[contract_key]
+        schema_rel = SCHEMA_PATHS[schema_key]
+        md_text = _load_non_empty_text(repo_root / md_rel)
+        raw_schema, schema_obj = _load_strict_json(repo_root / schema_rel)
+
+        # Direção 1: Markdown -> .schema.json consolidado
+        if schema_rel.as_posix() not in md_text:
+            errors.append(
+                f"contrato Markdown {md_rel.as_posix()} não referencia seu schema consolidado "
+                f"{schema_rel.as_posix()}"
+            )
+
+        # Direção 2: .schema.json -> contrato Markdown correspondente
+        expected_contract_id = CONTRACT_IDS[contract_key]
+        schema_contract_id = schema_obj.get("x-arkhe-contract", {}).get("contract_id")
+        if schema_contract_id != expected_contract_id:
+            errors.append(
+                f"schema {schema_rel.as_posix()} tem x-arkhe-contract.contract_id="
+                f"{schema_contract_id!r}, esperado {expected_contract_id!r}"
+            )
+        if md_rel.name not in raw_schema:
+            errors.append(
+                f"schema {schema_rel.as_posix()} não referencia o arquivo Markdown {md_rel.name}"
+            )
+
+    if errors:
+        joined = "\n - ".join(errors)
+        raise ValueError(
+            "FAIL_CLOSED: quebra de referência bidirecional entre contratos DNS Markdown e "
+            f"schemas consolidados:\n - {joined}"
+        )
+
+
+def test_dns_markdown_contracts_reference_consolidated_schemas(tmp_path: Path) -> None:
+    """Exige referência bidirecional entre cada contrato DNS Markdown e seu .schema.json consolidado."""
+    validate_dns_bidirectional_schema_references(REPO_ROOT)
+
+    # Negativo 1: remover referência ao .schema.json em qualquer um dos 3 contratos Markdown falha fechado
+    for contract_key, schema_key in DNS_MARKDOWN_TO_CONSOLIDATED_SCHEMA:
+        case_dir = tmp_path / f"md_missing_schema_{contract_key}"
+        _clone_dns_artifacts_to_tmp(case_dir)
+        md_path = case_dir / CONTRACT_PATHS[contract_key]
+        schema_rel_str = SCHEMA_PATHS[schema_key].as_posix()
+        original = md_path.read_text(encoding="utf-8")
+        assert schema_rel_str in original
+        md_path.write_text(original.replace(schema_rel_str, "REMOVED_SCHEMA_REF"), encoding="utf-8")
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_dns_bidirectional_schema_references(case_dir)
+
+    # Negativo 2: remover referência ao contrato Markdown em qualquer um dos 3 .schema.json falha fechado
+    for contract_key, schema_key in DNS_MARKDOWN_TO_CONSOLIDATED_SCHEMA:
+        case_dir = tmp_path / f"schema_missing_md_{schema_key}"
+        _clone_dns_artifacts_to_tmp(case_dir)
+        schema_path = case_dir / SCHEMA_PATHS[schema_key]
+        md_name = CONTRACT_PATHS[contract_key].name
+        original = schema_path.read_text(encoding="utf-8")
+        assert md_name in original
+        schema_path.write_text(original.replace(md_name, "REMOVED_MD_REF.md"), encoding="utf-8")
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_dns_bidirectional_schema_references(case_dir)

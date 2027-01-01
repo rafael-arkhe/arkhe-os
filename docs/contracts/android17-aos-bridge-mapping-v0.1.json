@@ -3,15 +3,38 @@
   "contract_id": "ANDROID17-AOS-BRIDGE-MAPPING-v0.1",
   "version": "0.1.0",
   "status": "SPECIFIED_VERIFIED_WITHIN_PARITY_SCOPE",
-  "description": "Mapeamento normativo fechado (fail-closed) que fecha a deriva contratual entre o ActionGate Android (P2), o Execution Runtime (P4), a máquina de 13 estados de recuperação Android-Arkhe e os schemas canônicos AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001 sem alterar os contratos de dHi93Ie89Sc.",
+  "description": "Mapeamento normativo fechado (fail-closed) que fecha a deriva contratual entre o ActionGate Android (P2), o Execution Runtime (P4), a máquina de 13 estados de recuperação Android-Arkhe e os schemas canônicos AOS-AUTH-001, AOS-EFFECT-001, AOS-RECOVERY-001 e a referência somente leitura a AOS-PQC-TRANSITION-POLICY-v0.1 sem alterar os contratos de dHi93Ie89Sc.",
   "canonical_contract_sources": {
     "source_loop_id": "dHi93Ie89Sc",
     "mutation_policy": "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
     "schemas": {
       "AOS-AUTH-001": "docs/contracts/AOS-AUTH-001.schema.json",
       "AOS-EFFECT-001": "docs/contracts/AOS-EFFECT-001.schema.json",
-      "AOS-RECOVERY-001": "docs/contracts/AOS-RECOVERY-001.schema.json"
+      "AOS-RECOVERY-001": "docs/contracts/AOS-RECOVERY-001.schema.json",
+      "AOS-PQC-TRANSITION-POLICY-v0.1": "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
     }
+  },
+  "aos_pqc_transition_policy_ref": {
+    "target_contract": "AOS-PQC-TRANSITION-POLICY-v0.1",
+    "target_schema_path": "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+    "access_mode": "READ_ONLY",
+    "mutation_policy": "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
+    "cutoff_date": "2028-01-01",
+    "ed25519_deprecated_until": "2027-12-31",
+    "ed25519_sign_disallowed_from": "2028-01-01",
+    "ed25519_post_cutoff_verify_mode": "legacy-use",
+    "ed25519_post_cutoff_verify_requirement": "legacy-provenance",
+    "isolated_ed25519_post_cutoff_action": "REJECT_FAIL_CLOSED",
+    "target_profiles": [
+      "Ed25519 + ML-DSA-65",
+      "ML-DSA-65"
+    ],
+    "c14n_target_profile_ids": [
+      "HYBRID_ED25519_ML_DSA_65",
+      "ML_DSA_65"
+    ],
+    "spt_txn_schema_mutated": false,
+    "semantics": "Referência estritamente somente leitura à política aditiva AOS-PQC-TRANSITION-POLICY-v0.1 (corte 2028-01-01, Ed25519 deprecated até 2027-12-31 e disallowed para sign a partir de 2028-01-01, verify pós-corte restrita a legacy-use com legacy-provenance e perfis alvo Ed25519 + ML-DSA-65 e ML-DSA-65), sem mutar android17-spt-txn-issuance-v0.1.schema.json nem o documento de emissão."
   },
   "epistemic_policy": {
     "fail_closed_default": true,

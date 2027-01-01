@@ -2462,6 +2462,7 @@ fn test_aos_wss_endpoint_registry_schema_and_non_authority() {
     assert!(
         endpoints.iter().any(|e| {
             e["entry_id"].as_str() == Some("AOS-WSS-REG-005")
+                && e["protocol_family"].as_str() == Some("hashtree-nostr-nip01-wss")
                 && e["network"].as_str() == Some("nostr-mainnet")
                 && e["address_class"].as_str() == Some("wss_uri")
                 && e["discovery_state"].as_str() == Some("DOCUMENTED")
@@ -2471,6 +2472,7 @@ fn test_aos_wss_endpoint_registry_schema_and_non_authority() {
     assert!(
         endpoints.iter().any(|e| {
             e["entry_id"].as_str() == Some("AOS-WSS-REG-006")
+                && e["protocol_family"].as_str() == Some("filecoin-lotus-jsonrpc-wss")
                 && e["network"].as_str() == Some("filecoin-mainnet")
                 && e["address_class"].as_str() == Some("wss_uri")
                 && e["address"].as_str() == Some("wss://api.node.glif.io/rpc/v1")

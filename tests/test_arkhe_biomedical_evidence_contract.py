@@ -652,25 +652,22 @@ def test_biomedical_evidence_fails_closed_when_document_missing(tmp_path: Path) 
             "Domínio de Pesquisa Biomédica (*Biomedical Research*)",
             "Marco Regulatório / Requisito no Brasil (ANVISA / LGPD)",
         ),
+        ("deployment_authorized", "DEPLOYMENT=NOT_AUTHORIZED", "DEPLOYMENT=AUTHORIZED"),
+        ("missing_deployment_not_authorized", "DEPLOYMENT=NOT_AUTHORIZED", "DEPLOYMENT=PENDING"),
         (
             "reintroduce_schema_generation_unblocked_v0_2_draft",
             "SCHEMA_GENERATION_REMAINS_BLOCKED",
             "SCHEMA_GENERATION_UNBLOCKED_FOR_V0_2_DRAFT",
         ),
         (
-            "replace_schema_generation_remains_blocked_allowed",
+            "schema_generation_allowed",
             "SCHEMA_GENERATION_REMAINS_BLOCKED",
             "SCHEMA_GENERATION_ALLOWED",
         ),
         (
-            "remove_blocked_pending_approval",
+            "missing_blocked_pending_approval",
             "BLOCKED_PENDING_APPROVAL",
-            "APPROVED_PENDING_NOTHING",
-        ),
-        (
-            "deployment_authorized",
-            "DEPLOYMENT=NOT_AUTHORIZED",
-            "DEPLOYMENT=AUTHORIZED",
+            "APPROVED_FOR_GENERATION",
         ),
     ],
 )

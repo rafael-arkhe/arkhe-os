@@ -19,6 +19,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -256,6 +257,11 @@ def _validate_record(schema: dict[str, Any], record: dict[str, Any]) -> list[str
                     errors.append(
                         f"$.domain_metrology_controls.{ctrl} deve ser true para domínio {dom}"
                     )
+        mvt = record.get("mandatory_verification_tracks", [])
+        if isinstance(mvt, list) and len(mvt) != len(set(mvt)):
+            errors.append(
+                "$.mandatory_verification_tracks: itens duplicados proibidos (uniqueItems: true)"
+            )
 
     # Invariantes cross-field obrigatórios (sempre executados em modo fail-closed)
     cw = record.get("calibration_window", {})
@@ -742,3 +748,24 @@ def test_all_12_blocked_literature_categories_block_h4_h6_promotion(
         f"{blocked_class} promovido para {h4_plus_state} com h4_plus_eligible=False "
         "deveria ser rejeitado fail-closed!"
     )
+
+
+def test_fallback_unique_items_mandatory_verification_tracks_fails_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Exercita explicitamente o ramo fallback stdlib para uniqueItems em mandatory_verification_tracks."""
+    monkeypatch.setattr(sys.modules[__name__], "Draft202012Validator", None)
+    schema = _load_schema()
+
+    valid = _make_valid_record("H01")
+    assert _validate_record(schema, valid) == []
+
+    dup_tracks = _make_valid_record("H01")
+    dup_tracks["mandatory_verification_tracks"] = [
+        "VT02_DIMENSIONAL_AND_PHYSICAL_CONSISTENCY",
+        "VT02_DIMENSIONAL_AND_PHYSICAL_CONSISTENCY",
+    ]
+    errors = _validate_record(schema, dup_tracks)
+    assert any(
+        "$.mandatory_verification_tracks" in err and "uniqueItems: true" in err for err in errors
+    ), f"FAIL_CLOSED: fallback deveria rejeitar trilhas duplicadas; erros={errors}"

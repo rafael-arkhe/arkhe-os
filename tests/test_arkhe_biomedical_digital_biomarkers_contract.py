@@ -124,6 +124,24 @@ EXPECTED_BIAS_DISPARITY_STATES = (
     "NOT_ASSESSED",
     "UNMITIGATED_DISPARITY",
 )
+EXPECTED_TOP_LEVEL_RECORD_DEFS = (
+    "DHT_ACQUISITION_RECORD",
+    "BRIDGING_TEST_RECORD",
+    "BIAS_AUDIT_RECORD",
+)
+UNRESOLVED_UNITS_OF_ANALYSIS = frozenset(
+    {
+        "UNKNOWN",
+        "UNRESOLVED",
+        "UNSPECIFIED",
+        "MIXED",
+        "AMBIGUOUS",
+        "TBD",
+        "NONE",
+        "N/A",
+        "NA",
+    }
+)
 UTC_9_DIGITS_RE = re.compile(
     r"^(?P<year>[0-9]{4})-(?P<month>0[1-9]|1[0-2])-(?P<day>0[1-9]|[12][0-9]|3[01])"
     r"T(?P<hour>[01][0-9]|2[0-3]):(?P<minute>[0-5][0-9]):(?P<second>[0-5][0-9])"
@@ -366,13 +384,26 @@ def _valid_bridging_test_envelope(
     observed_drift_ppm: int = 4500,
     max_allowed_drift_ppm: int = 10000,
     drift_exceeds_threshold: bool = False,
+    correlation_only: bool = False,
+    agreement_metric_present: bool = True,
     source_maturity_level: str = "B4",
     target_maturity_level: str = "B4",
     destination_inheritance_blocked: bool = False,
+    destination_cou_status: str | None = None,
     evidence_inheritance_status: str = "INHERITANCE_ALLOWED_FOR_DECLARED_SCOPE",
     reviewer_decision: str = "PENDING_INDEPENDENT_REVIEW",
     envelope_maturity_level: str = "B2",
 ) -> dict[str, Any]:
+    if destination_cou_status is None:
+        if (
+            destination_inheritance_blocked
+            or equivalence_verdict in ("NOT_EQUIVALENT", "INSUFFICIENT_EVIDENCE")
+            or protocol_outcome in ("FAIL", "INCONCLUSIVE", "INSUFFICIENT_EVIDENCE", "NOT_RUN")
+            or drift_exceeds_threshold
+        ):
+            destination_cou_status = "NOT_ESTABLISHED"
+        else:
+            destination_cou_status = "PENDING_INDEPENDENT_REVIEW"
     phase_digest = "sha256:" + "1" * 64
     source_cou_digest = "sha256:" + "2" * 64
     dest_cou_digest = "sha256:" + "3" * 64
@@ -461,6 +492,8 @@ def _valid_bridging_test_envelope(
                     "uncertainty_ci_lower_ppm": max(0, observed_drift_ppm - 1000),
                     "uncertainty_ci_upper_ppm": observed_drift_ppm + 1000,
                     "confidence_level_ppm": 950000,
+                    "correlation_only": correlation_only,
+                    "agreement_metric_present": agreement_metric_present,
                 },
                 "denominators_and_coverage": {
                     "total_evaluated_units": 120,
@@ -476,6 +509,7 @@ def _valid_bridging_test_envelope(
                     "equivalence_verdict": equivalence_verdict,
                     "protocol_outcome": protocol_outcome,
                     "destination_inheritance_blocked": destination_inheritance_blocked,
+                    "destination_cou_status": destination_cou_status,
                     "source_cou_downgraded": False,
                 },
                 "reviewer_decision": {
@@ -504,6 +538,10 @@ def _valid_bias_audit_envelope(
     disparity_flag: bool = True,
     mitigation_actions: list[dict[str, Any]] | None = None,
     promotion_blocked_until_mitigated: bool = True,
+    eligible_count: int = 160,
+    observed_count: int = 124,
+    analyzed_count: int = 112,
+    unit_of_analysis: str = "SYNTHETIC_PARTICIPANT",
 ) -> dict[str, Any]:
     if mitigation_actions is None:
         if disparity_state == "DISPARITY_FOUND":
@@ -611,6 +649,10 @@ def _valid_bias_audit_envelope(
                 "denominators": {
                     "total_target_units": 160,
                     "total_observed_units": 124,
+                    "eligible_count": eligible_count,
+                    "observed_count": observed_count,
+                    "analyzed_count": analyzed_count,
+                    "unit_of_analysis": unit_of_analysis,
                     "evaluated_subgroups_count": 4,
                     "underpowered_subgroups_count": 1,
                 },
@@ -661,6 +703,165 @@ def _valid_bias_audit_envelope(
     return envelope
 
 
+def _validate_bridging_semantics(rec: dict[str, Any]) -> None:
+    """Validador semântico fail-closed de BRIDGING_TEST_RECORD (Camada 3)."""
+    groups = rec["bridging_groups"]
+    res = groups["results_and_uncertainty"]
+    denom = groups["denominators_and_coverage"]
+    concl = groups["bridging_conclusion"]
+    src_cou = groups["source_cou_ref"]
+    dst_cou = groups["destination_cou_ref"]
+    rev = groups["reviewer_decision"]
+
+    if res["uncertainty_ci_lower_ppm"] > res["uncertainty_ci_upper_ppm"]:
+        raise ValueError(
+            "FAIL_CLOSED: uncertainty_ci_lower_ppm > uncertainty_ci_upper_ppm em bridging"
+        )
+    if denom["paired_observations_count"] > denom["total_evaluated_units"]:
+        raise ValueError(
+            "FAIL_CLOSED: paired_observations_count > total_evaluated_units em bridging"
+        )
+    if res["correlation_only"] and res["agreement_metric_present"]:
+        raise ValueError(
+            "FAIL_CLOSED: correlation_only=true contradiz agreement_metric_present=true em bridging"
+        )
+    if concl["equivalence_verdict"] in (
+        "EQUIVALENT",
+        "EQUIVALENT_WITH_CALIBRATION_OFFSET",
+    ) and (res["correlation_only"] or not res["agreement_metric_present"]):
+        raise ValueError(
+            "FAIL_CLOSED: correlação isolada não satisfaz concordância; "
+            "EQUIVALENT exige agreement_metric_present=true e correlation_only=false"
+        )
+    drift_over = res["observed_drift_ppm"] > res["max_allowed_drift_ppm"]
+    if drift_over and not res["drift_exceeds_threshold"]:
+        raise ValueError(
+            "FAIL_CLOSED: observed_drift_ppm > max_allowed_drift_ppm exige "
+            "drift_exceeds_threshold=true"
+        )
+    blocked_trigger = (
+        concl["equivalence_verdict"] in ("NOT_EQUIVALENT", "INSUFFICIENT_EVIDENCE")
+        or concl["protocol_outcome"] in ("FAIL", "INCONCLUSIVE", "INSUFFICIENT_EVIDENCE", "NOT_RUN")
+        or drift_over
+    )
+    if blocked_trigger:
+        if not concl["destination_inheritance_blocked"]:
+            raise ValueError(
+                "FAIL_CLOSED: NOT_EQUIVALENT/INSUFFICIENT_EVIDENCE ou deriva exige "
+                "destination_inheritance_blocked=true"
+            )
+        if concl["destination_cou_status"] != "NOT_ESTABLISHED":
+            raise ValueError(
+                "FAIL_CLOSED: destination_cou_status deve permanecer NOT_ESTABLISHED em "
+                "NOT_EQUIVALENT/INSUFFICIENT_EVIDENCE ou deriva"
+            )
+        if dst_cou["evidence_inheritance_status"] == "INHERITANCE_ALLOWED_FOR_DECLARED_SCOPE":
+            raise ValueError(
+                "FAIL_CLOSED: herança ao COU de destino deve ser bloqueada em "
+                "NOT_EQUIVALENT/INSUFFICIENT_EVIDENCE"
+            )
+        if rev["decision"] == "TRANSFER_ACCEPTED_FOR_DECLARED_SCOPE":
+            raise ValueError(
+                "FAIL_CLOSED: decisão do revisor não pode aceitar transferência quando "
+                "bridging falha ou tem evidência insuficiente"
+            )
+    if not src_cou["source_cou_status_preserved"] or not src_cou["source_cou_digest_immutable"]:
+        raise ValueError("FAIL_CLOSED: COU de origem deve permanecer imutável e preservado")
+    if concl["source_cou_downgraded"]:
+        raise ValueError("FAIL_CLOSED: bridging jamais pode rebaixar o COU de origem")
+
+
+def _validate_bias_audit_semantics(rec: dict[str, Any]) -> None:
+    """Validador semântico fail-closed de BIAS_AUDIT_RECORD (Camada 3)."""
+    groups = rec["bias_audit_groups"]
+    strat = groups["stratification_subgroups"]
+    denom = groups["denominators"]
+    unc = groups["uncertainty_quantification"]
+    perf = groups["performance_summary"]
+    cov = groups["coverage_assessment"]
+    disp = groups["disparity_determination"]
+    mit = groups["mitigation_governance"]
+
+    if str(disp.get("disparity_state", "")).strip().upper() == "EQUITABLE":
+        raise ValueError(
+            "FAIL_CLOSED: conclusão EQUITABLE é explicitamente proibida em BIAS_AUDIT_RECORD"
+        )
+    for entry in strat["subgroup_results"]:
+        if str(entry.get("disparity_state", "")).strip().upper() == "EQUITABLE":
+            raise ValueError(
+                "FAIL_CLOSED: conclusão EQUITABLE é explicitamente proibida em subgrupos de "
+                "BIAS_AUDIT_RECORD"
+            )
+
+    unit = denom.get("unit_of_analysis")
+    if (
+        not isinstance(unit, str)
+        or not unit.strip()
+        or unit.strip().upper() in UNRESOLVED_UNITS_OF_ANALYSIS
+    ):
+        raise ValueError(
+            f"FAIL_CLOSED: UNIT_OF_ANALYSIS_UNRESOLVED: unit_of_analysis inválido ou não "
+            f"resolvido ({unit!r})"
+        )
+
+    eligible_count = denom["eligible_count"]
+    observed_count = denom["observed_count"]
+    analyzed_count = denom["analyzed_count"]
+    if (
+        observed_count != denom["total_observed_units"]
+        or eligible_count > denom["total_target_units"]
+    ):
+        raise ValueError(
+            "FAIL_CLOSED: DENOMINATOR_DEFINITION_AMBIGUOUS: divergência entre "
+            "eligible_count/observed_count e total_target_units/total_observed_units"
+        )
+    if not (eligible_count >= observed_count >= analyzed_count):
+        raise ValueError(
+            "FAIL_CLOSED: DENOMINATOR_RECONCILIATION_FAILED: exige "
+            "eligible_count >= observed_count >= analyzed_count "
+            f"(recebido eligible={eligible_count}, observed={observed_count}, "
+            f"analyzed={analyzed_count})"
+        )
+
+    if unc["ci_lower_ppm"] > unc["ci_upper_ppm"]:
+        raise ValueError("FAIL_CLOSED: ci_lower_ppm > ci_upper_ppm em BIAS_AUDIT_RECORD")
+    if perf["best_subgroup_error_rate_ppm"] > perf["worst_subgroup_error_rate_ppm"]:
+        raise ValueError(
+            "FAIL_CLOSED: best_subgroup_error_rate_ppm > worst_subgroup_error_rate_ppm"
+        )
+
+    min_size = strat["minimum_subgroup_size"]
+    for entry in strat["subgroup_results"]:
+        if entry["coverage_status"] != "NOT_ASSESSED" and entry["sample_size"] < min_size:
+            if not entry["below_minimum_subgroup_size"]:
+                raise ValueError(
+                    "FAIL_CLOSED: subgrupo abaixo de minimum_subgroup_size deve marcar "
+                    "below_minimum_subgroup_size=true"
+                )
+            if entry["disparity_state"] != "INSUFFICIENT_EVIDENCE":
+                raise ValueError(
+                    "FAIL_CLOSED: subgrupo abaixo de minimum_subgroup_size deve receber "
+                    "INSUFFICIENT_EVIDENCE"
+                )
+
+    if disp["disparity_state"] == "NO_DISPARITY_DETECTED_WITHIN_POWER" and (
+        cov["coverage_status"] != "ADEQUATE"
+    ):
+        raise ValueError(
+            "FAIL_CLOSED: NO_DISPARITY_DETECTED_WITHIN_POWER exige coverage_status=ADEQUATE"
+        )
+    if disp["disparity_state"] == "DISPARITY_FOUND" and len(mit["mitigation_actions"]) == 0:
+        raise ValueError("FAIL_CLOSED: DISPARITY_FOUND exige mitigation_actions[] não vazio")
+    if disp["disparity_state"] in (
+        "UNMITIGATED_DISPARITY",
+        "INSUFFICIENT_EVIDENCE",
+        "NOT_ASSESSED",
+    ) and (not mit["promotion_blocked_until_mitigated"]):
+        raise ValueError(
+            f"FAIL_CLOSED: {disp['disparity_state']} exige promotion_blocked_until_mitigated=true"
+        )
+
+
 def validate_record_semantics(envelope: dict[str, Any], validator: Any) -> None:
     """Valida envelope via JSON Schema Draft 2020-12 e aplica invariantes semânticos fail-closed."""
     _assert_no_python_floats(envelope)
@@ -683,101 +884,9 @@ def validate_record_semantics(envelope: dict[str, Any], validator: Any) -> None:
         if wear["metric_semantics"] == recv["metric_semantics"]:
             raise ValueError("FAIL_CLOSED: wear_time_ratio e received_data_ratio colapsados")
     elif kind == "BRIDGING_TEST_RECORD":
-        groups = rec["bridging_groups"]
-        res = groups["results_and_uncertainty"]
-        denom = groups["denominators_and_coverage"]
-        concl = groups["bridging_conclusion"]
-        src_cou = groups["source_cou_ref"]
-        dst_cou = groups["destination_cou_ref"]
-        rev = groups["reviewer_decision"]
-
-        if res["uncertainty_ci_lower_ppm"] > res["uncertainty_ci_upper_ppm"]:
-            raise ValueError(
-                "FAIL_CLOSED: uncertainty_ci_lower_ppm > uncertainty_ci_upper_ppm em bridging"
-            )
-        if denom["paired_observations_count"] > denom["total_evaluated_units"]:
-            raise ValueError(
-                "FAIL_CLOSED: paired_observations_count > total_evaluated_units em bridging"
-            )
-        drift_over = res["observed_drift_ppm"] > res["max_allowed_drift_ppm"]
-        if drift_over and not res["drift_exceeds_threshold"]:
-            raise ValueError(
-                "FAIL_CLOSED: observed_drift_ppm > max_allowed_drift_ppm exige "
-                "drift_exceeds_threshold=true"
-            )
-        blocked_trigger = (
-            concl["equivalence_verdict"] in ("NOT_EQUIVALENT", "INSUFFICIENT_EVIDENCE")
-            or concl["protocol_outcome"]
-            in ("FAIL", "INCONCLUSIVE", "INSUFFICIENT_EVIDENCE", "NOT_RUN")
-            or drift_over
-        )
-        if blocked_trigger:
-            if not concl["destination_inheritance_blocked"]:
-                raise ValueError(
-                    "FAIL_CLOSED: NOT_EQUIVALENT/INSUFFICIENT_EVIDENCE ou deriva exige "
-                    "destination_inheritance_blocked=true"
-                )
-            if dst_cou["evidence_inheritance_status"] == "INHERITANCE_ALLOWED_FOR_DECLARED_SCOPE":
-                raise ValueError(
-                    "FAIL_CLOSED: herança ao COU de destino deve ser bloqueada em "
-                    "NOT_EQUIVALENT/INSUFFICIENT_EVIDENCE"
-                )
-            if rev["decision"] == "TRANSFER_ACCEPTED_FOR_DECLARED_SCOPE":
-                raise ValueError(
-                    "FAIL_CLOSED: decisão do revisor não pode aceitar transferência quando "
-                    "bridging falha ou tem evidência insuficiente"
-                )
-        if not src_cou["source_cou_status_preserved"] or not src_cou["source_cou_digest_immutable"]:
-            raise ValueError("FAIL_CLOSED: COU de origem deve permanecer imutável e preservado")
-        if concl["source_cou_downgraded"]:
-            raise ValueError("FAIL_CLOSED: bridging jamais pode rebaixar o COU de origem")
+        _validate_bridging_semantics(rec)
     elif kind == "BIAS_AUDIT_RECORD":
-        groups = rec["bias_audit_groups"]
-        strat = groups["stratification_subgroups"]
-        unc = groups["uncertainty_quantification"]
-        perf = groups["performance_summary"]
-        cov = groups["coverage_assessment"]
-        disp = groups["disparity_determination"]
-        mit = groups["mitigation_governance"]
-
-        if unc["ci_lower_ppm"] > unc["ci_upper_ppm"]:
-            raise ValueError("FAIL_CLOSED: ci_lower_ppm > ci_upper_ppm em BIAS_AUDIT_RECORD")
-        if perf["best_subgroup_error_rate_ppm"] > perf["worst_subgroup_error_rate_ppm"]:
-            raise ValueError(
-                "FAIL_CLOSED: best_subgroup_error_rate_ppm > worst_subgroup_error_rate_ppm"
-            )
-
-        min_size = strat["minimum_subgroup_size"]
-        for entry in strat["subgroup_results"]:
-            if entry["coverage_status"] != "NOT_ASSESSED" and entry["sample_size"] < min_size:
-                if not entry["below_minimum_subgroup_size"]:
-                    raise ValueError(
-                        "FAIL_CLOSED: subgrupo abaixo de minimum_subgroup_size deve marcar "
-                        "below_minimum_subgroup_size=true"
-                    )
-                if entry["disparity_state"] != "INSUFFICIENT_EVIDENCE":
-                    raise ValueError(
-                        "FAIL_CLOSED: subgrupo abaixo de minimum_subgroup_size deve receber "
-                        "INSUFFICIENT_EVIDENCE"
-                    )
-
-        if disp["disparity_state"] == "NO_DISPARITY_DETECTED_WITHIN_POWER" and (
-            cov["coverage_status"] != "ADEQUATE"
-        ):
-            raise ValueError(
-                "FAIL_CLOSED: NO_DISPARITY_DETECTED_WITHIN_POWER exige coverage_status=ADEQUATE"
-            )
-        if disp["disparity_state"] == "DISPARITY_FOUND" and len(mit["mitigation_actions"]) == 0:
-            raise ValueError("FAIL_CLOSED: DISPARITY_FOUND exige mitigation_actions[] não vazio")
-        if disp["disparity_state"] in (
-            "UNMITIGATED_DISPARITY",
-            "INSUFFICIENT_EVIDENCE",
-            "NOT_ASSESSED",
-        ) and (not mit["promotion_blocked_until_mitigated"]):
-            raise ValueError(
-                f"FAIL_CLOSED: {disp['disparity_state']} exige "
-                "promotion_blocked_until_mitigated=true"
-            )
+        _validate_bias_audit_semantics(rec)
 
 
 def validate_digital_biomarkers_schema_contract(repo_root: Path) -> dict[str, Any]:
@@ -795,6 +904,10 @@ def validate_digital_biomarkers_schema_contract(repo_root: Path) -> dict[str, An
         errors.append(f"$id inválido: {schema.get('$id')!r}")
 
     _check_closed_objects_and_no_floats(schema, "$", errors)
+    if schema.get("unevaluatedProperties") is not False:
+        errors.append(
+            "$: raiz do schema deve declarar unevaluatedProperties: false (DEP-I01..I08/G3)"
+        )
 
     contract = schema.get("x-arkhe-contract", {})
     if contract.get("contract_id") != "ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001":
@@ -823,9 +936,14 @@ def validate_digital_biomarkers_schema_contract(repo_root: Path) -> dict[str, An
         errors.append("trava INDEPENDENT_SCIENTIFIC_REVIEW=PENDING_SUBMISSION ausente")
 
     defs = schema.get("$defs", {})
-    for req_def in ("DHT_ACQUISITION_RECORD", "BRIDGING_TEST_RECORD", "BIAS_AUDIT_RECORD"):
+    for req_def in EXPECTED_TOP_LEVEL_RECORD_DEFS:
         if req_def not in defs:
             errors.append(f"$defs.{req_def} ausente")
+        elif defs[req_def].get("unevaluatedProperties") is not False:
+            errors.append(
+                f"$defs.{req_def}: sub-registro de topo deve declarar "
+                "unevaluatedProperties: false (DEP-I01..I08/G3)"
+            )
 
     if tuple(defs.get("MaturityLevel", {}).get("enum", [])) != EXPECTED_MATURITY_LEVELS:
         errors.append("$defs.MaturityLevel deve enumerar exatamente B0..B6")
@@ -864,12 +982,25 @@ def validate_digital_biomarkers_schema_contract(repo_root: Path) -> dict[str, An
     return schema
 
 
-def test_schema_structure_closed_objects_and_no_floats() -> None:
+def test_schema_structure_closed_objects_and_no_floats(tmp_path: Path) -> None:
     schema = validate_digital_biomarkers_schema_contract(REPO_ROOT)
     validator = _build_validator(schema)
     validate_record_semantics(_valid_dht_acquisition_envelope(), validator)
     validate_record_semantics(_valid_bridging_test_envelope(), validator)
     validate_record_semantics(_valid_bias_audit_envelope(), validator)
+
+    # Remover unevaluatedProperties: false da raiz ou de qualquer sub-registro de topo deve falhar closed
+    target = tmp_path / SCHEMA_REL_PATH
+    target.parent.mkdir(parents=True, exist_ok=True)
+    for removal_target in (None, *EXPECTED_TOP_LEVEL_RECORD_DEFS):
+        tampered = copy.deepcopy(schema)
+        if removal_target is None:
+            tampered.pop("unevaluatedProperties", None)
+        else:
+            tampered["$defs"][removal_target].pop("unevaluatedProperties", None)
+        target.write_text(json.dumps(tampered, indent=2), encoding="utf-8")
+        with pytest.raises(ValueError, match="unevaluatedProperties: false"):
+            validate_digital_biomarkers_schema_contract(tmp_path)
 
 
 def test_dht_quality_fail_excluded_from_primary_analysis() -> None:
@@ -1057,6 +1188,69 @@ def test_bridging_not_equivalent_or_drift_downgrades_ceiling_to_b2() -> None:
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_record_semantics(missing_phase, validator)
 
+    # Correlação isolada não satisfaz concordância: EQUIVALENT exige agreement_metric_present=true
+    corr_only_equivalent = _valid_bridging_test_envelope(
+        equivalence_verdict="EQUIVALENT",
+        protocol_outcome="PASS",
+        correlation_only=True,
+        agreement_metric_present=False,
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(corr_only_equivalent, validator)
+    with pytest.raises(ValueError, match="correlação isolada não satisfaz concordância"):
+        _validate_bridging_semantics(corr_only_equivalent["record"])
+
+    # Contraditório correlation_only=True com agreement_metric_present=True deve falhar closed
+    contradictory_corr = _valid_bridging_test_envelope(
+        equivalence_verdict="EQUIVALENT",
+        protocol_outcome="PASS",
+        correlation_only=True,
+        agreement_metric_present=True,
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(contradictory_corr, validator)
+
+    # Correlação isolada em INSUFFICIENT_EVIDENCE com destination_cou_status=NOT_ESTABLISHED é aceita
+    corr_only_insuff = _valid_bridging_test_envelope(
+        equivalence_verdict="INSUFFICIENT_EVIDENCE",
+        protocol_outcome="INSUFFICIENT_EVIDENCE",
+        correlation_only=True,
+        agreement_metric_present=False,
+        destination_inheritance_blocked=True,
+        destination_cou_status="NOT_ESTABLISHED",
+        evidence_inheritance_status="REASSESSMENT_REQUIRED",
+        reviewer_decision="REASSESSMENT_REQUIRED",
+    )
+    validate_record_semantics(corr_only_insuff, validator)
+
+    # NOT_EQUIVALENT e INSUFFICIENT_EVIDENCE devem manter destination_cou_status=NOT_ESTABLISHED
+    bad_dest_not_eq = copy.deepcopy(blocked_not_eq)
+    bad_dest_not_eq["record"]["bridging_groups"]["bridging_conclusion"][
+        "destination_cou_status"
+    ] = "SCOPED_BRIDGING_CANDIDATE"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(bad_dest_not_eq, validator)
+    with pytest.raises(ValueError, match="NOT_ESTABLISHED"):
+        _validate_bridging_semantics(bad_dest_not_eq["record"])
+
+    bad_dest_insuff = copy.deepcopy(blocked_insuff)
+    bad_dest_insuff["record"]["bridging_groups"]["bridging_conclusion"][
+        "destination_cou_status"
+    ] = "PENDING_INDEPENDENT_REVIEW"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(bad_dest_insuff, validator)
+
+    # Propriedade extra sob unevaluatedProperties: false na raiz e em BRIDGING_TEST_RECORD falha closed
+    extra_root_prop = _valid_bridging_test_envelope()
+    extra_root_prop["unexpected_root_field"] = "forbidden"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(extra_root_prop, validator)
+
+    extra_bridging_prop = _valid_bridging_test_envelope()
+    extra_bridging_prop["record"]["unexpected_bridging_field"] = "forbidden"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(extra_bridging_prop, validator)
+
 
 def test_bias_audit_mandatory_b3_plus_insufficient_data_and_mitigation() -> None:
     """F06/F03/EX-I03: valida obrigatoriedade em B3–B6, 12 grupos de auditoria de viés,
@@ -1227,6 +1421,73 @@ def test_bias_audit_mandatory_b3_plus_insufficient_data_and_mitigation() -> None
         bad_ts_env["recorded_at_utc"] = bad_ts
         with pytest.raises(ValueError, match="FAIL_CLOSED"):
             validate_record_semantics(bad_ts_env, validator)
+
+    # Reconciliação de denominadores: eligible_count < observed_count < analyzed_count falha closed
+    for eligible_c, observed_c, analyzed_c in (
+        (100, 124, 130),
+        (100, 124, 112),
+        (160, 124, 130),
+    ):
+        bad_denom_recon = _valid_bias_audit_envelope(
+            eligible_count=eligible_c,
+            observed_count=observed_c,
+            analyzed_count=analyzed_c,
+        )
+        with pytest.raises(ValueError, match="DENOMINATOR_RECONCILIATION_FAILED"):
+            validate_record_semantics(bad_denom_recon, validator)
+
+    # Definição ambígua de denominadores (divergência entre total_* e eligible/observed) falha closed
+    ambiguous_observed = _valid_bias_audit_envelope(
+        eligible_count=160,
+        observed_count=120,
+        analyzed_count=112,
+    )
+    with pytest.raises(ValueError, match="DENOMINATOR_DEFINITION_AMBIGUOUS"):
+        validate_record_semantics(ambiguous_observed, validator)
+
+    ambiguous_eligible = _valid_bias_audit_envelope(
+        eligible_count=200,
+        observed_count=124,
+        analyzed_count=112,
+    )
+    with pytest.raises(ValueError, match="DENOMINATOR_DEFINITION_AMBIGUOUS"):
+        validate_record_semantics(ambiguous_eligible, validator)
+
+    # unit_of_analysis não resolvida falha closed com UNIT_OF_ANALYSIS_UNRESOLVED
+    for unresolved_unit in ("UNKNOWN", "UNRESOLVED", "MIXED"):
+        bad_unit_env = _valid_bias_audit_envelope(unit_of_analysis=unresolved_unit)
+        with pytest.raises(ValueError, match="UNIT_OF_ANALYSIS_UNRESOLVED"):
+            validate_record_semantics(bad_unit_env, validator)
+
+    # Conclusão EQUITABLE deve ser rejeitada explicitamente (Camada 1 e Camada 3)
+    equitable_env = _valid_bias_audit_envelope()
+    equitable_env["record"]["bias_audit_groups"]["disparity_determination"]["disparity_state"] = (
+        "EQUITABLE"
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(equitable_env, validator)
+    with pytest.raises(ValueError, match="EQUITABLE"):
+        _validate_bias_audit_semantics(equitable_env["record"])
+
+    equitable_subgroup_env = _valid_bias_audit_envelope()
+    equitable_subgroup_env["record"]["bias_audit_groups"]["stratification_subgroups"][
+        "subgroup_results"
+    ][0]["disparity_state"] = "EQUITABLE"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(equitable_subgroup_env, validator)
+    with pytest.raises(ValueError, match="EQUITABLE"):
+        _validate_bias_audit_semantics(equitable_subgroup_env["record"])
+
+    # Propriedade extra sob unevaluatedProperties: false na raiz e em BIAS_AUDIT_RECORD falha closed
+    extra_root_bias = _valid_bias_audit_envelope()
+    extra_root_bias["unexpected_root_field"] = "forbidden"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(extra_root_bias, validator)
+
+    extra_bias_rec = _valid_bias_audit_envelope()
+    extra_bias_rec["record"]["unexpected_bias_field"] = "forbidden"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_record_semantics(extra_bias_rec, validator)
 
 
 def test_epistemic_locks_and_four_object_separation_fail_closed() -> None:

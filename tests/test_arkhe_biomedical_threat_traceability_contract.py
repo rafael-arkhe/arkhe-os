@@ -19,6 +19,8 @@ omissão, adulteração, drift de `$id` ou relaxamento de travas epistêmicas.
 from __future__ import annotations
 
 import copy
+import hashlib
+import hmac
 import json
 import re
 from datetime import datetime, timezone
@@ -141,6 +143,11 @@ DOMAIN_DNP_CODES: dict[str, tuple[str, ...]] = {
 }
 SYNTHETIC_PROHIBITED_STAGES: frozenset[str] = frozenset({"B3", "B4", "B5", "B6"})
 SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+SAFE_UINT_MAX = 9_007_199_254_740_991
+COU_DIGEST_DOMAIN_SEPARATOR = "ARKHE:BIOMEDICAL:COU:V1"
+COU_DIGEST_EXCLUDED_FIELDS: frozenset[str] = frozenset(
+    {"cou_digest", "signature_refs", "signature_envelope"}
+)
 UTC_9_DIGITS_RE = re.compile(
     r"^(?P<year>[0-9]{4})-(?P<month>0[1-9]|1[0-2])-(?P<day>0[1-9]|[12][0-9]|3[01])"
     r"T(?P<hour>[01][0-9]|2[0-3]):(?P<minute>[0-5][0-9]):(?P<second>[0-5][0-9])"
@@ -691,6 +698,103 @@ def _has_v3_outside_digital_biomarkers(payload: Any) -> bool:
     return _contains_dime_v3_value(payload)
 
 
+def _utf16_code_unit_key(text: str) -> tuple[int, ...]:
+    """Chave de ordenação RFC 8785 §3.2.3 por unidades UTF-16 unsigned (big-endian)."""
+    raw = text.encode("utf-16-be")
+    return tuple(int.from_bytes(raw[i : i + 2], "big") for i in range(0, len(raw), 2))
+
+
+def _serialize_jcs_string(value: str) -> str:
+    """Serializa string JSON conforme RFC 8785 (JCS)."""
+    out: list[str] = ['"']
+    for ch in value:
+        code = ord(ch)
+        if ch == '"':
+            out.append('\\"')
+        elif ch == "\\":
+            out.append("\\\\")
+        elif code == 0x08:
+            out.append("\\b")
+        elif code == 0x09:
+            out.append("\\t")
+        elif code == 0x0A:
+            out.append("\\n")
+        elif code == 0x0C:
+            out.append("\\f")
+        elif code == 0x0D:
+            out.append("\\r")
+        elif code < 0x20:
+            out.append(f"\\u{code:04x}")
+        else:
+            out.append(ch)
+    out.append('"')
+    return "".join(out)
+
+
+def _serialize_jcs(value: Any) -> str:
+    """Serializa recursivamente para RFC 8785 JCS no domínio sem ponto flutuante."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        if value < 0 or value > SAFE_UINT_MAX:
+            raise BiomedicalContractGuardError(
+                f"inteiro fora do domínio seguro [0..2^53-1] na canonicalização JCS: {value}"
+            )
+        return str(value)
+    if isinstance(value, str):
+        return _serialize_jcs_string(value)
+    if isinstance(value, list):
+        return "[" + ",".join(_serialize_jcs(item) for item in value) + "]"
+    if isinstance(value, dict):
+        sorted_keys = sorted(value.keys(), key=_utf16_code_unit_key)
+        parts = [f"{_serialize_jcs_string(k)}:{_serialize_jcs(value[k])}" for k in sorted_keys]
+        return "{" + ",".join(parts) + "}"
+    raise BiomedicalContractGuardError(
+        f"tipo não permitido na canonicalização JCS biomédica (DEP-I05): {type(value).__name__}"
+    )
+
+
+def compute_cou_payload_jcs_sha256(payload: dict[str, Any]) -> str:
+    """Recalcula `sha256:` + `SHA-256("ARKHE:BIOMEDICAL:COU:V1" || 0x00 || JCS(COU_DIGEST_INPUT))`."""
+    digest_input = {k: v for k, v in payload.items() if k not in COU_DIGEST_EXCLUDED_FIELDS}
+    canon_bytes = _serialize_jcs(digest_input).encode("utf-8")
+    digest_hex = hashlib.sha256(
+        COU_DIGEST_DOMAIN_SEPARATOR.encode("ascii") + b"\x00" + canon_bytes
+    ).hexdigest()
+    return f"sha256:{digest_hex}"
+
+
+def _check_cou_digest_verification_state(payload: dict[str, Any], *, label: str) -> None:
+    """Bloqueia fail-closed (DEP-I05/F05) `DIGEST_MATCH` sem correspondência JCS/SHA-256 real."""
+    state = payload.get("digest_verification_state")
+    declared_digest = payload.get("cou_digest")
+    if state == "DIGEST_FORMAT_VALID":
+        if not isinstance(declared_digest, str) or not SHA256_RE.match(declared_digest):
+            raise BiomedicalContractGuardError(
+                f"violação DEP-I05/F05 em {label}: DIGEST_FORMAT_VALID exige cou_digest no formato "
+                f"sha256:<64-hex> (obtido={declared_digest!r})"
+            )
+        return
+    if state != "DIGEST_MATCH":
+        return
+
+    if not isinstance(declared_digest, str) or not SHA256_RE.match(declared_digest):
+        raise BiomedicalContractGuardError(
+            f"violação DEP-I05/F05 em {label}: DIGEST_MATCH com cou_digest inválido "
+            f"(obtido={declared_digest!r})"
+        )
+
+    recomputed = compute_cou_payload_jcs_sha256(payload)
+    if not hmac.compare_digest(recomputed, declared_digest):
+        raise BiomedicalContractGuardError(
+            f"violação DEP-I05/F05 (digest laundering) em {label}: digest_verification_state='DIGEST_MATCH' "
+            f"declarado com cou_digest divergente do recálculo JCS/SHA-256 "
+            f"(declarado={declared_digest!r}, recalculado={recomputed!r})"
+        )
+
+
 def _check_fixture_v3_scope(fixture: dict[str, Any]) -> None:
     """Falha fechado se qualquer fixture CT-* ou DD-* declarar V3, V3+, DiMe_V3 ou DiMe_V3_PLUS."""
     fid = fixture.get("fixture_id", "")
@@ -835,6 +939,12 @@ def evaluate_cou_fixture_s1_s2(
         _validate_real_utc_nanoseconds(payload.get("created_at"))
     except ValueError:
         return ("REJECT", "ERR_BIO_INVALID_UTC_TIMESTAMP", s1_errors)
+
+    # S2.9 — DEP-I05 / F05: DIGEST_MATCH exige correspondência real com recálculo JCS/SHA-256
+    try:
+        _check_cou_digest_verification_state(payload, label=str(payload.get("cou_id", "<payload>")))
+    except BiomedicalContractGuardError:
+        return ("REJECT", "ERR_BIO_DIGEST_LAUNDERING", s1_errors)
 
     if s1_errors:
         return ("REJECT", "ERR_BIO_S1_SCHEMA_VIOLATION", s1_errors)
@@ -1018,6 +1128,7 @@ def validate_biomedical_threat_fixtures_contract(repo_root: Path = REPO_ROOT) ->
             raise BiomedicalContractGuardError(f"cou_payload ausente em {fid}")
 
         _check_fixture_v3_scope(fixture)
+        _check_cou_digest_verification_state(payload, label=fid)
 
         decision, error_code, s1_errors = evaluate_cou_fixture_s1_s2(
             payload, validator=s1_validator, repo_root=repo_root
@@ -1377,6 +1488,56 @@ def test_v3_and_dime_v3_outside_digital_biomarkers_fail_closed(tmp_path: Path) -
         None,
         [],
     )
+
+
+def test_digest_match_without_jcs_sha256_recalculation_fails_closed(tmp_path: Path) -> None:
+    """DEP-I05/F05: bloqueia DIGEST_MATCH sem recálculo JCS/SHA-256 real em todos os 9 fixtures."""
+    original = _load_artifact()
+    _, s1_validator = _load_cou_s1_validator(REPO_ROOT)
+
+    # 1. Todos os 9 fixtures em disco declaram DIGEST_FORMAT_VALID (nunca DIGEST_MATCH placeholder)
+    for fixture in original["fixtures"]:
+        assert fixture["cou_payload"]["digest_verification_state"] == "DIGEST_FORMAT_VALID"
+
+    # 2. Mutar qualquer um dos 9 fixtures placeholder para DIGEST_MATCH falha fechado (INDETERMINATE)
+    for idx, fixture in enumerate(original["fixtures"]):
+        fid = fixture["fixture_id"]
+        mutated = copy.deepcopy(original)
+        mutated["fixtures"][idx]["cou_payload"]["digest_verification_state"] = "DIGEST_MATCH"
+        _write_artifact(tmp_path, mutated)
+        with pytest.raises(BiomedicalContractGuardError, match="DEP-I05/F05") as exc_info:
+            validate_biomedical_threat_fixtures_contract(tmp_path)
+        assert exc_info.value.verdict == "INDETERMINATE"
+        assert fid in str(exc_info.value)
+
+    # 3. evaluate_cou_fixture_s1_s2 também rejeita DIGEST_MATCH sem recálculo correspondente
+    dd_pos_laundered = copy.deepcopy(original["fixtures"][0]["cou_payload"])
+    dd_pos_laundered["digest_verification_state"] = "DIGEST_MATCH"
+    assert evaluate_cou_fixture_s1_s2(dd_pos_laundered, validator=s1_validator) == (
+        "REJECT",
+        "ERR_BIO_DIGEST_LAUNDERING",
+        [],
+    )
+
+    # 4. Controle positivo: DIGEST_MATCH com cou_digest recalculado via JCS/SHA-256 é aceito
+    mutated_valid = copy.deepcopy(original)
+    dd_pos_real = mutated_valid["fixtures"][0]["cou_payload"]
+    dd_pos_real["digest_verification_state"] = "DIGEST_MATCH"
+    dd_pos_real["cou_digest"] = compute_cou_payload_jcs_sha256(dd_pos_real)
+    assert evaluate_cou_fixture_s1_s2(dd_pos_real, validator=s1_validator) == (
+        "ALLOW",
+        None,
+        [],
+    )
+    _write_artifact(tmp_path, mutated_valid)
+    validate_biomedical_threat_fixtures_contract(tmp_path)
+
+    # 5. Adulteração após recálculo real volta a falhar fechado sob DIGEST_MATCH
+    mutated_tampered = copy.deepcopy(mutated_valid)
+    mutated_tampered["fixtures"][0]["cou_payload"]["cou_id"] = "cou-dd-tampered-after-digest"
+    _write_artifact(tmp_path, mutated_tampered)
+    with pytest.raises(BiomedicalContractGuardError, match="DEP-I05/F05"):
+        validate_biomedical_threat_fixtures_contract(tmp_path)
 
 
 def _extract_tm_block(doc_text: str, begin_marker: str, end_marker: str) -> str:

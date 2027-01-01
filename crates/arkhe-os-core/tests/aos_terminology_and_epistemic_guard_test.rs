@@ -12574,3 +12574,229 @@ fn enforces_aos_pqc_transition_policy_v0_1_fail_closed() {
         "REJECT_FAIL_CLOSED sem rejection_code explícito deve ser rejeitado"
     );
 }
+
+fn canonical_json_compact(value: &Value, out: &mut String) {
+    match value {
+        Value::Object(map) => {
+            out.push('{');
+            let mut entries: Vec<(&String, &Value)> = map.iter().collect();
+            entries.sort_by(|(a, _), (b, _)| a.cmp(b));
+            for (idx, (k, v)) in entries.into_iter().enumerate() {
+                if idx > 0 {
+                    out.push(',');
+                }
+                out.push_str(&serde_json::to_string(k).expect("chave JSON válida deve serializar"));
+                out.push(':');
+                canonical_json_compact(v, out);
+            }
+            out.push('}');
+        }
+        Value::Array(items) => {
+            out.push('[');
+            for (idx, item) in items.iter().enumerate() {
+                if idx > 0 {
+                    out.push(',');
+                }
+                canonical_json_compact(item, out);
+            }
+            out.push(']');
+        }
+        _ => {
+            out.push_str(
+                &serde_json::to_string(value).expect("escalar JSON válido deve serializar"),
+            );
+        }
+    }
+}
+
+fn sha256_prefixed_bytes(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(bytes);
+    format!("sha256:{}", hex::encode(digest))
+}
+
+/// Teste consumidor fail-closed: consome o corpus canônico
+/// `docs/contracts/fixtures/aos-post-g0-fixtures-v0.1.json` em paridade com
+/// `scripts/verify_aos_homologation_package.py`, verificando travas epistêmicas,
+/// cobertura fechada `AOS-FX-001..040`, digests SHA-256 dos 8 schemas pós-G0 e
+/// de todos os payloads canônicos, e conformidade positiva/negativa contra os schemas.
+#[test]
+fn test_post_g0_fixtures_corpus_digest_and_schema_parity() {
+    let root = repo_root();
+    let corpus_path = root.join("docs/contracts/fixtures/aos-post-g0-fixtures-v0.1.json");
+    let corpus_raw = fs::read_to_string(&corpus_path).unwrap_or_else(|err| {
+        panic!(
+            "corpus canônico pós-G0 obrigatório ausente ou ilegível em {}: {err}",
+            corpus_path.display()
+        )
+    });
+    let corpus: Value =
+        serde_json::from_str(&corpus_raw).expect("corpus pós-G0 deve ser JSON válido");
+
+    // 1. Travas epistêmicas preservadas (AOS-I20).
+    for (field, expected) in [
+        ("schema_version", "aos.post_g0.fixtures.v0.1"),
+        ("corpus_id", "AOS-POST-G0-FIXTURES-v0.1"),
+        ("package_id", "AOS-HOMOLOGATION-PACKAGE"),
+        ("substrate", "ARKHE-OS / LINUX-KERNEL-SUBSTRATE"),
+        ("epistemic_status", "SPECIFIED_DRAFT"),
+        ("implementation_status", "NOT_AUTHORIZED"),
+        ("tests_status", "NOT_RUN"),
+        ("homologation_status", "NOT_ESTABLISHED"),
+        ("freeze_status", "FREEZE_NOT_AUTHORIZED"),
+        (
+            "epistemic_lock",
+            "SPECIFIED_DRAFT != IMPLEMENTED != VERIFIED_IN_SCOPE",
+        ),
+        (
+            "pref_pei_epistemic_lock",
+            "PREF/PEI != prova criptográfica ou garantia formal de não-vazamento",
+        ),
+    ] {
+        assert_eq!(
+            corpus.get(field).and_then(Value::as_str),
+            Some(expected),
+            "corpus pós-G0 deve preservar {field} == {expected}"
+        );
+    }
+
+    // 2. Paridade de SHA-256 dos 8 schemas pós-G0 em disco.
+    let post_g0_schemas: [(&str, &str); 8] = [
+        ("AOS-HW-001", "docs/contracts/AOS-HW-001.schema.json"),
+        ("AOS-BOOT-001", "docs/contracts/AOS-BOOT-001.schema.json"),
+        ("AOS-PROC-001", "docs/contracts/AOS-PROC-001.schema.json"),
+        ("AOS-MEM-001", "docs/contracts/AOS-MEM-001.schema.json"),
+        ("AOS-IPC-001", "docs/contracts/AOS-IPC-001.schema.json"),
+        ("AOS-DEV-001", "docs/contracts/AOS-DEV-001.schema.json"),
+        ("AOS-FS-001", "docs/contracts/AOS-FS-001.schema.json"),
+        (
+            "AOS-EVIDENCE-001",
+            "docs/contracts/AOS-EVIDENCE-001.schema.json",
+        ),
+    ];
+
+    let declared_schema_digests = corpus
+        .pointer("/canonical_digests/schema_sha256")
+        .and_then(Value::as_object)
+        .expect("canonical_digests.schema_sha256 deve ser objeto");
+    assert_eq!(
+        declared_schema_digests.len(),
+        post_g0_schemas.len(),
+        "canonical_digests.schema_sha256 deve conter exatamente 8 schemas pós-G0"
+    );
+
+    let mut loaded_schemas: BTreeMap<&str, Value> = BTreeMap::new();
+    for (contract_id, rel_path) in post_g0_schemas {
+        let abs_path = root.join(rel_path);
+        let raw_bytes = fs::read(&abs_path)
+            .unwrap_or_else(|err| panic!("falha ao ler schema {rel_path}: {err}"));
+        let live_sha = sha256_prefixed_bytes(&raw_bytes);
+        assert_eq!(
+            declared_schema_digests
+                .get(rel_path)
+                .and_then(Value::as_str),
+            Some(live_sha.as_str()),
+            "paridade de digest SHA-256 falhou para {rel_path}"
+        );
+        loaded_schemas.insert(contract_id, load_contract_schema(rel_path));
+    }
+
+    // 3. Cobertura integral AOS-FX-001..040, paridade de payload_sha256 e validação de schema.
+    let fixtures = corpus
+        .get("fixtures")
+        .and_then(Value::as_array)
+        .expect("campo fixtures deve ser array");
+    assert_eq!(
+        fixtures.len(),
+        40,
+        "corpus pós-G0 deve conter exatamente 40 envelopes AOS-FX-001..040"
+    );
+
+    let mut seen_case_ids: BTreeSet<String> = BTreeSet::new();
+    let mut pos_counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut neg_counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut total_cases = 0usize;
+
+    for (idx, fx) in fixtures.iter().enumerate() {
+        let expected_fid = format!("AOS-FX-{:03}", idx + 1);
+        assert_eq!(
+            fx.get("fixture_id").and_then(Value::as_str),
+            Some(expected_fid.as_str()),
+            "fixture_id fora de ordem na posição {idx}"
+        );
+
+        let cases = fx
+            .get("cases")
+            .and_then(Value::as_array)
+            .expect("cada fixture deve conter lista de cases");
+        assert!(
+            !cases.is_empty(),
+            "{expected_fid} deve declarar ao menos um caso"
+        );
+
+        for case in cases {
+            total_cases += 1;
+            let case_id = case
+                .get("case_id")
+                .and_then(Value::as_str)
+                .expect("case_id obrigatório");
+            assert!(
+                seen_case_ids.insert(case_id.to_string()),
+                "case_id duplicado no corpus pós-G0: {case_id}"
+            );
+
+            let contract_id = case
+                .get("contract_id")
+                .and_then(Value::as_str)
+                .expect("contract_id obrigatório");
+            let schema = loaded_schemas
+                .get(contract_id)
+                .unwrap_or_else(|| panic!("contract_id desconhecido em {case_id}: {contract_id}"));
+            let expected_valid = case
+                .get("expected_valid")
+                .and_then(Value::as_bool)
+                .expect("expected_valid booleano obrigatório");
+            let declared_sha = case
+                .get("payload_sha256")
+                .and_then(Value::as_str)
+                .expect("payload_sha256 obrigatório");
+            let payload = case.get("payload").expect("payload obrigatório");
+
+            let mut canonical = String::new();
+            canonical_json_compact(payload, &mut canonical);
+            let computed_sha = sha256_prefixed_bytes(canonical.as_bytes());
+            assert_eq!(
+                declared_sha, computed_sha,
+                "paridade de payload_sha256 falhou para {case_id}"
+            );
+
+            let validation = validate_against_schema(schema, payload, case_id);
+            assert_eq!(
+                validation.is_ok(),
+                expected_valid,
+                "divergência de validação Draft 2020-12 em {case_id} ({contract_id}): esperado={expected_valid}, resultado={validation:?}"
+            );
+
+            if expected_valid {
+                *pos_counts.entry(contract_id.to_string()).or_insert(0) += 1;
+            } else {
+                *neg_counts.entry(contract_id.to_string()).or_insert(0) += 1;
+            }
+        }
+    }
+
+    assert_eq!(
+        corpus.get("total_cases").and_then(Value::as_u64),
+        Some(total_cases as u64),
+        "total_cases declarado deve coincidir com o número real de casos"
+    );
+
+    for (contract_id, _) in post_g0_schemas {
+        let pos = pos_counts.get(contract_id).copied().unwrap_or(0);
+        let neg = neg_counts.get(contract_id).copied().unwrap_or(0);
+        assert!(
+            pos >= 1 && neg >= 1,
+            "contrato pós-G0 {contract_id} deve ter casos positivos e negativos no corpus (pos={pos}, neg={neg})"
+        );
+    }
+}

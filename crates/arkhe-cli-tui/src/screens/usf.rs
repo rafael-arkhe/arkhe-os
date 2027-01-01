@@ -1195,9 +1195,28 @@ impl UsfStudioState {
     pub fn exit_agi_mode(&mut self) -> String {
         self.agi_mode = false;
         self.agi.active_modal = None;
+        self.agi.close_command_palette();
         self.selected = 0;
         self.active_modal = None;
         self.record_audit(format!("USF P7 · {}", self.active_view.title()))
+    }
+
+    pub fn toggle_command_palette(&mut self) -> String {
+        if self.agi.command_palette_open {
+            self.agi.close_command_palette();
+            self.record_audit("Command Center S8 fechado".to_string())
+        } else {
+            self.agi_mode = true;
+            self.active_modal = None;
+            self.agi.active_modal = None;
+            self.agi.open_command_palette();
+            self.record_audit("Command Center S8 (Ctrl+K) aberto".to_string())
+        }
+    }
+
+    pub fn close_command_palette(&mut self) -> String {
+        self.agi.close_command_palette();
+        self.record_audit("Command Center S8 fechado".to_string())
     }
 
     pub fn open_agi_modal(&mut self, modal: UsfAgiModalKind) -> String {
@@ -1974,7 +1993,15 @@ impl UsfStudioState {
     }
 
     /// Alterna entre a matriz de 14 testes `FS-*` e o catálogo detalhado de 35 vetores `NEG-001..035`.
+    /// No modo AGI, alterna o filtro `NEG` da Timeline Causal JCS do `WormGraph`.
     pub fn toggle_conformance_neg_catalog(&mut self) -> String {
+        if self.agi_mode {
+            let neg_only = self.agi.toggle_wormgraph_neg_filter();
+            return self.record_audit(format!(
+                "WormGraph Timeline Causal JCS · filtro NEG={}",
+                if neg_only { "ATIVO" } else { "TODOS" }
+            ));
+        }
         self.agi_mode = false;
         self.agi.active_modal = None;
         self.selected = 0;
@@ -2364,6 +2391,15 @@ impl UsfStudioState {
 
     pub fn trigger_tertiary_action(&mut self) -> UsfActionOutcome {
         if self.agi_mode {
+            let decision = self
+                .agi
+                .evaluate_containment_now(&self.telemetry_evaluation);
+            if !decision.allowed {
+                return UsfActionOutcome::Notice(self.record_audit(format!(
+                    "Contenção bloqueada [{}]: {}",
+                    decision.status_code, decision.reason_pt_br
+                )));
+            }
             return UsfActionOutcome::RequireConfirm(self.build_agi_containment_confirm_action());
         }
         match self.active_view {

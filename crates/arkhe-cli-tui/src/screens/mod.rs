@@ -17,14 +17,23 @@ pub use usf::{
 };
 pub use usf_agi::{ArkheUsfAgiJcsExporter, UsfAgiState};
 pub use usf_agi_contract::{
-    evaluate_action_gate_dispatch, evaluate_agi_epistemic_status, evaluate_model_registry_action,
-    validate_agi_jcs_payload, ActionGateDispatchDecision, ActionGateDispatchRequest,
+    evaluate_action_gate_dispatch, evaluate_action_gate_funnel, evaluate_agi_epistemic_status,
+    evaluate_containment_request, evaluate_model_registry_action, validate_agi_jcs_payload,
+    validate_p2p_honesty, ActionGateDispatchDecision, ActionGateDispatchRequest,
     ActionGateDispatchVerdict, ActionGateHoldQueueEntry, ActionGateId, ActionGateQueueState,
-    AgiCatalogItem, AgiCatalogItemSnapshot, AgiContainmentOperation, AgiEpistemicStatus,
+    ActionGateStage, ActionGateStageStatus, AgiAuditReadinessSummary, AgiCatalogItem,
+    AgiCatalogItemSnapshot, AgiContainmentDecision, AgiContainmentOperation, AgiContainmentRequest,
+    AgiEpistemicStatus, CommandPaletteAction, CommandPaletteCategory, CommandPaletteEntry,
+    ContainmentStage, DpgS1RejectionEntry, DpgS1Telemetry, ModelPromotionTwoStepState,
     ModelRegistryActionDecision, ModelRegistryActionRequest, ModelRegistryOperation,
-    UsfAgiJcsExportPayload, UsfAgiJcsExporter, UsfAgiModalKind, UsfAgiSubView,
-    VirtaxFirecrackerSummary, CANONICAL_AGI_ITEMS, DEFAULT_MAX_CALIBRATION_ECE_BP,
-    USF_AGI_JCS_EXPORT_SCHEMA_V1,
+    P2pAdmissionStatus, P2pFabricState, P2pJobProtocolStatus, P2pNatTransportStatus,
+    P2pNodeBoundary, P2pPeerRecord, UsfAgiJcsExportPayload, UsfAgiJcsExporter, UsfAgiModalKind,
+    UsfAgiSubView, VirtaxFirecrackerSummary, WorkerSuspensionState, WormGraphCausalNode,
+    AGITB_SIGNALS_TOTAL, ARKHE_JOB_PROTOCOL_V01, CANONICAL_AGI_ITEMS,
+    CANONICAL_COMMAND_PALETTE_ENTRIES, CANONICAL_WORMGRAPH_CAUSAL_TIMELINE,
+    DEFAULT_MAX_CALIBRATION_ECE_BP, O06_CHECKLIST_TOTAL, SYMMETRIC_NAT_HOLE_PUNCH_LIMIT,
+    USF_AGI_JCS_EXPORT_SCHEMA_V1, USF_EPISTEMIC_SEPARATION_NOTICE, USF_LOCAL_BITLLM_ENDPOINT,
+    USF_NATIVE_NODE_LABEL,
 };
 pub use usf_contract::{
     TelemetryEvaluation, TelemetryFreshnessStatus, UsfAcMatrixTelemetryV1, UsfCategoryFilter,

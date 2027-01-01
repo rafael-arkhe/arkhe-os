@@ -6,6 +6,7 @@
 > - **`status`:** `SPECIFIED_DRAFT`
 > - **`IMPLEMENTATION`:** `NOT_AUTHORIZED` (`IMPLEMENTATION = NOT_AUTHORIZED`)
 > - **`FREEZE`:** `NOT_AUTHORIZED` (`FREEZE = NOT_AUTHORIZED`)
+> - **`pqc_transition_policy`:** `"AOS-PQC-TRANSITION-POLICY-v0.1"` (vínculo normativo aditivo: corte `2028-01-01`, perfis alvo `HYBRID_ED25519_ML_DSA_65` / `ML-DSA-65` (`ML_DSA_65`), mantendo `WSS-I01..WSS-I12` e `WSS-INT-I01..WSS-INT-I08` intactos no Gate `G0`)
 > - **`authority_plane_member`:** `false` (estritamente **fora do `Authority Plane`**)
 > - **Bloqueio normativo:** nenhuma biblioteca de transporte WSS (`tokio-tungstenite` ou equivalente) nem envio de transações externas é autorizado enquanto o **Gate G0** permanecer aberto.
 > - **Catálogo vinculado:** [`docs/contracts/AOS-WSS-ENDPOINT-REGISTRY-v0.1.json`](./AOS-WSS-ENDPOINT-REGISTRY-v0.1.json)
@@ -95,6 +96,17 @@ A Camada C vincula o transporte WSS aos contratos centrais do Arkhe-OS (`AOS-AUT
    - *Failover* entre endpoints nunca dispara *retry* automático cego em efeitos `NON_IDEMPOTENT` (`ERR_WSS_BLIND_RETRY_FORBIDDEN`); a reconciliação segue `R0–R8`.
    - Nenhum estado crítico (efeito ou `nonce`) pode existir apenas em memória volátil da conexão (`ERR_WSS_VOLATILE_CONNECTION_STATE`, `ERR_WSS_VOLATILE_NONCE_STATE`).
 
+### 3.4 Vínculo Normativo de Transição PQC (`AOS-PQC-TRANSITION-POLICY-v0.1`, corte `2028-01-01`)
+
+Sem alterar os contratos ou vetores canônicos do Gate `G0` (`AOS-AUTH-001`, `AOS-EFFECT-001`, `AOS-RECOVERY-001`) e preservando integralmente `SPECIFIED_DRAFT`, `IMPLEMENTATION = NOT_AUTHORIZED`, `FREEZE = NOT_AUTHORIZED` (`FREEZE_NOT_AUTHORIZED`) e `authority_plane_member = false`:
+
+1. **Política Vinculada:** envelopes criptográficos da Camada C (`layer_c_arkhe_contracts`) obedecem de forma *fail-closed* à política **`AOS-PQC-TRANSITION-POLICY-v0.1`** (`docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json`, `NIST Catalog v0.1.0`, data de corte **`2028-01-01`** / `2028-01-01T00:00:00Z`).
+2. **Perfis Fechados e Corte `2028-01-01`:** o conjunto fechado de perfis de assinatura alinhado a `AOS-JSON-C14N-1-PROFILE.json` é exclusivamente:
+   - `ED25519` (`deprecated` até `2027-12-31`; `disallowed` para novas assinaturas e emissão de envelopes de capability na Camada C a partir de `2028-01-01`, com rejeição *fail-closed* `ED25519_SIGN_DISALLOWED_POST_2028`, exercitada pelo vetor negativo `NEG-PQC-ED25519-POST-2028`; `verify` pós-corte restrito a `legacy-use` com `legacy-provenance` pré-corte);
+   - `HYBRID_ED25519_ML_DSA_65` (`Ed25519 + ML-DSA-65`, política `BOTH_SIGNATURES_REQUIRED_FAIL_CLOSED`);
+   - `ML_DSA_65` (`ML-DSA-65`, FIPS 204).
+3. **Separação de Fronteira:** a transição PQC na Camada C **não** transfere autoridade ao transporte (`Conexão segura ≠ autorização`, `WSS-I01`, `WSS-INT-I01`) e preserva integralmente `ACK != COMPLETED` e `UNCONFIRMED`.
+
 ---
 
 ## 4. Matriz de Invariantes (`WSS-I01..WSS-I12`) e Cobertura Adversarial
@@ -132,6 +144,7 @@ Toda execução do *harness* de homologação produz artefatos determinísticos:
 Este contrato é verificado automaticamente pela suíte determinística offline:
 
 - **`tests/test_juno_wss_endpoint_conformance.py`** (executada automaticamente em `.github/workflows/contracts-guard.yml` sob o padrão `tests/test_*wss*.py`)
-- **`tools/juno_wss_conformance.py --self-check`**
+- **`tools/juno_wss_conformance.py --self-test --json`** (e alias `--self-check`, incluindo o vetor negativo `NEG-PQC-ED25519-POST-2028`)
+- **`scripts/verify_aos_pqc_transition_policy.py --self-test --json`** (e `tests/test_aos_pqc_transition_policy_verifier.py`)
 
 Se este arquivo for removido, se qualquer cláusula normativa das 3 camadas (A, B ou C) ou da trava arquitetural for enfraquecida, ou se qualquer controle adversarial de `WSS-I01..WSS-I12` for removido, a suíte consumidora falha imediatamente.

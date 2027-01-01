@@ -13,7 +13,6 @@ Valida o verificador CLI determinístico offline de `AOS-HOMOLOGATION-PACKAGE-v0
 
 from __future__ import annotations
 
-import ast
 import copy
 import hashlib
 import json
@@ -33,7 +32,6 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import verify_aos_homologation_package as verifier  # noqa: E402
-import verify_aos_post_g0_fixtures as post_g0_verifier  # noqa: E402
 
 SCRIPT_PATH = REPO_ROOT / "scripts/verify_aos_homologation_package.py"
 SCHEMA_PATH = REPO_ROOT / verifier.DEFAULT_SCHEMA_REL
@@ -323,10 +321,9 @@ def test_contracts_guard_workflow_enforces_homologation_verifier_and_suite() -> 
     assert (
         "python3 -O scripts/verify_aos_homologation_package.py --self-test --json" in workflow_text
     )
-    assert "python3 -O scripts/verify_aos_post_g0_fixtures.py --self-test --json" in workflow_text
     assert (
         "python3 -O scripts/verify_aos_homologation_package.py --verify-post-g0-fixtures --json"
-        not in workflow_text
+        in workflow_text
     )
 
 
@@ -818,172 +815,187 @@ def test_rejects_ed25519_only_homologation_report_post_2028_cutoff(tmp_path: Pat
     ]
 
 
-POST_G0_SCRIPT_PATH = REPO_ROOT / "scripts/verify_aos_post_g0_fixtures.py"
+DUPLICATE_POST_G0_SCRIPT_PATH = REPO_ROOT / "scripts/verify_aos_post_g0_fixtures.py"
 POST_G0_CORPUS_PATH = REPO_ROOT / "docs/contracts/fixtures/aos-post-g0-fixtures-v0.1.json"
 CORE_G0_CONTRACTS: frozenset[str] = frozenset(
     {"AOS-AUTH-001", "AOS-EFFECT-001", "AOS-RECOVERY-001"}
 )
+EXPECTED_POST_G0_SELF_TEST_MUTATIONS: dict[str, str] = {
+    "negative_post_g0_drop_fixture_aos_fx_040": "POST_G0_FIXTURE_COVERAGE_INVALID",
+    "negative_post_g0_flip_positive_case_to_invalid": "POST_G0_EXPECTATION_MISMATCH",
+    "negative_post_g0_flip_negative_case_to_valid": "POST_G0_EXPECTATION_MISMATCH",
+    "negative_post_g0_tamper_epistemic_freeze_lock": "POST_G0_EPISTEMIC_LOCK_VIOLATED",
+    "negative_post_g0_open_schema_additional_properties": "UNKNOWN_FIELD_REJECTED",
+    "negative_post_g0_drift_contract_fixture_catalog": "POST_G0_CONTRACT_FIXTURE_CATALOG_MISMATCH",
+    "negative_strict_json_duplicate_keys": "SCHEMA_VALIDATION_FAILED",
+    "negative_strict_json_nan_constant": "SCHEMA_VALIDATION_FAILED",
+}
 
 
-def _run_post_g0_cli_optimized(*args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, "-O", str(POST_G0_SCRIPT_PATH), *args],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
+def test_post_g0_single_ssot_no_duplicate_verifier_script() -> None:
+    """Teste consumidor fail-closed: garante SSOT único pós-G0 e impede reintrodução de validador paralelo."""
+    _require(
+        SCRIPT_PATH.is_file(),
+        "verificador SSOT scripts/verify_aos_homologation_package.py ausente",
+    )
+    _require(
+        POST_G0_CORPUS_PATH.is_file(),
+        "corpus canônico pós-G0 ausente em docs/contracts/fixtures/aos-post-g0-fixtures-v0.1.json",
+    )
+    _require(
+        not DUPLICATE_POST_G0_SCRIPT_PATH.exists(),
+        "FAIL_CLOSED: validador paralelo proibido reintroduzido em "
+        "scripts/verify_aos_post_g0_fixtures.py; o único motor SSOT pós-G0 é "
+        "scripts/verify_aos_homologation_package.py",
+    )
+    parallel_post_g0_scripts = sorted(
+        p.relative_to(REPO_ROOT).as_posix() for p in (REPO_ROOT / "scripts").glob("*post_g0*.py")
+    )
+    _require(
+        parallel_post_g0_scripts == [],
+        f"FAIL_CLOSED: script(s) paralelo(s) de validação pós-G0 proibidos em scripts/: "
+        f"{parallel_post_g0_scripts!r}",
+    )
+
+    workflow_text = WORKFLOW_PATH.read_text(encoding="utf-8")
+    _require(
+        "verify_aos_post_g0_fixtures.py" not in workflow_text,
+        "FAIL_CLOSED: .github/workflows/contracts-guard.yml não pode referenciar "
+        "scripts/verify_aos_post_g0_fixtures.py após consolidação no SSOT",
+    )
+    _require(
+        "python3 -O scripts/verify_aos_homologation_package.py --self-test --json" in workflow_text,
+        "FAIL_CLOSED: comando SSOT --self-test --json ausente em contracts-guard.yml",
+    )
+    _require(
+        "python3 -O scripts/verify_aos_homologation_package.py --verify-post-g0-fixtures --json"
+        in workflow_text,
+        "FAIL_CLOSED: comando SSOT --verify-post-g0-fixtures --json ausente em contracts-guard.yml",
     )
 
 
-def test_post_g0_cli_cross_validation_matches_homologation_catalog() -> None:
-    """Teste consumidor obrigatório: falha se o corpus ou verificador pós-G0 forem removidos."""
-    assert POST_G0_SCRIPT_PATH.is_file(), "scripts/verify_aos_post_g0_fixtures.py ausente"
-    assert POST_G0_CORPUS_PATH.is_file(), (
-        "docs/contracts/fixtures/aos-post-g0-fixtures-v0.1.json ausente"
+def test_homologation_verifier_self_test_and_post_g0_under_python_O(tmp_path: Path) -> None:
+    """Teste consumidor fail-closed: valida --self-test e --verify-post-g0-fixtures sob python3 -O."""
+    _require(
+        POST_G0_CORPUS_PATH.is_file(),
+        "docs/contracts/fixtures/aos-post-g0-fixtures-v0.1.json ausente",
     )
 
-    run1 = _run_post_g0_cli_optimized("--self-test", "--json")
-    run2 = _run_post_g0_cli_optimized("--self-test", "--json")
-    assert run1.returncode == 0, run1.stderr
-    assert run2.returncode == 0, run2.stderr
-    assert run1.stdout == run2.stdout
+    # 1. --self-test --json sob python3 -O: determinismo + todas as mutações negativas pós-G0 consolidadas.
+    st_run1 = _run_cli_optimized("--self-test", "--json")
+    st_run2 = _run_cli_optimized("--self-test", "--json")
+    _require(st_run1.returncode == 0, f"--self-test falhou: {st_run1.stdout}\n{st_run1.stderr}")
+    _require(
+        st_run2.returncode == 0, f"--self-test (2ª) falhou: {st_run2.stdout}\n{st_run2.stderr}"
+    )
+    _require(st_run1.stdout == st_run2.stdout, "--self-test --json não determinístico sob -O")
 
-    payload = json.loads(run1.stdout)
-    assert payload["passed"] is True
-    assert payload["status"] == "VERIFIED_SELF_TEST"
-    assert payload["mode"] == "self_test"
-    assert payload["violations"] == []
-    assert payload["substrate"] == verifier.CANONICAL_SUBSTRATE
-    assert payload["pref_pei_epistemic_lock"] == verifier.PREF_PEI_DISCLAIMER
-    assert payload["corpus_sha256"].startswith("sha256:")
+    st_payload = json.loads(st_run1.stdout)
+    _require(st_payload["passed"] is True, "--self-test deve passar")
+    _require(st_payload["status"] == "VERIFIED_SELF_TEST", f"status={st_payload['status']!r}")
+    _require(st_payload["mode"] == "self_test", f"mode={st_payload['mode']!r}")
+    _require(st_payload["violations"] == [], f"violações={st_payload['violations']!r}")
+    _require(st_payload["substrate"] == verifier.CANONICAL_SUBSTRATE, "substrato divergente")
+    _require(
+        st_payload["pref_pei_epistemic_lock"] == verifier.PREF_PEI_DISCLAIMER,
+        "trava PREF/PEI divergente",
+    )
 
+    st_summary = st_payload["self_test_summary"]
+    _require(st_summary["schema_verified"] is True, "schema_verified deve ser True")
+    _require(st_summary["post_g0_fixtures_verified"] is True, "post_g0_fixtures_verified=False")
+    _require(st_summary["cases_failed"] == 0, f"cases_failed={st_summary['cases_failed']}")
+    _require(
+        st_summary["cases_passed"] == st_summary["cases_total"],
+        "cases_passed deve igualar cases_total",
+    )
+
+    cases_by_id = {item["case_id"]: item for item in st_summary["cases"]}
+    for case_id, expected_code in EXPECTED_POST_G0_SELF_TEST_MUTATIONS.items():
+        _require(
+            case_id in cases_by_id,
+            f"mutação negativa pós-G0 obrigatória ausente no --self-test: {case_id!r}",
+        )
+        entry = cases_by_id[case_id]
+        _require(entry["passed"] is True, f"mutação negativa {case_id!r} não passou: {entry!r}")
+        _require(
+            entry["expected_code"] == expected_code and expected_code in entry["observed_codes"],
+            f"mutação {case_id!r} deve rejeitar com {expected_code!r}: {entry!r}",
+        )
+
+    # 2. --verify-post-g0-fixtures --json sob python3 -O: 81/81 casos e 40/40 fixtures.
+    pg_run1 = _run_cli_optimized("--verify-post-g0-fixtures", "--json")
+    pg_run2 = _run_cli_optimized("--verify-post-g0-fixtures", "--json")
+    _require(pg_run1.returncode == 0, f"--verify-post-g0-fixtures falhou: {pg_run1.stdout}")
+    _require(pg_run2.returncode == 0, f"--verify-post-g0-fixtures (2ª) falhou: {pg_run2.stdout}")
+    _require(
+        pg_run1.stdout == pg_run2.stdout,
+        "--verify-post-g0-fixtures --json não determinístico sob -O",
+    )
+
+    pg_payload = json.loads(pg_run1.stdout)
+    _require(pg_payload["passed"] is True, "verificação pós-G0 deve passar")
+    _require(pg_payload["status"] == "VERIFIED_POST_G0_FIXTURES", "status pós-G0 inesperado")
+    _require(pg_payload["violations"] == [], f"violações pós-G0: {pg_payload['violations']!r}")
+
+    pg_summary = pg_payload["post_g0_fixtures_summary"]
     expected_post_g0_contracts = [
         cid for cid in verifier.REQUIRED_CONTRACTS if cid not in CORE_G0_CONTRACTS
     ]
-    assert len(expected_post_g0_contracts) == 8
-    assert payload["contracts_verified"] == expected_post_g0_contracts
-    assert sorted(payload["schema_sha256"].keys()) == sorted(expected_post_g0_contracts)
-    assert payload["fixture_catalog"] == list(verifier.REQUIRED_FIXTURES)
+    _require(len(expected_post_g0_contracts) == 8, "devem existir exatamente 8 contratos pós-G0")
+    _require(
+        sorted(pg_summary["contract_case_counts"].keys()) == sorted(expected_post_g0_contracts),
+        "contratos pós-G0 verificados divergem do catálogo canônico",
+    )
+    _require(
+        pg_summary["cases_total"] == 81, f"esperado 81 casos, obtido {pg_summary['cases_total']}"
+    )
+    _require(
+        pg_summary["cases_passed"] == 81,
+        f"esperado 81 aprovados, obtido {pg_summary['cases_passed']}",
+    )
+    _require(
+        pg_summary["cases_failed"] == 0, f"esperado 0 falhas, obtido {pg_summary['cases_failed']}"
+    )
+    _require(pg_summary["fixtures_expected"] == 40, "fixtures_expected deve ser 40")
+    _require(pg_summary["fixtures_count"] == 40, "fixtures_count deve ser 40")
 
-    coverage = payload["coverage_summary"]
-    assert coverage["contracts_count"] == 8
-    assert coverage["fixtures_expected_count"] == 40
-    assert coverage["fixtures_covered_count"] == 40
-    assert coverage["cases_positive"] > 0
-    assert coverage["cases_negative"] > 0
-    assert coverage["cases_total"] == coverage["cases_positive"] + coverage["cases_negative"]
-
-    self_test = payload["self_test_summary"]
-    assert self_test["corpus_verified"] is True
-    assert self_test["cases_failed"] == 0
-    assert self_test["cases_total"] >= 8
-    assert self_test["cases_passed"] == self_test["cases_total"]
-
-    workflow_text = WORKFLOW_PATH.read_text(encoding="utf-8")
-    assert "scripts/verify_aos_post_g0_fixtures.py" in workflow_text
-    assert "python3 -O scripts/verify_aos_post_g0_fixtures.py --self-test --json" in workflow_text
-
-
-def test_post_g0_cli_rejects_missing_bom_duplicate_keys_and_tampered_corpus(
-    tmp_path: Path,
-) -> None:
+    # 3. Rejeição fail-closed de corpus ausente, UTF-8 BOM, chaves duplicadas e corpus adulterado.
     missing = tmp_path / "missing.json"
-    proc_missing = _run_post_g0_cli_optimized("--corpus", str(missing), "--json")
-    assert proc_missing.returncode == 1
-    assert json.loads(proc_missing.stdout)["passed"] is False
+    proc_missing = _run_cli_optimized(
+        "--verify-post-g0-fixtures", "--post-g0-fixtures", str(missing), "--json"
+    )
+    _require(proc_missing.returncode == 1, "corpus ausente deve falhar fechado")
+    _require(json.loads(proc_missing.stdout)["passed"] is False, "passed deve ser False")
 
     bom_path = tmp_path / "bom.json"
     bom_path.write_bytes(b"\xef\xbb\xbf{}")
-    proc_bom = _run_post_g0_cli_optimized("--corpus", str(bom_path), "--json")
-    assert proc_bom.returncode == 1
+    proc_bom = _run_cli_optimized(
+        "--verify-post-g0-fixtures", "--post-g0-fixtures", str(bom_path), "--json"
+    )
+    _require(proc_bom.returncode == 1, "UTF-8 BOM deve falhar fechado")
     bom_codes = {item["code"] for item in json.loads(proc_bom.stdout)["violations"]}
-    assert "STRICT_JSON_VIOLATION" in bom_codes
+    _require("SCHEMA_VALIDATION_FAILED" in bom_codes, f"código inesperado para BOM: {bom_codes!r}")
 
     dup_path = tmp_path / "dup.json"
     dup_path.write_text('{"corpus_id": "a", "corpus_id": "b"}', encoding="utf-8")
-    proc_dup = _run_post_g0_cli_optimized("--corpus", str(dup_path), "--json")
-    assert proc_dup.returncode == 1
+    proc_dup = _run_cli_optimized(
+        "--verify-post-g0-fixtures", "--post-g0-fixtures", str(dup_path), "--json"
+    )
+    _require(proc_dup.returncode == 1, "chaves duplicadas devem falhar fechado")
     dup_codes = {item["code"] for item in json.loads(proc_dup.stdout)["violations"]}
-    assert "STRICT_JSON_VIOLATION" in dup_codes
+    _require("SCHEMA_VALIDATION_FAILED" in dup_codes, f"código inesperado para dup: {dup_codes!r}")
 
     tampered = json.loads(POST_G0_CORPUS_PATH.read_text(encoding="utf-8"))
     tampered["cases"][0]["expected_valid"] = not tampered["cases"][0]["expected_valid"]
     tampered_path = tmp_path / "tampered.json"
     tampered_path.write_text(json.dumps(tampered, indent=2), encoding="utf-8")
-    proc_tampered = _run_post_g0_cli_optimized("--corpus", str(tampered_path), "--json")
-    assert proc_tampered.returncode == 1
+    proc_tampered = _run_cli_optimized(
+        "--verify-post-g0-fixtures", "--post-g0-fixtures", str(tampered_path), "--json"
+    )
+    _require(proc_tampered.returncode == 1, "corpus adulterado deve falhar fechado")
     tampered_payload = json.loads(proc_tampered.stdout)
-    assert tampered_payload["passed"] is False
-    assert tampered_payload["status"] == "REJECTED_FAIL_CLOSED"
-
-
-def test_homologation_delegates_post_g0_to_single_engine(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Teste consumidor obrigatório: garante delegação ao motor único sem redefinir POST_G0_CONTRACT_SCHEMAS."""
-    # 1. Contrato público estável no módulo canônico.
+    _require(tampered_payload["passed"] is False, "passed deve ser False em corpus adulterado")
     _require(
-        hasattr(post_g0_verifier, "POST_G0_CONTRACT_SCHEMAS"),
-        "verify_aos_post_g0_fixtures deve expor POST_G0_CONTRACT_SCHEMAS",
-    )
-    _require(
-        callable(getattr(post_g0_verifier, "verify_post_g0_fixtures", None)),
-        "verify_aos_post_g0_fixtures deve expor função pública verify_post_g0_fixtures",
-    )
-
-    # 2. verify_aos_homologation_package.py não pode redefinir POST_G0_CONTRACT_SCHEMAS.
-    tree = ast.parse(SCRIPT_PATH.read_text(encoding="utf-8"), filename=str(SCRIPT_PATH))
-    redefined_targets: list[str] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Assign):
-            for target in node.targets:
-                if isinstance(target, ast.Name) and target.id == "POST_G0_CONTRACT_SCHEMAS":
-                    redefined_targets.append(target.id)
-        elif isinstance(node, ast.AnnAssign):
-            if isinstance(node.target, ast.Name) and node.target.id == "POST_G0_CONTRACT_SCHEMAS":
-                redefined_targets.append(node.target.id)
-    _require(
-        not redefined_targets,
-        "verify_aos_homologation_package.py não deve redefinir POST_G0_CONTRACT_SCHEMAS",
-    )
-    _require(
-        verifier.POST_G0_CONTRACT_SCHEMAS is post_g0_verifier.POST_G0_CONTRACT_SCHEMAS,
-        "verify_aos_homologation_package.POST_G0_CONTRACT_SCHEMAS deve referenciar o mesmo objeto canônico",
-    )
-
-    # 3. Delegação efetiva ao motor único em verify_aos_post_g0_fixtures.verify_post_g0_fixtures.
-    calls: list[tuple[Path, Path | None]] = []
-    original_verify = post_g0_verifier.verify_post_g0_fixtures
-
-    def _spy_verify(
-        repo_root: Path,
-        fixtures_path: Path | None = None,
-    ) -> post_g0_verifier.VerificationReport:
-        calls.append((repo_root, fixtures_path))
-        return original_verify(repo_root, fixtures_path=fixtures_path)
-
-    monkeypatch.setattr(post_g0_verifier, "verify_post_g0_fixtures", _spy_verify)
-    delegated_report = verifier.verify_post_g0_fixtures(REPO_ROOT)
-
-    _require(
-        len(calls) == 1,
-        f"verify_aos_homologation_package.verify_post_g0_fixtures deve delegar exatamente 1 vez "
-        f"para verify_aos_post_g0_fixtures.verify_post_g0_fixtures (chamadas={len(calls)})",
-    )
-    _require(delegated_report.passed is True, "delegação pós-G0 deve passar no corpus canônico")
-
-    canonical_report = original_verify(REPO_ROOT)
-    summary = delegated_report.post_g0_fixtures_summary or {}
-    cov = canonical_report.coverage_summary or {}
-    _require(
-        summary.get("corpus_sha256") == canonical_report.corpus_sha256,
-        "corpus_sha256 delegado deve coincidir com o motor canônico",
-    )
-    _require(
-        summary.get("cases_total") == cov.get("cases_total"),
-        "cases_total delegado deve coincidir com o motor canônico",
-    )
-    _require(
-        summary.get("fixtures_count") == cov.get("fixtures_covered_count"),
-        "fixtures_count delegado deve coincidir com o motor canônico",
+        tampered_payload["status"] == "REJECTED_FAIL_CLOSED", "status deve ser REJECTED_FAIL_CLOSED"
     )

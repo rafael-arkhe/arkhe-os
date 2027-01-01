@@ -810,7 +810,9 @@ def verify_homologation_report_and_baseline(
             "CLOSED_VERIFIED",
         )
     sep = report.get("epistemic_separation", {})
-    require_equal("report.epistemic_separation.c14n_b12_status", sep.get("c14n_b12_status"), "CLOSED_VERIFIED")
+    require_equal(
+        "report.epistemic_separation.c14n_b12_status", sep.get("c14n_b12_status"), "CLOSED_VERIFIED"
+    )
     require_equal(
         "report.epistemic_separation.implementation_gate",
         sep.get("implementation_gate"),

@@ -122,6 +122,10 @@ fn matches_supported_pattern(pattern: &str, value: &str) -> Result<bool, String>
         r"^(sha256|blake3):[0-9a-f]{64}$" => Ok(is_prefixed_digest(value, true)),
         r"^[0-9a-f]{32}$" => Ok(is_lower_hex_exact(value, 32)),
         r"^[0-9a-f]{16}$" => Ok(is_lower_hex_exact(value, 16)),
+        r"^[0-9a-f]{64}$" => Ok(is_lower_hex_exact(value, 64)),
+        r"^[0-9a-f]{128}$" => Ok(is_lower_hex_exact(value, 128)),
+        r"^[0-9a-f]{3904}$" => Ok(is_lower_hex_exact(value, 3904)),
+        r"^[0-9a-f]{6618}$" => Ok(is_lower_hex_exact(value, 6618)),
         r"^[0-9a-f]+$" => Ok(!value.is_empty()
             && value
                 .bytes()
@@ -129,13 +133,12 @@ fn matches_supported_pattern(pattern: &str, value: &str) -> Result<bool, String>
         r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?Z$" => {
             Ok(is_utc_iso_z(value))
         }
-        r"^([01][0-9]{3}|20[01][0-9]|202[0-7])-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?Z$" => {
-            Ok(is_utc_iso_z(value)
-                && value
-                    .get(0..4)
-                    .and_then(|y| y.parse::<u32>().ok())
-                    .is_some_and(|y| y < 2028))
-        }
+        r"^(202[89]|20[3-9][0-9]|2[1-9][0-9]{2}|[3-9][0-9]{3})-" => Ok(value.len() >= 5
+            && value.as_bytes()[4] == b'-'
+            && value
+                .get(0..4)
+                .and_then(|y| y.parse::<u32>().ok())
+                .is_some_and(|y| y >= 2028)),
         other => Err(format!(
             "padrão regex não suportado pelo validador fail-closed: '{other}'"
         )),
@@ -3279,13 +3282,19 @@ fn psdl_and_arbitration_schemas_compile_and_reject_n001_n004() {
     // e suporte fechado a ML_DSA_65 e HYBRID_ED25519_ML_DSA_65.
     assert_eq!(
         arb_schema
-            .pointer("/x-aos-contract/pqc_transition_policy_ref")
+            .pointer("/x-aos-contract/pqc_transition_policy/policy_id")
             .and_then(Value::as_str),
         Some("AOS-PQC-TRANSITION-POLICY-v0.1")
     );
     assert_eq!(
         arb_schema
-            .pointer("/x-aos-contract/immutable_contract_refs/pqc_transition_policy")
+            .pointer("/x-aos-contract/pqc_transition_policy/cutoff_timestamp_utc")
+            .and_then(Value::as_str),
+        Some("2028-01-01T00:00:00Z")
+    );
+    assert_eq!(
+        arb_schema
+            .pointer("/x-aos-contract/immutable_contract_refs/pqc_transition_policy_ref")
             .and_then(Value::as_str),
         Some("https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json")
     );

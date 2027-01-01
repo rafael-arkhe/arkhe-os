@@ -14,6 +14,7 @@ Executa `scripts/verify_windows11_qualification_gate.py` via `subprocess` com a 
 from __future__ import annotations
 
 import ast
+import importlib.util
 import json
 import shutil
 import subprocess
@@ -161,6 +162,131 @@ def test_cli_bundle_dir_accepts_valid_oracle_artifact(tmp_path: Path) -> None:
     assert checks_by_name["vm_bundle_dir_validation"]["details"]["files_inspected"] == 1
 
 
+def test_cli_bundle_dir_accepts_environment_lock_and_surface_approval_artifacts(
+    tmp_path: Path,
+) -> None:
+    """Modo `--bundle-dir` roteia `environment-lock.json` e `surface-approval.json` ao schema consolidado."""
+    environment_lock_payload: dict[str, Any] = {
+        "schema_version": "0.1.0",
+        "record_type": "ENVIRONMENT_LOCK_W11_BR_01_02",
+        "environment_id": "ARKHE-WIN11-WSL2-E1-001",
+        "environment_lock_status": "NOT_GENERATED",
+        "disposable_vm_only": True,
+        "host": {
+            "os_name": "Windows 11",
+            "release_version": "26H2",
+            "architecture": "x64",
+            "build_version": "26300.10253",
+            "build_major": 26300,
+            "build_revision": 10253,
+            "edition": "Pro",
+            "windows_baseline_protection_excluded": True,
+        },
+        "wsl": {
+            "wsl_generation": 2,
+            "version": "3.1.0",
+            "kernel_version": "6.18.58.1",
+            "distro_name": "ArkheExec",
+            "default_user": "arkhe-runner",
+            "network_profile": "DISABLED",
+            "wsl2_is_adversarial_sandbox": False,
+            "wsl_conf_path": "/etc/wsl.conf",
+            "wsl_conf": {
+                "automount": {"enabled": False, "mountFsTab": False},
+                "interop": {"enabled": False, "appendWindowsPath": False},
+                "user": {"default": "arkhe-runner"},
+                "boot": {"systemd": False},
+            },
+        },
+        "ubuntu_image": {
+            "distro": "Ubuntu 24.04.5 LTS Noble Numbat",
+            "architecture": "amd64",
+            "canonical_url": (
+                "https://cloud-images.ubuntu.com/wsl/releases/24.04/ubuntu-24.04.5-wsl-amd64.wsl"
+            ),
+            "gpg_verification": {
+                "status": "PENDING_VM_VERIFICATION",
+                "keyring_authority": "Canonical Ubuntu CD Image Automatic Signing Key",
+                "signature_url": (
+                    "https://cloud-images.ubuntu.com/wsl/releases/24.04/SHA256SUMS.gpg"
+                ),
+            },
+            "sha256": "HASH_PENDING",
+        },
+        "dpkg_query_dump": {
+            "command": "dpkg-query -W",
+            "collection_status": "NOT_COLLECTED",
+            "artifact_ref": "NOT_GENERATED",
+            "dump_sha256": "HASH_PENDING",
+        },
+    }
+    surface_approval_payload: dict[str, Any] = {
+        "schema_version": "0.1.0",
+        "record_type": "SURFACE_APPROVAL_RECORD_W11_BR_09",
+        "environment_id": "ARKHE-WIN11-WSL2-E1-001",
+        "approval_record_id": "w11-br-09-approval-e1-g-001",
+        "surface": "E1-G",
+        "excluded_surfaces": ["E1-H", "E1-X"],
+        "required_prerequisite_blockers": [
+            {
+                "blocker_id": br_id,
+                "status": "BLOCKED",
+                "evidence_bundle_ref": "NOT_COLLECTED",
+                "evidence_sha256": "HASH_PENDING",
+            }
+            for br_id in (
+                "W11-BR-01",
+                "W11-BR-02",
+                "W11-BR-03",
+                "W11-BR-04",
+                "W11-BR-05",
+                "W11-BR-08",
+            )
+        ],
+        "combined_approval_forbidden": True,
+        "wsl2_is_adversarial_sandbox": False,
+        "e2_privileged_effects_status": "BLOCKED",
+        "approval_state": "NOT_APPROVED",
+        "independent_reviewer": {
+            "reviewer_id": "PENDING_ASSIGNMENT",
+            "reviewer_role": "Revisor Independente de Segurança Arkhe-OS",
+            "signature_status": "PENDING_VM_EVIDENCE",
+            "signed_at_utc": "NOT_SIGNED",
+        },
+        "evidence_bundle_ref": "NOT_COLLECTED",
+    }
+
+    bundle_dir = tmp_path / "vm_qualification_bundle"
+    bundle_dir.mkdir()
+    (bundle_dir / "environment-lock.json").write_text(
+        json.dumps(environment_lock_payload, indent=2), encoding="utf-8"
+    )
+    (bundle_dir / "surface-approval.json").write_text(
+        json.dumps(surface_approval_payload, indent=2), encoding="utf-8"
+    )
+
+    proc = _run_cli_optimized("--bundle-dir", str(bundle_dir), "--json")
+    assert proc.returncode == 0, f"stderr={proc.stderr}\nstdout={proc.stdout}"
+    report = _parse_json_stdout(proc)
+
+    assert report["passed"] is True
+    assert report["mode"] == "bundle_validation"
+    checks_by_name = {item["name"]: item for item in report["checks"]}
+    bundle_check = checks_by_name["vm_bundle_dir_validation"]
+    assert bundle_check["passed"] is True
+    assert bundle_check["details"]["files_inspected"] == 2
+    assert bundle_check["details"]["validated_files"] == [
+        {
+            "artifact": "environment-lock.json",
+            "schema": "docs/contracts/windows11-vm-qualification-v0.1.schema.json",
+        },
+        {
+            "artifact": "surface-approval.json",
+            "schema": "docs/contracts/windows11-vm-qualification-v0.1.schema.json",
+        },
+    ]
+
+
 def test_cli_rejects_unregistered_windows11_artifact(tmp_path: Path) -> None:
     """Falha fechado quando existe artefato `*windows11*` fora do índice crosswalk."""
     fake_root = _copy_windows11_repo_fixture(tmp_path)
@@ -288,3 +414,319 @@ def test_cli_bundle_dir_rejects_missing_empty_and_invalid_payloads(tmp_path: Pat
     report = _parse_json_stdout(invalid_proc)
     assert report["passed"] is False
     assert any("oracle-deny-violation.json" in err for err in report["errors"])
+
+
+def test_cli_bundle_dir_routes_and_validates_w11_br04_05_06_runtime_audits(tmp_path: Path) -> None:
+    """Modo `--bundle-dir` roteia via `record_type` e valida W11-BR-04, W11-BR-05 e W11-BR-06."""
+    from tests.test_windows11_vm_qualification_schema import (
+        _sample_dynamic_dependencies_audit_post_vm,
+        _sample_e1h_user_mode_api_audit_post_vm,
+        _sample_resource_limits_enforcement_post_vm,
+    )
+
+    bundle_dir = tmp_path / "runtime_audits_bundle"
+    bundle_dir.mkdir()
+    (bundle_dir / "w11-br-04-audit.json").write_text(
+        json.dumps(_sample_dynamic_dependencies_audit_post_vm(), indent=2), encoding="utf-8"
+    )
+    (bundle_dir / "w11-br-05-limits.json").write_text(
+        json.dumps(_sample_resource_limits_enforcement_post_vm(), indent=2), encoding="utf-8"
+    )
+    (bundle_dir / "w11-br-06-e1h.json").write_text(
+        json.dumps(_sample_e1h_user_mode_api_audit_post_vm(), indent=2), encoding="utf-8"
+    )
+
+    proc = _run_cli_optimized("--bundle-dir", str(bundle_dir), "--json")
+    assert proc.returncode == 0, f"stderr={proc.stderr}\nstdout={proc.stdout}"
+    report = _parse_json_stdout(proc)
+    assert report["passed"] is True
+    checks_by_name = {item["name"]: item for item in report["checks"]}
+    assert checks_by_name["vm_bundle_dir_validation"]["details"]["files_inspected"] == 3
+
+    # Mutação negativa: ShellExecuteW encontrado em W11-BR-06 deve falhar fechado no bundle
+    bad_e1h = _sample_e1h_user_mode_api_audit_post_vm()
+    bad_e1h["static_import_table_audit"]["forbidden_imports_found"] = ["ShellExecuteW"]
+    (bundle_dir / "w11-br-06-e1h.json").write_text(json.dumps(bad_e1h, indent=2), encoding="utf-8")
+
+    bad_proc = _run_cli_optimized("--bundle-dir", str(bundle_dir), "--json")
+    assert bad_proc.returncode == 1
+    bad_report = _parse_json_stdout(bad_proc)
+    assert bad_report["passed"] is False
+    assert any("w11-br-06-e1h.json" in err for err in bad_report["errors"])
+
+
+def _valid_environment_lock_payload() -> dict[str, Any]:
+    """Retorna payload válido pré-VM de EnvironmentLockW11BR0102."""
+    return {
+        "schema_version": "0.1.0",
+        "record_type": "ENVIRONMENT_LOCK_W11_BR_01_02",
+        "environment_id": "ARKHE-WIN11-WSL2-E1-001",
+        "environment_lock_status": "NOT_GENERATED",
+        "disposable_vm_only": True,
+        "host": {
+            "os_name": "Windows 11",
+            "release_version": "26H2",
+            "architecture": "x64",
+            "build_version": "26300.10253",
+            "build_major": 26300,
+            "build_revision": 10253,
+            "edition": "Pro",
+            "windows_baseline_protection_excluded": True,
+        },
+        "wsl": {
+            "wsl_generation": 2,
+            "version": "3.1.0",
+            "kernel_version": "6.18.58.1",
+            "distro_name": "ArkheExec",
+            "default_user": "arkhe-runner",
+            "network_profile": "DISABLED",
+            "wsl2_is_adversarial_sandbox": False,
+            "wsl_conf_path": "/etc/wsl.conf",
+            "wsl_conf": {
+                "automount": {"enabled": False, "mountFsTab": False},
+                "interop": {"enabled": False, "appendWindowsPath": False},
+                "user": {"default": "arkhe-runner"},
+                "boot": {"systemd": False},
+            },
+        },
+        "ubuntu_image": {
+            "distro": "Ubuntu 24.04.5 LTS Noble Numbat",
+            "architecture": "amd64",
+            "canonical_url": (
+                "https://cloud-images.ubuntu.com/wsl/releases/24.04/ubuntu-24.04.5-wsl-amd64.wsl"
+            ),
+            "gpg_verification": {
+                "status": "PENDING_VM_VERIFICATION",
+                "keyring_authority": "Canonical Ubuntu CD Image Automatic Signing Key",
+                "signature_url": (
+                    "https://cloud-images.ubuntu.com/wsl/releases/24.04/SHA256SUMS.gpg"
+                ),
+            },
+            "sha256": "HASH_PENDING",
+        },
+        "dpkg_query_dump": {
+            "command": "dpkg-query -W",
+            "collection_status": "NOT_COLLECTED",
+            "artifact_ref": "NOT_GENERATED",
+            "dump_sha256": "HASH_PENDING",
+        },
+    }
+
+
+def _valid_surface_approval_payload() -> dict[str, Any]:
+    """Retorna payload válido pré-aprovação de SurfaceApprovalRecordW11BR09 (E1-G)."""
+    return {
+        "schema_version": "0.1.0",
+        "record_type": "SURFACE_APPROVAL_RECORD_W11_BR_09",
+        "environment_id": "ARKHE-WIN11-WSL2-E1-001",
+        "approval_record_id": "w11-br-09-approval-e1-g-001",
+        "surface": "E1-G",
+        "excluded_surfaces": ["E1-H", "E1-X"],
+        "required_prerequisite_blockers": [
+            {
+                "blocker_id": br_id,
+                "status": "BLOCKED",
+                "evidence_bundle_ref": "NOT_COLLECTED",
+                "evidence_sha256": "HASH_PENDING",
+            }
+            for br_id in (
+                "W11-BR-01",
+                "W11-BR-02",
+                "W11-BR-03",
+                "W11-BR-04",
+                "W11-BR-05",
+                "W11-BR-08",
+            )
+        ],
+        "combined_approval_forbidden": True,
+        "wsl2_is_adversarial_sandbox": False,
+        "e2_privileged_effects_status": "BLOCKED",
+        "approval_state": "NOT_APPROVED",
+        "independent_reviewer": {
+            "reviewer_id": "PENDING_ASSIGNMENT",
+            "reviewer_role": "Revisor Independente de Segurança Arkhe-OS",
+            "signature_status": "PENDING_VM_EVIDENCE",
+            "signed_at_utc": "NOT_SIGNED",
+        },
+        "evidence_bundle_ref": "NOT_COLLECTED",
+    }
+
+
+def _valid_e1g_binary_manifest_entry_payload() -> dict[str, Any]:
+    """Retorna entrada válida de 13 campos de E1GBinaryManifestEntry (G-001)."""
+    return {
+        "binary_id": "arkhe-e1g-bin-g-001-head",
+        "operation_id": "G-001",
+        "canonical_path": "/usr/bin/head",
+        "sha256_digest": "HASH_PENDING",
+        "package_name": "coreutils",
+        "package_version": "9.4-3ubuntu6",
+        "image_origin_id": "ARKHE-WIN11-WSL2-E1-001:ArkheExec",
+        "architecture": "amd64",
+        "capability_profile": "G-READ",
+        "argument_constraints": {
+            "allowed_flags": ["-n", "-c"],
+            "max_arity": 4,
+            "forbid_shell_metacharacters": True,
+            "forbid_path_traversal": True,
+            "forbid_symlinks": True,
+            "workspace_root_confined": True,
+        },
+        "env_allowlist": ["LC_ALL", "LANG"],
+        "review_status": "PENDING_GENERATION",
+        "manifest_lock_state": "NOT_GENERATED",
+    }
+
+
+def _valid_e1x_staging_manifest_payload() -> dict[str, Any]:
+    """Retorna payload válido de 20 campos de E1XStagingManifest (HOST_TO_GUEST)."""
+    return {
+        "manifest_version": "ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1",
+        "transfer_id": "xfer-win11-e1x-00000001",
+        "direction": "HOST_TO_GUEST",
+        "source_surface": "E1-H",
+        "target_surface": "E1-G",
+        "environment_id": "ARKHE-WIN11-WSL2-E1-001",
+        "actor_identity": "arkhe-user:operator-local",
+        "capability_token_ref": "cap-tok:e1x:host-to-guest:0001",
+        "operation_id": "H-006",
+        "artifact_name_canonical": "input_payload_01.json",
+        "artifact_media_type": "application/json",
+        "artifact_size_bytes": 4096,
+        "chunk_size_limit_bytes": 1_048_576,
+        "batch_total_size_bytes": 4096,
+        "declared_sha256": "HASH_PENDING",
+        "source_file_identity": {
+            "platform": "WINDOWS",
+            "open_api": "CreateFileW",
+            "open_flags": ["FILE_FLAG_OPEN_REPARSE_POINT", "dwShareMode=0"],
+            "reparse_point_rejected": True,
+            "identity_api": "GetFileInformationByHandleEx",
+            "info_class": "FILE_ID_INFO",
+            "volume_serial_number": "A1B2-C3D4",
+            "file_id_128": "00010002-0003-0004-0005-000600070008",
+        },
+        "created_at_utc": "2026-12-30T10:00:00Z",
+        "expires_at_utc": "2026-12-30T10:05:00Z",
+        "quarantine_state": "VALIDATING_SCHEMA",
+        "manifest_signature_ref": "sig:staging-authority:00000001",
+    }
+
+
+def test_cli_bundle_dir_validates_all_canonical_schemas_by_discriminator(tmp_path: Path) -> None:
+    """Modo `--bundle-dir` roteia e valida todos os schemas canônicos sob `python3 -O`."""
+    fixtures_doc = json.loads(ORACLE_FIXTURES_PATH.read_text(encoding="utf-8"))
+    oracle_payload = fixtures_doc["positive_fixtures"][0]["payload"]
+    env_lock_payload = _valid_environment_lock_payload()
+    surface_approval_payload = _valid_surface_approval_payload()
+    e1g_entry_payload = _valid_e1g_binary_manifest_entry_payload()
+    e1x_staging_payload = _valid_e1x_staging_manifest_payload()
+
+    bundle_dir = tmp_path / "canonical_bundle"
+    bundle_dir.mkdir()
+
+    artifacts: dict[str, tuple[dict[str, Any], str]] = {
+        "a.json": (
+            env_lock_payload,
+            "docs/contracts/windows11-vm-qualification-v0.1.schema.json",
+        ),
+        "b.json": (
+            surface_approval_payload,
+            "docs/contracts/windows11-vm-qualification-v0.1.schema.json",
+        ),
+        "c.json": (
+            e1g_entry_payload,
+            "docs/contracts/windows11-e1-manifests-v0.1.schema.json",
+        ),
+        "d.json": (
+            e1x_staging_payload,
+            "docs/contracts/windows11-e1-manifests-v0.1.schema.json",
+        ),
+        "e.json": (
+            oracle_payload,
+            "docs/contracts/windows11-host-guest-oracle-v0.3.schema.json",
+        ),
+        "environment-lock.json": (
+            env_lock_payload,
+            "docs/contracts/windows11-vm-qualification-v0.1.schema.json",
+        ),
+        "surface-approval.json": (
+            surface_approval_payload,
+            "docs/contracts/windows11-vm-qualification-v0.1.schema.json",
+        ),
+    }
+
+    for filename, (payload, _) in artifacts.items():
+        (bundle_dir / filename).write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+    proc = _run_cli_optimized("--bundle-dir", str(bundle_dir), "--json")
+    assert proc.returncode == 0, f"stderr={proc.stderr}\nstdout={proc.stdout}"
+    report = _parse_json_stdout(proc)
+
+    assert report["passed"] is True
+    assert report["mode"] == "bundle_validation"
+    assert report["errors"] == []
+
+    checks_by_name = {item["name"]: item for item in report["checks"]}
+    bundle_check = checks_by_name["vm_bundle_dir_validation"]
+    assert bundle_check["passed"] is True
+    assert bundle_check["details"]["files_inspected"] == len(artifacts)
+
+    routed_by_artifact = {
+        entry["artifact"]: entry["schema"] for entry in bundle_check["details"]["validated_files"]
+    }
+    expected_routing = {filename: schema_path for filename, (_, schema_path) in artifacts.items()}
+    assert routed_by_artifact == expected_routing
+
+
+def test_cli_bundle_schema_map_has_no_missing_paths(tmp_path: Path) -> None:
+    """Garante que todo destino em `BUNDLE_SCHEMA_BY_ID` existe e falha fechado se ausente."""
+    spec = importlib.util.spec_from_file_location("verify_windows11_qualification_gate", CLI_SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+
+    bundle_map: dict[str, str] = module.BUNDLE_SCHEMA_BY_ID
+    assert bundle_map == {
+        "ARKHE-WINDOWS11-VM-QUALIFICATION-v0.1": (
+            "docs/contracts/windows11-vm-qualification-v0.1.schema.json"
+        ),
+        "ARKHE-WINDOWS11-E1-MANIFESTS-v0.1": (
+            "docs/contracts/windows11-e1-manifests-v0.1.schema.json"
+        ),
+        "ARKHE-WINDOWS11-HOST-GUEST-ORACLE-v0.3": (
+            "docs/contracts/windows11-host-guest-oracle-v0.3.schema.json"
+        ),
+        "ARKHE-WINDOWS11-RUNTIME-AUDITS-v0.1": (
+            "docs/contracts/windows11-runtime-audits-v0.1.schema.json"
+        ),
+    }
+
+    missing_paths = [
+        f"{schema_id} -> {rel_path}"
+        for schema_id, rel_path in bundle_map.items()
+        if not (REPO_ROOT / rel_path).is_file()
+    ]
+    assert not missing_paths, (
+        f"FAIL_CLOSED: destinos ausentes em BUNDLE_SCHEMA_BY_ID: {missing_paths}"
+    )
+
+    removed_legacy_schemas = {
+        "docs/contracts/windows11-environment-lock-v0.1.schema.json",
+        "docs/contracts/windows11-surface-approval-v0.1.schema.json",
+    }
+    assert removed_legacy_schemas.isdisjoint(bundle_map.values())
+
+    fake_root = _copy_windows11_repo_fixture(tmp_path)
+    (fake_root / "docs/contracts/windows11-vm-qualification-v0.1.schema.json").unlink()
+    proc = _run_cli_optimized("--repo-root", str(fake_root), "--self-test", "--json")
+    assert proc.returncode == 1
+    report = _parse_json_stdout(proc)
+    assert report["passed"] is False
+    checks_by_name = {item["name"]: item for item in report["checks"]}
+    st_vectors = {
+        vector["name"]: vector
+        for vector in checks_by_name["self_test_negative_mutations"]["details"]["vectors"]
+    }
+    assert st_vectors["verify_bundle_schema_map_paths_exist"]["passed"] is False

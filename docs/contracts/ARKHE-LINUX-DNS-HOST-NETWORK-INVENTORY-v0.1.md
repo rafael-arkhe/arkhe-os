@@ -9,6 +9,7 @@
 > - **Versão:** 0.1
 > - **Distribuição-alvo:** `Ubuntu 26.04 LTS — Resolute Raccoon`
 > - **Arquitetura inicial:** `x86_64 / amd64` (extensível a `ARM64` mediante perfil próprio)
+> - **JSON Schema Draft 2020-12 consolidado:** `docs/contracts/ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1.schema.json`
 > - **Travas explícitas de governança e estado epistêmico:**
 >   - `HOST_NETWORK_INVENTORY=SPECIFIED_DRAFT`
 >   - `RUNTIME_CAPTURE=NOT_PERFORMED`
@@ -225,6 +226,8 @@ Cada entrada em `local_listeners` representa um socket de escuta relevante para 
 - `pid_authority_note` (`string`): nota obrigatória reafirmando que PID isolado não constitui prova de identidade ou autoridade (`PID_NOT_AUTHORITY_PROOF`).
 
 ### 4.7 Template Estruturado JSON (`host-network-inventory.json v0.1`)
+
+O contrato estrutural fechado (*Draft 2020-12*, `additionalProperties: false`) consolidado deste inventário está publicado em **`docs/contracts/ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1.schema.json`**.
 
 O bloco abaixo representa o schema estruturado canônico em modo rascunho (`SIMULATED` / não capturado em runtime real, sem hashes SHA-256 fabricados):
 

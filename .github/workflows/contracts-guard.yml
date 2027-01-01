@@ -11,6 +11,7 @@ on:
     branches:
       - main
     paths:
+      - 'docs/ARKHE-AGI-GO-V0.1-BASELINE.md'
       - 'docs/contracts/**'
       - 'docs/contracts/AOS-PQC-TRANSITION-POLICY-*'
       # Prefixo '**/device/arkhe/**' casa 'device/arkhe/**' na raiz do repositório e evita
@@ -20,6 +21,7 @@ on:
       - 'tests/test_*wss*.py'
       - 'tests/test_android*.py'
       - 'tests/test_arkhe_linux*.py'
+      - 'tests/test_verify_agi_go_f0_readiness.py'
       - 'tests/test_verify_arkhe_linux_contracts.py'
       - 'tests/test_aos_homologation_package_verifier.py'
       - 'tests/test_aos_pqc_transition_policy_verifier.py'
@@ -28,9 +30,11 @@ on:
       - 'tests/test_kernel*.py'
       - 'tests/test_boot*.py'
       - 'tests/test_windows11*.py'
+      - 'scripts/verify_agi_go_f0_readiness.py'
       - 'scripts/verify_android17_phase1_gate.py'
       - 'scripts/verify_aos_homologation_package.py'
       - 'scripts/verify_aos_pqc_transition_policy.py'
+      - 'scripts/verify_arkhe_biomedical_contracts.py'
       - 'scripts/verify_asi_control_conformance.py'
       - 'scripts/verify_gm45k_readonly_inventory.py'
       - 'scripts/verify_kernel_decisions_gate.py'
@@ -46,10 +50,12 @@ on:
       - 'crates/arkhe-ai-mcp/**'
       - 'crates/arkhe-ffi/**'
       - 'bindings/**'
+      - 'packaging/**'
       - 'scripts/generate-bindings.sh'
       - '.github/workflows/contracts-guard.yml'
   pull_request:
     paths:
+      - 'docs/ARKHE-AGI-GO-V0.1-BASELINE.md'
       - 'docs/contracts/**'
       - 'docs/contracts/AOS-PQC-TRANSITION-POLICY-*'
       - '**/device/arkhe/**'
@@ -57,6 +63,7 @@ on:
       - 'tests/test_*wss*.py'
       - 'tests/test_android*.py'
       - 'tests/test_arkhe_linux*.py'
+      - 'tests/test_verify_agi_go_f0_readiness.py'
       - 'tests/test_verify_arkhe_linux_contracts.py'
       - 'tests/test_aos_homologation_package_verifier.py'
       - 'tests/test_aos_pqc_transition_policy_verifier.py'
@@ -65,9 +72,11 @@ on:
       - 'tests/test_kernel*.py'
       - 'tests/test_boot*.py'
       - 'tests/test_windows11*.py'
+      - 'scripts/verify_agi_go_f0_readiness.py'
       - 'scripts/verify_android17_phase1_gate.py'
       - 'scripts/verify_aos_homologation_package.py'
       - 'scripts/verify_aos_pqc_transition_policy.py'
+      - 'scripts/verify_arkhe_biomedical_contracts.py'
       - 'scripts/verify_asi_control_conformance.py'
       - 'scripts/verify_gm45k_readonly_inventory.py'
       - 'scripts/verify_kernel_decisions_gate.py'
@@ -83,6 +92,7 @@ on:
       - 'crates/arkhe-ai-mcp/**'
       - 'crates/arkhe-ffi/**'
       - 'bindings/**'
+      - 'packaging/**'
       - 'scripts/generate-bindings.sh'
       - '.github/workflows/contracts-guard.yml'
   workflow_dispatch:
@@ -159,6 +169,9 @@ jobs:
 
       - name: Run AOS PQC transition policy verifier self-test (fail-closed)
         run: python3 -O scripts/verify_aos_pqc_transition_policy.py --self-test --json
+
+      - name: Run Arkhe biomedical contracts offline verifier self-test (fail-closed)
+        run: python3 -O scripts/verify_arkhe_biomedical_contracts.py --self-test --json
 
       - name: Run ARKHE-LINUX offline contracts verifier self-test and lock checks (fail-closed)
         run: python3 -O tools/scripts/verify_arkhe_linux_contracts.py --self-test --check-locks
@@ -302,10 +315,10 @@ jobs:
           "$tmp_bin"
 
       - name: Run Python FFI smoke and adversarial self-tests (fail-closed)
-        run: python3 bindings/python/arkhe_ffi.py
+        run: python3 -O bindings/python/arkhe_ffi.py
 
       - name: Run Python FFI contract and CI guard tests (fail-closed)
-        run: python3 -m unittest bindings/python/test_arkhe_ffi_contract.py
+        run: python3 -O -m unittest bindings/python/test_arkhe_ffi_contract.py
 
   agi-go-f0-guard:
     name: AGI-GO F0 Contract & Schema Gate (JSON Schema Draft 2020-12 + Rust)
@@ -370,6 +383,12 @@ jobs:
 
           print(f"Validados {len(discovered)} schemas AGI-GO-*.schema.json (Draft 2020-12).")
           PY
+
+      - name: Run AGI-GO F0 readiness verifier self-test, readiness check, and unittest suite (fail-closed)
+        run: |
+          python3 -O scripts/verify_agi_go_f0_readiness.py --self-test --json
+          python3 -O scripts/verify_agi_go_f0_readiness.py --json
+          python3 -O -m unittest tests/test_verify_agi_go_f0_readiness.py
 
       - name: Run Rust AGI-GO F0 contract parity suite (arkhe-os-core)
         run: cargo test --locked -p arkhe-os-core --test agi_go_f0_contract_parity_test

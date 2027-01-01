@@ -11057,9 +11057,9 @@ fn validate_ucf_semantic_arbitration_epistemic_locks(
         .get("positive_psds")
         .and_then(Value::as_array)
         .ok_or_else(|| "positive_psds ausente em ARKHE-OS-PSDL-FIXTURES-v0.1.json".to_string())?;
-    if positives.len() != 26 {
+    if positives.len() != 52 {
         return Err(format!(
-            "esperadas 26 PSDs positivas (PSDL-T001..T026), obtidas {}",
+            "esperadas 52 PSDs positivas (PSDL-T001..T052), obtidas {}",
             positives.len()
         ));
     }
@@ -11075,9 +11075,9 @@ fn validate_ucf_semantic_arbitration_epistemic_locks(
         ));
     }
 
-    if arb_schema.pointer("/x-aos-contract/pqc_transition_policy_ref")
+    if arb_schema.pointer("/x-aos-contract/pqc_transition_policy/policy_id")
         != Some(&json!("AOS-PQC-TRANSITION-POLICY-v0.1"))
-        || arb_schema.pointer("/x-aos-contract/ed25519_cutoff_utc")
+        || arb_schema.pointer("/x-aos-contract/pqc_transition_policy/cutoff_timestamp_utc")
             != Some(&json!("2028-01-01T00:00:00Z"))
     {
         return Err(

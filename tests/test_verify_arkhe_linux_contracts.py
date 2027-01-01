@@ -2,15 +2,20 @@
 
 Valida a execução real do verificador CLI offline sob `python3 -O` (garantindo ausência
 de `assert` no caminho de verificação), cobrindo:
-- `--self-test` e `--check-locks` sobre a árvore real do repositório;
-- `--verify-boot-rim <path>` em casos positivos (`VERIFIED_WITHIN_SCOPE`) e negativos
-  (mutação de SHA-256 no Event Log, downgrade SHA-1, truncamento, `nonce` curto,
-  `nonce` reutilizado, assinatura de `Quote` adulterada e papel incorreto de `AK`);
-- `--verify-dns-manifest <path>` em casos positivos (Draft 2020-12 válido) e negativos
+- `--self-test` e `--check-locks` sobre a árvore real do repositório (incluindo
+  `ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md`);
+- `--verify-boot-rim <path>` em conformidade integral com
+  `docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json`, casos positivos
+  (`VERIFIED_WITHIN_SCOPE`), trava `SPECIFIED_DRAFT`/`NOT_FROZEN` -> `INDETERMINATE` e
+  mutações negativas (chave extra, mutação de SHA-256 no Event Log, downgrade SHA-1,
+  `nonce` curto/reutilizado, assinatura de `Quote` adulterada e papel incorreto de `AK`);
+- `--verify-dns-manifest <path>`, `--verify-dns-inventory <path>` e
+  `--verify-dns-egress <path>` em casos positivos (Draft 2020-12 válido) e negativos
   (campo desconhecido, FQDN cru, `NOT_RUN` com `exit_code`, promoção prematura de
   `VALIDATION_PASS`, chave JSON duplicada e arquivo ausente);
-- `--check-locks` negativo em árvore temporária quando falta qualquer uma das 5 travas F0
-  obrigatórias ou quando uma promoção prematura é injetada.
+- `--check-locks` negativo em árvore temporária quando falta qualquer uma das travas F0
+  obrigatórias (incluindo `ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md`) ou quando uma promoção
+  prematura é injetada.
 """
 
 from __future__ import annotations
@@ -27,6 +32,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from jsonschema import Draft202012Validator
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CLI_SCRIPT = REPO_ROOT / "tools/scripts/verify_arkhe_linux_contracts.py"
@@ -58,10 +64,12 @@ def _run_cli(*args: str) -> subprocess.CompletedProcess[str]:
 
 
 def _clone_arkhe_linux_contracts(tmp_path: Path) -> Path:
-    """Clona os 10 contratos ARKHE-LINUX e o JSON Schema DNS para um repositório temporário."""
+    """Clona os 11 contratos ARKHE-LINUX/PCR e os schemas JSON para um repositório temporário."""
     rel_paths = [
         *VERIFIER.ARKHE_LINUX_LOCK_CONTRACTS.keys(),
+        VERIFIER.BOOT_RIM_SCHEMA_REL_PATH,
         VERIFIER.DNS_SCHEMA_REL_PATH,
+        *VERIFIER.ADDITIONAL_DNS_SCHEMA_LOCKS.keys(),
     ]
     for rel_path in rel_paths:
         dst = tmp_path / rel_path
@@ -117,7 +125,58 @@ def test_cli_self_test_and_check_locks_pass_under_python_O() -> None:
     checks = {item["check"]: item for item in payload["results"]}
     assert checks["self_test"]["status"] == "PASS"
     assert checks["locks"]["status"] == "PASS"
-    assert checks["locks"]["contracts_checked"] == 10
+    assert checks["locks"]["contracts_checked"] == 11
+
+
+def test_cli_boot_rim_bundle_conforms_to_official_schema(tmp_path: Path) -> None:
+    """Teste consumidor: bundle Boot RIM do CLI passa em ARKHE-LINUX-BOOT-RIM-v0.1.schema.json e trata SPECIFIED_DRAFT/NOT_FROZEN como INDETERMINATE."""
+    schema_path = REPO_ROOT / "docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json"
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema, format_checker=VERIFIER._build_utc_format_checker())
+
+    # 1. Bundle padrão (FROZEN) tem 0 erros no schema oficial
+    frozen_bundle = VERIFIER.build_synthetic_boot_rim_bundle()
+    assert list(validator.iter_errors(frozen_bundle)) == []
+    assert VERIFIER.evaluate_boot_rim_state(frozen_bundle) == "VERIFIED_WITHIN_SCOPE"
+
+    # 2. Bundle com PCR_PROFILE=SPECIFIED_DRAFT passa no schema oficial e retorna INDETERMINATE
+    draft_bundle = VERIFIER.build_synthetic_boot_rim_bundle(
+        pcr_profile_status="SPECIFIED_DRAFT",
+        tpm_profile_status="FROZEN",
+    )
+    assert list(validator.iter_errors(draft_bundle)) == []
+    assert VERIFIER.evaluate_boot_rim_state(draft_bundle) == "INDETERMINATE"
+
+    draft_path = tmp_path / "boot_rim_specified_draft.json"
+    draft_path.write_text(json.dumps(draft_bundle), encoding="utf-8")
+    proc_draft = _run_cli("--verify-boot-rim", str(draft_path))
+    assert proc_draft.returncode != 0
+    assert "estado=INDETERMINATE" in proc_draft.stderr
+
+    # 3. Bundle com TPM_PROFILE=NOT_FROZEN passa no schema oficial e retorna INDETERMINATE
+    not_frozen_bundle = VERIFIER.build_synthetic_boot_rim_bundle(
+        pcr_profile_status="FROZEN",
+        tpm_profile_status="NOT_FROZEN",
+    )
+    assert list(validator.iter_errors(not_frozen_bundle)) == []
+    assert VERIFIER.evaluate_boot_rim_state(not_frozen_bundle) == "INDETERMINATE"
+
+    not_frozen_path = tmp_path / "boot_rim_tpm_not_frozen.json"
+    not_frozen_path.write_text(json.dumps(not_frozen_bundle), encoding="utf-8")
+    proc_not_frozen = _run_cli("--verify-boot-rim", str(not_frozen_path))
+    assert proc_not_frozen.returncode != 0
+    assert "estado=INDETERMINATE" in proc_not_frozen.stderr
+
+    # 4. Chave extra (additionalProperties: false) é rejeitada antes do replay
+    extra_key_bundle = copy.deepcopy(frozen_bundle)
+    extra_key_bundle["unexpected_extra_key"] = True
+    extra_path = tmp_path / "boot_rim_extra_key.json"
+    extra_path.write_text(json.dumps(extra_key_bundle), encoding="utf-8")
+    proc_extra = _run_cli("--verify-boot-rim", str(extra_path))
+    assert proc_extra.returncode != 0
+    assert "FAIL_CLOSED" in proc_extra.stderr
+    assert "payload Boot RIM inválido" in proc_extra.stderr
 
 
 def test_cli_verify_boot_rim_accepts_valid_bundle(tmp_path: Path) -> None:
@@ -152,55 +211,115 @@ def test_cli_verify_dns_manifest_accepts_valid_payload(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("case_name", "mutator", "expected_state"),
+    ("case_name", "mutator", "expected_stderr_token"),
     [
         (
             "sha256_event_log_mutation",
-            lambda b: b["evidence"]["event_log"][2].__setitem__(
+            lambda b: b["expected_event_log_entries"][2].__setitem__(
                 "digest_sha256", hashlib.sha256(b"mutated-uki-payload").hexdigest()
             ),
-            "REJECTED",
+            "estado=REJECTED",
         ),
         (
-            "sha1_downgrade",
+            "sha1_downgrade_rejected_by_schema",
             lambda b: b["evidence"].__setitem__("tpm_hash_bank", "SHA-1"),
-            "REJECTED",
+            "payload Boot RIM inválido",
         ),
         (
-            "truncated_event_log",
-            lambda b: b["evidence"]["event_log"][-1].__setitem__("truncated", True),
-            "INDETERMINATE",
-        ),
-        (
-            "short_nonce_under_32_bytes",
-            lambda b: (
-                b.__setitem__("expected_nonce_hex", "deadbeef"),
-                b["evidence"]["quote"].__setitem__("qualifying_nonce_hex", "deadbeef"),
+            "short_nonce_under_32_bytes_rejected_by_schema",
+            lambda b: b["evidence"]["attestation_quote_envelope"].__setitem__(
+                "challenge_nonce", "deadbeef"
             ),
-            "REJECTED",
-        ),
-        (
-            "replayed_consumed_nonce",
-            lambda b: b.__setitem__("consumed_nonces", [b["expected_nonce_hex"]]),
-            "REJECTED",
+            "payload Boot RIM inválido",
         ),
         (
             "tampered_quote_signature",
-            lambda b: b["evidence"]["quote"].__setitem__("signature_hex", "0" * 64),
-            "REJECTED",
-        ),
-        (
-            "wrong_ak_key_role",
-            lambda b: b["evidence"]["quote"].__setitem__("ak_key_role", "ARKHE-BOOT-SIGNING-KEY"),
-            "REJECTED",
-        ),
-        (
-            "pcr_profile_not_specified",
-            lambda b: (
-                b["evidence"].__setitem__("tpm_pcr_profile_status", "NOT_SPECIFIED"),
-                b["rim"].__setitem__("pcr_profile_status", "NOT_SPECIFIED"),
+            lambda b: b["evidence"]["attestation_quote_envelope"].__setitem__(
+                "quote_signature_hex", "0" * 64
             ),
-            "INDETERMINATE",
+            "estado=REJECTED",
+        ),
+        (
+            "wrong_ak_key_role_rejected_by_schema",
+            lambda b: b["evidence"]["attestation_quote_envelope"].__setitem__(
+                "ak_key_role", "ARKHE-BOOT-SIGNING-KEY"
+            ),
+            "payload Boot RIM inválido",
+        ),
+        (
+            "pcr_profile_specified_draft_returns_indeterminate",
+            lambda b: (
+                b.__setitem__("pcr_profile_status", "SPECIFIED_DRAFT"),
+                b["evidence"].__setitem__("boot_integrity_state", "INDETERMINATE"),
+            ),
+            "estado=INDETERMINATE",
+        ),
+        (
+            "tpm_profile_not_frozen_returns_indeterminate",
+            lambda b: (
+                b.__setitem__("tpm_profile_status", "NOT_FROZEN"),
+                b["evidence"].__setitem__("boot_integrity_state", "INDETERMINATE"),
+            ),
+            "estado=INDETERMINATE",
+        ),
+        (
+            "pcr_profile_not_specified_returns_indeterminate",
+            lambda b: (
+                b.__setitem__("pcr_profile_status", "NOT_SPECIFIED"),
+                b["evidence"].__setitem__("boot_integrity_state", "INDETERMINATE"),
+            ),
+            "estado=INDETERMINATE",
+        ),
+        (
+            "unknown_evidence_field_rejected_by_schema",
+            lambda b: b["evidence"].__setitem__("extra_evidence_field", True),
+            "payload Boot RIM inválido",
+        ),
+        (
+            "sha1_downgrade_rim_rejected_by_schema",
+            lambda b: b.__setitem__("hash_bank", "SHA-1"),
+            "payload Boot RIM inválido",
+        ),
+        (
+            "tpm_profile_not_frozen_with_verified_state_rejected_by_schema",
+            lambda b: b.__setitem__("tpm_profile_status", "NOT_FROZEN"),
+            "payload Boot RIM inválido",
+        ),
+        (
+            "pcr_profile_draft_with_verified_state_rejected_by_schema",
+            lambda b: b.__setitem__("pcr_profile_status", "SPECIFIED_DRAFT"),
+            "payload Boot RIM inválido",
+        ),
+        (
+            "out_of_order_event_log",
+            lambda b: b["expected_event_log_entries"][1].__setitem__("sequence_index", 9),
+            "estado=REJECTED",
+        ),
+        (
+            "tampered_pcr_composite_digest",
+            lambda b: b["evidence"]["attestation_quote_envelope"].__setitem__(
+                "pcr_composite_digest_sha256", "f" * 64
+            ),
+            "estado=REJECTED",
+        ),
+        (
+            "cmdline_mismatch",
+            lambda b: b["evidence"].__setitem__(
+                "kernel_cmdline_effective", "ro quiet init=/bin/sh"
+            ),
+            "estado=REJECTED",
+        ),
+        (
+            "unverified_ak_cert_chain",
+            lambda b: b["evidence"]["attestation_quote_envelope"].__setitem__(
+                "ak_cert_chain_verified", False
+            ),
+            "estado=INDETERMINATE",
+        ),
+        (
+            "corrupted_bootloader_chain",
+            lambda b: b["evidence"].__setitem__("bootloader_chain_status", "CORRUPTED"),
+            "estado=RECOVERY_REQUIRED",
         ),
     ],
 )
@@ -208,7 +327,7 @@ def test_cli_verify_boot_rim_rejects_negative_mutations(
     tmp_path: Path,
     case_name: str,
     mutator: Any,
-    expected_state: str,
+    expected_stderr_token: str,
 ) -> None:
     """Qualquer mutação criptográfica ou estrutural no Boot RIM deve falhar fechado."""
     bundle = copy.deepcopy(VERIFIER.build_synthetic_boot_rim_bundle())
@@ -218,7 +337,18 @@ def test_cli_verify_boot_rim_rejects_negative_mutations(
 
     proc = _run_cli("--verify-boot-rim", str(bundle_path))
     assert proc.returncode != 0, f"Caso negativo {case_name!r} deveria falhar fechado"
-    assert f"estado={expected_state}" in proc.stderr
+    assert expected_stderr_token in proc.stderr
+
+
+def test_evaluate_boot_rim_state_rejects_replayed_nonce() -> None:
+    """Reutilizar o mesmo challenge_nonce em uma segunda avaliação deve retornar REJECTED."""
+    bundle = VERIFIER.build_synthetic_boot_rim_bundle()
+    consumed: set[str] = set()
+    assert (
+        VERIFIER.evaluate_boot_rim_state(bundle, consumed_nonces=consumed)
+        == "VERIFIED_WITHIN_SCOPE"
+    )
+    assert VERIFIER.evaluate_boot_rim_state(bundle, consumed_nonces=consumed) == "REJECTED"
 
 
 # ---------------------------------------------------------------------------
@@ -265,6 +395,31 @@ def test_cli_check_locks_fails_when_mandatory_lock_is_missing(
     proc = _run_cli("--check-locks", "--repo-root", str(fake_repo))
     assert proc.returncode != 0
     assert missing_lock in proc.stderr
+
+
+def test_cli_check_locks_covers_pcr_profile(tmp_path: Path) -> None:
+    """Teste consumidor: remover qualquer trava obrigatória em ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md falha --check-locks."""
+    pcr_rel = Path("docs/contracts/ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md")
+    assert pcr_rel in VERIFIER.ARKHE_LINUX_LOCK_CONTRACTS
+
+    required_pcr_locks = (
+        "PCR_PROFILE=SPECIFIED_DRAFT",
+        "TPM_PROFILE=NOT_FROZEN",
+        "ATTESTATION=NOT_IMPLEMENTED",
+        "IMPLEMENTATION=NOT_AUTHORIZED",
+        "FREEZE=NOT_AUTHORIZED",
+    )
+    for lock_literal in required_pcr_locks:
+        fake_repo = _clone_arkhe_linux_contracts(tmp_path / lock_literal.replace("=", "_"))
+        target = fake_repo / pcr_rel
+        original = target.read_text(encoding="utf-8")
+        target.write_text(original.replace(lock_literal, "LOCK_REMOVED"), encoding="utf-8")
+
+        proc = _run_cli("--check-locks", "--repo-root", str(fake_repo))
+        assert proc.returncode != 0, (
+            f"Remoção de {lock_literal} em {pcr_rel.as_posix()} deveria falhar --check-locks"
+        )
+        assert lock_literal in proc.stderr
 
 
 def test_cli_check_locks_fails_on_premature_promotion_token(tmp_path: Path) -> None:
@@ -348,3 +503,74 @@ def test_cli_verify_dns_manifest_rejects_duplicate_json_keys_and_missing_file(
     proc_missing = _run_cli("--verify-dns-manifest", str(missing_path))
     assert proc_missing.returncode != 0
     assert "ausente" in proc_missing.stderr
+
+
+def test_cli_verify_dns_inventory_and_egress_fail_closed(tmp_path: Path) -> None:
+    """Teste consumidor: --verify-dns-inventory e --verify-dns-egress aceitam válidos e rejeitam FQDN cru, chave extra e chave JSON duplicada."""
+    # 1. Inventário de rede do host DNS: positivo
+    valid_inv = VERIFIER.build_synthetic_valid_dns_inventory()
+    inv_path = tmp_path / "valid_dns_inventory.json"
+    inv_path.write_text(json.dumps(valid_inv), encoding="utf-8")
+    proc_inv_ok = _run_cli("--verify-dns-inventory", str(inv_path), "--json")
+    assert proc_inv_ok.returncode == 0, f"stderr={proc_inv_ok.stderr}\nstdout={proc_inv_ok.stdout}"
+    inv_report = json.loads(proc_inv_ok.stdout)
+    assert inv_report["status"] == "PASS"
+    assert inv_report["results"][0]["check"] == "dns_inventory"
+    assert inv_report["results"][0]["schema_id"] == "ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-SCHEMA"
+
+    # 2. Inventário de rede do host DNS: negativos (FQDN cru, chave extra, chave JSON duplicada)
+    inv_fqdn = copy.deepcopy(valid_inv)
+    inv_fqdn["vpns"][0]["split_dns_zones_hashed"].append("secret.corp.internal")
+    inv_fqdn_path = tmp_path / "invalid_dns_inventory_fqdn.json"
+    inv_fqdn_path.write_text(json.dumps(inv_fqdn), encoding="utf-8")
+    proc_inv_fqdn = _run_cli("--verify-dns-inventory", str(inv_fqdn_path))
+    assert proc_inv_fqdn.returncode != 0
+    assert "FAIL_CLOSED" in proc_inv_fqdn.stderr
+
+    inv_extra = copy.deepcopy(valid_inv)
+    inv_extra["extra_unknown_field"] = True
+    inv_extra_path = tmp_path / "invalid_dns_inventory_extra.json"
+    inv_extra_path.write_text(json.dumps(inv_extra), encoding="utf-8")
+    proc_inv_extra = _run_cli("--verify-dns-inventory", str(inv_extra_path))
+    assert proc_inv_extra.returncode != 0
+    assert "FAIL_CLOSED" in proc_inv_extra.stderr
+
+    inv_dup_path = tmp_path / "invalid_dns_inventory_dup.json"
+    inv_dup_path.write_text('{"schema_id": "A", "schema_id": "B"}', encoding="utf-8")
+    proc_inv_dup = _run_cli("--verify-dns-inventory", str(inv_dup_path))
+    assert proc_inv_dup.returncode != 0
+    assert "duplicada" in proc_inv_dup.stderr
+
+    # 3. Proposta de política de egresso DNS: positivo
+    valid_egress = VERIFIER.build_synthetic_valid_dns_egress()
+    egress_path = tmp_path / "valid_dns_egress.json"
+    egress_path.write_text(json.dumps(valid_egress), encoding="utf-8")
+    proc_eg_ok = _run_cli("--verify-dns-egress", str(egress_path), "--json")
+    assert proc_eg_ok.returncode == 0, f"stderr={proc_eg_ok.stderr}\nstdout={proc_eg_ok.stdout}"
+    eg_report = json.loads(proc_eg_ok.stdout)
+    assert eg_report["status"] == "PASS"
+    assert eg_report["results"][0]["check"] == "dns_egress"
+    assert eg_report["results"][0]["schema_id"] == "ARKHE-LINUX-DNS-EGRESS-POLICY-PROPOSAL"
+
+    # 4. Proposta de política de egresso DNS: negativos (FQDN cru, chave extra, chave JSON duplicada)
+    eg_fqdn = copy.deepcopy(valid_egress)
+    eg_fqdn["inventory_domains"]["upstreams"].append("dns.example.com")
+    eg_fqdn_path = tmp_path / "invalid_dns_egress_fqdn.json"
+    eg_fqdn_path.write_text(json.dumps(eg_fqdn), encoding="utf-8")
+    proc_eg_fqdn = _run_cli("--verify-dns-egress", str(eg_fqdn_path))
+    assert proc_eg_fqdn.returncode != 0
+    assert "FAIL_CLOSED" in proc_eg_fqdn.stderr
+
+    eg_extra = copy.deepcopy(valid_egress)
+    eg_extra["extra_unknown_field"] = True
+    eg_extra_path = tmp_path / "invalid_dns_egress_extra.json"
+    eg_extra_path.write_text(json.dumps(eg_extra), encoding="utf-8")
+    proc_eg_extra = _run_cli("--verify-dns-egress", str(eg_extra_path))
+    assert proc_eg_extra.returncode != 0
+    assert "FAIL_CLOSED" in proc_eg_extra.stderr
+
+    eg_dup_path = tmp_path / "invalid_dns_egress_dup.json"
+    eg_dup_path.write_text('{"policy_id": "A", "policy_id": "B"}', encoding="utf-8")
+    proc_eg_dup = _run_cli("--verify-dns-egress", str(eg_dup_path))
+    assert proc_eg_dup.returncode != 0
+    assert "duplicada" in proc_eg_dup.stderr

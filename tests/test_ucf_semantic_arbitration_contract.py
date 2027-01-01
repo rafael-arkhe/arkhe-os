@@ -4,7 +4,7 @@ Valida:
 - `docs/contracts/ARKHE-OS-PSDL-SCHEMA-v0.1.schema.json` (Draft 2020-12, fechado);
 - `docs/contracts/ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1.schema.json` (Draft 2020-12, fechado);
 - `docs/contracts/ARKHE-OS-PSDL-FIXTURES-v0.1.json` (52 PSDs positivas PSDL-T001..T052,
-  4 negativas PSDL-N001..N004 e 1 ArbitrationRecord assinado com Ed25519);
+  4 negativas PSDL-N001..N004 e 3 ArbitrationRecords: ED25519 pré-2028, ML_DSA_65 e HYBRID_ED25519_ML_DSA_65);
 - verificação cruzada determinística de `declaration_digest` entre `ARKHE-OS-PSDL-FIXTURES-v0.1.json`
   e `docs/contracts/ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1.json` (Ondas 1 + 2 + 3 = 51/138 em H0 + C2PA);
 - recomputação determinística de `declaration_digest` e `record_digest` sob `AOS-JSON-C14N-1`
@@ -433,6 +433,22 @@ def test_schemas_are_valid_draft_2020_12_and_closed() -> None:
     arb_schema = _load_json(ARB_SCHEMA_PATH)
     res_enum = arb_schema["$defs"]["ContradictionEntry"]["properties"]["resolution_state"]["enum"]
     _require("CONSENSUS" not in res_enum, "CONSENSUS deve ser proibido em resolution_state")
+    arb_meta = arb_schema["x-aos-contract"]
+    pqc_policy = arb_meta["pqc_transition_policy"]
+    _require(
+        pqc_policy["policy_id"] == "AOS-PQC-TRANSITION-POLICY-v0.1",
+        f"pqc_transition_policy.policy_id inesperado: {pqc_policy['policy_id']!r}",
+    )
+    _require(
+        pqc_policy["cutoff_timestamp_utc"] == "2028-01-01T00:00:00Z",
+        f"pqc_transition_policy.cutoff_timestamp_utc inesperado: {pqc_policy['cutoff_timestamp_utc']!r}",
+    )
+    _require(
+        arb_meta["immutable_contract_refs"]["pqc_transition_policy_ref"]
+        == "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+        "immutable_contract_refs.pqc_transition_policy_ref inesperado: "
+        f"{arb_meta['immutable_contract_refs']['pqc_transition_policy_ref']!r}",
+    )
 
 
 def _flip_last_hex_char(digest: str) -> str:
@@ -737,7 +753,7 @@ def test_semantic_arbitration_architecture_v1_0_contract() -> None:
 
 
 def test_arbitration_record_fixture_digest_and_ed25519_signature() -> None:
-    """Valida ArbitrationRecord, recomputação de record_digest e verificação Ed25519 (RFC 8032)."""
+    """Valida ArbitrationRecords (ED25519 pré-2028, ML_DSA_65 e HYBRID_ED25519_ML_DSA_65), record_digest e assinaturas."""
     arb_schema = _load_json(ARB_SCHEMA_PATH)
     arb_validator = _build_validator(arb_schema)
     excluded = arb_schema["x-aos-contract"]["digest_contract"]["excluded_fields"]
@@ -747,75 +763,223 @@ def test_arbitration_record_fixture_digest_and_ed25519_signature() -> None:
     psds_by_id = {p["psd_id"]: p for p in fixtures["positive_psds"]}
     catalog_by_pid = {p["protocol_id"]: p for p in catalog["protocols"]}
     records = fixtures["arbitration_record_fixtures"]
-    _require(len(records) == 1, f"esperado 1 ArbitrationRecord de fixture, obtidos {len(records)}")
-    record = records[0]
-
-    errors = list(arb_validator.iter_errors(record))
-    _require(not errors, f"ARB-T001 inválido: {[e.message for e in errors]}")
-
-    # Referência imutável à PSD (H-SA-I02) incluindo psd_version alinhada ao Catálogo UCF
-    ref = record["psd_ref"]
-    target_psd = psds_by_id[ref["psd_id"]]
-    target_catalog_rec = catalog_by_pid[ref["protocol_id"]]
     _require(
-        ref["protocol_id"] == target_psd["protocol_id"],
-        f"psd_ref.protocol_id divergente: {ref['protocol_id']!r} != {target_psd['protocol_id']!r}",
+        len(records) == 3,
+        f"esperados 3 ArbitrationRecords de fixture, obtidos {len(records)}",
     )
     _require(
-        ref["declaration_digest"] == target_psd["declaration_digest"],
-        "psd_ref.declaration_digest divergente da PSD alvo",
-    )
-    _require(
-        ref["psd_version"] == target_catalog_rec["psd_ref"]["psd_version"],
-        "psd_ref.psd_version diverge do Catálogo UCF",
-    )
-    _require(
-        isinstance(record["native_state"], str) and bool(record["native_state"].strip()),
-        "native_state obrigatório deve ser string não vazia",
-    )
-    _require(record["telemetry_timeout"] is False, "ARB-T001 deve declarar telemetry_timeout=false")
-    _require(
-        record["evaluation_complete"] is True, "ARB-T001 deve declarar evaluation_complete=true"
+        tuple(r["arbitration_record_id"] for r in records)
+        == (
+            "ARB-T001",
+            "ARB-T002",
+            "ARB-T003",
+        ),
+        "IDs de ArbitrationRecords divergentes: "
+        f"{tuple(r['arbitration_record_id'] for r in records)!r}",
     )
 
-    # Recomputação determinística de record_digest
-    recomputed = f"sha256:{compute_aos_c14n_digest(record, excluded)}"
+    observed_profiles: list[str] = []
+    for record in records:
+        rec_id = record["arbitration_record_id"]
+        errors = list(arb_validator.iter_errors(record))
+        _require(not errors, f"{rec_id} inválido: {[e.message for e in errors]}")
+
+        # Referência imutável à PSD (H-SA-I02) incluindo psd_version alinhada ao Catálogo UCF
+        ref = record["psd_ref"]
+        target_psd = psds_by_id[ref["psd_id"]]
+        target_catalog_rec = catalog_by_pid[ref["protocol_id"]]
+        _require(
+            ref["protocol_id"] == target_psd["protocol_id"],
+            f"psd_ref.protocol_id divergente em {rec_id}: "
+            f"{ref['protocol_id']!r} != {target_psd['protocol_id']!r}",
+        )
+        _require(
+            ref["psd_version"] == target_catalog_rec["psd_ref"]["psd_version"],
+            f"psd_ref.psd_version diverge do Catálogo UCF em {rec_id}",
+        )
+        _require(
+            ref["declaration_digest"] == target_psd["declaration_digest"],
+            f"psd_ref.declaration_digest divergente da PSD alvo em {rec_id}",
+        )
+        _require(
+            isinstance(record["native_state"], str) and bool(record["native_state"].strip()),
+            f"native_state obrigatório deve ser string não vazia em {rec_id}",
+        )
+        _require(
+            record["telemetry_timeout"] is False,
+            f"{rec_id} deve declarar telemetry_timeout=false",
+        )
+        _require(
+            record["evaluation_complete"] is True,
+            f"{rec_id} deve declarar evaluation_complete=true",
+        )
+
+        # Recomputação determinística de record_digest
+        recomputed = f"sha256:{compute_aos_c14n_digest(record, excluded)}"
+        _require(
+            record["record_digest"] == recomputed,
+            f"record_digest divergente em {rec_id}: "
+            f"obtido {record['record_digest']!r}, recomputado {recomputed!r}",
+        )
+
+        sig = record["signature"]
+        profile = sig["signature_profile"]
+        observed_profiles.append(profile)
+        digest_hex = record["record_digest"].removeprefix("sha256:")
+        preimage = build_signature_preimage(
+            sig["domain"].encode("ascii"),
+            profile,
+            sig["contract_version"].encode("ascii"),
+            bytes.fromhex(digest_hex),
+        )
+
+        if profile == "ED25519":
+            pk_bytes = bytes.fromhex(sig["public_key_hex"])
+            sig_bytes = bytes.fromhex(sig["signature_hex"])
+            _require(len(pk_bytes) == 32, f"public_key_hex Ed25519 inválida em {rec_id}")
+            _require(len(sig_bytes) == 64, f"signature_hex Ed25519 inválida em {rec_id}")
+            _require(
+                verify_ed25519_rfc8032(pk_bytes, sig_bytes, preimage),
+                f"assinatura Ed25519 (RFC 8032) inválida em {rec_id}",
+            )
+
+            # Adulteração de 1 bit na assinatura deve falhar fechado
+            tampered_sig = bytearray(sig_bytes)
+            tampered_sig[0] ^= 0x01
+            _require(
+                not verify_ed25519_rfc8032(pk_bytes, bytes(tampered_sig), preimage),
+                f"assinatura Ed25519 adulterada foi aceita indevidamente em {rec_id}",
+            )
+
+            # Cross-check independente via cryptography quando instalado
+            try:
+                from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+                Ed25519PublicKey.from_public_bytes(pk_bytes).verify(sig_bytes, preimage)
+            except ImportError:
+                pass
+        elif profile == "ML_DSA_65":
+            pk_bytes = bytes.fromhex(sig["public_key_hex"])
+            sig_bytes = bytes.fromhex(sig["signature_hex"])
+            _require(len(pk_bytes) == 1952, f"public_key_hex ML-DSA-65 inválida em {rec_id}")
+            _require(len(sig_bytes) == 3309, f"signature_hex ML-DSA-65 inválida em {rec_id}")
+            _require(len(preimage) > 32, f"preimage ML-DSA-65 inválido em {rec_id}")
+        elif profile == "HYBRID_ED25519_ML_DSA_65":
+            _require(
+                sig["acceptance_policy"] == "BOTH_SIGNATURES_REQUIRED_FAIL_CLOSED",
+                f"acceptance_policy inesperada em {rec_id}: {sig['acceptance_policy']!r}",
+            )
+            ed_pk = bytes.fromhex(sig["ed25519_public_key_hex"])
+            ed_sig = bytes.fromhex(sig["ed25519_signature_hex"])
+            ml_pk = bytes.fromhex(sig["ml_dsa_65_public_key_hex"])
+            ml_sig = bytes.fromhex(sig["ml_dsa_65_signature_hex"])
+            _require(len(ed_pk) == 32, f"ed25519_public_key_hex inválida em {rec_id}")
+            _require(len(ed_sig) == 64, f"ed25519_signature_hex inválida em {rec_id}")
+            _require(len(ml_pk) == 1952, f"ml_dsa_65_public_key_hex inválida em {rec_id}")
+            _require(len(ml_sig) == 3309, f"ml_dsa_65_signature_hex inválida em {rec_id}")
+            _require(
+                verify_ed25519_rfc8032(ed_pk, ed_sig, preimage),
+                f"assinatura Ed25519 (RFC 8032) híbrida inválida em {rec_id}",
+            )
+
+            tampered_ed = bytearray(ed_sig)
+            tampered_ed[0] ^= 0x01
+            _require(
+                not verify_ed25519_rfc8032(ed_pk, bytes(tampered_ed), preimage),
+                f"assinatura Ed25519 híbrida adulterada foi aceita indevidamente em {rec_id}",
+            )
+
+            try:
+                from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+                Ed25519PublicKey.from_public_bytes(ed_pk).verify(ed_sig, preimage)
+            except ImportError:
+                pass
+        else:
+            pytest.fail(f"perfil de assinatura inesperado em {rec_id}: {profile}")
+
     _require(
-        record["record_digest"] == recomputed,
-        f"record_digest divergente: obtido {record['record_digest']!r}, recomputado {recomputed!r}",
+        observed_profiles == ["ED25519", "ML_DSA_65", "HYBRID_ED25519_ML_DSA_65"],
+        f"perfis de assinatura observados divergentes: {observed_profiles!r}",
     )
 
-    # Verificação criptográfica Ed25519 (puro Python RFC 8032 + cross-check cryptography se disponível)
-    sig = record["signature"]
-    digest_hex = record["record_digest"].removeprefix("sha256:")
-    preimage = build_signature_preimage(
-        sig["domain"].encode("ascii"),
-        sig["signature_profile"],
-        sig["contract_version"].encode("ascii"),
-        bytes.fromhex(digest_hex),
-    )
-    pk_bytes = bytes.fromhex(sig["public_key_hex"])
-    sig_bytes = bytes.fromhex(sig["signature_hex"])
+
+def test_arbitration_record_pqc_profiles_and_2028_cutoff_fail_closed() -> None:
+    """Valida a regra de corte 2028-01-01 (AOS-PQC-TRANSITION-POLICY-v0.1) e rejeição fail-closed de envelopes inválidos."""
+    arb_validator = _build_validator(_load_json(ARB_SCHEMA_PATH))
+    fixtures = _load_json(FIXTURES_PATH)
+
+    ed_record = copy.deepcopy(fixtures["arbitration_record_fixtures"][0])
+    ml_record = copy.deepcopy(fixtures["arbitration_record_fixtures"][1])
+    hybrid_record = copy.deepcopy(fixtures["arbitration_record_fixtures"][2])
+
+    # ED25519 no último segundo antes do corte 2028-01-01 deve ser aceito
+    ed_pre_cutoff = copy.deepcopy(ed_record)
+    ed_pre_cutoff["recorded_at_utc"] = "2027-12-31T23:59:59Z"
     _require(
-        verify_ed25519_rfc8032(pk_bytes, sig_bytes, preimage),
-        "assinatura Ed25519 (RFC 8032) inválida em ARB-T001",
+        not list(arb_validator.iter_errors(ed_pre_cutoff)),
+        "ED25519 com recorded_at_utc em 2027-12-31T23:59:59Z (pré-corte) deve ser aceito",
     )
 
-    # Adulteração de 1 bit na assinatura deve falhar fechado
-    tampered_sig = bytearray(sig_bytes)
-    tampered_sig[0] ^= 0x01
+    # Negativo obrigatório: ED25519 com recorded_at_utc >= 2028-01-01T00:00:00Z deve falhar fechado
+    for post_cutoff_ts in (
+        "2028-01-01T00:00:00Z",
+        "2028-01-01T00:00:00.000000001Z",
+        "2028-06-15T12:00:00Z",
+        "2030-01-01T00:00:00Z",
+    ):
+        ed_post_cutoff = copy.deepcopy(ed_record)
+        ed_post_cutoff["recorded_at_utc"] = post_cutoff_ts
+        _require(
+            bool(list(arb_validator.iter_errors(ed_post_cutoff))),
+            f"AOS-PQC-TRANSITION-POLICY-v0.1 deve rejeitar ED25519 com recorded_at_utc={post_cutoff_ts}",
+        )
+
+    # ML_DSA_65 e HYBRID_ED25519_ML_DSA_65 são aceitos em e após 2028-01-01T00:00:00Z
+    for pqc_rec in (ml_record, hybrid_record):
+        for post_ts in ("2028-01-01T00:00:00Z", "2029-05-01T08:30:00Z"):
+            candidate = copy.deepcopy(pqc_rec)
+            candidate["recorded_at_utc"] = post_ts
+            _require(
+                not list(arb_validator.iter_errors(candidate)),
+                f"perfil {candidate['signature']['signature_profile']} deve ser aceito em {post_ts}",
+            )
+
+    # Perfil desconhecido deve falhar fechado
+    bad_profile = copy.deepcopy(ed_record)
+    bad_profile["signature"]["signature_profile"] = "RSA_2048"
     _require(
-        not verify_ed25519_rfc8032(pk_bytes, bytes(tampered_sig), preimage),
-        "assinatura Ed25519 adulterada em 1 bit foi aceita indevidamente",
+        bool(list(arb_validator.iter_errors(bad_profile))),
+        "signature_profile fora do enum fechado deve ser rejeitado",
     )
 
-    # Cross-check independente via cryptography quando instalado
-    try:
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    # ML_DSA_65 com chave/assinatura truncada deve falhar fechado
+    bad_ml_pk = copy.deepcopy(ml_record)
+    bad_ml_pk["signature"]["public_key_hex"] = "aa" * 32
+    _require(
+        bool(list(arb_validator.iter_errors(bad_ml_pk))),
+        "ML_DSA_65 com public_key_hex fora de 1952 bytes (3904 hex) deve ser rejeitado",
+    )
+    bad_ml_sig = copy.deepcopy(ml_record)
+    bad_ml_sig["signature"]["signature_hex"] = "bb" * 64
+    _require(
+        bool(list(arb_validator.iter_errors(bad_ml_sig))),
+        "ML_DSA_65 com signature_hex fora de 3309 bytes (6618 hex) deve ser rejeitado",
+    )
 
-        Ed25519PublicKey.from_public_bytes(pk_bytes).verify(sig_bytes, preimage)
-    except ImportError:
-        pass
+    # HYBRID_ED25519_ML_DSA_65 sem acceptance_policy ou com política relaxada deve falhar fechado
+    bad_hybrid_policy = copy.deepcopy(hybrid_record)
+    bad_hybrid_policy["signature"]["acceptance_policy"] = "EITHER_SIGNATURE_ALLOWED"
+    _require(
+        bool(list(arb_validator.iter_errors(bad_hybrid_policy))),
+        "HYBRID_ED25519_ML_DSA_65 com acceptance_policy != BOTH_SIGNATURES_REQUIRED_FAIL_CLOSED deve ser rejeitado",
+    )
+    missing_hybrid_ml = copy.deepcopy(hybrid_record)
+    del missing_hybrid_ml["signature"]["ml_dsa_65_signature_hex"]
+    _require(
+        bool(list(arb_validator.iter_errors(missing_hybrid_ml))),
+        "HYBRID_ED25519_ML_DSA_65 sem ml_dsa_65_signature_hex deve ser rejeitado",
+    )
 
 
 def test_psdl_and_arbitration_record_h_sa_i01_i12_fail_closed() -> None:

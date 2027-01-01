@@ -1264,10 +1264,11 @@ def test_cou_record_rejects_4_layer_violations(
 
 
 # ---------------------------------------------------------------------------
-# Guardrail Mecânico — Verificador CLI offline + integração contracts-guard.yml
+# Guardrail Mecânico — Verificador CLI offline + Gate G3 Ajv2020 + contracts-guard.yml
 # ---------------------------------------------------------------------------
 
 CLI_VERIFIER_REL_PATH = Path("scripts/verify_arkhe_biomedical_contracts.py")
+AJV2020_SCRIPT_REL_PATH = Path("scripts/check_biomedical_ajv2020.mjs")
 WORKFLOW_REL_PATH = Path(".github/workflows/contracts-guard.yml")
 
 
@@ -1321,19 +1322,40 @@ def test_biomedical_contracts_cli_verifier_self_test_under_python_o() -> None:
 
 
 def test_biomedical_contracts_cli_verifier_present_in_contracts_guard_workflow() -> None:
-    """Falha se o verificador CLI for removido de `.github/workflows/contracts-guard.yml`."""
+    """Falha se o verificador CLI ou Gate G3 Ajv2020 forem removidos de `.github/workflows/contracts-guard.yml`."""
     wf_path = REPO_ROOT / WORKFLOW_REL_PATH
-    assert wf_path.is_file(), f"workflow ausente: {WORKFLOW_REL_PATH.as_posix()}"
+    ajv_path = REPO_ROOT / AJV2020_SCRIPT_REL_PATH
+    if not wf_path.is_file():
+        pytest.fail(f"FAIL_CLOSED: workflow ausente: {WORKFLOW_REL_PATH.as_posix()}")
+    if not ajv_path.is_file():
+        pytest.fail(f"FAIL_CLOSED: harness Ajv2020 ausente: {AJV2020_SCRIPT_REL_PATH.as_posix()}")
     wf_text = wf_path.read_text(encoding="utf-8")
 
-    path_entry = f"'{CLI_VERIFIER_REL_PATH.as_posix()}'"
-    assert wf_text.count(path_entry) >= 2, (
-        f"{WORKFLOW_REL_PATH.as_posix()} deve listar {path_entry} em push.paths e pull_request.paths"
+    verifier_path_entry = f"'{CLI_VERIFIER_REL_PATH.as_posix()}'"
+    if wf_text.count(verifier_path_entry) < 2:
+        pytest.fail(
+            f"FAIL_CLOSED: {WORKFLOW_REL_PATH.as_posix()} deve listar {verifier_path_entry} "
+            "em push.paths e pull_request.paths"
+        )
+    ajv_path_entry = f"'{AJV2020_SCRIPT_REL_PATH.as_posix()}'"
+    if wf_text.count(ajv_path_entry) < 2:
+        pytest.fail(
+            f"FAIL_CLOSED: {WORKFLOW_REL_PATH.as_posix()} deve listar {ajv_path_entry} "
+            "em push.paths e pull_request.paths"
+        )
+
+    required_snippets = (
+        f"python3 -O {CLI_VERIFIER_REL_PATH.as_posix()} --self-test --json",
+        "ajv@8.17.1",
+        "ajv-formats@3.0.1",
+        f"node {AJV2020_SCRIPT_REL_PATH.as_posix()}",
     )
-    expected_cmd = f"python3 -O {CLI_VERIFIER_REL_PATH.as_posix()} --self-test --json"
-    assert expected_cmd in wf_text, (
-        f"{WORKFLOW_REL_PATH.as_posix()} deve executar `{expected_cmd}` no job contracts-guard"
-    )
+    missing = [snippet for snippet in required_snippets if snippet not in wf_text]
+    if missing:
+        pytest.fail(
+            f"FAIL_CLOSED: {WORKFLOW_REL_PATH.as_posix()} omitiu passo(s) obrigatório(s) "
+            f"do verificador biomédico / Gate G3 Ajv2020: {missing}"
+        )
 
 
 def test_biomedical_contracts_cli_verifier_fails_closed_on_missing_artifacts(

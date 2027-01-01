@@ -162,6 +162,10 @@ fn matches_supported_pattern(pattern: &str, value: &str) -> Result<bool, String>
         r"^[0-9a-f]{64}$" => Ok(is_lower_hex_exact(value, 64)),
         r"^[0-9a-f]{32}$" => Ok(is_lower_hex_exact(value, 32)),
         r"^[0-9a-f]{16}$" => Ok(is_lower_hex_exact(value, 16)),
+        r"^[0-9a-f]+$" => Ok(!value.is_empty()
+            && value
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))),
         r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?Z$" => {
             Ok(is_utc_iso_z(value))
         }
@@ -3378,4 +3382,80 @@ fn psdl_and_arbitration_schemas_compile_and_reject_n001_n004() {
         .is_err(),
         "evaluation_complete=false com arbitration_outcome=CONSENSUS deve ser rejeitado fail-closed"
     );
+
+    // 7) Transição PQC (AOS-PQC-TRANSITION-POLICY-v0.1): corte 2028-01-01 para ED25519
+    // e suporte fechado a ML_DSA_65 e HYBRID_ED25519_ML_DSA_65.
+    assert_eq!(
+        arb_schema
+            .pointer("/x-aos-contract/pqc_transition_policy/policy_id")
+            .and_then(Value::as_str),
+        Some("AOS-PQC-TRANSITION-POLICY-v0.1")
+    );
+    assert_eq!(
+        arb_schema
+            .pointer("/x-aos-contract/pqc_transition_policy/cutoff_timestamp_utc")
+            .and_then(Value::as_str),
+        Some("2028-01-01T00:00:00Z")
+    );
+    assert_eq!(
+        arb_schema
+            .pointer("/x-aos-contract/immutable_contract_refs/pqc_transition_policy_ref")
+            .and_then(Value::as_str),
+        Some("https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json")
+    );
+
+    let mut ed_post_cutoff = tcp_arb.clone();
+    ed_post_cutoff["recorded_at_utc"] = json!("2028-01-01T00:00:00Z");
+    ed_post_cutoff["signature"] = json!({
+        "signature_profile": "ED25519",
+        "signer_id": "arkhe:verifier:psdl-independent-01",
+        "public_key_hex": "aa".repeat(32),
+        "signature_hex": "bb".repeat(64),
+        "domain": "ARKHE-OS:AOS-UCF-ARBITRATION-RECORD",
+        "contract_version": "0.1.0"
+    });
+    assert!(
+        validate_against_schema(&arb_schema, &arb_schema, &ed_post_cutoff, "ed_post_cutoff")
+            .is_err(),
+        "AOS-PQC-TRANSITION-POLICY-v0.1: assinatura ED25519 com recorded_at_utc >= 2028-01-01T00:00:00Z deve ser rejeitada fail-closed"
+    );
+
+    let mut ml_dsa_post_cutoff = tcp_arb.clone();
+    ml_dsa_post_cutoff["recorded_at_utc"] = json!("2028-01-01T00:00:00Z");
+    ml_dsa_post_cutoff["signature"] = json!({
+        "signature_profile": "ML_DSA_65",
+        "signer_id": "arkhe:verifier:psdl-independent-01",
+        "public_key_hex": "aa".repeat(1952),
+        "signature_hex": "bb".repeat(3309),
+        "domain": "ARKHE-OS:AOS-UCF-ARBITRATION-RECORD",
+        "contract_version": "0.1.0"
+    });
+    validate_against_schema(
+        &arb_schema,
+        &arb_schema,
+        &ml_dsa_post_cutoff,
+        "ml_dsa_post_cutoff",
+    )
+    .expect("ML_DSA_65 com recorded_at_utc >= 2028-01-01T00:00:00Z deve ser aceito");
+
+    let mut hybrid_post_cutoff = tcp_arb.clone();
+    hybrid_post_cutoff["recorded_at_utc"] = json!("2028-01-01T00:00:00Z");
+    hybrid_post_cutoff["signature"] = json!({
+        "signature_profile": "HYBRID_ED25519_ML_DSA_65",
+        "signer_id": "arkhe:verifier:psdl-independent-01",
+        "acceptance_policy": "BOTH_SIGNATURES_REQUIRED_FAIL_CLOSED",
+        "ed25519_public_key_hex": "aa".repeat(32),
+        "ed25519_signature_hex": "bb".repeat(64),
+        "ml_dsa_65_public_key_hex": "cc".repeat(1952),
+        "ml_dsa_65_signature_hex": "dd".repeat(3309),
+        "domain": "ARKHE-OS:AOS-UCF-ARBITRATION-RECORD",
+        "contract_version": "0.1.0"
+    });
+    validate_against_schema(
+        &arb_schema,
+        &arb_schema,
+        &hybrid_post_cutoff,
+        "hybrid_post_cutoff",
+    )
+    .expect("HYBRID_ED25519_ML_DSA_65 com recorded_at_utc >= 2028-01-01T00:00:00Z deve ser aceito");
 }

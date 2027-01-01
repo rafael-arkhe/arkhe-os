@@ -3,10 +3,10 @@
 Valida:
 - `docs/contracts/ARKHE-OS-PSDL-SCHEMA-v0.1.schema.json` (Draft 2020-12, fechado);
 - `docs/contracts/ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1.schema.json` (Draft 2020-12, fechado);
-- `docs/contracts/ARKHE-OS-PSDL-FIXTURES-v0.1.json` (26 PSDs positivas PSDL-T001..T026,
+- `docs/contracts/ARKHE-OS-PSDL-FIXTURES-v0.1.json` (36 PSDs positivas PSDL-T001..T036,
   4 negativas PSDL-N001..N004 e 1 ArbitrationRecord assinado com Ed25519);
 - verificação cruzada determinística de `declaration_digest` entre `ARKHE-OS-PSDL-FIXTURES-v0.1.json`
-  e `docs/contracts/ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1.json` (Ondas 1 + 2 = 25/138 em H0 + C2PA);
+  e `docs/contracts/ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1.json` (Ondas 1 + 2 + 3A = 35/138 em H0 + C2PA);
 - recomputação determinística de `declaration_digest` e `record_digest` sob `AOS-JSON-C14N-1`
   excluindo estritamente os campos declarados em `digest_canonicalization.excluded_fields`;
 - verificação criptográfica Ed25519 (RFC 8032 puro em Python + paridade com `cryptography`
@@ -64,6 +64,16 @@ EXPECTED_POSITIVE_PROTOCOLS = (
     ("PSDL-T024", "RoCEv2"),
     ("PSDL-T025", "NVMe-oF"),
     ("PSDL-T026", "Diameter"),
+    ("PSDL-T027", "MPI"),
+    ("PSDL-T028", "iWARP"),
+    ("PSDL-T029", "NVLink"),
+    ("PSDL-T030", "CXL"),
+    ("PSDL-T031", "SWIFT"),
+    ("PSDL-T032", "SPIRE"),
+    ("PSDL-T033", "DIDComm"),
+    ("PSDL-T034", "Noise"),
+    ("PSDL-T035", "BGP"),
+    ("PSDL-T036", "FIX"),
 )
 EXPECTED_WAVE2_IOT_TELEMETRY_BINDINGS = (
     ("UCF-MSG-003", "PSDL-T013"),
@@ -72,6 +82,18 @@ EXPECTED_WAVE2_IOT_TELEMETRY_BINDINGS = (
     ("UCF-OT-008", "PSDL-T016"),
     ("UCF-OT-001", "PSDL-T017"),
     ("UCF-OBS-001", "PSDL-T018"),
+)
+EXPECTED_WAVE3A_BINDINGS = (
+    ("UCF-HPC-001", "PSDL-T027"),
+    ("UCF-HPC-004", "PSDL-T028"),
+    ("UCF-HPC-006", "PSDL-T029"),
+    ("UCF-HPC-007", "PSDL-T030"),
+    ("UCF-FIN-003", "PSDL-T031"),
+    ("UCF-ID-004", "PSDL-T032"),
+    ("UCF-ID-006", "PSDL-T033"),
+    ("UCF-P2P-007", "PSDL-T034"),
+    ("UCF-NET-011", "PSDL-T035"),
+    ("UCF-FIN-001", "PSDL-T036"),
 )
 EXPECTED_NEGATIVE_IDS = ("PSDL-N001", "PSDL-N002", "PSDL-N003", "PSDL-N004")
 
@@ -344,9 +366,9 @@ def _flip_last_hex_char(digest: str) -> str:
 def validate_catalog_psdl_cross_refs(catalog: dict[str, Any], fixtures: dict[str, Any]) -> None:
     """Guarda cruzada fail-closed: todo psd_ref concreto no catálogo UCF deve existir nas fixtures PSDL com digest idêntico."""
     positives = fixtures.get("positive_psds")
-    if not isinstance(positives, list) or len(positives) != 26:
+    if not isinstance(positives, list) or len(positives) != 36:
         raise ValueError(
-            "FAIL_CLOSED: esperadas 26 PSDs positivas em ARKHE-OS-PSDL-FIXTURES-v0.1.json"
+            "FAIL_CLOSED: esperadas 36 PSDs positivas em ARKHE-OS-PSDL-FIXTURES-v0.1.json"
         )
 
     fixture_map: dict[str, tuple[str, str]] = {}
@@ -413,7 +435,7 @@ def validate_catalog_psdl_cross_refs(catalog: dict[str, Any], fixtures: dict[str
 
 
 def test_psdl_fixtures_positive_and_negative_and_digests() -> None:
-    """Valida PSDL-T001..T026, rejeição fail-closed de PSDL-N001..N004, digests AOS-JSON-C14N-1 e paridade 100% com o Catálogo UCF."""
+    """Valida PSDL-T001..T036, rejeição fail-closed de PSDL-N001..N004, digests AOS-JSON-C14N-1 e paridade 100% com o Catálogo UCF."""
     psdl_schema = _load_json(PSDL_SCHEMA_PATH)
     psdl_validator = _build_validator(psdl_schema)
     excluded = psdl_schema["x-aos-contract"]["digest_contract"]["excluded_fields"]
@@ -424,7 +446,7 @@ def test_psdl_fixtures_positive_and_negative_and_digests() -> None:
     assert fixtures["epistemic_locks"]["freeze"] == "FREEZE_NOT_AUTHORIZED"
 
     positives = fixtures["positive_psds"]
-    assert len(positives) == 26
+    assert len(positives) == 36
     observed_pairs = tuple((p["psd_id"], p["protocol_name"]) for p in positives)
     assert observed_pairs == EXPECTED_POSITIVE_PROTOCOLS
 
@@ -438,10 +460,10 @@ def test_psdl_fixtures_positive_and_negative_and_digests() -> None:
         )
         fixture_digests_by_psd_id[psd["psd_id"]] = (psd["protocol_id"], recomputed)
 
-    # Paridade 100% de digest entre as 26 PSDs positivas e o Catálogo UCF (25 protocolos H0 + C2PA em TAX-CORR-16)
+    # Paridade 100% de digest entre as 36 PSDs positivas e o Catálogo UCF (35 protocolos H0 + C2PA em TAX-CORR-16)
     h0_protocols = [p for p in catalog["protocols"] if p["conformance_state"] == "DISCOVERED"]
-    assert len(h0_protocols) == 25, (
-        f"esperados 25 protocolos H0 (DISCOVERED) no catálogo UCF, obtidos {len(h0_protocols)}"
+    assert len(h0_protocols) == 35, (
+        f"esperados 35 protocolos H0 (DISCOVERED) no catálogo UCF, obtidos {len(h0_protocols)}"
     )
     matched_psd_ids: set[str] = set()
     for rec in h0_protocols:
@@ -470,7 +492,7 @@ def test_psdl_fixtures_positive_and_negative_and_digests() -> None:
     matched_psd_ids.add(c2pa_psd_id)
 
     assert matched_psd_ids == set(fixture_digests_by_psd_id.keys()), (
-        "todas as 26 PSDs positivas devem ter correspondência 100% no catálogo UCF"
+        "todas as 36 PSDs positivas devem ter correspondência 100% no catálogo UCF"
     )
 
     negatives = fixtures["negative_psds"]
@@ -480,7 +502,7 @@ def test_psdl_fixtures_positive_and_negative_and_digests() -> None:
         errors = list(psdl_validator.iter_errors(neg["payload"]))
         assert errors, f"fixture negativa {neg['fixture_id']} foi aceita indevidamente"
 
-    # Guarda cruzada fail-closed 26/26 Catálogo UCF <-> Fixtures PSDL + teste de adulteração de 1 caractere
+    # Guarda cruzada fail-closed 36/36 Catálogo UCF <-> Fixtures PSDL + teste de adulteração de 1 caractere
     validate_catalog_psdl_cross_refs(catalog, fixtures)
 
     tampered_count = 0
@@ -493,7 +515,7 @@ def test_psdl_fixtures_positive_and_negative_and_digests() -> None:
             with pytest.raises(ValueError, match="divergência de declaration_digest"):
                 validate_catalog_psdl_cross_refs(mutated, fixtures)
             tampered_count += 1
-    assert tampered_count == 25
+    assert tampered_count == 35
 
     c2pa_idx = next(
         i
@@ -539,10 +561,10 @@ def test_semantic_arbitration_architecture_v1_0_contract() -> None:
     assert all(inv["fail_closed_behavior"] == "FAIL_CLOSED_REJECT" for inv in arch["invariants"])
 
     cov = arch["reconciled_fixture_coverage"]
-    assert cov["range"] == "PSDL-T001..T026"
+    assert cov["range"] == "PSDL-T001..T036"
     assert cov["status"] == "EXECUTED_VERIFIED_IN_CI"
-    assert cov["positive_fixture_count"] == 26
-    assert cov["catalog_cross_reference_count"] == 26
+    assert cov["positive_fixture_count"] == 36
+    assert cov["catalog_cross_reference_count"] == 36
 
 
 def test_arbitration_record_fixture_digest_and_ed25519_signature() -> None:
@@ -796,23 +818,32 @@ def _validate_catalog_psdl_cross_digests(
 
 
 def test_catalog_psdl_cross_digest_verification_and_iot_wave2_fail_closed() -> None:
-    """Valida Onda 2 IoT & Telemetria (25/138 em H0) e verificação cruzada fail-closed de digests."""
+    """Valida Ondas 1+2+3A (35/138 em H0, 16/16 correções taxonômicas) e verificação cruzada fail-closed de digests."""
     psdl_schema = _load_json(PSDL_SCHEMA_PATH)
     excluded = psdl_schema["x-aos-contract"]["digest_contract"]["excluded_fields"]
     fixtures = _load_json(FIXTURES_PATH)
     catalog = _load_json(CATALOG_PATH)
 
     h0_count, pending_count = _validate_catalog_psdl_cross_digests(catalog, fixtures, excluded)
-    assert h0_count == 25
-    assert pending_count == 113
+    assert h0_count == 35
+    assert pending_count == 103
 
     protocols_by_id = {p["protocol_id"]: p for p in catalog["protocols"]}
-    for pid, expected_psd_id in EXPECTED_WAVE2_IOT_TELEMETRY_BINDINGS:
+    for pid, expected_psd_id in (*EXPECTED_WAVE2_IOT_TELEMETRY_BINDINGS, *EXPECTED_WAVE3A_BINDINGS):
         rec = protocols_by_id[pid]
         assert rec["documentary_state"] == "PROFILE_SPECIFIED"
         assert rec["conformance_state"] == "DISCOVERED"
         assert rec["psd_ref"]["psd_id"] == expected_psd_id
         assert rec["homologation_evidence"]["achieved_stage"] == "H0"
+
+    # Negativo fail-closed: adulteração de digest em protocolo da Onda 3A (FIX / PSDL-T036)
+    tampered_wave3a = copy.deepcopy(catalog)
+    for rec in tampered_wave3a["protocols"]:
+        if rec["protocol_id"] == "UCF-FIN-001":
+            rec["psd_ref"]["declaration_digest"] = "sha256:" + ("0" * 63) + "2"
+            break
+    with pytest.raises(ValueError, match="declaration_digest divergente"):
+        _validate_catalog_psdl_cross_digests(tampered_wave3a, fixtures, excluded)
 
     # Negativo fail-closed: adulteração de digest em protocolo da Onda 2 (OTLP / PSDL-T018)
     tampered_catalog = copy.deepcopy(catalog)

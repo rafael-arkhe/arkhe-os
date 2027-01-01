@@ -82,7 +82,7 @@ const HOMOLOGATION_PROMOTED_STATES: [&str; 7] = [
     "CONFORMANCE_VERIFIED",
 ];
 
-const EXPECTED_H0_PROTOCOLS: [(&str, &str, &str); 25] = [
+const EXPECTED_H0_PROTOCOLS: [(&str, &str, &str); 35] = [
     // Onda 1 (11 protocolos)
     ("UCF-NET-001", "PSDL-T001", "TCP"),
     ("UCF-NET-002", "PSDL-T002", "UDP"),
@@ -111,6 +111,18 @@ const EXPECTED_H0_PROTOCOLS: [(&str, &str, &str); 25] = [
     ("UCF-HPC-003", "PSDL-T024", "RoCEv2"),
     ("UCF-STO-010", "PSDL-T025", "NVMe-oF"),
     ("UCF-TEL-001", "PSDL-T026", "Diameter"),
+    // Onda 3A — fechamento das 6 correções taxonômicas pendentes (16/16 TAX-CORR em H0 + C2PA)
+    ("UCF-HPC-001", "PSDL-T027", "MPI"),
+    ("UCF-HPC-004", "PSDL-T028", "iWARP"),
+    ("UCF-HPC-006", "PSDL-T029", "NVLink"),
+    ("UCF-HPC-007", "PSDL-T030", "CXL"),
+    ("UCF-FIN-003", "PSDL-T031", "SWIFT"),
+    ("UCF-ID-004", "PSDL-T032", "SPIRE"),
+    // Onda 3A — 4 protocolos P8/R4 críticos
+    ("UCF-ID-006", "PSDL-T033", "DIDComm"),
+    ("UCF-P2P-007", "PSDL-T034", "Noise"),
+    ("UCF-NET-011", "PSDL-T035", "BGP"),
+    ("UCF-FIN-001", "PSDL-T036", "FIX"),
 ];
 
 const EXPECTED_HANDSHAKE_V02_INVARIANTS: [&str; 9] = [
@@ -1069,9 +1081,9 @@ fn validate_catalog_psdl_fixture_cross_refs(
         .ok_or_else(|| {
             "FAIL_CLOSED: positive_psds ausente em ARKHE-OS-PSDL-FIXTURES-v0.1.json".to_string()
         })?;
-    if positive_psds.len() != 26 {
+    if positive_psds.len() != 36 {
         return Err(format!(
-            "FAIL_CLOSED: esperadas 26 PSDs positivas em ARKHE-OS-PSDL-FIXTURES-v0.1.json, obtidas {}",
+            "FAIL_CLOSED: esperadas 36 PSDs positivas em ARKHE-OS-PSDL-FIXTURES-v0.1.json, obtidas {}",
             positive_psds.len()
         ));
     }
@@ -1239,23 +1251,23 @@ fn validates_canonical_ucf_protocol_catalog_and_core_contract_refs() {
     validate_catalog_semantics(&schema, &catalog)
         .unwrap_or_else(|err| panic!("catálogo canônico UCF falhou validação fail-closed: {err}"));
 
-    // Guarda cruzada fail-closed: 26/26 psd_ref concretos (25 protocols[*] + TAX-CORR-16)
+    // Guarda cruzada fail-closed: 36/36 psd_ref concretos (35 protocols[*] + TAX-CORR-16)
     // devem existir em ARKHE-OS-PSDL-FIXTURES-v0.1.json com declaration_digest idêntico.
     let psdl_fixtures = load_json(PSDL_FIXTURES_REL_PATH);
     validate_catalog_psdl_fixture_cross_refs(&catalog, &psdl_fixtures).unwrap_or_else(|err| {
         panic!("guarda cruzada Catálogo UCF <-> Fixtures PSDL falhou: {err}")
     });
 
-    // Verifica Ondas 1+2 de homologação H0: exatamente 25/138 (18.12%) em H0 (DISCOVERED)
-    // com PSDL-T001..T011 e PSDL-T013..T026, 113/138 em NOT_ASSESSED com PENDING_PSD,
-    // e 100% de correspondência de digest com as 26 PSDs positivas (25 catálogo + C2PA em TAX-CORR-16)
+    // Verifica Ondas 1+2+3A de homologação H0: exatamente 35/138 (25.36%) em H0 (DISCOVERED)
+    // com PSDL-T001..T011 e PSDL-T013..T036, 103/138 em NOT_ASSESSED com PENDING_PSD,
+    // e 100% de correspondência de digest com as 36 PSDs positivas (35 catálogo + C2PA em TAX-CORR-16)
     let positive_psds = psdl_fixtures["positive_psds"]
         .as_array()
         .expect("ARKHE-OS-PSDL-FIXTURES-v0.1.json deve declarar positive_psds");
     assert_eq!(
         positive_psds.len(),
-        26,
-        "fixtures PSDL devem conter exatamente 26 PSDs positivas (PSDL-T001..T026)"
+        36,
+        "fixtures PSDL devem conter exatamente 36 PSDs positivas (PSDL-T001..T036)"
     );
     let psds_by_id: BTreeMap<&str, &Value> = positive_psds
         .iter()
@@ -1281,10 +1293,10 @@ fn validates_canonical_ucf_protocol_catalog_and_core_contract_refs() {
     }
     assert_eq!(
         h0_records.len(),
-        25,
-        "Ondas 1+2 H0 devem conter exatamente 25/138 (18.12%) protocolos homologados em H0"
+        35,
+        "Ondas 1+2+3A H0 devem conter exatamente 35/138 (25.36%) protocolos homologados em H0"
     );
-    assert_eq!(pending_count, 113);
+    assert_eq!(pending_count, 103);
 
     for (expected_pid, expected_psd_id, expected_name) in EXPECTED_H0_PROTOCOLS {
         let rec = h0_records
@@ -1343,6 +1355,17 @@ fn validates_canonical_ucf_protocol_catalog_and_core_contract_refs() {
             assert!(
                 h0_records.contains_key(pid),
                 "caso IoT/Telemetria '{cid}' exige protocolo '{pid}' promovido a H0"
+            );
+        }
+    }
+
+    // Verifica fechamento de 100% das 16 correções taxonômicas (15 protocolos em H0 + C2PA em TAX-CORR-16)
+    for corr in catalog["taxonomic_corrections"].as_array().unwrap() {
+        let cid = corr["correction_id"].as_str().unwrap();
+        if let Some(pid) = corr["catalog_protocol_id"].as_str() {
+            assert!(
+                h0_records.contains_key(pid),
+                "correção taxonômica '{cid}' exige protocolo '{pid}' promovido a H0 na Onda 3A"
             );
         }
     }
@@ -1631,9 +1654,9 @@ fn rejects_single_char_tampering_in_catalog_psdl_digests_fail_closed() {
     let fixtures = load_json(PSDL_FIXTURES_REL_PATH);
 
     validate_catalog_psdl_fixture_cross_refs(&catalog, &fixtures)
-        .expect("catálogo canônico deve reconciliar 26/26 digests com as fixtures PSDL");
+        .expect("catálogo canônico deve reconciliar 36/36 digests com as fixtures PSDL");
 
-    // 1. Adulteração de 1 caractere em cada um dos 25 protocolos H0 (PSDL-T001..T011, PSDL-T013..T026) falha fechado
+    // 1. Adulteração de 1 caractere em cada um dos 35 protocolos H0 (PSDL-T001..T011, PSDL-T013..T036) falha fechado
     let protocols = catalog["protocols"].as_array().unwrap();
     let mut tampered_protocols = 0usize;
     for (idx, rec) in protocols.iter().enumerate() {
@@ -1653,7 +1676,7 @@ fn rejects_single_char_tampering_in_catalog_psdl_digests_fail_closed() {
             tampered_protocols += 1;
         }
     }
-    assert_eq!(tampered_protocols, 25);
+    assert_eq!(tampered_protocols, 35);
 
     // 2. Adulteração de 1 caractere em TAX-CORR-16 (C2PA / PSDL-T012) falha fechado
     let c2pa_idx = catalog["taxonomic_corrections"]

@@ -6,7 +6,7 @@
 > - **`status`:** `SPECIFIED_DRAFT`
 > - **`IMPLEMENTATION`:** `NOT_AUTHORIZED` (`IMPLEMENTATION = NOT_AUTHORIZED`)
 > - **`FREEZE`:** `NOT_AUTHORIZED` (`FREEZE = NOT_AUTHORIZED`)
-> - **`pqc_transition_policy`:** `"AOS-PQC-TRANSITION-POLICY-v0.1"` (vínculo normativo aditivo: corte `2028-01-01`, perfis alvo `HYBRID_ED25519_ML_DSA_65` / `ML-DSA-65` (`ML_DSA_65`), mantendo `WSS-I01..WSS-I12` e `WSS-INT-I01..WSS-INT-I08` intactos no Gate `G0`)
+> - **`pqc_transition_policy`:** `"AOS-PQC-TRANSITION-POLICY-v0.1"` (vínculo normativo aditivo: corte NIST `2028-01-01`, perfis alvo `HYBRID_ED25519_ML_DSA_65` / `ML-DSA-65` (`ML_DSA_65`), mantendo `WSS-I01..WSS-I12`, `WSS-INT-I01..WSS-INT-I08` e os vetores do Gate `G0` intactos)
 > - **`authority_plane_member`:** `false` (estritamente **fora do `Authority Plane`**)
 > - **Bloqueio normativo:** nenhuma biblioteca de transporte WSS (`tokio-tungstenite` ou equivalente) nem envio de transações externas é autorizado enquanto o **Gate G0** permanecer aberto.
 > - **Catálogo vinculado:** [`docs/contracts/AOS-WSS-ENDPOINT-REGISTRY-v0.1.json`](./AOS-WSS-ENDPOINT-REGISTRY-v0.1.json)

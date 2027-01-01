@@ -421,7 +421,12 @@ def test_impacted_contracts_explicitly_reference_pqc_transition_policy(tmp_path:
     assert "ML-DSA-65" in wss_doc
     assert verifier.WSS_PQC_POLICY_BINDING_RE.search(wss_conformance_doc) is not None
     assert verifier.CUTOFF_DATE in wss_conformance_doc
+    assert verifier.CODE_ED25519_SIGN_DISALLOWED_POST_2028 in wss_conformance_doc
+    assert "HYBRID_ED25519_ML_DSA_65" in wss_conformance_doc
+    assert "ML_DSA_65" in wss_conformance_doc
     assert "ML-DSA-65" in wss_conformance_doc
+    assert "legacy-use" in wss_conformance_doc
+    assert "legacy-provenance" in wss_conformance_doc
     assert (
         verifier.validate_impacted_contract_references(
             homologation_schema,
@@ -498,7 +503,7 @@ def test_impacted_contracts_explicitly_reference_pqc_transition_policy(tmp_path:
 
 
 def test_rejects_missing_pqc_binding_in_wss_endpoint_conformance(tmp_path: Path) -> None:
-    """Teste consumidor fail-closed: falha se AOS-WSS-ENDPOINT-CONFORMANCE-v0.1.md perder o vínculo PQC ou corte 2028-01-01."""
+    """Teste consumidor fail-closed: falha se AOS-WSS-ENDPOINT-CONFORMANCE-v0.1.md perder o vínculo PQC, corte 2028-01-01 ou regra da Camada C."""
     homologation_schema, _ = verifier.load_strict_json_file(
         REPO_ROOT / verifier.DEFAULT_HOMOLOGATION_SCHEMA_REL
     )
@@ -554,7 +559,25 @@ def test_rejects_missing_pqc_binding_in_wss_endpoint_conformance(tmp_path: Path)
         item["code"] for item in json.loads(proc_missing_cutoff.stdout)["violations"]
     }
 
-    # 4. Negativo C: arquivo AOS-WSS-ENDPOINT-CONFORMANCE-v0.1.md ausente falha fechado.
+    # 4. Negativo C: remover regra normativa da Camada C (código de rejeição pós-2028) falha fechado.
+    tampered_layer_c = wss_conformance_doc.replace(
+        verifier.CODE_ED25519_SIGN_DISALLOWED_POST_2028,
+        "REMOVED_CODE",
+    )
+    tampered_layer_c_path = tmp_path / "wss_conformance_missing_layer_c_rule.md"
+    tampered_layer_c_path.write_text(tampered_layer_c, encoding="utf-8")
+    proc_layer_c = _run_cli_optimized(
+        "--wss-conformance-doc",
+        str(tampered_layer_c_path),
+        "--check-schema",
+        "--json",
+    )
+    assert proc_layer_c.returncode == 1
+    assert verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING in {
+        item["code"] for item in json.loads(proc_layer_c.stdout)["violations"]
+    }
+
+    # 5. Negativo D: arquivo AOS-WSS-ENDPOINT-CONFORMANCE-v0.1.md ausente falha fechado.
     missing_file_path = tmp_path / "nonexistent_wss_conformance.md"
     proc_missing_file = _run_cli_optimized(
         "--wss-conformance-doc",
@@ -567,7 +590,7 @@ def test_rejects_missing_pqc_binding_in_wss_endpoint_conformance(tmp_path: Path)
         item["code"] for item in json.loads(proc_missing_file.stdout)["violations"]
     }
 
-    # 5. Negativo D: chamada direta com wss_conformance_doc=None falha fechado.
+    # 6. Negativo E: chamada direta com wss_conformance_doc=None falha fechado.
     direct_violations = verifier.validate_impacted_contract_references(
         homologation_schema,
         evidence_schema,
@@ -575,3 +598,16 @@ def test_rejects_missing_pqc_binding_in_wss_endpoint_conformance(tmp_path: Path)
         None,
     )
     assert verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING in {v.code for v in direct_violations}
+
+    # 7. Autoteste sob python3 -O inclui e aprova a mutação negativa do 4º consumidor.
+    proc_self_test = _run_cli_optimized("--self-test", "--json")
+    assert proc_self_test.returncode == 0, proc_self_test.stderr
+    self_test_payload = json.loads(proc_self_test.stdout)
+    assert self_test_payload["passed"] is True
+    case_ids = {case["case_id"]: case for case in self_test_payload["self_test_summary"]["cases"]}
+    assert "negative_wss_endpoint_conformance_missing_pqc_policy_ref" in case_ids
+    assert case_ids["negative_wss_endpoint_conformance_missing_pqc_policy_ref"]["passed"] is True
+    assert (
+        case_ids["negative_wss_endpoint_conformance_missing_pqc_policy_ref"]["expected_code"]
+        == verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING
+    )

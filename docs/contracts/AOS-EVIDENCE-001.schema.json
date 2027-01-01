@@ -19,6 +19,18 @@
     "freeze_status": "FREEZE_NOT_AUTHORIZED",
     "pqc_transition_policy": "AOS-PQC-TRANSITION-POLICY-v0.1",
     "pref_pei_epistemic_lock": "PREF/PEI != prova criptográfica ou garantia formal de não-vazamento",
+    "pqc_transition_policy_ref": "AOS-PQC-TRANSITION-POLICY-v0.1",
+    "pqc_transition_policy_schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+    "pqc_cutoff_date": "2028-01-01",
+    "pqc_signature_profiles": [
+      "ED25519",
+      "HYBRID_ED25519_ML_DSA_65",
+      "ML_DSA_65"
+    ],
+    "pqc_post_cutoff_target_profiles": [
+      "HYBRID_ED25519_ML_DSA_65",
+      "ML_DSA_65"
+    ],
     "promotion_requirement": "Promoção para VERIFIED_IN_SCOPE proibida apenas por schema; exige execução completa das fixtures AOS-FX-035..040 nos níveis T0-T7 (Gate G6) e relatório de homologação válido reproduzido de forma independente (AOS-I20).",
     "invariants": [
       "AOS-I17",
@@ -139,7 +151,16 @@
         "signature_profile": {
           "type": "string",
           "const": "COSE_Sign1_Ed25519_PURE",
-          "description": "Perfil de assinatura obrigatória em paridade com AOS-AUTH-001 (COSE_Sign1 Ed25519 puro)."
+          "description": "Perfil de assinatura obrigatória em paridade com AOS-AUTH-001 (COSE_Sign1 Ed25519 puro) no baseline G0; novas assinaturas a partir de 2028-01-01 devem migrar sob AOS-PQC-TRANSITION-POLICY-v0.1 para HYBRID_ED25519_ML_DSA_65 ou ML_DSA_65 (ML-DSA-65, FIPS 204)."
+        },
+        "pqc_signature_profile": {
+          "type": "string",
+          "enum": [
+            "ED25519",
+            "HYBRID_ED25519_ML_DSA_65",
+            "ML_DSA_65"
+          ],
+          "description": "Perfil criptográfico fechado opcional alinhado a AOS-PQC-TRANSITION-POLICY-v0.1 (corte 2028-01-01): ED25519 isolado é deprecated até 2027-12-31 e disallowed para sign a partir de 2028-01-01; alvos pós-corte são HYBRID_ED25519_ML_DSA_65 (Ed25519 + ML-DSA-65) e ML_DSA_65 (FIPS 204)."
         },
         "exported_at_monotonic_ns": {
           "type": "integer",

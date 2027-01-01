@@ -18,6 +18,14 @@
     "pqc_transition_policy": "AOS-PQC-TRANSITION-POLICY-v0.1",
     "pref_pei_epistemic_lock": "PREF/PEI != prova criptográfica ou garantia formal de não-vazamento",
     "g12_independent_verifier_rule": "verifier_identity != executor_identity",
+    "pqc_transition_policy_ref": "AOS-PQC-TRANSITION-POLICY-v0.1",
+    "pqc_transition_policy_schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+    "pqc_cutoff_date": "2028-01-01",
+    "pqc_signature_profiles": [
+      "ED25519",
+      "HYBRID_ED25519_ML_DSA_65",
+      "ML_DSA_65"
+    ],
     "closed_contracts": [
       "AOS-HW-001",
       "AOS-BOOT-001",
@@ -351,6 +359,124 @@
             }
           ],
           "description": "Digest SHA-256 canônico do pacote de evidência exportado por AOS-EVIDENCE-001 (obrigatório para promoção)."
+        }
+      }
+    },
+    "pqc_policy_compliance": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Conformidade fail-closed do envelope HOMOLOGATION-REPORT com AOS-PQC-TRANSITION-POLICY-v0.1 (NIST Catalog v0.1.0, data de corte 2028-01-01, perfis fechados ED25519, HYBRID_ED25519_ML_DSA_65 e ML_DSA_65).",
+      "required": [
+        "policy_id",
+        "cutoff_date",
+        "operation",
+        "signature_profile",
+        "evaluated_date",
+        "usage_mode",
+        "legacy_provenance",
+        "policy_verdict",
+        "rejection_code"
+      ],
+      "properties": {
+        "policy_id": {
+          "type": "string",
+          "const": "AOS-PQC-TRANSITION-POLICY-v0.1",
+          "description": "Identificador normativo fechado da política de transição PQC vinculada."
+        },
+        "cutoff_date": {
+          "type": "string",
+          "const": "2028-01-01",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Data de corte normativa (YYYY-MM-DD) a partir da qual ED25519 isolado é proibido para operação sign."
+        },
+        "operation": {
+          "type": "string",
+          "enum": [
+            "sign",
+            "verify"
+          ],
+          "description": "Operação criptográfica avaliada sob AOS-PQC-TRANSITION-POLICY-v0.1."
+        },
+        "signature_profile": {
+          "type": "string",
+          "enum": [
+            "ED25519",
+            "HYBRID_ED25519_ML_DSA_65",
+            "ML_DSA_65"
+          ],
+          "description": "Perfil de assinatura fechado alinhado a AOS-JSON-C14N-1-PROFILE.json e AOS-PQC-TRANSITION-POLICY-v0.1."
+        },
+        "evaluated_date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Data UTC (YYYY-MM-DD) avaliada contra a data de corte 2028-01-01."
+        },
+        "usage_mode": {
+          "type": "string",
+          "enum": [
+            "standard",
+            "legacy-use"
+          ],
+          "description": "Modo de uso da operação; legacy-use é restrito a verify pós-corte com legacy-provenance."
+        },
+        "legacy_provenance": {
+          "description": "Prova estruturada de legacy-provenance obrigatória para verify ED25519 pós-2028-01-01, ou null fora desse escopo.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "provenance_id",
+                "origin_signed_date",
+                "artifact_digest"
+              ],
+              "properties": {
+                "provenance_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": ".*\\S.*"
+                },
+                "origin_signed_date": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                },
+                "artifact_digest": {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$"
+                }
+              }
+            }
+          ]
+        },
+        "policy_verdict": {
+          "type": "string",
+          "enum": [
+            "ALLOW",
+            "ALLOW_DEPRECATED_WINDOW",
+            "ALLOW_LEGACY_VERIFY_ONLY",
+            "REJECT_FAIL_CLOSED"
+          ],
+          "description": "Veredito determinístico da avaliação PQC."
+        },
+        "rejection_code": {
+          "description": "Código canônico de rejeição PQC quando policy_verdict == REJECT_FAIL_CLOSED, ou null caso contrário.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "enum": [
+                "ED25519_SIGN_DISALLOWED_POST_2028",
+                "ED25519_VERIFY_REQUIRES_LEGACY_PROVENANCE",
+                "ED25519_LEGACY_PROVENANCE_POST_CUTOFF_INVALID",
+                "UNKNOWN_FIELD_REJECTED"
+              ]
+            }
+          ]
         }
       }
     },
@@ -793,7 +919,10 @@
           "PREF_PEI_OVERCLAIM_FORBIDDEN",
           "INCOMPLETE_CRITERIA_COVERAGE",
           "INCOMPLETE_GATE_COVERAGE",
-          "UNKNOWN_FIELD_REJECTED"
+          "UNKNOWN_FIELD_REJECTED",
+          "ED25519_SIGN_DISALLOWED_POST_2028",
+          "ED25519_VERIFY_REQUIRES_LEGACY_PROVENANCE",
+          "ED25519_LEGACY_PROVENANCE_POST_CUTOFF_INVALID"
         ]
       },
       "description": "Códigos explícitos de violação; obrigatório e não vazio quando report_verdict é REJECTED_FAIL_CLOSED."

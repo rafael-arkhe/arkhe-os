@@ -2144,6 +2144,77 @@ def test_wss_registry_covers_four_prioritized_web3_sources_fail_closed() -> None
             assert exc_id.value.error_code == "ERR_WSS_INITIAL_IDENTITY_PROMOTED"
 
 
+def test_wss_registry_declares_pqc_transition_policy_binding() -> None:
+    """Teste consumidor fail-closed: exige vínculo AOS-PQC-TRANSITION-POLICY-v0.1 no registro e contrato WSS."""
+    registry_path = REPO_ROOT / CANONICAL_WSS_REGISTRY_REL_PATH
+    registry_doc = json.loads(registry_path.read_text(encoding="utf-8"))
+    validate_wss_registry_document(registry_doc)
+
+    pqc_binding = registry_doc.get("pqc_transition_policy")
+    assert isinstance(pqc_binding, dict)
+    assert pqc_binding["policy_id"] == "AOS-PQC-TRANSITION-POLICY-v0.1"
+    assert (
+        pqc_binding["schema_id"]
+        == "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+    )
+    assert pqc_binding["cutoff_date"] == "2028-01-01"
+    assert pqc_binding["ed25519_deprecated_until"] == "2027-12-31"
+    assert pqc_binding["ed25519_post_cutoff_sign_status"] == "disallowed"
+    assert pqc_binding["ed25519_post_cutoff_verify_mode"] == "legacy-use"
+    assert pqc_binding["ed25519_post_cutoff_verify_requires"] == "legacy-provenance"
+    assert pqc_binding["closed_signature_profiles"] == [
+        "ED25519",
+        "HYBRID_ED25519_ML_DSA_65",
+        "ML_DSA_65",
+    ]
+    assert pqc_binding["post_cutoff_target_profiles"] == [
+        "HYBRID_ED25519_ML_DSA_65",
+        "ML_DSA_65",
+    ]
+    assert pqc_binding["hybrid_acceptance_policy"] == "BOTH_SIGNATURES_REQUIRED_FAIL_CLOSED"
+    assert pqc_binding["post_cutoff_rejection_code"] == "ED25519_SIGN_DISALLOWED_POST_2028"
+
+    # Mutação negativa 1: remover bloco pqc_transition_policy falha fechado.
+    missing_pqc = copy.deepcopy(registry_doc)
+    missing_pqc.pop("pqc_transition_policy", None)
+    with pytest.raises(LayerCRejectionError) as exc_missing:
+        validate_wss_registry_document(missing_pqc)
+    assert exc_missing.value.error_code == "ERR_WSS_PQC_POLICY_BINDING_INVALID"
+
+    # Mutação negativa 2: adulterar data de corte 2028-01-01 falha fechado.
+    drifted_cutoff = copy.deepcopy(registry_doc)
+    drifted_cutoff["pqc_transition_policy"]["cutoff_date"] = "2029-01-01"
+    with pytest.raises(LayerCRejectionError) as exc_cutoff:
+        validate_wss_registry_document(drifted_cutoff)
+    assert exc_cutoff.value.error_code == "ERR_WSS_PQC_POLICY_BINDING_INVALID"
+
+    # Mutação negativa 3: remover perfil ML_DSA_65 do enum fechado falha fechado.
+    drifted_profiles = copy.deepcopy(registry_doc)
+    drifted_profiles["pqc_transition_policy"]["closed_signature_profiles"] = ["ED25519"]
+    with pytest.raises(LayerCRejectionError) as exc_profiles:
+        validate_wss_registry_document(drifted_profiles)
+    assert exc_profiles.value.error_code == "ERR_WSS_PQC_POLICY_BINDING_INVALID"
+
+    # Contrato normativo ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1.md referencia política, corte e perfis.
+    wss_contract_path = REPO_ROOT / "docs/contracts/ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1.md"
+    wss_contract_md = wss_contract_path.read_text(encoding="utf-8")
+    for token in (
+        "AOS-PQC-TRANSITION-POLICY-v0.1",
+        "2028-01-01",
+        "ED25519",
+        "HYBRID_ED25519_ML_DSA_65",
+        "ML_DSA_65",
+        "ML-DSA-65",
+        "ED25519_SIGN_DISALLOWED_POST_2028",
+        "SPECIFIED_DRAFT",
+        "FREEZE_NOT_AUTHORIZED",
+    ):
+        assert token in wss_contract_md, (
+            f"FAIL_CLOSED: token PQC obrigatório ausente em "
+            f"ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1.md: {token!r}"
+        )
+
+
 def test_cli_self_test_json_runs_under_python_dash_o_and_wired_in_contracts_guard() -> None:
     """Teste consumidor fail-closed: valida CLI --self-test --json sob python3 -O, ausência de assert via AST e wiring no contracts-guard.yml."""
     harness_path = REPO_ROOT / "tools/juno_wss_conformance.py"

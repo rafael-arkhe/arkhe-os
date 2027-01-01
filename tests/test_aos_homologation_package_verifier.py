@@ -660,6 +660,161 @@ class TestAgiGoF0Check(unittest.TestCase):
         self.assertIn("CLI_ARGUMENT_CONFLICT", codes_conflict)
 
 
+def test_rejects_ed25519_only_homologation_report_post_2028_cutoff(tmp_path: Path) -> None:
+    """Teste consumidor fail-closed: rejeita ED25519 isolado pós-2028-01-01 e valida pré/pós-corte."""
+    schema, schema_sha = _load_canonical_schema()
+
+    # 1. Negativo pós-corte (2028-01-01 e 2028-06-15): ED25519 isolado em sign falha fechado.
+    for post_cutoff_date in ("2028-01-01", "2028-06-15"):
+        post_ed25519 = verifier.build_self_test_report_fixture(verified=True)
+        post_ed25519["pqc_policy_compliance"] = {
+            "policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+            "cutoff_date": "2028-01-01",
+            "operation": "sign",
+            "signature_profile": "ED25519",
+            "evaluated_date": post_cutoff_date,
+            "usage_mode": "standard",
+            "legacy_provenance": None,
+            "policy_verdict": "ALLOW_DEPRECATED_WINDOW",
+            "rejection_code": None,
+        }
+        rep_post = verifier.verify_homologation_report(
+            schema,
+            post_ed25519,
+            schema_path=str(SCHEMA_PATH),
+            schema_sha256=schema_sha,
+        )
+        assert rep_post.passed is False
+        assert rep_post.status == "REJECTED_FAIL_CLOSED"
+        assert "ED25519_SIGN_DISALLOWED_POST_2028" in _violation_codes(rep_post)
+
+    # Mesmo quando policy_verdict=REJECT_FAIL_CLOSED, envelope não pode ser promovido nem aceito como draft.
+    inconsistent_verdict = verifier.build_self_test_report_fixture(verified=True)
+    inconsistent_verdict["pqc_policy_compliance"] = {
+        "policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+        "cutoff_date": "2028-01-01",
+        "operation": "sign",
+        "signature_profile": "ED25519",
+        "evaluated_date": "2028-01-01",
+        "usage_mode": "standard",
+        "legacy_provenance": None,
+        "policy_verdict": "REJECT_FAIL_CLOSED",
+        "rejection_code": "ED25519_SIGN_DISALLOWED_POST_2028",
+    }
+    inconsistent_path = tmp_path / "post_2028_ed25519_report.json"
+    inconsistent_path.write_text(json.dumps(inconsistent_verdict, indent=2), encoding="utf-8")
+    proc_post = _run_cli_optimized("--report", str(inconsistent_path), "--json")
+    assert proc_post.returncode == 1
+    post_payload = json.loads(proc_post.stdout)
+    assert post_payload["passed"] is False
+    assert "ED25519_SIGN_DISALLOWED_POST_2028" in {
+        item["code"] for item in post_payload["violations"]
+    }
+
+    # 2. Positivo pré-corte (2027-12-31): ED25519 isolado em janela deprecated é aceito.
+    pre_ed25519 = verifier.build_self_test_report_fixture(verified=False)
+    pre_ed25519["pqc_policy_compliance"] = {
+        "policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+        "cutoff_date": "2028-01-01",
+        "operation": "sign",
+        "signature_profile": "ED25519",
+        "evaluated_date": "2027-12-31",
+        "usage_mode": "standard",
+        "legacy_provenance": None,
+        "policy_verdict": "ALLOW_DEPRECATED_WINDOW",
+        "rejection_code": None,
+    }
+    rep_pre = verifier.verify_homologation_report(
+        schema,
+        pre_ed25519,
+        schema_path=str(SCHEMA_PATH),
+        schema_sha256=schema_sha,
+    )
+    assert rep_pre.passed is True
+    assert rep_pre.violations == ()
+
+    # 3. Positivo pós-corte (2028-01-01): HYBRID_ED25519_ML_DSA_65 e ML_DSA_65 aceitos.
+    for target_profile in ("HYBRID_ED25519_ML_DSA_65", "ML_DSA_65"):
+        post_pqc = verifier.build_self_test_report_fixture(verified=True)
+        post_pqc["pqc_policy_compliance"]["signature_profile"] = target_profile
+        post_pqc["pqc_policy_compliance"]["evaluated_date"] = "2028-01-01"
+        rep_target = verifier.verify_homologation_report(
+            schema,
+            post_pqc,
+            schema_path=str(SCHEMA_PATH),
+            schema_sha256=schema_sha,
+        )
+        assert rep_target.passed is True, rep_target.violations
+
+    # 4. Verify ED25519 pós-corte exige legacy-use + legacy-provenance pré-corte.
+    verify_no_prov = verifier.build_self_test_report_fixture(verified=False)
+    verify_no_prov["pqc_policy_compliance"] = {
+        "policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+        "cutoff_date": "2028-01-01",
+        "operation": "verify",
+        "signature_profile": "ED25519",
+        "evaluated_date": "2028-01-01",
+        "usage_mode": "standard",
+        "legacy_provenance": None,
+        "policy_verdict": "ALLOW",
+        "rejection_code": None,
+    }
+    rep_no_prov = verifier.verify_homologation_report(
+        schema,
+        verify_no_prov,
+        schema_path=str(SCHEMA_PATH),
+        schema_sha256=schema_sha,
+    )
+    assert rep_no_prov.passed is False
+    assert "ED25519_VERIFY_REQUIRES_LEGACY_PROVENANCE" in _violation_codes(rep_no_prov)
+
+    verify_with_prov = verifier.build_self_test_report_fixture(verified=False)
+    verify_with_prov["pqc_policy_compliance"] = {
+        "policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+        "cutoff_date": "2028-01-01",
+        "operation": "verify",
+        "signature_profile": "ED25519",
+        "evaluated_date": "2028-01-01",
+        "usage_mode": "legacy-use",
+        "legacy_provenance": {
+            "provenance_id": "legacy-homologation-2027-12-31-01",
+            "origin_signed_date": "2027-12-31",
+            "artifact_digest": "sha256:" + "a" * 64,
+        },
+        "policy_verdict": "ALLOW_LEGACY_VERIFY_ONLY",
+        "rejection_code": None,
+    }
+    rep_with_prov = verifier.verify_homologation_report(
+        schema,
+        verify_with_prov,
+        schema_path=str(SCHEMA_PATH),
+        schema_sha256=schema_sha,
+    )
+    assert rep_with_prov.passed is True, rep_with_prov.violations
+
+    # 5. Contrato consumidor AOS-EVIDENCE-001.schema.json referencia AOS-PQC-TRANSITION-POLICY-v0.1 e perfis.
+    evidence_schema, _ = verifier.load_strict_json_file(
+        REPO_ROOT / "docs/contracts/AOS-EVIDENCE-001.schema.json"
+    )
+    ev_meta = evidence_schema["x-aos-contract"]
+    assert ev_meta["epistemic_status"] == "SPECIFIED_DRAFT"
+    assert ev_meta["freeze_status"] == "FREEZE_NOT_AUTHORIZED"
+    assert ev_meta["pqc_transition_policy_ref"] == "AOS-PQC-TRANSITION-POLICY-v0.1"
+    assert ev_meta["pqc_cutoff_date"] == "2028-01-01"
+    assert ev_meta["pqc_signature_profiles"] == [
+        "ED25519",
+        "HYBRID_ED25519_ML_DSA_65",
+        "ML_DSA_65",
+    ]
+    assert evidence_schema["properties"]["export_manifest"]["properties"]["pqc_signature_profile"][
+        "enum"
+    ] == [
+        "ED25519",
+        "HYBRID_ED25519_ML_DSA_65",
+        "ML_DSA_65",
+    ]
+
+
 POST_G0_SCRIPT_PATH = REPO_ROOT / "scripts/verify_aos_post_g0_fixtures.py"
 POST_G0_CORPUS_PATH = REPO_ROOT / "docs/contracts/fixtures/aos-post-g0-fixtures-v0.1.json"
 CORE_G0_CONTRACTS: frozenset[str] = frozenset(

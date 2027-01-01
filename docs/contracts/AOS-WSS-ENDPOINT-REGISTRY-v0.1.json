@@ -32,6 +32,26 @@
       "read_probe_authorizes_transaction": false
     }
   },
+  "pqc_transition_policy": {
+    "policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+    "schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+    "cutoff_date": "2028-01-01",
+    "ed25519_deprecated_until": "2027-12-31",
+    "ed25519_post_cutoff_sign_status": "disallowed",
+    "ed25519_post_cutoff_verify_mode": "legacy-use",
+    "ed25519_post_cutoff_verify_requires": "legacy-provenance",
+    "closed_signature_profiles": [
+      "ED25519",
+      "HYBRID_ED25519_ML_DSA_65",
+      "ML_DSA_65"
+    ],
+    "post_cutoff_target_profiles": [
+      "HYBRID_ED25519_ML_DSA_65",
+      "ML_DSA_65"
+    ],
+    "hybrid_acceptance_policy": "BOTH_SIGNATURES_REQUIRED_FAIL_CLOSED",
+    "post_cutoff_rejection_code": "ED25519_SIGN_DISALLOWED_POST_2028"
+  },
   "state_schema": {
     "discovery_states": [
       "DOCUMENTED",

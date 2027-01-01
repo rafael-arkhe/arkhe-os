@@ -32,6 +32,7 @@ from referencing import Registry, Resource
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MATRIX_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-THREAT-MATRIX-v0.1.json")
 FIXTURES_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-THREAT-FIXTURES-v0.1.json")
+THREAT_MODEL_DOC_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-THREAT-MODEL-v0.1.md")
 COU_SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-COU-001.schema.json")
 PROVENANCE_SCHEMA_REL_PATH = Path("docs/contracts/AOS-PROVENANCE-001.schema.json")
 AUTH_SCHEMA_REL_PATH = Path("docs/contracts/AOS-AUTH-001.schema.json")
@@ -1376,3 +1377,178 @@ def test_v3_and_dime_v3_outside_digital_biomarkers_fail_closed(tmp_path: Path) -
         None,
         [],
     )
+
+
+def _extract_tm_block(doc_text: str, begin_marker: str, end_marker: str) -> str:
+    if doc_text.count(begin_marker) != 1 or doc_text.count(end_marker) != 1:
+        raise BiomedicalThreatContractError(
+            f"bloco delimitado inválido em ARKHE-BIOMEDICAL-THREAT-MODEL-v0.1.md: {begin_marker}"
+        )
+    start = doc_text.index(begin_marker) + len(begin_marker)
+    end = doc_text.index(end_marker)
+    if end <= start:
+        raise BiomedicalThreatContractError(
+            f"ordem inválida de delimitadores em threat model: {begin_marker}"
+        )
+    return doc_text[start:end].strip()
+
+
+def _parse_markdown_table_rows(block: str) -> list[list[str]]:
+    rows: list[list[str]] = []
+    for raw_line in block.splitlines():
+        line = raw_line.strip()
+        if not line.startswith("|"):
+            continue
+        cells = [cell.strip().strip("`").strip() for cell in line.strip("|").split("|")]
+        if not cells or cells[0].startswith("---"):
+            continue
+        if cells[0] in ("Fronteira", "Estado", "Vetor", "Invariante"):
+            continue
+        rows.append(cells)
+    return rows
+
+
+def validate_biomedical_threat_model_document(repo_root: Path = REPO_ROOT) -> None:
+    """Valida ARKHE-BIOMEDICAL-THREAT-MODEL-v0.1.md em paridade com matriz e fixtures."""
+    doc_path = repo_root / THREAT_MODEL_DOC_REL_PATH
+    if not doc_path.is_file():
+        raise BiomedicalThreatContractError(
+            f"documento normativo de threat model ausente: {THREAT_MODEL_DOC_REL_PATH.as_posix()}"
+        )
+
+    doc_text = doc_path.read_text(encoding="utf-8")
+    matrix = json.loads((repo_root / MATRIX_REL_PATH).read_text(encoding="utf-8"))
+    fixtures = json.loads((repo_root / FIXTURES_REL_PATH).read_text(encoding="utf-8"))
+
+    epistemic = _extract_tm_block(
+        doc_text,
+        "<!-- BEGIN: BIO-TM-EPISTEMIC-STATE -->",
+        "<!-- END: BIO-TM-EPISTEMIC-STATE -->",
+    )
+    for required_lock in (
+        "ARKHE-BIOMEDICAL-THREAT-MODEL-v0.1",
+        "SPECIFIED_DRAFT",
+        "SCHEMA_GENERATION_REMAINS_BLOCKED",
+        "BLOCKED_PENDING_APPROVAL",
+        "V3_SCOPE=DIGITAL_BIOMARKERS_ONLY",
+        "ARCHITECTURE=NOT_FROZEN",
+        "IMPLEMENTATION=NOT_AUTHORIZED",
+        "DEPLOYMENT=NOT_AUTHORIZED",
+        "CLINICAL_DEPLOYMENT=NOT_AUTHORIZED",
+        "HUMAN_PATIENT_DATA=NOT_AUTHORIZED",
+        "WET_LAB_EXECUTION=NOT_AUTHORIZED",
+        "DIAGNOSTIC_AUTONOMY=NOT_AUTHORIZED",
+        "FREEZE=NOT_AUTHORIZED",
+        "FAIL_CLOSED_VERDICT=INDETERMINATE",
+    ):
+        if required_lock not in epistemic:
+            raise BiomedicalThreatContractError(
+                f"trava epistêmica ausente em BIO-TM-EPISTEMIC-STATE: {required_lock}"
+            )
+
+    for forbidden_token in (
+        *FORBIDDEN_PROMOTION_TOKENS,
+        "DEPLOYMENT=AUTHORIZED",
+        "SCHEMA_GENERATION_UNBLOCKED_FOR_V0_2_DRAFT",
+    ):
+        if forbidden_token in epistemic:
+            raise BiomedicalThreatContractError(
+                f"promoção proibida em BIO-TM-EPISTEMIC-STATE: {forbidden_token}"
+            )
+
+    tb_rows = _parse_markdown_table_rows(
+        _extract_tm_block(
+            doc_text,
+            "<!-- BEGIN: BIO-TM-TRUST-BOUNDARIES -->",
+            "<!-- END: BIO-TM-TRUST-BOUNDARIES -->",
+        )
+    )
+    if tuple(row[0] for row in tb_rows) != EXPECTED_TRUST_BOUNDARIES:
+        raise BiomedicalThreatContractError("fronteiras TB-01..TB-05 divergentes no threat model")
+
+    rs_rows = _parse_markdown_table_rows(
+        _extract_tm_block(
+            doc_text,
+            "<!-- BEGIN: BIO-TM-RESPONSE-STATES -->",
+            "<!-- END: BIO-TM-RESPONSE-STATES -->",
+        )
+    )
+    if tuple(row[0] for row in rs_rows) != EXPECTED_RESPONSE_STATES:
+        raise BiomedicalThreatContractError("5 estados de resposta divergentes no threat model")
+
+    threat_rows = _parse_markdown_table_rows(
+        _extract_tm_block(
+            doc_text,
+            "<!-- BEGIN: BIO-TM-THREATS -->",
+            "<!-- END: BIO-TM-THREATS -->",
+        )
+    )
+    if tuple(row[0] for row in threat_rows) != EXPECTED_THREAT_IDS:
+        raise BiomedicalThreatContractError("catálogo BIO-T01..T15 divergente no threat model")
+
+    matrix_threats = {item["id"]: item for item in matrix["threats"]}
+    for row in threat_rows:
+        tid, domain, tb_id, stride, severity, resp_state, test_id = row[:7]
+        expected = matrix_threats[tid]
+        if (domain, tb_id, stride, severity, resp_state, test_id) != (
+            expected["domain"],
+            expected["trust_boundary_id"],
+            expected["stride_category"],
+            expected["severity"],
+            expected["expected_response_state"],
+            expected["test_id"],
+        ):
+            raise BiomedicalThreatContractError(
+                f"divergência de paridade entre threat model e matriz JSON em {tid}"
+            )
+
+    inv_rows = _parse_markdown_table_rows(
+        _extract_tm_block(
+            doc_text,
+            "<!-- BEGIN: BIO-TM-INVARIANTS -->",
+            "<!-- END: BIO-TM-INVARIANTS -->",
+        )
+    )
+    if tuple(row[0] for row in inv_rows) != EXPECTED_INVARIANTS:
+        raise BiomedicalThreatContractError(
+            "invariantes BIO-TM-I01..I10 divergentes no threat model"
+        )
+
+    fixture_invs = {item["invariant_id"]: item for item in fixtures["invariants"]}
+    for row in inv_rows:
+        inv_id, tb_id = row[0], row[1]
+        if tb_id != fixture_invs[inv_id]["trust_boundary_id"]:
+            raise BiomedicalThreatContractError(
+                f"fronteira divergente em {inv_id}: doc={tb_id!r}, "
+                f"fixtures={fixture_invs[inv_id]['trust_boundary_id']!r}"
+            )
+
+
+def test_biomedical_threat_model_document_parity_with_matrix_and_fixtures() -> None:
+    """Valida paridade 1:1 entre ARKHE-BIOMEDICAL-THREAT-MODEL-v0.1.md, matriz e fixtures."""
+    validate_biomedical_threat_model_document(REPO_ROOT)
+
+
+def test_biomedical_threat_model_document_missing_or_tampered_fails_closed(tmp_path: Path) -> None:
+    """Ausência ou adulteração de ARKHE-BIOMEDICAL-THREAT-MODEL-v0.1.md falha fechado."""
+    with pytest.raises(BiomedicalThreatContractError, match="INDETERMINATE"):
+        validate_biomedical_threat_model_document(tmp_path)
+
+    for rel_path in (THREAT_MODEL_DOC_REL_PATH, MATRIX_REL_PATH, FIXTURES_REL_PATH):
+        dst = tmp_path / rel_path
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text((REPO_ROOT / rel_path).read_text(encoding="utf-8"), encoding="utf-8")
+
+    doc_dst = tmp_path / THREAT_MODEL_DOC_REL_PATH
+    original = doc_dst.read_text(encoding="utf-8")
+    for target, replacement in (
+        ("SCHEMA_GENERATION_REMAINS_BLOCKED", "SCHEMA_GENERATION_UNBLOCKED_FOR_V0_2_DRAFT"),
+        ("DEPLOYMENT=NOT_AUTHORIZED", "DEPLOYMENT=AUTHORIZED"),
+        ("| `TB-05` |", "| `TB-99` |"),
+        ("| `BIO-T15` |", "| `BIO-T99` |"),
+        ("| `BIO-TM-I10` |", "| `BIO-TM-I99` |"),
+        ("| `RETIRED` |", "| `SAFE` |"),
+    ):
+        doc_dst.write_text(original.replace(target, replacement), encoding="utf-8")
+        with pytest.raises(BiomedicalThreatContractError, match="INDETERMINATE"):
+            validate_biomedical_threat_model_document(tmp_path)

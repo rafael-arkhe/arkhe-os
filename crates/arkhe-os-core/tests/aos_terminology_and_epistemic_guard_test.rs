@@ -12637,26 +12637,43 @@ fn test_post_g0_fixtures_corpus_digest_and_schema_parity() {
     for (field, expected) in [
         ("schema_version", "aos.post_g0.fixtures.v0.1"),
         ("corpus_id", "AOS-POST-G0-FIXTURES-v0.1"),
-        ("package_id", "AOS-HOMOLOGATION-PACKAGE"),
         ("substrate", "ARKHE-OS / LINUX-KERNEL-SUBSTRATE"),
-        ("epistemic_status", "SPECIFIED_DRAFT"),
-        ("implementation_status", "NOT_AUTHORIZED"),
-        ("tests_status", "NOT_RUN"),
-        ("homologation_status", "NOT_ESTABLISHED"),
-        ("freeze_status", "FREEZE_NOT_AUTHORIZED"),
         (
-            "epistemic_lock",
-            "SPECIFIED_DRAFT != IMPLEMENTED != VERIFIED_IN_SCOPE",
-        ),
-        (
-            "pref_pei_epistemic_lock",
-            "PREF/PEI != prova criptográfica ou garantia formal de não-vazamento",
+            "json_schema_draft",
+            "https://json-schema.org/draft/2020-12/schema",
         ),
     ] {
         assert_eq!(
             corpus.get(field).and_then(Value::as_str),
             Some(expected),
             "corpus pós-G0 deve preservar {field} == {expected}"
+        );
+    }
+
+    let epistemic_locks = corpus
+        .get("epistemic_locks")
+        .and_then(Value::as_object)
+        .expect("bloco epistemic_locks obrigatório no corpus pós-G0");
+    for (field, expected) in [
+        ("epistemic_status", "SPECIFIED_DRAFT"),
+        ("implementation_status", "NOT_AUTHORIZED"),
+        ("tests_status", "NOT_RUN"),
+        ("homologation_status", "NOT_ESTABLISHED"),
+        ("reproduction_status", "PENDING"),
+        ("freeze_status", "FREEZE_NOT_AUTHORIZED"),
+        (
+            "pref_pei_epistemic_lock",
+            "PREF/PEI != prova criptográfica ou garantia formal de não-vazamento",
+        ),
+        (
+            "json_schema_accepted_ne_homologated",
+            "JSON_SCHEMA_ACCEPTED != HOMOLOGATION_ESTABLISHED",
+        ),
+    ] {
+        assert_eq!(
+            epistemic_locks.get(field).and_then(Value::as_str),
+            Some(expected),
+            "corpus pós-G0 deve preservar epistemic_locks.{field} == {expected}"
         );
     }
 
@@ -12702,92 +12719,105 @@ fn test_post_g0_fixtures_corpus_digest_and_schema_parity() {
     }
 
     // 3. Cobertura integral AOS-FX-001..040, paridade de payload_sha256 e validação de schema.
-    let fixtures = corpus
-        .get("fixtures")
+    let expected_fixtures: Vec<String> = (1..=40).map(|i| format!("AOS-FX-{i:03}")).collect();
+    let fixture_catalog: Vec<String> = corpus
+        .get("fixture_catalog")
         .and_then(Value::as_array)
-        .expect("campo fixtures deve ser array");
+        .expect("campo fixture_catalog deve ser array")
+        .iter()
+        .map(|v| {
+            v.as_str()
+                .expect("fixture_catalog deve conter strings")
+                .to_string()
+        })
+        .collect();
     assert_eq!(
-        fixtures.len(),
-        40,
-        "corpus pós-G0 deve conter exatamente 40 envelopes AOS-FX-001..040"
+        fixture_catalog, expected_fixtures,
+        "corpus pós-G0 deve listar exatamente AOS-FX-001..040 em fixture_catalog"
+    );
+
+    let cases = corpus
+        .get("cases")
+        .and_then(Value::as_array)
+        .expect("campo cases deve ser array");
+    assert!(
+        !cases.is_empty(),
+        "corpus pós-G0 deve declarar lista não vazia de cases"
     );
 
     let mut seen_case_ids: BTreeSet<String> = BTreeSet::new();
+    let mut covered_fixtures: BTreeSet<String> = BTreeSet::new();
     let mut pos_counts: BTreeMap<String, usize> = BTreeMap::new();
     let mut neg_counts: BTreeMap<String, usize> = BTreeMap::new();
-    let mut total_cases = 0usize;
 
-    for (idx, fx) in fixtures.iter().enumerate() {
-        let expected_fid = format!("AOS-FX-{:03}", idx + 1);
-        assert_eq!(
-            fx.get("fixture_id").and_then(Value::as_str),
-            Some(expected_fid.as_str()),
-            "fixture_id fora de ordem na posição {idx}"
-        );
-
-        let cases = fx
-            .get("cases")
-            .and_then(Value::as_array)
-            .expect("cada fixture deve conter lista de cases");
+    for case in cases {
+        let case_id = case
+            .get("case_id")
+            .and_then(Value::as_str)
+            .expect("case_id obrigatório");
         assert!(
-            !cases.is_empty(),
-            "{expected_fid} deve declarar ao menos um caso"
+            seen_case_ids.insert(case_id.to_string()),
+            "case_id duplicado no corpus pós-G0: {case_id}"
         );
 
-        for case in cases {
-            total_cases += 1;
-            let case_id = case
-                .get("case_id")
-                .and_then(Value::as_str)
-                .expect("case_id obrigatório");
-            assert!(
-                seen_case_ids.insert(case_id.to_string()),
-                "case_id duplicado no corpus pós-G0: {case_id}"
-            );
+        let fixture_id = case
+            .get("fixture_id")
+            .and_then(Value::as_str)
+            .expect("fixture_id obrigatório");
+        assert!(
+            expected_fixtures.iter().any(|f| f == fixture_id),
+            "fixture_id fora do catálogo AOS-FX-001..040 em {case_id}: {fixture_id}"
+        );
+        covered_fixtures.insert(fixture_id.to_string());
 
-            let contract_id = case
-                .get("contract_id")
-                .and_then(Value::as_str)
-                .expect("contract_id obrigatório");
-            let schema = loaded_schemas
-                .get(contract_id)
-                .unwrap_or_else(|| panic!("contract_id desconhecido em {case_id}: {contract_id}"));
-            let expected_valid = case
-                .get("expected_valid")
-                .and_then(Value::as_bool)
-                .expect("expected_valid booleano obrigatório");
-            let declared_sha = case
-                .get("payload_sha256")
-                .and_then(Value::as_str)
-                .expect("payload_sha256 obrigatório");
-            let payload = case.get("payload").expect("payload obrigatório");
+        let contract_id = case
+            .get("contract_id")
+            .and_then(Value::as_str)
+            .expect("contract_id obrigatório");
+        let schema = loaded_schemas
+            .get(contract_id)
+            .unwrap_or_else(|| panic!("contract_id desconhecido em {case_id}: {contract_id}"));
+        let expected_valid = case
+            .get("expected_valid")
+            .and_then(Value::as_bool)
+            .expect("expected_valid booleano obrigatório");
+        let declared_sha = case
+            .get("payload_sha256")
+            .and_then(Value::as_str)
+            .expect("payload_sha256 obrigatório");
+        let payload = case.get("payload").expect("payload obrigatório");
 
-            let mut canonical = String::new();
-            canonical_json_compact(payload, &mut canonical);
-            let computed_sha = sha256_prefixed_bytes(canonical.as_bytes());
-            assert_eq!(
-                declared_sha, computed_sha,
-                "paridade de payload_sha256 falhou para {case_id}"
-            );
+        let mut canonical = String::new();
+        canonical_json_compact(payload, &mut canonical);
+        let computed_sha = sha256_prefixed_bytes(canonical.as_bytes());
+        assert_eq!(
+            declared_sha, computed_sha,
+            "paridade de payload_sha256 falhou para {case_id}"
+        );
 
-            let validation = validate_against_schema(schema, payload, case_id);
-            assert_eq!(
-                validation.is_ok(),
-                expected_valid,
-                "divergência de validação Draft 2020-12 em {case_id} ({contract_id}): esperado={expected_valid}, resultado={validation:?}"
-            );
+        let validation = validate_against_schema(schema, payload, case_id);
+        assert_eq!(
+            validation.is_ok(),
+            expected_valid,
+            "divergência de validação Draft 2020-12 em {case_id} ({contract_id}): esperado={expected_valid}, resultado={validation:?}"
+        );
 
-            if expected_valid {
-                *pos_counts.entry(contract_id.to_string()).or_insert(0) += 1;
-            } else {
-                *neg_counts.entry(contract_id.to_string()).or_insert(0) += 1;
-            }
+        if expected_valid {
+            *pos_counts.entry(contract_id.to_string()).or_insert(0) += 1;
+        } else {
+            *neg_counts.entry(contract_id.to_string()).or_insert(0) += 1;
         }
     }
 
     assert_eq!(
+        covered_fixtures.len(),
+        40,
+        "corpus pós-G0 deve cobrir todas as 40 fixtures AOS-FX-001..040"
+    );
+
+    assert_eq!(
         corpus.get("total_cases").and_then(Value::as_u64),
-        Some(total_cases as u64),
+        Some(cases.len() as u64),
         "total_cases declarado deve coincidir com o número real de casos"
     );
 

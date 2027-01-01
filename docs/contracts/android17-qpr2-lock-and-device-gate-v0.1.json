@@ -391,7 +391,7 @@
         },
         "status": {
           "type": "string",
-          "const": "DEFERRED_TO_PR2"
+          "const": "PR2_ENVELOPE_PUBLISHED_SPECIFIED_DRAFT"
         }
       }
     },

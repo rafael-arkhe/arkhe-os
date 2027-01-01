@@ -1160,12 +1160,27 @@ fn evaluate_stage_8(manifest: &FpvBuildManifest, violations: &mut Vec<GateViolat
 // ============================================================================
 
 /// Constantes normativas para diretivas `Betaflight diff all`.
+///
+/// Códigos de regra normativos de auditoria Betaflight para ARM e VBAT:
+/// - `BF_AUX_ARM_AUX1`: ausência de modo `ARM` ativo em `AUX1` (`aux_channel == 0`).
+/// - `BF_AUX_ARM_MULTIPLE_SLOTS`: mais de um slot `aux` ativo atribuído ao modo `ARM` (`mode_id == 0`).
+/// - `BF_AUX_ARM_INVERTED_LOGIC`: modo `ARM` configurado com lógica invertida (`dir != 0`).
+/// - `BF_AUX_ARM_ALWAYS_ARMED`: faixa PWM de `ARM` sem margem desarmada obrigatória (cobrindo simultaneamente `1000 µs` e `2000 µs` ou fora de `range_start >= 1300 || range_end <= 1700`).
+/// - `BF_VBAT_CELL_LIMITS`: limites `vbat_min_cell_voltage` (`300..=380`, i.e., `3.0–3.8 V`) ou `vbat_warning_cell_voltage` (`330..=390`, i.e., `3.3–3.9 V`, e `>= min`) inválidos ou malformados.
 pub const BETAFLIGHT_SERIAL_RX_FUNCTION_BIT: i64 = 64;
 pub const BETAFLIGHT_MODE_ARM_ID: i64 = 0;
 pub const BETAFLIGHT_MODE_ANGLE_ID: i64 = 1;
 pub const BETAFLIGHT_AUX1_CHANNEL_INDEX: i64 = 0;
 pub const BETAFLIGHT_AUX_MIN_US: i64 = 900;
 pub const BETAFLIGHT_AUX_MAX_US: i64 = 2_100;
+pub const BETAFLIGHT_ARM_DISARMED_LOW_US: i64 = 1_000;
+pub const BETAFLIGHT_ARM_DISARMED_HIGH_US: i64 = 2_000;
+pub const BETAFLIGHT_ARM_MARGIN_MIN_START_US: i64 = 1_300;
+pub const BETAFLIGHT_ARM_MARGIN_MAX_END_US: i64 = 1_700;
+pub const BETAFLIGHT_VBAT_MIN_CELL_CENTIVOLTS: i64 = 300;
+pub const BETAFLIGHT_VBAT_MIN_CELL_MAX_CENTIVOLTS: i64 = 380;
+pub const BETAFLIGHT_VBAT_WARNING_CELL_CENTIVOLTS: i64 = 330;
+pub const BETAFLIGHT_VBAT_WARNING_CELL_MAX_CENTIVOLTS: i64 = 390;
 
 /// Códigos de erro *fail-closed* para parsing estrito F0.1 de Betaflight e EdgeTX/ExpressLRS.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1391,6 +1406,9 @@ pub struct AuxRule {
     pub aux_channel: i64,
     pub range_start: i64,
     pub range_end: i64,
+    /// Indicador de inversão de lógica do slot `aux` no Betaflight (`0` = normal, `1` = invertida).
+    #[serde(default)]
+    pub dir: i64,
 }
 
 impl AuxRule {
@@ -1400,6 +1418,20 @@ impl AuxRule {
         self.range_start >= BETAFLIGHT_AUX_MIN_US
             && self.range_start < self.range_end
             && self.range_end <= BETAFLIGHT_AUX_MAX_US
+    }
+
+    /// Retorna `true` se a faixa PWM preserva margem desarmada obrigatória:
+    /// não cobre simultaneamente `1000 µs` e `2000 µs` (nem `900..2100`) e exige
+    /// `range_start >= 1300` ou `range_end <= 1700`.
+    #[must_use]
+    pub const fn has_disarmed_margin(self) -> bool {
+        self.is_active()
+            && !(self.range_start <= BETAFLIGHT_AUX_MIN_US
+                && self.range_end >= BETAFLIGHT_AUX_MAX_US)
+            && !(self.range_start <= BETAFLIGHT_ARM_DISARMED_LOW_US
+                && self.range_end >= BETAFLIGHT_ARM_DISARMED_HIGH_US)
+            && (self.range_start >= BETAFLIGHT_ARM_MARGIN_MIN_START_US
+                || self.range_end <= BETAFLIGHT_ARM_MARGIN_MAX_END_US)
     }
 }
 

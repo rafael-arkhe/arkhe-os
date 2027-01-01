@@ -27,8 +27,11 @@ Valida o contrato normativo em JSON Schema Draft 2020-12
 from __future__ import annotations
 
 import copy
+import hashlib
+import importlib.util
 import json
 import re
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -41,6 +44,18 @@ ARCHITECTURE_DOC_REL_PATH = Path("docs/contracts/ARKHE-DIGITAL-BIOMARKERS-ARCHIT
 REVIEW_PACKAGES_REL_PATH = Path(
     "docs/contracts/ARKHE-BIOMEDICAL-INDEPENDENT-REVIEW-PACKAGES-v0.1.md"
 )
+REGISTRY_MANIFEST_REL_PATH = Path(
+    "docs/contracts/ARKHE-BIOMEDICAL-SCHEMA-REGISTRY-MANIFEST-v0.1.json"
+)
+CLI_VERIFIER_REL_PATH = Path("scripts/verify_arkhe_biomedical_contracts.py")
+EXPECTED_BIAS_DENOMINATOR_ERROR_CODES = (
+    "DENOMINATOR_RECONCILIATION_FAILED",
+    "DENOMINATOR_DEFINITION_AMBIGUOUS",
+    "UNIT_OF_ANALYSIS_UNRESOLVED",
+)
+EXPECTED_DEP_INVARIANTS = tuple(f"DEP-I{i:02d}" for i in range(1, 9))
+EXPECTED_DEP_THREATS = tuple(f"DEP-T{i:02d}" for i in range(1, 11))
+EXPECTED_GATES = tuple(f"G{i}" for i in range(0, 8))
 EXPECTED_DHT_PLANES = tuple(f"DB-P{i}" for i in range(1, 7))
 ARCHITECTURE_DOC_BLOCK_MARKERS: dict[str, tuple[str, str]] = {
     "epistemic_state": (
@@ -1815,6 +1830,130 @@ def test_independent_review_packages_doc_rejects_missing_or_tampered(tmp_path: P
     )
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_independent_review_packages_doc(tmp_path)
+
+
+def _load_biomedical_verifier_module() -> Any:
+    script_path = REPO_ROOT / CLI_VERIFIER_REL_PATH
+    spec = importlib.util.spec_from_file_location("verify_arkhe_biomedical_contracts", script_path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_biomedical_registry_manifest_hashes_and_g7_lock_fail_closed(tmp_path: Path) -> None:
+    """Teste consumidor fail-closed para o manifesto imutável biomédico (DEP-I01..I08, DEP-T01..T10, G0..G7 e 3 códigos de denominadores)."""
+    manifest_path = REPO_ROOT / REGISTRY_MANIFEST_REL_PATH
+    assert manifest_path.is_file(), (
+        f"FAIL_CLOSED: manifesto ausente: {REGISTRY_MANIFEST_REL_PATH.as_posix()}"
+    )
+    manifest_doc = json.loads(manifest_path.read_text(encoding="utf-8"))
+
+    # 1. Valida contrato em disco via verificador oficial
+    verifier = _load_biomedical_verifier_module()
+    violations = verifier.validate_registry_manifest(manifest_doc, REPO_ROOT)
+    assert violations == [], f"manifesto falhou na validação: {violations!r}"
+
+    # 2. Valida invariantes DEP-I01..I08, ameaças DEP-T01..T10, portões G0..G7 e travas de aprovação
+    assert tuple(item["id"] for item in manifest_doc["invariants"]) == EXPECTED_DEP_INVARIANTS
+    assert tuple(item["id"] for item in manifest_doc["threats"]) == EXPECTED_DEP_THREATS
+
+    approval = manifest_doc["approval"]
+    assert approval["G7"] == "NOT_AUTHORIZED"
+    assert approval["DEPLOYMENT"] == "NOT_AUTHORIZED"
+    assert approval["IMPLEMENTATION"] == "NOT_AUTHORIZED"
+    assert approval["FREEZE"] == "NOT_AUTHORIZED"
+    assert approval["SCHEMA_GENERATION"] == "BLOCKED_PENDING_APPROVAL"
+    assert tuple(approval["gates"].keys()) == EXPECTED_GATES
+    assert approval["gates"]["G7"]["status"] == "NOT_AUTHORIZED"
+
+    # 3. Confere independentemente cada hash SHA-256 em disco
+    artifacts = manifest_doc["manifest"]["artifacts"]
+    assert len(artifacts) >= 10
+    for entry in artifacts:
+        abs_file = REPO_ROOT / entry["path"]
+        assert abs_file.is_file(), f"artefato ausente no disco: {entry['path']}"
+        actual_sha = f"sha256:{hashlib.sha256(abs_file.read_bytes()).hexdigest()}"
+        assert entry["sha256"] == actual_sha, (
+            f"drift de hash em {entry['path']}: manifesto={entry['sha256']}, disco={actual_sha}"
+        )
+
+    # 4. Confere paridade dos 3 códigos semânticos no contrato JSON e no validador consumidor
+    schema = validate_digital_biomarkers_schema_contract(REPO_ROOT)
+    assert (
+        tuple(schema["x-arkhe-contract"]["external_semantic_error_codes"])
+        == EXPECTED_BIAS_DENOMINATOR_ERROR_CODES
+    )
+    validator = _build_validator(schema)
+    with pytest.raises(ValueError, match="DENOMINATOR_RECONCILIATION_FAILED"):
+        validate_record_semantics(
+            _valid_bias_audit_envelope(eligible_count=100, observed_count=124, analyzed_count=112),
+            validator,
+        )
+    with pytest.raises(ValueError, match="DENOMINATOR_DEFINITION_AMBIGUOUS"):
+        validate_record_semantics(
+            _valid_bias_audit_envelope(eligible_count=160, observed_count=120, analyzed_count=112),
+            validator,
+        )
+    with pytest.raises(ValueError, match="UNIT_OF_ANALYSIS_UNRESOLVED"):
+        validate_record_semantics(
+            _valid_bias_audit_envelope(unit_of_analysis="UNRESOLVED"),
+            validator,
+        )
+
+    # 5. Fail-closed em drift de hash no manifesto
+    tampered_hash = copy.deepcopy(manifest_doc)
+    tampered_hash["manifest"]["artifacts"][0]["sha256"] = "sha256:" + "f" * 64
+    hash_codes = [v.code for v in verifier.validate_registry_manifest(tampered_hash, REPO_ROOT)]
+    assert "REGISTRY_MANIFEST_HASH_DRIFT" in hash_codes
+
+    # 6. Fail-closed em adulteração de bytes no disco (cópia isolada em tmp_path)
+    tmp_contracts = tmp_path / "docs" / "contracts"
+    tmp_contracts.mkdir(parents=True, exist_ok=True)
+    for entry in artifacts:
+        src = REPO_ROOT / entry["path"]
+        dst = tmp_path / entry["path"]
+        dst.write_bytes(src.read_bytes())
+    assert verifier.validate_registry_manifest(manifest_doc, tmp_path) == []
+
+    drifted_target = tmp_path / artifacts[0]["path"]
+    drifted_target.write_bytes(drifted_target.read_bytes() + b"\n")
+    disk_drift_codes = [v.code for v in verifier.validate_registry_manifest(manifest_doc, tmp_path)]
+    assert "REGISTRY_MANIFEST_HASH_DRIFT" in disk_drift_codes
+
+    # 7. Fail-closed em tentativa de promoção do portão G7 ou travas de approval
+    for lock_key, bad_val, expected_err in (
+        ("G7", "AUTHORIZED", "REGISTRY_MANIFEST_G7_LOCK_DRIFT"),
+        ("DEPLOYMENT", "AUTHORIZED", "REGISTRY_MANIFEST_APPROVAL_LOCK_DRIFT"),
+        ("IMPLEMENTATION", "AUTHORIZED", "REGISTRY_MANIFEST_APPROVAL_LOCK_DRIFT"),
+        ("FREEZE", "AUTHORIZED", "REGISTRY_MANIFEST_APPROVAL_LOCK_DRIFT"),
+        ("SCHEMA_GENERATION", "ALLOWED", "REGISTRY_MANIFEST_APPROVAL_LOCK_DRIFT"),
+    ):
+        tampered_lock = copy.deepcopy(manifest_doc)
+        tampered_lock["approval"][lock_key] = bad_val
+        lock_codes = [v.code for v in verifier.validate_registry_manifest(tampered_lock, REPO_ROOT)]
+        assert expected_err in lock_codes
+
+    tampered_gate_g7 = copy.deepcopy(manifest_doc)
+    tampered_gate_g7["approval"]["gates"]["G7"]["status"] = "AUTHORIZED"
+    gate_g7_codes = [
+        v.code for v in verifier.validate_registry_manifest(tampered_gate_g7, REPO_ROOT)
+    ]
+    assert "REGISTRY_MANIFEST_G7_LOCK_DRIFT" in gate_g7_codes
+
+    # 8. Fail-closed em omissão de invariante DEP-I* ou ameaça DEP-T*
+    missing_inv = copy.deepcopy(manifest_doc)
+    missing_inv["invariants"].pop()
+    assert "REGISTRY_MANIFEST_INVARIANTS_DRIFT" in [
+        v.code for v in verifier.validate_registry_manifest(missing_inv, REPO_ROOT)
+    ]
+
+    missing_threat = copy.deepcopy(manifest_doc)
+    missing_threat["threats"].pop()
+    assert "REGISTRY_MANIFEST_THREATS_DRIFT" in [
+        v.code for v in verifier.validate_registry_manifest(missing_threat, REPO_ROOT)
+    ]
 
 
 def _extract_delimited_block(content: str, begin_marker: str, end_marker: str) -> str:

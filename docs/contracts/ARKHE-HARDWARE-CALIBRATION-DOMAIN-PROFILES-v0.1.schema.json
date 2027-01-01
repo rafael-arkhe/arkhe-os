@@ -108,7 +108,11 @@
           "SURFACE_SOIL_SPECTROMETRY_IOT_DRIFT",
           "UNENCAPSULATED_MXENE_BENCH_DRIFT",
           "SATURATED_8BIT_OPEN_RESERVOIR_ELECTROKINETIC_BENCH",
-          "SYNTHETIC_PNL_FASTICA_WITHOUT_LEO_HIL"
+          "SYNTHETIC_PNL_FASTICA_WITHOUT_LEO_HIL",
+          "SYNTHETIC_LOSS_BENCH_MODBUS_GATEWAY_WITHOUT_EMC_AUTH",
+          "ISOLATED_LAB_MV_CABLE_SPLICE_STANDARDS_REVIEW",
+          "ZHAO_2025_BENCH_WITHOUT_ACCREDITED_H04_METROLOGY",
+          "MV_CABLE_SPLICE_BENCH_ONLY_WITHOUT_FIELD_QUALIFICATION"
         ],
         "mandatory_domain_controls": [
           "marginalized_info_gating_enforced",
@@ -120,7 +124,13 @@
           "local_lab_calibration_verified",
           "encapsulation_rh_oxidation_thermal_logged",
           "final_ph_conductivity_and_replicates_logged",
-          "dynamic_leo_hil_and_hyperparameter_consistency_verified"
+          "dynamic_leo_hil_and_hyperparameter_consistency_verified",
+          "multi_slave_noisy_rs485_field_verified",
+          "emc_esd_and_crypto_auth_verified",
+          "localized_splice_vs_global_tan_delta_separated",
+          "vlf_vs_50hz_dac_pd_attenuation_and_compound_stress_logged",
+          "zhao_2025_h04_independent_metrology_verified",
+          "mv_cable_splice_field_qualification_verified"
         ]
       },
       "H05": {
@@ -246,6 +256,65 @@
             "dynamic_leo_hil_and_hyperparameter_consistency_verified"
           ],
           "description": "Simulação sintética pós-não-linear (tanh/FastICA) sem canal LEO dinâmico/HIL; bloqueada para H3–H6 e exige verificação de consistência interna de hiperparâmetros."
+        },
+        {
+          "classification": "SYNTHETIC_LOSS_BENCH_MODBUS_GATEWAY_WITHOUT_EMC_AUTH",
+          "source_reference": "Zhao 2025 (Sensors 2025, 25(13), 3861)",
+          "affected_domains": [
+            "H04"
+          ],
+          "max_maturity_state": "H3_LAB_PROTOTYPE",
+          "h4_plus_eligible": false,
+          "required_controls": [
+            "multi_slave_noisy_rs485_field_verified",
+            "emc_esd_and_crypto_auth_verified"
+          ],
+          "description": "Bancada de gateway Modbus com perda sintética de pacotes sem ensaio EMC/ESD nem autenticação criptográfica (H04/P6); bloqueada para promoção H4–H6 e exige verificação de campo RS-485 multi-escravo ruidoso e verificação EMC/ESD e autenticação criptográfica."
+        },
+        {
+          "classification": "ISOLATED_LAB_MV_CABLE_SPLICE_STANDARDS_REVIEW",
+          "source_reference": "Mingotti 2025 (Sensors 2025, 25(13), 3843)",
+          "affected_domains": [
+            "H04"
+          ],
+          "max_maturity_state": "H3_LAB_PROTOTYPE",
+          "h4_plus_eligible": false,
+          "required_controls": [
+            "localized_splice_vs_global_tan_delta_separated",
+            "vlf_vs_50hz_dac_pd_attenuation_and_compound_stress_logged"
+          ],
+          "description": "Revisão normativa ou medição laboratorial isolada de emenda de cabo de média tensão (MV) sem separação entre emenda localizada e tan delta global (H04/P6); bloqueada para promoção H4–H6 e exige separação de tan delta localizado vs. global e registro de atenuação PD VLF vs. 50 Hz/DAC e estresse composto."
+        },
+        {
+          "classification": "ZHAO_2025_BENCH_WITHOUT_ACCREDITED_H04_METROLOGY",
+          "source_reference": "Zhao 2025 (H04)",
+          "affected_domains": [
+            "H04"
+          ],
+          "max_maturity_state": "H3_LAB_PROTOTYPE",
+          "h4_plus_eligible": false,
+          "required_controls": [
+            "zhao_2025_h04_independent_metrology_verified"
+          ],
+          "description": "Evidência experimental de bancada de Zhao 2025 no domínio H04 sem certificação metrológica independente acreditada; bloqueada para promoção H4–H6."
+        },
+        {
+          "classification": "MV_CABLE_SPLICE_BENCH_ONLY_WITHOUT_FIELD_QUALIFICATION",
+          "source_reference": "Mingotti 2025 (H04/P6 — IEEE Std 404-2022 / IEC 60502-4)",
+          "affected_domains": [
+            "H04"
+          ],
+          "protocol_stage": "P6",
+          "normative_standards": [
+            "IEEE_STD_404_2022",
+            "IEC_60502_4"
+          ],
+          "max_maturity_state": "H3_LAB_PROTOTYPE",
+          "h4_plus_eligible": false,
+          "required_controls": [
+            "mv_cable_splice_field_qualification_verified"
+          ],
+          "description": "Ensaio de bancada de emendas de cabos de média tensão (Mingotti 2025, H04/P6) sob IEEE Std 404-2022 ou IEC 60502-4 sem qualificação de campo acreditada; bloqueada para promoção H4–H6."
         }
       ]
     },
@@ -321,6 +390,18 @@
           "classification": "SUN_2025",
           "description": "Referência de literatura Sun 2025 sem certificação metrológica independente acreditada (bloqueada para promoção H4–H6).",
           "max_maturity_state": "H3_LAB_PROTOTYPE",
+          "h4_plus_eligible": false
+        },
+        {
+          "classification": "ZHAO_2025",
+          "description": "Referência de literatura Zhao 2025 (Sensors 2025, 25(13), 3861) sem certificação metrológica independente acreditada (bloqueada para promoção H4–H6).",
+          "max_maturity_state": "H3_LAB_PROTOTYPE",
+          "h4_plus_eligible": false
+        },
+        {
+          "classification": "MINGOTTI_2025",
+          "description": "Referência de literatura Mingotti 2025 (Sensors 2025, 25(13), 3843) baseada em revisão de normas sem medição física acreditada (bloqueada para promoção H2–H6).",
+          "max_maturity_state": "H1_THEORETICAL_MODEL",
           "h4_plus_eligible": false
         }
       ],
@@ -749,6 +830,24 @@
               },
               "dynamic_leo_hil_and_hyperparameter_consistency_verified": {
                 "const": true
+              },
+              "multi_slave_noisy_rs485_field_verified": {
+                "const": true
+              },
+              "emc_esd_and_crypto_auth_verified": {
+                "const": true
+              },
+              "localized_splice_vs_global_tan_delta_separated": {
+                "const": true
+              },
+              "vlf_vs_50hz_dac_pd_attenuation_and_compound_stress_logged": {
+                "const": true
+              },
+              "zhao_2025_h04_independent_metrology_verified": {
+                "const": true
+              },
+              "mv_cable_splice_field_qualification_verified": {
+                "const": true
               }
             }
           }
@@ -822,13 +921,19 @@
               "YAN_2026",
               "PIETRALUNGA_2026",
               "SUN_2025",
+              "ZHAO_2025",
+              "MINGOTTI_2025",
               "UNILATERAL_SNR_OR_INSUFFICIENT_INFO_SUPPORT",
               "INDICATIVE_EV_SECOND_LIFE_OR_WEEE_TRIAGE",
               "SURFACE_SOIL_SPECTROMETRY_IOT_DRIFT",
               "UNENCAPSULATED_MXENE_BENCH_DRIFT",
               "SATURATED_8BIT_OPEN_RESERVOIR_ELECTROKINETIC_BENCH",
               "IDEAL_RAYTRACING_OR_ISC_ONLY_PV_PROTOTYPE",
-              "SYNTHETIC_PNL_FASTICA_WITHOUT_LEO_HIL"
+              "SYNTHETIC_PNL_FASTICA_WITHOUT_LEO_HIL",
+              "SYNTHETIC_LOSS_BENCH_MODBUS_GATEWAY_WITHOUT_EMC_AUTH",
+              "ISOLATED_LAB_MV_CABLE_SPLICE_STANDARDS_REVIEW",
+              "ZHAO_2025_BENCH_WITHOUT_ACCREDITED_H04_METROLOGY",
+              "MV_CABLE_SPLICE_BENCH_ONLY_WITHOUT_FIELD_QUALIFICATION"
             ]
           }
         },
@@ -856,7 +961,10 @@
       "if": {
         "properties": {
           "evidence_classification": {
-            "const": "SCOPUS_SYSTEMATIC_REVIEW"
+            "enum": [
+              "SCOPUS_SYSTEMATIC_REVIEW",
+              "MINGOTTI_2025"
+            ]
           }
         },
         "required": [
@@ -1001,6 +1109,8 @@
         "YAN_2026",
         "PIETRALUNGA_2026",
         "SUN_2025",
+        "ZHAO_2025",
+        "MINGOTTI_2025",
         "UNILATERAL_SNR_OR_INSUFFICIENT_INFO_SUPPORT",
         "INDICATIVE_EV_SECOND_LIFE_OR_WEEE_TRIAGE",
         "SURFACE_SOIL_SPECTROMETRY_IOT_DRIFT",
@@ -1008,6 +1118,10 @@
         "SATURATED_8BIT_OPEN_RESERVOIR_ELECTROKINETIC_BENCH",
         "IDEAL_RAYTRACING_OR_ISC_ONLY_PV_PROTOTYPE",
         "SYNTHETIC_PNL_FASTICA_WITHOUT_LEO_HIL",
+        "SYNTHETIC_LOSS_BENCH_MODBUS_GATEWAY_WITHOUT_EMC_AUTH",
+        "ISOLATED_LAB_MV_CABLE_SPLICE_STANDARDS_REVIEW",
+        "ZHAO_2025_BENCH_WITHOUT_ACCREDITED_H04_METROLOGY",
+        "MV_CABLE_SPLICE_BENCH_ONLY_WITHOUT_FIELD_QUALIFICATION",
         "ACCREDITED_PHYSICAL_MEASUREMENT",
         "INDEPENDENT_METROLOGY_REPORT",
         "PILOT_LOT_QUALIFICATION_DATA",
@@ -1297,7 +1411,13 @@
         "final_ph_conductivity_and_replicates_logged",
         "full_iv_curve_mpp_pce_verified",
         "thermal_uv_cycling_and_tir_dichroic_modeled",
-        "dynamic_leo_hil_and_hyperparameter_consistency_verified"
+        "dynamic_leo_hil_and_hyperparameter_consistency_verified",
+        "multi_slave_noisy_rs485_field_verified",
+        "emc_esd_and_crypto_auth_verified",
+        "localized_splice_vs_global_tan_delta_separated",
+        "vlf_vs_50hz_dac_pd_attenuation_and_compound_stress_logged",
+        "zhao_2025_h04_independent_metrology_verified",
+        "mv_cable_splice_field_qualification_verified"
       ],
       "properties": {
         "marginalized_info_gating_enforced": {
@@ -1364,6 +1484,30 @@
         "dynamic_leo_hil_and_hyperparameter_consistency_verified": {
           "type": "boolean",
           "description": "Exige canal LEO dinâmico/HIL e verificação de consistência interna de hiperparâmetros (obrigatório true em H04)."
+        },
+        "multi_slave_noisy_rs485_field_verified": {
+          "type": "boolean",
+          "description": "Exige verificação em campo de barramento RS-485 multi-escravo sob ruído real em vez de bancada com perda sintética (obrigatório true em H04)."
+        },
+        "emc_esd_and_crypto_auth_verified": {
+          "type": "boolean",
+          "description": "Exige verificação de compatibilidade eletromagnética (EMC/ESD) e autenticação criptográfica para gateways industriais (obrigatório true em H04)."
+        },
+        "localized_splice_vs_global_tan_delta_separated": {
+          "type": "boolean",
+          "description": "Exige separação metrológica entre resposta localizada de emenda de cabo MV e tan delta global do trecho (obrigatório true em H04)."
+        },
+        "vlf_vs_50hz_dac_pd_attenuation_and_compound_stress_logged": {
+          "type": "boolean",
+          "description": "Exige registro explícito da atenuação de descargas parciais (PD) entre VLF e 50 Hz/DAC e dos estresses compostos em cabos MV (obrigatório true em H04)."
+        },
+        "zhao_2025_h04_independent_metrology_verified": {
+          "type": "boolean",
+          "description": "Exige certificação metrológica independente acreditada para resultados de bancada H04 frente à trava de Zhao 2025 (obrigatório true em H04)."
+        },
+        "mv_cable_splice_field_qualification_verified": {
+          "type": "boolean",
+          "description": "Exige qualificação de campo acreditada sob IEEE Std 404-2022 / IEC 60502-4 para emendas de cabos de média tensão em P6 frente à trava de Mingotti 2025 (obrigatório true em H04)."
         }
       }
     },

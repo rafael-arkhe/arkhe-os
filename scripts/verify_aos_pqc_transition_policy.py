@@ -45,6 +45,11 @@ JSON_SCHEMA_DRAFT_2020_12 = "https://json-schema.org/draft/2020-12/schema"
 DEFAULT_SCHEMA_REL = Path("docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json")
 DEFAULT_C14N_PROFILE_REL = Path("docs/contracts/AOS-JSON-C14N-1-PROFILE.json")
 DEFAULT_DOC_REL = Path("docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.md")
+DEFAULT_HOMOLOGATION_SCHEMA_REL = Path("docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json")
+DEFAULT_EVIDENCE_SCHEMA_REL = Path("docs/contracts/AOS-EVIDENCE-001.schema.json")
+DEFAULT_WSS_CONTRACT_DOC_REL = Path("docs/contracts/ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1.md")
+
+PQC_POLICY_CROSS_REF_KEY = "pqc_transition_policy"
 
 CUTOFF_DATE = "2028-01-01"
 ED25519_DEPRECATED_UNTIL = "2027-12-31"
@@ -62,6 +67,7 @@ CODE_DOC_VALIDATION_FAILED = "DOC_VALIDATION_FAILED"
 CODE_INVALID_ISO_DATE = "INVALID_ISO_DATE"
 CODE_INVALID_VERDICT_TRANSITION = "INVALID_VERDICT_TRANSITION"
 CODE_CLI_ARGUMENT_CONFLICT = "CLI_ARGUMENT_CONFLICT"
+CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING = "IMPACTED_CONTRACT_CROSS_REF_MISSING"
 
 CANONICAL_REJECTION_CODES: frozenset[str] = frozenset(
     {
@@ -85,6 +91,7 @@ CANONICAL_ERROR_CODES: frozenset[str] = frozenset(
         CODE_INVALID_ISO_DATE,
         CODE_INVALID_VERDICT_TRANSITION,
         CODE_CLI_ARGUMENT_CONFLICT,
+        CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
     }
 )
 
@@ -189,6 +196,9 @@ FORBIDDEN_EPISTEMIC_PROMOTIONS: tuple[str, ...] = (
 
 ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 SHA256_PREFIXED_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+WSS_PQC_POLICY_BINDING_RE = re.compile(
+    r'pqc_transition_policy[\s`*":=]+AOS-PQC-TRANSITION-POLICY-v0\.1'
+)
 
 
 class PqcPolicyVerifierError(ValueError):
@@ -690,6 +700,172 @@ def validate_normative_document(content: str) -> tuple[Violation, ...]:
     return _dedupe_and_sort_violations(violations)
 
 
+def _resolve_impacted_contract_paths(
+    homologation_schema_path: Path | None,
+    evidence_schema_path: Path | None,
+    wss_contract_doc_path: Path | None,
+) -> tuple[Path, Path, Path]:
+    repo_root = Path(__file__).resolve().parents[1]
+    return (
+        homologation_schema_path
+        if homologation_schema_path is not None
+        else (repo_root / DEFAULT_HOMOLOGATION_SCHEMA_REL),
+        evidence_schema_path
+        if evidence_schema_path is not None
+        else (repo_root / DEFAULT_EVIDENCE_SCHEMA_REL),
+        wss_contract_doc_path
+        if wss_contract_doc_path is not None
+        else (repo_root / DEFAULT_WSS_CONTRACT_DOC_REL),
+    )
+
+
+def validate_impacted_contract_references(
+    homologation_schema: dict[str, Any] | None,
+    evidence_schema: dict[str, Any] | None,
+    wss_contract_doc: str | None,
+) -> tuple[Violation, ...]:
+    """Valida em modo fail-closed o vínculo explícito `pqc_transition_policy` nos consumidores."""
+    violations: list[Violation] = []
+
+    schema_consumers: tuple[tuple[str, dict[str, Any] | None], ...] = (
+        ("AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json", homologation_schema),
+        ("AOS-EVIDENCE-001.schema.json", evidence_schema),
+    )
+    for label, consumer_schema in schema_consumers:
+        if not isinstance(consumer_schema, dict):
+            violations.append(
+                Violation(
+                    CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+                    f"schema consumidor {label} ausente ou inválido para checagem de referência cruzada PQC",
+                )
+            )
+            continue
+        meta = consumer_schema.get("x-aos-contract")
+        if not isinstance(meta, dict):
+            violations.append(
+                Violation(
+                    CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+                    f"bloco x-aos-contract ausente em {label} (exige {PQC_POLICY_CROSS_REF_KEY}={CONTRACT_ID!r})",
+                )
+            )
+            continue
+        observed_ref = meta.get(PQC_POLICY_CROSS_REF_KEY)
+        if observed_ref != CONTRACT_ID:
+            violations.append(
+                Violation(
+                    CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+                    f"referência cruzada PQC ausente ou divergente em {label} "
+                    f"(x-aos-contract.{PQC_POLICY_CROSS_REF_KEY}): esperado {CONTRACT_ID!r}, "
+                    f"obtido {observed_ref!r}",
+                )
+            )
+
+    if not isinstance(wss_contract_doc, str):
+        violations.append(
+            Violation(
+                CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+                "documento consumidor ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1.md ausente ou inválido",
+            )
+        )
+    else:
+        if WSS_PQC_POLICY_BINDING_RE.search(wss_contract_doc) is None:
+            violations.append(
+                Violation(
+                    CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+                    "ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1.md deve declarar explicitamente "
+                    f"{PQC_POLICY_CROSS_REF_KEY}: {CONTRACT_ID!r}",
+                )
+            )
+        if CUTOFF_DATE not in wss_contract_doc:
+            violations.append(
+                Violation(
+                    CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+                    "ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1.md deve referenciar a data de corte "
+                    f"{CUTOFF_DATE!r} de {CONTRACT_ID}",
+                )
+            )
+        if "ML-DSA-65" not in wss_contract_doc:
+            violations.append(
+                Violation(
+                    CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+                    "ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1.md deve referenciar o perfil alvo "
+                    f"'ML-DSA-65' de {CONTRACT_ID}",
+                )
+            )
+
+    return _dedupe_and_sort_violations(violations)
+
+
+def _load_impacted_contract_artifacts(
+    homologation_schema_path: Path,
+    evidence_schema_path: Path,
+    wss_contract_doc_path: Path,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None, str | None, list[Violation]]:
+    violations: list[Violation] = []
+    homologation_schema: dict[str, Any] | None = None
+    evidence_schema: dict[str, Any] | None = None
+    wss_contract_doc: str | None = None
+
+    try:
+        homologation_schema, _ = load_strict_json_file(homologation_schema_path)
+    except PqcPolicyVerifierError as exc:
+        violations.append(
+            Violation(
+                CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+                f"falha ao carregar consumidor AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json: {exc}",
+            )
+        )
+
+    try:
+        evidence_schema, _ = load_strict_json_file(evidence_schema_path)
+    except PqcPolicyVerifierError as exc:
+        violations.append(
+            Violation(
+                CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+                f"falha ao carregar consumidor AOS-EVIDENCE-001.schema.json: {exc}",
+            )
+        )
+
+    try:
+        wss_contract_doc, _ = load_text_file(wss_contract_doc_path)
+    except PqcPolicyVerifierError as exc:
+        violations.append(
+            Violation(
+                CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+                f"falha ao carregar consumidor ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1.md: {exc}",
+            )
+        )
+
+    return homologation_schema, evidence_schema, wss_contract_doc, violations
+
+
+def validate_impacted_contract_references_files(
+    homologation_schema_path: Path,
+    evidence_schema_path: Path,
+    wss_contract_doc_path: Path,
+) -> tuple[Violation, ...]:
+    """Carrega os 3 artefatos consumidores e valida referências cruzadas em modo fail-closed."""
+    (
+        homologation_schema,
+        evidence_schema,
+        wss_contract_doc,
+        load_violations,
+    ) = _load_impacted_contract_artifacts(
+        homologation_schema_path,
+        evidence_schema_path,
+        wss_contract_doc_path,
+    )
+    violations = list(load_violations)
+    violations.extend(
+        validate_impacted_contract_references(
+            homologation_schema,
+            evidence_schema,
+            wss_contract_doc,
+        )
+    )
+    return _dedupe_and_sort_violations(violations)
+
+
 def validate_evaluation_semantics(payload: dict[str, Any]) -> tuple[Violation, ...]:
     """Valida invariantes semânticos fail-closed de `signature_evaluation`."""
     violations: list[Violation] = []
@@ -864,9 +1040,10 @@ def verify_policy_evaluation(
     c14n_profile_sha256: str,
     doc_path: str,
     doc_sha256: str,
+    extra_violations: Sequence[Violation] = (),
 ) -> VerificationReport:
     """Valida um registro de avaliação contra schema, paridade C14N, documento e semântica."""
-    violations: list[Violation] = []
+    violations: list[Violation] = list(extra_violations)
     violations.extend(validate_schema_contract(schema))
     violations.extend(validate_c14n_profile_parity(schema, c14n_profile))
     violations.extend(validate_normative_document(doc_content))
@@ -919,16 +1096,25 @@ def verify_schema_and_parity_files(
     schema_path: Path,
     c14n_profile_path: Path,
     doc_path: Path,
+    homologation_schema_path: Path | None = None,
+    evidence_schema_path: Path | None = None,
+    wss_contract_doc_path: Path | None = None,
 ) -> VerificationReport:
-    """Valida apenas o schema fechado, paridade C14N e documento normativo."""
+    """Valida schema fechado, paridade C14N, documento normativo e referências cruzadas."""
     schema, schema_sha256 = load_strict_json_file(schema_path)
     c14n_profile, c14n_sha256 = load_strict_json_file(c14n_profile_path)
     doc_content, doc_sha256 = load_text_file(doc_path)
+    hom_path, ev_path, wss_path = _resolve_impacted_contract_paths(
+        homologation_schema_path,
+        evidence_schema_path,
+        wss_contract_doc_path,
+    )
 
     violations: list[Violation] = []
     violations.extend(validate_schema_contract(schema))
     violations.extend(validate_c14n_profile_parity(schema, c14n_profile))
     violations.extend(validate_normative_document(doc_content))
+    violations.extend(validate_impacted_contract_references_files(hom_path, ev_path, wss_path))
 
     sorted_violations = _dedupe_and_sort_violations(violations)
     passed = len(sorted_violations) == 0
@@ -951,12 +1137,21 @@ def verify_evaluation_file(
     schema_path: Path,
     c14n_profile_path: Path,
     doc_path: Path,
+    homologation_schema_path: Path | None = None,
+    evidence_schema_path: Path | None = None,
+    wss_contract_doc_path: Path | None = None,
 ) -> VerificationReport:
     """Carrega e valida um arquivo JSON de avaliação da política PQC."""
     schema, schema_sha256 = load_strict_json_file(schema_path)
     c14n_profile, c14n_sha256 = load_strict_json_file(c14n_profile_path)
     doc_content, doc_sha256 = load_text_file(doc_path)
     payload, _ = load_strict_json_file(evaluation_path)
+    hom_path, ev_path, wss_path = _resolve_impacted_contract_paths(
+        homologation_schema_path,
+        evidence_schema_path,
+        wss_contract_doc_path,
+    )
+    cross_ref_violations = validate_impacted_contract_references_files(hom_path, ev_path, wss_path)
     return verify_policy_evaluation(
         schema,
         c14n_profile,
@@ -968,6 +1163,7 @@ def verify_evaluation_file(
         c14n_profile_sha256=c14n_sha256,
         doc_path=doc_path.as_posix(),
         doc_sha256=doc_sha256,
+        extra_violations=cross_ref_violations,
     )
 
 
@@ -1332,6 +1528,9 @@ def _make_contract_mutation_self_test_cases(
     schema: dict[str, Any],
     c14n_profile: dict[str, Any],
     doc_content: str,
+    homologation_schema: dict[str, Any],
+    evidence_schema: dict[str, Any],
+    wss_contract_doc: str,
 ) -> tuple[tuple[str, Callable[[], tuple[Violation, ...]], str], ...]:
     def _open_schema() -> tuple[Violation, ...]:
         mutated = copy.deepcopy(schema)
@@ -1358,6 +1557,20 @@ def _make_contract_mutation_self_test_cases(
         mutated = f"{doc_content}\n| Freeze | `FREEZE_AUTHORIZED` |\n"
         return validate_normative_document(mutated)
 
+    def _homologation_missing_pqc_ref() -> tuple[Violation, ...]:
+        mutated = copy.deepcopy(homologation_schema)
+        mutated.get("x-aos-contract", {}).pop(PQC_POLICY_CROSS_REF_KEY, None)
+        return validate_impacted_contract_references(mutated, evidence_schema, wss_contract_doc)
+
+    def _evidence_missing_pqc_ref() -> tuple[Violation, ...]:
+        mutated = copy.deepcopy(evidence_schema)
+        mutated.get("x-aos-contract", {}).pop(PQC_POLICY_CROSS_REF_KEY, None)
+        return validate_impacted_contract_references(homologation_schema, mutated, wss_contract_doc)
+
+    def _wss_doc_missing_pqc_ref() -> tuple[Violation, ...]:
+        mutated = wss_contract_doc.replace(CONTRACT_ID, "REMOVED_POLICY")
+        return validate_impacted_contract_references(homologation_schema, evidence_schema, mutated)
+
     return (
         ("negative_schema_open_additional_properties", _open_schema, CODE_UNKNOWN_FIELD_REJECTED),
         ("negative_c14n_profile_enum_drift", _c14n_enum_drift, CODE_PROFILE_PARITY_DRIFT),
@@ -1376,6 +1589,21 @@ def _make_contract_mutation_self_test_cases(
             _doc_forged_freeze,
             CODE_EPISTEMIC_PROMOTION_FORBIDDEN,
         ),
+        (
+            "negative_homologation_schema_missing_pqc_policy_ref",
+            _homologation_missing_pqc_ref,
+            CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+        ),
+        (
+            "negative_evidence_schema_missing_pqc_policy_ref",
+            _evidence_missing_pqc_ref,
+            CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+        ),
+        (
+            "negative_wss_contract_missing_pqc_policy_ref",
+            _wss_doc_missing_pqc_ref,
+            CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+        ),
     )
 
 
@@ -1383,16 +1611,38 @@ def run_self_test(
     schema_path: Path,
     c14n_profile_path: Path,
     doc_path: Path,
+    homologation_schema_path: Path | None = None,
+    evidence_schema_path: Path | None = None,
+    wss_contract_doc_path: Path | None = None,
 ) -> VerificationReport:
     """Executa autoteste determinístico offline e fail-closed sem uso de `assert`."""
     schema, schema_sha256 = load_strict_json_file(schema_path)
     c14n_profile, c14n_sha256 = load_strict_json_file(c14n_profile_path)
     doc_content, doc_sha256 = load_text_file(doc_path)
+    hom_path, ev_path, wss_path = _resolve_impacted_contract_paths(
+        homologation_schema_path,
+        evidence_schema_path,
+        wss_contract_doc_path,
+    )
+    (
+        homologation_schema,
+        evidence_schema,
+        wss_contract_doc,
+        consumer_load_violations,
+    ) = _load_impacted_contract_artifacts(hom_path, ev_path, wss_path)
 
     violations: list[Violation] = []
     violations.extend(validate_schema_contract(schema))
     violations.extend(validate_c14n_profile_parity(schema, c14n_profile))
     violations.extend(validate_normative_document(doc_content))
+    violations.extend(consumer_load_violations)
+    violations.extend(
+        validate_impacted_contract_references(
+            homologation_schema,
+            evidence_schema,
+            wss_contract_doc,
+        )
+    )
 
     if violations:
         sorted_violations = _dedupe_and_sort_violations(violations)
@@ -1468,6 +1718,9 @@ def run_self_test(
         schema,
         c14n_profile,
         doc_content,
+        homologation_schema if isinstance(homologation_schema, dict) else {},
+        evidence_schema if isinstance(evidence_schema, dict) else {},
+        wss_contract_doc if isinstance(wss_contract_doc, str) else "",
     ):
         observed_violations = runner()
         observed_codes = sorted({v.code for v in observed_violations})
@@ -1553,6 +1806,24 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Caminho opcional para AOS-PQC-TRANSITION-POLICY-v0.1.md.",
     )
     parser.add_argument(
+        "--homologation-schema",
+        type=Path,
+        default=None,
+        help="Caminho opcional para AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json.",
+    )
+    parser.add_argument(
+        "--evidence-schema",
+        type=Path,
+        default=None,
+        help="Caminho opcional para AOS-EVIDENCE-001.schema.json.",
+    )
+    parser.add_argument(
+        "--wss-contract-doc",
+        type=Path,
+        default=None,
+        help="Caminho opcional para ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1.md.",
+    )
+    parser.add_argument(
         "--check-schema",
         action="store_true",
         help="Valida schema fechado, paridade C14N e documento normativo (padrão sem --evaluation).",
@@ -1587,6 +1858,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         else (args.repo_root / DEFAULT_C14N_PROFILE_REL)
     )
     doc_path = args.doc if args.doc is not None else (args.repo_root / DEFAULT_DOC_REL)
+    homologation_schema_path = (
+        args.homologation_schema
+        if args.homologation_schema is not None
+        else (args.repo_root / DEFAULT_HOMOLOGATION_SCHEMA_REL)
+    )
+    evidence_schema_path = (
+        args.evidence_schema
+        if args.evidence_schema is not None
+        else (args.repo_root / DEFAULT_EVIDENCE_SCHEMA_REL)
+    )
+    wss_contract_doc_path = (
+        args.wss_contract_doc
+        if args.wss_contract_doc is not None
+        else (args.repo_root / DEFAULT_WSS_CONTRACT_DOC_REL)
+    )
 
     if args.self_test:
         mode = "self_test"
@@ -1602,16 +1888,38 @@ def main(argv: Sequence[str] | None = None) -> int:
                     CODE_CLI_ARGUMENT_CONFLICT,
                     "--self-test não pode ser combinado com --evaluation ou --check-schema",
                 )
-            report = run_self_test(schema_path, c14n_path, doc_path)
+            report = run_self_test(
+                schema_path,
+                c14n_path,
+                doc_path,
+                homologation_schema_path,
+                evidence_schema_path,
+                wss_contract_doc_path,
+            )
         elif args.evaluation is not None and args.check_schema:
             raise PqcPolicyVerifierError(
                 CODE_CLI_ARGUMENT_CONFLICT,
                 "--evaluation não pode ser combinado com --check-schema",
             )
         elif args.evaluation is not None:
-            report = verify_evaluation_file(args.evaluation, schema_path, c14n_path, doc_path)
+            report = verify_evaluation_file(
+                args.evaluation,
+                schema_path,
+                c14n_path,
+                doc_path,
+                homologation_schema_path,
+                evidence_schema_path,
+                wss_contract_doc_path,
+            )
         else:
-            report = verify_schema_and_parity_files(schema_path, c14n_path, doc_path)
+            report = verify_schema_and_parity_files(
+                schema_path,
+                c14n_path,
+                doc_path,
+                homologation_schema_path,
+                evidence_schema_path,
+                wss_contract_doc_path,
+            )
     except PqcPolicyVerifierError as exc:
         error_report = VerificationReport(
             mode=mode,

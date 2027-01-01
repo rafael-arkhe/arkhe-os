@@ -222,6 +222,7 @@ Cada submissão individual ao fluxo `AACA` (`u9d5cRrs1Gw`) deve conformar-se int
 
 - **Schema Canônico do Envelope (PR2 `AND-B15`/`AND-B16`):** [`docs/contracts/android17-homologation-envelope-v0.1.schema.json`](./android17-homologation-envelope-v0.1.schema.json) (`$id`: `https://arkhe.computer/schemas/aos/android17/v0.1/android17-homologation-envelope-v0.1.schema.json`, `additionalProperties: false` em todos os nós de objeto).
 - **Referência Somente Leitura ao Pacote Canônico Arkhe-OS:** `docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json` (propriedade exclusiva do loop `dHi93Ie89Sc`, sob política `READ_ONLY_NO_MUTATION`).
+- **Verificador CLI Offline *Fail-Closed* (Verificação Independente `AACA`):** `scripts/verify_android17_homologation_envelope.py`, executável sem `assert` nu sob otimização Python via `python3 -O scripts/verify_android17_homologation_envelope.py --self-test --json` (autoteste determinístico offline) e `python3 -O scripts/verify_android17_homologation_envelope.py --envelope <arquivo> --json` (validação *fail-closed* de envelope candidato preservando `DEVICE_TARGET_NOT_SELECTED`, `HOMOLOGATION_NOT_ESTABLISHED`, `GKI_MODIFICATION_NOT_AUTHORIZED` e `FREEZE_NOT_AUTHORIZED`).
 
 Este contrato validável por máquina substitui o exemplo ilustrativo anterior e impõe estruturalmente (em modo *fail-closed* via `jsonschema.Draft202012Validator`):
 

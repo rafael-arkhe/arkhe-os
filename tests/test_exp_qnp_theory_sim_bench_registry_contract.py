@@ -1,14 +1,18 @@
 """Suíte consumidora fail-closed para `ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1`.
 
 Valida diretamente do disco (em modo somente leitura) o catálogo normativo fechado
-`docs/contracts/ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1.json` para as 17 frentes
-da auditoria Rodada 2 (Frentes 6, 9–18, 21–24 e 26–27), classificadas em 4 regimes
-estritos:
-- `NUMERICAL_SIMULATION_ONLY` (4 frentes): Frentes 6 (`Gunnarsson`), 12 (`Rahmani`
-  CsPbBr3), 14 (`Morrison` `fdtdx` 87Rb) e 18 (`Hayashi` `GOGP-net`).
-- `ANALYTICAL_THEORY_ONLY` (8 frentes): Frentes 9 (`Tibiássy` 4H-SiC V2),
+`docs/contracts/ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1.json` para as 21 frentes
+das auditorias Rodada 2 e Rodada 5 (Frentes 6, 9–18, 21–24, 26–27 e 29–32), classificadas
+em 4 regimes estritos:
+- `NUMERICAL_SIMULATION_ONLY` (6 frentes): Frentes 6 (`Gunnarsson`), 12 (`Rahmani`
+  CsPbBr3), 14 (`Morrison` `fdtdx` 87Rb), 18 (`Hayashi` `GOGP-net`),
+  31 (`Jilek & Bergfield` modelo reduzido pi-EFT + MDE) e 32 (`Taylor & Das Sarma`
+  `KwantGPU`).
+- `ANALYTICAL_THEORY_ONLY` (10 frentes): Frentes 9 (`Tibiássy` 4H-SiC V2),
   10 (`Mansouri`), 21 (`Setty` zerons), 22 (`Barci & Aquino`), 23 (`Wei & Zhen`),
-  24 (`Pavón`), 26 (`Motovilov`) e 27 (`Bianchi I WDW`).
+  24 (`Pavón`), 26 (`Motovilov`), 27 (`Bianchi I WDW`), 29 (`Silva` transporte
+  coerente de qubit em 2 passos e interferometria de comutador) e 30 (`Jin` cotas
+  exatas de ação em leitura QND binária).
 - `LAB_BENCH_CHARACTERIZATION_ONLY` (4 frentes): Frentes 13 (`Speranza` `LoT-HPC`
   DSSC 14,8%, com fronteira explícita `H03`/`MT50apLf6HA`), 15 (`Alpha-LFM`),
   16 (`Bak` AZO33 NO2 em câmara N2) e 17 (`Sharma` MoTe2/WSe2 PVR=1,5).
@@ -46,7 +50,7 @@ EXPECTED_PARENT_EVIDENCE_REF = (
     "https://arkhe.computer/schemas/exp-qnp/v0.2/ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2.schema.json"
 )
 EXPECTED_PROVENANCE_REF = "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
-EXPECTED_ENTRY_COUNT = 17
+EXPECTED_ENTRY_COUNT = 21
 FORBIDDEN_PT_PT_TERMS: tuple[str, ...] = (
     "ficheiro",
     "registo",
@@ -65,12 +69,12 @@ FORBIDDEN_PROMOTION_FLAGS: tuple[str, ...] = (
 
 EXPECTED_REGIME_SPECS: dict[str, dict[str, Any]] = {
     "NUMERICAL_SIMULATION_ONLY": {
-        "expected_count": 4,
+        "expected_count": 6,
         "allowed_evidence_tier": "NUMERICAL_FEM",
         "allowed_homologation_status": "NOT_HOMOLOGATED",
     },
     "ANALYTICAL_THEORY_ONLY": {
-        "expected_count": 8,
+        "expected_count": 10,
         "allowed_evidence_tier": "ANALYTICAL_MODEL",
         "allowed_homologation_status": "NOT_HOMOLOGATED",
     },
@@ -104,6 +108,10 @@ EXPECTED_FRONT_REGIMES: dict[int, tuple[str, str]] = {
     24: ("ANALYTICAL_THEORY_ONLY", "Pavón"),
     26: ("ANALYTICAL_THEORY_ONLY", "Motovilov"),
     27: ("ANALYTICAL_THEORY_ONLY", "Bianchi I WDW"),
+    29: ("ANALYTICAL_THEORY_ONLY", "Silva"),
+    30: ("ANALYTICAL_THEORY_ONLY", "Jin"),
+    31: ("NUMERICAL_SIMULATION_ONLY", "Jilek & Bergfield"),
+    32: ("NUMERICAL_SIMULATION_ONLY", "Taylor & Das Sarma"),
 }
 
 EXPECTED_BOUNDARY_LOOPS: dict[str, str] = {
@@ -241,13 +249,74 @@ def _validate_front_specific_invariants(entry: dict[str, Any], front_number: int
     if front_number == 21 and entry.get("theoretical_construct") != "zerons":
         _fail(f"{path}.theoretical_construct deve ser 'zerons'.")
 
+    if front_number == 29:
+        citation = _require_dict(entry.get("citation"), f"{path}.citation")
+        if citation.get("arxiv_id") != "arXiv:2612.42335v1" or citation.get("year") != 2026:
+            _fail(f"{path}.citation deve referenciar 'arXiv:2612.42335v1' (2026).")
+        if (
+            entry.get("theoretical_construct")
+            != "two_step_coherent_qubit_transport_and_commutator_interferometry"
+        ):
+            _fail(
+                f"{path}.theoretical_construct deve registrar transporte coerente de qubit "
+                "em 2 passos e interferometria de comutador."
+            )
+
+    if front_number == 30:
+        citation = _require_dict(entry.get("citation"), f"{path}.citation")
+        if citation.get("arxiv_id") != "arXiv:2612.41880v1" or citation.get("year") != 2026:
+            _fail(f"{path}.citation deve referenciar 'arXiv:2612.41880v1' (2026).")
+        bounds = _require_dict(entry.get("analytical_bounds"), f"{path}.analytical_bounds")
+        _require_close(
+            bounds.get("max_nats_per_action"),
+            0.92986,
+            f"{path}.analytical_bounds.max_nats_per_action",
+        )
+        if bounds.get("current_prior_scaling") != "O(delta)":
+            _fail(f"{path}.analytical_bounds.current_prior_scaling deve ser 'O(delta)'.")
+        if bounds.get("every_prior_scaling") != "Theta(sqrt(delta))":
+            _fail(f"{path}.analytical_bounds.every_prior_scaling deve ser 'Theta(sqrt(delta))'.")
+
+    if front_number == 31:
+        citation = _require_dict(entry.get("citation"), f"{path}.citation")
+        if citation.get("arxiv_id") != "arXiv:2612.49021v1" or citation.get("year") != 2026:
+            _fail(f"{path}.citation deve referenciar 'arXiv:2612.49021v1' (2026).")
+        metrics = _require_dict(entry.get("numerical_metrics"), f"{path}.numerical_metrics")
+        _require_close(metrics.get("delta_sigma_c"), 0.0, f"{path}.numerical_metrics.delta_sigma_c")
+        if metrics.get("approximation") != "WKB":
+            _fail(f"{path}.numerical_metrics.approximation deve ser 'WKB'.")
+        _require_close(metrics.get("c_g_ab"), 0.9956, f"{path}.numerical_metrics.c_g_ab")
+        _require_close(metrics.get("c_s_ab"), 0.0541, f"{path}.numerical_metrics.c_s_ab")
+        _require_close(
+            metrics.get("conductance_g0"),
+            1.81e-6,
+            f"{path}.numerical_metrics.conductance_g0",
+            tol=1e-12,
+        )
+
+    if front_number == 32:
+        citation = _require_dict(entry.get("citation"), f"{path}.citation")
+        if citation.get("arxiv_id") != "arXiv:2612.48903v1" or citation.get("year") != 2026:
+            _fail(f"{path}.citation deve referenciar 'arXiv:2612.48903v1' (2026).")
+        if entry.get("simulation_tool") != "KwantGPU":
+            _fail(f"{path}.simulation_tool deve ser 'KwantGPU'.")
+        if entry.get("api_drop_in_import") != "import kwantgpu as kwant":
+            _fail(f"{path}.api_drop_in_import deve ser 'import kwantgpu as kwant'.")
+        if entry.get("cpu_parity_reference") != "Kwant 1.5 CPU":
+            _fail(f"{path}.cpu_parity_reference deve ser 'Kwant 1.5 CPU'.")
+        _require_bool(
+            entry.get("cpu_numerical_parity_required"),
+            True,
+            f"{path}.cpu_numerical_parity_required",
+        )
+
 
 def validate_theory_sim_bench_registry(
     registry: dict[str, Any],
     *,
     repo_root: Path = REPO_ROOT,
 ) -> None:
-    """Valida fail-closed o catálogo fechado das 17 frentes e suas travas de não-promoção."""
+    """Valida fail-closed o catálogo fechado das 21 frentes e suas travas de não-promoção."""
     root = _require_dict(registry, "$")
     parent_tiers = _validate_parent_schemas(repo_root)
 
@@ -371,7 +440,8 @@ def validate_theory_sim_bench_registry(
             _fail(f"entries[{idx}].front_number deve ser inteiro.")
         if front_number not in EXPECTED_FRONT_REGIMES:
             _fail(
-                f"entries[{idx}].front_number={front_number} não pertence ao conjunto fechado das 17 frentes."
+                f"entries[{idx}].front_number={front_number} não pertence ao conjunto fechado das "
+                f"{EXPECTED_ENTRY_COUNT} frentes."
             )
         if front_number in seen_fronts:
             _fail(f"front_number duplicado no catálogo: {front_number}.")
@@ -462,7 +532,7 @@ def _find_entry(registry: dict[str, Any], front_number: int) -> dict[str, Any]:
 
 
 def test_canonical_theory_sim_bench_registry_is_valid() -> None:
-    """Garante que o catálogo fechado das 17 frentes publicado em disco passa na validação."""
+    """Garante que o catálogo fechado das 21 frentes publicado em disco passa na validação."""
     registry = _load_registry()
     validate_theory_sim_bench_registry(registry)
 
@@ -503,6 +573,10 @@ def test_rejects_promotion_of_theory_sim_bench_and_pending_entries() -> None:
         (9, "ANALYTICAL_THEORY_ONLY"),
         (13, "LAB_BENCH_CHARACTERIZATION_ONLY"),
         (11, "PENDING_QUANTITATIVE_INGEST"),
+        (29, "ANALYTICAL_THEORY_ONLY"),
+        (30, "ANALYTICAL_THEORY_ONLY"),
+        (31, "NUMERICAL_SIMULATION_ONLY"),
+        (32, "NUMERICAL_SIMULATION_ONLY"),
     )
 
     for front_number, _regime in representative_fronts:
@@ -574,6 +648,27 @@ def test_rejects_promotion_of_theory_sim_bench_and_pending_entries() -> None:
         mutated["epistemic_locks"][root_flag] = tampered_value
         with pytest.raises(ValueError, match="FAIL_CLOSED"):
             validate_theory_sim_bench_registry(mutated)
+
+    # 7. Frentes 29–32 (Rodada 5): adulteração de invariantes específicos deve falhar fechado
+    f30_tampered = copy.deepcopy(baseline)
+    _find_entry(f30_tampered, 30)["analytical_bounds"]["max_nats_per_action"] = 1.5
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_theory_sim_bench_registry(f30_tampered)
+
+    f31_tampered = copy.deepcopy(baseline)
+    _find_entry(f31_tampered, 31)["numerical_metrics"]["c_g_ab"] = 0.5
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_theory_sim_bench_registry(f31_tampered)
+
+    f32_no_parity = copy.deepcopy(baseline)
+    _find_entry(f32_no_parity, 32)["cpu_numerical_parity_required"] = False
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_theory_sim_bench_registry(f32_no_parity)
+
+    f32_wrong_import = copy.deepcopy(baseline)
+    _find_entry(f32_wrong_import, 32)["api_drop_in_import"] = "import kwant"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_theory_sim_bench_registry(f32_wrong_import)
 
 
 def test_fails_closed_on_missing_file_or_entry_count_drift(tmp_path: Path) -> None:

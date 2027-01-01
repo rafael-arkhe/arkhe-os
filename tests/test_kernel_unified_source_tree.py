@@ -100,6 +100,12 @@ FORBIDDEN_CLAIM_TOKENS: tuple[str, ...] = (
 FORBIDDEN_KERNEL_EXTENSIONS: frozenset[str] = frozenset({".c", ".h", ".rs"})
 FORBIDDEN_KERNEL_FILENAMES: frozenset[str] = frozenset({"Kconfig", "Makefile", ".config"})
 
+STALE_KDOC_PR_MARKERS: tuple[str, ...] = (
+    "Materializado neste PR",
+    "Frente paralela",
+    "não editado neste PR",
+)
+
 MATRIX_BEGIN_MARKER = "<!-- BEGIN: ARKHE-OS-KERNEL-UPSTREAM-MAPPING-MATRIX-v0.1 -->"
 MATRIX_END_MARKER = "<!-- END: ARKHE-OS-KERNEL-UPSTREAM-MAPPING-MATRIX-v0.1 -->"
 
@@ -261,6 +267,95 @@ def validate_kernel_unified_source_tree_contract(repo_root: Path) -> None:
         )
 
 
+def _parse_kdoc_catalog_rows(content: str) -> list[tuple[str, str, str]]:
+    """Extrai linhas (kdoc_id, artefato, status) da tabela KDOC-01..KDOC-16."""
+    rows: list[tuple[str, str, str]] = []
+    for raw_line in content.splitlines():
+        line = raw_line.strip()
+        if not line.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip("|").split("|")]
+        if len(cells) < 5:
+            continue
+        kdoc_id = cells[0].strip("`")
+        if not re.fullmatch(r"KDOC-\d{2}", kdoc_id):
+            continue
+        rows.append((kdoc_id, cells[2], cells[4]))
+    return rows
+
+
+def _resolve_kdoc_row_paths(kdoc_id: str, artifact_cell: str, status_cell: str) -> list[Path]:
+    """Resolve os caminhos relativos em disco declarados para uma entrada KDOC-01..16."""
+    backtick_tokens = re.findall(r"`([^`]+)`", artifact_cell)
+    explicit_paths = [
+        Path(token)
+        for token in backtick_tokens
+        if token.startswith("docs/") and token.endswith((".md", ".json"))
+    ]
+    if explicit_paths:
+        return explicit_paths
+
+    if "Existente em `docs/contracts/`" in status_cell and backtick_tokens:
+        canonical_id = backtick_tokens[0]
+        if re.fullmatch(r"[A-Z0-9][A-Za-z0-9._-]*", canonical_id):
+            return [Path("docs/contracts") / f"{canonical_id}.md"]
+
+    raise ValueError(
+        f"não foi possível resolver caminho em disco para {kdoc_id}: "
+        f"artefato={artifact_cell!r}, status={status_cell!r}"
+    )
+
+
+def validate_kdoc_01_to_16_table_paths_and_status(repo_root: Path) -> None:
+    """Valida em modo fail-closed que KDOC-01..16 têm caminhos existentes e sem marcadores de PR."""
+    contract_path = repo_root / CONTRACT_REL_PATH
+    if not contract_path.is_file():
+        raise ValueError(f"FAIL_CLOSED: contrato normativo ausente: {CONTRACT_REL_PATH.as_posix()}")
+
+    content = contract_path.read_text(encoding="utf-8")
+    rows = _parse_kdoc_catalog_rows(content)
+    errors: list[str] = []
+
+    seen_ids: list[str] = []
+    for kdoc_id, artifact_cell, status_cell in rows:
+        seen_ids.append(kdoc_id)
+
+        combined_lower = f"{artifact_cell} {status_cell}".casefold()
+        for stale_marker in STALE_KDOC_PR_MARKERS:
+            if stale_marker.casefold() in combined_lower:
+                errors.append(
+                    f"{kdoc_id} contém marcador obsoleto de PR na tabela: {stale_marker!r}"
+                )
+
+        try:
+            resolved_paths = _resolve_kdoc_row_paths(kdoc_id, artifact_cell, status_cell)
+        except ValueError as exc:
+            errors.append(str(exc))
+            continue
+
+        for rel_path in resolved_paths:
+            if not (repo_root / rel_path).is_file():
+                errors.append(
+                    f"{kdoc_id} referencia caminho ausente em disco: {rel_path.as_posix()}"
+                )
+
+    if len(seen_ids) != len(set(seen_ids)):
+        errors.append(f"identificadores KDOC duplicados na tabela: {seen_ids}")
+
+    missing_ids = sorted(set(REQUIRED_PRE_IMPL_DOCS) - set(seen_ids))
+    extra_ids = sorted(set(seen_ids) - set(REQUIRED_PRE_IMPL_DOCS))
+    if missing_ids:
+        errors.append(f"entradas KDOC ausentes na tabela: {missing_ids}")
+    if extra_ids:
+        errors.append(f"entradas KDOC inesperadas na tabela: {extra_ids}")
+
+    if errors:
+        joined = "\n - ".join(errors)
+        raise ValueError(
+            f"FAIL_CLOSED: violação da tabela KDOC-01..16 em {CONTRACT_REL_PATH.as_posix()}:\n - {joined}"
+        )
+
+
 def _clone_contract_to_tmp(tmp_path: Path) -> Path:
     """Cria cópia isolada do contrato em tmp_path para testes negativos de adulteração."""
     target = tmp_path / CONTRACT_REL_PATH
@@ -384,3 +479,58 @@ def test_kernel_unified_source_tree_fails_closed_when_forbidden_kernel_file_exis
 
     with pytest.raises(ValueError, match="arquivos de kernel ou .config não autorizados"):
         validate_kernel_unified_source_tree_contract(tmp_path)
+
+
+def _populate_kdoc_files_in_tmp(tmp_path: Path) -> Path:
+    """Copia o contrato e cria arquivos de destino para todos os 16 caminhos KDOC em tmp_path."""
+    contract_copy = _clone_contract_to_tmp(tmp_path)
+    content = contract_copy.read_text(encoding="utf-8")
+    for kdoc_id, artifact_cell, status_cell in _parse_kdoc_catalog_rows(content):
+        for rel_path in _resolve_kdoc_row_paths(kdoc_id, artifact_cell, status_cell):
+            target = tmp_path / rel_path
+            if not target.exists():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(f"# stub {kdoc_id}\n", encoding="utf-8")
+    return contract_copy
+
+
+def test_kdoc_01_to_16_table_paths_exist_and_have_no_stale_pr_markers() -> None:
+    """Teste consumidor: todos os 16 caminhos KDOC-01..16 existem em disco e sem marcadores de PR."""
+    validate_kdoc_01_to_16_table_paths_and_status(REPO_ROOT)
+
+
+@pytest.mark.parametrize(
+    "stale_status",
+    [
+        "Materializado neste PR (`ARCHITECTURE_PROPOSAL`)",
+        "Frente paralela (não editado neste PR)",
+    ],
+)
+def test_kdoc_01_to_16_table_fails_closed_on_stale_pr_markers(
+    tmp_path: Path,
+    stale_status: str,
+) -> None:
+    """Reintroduzir marcadores obsoletos de PR na tabela KDOC-01..16 deve falhar fechado."""
+    contract_copy = _populate_kdoc_files_in_tmp(tmp_path)
+    original = contract_copy.read_text(encoding="utf-8")
+    tampered = original.replace(
+        "Existente em `docs/` (`THREAT_MODEL_DRAFT_ACCEPTABLE_FOR_REVIEW`)",
+        stale_status,
+        1,
+    )
+    if tampered == original:
+        raise AssertionError("substituição de teste negativo não alterou o documento")
+    contract_copy.write_text(tampered, encoding="utf-8")
+
+    with pytest.raises(ValueError, match="marcador obsoleto de PR"):
+        validate_kdoc_01_to_16_table_paths_and_status(tmp_path)
+
+
+def test_kdoc_01_to_16_table_fails_closed_when_kdoc_file_missing(tmp_path: Path) -> None:
+    """Ausência em disco de qualquer caminho KDOC-01..16 deve falhar fechado."""
+    _populate_kdoc_files_in_tmp(tmp_path)
+    missing_file = tmp_path / "docs" / "ARKHE-OS-KERNEL-THREAT-MODEL-v0.1.md"
+    missing_file.unlink()
+
+    with pytest.raises(ValueError, match="caminho ausente em disco"):
+        validate_kdoc_01_to_16_table_paths_and_status(tmp_path)

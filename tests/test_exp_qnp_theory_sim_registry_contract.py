@@ -13,7 +13,7 @@ frentes teóricas, numéricas e pendente da Auditoria Rodada 2 (Frentes 6, 9, 10
   `simulation_equals_hardware=False`, `protocol_homologation_status='NOT_HOMOLOGATED'`,
   `authority_eligible=False`);
 - quarentena fail-closed da referência pendente `arXiv:2612.39872v1`;
-- composição somente leitura com `ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1.schema.json`
+- composição somente leitura com `ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2.schema.json`
   e `AOS-PROVENANCE-001.schema.json`;
 - fronteiras explícitas de não-duplicação (`yCnepnbMC1c`, `3GLRNV1z9q4`,
   `iY9itmBSEs0`, `H03`/`MT50apLf6HA`) e escopo diferido explícito do PR B
@@ -33,7 +33,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-EXP-QNP-THEORY-SIM-REGISTRY-v0.1.json")
 PARENT_EVIDENCE_SCHEMA_REL_PATH = Path(
-    "docs/contracts/ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1.schema.json"
+    "docs/contracts/ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2.schema.json"
 )
 PROVENANCE_SCHEMA_REL_PATH = Path("docs/contracts/AOS-PROVENANCE-001.schema.json")
 
@@ -71,7 +71,7 @@ FORBIDDEN_EXPERIMENTAL_TIERS: tuple[str, ...] = (
 EXPECTED_PENDING_ARXIV_ID = "arXiv:2612.39872v1"
 EXPECTED_INVARIANT_IDS: tuple[str, ...] = tuple(f"EXP-QNP-TS-I0{i}" for i in range(1, 8))
 EXPECTED_PARENT_EVIDENCE_REF = (
-    "https://arkhe.computer/schemas/exp-qnp/v0.1/ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1.schema.json"
+    "https://arkhe.computer/schemas/exp-qnp/v0.2/ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2.schema.json"
 )
 EXPECTED_PROVENANCE_REF = "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
 FORBIDDEN_PT_PT_TERMS: tuple[str, ...] = (
@@ -134,7 +134,7 @@ def _validate_parent_schemas(repo_root: Path) -> set[str]:
 
     tier_enum = parent_schema.get("properties", {}).get("evidence_tier", {}).get("enum", [])
     if not isinstance(tier_enum, list) or not tier_enum:
-        _fail("evidence_tier.enum ausente no schema pai ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1.")
+        _fail("evidence_tier.enum ausente no schema pai ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2.")
     return set(tier_enum)
 
 
@@ -189,7 +189,7 @@ def validate_theory_sim_registry(
             f"obtido {forbidden_tiers!r}."
         )
     if not set(allowed_tiers).issubset(parent_tiers):
-        _fail("allowed_tiers diverge do enum fechado de ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1.")
+        _fail("allowed_tiers diverge do enum fechado de ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2.")
     if policy.get("allowed_homologation_statuses") != ["NOT_HOMOLOGATED"]:
         _fail("evidence_tier_policy.allowed_homologation_statuses deve ser ['NOT_HOMOLOGATED'].")
     if policy.get("strict_tier_ceiling") != "NUMERICAL_FEM":

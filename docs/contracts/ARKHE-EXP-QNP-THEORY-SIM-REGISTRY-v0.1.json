@@ -12,7 +12,7 @@
     "arkhe_os_commit": "14ac3fa",
     "arkhe_chain_commit": "bbbf0f112",
     "loop_id": "DSqVlhPf-uU",
-    "parent_evidence_contract_id": "ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1",
+    "parent_evidence_contract_id": "ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2",
     "prior_registered_count": 0,
     "round2_total_fronts_audited": 17,
     "pr_a_registered_fronts_count": 13,
@@ -91,7 +91,7 @@
     {
       "id": "EXP-QNP-TS-I06",
       "name": "Disciplina VVUQ e Composição Somente Leitura",
-      "rule": "Referencia em modo somente leitura ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1.schema.json, AOS-PROVENANCE-001.schema.json e a disciplina VVUQ de RealityIR.Physical e RealityIR.Quantum.",
+      "rule": "Referencia em modo somente leitura ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2.schema.json, AOS-PROVENANCE-001.schema.json e a disciplina VVUQ de RealityIR.Physical e RealityIR.Quantum.",
       "fail_closed_criterion": "Remoção ou adulteração das referências imutáveis ou da disciplina VVUQ falha fechado."
     },
     {
@@ -126,11 +126,11 @@
       "AOS-EFFECT-001",
       "AOS-RECOVERY-001",
       "AOS-PROVENANCE-001",
-      "ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1"
+      "ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2"
     ]
   },
   "immutable_contract_refs": {
-    "exp_qnp_evidence_contract_id": "https://arkhe.computer/schemas/exp-qnp/v0.1/ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1.schema.json",
+    "exp_qnp_evidence_contract_id": "https://arkhe.computer/schemas/exp-qnp/v0.2/ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2.schema.json",
     "provenance_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
     "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
     "effect_contract_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",

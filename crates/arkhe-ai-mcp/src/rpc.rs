@@ -819,6 +819,21 @@ pub async fn handle_rpc_async_value_for_locale_with_manifest(
                 match runtime {
                     Some(client) => match client.submit_work_from_parsed(&args, &raw_args).await {
                         Ok(res) => (res, false),
+                        Err(SubmitWorkDispatchError::MissingAgiProtocolEnvelope { detail }) => {
+                            let message =
+                                format!("FAIL_CLOSED [MISSING_AGI_PROTOCOL_ENVELOPE]: {detail}");
+                            (
+                                json!({
+                                    "configured": true,
+                                    "error_code": ERROR_CODE_USF_GUARDED_DISPATCH_DENIED,
+                                    "policy_code": "USF_GUARDED_ENVELOPE_MISSING",
+                                    "freeze_gate": arkhe_usf::contracts::USF_FREEZE_GATE_CODE,
+                                    "error": message,
+                                    "message": message,
+                                }),
+                                true,
+                            )
+                        }
                         Err(SubmitWorkDispatchError::GuardedDispatchDenied(err)) => (
                             json!({
                                 "configured": true,

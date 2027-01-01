@@ -159,26 +159,30 @@ impl ExecutionBrokerEffectAdapter {
         }
     }
 
-    /// Constrói o adaptador padrão do `RuntimeHttpClient`: mantém compatibilidade com
-    /// chamadas sem pacote `guarded_effect` explícito, mas impõe validação *fail-closed*
-    /// obrigatória via [`ExecutionBroker::dispatch_external_effect_guarded`] sempre que
-    /// um `guarded_effect` / [`AgiProtocolDispatchEnvelope`] for fornecido.
+    /// Constrói o adaptador padrão estrito (*fail-closed*) do `RuntimeHttpClient`:
+    /// exige obrigatoriamente `guarded_effect` com [`AgiProtocolDispatchEnvelope`]
+    /// autenticado (`P9 -> P8 -> P7-HLC -> P6`) via
+    /// [`ExecutionBroker::dispatch_external_effect_guarded`], sem fallback permissivo
+    /// e preservando `FREEZE = NOT_AUTHORIZED`.
     #[must_use]
     pub fn new_default_fail_closed_on_envelope() -> Self {
         let broker = Arc::new(ExecutionBroker::new(
             "broker.arkhe-ai-mcp.default",
             "arkhe-ai-mcp-default-fail-closed-broker-seed",
         ));
-        Self {
-            broker,
-            require_envelope_always: false,
-        }
+        Self::new(broker)
     }
 
     /// Retorna referência ao [`ExecutionBroker`] subjacente.
     #[must_use]
     pub fn broker(&self) -> &Arc<ExecutionBroker> {
         &self.broker
+    }
+}
+
+impl Default for ExecutionBrokerEffectAdapter {
+    fn default() -> Self {
+        Self::new_default_fail_closed_on_envelope()
     }
 }
 

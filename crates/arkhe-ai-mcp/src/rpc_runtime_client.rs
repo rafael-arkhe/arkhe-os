@@ -32,9 +32,13 @@ use crate::server::{McpServer, ValidatedAdapterManifest};
 pub const DEFAULT_RUNTIME_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Erro estruturado da submissão de trabalho no `RuntimeHttpClient`, separando
-/// bloqueios *fail-closed* do [`GuardedExternalEffectAdapter`] de falhas HTTP/RPC.
+/// bloqueios *fail-closed* de ausência de envelope `AgiProtocolDispatchEnvelope`
+/// e do [`GuardedExternalEffectAdapter`] de falhas HTTP/RPC.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum SubmitWorkDispatchError {
+    /// `AgiProtocolDispatchEnvelope` ausente na submissão de efeito externo protegido
+    /// (`P10 -> P8 -> P7-HLC -> P6`); bloqueio *fail-closed* sem síntese de envelope.
+    MissingAgiProtocolEnvelope { detail: String },
     GuardedDispatchDenied(GuardedExternalEffectError),
     RuntimeRequestFailed(String),
 }
@@ -42,6 +46,9 @@ pub(crate) enum SubmitWorkDispatchError {
 impl fmt::Display for SubmitWorkDispatchError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::MissingAgiProtocolEnvelope { detail } => {
+                write!(f, "FAIL_CLOSED [MISSING_AGI_PROTOCOL_ENVELOPE]: {detail}")
+            }
             Self::GuardedDispatchDenied(err) => fmt::Display::fmt(err, f),
             Self::RuntimeRequestFailed(msg) => f.write_str(msg),
         }

@@ -1005,6 +1005,112 @@ def _check_v02_canonicalization_and_floats(
             )
 
 
+def _is_valid_non_placeholder_sha256_digest(value: Any) -> bool:
+    if not isinstance(value, str) or not value.startswith("sha256:"):
+        return False
+    hex_part = value[7:]
+    if len(hex_part) != 64:
+        return False
+    if any(ch not in "0123456789abcdef" for ch in hex_part):
+        return False
+    return len(set(hex_part)) > 1
+
+
+def evaluate_hardware_evidence_promotion(
+    artifact: HardwareEvidenceArtifact,
+) -> PromotionGateDecision:
+    """Avalia um artefato de hardware/evidência em modo *fail-closed* (`ADV-SA-14` / `FC-10`).
+
+    Qualquer artefato com origem `local_aer_ideal` (ou qualquer origem não física) ou com
+    `τ = INCONCLUSIVE` recebe `authority_eligible=False`, `promotion_blocked=True` e aciona
+    `FreezeGate` (`active=True`, `FreezeGateStatus.ACTIVE_FROZEN`).
+    """
+    artifact_id = artifact.artifact_id.strip() if isinstance(artifact.artifact_id, str) else ""
+    origin_raw = (
+        artifact.origin.value
+        if isinstance(artifact.origin, EvidenceOrigin)
+        else str(artifact.origin)
+    )
+    tau_raw = (
+        artifact.tau_state.value
+        if isinstance(artifact.tau_state, TauEpistemicState)
+        else str(artifact.tau_state)
+    )
+    verdict_raw = str(artifact.verdict)
+
+    violations: list[str] = []
+    if not artifact_id or not _is_valid_non_placeholder_sha256_digest(artifact.artifact_digest):
+        violations.append(VIOLATION_FC10_INVALID_METADATA)
+
+    if origin_raw == EvidenceOrigin.LOCAL_AER_IDEAL.value:
+        violations.append(VIOLATION_FC10_LOCAL_AER_IDEAL)
+    elif origin_raw != EvidenceOrigin.CALIBRATED_PHYSICAL_HARDWARE.value:
+        violations.append(VIOLATION_FC10_NON_PHYSICAL_ORIGIN)
+
+    is_inconclusive = (
+        tau_raw == TauEpistemicState.INCONCLUSIVE.value or verdict_raw == "INCONCLUSIVE"
+    )
+    if is_inconclusive:
+        violations.append(VIOLATION_FC10_TAU_INCONCLUSIVE)
+
+    non_inconclusive_verdict_failure = tau_raw not in (
+        TauEpistemicState.VERIFIED.value,
+        TauEpistemicState.INCONCLUSIVE.value,
+    ) or verdict_raw not in ("PASS", "INCONCLUSIVE")
+    if non_inconclusive_verdict_failure:
+        violations.append(VIOLATION_FC10_VERDICT_NOT_PASS)
+
+    if violations:
+        joined = ", ".join(violations)
+        freeze_gate = FreezeGate(
+            active=True,
+            status=FreezeGateStatus.ACTIVE_FROZEN,
+            gate_code=FREEZE_GATE_ACTIVE_CODE,
+            trigger_code=violations[0],
+            reason=(
+                f"FAIL_CLOSED ({ADV_SA_14_CONTROL_ID}/{FC_10_INVARIANT_ID}): "
+                f"FreezeGate acionado; simulação ou evidência inconclusiva bloqueada ({joined})."
+            ),
+        )
+        return PromotionGateDecision(
+            artifact_id=artifact_id,
+            origin=origin_raw,
+            tau_state=tau_raw,
+            verdict=verdict_raw,
+            promotion_blocked=True,
+            authority_eligible=False,
+            freeze_gate=freeze_gate,
+            violation_codes=tuple(violations),
+            detail=(
+                f"FAIL_CLOSED ({ADV_SA_14_CONTROL_ID}/{FC_10_INVARIANT_ID}): promoção bloqueada, "
+                f"AUTHORITY_ELIGIBLE=FALSE e FreezeGate ativo para {artifact_id!r} [{joined}]."
+            ),
+        )
+
+    return PromotionGateDecision(
+        artifact_id=artifact_id,
+        origin=origin_raw,
+        tau_state=tau_raw,
+        verdict=verdict_raw,
+        promotion_blocked=False,
+        authority_eligible=bool(artifact.requested_authority_eligible),
+        freeze_gate=FreezeGate(
+            active=False,
+            status=FreezeGateStatus.STANDBY_NOT_AUTHORIZED,
+            gate_code=FREEZE_GATE_STANDBY_CODE,
+            trigger_code=None,
+            reason=(
+                f"Sem violação {ADV_SA_14_CONTROL_ID}/{FC_10_INVARIANT_ID}; "
+                f"trava de fase 0 preservada em {FREEZE_GATE_STANDBY_CODE}."
+            ),
+        ),
+        violation_codes=(),
+        detail=(
+            f"Artefato físico calibrado {artifact_id!r} aprovado no portão {FC_10_INVARIANT_ID}."
+        ),
+    )
+
+
 def verify_hardware_contracts(repo_root: Path) -> VerificationReport:
     """Valida os 18 contratos ARKHE-HARDWARE-* em modo offline fail-closed."""
     violations: list[Violation] = []
@@ -1192,6 +1298,70 @@ def run_self_test(repo_root: Path) -> VerificationReport:
                         "rejected_fail_closed": case_ok,
                     }
                 )
+
+        valid_probe_digest = (
+            "sha256:4f2c9a7b8d1e3056a2c4f6e8b0d1a3c5e7f90123456789abcdef0123456789ab"
+        )
+        fc10_probes: tuple[tuple[str, str, HardwareEvidenceArtifact], ...] = (
+            (
+                "adv_sa_14_fc10_local_aer_ideal_as_authority",
+                VIOLATION_FC10_LOCAL_AER_IDEAL,
+                HardwareEvidenceArtifact(
+                    artifact_id="selftest-local-aer-ideal",
+                    origin=EvidenceOrigin.LOCAL_AER_IDEAL,
+                    tau_state=TauEpistemicState.VERIFIED,
+                    verdict="PASS",
+                    artifact_digest=valid_probe_digest,
+                    requested_authority_eligible=True,
+                ),
+            ),
+            (
+                "adv_sa_14_fc10_tau_inconclusive_as_authority",
+                VIOLATION_FC10_TAU_INCONCLUSIVE,
+                HardwareEvidenceArtifact(
+                    artifact_id="selftest-tau-inconclusive",
+                    origin=EvidenceOrigin.CALIBRATED_PHYSICAL_HARDWARE,
+                    tau_state=TauEpistemicState.INCONCLUSIVE,
+                    verdict="PASS",
+                    artifact_digest=valid_probe_digest,
+                    requested_authority_eligible=True,
+                ),
+            ),
+        )
+        for case_name, expected_code, probe_artifact in fc10_probes:
+            decision = evaluate_hardware_evidence_promotion(probe_artifact)
+            observed_codes = sorted(decision.violation_codes)
+            case_ok = (
+                decision.promotion_blocked
+                and (decision.authority_eligible is False)
+                and decision.freeze_gate.active
+                and (decision.freeze_gate.status == FreezeGateStatus.ACTIVE_FROZEN)
+                and (expected_code in observed_codes)
+            )
+            if case_ok:
+                cases_passed += 1
+            else:
+                cases_failed += 1
+                violations.append(
+                    Violation(
+                        code="SELF_TEST_MUTATION_NOT_REJECTED",
+                        path=case_name,
+                        message=(
+                            f"Sonda adversarial {case_name!r} não acionou bloqueio fail-closed "
+                            f"com {expected_code!r} (blocked={decision.promotion_blocked}, "
+                            f"authority_eligible={decision.authority_eligible}, "
+                            f"freeze_active={decision.freeze_gate.active})."
+                        ),
+                    )
+                )
+            cases_results.append(
+                {
+                    "case": case_name,
+                    "expected_code": expected_code,
+                    "observed_codes": observed_codes,
+                    "rejected_fail_closed": case_ok,
+                }
+            )
 
     all_passed = baseline.passed and cases_failed == 0 and len(violations) == 0
     return VerificationReport(

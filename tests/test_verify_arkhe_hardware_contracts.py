@@ -162,6 +162,59 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
             workflow_text,
         )
 
+    def test_adv_sa_14_fc10_blocks_local_aer_ideal_and_tau_inconclusive_with_freeze_gate(
+        self,
+    ) -> None:
+        valid_digest = "sha256:4f2c9a7b8d1e3056a2c4f6e8b0d1a3c5e7f90123456789abcdef0123456789ab"
+
+        sim_artifact = verifier.HardwareEvidenceArtifact(
+            artifact_id="py-hw-local-aer-ideal-001",
+            origin=verifier.EvidenceOrigin.LOCAL_AER_IDEAL,
+            tau_state=verifier.TauEpistemicState.VERIFIED,
+            verdict="PASS",
+            artifact_digest=valid_digest,
+            requested_authority_eligible=True,
+        )
+        sim_decision = verifier.evaluate_hardware_evidence_promotion(sim_artifact)
+        self.assertTrue(sim_decision.promotion_blocked)
+        self.assertIs(sim_decision.authority_eligible, False)
+        self.assertTrue(sim_decision.freeze_gate.active)
+        self.assertEqual(sim_decision.freeze_gate.status, verifier.FreezeGateStatus.ACTIVE_FROZEN)
+        self.assertEqual(sim_decision.freeze_gate.gate_code, verifier.FREEZE_GATE_ACTIVE_CODE)
+        self.assertIn(verifier.VIOLATION_FC10_LOCAL_AER_IDEAL, sim_decision.violation_codes)
+
+        inconclusive_artifact = verifier.HardwareEvidenceArtifact(
+            artifact_id="py-hw-tau-inconclusive-002",
+            origin=verifier.EvidenceOrigin.CALIBRATED_PHYSICAL_HARDWARE,
+            tau_state=verifier.TauEpistemicState.INCONCLUSIVE,
+            verdict="PASS",
+            artifact_digest=valid_digest,
+            requested_authority_eligible=True,
+        )
+        inc_decision = verifier.evaluate_hardware_evidence_promotion(inconclusive_artifact)
+        self.assertTrue(inc_decision.promotion_blocked)
+        self.assertIs(inc_decision.authority_eligible, False)
+        self.assertTrue(inc_decision.freeze_gate.active)
+        self.assertEqual(inc_decision.freeze_gate.status, verifier.FreezeGateStatus.ACTIVE_FROZEN)
+        self.assertIn(verifier.VIOLATION_FC10_TAU_INCONCLUSIVE, inc_decision.violation_codes)
+
+        physical_artifact = verifier.HardwareEvidenceArtifact(
+            artifact_id="py-hw-physical-verified-003",
+            origin=verifier.EvidenceOrigin.CALIBRATED_PHYSICAL_HARDWARE,
+            tau_state=verifier.TauEpistemicState.VERIFIED,
+            verdict="PASS",
+            artifact_digest=valid_digest,
+            requested_authority_eligible=True,
+        )
+        phys_decision = verifier.evaluate_hardware_evidence_promotion(physical_artifact)
+        self.assertFalse(phys_decision.promotion_blocked)
+        self.assertIs(phys_decision.authority_eligible, True)
+        self.assertFalse(phys_decision.freeze_gate.active)
+        self.assertEqual(
+            phys_decision.freeze_gate.status, verifier.FreezeGateStatus.STANDBY_NOT_AUTHORIZED
+        )
+        self.assertEqual(phys_decision.violation_codes, ())
+
 
 if __name__ == "__main__":
     unittest.main()

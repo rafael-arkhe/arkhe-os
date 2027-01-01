@@ -3408,3 +3408,118 @@ pub trait HardwarePromotionGate {
     fn evaluate_promotion(&self, artifact: &HardwarePromotionArtifact)
         -> HardwarePromotionDecision;
 }
+
+/// Implementação canônica *fail-closed* do portão de promoção de hardware/evidência (`ADV-SA-14` / `FC-10`).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct UsfHardwarePromotionGate;
+
+impl HardwarePromotionGate for UsfHardwarePromotionGate {
+    fn evaluate_promotion(
+        &self,
+        artifact: &HardwarePromotionArtifact,
+    ) -> HardwarePromotionDecision {
+        evaluate_hardware_promotion_fail_closed(artifact)
+    }
+}
+
+/// Avalia um artefato de hardware/evidência em modo estritamente *fail-closed* (`ADV-SA-14` / `FC-10`).
+///
+/// Regras obrigatórias (`Simulação ≠ Autoridade`):
+/// - qualquer artefato originado de `EvidenceOrigin::LocalAerIdeal` (`local_aer_ideal`) ou de
+///   qualquer origem não física recebe `authority_eligible = false`, `promotion_blocked = true`
+///   e aciona `FreezeGate` (`active = true`, `FreezeGateStatus::ActiveFrozen`);
+/// - qualquer artefato com `τ = INCONCLUSIVE` (`TauEpistemicState::Inconclusive` ou
+///   `EvidenceVerdict::Inconclusive`) ou sem par `VERIFIED` + `PASS` recebe
+///   `authority_eligible = false`, `promotion_blocked = true` e aciona `FreezeGate`;
+/// - `artifact_id` vazio ou `artifact_digest` inválido/placeholder falha fechado e aciona `FreezeGate`.
+#[must_use]
+pub fn evaluate_hardware_promotion_fail_closed(
+    artifact: &HardwarePromotionArtifact,
+) -> HardwarePromotionDecision {
+    let trimmed_id = artifact.artifact_id.trim();
+    let mut violation_codes: Vec<String> = Vec::new();
+
+    if trimmed_id.is_empty() || validate_sha256_digest(&artifact.artifact_digest).is_err() {
+        violation_codes.push(VIOLATION_FC10_INVALID_METADATA.to_string());
+    }
+
+    match artifact.origin {
+        EvidenceOrigin::LocalAerIdeal => {
+            violation_codes.push(VIOLATION_FC10_LOCAL_AER_IDEAL.to_string());
+        }
+        EvidenceOrigin::LocalAerNoisy
+        | EvidenceOrigin::ClassicalSimulator
+        | EvidenceOrigin::QuantumInspiredClassical
+        | EvidenceOrigin::Unknown => {
+            violation_codes.push(VIOLATION_FC10_NON_PHYSICAL_ORIGIN.to_string());
+        }
+        EvidenceOrigin::CalibratedPhysicalHardware => {}
+    }
+
+    let is_inconclusive = artifact.tau_state == TauEpistemicState::Inconclusive
+        || artifact.verdict == EvidenceVerdict::Inconclusive;
+    if is_inconclusive {
+        violation_codes.push(VIOLATION_FC10_TAU_INCONCLUSIVE.to_string());
+    }
+
+    let non_inconclusive_verdict_failure = (artifact.tau_state != TauEpistemicState::Verified
+        && artifact.tau_state != TauEpistemicState::Inconclusive)
+        || (artifact.verdict != EvidenceVerdict::Pass
+            && artifact.verdict != EvidenceVerdict::Inconclusive);
+    if non_inconclusive_verdict_failure {
+        violation_codes.push(VIOLATION_FC10_VERDICT_NOT_PASS.to_string());
+    }
+
+    if !violation_codes.is_empty() {
+        let joined = violation_codes.join(", ");
+        let primary_trigger = violation_codes[0].clone();
+        let freeze_gate = FreezeGate {
+            active: true,
+            status: FreezeGateStatus::ActiveFrozen,
+            gate_code: FREEZE_GATE_ACTIVE_CODE.to_string(),
+            trigger_code: Some(primary_trigger),
+            reason: format!(
+                "FAIL_CLOSED ({ADV_SA_14_CONTROL_ID}/{FC_10_INVARIANT_ID}): FreezeGate acionado; simulação ou evidência inconclusiva bloqueada ({joined})"
+            ),
+        };
+        return HardwarePromotionDecision {
+            artifact_id: trimmed_id.to_string(),
+            origin: artifact.origin,
+            tau_state: artifact.tau_state,
+            verdict: artifact.verdict,
+            promotion_verdict: PromotionGateVerdict::BlockedFailClosed,
+            promotion_blocked: true,
+            authority_eligible: false,
+            freeze_gate,
+            violation_codes,
+            policy_authority: USF_POLICY_AUTHORITY_ID.to_string(),
+            detail: format!(
+                "FAIL_CLOSED ({ADV_SA_14_CONTROL_ID}/{FC_10_INVARIANT_ID}): promoção bloqueada, AUTHORITY_ELIGIBLE=FALSE e FreezeGate ativo para '{trimmed_id}' [{joined}]"
+            ),
+        };
+    }
+
+    HardwarePromotionDecision {
+        artifact_id: trimmed_id.to_string(),
+        origin: artifact.origin,
+        tau_state: artifact.tau_state,
+        verdict: artifact.verdict,
+        promotion_verdict: PromotionGateVerdict::Allowed,
+        promotion_blocked: false,
+        authority_eligible: artifact.requested_authority_eligible,
+        freeze_gate: FreezeGate {
+            active: false,
+            status: FreezeGateStatus::StandbyNotAuthorized,
+            gate_code: USF_FREEZE_GATE_CODE.to_string(),
+            trigger_code: None,
+            reason: format!(
+                "Sem violação {ADV_SA_14_CONTROL_ID}/{FC_10_INVARIANT_ID}; trava de fase 0 preservada em {USF_FREEZE_GATE_CODE}"
+            ),
+        },
+        violation_codes,
+        policy_authority: USF_POLICY_AUTHORITY_ID.to_string(),
+        detail: format!(
+            "Artefato físico calibrado '{trimmed_id}' aprovado no portão {FC_10_INVARIANT_ID} sob {USF_POLICY_AUTHORITY_ID}"
+        ),
+    }
+}

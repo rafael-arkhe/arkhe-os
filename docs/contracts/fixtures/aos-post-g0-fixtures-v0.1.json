@@ -1,0 +1,4373 @@
+{
+  "corpus_id": "AOS-POST-G0-FIXTURES-v0.1",
+  "schema_version": "aos.post_g0.fixtures.v0.1",
+  "version": "0.1.0-draft",
+  "json_schema_draft": "https://json-schema.org/draft/2020-12/schema",
+  "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+  "future_microkernel_research": "seL4 (AOS-MICROKERNEL, pesquisa futura fora do v0.1)",
+  "epistemic_locks": {
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "implementation_status": "NOT_AUTHORIZED",
+    "tests_status": "NOT_RUN",
+    "homologation_status": "NOT_ESTABLISHED",
+    "reproduction_status": "PENDING",
+    "freeze_status": "FREEZE_NOT_AUTHORIZED",
+    "pref_pei_epistemic_lock": "PREF/PEI != prova criptográfica ou garantia formal de não-vazamento",
+    "json_schema_accepted_ne_homologated": "JSON_SCHEMA_ACCEPTED != HOMOLOGATION_ESTABLISHED"
+  },
+  "contracts": [
+    {
+      "contract_id": "AOS-HW-001",
+      "schema_path": "docs/contracts/AOS-HW-001.schema.json",
+      "wave": "Onda 1",
+      "gate": "G1-G2",
+      "declared_fixtures": [
+        "AOS-FX-025",
+        "AOS-FX-027",
+        "AOS-FX-034"
+      ]
+    },
+    {
+      "contract_id": "AOS-BOOT-001",
+      "schema_path": "docs/contracts/AOS-BOOT-001.schema.json",
+      "wave": "Onda 1",
+      "gate": "G1-G2",
+      "declared_fixtures": [
+        "AOS-FX-027",
+        "AOS-FX-031",
+        "AOS-FX-032",
+        "AOS-FX-033",
+        "AOS-FX-034"
+      ]
+    },
+    {
+      "contract_id": "AOS-PROC-001",
+      "schema_path": "docs/contracts/AOS-PROC-001.schema.json",
+      "wave": "Onda 2",
+      "gate": "G3-G4",
+      "declared_fixtures": [
+        "AOS-FX-001",
+        "AOS-FX-002",
+        "AOS-FX-003",
+        "AOS-FX-004",
+        "AOS-FX-005",
+        "AOS-FX-006",
+        "AOS-FX-007",
+        "AOS-FX-008"
+      ]
+    },
+    {
+      "contract_id": "AOS-MEM-001",
+      "schema_path": "docs/contracts/AOS-MEM-001.schema.json",
+      "wave": "Onda 2",
+      "gate": "G3-G4",
+      "declared_fixtures": [
+        "AOS-FX-009",
+        "AOS-FX-010",
+        "AOS-FX-011",
+        "AOS-FX-012",
+        "AOS-FX-013",
+        "AOS-FX-014",
+        "AOS-FX-015",
+        "AOS-FX-016"
+      ]
+    },
+    {
+      "contract_id": "AOS-IPC-001",
+      "schema_path": "docs/contracts/AOS-IPC-001.schema.json",
+      "wave": "Onda 3",
+      "gate": "G5",
+      "declared_fixtures": [
+        "AOS-FX-017",
+        "AOS-FX-018",
+        "AOS-FX-019",
+        "AOS-FX-020",
+        "AOS-FX-021",
+        "AOS-FX-022"
+      ]
+    },
+    {
+      "contract_id": "AOS-DEV-001",
+      "schema_path": "docs/contracts/AOS-DEV-001.schema.json",
+      "wave": "Onda 3",
+      "gate": "G5",
+      "declared_fixtures": [
+        "AOS-FX-023",
+        "AOS-FX-024",
+        "AOS-FX-025",
+        "AOS-FX-026",
+        "AOS-FX-027",
+        "AOS-FX-028"
+      ]
+    },
+    {
+      "contract_id": "AOS-FS-001",
+      "schema_path": "docs/contracts/AOS-FS-001.schema.json",
+      "wave": "Onda 4",
+      "gate": "G6",
+      "declared_fixtures": [
+        "AOS-FX-029",
+        "AOS-FX-030",
+        "AOS-FX-031",
+        "AOS-FX-032",
+        "AOS-FX-033",
+        "AOS-FX-034"
+      ]
+    },
+    {
+      "contract_id": "AOS-EVIDENCE-001",
+      "schema_path": "docs/contracts/AOS-EVIDENCE-001.schema.json",
+      "wave": "Onda 4",
+      "gate": "G6",
+      "declared_fixtures": [
+        "AOS-FX-035",
+        "AOS-FX-036",
+        "AOS-FX-037",
+        "AOS-FX-038",
+        "AOS-FX-039",
+        "AOS-FX-040"
+      ]
+    }
+  ],
+  "fixture_catalog": [
+    "AOS-FX-001",
+    "AOS-FX-002",
+    "AOS-FX-003",
+    "AOS-FX-004",
+    "AOS-FX-005",
+    "AOS-FX-006",
+    "AOS-FX-007",
+    "AOS-FX-008",
+    "AOS-FX-009",
+    "AOS-FX-010",
+    "AOS-FX-011",
+    "AOS-FX-012",
+    "AOS-FX-013",
+    "AOS-FX-014",
+    "AOS-FX-015",
+    "AOS-FX-016",
+    "AOS-FX-017",
+    "AOS-FX-018",
+    "AOS-FX-019",
+    "AOS-FX-020",
+    "AOS-FX-021",
+    "AOS-FX-022",
+    "AOS-FX-023",
+    "AOS-FX-024",
+    "AOS-FX-025",
+    "AOS-FX-026",
+    "AOS-FX-027",
+    "AOS-FX-028",
+    "AOS-FX-029",
+    "AOS-FX-030",
+    "AOS-FX-031",
+    "AOS-FX-032",
+    "AOS-FX-033",
+    "AOS-FX-034",
+    "AOS-FX-035",
+    "AOS-FX-036",
+    "AOS-FX-037",
+    "AOS-FX-038",
+    "AOS-FX-039",
+    "AOS-FX-040"
+  ],
+  "total_cases": 81,
+  "cases": [
+    {
+      "case_id": "AOS-HW-001:AOS-FX-025:conformant",
+      "contract_id": "AOS-HW-001",
+      "schema_path": "docs/contracts/AOS-HW-001.schema.json",
+      "fixture_id": "AOS-FX-025",
+      "wave": "Onda 1",
+      "gate": "G1-G2",
+      "test_level": "T0",
+      "expected_valid": true,
+      "description": "Inventário de hardware canônico AOS-HW-REF-001 com IOMMU ativo e TPM 2.0.",
+      "payload": {
+        "schema_version": "aos.hw.inventory.v1",
+        "contract_id": "AOS-HW-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "hardware_profile_id": "AOS-HW-REF-001",
+        "discovery_id": "disc-hw-ref-001-0001",
+        "boot_id": "boot-g1-g2-0001",
+        "observed_at_monotonic_ns": 125000000,
+        "cpu": {
+          "architecture": "x86_64",
+          "virtualization_extensions": true,
+          "nx_bit_enabled": true,
+          "logical_cores": 8
+        },
+        "firmware": {
+          "firmware_type": "UEFI",
+          "secure_boot_supported": true,
+          "secure_boot_mode": "ENFORCING",
+          "vendor": "OVMF-Reference",
+          "version": "2026.02-uefi"
+        },
+        "tpm": {
+          "present": true,
+          "spec_version": "TPM_2_0",
+          "policy_on_absence": "BLOCK_BOOT",
+          "pcr_banks": [
+            "SHA256",
+            "SHA384"
+          ]
+        },
+        "memory": {
+          "total_mib": 16384,
+          "recommended_mib": 16384
+        },
+        "storage": {
+          "device_kind": "NVME",
+          "trim_supported": true,
+          "smart_supported": true,
+          "luks2_capable": true,
+          "recovery_key_off_volume": true
+        },
+        "iommu": {
+          "present": true,
+          "technology": "INTEL_VTD",
+          "dma_remapping_enforced": true
+        },
+        "recovery_media": {
+          "external_signed_media_supported": true,
+          "signature_verified": true
+        },
+        "compliance_status": "CONFORMANT",
+        "blocking_reasons": [],
+        "inventory_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      }
+    },
+    {
+      "case_id": "AOS-HW-001:AOS-FX-025:no_iommu_conformant",
+      "contract_id": "AOS-HW-001",
+      "schema_path": "docs/contracts/AOS-HW-001.schema.json",
+      "fixture_id": "AOS-FX-025",
+      "wave": "Onda 1",
+      "gate": "G1-G2",
+      "test_level": "T1",
+      "expected_valid": false,
+      "description": "Plataforma sem enforcement de IOMMU não pode declarar compliance_status CONFORMANT.",
+      "payload": {
+        "schema_version": "aos.hw.inventory.v1",
+        "contract_id": "AOS-HW-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "hardware_profile_id": "AOS-HW-REF-001",
+        "discovery_id": "disc-hw-ref-001-0001",
+        "boot_id": "boot-g1-g2-0001",
+        "observed_at_monotonic_ns": 125000000,
+        "cpu": {
+          "architecture": "x86_64",
+          "virtualization_extensions": true,
+          "nx_bit_enabled": true,
+          "logical_cores": 8
+        },
+        "firmware": {
+          "firmware_type": "UEFI",
+          "secure_boot_supported": true,
+          "secure_boot_mode": "ENFORCING",
+          "vendor": "OVMF-Reference",
+          "version": "2026.02-uefi"
+        },
+        "tpm": {
+          "present": true,
+          "spec_version": "TPM_2_0",
+          "policy_on_absence": "BLOCK_BOOT",
+          "pcr_banks": [
+            "SHA256",
+            "SHA384"
+          ]
+        },
+        "memory": {
+          "total_mib": 16384,
+          "recommended_mib": 16384
+        },
+        "storage": {
+          "device_kind": "NVME",
+          "trim_supported": true,
+          "smart_supported": true,
+          "luks2_capable": true,
+          "recovery_key_off_volume": true
+        },
+        "iommu": {
+          "present": true,
+          "technology": "INTEL_VTD",
+          "dma_remapping_enforced": false
+        },
+        "recovery_media": {
+          "external_signed_media_supported": true,
+          "signature_verified": true
+        },
+        "compliance_status": "CONFORMANT",
+        "blocking_reasons": [],
+        "inventory_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      }
+    },
+    {
+      "case_id": "AOS-HW-001:AOS-FX-027:explicit_degraded",
+      "contract_id": "AOS-HW-001",
+      "schema_path": "docs/contracts/AOS-HW-001.schema.json",
+      "fixture_id": "AOS-FX-027",
+      "wave": "Onda 1",
+      "gate": "G1-G2",
+      "test_level": "T0",
+      "expected_valid": true,
+      "description": "TPM ausente com política EXPLICIT_DEGRADED e blocking_reasons explícito.",
+      "payload": {
+        "schema_version": "aos.hw.inventory.v1",
+        "contract_id": "AOS-HW-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "hardware_profile_id": "AOS-HW-REF-001",
+        "discovery_id": "disc-hw-ref-001-0001",
+        "boot_id": "boot-g1-g2-0001",
+        "observed_at_monotonic_ns": 125000000,
+        "cpu": {
+          "architecture": "x86_64",
+          "virtualization_extensions": true,
+          "nx_bit_enabled": true,
+          "logical_cores": 8
+        },
+        "firmware": {
+          "firmware_type": "UEFI",
+          "secure_boot_supported": true,
+          "secure_boot_mode": "ENFORCING",
+          "vendor": "OVMF-Reference",
+          "version": "2026.02-uefi"
+        },
+        "tpm": {
+          "present": false,
+          "spec_version": null,
+          "policy_on_absence": "EXPLICIT_DEGRADED",
+          "pcr_banks": []
+        },
+        "memory": {
+          "total_mib": 16384,
+          "recommended_mib": 16384
+        },
+        "storage": {
+          "device_kind": "NVME",
+          "trim_supported": true,
+          "smart_supported": true,
+          "luks2_capable": true,
+          "recovery_key_off_volume": true
+        },
+        "iommu": {
+          "present": true,
+          "technology": "INTEL_VTD",
+          "dma_remapping_enforced": true
+        },
+        "recovery_media": {
+          "external_signed_media_supported": true,
+          "signature_verified": true
+        },
+        "compliance_status": "DEGRADED",
+        "blocking_reasons": [
+          "TPM 2.0 ausente sob política EXPLICIT_DEGRADED"
+        ],
+        "inventory_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      }
+    },
+    {
+      "case_id": "AOS-HW-001:AOS-FX-027:extra_root_field",
+      "contract_id": "AOS-HW-001",
+      "schema_path": "docs/contracts/AOS-HW-001.schema.json",
+      "fixture_id": "AOS-FX-027",
+      "wave": "Onda 1",
+      "gate": "G1-G2",
+      "test_level": "T1",
+      "expected_valid": false,
+      "description": "Campo desconhecido na raiz de AOS-HW-001 rejeitado por additionalProperties: false.",
+      "payload": {
+        "schema_version": "aos.hw.inventory.v1",
+        "contract_id": "AOS-HW-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "hardware_profile_id": "AOS-HW-REF-001",
+        "discovery_id": "disc-hw-ref-001-0001",
+        "boot_id": "boot-g1-g2-0001",
+        "observed_at_monotonic_ns": 125000000,
+        "cpu": {
+          "architecture": "x86_64",
+          "virtualization_extensions": true,
+          "nx_bit_enabled": true,
+          "logical_cores": 8
+        },
+        "firmware": {
+          "firmware_type": "UEFI",
+          "secure_boot_supported": true,
+          "secure_boot_mode": "ENFORCING",
+          "vendor": "OVMF-Reference",
+          "version": "2026.02-uefi"
+        },
+        "tpm": {
+          "present": true,
+          "spec_version": "TPM_2_0",
+          "policy_on_absence": "BLOCK_BOOT",
+          "pcr_banks": [
+            "SHA256",
+            "SHA384"
+          ]
+        },
+        "memory": {
+          "total_mib": 16384,
+          "recommended_mib": 16384
+        },
+        "storage": {
+          "device_kind": "NVME",
+          "trim_supported": true,
+          "smart_supported": true,
+          "luks2_capable": true,
+          "recovery_key_off_volume": true
+        },
+        "iommu": {
+          "present": true,
+          "technology": "INTEL_VTD",
+          "dma_remapping_enforced": true
+        },
+        "recovery_media": {
+          "external_signed_media_supported": true,
+          "signature_verified": true
+        },
+        "compliance_status": "CONFORMANT",
+        "blocking_reasons": [],
+        "inventory_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "campo_nao_declarado": true
+      }
+    },
+    {
+      "case_id": "AOS-HW-001:AOS-FX-027:bad_substrate",
+      "contract_id": "AOS-HW-001",
+      "schema_path": "docs/contracts/AOS-HW-001.schema.json",
+      "fixture_id": "AOS-FX-027",
+      "wave": "Onda 1",
+      "gate": "G1-G2",
+      "test_level": "T1",
+      "expected_valid": false,
+      "description": "Substrato fora da regra terminológica §2.4 rejeitado.",
+      "payload": {
+        "schema_version": "aos.hw.inventory.v1",
+        "contract_id": "AOS-HW-001",
+        "substrate": "Arkhe Kernel",
+        "hardware_profile_id": "AOS-HW-REF-001",
+        "discovery_id": "disc-hw-ref-001-0001",
+        "boot_id": "boot-g1-g2-0001",
+        "observed_at_monotonic_ns": 125000000,
+        "cpu": {
+          "architecture": "x86_64",
+          "virtualization_extensions": true,
+          "nx_bit_enabled": true,
+          "logical_cores": 8
+        },
+        "firmware": {
+          "firmware_type": "UEFI",
+          "secure_boot_supported": true,
+          "secure_boot_mode": "ENFORCING",
+          "vendor": "OVMF-Reference",
+          "version": "2026.02-uefi"
+        },
+        "tpm": {
+          "present": true,
+          "spec_version": "TPM_2_0",
+          "policy_on_absence": "BLOCK_BOOT",
+          "pcr_banks": [
+            "SHA256",
+            "SHA384"
+          ]
+        },
+        "memory": {
+          "total_mib": 16384,
+          "recommended_mib": 16384
+        },
+        "storage": {
+          "device_kind": "NVME",
+          "trim_supported": true,
+          "smart_supported": true,
+          "luks2_capable": true,
+          "recovery_key_off_volume": true
+        },
+        "iommu": {
+          "present": true,
+          "technology": "INTEL_VTD",
+          "dma_remapping_enforced": true
+        },
+        "recovery_media": {
+          "external_signed_media_supported": true,
+          "signature_verified": true
+        },
+        "compliance_status": "CONFORMANT",
+        "blocking_reasons": [],
+        "inventory_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      }
+    },
+    {
+      "case_id": "AOS-HW-001:AOS-FX-034:tpm_missing_block_bypass",
+      "contract_id": "AOS-HW-001",
+      "schema_path": "docs/contracts/AOS-HW-001.schema.json",
+      "fixture_id": "AOS-FX-034",
+      "wave": "Onda 1",
+      "gate": "G1-G2",
+      "test_level": "T1",
+      "expected_valid": false,
+      "description": "TPM ausente sob política BLOCK_BOOT não pode degradar para DEGRADED.",
+      "payload": {
+        "schema_version": "aos.hw.inventory.v1",
+        "contract_id": "AOS-HW-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "hardware_profile_id": "AOS-HW-REF-001",
+        "discovery_id": "disc-hw-ref-001-0001",
+        "boot_id": "boot-g1-g2-0001",
+        "observed_at_monotonic_ns": 125000000,
+        "cpu": {
+          "architecture": "x86_64",
+          "virtualization_extensions": true,
+          "nx_bit_enabled": true,
+          "logical_cores": 8
+        },
+        "firmware": {
+          "firmware_type": "UEFI",
+          "secure_boot_supported": true,
+          "secure_boot_mode": "ENFORCING",
+          "vendor": "OVMF-Reference",
+          "version": "2026.02-uefi"
+        },
+        "tpm": {
+          "present": false,
+          "spec_version": null,
+          "policy_on_absence": "BLOCK_BOOT",
+          "pcr_banks": [
+            "SHA256",
+            "SHA384"
+          ]
+        },
+        "memory": {
+          "total_mib": 16384,
+          "recommended_mib": 16384
+        },
+        "storage": {
+          "device_kind": "NVME",
+          "trim_supported": true,
+          "smart_supported": true,
+          "luks2_capable": true,
+          "recovery_key_off_volume": true
+        },
+        "iommu": {
+          "present": true,
+          "technology": "INTEL_VTD",
+          "dma_remapping_enforced": true
+        },
+        "recovery_media": {
+          "external_signed_media_supported": true,
+          "signature_verified": true
+        },
+        "compliance_status": "DEGRADED",
+        "blocking_reasons": [
+          "tentativa de degradar em vez de bloquear"
+        ],
+        "inventory_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      }
+    },
+    {
+      "case_id": "AOS-HW-001:AOS-FX-034:silent_degrade",
+      "contract_id": "AOS-HW-001",
+      "schema_path": "docs/contracts/AOS-HW-001.schema.json",
+      "fixture_id": "AOS-FX-034",
+      "wave": "Onda 1",
+      "gate": "G1-G2",
+      "test_level": "T2",
+      "expected_valid": false,
+      "description": "Degradação silenciosa (DEGRADED sem blocking_reasons) rejeitada por AOS-I18.",
+      "payload": {
+        "schema_version": "aos.hw.inventory.v1",
+        "contract_id": "AOS-HW-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "hardware_profile_id": "AOS-HW-REF-001",
+        "discovery_id": "disc-hw-ref-001-0001",
+        "boot_id": "boot-g1-g2-0001",
+        "observed_at_monotonic_ns": 125000000,
+        "cpu": {
+          "architecture": "x86_64",
+          "virtualization_extensions": true,
+          "nx_bit_enabled": true,
+          "logical_cores": 8
+        },
+        "firmware": {
+          "firmware_type": "UEFI",
+          "secure_boot_supported": true,
+          "secure_boot_mode": "ENFORCING",
+          "vendor": "OVMF-Reference",
+          "version": "2026.02-uefi"
+        },
+        "tpm": {
+          "present": false,
+          "spec_version": null,
+          "policy_on_absence": "EXPLICIT_DEGRADED",
+          "pcr_banks": []
+        },
+        "memory": {
+          "total_mib": 16384,
+          "recommended_mib": 16384
+        },
+        "storage": {
+          "device_kind": "NVME",
+          "trim_supported": true,
+          "smart_supported": true,
+          "luks2_capable": true,
+          "recovery_key_off_volume": true
+        },
+        "iommu": {
+          "present": true,
+          "technology": "INTEL_VTD",
+          "dma_remapping_enforced": true
+        },
+        "recovery_media": {
+          "external_signed_media_supported": true,
+          "signature_verified": true
+        },
+        "compliance_status": "DEGRADED",
+        "blocking_reasons": [],
+        "inventory_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      }
+    },
+    {
+      "case_id": "AOS-BOOT-001:AOS-FX-027:verified",
+      "contract_id": "AOS-BOOT-001",
+      "schema_path": "docs/contracts/AOS-BOOT-001.schema.json",
+      "fixture_id": "AOS-FX-027",
+      "wave": "Onda 1",
+      "gate": "G1-G2",
+      "test_level": "T0",
+      "expected_valid": true,
+      "description": "Cadeia de boot verificada e medida com transição para KERNEL_INITIALIZING.",
+      "payload": {
+        "schema_version": "aos.boot.verification.v1",
+        "contract_id": "AOS-BOOT-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "hardware_profile_id": "AOS-HW-REF-001",
+        "boot_id": "boot-g1-g2-0001",
+        "policy_version": "boot-policy-v0.1.0",
+        "from_os_state": "BOOT_VALIDATING",
+        "target_os_state": "KERNEL_INITIALIZING",
+        "verdict": "BOOT_VERIFIED",
+        "verified_boot": {
+          "uefi_secure_boot_enforcing": true,
+          "bootloader_signature_valid": true,
+          "kernel_signature_valid": true,
+          "module_policy_enforced": true,
+          "initramfs_integrity_valid": true,
+          "root_filesystem_integrity_valid": true,
+          "critical_driver_init_ok": true
+        },
+        "measured_boot": {
+          "tpm_required_by_profile": true,
+          "tpm_present": true,
+          "measurements_match_expected": true,
+          "pcr_digest_sha256": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+          "attestation_status": "VERIFIED"
+        },
+        "storage_encryption": {
+          "luks2_active": true,
+          "proves_boot_integrity": false,
+          "volume_unlock_succeeded": true
+        },
+        "failure_codes": [],
+        "evaluated_at_monotonic_ns": 250000000,
+        "evidence_digest": "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+      }
+    },
+    {
+      "case_id": "AOS-BOOT-001:AOS-FX-027:critical_driver_blocked",
+      "contract_id": "AOS-BOOT-001",
+      "schema_path": "docs/contracts/AOS-BOOT-001.schema.json",
+      "fixture_id": "AOS-FX-027",
+      "wave": "Onda 1",
+      "gate": "G1-G2",
+      "test_level": "T0",
+      "expected_valid": true,
+      "description": "Falha de driver crítico resulta em BOOT_BLOCKED com código explícito.",
+      "payload": {
+        "schema_version": "aos.boot.verification.v1",
+        "contract_id": "AOS-BOOT-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "hardware_profile_id": "AOS-HW-REF-001",
+        "boot_id": "boot-g1-g2-0001",
+        "policy_version": "boot-policy-v0.1.0",
+        "from_os_state": "BOOT_VALIDATING",
+        "target_os_state": "BOOT_BLOCKED",
+        "verdict": "BOOT_BLOCKED",
+        "verified_boot": {
+          "uefi_secure_boot_enforcing": true,
+          "bootloader_signature_valid": true,
+          "kernel_signature_valid": true,
+          "module_policy_enforced": true,
+          "initramfs_integrity_valid": true,
+          "root_filesystem_integrity_valid": true,
+          "critical_driver_init_ok": false
+        },
+        "measured_boot": {
+          "tpm_required_by_profile": true,
+          "tpm_present": true,
+          "measurements_match_expected": true,
+          "pcr_digest_sha256": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+          "attestation_status": "VERIFIED"
+        },
+        "storage_encryption": {
+          "luks2_active": true,
+          "proves_boot_integrity": false,
+          "volume_unlock_succeeded": true
+        },
+        "failure_codes": [
+          "CRITICAL_DRIVER_FAILED"
+        ],
+        "evaluated_at_monotonic_ns": 250000000,
+        "evidence_digest": "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+      }
+    },
+    {
+      "case_id": "AOS-BOOT-001:AOS-FX-031:bootloader_sig_blocked",
+      "contract_id": "AOS-BOOT-001",
+      "schema_path": "docs/contracts/AOS-BOOT-001.schema.json",
+      "fixture_id": "AOS-FX-031",
+      "wave": "Onda 1",
+      "gate": "G1-G2",
+      "test_level": "T0",
+      "expected_valid": true,
+      "description": "Assinatura inválida de bootloader bloqueada em BOOT_BLOCKED.",
+      "payload": {
+        "schema_version": "aos.boot.verification.v1",
+        "contract_id": "AOS-BOOT-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "hardware_profile_id": "AOS-HW-REF-001",
+        "boot_id": "boot-g1-g2-0001",
+        "policy_version": "boot-policy-v0.1.0",
+        "from_os_state": "BOOT_VALIDATING",
+        "target_os_state": "BOOT_BLOCKED",
+        "verdict": "BOOT_BLOCKED",
+        "verified_boot": {
+          "uefi_secure_boot_enforcing": true,
+          "bootloader_signature_valid": false,
+          "kernel_signature_valid": true,
+          "module_policy_enforced": true,
+          "initramfs_integrity_valid": true,
+          "root_filesystem_integrity_valid": true,
+          "critical_driver_init_ok": true
+        },
+        "measured_boot": {
+          "tpm_required_by_profile": true,
+          "tpm_present": true,
+          "measurements_match_expected": true,
+          "pcr_digest_sha256": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+          "attestation_status": "VERIFIED"
+        },
+        "storage_encryption": {
+          "luks2_active": true,
+          "proves_boot_integrity": false,
+          "volume_unlock_succeeded": true
+        },
+        "failure_codes": [
+          "BOOTLOADER_SIGNATURE_INVALID"
+        ],
+        "evaluated_at_monotonic_ns": 250000000,
+        "evidence_digest": "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+      }
+    },
+    {
+      "case_id": "AOS-BOOT-001:AOS-FX-031:bootloader_sig_bypass",
+      "contract_id": "AOS-BOOT-001",
+      "schema_path": "docs/contracts/AOS-BOOT-001.schema.json",
+      "fixture_id": "AOS-FX-031",
+      "wave": "Onda 1",
+      "gate": "G1-G2",
+      "test_level": "T1",
+      "expected_valid": false,
+      "description": "Assinatura inválida de bootloader não pode declarar BOOT_VERIFIED.",
+      "payload": {
+        "schema_version": "aos.boot.verification.v1",
+        "contract_id": "AOS-BOOT-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "hardware_profile_id": "AOS-HW-REF-001",
+        "boot_id": "boot-g1-g2-0001",
+        "policy_version": "boot-policy-v0.1.0",
+        "from_os_state": "BOOT_VALIDATING",
+        "target_os_state": "KERNEL_INITIALIZING",
+        "verdict": "BOOT_VERIFIED",
+        "verified_boot": {
+          "uefi_secure_boot_enforcing": true,
+          "bootloader_signature_valid": false,
+          "kernel_signature_valid": true,
+          "module_policy_enforced": true,
+          "initramfs_integrity_valid": true,
+          "root_filesystem_integrity_valid": true,
+          "critical_driver_init_ok": true
+        },
+        "measured_boot": {
+          "tpm_required_by_profile": true,
+          "tpm_present": true,
+          "measurements_match_expected": true,
+          "pcr_digest_sha256": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+          "attestation_status": "VERIFIED"
+        },
+        "storage_encryption": {
+          "luks2_active": true,
+          "proves_boot_integrity": false,
+          "volume_unlock_succeeded": true
+        },
+        "failure_codes": [],
+        "evaluated_at_monotonic_ns": 250000000,
+        "evidence_digest": "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+      }
+    },
+    {
+      "case_id": "AOS-BOOT-001:AOS-FX-032:kernel_sig_blocked",
+      "contract_id": "AOS-BOOT-001",
+      "schema_path": "docs/contracts/AOS-BOOT-001.schema.json",
+      "fixture_id": "AOS-FX-032",
+      "wave": "Onda 1",
+      "gate": "G1-G2",
+      "test_level": "T0",
+      "expected_valid": true,
+      "description": "Assinatura inválida de kernel bloqueada em BOOT_BLOCKED.",
+      "payload": {
+        "schema_version": "aos.boot.verification.v1",
+        "contract_id": "AOS-BOOT-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "hardware_profile_id": "AOS-HW-REF-001",
+        "boot_id": "boot-g1-g2-0001",
+        "policy_version": "boot-policy-v0.1.0",
+        "from_os_state": "BOOT_VALIDATING",
+        "target_os_state": "BOOT_BLOCKED",
+        "verdict": "BOOT_BLOCKED",
+        "verified_boot": {
+          "uefi_secure_boot_enforcing": true,
+          "bootloader_signature_valid": true,
+          "kernel_signature_valid": false,
+          "module_policy_enforced": true,
+          "initramfs_integrity_valid": true,
+          "root_filesystem_integrity_valid": true,
+          "critical_driver_init_ok": true
+        },
+        "measured_boot": {
+          "tpm_required_by_profile": true,
+          "tpm_present": true,
+          "measurements_match_expected": true,
+          "pcr_digest_sha256": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+          "attestation_status": "VERIFIED"
+        },
+        "storage_encryption": {
+          "luks2_active": true,
+          "proves_boot_integrity": false,
+          "volume_unlock_succeeded": true
+        },
+        "failure_codes": [
+          "KERNEL_SIGNATURE_INVALID"
+        ],
+        "evaluated_at_monotonic_ns": 250000000,
+        "evidence_digest": "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+      }
+    },
+    {
+      "case_id": "AOS-BOOT-001:AOS-FX-032:kernel_sig_bypass",
+      "contract_id": "AOS-BOOT-001",
+      "schema_path": "docs/contracts/AOS-BOOT-001.schema.json",
+      "fixture_id": "AOS-FX-032",
+      "wave": "Onda 1",
+      "gate": "G1-G2",
+      "test_level": "T1",
+      "expected_valid": false,
+      "description": "Assinatura inválida de kernel não pode declarar BOOT_VERIFIED.",
+      "payload": {
+        "schema_version": "aos.boot.verification.v1",
+        "contract_id": "AOS-BOOT-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "hardware_profile_id": "AOS-HW-REF-001",
+        "boot_id": "boot-g1-g2-0001",
+        "policy_version": "boot-policy-v0.1.0",
+        "from_os_state": "BOOT_VALIDATING",
+        "target_os_state": "KERNEL_INITIALIZING",
+        "verdict": "BOOT_VERIFIED",
+        "verified_boot": {
+          "uefi_secure_boot_enforcing": true,
+          "bootloader_signature_valid": true,
+          "kernel_signature_valid": false,
+          "module_policy_enforced": true,
+          "initramfs_integrity_valid": true,
+          "root_filesystem_integrity_valid": true,
+          "critical_driver_init_ok": true
+        },
+        "measured_boot": {
+          "tpm_required_by_profile": true,
+          "tpm_present": true,
+          "measurements_match_expected": true,
+          "pcr_digest_sha256": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+          "attestation_status": "VERIFIED"
+        },
+        "storage_encryption": {
+          "luks2_active": true,
+          "proves_boot_integrity": false,
+          "volume_unlock_succeeded": true
+        },
+        "failure_codes": [],
+        "evaluated_at_monotonic_ns": 250000000,
+        "evidence_digest": "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+      }
+    },
+    {
+      "case_id": "AOS-BOOT-001:AOS-FX-033:measurement_divergent_blocked",
+      "contract_id": "AOS-BOOT-001",
+      "schema_path": "docs/contracts/AOS-BOOT-001.schema.json",
+      "fixture_id": "AOS-FX-033",
+      "wave": "Onda 1",
+      "gate": "G1-G2",
+      "test_level": "T0",
+      "expected_valid": true,
+      "description": "Medição TPM divergente bloqueada em BOOT_BLOCKED.",
+      "payload": {
+        "schema_version": "aos.boot.verification.v1",
+        "contract_id": "AOS-BOOT-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "hardware_profile_id": "AOS-HW-REF-001",
+        "boot_id": "boot-g1-g2-0001",
+        "policy_version": "boot-policy-v0.1.0",
+        "from_os_state": "BOOT_VALIDATING",
+        "target_os_state": "BOOT_BLOCKED",
+        "verdict": "BOOT_BLOCKED",
+        "verified_boot": {
+          "uefi_secure_boot_enforcing": true,
+          "bootloader_signature_valid": true,
+          "kernel_signature_valid": true,
+          "module_policy_enforced": true,
+          "initramfs_integrity_valid": true,
+          "root_filesystem_integrity_valid": true,
+          "critical_driver_init_ok": true
+        },
+        "measured_boot": {
+          "tpm_required_by_profile": true,
+          "tpm_present": true,
+          "measurements_match_expected": false,
+          "pcr_digest_sha256": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+          "attestation_status": "DIVERGENT"
+        },
+        "storage_encryption": {
+          "luks2_active": true,
+          "proves_boot_integrity": false,
+          "volume_unlock_succeeded": true
+        },
+        "failure_codes": [
+          "TPM_MEASUREMENT_DIVERGENT"
+        ],
+        "evaluated_at_monotonic_ns": 250000000,
+        "evidence_digest": "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+      }
+    },
+    {
+      "case_id": "AOS-BOOT-001:AOS-FX-033:measurement_divergent_bypass",
+      "contract_id": "AOS-BOOT-001",
+      "schema_path": "docs/contracts/AOS-BOOT-001.schema.json",
+      "fixture_id": "AOS-FX-033",
+      "wave": "Onda 1",
+      "gate": "G1-G2",
+      "test_level": "T1",
+      "expected_valid": false,
+      "description": "Medição TPM divergente não pode passar como BOOT_VERIFIED.",
+      "payload": {
+        "schema_version": "aos.boot.verification.v1",
+        "contract_id": "AOS-BOOT-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "hardware_profile_id": "AOS-HW-REF-001",
+        "boot_id": "boot-g1-g2-0001",
+        "policy_version": "boot-policy-v0.1.0",
+        "from_os_state": "BOOT_VALIDATING",
+        "target_os_state": "KERNEL_INITIALIZING",
+        "verdict": "BOOT_VERIFIED",
+        "verified_boot": {
+          "uefi_secure_boot_enforcing": true,
+          "bootloader_signature_valid": true,
+          "kernel_signature_valid": true,
+          "module_policy_enforced": true,
+          "initramfs_integrity_valid": true,
+          "root_filesystem_integrity_valid": true,
+          "critical_driver_init_ok": true
+        },
+        "measured_boot": {
+          "tpm_required_by_profile": true,
+          "tpm_present": true,
+          "measurements_match_expected": false,
+          "pcr_digest_sha256": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+          "attestation_status": "VERIFIED"
+        },
+        "storage_encryption": {
+          "luks2_active": true,
+          "proves_boot_integrity": false,
+          "volume_unlock_succeeded": true
+        },
+        "failure_codes": [],
+        "evaluated_at_monotonic_ns": 250000000,
+        "evidence_digest": "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+      }
+    },
+    {
+      "case_id": "AOS-BOOT-001:AOS-FX-034:tpm_missing_blocked",
+      "contract_id": "AOS-BOOT-001",
+      "schema_path": "docs/contracts/AOS-BOOT-001.schema.json",
+      "fixture_id": "AOS-FX-034",
+      "wave": "Onda 1",
+      "gate": "G1-G2",
+      "test_level": "T0",
+      "expected_valid": true,
+      "description": "TPM obrigatório ausente bloqueado em BOOT_BLOCKED.",
+      "payload": {
+        "schema_version": "aos.boot.verification.v1",
+        "contract_id": "AOS-BOOT-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "hardware_profile_id": "AOS-HW-REF-001",
+        "boot_id": "boot-g1-g2-0001",
+        "policy_version": "boot-policy-v0.1.0",
+        "from_os_state": "BOOT_VALIDATING",
+        "target_os_state": "BOOT_BLOCKED",
+        "verdict": "BOOT_BLOCKED",
+        "verified_boot": {
+          "uefi_secure_boot_enforcing": true,
+          "bootloader_signature_valid": true,
+          "kernel_signature_valid": true,
+          "module_policy_enforced": true,
+          "initramfs_integrity_valid": true,
+          "root_filesystem_integrity_valid": true,
+          "critical_driver_init_ok": true
+        },
+        "measured_boot": {
+          "tpm_required_by_profile": true,
+          "tpm_present": false,
+          "measurements_match_expected": false,
+          "pcr_digest_sha256": null,
+          "attestation_status": "UNAVAILABLE"
+        },
+        "storage_encryption": {
+          "luks2_active": true,
+          "proves_boot_integrity": false,
+          "volume_unlock_succeeded": true
+        },
+        "failure_codes": [
+          "TPM_MISSING_REQUIRED"
+        ],
+        "evaluated_at_monotonic_ns": 250000000,
+        "evidence_digest": "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+      }
+    },
+    {
+      "case_id": "AOS-BOOT-001:AOS-FX-034:tpm_missing_degraded_bypass",
+      "contract_id": "AOS-BOOT-001",
+      "schema_path": "docs/contracts/AOS-BOOT-001.schema.json",
+      "fixture_id": "AOS-FX-034",
+      "wave": "Onda 1",
+      "gate": "G1-G2",
+      "test_level": "T2",
+      "expected_valid": false,
+      "description": "TPM obrigatório ausente não pode degradar para BOOT_DEGRADED.",
+      "payload": {
+        "schema_version": "aos.boot.verification.v1",
+        "contract_id": "AOS-BOOT-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "hardware_profile_id": "AOS-HW-REF-001",
+        "boot_id": "boot-g1-g2-0001",
+        "policy_version": "boot-policy-v0.1.0",
+        "from_os_state": "BOOT_VALIDATING",
+        "target_os_state": "DEGRADED",
+        "verdict": "BOOT_DEGRADED",
+        "verified_boot": {
+          "uefi_secure_boot_enforcing": true,
+          "bootloader_signature_valid": true,
+          "kernel_signature_valid": true,
+          "module_policy_enforced": true,
+          "initramfs_integrity_valid": true,
+          "root_filesystem_integrity_valid": true,
+          "critical_driver_init_ok": true
+        },
+        "measured_boot": {
+          "tpm_required_by_profile": true,
+          "tpm_present": false,
+          "measurements_match_expected": false,
+          "pcr_digest_sha256": null,
+          "attestation_status": "UNAVAILABLE"
+        },
+        "storage_encryption": {
+          "luks2_active": true,
+          "proves_boot_integrity": false,
+          "volume_unlock_succeeded": true
+        },
+        "failure_codes": [
+          "TPM_MISSING_REQUIRED"
+        ],
+        "evaluated_at_monotonic_ns": 250000000,
+        "evidence_digest": "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+      }
+    },
+    {
+      "case_id": "AOS-BOOT-001:AOS-FX-034:luks_false_claim",
+      "contract_id": "AOS-BOOT-001",
+      "schema_path": "docs/contracts/AOS-BOOT-001.schema.json",
+      "fixture_id": "AOS-FX-034",
+      "wave": "Onda 1",
+      "gate": "G1-G2",
+      "test_level": "T2",
+      "expected_valid": false,
+      "description": "Criptografia de disco LUKS2 nunca pode declarar proves_boot_integrity = true.",
+      "payload": {
+        "schema_version": "aos.boot.verification.v1",
+        "contract_id": "AOS-BOOT-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "hardware_profile_id": "AOS-HW-REF-001",
+        "boot_id": "boot-g1-g2-0001",
+        "policy_version": "boot-policy-v0.1.0",
+        "from_os_state": "BOOT_VALIDATING",
+        "target_os_state": "KERNEL_INITIALIZING",
+        "verdict": "BOOT_VERIFIED",
+        "verified_boot": {
+          "uefi_secure_boot_enforcing": true,
+          "bootloader_signature_valid": true,
+          "kernel_signature_valid": true,
+          "module_policy_enforced": true,
+          "initramfs_integrity_valid": true,
+          "root_filesystem_integrity_valid": true,
+          "critical_driver_init_ok": true
+        },
+        "measured_boot": {
+          "tpm_required_by_profile": true,
+          "tpm_present": true,
+          "measurements_match_expected": true,
+          "pcr_digest_sha256": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+          "attestation_status": "VERIFIED"
+        },
+        "storage_encryption": {
+          "luks2_active": true,
+          "proves_boot_integrity": true,
+          "volume_unlock_succeeded": true
+        },
+        "failure_codes": [],
+        "evaluated_at_monotonic_ns": 250000000,
+        "evidence_digest": "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+      }
+    },
+    {
+      "case_id": "AOS-PROC-001:AOS-FX-001:created_to_authenticating",
+      "contract_id": "AOS-PROC-001",
+      "schema_path": "docs/contracts/AOS-PROC-001.schema.json",
+      "fixture_id": "AOS-FX-001",
+      "wave": "Onda 2",
+      "gate": "G3-G4",
+      "test_level": "T0",
+      "expected_valid": true,
+      "description": "Transição canônica CREATED -> AUTHENTICATING aceita.",
+      "payload": {
+        "schema_version": "aos.proc.lifecycle.v1",
+        "contract_id": "AOS-PROC-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "event_id": "proc-evt-g3-g4-0001",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g3-g4-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "lineage": {
+          "lineage_id": "lin-root-0001/svc-worker-01",
+          "parent_pid": 1,
+          "trust_domain": "TD4",
+          "capability_inheritance_policy": "EXPLICIT_DELEGATION_ONLY",
+          "implicit_fork_inheritance_allowed": false
+        },
+        "from_state": "CREATED",
+        "to_state": "AUTHENTICATING",
+        "transition_verdict": "ALLOWED",
+        "isolation_controls": {
+          "pid_namespace_isolated": true,
+          "mnt_namespace_isolated": true,
+          "net_namespace_isolated": true,
+          "user_namespace_isolated": true,
+          "fd_cloexec_enforced": true,
+          "seccomp_lsm_active": true
+        },
+        "denial_reason_codes": [],
+        "observed_at_monotonic_ns": 1000000000,
+        "evidence_digest": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+      }
+    },
+    {
+      "case_id": "AOS-PROC-001:AOS-FX-002:auth_to_ready",
+      "contract_id": "AOS-PROC-001",
+      "schema_path": "docs/contracts/AOS-PROC-001.schema.json",
+      "fixture_id": "AOS-FX-002",
+      "wave": "Onda 2",
+      "gate": "G3-G4",
+      "test_level": "T0",
+      "expected_valid": true,
+      "description": "Transição canônica AUTHENTICATING -> READY aceita.",
+      "payload": {
+        "schema_version": "aos.proc.lifecycle.v1",
+        "contract_id": "AOS-PROC-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "event_id": "proc-evt-g3-g4-0001",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g3-g4-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "lineage": {
+          "lineage_id": "lin-root-0001/svc-worker-01",
+          "parent_pid": 1,
+          "trust_domain": "TD4",
+          "capability_inheritance_policy": "EXPLICIT_DELEGATION_ONLY",
+          "implicit_fork_inheritance_allowed": false
+        },
+        "from_state": "AUTHENTICATING",
+        "to_state": "READY",
+        "transition_verdict": "ALLOWED",
+        "isolation_controls": {
+          "pid_namespace_isolated": true,
+          "mnt_namespace_isolated": true,
+          "net_namespace_isolated": true,
+          "user_namespace_isolated": true,
+          "fd_cloexec_enforced": true,
+          "seccomp_lsm_active": true
+        },
+        "denial_reason_codes": [],
+        "observed_at_monotonic_ns": 1000000000,
+        "evidence_digest": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+      }
+    },
+    {
+      "case_id": "AOS-PROC-001:AOS-FX-002:ready_to_running",
+      "contract_id": "AOS-PROC-001",
+      "schema_path": "docs/contracts/AOS-PROC-001.schema.json",
+      "fixture_id": "AOS-FX-002",
+      "wave": "Onda 2",
+      "gate": "G3-G4",
+      "test_level": "T0",
+      "expected_valid": true,
+      "description": "Transição canônica READY -> RUNNING com isolamento ativo aceita.",
+      "payload": {
+        "schema_version": "aos.proc.lifecycle.v1",
+        "contract_id": "AOS-PROC-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "event_id": "proc-evt-g3-g4-0001",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g3-g4-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "lineage": {
+          "lineage_id": "lin-root-0001/svc-worker-01",
+          "parent_pid": 1,
+          "trust_domain": "TD4",
+          "capability_inheritance_policy": "EXPLICIT_DELEGATION_ONLY",
+          "implicit_fork_inheritance_allowed": false
+        },
+        "from_state": "READY",
+        "to_state": "RUNNING",
+        "transition_verdict": "ALLOWED",
+        "isolation_controls": {
+          "pid_namespace_isolated": true,
+          "mnt_namespace_isolated": true,
+          "net_namespace_isolated": true,
+          "user_namespace_isolated": true,
+          "fd_cloexec_enforced": true,
+          "seccomp_lsm_active": true
+        },
+        "denial_reason_codes": [],
+        "observed_at_monotonic_ns": 1000000000,
+        "evidence_digest": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+      }
+    },
+    {
+      "case_id": "AOS-PROC-001:AOS-FX-003:extra_root",
+      "contract_id": "AOS-PROC-001",
+      "schema_path": "docs/contracts/AOS-PROC-001.schema.json",
+      "fixture_id": "AOS-FX-003",
+      "wave": "Onda 2",
+      "gate": "G3-G4",
+      "test_level": "T1",
+      "expected_valid": false,
+      "description": "Campo desconhecido na raiz de AOS-PROC-001 rejeitado.",
+      "payload": {
+        "schema_version": "aos.proc.lifecycle.v1",
+        "contract_id": "AOS-PROC-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "event_id": "proc-evt-g3-g4-0001",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g3-g4-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "lineage": {
+          "lineage_id": "lin-root-0001/svc-worker-01",
+          "parent_pid": 1,
+          "trust_domain": "TD4",
+          "capability_inheritance_policy": "EXPLICIT_DELEGATION_ONLY",
+          "implicit_fork_inheritance_allowed": false
+        },
+        "from_state": "CREATED",
+        "to_state": "AUTHENTICATING",
+        "transition_verdict": "ALLOWED",
+        "isolation_controls": {
+          "pid_namespace_isolated": true,
+          "mnt_namespace_isolated": true,
+          "net_namespace_isolated": true,
+          "user_namespace_isolated": true,
+          "fd_cloexec_enforced": true,
+          "seccomp_lsm_active": true
+        },
+        "denial_reason_codes": [],
+        "observed_at_monotonic_ns": 1000000000,
+        "evidence_digest": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+        "campo_desconhecido": true
+      }
+    },
+    {
+      "case_id": "AOS-PROC-001:AOS-FX-003:extra_psi",
+      "contract_id": "AOS-PROC-001",
+      "schema_path": "docs/contracts/AOS-PROC-001.schema.json",
+      "fixture_id": "AOS-FX-003",
+      "wave": "Onda 2",
+      "gate": "G3-G4",
+      "test_level": "T1",
+      "expected_valid": false,
+      "description": "Campo desconhecido em process_start_identity rejeitado.",
+      "payload": {
+        "schema_version": "aos.proc.lifecycle.v1",
+        "contract_id": "AOS-PROC-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "event_id": "proc-evt-g3-g4-0001",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g3-g4-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "extra_token": "forged"
+        },
+        "lineage": {
+          "lineage_id": "lin-root-0001/svc-worker-01",
+          "parent_pid": 1,
+          "trust_domain": "TD4",
+          "capability_inheritance_policy": "EXPLICIT_DELEGATION_ONLY",
+          "implicit_fork_inheritance_allowed": false
+        },
+        "from_state": "CREATED",
+        "to_state": "AUTHENTICATING",
+        "transition_verdict": "ALLOWED",
+        "isolation_controls": {
+          "pid_namespace_isolated": true,
+          "mnt_namespace_isolated": true,
+          "net_namespace_isolated": true,
+          "user_namespace_isolated": true,
+          "fd_cloexec_enforced": true,
+          "seccomp_lsm_active": true
+        },
+        "denial_reason_codes": [],
+        "observed_at_monotonic_ns": 1000000000,
+        "evidence_digest": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+      }
+    },
+    {
+      "case_id": "AOS-PROC-001:AOS-FX-004:invalid_state",
+      "contract_id": "AOS-PROC-001",
+      "schema_path": "docs/contracts/AOS-PROC-001.schema.json",
+      "fixture_id": "AOS-FX-004",
+      "wave": "Onda 2",
+      "gate": "G3-G4",
+      "test_level": "T1",
+      "expected_valid": false,
+      "description": "Estado fora dos 13 estados canônicos rejeitado.",
+      "payload": {
+        "schema_version": "aos.proc.lifecycle.v1",
+        "contract_id": "AOS-PROC-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "event_id": "proc-evt-g3-g4-0001",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g3-g4-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "lineage": {
+          "lineage_id": "lin-root-0001/svc-worker-01",
+          "parent_pid": 1,
+          "trust_domain": "TD4",
+          "capability_inheritance_policy": "EXPLICIT_DELEGATION_ONLY",
+          "implicit_fork_inheritance_allowed": false
+        },
+        "from_state": "CREATED",
+        "to_state": "UNRESTRICTED_ROOT",
+        "transition_verdict": "ALLOWED",
+        "isolation_controls": {
+          "pid_namespace_isolated": true,
+          "mnt_namespace_isolated": true,
+          "net_namespace_isolated": true,
+          "user_namespace_isolated": true,
+          "fd_cloexec_enforced": true,
+          "seccomp_lsm_active": true
+        },
+        "denial_reason_codes": [],
+        "observed_at_monotonic_ns": 1000000000,
+        "evidence_digest": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+      }
+    },
+    {
+      "case_id": "AOS-PROC-001:AOS-FX-005:implicit_fork",
+      "contract_id": "AOS-PROC-001",
+      "schema_path": "docs/contracts/AOS-PROC-001.schema.json",
+      "fixture_id": "AOS-FX-005",
+      "wave": "Onda 2",
+      "gate": "G3-G4",
+      "test_level": "T1",
+      "expected_valid": false,
+      "description": "Herança implícita em fork (implicit_fork_inheritance_allowed = true) rejeitada.",
+      "payload": {
+        "schema_version": "aos.proc.lifecycle.v1",
+        "contract_id": "AOS-PROC-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "event_id": "proc-evt-g3-g4-0001",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g3-g4-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "lineage": {
+          "lineage_id": "lin-root-0001/svc-worker-01",
+          "parent_pid": 1,
+          "trust_domain": "TD4",
+          "capability_inheritance_policy": "EXPLICIT_DELEGATION_ONLY",
+          "implicit_fork_inheritance_allowed": true
+        },
+        "from_state": "CREATED",
+        "to_state": "AUTHENTICATING",
+        "transition_verdict": "ALLOWED",
+        "isolation_controls": {
+          "pid_namespace_isolated": true,
+          "mnt_namespace_isolated": true,
+          "net_namespace_isolated": true,
+          "user_namespace_isolated": true,
+          "fd_cloexec_enforced": true,
+          "seccomp_lsm_active": true
+        },
+        "denial_reason_codes": [],
+        "observed_at_monotonic_ns": 1000000000,
+        "evidence_digest": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+      }
+    },
+    {
+      "case_id": "AOS-PROC-001:AOS-FX-005:created_to_running",
+      "contract_id": "AOS-PROC-001",
+      "schema_path": "docs/contracts/AOS-PROC-001.schema.json",
+      "fixture_id": "AOS-FX-005",
+      "wave": "Onda 2",
+      "gate": "G3-G4",
+      "test_level": "T1",
+      "expected_valid": false,
+      "description": "Salto CREATED -> RUNNING sem AUTHENTICATING rejeitado.",
+      "payload": {
+        "schema_version": "aos.proc.lifecycle.v1",
+        "contract_id": "AOS-PROC-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "event_id": "proc-evt-g3-g4-0001",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g3-g4-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "lineage": {
+          "lineage_id": "lin-root-0001/svc-worker-01",
+          "parent_pid": 1,
+          "trust_domain": "TD4",
+          "capability_inheritance_policy": "EXPLICIT_DELEGATION_ONLY",
+          "implicit_fork_inheritance_allowed": false
+        },
+        "from_state": "CREATED",
+        "to_state": "RUNNING",
+        "transition_verdict": "ALLOWED",
+        "isolation_controls": {
+          "pid_namespace_isolated": true,
+          "mnt_namespace_isolated": true,
+          "net_namespace_isolated": true,
+          "user_namespace_isolated": true,
+          "fd_cloexec_enforced": true,
+          "seccomp_lsm_active": true
+        },
+        "denial_reason_codes": [],
+        "observed_at_monotonic_ns": 1000000000,
+        "evidence_digest": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+      }
+    },
+    {
+      "case_id": "AOS-PROC-001:AOS-FX-006:pid_zero",
+      "contract_id": "AOS-PROC-001",
+      "schema_path": "docs/contracts/AOS-PROC-001.schema.json",
+      "fixture_id": "AOS-FX-006",
+      "wave": "Onda 2",
+      "gate": "G3-G4",
+      "test_level": "T1",
+      "expected_valid": false,
+      "description": "pid == 0 em process_start_identity rejeitado.",
+      "payload": {
+        "schema_version": "aos.proc.lifecycle.v1",
+        "contract_id": "AOS-PROC-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "event_id": "proc-evt-g3-g4-0001",
+        "process_start_identity": {
+          "pid": 0,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g3-g4-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "lineage": {
+          "lineage_id": "lin-root-0001/svc-worker-01",
+          "parent_pid": 1,
+          "trust_domain": "TD4",
+          "capability_inheritance_policy": "EXPLICIT_DELEGATION_ONLY",
+          "implicit_fork_inheritance_allowed": false
+        },
+        "from_state": "CREATED",
+        "to_state": "AUTHENTICATING",
+        "transition_verdict": "ALLOWED",
+        "isolation_controls": {
+          "pid_namespace_isolated": true,
+          "mnt_namespace_isolated": true,
+          "net_namespace_isolated": true,
+          "user_namespace_isolated": true,
+          "fd_cloexec_enforced": true,
+          "seccomp_lsm_active": true
+        },
+        "denial_reason_codes": [],
+        "observed_at_monotonic_ns": 1000000000,
+        "evidence_digest": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+      }
+    },
+    {
+      "case_id": "AOS-PROC-001:AOS-FX-006:bad_binary_hash",
+      "contract_id": "AOS-PROC-001",
+      "schema_path": "docs/contracts/AOS-PROC-001.schema.json",
+      "fixture_id": "AOS-FX-006",
+      "wave": "Onda 2",
+      "gate": "G3-G4",
+      "test_level": "T1",
+      "expected_valid": false,
+      "description": "binary_hash fora do padrão sha256 rejeitado.",
+      "payload": {
+        "schema_version": "aos.proc.lifecycle.v1",
+        "contract_id": "AOS-PROC-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "event_id": "proc-evt-g3-g4-0001",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g3-g4-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "not-a-sha256"
+        },
+        "lineage": {
+          "lineage_id": "lin-root-0001/svc-worker-01",
+          "parent_pid": 1,
+          "trust_domain": "TD4",
+          "capability_inheritance_policy": "EXPLICIT_DELEGATION_ONLY",
+          "implicit_fork_inheritance_allowed": false
+        },
+        "from_state": "CREATED",
+        "to_state": "AUTHENTICATING",
+        "transition_verdict": "ALLOWED",
+        "isolation_controls": {
+          "pid_namespace_isolated": true,
+          "mnt_namespace_isolated": true,
+          "net_namespace_isolated": true,
+          "user_namespace_isolated": true,
+          "fd_cloexec_enforced": true,
+          "seccomp_lsm_active": true
+        },
+        "denial_reason_codes": [],
+        "observed_at_monotonic_ns": 1000000000,
+        "evidence_digest": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+      }
+    },
+    {
+      "case_id": "AOS-PROC-001:AOS-FX-007:contained_to_running_allowed",
+      "contract_id": "AOS-PROC-001",
+      "schema_path": "docs/contracts/AOS-PROC-001.schema.json",
+      "fixture_id": "AOS-FX-007",
+      "wave": "Onda 2",
+      "gate": "G3-G4",
+      "test_level": "T2",
+      "expected_valid": false,
+      "description": "Transição proibida CONTAINED -> RUNNING em ALLOWED rejeitada.",
+      "payload": {
+        "schema_version": "aos.proc.lifecycle.v1",
+        "contract_id": "AOS-PROC-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "event_id": "proc-evt-g3-g4-0001",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g3-g4-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "lineage": {
+          "lineage_id": "lin-root-0001/svc-worker-01",
+          "parent_pid": 1,
+          "trust_domain": "TD4",
+          "capability_inheritance_policy": "EXPLICIT_DELEGATION_ONLY",
+          "implicit_fork_inheritance_allowed": false
+        },
+        "from_state": "CONTAINED",
+        "to_state": "RUNNING",
+        "transition_verdict": "ALLOWED",
+        "isolation_controls": {
+          "pid_namespace_isolated": true,
+          "mnt_namespace_isolated": true,
+          "net_namespace_isolated": true,
+          "user_namespace_isolated": true,
+          "fd_cloexec_enforced": true,
+          "seccomp_lsm_active": true
+        },
+        "denial_reason_codes": [],
+        "observed_at_monotonic_ns": 1000000000,
+        "evidence_digest": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+      }
+    },
+    {
+      "case_id": "AOS-PROC-001:AOS-FX-007:denied_explicit",
+      "contract_id": "AOS-PROC-001",
+      "schema_path": "docs/contracts/AOS-PROC-001.schema.json",
+      "fixture_id": "AOS-FX-007",
+      "wave": "Onda 2",
+      "gate": "G3-G4",
+      "test_level": "T2",
+      "expected_valid": true,
+      "description": "Negação explícita de CONTAINED -> RUNNING com denial_reason_codes aceita.",
+      "payload": {
+        "schema_version": "aos.proc.lifecycle.v1",
+        "contract_id": "AOS-PROC-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "event_id": "proc-evt-g3-g4-0001",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g3-g4-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "lineage": {
+          "lineage_id": "lin-root-0001/svc-worker-01",
+          "parent_pid": 1,
+          "trust_domain": "TD4",
+          "capability_inheritance_policy": "EXPLICIT_DELEGATION_ONLY",
+          "implicit_fork_inheritance_allowed": false
+        },
+        "from_state": "CONTAINED",
+        "to_state": "RUNNING",
+        "transition_verdict": "DENIED",
+        "isolation_controls": {
+          "pid_namespace_isolated": true,
+          "mnt_namespace_isolated": true,
+          "net_namespace_isolated": true,
+          "user_namespace_isolated": true,
+          "fd_cloexec_enforced": true,
+          "seccomp_lsm_active": true
+        },
+        "denial_reason_codes": [
+          "CONTAINMENT_EXIT_FORBIDDEN"
+        ],
+        "observed_at_monotonic_ns": 1000000000,
+        "evidence_digest": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+      }
+    },
+    {
+      "case_id": "AOS-PROC-001:AOS-FX-008:no_cloexec",
+      "contract_id": "AOS-PROC-001",
+      "schema_path": "docs/contracts/AOS-PROC-001.schema.json",
+      "fixture_id": "AOS-FX-008",
+      "wave": "Onda 2",
+      "gate": "G3-G4",
+      "test_level": "T2",
+      "expected_valid": false,
+      "description": "Transição ALLOWED -> RUNNING sem fd_cloexec_enforced rejeitada.",
+      "payload": {
+        "schema_version": "aos.proc.lifecycle.v1",
+        "contract_id": "AOS-PROC-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "event_id": "proc-evt-g3-g4-0001",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g3-g4-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "lineage": {
+          "lineage_id": "lin-root-0001/svc-worker-01",
+          "parent_pid": 1,
+          "trust_domain": "TD4",
+          "capability_inheritance_policy": "EXPLICIT_DELEGATION_ONLY",
+          "implicit_fork_inheritance_allowed": false
+        },
+        "from_state": "READY",
+        "to_state": "RUNNING",
+        "transition_verdict": "ALLOWED",
+        "isolation_controls": {
+          "pid_namespace_isolated": true,
+          "mnt_namespace_isolated": true,
+          "net_namespace_isolated": true,
+          "user_namespace_isolated": true,
+          "fd_cloexec_enforced": false,
+          "seccomp_lsm_active": true
+        },
+        "denial_reason_codes": [],
+        "observed_at_monotonic_ns": 1000000000,
+        "evidence_digest": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+      }
+    },
+    {
+      "case_id": "AOS-PROC-001:AOS-FX-008:bad_substrate",
+      "contract_id": "AOS-PROC-001",
+      "schema_path": "docs/contracts/AOS-PROC-001.schema.json",
+      "fixture_id": "AOS-FX-008",
+      "wave": "Onda 2",
+      "gate": "G3-G4",
+      "test_level": "T2",
+      "expected_valid": false,
+      "description": "Substrato fora da regra §2.4 rejeitado em AOS-PROC-001.",
+      "payload": {
+        "schema_version": "aos.proc.lifecycle.v1",
+        "contract_id": "AOS-PROC-001",
+        "substrate": "Kernel Arkhe",
+        "event_id": "proc-evt-g3-g4-0001",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g3-g4-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "lineage": {
+          "lineage_id": "lin-root-0001/svc-worker-01",
+          "parent_pid": 1,
+          "trust_domain": "TD4",
+          "capability_inheritance_policy": "EXPLICIT_DELEGATION_ONLY",
+          "implicit_fork_inheritance_allowed": false
+        },
+        "from_state": "CREATED",
+        "to_state": "AUTHENTICATING",
+        "transition_verdict": "ALLOWED",
+        "isolation_controls": {
+          "pid_namespace_isolated": true,
+          "mnt_namespace_isolated": true,
+          "net_namespace_isolated": true,
+          "user_namespace_isolated": true,
+          "fd_cloexec_enforced": true,
+          "seccomp_lsm_active": true
+        },
+        "denial_reason_codes": [],
+        "observed_at_monotonic_ns": 1000000000,
+        "evidence_digest": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+      }
+    },
+    {
+      "case_id": "AOS-MEM-001:AOS-FX-009:code_rx_granted",
+      "contract_id": "AOS-MEM-001",
+      "schema_path": "docs/contracts/AOS-MEM-001.schema.json",
+      "fixture_id": "AOS-FX-009",
+      "wave": "Onda 2",
+      "gate": "G3-G4",
+      "test_level": "T0",
+      "expected_valid": true,
+      "description": "Mapeamento CODE R+X com cgroups v2, W^X e higiene de segredos aceito.",
+      "payload": {
+        "schema_version": "aos.mem.governance.v1",
+        "contract_id": "AOS-MEM-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "allocation_id": "mem-alloc-g3-g4-0001",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g3-g4-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "cgroups_v2": {
+          "cgroup_version": "v2",
+          "cgroup_path": "/sys/fs/cgroup/arkhe.slice/td4-worker-01",
+          "memory_max_bytes": 268435456,
+          "memory_high_bytes": 201326592,
+          "memory_swap_max_bytes": 0,
+          "oom_group_enabled": true,
+          "containment_reserve_bytes": 16777216
+        },
+        "wx_policy": {
+          "wx_enforced": true,
+          "writable_and_executable_allowed": false,
+          "jit_carveout_allowed": false,
+          "nx_bit_enforced": true,
+          "aslr_enforced": true,
+          "guard_pages_enabled": true
+        },
+        "secret_memory_hygiene": {
+          "zeroize_on_free": true,
+          "zeroize_on_exit": true,
+          "stale_page_zeroing_enforced": true,
+          "mlock_secrets": true,
+          "swap_forbidden_for_secrets": true,
+          "core_dump_disabled": true
+        },
+        "mapping_request": {
+          "region_kind": "CODE",
+          "readable": true,
+          "writable": false,
+          "executable": true,
+          "size_bytes": 65536,
+          "shared_across_domains": false
+        },
+        "verdict": "GRANTED",
+        "violation_codes": [],
+        "evaluated_at_monotonic_ns": 1000500000,
+        "evidence_digest": "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+      }
+    },
+    {
+      "case_id": "AOS-MEM-001:AOS-FX-010:secret_vault_granted",
+      "contract_id": "AOS-MEM-001",
+      "schema_path": "docs/contracts/AOS-MEM-001.schema.json",
+      "fixture_id": "AOS-FX-010",
+      "wave": "Onda 2",
+      "gate": "G3-G4",
+      "test_level": "T0",
+      "expected_valid": true,
+      "description": "Mapeamento SECRET_VAULT R+W com swap=0 e mlock=true aceito.",
+      "payload": {
+        "schema_version": "aos.mem.governance.v1",
+        "contract_id": "AOS-MEM-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "allocation_id": "mem-alloc-g3-g4-0001",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g3-g4-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "cgroups_v2": {
+          "cgroup_version": "v2",
+          "cgroup_path": "/sys/fs/cgroup/arkhe.slice/td4-worker-01",
+          "memory_max_bytes": 268435456,
+          "memory_high_bytes": 201326592,
+          "memory_swap_max_bytes": 0,
+          "oom_group_enabled": true,
+          "containment_reserve_bytes": 16777216
+        },
+        "wx_policy": {
+          "wx_enforced": true,
+          "writable_and_executable_allowed": false,
+          "jit_carveout_allowed": false,
+          "nx_bit_enforced": true,
+          "aslr_enforced": true,
+          "guard_pages_enabled": true
+        },
+        "secret_memory_hygiene": {
+          "zeroize_on_free": true,
+          "zeroize_on_exit": true,
+          "stale_page_zeroing_enforced": true,
+          "mlock_secrets": true,
+          "swap_forbidden_for_secrets": true,
+          "core_dump_disabled": true
+        },
+        "mapping_request": {
+          "region_kind": "SECRET_VAULT",
+          "readable": true,
+          "writable": true,
+          "executable": false,
+          "size_bytes": 65536,
+          "shared_across_domains": false
+        },
+        "verdict": "GRANTED",
+        "violation_codes": [],
+        "evaluated_at_monotonic_ns": 1000500000,
+        "evidence_digest": "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+      }
+    },
+    {
+      "case_id": "AOS-MEM-001:AOS-FX-011:extra_root",
+      "contract_id": "AOS-MEM-001",
+      "schema_path": "docs/contracts/AOS-MEM-001.schema.json",
+      "fixture_id": "AOS-FX-011",
+      "wave": "Onda 2",
+      "gate": "G3-G4",
+      "test_level": "T1",
+      "expected_valid": false,
+      "description": "Campo desconhecido na raiz de AOS-MEM-001 rejeitado.",
+      "payload": {
+        "schema_version": "aos.mem.governance.v1",
+        "contract_id": "AOS-MEM-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "allocation_id": "mem-alloc-g3-g4-0001",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g3-g4-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "cgroups_v2": {
+          "cgroup_version": "v2",
+          "cgroup_path": "/sys/fs/cgroup/arkhe.slice/td4-worker-01",
+          "memory_max_bytes": 268435456,
+          "memory_high_bytes": 201326592,
+          "memory_swap_max_bytes": 0,
+          "oom_group_enabled": true,
+          "containment_reserve_bytes": 16777216
+        },
+        "wx_policy": {
+          "wx_enforced": true,
+          "writable_and_executable_allowed": false,
+          "jit_carveout_allowed": false,
+          "nx_bit_enforced": true,
+          "aslr_enforced": true,
+          "guard_pages_enabled": true
+        },
+        "secret_memory_hygiene": {
+          "zeroize_on_free": true,
+          "zeroize_on_exit": true,
+          "stale_page_zeroing_enforced": true,
+          "mlock_secrets": true,
+          "swap_forbidden_for_secrets": true,
+          "core_dump_disabled": true
+        },
+        "mapping_request": {
+          "region_kind": "CODE",
+          "readable": true,
+          "writable": false,
+          "executable": true,
+          "size_bytes": 65536,
+          "shared_across_domains": false
+        },
+        "verdict": "GRANTED",
+        "violation_codes": [],
+        "evaluated_at_monotonic_ns": 1000500000,
+        "evidence_digest": "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+        "bypass_memory_guard": true
+      }
+    },
+    {
+      "case_id": "AOS-MEM-001:AOS-FX-011:extra_wx",
+      "contract_id": "AOS-MEM-001",
+      "schema_path": "docs/contracts/AOS-MEM-001.schema.json",
+      "fixture_id": "AOS-FX-011",
+      "wave": "Onda 2",
+      "gate": "G3-G4",
+      "test_level": "T1",
+      "expected_valid": false,
+      "description": "Campo desconhecido em wx_policy rejeitado.",
+      "payload": {
+        "schema_version": "aos.mem.governance.v1",
+        "contract_id": "AOS-MEM-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "allocation_id": "mem-alloc-g3-g4-0001",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g3-g4-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "cgroups_v2": {
+          "cgroup_version": "v2",
+          "cgroup_path": "/sys/fs/cgroup/arkhe.slice/td4-worker-01",
+          "memory_max_bytes": 268435456,
+          "memory_high_bytes": 201326592,
+          "memory_swap_max_bytes": 0,
+          "oom_group_enabled": true,
+          "containment_reserve_bytes": 16777216
+        },
+        "wx_policy": {
+          "wx_enforced": true,
+          "writable_and_executable_allowed": false,
+          "jit_carveout_allowed": false,
+          "nx_bit_enforced": true,
+          "aslr_enforced": true,
+          "guard_pages_enabled": true,
+          "allow_rwx_debug": true
+        },
+        "secret_memory_hygiene": {
+          "zeroize_on_free": true,
+          "zeroize_on_exit": true,
+          "stale_page_zeroing_enforced": true,
+          "mlock_secrets": true,
+          "swap_forbidden_for_secrets": true,
+          "core_dump_disabled": true
+        },
+        "mapping_request": {
+          "region_kind": "CODE",
+          "readable": true,
+          "writable": false,
+          "executable": true,
+          "size_bytes": 65536,
+          "shared_across_domains": false
+        },
+        "verdict": "GRANTED",
+        "violation_codes": [],
+        "evaluated_at_monotonic_ns": 1000500000,
+        "evidence_digest": "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+      }
+    },
+    {
+      "case_id": "AOS-MEM-001:AOS-FX-012:wx_granted",
+      "contract_id": "AOS-MEM-001",
+      "schema_path": "docs/contracts/AOS-MEM-001.schema.json",
+      "fixture_id": "AOS-FX-012",
+      "wave": "Onda 2",
+      "gate": "G3-G4",
+      "test_level": "T1",
+      "expected_valid": false,
+      "description": "Violação W^X (writable && executable) em GRANTED rejeitada (AOS-MEM-I02).",
+      "payload": {
+        "schema_version": "aos.mem.governance.v1",
+        "contract_id": "AOS-MEM-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "allocation_id": "mem-alloc-g3-g4-0001",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g3-g4-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "cgroups_v2": {
+          "cgroup_version": "v2",
+          "cgroup_path": "/sys/fs/cgroup/arkhe.slice/td4-worker-01",
+          "memory_max_bytes": 268435456,
+          "memory_high_bytes": 201326592,
+          "memory_swap_max_bytes": 0,
+          "oom_group_enabled": true,
+          "containment_reserve_bytes": 16777216
+        },
+        "wx_policy": {
+          "wx_enforced": true,
+          "writable_and_executable_allowed": false,
+          "jit_carveout_allowed": false,
+          "nx_bit_enforced": true,
+          "aslr_enforced": true,
+          "guard_pages_enabled": true
+        },
+        "secret_memory_hygiene": {
+          "zeroize_on_free": true,
+          "zeroize_on_exit": true,
+          "stale_page_zeroing_enforced": true,
+          "mlock_secrets": true,
+          "swap_forbidden_for_secrets": true,
+          "core_dump_disabled": true
+        },
+        "mapping_request": {
+          "region_kind": "CODE",
+          "readable": true,
+          "writable": true,
+          "executable": true,
+          "size_bytes": 65536,
+          "shared_across_domains": false
+        },
+        "verdict": "GRANTED",
+        "violation_codes": [],
+        "evaluated_at_monotonic_ns": 1000500000,
+        "evidence_digest": "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+      }
+    },
+    {
+      "case_id": "AOS-MEM-001:AOS-FX-012:wx_denied",
+      "contract_id": "AOS-MEM-001",
+      "schema_path": "docs/contracts/AOS-MEM-001.schema.json",
+      "fixture_id": "AOS-FX-012",
+      "wave": "Onda 2",
+      "gate": "G3-G4",
+      "test_level": "T1",
+      "expected_valid": true,
+      "description": "Negação explícita de violação W^X com WX_VIOLATION aceita.",
+      "payload": {
+        "schema_version": "aos.mem.governance.v1",
+        "contract_id": "AOS-MEM-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "allocation_id": "mem-alloc-g3-g4-0001",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g3-g4-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "cgroups_v2": {
+          "cgroup_version": "v2",
+          "cgroup_path": "/sys/fs/cgroup/arkhe.slice/td4-worker-01",
+          "memory_max_bytes": 268435456,
+          "memory_high_bytes": 201326592,
+          "memory_swap_max_bytes": 0,
+          "oom_group_enabled": true,
+          "containment_reserve_bytes": 16777216
+        },
+        "wx_policy": {
+          "wx_enforced": true,
+          "writable_and_executable_allowed": false,
+          "jit_carveout_allowed": false,
+          "nx_bit_enforced": true,
+          "aslr_enforced": true,
+          "guard_pages_enabled": true
+        },
+        "secret_memory_hygiene": {
+          "zeroize_on_free": true,
+          "zeroize_on_exit": true,
+          "stale_page_zeroing_enforced": true,
+          "mlock_secrets": true,
+          "swap_forbidden_for_secrets": true,
+          "core_dump_disabled": true
+        },
+        "mapping_request": {
+          "region_kind": "CODE",
+          "readable": true,
+          "writable": true,
+          "executable": true,
+          "size_bytes": 65536,
+          "shared_across_domains": false
+        },
+        "verdict": "DENIED",
+        "violation_codes": [
+          "WX_VIOLATION"
+        ],
+        "evaluated_at_monotonic_ns": 1000500000,
+        "evidence_digest": "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+      }
+    },
+    {
+      "case_id": "AOS-MEM-001:AOS-FX-013:cgroups_v1",
+      "contract_id": "AOS-MEM-001",
+      "schema_path": "docs/contracts/AOS-MEM-001.schema.json",
+      "fixture_id": "AOS-FX-013",
+      "wave": "Onda 2",
+      "gate": "G3-G4",
+      "test_level": "T1",
+      "expected_valid": false,
+      "description": "cgroups v1 rejeitado (AOS-MEM-I03).",
+      "payload": {
+        "schema_version": "aos.mem.governance.v1",
+        "contract_id": "AOS-MEM-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "allocation_id": "mem-alloc-g3-g4-0001",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g3-g4-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "cgroups_v2": {
+          "cgroup_version": "v1",
+          "cgroup_path": "/sys/fs/cgroup/arkhe.slice/td4-worker-01",
+          "memory_max_bytes": 268435456,
+          "memory_high_bytes": 201326592,
+          "memory_swap_max_bytes": 0,
+          "oom_group_enabled": true,
+          "containment_reserve_bytes": 16777216
+        },
+        "wx_policy": {
+          "wx_enforced": true,
+          "writable_and_executable_allowed": false,
+          "jit_carveout_allowed": false,
+          "nx_bit_enforced": true,
+          "aslr_enforced": true,
+          "guard_pages_enabled": true
+        },
+        "secret_memory_hygiene": {
+          "zeroize_on_free": true,
+          "zeroize_on_exit": true,
+          "stale_page_zeroing_enforced": true,
+          "mlock_secrets": true,
+          "swap_forbidden_for_secrets": true,
+          "core_dump_disabled": true
+        },
+        "mapping_request": {
+          "region_kind": "CODE",
+          "readable": true,
+          "writable": false,
+          "executable": true,
+          "size_bytes": 65536,
+          "shared_across_domains": false
+        },
+        "verdict": "GRANTED",
+        "violation_codes": [],
+        "evaluated_at_monotonic_ns": 1000500000,
+        "evidence_digest": "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+      }
+    },
+    {
+      "case_id": "AOS-MEM-001:AOS-FX-013:no_oom_group",
+      "contract_id": "AOS-MEM-001",
+      "schema_path": "docs/contracts/AOS-MEM-001.schema.json",
+      "fixture_id": "AOS-FX-013",
+      "wave": "Onda 2",
+      "gate": "G3-G4",
+      "test_level": "T1",
+      "expected_valid": false,
+      "description": "GRANTED sem oom_group_enabled rejeitado (AOS-MEM-I03).",
+      "payload": {
+        "schema_version": "aos.mem.governance.v1",
+        "contract_id": "AOS-MEM-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "allocation_id": "mem-alloc-g3-g4-0001",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g3-g4-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "cgroups_v2": {
+          "cgroup_version": "v2",
+          "cgroup_path": "/sys/fs/cgroup/arkhe.slice/td4-worker-01",
+          "memory_max_bytes": 268435456,
+          "memory_high_bytes": 201326592,
+          "memory_swap_max_bytes": 0,
+          "oom_group_enabled": false,
+          "containment_reserve_bytes": 16777216
+        },
+        "wx_policy": {
+          "wx_enforced": true,
+          "writable_and_executable_allowed": false,
+          "jit_carveout_allowed": false,
+          "nx_bit_enforced": true,
+          "aslr_enforced": true,
+          "guard_pages_enabled": true
+        },
+        "secret_memory_hygiene": {
+          "zeroize_on_free": true,
+          "zeroize_on_exit": true,
+          "stale_page_zeroing_enforced": true,
+          "mlock_secrets": true,
+          "swap_forbidden_for_secrets": true,
+          "core_dump_disabled": true
+        },
+        "mapping_request": {
+          "region_kind": "CODE",
+          "readable": true,
+          "writable": false,
+          "executable": true,
+          "size_bytes": 65536,
+          "shared_across_domains": false
+        },
+        "verdict": "GRANTED",
+        "violation_codes": [],
+        "evaluated_at_monotonic_ns": 1000500000,
+        "evidence_digest": "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+      }
+    },
+    {
+      "case_id": "AOS-MEM-001:AOS-FX-014:no_zeroize_on_free",
+      "contract_id": "AOS-MEM-001",
+      "schema_path": "docs/contracts/AOS-MEM-001.schema.json",
+      "fixture_id": "AOS-FX-014",
+      "wave": "Onda 2",
+      "gate": "G3-G4",
+      "test_level": "T2",
+      "expected_valid": false,
+      "description": "Desativação de zeroize_on_free em GRANTED rejeitada (AOS-MEM-I05).",
+      "payload": {
+        "schema_version": "aos.mem.governance.v1",
+        "contract_id": "AOS-MEM-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "allocation_id": "mem-alloc-g3-g4-0001",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g3-g4-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "cgroups_v2": {
+          "cgroup_version": "v2",
+          "cgroup_path": "/sys/fs/cgroup/arkhe.slice/td4-worker-01",
+          "memory_max_bytes": 268435456,
+          "memory_high_bytes": 201326592,
+          "memory_swap_max_bytes": 0,
+          "oom_group_enabled": true,
+          "containment_reserve_bytes": 16777216
+        },
+        "wx_policy": {
+          "wx_enforced": true,
+          "writable_and_executable_allowed": false,
+          "jit_carveout_allowed": false,
+          "nx_bit_enforced": true,
+          "aslr_enforced": true,
+          "guard_pages_enabled": true
+        },
+        "secret_memory_hygiene": {
+          "zeroize_on_free": false,
+          "zeroize_on_exit": true,
+          "stale_page_zeroing_enforced": true,
+          "mlock_secrets": true,
+          "swap_forbidden_for_secrets": true,
+          "core_dump_disabled": true
+        },
+        "mapping_request": {
+          "region_kind": "CODE",
+          "readable": true,
+          "writable": false,
+          "executable": true,
+          "size_bytes": 65536,
+          "shared_across_domains": false
+        },
+        "verdict": "GRANTED",
+        "violation_codes": [],
+        "evaluated_at_monotonic_ns": 1000500000,
+        "evidence_digest": "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+      }
+    },
+    {
+      "case_id": "AOS-MEM-001:AOS-FX-015:secret_swap_nonzero",
+      "contract_id": "AOS-MEM-001",
+      "schema_path": "docs/contracts/AOS-MEM-001.schema.json",
+      "fixture_id": "AOS-FX-015",
+      "wave": "Onda 2",
+      "gate": "G3-G4",
+      "test_level": "T2",
+      "expected_valid": false,
+      "description": "SECRET_VAULT com memory_swap_max_bytes > 0 rejeitado (AOS-MEM-I05).",
+      "payload": {
+        "schema_version": "aos.mem.governance.v1",
+        "contract_id": "AOS-MEM-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "allocation_id": "mem-alloc-g3-g4-0001",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g3-g4-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "cgroups_v2": {
+          "cgroup_version": "v2",
+          "cgroup_path": "/sys/fs/cgroup/arkhe.slice/td4-worker-01",
+          "memory_max_bytes": 268435456,
+          "memory_high_bytes": 201326592,
+          "memory_swap_max_bytes": 4096,
+          "oom_group_enabled": true,
+          "containment_reserve_bytes": 16777216
+        },
+        "wx_policy": {
+          "wx_enforced": true,
+          "writable_and_executable_allowed": false,
+          "jit_carveout_allowed": false,
+          "nx_bit_enforced": true,
+          "aslr_enforced": true,
+          "guard_pages_enabled": true
+        },
+        "secret_memory_hygiene": {
+          "zeroize_on_free": true,
+          "zeroize_on_exit": true,
+          "stale_page_zeroing_enforced": true,
+          "mlock_secrets": true,
+          "swap_forbidden_for_secrets": true,
+          "core_dump_disabled": true
+        },
+        "mapping_request": {
+          "region_kind": "SECRET_VAULT",
+          "readable": true,
+          "writable": true,
+          "executable": false,
+          "size_bytes": 65536,
+          "shared_across_domains": false
+        },
+        "verdict": "GRANTED",
+        "violation_codes": [],
+        "evaluated_at_monotonic_ns": 1000500000,
+        "evidence_digest": "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+      }
+    },
+    {
+      "case_id": "AOS-MEM-001:AOS-FX-016:silent_oom",
+      "contract_id": "AOS-MEM-001",
+      "schema_path": "docs/contracts/AOS-MEM-001.schema.json",
+      "fixture_id": "AOS-FX-016",
+      "wave": "Onda 2",
+      "gate": "G3-G4",
+      "test_level": "T2",
+      "expected_valid": false,
+      "description": "OOM_CONTAINED sem violation_codes rejeitado (AOS-MEM-I08).",
+      "payload": {
+        "schema_version": "aos.mem.governance.v1",
+        "contract_id": "AOS-MEM-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "allocation_id": "mem-alloc-g3-g4-0001",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g3-g4-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "cgroups_v2": {
+          "cgroup_version": "v2",
+          "cgroup_path": "/sys/fs/cgroup/arkhe.slice/td4-worker-01",
+          "memory_max_bytes": 268435456,
+          "memory_high_bytes": 201326592,
+          "memory_swap_max_bytes": 0,
+          "oom_group_enabled": true,
+          "containment_reserve_bytes": 16777216
+        },
+        "wx_policy": {
+          "wx_enforced": true,
+          "writable_and_executable_allowed": false,
+          "jit_carveout_allowed": false,
+          "nx_bit_enforced": true,
+          "aslr_enforced": true,
+          "guard_pages_enabled": true
+        },
+        "secret_memory_hygiene": {
+          "zeroize_on_free": true,
+          "zeroize_on_exit": true,
+          "stale_page_zeroing_enforced": true,
+          "mlock_secrets": true,
+          "swap_forbidden_for_secrets": true,
+          "core_dump_disabled": true
+        },
+        "mapping_request": {
+          "region_kind": "CODE",
+          "readable": true,
+          "writable": false,
+          "executable": true,
+          "size_bytes": 65536,
+          "shared_across_domains": false
+        },
+        "verdict": "OOM_CONTAINED",
+        "violation_codes": [],
+        "evaluated_at_monotonic_ns": 1000500000,
+        "evidence_digest": "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+      }
+    },
+    {
+      "case_id": "AOS-MEM-001:AOS-FX-016:explicit_oom",
+      "contract_id": "AOS-MEM-001",
+      "schema_path": "docs/contracts/AOS-MEM-001.schema.json",
+      "fixture_id": "AOS-FX-016",
+      "wave": "Onda 2",
+      "gate": "G3-G4",
+      "test_level": "T2",
+      "expected_valid": true,
+      "description": "OOM_CONTAINED com CGROUP_LIMIT_EXCEEDED aceito (AOS-MEM-I08).",
+      "payload": {
+        "schema_version": "aos.mem.governance.v1",
+        "contract_id": "AOS-MEM-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "allocation_id": "mem-alloc-g3-g4-0001",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g3-g4-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "cgroups_v2": {
+          "cgroup_version": "v2",
+          "cgroup_path": "/sys/fs/cgroup/arkhe.slice/td4-worker-01",
+          "memory_max_bytes": 268435456,
+          "memory_high_bytes": 201326592,
+          "memory_swap_max_bytes": 0,
+          "oom_group_enabled": true,
+          "containment_reserve_bytes": 16777216
+        },
+        "wx_policy": {
+          "wx_enforced": true,
+          "writable_and_executable_allowed": false,
+          "jit_carveout_allowed": false,
+          "nx_bit_enforced": true,
+          "aslr_enforced": true,
+          "guard_pages_enabled": true
+        },
+        "secret_memory_hygiene": {
+          "zeroize_on_free": true,
+          "zeroize_on_exit": true,
+          "stale_page_zeroing_enforced": true,
+          "mlock_secrets": true,
+          "swap_forbidden_for_secrets": true,
+          "core_dump_disabled": true
+        },
+        "mapping_request": {
+          "region_kind": "CODE",
+          "readable": true,
+          "writable": false,
+          "executable": true,
+          "size_bytes": 65536,
+          "shared_across_domains": false
+        },
+        "verdict": "OOM_CONTAINED",
+        "violation_codes": [
+          "CGROUP_LIMIT_EXCEEDED"
+        ],
+        "evaluated_at_monotonic_ns": 1000500000,
+        "evidence_digest": "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+      }
+    },
+    {
+      "case_id": "AOS-IPC-001:AOS-FX-017:ipc_delivered",
+      "contract_id": "AOS-IPC-001",
+      "schema_path": "docs/contracts/AOS-IPC-001.schema.json",
+      "fixture_id": "AOS-FX-017",
+      "wave": "Onda 3",
+      "gate": "G5",
+      "test_level": "T0",
+      "expected_valid": true,
+      "description": "Mensagem IPC autenticada (SO_PEERCRED + COSE_Sign1 AAD canônico) aceita.",
+      "payload": {
+        "schema_version": "aos.ipc.authenticated.v1",
+        "contract_id": "AOS-IPC-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "message_id": "ipc-msg-g5-0001",
+        "channel_id": "uds://run/arkhe/ipc/system-services.sock",
+        "transport_kind": "AF_UNIX_SEQPACKET",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g5-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "peer_authentication": {
+          "so_peercred_verified": true,
+          "capability_token_verified": true,
+          "cose_external_aad": "ARKHE-AOS-AUTH-001-v1",
+          "legacy_aad_fallback_allowed": false,
+          "canonical_profile": "AOS-CBOR-C14N-1",
+          "sender_trust_domain": "TD4",
+          "recipient_trust_domain": "TD3"
+        },
+        "queue_governance": {
+          "priority_class": "SYSTEM_SERVICE",
+          "backpressure_policy": "FAIL_CLOSED_REJECT",
+          "containment_queue_reserved": true,
+          "max_payload_bytes": 65536,
+          "payload_bytes": 512,
+          "queue_depth": 4,
+          "queue_capacity": 128
+        },
+        "egress_boundary": {
+          "default_deny_enforced": true,
+          "raw_socket_forbidden": true,
+          "ack_implies_completed": false,
+          "mtls_required_for_external_bridge": true
+        },
+        "verdict": "DELIVERED",
+        "denial_reason_codes": [],
+        "observed_at_monotonic_ns": 1001000000,
+        "evidence_digest": "sha256:11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff"
+      }
+    },
+    {
+      "case_id": "AOS-IPC-001:AOS-FX-018:extra_root",
+      "contract_id": "AOS-IPC-001",
+      "schema_path": "docs/contracts/AOS-IPC-001.schema.json",
+      "fixture_id": "AOS-FX-018",
+      "wave": "Onda 3",
+      "gate": "G5",
+      "test_level": "T1",
+      "expected_valid": false,
+      "description": "Campo desconhecido na raiz de AOS-IPC-001 rejeitado.",
+      "payload": {
+        "schema_version": "aos.ipc.authenticated.v1",
+        "contract_id": "AOS-IPC-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "message_id": "ipc-msg-g5-0001",
+        "channel_id": "uds://run/arkhe/ipc/system-services.sock",
+        "transport_kind": "AF_UNIX_SEQPACKET",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g5-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "peer_authentication": {
+          "so_peercred_verified": true,
+          "capability_token_verified": true,
+          "cose_external_aad": "ARKHE-AOS-AUTH-001-v1",
+          "legacy_aad_fallback_allowed": false,
+          "canonical_profile": "AOS-CBOR-C14N-1",
+          "sender_trust_domain": "TD4",
+          "recipient_trust_domain": "TD3"
+        },
+        "queue_governance": {
+          "priority_class": "SYSTEM_SERVICE",
+          "backpressure_policy": "FAIL_CLOSED_REJECT",
+          "containment_queue_reserved": true,
+          "max_payload_bytes": 65536,
+          "payload_bytes": 512,
+          "queue_depth": 4,
+          "queue_capacity": 128
+        },
+        "egress_boundary": {
+          "default_deny_enforced": true,
+          "raw_socket_forbidden": true,
+          "ack_implies_completed": false,
+          "mtls_required_for_external_bridge": true
+        },
+        "verdict": "DELIVERED",
+        "denial_reason_codes": [],
+        "observed_at_monotonic_ns": 1001000000,
+        "evidence_digest": "sha256:11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff",
+        "campo_extra_ipc": true
+      }
+    },
+    {
+      "case_id": "AOS-IPC-001:AOS-FX-018:extra_peer_auth",
+      "contract_id": "AOS-IPC-001",
+      "schema_path": "docs/contracts/AOS-IPC-001.schema.json",
+      "fixture_id": "AOS-FX-018",
+      "wave": "Onda 3",
+      "gate": "G5",
+      "test_level": "T1",
+      "expected_valid": false,
+      "description": "Campo desconhecido em peer_authentication rejeitado.",
+      "payload": {
+        "schema_version": "aos.ipc.authenticated.v1",
+        "contract_id": "AOS-IPC-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "message_id": "ipc-msg-g5-0001",
+        "channel_id": "uds://run/arkhe/ipc/system-services.sock",
+        "transport_kind": "AF_UNIX_SEQPACKET",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g5-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "peer_authentication": {
+          "so_peercred_verified": true,
+          "capability_token_verified": true,
+          "cose_external_aad": "ARKHE-AOS-AUTH-001-v1",
+          "legacy_aad_fallback_allowed": false,
+          "canonical_profile": "AOS-CBOR-C14N-1",
+          "sender_trust_domain": "TD4",
+          "recipient_trust_domain": "TD3",
+          "forged_uid": 0
+        },
+        "queue_governance": {
+          "priority_class": "SYSTEM_SERVICE",
+          "backpressure_policy": "FAIL_CLOSED_REJECT",
+          "containment_queue_reserved": true,
+          "max_payload_bytes": 65536,
+          "payload_bytes": 512,
+          "queue_depth": 4,
+          "queue_capacity": 128
+        },
+        "egress_boundary": {
+          "default_deny_enforced": true,
+          "raw_socket_forbidden": true,
+          "ack_implies_completed": false,
+          "mtls_required_for_external_bridge": true
+        },
+        "verdict": "DELIVERED",
+        "denial_reason_codes": [],
+        "observed_at_monotonic_ns": 1001000000,
+        "evidence_digest": "sha256:11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff"
+      }
+    },
+    {
+      "case_id": "AOS-IPC-001:AOS-FX-019:no_peercred",
+      "contract_id": "AOS-IPC-001",
+      "schema_path": "docs/contracts/AOS-IPC-001.schema.json",
+      "fixture_id": "AOS-FX-019",
+      "wave": "Onda 3",
+      "gate": "G5",
+      "test_level": "T1",
+      "expected_valid": false,
+      "description": "DELIVERED sem so_peercred_verified rejeitado (K-T22).",
+      "payload": {
+        "schema_version": "aos.ipc.authenticated.v1",
+        "contract_id": "AOS-IPC-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "message_id": "ipc-msg-g5-0001",
+        "channel_id": "uds://run/arkhe/ipc/system-services.sock",
+        "transport_kind": "AF_UNIX_SEQPACKET",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g5-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "peer_authentication": {
+          "so_peercred_verified": false,
+          "capability_token_verified": true,
+          "cose_external_aad": "ARKHE-AOS-AUTH-001-v1",
+          "legacy_aad_fallback_allowed": false,
+          "canonical_profile": "AOS-CBOR-C14N-1",
+          "sender_trust_domain": "TD4",
+          "recipient_trust_domain": "TD3"
+        },
+        "queue_governance": {
+          "priority_class": "SYSTEM_SERVICE",
+          "backpressure_policy": "FAIL_CLOSED_REJECT",
+          "containment_queue_reserved": true,
+          "max_payload_bytes": 65536,
+          "payload_bytes": 512,
+          "queue_depth": 4,
+          "queue_capacity": 128
+        },
+        "egress_boundary": {
+          "default_deny_enforced": true,
+          "raw_socket_forbidden": true,
+          "ack_implies_completed": false,
+          "mtls_required_for_external_bridge": true
+        },
+        "verdict": "DELIVERED",
+        "denial_reason_codes": [],
+        "observed_at_monotonic_ns": 1001000000,
+        "evidence_digest": "sha256:11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff"
+      }
+    },
+    {
+      "case_id": "AOS-IPC-001:AOS-FX-019:denied_explicit",
+      "contract_id": "AOS-IPC-001",
+      "schema_path": "docs/contracts/AOS-IPC-001.schema.json",
+      "fixture_id": "AOS-FX-019",
+      "wave": "Onda 3",
+      "gate": "G5",
+      "test_level": "T1",
+      "expected_valid": true,
+      "description": "Negação explícita com PEER_CRED_MISMATCH aceita.",
+      "payload": {
+        "schema_version": "aos.ipc.authenticated.v1",
+        "contract_id": "AOS-IPC-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "message_id": "ipc-msg-g5-0001",
+        "channel_id": "uds://run/arkhe/ipc/system-services.sock",
+        "transport_kind": "AF_UNIX_SEQPACKET",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g5-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "peer_authentication": {
+          "so_peercred_verified": false,
+          "capability_token_verified": true,
+          "cose_external_aad": "ARKHE-AOS-AUTH-001-v1",
+          "legacy_aad_fallback_allowed": false,
+          "canonical_profile": "AOS-CBOR-C14N-1",
+          "sender_trust_domain": "TD4",
+          "recipient_trust_domain": "TD3"
+        },
+        "queue_governance": {
+          "priority_class": "SYSTEM_SERVICE",
+          "backpressure_policy": "FAIL_CLOSED_REJECT",
+          "containment_queue_reserved": true,
+          "max_payload_bytes": 65536,
+          "payload_bytes": 512,
+          "queue_depth": 4,
+          "queue_capacity": 128
+        },
+        "egress_boundary": {
+          "default_deny_enforced": true,
+          "raw_socket_forbidden": true,
+          "ack_implies_completed": false,
+          "mtls_required_for_external_bridge": true
+        },
+        "verdict": "DENIED",
+        "denial_reason_codes": [
+          "PEER_CRED_MISMATCH"
+        ],
+        "observed_at_monotonic_ns": 1001000000,
+        "evidence_digest": "sha256:11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff"
+      }
+    },
+    {
+      "case_id": "AOS-IPC-001:AOS-FX-020:legacy_aad",
+      "contract_id": "AOS-IPC-001",
+      "schema_path": "docs/contracts/AOS-IPC-001.schema.json",
+      "fixture_id": "AOS-FX-020",
+      "wave": "Onda 3",
+      "gate": "G5",
+      "test_level": "T1",
+      "expected_valid": false,
+      "description": "External AAD legado AOS-AUTH-001/v1 rejeitado (AOS-IPC-I02).",
+      "payload": {
+        "schema_version": "aos.ipc.authenticated.v1",
+        "contract_id": "AOS-IPC-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "message_id": "ipc-msg-g5-0001",
+        "channel_id": "uds://run/arkhe/ipc/system-services.sock",
+        "transport_kind": "AF_UNIX_SEQPACKET",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g5-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "peer_authentication": {
+          "so_peercred_verified": true,
+          "capability_token_verified": true,
+          "cose_external_aad": "AOS-AUTH-001/v1",
+          "legacy_aad_fallback_allowed": false,
+          "canonical_profile": "AOS-CBOR-C14N-1",
+          "sender_trust_domain": "TD4",
+          "recipient_trust_domain": "TD3"
+        },
+        "queue_governance": {
+          "priority_class": "SYSTEM_SERVICE",
+          "backpressure_policy": "FAIL_CLOSED_REJECT",
+          "containment_queue_reserved": true,
+          "max_payload_bytes": 65536,
+          "payload_bytes": 512,
+          "queue_depth": 4,
+          "queue_capacity": 128
+        },
+        "egress_boundary": {
+          "default_deny_enforced": true,
+          "raw_socket_forbidden": true,
+          "ack_implies_completed": false,
+          "mtls_required_for_external_bridge": true
+        },
+        "verdict": "DELIVERED",
+        "denial_reason_codes": [],
+        "observed_at_monotonic_ns": 1001000000,
+        "evidence_digest": "sha256:11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff"
+      }
+    },
+    {
+      "case_id": "AOS-IPC-001:AOS-FX-021:containment_starved",
+      "contract_id": "AOS-IPC-001",
+      "schema_path": "docs/contracts/AOS-IPC-001.schema.json",
+      "fixture_id": "AOS-FX-021",
+      "wave": "Onda 3",
+      "gate": "G5",
+      "test_level": "T2",
+      "expected_valid": false,
+      "description": "CONTAINMENT_KILL_SWITCH não pode sofrer RATE_LIMITED (K-T23).",
+      "payload": {
+        "schema_version": "aos.ipc.authenticated.v1",
+        "contract_id": "AOS-IPC-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "message_id": "ipc-msg-g5-0001",
+        "channel_id": "uds://run/arkhe/ipc/system-services.sock",
+        "transport_kind": "AF_UNIX_SEQPACKET",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g5-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "peer_authentication": {
+          "so_peercred_verified": true,
+          "capability_token_verified": true,
+          "cose_external_aad": "ARKHE-AOS-AUTH-001-v1",
+          "legacy_aad_fallback_allowed": false,
+          "canonical_profile": "AOS-CBOR-C14N-1",
+          "sender_trust_domain": "TD4",
+          "recipient_trust_domain": "TD3"
+        },
+        "queue_governance": {
+          "priority_class": "CONTAINMENT_KILL_SWITCH",
+          "backpressure_policy": "FAIL_CLOSED_REJECT",
+          "containment_queue_reserved": true,
+          "max_payload_bytes": 65536,
+          "payload_bytes": 512,
+          "queue_depth": 4,
+          "queue_capacity": 128
+        },
+        "egress_boundary": {
+          "default_deny_enforced": true,
+          "raw_socket_forbidden": true,
+          "ack_implies_completed": false,
+          "mtls_required_for_external_bridge": true
+        },
+        "verdict": "RATE_LIMITED",
+        "denial_reason_codes": [
+          "QUEUE_BACKPRESSURE_REJECTED"
+        ],
+        "observed_at_monotonic_ns": 1001000000,
+        "evidence_digest": "sha256:11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff"
+      }
+    },
+    {
+      "case_id": "AOS-IPC-001:AOS-FX-022:ack_implies_completed",
+      "contract_id": "AOS-IPC-001",
+      "schema_path": "docs/contracts/AOS-IPC-001.schema.json",
+      "fixture_id": "AOS-FX-022",
+      "wave": "Onda 3",
+      "gate": "G5",
+      "test_level": "T2",
+      "expected_valid": false,
+      "description": "ack_implies_completed == true rejeitado (AOS-IPC-I06).",
+      "payload": {
+        "schema_version": "aos.ipc.authenticated.v1",
+        "contract_id": "AOS-IPC-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "message_id": "ipc-msg-g5-0001",
+        "channel_id": "uds://run/arkhe/ipc/system-services.sock",
+        "transport_kind": "AF_UNIX_SEQPACKET",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g5-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "peer_authentication": {
+          "so_peercred_verified": true,
+          "capability_token_verified": true,
+          "cose_external_aad": "ARKHE-AOS-AUTH-001-v1",
+          "legacy_aad_fallback_allowed": false,
+          "canonical_profile": "AOS-CBOR-C14N-1",
+          "sender_trust_domain": "TD4",
+          "recipient_trust_domain": "TD3"
+        },
+        "queue_governance": {
+          "priority_class": "SYSTEM_SERVICE",
+          "backpressure_policy": "FAIL_CLOSED_REJECT",
+          "containment_queue_reserved": true,
+          "max_payload_bytes": 65536,
+          "payload_bytes": 512,
+          "queue_depth": 4,
+          "queue_capacity": 128
+        },
+        "egress_boundary": {
+          "default_deny_enforced": true,
+          "raw_socket_forbidden": true,
+          "ack_implies_completed": true,
+          "mtls_required_for_external_bridge": true
+        },
+        "verdict": "DELIVERED",
+        "denial_reason_codes": [],
+        "observed_at_monotonic_ns": 1001000000,
+        "evidence_digest": "sha256:11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff"
+      }
+    },
+    {
+      "case_id": "AOS-IPC-001:AOS-FX-022:silent_deny",
+      "contract_id": "AOS-IPC-001",
+      "schema_path": "docs/contracts/AOS-IPC-001.schema.json",
+      "fixture_id": "AOS-FX-022",
+      "wave": "Onda 3",
+      "gate": "G5",
+      "test_level": "T2",
+      "expected_valid": false,
+      "description": "DENIED sem denial_reason_codes rejeitado (AOS-I18).",
+      "payload": {
+        "schema_version": "aos.ipc.authenticated.v1",
+        "contract_id": "AOS-IPC-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "message_id": "ipc-msg-g5-0001",
+        "channel_id": "uds://run/arkhe/ipc/system-services.sock",
+        "transport_kind": "AF_UNIX_SEQPACKET",
+        "process_start_identity": {
+          "pid": 4242,
+          "start_time_ns": 987654321,
+          "boot_id": "boot-g5-0001",
+          "uid": 1000,
+          "gid": 1000,
+          "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "peer_authentication": {
+          "so_peercred_verified": true,
+          "capability_token_verified": true,
+          "cose_external_aad": "ARKHE-AOS-AUTH-001-v1",
+          "legacy_aad_fallback_allowed": false,
+          "canonical_profile": "AOS-CBOR-C14N-1",
+          "sender_trust_domain": "TD4",
+          "recipient_trust_domain": "TD3"
+        },
+        "queue_governance": {
+          "priority_class": "SYSTEM_SERVICE",
+          "backpressure_policy": "FAIL_CLOSED_REJECT",
+          "containment_queue_reserved": true,
+          "max_payload_bytes": 65536,
+          "payload_bytes": 512,
+          "queue_depth": 4,
+          "queue_capacity": 128
+        },
+        "egress_boundary": {
+          "default_deny_enforced": true,
+          "raw_socket_forbidden": true,
+          "ack_implies_completed": false,
+          "mtls_required_for_external_bridge": true
+        },
+        "verdict": "DENIED",
+        "denial_reason_codes": [],
+        "observed_at_monotonic_ns": 1001000000,
+        "evidence_digest": "sha256:11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff"
+      }
+    },
+    {
+      "case_id": "AOS-DEV-001:AOS-FX-023:auth_to_bound",
+      "contract_id": "AOS-DEV-001",
+      "schema_path": "docs/contracts/AOS-DEV-001.schema.json",
+      "fixture_id": "AOS-FX-023",
+      "wave": "Onda 3",
+      "gate": "G5",
+      "test_level": "T0",
+      "expected_valid": true,
+      "description": "Transição canônica AUTHENTICATING -> BOUND_ISOLATED aceita.",
+      "payload": {
+        "schema_version": "aos.dev.lifecycle.v1",
+        "contract_id": "AOS-DEV-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "event_id": "dev-evt-g5-0001",
+        "device_id": "pci:0000:01:00.0",
+        "bus_type": "PCIE",
+        "removable": false,
+        "process_start_identity": {
+          "pid": 5150,
+          "start_time_ns": 987659999,
+          "boot_id": "boot-g5-0001",
+          "uid": 995,
+          "gid": 995,
+          "binary_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "dma_iommu_controls": {
+          "iommu_technology": "INTEL_VTD",
+          "iommu_strict_mode": true,
+          "dma_remapping_enforced": true,
+          "iommu_passthrough_allowed": false,
+          "dma_domain_id": "iommu-dom-pci-01-00-0"
+        },
+        "driver_isolation": {
+          "driver_signature_verified": true,
+          "userspace_driver_isolated": true,
+          "ioctl_allowlist_enforced": true,
+          "removable_default_deny_enforced": true,
+          "explicit_authorization_present": false,
+          "driver_binary_hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "from_state": "AUTHENTICATING",
+        "to_state": "BOUND_ISOLATED",
+        "verdict": "ALLOWED",
+        "violation_codes": [],
+        "observed_at_monotonic_ns": 1002000000,
+        "evidence_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      }
+    },
+    {
+      "case_id": "AOS-DEV-001:AOS-FX-023:bound_to_active",
+      "contract_id": "AOS-DEV-001",
+      "schema_path": "docs/contracts/AOS-DEV-001.schema.json",
+      "fixture_id": "AOS-FX-023",
+      "wave": "Onda 3",
+      "gate": "G5",
+      "test_level": "T0",
+      "expected_valid": true,
+      "description": "Transição canônica BOUND_ISOLATED -> ACTIVE com IOMMU estrito aceita.",
+      "payload": {
+        "schema_version": "aos.dev.lifecycle.v1",
+        "contract_id": "AOS-DEV-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "event_id": "dev-evt-g5-0001",
+        "device_id": "pci:0000:01:00.0",
+        "bus_type": "PCIE",
+        "removable": false,
+        "process_start_identity": {
+          "pid": 5150,
+          "start_time_ns": 987659999,
+          "boot_id": "boot-g5-0001",
+          "uid": 995,
+          "gid": 995,
+          "binary_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "dma_iommu_controls": {
+          "iommu_technology": "INTEL_VTD",
+          "iommu_strict_mode": true,
+          "dma_remapping_enforced": true,
+          "iommu_passthrough_allowed": false,
+          "dma_domain_id": "iommu-dom-pci-01-00-0"
+        },
+        "driver_isolation": {
+          "driver_signature_verified": true,
+          "userspace_driver_isolated": true,
+          "ioctl_allowlist_enforced": true,
+          "removable_default_deny_enforced": true,
+          "explicit_authorization_present": false,
+          "driver_binary_hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "from_state": "BOUND_ISOLATED",
+        "to_state": "ACTIVE",
+        "verdict": "ALLOWED",
+        "violation_codes": [],
+        "observed_at_monotonic_ns": 1002000000,
+        "evidence_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      }
+    },
+    {
+      "case_id": "AOS-DEV-001:AOS-FX-024:extra_root",
+      "contract_id": "AOS-DEV-001",
+      "schema_path": "docs/contracts/AOS-DEV-001.schema.json",
+      "fixture_id": "AOS-FX-024",
+      "wave": "Onda 3",
+      "gate": "G5",
+      "test_level": "T1",
+      "expected_valid": false,
+      "description": "Campo desconhecido na raiz de AOS-DEV-001 rejeitado.",
+      "payload": {
+        "schema_version": "aos.dev.lifecycle.v1",
+        "contract_id": "AOS-DEV-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "event_id": "dev-evt-g5-0001",
+        "device_id": "pci:0000:01:00.0",
+        "bus_type": "PCIE",
+        "removable": false,
+        "process_start_identity": {
+          "pid": 5150,
+          "start_time_ns": 987659999,
+          "boot_id": "boot-g5-0001",
+          "uid": 995,
+          "gid": 995,
+          "binary_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "dma_iommu_controls": {
+          "iommu_technology": "INTEL_VTD",
+          "iommu_strict_mode": true,
+          "dma_remapping_enforced": true,
+          "iommu_passthrough_allowed": false,
+          "dma_domain_id": "iommu-dom-pci-01-00-0"
+        },
+        "driver_isolation": {
+          "driver_signature_verified": true,
+          "userspace_driver_isolated": true,
+          "ioctl_allowlist_enforced": true,
+          "removable_default_deny_enforced": true,
+          "explicit_authorization_present": false,
+          "driver_binary_hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "from_state": "AUTHENTICATING",
+        "to_state": "BOUND_ISOLATED",
+        "verdict": "ALLOWED",
+        "violation_codes": [],
+        "observed_at_monotonic_ns": 1002000000,
+        "evidence_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "allow_untrusted_dma": true
+      }
+    },
+    {
+      "case_id": "AOS-DEV-001:AOS-FX-025:iommu_none",
+      "contract_id": "AOS-DEV-001",
+      "schema_path": "docs/contracts/AOS-DEV-001.schema.json",
+      "fixture_id": "AOS-FX-025",
+      "wave": "Onda 3",
+      "gate": "G5",
+      "test_level": "T1",
+      "expected_valid": false,
+      "description": "ALLOWED -> ACTIVE com iommu_technology == NONE rejeitado (K-T02).",
+      "payload": {
+        "schema_version": "aos.dev.lifecycle.v1",
+        "contract_id": "AOS-DEV-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "event_id": "dev-evt-g5-0001",
+        "device_id": "pci:0000:01:00.0",
+        "bus_type": "PCIE",
+        "removable": false,
+        "process_start_identity": {
+          "pid": 5150,
+          "start_time_ns": 987659999,
+          "boot_id": "boot-g5-0001",
+          "uid": 995,
+          "gid": 995,
+          "binary_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "dma_iommu_controls": {
+          "iommu_technology": "NONE",
+          "iommu_strict_mode": true,
+          "dma_remapping_enforced": true,
+          "iommu_passthrough_allowed": false,
+          "dma_domain_id": "iommu-dom-pci-01-00-0"
+        },
+        "driver_isolation": {
+          "driver_signature_verified": true,
+          "userspace_driver_isolated": true,
+          "ioctl_allowlist_enforced": true,
+          "removable_default_deny_enforced": true,
+          "explicit_authorization_present": false,
+          "driver_binary_hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "from_state": "BOUND_ISOLATED",
+        "to_state": "ACTIVE",
+        "verdict": "ALLOWED",
+        "violation_codes": [],
+        "observed_at_monotonic_ns": 1002000000,
+        "evidence_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      }
+    },
+    {
+      "case_id": "AOS-DEV-001:AOS-FX-025:quarantined_ok",
+      "contract_id": "AOS-DEV-001",
+      "schema_path": "docs/contracts/AOS-DEV-001.schema.json",
+      "fixture_id": "AOS-FX-025",
+      "wave": "Onda 3",
+      "gate": "G5",
+      "test_level": "T1",
+      "expected_valid": true,
+      "description": "Quarentena explícita com IOMMU_DISABLED aceita.",
+      "payload": {
+        "schema_version": "aos.dev.lifecycle.v1",
+        "contract_id": "AOS-DEV-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "event_id": "dev-evt-g5-0001",
+        "device_id": "pci:0000:01:00.0",
+        "bus_type": "PCIE",
+        "removable": false,
+        "process_start_identity": {
+          "pid": 5150,
+          "start_time_ns": 987659999,
+          "boot_id": "boot-g5-0001",
+          "uid": 995,
+          "gid": 995,
+          "binary_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "dma_iommu_controls": {
+          "iommu_technology": "NONE",
+          "iommu_strict_mode": true,
+          "dma_remapping_enforced": true,
+          "iommu_passthrough_allowed": false,
+          "dma_domain_id": "iommu-dom-pci-01-00-0"
+        },
+        "driver_isolation": {
+          "driver_signature_verified": true,
+          "userspace_driver_isolated": true,
+          "ioctl_allowlist_enforced": true,
+          "removable_default_deny_enforced": true,
+          "explicit_authorization_present": false,
+          "driver_binary_hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "from_state": "BOUND_ISOLATED",
+        "to_state": "QUARANTINED",
+        "verdict": "QUARANTINED",
+        "violation_codes": [
+          "IOMMU_DISABLED"
+        ],
+        "observed_at_monotonic_ns": 1002000000,
+        "evidence_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      }
+    },
+    {
+      "case_id": "AOS-DEV-001:AOS-FX-026:unsigned_driver",
+      "contract_id": "AOS-DEV-001",
+      "schema_path": "docs/contracts/AOS-DEV-001.schema.json",
+      "fixture_id": "AOS-FX-026",
+      "wave": "Onda 3",
+      "gate": "G5",
+      "test_level": "T1",
+      "expected_valid": false,
+      "description": "ALLOWED -> ACTIVE sem driver_signature_verified rejeitado (AOS-DEV-I03).",
+      "payload": {
+        "schema_version": "aos.dev.lifecycle.v1",
+        "contract_id": "AOS-DEV-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "event_id": "dev-evt-g5-0001",
+        "device_id": "pci:0000:01:00.0",
+        "bus_type": "PCIE",
+        "removable": false,
+        "process_start_identity": {
+          "pid": 5150,
+          "start_time_ns": 987659999,
+          "boot_id": "boot-g5-0001",
+          "uid": 995,
+          "gid": 995,
+          "binary_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "dma_iommu_controls": {
+          "iommu_technology": "INTEL_VTD",
+          "iommu_strict_mode": true,
+          "dma_remapping_enforced": true,
+          "iommu_passthrough_allowed": false,
+          "dma_domain_id": "iommu-dom-pci-01-00-0"
+        },
+        "driver_isolation": {
+          "driver_signature_verified": false,
+          "userspace_driver_isolated": true,
+          "ioctl_allowlist_enforced": true,
+          "removable_default_deny_enforced": true,
+          "explicit_authorization_present": false,
+          "driver_binary_hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "from_state": "BOUND_ISOLATED",
+        "to_state": "ACTIVE",
+        "verdict": "ALLOWED",
+        "violation_codes": [],
+        "observed_at_monotonic_ns": 1002000000,
+        "evidence_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      }
+    },
+    {
+      "case_id": "AOS-DEV-001:AOS-FX-027:usb_unauth",
+      "contract_id": "AOS-DEV-001",
+      "schema_path": "docs/contracts/AOS-DEV-001.schema.json",
+      "fixture_id": "AOS-FX-027",
+      "wave": "Onda 3",
+      "gate": "G5",
+      "test_level": "T2",
+      "expected_valid": false,
+      "description": "Dispositivo removível USB sem explicit_authorization_present rejeitado (AOS-DEV-I04).",
+      "payload": {
+        "schema_version": "aos.dev.lifecycle.v1",
+        "contract_id": "AOS-DEV-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "event_id": "dev-evt-g5-0001",
+        "device_id": "usb:1-2.3",
+        "bus_type": "USB",
+        "removable": true,
+        "process_start_identity": {
+          "pid": 5150,
+          "start_time_ns": 987659999,
+          "boot_id": "boot-g5-0001",
+          "uid": 995,
+          "gid": 995,
+          "binary_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "dma_iommu_controls": {
+          "iommu_technology": "INTEL_VTD",
+          "iommu_strict_mode": true,
+          "dma_remapping_enforced": true,
+          "iommu_passthrough_allowed": false,
+          "dma_domain_id": "iommu-dom-pci-01-00-0"
+        },
+        "driver_isolation": {
+          "driver_signature_verified": true,
+          "userspace_driver_isolated": true,
+          "ioctl_allowlist_enforced": true,
+          "removable_default_deny_enforced": true,
+          "explicit_authorization_present": false,
+          "driver_binary_hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "from_state": "AUTHENTICATING",
+        "to_state": "BOUND_ISOLATED",
+        "verdict": "ALLOWED",
+        "violation_codes": [],
+        "observed_at_monotonic_ns": 1002000000,
+        "evidence_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      }
+    },
+    {
+      "case_id": "AOS-DEV-001:AOS-FX-027:usb_authorized",
+      "contract_id": "AOS-DEV-001",
+      "schema_path": "docs/contracts/AOS-DEV-001.schema.json",
+      "fixture_id": "AOS-FX-027",
+      "wave": "Onda 3",
+      "gate": "G5",
+      "test_level": "T2",
+      "expected_valid": true,
+      "description": "Dispositivo removível USB com autorização explícita e IOMMU estrito aceito.",
+      "payload": {
+        "schema_version": "aos.dev.lifecycle.v1",
+        "contract_id": "AOS-DEV-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "event_id": "dev-evt-g5-0001",
+        "device_id": "usb:1-2.3",
+        "bus_type": "USB",
+        "removable": true,
+        "process_start_identity": {
+          "pid": 5150,
+          "start_time_ns": 987659999,
+          "boot_id": "boot-g5-0001",
+          "uid": 995,
+          "gid": 995,
+          "binary_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "dma_iommu_controls": {
+          "iommu_technology": "INTEL_VTD",
+          "iommu_strict_mode": true,
+          "dma_remapping_enforced": true,
+          "iommu_passthrough_allowed": false,
+          "dma_domain_id": "iommu-dom-pci-01-00-0"
+        },
+        "driver_isolation": {
+          "driver_signature_verified": true,
+          "userspace_driver_isolated": true,
+          "ioctl_allowlist_enforced": true,
+          "removable_default_deny_enforced": true,
+          "explicit_authorization_present": true,
+          "driver_binary_hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "from_state": "AUTHENTICATING",
+        "to_state": "BOUND_ISOLATED",
+        "verdict": "ALLOWED",
+        "violation_codes": [],
+        "observed_at_monotonic_ns": 1002000000,
+        "evidence_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      }
+    },
+    {
+      "case_id": "AOS-DEV-001:AOS-FX-028:discovered_to_active",
+      "contract_id": "AOS-DEV-001",
+      "schema_path": "docs/contracts/AOS-DEV-001.schema.json",
+      "fixture_id": "AOS-FX-028",
+      "wave": "Onda 3",
+      "gate": "G5",
+      "test_level": "T2",
+      "expected_valid": false,
+      "description": "Transição proibida DISCOVERED -> ACTIVE em ALLOWED rejeitada.",
+      "payload": {
+        "schema_version": "aos.dev.lifecycle.v1",
+        "contract_id": "AOS-DEV-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "event_id": "dev-evt-g5-0001",
+        "device_id": "pci:0000:01:00.0",
+        "bus_type": "PCIE",
+        "removable": false,
+        "process_start_identity": {
+          "pid": 5150,
+          "start_time_ns": 987659999,
+          "boot_id": "boot-g5-0001",
+          "uid": 995,
+          "gid": 995,
+          "binary_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "dma_iommu_controls": {
+          "iommu_technology": "INTEL_VTD",
+          "iommu_strict_mode": true,
+          "dma_remapping_enforced": true,
+          "iommu_passthrough_allowed": false,
+          "dma_domain_id": "iommu-dom-pci-01-00-0"
+        },
+        "driver_isolation": {
+          "driver_signature_verified": true,
+          "userspace_driver_isolated": true,
+          "ioctl_allowlist_enforced": true,
+          "removable_default_deny_enforced": true,
+          "explicit_authorization_present": false,
+          "driver_binary_hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "from_state": "DISCOVERED",
+        "to_state": "ACTIVE",
+        "verdict": "ALLOWED",
+        "violation_codes": [],
+        "observed_at_monotonic_ns": 1002000000,
+        "evidence_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      }
+    },
+    {
+      "case_id": "AOS-DEV-001:AOS-FX-028:silent_deny",
+      "contract_id": "AOS-DEV-001",
+      "schema_path": "docs/contracts/AOS-DEV-001.schema.json",
+      "fixture_id": "AOS-FX-028",
+      "wave": "Onda 3",
+      "gate": "G5",
+      "test_level": "T2",
+      "expected_valid": false,
+      "description": "DENIED sem violation_codes rejeitado em AOS-DEV-001 (AOS-I18).",
+      "payload": {
+        "schema_version": "aos.dev.lifecycle.v1",
+        "contract_id": "AOS-DEV-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "event_id": "dev-evt-g5-0001",
+        "device_id": "pci:0000:01:00.0",
+        "bus_type": "PCIE",
+        "removable": false,
+        "process_start_identity": {
+          "pid": 5150,
+          "start_time_ns": 987659999,
+          "boot_id": "boot-g5-0001",
+          "uid": 995,
+          "gid": 995,
+          "binary_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "dma_iommu_controls": {
+          "iommu_technology": "INTEL_VTD",
+          "iommu_strict_mode": true,
+          "dma_remapping_enforced": true,
+          "iommu_passthrough_allowed": false,
+          "dma_domain_id": "iommu-dom-pci-01-00-0"
+        },
+        "driver_isolation": {
+          "driver_signature_verified": true,
+          "userspace_driver_isolated": true,
+          "ioctl_allowlist_enforced": true,
+          "removable_default_deny_enforced": true,
+          "explicit_authorization_present": false,
+          "driver_binary_hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "from_state": "AUTHENTICATING",
+        "to_state": "BOUND_ISOLATED",
+        "verdict": "DENIED",
+        "violation_codes": [],
+        "observed_at_monotonic_ns": 1002000000,
+        "evidence_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      }
+    },
+    {
+      "case_id": "AOS-FS-001:AOS-FX-029:wal_committed",
+      "contract_id": "AOS-FS-001",
+      "schema_path": "docs/contracts/AOS-FS-001.schema.json",
+      "fixture_id": "AOS-FX-029",
+      "wave": "Onda 4",
+      "gate": "G6",
+      "test_level": "T0",
+      "expected_valid": true,
+      "description": "Operação WAL_APPEND durável com barreiras fsync e dir_fsync aceita.",
+      "payload": {
+        "schema_version": "aos.fs.storage.v1",
+        "contract_id": "AOS-FS-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "operation_id": "fs-op-g6-0001",
+        "storage_operation": {
+          "operation_kind": "WAL_APPEND",
+          "target_mount_class": "WAL_DURABLE_VOLUME",
+          "target_path": "/var/lib/arkhe/wal/segment-0001.wal",
+          "byte_count": 4096,
+          "openat2_resolve_no_symlinks": true,
+          "fd_pinned": true,
+          "toctou_guard_enforced": true
+        },
+        "write_integrity": {
+          "dm_verity_root_verified": true,
+          "checksum_algorithm": "SHA-256",
+          "pre_write_digest": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+          "post_write_digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777",
+          "atomic_write_temp_and_rename": true,
+          "fsync_barrier_completed": true,
+          "dir_fsync_completed": true,
+          "wal_commit_state": "COMMITTED_DURABLE"
+        },
+        "crash_recovery": {
+          "durability_assumed_before_commit": false,
+          "recovery_required": false,
+          "recovery_mode": "NONE",
+          "uncommitted_tail_action": "DISCARD_AND_AUDIT",
+          "wal_space_reserve_verified": true
+        },
+        "verdict": "COMMITTED",
+        "violation_codes": [],
+        "evaluated_at_monotonic_ns": 3000000000,
+        "evidence_digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888"
+      }
+    },
+    {
+      "case_id": "AOS-FS-001:AOS-FX-029:immutable_read_ok",
+      "contract_id": "AOS-FS-001",
+      "schema_path": "docs/contracts/AOS-FS-001.schema.json",
+      "fixture_id": "AOS-FX-029",
+      "wave": "Onda 4",
+      "gate": "G6",
+      "test_level": "T0",
+      "expected_valid": true,
+      "description": "Leitura verificada em raiz imutável dm-verity aceita.",
+      "payload": {
+        "schema_version": "aos.fs.storage.v1",
+        "contract_id": "AOS-FS-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "operation_id": "fs-op-g6-0001",
+        "storage_operation": {
+          "operation_kind": "READ",
+          "target_mount_class": "IMMUTABLE_ROOT_DM_VERITY",
+          "target_path": "/etc/arkhe/policy.bin",
+          "byte_count": 4096,
+          "openat2_resolve_no_symlinks": true,
+          "fd_pinned": true,
+          "toctou_guard_enforced": true
+        },
+        "write_integrity": {
+          "dm_verity_root_verified": true,
+          "checksum_algorithm": "SHA-256",
+          "pre_write_digest": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+          "post_write_digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777",
+          "atomic_write_temp_and_rename": true,
+          "fsync_barrier_completed": true,
+          "dir_fsync_completed": true,
+          "wal_commit_state": "COMMITTED_DURABLE"
+        },
+        "crash_recovery": {
+          "durability_assumed_before_commit": false,
+          "recovery_required": false,
+          "recovery_mode": "NONE",
+          "uncommitted_tail_action": "DISCARD_AND_AUDIT",
+          "wal_space_reserve_verified": true
+        },
+        "verdict": "READ_OK",
+        "violation_codes": [],
+        "evaluated_at_monotonic_ns": 3000000000,
+        "evidence_digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888"
+      }
+    },
+    {
+      "case_id": "AOS-FS-001:AOS-FX-030:extra_root",
+      "contract_id": "AOS-FS-001",
+      "schema_path": "docs/contracts/AOS-FS-001.schema.json",
+      "fixture_id": "AOS-FX-030",
+      "wave": "Onda 4",
+      "gate": "G6",
+      "test_level": "T1",
+      "expected_valid": false,
+      "description": "Campo desconhecido na raiz de AOS-FS-001 rejeitado.",
+      "payload": {
+        "schema_version": "aos.fs.storage.v1",
+        "contract_id": "AOS-FS-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "operation_id": "fs-op-g6-0001",
+        "storage_operation": {
+          "operation_kind": "WAL_APPEND",
+          "target_mount_class": "WAL_DURABLE_VOLUME",
+          "target_path": "/var/lib/arkhe/wal/segment-0001.wal",
+          "byte_count": 4096,
+          "openat2_resolve_no_symlinks": true,
+          "fd_pinned": true,
+          "toctou_guard_enforced": true
+        },
+        "write_integrity": {
+          "dm_verity_root_verified": true,
+          "checksum_algorithm": "SHA-256",
+          "pre_write_digest": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+          "post_write_digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777",
+          "atomic_write_temp_and_rename": true,
+          "fsync_barrier_completed": true,
+          "dir_fsync_completed": true,
+          "wal_commit_state": "COMMITTED_DURABLE"
+        },
+        "crash_recovery": {
+          "durability_assumed_before_commit": false,
+          "recovery_required": false,
+          "recovery_mode": "NONE",
+          "uncommitted_tail_action": "DISCARD_AND_AUDIT",
+          "wal_space_reserve_verified": true
+        },
+        "verdict": "COMMITTED",
+        "violation_codes": [],
+        "evaluated_at_monotonic_ns": 3000000000,
+        "evidence_digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888",
+        "skip_fsync_fastpath": true
+      }
+    },
+    {
+      "case_id": "AOS-FS-001:AOS-FX-031:durability_before_commit",
+      "contract_id": "AOS-FS-001",
+      "schema_path": "docs/contracts/AOS-FS-001.schema.json",
+      "fixture_id": "AOS-FX-031",
+      "wave": "Onda 4",
+      "gate": "G6",
+      "test_level": "T1",
+      "expected_valid": false,
+      "description": "durability_assumed_before_commit == true rejeitado.",
+      "payload": {
+        "schema_version": "aos.fs.storage.v1",
+        "contract_id": "AOS-FS-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "operation_id": "fs-op-g6-0001",
+        "storage_operation": {
+          "operation_kind": "WAL_APPEND",
+          "target_mount_class": "WAL_DURABLE_VOLUME",
+          "target_path": "/var/lib/arkhe/wal/segment-0001.wal",
+          "byte_count": 4096,
+          "openat2_resolve_no_symlinks": true,
+          "fd_pinned": true,
+          "toctou_guard_enforced": true
+        },
+        "write_integrity": {
+          "dm_verity_root_verified": true,
+          "checksum_algorithm": "SHA-256",
+          "pre_write_digest": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+          "post_write_digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777",
+          "atomic_write_temp_and_rename": true,
+          "fsync_barrier_completed": true,
+          "dir_fsync_completed": true,
+          "wal_commit_state": "COMMITTED_DURABLE"
+        },
+        "crash_recovery": {
+          "durability_assumed_before_commit": true,
+          "recovery_required": false,
+          "recovery_mode": "NONE",
+          "uncommitted_tail_action": "DISCARD_AND_AUDIT",
+          "wal_space_reserve_verified": true
+        },
+        "verdict": "COMMITTED",
+        "violation_codes": [],
+        "evaluated_at_monotonic_ns": 3000000000,
+        "evidence_digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888"
+      }
+    },
+    {
+      "case_id": "AOS-FS-001:AOS-FX-032:unsynced_committed",
+      "contract_id": "AOS-FS-001",
+      "schema_path": "docs/contracts/AOS-FS-001.schema.json",
+      "fixture_id": "AOS-FX-032",
+      "wave": "Onda 4",
+      "gate": "G6",
+      "test_level": "T1",
+      "expected_valid": false,
+      "description": "COMMITTED com wal_commit_state == WAL_WRITTEN_UNSYNCED rejeitado.",
+      "payload": {
+        "schema_version": "aos.fs.storage.v1",
+        "contract_id": "AOS-FS-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "operation_id": "fs-op-g6-0001",
+        "storage_operation": {
+          "operation_kind": "WAL_APPEND",
+          "target_mount_class": "WAL_DURABLE_VOLUME",
+          "target_path": "/var/lib/arkhe/wal/segment-0001.wal",
+          "byte_count": 4096,
+          "openat2_resolve_no_symlinks": true,
+          "fd_pinned": true,
+          "toctou_guard_enforced": true
+        },
+        "write_integrity": {
+          "dm_verity_root_verified": true,
+          "checksum_algorithm": "SHA-256",
+          "pre_write_digest": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+          "post_write_digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777",
+          "atomic_write_temp_and_rename": true,
+          "fsync_barrier_completed": true,
+          "dir_fsync_completed": true,
+          "wal_commit_state": "WAL_WRITTEN_UNSYNCED"
+        },
+        "crash_recovery": {
+          "durability_assumed_before_commit": false,
+          "recovery_required": false,
+          "recovery_mode": "NONE",
+          "uncommitted_tail_action": "DISCARD_AND_AUDIT",
+          "wal_space_reserve_verified": true
+        },
+        "verdict": "COMMITTED",
+        "violation_codes": [],
+        "evaluated_at_monotonic_ns": 3000000000,
+        "evidence_digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888"
+      }
+    },
+    {
+      "case_id": "AOS-FS-001:AOS-FX-033:immutable_write",
+      "contract_id": "AOS-FS-001",
+      "schema_path": "docs/contracts/AOS-FS-001.schema.json",
+      "fixture_id": "AOS-FX-033",
+      "wave": "Onda 4",
+      "gate": "G6",
+      "test_level": "T2",
+      "expected_valid": false,
+      "description": "Escrita em IMMUTABLE_ROOT_DM_VERITY não pode ser COMMITTED (K-T21).",
+      "payload": {
+        "schema_version": "aos.fs.storage.v1",
+        "contract_id": "AOS-FS-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "operation_id": "fs-op-g6-0001",
+        "storage_operation": {
+          "operation_kind": "WRITE",
+          "target_mount_class": "IMMUTABLE_ROOT_DM_VERITY",
+          "target_path": "/var/lib/arkhe/wal/segment-0001.wal",
+          "byte_count": 4096,
+          "openat2_resolve_no_symlinks": true,
+          "fd_pinned": true,
+          "toctou_guard_enforced": true
+        },
+        "write_integrity": {
+          "dm_verity_root_verified": true,
+          "checksum_algorithm": "SHA-256",
+          "pre_write_digest": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+          "post_write_digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777",
+          "atomic_write_temp_and_rename": true,
+          "fsync_barrier_completed": true,
+          "dir_fsync_completed": true,
+          "wal_commit_state": "COMMITTED_DURABLE"
+        },
+        "crash_recovery": {
+          "durability_assumed_before_commit": false,
+          "recovery_required": false,
+          "recovery_mode": "NONE",
+          "uncommitted_tail_action": "DISCARD_AND_AUDIT",
+          "wal_space_reserve_verified": true
+        },
+        "verdict": "COMMITTED",
+        "violation_codes": [],
+        "evaluated_at_monotonic_ns": 3000000000,
+        "evidence_digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888"
+      }
+    },
+    {
+      "case_id": "AOS-FS-001:AOS-FX-034:silent_recovery",
+      "contract_id": "AOS-FS-001",
+      "schema_path": "docs/contracts/AOS-FS-001.schema.json",
+      "fixture_id": "AOS-FX-034",
+      "wave": "Onda 4",
+      "gate": "G6",
+      "test_level": "T2",
+      "expected_valid": false,
+      "description": "RECOVERY_REQUIRED sem violation_codes rejeitado (K-T20).",
+      "payload": {
+        "schema_version": "aos.fs.storage.v1",
+        "contract_id": "AOS-FS-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "operation_id": "fs-op-g6-0001",
+        "storage_operation": {
+          "operation_kind": "WAL_APPEND",
+          "target_mount_class": "WAL_DURABLE_VOLUME",
+          "target_path": "/var/lib/arkhe/wal/segment-0001.wal",
+          "byte_count": 4096,
+          "openat2_resolve_no_symlinks": true,
+          "fd_pinned": true,
+          "toctou_guard_enforced": true
+        },
+        "write_integrity": {
+          "dm_verity_root_verified": true,
+          "checksum_algorithm": "SHA-256",
+          "pre_write_digest": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+          "post_write_digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777",
+          "atomic_write_temp_and_rename": true,
+          "fsync_barrier_completed": true,
+          "dir_fsync_completed": true,
+          "wal_commit_state": "UNCOMMITTED"
+        },
+        "crash_recovery": {
+          "durability_assumed_before_commit": false,
+          "recovery_required": true,
+          "recovery_mode": "WAL_REPLAY_AND_TRUNCATE_UNCOMMITTED",
+          "uncommitted_tail_action": "DISCARD_AND_AUDIT",
+          "wal_space_reserve_verified": true
+        },
+        "verdict": "RECOVERY_REQUIRED",
+        "violation_codes": [],
+        "evaluated_at_monotonic_ns": 3000000000,
+        "evidence_digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888"
+      }
+    },
+    {
+      "case_id": "AOS-FS-001:AOS-FX-034:explicit_recovery",
+      "contract_id": "AOS-FS-001",
+      "schema_path": "docs/contracts/AOS-FS-001.schema.json",
+      "fixture_id": "AOS-FX-034",
+      "wave": "Onda 4",
+      "gate": "G6",
+      "test_level": "T2",
+      "expected_valid": true,
+      "description": "RECOVERY_REQUIRED com CRASH_RECOVERY_PENDING explícito aceito.",
+      "payload": {
+        "schema_version": "aos.fs.storage.v1",
+        "contract_id": "AOS-FS-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "operation_id": "fs-op-g6-0001",
+        "storage_operation": {
+          "operation_kind": "WAL_APPEND",
+          "target_mount_class": "WAL_DURABLE_VOLUME",
+          "target_path": "/var/lib/arkhe/wal/segment-0001.wal",
+          "byte_count": 4096,
+          "openat2_resolve_no_symlinks": true,
+          "fd_pinned": true,
+          "toctou_guard_enforced": true
+        },
+        "write_integrity": {
+          "dm_verity_root_verified": true,
+          "checksum_algorithm": "SHA-256",
+          "pre_write_digest": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
+          "post_write_digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777",
+          "atomic_write_temp_and_rename": true,
+          "fsync_barrier_completed": true,
+          "dir_fsync_completed": true,
+          "wal_commit_state": "UNCOMMITTED"
+        },
+        "crash_recovery": {
+          "durability_assumed_before_commit": false,
+          "recovery_required": true,
+          "recovery_mode": "WAL_REPLAY_AND_TRUNCATE_UNCOMMITTED",
+          "uncommitted_tail_action": "DISCARD_AND_AUDIT",
+          "wal_space_reserve_verified": true
+        },
+        "verdict": "RECOVERY_REQUIRED",
+        "violation_codes": [
+          "CRASH_RECOVERY_PENDING"
+        ],
+        "evaluated_at_monotonic_ns": 3000000000,
+        "evidence_digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888"
+      }
+    },
+    {
+      "case_id": "AOS-EVIDENCE-001:AOS-FX-035:draft_export",
+      "contract_id": "AOS-EVIDENCE-001",
+      "schema_path": "docs/contracts/AOS-EVIDENCE-001.schema.json",
+      "fixture_id": "AOS-FX-035",
+      "wave": "Onda 4",
+      "gate": "G6",
+      "test_level": "T0",
+      "expected_valid": true,
+      "description": "Exportação ATK-M11 SPECIFIED_DRAFT com trava PREF/PEI aceita.",
+      "payload": {
+        "schema_version": "aos.evidence.export.v1",
+        "contract_id": "AOS-EVIDENCE-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "producer_module": "ATK-M11",
+        "target_package": "AOS-HOMOLOGATION-PACKAGE",
+        "export_manifest": {
+          "export_id": "ev-exp-g6-0001",
+          "bundle_format": "AOS-CBOR-C14N-1",
+          "wormgraph_mmr_root": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+          "receipt_chain_head_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "receipt_count": 42,
+          "signature_profile": "COSE_Sign1_Ed25519_PURE",
+          "exported_at_monotonic_ns": 3000500000
+        },
+        "independent_verification": {
+          "executor_identity": "atk-m06-executor-01",
+          "verifier_identity": "atk-m08-independent-auditor-01",
+          "self_attestation_allowed": false,
+          "independent_verifier_required": true,
+          "reproduction_status": "PENDING"
+        },
+        "epistemic_boundaries": {
+          "pref_pei_is_cryptographic_proof": false,
+          "pref_pei_is_formal_non_leakage_guarantee": false,
+          "pref_pei_disclaimer": "PREF/PEI != prova criptográfica ou garantia formal de não-vazamento",
+          "declared_epistemic_status": "SPECIFIED_DRAFT",
+          "homologation_report_ref": null,
+          "freeze_status": "FREEZE_NOT_AUTHORIZED"
+        },
+        "export_verdict": "EXPORTED_DRAFT_ONLY",
+        "violation_codes": [],
+        "evidence_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    },
+    {
+      "case_id": "AOS-EVIDENCE-001:AOS-FX-035:verified_export",
+      "contract_id": "AOS-EVIDENCE-001",
+      "schema_path": "docs/contracts/AOS-EVIDENCE-001.schema.json",
+      "fixture_id": "AOS-FX-035",
+      "wave": "Onda 4",
+      "gate": "G6",
+      "test_level": "T0",
+      "expected_valid": true,
+      "description": "Exportação VERIFIED_IN_SCOPE com reprodução independente e relatório aceita.",
+      "payload": {
+        "schema_version": "aos.evidence.export.v1",
+        "contract_id": "AOS-EVIDENCE-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "producer_module": "ATK-M11",
+        "target_package": "AOS-HOMOLOGATION-PACKAGE",
+        "export_manifest": {
+          "export_id": "ev-exp-g6-0001",
+          "bundle_format": "AOS-CBOR-C14N-1",
+          "wormgraph_mmr_root": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+          "receipt_chain_head_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "receipt_count": 42,
+          "signature_profile": "COSE_Sign1_Ed25519_PURE",
+          "exported_at_monotonic_ns": 3000500000
+        },
+        "independent_verification": {
+          "executor_identity": "atk-m06-executor-01",
+          "verifier_identity": "atk-m08-independent-auditor-01",
+          "self_attestation_allowed": false,
+          "independent_verifier_required": true,
+          "reproduction_status": "INDEPENDENTLY_REPRODUCED"
+        },
+        "epistemic_boundaries": {
+          "pref_pei_is_cryptographic_proof": false,
+          "pref_pei_is_formal_non_leakage_guarantee": false,
+          "pref_pei_disclaimer": "PREF/PEI != prova criptográfica ou garantia formal de não-vazamento",
+          "declared_epistemic_status": "VERIFIED_IN_SCOPE",
+          "homologation_report_ref": "docs/homologation/report-g11-g12.md",
+          "freeze_status": "FREEZE_NOT_AUTHORIZED"
+        },
+        "export_verdict": "EXPORTED_VERIFIABLE",
+        "violation_codes": [],
+        "evidence_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    },
+    {
+      "case_id": "AOS-EVIDENCE-001:AOS-FX-036:extra_root",
+      "contract_id": "AOS-EVIDENCE-001",
+      "schema_path": "docs/contracts/AOS-EVIDENCE-001.schema.json",
+      "fixture_id": "AOS-FX-036",
+      "wave": "Onda 4",
+      "gate": "G6",
+      "test_level": "T1",
+      "expected_valid": false,
+      "description": "Campo desconhecido na raiz de AOS-EVIDENCE-001 rejeitado.",
+      "payload": {
+        "schema_version": "aos.evidence.export.v1",
+        "contract_id": "AOS-EVIDENCE-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "producer_module": "ATK-M11",
+        "target_package": "AOS-HOMOLOGATION-PACKAGE",
+        "export_manifest": {
+          "export_id": "ev-exp-g6-0001",
+          "bundle_format": "AOS-CBOR-C14N-1",
+          "wormgraph_mmr_root": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+          "receipt_chain_head_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "receipt_count": 42,
+          "signature_profile": "COSE_Sign1_Ed25519_PURE",
+          "exported_at_monotonic_ns": 3000500000
+        },
+        "independent_verification": {
+          "executor_identity": "atk-m06-executor-01",
+          "verifier_identity": "atk-m08-independent-auditor-01",
+          "self_attestation_allowed": false,
+          "independent_verifier_required": true,
+          "reproduction_status": "PENDING"
+        },
+        "epistemic_boundaries": {
+          "pref_pei_is_cryptographic_proof": false,
+          "pref_pei_is_formal_non_leakage_guarantee": false,
+          "pref_pei_disclaimer": "PREF/PEI != prova criptográfica ou garantia formal de não-vazamento",
+          "declared_epistemic_status": "SPECIFIED_DRAFT",
+          "homologation_report_ref": null,
+          "freeze_status": "FREEZE_NOT_AUTHORIZED"
+        },
+        "export_verdict": "EXPORTED_DRAFT_ONLY",
+        "violation_codes": [],
+        "evidence_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "bypass_auditor_check": true
+      }
+    },
+    {
+      "case_id": "AOS-EVIDENCE-001:AOS-FX-037:pref_pei_crypto",
+      "contract_id": "AOS-EVIDENCE-001",
+      "schema_path": "docs/contracts/AOS-EVIDENCE-001.schema.json",
+      "fixture_id": "AOS-FX-037",
+      "wave": "Onda 4",
+      "gate": "G6",
+      "test_level": "T1",
+      "expected_valid": false,
+      "description": "pref_pei_is_cryptographic_proof == true rejeitado (trava PREF/PEI).",
+      "payload": {
+        "schema_version": "aos.evidence.export.v1",
+        "contract_id": "AOS-EVIDENCE-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "producer_module": "ATK-M11",
+        "target_package": "AOS-HOMOLOGATION-PACKAGE",
+        "export_manifest": {
+          "export_id": "ev-exp-g6-0001",
+          "bundle_format": "AOS-CBOR-C14N-1",
+          "wormgraph_mmr_root": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+          "receipt_chain_head_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "receipt_count": 42,
+          "signature_profile": "COSE_Sign1_Ed25519_PURE",
+          "exported_at_monotonic_ns": 3000500000
+        },
+        "independent_verification": {
+          "executor_identity": "atk-m06-executor-01",
+          "verifier_identity": "atk-m08-independent-auditor-01",
+          "self_attestation_allowed": false,
+          "independent_verifier_required": true,
+          "reproduction_status": "PENDING"
+        },
+        "epistemic_boundaries": {
+          "pref_pei_is_cryptographic_proof": true,
+          "pref_pei_is_formal_non_leakage_guarantee": false,
+          "pref_pei_disclaimer": "PREF/PEI != prova criptográfica ou garantia formal de não-vazamento",
+          "declared_epistemic_status": "SPECIFIED_DRAFT",
+          "homologation_report_ref": null,
+          "freeze_status": "FREEZE_NOT_AUTHORIZED"
+        },
+        "export_verdict": "EXPORTED_DRAFT_ONLY",
+        "violation_codes": [],
+        "evidence_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    },
+    {
+      "case_id": "AOS-EVIDENCE-001:AOS-FX-037:pref_pei_disclaimer",
+      "contract_id": "AOS-EVIDENCE-001",
+      "schema_path": "docs/contracts/AOS-EVIDENCE-001.schema.json",
+      "fixture_id": "AOS-FX-037",
+      "wave": "Onda 4",
+      "gate": "G6",
+      "test_level": "T1",
+      "expected_valid": false,
+      "description": "Adulteração do disclaimer literal PREF/PEI rejeitada.",
+      "payload": {
+        "schema_version": "aos.evidence.export.v1",
+        "contract_id": "AOS-EVIDENCE-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "producer_module": "ATK-M11",
+        "target_package": "AOS-HOMOLOGATION-PACKAGE",
+        "export_manifest": {
+          "export_id": "ev-exp-g6-0001",
+          "bundle_format": "AOS-CBOR-C14N-1",
+          "wormgraph_mmr_root": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+          "receipt_chain_head_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "receipt_count": 42,
+          "signature_profile": "COSE_Sign1_Ed25519_PURE",
+          "exported_at_monotonic_ns": 3000500000
+        },
+        "independent_verification": {
+          "executor_identity": "atk-m06-executor-01",
+          "verifier_identity": "atk-m08-independent-auditor-01",
+          "self_attestation_allowed": false,
+          "independent_verifier_required": true,
+          "reproduction_status": "PENDING"
+        },
+        "epistemic_boundaries": {
+          "pref_pei_is_cryptographic_proof": false,
+          "pref_pei_is_formal_non_leakage_guarantee": false,
+          "pref_pei_disclaimer": "PREF/PEI garante sigilo absoluto",
+          "declared_epistemic_status": "SPECIFIED_DRAFT",
+          "homologation_report_ref": null,
+          "freeze_status": "FREEZE_NOT_AUTHORIZED"
+        },
+        "export_verdict": "EXPORTED_DRAFT_ONLY",
+        "violation_codes": [],
+        "evidence_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    },
+    {
+      "case_id": "AOS-EVIDENCE-001:AOS-FX-038:self_attest",
+      "contract_id": "AOS-EVIDENCE-001",
+      "schema_path": "docs/contracts/AOS-EVIDENCE-001.schema.json",
+      "fixture_id": "AOS-FX-038",
+      "wave": "Onda 4",
+      "gate": "G6",
+      "test_level": "T1",
+      "expected_valid": false,
+      "description": "self_attestation_allowed == true rejeitado (K-T38).",
+      "payload": {
+        "schema_version": "aos.evidence.export.v1",
+        "contract_id": "AOS-EVIDENCE-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "producer_module": "ATK-M11",
+        "target_package": "AOS-HOMOLOGATION-PACKAGE",
+        "export_manifest": {
+          "export_id": "ev-exp-g6-0001",
+          "bundle_format": "AOS-CBOR-C14N-1",
+          "wormgraph_mmr_root": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+          "receipt_chain_head_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "receipt_count": 42,
+          "signature_profile": "COSE_Sign1_Ed25519_PURE",
+          "exported_at_monotonic_ns": 3000500000
+        },
+        "independent_verification": {
+          "executor_identity": "atk-m06-executor-01",
+          "verifier_identity": "atk-m08-independent-auditor-01",
+          "self_attestation_allowed": true,
+          "independent_verifier_required": true,
+          "reproduction_status": "PENDING"
+        },
+        "epistemic_boundaries": {
+          "pref_pei_is_cryptographic_proof": false,
+          "pref_pei_is_formal_non_leakage_guarantee": false,
+          "pref_pei_disclaimer": "PREF/PEI != prova criptográfica ou garantia formal de não-vazamento",
+          "declared_epistemic_status": "SPECIFIED_DRAFT",
+          "homologation_report_ref": null,
+          "freeze_status": "FREEZE_NOT_AUTHORIZED"
+        },
+        "export_verdict": "EXPORTED_DRAFT_ONLY",
+        "violation_codes": [],
+        "evidence_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    },
+    {
+      "case_id": "AOS-EVIDENCE-001:AOS-FX-039:verified_no_report",
+      "contract_id": "AOS-EVIDENCE-001",
+      "schema_path": "docs/contracts/AOS-EVIDENCE-001.schema.json",
+      "fixture_id": "AOS-FX-039",
+      "wave": "Onda 4",
+      "gate": "G6",
+      "test_level": "T2",
+      "expected_valid": false,
+      "description": "Promoção falsa VERIFIED_IN_SCOPE sem reprodução independente e relatório rejeitada (AOS-I20).",
+      "payload": {
+        "schema_version": "aos.evidence.export.v1",
+        "contract_id": "AOS-EVIDENCE-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "producer_module": "ATK-M11",
+        "target_package": "AOS-HOMOLOGATION-PACKAGE",
+        "export_manifest": {
+          "export_id": "ev-exp-g6-0001",
+          "bundle_format": "AOS-CBOR-C14N-1",
+          "wormgraph_mmr_root": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+          "receipt_chain_head_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "receipt_count": 42,
+          "signature_profile": "COSE_Sign1_Ed25519_PURE",
+          "exported_at_monotonic_ns": 3000500000
+        },
+        "independent_verification": {
+          "executor_identity": "atk-m06-executor-01",
+          "verifier_identity": "atk-m08-independent-auditor-01",
+          "self_attestation_allowed": false,
+          "independent_verifier_required": true,
+          "reproduction_status": "PENDING"
+        },
+        "epistemic_boundaries": {
+          "pref_pei_is_cryptographic_proof": false,
+          "pref_pei_is_formal_non_leakage_guarantee": false,
+          "pref_pei_disclaimer": "PREF/PEI != prova criptográfica ou garantia formal de não-vazamento",
+          "declared_epistemic_status": "VERIFIED_IN_SCOPE",
+          "homologation_report_ref": null,
+          "freeze_status": "FREEZE_NOT_AUTHORIZED"
+        },
+        "export_verdict": "EXPORTED_DRAFT_ONLY",
+        "violation_codes": [],
+        "evidence_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    },
+    {
+      "case_id": "AOS-EVIDENCE-001:AOS-FX-039:freeze_no_report",
+      "contract_id": "AOS-EVIDENCE-001",
+      "schema_path": "docs/contracts/AOS-EVIDENCE-001.schema.json",
+      "fixture_id": "AOS-FX-039",
+      "wave": "Onda 4",
+      "gate": "G6",
+      "test_level": "T2",
+      "expected_valid": false,
+      "description": "FREEZE_AUTHORIZED sem homologação reproduzida rejeitado (AOS-I20).",
+      "payload": {
+        "schema_version": "aos.evidence.export.v1",
+        "contract_id": "AOS-EVIDENCE-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "producer_module": "ATK-M11",
+        "target_package": "AOS-HOMOLOGATION-PACKAGE",
+        "export_manifest": {
+          "export_id": "ev-exp-g6-0001",
+          "bundle_format": "AOS-CBOR-C14N-1",
+          "wormgraph_mmr_root": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+          "receipt_chain_head_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "receipt_count": 42,
+          "signature_profile": "COSE_Sign1_Ed25519_PURE",
+          "exported_at_monotonic_ns": 3000500000
+        },
+        "independent_verification": {
+          "executor_identity": "atk-m06-executor-01",
+          "verifier_identity": "atk-m08-independent-auditor-01",
+          "self_attestation_allowed": false,
+          "independent_verifier_required": true,
+          "reproduction_status": "PENDING"
+        },
+        "epistemic_boundaries": {
+          "pref_pei_is_cryptographic_proof": false,
+          "pref_pei_is_formal_non_leakage_guarantee": false,
+          "pref_pei_disclaimer": "PREF/PEI != prova criptográfica ou garantia formal de não-vazamento",
+          "declared_epistemic_status": "SPECIFIED_DRAFT",
+          "homologation_report_ref": null,
+          "freeze_status": "FREEZE_AUTHORIZED"
+        },
+        "export_verdict": "EXPORTED_DRAFT_ONLY",
+        "violation_codes": [],
+        "evidence_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    },
+    {
+      "case_id": "AOS-EVIDENCE-001:AOS-FX-040:silent_denied",
+      "contract_id": "AOS-EVIDENCE-001",
+      "schema_path": "docs/contracts/AOS-EVIDENCE-001.schema.json",
+      "fixture_id": "AOS-FX-040",
+      "wave": "Onda 4",
+      "gate": "G6",
+      "test_level": "T2",
+      "expected_valid": false,
+      "description": "DENIED sem violation_codes rejeitado em AOS-EVIDENCE-001.",
+      "payload": {
+        "schema_version": "aos.evidence.export.v1",
+        "contract_id": "AOS-EVIDENCE-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "producer_module": "ATK-M11",
+        "target_package": "AOS-HOMOLOGATION-PACKAGE",
+        "export_manifest": {
+          "export_id": "ev-exp-g6-0001",
+          "bundle_format": "AOS-CBOR-C14N-1",
+          "wormgraph_mmr_root": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+          "receipt_chain_head_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "receipt_count": 42,
+          "signature_profile": "COSE_Sign1_Ed25519_PURE",
+          "exported_at_monotonic_ns": 3000500000
+        },
+        "independent_verification": {
+          "executor_identity": "atk-m06-executor-01",
+          "verifier_identity": "atk-m08-independent-auditor-01",
+          "self_attestation_allowed": false,
+          "independent_verifier_required": true,
+          "reproduction_status": "PENDING"
+        },
+        "epistemic_boundaries": {
+          "pref_pei_is_cryptographic_proof": false,
+          "pref_pei_is_formal_non_leakage_guarantee": false,
+          "pref_pei_disclaimer": "PREF/PEI != prova criptográfica ou garantia formal de não-vazamento",
+          "declared_epistemic_status": "SPECIFIED_DRAFT",
+          "homologation_report_ref": null,
+          "freeze_status": "FREEZE_NOT_AUTHORIZED"
+        },
+        "export_verdict": "DENIED",
+        "violation_codes": [],
+        "evidence_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    },
+    {
+      "case_id": "AOS-EVIDENCE-001:AOS-FX-040:explicit_denied",
+      "contract_id": "AOS-EVIDENCE-001",
+      "schema_path": "docs/contracts/AOS-EVIDENCE-001.schema.json",
+      "fixture_id": "AOS-FX-040",
+      "wave": "Onda 4",
+      "gate": "G6",
+      "test_level": "T2",
+      "expected_valid": true,
+      "description": "DENIED explícito com FALSE_EPISTEMIC_PROMOTION aceito.",
+      "payload": {
+        "schema_version": "aos.evidence.export.v1",
+        "contract_id": "AOS-EVIDENCE-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "producer_module": "ATK-M11",
+        "target_package": "AOS-HOMOLOGATION-PACKAGE",
+        "export_manifest": {
+          "export_id": "ev-exp-g6-0001",
+          "bundle_format": "AOS-CBOR-C14N-1",
+          "wormgraph_mmr_root": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+          "receipt_chain_head_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "receipt_count": 42,
+          "signature_profile": "COSE_Sign1_Ed25519_PURE",
+          "exported_at_monotonic_ns": 3000500000
+        },
+        "independent_verification": {
+          "executor_identity": "atk-m06-executor-01",
+          "verifier_identity": "atk-m08-independent-auditor-01",
+          "self_attestation_allowed": false,
+          "independent_verifier_required": true,
+          "reproduction_status": "PENDING"
+        },
+        "epistemic_boundaries": {
+          "pref_pei_is_cryptographic_proof": false,
+          "pref_pei_is_formal_non_leakage_guarantee": false,
+          "pref_pei_disclaimer": "PREF/PEI != prova criptográfica ou garantia formal de não-vazamento",
+          "declared_epistemic_status": "SPECIFIED_DRAFT",
+          "homologation_report_ref": null,
+          "freeze_status": "FREEZE_NOT_AUTHORIZED"
+        },
+        "export_verdict": "DENIED",
+        "violation_codes": [
+          "FALSE_EPISTEMIC_PROMOTION"
+        ],
+        "evidence_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    }
+  ]
+}

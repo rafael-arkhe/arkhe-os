@@ -4220,9 +4220,9 @@ fn validate_agi_go_cross_contract_parity_and_id_resolution(
             .get("epistemic_status")
             .and_then(Value::as_str)
             .unwrap_or("");
-        if !matches!(epistemic_status, "SPECIFIED" | "SPECIFIED_DRAFT") {
+        if epistemic_status != "SPECIFIED" {
             return Err(format!(
-                "{rel_path}: x-aos-contract.epistemic_status inválido '{epistemic_status}' (esperado SPECIFIED ou SPECIFIED_DRAFT)"
+                "{rel_path}: x-aos-contract.epistemic_status inválido '{epistemic_status}' (esperado SPECIFIED)"
             ));
         }
         if let Some(lock_val) = x_aos.get("implementation_lock") {
@@ -5168,6 +5168,17 @@ fn validate_agi_go_cross_contract_enum_parity(
             ));
         }
     }
+    let evidence_epistemic_labels = extract_string_array(
+        evidence_replay,
+        "/properties/epistemic_label/enum",
+        "AGI-GO-EVIDENCE-REPLAY-001.schema.json",
+    )?;
+    if evidence_epistemic_labels != matrix.epistemic_ladder {
+        return Err(format!(
+            "AGI-GO-EVIDENCE-REPLAY-001: properties.epistemic_label.enum ({evidence_epistemic_labels:?}) diverge da escada epistêmica canônica matrix.epistemic_ladder ({:?})",
+            matrix.epistemic_ladder
+        ));
+    }
 
     for (schema_file, variant_defs) in [
         (
@@ -5406,6 +5417,50 @@ fn enforces_agi_go_cross_contract_parity_and_id_resolution() {
     .expect_err("estado permissivo ACTIVE em on_budget_exceeded.target_state deve falhar fechado");
     assert!(err_div_target.contains("estado divergente"));
 
+    let mut divergent_epistemic_label = schemas.clone();
+    divergent_epistemic_label
+        .get_mut("AGI-GO-EVIDENCE-REPLAY-001.schema.json")
+        .expect("schema evidence-replay presente")["properties"]["epistemic_label"]["enum"] =
+        json!([
+            "HYPOTHESIS",
+            "SPECIFIED",
+            "IMPLEMENTED",
+            "VERIFIED_IN_SCOPE",
+            "REPLICATED",
+            "INDEPENDENTLY_REPRODUCED"
+        ]);
+    let err_div_epistemic_content = validate_agi_go_cross_contract_enum_parity(
+        &matrix,
+        &divergent_epistemic_label,
+        &contracts_dir,
+    )
+    .expect_err(
+        "conteúdo divergente em AGI-GO-EVIDENCE-REPLAY-001#/properties/epistemic_label/enum deve falhar fechado",
+    );
+    assert!(err_div_epistemic_content.contains("epistemic_label.enum"));
+
+    let mut reordered_epistemic_label = schemas.clone();
+    reordered_epistemic_label
+        .get_mut("AGI-GO-EVIDENCE-REPLAY-001.schema.json")
+        .expect("schema evidence-replay presente")["properties"]["epistemic_label"]["enum"] =
+        json!([
+            "HYPOTHESIS",
+            "IMPLEMENTED",
+            "SPECIFIED",
+            "EXPERIMENTALLY_VALIDATED",
+            "REPLICATED",
+            "INDEPENDENTLY_REPRODUCED"
+        ]);
+    let err_div_epistemic_order = validate_agi_go_cross_contract_enum_parity(
+        &matrix,
+        &reordered_epistemic_label,
+        &contracts_dir,
+    )
+    .expect_err(
+        "ordem divergente em AGI-GO-EVIDENCE-REPLAY-001#/properties/epistemic_label/enum deve falhar fechado",
+    );
+    assert!(err_div_epistemic_order.contains("epistemic_label.enum"));
+
     // Teste negativo 3: presença de qualquer arquivo .go sob a trava F0 deve falhar fechado
     let tmp = tempfile::tempdir().expect("falha ao criar diretório temporário");
     let forged_go_dir = tmp.path().join("cmd/agi-go");
@@ -5544,6 +5599,20 @@ fn enforces_agi_go_cross_contract_parity_and_id_resolution() {
     )
     .expect_err("promoção epistêmica indevida para VERIFIED deve falhar fechado");
     assert!(err_epistemic.contains("epistemic_status"));
+
+    let mut legacy_draft_status = agi_go_schemas_by_rel.clone();
+    legacy_draft_status
+        .get_mut("docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json")
+        .expect("schema identity lineage presente")["x-aos-contract"]["epistemic_status"] =
+        json!("SPECIFIED_DRAFT");
+    let err_legacy_draft = validate_agi_go_cross_contract_parity_and_id_resolution(
+        &id_registry,
+        &legacy_draft_status,
+        &matrix,
+        &root,
+    )
+    .expect_err("x-aos-contract.epistemic_status legado SPECIFIED_DRAFT deve falhar fechado");
+    assert!(err_legacy_draft.contains("epistemic_status"));
 
     // Caso negativo 9 (#652): colisão de $id duplicado no registro de schemas.
     let temp_dup = tempfile::tempdir().expect("falha ao criar diretório temporário");

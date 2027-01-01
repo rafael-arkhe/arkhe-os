@@ -4378,6 +4378,113 @@ fn valid_polyglot_f0_frame_payload() -> Value {
     })
 }
 
+fn validate_polyglot_apl_blockers_ssot_parity(
+    baseline: &Value,
+    interop_contract: &Value,
+) -> Result<(), String> {
+    let manifest = interop_contract.get("x-aos-contract").ok_or_else(|| {
+        "x-aos-contract ausente em ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json".to_string()
+    })?;
+    let baseline_blockers = baseline
+        .get("blockers")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            "campo blockers ausente em ARKHE-POLYGLOT-BASELINE-STATUS.json".to_string()
+        })?;
+    let contract_blockers = manifest
+        .get("apl_blockers")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            "campo apl_blockers ausente em ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json"
+                .to_string()
+        })?;
+
+    let mut baseline_map: BTreeMap<&str, (&str, &str)> = BTreeMap::new();
+    let mut baseline_ids = Vec::with_capacity(baseline_blockers.len());
+    for entry in baseline_blockers {
+        let id = entry
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "entrada em baseline.blockers sem campo 'id'".to_string())?;
+        let status = entry
+            .get("status")
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("{id}: campo 'status' ausente em baseline.blockers"))?;
+        if status != "OPEN_BLOCKING" {
+            return Err(format!(
+                "violação SSOT em baseline.blockers[{id}]: status deve ser OPEN_BLOCKING (obtido '{status}')"
+            ));
+        }
+        let description = entry
+            .get("description")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| {
+                format!("{id}: campo 'description' ausente ou vazio em baseline.blockers")
+            })?;
+        if baseline_map.insert(id, (status, description)).is_some() {
+            return Err(format!("id duplicado '{id}' em baseline.blockers"));
+        }
+        baseline_ids.push(id);
+    }
+    validate_id_coverage(
+        "baseline.blockers",
+        REQUIRED_POLYGLOT_APL_BLOCKERS,
+        &baseline_ids,
+    )?;
+
+    let mut contract_map: BTreeMap<&str, (&str, &str)> = BTreeMap::new();
+    let mut contract_ids = Vec::with_capacity(contract_blockers.len());
+    for entry in contract_blockers {
+        let id = entry
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "entrada em x-aos-contract.apl_blockers sem campo 'id'".to_string())?;
+        let status = entry.get("status").and_then(Value::as_str).ok_or_else(|| {
+            format!("{id}: campo 'status' ausente em x-aos-contract.apl_blockers")
+        })?;
+        if status != "OPEN_BLOCKING" {
+            return Err(format!(
+                "violação SSOT em x-aos-contract.apl_blockers[{id}]: status deve ser OPEN_BLOCKING (obtido '{status}')"
+            ));
+        }
+        let summary = entry
+            .get("summary")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| {
+                format!("{id}: campo 'summary' ausente ou vazio em x-aos-contract.apl_blockers")
+            })?;
+        if contract_map.insert(id, (status, summary)).is_some() {
+            return Err(format!(
+                "id duplicado '{id}' em x-aos-contract.apl_blockers"
+            ));
+        }
+        contract_ids.push(id);
+    }
+    validate_id_coverage(
+        "x-aos-contract.apl_blockers",
+        REQUIRED_POLYGLOT_APL_BLOCKERS,
+        &contract_ids,
+    )?;
+
+    for blocker_id in REQUIRED_POLYGLOT_APL_BLOCKERS {
+        let b_entry = baseline_map
+            .get(blocker_id)
+            .ok_or_else(|| format!("{blocker_id} ausente em baseline.blockers"))?;
+        let c_entry = contract_map
+            .get(blocker_id)
+            .ok_or_else(|| format!("{blocker_id} ausente em x-aos-contract.apl_blockers"))?;
+        if b_entry != c_entry {
+            return Err(format!(
+                "divergência SSOT em {blocker_id}: baseline={b_entry:?} != contrato={c_entry:?}"
+            ));
+        }
+    }
+
+    Ok(())
+}
+
 /// Valida o baseline normativo da Fase F0 de interoperabilidade poliglota (`ARKHEIPC`),
 /// garantindo cobertura 1-para-1 de `APL-C01..C18`, integridade referencial para os schemas
 /// existentes em `docs/contracts/`, cabeçalho fixo `ARKHEIPC` de 84 bytes com `FRAME_DIGEST`
@@ -4841,13 +4948,82 @@ fn test_polyglot_f0_baseline_reconciliation_and_epistemic_lock() {
     for required_ci_cmd in [
         "cargo test --locked -p arkhe-ffi",
         "cargo build --locked -p arkhe-ffi",
-        "python3 bindings/python/arkhe_ffi.py",
+        "python3 -O bindings/python/arkhe_ffi.py",
     ] {
         assert!(
             contracts_guard_yml.contains(required_ci_cmd),
             "{contracts_guard_rel} deve conter o portão fail-closed `{required_ci_cmd}`"
         );
     }
+
+    // 8. Guarda consumidora SSOT fail-closed dos 15 pares (id, status, summary/description)
+    //    de APL-B01..APL-B15 entre ARKHE-POLYGLOT-BASELINE-STATUS.json e
+    //    ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json (status estrito OPEN_BLOCKING).
+    let baseline_rel = "docs/contracts/ARKHE-POLYGLOT-BASELINE-STATUS.json";
+    let baseline_status: Value = serde_json::from_str(
+        &fs::read_to_string(root.join(baseline_rel))
+            .unwrap_or_else(|e| panic!("manifesto SSOT obrigatório '{baseline_rel}' ausente: {e}")),
+    )
+    .expect("docs/contracts/ARKHE-POLYGLOT-BASELINE-STATUS.json deve ser JSON válido");
+
+    validate_polyglot_apl_blockers_ssot_parity(&baseline_status, &schema)
+        .unwrap_or_else(|err| panic!("paridade SSOT APL-B01..APL-B15 falhou: {err}"));
+
+    // Negativo SSOT 1: mutar definição de APL-B04 no baseline deve falhar explicitamente.
+    let mut mutated_b04_baseline = baseline_status.clone();
+    mutated_b04_baseline["blockers"][3]["description"] = json!(
+        "Estabilização da fronteira C-ABI em arkhe-ffi com verificação obrigatória de segurança de memória (ASan/UBSan/Miri)."
+    );
+    let err_b04_baseline =
+        validate_polyglot_apl_blockers_ssot_parity(&mutated_b04_baseline, &schema)
+            .expect_err("divergência de definição em APL-B04 no baseline deve falhar fechado");
+    assert!(
+        err_b04_baseline.contains("APL-B04"),
+        "erro deve identificar APL-B04 (obtido: {err_b04_baseline})"
+    );
+
+    // Negativo SSOT 2: mutar definição de APL-B04 no contrato de interoperabilidade deve falhar.
+    let mut mutated_b04_contract = schema.clone();
+    mutated_b04_contract["x-aos-contract"]["apl_blockers"][3]["summary"] =
+        json!("Definição divergente para APL-B04 no contrato.");
+    let err_b04_contract =
+        validate_polyglot_apl_blockers_ssot_parity(&baseline_status, &mutated_b04_contract)
+            .expect_err("divergência de definição em APL-B04 no contrato deve falhar fechado");
+    assert!(
+        err_b04_contract.contains("APL-B04"),
+        "erro deve identificar APL-B04 (obtido: {err_b04_contract})"
+    );
+
+    // Negativo SSOT 3: regressão de status OPEN_BLOCKING -> OPEN no baseline deve falhar.
+    let mut open_status_baseline = baseline_status.clone();
+    open_status_baseline["blockers"][3]["status"] = json!("OPEN");
+    let err_open_baseline =
+        validate_polyglot_apl_blockers_ssot_parity(&open_status_baseline, &schema)
+            .expect_err("regressão de status OPEN vs OPEN_BLOCKING no baseline deve falhar");
+    assert!(
+        err_open_baseline.contains("OPEN_BLOCKING"),
+        "erro deve exigir OPEN_BLOCKING (obtido: {err_open_baseline})"
+    );
+
+    // Negativo SSOT 4: regressão de status OPEN_BLOCKING -> OPEN no contrato deve falhar.
+    let mut open_status_contract = schema.clone();
+    open_status_contract["x-aos-contract"]["apl_blockers"][3]["status"] = json!("OPEN");
+    let err_open_contract =
+        validate_polyglot_apl_blockers_ssot_parity(&baseline_status, &open_status_contract)
+            .expect_err("regressão de status OPEN vs OPEN_BLOCKING no contrato deve falhar");
+    assert!(
+        err_open_contract.contains("OPEN_BLOCKING"),
+        "erro deve exigir OPEN_BLOCKING (obtido: {err_open_contract})"
+    );
+
+    // Negativo SSOT 5: regressão simultânea OPEN_BLOCKING -> OPEN em ambos os arquivos deve falhar.
+    let err_open_both =
+        validate_polyglot_apl_blockers_ssot_parity(&open_status_baseline, &open_status_contract)
+            .expect_err("regressão simultânea para OPEN em ambos os SSOTs deve falhar fechado");
+    assert!(
+        err_open_both.contains("OPEN_BLOCKING"),
+        "erro deve exigir OPEN_BLOCKING mesmo quando ambos divergem juntos (obtido: {err_open_both})"
+    );
 }
 
 // ============================================================================
@@ -7178,7 +7354,7 @@ fn validate_polyglot_baseline_status(manifest: &Value, root: &Path) -> Result<()
     }
     validate_id_coverage("contrato", REQUIRED_POLYGLOT_APL_CONTRACTS, &contract_ids)?;
 
-    // Cobertura exata de APL-B01..APL-B15 todos em estado OPEN.
+    // Cobertura exata de APL-B01..APL-B15 todos em estado OPEN_BLOCKING.
     let blockers = manifest
         .get("blockers")
         .and_then(Value::as_array)
@@ -7189,9 +7365,9 @@ fn validate_polyglot_baseline_status(manifest: &Value, root: &Path) -> Result<()
             .get("id")
             .and_then(Value::as_str)
             .ok_or_else(|| "entrada em blockers sem id".to_string())?;
-        if entry.get("status").and_then(Value::as_str) != Some("OPEN") {
+        if entry.get("status").and_then(Value::as_str) != Some("OPEN_BLOCKING") {
             return Err(format!(
-                "violação de trava poliglota: bloqueio {id} deve permanecer OPEN neste baseline"
+                "violação de trava poliglota: bloqueio {id} deve permanecer OPEN_BLOCKING neste baseline"
             ));
         }
         if entry
@@ -7395,12 +7571,19 @@ fn test_polyglot_baseline_status_lock() {
         "referência de contrato inexistente deve falhar fechado"
     );
 
-    // Negativo 5: fechar APL-B01 indevidamente no baseline inicial deve falhar.
+    // Negativo 5: fechar APL-B01 ou regredir status para OPEN no baseline inicial deve falhar.
     let mut closed_blocker = manifest.clone();
     closed_blocker["blockers"][0]["status"] = json!("CLOSED");
     assert!(
         validate_polyglot_baseline_status(&closed_blocker, &root).is_err(),
         "fechamento prematuro de APL-B01 deve ser rejeitado"
+    );
+
+    let mut legacy_open_blocker = manifest.clone();
+    legacy_open_blocker["blockers"][3]["status"] = json!("OPEN");
+    assert!(
+        validate_polyglot_baseline_status(&legacy_open_blocker, &root).is_err(),
+        "regressão de status OPEN vs OPEN_BLOCKING em APL-B04 deve ser rejeitada"
     );
 
     // Negativo 6: adulterar o contrato ARKHEIPC publicado no SSOT (header_bytes ou status FROZEN) deve falhar.
@@ -7865,6 +8048,9 @@ fn validate_polyglot_baseline_and_contract_parity(
             ));
         }
     }
+
+    // 2b. Paridade estrita 1-para-1 de APL-B01..APL-B15 (id, OPEN_BLOCKING, description == summary).
+    validate_polyglot_apl_blockers_ssot_parity(baseline, interop_contract)?;
 
     // 3. Paridade do separador de domínio ARKHE:POLYGLOT:FRAME:V1\x00 e contrato ARKHEIPC de 84B + trailer 32B.
     let frame_digest = &manifest["arkheipc_binary_spec"]["frame_digest"];

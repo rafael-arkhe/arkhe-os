@@ -277,10 +277,64 @@ def _validate_front_specific_invariants(entry: dict[str, Any], front_number: int
         )
 
     if front_number == 14:
+        citation = _require_dict(entry.get("citation"), f"{path}.citation")
+        if citation.get("arxiv_id") != EXPECTED_F14_ARXIV_ID:
+            _fail(f"{path}.citation.arxiv_id deve ser {EXPECTED_F14_ARXIV_ID!r}.")
         if entry.get("simulation_tool") != "fdtdx":
             _fail(f"{path}.simulation_tool deve ser 'fdtdx'.")
         if entry.get("physical_system") != "87Rb":
             _fail(f"{path}.physical_system deve ser '87Rb'.")
+        jp_report = _require_dict(entry.get("joint_product_report"), f"{path}.joint_product_report")
+        validate_joint_product_triad(jp_report, f"{path}.joint_product_report", is_policy=False)
+        jp_rate = _require_dict(
+            jp_report.get("rate_or_first_lens_brightness"),
+            f"{path}.joint_product_report.rate_or_first_lens_brightness",
+        )
+        if jp_rate.get("metric") != "R_pair":
+            _fail(
+                f"{path}.joint_product_report.rate_or_first_lens_brightness.metric deve ser 'R_pair'."
+            )
+        _require_bool(
+            jp_rate.get("experimentally_measured"),
+            False,
+            f"{path}.joint_product_report.rate_or_first_lens_brightness.experimentally_measured",
+        )
+        jp_fid = _require_dict(
+            jp_report.get("fidelity_or_indistinguishability"),
+            f"{path}.joint_product_report.fidelity_or_indistinguishability",
+        )
+        if jp_fid.get("metric") != "V_HOM":
+            _fail(
+                f"{path}.joint_product_report.fidelity_or_indistinguishability.metric deve ser 'V_HOM'."
+            )
+        _require_bool(
+            jp_fid.get("experimentally_measured"),
+            False,
+            f"{path}.joint_product_report.fidelity_or_indistinguishability.experimentally_measured",
+        )
+        jp_coup = _require_dict(
+            jp_report.get("coupling_efficiency_or_loss_db"),
+            f"{path}.joint_product_report.coupling_efficiency_or_loss_db",
+        )
+        if jp_coup.get("metric") != "eta_fib":
+            _fail(
+                f"{path}.joint_product_report.coupling_efficiency_or_loss_db.metric deve ser 'eta_fib'."
+            )
+        _require_close(
+            jp_coup.get("eta_fib"),
+            EXPECTED_F14_ETA_FIB,
+            f"{path}.joint_product_report.coupling_efficiency_or_loss_db.eta_fib",
+        )
+        _require_bool(
+            jp_coup.get("numerically_assumed"),
+            True,
+            f"{path}.joint_product_report.coupling_efficiency_or_loss_db.numerically_assumed",
+        )
+        _require_bool(
+            jp_coup.get("experimentally_measured"),
+            False,
+            f"{path}.joint_product_report.coupling_efficiency_or_loss_db.experimentally_measured",
+        )
 
     if front_number == 16:
         if entry.get("material_system") != "AZO33":
@@ -472,6 +526,59 @@ def validate_theory_sim_bench_registry(
         )
     if boundaries["h03_photovoltaics"].get("boundary_code") != "H03":
         _fail("boundary_non_duplication.h03_photovoltaics.boundary_code deve ser 'H03'.")
+
+    jp_policy = _require_dict(
+        root.get("physical_qubit_source_joint_product_policy"),
+        "physical_qubit_source_joint_product_policy",
+    )
+    validate_joint_product_triad(
+        jp_policy,
+        "physical_qubit_source_joint_product_policy",
+        is_policy=True,
+    )
+
+    bench_refs = _require_dict(
+        root.get("physical_qubit_sources_bench_references"),
+        "physical_qubit_sources_bench_references",
+    )
+    yb171 = _require_dict(
+        bench_refs.get("yb171_continuous_optical_tweezer_loading"),
+        "physical_qubit_sources_bench_references.yb171_continuous_optical_tweezer_loading",
+    )
+    yb_path = "physical_qubit_sources_bench_references.yb171_continuous_optical_tweezer_loading"
+    if yb171.get("physical_system") != "171Yb":
+        _fail(f"{yb_path}.physical_system deve ser '171Yb'.")
+    if yb171.get("technique") != "continuous_optical_tweezer_loading":
+        _fail(f"{yb_path}.technique deve ser 'continuous_optical_tweezer_loading'.")
+    yb_citation = _require_dict(yb171.get("citation"), f"{yb_path}.citation")
+    if yb_citation.get("arxiv_id") != EXPECTED_YB171_ARXIV_ID:
+        _fail(f"{yb_path}.citation.arxiv_id deve ser {EXPECTED_YB171_ARXIV_ID!r}.")
+    if yb171.get("regime") != "LAB_BENCH_CHARACTERIZATION_ONLY":
+        _fail(f"{yb_path}.regime deve ser 'LAB_BENCH_CHARACTERIZATION_ONLY'.")
+    if yb171.get("evidence_tier") != "TEST_SUBSTRATE_OPTICAL":
+        _fail(f"{yb_path}.evidence_tier deve ser 'TEST_SUBSTRATE_OPTICAL'.")
+    if yb171.get("protocol_homologation_status") != "BENCH_PRELIMINARY":
+        _fail(f"{yb_path}.protocol_homologation_status deve ser 'BENCH_PRELIMINARY'.")
+    for flag in FORBIDDEN_PROMOTION_FLAGS:
+        _require_bool(yb171.get(flag), False, f"{yb_path}.{flag}")
+    _require_bool(yb171.get("promotion_blocked"), True, f"{yb_path}.promotion_blocked")
+    _require_bool(
+        yb171.get("integrated_deterministic_source"),
+        False,
+        f"{yb_path}.integrated_deterministic_source",
+    )
+    _require_bool(
+        yb171.get("scalable_integrated_source_claimed"),
+        False,
+        f"{yb_path}.scalable_integrated_source_claimed",
+    )
+    yb_jp = _require_dict(yb171.get("joint_product_report"), f"{yb_path}.joint_product_report")
+    validate_joint_product_triad(yb_jp, f"{yb_path}.joint_product_report", is_policy=False)
+    _require_bool(
+        yb_jp["coupling_efficiency_or_loss_db"].get("integrated_photonic_circuit"),
+        False,
+        f"{yb_path}.joint_product_report.coupling_efficiency_or_loss_db.integrated_photonic_circuit",
+    )
 
     entries = root.get("entries")
     if not isinstance(entries, list):
@@ -739,3 +846,95 @@ def test_fails_closed_on_missing_file_or_entry_count_drift(tmp_path: Path) -> No
     duplicated_entry["entries"][-1] = copy.deepcopy(duplicated_entry["entries"][0])
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_theory_sim_bench_registry(duplicated_entry)
+
+
+def test_rejects_missing_joint_product_axis_or_single_axis_optimization() -> None:
+    """Teste consumidor obrigatório (Produto Conjunto + FRONT-14 + 171Yb):
+    rejeita fail-closed sob `python3 -O`:
+    (a) omissão de qualquer um dos 3 eixos na política global, na Frente 14 (`Morrison`,
+        `arXiv:2612.39961v1`) ou na referência de bancada `171Yb` (`arXiv:2612.40601v1`);
+    (b) `single_axis_optimization_prohibited = False`;
+    (c) promoção de FDTD (`FRONT-14`, `eta_fib = 0.97` assumido numericamente) ou da referência
+        `171Yb` a fonte determinística escalável integrada.
+    """
+    baseline = _load_registry()
+    validate_theory_sim_bench_registry(baseline)
+
+    # (a) Omissão de cada um dos 3 eixos na política global, FRONT-14 e 171Yb
+    for omitted_axis in REQUIRED_JOINT_PRODUCT_AXES:
+        policy_missing = copy.deepcopy(baseline)
+        policy_missing["physical_qubit_source_joint_product_policy"]["required_axes"] = [
+            ax for ax in REQUIRED_JOINT_PRODUCT_AXES if ax != omitted_axis
+        ]
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_theory_sim_bench_registry(policy_missing)
+
+        f14_missing = copy.deepcopy(baseline)
+        del _find_entry(f14_missing, 14)["joint_product_report"][omitted_axis]
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_theory_sim_bench_registry(f14_missing)
+
+        yb_missing = copy.deepcopy(baseline)
+        del yb_missing["physical_qubit_sources_bench_references"][
+            "yb171_continuous_optical_tweezer_loading"
+        ]["joint_product_report"][omitted_axis]
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_theory_sim_bench_registry(yb_missing)
+
+    # (b) single_axis_optimization_prohibited = False
+    policy_single = copy.deepcopy(baseline)
+    policy_single["physical_qubit_source_joint_product_policy"][
+        "single_axis_optimization_prohibited"
+    ] = False
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_theory_sim_bench_registry(policy_single)
+
+    f14_single = copy.deepcopy(baseline)
+    _find_entry(f14_single, 14)["joint_product_report"]["single_axis_optimization_prohibited"] = (
+        False
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_theory_sim_bench_registry(f14_single)
+
+    yb_single = copy.deepcopy(baseline)
+    yb_single["physical_qubit_sources_bench_references"][
+        "yb171_continuous_optical_tweezer_loading"
+    ]["joint_product_report"]["single_axis_optimization_prohibited"] = False
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_theory_sim_bench_registry(yb_single)
+
+    # (c) Promoção de FDTD (FRONT-14) ou bancada 171Yb a fonte determinística escalável integrada
+    f14_promo_lock = copy.deepcopy(baseline)
+    _find_entry(f14_promo_lock, 14)["joint_product_report"][
+        "fdtd_or_cryogenic_micro_pl_is_not_scalable_integrated_source"
+    ] = False
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_theory_sim_bench_registry(f14_promo_lock)
+
+    f14_eta_measured = copy.deepcopy(baseline)
+    _find_entry(f14_eta_measured, 14)["joint_product_report"]["coupling_efficiency_or_loss_db"][
+        "numerically_assumed"
+    ] = False
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_theory_sim_bench_registry(f14_eta_measured)
+
+    f14_scalable = copy.deepcopy(baseline)
+    _find_entry(f14_scalable, 14)["joint_product_report"]["scalable_integrated_source_claimed"] = (
+        True
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_theory_sim_bench_registry(f14_scalable)
+
+    yb_integrated = copy.deepcopy(baseline)
+    yb_integrated["physical_qubit_sources_bench_references"][
+        "yb171_continuous_optical_tweezer_loading"
+    ]["integrated_deterministic_source"] = True
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_theory_sim_bench_registry(yb_integrated)
+
+    yb_unblocked = copy.deepcopy(baseline)
+    yb_unblocked["physical_qubit_sources_bench_references"][
+        "yb171_continuous_optical_tweezer_loading"
+    ]["promotion_blocked"] = False
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_theory_sim_bench_registry(yb_unblocked)

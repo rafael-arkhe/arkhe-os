@@ -9,6 +9,7 @@
   "description": "Catálogo normativo fail-closed que registra e classifica estritamente as 21 frentes das auditorias Rodada 2 e Rodada 5 (Frentes 6, 9–18, 21–24, 26–27 e 29–32) em 4 regimes fechados (NUMERICAL_SIMULATION_ONLY, ANALYTICAL_THEORY_ONLY, LAB_BENCH_CHARACTERIZATION_ONLY e PENDING_QUANTITATIVE_INGEST), impedindo promoção silenciosa para FABRICATED_DEVICE_MEASURED, compiled_in_reality_ir=true, industrial_r2r_validated=true ou authority_eligible=true.",
   "source_artifact": "artifacts/4c417385-e402-45b4-a05d-dc870c093dcc/experimental-quantum-nanophotonics-round2-audit.md",
   "round5_source_artifact": "artifacts/fad8aa5a-5903-4d47-9222-4de906d84c8d/experimental-quantum-nanophotonics-round5-audit.md",
+  "round6_source_artifact": "artifacts/9d8b8c37-a7ab-4bcf-8b05-2808959c75e5/experimental-quantum-nanophotonics-round6-audit.md",
   "parent_evidence_contract_id": "ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2",
   "regime_taxonomy": {
     "NUMERICAL_SIMULATION_ONLY": {
@@ -68,6 +69,18 @@
     ],
     "pending_ingest_blocks_promotion": true
   },
+  "physical_qubit_source_joint_product_policy": {
+    "policy_id": "ARKHE-EXP-QNP-JOINT-PRODUCT-TRIAD-v0.1",
+    "invariant": "Taxa x Fidelidade x Acoplamento",
+    "required_axes": [
+      "rate_or_first_lens_brightness",
+      "fidelity_or_indistinguishability",
+      "coupling_efficiency_or_loss_db"
+    ],
+    "single_axis_optimization_prohibited": true,
+    "fdtd_or_cryogenic_micro_pl_is_not_scalable_integrated_source": true,
+    "epistemic_boundary": "Fontes de qubits físicos no catálogo exigem a tríade completa Taxa x Fidelidade x Acoplamento; otimização de eixo único é proibida e simulação FDTD ou caracterização em bancada não equivale a fonte determinística escalável integrada."
+  },
   "immutable_contract_refs": {
     "exp_qnp_evidence_contract_id": "https://arkhe.computer/schemas/exp-qnp/v0.2/ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2.schema.json",
     "provenance_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
@@ -89,6 +102,47 @@
       "boundary_code": "H03",
       "loop_id": "MT50apLf6HA",
       "replaces_loop": false
+    }
+  },
+  "physical_qubit_sources_bench_references": {
+    "yb171_continuous_optical_tweezer_loading": {
+      "reference_id": "REF-YB171-TWEEZER-CONTINUOUS-LOADING",
+      "physical_system": "171Yb",
+      "technique": "continuous_optical_tweezer_loading",
+      "citation": {
+        "arxiv_id": "arXiv:2612.40601v1",
+        "reference": "Carregamento contínuo de pinças ópticas em 171Yb, arXiv:2612.40601v1"
+      },
+      "regime": "LAB_BENCH_CHARACTERIZATION_ONLY",
+      "evidence_tier": "TEST_SUBSTRATE_OPTICAL",
+      "protocol_homologation_status": "BENCH_PRELIMINARY",
+      "authority_eligible": false,
+      "device_fabricated": false,
+      "compiled_in_reality_ir": false,
+      "industrial_r2r_validated": false,
+      "promotion_blocked": true,
+      "integrated_deterministic_source": false,
+      "scalable_integrated_source_claimed": false,
+      "joint_product_report": {
+        "rate_or_first_lens_brightness": {
+          "metric": "continuous_tweezer_loading_rate",
+          "regime": "lab_bench_171Yb_optical_tweezers",
+          "experimentally_measured": true
+        },
+        "fidelity_or_indistinguishability": {
+          "metric": "state_preparation_and_optical_entanglement_fidelity",
+          "regime": "lab_bench_171Yb_optical_tweezers",
+          "scalable_fault_tolerant_claimed": false
+        },
+        "coupling_efficiency_or_loss_db": {
+          "metric": "free_space_optical_tweezer_collection",
+          "integrated_photonic_circuit": false
+        },
+        "single_axis_optimization_prohibited": true,
+        "scalable_integrated_source_claimed": false,
+        "fdtd_or_cryogenic_micro_pl_is_not_scalable_integrated_source": true
+      },
+      "epistemic_boundary": "Referência de bancada de carregamento contínuo de pinças ópticas em 171Yb (arXiv:2612.40601v1); mantida sob trava estrita de não-promoção a fonte determinística escalável integrada."
     }
   },
   "entries": [
@@ -232,10 +286,32 @@
       "title": "Frente 14 — Morrison (fdtdx 87Rb)",
       "citation": {
         "authors": "Morrison",
-        "reference": "Morrison — fdtdx 87Rb"
+        "arxiv_id": "arXiv:2612.39961v1",
+        "reference": "Morrison et al., arXiv:2612.39961v1 — fdtdx 87Rb"
       },
       "simulation_tool": "fdtdx",
       "physical_system": "87Rb",
+      "joint_product_report": {
+        "rate_or_first_lens_brightness": {
+          "metric": "R_pair",
+          "regime": "numerical_fdtdx_87Rb",
+          "experimentally_measured": false
+        },
+        "fidelity_or_indistinguishability": {
+          "metric": "V_HOM",
+          "regime": "numerical_fdtdx_87Rb",
+          "experimentally_measured": false
+        },
+        "coupling_efficiency_or_loss_db": {
+          "metric": "eta_fib",
+          "eta_fib": 0.97,
+          "numerically_assumed": true,
+          "experimentally_measured": false
+        },
+        "single_axis_optimization_prohibited": true,
+        "scalable_integrated_source_claimed": false,
+        "fdtd_or_cryogenic_micro_pl_is_not_scalable_integrated_source": true
+      },
       "regime": "NUMERICAL_SIMULATION_ONLY",
       "evidence_tier": "NUMERICAL_FEM",
       "protocol_homologation_status": "NOT_HOMOLOGATED",

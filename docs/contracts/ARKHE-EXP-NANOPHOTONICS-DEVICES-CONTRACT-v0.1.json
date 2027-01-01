@@ -9,6 +9,7 @@
   "source_artifact": "artifacts/7d5b2382-977a-4842-aa24-d0942a41c5bc/experimental-quantum-nanophotonics-baseline-audit.md",
   "round2_source_artifact": "artifacts/4c417385-e402-45b4-a05d-dc870c093dcc/experimental-quantum-nanophotonics-round2-audit.md",
   "round5_source_artifact": "artifacts/fad8aa5a-5903-4d47-9222-4de906d84c8d/experimental-quantum-nanophotonics-round5-audit.md",
+  "round6_source_artifact": "artifacts/9d8b8c37-a7ab-4bcf-8b05-2808959c75e5/experimental-quantum-nanophotonics-round6-audit.md",
   "round2_execution_id": "4c417385-e402-45b4-a05d-dc870c093dcc",
   "round2_loop_id": "DSqVlhPf-uU",
   "assessment_id": "1aaf24a7-5441-496a-ae50-7e087a99cb77",
@@ -74,8 +75,31 @@
       "ZEMAX_OPRTOTAL_GT_90_AS_NBK7_CORNING_79800F_BENCH_OR_QUALIFIED_PV_MT50APLF6HA",
       "IDEAL_RAY_TRACING_ZEMAX_AS_BENCH_PRISM_DICHROIC_OR_H03_PV_QUALIFIED",
       "SR88_SINGLE_ION_WEAK_BOGOLIUBOV_AS_FAULT_TOLERANT_MULTI_QUBIT_GATE_IY9ITMBSES0",
-      "SR88_SINGLE_ION_WEAK_BOGOLIUBOV_AS_SCALABLE_LONG_CHAIN_THERMOMETRY"
+      "SR88_SINGLE_ION_WEAK_BOGOLIUBOV_AS_SCALABLE_LONG_CHAIN_THERMOMETRY",
+      "SINGLE_AXIS_QUBIT_SOURCE_OPTIMIZATION_AS_SCALABLE_PRODUCTION",
+      "FDTD_OR_CRYO_MICRO_PL_AS_SCALABLE_INTEGRATED_QUBIT_SOURCE"
     ]
+  },
+  "physical_qubit_source_joint_product_policy": {
+    "policy_id": "ARKHE-EXP-QNP-JOINT-PRODUCT-TRIAD-v0.1",
+    "invariant": "Taxa x Fidelidade x Acoplamento",
+    "required_axes": [
+      "rate_or_first_lens_brightness",
+      "fidelity_or_indistinguishability",
+      "coupling_efficiency_or_loss_db"
+    ],
+    "single_axis_optimization_prohibited": true,
+    "fdtd_or_cryogenic_micro_pl_is_not_scalable_integrated_source": true,
+    "fiber_chip_coupling_reference": {
+      "front_key": "front_20_si3n4_trident_coupler",
+      "front_ref": "FRONT-20",
+      "axis": "coupling_efficiency_or_loss_db",
+      "window_1045_1085_nm_loss_db_per_facet": 1.09,
+      "window_770_780_nm_loss_db_per_facet": 1.41,
+      "packaging_qualified": false,
+      "cpo_qualified": false
+    },
+    "epistemic_boundary": "Produção eficaz de qubits físicos exige declaração simultânea da tríade Taxa/Brilho x Fidelidade/Indistinguibilidade x Acoplamento; otimização de eixo único é proibida e micro-PL criogênica ou simulação FDTD não constituem fonte determinística escalável integrada."
   },
   "fronts": {
     "front_2_diamond_nv": {
@@ -291,10 +315,43 @@
         "g2_zero_max": 0.03,
         "hom_visibility_before": 0.25,
         "hom_visibility_after": 0.59,
+        "first_lens_brightness_pct_max": 21.0,
+        "p_charge_pct_range": [
+          64.0,
+          75.0
+        ],
         "p_loss_pct_range": {
           "min": 3.0,
           "max": 8.0
         }
+      },
+      "joint_product_report": {
+        "rate_or_first_lens_brightness": {
+          "first_lens_brightness_pct_max": 21.0,
+          "p_charge_pct_range": [
+            64.0,
+            75.0
+          ],
+          "notation": "<= 21%"
+        },
+        "fidelity_or_indistinguishability": {
+          "g2_zero_max": 0.03,
+          "hom_visibility_before": 0.25,
+          "hom_visibility_after": 0.59
+        },
+        "coupling_efficiency_or_loss_db": {
+          "regime": "cryogenic_micro_pl_first_lens_only",
+          "integrated_photonic_circuit": false,
+          "fiber_chip_coupling_reference": {
+            "front_key": "front_20_si3n4_trident_coupler",
+            "front_ref": "FRONT-20",
+            "window_1045_1085_nm_loss_db_per_facet": 1.09,
+            "window_770_780_nm_loss_db_per_facet": 1.41
+          }
+        },
+        "single_axis_optimization_prohibited": true,
+        "scalable_integrated_source_claimed": false,
+        "fdtd_or_cryogenic_micro_pl_is_not_scalable_integrated_source": true
       },
       "epistemic_boundary": "Caracterização em micro-PL criogênica (3,7 K) com gating óptico pulsado em QD InAs/GaAs não constitui fonte determinística integrada."
     },
@@ -335,6 +392,13 @@
           "MT50apLf6HA",
           "3GLRNV1z9q4"
         ],
+        "joint_product_coupling_axis": {
+          "axis": "coupling_efficiency_or_loss_db",
+          "window_1045_1085_nm_loss_db_per_facet": 1.09,
+          "window_770_780_nm_loss_db_per_facet": 1.41,
+          "single_axis_optimization_prohibited": true,
+          "fdtd_or_cryogenic_micro_pl_is_not_scalable_integrated_source": true
+        },
         "epistemic_boundary": "Perdas medidas em janelas espectrais estreitas com fibras com lente (1,09 dB/face em 1045-1085 nm; 1,41 dB/face em 770-780 nm) não representam banda contínua FDTD/FAU nem empacotamento qualificado (MT50apLf6HA) ou CPO (3GLRNV1z9q4)."
       },
       "fdtd_fau_continuous_band_numerical": {

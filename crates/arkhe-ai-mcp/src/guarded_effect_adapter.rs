@@ -386,10 +386,12 @@ impl ExecutionBrokerEffectAdapter {
         }
     }
 
-    /// Constrói o adaptador padrão do `RuntimeHttpClient`: mantém compatibilidade com
-    /// chamadas sem pacote `guarded_effect` explícito, mas impõe validação *fail-closed*
-    /// obrigatória via [`ExecutionBroker::dispatch_external_effect_guarded`] sempre que
-    /// um `guarded_effect` / [`AgiProtocolDispatchEnvelope`] for fornecido.
+    /// Constrói o adaptador padrão do `RuntimeHttpClient` em modo estrito (*fail-closed*):
+    /// mantém `require_envelope_always: true`, exigindo obrigatoriamente `guarded_effect`
+    /// com [`AgiProtocolDispatchEnvelope`] autêntico para todo
+    /// [`EffectProtectionClass::ProtectedExternalEffect`], enquanto chamadas da allowlist
+    /// fechada [`EffectProtectionClass::ReadOnlyObservational`] trafegam sem envelope
+    /// sintético e explicitamente marcadas como não-efeito.
     #[must_use]
     pub fn new_default_fail_closed_on_envelope() -> Self {
         let broker = Arc::new(ExecutionBroker::new(
@@ -398,7 +400,7 @@ impl ExecutionBrokerEffectAdapter {
         ));
         Self {
             broker,
-            require_envelope_always: false,
+            require_envelope_always: true,
         }
     }
 
@@ -434,5 +436,182 @@ impl GuardedExternalEffectAdapter for ExecutionBrokerEffectAdapter {
 
     fn requires_guarded_envelope(&self) -> bool {
         self.require_envelope_always
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    use axum::{extract::Json, http::StatusCode, routing::post, Router};
+    use serde_json::json;
+    use tokio::net::TcpListener;
+
+    use crate::rpc::RuntimeHttpClient;
+
+    #[tokio::test]
+    async fn protected_intent_without_envelope_is_rejected_while_readonly_simulation_succeeds() {
+        // 1. O adaptador padrão deve operar com `require_envelope_always: true`.
+        let default_adapter = ExecutionBrokerEffectAdapter::new_default_fail_closed_on_envelope();
+        assert!(
+            default_adapter.requires_guarded_envelope(),
+            "adaptador padrão deve exigir envelope autêntico para efeitos protegidos"
+        );
+        assert!(
+            default_adapter
+                .requires_guarded_envelope_for(EffectProtectionClass::ProtectedExternalEffect),
+            "ProtectedExternalEffect deve exigir envelope autêntico"
+        );
+        assert!(
+            !default_adapter
+                .requires_guarded_envelope_for(EffectProtectionClass::ReadOnlyObservational),
+            "ReadOnlyObservational não deve exigir envelope fabricado"
+        );
+
+        // 2. Proibição por tipo: ProtectedExternalEffect sem envelope falha fechado.
+        let missing = ClassifiedEffectDispatch::try_from_class(
+            EffectProtectionClass::ProtectedExternalEffect,
+            None,
+        )
+        .expect_err("ProtectedExternalEffect sem guarded_effect deve falhar fechado por tipo");
+        assert_eq!(missing.policy_code(), "USF_GUARDED_ENVELOPE_MISSING");
+
+        // 3. Sobe mock loopback de POST /v1/work para verificar que nenhum efeito protegido
+        //    sem envelope atinge o runtime, enquanto a simulação somente leitura sucede.
+        let captured_bodies: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+        let captured_for_rt = Arc::clone(&captured_bodies);
+        let mock_rt = Router::new().route(
+            "/v1/work",
+            post(move |Json(body): Json<Value>| {
+                let captured = Arc::clone(&captured_for_rt);
+                async move {
+                    captured.lock().unwrap().push(body);
+                    (
+                        StatusCode::OK,
+                        Json(json!({
+                            "ok": true,
+                            "effect_state": "ACKNOWLEDGED",
+                            "formal_verdict": "HOLD",
+                            "completed": false
+                        })),
+                    )
+                }
+            }),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind mock loopback runtime");
+        let addr = listener.local_addr().expect("endereço loopback");
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, mock_rt).await;
+        });
+
+        let client = RuntimeHttpClient::try_new(format!("http://{addr}"), Some("test-tok".into()))
+            .expect("cliente runtime padrão");
+
+        // 3a. Intenções protegidas (`Publish` via capability, `Publish` via proposed_work e
+        //     `intent` sem `intent_type` — default fail-closed) devem falhar fechado sem HTTP.
+        let protected_cases = vec![
+            (
+                "capability_publish",
+                json!({
+                    "prompt": "publicar artefato externo sem envelope",
+                    "capability": "publish",
+                    "tau_epistemic_label": "HIPÓTESE"
+                }),
+            ),
+            (
+                "proposed_work_publish",
+                json!({
+                    "tau_epistemic_label": "REPORTADO",
+                    "proposed_work": {
+                        "intent": {
+                            "requested_by": "mcp-caller",
+                            "intent_type": "Publish"
+                        }
+                    }
+                }),
+            ),
+            (
+                "intent_sem_intent_type_fail_closed",
+                json!({
+                    "tau_epistemic_label": "DERIVADO",
+                    "intent": {
+                        "requested_by": "mcp-caller"
+                    }
+                }),
+            ),
+        ];
+
+        for (case_name, args) in protected_cases {
+            let err = client
+                .submit_work_from_args(&args)
+                .await
+                .expect_err(&format!(
+                    "caso protegido `{case_name}` sem envelope deve falhar fechado antes do HTTP"
+                ));
+            assert!(
+                err.contains("FAIL_CLOSED"),
+                "caso protegido `{case_name}` deve retornar FAIL_CLOSED, obtido: {err}"
+            );
+        }
+
+        assert!(
+            captured_bodies.lock().unwrap().is_empty(),
+            "nenhuma intenção protegida sem envelope pode alcançar POST /v1/work"
+        );
+
+        // 3b. Simulação somente leitura (`Simulate`) e rascunho (`DraftDocument`) devem
+        //     suceder sem fabricar envelope sintético nem forjar `VerifiedInScope`,
+        //     explicitamente marcados como não-efeito.
+        let sim_resp = client
+            .submit_work_from_args(&json!({
+                "tau_epistemic_label": "HIPÓTESE",
+                "proposed_work": {
+                    "intent": {
+                        "requested_by": "mcp-observer",
+                        "intent_type": "Simulate"
+                    }
+                }
+            }))
+            .await
+            .expect("simulação observacional `Simulate` deve suceder sem envelope fabricado");
+        assert_eq!(sim_resp["ok"], json!(true));
+
+        let draft_resp = client
+            .submit_work_from_args(&json!({
+                "prompt": "simular resposta observacional sem efeitos externos",
+                "capability": "simulate",
+                "tau_epistemic_label": "REPORTADO"
+            }))
+            .await
+            .expect("prompt com capability `simulate` deve suceder sem envelope fabricado");
+        assert_eq!(draft_resp["ok"], json!(true));
+
+        let recorded = captured_bodies.lock().unwrap().clone();
+        assert_eq!(
+            recorded.len(),
+            2,
+            "apenas as 2 chamadas observacionais devem ter atingido POST /v1/work: {recorded:?}"
+        );
+        for body in &recorded {
+            assert!(
+                body.get("agi_protocol_envelope").is_none(),
+                "caminho ReadOnlyObservational não pode fabricar agi_protocol_envelope: {body}"
+            );
+            assert!(
+                !body.to_string().contains("VERIFIED_IN_SCOPE")
+                    && !body.to_string().contains("VerifiedInScope"),
+                "caminho ReadOnlyObservational não pode forjar VerifiedInScope: {body}"
+            );
+            assert_eq!(
+                body["effect_protection_class"],
+                json!("READ_ONLY_OBSERVATIONAL")
+            );
+            assert_eq!(body["non_effect"], json!(true));
+        }
+
+        server.abort();
     }
 }

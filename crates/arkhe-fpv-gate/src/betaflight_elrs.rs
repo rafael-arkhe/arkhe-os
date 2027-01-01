@@ -19,6 +19,7 @@ use crate::{
     BetaflightDiffPolicy, BetaflightSummary, ElrsProfileInput, ElrsRadioPolicy, ElrsSummary,
     FlightAuditError, FlightConfigAuditResult, ParsedBetaflightDiff, SerialPortConfig,
     BETAFLIGHT_AUX1_CHANNEL_INDEX, BETAFLIGHT_MODE_ANGLE_ID, BETAFLIGHT_MODE_ARM_ID,
+    BETAFLIGHT_VBAT_MIN_CELL_CENTIVOLTS, BETAFLIGHT_VBAT_WARNING_CELL_CENTIVOLTS,
 };
 
 const PLAINTEXT_SECRET_KEYS: &[&str] = &[
@@ -316,9 +317,19 @@ fn parse_aux_directive(tokens: &[&str], line_no: usize) -> Result<AuxRule, Fligh
     let aux_channel = parse_non_negative_i64(tokens[3], line_no, "aux", "aux_channel")?;
     let range_start = parse_non_negative_i64(tokens[4], line_no, "aux", "range_start")?;
     let range_end = parse_non_negative_i64(tokens[5], line_no, "aux", "range_end")?;
+    let mut dir = 0;
     if tokens.len() == 8 {
-        let _dir = parse_non_negative_i64(tokens[6], line_no, "aux", "dir")?;
+        let parsed_dir = parse_non_negative_i64(tokens[6], line_no, "aux", "dir")?;
+        if parsed_dir != 0 && parsed_dir != 1 {
+            return Err(FlightAuditError::new(
+                AuditErrorCode::BfParseError,
+                format!(
+                    "Linha {line_no}: valor inválido para `dir` na diretiva `aux`: `{parsed_dir}` (esperado 0 ou 1)."
+                ),
+            ));
+        }
         let _logic = parse_non_negative_i64(tokens[7], line_no, "aux", "logic")?;
+        dir = parsed_dir;
     }
     Ok(AuxRule {
         slot_index,
@@ -326,7 +337,7 @@ fn parse_aux_directive(tokens: &[&str], line_no: usize) -> Result<AuxRule, Fligh
         aux_channel,
         range_start,
         range_end,
-        dir: 0,
+        dir,
     })
 }
 
@@ -725,22 +736,77 @@ fn audit_betaflight(
         });
     }
 
-    let has_arm_aux1 = parsed.aux_rules.iter().any(|rule| {
-        rule.mode_id == BETAFLIGHT_MODE_ARM_ID
-            && rule.aux_channel == BETAFLIGHT_AUX1_CHANNEL_INDEX
-            && rule.is_active()
-    });
-    if policy.require_arm_on_aux1 && !has_arm_aux1 {
+    let active_arm_rules: Vec<&AuxRule> = parsed
+        .aux_rules
+        .iter()
+        .filter(|rule| rule.mode_id == BETAFLIGHT_MODE_ARM_ID && rule.is_active())
+        .collect();
+    let has_arm_on_aux1_channel = active_arm_rules
+        .iter()
+        .any(|rule| rule.aux_channel == BETAFLIGHT_AUX1_CHANNEL_INDEX);
+    if policy.require_arm_on_aux1 && !has_arm_on_aux1_channel {
         findings.push(AuditFinding {
             rule_id: "BF_AUX_ARM_AUX1".to_string(),
             scope: "betaflight".to_string(),
             severity: AuditSeverity::Error,
             message: "Modo ARM (mode_id=0) não encontrado com faixa ativa em AUX1 (aux_channel=0)."
                 .to_string(),
-            expected: "aux <slot> 0 0 <start> <end> (900 <= start < end <= 2100)".to_string(),
+            expected: "aux <slot> 0 0 <start> <end> 0 0 (1 slot único com margem desarmada)"
+                .to_string(),
             observed: "absent_or_invalid".to_string(),
         });
     }
+    if active_arm_rules.len() > 1 {
+        let slots_desc: Vec<String> = active_arm_rules
+            .iter()
+            .map(|r| {
+                format!(
+                    "slot={} aux=AUX{} ({}..{})",
+                    r.slot_index,
+                    r.aux_channel + 1,
+                    r.range_start,
+                    r.range_end
+                )
+            })
+            .collect();
+        findings.push(AuditFinding {
+            rule_id: "BF_AUX_ARM_MULTIPLE_SLOTS".to_string(),
+            scope: "betaflight".to_string(),
+            severity: AuditSeverity::Error,
+            message: "Múltiplos slots aux ativos configurados para o modo ARM (mode_id=0); exigido exatamente 1 slot em AUX1.".to_string(),
+            expected: "exatamente 1 slot ativo de ARM em AUX1".to_string(),
+            observed: slots_desc.join(", "),
+        });
+    }
+    for rule in &active_arm_rules {
+        if rule.dir != 0 {
+            findings.push(AuditFinding {
+                rule_id: "BF_AUX_ARM_INVERTED_LOGIC".to_string(),
+                scope: "betaflight".to_string(),
+                severity: AuditSeverity::Error,
+                message: "Modo ARM configurado com lógica invertida (dir != 0); exigida lógica normal não invertida (dir=0).".to_string(),
+                expected: "dir=0".to_string(),
+                observed: format!("slot={} dir={}", rule.slot_index, rule.dir),
+            });
+        }
+        if !rule.has_disarmed_margin() {
+            findings.push(AuditFinding {
+                rule_id: "BF_AUX_ARM_ALWAYS_ARMED".to_string(),
+                scope: "betaflight".to_string(),
+                severity: AuditSeverity::Error,
+                message: "Faixa PWM do modo ARM não preserva margem desarmada obrigatória (cobre ambos os extremos 1000..2000 µs ou não satisfaz start >= 1300 || end <= 1700).".to_string(),
+                expected: "faixa com margem desarmada (start >= 1300 ou end <= 1700, sem cobrir 1000..2000 µs)".to_string(),
+                observed: format!(
+                    "slot={} {}..{}",
+                    rule.slot_index, rule.range_start, rule.range_end
+                ),
+            });
+        }
+    }
+    let has_arm_aux1 = active_arm_rules.len() == 1
+        && active_arm_rules[0].aux_channel == BETAFLIGHT_AUX1_CHANNEL_INDEX
+        && active_arm_rules[0].dir == 0
+        && active_arm_rules[0].has_disarmed_margin();
 
     let has_angle_mode = parsed
         .aux_rules
@@ -794,6 +860,8 @@ fn audit_betaflight(
         });
     }
 
+    audit_vbat_cell_limits(&parsed.settings, &mut findings);
+
     let summary = BetaflightSummary {
         rx_serial_enabled,
         serial_rx_uarts,
@@ -807,6 +875,97 @@ fn audit_betaflight(
         props_off_failsafe_verified: effective_props_off,
     };
     (findings, summary)
+}
+
+fn audit_vbat_cell_limits(settings: &BTreeMap<String, String>, findings: &mut Vec<AuditFinding>) {
+    let min_cell_cv = match settings.get("vbat_min_cell_voltage") {
+        Some(raw) => match raw.parse::<i64>() {
+            Ok(val) if val >= BETAFLIGHT_VBAT_MIN_CELL_CENTIVOLTS => Some(val),
+            Ok(val) => {
+                findings.push(AuditFinding {
+                    rule_id: "BF_VBAT_CELL_LIMITS".to_string(),
+                    scope: "betaflight".to_string(),
+                    severity: AuditSeverity::Error,
+                    message: format!(
+                        "Tensão mínima por célula LiPo insegura em `vbat_min_cell_voltage`: {val} (< {BETAFLIGHT_VBAT_MIN_CELL_CENTIVOLTS}, equivalente a 3.0 V)."
+                    ),
+                    expected: format!(
+                        "vbat_min_cell_voltage >= {BETAFLIGHT_VBAT_MIN_CELL_CENTIVOLTS} (3.0 V)"
+                    ),
+                    observed: format!("vbat_min_cell_voltage={val}"),
+                });
+                Some(val)
+            }
+            Err(_) => {
+                findings.push(AuditFinding {
+                    rule_id: "BF_VBAT_CELL_LIMITS".to_string(),
+                    scope: "betaflight".to_string(),
+                    severity: AuditSeverity::Error,
+                    message: format!(
+                        "Valor inválido para `vbat_min_cell_voltage`: `{raw}` (esperado inteiro em centivolts >= {BETAFLIGHT_VBAT_MIN_CELL_CENTIVOLTS})."
+                    ),
+                    expected: format!("inteiro >= {BETAFLIGHT_VBAT_MIN_CELL_CENTIVOLTS} (3.0 V)"),
+                    observed: format!("vbat_min_cell_voltage={raw}"),
+                });
+                None
+            }
+        },
+        None => None,
+    };
+
+    let warning_cell_cv = match settings.get("vbat_warning_cell_voltage") {
+        Some(raw) => match raw.parse::<i64>() {
+            Ok(val) if val >= BETAFLIGHT_VBAT_WARNING_CELL_CENTIVOLTS => Some(val),
+            Ok(val) => {
+                findings.push(AuditFinding {
+                    rule_id: "BF_VBAT_CELL_LIMITS".to_string(),
+                    scope: "betaflight".to_string(),
+                    severity: AuditSeverity::Error,
+                    message: format!(
+                        "Tensão de alerta por célula LiPo insegura em `vbat_warning_cell_voltage`: {val} (< {BETAFLIGHT_VBAT_WARNING_CELL_CENTIVOLTS}, equivalente a 3.3 V)."
+                    ),
+                    expected: format!(
+                        "vbat_warning_cell_voltage >= {BETAFLIGHT_VBAT_WARNING_CELL_CENTIVOLTS} (3.3 V)"
+                    ),
+                    observed: format!("vbat_warning_cell_voltage={val}"),
+                });
+                Some(val)
+            }
+            Err(_) => {
+                findings.push(AuditFinding {
+                    rule_id: "BF_VBAT_CELL_LIMITS".to_string(),
+                    scope: "betaflight".to_string(),
+                    severity: AuditSeverity::Error,
+                    message: format!(
+                        "Valor inválido para `vbat_warning_cell_voltage`: `{raw}` (esperado inteiro em centivolts >= {BETAFLIGHT_VBAT_WARNING_CELL_CENTIVOLTS})."
+                    ),
+                    expected: format!(
+                        "inteiro >= {BETAFLIGHT_VBAT_WARNING_CELL_CENTIVOLTS} (3.3 V)"
+                    ),
+                    observed: format!("vbat_warning_cell_voltage={raw}"),
+                });
+                None
+            }
+        },
+        None => None,
+    };
+
+    if let (Some(min_cv), Some(warn_cv)) = (min_cell_cv, warning_cell_cv) {
+        if warn_cv < min_cv {
+            findings.push(AuditFinding {
+                rule_id: "BF_VBAT_CELL_LIMITS".to_string(),
+                scope: "betaflight".to_string(),
+                severity: AuditSeverity::Error,
+                message: format!(
+                    "Incoerência nos limites LiPo: `vbat_warning_cell_voltage` ({warn_cv}) é inferior a `vbat_min_cell_voltage` ({min_cv})."
+                ),
+                expected: "vbat_warning_cell_voltage >= vbat_min_cell_voltage".to_string(),
+                observed: format!(
+                    "vbat_warning_cell_voltage={warn_cv} < vbat_min_cell_voltage={min_cv}"
+                ),
+            });
+        }
+    }
 }
 
 fn audit_elrs(

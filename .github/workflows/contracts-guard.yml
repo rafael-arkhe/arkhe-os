@@ -198,6 +198,9 @@ jobs:
       - name: Run Windows 11 & WSL2 qualification gate verifier self-test (fail-closed)
         run: python3 -O scripts/verify_windows11_qualification_gate.py --self-test --json
 
+      - name: Run Juno & WSS endpoint conformance CLI self-check (fail-closed)
+        run: python3 -O tools/juno_wss_conformance.py --self-check
+
       - name: Run Juno & WSS conformance harness self-test (fail-closed)
         run: python3 -O tools/juno_wss_conformance.py --self-test --json
 

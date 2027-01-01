@@ -3416,7 +3416,7 @@ def run_self_test(registry_path: Path | None = None) -> SelfTestReport:
     )
 
 
-def _run_self_check(*, emit_json: bool = False) -> int:
+def _run_self_check(*, emit_json: bool = False, mode_label: str = "self-test") -> int:
     """Executa autoteste offline do catálogo canônico e emite saída textual ou JSON determinístico."""
     try:
         report = run_self_test()
@@ -3445,7 +3445,7 @@ def _run_self_check(*, emit_json: bool = False) -> int:
         print(canonical_self_test_report_json(report))
     else:
         print(
-            f"ok: {JUNO_CONTRACT_ID} + {WSS_CONTRACT_ID} self-test aprovado "
+            f"ok: {JUNO_CONTRACT_ID} + {WSS_CONTRACT_ID} {mode_label} aprovado "
             f"({report.total_records} registros, {report.juno_mainnet_count} juno-1, "
             f"{report.wss_registry_source_count} fontes WSS, "
             f"{report.negative_vectors_passed}/{report.negative_vectors_total} vetores negativos, "
@@ -3466,13 +3466,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument(
         "--self-test",
-        "--self-check",
         dest="self_test",
         action="store_true",
         help=(
             "Valida offline o catálogo canônico, esquemas, allowlist read-only, ausência de "
             "API keys e vetores negativos fail-closed (`--self-check` mantido como alias)."
         ),
+    )
+    parser.add_argument(
+        "--self-check",
+        dest="self_check",
+        action="store_true",
+        help="Alias retrocompatível para `--self-test`.",
     )
     parser.add_argument(
         "--json",
@@ -3516,8 +3521,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps(summary, sort_keys=True, ensure_ascii=False, indent=2))
         return 0
 
-    if args.self_test:
-        return _run_self_check(emit_json=args.json)
+    if args.self_test or args.self_check:
+        mode_label = "self-check" if (args.self_check and not args.self_test) else "self-test"
+        return _run_self_check(emit_json=args.json, mode_label=mode_label)
 
     parser.print_help()
     return 0

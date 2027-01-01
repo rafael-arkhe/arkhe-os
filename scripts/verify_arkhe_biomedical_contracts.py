@@ -4,23 +4,28 @@
 Valida em modo determinístico, 100% offline e compatível com `python3 -O` (sem uso de
 `assert` em nenhuma verificação):
 
-1. `--check-contracts`: valida o inventário fechado dos 8 contratos normativos biomédicos
+1. `--check-contracts`: valida o inventário fechado dos 10 contratos normativos biomédicos
    em `docs/contracts/ARKHE-BIOMEDICAL-*` e suas dependências somente leitura
    (`AOS-PROVENANCE-001`, `AOS-AUTH-001`, `AOS-JSON-C14N-1-PROFILE` e tabela UCD 18.0.0 NFC):
    - fechamento Draft 2020-12 (`Draft202012Validator.check_schema`, `additionalProperties: false`
-     recursivo e `unevaluatedProperties: false` em `ARKHE-BIOMEDICAL-COU-001.schema.json`);
+     recursivo e `unevaluatedProperties: false` em `ARKHE-BIOMEDICAL-COU-001.schema.json` e na
+     raiz de `ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001.schema.json`);
    - travas epistêmicas fail-closed (`ARCHITECTURE=NOT_FROZEN`, `IMPLEMENTATION=NOT_AUTHORIZED`,
-     `FREEZE=NOT_AUTHORIZED`, `CLINICAL_VALIDATION=NOT_ESTABLISHED`,
+     `DEPLOYMENT=NOT_AUTHORIZED`, `FREEZE=NOT_AUTHORIZED`, `SCHEMA_GENERATION_REMAINS_BLOCKED`,
+     `BLOCKED_PENDING_APPROVAL`, `CLINICAL_VALIDATION=NOT_ESTABLISHED`,
      `REGULATORY_QUALIFICATION=NOT_ESTABLISHED`, `REAL_PARTICIPANT_DATA=NOT_ACQUIRED`,
      `V3_SCOPE=DIGITAL_BIOMARKERS_ONLY`);
-   - paridade entre `ARKHE-BIOMEDICAL-EVIDENCE-CONTRACT-v0.1.md`,
+   - paridade entre `ARKHE-BIOMEDICAL-AI-ARCHITECTURE-v0.1.md`,
+     `ARKHE-BIOMEDICAL-THREAT-MODEL-v0.1.md`,
+     `ARKHE-BIOMEDICAL-EVIDENCE-CONTRACT-v0.1.md`,
      `ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json`,
      `ARKHE-BIOMEDICAL-COU-001.schema.json`,
      `ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001.schema.json`,
      `ARKHE-BIOMEDICAL-CANONICALIZATION-v0.1.json`,
      `ARKHE-BIOMEDICAL-INDEPENDENT-REVIEW-PACKAGES-v0.1.md`,
      `ARKHE-BIOMEDICAL-THREAT-MATRIX-v0.1.json` e
-     `ARKHE-BIOMEDICAL-THREAT-FIXTURES-v0.1.json`;
+     `ARKHE-BIOMEDICAL-THREAT-FIXTURES-v0.1.json` (incluindo defesa anti-digest laundering
+     `DEP-I05`/`F05`);
    - ausência de ponto flutuante (`type: "number"`) em `ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001`
      e paridade numérica/Unicode com `AOS-JSON-C14N-1-PROFILE.json`.
 2. `--cou-record <path>`: executa validação explícita em 4 camadas sobre um
@@ -61,7 +66,9 @@ CONTRACT_ID = "ARKHE-BIOMEDICAL-CONTRACTS-v0.1"
 REPORT_SCHEMA_VERSION = "arkhe.biomedical.contracts.verifier_report.v0.1"
 JSON_SCHEMA_DRAFT_2020_12 = "https://json-schema.org/draft/2020-12/schema"
 
-# Inventário fechado dos 8 artefatos biomédicos normativos.
+# Inventário fechado dos 10 artefatos biomédicos normativos.
+AI_ARCHITECTURE_REL = Path("docs/contracts/ARKHE-BIOMEDICAL-AI-ARCHITECTURE-v0.1.md")
+THREAT_MODEL_REL = Path("docs/contracts/ARKHE-BIOMEDICAL-THREAT-MODEL-v0.1.md")
 EVIDENCE_CONTRACT_REL = Path("docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-CONTRACT-v0.1.md")
 EVIDENCE_POLICY_REL = Path("docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json")
 COU_SCHEMA_REL = Path("docs/contracts/ARKHE-BIOMEDICAL-COU-001.schema.json")
@@ -75,6 +82,8 @@ THREAT_FIXTURES_REL = Path("docs/contracts/ARKHE-BIOMEDICAL-THREAT-FIXTURES-v0.1
 REGISTRY_MANIFEST_REL = Path("docs/contracts/ARKHE-BIOMEDICAL-SCHEMA-REGISTRY-MANIFEST-v0.1.json")
 
 BIOMEDICAL_CONTRACT_INVENTORY: tuple[Path, ...] = (
+    AI_ARCHITECTURE_REL,
+    THREAT_MODEL_REL,
     EVIDENCE_CONTRACT_REL,
     EVIDENCE_POLICY_REL,
     COU_SCHEMA_REL,
@@ -106,12 +115,21 @@ EXPECTED_PROVENANCE_DIGEST_REF = f"{EXPECTED_PROVENANCE_SCHEMA_ID}#/$defs/Prefix
 EXPECTED_EPISTEMIC_LOCKS: dict[str, str] = {
     "ARCHITECTURE": "NOT_FROZEN",
     "IMPLEMENTATION": "NOT_AUTHORIZED",
+    "DEPLOYMENT": "NOT_AUTHORIZED",
     "FREEZE": "NOT_AUTHORIZED",
     "CLINICAL_VALIDATION": "NOT_ESTABLISHED",
     "REGULATORY_QUALIFICATION": "NOT_ESTABLISHED",
     "REAL_PARTICIPANT_DATA": "NOT_ACQUIRED",
     "V3_SCOPE": "DIGITAL_BIOMARKERS_ONLY",
 }
+
+EXPECTED_ARCH_PLANES: tuple[str, ...] = ("P1", "P2", "P3", "P4", "P5", "P6", "PT")
+EXPECTED_ARCH_DOMAINS: tuple[str, ...] = ("B01", "B02", "B03")
+EXPECTED_THREAT_MODEL_INVARIANTS: tuple[str, ...] = tuple(f"BIO-TM-I{i:02d}" for i in range(1, 11))
+COU_DIGEST_DOMAIN_SEPARATOR = b"ARKHE:BIOMEDICAL:COU:V1\x00"
+COU_DIGEST_EXCLUDED_FIELDS: frozenset[str] = frozenset(
+    {"cou_digest", "signature_refs", "signature_envelope"}
+)
 
 EXPECTED_BIO_E_INVARIANTS: tuple[str, ...] = tuple(f"BIO-E-I{i:02d}" for i in range(1, 11))
 EXPECTED_BIO_CORE_INVARIANTS: tuple[str, ...] = tuple(f"BIO-I{i:02d}" for i in range(1, 16))
@@ -421,11 +439,45 @@ def _extract_table_first_column_codes(block: str) -> list[str]:
         if (
             not first
             or first.startswith("---")
-            or first in ("Invariante", "Nível", "Código", "Resolução")
+            or first
+            in (
+                "Invariante",
+                "Nível",
+                "Código",
+                "Resolução",
+                "Plano",
+                "Fronteira",
+                "Estado",
+                "Vetor",
+            )
         ):
             continue
         codes.append(first)
     return codes
+
+
+def _extract_markdown_table_rows(block: str) -> list[list[str]]:
+    rows: list[list[str]] = []
+    for raw_line in block.splitlines():
+        line = raw_line.strip()
+        if not line.startswith("|"):
+            continue
+        cells = [cell.strip().strip("`").strip() for cell in line.strip("|").split("|")]
+        if not cells or not cells[0] or cells[0].startswith("---"):
+            continue
+        if cells[0] in (
+            "Invariante",
+            "Nível",
+            "Código",
+            "Resolução",
+            "Plano",
+            "Fronteira",
+            "Estado",
+            "Vetor",
+        ):
+            continue
+        rows.append(cells)
+    return rows
 
 
 def _check_closed_objects(
@@ -615,8 +667,277 @@ def compute_cou_digest(payload: dict[str, Any]) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Validação dos 8 contratos biomédicos em disco
+# Validação dos 10 contratos biomédicos em disco
 # ---------------------------------------------------------------------------
+
+
+def validate_ai_architecture_doc(doc_text: str) -> list[Violation]:
+    """Valida docs/contracts/ARKHE-BIOMEDICAL-AI-ARCHITECTURE-v0.1.md em modo fail-closed."""
+    violations: list[Violation] = []
+    for forbidden_redef in (
+        *FORBIDDEN_REDEFINITION_TOKENS,
+        "SCHEMA_GENERATION_UNBLOCKED_FOR_V0_2_DRAFT",
+    ):
+        if forbidden_redef in doc_text:
+            violations.append(
+                Violation(
+                    "AI_ARCH_REDEFINITION_FORBIDDEN",
+                    f"termo ou promoção proibida detectada em AI-ARCHITECTURE: {forbidden_redef!r}",
+                )
+            )
+
+    arch_markers: dict[str, tuple[str, str]] = {
+        "epistemic_state": (
+            "<!-- BEGIN: BIO-ARCH-EPISTEMIC-STATE -->",
+            "<!-- END: BIO-ARCH-EPISTEMIC-STATE -->",
+        ),
+        "planes": ("<!-- BEGIN: BIO-ARCH-PLANES -->", "<!-- END: BIO-ARCH-PLANES -->"),
+        "domains": ("<!-- BEGIN: BIO-ARCH-DOMAINS -->", "<!-- END: BIO-ARCH-DOMAINS -->"),
+        "invariants": ("<!-- BEGIN: BIO-ARCH-INVARIANTS -->", "<!-- END: BIO-ARCH-INVARIANTS -->"),
+    }
+    blocks: dict[str, str] = {}
+    for name, (begin, end) in arch_markers.items():
+        try:
+            blocks[name] = _extract_delimited_block(doc_text, begin, end)
+        except BiomedicalVerifierError as exc:
+            violations.append(Violation(exc.code, exc.message))
+
+    if violations:
+        return violations
+
+    epistemic_block = blocks["epistemic_state"]
+    for lock in (
+        "ARKHE-BIOMEDICAL-AI-ARCHITECTURE-v0.1",
+        "SPECIFIED_DRAFT",
+        "SCHEMA_GENERATION_REMAINS_BLOCKED",
+        "BLOCKED_PENDING_APPROVAL",
+        "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
+        "V3_SCOPE=DIGITAL_BIOMARKERS_ONLY",
+        "ARCHITECTURE=NOT_FROZEN",
+        "IMPLEMENTATION=NOT_AUTHORIZED",
+        "DEPLOYMENT=NOT_AUTHORIZED",
+        "FREEZE=NOT_AUTHORIZED",
+        "CLINICAL_RELEASE=NOT_AUTHORIZED",
+        "CLINICAL_VALIDATION=NOT_ESTABLISHED",
+        "REGULATORY_QUALIFICATION=NOT_ESTABLISHED",
+        "REAL_PARTICIPANT_DATA=NOT_ACQUIRED",
+        "AUTONOMOUS_CLINICAL_DECISION=NOT_AUTHORIZED",
+        "REAL_PATIENT_PHI=NOT_AUTHORIZED",
+        "SELF_VERIFICATION=FORBIDDEN",
+        "ACTION_GATE_BYPASS=FORBIDDEN",
+        "PRODUCTION_CODE_IN_DELIVERY=FORBIDDEN",
+        "FAIL_CLOSED_VERDICT=INDETERMINATE",
+    ):
+        if lock not in epistemic_block:
+            violations.append(
+                Violation(
+                    "EPISTEMIC_LOCK_MISSING",
+                    f"trava epistêmica obrigatória ausente em BIO-ARCH-EPISTEMIC-STATE: {lock}",
+                )
+            )
+    for forbidden in FORBIDDEN_PROMOTION_TOKENS:
+        if forbidden in epistemic_block:
+            violations.append(
+                Violation(
+                    "EPISTEMIC_PROMOTION_FORBIDDEN",
+                    f"promoção proibida detectada em BIO-ARCH-EPISTEMIC-STATE: {forbidden!r}",
+                )
+            )
+
+    for block_key, expected_seq, label in (
+        ("planes", EXPECTED_ARCH_PLANES, "BIO-ARCH-PLANES"),
+        ("domains", EXPECTED_ARCH_DOMAINS, "BIO-ARCH-DOMAINS"),
+        ("invariants", EXPECTED_BIO_CORE_INVARIANTS, "BIO-ARCH-INVARIANTS"),
+    ):
+        actual = _extract_table_first_column_codes(blocks[block_key])
+        if tuple(actual) != expected_seq:
+            violations.append(
+                Violation(
+                    "DOC_SEQUENCE_DRIFT",
+                    f"{label}: sequência divergente (esperado={expected_seq}, obtido={tuple(actual)})",
+                )
+            )
+
+    if "Plano Transversal" not in blocks["planes"]:
+        violations.append(
+            Violation(
+                "AI_ARCH_PT_MISSING",
+                "BIO-ARCH-PLANES deve declarar explicitamente o Plano Transversal (PT)",
+            )
+        )
+    for token in (
+        "DRUG_DISCOVERY",
+        "CLINICAL_TRIALS",
+        "DIGITAL_BIOMARKERS",
+        "DiMe_V3",
+        "DiMe_V3_PLUS",
+        "NOT_APPLICABLE_AS_PRIMARY_FRAMEWORK",
+        "V3_SCOPE=DIGITAL_BIOMARKERS_ONLY",
+    ):
+        if token not in blocks["domains"]:
+            violations.append(
+                Violation(
+                    "AI_ARCH_DOMAIN_DRIFT",
+                    f"token obrigatório ausente em BIO-ARCH-DOMAINS: {token}",
+                )
+            )
+
+    return violations
+
+
+def validate_threat_model_doc(
+    doc_text: str,
+    matrix: dict[str, Any],
+    fixtures_doc: dict[str, Any],
+) -> list[Violation]:
+    """Valida docs/contracts/ARKHE-BIOMEDICAL-THREAT-MODEL-v0.1.md em paridade com matriz e fixtures."""
+    violations: list[Violation] = []
+    tm_markers: dict[str, tuple[str, str]] = {
+        "epistemic_state": (
+            "<!-- BEGIN: BIO-TM-EPISTEMIC-STATE -->",
+            "<!-- END: BIO-TM-EPISTEMIC-STATE -->",
+        ),
+        "trust_boundaries": (
+            "<!-- BEGIN: BIO-TM-TRUST-BOUNDARIES -->",
+            "<!-- END: BIO-TM-TRUST-BOUNDARIES -->",
+        ),
+        "response_states": (
+            "<!-- BEGIN: BIO-TM-RESPONSE-STATES -->",
+            "<!-- END: BIO-TM-RESPONSE-STATES -->",
+        ),
+        "threats": ("<!-- BEGIN: BIO-TM-THREATS -->", "<!-- END: BIO-TM-THREATS -->"),
+        "invariants": ("<!-- BEGIN: BIO-TM-INVARIANTS -->", "<!-- END: BIO-TM-INVARIANTS -->"),
+    }
+    blocks: dict[str, str] = {}
+    for name, (begin, end) in tm_markers.items():
+        try:
+            blocks[name] = _extract_delimited_block(doc_text, begin, end)
+        except BiomedicalVerifierError as exc:
+            violations.append(Violation(exc.code, exc.message))
+
+    if violations:
+        return violations
+
+    epistemic_block = blocks["epistemic_state"]
+    for lock in (
+        "ARKHE-BIOMEDICAL-THREAT-MODEL-v0.1",
+        "SPECIFIED_DRAFT",
+        "SCHEMA_GENERATION_REMAINS_BLOCKED",
+        "BLOCKED_PENDING_APPROVAL",
+        "V3_SCOPE=DIGITAL_BIOMARKERS_ONLY",
+        "ARCHITECTURE=NOT_FROZEN",
+        "IMPLEMENTATION=NOT_AUTHORIZED",
+        "DEPLOYMENT=NOT_AUTHORIZED",
+        "CLINICAL_DEPLOYMENT=NOT_AUTHORIZED",
+        "HUMAN_PATIENT_DATA=NOT_AUTHORIZED",
+        "WET_LAB_EXECUTION=NOT_AUTHORIZED",
+        "DIAGNOSTIC_AUTONOMY=NOT_AUTHORIZED",
+        "FREEZE=NOT_AUTHORIZED",
+        "FAIL_CLOSED_VERDICT=INDETERMINATE",
+    ):
+        if lock not in epistemic_block:
+            violations.append(
+                Violation(
+                    "EPISTEMIC_LOCK_MISSING",
+                    f"trava epistêmica obrigatória ausente em BIO-TM-EPISTEMIC-STATE: {lock}",
+                )
+            )
+    for forbidden in FORBIDDEN_PROMOTION_TOKENS:
+        if forbidden in epistemic_block:
+            violations.append(
+                Violation(
+                    "EPISTEMIC_PROMOTION_FORBIDDEN",
+                    f"promoção proibida detectada em BIO-TM-EPISTEMIC-STATE: {forbidden!r}",
+                )
+            )
+
+    tb_rows = _extract_markdown_table_rows(blocks["trust_boundaries"])
+    if tuple(row[0] for row in tb_rows) != EXPECTED_TRUST_BOUNDARIES:
+        violations.append(
+            Violation(
+                "THREAT_MODEL_TB_DRIFT",
+                f"fronteiras TB-01..TB-05 divergentes no threat model: {tuple(row[0] for row in tb_rows)}",
+            )
+        )
+
+    rs_rows = _extract_markdown_table_rows(blocks["response_states"])
+    if tuple(row[0] for row in rs_rows) != EXPECTED_RESPONSE_STATES:
+        violations.append(
+            Violation(
+                "THREAT_MODEL_STATES_DRIFT",
+                f"5 estados de resposta divergentes no threat model: {tuple(row[0] for row in rs_rows)}",
+            )
+        )
+
+    threat_rows = _extract_markdown_table_rows(blocks["threats"])
+    if tuple(row[0] for row in threat_rows) != EXPECTED_THREAT_IDS:
+        violations.append(
+            Violation(
+                "THREAT_MODEL_THREATS_DRIFT",
+                "catálogo BIO-T01..BIO-T15 divergente em BIO-TM-THREATS",
+            )
+        )
+    else:
+        matrix_threats = {item.get("id"): item for item in matrix.get("threats", [])}
+        for row in threat_rows:
+            if len(row) < 7:
+                violations.append(
+                    Violation(
+                        "THREAT_MODEL_PARITY_DRIFT",
+                        f"linha malformada em BIO-TM-THREATS: {row!r}",
+                    )
+                )
+                continue
+            tid, domain, tb_id, stride, severity, resp_state, test_id = row[:7]
+            expected = matrix_threats.get(tid)
+            if expected is None or (domain, tb_id, stride, severity, resp_state, test_id) != (
+                expected.get("domain"),
+                expected.get("trust_boundary_id"),
+                expected.get("stride_category"),
+                expected.get("severity"),
+                expected.get("expected_response_state"),
+                expected.get("test_id"),
+            ):
+                violations.append(
+                    Violation(
+                        "THREAT_MODEL_PARITY_DRIFT",
+                        f"divergência de paridade entre threat model e matriz JSON em {tid}",
+                    )
+                )
+
+    inv_rows = _extract_markdown_table_rows(blocks["invariants"])
+    if tuple(row[0] for row in inv_rows) != EXPECTED_THREAT_MODEL_INVARIANTS:
+        violations.append(
+            Violation(
+                "THREAT_MODEL_INVARIANTS_DRIFT",
+                "invariantes BIO-TM-I01..BIO-TM-I10 divergentes em BIO-TM-INVARIANTS",
+            )
+        )
+    else:
+        fixture_invs = {
+            item.get("invariant_id"): item for item in fixtures_doc.get("invariants", [])
+        }
+        for row in inv_rows:
+            if len(row) < 2:
+                violations.append(
+                    Violation(
+                        "THREAT_MODEL_PARITY_DRIFT",
+                        f"linha malformada em BIO-TM-INVARIANTS: {row!r}",
+                    )
+                )
+                continue
+            inv_id, tb_id = row[0], row[1]
+            expected_inv = fixture_invs.get(inv_id)
+            if expected_inv is None or tb_id != expected_inv.get("trust_boundary_id"):
+                violations.append(
+                    Violation(
+                        "THREAT_MODEL_PARITY_DRIFT",
+                        f"fronteira divergente em {inv_id}: doc={tb_id!r}, "
+                        f"fixtures={expected_inv.get('trust_boundary_id') if expected_inv else None!r}",
+                    )
+                )
+
+    return violations
 
 
 def validate_evidence_contract_doc(doc_text: str) -> list[Violation]:
@@ -864,6 +1185,113 @@ def validate_digital_biomarkers_schema(db_schema: dict[str, Any]) -> list[Violat
         forbid_number_type=True,
     )
 
+    defs = db_schema.get("$defs", {})
+
+    # Tripé de denominadores em BIAS_AUDIT_RECORD (PR #839)
+    bias_denom = defs.get("BiasAuditGroups12", {}).get("properties", {}).get("denominators", {})
+    bias_denom_props = bias_denom.get("properties", {})
+    bias_denom_req = set(bias_denom.get("required", []))
+    for denom_field in ("eligible_count", "observed_count", "analyzed_count"):
+        if denom_field not in bias_denom_props or denom_field not in bias_denom_req:
+            violations.append(
+                Violation(
+                    "DB_BIAS_DENOMINATOR_TRIPLET_MISSING",
+                    f"BiasAuditGroups12.denominators deve declarar e exigir {denom_field!r}",
+                )
+            )
+
+    # Bloqueio explícito de conclusão universal EQUITABLE (PR #839)
+    disparity_def = defs.get("BiasDisparityState", {})
+    if disparity_def.get("not") != {"const": "EQUITABLE"} or "EQUITABLE" in disparity_def.get(
+        "enum", []
+    ):
+        violations.append(
+            Violation(
+                "DB_EQUITABLE_BLOCK_MISSING",
+                "BiasDisparityState deve conter not: {'const': 'EQUITABLE'} e excluir EQUITABLE do enum",
+            )
+        )
+
+    # Regra correlation_is_not_standalone_agreement e destination_cou_status (PR #849)
+    bridging_props = defs.get("BridgingGroups13", {}).get("properties", {})
+    results_unc = bridging_props.get("results_and_uncertainty", {})
+    results_unc_props = results_unc.get("properties", {})
+    results_unc_req = set(results_unc.get("required", []))
+    if (
+        "correlation_only" not in results_unc_props
+        or "correlation_only" not in results_unc_req
+        or "agreement_metric_present" not in results_unc_props
+        or "agreement_metric_present" not in results_unc_req
+    ):
+        violations.append(
+            Violation(
+                "DB_CORRELATION_AGREEMENT_GUARD_MISSING",
+                "BridgingGroups13.results_and_uncertainty deve exigir correlation_only e "
+                "agreement_metric_present (correlation_is_not_standalone_agreement)",
+            )
+        )
+
+    bridging_all_of = defs.get("BRIDGING_TEST_RECORD", {}).get("allOf", [])
+    has_corr_equiv_guard = any(
+        (
+            branch.get("then", {})
+            .get("properties", {})
+            .get("bridging_groups", {})
+            .get("properties", {})
+            .get("results_and_uncertainty", {})
+            .get("properties", {})
+            .get("correlation_only")
+            == {"const": False}
+            and branch.get("then", {})
+            .get("properties", {})
+            .get("bridging_groups", {})
+            .get("properties", {})
+            .get("results_and_uncertainty", {})
+            .get("properties", {})
+            .get("agreement_metric_present")
+            == {"const": True}
+        )
+        for branch in bridging_all_of
+        if isinstance(branch, dict)
+    )
+    if not has_corr_equiv_guard:
+        violations.append(
+            Violation(
+                "DB_CORRELATION_AGREEMENT_GUARD_MISSING",
+                "BRIDGING_TEST_RECORD.allOf deve impedir equivalência sob correlation_only=true "
+                "ou agreement_metric_present=false",
+            )
+        )
+
+    bridging_conclusion = bridging_props.get("bridging_conclusion", {})
+    dest_status_schema = bridging_conclusion.get("properties", {}).get("destination_cou_status", {})
+    has_dest_cou_lock = any(
+        (
+            branch.get("then", {})
+            .get("properties", {})
+            .get("bridging_groups", {})
+            .get("properties", {})
+            .get("bridging_conclusion", {})
+            .get("properties", {})
+            .get("destination_cou_status")
+            == {"const": "NOT_ESTABLISHED"}
+        )
+        for branch in bridging_all_of
+        if isinstance(branch, dict)
+    )
+    if (
+        "destination_cou_status" not in bridging_conclusion.get("required", [])
+        or "NOT_ESTABLISHED" not in dest_status_schema.get("enum", [])
+        or not has_dest_cou_lock
+    ):
+        violations.append(
+            Violation(
+                "DB_DESTINATION_COU_STATUS_MISSING",
+                "BridgingGroups13.bridging_conclusion deve exigir destination_cou_status com "
+                "trava NOT_ESTABLISHED em BRIDGING_TEST_RECORD.allOf",
+            )
+        )
+
     meta = db_schema.get("x-arkhe-contract", {})
     if meta.get("contract_id") != "ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001":
         violations.append(Violation("DB_META_DRIFT", "contract_id divergente no schema DB"))
@@ -1104,7 +1532,15 @@ def validate_threat_matrix_and_fixtures(
                 )
             )
             continue
-        # DEP-I05: recálculo JCS/SHA-256 real do cou_digest declarado em cada fixture
+        # Defesa anti-digest laundering (DEP-I05/F05): recálculo JCS/SHA-256 real em cada fixture
+        digest_state = payload.get("digest_verification_state")
+        if digest_state == "DIGEST_MISMATCH":
+            violations.append(
+                Violation(
+                    "THREAT_FIXTURE_DIGEST_LAUNDERING",
+                    f"{fid}: digest_verification_state == DIGEST_MISMATCH rejeitado fail-closed",
+                )
+            )
         try:
             recomputed_digest = compute_cou_digest(payload)
         except BiomedicalVerifierError as exc:
@@ -1121,9 +1557,9 @@ def validate_threat_matrix_and_fixtures(
             ):
                 violations.append(
                     Violation(
-                        "THREAT_FIXTURE_DIGEST_MISMATCH",
-                        f"{fid}: cou_digest declarado ({declared_digest!r}) diverge do recálculo "
-                        f"JCS/SHA-256 ({recomputed_digest!r}) [DEP-I05]",
+                        "THREAT_FIXTURE_DIGEST_LAUNDERING",
+                        f"{fid}: digest laundering detectado (DEP-I05/F05); "
+                        f"declarado={declared_digest!r}, recalculado={recomputed_digest!r}",
                     )
                 )
         l1_errors = list(cou_validator.iter_errors(payload))
@@ -1739,6 +2175,8 @@ def run_self_test(
     policy: dict[str, Any],
     evidence_doc_text: str,
     *,
+    ai_arch_doc_text: str | None = None,
+    threat_model_doc_text: str | None = None,
     registry_manifest: dict[str, Any] | None = None,
     threat_matrix: dict[str, Any] | None = None,
     threat_fixtures: dict[str, Any] | None = None,
@@ -1869,7 +2307,7 @@ def run_self_test(
         else f"esperado L2_MISSING_REQUIRED_DNP, obtido {b3_l2_codes}",
     )
 
-    # Casos negativos: adulteração de travas epistêmicas no documento normativo
+    # Casos negativos: adulteração de travas epistêmicas nos documentos pré-gate (PR #838 / #858)
     for case_name, target_token, replacement_token in (
         (
             "negative_doc_epistemic_promotion_rejected",
@@ -1901,36 +2339,74 @@ def run_self_test(
             "rejeitado fail-closed" if doc_ok else f"não rejeitado: {doc_codes}",
         )
 
-    # Caso negativo DEP-I05: digest laundering em fixture (formato sha256 válido, hash forjado)
-    if threat_matrix is not None and threat_fixtures is not None:
-        laundered_fixtures = copy.deepcopy(threat_fixtures)
-        laundered_fixtures["fixtures"][0]["cou_payload"]["cou_digest"] = "sha256:" + "0" * 64
-        fx_errs = validate_threat_matrix_and_fixtures(
-            threat_matrix, laundered_fixtures, cou_validator
+    if ai_arch_doc_text is not None:
+        tampered_arch = ai_arch_doc_text.replace(
+            "DEPLOYMENT=NOT_AUTHORIZED", "DEPLOYMENT=AUTHORIZED", 1
         )
-        fx_codes = [e.code for e in fx_errs]
-        fx_ok = "THREAT_FIXTURE_DIGEST_MISMATCH" in fx_codes
+        arch_codes = [e.code for e in validate_ai_architecture_doc(tampered_arch)]
+        arch_ok = tampered_arch != ai_arch_doc_text and (
+            "EPISTEMIC_PROMOTION_FORBIDDEN" in arch_codes or "EPISTEMIC_LOCK_MISSING" in arch_codes
+        )
         record_case(
-            "negative_fixture_digest_laundering_rejected",
-            fx_ok,
-            "rejeitado com THREAT_FIXTURE_DIGEST_MISMATCH"
-            if fx_ok
-            else f"esperado THREAT_FIXTURE_DIGEST_MISMATCH, obtido {fx_codes}",
+            "negative_ai_arch_doc_deployment_authorized_rejected",
+            arch_ok,
+            "rejeitado fail-closed" if arch_ok else f"não rejeitado: {arch_codes}",
         )
 
-    # Caso negativo: remoção de unevaluatedProperties: false na raiz do schema DB
+    if (
+        threat_model_doc_text is not None
+        and threat_matrix is not None
+        and threat_fixtures is not None
+    ):
+        tampered_tm = threat_model_doc_text.replace(
+            "DEPLOYMENT=NOT_AUTHORIZED", "DEPLOYMENT=AUTHORIZED", 1
+        )
+        tm_codes = [
+            e.code for e in validate_threat_model_doc(tampered_tm, threat_matrix, threat_fixtures)
+        ]
+        tm_ok = tampered_tm != threat_model_doc_text and (
+            "EPISTEMIC_PROMOTION_FORBIDDEN" in tm_codes or "EPISTEMIC_LOCK_MISSING" in tm_codes
+        )
+        record_case(
+            "negative_threat_model_doc_deployment_authorized_rejected",
+            tm_ok,
+            "rejeitado fail-closed" if tm_ok else f"não rejeitado: {tm_codes}",
+        )
+
+    # Caso negativo anti-digest laundering (DEP-I05/F05, PR #850 / #854)
+    if threat_matrix is not None and threat_fixtures is not None:
+        tampered_fixtures = copy.deepcopy(threat_fixtures)
+        tampered_fixtures["fixtures"][0]["cou_payload"]["cou_digest"] = "sha256:" + "0" * 64
+        tampered_fixtures["fixtures"][0]["cou_payload"]["digest_verification_state"] = (
+            "DIGEST_MATCH"
+        )
+        dl_codes = [
+            e.code
+            for e in validate_threat_matrix_and_fixtures(
+                threat_matrix, tampered_fixtures, cou_validator
+            )
+        ]
+        dl_ok = "THREAT_FIXTURE_DIGEST_LAUNDERING" in dl_codes
+        record_case(
+            "negative_threat_fixture_digest_laundering_rejected",
+            dl_ok,
+            "rejeitado com THREAT_FIXTURE_DIGEST_LAUNDERING"
+            if dl_ok
+            else f"esperado THREAT_FIXTURE_DIGEST_LAUNDERING, obtido {dl_codes}",
+        )
+
+    # Caso negativo Digital Biomarkers: remoção de unevaluatedProperties: false na raiz (PR #839)
     if db_schema is not None:
         tampered_db_schema = copy.deepcopy(db_schema)
         tampered_db_schema.pop("unevaluatedProperties", None)
-        db_errs = validate_digital_biomarkers_schema(tampered_db_schema)
-        db_codes = [e.code for e in db_errs]
-        db_ok = "SCHEMA_UNEVALUATED_NOT_CLOSED" in db_codes
+        db_root_codes = [e.code for e in validate_digital_biomarkers_schema(tampered_db_schema)]
+        db_root_ok = "SCHEMA_UNEVALUATED_NOT_CLOSED" in db_root_codes
         record_case(
-            "negative_db_schema_root_unevaluated_missing_rejected",
-            db_ok,
+            "negative_db_schema_missing_root_unevaluated_rejected",
+            db_root_ok,
             "rejeitado com SCHEMA_UNEVALUATED_NOT_CLOSED"
-            if db_ok
-            else f"esperado SCHEMA_UNEVALUATED_NOT_CLOSED, obtido {db_codes}",
+            if db_root_ok
+            else f"esperado SCHEMA_UNEVALUATED_NOT_CLOSED, obtido {db_root_codes}",
         )
 
     # Casos negativos C14N estrito (float e chave duplicada)
@@ -2028,7 +2504,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--check-contracts",
         action="store_true",
-        help="Valida os 8 contratos biomédicos em docs/contracts/ARKHE-BIOMEDICAL-*.",
+        help="Valida os 10 contratos biomédicos em docs/contracts/ARKHE-BIOMEDICAL-*.",
     )
     parser.add_argument(
         "--cou-record",
@@ -2094,6 +2570,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     self_test_summary: dict[str, Any] | None = None
 
     try:
+        ai_arch_doc_text, ai_arch_doc_sha = _load_text_file(repo_root / AI_ARCHITECTURE_REL)
+        artifacts_meta.append({"path": AI_ARCHITECTURE_REL.as_posix(), "sha256": ai_arch_doc_sha})
+
+        threat_model_doc_text, threat_model_doc_sha = _load_text_file(repo_root / THREAT_MODEL_REL)
+        artifacts_meta.append({"path": THREAT_MODEL_REL.as_posix(), "sha256": threat_model_doc_sha})
+
         evidence_doc_text, evidence_doc_sha = _load_text_file(repo_root / EVIDENCE_CONTRACT_REL)
         artifacts_meta.append(
             {"path": EVIDENCE_CONTRACT_REL.as_posix(), "sha256": evidence_doc_sha}
@@ -2129,8 +2611,13 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         cou_validator = build_cou_l1_validator(cou_schema, provenance_schema, auth_schema)
 
-        # Executa todas as verificações dos contratos biomédicos e do manifesto imutável
+        # Executa todas as verificações dos 10 contratos biomédicos e do manifesto imutável
         check_groups: tuple[tuple[str, list[Violation]], ...] = (
+            ("ai_architecture_doc", validate_ai_architecture_doc(ai_arch_doc_text)),
+            (
+                "threat_model_doc",
+                validate_threat_model_doc(threat_model_doc_text, threat_matrix, threat_fixtures),
+            ),
             ("evidence_contract_doc", validate_evidence_contract_doc(evidence_doc_text)),
             ("evidence_policy_v0_2", validate_evidence_policy(policy)),
             ("cou_schema_v0_2", validate_cou_schema(cou_schema, provenance_schema, auth_schema)),
@@ -2177,6 +2664,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 cou_validator,
                 policy,
                 evidence_doc_text,
+                ai_arch_doc_text=ai_arch_doc_text,
+                threat_model_doc_text=threat_model_doc_text,
                 registry_manifest=registry_manifest,
                 threat_matrix=threat_matrix,
                 threat_fixtures=threat_fixtures,

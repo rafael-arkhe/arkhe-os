@@ -125,7 +125,7 @@ def test_cli_self_test_and_check_locks_pass_under_python_O() -> None:
     checks = {item["check"]: item for item in payload["results"]}
     assert checks["self_test"]["status"] == "PASS"
     assert checks["locks"]["status"] == "PASS"
-    assert checks["locks"]["contracts_checked"] == 12
+    assert checks["locks"]["contracts_checked"] == 13
 
 
 def test_cli_boot_rim_bundle_conforms_to_official_schema(tmp_path: Path) -> None:
@@ -378,6 +378,10 @@ def test_evaluate_boot_rim_state_rejects_replayed_nonce() -> None:
         (
             Path("docs/contracts/ARKHE-LINUX-DNS-IMPLEMENTATION-PROFILE-v0.1.md"),
             "DOH_BYPASS_PREVENTION=NOT_ESTABLISHED",
+        ),
+        (
+            Path("docs/contracts/ARKHE-LINUX-UPDATE-RECOVERY-AND-VARIANTS-CONTRACT-v0.1.md"),
+            "RECOVERY=NOT_IMPLEMENTED",
         ),
     ],
 )

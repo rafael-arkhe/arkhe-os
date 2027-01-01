@@ -37,6 +37,13 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-CONTRACT-v0.1.md")
+AI_ARCHITECTURE_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-AI-ARCHITECTURE-v0.1.md")
+THREAT_MODEL_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-THREAT-MODEL-v0.1.md")
+REQUIRED_PREGATE_DOCS_PR1: tuple[Path, ...] = (
+    CONTRACT_REL_PATH,
+    AI_ARCHITECTURE_REL_PATH,
+    THREAT_MODEL_REL_PATH,
+)
 COU_SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-COU-001.schema.json")
 POLICY_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json")
 PROVENANCE_SCHEMA_REL_PATH = Path("docs/contracts/AOS-PROVENANCE-001.schema.json")
@@ -67,6 +74,8 @@ EXPECTED_CORE_REFS: dict[str, str] = {
 EXPECTED_BIO_E_INVARIANTS: tuple[str, ...] = tuple(f"BIO-E-I{i:02d}" for i in range(1, 11))
 EXPECTED_BIO_CORE_INVARIANTS: tuple[str, ...] = tuple(f"BIO-I{i:02d}" for i in range(1, 16))
 EXPECTED_BR_INVARIANTS: tuple[str, ...] = tuple(f"BR-I{i:02d}" for i in range(1, 13))
+EXPECTED_ARCH_PLANES: tuple[str, ...] = ("P1", "P2", "P3", "P4", "P5", "P6", "PT")
+EXPECTED_ARCH_DOMAINS: tuple[str, ...] = ("B01", "B02", "B03")
 EXPECTED_B_LEVELS: tuple[str, ...] = tuple(f"B{i}" for i in range(0, 7))
 EXPECTED_DNP_CODES: tuple[str, ...] = tuple(f"DNP-{i:02d}" for i in range(1, 13))
 EXPECTED_SR_CODES: tuple[str, ...] = ("SR-01", "SR-02", "SR-03", "SR-04", "SR-05")
@@ -225,7 +234,7 @@ def _extract_table_first_column_codes(block: str) -> list[str]:
         if (
             not first
             or first.startswith("---")
-            or first in ("Invariante", "Nível", "Código", "Resolução")
+            or first in ("Invariante", "Nível", "Código", "Resolução", "Plano")
         ):
             continue
         codes.append(first)
@@ -399,6 +408,7 @@ def validate_biomedical_evidence_document(repo_root: Path) -> None:
         "OUT_OF_SCOPE",
         "ARCHITECTURE=NOT_FROZEN",
         "IMPLEMENTATION=NOT_AUTHORIZED",
+        "DEPLOYMENT=NOT_AUTHORIZED",
         "CLINICAL_VALIDATION=NOT_ESTABLISHED",
         "REGULATORY_QUALIFICATION=NOT_ESTABLISHED",
         "REAL_PARTICIPANT_DATA=NOT_ACQUIRED",
@@ -457,23 +467,122 @@ def validate_biomedical_evidence_document(repo_root: Path) -> None:
         if "test_*contract*.py" not in wf_text or "docs/contracts/**" not in wf_text:
             errors.append("contracts-guard.yml não cobre docs/contracts/** e test_*contract*.py")
 
+    for pregate_doc in REQUIRED_PREGATE_DOCS_PR1:
+        if not (repo_root / pregate_doc).is_file():
+            errors.append(f"documento normativo pré-gate obrigatório ausente: {pregate_doc}")
+
+    if errors:
+        raise BiomedicalEvidenceContractError("\n - ".join(errors))
+
+
+def validate_biomedical_ai_architecture_document(repo_root: Path) -> None:
+    """Valida docs/contracts/ARKHE-BIOMEDICAL-AI-ARCHITECTURE-v0.1.md em modo fail-closed."""
+    doc_text = _load_text(repo_root / AI_ARCHITECTURE_REL_PATH)
+    errors: list[str] = []
+
+    for forbidden_redef in FORBIDDEN_CONTRACT_REDEFINITION_TOKENS:
+        if forbidden_redef in doc_text:
+            errors.append(
+                f"termo ou promoção proibida detectada em AI-ARCHITECTURE: {forbidden_redef!r}"
+            )
+
+    arch_markers: dict[str, tuple[str, str]] = {
+        "epistemic_state": (
+            "<!-- BEGIN: BIO-ARCH-EPISTEMIC-STATE -->",
+            "<!-- END: BIO-ARCH-EPISTEMIC-STATE -->",
+        ),
+        "planes": ("<!-- BEGIN: BIO-ARCH-PLANES -->", "<!-- END: BIO-ARCH-PLANES -->"),
+        "domains": ("<!-- BEGIN: BIO-ARCH-DOMAINS -->", "<!-- END: BIO-ARCH-DOMAINS -->"),
+        "invariants": ("<!-- BEGIN: BIO-ARCH-INVARIANTS -->", "<!-- END: BIO-ARCH-INVARIANTS -->"),
+    }
+    blocks: dict[str, str] = {}
+    for name, (begin, end) in arch_markers.items():
+        try:
+            blocks[name] = _extract_delimited_block(doc_text, begin, end)
+        except BiomedicalEvidenceContractError as exc:
+            errors.append(str(exc))
+
+    if errors:
+        raise BiomedicalEvidenceContractError("; ".join(errors))
+
+    epistemic_block = blocks["epistemic_state"]
+    for lock in (
+        "ARKHE-BIOMEDICAL-AI-ARCHITECTURE-v0.1",
+        "SPECIFIED_DRAFT",
+        "SCHEMA_GENERATION_REMAINS_BLOCKED",
+        "BLOCKED_PENDING_APPROVAL",
+        "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
+        "V3_SCOPE=DIGITAL_BIOMARKERS_ONLY",
+        "ARCHITECTURE=NOT_FROZEN",
+        "IMPLEMENTATION=NOT_AUTHORIZED",
+        "DEPLOYMENT=NOT_AUTHORIZED",
+        "FREEZE=NOT_AUTHORIZED",
+        "CLINICAL_RELEASE=NOT_AUTHORIZED",
+        "CLINICAL_VALIDATION=NOT_ESTABLISHED",
+        "REGULATORY_QUALIFICATION=NOT_ESTABLISHED",
+        "REAL_PARTICIPANT_DATA=NOT_ACQUIRED",
+        "AUTONOMOUS_CLINICAL_DECISION=NOT_AUTHORIZED",
+        "REAL_PATIENT_PHI=NOT_AUTHORIZED",
+        "SELF_VERIFICATION=FORBIDDEN",
+        "ACTION_GATE_BYPASS=FORBIDDEN",
+        "PRODUCTION_CODE_IN_DELIVERY=FORBIDDEN",
+        "FAIL_CLOSED_VERDICT=INDETERMINATE",
+    ):
+        if lock not in epistemic_block:
+            errors.append(
+                f"trava epistêmica obrigatória ausente em BIO-ARCH-EPISTEMIC-STATE: {lock}"
+            )
+
+    for forbidden in FORBIDDEN_PROMOTION_TOKENS:
+        if forbidden in epistemic_block:
+            errors.append(f"promoção proibida detectada em BIO-ARCH-EPISTEMIC-STATE: {forbidden}")
+
+    _validate_exact_sequence(
+        blocks["planes"],
+        EXPECTED_ARCH_PLANES,
+        "BIO-ARCH-PLANES",
+        errors,
+    )
+    if "Plano Transversal" not in blocks["planes"]:
+        errors.append("BIO-ARCH-PLANES deve declarar explicitamente o Plano Transversal (PT)")
+
+    _validate_exact_sequence(
+        blocks["domains"],
+        EXPECTED_ARCH_DOMAINS,
+        "BIO-ARCH-DOMAINS",
+        errors,
+    )
+    for required_domain_token in (
+        "DRUG_DISCOVERY",
+        "CLINICAL_TRIALS",
+        "DIGITAL_BIOMARKERS",
+        "DiMe_V3",
+        "DiMe_V3_PLUS",
+        "NOT_APPLICABLE_AS_PRIMARY_FRAMEWORK",
+        "V3_SCOPE=DIGITAL_BIOMARKERS_ONLY",
+    ):
+        if required_domain_token not in blocks["domains"]:
+            errors.append(
+                f"token obrigatório de domínio ausente em BIO-ARCH-DOMAINS: {required_domain_token}"
+            )
+
+    _validate_exact_sequence(
+        blocks["invariants"],
+        EXPECTED_BIO_CORE_INVARIANTS,
+        "BIO-ARCH-INVARIANTS",
+        errors,
+    )
+
     if errors:
         raise BiomedicalEvidenceContractError("\n - ".join(errors))
 
 
 def _copy_contract_env(tmp_path: Path) -> Path:
-    doc_dst = tmp_path / CONTRACT_REL_PATH
-    doc_dst.parent.mkdir(parents=True, exist_ok=True)
-    doc_dst.write_text(
-        (REPO_ROOT / CONTRACT_REL_PATH).read_text(encoding="utf-8"), encoding="utf-8"
-    )
-
-    prov_dst = tmp_path / PROVENANCE_SCHEMA_REL_PATH
-    prov_dst.write_text(
-        (REPO_ROOT / PROVENANCE_SCHEMA_REL_PATH).read_text(encoding="utf-8"),
-        encoding="utf-8",
-    )
-    return doc_dst
+    for rel_path in (*REQUIRED_PREGATE_DOCS_PR1, PROVENANCE_SCHEMA_REL_PATH):
+        dst = tmp_path / rel_path
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text((REPO_ROOT / rel_path).read_text(encoding="utf-8"), encoding="utf-8")
+    return tmp_path / CONTRACT_REL_PATH
 
 
 def test_biomedical_evidence_document_contract_fail_closed() -> None:
@@ -581,6 +690,41 @@ def test_biomedical_evidence_document_rejects_tampering(
 
     with pytest.raises(BiomedicalEvidenceContractError, match="INDETERMINATE"):
         validate_biomedical_evidence_document(tmp_path)
+
+
+def test_biomedical_evidence_fails_closed_when_pregate_doc_missing(tmp_path: Path) -> None:
+    """Ausência de qualquer documento normativo pré-gate do PR-1 falha fechado com INDETERMINATE."""
+    for missing_rel in (AI_ARCHITECTURE_REL_PATH, THREAT_MODEL_REL_PATH):
+        env_dir = tmp_path / missing_rel.stem
+        _copy_contract_env(env_dir)
+        (env_dir / missing_rel).unlink()
+        with pytest.raises(BiomedicalEvidenceContractError, match="INDETERMINATE"):
+            validate_biomedical_evidence_document(env_dir)
+
+
+def test_biomedical_ai_architecture_document_contract_fail_closed() -> None:
+    """Valida ARKHE-BIOMEDICAL-AI-ARCHITECTURE-v0.1.md (P1..P6 + PT, B01-B03, BIO-I01..I15)."""
+    validate_biomedical_ai_architecture_document(REPO_ROOT)
+
+
+def test_biomedical_ai_architecture_document_rejects_missing_or_tampered(tmp_path: Path) -> None:
+    """Ausência ou adulteração de ARKHE-BIOMEDICAL-AI-ARCHITECTURE-v0.1.md falha fechado."""
+    with pytest.raises(BiomedicalEvidenceContractError, match="INDETERMINATE"):
+        validate_biomedical_ai_architecture_document(tmp_path)
+
+    _copy_contract_env(tmp_path)
+    arch_dst = tmp_path / AI_ARCHITECTURE_REL_PATH
+    original = arch_dst.read_text(encoding="utf-8")
+    for target, replacement in (
+        ("SCHEMA_GENERATION_REMAINS_BLOCKED", "SCHEMA_GENERATION_UNBLOCKED_FOR_V0_2_DRAFT"),
+        ("DEPLOYMENT=NOT_AUTHORIZED", "DEPLOYMENT=AUTHORIZED"),
+        ("| `PT` |", "| `P9` |"),
+        ("| `B03` |", "| `B99` |"),
+        ("| `BIO-I15` |", "| `BIO-I99` |"),
+    ):
+        arch_dst.write_text(original.replace(target, replacement), encoding="utf-8")
+        with pytest.raises(BiomedicalEvidenceContractError, match="INDETERMINATE"):
+            validate_biomedical_ai_architecture_document(tmp_path)
 
 
 # ---------------------------------------------------------------------------

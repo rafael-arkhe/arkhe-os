@@ -1441,3 +1441,130 @@ def test_weakening_budget_conservation_or_verifier_separation_fails_closed() -> 
     ] = "verifier_identity == executor_identity"
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_bridge_map(mutated_verifier, schemas, kernel_doc)
+
+
+PUBLISHED_KDOC_BLOCKER_CONTRACTS: dict[str, tuple[str, Path]] = {
+    "ALGM-B02": (
+        "KDOC-05",
+        Path("docs/contracts/ARKHE-OS-KERNEL-SECURITY-BASELINE-v0.1.md"),
+    ),
+    "ALGM-B03": (
+        "KDOC-09",
+        Path("docs/contracts/ARKHE-OS-KERNEL-LSM-HOOK-INTERFACE-v0.1.md"),
+    ),
+    "ALGM-B04": (
+        "KDOC-10",
+        Path("docs/contracts/ARKHE-OS-KERNEL-CAPABILITY-IDENTITY-BRIDGE-v0.1.md"),
+    ),
+    "ALGM-B05": (
+        "KDOC-13",
+        Path("docs/contracts/ARKHE-OS-KERNEL-SYSCALL-RESOURCE-PROFILE-v0.1.md"),
+    ),
+}
+
+
+def validate_algm_blockers_kdoc_parity(repo_root: Path = REPO_ROOT) -> None:
+    """Valida existência em disco de KDOC-05/09/10/13 e aderência de ALGM-B02..ALGM-B05."""
+    contract_path = repo_root / CONTRACT_REL_PATH
+    if not contract_path.is_file():
+        raise FileNotFoundError(
+            f"FAIL_CLOSED: contrato normativo ausente: {CONTRACT_REL_PATH.as_posix()}"
+        )
+    content = contract_path.read_text(encoding="utf-8")
+    blocker_rows = _extract_marked_table_rows(content, "ALGM-BLOCKERS")
+    rows_by_id = {row[0].strip("`"): row for row in blocker_rows}
+
+    errors: list[str] = []
+    for blocker_id, (kdoc_id, kdoc_rel_path) in PUBLISHED_KDOC_BLOCKER_CONTRACTS.items():
+        kdoc_abs_path = repo_root / kdoc_rel_path
+        if not kdoc_abs_path.is_file():
+            errors.append(
+                f"contrato publicado {kdoc_id} ausente em disco: {kdoc_rel_path.as_posix()}"
+            )
+        else:
+            kdoc_text = kdoc_abs_path.read_text(encoding="utf-8")
+            if not kdoc_text.strip():
+                errors.append(
+                    f"contrato publicado {kdoc_id} está vazio: {kdoc_rel_path.as_posix()}"
+                )
+            if kdoc_rel_path.stem not in kdoc_text:
+                errors.append(
+                    f"contrato publicado {kdoc_id} não declara identificador "
+                    f"{kdoc_rel_path.stem}: {kdoc_rel_path.as_posix()}"
+                )
+            if "DRAFT" not in kdoc_text or "NOT_AUTHORIZED" not in kdoc_text:
+                errors.append(
+                    f"contrato publicado {kdoc_id} deve preservar rascunho normativo "
+                    f"(DRAFT e NOT_AUTHORIZED): {kdoc_rel_path.as_posix()}"
+                )
+
+        row = rows_by_id.get(blocker_id)
+        if row is None:
+            errors.append(f"bloqueio obrigatório ausente em ALGM-BLOCKERS: {blocker_id}")
+            continue
+        row_text = " | ".join(row)
+        status_cell = row[-1].strip("`")
+        if status_cell != "BLOCKED":
+            errors.append(
+                f"{blocker_id} deve permanecer BLOCKED enquanto revisão adversarial/AK-PD-08 "
+                f"estiverem pendentes (obtido {status_cell!r})"
+            )
+        if re.search(r"(?i)aus[êe]ncia\s+d[oa]\s+(?:contrato|especifica[çc][ãa]o)", row_text):
+            errors.append(
+                f"{blocker_id} alega falsamente ausência documental de {kdoc_id}, já publicado em "
+                f"{kdoc_rel_path.as_posix()}"
+            )
+        for required_token in (
+            kdoc_id,
+            kdoc_rel_path.as_posix(),
+            "SPECIFIED_DRAFT",
+            "revisão adversarial",
+            "AK-PD-08",
+        ):
+            if required_token not in row_text:
+                errors.append(f"{blocker_id} deve referenciar {required_token!r} em ALGM-BLOCKERS")
+
+    if errors:
+        joined = "\n - ".join(errors)
+        raise ValueError(
+            "FAIL_CLOSED: divergência entre ALGM-B02..ALGM-B05 e contratos KDOC-05/09/10/13:\n"
+            f" - {joined}"
+        )
+
+
+def test_algm_blockers_reflect_published_kdoc_contracts(tmp_path: Path) -> None:
+    """Valida existência em disco de KDOC-05/09/10/13 e aderência fail-closed de ALGM-B02..ALGM-B05."""
+    validate_algm_blockers_kdoc_parity(REPO_ROOT)
+
+    # Clona contrato e os 4 KDOCs para testar mutações negativas
+    def _clone_kdoc_bundle(dest: Path) -> None:
+        for rel in (
+            CONTRACT_REL_PATH,
+            *(path for _, path in PUBLISHED_KDOC_BLOCKER_CONTRACTS.values()),
+        ):
+            dst = dest / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_text((REPO_ROOT / rel).read_text(encoding="utf-8"), encoding="utf-8")
+
+    # 1. Negativo: remover qualquer KDOC publicado do disco falha fechado
+    missing_dir = tmp_path / "missing_kdoc"
+    _clone_kdoc_bundle(missing_dir)
+    (missing_dir / PUBLISHED_KDOC_BLOCKER_CONTRACTS["ALGM-B02"][1]).unlink()
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_algm_blockers_kdoc_parity(missing_dir)
+
+    # 2. Negativo: regressão alegando ausência documental de KDOC-05 falha fechado
+    false_absence_dir = tmp_path / "false_absence"
+    _clone_kdoc_bundle(false_absence_dir)
+    contract_copy = false_absence_dir / CONTRACT_REL_PATH
+    original = contract_copy.read_text(encoding="utf-8")
+    tampered = re.sub(
+        r"\| `ALGM-B02` \|[^\n]+",
+        "| `ALGM-B02` | Ausência do contrato `KDOC-05` (`ARKHE-OS-KERNEL-SECURITY-BASELINE-v0.1`) | Publicação pendente. | `BLOCKED` |",
+        original,
+        count=1,
+    )
+    assert tampered != original
+    contract_copy.write_text(tampered, encoding="utf-8")
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_algm_blockers_kdoc_parity(false_absence_dir)

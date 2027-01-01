@@ -3,8 +3,8 @@
   "schema_version": "arkhe.exp.nanophotonics.devices.v0.1",
   "version": "0.1.0",
   "status": "SPECIFIED_DRAFT",
-  "title": "ARKHE-EXP-NANOPHOTONICS-DEVICES-CONTRACT-v0.1 — Contrato Unificado de Dispositivos de Nanofotônica Experimental (Frentes 2, 4, 5, 7, 8, 19, 20 e 25)",
-  "description": "Contrato normativo fail-closed que registra e separa epistemicamente as Frentes 2 (Diamante NV — FEM), 4 (Roteadores de Cor DL TiO2/HfO2 em CIS — substrato de quartzo vs. Sony IMX214 integrado), 5 (Laje PhC a-Si SP-BIC + Mie/Q-BIC — dispositivo 1D fabricado vs. variante circular 2D FEM), 7 (Fusão time-bin reconfigurável em fibra telecom — pós-selecionada 50%), 8 (LCOS-SLM UV 411 nm — bancada CMOS/Mach-Zehnder vs. escala 100x100 puramente numérica), 19 (Gating óptico pulsado em QD InAs/GaAs — micro-PL criogênica 3,7 K), 20 (Acoplador tridente 3D Si3N4 — janelas estreitas com fibras com lente vs. FDTD/FAU e fora de empacotamento qualificado/CPO) e 25 (Lente zoom eletro-molhável + metalente Si em 940 nm — banda estreita 930-950 nm), impedindo promoção implícita de nível de evidência ou conflação de métricas entre regimes.",
+  "title": "ARKHE-EXP-NANOPHOTONICS-DEVICES-CONTRACT-v0.1 — Contrato Unificado de Dispositivos de Nanofotônica Experimental (Frentes 2, 4, 5, 7, 8, 19, 20, 25 e 28)",
+  "description": "Contrato normativo fail-closed que registra e separa epistemicamente as Frentes 2 (Diamante NV — FEM), 4 (Roteadores de Cor DL TiO2/HfO2 em CIS — substrato de quartzo vs. Sony IMX214 integrado), 5 (Laje PhC a-Si SP-BIC + Mie/Q-BIC — dispositivo 1D fabricado vs. variante circular 2D FEM), 7 (Fusão time-bin reconfigurável em fibra telecom — pós-selecionada 50%), 8 (LCOS-SLM UV 411 nm — bancada CMOS/Mach-Zehnder vs. escala 100x100 puramente numérica), 19 (Gating óptico pulsado em QD InAs/GaAs — micro-PL criogênica 3,7 K), 20 (Acoplador tridente 3D Si3N4 — janelas estreitas com fibras com lente vs. FDTD/FAU e fora de empacotamento qualificado/CPO), 25 (Lente zoom eletro-molhável + metalente Si em 940 nm — banda estreita 930-950 nm) e 28 (Óptica dicroica/TIR fotovoltaica em prisma dicroico N-BK7/Corning 79800F — bancada óptica com TIR espúria theta_L ~= 41,81°, OPRtotal ~ 62% e deslocamento +100 nm em lambda_cut 805 -> 900 nm vs. ray-tracing ideal ZEMAX > 90%, sem duplicar engenharia de módulo FV H03 sob MT50apLf6HA), impedindo promoção implícita de nível de evidência ou conflação de métricas entre regimes.",
   "source_artifact": "artifacts/7d5b2382-977a-4842-aa24-d0942a41c5bc/experimental-quantum-nanophotonics-baseline-audit.md",
   "round2_source_artifact": "artifacts/4c417385-e402-45b4-a05d-dc870c093dcc/experimental-quantum-nanophotonics-round2-audit.md",
   "round2_execution_id": "4c417385-e402-45b4-a05d-dc870c093dcc",
@@ -54,6 +54,8 @@
     "cryo_micro_pl_to_integrated_source_conflation_forbidden": true,
     "lensed_fiber_to_fdtd_or_qualified_packaging_conflation_forbidden": true,
     "narrowband_metalens_to_white_light_or_aging_conflation_forbidden": true,
+    "zemax_raytracing_to_bench_or_qualified_pv_conflation_forbidden": true,
+    "ray_tracing_ideal_not_equal_bench_prism_dichroic": true,
     "forbidden_claims": [
       "NV_DIAMOND_DEVICE_FABRICATED",
       "NV_DIAMOND_EXPERIMENTAL_SNR_MEASURED",
@@ -64,7 +66,9 @@
       "UV_LCOS_100X100_NUMERICAL_AS_EXPERIMENTAL",
       "QD_CRYO_MICRO_PL_AS_INTEGRATED_DETERMINISTIC_SOURCE",
       "SI3N4_TRIDENT_LENSED_FIBER_AS_CONTINUOUS_FDTD_OR_QUALIFIED_PACKAGING_CPO",
-      "ELECTROWETTING_METALENS_940NM_AS_WHITE_LIGHT_ACHROMATIC_OR_AGING_VALIDATED"
+      "ELECTROWETTING_METALENS_940NM_AS_WHITE_LIGHT_ACHROMATIC_OR_AGING_VALIDATED",
+      "ZEMAX_OPRTOTAL_GT_90_AS_NBK7_CORNING_79800F_BENCH_OR_QUALIFIED_PV_MT50APLF6HA",
+      "IDEAL_RAY_TRACING_ZEMAX_AS_BENCH_PRISM_DICHROIC_OR_H03_PV_QUALIFIED"
     ]
   },
   "fronts": {
@@ -365,6 +369,75 @@
       "white_light_achromatic": false,
       "voltage_cycling_aging_validated": false,
       "epistemic_boundary": "Medição em banda estreita (930-950 nm, projeto em 940 nm) e abertura efetiva de 1,47 mm não comprova acromatismo em luz branca nem envelhecimento validado por ciclagem 0-150 V."
+    },
+    "front_28_pv_dichroic_optics": {
+      "front_id": "FRONT-28",
+      "name": "Óptica Dicroica/TIR Fotovoltaica (Prisma Dicroico em N-BK7/Corning 79800F) — Bancada Óptica vs. Ray-Tracing Ideal (ZEMAX)",
+      "citation": {
+        "authors": "Pietralunga et al.",
+        "venue": "Energies",
+        "year": 2026,
+        "volume": 19,
+        "issue": 24,
+        "article_number": 6230,
+        "doi": "10.3390/en19246230",
+        "reference": "Pietralunga et al., Energies 2026, 19(24), 6230, doi:10.3390/en19246230"
+      },
+      "strict_block_separation_required": true,
+      "ray_tracing_ideal_not_equal_bench_prism_dichroic": true,
+      "boundary_ref": "MT50apLf6HA",
+      "hardware_calibration_profile_refs": {
+        "contract_id": "ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1",
+        "contract_ref": "docs/contracts/ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1.schema.json",
+        "boundary_loop_id": "MT50apLf6HA",
+        "domain_id": "H03",
+        "evidence_classification": "IDEAL_RAYTRACING_OR_ISC_ONLY_PV_PROTOTYPE",
+        "literature_evidence_lock": "PIETRALUNGA_2026",
+        "max_maturity_state": "H3_LAB_PROTOTYPE",
+        "h4_plus_eligible": false,
+        "pv_module_engineering_duplicated": false
+      },
+      "zemax_ideal_raytracing_numerical": {
+        "evidence_tier": "NUMERICAL_SIMULATION",
+        "simulation_tool": "ZEMAX",
+        "device_fabricated": false,
+        "experimental_measurement_claimed": false,
+        "opr_total_pct_min": 90.0,
+        "opr_total_notation": "> 90%",
+        "promoted_as_bench_measurement": false,
+        "epistemic_boundary": "Simulação de ray-tracing ideal em ZEMAX (OPRtotal > 90%) é estritamente NUMERICAL_SIMULATION e não equivale à medição em bancada N-BK7/Corning 79800F (~62%, TIR espúria theta_L ~= 41,81°, deslocamento +100 nm em lambda_cut 805 -> 900 nm) nem pode ser promovida como validação fotovoltaica H03 (MT50apLf6HA)."
+      },
+      "optical_bench_nbk7_corning_79800f": {
+        "evidence_tier": "OPTICAL_BENCH_MEASURED",
+        "device_fabricated": false,
+        "optical_bench_only": true,
+        "substrates": [
+          "N-BK7",
+          "Corning 79800F"
+        ],
+        "opr_total_pct_approx": 62.0,
+        "tir_critical_angle_deg": 41.81,
+        "dichroic_shift_nm": 100.0,
+        "dichroic_shift_notation": "+100 nm",
+        "spurious_tir_limit": {
+          "theta_l_deg": 41.81,
+          "opr_total_bench_pct": 62.0,
+          "zemax_ideal_opr_min_pct": 90.0,
+          "lambda_cut_nominal_nm": 805.0,
+          "lambda_cut_shifted_nm": 900.0,
+          "lambda_cut_shift_nm": 100.0
+        },
+        "ray_tracing_ideal_promoted_as_bench": false,
+        "h03_pv_module_qualified": false,
+        "full_iv_curve_mpp_pce_verified": false,
+        "thermal_uv_cycling_validated": false,
+        "h4_plus_eligible": false,
+        "excluded_qualification_scopes": [
+          "MT50apLf6HA"
+        ],
+        "epistemic_boundary": "Caracterização em bancada óptica N-BK7/Corning 79800F do prisma dicroico (~62% OPRtotal, TIR espúria theta_L ~= 41,81°, deslocamento +100 nm em lambda_cut 805 -> 900 nm) diverge do ray-tracing ideal ZEMAX (> 90%), não valida curva I-V completa/MPP/PCE nem ciclagem térmica/UV e permanece bloqueada para qualificação H03/promoção H4-H6 na fronteira MT50apLf6HA."
+      },
+      "epistemic_boundary": "Separação estrita entre simulação de ray-tracing ideal (ZEMAX > 90%) e medição de bancada do prisma dicroico em N-BK7/Corning 79800F (TIR espúria theta_L ~= 41,81°, OPRtotal ~ 62%, deslocamento +100 nm em lambda_cut 805 -> 900 nm), mantendo referência cruzada à fronteira H03 (MT50apLf6HA) sem duplicar engenharia de módulo FV."
     }
   }
 }

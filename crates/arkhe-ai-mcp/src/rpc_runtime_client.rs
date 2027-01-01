@@ -13,8 +13,8 @@ use arkhe_usf::execution_broker::ExecutionBroker;
 use serde_json::{json, Value};
 
 use crate::guarded_effect_adapter::{
-    ExecutionBrokerEffectAdapter, GuardedExternalEffectAdapter, GuardedExternalEffectBundle,
-    GuardedExternalEffectError,
+    ClassifiedEffectDispatch, EffectProtectionClass, ExecutionBrokerEffectAdapter,
+    GuardedExternalEffectAdapter, GuardedExternalEffectBundle, GuardedExternalEffectError,
 };
 use crate::rpc::{validate_submit_work_p9_tau, SubmitWorkArgs, TauEpistemicLabel};
 use crate::server::{McpServer, ValidatedAdapterManifest};
@@ -282,12 +282,11 @@ impl RuntimeHttpClient {
             .validate_tau_discipline()
             .map_err(SubmitWorkDispatchError::RuntimeRequestFailed)?;
         let actor = self.sdk.default_actor();
-        let default_capability = parsed.capability.as_deref().unwrap_or("text_generation");
         let guarded_envelope = parsed
             .guarded_effect
             .as_ref()
             .and_then(|bundle| bundle.envelope.as_ref());
-        let dispatch_envelope = match (parsed.agi_protocol_envelope.as_ref(), guarded_envelope) {
+        let caller_envelope = match (parsed.agi_protocol_envelope.as_ref(), guarded_envelope) {
             (Some(top_level), Some(from_bundle)) => {
                 if top_level != from_bundle {
                     return Err(SubmitWorkDispatchError::GuardedDispatchDenied(
@@ -301,29 +300,37 @@ impl RuntimeHttpClient {
                         GuardedExternalEffectError::BrokerDenied { detail },
                     )
                 })?;
-                top_level.clone()
+                Some(top_level.clone())
             }
-            (Some(envelope), None) | (None, Some(envelope)) => {
+            (Some(envelope), None) => {
                 validate_caller_agi_protocol_envelope(envelope).map_err(|detail| {
                     SubmitWorkDispatchError::GuardedDispatchDenied(
                         GuardedExternalEffectError::BrokerDenied { detail },
                     )
                 })?;
-                envelope.clone()
+                Some(envelope.clone())
             }
-            (None, None) => {
-                return Err(SubmitWorkDispatchError::MissingAgiProtocolEnvelope {
-                    detail: "efeito externo protegido rejeitado fail-closed: `agi_protocol_envelope` explícito e autenticado (P8 -> P7-HLC -> P6) ausente; síntese sintética proibida".to_string(),
-                });
+            (None, Some(envelope)) => {
+                validate_caller_agi_protocol_envelope(envelope).map_err(|detail| {
+                    SubmitWorkDispatchError::GuardedDispatchDenied(
+                        GuardedExternalEffectError::BrokerDenied { detail },
+                    )
+                })?;
+                None
             }
+            (None, None) => None,
         };
 
-        let mut forwarded = if let Some(proposed) =
+        let (mut forwarded, protection_class) = if let Some(proposed) =
             parsed.proposed_work.as_ref().filter(|v| v.is_object())
         {
-            proposed.clone()
+            let payload = proposed.clone();
+            let class = EffectProtectionClass::classify_payload(&payload);
+            (payload, class)
         } else if parsed.intent.is_some() {
-            raw_args.clone()
+            let payload = raw_args.clone();
+            let class = EffectProtectionClass::classify_payload(&payload);
+            (payload, class)
         } else {
             let prompt = parsed
                 .prompt
@@ -335,7 +342,8 @@ impl RuntimeHttpClient {
                         "parâmetro obrigatório ausente: `prompt` ou `proposed_work`".to_string(),
                     )
                 })?;
-            let capability = default_capability;
+            let class = EffectProtectionClass::classify_capability(parsed.capability.as_deref());
+            let capability = parsed.capability.as_deref().unwrap_or("submit_work");
             let requested_by = parsed
                 .requested_by
                 .as_deref()
@@ -368,19 +376,33 @@ impl RuntimeHttpClient {
                 ));
             }
 
-            serde_json::to_value(&work).map_err(|e| {
+            let payload = serde_json::to_value(&work).map_err(|e| {
                 SubmitWorkDispatchError::RuntimeRequestFailed(format!(
                     "falha ao serializar ProposedWork para POST /v1/work: {e}"
                 ))
-            })?
+            })?;
+            (payload, class)
         };
 
+        if protection_class.requires_authentic_envelope()
+            && caller_envelope.is_none()
+            && guarded_envelope.is_none()
+        {
+            return Err(SubmitWorkDispatchError::MissingAgiProtocolEnvelope {
+                detail: "efeito externo protegido rejeitado fail-closed: `agi_protocol_envelope` explícito e autenticado (P8 -> P7-HLC -> P6) ausente; síntese sintética proibida".to_string(),
+            });
+        }
+
         attach_epistemic_metadata(&mut forwarded, label, active_manifest_id);
-        attach_agi_protocol_envelope(&mut forwarded, &dispatch_envelope)
-            .map_err(SubmitWorkDispatchError::RuntimeRequestFailed)?;
+        attach_effect_protection_metadata(&mut forwarded, protection_class);
+        if let Some(envelope) = caller_envelope.as_ref() {
+            attach_agi_protocol_envelope(&mut forwarded, envelope)
+                .map_err(SubmitWorkDispatchError::RuntimeRequestFailed)?;
+        }
         self.dispatch_work_via_guarded_adapter(
             actor,
             &mut forwarded,
+            protection_class,
             parsed.guarded_effect.as_ref(),
         )
         .await
@@ -390,14 +412,18 @@ impl RuntimeHttpClient {
         &self,
         actor: &str,
         forwarded: &mut Value,
+        protection_class: EffectProtectionClass,
         guarded_effect: Option<&GuardedExternalEffectBundle>,
     ) -> Result<Value, SubmitWorkDispatchError> {
         if let Some(obj) = forwarded.as_object_mut() {
             obj.remove("guarded_effect");
         }
 
-        match guarded_effect {
-            Some(bundle) => {
+        let plan = ClassifiedEffectDispatch::try_from_class(protection_class, guarded_effect)
+            .map_err(SubmitWorkDispatchError::GuardedDispatchDenied)?;
+
+        match plan {
+            ClassifiedEffectDispatch::ProtectedExternalEffect(request) => {
                 let payload_bytes = serde_json::to_vec(forwarded).map_err(|e| {
                     SubmitWorkDispatchError::RuntimeRequestFailed(format!(
                         "falha ao serializar payload para despacho guardado USF: {e}"
@@ -405,15 +431,13 @@ impl RuntimeHttpClient {
                 })?;
                 let guarded = self
                     .guarded_effect_adapter
-                    .dispatch_external_effect(
-                        &bundle.decision,
-                        &bundle.dispatch,
-                        &bundle.observed_process,
-                        bundle.envelope.as_ref(),
-                        &payload_bytes,
-                    )
+                    .dispatch_protected_external_effect(request, &payload_bytes)
                     .map_err(SubmitWorkDispatchError::GuardedDispatchDenied)?;
 
+                if forwarded.get("agi_protocol_envelope").is_none() {
+                    attach_agi_protocol_envelope(forwarded, request.envelope)
+                        .map_err(SubmitWorkDispatchError::RuntimeRequestFailed)?;
+                }
                 if let Some(obj) = forwarded.as_object_mut() {
                     obj.insert(
                         "usf_guarded_dispatch".to_string(),
@@ -427,14 +451,10 @@ impl RuntimeHttpClient {
                     );
                 }
             }
-            None if self.guarded_effect_adapter.requires_guarded_envelope() => {
-                return Err(SubmitWorkDispatchError::GuardedDispatchDenied(
-                    GuardedExternalEffectError::MissingEnvelope {
-                        detail: "efeito externo protegido rejeitado fail-closed: pacote `guarded_effect` com `AgiProtocolDispatchEnvelope` (P9->P8->P7-HLC->P6) ausente".to_string(),
-                    },
-                ));
+            ClassifiedEffectDispatch::ReadOnlyObservational => {
+                // Caminho estritamente observacional (allowlist fechada): trafega sem
+                // envelope sintético e explicitamente marcado como não-efeito.
             }
-            None => {}
         }
 
         self.sdk
@@ -538,6 +558,16 @@ fn attach_epistemic_metadata(
             "adapter_manifest_id".to_string(),
             Value::String(active_manifest_id.to_string()),
         );
+    }
+}
+
+fn attach_effect_protection_metadata(payload: &mut Value, class: EffectProtectionClass) {
+    if let Some(obj) = payload.as_object_mut() {
+        obj.insert(
+            "effect_protection_class".to_string(),
+            Value::String(class.as_str().to_string()),
+        );
+        obj.insert("non_effect".to_string(), Value::Bool(class.is_non_effect()));
     }
 }
 
@@ -717,7 +747,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn submit_work_attaches_canonical_agi_protocol_envelope_to_post_v1_work() {
+    async fn submit_work_readonly_observational_omits_fabricated_envelope_and_marks_non_effect() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         use tokio::net::TcpListener;
 
@@ -763,46 +793,37 @@ mod tests {
             Vec::new()
         });
 
-        let fixture = crate::guarded_effect_adapter::tests::TestGuardedBrokerFixture::new();
-        let bundle = fixture.make_bundle("attach-envelope");
-        let expected_envelope = bundle.envelope.clone().unwrap();
-
         let client = RuntimeHttpClient::try_new(
             format!("http://127.0.0.1:{}", addr.port()),
             Some("test-token".into()),
         )
-        .unwrap()
-        .with_execution_broker(fixture.broker());
+        .unwrap();
         let resp = client
             .submit_work_from_args(&json!({
-                "prompt": "Validar envelope P8->P7-HLC->P6 no despacho MCP",
+                "prompt": "Validar caminho observacional sem fabricar envelope sintético",
                 "capability": "text_generation",
-                "tau_epistemic_label": "REPORTADO",
-                "agi_protocol_envelope": expected_envelope,
-                "guarded_effect": bundle
+                "tau_epistemic_label": "REPORTADO"
             }))
             .await
-            .expect("submit_work_from_args deve propagar envelope válido");
+            .expect("submit_work_from_args observacional deve suceder sem envelope sintético");
         assert_eq!(resp["ok"], json!(true));
 
         let raw_body = server_task.await.unwrap();
         let posted: Value = serde_json::from_slice(&raw_body).unwrap();
-        let env: AgiProtocolDispatchEnvelope = serde_json::from_value(
-            posted
-                .get("agi_protocol_envelope")
-                .cloned()
-                .expect("POST /v1/work deve carregar agi_protocol_envelope"),
-        )
-        .expect("agi_protocol_envelope deve desserializar no contrato canônico");
-        assert_eq!(env.freeze_gate, USF_FREEZE_GATE_CODE);
-        assert_eq!(
-            env.identity_binding.binding_lifecycle_state,
-            IdentityLifecycleState::VerifiedInScope
+        assert!(
+            posted.get("agi_protocol_envelope").is_none(),
+            "caminho ReadOnlyObservational não pode fabricar agi_protocol_envelope: {posted}"
         );
-        assert!(!env.identity_binding.grants_arkhe_authority);
-        assert!(!env.causality.trace_correlation_implies_causal_order);
-        assert!(env.intent.fencing_guard.generation_epoch >= 1);
-        assert!(env.intent.outbox_record.durable_fsync_confirmed);
+        assert!(
+            !posted.to_string().contains("VERIFIED_IN_SCOPE")
+                && !posted.to_string().contains("VerifiedInScope"),
+            "caminho ReadOnlyObservational não pode forjar VerifiedInScope: {posted}"
+        );
+        assert_eq!(
+            posted["effect_protection_class"],
+            json!("READ_ONLY_OBSERVATIONAL")
+        );
+        assert_eq!(posted["non_effect"], json!(true));
     }
 
     #[tokio::test]
@@ -810,8 +831,8 @@ mod tests {
         let client =
             RuntimeHttpClient::try_new("http://127.0.0.1:9", Some("test-token".into())).unwrap();
         let raw_args = json!({
-            "prompt": "Submissão sem agi_protocol_envelope deve falhar fechado",
-            "capability": "text_generation",
+            "prompt": "Submissão de efeito externo protegido sem agi_protocol_envelope deve falhar fechado",
+            "capability": "publish",
             "tau_epistemic_label": "REPORTADO"
         });
         let parsed: SubmitWorkArgs = serde_json::from_value(raw_args.clone()).unwrap();

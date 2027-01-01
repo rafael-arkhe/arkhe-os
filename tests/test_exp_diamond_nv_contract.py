@@ -7,8 +7,8 @@ Valida o contrato normativo em JSON Schema Draft 2020-12
 - travas epistêmicas fail-closed (`authority_eligible = false`,
   `simulation_equals_hardware = false`, `IMPLEMENTATION = NOT_AUTHORIZED`,
   `FREEZE = NOT_AUTHORIZED`, `HARDWARE_FABRICATION = NOT_AUTHORIZED`);
-- escopo diferido explícito para os PRs sequenciais B (CIS Metasurface Router) e
-  C (PhC BIC Slab), preservando o limite de `<= 2` arquivos novos por PR;
+- referência canônica viva para `ARKHE-EXP-NANOPHOTONICS-DEVICES-CONTRACT-v0.1.json`
+  sem ponteiros mortos de `deferred_scope` para PR B/C;
 - validação determinística de payloads positivos e rejeição fail-closed de
   payloads negativos mesmo em ambientes sem `jsonschema` (como `contracts-guard.yml`),
   além de validação completa Draft 2020-12 quando `jsonschema` está disponível.
@@ -321,16 +321,32 @@ def validate_diamond_nv_contract(repo_root: Path) -> None:
     if inv_ids != EXPECTED_INVARIANTS:
         errors.append(f"invariantes divergentes: esperado {EXPECTED_INVARIANTS}, obtido {inv_ids}")
 
-    deferred = meta.get("deferred_scope", {})
-    for key, expected_cid in (
-        ("pr_b_cis_metasurface_router", "ARKHE-EXP-CIS-METASURFACE-ROUTER-CONTRACT-v0.1"),
-        ("pr_c_phc_bic_slab", "ARKHE-EXP-PHC-BIC-SLAB-CONTRACT-v0.1"),
-    ):
-        entry = deferred.get(key, {})
-        if entry.get("contract_id") != expected_cid:
-            errors.append(f"deferred_scope.{key}.contract_id deve ser {expected_cid}")
-        if entry.get("status") != "DEFERRED_TO_SUBSEQUENT_PR":
-            errors.append(f"deferred_scope.{key}.status deve ser DEFERRED_TO_SUBSEQUENT_PR")
+    if "deferred_scope" in meta:
+        errors.append(
+            "x-arkhe-contract.deferred_scope não pode manter ponteiros mortos para PR B/C"
+        )
+
+    canonical_ref = meta.get("canonical_registry_ref")
+    if not isinstance(canonical_ref, dict):
+        errors.append("x-arkhe-contract.canonical_registry_ref ausente ou inválido")
+    else:
+        if canonical_ref.get("contract_id") != "ARKHE-EXP-NANOPHOTONICS-DEVICES-CONTRACT-v0.1":
+            errors.append(
+                "canonical_registry_ref.contract_id deve ser "
+                "ARKHE-EXP-NANOPHOTONICS-DEVICES-CONTRACT-v0.1"
+            )
+        if canonical_ref.get("status") != "CONSOLIDATED_IN_CANONICAL_CONTRACT":
+            errors.append(
+                "canonical_registry_ref.status deve ser CONSOLIDATED_IN_CANONICAL_CONTRACT"
+            )
+        for path_key in ("contract_path", "test_path"):
+            rel_val = canonical_ref.get(path_key)
+            if not isinstance(rel_val, str) or not rel_val.strip():
+                errors.append(f"canonical_registry_ref.{path_key} ausente ou vazio")
+            elif repo_root == REPO_ROOT and not (repo_root / rel_val).is_file():
+                errors.append(
+                    f"canonical_registry_ref.{path_key} aponta para arquivo inexistente: {rel_val}"
+                )
 
     defs = schema.get("$defs", {})
     epistemic_props = defs.get("EpistemicGuards", {}).get("properties", {})
@@ -404,15 +420,27 @@ def test_diamond_nv_fails_closed_when_object_not_closed(tmp_path: Path) -> None:
         validate_diamond_nv_contract(tmp_path)
 
 
-def test_diamond_nv_fails_closed_when_deferred_scope_tampered(tmp_path: Path) -> None:
-    """Adulterar escopo diferido dos PRs B/C deve falhar fechado."""
+def test_diamond_nv_fails_closed_when_dead_deferred_scope_reintroduced(tmp_path: Path) -> None:
+    """Reintroduzir deferred_scope morto ou adulterar canonical_registry_ref deve falhar fechado."""
     target = tmp_path / CONTRACT_REL_PATH
     target.parent.mkdir(parents=True, exist_ok=True)
     schema = json.loads((REPO_ROOT / CONTRACT_REL_PATH).read_text(encoding="utf-8"))
-    schema["x-arkhe-contract"]["deferred_scope"]["pr_b_cis_metasurface_router"]["status"] = "MERGED"
+    schema["x-arkhe-contract"]["deferred_scope"] = {
+        "pr_b_cis_metasurface_router": {
+            "contract_id": "ARKHE-EXP-CIS-METASURFACE-ROUTER-CONTRACT-v0.1",
+            "status": "DEFERRED_TO_SUBSEQUENT_PR",
+        }
+    }
     target.write_text(json.dumps(schema, indent=2), encoding="utf-8")
 
-    with pytest.raises(ValueError, match="DEFERRED_TO_SUBSEQUENT_PR"):
+    with pytest.raises(ValueError, match="deferred_scope"):
+        validate_diamond_nv_contract(tmp_path)
+
+    tampered = json.loads((REPO_ROOT / CONTRACT_REL_PATH).read_text(encoding="utf-8"))
+    tampered["x-arkhe-contract"]["canonical_registry_ref"]["status"] = "BROKEN"
+    target.write_text(json.dumps(tampered, indent=2), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="CONSOLIDATED_IN_CANONICAL_CONTRACT"):
         validate_diamond_nv_contract(tmp_path)
 
 

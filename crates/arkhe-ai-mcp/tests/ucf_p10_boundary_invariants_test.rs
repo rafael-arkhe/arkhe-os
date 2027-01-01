@@ -873,6 +873,7 @@ async fn mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed()
                 "name": "arkhe_submit_work",
                 "arguments": {
                     "prompt": "tentar contornar AOS-AUTH com sessão MCP",
+                    "capability": "text_generation",
                     "requested_by": "root-admin",
                     "tau_epistemic_label": "HIPÓTESE",
                     "guarded_effect": denied_bundle
@@ -2494,7 +2495,7 @@ async fn cross_repo_work_contract_rejects_unknown_manifest_and_persists_tau_in_e
     let cross_intent_bundle = cross_fixture.make_bundle("cross-intent");
     let intent_resp = runtime_client
         .submit_work_from_args(&json!({
-            "intent": { "requested_by": "arkhe-ai-mcp", "target": "contract-check" },
+            "intent": { "requested_by": "arkhe-ai-mcp", "intent_type": "Simulate", "target": "contract-check" },
             "tau_epistemic_label": "DERIVADO",
             "adapter_manifest_id": expected_manifest_id,
             "guarded_effect": cross_intent_bundle
@@ -2533,7 +2534,7 @@ async fn cross_repo_work_contract_rejects_unknown_manifest_and_persists_tau_in_e
     let cross_proposed_bundle = cross_fixture.make_bundle("cross-proposed");
     let _proposed_resp = runtime_client
         .submit_work_from_args(&json!({
-            "proposed_work": { "intent": { "requested_by": "arkhe-ai-mcp", "kind": "proposed" } },
+            "proposed_work": { "intent": { "requested_by": "arkhe-ai-mcp", "intent_type": "DraftDocument", "kind": "proposed" } },
             "tau_epistemic_label": "INCONCLUSIVO",
             "adapter_manifest_id": expected_manifest_id,
             "guarded_effect": cross_proposed_bundle

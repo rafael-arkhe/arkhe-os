@@ -1080,7 +1080,7 @@ mod tests {
                     "name": "arkhe_submit_work",
                     "arguments": {
                         "prompt": large_prompt,
-                        "capability": "code_generation",
+                        "capability": "text_generation",
                         "requested_by": "http-consumer-test",
                         "tau_epistemic_label": "HIPÓTESE",
                         "guarded_effect": work_bundle

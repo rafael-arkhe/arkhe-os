@@ -657,7 +657,7 @@ def _valid_partner_package() -> dict[str, Any]:
         "network_evidence_envelope": {
             "envelope_type": "NETWORK_EVIDENCE_ENVELOPE",
             "envelope_digest": DIGEST_D,
-            "canonicalization_profile": "AOS-JSON-C14N-1",
+            "canonicalization_profile": "ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1",
         },
         "submitted_at_utc": "2026-06-01T12:00:00.123456789Z",
         "epistemic_locks": _base_epistemic_locks(),
@@ -874,7 +874,7 @@ def _valid_ingestion_receipt() -> dict[str, Any]:
         "partner_issuable": False,
         "envelope_type": "NETWORK_EVIDENCE_ENVELOPE",
         "ucf_protocol_id": "UCF-NET-001",
-        "canonicalization_profile": "AOS-JSON-C14N-1",
+        "canonicalization_profile": "ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1",
         "provenance_hash_chain_profile": "AOS-EFFECT-HASH-1",
         "ingested_artifact_kind": "EXPERIMENT_RECORD",
         "ingested_artifact_ref": {
@@ -1267,6 +1267,8 @@ def test_all_five_schemas_exist_and_declare_draft_2020_12_closed_metadata() -> N
         assert meta["implementation_lock"] == "IMPLEMENTATION_NOT_AUTHORIZED"
         assert meta["freeze_lock"] == "FREEZE_NOT_AUTHORIZED"
         assert meta["envelope_type"] == "NETWORK_EVIDENCE_ENVELOPE"
+        assert meta["canonicalization_profile"] == "ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1"
+        assert meta["parent_canonicalization_profile"] == "AOS-JSON-C14N-1"
         assert meta["normative_locks"] == EXPECTED_NORMATIVE_LOCKS
         assert meta["format_policy"]["date_time_policy"] == "STRICT_RFC3339_UTC_NANOSECOND_REQUIRED"
         assert meta["routing_policy"]["v0_1_schema_id"] == EXPECTED_SCHEMA_ID_V01
@@ -1289,6 +1291,11 @@ def test_all_five_schemas_exist_and_declare_draft_2020_12_closed_metadata() -> N
             Draft202012Validator.check_schema(doc)
 
     # Metadados normativos consolidados na âncora partner_package.schema.json
+    ingestion_props = schemas["ingestion-receipt.schema.json"]["properties"]
+    assert (
+        ingestion_props["canonicalization_profile"]["const"]
+        == "ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1"
+    )
     partner_meta = schemas["partner_package.schema.json"]["x-arkhe-contract"]
     partner_defs = schemas["partner_package.schema.json"]["$defs"]
     assert list(partner_meta["evd_invariants"].keys()) == EXPECTED_EVD_INVARIANTS
@@ -1468,6 +1475,10 @@ def test_rejects_adversarial_hjs_i11_to_i15_violations_fail_closed() -> None:
     rcpt_bad_env = _valid_ingestion_receipt()
     rcpt_bad_env["envelope_type"] = "RAW_TELEMETRY"
     assert _validate_instance("ingestion-receipt.schema.json", rcpt_bad_env, schemas)
+
+    rcpt_legacy_c14n = _valid_ingestion_receipt()
+    rcpt_legacy_c14n["canonicalization_profile"] = "AOS-JSON-C14N-1"
+    assert _validate_instance("ingestion-receipt.schema.json", rcpt_legacy_c14n, schemas)
 
     # EVD-I04/SEM-024: colisão de digests em MigrationRecord
     mig_collision = _valid_migration_record()

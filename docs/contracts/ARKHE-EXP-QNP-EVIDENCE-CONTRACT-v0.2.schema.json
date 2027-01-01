@@ -65,7 +65,7 @@
         "loop_id": "iY9itmBSEs0",
         "replaces_loop": false
       },
-      "mt50_boundary": {
+      "hardware_rd": {
         "loop_id": "MT50apLf6HA",
         "replaces_loop": false
       }
@@ -189,7 +189,7 @@
     },
     "boundary_non_duplication": {
       "$ref": "#/$defs/BoundaryNonDuplication",
-      "description": "Declaração imutável de não-substituição frente ao Reality Compiler (yCnepnbMC1c), Fotônica CPO (3GLRNV1z9q4), Computação Quântica (iY9itmBSEs0) e à fronteira MT50apLf6HA."
+      "description": "Declaração imutável de não-substituição frente ao Reality Compiler (yCnepnbMC1c), Fotônica CPO (3GLRNV1z9q4), Computação Quântica (iY9itmBSEs0) e Hardware R&D (MT50apLf6HA)."
     },
     "provenance": {
       "$ref": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
@@ -573,7 +573,7 @@
     "BoundaryNonDuplication": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Referências imutáveis explícitas garantindo que este contrato não substitui Reality Compiler (yCnepnbMC1c), Fotônica CPO (3GLRNV1z9q4), Computação Quântica (iY9itmBSEs0) nem a fronteira MT50apLf6HA.",
+      "description": "Referências imutáveis explícitas garantindo que este contrato não substitui Reality Compiler (yCnepnbMC1c), Fotônica CPO (3GLRNV1z9q4), Computação Quântica (iY9itmBSEs0) nem Hardware R&D (MT50apLf6HA).",
       "required": [
         "reality_compiler_loop_id",
         "replaces_reality_compiler",
@@ -581,8 +581,8 @@
         "replaces_fotonica_cpo",
         "computacao_quantica_loop_id",
         "replaces_computacao_quantica",
-        "mt50_boundary_loop_id",
-        "replaces_mt50_boundary"
+        "hardware_rd_loop_id",
+        "replaces_hardware_rd"
       ],
       "properties": {
         "reality_compiler_loop_id": {
@@ -615,15 +615,15 @@
           "const": false,
           "description": "Declara explicitamente que este artefato não substitui Computação Quântica (iY9itmBSEs0)."
         },
-        "mt50_boundary_loop_id": {
+        "hardware_rd_loop_id": {
           "type": "string",
           "const": "MT50apLf6HA",
-          "description": "Identificador imutável da fronteira de não-duplicação MT50apLf6HA."
+          "description": "Identificador imutável do loop Hardware R&D (MT50apLf6HA)."
         },
-        "replaces_mt50_boundary": {
+        "replaces_hardware_rd": {
           "type": "boolean",
           "const": false,
-          "description": "Declara explicitamente que este artefato não substitui o escopo da fronteira MT50apLf6HA."
+          "description": "Declara explicitamente que este artefato não substitui Hardware R&D (MT50apLf6HA)."
         }
       }
     },

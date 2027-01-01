@@ -2294,7 +2294,7 @@ fn validate_aos_wss_endpoint_registry(registry: &Value) -> Result<(), String> {
         .ok_or_else(|| "endpoints deve ser array".to_string())?;
     if expected_count != 6 || endpoints.len() != 6 {
         return Err(format!(
-            "catálogo inicial deve conter exatamente 6 entradas cobrindo as 4 famílias Web3 priorizadas (expected={expected_count}, atual={})",
+            "catálogo inicial deve conter exatamente 6 entradas cobrindo as 4 fontes Web3 priorizadas (expected={expected_count}, atual={})",
             endpoints.len()
         ));
     }
@@ -2449,7 +2449,7 @@ fn test_aos_wss_endpoint_registry_schema_and_non_authority() {
         "catálogo AOS-WSS-ENDPOINT-REGISTRY-v0.1.json deve satisfazer todos os invariantes",
     );
 
-    // Verifica presença explícita das fontes priorizadas Juno, HashTree/Nostr e Filecoin.
+    // Verifica presença explícita das fontes priorizadas Juno (`juno-1`), HashTree/Nostr (`AOS-WSS-REG-005`) e Filecoin (`AOS-WSS-REG-006`).
     let endpoints = registry["endpoints"].as_array().expect("endpoints array");
     assert!(
         endpoints.iter().any(|e| {
@@ -2462,10 +2462,12 @@ fn test_aos_wss_endpoint_registry_schema_and_non_authority() {
     assert!(
         endpoints.iter().any(|e| {
             e["entry_id"].as_str() == Some("AOS-WSS-REG-005")
-                && e["protocol_family"].as_str() == Some("nostr-hashtree-wss")
+                && e["protocol_family"].as_str() == Some("hashtree-nostr-nip01-wss")
+                && e["network"].as_str() == Some("nostr-mainnet")
                 && e["address_class"].as_str() == Some("wss_uri")
+                && e["discovery_state"].as_str() == Some("DOCUMENTED")
         }),
-        "catálogo deve incluir a fonte priorizada HashTree/Nostr (AOS-WSS-REG-005) em wss_uri"
+        "catálogo deve incluir a fonte priorizada HashTree/Nostr (AOS-WSS-REG-005) em DOCUMENTED"
     );
     assert!(
         endpoints.iter().any(|e| {
@@ -2474,8 +2476,9 @@ fn test_aos_wss_endpoint_registry_schema_and_non_authority() {
                 && e["network"].as_str() == Some("filecoin-mainnet")
                 && e["address_class"].as_str() == Some("wss_uri")
                 && e["address"].as_str() == Some("wss://api.node.glif.io/rpc/v1")
+                && e["discovery_state"].as_str() == Some("DOCUMENTED")
         }),
-        "catálogo deve incluir a fonte priorizada Filecoin (AOS-WSS-REG-006) em wss_uri"
+        "catálogo deve incluir a fonte priorizada Filecoin (AOS-WSS-REG-006) em DOCUMENTED"
     );
 
     // Negativo 1: promover catálogo para o Authority Plane ou declarar transporte como autoridade falha fechado.

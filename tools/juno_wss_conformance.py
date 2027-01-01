@@ -258,13 +258,13 @@ ALLOWED_READ_ONLY_OPERATIONS: frozenset[str] = frozenset(op.value for op in Read
 
 REQUIRED_PRIORITIZED_WEB3_FAMILIES: dict[str, tuple[str, ...]] = {
     "libp2p/IPFS": ("libp2p-wss-transport", "ipfs-http-gateway"),
-    "HashTree/Nostr": ("nostr-hashtree-wss",),
+    "HashTree/Nostr": ("hashtree-nostr-nip01-wss",),
     "RPC WSS": ("cosmos-cometbft-rpc-wss", "evm-jsonrpc-wss"),
     "Filecoin": ("filecoin-lotus-jsonrpc-wss",),
 }
 
 PROTOCOL_FAMILY_READ_ONLY_OPERATIONS: dict[str, frozenset[ReadOnlyOperation]] = {
-    "nostr-hashtree-wss": frozenset(
+    "hashtree-nostr-nip01-wss": frozenset(
         {
             ReadOnlyOperation.NOSTR_REQ,
             ReadOnlyOperation.NOSTR_EOSE,
@@ -288,7 +288,7 @@ PROTOCOL_FAMILY_READ_ONLY_OPERATIONS: dict[str, frozenset[ReadOnlyOperation]] = 
 }
 
 PROTOCOL_FAMILY_FORBIDDEN_MUTATING_OPERATIONS: dict[str, frozenset[str]] = {
-    "nostr-hashtree-wss": frozenset({"EVENT", "NOSTR EVENT"}),
+    "hashtree-nostr-nip01-wss": frozenset({"EVENT", "NOSTR EVENT"}),
     "filecoin-lotus-jsonrpc-wss": frozenset(
         {
             "MPOOLPUSH",
@@ -1188,9 +1188,9 @@ def assert_protocol_family_read_only_probe(
     normalized_op = operation.strip()
     upper_op = normalized_op.upper()
 
-    if normalized_family == "nostr-hashtree-wss":
+    if normalized_family == "hashtree-nostr-nip01-wss":
         if (
-            upper_op in PROTOCOL_FAMILY_FORBIDDEN_MUTATING_OPERATIONS["nostr-hashtree-wss"]
+            upper_op in PROTOCOL_FAMILY_FORBIDDEN_MUTATING_OPERATIONS["hashtree-nostr-nip01-wss"]
             or upper_op.startswith("EVENT")
             or upper_op.startswith('["EVENT"')
         ):

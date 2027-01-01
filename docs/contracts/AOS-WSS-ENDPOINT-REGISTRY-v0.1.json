@@ -208,9 +208,9 @@
     },
     {
       "entry_id": "AOS-WSS-REG-005",
-      "source_id": "nostr-hashtree-relay-wss",
-      "network": "nostr-hashtree-mainnet",
-      "protocol_family": "nostr-hashtree-wss",
+      "source_id": "hashtree-nostr-relay-wss",
+      "network": "nostr-mainnet",
+      "protocol_family": "hashtree-nostr-nip01-wss",
       "address_class": "wss_uri",
       "address": "wss://relay.damus.io",
       "discovery_state": "DOCUMENTED",
@@ -222,7 +222,7 @@
         "provider_identity": "NOT_OBSERVED",
         "protocol_peer_identity": "NOT_OBSERVED"
       },
-      "scope_notes": "Fonte Web3 priorizada (HashTree/Nostr): relay WSS explícito em wss_uri. Sondas estritamente somente leitura (REQ, EOSE, CLOSE) com rejeição explícita de EVENT mutável; fora do Authority Plane com identidades iniciais NOT_OBSERVED."
+      "scope_notes": "Fonte Web3 priorizada (HashTree/Nostr): relay Nostr NIP-01 via WebSocket Secure explícito em wss_uri. Somente leitura (REQ/EOSE/CLOSE, sem EVENT mutável) fora do Authority Plane; identidades iniciadas em NOT_OBSERVED."
     },
     {
       "entry_id": "AOS-WSS-REG-006",
@@ -240,7 +240,7 @@
         "provider_identity": "NOT_OBSERVED",
         "protocol_peer_identity": "NOT_OBSERVED"
       },
-      "scope_notes": "Fonte Web3 priorizada (Filecoin): endpoint Lotus JSON-RPC WebSocket Secure na rede filecoin-mainnet. Sondas estritamente somente leitura (Filecoin.Version, Filecoin.ChainHead, Filecoin.ChainNotify) com rejeição explícita de MpoolPush; fora do Authority Plane com identidades iniciais NOT_OBSERVED."
+      "scope_notes": "Fonte Web3 priorizada (Filecoin): endpoint Lotus JSON-RPC WSS da rede filecoin-mainnet (GLIF). Somente leitura (Filecoin.Version/ChainHead/ChainNotify, sem MpoolPush) fora do Authority Plane; identidades iniciadas em NOT_OBSERVED."
     }
   ]
 }

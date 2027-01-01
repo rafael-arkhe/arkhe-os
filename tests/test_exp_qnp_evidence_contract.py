@@ -1152,6 +1152,7 @@ def test_exp_contracts_front_id_uniqueness_and_live_pointers() -> None:
         "FRONT-19",
         "FRONT-20",
         "FRONT-25",
+        "FRONT-28",
     }
     expected_registry_fronts = {
         "FRONT-6",

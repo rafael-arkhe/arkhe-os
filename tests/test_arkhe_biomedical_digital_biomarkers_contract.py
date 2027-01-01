@@ -129,6 +129,11 @@ EXPECTED_TOP_LEVEL_RECORD_DEFS = (
     "BRIDGING_TEST_RECORD",
     "BIAS_AUDIT_RECORD",
 )
+EXPECTED_EXTERNAL_SEMANTIC_ERROR_CODES = (
+    "DENOMINATOR_RECONCILIATION_FAILED",
+    "DENOMINATOR_DEFINITION_AMBIGUOUS",
+    "UNIT_OF_ANALYSIS_UNRESOLVED",
+)
 UNRESOLVED_UNITS_OF_ANALYSIS = frozenset(
     {
         "UNKNOWN",
@@ -926,6 +931,27 @@ def validate_digital_biomarkers_schema_contract(repo_root: Path) -> dict[str, An
         errors.append("x-arkhe-contract.bias_audit_groups_count deve ser 12 (F06)")
     if tuple(contract.get("bias_disparity_states", [])) != EXPECTED_BIAS_DISPARITY_STATES:
         errors.append("x-arkhe-contract.bias_disparity_states deve enumerar os 5 estados F06")
+    if (
+        tuple(contract.get("external_semantic_error_codes", []))
+        != EXPECTED_EXTERNAL_SEMANTIC_ERROR_CODES
+    ):
+        errors.append(
+            "x-arkhe-contract.external_semantic_error_codes deve registrar exatamente "
+            f"{EXPECTED_EXTERNAL_SEMANTIC_ERROR_CODES}"
+        )
+    err_defs = contract.get("external_semantic_error_code_definitions")
+    if not isinstance(err_defs, dict):
+        errors.append(
+            "x-arkhe-contract.external_semantic_error_code_definitions ausente ou inválido"
+        )
+    else:
+        for code in EXPECTED_EXTERNAL_SEMANTIC_ERROR_CODES:
+            desc = err_defs.get(code)
+            if not isinstance(desc, str) or not desc.strip():
+                errors.append(
+                    f"x-arkhe-contract.external_semantic_error_code_definitions[{code!r}] "
+                    "ausente ou vazio"
+                )
 
     locks = contract.get("epistemic_locks", {})
     if locks.get("V3_SCOPE") != "DIGITAL_BIOMARKERS_ONLY":
@@ -1032,6 +1058,14 @@ def test_schema_structure_closed_objects_and_no_floats(tmp_path: Path) -> None:
     target.write_text(json.dumps(no_equitable_lock, indent=2), encoding="utf-8")
     with pytest.raises(ValueError, match="EQUITABLE"):
         validate_digital_biomarkers_schema_contract(tmp_path)
+
+    # Remover qualquer código de erro semântico externo de denominadores falha closed
+    for removed_code in EXPECTED_EXTERNAL_SEMANTIC_ERROR_CODES:
+        missing_err_code = copy.deepcopy(schema)
+        missing_err_code["x-arkhe-contract"]["external_semantic_error_codes"].remove(removed_code)
+        target.write_text(json.dumps(missing_err_code, indent=2), encoding="utf-8")
+        with pytest.raises(ValueError, match="external_semantic_error_codes"):
+            validate_digital_biomarkers_schema_contract(tmp_path)
 
 
 def test_dht_quality_fail_excluded_from_primary_analysis() -> None:
@@ -1468,6 +1502,16 @@ def test_bias_audit_mandatory_b3_plus_insufficient_data_and_mitigation() -> None
         with pytest.raises(ValueError, match="FAIL_CLOSED"):
             validate_record_semantics(bad_ts_env, validator)
 
+    # Paridade de contrato: os 3 códigos semânticos de denominadores devem estar registrados no schema
+    registered_semantic_codes = tuple(
+        schema["x-arkhe-contract"].get("external_semantic_error_codes", [])
+    )
+    if registered_semantic_codes != EXPECTED_EXTERNAL_SEMANTIC_ERROR_CODES:
+        raise AssertionError(
+            "Paridade violada: x-arkhe-contract.external_semantic_error_codes "
+            f"{registered_semantic_codes!r} != {EXPECTED_EXTERNAL_SEMANTIC_ERROR_CODES!r}"
+        )
+
     # Reconciliação de denominadores: eligible_count < observed_count < analyzed_count falha closed
     for eligible_c, observed_c, analyzed_c in (
         (100, 124, 130),
@@ -1481,6 +1525,8 @@ def test_bias_audit_mandatory_b3_plus_insufficient_data_and_mitigation() -> None
         )
         with pytest.raises(ValueError, match="DENOMINATOR_RECONCILIATION_FAILED"):
             validate_record_semantics(bad_denom_recon, validator)
+        if "DENOMINATOR_RECONCILIATION_FAILED" not in registered_semantic_codes:
+            raise AssertionError("DENOMINATOR_RECONCILIATION_FAILED ausente no registro do schema")
 
     # Definição ambígua de denominadores (divergência entre total_* e eligible/observed) falha closed
     ambiguous_observed = _valid_bias_audit_envelope(
@@ -1498,12 +1544,16 @@ def test_bias_audit_mandatory_b3_plus_insufficient_data_and_mitigation() -> None
     )
     with pytest.raises(ValueError, match="DENOMINATOR_DEFINITION_AMBIGUOUS"):
         validate_record_semantics(ambiguous_eligible, validator)
+    if "DENOMINATOR_DEFINITION_AMBIGUOUS" not in registered_semantic_codes:
+        raise AssertionError("DENOMINATOR_DEFINITION_AMBIGUOUS ausente no registro do schema")
 
     # unit_of_analysis não resolvida falha closed com UNIT_OF_ANALYSIS_UNRESOLVED
     for unresolved_unit in ("UNKNOWN", "UNRESOLVED", "MIXED"):
         bad_unit_env = _valid_bias_audit_envelope(unit_of_analysis=unresolved_unit)
         with pytest.raises(ValueError, match="UNIT_OF_ANALYSIS_UNRESOLVED"):
             validate_record_semantics(bad_unit_env, validator)
+    if "UNIT_OF_ANALYSIS_UNRESOLVED" not in registered_semantic_codes:
+        raise AssertionError("UNIT_OF_ANALYSIS_UNRESOLVED ausente no registro do schema")
 
     # Conclusão EQUITABLE deve ser rejeitada explicitamente (Camada 1 e Camada 3)
     equitable_env = _valid_bias_audit_envelope()

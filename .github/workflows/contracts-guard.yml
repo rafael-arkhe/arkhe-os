@@ -31,6 +31,7 @@ on:
       - 'tests/test_boot*.py'
       - 'tests/test_windows11*.py'
       - 'scripts/verify_agi_go_f0_readiness.py'
+      - 'scripts/verify_android17_homologation_envelope.py'
       - 'scripts/verify_android17_phase1_gate.py'
       - 'scripts/verify_aos_homologation_package.py'
       - 'scripts/verify_aos_pqc_transition_policy.py'
@@ -74,6 +75,7 @@ on:
       - 'tests/test_boot*.py'
       - 'tests/test_windows11*.py'
       - 'scripts/verify_agi_go_f0_readiness.py'
+      - 'scripts/verify_android17_homologation_envelope.py'
       - 'scripts/verify_android17_phase1_gate.py'
       - 'scripts/verify_aos_homologation_package.py'
       - 'scripts/verify_aos_pqc_transition_policy.py'
@@ -184,6 +186,9 @@ jobs:
       - name: Run Android 17 Phase 1 gate verifier self-test (fail-closed)
         run: python3 -O scripts/verify_android17_phase1_gate.py --self-test --json
 
+      - name: Run Android 17 homologation envelope verifier self-test (fail-closed)
+        run: python3 -O scripts/verify_android17_homologation_envelope.py --self-test --json
+
       - name: Run GM45K read-only inventory verifier self-test (fail-closed)
         run: python3 -O scripts/verify_gm45k_readonly_inventory.py --self-test --json
 
@@ -198,6 +203,9 @@ jobs:
 
       - name: Run UCF semantic arbitration contract suite under python3 -O (fail-closed)
         run: python3 -O -m pytest tests/test_ucf_semantic_arbitration_contract.py -q
+
+      - name: Run ARKHE-QGEN contract suites under python3 -O (fail-closed)
+        run: python3 -O -m pytest tests/test_arkhe_qgen_*.py -q
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

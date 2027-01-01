@@ -192,6 +192,7 @@ REQUIRED_EVIDENCE_DOC_LOCKS: tuple[str, ...] = (
     "REAL_PATIENT_PHI=NOT_AUTHORIZED",
     "SELF_VERIFICATION=FORBIDDEN",
     "ACTION_GATE_BYPASS=FORBIDDEN",
+    "PRODUCTION_CODE_IN_DELIVERY=FORBIDDEN",
     "FAIL_CLOSED_VERDICT=INDETERMINATE",
 )
 
@@ -208,8 +209,8 @@ FORBIDDEN_PROMOTION_TOKENS: tuple[str, ...] = (
     "REAL_PATIENT_PHI=AUTHORIZED",
     "SELF_VERIFICATION=ALLOWED",
     "ACTION_GATE_BYPASS=ALLOWED",
-    "SCHEMA_GENERATION_UNBLOCKED_FOR_V0_2_DRAFT",
     "SCHEMA_GENERATION_ALLOWED",
+    "SCHEMA_GENERATION_UNBLOCKED_FOR_V0_2_DRAFT",
 )
 
 FORBIDDEN_REDEFINITION_TOKENS: tuple[str, ...] = (
@@ -217,6 +218,12 @@ FORBIDDEN_REDEFINITION_TOKENS: tuple[str, ...] = (
     "DIME_V3",
     "Declarações Não Permitidas",
     "declarações não permitidas",
+    "SCHEMA_GENERATION_UNBLOCKED_FOR_V0_2_DRAFT",
+)
+
+COU_DIGEST_DOMAIN_SEPARATOR = b"ARKHE:BIOMEDICAL:COU:V1\x00"
+COU_DIGEST_EXCLUDED_FIELDS: frozenset[str] = frozenset(
+    {"cou_digest", "signature_refs", "signature_envelope"}
 )
 
 REQUIRED_REVIEW_PACKAGES_LOCKS: tuple[str, ...] = (
@@ -458,6 +465,7 @@ def _check_closed_objects(
     violations: list[Violation],
     *,
     require_unevaluated: bool,
+    require_root_unevaluated: bool = False,
     forbid_number_type: bool = False,
 ) -> None:
     if isinstance(node, dict):
@@ -470,7 +478,8 @@ def _check_closed_objects(
                         f"{path}: tipo JSON 'number' proibido pela política sem ponto flutuante",
                     )
                 )
-        if node_type == "object" and (require_unevaluated or "properties" in node):
+        require_here = require_unevaluated or (require_root_unevaluated and path == "$")
+        if node_type == "object" and (require_here or "properties" in node):
             if node.get("additionalProperties") is not False:
                 violations.append(
                     Violation(
@@ -478,7 +487,7 @@ def _check_closed_objects(
                         f"{path}: objeto estrutural sem additionalProperties: false",
                     )
                 )
-            if require_unevaluated and node.get("unevaluatedProperties") is not False:
+            if require_here and node.get("unevaluatedProperties") is not False:
                 violations.append(
                     Violation(
                         "SCHEMA_UNEVALUATED_NOT_CLOSED",
@@ -493,6 +502,7 @@ def _check_closed_objects(
                 f"{path}.{key}",
                 violations,
                 require_unevaluated=require_unevaluated,
+                require_root_unevaluated=False,
                 forbid_number_type=forbid_number_type,
             )
     elif isinstance(node, list):
@@ -502,6 +512,7 @@ def _check_closed_objects(
                 f"{path}[{idx}]",
                 violations,
                 require_unevaluated=require_unevaluated,
+                require_root_unevaluated=False,
                 forbid_number_type=forbid_number_type,
             )
 
@@ -626,11 +637,10 @@ def canonicalize_strict_json(raw_text: str) -> tuple[bytes, str]:
     return canon_bytes, hashlib.sha256(canon_bytes).hexdigest()
 
 
-def compute_cou_payload_jcs_sha256(payload: dict[str, Any]) -> str:
-    """Recalcula `sha256:` + SHA-256(b'ARKHE:BIOMEDICAL:COU:V1\\x00' + JCS(cou_digest_input))."""
-    cou_digest_input = {k: v for k, v in payload.items() if k not in COU_DIGEST_EXCLUDED_FIELDS}
-    raw_input = json.dumps(cou_digest_input, ensure_ascii=False)
-    canon_bytes, _ = canonicalize_strict_json(raw_input)
+def compute_cou_digest(payload: dict[str, Any]) -> str:
+    """Recalcula `cou_digest` via SHA-256('ARKHE:BIOMEDICAL:COU:V1' || 0x00 || JCS(COU_DIGEST_INPUT))."""
+    digest_input = {k: v for k, v in payload.items() if k not in COU_DIGEST_EXCLUDED_FIELDS}
+    canon_bytes = _serialize_jcs_no_float(digest_input).encode("utf-8")
     digest_hex = hashlib.sha256(COU_DIGEST_DOMAIN_SEPARATOR + canon_bytes).hexdigest()
     return f"sha256:{digest_hex}"
 
@@ -1145,19 +1155,12 @@ def validate_digital_biomarkers_schema(db_schema: dict[str, Any]) -> list[Violat
             Violation("SCHEMA_ID_MISMATCH", f"DB schema $id inválido: {db_schema.get('$id')!r}")
         )
 
-    if db_schema.get("unevaluatedProperties") is not False:
-        violations.append(
-            Violation(
-                "SCHEMA_UNEVALUATED_NOT_CLOSED",
-                "$: schema raiz de Digital Biomarkers exige unevaluatedProperties: false",
-            )
-        )
-
     _check_closed_objects(
         db_schema,
         "$",
         violations,
         require_unevaluated=False,
+        require_root_unevaluated=True,
         forbid_number_type=True,
     )
 
@@ -1481,10 +1484,8 @@ def validate_threat_matrix_and_fixtures(
                 )
             )
             continue
-
-        # Defesa anti-digest laundering (DEP-I05/F05): DIGEST_MATCH exige hash JCS/SHA-256 real
+        # Defesa anti-digest laundering (DEP-I05/F05): recálculo JCS/SHA-256 real em cada fixture
         digest_state = payload.get("digest_verification_state")
-        declared_digest = payload.get("cou_digest")
         if digest_state == "DIGEST_MISMATCH":
             violations.append(
                 Violation(
@@ -1492,28 +1493,27 @@ def validate_threat_matrix_and_fixtures(
                     f"{fid}: digest_verification_state == DIGEST_MISMATCH rejeitado fail-closed",
                 )
             )
-        elif digest_state == "DIGEST_MATCH":
-            try:
-                expected_digest = compute_cou_payload_jcs_sha256(payload)
-            except BiomedicalVerifierError as exc:
+        try:
+            recomputed_digest = compute_cou_digest(payload)
+        except BiomedicalVerifierError as exc:
+            violations.append(
+                Violation(
+                    "THREAT_FIXTURE_DIGEST_CANONICALIZATION_FAILED",
+                    f"{fid}: falha na canonicalização JCS para recálculo de cou_digest: {exc.message}",
+                )
+            )
+        else:
+            declared_digest = payload.get("cou_digest")
+            if not isinstance(declared_digest, str) or not hmac.compare_digest(
+                declared_digest, recomputed_digest
+            ):
                 violations.append(
                     Violation(
                         "THREAT_FIXTURE_DIGEST_LAUNDERING",
-                        f"{fid}: falha ao recalcular JCS/SHA-256 sob DIGEST_MATCH: {exc.message}",
+                        f"{fid}: digest laundering detectado (DEP-I05/F05); "
+                        f"declarado={declared_digest!r}, recalculado={recomputed_digest!r}",
                     )
                 )
-            else:
-                if not isinstance(declared_digest, str) or not hmac.compare_digest(
-                    expected_digest, declared_digest
-                ):
-                    violations.append(
-                        Violation(
-                            "THREAT_FIXTURE_DIGEST_LAUNDERING",
-                            f"{fid}: digest laundering detectado (DEP-I05/F05); "
-                            f"declarado={declared_digest!r}, recalculado={expected_digest!r}",
-                        )
-                    )
-
         l1_errors = list(cou_validator.iter_errors(payload))
         if fid in EXPECTED_POSITIVE_FIXTURE_IDS:
             if l1_errors:
@@ -1715,7 +1715,7 @@ def validate_cou_record_4_layers(
             )
         )
 
-    # Camada 4: Evidence / Integrity Verifier (F05)
+    # Camada 4: Evidence / Integrity Verifier (F05 / DEP-I05)
     digest_state = record.get("digest_verification_state")
     if digest_state == "DIGEST_MISMATCH":
         violations.append(
@@ -1724,6 +1724,24 @@ def validate_cou_record_4_layers(
                 "Camada 4: digest_verification_state == DIGEST_MISMATCH bloqueia aprovação",
             )
         )
+    elif digest_state == "DIGEST_MATCH":
+        try:
+            recomputed_digest = compute_cou_digest(record)
+        except BiomedicalVerifierError as exc:
+            violations.append(Violation("L4_DIGEST_CANONICALIZATION_FAILED", exc.message))
+        else:
+            declared_digest = record.get("cou_digest")
+            if not isinstance(declared_digest, str) or not hmac.compare_digest(
+                declared_digest, recomputed_digest
+            ):
+                violations.append(
+                    Violation(
+                        "L4_DIGEST_MISMATCH",
+                        "Camada 4 (DEP-I05): digest_verification_state == DIGEST_MATCH, "
+                        f"mas cou_digest declarado ({declared_digest!r}) diverge do recálculo "
+                        f"JCS/SHA-256 ({recomputed_digest!r})",
+                    )
+                )
 
     return violations
 
@@ -1760,7 +1778,7 @@ def _build_valid_cou_record(
     if maturity_stage == "B3":
         dnp.append("DNP-08")
 
-    return {
+    record: dict[str, Any] = {
         "schema_version": "arkhe.biomedical.cou.v0.2",
         "contract_id": "ARKHE-BIOMEDICAL-COU-001",
         "epistemic_guard": {
@@ -1886,17 +1904,20 @@ def _build_valid_cou_record(
             "composition_mode": "READ_ONLY_IMMUTABLE_REF",
         },
     }
+    record["cou_digest"] = compute_cou_digest(record)
+    return record
 
 
 def run_self_test(
     cou_validator: Draft202012Validator,
     policy: dict[str, Any],
     evidence_doc_text: str,
-    ai_arch_doc_text: str,
-    threat_model_doc_text: str,
-    threat_matrix: dict[str, Any],
-    threat_fixtures: dict[str, Any],
-    db_schema: dict[str, Any],
+    *,
+    ai_arch_doc_text: str | None = None,
+    threat_model_doc_text: str | None = None,
+    threat_matrix: dict[str, Any] | None = None,
+    threat_fixtures: dict[str, Any] | None = None,
+    db_schema: dict[str, Any] | None = None,
 ) -> tuple[list[Violation], dict[str, Any]]:
     """Executa bateria determinística em memória de casos positivos e negativos (L1..L4 + C14N)."""
     violations: list[Violation] = []
@@ -1989,6 +2010,11 @@ def run_self_test(
             "L4_DIGEST_MISMATCH",
             lambda r: r.__setitem__("digest_verification_state", "DIGEST_MISMATCH"),
         ),
+        (
+            "negative_l4_digest_laundering_rejected",
+            "L4_DIGEST_MISMATCH",
+            lambda r: r.__setitem__("cou_digest", "sha256:" + "0" * 64),
+        ),
     )
 
     for case_name, expected_code, mutator in negative_cou_cases:
@@ -2018,7 +2044,7 @@ def run_self_test(
     )
 
     # Casos negativos: adulteração de travas epistêmicas nos documentos pré-gate (PR #838 / #858)
-    for case_name, target, replacement in (
+    for case_name, target_token, replacement_token in (
         (
             "negative_doc_epistemic_promotion_rejected",
             "IMPLEMENTATION=NOT_AUTHORIZED",
@@ -2035,11 +2061,13 @@ def run_self_test(
             "SCHEMA_GENERATION_UNBLOCKED_FOR_V0_2_DRAFT",
         ),
     ):
-        tampered_doc = evidence_doc_text.replace(target, replacement, 1)
+        tampered_doc = evidence_doc_text.replace(target_token, replacement_token, 1)
         doc_errs = validate_evidence_contract_doc(tampered_doc)
         doc_codes = [e.code for e in doc_errs]
-        doc_ok = (
-            "EPISTEMIC_PROMOTION_FORBIDDEN" in doc_codes or "EPISTEMIC_LOCK_MISSING" in doc_codes
+        doc_ok = tampered_doc != evidence_doc_text and (
+            "EPISTEMIC_PROMOTION_FORBIDDEN" in doc_codes
+            or "EPISTEMIC_LOCK_MISSING" in doc_codes
+            or "EPISTEMIC_REDEFINITION_FORBIDDEN" in doc_codes
         )
         record_case(
             case_name,
@@ -2047,63 +2075,75 @@ def run_self_test(
             "rejeitado fail-closed" if doc_ok else f"não rejeitado: {doc_codes}",
         )
 
-    tampered_arch = ai_arch_doc_text.replace(
-        "DEPLOYMENT=NOT_AUTHORIZED", "DEPLOYMENT=AUTHORIZED", 1
-    )
-    arch_codes = [e.code for e in validate_ai_architecture_doc(tampered_arch)]
-    arch_ok = (
-        "EPISTEMIC_PROMOTION_FORBIDDEN" in arch_codes or "EPISTEMIC_LOCK_MISSING" in arch_codes
-    )
-    record_case(
-        "negative_ai_arch_doc_deployment_authorized_rejected",
-        arch_ok,
-        "rejeitado fail-closed" if arch_ok else f"não rejeitado: {arch_codes}",
-    )
+    if ai_arch_doc_text is not None:
+        tampered_arch = ai_arch_doc_text.replace(
+            "DEPLOYMENT=NOT_AUTHORIZED", "DEPLOYMENT=AUTHORIZED", 1
+        )
+        arch_codes = [e.code for e in validate_ai_architecture_doc(tampered_arch)]
+        arch_ok = tampered_arch != ai_arch_doc_text and (
+            "EPISTEMIC_PROMOTION_FORBIDDEN" in arch_codes or "EPISTEMIC_LOCK_MISSING" in arch_codes
+        )
+        record_case(
+            "negative_ai_arch_doc_deployment_authorized_rejected",
+            arch_ok,
+            "rejeitado fail-closed" if arch_ok else f"não rejeitado: {arch_codes}",
+        )
 
-    tampered_tm = threat_model_doc_text.replace(
-        "DEPLOYMENT=NOT_AUTHORIZED", "DEPLOYMENT=AUTHORIZED", 1
-    )
-    tm_codes = [
-        e.code for e in validate_threat_model_doc(tampered_tm, threat_matrix, threat_fixtures)
-    ]
-    tm_ok = "EPISTEMIC_PROMOTION_FORBIDDEN" in tm_codes or "EPISTEMIC_LOCK_MISSING" in tm_codes
-    record_case(
-        "negative_threat_model_doc_deployment_authorized_rejected",
-        tm_ok,
-        "rejeitado fail-closed" if tm_ok else f"não rejeitado: {tm_codes}",
-    )
+    if (
+        threat_model_doc_text is not None
+        and threat_matrix is not None
+        and threat_fixtures is not None
+    ):
+        tampered_tm = threat_model_doc_text.replace(
+            "DEPLOYMENT=NOT_AUTHORIZED", "DEPLOYMENT=AUTHORIZED", 1
+        )
+        tm_codes = [
+            e.code for e in validate_threat_model_doc(tampered_tm, threat_matrix, threat_fixtures)
+        ]
+        tm_ok = tampered_tm != threat_model_doc_text and (
+            "EPISTEMIC_PROMOTION_FORBIDDEN" in tm_codes or "EPISTEMIC_LOCK_MISSING" in tm_codes
+        )
+        record_case(
+            "negative_threat_model_doc_deployment_authorized_rejected",
+            tm_ok,
+            "rejeitado fail-closed" if tm_ok else f"não rejeitado: {tm_codes}",
+        )
 
     # Caso negativo anti-digest laundering (DEP-I05/F05, PR #850 / #854)
-    tampered_fixtures = copy.deepcopy(threat_fixtures)
-    tampered_fixtures["fixtures"][0]["cou_payload"]["cou_digest"] = "sha256:" + "0" * 64
-    tampered_fixtures["fixtures"][0]["cou_payload"]["digest_verification_state"] = "DIGEST_MATCH"
-    dl_codes = [
-        e.code
-        for e in validate_threat_matrix_and_fixtures(
-            threat_matrix, tampered_fixtures, cou_validator
+    if threat_matrix is not None and threat_fixtures is not None:
+        tampered_fixtures = copy.deepcopy(threat_fixtures)
+        tampered_fixtures["fixtures"][0]["cou_payload"]["cou_digest"] = "sha256:" + "0" * 64
+        tampered_fixtures["fixtures"][0]["cou_payload"]["digest_verification_state"] = (
+            "DIGEST_MATCH"
         )
-    ]
-    dl_ok = "THREAT_FIXTURE_DIGEST_LAUNDERING" in dl_codes
-    record_case(
-        "negative_threat_fixture_digest_laundering_rejected",
-        dl_ok,
-        "rejeitado com THREAT_FIXTURE_DIGEST_LAUNDERING"
-        if dl_ok
-        else f"esperado THREAT_FIXTURE_DIGEST_LAUNDERING, obtido {dl_codes}",
-    )
+        dl_codes = [
+            e.code
+            for e in validate_threat_matrix_and_fixtures(
+                threat_matrix, tampered_fixtures, cou_validator
+            )
+        ]
+        dl_ok = "THREAT_FIXTURE_DIGEST_LAUNDERING" in dl_codes
+        record_case(
+            "negative_threat_fixture_digest_laundering_rejected",
+            dl_ok,
+            "rejeitado com THREAT_FIXTURE_DIGEST_LAUNDERING"
+            if dl_ok
+            else f"esperado THREAT_FIXTURE_DIGEST_LAUNDERING, obtido {dl_codes}",
+        )
 
     # Caso negativo Digital Biomarkers: remoção de unevaluatedProperties: false na raiz (PR #839)
-    tampered_db_schema = copy.deepcopy(db_schema)
-    tampered_db_schema.pop("unevaluatedProperties", None)
-    db_root_codes = [e.code for e in validate_digital_biomarkers_schema(tampered_db_schema)]
-    db_root_ok = "SCHEMA_UNEVALUATED_NOT_CLOSED" in db_root_codes
-    record_case(
-        "negative_db_schema_missing_root_unevaluated_rejected",
-        db_root_ok,
-        "rejeitado com SCHEMA_UNEVALUATED_NOT_CLOSED"
-        if db_root_ok
-        else f"esperado SCHEMA_UNEVALUATED_NOT_CLOSED, obtido {db_root_codes}",
-    )
+    if db_schema is not None:
+        tampered_db_schema = copy.deepcopy(db_schema)
+        tampered_db_schema.pop("unevaluatedProperties", None)
+        db_root_codes = [e.code for e in validate_digital_biomarkers_schema(tampered_db_schema)]
+        db_root_ok = "SCHEMA_UNEVALUATED_NOT_CLOSED" in db_root_codes
+        record_case(
+            "negative_db_schema_missing_root_unevaluated_rejected",
+            db_root_ok,
+            "rejeitado com SCHEMA_UNEVALUATED_NOT_CLOSED"
+            if db_root_ok
+            else f"esperado SCHEMA_UNEVALUATED_NOT_CLOSED, obtido {db_root_codes}",
+        )
 
     # Casos negativos C14N estrito (float e chave duplicada)
     for case_name, raw_payload, expected_code in (
@@ -2309,11 +2349,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 cou_validator,
                 policy,
                 evidence_doc_text,
-                ai_arch_doc_text,
-                threat_model_doc_text,
-                threat_matrix,
-                threat_fixtures,
-                db_schema,
+                ai_arch_doc_text=ai_arch_doc_text,
+                threat_model_doc_text=threat_model_doc_text,
+                threat_matrix=threat_matrix,
+                threat_fixtures=threat_fixtures,
+                db_schema=db_schema,
             )
             violations.extend(st_violations)
 

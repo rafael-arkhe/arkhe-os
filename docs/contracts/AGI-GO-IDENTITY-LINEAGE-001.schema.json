@@ -9,6 +9,7 @@
     "epistemic_status": "SPECIFIED",
     "implementation_lock": "NOT_AUTHORIZED",
     "go_code_authorized": false,
+    "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
     "invariants": [
       "AGI-GO-I01",
       "AGI-GO-I07"
@@ -36,8 +37,8 @@
     ],
     "boundary_rule": "Identidade de agente, linhagem e atualização de aprendizado (M07–M09) nunca concedem autoridade externa; qualquer efeito externo exige authority_token_ref válido de AOS-AUTH-001 e nenhuma transição a partir de QUARANTINED pode ocorrer por iniciativa cognitiva própria.",
     "immutable_contract_refs": {
-      "identity_binding": "https://arkhe.computer/schemas/aos/v1/AOS-IDENTITY-BINDING-001.schema.json",
-      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+      "AOS-IDENTITY-BINDING-001": "https://arkhe.computer/schemas/aos/v1/AOS-IDENTITY-BINDING-001.schema.json",
+      "AOS-AUTH-001": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
     }
   },
   "x-agent-transition-matrix": {

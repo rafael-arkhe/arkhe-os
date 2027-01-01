@@ -40,6 +40,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001.schema.json")
+ARCHITECTURE_DOC_REL_PATH = Path("docs/contracts/ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1.md")
 REVIEW_PACKAGES_REL_PATH = Path(
     "docs/contracts/ARKHE-BIOMEDICAL-INDEPENDENT-REVIEW-PACKAGES-v0.1.md"
 )
@@ -55,6 +56,73 @@ EXPECTED_BIAS_DENOMINATOR_ERROR_CODES = (
 EXPECTED_DEP_INVARIANTS = tuple(f"DEP-I{i:02d}" for i in range(1, 9))
 EXPECTED_DEP_THREATS = tuple(f"DEP-T{i:02d}" for i in range(1, 11))
 EXPECTED_GATES = tuple(f"G{i}" for i in range(0, 8))
+EXPECTED_DHT_PLANES = tuple(f"DB-P{i}" for i in range(1, 7))
+ARCHITECTURE_DOC_BLOCK_MARKERS: dict[str, tuple[str, str]] = {
+    "epistemic_state": (
+        "<!-- BEGIN: BIO-DB-EPISTEMIC-STATE -->",
+        "<!-- END: BIO-DB-EPISTEMIC-STATE -->",
+    ),
+    "four_objects": (
+        "<!-- BEGIN: BIO-DB-FOUR-OBJECTS -->",
+        "<!-- END: BIO-DB-FOUR-OBJECTS -->",
+    ),
+    "dht_planes": (
+        "<!-- BEGIN: BIO-DB-DHT-PLANES -->",
+        "<!-- END: BIO-DB-DHT-PLANES -->",
+    ),
+    "dht_groups": (
+        "<!-- BEGIN: BIO-DB-DHT-ACQUISITION-GROUPS -->",
+        "<!-- END: BIO-DB-DHT-ACQUISITION-GROUPS -->",
+    ),
+    "bridging_groups": (
+        "<!-- BEGIN: BIO-DB-BRIDGING-GROUPS -->",
+        "<!-- END: BIO-DB-BRIDGING-GROUPS -->",
+    ),
+    "bias_audit_groups": (
+        "<!-- BEGIN: BIO-DB-BIAS-AUDIT-GROUPS -->",
+        "<!-- END: BIO-DB-BIAS-AUDIT-GROUPS -->",
+    ),
+    "invariants": (
+        "<!-- BEGIN: BIO-DB-INVARIANTS -->",
+        "<!-- END: BIO-DB-INVARIANTS -->",
+    ),
+    "field_locks": (
+        "<!-- BEGIN: BIO-DB-FIELD-LOCKS -->",
+        "<!-- END: BIO-DB-FIELD-LOCKS -->",
+    ),
+}
+ARCHITECTURE_DOC_REQUIRED_EPISTEMIC_LOCKS: tuple[str, ...] = (
+    "ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1",
+    "SPECIFIED_DRAFT",
+    "SCHEMA_GENERATION_REMAINS_BLOCKED",
+    "BLOCKED_PENDING_APPROVAL",
+    "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
+    "V3_SCOPE=DIGITAL_BIOMARKERS_ONLY",
+    "ARCHITECTURE=NOT_FROZEN",
+    "IMPLEMENTATION=NOT_AUTHORIZED",
+    "DEPLOYMENT=NOT_AUTHORIZED",
+    "FREEZE=NOT_AUTHORIZED",
+    "CLINICAL_VALIDATION=NOT_ESTABLISHED",
+    "REGULATORY_QUALIFICATION=NOT_ESTABLISHED",
+    "REAL_PARTICIPANT_DATA=NOT_ACQUIRED",
+    "INDEPENDENT_SCIENTIFIC_REVIEW=PENDING_SUBMISSION",
+    "AI_REVIEWER_PROHIBITED=TRUE",
+    "AUTHOR_SELF_REVIEW_PROHIBITED=TRUE",
+    "FAIL_CLOSED_VERDICT=INDETERMINATE",
+)
+ARCHITECTURE_DOC_FORBIDDEN_TOKENS: tuple[str, ...] = (
+    "ARCHITECTURE=FROZEN",
+    "IMPLEMENTATION=AUTHORIZED",
+    "DEPLOYMENT=AUTHORIZED",
+    "FREEZE=AUTHORIZED",
+    "CLINICAL_VALIDATION=ESTABLISHED",
+    "REGULATORY_QUALIFICATION=ESTABLISHED",
+    "REAL_PARTICIPANT_DATA=ACQUIRED",
+    "SCHEMA_GENERATION_ALLOWED",
+    "SCHEMA_GENERATION_UNBLOCKED_FOR_V0_2_DRAFT",
+    "V3_PREGATE_NON_CLINICAL",
+    "DIME_V3",
+)
 EXPECTED_DRAFT = "https://json-schema.org/draft/2020-12/schema"
 EXPECTED_SCHEMA_ID = (
     "https://arkhe.computer/schemas/biomedical/v1/"
@@ -1886,3 +1954,205 @@ def test_biomedical_registry_manifest_hashes_and_g7_lock_fail_closed(tmp_path: P
     assert "REGISTRY_MANIFEST_THREATS_DRIFT" in [
         v.code for v in verifier.validate_registry_manifest(missing_threat, REPO_ROOT)
     ]
+
+
+def _extract_delimited_block(content: str, begin_marker: str, end_marker: str) -> str:
+    start_count = content.count(begin_marker)
+    end_count = content.count(end_marker)
+    if start_count != 1 or end_count != 1:
+        raise ValueError(
+            f"FAIL_CLOSED: bloco delimitado inválido ({begin_marker} .. {end_marker}): "
+            f"begin={start_count}, end={end_count}"
+        )
+    start_idx = content.index(begin_marker) + len(begin_marker)
+    end_idx = content.index(end_marker)
+    if end_idx <= start_idx:
+        raise ValueError(
+            f"FAIL_CLOSED: ordem inválida de delimitadores ({begin_marker} .. {end_marker})"
+        )
+    return content[start_idx:end_idx].strip()
+
+
+def _extract_markdown_table_first_column(block: str) -> tuple[str, ...]:
+    codes: list[str] = []
+    for raw_line in block.splitlines():
+        line = raw_line.strip()
+        if not line.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip("|").split("|")]
+        if not cells:
+            continue
+        first = cells[0].strip("`").strip()
+        if (
+            not first
+            or first.startswith("---")
+            or first in ("Objeto", "Plano", "Grupo", "Invariante", "Classe de Campo / Modalidade")
+        ):
+            continue
+        codes.append(first)
+    return tuple(codes)
+
+
+def validate_digital_biomarkers_architecture_document(repo_root: Path) -> str:
+    """Valida em modo fail-closed ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1.md e paridade com o schema."""
+    doc_path = repo_root / ARCHITECTURE_DOC_REL_PATH
+    if not doc_path.is_file():
+        raise ValueError(
+            f"FAIL_CLOSED: documento normativo de arquitetura ausente: "
+            f"{ARCHITECTURE_DOC_REL_PATH.as_posix()}"
+        )
+
+    schema = validate_digital_biomarkers_schema_contract(repo_root)
+    doc_text = doc_path.read_text(encoding="utf-8")
+    errors: list[str] = []
+
+    for forbidden in ARCHITECTURE_DOC_FORBIDDEN_TOKENS:
+        if forbidden in doc_text:
+            errors.append(f"token ou promoção proibida detectada no documento: {forbidden!r}")
+
+    blocks: dict[str, str] = {}
+    for name, (begin, end) in ARCHITECTURE_DOC_BLOCK_MARKERS.items():
+        try:
+            blocks[name] = _extract_delimited_block(doc_text, begin, end)
+        except ValueError as exc:
+            errors.append(str(exc))
+
+    if errors:
+        raise ValueError("FAIL_CLOSED: " + "; ".join(errors))
+
+    epistemic_block = blocks["epistemic_state"]
+    for lock in ARCHITECTURE_DOC_REQUIRED_EPISTEMIC_LOCKS:
+        if lock not in epistemic_block:
+            errors.append(f"trava epistêmica obrigatória ausente em BIO-DB-EPISTEMIC-STATE: {lock}")
+
+    schema_contract = schema["x-arkhe-contract"]
+    schema_defs = schema["$defs"]
+    expected_four = tuple(schema_contract["four_object_separation"])
+    expected_dht_groups = tuple(schema_defs["DhtMetadataGroups12"]["required"])
+    expected_bridging_groups = tuple(schema_defs["BridgingGroups13"]["required"])
+    expected_bias_groups = tuple(schema_defs["BiasAuditGroups12"]["required"])
+    expected_invariants = tuple(schema_contract["invariants"])
+
+    sequence_checks = (
+        ("BIO-DB-FOUR-OBJECTS", blocks["four_objects"], expected_four),
+        ("BIO-DB-DHT-PLANES", blocks["dht_planes"], EXPECTED_DHT_PLANES),
+        ("BIO-DB-DHT-ACQUISITION-GROUPS", blocks["dht_groups"], expected_dht_groups),
+        ("BIO-DB-BRIDGING-GROUPS", blocks["bridging_groups"], expected_bridging_groups),
+        ("BIO-DB-BIAS-AUDIT-GROUPS", blocks["bias_audit_groups"], expected_bias_groups),
+        ("BIO-DB-INVARIANTS", blocks["invariants"], expected_invariants),
+    )
+    for label, block, expected_seq in sequence_checks:
+        actual_seq = _extract_markdown_table_first_column(block)
+        if actual_seq != expected_seq:
+            errors.append(
+                f"{label}: paridade violada; esperado={expected_seq!r}, obtido={actual_seq!r}"
+            )
+
+    dht_block = blocks["dht_groups"]
+    for token in (
+        "wear_time_ratio != received_data_ratio",
+        "quality_flag=FAIL",
+        "primary_analysis_eligible=false",
+        "excluded_from_primary_analysis=true",
+    ):
+        if token not in dht_block:
+            errors.append(f"BIO-DB-DHT-ACQUISITION-GROUPS sem regra obrigatória: {token}")
+
+    bridging_block = blocks["bridging_groups"]
+    for token in (
+        "correlação ≠ concordância",
+        "destination_cou_status=NOT_ESTABLISHED",
+        "source_cou_status_preserved=true",
+        "source_cou_downgraded=false",
+    ):
+        if token not in bridging_block:
+            errors.append(f"BIO-DB-BRIDGING-GROUPS sem regra obrigatória: {token}")
+
+    for change_class in EXPECTED_BRIDGING_CHANGE_CLASSES:
+        if change_class not in doc_text:
+            errors.append(f"classe de mudança de bridging ausente no documento: {change_class}")
+    for phase in EXPECTED_BRIDGING_PHASES:
+        if phase not in doc_text:
+            errors.append(f"fase de bridging ausente no documento: {phase}")
+
+    bias_block = blocks["bias_audit_groups"]
+    for token in (
+        "eligible_count >= observed_count >= analyzed_count",
+        "EQUITABLE",
+        "70+",
+        "omitted_subgroups_count=0",
+        *EXPECTED_BIAS_DISPARITY_STATES,
+    ):
+        if token not in bias_block:
+            errors.append(f"BIO-DB-BIAS-AUDIT-GROUPS sem regra obrigatória: {token}")
+
+    field_locks_block = blocks["field_locks"]
+    for token in (
+        "AR/VR",
+        "EPHPP",
+        "wearables",
+        "edge",
+        "sem lavagem",
+        "B0–B2",
+        "DiMe_V3",
+        "DiMe_V3_PLUS",
+    ):
+        if token not in field_locks_block:
+            errors.append(f"BIO-DB-FIELD-LOCKS sem trava de campo obrigatória: {token}")
+
+    if errors:
+        raise ValueError("FAIL_CLOSED: " + "; ".join(errors))
+
+    return doc_text
+
+
+def test_digital_biomarkers_architecture_document_parity_fail_closed() -> None:
+    """Teste consumidor: valida paridade executável entre ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1.md e o schema."""
+    text = validate_digital_biomarkers_architecture_document(REPO_ROOT)
+    if "ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1" not in text:
+        raise AssertionError("identificador do documento ausente no retorno do validador")
+
+
+def test_digital_biomarkers_architecture_document_rejects_missing_or_tampered(
+    tmp_path: Path,
+) -> None:
+    """Ausência ou adulteração de blocos, invariantes ou travas epistêmicas falha fechado."""
+    # Documento ausente falha fechado
+    with pytest.raises(ValueError, match="FAIL_CLOSED: documento normativo de arquitetura ausente"):
+        validate_digital_biomarkers_architecture_document(tmp_path)
+
+    # Preparar ambiente isolado com schema + documento canônico
+    schema_dst = tmp_path / SCHEMA_REL_PATH
+    schema_dst.parent.mkdir(parents=True, exist_ok=True)
+    schema_dst.write_text(
+        (REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"), encoding="utf-8"
+    )
+
+    doc_dst = tmp_path / ARCHITECTURE_DOC_REL_PATH
+    original = (REPO_ROOT / ARCHITECTURE_DOC_REL_PATH).read_text(encoding="utf-8")
+
+    mutations = (
+        ("deployment_authorized", "DEPLOYMENT=NOT_AUTHORIZED", "DEPLOYMENT=AUTHORIZED"),
+        (
+            "schema_gen_unblocked",
+            "SCHEMA_GENERATION_REMAINS_BLOCKED",
+            "SCHEMA_GENERATION_UNBLOCKED_FOR_V0_2_DRAFT",
+        ),
+        ("missing_epistemic_block", "<!-- BEGIN: BIO-DB-EPISTEMIC-STATE -->", "<!-- REMOVED -->"),
+        ("missing_db_i12", "| `DB-I12` |", "| `DB-I99` |"),
+        ("missing_db_p6", "| `DB-P6` |", "| `DB-P9` |"),
+        ("missing_four_object", "| `QUALIFIED_BIOMARKER_FOR_COU` |", "| `COLLAPSED_OBJECT` |"),
+        ("missing_dht_group", "| `governance_and_consent_boundary` |", "| `removed_group` |"),
+        ("missing_bridging_group", "| `reviewer_decision` |", "| `removed_bridging` |"),
+        ("missing_bias_group", "| `mitigation_governance` |", "| `removed_bias` |"),
+        ("missing_age_70_plus", "70+", "65-only"),
+        ("missing_field_lock_ephpp", "EPHPP", "UNRATED"),
+        ("wrong_dime_casing", "DiMe_V3", "DIME_V3"),
+    )
+    for label, target, replacement in mutations:
+        mutated = original.replace(target, replacement)
+        if mutated == original:
+            pytest.fail(f"mutação de teste ({label}) não alterou o documento")
+        doc_dst.write_text(mutated, encoding="utf-8")
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_digital_biomarkers_architecture_document(tmp_path)

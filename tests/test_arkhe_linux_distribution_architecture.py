@@ -27,10 +27,58 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1.md")
+ADR_BASE_DISTRO_REL_PATH = Path("docs/contracts/ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001.md")
 BASELINE_STATUS_REL_PATH = Path("docs/contracts/arkhe-linux-baseline-status-v0.1.json")
 RFC_0001_REL_PATH = Path("docs/rfcs/RFC-0001-ArkheOS-Distro.md")
 PC_INSTALL_REL_PATH = Path("docs/PC_INSTALLATION.md")
 HARDWARE_BOOT_MATRIX_JSON_NAME = "arkhe-linux-hardware-boot-matrix-v0.1.json"
+
+REQUIRED_ADR_BASE_DISTRO_TOKENS: tuple[str, ...] = (
+    "ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001",
+    "Ubuntu 26.04 LTS",
+    ".deb",
+    "APT/DPKG",
+    "x86_64",
+    "ARM64",
+    "RISC-V",
+    "systemd",
+    "SELinux enforcing",
+    "sem ativar AppArmor em paralelo",
+    "Yocto/OpenEmbedded",
+    "ARKHE-LINUX EDGE",
+    "ADR-0003",
+    "Debian 13",
+    "Trixie",
+    "SUPERSEDED",
+    "docs/rfcs/RFC-0001-ArkheOS-Distro.md",
+    "Ubuntu 24.04.5 LTS",
+    "NXocXGO8Ww4",
+    "ARKHE-WIN11-WSL2-E1-001",
+)
+
+REQUIRED_ADR_BASE_DISTRO_LOCKS: tuple[str, ...] = (
+    "BASE_DISTRIBUTION=PROPOSED",
+    "KERNEL_BASELINE=NOT_FROZEN",
+    "IMPLEMENTATION=NOT_AUTHORIZED",
+    "FREEZE=NOT_AUTHORIZED",
+)
+
+REQUIRED_DNS_SCHEMA_PATHS: tuple[str, ...] = (
+    "docs/contracts/ARKHE-LINUX-DNS-EGRESS-POLICY-PROPOSAL-v0.1.schema.json",
+    "docs/contracts/ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1.schema.json",
+    "docs/contracts/ARKHE-LINUX-DNS-VALIDATION-MANIFEST-v0.1.schema.json",
+)
+
+REQUIRED_BASELINE_PUBLISHED_F0_PATHS: tuple[str, ...] = (
+    "docs/contracts/ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001.md",
+    "docs/contracts/ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1.md",
+    "docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md",
+    "docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md",
+    "docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json",
+    "docs/contracts/ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md",
+    "docs/contracts/ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1.md",
+    *REQUIRED_DNS_SCHEMA_PATHS,
+)
 
 REQUIRED_CLASSIFICATION_AND_PRINCIPLES: tuple[str, ...] = (
     "ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1",
@@ -100,6 +148,10 @@ REQUIRED_EDGE_TELEMETRY_AXIOM = "telemetria ≠ autoridade"
 
 REQUIRED_CHILD_CONTRACTS: tuple[tuple[str, str], ...] = (
     (
+        "ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001",
+        "docs/contracts/ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001.md",
+    ),
+    (
         "ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1",
         "docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md",
     ),
@@ -139,10 +191,46 @@ REQUIRED_CHILD_CONTRACTS: tuple[tuple[str, str], ...] = (
         "ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1",
         "docs/contracts/ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md",
     ),
+    (
+        "ARKHE-LINUX-UPDATE-RECOVERY-AND-VARIANTS-CONTRACT-v0.1",
+        "docs/contracts/ARKHE-LINUX-UPDATE-RECOVERY-AND-VARIANTS-CONTRACT-v0.1.md",
+    ),
 )
 
 RIM_CONTRACT_ID = "ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1"
 RIM_CONTRACT_REL_PATH = "docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md"
+REQUIRED_BOOT_DRAFT_ARTIFACTS_INDEXED: tuple[tuple[str, str], ...] = (
+    (
+        "ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1",
+        "docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md",
+    ),
+    (
+        "ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1",
+        "docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md",
+    ),
+    (
+        "ARKHE-LINUX-BOOT-RIM-v0.1.schema.json",
+        "docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json",
+    ),
+    (
+        "ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1",
+        "docs/contracts/ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md",
+    ),
+    (
+        "ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1",
+        "docs/contracts/ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1.md",
+    ),
+)
+REQUIRED_UBUNTU_2604_DECISION_TOKENS: tuple[str, ...] = (
+    "### 2.1 Registro Decisório da Base Upstream: `Ubuntu 26.04 LTS`",
+    "ADR-0003",
+    "Debian 13 (Trixie)",
+    "### 2.2 Separação Estrita da Baseline WSL `Ubuntu 24.04.5 LTS` (`NXocXGO8Ww4`)",
+)
+REQUIRED_SECTION_91_SYNC_TOKENS: tuple[str, ...] = (
+    "### 9.1 Estado dos Contratos F0 Materializados e Próximos Passos Recomendados",
+    "já se encontra materializado em rascunho normativo (`SPECIFIED_DRAFT`) e indexado na Seção 12",
+)
 REQUIRED_CROSSWALK_SECTION_HEADING = "Crosswalk de Planos e Invariantes F0"
 REQUIRED_CROSSWALK_PLANES: tuple[str, ...] = ("P7", "P8", "P9")
 REQUIRED_LOCAL_PACKAGING_INVARIANTS: tuple[str, ...] = ("AL-PKG-I01", "AL-PKG-I02")
@@ -482,7 +570,7 @@ def validate_arkhe_linux_distribution_architecture_text(content: str) -> None:
             f"{REQUIRED_EDGE_TELEMETRY_AXIOM}"
         )
 
-    # Índice normativo dos contratos filhos (Boot + RIM + 5 DNS + Governança/MAC + Empacotamento)
+    # Índice normativo dos contratos filhos (ADR + Boot + RIM + 5 DNS + 3 Schemas + Governança/MAC + Empacotamento)
     try:
         child_rows = _extract_marked_table_rows(content, "AL-CHILD-CONTRACTS")
     except ValueError as exc:
@@ -494,6 +582,12 @@ def validate_arkhe_linux_distribution_architecture_text(content: str) -> None:
             f"índice de contratos filhos esperado {list(REQUIRED_CHILD_CONTRACTS)}, "
             f"encontrado {child_pairs}"
         )
+    child_table_text = "\n".join(" | ".join(row) for row in child_rows)
+    for dns_schema_path in REQUIRED_DNS_SCHEMA_PATHS:
+        if dns_schema_path not in child_table_text:
+            errors.append(
+                f"schema DNS obrigatório ausente em AL-CHILD-CONTRACTS (§12): {dns_schema_path}"
+            )
 
     # Crosswalk normativo de planos (P7/P8/P9) e invariantes F0 (AL-I01..AL-I12 + AL-I13/AL-I14)
     if REQUIRED_CROSSWALK_SECTION_HEADING not in content:
@@ -568,14 +662,37 @@ def validate_arkhe_linux_distribution_architecture_text(content: str) -> None:
         if f"| `{threat_id}` |" not in content:
             errors.append(f"vetor obrigatório do modelo de ameaças ausente na tabela: {threat_id}")
 
-    # Fases F0..F6 e próximo documento recomendado
+    for token in REQUIRED_UBUNTU_2604_DECISION_TOKENS:
+        if token not in content:
+            errors.append(
+                f"registro decisório §2.1 da base Ubuntu 26.04 LTS ausente ou incompleto: {token}"
+            )
+
+    for token in REQUIRED_SECTION_91_SYNC_TOKENS:
+        if token not in content:
+            errors.append(f"sincronização F0 da seção §9.1 ausente ou defasada: {token}")
+
+    # Fases F0..F6 e referência ao contrato de integridade de boot
     for phase_id in REQUIRED_PHASES:
         if f"| `{phase_id}` |" not in content:
             errors.append(f"fase obrigatória ausente na tabela F0-F6: {phase_id}")
 
     if REQUIRED_NEXT_DOCUMENT not in content:
         errors.append(
-            f"referência ao próximo documento recomendado ausente: {REQUIRED_NEXT_DOCUMENT}"
+            f"referência ao contrato de boot obrigatório ausente: {REQUIRED_NEXT_DOCUMENT}"
+        )
+    if (
+        "Próximo Documento Recomendado (após fechar arquitetura e matriz de hardware):` `ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1`"
+        in content
+        or "**Próximo Documento Recomendado (após fechar arquitetura e matriz de hardware):** `ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1`"
+        in content
+    ):
+        errors.append(
+            "cabeçalho linha 14 ainda recomenda ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1 como documento futuro não publicado"
+        )
+    if "### 9.1 Próximo Documento Recomendado\n" in content:
+        errors.append(
+            "seção §9.1 ainda usa recomendação obsoleta de ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1"
         )
 
     # 10 Bloqueios (AL-B01..AL-B10), todos BLOCKED
@@ -706,6 +823,12 @@ def validate_arkhe_linux_baseline_status_manifest(repo_root: Path) -> None:
     if data.get("contract_id") != "ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1":
         errors.append(f"contract_id divergente no manifesto: {data.get('contract_id')!r}")
 
+    if data.get("audit_baseline_commit") in (None, "", "be35fb4"):
+        errors.append(
+            f"audit_baseline_commit defasado ou ausente no manifesto: "
+            f"{data.get('audit_baseline_commit')!r}"
+        )
+
     base_distro = data.get("base_distribution")
     if not isinstance(base_distro, dict):
         errors.append("bloco base_distribution ausente ou inválido no manifesto")
@@ -719,6 +842,27 @@ def validate_arkhe_linux_baseline_status_manifest(repo_root: Path) -> None:
             errors.append(
                 f"base_distribution.status deve ser 'PROPOSED', "
                 f"encontrado {base_distro.get('status')!r}"
+            )
+        if base_distro.get("adr_id") != "ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001":
+            errors.append(
+                f"base_distribution.adr_id deve ser 'ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001', "
+                f"encontrado {base_distro.get('adr_id')!r}"
+            )
+        if base_distro.get("adr_path") != ADR_BASE_DISTRO_REL_PATH.as_posix():
+            errors.append(
+                f"base_distribution.adr_path deve ser {ADR_BASE_DISTRO_REL_PATH.as_posix()!r}, "
+                f"encontrado {base_distro.get('adr_path')!r}"
+            )
+        if base_distro.get("decision_record_section") != "§2.1":
+            errors.append(
+                f"base_distribution.decision_record_section deve ser '§2.1', "
+                f"encontrado {base_distro.get('decision_record_section')!r}"
+            )
+        if base_distro.get("decision_record_mode") != "INLINE_SUBSECTION_ZERO_NEW_FILES":
+            errors.append(
+                "base_distribution.decision_record_mode deve ser "
+                "'INLINE_SUBSECTION_ZERO_NEW_FILES', encontrado "
+                f"{base_distro.get('decision_record_mode')!r}"
             )
 
     lock_states = data.get("lock_states")
@@ -815,6 +959,25 @@ def validate_arkhe_linux_baseline_status_manifest(repo_root: Path) -> None:
                 f"{RIM_CONTRACT_ID} ({RIM_CONTRACT_REL_PATH})"
             )
 
+        boot_drafts = crosswalk.get("boot_draft_artifacts_indexed")
+        if not isinstance(boot_drafts, list):
+            errors.append(
+                "f0_taxonomy_crosswalk.boot_draft_artifacts_indexed ausente ou inválido no manifesto"
+            )
+        else:
+            indexed_pairs = [
+                (item.get("contract_id"), item.get("path"))
+                for item in boot_drafts
+                if isinstance(item, dict)
+            ]
+            for expected_id, expected_path in REQUIRED_BOOT_DRAFT_ARTIFACTS_INDEXED:
+                if (expected_id, expected_path) not in indexed_pairs:
+                    errors.append(
+                        f"artefato de boot obrigatório ausente em "
+                        f"f0_taxonomy_crosswalk.boot_draft_artifacts_indexed: "
+                        f"{expected_id} ({expected_path})"
+                    )
+
         cw_planes = crosswalk.get("planes")
         if not isinstance(cw_planes, list):
             errors.append("f0_taxonomy_crosswalk.planes ausente ou inválido no manifesto")
@@ -852,11 +1015,77 @@ def validate_arkhe_linux_baseline_status_manifest(repo_root: Path) -> None:
                         f"root_equivalents não vazio"
                     )
 
+    published_f0 = data.get("published_f0_contracts")
+    if not isinstance(published_f0, list) or not published_f0:
+        errors.append("bloco published_f0_contracts ausente ou vazio no manifesto")
+    else:
+        published_paths = {
+            item.get("path") for item in published_f0 if isinstance(item, dict) and item.get("path")
+        }
+        for req_path in REQUIRED_BASELINE_PUBLISHED_F0_PATHS:
+            if req_path not in published_paths:
+                errors.append(
+                    f"contrato/schema F0 obrigatório ausente em published_f0_contracts: {req_path}"
+                )
+
     if errors:
         joined = "\n - ".join(errors)
         raise ValueError(
             f"FAIL_CLOSED: violação de {BASELINE_STATUS_REL_PATH.as_posix()}:\n - {joined}"
         )
+
+
+def validate_adr_arkhe_linux_base_distribution_001_text(content: str) -> None:
+    """Valida o conteúdo de ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001.md em modo fail-closed."""
+    if not content.strip():
+        raise ValueError(f"FAIL_CLOSED: ADR normativo vazio: {ADR_BASE_DISTRO_REL_PATH.as_posix()}")
+
+    errors: list[str] = []
+
+    for token in REQUIRED_ADR_BASE_DISTRO_TOKENS:
+        if token not in content:
+            errors.append(f"marcador obrigatório ausente no ADR: {token}")
+
+    if not re.search(
+        r"(?i)(?:supera|SUPERSEDED)[^\n]*ADR-0003|ADR-0003[^\n]*(?:superad[oa]|SUPERSEDED)",
+        content,
+    ):
+        errors.append(
+            "ADR-0003 (Debian 13 Trixie em RFC-0001) deve estar explicitamente marcado como superado (SUPERSEDED)"
+        )
+
+    if not re.search(
+        r"Yocto/OpenEmbedded[^\n]*(?:ARKHE-LINUX EDGE|EDGE)|(?:ARKHE-LINUX EDGE|EDGE)[^\n]*Yocto/OpenEmbedded",
+        content,
+    ):
+        errors.append("vínculo exclusivo entre Yocto/OpenEmbedded e EDGE ausente no ADR")
+
+    if not re.search(r"(?i)WSL2[^\n]*não[^\n]*sandbox", content):
+        errors.append("declaração explícita de que WSL2 não é sandbox adversarial ausente no ADR")
+
+    for lock in REQUIRED_ADR_BASE_DISTRO_LOCKS:
+        if lock not in content:
+            errors.append(f"trava obrigatória ausente no ADR: {lock}")
+
+    for forbidden in FORBIDDEN_PREMATURE_CLAIMS:
+        if forbidden in content:
+            errors.append(f"promoção prematura proibida detectada no ADR: {forbidden}")
+
+    if errors:
+        joined = "\n - ".join(errors)
+        raise ValueError(
+            f"FAIL_CLOSED: violação de ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001:\n - {joined}"
+        )
+
+
+def validate_adr_arkhe_linux_base_distribution_001(repo_root: Path) -> None:
+    """Valida em modo fail-closed o arquivo docs/contracts/ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001.md."""
+    adr_path = repo_root / ADR_BASE_DISTRO_REL_PATH
+    if not adr_path.is_file():
+        raise ValueError(
+            f"FAIL_CLOSED: ADR normativo ausente: {ADR_BASE_DISTRO_REL_PATH.as_posix()}"
+        )
+    validate_adr_arkhe_linux_base_distribution_001_text(adr_path.read_text(encoding="utf-8"))
 
 
 def validate_all_arkhe_linux_json_manifests_fail_closed(repo_root: Path) -> None:
@@ -919,14 +1148,17 @@ def validate_all_arkhe_linux_json_manifests_fail_closed(repo_root: Path) -> None
 
 
 def validate_arkhe_linux_child_contracts_exist(repo_root: Path) -> None:
-    """Confirma que todos os contratos filhos indexados em AL-CHILD-CONTRACTS existem no disco."""
+    """Confirma que todos os contratos filhos e schemas DNS indexados em AL-CHILD-CONTRACTS existem."""
     missing = [
         rel_path for _, rel_path in REQUIRED_CHILD_CONTRACTS if not (repo_root / rel_path).is_file()
     ]
+    missing.extend(
+        rel_path for rel_path in REQUIRED_DNS_SCHEMA_PATHS if not (repo_root / rel_path).is_file()
+    )
     if missing:
         joined = "\n - ".join(missing)
         raise ValueError(
-            f"FAIL_CLOSED: contratos filhos indexados ausentes no repositório:\n - {joined}"
+            f"FAIL_CLOSED: contratos filhos ou schemas indexados ausentes no repositório:\n - {joined}"
         )
 
 
@@ -946,8 +1178,9 @@ def _clone_workspace_docs_to_tmp(tmp_path: Path) -> tuple[Path, Path, Path]:
 
 
 def test_arkhe_linux_distribution_architecture_contract_fail_closed() -> None:
-    """Teste consumidor principal: falha se o contrato, reconciliações, filhos ou JSONs falharem."""
+    """Teste consumidor principal: falha se o contrato, ADR, reconciliações, filhos ou JSONs falharem."""
     validate_arkhe_linux_distribution_architecture_contract(REPO_ROOT)
+    validate_adr_arkhe_linux_base_distribution_001(REPO_ROOT)
     validate_arkhe_linux_baseline_status_manifest(REPO_ROOT)
     validate_all_arkhe_linux_json_manifests_fail_closed(REPO_ROOT)
     validate_arkhe_linux_child_contracts_exist(REPO_ROOT)
@@ -1587,4 +1820,122 @@ def test_fails_closed_when_f0_crosswalk_is_missing_from_baseline_json(tmp_path: 
     target.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
     with pytest.raises(ValueError, match="f0_taxonomy_crosswalk"):
+        validate_arkhe_linux_baseline_status_manifest(tmp_path)
+
+
+def test_adr_base_distribution_001_fails_closed_when_deleted_or_empty(tmp_path: Path) -> None:
+    """Teste consumidor: remover ou esvaziar ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001.md deve falhar."""
+    with pytest.raises(ValueError, match="ADR normativo ausente"):
+        validate_adr_arkhe_linux_base_distribution_001(tmp_path)
+
+    adr_copy = tmp_path / ADR_BASE_DISTRO_REL_PATH
+    adr_copy.parent.mkdir(parents=True, exist_ok=True)
+    adr_copy.write_text("   \n", encoding="utf-8")
+    with pytest.raises(ValueError, match="ADR normativo vazio"):
+        validate_adr_arkhe_linux_base_distribution_001(tmp_path)
+
+
+def test_adr_base_distribution_001_fails_closed_when_adr0003_not_superseded() -> None:
+    """Remover a superação explícita de ADR-0003 no ADR deve falhar fechado."""
+    adr_text = (REPO_ROOT / ADR_BASE_DISTRO_REL_PATH).read_text(encoding="utf-8")
+    tampered = (
+        adr_text.replace("SUPERSEDED", "ACTIVE")
+        .replace("supera", "mantém")
+        .replace("Supera", "Mantém")
+    )
+    with pytest.raises(ValueError, match="ADR-0003|SUPERSEDED"):
+        validate_adr_arkhe_linux_base_distribution_001_text(tampered)
+
+
+@pytest.mark.parametrize("required_lock", REQUIRED_ADR_BASE_DISTRO_LOCKS)
+def test_adr_base_distribution_001_fails_closed_when_lock_removed(required_lock: str) -> None:
+    """Remover qualquer trava obrigatória do ADR deve falhar fechado."""
+    adr_text = (REPO_ROOT / ADR_BASE_DISTRO_REL_PATH).read_text(encoding="utf-8")
+    tampered = adr_text.replace(required_lock, "LOCK_REMOVED")
+    with pytest.raises(ValueError, match=re.escape(required_lock)):
+        validate_adr_arkhe_linux_base_distribution_001_text(tampered)
+
+
+@pytest.mark.parametrize(
+    "premature_claim",
+    (
+        "BASE_DISTRIBUTION=FROZEN",
+        "KERNEL_BASELINE=FROZEN",
+        "IMPLEMENTATION=AUTHORIZED",
+        "FREEZE=AUTHORIZED",
+    ),
+)
+def test_adr_base_distribution_001_fails_closed_on_premature_promotion(
+    premature_claim: str,
+) -> None:
+    """Injetar promoção prematura em ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001.md deve falhar fechado."""
+    adr_text = (REPO_ROOT / ADR_BASE_DISTRO_REL_PATH).read_text(encoding="utf-8")
+    tampered = f"{adr_text}\n- {premature_claim}\n"
+    with pytest.raises(ValueError, match=re.escape(premature_claim)):
+        validate_adr_arkhe_linux_base_distribution_001_text(tampered)
+
+
+@pytest.mark.parametrize("dns_schema_path", REQUIRED_DNS_SCHEMA_PATHS)
+def test_fails_closed_when_dns_schema_omitted_from_section_12_index(dns_schema_path: str) -> None:
+    """Omitir qualquer um dos 3 .schema.json DNS da tabela §12 deve falhar fechado."""
+    tampered = _read_contract_text().replace(dns_schema_path, "REMOVED_DNS_SCHEMA")
+    with pytest.raises(ValueError, match="schema DNS obrigatório ausente"):
+        validate_arkhe_linux_distribution_architecture_text(tampered)
+
+
+@pytest.mark.parametrize(
+    "required_f0_path",
+    (
+        "docs/contracts/ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001.md",
+        "docs/contracts/ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md",
+        "docs/contracts/ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1.md",
+    ),
+)
+def test_fails_closed_when_published_f0_contract_omitted_from_baseline_json(
+    tmp_path: Path,
+    required_f0_path: str,
+) -> None:
+    """Omitir ADR, PCR Profile ou Key Ceremony/UKI Profile de published_f0_contracts deve falhar."""
+    target = tmp_path / BASELINE_STATUS_REL_PATH
+    target.parent.mkdir(parents=True, exist_ok=True)
+    data = json.loads((REPO_ROOT / BASELINE_STATUS_REL_PATH).read_text(encoding="utf-8"))
+    data["published_f0_contracts"] = [
+        item for item in data["published_f0_contracts"] if item.get("path") != required_f0_path
+    ]
+    target.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+    with pytest.raises(ValueError, match=re.escape(required_f0_path)):
+        validate_arkhe_linux_baseline_status_manifest(tmp_path)
+
+
+def test_fails_closed_when_ubuntu_2604_decision_section_2_1_is_removed() -> None:
+    """Remover o registro decisório §2.1 de Ubuntu 26.04 LTS deve falhar fechado."""
+    tampered = _read_contract_text().replace(
+        "### 2.1 Registro Decisório da Base Upstream: `Ubuntu 26.04 LTS`",
+        "### 2.1 Seção Removida",
+    )
+    with pytest.raises(ValueError, match="registro decisório §2.1"):
+        validate_arkhe_linux_distribution_architecture_text(tampered)
+
+
+def test_fails_closed_when_baseline_json_omits_pcr_or_key_ceremony_or_reverts_commit(
+    tmp_path: Path,
+) -> None:
+    """Reverter audit_baseline_commit para be35fb4 ou omitir PCR/Key Ceremony deve falhar fechado."""
+    target = tmp_path / BASELINE_STATUS_REL_PATH
+    target.parent.mkdir(parents=True, exist_ok=True)
+    data = json.loads((REPO_ROOT / BASELINE_STATUS_REL_PATH).read_text(encoding="utf-8"))
+    data["audit_baseline_commit"] = "be35fb4"
+    data["f0_taxonomy_crosswalk"]["boot_draft_artifacts_indexed"] = [
+        item
+        for item in data["f0_taxonomy_crosswalk"]["boot_draft_artifacts_indexed"]
+        if item.get("contract_id")
+        not in (
+            "ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1",
+            "ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1",
+        )
+    ]
+    target.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="audit_baseline_commit"):
         validate_arkhe_linux_baseline_status_manifest(tmp_path)

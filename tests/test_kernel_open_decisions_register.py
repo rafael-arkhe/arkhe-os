@@ -18,10 +18,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from jsonschema import Draft202012Validator
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 REGISTER_REL_PATH = Path("docs/contracts/kernel-open-decisions-register-v0.1.json")
+DECISION_RECORD_SCHEMA_REL_PATH = Path(
+    "docs/contracts/ARKHE-OS-KERNEL-DECISION-RECORD-v0.1.schema.json"
+)
 THREAT_MODEL_REL_PATH = Path("docs/ARKHE-OS-KERNEL-THREAT-MODEL-v0.1.md")
 SECURITY_BASELINE_REL_PATH = Path("docs/contracts/kernel-security-baseline-v0.1.json")
 UNIFIED_TREE_REL_PATH = Path("docs/contracts/ARKHE-OS-KERNEL-UNIFIED-SOURCE-TREE-v0.1.md")
@@ -1179,3 +1183,367 @@ def test_kdoc_15_and_16_complete_track_and_locks_fail_closed(tmp_path: Path) -> 
             ValueError, match="artefato de implementação não autorizado detectado em arkhe/"
         ):
             validate_kernel_open_decisions_register(code_dir)
+
+
+def _collect_open_object_nodes(node: Any, path: str = "$") -> list[str]:
+    """Percorre o JSON Schema e retorna caminhos de objetos sem additionalProperties: false."""
+    open_paths: list[str] = []
+    if isinstance(node, dict):
+        if node.get("type") == "object" and node.get("additionalProperties") is not False:
+            open_paths.append(path)
+        for key, value in node.items():
+            if key == "x-aos-contract":
+                continue
+            open_paths.extend(_collect_open_object_nodes(value, f"{path}.{key}"))
+    elif isinstance(node, list):
+        for idx, item in enumerate(node):
+            open_paths.extend(_collect_open_object_nodes(item, f"{path}[{idx}]"))
+    return open_paths
+
+
+def validate_kernel_decision_record_schema(repo_root: Path) -> dict[str, Any]:
+    """Valida em modo fail-closed o schema ARKHE-OS-KERNEL-DECISION-RECORD-v0.1 e sua paridade com o registro."""
+    schema_path = repo_root / DECISION_RECORD_SCHEMA_REL_PATH
+    register_path = repo_root / REGISTER_REL_PATH
+
+    for label, path in (
+        ("schema de registro de decisão do kernel", schema_path),
+        ("registro de decisões abertas", register_path),
+    ):
+        if not path.is_file():
+            raise ValueError(
+                f"FAIL_CLOSED: artefato obrigatório ausente ({label}): "
+                f"{path.relative_to(repo_root).as_posix()}"
+            )
+
+    raw_schema = schema_path.read_text(encoding="utf-8")
+    schema: dict[str, Any] = json.loads(raw_schema)
+    register: dict[str, Any] = json.loads(register_path.read_text(encoding="utf-8"))
+
+    errors: list[str] = []
+
+    for forbidden in FORBIDDEN_TEXT_TOKENS:
+        if forbidden in raw_schema:
+            errors.append(f"alegação ou termo proibido detectado no schema: {forbidden}")
+
+    try:
+        Draft202012Validator.check_schema(schema)
+    except Exception as exc:
+        errors.append(f"schema Draft 2020-12 inválido: {exc}")
+
+    if schema.get("$schema") != "https://json-schema.org/draft/2020-12/schema":
+        errors.append(f"$schema inválido: {schema.get('$schema')!r}")
+    if (
+        schema.get("$id")
+        != "https://arkhe.computer/schemas/aos/v1/ARKHE-OS-KERNEL-DECISION-RECORD-v0.1.schema.json"
+    ):
+        errors.append(f"$id inválido: {schema.get('$id')!r}")
+
+    open_objects = _collect_open_object_nodes(schema)
+    if open_objects:
+        errors.append(
+            "nós de objeto sem fechamento estrito (additionalProperties: false): "
+            + ", ".join(open_objects)
+        )
+
+    contract_meta = schema.get("x-aos-contract")
+    if not isinstance(contract_meta, dict):
+        errors.append("bloco obrigatório x-aos-contract ausente")
+        contract_meta = {}
+
+    if contract_meta.get("substrate") != register.get("substrate"):
+        errors.append("divergência de substrate entre schema e registro")
+    if contract_meta.get("hardware_selection_status") != "NOT_SELECTED":
+        errors.append("hardware_selection_status em x-aos-contract deve permanecer NOT_SELECTED")
+    if contract_meta.get("self_approval_rule") != "approver_identity != proposer_identity":
+        errors.append("regra anti-auto-aprovação ausente ou alterada em x-aos-contract")
+    if contract_meta.get("locks") != REQUIRED_LOCKS:
+        errors.append("trava pré-implementação violada em x-aos-contract.locks")
+    meta_lock_tokens = contract_meta.get("lock_tokens")
+    if not isinstance(meta_lock_tokens, list) or not all(
+        tok in meta_lock_tokens for tok in REQUIRED_LOCK_TOKENS
+    ):
+        errors.append("lock_tokens incompleto em x-aos-contract")
+
+    register_decisions = register.get("decisions", [])
+    reg_decision_ids = sorted(d["decision_id"] for d in register_decisions)
+    reg_adr_ids = sorted(d["adr_id"] for d in register_decisions)
+    reg_blocker_ids = sorted(d["blocker_id"] for d in register_decisions)
+    reg_pd_ids = sorted(d["platform_decision_id"] for d in register_decisions)
+    reg_kdoc_ids = sorted(k["kdoc_id"] for k in register.get("kdoc_track", []))
+
+    for meta_key, expected_values in (
+        ("decision_ids", reg_decision_ids),
+        ("adr_ids", reg_adr_ids),
+        ("blocker_ids", reg_blocker_ids),
+        ("platform_decision_ids", reg_pd_ids),
+        ("kdoc_track_ids", reg_kdoc_ids),
+    ):
+        actual = contract_meta.get(meta_key)
+        if not isinstance(actual, list) or sorted(actual) != expected_values:
+            errors.append(
+                f"divergência de paridade em x-aos-contract.{meta_key}: "
+                f"esperado {expected_values}, obtido {actual!r}"
+            )
+
+    props = schema.get("properties")
+    if not isinstance(props, dict):
+        errors.append("objeto obrigatório 'properties' ausente no schema")
+        props = {}
+
+    for prop_key, expected_values in (
+        ("decision_id", reg_decision_ids),
+        ("adr_id", reg_adr_ids),
+        ("blocker_id", reg_blocker_ids),
+        ("platform_decision_id", reg_pd_ids),
+    ):
+        enum_vals = props.get(prop_key, {}).get("enum")
+        if not isinstance(enum_vals, list) or sorted(enum_vals) != expected_values:
+            errors.append(
+                f"divergência de paridade em properties.{prop_key}.enum: "
+                f"esperado {expected_values}, obtido {enum_vals!r}"
+            )
+
+    if props.get("self_approval_allowed", {}).get("const") is not False:
+        errors.append("properties.self_approval_allowed deve fixar const=false")
+    if props.get("independent_approval_required", {}).get("const") is not True:
+        errors.append("properties.independent_approval_required deve fixar const=true")
+    if props.get("hardware_selection_status", {}).get("const") != "NOT_SELECTED":
+        errors.append("properties.hardware_selection_status deve fixar const='NOT_SELECTED'")
+
+    locks_schema = props.get("pre_implementation_locks")
+    if not isinstance(locks_schema, dict):
+        errors.append("properties.pre_implementation_locks ausente")
+    else:
+        if locks_schema.get("additionalProperties") is not False:
+            errors.append("pre_implementation_locks deve declarar additionalProperties=false")
+        lock_required = locks_schema.get("required")
+        if not isinstance(lock_required, list) or set(REQUIRED_LOCKS.keys()) - set(lock_required):
+            errors.append("pre_implementation_locks.required deve exigir todas as 6 travas")
+        lock_props = locks_schema.get("properties")
+        if not isinstance(lock_props, dict):
+            errors.append("pre_implementation_locks.properties ausente")
+        else:
+            for lock_key, expected_val in REQUIRED_LOCKS.items():
+                if lock_props.get(lock_key, {}).get("const") != expected_val:
+                    errors.append(
+                        f"trava pré-implementação removida ou alterada no schema em "
+                        f"pre_implementation_locks.{lock_key}: esperado const={expected_val!r}"
+                    )
+
+    if errors:
+        joined = "\n - ".join(errors)
+        raise ValueError(
+            "FAIL_CLOSED: violação no contrato ARKHE-OS-KERNEL-DECISION-RECORD-v0.1.schema.json:\n"
+            f" - {joined}"
+        )
+
+    return schema
+
+
+def validate_kernel_decision_record(record: dict[str, Any], repo_root: Path) -> None:
+    """Valida em modo fail-closed um registro de decisão contra o schema e o registro consolidado."""
+    schema = validate_kernel_decision_record_schema(repo_root)
+    validator = Draft202012Validator(schema)
+    schema_errors = sorted(validator.iter_errors(record), key=lambda err: list(err.path))
+    if schema_errors:
+        formatted = "; ".join(
+            f"{'.'.join(str(p) for p in err.path) or '<root>'}: {err.message}"
+            for err in schema_errors
+        )
+        raise ValueError(f"FAIL_CLOSED: violação de schema no registro de decisão: {formatted}")
+
+    proposer = record.get("proposer_identity")
+    approver = record.get("approver_identity")
+    if (
+        isinstance(proposer, str)
+        and isinstance(approver, str)
+        and proposer.strip().casefold() == approver.strip().casefold()
+    ):
+        raise ValueError(
+            "FAIL_CLOSED: SELF_APPROVAL_DETECTED (approver_identity == proposer_identity)"
+        )
+
+    register: dict[str, Any] = json.loads(
+        (repo_root / REGISTER_REL_PATH).read_text(encoding="utf-8")
+    )
+    reg_by_id = {entry["decision_id"]: entry for entry in register.get("decisions", [])}
+    dec_id = record["decision_id"]
+    reg_entry = reg_by_id.get(dec_id)
+    if reg_entry is None or (
+        record["adr_id"] != reg_entry["adr_id"]
+        or record["blocker_id"] != reg_entry["blocker_id"]
+        or record["platform_decision_id"] != reg_entry["platform_decision_id"]
+    ):
+        raise ValueError(
+            f"FAIL_CLOSED: REGISTER_PARITY_MISMATCH para {dec_id}: tupla "
+            f"({record['adr_id']}, {record['blocker_id']}, {record['platform_decision_id']}) "
+            f"diverge de kernel-open-decisions-register-v0.1.json"
+        )
+
+
+def _build_pending_decision_record(entry: dict[str, Any]) -> dict[str, Any]:
+    """Constrói um registro PENDING canônico a partir de uma entrada D01–D15 do registro."""
+    return {
+        "schema_version": "aos.kernel.decision.record.v0.1",
+        "contract_id": "ARKHE-OS-KERNEL-DECISION-RECORD-v0.1",
+        "record_id": f"KDR-{entry['decision_id']}-0001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "register_ref": REGISTER_REL_PATH.as_posix(),
+        "decision_id": entry["decision_id"],
+        "adr_id": entry["adr_id"],
+        "blocker_id": entry["blocker_id"],
+        "platform_decision_id": entry["platform_decision_id"],
+        "kdoc_refs": list(entry["kdoc_refs"]),
+        "planes": list(entry["planes"]),
+        "decision_status": "PENDING",
+        "selected_alternative": None,
+        "alternatives_considered": list(entry["alternatives"]),
+        "residual_risk": entry["residual_risk"],
+        "required_evidence": list(entry["required_evidence"]),
+        "evidence_artifacts": [],
+        "approver_role": entry["approver"],
+        "proposer_identity": "proposer.kernel-arch@arkhe.local",
+        "approver_identity": None,
+        "self_approval_allowed": False,
+        "independent_approval_required": True,
+        "approval_signature": None,
+        "hardware_selection_status": "NOT_SELECTED",
+        "pre_implementation_locks": dict(REQUIRED_LOCKS),
+        "violation_codes": [],
+        "record_digest": "sha256:" + ("0" * 64),
+    }
+
+
+def _clone_schema_and_register_to_tmp(tmp_path: Path) -> Path:
+    """Copia o schema de registro de decisão e o registro consolidado para um diretório isolado."""
+    for rel in (DECISION_RECORD_SCHEMA_REL_PATH, REGISTER_REL_PATH):
+        dst = tmp_path / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text((REPO_ROOT / rel).read_text(encoding="utf-8"), encoding="utf-8")
+    return tmp_path / DECISION_RECORD_SCHEMA_REL_PATH
+
+
+def test_kernel_decision_record_schema_fail_closed(tmp_path: Path) -> None:
+    """Teste consumidor fail-closed para ARKHE-OS-KERNEL-DECISION-RECORD-v0.1.schema.json."""
+    # 1. Valida o schema real e paridade 1:1 com kernel-open-decisions-register-v0.1.json.
+    validate_kernel_open_decisions_register(REPO_ROOT)
+    validate_kernel_decision_record_schema(REPO_ROOT)
+
+    register = json.loads((REPO_ROOT / REGISTER_REL_PATH).read_text(encoding="utf-8"))
+    decisions = register["decisions"]
+    if len(decisions) != 15 or not all(d["status"] == "PENDING" for d in decisions):
+        raise AssertionError("Todas as 15 decisões D01–D15 devem permanecer PENDING no registro.")
+
+    # 2. Todas as 15 decisões D01–D15 geram registros PENDING válidos contra o schema fechado.
+    for entry in decisions:
+        validate_kernel_decision_record(_build_pending_decision_record(entry), REPO_ROOT)
+
+    # 3. Um registro APPROVED com aprovador independente distinto do proponente é aceito.
+    d01_entry = decisions[0]
+    approved_record = _build_pending_decision_record(d01_entry)
+    approved_record.update(
+        {
+            "decision_status": "APPROVED",
+            "selected_alternative": d01_entry["alternatives"][0],
+            "proposer_identity": "proposer.kernel-arch@arkhe.local",
+            "approver_identity": "independent.chair@arkhe.local",
+            "evidence_artifacts": [
+                {
+                    "evidence_id": "KSB-EV-03",
+                    "artifact_path": "docs/contracts/ARKHE-OS-KERNEL-PLATFORM-REFERENCE-PROFILE-v0.1.md",
+                    "sha256": "sha256:" + ("a" * 64),
+                }
+            ],
+            "approval_signature": {
+                "algorithm": "HYBRID_ED25519_ML_DSA_65",
+                "key_id": "arkhe-kdr-approver-key-01",
+                "signature_ref": "sig:sha256:" + ("b" * 64),
+                "signed_at_utc": "2027-01-01T00:00:00Z",
+            },
+        }
+    )
+    validate_kernel_decision_record(approved_record, REPO_ROOT)
+
+    # 4. Deletar o arquivo .schema.json deve falhar imediatamente em modo fail-closed.
+    missing_dir = tmp_path / "missing_schema"
+    _clone_schema_and_register_to_tmp(missing_dir)
+    (missing_dir / DECISION_RECORD_SCHEMA_REL_PATH).unlink()
+    with pytest.raises(ValueError, match="artefato obrigatório ausente"):
+        validate_kernel_decision_record_schema(missing_dir)
+
+    # 5. Fechamento (additionalProperties: false): rejeita campos desconhecidos na instância e no schema.
+    unknown_root = dict(approved_record)
+    unknown_root["unexpected_field"] = "forbidden"
+    with pytest.raises(ValueError, match="FAIL_CLOSED: violação de schema"):
+        validate_kernel_decision_record(unknown_root, REPO_ROOT)
+
+    unknown_nested = dict(approved_record)
+    unknown_nested["pre_implementation_locks"] = {
+        **REQUIRED_LOCKS,
+        "EXTRA_LOCK": "BYPASS",
+    }
+    with pytest.raises(ValueError, match="FAIL_CLOSED: violação de schema"):
+        validate_kernel_decision_record(unknown_nested, REPO_ROOT)
+
+    open_schema_dir = tmp_path / "open_schema"
+    schema_copy = _clone_schema_and_register_to_tmp(open_schema_dir)
+    tampered_schema = json.loads(schema_copy.read_text(encoding="utf-8"))
+    tampered_schema["additionalProperties"] = True
+    schema_copy.write_text(json.dumps(tampered_schema, indent=2), encoding="utf-8")
+    with pytest.raises(ValueError, match="additionalProperties: false"):
+        validate_kernel_decision_record_schema(open_schema_dir)
+
+    # 6. Rejeição fail-closed de auto-aprovação (approver_identity == proposer_identity).
+    for bad_approver in (
+        "proposer.kernel-arch@arkhe.local",
+        "  PROPOSER.KERNEL-ARCH@ARKHE.LOCAL  ",
+    ):
+        self_approved = dict(approved_record)
+        self_approved["approver_identity"] = bad_approver
+        with pytest.raises(ValueError, match="SELF_APPROVAL_DETECTED"):
+            validate_kernel_decision_record(self_approved, REPO_ROOT)
+
+    self_approval_flag = dict(approved_record)
+    self_approval_flag["self_approval_allowed"] = True
+    with pytest.raises(ValueError, match="FAIL_CLOSED: violação de schema"):
+        validate_kernel_decision_record(self_approval_flag, REPO_ROOT)
+
+    # 7. Bloqueio de remoção ou promoção das travas pré-implementação (instância e schema).
+    for lock_key in REQUIRED_LOCKS:
+        removed_lock_record = dict(approved_record)
+        locks_without_key = dict(REQUIRED_LOCKS)
+        del locks_without_key[lock_key]
+        removed_lock_record["pre_implementation_locks"] = locks_without_key
+        with pytest.raises(ValueError, match="FAIL_CLOSED: violação de schema"):
+            validate_kernel_decision_record(removed_lock_record, REPO_ROOT)
+
+    for lock_key, bad_val in (
+        ("IMPLEMENTATION", "AUTHORIZED"),
+        ("PRODUCTION_CONFIG", "GENERATED"),
+        ("BUILD", "AUTHORIZED"),
+        ("FREEZE", "AUTHORIZED"),
+    ):
+        promoted_lock_record = dict(approved_record)
+        promoted_lock_record["pre_implementation_locks"] = {
+            **REQUIRED_LOCKS,
+            lock_key: bad_val,
+        }
+        with pytest.raises(ValueError, match="FAIL_CLOSED: violação de schema"):
+            validate_kernel_decision_record(promoted_lock_record, REPO_ROOT)
+
+    schema_lock_dir = tmp_path / "tampered_schema_lock"
+    schema_lock_copy = _clone_schema_and_register_to_tmp(schema_lock_dir)
+    tampered_lock_schema = json.loads(schema_lock_copy.read_text(encoding="utf-8"))
+    tampered_lock_schema["properties"]["pre_implementation_locks"]["required"].remove(
+        "IMPLEMENTATION"
+    )
+    schema_lock_copy.write_text(json.dumps(tampered_lock_schema, indent=2), encoding="utf-8")
+    with pytest.raises(ValueError, match="exigir todas as 6 travas"):
+        validate_kernel_decision_record_schema(schema_lock_dir)
+
+    # 8. Divergência de paridade de tupla contra kernel-open-decisions-register-v0.1.json falha fechado.
+    mismatched_tuple = dict(approved_record)
+    mismatched_tuple["adr_id"] = "ADR-KSB-002"
+    with pytest.raises(ValueError, match="REGISTER_PARITY_MISMATCH"):
+        validate_kernel_decision_record(mismatched_tuple, REPO_ROOT)

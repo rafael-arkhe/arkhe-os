@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://arkhe.computer/schemas/exp/v1/ARKHE-EXP-DIAMOND-NV-FEM-CONTRACT-v0.1.json",
   "title": "ARKHE-EXP-DIAMOND-NV-FEM-CONTRACT-v0.1 — Contrato Normativo Nanofotônico de Centros NV- em Diamante via FEM (PR A)",
-  "description": "Contrato normativo fechado em JSON Schema Draft 2020-12 para especificação, convergência numérica, proveniência determinística e travas epistêmicas fail-closed de simulações por Elementos Finitos (FEM) de dispositivos nanofotônicos em diamante monocristalino com centros de cor Nitrogênio-Vacância (NV-). Pertence ao PR A da trilha sequencial nanofotônica (<= 2 arquivos novos por PR), mantendo PR B (CIS Metasurface Router) e PR C (PhC BIC Slab) diferidos para PRs subsequentes.",
+  "description": "Contrato normativo fechado em JSON Schema Draft 2020-12 para especificação, convergência numérica, proveniência determinística e travas epistêmicas fail-closed de simulações por Elementos Finitos (FEM) de dispositivos nanofotônicos em diamante monocristalino com centros de cor Nitrogênio-Vacância (NV-). Atua como validador de payload dedicado à Frente 2, mantendo o inventário canônico das frentes físicas (Frentes 2, 4, 5, 7, 8, 19, 20 e 25) exclusivamente em ARKHE-EXP-NANOPHOTONICS-DEVICES-CONTRACT-v0.1.json.",
   "x-arkhe-contract": {
     "contract_id": "ARKHE-EXP-DIAMOND-NV-FEM-CONTRACT-v0.1",
     "track": "EXP-NANOPHOTONICS-PR-A",
@@ -75,26 +75,17 @@
       },
       {
         "id": "EXP-DNV-I08",
-        "name": "Preservação de Travas Epistêmicas e Orçamento Sequencial de PRs",
-        "rule": "IMPLEMENTATION = NOT_AUTHORIZED, FREEZE = NOT_AUTHORIZED e HARDWARE_FABRICATION = NOT_AUTHORIZED permanecem ativos; as frentes PR B (CIS Metasurface Router) e PR C (PhC BIC Slab) permanecem diferidas para PRs sequenciais dedicados (<= 2 arquivos novos por PR).",
-        "fail_closed_criterion": "Qualquer promoção prematura das travas ou omissão de deferred_scope falha nos testes consumidores."
+        "name": "Preservação de Travas Epistêmicas e Referência Canônica Sem Ponteiros Mortos",
+        "rule": "IMPLEMENTATION = NOT_AUTHORIZED, FREEZE = NOT_AUTHORIZED e HARDWARE_FABRICATION = NOT_AUTHORIZED permanecem ativos; o registro canônico de front_id das frentes físicas (incluindo Diamante NV, CIS e PhC BIC) reside exclusivamente em ARKHE-EXP-NANOPHOTONICS-DEVICES-CONTRACT-v0.1.json, sem ponteiros mortos para PR B ou PR C.",
+        "fail_closed_criterion": "Qualquer promoção prematura das travas, reintrodução de ponteiros mortos em deferred_scope ou adulteração de canonical_registry_ref falha nos testes consumidores."
       }
     ],
-    "deferred_scope": {
-      "pr_b_cis_metasurface_router": {
-        "contract_id": "ARKHE-EXP-CIS-METASURFACE-ROUTER-CONTRACT-v0.1",
-        "contract_path": "docs/contracts/ARKHE-EXP-CIS-METASURFACE-ROUTER-CONTRACT-v0.1.json",
-        "test_path": "tests/test_exp_cis_metasurface_contract.py",
-        "status": "DEFERRED_TO_SUBSEQUENT_PR",
-        "rationale": "Separado no PR B sequencial para respeitar o orçamento de <= 2 arquivos novos por PR e permitir revisão especializada por substrato CMOS/metassuperfície."
-      },
-      "pr_c_phc_bic_slab": {
-        "contract_id": "ARKHE-EXP-PHC-BIC-SLAB-CONTRACT-v0.1",
-        "contract_path": "docs/contracts/ARKHE-EXP-PHC-BIC-SLAB-CONTRACT-v0.1.json",
-        "test_path": "tests/test_exp_phc_bic_contract.py",
-        "status": "DEFERRED_TO_SUBSEQUENT_PR",
-        "rationale": "Separado no PR C sequencial para respeitar o orçamento de <= 2 arquivos novos por PR e permitir revisão especializada por laje de cristal fotônico BIC."
-      }
+    "canonical_registry_ref": {
+      "contract_id": "ARKHE-EXP-NANOPHOTONICS-DEVICES-CONTRACT-v0.1",
+      "contract_path": "docs/contracts/ARKHE-EXP-NANOPHOTONICS-DEVICES-CONTRACT-v0.1.json",
+      "test_path": "tests/test_exp_nanophotonics_devices_contract.py",
+      "status": "CONSOLIDATED_IN_CANONICAL_CONTRACT",
+      "rationale": "Frentes 2 (Diamante NV), 4 (Roteador CIS) e 5 (Laje PhC BIC) foram consolidadas em ARKHE-EXP-NANOPHOTONICS-DEVICES-CONTRACT-v0.1.json; este contrato permanece como schema Draft 2020-12 de payloads FEM sem duplicar front_id nem manter ponteiros mortos para PR B/C."
     },
     "format_policy": {
       "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",

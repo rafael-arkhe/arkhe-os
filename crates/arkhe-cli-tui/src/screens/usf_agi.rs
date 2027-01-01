@@ -14,13 +14,19 @@ use ratatui::Frame;
 
 use crate::interaction::{render_scrollable_table, render_wrapped_modal};
 use crate::screens::usf_agi_contract::{
-    canonical_split_artifacts, evaluate_action_gate_dispatch, evaluate_agi_epistemic_status,
-    evaluate_model_registry_action, hold_queue_entry_from_decision, validate_agi_jcs_payload,
-    ActionGateDispatchDecision, ActionGateDispatchRequest, ActionGateStage, AgiCatalogItem,
-    AgiContainmentOperation, AgiEpistemicStatus, HoldQueueEntry, ModelRegistryActionDecision,
-    ModelRegistryActionRequest, ModelRegistryOperation, SplitArtifactItem, UsfAgiJcsExportPayload,
+    canonical_split_artifacts, evaluate_action_gate_dispatch, evaluate_action_gate_funnel,
+    evaluate_agi_epistemic_status, evaluate_containment_request, evaluate_model_registry_action,
+    hold_queue_entry_from_decision, validate_agi_jcs_payload, ActionGateDispatchDecision,
+    ActionGateDispatchRequest, ActionGateStageStatus, AgiAuditReadinessSummary, AgiCatalogItem,
+    AgiContainmentDecision, AgiContainmentOperation, AgiContainmentRequest, AgiEpistemicStatus,
+    CommandPaletteEntry, ContainmentStage, DpgS1Telemetry, HoldQueueEntry,
+    ModelPromotionTwoStepState, ModelRegistryActionDecision, ModelRegistryActionRequest,
+    ModelRegistryOperation, P2pFabricState, SplitArtifactItem, UsfAgiJcsExportPayload,
     UsfAgiJcsExporter, UsfAgiModalKind, UsfAgiSubView, VirtaxFirecrackerTelemetry,
-    CANONICAL_AGI_ITEMS, DEFAULT_MAX_CALIBRATION_ECE_BP, USF_AGI_JCS_EXPORT_SCHEMA_V1,
+    WorkerSuspensionState, WormGraphCausalNode, CANONICAL_AGI_ITEMS,
+    CANONICAL_COMMAND_PALETTE_ENTRIES, CANONICAL_WORMGRAPH_CAUSAL_TIMELINE,
+    DEFAULT_MAX_CALIBRATION_ECE_BP, SYMMETRIC_NAT_HOLE_PUNCH_LIMIT, USF_AGI_JCS_EXPORT_SCHEMA_V1,
+    USF_EPISTEMIC_SEPARATION_NOTICE, USF_LOCAL_BITLLM_ENDPOINT, USF_NATIVE_NODE_LABEL,
 };
 use crate::screens::usf_contract::{
     TelemetryEvaluation, TelemetryFreshnessStatus, UsfJcsExportArtifact, UsfJcsExportError,
@@ -104,13 +110,25 @@ pub struct UsfAgiState {
     pub active_view: UsfAgiSubView,
     pub selected: usize,
     pub active_modal: Option<UsfAgiModalKind>,
+    pub command_palette_open: bool,
+    pub command_palette_query: String,
+    pub command_palette_selected: usize,
     pub containment_operation: AgiContainmentOperation,
+    pub containment_stage: ContainmentStage,
+    pub containment_reason: String,
+    pub worker_suspension_state: WorkerSuspensionState,
+    pub last_containment_decision: Option<AgiContainmentDecision>,
     pub model_registry_operation: ModelRegistryOperation,
+    pub model_promotion_step: ModelPromotionTwoStepState,
     pub acal_degraded: bool,
     pub calibration_ece_bp: Option<u32>,
     pub calibration_brier_bp: Option<u32>,
     pub dispatch_consent_scope: Option<String>,
     pub safety_veto_active: bool,
+    pub dpg_s1: DpgS1Telemetry,
+    pub wormgraph_neg_only: bool,
+    pub audit_readiness: AgiAuditReadinessSummary,
+    pub p2p_fabric: P2pFabricState,
     pub last_dispatch_decision: Option<ActionGateDispatchDecision>,
     pub last_model_registry_decision: Option<ModelRegistryActionDecision>,
     pub containment_executions: usize,
@@ -136,13 +154,25 @@ impl UsfAgiState {
             active_view: UsfAgiSubView::CognitionMemory,
             selected: 0,
             active_modal: None,
+            command_palette_open: false,
+            command_palette_query: String::new(),
+            command_palette_selected: 0,
             containment_operation: AgiContainmentOperation::InterruptAuthority,
+            containment_stage: ContainmentStage::Stage4GlobalKillSwitch,
+            containment_reason: String::new(),
+            worker_suspension_state: WorkerSuspensionState::Idle,
+            last_containment_decision: None,
             model_registry_operation: ModelRegistryOperation::Promote,
+            model_promotion_step: ModelPromotionTwoStepState::Step1GateAndDiffCheck,
             acal_degraded: false,
             calibration_ece_bp: None,
             calibration_brier_bp: None,
             dispatch_consent_scope: None,
             safety_veto_active: false,
+            dpg_s1: DpgS1Telemetry::default(),
+            wormgraph_neg_only: false,
+            audit_readiness: AgiAuditReadinessSummary::default(),
+            p2p_fabric: P2pFabricState::honest_default(),
             last_dispatch_decision: None,
             last_model_registry_decision: None,
             containment_executions: 0,
@@ -171,6 +201,122 @@ impl UsfAgiState {
     #[must_use]
     pub fn active_split_artifact(&self) -> Option<&SplitArtifactItem> {
         self.split_artifacts.get(self.split_artifact_index)
+    }
+
+    pub fn open_command_palette(&mut self) {
+        self.command_palette_open = true;
+        self.command_palette_query.clear();
+        self.command_palette_selected = 0;
+    }
+
+    pub fn close_command_palette(&mut self) {
+        self.command_palette_open = false;
+        self.command_palette_query.clear();
+        self.command_palette_selected = 0;
+    }
+
+    #[must_use]
+    pub fn filtered_command_entries(&self) -> Vec<&'static CommandPaletteEntry> {
+        let query = self.command_palette_query.trim().to_ascii_lowercase();
+        CANONICAL_COMMAND_PALETTE_ENTRIES
+            .iter()
+            .filter(|entry| {
+                if query.is_empty() {
+                    return true;
+                }
+                entry.id.to_ascii_lowercase().contains(&query)
+                    || entry
+                        .category
+                        .label_pt_br()
+                        .to_ascii_lowercase()
+                        .contains(&query)
+                    || entry.title_pt_br.to_ascii_lowercase().contains(&query)
+            })
+            .collect()
+    }
+
+    pub fn clamp_command_palette_selection(&mut self) {
+        let len = self.filtered_command_entries().len();
+        self.command_palette_selected = if len == 0 {
+            0
+        } else {
+            self.command_palette_selected.min(len - 1)
+        };
+    }
+
+    pub fn command_palette_next(&mut self) {
+        let len = self.filtered_command_entries().len();
+        if len > 0 {
+            self.command_palette_selected = (self.command_palette_selected + 1) % len;
+        }
+    }
+
+    pub fn command_palette_prev(&mut self) {
+        let len = self.filtered_command_entries().len();
+        if len > 0 {
+            self.command_palette_selected = if self.command_palette_selected == 0 {
+                len - 1
+            } else {
+                self.command_palette_selected - 1
+            };
+        }
+    }
+
+    #[must_use]
+    pub fn selected_command_entry(&self) -> Option<&'static CommandPaletteEntry> {
+        let entries = self.filtered_command_entries();
+        if entries.is_empty() {
+            None
+        } else {
+            let idx = self.command_palette_selected.min(entries.len() - 1);
+            Some(entries[idx])
+        }
+    }
+
+    pub fn toggle_wormgraph_neg_filter(&mut self) -> bool {
+        self.wormgraph_neg_only = !self.wormgraph_neg_only;
+        self.wormgraph_neg_only
+    }
+
+    #[must_use]
+    pub fn filtered_wormgraph_timeline(&self) -> Vec<&'static WormGraphCausalNode> {
+        CANONICAL_WORMGRAPH_CAUSAL_TIMELINE
+            .iter()
+            .filter(|node| !self.wormgraph_neg_only || node.is_neg)
+            .collect()
+    }
+
+    #[must_use]
+    pub fn evaluate_funnel_now(
+        &self,
+        telemetry: &TelemetryEvaluation,
+    ) -> Vec<ActionGateStageStatus> {
+        let tau = self.epistemic_status(telemetry);
+        evaluate_action_gate_funnel(&ActionGateDispatchRequest {
+            action_id: format!("agi-dispatch-{:02}", self.active_view.index() + 1),
+            consent_scope: self.dispatch_consent_scope.clone(),
+            safety_veto_active: self.safety_veto_active,
+            epistemic_status: tau,
+            freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
+        })
+    }
+
+    pub fn evaluate_containment_now(
+        &mut self,
+        telemetry: &TelemetryEvaluation,
+    ) -> AgiContainmentDecision {
+        let tau = self.epistemic_status(telemetry);
+        let req = AgiContainmentRequest {
+            operation: self.containment_operation,
+            stage: self.containment_stage,
+            target: self.containment_operation.default_target().to_string(),
+            reason: self.containment_reason.clone(),
+            epistemic_status: tau,
+            worker_state: self.worker_suspension_state,
+        };
+        let decision = evaluate_containment_request(&req);
+        self.last_containment_decision = Some(decision.clone());
+        decision
     }
 
     pub fn next_view(&mut self) {
@@ -358,10 +504,29 @@ impl UsfAgiState {
         target: &str,
     ) -> String {
         self.containment_executions += 1;
+        if operation == AgiContainmentOperation::PeerQuarantine {
+            self.p2p_fabric.quarantine_peer(target);
+        }
+        if matches!(
+            operation,
+            AgiContainmentOperation::InterruptAuthority
+                | AgiContainmentOperation::ContainmentQuarantine
+        ) && !self.worker_suspension_state.is_stopped()
+        {
+            // Recebimento de ACK não comprova parada real (invariante ACK != STOPPED).
+            self.worker_suspension_state = WorkerSuspensionState::AckReceivedNotStopped;
+        }
+        let reason_label = if self.containment_reason.trim().is_empty() {
+            "não informado"
+        } else {
+            self.containment_reason.trim()
+        };
         let msg = format!(
-            "Contenção confirmada [{}]: alvo '{}' isolado em modo fail-closed ({USF_POLICY_AUTHORITY_ID})",
+            "Contenção confirmada [{}]: alvo '{}' isolado em modo fail-closed · motivo='{}' · worker={} ({USF_POLICY_AUTHORITY_ID})",
             operation.label_pt_br(),
-            target
+            target,
+            reason_label,
+            self.worker_suspension_state.label_pt_br()
         );
         self.last_containment_summary = Some(msg.clone());
         msg
@@ -494,10 +659,11 @@ pub fn render_agi_subview(
     filter_active: bool,
 ) {
     let show_filter_bar = filter_active || !filter_query.is_empty();
-    let chunks = if show_filter_bar && area.height > 9 {
+    let chunks = if show_filter_bar && area.height > 10 {
         Layout::default()
             .direction(Direction::Vertical)
             .constraints([
+                Constraint::Length(1),
                 Constraint::Length(1),
                 Constraint::Length(1),
                 Constraint::Length(1),
@@ -515,13 +681,14 @@ pub fn render_agi_subview(
                 Constraint::Length(1),
                 Constraint::Length(1),
                 Constraint::Length(1),
+                Constraint::Length(1),
                 Constraint::Min(4),
                 Constraint::Length(1),
             ])
             .split(area)
     };
 
-    // 1. Barra de autoridade e Freeze Gate (preservação obrigatória)
+    // 1. Top Bar Epistêmica persistente (linha 1: autoridade e Freeze Gate; linha 2: separação epistêmica, Native Full Node e BitLLM)
     let authority_line = Line::from(vec![
         Span::styled(" USF P7 · Unified Studio [AGI] ", Palette::accent()),
         Span::styled("│ ", Palette::dim()),
@@ -543,8 +710,26 @@ pub fn render_agi_subview(
         chunks[0],
     );
 
-    // 2. Barra das 4 sub-telas AGI + retorno às 9 sub-visões USF P7
-    let mut subview_spans = Vec::with_capacity(UsfAgiSubView::ALL.len() * 2 + 2);
+    let epistemic_runtime_line = Line::from(vec![
+        Span::styled(
+            format!(" {USF_EPISTEMIC_SEPARATION_NOTICE} "),
+            Style::default()
+                .fg(Palette::PARTIAL)
+                .bg(Palette::BG)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled("│ ", Palette::dim()),
+        Span::styled(USF_NATIVE_NODE_LABEL, Palette::muted()),
+        Span::styled(" │ ", Palette::dim()),
+        Span::styled(USF_LOCAL_BITLLM_ENDPOINT, Palette::muted()),
+    ]);
+    frame.render_widget(
+        Paragraph::new(epistemic_runtime_line).style(Palette::base()),
+        chunks[1],
+    );
+
+    // 2. Barra das 4 sub-telas AGI + Command Center Ctrl+K + retorno às 9 sub-visões USF P7
+    let mut subview_spans = Vec::with_capacity(UsfAgiSubView::ALL.len() * 2 + 4);
     for view in UsfAgiSubView::ALL {
         let style = if view == agi.active_view {
             Style::default()
@@ -557,10 +742,14 @@ pub fn render_agi_subview(
         subview_spans.push(Span::styled(format!(" {} ", view.short_title()), style));
         subview_spans.push(Span::raw(" "));
     }
+    subview_spans.push(Span::styled(
+        "│ [Ctrl+K] Command Center ",
+        Palette::accent(),
+    ));
     subview_spans.push(Span::styled("│ [u] USF P7 (9) ", Palette::dim()));
     frame.render_widget(
         Paragraph::new(Line::from(subview_spans)).style(Palette::base()),
-        chunks[1],
+        chunks[2],
     );
 
     // 3. Barra de estado epistêmico AGI & telemetria viva fail-closed
@@ -568,36 +757,63 @@ pub fn render_agi_subview(
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(telemetry_text, telemetry_style)))
             .style(Palette::base()),
-        chunks[2],
+        chunks[3],
     );
 
-    // 4. Barra de KPIs e atalhos contextuais da sub-tela AGI ativa
+    // 4. Barra de KPIs e atalhos contextuais da sub-tela AGI ativa (6 camadas + P2P P0–P8)
     let kpi_text = match agi.active_view {
-        UsfAgiSubView::CognitionMemory => format!(
-            "ASM B1–B7 · Dream-RSI · AACA · {} · [t] ActionGate G0–G5 · [Enter] Inspetor JCS/ACAL · [e] Exportar JCS",
-            filter.summary_pt_br()
-        ),
-        UsfAgiSubView::ExecutionContainment => format!(
-            "ActionGate G0–G5 · G_FAIL/Hold ({}) · Virtax {} ({}/{}MiB · rede:{}) · Contenção ({}) · [t] G0–G5 · [z] Contenção",
-            agi.hold_queue.len(),
-            agi.virtax_telemetry.microvm_id,
-            agi.virtax_telemetry.memory_mb,
-            agi.virtax_telemetry.memory_limit_mb,
-            if agi.virtax_telemetry.network_blocked {
-                "BLOQUEADA"
-            } else {
-                "ABERTA"
-            },
-            agi.containment_executions
-        ),
+        UsfAgiSubView::CognitionMemory => {
+            let timeline_nodes = agi.filtered_wormgraph_timeline();
+            format!(
+                "DPG · S1 REJECTED_UNGROUNDED: {} · WormGraph NEG={} ({}/{} nós Timeline Causal JCS) · {} · [n] NEG · [Ctrl+K] Comandos",
+                agi.dpg_s1.rejected_ungrounded_count,
+                if agi.wormgraph_neg_only { "ATIVO" } else { "TODOS" },
+                timeline_nodes.len(),
+                CANONICAL_WORMGRAPH_CAUSAL_TIMELINE.len(),
+                filter.summary_pt_br()
+            )
+        }
+        UsfAgiSubView::ExecutionContainment => {
+            let funnel = agi.evaluate_funnel_now(telemetry);
+            let passed_stages = funnel.iter().filter(|s| s.passed).count();
+            format!(
+                "Funil ActionGate G0..G5 + G_FAIL ({passed_stages}/6 ok) · ActionGate G0–G5 · G_FAIL/Hold ({}) · Virtax {} ({}/{}MiB · rede:{}) · Contenção ({}) · {}",
+                agi.hold_queue.len(),
+                agi.virtax_telemetry.microvm_id,
+                agi.virtax_telemetry.memory_mb,
+                agi.virtax_telemetry.memory_limit_mb,
+                if agi.virtax_telemetry.network_blocked {
+                    "BLOQUEADA"
+                } else {
+                    "ABERTA"
+                },
+                agi.containment_executions,
+                agi.worker_suspension_state.label_pt_br()
+            )
+        }
         UsfAgiSubView::EvaluationFormalProofs => format!(
-            "AGI-DEF-01 (F1–F6) · ECE={} · Brier={} · INV-ARKHE-01..18 · [Enter] Prova Formal/ACAL · [e] Exportar JCS",
+            "Checklist O-06 {}/48 · 12 Sinais AGITB ({}/12) · Xu-TGR: {} · O-05: {} · ECE={} · Brier={} · [Enter] agi-evidence-inspector",
+            agi.audit_readiness.o06_verified,
+            agi.audit_readiness.agitb_signals_observed,
+            agi.audit_readiness.xu_tgr_status,
+            agi.audit_readiness.o05_reproduction_status,
             format_calibration_bp(agi.calibration_ece_bp),
             format_calibration_bp(agi.calibration_brier_bp)
         ),
         UsfAgiSubView::AsiGovernanceFederation => format!(
-            "ASI L7–L10 · ModelRegistry ({}) · Seam S6–S7 · AGIEVM · Juno · [p] Modal ModelRegistry · [z] Quarentena L10 · [e] JCS",
-            agi.model_registry_operation.code()
+            "ASI L7–L10 · ModelRegistry ({}) · P2P P0–P8: {} peers (I-11: 0 mockados) · {} · DID/Mandate/Bitstring={} · {} · [p] agi-model-promotion",
+            agi.model_registry_operation.code(),
+            agi.p2p_fabric.active_peer_count(),
+            SYMMETRIC_NAT_HOLE_PUNCH_LIMIT,
+            if agi.p2p_fabric.admission.did_ed25519_verified
+                && agi.p2p_fabric.admission.mandate_ttl_valid
+                && agi.p2p_fabric.admission.bitstring_status_checked
+            {
+                "VERIFIED"
+            } else {
+                "FAIL_CLOSED"
+            },
+            agi.p2p_fabric.job_protocol.protocol_id
         ),
     };
     frame.render_widget(
@@ -606,10 +822,10 @@ pub fn render_agi_subview(
             Palette::muted(),
         )))
         .style(Palette::base()),
-        chunks[3],
+        chunks[4],
     );
 
-    let (table_area, footer_area) = if show_filter_bar && area.height > 9 {
+    let (table_area, footer_area) = if show_filter_bar && area.height > 10 {
         let cursor = if filter_active { "_" } else { "" };
         let filter_line = Line::from(vec![
             Span::styled(" Filtro (/): ", Palette::accent()),
@@ -617,11 +833,11 @@ pub fn render_agi_subview(
         ]);
         frame.render_widget(
             Paragraph::new(filter_line).style(Palette::base()),
-            chunks[4],
+            chunks[5],
         );
-        (chunks[5], chunks[6])
+        (chunks[6], chunks[7])
     } else {
-        (chunks[4], chunks[5])
+        (chunks[5], chunks[6])
     };
 
     let (main_table_area, split_pane_area) = if agi.split_view_open && table_area.width >= 60 {
@@ -763,69 +979,68 @@ pub fn render_agi_modal(
                     freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
                 })
             });
+            let funnel = agi.evaluate_funnel_now(telemetry);
             let consent_label = agi
                 .dispatch_consent_scope
                 .as_deref()
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or("AUSENTE (pré-condição não satisfeita)");
-            lines.push(Line::from("Funil Fail-Closed ActionGate G0–G5:"));
-            for trace in decision.stage_trace {
-                let extra = match trace.stage {
-                    ActionGateStage::G0 => "OpenAC+ / PQC".to_string(),
-                    ActionGateStage::G1 => {
-                        if agi.safety_veto_active {
-                            "SAFETY_VETO ATIVO".to_string()
-                        } else {
-                            "SafetyPlane ARMADO".to_string()
-                        }
-                    }
-                    ActionGateStage::G2 => format!("consent_scope: {consent_label}"),
-                    ActionGateStage::G3 => {
-                        format!("tau={} ({})", tau.code(), tau.canonical_tau_pt_br())
-                    }
-                    ActionGateStage::G4 => USF_FREEZE_GATE_BANNER.to_string(),
-                    ActionGateStage::G5 => format!(
-                        "Virtax {} ({}/{}MiB · rede:{})",
-                        agi.virtax_telemetry.microvm_id,
-                        agi.virtax_telemetry.memory_mb,
-                        agi.virtax_telemetry.memory_limit_mb,
-                        if agi.virtax_telemetry.network_blocked {
-                            "BLOQUEADA"
-                        } else {
-                            "ABERTA"
-                        }
-                    ),
-                };
+            lines.push(Line::from(format!(
+                "Modal Canônico: {} · {USF_EPISTEMIC_SEPARATION_NOTICE}",
+                modal.canonical_id()
+            )));
+            if !tau.is_verified() {
                 lines.push(Line::from(format!(
-                    "  • {} [{}]: {}",
-                    trace.stage.label_pt_br(),
-                    trace.status.code(),
-                    extra
+                    "BLOQUEIO FAIL-CLOSED: despacho travado porque tau={} (exige VERIFIED).",
+                    tau.code()
                 )));
             }
-            lines.push(Line::from(""));
+            lines.push(Line::from(
+                "Funil Fail-Closed ActionGate G0..G5 + G_FAIL / Hold:",
+            ));
+            for stage in &funnel {
+                let state_str = if stage.passed { "PASS" } else { "BLOQUEADO" };
+                let detail = stage
+                    .blocking_reason
+                    .as_deref()
+                    .map(|r| format!(" — {r}"))
+                    .unwrap_or_default();
+                lines.push(Line::from(format!(
+                    "  • {} [{}]{detail}",
+                    stage.stage.label_pt_br(),
+                    state_str
+                )));
+            }
             lines.push(Line::from(format!(
-                "Veredito Fail-Closed: {} (bloqueado={})",
-                decision.verdict.code(),
-                if decision.blocked { "SIM" } else { "NÃO" }
-            )));
-            lines.push(Line::from(format!(
-                "Portão de Bloqueio:   {}",
-                decision.failed_gate
-            )));
-            lines.push(Line::from(format!(
-                "Diagnóstico:          {}",
-                decision.reason_pt_br
-            )));
-            lines.push(Line::from(format!(
-                "Fila G_FAIL / Hold:   {} entrada(s) · MicroVM: {} · Rede: {}",
+                "Fila G_FAIL / Hold:   {} entrada(s) · Virtax {} ({}/{}MiB · rede:{})",
                 agi.hold_queue.len(),
                 agi.virtax_telemetry.microvm_id,
+                agi.virtax_telemetry.memory_mb,
+                agi.virtax_telemetry.memory_limit_mb,
                 if agi.virtax_telemetry.network_blocked {
                     "BLOQUEADA (fail-closed)"
                 } else {
                     "NÃO ISOLADA"
                 }
+            )));
+            lines.push(Line::from(format!(
+                "Veredito Fail-Closed: {} (bloqueado={}) · Portão: {}",
+                decision.verdict.code(),
+                if decision.blocked { "SIM" } else { "NÃO" },
+                decision.failed_gate
+            )));
+            let trace_summary: String = decision
+                .stage_trace
+                .iter()
+                .map(|t| format!("{}={}", t.stage.code(), t.status.code()))
+                .collect::<Vec<_>>()
+                .join(" · ");
+            lines.push(Line::from(format!(
+                "Traço G0–G5:          {trace_summary} · consent_scope: {consent_label}"
+            )));
+            lines.push(Line::from(format!(
+                "Diagnóstico:          {}",
+                decision.reason_pt_br
             )));
             lines.push(Line::from(""));
             lines.push(Line::from(
@@ -833,8 +1048,19 @@ pub fn render_agi_modal(
             ));
         }
         UsfAgiModalKind::ContainmentKillSwitch => {
+            lines.push(Line::from(format!(
+                "Modal Canônico: {} · Resposta Graduada: {}",
+                modal.canonical_id(),
+                agi.containment_stage.label_pt_br()
+            )));
+            if !tau.is_verified() {
+                lines.push(Line::from(format!(
+                    "BLOQUEIO FAIL-CLOSED: controle de contenção travado porque tau={} (exige VERIFIED).",
+                    tau.code()
+                )));
+            }
             lines.push(Line::from(
-                "Operações de Contenção / Kill-Switch & Rollback:",
+                "Operações de Contenção / Kill-Switch, Quarentena de Peer & Rollback:",
             ));
             for op in AgiContainmentOperation::ALL {
                 let marker = if op == agi.containment_operation {
@@ -848,6 +1074,11 @@ pub fn render_agi_modal(
                     op.default_target()
                 )));
             }
+            let reason_display = if agi.containment_reason.trim().is_empty() {
+                "AUSENTE (obrigatório para prosseguir)"
+            } else {
+                agi.containment_reason.trim()
+            };
             lines.push(Line::from(""));
             lines.push(Line::from(format!(
                 "Operação selecionada:  {}",
@@ -858,6 +1089,18 @@ pub fn render_agi_modal(
                 agi.containment_operation.default_target()
             )));
             lines.push(Line::from(format!(
+                "Motivo obrigatório:    {reason_display}"
+            )));
+            lines.push(Line::from(format!(
+                "Suspensão de Worker:   {} (ACK != STOPPED)",
+                agi.worker_suspension_state.label_pt_br()
+            )));
+            lines.push(Line::from(format!(
+                "Peers em quarentena:   {} · Peers P2P ativos: {} (I-11: 0 mockados)",
+                agi.p2p_fabric.quarantined_peers.len(),
+                agi.p2p_fabric.active_peer_count()
+            )));
+            lines.push(Line::from(format!(
                 "Execuções confirmadas: {}",
                 agi.containment_executions
             )));
@@ -866,10 +1109,14 @@ pub fn render_agi_modal(
             }
             lines.push(Line::from(""));
             lines.push(Line::from(
-                "Confirmação explícita obrigatória: pressione [c] para abrir confirmação crítica ou [Esc] para fechar.",
+                "Confirmação explícita obrigatória (exige motivo + tau=VERIFIED): pressione [c] para confirmar ou [Esc] para fechar.",
             ));
         }
         UsfAgiModalKind::ReceiptProofAcalInspector => {
+            lines.push(Line::from(format!(
+                "Modal Canônico: {} (somente leitura) · Assinatura: Ed25519 + ML-DSA-65 · C2PA / Rekor",
+                modal.canonical_id()
+            )));
             if let Some(item) = agi.selected_item(filter) {
                 lines.push(Line::from(format!("Identificador:     {}", item.id)));
                 lines.push(Line::from(format!(
@@ -895,6 +1142,22 @@ pub fn render_agi_modal(
                 lines.push(Line::from(
                     "Nenhum item AGI selecionado (seleção filtrada vazia).",
                 ));
+            }
+            lines.push(Line::from(""));
+            lines.push(Line::from(format!(
+                "DPG · S1 REJECTED_UNGROUNDED: {} · WormGraph Timeline Causal JCS (filtro NEG={}):",
+                agi.dpg_s1.rejected_ungrounded_count,
+                if agi.wormgraph_neg_only {
+                    "ATIVO"
+                } else {
+                    "TODOS"
+                }
+            )));
+            for node in agi.filtered_wormgraph_timeline() {
+                lines.push(Line::from(format!(
+                    "  • {} [{}] {} ({})",
+                    node.node_id, node.event_kind, node.summary_pt_br, node.jcs_ref
+                )));
             }
             lines.push(Line::from(""));
             lines.push(Line::from("Telemetria Viva & Digest RFC 8785 JCS:"));
@@ -942,9 +1205,29 @@ pub fn render_agi_modal(
                 })
             });
             lines.push(Line::from(format!(
+                "Modal Canônico: {} · Fluxo 2 Etapas: {}",
+                modal.canonical_id(),
+                agi.model_promotion_step.label_pt_br()
+            )));
+            if !tau.is_verified() {
+                lines.push(Line::from(format!(
+                    "BLOQUEIO FAIL-CLOSED: promoção travada porque tau={} (exige VERIFIED).",
+                    tau.code()
+                )));
+            }
+            lines.push(Line::from(format!(
                 "Modelo alvo:          {DEFAULT_MODEL_REGISTRY_ID}"
             )));
             lines.push(Line::from(format!("Digest SHA-256:       {digest}")));
+            lines.push(Line::from(format!(
+                "Checklist O-06:       {}/48 (completo={})",
+                agi.audit_readiness.o06_verified,
+                if agi.audit_readiness.is_o06_complete() {
+                    "SIM"
+                } else {
+                    "NÃO"
+                }
+            )));
             lines.push(Line::from(format!(
                 "Operação selecionada: {}",
                 agi.model_registry_operation.label_pt_br()
@@ -961,12 +1244,79 @@ pub fn render_agi_modal(
             )));
             lines.push(Line::from(""));
             lines.push(Line::from(
-                "Regra normativa: promote e pin permanecem bloqueados sob Freeze Gate: NOT_AUTHORIZED (USF-FND-003). Pressione [Esc] para fechar.",
+                "Regra normativa: promote e pin exigem tau=VERIFIED + O-06 48/48 + 2 etapas e permanecem bloqueados sob Freeze Gate: NOT_AUTHORIZED (USF-FND-003). Pressione [Esc] para fechar.",
             ));
         }
     }
 
     render_wrapped_modal(frame, area, modal.title_pt_br(), lines, scroll);
+}
+
+/// Renderiza o overlay do Command Center (`Ctrl+K`) na tela `S8 · USF P7 Studio`.
+pub fn render_command_palette(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    agi: &UsfAgiState,
+    telemetry: &TelemetryEvaluation,
+) {
+    let tau = agi.epistemic_status(telemetry);
+    let entries = agi.filtered_command_entries();
+    let selected = agi
+        .command_palette_selected
+        .min(entries.len().saturating_sub(1));
+
+    let mut lines = vec![
+        Line::from(Span::styled(
+            format!(
+                "Command Center S8 (Ctrl+K) · tau={} ({}) · {USF_EPISTEMIC_SEPARATION_NOTICE}",
+                tau.code(),
+                tau.canonical_tau_pt_br()
+            ),
+            Palette::accent(),
+        )),
+        Line::from(format!("Busca: {}_", agi.command_palette_query)),
+        Line::from(""),
+    ];
+
+    if entries.is_empty() {
+        lines.push(Line::from(
+            "Nenhum comando corresponde à busca atual. Pressione Backspace ou Esc.",
+        ));
+    } else {
+        for (idx, entry) in entries.iter().enumerate() {
+            let marker = if idx == selected { "▶" } else { " " };
+            let style = if idx == selected {
+                Style::default()
+                    .fg(Palette::BG)
+                    .bg(Palette::ACCENT)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Palette::base()
+            };
+            lines.push(Line::from(Span::styled(
+                format!(
+                    " {marker} [{}] {} ({}) ",
+                    entry.category.label_pt_br(),
+                    entry.title_pt_br,
+                    entry.shortcut_hint
+                ),
+                style,
+            )));
+        }
+    }
+
+    lines.push(Line::from(""));
+    lines.push(Line::from(
+        "Controles: [↑/↓] Selecionar · [Enter] Executar comando · [Esc] Fechar Command Center",
+    ));
+
+    render_wrapped_modal(
+        frame,
+        area,
+        " COMMAND CENTER · S8 USF P7 STUDIO (Ctrl+K) ",
+        lines,
+        0,
+    );
 }
 
 #[cfg(test)]

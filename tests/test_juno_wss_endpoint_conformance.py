@@ -971,10 +971,11 @@ def test_contracts_guard_covers_wss_conformance_suite() -> None:
 
 
 def test_contracts_guard_runs_juno_wss_self_check_under_python_dash_o() -> None:
-    """Falha fechado se `contracts-guard.yml` não executar `python3 -O tools/juno_wss_conformance.py --self-check`."""
+    """Falha fechado se `contracts-guard.yml` não executar unicamente `python3 -O tools/juno_wss_conformance.py --self-test --json` (sem `--self-check` duplicado)."""
     workflow_path = REPO_ROOT / ".github/workflows/contracts-guard.yml"
     cli_rel_path = "tools/juno_wss_conformance.py"
-    expected_cmd = f"python3 -O {cli_rel_path} --self-check"
+    expected_cmd = f"python3 -O {cli_rel_path} --self-test --json"
+    duplicate_legacy_cmd = f"python3 -O {cli_rel_path} --self-check"
 
     assert (REPO_ROOT / cli_rel_path).is_file(), (
         f"FAIL_CLOSED: CLI de conformidade Juno/WSS ausente em disco: {cli_rel_path}"
@@ -993,9 +994,14 @@ def test_contracts_guard_runs_juno_wss_self_check_under_python_dash_o() -> None:
         "FAIL_CLOSED: nenhum comando `run:` ativo encontrado no job `contracts-guard` de "
         "contracts-guard.yml."
     )
-    assert expected_cmd in run_commands, (
-        "FAIL_CLOSED: step obrigatório sob `python3 -O` ausente no job `contracts-guard` de "
-        f"contracts-guard.yml: `{expected_cmd}` (encontrados: {run_commands!r})"
+    assert run_commands.count(expected_cmd) == 1, (
+        "FAIL_CLOSED: step único obrigatório sob `python3 -O` ausente ou duplicado no job "
+        f"`contracts-guard` de contracts-guard.yml: `{expected_cmd}` "
+        f"(ocorrências={run_commands.count(expected_cmd)}, encontrados: {run_commands!r})"
+    )
+    assert duplicate_legacy_cmd not in run_commands, (
+        "FAIL_CLOSED: execução duplicada proibida em contracts-guard.yml — "
+        f"`{duplicate_legacy_cmd}` já está integralmente coberto por `{expected_cmd}`."
     )
 
     # Anti-vacuidade: comentar o step deve removê-lo dos comandos ativos do job `contracts-guard`.
@@ -1004,15 +1010,15 @@ def test_contracts_guard_runs_juno_wss_self_check_under_python_dash_o() -> None:
         f"# run: {expected_cmd}",
     )
     assert commented_out != workflow_text, (
-        "FAIL_CLOSED: formato esperado `run: python3 -O tools/juno_wss_conformance.py --self-check` "
-        "não encontrado para teste negativo anti-vacuidade."
+        "FAIL_CLOSED: formato esperado "
+        f"`run: {expected_cmd}` não encontrado para teste negativo anti-vacuidade."
     )
     assert expected_cmd not in _extract_job_run_commands(commented_out, "contracts-guard"), (
         "FAIL_CLOSED: mutação negativa inválida — comentar o step `python3 -O` deveria "
         "removê-lo dos comandos ativos do job `contracts-guard`."
     )
 
-    # Validação empírica do comando exato sob `python3 -O` (sem rede, fail-closed).
+    # Validação empírica da retrocompatibilidade do alias `--self-check` sob `python3 -O` (sem rede, fail-closed).
     result = subprocess.run(
         [sys.executable, "-O", str(REPO_ROOT / cli_rel_path), "--self-check"],
         capture_output=True,
@@ -1020,11 +1026,11 @@ def test_contracts_guard_runs_juno_wss_self_check_under_python_dash_o() -> None:
         check=False,
     )
     assert result.returncode == 0, (
-        f"FAIL_CLOSED: `{expected_cmd}` falhou sob `python3 -O`: "
+        f"FAIL_CLOSED: `{duplicate_legacy_cmd}` falhou sob `python3 -O`: "
         f"rc={result.returncode}, stdout={result.stdout!r}, stderr={result.stderr!r}"
     )
     assert "self-check aprovado" in result.stdout, (
-        f"FAIL_CLOSED: saída inesperada de `{expected_cmd}`: {result.stdout!r}"
+        f"FAIL_CLOSED: saída inesperada de `{duplicate_legacy_cmd}`: {result.stdout!r}"
     )
 
 
@@ -1642,6 +1648,13 @@ def test_wss_endpoint_conformance_contract_doc_present_and_complete() -> None:
         "UNCONFIRMED",
         "AOS-CBOR-C14N-1",
         "ARKHE-AOS-AUTH-001-v1",
+        # Vínculo normativo PQC (corte 2028-01-01)
+        "pqc_transition_policy",
+        "AOS-PQC-TRANSITION-POLICY-v0.1",
+        "2028-01-01",
+        "ML-DSA-65",
+        "ED25519_SIGN_DISALLOWED_POST_2028",
+        "NEG-PQC-ED25519-POST-2028",
     )
     for clause in required_clauses:
         assert clause in content, (
@@ -2271,6 +2284,7 @@ def test_cli_self_test_json_runs_under_python_dash_o_and_wired_in_contracts_guar
         "NEG-MUTATING-OPERATION",
         "NEG-INVALID-WSS-CATALOG-SOURCE",
         "NEG-WSS-CATALOG-PROMOTED-STATE",
+        "NEG-PQC-ED25519-POST-2028",
     }
     assert required_vector_ids.issubset(set(vectors_by_id)), (
         f"FAIL_CLOSED: vetores negativos obrigatórios ausentes: "
@@ -2308,9 +2322,101 @@ def test_cli_self_test_json_runs_under_python_dash_o_and_wired_in_contracts_guar
     assert "implementation=NOT_AUTHORIZED" in run_alias_text.stdout
     assert "live_probe_executed=False" in run_alias_text.stdout
 
-    # 4. Wiring obrigatório no workflow `.github/workflows/contracts-guard.yml`
+    # 4. Wiring único obrigatório no workflow `.github/workflows/contracts-guard.yml` (sem `--self-check` duplicado)
     workflow_text = workflow_path.read_text(encoding="utf-8")
     expected_ci_command = "python3 -O tools/juno_wss_conformance.py --self-test --json"
-    assert expected_ci_command in workflow_text, (
-        f"FAIL_CLOSED: comando obrigatório `{expected_ci_command}` ausente em {workflow_path}."
+    duplicate_self_check_command = "python3 -O tools/juno_wss_conformance.py --self-check"
+    run_commands = _extract_job_run_commands(workflow_text, "contracts-guard")
+    assert run_commands.count(expected_ci_command) == 1, (
+        f"FAIL_CLOSED: comando único obrigatório `{expected_ci_command}` ausente ou duplicado "
+        f"em {workflow_path}."
     )
+    assert duplicate_self_check_command not in run_commands, (
+        f"FAIL_CLOSED: step duplicado `{duplicate_self_check_command}` não pode coexistir "
+        f"com `{expected_ci_command}` em {workflow_path}."
+    )
+
+
+def test_self_test_rejects_ed25519_post_2028_layer_c() -> None:
+    """Teste consumidor fail-closed: exige vetor NEG-PQC-ED25519-POST-2028 em --self-test --json e corte 2028-01-01 na Camada C."""
+    harness_path = REPO_ROOT / "tools/juno_wss_conformance.py"
+
+    # 1. CLI --self-test --json sob python3 -O exercita NEG-PQC-ED25519-POST-2028 fail-closed.
+    proc = subprocess.run(
+        [sys.executable, "-O", str(harness_path), "--self-test", "--json"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"stderr={proc.stderr}\nstdout={proc.stdout}"
+    payload = json.loads(proc.stdout)
+    assert payload["passed"] is True
+    assert payload["status"] == "VERIFIED_SELF_TEST"
+
+    vectors_by_id = {entry["vector_id"]: entry for entry in payload["negative_vectors"]}
+    assert "NEG-PQC-ED25519-POST-2028" in vectors_by_id, (
+        "FAIL_CLOSED: vetor negativo obrigatório NEG-PQC-ED25519-POST-2028 ausente em --self-test --json."
+    )
+    pqc_vector = vectors_by_id["NEG-PQC-ED25519-POST-2028"]
+    assert pqc_vector["rejected_fail_closed"] is True
+    assert pqc_vector["expected_error_type"] == "LayerCRejectionError"
+    assert pqc_vector["observed_error_type"] == "LayerCRejectionError"
+    assert pqc_vector["expected_invariant_id"] == "WSS-INT-I01"
+    assert pqc_vector["observed_invariant_id"] == "WSS-INT-I01"
+
+    # 2. Verificação direta na Camada C: Ed25519 pré-corte (2027-12-31) aceito; >= 2028-01-01 rejeitado fail-closed.
+    vectors = load_canonical_aos_cp_vectors()
+    root_vec = vectors["cose_sign1_vectors"][0]
+    root_cose = bytes.fromhex(root_vec["cose_sign1_cbor_hex"])
+    root_vk = bytes.fromhex(root_vec["verifying_key_hex"])
+
+    durable_store = DurableLayerCStateStore()
+    layer_c_verifier = WssLayerCVerifier(
+        allowed_origins=("https://app.arkhe.internal",),
+        durable_store=durable_store,
+    )
+    layer_c_verifier.connect("conn-pqc-cutoff-test")
+
+    pre_cutoff_req = WssLayerCEnvelopeRequest(
+        endpoint_uri="wss://juno-rpc.publicnode.com/websocket",
+        origin="https://app.arkhe.internal",
+        tls_verified=True,
+        tls_version="TLSv1.3",
+        frame_opcode="BINARY",
+        cose_sign1_cbor=root_cose,
+        verifying_key=root_vk,
+        nonce="nonce-pqc-pre-cutoff-2027",
+        monotonic_deadline_ns=2_000_000,
+        current_monotonic_ns=1_000_000,
+        revocation_state=(1, 1),
+        evaluated_date_utc="2027-12-31",
+        signature_profile="ED25519",
+    )
+    pre_verdict = layer_c_verifier.verify_envelope(pre_cutoff_req)
+    assert pre_verdict.accepted is True
+
+    for post_cutoff_date, nonce in (
+        ("2028-01-01", "nonce-pqc-at-cutoff-2028"),
+        ("2028-06-15T12:00:00Z", "nonce-pqc-after-cutoff-2028"),
+    ):
+        post_cutoff_req = WssLayerCEnvelopeRequest(
+            endpoint_uri="wss://juno-rpc.publicnode.com/websocket",
+            origin="https://app.arkhe.internal",
+            tls_verified=True,
+            tls_version="TLSv1.3",
+            frame_opcode="BINARY",
+            cose_sign1_cbor=root_cose,
+            verifying_key=root_vk,
+            nonce=nonce,
+            monotonic_deadline_ns=2_000_000,
+            current_monotonic_ns=1_000_000,
+            revocation_state=(1, 2),
+            evaluated_date_utc=post_cutoff_date,
+            signature_profile="ED25519",
+        )
+        with pytest.raises(LayerCRejectionError) as exc_post:
+            layer_c_verifier.verify_envelope(post_cutoff_req)
+        assert exc_post.value.invariant_id == "WSS-INT-I01"
+        assert exc_post.value.error_code == "ED25519_SIGN_DISALLOWED_POST_2028"
+        assert nonce not in durable_store.seen_nonces

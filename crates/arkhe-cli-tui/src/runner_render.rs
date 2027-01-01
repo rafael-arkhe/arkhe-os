@@ -368,7 +368,17 @@ fn render_screen(
             }
         }
         Screen::UsfStudio => {
-            if app.show_detail {
+            if app.usf.agi.command_palette_open {
+                let palette_area = centered_rect(82, 72, area);
+                let dim = Block::default().style(Style::default().bg(Palette::BG));
+                frame.render_widget(dim, area);
+                screens::usf_agi::render_command_palette(
+                    frame,
+                    palette_area,
+                    &app.usf.agi,
+                    &app.usf.telemetry_evaluation,
+                );
+            } else if app.show_detail {
                 let detail_area = centered_rect(78, 68, area);
                 let dim = Block::default().style(Style::default().bg(Palette::BG));
                 frame.render_widget(dim, area);

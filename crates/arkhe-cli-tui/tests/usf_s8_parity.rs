@@ -1015,7 +1015,11 @@ fn s8_agi_four_interactive_modals_fail_closed_validation_confirm_and_esc_close()
         Some(ActionGateDispatchVerdict::RejectedIndeterminate)
     );
     let ag_missing_consent = render_frame(160, 36, &mut app, &infer, &data, Locale::PtBr);
+    assert!(ag_missing_consent.contains("agi-dispatch-action"));
     assert!(ag_missing_consent.contains("ACTIONGATE G0–G5"));
+    assert!(ag_missing_consent.contains("G0 · OpenAC+"));
+    assert!(ag_missing_consent.contains("G5 · TEE / ZK"));
+    assert!(ag_missing_consent.contains("G_FAIL / Hold"));
     assert!(ag_missing_consent.contains("REJECTED_INDETERMINATE"));
     assert!(ag_missing_consent.contains("G0"));
     assert!(ag_missing_consent.contains("G5"));
@@ -1074,15 +1078,27 @@ fn s8_agi_four_interactive_modals_fail_closed_validation_confirm_and_esc_close()
         Some(UsfAgiModalKind::ContainmentKillSwitch)
     );
     let contain_modal = render_frame(160, 36, &mut app, &infer, &data, Locale::PtBr);
-    assert!(contain_modal.contains("CONTENÇÃO / KILL-SWITCH & ROLLBACK"));
+    assert!(contain_modal.contains("agi-containment-control"));
+    assert!(contain_modal.contains("CONTENÇÃO / KILL-SWITCH"));
     assert!(contain_modal.contains("InterruptAuthority"));
     assert!(contain_modal.contains("ContainmentGate"));
+    assert!(contain_modal.contains("Quarentena de Peer P2P"));
     assert!(contain_modal.contains("Seam S7"));
     assert!(contain_modal.contains("RollbackManager"));
+    assert!(contain_modal.contains("ACK != STOPPED"));
     assert!(contain_modal.contains(USF_FREEZE_GATE_BANNER));
     assert!(contain_modal.contains(USF_RC4_PROVENANCE_GATE));
 
-    // Pressionar 'c' exige confirmação explícita; cancelar com 'n' não executa
+    // Sem motivo obrigatório, pressionar 'c' falha fechado e não abre confirmação
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('c')));
+    assert!(app.pending_confirm.is_none());
+    assert_eq!(app.usf.agi.containment_executions, 0);
+    assert!(app
+        .notice_text()
+        .is_some_and(|n| n.contains("REJECTED_MISSING_REASON")));
+
+    // Informando motivo obrigatório, pressionar 'c' exige confirmação explícita; cancelar com 'n' não executa
+    app.usf.agi.containment_reason = "Incidente de contenção auditado em S8".to_string();
     handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('c')));
     assert!(matches!(
         app.pending_confirm,
@@ -1094,11 +1110,15 @@ fn s8_agi_four_interactive_modals_fail_closed_validation_confirm_and_esc_close()
     assert!(app.pending_confirm.is_none());
     assert_eq!(app.usf.agi.containment_executions, 0);
 
-    // Confirmar com 'y' executa a contenção e registra auditoria
+    // Confirmar com 'y' executa a contenção e registra auditoria (mantendo ACK != STOPPED)
     handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('c')));
     handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('y')));
     assert!(app.pending_confirm.is_none());
     assert_eq!(app.usf.agi.containment_executions, 1);
+    assert!(
+        !app.usf.agi.worker_suspension_state.is_stopped(),
+        "ACK recebido na contenção nunca equivale a STOPPED"
+    );
     handle_key(&mut app, &mut infer, &data, key(KeyCode::Esc));
     assert!(!app.show_detail);
 
@@ -1253,4 +1273,191 @@ fn s8_agi_default_state_fails_closed_without_fabricated_calibration_or_consent()
     assert!(verified_banner.contains("tau=VERIFIED"));
     assert!(verified_banner.contains("ECE=150bps"));
     assert!(verified_banner.contains("Brier=190bps"));
+}
+
+#[test]
+fn s8_command_center_ctrl_k_opens_filters_executes_and_closes_on_escape() {
+    use arkhe_cli_tui::screens::{AgiContainmentOperation, UsfAgiModalKind, UsfAgiSubView};
+
+    let data = MockDataSource::demo();
+    let mut app = App::new();
+    let mut infer = InferState::default();
+
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('8')));
+    assert_eq!(app.screen, Screen::UsfStudio);
+
+    let ctrl_k = KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL);
+
+    // 1. Ctrl+K abre o Command Center na TUI S8 e Esc fecha sem efeitos colaterais
+    handle_key(&mut app, &mut infer, &data, ctrl_k);
+    assert!(app.usf.agi_mode);
+    assert!(app.usf.agi.command_palette_open);
+    let palette_view = render_frame(180, 38, &mut app, &infer, &data, Locale::PtBr);
+    assert!(palette_view.contains("COMMAND CENTER · S8 USF P7 STUDIO (Ctrl+K)"));
+    assert!(palette_view.contains("Simulação ≠ Autoridade ≠ AGI Demonstrada"));
+    assert!(palette_view.contains("Sessões"));
+    assert!(palette_view.contains("ActionGate"));
+    assert!(palette_view.contains("WormGraph"));
+    assert!(palette_view.contains("Modelos"));
+    assert!(palette_view.contains("Contenção"));
+
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Esc));
+    assert!(!app.usf.agi.command_palette_open);
+    assert!(!app.show_detail);
+
+    // 2. Ctrl+K -> busca "wormgraph" -> Down para selecionar filtro NEG -> Enter alterna filtro NEG no WormGraph
+    handle_key(&mut app, &mut infer, &data, ctrl_k);
+    assert!(app.usf.agi.command_palette_open);
+    for ch in "wormgraph".chars() {
+        handle_key(&mut app, &mut infer, &data, key(KeyCode::Char(ch)));
+    }
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Down));
+    assert!(!app.usf.agi.wormgraph_neg_only);
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Enter));
+    assert!(!app.usf.agi.command_palette_open);
+    assert!(app.usf.agi.wormgraph_neg_only);
+    assert!(app
+        .usf
+        .agi
+        .filtered_wormgraph_timeline()
+        .iter()
+        .all(|n| n.is_neg));
+
+    // 3. Ctrl+K -> busca "quarentena" -> Enter abre agi-containment-control com PeerQuarantine
+    handle_key(&mut app, &mut infer, &data, ctrl_k);
+    for ch in "quarentena".chars() {
+        handle_key(&mut app, &mut infer, &data, key(KeyCode::Char(ch)));
+    }
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Enter));
+    assert!(!app.usf.agi.command_palette_open);
+    assert!(app.show_detail);
+    assert_eq!(
+        app.usf.agi.active_modal,
+        Some(UsfAgiModalKind::ContainmentKillSwitch)
+    );
+    assert_eq!(
+        app.usf.agi.containment_operation,
+        AgiContainmentOperation::PeerQuarantine
+    );
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Esc));
+
+    // 4. Ctrl+K -> busca "a3" -> Enter navega para EvaluationFormalProofs
+    handle_key(&mut app, &mut infer, &data, ctrl_k);
+    for ch in "a3".chars() {
+        handle_key(&mut app, &mut infer, &data, key(KeyCode::Char(ch)));
+    }
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Enter));
+    assert_eq!(
+        app.usf.agi.active_view,
+        UsfAgiSubView::EvaluationFormalProofs
+    );
+}
+
+#[test]
+fn s8_agi_topbar_four_views_p2p_honesty_and_fail_closed_modals_when_tau_not_verified() {
+    use arkhe_cli_tui::screens::{
+        validate_p2p_honesty, AgiEpistemicStatus, UsfAgiSubView, WorkerSuspensionState,
+        ARKHE_JOB_PROTOCOL_V01, SYMMETRIC_NAT_HOLE_PUNCH_LIMIT, USF_EPISTEMIC_SEPARATION_NOTICE,
+        USF_LOCAL_BITLLM_ENDPOINT, USF_NATIVE_NODE_LABEL,
+    };
+
+    let data = MockDataSource::demo();
+    let mut app = App::new();
+    let mut infer = InferState::default();
+
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('8')));
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('a')));
+
+    // Sem telemetria -> tau = MISSING (fail-closed)
+    assert_eq!(
+        app.usf.agi.epistemic_status(&app.usf.telemetry_evaluation),
+        AgiEpistemicStatus::Missing
+    );
+
+    // 1. Top Bar epistêmica persistente + DPG S1 + WormGraph NEG na A1
+    app.usf
+        .agi
+        .dpg_s1
+        .record_rejection("dpg-001", "Alegação sem recibo JCS", None);
+    let a1_view = render_frame(240, 38, &mut app, &infer, &data, Locale::PtBr);
+    assert!(a1_view.contains(USF_EPISTEMIC_SEPARATION_NOTICE));
+    assert!(a1_view.contains(USF_FREEZE_GATE_BANNER));
+    assert!(a1_view.contains(USF_NATIVE_NODE_LABEL));
+    assert!(a1_view.contains(USF_LOCAL_BITLLM_ENDPOINT));
+    assert!(a1_view.contains("tau=MISSING"));
+    assert!(a1_view.contains("DPG · S1 REJECTED_UNGROUNDED: 1"));
+    assert!(a1_view.contains("Timeline Causal JCS"));
+
+    // 2. Visão A2 exibe Funil ActionGate G0..G5 + G_FAIL
+    app.usf.agi.set_view(UsfAgiSubView::ExecutionContainment);
+    let a2_view = render_frame(240, 38, &mut app, &infer, &data, Locale::PtBr);
+    assert!(a2_view.contains("Funil ActionGate G0..G5 + G_FAIL"));
+
+    // 3. Visão A3 exibe Checklist O-06 0/48, 12 Sinais AGITB, Xu-TGR e O-05
+    app.usf.agi.set_view(UsfAgiSubView::EvaluationFormalProofs);
+    let a3_view = render_frame(240, 38, &mut app, &infer, &data, Locale::PtBr);
+    assert!(a3_view.contains("Checklist O-06 0/48"));
+    assert!(a3_view.contains("12 Sinais AGITB"));
+    assert!(a3_view.contains("Xu-TGR"));
+    assert!(a3_view.contains("O-05"));
+
+    // 4. Visão A4 exibe estado P2P P0–P8 honesto (I-11: 0 peers mockados)
+    app.usf.agi.set_view(UsfAgiSubView::AsiGovernanceFederation);
+    assert_eq!(app.usf.agi.p2p_fabric.peers.len(), 0);
+    assert_eq!(app.usf.agi.p2p_fabric.active_peer_count(), 0);
+    assert!(!app.usf.agi.p2p_fabric.admission.connection_implies_auth);
+    assert!(validate_p2p_honesty(&app.usf.agi.p2p_fabric).is_ok());
+    let a4_view = render_frame(240, 38, &mut app, &infer, &data, Locale::PtBr);
+    assert!(a4_view.contains("0 peers (I-11: 0 mockados)"));
+    assert!(a4_view.contains(SYMMETRIC_NAT_HOLE_PUNCH_LIMIT));
+    assert!(a4_view.contains("DID/Mandate/Bitstring=FAIL_CLOSED"));
+    assert!(a4_view.contains(ARKHE_JOB_PROTOCOL_V01));
+
+    // 5. Modais mutáveis bloqueiam estritamente quando tau != VERIFIED (mesmo com motivo/consentimento preenchidos)
+    app.usf.agi.dispatch_consent_scope = Some("lgpd.audit.read".to_string());
+    app.usf.agi.containment_reason = "Motivo válido porém tau=MISSING".to_string();
+
+    // 5a. agi-dispatch-action bloqueado com tau=MISSING
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('t')));
+    let dispatch_view = render_frame(180, 38, &mut app, &infer, &data, Locale::PtBr);
+    assert!(dispatch_view.contains("agi-dispatch-action"));
+    assert!(dispatch_view.contains("BLOQUEIO FAIL-CLOSED"));
+    assert!(dispatch_view.contains("REJECTED_INDETERMINATE"));
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Esc));
+
+    // 5b. agi-containment-control bloqueado quando tau != VERIFIED (mesmo com motivo preenchido)
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('z')));
+    let containment_view = render_frame(180, 38, &mut app, &infer, &data, Locale::PtBr);
+    assert!(containment_view.contains("agi-containment-control"));
+    assert!(containment_view.contains("BLOQUEIO FAIL-CLOSED"));
+    assert!(containment_view.contains("ACK != STOPPED"));
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('c')));
+    assert!(app.pending_confirm.is_none());
+    assert_eq!(app.usf.agi.containment_executions, 0);
+    assert!(app
+        .notice_text()
+        .is_some_and(|n| n.contains("BLOCKED_TAU_NOT_VERIFIED")));
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Esc));
+
+    // 5c. agi-model-promotion bloqueado quando tau != VERIFIED
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('p')));
+    let promo_view = render_frame(180, 38, &mut app, &infer, &data, Locale::PtBr);
+    assert!(promo_view.contains("agi-model-promotion"));
+    assert!(promo_view.contains("Etapa 1/2"));
+    assert!(promo_view.contains("BLOCKED_TAU_NOT_VERIFIED"));
+    assert!(promo_view.contains("autorizado=NÃO"));
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Esc));
+
+    // 5d. agi-evidence-inspector exibe C2PA/Rekor, Ed25519 + ML-DSA-65 e DPG S1
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Enter));
+    let evidence_view = render_frame(180, 38, &mut app, &infer, &data, Locale::PtBr);
+    assert!(evidence_view.contains("agi-evidence-inspector"));
+    assert!(evidence_view.contains("Ed25519 + ML-DSA-65"));
+    assert!(evidence_view.contains("C2PA / Rekor"));
+    assert!(evidence_view.contains("DPG · S1 REJECTED_UNGROUNDED: 1"));
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Esc));
+
+    // 6. ACK != STOPPED garantido mesmo em AckReceivedNotStopped
+    app.usf.agi.worker_suspension_state = WorkerSuspensionState::AckReceivedNotStopped;
+    assert!(!app.usf.agi.worker_suspension_state.is_stopped());
 }

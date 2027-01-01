@@ -48,6 +48,13 @@ AOS_AUTH_EXTERNAL_AAD: bytes = b"ARKHE-AOS-AUTH-001-v1"
 REVOKED_LEGACY_EXTERNAL_AAD: bytes = b"AOS-AUTH-001/v1"
 AOS_CAPABILITY_CONTENT_TYPE: str = "application/aos-capability+cbor"
 COSE_ALG_EDDSA: int = -8
+PQC_TRANSITION_POLICY_ID: str = "AOS-PQC-TRANSITION-POLICY-v0.1"
+PQC_ED25519_CUTOFF_DATE: str = "2028-01-01"
+PQC_ED25519_POST_2028_ERROR_CODE: str = "ED25519_SIGN_DISALLOWED_POST_2028"
+PQC_CLOSED_SIGNATURE_PROFILES: frozenset[str] = frozenset(
+    {"ED25519", "HYBRID_ED25519_ML_DSA_65", "ML_DSA_65"}
+)
+_PQC_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 DEFAULT_MAX_WSS_FRAME_BYTES: int = 65_536
 STRICT_WSS_TLS_VERSIONS: frozenset[str] = frozenset({"TLSv1.3"})
 CANONICAL_VECTORS_REL_PATH: Path = Path("docs/contracts/vectors/aos-cp-vectors-v0.1.json")
@@ -2651,6 +2658,9 @@ class WssLayerCEnvelopeRequest:
     ws_security_token_kind: str | None = None
     authority_plane_member: bool = False
     max_frame_bytes: int = DEFAULT_MAX_WSS_FRAME_BYTES
+    evaluated_date_utc: str | None = None
+    signature_profile: str = "ED25519"
+    pqc_usage_mode: str = "standard"
 
 
 @dataclass(frozen=True)
@@ -3026,6 +3036,36 @@ def guard_three_layer_conformance_promotion(
         )
 
 
+def _parse_pqc_evaluated_date(raw_value: str) -> str:
+    """Valida data ISO (YYYY-MM-DD ou timestamp UTC) para enforcement PQC da Camada C."""
+    value = raw_value.strip()
+    if _PQC_ISO_DATE_RE.fullmatch(value):
+        try:
+            datetime.strptime(value, "%Y-%m-%d")
+        except ValueError as exc:
+            raise LayerCRejectionError(
+                "WSS-INT-I01",
+                "ERR_WSS_PQC_EVALUATED_DATE_INVALID",
+                f"Data ISO inválida em evaluated_date_utc: {raw_value!r}.",
+            ) from exc
+        return value
+    if value.endswith("Z") and len(value) >= 20:
+        try:
+            parsed = datetime.fromisoformat(value[:-1] + "+00:00")
+        except ValueError as exc:
+            raise LayerCRejectionError(
+                "WSS-INT-I01",
+                "ERR_WSS_PQC_EVALUATED_DATE_INVALID",
+                f"Timestamp UTC inválido em evaluated_date_utc: {raw_value!r}.",
+            ) from exc
+        return parsed.strftime("%Y-%m-%d")
+    raise LayerCRejectionError(
+        "WSS-INT-I01",
+        "ERR_WSS_PQC_EVALUATED_DATE_INVALID",
+        f"Formato de evaluated_date_utc inválido (exige YYYY-MM-DD ou UTC Z): {raw_value!r}.",
+    )
+
+
 class WssLayerCVerifier:
     """Verificador determinístico fail-closed da Camada C (AOS-WSS-ENDPOINT-CONFORMANCE-v0.1).
 
@@ -3174,6 +3214,25 @@ class WssLayerCVerifier:
             external_aad=request.external_aad,
         )
 
+        # 7b. Enforcement fail-closed da política PQC (corte 2028-01-01 para Ed25519 isolado)
+        if request.signature_profile not in PQC_CLOSED_SIGNATURE_PROFILES:
+            raise LayerCRejectionError(
+                "WSS-INT-I01",
+                "ERR_WSS_PQC_PROFILE_UNKNOWN",
+                f"Perfil de assinatura fora do enum fechado {sorted(PQC_CLOSED_SIGNATURE_PROFILES)}: "
+                f"{request.signature_profile!r}.",
+            )
+        if request.evaluated_date_utc is not None:
+            evaluated_date = _parse_pqc_evaluated_date(request.evaluated_date_utc)
+            if evaluated_date >= PQC_ED25519_CUTOFF_DATE and request.signature_profile == "ED25519":
+                raise LayerCRejectionError(
+                    "WSS-INT-I01",
+                    PQC_ED25519_POST_2028_ERROR_CODE,
+                    f"Assinatura Ed25519 isolada na Camada C em {evaluated_date} "
+                    f"(>= {PQC_ED25519_CUTOFF_DATE}) é proibida por {PQC_TRANSITION_POLICY_ID}; "
+                    "exige perfil alvo HYBRID_ED25519_ML_DSA_65 ou ML_DSA_65.",
+                )
+
         # 8. Proteção contra replay de nonce, deadline e monotonicidade de revogação (WSS-INT-I03)
         nonce = request.nonce.strip()
         if not nonce:
@@ -3287,13 +3346,19 @@ def _run_negative_vector(
     expected_error_type: type[ConformanceContractError],
     expected_invariant_id: str,
     probe_fn: Callable[[], Any],
+    expected_error_code: str | None = None,
 ) -> SelfTestVectorResult:
     """Executa um vetor negativo offline e verifica rejeição fail-closed exata."""
     try:
         probe_fn()
     except ConformanceContractError as exc:
+        error_code_matches = expected_error_code is None or (
+            isinstance(exc, LayerCRejectionError) and exc.error_code == expected_error_code
+        )
         rejected = (
-            isinstance(exc, expected_error_type) and exc.invariant_id == expected_invariant_id
+            isinstance(exc, expected_error_type)
+            and exc.invariant_id == expected_invariant_id
+            and error_code_matches
         )
         return SelfTestVectorResult(
             vector_id=vector_id,
@@ -3357,6 +3422,36 @@ def _run_offline_negative_vectors(
         target["discovery_state"] = "CONFORMANCE_VERIFIED"
         validate_wss_registry_document(mutated)
 
+    def _reject_layer_c_ed25519_post_2028() -> None:
+        cp_vectors = load_canonical_aos_cp_vectors()
+        cose_vectors = cp_vectors.get("cose_sign1_vectors", [])
+        if not cose_vectors:
+            raise ConformanceContractError(
+                "WSS-INT-I01",
+                "Vetores canônicos COSE_Sign1 ausentes em docs/contracts/vectors/aos-cp-vectors-v0.1.json.",
+            )
+        root_vec = cose_vectors[0]
+        layer_c_verifier = WssLayerCVerifier(
+            allowed_origins=("https://app.arkhe.internal",),
+        )
+        layer_c_verifier.connect("conn-self-test-pqc-post-2028")
+        request = WssLayerCEnvelopeRequest(
+            endpoint_uri="wss://juno-rpc.publicnode.com/websocket",
+            origin="https://app.arkhe.internal",
+            tls_verified=True,
+            tls_version="TLSv1.3",
+            frame_opcode="BINARY",
+            cose_sign1_cbor=bytes.fromhex(root_vec["cose_sign1_cbor_hex"]),
+            verifying_key=bytes.fromhex(root_vec["verifying_key_hex"]),
+            nonce="nonce-self-test-pqc-ed25519-post-2028",
+            monotonic_deadline_ns=2_000_000,
+            current_monotonic_ns=1_000_000,
+            revocation_state=(1, 1),
+            evaluated_date_utc=PQC_ED25519_CUTOFF_DATE,
+            signature_profile="ED25519",
+        )
+        layer_c_verifier.verify_envelope(request)
+
     return (
         _run_negative_vector(
             vector_id="NEG-WS-PLAINTEXT",
@@ -3404,6 +3499,14 @@ def _run_offline_negative_vectors(
             expected_error_type=LayerCRejectionError,
             expected_invariant_id="WSS-I07",
             probe_fn=_mutate_promoted_wss_catalog_state,
+        ),
+        _run_negative_vector(
+            vector_id="NEG-PQC-ED25519-POST-2028",
+            description="Rejeita assinatura Ed25519 isolada pós-2028-01-01 na Camada C (AOS-PQC-TRANSITION-POLICY-v0.1).",
+            expected_error_type=LayerCRejectionError,
+            expected_invariant_id="WSS-INT-I01",
+            expected_error_code=PQC_ED25519_POST_2028_ERROR_CODE,
+            probe_fn=_reject_layer_c_ed25519_post_2028,
         ),
     )
 

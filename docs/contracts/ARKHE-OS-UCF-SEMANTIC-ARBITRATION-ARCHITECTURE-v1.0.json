@@ -178,7 +178,7 @@
     "status": "EXECUTED_VERIFIED_IN_CI",
     "positive_fixture_count": 26,
     "negative_fixture_count": 4,
-    "arbitration_record_fixture_count": 1,
+    "arbitration_record_fixture_count": 3,
     "catalog_cross_reference_count": 26
   }
 }

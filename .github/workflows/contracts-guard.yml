@@ -12,6 +12,7 @@ on:
       - main
     paths:
       - 'docs/contracts/**'
+      - 'docs/contracts/AOS-PQC-TRANSITION-POLICY-*'
       # Prefixo '**/device/arkhe/**' casa 'device/arkhe/**' na raiz do repositório e evita
       # falso-positivo 'nonexistent-watched-path' enquanto device/arkhe/ não existe na main.
       - '**/device/arkhe/**'
@@ -21,6 +22,7 @@ on:
       - 'tests/test_arkhe_linux*.py'
       - 'tests/test_verify_arkhe_linux_contracts.py'
       - 'tests/test_aos_homologation_package_verifier.py'
+      - 'tests/test_aos_pqc_transition_policy_verifier.py'
       - 'tests/test_asi_control_conformance_verifier.py'
       - 'tests/test_gm45k*.py'
       - 'tests/test_kernel*.py'
@@ -32,6 +34,7 @@ on:
       - 'scripts/verify_arkhe_biomedical_contracts.py'
       - 'scripts/verify_asi_control_conformance.py'
       - 'scripts/verify_gm45k_readonly_inventory.py'
+      - 'scripts/verify_kernel_decisions_gate.py'
       - 'scripts/verify_windows11_qualification_gate.py'
       - 'scripts/check_biomedical_ajv2020.mjs'
       - 'tools/juno_wss_conformance.py'
@@ -50,6 +53,7 @@ on:
   pull_request:
     paths:
       - 'docs/contracts/**'
+      - 'docs/contracts/AOS-PQC-TRANSITION-POLICY-*'
       - '**/device/arkhe/**'
       - 'tests/test_*contract*.py'
       - 'tests/test_*wss*.py'
@@ -57,6 +61,7 @@ on:
       - 'tests/test_arkhe_linux*.py'
       - 'tests/test_verify_arkhe_linux_contracts.py'
       - 'tests/test_aos_homologation_package_verifier.py'
+      - 'tests/test_aos_pqc_transition_policy_verifier.py'
       - 'tests/test_asi_control_conformance_verifier.py'
       - 'tests/test_gm45k*.py'
       - 'tests/test_kernel*.py'
@@ -68,6 +73,7 @@ on:
       - 'scripts/verify_arkhe_biomedical_contracts.py'
       - 'scripts/verify_asi_control_conformance.py'
       - 'scripts/verify_gm45k_readonly_inventory.py'
+      - 'scripts/verify_kernel_decisions_gate.py'
       - 'scripts/verify_windows11_qualification_gate.py'
       - 'scripts/check_biomedical_ajv2020.mjs'
       - 'tools/juno_wss_conformance.py'
@@ -125,6 +131,7 @@ jobs:
               "test_arkhe_linux*.py",
               "test_verify_arkhe_linux_contracts.py",
               "test_aos_homologation_package_verifier.py",
+              "test_aos_pqc_transition_policy_verifier.py",
               "test_asi_control_conformance_verifier.py",
               "test_gm45k*.py",
               "test_kernel*.py",
@@ -169,11 +176,17 @@ jobs:
       - name: Run GM45K read-only inventory verifier self-test (fail-closed)
         run: python3 -O scripts/verify_gm45k_readonly_inventory.py --self-test --json
 
+      - name: Run kernel open decisions gate verifier self-test (fail-closed)
+        run: python3 -O scripts/verify_kernel_decisions_gate.py --self-test --json
+
       - name: Run Windows 11 & WSL2 qualification gate verifier self-test (fail-closed)
         run: python3 -O scripts/verify_windows11_qualification_gate.py --self-test --json
 
       - name: Run Windows 11 CI guard and cross-contract parity under python3 -O (fail-closed)
         run: python3 -O -m pytest tests/test_windows11_ci_guard.py tests/test_windows11_cross_contract_parity.py -q
+
+      - name: Run UCF semantic arbitration contract suite under python3 -O (fail-closed)
+        run: python3 -O -m pytest tests/test_ucf_semantic_arbitration_contract.py -q
 
       - name: Run biomedical contracts offline verifier self-test (fail-closed)
         run: python3 -O scripts/verify_arkhe_biomedical_contracts.py --self-test --json

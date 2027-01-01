@@ -1288,3 +1288,201 @@ fn stage6_elrs_duplicate_and_case_colliding_keys_rejected() {
         legacy_report.failed_rule_ids
     );
 }
+
+#[test]
+fn stage5_betaflight_diff_rejects_multi_arm_inverted_dir_always_armed_and_unsafe_vbat() {
+    // BF-ARM-MULTI-01: dois slots ativos de ARM no mesmo canal AUX1.
+    let multi_arm_same_aux = format!("{VALID_5INCH_6S_DIFF_ALL}\naux 3 0 0 1300 1700 0 0\n");
+    let (code, stdout, stderr) = run_audit_flight_cli(&multi_arm_same_aux, VALID_ELRS_PROFILE_JSON);
+    assert_eq!(
+        code, 2,
+        "BF-ARM-MULTI-01 deve reprovar com exit code 2; stderr={stderr}"
+    );
+    let report: arkhe_fpv_gate::FlightConfigAuditResult =
+        serde_json::from_str(&stdout).expect("JSON válido");
+    assert!(!report.passed);
+    assert!(!report.betaflight_summary.arm_on_aux1);
+    assert!(
+        report
+            .failed_rule_ids
+            .iter()
+            .any(|id| id == "BF_AUX_ARM_MULTIPLE_SLOTS"),
+        "BF-ARM-MULTI-01 esperava BF_AUX_ARM_MULTIPLE_SLOTS; obtido {:?}",
+        report.failed_rule_ids
+    );
+
+    // BF-ARM-MULTI-02: slot ARM válido em AUX1 + segundo slot ARM ativo em outro canal (AUX2).
+    let multi_arm_other_aux = format!("{VALID_5INCH_6S_DIFF_ALL}\naux 3 0 1 1700 2100 0 0\n");
+    let (code, stdout, stderr) =
+        run_audit_flight_cli(&multi_arm_other_aux, VALID_ELRS_PROFILE_JSON);
+    assert_eq!(
+        code, 2,
+        "BF-ARM-MULTI-02 deve reprovar com exit code 2; stderr={stderr}"
+    );
+    let report: arkhe_fpv_gate::FlightConfigAuditResult =
+        serde_json::from_str(&stdout).expect("JSON válido");
+    assert!(!report.passed);
+    assert!(!report.betaflight_summary.arm_on_aux1);
+    assert!(
+        report
+            .failed_rule_ids
+            .iter()
+            .any(|id| id == "BF_AUX_ARM_MULTIPLE_SLOTS"),
+        "BF-ARM-MULTI-02 esperava BF_AUX_ARM_MULTIPLE_SLOTS; obtido {:?}",
+        report.failed_rule_ids
+    );
+
+    // Controle LWW: limpar slot 0 (900..900) e redefinir ARM único válido em slot 3 deve aprovar.
+    let lww_moved =
+        format!("{VALID_5INCH_6S_DIFF_ALL}\naux 0 0 0 900 900 0 0\naux 3 0 0 1700 2100 0 0\n");
+    let (code, stdout, stderr) = run_audit_flight_cli(&lww_moved, VALID_ELRS_PROFILE_JSON);
+    assert_eq!(
+        code, 0,
+        "LWW movendo ARM único para slot 3 deve aprovar; stderr={stderr}"
+    );
+    let ok_report: arkhe_fpv_gate::FlightConfigAuditResult =
+        serde_json::from_str(&stdout).expect("JSON válido");
+    assert!(ok_report.passed);
+    assert!(ok_report.betaflight_summary.arm_on_aux1);
+
+    // BF-ARM-RANGE-03: faixas always-armed cobrindo ambos os extremos [1000, 2000].
+    for (label, arm_line) in [
+        ("900..2100", "aux 0 0 0 900 2100 0 0"),
+        ("1000..2000", "aux 0 0 0 1000 2000 0 0"),
+        ("900..2000", "aux 0 0 0 900 2000 0 0"),
+        ("1000..2100", "aux 0 0 0 1000 2100 0 0"),
+    ] {
+        let always_armed = VALID_5INCH_6S_DIFF_ALL.replace("aux 0 0 0 1700 2100 0 0", arm_line);
+        let (code, stdout, stderr) = run_audit_flight_cli(&always_armed, VALID_ELRS_PROFILE_JSON);
+        assert_eq!(
+            code, 2,
+            "BF-ARM-RANGE-03 ({label}) deve reprovar com exit code 2; stderr={stderr}"
+        );
+        let report: arkhe_fpv_gate::FlightConfigAuditResult =
+            serde_json::from_str(&stdout).expect("JSON válido");
+        assert!(!report.passed);
+        assert!(!report.betaflight_summary.arm_on_aux1);
+        assert!(
+            report
+                .failed_rule_ids
+                .iter()
+                .any(|id| id == "BF_AUX_ARM_ALWAYS_ARMED"),
+            "BF-ARM-RANGE-03 ({label}) esperava BF_AUX_ARM_ALWAYS_ARMED; obtido {:?}",
+            report.failed_rule_ids
+        );
+    }
+
+    // BF-ARM-DIR-04: lógica invertida (dir=1) no slot ARM.
+    let inverted_arm =
+        VALID_5INCH_6S_DIFF_ALL.replace("aux 0 0 0 1700 2100 0 0", "aux 0 0 0 1700 2100 1 0");
+    let (code, stdout, stderr) = run_audit_flight_cli(&inverted_arm, VALID_ELRS_PROFILE_JSON);
+    assert_eq!(
+        code, 2,
+        "BF-ARM-DIR-04 deve reprovar com exit code 2; stderr={stderr}"
+    );
+    let report: arkhe_fpv_gate::FlightConfigAuditResult =
+        serde_json::from_str(&stdout).expect("JSON válido");
+    assert!(!report.passed);
+    assert!(!report.betaflight_summary.arm_on_aux1);
+    assert!(
+        report
+            .failed_rule_ids
+            .iter()
+            .any(|id| id == "BF_AUX_ARM_INVERTED_LOGIC"),
+        "BF-ARM-DIR-04 esperava BF_AUX_ARM_INVERTED_LOGIC; obtido {:?}",
+        report.failed_rule_ids
+    );
+
+    // Valor `dir` fora de {0, 1} deve falhar fail-closed no parser com BF_PARSE_ERROR.
+    let invalid_dir =
+        VALID_5INCH_6S_DIFF_ALL.replace("aux 0 0 0 1700 2100 0 0", "aux 0 0 0 1700 2100 2 0");
+    let (code, stdout, stderr) = run_audit_flight_cli(&invalid_dir, VALID_ELRS_PROFILE_JSON);
+    assert_eq!(code, 1, "dir=2 deve falhar no parser com exit code 1");
+    assert!(stdout.is_empty());
+    assert!(
+        stderr.contains("BF_PARSE_ERROR"),
+        "dir=2 deve reportar BF_PARSE_ERROR; stderr={stderr}"
+    );
+
+    // BF-VBAT-05: limites inseguros ou incoerentes de vbat_min_cell_voltage / vbat_warning_cell_voltage.
+    let vbat_bad_cases = [
+        (
+            "min < 300 (250)",
+            VALID_5INCH_6S_DIFF_ALL.replace(
+                "set vbat_min_cell_voltage = 350",
+                "set vbat_min_cell_voltage = 250",
+            ),
+        ),
+        (
+            "min > 380 (390)",
+            VALID_5INCH_6S_DIFF_ALL.replace(
+                "set vbat_min_cell_voltage = 350",
+                "set vbat_min_cell_voltage = 390",
+            ),
+        ),
+        (
+            "warning < 330 (320)",
+            format!("{VALID_5INCH_6S_DIFF_ALL}\nset vbat_warning_cell_voltage = 320\n"),
+        ),
+        (
+            "warning > 390 (400)",
+            format!("{VALID_5INCH_6S_DIFF_ALL}\nset vbat_warning_cell_voltage = 400\n"),
+        ),
+        (
+            "warning < min (340 < 350)",
+            format!("{VALID_5INCH_6S_DIFF_ALL}\nset vbat_warning_cell_voltage = 340\n"),
+        ),
+        (
+            "min não inteiro",
+            VALID_5INCH_6S_DIFF_ALL.replace(
+                "set vbat_min_cell_voltage = 350",
+                "set vbat_min_cell_voltage = INVALID",
+            ),
+        ),
+    ];
+    for (label, bad_vbat_diff) in vbat_bad_cases {
+        let (code, stdout, stderr) = run_audit_flight_cli(&bad_vbat_diff, VALID_ELRS_PROFILE_JSON);
+        assert_eq!(
+            code, 2,
+            "BF-VBAT-05 ({label}) deve reprovar com exit code 2; stderr={stderr}"
+        );
+        let report: arkhe_fpv_gate::FlightConfigAuditResult =
+            serde_json::from_str(&stdout).expect("JSON válido");
+        assert!(!report.passed);
+        assert!(
+            report
+                .failed_rule_ids
+                .iter()
+                .any(|id| id == "BF_VBAT_CELL_LIMITS"),
+            "BF-VBAT-05 ({label}) esperava BF_VBAT_CELL_LIMITS; obtido {:?}",
+            report.failed_rule_ids
+        );
+    }
+
+    // Limites de borda válidos (min=300/warning=330 e warning == min=350) devem aprovar.
+    for (label, ok_diff) in [
+        (
+            "min=300/warning=330",
+            format!(
+                "{}\nset vbat_warning_cell_voltage = 330\n",
+                VALID_5INCH_6S_DIFF_ALL.replace(
+                    "set vbat_min_cell_voltage = 350",
+                    "set vbat_min_cell_voltage = 300",
+                )
+            ),
+        ),
+        (
+            "warning == min (350)",
+            format!("{VALID_5INCH_6S_DIFF_ALL}\nset vbat_warning_cell_voltage = 350\n"),
+        ),
+    ] {
+        let (code, stdout, stderr) = run_audit_flight_cli(&ok_diff, VALID_ELRS_PROFILE_JSON);
+        assert_eq!(
+            code, 0,
+            "borda válida {label} deve aprovar; stderr={stderr}"
+        );
+        let ok_report: arkhe_fpv_gate::FlightConfigAuditResult =
+            serde_json::from_str(&stdout).expect("JSON válido");
+        assert!(ok_report.passed);
+    }
+}

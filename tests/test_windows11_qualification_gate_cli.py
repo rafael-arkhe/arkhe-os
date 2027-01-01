@@ -331,6 +331,36 @@ def test_cli_rejects_duplicate_schema_id(tmp_path: Path) -> None:
     assert any("$id" in err and "duplicado" in err for err in report["errors"])
 
 
+def test_cli_rejects_duplicate_record_type_const_across_schemas(tmp_path: Path) -> None:
+    """Falha fechado quando dois schemas Windows 11 declaram o mesmo `record_type.const`."""
+    fake_root = _copy_windows11_repo_fixture(tmp_path)
+    vm_qual_schema = fake_root / "docs/contracts/windows11-vm-qualification-v0.1.schema.json"
+    vm_doc = json.loads(vm_qual_schema.read_text(encoding="utf-8"))
+    vm_doc["$defs"]["DuplicateRuntimeAuditSplitBrain"] = {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["record_type"],
+        "properties": {
+            "record_type": {
+                "type": "string",
+                "const": "DYNAMIC_DEPENDENCIES_AUDIT_W11_BR_04",
+            }
+        },
+    }
+    vm_qual_schema.write_text(json.dumps(vm_doc, indent=2), encoding="utf-8")
+
+    proc = _run_cli_optimized("--repo-root", str(fake_root), "--json")
+    assert proc.returncode == 1
+    report = _parse_json_stdout(proc)
+    assert report["passed"] is False
+    assert any(
+        "record_type.const" in err
+        and "duplicado" in err
+        and "DYNAMIC_DEPENDENCIES_AUDIT_W11_BR_04" in err
+        for err in report["errors"]
+    )
+
+
 def test_cli_rejects_mutated_epistemic_lock(tmp_path: Path) -> None:
     """Falha fechado sob `--check-locks` quando uma trava epistêmica é promovida."""
     fake_root = _copy_windows11_repo_fixture(tmp_path)
@@ -417,23 +447,23 @@ def test_cli_bundle_dir_rejects_missing_empty_and_invalid_payloads(tmp_path: Pat
 
 
 def test_cli_bundle_dir_routes_and_validates_w11_br04_05_06_runtime_audits(tmp_path: Path) -> None:
-    """Modo `--bundle-dir` roteia via `record_type` e valida W11-BR-04, W11-BR-05 e W11-BR-06."""
-    from tests.test_windows11_vm_qualification_schema import (
-        _sample_dynamic_dependencies_audit_post_vm,
-        _sample_e1h_user_mode_api_audit_post_vm,
-        _sample_resource_limits_enforcement_post_vm,
+    """Modo `--bundle-dir` roteia via `record_type` ao SSOT e valida W11-BR-04, W11-BR-05 e W11-BR-06."""
+    from tests.test_windows11_runtime_audits_schema import (
+        _sample_w11_br_04_post_vm,
+        _sample_w11_br_05_post_vm,
+        _sample_w11_br_06_post_vm,
     )
 
     bundle_dir = tmp_path / "runtime_audits_bundle"
     bundle_dir.mkdir()
     (bundle_dir / "w11-br-04-audit.json").write_text(
-        json.dumps(_sample_dynamic_dependencies_audit_post_vm(), indent=2), encoding="utf-8"
+        json.dumps(_sample_w11_br_04_post_vm(), indent=2), encoding="utf-8"
     )
     (bundle_dir / "w11-br-05-limits.json").write_text(
-        json.dumps(_sample_resource_limits_enforcement_post_vm(), indent=2), encoding="utf-8"
+        json.dumps(_sample_w11_br_05_post_vm(), indent=2), encoding="utf-8"
     )
     (bundle_dir / "w11-br-06-e1h.json").write_text(
-        json.dumps(_sample_e1h_user_mode_api_audit_post_vm(), indent=2), encoding="utf-8"
+        json.dumps(_sample_w11_br_06_post_vm(), indent=2), encoding="utf-8"
     )
 
     proc = _run_cli_optimized("--bundle-dir", str(bundle_dir), "--json")
@@ -441,11 +471,26 @@ def test_cli_bundle_dir_routes_and_validates_w11_br04_05_06_runtime_audits(tmp_p
     report = _parse_json_stdout(proc)
     assert report["passed"] is True
     checks_by_name = {item["name"]: item for item in report["checks"]}
-    assert checks_by_name["vm_bundle_dir_validation"]["details"]["files_inspected"] == 3
+    bundle_check = checks_by_name["vm_bundle_dir_validation"]
+    assert bundle_check["details"]["files_inspected"] == 3
+    assert bundle_check["details"]["validated_files"] == [
+        {
+            "artifact": "w11-br-04-audit.json",
+            "schema": "docs/contracts/windows11-runtime-audits-v0.1.schema.json",
+        },
+        {
+            "artifact": "w11-br-05-limits.json",
+            "schema": "docs/contracts/windows11-runtime-audits-v0.1.schema.json",
+        },
+        {
+            "artifact": "w11-br-06-e1h.json",
+            "schema": "docs/contracts/windows11-runtime-audits-v0.1.schema.json",
+        },
+    ]
 
     # Mutação negativa: ShellExecuteW encontrado em W11-BR-06 deve falhar fechado no bundle
-    bad_e1h = _sample_e1h_user_mode_api_audit_post_vm()
-    bad_e1h["static_import_table_audit"]["forbidden_imports_found"] = ["ShellExecuteW"]
+    bad_e1h = _sample_w11_br_06_post_vm()
+    bad_e1h["win32_import_table_audit"]["imported_symbols"].append("ShellExecuteW")
     (bundle_dir / "w11-br-06-e1h.json").write_text(json.dumps(bad_e1h, indent=2), encoding="utf-8")
 
     bad_proc = _run_cli_optimized("--bundle-dir", str(bundle_dir), "--json")

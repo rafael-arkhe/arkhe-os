@@ -26,8 +26,10 @@ import ast
 import copy
 import json
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1439,13 +1441,20 @@ def test_biomedical_contracts_cli_verifier_self_test_under_python_o() -> None:
     assert payload["status"] == "PASS"
     assert payload["verdict"] == "VERIFIED_WITHIN_DECLARED_SCOPE"
     assert payload["violations"] == []
-    assert len(payload["artifacts"]) == 8
+    assert len(payload["artifacts"]) == 10
+    artifact_paths = {item["path"] for item in payload["artifacts"]}
+    assert AI_ARCHITECTURE_REL_PATH.as_posix() in artifact_paths
+    assert THREAT_MODEL_REL_PATH.as_posix() in artifact_paths
     for item in payload["artifacts"]:
         assert item["sha256"].startswith("sha256:") and len(item["sha256"]) == 71
+
+    assert payload["checks_summary"]["ai_architecture_doc"]["passed"] is True
+    assert payload["checks_summary"]["threat_model_doc"]["passed"] is True
 
     locks = payload["epistemic_locks"]
     assert locks["ARCHITECTURE"] == "NOT_FROZEN"
     assert locks["IMPLEMENTATION"] == "NOT_AUTHORIZED"
+    assert locks["DEPLOYMENT"] == "NOT_AUTHORIZED"
     assert locks["FREEZE"] == "NOT_AUTHORIZED"
     assert locks["CLINICAL_VALIDATION"] == "NOT_ESTABLISHED"
     assert locks["REGULATORY_QUALIFICATION"] == "NOT_ESTABLISHED"
@@ -1453,9 +1462,97 @@ def test_biomedical_contracts_cli_verifier_self_test_under_python_o() -> None:
     assert locks["V3_SCOPE"] == "DIGITAL_BIOMARKERS_ONLY"
 
     self_test = payload["self_test_summary"]
-    assert self_test["total_cases"] >= 15
+    assert self_test["total_cases"] >= 21
     assert self_test["failed_cases"] == 0
     assert self_test["passed_cases"] == self_test["total_cases"]
+    case_map = {item["case"]: item["passed"] for item in self_test["cases"]}
+    for required_case in (
+        "negative_doc_deployment_authorized_rejected",
+        "negative_doc_schema_generation_unblocked_rejected",
+        "negative_ai_arch_doc_deployment_authorized_rejected",
+        "negative_threat_model_doc_deployment_authorized_rejected",
+        "negative_threat_fixture_digest_laundering_rejected",
+        "negative_db_schema_missing_root_unevaluated_rejected",
+    ):
+        assert case_map.get(required_case) is True, f"caso negativo ausente/falhou: {required_case}"
+
+    # Prova consumidora em disco sob `python3 -O`: mutações de digest laundering e
+    # DEPLOYMENT=AUTHORIZED devem falhar fechado (INDETERMINATE).
+    required_files = (
+        AI_ARCHITECTURE_REL_PATH,
+        THREAT_MODEL_REL_PATH,
+        CONTRACT_REL_PATH,
+        POLICY_REL_PATH,
+        COU_SCHEMA_REL_PATH,
+        Path("docs/contracts/ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001.schema.json"),
+        Path("docs/contracts/ARKHE-BIOMEDICAL-CANONICALIZATION-v0.1.json"),
+        Path("docs/contracts/ARKHE-BIOMEDICAL-INDEPENDENT-REVIEW-PACKAGES-v0.1.md"),
+        Path("docs/contracts/ARKHE-BIOMEDICAL-THREAT-MATRIX-v0.1.json"),
+        Path("docs/contracts/ARKHE-BIOMEDICAL-THREAT-FIXTURES-v0.1.json"),
+        Path("docs/contracts/ARKHE-BIOMEDICAL-SCHEMA-REGISTRY-MANIFEST-v0.1.json"),
+        PROVENANCE_SCHEMA_REL_PATH,
+        AUTH_SCHEMA_REL_PATH,
+        Path("docs/contracts/AOS-JSON-C14N-1-PROFILE.json"),
+        Path("docs/contracts/AOS-JSON-C14N-1-UCD-18.0.0-NFC-TABLE.json"),
+    )
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        base_dir = Path(tmpdir)
+        for scenario, target_rel, expected_code in (
+            (
+                "digest_laundering",
+                Path("docs/contracts/ARKHE-BIOMEDICAL-THREAT-FIXTURES-v0.1.json"),
+                "THREAT_FIXTURE_DIGEST_LAUNDERING",
+            ),
+            (
+                "deployment_authorized",
+                CONTRACT_REL_PATH,
+                "EPISTEMIC_PROMOTION_FORBIDDEN",
+            ),
+        ):
+            env_root = base_dir / scenario
+            for rel in required_files:
+                dst = env_root / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(REPO_ROOT / rel, dst)
+
+            mutated_path = env_root / target_rel
+            if scenario == "digest_laundering":
+                fx_data = json.loads(mutated_path.read_text(encoding="utf-8"))
+                fx_data["fixtures"][0]["cou_payload"]["cou_digest"] = "sha256:" + "0" * 64
+                fx_data["fixtures"][0]["cou_payload"]["digest_verification_state"] = "DIGEST_MATCH"
+                mutated_path.write_text(json.dumps(fx_data, indent=2), encoding="utf-8")
+            else:
+                original_text = mutated_path.read_text(encoding="utf-8")
+                mutated_path.write_text(
+                    original_text.replace("DEPLOYMENT=NOT_AUTHORIZED", "DEPLOYMENT=AUTHORIZED", 1),
+                    encoding="utf-8",
+                )
+
+            neg_proc = subprocess.run(
+                [
+                    sys.executable,
+                    "-O",
+                    str(script_path),
+                    "--repo-root",
+                    str(env_root),
+                    "--check-contracts",
+                    "--json",
+                ],
+                cwd=REPO_ROOT,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            assert neg_proc.returncode != 0, f"mutação {scenario} deveria falhar sob python3 -O"
+            neg_payload = json.loads(neg_proc.stdout)
+            assert neg_payload["passed"] is False
+            assert neg_payload["status"] == "FAIL_CLOSED"
+            assert neg_payload["verdict"] == "INDETERMINATE"
+            neg_codes = {v["code"] for v in neg_payload["violations"]}
+            assert expected_code in neg_codes, (
+                f"mutação {scenario}: esperado {expected_code}, obtido {neg_codes}"
+            )
 
 
 def test_biomedical_contracts_cli_verifier_present_in_contracts_guard_workflow() -> None:

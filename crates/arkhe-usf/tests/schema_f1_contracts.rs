@@ -2045,6 +2045,7 @@ fn validate_aos_wss_endpoint_registry(registry: &Value) -> Result<(), String> {
         "additional_properties_allowed",
         "epistemic_gates",
         "authority_boundary",
+        "pqc_transition_policy",
         "state_schema",
         "address_taxonomy",
         "entry_schema",
@@ -2117,6 +2118,44 @@ fn validate_aos_wss_endpoint_registry(registry: &Value) -> Result<(), String> {
         != Some(false)
     {
         return Err("transporte nunca é autoridade (transport_is_authority deve ser false)".into());
+    }
+    let pqc_policy = root["pqc_transition_policy"]
+        .as_object()
+        .ok_or_else(|| "pqc_transition_policy deve ser objeto".to_string())?;
+    if pqc_policy.get("policy_id").and_then(Value::as_str) != Some("AOS-PQC-TRANSITION-POLICY-v0.1")
+    {
+        return Err(
+            "pqc_transition_policy.policy_id deve referenciar AOS-PQC-TRANSITION-POLICY-v0.1"
+                .into(),
+        );
+    }
+    if pqc_policy.get("cutoff_date").and_then(Value::as_str) != Some("2028-01-01") {
+        return Err("pqc_transition_policy.cutoff_date deve ser 2028-01-01".into());
+    }
+    if pqc_policy
+        .get("post_cutoff_rejection_code")
+        .and_then(Value::as_str)
+        != Some("ED25519_SIGN_DISALLOWED_POST_2028")
+    {
+        return Err(
+            "pqc_transition_policy.post_cutoff_rejection_code deve ser ED25519_SIGN_DISALLOWED_POST_2028"
+                .into(),
+        );
+    }
+    let pqc_profiles: Vec<&str> = pqc_policy
+        .get("closed_signature_profiles")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            "pqc_transition_policy.closed_signature_profiles deve ser array".to_string()
+        })?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    if pqc_profiles != vec!["ED25519", "HYBRID_ED25519_ML_DSA_65", "ML_DSA_65"] {
+        return Err(
+            "pqc_transition_policy.closed_signature_profiles deve listar ED25519, HYBRID_ED25519_ML_DSA_65 e ML_DSA_65"
+                .into(),
+        );
     }
     let replaces = boundary
         .get("replaces_contracts")

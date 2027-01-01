@@ -13,6 +13,7 @@ on:
     paths:
       - 'docs/ARKHE-AGI-GO-V0.1-BASELINE.md'
       - 'docs/contracts/**'
+      - 'docs/contracts/fixtures/aos-post-g0-fixtures-v0.1.json'
       - 'docs/contracts/AOS-PQC-TRANSITION-POLICY-*'
       # Prefixo '**/device/arkhe/**' casa 'device/arkhe/**' na raiz do repositório e evita
       # falso-positivo 'nonexistent-watched-path' enquanto device/arkhe/ não existe na main.
@@ -34,8 +35,10 @@ on:
       - 'scripts/verify_android17_homologation_envelope.py'
       - 'scripts/verify_android17_phase1_gate.py'
       - 'scripts/verify_aos_homologation_package.py'
+      - 'scripts/verify_aos_post_g0_fixtures.py'
       - 'scripts/verify_aos_pqc_transition_policy.py'
       - 'scripts/verify_arkhe_biomedical_contracts.py'
+      - 'scripts/verify_arkhe_hardware_contracts.py'
       - 'scripts/verify_asi_control_conformance.py'
       - 'scripts/verify_gm45k_readonly_inventory.py'
       - 'scripts/verify_kernel_decisions_gate.py'
@@ -59,6 +62,7 @@ on:
     paths:
       - 'docs/ARKHE-AGI-GO-V0.1-BASELINE.md'
       - 'docs/contracts/**'
+      - 'docs/contracts/fixtures/aos-post-g0-fixtures-v0.1.json'
       - 'docs/contracts/AOS-PQC-TRANSITION-POLICY-*'
       - '**/device/arkhe/**'
       - 'tests/test_*contract*.py'
@@ -78,8 +82,10 @@ on:
       - 'scripts/verify_android17_homologation_envelope.py'
       - 'scripts/verify_android17_phase1_gate.py'
       - 'scripts/verify_aos_homologation_package.py'
+      - 'scripts/verify_aos_post_g0_fixtures.py'
       - 'scripts/verify_aos_pqc_transition_policy.py'
       - 'scripts/verify_arkhe_biomedical_contracts.py'
+      - 'scripts/verify_arkhe_hardware_contracts.py'
       - 'scripts/verify_asi_control_conformance.py'
       - 'scripts/verify_gm45k_readonly_inventory.py'
       - 'scripts/verify_kernel_decisions_gate.py'
@@ -168,14 +174,22 @@ jobs:
           python3 -O scripts/verify_asi_control_conformance.py --check-schema --json
           python3 -O scripts/verify_asi_control_conformance.py --self-test --json
 
-      - name: Run AOS homologation package verifier self-test (fail-closed)
-        run: python3 -O scripts/verify_aos_homologation_package.py --self-test --json
+      - name: Run AOS homologation package verifier self-test and post-G0 fixtures corpus check (fail-closed)
+        run: |
+          python3 -O scripts/verify_aos_homologation_package.py --self-test --json
+          python3 -O scripts/verify_aos_homologation_package.py --verify-post-g0-fixtures --json
+
+      - name: Run AOS post-G0 fixtures verifier self-test (fail-closed)
+        run: python3 -O scripts/verify_aos_post_g0_fixtures.py --self-test --json
 
       - name: Run AOS PQC transition policy verifier self-test (fail-closed)
         run: python3 -O scripts/verify_aos_pqc_transition_policy.py --self-test --json
 
       - name: Run Arkhe biomedical contracts offline verifier self-test (fail-closed)
         run: python3 -O scripts/verify_arkhe_biomedical_contracts.py --self-test --json
+
+      - name: Run ARKHE-HARDWARE offline contracts verifier lock checks and self-test (fail-closed)
+        run: python3 -O scripts/verify_arkhe_hardware_contracts.py --check-locks --self-test --json
 
       - name: Run ARKHE-LINUX offline contracts verifier self-test and lock checks (fail-closed)
         run: python3 -O tools/scripts/verify_arkhe_linux_contracts.py --self-test --check-locks
@@ -200,6 +214,9 @@ jobs:
 
       - name: Run Juno & WSS endpoint conformance CLI self-check (fail-closed)
         run: python3 -O tools/juno_wss_conformance.py --self-check
+
+      - name: Run Juno & WSS conformance harness self-test (fail-closed)
+        run: python3 -O tools/juno_wss_conformance.py --self-test --json
 
       - name: Run Windows 11 CI guard and cross-contract parity under python3 -O (fail-closed)
         run: python3 -O -m pytest tests/test_windows11_ci_guard.py tests/test_windows11_cross_contract_parity.py -q

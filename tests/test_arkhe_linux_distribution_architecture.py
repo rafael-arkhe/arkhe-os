@@ -238,6 +238,8 @@ REQUIRED_UBUNTU_2604_DECISION_TOKENS: tuple[str, ...] = (
 REQUIRED_SECTION_91_SYNC_TOKENS: tuple[str, ...] = (
     "### 9.1 Estado dos Contratos F0 Materializados e Próximos Passos Recomendados",
     "já se encontra materializado em rascunho normativo (`SPECIFIED_DRAFT`) e indexado na Seção 12",
+    "ARKHE-LINUX-UPDATE-AND-RECOVERY-CONTRACT-v0.1",
+    "ARKHE-LINUX-VARIANTS-EDGE-WSL-CONTRACT-v0.1",
 )
 REQUIRED_CROSSWALK_SECTION_HEADING = "Crosswalk de Planos e Invariantes F0"
 REQUIRED_CROSSWALK_PLANES: tuple[str, ...] = ("P7", "P8", "P9")
@@ -719,6 +721,16 @@ def validate_arkhe_linux_distribution_architecture_text(content: str) -> None:
             errors.append(
                 f"bloqueio {blk_id} deve permanecer com status BLOCKED (encontrado: {status_cell!r})"
             )
+        if blk_id == "AL-B01":
+            row_text = " | ".join(row)
+            if "sem gerar arquivo ADR independente" in row_text:
+                errors.append(
+                    "AL-B01 não pode afirmar 'sem gerar arquivo ADR independente' após publicação de ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001.md"
+                )
+            if ADR_BASE_DISTRO_REL_PATH.as_posix() not in row_text:
+                errors.append(
+                    f"AL-B01 deve referenciar {ADR_BASE_DISTRO_REL_PATH.as_posix()} em paridade com §12"
+                )
 
     for blocker_id in REQUIRED_BLOCKERS:
         if f"| `{blocker_id}` |" not in content:
@@ -2198,3 +2210,13 @@ def test_ssot_parity_fails_closed_when_contract_omitted_from_lock_verifier(tmp_p
 
     with pytest.raises(ValueError, match="ARKHE_LINUX_LOCK_CONTRACTS"):
         validate_arkhe_linux_contracts_ssot_parity(fake_repo)
+
+
+def test_fails_closed_when_al_b01_reverts_to_inline_only_adr_claim() -> None:
+    """Reintroduzir 'sem gerar arquivo ADR independente' em AL-B01 deve falhar fechado."""
+    tampered = _read_contract_text().replace(
+        "registro decisório consolidado em `§2.1` e formalizado no ADR versionado `docs/contracts/ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001.md` superando `RFC-0001` / `ADR-0003`",
+        "registro decisório incorporado em `§2.1` superando `RFC-0001` / `ADR-0003`, sem gerar arquivo ADR independente",
+    )
+    with pytest.raises(ValueError, match="sem gerar arquivo ADR independente"):
+        validate_arkhe_linux_distribution_architecture_text(tampered)

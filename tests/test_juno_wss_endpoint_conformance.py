@@ -2142,3 +2142,175 @@ def test_wss_registry_covers_four_prioritized_web3_sources_fail_closed() -> None
                 validate_wss_registry_document(promoted_id_doc)
             assert exc_id.value.invariant_id == "WSS-I07"
             assert exc_id.value.error_code == "ERR_WSS_INITIAL_IDENTITY_PROMOTED"
+
+
+def test_wss_registry_declares_pqc_transition_policy_binding() -> None:
+    """Teste consumidor fail-closed: exige vínculo AOS-PQC-TRANSITION-POLICY-v0.1 no registro e contrato WSS."""
+    registry_path = REPO_ROOT / CANONICAL_WSS_REGISTRY_REL_PATH
+    registry_doc = json.loads(registry_path.read_text(encoding="utf-8"))
+    validate_wss_registry_document(registry_doc)
+
+    pqc_binding = registry_doc.get("pqc_transition_policy")
+    assert isinstance(pqc_binding, dict)
+    assert pqc_binding["policy_id"] == "AOS-PQC-TRANSITION-POLICY-v0.1"
+    assert (
+        pqc_binding["schema_id"]
+        == "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+    )
+    assert pqc_binding["cutoff_date"] == "2028-01-01"
+    assert pqc_binding["ed25519_deprecated_until"] == "2027-12-31"
+    assert pqc_binding["ed25519_post_cutoff_sign_status"] == "disallowed"
+    assert pqc_binding["ed25519_post_cutoff_verify_mode"] == "legacy-use"
+    assert pqc_binding["ed25519_post_cutoff_verify_requires"] == "legacy-provenance"
+    assert pqc_binding["closed_signature_profiles"] == [
+        "ED25519",
+        "HYBRID_ED25519_ML_DSA_65",
+        "ML_DSA_65",
+    ]
+    assert pqc_binding["post_cutoff_target_profiles"] == [
+        "HYBRID_ED25519_ML_DSA_65",
+        "ML_DSA_65",
+    ]
+    assert pqc_binding["hybrid_acceptance_policy"] == "BOTH_SIGNATURES_REQUIRED_FAIL_CLOSED"
+    assert pqc_binding["post_cutoff_rejection_code"] == "ED25519_SIGN_DISALLOWED_POST_2028"
+
+    # Mutação negativa 1: remover bloco pqc_transition_policy falha fechado.
+    missing_pqc = copy.deepcopy(registry_doc)
+    missing_pqc.pop("pqc_transition_policy", None)
+    with pytest.raises(LayerCRejectionError) as exc_missing:
+        validate_wss_registry_document(missing_pqc)
+    assert exc_missing.value.error_code == "ERR_WSS_PQC_POLICY_BINDING_INVALID"
+
+    # Mutação negativa 2: adulterar data de corte 2028-01-01 falha fechado.
+    drifted_cutoff = copy.deepcopy(registry_doc)
+    drifted_cutoff["pqc_transition_policy"]["cutoff_date"] = "2029-01-01"
+    with pytest.raises(LayerCRejectionError) as exc_cutoff:
+        validate_wss_registry_document(drifted_cutoff)
+    assert exc_cutoff.value.error_code == "ERR_WSS_PQC_POLICY_BINDING_INVALID"
+
+    # Mutação negativa 3: remover perfil ML_DSA_65 do enum fechado falha fechado.
+    drifted_profiles = copy.deepcopy(registry_doc)
+    drifted_profiles["pqc_transition_policy"]["closed_signature_profiles"] = ["ED25519"]
+    with pytest.raises(LayerCRejectionError) as exc_profiles:
+        validate_wss_registry_document(drifted_profiles)
+    assert exc_profiles.value.error_code == "ERR_WSS_PQC_POLICY_BINDING_INVALID"
+
+    # Contrato normativo ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1.md referencia política, corte e perfis.
+    wss_contract_path = REPO_ROOT / "docs/contracts/ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1.md"
+    wss_contract_md = wss_contract_path.read_text(encoding="utf-8")
+    for token in (
+        "AOS-PQC-TRANSITION-POLICY-v0.1",
+        "2028-01-01",
+        "ED25519",
+        "HYBRID_ED25519_ML_DSA_65",
+        "ML_DSA_65",
+        "ML-DSA-65",
+        "ED25519_SIGN_DISALLOWED_POST_2028",
+        "SPECIFIED_DRAFT",
+        "FREEZE_NOT_AUTHORIZED",
+    ):
+        assert token in wss_contract_md, (
+            f"FAIL_CLOSED: token PQC obrigatório ausente em "
+            f"ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1.md: {token!r}"
+        )
+
+
+def test_cli_self_test_json_runs_under_python_dash_o_and_wired_in_contracts_guard() -> None:
+    """Teste consumidor fail-closed: valida CLI --self-test --json sob python3 -O, ausência de assert via AST e wiring no contracts-guard.yml."""
+    harness_path = REPO_ROOT / "tools/juno_wss_conformance.py"
+    workflow_path = REPO_ROOT / ".github/workflows/contracts-guard.yml"
+
+    # 1. Ausência estrita de instruções `assert` nus via AST em tools/juno_wss_conformance.py
+    tree = ast.parse(harness_path.read_text(encoding="utf-8"), filename=str(harness_path))
+    bare_assert_lines = [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Assert)]
+    assert bare_assert_lines == [], (
+        "FAIL_CLOSED: tools/juno_wss_conformance.py não pode conter `assert` nus "
+        f"(linhas encontradas: {bare_assert_lines})."
+    )
+
+    # 2. Execução em subprocesso com `python3 -O --self-test --json` e determinismo byte-a-byte
+    cmd_self_test = [sys.executable, "-O", str(harness_path), "--self-test", "--json"]
+    run_a = subprocess.run(
+        cmd_self_test,
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    run_b = subprocess.run(
+        cmd_self_test,
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert run_a.returncode == 0, f"stderr={run_a.stderr}\nstdout={run_a.stdout}"
+    assert run_b.returncode == 0, f"stderr={run_b.stderr}\nstdout={run_b.stdout}"
+    assert run_a.stdout == run_b.stdout, (
+        "FAIL_CLOSED: saída JSON de `--self-test --json` deve ser determinística byte-a-byte."
+    )
+
+    payload = json.loads(run_a.stdout)
+    assert payload["authority_plane"] is False
+    assert payload["implementation_status"] == "NOT_AUTHORIZED"
+    assert payload["freeze_status"] == "NOT_AUTHORIZED"
+    assert payload["read_only_mode"] is True
+    assert payload["live_probe_executed"] is False
+    assert payload["passed"] is True
+    assert payload["status"] == "VERIFIED_SELF_TEST"
+    assert payload["total_records"] == 50
+    assert payload["juno_mainnet_count"] == 32
+    assert payload["wss_registry_source_count"] == 6
+    assert isinstance(payload["canonical_sha256"], str) and len(payload["canonical_sha256"]) == 64
+
+    vectors_by_id = {entry["vector_id"]: entry for entry in payload["negative_vectors"]}
+    required_vector_ids = {
+        "NEG-WS-PLAINTEXT",
+        "NEG-HTTPS-TO-WSS-CONVERSION",
+        "NEG-API-KEY-IN-URI",
+        "NEG-MUTATING-OPERATION",
+        "NEG-INVALID-WSS-CATALOG-SOURCE",
+        "NEG-WSS-CATALOG-PROMOTED-STATE",
+    }
+    assert required_vector_ids.issubset(set(vectors_by_id)), (
+        f"FAIL_CLOSED: vetores negativos obrigatórios ausentes: "
+        f"{sorted(required_vector_ids - set(vectors_by_id))}"
+    )
+    assert payload["negative_vectors_total"] == len(payload["negative_vectors"])
+    assert payload["negative_vectors_passed"] == payload["negative_vectors_total"]
+    for vector_id in required_vector_ids:
+        assert vectors_by_id[vector_id]["rejected_fail_closed"] is True
+
+    # 3. Retrocompatibilidade do alias `--self-check` sob `python3 -O` (com e sem `--json`)
+    run_alias_json = subprocess.run(
+        [sys.executable, "-O", str(harness_path), "--self-check", "--json"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert run_alias_json.returncode == 0, (
+        f"stderr={run_alias_json.stderr}\nstdout={run_alias_json.stdout}"
+    )
+    assert run_alias_json.stdout == run_a.stdout
+
+    run_alias_text = subprocess.run(
+        [sys.executable, "-O", str(harness_path), "--self-check"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert run_alias_text.returncode == 0, (
+        f"stderr={run_alias_text.stderr}\nstdout={run_alias_text.stdout}"
+    )
+    assert "authority_plane=False" in run_alias_text.stdout
+    assert "implementation=NOT_AUTHORIZED" in run_alias_text.stdout
+    assert "live_probe_executed=False" in run_alias_text.stdout
+
+    # 4. Wiring obrigatório no workflow `.github/workflows/contracts-guard.yml`
+    workflow_text = workflow_path.read_text(encoding="utf-8")
+    expected_ci_command = "python3 -O tools/juno_wss_conformance.py --self-test --json"
+    assert expected_ci_command in workflow_text, (
+        f"FAIL_CLOSED: comando obrigatório `{expected_ci_command}` ausente em {workflow_path}."
+    )

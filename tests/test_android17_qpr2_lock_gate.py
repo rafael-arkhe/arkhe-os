@@ -299,6 +299,17 @@ def validate_android17_qpr2_lock_and_device_gate_contract(repo_root: Path) -> di
                 "$defs.DeviceSelectionGate.properties.forbid_hardcoded_soc_or_device deve fixar true"
             )
 
+        deferred_ack_def = defs.get("DeferredScopeAck", {})
+        if deferred_ack_def.get("additionalProperties") is not False:
+            errors.append("$defs.DeferredScopeAck.additionalProperties deve ser false")
+        d_props = deferred_ack_def.get("properties", {})
+        if d_props.get("status", {}).get("const") != EXPECTED_PR2_DEFERRED_SCOPE_STATUS:
+            errors.append(
+                "$defs.DeferredScopeAck.properties.status.const deve ser "
+                f"{EXPECTED_PR2_DEFERRED_SCOPE_STATUS!r}, obtido "
+                f"{d_props.get('status', {}).get('const')!r}"
+            )
+
     hardware_hits = _scan_hardcoded_hardware(raw_text)
     if hardware_hits:
         errors.append(f"SoC/OEM/dispositivo hardcoded detectado no contrato: {hardware_hits}")
@@ -453,8 +464,11 @@ def validate_manifest_lock_and_device_gate_payload(
             )
         if deferred.get("domain_package_count") != 16:
             errors.append("deferred_scope_ack.domain_package_count deve ser 16")
-        if deferred.get("status") != "DEFERRED_TO_PR2":
-            errors.append("deferred_scope_ack.status deve ser 'DEFERRED_TO_PR2'")
+        if deferred.get("status") != EXPECTED_PR2_DEFERRED_SCOPE_STATUS:
+            errors.append(
+                f"deferred_scope_ack.status deve ser {EXPECTED_PR2_DEFERRED_SCOPE_STATUS!r}, "
+                f"obtido {deferred.get('status')!r}"
+            )
 
     epistemic = payload.get("epistemic_locks")
     if not isinstance(epistemic, dict):
@@ -523,7 +537,7 @@ def _canonical_valid_payload() -> dict[str, Any]:
         "deferred_scope_ack": {
             "deferred_blockers": list(REQUIRED_DEFERRED_BLOCKERS),
             "domain_package_count": 16,
-            "status": "DEFERRED_TO_PR2",
+            "status": EXPECTED_PR2_DEFERRED_SCOPE_STATUS,
         },
         "epistemic_locks": {
             "freeze": "NOT_AUTHORIZED",
@@ -625,6 +639,31 @@ def test_fails_closed_when_pr2_deferred_scope_reverted_to_deferred_to_pr2(tmp_pa
         json.dumps(reverted_blocker, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     with pytest.raises(ValueError, match="item diferido inválido em x-deferred-scope"):
+        validate_android17_qpr2_lock_and_device_gate_contract(tmp_path)
+
+
+def test_deferred_scope_ack_rejects_stale_deferred_to_pr2(tmp_path: Path) -> None:
+    """Teste negativo anti-vacuidade: rejeita DEFERRED_TO_PR2 em deferred_scope_ack.status e no schema."""
+    schema = validate_android17_qpr2_lock_and_device_gate_contract(REPO_ROOT)
+    assert (
+        schema["$defs"]["DeferredScopeAck"]["properties"]["status"]["const"]
+        == EXPECTED_PR2_DEFERRED_SCOPE_STATUS
+    )
+
+    payload = _canonical_valid_payload()
+    payload["deferred_scope_ack"]["status"] = "DEFERRED_TO_PR2"
+    with pytest.raises(ValueError, match="deferred_scope_ack.status"):
+        validate_manifest_lock_and_device_gate_payload(payload, schema)
+
+    contract_copy = _clone_contract_to_tmp(tmp_path)
+    tampered_schema = json.loads(contract_copy.read_text(encoding="utf-8"))
+    tampered_schema["$defs"]["DeferredScopeAck"]["properties"]["status"]["const"] = (
+        "DEFERRED_TO_PR2"
+    )
+    contract_copy.write_text(
+        json.dumps(tampered_schema, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match=r"\$defs\.DeferredScopeAck\.properties\.status\.const"):
         validate_android17_qpr2_lock_and_device_gate_contract(tmp_path)
 
 

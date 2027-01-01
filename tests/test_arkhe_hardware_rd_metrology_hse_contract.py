@@ -33,6 +33,9 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-HARDWARE-RD-METROLOGY-HSE-EVIDENCE-v0.1.schema.json")
 PROVENANCE_SCHEMA_REL_PATH = Path("docs/contracts/AOS-PROVENANCE-001.schema.json")
+CALIBRATION_PROFILES_SCHEMA_REL_PATH = Path(
+    "docs/contracts/ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1.schema.json"
+)
 
 EXPECTED_DRAFT = "https://json-schema.org/draft/2020-12/schema"
 EXPECTED_SCHEMA_ID = (
@@ -891,3 +894,171 @@ def test_fails_closed_when_provenance_ref_tampered(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match=r"ProvenanceComposition\.effect_hash_chain_record"):
         validate_hardware_rd_metrology_hse_contract(tmp_path)
+
+
+def _valid_p6_mv_cable_splice_gate(
+    *,
+    standards: list[str] | None = None,
+    test_environment: str = "FIELD_QUALIFIED_ACCREDITED",
+    field_qualification_claimed: bool = True,
+    field_qualification_verified: bool = True,
+) -> dict[str, Any]:
+    """Constrói bloco P6 válido para emendas de cabos de média tensão (Mingotti 2025)."""
+    return {
+        "protocol_stage": "P6",
+        "domain_id": "H04",
+        "literature_lock_ref": "MINGOTTI_2025",
+        "applicable_normative_standards": (
+            list(standards) if standards is not None else ["IEEE_STD_404_2022", "IEC_60502_4"]
+        ),
+        "test_environment": test_environment,
+        "bench_test_counts_as_field_qualification": False,
+        "field_qualification_claimed": field_qualification_claimed,
+        "field_qualification_verified": field_qualification_verified,
+    }
+
+
+def test_p6_mv_cable_splice_standards_require_field_qualification() -> None:
+    """Valida a trava Mingotti 2025 (P6, IEEE Std 404-2022 / IEC 60502-4) e paridade cruzada."""
+    schema, registry = _load_schema_and_registry(REPO_ROOT)
+    cal_schema = json.loads(
+        (REPO_ROOT / CALIBRATION_PROFILES_SCHEMA_REL_PATH).read_text(encoding="utf-8")
+    )
+
+    assert (
+        "HWRD-I11-P6-MV-CABLE-SPLICE-FIELD-QUALIFICATION-LOCK"
+        in schema["x-arkhe-contract"]["invariants"]
+    )
+    mirrored = schema["x-arkhe-contract"]["p6_field_vs_bench_locks"][
+        "mingotti_2025_mv_cable_splice"
+    ]
+    assert mirrored["protocol_stage"] == "P6"
+    assert mirrored["mirrored_domain_id"] == "H04"
+    assert mirrored["mirrored_literature_classification"] == "MINGOTTI_2025"
+    assert mirrored["normative_standards"] == ["IEEE_STD_404_2022", "IEC_60502_4"]
+    assert mirrored["bench_test_counts_as_field_qualification"] is False
+    assert mirrored["requires_accredited_field_qualification"] is True
+
+    # Consistência cruzada com ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1.schema.json
+    assert mirrored["mirrored_from_contract_id"] == cal_schema["$id"]
+    cal_lit_classes = {
+        item["classification"]
+        for item in cal_schema["x-arkhe-contract"]["literature_evidence_locks"]["blocked_for_h4_h6"]
+    }
+    assert mirrored["mirrored_literature_classification"] in cal_lit_classes
+
+    cal_extrapolation = {
+        item["classification"]: item
+        for item in cal_schema["x-arkhe-contract"]["extrapolation_risk_locks"]["blocked_for_h4_h6"]
+    }
+    cal_mingotti = cal_extrapolation[mirrored["mirrored_extrapolation_risk_class"]]
+    assert cal_mingotti["affected_domains"] == [mirrored["mirrored_domain_id"]]
+    assert cal_mingotti["protocol_stage"] == mirrored["protocol_stage"]
+    assert cal_mingotti["normative_standards"] == mirrored["normative_standards"]
+    assert cal_mingotti["h4_plus_eligible"] is False
+
+    # Vetores positivos: IEEE_STD_404_2022, IEC_60502_4 e ambos
+    for standards in (
+        ["IEEE_STD_404_2022"],
+        ["IEC_60502_4"],
+        ["IEEE_STD_404_2022", "IEC_60502_4"],
+    ):
+        bench_only = _valid_hardware_rd_record()
+        bench_only["p6_field_qualification_gate"] = _valid_p6_mv_cable_splice_gate(
+            standards=standards,
+            test_environment="BENCH_ONLY",
+            field_qualification_claimed=False,
+            field_qualification_verified=False,
+        )
+        assert validate_record_fail_closed(bench_only, schema, registry) == []
+
+        field_qualified = _valid_hardware_rd_record()
+        field_qualified["p6_field_qualification_gate"] = _valid_p6_mv_cable_splice_gate(
+            standards=standards,
+            test_environment="FIELD_QUALIFIED_ACCREDITED",
+            field_qualification_claimed=True,
+            field_qualification_verified=True,
+        )
+        assert validate_record_fail_closed(field_qualified, schema, registry) == []
+
+    # Vetores negativos fail-closed: bancada tentando reivindicar qualificação de campo
+    negative_cases: list[tuple[str, dict[str, Any]]] = [
+        (
+            "bench_only_claims_field_qualification_ieee_404",
+            _valid_p6_mv_cable_splice_gate(
+                standards=["IEEE_STD_404_2022"],
+                test_environment="BENCH_ONLY",
+                field_qualification_claimed=True,
+                field_qualification_verified=False,
+            ),
+        ),
+        (
+            "bench_only_claims_field_qualification_iec_60502_4",
+            _valid_p6_mv_cable_splice_gate(
+                standards=["IEC_60502_4"],
+                test_environment="BENCH_ONLY",
+                field_qualification_claimed=True,
+                field_qualification_verified=True,
+            ),
+        ),
+        (
+            "bench_only_marks_field_verified_true",
+            _valid_p6_mv_cable_splice_gate(
+                standards=["IEEE_STD_404_2022", "IEC_60502_4"],
+                test_environment="BENCH_ONLY",
+                field_qualification_claimed=False,
+                field_qualification_verified=True,
+            ),
+        ),
+        (
+            "bench_test_counts_as_field_qualification_true",
+            {
+                **_valid_p6_mv_cable_splice_gate(),
+                "bench_test_counts_as_field_qualification": True,
+            },
+        ),
+        (
+            "field_qualification_claimed_without_verification",
+            _valid_p6_mv_cable_splice_gate(
+                test_environment="FIELD_QUALIFIED_ACCREDITED",
+                field_qualification_claimed=True,
+                field_qualification_verified=False,
+            ),
+        ),
+        (
+            "empty_normative_standards_rejected",
+            _valid_p6_mv_cable_splice_gate(standards=[]),
+        ),
+        (
+            "unknown_normative_standard_rejected",
+            _valid_p6_mv_cable_splice_gate(standards=["CUSTOM_BENCH_STD"]),
+        ),
+        (
+            "wrong_protocol_stage_rejected",
+            {
+                **_valid_p6_mv_cable_splice_gate(),
+                "protocol_stage": "P4",
+            },
+        ),
+        (
+            "wrong_literature_lock_ref_rejected",
+            {
+                **_valid_p6_mv_cable_splice_gate(),
+                "literature_lock_ref": "ZHAO_2025",
+            },
+        ),
+        (
+            "additional_property_inside_p6_gate_rejected",
+            {
+                **_valid_p6_mv_cable_splice_gate(),
+                "waive_field_test": True,
+            },
+        ),
+    ]
+
+    for label, gate_payload in negative_cases:
+        candidate = _valid_hardware_rd_record()
+        candidate["p6_field_qualification_gate"] = gate_payload
+        assert validate_record_fail_closed(candidate, schema, registry), (
+            f"FAIL_CLOSED: vetor negativo P6 deveria ser rejeitado ({label})"
+        )

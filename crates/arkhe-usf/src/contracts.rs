@@ -159,6 +159,12 @@ pub enum UsfError {
     #[error("ECON_ISOLATION_VIOLATION: {detail}")]
     EconIsolationViolation { detail: String },
 
+    #[error("BYPASS_ATTEMPT_DENIED: {detail}")]
+    BypassAttemptDenied { detail: String },
+
+    #[error("TARGET_AUTH_REJECTED: {detail}")]
+    TargetAuthRejected { detail: String },
+
     #[error("REVOKED_AT_USE: capacidade '{capability_id}' revogada na W3C Bitstring Status List '{status_list_id}' (índice {bit_index}, sequência {sequence}): {detail}")]
     RevokedAtUse {
         capability_id: String,

@@ -2292,9 +2292,9 @@ fn validate_aos_wss_endpoint_registry(registry: &Value) -> Result<(), String> {
     let endpoints = root["endpoints"]
         .as_array()
         .ok_or_else(|| "endpoints deve ser array".to_string())?;
-    if expected_count != 4 || endpoints.len() != 4 {
+    if expected_count != 6 || endpoints.len() != 6 {
         return Err(format!(
-            "catálogo inicial deve conter exatamente 4 fontes Web3 priorizadas (expected={expected_count}, atual={})",
+            "catálogo inicial deve conter exatamente 6 entradas cobrindo as 4 fontes Web3 priorizadas (expected={expected_count}, atual={})",
             endpoints.len()
         ));
     }
@@ -2449,7 +2449,7 @@ fn test_aos_wss_endpoint_registry_schema_and_non_authority() {
         "catálogo AOS-WSS-ENDPOINT-REGISTRY-v0.1.json deve satisfazer todos os invariantes",
     );
 
-    // Verifica presença explícita da fonte canônica Juno (`juno-1` / `wss://juno-rpc.publicnode.com/websocket`).
+    // Verifica presença explícita das fontes priorizadas Juno (`juno-1`), HashTree/Nostr (`AOS-WSS-REG-005`) e Filecoin (`AOS-WSS-REG-006`).
     let endpoints = registry["endpoints"].as_array().expect("endpoints array");
     assert!(
         endpoints.iter().any(|e| {
@@ -2458,6 +2458,25 @@ fn test_aos_wss_endpoint_registry_schema_and_non_authority() {
                 && e["address"].as_str() == Some("wss://juno-rpc.publicnode.com/websocket")
         }),
         "catálogo deve incluir a fonte priorizada juno-1 em wss_uri"
+    );
+    assert!(
+        endpoints.iter().any(|e| {
+            e["entry_id"].as_str() == Some("AOS-WSS-REG-005")
+                && e["network"].as_str() == Some("nostr-mainnet")
+                && e["address_class"].as_str() == Some("wss_uri")
+                && e["discovery_state"].as_str() == Some("DOCUMENTED")
+        }),
+        "catálogo deve incluir a fonte priorizada HashTree/Nostr (AOS-WSS-REG-005) em DOCUMENTED"
+    );
+    assert!(
+        endpoints.iter().any(|e| {
+            e["entry_id"].as_str() == Some("AOS-WSS-REG-006")
+                && e["network"].as_str() == Some("filecoin-mainnet")
+                && e["address_class"].as_str() == Some("wss_uri")
+                && e["address"].as_str() == Some("wss://api.node.glif.io/rpc/v1")
+                && e["discovery_state"].as_str() == Some("DOCUMENTED")
+        }),
+        "catálogo deve incluir a fonte priorizada Filecoin (AOS-WSS-REG-006) em DOCUMENTED"
     );
 
     // Negativo 1: promover catálogo para o Authority Plane ou declarar transporte como autoridade falha fechado.
@@ -2814,7 +2833,7 @@ fn test_aos_wss_integration_contract_and_endpoint_registry_separation() {
     let endpoints = registry["endpoints"]
         .as_array()
         .expect("endpoints deve ser array");
-    assert_eq!(endpoints.len(), 4);
+    assert_eq!(endpoints.len(), 6);
 
     let mut seen_slots = BTreeSet::new();
     let mut saw_juno_1 = false;

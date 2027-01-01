@@ -18,9 +18,12 @@ específico forem introduzidos.
 
 from __future__ import annotations
 
+import ast
 import copy
 import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -1253,3 +1256,76 @@ def test_spt_txn_schema_enforces_pqc_transition_policy_reference() -> None:
     tampered_schema_def["$defs"].pop("PqcTransitionCompliance")
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_pqc_transition_policy_reference(content, tampered_schema_def, pqc_policy_schema)
+
+
+def test_spt_txn_cli_verifier_self_test_under_python_dash_o(tmp_path: Path) -> None:
+    """Valida verificador CLI offline SPT-Txn sob python3 -O, zero assert nus e >= 10 vetores."""
+    script_path = REPO_ROOT / "scripts/verify_android17_spt_txn_and_bridge.py"
+    assert script_path.is_file(), (
+        "FAIL_CLOSED: verificador CLI ausente em scripts/verify_android17_spt_txn_and_bridge.py"
+    )
+
+    tree = ast.parse(script_path.read_text(encoding="utf-8"), filename=str(script_path))
+    bare_asserts = [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Assert)]
+    assert bare_asserts == [], (
+        f"FAIL_CLOSED: verificador CLI não pode conter `assert` nu (incompatível com python3 -O); "
+        f"linhas encontradas: {bare_asserts}"
+    )
+
+    proc = subprocess.run(
+        [sys.executable, "-O", str(script_path), "--self-test", "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, (
+        f"FAIL_CLOSED: `--self-test --json` falhou sob python3 -O (rc={proc.returncode}): "
+        f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
+    )
+
+    report = json.loads(proc.stdout)
+    assert report.get("passed") is True
+    assert report.get("status") == "SELF_TEST_PASSED"
+    assert report.get("python_optimize") is True
+    assert report.get("pqc_cutoff_date") == "2028-01-01"
+    assert report.get("status_locks") == {
+        "DEVICE_TARGET": "NOT_SELECTED",
+        "FREEZE": "NOT_AUTHORIZED",
+        "IMPLEMENTATION": "NOT_AUTHORIZED",
+        "SPT_TXN_BINDING": "PROPOSED",
+    }
+
+    summary = report.get("self_test_summary", {})
+    assert summary.get("total_vectors", 0) >= 10
+    assert summary.get("positive_vectors", 0) >= 2
+    assert summary.get("negative_vectors", 0) >= 8
+    assert summary.get("passed_vectors") == summary.get("total_vectors")
+
+    # Valida também execução --payload sob python3 -O para aritmética monotônica quebrada
+    broken_mono = _valid_spt_txn_payload(algorithm="EdDSA")
+    broken_mono["monotonic_deadline_ns"] = (
+        broken_mono["issued_at_monotonic_ns"] + broken_mono["ttl_ns"] + 5
+    )
+    broken_path = tmp_path / "broken_monotonic.json"
+    broken_path.write_text(json.dumps(broken_mono), encoding="utf-8")
+
+    proc_bad = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            str(script_path),
+            "--payload",
+            str(broken_path),
+            "--evaluation-date",
+            "2027-12-31",
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_bad.returncode == 1
+    bad_report = json.loads(proc_bad.stdout)
+    assert bad_report.get("passed") is False
+    bad_codes = {v["code"] for v in bad_report.get("violations", [])}
+    assert "AND_SPT_MONOTONIC_ARITHMETIC_INVALID" in bad_codes

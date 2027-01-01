@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import copy
 import json
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -865,3 +867,178 @@ def test_missing_or_drifted_aos_pqc_transition_policy_ref_fails_closed() -> None
         validate_pqc_transition_policy_readonly_ref(
             load_bridge_mapping(), pqc_policy_schema, drifted_spt_schema
         )
+
+
+def test_spt_txn_cli_verifier_enforces_pqc_cutoff_2028_01_01(tmp_path: Path) -> None:
+    """Valida corte PQC 2028-01-01 e paridade fail-closed do bridge via CLI sob python3 -O."""
+    script_path = REPO_ROOT / "scripts/verify_android17_spt_txn_and_bridge.py"
+    assert script_path.is_file(), (
+        "FAIL_CLOSED: verificador CLI ausente em scripts/verify_android17_spt_txn_and_bridge.py"
+    )
+
+    base_eddsa_payload: dict[str, Any] = {
+        "schema_version": "aos.android17.spt-txn.issuance.v0.1",
+        "contract_id": "ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1",
+        "immutable_contract_refs": {
+            "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+            "pqc_transition_policy": (
+                "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+            ),
+        },
+        "spt_txn_id": "spt-txn-pqc-cutoff-probe-001",
+        "representation_mode": "SIGNED_SELF_CONTAINED_WITH_SYNC_REVOCATION",
+        "decision": "ALLOW",
+        "denial_reason": None,
+        "bound_principal_id": "arkhe:android17:u0:app10142",
+        "capability_id": "cap-android17-pqc-probe-001",
+        "issuer_id": "arkhe:p2:capability-authority:android17",
+        "policy_version": "policy-android17-2026.01",
+        "authority_scope": {
+            "resource_scope": "service:arkhe.telemetry/readout",
+            "permitted_actions": ["read_status"],
+            "scope_validation_profile_id": "aos-scope-profile-android17",
+            "scope_validation_profile_version": "0.1.0",
+        },
+        "arguments_digest": f"sha256:{'a' * 64}",
+        "nonce": "0123456789abcdef0123456789abcdef",
+        "process_start_identity": {
+            "pid": 4242,
+            "start_time_ns": 1_000_000_000,
+            "boot_id": "boot-00000000-0000-4000-8000-000000000001",
+        },
+        "issued_at_monotonic_ns": 10_000_000_000,
+        "monotonic_deadline_ns": 10_060_000_000,
+        "ttl_ns": 60_000_000,
+        "max_uses": 1,
+        "atomic_reservation_required": True,
+        "delegable": False,
+        "parent_capability_id": None,
+        "delegation_depth": 0,
+        "max_delegation_depth": 2,
+        "revocation_binding": {
+            "revocation_handle": "rev:android17:cap-android17-pqc-probe-001",
+            "revocation_epoch": 1,
+            "revocation_check_mode": "SYNCHRONOUS_AUTHORITATIVE",
+            "cache_override_permitted": False,
+            "fail_closed_result_code": "AUTHORIZATION_INDETERMINATE",
+        },
+        "approval_reference": None,
+        "opaque_handle_ref": None,
+        "binding_proof": {
+            "algorithm": "EdDSA",
+            "key_id": "arkhe-p2-ed25519-k1",
+            "value": "cose-sign1-ed25519-probe",
+        },
+    }
+
+    eddsa_path = tmp_path / "spt_eddsa.json"
+    eddsa_path.write_text(json.dumps(base_eddsa_payload), encoding="utf-8")
+
+    # 1. Pré-corte (2027-12-31): EdDSA ainda permitido na janela deprecated
+    pre_proc = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            str(script_path),
+            "--payload",
+            str(eddsa_path),
+            "--evaluation-date",
+            "2027-12-31",
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert pre_proc.returncode == 0, (
+        f"FAIL_CLOSED: EdDSA pré-corte (2027-12-31) deveria passar: "
+        f"stdout={pre_proc.stdout!r} stderr={pre_proc.stderr!r}"
+    )
+    assert json.loads(pre_proc.stdout).get("passed") is True
+
+    # 2. Pós-corte (2028-01-01): EdDSA isolado deve falhar fechado
+    post_eddsa_proc = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            str(script_path),
+            "--payload",
+            str(eddsa_path),
+            "--evaluation-date",
+            "2028-01-01",
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert post_eddsa_proc.returncode == 1
+    post_eddsa_report = json.loads(post_eddsa_proc.stdout)
+    assert post_eddsa_report.get("passed") is False
+    post_eddsa_codes = {v["code"] for v in post_eddsa_report.get("violations", [])}
+    assert "AND_SPT_PQC_POST_CUTOFF_EDDSA_FORBIDDEN" in post_eddsa_codes
+
+    # 3. Pós-corte (2028-01-01): ML-DSA-65 é aceito
+    mldsa_payload = copy.deepcopy(base_eddsa_payload)
+    mldsa_payload["binding_proof"]["algorithm"] = "ML-DSA-65"
+    mldsa_payload["binding_proof"]["pqc_transition_compliance"] = {
+        "policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+        "policy_schema_id": (
+            "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+        ),
+        "cutoff_date": "2028-01-01",
+        "ed25519_deprecated_until": "2027-12-31",
+        "target_c14n_profile": "ML_DSA_65",
+    }
+    mldsa_path = tmp_path / "spt_mldsa65.json"
+    mldsa_path.write_text(json.dumps(mldsa_payload), encoding="utf-8")
+
+    post_mldsa_proc = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            str(script_path),
+            "--payload",
+            str(mldsa_path),
+            "--evaluation-date",
+            "2028-01-01",
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert post_mldsa_proc.returncode == 0, (
+        f"FAIL_CLOSED: ML-DSA-65 pós-corte (2028-01-01) deveria passar: "
+        f"stdout={post_mldsa_proc.stdout!r} stderr={post_mldsa_proc.stderr!r}"
+    )
+    assert json.loads(post_mldsa_proc.stdout).get("passed") is True
+
+    # 4. Bridge adulterado (canonical_aos_pqc_schema_mutated=True) deve falhar fechado
+    tampered_bridge = copy.deepcopy(load_bridge_mapping())
+    tampered_bridge["aos_pqc_transition_policy_ref"]["canonical_aos_pqc_schema_mutated"] = True
+    tampered_bridge_path = tmp_path / "tampered_bridge.json"
+    tampered_bridge_path.write_text(json.dumps(tampered_bridge), encoding="utf-8")
+
+    bridge_proc = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            str(script_path),
+            "--payload",
+            str(mldsa_path),
+            "--evaluation-date",
+            "2028-01-01",
+            "--bridge",
+            str(tampered_bridge_path),
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert bridge_proc.returncode == 1
+    bridge_report = json.loads(bridge_proc.stdout)
+    assert bridge_report.get("passed") is False
+    bridge_codes = {v["code"] for v in bridge_report.get("violations", [])}
+    assert "AND_SPT_BRIDGE_PARITY_MISMATCH" in bridge_codes

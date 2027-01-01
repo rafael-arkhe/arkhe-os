@@ -177,10 +177,10 @@
       "type": "string",
       "enum": [
         "HYPOTHESIS",
-        "SPECIFIED_DRAFT",
-        "IMPLEMENTED_UNVERIFIED",
-        "TESTED_LOCALLY",
-        "VERIFIED_IN_SCOPE",
+        "SPECIFIED",
+        "IMPLEMENTED",
+        "EXPERIMENTALLY_VALIDATED",
+        "REPLICATED",
         "INDEPENDENTLY_REPRODUCED"
       ],
       "description": "Rótulo epistêmico restrito à escada canônica de 6 estados (HYPOTHESIS -> INDEPENDENTLY_REPRODUCED)."

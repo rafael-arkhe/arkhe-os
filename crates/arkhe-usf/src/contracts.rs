@@ -164,6 +164,15 @@ pub enum UsfError {
 
     #[error("TARGET_AUTH_REJECTED: {detail}")]
     TargetAuthRejected { detail: String },
+
+    #[error("REVOKED_AT_USE: capacidade '{capability_id}' revogada na W3C Bitstring Status List '{status_list_id}' (índice {bit_index}, sequência {sequence}): {detail}")]
+    RevokedAtUse {
+        capability_id: String,
+        status_list_id: String,
+        bit_index: u32,
+        sequence: u64,
+        detail: String,
+    },
 }
 
 /// Planos arquiteturais da Universal Systems Foundry (`P0..P7`, `T`).

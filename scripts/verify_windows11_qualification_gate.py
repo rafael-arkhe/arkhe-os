@@ -55,6 +55,14 @@ ORACLE_SCHEMA_REL_PATH = Path("docs/contracts/windows11-host-guest-oracle-v0.3.s
 ORACLE_FIXTURES_REL_PATH = Path(
     "docs/contracts/fixtures/windows11-host-guest-oracle-fixtures-v0.3.json"
 )
+RUNTIME_AUDITS_SCHEMA_REL_PATH = Path("docs/contracts/windows11-runtime-audits-v0.1.schema.json")
+RUNTIME_AUDITS_RECORD_TYPES: frozenset[str] = frozenset(
+    {
+        "DYNAMIC_DEPENDENCIES_AUDIT_W11_BR_04",
+        "RESOURCE_LIMITS_ENFORCEMENT_W11_BR_05",
+        "E1H_USER_MODE_API_AUDIT_W11_BR_06",
+    }
+)
 
 EXPECTED_SCHEMA_DRAFT = "https://json-schema.org/draft/2020-12/schema"
 EXPECTED_ENVIRONMENT_ID = "ARKHE-WIN11-WSL2-E1-001"
@@ -123,6 +131,7 @@ BUNDLE_SCHEMA_BY_ID: dict[str, str] = {
     "ARKHE-WINDOWS11-SURFACE-APPROVAL-v0.1": "docs/contracts/windows11-surface-approval-v0.1.schema.json",
     "ARKHE-WINDOWS11-VM-QUALIFICATION-v0.1": "docs/contracts/windows11-vm-qualification-v0.1.schema.json",
     "ARKHE-WINDOWS11-E1-MANIFESTS-v0.1": "docs/contracts/windows11-e1-manifests-v0.1.schema.json",
+    "ARKHE-WINDOWS11-RUNTIME-AUDITS-v0.1": RUNTIME_AUDITS_SCHEMA_REL_PATH.as_posix(),
 }
 
 
@@ -791,6 +800,10 @@ def _select_schema_for_bundle_artifact(
     if isinstance(schema_id, str) and schema_id in BUNDLE_SCHEMA_BY_ID:
         return BUNDLE_SCHEMA_BY_ID[schema_id]
 
+    record_type = payload.get("record_type")
+    if isinstance(record_type, str) and record_type in RUNTIME_AUDITS_RECORD_TYPES:
+        return RUNTIME_AUDITS_SCHEMA_REL_PATH.as_posix()
+
     if payload.get("contract_id") == "ARKHE-WINDOWS11-HOST-GUEST-CONTRACT-v0.3" or (
         set(EXPECTED_ORACLE_16_FIELDS).issubset(payload.keys())
     ):
@@ -806,6 +819,19 @@ def _select_schema_for_bundle_artifact(
         return "docs/contracts/windows11-surface-approval-v0.1.schema.json"
     if "vm-qualification" in lower_name:
         return "docs/contracts/windows11-vm-qualification-v0.1.schema.json"
+    if any(
+        token in lower_name
+        for token in (
+            "runtime-audit",
+            "w11-br-04",
+            "w11-br-05",
+            "w11-br-06",
+            "dynamic-dependencies",
+            "resource-limits",
+            "e1h-user-mode",
+        )
+    ):
+        return RUNTIME_AUDITS_SCHEMA_REL_PATH.as_posix()
     if "oracle" in lower_name:
         return ORACLE_SCHEMA_REL_PATH.as_posix()
     if "e1-manifest" in lower_name or "binary-manifest" in lower_name or "staging" in lower_name:

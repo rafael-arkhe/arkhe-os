@@ -1,148 +1,177 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://arkhe.computer/schemas/aos/v1/ARKHE-OS-KERNEL-DECISION-RECORD-v0.1.schema.json",
-  "title": "ARKHE-OS-KERNEL-DECISION-RECORD-v0.1 — Registro Normativo de Deliberação Pré-Implementação do Substrato de Kernel (D01–D15)",
-  "description": "Contrato normativo fechado em JSON Schema Draft 2020-12 (additionalProperties: false em todos os nós de objeto) para deliberação e resolução futura das 15 decisões abertas D01–D15 (ADR-KSB-001..015, KSB-B01..B15, AK-PD-01..15) do substrato ARKHE-OS / LINUX-KERNEL-SUBSTRATE. Impõe estado inicial PENDING, avaliação mínima de 2 alternativas, justificativa técnica, mapeamento de riscos residuais RR01..RR12, evidências KDOC-01..16 / KSB-EV-01..18 seladas com sha256, separação de identidades approver_identity != proposer_identity e preservação fail-closed das travas pré-implementação enquanto qualquer D01–D15 permanecer PENDING.",
-  "x-arkhe-contract": {
+  "title": "ARKHE-OS-KERNEL-DECISION-RECORD-v0.1 — Contrato Fechado de Registro de Decisão do Substrato de Kernel",
+  "description": "Especificação normativa fechada (JSON Schema Draft 2020-12, additionalProperties: false em todos os nós de objeto) para registros formais de deliberação das 15 decisões abertas de kernel (D01–D15, ADR-KSB-001..015, KSB-B01..B15, AK-PD-01..15) vinculadas a docs/contracts/kernel-open-decisions-register-v0.1.json e à trilha KDOC-09..16 sobre ARKHE-OS / LINUX-KERNEL-SUBSTRATE. Impõe fechamento estrito, separação obrigatória de identidades contra auto-aprovação (approver_identity != proposer_identity, self_approval_allowed = false) e preservação integral das travas pré-implementação (IMPLEMENTATION = NOT_AUTHORIZED, PRODUCTION_CONFIG = NOT_GENERATED, BUILD = NOT_AUTHORIZED, TESTS = NOT_RUN, HOMOLOGATION = NOT_ESTABLISHED, FREEZE = NOT_AUTHORIZED, HARDWARE/PCR/TRUST_ANCHORS = NOT_SELECTED).",
+  "x-aos-contract": {
     "contract_id": "ARKHE-OS-KERNEL-DECISION-RECORD-v0.1",
-    "schema_version": "aos.kernel.decision.record.v0.1",
     "version": "0.1.0-draft",
     "loop_id": "dHi93Ie89Sc",
     "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+    "epistemic_status": "SPECIFIED_DRAFT",
     "register_ref": "docs/contracts/kernel-open-decisions-register-v0.1.json",
-    "decision_scope": {
-      "decision_ids": [
-        "D01",
-        "D02",
-        "D03",
-        "D04",
-        "D05",
-        "D06",
-        "D07",
-        "D08",
-        "D09",
-        "D10",
-        "D11",
-        "D12",
-        "D13",
-        "D14",
-        "D15"
-      ],
-      "adr_ids": [
-        "ADR-KSB-001",
-        "ADR-KSB-002",
-        "ADR-KSB-003",
-        "ADR-KSB-004",
-        "ADR-KSB-005",
-        "ADR-KSB-006",
-        "ADR-KSB-007",
-        "ADR-KSB-008",
-        "ADR-KSB-009",
-        "ADR-KSB-010",
-        "ADR-KSB-011",
-        "ADR-KSB-012",
-        "ADR-KSB-013",
-        "ADR-KSB-014",
-        "ADR-KSB-015"
-      ],
-      "blocker_ids": [
-        "KSB-B01",
-        "KSB-B02",
-        "KSB-B03",
-        "KSB-B04",
-        "KSB-B05",
-        "KSB-B06",
-        "KSB-B07",
-        "KSB-B08",
-        "KSB-B09",
-        "KSB-B10",
-        "KSB-B11",
-        "KSB-B12",
-        "KSB-B13",
-        "KSB-B14",
-        "KSB-B15"
-      ],
-      "platform_decision_ids": [
-        "AK-PD-01",
-        "AK-PD-02",
-        "AK-PD-03",
-        "AK-PD-04",
-        "AK-PD-05",
-        "AK-PD-06",
-        "AK-PD-07",
-        "AK-PD-08",
-        "AK-PD-09",
-        "AK-PD-10",
-        "AK-PD-11",
-        "AK-PD-12",
-        "AK-PD-13",
-        "AK-PD-14",
-        "AK-PD-15"
-      ]
+    "verification_plan_ref": "docs/contracts/ARKHE-OS-KERNEL-VERIFICATION-HOMOLOGATION-PLAN-v0.1.md",
+    "hardware_selection_status": "NOT_SELECTED",
+    "self_approval_rule": "approver_identity != proposer_identity",
+    "locks": {
+      "IMPLEMENTATION": "NOT_AUTHORIZED",
+      "PRODUCTION_CONFIG": "NOT_GENERATED",
+      "BUILD": "NOT_AUTHORIZED",
+      "TESTS": "NOT_RUN",
+      "HOMOLOGATION": "NOT_ESTABLISHED",
+      "FREEZE": "NOT_AUTHORIZED"
     },
-    "promotion_rules": {
-      "initial_status_required": "PENDING",
-      "min_alternatives_evaluated": 2,
-      "independent_approval_rule": "approver_identity != proposer_identity",
-      "allowed_residual_risk_range": "RR01..RR12",
-      "allowed_evidence_ref_patterns": [
-        "KDOC-01..16",
-        "KSB-EV-01..18"
-      ],
-      "evidence_digest_pattern": "^sha256:[0-9a-f]{64}$",
-      "fail_closed_lock_preservation": "Enquanto qualquer decisão D01–D15 permanecer PENDING no registro canônico, nenhuma trava em pre_implementation_locks ou lock_tokens pode ser removida ou promovida.",
-      "required_locks_while_any_pending": {
-        "IMPLEMENTATION": "NOT_AUTHORIZED",
-        "PRODUCTION_CONFIG": "NOT_GENERATED",
-        "BUILD": "NOT_AUTHORIZED",
-        "HARDWARE_PCR_TRUST_ANCHORS": "NOT_SELECTED",
-        "FREEZE": "NOT_AUTHORIZED"
-      },
-      "required_lock_tokens_while_any_pending": [
-        "IMPLEMENTATION = NOT_AUTHORIZED",
-        "PRODUCTION_CONFIG = NOT_GENERATED",
-        "BUILD = NOT_AUTHORIZED",
-        "HARDWARE/PCR/TRUST_ANCHORS = NOT_SELECTED",
-        "FREEZE = NOT_AUTHORIZED"
-      ]
-    }
+    "lock_tokens": [
+      "IMPLEMENTATION = NOT_AUTHORIZED",
+      "PRODUCTION_CONFIG = NOT_GENERATED",
+      "BUILD = NOT_AUTHORIZED",
+      "TESTS = NOT_RUN",
+      "HOMOLOGATION = NOT_ESTABLISHED",
+      "FREEZE = NOT_AUTHORIZED"
+    ],
+    "decision_ids": [
+      "D01",
+      "D02",
+      "D03",
+      "D04",
+      "D05",
+      "D06",
+      "D07",
+      "D08",
+      "D09",
+      "D10",
+      "D11",
+      "D12",
+      "D13",
+      "D14",
+      "D15"
+    ],
+    "adr_ids": [
+      "ADR-KSB-001",
+      "ADR-KSB-002",
+      "ADR-KSB-003",
+      "ADR-KSB-004",
+      "ADR-KSB-005",
+      "ADR-KSB-006",
+      "ADR-KSB-007",
+      "ADR-KSB-008",
+      "ADR-KSB-009",
+      "ADR-KSB-010",
+      "ADR-KSB-011",
+      "ADR-KSB-012",
+      "ADR-KSB-013",
+      "ADR-KSB-014",
+      "ADR-KSB-015"
+    ],
+    "blocker_ids": [
+      "KSB-B01",
+      "KSB-B02",
+      "KSB-B03",
+      "KSB-B04",
+      "KSB-B05",
+      "KSB-B06",
+      "KSB-B07",
+      "KSB-B08",
+      "KSB-B09",
+      "KSB-B10",
+      "KSB-B11",
+      "KSB-B12",
+      "KSB-B13",
+      "KSB-B14",
+      "KSB-B15"
+    ],
+    "platform_decision_ids": [
+      "AK-PD-01",
+      "AK-PD-02",
+      "AK-PD-03",
+      "AK-PD-04",
+      "AK-PD-05",
+      "AK-PD-06",
+      "AK-PD-07",
+      "AK-PD-08",
+      "AK-PD-09",
+      "AK-PD-10",
+      "AK-PD-11",
+      "AK-PD-12",
+      "AK-PD-13",
+      "AK-PD-14",
+      "AK-PD-15"
+    ],
+    "kdoc_track_ids": [
+      "KDOC-09",
+      "KDOC-10",
+      "KDOC-11",
+      "KDOC-12",
+      "KDOC-13",
+      "KDOC-14",
+      "KDOC-15",
+      "KDOC-16"
+    ],
+    "related_contracts": [
+      "AOS-AUTH-001",
+      "AOS-EVIDENCE-001",
+      "AOS-HOMOLOGATION-PACKAGE-v0.1",
+      "ARKHE-OS-KERNEL-OPEN-DECISIONS-REGISTER-v0.1",
+      "ARKHE-OS-KERNEL-VERIFICATION-HOMOLOGATION-PLAN-v0.1"
+    ]
   },
   "type": "object",
   "additionalProperties": false,
   "required": [
     "schema_version",
     "contract_id",
+    "record_id",
     "substrate",
+    "register_ref",
     "decision_id",
     "adr_id",
     "blocker_id",
     "platform_decision_id",
-    "initial_status",
-    "status",
-    "selected_alternative_id",
-    "alternatives_evaluated",
-    "technical_justification",
-    "residual_risks",
-    "evidence_refs",
+    "kdoc_refs",
+    "planes",
+    "decision_status",
+    "selected_alternative",
+    "alternatives_considered",
+    "residual_risk",
+    "required_evidence",
+    "evidence_artifacts",
+    "approver_role",
     "proposer_identity",
     "approver_identity",
+    "self_approval_allowed",
+    "independent_approval_required",
+    "approval_signature",
+    "hardware_selection_status",
     "pre_implementation_locks",
-    "lock_tokens",
-    "created_at_utc",
-    "decision_recorded_at_utc"
+    "violation_codes",
+    "record_digest"
   ],
   "properties": {
     "schema_version": {
+      "type": "string",
       "const": "aos.kernel.decision.record.v0.1",
-      "description": "Versão canônica do esquema do registro de decisão do substrato de kernel."
+      "description": "Versão fechada do contrato de registro de decisão do substrato de kernel."
     },
     "contract_id": {
+      "type": "string",
       "const": "ARKHE-OS-KERNEL-DECISION-RECORD-v0.1",
-      "description": "Identificador normativo fechado do contrato."
+      "description": "Identificador normativo canônico do contrato de registro de decisão."
+    },
+    "record_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Identificador único e auditável do registro de decisão."
     },
     "substrate": {
+      "type": "string",
       "const": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
-      "description": "Substrato oficial do Arkhe-OS v0.1."
+      "description": "Substrato oficial obrigatório (§2.4); seL4 permanece apenas como pesquisa futura em AOS-MICROKERNEL."
+    },
+    "register_ref": {
+      "type": "string",
+      "const": "docs/contracts/kernel-open-decisions-register-v0.1.json",
+      "description": "Caminho canônico do registro consolidado de decisões abertas ao qual este registro pertence."
     },
     "decision_id": {
       "type": "string",
@@ -163,7 +192,7 @@
         "D14",
         "D15"
       ],
-      "description": "Identificador canônico da decisão aberta do substrato de kernel (D01–D15)."
+      "description": "Identificador fechado da decisão aberta D01–D15."
     },
     "adr_id": {
       "type": "string",
@@ -184,7 +213,7 @@
         "ADR-KSB-014",
         "ADR-KSB-015"
       ],
-      "description": "Identificador ADR-KSB correspondente à decisão."
+      "description": "Identificador fechado do ADR pendente ADR-KSB-001..015 em paridade 1:1 com decision_id."
     },
     "blocker_id": {
       "type": "string",
@@ -205,7 +234,7 @@
         "KSB-B14",
         "KSB-B15"
       ],
-      "description": "Identificador do bloqueador KSB-B01..B15 associado à decisão."
+      "description": "Identificador fechado do bloqueador KSB-B01..B15 vinculado à decisão."
     },
     "platform_decision_id": {
       "type": "string",
@@ -226,13 +255,57 @@
         "AK-PD-14",
         "AK-PD-15"
       ],
-      "description": "Identificador da decisão de plataforma AK-PD-01..15 vinculado no registro canônico."
+      "description": "Identificador fechado da decisão de plataforma AK-PD-01..15 em paridade com a árvore unificada."
     },
-    "initial_status": {
-      "const": "PENDING",
-      "description": "Estado inicial obrigatório de todo registro de deliberação pré-implementação."
+    "kdoc_refs": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "description": "Referências KDOC-01..KDOC-16 impactadas por esta decisão.",
+      "items": {
+        "type": "string",
+        "enum": [
+          "KDOC-01",
+          "KDOC-02",
+          "KDOC-03",
+          "KDOC-04",
+          "KDOC-05",
+          "KDOC-06",
+          "KDOC-07",
+          "KDOC-08",
+          "KDOC-09",
+          "KDOC-10",
+          "KDOC-11",
+          "KDOC-12",
+          "KDOC-13",
+          "KDOC-14",
+          "KDOC-15",
+          "KDOC-16"
+        ]
+      }
     },
-    "status": {
+    "planes": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "description": "Planos arquiteturais P1–P10 cobertos pela decisão.",
+      "items": {
+        "type": "string",
+        "enum": [
+          "P1",
+          "P2",
+          "P3",
+          "P4",
+          "P5",
+          "P6",
+          "P7",
+          "P8",
+          "P9",
+          "P10"
+        ]
+      }
+    },
+    "decision_status": {
       "type": "string",
       "enum": [
         "PENDING",
@@ -241,114 +314,265 @@
         "REJECTED",
         "DEFERRED"
       ],
-      "description": "Estado atual do ciclo de vida do registro de decisão."
+      "description": "Estado normativo da deliberação; todas as 15 decisões D01–D15 permanecem PENDING no registro v0.1."
     },
-    "selected_alternative_id": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "pattern": "^ALT-[0-9]{2}$",
-      "description": "Identificador da alternativa selecionada (obrigatório quando status == APPROVED; deve ser null quando status == PENDING)."
+    "selected_alternative": {
+      "description": "Alternativa escolhida em deliberação; obrigatoriamente null enquanto PENDING e não vazia quando APPROVED.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*"
+        }
+      ]
     },
-    "alternatives_evaluated": {
+    "alternatives_considered": {
       "type": "array",
       "minItems": 2,
-      "maxItems": 16,
       "uniqueItems": true,
-      "items": {
-        "$ref": "#/$defs/AlternativeEvaluation"
-      },
-      "description": "Lista fechada de alternativas técnicas avaliadas (mínimo de 2 alternativas distintas)."
-    },
-    "technical_justification": {
-      "type": "string",
-      "minLength": 20,
-      "maxLength": 4096,
-      "pattern": ".*\\S.*",
-      "description": "Justificativa técnica reproduzível e falsificável que fundamenta a análise ou escolha."
-    },
-    "residual_risks": {
-      "type": "array",
-      "minItems": 1,
-      "maxItems": 12,
-      "uniqueItems": true,
-      "items": {
-        "$ref": "#/$defs/ResidualRiskEntry"
-      },
-      "description": "Riscos residuais explicitamente mapeados no conjunto normativo RR01..RR12."
-    },
-    "evidence_refs": {
-      "type": "array",
-      "minItems": 1,
-      "maxItems": 34,
-      "uniqueItems": true,
-      "items": {
-        "$ref": "#/$defs/EvidenceReference"
-      },
-      "description": "Referências normativas de evidência (KDOC-01..16 ou KSB-EV-01..18) seladas por digest SHA-256."
-    },
-    "proposer_identity": {
-      "$ref": "#/$defs/PrincipalIdentity",
-      "description": "Identidade do proponente da deliberação (deve ser estritamente distinta de approver_identity)."
-    },
-    "approver_identity": {
-      "$ref": "#/$defs/PrincipalIdentity",
-      "description": "Identidade do aprovador independente (deve satisfazer approver_identity != proposer_identity)."
-    },
-    "pre_implementation_locks": {
-      "$ref": "#/$defs/PreImplementationLocks",
-      "description": "Estado estruturado das 5 travas obrigatórias pré-implementação."
-    },
-    "lock_tokens": {
-      "type": "array",
-      "minItems": 5,
-      "maxItems": 10,
-      "uniqueItems": true,
+      "description": "Conjunto mínimo de 2 alternativas técnicas avaliadas (anti-viés), em paridade com o registro de decisões abertas.",
       "items": {
         "type": "string",
-        "minLength": 5,
-        "maxLength": 128,
-        "pattern": "^[A-Z0-9_/]+ = [A-Z0-9_]+$"
-      },
-      "description": "Tokens literais de travas vigentes que acompanham o registro de decisão."
+        "minLength": 1,
+        "pattern": ".*\\S.*"
+      }
     },
-    "created_at_utc": {
+    "residual_risk": {
       "type": "string",
-      "format": "date-time",
-      "minLength": 20,
-      "maxLength": 64,
-      "description": "Carimbo temporal UTC (RFC 3339) de criação do registro."
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Risco residual explicitamente aceito ou monitorado para esta decisão."
     },
-    "decision_recorded_at_utc": {
-      "type": [
-        "string",
-        "null"
+    "required_evidence": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "description": "Lista de evidências normativas obrigatórias exigidas para fechamento da decisão.",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": ".*\\S.*"
+      }
+    },
+    "evidence_artifacts": {
+      "type": "array",
+      "description": "Artefatos de evidência selados por digest SHA-256 vinculados à deliberação; ao menos 1 item obrigatório quando decision_status == APPROVED.",
+      "items": {
+        "$ref": "#/$defs/evidence_artifact"
+      }
+    },
+    "approver_role": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Papel ou comitê aprovador designado no registro consolidado de decisões abertas."
+    },
+    "proposer_identity": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Identidade auditável do proponente da deliberação."
+    },
+    "approver_identity": {
+      "description": "Identidade auditável do aprovador independente (deve diferir estritamente de proposer_identity); null enquanto PENDING.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*"
+        }
+      ]
+    },
+    "self_approval_allowed": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante fail-closed: auto-aprovação (approver_identity == proposer_identity) é estritamente proibida."
+    },
+    "independent_approval_required": {
+      "type": "boolean",
+      "const": true,
+      "description": "Invariante fail-closed: toda aprovação exige aprovador independente distinto do proponente."
+    },
+    "approval_signature": {
+      "description": "Envelope de assinatura auditável da aprovação independente; null enquanto PENDING e obrigatório quando APPROVED.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/approval_signature_envelope"
+        }
+      ]
+    },
+    "hardware_selection_status": {
+      "type": "string",
+      "const": "NOT_SELECTED",
+      "description": "Trava pré-implementação obrigatória: HARDWARE/PCR/TRUST_ANCHORS permanece NOT_SELECTED nesta etapa."
+    },
+    "pre_implementation_locks": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Travas pré-implementação obrigatórias e imutáveis preservadas em modo fail-closed.",
+      "required": [
+        "IMPLEMENTATION",
+        "PRODUCTION_CONFIG",
+        "BUILD",
+        "TESTS",
+        "HOMOLOGATION",
+        "FREEZE"
       ],
-      "format": "date-time",
-      "minLength": 20,
-      "maxLength": 64,
-      "description": "Carimbo temporal UTC (RFC 3339) da deliberação formal (null enquanto PENDING)."
+      "properties": {
+        "IMPLEMENTATION": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED",
+          "description": "Trava obrigatória: IMPLEMENTATION = NOT_AUTHORIZED."
+        },
+        "PRODUCTION_CONFIG": {
+          "type": "string",
+          "const": "NOT_GENERATED",
+          "description": "Trava obrigatória: PRODUCTION_CONFIG = NOT_GENERATED."
+        },
+        "BUILD": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED",
+          "description": "Trava obrigatória: BUILD = NOT_AUTHORIZED."
+        },
+        "TESTS": {
+          "type": "string",
+          "const": "NOT_RUN",
+          "description": "Trava obrigatória: TESTS = NOT_RUN."
+        },
+        "HOMOLOGATION": {
+          "type": "string",
+          "const": "NOT_ESTABLISHED",
+          "description": "Trava obrigatória: HOMOLOGATION = NOT_ESTABLISHED."
+        },
+        "FREEZE": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED",
+          "description": "Trava obrigatória: FREEZE = NOT_AUTHORIZED."
+        }
+      }
+    },
+    "violation_codes": {
+      "type": "array",
+      "uniqueItems": true,
+      "description": "Códigos explícitos de violação fail-closed associados ao registro.",
+      "items": {
+        "type": "string",
+        "enum": [
+          "SELF_APPROVAL_DETECTED",
+          "LOCK_REMOVAL_OR_PROMOTION_FORBIDDEN",
+          "REGISTER_PARITY_MISMATCH",
+          "MISSING_REQUIRED_EVIDENCE",
+          "UNKNOWN_FIELD_REJECTED",
+          "PREMATURE_IMPLEMENTATION_CLAIM"
+        ]
+      }
+    },
+    "record_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "Digest SHA-256 canônico do registro de decisão."
+    }
+  },
+  "$defs": {
+    "evidence_artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referência imutável a artefato de evidência com digest SHA-256.",
+      "required": [
+        "evidence_id",
+        "artifact_path",
+        "sha256"
+      ],
+      "properties": {
+        "evidence_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador normativo da evidência (ex.: KSB-EV-03, BIC-E01, KDOC-14)."
+        },
+        "artifact_path": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Caminho relativo ou URI verificável do artefato de evidência."
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Digest SHA-256 canônico do artefato de evidência."
+        }
+      }
+    },
+    "approval_signature_envelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Envelope criptográfico auditável da aprovação independente.",
+      "required": [
+        "algorithm",
+        "key_id",
+        "signature_ref",
+        "signed_at_utc"
+      ],
+      "properties": {
+        "algorithm": {
+          "type": "string",
+          "enum": [
+            "Ed25519",
+            "HYBRID_ED25519_ML_DSA_65",
+            "ML_DSA_65"
+          ],
+          "description": "Perfil criptográfico alinhado a AOS-PQC-TRANSITION-POLICY-v0.1."
+        },
+        "key_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador da chave pública do aprovador independente."
+        },
+        "signature_ref": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Referência ou digest da assinatura verificável."
+        },
+        "signed_at_utc": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$",
+          "description": "Carimbo temporal UTC em formato ISO 8601 estrito (YYYY-MM-DDTHH:MM:SSZ)."
+        }
+      }
     }
   },
   "allOf": [
     {
       "if": {
         "properties": {
-          "status": {
+          "decision_status": {
             "const": "PENDING"
           }
         },
         "required": [
-          "status"
+          "decision_status"
         ]
       },
       "then": {
         "properties": {
-          "selected_alternative_id": {
+          "selected_alternative": {
             "type": "null"
           },
-          "decision_recorded_at_utc": {
+          "approver_identity": {
+            "type": "null"
+          },
+          "approval_signature": {
             "type": "null"
           }
         }
@@ -357,245 +581,38 @@
     {
       "if": {
         "properties": {
-          "status": {
+          "decision_status": {
             "const": "APPROVED"
           }
         },
         "required": [
-          "status"
+          "decision_status"
         ]
       },
       "then": {
         "properties": {
-          "selected_alternative_id": {
+          "selected_alternative": {
             "type": "string",
-            "pattern": "^ALT-[0-9]{2}$"
+            "minLength": 1,
+            "pattern": ".*\\S.*"
           },
-          "decision_recorded_at_utc": {
+          "approver_identity": {
             "type": "string",
-            "format": "date-time"
+            "minLength": 1,
+            "pattern": ".*\\S.*"
+          },
+          "approval_signature": {
+            "$ref": "#/$defs/approval_signature_envelope"
+          },
+          "evidence_artifacts": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/$defs/evidence_artifact"
+            }
           }
         }
       }
     }
-  ],
-  "$defs": {
-    "AlternativeEvaluation": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "alternative_id",
-        "summary",
-        "pros",
-        "cons",
-        "verdict"
-      ],
-      "properties": {
-        "alternative_id": {
-          "type": "string",
-          "pattern": "^ALT-[0-9]{2}$",
-          "description": "Identificador único da alternativa avaliada (ex.: ALT-01, ALT-02)."
-        },
-        "summary": {
-          "type": "string",
-          "minLength": 10,
-          "maxLength": 1024,
-          "pattern": ".*\\S.*",
-          "description": "Resumo objetivo da alternativa técnica."
-        },
-        "pros": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 16,
-          "uniqueItems": true,
-          "items": {
-            "type": "string",
-            "minLength": 3,
-            "maxLength": 512,
-            "pattern": ".*\\S.*"
-          },
-          "description": "Vantagens técnicas verificáveis da alternativa."
-        },
-        "cons": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 16,
-          "uniqueItems": true,
-          "items": {
-            "type": "string",
-            "minLength": 3,
-            "maxLength": 512,
-            "pattern": ".*\\S.*"
-          },
-          "description": "Limitações, custos ou superfícies de ataque da alternativa."
-        },
-        "verdict": {
-          "type": "string",
-          "enum": [
-            "UNDER_REVIEW",
-            "SELECTED",
-            "REJECTED",
-            "DEFERRED"
-          ],
-          "description": "Parecer sobre a alternativa avaliada."
-        }
-      }
-    },
-    "ResidualRiskEntry": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "risk_id",
-        "rationale",
-        "mitigation"
-      ],
-      "properties": {
-        "risk_id": {
-          "type": "string",
-          "enum": [
-            "RR01",
-            "RR02",
-            "RR03",
-            "RR04",
-            "RR05",
-            "RR06",
-            "RR07",
-            "RR08",
-            "RR09",
-            "RR10",
-            "RR11",
-            "RR12"
-          ],
-          "description": "Identificador normativo do risco residual (RR01..RR12)."
-        },
-        "rationale": {
-          "type": "string",
-          "minLength": 10,
-          "maxLength": 1024,
-          "pattern": ".*\\S.*",
-          "description": "Descrição objetiva da exposição residual."
-        },
-        "mitigation": {
-          "type": "string",
-          "minLength": 10,
-          "maxLength": 1024,
-          "pattern": ".*\\S.*",
-          "description": "Mitigação ou contenção compensatória exigida."
-        }
-      }
-    },
-    "EvidenceReference": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "ref_id",
-        "artifact_path",
-        "sha256"
-      ],
-      "properties": {
-        "ref_id": {
-          "type": "string",
-          "pattern": "^(?:KDOC-(?:0[1-9]|1[0-6])|KSB-EV-(?:0[1-9]|1[0-8]))$",
-          "description": "Identificador normativo da evidência (KDOC-01..16 ou KSB-EV-01..18)."
-        },
-        "artifact_path": {
-          "type": "string",
-          "minLength": 3,
-          "maxLength": 512,
-          "pattern": "^[A-Za-z0-9._/-]+$",
-          "description": "Caminho relativo canônico do artefato de evidência."
-        },
-        "sha256": {
-          "type": "string",
-          "pattern": "^sha256:[0-9a-f]{64}$",
-          "description": "Digest SHA-256 em hexadecimal minúsculo prefixado com sha256:."
-        }
-      }
-    },
-    "PrincipalIdentity": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "principal_id",
-        "role",
-        "key_id"
-      ],
-      "properties": {
-        "principal_id": {
-          "type": "string",
-          "minLength": 3,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9._:@/-]+$",
-          "description": "Identificador canônico da entidade proponente ou aprovadora."
-        },
-        "role": {
-          "type": "string",
-          "minLength": 3,
-          "maxLength": 128,
-          "pattern": ".*\\S.*",
-          "description": "Papel institucional ou comitê responsável."
-        },
-        "key_id": {
-          "type": "string",
-          "minLength": 4,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9._:@/-]+$",
-          "description": "Identificador de chave criptográfica (deve diferir entre proponente e aprovador)."
-        }
-      }
-    },
-    "PreImplementationLocks": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "IMPLEMENTATION",
-        "PRODUCTION_CONFIG",
-        "BUILD",
-        "HARDWARE_PCR_TRUST_ANCHORS",
-        "FREEZE"
-      ],
-      "properties": {
-        "IMPLEMENTATION": {
-          "type": "string",
-          "enum": [
-            "NOT_AUTHORIZED",
-            "AUTHORIZED"
-          ],
-          "description": "Trava de autorização de implementação de kernel."
-        },
-        "PRODUCTION_CONFIG": {
-          "type": "string",
-          "enum": [
-            "NOT_GENERATED",
-            "GENERATED"
-          ],
-          "description": "Trava de geração de .config de produção."
-        },
-        "BUILD": {
-          "type": "string",
-          "enum": [
-            "NOT_AUTHORIZED",
-            "AUTHORIZED"
-          ],
-          "description": "Trava de autorização de build operacional."
-        },
-        "HARDWARE_PCR_TRUST_ANCHORS": {
-          "type": "string",
-          "enum": [
-            "NOT_SELECTED",
-            "SELECTED"
-          ],
-          "description": "Trava de seleção de hardware, PCRs e trust anchors."
-        },
-        "FREEZE": {
-          "type": "string",
-          "enum": [
-            "NOT_AUTHORIZED",
-            "AUTHORIZED"
-          ],
-          "description": "Trava de congelamento (freeze) do substrato."
-        }
-      }
-    }
-  }
+  ]
 }

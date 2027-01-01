@@ -14,9 +14,12 @@ e o avaliador fail-closed de instâncias de metadados de `android17-qpr2-locked.
 
 from __future__ import annotations
 
+import ast
 import copy
 import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -703,3 +706,95 @@ def test_payload_validator_rejects_unknown_fields_fail_closed() -> None:
 
     with pytest.raises(ValueError, match="campos desconhecidos na raiz"):
         validate_manifest_lock_and_device_gate_payload(payload, schema)
+
+
+PHASE1_GATE_SCRIPT_REL = Path("scripts/verify_android17_phase1_gate.py")
+CONTRACTS_GUARD_WORKFLOW_REL = Path(".github/workflows/contracts-guard.yml")
+REQUIRED_PHASE1_SELF_TEST_CMD = (
+    "python3 -O scripts/verify_android17_phase1_gate.py --self-test --json"
+)
+
+
+def _extract_active_run_commands(workflow_text: str) -> tuple[str, ...]:
+    """Extrai comandos `run:` ativos (linha única, não comentados) do workflow."""
+    commands: list[str] = []
+    for raw_line in workflow_text.splitlines():
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        run_line = stripped[2:].lstrip() if stripped.startswith("- ") else stripped
+        if run_line.startswith("run:"):
+            cmd = run_line[len("run:") :].strip().strip("'\"")
+            if cmd and cmd not in {"|", "|-", "|+", ">", ">-", ">+"}:
+                commands.append(cmd)
+    return tuple(commands)
+
+
+def test_phase1_gate_cli_self_test_passes_under_python_O() -> None:
+    """Teste consumidor: `--self-test --json` sob `python3 -O` deve cobrir os 3 checks sem `assert`."""
+    script_path = REPO_ROOT / PHASE1_GATE_SCRIPT_REL
+    assert script_path.is_file(), (
+        f"FAIL_CLOSED: script obrigatório ausente: {PHASE1_GATE_SCRIPT_REL.as_posix()}"
+    )
+
+    tree = ast.parse(script_path.read_text(encoding="utf-8"), filename=str(script_path))
+    assert_lines = [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Assert)]
+    assert not assert_lines, (
+        "FAIL_CLOSED: `verify_android17_phase1_gate.py` não pode usar `assert` "
+        f"(risco de regressão sob `python3 -O`); linhas encontradas: {assert_lines}"
+    )
+
+    proc = subprocess.run(
+        [sys.executable, "-O", str(script_path), "--self-test", "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, (
+        "FAIL_CLOSED: `python3 -O scripts/verify_android17_phase1_gate.py --self-test --json` "
+        f"falhou (rc={proc.returncode}): stdout={proc.stdout!r} stderr={proc.stderr!r}"
+    )
+
+    payload = json.loads(proc.stdout, object_pairs_hook=_strict_no_duplicate_keys_hook)
+    assert payload["passed"] is True
+
+    checks_by_id = {item["gate_id"]: item for item in payload["checks"]}
+    assert {"A17-B09", "A17-B02/A17-B10", "A17-B03", "A17-SELF-TEST"}.issubset(checks_by_id)
+
+    self_test_check = checks_by_id["A17-SELF-TEST"]
+    assert self_test_check["status"] == "PASS"
+    assert self_test_check["code"] == "OK"
+    assert self_test_check["errors"] == []
+
+    details = self_test_check["details"]
+    assert details["python_optimize"] is True
+    assert details["covered_gates"] == ["A17-B09", "A17-B02/A17-B10", "A17-B03"]
+
+    vectors = details["vectors"]
+    assert isinstance(vectors, list) and len(vectors) >= 9
+    assert all(vec.get("passed") is True for vec in vectors), f"vetores reprovados: {vectors!r}"
+    vector_gates = {vec.get("gate_id") for vec in vectors}
+    assert vector_gates == {"A17-B09", "A17-B02/A17-B10", "A17-B03"}
+
+
+def test_contracts_guard_activates_phase1_gate_self_test_under_python_O() -> None:
+    """Teste consumidor: `contracts-guard.yml` deve executar `--self-test --json` sob `python3 -O`."""
+    workflow_path = REPO_ROOT / CONTRACTS_GUARD_WORKFLOW_REL
+    assert workflow_path.is_file(), (
+        f"FAIL_CLOSED: workflow obrigatório ausente: {CONTRACTS_GUARD_WORKFLOW_REL.as_posix()}"
+    )
+
+    workflow_text = workflow_path.read_text(encoding="utf-8")
+    active_commands = _extract_active_run_commands(workflow_text)
+    assert REQUIRED_PHASE1_SELF_TEST_CMD in active_commands, (
+        "FAIL_CLOSED: passo obrigatório ausente em `.github/workflows/contracts-guard.yml`: "
+        f"`{REQUIRED_PHASE1_SELF_TEST_CMD}`"
+    )
+
+    commented = workflow_text.replace(
+        f"run: {REQUIRED_PHASE1_SELF_TEST_CMD}",
+        f"# run: {REQUIRED_PHASE1_SELF_TEST_CMD}",
+    )
+    assert REQUIRED_PHASE1_SELF_TEST_CMD not in _extract_active_run_commands(commented), (
+        "FAIL_CLOSED: mutação negativa inválida — comentar `--self-test` deve falhar a verificação."
+    )

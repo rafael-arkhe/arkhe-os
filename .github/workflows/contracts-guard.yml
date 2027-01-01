@@ -28,6 +28,7 @@ on:
       - 'tests/test_windows11*.py'
       - 'scripts/verify_android17_phase1_gate.py'
       - 'scripts/verify_aos_homologation_package.py'
+      - 'scripts/verify_aos_pqc_transition_policy.py'
       - 'scripts/verify_asi_control_conformance.py'
       - 'scripts/verify_gm45k_readonly_inventory.py'
       - 'scripts/verify_kernel_decisions_gate.py'
@@ -62,6 +63,7 @@ on:
       - 'tests/test_windows11*.py'
       - 'scripts/verify_android17_phase1_gate.py'
       - 'scripts/verify_aos_homologation_package.py'
+      - 'scripts/verify_aos_pqc_transition_policy.py'
       - 'scripts/verify_asi_control_conformance.py'
       - 'scripts/verify_gm45k_readonly_inventory.py'
       - 'scripts/verify_kernel_decisions_gate.py'
@@ -150,11 +152,17 @@ jobs:
       - name: Run AOS homologation package verifier self-test (fail-closed)
         run: python3 -O scripts/verify_aos_homologation_package.py --self-test --json
 
+      - name: Run AOS PQC transition policy verifier self-test (fail-closed)
+        run: python3 -O scripts/verify_aos_pqc_transition_policy.py --self-test --json
+
       - name: Run ARKHE-LINUX offline contracts verifier self-test and lock checks (fail-closed)
         run: python3 -O tools/scripts/verify_arkhe_linux_contracts.py --self-test --check-locks
 
       - name: Run Android 17 Phase 1 gate verifier (fail-closed)
         run: python3 -O scripts/verify_android17_phase1_gate.py --json
+
+      - name: Run Android 17 Phase 1 gate verifier self-test (fail-closed)
+        run: python3 -O scripts/verify_android17_phase1_gate.py --self-test --json
 
       - name: Run GM45K read-only inventory verifier self-test (fail-closed)
         run: python3 -O scripts/verify_gm45k_readonly_inventory.py --self-test --json

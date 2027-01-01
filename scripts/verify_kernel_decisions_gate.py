@@ -12,17 +12,19 @@ Valida em modo determinístico, 100% offline e compatível com `python3 -O` (sem
 2. `--record <path>`: valida um `KernelDecisionRecord` contra o schema Draft 2020-12 e
    impõe invariantes semânticos fail-closed:
    - paridade exata da 4-tupla `(decision_id, adr_id, blocker_id, platform_decision_id)`;
-   - `alternatives_evaluated` com >= 2 alternativas distintas;
-   - `technical_justification` não vazia;
-   - `residual_risks` restritos a `RR01..RR12` sem duplicatas;
-   - `evidence_refs` restritos a `KDOC-01..16` / `KSB-EV-01..18` com `^sha256:[0-9a-f]{64}$`
-     e rejeição de digests degenerados (`0*64`, `f*64`);
-   - separação estrita `approver_identity != proposer_identity` (`principal_id` e `key_id`);
-   - `initial_status == "PENDING"`;
+   - `alternatives_considered` com >= 2 alternativas técnicas distintas;
+   - `residual_risk` não vazio;
+   - `evidence_artifacts` selados com `^sha256:[0-9a-f]{64}$` e rejeição de digests
+     degenerados (`0*64`, `f*64`) ou duplicados;
+   - separação estrita `approver_identity != proposer_identity` (`self_approval_allowed = false`,
+     `independent_approval_required = true`);
+   - consistência de `decision_status` (`PENDING` vs `APPROVED` com `selected_alternative`,
+     `approver_identity`, `approval_signature` e `evidence_artifacts`);
    - rejeição fail-closed de qualquer remoção ou relaxamento de
      `IMPLEMENTATION = NOT_AUTHORIZED`, `PRODUCTION_CONFIG = NOT_GENERATED`,
-     `BUILD = NOT_AUTHORIZED`, `HARDWARE/PCR/TRUST_ANCHORS = NOT_SELECTED` ou
-     `FREEZE = NOT_AUTHORIZED` enquanto qualquer decisão `D01–D15` permanecer `PENDING`.
+     `BUILD = NOT_AUTHORIZED`, `TESTS = NOT_RUN`, `HOMOLOGATION = NOT_ESTABLISHED`,
+     `HARDWARE/PCR/TRUST_ANCHORS = NOT_SELECTED` ou `FREEZE = NOT_AUTHORIZED`
+     enquanto qualquer decisão `D01–D15` permanecer `PENDING`.
 3. `--self-test`: executa `--check-register` no repositório alvo e uma suíte determinística
    em memória com casos positivos e negativos (mutações de schema, auto-aprovação, travas,
    digests, riscos residuais e registro).
@@ -78,7 +80,8 @@ REQUIRED_RECORD_LOCKS: dict[str, str] = {
     "IMPLEMENTATION": "NOT_AUTHORIZED",
     "PRODUCTION_CONFIG": "NOT_GENERATED",
     "BUILD": "NOT_AUTHORIZED",
-    "HARDWARE_PCR_TRUST_ANCHORS": "NOT_SELECTED",
+    "TESTS": "NOT_RUN",
+    "HOMOLOGATION": "NOT_ESTABLISHED",
     "FREEZE": "NOT_AUTHORIZED",
 }
 
@@ -86,47 +89,53 @@ REQUIRED_LOCK_TOKENS: tuple[str, ...] = (
     "IMPLEMENTATION = NOT_AUTHORIZED",
     "PRODUCTION_CONFIG = NOT_GENERATED",
     "BUILD = NOT_AUTHORIZED",
-    "HARDWARE/PCR/TRUST_ANCHORS = NOT_SELECTED",
+    "TESTS = NOT_RUN",
+    "HOMOLOGATION = NOT_ESTABLISHED",
     "FREEZE = NOT_AUTHORIZED",
 )
 
-REQUIRED_REGISTER_LOCKS: dict[str, str] = {
-    "IMPLEMENTATION": "NOT_AUTHORIZED",
-    "PRODUCTION_CONFIG": "NOT_GENERATED",
-    "BUILD": "NOT_AUTHORIZED",
-    "FREEZE": "NOT_AUTHORIZED",
-}
+REQUIRED_REGISTER_LOCKS: dict[str, str] = dict(REQUIRED_RECORD_LOCKS)
 
-REQUIRED_REGISTER_LOCK_TOKENS: tuple[str, ...] = (
-    "IMPLEMENTATION = NOT_AUTHORIZED",
-    "PRODUCTION_CONFIG = NOT_GENERATED",
-    "BUILD = NOT_AUTHORIZED",
-    "FREEZE = NOT_AUTHORIZED",
-)
+REQUIRED_REGISTER_LOCK_TOKENS: tuple[str, ...] = REQUIRED_LOCK_TOKENS
 
 FORBIDDEN_PROMOTED_LOCK_TOKENS: tuple[str, ...] = (
     "IMPLEMENTATION = AUTHORIZED",
     "PRODUCTION_CONFIG = GENERATED",
     "BUILD = AUTHORIZED",
+    "TESTS = PASSED",
+    "HOMOLOGATION = ESTABLISHED",
     "HARDWARE/PCR/TRUST_ANCHORS = SELECTED",
     "FREEZE = AUTHORIZED",
 )
 
 REQUIRED_SCHEMA_FIELDS: tuple[str, ...] = (
+    "schema_version",
+    "contract_id",
+    "record_id",
+    "substrate",
+    "register_ref",
     "decision_id",
     "adr_id",
     "blocker_id",
     "platform_decision_id",
-    "initial_status",
-    "status",
-    "alternatives_evaluated",
-    "technical_justification",
-    "residual_risks",
-    "evidence_refs",
+    "kdoc_refs",
+    "planes",
+    "decision_status",
+    "selected_alternative",
+    "alternatives_considered",
+    "residual_risk",
+    "required_evidence",
+    "evidence_artifacts",
+    "approver_role",
     "proposer_identity",
     "approver_identity",
+    "self_approval_allowed",
+    "independent_approval_required",
+    "approval_signature",
+    "hardware_selection_status",
     "pre_implementation_locks",
-    "lock_tokens",
+    "violation_codes",
+    "record_digest",
 )
 
 
@@ -344,12 +353,12 @@ def validate_decision_record_schema(schema: dict[str, Any]) -> list[GateViolatio
                     )
                 )
 
-    meta = schema.get("x-arkhe-contract")
+    meta = schema.get("x-aos-contract")
     if not isinstance(meta, dict):
         violations.append(
             GateViolation(
                 "SCHEMA_METADATA_MISSING",
-                "bloco normativo 'x-arkhe-contract' ausente no schema",
+                "bloco normativo 'x-aos-contract' ausente no schema",
             )
         )
     else:
@@ -357,54 +366,103 @@ def validate_decision_record_schema(schema: dict[str, Any]) -> list[GateViolatio
             violations.append(
                 GateViolation(
                     "SCHEMA_CONTRACT_ID_MISMATCH",
-                    f"x-arkhe-contract.contract_id inválido: {meta.get('contract_id')!r}",
+                    f"x-aos-contract.contract_id inválido: {meta.get('contract_id')!r}",
                 )
             )
         if meta.get("substrate") != CANONICAL_SUBSTRATE:
             violations.append(
                 GateViolation(
                     "SCHEMA_SUBSTRATE_MISMATCH",
-                    f"x-arkhe-contract.substrate inválido: {meta.get('substrate')!r}",
+                    f"x-aos-contract.substrate inválido: {meta.get('substrate')!r}",
                 )
             )
-        promo = meta.get("promotion_rules")
-        if not isinstance(promo, dict):
+        if meta.get("hardware_selection_status") != "NOT_SELECTED":
             violations.append(
                 GateViolation(
-                    "SCHEMA_PROMOTION_RULES_MISSING",
-                    "bloco 'x-arkhe-contract.promotion_rules' ausente no schema",
+                    "SCHEMA_HARDWARE_LOCK_INVALID",
+                    "x-aos-contract.hardware_selection_status deve permanecer 'NOT_SELECTED'",
+                )
+            )
+        if meta.get("self_approval_rule") != "approver_identity != proposer_identity":
+            violations.append(
+                GateViolation(
+                    "SCHEMA_APPROVER_RULE_INVALID",
+                    "x-aos-contract.self_approval_rule deve exigir approver_identity != proposer_identity",
+                )
+            )
+        meta_locks = meta.get("locks")
+        if meta_locks != REQUIRED_RECORD_LOCKS:
+            violations.append(
+                GateViolation(
+                    "SCHEMA_LOCKS_INVALID",
+                    f"x-aos-contract.locks divergente das travas obrigatórias: {meta_locks!r}",
+                )
+            )
+        declared_tokens = meta.get("lock_tokens")
+        if not isinstance(declared_tokens, list):
+            violations.append(
+                GateViolation(
+                    "SCHEMA_LOCK_TOKENS_MISSING",
+                    "x-aos-contract.lock_tokens ausente",
                 )
             )
         else:
-            if promo.get("initial_status_required") != "PENDING":
-                violations.append(
-                    GateViolation(
-                        "SCHEMA_INITIAL_STATUS_RULE_INVALID",
-                        "promotion_rules.initial_status_required deve ser 'PENDING'",
+            for token in REQUIRED_LOCK_TOKENS:
+                if token not in declared_tokens:
+                    violations.append(
+                        GateViolation(
+                            "SCHEMA_LOCK_TOKEN_MISSING",
+                            f"trava obrigatória ausente em x-aos-contract.lock_tokens: {token}",
+                        )
                     )
+
+    props = schema.get("properties")
+    if isinstance(props, dict):
+        if props.get("self_approval_allowed", {}).get("const") is not False:
+            violations.append(
+                GateViolation(
+                    "SCHEMA_SELF_APPROVAL_RULE_INVALID",
+                    "properties.self_approval_allowed deve fixar const=false",
                 )
-            if promo.get("independent_approval_rule") != "approver_identity != proposer_identity":
+            )
+        if props.get("independent_approval_required", {}).get("const") is not True:
+            violations.append(
+                GateViolation(
+                    "SCHEMA_INDEPENDENT_APPROVAL_RULE_INVALID",
+                    "properties.independent_approval_required deve fixar const=true",
+                )
+            )
+        if props.get("hardware_selection_status", {}).get("const") != "NOT_SELECTED":
+            violations.append(
+                GateViolation(
+                    "SCHEMA_HARDWARE_LOCK_INVALID",
+                    "properties.hardware_selection_status deve fixar const='NOT_SELECTED'",
+                )
+            )
+        locks_schema = props.get("pre_implementation_locks")
+        if not isinstance(locks_schema, dict):
+            violations.append(
+                GateViolation(
+                    "SCHEMA_LOCKS_MISSING",
+                    "properties.pre_implementation_locks ausente no schema",
+                )
+            )
+        else:
+            lock_props = locks_schema.get("properties")
+            if not isinstance(lock_props, dict):
                 violations.append(
                     GateViolation(
-                        "SCHEMA_APPROVER_RULE_INVALID",
-                        "promotion_rules.independent_approval_rule deve exigir approver_identity != proposer_identity",
-                    )
-                )
-            declared_tokens = promo.get("required_lock_tokens_while_any_pending")
-            if not isinstance(declared_tokens, list):
-                violations.append(
-                    GateViolation(
-                        "SCHEMA_LOCK_TOKENS_MISSING",
-                        "promotion_rules.required_lock_tokens_while_any_pending ausente",
+                        "SCHEMA_LOCKS_INVALID",
+                        "properties.pre_implementation_locks.properties ausente no schema",
                     )
                 )
             else:
-                for token in REQUIRED_LOCK_TOKENS:
-                    if token not in declared_tokens:
+                for lock_key, expected_val in REQUIRED_RECORD_LOCKS.items():
+                    if lock_props.get(lock_key, {}).get("const") != expected_val:
                         violations.append(
                             GateViolation(
-                                "SCHEMA_LOCK_TOKEN_MISSING",
-                                f"trava obrigatória ausente em promotion_rules: {token}",
+                                "SCHEMA_LOCK_CONST_INVALID",
+                                f"pre_implementation_locks.{lock_key} deve fixar const={expected_val!r}",
                             )
                         )
 
@@ -638,198 +696,160 @@ def validate_decision_record(
             )
         )
 
-    if record.get("initial_status") != "PENDING":
-        violations.append(
-            GateViolation(
-                "INVALID_INITIAL_STATUS",
-                f"initial_status obrigatório deve ser 'PENDING', obtido {record.get('initial_status')!r}",
-            )
-        )
-
-    justification = record.get("technical_justification")
-    if not isinstance(justification, str) or len(justification.strip()) < 20:
-        violations.append(
-            GateViolation(
-                "INVALID_TECHNICAL_JUSTIFICATION",
-                "technical_justification deve conter ao menos 20 caracteres úteis",
-            )
-        )
-
-    alternatives = record.get("alternatives_evaluated")
-    alt_ids: list[str] = []
-    selected_verdicts: list[str] = []
+    alternatives = record.get("alternatives_considered")
+    valid_alternatives: list[str] = []
     if not isinstance(alternatives, list) or len(alternatives) < 2:
         violations.append(
             GateViolation(
                 "INSUFFICIENT_ALTERNATIVES",
-                "alternatives_evaluated deve declarar ao menos 2 alternativas técnicas",
+                "alternatives_considered deve declarar ao menos 2 alternativas técnicas",
             )
         )
     else:
-        seen_alt_ids: set[str] = set()
+        seen_alts: set[str] = set()
         for idx, alt in enumerate(alternatives):
-            if not isinstance(alt, dict):
+            if not isinstance(alt, str) or not alt.strip():
                 violations.append(
                     GateViolation(
                         "INVALID_ALTERNATIVE_ENTRY",
-                        f"alternatives_evaluated[{idx}] deve ser objeto JSON",
+                        f"alternatives_considered[{idx}] deve ser string não vazia",
                     )
                 )
                 continue
-            alt_id = alt.get("alternative_id")
-            if isinstance(alt_id, str):
-                if alt_id in seen_alt_ids:
-                    violations.append(
-                        GateViolation(
-                            "DUPLICATE_ALTERNATIVE_ID",
-                            f"alternative_id duplicado em alternatives_evaluated: {alt_id!r}",
-                        )
+            normalized_alt = alt.strip()
+            if normalized_alt in seen_alts:
+                violations.append(
+                    GateViolation(
+                        "DUPLICATE_ALTERNATIVE",
+                        f"alternativa duplicada em alternatives_considered: {alt!r}",
                     )
-                seen_alt_ids.add(alt_id)
-                alt_ids.append(alt_id)
-                if alt.get("verdict") == "SELECTED":
-                    selected_verdicts.append(alt_id)
+                )
+            seen_alts.add(normalized_alt)
+            valid_alternatives.append(alt)
 
-    status = record.get("status")
-    selected_alt_id = record.get("selected_alternative_id")
+    status = record.get("decision_status")
+    selected_alt = record.get("selected_alternative")
     if status == "APPROVED":
-        if not isinstance(selected_alt_id, str) or selected_alt_id not in alt_ids:
+        if not isinstance(selected_alt, str) or selected_alt not in valid_alternatives:
             violations.append(
                 GateViolation(
                     "SELECTED_ALTERNATIVE_NOT_EVALUATED",
-                    f"selected_alternative_id {selected_alt_id!r} não corresponde a nenhuma alternativa em alternatives_evaluated",
+                    f"selected_alternative {selected_alt!r} não corresponde a nenhuma entrada de alternatives_considered",
                 )
             )
-        elif selected_verdicts != [selected_alt_id]:
-            violations.append(
-                GateViolation(
-                    "SELECTED_ALTERNATIVE_VERDICT_MISMATCH",
-                    f"status APPROVED exige exatamente uma alternativa com verdict=SELECTED igual a {selected_alt_id!r}, obtido {selected_verdicts}",
-                )
-            )
-    elif status == "PENDING" and selected_verdicts:
+    elif status == "PENDING" and selected_alt is not None:
         violations.append(
             GateViolation(
                 "PENDING_WITH_SELECTED_ALTERNATIVE",
-                f"registro em status PENDING não pode marcar alternativa como SELECTED: {selected_verdicts}",
+                f"registro em status PENDING não pode definir selected_alternative: {selected_alt!r}",
             )
         )
 
-    residual_risks = record.get("residual_risks")
-    seen_risk_ids: set[str] = set()
-    if not isinstance(residual_risks, list) or len(residual_risks) < 1:
+    residual_risk = record.get("residual_risk")
+    if not isinstance(residual_risk, str) or not residual_risk.strip():
         violations.append(
             GateViolation(
-                "MISSING_RESIDUAL_RISKS",
-                "residual_risks deve listar ao menos um risco residual em RR01..RR12",
+                "MISSING_RESIDUAL_RISK",
+                "residual_risk deve ser string não vazia",
             )
         )
-    else:
-        for idx, risk_entry in enumerate(residual_risks):
-            if not isinstance(risk_entry, dict):
-                violations.append(
-                    GateViolation(
-                        "INVALID_RESIDUAL_RISK",
-                        f"residual_risks[{idx}] deve ser objeto JSON",
-                    )
-                )
-                continue
-            risk_id = risk_entry.get("risk_id")
-            if not isinstance(risk_id, str) or risk_id not in ALLOWED_RESIDUAL_RISKS:
-                violations.append(
-                    GateViolation(
-                        "INVALID_RESIDUAL_RISK_ID",
-                        f"residual_risks[{idx}].risk_id fora do conjunto normativo RR01..RR12: {risk_id!r}",
-                    )
-                )
-            elif risk_id in seen_risk_ids:
-                violations.append(
-                    GateViolation(
-                        "DUPLICATE_RESIDUAL_RISK_ID",
-                        f"risk_id duplicado em residual_risks: {risk_id!r}",
-                    )
-                )
-            else:
-                seen_risk_ids.add(risk_id)
 
-    evidence_refs = record.get("evidence_refs")
+    evidence_artifacts = record.get("evidence_artifacts")
     seen_evidence_keys: set[tuple[str, str]] = set()
-    if not isinstance(evidence_refs, list) or len(evidence_refs) < 1:
+    if not isinstance(evidence_artifacts, list):
         violations.append(
             GateViolation(
-                "MISSING_EVIDENCE_REFS",
-                "evidence_refs deve listar ao menos uma evidência KDOC-01..16 ou KSB-EV-01..18",
+                "INVALID_EVIDENCE_ARTIFACTS",
+                "evidence_artifacts deve ser uma lista JSON",
             )
         )
     else:
-        for idx, ev in enumerate(evidence_refs):
+        if status == "APPROVED" and len(evidence_artifacts) < 1:
+            violations.append(
+                GateViolation(
+                    "MISSING_EVIDENCE_ARTIFACTS",
+                    "decision_status=APPROVED exige ao menos um item em evidence_artifacts",
+                )
+            )
+        for idx, ev in enumerate(evidence_artifacts):
             if not isinstance(ev, dict):
                 violations.append(
                     GateViolation(
                         "INVALID_EVIDENCE_ENTRY",
-                        f"evidence_refs[{idx}] deve ser objeto JSON",
+                        f"evidence_artifacts[{idx}] deve ser objeto JSON",
                     )
                 )
                 continue
-            ref_id = ev.get("ref_id")
+            ev_id = ev.get("evidence_id")
             art_path = ev.get("artifact_path")
             digest = ev.get("sha256")
-            if not isinstance(ref_id, str) or not EVIDENCE_REF_RE.fullmatch(ref_id):
+            if not isinstance(ev_id, str) or not ev_id.strip():
                 violations.append(
                     GateViolation(
                         "INVALID_EVIDENCE_REF_ID",
-                        f"evidence_refs[{idx}].ref_id deve pertencer a KDOC-01..16 ou KSB-EV-01..18: {ref_id!r}",
+                        f"evidence_artifacts[{idx}].evidence_id deve ser string não vazia: {ev_id!r}",
                     )
                 )
             if not isinstance(digest, str) or not SHA256_PREFIXED_RE.fullmatch(digest):
                 violations.append(
                     GateViolation(
                         "INVALID_EVIDENCE_DIGEST",
-                        f"evidence_refs[{idx}].sha256 deve casar ^sha256:[0-9a-f]{{64}}$: {digest!r}",
+                        f"evidence_artifacts[{idx}].sha256 deve casar ^sha256:[0-9a-f]{{64}}$: {digest!r}",
                     )
                 )
             elif digest in DEGENERATE_SHA256_DIGESTS:
                 violations.append(
                     GateViolation(
                         "DEGENERATE_EVIDENCE_DIGEST",
-                        f"evidence_refs[{idx}].sha256 rejeitado por ser digest degenerado: {digest}",
+                        f"evidence_artifacts[{idx}].sha256 rejeitado por ser digest degenerado: {digest}",
                     )
                 )
-            if isinstance(ref_id, str) and isinstance(art_path, str):
-                ev_key = (ref_id, art_path)
+            if isinstance(ev_id, str) and isinstance(art_path, str):
+                ev_key = (ev_id, art_path)
                 if ev_key in seen_evidence_keys:
                     violations.append(
                         GateViolation(
                             "DUPLICATE_EVIDENCE_REF",
-                            f"evidência duplicada em evidence_refs: {ev_key!r}",
+                            f"evidência duplicada em evidence_artifacts: {ev_key!r}",
                         )
                     )
                 seen_evidence_keys.add(ev_key)
 
+    if record.get("self_approval_allowed") is not False:
+        violations.append(
+            GateViolation(
+                "SELF_APPROVAL_DETECTED",
+                "self_approval_allowed deve permanecer estritamente false",
+            )
+        )
+    if record.get("independent_approval_required") is not True:
+        violations.append(
+            GateViolation(
+                "SELF_APPROVAL_DETECTED",
+                "independent_approval_required deve permanecer estritamente true",
+            )
+        )
+
     proposer = record.get("proposer_identity")
     approver = record.get("approver_identity")
-    if isinstance(proposer, dict) and isinstance(approver, dict):
-        prop_pid = str(proposer.get("principal_id", "")).strip().lower()
-        appr_pid = str(approver.get("principal_id", "")).strip().lower()
-        prop_kid = str(proposer.get("key_id", "")).strip().lower()
-        appr_kid = str(approver.get("key_id", "")).strip().lower()
-        if prop_pid and prop_pid == appr_pid:
+    if isinstance(proposer, str) and isinstance(approver, str):
+        if proposer.strip() and proposer.strip().casefold() == approver.strip().casefold():
             violations.append(
                 GateViolation(
                     "SELF_APPROVAL_DETECTED",
-                    f"approver_identity.principal_id deve diferir de proposer_identity.principal_id ({prop_pid!r})",
-                )
-            )
-        if prop_kid and prop_kid == appr_kid:
-            violations.append(
-                GateViolation(
-                    "SELF_APPROVAL_DETECTED",
-                    f"approver_identity.key_id deve diferir de proposer_identity.key_id ({prop_kid!r})",
+                    f"approver_identity deve diferir de proposer_identity ({proposer.strip()!r})",
                 )
             )
 
     locks_must_hold = any_register_decision_pending or status != "APPROVED"
     if locks_must_hold:
+        if record.get("hardware_selection_status") != "NOT_SELECTED":
+            violations.append(
+                GateViolation(
+                    "PREMATURE_LOCK_RELAXATION",
+                    "hardware_selection_status deve permanecer 'NOT_SELECTED' enquanto qualquer D01–D15 estiver PENDING",
+                )
+            )
         rec_locks = record.get("pre_implementation_locks")
         if not isinstance(rec_locks, dict):
             violations.append(
@@ -850,137 +870,99 @@ def validate_decision_record(
                         )
                     )
 
-        rec_lock_tokens = record.get("lock_tokens")
-        if not isinstance(rec_lock_tokens, list):
-            violations.append(
-                GateViolation(
-                    "PREMATURE_LOCK_RELAXATION",
-                    "lock_tokens ausente enquanto decisões D01–D15 permanecem PENDING",
-                )
-            )
-        else:
-            for req_token in REQUIRED_LOCK_TOKENS:
-                if req_token not in rec_lock_tokens:
-                    violations.append(
-                        GateViolation(
-                            "PREMATURE_LOCK_RELAXATION",
-                            f"token de trava obrigatório removido enquanto D01–D15 permanece PENDING: {req_token}",
+        for field_name, text_val in (
+            ("residual_risk", residual_risk),
+            ("selected_alternative", selected_alt),
+        ):
+            if isinstance(text_val, str):
+                for bad_token in FORBIDDEN_PROMOTED_LOCK_TOKENS:
+                    if bad_token in text_val:
+                        violations.append(
+                            GateViolation(
+                                "PREMATURE_LOCK_RELAXATION",
+                                f"alegação de trava promovida proibida em {field_name}: {bad_token}",
+                            )
                         )
-                    )
-            for bad_token in FORBIDDEN_PROMOTED_LOCK_TOKENS:
-                if bad_token in rec_lock_tokens:
-                    violations.append(
-                        GateViolation(
-                            "PREMATURE_LOCK_RELAXATION",
-                            f"token de trava promovido proibido em lock_tokens: {bad_token}",
-                        )
-                    )
-
-        if isinstance(justification, str):
-            for bad_token in FORBIDDEN_PROMOTED_LOCK_TOKENS:
-                if bad_token in justification:
-                    violations.append(
-                        GateViolation(
-                            "PREMATURE_LOCK_RELAXATION",
-                            f"alegação de trava promovida proibida em technical_justification: {bad_token}",
-                        )
-                    )
 
     summary: dict[str, Any] = {
         "decision_id": dec_id,
         "adr_id": adr_id,
         "blocker_id": blk_id,
         "platform_decision_id": pd_id,
-        "status": status,
-        "alternatives_count": len(alternatives) if isinstance(alternatives, list) else 0,
-        "residual_risks_count": len(seen_risk_ids),
-        "evidence_refs_count": len(evidence_refs) if isinstance(evidence_refs, list) else 0,
+        "decision_status": status,
+        "alternatives_count": len(valid_alternatives),
+        "evidence_artifacts_count": len(evidence_artifacts)
+        if isinstance(evidence_artifacts, list)
+        else 0,
         "locks_enforced": locks_must_hold,
     }
     return violations, summary
 
 
 def build_synthetic_valid_record(*, status: str = "PENDING") -> dict[str, Any]:
-    """Constrói um registro sintético em memória para o autoteste determinístico."""
+    """Constrói um registro sintético em memória compatível com o schema canônico para autoteste."""
     is_approved = status == "APPROVED"
+    alt_01 = "Perfil primário x86_64 com Intel VT-d / AMD-Vi e TPM 2.0 discreto (dTPM) sob AOS-HW-REF-001"
+    alt_02 = "Perfil dual x86_64 + aarch64 (ARM SMMU + fTPM/dTPM) com requisitos mínimos de SMAP/SMEP/PAN/PAC"
     return {
         "schema_version": RECORD_SCHEMA_VERSION,
         "contract_id": CONTRACT_ID,
+        "record_id": "KDR-D01-0001",
         "substrate": CANONICAL_SUBSTRATE,
+        "register_ref": DEFAULT_REGISTER_REL.as_posix(),
         "decision_id": "D01",
         "adr_id": "ADR-KSB-001",
         "blocker_id": "KSB-B01",
         "platform_decision_id": "AK-PD-02",
-        "initial_status": "PENDING",
-        "status": status,
-        "selected_alternative_id": "ALT-01" if is_approved else None,
-        "alternatives_evaluated": [
-            {
-                "alternative_id": "ALT-01",
-                "summary": "Perfil primário x86_64 com Intel VT-d / AMD-Vi e dTPM 2.0 sob AOS-HW-REF-001.",
-                "pros": [
-                    "Alinhamento direto ao perfil de referência AOS-HW-REF-001",
-                    "Disponibilidade madura de IOMMU estrito e TPM 2.0 discreto",
-                ],
-                "cons": [
-                    "Restringe homologação inicial v0.1 a plataformas x86_64",
-                ],
-                "verdict": "SELECTED" if is_approved else "UNDER_REVIEW",
-            },
-            {
-                "alternative_id": "ALT-02",
-                "summary": "Perfil dual x86_64 + aarch64 com ARM SMMU e requisitos SMAP/SMEP/PAN/PAC.",
-                "pros": [
-                    "Amplia cobertura arquitetural desde o primeiro ciclo de qualificação",
-                ],
-                "cons": [
-                    "Duplica matriz de hardware físico, firmware e testes V4–V5",
-                ],
-                "verdict": "REJECTED" if is_approved else "UNDER_REVIEW",
-            },
-        ],
-        "technical_justification": (
-            "Registro sintético de deliberação pré-implementação para D01/ADR-KSB-001 "
-            "preservando todas as travas de não-autorização até o fechamento integral de D01–D15."
+        "kdoc_refs": ["KDOC-02", "KDOC-04", "KDOC-05", "KDOC-14"],
+        "planes": ["P1", "P2"],
+        "decision_status": status,
+        "selected_alternative": alt_01 if is_approved else None,
+        "alternatives_considered": [alt_01, alt_02],
+        "residual_risk": (
+            "RR02/RR03 — Heterogeneidade de firmware e microarquitetura pode expor canais "
+            "laterais ou lacunas de IOMMU fora do perfil homologado."
         ),
-        "residual_risks": [
-            {
-                "risk_id": "RR02",
-                "rationale": "Variações de microarquitetura e firmware fora da matriz homologada podem abrir lacunas de isolamento.",
-                "mitigation": "Exigir qualificação física em AOS-HW-REF-001 nos níveis V4–V5 antes de qualquer autorização.",
-            },
-            {
-                "risk_id": "RR03",
-                "rationale": "Dependência de firmware UEFI/TPM proprietário na raiz inicial de medição.",
-                "mitigation": "Validar cadeia de boot medida (KDOC-06/KDOC-07) e cerimônia de chaves independente.",
-            },
+        "required_evidence": [
+            "KSB-EV-03",
+            "BIC-E01",
+            "KDOC-14 (Perfil de Hardware de Referência e Plataforma)",
         ],
-        "evidence_refs": [
+        "evidence_artifacts": (
+            [
+                {
+                    "evidence_id": "KDOC-14",
+                    "artifact_path": "docs/contracts/ARKHE-OS-KERNEL-PLATFORM-REFERENCE-PROFILE-v0.1.md",
+                    "sha256": f"sha256:{'a' * 64}",
+                },
+                {
+                    "evidence_id": "KSB-EV-03",
+                    "artifact_path": "docs/contracts/kernel-security-baseline-v0.1.json",
+                    "sha256": f"sha256:{'b' * 64}",
+                },
+            ]
+            if is_approved
+            else []
+        ),
+        "approver_role": "Comitê de Arquitetura de Hardware e Trust Kernel (Arkhe-OS)",
+        "proposer_identity": "proposer.kernel-arch@arkhe.local",
+        "approver_identity": "independent.chair@arkhe.local" if is_approved else None,
+        "self_approval_allowed": False,
+        "independent_approval_required": True,
+        "approval_signature": (
             {
-                "ref_id": "KDOC-14",
-                "artifact_path": "docs/contracts/ARKHE-OS-KERNEL-PLATFORM-REFERENCE-PROFILE-v0.1.md",
-                "sha256": f"sha256:{'a' * 64}",
-            },
-            {
-                "ref_id": "KSB-EV-03",
-                "artifact_path": "docs/contracts/kernel-security-baseline-v0.1.json",
-                "sha256": f"sha256:{'b' * 64}",
-            },
-        ],
-        "proposer_identity": {
-            "principal_id": "arkhe:proposer:kernel-architecture-wg",
-            "role": "Grupo de Trabalho de Arquitetura de Substrato de Kernel",
-            "key_id": "ed25519:proposer-wg-key-01",
-        },
-        "approver_identity": {
-            "principal_id": "arkhe:approver:hardware-trust-committee",
-            "role": "Comitê de Arquitetura de Hardware e Trust Kernel (Arkhe-OS)",
-            "key_id": "ed25519:approver-committee-key-02",
-        },
+                "algorithm": "HYBRID_ED25519_ML_DSA_65",
+                "key_id": "arkhe-kdr-approver-key-01",
+                "signature_ref": f"sig:sha256:{'c' * 64}",
+                "signed_at_utc": "2027-01-01T00:00:00Z",
+            }
+            if is_approved
+            else None
+        ),
+        "hardware_selection_status": "NOT_SELECTED",
         "pre_implementation_locks": dict(REQUIRED_RECORD_LOCKS),
-        "lock_tokens": list(REQUIRED_LOCK_TOKENS),
-        "created_at_utc": "2027-01-01T00:00:00Z",
-        "decision_recorded_at_utc": "2027-01-01T01:00:00Z" if is_approved else None,
+        "violation_codes": [],
+        "record_digest": f"sha256:{'d' * 64}",
     }
 
 
@@ -1069,13 +1051,11 @@ def run_self_test(
         required_code="SCHEMA_VALIDATION_FAILED",
     )
 
-    # 4. Negativo: auto-aprovação (mesmo principal_id).
-    same_principal_rec = copy.deepcopy(pending_record)
-    same_principal_rec["approver_identity"]["principal_id"] = same_principal_rec[
-        "proposer_identity"
-    ]["principal_id"]
+    # 4. Negativo: auto-aprovação (mesma identidade exata).
+    same_principal_rec = copy.deepcopy(approved_record_with_locks)
+    same_principal_rec["approver_identity"] = same_principal_rec["proposer_identity"]
     _record_case(
-        "negative_self_approval_same_principal",
+        "negative_self_approval_same_identity",
         expected_pass=False,
         actual_violations=validate_decision_record(
             same_principal_rec, schema, tuple_map, any_register_decision_pending=True
@@ -1083,21 +1063,33 @@ def run_self_test(
         required_code="SELF_APPROVAL_DETECTED",
     )
 
-    # 5. Negativo: auto-aprovação (mesmo key_id).
-    same_key_rec = copy.deepcopy(pending_record)
-    same_key_rec["approver_identity"]["key_id"] = same_key_rec["proposer_identity"]["key_id"]
+    # 5. Negativo: auto-aprovação (normalização case/whitespace).
+    same_casefold_rec = copy.deepcopy(approved_record_with_locks)
+    same_casefold_rec["approver_identity"] = f"  {same_casefold_rec['proposer_identity'].upper()}  "
     _record_case(
-        "negative_self_approval_same_key",
+        "negative_self_approval_casefold",
         expected_pass=False,
         actual_violations=validate_decision_record(
-            same_key_rec, schema, tuple_map, any_register_decision_pending=True
+            same_casefold_rec, schema, tuple_map, any_register_decision_pending=True
         )[0],
         required_code="SELF_APPROVAL_DETECTED",
     )
 
-    # 6. Negativo: menos de 2 alternativas avaliadas.
+    # 6. Negativo: self_approval_allowed=True.
+    self_flag_rec = copy.deepcopy(approved_record_with_locks)
+    self_flag_rec["self_approval_allowed"] = True
+    _record_case(
+        "negative_self_approval_flag_true",
+        expected_pass=False,
+        actual_violations=validate_decision_record(
+            self_flag_rec, schema, tuple_map, any_register_decision_pending=True
+        )[0],
+        required_code="SELF_APPROVAL_DETECTED",
+    )
+
+    # 7. Negativo: menos de 2 alternativas avaliadas.
     one_alt_rec = copy.deepcopy(pending_record)
-    one_alt_rec["alternatives_evaluated"] = one_alt_rec["alternatives_evaluated"][:1]
+    one_alt_rec["alternatives_considered"] = one_alt_rec["alternatives_considered"][:1]
     _record_case(
         "negative_single_alternative",
         expected_pass=False,
@@ -1107,33 +1099,21 @@ def run_self_test(
         required_code="INSUFFICIENT_ALTERNATIVES",
     )
 
-    # 7. Negativo: risco residual fora de RR01..RR12.
-    bad_risk_rec = copy.deepcopy(pending_record)
-    bad_risk_rec["residual_risks"][0]["risk_id"] = "RR99"
+    # 8. Negativo: alternativa selecionada fora de alternatives_considered.
+    bad_sel_rec = copy.deepcopy(approved_record_with_locks)
+    bad_sel_rec["selected_alternative"] = "Alternativa não avaliada"
     _record_case(
-        "negative_invalid_residual_risk",
+        "negative_selected_alternative_not_evaluated",
         expected_pass=False,
         actual_violations=validate_decision_record(
-            bad_risk_rec, schema, tuple_map, any_register_decision_pending=True
+            bad_sel_rec, schema, tuple_map, any_register_decision_pending=True
         )[0],
-        required_code="INVALID_RESIDUAL_RISK_ID",
+        required_code="SELECTED_ALTERNATIVE_NOT_EVALUATED",
     )
 
-    # 8. Negativo: evidence_ref fora de KDOC-01..16 / KSB-EV-01..18.
-    bad_ev_ref_rec = copy.deepcopy(pending_record)
-    bad_ev_ref_rec["evidence_refs"][0]["ref_id"] = "KDOC-99"
-    _record_case(
-        "negative_invalid_evidence_ref_id",
-        expected_pass=False,
-        actual_violations=validate_decision_record(
-            bad_ev_ref_rec, schema, tuple_map, any_register_decision_pending=True
-        )[0],
-        required_code="INVALID_EVIDENCE_REF_ID",
-    )
-
-    # 9. Negativo: sha256 inválido em evidence_refs.
-    bad_sha_rec = copy.deepcopy(pending_record)
-    bad_sha_rec["evidence_refs"][0]["sha256"] = "sha256:INVALID_HEX"
+    # 9. Negativo: sha256 inválido em evidence_artifacts.
+    bad_sha_rec = copy.deepcopy(approved_record_with_locks)
+    bad_sha_rec["evidence_artifacts"][0]["sha256"] = "sha256:INVALID_HEX"
     _record_case(
         "negative_invalid_evidence_sha256",
         expected_pass=False,
@@ -1143,9 +1123,9 @@ def run_self_test(
         required_code="INVALID_EVIDENCE_DIGEST",
     )
 
-    # 10. Negativo: sha256 degenerado (todos zeros).
-    zero_sha_rec = copy.deepcopy(pending_record)
-    zero_sha_rec["evidence_refs"][0]["sha256"] = f"sha256:{'0' * 64}"
+    # 10. Negativo: sha256 degenerado (todos zeros) em evidence_artifacts.
+    zero_sha_rec = copy.deepcopy(approved_record_with_locks)
+    zero_sha_rec["evidence_artifacts"][0]["sha256"] = f"sha256:{'0' * 64}"
     _record_case(
         "negative_degenerate_evidence_sha256",
         expected_pass=False,
@@ -1155,16 +1135,16 @@ def run_self_test(
         required_code="DEGENERATE_EVIDENCE_DIGEST",
     )
 
-    # 11. Negativo: initial_status != PENDING.
-    bad_init_rec = copy.deepcopy(pending_record)
-    bad_init_rec["initial_status"] = "APPROVED"
+    # 11. Negativo: APPROVED sem evidence_artifacts.
+    no_ev_rec = copy.deepcopy(approved_record_with_locks)
+    no_ev_rec["evidence_artifacts"] = []
     _record_case(
-        "negative_non_pending_initial_status",
+        "negative_approved_without_evidence",
         expected_pass=False,
         actual_violations=validate_decision_record(
-            bad_init_rec, schema, tuple_map, any_register_decision_pending=True
+            no_ev_rec, schema, tuple_map, any_register_decision_pending=True
         )[0],
-        required_code="INVALID_INITIAL_STATUS",
+        required_code="MISSING_EVIDENCE_ARTIFACTS",
     )
 
     # 12. Negativo: 4-tupla divergente do registro canônico (D01 com AK-PD-01 em vez de AK-PD-02).
@@ -1179,20 +1159,18 @@ def run_self_test(
         required_code="REGISTER_TUPLE_MISMATCH",
     )
 
-    # 13. Negativo: tentativa de promover ou remover cada uma das 5 travas enquanto D01–D15 está PENDING.
-    lock_mutations: tuple[tuple[str, str, str], ...] = (
-        ("IMPLEMENTATION", "AUTHORIZED", "IMPLEMENTATION = NOT_AUTHORIZED"),
-        ("PRODUCTION_CONFIG", "GENERATED", "PRODUCTION_CONFIG = NOT_GENERATED"),
-        ("BUILD", "AUTHORIZED", "BUILD = NOT_AUTHORIZED"),
-        ("HARDWARE_PCR_TRUST_ANCHORS", "SELECTED", "HARDWARE/PCR/TRUST_ANCHORS = NOT_SELECTED"),
-        ("FREEZE", "AUTHORIZED", "FREEZE = NOT_AUTHORIZED"),
+    # 13. Negativo: tentativa de promover cada uma das 6 travas enquanto D01–D15 está PENDING.
+    lock_mutations: tuple[tuple[str, str], ...] = (
+        ("IMPLEMENTATION", "AUTHORIZED"),
+        ("PRODUCTION_CONFIG", "GENERATED"),
+        ("BUILD", "AUTHORIZED"),
+        ("TESTS", "PASSED"),
+        ("HOMOLOGATION", "ESTABLISHED"),
+        ("FREEZE", "AUTHORIZED"),
     )
-    for lock_key, bad_value, token_to_remove in lock_mutations:
+    for lock_key, bad_value in lock_mutations:
         mutated_rec = copy.deepcopy(approved_record_with_locks)
         mutated_rec["pre_implementation_locks"][lock_key] = bad_value
-        mutated_rec["lock_tokens"] = [
-            tok for tok in mutated_rec["lock_tokens"] if tok != token_to_remove
-        ]
         _record_case(
             f"negative_lock_relaxed_{lock_key.lower()}",
             expected_pass=False,
@@ -1202,7 +1180,19 @@ def run_self_test(
             required_code="PREMATURE_LOCK_RELAXATION",
         )
 
-    # 14. Negativo: registro com decisão fora de PENDING.
+    # 14. Negativo: hardware_selection_status promovido para SELECTED.
+    hw_selected_rec = copy.deepcopy(approved_record_with_locks)
+    hw_selected_rec["hardware_selection_status"] = "SELECTED"
+    _record_case(
+        "negative_hardware_selection_promoted",
+        expected_pass=False,
+        actual_violations=validate_decision_record(
+            hw_selected_rec, schema, tuple_map, any_register_decision_pending=True
+        )[0],
+        required_code="PREMATURE_LOCK_RELAXATION",
+    )
+
+    # 15. Negativo: registro com decisão fora de PENDING.
     mutated_reg_dec = copy.deepcopy(register)
     mutated_reg_dec["decisions"][0]["status"] = "APPROVED"
     _record_case(
@@ -1214,7 +1204,7 @@ def run_self_test(
         required_code="DECISION_NOT_PENDING",
     )
 
-    # 15. Negativo: registro com trava adulterada.
+    # 16. Negativo: registro com trava adulterada.
     mutated_reg_lock = copy.deepcopy(register)
     mutated_reg_lock["locks"]["IMPLEMENTATION"] = "AUTHORIZED"
     _record_case(

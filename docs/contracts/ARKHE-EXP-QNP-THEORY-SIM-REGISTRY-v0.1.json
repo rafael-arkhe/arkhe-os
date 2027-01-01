@@ -4,8 +4,8 @@
   "version": "0.1.0",
   "status": "SPECIFIED_DRAFT",
   "track": "EXP-QNP-ROUND2-PR-A",
-  "title": "ARKHE-EXP-QNP-THEORY-SIM-REGISTRY-v0.1 — Registro Normativo Fail-Closed das 13 Frentes Teóricas, Numéricas e Pendente (Rodada 2)",
-  "description": "Registro normativo fail-closed em modo somente leitura para as 13 frentes teóricas, numéricas e de referência pendente da Auditoria Rodada 2 de Nanofotônica Quântica Experimental (Frentes 6, 9, 10, 11, 12, 14, 18, 21, 22, 23, 24, 26 e 27, incluindo quarentena da referência pendente arXiv:2612.39872v1). Impõe teto epistêmico estrito em LITERATURE_REVIEW / ANALYTICAL_MODEL / NUMERICAL_FEM, bloqueia qualquer promoção silenciosa para substrato de teste, dispositivo fabricado, homologação ou elegibilidade de autoridade, e separa explicitamente no PR B as 4 frentes de bancada de materiais/sensores (13, 15, 16, 17) sob fronteira H03/MT50apLf6HA.",
+  "title": "ARKHE-EXP-QNP-THEORY-SIM-REGISTRY-v0.1 — Política Secundária Consolidada de Teoria, Simulação e Quarentena (Rodada 2)",
+  "description": "Contrato normativo fail-closed em modo somente leitura preservado para política de teto epistêmico (LITERATURE_REVIEW / ANALYTICAL_MODEL / NUMERICAL_FEM), disciplina VVUQ e quarentena da referência pendente arXiv:2612.39872v1. Todas as 17 frentes da Auditoria Rodada 2 (Frentes 6, 9–18, 21–24 e 26–27) pertencem exclusivamente ao catálogo canônico docs/contracts/ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1.json, sem entradas duplicadas nem ponteiros mortos para PR B.",
   "source_artifact": "artifacts/4c417385-e402-45b4-a05d-dc870c093dcc/experimental-quantum-nanophotonics-round2-audit.md",
   "audit_baseline": {
     "audit_round": 2,
@@ -15,8 +15,8 @@
     "parent_evidence_contract_id": "ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1",
     "prior_registered_count": 0,
     "round2_total_fronts_audited": 17,
-    "pr_a_registered_fronts_count": 13,
-    "pr_b_deferred_fronts_count": 4
+    "local_duplicated_fronts_count": 0,
+    "canonical_registry_fronts_count": 17
   },
   "evidence_tier_policy": {
     "allowed_tiers": [
@@ -60,9 +60,9 @@
   "invariants": [
     {
       "id": "EXP-QNP-TS-I01",
-      "name": "Completude Exata das 13 Frentes Teóricas/Numéricas/Pendente",
-      "rule": "O registro deve declarar exatamente as 13 frentes [6, 9, 10, 11, 12, 14, 18, 21, 22, 23, 24, 26, 27], sem omissões, duplicatas ou mistura com as 4 frentes de bancada [13, 15, 16, 17].",
-      "fail_closed_criterion": "Qualquer omissão, duplicação ou inclusão de frente fora do conjunto fechado de 13 frentes dispara erro FAIL_CLOSED."
+      "name": "Ausência de Entradas Duplicadas Frente ao Catálogo Canônico",
+      "rule": "As 17 frentes da Rodada 2 pertencem exclusivamente ao catálogo canônico ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1.json; este registro secundário mantém fronts=[] para preservar unicidade global de front_id.",
+      "fail_closed_criterion": "Qualquer reintrodução de front_id em fronts dispara erro FAIL_CLOSED."
     },
     {
       "id": "EXP-QNP-TS-I02",
@@ -96,9 +96,9 @@
     },
     {
       "id": "EXP-QNP-TS-I07",
-      "name": "Não-Duplicação de Fronteiras e Escopo Diferido do PR B",
-      "rule": "Mantém não-substituição frente a Reality Compiler (yCnepnbMC1c), Fotônica CPO (3GLRNV1z9q4), Computação Quântica (iY9itmBSEs0) e Hardware R&D H03 (MT50apLf6HA), registrando as 4 frentes de bancada [13, 15, 16, 17] como diferidas para o PR B (<= 2 arquivos novos por PR).",
-      "fail_closed_criterion": "Adulteração das fronteiras ou omissão de deferred_scope.pr_b_materials_sensors_bench falha nos testes consumidores."
+      "name": "Não-Duplicação de Fronteiras e Referência Canônica Sem Ponteiros Mortos",
+      "rule": "Mantém não-substituição frente a Reality Compiler (yCnepnbMC1c), Fotônica CPO (3GLRNV1z9q4), Computação Quântica (iY9itmBSEs0) e Hardware R&D H03 (MT50apLf6HA), apontando exclusivamente para o catálogo canônico existente ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1.json sem ponteiros mortos para PR B.",
+      "fail_closed_criterion": "Adulteração das fronteiras, reintrodução de deferred_scope morto ou divergência em canonical_owner_contract falha nos testes consumidores."
     }
   ],
   "vvuq_discipline": {
@@ -148,273 +148,16 @@
       "epistemic_note": "Referência sinalizada como pendente na Auditoria Rodada 2 (arkhe-os@14ac3fa); mantida em quarentena fail-closed sem promoção a evidência experimental ou homologação até verificação independente do manuscrito."
     }
   ],
-  "fronts": [
-    {
-      "front_id": "FRONT-6",
-      "front_number": 6,
-      "classification": "THEORY_SIM_PENDING_BUCKET",
-      "evidence_tier": "NUMERICAL_FEM",
-      "allowed_evidence_tiers": [
-        "LITERATURE_REVIEW",
-        "ANALYTICAL_MODEL",
-        "NUMERICAL_FEM"
-      ],
-      "protocol_homologation_status": "NOT_HOMOLOGATED",
-      "authority_eligible": false,
-      "device_fabricated": false,
-      "experimental_snr_measured": false,
-      "chip_electrical_photoresponse_measured": false,
-      "simulation_equals_hardware": false,
-      "source_verification_status": "REGISTERED_NON_EXPERIMENTAL_BASELINE",
-      "epistemic_boundary": "Frente 6 confinada ao registro teórico/numérico da Rodada 2: proibida promoção para substrato de teste, dispositivo fabricado, SNR experimental ou homologação."
+  "fronts": [],
+  "canonical_owner_contract": {
+    "contract_id": "ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1",
+    "contract_path": "docs/contracts/ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1.json",
+    "test_path": "tests/test_exp_qnp_theory_sim_bench_registry_contract.py",
+    "consolidation_status": "CONSOLIDATED_NO_DUPLICATE_FRONTS",
+    "explicit_boundary": {
+      "domain_id": "H03",
+      "loop_id": "MT50apLf6HA"
     },
-    {
-      "front_id": "FRONT-9",
-      "front_number": 9,
-      "classification": "THEORY_SIM_PENDING_BUCKET",
-      "evidence_tier": "NUMERICAL_FEM",
-      "allowed_evidence_tiers": [
-        "LITERATURE_REVIEW",
-        "ANALYTICAL_MODEL",
-        "NUMERICAL_FEM"
-      ],
-      "protocol_homologation_status": "NOT_HOMOLOGATED",
-      "authority_eligible": false,
-      "device_fabricated": false,
-      "experimental_snr_measured": false,
-      "chip_electrical_photoresponse_measured": false,
-      "simulation_equals_hardware": false,
-      "source_verification_status": "REGISTERED_NON_EXPERIMENTAL_BASELINE",
-      "epistemic_boundary": "Frente 9 confinada ao registro teórico/numérico da Rodada 2: proibida promoção para substrato de teste, dispositivo fabricado, SNR experimental ou homologação."
-    },
-    {
-      "front_id": "FRONT-10",
-      "front_number": 10,
-      "classification": "THEORY_SIM_PENDING_BUCKET",
-      "evidence_tier": "ANALYTICAL_MODEL",
-      "allowed_evidence_tiers": [
-        "LITERATURE_REVIEW",
-        "ANALYTICAL_MODEL",
-        "NUMERICAL_FEM"
-      ],
-      "protocol_homologation_status": "NOT_HOMOLOGATED",
-      "authority_eligible": false,
-      "device_fabricated": false,
-      "experimental_snr_measured": false,
-      "chip_electrical_photoresponse_measured": false,
-      "simulation_equals_hardware": false,
-      "source_verification_status": "REGISTERED_NON_EXPERIMENTAL_BASELINE",
-      "epistemic_boundary": "Frente 10 confinada ao registro teórico/numérico da Rodada 2: proibida promoção para substrato de teste, dispositivo fabricado, SNR experimental ou homologação."
-    },
-    {
-      "front_id": "FRONT-11",
-      "front_number": 11,
-      "classification": "THEORY_SIM_PENDING_BUCKET",
-      "evidence_tier": "NUMERICAL_FEM",
-      "allowed_evidence_tiers": [
-        "LITERATURE_REVIEW",
-        "ANALYTICAL_MODEL",
-        "NUMERICAL_FEM"
-      ],
-      "protocol_homologation_status": "NOT_HOMOLOGATED",
-      "authority_eligible": false,
-      "device_fabricated": false,
-      "experimental_snr_measured": false,
-      "chip_electrical_photoresponse_measured": false,
-      "simulation_equals_hardware": false,
-      "source_verification_status": "REGISTERED_NON_EXPERIMENTAL_BASELINE",
-      "epistemic_boundary": "Frente 11 confinada ao registro teórico/numérico da Rodada 2: proibida promoção para substrato de teste, dispositivo fabricado, SNR experimental ou homologação."
-    },
-    {
-      "front_id": "FRONT-12",
-      "front_number": 12,
-      "classification": "THEORY_SIM_PENDING_BUCKET",
-      "evidence_tier": "ANALYTICAL_MODEL",
-      "allowed_evidence_tiers": [
-        "LITERATURE_REVIEW",
-        "ANALYTICAL_MODEL",
-        "NUMERICAL_FEM"
-      ],
-      "protocol_homologation_status": "NOT_HOMOLOGATED",
-      "authority_eligible": false,
-      "device_fabricated": false,
-      "experimental_snr_measured": false,
-      "chip_electrical_photoresponse_measured": false,
-      "simulation_equals_hardware": false,
-      "source_verification_status": "REGISTERED_NON_EXPERIMENTAL_BASELINE",
-      "epistemic_boundary": "Frente 12 confinada ao registro teórico/numérico da Rodada 2: proibida promoção para substrato de teste, dispositivo fabricado, SNR experimental ou homologação."
-    },
-    {
-      "front_id": "FRONT-14",
-      "front_number": 14,
-      "classification": "THEORY_SIM_PENDING_BUCKET",
-      "evidence_tier": "NUMERICAL_FEM",
-      "allowed_evidence_tiers": [
-        "LITERATURE_REVIEW",
-        "ANALYTICAL_MODEL",
-        "NUMERICAL_FEM"
-      ],
-      "protocol_homologation_status": "NOT_HOMOLOGATED",
-      "authority_eligible": false,
-      "device_fabricated": false,
-      "experimental_snr_measured": false,
-      "chip_electrical_photoresponse_measured": false,
-      "simulation_equals_hardware": false,
-      "source_verification_status": "REGISTERED_NON_EXPERIMENTAL_BASELINE",
-      "epistemic_boundary": "Frente 14 confinada ao registro teórico/numérico da Rodada 2: proibida promoção para substrato de teste, dispositivo fabricado, SNR experimental ou homologação."
-    },
-    {
-      "front_id": "FRONT-18",
-      "front_number": 18,
-      "classification": "THEORY_SIM_PENDING_BUCKET",
-      "evidence_tier": "NUMERICAL_FEM",
-      "allowed_evidence_tiers": [
-        "LITERATURE_REVIEW",
-        "ANALYTICAL_MODEL",
-        "NUMERICAL_FEM"
-      ],
-      "protocol_homologation_status": "NOT_HOMOLOGATED",
-      "authority_eligible": false,
-      "device_fabricated": false,
-      "experimental_snr_measured": false,
-      "chip_electrical_photoresponse_measured": false,
-      "simulation_equals_hardware": false,
-      "source_verification_status": "REGISTERED_NON_EXPERIMENTAL_BASELINE",
-      "epistemic_boundary": "Frente 18 confinada ao registro teórico/numérico da Rodada 2: proibida promoção para substrato de teste, dispositivo fabricado, SNR experimental ou homologação."
-    },
-    {
-      "front_id": "FRONT-21",
-      "front_number": 21,
-      "classification": "THEORY_SIM_PENDING_BUCKET",
-      "evidence_tier": "ANALYTICAL_MODEL",
-      "allowed_evidence_tiers": [
-        "LITERATURE_REVIEW",
-        "ANALYTICAL_MODEL",
-        "NUMERICAL_FEM"
-      ],
-      "protocol_homologation_status": "NOT_HOMOLOGATED",
-      "authority_eligible": false,
-      "device_fabricated": false,
-      "experimental_snr_measured": false,
-      "chip_electrical_photoresponse_measured": false,
-      "simulation_equals_hardware": false,
-      "source_verification_status": "REGISTERED_NON_EXPERIMENTAL_BASELINE",
-      "epistemic_boundary": "Frente 21 confinada ao registro teórico/numérico da Rodada 2: proibida promoção para substrato de teste, dispositivo fabricado, SNR experimental ou homologação."
-    },
-    {
-      "front_id": "FRONT-22",
-      "front_number": 22,
-      "classification": "THEORY_SIM_PENDING_BUCKET",
-      "evidence_tier": "NUMERICAL_FEM",
-      "allowed_evidence_tiers": [
-        "LITERATURE_REVIEW",
-        "ANALYTICAL_MODEL",
-        "NUMERICAL_FEM"
-      ],
-      "protocol_homologation_status": "NOT_HOMOLOGATED",
-      "authority_eligible": false,
-      "device_fabricated": false,
-      "experimental_snr_measured": false,
-      "chip_electrical_photoresponse_measured": false,
-      "simulation_equals_hardware": false,
-      "source_verification_status": "REGISTERED_NON_EXPERIMENTAL_BASELINE",
-      "epistemic_boundary": "Frente 22 confinada ao registro teórico/numérico da Rodada 2: proibida promoção para substrato de teste, dispositivo fabricado, SNR experimental ou homologação."
-    },
-    {
-      "front_id": "FRONT-23",
-      "front_number": 23,
-      "classification": "THEORY_SIM_PENDING_BUCKET",
-      "evidence_tier": "ANALYTICAL_MODEL",
-      "allowed_evidence_tiers": [
-        "LITERATURE_REVIEW",
-        "ANALYTICAL_MODEL",
-        "NUMERICAL_FEM"
-      ],
-      "protocol_homologation_status": "NOT_HOMOLOGATED",
-      "authority_eligible": false,
-      "device_fabricated": false,
-      "experimental_snr_measured": false,
-      "chip_electrical_photoresponse_measured": false,
-      "simulation_equals_hardware": false,
-      "source_verification_status": "REGISTERED_NON_EXPERIMENTAL_BASELINE",
-      "epistemic_boundary": "Frente 23 confinada ao registro teórico/numérico da Rodada 2: proibida promoção para substrato de teste, dispositivo fabricado, SNR experimental ou homologação."
-    },
-    {
-      "front_id": "FRONT-24",
-      "front_number": 24,
-      "classification": "THEORY_SIM_PENDING_BUCKET",
-      "evidence_tier": "NUMERICAL_FEM",
-      "allowed_evidence_tiers": [
-        "LITERATURE_REVIEW",
-        "ANALYTICAL_MODEL",
-        "NUMERICAL_FEM"
-      ],
-      "protocol_homologation_status": "NOT_HOMOLOGATED",
-      "authority_eligible": false,
-      "device_fabricated": false,
-      "experimental_snr_measured": false,
-      "chip_electrical_photoresponse_measured": false,
-      "simulation_equals_hardware": false,
-      "source_verification_status": "REGISTERED_NON_EXPERIMENTAL_BASELINE",
-      "epistemic_boundary": "Frente 24 confinada ao registro teórico/numérico da Rodada 2: proibida promoção para substrato de teste, dispositivo fabricado, SNR experimental ou homologação."
-    },
-    {
-      "front_id": "FRONT-26",
-      "front_number": 26,
-      "classification": "THEORY_SIM_PENDING_BUCKET",
-      "evidence_tier": "ANALYTICAL_MODEL",
-      "allowed_evidence_tiers": [
-        "LITERATURE_REVIEW",
-        "ANALYTICAL_MODEL",
-        "NUMERICAL_FEM"
-      ],
-      "protocol_homologation_status": "NOT_HOMOLOGATED",
-      "authority_eligible": false,
-      "device_fabricated": false,
-      "experimental_snr_measured": false,
-      "chip_electrical_photoresponse_measured": false,
-      "simulation_equals_hardware": false,
-      "source_verification_status": "REGISTERED_NON_EXPERIMENTAL_BASELINE",
-      "epistemic_boundary": "Frente 26 confinada ao registro teórico/numérico da Rodada 2: proibida promoção para substrato de teste, dispositivo fabricado, SNR experimental ou homologação."
-    },
-    {
-      "front_id": "FRONT-27",
-      "front_number": 27,
-      "classification": "THEORY_SIM_PENDING_BUCKET",
-      "evidence_tier": "LITERATURE_REVIEW",
-      "allowed_evidence_tiers": [
-        "LITERATURE_REVIEW",
-        "ANALYTICAL_MODEL",
-        "NUMERICAL_FEM"
-      ],
-      "protocol_homologation_status": "NOT_HOMOLOGATED",
-      "authority_eligible": false,
-      "device_fabricated": false,
-      "experimental_snr_measured": false,
-      "chip_electrical_photoresponse_measured": false,
-      "simulation_equals_hardware": false,
-      "source_verification_status": "PENDING_SOURCE_VERIFICATION",
-      "epistemic_boundary": "Frente 27 confinada ao registro teórico/numérico/pendente da Rodada 2 (vinculada à quarentena de referências pendentes): proibida promoção para evidência experimental ou homologação."
-    }
-  ],
-  "deferred_scope": {
-    "pr_b_materials_sensors_bench": {
-      "contract_id": "ARKHE-EXP-QNP-MATERIALS-SENSORS-BENCH-CONTRACT-v0.1",
-      "contract_path": "docs/contracts/ARKHE-EXP-QNP-MATERIALS-SENSORS-BENCH-CONTRACT-v0.1.json",
-      "test_path": "tests/test_exp_qnp_materials_sensors_bench_contract.py",
-      "required_consumer_test": "tests/test_exp_qnp_materials_sensors_bench_contract.py::test_blocks_lab_bench_industrial_promotion",
-      "front_numbers": [
-        13,
-        15,
-        16,
-        17
-      ],
-      "explicit_boundary": {
-        "domain_id": "H03",
-        "loop_id": "MT50apLf6HA"
-      },
-      "status": "DEFERRED_TO_SUBSEQUENT_PR",
-      "rationale": "Separado no PR B sequencial para respeitar o teto mecânico de <= 2 arquivos novos por PR e isolar a fronteira de bancada de materiais/sensores (Frentes 13, 15, 16 e 17) frente a H03/MT50apLf6HA."
-    }
+    "rationale": "Todas as 17 frentes da Rodada 2 (incluindo as 13 teóricas/numéricas/pendente e as 4 de bancada 13, 15, 16 e 17 sob fronteira H03/MT50apLf6HA) pertencem exclusivamente ao catálogo canônico ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1.json, eliminando duplicatas de front_id e o ponteiro morto de PR B."
   }
 }

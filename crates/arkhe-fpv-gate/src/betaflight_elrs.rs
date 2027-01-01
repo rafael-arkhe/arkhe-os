@@ -326,6 +326,7 @@ fn parse_aux_directive(tokens: &[&str], line_no: usize) -> Result<AuxRule, Fligh
         aux_channel,
         range_start,
         range_end,
+        dir: 0,
     })
 }
 

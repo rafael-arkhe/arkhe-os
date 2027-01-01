@@ -420,7 +420,7 @@ Para impedir escalação estrutural de autoridade por design, os **8 recursos/op
 | ID | Bloqueio de Rastreabilidade | Condição de Desbloqueio | Status |
 | --- | --- | --- | --- |
 | `AND-TR-B01` | Revisão independente da matriz de rastreabilidade (`Gate A`) | Aprovação independente do rascunho `TRACEABILITY_MATRIX_DRAFT_COMPLETE_FOR_REVIEW`. | `OPEN_BLOCKER` |
-| `AND-TR-B02` | Contrato de identidade e confiança Binder pendente | Publicação e revisão de `ARKHE-ANDROID17-IDENTITY-AND-BINDER-TRUST-CONTRACT-v0.1`. | `OPEN_BLOCKER` |
+| `AND-TR-B02` | Revisão independente e verificação executável do contrato de identidade e confiança Binder (`SPECIFIED_DRAFT` já publicado) | Revisão independente de `ARKHE-ANDROID17-IDENTITY-AND-BINDER-TRUST-CONTRACT-v0.1` (publicado em `SPECIFIED_DRAFT`, `CLOSED_NORMATIVE_DRAFT_ONLY`) e fechamento operacional de `AND-ID-B01..AND-ID-B15` com execução de `AND-ID-N001..AND-ID-N018` e `BND-N001..BND-N010` (`NOT_RUN`). | `OPEN_BLOCKER` |
 | `AND-TR-B03` | Fechamento completo dos contratos AIDL (`PARTIALLY_MAPPED`) | Especificação integral de assinaturas, erros e versionamento de `com.arkhe.android.update`. | `OPEN_BLOCKER` |
 | `AND-TR-B04` | Compilação AIDL não executada | Execução verificada da baseline de compilação AIDL (`AIDL_COMPILATION_NOT_RUN`). | `OPEN_BLOCKER` |
 | `AND-TR-B05` | Grafo Soong não validado | Análise formal de `Android.bp` e dependências em árvore AOSP 17 (`SOONG_GRAPH = NOT_VALIDATED`). | `OPEN_BLOCKER` |
@@ -466,7 +466,7 @@ Para impedir escalação estrutural de autoridade por design, os **8 recursos/op
 3. **Nenhum teste negativo foi executado em runtime:** `Testes negativos = 28_DEFINED_NOT_RUN` (todos em `NOT_RUN`).
 4. **Nenhum dispositivo/SoC alvo foi selecionado:** `DEVICE_TARGET_NOT_SELECTED`.
 5. **Homologação e validação AGI/ASI não foram estabelecidas:** `HOMOLOGATION_NOT_ESTABLISHED` e `AGI/ASI_VALIDATION = NOT_ESTABLISHED`.
-6. **Contratos AIDL parcialmente mapeados:** `Contratos AIDL = PARTIALLY_MAPPED`, aguardando o contrato de identidade e confiança Binder.
+6. **Contratos AIDL parcialmente mapeados:** `Contratos AIDL = PARTIALLY_MAPPED`; os rascunhos normativos de identidade/confiança Binder e Fase 1 já foram publicados em `SPECIFIED_DRAFT`, aguardando revisão independente, compilação AIDL (`AIDL_COMPILATION_NOT_RUN`) e validação Soong (`SOONG_GRAPH = NOT_VALIDATED`).
 
 ### 8.3 Regras de Mudança
 
@@ -476,10 +476,35 @@ Para impedir escalação estrutural de autoridade por design, os **8 recursos/op
 
 ### 8.4 Próximo Artefato Recomendado
 
-- **Artefato Recomendado:** **`ARKHE-ANDROID17-IDENTITY-AND-BINDER-TRUST-CONTRACT-v0.1`**
-- **Axiomas Obrigatórios do Próximo Artefato:**
+- **Estado de Publicação do Artefato Anteriormente Recomendado:** **`ARKHE-ANDROID17-IDENTITY-AND-BINDER-TRUST-CONTRACT-v0.1`** (`docs/contracts/ARKHE-ANDROID17-IDENTITY-AND-BINDER-TRUST-CONTRACT-v0.1.md`) **já foi publicado** em status **`SPECIFIED_DRAFT`** (`CLOSED_NORMATIVE_DRAFT_ONLY`), integrando o conjunto sincronizado de **16 contratos registrados** na fonte única de verdade **`docs/contracts/android17-id-registry-and-reconciliation-v0.1.json`** (permanecendo `AND-TR-B02` como `OPEN_BLOCKER` até revisão independente e verificação executável).
+- **Próximo Marco Operacional Recomendado:** revisão independente da arquitetura e da matriz (`Gate A` / `AND-TR-B01` / `AND-B04`) seguida do fechamento estático de `Gate B` (revisão dos contratos em `SPECIFIED_DRAFT`, validação de grafo Soong `SOONG_GRAPH = NOT_VALIDATED` e travamento determinístico de revisões `FULL_REPOSITORY_REVISION_LOCK_PENDING`), mantendo integralmente `OPEN_BLOCKER`, `DEVICE_TARGET_NOT_SELECTED`, `IMPLEMENTATION_NOT_AUTHORIZED` e `FREEZE_NOT_AUTHORIZED`.
+- **Axiomas Obrigatórios Preservados na Fronteira Binder/AIDL:**
   - **`IDENTITY != AUTHORITY`** — A identidade de chamador (UID, PID, pacote ou contexto `SELinux`) autentica quem solicita, mas nunca confere autoridade operacional sem decisão explícita de `ActionGate` (`P2`).
   - **`TRANSPORT != AUTHORIZATION`** — O fato de uma chamada trafegar pelo barramento Binder/AIDL (`com.arkhe.android.update`) nunca implica autorização de efeito ou elevação de privilégio.
+
+#### Registro Canônico de Contratos Android 17 Sincronizados (17 Artefatos Registrados)
+
+<!-- BEGIN: ANDROID17-REGISTERED-CONTRACTS -->
+| Chave no Registro | Identificador Canônico (`doc_id`) | Caminho no Repositório | Status / Papel Normativo |
+| --- | --- | --- | --- |
+| `architecture` | `ARKHE-ANDROID-ARKHE-AGI-ASI-ARCHITECTURE-v0.1` | `docs/contracts/ARKHE-ANDROID-ARKHE-AGI-ASI-ARCHITECTURE-v0.1.md` | `SPECIFIED_DRAFT` — Especificação arquitetural pai (`AND-I01..I15`, `AND-T01..T28`, `AND-HD-01..16`, `AND-B01..B16`). |
+| `traceability_matrix` | `ARKHE-ANDROID17-ARCHITECTURE-TRACEABILITY-MATRIX-v0.1` | `docs/contracts/ARKHE-ANDROID17-ARCHITECTURE-TRACEABILITY-MATRIX-v0.1.md` | `SPECIFIED_DRAFT` — Matriz de rastreabilidade bidirecional (`AND-NT-001..028`, `COV-01..12`, `AND-TR-B01..B15`). |
+| `binder_delegation_revocation` | `ARKHE-ANDROID17-BINDER-IDENTITY-DELEGATION-AND-REVOCATION-CONTRACT-v0.1` | `docs/contracts/ARKHE-ANDROID17-BINDER-IDENTITY-DELEGATION-AND-REVOCATION-CONTRACT-v0.1.md` | `SPECIFIED_DRAFT` — Contrato de identidade Binder, delegação e revogação (`ID-I01..I07`, `AND-DR-NT-001..020`, `B01..B12`). |
+| `homologation_protocol` | `ARKHE-ANDROID17-HOMOLOGATION-AND-DEVICE-QUALIFICATION-v0.1` | `docs/contracts/ARKHE-ANDROID17-HOMOLOGATION-AND-DEVICE-QUALIFICATION-v0.1.md` | `SPECIFIED_DRAFT` — Protocolo normativo de travamento QPR2, seleção agnóstica de hardware e homologação (`DOM-01..16`). |
+| `identity_binder_trust` | `ARKHE-ANDROID17-IDENTITY-AND-BINDER-TRUST-CONTRACT-v0.1` | `docs/contracts/ARKHE-ANDROID17-IDENTITY-AND-BINDER-TRUST-CONTRACT-v0.1.md` | `SPECIFIED_DRAFT` — Contrato de identidade e fronteira de confiança Binder/AIDL (`AND-ID-I01..I12`, `AND-ID-N001..N018`, `BND-N001..N010`). |
+| `phase1_integration` | `ARKHE-ANDROID17-PHASE1-INTEGRATION-CONTRACTS-v0.1` | `docs/contracts/ARKHE-ANDROID17-PHASE1-INTEGRATION-CONTRACTS-v0.1.md` | `SPECIFIED_DRAFT` — Contratos de integração Fase 1 Android 17 QPR2 + GKI (`A17-I01..I10`, `E1..E5`, `A17-B01..B12`). |
+| `aidl_compilation_baseline` | `ARKHE-ANDROID17-AIDL-CONTRACT-COMPILATION-BASELINE-v0.1` | `docs/contracts/ARKHE-ANDROID17-AIDL-CONTRACT-COMPILATION-BASELINE-v0.1.md` | `SPECIFIED_DRAFT` — Baseline de compilação AIDL Android 17 QPR2 (`AIDL-I01..I07`, `AIDL-C001..C018`, `AIDL-N001..N006`). |
+| `qpr2_lock_device_gate` | `ARKHE-OS-ANDROID17-QPR2-LOCK-AND-DEVICE-GATE-v0.1` | `docs/contracts/android17-qpr2-lock-and-device-gate-v0.1.json` | `SPECIFIED_DRAFT` — Schema JSON Draft 2020-12 de lock de manifesto QPR2 e critérios agnósticos `AND-DEV-CRIT-01..08`. |
+| `selinux_native_recovery` | `ARKHE-ANDROID17-SELINUX-AND-NATIVE-RECOVERY-CONTRACT-v0.1` | `docs/contracts/ARKHE-ANDROID17-SELINUX-AND-NATIVE-RECOVERY-CONTRACT-v0.1.md` | `SPECIFIED_DRAFT` — Contrato SSOT de políticas SELinux `system_ext` (`AND-B07`) e recuperação nativa (`AND-B09`; `AND-SR-*`). |
+| `verification_privacy_attestation_quotas` | `ARKHE-ANDROID17-VERIFICATION-PRIVACY-ATTESTATION-QUOTAS-CONTRACT-v0.1` | `docs/contracts/ARKHE-ANDROID17-VERIFICATION-PRIVACY-ATTESTATION-QUOTAS-CONTRACT-v0.1.md` | `SPECIFIED_DRAFT` — Contrato SSOT consolidado cobrindo `AND-B10..AND-B13` (`AND-VQ-I01..I12`, `AND-VQ-NT-001..012`, `AND-VQ-B01..B06`). |
+| `authority_capability_issuance` | `ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1` | `docs/contracts/ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1.md` | `SPECIFIED_DRAFT` — Contrato de emissão de autoridade e capacidades SPT-Txn (`AUT-I01..I10`, `AND-ISS-N001..N006`, `AUT-NT-001..012`, `AUT-B01..B08`). |
+| `gm45k_baseline` | `ARKHE-GM45K-FACTORY-KERNEL-AND-BINDER-BASELINE-v0.1` | `docs/contracts/ARKHE-GM45K-FACTORY-KERNEL-AND-BINDER-BASELINE-v0.1.md` | `SPECIFIED_DRAFT` — Baseline documental de fábrica, kernel/GKI/KMI e Binder para referência GM45K (`GM-I01..I12`, `GM-TM-01..07`, `GM-CLOSE-01..05`). |
+| `gki_kmi_non_modification` | `ARKHE-ANDROID17-GKI-KMI-NON-MODIFICATION-CONTRACT-v0.1` | `docs/contracts/ARKHE-ANDROID17-GKI-KMI-NON-MODIFICATION-CONTRACT-v0.1.md` | `SPECIFIED_DRAFT` — Contrato SSOT de não-modificação GKI/KMI e fronteira *userspace-only* `system_ext` (`AND-B08`; `AND-GKI-*`). |
+| `aos_bridge_mapping` | `ANDROID17-AOS-BRIDGE-MAPPING-v0.1` | `docs/contracts/android17-aos-bridge-mapping-v0.1.json` | `SPECIFIED_DRAFT` — Mapeamento normativo *fail-closed* para `AOS-AUTH-001`, `AOS-EFFECT-001` e `AOS-RECOVERY-001`. |
+| `spt_txn_issuance_schema` | `ARKHE-ANDROID17-SPT-TXN-ISSUANCE-v0.1` | `docs/contracts/android17-spt-txn-issuance-v0.1.schema.json` | `SPECIFIED_DRAFT` — Schema JSON Draft 2020-12 fechado (`additionalProperties: false`) para envelopes SPT-Txn. |
+| `gm45k_readonly_inventory_schema` | `GM45K-READONLY-INVENTORY-BUNDLE-SCHEMA` | `docs/contracts/gm45k-readonly-inventory-bundle-v0.1.schema.json` | `SPECIFIED_DRAFT` — Schema JSON Draft 2020-12 fechado (`additionalProperties: false`) para inventário somente leitura da referência GM45K. |
+| `homologation_envelope_schema` | `ARKHE-ANDROID17-HOMOLOGATION-ENVELOPE-v0.1` | `docs/contracts/android17-homologation-envelope-v0.1.schema.json` | `SPECIFIED_DRAFT` — Schema JSON Draft 2020-12 fechado (`additionalProperties: false`) do envelope de homologação individual Android 17 (`DOM-01..16`, `EV-01..18`, handoff `AACA`). |
+<!-- END: ANDROID17-REGISTERED-CONTRACTS -->
 
 ---
 

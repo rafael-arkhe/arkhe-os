@@ -323,9 +323,10 @@ def test_contracts_guard_workflow_enforces_homologation_verifier_and_suite() -> 
     assert (
         "python3 -O scripts/verify_aos_homologation_package.py --self-test --json" in workflow_text
     )
+    assert "python3 -O scripts/verify_aos_post_g0_fixtures.py --self-test --json" in workflow_text
     assert (
         "python3 -O scripts/verify_aos_homologation_package.py --verify-post-g0-fixtures --json"
-        in workflow_text
+        not in workflow_text
     )
 
 

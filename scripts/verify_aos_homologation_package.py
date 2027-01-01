@@ -48,7 +48,12 @@ _SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
+import verify_aos_post_g0_fixtures as post_g0_verifier  # noqa: E402
 import verify_aos_pqc_transition_policy as pqc_policy  # noqa: E402
+from verify_aos_post_g0_fixtures import (  # noqa: E402
+    DEFAULT_CORPUS_REL as DEFAULT_POST_G0_FIXTURES_REL,
+)
+from verify_aos_post_g0_fixtures import POST_G0_CONTRACT_SCHEMAS  # noqa: E402
 
 PACKAGE_ID = "AOS-HOMOLOGATION-PACKAGE"
 PACKAGE_VERSION = "0.1.0-draft"
@@ -164,37 +169,20 @@ AGI_GO_F0_BLOCKERS: tuple[str, ...] = (
 )
 AGI_GO_SCAN_SKIP_DIRS: frozenset[str] = frozenset({".git", "target"})
 
-DEFAULT_POST_G0_FIXTURES_REL = Path("docs/contracts/fixtures/aos-post-g0-fixtures-v0.1.json")
-POST_G0_CONTRACT_SCHEMAS: dict[str, str] = {
-    "AOS-HW-001": "docs/contracts/AOS-HW-001.schema.json",
-    "AOS-BOOT-001": "docs/contracts/AOS-BOOT-001.schema.json",
-    "AOS-PROC-001": "docs/contracts/AOS-PROC-001.schema.json",
-    "AOS-MEM-001": "docs/contracts/AOS-MEM-001.schema.json",
-    "AOS-IPC-001": "docs/contracts/AOS-IPC-001.schema.json",
-    "AOS-DEV-001": "docs/contracts/AOS-DEV-001.schema.json",
-    "AOS-FS-001": "docs/contracts/AOS-FS-001.schema.json",
-    "AOS-EVIDENCE-001": "docs/contracts/AOS-EVIDENCE-001.schema.json",
-}
-POST_G0_G0_CONTRACTS_UNTOUCHED: tuple[str, ...] = (
-    "AOS-AUTH-001",
-    "AOS-EFFECT-001",
-    "AOS-RECOVERY-001",
-)
-EXPECTED_POST_G0_CORPUS_TOP_LOCKS: dict[str, str] = {
-    "schema_version": "aos.post_g0.fixtures.v0.1",
-    "corpus_id": "AOS-POST-G0-FIXTURES-v0.1",
-    "substrate": CANONICAL_SUBSTRATE,
-    "json_schema_draft": JSON_SCHEMA_DRAFT_2020_12,
-}
-EXPECTED_POST_G0_CORPUS_LOCKS: dict[str, str] = {
-    "epistemic_status": "SPECIFIED_DRAFT",
-    "implementation_status": "NOT_AUTHORIZED",
-    "tests_status": "NOT_RUN",
-    "homologation_status": "NOT_ESTABLISHED",
-    "reproduction_status": "PENDING",
-    "freeze_status": "FREEZE_NOT_AUTHORIZED",
-    "pref_pei_epistemic_lock": PREF_PEI_DISCLAIMER,
-    "json_schema_accepted_ne_homologated": "JSON_SCHEMA_ACCEPTED != HOMOLOGATION_ESTABLISHED",
+_POST_G0_VIOLATION_CODE_MAP: dict[str, str] = {
+    "CONTRACT_CATALOG_MISMATCH": "POST_G0_CONTRACT_COVERAGE_INVALID",
+    "CONTRACT_FIXTURE_CATALOG_MISMATCH": "POST_G0_FIXTURE_COVERAGE_INVALID",
+    "CORPUS_METADATA_INVALID": "POST_G0_EPISTEMIC_LOCK_VIOLATED",
+    "EPISTEMIC_LOCK_VIOLATED": "POST_G0_EPISTEMIC_LOCK_VIOLATED",
+    "FIXTURE_CASE_INVALID": "POST_G0_EXPECTATION_MISMATCH",
+    "FIXTURE_EXPECTED_INVALID_PASSED": "POST_G0_EXPECTATION_MISMATCH",
+    "FIXTURE_EXPECTED_VALID_FAILED": "POST_G0_EXPECTATION_MISMATCH",
+    "INCOMPLETE_CONTRACT_COVERAGE": "POST_G0_CONTRACT_COVERAGE_INVALID",
+    "INCOMPLETE_FIXTURE_COVERAGE": "POST_G0_FIXTURE_COVERAGE_INVALID",
+    "POST_G0_DIGEST_MISMATCH": "POST_G0_DIGEST_MISMATCH",
+    "POST_G0_SCHEMA_DIGEST_MISMATCH": "POST_G0_SCHEMA_DIGEST_MISMATCH",
+    "SCHEMA_VALIDATION_FAILED": "POST_G0_SCHEMA_INVALID",
+    "UNKNOWN_FIELD_REJECTED": "POST_G0_SCHEMA_INVALID",
 }
 
 
@@ -1763,364 +1751,66 @@ def verify_agi_go_f0(repo_root: Path) -> VerificationReport:
     )
 
 
-def compute_canonical_json_sha256(payload: Any) -> str:
-    """Calcula SHA-256 determinístico (`sha256:<hex>`) sobre JSON canônico compacto UTF-8."""
-    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode(
-        "utf-8"
-    )
-    return f"sha256:{hashlib.sha256(encoded).hexdigest()}"
-
-
 def verify_post_g0_fixtures(
     repo_root: Path,
     fixtures_path: Path | None = None,
 ) -> VerificationReport:
-    """Valida em modo fail-closed o corpus canônico pós-G0 (`AOS-FX-001..040`, 8 contratos)."""
-    resolved_root = repo_root.resolve()
-    if not resolved_root.is_dir():
-        raise HomologationVerifierError(
-            "POST_G0_REPO_ROOT_INVALID",
-            f"raiz de repositório ausente ou inválida: {repo_root.as_posix()}",
+    """Delega a validação fail-closed do corpus pós-G0 ao motor canônico `verify_aos_post_g0_fixtures`."""
+    try:
+        canonical_report = post_g0_verifier.verify_post_g0_fixtures(
+            repo_root,
+            fixtures_path=fixtures_path,
         )
+    except post_g0_verifier.PostG0VerifierError as exc:
+        raise HomologationVerifierError(exc.code, str(exc)) from exc
 
-    target_fixtures = (
-        fixtures_path.resolve()
-        if fixtures_path is not None
-        else (resolved_root / DEFAULT_POST_G0_FIXTURES_REL)
+    mapped_violations = _dedupe_and_sort_violations(
+        [
+            Violation(
+                _POST_G0_VIOLATION_CODE_MAP.get(v.code, v.code),
+                v.message,
+            )
+            for v in canonical_report.violations
+        ]
     )
-    corpus, corpus_sha256 = load_strict_json_file(target_fixtures)
-    violations: list[Violation] = []
-
-    # 1. Travas epistêmicas e metadados fechados do corpus.
-    for key, expected_val in EXPECTED_POST_G0_CORPUS_TOP_LOCKS.items():
-        observed = corpus.get(key)
-        if observed != expected_val:
-            violations.append(
-                Violation(
-                    "POST_G0_EPISTEMIC_LOCK_VIOLATED",
-                    f"campo obrigatório {key!r} divergente no corpus pós-G0: "
-                    f"esperado {expected_val!r}, obtido {observed!r}",
-                )
-            )
-
-    raw_ep_locks = corpus.get("epistemic_locks")
-    ep_locks: dict[str, Any] = raw_ep_locks if isinstance(raw_ep_locks, dict) else {}
-    if not isinstance(raw_ep_locks, dict):
-        violations.append(
-            Violation(
-                "POST_G0_EPISTEMIC_LOCK_VIOLATED",
-                "bloco obrigatório epistemic_locks ausente ou inválido no corpus pós-G0",
-            )
-        )
-    else:
-        for key, expected_val in EXPECTED_POST_G0_CORPUS_LOCKS.items():
-            observed = ep_locks.get(key)
-            if observed != expected_val:
-                violations.append(
-                    Violation(
-                        "POST_G0_EPISTEMIC_LOCK_VIOLATED",
-                        f"campo obrigatório epistemic_locks.{key!r} divergente no corpus pós-G0: "
-                        f"esperado {expected_val!r}, obtido {observed!r}",
-                    )
-                )
-
-    raw_contracts = corpus.get("contracts")
-    expected_contracts = list(POST_G0_CONTRACT_SCHEMAS.keys())
-    declared_contracts = (
-        [entry.get("contract_id") for entry in raw_contracts if isinstance(entry, dict)]
-        if isinstance(raw_contracts, list)
-        else []
+    cov = canonical_report.coverage_summary or {}
+    ep_locks = cov.get("epistemic_locks") if isinstance(cov.get("epistemic_locks"), dict) else {}
+    per_contract = (
+        cov.get("per_contract_counts") if isinstance(cov.get("per_contract_counts"), dict) else {}
     )
-    if declared_contracts != expected_contracts:
-        violations.append(
-            Violation(
-                "POST_G0_CONTRACT_COVERAGE_INVALID",
-                f"contracts divergente: esperado {expected_contracts!r}, "
-                f"obtido {declared_contracts!r}",
-            )
-        )
+    live_schema_digests = {
+        POST_G0_CONTRACT_SCHEMAS[cid]: digest
+        for cid, digest in sorted(canonical_report.schema_sha256.items())
+        if cid in POST_G0_CONTRACT_SCHEMAS
+    }
+    cases_failed = int(cov.get("cases_failed", 0))
+    cases_passed = int(cov.get("cases_passed", 0))
+    cases_total = int(cov.get("cases_total", cases_passed + cases_failed))
+    passed = canonical_report.passed and len(mapped_violations) == 0 and cases_failed == 0
 
-    declared_fixture_catalog = corpus.get("fixture_catalog")
-    if (
-        not isinstance(declared_fixture_catalog, list)
-        or tuple(declared_fixture_catalog) != REQUIRED_FIXTURES
-    ):
-        violations.append(
-            Violation(
-                "POST_G0_FIXTURE_COVERAGE_INVALID",
-                "fixture_catalog deve listar exatamente AOS-FX-001..040 em ordem canônica",
-            )
-        )
-
-    # 2. Validação Draft 2020-12 e digests SHA-256 dos 8 schemas pós-G0.
-    canonical_digests = corpus.get("canonical_digests")
-    declared_schema_digests = (
-        canonical_digests.get("schema_sha256")
-        if isinstance(canonical_digests, dict)
-        and isinstance(canonical_digests.get("schema_sha256"), dict)
-        else {}
-    )
-    if set(declared_schema_digests.keys()) != set(POST_G0_CONTRACT_SCHEMAS.values()):
-        violations.append(
-            Violation(
-                "POST_G0_SCHEMA_DIGEST_MISMATCH",
-                "canonical_digests.schema_sha256 deve listar exatamente os 8 schemas pós-G0",
-            )
-        )
-
-    validators: dict[str, Draft202012Validator] = {}
-    live_schema_digests: dict[str, str] = {}
-    for contract_id, rel_schema in POST_G0_CONTRACT_SCHEMAS.items():
-        abs_schema = resolved_root / rel_schema
-        try:
-            schema_obj, live_digest = load_strict_json_file(abs_schema)
-        except HomologationVerifierError as exc:
-            violations.append(
-                Violation(
-                    "POST_G0_SCHEMA_INVALID",
-                    f"falha ao carregar schema {rel_schema}: {exc}",
-                )
-            )
-            continue
-
-        live_schema_digests[rel_schema] = live_digest
-        declared_digest = declared_schema_digests.get(rel_schema)
-        if declared_digest != live_digest:
-            violations.append(
-                Violation(
-                    "POST_G0_SCHEMA_DIGEST_MISMATCH",
-                    f"digest SHA-256 divergente para {rel_schema}: "
-                    f"declarado={declared_digest!r}, calculado={live_digest!r}",
-                )
-            )
-
-        if schema_obj.get("$schema") != JSON_SCHEMA_DRAFT_2020_12:
-            violations.append(
-                Violation(
-                    "POST_G0_SCHEMA_INVALID",
-                    f"{rel_schema}: $schema deve ser {JSON_SCHEMA_DRAFT_2020_12!r}",
-                )
-            )
-        try:
-            Draft202012Validator.check_schema(schema_obj)
-        except SchemaError as exc:
-            violations.append(
-                Violation(
-                    "POST_G0_SCHEMA_INVALID",
-                    f"{rel_schema}: schema Draft 2020-12 inválido: {exc.message}",
-                )
-            )
-            continue
-
-        _check_all_object_nodes_closed(schema_obj, f"/{contract_id}", violations)
-        validators[contract_id] = Draft202012Validator(schema_obj)
-
-    # 3. Cobertura fechada AOS-FX-001..040 e validação cruzada de todos os casos.
-    raw_cases = corpus.get("cases")
-    seen_fixture_ids: set[str] = set()
-    seen_case_ids: set[str] = set()
-    pos_by_contract: dict[str, int] = {cid: 0 for cid in POST_G0_CONTRACT_SCHEMAS}
-    neg_by_contract: dict[str, int] = {cid: 0 for cid in POST_G0_CONTRACT_SCHEMAS}
-    cases_total = 0
-    cases_passed = 0
-    cases_failed = 0
-
-    if not isinstance(raw_cases, list) or len(raw_cases) == 0:
-        violations.append(
-            Violation(
-                "POST_G0_FIXTURE_COVERAGE_INVALID",
-                "campo cases ausente ou vazio no corpus pós-G0",
-            )
-        )
-    else:
-        for case_idx, case in enumerate(raw_cases):
-            cases_total += 1
-            if not isinstance(case, dict):
-                cases_failed += 1
-                violations.append(
-                    Violation(
-                        "POST_G0_EXPECTATION_MISMATCH",
-                        f"cases[{case_idx}] deve ser objeto JSON",
-                    )
-                )
-                continue
-
-            case_id = case.get("case_id")
-            contract_id = case.get("contract_id")
-            schema_path_rel = case.get("schema_path")
-            fid = case.get("fixture_id")
-            expected_valid = case.get("expected_valid")
-            declared_payload_sha = case.get("payload_sha256")
-            payload = case.get("payload")
-
-            case_ok = True
-            if not _is_non_empty_str(case_id):
-                case_ok = False
-                violations.append(
-                    Violation(
-                        "POST_G0_FIXTURE_COVERAGE_INVALID",
-                        f"cases[{case_idx}] sem case_id válido",
-                    )
-                )
-            elif case_id in seen_case_ids:
-                case_ok = False
-                violations.append(
-                    Violation(
-                        "POST_G0_FIXTURE_COVERAGE_INVALID",
-                        f"case_id duplicado no corpus pós-G0: {case_id}",
-                    )
-                )
-            else:
-                seen_case_ids.add(case_id)
-
-            if not isinstance(fid, str) or fid not in REQUIRED_FIXTURES:
-                case_ok = False
-                violations.append(
-                    Violation(
-                        "POST_G0_FIXTURE_COVERAGE_INVALID",
-                        f"case {case_id!r} declara fixture_id inválido: {fid!r}",
-                    )
-                )
-            else:
-                seen_fixture_ids.add(fid)
-
-            if not isinstance(contract_id, str) or contract_id not in POST_G0_CONTRACT_SCHEMAS:
-                case_ok = False
-                violations.append(
-                    Violation(
-                        "POST_G0_CONTRACT_COVERAGE_INVALID",
-                        f"case {case_id!r} declara contract_id desconhecido: {contract_id!r}",
-                    )
-                )
-                cases_failed += 1
-                continue
-
-            if schema_path_rel != POST_G0_CONTRACT_SCHEMAS[contract_id]:
-                case_ok = False
-                violations.append(
-                    Violation(
-                        "POST_G0_SCHEMA_INVALID",
-                        f"case {case_id!r}: schema_path {schema_path_rel!r} diverge de "
-                        f"{POST_G0_CONTRACT_SCHEMAS[contract_id]!r}",
-                    )
-                )
-
-            if not isinstance(expected_valid, bool):
-                case_ok = False
-                violations.append(
-                    Violation(
-                        "POST_G0_EXPECTATION_MISMATCH",
-                        f"case {case_id!r}: expected_valid deve ser booleano",
-                    )
-                )
-                cases_failed += 1
-                continue
-
-            if not isinstance(payload, dict):
-                case_ok = False
-                violations.append(
-                    Violation(
-                        "POST_G0_EXPECTATION_MISMATCH",
-                        f"case {case_id!r}: payload deve ser objeto JSON",
-                    )
-                )
-                cases_failed += 1
-                continue
-
-            computed_payload_sha = compute_canonical_json_sha256(payload)
-            if not _is_valid_sha256_prefixed(declared_payload_sha) or (
-                declared_payload_sha != computed_payload_sha
-            ):
-                case_ok = False
-                violations.append(
-                    Violation(
-                        "POST_G0_DIGEST_MISMATCH",
-                        f"case {case_id!r}: payload_sha256 divergente "
-                        f"(declarado={declared_payload_sha!r}, calculado={computed_payload_sha!r})",
-                    )
-                )
-
-            validator = validators.get(contract_id)
-            if validator is None:
-                case_ok = False
-                violations.append(
-                    Violation(
-                        "POST_G0_SCHEMA_INVALID",
-                        f"case {case_id!r}: validador ausente para {contract_id}",
-                    )
-                )
-            else:
-                observed_valid = validator.is_valid(payload)
-                if observed_valid != expected_valid:
-                    case_ok = False
-                    violations.append(
-                        Violation(
-                            "POST_G0_EXPECTATION_MISMATCH",
-                            f"case {case_id!r} ({contract_id}): esperado expected_valid="
-                            f"{expected_valid}, obtido {observed_valid}",
-                        )
-                    )
-
-            if expected_valid:
-                pos_by_contract[contract_id] += 1
-            else:
-                neg_by_contract[contract_id] += 1
-
-            if case_ok:
-                cases_passed += 1
-            else:
-                cases_failed += 1
-
-    if seen_fixture_ids != set(REQUIRED_FIXTURES):
-        missing = sorted(set(REQUIRED_FIXTURES) - seen_fixture_ids)
-        violations.append(
-            Violation(
-                "POST_G0_FIXTURE_COVERAGE_INVALID",
-                "cobertura canônica AOS-FX-001..040 incompleta: "
-                f"observadas={len(seen_fixture_ids)}, ausentes={missing}",
-            )
-        )
-
-    if corpus.get("total_cases") != cases_total:
-        violations.append(
-            Violation(
-                "POST_G0_FIXTURE_COVERAGE_INVALID",
-                f"total_cases declarado ({corpus.get('total_cases')!r}) diverge do observado ({cases_total})",
-            )
-        )
-
-    for contract_id in POST_G0_CONTRACT_SCHEMAS:
-        if pos_by_contract[contract_id] == 0 or neg_by_contract[contract_id] == 0:
-            violations.append(
-                Violation(
-                    "POST_G0_CONTRACT_COVERAGE_INVALID",
-                    f"contrato {contract_id} exige casos positivos e negativos "
-                    f"(pos={pos_by_contract[contract_id]}, neg={neg_by_contract[contract_id]})",
-                )
-            )
-
-    sorted_violations = _dedupe_and_sort_violations(violations)
-    passed = len(sorted_violations) == 0 and cases_failed == 0
     return VerificationReport(
         mode="post_g0_fixtures",
         passed=passed,
         status="VERIFIED_POST_G0_FIXTURES" if passed else "REJECTED_FAIL_CLOSED",
-        schema_path=target_fixtures.as_posix(),
-        schema_sha256=corpus_sha256,
-        violations=sorted_violations,
+        schema_path=canonical_report.corpus_path,
+        schema_sha256=canonical_report.corpus_sha256,
+        violations=mapped_violations,
         post_g0_fixtures_summary={
             "cases_failed": cases_failed,
             "cases_passed": cases_passed,
             "cases_total": cases_total,
             "contract_case_counts": {
-                cid: {"negative": neg_by_contract[cid], "positive": pos_by_contract[cid]}
+                cid: {
+                    "negative": int(per_contract.get(cid, {}).get("negative", 0)),
+                    "positive": int(per_contract.get(cid, {}).get("positive", 0)),
+                }
                 for cid in sorted(POST_G0_CONTRACT_SCHEMAS)
             },
             "corpus_path": DEFAULT_POST_G0_FIXTURES_REL.as_posix(),
-            "corpus_sha256": corpus_sha256,
+            "corpus_sha256": canonical_report.corpus_sha256,
             "epistemic_status": ep_locks.get("epistemic_status"),
-            "fixtures_count": len(seen_fixture_ids),
-            "fixtures_expected": len(REQUIRED_FIXTURES),
+            "fixtures_count": int(cov.get("fixtures_covered_count", 0)),
+            "fixtures_expected": int(cov.get("fixtures_expected_count", len(REQUIRED_FIXTURES))),
             "freeze_status": ep_locks.get("freeze_status"),
             "homologation_status": ep_locks.get("homologation_status"),
             "implementation_status": ep_locks.get("implementation_status"),

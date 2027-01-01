@@ -176,10 +176,8 @@ jobs:
           python3 -O scripts/verify_asi_control_conformance.py --check-schema --json
           python3 -O scripts/verify_asi_control_conformance.py --self-test --json
 
-      - name: Run AOS homologation package verifier self-test and post-G0 fixtures corpus check (fail-closed)
-        run: |
-          python3 -O scripts/verify_aos_homologation_package.py --self-test --json
-          python3 -O scripts/verify_aos_homologation_package.py --verify-post-g0-fixtures --json
+      - name: Run AOS homologation package verifier self-test (fail-closed)
+        run: python3 -O scripts/verify_aos_homologation_package.py --self-test --json
 
       - name: Run AOS post-G0 fixtures verifier self-test (fail-closed)
         run: python3 -O scripts/verify_aos_post_g0_fixtures.py --self-test --json

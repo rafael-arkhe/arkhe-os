@@ -345,13 +345,14 @@ def test_cli_verifier_self_test_and_ci_wiring(tmp_path: Path) -> None:
     assert checks["locks"]["status"] == "PASS"
     verify_arkhe_linux_contracts = _load_arkhe_linux_verifier_module()
     lock_contracts = verify_arkhe_linux_contracts.ARKHE_LINUX_LOCK_CONTRACTS
-    assert len(lock_contracts) >= 14, (
+    assert len(lock_contracts) >= 15, (
         "FAIL_CLOSED: piso mínimo de contratos em ARKHE_LINUX_LOCK_CONTRACTS violado "
-        f"(obtido={len(lock_contracts)}, esperado>=14)."
+        f"(obtido={len(lock_contracts)}, esperado>=15)."
     )
     for required_contract in (
         Path("docs/contracts/ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001.md"),
-        Path("docs/contracts/ARKHE-LINUX-UPDATE-RECOVERY-AND-VARIANTS-CONTRACT-v0.1.md"),
+        Path("docs/contracts/ARKHE-LINUX-UPDATE-AND-RECOVERY-CONTRACT-v0.1.md"),
+        Path("docs/contracts/ARKHE-LINUX-VARIANTS-EDGE-WSL-CONTRACT-v0.1.md"),
     ):
         assert required_contract in lock_contracts, (
             "FAIL_CLOSED: contrato obrigatório ausente em ARKHE_LINUX_LOCK_CONTRACTS: "

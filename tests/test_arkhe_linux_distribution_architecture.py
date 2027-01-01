@@ -19,12 +19,10 @@ modelo de ameaças (`AL-T01..AL-T14`), política de construção reproduzível, 
 
 from __future__ import annotations
 
-import importlib.util
+import ast
 import json
 import re
-import sys
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -32,15 +30,10 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1.md")
 ADR_BASE_DISTRO_REL_PATH = Path("docs/contracts/ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001.md")
 BASELINE_STATUS_REL_PATH = Path("docs/contracts/arkhe-linux-baseline-status-v0.1.json")
+VERIFIER_CLI_REL_PATH = Path("tools/scripts/verify_arkhe_linux_contracts.py")
 RFC_0001_REL_PATH = Path("docs/rfcs/RFC-0001-ArkheOS-Distro.md")
 PC_INSTALL_REL_PATH = Path("docs/PC_INSTALLATION.md")
-CLI_VERIFIER_REL_PATH = Path("tools/scripts/verify_arkhe_linux_contracts.py")
 HARDWARE_BOOT_MATRIX_JSON_NAME = "arkhe-linux-hardware-boot-matrix-v0.1.json"
-F0_MD_CONTRACT_GLOBS: tuple[str, ...] = (
-    "ARKHE-LINUX*.md",
-    "ARKHE-BOOT*.md",
-    "ADR-ARKHE-LINUX*.md",
-)
 
 REQUIRED_ADR_BASE_DISTRO_TOKENS: tuple[str, ...] = (
     "ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001",
@@ -86,7 +79,8 @@ REQUIRED_BASELINE_PUBLISHED_F0_PATHS: tuple[str, ...] = (
     "docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json",
     "docs/contracts/ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md",
     "docs/contracts/ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1.md",
-    "docs/contracts/ARKHE-LINUX-UPDATE-RECOVERY-AND-VARIANTS-CONTRACT-v0.1.md",
+    "docs/contracts/ARKHE-LINUX-UPDATE-AND-RECOVERY-CONTRACT-v0.1.md",
+    "docs/contracts/ARKHE-LINUX-VARIANTS-EDGE-WSL-CONTRACT-v0.1.md",
     *REQUIRED_DNS_SCHEMA_PATHS,
 )
 
@@ -202,8 +196,12 @@ REQUIRED_CHILD_CONTRACTS: tuple[tuple[str, str], ...] = (
         "docs/contracts/ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md",
     ),
     (
-        "ARKHE-LINUX-UPDATE-RECOVERY-AND-VARIANTS-CONTRACT-v0.1",
-        "docs/contracts/ARKHE-LINUX-UPDATE-RECOVERY-AND-VARIANTS-CONTRACT-v0.1.md",
+        "ARKHE-LINUX-UPDATE-AND-RECOVERY-CONTRACT-v0.1",
+        "docs/contracts/ARKHE-LINUX-UPDATE-AND-RECOVERY-CONTRACT-v0.1.md",
+    ),
+    (
+        "ARKHE-LINUX-VARIANTS-EDGE-WSL-CONTRACT-v0.1",
+        "docs/contracts/ARKHE-LINUX-VARIANTS-EDGE-WSL-CONTRACT-v0.1.md",
     ),
 )
 
@@ -240,7 +238,8 @@ REQUIRED_UBUNTU_2604_DECISION_TOKENS: tuple[str, ...] = (
 REQUIRED_SECTION_91_SYNC_TOKENS: tuple[str, ...] = (
     "### 9.1 Estado dos Contratos F0 Materializados e Próximos Passos Recomendados",
     "já se encontra materializado em rascunho normativo (`SPECIFIED_DRAFT`) e indexado na Seção 12",
-    "ARKHE-LINUX-UPDATE-RECOVERY-AND-VARIANTS-CONTRACT-v0.1",
+    "ARKHE-LINUX-UPDATE-AND-RECOVERY-CONTRACT-v0.1",
+    "ARKHE-LINUX-VARIANTS-EDGE-WSL-CONTRACT-v0.1",
 )
 REQUIRED_CROSSWALK_SECTION_HEADING = "Crosswalk de Planos e Invariantes F0"
 REQUIRED_CROSSWALK_PLANES: tuple[str, ...] = ("P7", "P8", "P9")
@@ -879,10 +878,10 @@ def validate_arkhe_linux_baseline_status_manifest(repo_root: Path) -> None:
                 f"base_distribution.decision_record_section deve ser '§2.1', "
                 f"encontrado {base_distro.get('decision_record_section')!r}"
             )
-        if base_distro.get("decision_record_mode") != "DEDICATED_ADR_WITH_ARCHITECTURE_SUMMARY":
+        if base_distro.get("decision_record_mode") != "DEDICATED_ADR_SYNCED_WITH_INLINE_SUBSECTION":
             errors.append(
                 "base_distribution.decision_record_mode deve ser "
-                "'DEDICATED_ADR_WITH_ARCHITECTURE_SUMMARY', encontrado "
+                "'DEDICATED_ADR_SYNCED_WITH_INLINE_SUBSECTION', encontrado "
                 f"{base_distro.get('decision_record_mode')!r}"
             )
 
@@ -1198,105 +1197,168 @@ def _clone_workspace_docs_to_tmp(tmp_path: Path) -> tuple[Path, Path, Path]:
     return paths[0], paths[1], paths[2]
 
 
-def _load_arkhe_linux_lock_contract_paths() -> set[str]:
-    """Carrega o conjunto canônico `ARKHE_LINUX_LOCK_CONTRACTS` do verificador CLI."""
-    script_path = REPO_ROOT / CLI_VERIFIER_REL_PATH
-    spec = importlib.util.spec_from_file_location("verify_arkhe_linux_contracts", script_path)
-    if spec is None or spec.loader is None:
+def _extract_verifier_lock_contract_paths(verifier_path: Path) -> set[str]:
+    """Extrai via AST os caminhos registrados em ARKHE_LINUX_LOCK_CONTRACTS sem dependências externas."""
+    if not verifier_path.is_file():
         raise ValueError(
-            f"FAIL_CLOSED: não foi possível carregar {CLI_VERIFIER_REL_PATH.as_posix()}"
+            f"FAIL_CLOSED: verificador CLI ausente para paridade SSOT: {verifier_path.as_posix()}"
         )
-    module: Any = importlib.util.module_from_spec(spec)
-    sys.modules["verify_arkhe_linux_contracts"] = module
-    spec.loader.exec_module(module)
-    lock_contracts = getattr(module, "ARKHE_LINUX_LOCK_CONTRACTS", None)
-    if not isinstance(lock_contracts, dict) or not lock_contracts:
-        raise ValueError(
-            "FAIL_CLOSED: ARKHE_LINUX_LOCK_CONTRACTS ausente ou vazio em verify_arkhe_linux_contracts.py"
-        )
-    return {Path(rel).as_posix() for rel in lock_contracts}
+    tree = ast.parse(verifier_path.read_text(encoding="utf-8"), filename=str(verifier_path))
+    for node in tree.body:
+        dict_node: ast.Dict | None = None
+        if (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id == "ARKHE_LINUX_LOCK_CONTRACTS"
+            and isinstance(node.value, ast.Dict)
+        ):
+            dict_node = node.value
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                if (
+                    isinstance(target, ast.Name)
+                    and target.id == "ARKHE_LINUX_LOCK_CONTRACTS"
+                    and isinstance(node.value, ast.Dict)
+                ):
+                    dict_node = node.value
+                    break
+        if dict_node is not None:
+            extracted: set[str] = set()
+            for key in dict_node.keys:
+                if (
+                    isinstance(key, ast.Call)
+                    and isinstance(key.func, ast.Name)
+                    and key.func.id == "Path"
+                    and len(key.args) == 1
+                    and isinstance(key.args[0], ast.Constant)
+                    and isinstance(key.args[0].value, str)
+                ):
+                    extracted.add(key.args[0].value)
+            if not extracted:
+                raise ValueError(
+                    "FAIL_CLOSED: ARKHE_LINUX_LOCK_CONTRACTS vazio ou inválido no verificador CLI"
+                )
+            return extracted
+    raise ValueError("FAIL_CLOSED: ARKHE_LINUX_LOCK_CONTRACTS não encontrado no verificador CLI")
 
 
-def validate_arkhe_linux_f0_md_contract_inventory_parity(repo_root: Path) -> None:
-    """Falha fechado se houver qualquer contrato .md órfão, duplicado ou omitido na Fase F0.
+def _extract_section_12_1_md_paths(arch_text: str) -> set[str]:
+    """Extrai caminhos .md da subseção §12.1 de ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1.md."""
+    marker = "### 12.1 "
+    start = arch_text.find(marker)
+    if start == -1:
+        return set()
+    tail = arch_text[start + len(marker) :]
+    next_heading = re.search(r"^##\s+", tail, flags=re.MULTILINE)
+    section_block = tail[: next_heading.start()] if next_heading is not None else tail
+    found: set[str] = set()
+    for raw_line in section_block.splitlines():
+        line = raw_line.strip()
+        if not line.startswith("|"):
+            continue
+        cells = [cell.strip().strip("`") for cell in line.strip("|").split("|")]
+        if len(cells) >= 2 and cells[1].startswith("docs/contracts/") and cells[1].endswith(".md"):
+            found.add(cells[1])
+    return found
 
-    Exige igualdade exata entre:
-    1. Todos os `docs/contracts/{ARKHE-LINUX,ARKHE-BOOT,ADR-ARKHE-LINUX}*.md` em disco;
-    2. Todos os caminhos `.md` indexados em `published_f0_contracts` (sem duplicatas);
-    3. Todas as chaves em `verify_arkhe_linux_contracts.ARKHE_LINUX_LOCK_CONTRACTS`.
-    """
+
+def validate_arkhe_linux_contracts_ssot_parity(repo_root: Path) -> None:
+    """Valida paridade 1:1 fail-closed contra contratos órfãos entre disco, §12, baseline-status e --check-locks."""
     contracts_dir = repo_root / "docs/contracts"
-    if not contracts_dir.is_dir():
-        raise ValueError("FAIL_CLOSED: diretório docs/contracts ausente")
+    disk_md_contracts = {
+        p.relative_to(repo_root).as_posix()
+        for pattern in ("ADR-ARKHE-LINUX-*.md", "ARKHE-LINUX-*.md", "ARKHE-BOOT-*.md")
+        for p in contracts_dir.glob(pattern)
+    }
+    disk_json_schemas = {
+        p.relative_to(repo_root).as_posix() for p in contracts_dir.glob("ARKHE-LINUX-*.schema.json")
+    }
+    if not disk_md_contracts:
+        raise ValueError("FAIL_CLOSED: nenhum contrato Markdown ARKHE-LINUX encontrado em disco")
 
-    disk_md = sorted(
-        {
-            path.relative_to(repo_root).as_posix()
-            for pattern in F0_MD_CONTRACT_GLOBS
-            for path in contracts_dir.glob(pattern)
-            if path.is_file()
-        }
-    )
-    if not disk_md:
-        raise ValueError(
-            "FAIL_CLOSED: nenhum contrato .md ARKHE-LINUX/BOOT/ADR encontrado em disco"
-        )
-
-    manifest_path = repo_root / BASELINE_STATUS_REL_PATH
-    if not manifest_path.is_file():
-        raise ValueError(
-            f"FAIL_CLOSED: manifesto baseline-status ausente: {BASELINE_STATUS_REL_PATH.as_posix()}"
-        )
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    published_entries = manifest.get("published_f0_contracts")
-    if not isinstance(published_entries, list) or not published_entries:
-        raise ValueError("FAIL_CLOSED: bloco published_f0_contracts ausente ou vazio no manifesto")
-
-    published_md_list = [
-        item["path"]
-        for item in published_entries
-        if isinstance(item, dict)
-        and isinstance(item.get("path"), str)
-        and item["path"].endswith(".md")
-    ]
     errors: list[str] = []
-    if len(published_md_list) != len(set(published_md_list)):
-        seen: set[str] = set()
-        dups = sorted({p for p in published_md_list if p in seen or seen.add(p)})
-        errors.append(f"entradas .md duplicadas em published_f0_contracts: {dups}")
 
-    disk_set = set(disk_md)
-    published_set = set(published_md_list)
-    lock_set = _load_arkhe_linux_lock_contract_paths()
-
-    if disk_set != published_set:
-        only_disk = sorted(disk_set - published_set)
-        only_pub = sorted(published_set - disk_set)
+    # 1. Paridade 1:1 com ARKHE_LINUX_LOCK_CONTRACTS (--check-locks)
+    lock_contracts = _extract_verifier_lock_contract_paths(repo_root / VERIFIER_CLI_REL_PATH)
+    orphan_from_locks = sorted(disk_md_contracts - lock_contracts)
+    stale_in_locks = sorted(lock_contracts - disk_md_contracts)
+    if orphan_from_locks:
         errors.append(
-            "divergência entre docs/contracts/{ARKHE-LINUX,ARKHE-BOOT,ADR-ARKHE-LINUX}*.md em disco "
-            f"e published_f0_contracts (órfãos em disco={only_disk}, ausentes em disco={only_pub})"
+            "contrato órfão em disco fora de ARKHE_LINUX_LOCK_CONTRACTS (--check-locks): "
+            f"{orphan_from_locks}"
+        )
+    if stale_in_locks:
+        errors.append(
+            f"entrada obsoleta em ARKHE_LINUX_LOCK_CONTRACTS sem arquivo em disco: {stale_in_locks}"
         )
 
-    if disk_set != lock_set:
-        only_disk = sorted(disk_set - lock_set)
-        only_lock = sorted(lock_set - disk_set)
-        errors.append(
-            "divergência entre docs/contracts/{ARKHE-LINUX,ARKHE-BOOT,ADR-ARKHE-LINUX}*.md em disco "
-            f"e ARKHE_LINUX_LOCK_CONTRACTS (órfãos em disco={only_disk}, ausentes em disco={only_lock})"
-        )
+    # 2. Paridade 1:1 com published_f0_contracts em arkhe-linux-baseline-status-v0.1.json
+    baseline_path = repo_root / BASELINE_STATUS_REL_PATH
+    if not baseline_path.is_file():
+        errors.append(f"manifesto baseline-status ausente: {BASELINE_STATUS_REL_PATH.as_posix()}")
+    else:
+        baseline_data = json.loads(baseline_path.read_text(encoding="utf-8"))
+        published_entries = baseline_data.get("published_f0_contracts", [])
+        published_paths = [
+            item.get("path")
+            for item in published_entries
+            if isinstance(item, dict) and isinstance(item.get("path"), str)
+        ]
+        if len(published_paths) != len(set(published_paths)):
+            errors.append("caminhos duplicados detectados em published_f0_contracts")
+        published_md = {p for p in published_paths if p.endswith(".md")}
+        published_schemas = {p for p in published_paths if p.endswith(".schema.json")}
+        orphan_from_baseline_md = sorted(disk_md_contracts - published_md)
+        stale_in_baseline_md = sorted(published_md - disk_md_contracts)
+        orphan_from_baseline_schemas = sorted(disk_json_schemas - published_schemas)
+        stale_in_baseline_schemas = sorted(published_schemas - disk_json_schemas)
+        if orphan_from_baseline_md:
+            errors.append(
+                f"contrato órfão em disco fora de published_f0_contracts: {orphan_from_baseline_md}"
+            )
+        if stale_in_baseline_md:
+            errors.append(
+                "contrato obsoleto em published_f0_contracts sem arquivo em disco: "
+                f"{stale_in_baseline_md}"
+            )
+        if orphan_from_baseline_schemas:
+            errors.append(
+                "schema órfão em disco fora de published_f0_contracts: "
+                f"{orphan_from_baseline_schemas}"
+            )
+        if stale_in_baseline_schemas:
+            errors.append(
+                "schema obsoleto em published_f0_contracts sem arquivo em disco: "
+                f"{stale_in_baseline_schemas}"
+            )
 
-    if published_set != lock_set:
-        only_pub = sorted(published_set - lock_set)
-        only_lock = sorted(lock_set - published_set)
-        errors.append(
-            "divergência entre published_f0_contracts (.md) e ARKHE_LINUX_LOCK_CONTRACTS "
-            f"(apenas em published_f0_contracts={only_pub}, apenas em ARKHE_LINUX_LOCK_CONTRACTS={only_lock})"
-        )
+    # 3. Paridade 1:1 com §12 (AL-CHILD-CONTRACTS + §12.1) na arquitetura raiz
+    arch_path = repo_root / CONTRACT_REL_PATH
+    if not arch_path.is_file():
+        errors.append(f"contrato raiz ausente: {CONTRACT_REL_PATH.as_posix()}")
+    else:
+        arch_text = arch_path.read_text(encoding="utf-8")
+        child_rows = _extract_marked_table_rows(arch_text, "AL-CHILD-CONTRACTS")
+        section_12_md = {row[2].strip("`") for row in child_rows if len(row) >= 3}
+        section_12_md |= _extract_section_12_1_md_paths(arch_text)
+        expected_non_root_md = disk_md_contracts - {CONTRACT_REL_PATH.as_posix()}
+        orphan_from_section_12 = sorted(expected_non_root_md - section_12_md)
+        stale_in_section_12 = sorted(section_12_md - expected_non_root_md)
+        if orphan_from_section_12:
+            errors.append(
+                f"contrato órfão em disco fora de §12 (AL-CHILD-CONTRACTS / §12.1): "
+                f"{orphan_from_section_12}"
+            )
+        if stale_in_section_12:
+            errors.append(
+                f"entrada obsoleta em §12 (AL-CHILD-CONTRACTS / §12.1) sem arquivo em disco: "
+                f"{stale_in_section_12}"
+            )
 
     if errors:
         joined = "\n - ".join(errors)
         raise ValueError(
-            f"FAIL_CLOSED: violação de paridade do inventário de contratos F0 (.md):\n - {joined}"
+            f"FAIL_CLOSED: quebra de paridade SSOT 1:1 em contratos ARKHE-LINUX:\n - {joined}"
         )
 
 
@@ -1307,12 +1369,7 @@ def test_arkhe_linux_distribution_architecture_contract_fail_closed() -> None:
     validate_arkhe_linux_baseline_status_manifest(REPO_ROOT)
     validate_all_arkhe_linux_json_manifests_fail_closed(REPO_ROOT)
     validate_arkhe_linux_child_contracts_exist(REPO_ROOT)
-    validate_arkhe_linux_f0_md_contract_inventory_parity(REPO_ROOT)
-
-
-def test_f0_md_contracts_on_disk_match_published_f0_and_lock_contracts_fail_closed() -> None:
-    """Guarda consumidora fail-closed: igualdade exata entre disco, published_f0_contracts e ARKHE_LINUX_LOCK_CONTRACTS."""
-    validate_arkhe_linux_f0_md_contract_inventory_parity(REPO_ROOT)
+    validate_arkhe_linux_contracts_ssot_parity(REPO_ROOT)
 
 
 def test_child_contracts_and_crosswalk() -> None:
@@ -2070,58 +2127,95 @@ def test_fails_closed_when_baseline_json_omits_pcr_or_key_ceremony_or_reverts_co
         validate_arkhe_linux_baseline_status_manifest(tmp_path)
 
 
-def _clone_f0_md_contracts_and_baseline_to_tmp(tmp_path: Path) -> Path:
-    """Copia todos os contratos .md F0 e o manifesto baseline-status para tmp_path."""
-    src_dir = REPO_ROOT / "docs/contracts"
-    dst_dir = tmp_path / "docs/contracts"
-    dst_dir.mkdir(parents=True, exist_ok=True)
-    for pattern in (*F0_MD_CONTRACT_GLOBS, BASELINE_STATUS_REL_PATH.name):
-        for src in sorted(src_dir.glob(pattern)):
-            if src.is_file():
-                (dst_dir / src.name).write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
-    return dst_dir
+def _clone_ssot_parity_workspace(tmp_path: Path) -> Path:
+    """Clona contratos F0 (.md/.schema.json), baseline-status e verificador CLI para tmp_path."""
+    src_contracts = REPO_ROOT / "docs/contracts"
+    dst_contracts = tmp_path / "docs/contracts"
+    dst_contracts.mkdir(parents=True, exist_ok=True)
+    for pattern in (
+        "ADR-ARKHE-LINUX-*.md",
+        "ARKHE-LINUX-*.md",
+        "ARKHE-BOOT-*.md",
+        "ARKHE-LINUX-*.schema.json",
+        "arkhe-linux-baseline-status-v0.1.json",
+    ):
+        for src in sorted(src_contracts.glob(pattern)):
+            (dst_contracts / src.name).write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+
+    dst_verifier = tmp_path / VERIFIER_CLI_REL_PATH
+    dst_verifier.parent.mkdir(parents=True, exist_ok=True)
+    dst_verifier.write_text(
+        (REPO_ROOT / VERIFIER_CLI_REL_PATH).read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    return tmp_path
 
 
-@pytest.mark.parametrize(
-    "orphan_filename",
-    (
-        "ARKHE-LINUX-UPDATE-AND-RECOVERY-CONTRACT-v0.1.md",
-        "ARKHE-LINUX-VARIANTS-EDGE-WSL-CONTRACT-v0.1.md",
-    ),
-)
-def test_fails_closed_when_orphan_md_contract_exists_on_disk(
-    tmp_path: Path,
-    orphan_filename: str,
-) -> None:
-    """Reintroduzir qualquer contrato .md órfão (ex.: arquivos de #907) deve falhar fechado."""
-    dst_dir = _clone_f0_md_contracts_and_baseline_to_tmp(tmp_path)
-    (dst_dir / orphan_filename).write_text("# Contrato órfão duplicado\n", encoding="utf-8")
-
-    with pytest.raises(ValueError, match=re.escape(orphan_filename)):
-        validate_arkhe_linux_f0_md_contract_inventory_parity(tmp_path)
+def test_arkhe_linux_contracts_ssot_parity_1_to_1() -> None:
+    """Guarda SSOT 1:1: todo contrato ARKHE-LINUX em disco está sincronizado em §12, baseline-status e --check-locks."""
+    validate_arkhe_linux_contracts_ssot_parity(REPO_ROOT)
 
 
-def test_fails_closed_when_update_recovery_variants_omitted_from_published_f0_contracts(
-    tmp_path: Path,
-) -> None:
-    """Omitir ARKHE-LINUX-UPDATE-RECOVERY-AND-VARIANTS-CONTRACT-v0.1.md de published_f0_contracts deve falhar."""
-    dst_dir = _clone_f0_md_contracts_and_baseline_to_tmp(tmp_path)
-    baseline_file = dst_dir / BASELINE_STATUS_REL_PATH.name
-    data = json.loads(baseline_file.read_text(encoding="utf-8"))
-    target_path = "docs/contracts/ARKHE-LINUX-UPDATE-RECOVERY-AND-VARIANTS-CONTRACT-v0.1.md"
+def test_ssot_parity_fails_closed_on_orphan_markdown_contract(tmp_path: Path) -> None:
+    """Adicionar contrato órfão em docs/contracts/ sem registro SSOT deve falhar fechado."""
+    fake_repo = _clone_ssot_parity_workspace(tmp_path)
+    orphan_path = fake_repo / "docs/contracts/ARKHE-LINUX-ORPHAN-CONTRACT-v0.1.md"
+    orphan_path.write_text("# Contrato órfão não indexado\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="contrato órfão"):
+        validate_arkhe_linux_contracts_ssot_parity(fake_repo)
+
+
+def test_ssot_parity_fails_closed_when_contract_omitted_from_published_f0(tmp_path: Path) -> None:
+    """Omitir contrato publicado de published_f0_contracts deve falhar a paridade 1:1."""
+    fake_repo = _clone_ssot_parity_workspace(tmp_path)
+    baseline_path = fake_repo / BASELINE_STATUS_REL_PATH
+    data = json.loads(baseline_path.read_text(encoding="utf-8"))
+    target_rel = "docs/contracts/ARKHE-LINUX-VARIANTS-EDGE-WSL-CONTRACT-v0.1.md"
     data["published_f0_contracts"] = [
-        item for item in data["published_f0_contracts"] if item.get("path") != target_path
+        item for item in data["published_f0_contracts"] if item.get("path") != target_rel
     ]
-    baseline_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    baseline_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
-    with pytest.raises(ValueError, match=re.escape(target_path)):
-        validate_arkhe_linux_f0_md_contract_inventory_parity(tmp_path)
+    with pytest.raises(ValueError, match="fora de published_f0_contracts"):
+        validate_arkhe_linux_contracts_ssot_parity(fake_repo)
+
+
+def test_ssot_parity_fails_closed_when_contract_omitted_from_section_12(tmp_path: Path) -> None:
+    """Omitir contrato filho da tabela §12 (AL-CHILD-CONTRACTS) deve falhar a paridade 1:1."""
+    fake_repo = _clone_ssot_parity_workspace(tmp_path)
+    arch_path = fake_repo / CONTRACT_REL_PATH
+    filtered = [
+        line
+        for line in arch_path.read_text(encoding="utf-8").splitlines()
+        if "ARKHE-LINUX-UPDATE-AND-RECOVERY-CONTRACT-v0.1.md" not in line
+    ]
+    arch_path.write_text("\n".join(filtered) + "\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="fora de §12"):
+        validate_arkhe_linux_contracts_ssot_parity(fake_repo)
+
+
+def test_ssot_parity_fails_closed_when_contract_omitted_from_lock_verifier(tmp_path: Path) -> None:
+    """Omitir contrato de ARKHE_LINUX_LOCK_CONTRACTS (--check-locks) deve falhar a paridade 1:1."""
+    fake_repo = _clone_ssot_parity_workspace(tmp_path)
+    verifier_path = fake_repo / VERIFIER_CLI_REL_PATH
+    text = verifier_path.read_text(encoding="utf-8")
+    tampered = text.replace(
+        'Path("docs/contracts/ARKHE-LINUX-VARIANTS-EDGE-WSL-CONTRACT-v0.1.md")',
+        'Path("docs/contracts/ARKHE-LINUX-STALE-REMOVED-v0.1.md")',
+    )
+    assert tampered != text
+    verifier_path.write_text(tampered, encoding="utf-8")
+
+    with pytest.raises(ValueError, match="ARKHE_LINUX_LOCK_CONTRACTS"):
+        validate_arkhe_linux_contracts_ssot_parity(fake_repo)
 
 
 def test_fails_closed_when_al_b01_reverts_to_inline_only_adr_claim() -> None:
     """Reintroduzir 'sem gerar arquivo ADR independente' em AL-B01 deve falhar fechado."""
     tampered = _read_contract_text().replace(
-        "registro decisório formalizado em `docs/contracts/ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001.md` e sumarizado em `§2.1`, superando `RFC-0001` / `ADR-0003` em paridade com `§12`",
+        "registro decisório consolidado em `§2.1` e formalizado no ADR versionado `docs/contracts/ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001.md` superando `RFC-0001` / `ADR-0003`",
         "registro decisório incorporado em `§2.1` superando `RFC-0001` / `ADR-0003`, sem gerar arquivo ADR independente",
     )
     with pytest.raises(ValueError, match="sem gerar arquivo ADR independente"):

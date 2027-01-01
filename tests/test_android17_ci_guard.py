@@ -7,8 +7,8 @@ efetivamente cobertos em:
   `on.pull_request.paths` incluindo `scripts/verify_android17_phase1_gate.py`
   e `scripts/verify_gm45k_readonly_inventory.py`, tupla `patterns` do passo de
   execução fail-closed, passos `python3 -O scripts/verify_android17_phase1_gate.py --json`,
-  `python3 -O scripts/verify_android17_phase1_gate.py --self-test --json`
-  e `python3 -O scripts/verify_gm45k_readonly_inventory.py --self-test --json`
+  `python3 -O scripts/verify_android17_phase1_gate.py --self-test --json` e
+  `python3 -O scripts/verify_gm45k_readonly_inventory.py --self-test --json`
   no job `contracts-guard` e dependências fixadas `pytest==9.2.0` e
   `jsonschema==4.23.0`);
 - `.github/workflows/python-lint.yml` (array `contract_suites` para
@@ -23,7 +23,10 @@ from __future__ import annotations
 
 import ast
 import fnmatch
+import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -40,7 +43,7 @@ REQUIRED_VALIDATOR_SCRIPTS: tuple[str, ...] = (
     "scripts/verify_gm45k_readonly_inventory.py",
 )
 REQUIRED_ANDROID17_GATE_CMD = "python3 -O scripts/verify_android17_phase1_gate.py --json"
-REQUIRED_ANDROID17_GATE_SELF_TEST_CMD = (
+REQUIRED_ANDROID17_SELF_TEST_CMD = (
     "python3 -O scripts/verify_android17_phase1_gate.py --self-test --json"
 )
 REQUIRED_GM45K_SELF_TEST_CMD = (
@@ -48,7 +51,7 @@ REQUIRED_GM45K_SELF_TEST_CMD = (
 )
 REQUIRED_CONTRACTS_GUARD_OPTIMIZED_COMMANDS: tuple[str, ...] = (
     REQUIRED_ANDROID17_GATE_CMD,
-    REQUIRED_ANDROID17_GATE_SELF_TEST_CMD,
+    REQUIRED_ANDROID17_SELF_TEST_CMD,
     REQUIRED_GM45K_SELF_TEST_CMD,
 )
 
@@ -304,25 +307,71 @@ def test_contracts_guard_invokes_android17_phase1_gate_under_python_O() -> None:
 
 
 def test_contracts_guard_runs_android17_phase1_gate_self_test_optimized() -> None:
-    """Falha fechado se `contracts-guard.yml` deixar de executar `--self-test --json` sob `python3 -O`."""
+    """Exige `verify_android17_phase1_gate.py --self-test --json` sob `python3 -O` em `contracts-guard.yml` e valida sua execução."""
     workflow_text = CONTRACTS_GUARD_WORKFLOW.read_text(encoding="utf-8")
     run_commands = _extract_job_run_commands(workflow_text, "contracts-guard")
 
-    assert REQUIRED_ANDROID17_GATE_SELF_TEST_CMD in run_commands, (
+    assert REQUIRED_ANDROID17_SELF_TEST_CMD in run_commands, (
         "FAIL_CLOSED: job `contracts-guard` em .github/workflows/contracts-guard.yml deve "
-        f"executar `{REQUIRED_ANDROID17_GATE_SELF_TEST_CMD}` (comandos encontrados: {run_commands!r})."
+        f"executar `{REQUIRED_ANDROID17_SELF_TEST_CMD}` (comandos encontrados: {run_commands!r})."
     )
 
     commented_out = workflow_text.replace(
-        f"run: {REQUIRED_ANDROID17_GATE_SELF_TEST_CMD}",
-        f"# run: {REQUIRED_ANDROID17_GATE_SELF_TEST_CMD}",
+        f"run: {REQUIRED_ANDROID17_SELF_TEST_CMD}",
+        f"# run: {REQUIRED_ANDROID17_SELF_TEST_CMD}",
     )
-    assert REQUIRED_ANDROID17_GATE_SELF_TEST_CMD not in _extract_job_run_commands(
+    assert REQUIRED_ANDROID17_SELF_TEST_CMD not in _extract_job_run_commands(
         commented_out, "contracts-guard"
     ), (
-        "FAIL_CLOSED: mutação negativa inválida — comentar o step `--self-test --json` de "
+        "FAIL_CLOSED: mutação negativa inválida — comentar o passo `--self-test` de "
         "`verify_android17_phase1_gate.py` deve falhar a verificação."
     )
+
+    script_path = REPO_ROOT / "scripts/verify_android17_phase1_gate.py"
+    proc = subprocess.run(
+        [sys.executable, "-O", str(script_path), "--self-test", "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, (
+        f"FAIL_CLOSED: `{REQUIRED_ANDROID17_SELF_TEST_CMD}` falhou (rc={proc.returncode}): "
+        f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
+    )
+
+    payload = json.loads(proc.stdout)
+    assert payload.get("passed") is True, (
+        f"FAIL_CLOSED: relatório JSON de `--self-test` deve reportar passed=True: {payload!r}"
+    )
+
+    checks_by_id = {item["gate_id"]: item for item in payload.get("checks", [])}
+    assert "A17-SELF-TEST" in checks_by_id, (
+        "FAIL_CLOSED: check `A17-SELF-TEST` ausente na saída de `--self-test --json`."
+    )
+    self_test_check = checks_by_id["A17-SELF-TEST"]
+    assert self_test_check.get("status") == "PASS"
+    assert self_test_check.get("code") == "OK"
+    assert self_test_check.get("details", {}).get("python_optimize") is True
+
+    vectors_by_name = {
+        vec["name"]: vec for vec in self_test_check.get("details", {}).get("vectors", [])
+    }
+    for required_vector in (
+        "reject_kernel_changed_path",
+        "reject_update_engine_changed_path",
+        "reject_existing_kernel_directory",
+        "reject_existing_update_engine_directory",
+        "reject_forbidden_system_sepolicy_te",
+        "reject_hardcoded_soc_reference_in_phase1_contract",
+        "reject_mutation_method_in_interface",
+    ):
+        assert required_vector in vectors_by_name, (
+            f"FAIL_CLOSED: vetor estrutural obrigatório ausente em `--self-test`: {required_vector}"
+        )
+        assert vectors_by_name[required_vector].get("passed") is True, (
+            f"FAIL_CLOSED: vetor estrutural reprovado em `--self-test`: "
+            f"{vectors_by_name[required_vector]!r}"
+        )
 
 
 def test_python_lint_contract_suites_covers_all_android_and_gm45k_suites_on_disk() -> None:

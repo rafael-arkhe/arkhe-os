@@ -2325,7 +2325,10 @@ fn v03_identity_finality_fencing_partition_guards() {
 
 const UCF_ADAPTER_INTERFACE_CONTRACT_REL_PATH: &str =
     "../../docs/contracts/ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft.json";
+const UCF_BASELINE_STATUS_REL_PATH: &str = "../../docs/contracts/AOS-UCF-BASELINE-STATUS.json";
 const CONTRACTS_GUARD_WORKFLOW_REL_PATH: &str = "../../.github/workflows/contracts-guard.yml";
+const PQC_TRANSITION_POLICY_ID: &str =
+    "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json";
 
 fn validate_ucf_adapter_interface_contract(doc: &Value) -> Result<(), String> {
     if doc.get("contract_id").and_then(Value::as_str)
@@ -2365,6 +2368,10 @@ fn validate_ucf_adapter_interface_contract(doc: &Value) -> Result<(), String> {
         ("AOS-EFFECT-001", Some(CORE_EFFECT_ID)),
         ("AOS-RECOVERY-001", Some(CORE_RECOVERY_ID)),
         ("Warden_HumanBoundary", None),
+        (
+            "AOS-PQC-TRANSITION-POLICY-v0.1",
+            Some(PQC_TRANSITION_POLICY_ID),
+        ),
     ] {
         let entry = boundaries
             .get(key)
@@ -2380,6 +2387,21 @@ fn validate_ucf_adapter_interface_contract(doc: &Value) -> Result<(), String> {
                 ));
             }
         }
+    }
+    let pqc_boundary = boundaries
+        .get("AOS-PQC-TRANSITION-POLICY-v0.1")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "referência read-only AOS-PQC-TRANSITION-POLICY-v0.1 ausente".to_string())?;
+    if pqc_boundary.get("consumption_mode").and_then(Value::as_str) != Some("READ_ONLY_REFERENCE") {
+        return Err(
+            "AOS-PQC-TRANSITION-POLICY-v0.1 deve declarar consumption_mode=READ_ONLY_REFERENCE"
+                .to_string(),
+        );
+    }
+    if pqc_boundary.get("cutoff_date").and_then(Value::as_str) != Some("2028-01-01") {
+        return Err(
+            "AOS-PQC-TRANSITION-POLICY-v0.1 deve declarar cutoff_date=2028-01-01".to_string(),
+        );
     }
 
     // 3. Cobertura integral e não-colapso dos 11 planos P0..P10
@@ -2616,12 +2638,13 @@ fn ucf_adapter_interface_contract_enforces_p0_p10_m01_m20_req001_015_and_non_dup
         );
     }
 
-    // Negativo 5: redefinir AOS-AUTH-001 / AOS-EFFECT-001 / AOS-RECOVERY-001 / Warden_HumanBoundary deve falhar fechado.
+    // Negativo 5: redefinir AOS-AUTH-001 / AOS-EFFECT-001 / AOS-RECOVERY-001 / Warden_HumanBoundary / AOS-PQC-TRANSITION-POLICY-v0.1 deve falhar fechado.
     for boundary_key in [
         "AOS-AUTH-001",
         "AOS-EFFECT-001",
         "AOS-RECOVERY-001",
         "Warden_HumanBoundary",
+        "AOS-PQC-TRANSITION-POLICY-v0.1",
     ] {
         let mut redefined = contract.clone();
         redefined["non_duplication_boundaries"][boundary_key]["redefined"] = json!(true);
@@ -2630,6 +2653,35 @@ fn ucf_adapter_interface_contract_enforces_p0_p10_m01_m20_req001_015_and_non_dup
             "redefinição da fronteira {boundary_key} deve falhar fechado"
         );
     }
+
+    // Referência read-only a AOS-PQC-TRANSITION-POLICY-v0.1 também obrigatória em AOS-UCF-BASELINE-STATUS.json
+    let baseline = load_schema(UCF_BASELINE_STATUS_REL_PATH);
+    let baseline_pqc = baseline
+        .get("pqc_transition_policy_ref")
+        .and_then(Value::as_object)
+        .expect("pqc_transition_policy_ref ausente em AOS-UCF-BASELINE-STATUS.json");
+    assert_eq!(
+        baseline_pqc.get("contract_id").and_then(Value::as_str),
+        Some("AOS-PQC-TRANSITION-POLICY-v0.1")
+    );
+    assert_eq!(
+        baseline_pqc.get("consumption_mode").and_then(Value::as_str),
+        Some("READ_ONLY_REFERENCE")
+    );
+    assert_eq!(
+        baseline_pqc
+            .get("canonical_schema_id")
+            .and_then(Value::as_str),
+        Some(PQC_TRANSITION_POLICY_ID)
+    );
+    assert_eq!(
+        baseline_pqc.get("cutoff_date").and_then(Value::as_str),
+        Some("2028-01-01")
+    );
+    assert_eq!(
+        baseline_pqc.get("redefined").and_then(Value::as_bool),
+        Some(false)
+    );
 
     // Negativo 6: remover travas IMPLEMENTATION_NOT_AUTHORIZED ou FREEZE_NOT_AUTHORIZED deve falhar fechado.
     let mut unlocked_impl = contract.clone();
@@ -2680,6 +2732,7 @@ fn ucf_adapter_interface_contract_enforces_p0_p10_m01_m20_req001_015_and_non_dup
     );
     for required_path in [
         "docs/contracts/**",
+        "tests/test_ucf_semantic_arbitration_contract.py",
         "tools/scripts/verify_aos_json_c14n_1.py",
         "tools/scripts/verify_aos_ucf_s0_s9.py",
         "crates/arkhe-usf/**",
@@ -2718,6 +2771,7 @@ fn ucf_adapter_interface_contract_enforces_p0_p10_m01_m20_req001_015_and_non_dup
     for required_cmd in [
         "python3 -O tools/scripts/verify_aos_json_c14n_1.py",
         "python3 -O tools/scripts/verify_aos_ucf_s0_s9.py --mode self-test",
+        "python3 -O -m pytest tests/test_ucf_semantic_arbitration_contract.py -q",
         "cargo test --locked -p arkhe-usf",
         "--test aos_json_c14n_1_conformance_test",
         "--test aos_ucf_adapter_manifest_s0_s2_test",

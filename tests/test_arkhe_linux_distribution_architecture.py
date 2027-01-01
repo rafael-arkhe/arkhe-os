@@ -77,6 +77,8 @@ REQUIRED_BASELINE_PUBLISHED_F0_PATHS: tuple[str, ...] = (
     "docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json",
     "docs/contracts/ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md",
     "docs/contracts/ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1.md",
+    "docs/contracts/ARKHE-LINUX-UPDATE-AND-RECOVERY-CONTRACT-v0.1.md",
+    "docs/contracts/ARKHE-LINUX-VARIANTS-EDGE-WSL-CONTRACT-v0.1.md",
     *REQUIRED_DNS_SCHEMA_PATHS,
 )
 
@@ -192,8 +194,12 @@ REQUIRED_CHILD_CONTRACTS: tuple[tuple[str, str], ...] = (
         "docs/contracts/ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md",
     ),
     (
-        "ARKHE-LINUX-UPDATE-RECOVERY-AND-VARIANTS-CONTRACT-v0.1",
-        "docs/contracts/ARKHE-LINUX-UPDATE-RECOVERY-AND-VARIANTS-CONTRACT-v0.1.md",
+        "ARKHE-LINUX-UPDATE-AND-RECOVERY-CONTRACT-v0.1",
+        "docs/contracts/ARKHE-LINUX-UPDATE-AND-RECOVERY-CONTRACT-v0.1.md",
+    ),
+    (
+        "ARKHE-LINUX-VARIANTS-EDGE-WSL-CONTRACT-v0.1",
+        "docs/contracts/ARKHE-LINUX-VARIANTS-EDGE-WSL-CONTRACT-v0.1.md",
     ),
 )
 
@@ -858,10 +864,10 @@ def validate_arkhe_linux_baseline_status_manifest(repo_root: Path) -> None:
                 f"base_distribution.decision_record_section deve ser '§2.1', "
                 f"encontrado {base_distro.get('decision_record_section')!r}"
             )
-        if base_distro.get("decision_record_mode") != "INLINE_SUBSECTION_ZERO_NEW_FILES":
+        if base_distro.get("decision_record_mode") != "DEDICATED_ADR_SYNCED_WITH_INLINE_SUBSECTION":
             errors.append(
                 "base_distribution.decision_record_mode deve ser "
-                "'INLINE_SUBSECTION_ZERO_NEW_FILES', encontrado "
+                "'DEDICATED_ADR_SYNCED_WITH_INLINE_SUBSECTION', encontrado "
                 f"{base_distro.get('decision_record_mode')!r}"
             )
 

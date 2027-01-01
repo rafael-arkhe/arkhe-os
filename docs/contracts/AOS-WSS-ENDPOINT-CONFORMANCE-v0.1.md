@@ -6,6 +6,7 @@
 > - **`status`:** `SPECIFIED_DRAFT`
 > - **`IMPLEMENTATION`:** `NOT_AUTHORIZED` (`IMPLEMENTATION = NOT_AUTHORIZED`)
 > - **`FREEZE`:** `NOT_AUTHORIZED` (`FREEZE = NOT_AUTHORIZED`)
+> - **`pqc_transition_policy`:** `"AOS-PQC-TRANSITION-POLICY-v0.1"` (vínculo normativo aditivo: corte NIST `2028-01-01`, perfis alvo `HYBRID_ED25519_ML_DSA_65` / `ML-DSA-65` (`ML_DSA_65`), mantendo `WSS-I01..WSS-I12` e os vetores do Gate `G0` intactos)
 > - **`authority_plane_member`:** `false` (estritamente **fora do `Authority Plane`**)
 > - **Bloqueio normativo:** nenhuma biblioteca de transporte WSS (`tokio-tungstenite` ou equivalente) nem envio de transações externas é autorizado enquanto o **Gate G0** permanecer aberto.
 > - **Catálogo vinculado:** [`docs/contracts/AOS-WSS-ENDPOINT-REGISTRY-v0.1.json`](./AOS-WSS-ENDPOINT-REGISTRY-v0.1.json)
@@ -94,6 +95,10 @@ A Camada C vincula o transporte WSS aos contratos centrais do Arkhe-OS (`AOS-AUT
    - Queda de *socket* (`WSS_DISCONNECT`), *reset* TLS (`TLS_RESET`), `TIMEOUT` ou `FAILOVER` **nunca** promovem um efeito para `COMPLETED` nem para `FAILED`; o estado permanece `UNCONFIRMED` (`ERR_WSS_UNCONFIRMED_NOT_PRESERVED`) até prova `F1–F7` ou `C1–C11`.
    - *Failover* entre endpoints nunca dispara *retry* automático cego em efeitos `NON_IDEMPOTENT` (`ERR_WSS_BLIND_RETRY_FORBIDDEN`); a reconciliação segue `R0–R8`.
    - Nenhum estado crítico (efeito ou `nonce`) pode existir apenas em memória volátil da conexão (`ERR_WSS_VOLATILE_CONNECTION_STATE`, `ERR_WSS_VOLATILE_NONCE_STATE`).
+6. **Transição Pós-Quântica e Corte NIST `2028-01-01` (`AOS-PQC-TRANSITION-POLICY-v0.1`):**
+   - Sem alterar os contratos ou vetores canônicos do Gate `G0` (`AOS-AUTH-001`, `AOS-EFFECT-001`, `AOS-RECOVERY-001`) e preservando integralmente `SPECIFIED_DRAFT`, `IMPLEMENTATION = NOT_AUTHORIZED`, `FREEZE = NOT_AUTHORIZED` (`FREEZE_NOT_AUTHORIZED`) e `authority_plane_member = false`, os envelopes criptográficos e artefatos da Camada C vinculam-se de forma *fail-closed* à política **`AOS-PQC-TRANSITION-POLICY-v0.1`** (`docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json`, corte NIST **`2028-01-01`** / `2028-01-01T00:00:00Z`).
+   - Assinatura `Ed25519` isolada (`ED25519`) em operação `sign` a partir de `2028-01-01` falha fechado com `ED25519_SIGN_DISALLOWED_POST_2028`; a verificação (`verify`) pós-corte de artefatos `Ed25519` isolados é restrita exclusivamente ao modo `legacy-use` acompanhado de `legacy-provenance` pré-corte verificável.
+   - Os perfis alvo autorizados em paridade com `AOS-JSON-C14N-1-PROFILE.json` são exclusivamente `HYBRID_ED25519_ML_DSA_65` (`Ed25519 + ML-DSA-65`, política `BOTH_SIGNATURES_REQUIRED_FAIL_CLOSED`) e `ML_DSA_65` (`ML-DSA-65`, FIPS 204). A adoção PQC na Camada C não transfere autoridade ao transporte (`Conexão segura ≠ autorização`, `WSS-I04`, `WSS-INT-I01`).
 
 ---
 

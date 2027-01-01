@@ -162,6 +162,131 @@ def test_cli_bundle_dir_accepts_valid_oracle_artifact(tmp_path: Path) -> None:
     assert checks_by_name["vm_bundle_dir_validation"]["details"]["files_inspected"] == 1
 
 
+def test_cli_bundle_dir_accepts_environment_lock_and_surface_approval_artifacts(
+    tmp_path: Path,
+) -> None:
+    """Modo `--bundle-dir` roteia `environment-lock.json` e `surface-approval.json` ao schema consolidado."""
+    environment_lock_payload: dict[str, Any] = {
+        "schema_version": "0.1.0",
+        "record_type": "ENVIRONMENT_LOCK_W11_BR_01_02",
+        "environment_id": "ARKHE-WIN11-WSL2-E1-001",
+        "environment_lock_status": "NOT_GENERATED",
+        "disposable_vm_only": True,
+        "host": {
+            "os_name": "Windows 11",
+            "release_version": "26H2",
+            "architecture": "x64",
+            "build_version": "26300.10253",
+            "build_major": 26300,
+            "build_revision": 10253,
+            "edition": "Pro",
+            "windows_baseline_protection_excluded": True,
+        },
+        "wsl": {
+            "wsl_generation": 2,
+            "version": "3.1.0",
+            "kernel_version": "6.18.58.1",
+            "distro_name": "ArkheExec",
+            "default_user": "arkhe-runner",
+            "network_profile": "DISABLED",
+            "wsl2_is_adversarial_sandbox": False,
+            "wsl_conf_path": "/etc/wsl.conf",
+            "wsl_conf": {
+                "automount": {"enabled": False, "mountFsTab": False},
+                "interop": {"enabled": False, "appendWindowsPath": False},
+                "user": {"default": "arkhe-runner"},
+                "boot": {"systemd": False},
+            },
+        },
+        "ubuntu_image": {
+            "distro": "Ubuntu 24.04.5 LTS Noble Numbat",
+            "architecture": "amd64",
+            "canonical_url": (
+                "https://cloud-images.ubuntu.com/wsl/releases/24.04/ubuntu-24.04.5-wsl-amd64.wsl"
+            ),
+            "gpg_verification": {
+                "status": "PENDING_VM_VERIFICATION",
+                "keyring_authority": "Canonical Ubuntu CD Image Automatic Signing Key",
+                "signature_url": (
+                    "https://cloud-images.ubuntu.com/wsl/releases/24.04/SHA256SUMS.gpg"
+                ),
+            },
+            "sha256": "HASH_PENDING",
+        },
+        "dpkg_query_dump": {
+            "command": "dpkg-query -W",
+            "collection_status": "NOT_COLLECTED",
+            "artifact_ref": "NOT_GENERATED",
+            "dump_sha256": "HASH_PENDING",
+        },
+    }
+    surface_approval_payload: dict[str, Any] = {
+        "schema_version": "0.1.0",
+        "record_type": "SURFACE_APPROVAL_RECORD_W11_BR_09",
+        "environment_id": "ARKHE-WIN11-WSL2-E1-001",
+        "approval_record_id": "w11-br-09-approval-e1-g-001",
+        "surface": "E1-G",
+        "excluded_surfaces": ["E1-H", "E1-X"],
+        "required_prerequisite_blockers": [
+            {
+                "blocker_id": br_id,
+                "status": "BLOCKED",
+                "evidence_bundle_ref": "NOT_COLLECTED",
+                "evidence_sha256": "HASH_PENDING",
+            }
+            for br_id in (
+                "W11-BR-01",
+                "W11-BR-02",
+                "W11-BR-03",
+                "W11-BR-04",
+                "W11-BR-05",
+                "W11-BR-08",
+            )
+        ],
+        "combined_approval_forbidden": True,
+        "wsl2_is_adversarial_sandbox": False,
+        "e2_privileged_effects_status": "BLOCKED",
+        "approval_state": "NOT_APPROVED",
+        "independent_reviewer": {
+            "reviewer_id": "PENDING_ASSIGNMENT",
+            "reviewer_role": "Revisor Independente de Segurança Arkhe-OS",
+            "signature_status": "PENDING_VM_EVIDENCE",
+            "signed_at_utc": "NOT_SIGNED",
+        },
+        "evidence_bundle_ref": "NOT_COLLECTED",
+    }
+
+    bundle_dir = tmp_path / "vm_qualification_bundle"
+    bundle_dir.mkdir()
+    (bundle_dir / "environment-lock.json").write_text(
+        json.dumps(environment_lock_payload, indent=2), encoding="utf-8"
+    )
+    (bundle_dir / "surface-approval.json").write_text(
+        json.dumps(surface_approval_payload, indent=2), encoding="utf-8"
+    )
+
+    proc = _run_cli_optimized("--bundle-dir", str(bundle_dir), "--json")
+    assert proc.returncode == 0, f"stderr={proc.stderr}\nstdout={proc.stdout}"
+    report = _parse_json_stdout(proc)
+
+    assert report["passed"] is True
+    assert report["mode"] == "bundle_validation"
+    checks_by_name = {item["name"]: item for item in report["checks"]}
+    bundle_check = checks_by_name["vm_bundle_dir_validation"]
+    assert bundle_check["passed"] is True
+    assert bundle_check["details"]["files_inspected"] == 2
+    assert bundle_check["details"]["validated_files"] == [
+        {
+            "artifact": "environment-lock.json",
+            "schema": "docs/contracts/windows11-vm-qualification-v0.1.schema.json",
+        },
+        {
+            "artifact": "surface-approval.json",
+            "schema": "docs/contracts/windows11-vm-qualification-v0.1.schema.json",
+        },
+    ]
+
+
 def test_cli_rejects_unregistered_windows11_artifact(tmp_path: Path) -> None:
     """Falha fechado quando existe artefato `*windows11*` fora do índice crosswalk."""
     fake_root = _copy_windows11_repo_fixture(tmp_path)
@@ -289,6 +414,45 @@ def test_cli_bundle_dir_rejects_missing_empty_and_invalid_payloads(tmp_path: Pat
     report = _parse_json_stdout(invalid_proc)
     assert report["passed"] is False
     assert any("oracle-deny-violation.json" in err for err in report["errors"])
+
+
+def test_cli_bundle_dir_routes_and_validates_w11_br04_05_06_runtime_audits(tmp_path: Path) -> None:
+    """Modo `--bundle-dir` roteia via `record_type` e valida W11-BR-04, W11-BR-05 e W11-BR-06."""
+    from tests.test_windows11_vm_qualification_schema import (
+        _sample_dynamic_dependencies_audit_post_vm,
+        _sample_e1h_user_mode_api_audit_post_vm,
+        _sample_resource_limits_enforcement_post_vm,
+    )
+
+    bundle_dir = tmp_path / "runtime_audits_bundle"
+    bundle_dir.mkdir()
+    (bundle_dir / "w11-br-04-audit.json").write_text(
+        json.dumps(_sample_dynamic_dependencies_audit_post_vm(), indent=2), encoding="utf-8"
+    )
+    (bundle_dir / "w11-br-05-limits.json").write_text(
+        json.dumps(_sample_resource_limits_enforcement_post_vm(), indent=2), encoding="utf-8"
+    )
+    (bundle_dir / "w11-br-06-e1h.json").write_text(
+        json.dumps(_sample_e1h_user_mode_api_audit_post_vm(), indent=2), encoding="utf-8"
+    )
+
+    proc = _run_cli_optimized("--bundle-dir", str(bundle_dir), "--json")
+    assert proc.returncode == 0, f"stderr={proc.stderr}\nstdout={proc.stdout}"
+    report = _parse_json_stdout(proc)
+    assert report["passed"] is True
+    checks_by_name = {item["name"]: item for item in report["checks"]}
+    assert checks_by_name["vm_bundle_dir_validation"]["details"]["files_inspected"] == 3
+
+    # Mutação negativa: ShellExecuteW encontrado em W11-BR-06 deve falhar fechado no bundle
+    bad_e1h = _sample_e1h_user_mode_api_audit_post_vm()
+    bad_e1h["static_import_table_audit"]["forbidden_imports_found"] = ["ShellExecuteW"]
+    (bundle_dir / "w11-br-06-e1h.json").write_text(json.dumps(bad_e1h, indent=2), encoding="utf-8")
+
+    bad_proc = _run_cli_optimized("--bundle-dir", str(bundle_dir), "--json")
+    assert bad_proc.returncode == 1
+    bad_report = _parse_json_stdout(bad_proc)
+    assert bad_report["passed"] is False
+    assert any("w11-br-06-e1h.json" in err for err in bad_report["errors"])
 
 
 def _valid_environment_lock_payload() -> dict[str, Any]:
@@ -533,6 +697,9 @@ def test_cli_bundle_schema_map_has_no_missing_paths(tmp_path: Path) -> None:
         ),
         "ARKHE-WINDOWS11-HOST-GUEST-ORACLE-v0.3": (
             "docs/contracts/windows11-host-guest-oracle-v0.3.schema.json"
+        ),
+        "ARKHE-WINDOWS11-RUNTIME-AUDITS-v0.1": (
+            "docs/contracts/windows11-runtime-audits-v0.1.schema.json"
         ),
     }
 

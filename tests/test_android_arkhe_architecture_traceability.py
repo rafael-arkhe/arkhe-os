@@ -1816,7 +1816,7 @@ def test_matrix_tr_b02_reflects_specified_identity_contract(tmp_path: Path) -> N
 
 
 def _load_registered_android17_contracts(repo_root: Path) -> dict[str, tuple[str, str]]:
-    """Carrega o mapa fechado de 16 contratos registrados em android17-id-registry-and-reconciliation-v0.1.json."""
+    """Carrega o mapa fechado de 17 contratos registrados em android17-id-registry-and-reconciliation-v0.1.json."""
     registry_path = repo_root / ID_REGISTRY_REL_PATH
     if not registry_path.is_file():
         raise ValueError(
@@ -1830,9 +1830,9 @@ def _load_registered_android17_contracts(repo_root: Path) -> dict[str, tuple[str
         ) from exc
 
     documents = registry.get("documents")
-    if not isinstance(documents, dict) or len(documents) != 16:
+    if not isinstance(documents, dict) or len(documents) != 17:
         raise ValueError(
-            "FAIL_CLOSED: registro canônico deve conter exatamente 16 documentos em 'documents' "
+            "FAIL_CLOSED: registro canônico deve conter exatamente 17 documentos em 'documents' "
             f"(encontrado {len(documents) if isinstance(documents, dict) else type(documents).__name__})"
         )
 
@@ -1851,7 +1851,7 @@ def _load_registered_android17_contracts(repo_root: Path) -> dict[str, tuple[str
 
 
 def validate_root_docs_registered_contracts_and_tr_b02_parity(repo_root: Path) -> None:
-    """Valida paridade dos dois docs-raiz com os 16 contratos registrados e ausência de AND-TR-B02/Seção 8.4 defasados."""
+    """Valida paridade dos dois docs-raiz com os 17 contratos registrados e ausência de AND-TR-B02/Seção 8.4 defasados."""
     expected_contracts = _load_registered_android17_contracts(repo_root)
     arch_path = repo_root / ARCH_REL_PATH
     matrix_path = repo_root / MATRIX_REL_PATH
@@ -1982,7 +1982,7 @@ def validate_root_docs_registered_contracts_and_tr_b02_parity(repo_root: Path) -
     if errors:
         joined = "\n - ".join(errors)
         raise ValueError(
-            "FAIL_CLOSED: divergência de paridade dos docs-raiz com os 16 contratos registrados "
+            "FAIL_CLOSED: divergência de paridade dos docs-raiz com os 17 contratos registrados "
             f"ou regressão em AND-TR-B02/Seção 8.4:\n - {joined}"
         )
 
@@ -1999,7 +1999,7 @@ def _clone_root_docs_and_registry_to_tmp(tmp_path: Path) -> tuple[Path, Path, Pa
 
 
 def test_root_docs_reference_registered_contracts_and_no_stale_tr_b02() -> None:
-    """Teste consumidor fail-closed: garante paridade dos 2 docs-raiz com os 16 contratos registrados e AND-TR-B02/Seção 8.4 atualizados."""
+    """Teste consumidor fail-closed: garante paridade dos 2 docs-raiz com os 17 contratos registrados e AND-TR-B02/Seção 8.4 atualizados."""
     validate_root_docs_registered_contracts_and_tr_b02_parity(REPO_ROOT)
 
 
@@ -2017,7 +2017,7 @@ def test_fails_closed_when_registered_contract_removed_from_root_docs(
     target_doc: str,
     removed_contract_key: str,
 ) -> None:
-    """Remover qualquer um dos 16 contratos registrados da tabela de referências falha fechado."""
+    """Remover qualquer um dos 17 contratos registrados da tabela de referências falha fechado."""
     arch_copy, matrix_copy, _ = _clone_root_docs_and_registry_to_tmp(tmp_path)
     target = arch_copy if target_doc == "architecture" else matrix_copy
     lines = [

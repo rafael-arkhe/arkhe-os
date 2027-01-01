@@ -935,6 +935,7 @@ def test_fails_closed_when_rim_document_is_missing(tmp_path: Path) -> None:
         "boot manager",
         "ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1",
         "PCR_PROFILE=SPECIFIED_DRAFT",
+        "TPM_PROFILE=NOT_FROZEN",
         "ATTESTATION=NOT_IMPLEMENTED",
         "IMPLEMENTATION=NOT_AUTHORIZED",
         "FREEZE=NOT_AUTHORIZED",
@@ -953,6 +954,7 @@ def test_fails_closed_when_critical_token_removed_from_rim_document(critical_tok
 @pytest.mark.parametrize(
     "premature_claim",
     [
+        "PCR_PROFILE=NOT_SPECIFIED",
         "PCR_PROFILE=FROZEN",
         "ATTESTATION=IMPLEMENTED",
         "IMPLEMENTATION=AUTHORIZED",

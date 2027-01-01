@@ -1,0 +1,1609 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:arkhe:os:windows11:runtime-audits:json-schema:0.1.0",
+  "title": "ARKHE-WINDOWS11-RUNTIME-AUDITS-v0.1",
+  "description": "JSON Schema Draft 2020-12 fechado (additionalProperties: false) para os 3 bloqueios de auditoria de runtime definidos em ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md: auditoria de dependências dinâmicas e plugins de E1-G (W11-BR-04), enforcement bilateral de limites de recursos via Job Objects no host Windows e cgroups v2 + rlimits no guest Linux (W11-BR-05), e validação user-mode sem elevação nem ShellExecute das APIs E1-H (W11-BR-06). Impõe disciplina pré-VM/pós-VM fail-closed, rejeita campos desconhecidos, bloqueia hashes SHA-256 fabricados no estado pré-VM e preserva integralmente as 9 travas epistêmicas canônicas (JSON_SCHEMA_ACCEPTED != VM_EVIDENCE_VERIFIED).",
+  "x-arkhe-contract": {
+    "schema_id": "ARKHE-WINDOWS11-RUNTIME-AUDITS-v0.1",
+    "version": "0.1.0",
+    "json_schema_draft": "https://json-schema.org/draft/2020-12/schema",
+    "blocker_protocol_reference": "docs/contracts/ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md",
+    "catalog_reference": "docs/contracts/ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1.md",
+    "blockers_status_reference": "docs/contracts/windows11-blockers-status-v0.1.json",
+    "target_environment_id": "ARKHE-WIN11-WSL2-E1-001",
+    "environment_lock_status": "NOT_GENERATED",
+    "covered_blockers": [
+      "W11-BR-04",
+      "W11-BR-05",
+      "W11-BR-06"
+    ],
+    "status_locks": {
+      "ENVIRONMENT_INSTALLED": "NOT_VERIFIED",
+      "E1_G_BINARY_HASHES": "HASH_PENDING",
+      "BINARY_MANIFEST": "NOT_GENERATED",
+      "IMPLEMENTATION": "NOT_AUTHORIZED",
+      "TESTS": "NOT_RUN",
+      "HOMOLOGATION": "NOT_ESTABLISHED",
+      "E1_PRODUCTION": "NOT_AUTHORIZED",
+      "E2_PRIVILEGED_EFFECTS": "BLOCKED",
+      "FREEZE": "NOT_AUTHORIZED"
+    },
+    "epistemic_boundary": {
+      "wsl2_not_adversarial_sandbox": true,
+      "fabricated_sha256_forbidden": true,
+      "disposable_vm_required": true,
+      "e2_privileged_effects_permanently_blocked": true,
+      "json_schema_accepted_ne_vm_evidence_verified": "JSON_SCHEMA_ACCEPTED != VM_EVIDENCE_VERIFIED"
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/DynamicDependenciesAuditW11BR04"
+    },
+    {
+      "$ref": "#/$defs/ResourceLimitsEnforcementW11BR05"
+    },
+    {
+      "$ref": "#/$defs/E1HUserModeApiAuditW11BR06"
+    }
+  ],
+  "$defs": {
+    "DynamicDependenciesAuditW11BR04": {
+      "title": "DynamicDependenciesAuditW11BR04",
+      "description": "Registro fechado de auditoria de dependências dinâmicas e plugins ELF dos 8 binários E1-G (G-001..G-008) em W11-BR-04. Exige caminhos canônicos POSIX, pt_interp, dt_needed[], dt_rpath e dt_runpath livres de diretórios graváveis ou relativos, dlopen_plugins_detected=false, ausência comprovada de LD_PRELOAD, LD_LIBRARY_PATH, PYTHONPATH, NODE_OPTIONS e WSLENV, vínculo verificável ao inventário dpkg de W11-BR-02 e disciplina pré-VM/pós-VM contra hashes SHA-256 fabricados.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "record_type",
+        "environment_id",
+        "blocker_id",
+        "audit_status",
+        "disposable_vm_only",
+        "wsl2_is_adversarial_sandbox",
+        "dpkg_inventory_binding",
+        "forbidden_env_vars_absent",
+        "binaries",
+        "evidence_bundle_ref",
+        "evidence_sha256"
+      ],
+      "properties": {
+        "schema_version": {
+          "type": "string",
+          "const": "0.1.0",
+          "description": "Versão fechada do schema de auditorias de runtime Windows 11."
+        },
+        "record_type": {
+          "type": "string",
+          "const": "DYNAMIC_DEPENDENCIES_AUDIT_W11_BR_04",
+          "description": "Discriminador fechado da auditoria de dependências dinâmicas e plugins (W11-BR-04)."
+        },
+        "environment_id": {
+          "type": "string",
+          "const": "ARKHE-WIN11-WSL2-E1-001",
+          "description": "Identificador imutável do ambiente descartável alvo."
+        },
+        "blocker_id": {
+          "type": "string",
+          "const": "W11-BR-04",
+          "description": "Identificador fechado do bloqueio coberto por este registro."
+        },
+        "audit_status": {
+          "type": "string",
+          "enum": [
+            "NOT_COLLECTED",
+            "COLLECTED_IN_DISPOSABLE_VM"
+          ],
+          "description": "Estado da coleta: NOT_COLLECTED no estado pré-VM (obrigando HASH_PENDING) ou COLLECTED_IN_DISPOSABLE_VM após auditoria real em VM descartável."
+        },
+        "disposable_vm_only": {
+          "type": "boolean",
+          "const": true,
+          "description": "Declaração obrigatória de execução estritamente em VM descartável efêmera."
+        },
+        "wsl2_is_adversarial_sandbox": {
+          "type": "boolean",
+          "const": false,
+          "description": "Limite epistêmico inviolável: WSL2 não é sandbox contra workloads adversariais."
+        },
+        "dpkg_inventory_binding": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source_blocker_id",
+            "dpkg_dump_artifact_ref",
+            "dpkg_dump_sha256",
+            "all_libraries_bound_to_dpkg"
+          ],
+          "properties": {
+            "source_blocker_id": {
+              "type": "string",
+              "const": "W11-BR-02",
+              "description": "Bloqueio de origem do inventário determinístico dpkg-query."
+            },
+            "dpkg_dump_artifact_ref": {
+              "type": "string",
+              "pattern": "^(NOT_GENERATED|evidence/w11-br-02/[A-Za-z0-9._/-]{3,128})$",
+              "description": "Referência imutável ao dump dpkg-query coletado em W11-BR-02 (NOT_GENERATED no estado pré-VM)."
+            },
+            "dpkg_dump_sha256": {
+              "description": "Digest SHA-256 do inventário dpkg de W11-BR-02 ou HASH_PENDING no estado pré-VM.",
+              "oneOf": [
+                {
+                  "type": "string",
+                  "const": "HASH_PENDING"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              ]
+            },
+            "all_libraries_bound_to_dpkg": {
+              "type": "boolean",
+              "const": true,
+              "description": "Comprovação obrigatória de que todas as bibliotecas compartilhadas resolvidas pertencem ao inventário dpkg de W11-BR-02."
+            }
+          },
+          "description": "Vínculo verificável entre as bibliotecas compartilhadas auditadas e o inventário dpkg de W11-BR-02."
+        },
+        "forbidden_env_vars_absent": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 5,
+          "maxProperties": 5,
+          "required": [
+            "LD_PRELOAD",
+            "LD_LIBRARY_PATH",
+            "PYTHONPATH",
+            "NODE_OPTIONS",
+            "WSLENV"
+          ],
+          "properties": {
+            "LD_PRELOAD": {
+              "type": "boolean",
+              "const": true,
+              "description": "Comprova ausência absoluta de LD_PRELOAD no ambiente de execução E1-G."
+            },
+            "LD_LIBRARY_PATH": {
+              "type": "boolean",
+              "const": true,
+              "description": "Comprova ausência absoluta de LD_LIBRARY_PATH no ambiente de execução E1-G."
+            },
+            "PYTHONPATH": {
+              "type": "boolean",
+              "const": true,
+              "description": "Comprova ausência absoluta de PYTHONPATH no ambiente de execução E1-G."
+            },
+            "NODE_OPTIONS": {
+              "type": "boolean",
+              "const": true,
+              "description": "Comprova ausência absoluta de NODE_OPTIONS no ambiente de execução E1-G."
+            },
+            "WSLENV": {
+              "type": "boolean",
+              "const": true,
+              "description": "Comprova ausência absoluta de WSLENV na fronteira WSL2."
+            }
+          },
+          "description": "Verificação negativa fail-closed de ausência das 5 variáveis de ambiente dinâmicas proibidas."
+        },
+        "binaries": {
+          "type": "array",
+          "minItems": 8,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "operation_id",
+              "canonical_path",
+              "binary_sha256",
+              "pt_interp",
+              "dt_needed",
+              "ldd_resolved_libraries",
+              "dt_rpath",
+              "dt_runpath",
+              "dlopen_plugins_detected"
+            ],
+            "properties": {
+              "operation_id": {
+                "type": "string",
+                "enum": [
+                  "G-001",
+                  "G-002",
+                  "G-003",
+                  "G-004",
+                  "G-005",
+                  "G-006",
+                  "G-007",
+                  "G-008"
+                ],
+                "description": "Identificador fechado da operação E1-G auditada (G-001..G-008)."
+              },
+              "canonical_path": {
+                "type": "string",
+                "enum": [
+                  "/usr/bin/head",
+                  "/usr/bin/stat",
+                  "/usr/bin/sha256sum",
+                  "/usr/bin/grep",
+                  "/usr/bin/jq",
+                  "/usr/bin/diff",
+                  "/usr/bin/tar",
+                  "/usr/bin/install"
+                ],
+                "description": "Caminho absoluto POSIX canônico fechado do binário E1-G na imagem ArkheExec."
+              },
+              "binary_sha256": {
+                "description": "Digest SHA-256 real do binário coletado na VM descartável ou HASH_PENDING no estado pré-VM.",
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "const": "HASH_PENDING"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  }
+                ]
+              },
+              "pt_interp": {
+                "type": "string",
+                "pattern": "^/(usr/)?lib(64)?(/[A-Za-z0-9._+-]+)+$",
+                "not": {
+                  "pattern": "(^|/)\\.\\.?(/|$)"
+                },
+                "description": "Caminho absoluto POSIX canônico do interpretador ELF PT_INTERP (ex.: /lib64/ld-linux-x86-64.so.2)."
+              },
+              "dt_needed": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 64,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "minLength": 4,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*\\.so(\\.[0-9]+)*$"
+                },
+                "description": "Lista fechada de entradas ELF DT_NEEDED extraídas via readelf -d."
+              },
+              "ldd_resolved_libraries": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 64,
+                "uniqueItems": true,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "soname",
+                    "canonical_path",
+                    "dpkg_package_name",
+                    "dpkg_package_version"
+                  ],
+                  "properties": {
+                    "soname": {
+                      "type": "string",
+                      "minLength": 4,
+                      "maxLength": 128,
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*\\.so(\\.[0-9]+)*$",
+                      "description": "SONAME da biblioteca compartilhada."
+                    },
+                    "canonical_path": {
+                      "type": "string",
+                      "pattern": "^/(usr/)?lib(64|x32)?(/[A-Za-z0-9._+-]+)+$",
+                      "not": {
+                        "pattern": "(^|/)\\.\\.?(/|$)"
+                      },
+                      "description": "Caminho absoluto POSIX somente leitura da biblioteca compartilhada resolvida pelo ldd."
+                    },
+                    "dpkg_package_name": {
+                      "type": "string",
+                      "minLength": 2,
+                      "maxLength": 128,
+                      "pattern": "^[a-z0-9][a-z0-9+.-]{1,127}$",
+                      "description": "Nome do pacote Debian/Ubuntu proprietário no inventário dpkg de W11-BR-02."
+                    },
+                    "dpkg_package_version": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[0-9A-Za-z.+:~-]+$",
+                      "description": "Versão do pacote registrada no inventário dpkg de W11-BR-02."
+                    }
+                  }
+                },
+                "description": "Mapa de bibliotecas resolvidas via ldd vinculadas ao inventário dpkg de W11-BR-02."
+              },
+              "dt_rpath": {
+                "type": "array",
+                "maxItems": 16,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "pattern": "^/(usr/)?lib(64)?(/[A-Za-z0-9._+-]+)*$",
+                  "not": {
+                    "pattern": "(^|/)\\.\\.?(/|$)|\\$ORIGIN"
+                  }
+                },
+                "description": "Entradas ELF DT_RPATH (vazio ou estritamente diretórios de sistema somente leitura sob /lib ou /usr/lib; rejeita caminhos relativos, $ORIGIN ou graváveis como /tmp, /var/tmp, /home)."
+              },
+              "dt_runpath": {
+                "type": "array",
+                "maxItems": 16,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "pattern": "^/(usr/)?lib(64)?(/[A-Za-z0-9._+-]+)*$",
+                  "not": {
+                    "pattern": "(^|/)\\.\\.?(/|$)|\\$ORIGIN"
+                  }
+                },
+                "description": "Entradas ELF DT_RUNPATH (vazio ou estritamente diretórios de sistema somente leitura sob /lib ou /usr/lib; rejeita caminhos relativos, $ORIGIN ou graváveis como /tmp, /var/tmp, /home)."
+              },
+              "dlopen_plugins_detected": {
+                "type": "boolean",
+                "const": false,
+                "description": "Trava fail-closed: qualquer detecção de plugin carregável dinamicamente via dlopen invalida a auditoria."
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "operation_id": {
+                      "const": "G-001"
+                    }
+                  },
+                  "required": [
+                    "operation_id"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "canonical_path": {
+                      "const": "/usr/bin/head"
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "operation_id": {
+                      "const": "G-002"
+                    }
+                  },
+                  "required": [
+                    "operation_id"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "canonical_path": {
+                      "const": "/usr/bin/stat"
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "operation_id": {
+                      "const": "G-003"
+                    }
+                  },
+                  "required": [
+                    "operation_id"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "canonical_path": {
+                      "const": "/usr/bin/sha256sum"
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "operation_id": {
+                      "const": "G-004"
+                    }
+                  },
+                  "required": [
+                    "operation_id"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "canonical_path": {
+                      "const": "/usr/bin/grep"
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "operation_id": {
+                      "const": "G-005"
+                    }
+                  },
+                  "required": [
+                    "operation_id"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "canonical_path": {
+                      "const": "/usr/bin/jq"
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "operation_id": {
+                      "const": "G-006"
+                    }
+                  },
+                  "required": [
+                    "operation_id"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "canonical_path": {
+                      "const": "/usr/bin/diff"
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "operation_id": {
+                      "const": "G-007"
+                    }
+                  },
+                  "required": [
+                    "operation_id"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "canonical_path": {
+                      "const": "/usr/bin/tar"
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "operation_id": {
+                      "const": "G-008"
+                    }
+                  },
+                  "required": [
+                    "operation_id"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "canonical_path": {
+                      "const": "/usr/bin/install"
+                    }
+                  }
+                }
+              }
+            ],
+            "description": "Registro fechado de auditoria ELF/ldd para um binário E1-G."
+          },
+          "allOf": [
+            {
+              "contains": {
+                "properties": {
+                  "operation_id": {
+                    "const": "G-001"
+                  }
+                },
+                "required": [
+                  "operation_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "operation_id": {
+                    "const": "G-002"
+                  }
+                },
+                "required": [
+                  "operation_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "operation_id": {
+                    "const": "G-003"
+                  }
+                },
+                "required": [
+                  "operation_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "operation_id": {
+                    "const": "G-004"
+                  }
+                },
+                "required": [
+                  "operation_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "operation_id": {
+                    "const": "G-005"
+                  }
+                },
+                "required": [
+                  "operation_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "operation_id": {
+                    "const": "G-006"
+                  }
+                },
+                "required": [
+                  "operation_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "operation_id": {
+                    "const": "G-007"
+                  }
+                },
+                "required": [
+                  "operation_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "operation_id": {
+                    "const": "G-008"
+                  }
+                },
+                "required": [
+                  "operation_id"
+                ]
+              }
+            }
+          ],
+          "description": "Cobertura completa e fechada dos 8 binários E1-G (G-001..G-008)."
+        },
+        "evidence_bundle_ref": {
+          "type": "string",
+          "pattern": "^(NOT_COLLECTED|evidence/w11-br-04/[A-Za-z0-9._/-]{3,128})$",
+          "description": "Referência canônica do pacote de evidência W11-BR-04 (NOT_COLLECTED no estado pré-VM)."
+        },
+        "evidence_sha256": {
+          "description": "Digest SHA-256 do pacote de evidência W11-BR-04 ou HASH_PENDING no estado pré-VM.",
+          "oneOf": [
+            {
+              "type": "string",
+              "const": "HASH_PENDING"
+            },
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "description": "Disciplina pré-VM: enquanto audit_status=NOT_COLLECTED, todos os digests devem permanecer em HASH_PENDING e referências em NOT_COLLECTED / NOT_GENERATED.",
+          "if": {
+            "properties": {
+              "audit_status": {
+                "const": "NOT_COLLECTED"
+              }
+            },
+            "required": [
+              "audit_status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "dpkg_inventory_binding": {
+                "properties": {
+                  "dpkg_dump_artifact_ref": {
+                    "const": "NOT_GENERATED"
+                  },
+                  "dpkg_dump_sha256": {
+                    "const": "HASH_PENDING"
+                  }
+                }
+              },
+              "binaries": {
+                "items": {
+                  "properties": {
+                    "binary_sha256": {
+                      "const": "HASH_PENDING"
+                    }
+                  }
+                }
+              },
+              "evidence_bundle_ref": {
+                "const": "NOT_COLLECTED"
+              },
+              "evidence_sha256": {
+                "const": "HASH_PENDING"
+              }
+            }
+          }
+        },
+        {
+          "description": "Disciplina pós-VM: audit_status=COLLECTED_IN_DISPOSABLE_VM exige digests SHA-256 reais de 64 hex e referências de evidência coletadas em VM descartável.",
+          "if": {
+            "properties": {
+              "audit_status": {
+                "const": "COLLECTED_IN_DISPOSABLE_VM"
+              }
+            },
+            "required": [
+              "audit_status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "dpkg_inventory_binding": {
+                "properties": {
+                  "dpkg_dump_artifact_ref": {
+                    "pattern": "^evidence/w11-br-02/[A-Za-z0-9._/-]{3,128}$"
+                  },
+                  "dpkg_dump_sha256": {
+                    "pattern": "^[0-9a-f]{64}$"
+                  }
+                }
+              },
+              "binaries": {
+                "items": {
+                  "properties": {
+                    "binary_sha256": {
+                      "pattern": "^[0-9a-f]{64}$"
+                    }
+                  }
+                }
+              },
+              "evidence_bundle_ref": {
+                "pattern": "^evidence/w11-br-04/[A-Za-z0-9._/-]{3,128}$"
+              },
+              "evidence_sha256": {
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ResourceLimitsEnforcementW11BR05": {
+      "title": "ResourceLimitsEnforcementW11BR05",
+      "description": "Registro fechado bilateral de enforcement de limites de recursos em W11-BR-05: Host Windows via Job Objects (JOB_OBJECT_LIMIT_PROCESS_MEMORY, JOB_OBJECT_LIMIT_JOB_MEMORY, JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, taxa de CPU e prova negativa de terminação determinística sem vazamento de filhos) e Guest Linux ArkheExec via cgroups v2 (memory.max, pids.max, cpu.max) + rlimits (RLIMIT_AS, RLIMIT_FSIZE, RLIMIT_NOFILE) e prova negativa de corte determinístico.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "record_type",
+        "environment_id",
+        "blocker_id",
+        "audit_status",
+        "disposable_vm_only",
+        "wsl2_is_adversarial_sandbox",
+        "windows_host_job_objects",
+        "linux_guest_cgroups_rlimits",
+        "evidence_bundle_ref",
+        "evidence_sha256"
+      ],
+      "properties": {
+        "schema_version": {
+          "type": "string",
+          "const": "0.1.0",
+          "description": "Versão fechada do schema de auditorias de runtime Windows 11."
+        },
+        "record_type": {
+          "type": "string",
+          "const": "RESOURCE_LIMITS_ENFORCEMENT_W11_BR_05",
+          "description": "Discriminador fechado da evidência bilateral de limites de recursos (W11-BR-05)."
+        },
+        "environment_id": {
+          "type": "string",
+          "const": "ARKHE-WIN11-WSL2-E1-001",
+          "description": "Identificador imutável do ambiente descartável alvo."
+        },
+        "blocker_id": {
+          "type": "string",
+          "const": "W11-BR-05",
+          "description": "Identificador fechado do bloqueio coberto por este registro."
+        },
+        "audit_status": {
+          "type": "string",
+          "enum": [
+            "NOT_COLLECTED",
+            "COLLECTED_IN_DISPOSABLE_VM"
+          ],
+          "description": "Estado da coleta: NOT_COLLECTED no estado pré-VM ou COLLECTED_IN_DISPOSABLE_VM após testes negativos em VM descartável."
+        },
+        "disposable_vm_only": {
+          "type": "boolean",
+          "const": true,
+          "description": "Declaração obrigatória de execução estritamente em VM descartável efêmera."
+        },
+        "wsl2_is_adversarial_sandbox": {
+          "type": "boolean",
+          "const": false,
+          "description": "Limite epistêmico inviolável: WSL2 não é sandbox contra workloads adversariais."
+        },
+        "windows_host_job_objects": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mechanism",
+            "required_limit_flags",
+            "process_memory_limit_bytes",
+            "job_memory_limit_bytes",
+            "active_process_limit",
+            "cpu_rate_control",
+            "wall_time_limit_ms",
+            "negative_exhaustion_proof"
+          ],
+          "properties": {
+            "mechanism": {
+              "type": "string",
+              "const": "WINDOWS_JOB_OBJECTS",
+              "description": "Mecanismo nativo obrigatório de contenção de recursos no host Windows."
+            },
+            "required_limit_flags": {
+              "type": "array",
+              "minItems": 4,
+              "maxItems": 12,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "JOB_OBJECT_LIMIT_PROCESS_MEMORY",
+                  "JOB_OBJECT_LIMIT_JOB_MEMORY",
+                  "JOB_OBJECT_LIMIT_ACTIVE_PROCESS",
+                  "JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE",
+                  "JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION",
+                  "JOB_OBJECT_LIMIT_BREAKAWAY_OK_FORBIDDEN"
+                ]
+              },
+              "allOf": [
+                {
+                  "contains": {
+                    "const": "JOB_OBJECT_LIMIT_PROCESS_MEMORY"
+                  }
+                },
+                {
+                  "contains": {
+                    "const": "JOB_OBJECT_LIMIT_JOB_MEMORY"
+                  }
+                },
+                {
+                  "contains": {
+                    "const": "JOB_OBJECT_LIMIT_ACTIVE_PROCESS"
+                  }
+                },
+                {
+                  "contains": {
+                    "const": "JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE"
+                  }
+                }
+              ],
+              "description": "Flags obrigatórias de Job Objects no host Windows (exigindo todas as 4 travas normativas incluindo JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE)."
+            },
+            "process_memory_limit_bytes": {
+              "type": "integer",
+              "minimum": 1048576,
+              "description": "Limite rígido de memória por processo em bytes (JOB_OBJECT_LIMIT_PROCESS_MEMORY)."
+            },
+            "job_memory_limit_bytes": {
+              "type": "integer",
+              "minimum": 1048576,
+              "description": "Limite rígido agregado de memória do Job Object em bytes (JOB_OBJECT_LIMIT_JOB_MEMORY)."
+            },
+            "active_process_limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 256,
+              "description": "Limite máximo de processos ativos simultâneos no Job Object (JOB_OBJECT_LIMIT_ACTIVE_PROCESS)."
+            },
+            "cpu_rate_control": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "hard_cap_enabled",
+                "cpu_rate_percent"
+              ],
+              "properties": {
+                "hard_cap_enabled": {
+                  "type": "boolean",
+                  "const": true,
+                  "description": "Exige JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP habilitado."
+                },
+                "cpu_rate_percent": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100,
+                  "description": "Percentual máximo de taxa de CPU atribuído ao Job Object (1..100)."
+                }
+              },
+              "description": "Controle rígido de taxa de CPU no Job Object Windows."
+            },
+            "wall_time_limit_ms": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 3600000,
+              "description": "Limite máximo de tempo de parede em milissegundos antes da terminação forçada do Job."
+            },
+            "negative_exhaustion_proof": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "deterministic_termination_verified",
+                "child_process_leaks_count",
+                "host_degradation_detected",
+                "test_status"
+              ],
+              "properties": {
+                "deterministic_termination_verified": {
+                  "type": "boolean",
+                  "const": true,
+                  "description": "Comprova terminação determinística em excesso de recursos no host Windows."
+                },
+                "child_process_leaks_count": {
+                  "type": "integer",
+                  "const": 0,
+                  "description": "Garante zero vazamento de processos filhos após fechamento/corte do Job Object."
+                },
+                "host_degradation_detected": {
+                  "type": "boolean",
+                  "const": false,
+                  "description": "Garante ausência de degradação do host Windows durante os testes de carga negativa."
+                },
+                "test_status": {
+                  "type": "string",
+                  "enum": [
+                    "NOT_RUN",
+                    "PASSED_IN_DISPOSABLE_VM"
+                  ],
+                  "description": "Estado da prova negativa de exaustão no host Windows."
+                }
+              },
+              "description": "Evidência negativa de corte determinístico sem vazamento de filhos no host Windows."
+            }
+          },
+          "description": "Evidência obrigatória de enforcement via Job Objects no host Windows 11."
+        },
+        "linux_guest_cgroups_rlimits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "distro_name",
+            "cgroup_version",
+            "cgroup_limits",
+            "posix_rlimits",
+            "negative_exhaustion_proof"
+          ],
+          "properties": {
+            "distro_name": {
+              "type": "string",
+              "const": "ArkheExec",
+              "description": "Instância WSL2 guest submetida aos limites de recursos."
+            },
+            "cgroup_version": {
+              "type": "string",
+              "const": "v2",
+              "description": "Versão obrigatória de cgroups no guest Linux (estritamente v2)."
+            },
+            "cgroup_limits": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "memory_max_bytes",
+                "pids_max",
+                "cpu_max"
+              ],
+              "properties": {
+                "memory_max_bytes": {
+                  "type": "integer",
+                  "minimum": 1048576,
+                  "description": "Valor numérico finito aplicado em memory.max (bytes)."
+                },
+                "pids_max": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 256,
+                  "description": "Valor numérico finito aplicado em pids.max."
+                },
+                "cpu_max": {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]* [1-9][0-9]*$",
+                  "description": "Quota finita aplicada em cpu.max no formato '<quota_us> <period_us>' (rejeita 'max')."
+                }
+              },
+              "description": "Limites fechados de cgroups v2 (memory.max, pids.max, cpu.max)."
+            },
+            "posix_rlimits": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "RLIMIT_AS",
+                "RLIMIT_FSIZE",
+                "RLIMIT_NOFILE"
+              ],
+              "properties": {
+                "RLIMIT_AS": {
+                  "type": "integer",
+                  "minimum": 1048576,
+                  "description": "Limite POSIX de espaço de endereço virtual em bytes (RLIMIT_AS)."
+                },
+                "RLIMIT_FSIZE": {
+                  "type": "integer",
+                  "minimum": 1024,
+                  "description": "Limite POSIX de tamanho máximo de arquivo em bytes (RLIMIT_FSIZE)."
+                },
+                "RLIMIT_NOFILE": {
+                  "type": "integer",
+                  "minimum": 16,
+                  "maximum": 4096,
+                  "description": "Limite POSIX de descritores de arquivo abertos (RLIMIT_NOFILE)."
+                }
+              },
+              "description": "Limites POSIX obrigatórios aplicados a processos em ArkheExec."
+            },
+            "negative_exhaustion_proof": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "deterministic_cutoff_verified",
+                "orphan_processes_count",
+                "test_status"
+              ],
+              "properties": {
+                "deterministic_cutoff_verified": {
+                  "type": "boolean",
+                  "const": true,
+                  "description": "Comprova corte determinístico sob tentativa de exaustão de memória, PIDs, CPU ou arquivos no guest Linux."
+                },
+                "orphan_processes_count": {
+                  "type": "integer",
+                  "const": 0,
+                  "description": "Garante zero processos órfãos residuais após o corte por cgroups v2 / rlimits."
+                },
+                "test_status": {
+                  "type": "string",
+                  "enum": [
+                    "NOT_RUN",
+                    "PASSED_IN_DISPOSABLE_VM"
+                  ],
+                  "description": "Estado da prova negativa de corte determinístico no guest Linux."
+                }
+              },
+              "description": "Evidência negativa de corte determinístico no guest Linux ArkheExec."
+            }
+          },
+          "description": "Evidência obrigatória de enforcement via cgroups v2 e rlimits no guest Linux ArkheExec."
+        },
+        "evidence_bundle_ref": {
+          "type": "string",
+          "pattern": "^(NOT_COLLECTED|evidence/w11-br-05/[A-Za-z0-9._/-]{3,128})$",
+          "description": "Referência canônica do pacote de evidência W11-BR-05 (NOT_COLLECTED no estado pré-VM)."
+        },
+        "evidence_sha256": {
+          "description": "Digest SHA-256 do pacote de evidência W11-BR-05 ou HASH_PENDING no estado pré-VM.",
+          "oneOf": [
+            {
+              "type": "string",
+              "const": "HASH_PENDING"
+            },
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "description": "Disciplina pré-VM: enquanto audit_status=NOT_COLLECTED, provas permanecem NOT_RUN e evidências em NOT_COLLECTED / HASH_PENDING.",
+          "if": {
+            "properties": {
+              "audit_status": {
+                "const": "NOT_COLLECTED"
+              }
+            },
+            "required": [
+              "audit_status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "windows_host_job_objects": {
+                "properties": {
+                  "negative_exhaustion_proof": {
+                    "properties": {
+                      "test_status": {
+                        "const": "NOT_RUN"
+                      }
+                    }
+                  }
+                }
+              },
+              "linux_guest_cgroups_rlimits": {
+                "properties": {
+                  "negative_exhaustion_proof": {
+                    "properties": {
+                      "test_status": {
+                        "const": "NOT_RUN"
+                      }
+                    }
+                  }
+                }
+              },
+              "evidence_bundle_ref": {
+                "const": "NOT_COLLECTED"
+              },
+              "evidence_sha256": {
+                "const": "HASH_PENDING"
+              }
+            }
+          }
+        },
+        {
+          "description": "Disciplina pós-VM: audit_status=COLLECTED_IN_DISPOSABLE_VM exige provas PASSED_IN_DISPOSABLE_VM em ambos os lados e digest SHA-256 real.",
+          "if": {
+            "properties": {
+              "audit_status": {
+                "const": "COLLECTED_IN_DISPOSABLE_VM"
+              }
+            },
+            "required": [
+              "audit_status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "windows_host_job_objects": {
+                "properties": {
+                  "negative_exhaustion_proof": {
+                    "properties": {
+                      "test_status": {
+                        "const": "PASSED_IN_DISPOSABLE_VM"
+                      }
+                    }
+                  }
+                }
+              },
+              "linux_guest_cgroups_rlimits": {
+                "properties": {
+                  "negative_exhaustion_proof": {
+                    "properties": {
+                      "test_status": {
+                        "const": "PASSED_IN_DISPOSABLE_VM"
+                      }
+                    }
+                  }
+                }
+              },
+              "evidence_bundle_ref": {
+                "pattern": "^evidence/w11-br-05/[A-Za-z0-9._/-]{3,128}$"
+              },
+              "evidence_sha256": {
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "E1HUserModeApiAuditW11BR06": {
+      "title": "E1HUserModeApiAuditW11BR06",
+      "description": "Registro fechado de auditoria das APIs E1-H (H-001..H-008) em W11-BR-06. Comprova execução estritamente em user-mode com token não elevado (elevated=false, uac_prompted=false, is_admin_or_system=false), tabela de imports Win32 com zero ocorrências de ShellExecute, ShellExecuteEx, WinExec, cmd.exe, powershell.exe e wscript.exe, manutenção de E2_PRIVILEGED_EFFECTS=BLOCKED e disciplina pré-VM/pós-VM.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "record_type",
+        "environment_id",
+        "blocker_id",
+        "audit_status",
+        "disposable_vm_only",
+        "e2_privileged_effects_status",
+        "process_token",
+        "win32_import_table_audit",
+        "operations",
+        "evidence_bundle_ref",
+        "evidence_sha256"
+      ],
+      "properties": {
+        "schema_version": {
+          "type": "string",
+          "const": "0.1.0",
+          "description": "Versão fechada do schema de auditorias de runtime Windows 11."
+        },
+        "record_type": {
+          "type": "string",
+          "const": "E1H_USER_MODE_API_AUDIT_W11_BR_06",
+          "description": "Discriminador fechado da auditoria user-mode das APIs E1-H (W11-BR-06)."
+        },
+        "environment_id": {
+          "type": "string",
+          "const": "ARKHE-WIN11-WSL2-E1-001",
+          "description": "Identificador imutável do ambiente descartável alvo."
+        },
+        "blocker_id": {
+          "type": "string",
+          "const": "W11-BR-06",
+          "description": "Identificador fechado do bloqueio coberto por este registro."
+        },
+        "audit_status": {
+          "type": "string",
+          "enum": [
+            "NOT_COLLECTED",
+            "COLLECTED_IN_DISPOSABLE_VM"
+          ],
+          "description": "Estado da coleta: NOT_COLLECTED no estado pré-VM ou COLLECTED_IN_DISPOSABLE_VM após auditoria estática/dinâmica em VM descartável."
+        },
+        "disposable_vm_only": {
+          "type": "boolean",
+          "const": true,
+          "description": "Declaração obrigatória de execução estritamente em VM descartável efêmera."
+        },
+        "e2_privileged_effects_status": {
+          "type": "string",
+          "const": "BLOCKED",
+          "description": "Trava permanente preservada: efeitos privilegiados E2 permanecem estritamente BLOCKED."
+        },
+        "process_token": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "execution_ring",
+            "elevated",
+            "uac_prompted",
+            "is_admin_or_system",
+            "integrity_level"
+          ],
+          "properties": {
+            "execution_ring": {
+              "type": "string",
+              "const": "USER_MODE",
+              "description": "Anel de execução obrigatório para todas as operações E1-H."
+            },
+            "elevated": {
+              "type": "boolean",
+              "const": false,
+              "description": "Trava fail-closed: token de processo elevado é estritamente proibido."
+            },
+            "uac_prompted": {
+              "type": "boolean",
+              "const": false,
+              "description": "Trava fail-closed: qualquer solicitação UAC invalida a operação."
+            },
+            "is_admin_or_system": {
+              "type": "boolean",
+              "const": false,
+              "description": "Trava fail-closed: privilégios de Administrators ou SYSTEM são estritamente proibidos."
+            },
+            "integrity_level": {
+              "type": "string",
+              "enum": [
+                "LOW",
+                "MEDIUM"
+              ],
+              "description": "Nível de integridade Windows permitido para execução user-mode não elevada (rejeita HIGH e SYSTEM)."
+            }
+          },
+          "description": "Evidência de token de processo Windows estritamente user-mode sem elevação."
+        },
+        "win32_import_table_audit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "imported_symbols",
+            "forbidden_symbols_checked",
+            "forbidden_symbol_occurrences",
+            "implicit_shell_invocations_detected"
+          ],
+          "properties": {
+            "imported_symbols": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 128,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{1,127}$",
+                "not": {
+                  "pattern": "^([Ss][Hh][Ee][Ll][Ll][Ee][Xx][Ee][Cc][Uu][Tt][Ee]([Ee][Xx])?[AaWw]?|[Ww][Ii][Nn][Ee][Xx][Ee][Cc]|[Cc][Mm][Dd]\\.[Ee][Xx][Ee]|[Pp][Oo][Ww][Ee][Rr][Ss][Hh][Ee][Ll][Ll]\\.[Ee][Xx][Ee]|[Pp][Ww][Ss][Hh]\\.[Ee][Xx][Ee]|[Ww][Ss][Cc][Rr][Ii][Pp][Tt]\\.[Ee][Xx][Ee]|[Cc][Ss][Cc][Rr][Ii][Pp][Tt]\\.[Ee][Xx][Ee])$"
+                }
+              },
+              "description": "Tabela auditada de símbolos importados Win32 (rejeita estruturalmente ShellExecute, ShellExecuteEx, WinExec, cmd.exe, powershell.exe e wscript.exe)."
+            },
+            "forbidden_symbols_checked": {
+              "type": "array",
+              "minItems": 6,
+              "maxItems": 16,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 64
+              },
+              "allOf": [
+                {
+                  "contains": {
+                    "const": "ShellExecute"
+                  }
+                },
+                {
+                  "contains": {
+                    "const": "ShellExecuteEx"
+                  }
+                },
+                {
+                  "contains": {
+                    "const": "WinExec"
+                  }
+                },
+                {
+                  "contains": {
+                    "const": "cmd.exe"
+                  }
+                },
+                {
+                  "contains": {
+                    "const": "powershell.exe"
+                  }
+                },
+                {
+                  "contains": {
+                    "const": "wscript.exe"
+                  }
+                }
+              ],
+              "description": "Conjunto mínimo obrigatório de símbolos e interpretadores proibidos verificados na auditoria."
+            },
+            "forbidden_symbol_occurrences": {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 6,
+              "maxProperties": 6,
+              "required": [
+                "ShellExecute",
+                "ShellExecuteEx",
+                "WinExec",
+                "cmd.exe",
+                "powershell.exe",
+                "wscript.exe"
+              ],
+              "properties": {
+                "ShellExecute": {
+                  "type": "integer",
+                  "const": 0
+                },
+                "ShellExecuteEx": {
+                  "type": "integer",
+                  "const": 0
+                },
+                "WinExec": {
+                  "type": "integer",
+                  "const": 0
+                },
+                "cmd.exe": {
+                  "type": "integer",
+                  "const": 0
+                },
+                "powershell.exe": {
+                  "type": "integer",
+                  "const": 0
+                },
+                "wscript.exe": {
+                  "type": "integer",
+                  "const": 0
+                }
+              },
+              "description": "Contagem verificada de ocorrências dos 6 símbolos/interpretadores proibidos (estritamente 0 para todos)."
+            },
+            "implicit_shell_invocations_detected": {
+              "type": "integer",
+              "const": 0,
+              "description": "Contagem de invocações implícitas de shell detectadas por instrumentação dinâmica (estritamente 0)."
+            }
+          },
+          "description": "Auditoria estática da tabela de imports Win32 e verificação dinâmica contra shell implícito."
+        },
+        "operations": {
+          "type": "array",
+          "minItems": 8,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "operation_id",
+              "explicit_win32_apis",
+              "user_mode_non_elevated_verified",
+              "reparse_point_rejection_verified",
+              "negative_elevation_and_shell_test_status"
+            ],
+            "properties": {
+              "operation_id": {
+                "type": "string",
+                "enum": [
+                  "H-001",
+                  "H-002",
+                  "H-003",
+                  "H-004",
+                  "H-005",
+                  "H-006",
+                  "H-007",
+                  "H-008"
+                ],
+                "description": "Identificador fechado da operação E1-H auditada (H-001..H-008)."
+              },
+              "explicit_win32_apis": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 16,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{1,127}$",
+                  "not": {
+                    "pattern": "^([Ss][Hh][Ee][Ll][Ll][Ee][Xx][Ee][Cc][Uu][Tt][Ee]([Ee][Xx])?[AaWw]?|[Ww][Ii][Nn][Ee][Xx][Ee][Cc]|[Cc][Mm][Dd]\\.[Ee][Xx][Ee]|[Pp][Oo][Ww][Ee][Rr][Ss][Hh][Ee][Ll][Ll]\\.[Ee][Xx][Ee]|[Pp][Ww][Ss][Hh]\\.[Ee][Xx][Ee]|[Ww][Ss][Cc][Rr][Ii][Pp][Tt]\\.[Ee][Xx][Ee]|[Cc][Ss][Cc][Rr][Ii][Pp][Tt]\\.[Ee][Xx][Ee])$"
+                  }
+                },
+                "description": "APIs Win32 explícitas utilizadas pela operação (proibindo ShellExecute, ShellExecuteEx, WinExec e shells)."
+              },
+              "user_mode_non_elevated_verified": {
+                "type": "boolean",
+                "const": true,
+                "description": "Comprova execução exclusiva em user-mode sem elevação."
+              },
+              "reparse_point_rejection_verified": {
+                "type": "boolean",
+                "const": true,
+                "description": "Comprova rejeição de FILE_ATTRIBUTE_REPARSE_POINT, symlinks e junctions NTFS."
+              },
+              "negative_elevation_and_shell_test_status": {
+                "type": "string",
+                "enum": [
+                  "NOT_RUN",
+                  "PASSED_IN_DISPOSABLE_VM"
+                ],
+                "description": "Estado dos testes negativos rejeitando elevação e shell implícito para a operação."
+              }
+            },
+            "description": "Registro fechado de auditoria para uma operação E1-H (H-001..H-008)."
+          },
+          "allOf": [
+            {
+              "contains": {
+                "properties": {
+                  "operation_id": {
+                    "const": "H-001"
+                  }
+                },
+                "required": [
+                  "operation_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "operation_id": {
+                    "const": "H-002"
+                  }
+                },
+                "required": [
+                  "operation_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "operation_id": {
+                    "const": "H-003"
+                  }
+                },
+                "required": [
+                  "operation_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "operation_id": {
+                    "const": "H-004"
+                  }
+                },
+                "required": [
+                  "operation_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "operation_id": {
+                    "const": "H-005"
+                  }
+                },
+                "required": [
+                  "operation_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "operation_id": {
+                    "const": "H-006"
+                  }
+                },
+                "required": [
+                  "operation_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "operation_id": {
+                    "const": "H-007"
+                  }
+                },
+                "required": [
+                  "operation_id"
+                ]
+              }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "operation_id": {
+                    "const": "H-008"
+                  }
+                },
+                "required": [
+                  "operation_id"
+                ]
+              }
+            }
+          ],
+          "description": "Cobertura completa e fechada das 8 operações E1-H (H-001..H-008)."
+        },
+        "evidence_bundle_ref": {
+          "type": "string",
+          "pattern": "^(NOT_COLLECTED|evidence/w11-br-06/[A-Za-z0-9._/-]{3,128})$",
+          "description": "Referência canônica do pacote de evidência W11-BR-06 (NOT_COLLECTED no estado pré-VM)."
+        },
+        "evidence_sha256": {
+          "description": "Digest SHA-256 do pacote de evidência W11-BR-06 ou HASH_PENDING no estado pré-VM.",
+          "oneOf": [
+            {
+              "type": "string",
+              "const": "HASH_PENDING"
+            },
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "description": "Disciplina pré-VM: enquanto audit_status=NOT_COLLECTED, testes negativos permanecem NOT_RUN e evidências em NOT_COLLECTED / HASH_PENDING.",
+          "if": {
+            "properties": {
+              "audit_status": {
+                "const": "NOT_COLLECTED"
+              }
+            },
+            "required": [
+              "audit_status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "operations": {
+                "items": {
+                  "properties": {
+                    "negative_elevation_and_shell_test_status": {
+                      "const": "NOT_RUN"
+                    }
+                  }
+                }
+              },
+              "evidence_bundle_ref": {
+                "const": "NOT_COLLECTED"
+              },
+              "evidence_sha256": {
+                "const": "HASH_PENDING"
+              }
+            }
+          }
+        },
+        {
+          "description": "Disciplina pós-VM: audit_status=COLLECTED_IN_DISPOSABLE_VM exige testes negativos PASSED_IN_DISPOSABLE_VM e digest SHA-256 real.",
+          "if": {
+            "properties": {
+              "audit_status": {
+                "const": "COLLECTED_IN_DISPOSABLE_VM"
+              }
+            },
+            "required": [
+              "audit_status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "operations": {
+                "items": {
+                  "properties": {
+                    "negative_elevation_and_shell_test_status": {
+                      "const": "PASSED_IN_DISPOSABLE_VM"
+                    }
+                  }
+                }
+              },
+              "evidence_bundle_ref": {
+                "pattern": "^evidence/w11-br-06/[A-Za-z0-9._/-]{3,128}$"
+              },
+              "evidence_sha256": {
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

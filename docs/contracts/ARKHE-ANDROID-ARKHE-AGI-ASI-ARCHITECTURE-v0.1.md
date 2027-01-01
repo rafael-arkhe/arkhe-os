@@ -447,9 +447,9 @@ Esta subseção consolida **in-place** a ponte normativa pré-implementação de
 | `AND-GKI-I08` | `AND-GKI-NT-008` | Indisponibilidade de evidência GKI/KMI ou tentativa de fallback permissivo em *userspace* após falha de validação de fronteira. | Retenção *fail-closed* (`INDETERMINATE` / `SYS_FAIL_CLOSED_LOCKDOWN`) sem degradação permissiva e preservando recuperação nativa (`AND-I07`). | `NOT_RUN` |
 <!-- END: AND-B08-GKI-NEGATIVE-TESTS -->
 
-### 11.2 Registro Canônico de Contratos Android 17 (16 Artefatos Registrados)
+### 11.2 Registro Canônico de Contratos Android 17 (17 Artefatos Registrados)
 
-Todos os **16 contratos e schemas pré-implementação** registrados na fonte única de verdade **`docs/contracts/android17-id-registry-and-reconciliation-v0.1.json`** permanecem sob status **`SPECIFIED_DRAFT`**, preservando integralmente `OPEN_BLOCKER`, `DEVICE_TARGET_NOT_SELECTED`, `IMPLEMENTATION_NOT_AUTHORIZED` e `FREEZE_NOT_AUTHORIZED`:
+Todos os **17 contratos e schemas pré-implementação** registrados na fonte única de verdade **`docs/contracts/android17-id-registry-and-reconciliation-v0.1.json`** permanecem sob status **`SPECIFIED_DRAFT`**, preservando integralmente `OPEN_BLOCKER`, `DEVICE_TARGET_NOT_SELECTED`, `IMPLEMENTATION_NOT_AUTHORIZED` e `FREEZE_NOT_AUTHORIZED`:
 
 <!-- BEGIN: ANDROID17-REGISTERED-CONTRACTS -->
 | Chave no Registro | Identificador Canônico (`doc_id`) | Caminho no Repositório | Papel Normativo (`SPECIFIED_DRAFT`) |
@@ -470,6 +470,7 @@ Todos os **16 contratos e schemas pré-implementação** registrados na fonte ú
 | `aos_bridge_mapping` | `ANDROID17-AOS-BRIDGE-MAPPING-v0.1` | `docs/contracts/android17-aos-bridge-mapping-v0.1.json` | Mapeamento normativo *fail-closed* entre ActionGate (`P2`), Execution Runtime (`P4`), estados de recuperação e `AOS-AUTH-001`/`AOS-EFFECT-001`/`AOS-RECOVERY-001`. |
 | `spt_txn_issuance_schema` | `ARKHE-ANDROID17-SPT-TXN-ISSUANCE-v0.1` | `docs/contracts/android17-spt-txn-issuance-v0.1.schema.json` | Schema JSON Draft 2020-12 fechado (`additionalProperties: false`) para envelopes de emissão SPT-Txn no Android 17. |
 | `gm45k_readonly_inventory_schema` | `GM45K-READONLY-INVENTORY-BUNDLE-SCHEMA` | `docs/contracts/gm45k-readonly-inventory-bundle-v0.1.schema.json` | Schema JSON Draft 2020-12 fechado (`additionalProperties: false`) para inventário estritamente somente leitura via ADB/Fastboot da referência GM45K. |
+| `homologation_envelope_schema` | `ARKHE-ANDROID17-HOMOLOGATION-ENVELOPE-v0.1` | `docs/contracts/android17-homologation-envelope-v0.1.schema.json` | Schema JSON Draft 2020-12 fechado (`additionalProperties: false`) do envelope de homologação individual Android 17 (`DOM-01..16`, `EV-01..18`, handoff `AACA` `u9d5cRrs1Gw`). |
 <!-- END: ANDROID17-REGISTERED-CONTRACTS -->
 
 ---

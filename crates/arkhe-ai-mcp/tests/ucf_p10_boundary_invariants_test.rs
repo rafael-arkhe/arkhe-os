@@ -82,6 +82,296 @@ fn parse_tool_text_payload(rpc_resp: &Value) -> Value {
         .unwrap_or_else(|err| panic!("payload textual MCP não é JSON válido ({err}): {text}"))
 }
 
+struct GuardedBrokerTestFixture {
+    broker: Arc<arkhe_usf::execution_broker::ExecutionBroker>,
+    approver_key: ed25519_dalek::SigningKey,
+    seq: std::sync::atomic::AtomicU64,
+}
+
+impl GuardedBrokerTestFixture {
+    fn new() -> Self {
+        use arkhe_usf::execution_broker::{
+            compute_capability_digest, compute_delegation_chain_digest, ArkheCapability,
+            DeterministicClock, ExecutionBroker,
+        };
+        use ed25519_dalek::SigningKey;
+        use std::sync::atomic::AtomicU64;
+
+        const BASE_PHYSICAL_MS: u64 = 1_767_000_000_000;
+        const TARGET_RESOURCE: &str = "mcp:arkhe-runtime:/v1/work";
+        const ACTION_NAME: &str = "arkhe_submit_work";
+
+        let clock = Arc::new(DeterministicClock::with_physical_ms(
+            1_000,
+            BASE_PHYSICAL_MS,
+        ));
+        let broker_key = SigningKey::from_bytes(&[0x51; 32]);
+        let approver_key = SigningKey::from_bytes(&[0x62; 32]);
+        let mut broker = ExecutionBroker::with_signing_key(
+            "broker.arkhe-ai-mcp.integration.test",
+            "broker-ed25519-mcp-int-k01",
+            broker_key,
+            1,
+            clock,
+        );
+        broker.register_approver_key("human-approver-mcp-k01", approver_key.verifying_key());
+
+        let mut cap = ArkheCapability {
+            capability_id: "cap-mcp-guarded-work".to_string(),
+            capability_digest: String::new(),
+            issuer_id: "issuer.arkhe-os.p9".to_string(),
+            subject_id: "agent.mcp.executor".to_string(),
+            target_resource: TARGET_RESOURCE.to_string(),
+            allowed_actions: vec![ACTION_NAME.to_string()],
+            max_uses: 64,
+            revocation_epoch: 1,
+            monotonic_deadline_ns: 10_000_000_000,
+            wall_clock_expires_at: "2099-01-01T00:00:00Z".to_string(),
+            max_wall_clock_skew_ns: 5_000_000_000,
+            parent_capability_id: None,
+            delegation_depth: 0,
+            max_delegation_depth: 2,
+            delegation_chain_digest: String::new(),
+        };
+        let cap_digest = compute_capability_digest(&cap).expect("digest da capacidade");
+        cap.capability_digest = cap_digest.clone();
+        cap.delegation_chain_digest = compute_delegation_chain_digest(None, &cap_digest);
+        broker
+            .register_capability(cap)
+            .expect("registrar capacidade no ExecutionBroker");
+
+        Self {
+            broker: Arc::new(broker),
+            approver_key,
+            seq: AtomicU64::new(1),
+        }
+    }
+
+    fn broker(&self) -> Arc<arkhe_usf::execution_broker::ExecutionBroker> {
+        Arc::clone(&self.broker)
+    }
+
+    fn make_bundle(&self, tag: &str) -> arkhe_ai_mcp::GuardedExternalEffectBundle {
+        use arkhe_usf::canonical::sha256_digest;
+        use arkhe_usf::contracts::{
+            compute_aos_intent_k_idem, AgiProtocolDispatchEnvelope, AosCausalityRecord,
+            AosIdentityBindingRecord, AosIntentRecord, AosRiskTier, AuthTokenReference,
+            CausalFrontierRef, CausalOrderBasis, EffectLedgerRef, GenerationFencingGuard,
+            HybridLogicalClock, IdempotencyKeyDerivation, IdentityBindingScope,
+            IdentityBindingScopeKind, IdentityLifecycleState, ImmutableCoreContractRefs,
+            OutboxStatus, ProtocolIdentityClaim, ProtocolIdentityType, TraceCorrelation,
+            TransactionalOutboxRecord, AOS_CAUSALITY_CONTRACT_ID, AOS_CAUSALITY_SCHEMA_VERSION,
+            AOS_CORE_AUTH_CONTRACT_ID, AOS_CORE_EFFECT_CONTRACT_ID,
+            AOS_IDENTITY_BINDING_CONTRACT_ID, AOS_IDENTITY_BINDING_SCHEMA_VERSION,
+            AOS_INTENT_CONTRACT_ID, AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR, AOS_INTENT_SCHEMA_VERSION,
+            USF_FREEZE_GATE_CODE,
+        };
+        use arkhe_usf::execution_broker::{
+            compute_arguments_digest, sign_approval_reference, AosDispatchRequest,
+            ProcessStartIdentity,
+        };
+        use std::sync::atomic::Ordering;
+
+        const BASE_PHYSICAL_MS: u64 = 1_767_000_000_000;
+        const TARGET_RESOURCE: &str = "mcp:arkhe-runtime:/v1/work";
+        const ACTION_NAME: &str = "arkhe_submit_work";
+
+        let n = self.seq.fetch_add(1, Ordering::SeqCst);
+        let hlc_ms = BASE_PHYSICAL_MS + n;
+        let proc_id = ProcessStartIdentity {
+            pid: 9042,
+            start_time_ns: 1_200_000_000,
+            boot_id: "boot-arkhe-mcp-int-01".to_string(),
+            uid: 1000,
+            gid: 1000,
+            binary_hash: sha256_digest(b"/opt/arkhe/bin/arkhe-mcp"),
+        };
+        let request_id = format!("req-mcp-{tag}-{n}");
+        let decision_id = format!("dec-mcp-{tag}-{n}");
+        let nonce = format!("nonce-mcp-{tag}-{n}");
+        let dispatch_args = json!({
+            "action": ACTION_NAME,
+            "target": TARGET_RESOURCE,
+            "tag": tag,
+            "seq": n
+        });
+        let args_digest = compute_arguments_digest(&dispatch_args).expect("digest dos argumentos");
+        let approval = Some(
+            sign_approval_reference(
+                &request_id,
+                args_digest,
+                TARGET_RESOURCE,
+                ACTION_NAME,
+                10_000_000_000,
+                "human.operator.p9.mcp",
+                "human-approver-mcp-k01",
+                &self.approver_key,
+            )
+            .expect("assinar aprovação humana P9"),
+        );
+        let decision = self
+            .broker
+            .issue_auth_decision(
+                "cap-mcp-guarded-work",
+                &decision_id,
+                &request_id,
+                ACTION_NAME,
+                &dispatch_args,
+                &nonce,
+                proc_id.clone(),
+                true,
+                approval.clone(),
+            )
+            .expect("emitir AosAuthDecision");
+        let dispatch = AosDispatchRequest {
+            contract_version: decision.contract_version.clone(),
+            request_id: decision.request_id.clone(),
+            decision_id: decision.decision_id.clone(),
+            capability_id: decision.capability_id.clone(),
+            capability_digest: decision.capability_digest.clone(),
+            revocation_epoch: decision.revocation_epoch,
+            action: decision.action.clone(),
+            target_resource: decision.target_resource.clone(),
+            nonce: decision.nonce.clone(),
+            arguments: dispatch_args,
+            process_start_identity: proc_id.clone(),
+            approval_reference: approval,
+        };
+        let binding_id = format!("bind-p8-mcp-{tag}-{n}");
+        let causality_record_id = format!("caus-p7-mcp-{hlc_ms}-{n}");
+        let intent_id = format!("intent-p6-mcp-{tag}-{n}");
+        let lineage_id = "lineage:arkhe-ai-mcp:integration-test".to_string();
+        let destination_id = format!("dest:arkhe-runtime:{TARGET_RESOURCE}");
+        let k_idem_digest = compute_aos_intent_k_idem(
+            &intent_id,
+            &lineage_id,
+            TARGET_RESOURCE,
+            ACTION_NAME,
+            &destination_id,
+        )
+        .expect("derivar K_idem");
+
+        let envelope = Some(AgiProtocolDispatchEnvelope {
+            freeze_gate: USF_FREEZE_GATE_CODE.to_string(),
+            require_human_boundary: true,
+            observed_physical_ms: hlc_ms,
+            identity_binding: AosIdentityBindingRecord {
+                schema_version: AOS_IDENTITY_BINDING_SCHEMA_VERSION.to_string(),
+                contract_id: AOS_IDENTITY_BINDING_CONTRACT_ID.to_string(),
+                binding_id: binding_id.clone(),
+                canonical_agent_id: "agent.mcp.executor".to_string(),
+                protocol_identities: vec![ProtocolIdentityClaim {
+                    identity_type: ProtocolIdentityType::SpiffeX509Svid,
+                    identity_value: "spiffe://arkhe.prod/ns/mcp/sa/executor".to_string(),
+                    verification_method: "SPIRE_X509_BUNDLE_VERIFY".to_string(),
+                    claim_issuer: "spiffe://arkhe.prod/spire-server".to_string(),
+                    trust_domain: "arkhe.prod".to_string(),
+                    validity_not_before_utc: "2026-01-01T00:00:00Z".to_string(),
+                    validity_not_after_utc: "2028-01-01T00:00:00Z".to_string(),
+                    artifact_digest: Some(sha256_digest(b"mcp-svid-int-test")),
+                }],
+                binding_lifecycle_state: IdentityLifecycleState::VerifiedInScope,
+                grants_arkhe_authority: false,
+                authority_token_ref: Some(AuthTokenReference {
+                    auth_contract_id: AOS_CORE_AUTH_CONTRACT_ID.to_string(),
+                    auth_decision_id: decision_id.clone(),
+                    auth_capability_id: "cap-mcp-guarded-work".to_string(),
+                    auth_decision_digest: sha256_digest(decision_id.as_bytes()),
+                }),
+                workload_attestation_ref: Some("rats://verifier/mcp-int".to_string()),
+                device_attestation_ref: None,
+                key_possession_proof_ref: format!("proof:ed25519:{binding_id}"),
+                binding_policy_id: "ucf-binding-policy-mcp-v1".to_string(),
+                binding_policy_version: "1.0.0".to_string(),
+                binding_revocation_epoch: 1,
+                issued_at_utc: "2026-01-01T00:00:00Z".to_string(),
+                expires_at_utc: "2028-01-01T00:00:00Z".to_string(),
+                binding_scope: Some(IdentityBindingScope {
+                    scope_kind: IdentityBindingScopeKind::Scoped,
+                    scope_id: "scope:mcp:int-test".to_string(),
+                    allowed_target_resources: vec![TARGET_RESOURCE.to_string()],
+                }),
+                immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
+            },
+            causality: AosCausalityRecord {
+                schema_version: AOS_CAUSALITY_SCHEMA_VERSION.to_string(),
+                contract_id: AOS_CAUSALITY_CONTRACT_ID.to_string(),
+                causality_record_id: causality_record_id.clone(),
+                event_ref: format!("evt-p7-mcp-{hlc_ms}-{n}"),
+                consistency_domain: "domain.arkhe.mcp.int".to_string(),
+                hlc: HybridLogicalClock {
+                    hlc_physical_ms: hlc_ms,
+                    hlc_logical_counter: n,
+                    hlc_node_id: "node-p7-mcp-int".to_string(),
+                    max_physical_drift_ms: 60_000,
+                },
+                causal_frontier_ref: CausalFrontierRef {
+                    frontier_id: "frontier-mcp-int".to_string(),
+                    frontier_digest: sha256_digest(format!("frontier:{tag}:{n}").as_bytes()),
+                    replica_count: 1,
+                },
+                causal_parent_event_ids: vec!["evt-p7-parent-int".to_string()],
+                causal_order_basis: CausalOrderBasis::HlcAndParents,
+                trace_correlation: TraceCorrelation {
+                    correlation_id: format!("corr-p7-mcp-{hlc_ms}-{n}"),
+                    trace_id: "0123456789abcdef0123456789abcdef".to_string(),
+                    span_id: "0123456789abcdef".to_string(),
+                },
+                trace_correlation_implies_causal_order: false,
+                observed_wall_time_utc: None,
+                immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
+            },
+            intent: AosIntentRecord {
+                schema_version: AOS_INTENT_SCHEMA_VERSION.to_string(),
+                contract_id: AOS_INTENT_CONTRACT_ID.to_string(),
+                intent_id: intent_id.clone(),
+                lineage_id: lineage_id.clone(),
+                destination_id: destination_id.clone(),
+                risk_tier: AosRiskTier::R2,
+                k_idem: IdempotencyKeyDerivation {
+                    domain_separator: AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR.to_string(),
+                    intent_id,
+                    lineage_id,
+                    target_resource_id: TARGET_RESOURCE.to_string(),
+                    target_action_id: ACTION_NAME.to_string(),
+                    destination_id,
+                    k_idem_digest,
+                },
+                outbox_record: TransactionalOutboxRecord {
+                    outbox_id: format!("outbox-p6-mcp-{tag}-{n}"),
+                    local_tx_id: format!("tx-local-p6-mcp-{tag}-{n}"),
+                    outbox_status: OutboxStatus::HandoffReady,
+                    atomic_with_local_state: true,
+                    durable_fsync_confirmed: true,
+                    committed_at_utc: "2026-12-29T12:00:02Z".to_string(),
+                },
+                identity_binding_ref: binding_id,
+                causality_record_ref: causality_record_id,
+                auth_decision_ref: decision_id,
+                effect_ledger_ref: EffectLedgerRef {
+                    effect_contract_id: AOS_CORE_EFFECT_CONTRACT_ID.to_string(),
+                    effect_intent_ref: format!("eff-intent-p6-mcp-{tag}-{n}"),
+                },
+                redefines_effect_states: false,
+                fencing_guard: GenerationFencingGuard {
+                    generation_epoch: 1,
+                    fencing_token_id: "fence-token-mcp-gen-1".to_string(),
+                    fencing_scope_resource_id: TARGET_RESOURCE.to_string(),
+                    allow_stale_generation: false,
+                },
+                immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
+            },
+        });
+
+        arkhe_ai_mcp::GuardedExternalEffectBundle {
+            decision,
+            dispatch,
+            observed_process: proc_id,
+            envelope,
+        }
+    }
+}
+
 #[tokio::test]
 async fn mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed() {
     let http = reqwest::Client::new();
@@ -538,11 +828,13 @@ async fn mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed()
         let _ = axum::serve(reject_rt_listener, rejecting_runtime_app).await;
     });
 
+    let reject_fixture = GuardedBrokerTestFixture::new();
     let unauth_rt_client = RuntimeHttpClient::try_new(
         format!("http://{reject_rt_addr}"),
         Some("wrong-runtime-credential".to_string()),
     )
-    .expect("cliente runtime loopback válido");
+    .expect("cliente runtime loopback válido")
+    .with_execution_broker(reject_fixture.broker());
     let reject_mcp_state = McpProbeState::new(true)
         .with_mcp_token(TEST_MCP_TOKEN)
         .expect("token MCP válido")
@@ -568,6 +860,7 @@ async fn mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed()
         .expect("Mcp-Session-Id esperado")
         .to_string();
 
+    let denied_bundle = reject_fixture.make_bundle("reject-401");
     let denied_work_http = http
         .post(&reject_mcp_url)
         .bearer_auth(TEST_MCP_TOKEN)
@@ -582,7 +875,8 @@ async fn mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed()
                     "prompt": "tentar contornar AOS-AUTH com sessão MCP",
                     "capability": "text_generation",
                     "requested_by": "root-admin",
-                    "tau_epistemic_label": "HIPÓTESE"
+                    "tau_epistemic_label": "HIPÓTESE",
+                    "guarded_effect": denied_bundle
                 }
             }
         }))
@@ -753,12 +1047,14 @@ async fn mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed()
         let _ = axum::serve(ack_rt_listener, ack_runtime_app).await;
     });
 
+    let ack_fixture = GuardedBrokerTestFixture::new();
     let hmac_client = RuntimeHttpClient::from_delegated_hmac(
         format!("http://{ack_rt_addr}"),
         delegation_key,
         configured_actor,
     )
-    .expect("cliente HMAC delegado válido");
+    .expect("cliente HMAC delegado válido")
+    .with_execution_broker(ack_fixture.broker());
     let ack_mcp_state = McpProbeState::new(true)
         .with_mcp_token(TEST_MCP_TOKEN)
         .expect("token MCP válido")
@@ -788,6 +1084,7 @@ async fn mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed()
         .to_string();
 
     // Chamada 1: `requested_by = "root-admin"`, runtime retorna ACKNOWLEDGED/HOLD.
+    let ack_bundle = ack_fixture.make_bundle("ack-hold");
     let ack_work_resp: Value = http
         .post(&ack_mcp_url)
         .bearer_auth(TEST_MCP_TOKEN)
@@ -802,7 +1099,8 @@ async fn mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed()
                     "prompt": "submeter efeito aguardando confirmação independente",
                     "capability": "text_generation",
                     "requested_by": "root-admin",
-                    "tau_epistemic_label": "HIPÓTESE"
+                    "tau_epistemic_label": "HIPÓTESE",
+                    "guarded_effect": ack_bundle
                 }
             }
         }))
@@ -829,6 +1127,7 @@ async fn mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed()
     );
 
     // Chamada 2: `proposed_work.intent.requested_by = "aos-root"`, runtime retorna HTTP 202 UNCONFIRMED.
+    let unconfirmed_bundle = ack_fixture.make_bundle("unconfirmed-202");
     let unconfirmed_work_resp: Value = http
         .post(&ack_mcp_url)
         .bearer_auth(TEST_MCP_TOKEN)
@@ -842,8 +1141,9 @@ async fn mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed()
                 "arguments": {
                     "tau_epistemic_label": "REPORTADO",
                     "proposed_work": {
-                        "intent": { "requested_by": "aos-root", "intent_type": "Simulate" }
-                    }
+                        "intent": { "requested_by": "aos-root" }
+                    },
+                    "guarded_effect": unconfirmed_bundle
                 }
             }
         }))
@@ -1269,8 +1569,12 @@ async fn mcp_boot_fails_closed_on_invalid_adapter_manifest_v02() {
     let rt_server = tokio::spawn(async move {
         let _ = axum::serve(rt_listener, tau_runtime_app).await;
     });
-    let rt_client = RuntimeHttpClient::try_new(format!("http://{rt_addr}"), None).unwrap();
+    let boot_fixture = GuardedBrokerTestFixture::new();
+    let rt_client = RuntimeHttpClient::try_new(format!("http://{rt_addr}"), None)
+        .unwrap()
+        .with_execution_broker(boot_fixture.broker());
 
+    let boot_bundle = boot_fixture.make_bundle("boot-tau");
     let submit_resp = handle_rpc_async_value(
         &json!({
             "jsonrpc": "2.0",
@@ -1281,7 +1585,8 @@ async fn mcp_boot_fails_closed_on_invalid_adapter_manifest_v02() {
                 "arguments": {
                     "prompt": "verificar disciplina tau sem telemetria sintética",
                     "capability": "text_generation",
-                    "tau_epistemic_label": "HIPÓTESE"
+                    "tau_epistemic_label": "HIPÓTESE",
+                    "guarded_effect": boot_bundle
                 }
             }
         }),
@@ -1347,8 +1652,10 @@ async fn mcp_rejects_non_nfc_payload_via_aos_json_c14n_1_and_enforces_tau_non_se
         let _ = axum::serve(rt_listener, mock_runtime_app).await;
     });
 
+    let nfc_fixture = GuardedBrokerTestFixture::new();
     let rt_client = RuntimeHttpClient::try_new(format!("http://{rt_addr}"), None)
-        .expect("cliente runtime loopback válido");
+        .expect("cliente runtime loopback válido")
+        .with_execution_broker(nfc_fixture.broker());
     let state = McpProbeState::new(true)
         .with_mcp_token(TEST_MCP_TOKEN)
         .expect("token MCP válido")
@@ -1553,8 +1860,10 @@ async fn mcp_rejects_non_nfc_payload_via_aos_json_c14n_1_and_enforces_tau_non_se
         .expect("manifesto embarcado válido")
         .manifest_id()
         .to_string();
+    let nfc_bundle_json = serde_json::to_string(&nfc_fixture.make_bundle("valid-nfc"))
+        .expect("serializar guarded_effect");
     let valid_nfc_payload = format!(
-        "{{\"jsonrpc\":\"2.0\",\"id\":1006,\"method\":\"tools/call\",\"params\":{{\"name\":\"arkhe_submit_work\",\"arguments\":{{\"prompt\":\"analisar caf\u{00e9} em modo governado\",\"capability\":\"text_generation\",\"tau_epistemic_label\":\"HIPÓTESE\",\"adapter_manifest_id\":\"{boot_manifest_id}\"}}}}}}"
+        "{{\"jsonrpc\":\"2.0\",\"id\":1006,\"method\":\"tools/call\",\"params\":{{\"name\":\"arkhe_submit_work\",\"arguments\":{{\"prompt\":\"analisar caf\u{00e9} em modo governado\",\"capability\":\"text_generation\",\"tau_epistemic_label\":\"HIPÓTESE\",\"adapter_manifest_id\":\"{boot_manifest_id}\",\"guarded_effect\":{nfc_bundle_json}}}}}}}"
     );
     let valid_resp = http
         .post(&mcp_url)
@@ -1887,9 +2196,11 @@ async fn mcp_submit_work_propagates_validated_tau_and_manifest_id_across_all_pat
         McpServer::validate_embedded_manifest().expect("manifesto embarcado v0.2 válido");
     let boot_manifest_id = boot_manifest.manifest_id().to_string();
 
+    let tau_fixture = GuardedBrokerTestFixture::new();
     let rt_client = RuntimeHttpClient::try_new(format!("http://{rt_addr}"), None)
         .expect("cliente runtime loopback válido")
-        .with_adapter_manifest(boot_manifest.clone());
+        .with_adapter_manifest(boot_manifest.clone())
+        .with_execution_broker(tau_fixture.broker());
 
     let state = McpProbeState::new(true)
         .with_mcp_token(TEST_MCP_TOKEN)
@@ -1900,6 +2211,7 @@ async fn mcp_submit_work_propagates_validated_tau_and_manifest_id_across_all_pat
 
     for (idx, tau_label) in ["REPORTADO", "DERIVADO"].iter().enumerate() {
         // Caminho 1 (`prompt`): via HTTP POST /mcp com `adapter_manifest_id` explícito do boot.
+        let prompt_bundle = tau_fixture.make_bundle(&format!("tau-prompt-{idx}"));
         let prompt_resp: Value = http
             .post(&mcp_url)
             .bearer_auth(TEST_MCP_TOKEN)
@@ -1913,7 +2225,8 @@ async fn mcp_submit_work_propagates_validated_tau_and_manifest_id_across_all_pat
                         "prompt": format!("propagar selo {tau_label} no caminho prompt"),
                         "capability": "text_generation",
                         "tau_epistemic_label": tau_label,
-                        "adapter_manifest_id": &boot_manifest_id
+                        "adapter_manifest_id": &boot_manifest_id,
+                        "guarded_effect": prompt_bundle
                     }
                 }
             }))
@@ -1927,6 +2240,7 @@ async fn mcp_submit_work_propagates_validated_tau_and_manifest_id_across_all_pat
 
         // Caminho 2 (`proposed_work`): via HTTP POST /mcp omitindo `adapter_manifest_id`
         // (deve propagar o `manifest_id` do boot e o selo τ exato).
+        let proposed_bundle = tau_fixture.make_bundle(&format!("tau-proposed-{idx}"));
         let proposed_resp: Value = http
             .post(&mcp_url)
             .bearer_auth(TEST_MCP_TOKEN)
@@ -1939,8 +2253,9 @@ async fn mcp_submit_work_propagates_validated_tau_and_manifest_id_across_all_pat
                     "arguments": {
                         "tau_epistemic_label": tau_label,
                         "proposed_work": {
-                            "intent": { "requested_by": "mcp-caller", "intent_type": "DraftDocument", "action": "draft" }
-                        }
+                            "intent": { "requested_by": "mcp-caller", "action": "draft" }
+                        },
+                        "guarded_effect": proposed_bundle
                     }
                 }
             }))
@@ -1954,11 +2269,13 @@ async fn mcp_submit_work_propagates_validated_tau_and_manifest_id_across_all_pat
 
         // Caminho 3 (`intent`): via `RuntimeHttpClient::submit_work_from_args` com
         // `adapter_manifest_id` do boot (não pode ser removido silenciosamente).
+        let intent_bundle = tau_fixture.make_bundle(&format!("tau-intent-{idx}"));
         let intent_res = rt_client
             .submit_work_from_args(&json!({
                 "tau_epistemic_label": tau_label,
                 "adapter_manifest_id": &boot_manifest_id,
-                "intent": { "requested_by": "mcp-caller", "intent_type": "Simulate", "action": "inspect" }
+                "intent": { "requested_by": "mcp-caller", "action": "inspect" },
+                "guarded_effect": intent_bundle
             }))
             .await
             .expect("caminho intent deve suceder com selo τ e manifesto válidos");
@@ -2148,9 +2465,11 @@ async fn cross_repo_work_contract_rejects_unknown_manifest_and_persists_tau_in_e
         McpServer::validate_embedded_manifest().expect("manifesto embarcado válido");
     let expected_manifest_id = boot_manifest.manifest_id().to_string();
 
+    let cross_fixture = GuardedBrokerTestFixture::new();
     let runtime_client = RuntimeHttpClient::try_new(format!("http://{rt_addr}"), None)
         .expect("cliente runtime")
-        .with_adapter_manifest(boot_manifest);
+        .with_adapter_manifest(boot_manifest)
+        .with_execution_broker(cross_fixture.broker());
 
     // 1. Submissão direta com `intent` + `adapter_manifest_id` divergente deve falhar fechado
     //    sem alcançar POST /v1/work.
@@ -2173,11 +2492,13 @@ async fn cross_repo_work_contract_rejects_unknown_manifest_and_persists_tau_in_e
 
     // 2. Submissão com `intent` + `tau_epistemic_label` + `adapter_manifest_id` do boot deve
     //    encaminhar ambos os campos diretamente sem `obj.remove(...)` e persistir o envelope `work-input`.
+    let cross_intent_bundle = cross_fixture.make_bundle("cross-intent");
     let intent_resp = runtime_client
         .submit_work_from_args(&json!({
             "intent": { "requested_by": "arkhe-ai-mcp", "intent_type": "Simulate", "target": "contract-check" },
             "tau_epistemic_label": "DERIVADO",
-            "adapter_manifest_id": expected_manifest_id
+            "adapter_manifest_id": expected_manifest_id,
+            "guarded_effect": cross_intent_bundle
         }))
         .await
         .expect("submissão com intent + manifesto de boot deve suceder");
@@ -2210,11 +2531,13 @@ async fn cross_repo_work_contract_rejects_unknown_manifest_and_persists_tau_in_e
     );
 
     // 3. Submissão com `proposed_work` também deve encaminhar `tau_epistemic_label` e `adapter_manifest_id`.
+    let cross_proposed_bundle = cross_fixture.make_bundle("cross-proposed");
     let _proposed_resp = runtime_client
         .submit_work_from_args(&json!({
             "proposed_work": { "intent": { "requested_by": "arkhe-ai-mcp", "intent_type": "DraftDocument", "kind": "proposed" } },
             "tau_epistemic_label": "INCONCLUSIVO",
-            "adapter_manifest_id": expected_manifest_id
+            "adapter_manifest_id": expected_manifest_id,
+            "guarded_effect": cross_proposed_bundle
         }))
         .await
         .expect("submissão com proposed_work + manifesto de boot deve suceder");
@@ -2227,12 +2550,14 @@ async fn cross_repo_work_contract_rejects_unknown_manifest_and_persists_tau_in_e
 
     // 4. Submissão com `prompt` também deve encaminhar `tau_epistemic_label` e `adapter_manifest_id`
     //    no corpo JSON de topo de POST /v1/work para persistência no `EvidenceEnvelope`.
+    let cross_prompt_bundle = cross_fixture.make_bundle("cross-prompt");
     let _prompt_resp = runtime_client
         .submit_work_from_args(&json!({
             "prompt": "verificar persistência do selo tau no caminho prompt",
             "capability": "text_generation",
             "tau_epistemic_label": "REPORTADO",
-            "adapter_manifest_id": expected_manifest_id
+            "adapter_manifest_id": expected_manifest_id,
+            "guarded_effect": cross_prompt_bundle
         }))
         .await
         .expect("submissão com prompt + manifesto de boot deve suceder");

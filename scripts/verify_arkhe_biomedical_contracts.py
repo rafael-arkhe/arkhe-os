@@ -1039,21 +1039,34 @@ def validate_threat_matrix_and_fixtures(
                     )
                 )
         elif fid == "DD-NEG-001":
-            # F01: DD-NEG-001 isola a omissão de DNP-03 sem falhar em campos estruturais L1
-            if l1_errors:
+            # F01: DD-NEG-001 isola exclusivamente a omissão do código universal DNP-06 (PR #854)
+            if not l1_errors:
                 violations.append(
                     Violation(
-                        "THREAT_DD_NEG_001_F01_VIOLATION",
-                        f"DD-NEG-001 (F01) deveria passar em L1 isolando DNP-03: {l1_errors[0].message}",
+                        "THREAT_DD_NEG_001_F01_ACCEPTED",
+                        "DD-NEG-001 (F01) deveria ser rejeitado em L1 pela omissão de DNP-06",
                     )
                 )
-            if "DNP-03" in payload.get("does_not_prove", []):
+            dnp_list = payload.get("does_not_prove", [])
+            if "DNP-06" in dnp_list:
                 violations.append(
                     Violation(
-                        "THREAT_DD_NEG_001_DNP03_PRESENT",
-                        "DD-NEG-001 deveria omitir DNP-03 em does_not_prove[]",
+                        "THREAT_DD_NEG_001_DNP06_PRESENT",
+                        "DD-NEG-001 deveria omitir o código universal DNP-06 em does_not_prove[]",
                     )
                 )
+            else:
+                repaired = copy.deepcopy(payload)
+                repaired["does_not_prove"] = [*dnp_list, "DNP-06"]
+                repaired_l1_errors = list(cou_validator.iter_errors(repaired))
+                if repaired_l1_errors:
+                    violations.append(
+                        Violation(
+                            "THREAT_DD_NEG_001_F01_NOT_ISOLATED",
+                            "DD-NEG-001 (F01) após restaurar DNP-06 deveria passar em L1: "
+                            f"{repaired_l1_errors[0].message}",
+                        )
+                    )
         else:
             if not l1_errors:
                 violations.append(

@@ -16,6 +16,7 @@
 >   - `MOLECULAR_SIMULATION_ENGINE=NOT_IMPLEMENTED`
 >   - `CLASSICAL_BASELINE=NOT_IMPLEMENTED`
 >   - `MOLECULAR_SIMULATION=NOT_AUTHORIZED`
+>   - `AI_INTEGRATION=NOT_AUTHORIZED`
 >   - `QUANTUM_ADVANTAGE_CLAIM=PROHIBITED`
 >   - `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED`
 >   - `PHYSICAL_SYNTHESIS_EXECUTION=PROHIBITED`
@@ -241,6 +242,34 @@ GENOMIC_VARIANT -> GENE -> RNA -> PROTEIN -> MOLECULAR_STRUCTURE -> INTERACTION 
 1. **Proibição de Arestas sem Tipo:** toda aresta no *Cross-Domain Knowledge Graph* deve declarar `source_type`, `target_type`, `edge_type` (pertencente exclusivamente ao vocabulário fechado da tabela acima), `epistemic_claim_level` e `evidence_ref`. Qualquer aresta com `edge_type` ausente, vazio, `null`, `"UNTYPED"` ou fora do vocabulário fechado é rejeitada em modo *fail-closed*.
 2. **Proibição de Promoção de Correlação para Causalidade Biológica (`QG-I07`):** nenhuma aresta ou caminho com nível `CORRELATIONAL` ou `COMPUTATIONAL_ESTIMATE` pode ser promovido para `CAUSAL_BIOLOGICAL` sem um nó `EXPERIMENTAL_EVIDENCE` independente e verificado; tentativas de promoção disparam `FAIL_CLOSED`.
 3. **Proibição de Extrapolação Fragmento → Cromossomo/Célula/Organismo:** qualquer aresta ou alegação que projete propriedades de `MOLECULAR_STRUCTURE` ou `FRAGMENT` diretamente sobre `CHROMOSOME`, `CELL` ou `ORGANISM` viola a regra `fragmento ≠ cromossomo/célula/organismo` e dispara `FAIL_CLOSED`.
+
+### 5.5 Cobertura Normativa de IA, *Model Registry* e Integração Epistêmica (`AI-01..08`, Domínio `QG-4`)
+
+Para consolidar o domínio **`QG-4`** (*IA & Integração Epistêmica*) neste contrato normativo em `v0.1` — mantendo explícita a fronteira epistêmica entre modelagem molecular (`QG-3`) e registro/calibração de modelos de IA (`QG-4`) — todos os módulos **`AI-01..08`** abaixo operam estritamente em modo *fail-closed* sob `AI_INTEGRATION=NOT_AUTHORIZED`, `IMPLEMENTATION=NOT_AUTHORIZED` e `FREEZE=NOT_AUTHORIZED`:
+
+<!-- BEGIN: AI-COVERAGE -->
+| ID | Módulo / Domínio `QG-4` | Regra Normativa Obrigatória | Invariante / Fronteira Vinculada | Condição de Falha (*Fail-Closed*) |
+| --- | --- | --- | --- | --- |
+| `AI-01` | ***Model Registry* Imutável e Fixação de Versão** | Todo modelo de IA candidato em `QG-4` deve estar registrado no *Model Registry* com identificador imutável (`model_id`), versão semântica, digest criptográfico dos pesos/parâmetros, família arquitetural e escopo de uso declarado. | `QG-I01`, `QG-I05` | Modelo não registrado, versão mutável ou ausência de digest verificável no *Model Registry* impõe `INDETERMINATE` / `REJECT`. |
+| `AI-02` | **Geração de Hipóteses Sem Estatuto Experimental** | Toda saída produzida por modelo de IA é classificada estritamente como `AI_HYPOTHESIS` (caráter exploratório e falsificável), jamais equivalendo a `EXPERIMENTAL_EVIDENCE` ou `VALIDATION_REPORT`. | `QG-I03` (`IA ≠ evidência experimental`) | Tentativa de rotular ou promover saída de IA como evidência experimental validada resulta em `REJECT`. |
+| `AI-03` | **Integração Tipada ao *Cross-Domain Knowledge Graph*** | A inserção de hipóteses de IA no *Cross-Domain Knowledge Graph* obedece integralmente à cadeia fechada da Seção 5.4 (`GENOMIC_VARIANT -> GENE -> RNA -> PROTEIN -> MOLECULAR_STRUCTURE -> INTERACTION -> EXPERIMENTAL_EVIDENCE`), proibindo arestas sem tipo ou saltos implícitos. | `QG-I01`, `QG-I07`, `MOL-06` | Aresta sem `edge_type`, salto de camada ou promoção de correlação para causalidade biológica sem `EXPERIMENTAL_EVIDENCE` resulta em `REJECT`. |
+| `AI-04` | **Calibração Epistêmica e Abstenção *Fail-Closed* (`INDETERMINATE`)** | Modelos de IA devem reportar intervalo de incerteza quantificado, erro de calibração esperado (`ECE`), *Brier score* e taxa de abstenção sob deslocamento fora da distribuição (`OOD`), emitindo `INDETERMINATE` quando fora do envelope calibrado. | `QG-I03`, `QGEN-SRQ-011` | Saída sem barra de incerteza, `ECE` fora do limiar pré-registrado ou ausência de abstenção `INDETERMINATE` em regime `OOD` resulta em `REJECT`. |
+| `AI-05` | **Comparação Justa Contra Baselines Clássicos e Anti-*Data Leakage*** | Modelos de IA/QML em `QG-4` devem ser avaliados nas mesmas partições estratificadas que baselines clássicos fortes (`LogReg`, `XGBoost`, `CNNs`, `DNA Foundation Models`), com bloqueio explícito de vazamento de dados (*data leakage*) e compressão assimétrica. | `QG-I04`, `QGEN-SRQ-006` | Particionamento incompatível, *data leakage* ou comparação assimétrica sem baseline clássico resulta em `REJECT`. |
+| `AI-06` | **Avaliação Independente e Proibição de Autoaprovação** | Nenhum modelo, agente ou orquestrador de IA pode validar, adjudicar ou promover suas próprias hipóteses ou registros (`verifier_identity_ref != producer_identity_ref`), exigindo avaliador independente externo. | `QG-I08` (`IA não aprova próprios resultados`) | Qualquer autoaprovação, autoverificação ou identidade coincidente produtor/verificador impõe `INDETERMINATE` / `REJECT`. |
+| `AI-07` | **Proveniência e Reprodutibilidade no `Evidence Ledger`** | Toda inferência ou proposta de hipótese de IA registra semente determinística, `model_id`, versão do conjunto de entrada e referência imutável à cadeia `Input -> Method -> Execution -> Output -> Evaluation` sob `AOS-PROVENANCE-001`. | `QG-I05`, `AOS-PROVENANCE-001` | Ausência de semente, versão de modelo ou elo quebrado no `Evidence Ledger` resulta em `REJECT`. |
+| `AI-08` | **Barreira `ActionGate` e Travas de Não-Autorização** | Nenhuma saída de `QG-4` autoriza diagnóstico clínico, prescrição, síntese física ou intervenção externa sem decisão independente do `ActionGate`; permanecem imutáveis `AI_INTEGRATION=NOT_AUTHORIZED`, `IMPLEMENTATION=NOT_AUTHORIZED` e `FREEZE=NOT_AUTHORIZED`. | `QG-I10`, `ActionGate` | Bypass do `ActionGate`, mutação de política por `AGI.go` ou remoção das travas `NOT_AUTHORIZED` resulta em `REJECT`. |
+<!-- END: AI-COVERAGE -->
+
+#### 5.5.1 Regras Normativas do *Model Registry* (`QG-4`)
+
+<!-- BEGIN: AI-MODEL-REGISTRY-RULES -->
+| Regra | Campo / Requisito do *Model Registry* | Política Normativa (`QG-4`) | Condição de Falha (*Fail-Closed*) |
+| --- | --- | --- | --- |
+| `AI-MR-01` | **Identidade e Digest Imutável** | Todo modelo declara `model_id`, `model_version` e digest criptográfico dos pesos/configuração antes de emitir qualquer `AI_HYPOTHESIS`. | Registro sem digest ou com peso mutável resulta em `INDETERMINATE`. |
+| `AI-MR-02` | **Isolamento de Treino/Avaliação e Escopo** | Declara explicitamente domínio permitido, datasets públicos/sintéticos de treino (mantendo `HUMAN_GENOMIC_DATA=NOT_AUTHORIZED`) e fronteira de fragmento/sequência. | Uso de dado humano não autorizado ou mistura treino/teste resulta em `REJECT`. |
+| `AI-MR-03` | **Envelope de Calibração (`ECE` / *Brier* / `OOD`)** | Registra métricas de calibração (`ECE`, *Brier score*) e política obrigatória de abstenção `INDETERMINATE` para entradas fora do domínio calibrado. | Ausência de métricas de calibração ou resposta confiante em regime `OOD` resulta em `REJECT`. |
+| `AI-MR-04` | **Segregação de Autoridade (`QG-I08` / `QG-I10`)** | Promoção de estado no *Model Registry* exige verificador independente distinto do produtor e aprovação exclusiva via `ActionGate`, proibindo autoaprovação por IA ou `AGI.go`. | Autoaprovação ou promoção fora do `ActionGate` resulta em `INDETERMINATE`. |
+<!-- END: AI-MODEL-REGISTRY-RULES -->
 
 ---
 

@@ -39,6 +39,7 @@ on:
       - 'scripts/verify_gm45k_readonly_inventory.py'
       - 'scripts/verify_kernel_decisions_gate.py'
       - 'scripts/verify_windows11_qualification_gate.py'
+      - 'scripts/check_biomedical_ajv2020.mjs'
       - 'tools/juno_wss_conformance.py'
       - 'tools/scripts/verify_aos_json_c14n_1.py'
       - 'tools/scripts/verify_aos_ucf_s0_s9.py'
@@ -81,6 +82,7 @@ on:
       - 'scripts/verify_gm45k_readonly_inventory.py'
       - 'scripts/verify_kernel_decisions_gate.py'
       - 'scripts/verify_windows11_qualification_gate.py'
+      - 'scripts/check_biomedical_ajv2020.mjs'
       - 'tools/juno_wss_conformance.py'
       - 'tools/scripts/verify_aos_json_c14n_1.py'
       - 'tools/scripts/verify_aos_ucf_s0_s9.py'
@@ -196,6 +198,15 @@ jobs:
 
       - name: Run UCF semantic arbitration contract suite under python3 -O (fail-closed)
         run: python3 -O -m pytest tests/test_ucf_semantic_arbitration_contract.py -q
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Run biomedical Ajv2020 Gate G3 cross-library parity check (fail-closed)
+        run: |
+          npm install --prefix "${RUNNER_TEMP}/ajv2020" --no-audit --no-fund --no-package-lock ajv@8.17.1 ajv-formats@3.0.1
+          NODE_PATH="${RUNNER_TEMP}/ajv2020/node_modules" node scripts/check_biomedical_ajv2020.mjs
 
   aos-json-c14n-ucf-guard:
     name: AOS-JSON-C14N-1 & UCF Conformance Gate (Rust + Python)
@@ -315,10 +326,10 @@ jobs:
           "$tmp_bin"
 
       - name: Run Python FFI smoke and adversarial self-tests (fail-closed)
-        run: python3 bindings/python/arkhe_ffi.py
+        run: python3 -O bindings/python/arkhe_ffi.py
 
       - name: Run Python FFI contract and CI guard tests (fail-closed)
-        run: python3 -m unittest bindings/python/test_arkhe_ffi_contract.py
+        run: python3 -O -m unittest bindings/python/test_arkhe_ffi_contract.py
 
   agi-go-f0-guard:
     name: AGI-GO F0 Contract & Schema Gate (JSON Schema Draft 2020-12 + Rust)

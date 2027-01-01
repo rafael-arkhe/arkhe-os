@@ -954,9 +954,11 @@ mod tests {
             let _ = axum::serve(rt_listener, runtime_app).await;
         });
 
+        let guarded_fixture = crate::guarded_effect_adapter::tests::TestGuardedBrokerFixture::new();
         let client =
             RuntimeHttpClient::try_new(format!("http://{rt_addr}"), Some("test-token".to_string()))
-                .expect("cliente runtime loopback válido");
+                .expect("cliente runtime loopback válido")
+                .with_execution_broker(guarded_fixture.broker());
         let probe_state = McpProbeState::new(true)
             .with_runtime_client(Some(client))
             .with_mcp_token(TEST_MCP_TOKEN)
@@ -1066,6 +1068,7 @@ mod tests {
         assert_eq!(malformed.status(), reqwest::StatusCode::BAD_REQUEST);
 
         // payload grande em arkhe_submit_work
+        let work_bundle = guarded_fixture.make_bundle("http-large-work");
         let work_resp: Value = http
             .post(&url)
             .bearer_auth(TEST_MCP_TOKEN)
@@ -1079,7 +1082,8 @@ mod tests {
                         "prompt": large_prompt,
                         "capability": "text_generation",
                         "requested_by": "http-consumer-test",
-                        "tau_epistemic_label": "HIPÓTESE"
+                        "tau_epistemic_label": "HIPÓTESE",
+                        "guarded_effect": work_bundle
                     }
                 }
             }))

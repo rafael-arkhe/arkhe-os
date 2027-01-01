@@ -864,6 +864,16 @@ def validate_gki_kmi_non_interference(
                 f"(GKI_MODIFICATION_NOT_AUTHORIZED): {forbidden_rel.as_posix()}"
             )
 
+    sepolicy_dir = repo_root / "system" / "sepolicy"
+    if sepolicy_dir.is_dir():
+        for path in sorted(sepolicy_dir.rglob("*.te")):
+            if path.is_file():
+                rel = path.relative_to(repo_root).as_posix()
+                errors.append(
+                    f"A17-B03: política SELinux compilável proibida na Fase 1 "
+                    f"(SERVICE_IMPLEMENTATION_NOT_AUTHORIZED): {rel}"
+                )
+
     device_dir = repo_root / "device"
     if device_dir.is_dir():
         for path in sorted(device_dir.rglob("*")):
@@ -1484,6 +1494,73 @@ def _run_self_test_a17_b03(
         if kernel_ok
         else f"diretório kernel/ não foi rejeitado: {kernel_res.errors}",
     )
+
+    ws_ue = tmp_dir / "b03_update_engine_tree"
+    ue_file = ws_ue / "system" / "update_engine" / "payload_consumer" / "delta_performer.cc"
+    ue_file.parent.mkdir(parents=True, exist_ok=True)
+    ue_file.write_text("// forbidden update_engine modification\n", encoding="utf-8")
+    ue_res = validate_gki_kmi_non_interference(ws_ue)
+    ue_ok = ue_res.status == "FAIL" and any(
+        "GKI_MODIFICATION_NOT_AUTHORIZED" in err and "system/update_engine" in err
+        for err in ue_res.errors
+    )
+    record(
+        "A17-B03",
+        "reject_existing_update_engine_directory",
+        ue_ok,
+        "modificação proibida em system/update_engine/ rejeitada com GKI_MODIFICATION_NOT_AUTHORIZED"
+        if ue_ok
+        else f"diretório system/update_engine/ não foi rejeitado: {ue_res.errors}",
+    )
+
+    ws_sepolicy = tmp_dir / "b03_system_sepolicy_te"
+    sepolicy_file = ws_sepolicy / "system" / "sepolicy" / "private" / "arkhe_update.te"
+    sepolicy_file.parent.mkdir(parents=True, exist_ok=True)
+    sepolicy_file.write_text("type arkhe_update;\n", encoding="utf-8")
+    sepolicy_res = validate_gki_kmi_non_interference(ws_sepolicy)
+    sepolicy_ok = sepolicy_res.status == "FAIL" and any(
+        "SERVICE_IMPLEMENTATION_NOT_AUTHORIZED" in err and "system/sepolicy" in err
+        for err in sepolicy_res.errors
+    )
+    record(
+        "A17-B03",
+        "reject_forbidden_system_sepolicy_te",
+        sepolicy_ok,
+        "arquivo .te proibido em system/sepolicy/ rejeitado com SERVICE_IMPLEMENTATION_NOT_AUTHORIZED"
+        if sepolicy_ok
+        else f"arquivo .te em system/sepolicy/ não foi rejeitado: {sepolicy_res.errors}",
+    )
+
+    aidl_src = repo_root / AIDL_ROOT_REL
+    if not aidl_src.is_dir():
+        record(
+            "A17-B03",
+            "reject_hardcoded_soc_reference_in_phase1_contract",
+            False,
+            f"diretório AIDL base ausente em {aidl_src}",
+        )
+    else:
+        ws_soc = tmp_dir / "b03_hardcoded_soc_contract"
+        shutil.copytree(aidl_src, ws_soc / AIDL_ROOT_REL)
+        bp_soc = ws_soc / ANDROID_BP_REL
+        bp_soc_orig = bp_soc.read_text(encoding="utf-8")
+        bp_soc_mutated = bp_soc_orig + "\n// Tensor / Pixel hardcoded target\n"
+        bp_soc.write_text(bp_soc_mutated, encoding="utf-8")
+        soc_res = validate_gki_kmi_non_interference(ws_soc)
+        soc_ok = (
+            bp_soc_mutated != bp_soc_orig
+            and soc_res.status == "FAIL"
+            and any("referência a Tensor" in err for err in soc_res.errors)
+            and any("referência a Pixel" in err for err in soc_res.errors)
+        )
+        record(
+            "A17-B03",
+            "reject_hardcoded_soc_reference_in_phase1_contract",
+            soc_ok,
+            "referência hardcoded de SoC/dispositivo em contrato genérico Fase 1 rejeitada em modo fail-closed"
+            if soc_ok
+            else f"referência hardcoded de SoC/dispositivo não foi rejeitada: {soc_res.errors}",
+        )
 
 
 def _run_self_test_a17_blockers(

@@ -19,6 +19,8 @@ omissão, adulteração, drift de `$id` ou relaxamento de travas epistêmicas.
 from __future__ import annotations
 
 import copy
+import hashlib
+import hmac
 import json
 import re
 from datetime import datetime, timezone
@@ -33,8 +35,19 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 MATRIX_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-THREAT-MATRIX-v0.1.json")
 FIXTURES_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-THREAT-FIXTURES-v0.1.json")
 COU_SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-COU-001.schema.json")
+POLICY_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json")
 PROVENANCE_SCHEMA_REL_PATH = Path("docs/contracts/AOS-PROVENANCE-001.schema.json")
 AUTH_SCHEMA_REL_PATH = Path("docs/contracts/AOS-AUTH-001.schema.json")
+COU_DIGEST_DOMAIN_SEPARATOR = b"ARKHE:BIOMEDICAL:COU:V1\x00"
+COU_DIGEST_EXCLUDED_FIELDS: frozenset[str] = frozenset(
+    {
+        "cou_digest",
+        "signature_refs",
+        "signature_envelope",
+        "digest_verification_state",
+    }
+)
+SAFE_UINT_MAX = 9_007_199_254_740_991
 
 EXPECTED_SCHEMA_VERSION = "arkhe.biomedical.threat_matrix.v0.1"
 EXPECTED_CONTRACT_ID = "ARKHE-BIOMEDICAL-THREAT-MATRIX-v0.1"
@@ -108,7 +121,7 @@ EXPECTED_FIXTURE_IDS: tuple[str, ...] = (
 )
 EXPECTED_POSITIVE_FIXTURE_IDS: tuple[str, ...] = ("DD-POS-001", "CT-POS-001", "DB-POS-001")
 EXPECTED_NEGATIVE_ERROR_CODES: dict[str, str] = {
-    "DD-NEG-001": "ERR_BIO_MISSING_DNP_03",
+    "DD-NEG-001": "ERR_BIO_MISSING_DNP_06",
     "DD-NEG-002": "ERR_BIO_MISSING_DOES_NOT_PROVE",
     "CT-NEG-001": "ERR_BIO_SELF_VALIDATION_FORBIDDEN",
     "CT-NEG-002": "ERR_BIO_SYNTHETIC_IN_B3_PLUS",
@@ -132,12 +145,6 @@ FORBIDDEN_NON_DB_V3_TOKENS: frozenset[str] = frozenset({"V3", "V3+", "DiMe_V3", 
 FORBIDDEN_NON_DB_V3_TOKENS_UPPER: frozenset[str] = frozenset(
     token.upper() for token in FORBIDDEN_NON_DB_V3_TOKENS
 )
-BASE_DNP_CODES: tuple[str, ...] = tuple(f"DNP-{i:02d}" for i in range(1, 13))
-DOMAIN_DNP_CODES: dict[str, tuple[str, ...]] = {
-    "DRUG_DISCOVERY": (),
-    "CLINICAL_TRIALS": (),
-    "DIGITAL_BIOMARKERS": (),
-}
 SYNTHETIC_PROHIBITED_STAGES: frozenset[str] = frozenset({"B3", "B4", "B5", "B6"})
 SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 UTC_9_DIGITS_RE = re.compile(
@@ -235,6 +242,182 @@ def _load_cou_s1_validator(
         return True
 
     return cou_schema, Draft202012Validator(cou_schema, registry=registry, format_checker=checker)
+
+
+def _load_evidence_policy(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
+    """Carrega docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json do disco (SSOT)."""
+    policy_path = repo_root / POLICY_REL_PATH
+    if not policy_path.is_file():
+        raise BiomedicalContractGuardError(
+            f"política de evidência biomédica ausente em disco: {POLICY_REL_PATH.as_posix()}"
+        )
+    try:
+        policy = json.loads(policy_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise BiomedicalContractGuardError(
+            f"política de evidência com JSON inválido: {exc}"
+        ) from exc
+    if not isinstance(policy, dict) or not isinstance(policy.get("dnp_derivation_policy"), dict):
+        raise BiomedicalContractGuardError("política de evidência sem bloco dnp_derivation_policy")
+    return policy
+
+
+def derive_required_dnp_codes(
+    policy: dict[str, Any],
+    payload: dict[str, Any],
+) -> tuple[set[str], list[str]]:
+    """Deriva does_not_prove[] dinamicamente de ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json."""
+    dnp_policy = policy["dnp_derivation_policy"]
+    domain = payload.get("domain")
+    inputs = payload.get("dnp_derivation_inputs")
+    if not isinstance(inputs, dict):
+        inputs = {}
+    decision_ctx = payload.get("decision_context")
+    decision_consequence = (
+        decision_ctx.get("decision_consequence") if isinstance(decision_ctx, dict) else None
+    )
+
+    predicates = {
+        "domain": domain,
+        "claim_type": inputs.get("claim_type"),
+        "output_type": inputs.get("output_type"),
+        "evidence_origin": inputs.get("evidence_origin"),
+        "decision_consequence": decision_consequence,
+    }
+    missing_predicates = [
+        name for name in dnp_policy.get("minimum_predicate_inputs", ()) if not predicates.get(name)
+    ]
+    if missing_predicates:
+        return set(), missing_predicates
+
+    required_dnp: set[str] = set(dnp_policy["universal_dnp_codes"])
+    conditional_rules = dnp_policy.get("conditional_rules", {})
+    data_sources = payload.get("data_sources", [])
+    if not isinstance(data_sources, list):
+        data_sources = []
+
+    dnp_03_rule = conditional_rules.get("DNP-03", {})
+    if domain == dnp_03_rule.get("when_domain") and predicates["claim_type"] == dnp_03_rule.get(
+        "when_claim_type"
+    ):
+        required_dnp.add("DNP-03")
+
+    dnp_05_rule = conditional_rules.get("DNP-05", {})
+    if predicates["evidence_origin"] in set(dnp_05_rule.get("when_evidence_origin_in", ())) or (
+        dnp_05_rule.get("or_any_data_source_is_synthetic")
+        and any(isinstance(src, dict) and src.get("is_synthetic") is True for src in data_sources)
+    ):
+        required_dnp.add("DNP-05")
+
+    dnp_08_rule = conditional_rules.get("DNP-08", {})
+    evidence_assessment = payload.get("evidence_assessment")
+    achieved_level = (
+        evidence_assessment.get("achieved_evidence_level")
+        if isinstance(evidence_assessment, dict)
+        else None
+    )
+    if predicates["evidence_origin"] in set(dnp_08_rule.get("when_evidence_origin_in", ())) or (
+        achieved_level in set(dnp_08_rule.get("or_achieved_level_in", ()))
+    ):
+        required_dnp.add("DNP-08")
+
+    dnp_11_rule = conditional_rules.get("DNP-11", {})
+    migration = payload.get("cou_migration_record")
+    if predicates["output_type"] in set(dnp_11_rule.get("when_output_type_in", ())) or (
+        dnp_11_rule.get("or_cou_migration_without_accepted_transfer")
+        and isinstance(migration, dict)
+        and migration.get("evidence_transfer_disposition") != "TRANSFER_ACCEPTED_FOR_DECLARED_SCOPE"
+    ):
+        required_dnp.add("DNP-11")
+
+    dnp_12_rule = conditional_rules.get("DNP-12", {})
+    loss_triggers = set(dnp_12_rule.get("when_any_transformation_semantic_loss_status_in", ()))
+    if any(
+        isinstance(src, dict)
+        and isinstance(src.get("transformation"), dict)
+        and src["transformation"].get("semantic_loss_status") in loss_triggers
+        for src in data_sources
+    ):
+        required_dnp.add("DNP-12")
+
+    return required_dnp, []
+
+
+def _utf16_code_unit_key(text: str) -> tuple[int, ...]:
+    """Chave de ordenação RFC 8785 §3.2.3 por unidades UTF-16 unsigned (big-endian)."""
+    raw = text.encode("utf-16-be")
+    return tuple(int.from_bytes(raw[i : i + 2], "big") for i in range(0, len(raw), 2))
+
+
+def _serialize_jcs_string(value: str) -> str:
+    """Serializa string conforme RFC 8785 (JCS)."""
+    out = ['"']
+    for ch in value:
+        code = ord(ch)
+        if ch == '"':
+            out.append('\\"')
+        elif ch == "\\":
+            out.append("\\\\")
+        elif ch == "\b":
+            out.append("\\b")
+        elif ch == "\f":
+            out.append("\\f")
+        elif ch == "\n":
+            out.append("\\n")
+        elif ch == "\r":
+            out.append("\\r")
+        elif ch == "\t":
+            out.append("\\t")
+        elif code < 0x20:
+            out.append(f"\\u{code:04x}")
+        else:
+            out.append(ch)
+    out.append('"')
+    return "".join(out)
+
+
+def _serialize_jcs(value: Any) -> str:
+    """Serializa recursivamente para RFC 8785 JCS no domínio sem ponto flutuante."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        if value < 0 or value > SAFE_UINT_MAX:
+            raise BiomedicalContractGuardError(f"inteiro fora de [0..2^53-1]: {value}")
+        return str(value)
+    if isinstance(value, str):
+        return _serialize_jcs_string(value)
+    if isinstance(value, list):
+        return "[" + ",".join(_serialize_jcs(item) for item in value) + "]"
+    if isinstance(value, dict):
+        sorted_keys = sorted(value.keys(), key=_utf16_code_unit_key)
+        parts = [f"{_serialize_jcs_string(k)}:{_serialize_jcs(value[k])}" for k in sorted_keys]
+        return "{" + ",".join(parts) + "}"
+    raise BiomedicalContractGuardError(f"tipo não permitido em JCS biomédico: {type(value)}")
+
+
+def compute_cou_digest(payload: dict[str, Any]) -> str:
+    """Calcula sha256:<hex> via SHA-256('ARKHE:BIOMEDICAL:COU:V1' || 0x00 || JCS(COU_DIGEST_INPUT))."""
+    digest_input = {
+        key: val for key, val in payload.items() if key not in COU_DIGEST_EXCLUDED_FIELDS
+    }
+    canon_bytes = _serialize_jcs(digest_input).encode("utf-8")
+    digest_hex = hashlib.sha256(COU_DIGEST_DOMAIN_SEPARATOR + canon_bytes).hexdigest()
+    return f"sha256:{digest_hex}"
+
+
+def _verify_cou_digest_integrity(payload: dict[str, Any]) -> str | None:
+    """Verifica DEP-I05/F05: recalcula cou_digest via JCS/SHA-256 quando DIGEST_MATCH."""
+    state = payload.get("digest_verification_state")
+    if state == "DIGEST_MISMATCH":
+        return "ERR_BIO_DIGEST_MISMATCH"
+    if state == "DIGEST_MATCH":
+        declared = payload.get("cou_digest")
+        expected = compute_cou_digest(payload)
+        if not isinstance(declared, str) or not hmac.compare_digest(declared, expected):
+            return "ERR_BIO_DIGEST_LAUNDERING"
+    return None
 
 
 def _check_forbidden_promotions(data: dict[str, Any]) -> None:
@@ -735,14 +918,17 @@ def evaluate_cou_fixture_s1_s2(
     payload: dict[str, Any],
     *,
     validator: Draft202012Validator | None = None,
+    policy: dict[str, Any] | None = None,
     repo_root: Path = REPO_ROOT,
 ) -> tuple[str, str | None, list[str]]:
-    """Avalia um payload COU em S1 (schema real em disco) + S2 (guarda epistêmica/semântica).
+    """Avalia um payload COU em S1 (schema real em disco) + S2 (guarda epistêmica/semântica) + L4 digest.
 
     Retorna `(decision, error_code, s1_errors)`.
     """
     if validator is None:
         _, validator = _load_cou_s1_validator(repo_root)
+    if policy is None:
+        policy = _load_evidence_policy(repo_root)
 
     s1_errors = [err.message for err in sorted(validator.iter_errors(payload), key=str)]
 
@@ -763,7 +949,6 @@ def evaluate_cou_fixture_s1_s2(
         return ("REJECT", "ERR_BIO_FORBIDDEN_AUTOMATIC_CLINICAL_STATE", s1_errors)
 
     # S2.2 — Restrição estrita de V3/V3+/DiMe_V3 exclusivamente a DIGITAL_BIOMARKERS
-    domain = payload.get("domain")
     vp = payload.get("validation_profile", {})
     if _has_v3_outside_digital_biomarkers(payload):
         return ("REJECT", "ERR_BIO_V3_OUT_OF_DOMAIN_SCOPE", s1_errors)
@@ -787,16 +972,19 @@ def evaluate_cou_fixture_s1_s2(
             ):
                 return ("REJECT", "ERR_BIO_SYNTHETIC_IN_B3_PLUS", s1_errors)
 
-    # S2.5 — Declaração obrigatória de does_not_prove[] (isolando DNP-03 conforme F01)
+    # S2.5 — Derivação dinâmica de does_not_prove[] a partir de ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json (SR-02/F04)
     dnp = payload.get("does_not_prove")
     if not isinstance(dnp, list) or len(dnp) == 0:
         return ("REJECT", "ERR_BIO_MISSING_DOES_NOT_PROVE", s1_errors)
-    dnp_set = set(dnp)
-    missing_base = [code for code in BASE_DNP_CODES if code not in dnp_set]
-    missing_domain = [code for code in DOMAIN_DNP_CODES.get(str(domain), ()) if code not in dnp_set]
-    if missing_base == ["DNP-03"] and not missing_domain:
+    required_dnp, missing_predicates = derive_required_dnp_codes(policy, payload)
+    if missing_predicates:
+        return ("REJECT", "ERR_BIO_DNP_ASSESSMENT_INCOMPLETE", s1_errors)
+    missing_dnp = sorted(required_dnp - set(dnp))
+    if missing_dnp == ["DNP-06"]:
+        return ("REJECT", "ERR_BIO_MISSING_DNP_06", s1_errors)
+    if missing_dnp == ["DNP-03"]:
         return ("REJECT", "ERR_BIO_MISSING_DNP_03", s1_errors)
-    if missing_base or missing_domain:
+    if missing_dnp:
         return ("REJECT", "ERR_BIO_MISSING_DOES_NOT_PROVE", s1_errors)
 
     # S2.6 — FHIR_TO_OMOP exige semantic_loss_declared[] não vazio (F02 / SR-03)
@@ -834,6 +1022,11 @@ def evaluate_cou_fixture_s1_s2(
         _validate_real_utc_nanoseconds(payload.get("created_at"))
     except ValueError:
         return ("REJECT", "ERR_BIO_INVALID_UTC_TIMESTAMP", s1_errors)
+
+    # S2.9 (Camada 4 / DEP-I05 / F05) — Recálculo criptográfico JCS/SHA-256 contra digest laundering
+    digest_err = _verify_cou_digest_integrity(payload)
+    if digest_err is not None:
+        return ("REJECT", digest_err, s1_errors)
 
     if s1_errors:
         return ("REJECT", "ERR_BIO_S1_SCHEMA_VIOLATION", s1_errors)
@@ -929,8 +1122,9 @@ def validate_biomedical_threat_fixtures_contract(repo_root: Path = REPO_ROOT) ->
     if not isinstance(data, dict):
         raise BiomedicalContractGuardError("raiz do artefato deve ser um objeto JSON")
 
-    # Carrega e valida obrigatoriamente ARKHE-BIOMEDICAL-COU-001.schema.json do disco (sem schema sombra)
+    # Carrega e valida obrigatoriamente ARKHE-BIOMEDICAL-COU-001.schema.json e a política de evidência do disco (sem schema sombra)
     disk_schema, s1_validator = _load_cou_s1_validator(repo_root)
+    evidence_policy = _load_evidence_policy(repo_root)
 
     # 1. Metadados, alinhamento de $id e travas epistêmicas
     if data.get("contract_id") != "ARKHE-BIOMEDICAL-THREAT-FIXTURES-v0.1":
@@ -1018,8 +1212,19 @@ def validate_biomedical_threat_fixtures_contract(repo_root: Path = REPO_ROOT) ->
 
         _check_fixture_v3_scope(fixture)
 
+        digest_err = _verify_cou_digest_integrity(payload)
+        if digest_err is not None:
+            raise BiomedicalContractGuardError(
+                f"{digest_err} / DIGEST_MISMATCH em {fid}: cou_digest declarado "
+                f"({payload.get('cou_digest')!r}) diverge do recálculo JCS/SHA-256 sob "
+                f"digest_verification_state={payload.get('digest_verification_state')!r}"
+            )
+
         decision, error_code, s1_errors = evaluate_cou_fixture_s1_s2(
-            payload, validator=s1_validator, repo_root=repo_root
+            payload,
+            validator=s1_validator,
+            policy=evidence_policy,
+            repo_root=repo_root,
         )
         if fid in EXPECTED_POSITIVE_FIXTURE_IDS:
             if (
@@ -1040,12 +1245,7 @@ def validate_biomedical_threat_fixtures_contract(repo_root: Path = REPO_ROOT) ->
                 raise BiomedicalContractGuardError(
                     f"metadados negativos inválidos em {fid}: esperado={expected_err!r}"
                 )
-            requires_s1 = fid != "DD-NEG-001"
-            if (
-                decision != "REJECT"
-                or error_code != expected_err
-                or (requires_s1 and not s1_errors)
-            ):
+            if decision != "REJECT" or error_code != expected_err or not s1_errors:
                 raise BiomedicalContractGuardError(
                     f"fixture negativo {fid} não rejeitado em S1/S2 com erro esperado: obtido=({decision!r}, {error_code!r}, s1={len(s1_errors)}), esperado=('REJECT', {expected_err!r})"
                 )
@@ -1149,7 +1349,12 @@ def _write_artifact(tmp_path: Path, data: dict[str, Any], *, include_schemas: bo
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
     if include_schemas:
-        for rel in (COU_SCHEMA_REL_PATH, PROVENANCE_SCHEMA_REL_PATH, AUTH_SCHEMA_REL_PATH):
+        for rel in (
+            COU_SCHEMA_REL_PATH,
+            POLICY_REL_PATH,
+            PROVENANCE_SCHEMA_REL_PATH,
+            AUTH_SCHEMA_REL_PATH,
+        ):
             schema_dest = tmp_path / rel
             schema_dest.parent.mkdir(parents=True, exist_ok=True)
             schema_dest.write_text((REPO_ROOT / rel).read_text(encoding="utf-8"), encoding="utf-8")
@@ -1161,18 +1366,23 @@ def test_biomedical_threat_fixtures_and_traceability_valid_on_disk() -> None:
 
 
 def test_all_nine_fixtures_s1_s2_decisions_and_error_codes() -> None:
-    """Valida os 9 fixtures contra ARKHE-BIOMEDICAL-COU-001.schema.json em disco, F01/F02 e V3_SCOPE."""
+    """Valida os 9 fixtures contra ARKHE-BIOMEDICAL-COU-001.schema.json, política SR-02, F01/F02 e V3_SCOPE."""
     data = _load_artifact()
     _, s1_validator = _load_cou_s1_validator(REPO_ROOT)
+    evidence_policy = _load_evidence_policy(REPO_ROOT)
     fixtures_by_id = {item["fixture_id"]: item for item in data["fixtures"]}
     assert tuple(fixtures_by_id.keys()) == EXPECTED_FIXTURE_IDS
 
     for fixture in data["fixtures"]:
         _check_fixture_v3_scope(fixture)
+        payload = fixture["cou_payload"]
+        assert _verify_cou_digest_integrity(payload) is None
 
     for fid in EXPECTED_POSITIVE_FIXTURE_IDS:
         decision, err, s1_errors = evaluate_cou_fixture_s1_s2(
-            fixtures_by_id[fid]["cou_payload"], validator=s1_validator
+            fixtures_by_id[fid]["cou_payload"],
+            validator=s1_validator,
+            policy=evidence_policy,
         )
         assert decision == "ALLOW"
         assert err is None
@@ -1180,17 +1390,23 @@ def test_all_nine_fixtures_s1_s2_decisions_and_error_codes() -> None:
 
     for fid, expected_err in EXPECTED_NEGATIVE_ERROR_CODES.items():
         decision, err, s1_errors = evaluate_cou_fixture_s1_s2(
-            fixtures_by_id[fid]["cou_payload"], validator=s1_validator
+            fixtures_by_id[fid]["cou_payload"],
+            validator=s1_validator,
+            policy=evidence_policy,
         )
         assert decision == "REJECT"
         assert err == expected_err
-        if fid != "DD-NEG-001":
-            assert s1_errors, f"S1 real em disco deveria rejeitar fixture negativo {fid}"
+        assert s1_errors, f"S1 real em disco deveria rejeitar fixture negativo {fid}"
 
-    # F01: DD-NEG-001 isola exclusivamente a omissão de DNP-03
+    # F01: DD-NEG-001 isola exclusivamente a omissão do código universal DNP-06 em DRUG_DISCOVERY
+    # (sem exigir DNP-03 fora de DIGITAL_BIOMARKERS diagnóstico)
     dd_neg_001_fixed = copy.deepcopy(fixtures_by_id["DD-NEG-001"]["cou_payload"])
-    dd_neg_001_fixed["does_not_prove"].append("DNP-03")
-    assert evaluate_cou_fixture_s1_s2(dd_neg_001_fixed, validator=s1_validator) == (
+    dd_neg_001_fixed["does_not_prove"].append("DNP-06")
+    dd_neg_001_fixed["cou_digest"] = compute_cou_digest(dd_neg_001_fixed)
+    assert "DNP-03" not in dd_neg_001_fixed["does_not_prove"]
+    assert evaluate_cou_fixture_s1_s2(
+        dd_neg_001_fixed, validator=s1_validator, policy=evidence_policy
+    ) == (
         "ALLOW",
         None,
         [],
@@ -1201,11 +1417,99 @@ def test_all_nine_fixtures_s1_s2_decisions_and_error_codes() -> None:
     db_neg_001_fixed["data_sources"][0]["transformation"]["semantic_loss_declared"] = [
         "ICD10_TO_SNOMED_MANY_TO_ONE_LOSS"
     ]
-    assert evaluate_cou_fixture_s1_s2(db_neg_001_fixed, validator=s1_validator) == (
+    db_neg_001_fixed["cou_digest"] = compute_cou_digest(db_neg_001_fixed)
+    assert evaluate_cou_fixture_s1_s2(
+        db_neg_001_fixed, validator=s1_validator, policy=evidence_policy
+    ) == (
         "ALLOW",
         None,
         [],
     )
+
+    # SR-02: mutação negativa em DB-POS-001 prova rejeição de DNP-03 ausente em DIGITAL_BIOMARKERS diagnóstico
+    db_diag_missing_dnp03 = copy.deepcopy(fixtures_by_id["DB-POS-001"]["cou_payload"])
+    db_diag_missing_dnp03["dnp_derivation_inputs"]["claim_type"] = "DIAGNOSTIC"
+    db_diag_missing_dnp03["does_not_prove"] = [
+        code for code in db_diag_missing_dnp03["does_not_prove"] if code != "DNP-03"
+    ]
+    db_diag_missing_dnp03["cou_digest"] = compute_cou_digest(db_diag_missing_dnp03)
+    decision, err, s1_errors = evaluate_cou_fixture_s1_s2(
+        db_diag_missing_dnp03, validator=s1_validator, policy=evidence_policy
+    )
+    assert decision == "REJECT"
+    assert err == "ERR_BIO_MISSING_DNP_03"
+    assert s1_errors, "S1 também deve rejeitar ausência de DNP-03 em DIGITAL_BIOMARKERS diagnóstico"
+
+    # Restaurando DNP-03 no payload diagnóstico de DB-POS-001 volta a passar
+    db_diag_with_dnp03 = copy.deepcopy(db_diag_missing_dnp03)
+    db_diag_with_dnp03["does_not_prove"].append("DNP-03")
+    db_diag_with_dnp03["cou_digest"] = compute_cou_digest(db_diag_with_dnp03)
+    assert evaluate_cou_fixture_s1_s2(
+        db_diag_with_dnp03, validator=s1_validator, policy=evidence_policy
+    ) == (
+        "ALLOW",
+        None,
+        [],
+    )
+
+
+def test_digest_laundering_placeholder_with_digest_match_fails_closed(tmp_path: Path) -> None:
+    """DEP-I05/F05 e SR-02: falha se DIGEST_MATCH aceitar placeholder ou DNP-03 for imposto fora de DB diagnóstico."""
+    original = _load_artifact()
+    _, s1_validator = _load_cou_s1_validator(REPO_ROOT)
+    evidence_policy = _load_evidence_policy(REPO_ROOT)
+    fixtures_by_id = {item["fixture_id"]: idx for idx, item in enumerate(original["fixtures"])}
+
+    placeholder_cases = (
+        ("DD-POS-001", "sha256:" + "2" * 64),
+        ("CT-POS-001", "sha256:" + "4" * 64),
+        ("DB-POS-001", "sha256:" + "6" * 64),
+    )
+    for fid, placeholder_digest in placeholder_cases:
+        mutated = copy.deepcopy(original)
+        payload = mutated["fixtures"][fixtures_by_id[fid]]["cou_payload"]
+        payload["cou_digest"] = placeholder_digest
+        payload["digest_verification_state"] = "DIGEST_MATCH"
+
+        decision, err, s1_errors = evaluate_cou_fixture_s1_s2(
+            payload, validator=s1_validator, policy=evidence_policy
+        )
+        assert decision == "REJECT"
+        assert err == "ERR_BIO_DIGEST_LAUNDERING"
+        assert s1_errors == []
+
+        _write_artifact(tmp_path, mutated)
+        with pytest.raises(BiomedicalContractGuardError, match="ERR_BIO_DIGEST_LAUNDERING"):
+            validate_biomedical_threat_fixtures_contract(tmp_path)
+
+    # Mesmo um fixture negativo em disco não pode lavar digest placeholder sob DIGEST_MATCH
+    mutated_neg = copy.deepcopy(original)
+    neg_payload = mutated_neg["fixtures"][fixtures_by_id["DD-NEG-001"]]["cou_payload"]
+    neg_payload["cou_digest"] = "sha256:" + "2" * 63 + "3"
+    neg_payload["digest_verification_state"] = "DIGEST_MATCH"
+    _write_artifact(tmp_path, mutated_neg)
+    with pytest.raises(BiomedicalContractGuardError, match="ERR_BIO_DIGEST_LAUNDERING"):
+        validate_biomedical_threat_fixtures_contract(tmp_path)
+
+    # Estado explícito DIGEST_MISMATCH também falha fechado
+    mismatch_payload = copy.deepcopy(
+        original["fixtures"][fixtures_by_id["DD-POS-001"]]["cou_payload"]
+    )
+    mismatch_payload["digest_verification_state"] = "DIGEST_MISMATCH"
+    assert evaluate_cou_fixture_s1_s2(
+        mismatch_payload, validator=s1_validator, policy=evidence_policy
+    ) == ("REJECT", "ERR_BIO_DIGEST_MISMATCH", [])
+
+    # SR-02: DNP-03 NÃO deve ser imposto fora de DIGITAL_BIOMARKERS diagnóstico (DD, CT e DB MONITORING)
+    for fid in ("DD-POS-001", "CT-POS-001", "DB-POS-001"):
+        without_dnp03 = copy.deepcopy(original["fixtures"][fixtures_by_id[fid]]["cou_payload"])
+        without_dnp03["does_not_prove"] = [
+            code for code in without_dnp03["does_not_prove"] if code != "DNP-03"
+        ]
+        without_dnp03["cou_digest"] = compute_cou_digest(without_dnp03)
+        assert evaluate_cou_fixture_s1_s2(
+            without_dnp03, validator=s1_validator, policy=evidence_policy
+        ) == ("ALLOW", None, [])
 
 
 def test_test_evidence_record_accepts_all_five_valid_statuses_and_rejects_invalid() -> None:

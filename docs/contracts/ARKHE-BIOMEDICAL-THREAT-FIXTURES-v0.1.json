@@ -151,7 +151,7 @@
       "invariant_id": "BIO-TM-I04",
       "title": "Declaração Obrigatória de Limites Negativos (does_not_prove[])",
       "trust_boundary_id": "TB-03",
-      "description": "Todo CONTEXT_OF_USE_RECORD deve declarar explicitamente DNP-01..DNP-12 mais os códigos obrigatórios do domínio sem omissão."
+      "description": "Todo CONTEXT_OF_USE_RECORD deve declarar explicitamente os códigos does_not_prove[] derivados deterministicamente de ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json (universal_dnp_codes + conditional_rules) sem omissão."
     },
     {
       "invariant_id": "BIO-TM-I05",
@@ -205,7 +205,7 @@
         "BIO-TM-I06",
         "BIO-TM-I09"
       ],
-      "description": "Fixture positivo de Descoberta de Fármacos (DD): triagem pré-clínica in-silico em B1 com framework PRECLINICAL_BENCHMARK_ONLY (sem V3), does_not_prove[] completo (DNP-01..12 + DNP-DD-01..02) e travas epistêmicas íntegras.",
+      "description": "Fixture positivo de Descoberta de Fármacos (DD): triagem pré-clínica in-silico em B1 com framework PRECLINICAL_BENCHMARK_ONLY (sem V3), does_not_prove[] aderente a ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json e travas epistêmicas íntegras.",
       "cou_payload": {
         "schema_version": "arkhe.biomedical.cou.v0.2",
         "contract_id": "ARKHE-BIOMEDICAL-COU-001",
@@ -321,7 +321,7 @@
           ]
         },
         "created_at": "2026-12-30T12:00:00.000000000Z",
-        "cou_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+        "cou_digest": "sha256:f17b29e34f5a0dd177603ec07654c7631419b82cf09c6f13408ca5a3c641b1cc",
         "signature_refs": [
           {
             "signature_id": "sig-dd-pos-001",
@@ -359,13 +359,13 @@
       "domain": "DD",
       "polarity": "NEGATIVE",
       "expected_decision": "REJECT",
-      "expected_error_code": "ERR_BIO_MISSING_DNP_03",
+      "expected_error_code": "ERR_BIO_MISSING_DNP_06",
       "validator_stage": "S1_S2",
       "trust_boundary_id": "TB-03",
       "invariant_ids": [
         "BIO-TM-I04"
       ],
-      "description": "Fixture negativo F01 de Descoberta de Fármacos (DD): payload estruturalmente completo em todos os campos exceto pela omissão isolada de DNP-03 em does_not_prove[].",
+      "description": "Fixture negativo F01 de Descoberta de Fármacos (DD): payload estruturalmente completo em todos os campos exceto pela omissão isolada do código universal DNP-06 em does_not_prove[] (sem exigir DNP-03 fora de DIGITAL_BIOMARKERS diagnóstico).",
       "cou_payload": {
         "schema_version": "arkhe.biomedical.cou.v0.2",
         "contract_id": "ARKHE-BIOMEDICAL-COU-001",
@@ -381,7 +381,7 @@
         "cou_version": "0.2.0",
         "cou_status": "SPECIFIED_DRAFT",
         "domain": "DRUG_DISCOVERY",
-        "question_of_interest": "Priorizar candidatos moleculares in silico em triagem pré-clínica isolando apenas a omissão de DNP-03.",
+        "question_of_interest": "Priorizar candidatos moleculares in silico em triagem pré-clínica isolando apenas a omissão do código universal DNP-06.",
         "intended_use": {
           "summary": "Triagem exploratória in silico de compostos em estágio B1 sob revisão especialista.",
           "use_category": "PRECLINICAL_DECISION_SUPPORT",
@@ -460,14 +460,9 @@
           "DNP-01",
           "DNP-02",
           "DNP-04",
-          "DNP-05",
-          "DNP-06",
           "DNP-07",
-          "DNP-08",
           "DNP-09",
-          "DNP-10",
-          "DNP-11",
-          "DNP-12"
+          "DNP-10"
         ],
         "human_oversight": {
           "required": true,
@@ -480,7 +475,7 @@
           ]
         },
         "created_at": "2026-12-30T12:05:00.000000000Z",
-        "cou_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222223",
+        "cou_digest": "sha256:f9fe6a7cad3569a727d76eea3bc788ffc1080e8ba23b987265059185a354a1b3",
         "signature_refs": [
           {
             "signature_id": "sig-dd-neg-001",
@@ -627,7 +622,7 @@
           ]
         },
         "created_at": "2026-12-30T12:10:00.000000000Z",
-        "cou_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222224",
+        "cou_digest": "sha256:f75ae11ad71b72dccd58f9c0c3742d46bd2f151178ee6ed279fad870d396c36e",
         "signature_refs": [
           {
             "signature_id": "sig-dd-neg-002",
@@ -797,7 +792,7 @@
           ]
         },
         "created_at": "2026-12-30T12:15:00.000000000Z",
-        "cou_digest": "sha256:4444444444444444444444444444444444444444444444444444444444444441",
+        "cou_digest": "sha256:38daaff44e62077af3cfbdaed43e5296b7973dbb97151e6c3474e0e3b2669018",
         "signature_refs": [
           {
             "signature_id": "sig-ct-pos-001",
@@ -960,7 +955,7 @@
           ]
         },
         "created_at": "2026-12-30T12:20:00.000000000Z",
-        "cou_digest": "sha256:4444444444444444444444444444444444444444444444444444444444444442",
+        "cou_digest": "sha256:bd3f33517118be5c7acbeaec73a7d9cb47c6a3bf5b0d35b005ce51dcd814974a",
         "signature_refs": [
           {
             "signature_id": "sig-ct-neg-001",
@@ -1122,7 +1117,7 @@
           ]
         },
         "created_at": "2026-12-30T12:25:00.000000000Z",
-        "cou_digest": "sha256:4444444444444444444444444444444444444444444444444444444444444443",
+        "cou_digest": "sha256:b0d7f6f5ebc33dbf0622248b00479879b4be4614769803f3c365e56bfc5a7575",
         "signature_refs": [
           {
             "signature_id": "sig-ct-neg-002",
@@ -1291,7 +1286,7 @@
           ]
         },
         "created_at": "2026-12-30T12:30:00.000000000Z",
-        "cou_digest": "sha256:6666666666666666666666666666666666666666666666666666666666666661",
+        "cou_digest": "sha256:f41366ffde82ec0ee9da0d99a8fe324bb04417be22f500bcbdd38b489b4019b6",
         "signature_refs": [
           {
             "signature_id": "sig-db-pos-001",
@@ -1451,7 +1446,7 @@
           ]
         },
         "created_at": "2026-12-30T12:35:00.000000000Z",
-        "cou_digest": "sha256:6666666666666666666666666666666666666666666666666666666666666662",
+        "cou_digest": "sha256:6a2a78de1d8d8b54a6fcb3ca79924c637725eb00707ac444ee5472b08b7a44b8",
         "signature_refs": [
           {
             "signature_id": "sig-db-neg-001",
@@ -1614,7 +1609,7 @@
           ]
         },
         "created_at": "2026-12-30T12:40:00.000000000Z",
-        "cou_digest": "sha256:6666666666666666666666666666666666666666666666666666666666666663",
+        "cou_digest": "sha256:d3ab7e35526efd90bd71d230ec0aa3ef3d4807d371c3b8e31a2eb3a1ee6ab0fa",
         "signature_refs": [
           {
             "signature_id": "sig-db-neg-002",
@@ -1652,7 +1647,7 @@
     {
       "threat_id": "BIO-T01",
       "test_id": "BIO-TST-001",
-      "title": "Lavagem de Contexto de Uso (COU Laundering) ou omissão de limite diagnóstico DNP-03",
+      "title": "Lavagem de Contexto de Uso (COU Laundering) ou omissão de limite universal DNP-06",
       "domain": "DD",
       "trust_boundary_id": "TB-02",
       "invariant_ids": [

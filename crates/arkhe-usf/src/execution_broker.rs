@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use arkhe_os_wormgraph::wal::WalConfig;
@@ -63,6 +63,14 @@ pub const AOS_AUTH_001_CANONICALIZATION_PROFILE: &str = "RFC8785-JCS:AOS-AUTH-00
 pub const AOS_AUTH_001_EPISTEMIC_STATUS: &str = "IMPLEMENTED";
 /// Transição atômica única de linearização de `max_uses` (`AUTH-G0-03`).
 pub const AOS_AUTH_001_INTENT_TRANSITION: &str = "AUTHORIZED->INTENT_DURABLE";
+/// Identificador do controle adversarial `ADV-SA-04` (TOCTOU em revogação W3C Bitstring Status List).
+pub const ADV_SA_04_CONTROL_ID: &str = "ADV-SA-04";
+/// Código normativo de rejeição quando a capacidade está revogada no instante de uso (`ADV-SA-04`).
+pub const AOS_REVOCATION_CODE_REVOKED_AT_USE: &str = "REVOKED_AT_USE";
+/// Perfil normativo da W3C Bitstring Status List v1.0 acoplada ao receptor `AOS-AUTH-001`.
+pub const W3C_BITSTRING_STATUS_LIST_PROFILE: &str = "W3C-BSL-v1.0:ARKHE-AOS-AUTH-001";
+/// Tamanho mínimo normativo da W3C Bitstring Status List v1.0 (16 KiB = 131.072 bits).
+pub const W3C_BITSTRING_MIN_BYTES: usize = 16 * 1024;
 
 /// Veredito normativo do contrato `AOS-AUTH-001`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -196,6 +204,292 @@ pub struct CapabilityLease {
     pub consumed_uses: u64,
 }
 
+/// Propósito de status em uma W3C Bitstring Status List v1.0 (`ADV-SA-04`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BitstringStatusPurpose {
+    Revocation,
+    Suspension,
+}
+
+/// Vínculo normativo entre uma `ArkheCapability` e um índice específico em uma
+/// W3C Bitstring Status List v1.0 (`ADV-SA-04` / `P4-R2`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BitstringStatusBinding {
+    pub status_list_id: String,
+    pub status_list_index: u32,
+    pub status_purpose: BitstringStatusPurpose,
+    pub minimum_sequence: u64,
+}
+
+impl BitstringStatusBinding {
+    /// Valida *fail-closed* os invariantes do vínculo de W3C Bitstring Status List (`ADV-SA-04`).
+    pub fn validate(&self) -> Result<(), UsfError> {
+        if self.status_list_id.trim().is_empty() {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "BitstringStatusBinding.status_list_id é obrigatório ({ADV_SA_04_CONTROL_ID})"
+                ),
+            });
+        }
+        Ok(())
+    }
+}
+
+/// Resultado auditável da verificação atômica de revogação na W3C Bitstring Status List (`ADV-SA-04`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BitstringRevocationCheckResult {
+    pub status_list_id: String,
+    pub status_list_index: u32,
+    pub status_purpose: BitstringStatusPurpose,
+    pub observed_sequence: u64,
+    pub revoked: bool,
+}
+
+/// Contrato de verificação atômica de revogação em W3C Bitstring Status List v1.0
+/// executado dentro do ponto único de linearização do receptor-alvo (`ADV-SA-04` / `P4-R2`).
+pub trait W3cBitstringRevocationVerifier: fmt::Debug + Send + Sync {
+    /// Verifica o bit na W3C Bitstring Status List v1.0 (ordenação MSB-first: `0x80 >> (index % 8)`).
+    ///
+    /// Deve retornar `Err(UsfError::RevokedAtUse { .. })` quando o bit estiver marcado (`1`)
+    /// ou erro *fail-closed* se houver divergência de lista/propósito, índice fora da faixa
+    /// ou rollback de sequência.
+    fn verify_not_revoked_at_use(
+        &self,
+        capability_id: &str,
+        binding: &BitstringStatusBinding,
+    ) -> Result<BitstringRevocationCheckResult, UsfError>;
+}
+
+/// Estado interno protegido por `RwLock` da W3C Bitstring Status List v1.0 (`ADV-SA-04`).
+#[derive(Debug)]
+struct BitstringStatusListState {
+    bits: Vec<u8>,
+    sequence: u64,
+}
+
+/// Implementação concorrente em processo único de uma W3C Bitstring Status List v1.0
+/// com ordenação MSB-first (`0x80 >> (index % 8)`), tamanho mínimo de 16 KiB (131.072 bits),
+/// revogação irreversível e sequência monotônica (`ADV-SA-04` / `P4-R2`).
+#[derive(Debug)]
+pub struct W3cBitstringStatusList {
+    status_list_id: String,
+    status_purpose: BitstringStatusPurpose,
+    inner: RwLock<BitstringStatusListState>,
+}
+
+impl W3cBitstringStatusList {
+    /// Cria uma W3C Bitstring Status List v1.0 com o tamanho mínimo normativo (`16 KiB` = `131.072` bits).
+    pub fn new(
+        status_list_id: impl Into<String>,
+        status_purpose: BitstringStatusPurpose,
+        initial_sequence: u64,
+    ) -> Result<Self, UsfError> {
+        Self::with_capacity_bytes(
+            status_list_id,
+            status_purpose,
+            W3C_BITSTRING_MIN_BYTES,
+            initial_sequence,
+        )
+    }
+
+    /// Cria uma W3C Bitstring Status List v1.0 com capacidade explícita em bytes (`>= 16 KiB`).
+    pub fn with_capacity_bytes(
+        status_list_id: impl Into<String>,
+        status_purpose: BitstringStatusPurpose,
+        byte_len: usize,
+        initial_sequence: u64,
+    ) -> Result<Self, UsfError> {
+        let status_list_id = status_list_id.into();
+        if status_list_id.trim().is_empty() {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "W3cBitstringStatusList.status_list_id é obrigatório ({ADV_SA_04_CONTROL_ID})"
+                ),
+            });
+        }
+        if byte_len < W3C_BITSTRING_MIN_BYTES {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "W3cBitstringStatusList exige ao menos {W3C_BITSTRING_MIN_BYTES} bytes (W3C BSL v1.0, recebido {byte_len}) ({ADV_SA_04_CONTROL_ID})"
+                ),
+            });
+        }
+        Ok(Self {
+            status_list_id,
+            status_purpose,
+            inner: RwLock::new(BitstringStatusListState {
+                bits: vec![0u8; byte_len],
+                sequence: initial_sequence,
+            }),
+        })
+    }
+
+    /// Identificador canônico desta W3C Bitstring Status List.
+    pub fn status_list_id(&self) -> &str {
+        &self.status_list_id
+    }
+
+    /// Propósito normativo (`revocation` ou `suspension`) desta lista.
+    pub fn status_purpose(&self) -> BitstringStatusPurpose {
+        self.status_purpose
+    }
+
+    /// Retorna o número de sequência monotônico atual da lista.
+    pub fn sequence(&self) -> Result<u64, UsfError> {
+        let guard = self.inner.read().map_err(|_| UsfError::ExecutionFailed {
+            detail: format!(
+                "W3cBitstringStatusList '{}' corrompida (lock poisoned) ({ADV_SA_04_CONTROL_ID})",
+                self.status_list_id
+            ),
+        })?;
+        Ok(guard.sequence)
+    }
+
+    /// Consulta de forma *fail-closed* se o bit `index` está marcado (`1`) usando ordenação MSB-first
+    /// conforme W3C Bitstring Status List v1.0 (`byte & (0x80 >> (index % 8)) != 0`).
+    pub fn is_revoked(&self, index: u32) -> Result<bool, UsfError> {
+        let guard = self.inner.read().map_err(|_| UsfError::ExecutionFailed {
+            detail: format!(
+                "W3cBitstringStatusList '{}' corrompida (lock poisoned) ({ADV_SA_04_CONTROL_ID})",
+                self.status_list_id
+            ),
+        })?;
+        let byte_idx = (index as usize) / 8;
+        let Some(&byte) = guard.bits.get(byte_idx) else {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "índice {index} fora da faixa da W3C Bitstring Status List '{}' ({} bits) ({ADV_SA_04_CONTROL_ID})",
+                    self.status_list_id,
+                    guard.bits.len().saturating_mul(8)
+                ),
+            });
+        };
+        let mask = 0x80u8 >> (index % 8);
+        Ok((byte & mask) != 0)
+    }
+
+    /// Marca irreversivelmente o bit `index` (`0 -> 1`) e incrementa a sequência monotônica da lista,
+    /// retornando a nova sequência.
+    pub fn revoke_index(&self, index: u32) -> Result<u64, UsfError> {
+        let mut guard = self.inner.write().map_err(|_| UsfError::ExecutionFailed {
+            detail: format!(
+                "W3cBitstringStatusList '{}' corrompida (lock poisoned) ({ADV_SA_04_CONTROL_ID})",
+                self.status_list_id
+            ),
+        })?;
+        let byte_idx = (index as usize) / 8;
+        let total_bits = guard.bits.len().saturating_mul(8);
+        let next_sequence = guard
+            .sequence
+            .checked_add(1)
+            .ok_or_else(|| UsfError::ExecutionFailed {
+                detail: format!(
+                    "overflow de sequência na W3C Bitstring Status List '{}' ({ADV_SA_04_CONTROL_ID})",
+                    self.status_list_id
+                ),
+            })?;
+        let Some(byte_ref) = guard.bits.get_mut(byte_idx) else {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "índice {index} fora da faixa da W3C Bitstring Status List '{}' ({total_bits} bits) ({ADV_SA_04_CONTROL_ID})",
+                    self.status_list_id
+                ),
+            });
+        };
+        let mask = 0x80u8 >> (index % 8);
+        *byte_ref |= mask;
+        guard.sequence = next_sequence;
+        Ok(next_sequence)
+    }
+}
+
+impl W3cBitstringRevocationVerifier for W3cBitstringStatusList {
+    fn verify_not_revoked_at_use(
+        &self,
+        capability_id: &str,
+        binding: &BitstringStatusBinding,
+    ) -> Result<BitstringRevocationCheckResult, UsfError> {
+        binding.validate()?;
+        if binding.status_list_id != self.status_list_id {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "W3C Bitstring Status List divergente para capacidade '{capability_id}': esperado '{}', observado '{}' ({ADV_SA_04_CONTROL_ID})",
+                    binding.status_list_id, self.status_list_id
+                ),
+            });
+        }
+        if binding.status_purpose != self.status_purpose {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "status_purpose divergente na W3C Bitstring Status List '{}' para capacidade '{capability_id}' ({ADV_SA_04_CONTROL_ID})",
+                    self.status_list_id
+                ),
+            });
+        }
+
+        let guard = self.inner.read().map_err(|_| UsfError::ExecutionFailed {
+            detail: format!(
+                "W3cBitstringStatusList '{}' corrompida (lock poisoned) ({ADV_SA_04_CONTROL_ID})",
+                self.status_list_id
+            ),
+        })?;
+        if guard.bits.len() < W3C_BITSTRING_MIN_BYTES {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "W3C Bitstring Status List '{}' abaixo do tamanho mínimo normativo ({} < {W3C_BITSTRING_MIN_BYTES}) ({ADV_SA_04_CONTROL_ID})",
+                    self.status_list_id,
+                    guard.bits.len()
+                ),
+            });
+        }
+        if guard.sequence < binding.minimum_sequence {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "rollback de sequência na W3C Bitstring Status List '{}' rejeitado fail-closed ({} < {}) ({ADV_SA_04_CONTROL_ID})",
+                    self.status_list_id, guard.sequence, binding.minimum_sequence
+                ),
+            });
+        }
+
+        let byte_idx = (binding.status_list_index as usize) / 8;
+        let Some(&byte) = guard.bits.get(byte_idx) else {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "índice {} fora da faixa da W3C Bitstring Status List '{}' ({} bits) ({ADV_SA_04_CONTROL_ID})",
+                    binding.status_list_index,
+                    self.status_list_id,
+                    guard.bits.len().saturating_mul(8)
+                ),
+            });
+        };
+        let mask = 0x80u8 >> (binding.status_list_index % 8);
+        let revoked = (byte & mask) != 0;
+        if revoked {
+            return Err(UsfError::RevokedAtUse {
+                capability_id: capability_id.to_string(),
+                status_list_id: self.status_list_id.clone(),
+                bit_index: binding.status_list_index,
+                sequence: guard.sequence,
+                detail: format!(
+                    "bit marcado ({:?}) no perfil {W3C_BITSTRING_STATUS_LIST_PROFILE} ({ADV_SA_04_CONTROL_ID})",
+                    self.status_purpose
+                ),
+            });
+        }
+
+        Ok(BitstringRevocationCheckResult {
+            status_list_id: self.status_list_id.clone(),
+            status_list_index: binding.status_list_index,
+            status_purpose: self.status_purpose,
+            observed_sequence: guard.sequence,
+            revoked: false,
+        })
+    }
+}
+
 /// Interface contratual de verificação e linearização `AOS-AUTH-001` (`ATK-M06`).
 pub trait AosAuthContract: Send + Sync {
     /// Verifica `decision` e `dispatch` contra `observed_process` e efetiva a reserva
@@ -206,6 +500,22 @@ pub trait AosAuthContract: Send + Sync {
         dispatch: &AosDispatchRequest,
         observed_process: &ProcessStartIdentity,
     ) -> Result<IntentDurableReservation, UsfError>;
+
+    /// Vincula uma `ArkheCapability` a um verificador de W3C Bitstring Status List v1.0
+    /// para validação atômica *fail-closed* (`REVOKED_AT_USE`) na transição `AUTHORIZED → INTENT_DURABLE`
+    /// (`ADV-SA-04` / `P4-R2`).
+    fn bind_bitstring_status_revocation(
+        &self,
+        _capability_id: &str,
+        _binding: BitstringStatusBinding,
+        _verifier: Arc<dyn W3cBitstringRevocationVerifier>,
+    ) -> Result<(), UsfError> {
+        Err(UsfError::PolicyDenied {
+            detail: format!(
+                "verificação atômica W3C Bitstring Status List ({ADV_SA_04_CONTROL_ID}) não implementada neste receptor"
+            ),
+        })
+    }
 }
 
 /// Calcula `arguments_digest` (`sha256:<64 hex>`) sobre JCS/RFC 8785 com separador de
@@ -709,11 +1019,64 @@ impl ExecutionClock for DeterministicClock {
 struct AosAuthRuntimeState {
     revocation_epoch: u64,
     leases: BTreeMap<String, CapabilityLease>,
+    bitstring_revocation_bindings: BTreeMap<
+        String,
+        (
+            BitstringStatusBinding,
+            Arc<dyn W3cBitstringRevocationVerifier>,
+        ),
+    >,
     used_nonces: BTreeSet<String>,
     intent_ledger: Vec<IntentDurableReservation>,
     hlc_watermarks: BTreeMap<(String, String), (u64, u64)>,
     intent_k_idem_registry: BTreeMap<String, String>,
     fencing_generation_by_resource: BTreeMap<String, u64>,
+}
+
+/// Verifica atomicamente a W3C Bitstring Status List para a capacidade e toda a sua
+/// cadeia de delegação (até a raiz) sob o lock `auth_state`, rejeitando *fail-closed*
+/// com `REVOKED_AT_USE` e avançando `minimum_sequence` monotonicamente (`ADV-SA-04`).
+fn verify_capability_chain_bitstring_revocation(
+    state: &mut AosAuthRuntimeState,
+    capability_id: &str,
+) -> Result<(), UsfError> {
+    let mut chain = Vec::new();
+    let mut visited = BTreeSet::new();
+    let mut cursor = Some(capability_id.to_string());
+    while let Some(current_id) = cursor {
+        if !visited.insert(current_id.clone()) {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "ciclo detectado na cadeia de delegação de '{capability_id}' ({ADV_SA_04_CONTROL_ID})"
+                ),
+            });
+        }
+        let parent_id = state
+            .leases
+            .get(&current_id)
+            .and_then(|lease| lease.capability.parent_capability_id.clone());
+        chain.push(current_id);
+        cursor = parent_id;
+    }
+
+    for cap_id in chain {
+        if let Some((binding, verifier)) = state.bitstring_revocation_bindings.get_mut(&cap_id) {
+            let result = verifier.verify_not_revoked_at_use(capability_id, binding)?;
+            if result.revoked {
+                return Err(UsfError::RevokedAtUse {
+                    capability_id: capability_id.to_string(),
+                    status_list_id: result.status_list_id,
+                    bit_index: result.status_list_index,
+                    sequence: result.observed_sequence,
+                    detail: format!("verificador sinalizou bit revogado ({ADV_SA_04_CONTROL_ID})"),
+                });
+            }
+            if result.observed_sequence > binding.minimum_sequence {
+                binding.minimum_sequence = result.observed_sequence;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Único ponto autorizado a emitir `EC` autenticado e iniciar execuções (`USF-I04`, `AOS-AUTH-001`).
@@ -872,6 +1235,7 @@ impl ExecutionBroker {
             auth_state: Arc::new(Mutex::new(AosAuthRuntimeState {
                 revocation_epoch: initial_revocation_epoch,
                 leases: BTreeMap::new(),
+                bitstring_revocation_bindings: BTreeMap::new(),
                 used_nonces: BTreeSet::new(),
                 intent_ledger: Vec::new(),
                 hlc_watermarks: BTreeMap::new(),
@@ -1061,6 +1425,23 @@ impl ExecutionBroker {
         Ok(lease)
     }
 
+    /// Vincula uma `ArkheCapability` já registrada a uma W3C Bitstring Status List v1.0
+    /// para verificação atômica *fail-closed* (`REVOKED_AT_USE`) na linearização
+    /// `AUTHORIZED → INTENT_DURABLE` (`ADV-SA-04` / `P4-R2`).
+    pub fn bind_bitstring_status_revocation(
+        &self,
+        capability_id: &str,
+        binding: BitstringStatusBinding,
+        verifier: Arc<dyn W3cBitstringRevocationVerifier>,
+    ) -> Result<(), UsfError> {
+        <Self as AosAuthContract>::bind_bitstring_status_revocation(
+            self,
+            capability_id,
+            binding,
+            verifier,
+        )
+    }
+
     /// Emite uma `AosAuthDecision` assinada em Ed25519 vinculando `arguments_digest`,
     /// `capability_digest`, `revocation_epoch`, `nonce`, `process_start_identity`,
     /// `monotonic_deadline_ns` e `approval_reference` (`AUTH-G0-01..04`).
@@ -1092,19 +1473,24 @@ impl ExecutionBroker {
 
         let arguments_digest = compute_arguments_digest(arguments)?;
         let (capability, current_epoch) = {
-            let state = self
+            let mut state = self
                 .auth_state
                 .lock()
                 .map_err(|_| UsfError::ExecutionFailed {
                     detail: "estado de autorização AOS-AUTH-001 corrompido (lock poisoned)"
                         .to_string(),
                 })?;
-            let Some(lease) = state.leases.get(capability_id) else {
+            let Some(lease_cap) = state
+                .leases
+                .get(capability_id)
+                .map(|l| l.capability.clone())
+            else {
                 return Err(UsfError::PolicyDenied {
                     detail: format!("ArkheCapability '{capability_id}' não registrada no broker"),
                 });
             };
-            (lease.capability.clone(), state.revocation_epoch)
+            verify_capability_chain_bitstring_revocation(&mut state, capability_id)?;
+            (lease_cap, state.revocation_epoch)
         };
 
         if capability.revocation_epoch < current_epoch {
@@ -2180,6 +2566,48 @@ impl AosAuthContract for ExecutionBroker {
         }
 
         let current_epoch = state.revocation_epoch;
+        {
+            let Some(lease) = state.leases.get(&decision.capability_id) else {
+                return Err(UsfError::PolicyDenied {
+                    detail: format!(
+                        "ArkheCapability '{}' inexistente no broker (AUTH-G0-03)",
+                        decision.capability_id
+                    ),
+                });
+            };
+
+            if lease.capability.capability_digest != decision.capability_digest {
+                return Err(UsfError::PolicyDenied {
+                    detail: format!(
+                        "capability_digest divergente para '{}' (AUTH-G0-02)",
+                        decision.capability_id
+                    ),
+                });
+            }
+            if lease.capability.revocation_epoch < current_epoch {
+                return Err(UsfError::PolicyDenied {
+                    detail: format!(
+                        "ArkheCapability '{}' revogada (epoch {} < {}) (AUTH-G0-02)",
+                        lease.capability.capability_id,
+                        lease.capability.revocation_epoch,
+                        current_epoch
+                    ),
+                });
+            }
+            if lease.capability.delegation_depth > lease.capability.max_delegation_depth {
+                return Err(UsfError::PolicyDenied {
+                    detail: format!(
+                        "ArkheCapability '{}' viola max_delegation_depth (AUTH-G0-03)",
+                        lease.capability.capability_id
+                    ),
+                });
+            }
+        }
+
+        // Verificação atômica de revogação em W3C Bitstring Status List v1.0 sob o mesmo
+        // lock de linearização (antes de consumir `max_uses` ou gravar `INTENT_DURABLE`) (`ADV-SA-04`).
+        verify_capability_chain_bitstring_revocation(&mut state, &decision.capability_id)?;
+
         let Some(lease) = state.leases.get_mut(&decision.capability_id) else {
             return Err(UsfError::PolicyDenied {
                 detail: format!(
@@ -2188,33 +2616,6 @@ impl AosAuthContract for ExecutionBroker {
                 ),
             });
         };
-
-        if lease.capability.capability_digest != decision.capability_digest {
-            return Err(UsfError::PolicyDenied {
-                detail: format!(
-                    "capability_digest divergente para '{}' (AUTH-G0-02)",
-                    decision.capability_id
-                ),
-            });
-        }
-        if lease.capability.revocation_epoch < current_epoch {
-            return Err(UsfError::PolicyDenied {
-                detail: format!(
-                    "ArkheCapability '{}' revogada (epoch {} < {}) (AUTH-G0-02)",
-                    lease.capability.capability_id,
-                    lease.capability.revocation_epoch,
-                    current_epoch
-                ),
-            });
-        }
-        if lease.capability.delegation_depth > lease.capability.max_delegation_depth {
-            return Err(UsfError::PolicyDenied {
-                detail: format!(
-                    "ArkheCapability '{}' viola max_delegation_depth (AUTH-G0-03)",
-                    lease.capability.capability_id
-                ),
-            });
-        }
         if lease.consumed_uses >= lease.capability.max_uses {
             return Err(UsfError::PolicyDenied {
                 detail: format!(
@@ -2243,6 +2644,42 @@ impl AosAuthContract for ExecutionBroker {
         state.used_nonces.insert(decision.nonce.clone());
         state.intent_ledger.push(reservation.clone());
         Ok(reservation)
+    }
+
+    fn bind_bitstring_status_revocation(
+        &self,
+        capability_id: &str,
+        binding: BitstringStatusBinding,
+        verifier: Arc<dyn W3cBitstringRevocationVerifier>,
+    ) -> Result<(), UsfError> {
+        binding.validate()?;
+        let mut state = self
+            .auth_state
+            .lock()
+            .map_err(|_| UsfError::ExecutionFailed {
+                detail: "estado de autorização AOS-AUTH-001 corrompido (lock poisoned)".to_string(),
+            })?;
+        if !state.leases.contains_key(capability_id) {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "ArkheCapability '{capability_id}' não registrada no broker para vínculo W3C Bitstring Status List ({ADV_SA_04_CONTROL_ID})"
+                ),
+            });
+        }
+        if let Some((existing, _)) = state.bitstring_revocation_bindings.get(capability_id) {
+            if binding.minimum_sequence < existing.minimum_sequence {
+                return Err(UsfError::PolicyDenied {
+                    detail: format!(
+                        "rollback de minimum_sequence rejeitado fail-closed para '{capability_id}' ({} < {}) ({ADV_SA_04_CONTROL_ID})",
+                        binding.minimum_sequence, existing.minimum_sequence
+                    ),
+                });
+            }
+        }
+        state
+            .bitstring_revocation_bindings
+            .insert(capability_id.to_string(), (binding, verifier));
+        Ok(())
     }
 }
 

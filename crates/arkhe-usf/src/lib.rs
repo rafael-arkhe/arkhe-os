@@ -114,6 +114,11 @@ pub use crate::econ_isolation::{
     ECON_ISOLATION_INVARIANT_ID, ECON_ISOLATION_VIOLATION, ECON_VOTE_WEIGHT_INVARIANT,
     RESOURCE_PROVISIONING_ONLY, SCHEMA_ECON_ISOLATION_VERDICT_V1,
 };
+pub use crate::execution_broker::{
+    BitstringRevocationCheckResult, BitstringStatusBinding, BitstringStatusPurpose,
+    W3cBitstringRevocationVerifier, W3cBitstringStatusList, ADV_SA_04_CONTROL_ID,
+    AOS_REVOCATION_CODE_REVOKED_AT_USE, W3C_BITSTRING_MIN_BYTES, W3C_BITSTRING_STATUS_LIST_PROFILE,
+};
 pub use crate::labs_f7::{
     default_repo_root, verify_c11_binding, verify_hog_cli_c11_binding,
     verify_hog_perceptron_c11_binding, C11ArtifactBinding, C11SanitizerEvidence,

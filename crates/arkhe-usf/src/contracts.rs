@@ -165,8 +165,14 @@ pub enum UsfError {
     #[error("TARGET_AUTH_REJECTED: {detail}")]
     TargetAuthRejected { detail: String },
 
-    #[error("REVOKED_AT_USE: {detail}")]
-    RevokedAtUse { detail: String },
+    #[error("REVOKED_AT_USE: capacidade '{capability_id}' revogada na W3C Bitstring Status List '{status_list_id}' (índice {bit_index}, sequência {sequence}): {detail}")]
+    RevokedAtUse {
+        capability_id: String,
+        status_list_id: String,
+        bit_index: u32,
+        sequence: u64,
+        detail: String,
+    },
 
     #[error("LEDGER_PERSISTENCE_FAILURE: {detail}")]
     LedgerPersistenceFailure { detail: String },
@@ -254,6 +260,16 @@ impl UsfError {
         let Some(code) = self.p2_error_code() else {
             return self;
         };
+        if matches!(
+            self,
+            Self::BypassAttemptDenied { .. }
+                | Self::TargetAuthRejected { .. }
+                | Self::RevokedAtUse { .. }
+                | Self::EconIsolationViolation { .. }
+                | Self::LedgerPersistenceFailure { .. }
+        ) {
+            return self;
+        }
         let detail = self.to_string();
         let stripped = detail
             .strip_prefix(&format!("{}: ", code.as_str()))
@@ -266,7 +282,13 @@ impl UsfError {
             P2FailClosedErrorCode::TargetAuthRejected => {
                 Self::TargetAuthRejected { detail: stripped }
             }
-            P2FailClosedErrorCode::RevokedAtUse => Self::RevokedAtUse { detail: stripped },
+            P2FailClosedErrorCode::RevokedAtUse => Self::RevokedAtUse {
+                capability_id: "unknown".to_string(),
+                status_list_id: "runtime-revocation-epoch".to_string(),
+                bit_index: 0,
+                sequence: 0,
+                detail: stripped,
+            },
             P2FailClosedErrorCode::EconIsolationViolation => {
                 Self::EconIsolationViolation { detail: stripped }
             }

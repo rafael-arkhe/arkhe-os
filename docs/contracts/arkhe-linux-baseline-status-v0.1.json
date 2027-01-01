@@ -8,7 +8,7 @@
   "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
   "document_path": "docs/contracts/ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1.md",
   "manifest_path": "docs/contracts/arkhe-linux-baseline-status-v0.1.json",
-  "audit_baseline_commit": "bcf27de",
+  "audit_baseline_commit": "41f36ce",
   "pr_stage": "F0_RECONCILED_WITH_CONSUMER_TESTS",
   "base_distribution": {
     "proposed": "Ubuntu 26.04 LTS",
@@ -17,7 +17,7 @@
     "adr_path": "docs/contracts/ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001.md",
     "decision_record_section": "§2.1",
     "decision_record_path": "docs/contracts/ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1.md",
-    "decision_record_mode": "INLINE_SUBSECTION_ZERO_NEW_FILES",
+    "decision_record_mode": "DEDICATED_ADR_WITH_ARCHITECTURE_SUMMARY",
     "supersedes": "docs/rfcs/RFC-0001-ArkheOS-Distro.md (ADR-0003: Debian 13 Trixie)",
     "packaging": ".deb (APT/DPKG)",
     "mac_policy": "SELinux enforcing (sem ativar AppArmor em paralelo)",
@@ -795,6 +795,12 @@
     {
       "contract_id": "ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1",
       "path": "docs/contracts/ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md",
+      "kind": "CHILD_CONTRACT",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "contract_id": "ARKHE-LINUX-UPDATE-RECOVERY-AND-VARIANTS-CONTRACT-v0.1",
+      "path": "docs/contracts/ARKHE-LINUX-UPDATE-RECOVERY-AND-VARIANTS-CONTRACT-v0.1.md",
       "kind": "CHILD_CONTRACT",
       "status": "SPECIFIED_DRAFT"
     }

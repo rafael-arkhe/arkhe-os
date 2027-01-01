@@ -40,7 +40,42 @@ EXPECTED_DECISION_IDS: tuple[str, ...] = tuple(f"D{i:02d}" for i in range(1, 16)
 EXPECTED_ADR_IDS: tuple[str, ...] = tuple(f"ADR-KSB-{i:03d}" for i in range(1, 16))
 EXPECTED_BLOCKER_IDS: tuple[str, ...] = tuple(f"KSB-B{i:02d}" for i in range(1, 16))
 EXPECTED_AK_PD_IDS: tuple[str, ...] = tuple(f"AK-PD-{i:02d}" for i in range(1, 16))
+EXPECTED_KDOC_FOUNDATION_IDS: tuple[str, ...] = tuple(f"KDOC-{i:02d}" for i in range(1, 9))
 EXPECTED_KDOC_TRACK_IDS: tuple[str, ...] = tuple(f"KDOC-{i:02d}" for i in range(9, 17))
+EXPECTED_ALL_KDOC_IDS: tuple[str, ...] = tuple(f"KDOC-{i:02d}" for i in range(1, 17))
+
+EXPECTED_KDOC_FOUNDATION_STATUSES: dict[str, str] = {
+    "KDOC-01": "SPECIFIED_DRAFT",
+    "KDOC-02": "ARCHITECTURE_PROPOSAL",
+    "KDOC-03": "ARCHITECTURE_PROPOSAL",
+    "KDOC-04": "THREAT_MODEL_DRAFT_ACCEPTABLE_FOR_REVIEW",
+    "KDOC-05": "SECURITY_BASELINE_DRAFT",
+    "KDOC-06": "BOOT_INTEGRITY_PROTOCOL_SPECIFIED_DRAFT",
+    "KDOC-07": "BOOT_ATTESTATION_EVIDENCE_MODEL_SPECIFIED_DRAFT",
+    "KDOC-08": "JSON_SCHEMA_DRAFT_SPECIFIED",
+}
+
+EXPECTED_KDOC_FOUNDATION_REL_PATHS: dict[str, tuple[Path, ...]] = {
+    "KDOC-01": (Path("docs/ARKHE-OS-V0.1-BASELINE.md"),),
+    "KDOC-02": (Path("docs/contracts/ARKHE-OS-KERNEL-UNIFIED-SOURCE-TREE-v0.1.md"),),
+    "KDOC-03": (Path("docs/contracts/ARKHE-OS-KERNEL-UNIFIED-SOURCE-TREE-v0.1.md"),),
+    "KDOC-04": (Path("docs/ARKHE-OS-KERNEL-THREAT-MODEL-v0.1.md"),),
+    "KDOC-05": (
+        Path("docs/contracts/ARKHE-OS-KERNEL-SECURITY-BASELINE-v0.1.md"),
+        Path("docs/contracts/kernel-security-baseline-v0.1.json"),
+    ),
+    "KDOC-06": (Path("docs/contracts/ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1.md"),),
+    "KDOC-07": (Path("docs/contracts/ARKHE-OS-KERNEL-BOOT-ATTESTATION-EVIDENCE-SCHEMA-v0.1.md"),),
+    "KDOC-08": (
+        Path("docs/contracts/arkhe-os-kernel-boot-attestation.schema.json"),
+        Path("docs/contracts/ARKHE-OS-KERNEL-BOOT-ATTESTATION-JSON-SCHEMA-AUDIT-v0.1.md"),
+    ),
+}
+
+STALE_KDOC_COORDINATION_MARKERS: tuple[str, ...] = (
+    "Frente paralela (não editado neste PR)",
+    "Materializado neste PR",
+)
 
 ALLOWED_KDOC_STATUSES: frozenset[str] = frozenset(
     {
@@ -290,6 +325,28 @@ def _extract_unified_tree_kdoc_statuses(content: str) -> dict[str, str]:
     return dict(matches)
 
 
+def _extract_unified_tree_all_kdoc_rows(content: str) -> dict[str, str]:
+    """Extrai as linhas completas de KDOC-01..16 na tabela da árvore unificada."""
+    rows: dict[str, str] = {}
+    for match in re.finditer(
+        r"^(\|\s*`(KDOC-(?:0[1-9]|1[0-6]))`\s*\|[^\n]+)$",
+        content,
+        flags=re.MULTILINE,
+    ):
+        rows[match.group(2)] = match.group(1)
+    return rows
+
+
+def _extract_unified_tree_all_kdoc_statuses(content: str) -> dict[str, str]:
+    """Extrai o status normativo de todos os KDOC-01..16 na tabela da árvore unificada."""
+    matches = re.findall(
+        r"^\|\s*`(KDOC-(?:0[1-9]|1[0-6]))`\s*\|[^\n]*\(`([A-Z_]+)`\)\s*\|",
+        content,
+        flags=re.MULTILINE,
+    )
+    return dict(matches)
+
+
 def _validate_specified_draft_kdoc_artifact(
     repo_root: Path,
     item: dict[str, Any],
@@ -526,6 +583,94 @@ def validate_kernel_open_decisions_register(repo_root: Path) -> None:
             f"paridade AK-PD-01..15 quebrada com {UNIFIED_TREE_REL_PATH.as_posix()}: {sorted(ut_pds)}"
         )
 
+    # Paridade 1:1 da base documental KDOC-01..08 (kdoc_foundation) com a árvore unificada e disco.
+    for stale_marker in STALE_KDOC_COORDINATION_MARKERS:
+        if stale_marker in unified_tree_text:
+            errors.append(
+                f"marcador obsoleto de coordenação presente em {UNIFIED_TREE_REL_PATH.as_posix()}: "
+                f"{stale_marker}"
+            )
+
+    ut_all_kdoc_rows = _extract_unified_tree_all_kdoc_rows(unified_tree_text)
+    ut_all_kdoc_statuses = _extract_unified_tree_all_kdoc_statuses(unified_tree_text)
+
+    kdoc_foundation = register.get("kdoc_foundation")
+    if not isinstance(kdoc_foundation, list) or len(kdoc_foundation) != 8:
+        errors.append("bloco kdoc_foundation deve conter exatamente 8 entradas (KDOC-01..KDOC-08)")
+        kdoc_foundation = []
+
+    seen_foundation_kdocs: list[str] = []
+    for item in kdoc_foundation:
+        if not isinstance(item, dict):
+            errors.append("entrada inválida em 'kdoc_foundation': esperado objeto JSON")
+            continue
+        kdoc_id = item.get("kdoc_id")
+        if isinstance(kdoc_id, str):
+            seen_foundation_kdocs.append(kdoc_id)
+
+        kdoc_status = item.get("status")
+        expected_status = EXPECTED_KDOC_FOUNDATION_STATUSES.get(str(kdoc_id))
+        if expected_status is None:
+            errors.append(f"identificador inválido em kdoc_foundation: {kdoc_id!r}")
+            continue
+        if kdoc_status != expected_status:
+            errors.append(
+                f"{kdoc_id} em kdoc_foundation deve manter status {expected_status!r}, "
+                f"obtido {kdoc_status!r}"
+            )
+
+        ut_status = ut_all_kdoc_statuses.get(str(kdoc_id))
+        if ut_status != expected_status:
+            errors.append(
+                f"paridade de status quebrada em {UNIFIED_TREE_REL_PATH.as_posix()} para {kdoc_id}: "
+                f"esperado {expected_status!r}, obtido {ut_status!r}"
+            )
+
+        expected_paths = EXPECTED_KDOC_FOUNDATION_REL_PATHS[str(kdoc_id)]
+        declared_primary = item.get("artifact_path")
+        declared_companions = item.get("companion_paths", [])
+        if declared_primary != expected_paths[0].as_posix():
+            errors.append(
+                f"{kdoc_id} em kdoc_foundation deve declarar artifact_path="
+                f"{expected_paths[0].as_posix()!r}, obtido {declared_primary!r}"
+            )
+        expected_companion_strs = [p.as_posix() for p in expected_paths[1:]]
+        if (
+            not isinstance(declared_companions, list)
+            or declared_companions != expected_companion_strs
+        ):
+            errors.append(
+                f"{kdoc_id} em kdoc_foundation deve declarar companion_paths="
+                f"{expected_companion_strs!r}, obtido {declared_companions!r}"
+            )
+
+        ut_row = ut_all_kdoc_rows.get(str(kdoc_id))
+        if ut_row is None:
+            errors.append(f"linha {kdoc_id} ausente em {UNIFIED_TREE_REL_PATH.as_posix()}")
+        else:
+            for req_path in expected_paths:
+                if req_path.as_posix() not in ut_row:
+                    errors.append(
+                        f"caminho real {req_path.as_posix()} ausente na linha {kdoc_id} de "
+                        f"{UNIFIED_TREE_REL_PATH.as_posix()}"
+                    )
+
+        for req_path in expected_paths:
+            disk_file = repo_root / req_path
+            if not disk_file.is_file():
+                errors.append(f"artefato obrigatório ausente para {kdoc_id}: {req_path.as_posix()}")
+        primary_disk_file = repo_root / expected_paths[0]
+        if primary_disk_file.is_file() and expected_paths[0].suffix == ".md":
+            primary_text = primary_disk_file.read_text(encoding="utf-8")
+            if expected_status not in primary_text:
+                errors.append(
+                    f"estado normativo {expected_status} ausente em {expected_paths[0].as_posix()} "
+                    f"para {kdoc_id}"
+                )
+
+    if sorted(seen_foundation_kdocs) != list(EXPECTED_KDOC_FOUNDATION_IDS):
+        errors.append(f"cobertura KDOC-01..08 inválida em kdoc_foundation: {seen_foundation_kdocs}")
+
     # Paridade 1:1 da trilha KDOC-09..16 com ARKHE-OS-KERNEL-UNIFIED-SOURCE-TREE-v0.1.md.
     kdoc_track = register.get("kdoc_track")
     if not isinstance(kdoc_track, list) or len(kdoc_track) != 8:
@@ -591,6 +736,17 @@ def validate_kernel_open_decisions_register(repo_root: Path) -> None:
     if sorted(seen_kdocs) != list(EXPECTED_KDOC_TRACK_IDS):
         errors.append(f"cobertura KDOC-09..16 inválida em kdoc_track: {seen_kdocs}")
 
+    all_registered_kdocs = seen_foundation_kdocs + seen_kdocs
+    if sorted(all_registered_kdocs) != list(EXPECTED_ALL_KDOC_IDS):
+        errors.append(
+            f"cobertura integral KDOC-01..16 inválida no registro: {all_registered_kdocs}"
+        )
+    if sorted(ut_all_kdoc_rows.keys()) != list(EXPECTED_ALL_KDOC_IDS):
+        errors.append(
+            f"cobertura integral KDOC-01..16 inválida em {UNIFIED_TREE_REL_PATH.as_posix()}: "
+            f"{sorted(ut_all_kdoc_rows.keys())}"
+        )
+
     if "PRE_IMPLEMENTATION_PENDING" in unified_tree_text:
         errors.append(
             f"entrada obsoleta PRE_IMPLEMENTATION_PENDING ainda presente em {UNIFIED_TREE_REL_PATH.as_posix()}"
@@ -623,7 +779,7 @@ def validate_kernel_open_decisions_register(repo_root: Path) -> None:
 
 
 def _clone_bundle_to_tmp(tmp_path: Path) -> Path:
-    """Copia o registro, os 3 contratos fontes e artefatos KDOC publicados para tmp_path."""
+    """Copia o registro, os 3 contratos fontes e todos os artefatos KDOC-01..16 para tmp_path."""
     rel_paths: list[Path] = [
         REGISTER_REL_PATH,
         THREAT_MODEL_REL_PATH,
@@ -631,6 +787,8 @@ def _clone_bundle_to_tmp(tmp_path: Path) -> Path:
         UNIFIED_TREE_REL_PATH,
         *KDOC_08_RECONCILED_REL_PATHS,
     ]
+    for foundation_paths in EXPECTED_KDOC_FOUNDATION_REL_PATHS.values():
+        rel_paths.extend(foundation_paths)
     register_data = json.loads((REPO_ROOT / REGISTER_REL_PATH).read_text(encoding="utf-8"))
     for item in register_data.get("kdoc_track", []):
         if isinstance(item, dict) and item.get("status") == "SPECIFIED_DRAFT":
@@ -638,7 +796,7 @@ def _clone_bundle_to_tmp(tmp_path: Path) -> Path:
             if isinstance(art_path, str):
                 rel_paths.append(Path(art_path))
 
-    for rel in rel_paths:
+    for rel in dict.fromkeys(rel_paths):
         dst = tmp_path / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_text((REPO_ROOT / rel).read_text(encoding="utf-8"), encoding="utf-8")
@@ -1736,3 +1894,112 @@ def test_contracts_guard_workflow_wires_kernel_decisions_gate() -> None:
     wf_text = (REPO_ROOT / CONTRACTS_GUARD_WORKFLOW_REL_PATH).read_text(encoding="utf-8")
     assert "scripts/verify_kernel_decisions_gate.py" in wf_text
     assert "python3 -O scripts/verify_kernel_decisions_gate.py --self-test --json" in wf_text
+
+
+def test_full_kdoc_01_to_16_parity_with_unified_source_tree_and_disk_paths(tmp_path: Path) -> None:
+    """Teste consumidor obrigatório: garante paridade integral 16/16 KDOC-01..16 entre registro, árvore unificada e disco."""
+    validate_kernel_open_decisions_register(REPO_ROOT)
+
+    register = json.loads((REPO_ROOT / REGISTER_REL_PATH).read_text(encoding="utf-8"))
+    unified_text = (REPO_ROOT / UNIFIED_TREE_REL_PATH).read_text(encoding="utf-8")
+
+    # 1. Travas epistêmicas e 15/15 decisões PENDING preservadas integralmente.
+    if register["locks"] != REQUIRED_LOCKS:
+        raise AssertionError(f"Travas pré-implementação violadas: {register['locks']!r}")
+    if len(register["decisions"]) != 15 or not all(
+        d["status"] == "PENDING" for d in register["decisions"]
+    ):
+        raise AssertionError("Todas as 15 decisões D01–D15 devem permanecer PENDING")
+
+    # 2. Nenhum marcador obsoleto ('Frente paralela (não editado neste PR)' / 'Materializado neste PR').
+    for stale_marker in STALE_KDOC_COORDINATION_MARKERS:
+        if stale_marker in unified_text:
+            raise AssertionError(
+                f"Marcador obsoleto encontrado na árvore unificada: {stale_marker}"
+            )
+
+    # 3. Cobertura 16/16 KDOC-01..16 com caminhos reais em disco e status canônicos intactos.
+    foundation = register["kdoc_foundation"]
+    track = register["kdoc_track"]
+    all_entries = [*foundation, *track]
+    if sorted(item["kdoc_id"] for item in all_entries) != list(EXPECTED_ALL_KDOC_IDS):
+        raise AssertionError("Cobertura integral KDOC-01..16 divergente no registro")
+
+    ut_rows = _extract_unified_tree_all_kdoc_rows(unified_text)
+    ut_statuses = _extract_unified_tree_all_kdoc_statuses(unified_text)
+    for item in all_entries:
+        kdoc_id = item["kdoc_id"]
+        primary = Path(item["artifact_path"])
+        companions = [Path(p) for p in item.get("companion_paths", [])]
+        for rel_path in (primary, *companions):
+            if not (REPO_ROOT / rel_path).is_file():
+                raise AssertionError(f"Caminho real ausente em disco para {kdoc_id}: {rel_path}")
+        if ut_statuses.get(kdoc_id) != item["status"]:
+            raise AssertionError(
+                f"Status divergente para {kdoc_id}: registro={item['status']!r}, "
+                f"árvore={ut_statuses.get(kdoc_id)!r}"
+            )
+        if kdoc_id in EXPECTED_KDOC_FOUNDATION_REL_PATHS:
+            row = ut_rows.get(kdoc_id, "")
+            for rel_path in (primary, *companions):
+                if rel_path.as_posix() not in row:
+                    raise AssertionError(
+                        f"Caminho {rel_path.as_posix()} ausente na linha {kdoc_id} da árvore unificada"
+                    )
+
+    # 4. Negativo: remover o arquivo em disco de qualquer entrada KDOC-01..16 falha fechado.
+    for item in all_entries:
+        kdoc_id = item["kdoc_id"]
+        case_dir = tmp_path / f"missing_disk_{kdoc_id}"
+        _clone_bundle_to_tmp(case_dir)
+        (case_dir / item["artifact_path"]).unlink()
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_kernel_open_decisions_register(case_dir)
+
+    # 5. Negativo: reintroduzir 'Frente paralela (não editado neste PR)' falha fechado.
+    stale_dir = tmp_path / "stale_parallel_front"
+    _clone_bundle_to_tmp(stale_dir)
+    ut_copy = stale_dir / UNIFIED_TREE_REL_PATH
+    ut_copy.write_text(
+        ut_copy.read_text(encoding="utf-8").replace(
+            "Existente em `docs/` (`THREAT_MODEL_DRAFT_ACCEPTABLE_FOR_REVIEW`)",
+            "Frente paralela (não editado neste PR)",
+            1,
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="Frente paralela"):
+        validate_kernel_open_decisions_register(stale_dir)
+
+    # 6. Negativo: remover caminho real de KDOC-04..06 na árvore unificada falha fechado.
+    for kdoc_id, rel_str in (
+        ("KDOC-04", "docs/ARKHE-OS-KERNEL-THREAT-MODEL-v0.1.md"),
+        ("KDOC-05", "docs/contracts/ARKHE-OS-KERNEL-SECURITY-BASELINE-v0.1.md"),
+        ("KDOC-06", "docs/contracts/ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1.md"),
+    ):
+        missing_path_dir = tmp_path / f"missing_ut_path_{kdoc_id}"
+        _clone_bundle_to_tmp(missing_path_dir)
+        ut_copy = missing_path_dir / UNIFIED_TREE_REL_PATH
+        ut_copy.write_text(
+            ut_copy.read_text(encoding="utf-8").replace(f" (`{rel_str}`", " (`REMOVED_PATH`", 1),
+            encoding="utf-8",
+        )
+        with pytest.raises(ValueError, match="caminho real"):
+            validate_kernel_open_decisions_register(missing_path_dir)
+
+    # 7. Negativo: promover status em kdoc_foundation ou remover entrada falha fechado.
+    promoted_dir = tmp_path / "promoted_foundation_status"
+    reg_copy = _clone_bundle_to_tmp(promoted_dir)
+    reg_data = json.loads(reg_copy.read_text(encoding="utf-8"))
+    reg_data["kdoc_foundation"][3]["status"] = "APPROVED"
+    reg_copy.write_text(json.dumps(reg_data, indent=2), encoding="utf-8")
+    with pytest.raises(ValueError, match="kdoc_foundation deve manter status"):
+        validate_kernel_open_decisions_register(promoted_dir)
+
+    dropped_dir = tmp_path / "dropped_foundation_entry"
+    reg_copy_drop = _clone_bundle_to_tmp(dropped_dir)
+    reg_data_drop = json.loads(reg_copy_drop.read_text(encoding="utf-8"))
+    reg_data_drop["kdoc_foundation"].pop()
+    reg_copy_drop.write_text(json.dumps(reg_data_drop, indent=2), encoding="utf-8")
+    with pytest.raises(ValueError, match="kdoc_foundation deve conter exatamente 8 entradas"):
+        validate_kernel_open_decisions_register(dropped_dir)

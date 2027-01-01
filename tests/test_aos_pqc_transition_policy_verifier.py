@@ -390,3 +390,101 @@ def test_contracts_guard_workflow_enforces_pqc_transition_policy_verifier_and_su
     assert (
         "python3 -O scripts/verify_aos_pqc_transition_policy.py --self-test --json" in workflow_text
     )
+
+
+def test_impacted_contracts_explicitly_reference_pqc_transition_policy(tmp_path: Path) -> None:
+    """Teste consumidor fail-closed: exige vínculo explícito pqc_transition_policy nos 3 contratos."""
+    homologation_path = REPO_ROOT / verifier.DEFAULT_HOMOLOGATION_SCHEMA_REL
+    evidence_path = REPO_ROOT / verifier.DEFAULT_EVIDENCE_SCHEMA_REL
+    wss_doc_path = REPO_ROOT / verifier.DEFAULT_WSS_CONTRACT_DOC_REL
+
+    assert homologation_path.is_file(), f"consumidor ausente: {homologation_path}"
+    assert evidence_path.is_file(), f"consumidor ausente: {evidence_path}"
+    assert wss_doc_path.is_file(), f"consumidor ausente: {wss_doc_path}"
+
+    homologation_schema, _ = verifier.load_strict_json_file(homologation_path)
+    evidence_schema, _ = verifier.load_strict_json_file(evidence_path)
+    wss_doc, _ = verifier.load_text_file(wss_doc_path)
+
+    assert (
+        homologation_schema["x-aos-contract"][verifier.PQC_POLICY_CROSS_REF_KEY]
+        == verifier.CONTRACT_ID
+    )
+    assert (
+        evidence_schema["x-aos-contract"][verifier.PQC_POLICY_CROSS_REF_KEY] == verifier.CONTRACT_ID
+    )
+    assert verifier.WSS_PQC_POLICY_BINDING_RE.search(wss_doc) is not None
+    assert verifier.CUTOFF_DATE in wss_doc
+    assert "ML-DSA-65" in wss_doc
+    assert (
+        verifier.validate_impacted_contract_references(
+            homologation_schema,
+            evidence_schema,
+            wss_doc,
+        )
+        == ()
+    )
+
+    proc_ok = _run_cli_optimized("--check-schema", "--json")
+    assert proc_ok.returncode == 0, proc_ok.stderr
+    assert json.loads(proc_ok.stdout)["passed"] is True
+
+    # Negativo 1: remover referência em AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json falha fechado.
+    tampered_hom = copy.deepcopy(homologation_schema)
+    tampered_hom["x-aos-contract"].pop(verifier.PQC_POLICY_CROSS_REF_KEY)
+    tampered_hom_path = tmp_path / "homologation_missing_ref.schema.json"
+    tampered_hom_path.write_text(json.dumps(tampered_hom, indent=2), encoding="utf-8")
+    proc_hom = _run_cli_optimized(
+        "--homologation-schema",
+        str(tampered_hom_path),
+        "--check-schema",
+        "--json",
+    )
+    assert proc_hom.returncode == 1
+    assert verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING in {
+        item["code"] for item in json.loads(proc_hom.stdout)["violations"]
+    }
+
+    # Negativo 2: alterar referência em AOS-EVIDENCE-001.schema.json falha fechado.
+    tampered_ev = copy.deepcopy(evidence_schema)
+    tampered_ev["x-aos-contract"][verifier.PQC_POLICY_CROSS_REF_KEY] = "AOS-PQC-LEGACY-INVALID"
+    tampered_ev_path = tmp_path / "evidence_wrong_ref.schema.json"
+    tampered_ev_path.write_text(json.dumps(tampered_ev, indent=2), encoding="utf-8")
+    proc_ev = _run_cli_optimized(
+        "--evidence-schema",
+        str(tampered_ev_path),
+        "--check-schema",
+        "--json",
+    )
+    assert proc_ev.returncode == 1
+    assert verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING in {
+        item["code"] for item in json.loads(proc_ev.stdout)["violations"]
+    }
+
+    # Negativo 3: remover referência em ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1.md falha fechado.
+    tampered_wss = wss_doc.replace(verifier.CONTRACT_ID, "REMOVED_POLICY")
+    tampered_wss_path = tmp_path / "wss_missing_ref.md"
+    tampered_wss_path.write_text(tampered_wss, encoding="utf-8")
+    proc_wss = _run_cli_optimized(
+        "--wss-contract-doc",
+        str(tampered_wss_path),
+        "--check-schema",
+        "--json",
+    )
+    assert proc_wss.returncode == 1
+    assert verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING in {
+        item["code"] for item in json.loads(proc_wss.stdout)["violations"]
+    }
+
+    # Negativo 4: artefato consumidor ausente falha fechado com código canônico.
+    missing_path = tmp_path / "nonexistent_consumer.schema.json"
+    proc_missing = _run_cli_optimized(
+        "--homologation-schema",
+        str(missing_path),
+        "--check-schema",
+        "--json",
+    )
+    assert proc_missing.returncode == 1
+    assert verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING in {
+        item["code"] for item in json.loads(proc_missing.stdout)["violations"]
+    }

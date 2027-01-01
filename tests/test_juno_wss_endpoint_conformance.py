@@ -971,10 +971,11 @@ def test_contracts_guard_covers_wss_conformance_suite() -> None:
 
 
 def test_contracts_guard_runs_juno_wss_self_check_under_python_dash_o() -> None:
-    """Falha fechado se `contracts-guard.yml` não executar `python3 -O tools/juno_wss_conformance.py --self-check`."""
+    """Falha fechado se `contracts-guard.yml` não executar unicamente `python3 -O tools/juno_wss_conformance.py --self-test --json` (sem `--self-check` duplicado)."""
     workflow_path = REPO_ROOT / ".github/workflows/contracts-guard.yml"
     cli_rel_path = "tools/juno_wss_conformance.py"
-    expected_cmd = f"python3 -O {cli_rel_path} --self-check"
+    expected_cmd = f"python3 -O {cli_rel_path} --self-test --json"
+    duplicate_legacy_cmd = f"python3 -O {cli_rel_path} --self-check"
 
     assert (REPO_ROOT / cli_rel_path).is_file(), (
         f"FAIL_CLOSED: CLI de conformidade Juno/WSS ausente em disco: {cli_rel_path}"
@@ -993,9 +994,14 @@ def test_contracts_guard_runs_juno_wss_self_check_under_python_dash_o() -> None:
         "FAIL_CLOSED: nenhum comando `run:` ativo encontrado no job `contracts-guard` de "
         "contracts-guard.yml."
     )
-    assert expected_cmd in run_commands, (
-        "FAIL_CLOSED: step obrigatório sob `python3 -O` ausente no job `contracts-guard` de "
-        f"contracts-guard.yml: `{expected_cmd}` (encontrados: {run_commands!r})"
+    assert run_commands.count(expected_cmd) == 1, (
+        "FAIL_CLOSED: step único obrigatório sob `python3 -O` ausente ou duplicado no job "
+        f"`contracts-guard` de contracts-guard.yml: `{expected_cmd}` "
+        f"(ocorrências={run_commands.count(expected_cmd)}, encontrados: {run_commands!r})"
+    )
+    assert duplicate_legacy_cmd not in run_commands, (
+        "FAIL_CLOSED: execução duplicada proibida em contracts-guard.yml — "
+        f"`{duplicate_legacy_cmd}` já está integralmente coberto por `{expected_cmd}`."
     )
 
     # Anti-vacuidade: comentar o step deve removê-lo dos comandos ativos do job `contracts-guard`.
@@ -1004,15 +1010,15 @@ def test_contracts_guard_runs_juno_wss_self_check_under_python_dash_o() -> None:
         f"# run: {expected_cmd}",
     )
     assert commented_out != workflow_text, (
-        "FAIL_CLOSED: formato esperado `run: python3 -O tools/juno_wss_conformance.py --self-check` "
-        "não encontrado para teste negativo anti-vacuidade."
+        "FAIL_CLOSED: formato esperado "
+        f"`run: {expected_cmd}` não encontrado para teste negativo anti-vacuidade."
     )
     assert expected_cmd not in _extract_job_run_commands(commented_out, "contracts-guard"), (
         "FAIL_CLOSED: mutação negativa inválida — comentar o step `python3 -O` deveria "
         "removê-lo dos comandos ativos do job `contracts-guard`."
     )
 
-    # Validação empírica do comando exato sob `python3 -O` (sem rede, fail-closed).
+    # Validação empírica da retrocompatibilidade do alias `--self-check` sob `python3 -O` (sem rede, fail-closed).
     result = subprocess.run(
         [sys.executable, "-O", str(REPO_ROOT / cli_rel_path), "--self-check"],
         capture_output=True,
@@ -1020,11 +1026,11 @@ def test_contracts_guard_runs_juno_wss_self_check_under_python_dash_o() -> None:
         check=False,
     )
     assert result.returncode == 0, (
-        f"FAIL_CLOSED: `{expected_cmd}` falhou sob `python3 -O`: "
+        f"FAIL_CLOSED: `{duplicate_legacy_cmd}` falhou sob `python3 -O`: "
         f"rc={result.returncode}, stdout={result.stdout!r}, stderr={result.stderr!r}"
     )
     assert "self-check aprovado" in result.stdout, (
-        f"FAIL_CLOSED: saída inesperada de `{expected_cmd}`: {result.stdout!r}"
+        f"FAIL_CLOSED: saída inesperada de `{duplicate_legacy_cmd}`: {result.stdout!r}"
     )
 
 
@@ -2308,9 +2314,16 @@ def test_cli_self_test_json_runs_under_python_dash_o_and_wired_in_contracts_guar
     assert "implementation=NOT_AUTHORIZED" in run_alias_text.stdout
     assert "live_probe_executed=False" in run_alias_text.stdout
 
-    # 4. Wiring obrigatório no workflow `.github/workflows/contracts-guard.yml`
+    # 4. Wiring único obrigatório no workflow `.github/workflows/contracts-guard.yml` (sem `--self-check` duplicado)
     workflow_text = workflow_path.read_text(encoding="utf-8")
     expected_ci_command = "python3 -O tools/juno_wss_conformance.py --self-test --json"
-    assert expected_ci_command in workflow_text, (
-        f"FAIL_CLOSED: comando obrigatório `{expected_ci_command}` ausente em {workflow_path}."
+    duplicate_self_check_command = "python3 -O tools/juno_wss_conformance.py --self-check"
+    run_commands = _extract_job_run_commands(workflow_text, "contracts-guard")
+    assert run_commands.count(expected_ci_command) == 1, (
+        f"FAIL_CLOSED: comando único obrigatório `{expected_ci_command}` ausente ou duplicado "
+        f"em {workflow_path}."
+    )
+    assert duplicate_self_check_command not in run_commands, (
+        f"FAIL_CLOSED: step duplicado `{duplicate_self_check_command}` não pode coexistir "
+        f"com `{expected_ci_command}` em {workflow_path}."
     )

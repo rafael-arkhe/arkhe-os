@@ -9,7 +9,7 @@
     "CONTRACT": "SPECIFIED_DRAFT",
     "KERNEL_BASELINE": "NOT_FROZEN",
     "BOOT_CHAIN": "NOT_IMPLEMENTED",
-    "UKI_PROFILE": "PROPOSED",
+    "UKI_PROFILE": "SPECIFIED_DRAFT",
     "KEY_HIERARCHY": "SPECIFIED_DRAFT",
     "KEY_CEREMONY": "NOT_EXECUTED",
     "TRUST_ANCHORS": "NOT_SELECTED",
@@ -46,7 +46,22 @@
         "path": "docs/contracts/AOS-RECOVERY-001.schema.json",
         "schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
         "contract_schema_version": "1.0.0"
+      },
+      "AOS-PQC-TRANSITION-POLICY-v0.1": {
+        "access_mode": "READ_ONLY",
+        "document_path": "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.md",
+        "path": "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+        "schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+        "cutoff_date": "2028-01-01"
       }
+    },
+    "key_ceremony_and_uki_profile": {
+      "access_mode": "READ_ONLY",
+      "contract_id": "ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1",
+      "path": "docs/contracts/ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1.md",
+      "uki_profile_status": "SPECIFIED_DRAFT",
+      "key_ceremony_status": "NOT_EXECUTED",
+      "trust_anchors_status": "NOT_SELECTED"
     },
     "systemd_unit": {
       "path": "packaging/arkhe-os/etc/systemd/system/arkhe-boot-verify.service",
@@ -358,7 +373,19 @@
     "key_hierarchy_status": "SPECIFIED_DRAFT",
     "key_ceremony_status": "NOT_EXECUTED",
     "trust_anchor_status": "NOT_SELECTED",
+    "uki_profile_status": "SPECIFIED_DRAFT",
     "pqc_transition_target": "FIPS_204_ML_DSA_HYBRID_PENDING_AK_PD_06",
+    "pqc_transition_policy_ref": {
+      "access_mode": "READ_ONLY",
+      "contract_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+      "document_path": "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.md",
+      "schema_path": "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+    },
+    "key_ceremony_and_uki_profile_ref": {
+      "access_mode": "READ_ONLY",
+      "contract_id": "ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1",
+      "path": "docs/contracts/ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1.md"
+    },
     "logical_keys": [
       {
         "key_id": "ARKHE-ROOT-RELEASE-KEY",
@@ -708,6 +735,7 @@
   "reference_integrity_manifest": {
     "document_id": "ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1",
     "path": "docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md",
+    "schema_path": "docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json",
     "pcr_profile_ref": "ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1",
     "pcr_profile_path": "docs/contracts/ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md",
     "pcr_profile_status": "SPECIFIED_DRAFT"

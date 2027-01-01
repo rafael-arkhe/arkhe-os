@@ -7,6 +7,7 @@
 > - **Sistema:** `ARKHE-LINUX`
 > - **Domínio:** `Boot Integrity, Measured Boot Event Log Replay and Remote Attestation Quote Verification`
 > - **Contrato Pai:** `docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md` (`ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1`)
+> - **Schema JSON Normativo Associado (*Read-Only*):** `docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json` (JSON Schema Draft 2020-12 fechado com `additionalProperties: false`)
 > - **Matriz Estruturada Associada (*Read-Only*):** `docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json`
 > - **Política de Consumo de Schemas Canônicos:** `READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS` (`docs/contracts/AOS-HW-001.schema.json`, `docs/contracts/AOS-BOOT-001.schema.json`, `docs/contracts/AOS-RECOVERY-001.schema.json`)
 > - **Substrato Oficial (`§2.4`):** `ARKHE-OS / LINUX-KERNEL-SUBSTRATE` (`seL4` permanece apenas referência de pesquisa futura em `AOS-MICROKERNEL`, fora do escopo `v0.1`)
@@ -67,7 +68,7 @@ Todas as travas de não-autorização herdadas de `ARKHE-LINUX-BOOT-INTEGRITY-CO
 
 ## 3. Estrutura Normativa do Reference Integrity Manifest (RIM)
 
-O RIM é um objeto fechado (*unknown fields rejected* em validação estrita). A ausência, nulidade ou indeterminação de qualquer campo obrigatório impede `VERIFIED_WITHIN_SCOPE`.
+O RIM é um objeto fechado (*unknown fields rejected* em validação estrita), formalizado em modo *read-only* pelo JSON Schema Draft 2020-12 **`docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json`** (`additionalProperties: false` em todos os objetos). A ausência, nulidade ou indeterminação de qualquer campo obrigatório impede `VERIFIED_WITHIN_SCOPE`.
 
 | # | Campo Obrigatório do RIM | Tipo / Restrição Normativa | Papel na Verificação *Fail-Closed* |
 | --- | --- | --- | --- |
@@ -204,4 +205,4 @@ O avaliador do RIM consome os 19 campos de evidência de `ARKHE-LINUX-BOOT-INTEG
 
 ## 9. Verificação Consumidora (*Fail-Closed*)
 
-A integridade documental deste manifesto, sua paridade com `docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md` e a semântica *fail-closed* de replay de `Event Log` TPM 2.0 `SHA-256` e verificação de `Quote` (`nonce` + `AK`) são guardadas diretamente por **`tests/test_arkhe_linux_boot_rim_contract.py`** em conjunto com **`tests/test_arkhe_linux_boot_integrity_contract.py`**.
+A integridade documental deste manifesto, sua paridade com `docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md` e com o schema fechado `docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json`, bem como a semântica *fail-closed* de replay de `Event Log` TPM 2.0 `SHA-256` e verificação de `Quote` (`nonce` + `AK`), são guardadas diretamente por **`tests/test_arkhe_linux_boot_rim_contract.py`** em conjunto com **`tests/test_arkhe_linux_boot_integrity_contract.py`** e **`tools/scripts/verify_arkhe_linux_contracts.py`**.

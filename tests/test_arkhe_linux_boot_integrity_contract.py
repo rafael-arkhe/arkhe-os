@@ -75,7 +75,7 @@ EXPECTED_MANDATORY_LOCKS: dict[str, str] = {
     "CONTRACT": "SPECIFIED_DRAFT",
     "KERNEL_BASELINE": "NOT_FROZEN",
     "BOOT_CHAIN": "NOT_IMPLEMENTED",
-    "UKI_PROFILE": "PROPOSED",
+    "UKI_PROFILE": "SPECIFIED_DRAFT",
     "KEY_HIERARCHY": "SPECIFIED_DRAFT",
     "KEY_CEREMONY": "NOT_EXECUTED",
     "TRUST_ANCHORS": "NOT_SELECTED",
@@ -171,6 +171,8 @@ REQUIRED_KEY_ROLES: tuple[str, ...] = (
 FORBIDDEN_MD_TOKENS: tuple[str, ...] = (
     "KERNEL_BASELINE=FROZEN",
     "BOOT_CHAIN=IMPLEMENTED",
+    "UKI_PROFILE=PROPOSED",
+    "UKI_PROFILE=FROZEN",
     "IMPLEMENTATION=AUTHORIZED",
     "FREEZE=AUTHORIZED",
     "FREEZE_AUTHORIZED",
@@ -212,7 +214,7 @@ REQUIRED_SEPARATION_TOKEN = "Boot verification ≠ Measured boot ≠ Remote atte
 REQUIRED_STATUS_LOCKS: tuple[str, ...] = (
     "CONTRACT=SPECIFIED_DRAFT",
     "BOOT_CHAIN=NOT_IMPLEMENTED",
-    "UKI_PROFILE=PROPOSED",
+    "UKI_PROFILE=SPECIFIED_DRAFT",
     "KEY_HIERARCHY=SPECIFIED_DRAFT",
     "TPM_PROFILE=NOT_FROZEN",
     "PCR_PROFILE=SPECIFIED_DRAFT",
@@ -2339,3 +2341,129 @@ def test_fails_closed_when_pqc_policy_files_missing(
 
     with pytest.raises(FileNotFoundError, match="FAIL_CLOSED"):
         validate_aos_pqc_transition_policy_binding(tmp_path)
+
+
+def validate_uki_profile_and_readonly_references_parity(repo_root: Path = REPO_ROOT) -> None:
+    """Valida reconciliação UKI_PROFILE=SPECIFIED_DRAFT e referências read-only nos 3 artefatos de boot/RIM."""
+    boot_contract = (repo_root / CONTRACT_MD_REL_PATH).read_text(encoding="utf-8")
+    if "UKI_PROFILE=SPECIFIED_DRAFT" not in boot_contract:
+        raise ValueError(
+            "FAIL_CLOSED: ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md deve declarar "
+            "UKI_PROFILE=SPECIFIED_DRAFT"
+        )
+    for forbidden in ("UKI_PROFILE=PROPOSED", "UKI_PROFILE=FROZEN"):
+        if forbidden in boot_contract:
+            raise ValueError(
+                f"FAIL_CLOSED: contradição ou promoção prematura em "
+                f"{CONTRACT_MD_REL_PATH.as_posix()}: {forbidden}"
+            )
+
+    matrix = json.loads((repo_root / MATRIX_JSON_REL_PATH).read_text(encoding="utf-8"))
+    if matrix.get("mandatory_locks", {}).get("UKI_PROFILE") != "SPECIFIED_DRAFT":
+        raise ValueError("FAIL_CLOSED: matrix.mandatory_locks.UKI_PROFILE deve ser SPECIFIED_DRAFT")
+
+    schemas = matrix.get("canonical_sources", {}).get("schemas", {})
+    pqc_src = schemas.get("AOS-PQC-TRANSITION-POLICY-v0.1", {})
+    if (
+        pqc_src.get("access_mode") != "READ_ONLY"
+        or pqc_src.get("document_path") != PQC_POLICY_MD_REL_PATH.as_posix()
+        or pqc_src.get("path") != PQC_POLICY_SCHEMA_REL_PATH.as_posix()
+    ):
+        raise ValueError(
+            "FAIL_CLOSED: matrix.canonical_sources.schemas['AOS-PQC-TRANSITION-POLICY-v0.1'] "
+            "deve referenciar em modo READ_ONLY a política PQC (.md e .schema.json)"
+        )
+
+    kcu_src = matrix.get("canonical_sources", {}).get("key_ceremony_and_uki_profile", {})
+    if (
+        kcu_src.get("access_mode") != "READ_ONLY"
+        or kcu_src.get("path") != KEY_CEREMONY_UKI_REL_PATH.as_posix()
+        or kcu_src.get("uki_profile_status") != "SPECIFIED_DRAFT"
+    ):
+        raise ValueError(
+            "FAIL_CLOSED: matrix.canonical_sources.key_ceremony_and_uki_profile deve referenciar "
+            "ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1.md em modo READ_ONLY com SPECIFIED_DRAFT"
+        )
+
+    kh = matrix.get("key_hierarchy", {})
+    if (
+        kh.get("uki_profile_status") != "SPECIFIED_DRAFT"
+        or kh.get("pqc_transition_policy_ref", {}).get("schema_path")
+        != PQC_POLICY_SCHEMA_REL_PATH.as_posix()
+        or kh.get("key_ceremony_and_uki_profile_ref", {}).get("path")
+        != KEY_CEREMONY_UKI_REL_PATH.as_posix()
+    ):
+        raise ValueError(
+            "FAIL_CLOSED: matrix.key_hierarchy deve referenciar AOS-PQC-TRANSITION-POLICY-v0.1 "
+            "e ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1 com uki_profile_status=SPECIFIED_DRAFT"
+        )
+
+    rim_ref = matrix.get("reference_integrity_manifest", {})
+    if rim_ref.get("schema_path") != RIM_SCHEMA_REL_PATH.as_posix():
+        raise ValueError(
+            "FAIL_CLOSED: matrix.reference_integrity_manifest.schema_path deve referenciar "
+            f"{RIM_SCHEMA_REL_PATH.as_posix()}"
+        )
+
+    rim_md = (repo_root / RIM_CONTRACT_REL_PATH).read_text(encoding="utf-8")
+    if RIM_SCHEMA_REL_PATH.as_posix() not in rim_md:
+        raise ValueError(
+            f"FAIL_CLOSED: {RIM_CONTRACT_REL_PATH.as_posix()} deve referenciar "
+            f"{RIM_SCHEMA_REL_PATH.as_posix()}"
+        )
+
+
+def test_boot_artifacts_agree_on_uki_profile_specified_draft_and_readonly_refs(
+    tmp_path: Path,
+) -> None:
+    """Teste consumidor: reconciliação UKI_PROFILE=SPECIFIED_DRAFT e referências read-only nos 3 artefatos."""
+    validate_uki_profile_and_readonly_references_parity(REPO_ROOT)
+
+    artifacts = (
+        CONTRACT_MD_REL_PATH,
+        MATRIX_JSON_REL_PATH,
+        RIM_CONTRACT_REL_PATH,
+    )
+
+    def _clone_three(case_dir: Path) -> None:
+        for rel in artifacts:
+            dst = case_dir / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_text((REPO_ROOT / rel).read_text(encoding="utf-8"), encoding="utf-8")
+
+    # Mutação 1: regredir UKI_PROFILE=SPECIFIED_DRAFT para PROPOSED no contrato MD
+    dir_md = tmp_path / "md_proposed"
+    _clone_three(dir_md)
+    md_path = dir_md / CONTRACT_MD_REL_PATH
+    md_path.write_text(
+        md_path.read_text(encoding="utf-8").replace(
+            "UKI_PROFILE=SPECIFIED_DRAFT", "UKI_PROFILE=PROPOSED", 1
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_uki_profile_and_readonly_references_parity(dir_md)
+
+    # Mutação 2: regredir UKI_PROFILE na matriz JSON para PROPOSED
+    dir_mat = tmp_path / "matrix_proposed"
+    _clone_three(dir_mat)
+    mat_path = dir_mat / MATRIX_JSON_REL_PATH
+    mat_path.write_text(
+        mat_path.read_text(encoding="utf-8").replace(
+            '"UKI_PROFILE": "SPECIFIED_DRAFT"', '"UKI_PROFILE": "PROPOSED"', 1
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_uki_profile_and_readonly_references_parity(dir_mat)
+
+    # Mutação 3: remover referência ao .schema.json no RIM Markdown
+    dir_rim = tmp_path / "rim_no_schema"
+    _clone_three(dir_rim)
+    rim_path = dir_rim / RIM_CONTRACT_REL_PATH
+    rim_path.write_text(
+        rim_path.read_text(encoding="utf-8").replace(RIM_SCHEMA_REL_PATH.as_posix(), "REMOVED"),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_uki_profile_and_readonly_references_parity(dir_rim)

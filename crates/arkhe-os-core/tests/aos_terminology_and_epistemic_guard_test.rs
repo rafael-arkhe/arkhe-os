@@ -11057,9 +11057,9 @@ fn validate_ucf_semantic_arbitration_epistemic_locks(
         .get("positive_psds")
         .and_then(Value::as_array)
         .ok_or_else(|| "positive_psds ausente em ARKHE-OS-PSDL-FIXTURES-v0.1.json".to_string())?;
-    if positives.len() != 26 {
+    if positives.len() != 52 {
         return Err(format!(
-            "esperadas 26 PSDs positivas (PSDL-T001..T026), obtidas {}",
+            "esperadas 52 PSDs positivas (PSDL-T001..T052), obtidas {}",
             positives.len()
         ));
     }
@@ -11075,14 +11075,28 @@ fn validate_ucf_semantic_arbitration_epistemic_locks(
         ));
     }
 
+    if arb_schema.pointer("/x-aos-contract/pqc_transition_policy/policy_id")
+        != Some(&json!("AOS-PQC-TRANSITION-POLICY-v0.1"))
+        || arb_schema.pointer("/x-aos-contract/pqc_transition_policy/cutoff_timestamp_utc")
+            != Some(&json!("2028-01-01T00:00:00Z"))
+    {
+        return Err(
+            "ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1 deve referenciar AOS-PQC-TRANSITION-POLICY-v0.1 e corte 2028-01-01T00:00:00Z"
+                .into(),
+        );
+    }
+
     let arb_fixtures = fixtures
         .get("arbitration_record_fixtures")
         .and_then(Value::as_array)
         .ok_or_else(|| "arbitration_record_fixtures ausente".to_string())?;
-    if arb_fixtures.len() != 1 || arb_fixtures[0].get("promoted_to_verified") != Some(&json!(false))
+    if arb_fixtures.len() != 3
+        || arb_fixtures
+            .iter()
+            .any(|rec| rec.get("promoted_to_verified") != Some(&json!(false)))
     {
         return Err(
-            "fixture ArbitrationRecord ausente ou com promoted_to_verified != false".into(),
+            "fixtures ArbitrationRecord ausentes (esperados 3: ED25519, ML_DSA_65 e HYBRID_ED25519_ML_DSA_65) ou com promoted_to_verified != false".into(),
         );
     }
 

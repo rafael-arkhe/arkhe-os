@@ -11,7 +11,9 @@ on:
     branches:
       - main
     paths:
+      - 'docs/ARKHE-AGI-GO-V0.1-BASELINE.md'
       - 'docs/contracts/**'
+      - 'docs/contracts/AOS-PQC-TRANSITION-POLICY-*'
       # Prefixo '**/device/arkhe/**' casa 'device/arkhe/**' na raiz do repositório e evita
       # falso-positivo 'nonexistent-watched-path' enquanto device/arkhe/ não existe na main.
       - '**/device/arkhe/**'
@@ -19,18 +21,25 @@ on:
       - 'tests/test_*wss*.py'
       - 'tests/test_android*.py'
       - 'tests/test_arkhe_linux*.py'
+      - 'tests/test_verify_agi_go_f0_readiness.py'
       - 'tests/test_verify_arkhe_linux_contracts.py'
       - 'tests/test_aos_homologation_package_verifier.py'
+      - 'tests/test_aos_pqc_transition_policy_verifier.py'
       - 'tests/test_asi_control_conformance_verifier.py'
       - 'tests/test_gm45k*.py'
       - 'tests/test_kernel*.py'
       - 'tests/test_boot*.py'
       - 'tests/test_windows11*.py'
+      - 'scripts/verify_agi_go_f0_readiness.py'
       - 'scripts/verify_android17_phase1_gate.py'
       - 'scripts/verify_aos_homologation_package.py'
+      - 'scripts/verify_aos_pqc_transition_policy.py'
+      - 'scripts/verify_arkhe_biomedical_contracts.py'
       - 'scripts/verify_asi_control_conformance.py'
       - 'scripts/verify_gm45k_readonly_inventory.py'
+      - 'scripts/verify_kernel_decisions_gate.py'
       - 'scripts/verify_windows11_qualification_gate.py'
+      - 'scripts/check_biomedical_ajv2020.mjs'
       - 'tools/juno_wss_conformance.py'
       - 'tools/scripts/verify_aos_json_c14n_1.py'
       - 'tools/scripts/verify_aos_ucf_s0_s9.py'
@@ -42,28 +51,38 @@ on:
       - 'crates/arkhe-ai-mcp/**'
       - 'crates/arkhe-ffi/**'
       - 'bindings/**'
+      - 'packaging/**'
       - 'scripts/generate-bindings.sh'
       - '.github/workflows/contracts-guard.yml'
   pull_request:
     paths:
+      - 'docs/ARKHE-AGI-GO-V0.1-BASELINE.md'
       - 'docs/contracts/**'
+      - 'docs/contracts/AOS-PQC-TRANSITION-POLICY-*'
       - '**/device/arkhe/**'
       - 'tests/test_*contract*.py'
       - 'tests/test_*wss*.py'
       - 'tests/test_android*.py'
       - 'tests/test_arkhe_linux*.py'
+      - 'tests/test_verify_agi_go_f0_readiness.py'
       - 'tests/test_verify_arkhe_linux_contracts.py'
       - 'tests/test_aos_homologation_package_verifier.py'
+      - 'tests/test_aos_pqc_transition_policy_verifier.py'
       - 'tests/test_asi_control_conformance_verifier.py'
       - 'tests/test_gm45k*.py'
       - 'tests/test_kernel*.py'
       - 'tests/test_boot*.py'
       - 'tests/test_windows11*.py'
+      - 'scripts/verify_agi_go_f0_readiness.py'
       - 'scripts/verify_android17_phase1_gate.py'
       - 'scripts/verify_aos_homologation_package.py'
+      - 'scripts/verify_aos_pqc_transition_policy.py'
+      - 'scripts/verify_arkhe_biomedical_contracts.py'
       - 'scripts/verify_asi_control_conformance.py'
       - 'scripts/verify_gm45k_readonly_inventory.py'
+      - 'scripts/verify_kernel_decisions_gate.py'
       - 'scripts/verify_windows11_qualification_gate.py'
+      - 'scripts/check_biomedical_ajv2020.mjs'
       - 'tools/juno_wss_conformance.py'
       - 'tools/scripts/verify_aos_json_c14n_1.py'
       - 'tools/scripts/verify_aos_ucf_s0_s9.py'
@@ -75,6 +94,7 @@ on:
       - 'crates/arkhe-ai-mcp/**'
       - 'crates/arkhe-ffi/**'
       - 'bindings/**'
+      - 'packaging/**'
       - 'scripts/generate-bindings.sh'
       - '.github/workflows/contracts-guard.yml'
   workflow_dispatch:
@@ -119,6 +139,7 @@ jobs:
               "test_arkhe_linux*.py",
               "test_verify_arkhe_linux_contracts.py",
               "test_aos_homologation_package_verifier.py",
+              "test_aos_pqc_transition_policy_verifier.py",
               "test_asi_control_conformance_verifier.py",
               "test_gm45k*.py",
               "test_kernel*.py",
@@ -148,20 +169,44 @@ jobs:
       - name: Run AOS homologation package verifier self-test (fail-closed)
         run: python3 -O scripts/verify_aos_homologation_package.py --self-test --json
 
+      - name: Run AOS PQC transition policy verifier self-test (fail-closed)
+        run: python3 -O scripts/verify_aos_pqc_transition_policy.py --self-test --json
+
+      - name: Run Arkhe biomedical contracts offline verifier self-test (fail-closed)
+        run: python3 -O scripts/verify_arkhe_biomedical_contracts.py --self-test --json
+
       - name: Run ARKHE-LINUX offline contracts verifier self-test and lock checks (fail-closed)
         run: python3 -O tools/scripts/verify_arkhe_linux_contracts.py --self-test --check-locks
 
       - name: Run Android 17 Phase 1 gate verifier (fail-closed)
         run: python3 -O scripts/verify_android17_phase1_gate.py --json
 
+      - name: Run Android 17 Phase 1 gate verifier self-test (fail-closed)
+        run: python3 -O scripts/verify_android17_phase1_gate.py --self-test --json
+
       - name: Run GM45K read-only inventory verifier self-test (fail-closed)
         run: python3 -O scripts/verify_gm45k_readonly_inventory.py --self-test --json
+
+      - name: Run kernel open decisions gate verifier self-test (fail-closed)
+        run: python3 -O scripts/verify_kernel_decisions_gate.py --self-test --json
 
       - name: Run Windows 11 & WSL2 qualification gate verifier self-test (fail-closed)
         run: python3 -O scripts/verify_windows11_qualification_gate.py --self-test --json
 
       - name: Run Windows 11 CI guard and cross-contract parity under python3 -O (fail-closed)
         run: python3 -O -m pytest tests/test_windows11_ci_guard.py tests/test_windows11_cross_contract_parity.py -q
+
+      - name: Run UCF semantic arbitration contract suite under python3 -O (fail-closed)
+        run: python3 -O -m pytest tests/test_ucf_semantic_arbitration_contract.py -q
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Run biomedical Ajv2020 Gate G3 cross-library parity check (fail-closed)
+        run: |
+          npm install --prefix "${RUNNER_TEMP}/ajv2020" --no-audit --no-fund --no-package-lock ajv@8.17.1 ajv-formats@3.0.1
+          NODE_PATH="${RUNNER_TEMP}/ajv2020/node_modules" node scripts/check_biomedical_ajv2020.mjs
 
   aos-json-c14n-ucf-guard:
     name: AOS-JSON-C14N-1 & UCF Conformance Gate (Rust + Python)
@@ -281,10 +326,10 @@ jobs:
           "$tmp_bin"
 
       - name: Run Python FFI smoke and adversarial self-tests (fail-closed)
-        run: python3 bindings/python/arkhe_ffi.py
+        run: python3 -O bindings/python/arkhe_ffi.py
 
       - name: Run Python FFI contract and CI guard tests (fail-closed)
-        run: python3 -m unittest bindings/python/test_arkhe_ffi_contract.py
+        run: python3 -O -m unittest bindings/python/test_arkhe_ffi_contract.py
 
   agi-go-f0-guard:
     name: AGI-GO F0 Contract & Schema Gate (JSON Schema Draft 2020-12 + Rust)
@@ -349,6 +394,12 @@ jobs:
 
           print(f"Validados {len(discovered)} schemas AGI-GO-*.schema.json (Draft 2020-12).")
           PY
+
+      - name: Run AGI-GO F0 readiness verifier self-test, readiness check, and unittest suite (fail-closed)
+        run: |
+          python3 -O scripts/verify_agi_go_f0_readiness.py --self-test --json
+          python3 -O scripts/verify_agi_go_f0_readiness.py --json
+          python3 -O -m unittest tests/test_verify_agi_go_f0_readiness.py
 
       - name: Run Rust AGI-GO F0 contract parity suite (arkhe-os-core)
         run: cargo test --locked -p arkhe-os-core --test agi_go_f0_contract_parity_test

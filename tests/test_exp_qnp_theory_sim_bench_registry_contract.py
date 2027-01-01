@@ -35,15 +35,15 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 REGISTRY_REL_PATH = Path("docs/contracts/ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1.json")
 REGISTRY_PATH = REPO_ROOT / REGISTRY_REL_PATH
 PARENT_EVIDENCE_SCHEMA_REL_PATH = Path(
-    "docs/contracts/ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1.schema.json"
+    "docs/contracts/ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2.schema.json"
 )
 PROVENANCE_SCHEMA_REL_PATH = Path("docs/contracts/AOS-PROVENANCE-001.schema.json")
 
 EXPECTED_CONTRACT_ID = "ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1"
 EXPECTED_SCHEMA_VERSION = "arkhe.exp_qnp.theory_sim_bench_registry.v0.1"
-EXPECTED_PARENT_CONTRACT_ID = "ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1"
+EXPECTED_PARENT_CONTRACT_ID = "ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2"
 EXPECTED_PARENT_EVIDENCE_REF = (
-    "https://arkhe.computer/schemas/exp-qnp/v0.1/ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1.schema.json"
+    "https://arkhe.computer/schemas/exp-qnp/v0.2/ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2.schema.json"
 )
 EXPECTED_PROVENANCE_REF = "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
 EXPECTED_ENTRY_COUNT = 17
@@ -172,7 +172,7 @@ def _validate_parent_schemas(repo_root: Path) -> set[str]:
 
     tier_enum = parent_schema.get("properties", {}).get("evidence_tier", {}).get("enum", [])
     if not isinstance(tier_enum, list) or not tier_enum:
-        _fail("evidence_tier.enum ausente no schema pai ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1.")
+        _fail("evidence_tier.enum ausente no schema pai ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2.")
     return set(tier_enum)
 
 
@@ -284,7 +284,7 @@ def validate_theory_sim_bench_registry(
         if node.get("allowed_evidence_tier") not in parent_tiers:
             _fail(
                 f"regime_taxonomy.{regime_name}.allowed_evidence_tier diverge do enum fechado "
-                "de ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1."
+                "de ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2."
             )
         if node.get("allowed_homologation_status") != spec["allowed_homologation_status"]:
             _fail(

@@ -34,6 +34,7 @@ CONTRACT_REL_PATH = Path(
 SPT_TXN_SCHEMA_REL_PATH = Path("docs/contracts/android17-spt-txn-issuance-v0.1.schema.json")
 AUTH_SCHEMA_REL_PATH = Path("docs/contracts/AOS-AUTH-001.schema.json")
 IDENTITY_BINDING_SCHEMA_REL_PATH = Path("docs/contracts/AOS-IDENTITY-BINDING-001.schema.json")
+PQC_POLICY_SCHEMA_REL_PATH = Path("docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json")
 
 REQUIRED_METADATA_TOKENS: tuple[str, ...] = (
     "ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1",
@@ -539,6 +540,145 @@ def validate_spt_txn_schema_parity(
         )
 
 
+def validate_pqc_transition_policy_reference(
+    content: str,
+    spt_schema: dict[str, Any],
+    pqc_policy_schema: dict[str, Any],
+) -> None:
+    """Valida consumo read-only de AOS-PQC-TRANSITION-POLICY-v0.1 no contrato e schema SPT-Txn."""
+    errors: list[str] = []
+    x_aos = pqc_policy_schema["x-aos-contract"]
+    pqc_schema_id = pqc_policy_schema["$id"]
+    pqc_profiles = pqc_policy_schema["properties"]["signature_evaluation"]["properties"][
+        "signature_profile"
+    ]["enum"]
+
+    # 1. Cláusula normativa PQC no documento Markdown
+    required_doc_tokens = (
+        "AOS-PQC-TRANSITION-POLICY-v0.1",
+        pqc_schema_id,
+        "dHi93Ie89Sc",
+        x_aos["cutoff_date"],
+        x_aos["ed25519_deprecated_until"],
+        "deprecated",
+        "disallowed",
+        x_aos["ed25519_post_cutoff_verify_mode"],
+        x_aos["ed25519_post_cutoff_verify_requirement"],
+        "HYBRID_ED25519_ML_DSA_65",
+        "ML_DSA_65",
+        "SPT_TXN_BINDING=PROPOSED",
+    )
+    for token in required_doc_tokens:
+        if token not in content:
+            errors.append(
+                f"cláusula PQC obrigatória ausente no contrato de emissão SPT-Txn: {token}"
+            )
+
+    # 2. Metadados read-only em x-arkhe-contract do schema SPT-Txn
+    x_arkhe = spt_schema.get("x-arkhe-contract", {})
+    if x_arkhe.get("immutable_contract_refs", {}).get("pqc_transition_policy") != pqc_schema_id:
+        errors.append(
+            "x-arkhe-contract.immutable_contract_refs.pqc_transition_policy ausente ou divergente"
+        )
+
+    pqc_meta = x_arkhe.get("pqc_transition_policy")
+    if not isinstance(pqc_meta, dict):
+        errors.append("x-arkhe-contract.pqc_transition_policy ausente no schema SPT-Txn")
+    else:
+        expected_meta = {
+            "policy_id": x_aos["contract_id"],
+            "source_loop_id": "dHi93Ie89Sc",
+            "schema_path": PQC_POLICY_SCHEMA_REL_PATH.as_posix(),
+            "schema_id": pqc_schema_id,
+            "consumption_mode": "READ_ONLY_NO_MUTATION",
+            "cutoff_date": x_aos["cutoff_date"],
+            "ed25519_deprecated_until": x_aos["ed25519_deprecated_until"],
+            "ed25519_sign_disallowed_from": x_aos["ed25519_sign_disallowed_from"],
+            "ed25519_post_cutoff_verify_mode": x_aos["ed25519_post_cutoff_verify_mode"],
+            "ed25519_post_cutoff_verify_requirement": x_aos[
+                "ed25519_post_cutoff_verify_requirement"
+            ],
+            "target_profiles": x_aos["target_profiles"],
+            "c14n_target_profile_ids": x_aos["c14n_target_profile_ids"],
+        }
+        if pqc_meta != expected_meta:
+            errors.append(
+                f"x-arkhe-contract.pqc_transition_policy divergente: obtido={pqc_meta!r}, "
+                f"esperado={expected_meta!r}"
+            )
+
+    if x_arkhe.get("status_locks", {}).get("SPT_TXN_BINDING") != "PROPOSED":
+        errors.append("trava SPT_TXN_BINDING deve permanecer exatamente em PROPOSED")
+
+    # 3. Referência opcional fechada em immutable_contract_refs
+    pqc_ref_const = (
+        spt_schema.get("properties", {})
+        .get("immutable_contract_refs", {})
+        .get("properties", {})
+        .get("pqc_transition_policy", {})
+        .get("const")
+    )
+    if pqc_ref_const != pqc_schema_id:
+        errors.append(
+            "properties.immutable_contract_refs.properties.pqc_transition_policy.const ausente "
+            "ou divergente de AOS-PQC-TRANSITION-POLICY-v0.1"
+        )
+
+    # 4. Vínculo read-only em AosAuthSignatureAlgorithm e metadado opcional PqcTransitionCompliance
+    alg_def = spt_schema.get("$defs", {}).get("AosAuthSignatureAlgorithm", {})
+    if alg_def.get("x-aos-pqc-transition-policy-ref") != PQC_POLICY_SCHEMA_REL_PATH.as_posix():
+        errors.append(
+            "$defs/AosAuthSignatureAlgorithm deve referenciar "
+            "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+        )
+
+    pqc_def = spt_schema.get("$defs", {}).get("PqcTransitionCompliance")
+    if not isinstance(pqc_def, dict):
+        errors.append("$defs/PqcTransitionCompliance ausente no schema SPT-Txn")
+    else:
+        if pqc_def.get("additionalProperties") is not False:
+            errors.append("$defs/PqcTransitionCompliance deve impor additionalProperties: false")
+        pqc_props = pqc_def.get("properties", {})
+        if pqc_props.get("policy_id", {}).get("const") != x_aos["contract_id"]:
+            errors.append("$defs/PqcTransitionCompliance.policy_id.const divergente")
+        if pqc_props.get("policy_schema_id", {}).get("const") != pqc_schema_id:
+            errors.append("$defs/PqcTransitionCompliance.policy_schema_id.const divergente")
+        if pqc_props.get("cutoff_date", {}).get("const") != x_aos["cutoff_date"]:
+            errors.append("$defs/PqcTransitionCompliance.cutoff_date.const divergente")
+        if (
+            pqc_props.get("ed25519_deprecated_until", {}).get("const")
+            != x_aos["ed25519_deprecated_until"]
+        ):
+            errors.append("$defs/PqcTransitionCompliance.ed25519_deprecated_until.const divergente")
+        if pqc_props.get("target_c14n_profile", {}).get("enum") != pqc_profiles:
+            errors.append(
+                "$defs/PqcTransitionCompliance.target_c14n_profile.enum diverge de "
+                "AOS-PQC-TRANSITION-POLICY-v0.1"
+            )
+
+    binding_proof_def = spt_schema.get("$defs", {}).get("BindingProof", {})
+    if (
+        binding_proof_def.get("properties", {}).get("pqc_transition_compliance", {}).get("$ref")
+        != "#/$defs/PqcTransitionCompliance"
+    ):
+        errors.append(
+            "$defs/BindingProof deve expor propriedade opcional pqc_transition_compliance -> "
+            "#/$defs/PqcTransitionCompliance"
+        )
+    if "pqc_transition_compliance" in binding_proof_def.get("required", []):
+        errors.append(
+            "pqc_transition_compliance deve permanecer opcional em BindingProof para não quebrar "
+            "validação atual de SPT-Txn até 2027-12-31"
+        )
+
+    if errors:
+        joined = "\n - ".join(errors)
+        raise ValueError(
+            f"FAIL_CLOSED: violação de referência PQC em {SPT_TXN_SCHEMA_REL_PATH.as_posix()}:\n"
+            f" - {joined}"
+        )
+
+
 def validate_authority_capability_issuance_contract(repo_root: Path) -> None:
     """Carrega o contrato, o schema SPT-Txn e os schemas AOS reais do disco em modo fail-closed."""
     contract_path = repo_root / CONTRACT_REL_PATH
@@ -548,9 +688,11 @@ def validate_authority_capability_issuance_contract(repo_root: Path) -> None:
     auth_schema = _load_json_readonly(repo_root / AUTH_SCHEMA_REL_PATH)
     identity_schema = _load_json_readonly(repo_root / IDENTITY_BINDING_SCHEMA_REL_PATH)
     spt_schema = load_spt_txn_schema(repo_root)
+    pqc_policy_schema = _load_json_readonly(repo_root / PQC_POLICY_SCHEMA_REL_PATH)
     content = contract_path.read_text(encoding="utf-8")
     validate_contract_against_schemas(content, auth_schema, identity_schema)
     validate_spt_txn_schema_parity(spt_schema, auth_schema)
+    validate_pqc_transition_policy_reference(content, spt_schema, pqc_policy_schema)
 
 
 def _read_canonical_inputs() -> tuple[str, dict[str, Any], dict[str, Any]]:
@@ -1051,3 +1193,63 @@ def test_aut_nt_negative_vectors_cover_all_contract_table_ids_1_to_1() -> None:
 
     covered_ids = sorted({vid for vid, _, _ in AUT_NT_NEGATIVE_VECTORS})
     assert covered_ids == expected_ids
+
+
+def test_spt_txn_schema_enforces_pqc_transition_policy_reference() -> None:
+    """Garante referência PQC read-only no contrato/schema SPT-Txn sem quebrar validação até 2027-12-31."""
+    content = (REPO_ROOT / CONTRACT_REL_PATH).read_text(encoding="utf-8")
+    spt_schema = load_spt_txn_schema(REPO_ROOT)
+    pqc_policy_schema = _load_json_readonly(REPO_ROOT / PQC_POLICY_SCHEMA_REL_PATH)
+
+    # 1. Paridade positiva com os artefatos reais no disco
+    validate_pqc_transition_policy_reference(content, spt_schema, pqc_policy_schema)
+
+    validator = Draft202012Validator(spt_schema)
+
+    # 2. Validação atual de SPT-Txn com EdDSA sem pqc_transition_compliance continua válida até 2027-12-31
+    legacy_eddsa_payload = _valid_spt_txn_payload(algorithm="EdDSA")
+    assert list(validator.iter_errors(legacy_eddsa_payload)) == []
+
+    # 3. Payload enriquecido com referência e metadado PQC válido é aceito
+    pqc_enriched_payload = _valid_spt_txn_payload(algorithm="ML-DSA-65")
+    pqc_enriched_payload["immutable_contract_refs"]["pqc_transition_policy"] = pqc_policy_schema[
+        "$id"
+    ]
+    pqc_enriched_payload["binding_proof"]["pqc_transition_compliance"] = {
+        "policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+        "policy_schema_id": pqc_policy_schema["$id"],
+        "cutoff_date": "2028-01-01",
+        "ed25519_deprecated_until": "2027-12-31",
+        "target_c14n_profile": "ML_DSA_65",
+    }
+    assert list(validator.iter_errors(pqc_enriched_payload)) == []
+
+    # 4. Adulterações em metadados PQC do payload são rejeitadas fail-closed pelo schema
+    bad_cutoff_payload = copy.deepcopy(pqc_enriched_payload)
+    bad_cutoff_payload["binding_proof"]["pqc_transition_compliance"]["cutoff_date"] = "2030-01-01"
+    assert list(validator.iter_errors(bad_cutoff_payload))
+
+    bad_extra_field_payload = copy.deepcopy(pqc_enriched_payload)
+    bad_extra_field_payload["binding_proof"]["pqc_transition_compliance"]["bypass_pqc"] = True
+    assert list(validator.iter_errors(bad_extra_field_payload))
+
+    bad_ref_payload = copy.deepcopy(pqc_enriched_payload)
+    bad_ref_payload["immutable_contract_refs"]["pqc_transition_policy"] = (
+        "https://example.invalid/fake-pqc-policy.schema.json"
+    )
+    assert list(validator.iter_errors(bad_ref_payload))
+
+    # 5. Remoção da cláusula PQC no contrato ou dos metadados PQC no schema falha fechado
+    tampered_doc = content.replace("AOS-PQC-TRANSITION-POLICY-v0.1", "REMOVED_PQC_POLICY")
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_pqc_transition_policy_reference(tampered_doc, spt_schema, pqc_policy_schema)
+
+    tampered_schema_meta = copy.deepcopy(spt_schema)
+    tampered_schema_meta["x-arkhe-contract"].pop("pqc_transition_policy")
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_pqc_transition_policy_reference(content, tampered_schema_meta, pqc_policy_schema)
+
+    tampered_schema_def = copy.deepcopy(spt_schema)
+    tampered_schema_def["$defs"].pop("PqcTransitionCompliance")
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_pqc_transition_policy_reference(content, tampered_schema_def, pqc_policy_schema)

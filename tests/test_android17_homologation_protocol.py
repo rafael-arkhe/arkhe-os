@@ -13,15 +13,30 @@ protocolo.
 
 from __future__ import annotations
 
+import copy
+import json
 import re
 from pathlib import Path
+from typing import Any
 
 import pytest
+from jsonschema import Draft202012Validator
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_REL_PATH = Path(
     "docs/contracts/ARKHE-ANDROID17-HOMOLOGATION-AND-DEVICE-QUALIFICATION-v0.1.md"
 )
+ENVELOPE_SCHEMA_REL_PATH = Path("docs/contracts/android17-homologation-envelope-v0.1.schema.json")
+AOS_HOMOLOGATION_SCHEMA_REL_PATH = Path("docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json")
+QPR2_LOCK_GATE_REL_PATH = Path("docs/contracts/android17-qpr2-lock-and-device-gate-v0.1.json")
+
+EXPECTED_VERIFICATION_STATES: tuple[str, ...] = (
+    "NOT_RUN",
+    "COLLECTED",
+    "VERIFIED_WITHIN_SCOPE",
+    "INDETERMINATE",
+)
+VALID_SHA256_SAMPLE = "a3f5c8e1d9b204765123456789abcdef0123456789abcdef0123456789abcdef"
 
 REQUIRED_LOCKS: tuple[str, ...] = (
     "DEVICE_TARGET_NOT_SELECTED",
@@ -301,3 +316,260 @@ def test_android17_protocol_fails_closed_when_premature_authorization_claim_adde
 
     with pytest.raises(ValueError, match="alegação prematura de autorização"):
         validate_android17_homologation_protocol(tmp_path)
+
+
+def _load_envelope_schema(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
+    """Carrega o JSON Schema fechado do envelope de homologação Android 17 em modo fail-closed."""
+    schema_path = repo_root / ENVELOPE_SCHEMA_REL_PATH
+    if not schema_path.is_file():
+        raise FileNotFoundError(
+            f"FAIL_CLOSED: schema do envelope ausente: {ENVELOPE_SCHEMA_REL_PATH.as_posix()}"
+        )
+    return json.loads(schema_path.read_text(encoding="utf-8"))
+
+
+def _assert_all_object_nodes_closed(node: Any, path: str = "$") -> None:
+    """Garante recursivamente que todo nó `type: object` do schema impõe `additionalProperties: false`."""
+    if isinstance(node, dict):
+        if node.get("type") == "object":
+            assert node.get("additionalProperties") is False, (
+                f"FAIL_CLOSED: nó de objeto sem additionalProperties=false em {path}"
+            )
+        for key, value in node.items():
+            if key == "x-arkhe-contract":
+                continue
+            _assert_all_object_nodes_closed(value, f"{path}.{key}")
+    elif isinstance(node, list):
+        for idx, item in enumerate(node):
+            _assert_all_object_nodes_closed(item, f"{path}[{idx}]")
+
+
+def _canonical_valid_homologation_envelope() -> dict[str, Any]:
+    """Constrói um payload canônico válido conforme android17-homologation-envelope-v0.1.schema.json."""
+    return {
+        "envelope_version": "arkhe.android17.homologation.envelope.v0.1",
+        "protocol_id": "ARKHE-ANDROID17-HOMOLOGATION-AND-DEVICE-QUALIFICATION-v0.1",
+        "aos_homologation_package_ref": {
+            "schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json",
+            "schema_path": "docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json",
+            "owner_loop_id": "dHi93Ie89Sc",
+            "access_mode": "READ_ONLY",
+            "mutation_policy": "READ_ONLY_NO_MUTATION",
+            "target_package_id": "AOS-HOMOLOGATION-PACKAGE",
+            "target_envelope_kind": "HOMOLOGATION-REPORT",
+        },
+        "epistemic_locks": {
+            "device_target": "DEVICE_TARGET_NOT_SELECTED",
+            "homologation": "HOMOLOGATION_NOT_ESTABLISHED",
+            "gki_modification": "GKI_MODIFICATION_NOT_AUTHORIZED",
+            "freeze": "FREEZE_NOT_AUTHORIZED",
+        },
+        "target_tuple": {
+            "selection_state": "DEVICE_TARGET_NOT_SELECTED",
+            "physical_collection_attested": False,
+            "device_class_id": None,
+            "hardware_revision_id": None,
+            "variant_id": None,
+            "firmware_build_id": None,
+            "bootloader_version": None,
+            "avb_key_fingerprint": None,
+        },
+        "manifest_lock": {
+            "manifest_file": "android17-qpr2-locked.xml",
+            "manifest_sha256": None,
+            "blocker_ref": "AND-B04",
+        },
+        "gki_kmi_profile": {
+            "gki_version": None,
+            "kmi_symbol_list_sha256": None,
+            "gki_unmodified": True,
+            "blocker_ref": "AND-B06",
+        },
+        "recovery_preservation": {
+            "invariant_ref": "AND-I07",
+            "blocker_ref": "AND-B15",
+            "kill_switch_p2_verified": False,
+            "system_ext_failure_recovery_verified": False,
+        },
+        "domains": [
+            {
+                "domain_id": dom_id,
+                "status": "NOT_RUN",
+                "evidence_refs": [REQUIRED_EVIDENCE_IDS[idx]],
+                "evidence_sha256": None,
+                "independent_aaca_verified": False,
+            }
+            for idx, dom_id in enumerate(REQUIRED_DOMAINS)
+        ],
+        "evidence_manifest": [
+            {
+                "evidence_id": ev_id,
+                "status": "NOT_RUN",
+                "linked_domains": [REQUIRED_DOMAINS[idx % len(REQUIRED_DOMAINS)]],
+                "artifact_sha256": None,
+            }
+            for idx, ev_id in enumerate(REQUIRED_EVIDENCE_IDS)
+        ],
+        "aaca_handoff": {
+            "target_system": "AACA",
+            "target_loop_id": "u9d5cRrs1Gw",
+            "invariant_ref": "AND-I12",
+            "blocker_ref": "AND-B16",
+            "independent_evaluator_required": True,
+            "self_certification_forbidden": True,
+            "self_evaluation_equals_independent_validation": False,
+            "evaluation_separation_rule": "SELF_EVALUATION != INDEPENDENT_VALIDATION",
+            "verdict_status": "NOT_RUN",
+            "aaca_verdict_sha256": None,
+        },
+    }
+
+
+def test_homologation_envelope_schema_accepts_valid_and_rejects_unverified_promotion() -> None:
+    """Guarda consumidor principal do JSON Schema Draft 2020-12 (PR2 AND-B15/AND-B16).
+
+    Falha imediatamente se o schema for removido, inválido, aberto (`additionalProperties != false`),
+    se perder o vínculo read-only com `AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json` (`dHi93Ie89Sc`),
+    ou se aceitar qualquer promoção não verificada (`HOMOLOGATION_ESTABLISHED`,
+    `DEVICE_TARGET_SELECTED` sem coleta física ou `SELF_EVALUATION == INDEPENDENT_VALIDATION`).
+    """
+    schema = _load_envelope_schema(REPO_ROOT)
+    Draft202012Validator.check_schema(schema)
+    _assert_all_object_nodes_closed(schema)
+
+    assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"
+    assert tuple(schema["$defs"]["DomainId"]["enum"]) == REQUIRED_DOMAINS
+    assert tuple(schema["$defs"]["EvidenceId"]["enum"]) == REQUIRED_EVIDENCE_IDS
+    assert tuple(schema["$defs"]["VerificationState"]["enum"]) == EXPECTED_VERIFICATION_STATES
+
+    # Verifica vínculo somente leitura com AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json (dHi93Ie89Sc)
+    aos_schema_path = REPO_ROOT / AOS_HOMOLOGATION_SCHEMA_REL_PATH
+    assert aos_schema_path.is_file()
+    aos_schema = json.loads(aos_schema_path.read_text(encoding="utf-8"))
+    aos_ref_props = schema["$defs"]["AosHomologationPackageReadOnlyRef"]["properties"]
+    assert aos_ref_props["schema_id"]["const"] == aos_schema["$id"]
+    assert aos_ref_props["schema_path"]["const"] == AOS_HOMOLOGATION_SCHEMA_REL_PATH.as_posix()
+    assert aos_ref_props["owner_loop_id"]["const"] == "dHi93Ie89Sc"
+    assert aos_ref_props["mutation_policy"]["const"] == "READ_ONLY_NO_MUTATION"
+
+    # Verifica referências no documento normativo e na seção pr2_deferred_scope do contrato QPR2
+    protocol_text = (REPO_ROOT / CONTRACT_REL_PATH).read_text(encoding="utf-8")
+    assert ENVELOPE_SCHEMA_REL_PATH.as_posix() in protocol_text
+    assert AOS_HOMOLOGATION_SCHEMA_REL_PATH.as_posix() in protocol_text
+
+    qpr2_contract = json.loads((REPO_ROOT / QPR2_LOCK_GATE_REL_PATH).read_text(encoding="utf-8"))
+    pr2_scope = qpr2_contract["x-deferred-scope"]["pr2_deferred_scope"]
+    assert pr2_scope["homologation_envelope_schema_path"] == ENVELOPE_SCHEMA_REL_PATH.as_posix()
+    assert pr2_scope["homologation_envelope_schema_id"] == schema["$id"]
+
+    validator = Draft202012Validator(schema)
+
+    # Caso positivo: payload canônico completo com travas fail-closed intactas
+    valid_payload = _canonical_valid_homologation_envelope()
+    assert list(validator.iter_errors(valid_payload)) == []
+
+    # Caso positivo: evidência coletada com SHA-256 válido e domínio verificado por AACA
+    collected_payload = copy.deepcopy(valid_payload)
+    collected_payload["domains"][0]["status"] = "VERIFIED_WITHIN_SCOPE"
+    collected_payload["domains"][0]["evidence_sha256"] = VALID_SHA256_SAMPLE
+    collected_payload["domains"][0]["independent_aaca_verified"] = True
+    collected_payload["evidence_manifest"][0]["status"] = "COLLECTED"
+    collected_payload["evidence_manifest"][0]["artifact_sha256"] = VALID_SHA256_SAMPLE
+    assert list(validator.iter_errors(collected_payload)) == []
+
+    # Negativo 1: tentativa de promover HOMOLOGATION_ESTABLISHED
+    promoted_homologation = copy.deepcopy(valid_payload)
+    promoted_homologation["epistemic_locks"]["homologation"] = "HOMOLOGATION_ESTABLISHED"
+    assert list(validator.iter_errors(promoted_homologation)), (
+        "Schema deve rejeitar promoção para HOMOLOGATION_ESTABLISHED"
+    )
+
+    # Negativo 2: tentativa de promover DEVICE_TARGET_SELECTED sem coleta física
+    promoted_device_lock = copy.deepcopy(valid_payload)
+    promoted_device_lock["epistemic_locks"]["device_target"] = "DEVICE_TARGET_SELECTED"
+    assert list(validator.iter_errors(promoted_device_lock)), (
+        "Schema deve rejeitar promoção para DEVICE_TARGET_SELECTED em epistemic_locks"
+    )
+
+    promoted_device_tuple = copy.deepcopy(valid_payload)
+    promoted_device_tuple["target_tuple"]["selection_state"] = "DEVICE_TARGET_SELECTED"
+    promoted_device_tuple["target_tuple"]["physical_collection_attested"] = False
+    assert list(validator.iter_errors(promoted_device_tuple)), (
+        "Schema deve rejeitar DEVICE_TARGET_SELECTED sem coleta física"
+    )
+
+    # Negativo 3: tentativa de equiparar SELF_EVALUATION == INDEPENDENT_VALIDATION
+    self_eval_rule = copy.deepcopy(valid_payload)
+    self_eval_rule["aaca_handoff"]["evaluation_separation_rule"] = (
+        "SELF_EVALUATION == INDEPENDENT_VALIDATION"
+    )
+    assert list(validator.iter_errors(self_eval_rule)), (
+        "Schema deve rejeitar SELF_EVALUATION == INDEPENDENT_VALIDATION"
+    )
+
+    self_eval_bool = copy.deepcopy(valid_payload)
+    self_eval_bool["aaca_handoff"]["self_evaluation_equals_independent_validation"] = True
+    assert list(validator.iter_errors(self_eval_bool)), (
+        "Schema deve rejeitar self_evaluation_equals_independent_validation=True"
+    )
+
+    self_cert_allowed = copy.deepcopy(valid_payload)
+    self_cert_allowed["aaca_handoff"]["self_certification_forbidden"] = False
+    assert list(validator.iter_errors(self_cert_allowed)), (
+        "Schema deve rejeitar self_certification_forbidden=False"
+    )
+
+
+def test_homologation_envelope_schema_rejects_structural_and_epistemic_bypasses() -> None:
+    """Rejeita campos extras, SHA-256 ausente/zerado, auto-verificação e enum/contagem inválidos."""
+    schema = _load_envelope_schema(REPO_ROOT)
+    validator = Draft202012Validator(schema)
+    base = _canonical_valid_homologation_envelope()
+
+    # Campo extra desconhecido na raiz (additionalProperties: false)
+    extra_root = copy.deepcopy(base)
+    extra_root["undeclared_field"] = True
+    assert list(validator.iter_errors(extra_root))
+
+    # Domínio promovido a VERIFIED_WITHIN_SCOPE sem SHA-256 ou sem verificação independente AACA
+    unverified_domain = copy.deepcopy(base)
+    unverified_domain["domains"][0]["status"] = "VERIFIED_WITHIN_SCOPE"
+    unverified_domain["domains"][0]["evidence_sha256"] = VALID_SHA256_SAMPLE
+    unverified_domain["domains"][0]["independent_aaca_verified"] = False
+    assert list(validator.iter_errors(unverified_domain))
+
+    missing_digest_domain = copy.deepcopy(base)
+    missing_digest_domain["domains"][0]["status"] = "COLLECTED"
+    missing_digest_domain["domains"][0]["evidence_sha256"] = None
+    assert list(validator.iter_errors(missing_digest_domain))
+
+    zero_digest_evidence = copy.deepcopy(base)
+    zero_digest_evidence["evidence_manifest"][0]["status"] = "COLLECTED"
+    zero_digest_evidence["evidence_manifest"][0]["artifact_sha256"] = "0" * 64
+    assert list(validator.iter_errors(zero_digest_evidence))
+
+    # Contagem incompleta de domínios (< 16) e duplicata omitindo DOM-16
+    missing_domain = copy.deepcopy(base)
+    missing_domain["domains"].pop()
+    assert list(validator.iter_errors(missing_domain))
+
+    duplicate_domain = copy.deepcopy(base)
+    duplicate_domain["domains"][-1]["domain_id"] = "DOM-01"
+    duplicate_domain["domains"][-1]["status"] = "INDETERMINATE"
+    assert list(validator.iter_errors(duplicate_domain))
+
+    # Contagem incompleta de evidências (< 18) e enum fora do conjunto fechado
+    missing_ev = copy.deepcopy(base)
+    missing_ev["evidence_manifest"].pop()
+    assert list(validator.iter_errors(missing_ev))
+
+    invalid_state = copy.deepcopy(base)
+    invalid_state["domains"][0]["status"] = "PASSED"
+    assert list(validator.iter_errors(invalid_state))
+
+    # Verificação de higiene: nenhum nome proibido de hardware/SoC ou alegação prematura no schema
+    raw_schema = (REPO_ROOT / ENVELOPE_SCHEMA_REL_PATH).read_text(encoding="utf-8")
+    for forbidden_name in FORBIDDEN_DEVICE_SOC_NAMES:
+        assert not re.search(rf"\b{re.escape(forbidden_name)}\b", raw_schema, flags=re.IGNORECASE)
+    for forbidden_claim in FORBIDDEN_PREMATURE_CLAIMS:
+        assert forbidden_claim not in raw_schema

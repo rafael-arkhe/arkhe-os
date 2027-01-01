@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://arkhe.computer/schemas/exp-qnp/v0.1/ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1.schema.json",
   "title": "ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1 — Contrato Fechado de Evidências de Nanofotônica Quântica Experimental",
-  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12) para evidências de nanofotônica quântica experimental no Arkhe-OS. Impõe separação epistêmica estrita em cinco níveis fechados (LITERATURE_REVIEW, ANALYTICAL_MODEL, NUMERICAL_FEM, TEST_SUBSTRATE_OPTICAL e FABRICATED_DEVICE_MEASURED), proíbe promoção silenciosa entre simulação, substrato óptico e dispositivo fabricado, desacopla a exigência de fotoresposta elétrica CIS por domínio de dispositivo (device_domain), impõe travas explícitas contra promoção em regime pós-selecionado (post_selected_regime) e bancada óptica (optical_bench_only), obriga authority_eligible: false, compõe em modo somente leitura com AOS-PROVENANCE-001.schema.json, referencia a disciplina VVUQ de RealityIR.Physical e RealityIR.Quantum e declara fronteiras explícitas de não-duplicação frente ao Reality Compiler (yCnepnbMC1c), Fotônica CPO (3GLRNV1z9q4), Computação Quântica (iY9itmBSEs0) e Hardware R&D (MT50apLf6HA).",
+  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12) para evidências de nanofotônica quântica experimental no Arkhe-OS. Impõe separação epistêmica estrita em cinco níveis fechados (LITERATURE_REVIEW, ANALYTICAL_MODEL, NUMERICAL_FEM, TEST_SUBSTRATE_OPTICAL e FABRICATED_DEVICE_MEASURED), proíbe promoção silenciosa entre simulação, substrato óptico e dispositivo fabricado, obriga authority_eligible: false, compõe em modo somente leitura com AOS-PROVENANCE-001.schema.json, referencia a disciplina VVUQ de RealityIR.Physical e RealityIR.Quantum e declara fronteiras explícitas de não-duplicação frente ao Reality Compiler (yCnepnbMC1c), Fotônica CPO (3GLRNV1z9q4) e Computação Quântica (iY9itmBSEs0).",
   "x-arkhe-contract": {
     "contract_id": "ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1",
     "version": "0.1.0",
@@ -22,9 +22,7 @@
       "EXP-QNP-I03-AUTHORITY-INELIGIBLE",
       "EXP-QNP-I04-READONLY-PROVENANCE-COMPOSITION",
       "EXP-QNP-I05-VVUQ-REALITY-IR-DISCIPLINE",
-      "EXP-QNP-I06-BOUNDARY-NON-DUPLICATION",
-      "EXP-QNP-I07-CIS-DOMAIN-DECOUPLING",
-      "EXP-QNP-I08-POST-SELECTION-AND-OPTICAL-BENCH-LOCKS"
+      "EXP-QNP-I06-BOUNDARY-NON-DUPLICATION"
     ],
     "vvuq_discipline_ref": {
       "specification": "REALITY-COMPILER-ARCHITECTURE-v0.1-draft",
@@ -56,10 +54,6 @@
       "computacao_quantica": {
         "loop_id": "iY9itmBSEs0",
         "replaces_loop": false
-      },
-      "hardware_rd": {
-        "loop_id": "MT50apLf6HA",
-        "replaces_loop": false
       }
     },
     "format_policy": {
@@ -80,16 +74,11 @@
     "contract_id",
     "evidence_id",
     "evidence_tier",
-    "device_domain",
     "protocol_homologation_status",
     "authority_eligible",
     "device_fabricated",
     "experimental_snr_measured",
     "chip_electrical_photoresponse_measured",
-    "post_selected_regime",
-    "deterministic_scalable_generation",
-    "optical_bench_only",
-    "quantum_gate_fidelity_measured",
     "artifact_digest",
     "summary",
     "vvuq_discipline",
@@ -124,18 +113,6 @@
       ],
       "description": "Nível epistêmico fechado em cinco camadas, bloqueando conflação entre revisão, modelo, simulação FEM, substrato óptico de teste e dispositivo fabricado medido."
     },
-    "device_domain": {
-      "type": "string",
-      "enum": [
-        "CIS_ELECTRICAL_PHOTORESPONSE",
-        "NON_CIS_OPTICAL_QUANTUM",
-        "INTEGRATED_PHOTONIC_DEVICE",
-        "QUANTUM_EMITTER_CAVITY",
-        "METASURFACE_OPTICAL_DEVICE",
-        "FREE_ELECTRON_PHOTON_TEM"
-      ],
-      "description": "Domínio físico do dispositivo avaliado; exige chip_electrical_photoresponse_measured: true em FABRICATED_DEVICE_MEASURED apenas para CIS_ELECTRICAL_PHOTORESPONSE, permitindo false para dispositivos ópticos/quânticos não-CIS."
-    },
     "protocol_homologation_status": {
       "type": "string",
       "enum": [
@@ -161,23 +138,7 @@
     },
     "chip_electrical_photoresponse_measured": {
       "type": "boolean",
-      "description": "Indica se a fotoresposta elétrica integrada em chip (ex.: CIS) foi medida; obrigatório true em FABRICATED_DEVICE_MEASURED apenas quando device_domain == CIS_ELECTRICAL_PHOTORESPONSE, permitido false para dispositivos ópticos/quânticos não-CIS e obrigatoriamente false em TEST_SUBSTRATE_OPTICAL e em níveis não fabricados."
-    },
-    "post_selected_regime": {
-      "type": "boolean",
-      "description": "Indica se o resultado experimental opera em regime pós-selecionado (ex.: coincidências condicionadas); quando true, bloqueia qualquer alegação de deterministic_scalable_generation: true."
-    },
-    "deterministic_scalable_generation": {
-      "type": "boolean",
-      "description": "Indica alegação de geração determinística e escalável de estados quânticos; obrigatoriamente false quando post_selected_regime == true e em níveis não experimentais."
-    },
-    "optical_bench_only": {
-      "type": "boolean",
-      "description": "Indica se a caracterização foi restrita a bancada óptica (sem operação integrada de porta quântica); quando true, bloqueia qualquer alegação de quantum_gate_fidelity_measured: true."
-    },
-    "quantum_gate_fidelity_measured": {
-      "type": "boolean",
-      "description": "Indica se a fidelidade de porta quântica foi efetivamente medida; obrigatoriamente false quando optical_bench_only == true e em níveis não experimentais."
+      "description": "Indica se a fotoresposta elétrica integrada em chip (ex.: CIS) foi medida; obrigatoriamente false em TEST_SUBSTRATE_OPTICAL (ex.: substrato de quartzo) e em níveis não fabricados."
     },
     "artifact_digest": {
       "$ref": "#/$defs/PrefixedDigest",
@@ -193,7 +154,7 @@
     },
     "boundary_non_duplication": {
       "$ref": "#/$defs/BoundaryNonDuplication",
-      "description": "Declaração imutável de não-substituição frente ao Reality Compiler (yCnepnbMC1c), Fotônica CPO (3GLRNV1z9q4), Computação Quântica (iY9itmBSEs0) e Hardware R&D (MT50apLf6HA)."
+      "description": "Declaração imutável de não-substituição frente ao Reality Compiler (yCnepnbMC1c), Fotônica CPO (3GLRNV1z9q4) e Computação Quântica (iY9itmBSEs0)."
     },
     "provenance": {
       "$ref": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
@@ -233,12 +194,6 @@
           },
           "chip_electrical_photoresponse_measured": {
             "const": false
-          },
-          "deterministic_scalable_generation": {
-            "const": false
-          },
-          "quantum_gate_fidelity_measured": {
-            "const": false
           }
         }
       }
@@ -267,12 +222,6 @@
           },
           "chip_electrical_photoresponse_measured": {
             "const": false
-          },
-          "deterministic_scalable_generation": {
-            "const": false
-          },
-          "quantum_gate_fidelity_measured": {
-            "const": false
           }
         }
       }
@@ -300,12 +249,6 @@
             "const": false
           },
           "chip_electrical_photoresponse_measured": {
-            "const": false
-          },
-          "deterministic_scalable_generation": {
-            "const": false
-          },
-          "quantum_gate_fidelity_measured": {
             "const": false
           }
         }
@@ -357,67 +300,9 @@
           },
           "experimental_snr_measured": {
             "const": true
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "evidence_tier": {
-            "const": "FABRICATED_DEVICE_MEASURED"
           },
-          "device_domain": {
-            "const": "CIS_ELECTRICAL_PHOTORESPONSE"
-          }
-        },
-        "required": [
-          "evidence_tier",
-          "device_domain"
-        ]
-      },
-      "then": {
-        "properties": {
           "chip_electrical_photoresponse_measured": {
             "const": true
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "post_selected_regime": {
-            "const": true
-          }
-        },
-        "required": [
-          "post_selected_regime"
-        ]
-      },
-      "then": {
-        "properties": {
-          "deterministic_scalable_generation": {
-            "const": false
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "optical_bench_only": {
-            "const": true
-          }
-        },
-        "required": [
-          "optical_bench_only"
-        ]
-      },
-      "then": {
-        "properties": {
-          "quantum_gate_fidelity_measured": {
-            "const": false
           }
         }
       }
@@ -494,16 +379,14 @@
     "BoundaryNonDuplication": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Referências imutáveis explícitas garantindo que este contrato não substitui Reality Compiler, Fotônica CPO, Computação Quântica nem Hardware R&D.",
+      "description": "Referências imutáveis explícitas garantindo que este contrato não substitui Reality Compiler, Fotônica CPO nem Computação Quântica.",
       "required": [
         "reality_compiler_loop_id",
         "replaces_reality_compiler",
         "fotonica_cpo_loop_id",
         "replaces_fotonica_cpo",
         "computacao_quantica_loop_id",
-        "replaces_computacao_quantica",
-        "hardware_rd_loop_id",
-        "replaces_hardware_rd"
+        "replaces_computacao_quantica"
       ],
       "properties": {
         "reality_compiler_loop_id": {
@@ -535,16 +418,6 @@
           "type": "boolean",
           "const": false,
           "description": "Declara explicitamente que este artefato não substitui Computação Quântica (iY9itmBSEs0)."
-        },
-        "hardware_rd_loop_id": {
-          "type": "string",
-          "const": "MT50apLf6HA",
-          "description": "Identificador imutável do loop Hardware R&D."
-        },
-        "replaces_hardware_rd": {
-          "type": "boolean",
-          "const": false,
-          "description": "Declara explicitamente que este artefato não substitui Hardware R&D (MT50apLf6HA)."
         }
       }
     },

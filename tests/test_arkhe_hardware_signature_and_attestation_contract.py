@@ -20,6 +20,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -128,6 +129,24 @@ def _validate_record(
         ):
             if re.search(r"(^|[^A-Za-z0-9])[Aa][Aa][Cc][Aa]($|[^A-Za-z0-9])", str(val)):
                 errors.append(f"$.{field_name} proíbe AACA")
+        cppc = cc.get("cherry_picking_prevention_controls", [])
+        if isinstance(cppc, list) and len(cppc) != len(set(cppc)):
+            errors.append(
+                "$.custody_controls_beyond_signature.cherry_picking_prevention_controls: "
+                "itens duplicados proibidos (uniqueItems: true)"
+            )
+        soa = (
+            record.get("provenance_composition", {})
+            .get("integrity_trust_assessment", {})
+            .get("scope_of_assertion", {})
+        )
+        for claim_field in ("asserted_claims", "excluded_claims"):
+            claims = soa.get(claim_field, [])
+            if isinstance(claims, list) and len(claims) != len(set(claims)):
+                errors.append(
+                    "$.provenance_composition.integrity_trust_assessment.scope_of_assertion."
+                    f"{claim_field}: itens duplicados proibidos (uniqueItems: true)"
+                )
 
     # Invariantes cross-field obrigatórios (sempre executados)
     se = record.get("signature_envelope", {})
@@ -351,3 +370,47 @@ def test_exportable_key_or_unchecked_revocation_fails_closed() -> None:
     no_rev = _make_valid_record()
     no_rev["signature_envelope"]["revocation_checked"] = False
     assert _validate_record(schema, prov_schema, no_rev)
+
+
+def test_fallback_unique_items_custody_and_provenance_claims_fail_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Exercita explicitamente o ramo fallback stdlib para uniqueItems em controles de custódia e claims."""
+    monkeypatch.setattr(sys.modules[__name__], "Draft202012Validator", None)
+    schema, prov_schema = _load_schemas()
+
+    valid = _make_valid_record()
+    assert _validate_record(schema, prov_schema, valid) == []
+
+    dup_controls = _make_valid_record()
+    dup_controls["custody_controls_beyond_signature"]["cherry_picking_prevention_controls"] = [
+        "FULL_RAW_CAPTURE_ARCHIVED",
+        "FULL_RAW_CAPTURE_ARCHIVED",
+    ]
+    err_ctrl = _validate_record(schema, prov_schema, dup_controls)
+    assert any(
+        "$.custody_controls_beyond_signature.cherry_picking_prevention_controls" in err
+        and "uniqueItems: true" in err
+        for err in err_ctrl
+    ), (
+        "FAIL_CLOSED: fallback deveria rejeitar cherry_picking_prevention_controls duplicados; "
+        f"erros={err_ctrl}"
+    )
+
+    dup_asserted = _make_valid_record()
+    dup_asserted["provenance_composition"]["integrity_trust_assessment"]["scope_of_assertion"][
+        "asserted_claims"
+    ] = ["Claim duplicado.", "Claim duplicado."]
+    err_asserted = _validate_record(schema, prov_schema, dup_asserted)
+    assert any("asserted_claims" in err and "uniqueItems: true" in err for err in err_asserted), (
+        f"FAIL_CLOSED: fallback deveria rejeitar asserted_claims duplicados; erros={err_asserted}"
+    )
+
+    dup_excluded = _make_valid_record()
+    dup_excluded["provenance_composition"]["integrity_trust_assessment"]["scope_of_assertion"][
+        "excluded_claims"
+    ] = ["Exclusão duplicada.", "Exclusão duplicada."]
+    err_excluded = _validate_record(schema, prov_schema, dup_excluded)
+    assert any("excluded_claims" in err and "uniqueItems: true" in err for err in err_excluded), (
+        f"FAIL_CLOSED: fallback deveria rejeitar excluded_claims duplicados; erros={err_excluded}"
+    )

@@ -71,6 +71,7 @@ EXPECTED_JSON_CONTRACTS: tuple[str, ...] = (
     "windows11-e1-manifests-v0.1.schema.json",
     "windows11-host-guest-oracle-v0.3.schema.json",
     "windows11-integration-traceability-v0.2.json",
+    "windows11-runtime-audits-v0.1.schema.json",
     "windows11-vm-qualification-v0.1.schema.json",
 )
 
@@ -111,6 +112,7 @@ EXPECTED_SOURCE_ARTIFACTS: dict[str, str] = {
     "host_guest_oracle_fixtures": "docs/contracts/fixtures/windows11-host-guest-oracle-fixtures-v0.3.json",
     "aos_bridge_mapping": "docs/contracts/windows11-aos-bridge-mapping-v0.1.json",
     "vm_qualification_schema": "docs/contracts/windows11-vm-qualification-v0.1.schema.json",
+    "runtime_audits_schema": "docs/contracts/windows11-runtime-audits-v0.1.schema.json",
 }
 
 REQUIRED_SUITE_ENTRY_KEYS: frozenset[str] = frozenset(
@@ -494,6 +496,7 @@ def validate_windows11_cross_contract_parity(repo_root: Path) -> None:
     oracle_fixtures = json_docs["fixtures/windows11-host-guest-oracle-fixtures-v0.3.json"]
     bridge_mapping = json_docs["windows11-aos-bridge-mapping-v0.1.json"]
     vm_qualification_schema = json_docs["windows11-vm-qualification-v0.1.schema.json"]
+    runtime_audits_schema = json_docs["windows11-runtime-audits-v0.1.schema.json"]
 
     # 3a. target_environment em windows11-integration-traceability-v0.2.json
     target_env = trace.get("target_environment", {})
@@ -530,6 +533,7 @@ def validate_windows11_cross_contract_parity(repo_root: Path) -> None:
     oracle_meta = oracle_schema.get("x-arkhe-contract", {})
     e1_manifests_meta = e1_manifests_schema.get("x-arkhe-contract", {})
     vm_qualification_meta = vm_qualification_schema.get("x-arkhe-contract", {})
+    runtime_audits_meta = runtime_audits_schema.get("x-arkhe-contract", {})
     for label, actual_env_id in (
         ("blockers-status.environment_id", blockers_status.get("environment_id")),
         ("crosswalk-index.environment_id", crosswalk_index.get("environment_id")),
@@ -549,6 +553,10 @@ def validate_windows11_cross_contract_parity(repo_root: Path) -> None:
         (
             "vm-qualification-schema.x-arkhe-contract.target_environment_id",
             vm_qualification_meta.get("target_environment_id"),
+        ),
+        (
+            "runtime-audits-schema.x-arkhe-contract.target_environment_id",
+            runtime_audits_meta.get("target_environment_id"),
         ),
         ("oracle-fixtures.target_environment_id", oracle_fixtures.get("target_environment_id")),
     ):
@@ -600,6 +608,10 @@ def validate_windows11_cross_contract_parity(repo_root: Path) -> None:
             "windows11-vm-qualification-v0.1.schema.json",
             vm_qualification_meta.get("status_locks", {}),
         ),
+        (
+            "windows11-runtime-audits-v0.1.schema.json",
+            runtime_audits_meta.get("status_locks", {}),
+        ),
     )
     for source_name, locks_map in json_lock_sources:
         for lock_key, expected_val in SHARED_EPISTEMIC_LOCKS.items():
@@ -623,6 +635,7 @@ def validate_windows11_cross_contract_parity(repo_root: Path) -> None:
         ("oracle-fixtures", oracle_fixtures),
         ("e1-manifests-schema", e1_manifests_meta),
         ("vm-qualification-schema", vm_qualification_meta),
+        ("runtime-audits-schema", runtime_audits_meta),
     ):
         if meta_obj.get("epistemic_boundary", {}).get("wsl2_not_adversarial_sandbox") is not True:
             errors.append(f"{label}: wsl2_not_adversarial_sandbox deve ser true")
@@ -899,6 +912,7 @@ def validate_windows11_crosswalk_index(repo_root: Path = REPO_ROOT) -> dict[str,
     _, hg_oracle_fixtures = _load_strict_json(repo_root / sources["host_guest_oracle_fixtures"])
     _, aos_bridge = _load_strict_json(repo_root / sources["aos_bridge_mapping"])
     _, vm_qual_schema = _load_strict_json(repo_root / sources["vm_qualification_schema"])
+    _, runtime_audits_schema = _load_strict_json(repo_root / sources["runtime_audits_schema"])
 
     # 5. Reconciliação de deferred_scope alinhada com windows11-blockers-status-v0.1.json
     deferred_rec = index.get("deferred_scope_reconciliation")
@@ -1014,6 +1028,10 @@ def validate_windows11_crosswalk_index(repo_root: Path = REPO_ROOT) -> dict[str,
         (
             "target_environment_id divergente em windows11-vm-qualification-v0.1.schema.json",
             vm_qual_schema.get("x-arkhe-contract", {}).get("target_environment_id"),
+        ),
+        (
+            "target_environment_id divergente em windows11-runtime-audits-v0.1.schema.json",
+            runtime_audits_schema.get("x-arkhe-contract", {}).get("target_environment_id"),
         ),
         (
             "target_environment_id divergente em windows11-host-guest-oracle-fixtures-v0.3.json",
@@ -1417,7 +1435,7 @@ def test_windows11_cross_contract_parity_fail_closed() -> None:
     index = validate_windows11_crosswalk_index(REPO_ROOT)
     assert index["index_id"] == EXPECTED_INDEX_ID
     assert index["deferred_scope_reconciliation"]["preserved_value"] == "RESOLVED_IN_PR560"
-    assert len(index["source_artifacts"]) == 11
+    assert len(index["source_artifacts"]) == 12
     assert (
         index["source_artifacts"]["host_guest_oracle_fixtures"]
         == "docs/contracts/fixtures/windows11-host-guest-oracle-fixtures-v0.3.json"

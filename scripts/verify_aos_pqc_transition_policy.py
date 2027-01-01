@@ -730,7 +730,7 @@ def validate_impacted_contract_references(
     wss_contract_doc: str | None,
     wss_conformance_doc: str | None = None,
 ) -> tuple[Violation, ...]:
-    """Valida em modo fail-closed o vínculo explícito `pqc_transition_policy` nos consumidores."""
+    """Valida em modo fail-closed o vínculo explícito `pqc_transition_policy` nos 4 consumidores."""
     violations: list[Violation] = []
 
     schema_consumers: tuple[tuple[str, dict[str, Any] | None], ...] = (
@@ -803,6 +803,23 @@ def validate_impacted_contract_references(
                 )
             )
 
+    if isinstance(wss_conformance_doc, str):
+        for req_marker in (
+            CODE_ED25519_SIGN_DISALLOWED_POST_2028,
+            "HYBRID_ED25519_ML_DSA_65",
+            "ML_DSA_65",
+            "legacy-use",
+            "legacy-provenance",
+        ):
+            if req_marker not in wss_conformance_doc:
+                violations.append(
+                    Violation(
+                        CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+                        "AOS-WSS-ENDPOINT-CONFORMANCE-v0.1.md deve referenciar o marcador "
+                        f"normativo {req_marker!r} de {CONTRACT_ID}",
+                    )
+                )
+
     return _dedupe_and_sort_violations(violations)
 
 
@@ -810,13 +827,19 @@ def _load_impacted_contract_artifacts(
     homologation_schema_path: Path,
     evidence_schema_path: Path,
     wss_contract_doc_path: Path,
-    wss_conformance_doc_path: Path,
+    wss_conformance_doc_path: Path | None = None,
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None, str | None, str | None, list[Violation]]:
     violations: list[Violation] = []
     homologation_schema: dict[str, Any] | None = None
     evidence_schema: dict[str, Any] | None = None
     wss_contract_doc: str | None = None
     wss_conformance_doc: str | None = None
+
+    resolved_wss_conformance_path = (
+        wss_conformance_doc_path
+        if wss_conformance_doc_path is not None
+        else (Path(__file__).resolve().parents[1] / DEFAULT_WSS_CONFORMANCE_DOC_REL)
+    )
 
     try:
         homologation_schema, _ = load_strict_json_file(homologation_schema_path)
@@ -849,7 +872,7 @@ def _load_impacted_contract_artifacts(
         )
 
     try:
-        wss_conformance_doc, _ = load_text_file(wss_conformance_doc_path)
+        wss_conformance_doc, _ = load_text_file(resolved_wss_conformance_path)
     except PqcPolicyVerifierError as exc:
         violations.append(
             Violation(

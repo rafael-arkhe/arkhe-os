@@ -1031,6 +1031,10 @@ fn s8_agi_four_interactive_modals_fail_closed_validation_confirm_and_esc_close()
     assert!(ag_missing_consent.contains("REJECTED_INDETERMINATE"));
     assert!(ag_missing_consent.contains("G_FAIL"));
     assert!(ag_missing_consent.contains("Virtax / Firecracker"));
+    assert!(ag_missing_consent.contains("G0"));
+    assert!(ag_missing_consent.contains("G5"));
+    assert!(ag_missing_consent.contains("Virtax"));
+    assert!(ag_missing_consent.contains("BLOQUEADA"));
     assert!(ag_missing_consent.contains(USF_FREEZE_GATE_BANNER));
     assert!(ag_missing_consent.contains("Sem autoridade de segurança"));
     assert!(ag_missing_consent.contains(USF_POLICY_AUTHORITY_ID));
@@ -1052,10 +1056,30 @@ fn s8_agi_four_interactive_modals_fail_closed_validation_confirm_and_esc_close()
             .map(|d| d.verdict),
         Some(ActionGateDispatchVerdict::BlockedFreezeGate)
     );
+    assert!(
+        !app.usf.agi.hold_queue.is_empty(),
+        "decisão bloqueada deve popular a fila dedicada G_FAIL / Hold"
+    );
     let ag_freeze = render_frame(160, 42, &mut app, &infer, &data, Locale::PtBr);
     assert!(ag_freeze.contains("BLOCKED_FREEZE_GATE"));
     handle_key(&mut app, &mut infer, &data, key(KeyCode::Esc));
     assert!(!app.show_detail);
+
+    // 1c) Sub-tela Execução & Contenção exibe funil G0..G5, fila G_FAIL / Hold, Virtax e Split-View Artifacts
+    app.usf.agi.active_view = UsfAgiSubView::ExecutionContainment;
+    app.usf.agi.toggle_split_view();
+    assert!(app.usf.agi.split_view_open);
+    let split_view_frame = render_frame(180, 40, &mut app, &infer, &data, Locale::PtBr);
+    assert!(split_view_frame.contains("ActionGate G0–G5"));
+    assert!(split_view_frame.contains("G_FAIL/Hold"));
+    assert!(split_view_frame.contains("Virtax"));
+    assert!(split_view_frame.contains("Split-View Artifacts"));
+    assert!(split_view_frame.contains("[lean4-wasm]"));
+    app.usf.agi.next_split_artifact();
+    let split_diff_frame = render_frame(180, 40, &mut app, &infer, &data, Locale::PtBr);
+    assert!(split_diff_frame.contains("[diff]"));
+    app.usf.agi.toggle_split_view();
+    assert!(!app.usf.agi.split_view_open);
 
     // 2. Modal de Contenção / Kill-Switch & Rollback ('z') + confirmação explícita ('c' -> 'n'/'y')
     handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('z')));

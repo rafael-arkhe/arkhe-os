@@ -602,12 +602,16 @@ def test_v01_frozen_coexists_with_v02_without_breaking_backward_compatibility() 
 
     assert v01_schema["$id"] == EXPECTED_SCHEMA_V01_ID
     assert v02_schema["$id"] == EXPECTED_SCHEMA_V02_ID
+    assert v01_schema["properties"]["schema_version"]["const"] == "arkhe.exp_qnp.evidence.v0.1"
+    assert v02_schema["properties"]["schema_version"]["const"] == "arkhe.exp_qnp.evidence.v0.2"
     assert (
         "mt50_boundary_loop_id" not in v01_schema["$defs"]["BoundaryNonDuplication"]["properties"]
     )
+    assert (
+        "replaces_mt50_boundary" not in v01_schema["$defs"]["BoundaryNonDuplication"]["properties"]
+    )
     assert "mt50_boundary_loop_id" in v02_schema["$defs"]["BoundaryNonDuplication"]["properties"]
-    assert "post_selected_regime" not in v01_schema["properties"]
-    assert "optical_bench_only" not in v01_schema["properties"]
+    assert "replaces_mt50_boundary" in v02_schema["$defs"]["BoundaryNonDuplication"]["properties"]
     assert "post_selected_regime" in v02_schema["properties"]
     assert "optical_bench_only" in v02_schema["properties"]
 

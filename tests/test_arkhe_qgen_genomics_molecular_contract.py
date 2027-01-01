@@ -37,6 +37,7 @@ GENOMICS_CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-QGEN-GENOMICS-PIPELINE-C
 MOLECULAR_CONTRACT_REL_PATH = Path(
     "docs/contracts/ARKHE-QGEN-MOLECULAR-SIMULATION-CONTRACT-v0.1.md"
 )
+SRQ_CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-QGEN-SCIENTIFIC-RESEARCH-QUESTIONS-v0.1.md")
 QG1_CONTRACT_REL_PATH = GENOMICS_CONTRACT_REL_PATH
 QG3_CONTRACT_REL_PATH = MOLECULAR_CONTRACT_REL_PATH
 
@@ -57,6 +58,8 @@ REQUIRED_AOS_SCHEMAS: tuple[Path, ...] = (
 
 REQUIRED_GEN_IDS: tuple[str, ...] = tuple(f"GEN-{i:02d}" for i in range(1, 9))
 REQUIRED_MOL_IDS: tuple[str, ...] = tuple(f"MOL-{i:02d}" for i in range(1, 9))
+REQUIRED_AI_IDS: tuple[str, ...] = tuple(f"AI-{i:02d}" for i in range(1, 9))
+REQUIRED_AI_MR_IDS: tuple[str, ...] = tuple(f"AI-MR-{i:02d}" for i in range(1, 5))
 
 REQUIRED_GENOMIC_FORMATS: tuple[str, ...] = (
     "FASTA",
@@ -169,6 +172,7 @@ REQUIRED_SHARED_STATUS_LOCKS: tuple[str, ...] = (
 FORBIDDEN_PREMATURE_CLAIMS: tuple[str, ...] = (
     "CLASSICAL_BASELINE=IMPLEMENTED",
     "MOLECULAR_SIMULATION=AUTHORIZED",
+    "AI_INTEGRATION=AUTHORIZED",
     "IMPLEMENTATION=AUTHORIZED",
     "QUANTUM_ADVANTAGE=ESTABLISHED",
     "QUANTUM_ADVANTAGE=DEMONSTRATED",
@@ -212,6 +216,11 @@ REQUIRED_MOLECULAR_TOKENS: tuple[str, ...] = (
     "Cross-Domain Knowledge Graph",
     CANONICAL_KG_CHAIN,
     "QUANTUM_ADVANTAGE=NOT_DEMONSTRATED",
+    "AI_INTEGRATION=NOT_AUTHORIZED",
+    "Model Registry",
+    "QG-I03",
+    "QG-I08",
+    "QG-I10",
     "rafael-arkhe/arkhe-chain/cognition/arkhe-cognition-sdk/src/genomic_eval.rs",
 )
 
@@ -573,6 +582,42 @@ def validate_arkhe_qgen_molecular_simulation_contract(repo_root: Path) -> None:
         if mol_ids != REQUIRED_MOL_IDS:
             errors.append(
                 f"cobertura MOL deve conter exatamente {REQUIRED_MOL_IDS}, encontrado: {mol_ids}"
+            )
+
+    try:
+        ai_rows = _extract_marked_table_rows(content, "AI-COVERAGE")
+    except ValueError as exc:
+        errors.append(str(exc))
+    else:
+        ai_ids = tuple(_strip_ticks(row[0]) for row in ai_rows if len(row) >= 5)
+        if ai_ids != REQUIRED_AI_IDS:
+            errors.append(
+                f"cobertura AI deve conter exatamente {REQUIRED_AI_IDS}, encontrado: {ai_ids}"
+            )
+        ai_text = "\n".join(" | ".join(row) for row in ai_rows)
+        for ai_anchor in (
+            "Model Registry",
+            "AI_HYPOTHESIS",
+            "QG-I03",
+            "QG-I07",
+            "QG-I08",
+            "QG-I10",
+            "INDETERMINATE",
+            "AI_INTEGRATION=NOT_AUTHORIZED",
+        ):
+            if ai_anchor not in ai_text:
+                errors.append(f"âncora normativa obrigatória ausente em AI-COVERAGE: {ai_anchor}")
+
+    try:
+        ai_mr_rows = _extract_marked_table_rows(content, "AI-MODEL-REGISTRY-RULES")
+    except ValueError as exc:
+        errors.append(str(exc))
+    else:
+        ai_mr_ids = tuple(_strip_ticks(row[0]) for row in ai_mr_rows if len(row) >= 4)
+        if ai_mr_ids != REQUIRED_AI_MR_IDS:
+            errors.append(
+                "regras do Model Registry devem conter exatamente "
+                f"{REQUIRED_AI_MR_IDS}, encontrado: {ai_mr_ids}"
             )
 
     try:
@@ -1577,6 +1622,67 @@ def test_qg1_srq001_subtracks_isolation_fail_closed(tmp_path: Path) -> None:
         gen_dst.write_text(original.replace(target, replacement), encoding="utf-8")
         with pytest.raises(ValueError, match="FAIL_CLOSED"):
             validate_arkhe_qgen_genomics_pipeline_contract(tmp_path)
+
+
+def validate_srq_section_2_3_ai_consolidation(repo_root: Path) -> None:
+    """Valida em modo fail-closed o ponteiro da Seção 2.3 de SRQ-v0.1 para QG-3/QG-4 (AI-01..08)."""
+    srq_path = repo_root / SRQ_CONTRACT_REL_PATH
+    if not srq_path.is_file():
+        raise ValueError(f"FAIL_CLOSED: contrato SRQ-v0.1 ausente em {SRQ_CONTRACT_REL_PATH}")
+
+    content = srq_path.read_text(encoding="utf-8")
+    sec_start = content.find("### 2.3 Os 8 Contratos da Família `ARKHE-QGEN`")
+    sec_end = content.find("### 2.4 ", sec_start if sec_start != -1 else 0)
+    if sec_start == -1 or sec_end == -1 or sec_end <= sec_start:
+        raise ValueError("FAIL_CLOSED: Seção 2.3 ausente ou mal delimitada em SRQ-v0.1")
+
+    sec_2_3 = content[sec_start:sec_end]
+    required_pointers = (
+        "ARKHE-QGEN-EPISTEMIC-AI-GRAPH-CONTRACT-v0.1",
+        "docs/contracts/ARKHE-QGEN-MOLECULAR-SIMULATION-CONTRACT-v0.1.md",
+        "Seção 5.5",
+        "AI-01..08",
+        "Model Registry",
+    )
+    missing = [token for token in required_pointers if token not in sec_2_3]
+    if missing:
+        raise ValueError(
+            f"FAIL_CLOSED: Seção 2.3 de SRQ-v0.1 sem ponteiros consolidados para QG-4/AI-01..08: "
+            f"{missing}"
+        )
+
+
+def test_qg4_ai_coverage_and_srq_section_2_3_fail_closed(tmp_path: Path) -> None:
+    """Valida cobertura consolidada AI-01..08 em QG-3/QG-4 e ponteiro da Seção 2.3 de SRQ-v0.1."""
+    validate_arkhe_qgen_molecular_simulation_contract(REPO_ROOT)
+    validate_srq_section_2_3_ai_consolidation(REPO_ROOT)
+
+    # Negativos: remoção de qualquer AI-01..08, marcador ou regra Model Registry deve falhar fechado
+    _, mol_copy = _clone_contracts_to_tmp(tmp_path)
+    original_mol = mol_copy.read_text(encoding="utf-8")
+
+    for target, replacement in (
+        ("<!-- BEGIN: AI-COVERAGE -->", ""),
+        ("| `AI-01` |", "| `AI-99` |"),
+        ("| `AI-08` |", "| `AI-98` |"),
+        ("<!-- BEGIN: AI-MODEL-REGISTRY-RULES -->", ""),
+        ("| `AI-MR-04` |", "| `AI-MR-99` |"),
+        ("AI_INTEGRATION=NOT_AUTHORIZED", "AI_INTEGRATION=AUTHORIZED"),
+    ):
+        mol_copy.write_text(original_mol.replace(target, replacement), encoding="utf-8")
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_arkhe_qgen_molecular_simulation_contract(tmp_path)
+
+    # Negativo: remoção do ponteiro na Seção 2.3 de SRQ-v0.1 deve falhar fechado
+    srq_dst = tmp_path / SRQ_CONTRACT_REL_PATH
+    srq_dst.parent.mkdir(parents=True, exist_ok=True)
+    original_srq = (REPO_ROOT / SRQ_CONTRACT_REL_PATH).read_text(encoding="utf-8")
+    srq_dst.write_text(
+        original_srq.replace("Seção 5.5 — Cobertura `AI-01..08`", "Seção removida"),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_srq_section_2_3_ai_consolidation(tmp_path)
 
 
 def _check_closed_objects(node: Any, path: str, errors: list[str]) -> None:

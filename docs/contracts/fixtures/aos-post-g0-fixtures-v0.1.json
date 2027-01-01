@@ -175,7 +175,7 @@
     "schema_sha256": {
       "docs/contracts/AOS-BOOT-001.schema.json": "sha256:3894089aa04ef277cbf619b928378b65d501365e19c253fb2113e91f196c5032",
       "docs/contracts/AOS-DEV-001.schema.json": "sha256:22462cf1e92fc330e9525437c8d062bb413af2fcb5be244755d09f34e02bec7e",
-      "docs/contracts/AOS-EVIDENCE-001.schema.json": "sha256:e397a91b838b2c42a80162b2f9a665360c494381b04f682586f1049f0a2392c6",
+      "docs/contracts/AOS-EVIDENCE-001.schema.json": "sha256:edecc8004a7dd02cb9d16fabc9cd3afbca0aa1c22bb6ac2e29f213d3b0ded2fc",
       "docs/contracts/AOS-FS-001.schema.json": "sha256:44be67d3e0c15cf181850d618240c1e73ae755789fac6d66d20409f72f869f2b",
       "docs/contracts/AOS-HW-001.schema.json": "sha256:024ac415e3e76804bff12f1b6f026dc24a4f8ed50268e9eb46453f031543b1a7",
       "docs/contracts/AOS-IPC-001.schema.json": "sha256:e7568b1577b3bb4e9db4a7e5739c7e0d4810a99e194d682e15bc2ef298591b5a",

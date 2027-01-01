@@ -3,7 +3,10 @@ use std::fs::OpenOptions;
 use std::io::{BufReader, Seek};
 use std::path::Path;
 
-use ed25519_dalek::{Signer, SigningKey};
+use arkhe_os_core::pqc::{
+    sign_with_profile, verify_with_policy, PqcPolicyMode, PqcSignatureBundle, PqcSignatureProfile,
+};
+use ed25519_dalek::{Signature as EdSignature, Signer, SigningKey, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use tracing::{error, warn};
 
@@ -15,6 +18,9 @@ pub const AOS_RECOVERY_CONTRACT_VERSION: &str = "0.1.0-rc1";
 const GENESIS_DOMAIN: &[u8] = b"ARKHE/AOS-RECOVERY/GENESIS/v1\0";
 const ENTRY_DOMAIN: &[u8] = b"ARKHE/AOS-RECOVERY/ENTRY/v1\0";
 const SIGNATURE_DOMAIN: &[u8] = b"AOS-RECOVERY-001/v0.1.0-rc1\0";
+
+/// Contexto explícito de domínio FIPS 204 para assinaturas híbridas/PQC de artefatos `AOS-RECOVERY-001`.
+pub const AOS_RECOVERY_PQC_FIPS204_CONTEXT: &[u8] = b"ARKHE/AOS-RECOVERY/v1/PQC";
 
 /// Domínio obrigatório de idempotência para `DispatchRequest` e `EffectIntentRecord`
 /// (`REC-G0-03`, `AOS-I12`, `AOS-T10`, `AOS-FX-039`).
@@ -273,6 +279,19 @@ pub struct SystemTransitionReceipt {
     pub signature: String,
 }
 
+/// Envelope aditivo pós-quântico para artefatos assinados de recuperação (`RecoveryReport`,
+/// `RecoveryRequest`, `ReconciliationEntry`, `SystemTransitionReceipt`), preservando os
+/// contratos congelados do Gate G0 (`AOS-RECOVERY-001`) e habilitando verificação híbrida
+/// `Ed25519 + ML-DSA-65` ou `ML-DSA-65` sob política pós-2028.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PqcSignedRecoveryArtifact<T> {
+    /// Artefato base `AOS-RECOVERY-001` inalterado.
+    pub artifact: T,
+    /// Pacote de assinatura PQC/híbrida ou legada associado ao digest canônico do artefato.
+    pub pqc_signature: PqcSignatureBundle,
+}
+
 /// Resultado estruturado de recuperação de WAL que substitui o retorno silencioso legado.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WalRecoveryOutcome {
@@ -327,6 +346,9 @@ pub enum RecoveryError {
     InvalidDispatchRequest {
         reason: String,
     },
+    PqcVerificationFailed {
+        detail: String,
+    },
 }
 
 impl fmt::Display for RecoveryError {
@@ -361,6 +383,9 @@ impl fmt::Display for RecoveryError {
             }
             Self::InvalidDispatchRequest { reason } => {
                 write!(f, "DispatchRequest inválido: {reason}")
+            }
+            Self::PqcVerificationFailed { detail } => {
+                write!(f, "falha na verificação PQC de recuperação: {detail}")
             }
         }
     }
@@ -837,6 +862,12 @@ fn resolve_signing_key(boot_id: &str, seed: Option<[u8; 32]>) -> SigningKey {
 }
 
 fn sign_fields(signing_key: &SigningKey, kind: &str, fields: &[&str]) -> String {
+    let digest = hash_fields(kind, fields);
+    let sig = signing_key.sign(&digest);
+    hex::encode(sig.to_bytes())
+}
+
+fn hash_fields(kind: &str, fields: &[&str]) -> [u8; 32] {
     let mut hasher = blake3::Hasher::new();
     hasher.update(SIGNATURE_DOMAIN);
     hasher.update(kind.as_bytes());
@@ -845,7 +876,110 @@ fn sign_fields(signing_key: &SigningKey, kind: &str, fields: &[&str]) -> String 
         hasher.update(&(field.len() as u64).to_le_bytes());
         hasher.update(field.as_bytes());
     }
-    let digest = hasher.finalize();
-    let sig = signing_key.sign(digest.as_bytes());
-    hex::encode(sig.to_bytes())
+    *hasher.finalize().as_bytes()
+}
+
+/// Calcula o digest canônico de assinatura de um [`RecoveryReport`] (`AOS-RECOVERY-001`).
+#[must_use]
+pub fn recovery_report_signing_digest(report: &RecoveryReport) -> [u8; 32] {
+    let resulting_state = format!("{:?}", report.resulting_state);
+    let valid_entries = report.valid_entries_count.to_string();
+    let valid_offset = report.valid_offset.to_string();
+    let audit_events = report.audit_events.len().to_string();
+    let reconciliations = report.reconciliations.len().to_string();
+    hash_fields(
+        "RecoveryReport",
+        &[
+            &report.contract_version,
+            &report.boot_id,
+            &report.ledger_head_digest,
+            &report.expected_anchor_digest,
+            &resulting_state,
+            &valid_entries,
+            &valid_offset,
+            &audit_events,
+            &reconciliations,
+        ],
+    )
+}
+
+/// Assina um [`RecoveryReport`] com o perfil PQC solicitado (`HybridEd25519MlDsa65`, `MlDsa65`
+/// ou `Ed25519Legacy` em modo compatível) usando contexto FIPS 204 explícito
+/// [`AOS_RECOVERY_PQC_FIPS204_CONTEXT`].
+pub fn sign_recovery_report_pqc(
+    report: RecoveryReport,
+    profile: PqcSignatureProfile,
+    policy: PqcPolicyMode,
+    ed25519_seed: Option<&[u8; 32]>,
+    ml_dsa_65_seed: Option<&[u8; 32]>,
+) -> Result<PqcSignedRecoveryArtifact<RecoveryReport>, RecoveryError> {
+    let digest = recovery_report_signing_digest(&report);
+    let pqc_signature = sign_with_profile(
+        profile,
+        policy,
+        &digest,
+        Some(AOS_RECOVERY_PQC_FIPS204_CONTEXT),
+        ed25519_seed,
+        ml_dsa_65_seed,
+    )
+    .map_err(|err| RecoveryError::PqcVerificationFailed {
+        detail: err.to_string(),
+    })?;
+    Ok(PqcSignedRecoveryArtifact {
+        artifact: report,
+        pqc_signature,
+    })
+}
+
+/// Verifica *fail-closed* um [`PqcSignedRecoveryArtifact<RecoveryReport>`] sob `policy`.
+pub fn verify_recovery_report_pqc(
+    signed: &PqcSignedRecoveryArtifact<RecoveryReport>,
+    policy: PqcPolicyMode,
+) -> Result<(), RecoveryError> {
+    let digest = recovery_report_signing_digest(&signed.artifact);
+    verify_with_policy(
+        &signed.pqc_signature,
+        policy,
+        &digest,
+        AOS_RECOVERY_PQC_FIPS204_CONTEXT,
+    )
+    .map_err(|err| RecoveryError::PqcVerificationFailed {
+        detail: err.to_string(),
+    })
+}
+
+/// Verifica um [`RecoveryReport`] histórico do Gate G0 (`Ed25519` isolado) respeitando `policy`:
+/// aceita em [`PqcPolicyMode::LegacyCompatible`] e rejeita *fail-closed* em
+/// [`PqcPolicyMode::PqcStrictPost2028`].
+pub fn verify_legacy_recovery_report_with_policy(
+    report: &RecoveryReport,
+    ed25519_public_key: &[u8; 32],
+    policy: PqcPolicyMode,
+) -> Result<(), RecoveryError> {
+    if matches!(policy, PqcPolicyMode::PqcStrictPost2028) {
+        return Err(RecoveryError::PqcVerificationFailed {
+            detail: "ED25519_SIGN_DISALLOWED_POST_2028: RecoveryReport Ed25519 legado rejeitado em modo pqc_strict pós-2028".to_string(),
+        });
+    }
+    let sig_bytes =
+        hex::decode(&report.signature).map_err(|err| RecoveryError::PqcVerificationFailed {
+            detail: format!("assinatura hexadecimal inválida em RecoveryReport legado: {err}"),
+        })?;
+    let sig_arr: [u8; 64] =
+        sig_bytes
+            .try_into()
+            .map_err(|_| RecoveryError::PqcVerificationFailed {
+                detail: "assinatura Ed25519 em RecoveryReport legado deve ter 64 bytes".to_string(),
+            })?;
+    let vk = VerifyingKey::from_bytes(ed25519_public_key).map_err(|err| {
+        RecoveryError::PqcVerificationFailed {
+            detail: format!("chave pública Ed25519 inválida: {err}"),
+        }
+    })?;
+    let digest = recovery_report_signing_digest(report);
+    let sig = EdSignature::from_bytes(&sig_arr);
+    vk.verify_strict(&digest, &sig)
+        .map_err(|err| RecoveryError::PqcVerificationFailed {
+            detail: format!("verificação estrita Ed25519 de RecoveryReport legado falhou: {err}"),
+        })
 }

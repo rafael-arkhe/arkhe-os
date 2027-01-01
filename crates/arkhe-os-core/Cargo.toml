@@ -16,7 +16,11 @@ arkhe-core = { workspace = true }
 arkhe-health = { workspace = true, features = ["axum"] }
 arkhe-l10n.workspace = true
 arkhe-observability = { workspace = true }
+arkhe-pqc-core = { workspace = true }
 arkhe-telemetry = { workspace = true, features = ["axum"] }
+ed25519-dalek = { workspace = true }
+rustls = { workspace = true }
+rustls-pki-types = { workspace = true }
 serde = { workspace = true }
 serde_json = "1.0"
 thiserror = { workspace = true }

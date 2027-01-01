@@ -1,5 +1,8 @@
 use std::fmt;
 
+use arkhe_os_core::pqc::{
+    sign_with_profile, verify_with_policy, PqcPolicyMode, PqcSignatureBundle, PqcSignatureProfile,
+};
 use arkhe_os_core::types::ArkheHash;
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use serde::{Deserialize, Serialize};
@@ -14,6 +17,9 @@ pub const AOS_EFFECT_CONTRACT_VERSION: &str = "0.1.0-rc1";
 const INTENT_DIGEST_DOMAIN: &[u8] = b"ARKHE/AOS-EFFECT/INTENT/v1\0";
 const TRANSITION_DIGEST_DOMAIN: &[u8] = b"ARKHE/AOS-EFFECT/TRANSITION/v1\0";
 const OUTCOME_SIGNING_DOMAIN: &[u8] = b"ARKHE/AOS-EFFECT/OUTCOME-REPORT/v1\0";
+
+/// Contexto explícito de domínio FIPS 204 para assinaturas híbridas/PQC de `OutcomeReport`.
+pub const AOS_EFFECT_PQC_FIPS204_CONTEXT: &[u8] = b"ARKHE/AOS-EFFECT/OUTCOME-REPORT/PQC/v1";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Record {
@@ -678,6 +684,119 @@ impl SignedOutcomeReport {
                 detail: "verificação estrita Ed25519 de verifier_signature falhou".to_string(),
             })?;
 
+        Ok(())
+    }
+}
+
+/// Envelope aditivo pós-quântico para `SignedOutcomeReport`, preservando 100% dos campos
+/// congelados do Gate G0 (`AOS-EFFECT-001`) enquanto vincula assinatura híbrida
+/// `Ed25519 + ML-DSA-65` ou `ML-DSA-65` (`AOS-PQC-TRANSITION-POLICY-v0.1`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PqcSignedOutcomeReport {
+    /// Registro base `AOS-EFFECT-001` (mantém retrocompatibilidade com Gate G0).
+    pub report: SignedOutcomeReport,
+    /// Pacote de assinatura criptográfica PQC/híbrida ou legada.
+    pub pqc_signature: PqcSignatureBundle,
+}
+
+impl PqcSignedOutcomeReport {
+    /// Constrói e assina um `OutcomeReport` no perfil híbrido `Ed25519 + ML-DSA-65`
+    /// (ambas obrigatórias fail-closed) utilizando `arkhe-pqc-core` com contexto FIPS 204
+    /// explícito [`AOS_EFFECT_PQC_FIPS204_CONTEXT`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn sign_hybrid(
+        effect_id: impl Into<String>,
+        effect_record_digest: [u8; 32],
+        executor_identity: impl Into<String>,
+        verifier_identity: impl Into<String>,
+        ed25519_seed: &[u8; 32],
+        ml_dsa_65_seed: &[u8; 32],
+        reported_state: EffectState,
+        evidence_digest: [u8; 32],
+        output_digest: Option<String>,
+        timestamp_monotonic_ns: u64,
+    ) -> Result<Self, EffectLedgerError> {
+        let ed_key = SigningKey::from_bytes(ed25519_seed);
+        let report = SignedOutcomeReport::sign_with_key(
+            effect_id,
+            effect_record_digest,
+            executor_identity,
+            verifier_identity,
+            &ed_key,
+            reported_state,
+            evidence_digest,
+            output_digest,
+            timestamp_monotonic_ns,
+        )?;
+        let payload = report.signing_payload();
+        let pqc_signature = sign_with_profile(
+            PqcSignatureProfile::HybridEd25519MlDsa65,
+            PqcPolicyMode::PqcStrictPost2028,
+            &payload,
+            Some(AOS_EFFECT_PQC_FIPS204_CONTEXT),
+            Some(ed25519_seed),
+            Some(ml_dsa_65_seed),
+        )
+        .map_err(|err| EffectLedgerError::InvalidVerifierSignature {
+            effect_id: report.effect_id.clone(),
+            detail: err.to_string(),
+        })?;
+        Ok(Self {
+            report,
+            pqc_signature,
+        })
+    }
+
+    /// Encapsula um `SignedOutcomeReport` histórico do Gate G0 (`Ed25519` isolado) para
+    /// leitura retrocompatível sob política [`PqcPolicyMode::LegacyCompatible`].
+    #[must_use]
+    pub fn from_legacy_g0(report: SignedOutcomeReport) -> Self {
+        let pqc_signature = PqcSignatureBundle {
+            profile: PqcSignatureProfile::Ed25519Legacy,
+            fips204_context: None,
+            ed25519_public_key: Some(report.verifier_public_key),
+            ed25519_signature: Some(report.verifier_signature.clone()),
+            ml_dsa_65_public_key: None,
+            ml_dsa_65_signature: None,
+        };
+        Self {
+            report,
+            pqc_signature,
+        }
+    }
+
+    /// Verifica *fail-closed* a separação `ATK-M06` vs `ATK-M08`, a integridade do relatório
+    /// e a assinatura conforme `policy` (`LegacyCompatible` aceita histórico G0; `PqcStrictPost2028`
+    /// rejeita `Ed25519Legacy` isolado e exige híbrido `Ed25519 + ML-DSA-65` ou `ML-DSA-65`).
+    pub fn verify_with_policy(&self, policy: PqcPolicyMode) -> Result<(), EffectLedgerError> {
+        self.report.verify_independent_attestation()?;
+        let payload = self.report.signing_payload();
+        verify_with_policy(
+            &self.pqc_signature,
+            policy,
+            &payload,
+            AOS_EFFECT_PQC_FIPS204_CONTEXT,
+        )
+        .map_err(|err| EffectLedgerError::InvalidVerifierSignature {
+            effect_id: self.report.effect_id.clone(),
+            detail: err.to_string(),
+        })?;
+
+        // Em modo híbrido, garante vínculo exato entre a chave/assinatura Ed25519 do
+        // relatório base e o pacote híbrido PQC.
+        if self.pqc_signature.profile == PqcSignatureProfile::HybridEd25519MlDsa65
+            && (self.pqc_signature.ed25519_public_key != Some(self.report.verifier_public_key)
+                || self.pqc_signature.ed25519_signature.as_deref()
+                    != Some(self.report.verifier_signature.as_slice()))
+        {
+            return Err(EffectLedgerError::InvalidVerifierSignature {
+                effect_id: self.report.effect_id.clone(),
+                detail:
+                    "divergência entre componente Ed25519 do relatório base e pacote híbrido PQC"
+                        .to_string(),
+            });
+        }
         Ok(())
     }
 }

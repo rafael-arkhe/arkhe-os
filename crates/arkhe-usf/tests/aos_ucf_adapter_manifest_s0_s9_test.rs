@@ -1602,6 +1602,7 @@ fn is_prefixed_sha256(s: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn validate_crypto_key_s8_with_pqc(
     profile_raw: &str,
     key: &SigningKeyRecord,

@@ -25,6 +25,7 @@ from __future__ import annotations
 import copy
 import json
 import math
+import re
 from pathlib import Path
 from typing import Any
 
@@ -33,11 +34,26 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 REGISTRY_REL_PATH = Path("docs/contracts/ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1.json")
 REGISTRY_PATH = REPO_ROOT / REGISTRY_REL_PATH
+PARENT_EVIDENCE_SCHEMA_REL_PATH = Path(
+    "docs/contracts/ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1.schema.json"
+)
+PROVENANCE_SCHEMA_REL_PATH = Path("docs/contracts/AOS-PROVENANCE-001.schema.json")
 
 EXPECTED_CONTRACT_ID = "ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1"
 EXPECTED_SCHEMA_VERSION = "arkhe.exp_qnp.theory_sim_bench_registry.v0.1"
 EXPECTED_PARENT_CONTRACT_ID = "ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1"
+EXPECTED_PARENT_EVIDENCE_REF = (
+    "https://arkhe.computer/schemas/exp-qnp/v0.1/ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1.schema.json"
+)
+EXPECTED_PROVENANCE_REF = "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
 EXPECTED_ENTRY_COUNT = 17
+FORBIDDEN_PT_PT_TERMS: tuple[str, ...] = (
+    "ficheiro",
+    "registo",
+    "artefacto",
+    "controlo",
+    "utilizador",
+)
 
 FORBIDDEN_EVIDENCE_TIERS: frozenset[str] = frozenset({"FABRICATED_DEVICE_MEASURED"})
 FORBIDDEN_PROMOTION_FLAGS: tuple[str, ...] = (
@@ -135,6 +151,31 @@ def _load_registry(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
     return _require_dict(raw, "$")
 
 
+def _validate_parent_schemas(repo_root: Path) -> set[str]:
+    parent_path = repo_root / PARENT_EVIDENCE_SCHEMA_REL_PATH
+    if not parent_path.is_file():
+        _fail(f"schema pai ausente: {PARENT_EVIDENCE_SCHEMA_REL_PATH.as_posix()}.")
+    provenance_path = repo_root / PROVENANCE_SCHEMA_REL_PATH
+    if not provenance_path.is_file():
+        _fail(f"schema de proveniência ausente: {PROVENANCE_SCHEMA_REL_PATH.as_posix()}.")
+
+    parent_schema = _require_dict(
+        json.loads(parent_path.read_text(encoding="utf-8")), "parent_schema"
+    )
+    provenance_schema = _require_dict(
+        json.loads(provenance_path.read_text(encoding="utf-8")), "provenance_schema"
+    )
+    if parent_schema.get("$id") != EXPECTED_PARENT_EVIDENCE_REF:
+        _fail(f"$id do schema pai divergente: {parent_schema.get('$id')!r}.")
+    if provenance_schema.get("$id") != EXPECTED_PROVENANCE_REF:
+        _fail(f"$id do schema de proveniência divergente: {provenance_schema.get('$id')!r}.")
+
+    tier_enum = parent_schema.get("properties", {}).get("evidence_tier", {}).get("enum", [])
+    if not isinstance(tier_enum, list) or not tier_enum:
+        _fail("evidence_tier.enum ausente no schema pai ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1.")
+    return set(tier_enum)
+
+
 def _validate_front_specific_invariants(entry: dict[str, Any], front_number: int) -> None:
     path = f"entries[FRONT-{front_number}]"
 
@@ -201,9 +242,14 @@ def _validate_front_specific_invariants(entry: dict[str, Any], front_number: int
         _fail(f"{path}.theoretical_construct deve ser 'zerons'.")
 
 
-def validate_theory_sim_bench_registry(registry: dict[str, Any]) -> None:
+def validate_theory_sim_bench_registry(
+    registry: dict[str, Any],
+    *,
+    repo_root: Path = REPO_ROOT,
+) -> None:
     """Valida fail-closed o catálogo fechado das 17 frentes e suas travas de não-promoção."""
     root = _require_dict(registry, "$")
+    parent_tiers = _validate_parent_schemas(repo_root)
 
     if root.get("contract_id") != EXPECTED_CONTRACT_ID:
         _fail(f"contract_id deve ser {EXPECTED_CONTRACT_ID!r}.")
@@ -211,6 +257,12 @@ def validate_theory_sim_bench_registry(registry: dict[str, Any]) -> None:
         _fail(f"schema_version deve ser {EXPECTED_SCHEMA_VERSION!r}.")
     if root.get("parent_evidence_contract_id") != EXPECTED_PARENT_CONTRACT_ID:
         _fail(f"parent_evidence_contract_id deve ser {EXPECTED_PARENT_CONTRACT_ID!r}.")
+
+    refs = _require_dict(root.get("immutable_contract_refs"), "immutable_contract_refs")
+    if refs.get("exp_qnp_evidence_contract_id") != EXPECTED_PARENT_EVIDENCE_REF:
+        _fail("immutable_contract_refs.exp_qnp_evidence_contract_id divergente.")
+    if refs.get("provenance_contract_id") != EXPECTED_PROVENANCE_REF:
+        _fail("immutable_contract_refs.provenance_contract_id divergente.")
 
     taxonomy = _require_dict(root.get("regime_taxonomy"), "regime_taxonomy")
     if set(taxonomy.keys()) != set(EXPECTED_REGIME_SPECS.keys()):
@@ -229,6 +281,11 @@ def validate_theory_sim_bench_registry(registry: dict[str, Any]) -> None:
                 f"regime_taxonomy.{regime_name}.allowed_evidence_tier deve ser "
                 f"{spec['allowed_evidence_tier']!r}."
             )
+        if node.get("allowed_evidence_tier") not in parent_tiers:
+            _fail(
+                f"regime_taxonomy.{regime_name}.allowed_evidence_tier diverge do enum fechado "
+                "de ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1."
+            )
         if node.get("allowed_homologation_status") != spec["allowed_homologation_status"]:
             _fail(
                 f"regime_taxonomy.{regime_name}.allowed_homologation_status deve ser "
@@ -245,6 +302,16 @@ def validate_theory_sim_bench_registry(registry: dict[str, Any]) -> None:
     locks = _require_dict(root.get("epistemic_locks"), "epistemic_locks")
     if locks.get("closed_registry_entry_count") != EXPECTED_ENTRY_COUNT:
         _fail(f"epistemic_locks.closed_registry_entry_count deve ser {EXPECTED_ENTRY_COUNT}.")
+    _require_bool(
+        locks.get("authority_eligible"),
+        False,
+        "epistemic_locks.authority_eligible",
+    )
+    _require_bool(
+        locks.get("simulation_equals_hardware"),
+        False,
+        "epistemic_locks.simulation_equals_hardware",
+    )
     _require_bool(
         locks.get("implicit_promotion_allowed"),
         False,
@@ -399,6 +466,11 @@ def test_canonical_theory_sim_bench_registry_is_valid() -> None:
     registry = _load_registry()
     validate_theory_sim_bench_registry(registry)
 
+    raw_text = REGISTRY_PATH.read_text(encoding="utf-8").lower()
+    for forbidden in FORBIDDEN_PT_PT_TERMS:
+        if re.search(rf"\b{re.escape(forbidden)}\b", raw_text):
+            _fail(f"termo pt-PT proibido encontrado no catálogo: {forbidden!r}.")
+
 
 def test_registry_is_covered_by_contracts_guard_workflow() -> None:
     """Confirma que o catálogo e esta suíte estão cobertos por contracts-guard.yml."""
@@ -483,6 +555,25 @@ def test_rejects_promotion_of_theory_sim_bench_and_pending_entries() -> None:
     _find_entry(h03_replaces_true, 13)["cross_loop_boundary"]["replaces_external_loop"] = True
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_theory_sim_bench_registry(h03_replaces_true)
+
+    # 5. Bloqueio de promoção de homologação fora do permitido pelo regime
+    for promoted_status in ("BENCH_PRELIMINARY", "INDEPENDENTLY_REPRODUCED", "HOMOLOGATED"):
+        mutated = copy.deepcopy(baseline)
+        _find_entry(mutated, 6)["protocol_homologation_status"] = promoted_status
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_theory_sim_bench_registry(mutated)
+
+    # 6. Bloqueio de enfraquecimento de travas epistêmicas na raiz
+    for root_flag, tampered_value in (
+        ("authority_eligible", True),
+        ("simulation_equals_hardware", True),
+        ("implicit_promotion_allowed", True),
+        ("pending_ingest_blocks_promotion", False),
+    ):
+        mutated = copy.deepcopy(baseline)
+        mutated["epistemic_locks"][root_flag] = tampered_value
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_theory_sim_bench_registry(mutated)
 
 
 def test_fails_closed_on_missing_file_or_entry_count_drift(tmp_path: Path) -> None:

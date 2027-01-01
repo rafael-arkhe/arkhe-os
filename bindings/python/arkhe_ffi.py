@@ -184,7 +184,12 @@ def _run_adversarial_self_tests(ffi: ArkheFFI) -> None:
     from unittest import mock
 
     # 1. ABI version deve corresponder exatamente ao contrato
-    assert ffi.abi_version() == ARKHE_FFI_ABI_VERSION
+    actual_abi = ffi.abi_version()
+    if actual_abi != ARKHE_FFI_ABI_VERSION:
+        raise AssertionError(
+            f"FAIL_CLOSED: versão da ABI divergente; esperado 0x{ARKHE_FFI_ABI_VERSION:08x}, "
+            f"obtido 0x{actual_abi:08x}."
+        )
 
     # 2. Drift de ABI no __init__ deve falhar fechado com UNSUPPORTED_VERSION
     fake_lib = mock.MagicMock()
@@ -193,9 +198,14 @@ def _run_adversarial_self_tests(ffi: ArkheFFI) -> None:
         try:
             ArkheFFI(lib_path=__file__)
         except ArkheFFIUnsupportedVersionError as exc:
-            assert "UNSUPPORTED_VERSION" in str(exc)
+            if "UNSUPPORTED_VERSION" not in str(exc):
+                raise AssertionError(
+                    f"FAIL_CLOSED: erro de drift de ABI sem UNSUPPORTED_VERSION: {exc}"
+                ) from exc
         else:
-            raise AssertionError("Drift de ABI deveria levantar ArkheFFIUnsupportedVersionError")
+            raise AssertionError(
+                "FAIL_CLOSED: drift de ABI deveria levantar ArkheFFIUnsupportedVersionError."
+            )
 
     # 3. Payload > 16 MiB deve ser bloqueado no consumidor Python antes de alocar buffer ctypes
     oversized = b"\x00" * (ARKHE_FFI_MAX_PAYLOAD_BYTES + 1)
@@ -203,27 +213,56 @@ def _run_adversarial_self_tests(ffi: ArkheFFI) -> None:
         try:
             fn(oversized)
         except ArkheFFIPayloadTooLargeError as exc:
-            assert "PAYLOAD_TOO_LARGE" in str(exc)
+            if "PAYLOAD_TOO_LARGE" not in str(exc):
+                raise AssertionError(
+                    f"FAIL_CLOSED: erro de payload excedido sem PAYLOAD_TOO_LARGE: {exc}"
+                ) from exc
         else:
-            raise AssertionError("Payload > 16 MiB deveria levantar ArkheFFIPayloadTooLargeError")
+            raise AssertionError(
+                "FAIL_CLOSED: payload > 16 MiB deveria levantar ArkheFFIPayloadTooLargeError."
+            )
 
     # 4. Ponteiro nulo e data_len > 16 MiB diretamente na fronteira C retornam -1 e -2
-    assert ffi.lib.arkhe_ffi_verify_module(None, 0) == ARKHE_FFI_ERR_INVALID_INPUT
-    assert (
-        ffi.lib.arkhe_ffi_verify_module(b"x", ARKHE_FFI_MAX_PAYLOAD_BYTES + 1)
-        == ARKHE_FFI_ERR_PAYLOAD_TOO_LARGE
-    )
+    null_ptr_rc = ffi.lib.arkhe_ffi_verify_module(None, 0)
+    if null_ptr_rc != ARKHE_FFI_ERR_INVALID_INPUT:
+        raise AssertionError(
+            f"FAIL_CLOSED: ponteiro nulo deveria retornar {ARKHE_FFI_ERR_INVALID_INPUT}, "
+            f"obtido {null_ptr_rc}."
+        )
+    oversized_c_rc = ffi.lib.arkhe_ffi_verify_module(b"x", ARKHE_FFI_MAX_PAYLOAD_BYTES + 1)
+    if oversized_c_rc != ARKHE_FFI_ERR_PAYLOAD_TOO_LARGE:
+        raise AssertionError(
+            f"FAIL_CLOSED: data_len > 16 MiB deveria retornar {ARKHE_FFI_ERR_PAYLOAD_TOO_LARGE}, "
+            f"obtido {oversized_c_rc}."
+        )
 
     # 5. Payload vazio e payload binário com byte NUL embutido permanecem fail-closed sem crash
-    assert ffi.verify_module(b"") == ARKHE_FFI_FAIL
-    assert ffi.verify_module(b"\x00\x01\x02\x03") == ARKHE_FFI_FAIL
+    empty_rc = ffi.verify_module(b"")
+    if empty_rc != ARKHE_FFI_FAIL:
+        raise AssertionError(
+            f"FAIL_CLOSED: payload vazio deveria retornar {ARKHE_FFI_FAIL}, obtido {empty_rc}."
+        )
+    nul_rc = ffi.verify_module(b"\x00\x01\x02\x03")
+    if nul_rc != ARKHE_FFI_FAIL:
+        raise AssertionError(
+            f"FAIL_CLOSED: payload com byte NUL deveria retornar {ARKHE_FFI_FAIL}, obtido {nul_rc}."
+        )
 
     # 6. UTF-8 inválido na fronteira C de execute_mcp retorna erro estruturado
     raw_bad_utf8_ptr = ffi.lib.arkhe_ffi_execute_mcp(b"\xff\xfe\xfd")
     bad_utf8_resp = json.loads(ffi._read_and_free_c_str(raw_bad_utf8_ptr))
-    assert bad_utf8_resp["status"] == "error"
-    assert bad_utf8_resp["code"] == ARKHE_FFI_ERR_INVALID_INPUT
-    assert bad_utf8_resp["message"] == "invalid utf-8"
+    if bad_utf8_resp.get("status") != "error":
+        raise AssertionError(
+            f"FAIL_CLOSED: status inesperado para UTF-8 inválido: {bad_utf8_resp!r}."
+        )
+    if bad_utf8_resp.get("code") != ARKHE_FFI_ERR_INVALID_INPUT:
+        raise AssertionError(
+            f"FAIL_CLOSED: código inesperado para UTF-8 inválido: {bad_utf8_resp!r}."
+        )
+    if bad_utf8_resp.get("message") != "invalid utf-8":
+        raise AssertionError(
+            f"FAIL_CLOSED: mensagem inesperada para UTF-8 inválido: {bad_utf8_resp!r}."
+        )
 
 
 if __name__ == "__main__":
@@ -232,12 +271,19 @@ if __name__ == "__main__":
     test_data = b"12345678"
     result = ffi.verify_module(test_data)
     print(f"Module verify result (12345678): {result}")
-    assert result == 1, "Bytes sem assinatura/prova devem falhar em modo fail-closed"
+    if result != 1:
+        raise AssertionError(
+            f"FAIL_CLOSED: bytes sem assinatura/prova devem falhar em modo fail-closed (obtido {result})."
+        )
     json_res = ffi.verify_module_json(test_data)
     print(f"Module verify JSON: {json_res}")
-    assert '"status":"fail"' in json_res
+    if '"status":"fail"' not in json_res:
+        raise AssertionError(
+            f"FAIL_CLOSED: resposta inesperada de verify_module_json: {json_res!r}."
+        )
     mcp_res = ffi.execute_mcp("smoke-test")
     print(f"MCP execute result: {mcp_res}")
-    assert '"status":"unavailable"' in mcp_res and '"fail_closed":true' in mcp_res
+    if '"status":"unavailable"' not in mcp_res or '"fail_closed":true' not in mcp_res:
+        raise AssertionError(f"FAIL_CLOSED: resposta inesperada de execute_mcp: {mcp_res!r}.")
     _run_adversarial_self_tests(ffi)
     print("Python FFI smoke & adversarial tests passed!")

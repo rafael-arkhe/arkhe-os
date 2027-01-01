@@ -342,6 +342,27 @@ def _extract_marked_table_rows(content: str, block_name: str) -> list[list[str]]
     return rows
 
 
+def _extract_schema_record_type_consts(node: Any) -> set[str]:
+    """Extrai recursivamente todos os discriminadores `properties.record_type.const` de um schema."""
+    found: set[str] = set()
+    if isinstance(node, dict):
+        props = node.get("properties")
+        if isinstance(props, dict):
+            record_type = props.get("record_type")
+            if isinstance(record_type, dict):
+                const_val = record_type.get("const")
+                if isinstance(const_val, str) and const_val.strip():
+                    found.add(const_val)
+        for key, value in node.items():
+            if key == "x-arkhe-contract":
+                continue
+            found.update(_extract_schema_record_type_consts(value))
+    elif isinstance(node, list):
+        for item in node:
+            found.update(_extract_schema_record_type_consts(item))
+    return found
+
+
 # =============================================================================
 # Camada 1: Validador cruzado global sobre todos os artefatos Windows 11
 # =============================================================================
@@ -803,6 +824,17 @@ def validate_windows11_cross_contract_parity(repo_root: Path) -> None:
             f"traceability.promotion_blockers não cobre todos os W11-BR-01..W11-BR-09: "
             f"ausentes={missing_w11}"
         )
+
+    # 6. Disjunção global de `record_type.const` entre todos os schemas `windows11-*.schema.json`
+    record_type_owners: dict[str, list[str]] = {}
+    for name in sorted(n for n in json_docs if n.endswith(".schema.json")):
+        for const_val in sorted(_extract_schema_record_type_consts(json_docs[name])):
+            record_type_owners.setdefault(const_val, []).append(name)
+    for const_val, owners in sorted(record_type_owners.items()):
+        if len(owners) > 1:
+            errors.append(
+                f"record_type.const duplicado entre schemas Windows 11 ({const_val!r}): {owners}"
+            )
 
     if errors:
         joined = "\n - ".join(errors)
@@ -1534,6 +1566,31 @@ def test_fails_closed_when_cat_to_w11_bidirectional_parity_broken(tmp_path: Path
     _write_json(status_path, data)
 
     with pytest.raises(ValueError, match="deriva bidirecional em CAT-B06"):
+        validate_windows11_cross_contract_parity(tmp_path)
+
+
+def test_fails_closed_when_record_type_const_duplicated_across_schemas(tmp_path: Path) -> None:
+    """Duplicar um `record_type.const` entre dois schemas Windows 11 deve falhar fechado."""
+    target_dir = _clone_all_windows11_contracts_to_tmp(tmp_path)
+    vm_schema_path = target_dir / CANONICAL_VM_QUALIFICATION_SCHEMA_FILENAME
+    data = json.loads(vm_schema_path.read_text(encoding="utf-8"))
+    data["$defs"]["DuplicateRuntimeAuditSplitBrain"] = {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["record_type"],
+        "properties": {
+            "record_type": {
+                "type": "string",
+                "const": "DYNAMIC_DEPENDENCIES_AUDIT_W11_BR_04",
+            }
+        },
+    }
+    _write_json(vm_schema_path, data)
+
+    with pytest.raises(
+        ValueError,
+        match="record_type\\.const duplicado entre schemas Windows 11.*DYNAMIC_DEPENDENCIES_AUDIT_W11_BR_04",
+    ):
         validate_windows11_cross_contract_parity(tmp_path)
 
 

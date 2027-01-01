@@ -745,42 +745,46 @@ def test_qg_i01_to_i10_global_namespace_has_no_cross_contract_collision(tmp_path
     validate_no_qg_invariant_namespace_collision(tmp_path)
 
 
-DEDICATED_SSOT_POINTERS: tuple[tuple[str, str, Path, tuple[str, ...]], ...] = (
+CONSOLIDATED_SSOT_POINTERS: tuple[
+    tuple[str, str, Path, tuple[str, ...], Path, tuple[str, ...]], ...
+] = (
     (
         "5.",
         "ARKHE-QGEN-EPISTEMIC-AI-GRAPH-CONTRACT-v0.1",
+        Path("docs/contracts/ARKHE-QGEN-MOLECULAR-SIMULATION-CONTRACT-v0.1.md"),
+        ("Seção 5.5",),
         Path("docs/contracts/ARKHE-QGEN-EPISTEMIC-AI-GRAPH-CONTRACT-v0.1.md"),
-        ("ARKHE-QGEN-MOLECULAR-SIMULATION-CONTRACT-v0.1.md", "Seção 5.5"),
+        (
+            "### 5.5 ",
+            "<!-- BEGIN: AI-COVERAGE -->",
+            "<!-- BEGIN: AI-MODEL-REGISTRY-RULES -->",
+        ),
     ),
     (
         "8.",
         "ARKHE-QGEN-SCIENTIFIC-OBSERVATORY-CONTRACT-v0.1",
-        Path("docs/contracts/ARKHE-QGEN-SCIENTIFIC-OBSERVATORY-CONTRACT-v0.1.md"),
-        ("ARKHE-QGEN-EVIDENCE-AND-REPRODUCTION-CONTRACT-v0.1.md", "Seção 7"),
-    ),
-)
-
-ANTI_SPLIT_BRAIN_FORBIDDEN_BLOCKS: tuple[tuple[Path, str, tuple[str, ...]], ...] = (
-    (
-        Path("docs/contracts/ARKHE-QGEN-MOLECULAR-SIMULATION-CONTRACT-v0.1.md"),
-        "docs/contracts/ARKHE-QGEN-EPISTEMIC-AI-GRAPH-CONTRACT-v0.1.md",
-        ("<!-- BEGIN: AI-COVERAGE -->", "<!-- BEGIN: AI-MODEL-REGISTRY-RULES -->", "### 5.5 "),
-    ),
-    (
         Path("docs/contracts/ARKHE-QGEN-EVIDENCE-AND-REPRODUCTION-CONTRACT-v0.1.md"),
-        "docs/contracts/ARKHE-QGEN-SCIENTIFIC-OBSERVATORY-CONTRACT-v0.1.md",
+        ("Seção 7",),
+        Path("docs/contracts/ARKHE-QGEN-SCIENTIFIC-OBSERVATORY-CONTRACT-v0.1.md"),
         (
+            "## 7. ",
             "<!-- BEGIN: QG6-OBSERVATORY-PANEL-RULES -->",
             "<!-- BEGIN: QG6-NEGATIVE-CLOSURE-PUBLICATION -->",
             "<!-- BEGIN: QG6-MATURITY-GATES -->",
-            "## 7. ",
         ),
     ),
 )
 
 
-def validate_srq_section_2_3_dedicated_ssot_pointers(repo_root: Path = REPO_ROOT) -> None:
-    """Valida em modo fail-closed que SRQ-v0.1 aponta para os contratos dedicados QG-4/QG-6 sem split-brain."""
+def validate_srq_section_2_3_consolidated_ssot(repo_root: Path = REPO_ROOT) -> None:
+    """Valida em modo fail-closed o SSOT consolidado in-place de QG-4/QG-6 sem split-brain.
+
+    Enquanto vigorar a consolidação in-place, falha com `EpistemicGuardError`
+    (`INDETERMINATE`) diante de:
+    - ausência ou regressão dos ponteiros consolidados na Seção 2.3 de SRQ-v0.1;
+    - existência em disco dos arquivos dedicados proibidos QG-4/QG-6;
+    - remoção dos blocos normativos consolidados nos contratos hospedeiros QG-3/QG-5.
+    """
     srq_path = repo_root / CONTRACT_REL_PATH
     if not srq_path.is_file():
         raise EpistemicGuardError(f"contrato SRQ-v0.1 ausente: {CONTRACT_REL_PATH.as_posix()}")
@@ -793,7 +797,14 @@ def validate_srq_section_2_3_dedicated_ssot_pointers(repo_root: Path = REPO_ROOT
 
     sec_2_3_lines = content[sec_start:sec_end].splitlines()
 
-    for prefix, contract_id, dedicated_rel_path, forbidden_tokens in DEDICATED_SSOT_POINTERS:
+    for (
+        prefix,
+        contract_id,
+        host_rel_path,
+        required_pointer_tokens,
+        forbidden_dedicated_rel_path,
+        required_host_markers,
+    ) in CONSOLIDATED_SSOT_POINTERS:
         matching_lines = [
             line
             for line in sec_2_3_lines
@@ -804,56 +815,58 @@ def validate_srq_section_2_3_dedicated_ssot_pointers(repo_root: Path = REPO_ROOT
                 f"item {prefix} ({contract_id}) ausente ou duplicado na Seção 2.3 de SRQ-v0.1"
             )
         item_line = matching_lines[0]
-        expected_posix = dedicated_rel_path.as_posix()
-        if expected_posix not in item_line:
+        host_posix = host_rel_path.as_posix()
+        forbidden_posix = forbidden_dedicated_rel_path.as_posix()
+
+        if host_posix not in item_line:
             raise EpistemicGuardError(
                 f"item {prefix} ({contract_id}) na Seção 2.3 de SRQ-v0.1 não aponta para o "
-                f"contrato dedicado {expected_posix}"
+                f"contrato hospedeiro consolidado {host_posix}"
             )
-        for forbidden in forbidden_tokens:
-            if forbidden in item_line:
+        for token in required_pointer_tokens:
+            if token not in item_line:
                 raise EpistemicGuardError(
-                    f"split-brain detectado no item {prefix} ({contract_id}) de SRQ-v0.1: "
-                    f"ponteiro consolidado obsoleto {forbidden!r} encontrado"
+                    f"item {prefix} ({contract_id}) na Seção 2.3 de SRQ-v0.1 sem referência "
+                    f"obrigatória {token!r}"
                 )
-        if not (repo_root / dedicated_rel_path).is_file():
+        if forbidden_posix in item_line:
             raise EpistemicGuardError(
-                f"contrato dedicado SSOT referenciado por SRQ-v0.1 ausente em disco: {expected_posix}"
+                f"split-brain detectado no item {prefix} ({contract_id}) de SRQ-v0.1: "
+                f"caminho dedicado proibido {forbidden_posix!r} encontrado durante consolidação in-place"
             )
 
-    for host_rel_path, readonly_ref, forbidden_markers in ANTI_SPLIT_BRAIN_FORBIDDEN_BLOCKS:
+        if (repo_root / forbidden_dedicated_rel_path).exists():
+            raise EpistemicGuardError(
+                f"split-brain detectado em disco: caminho dedicado proibido {forbidden_posix!r} "
+                "não pode existir enquanto vigorar a consolidação in-place"
+            )
+
         host_path = repo_root / host_rel_path
         if not host_path.is_file():
             raise EpistemicGuardError(
-                f"contrato irmão ausente para verificação anti-split-brain: {host_rel_path.as_posix()}"
+                f"contrato hospedeiro consolidado ausente em disco: {host_posix}"
             )
         host_text = host_path.read_text(encoding="utf-8")
-        if readonly_ref not in host_text:
-            raise EpistemicGuardError(
-                f"{host_rel_path.as_posix()} deve manter referência read-only para {readonly_ref}"
-            )
-        for marker in forbidden_markers:
-            if marker in host_text:
+        for marker in required_host_markers:
+            if marker not in host_text:
                 raise EpistemicGuardError(
-                    f"split-brain normativo detectado em {host_rel_path.as_posix()}: "
-                    f"bloco duplicado {marker!r} não permitido fora do contrato dedicado"
+                    f"bloco normativo consolidado {marker!r} ausente em {host_posix}"
                 )
 
 
-def test_srq_section_2_3_points_to_dedicated_ssot_contracts_without_split_brain(
-    tmp_path: Path,
-) -> None:
-    """Garante que SRQ-v0.1 aponta para os contratos dedicados QG-4/QG-6 em disco sem split-brain."""
-    # 1. Repositório real em disco deve estar íntegro e sem split-brain
-    validate_srq_section_2_3_dedicated_ssot_pointers(REPO_ROOT)
+def test_srq_section_2_3_consolidated_ssot_without_split_brain(tmp_path: Path) -> None:
+    """Garante SSOT consolidado in-place em SRQ-v0.1 e bloqueia recriação dos 2 contratos dedicados."""
+    # 1. Repositório real em disco deve manter consolidação in-place sem contratos dedicados órfãos
+    validate_srq_section_2_3_consolidated_ssot(REPO_ROOT)
 
-    # Preparar cópia isolada dos contratos relevantes em tmp_path
     rel_paths = (
         CONTRACT_REL_PATH,
-        Path("docs/contracts/ARKHE-QGEN-EPISTEMIC-AI-GRAPH-CONTRACT-v0.1.md"),
-        Path("docs/contracts/ARKHE-QGEN-SCIENTIFIC-OBSERVATORY-CONTRACT-v0.1.md"),
         Path("docs/contracts/ARKHE-QGEN-MOLECULAR-SIMULATION-CONTRACT-v0.1.md"),
         Path("docs/contracts/ARKHE-QGEN-EVIDENCE-AND-REPRODUCTION-CONTRACT-v0.1.md"),
+    )
+    forbidden_dedicated_paths = (
+        Path("docs/contracts/ARKHE-QGEN-EPISTEMIC-AI-GRAPH-CONTRACT-v0.1.md"),
+        Path("docs/contracts/ARKHE-QGEN-SCIENTIFIC-OBSERVATORY-CONTRACT-v0.1.md"),
     )
 
     def _reset_sandbox() -> None:
@@ -861,53 +874,58 @@ def test_srq_section_2_3_points_to_dedicated_ssot_contracts_without_split_brain(
             dst = tmp_path / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
             dst.write_text((REPO_ROOT / rel).read_text(encoding="utf-8"), encoding="utf-8")
+        for forbidden_rel in forbidden_dedicated_paths:
+            forbidden_dst = tmp_path / forbidden_rel
+            if forbidden_dst.exists():
+                forbidden_dst.unlink()
 
-    # 2. Negativo: remoção em disco de cada contrato dedicado deve falhar fechado
-    for dedicated in (
-        Path("docs/contracts/ARKHE-QGEN-EPISTEMIC-AI-GRAPH-CONTRACT-v0.1.md"),
-        Path("docs/contracts/ARKHE-QGEN-SCIENTIFIC-OBSERVATORY-CONTRACT-v0.1.md"),
-    ):
+    # 2. Negativo: recriação em disco de qualquer um dos 2 contratos dedicados deve falhar fechado
+    for forbidden_rel in forbidden_dedicated_paths:
         _reset_sandbox()
-        (tmp_path / dedicated).unlink()
-        with pytest.raises(EpistemicGuardError, match="INDETERMINATE"):
-            validate_srq_section_2_3_dedicated_ssot_pointers(tmp_path)
+        forbidden_dst = tmp_path / forbidden_rel
+        forbidden_dst.parent.mkdir(parents=True, exist_ok=True)
+        forbidden_dst.write_text("# Contrato dedicado recriado indevidamente\n", encoding="utf-8")
+        with pytest.raises(EpistemicGuardError, match="INDETERMINATE") as exc_info:
+            validate_srq_section_2_3_consolidated_ssot(tmp_path)
+        if exc_info.value.verdict != "INDETERMINATE":
+            raise AssertionError(f"veredito inesperado: {exc_info.value.verdict!r}")
 
-    # 3. Negativo: regressão de ponteiro em SRQ-v0.1 Seção 2.3 para seção consolidada
+    # 3. Negativo: regressão de ponteiro em SRQ-v0.1 Seção 2.3 para caminho dedicado
     for target, replacement in (
         (
+            "docs/contracts/ARKHE-QGEN-MOLECULAR-SIMULATION-CONTRACT-v0.1.md",
             "docs/contracts/ARKHE-QGEN-EPISTEMIC-AI-GRAPH-CONTRACT-v0.1.md",
-            "docs/contracts/ARKHE-QGEN-MOLECULAR-SIMULATION-CONTRACT-v0.1.md, Seção 5.5",
         ),
         (
+            "docs/contracts/ARKHE-QGEN-EVIDENCE-AND-REPRODUCTION-CONTRACT-v0.1.md",
             "docs/contracts/ARKHE-QGEN-SCIENTIFIC-OBSERVATORY-CONTRACT-v0.1.md",
-            "docs/contracts/ARKHE-QGEN-EVIDENCE-AND-REPRODUCTION-CONTRACT-v0.1.md, Seção 7",
         ),
     ):
         _reset_sandbox()
         srq_dst = tmp_path / CONTRACT_REL_PATH
-        srq_dst.write_text(
-            srq_dst.read_text(encoding="utf-8").replace(target, replacement, 1),
-            encoding="utf-8",
-        )
+        srq_text = srq_dst.read_text(encoding="utf-8")
+        idx = srq_text.find("### 2.3 Os 8 Contratos da Família `ARKHE-QGEN`")
+        head, tail = srq_text[:idx], srq_text[idx:]
+        srq_dst.write_text(head + tail.replace(target, replacement, 2), encoding="utf-8")
         with pytest.raises(EpistemicGuardError, match="INDETERMINATE"):
-            validate_srq_section_2_3_dedicated_ssot_pointers(tmp_path)
+            validate_srq_section_2_3_consolidated_ssot(tmp_path)
 
-    # 4. Negativo: reintrodução de blocos duplicados em QG-3 ou QG-5 deve falhar fechado
-    for host_rel, duplicated_snippet in (
+    # 4. Negativo: remoção de bloco normativo consolidado em QG-3 ou QG-5 deve falhar fechado
+    for host_rel, marker_to_remove in (
         (
             Path("docs/contracts/ARKHE-QGEN-MOLECULAR-SIMULATION-CONTRACT-v0.1.md"),
-            "\n<!-- BEGIN: AI-COVERAGE -->\n",
+            "<!-- BEGIN: AI-COVERAGE -->",
         ),
         (
             Path("docs/contracts/ARKHE-QGEN-EVIDENCE-AND-REPRODUCTION-CONTRACT-v0.1.md"),
-            "\n<!-- BEGIN: QG6-OBSERVATORY-PANEL-RULES -->\n",
+            "<!-- BEGIN: QG6-OBSERVATORY-PANEL-RULES -->",
         ),
     ):
         _reset_sandbox()
         host_dst = tmp_path / host_rel
         host_dst.write_text(
-            host_dst.read_text(encoding="utf-8") + duplicated_snippet,
+            host_dst.read_text(encoding="utf-8").replace(marker_to_remove, "", 1),
             encoding="utf-8",
         )
         with pytest.raises(EpistemicGuardError, match="INDETERMINATE"):
-            validate_srq_section_2_3_dedicated_ssot_pointers(tmp_path)
+            validate_srq_section_2_3_consolidated_ssot(tmp_path)

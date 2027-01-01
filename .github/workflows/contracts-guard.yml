@@ -13,6 +13,8 @@ on:
     paths:
       - 'docs/ARKHE-AGI-GO-V0.1-BASELINE.md'
       - 'docs/contracts/**'
+      - 'docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json'
+      - 'tests/test_asfc_authority_fencing_contract.py'
       - 'docs/contracts/fixtures/aos-post-g0-fixtures-v0.1.json'
       - 'docs/contracts/AOS-PQC-TRANSITION-POLICY-*'
       # Prefixo '**/device/arkhe/**' casa 'device/arkhe/**' na raiz do repositório e evita
@@ -36,7 +38,6 @@ on:
       - 'scripts/verify_android17_phase1_gate.py'
       - 'scripts/verify_android17_spt_txn_and_bridge.py'
       - 'scripts/verify_aos_homologation_package.py'
-      - 'scripts/verify_aos_post_g0_fixtures.py'
       - 'scripts/verify_aos_pqc_transition_policy.py'
       - 'scripts/verify_arkhe_biomedical_contracts.py'
       - 'scripts/verify_arkhe_hardware_contracts.py'
@@ -63,6 +64,8 @@ on:
     paths:
       - 'docs/ARKHE-AGI-GO-V0.1-BASELINE.md'
       - 'docs/contracts/**'
+      - 'docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json'
+      - 'tests/test_asfc_authority_fencing_contract.py'
       - 'docs/contracts/fixtures/aos-post-g0-fixtures-v0.1.json'
       - 'docs/contracts/AOS-PQC-TRANSITION-POLICY-*'
       - '**/device/arkhe/**'
@@ -84,7 +87,6 @@ on:
       - 'scripts/verify_android17_phase1_gate.py'
       - 'scripts/verify_android17_spt_txn_and_bridge.py'
       - 'scripts/verify_aos_homologation_package.py'
-      - 'scripts/verify_aos_post_g0_fixtures.py'
       - 'scripts/verify_aos_pqc_transition_policy.py'
       - 'scripts/verify_arkhe_biomedical_contracts.py'
       - 'scripts/verify_arkhe_hardware_contracts.py'
@@ -181,9 +183,6 @@ jobs:
           python3 -O scripts/verify_aos_homologation_package.py --self-test --json
           python3 -O scripts/verify_aos_homologation_package.py --verify-post-g0-fixtures --json
 
-      - name: Run AOS post-G0 fixtures verifier self-test (fail-closed)
-        run: python3 -O scripts/verify_aos_post_g0_fixtures.py --self-test --json
-
       - name: Run AOS PQC transition policy verifier self-test (fail-closed)
         run: python3 -O scripts/verify_aos_pqc_transition_policy.py --self-test --json
 
@@ -217,9 +216,6 @@ jobs:
       - name: Run Windows 11 & WSL2 qualification gate verifier self-test (fail-closed)
         run: python3 -O scripts/verify_windows11_qualification_gate.py --self-test --json
 
-      - name: Run Juno & WSS endpoint conformance CLI self-check (fail-closed)
-        run: python3 -O tools/juno_wss_conformance.py --self-check
-
       - name: Run Juno & WSS conformance harness self-test (fail-closed)
         run: python3 -O tools/juno_wss_conformance.py --self-test --json
 
@@ -234,6 +230,9 @@ jobs:
 
       - name: Run ARKHE-HARDWARE contract suites under python3 -O (fail-closed)
         run: python3 -O -m pytest tests/test_arkhe_hardware*contract*.py -q
+
+      - name: Run ASFC authority serialization and fencing contract suite under python3 -O (fail-closed)
+        run: python3 -O -m pytest tests/test_asfc_authority_fencing_contract.py -v
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

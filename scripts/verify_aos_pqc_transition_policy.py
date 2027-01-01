@@ -766,61 +766,48 @@ def validate_impacted_contract_references(
                 )
             )
 
-    if not isinstance(wss_contract_doc, str):
-        violations.append(
-            Violation(
-                CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
-                "documento consumidor ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1.md ausente ou inválido",
-            )
-        )
-    else:
-        if WSS_PQC_POLICY_BINDING_RE.search(wss_contract_doc) is None:
+    doc_consumers: tuple[tuple[str, str | None], ...] = (
+        ("ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1.md", wss_contract_doc),
+        ("AOS-WSS-ENDPOINT-CONFORMANCE-v0.1.md", wss_conformance_doc),
+    )
+    for doc_label, doc_text in doc_consumers:
+        if not isinstance(doc_text, str):
             violations.append(
                 Violation(
                     CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
-                    "ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1.md deve declarar explicitamente "
+                    f"documento consumidor {doc_label} ausente ou inválido",
+                )
+            )
+            continue
+        if WSS_PQC_POLICY_BINDING_RE.search(doc_text) is None:
+            violations.append(
+                Violation(
+                    CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+                    f"{doc_label} deve declarar explicitamente "
                     f"{PQC_POLICY_CROSS_REF_KEY}: {CONTRACT_ID!r}",
                 )
             )
-        if CUTOFF_DATE not in wss_contract_doc:
+        if CUTOFF_DATE not in doc_text:
             violations.append(
                 Violation(
                     CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
-                    "ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1.md deve referenciar a data de corte "
+                    f"{doc_label} deve referenciar a data de corte "
                     f"{CUTOFF_DATE!r} de {CONTRACT_ID}",
                 )
             )
-        if "ML-DSA-65" not in wss_contract_doc:
+        if "ML-DSA-65" not in doc_text:
             violations.append(
                 Violation(
                     CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
-                    "ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1.md deve referenciar o perfil alvo "
-                    f"'ML-DSA-65' de {CONTRACT_ID}",
+                    f"{doc_label} deve referenciar o perfil alvo 'ML-DSA-65' de {CONTRACT_ID}",
                 )
             )
 
-    if not isinstance(wss_conformance_doc, str):
-        violations.append(
-            Violation(
-                CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
-                "documento consumidor AOS-WSS-ENDPOINT-CONFORMANCE-v0.1.md ausente ou inválido",
-            )
-        )
-    else:
-        if WSS_PQC_POLICY_BINDING_RE.search(wss_conformance_doc) is None:
-            violations.append(
-                Violation(
-                    CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
-                    "AOS-WSS-ENDPOINT-CONFORMANCE-v0.1.md deve declarar explicitamente "
-                    f"{PQC_POLICY_CROSS_REF_KEY}: {CONTRACT_ID!r}",
-                )
-            )
+    if isinstance(wss_conformance_doc, str):
         for req_marker in (
-            CUTOFF_DATE,
             CODE_ED25519_SIGN_DISALLOWED_POST_2028,
             "HYBRID_ED25519_ML_DSA_65",
             "ML_DSA_65",
-            "ML-DSA-65",
             "legacy-use",
             "legacy-provenance",
         ):
@@ -841,13 +828,7 @@ def _load_impacted_contract_artifacts(
     evidence_schema_path: Path,
     wss_contract_doc_path: Path,
     wss_conformance_doc_path: Path | None = None,
-) -> tuple[
-    dict[str, Any] | None,
-    dict[str, Any] | None,
-    str | None,
-    str | None,
-    list[Violation],
-]:
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None, str | None, str | None, list[Violation]]:
     violations: list[Violation] = []
     homologation_schema: dict[str, Any] | None = None
     evidence_schema: dict[str, Any] | None = None
@@ -900,13 +881,7 @@ def _load_impacted_contract_artifacts(
             )
         )
 
-    return (
-        homologation_schema,
-        evidence_schema,
-        wss_contract_doc,
-        wss_conformance_doc,
-        violations,
-    )
+    return homologation_schema, evidence_schema, wss_contract_doc, wss_conformance_doc, violations
 
 
 def validate_impacted_contract_references_files(
@@ -916,6 +891,11 @@ def validate_impacted_contract_references_files(
     wss_conformance_doc_path: Path | None = None,
 ) -> tuple[Violation, ...]:
     """Carrega os 4 artefatos consumidores e valida referências cruzadas em modo fail-closed."""
+    resolved_wss_conformance_path = (
+        wss_conformance_doc_path
+        if wss_conformance_doc_path is not None
+        else (Path(__file__).resolve().parents[1] / DEFAULT_WSS_CONFORMANCE_DOC_REL)
+    )
     (
         homologation_schema,
         evidence_schema,
@@ -926,7 +906,7 @@ def validate_impacted_contract_references_files(
         homologation_schema_path,
         evidence_schema_path,
         wss_contract_doc_path,
-        wss_conformance_doc_path,
+        resolved_wss_conformance_path,
     )
     violations = list(load_violations)
     violations.extend(
@@ -1191,12 +1171,7 @@ def verify_schema_and_parity_files(
     violations.extend(validate_c14n_profile_parity(schema, c14n_profile))
     violations.extend(validate_normative_document(doc_content))
     violations.extend(
-        validate_impacted_contract_references_files(
-            hom_path,
-            ev_path,
-            wss_path,
-            wss_conf_path,
-        )
+        validate_impacted_contract_references_files(hom_path, ev_path, wss_path, wss_conf_path)
     )
 
     sorted_violations = _dedupe_and_sort_violations(violations)
@@ -1237,10 +1212,7 @@ def verify_evaluation_file(
         wss_conformance_doc_path,
     )
     cross_ref_violations = validate_impacted_contract_references_files(
-        hom_path,
-        ev_path,
-        wss_path,
-        wss_conf_path,
+        hom_path, ev_path, wss_path, wss_conf_path
     )
     return verify_policy_evaluation(
         schema,
@@ -1652,38 +1624,26 @@ def _make_contract_mutation_self_test_cases(
         mutated = copy.deepcopy(homologation_schema)
         mutated.get("x-aos-contract", {}).pop(PQC_POLICY_CROSS_REF_KEY, None)
         return validate_impacted_contract_references(
-            mutated,
-            evidence_schema,
-            wss_contract_doc,
-            wss_conformance_doc,
+            mutated, evidence_schema, wss_contract_doc, wss_conformance_doc
         )
 
     def _evidence_missing_pqc_ref() -> tuple[Violation, ...]:
         mutated = copy.deepcopy(evidence_schema)
         mutated.get("x-aos-contract", {}).pop(PQC_POLICY_CROSS_REF_KEY, None)
         return validate_impacted_contract_references(
-            homologation_schema,
-            mutated,
-            wss_contract_doc,
-            wss_conformance_doc,
+            homologation_schema, mutated, wss_contract_doc, wss_conformance_doc
         )
 
     def _wss_doc_missing_pqc_ref() -> tuple[Violation, ...]:
         mutated = wss_contract_doc.replace(CONTRACT_ID, "REMOVED_POLICY")
         return validate_impacted_contract_references(
-            homologation_schema,
-            evidence_schema,
-            mutated,
-            wss_conformance_doc,
+            homologation_schema, evidence_schema, mutated, wss_conformance_doc
         )
 
     def _wss_conformance_doc_missing_pqc_ref() -> tuple[Violation, ...]:
         mutated = wss_conformance_doc.replace(CONTRACT_ID, "REMOVED_POLICY")
         return validate_impacted_contract_references(
-            homologation_schema,
-            evidence_schema,
-            wss_contract_doc,
-            mutated,
+            homologation_schema, evidence_schema, wss_contract_doc, mutated
         )
 
     return (

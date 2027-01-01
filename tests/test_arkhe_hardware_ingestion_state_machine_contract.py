@@ -121,6 +121,8 @@ def _validate_record(schema: dict[str, Any], record: dict[str, Any]) -> list[str
             errors.append(f"$: transição proibida {from_s!r} -> {to_s!r}")
         gs = record.get("gate_status", {})
         bc = record.get("blocking_codes", [])
+        if isinstance(bc, list) and len(bc) != len(set(bc)):
+            errors.append("$.blocking_codes: itens duplicados proibidos")
         if to_s == "INDEPENDENTLY_ACCEPTED":
             if not all(
                 gs.get(k) is True

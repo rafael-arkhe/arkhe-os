@@ -1,0 +1,225 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/qgen/v1/ARKHE-QGEN-GENOMIC-DATASET-001.schema.json",
+  "title": "ARKHE-QGEN-GENOMIC-DATASET-001 — Contrato de Dados Canônico GENOMIC_DATASET (QG-1)",
+  "description": "Contrato normativo fechado em JSON Schema Draft 2020-12 para o objeto de interoperabilidade GENOMIC_DATASET no domínio QG-1 do observatório ARKHE-QGEN. Exige integralmente os 15 campos mínimos obrigatórios com fechamento recursivo (additionalProperties: false), métricas de QC em inteiros/basis points sem floats brutos e preservação das travas IMPLEMENTATION=NOT_AUTHORIZED e HUMAN_GENOMIC_DATA=NOT_AUTHORIZED.",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-QGEN-GENOMIC-DATASET-001",
+    "gate": "QG-1",
+    "version": "0.1.0",
+    "epistemic_status": "SPECIFIED",
+    "source_document": "docs/contracts/ARKHE-QGEN-GENOMICS-PIPELINE-CONTRACT-v0.1.md",
+    "invariants": [
+      "QG1-I01",
+      "QG1-I03",
+      "QG1-I04",
+      "QG1-I07",
+      "QG1-I10",
+      "QG-I01",
+      "QG-I06"
+    ],
+    "prohibitions": {
+      "IMPLEMENTATION": "NOT_AUTHORIZED",
+      "HUMAN_GENOMIC_DATA": "NOT_AUTHORIZED",
+      "CLINICAL_DIAGNOSTIC_USE": "PROHIBITED",
+      "WETLAB_AUTONOMOUS_EXECUTION": "PROHIBITED",
+      "CLASSICAL_BASELINE": "NOT_IMPLEMENTED",
+      "MOLECULAR_SIMULATION": "NOT_AUTHORIZED",
+      "FREEZE": "NOT_AUTHORIZED"
+    },
+    "boundary_rule": "Contrato de dados fechado GENOMIC_DATASET (QG-1): exige todos os 15 campos mínimos obrigatórios com additionalProperties: false, proíbe ponto flutuante bruto nas métricas de QC, mantém IMPLEMENTATION=NOT_AUTHORIZED e HUMAN_GENOMIC_DATA=NOT_AUTHORIZED e preserva consumo somente leitura dos schemas AOS canônicos.",
+    "format_policy": {
+      "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+      "draft_2020_12_annotation_trap_mitigated": true
+    },
+    "immutable_contract_refs": {
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "provenance": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
+      "data_governance": "https://arkhe.computer/schemas/qgen/v1/ARKHE-QGEN-DATA-GOVERNANCE-001.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "dataset_id",
+    "schema_version",
+    "sample_pseudonym_id",
+    "organism_taxon_id",
+    "reference_genome_build",
+    "reference_genome_digest",
+    "data_format",
+    "sequencing_platform",
+    "read_layout",
+    "coordinate_system",
+    "quality_metrics_summary",
+    "content_digest_sha256",
+    "provenance_record_uri",
+    "consent_and_privacy_scope",
+    "created_at_utc"
+  ],
+  "properties": {
+    "dataset_id": {
+      "$ref": "#/$defs/StableIdentifier",
+      "description": "Identificador imutável e único (UUID/URN estável) do conjunto de dados genômicos."
+    },
+    "schema_version": {
+      "$ref": "#/$defs/Semver",
+      "description": "Versão exata (semver) do contrato de dados GENOMIC_DATASET aplicada."
+    },
+    "sample_pseudonym_id": {
+      "$ref": "#/$defs/OpaquePseudonym",
+      "description": "Identificador pseudonimizado e opaco da amostra biológica, sem PII direta."
+    },
+    "organism_taxon_id": {
+      "type": "string",
+      "pattern": "^NCBITaxon:[1-9][0-9]*$",
+      "description": "Identificador taxonômico explícito (NCBITaxon:*) do organismo de origem da amostra."
+    },
+    "reference_genome_build": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Identificador canônico da montagem do genoma de referência utilizado (ex.: GRCh38, T2T-CHM13)."
+    },
+    "reference_genome_digest": {
+      "$ref": "#/$defs/Sha256PrefixedDigest",
+      "description": "Digest criptográfico SHA-256 do arquivo FASTA de referência fixado."
+    },
+    "data_format": {
+      "type": "string",
+      "enum": [
+        "FASTA",
+        "FASTQ",
+        "SAM",
+        "BAM",
+        "CRAM",
+        "BED"
+      ],
+      "description": "Formato fechado do artefato genômico transportado pelo dataset."
+    },
+    "sequencing_platform": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Plataforma ou tecnologia de sequenciamento (ex.: ILLUMINA, PACBIO_HIFI, ONT)."
+    },
+    "read_layout": {
+      "type": "string",
+      "enum": [
+        "SINGLE_END",
+        "PAIRED_END",
+        "LONG_READ",
+        "REFERENCE_ONLY"
+      ],
+      "description": "Disposição estrutural das leituras ou indicação de sequência de referência."
+    },
+    "coordinate_system": {
+      "type": "string",
+      "enum": [
+        "ZERO_BASED_HALF_OPEN",
+        "ONE_BASED_CLOSED",
+        "UNALIGNED"
+      ],
+      "description": "Sistema de coordenadas explícito para eliminar ambiguidade entre BED, SAM/BAM e VCF."
+    },
+    "quality_metrics_summary": {
+      "$ref": "#/$defs/QualityMetricsSummary",
+      "description": "Resumo determinístico de controle de qualidade em inteiros e basis points (sem floats brutos)."
+    },
+    "content_digest_sha256": {
+      "$ref": "#/$defs/Sha256PrefixedDigest",
+      "description": "Digest criptográfico SHA-256 do conteúdo integral do artefato genômico."
+    },
+    "provenance_record_uri": {
+      "$ref": "#/$defs/ImmutableUri",
+      "description": "Referência URI/URN imutável e auditável para a cadeia de custódia e proveniência."
+    },
+    "consent_and_privacy_scope": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Escopo fechado de consentimento, finalidade permitida e restrição de privacidade aplicável (GEN-07)."
+    },
+    "created_at_utc": {
+      "$ref": "#/$defs/UtcTimestamp",
+      "description": "Carimbo temporal UTC (RFC 3339 estrito com sufixo Z) de selagem do registro GENOMIC_DATASET."
+    }
+  },
+  "$defs": {
+    "StableIdentifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[A-Za-z0-9._:/-]+$"
+    },
+    "Semver": {
+      "type": "string",
+      "minLength": 5,
+      "maxLength": 64,
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([+-][A-Za-z0-9.-]+)?$"
+    },
+    "OpaquePseudonym": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    },
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": ".*\\S.*"
+    },
+    "Sha256PrefixedDigest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "ImmutableUri": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 512,
+      "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:[^\\s]+$"
+    },
+    "UtcTimestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$"
+    },
+    "QualityMetricsSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "description": "Métricas determinísticas de QC expressas exclusivamente em inteiros e basis points (0..10000).",
+      "properties": {
+        "read_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "coverage_x_bps": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "median_phred": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 93
+        },
+        "q30_bps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "gc_bps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "ambiguous_n_bps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "mean_read_length_bp": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

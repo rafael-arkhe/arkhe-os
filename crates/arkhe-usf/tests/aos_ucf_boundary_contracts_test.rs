@@ -138,6 +138,16 @@ fn is_semver(s: &str) -> bool {
     true
 }
 
+fn is_post_2028_year_prefix(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    bytes.len() >= 5
+        && bytes[4] == b'-'
+        && bytes[..4].iter().all(u8::is_ascii_digit)
+        && s[..4]
+            .parse::<u32>()
+            .is_ok_and(|year| (2028..=9999).contains(&year))
+}
+
 fn matches_supported_pattern(pattern: &str, value: &str) -> Result<bool, String> {
     match pattern {
         r".*\S.*" => Ok(value.chars().any(|ch| !ch.is_whitespace())),
@@ -146,10 +156,17 @@ fn matches_supported_pattern(pattern: &str, value: &str) -> Result<bool, String>
         r"^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$" => Ok(is_semver(value)),
         r"^sha256:[0-9a-f]{64}$" => Ok(is_prefixed_digest(value, false)),
         r"^(sha256|blake3):[0-9a-f]{64}$" => Ok(is_prefixed_digest(value, true)),
+        r"^[0-9a-f]{6618}$" => Ok(is_lower_hex_exact(value, 6618)),
+        r"^[0-9a-f]{3904}$" => Ok(is_lower_hex_exact(value, 3904)),
+        r"^[0-9a-f]{128}$" => Ok(is_lower_hex_exact(value, 128)),
+        r"^[0-9a-f]{64}$" => Ok(is_lower_hex_exact(value, 64)),
         r"^[0-9a-f]{32}$" => Ok(is_lower_hex_exact(value, 32)),
         r"^[0-9a-f]{16}$" => Ok(is_lower_hex_exact(value, 16)),
         r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?Z$" => {
             Ok(is_utc_iso_z(value))
+        }
+        r"^(202[89]|20[3-9][0-9]|2[1-9][0-9]{2}|[3-9][0-9]{3})-" => {
+            Ok(is_post_2028_year_prefix(value))
         }
         other => Err(format!(
             "padrão regex não suportado pelo validador fail-closed: '{other}'"
@@ -2966,13 +2983,13 @@ fn psdl_and_arbitration_schemas_compile_and_reject_n001_n004() {
         "record_digest",
     );
 
-    // Fragmentos PSDL-T001..T026 materializados e verificados em CI (sem flag obsoleta NOT_RUN),
+    // Fragmentos PSDL-T001..T052 materializados e verificados em CI (sem flag obsoleta NOT_RUN),
     // mantendo IMPLEMENTATION_NOT_AUTHORIZED e FREEZE_NOT_AUTHORIZED.
     assert_eq!(
         psdl_schema
             .pointer("/x-aos-contract/deferred_fragments/range")
             .and_then(Value::as_str),
-        Some("PSDL-T001..T026")
+        Some("PSDL-T001..T052")
     );
     assert_eq!(
         psdl_schema

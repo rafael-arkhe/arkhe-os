@@ -7,6 +7,7 @@
     "contract_id": "ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001",
     "architecture_ref": "ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1",
     "semantic_resolutions_ref": "ARKHE-BIOMEDICAL-SCHEMA-SEMANTIC-RESOLUTIONS-v0.1",
+    "deployment_guide_ref": "ARKHE-BIOMEDICAL-SCHEMA-DEPLOYMENT-GUIDE-v0.1",
     "resolutions_aligned": [
       "F03",
       "F06"
@@ -93,6 +94,7 @@
   },
   "type": "object",
   "additionalProperties": false,
+  "unevaluatedProperties": false,
   "required": [
     "schema_version",
     "contract_id",
@@ -448,6 +450,7 @@
     "DHT_ACQUISITION_RECORD": {
       "type": "object",
       "additionalProperties": false,
+      "unevaluatedProperties": false,
       "description": "Registro fechado de aquisição DHT com 12 grupos obrigatórios de metadados, codificação sem float (AOS-JSON-C14N-1), separação estrita wear_time_ratio != received_data_ratio e exclusão fail-closed de quality_flag=FAIL da análise primária.",
       "required": [
         "record_type",
@@ -1206,13 +1209,16 @@
         "results_and_uncertainty": {
           "type": "object",
           "additionalProperties": false,
+          "unevaluatedProperties": false,
           "required": [
             "observed_drift_ppm",
             "max_allowed_drift_ppm",
             "drift_exceeds_threshold",
             "uncertainty_ci_lower_ppm",
             "uncertainty_ci_upper_ppm",
-            "confidence_level_ppm"
+            "confidence_level_ppm",
+            "correlation_only",
+            "agreement_metric_present"
           ],
           "properties": {
             "observed_drift_ppm": {
@@ -1232,8 +1238,37 @@
             },
             "confidence_level_ppm": {
               "$ref": "#/$defs/PartsPerMillionInt"
+            },
+            "correlation_only": {
+              "type": "boolean",
+              "description": "Indica quando apenas métricas de correlação isolada foram reportadas; correlação isolada não satisfaz concordância para equivalência."
+            },
+            "agreement_metric_present": {
+              "type": "boolean",
+              "description": "Indica presença de métrica explícita de concordância (ex.: Bland-Altman/LoA, CCC ou ICC com viés); obrigatório true para equivalence_verdict=EQUIVALENT."
             }
-          }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "correlation_only": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "correlation_only"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "agreement_metric_present": {
+                    "const": false
+                  }
+                }
+              }
+            }
+          ]
         },
         "denominators_and_coverage": {
           "type": "object",
@@ -1306,6 +1341,7 @@
             "equivalence_verdict",
             "protocol_outcome",
             "destination_inheritance_blocked",
+            "destination_cou_status",
             "source_cou_downgraded"
           ],
           "properties": {
@@ -1330,6 +1366,15 @@
             },
             "destination_inheritance_blocked": {
               "type": "boolean"
+            },
+            "destination_cou_status": {
+              "type": "string",
+              "enum": [
+                "NOT_ESTABLISHED",
+                "PENDING_INDEPENDENT_REVIEW",
+                "SCOPED_BRIDGING_CANDIDATE"
+              ],
+              "description": "Estado do COU de destino após o teste de ponte; permanece obrigatoriamente NOT_ESTABLISHED em NOT_EQUIVALENT ou INSUFFICIENT_EVIDENCE (ou deriva acima do limite), sem jamais implicar qualificação clínica."
             },
             "source_cou_downgraded": {
               "type": "boolean",
@@ -1384,6 +1429,7 @@
     "BRIDGING_TEST_RECORD": {
       "type": "object",
       "additionalProperties": false,
+      "unevaluatedProperties": false,
       "description": "Registro fechado de teste de ponte/comparabilidade estruturado em 13 grupos conceituais (F06), com 9 classes de mudança e 5 fases (DB-I06), codificação sem float (AOS-JSON-C14N-1) e bloqueio fail-closed de herança ao COU de destino sem apagar ou rebaixar o COU de origem em NOT_EQUIVALENT, INSUFFICIENT_EVIDENCE ou deriva acima do limite (DB-I07).",
       "required": [
         "record_type",
@@ -1493,6 +1539,9 @@
                       "destination_inheritance_blocked": {
                         "const": true
                       },
+                      "destination_cou_status": {
+                        "const": "NOT_ESTABLISHED"
+                      },
                       "source_cou_downgraded": {
                         "const": false
                       }
@@ -1523,6 +1572,53 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "bridging_groups": {
+                "properties": {
+                  "bridging_conclusion": {
+                    "properties": {
+                      "equivalence_verdict": {
+                        "enum": [
+                          "EQUIVALENT",
+                          "EQUIVALENT_WITH_CALIBRATION_OFFSET"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "equivalence_verdict"
+                    ]
+                  }
+                },
+                "required": [
+                  "bridging_conclusion"
+                ]
+              }
+            },
+            "required": [
+              "bridging_groups"
+            ]
+          },
+          "then": {
+            "properties": {
+              "bridging_groups": {
+                "properties": {
+                  "results_and_uncertainty": {
+                    "properties": {
+                      "correlation_only": {
+                        "const": false
+                      },
+                      "agreement_metric_present": {
+                        "const": true
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       ]
     },
@@ -1544,7 +1640,10 @@
         "NOT_ASSESSED",
         "UNMITIGATED_DISPARITY"
       ],
-      "description": "Vocabulário fechado de 5 estados de disparidade (F06): distingue explicitamente NO_DISPARITY_DETECTED_WITHIN_POWER de INSUFFICIENT_EVIDENCE e NOT_ASSESSED (ausência de significância != ausência de diferença) e sinaliza UNMITIGATED_DISPARITY quando não mitigada."
+      "not": {
+        "const": "EQUITABLE"
+      },
+      "description": "Vocabulário fechado de 5 estados de disparidade (F06): distingue explicitamente NO_DISPARITY_DETECTED_WITHIN_POWER de INSUFFICIENT_EVIDENCE e NOT_ASSESSED (ausência de significância != ausência de diferença), sinaliza UNMITIGATED_DISPARITY quando não mitigada e bloqueia fail-closed o veredito universal EQUITABLE."
     },
     "StratificationAxis": {
       "type": "string",
@@ -1846,6 +1945,10 @@
           "required": [
             "total_target_units",
             "total_observed_units",
+            "eligible_count",
+            "observed_count",
+            "analyzed_count",
+            "unit_of_analysis",
             "evaluated_subgroups_count",
             "underpowered_subgroups_count"
           ],
@@ -1855,6 +1958,22 @@
             },
             "total_observed_units": {
               "$ref": "#/$defs/SafeNonNegativeInt"
+            },
+            "eligible_count": {
+              "$ref": "#/$defs/SafeNonNegativeInt",
+              "description": "Contagem de unidades elegíveis na população-alvo (reconciliada por eligible_count >= observed_count >= analyzed_count)."
+            },
+            "observed_count": {
+              "$ref": "#/$defs/SafeNonNegativeInt",
+              "description": "Contagem de unidades efetivamente observadas (reconciliada por eligible_count >= observed_count >= analyzed_count)."
+            },
+            "analyzed_count": {
+              "$ref": "#/$defs/SafeNonNegativeInt",
+              "description": "Contagem de unidades incluídas na análise de viés (reconciliada por eligible_count >= observed_count >= analyzed_count)."
+            },
+            "unit_of_analysis": {
+              "$ref": "#/$defs/Identifier",
+              "description": "Unidade de análise explícita e inequívoca dos denominadores (ex.: SYNTHETIC_PARTICIPANT, PARTICIPANT, RECORDING_SESSION, OBSERVATION_WINDOW)."
             },
             "evaluated_subgroups_count": {
               "$ref": "#/$defs/PositiveSafeInt"
@@ -2030,6 +2149,7 @@
     "BIAS_AUDIT_RECORD": {
       "type": "object",
       "additionalProperties": false,
+      "unevaluatedProperties": false,
       "description": "Registro fechado de auditoria de viés em subgrupos estruturado em 12 grupos conceituais com vocabulário de 5 estados de disparidade (F06), obrigatório em B3–B6, codificado sem float (AOS-JSON-C14N-1), impondo INSUFFICIENT_EVIDENCE sem omissão abaixo de minimum_subgroup_size e bloqueio de promoção sob DISPARITY_FOUND ou UNMITIGATED_DISPARITY (DB-I08/DB-I09/DB-I10).",
       "required": [
         "record_type",

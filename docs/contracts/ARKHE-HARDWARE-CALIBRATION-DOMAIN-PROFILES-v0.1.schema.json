@@ -110,7 +110,9 @@
           "SATURATED_8BIT_OPEN_RESERVOIR_ELECTROKINETIC_BENCH",
           "SYNTHETIC_PNL_FASTICA_WITHOUT_LEO_HIL",
           "SYNTHETIC_LOSS_BENCH_MODBUS_GATEWAY_WITHOUT_EMC_AUTH",
-          "ISOLATED_LAB_MV_CABLE_SPLICE_STANDARDS_REVIEW"
+          "ISOLATED_LAB_MV_CABLE_SPLICE_STANDARDS_REVIEW",
+          "ZHAO_2025_BENCH_WITHOUT_ACCREDITED_H04_METROLOGY",
+          "MV_CABLE_SPLICE_BENCH_ONLY_WITHOUT_FIELD_QUALIFICATION"
         ],
         "mandatory_domain_controls": [
           "marginalized_info_gating_enforced",
@@ -126,7 +128,9 @@
           "multi_slave_noisy_rs485_field_verified",
           "emc_esd_and_crypto_auth_verified",
           "localized_splice_vs_global_tan_delta_separated",
-          "vlf_vs_50hz_dac_pd_attenuation_and_compound_stress_logged"
+          "vlf_vs_50hz_dac_pd_attenuation_and_compound_stress_logged",
+          "zhao_2025_h04_independent_metrology_verified",
+          "mv_cable_splice_field_qualification_verified"
         ]
       },
       "H05": {
@@ -280,6 +284,37 @@
             "vlf_vs_50hz_dac_pd_attenuation_and_compound_stress_logged"
           ],
           "description": "Revisão normativa ou medição laboratorial isolada de emenda de cabo de média tensão (MV) sem separação entre emenda localizada e tan delta global (H04/P6); bloqueada para promoção H4–H6 e exige separação de tan delta localizado vs. global e registro de atenuação PD VLF vs. 50 Hz/DAC e estresse composto."
+        },
+        {
+          "classification": "ZHAO_2025_BENCH_WITHOUT_ACCREDITED_H04_METROLOGY",
+          "source_reference": "Zhao 2025 (H04)",
+          "affected_domains": [
+            "H04"
+          ],
+          "max_maturity_state": "H3_LAB_PROTOTYPE",
+          "h4_plus_eligible": false,
+          "required_controls": [
+            "zhao_2025_h04_independent_metrology_verified"
+          ],
+          "description": "Evidência experimental de bancada de Zhao 2025 no domínio H04 sem certificação metrológica independente acreditada; bloqueada para promoção H4–H6."
+        },
+        {
+          "classification": "MV_CABLE_SPLICE_BENCH_ONLY_WITHOUT_FIELD_QUALIFICATION",
+          "source_reference": "Mingotti 2025 (H04/P6 — IEEE Std 404-2022 / IEC 60502-4)",
+          "affected_domains": [
+            "H04"
+          ],
+          "protocol_stage": "P6",
+          "normative_standards": [
+            "IEEE_STD_404_2022",
+            "IEC_60502_4"
+          ],
+          "max_maturity_state": "H3_LAB_PROTOTYPE",
+          "h4_plus_eligible": false,
+          "required_controls": [
+            "mv_cable_splice_field_qualification_verified"
+          ],
+          "description": "Ensaio de bancada de emendas de cabos de média tensão (Mingotti 2025, H04/P6) sob IEEE Std 404-2022 ou IEC 60502-4 sem qualificação de campo acreditada; bloqueada para promoção H4–H6."
         }
       ]
     },
@@ -807,6 +842,12 @@
               },
               "vlf_vs_50hz_dac_pd_attenuation_and_compound_stress_logged": {
                 "const": true
+              },
+              "zhao_2025_h04_independent_metrology_verified": {
+                "const": true
+              },
+              "mv_cable_splice_field_qualification_verified": {
+                "const": true
               }
             }
           }
@@ -890,7 +931,9 @@
               "IDEAL_RAYTRACING_OR_ISC_ONLY_PV_PROTOTYPE",
               "SYNTHETIC_PNL_FASTICA_WITHOUT_LEO_HIL",
               "SYNTHETIC_LOSS_BENCH_MODBUS_GATEWAY_WITHOUT_EMC_AUTH",
-              "ISOLATED_LAB_MV_CABLE_SPLICE_STANDARDS_REVIEW"
+              "ISOLATED_LAB_MV_CABLE_SPLICE_STANDARDS_REVIEW",
+              "ZHAO_2025_BENCH_WITHOUT_ACCREDITED_H04_METROLOGY",
+              "MV_CABLE_SPLICE_BENCH_ONLY_WITHOUT_FIELD_QUALIFICATION"
             ]
           }
         },
@@ -1077,6 +1120,8 @@
         "SYNTHETIC_PNL_FASTICA_WITHOUT_LEO_HIL",
         "SYNTHETIC_LOSS_BENCH_MODBUS_GATEWAY_WITHOUT_EMC_AUTH",
         "ISOLATED_LAB_MV_CABLE_SPLICE_STANDARDS_REVIEW",
+        "ZHAO_2025_BENCH_WITHOUT_ACCREDITED_H04_METROLOGY",
+        "MV_CABLE_SPLICE_BENCH_ONLY_WITHOUT_FIELD_QUALIFICATION",
         "ACCREDITED_PHYSICAL_MEASUREMENT",
         "INDEPENDENT_METROLOGY_REPORT",
         "PILOT_LOT_QUALIFICATION_DATA",
@@ -1370,7 +1415,9 @@
         "multi_slave_noisy_rs485_field_verified",
         "emc_esd_and_crypto_auth_verified",
         "localized_splice_vs_global_tan_delta_separated",
-        "vlf_vs_50hz_dac_pd_attenuation_and_compound_stress_logged"
+        "vlf_vs_50hz_dac_pd_attenuation_and_compound_stress_logged",
+        "zhao_2025_h04_independent_metrology_verified",
+        "mv_cable_splice_field_qualification_verified"
       ],
       "properties": {
         "marginalized_info_gating_enforced": {
@@ -1453,6 +1500,14 @@
         "vlf_vs_50hz_dac_pd_attenuation_and_compound_stress_logged": {
           "type": "boolean",
           "description": "Exige registro explícito da atenuação de descargas parciais (PD) entre VLF e 50 Hz/DAC e dos estresses compostos em cabos MV (obrigatório true em H04)."
+        },
+        "zhao_2025_h04_independent_metrology_verified": {
+          "type": "boolean",
+          "description": "Exige certificação metrológica independente acreditada para resultados de bancada H04 frente à trava de Zhao 2025 (obrigatório true em H04)."
+        },
+        "mv_cable_splice_field_qualification_verified": {
+          "type": "boolean",
+          "description": "Exige qualificação de campo acreditada sob IEEE Std 404-2022 / IEC 60502-4 para emendas de cabos de média tensão em P6 frente à trava de Mingotti 2025 (obrigatório true em H04)."
         }
       }
     },

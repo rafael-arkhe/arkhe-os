@@ -85,7 +85,7 @@ const HOMOLOGATION_PROMOTED_STATES: [&str; 7] = [
     "CONFORMANCE_VERIFIED",
 ];
 
-const EXPECTED_H0_PROTOCOLS: [(&str, &str, &str); 51] = [
+const EXPECTED_H0_PROTOCOLS: [(&str, &str, &str); 83] = [
     // Onda 1 (11 protocolos)
     ("UCF-NET-001", "PSDL-T001", "TCP"),
     ("UCF-NET-002", "PSDL-T002", "UDP"),
@@ -143,6 +143,67 @@ const EXPECTED_H0_PROTOCOLS: [(&str, &str, &str); 51] = [
     ("UCF-API-011", "PSDL-T050", "WS-Security"),
     ("UCF-API-002", "PSDL-T051", "HTTPS"),
     ("UCF-API-005", "PSDL-T052", "REST"),
+    // Onda 4 — fechamento 100% do plano P8 (9 protocolos: PSDL-T053..T061)
+    ("UCF-API-012", "PSDL-T053", "WS-Trust"),
+    ("UCF-API-013", "PSDL-T054", "WS-SecureConversation"),
+    ("UCF-ID-002", "PSDL-T055", "OpenID Connect"),
+    ("UCF-ID-007", "PSDL-T056", "ACME"),
+    ("UCF-ID-008", "PSDL-T057", "WebAuthn"),
+    ("UCF-ID-009", "PSDL-T058", "FIDO2"),
+    ("UCF-ID-010", "PSDL-T059", "Kerberos"),
+    ("UCF-ID-011", "PSDL-T060", "LDAP"),
+    ("UCF-ID-013", "PSDL-T061", "SAML"),
+    // Onda 4 — fechamento 100% da família UCF-FIN (1 protocolo: PSDL-T062)
+    ("UCF-FIN-004", "PSDL-T062", "MQ"),
+    // Onda 4 — núcleo R3 UCF-NET (6 protocolos: PSDL-T063..T068)
+    ("UCF-NET-004", "PSDL-T063", "TLS"),
+    ("UCF-NET-005", "PSDL-T064", "WireGuard"),
+    ("UCF-NET-013", "PSDL-T065", "WebSocket"),
+    ("UCF-NET-014", "PSDL-T066", "WebSocket Secure (WSS)"),
+    ("UCF-NET-015", "PSDL-T067", "WebRTC"),
+    ("UCF-NET-016", "PSDL-T068", "WebTransport"),
+    // Onda 4 — núcleo R3 UCF-API (7 protocolos: PSDL-T069..T075)
+    ("UCF-API-001", "PSDL-T069", "HTTP"),
+    ("UCF-API-003", "PSDL-T070", "HTTP/2"),
+    ("UCF-API-004", "PSDL-T071", "HTTP/3"),
+    ("UCF-API-006", "PSDL-T072", "JSON-RPC"),
+    ("UCF-API-009", "PSDL-T073", "GraphQL"),
+    ("UCF-API-010", "PSDL-T074", "SOAP"),
+    ("UCF-API-015", "PSDL-T075", "WS-AtomicTransaction"),
+    // Onda 4 — núcleo R3 UCF-P2P e bridges Web3 (9 protocolos: PSDL-T076..T084)
+    ("UCF-P2P-012", "PSDL-T076", "Arweave"),
+    ("UCF-P2P-013", "PSDL-T077", "Swarm"),
+    ("UCF-P2P-016", "PSDL-T078", "WalletConnect v2"),
+    ("UCF-P2P-021", "PSDL-T079", "Chainlink CCIP"),
+    ("UCF-P2P-022", "PSDL-T080", "LayerZero v2"),
+    ("UCF-P2P-023", "PSDL-T081", "Wormhole"),
+    ("UCF-P2P-024", "PSDL-T082", "Hyperlane"),
+    ("UCF-P2P-025", "PSDL-T083", "Axelar"),
+    ("UCF-P2P-026", "PSDL-T084", "Ethereum JSON-RPC"),
+];
+
+const EXPECTED_WAVE4_P8_PSDS: [&str; 9] = [
+    "PSDL-T053",
+    "PSDL-T054",
+    "PSDL-T055",
+    "PSDL-T056",
+    "PSDL-T057",
+    "PSDL-T058",
+    "PSDL-T059",
+    "PSDL-T060",
+    "PSDL-T061",
+];
+
+const EXPECTED_WAVE4_P2P_PSDS: [&str; 9] = [
+    "PSDL-T076",
+    "PSDL-T077",
+    "PSDL-T078",
+    "PSDL-T079",
+    "PSDL-T080",
+    "PSDL-T081",
+    "PSDL-T082",
+    "PSDL-T083",
+    "PSDL-T084",
 ];
 
 const EXPECTED_WAVE3_R4_PSDS: [&str; 17] = [
@@ -1121,9 +1182,9 @@ fn validate_catalog_psdl_fixture_cross_refs(
         .ok_or_else(|| {
             "FAIL_CLOSED: positive_psds ausente em ARKHE-OS-PSDL-FIXTURES-v0.1.json".to_string()
         })?;
-    if positive_psds.len() != 52 {
+    if positive_psds.len() != 84 {
         return Err(format!(
-            "FAIL_CLOSED: esperadas 52 PSDs positivas em ARKHE-OS-PSDL-FIXTURES-v0.1.json, obtidas {}",
+            "FAIL_CLOSED: esperadas 84 PSDs positivas em ARKHE-OS-PSDL-FIXTURES-v0.1.json, obtidas {}",
             positive_psds.len()
         ));
     }
@@ -1291,23 +1352,23 @@ fn validates_canonical_ucf_protocol_catalog_and_core_contract_refs() {
     validate_catalog_semantics(&schema, &catalog)
         .unwrap_or_else(|err| panic!("catálogo canônico UCF falhou validação fail-closed: {err}"));
 
-    // Guarda cruzada fail-closed: 52/52 psd_ref concretos (51 protocols[*] + TAX-CORR-16)
+    // Guarda cruzada fail-closed: 84/84 psd_ref concretos (83 protocols[*] + TAX-CORR-16)
     // devem existir em ARKHE-OS-PSDL-FIXTURES-v0.1.json com declaration_digest idêntico.
     let psdl_fixtures = load_json(PSDL_FIXTURES_REL_PATH);
     validate_catalog_psdl_fixture_cross_refs(&catalog, &psdl_fixtures).unwrap_or_else(|err| {
         panic!("guarda cruzada Catálogo UCF <-> Fixtures PSDL falhou: {err}")
     });
 
-    // Verifica Ondas 1+2+3 de homologação H0: exatamente 51/138 (36.96%) em H0 (DISCOVERED)
-    // com PSDL-T001..T011 e PSDL-T013..T052, 87/138 em NOT_ASSESSED com PENDING_PSD,
-    // e 100% de correspondência de digest com as 52 PSDs positivas (51 catálogo + C2PA em TAX-CORR-16)
+    // Verifica Ondas 1+2+3+4 de homologação H0: exatamente 83/138 (60.14%) em H0 (DISCOVERED)
+    // com PSDL-T001..T011 e PSDL-T013..T084, 55/138 em NOT_ASSESSED com PENDING_PSD,
+    // e 100% de correspondência de digest com as 84 PSDs positivas (83 catálogo + C2PA em TAX-CORR-16)
     let positive_psds = psdl_fixtures["positive_psds"]
         .as_array()
         .expect("ARKHE-OS-PSDL-FIXTURES-v0.1.json deve declarar positive_psds");
     assert_eq!(
         positive_psds.len(),
-        52,
-        "fixtures PSDL devem conter exatamente 52 PSDs positivas (PSDL-T001..T052)"
+        84,
+        "fixtures PSDL devem conter exatamente 84 PSDs positivas (PSDL-T001..T084)"
     );
     let psds_by_id: BTreeMap<&str, &Value> = positive_psds
         .iter()
@@ -1319,11 +1380,16 @@ fn validates_canonical_ucf_protocol_catalog_and_core_contract_refs() {
     let mut pending_count = 0usize;
     let mut r4_total = 0usize;
     let mut r4_not_assessed: Vec<&str> = Vec::new();
+    let mut p8_not_assessed: Vec<&str> = Vec::new();
+    let mut fin_not_assessed: Vec<&str> = Vec::new();
     for rec in protocols {
         let pid = rec["protocol_id"].as_str().unwrap();
         let is_r4 = rec["operation_classes"]
             .as_array()
             .is_some_and(|arr| arr.iter().any(|c| c.as_str() == Some("R4")));
+        let is_p8_or_id =
+            rec["layer"].as_str() == Some("P8") || rec["domain"].as_str() == Some("UCF-ID");
+        let is_fin = rec["domain"].as_str() == Some("UCF-FIN");
         if is_r4 {
             r4_total += 1;
         }
@@ -1337,6 +1403,12 @@ fn validates_canonical_ucf_protocol_catalog_and_core_contract_refs() {
                 if is_r4 {
                     r4_not_assessed.push(pid);
                 }
+                if is_p8_or_id {
+                    p8_not_assessed.push(pid);
+                }
+                if is_fin {
+                    fin_not_assessed.push(pid);
+                }
                 pending_count += 1;
             }
             other => panic!("estado inesperado no catálogo canônico para '{pid}': '{other}'"),
@@ -1344,10 +1416,10 @@ fn validates_canonical_ucf_protocol_catalog_and_core_contract_refs() {
     }
     assert_eq!(
         h0_records.len(),
-        51,
-        "Ondas 1+2+3 H0 devem conter exatamente 51/138 (36.96%) protocolos homologados em H0"
+        83,
+        "Ondas 1+2+3+4 H0 devem conter exatamente 83/138 (60.14%) protocolos homologados em H0"
     );
-    assert_eq!(pending_count, 87);
+    assert_eq!(pending_count, 55);
     assert_eq!(
         r4_total, 27,
         "catálogo UCF deve conter exatamente 27 protocolos com classe R4"
@@ -1355,6 +1427,14 @@ fn validates_canonical_ucf_protocol_catalog_and_core_contract_refs() {
     assert!(
         r4_not_assessed.is_empty(),
         "Onda 3 H0 exige 0 protocolos R4 em NOT_ASSESSED, mas restam: {r4_not_assessed:?}"
+    );
+    assert!(
+        p8_not_assessed.is_empty(),
+        "Onda 4 H0 exige 0 protocolos P8/UCF-ID em NOT_ASSESSED, mas restam: {p8_not_assessed:?}"
+    );
+    assert!(
+        fin_not_assessed.is_empty(),
+        "Onda 4 H0 exige 0 protocolos UCF-FIN em NOT_ASSESSED, mas restam: {fin_not_assessed:?}"
     );
 
     for (expected_pid, expected_psd_id, expected_name) in EXPECTED_H0_PROTOCOLS {
@@ -1459,6 +1539,53 @@ fn validates_canonical_ucf_protocol_catalog_and_core_contract_refs() {
         didcomm_identity.contains("authcrypt") && didcomm_identity.contains("UCF-I38"),
         "PSDL-T046 (DIDComm) deve explicitar restrição authcrypt de UCF-I38"
     );
+
+    // Onda 4: PSDs P8 (PSDL-T053..T061) explicitam AOS-PQC-TRANSITION-POLICY-v0.1 (2028-01-01),
+    // VERIFIED_IN_SCOPE (UCF-I29) e proibição de authcrypt fora de DIDComm (UCF-I38)
+    for p8_psd_id in EXPECTED_WAVE4_P8_PSDS {
+        let psd = psds_by_id
+            .get(p8_psd_id)
+            .unwrap_or_else(|| panic!("fixture P8 da Onda 4 ausente: '{p8_psd_id}'"));
+        let id_sem = psd["semantic_claims"]["identity_semantics"]
+            .as_str()
+            .unwrap_or("");
+        assert!(
+            id_sem.contains("AOS-PQC-TRANSITION-POLICY-v0.1") && id_sem.contains("2028-01-01"),
+            "PSD P8 '{p8_psd_id}' deve referenciar AOS-PQC-TRANSITION-POLICY-v0.1 (2028-01-01)"
+        );
+        assert!(
+            id_sem.contains("VERIFIED_IN_SCOPE") && id_sem.contains("UCF-I29"),
+            "PSD P8 '{p8_psd_id}' deve explicitar VERIFIED_IN_SCOPE (UCF-I29)"
+        );
+        assert!(
+            id_sem.contains("authcrypt")
+                && id_sem.contains("DIDComm")
+                && id_sem.contains("UCF-I38"),
+            "PSD P8 '{p8_psd_id}' deve explicitar proibição de authcrypt fora de DIDComm (UCF-I38)"
+        );
+    }
+
+    // Onda 4: PSDs UCF-P2P (PSDL-T076..T084) explicitam finality_profile (UCF-I30) e safe_level_available sem invenção
+    for p2p_psd_id in EXPECTED_WAVE4_P2P_PSDS {
+        let psd = psds_by_id
+            .get(p2p_psd_id)
+            .unwrap_or_else(|| panic!("fixture UCF-P2P da Onda 4 ausente: '{p2p_psd_id}'"));
+        let finality = psd["semantic_claims"]["finality_semantics"]
+            .as_str()
+            .unwrap_or("");
+        let expected_safe = if p2p_psd_id == "PSDL-T084" {
+            "safe_level_available=true"
+        } else {
+            "safe_level_available=false"
+        };
+        assert!(
+            finality.contains("finality_profile")
+                && finality.contains("UCF-I30")
+                && finality.contains("FINALIZED")
+                && finality.contains(expected_safe),
+            "PSD UCF-P2P '{p2p_psd_id}' deve explicitar finality_profile, FINALIZED (UCF-I30) e {expected_safe}"
+        );
+    }
 
     // Verifica fechamento de 100% dos 5 casos IoT/Telemetria (IOT-TEL-001..005) em H0
     for case in catalog["iot_telemetry_cases"].as_array().unwrap() {
@@ -1756,9 +1883,9 @@ fn rejects_single_char_tampering_in_catalog_psdl_digests_fail_closed() {
     let fixtures = load_json(PSDL_FIXTURES_REL_PATH);
 
     validate_catalog_psdl_fixture_cross_refs(&catalog, &fixtures)
-        .expect("catálogo canônico deve reconciliar 52/52 digests com as fixtures PSDL");
+        .expect("catálogo canônico deve reconciliar 84/84 digests com as fixtures PSDL");
 
-    // 1. Adulteração de 1 caractere em cada um dos 51 protocolos H0 (PSDL-T001..T011, PSDL-T013..T052) falha fechado
+    // 1. Adulteração de 1 caractere em cada um dos 83 protocolos H0 (PSDL-T001..T011, PSDL-T013..T084) falha fechado
     let protocols = catalog["protocols"].as_array().unwrap();
     let mut tampered_protocols = 0usize;
     for (idx, rec) in protocols.iter().enumerate() {
@@ -1778,7 +1905,7 @@ fn rejects_single_char_tampering_in_catalog_psdl_digests_fail_closed() {
             tampered_protocols += 1;
         }
     }
-    assert_eq!(tampered_protocols, 51);
+    assert_eq!(tampered_protocols, 83);
 
     // 2. Adulteração de 1 caractere em TAX-CORR-16 (C2PA / PSDL-T012) falha fechado
     let c2pa_idx = catalog["taxonomic_corrections"]

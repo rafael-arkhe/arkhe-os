@@ -2325,7 +2325,53 @@ fn v03_identity_finality_fencing_partition_guards() {
 
 const UCF_ADAPTER_INTERFACE_CONTRACT_REL_PATH: &str =
     "../../docs/contracts/ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft.json";
+const UCF_BASELINE_STATUS_REL_PATH: &str = "../../docs/contracts/AOS-UCF-BASELINE-STATUS.json";
 const CONTRACTS_GUARD_WORKFLOW_REL_PATH: &str = "../../.github/workflows/contracts-guard.yml";
+const PQC_TRANSITION_POLICY_ID: &str =
+    "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json";
+fn validate_ucf_baseline_pqc_policy_ref(baseline: &Value) -> Result<(), String> {
+    let pqc_ref = baseline
+        .get("pqc_transition_policy_ref")
+        .and_then(Value::as_object)
+        .ok_or_else(|| {
+            "FAIL_CLOSED: pqc_transition_policy_ref ausente em AOS-UCF-BASELINE-STATUS.json"
+                .to_string()
+        })?;
+    for (field, expected) in [
+        ("contract_id", "AOS-PQC-TRANSITION-POLICY-v0.1"),
+        ("consumption_mode", "IMMUTABLE_REFERENCE_ONLY"),
+        ("canonical_schema_id", PQC_TRANSITION_POLICY_ID),
+        (
+            "canonical_path",
+            "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+        ),
+        ("schema_ref", PQC_TRANSITION_POLICY_ID),
+        ("cutoff_date", "2028-01-01"),
+        ("ed25519_sign_post_cutoff", "disallowed"),
+        ("ed25519_verify_post_cutoff_mode", "legacy-use"),
+        (
+            "ed25519_verify_post_cutoff_requirement",
+            "legacy-provenance",
+        ),
+        (
+            "rejection_code_post_2028",
+            "ED25519_SIGN_DISALLOWED_POST_2028",
+        ),
+    ] {
+        if pqc_ref.get(field).and_then(Value::as_str) != Some(expected) {
+            return Err(format!(
+                "FAIL_CLOSED: pqc_transition_policy_ref.{field} divergente em AOS-UCF-BASELINE-STATUS.json (esperado '{expected}')"
+            ));
+        }
+    }
+    if pqc_ref.get("redefined").and_then(Value::as_bool) != Some(false) {
+        return Err(
+            "FAIL_CLOSED: pqc_transition_policy_ref.redefined deve ser false em AOS-UCF-BASELINE-STATUS.json"
+                .to_string(),
+        );
+    }
+    Ok(())
+}
 
 fn validate_ucf_adapter_interface_contract(doc: &Value) -> Result<(), String> {
     if doc.get("contract_id").and_then(Value::as_str)
@@ -2355,7 +2401,7 @@ fn validate_ucf_adapter_interface_contract(doc: &Value) -> Result<(), String> {
         return Err("computed_locally_equals_verified deve ser false".to_string());
     }
 
-    // 2. Fronteiras de não-duplicação (AOS-AUTH-001, AOS-EFFECT-001, AOS-RECOVERY-001, Warden/HumanBoundary)
+    // 2. Fronteiras de não-duplicação (AOS-AUTH-001, AOS-EFFECT-001, AOS-RECOVERY-001, Warden/HumanBoundary, AOS-PQC-TRANSITION-POLICY-v0.1)
     let boundaries = doc
         .get("non_duplication_boundaries")
         .and_then(Value::as_object)
@@ -2365,6 +2411,10 @@ fn validate_ucf_adapter_interface_contract(doc: &Value) -> Result<(), String> {
         ("AOS-EFFECT-001", Some(CORE_EFFECT_ID)),
         ("AOS-RECOVERY-001", Some(CORE_RECOVERY_ID)),
         ("Warden_HumanBoundary", None),
+        (
+            "AOS-PQC-TRANSITION-POLICY-v0.1",
+            Some(PQC_TRANSITION_POLICY_ID),
+        ),
     ] {
         let entry = boundaries
             .get(key)
@@ -2380,6 +2430,19 @@ fn validate_ucf_adapter_interface_contract(doc: &Value) -> Result<(), String> {
                 ));
             }
         }
+    }
+    let pqc_boundary = &boundaries["AOS-PQC-TRANSITION-POLICY-v0.1"];
+    if pqc_boundary.get("consumption_mode").and_then(Value::as_str)
+        != Some("IMMUTABLE_REFERENCE_ONLY")
+        || pqc_boundary.get("cutoff_date").and_then(Value::as_str) != Some("2028-01-01")
+        || pqc_boundary
+            .get("rejection_code_post_2028")
+            .and_then(Value::as_str)
+            != Some("ED25519_SIGN_DISALLOWED_POST_2028")
+    {
+        return Err(
+            "fronteira AOS-PQC-TRANSITION-POLICY-v0.1 deve declarar consumo read-only (IMMUTABLE_REFERENCE_ONLY), corte 2028-01-01 e código ED25519_SIGN_DISALLOWED_POST_2028".to_string(),
+        );
     }
 
     // 3. Cobertura integral e não-colapso dos 11 planos P0..P10
@@ -2616,12 +2679,13 @@ fn ucf_adapter_interface_contract_enforces_p0_p10_m01_m20_req001_015_and_non_dup
         );
     }
 
-    // Negativo 5: redefinir AOS-AUTH-001 / AOS-EFFECT-001 / AOS-RECOVERY-001 / Warden_HumanBoundary deve falhar fechado.
+    // Negativo 5: redefinir AOS-AUTH-001 / AOS-EFFECT-001 / AOS-RECOVERY-001 / Warden_HumanBoundary / AOS-PQC-TRANSITION-POLICY-v0.1 deve falhar fechado.
     for boundary_key in [
         "AOS-AUTH-001",
         "AOS-EFFECT-001",
         "AOS-RECOVERY-001",
         "Warden_HumanBoundary",
+        "AOS-PQC-TRANSITION-POLICY-v0.1",
     ] {
         let mut redefined = contract.clone();
         redefined["non_duplication_boundaries"][boundary_key]["redefined"] = json!(true);
@@ -2630,6 +2694,37 @@ fn ucf_adapter_interface_contract_enforces_p0_p10_m01_m20_req001_015_and_non_dup
             "redefinição da fronteira {boundary_key} deve falhar fechado"
         );
     }
+
+    // Referência read-only a AOS-PQC-TRANSITION-POLICY-v0.1 em AOS-UCF-BASELINE-STATUS.json
+    let baseline_path = Path::new(env!("CARGO_MANIFEST_DIR")).join(UCF_BASELINE_STATUS_REL_PATH);
+    let baseline_raw = fs::read_to_string(&baseline_path).unwrap_or_else(|err| {
+        panic!(
+            "FAIL_CLOSED: AOS-UCF-BASELINE-STATUS.json ausente em '{}': {err}",
+            baseline_path.display()
+        )
+    });
+    let baseline =
+        arkhe_usf::aos_json_c14n_1::parse_aos_json_c14n_1_bytes(baseline_raw.as_bytes(), true)
+            .expect("AOS-UCF-BASELINE-STATUS.json deve obedecer AOS-JSON-C14N-1");
+    validate_ucf_baseline_pqc_policy_ref(&baseline)
+        .expect("AOS-UCF-BASELINE-STATUS.json deve declarar referência read-only válida a AOS-PQC-TRANSITION-POLICY-v0.1");
+
+    let mut baseline_missing_pqc = baseline.clone();
+    baseline_missing_pqc
+        .as_object_mut()
+        .unwrap()
+        .remove("pqc_transition_policy_ref");
+    assert!(
+        validate_ucf_baseline_pqc_policy_ref(&baseline_missing_pqc).is_err(),
+        "ausência de pqc_transition_policy_ref em AOS-UCF-BASELINE-STATUS.json deve falhar fechado"
+    );
+
+    let mut baseline_drifted_cutoff = baseline.clone();
+    baseline_drifted_cutoff["pqc_transition_policy_ref"]["cutoff_date"] = json!("2030-01-01");
+    assert!(
+        validate_ucf_baseline_pqc_policy_ref(&baseline_drifted_cutoff).is_err(),
+        "deriva em pqc_transition_policy_ref.cutoff_date em AOS-UCF-BASELINE-STATUS.json deve falhar fechado"
+    );
 
     // Negativo 6: remover travas IMPLEMENTATION_NOT_AUTHORIZED ou FREEZE_NOT_AUTHORIZED deve falhar fechado.
     let mut unlocked_impl = contract.clone();
@@ -2680,6 +2775,9 @@ fn ucf_adapter_interface_contract_enforces_p0_p10_m01_m20_req001_015_and_non_dup
     );
     for required_path in [
         "docs/contracts/**",
+        "docs/contracts/AOS-PQC-TRANSITION-POLICY-*",
+        "scripts/verify_aos_pqc_transition_policy.py",
+        "tests/test_ucf_semantic_arbitration_contract.py",
         "tools/scripts/verify_aos_json_c14n_1.py",
         "tools/scripts/verify_aos_ucf_s0_s9.py",
         "crates/arkhe-usf/**",
@@ -2716,10 +2814,14 @@ fn ucf_adapter_interface_contract_enforces_p0_p10_m01_m20_req001_015_and_non_dup
         "'--test aos_ucf_protocol_catalog_test' ausente em ci_conformance_gate.required_checks"
     );
     for required_cmd in [
+        "python3 -O scripts/verify_aos_pqc_transition_policy.py --self-test --json",
+        "python3 -O -m pytest tests/test_ucf_semantic_arbitration_contract.py -q",
         "python3 -O tools/scripts/verify_aos_json_c14n_1.py",
         "python3 -O tools/scripts/verify_aos_ucf_s0_s9.py --mode self-test",
+        "python3 -O tests/test_arkhe_hardware_canonicalization_contract.py",
         "cargo test --locked -p arkhe-usf",
         "--test aos_json_c14n_1_conformance_test",
+        "--test arkhe_hardware_c14n_v01_conformance_test",
         "--test aos_ucf_adapter_manifest_s0_s2_test",
         "--test aos_ucf_adapter_manifest_s0_s9_test",
         "--test aos_ucf_boundary_contracts_test",
@@ -2987,13 +3089,13 @@ fn psdl_and_arbitration_schemas_compile_and_reject_n001_n004() {
         "record_digest",
     );
 
-    // Fragmentos PSDL-T001..T052 materializados e verificados em CI (sem flag obsoleta NOT_RUN),
+    // Fragmentos PSDL-T001..T084 materializados e verificados em CI (sem flag obsoleta NOT_RUN),
     // mantendo IMPLEMENTATION_NOT_AUTHORIZED e FREEZE_NOT_AUTHORIZED.
     assert_eq!(
         psdl_schema
             .pointer("/x-aos-contract/deferred_fragments/range")
             .and_then(Value::as_str),
-        Some("PSDL-T001..T052")
+        Some("PSDL-T001..T084")
     );
     assert_eq!(
         psdl_schema

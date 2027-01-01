@@ -62,6 +62,25 @@ EXPECTED_DECISION_IDS: tuple[str, ...] = tuple(f"D{i:02d}" for i in range(1, 16)
 EXPECTED_ADR_IDS: tuple[str, ...] = tuple(f"ADR-KSB-{i:03d}" for i in range(1, 16))
 EXPECTED_BLOCKER_IDS: tuple[str, ...] = tuple(f"KSB-B{i:02d}" for i in range(1, 16))
 EXPECTED_PLATFORM_DECISION_IDS: tuple[str, ...] = tuple(f"AK-PD-{i:02d}" for i in range(1, 16))
+EXPECTED_KDOC_FOUNDATION_IDS: tuple[str, ...] = tuple(f"KDOC-{i:02d}" for i in range(1, 9))
+EXPECTED_KDOC_TRACK_IDS: tuple[str, ...] = tuple(f"KDOC-{i:02d}" for i in range(9, 17))
+EXPECTED_ALL_KDOC_IDS: tuple[str, ...] = tuple(f"KDOC-{i:02d}" for i in range(1, 17))
+EXPECTED_KDOC_FOUNDATION_STATUSES: dict[str, str] = {
+    "KDOC-01": "SPECIFIED_DRAFT",
+    "KDOC-02": "ARCHITECTURE_PROPOSAL",
+    "KDOC-03": "ARCHITECTURE_PROPOSAL",
+    "KDOC-04": "THREAT_MODEL_DRAFT_ACCEPTABLE_FOR_REVIEW",
+    "KDOC-05": "SECURITY_BASELINE_DRAFT",
+    "KDOC-06": "BOOT_INTEGRITY_PROTOCOL_SPECIFIED_DRAFT",
+    "KDOC-07": "BOOT_ATTESTATION_EVIDENCE_MODEL_SPECIFIED_DRAFT",
+    "KDOC-08": "JSON_SCHEMA_DRAFT_SPECIFIED",
+}
+ALLOWED_KDOC_TRACK_STATUSES: frozenset[str] = frozenset(
+    {
+        "PRE_IMPLEMENTATION_PENDING",
+        "SPECIFIED_DRAFT",
+    }
+)
 ALLOWED_RESIDUAL_RISKS: frozenset[str] = frozenset(f"RR{i:02d}" for i in range(1, 13))
 
 EVIDENCE_REF_RE = re.compile(r"^(?:KDOC-(?:0[1-9]|1[0-6])|KSB-EV-(?:0[1-9]|1[0-8]))$")
@@ -474,6 +493,7 @@ def validate_open_decisions_register(
     raw_register_text: str,
     *,
     require_all_pending: bool = True,
+    repo_root: Path | None = None,
 ) -> tuple[list[GateViolation], dict[str, tuple[str, str, str]], dict[str, Any]]:
     """Valida o registro consolidado D01–D15 e retorna `(violações, mapa_4_tuplas, resumo)`."""
     violations: list[GateViolation] = []
@@ -638,10 +658,150 @@ def validate_open_decisions_register(
                         )
                     )
 
+    kdoc_foundation = register.get("kdoc_foundation")
+    seen_kdoc_foundation: list[str] = []
+    if not isinstance(kdoc_foundation, list) or len(kdoc_foundation) != 8:
+        violations.append(
+            GateViolation(
+                "REGISTER_KDOC_COVERAGE_INVALID",
+                "registro deve declarar exatamente 8 entradas em kdoc_foundation (KDOC-01..KDOC-08)",
+            )
+        )
+        kdoc_foundation = []
+    else:
+        for idx, item in enumerate(kdoc_foundation):
+            if not isinstance(item, dict):
+                violations.append(
+                    GateViolation(
+                        "REGISTER_KDOC_ENTRY_INVALID",
+                        f"entrada kdoc_foundation[{idx}] deve ser objeto JSON",
+                    )
+                )
+                continue
+            kdoc_id = item.get("kdoc_id")
+            if isinstance(kdoc_id, str):
+                seen_kdoc_foundation.append(kdoc_id)
+            expected_status = EXPECTED_KDOC_FOUNDATION_STATUSES.get(str(kdoc_id))
+            kdoc_status = item.get("status")
+            if expected_status is None or kdoc_status != expected_status:
+                violations.append(
+                    GateViolation(
+                        "REGISTER_KDOC_STATUS_INVALID",
+                        f"{kdoc_id!r} em kdoc_foundation deve manter status {expected_status!r} "
+                        f"(obtido {kdoc_status!r})",
+                    )
+                )
+            art_path = item.get("artifact_path")
+            if not isinstance(art_path, str) or not art_path.strip():
+                violations.append(
+                    GateViolation(
+                        "REGISTER_KDOC_PATH_INVALID",
+                        f"{kdoc_id!r} em kdoc_foundation deve declarar artifact_path não vazio",
+                    )
+                )
+            elif repo_root is not None and not (repo_root / art_path).is_file():
+                violations.append(
+                    GateViolation(
+                        "REGISTER_KDOC_ARTIFACT_MISSING",
+                        f"artefato de {kdoc_id} ausente em disco: {art_path}",
+                    )
+                )
+            companions = item.get("companion_paths", [])
+            if not isinstance(companions, list) or not all(
+                isinstance(p, str) and p.strip() for p in companions
+            ):
+                violations.append(
+                    GateViolation(
+                        "REGISTER_KDOC_PATH_INVALID",
+                        f"{kdoc_id!r} em kdoc_foundation possui companion_paths inválido",
+                    )
+                )
+            elif repo_root is not None:
+                for comp_path in companions:
+                    if not (repo_root / comp_path).is_file():
+                        violations.append(
+                            GateViolation(
+                                "REGISTER_KDOC_ARTIFACT_MISSING",
+                                f"artefato complementar de {kdoc_id} ausente em disco: {comp_path}",
+                            )
+                        )
+
+    kdoc_track = register.get("kdoc_track")
+    seen_kdoc_track: list[str] = []
+    if not isinstance(kdoc_track, list) or len(kdoc_track) != 8:
+        violations.append(
+            GateViolation(
+                "REGISTER_KDOC_COVERAGE_INVALID",
+                "registro deve declarar exatamente 8 entradas em kdoc_track (KDOC-09..KDOC-16)",
+            )
+        )
+        kdoc_track = []
+    else:
+        for idx, item in enumerate(kdoc_track):
+            if not isinstance(item, dict):
+                violations.append(
+                    GateViolation(
+                        "REGISTER_KDOC_ENTRY_INVALID",
+                        f"entrada kdoc_track[{idx}] deve ser objeto JSON",
+                    )
+                )
+                continue
+            kdoc_id = item.get("kdoc_id")
+            if isinstance(kdoc_id, str):
+                seen_kdoc_track.append(kdoc_id)
+            kdoc_status = item.get("status")
+            if kdoc_status not in ALLOWED_KDOC_TRACK_STATUSES:
+                violations.append(
+                    GateViolation(
+                        "REGISTER_KDOC_STATUS_INVALID",
+                        f"{kdoc_id!r} em kdoc_track possui status não autorizado: {kdoc_status!r}",
+                    )
+                )
+            art_path = item.get("artifact_path")
+            if not isinstance(art_path, str) or not art_path.strip():
+                violations.append(
+                    GateViolation(
+                        "REGISTER_KDOC_PATH_INVALID",
+                        f"{kdoc_id!r} em kdoc_track deve declarar artifact_path não vazio",
+                    )
+                )
+            elif repo_root is not None and not (repo_root / art_path).is_file():
+                violations.append(
+                    GateViolation(
+                        "REGISTER_KDOC_ARTIFACT_MISSING",
+                        f"artefato de {kdoc_id} ausente em disco: {art_path}",
+                    )
+                )
+
+    if sorted(seen_kdoc_foundation) != list(EXPECTED_KDOC_FOUNDATION_IDS):
+        violations.append(
+            GateViolation(
+                "REGISTER_KDOC_COVERAGE_INVALID",
+                f"conjunto KDOC-01..08 incompleto ou duplicado em kdoc_foundation: {seen_kdoc_foundation}",
+            )
+        )
+    if sorted(seen_kdoc_track) != list(EXPECTED_KDOC_TRACK_IDS):
+        violations.append(
+            GateViolation(
+                "REGISTER_KDOC_COVERAGE_INVALID",
+                f"conjunto KDOC-09..16 incompleto ou duplicado em kdoc_track: {seen_kdoc_track}",
+            )
+        )
+    if sorted(seen_kdoc_foundation + seen_kdoc_track) != list(EXPECTED_ALL_KDOC_IDS):
+        violations.append(
+            GateViolation(
+                "REGISTER_KDOC_COVERAGE_INVALID",
+                "cobertura consolidada KDOC-01..16 incompleta ou duplicada no registro",
+            )
+        )
+
     summary: dict[str, Any] = {
         "decision_count": len(decisions),
         "pending_count": len(pending_decisions),
         "pending_decisions": sorted(pending_decisions),
+        "kdoc_foundation_count": len(seen_kdoc_foundation),
+        "kdoc_track_count": len(seen_kdoc_track),
+        "kdoc_total_count": len(seen_kdoc_foundation) + len(seen_kdoc_track),
         "hardware_selection_status": register.get("hardware_selection_status"),
         "locks_intact": not any(v.code == "REGISTER_LOCK_VIOLATION" for v in violations),
     }
@@ -1216,6 +1376,34 @@ def run_self_test(
         required_code="REGISTER_LOCK_VIOLATION",
     )
 
+    # 17. Negativo: registro com entrada ausente em kdoc_foundation (KDOC-01..08).
+    mutated_reg_kdoc_missing = copy.deepcopy(register)
+    mutated_reg_kdoc_missing["kdoc_foundation"].pop()
+    _record_case(
+        "negative_register_kdoc_foundation_missing_entry",
+        expected_pass=False,
+        actual_violations=validate_open_decisions_register(
+            mutated_reg_kdoc_missing,
+            json.dumps(mutated_reg_kdoc_missing),
+            require_all_pending=True,
+        )[0],
+        required_code="REGISTER_KDOC_COVERAGE_INVALID",
+    )
+
+    # 18. Negativo: registro com promoção não autorizada de status em kdoc_foundation.
+    mutated_reg_kdoc_status = copy.deepcopy(register)
+    mutated_reg_kdoc_status["kdoc_foundation"][3]["status"] = "APPROVED"
+    _record_case(
+        "negative_register_kdoc_foundation_status_promoted",
+        expected_pass=False,
+        actual_violations=validate_open_decisions_register(
+            mutated_reg_kdoc_status,
+            json.dumps(mutated_reg_kdoc_status),
+            require_all_pending=True,
+        )[0],
+        required_code="REGISTER_KDOC_STATUS_INVALID",
+    )
+
     summary: dict[str, Any] = {
         "total_cases": len(case_results),
         "passed_cases": sum(1 for item in case_results if item["ok"]),
@@ -1340,6 +1528,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             register,
             register_raw,
             require_all_pending=run_check_register or run_selftest,
+            repo_root=repo_root,
         )
         violations.extend(reg_violations)
 

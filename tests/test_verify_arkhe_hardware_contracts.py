@@ -1,0 +1,167 @@
+"""Suíte unitária e adversarial (fail-closed) para `scripts/verify_arkhe_hardware_contracts.py`.
+
+Compatível com `python3 -O -m unittest tests/test_verify_arkhe_hardware_contracts.py`
+sem nenhum uso de `assert` nu:
+- valida o inventário fechado dos 18 contratos `ARKHE-HARDWARE-*` (13 top-level + 5 v0.2);
+- valida paridade das 16 travas canônicas em `NormativeStatus` e reconciliação
+  explícita/conservadora de `Phase0Locks` nos 3 contratos operacionais;
+- valida vinculação dos 5 schemas v0.2 a `ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1`
+  (incluindo `partner_package.schema.json` `package_digest.description`) e ausência
+  de floats IEEE-754 (`type: "number"`);
+- valida mutações negativas sob `python3 -O`, códigos de saída `0`/`2` e fiação
+  obrigatória em `.github/workflows/contracts-guard.yml`.
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS_DIR = REPO_ROOT / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import verify_arkhe_hardware_contracts as verifier  # noqa: E402
+
+SCRIPT_PATH = REPO_ROOT / "scripts/verify_arkhe_hardware_contracts.py"
+TEST_PATH = Path(__file__).resolve()
+WORKFLOW_PATH = REPO_ROOT / ".github/workflows/contracts-guard.yml"
+SHA256_PREFIXED_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+
+
+def _run_cli_optimized(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-O", str(SCRIPT_PATH), *args],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+class TestVerifyArkheHardwareContracts(unittest.TestCase):
+    """Testes positivos, negativos e de contrato CI do verificador ARKHE-HARDWARE-*."""
+
+    def _stage_clean_workspace(self, tmp_dir: str) -> Path:
+        tmp_root = Path(tmp_dir)
+        verifier._stage_contracts_workspace(REPO_ROOT, tmp_root)
+        return tmp_root
+
+    def test_verifier_and_tests_contain_zero_assert_statements(self) -> None:
+        for path in (SCRIPT_PATH, TEST_PATH):
+            source = path.read_text(encoding="utf-8")
+            tree = ast.parse(source, filename=path.as_posix())
+            assert_nodes = [node for node in ast.walk(tree) if isinstance(node, ast.Assert)]
+            self.assertEqual(
+                assert_nodes,
+                [],
+                f"{path.name} não pode usar `assert` nu (incompatível com python3 -O)",
+            )
+
+    def test_cli_verifier_self_test_and_lock_reconciliation_under_python_O(self) -> None:
+        run1 = _run_cli_optimized("--check-locks", "--self-test", "--json")
+        run2 = _run_cli_optimized("--check-locks", "--self-test", "--json")
+        self.assertEqual(run1.returncode, verifier.EXIT_PASS, run1.stderr)
+        self.assertEqual(run2.returncode, verifier.EXIT_PASS, run2.stderr)
+        self.assertEqual(run1.stdout, run2.stdout)
+
+        payload = json.loads(run1.stdout)
+        self.assertTrue(payload["passed"])
+        self.assertEqual(payload["status"], "VERIFIED_SELF_TEST")
+        self.assertEqual(payload["mode"], "self_test")
+        self.assertEqual(payload["contract_id"], verifier.CONTRACT_ID)
+        self.assertEqual(payload["schema_version"], verifier.REPORT_SCHEMA_VERSION)
+        self.assertEqual(payload["contracts_verified"], 18)
+        self.assertEqual(payload["normative_locks_verified"], 16)
+        self.assertEqual(payload["violations"], [])
+        self.assertRegex(payload["report_digest"], SHA256_PREFIXED_RE)
+
+        reconciliations = payload["phase0_lock_reconciliation"]
+        self.assertEqual(len(reconciliations), 17)
+        for entry in reconciliations:
+            self.assertTrue(entry["reconciled"])
+            if entry["phase0_lock_key"] == "authority_eligible":
+                self.assertIs(entry["phase0_lock_const"], False)
+
+        summary = payload["self_test_summary"]
+        self.assertTrue(summary["baseline_verified"])
+        self.assertEqual(summary["cases_failed"], 0)
+        self.assertEqual(summary["cases_passed"], summary["cases_total"])
+        self.assertGreaterEqual(summary["cases_total"], 9)
+
+    def test_partner_package_digest_description_uses_hardware_c14n_profile(self) -> None:
+        partner_path = REPO_ROOT / verifier.PARTNER_PACKAGE_SCHEMA_REL
+        doc = json.loads(partner_path.read_text(encoding="utf-8"))
+        desc = doc["properties"]["package_digest"]["description"]
+        self.assertIn(verifier.EXPECTED_CANONICALIZATION_PROFILE, desc)
+        self.assertNotIn(verifier.EXPECTED_PARENT_CANONICALIZATION_PROFILE, desc)
+
+    def test_cli_returns_exit_code_2_on_fail_closed_mutation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = self._stage_clean_workspace(tmp_dir)
+            arch_path = tmp_root / verifier.ARCHITECTURE_SCHEMA_REL
+            doc = json.loads(arch_path.read_text(encoding="utf-8"))
+            doc["$defs"]["NormativeStatus"]["properties"]["FREEZE"]["const"] = "AUTHORIZED"
+            arch_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+            proc = _run_cli_optimized("--check-locks", "--repo-root", str(tmp_root), "--json")
+            self.assertEqual(proc.returncode, verifier.EXIT_FAIL_CLOSED)
+            payload = json.loads(proc.stdout)
+            self.assertFalse(payload["passed"])
+            self.assertEqual(payload["status"], "REJECTED_FAIL_CLOSED")
+            codes = {v["code"] for v in payload["violations"]}
+            self.assertIn("NORMATIVE_STATUS_MISMATCH", codes)
+
+    def test_rejects_phase0_relaxation_and_authority_eligible_true(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = self._stage_clean_workspace(tmp_dir)
+            target = (
+                tmp_root
+                / "docs/contracts/ARKHE-HARDWARE-CALIBRATION-EVIDENCE-CONTRACT-v0.1.schema.json"
+            )
+            doc = json.loads(target.read_text(encoding="utf-8"))
+            doc["$defs"]["Phase0Locks"]["properties"]["CALIBRATION_EVIDENCE"]["const"] = "VERIFIED"
+            doc["$defs"]["Phase0Locks"]["properties"]["authority_eligible"]["const"] = True
+            target.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+            report = verifier.verify_hardware_contracts(tmp_root)
+            self.assertFalse(report.passed)
+            codes = {v.code for v in report.violations}
+            self.assertIn("PHASE0_LOCK_RECONCILIATION_FAILED", codes)
+            self.assertIn("AUTHORITY_ELIGIBLE_VIOLATION", codes)
+
+    def test_rejects_premature_h4_float_and_c14n_drift_in_v02(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = self._stage_clean_workspace(tmp_dir)
+            partner = tmp_root / verifier.PARTNER_PACKAGE_SCHEMA_REL
+            doc = json.loads(partner.read_text(encoding="utf-8"))
+            doc["$defs"]["PartnerMaturityDeclaration"]["enum"].append("H4")
+            doc["properties"]["bad_float"] = {"type": "number"}
+            doc["x-arkhe-contract"]["canonicalization_profile"] = "AOS-JSON-C14N-1"
+            partner.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+            report = verifier.verify_hardware_contracts(tmp_root)
+            self.assertFalse(report.passed)
+            codes = {v.code for v in report.violations}
+            self.assertIn("PREMATURE_H4_PROMOTION_FORBIDDEN", codes)
+            self.assertIn("IEEE754_FLOAT_TYPE_FORBIDDEN", codes)
+            self.assertIn("CANONICALIZATION_PROFILE_DRIFT", codes)
+
+    def test_contracts_guard_workflow_wires_hardware_verifier(self) -> None:
+        workflow_text = WORKFLOW_PATH.read_text(encoding="utf-8")
+        self.assertIn("scripts/verify_arkhe_hardware_contracts.py", workflow_text)
+        self.assertIn(
+            "python3 -O scripts/verify_arkhe_hardware_contracts.py --check-locks --self-test --json",
+            workflow_text,
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

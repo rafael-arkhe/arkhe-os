@@ -126,7 +126,9 @@ def test_cli_self_test_and_check_locks_pass_under_python_O() -> None:
     checks = {item["check"]: item for item in payload["results"]}
     assert checks["self_test"]["status"] == "PASS"
     assert checks["locks"]["status"] == "PASS"
-    assert checks["locks"]["contracts_checked"] == 14
+    expected_contracts_count = len(VERIFIER.ARKHE_LINUX_LOCK_CONTRACTS)
+    assert expected_contracts_count >= 14
+    assert checks["locks"]["contracts_checked"] == expected_contracts_count
     assert checks["locks"]["state_jsons_checked"] == 3
 
 

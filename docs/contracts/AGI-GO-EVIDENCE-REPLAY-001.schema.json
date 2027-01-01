@@ -37,6 +37,52 @@
       "AOS-AUTH-001": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
       "AOS-EFFECT-001": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
       "AOS-RECOVERY-001": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+    },
+    "aaca_epistemic_mapping": {
+      "target_system": "AACA",
+      "target_loop_id": "u9d5cRrs1Gw",
+      "mode": "READ_ONLY",
+      "auto_homologation_allowed": false,
+      "vocabulary_separation_rule": "properties.epistemic_label.enum permanece estritamente restrito à escada canônica de 6 estados do AGI.go (HYPOTHESIS..INDEPENDENTLY_REPRODUCED); os estados do AACA (u9d5cRrs1Gw: NOT_STARTED..HOMOLOGATED) são mapeados apenas em modo somente-leitura sem misturar vocabulários no enum e sem auto-homologação.",
+      "aaca_states": [
+        "NOT_STARTED",
+        "DECLARED_ONLY",
+        "IMPLEMENTED",
+        "STATIC_VERIFIED",
+        "TESTED_PASS",
+        "TESTED_FAIL",
+        "PARTIAL",
+        "BLOCKED",
+        "NOT_ESTABLISHED",
+        "HOMOLOGATED"
+      ],
+      "non_progressive_aaca_states": [
+        "TESTED_FAIL",
+        "PARTIAL",
+        "BLOCKED",
+        "NOT_ESTABLISHED"
+      ],
+      "correspondence_table": {
+        "HYPOTHESIS": [
+          "NOT_STARTED"
+        ],
+        "SPECIFIED": [
+          "DECLARED_ONLY"
+        ],
+        "IMPLEMENTED": [
+          "IMPLEMENTED",
+          "STATIC_VERIFIED"
+        ],
+        "EXPERIMENTALLY_VALIDATED": [
+          "TESTED_PASS"
+        ],
+        "REPLICATED": [
+          "TESTED_PASS"
+        ],
+        "INDEPENDENTLY_REPRODUCED": [
+          "HOMOLOGATED"
+        ]
+      }
     }
   },
   "type": "object",
@@ -177,13 +223,13 @@
       "type": "string",
       "enum": [
         "HYPOTHESIS",
-        "SPECIFIED_DRAFT",
-        "IMPLEMENTED_UNVERIFIED",
-        "TESTED_LOCALLY",
-        "VERIFIED_IN_SCOPE",
+        "SPECIFIED",
+        "IMPLEMENTED",
+        "EXPERIMENTALLY_VALIDATED",
+        "REPLICATED",
         "INDEPENDENTLY_REPRODUCED"
       ],
-      "description": "Rótulo epistêmico restrito à escada canônica de 6 estados (HYPOTHESIS -> INDEPENDENTLY_REPRODUCED)."
+      "description": "Rótulo epistêmico restrito à escada canônica de 6 estados do AGI.go (HYPOTHESIS -> INDEPENDENTLY_REPRODUCED), sem misturar o vocabulário AACA no enum."
     },
     "independent_reproduction_report_ref": {
       "description": "Referência verificável ao relatório de reprodução independente; obrigatória para qualquer reivindicação de INDEPENDENTLY_REPRODUCED.",

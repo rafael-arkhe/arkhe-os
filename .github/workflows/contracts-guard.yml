@@ -211,6 +211,9 @@ jobs:
       - name: Run Juno & WSS endpoint conformance CLI self-check (fail-closed)
         run: python3 -O tools/juno_wss_conformance.py --self-check
 
+      - name: Run Juno & WSS conformance harness self-test (fail-closed)
+        run: python3 -O tools/juno_wss_conformance.py --self-test --json
+
       - name: Run Windows 11 CI guard and cross-contract parity under python3 -O (fail-closed)
         run: python3 -O -m pytest tests/test_windows11_ci_guard.py tests/test_windows11_cross_contract_parity.py -q
 

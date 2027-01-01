@@ -11057,9 +11057,9 @@ fn validate_ucf_semantic_arbitration_epistemic_locks(
         .get("positive_psds")
         .and_then(Value::as_array)
         .ok_or_else(|| "positive_psds ausente em ARKHE-OS-PSDL-FIXTURES-v0.1.json".to_string())?;
-    if positives.len() != 26 {
+    if positives.len() != 52 {
         return Err(format!(
-            "esperadas 26 PSDs positivas (PSDL-T001..T026), obtidas {}",
+            "esperadas 52 PSDs positivas (PSDL-T001..T052), obtidas {}",
             positives.len()
         ));
     }

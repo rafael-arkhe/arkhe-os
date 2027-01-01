@@ -28,7 +28,11 @@
     },
     "readonly_envelope_ref": {
       "schema_id": "https://arkhe.dev/schemas/quantum-execution-envelope.schema.json",
-      "schema_version": "1.0.0",
+      "schema_version": "1.0.0 | 1.1.0",
+      "supported_schema_versions": [
+        "1.0.0",
+        "1.1.0"
+      ],
       "mode": "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
       "loop_id": "iY9itmBSEs0"
     },

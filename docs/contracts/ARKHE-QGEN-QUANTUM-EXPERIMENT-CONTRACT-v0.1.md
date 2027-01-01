@@ -8,7 +8,7 @@
 > - **Marco Normativo:** `QG-2`
 > - **Versão:** `0.1.0-draft`
 > - **Repositório Canônico de Contratos OS:** `rafael-arkhe/arkhe-os`
-> - **Schema Canônico Consumido (*Read-Only*):** `schemas/quantum-execution-envelope.schema.json` (`rafael-arkhe/arkhe-chain`, loop `iY9itmBSEs0`, `schema_version = 1.0.0`)
+> - **Schema Canônico Consumido (*Read-Only*):** `schemas/quantum-execution-envelope.schema.json` (`rafael-arkhe/arkhe-chain`, loop `iY9itmBSEs0`, `schema_version = 1.0.0 | 1.1.0`)
 > - **Protocolo Irmão Obrigatório:** `docs/contracts/ARKHE-QGEN-BENCHMARK-PROTOCOL-v0.1.md` (gate `QNT-08`)
 
 ---
@@ -21,7 +21,7 @@ Enquanto este contrato permanecer em `SPECIFICATION_DRAFT` e não houver fechame
 
 1. **Proibição de execução autorizada de experimentos (`QUANTUM_EXPERIMENTS=NOT_AUTHORIZED`):** nenhuma cláusula deste documento autoriza execução em produção ou acesso a hardware quântico real (`HARDWARE_ACCESS=NOT_AUTHORIZED`).
 2. **Proibição de declaração de vantagem quântica (`QUANTUM_ADVANTAGE=NOT_DEMONSTRATED`):** nenhum resultado simulado, híbrido ou preliminar pode ser promovido a vantagem quântica sem cumprir integralmente `ARKHE-QGEN-BENCHMARK-PROTOCOL-v0.1` (gate `QNT-08`).
-3. **Proibição de mutação do schema canônico (`READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS`):** o mapeamento sobre `schemas/quantum-execution-envelope.schema.json` (`iY9itmBSEs0`) é estritamente *read-only*; este contrato não altera, não relaxa e não sobrescreve `schema_version = 1.0.0` nem `authority_eligible = false`.
+3. **Proibição de mutação do schema canônico (`READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS`):** o mapeamento sobre `schemas/quantum-execution-envelope.schema.json` (`iY9itmBSEs0`) é estritamente *read-only*; este contrato não altera, não relaxa e não sobrescreve o conjunto fechado de versões suportadas (`schema_version = 1.0.0 | 1.1.0`) nem `authority_eligible = false`.
 4. **Proibição de autoridade operacional (`authority_eligible = false`):** resultados quânticos nunca concedem autoridade de decisão, não substituem provas criptográficas clássicas e não contornam `ActionGate`, `Authority Manager` ou `Containment Manager`.
 5. **Proibição de congelamento prematuro (`FREEZE=NOT_AUTHORIZED`):** o contrato não está congelado nem homologado (`IMPLEMENTATION=NOT_AUTHORIZED`).
 
@@ -80,7 +80,7 @@ O conjunto de estados de backend de `QG-2` é fechado em **exatamente 4 valores 
 
 ## 5. Mapeamento *Read-Only* sobre `schemas/quantum-execution-envelope.schema.json` (`iY9itmBSEs0`)
 
-O contrato `QG-2` consome em modo estritamente **somente leitura** o schema canônico `schemas/quantum-execution-envelope.schema.json` mantido em `rafael-arkhe/arkhe-chain` (loop `iY9itmBSEs0`, `$id: https://arkhe.dev/schemas/quantum-execution-envelope.schema.json`, `schema_version: "1.0.0"`).
+O contrato `QG-2` consome em modo estritamente **somente leitura** o schema canônico `schemas/quantum-execution-envelope.schema.json` mantido em `rafael-arkhe/arkhe-chain` (loop `iY9itmBSEs0`, `$id: https://arkhe.dev/schemas/quantum-execution-envelope.schema.json`, compatibilidade fechada `schema_version: 1.0.0 | 1.1.0` durante a janela de transição entre checkouts legados `1.0.0` e o HEAD `1.1.0`).
 
 ### 5.1 Mapeamento Explícito `backend_class` ↔ `execution_regime`
 
@@ -100,6 +100,7 @@ O contrato `QG-2` consome em modo estritamente **somente leitura** o schema can�
 1. **Nenhuma mutação do schema v1:** todos os 14 campos `required` de `schemas/quantum-execution-envelope.schema.json` (`schema_version`, `execution_regime`, `provider`, `backend_name`, `sdk_version`, `circuit_ir_format`, `circuit_hash`, `seed`, `shots`, `calibration_timestamp`, `noise_model_applied`, `authority_eligible`, `provenance_signature`, `payload`) são preservados intactos.
 2. **Restrições condicionais (`allOf`):** um resultado `CLASSICAL_SIMULATOR` com `execution_regime = local_aer_ideal` **nunca** pode declarar `noise_model_applied = true`, e execuções em `local_aer_noisy`, `ibm_quantum_qpu` ou `azure_quantum_qpu` **sempre** exigem `noise_model_applied = true` e `calibration_timestamp` em formato RFC 3339.
 3. **Barreira de autoridade preservada:** `authority_eligible` permanece `false` em qualquer mapeamento ou composição híbrida.
+4. **Janela de transição de versão (`1.0.0 | 1.1.0`):** a validação *read-only* aceita exclusivamente o conjunto fechado `{"1.0.0", "1.1.0"}` para tolerar checkouts legados `1.0.0` e o HEAD `1.1.0` de `rafael-arkhe/arkhe-chain` (qualquer outra versão dispara rejeição *fail-closed*). Durante essa janela, a garantia do vínculo criptográfico `payload_canonical_sha256` (introduzido em `1.1.0`) aplica-se apenas quando o envelope consumido declarar `schema_version = 1.1.0`.
 
 ---
 

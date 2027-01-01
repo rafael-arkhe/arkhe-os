@@ -2,7 +2,7 @@
 
 Valida diretamente do disco (em modo somente leitura) o contrato unificado
 `docs/contracts/ARKHE-EXP-NANOPHOTONICS-DEVICES-CONTRACT-v0.1.json` cobrindo
-as Frentes 2, 4, 5, 7, 8, 19, 20, 25 e 28 e executa mutações adversariais que DEVEM
+as Frentes 2, 4, 5, 7, 8, 19, 20, 25, 28 e 33 e executa mutações adversariais que DEVEM
 falhar fechado:
 - Frente 2 (Diamante NV — Roy, Hu & Momeen): `NUMERICAL_FEM`, micro-guia +
   e-SIL + filtro 8 camadas SiO2/Ta2O5 (637 nm emissão / 532 nm excitação),
@@ -52,6 +52,14 @@ falhar fechado:
   `ray_tracing_ideal_not_equal_bench_prism_dichroic`, sem curva I-V
   completa/MPP/PCE nem ciclagem térmica/UV, fronteira `MT50apLf6HA` (`H03`)
   explícita sem duplicar engenharia FV e `h4_plus_eligible=False`.
+- Frente 33 (Termometria de Bogoliubov com 1 íon 88Sr+ em 674 nm — Kinase,
+  Nakamura & Noguchi, arXiv:2612.41758v1, 2026): `OPTICAL_BENCH_MEASURED`
+  (`optical_bench_only=True`, `device_fabricated=False`,
+  `authority_eligible=False`), SMS `lambda = 2pi*(9,0 +- 0,8) kHz`,
+  TMS `lambda_TM = 2pi*(6,6 +- 1,5) kHz`, `n_bar_a = 0,28 +- 0,16` vs.
+  `0,34 +- 0,07`, trava explícita de regime fraco (`r_TM << 1`, `<ab> = 0`),
+  não equivale a porta lógica multi-qubit tolerante a falhas (`iY9itmBSEs0`)
+  nem a termometria escalável em cadeias longas.
 """
 
 from __future__ import annotations
@@ -90,6 +98,7 @@ EXPECTED_FRONT_KEYS: frozenset[str] = frozenset(
         "front_20_si3n4_trident_coupler",
         "front_25_electrowetting_si_metalens",
         "front_28_pv_dichroic_optics",
+        "front_33_sr88_bogoliubov_thermometry",
     }
 )
 FORBIDDEN_DUPLICATED_H03_PV_KEYS: frozenset[str] = frozenset(
@@ -114,6 +123,13 @@ EXPECTED_FORBIDDEN_CLAIM_F28 = (
 )
 EXPECTED_FORBIDDEN_CLAIM_F28_PRISM = (
     "IDEAL_RAY_TRACING_ZEMAX_AS_BENCH_PRISM_DICHROIC_OR_H03_PV_QUALIFIED"
+)
+EXPECTED_EXCLUDED_QUALIFICATION_SCOPES_F33: frozenset[str] = frozenset({"iY9itmBSEs0"})
+EXPECTED_FORBIDDEN_CLAIM_F33_GATE = (
+    "SR88_SINGLE_ION_WEAK_BOGOLIUBOV_AS_FAULT_TOLERANT_MULTI_QUBIT_GATE_IY9ITMBSES0"
+)
+EXPECTED_FORBIDDEN_CLAIM_F33_LONG_CHAIN = (
+    "SR88_SINGLE_ION_WEAK_BOGOLIUBOV_AS_SCALABLE_LONG_CHAIN_THERMOMETRY"
 )
 EXPECTED_COUPLING_FACTORS: frozenset[str] = frozenset(
     {
@@ -1080,8 +1096,122 @@ def _validate_front_28_pv_dichroic(front_28: dict[str, Any]) -> None:
         )
 
 
+def _validate_front_33_sr88_bogoliubov(front_33: dict[str, Any]) -> None:
+    if front_33.get("front_id") != "FRONT-33":
+        _fail("front_33_sr88_bogoliubov_thermometry.front_id deve ser 'FRONT-33'.")
+
+    citation = _require_dict(
+        front_33.get("citation"),
+        "fronts.front_33_sr88_bogoliubov_thermometry.citation",
+    )
+    _reject_unprovided_doi(citation, "fronts.front_33_sr88_bogoliubov_thermometry.citation")
+    if citation.get("authors") != "Kinase, Nakamura & Noguchi" or citation.get("year") != 2026:
+        _fail("Frente 33 deve citar 'Kinase, Nakamura & Noguchi', 2026.")
+    if citation.get("arxiv_id") != "2612.41758v1":
+        _fail("Frente 33 exige arxiv_id == '2612.41758v1'.")
+
+    if front_33.get("evidence_tier") != "OPTICAL_BENCH_MEASURED":
+        _fail(
+            "Frente 33 exige evidence_tier == 'OPTICAL_BENCH_MEASURED'; "
+            f"obtido {front_33.get('evidence_tier')!r}."
+        )
+    _require_bool(
+        front_33.get("optical_bench_only"),
+        True,
+        "fronts.front_33_sr88_bogoliubov_thermometry.optical_bench_only",
+    )
+    _require_bool(
+        front_33.get("device_fabricated"),
+        False,
+        "fronts.front_33_sr88_bogoliubov_thermometry.device_fabricated",
+    )
+    _require_bool(
+        front_33.get("authority_eligible"),
+        False,
+        "fronts.front_33_sr88_bogoliubov_thermometry.authority_eligible",
+    )
+    if front_33.get("ion_species") != "88Sr+":
+        _fail("Frente 33 exige ion_species == '88Sr+'.")
+    if isinstance(front_33.get("ion_count"), bool) or front_33.get("ion_count") != 1:
+        _fail("Frente 33 exige exatamente ion_count == 1.")
+    _require_close(
+        front_33.get("transition_wavelength_nm"),
+        674.0,
+        "fronts.front_33_sr88_bogoliubov_thermometry.transition_wavelength_nm",
+    )
+
+    metrics = _require_dict(
+        front_33.get("metrics"),
+        "fronts.front_33_sr88_bogoliubov_thermometry.metrics",
+    )
+    sms = _require_dict(metrics.get("sms_lambda_khz"), "front_33.metrics.sms_lambda_khz")
+    _require_close(sms.get("value"), 9.0, "front_33.metrics.sms_lambda_khz.value")
+    _require_close(sms.get("uncertainty"), 0.8, "front_33.metrics.sms_lambda_khz.uncertainty")
+    if sms.get("angular_factor") != "2pi":
+        _fail("front_33.metrics.sms_lambda_khz.angular_factor deve ser '2pi'.")
+
+    tms = _require_dict(metrics.get("tms_lambda_tm_khz"), "front_33.metrics.tms_lambda_tm_khz")
+    _require_close(tms.get("value"), 6.6, "front_33.metrics.tms_lambda_tm_khz.value")
+    _require_close(tms.get("uncertainty"), 1.5, "front_33.metrics.tms_lambda_tm_khz.uncertainty")
+    if tms.get("angular_factor") != "2pi":
+        _fail("front_33.metrics.tms_lambda_tm_khz.angular_factor deve ser '2pi'.")
+
+    n_bar_bog = _require_dict(
+        metrics.get("n_bar_a_bogoliubov"), "front_33.metrics.n_bar_a_bogoliubov"
+    )
+    _require_close(n_bar_bog.get("value"), 0.28, "front_33.metrics.n_bar_a_bogoliubov.value")
+    _require_close(
+        n_bar_bog.get("uncertainty"), 0.16, "front_33.metrics.n_bar_a_bogoliubov.uncertainty"
+    )
+
+    n_bar_ref = _require_dict(
+        metrics.get("n_bar_a_reference"), "front_33.metrics.n_bar_a_reference"
+    )
+    _require_close(n_bar_ref.get("value"), 0.34, "front_33.metrics.n_bar_a_reference.value")
+    _require_close(
+        n_bar_ref.get("uncertainty"), 0.07, "front_33.metrics.n_bar_a_reference.uncertainty"
+    )
+
+    weak_lock = _require_dict(
+        front_33.get("weak_regime_lock"),
+        "fronts.front_33_sr88_bogoliubov_thermometry.weak_regime_lock",
+    )
+    _require_bool(
+        weak_lock.get("r_tm_much_less_than_one"),
+        True,
+        "front_33.weak_regime_lock.r_tm_much_less_than_one",
+    )
+    _require_bool(
+        weak_lock.get("expectation_ab_equals_zero"),
+        True,
+        "front_33.weak_regime_lock.expectation_ab_equals_zero",
+    )
+    if weak_lock.get("weak_regime_notation") != "r_TM << 1, <ab> = 0":
+        _fail("front_33.weak_regime_lock.weak_regime_notation deve ser 'r_TM << 1, <ab> = 0'.")
+
+    _require_bool(
+        front_33.get("fault_tolerant_multi_qubit_gate"),
+        False,
+        "fronts.front_33_sr88_bogoliubov_thermometry.fault_tolerant_multi_qubit_gate",
+    )
+    _require_bool(
+        front_33.get("scalable_long_chain_thermometry"),
+        False,
+        "fronts.front_33_sr88_bogoliubov_thermometry.scalable_long_chain_thermometry",
+    )
+    excluded = front_33.get("excluded_qualification_scopes")
+    if (
+        not isinstance(excluded, list)
+        or set(excluded) != EXPECTED_EXCLUDED_QUALIFICATION_SCOPES_F33
+    ):
+        _fail(
+            "front_33_sr88_bogoliubov_thermometry.excluded_qualification_scopes deve conter "
+            f"exatamente {sorted(EXPECTED_EXCLUDED_QUALIFICATION_SCOPES_F33)}."
+        )
+
+
 def validate_nanophotonics_devices_contract(contract: dict[str, Any]) -> None:
-    """Valida fail-closed a integridade estrutural e epistêmica das Frentes 2, 4, 5, 7, 8, 19, 20, 25 e 28."""
+    """Valida fail-closed a integridade estrutural e epistêmica das Frentes 2, 4, 5, 7, 8, 19, 20, 25, 28 e 33."""
     root = _require_dict(contract, "$")
 
     if root.get("contract_id") != EXPECTED_CONTRACT_ID:
@@ -1174,6 +1304,13 @@ def validate_nanophotonics_devices_contract(contract: dict[str, Any]) -> None:
         True,
         "epistemic_locks.ray_tracing_ideal_not_equal_bench_prism_dichroic",
     )
+    _require_bool(
+        locks.get(
+            "single_ion_weak_bogoliubov_to_fault_tolerant_gate_or_long_chain_conflation_forbidden"
+        ),
+        True,
+        "epistemic_locks.single_ion_weak_bogoliubov_to_fault_tolerant_gate_or_long_chain_conflation_forbidden",
+    )
     forbidden_claims = locks.get("forbidden_claims")
     if not isinstance(forbidden_claims, list) or "AUTHORITY_ELIGIBLE" not in forbidden_claims:
         _fail("epistemic_locks.forbidden_claims deve incluir 'AUTHORITY_ELIGIBLE'.")
@@ -1184,6 +1321,14 @@ def validate_nanophotonics_devices_contract(contract: dict[str, Any]) -> None:
         _fail(
             "epistemic_locks.forbidden_claims deve conter "
             f"{EXPECTED_FORBIDDEN_CLAIM_F28!r} e {EXPECTED_FORBIDDEN_CLAIM_F28_PRISM!r}."
+        )
+    if (
+        EXPECTED_FORBIDDEN_CLAIM_F33_GATE not in forbidden_claims
+        or EXPECTED_FORBIDDEN_CLAIM_F33_LONG_CHAIN not in forbidden_claims
+    ):
+        _fail(
+            "epistemic_locks.forbidden_claims deve conter "
+            f"{EXPECTED_FORBIDDEN_CLAIM_F33_GATE!r} e {EXPECTED_FORBIDDEN_CLAIM_F33_LONG_CHAIN!r}."
         )
 
     fronts = _require_dict(root.get("fronts"), "fronts")
@@ -1239,6 +1384,12 @@ def validate_nanophotonics_devices_contract(contract: dict[str, Any]) -> None:
         _require_dict(
             fronts.get("front_28_pv_dichroic_optics"),
             "fronts.front_28_pv_dichroic_optics",
+        )
+    )
+    _validate_front_33_sr88_bogoliubov(
+        _require_dict(
+            fronts.get("front_33_sr88_bogoliubov_thermometry"),
+            "fronts.front_33_sr88_bogoliubov_thermometry",
         )
     )
 
@@ -1795,3 +1946,81 @@ def test_rejects_front_28_prism_dichroic_ray_tracing_and_h03_boundary_drift() ->
     ] = True
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_nanophotonics_devices_contract(h03_qualified)
+
+
+def test_rejects_front_33_weak_bogoliubov_to_multi_qubit_gate_or_long_chain_promotion() -> None:
+    """Teste consumidor obrigatório (Frente 33 — Kinase, Nakamura & Noguchi, arXiv:2612.41758v1):
+    rejeita fail-closed promoção de termometria de Bogoliubov em bancada com 1 íon 88Sr+ (674 nm,
+    regime fraco r_TM << 1, <ab> = 0) para porta lógica multi-qubit tolerante a falhas
+    (`iY9itmBSEs0`), termometria escalável em cadeias longas ou dispositivo fabricado.
+    """
+    baseline = _load_contract()
+    validate_nanophotonics_devices_contract(baseline)
+
+    # 1a. Remover a entrada da Frente 33
+    missing_f33 = copy.deepcopy(baseline)
+    del missing_f33["fronts"]["front_33_sr88_bogoliubov_thermometry"]
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(missing_f33)
+
+    # 1b. Desativar trava global ou remover claims proibidos da Frente 33
+    disabled_lock = copy.deepcopy(baseline)
+    disabled_lock["epistemic_locks"][
+        "single_ion_weak_bogoliubov_to_fault_tolerant_gate_or_long_chain_conflation_forbidden"
+    ] = False
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(disabled_lock)
+
+    for forbidden_claim in (
+        EXPECTED_FORBIDDEN_CLAIM_F33_GATE,
+        EXPECTED_FORBIDDEN_CLAIM_F33_LONG_CHAIN,
+    ):
+        missing_claim = copy.deepcopy(baseline)
+        missing_claim["epistemic_locks"]["forbidden_claims"] = [
+            claim
+            for claim in missing_claim["epistemic_locks"]["forbidden_claims"]
+            if claim != forbidden_claim
+        ]
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_nanophotonics_devices_contract(missing_claim)
+
+    # 2. Promover Frente 33 para porta lógica multi-qubit (iY9itmBSEs0), termometria escalável,
+    #    dispositivo fabricado, autoridade ou remover optical_bench_only
+    for field, tampered_value in (
+        ("fault_tolerant_multi_qubit_gate", True),
+        ("scalable_long_chain_thermometry", True),
+        ("device_fabricated", True),
+        ("authority_eligible", True),
+        ("optical_bench_only", False),
+        ("evidence_tier", "FABRICATED_DEVICE_MEASURED"),
+        ("ion_count", 16),
+    ):
+        mutated = copy.deepcopy(baseline)
+        mutated["fronts"]["front_33_sr88_bogoliubov_thermometry"][field] = tampered_value
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_nanophotonics_devices_contract(mutated)
+
+    # 3. Remover fronteira excluída iY9itmBSEs0
+    missing_scope = copy.deepcopy(baseline)
+    missing_scope["fronts"]["front_33_sr88_bogoliubov_thermometry"][
+        "excluded_qualification_scopes"
+    ] = []
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(missing_scope)
+
+    # 4. Enfraquecer trava de regime fraco (r_TM << 1, <ab> = 0)
+    for weak_field in ("r_tm_much_less_than_one", "expectation_ab_equals_zero"):
+        weak_tampered = copy.deepcopy(baseline)
+        weak_tampered["fronts"]["front_33_sr88_bogoliubov_thermometry"]["weak_regime_lock"][
+            weak_field
+        ] = False
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_nanophotonics_devices_contract(weak_tampered)
+
+    # 5. Injetar DOI inventado não fornecido na auditoria
+    invented_doi = copy.deepcopy(baseline)
+    invented_doi["fronts"]["front_33_sr88_bogoliubov_thermometry"]["citation"]["doi"] = (
+        "10.0000/invented"
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(invented_doi)

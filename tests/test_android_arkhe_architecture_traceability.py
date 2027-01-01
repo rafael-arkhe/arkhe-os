@@ -1950,6 +1950,34 @@ def validate_root_docs_registered_contracts_and_tr_b02_parity(repo_root: Path) -
                 "matriz-AND-TR-B02: deve refletir que ARKHE-ANDROID17-IDENTITY-AND-BINDER-TRUST-CONTRACT-v0.1 já foi publicado em SPECIFIED_DRAFT"
             )
 
+    # Validar alinhamento do cabeçalho (linha 12 — Próximo Artefato Recomendado)
+    expected_count = len(expected_contracts)
+    header_next_lines = [
+        line
+        for line in matrix_content.splitlines()
+        if line.startswith("> - **Próximo Artefato Recomendado:**")
+    ]
+    if len(header_next_lines) != 1:
+        errors.append(
+            "matriz-cabeçalho: linha única '> - **Próximo Artefato Recomendado:**' ausente"
+        )
+    else:
+        header_next_line = header_next_lines[0].strip()
+        if header_next_line == f"> - **Próximo Artefato Recomendado:** `{REQUIRED_NEXT_ARTIFACT}`":
+            errors.append(
+                "matriz-cabeçalho: linha 'Próximo Artefato Recomendado' obsoleta "
+                "(aponta isoladamente para contrato já publicado)"
+            )
+        for header_token in ("Gate A", "Gate B", "GM45K", "SPECIFIED_DRAFT"):
+            if header_token not in header_next_line:
+                errors.append(
+                    f"matriz-cabeçalho: marco operacional obrigatório ausente na linha 12: {header_token}"
+                )
+        if "revisão independente" not in header_next_line.lower():
+            errors.append(
+                "matriz-cabeçalho: 'revisão independente' ausente na linha 'Próximo Artefato Recomendado'"
+            )
+
     # Validar Seção 8.4 atualizada e sem texto defasado
     sec_8_4_marker = "### 8.4 Próximo Artefato Recomendado"
     sec_9_marker = "## 9. Preservação de Travas e Veredito Consolidado"
@@ -1962,10 +1990,25 @@ def validate_root_docs_registered_contracts_and_tr_b02_parity(repo_root: Path) -
         for stale in STALE_SECTION_8_4_PHRASES:
             if stale in sec_8_4_block:
                 errors.append(f"matriz-seção-8.4: texto defasado detectado na Seção 8.4: {stale!r}")
+        expected_count_phrase = f"**{expected_count} contratos registrados**"
+        if expected_count_phrase not in sec_8_4_block:
+            errors.append(
+                "matriz-seção-8.4: contagem exata de contratos registrados divergente do registro "
+                f"(esperado {expected_count_phrase!r})"
+            )
+        expected_heading_count = f"({expected_count} Artefatos Registrados)"
+        if expected_heading_count not in sec_8_4_block:
+            errors.append(
+                "matriz-seção-8.4: subtítulo da tabela ANDROID17-REGISTERED-CONTRACTS diverge da "
+                f"contagem do registro (esperado {expected_heading_count!r})"
+            )
         for required_token in (
             REQUIRED_NEXT_ARTIFACT,
             "já foi publicado",
             "SPECIFIED_DRAFT",
+            "Gate A",
+            "Gate B",
+            "GM45K",
             ID_REGISTRY_REL_PATH.as_posix(),
             "IDENTITY != AUTHORITY",
             "TRANSPORT != AUTHORIZATION",
@@ -2054,4 +2097,27 @@ def test_fails_closed_when_stale_tr_b02_or_section_8_4_reintroduced(tmp_path: Pa
     )
     matrix_copy.write_text(stale_sec_8_4, encoding="utf-8")
     with pytest.raises(ValueError, match="matriz-seção-8.4: texto defasado detectado"):
+        validate_root_docs_registered_contracts_and_tr_b02_parity(tmp_path)
+
+    # Mutação 3: reverter cabeçalho (linha 12) para texto obsoleto isolado
+    stale_header_lines = [
+        f"> - **Próximo Artefato Recomendado:** `{REQUIRED_NEXT_ARTIFACT}`"
+        if line.startswith("> - **Próximo Artefato Recomendado:**")
+        else line
+        for line in original.splitlines()
+    ]
+    matrix_copy.write_text("\n".join(stale_header_lines) + "\n", encoding="utf-8")
+    with pytest.raises(
+        ValueError, match="matriz-cabeçalho: linha 'Próximo Artefato Recomendado' obsoleta"
+    ):
+        validate_root_docs_registered_contracts_and_tr_b02_parity(tmp_path)
+
+    # Mutação 4: regredir contagem da Seção 8.4 para 16 contratos registrados
+    stale_count_sec_8_4 = original.replace(
+        "**17 contratos registrados**",
+        "**16 contratos registrados**",
+        1,
+    )
+    matrix_copy.write_text(stale_count_sec_8_4, encoding="utf-8")
+    with pytest.raises(ValueError, match="contagem exata de contratos registrados divergente"):
         validate_root_docs_registered_contracts_and_tr_b02_parity(tmp_path)

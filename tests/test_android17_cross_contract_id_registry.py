@@ -634,6 +634,31 @@ def test_android17_invariants_threats_and_positive_tests_disjoint_across_contrac
     validate_invariants_and_threats_disjointness(registry, doc_texts)
 
 
+REQUIRED_UNTOUCHED_PATHS: tuple[str, ...] = (
+    "device/arkhe/common/aidl/",
+    "docs/contracts/AOS-AUTH-001.schema.json",
+    "docs/contracts/AOS-EFFECT-001.schema.json",
+    "docs/contracts/AOS-RECOVERY-001.schema.json",
+    "docs/contracts/AOS-IDENTITY-BINDING-001.schema.json",
+    "docs/contracts/AOS-BOOT-001.schema.json",
+    "docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json",
+    "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+)
+
+
+def validate_mutation_boundaries(registry: dict[str, Any]) -> None:
+    """Valida em modo fail-closed que todas as fronteiras somente leitura estão em untouched_paths."""
+    untouched = registry.get("mutation_boundaries", {}).get("untouched_paths")
+    if not isinstance(untouched, list):
+        raise ValueError("FAIL_CLOSED: mutation_boundaries.untouched_paths ausente ou inválido")
+    missing = [path for path in REQUIRED_UNTOUCHED_PATHS if path not in untouched]
+    if missing:
+        raise ValueError(
+            "FAIL_CLOSED: caminhos canônicos somente leitura ausentes em "
+            f"mutation_boundaries.untouched_paths: {missing}"
+        )
+
+
 def test_android17_id_registry_epistemic_locks_and_hygiene() -> None:
     """Valida travas epistêmicas, fronteiras de mutação, neutralidade de hardware e pt-BR."""
     raw_text = REGISTRY_PATH.read_text(encoding="utf-8")
@@ -643,12 +668,18 @@ def test_android17_id_registry_epistemic_locks_and_hygiene() -> None:
     assert registry["status"] == "SPECIFIED_DRAFT"
     assert registry["epistemic_locks"] == EXPECTED_EPISTEMIC_LOCKS
 
-    untouched = registry["mutation_boundaries"]["untouched_paths"]
-    assert "device/arkhe/common/aidl/" in untouched
-    assert "docs/contracts/AOS-AUTH-001.schema.json" in untouched
-    assert "docs/contracts/AOS-EFFECT-001.schema.json" in untouched
-    assert "docs/contracts/AOS-RECOVERY-001.schema.json" in untouched
-    assert "docs/contracts/AOS-IDENTITY-BINDING-001.schema.json" in untouched
+    validate_mutation_boundaries(registry)
+    assert (REPO_ROOT / "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json").is_file()
+
+    # Mutação negativa fail-closed: remover AOS-PQC-TRANSITION-POLICY-v0.1.schema.json falha
+    tampered_registry = json.loads(raw_text)
+    tampered_registry["mutation_boundaries"]["untouched_paths"] = [
+        p
+        for p in tampered_registry["mutation_boundaries"]["untouched_paths"]
+        if p != "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+    ]
+    with pytest.raises(ValueError, match="AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"):
+        validate_mutation_boundaries(tampered_registry)
 
     lower_text = raw_text.lower()
     for token in FORBIDDEN_HARDWARE_TOKENS:

@@ -69,13 +69,14 @@ chacha20poly1305 = "0.10"
 hkdf = "0.12"
 arkhe-pqc-core = { git = "https://github.com/rafael-arkhe/arkhe", rev = "7ea333cf8979b47b8e34f4d5206696229d507df3", default-features = false, features = ["std", "verify-only", "ml-dsa-65"] }
 arkhe-verify-primitives = { git = "https://github.com/rafael-arkhe/arkhe", rev = "7ea333cf8979b47b8e34f4d5206696229d507df3", features = ["ml-dsa-65"] }
-arkhe-core = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "4882b6c174942961766d775b607748a43be38c15" }
-arkhe-health = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "4882b6c174942961766d775b607748a43be38c15", features = ["axum"] }
-arkhe-l10n = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "4882b6c174942961766d775b607748a43be38c15" }
-arkhe-observability = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "4882b6c174942961766d775b607748a43be38c15" }
-arkhe-telemetry = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "4882b6c174942961766d775b607748a43be38c15" }
-arkhe-runtime-client = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "4882b6c174942961766d775b607748a43be38c15" }
-usf-contracts = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "4882b6c174942961766d775b607748a43be38c15" }
+arkhe-core = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "6182cec2129092184e1d110f814b6178bb3439a3" }
+arkhe-health = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "6182cec2129092184e1d110f814b6178bb3439a3", features = ["axum"] }
+arkhe-l10n = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "6182cec2129092184e1d110f814b6178bb3439a3" }
+arkhe-observability = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "6182cec2129092184e1d110f814b6178bb3439a3" }
+arkhe-telemetry = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "6182cec2129092184e1d110f814b6178bb3439a3" }
+arkhe-runtime-client = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "6182cec2129092184e1d110f814b6178bb3439a3" }
+arkhe-strict-json = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "6182cec2129092184e1d110f814b6178bb3439a3" }
+usf-contracts = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "6182cec2129092184e1d110f814b6178bb3439a3" }
 ed25519-dalek = "3.0"
 bs58 = "0.5"
 cid = { version = "0.11", default-features = false, features = ["alloc", "serde-codec"] }

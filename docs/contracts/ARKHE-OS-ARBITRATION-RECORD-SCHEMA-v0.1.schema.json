@@ -39,7 +39,10 @@
     "contract_id",
     "arbitration_record_id",
     "psd_ref",
+    "native_state",
     "record_digest",
+    "telemetry_timeout",
+    "evaluation_complete",
     "evaluation_status",
     "arbitration_outcome",
     "promoted_to_verified",
@@ -66,11 +69,23 @@
     },
     "psd_ref": {
       "$ref": "#/$defs/PsdReference",
-      "description": "Referência imutável à declaração PSDL arbitrada (psd_id, protocol_id e declaration_digest)."
+      "description": "Referência imutável à declaração PSDL arbitrada (psd_id, psd_version, protocol_id e declaration_digest)."
+    },
+    "native_state": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Estado nativo reportado pelo protocolo arbitrado, preservado integralmente sem promoção automática para VERIFIED ou COMPLETED (H-SA-I04..I05)."
     },
     "record_digest": {
       "$ref": "#/$defs/PrefixedSha256",
       "description": "Digest SHA-256 calculado sobre o registro canonicalizado sob AOS-JSON-C14N-1 após excluir os campos declarados em x-aos-contract.digest_contract.excluded_fields."
+    },
+    "telemetry_timeout": {
+      "type": "boolean",
+      "description": "Indica se ocorreu timeout na coleta de telemetria independente durante a arbitragem; quando true, impõe evaluation_status=INSUFFICIENT_EVALUATION e desfecho fail-closed."
+    },
+    "evaluation_complete": {
+      "type": "boolean",
+      "description": "Indica se a avaliação independente foi concluída integralmente; quando false, impõe evaluation_status=INSUFFICIENT_EVALUATION e desfecho fail-closed."
     },
     "evaluation_status": {
       "type": "string",
@@ -182,6 +197,56 @@
           }
         }
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "telemetry_timeout": {
+            "const": true
+          }
+        },
+        "required": [
+          "telemetry_timeout"
+        ]
+      },
+      "then": {
+        "properties": {
+          "evaluation_status": {
+            "const": "INSUFFICIENT_EVALUATION"
+          },
+          "arbitration_outcome": {
+            "enum": [
+              "INSUFFICIENT_EVALUATION",
+              "REJECTED_FAIL_CLOSED"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evaluation_complete": {
+            "const": false
+          }
+        },
+        "required": [
+          "evaluation_complete"
+        ]
+      },
+      "then": {
+        "properties": {
+          "evaluation_status": {
+            "const": "INSUFFICIENT_EVALUATION"
+          },
+          "arbitration_outcome": {
+            "enum": [
+              "INSUFFICIENT_EVALUATION",
+              "REJECTED_FAIL_CLOSED"
+            ]
+          }
+        }
+      }
     }
   ],
   "$defs": {
@@ -203,17 +268,26 @@
       "type": "string",
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
     },
+    "SemVer": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$",
+      "description": "Versão semântica da declaração PSDL."
+    },
     "PsdReference": {
       "type": "object",
       "additionalProperties": false,
       "required": [
         "psd_id",
+        "psd_version",
         "protocol_id",
         "declaration_digest"
       ],
       "properties": {
         "psd_id": {
           "$ref": "#/$defs/NonEmptyString"
+        },
+        "psd_version": {
+          "$ref": "#/$defs/SemVer"
         },
         "protocol_id": {
           "$ref": "#/$defs/UcfIdentifier"

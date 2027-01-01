@@ -17,6 +17,7 @@ Valida:
 
 from __future__ import annotations
 
+import ast
 import copy
 import hashlib
 import json
@@ -209,6 +210,38 @@ def _serialize_jcs(value: Any) -> str:
     raise TypeError(f"tipo JSON não suportado em AOS-JSON-C14N-1: {type(value)}")
 
 
+def _require(condition: bool, message: str) -> None:
+    """Guarda fail-closed imune a `python3 -O` (nunca removida por otimização de bytecode)."""
+    if not condition:
+        raise AssertionError(message)
+
+
+def _assert_psdl_architecture_range_parity(
+    psdl_schema: dict[str, Any],
+    arch: dict[str, Any],
+) -> None:
+    """Exige paridade exata entre deferred_fragments.range (PSDL) e reconciled_fixture_coverage.range (Arquitetura)."""
+    deferred = psdl_schema["x-aos-contract"]["deferred_fragments"]
+    cov = arch["reconciled_fixture_coverage"]
+    _require(
+        deferred["range"] == "PSDL-T001..T026",
+        f"deferred_fragments.range esperado 'PSDL-T001..T026', obtido {deferred['range']!r}",
+    )
+    _require(
+        deferred["status"] == "EXECUTED_VERIFIED_IN_CI",
+        f"deferred_fragments.status esperado 'EXECUTED_VERIFIED_IN_CI', obtido {deferred['status']!r}",
+    )
+    _require(
+        deferred["status"] != "NOT_RUN",
+        "deferred_fragments.status não pode declarar flag obsoleta NOT_RUN",
+    )
+    _require(
+        deferred["range"] == cov["range"],
+        f"FAIL_CLOSED: divergência entre deferred_fragments.range ({deferred['range']!r}) "
+        f"e reconciled_fixture_coverage.range ({cov['range']!r})",
+    )
+
+
 def compute_aos_c14n_digest(doc: dict[str, Any], excluded_fields: list[str]) -> str:
     """Calcula SHA-256 sobre AOS-JSON-C14N-1 excluindo estritamente `excluded_fields`."""
     stripped = {k: v for k, v in doc.items() if k not in excluded_fields}
@@ -232,8 +265,14 @@ def compute_aos_c14n_digest(doc: dict[str, Any], excluded_fields: list[str]) -> 
             reject_envelope_fields=True,
             nfc_engine=get_default_nfc_engine(REPO_ROOT),
         )
-        assert canon_bytes == ref_bytes, "divergência de canonicalização com verify_aos_json_c14n_1"
-        assert digest_hex == ref_digest, "divergência de digest com verify_aos_json_c14n_1"
+        _require(
+            canon_bytes == ref_bytes,
+            "divergência de canonicalização com verify_aos_json_c14n_1",
+        )
+        _require(
+            digest_hex == ref_digest,
+            "divergência de digest com verify_aos_json_c14n_1",
+        )
     except ImportError:
         pass
 
@@ -306,35 +345,57 @@ def test_schemas_are_valid_draft_2020_12_and_closed() -> None:
         (PSDL_SCHEMA_PATH, "declaration_digest"),
         (ARB_SCHEMA_PATH, "record_digest"),
     ):
-        assert schema_path.is_file(), f"schema ausente: {schema_path}"
+        _require(schema_path.is_file(), f"schema ausente: {schema_path}")
         schema = _load_json(schema_path)
-        assert schema.get("$schema") == EXPECTED_DRAFT
+        _require(
+            schema.get("$schema") == EXPECTED_DRAFT,
+            f"meta-schema divergente em {schema_path.name}: {schema.get('$schema')!r}",
+        )
         Draft202012Validator.check_schema(schema)
 
         closure_errors: list[str] = []
         _check_closed_objects(schema, "$", closure_errors)
-        assert not closure_errors, f"objetos abertos em {schema_path.name}: {closure_errors}"
+        _require(not closure_errors, f"objetos abertos em {schema_path.name}: {closure_errors}")
 
         contract_meta = schema["x-aos-contract"]
-        assert contract_meta["implementation_lock"] == "IMPLEMENTATION_NOT_AUTHORIZED"
-        assert contract_meta["freeze_lock"] == "FREEZE_NOT_AUTHORIZED"
+        _require(
+            contract_meta["implementation_lock"] == "IMPLEMENTATION_NOT_AUTHORIZED",
+            f"implementation_lock inválido em {schema_path.name}",
+        )
+        _require(
+            contract_meta["freeze_lock"] == "FREEZE_NOT_AUTHORIZED",
+            f"freeze_lock inválido em {schema_path.name}",
+        )
         digest_contract = contract_meta["digest_contract"]
-        assert digest_contract["digest_field"] == digest_field
-        assert digest_contract["canonicalization_profile"] == "AOS-JSON-C14N-1"
-        assert digest_contract["algorithm"] == "SHA-256"
+        _require(
+            digest_contract["digest_field"] == digest_field,
+            f"digest_field divergente em {schema_path.name}",
+        )
+        _require(
+            digest_contract["canonicalization_profile"] == "AOS-JSON-C14N-1",
+            f"canonicalization_profile divergente em {schema_path.name}",
+        )
+        _require(
+            digest_contract["algorithm"] == "SHA-256",
+            f"algorithm divergente em {schema_path.name}",
+        )
         excluded_fields = set(digest_contract["excluded_fields"])
-        assert digest_field in excluded_fields
-        assert expected_envelope.issubset(excluded_fields)
+        _require(
+            digest_field in excluded_fields,
+            f"{digest_field} deve constar em excluded_fields de {schema_path.name}",
+        )
+        _require(
+            expected_envelope.issubset(excluded_fields),
+            f"campos de envelope ausentes em excluded_fields de {schema_path.name}",
+        )
 
     psdl_schema = _load_json(PSDL_SCHEMA_PATH)
-    deferred = psdl_schema["x-aos-contract"]["deferred_fragments"]
-    assert deferred["range"] == "PSDL-T001..T012"
-    assert deferred["status"] == "EXECUTED_VERIFIED_IN_CI"
-    assert deferred["status"] != "NOT_RUN"
+    arch = _load_json(ARCH_PATH)
+    _assert_psdl_architecture_range_parity(psdl_schema, arch)
 
     arb_schema = _load_json(ARB_SCHEMA_PATH)
     res_enum = arb_schema["$defs"]["ContradictionEntry"]["properties"]["resolution_state"]["enum"]
-    assert "CONSENSUS" not in res_enum, "CONSENSUS deve ser proibido em resolution_state"
+    _require("CONSENSUS" not in res_enum, "CONSENSUS deve ser proibido em resolution_state")
 
 
 def _flip_last_hex_char(digest: str) -> str:
@@ -420,42 +481,61 @@ def test_psdl_fixtures_positive_and_negative_and_digests() -> None:
     fixtures = _load_json(FIXTURES_PATH)
     catalog = _load_json(CATALOG_PATH)
 
-    assert fixtures["epistemic_locks"]["implementation"] == "IMPLEMENTATION_NOT_AUTHORIZED"
-    assert fixtures["epistemic_locks"]["freeze"] == "FREEZE_NOT_AUTHORIZED"
+    _require(
+        fixtures["epistemic_locks"]["implementation"] == "IMPLEMENTATION_NOT_AUTHORIZED",
+        "epistemic_locks.implementation deve ser IMPLEMENTATION_NOT_AUTHORIZED",
+    )
+    _require(
+        fixtures["epistemic_locks"]["freeze"] == "FREEZE_NOT_AUTHORIZED",
+        "epistemic_locks.freeze deve ser FREEZE_NOT_AUTHORIZED",
+    )
 
     positives = fixtures["positive_psds"]
-    assert len(positives) == 26
+    _require(len(positives) == 26, f"esperadas 26 PSDs positivas, obtidas {len(positives)}")
     observed_pairs = tuple((p["psd_id"], p["protocol_name"]) for p in positives)
-    assert observed_pairs == EXPECTED_POSITIVE_PROTOCOLS
+    _require(
+        observed_pairs == EXPECTED_POSITIVE_PROTOCOLS,
+        f"pares (psd_id, protocol_name) divergentes: {observed_pairs!r}",
+    )
 
     fixture_digests_by_psd_id: dict[str, tuple[str, str]] = {}
     for psd in positives:
         errors = list(psdl_validator.iter_errors(psd))
-        assert not errors, f"{psd['psd_id']} inválido: {[e.message for e in errors]}"
+        _require(not errors, f"{psd['psd_id']} inválido: {[e.message for e in errors]}")
         recomputed = f"sha256:{compute_aos_c14n_digest(psd, excluded)}"
-        assert psd["declaration_digest"] == recomputed, (
-            f"declaration_digest divergente em {psd['psd_id']}"
+        _require(
+            psd["declaration_digest"] == recomputed,
+            f"declaration_digest divergente em {psd['psd_id']}",
         )
         fixture_digests_by_psd_id[psd["psd_id"]] = (psd["protocol_id"], recomputed)
 
     # Paridade 100% de digest entre as 26 PSDs positivas e o Catálogo UCF (25 protocolos H0 + C2PA em TAX-CORR-16)
     h0_protocols = [p for p in catalog["protocols"] if p["conformance_state"] == "DISCOVERED"]
-    assert len(h0_protocols) == 25, (
-        f"esperados 25 protocolos H0 (DISCOVERED) no catálogo UCF, obtidos {len(h0_protocols)}"
+    _require(
+        len(h0_protocols) == 25,
+        f"esperados 25 protocolos H0 (DISCOVERED) no catálogo UCF, obtidos {len(h0_protocols)}",
     )
     matched_psd_ids: set[str] = set()
     for rec in h0_protocols:
         psd_ref = rec["psd_ref"]
         psd_id = psd_ref["psd_id"]
-        assert psd_id in fixture_digests_by_psd_id, f"psd_id ausente nas fixtures: {psd_id}"
+        _require(psd_id in fixture_digests_by_psd_id, f"psd_id ausente nas fixtures: {psd_id}")
         exp_pid, exp_digest = fixture_digests_by_psd_id[psd_id]
-        assert rec["protocol_id"] == exp_pid
-        assert psd_ref["declaration_digest"] == exp_digest, (
-            f"declaration_digest divergente no catálogo para {psd_id} ({exp_pid})"
+        _require(
+            rec["protocol_id"] == exp_pid,
+            f"protocol_id divergente para {psd_id}: {rec['protocol_id']!r} != {exp_pid!r}",
         )
-        assert rec["homologation_evidence"]["achieved_stage"] == "H0"
-        assert rec["homologation_evidence"]["artifact_digest"] == exp_digest, (
-            f"artifact_digest divergente no catálogo para {psd_id} ({exp_pid})"
+        _require(
+            psd_ref["declaration_digest"] == exp_digest,
+            f"declaration_digest divergente no catálogo para {psd_id} ({exp_pid})",
+        )
+        _require(
+            rec["homologation_evidence"]["achieved_stage"] == "H0",
+            f"achieved_stage deve ser H0 para {psd_id} ({exp_pid})",
+        )
+        _require(
+            rec["homologation_evidence"]["artifact_digest"] == exp_digest,
+            f"artifact_digest divergente no catálogo para {psd_id} ({exp_pid})",
         )
         matched_psd_ids.add(psd_id)
 
@@ -463,22 +543,29 @@ def test_psdl_fixtures_positive_and_negative_and_digests() -> None:
         (c for c in catalog["taxonomic_corrections"] if c["correction_id"] == "TAX-CORR-16"),
         None,
     )
-    assert c2pa_corr is not None, "TAX-CORR-16 (C2PA) ausente no catálogo UCF"
+    _require(c2pa_corr is not None, "TAX-CORR-16 (C2PA) ausente no catálogo UCF")
     c2pa_psd_id = c2pa_corr["psd_ref"]["psd_id"]
-    assert c2pa_psd_id == "PSDL-T012"
-    assert c2pa_corr["psd_ref"]["declaration_digest"] == fixture_digests_by_psd_id["PSDL-T012"][1]
+    _require(c2pa_psd_id == "PSDL-T012", f"TAX-CORR-16 esperava PSDL-T012, obtido {c2pa_psd_id!r}")
+    _require(
+        c2pa_corr["psd_ref"]["declaration_digest"] == fixture_digests_by_psd_id["PSDL-T012"][1],
+        "declaration_digest divergente em TAX-CORR-16 (PSDL-T012)",
+    )
     matched_psd_ids.add(c2pa_psd_id)
 
-    assert matched_psd_ids == set(fixture_digests_by_psd_id.keys()), (
-        "todas as 26 PSDs positivas devem ter correspondência 100% no catálogo UCF"
+    _require(
+        matched_psd_ids == set(fixture_digests_by_psd_id.keys()),
+        "todas as 26 PSDs positivas devem ter correspondência 100% no catálogo UCF",
     )
 
     negatives = fixtures["negative_psds"]
-    assert len(negatives) == 4
-    assert tuple(n["fixture_id"] for n in negatives) == EXPECTED_NEGATIVE_IDS
+    _require(len(negatives) == 4, f"esperadas 4 PSDs negativas, obtidas {len(negatives)}")
+    _require(
+        tuple(n["fixture_id"] for n in negatives) == EXPECTED_NEGATIVE_IDS,
+        "IDs de fixtures negativas divergentes",
+    )
     for neg in negatives:
         errors = list(psdl_validator.iter_errors(neg["payload"]))
-        assert errors, f"fixture negativa {neg['fixture_id']} foi aceita indevidamente"
+        _require(bool(errors), f"fixture negativa {neg['fixture_id']} foi aceita indevidamente")
 
     # Guarda cruzada fail-closed 26/26 Catálogo UCF <-> Fixtures PSDL + teste de adulteração de 1 caractere
     validate_catalog_psdl_cross_refs(catalog, fixtures)
@@ -493,7 +580,9 @@ def test_psdl_fixtures_positive_and_negative_and_digests() -> None:
             with pytest.raises(ValueError, match="divergência de declaration_digest"):
                 validate_catalog_psdl_cross_refs(mutated, fixtures)
             tampered_count += 1
-    assert tampered_count == 25
+    _require(
+        tampered_count == 25, f"esperados 25 testes de adulteração, executados {tampered_count}"
+    )
 
     c2pa_idx = next(
         i
@@ -512,37 +601,85 @@ def test_psdl_fixtures_positive_and_negative_and_digests() -> None:
 
 def test_semantic_arbitration_architecture_v1_0_contract() -> None:
     """Valida ARKHE-OS-UCF-SEMANTIC-ARBITRATION-ARCHITECTURE-v1.0.json (4 Planos, H-SA-I01..I12 e travas)."""
-    assert ARCH_PATH.is_file(), f"arquitetura normativa ausente: {ARCH_PATH}"
+    _require(ARCH_PATH.is_file(), f"arquitetura normativa ausente: {ARCH_PATH}")
     arch = _load_json(ARCH_PATH)
     fixtures = _load_json(FIXTURES_PATH)
+    psdl_schema = _load_json(PSDL_SCHEMA_PATH)
 
-    assert arch["architecture_id"] == "ARKHE-OS-UCF-SEMANTIC-ARBITRATION-ARCHITECTURE-v1.0"
-    assert arch["architecture_id"] == fixtures["architecture_ref"]
-    assert arch["canonicalization_profile"] == "AOS-JSON-C14N-1"
+    _require(
+        arch["architecture_id"] == "ARKHE-OS-UCF-SEMANTIC-ARBITRATION-ARCHITECTURE-v1.0",
+        f"architecture_id inválido: {arch['architecture_id']!r}",
+    )
+    _require(
+        arch["architecture_id"] == fixtures["architecture_ref"],
+        "architecture_id deve coincidir com fixtures.architecture_ref",
+    )
+    _require(
+        arch["canonicalization_profile"] == "AOS-JSON-C14N-1",
+        "canonicalization_profile deve ser AOS-JSON-C14N-1",
+    )
 
     header = arch["epistemic_header"]
-    assert header["epistemic_status"] == "SPECIFIED_DRAFT"
-    assert header["implementation_lock"] == "IMPLEMENTATION_NOT_AUTHORIZED"
-    assert header["freeze_lock"] == "FREEZE_NOT_AUTHORIZED"
-    assert header["promoted_to_verified"] is False
-    assert header["grants_arkhe_authority"] is False
-    assert header["ack_implies_verified"] is False
+    _require(header["epistemic_status"] == "SPECIFIED_DRAFT", "epistemic_status inválido")
+    _require(
+        header["implementation_lock"] == "IMPLEMENTATION_NOT_AUTHORIZED",
+        "implementation_lock inválido na arquitetura",
+    )
+    _require(
+        header["freeze_lock"] == "FREEZE_NOT_AUTHORIZED",
+        "freeze_lock inválido na arquitetura",
+    )
+    _require(header["promoted_to_verified"] is False, "promoted_to_verified deve ser false")
+    _require(header["grants_arkhe_authority"] is False, "grants_arkhe_authority deve ser false")
+    _require(header["ack_implies_verified"] is False, "ack_implies_verified deve ser false")
 
     refs = arch["immutable_contract_refs"]
-    assert refs["auth"] == "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
-    assert refs["effect"] == "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
-    assert refs["recovery"] == "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+    _require(
+        refs["auth"] == "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+        "ref auth divergente na arquitetura",
+    )
+    _require(
+        refs["effect"] == "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+        "ref effect divergente na arquitetura",
+    )
+    _require(
+        refs["recovery"] == "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
+        "ref recovery divergente na arquitetura",
+    )
 
-    assert [p["plane_id"] for p in arch["planes"]] == ["0", "A", "B", "C"]
+    _require(
+        [p["plane_id"] for p in arch["planes"]] == ["0", "A", "B", "C"],
+        "arquitetura deve declarar os 4 planos ['0', 'A', 'B', 'C']",
+    )
     expected_invs = [f"H-SA-I{i:02d}" for i in range(1, 13)]
-    assert [inv["id"] for inv in arch["invariants"]] == expected_invs
-    assert all(inv["fail_closed_behavior"] == "FAIL_CLOSED_REJECT" for inv in arch["invariants"])
+    _require(
+        [inv["id"] for inv in arch["invariants"]] == expected_invs,
+        "arquitetura deve declarar H-SA-I01..I12",
+    )
+    _require(
+        all(inv["fail_closed_behavior"] == "FAIL_CLOSED_REJECT" for inv in arch["invariants"]),
+        "todos os invariantes devem declarar fail_closed_behavior=FAIL_CLOSED_REJECT",
+    )
 
     cov = arch["reconciled_fixture_coverage"]
-    assert cov["range"] == "PSDL-T001..T026"
-    assert cov["status"] == "EXECUTED_VERIFIED_IN_CI"
-    assert cov["positive_fixture_count"] == 26
-    assert cov["catalog_cross_reference_count"] == 26
+    _require(cov["range"] == "PSDL-T001..T026", f"range divergente: {cov['range']!r}")
+    _require(cov["status"] == "EXECUTED_VERIFIED_IN_CI", f"status divergente: {cov['status']!r}")
+    _require(cov["positive_fixture_count"] == 26, "positive_fixture_count deve ser 26")
+    _require(
+        cov["catalog_cross_reference_count"] == 26, "catalog_cross_reference_count deve ser 26"
+    )
+
+    # Paridade normativa entre PSDL schema e arquitetura + guarda negativa contra divergência
+    _assert_psdl_architecture_range_parity(psdl_schema, arch)
+    drifted_psdl = copy.deepcopy(psdl_schema)
+    drifted_psdl["x-aos-contract"]["deferred_fragments"]["range"] = "PSDL-T001..T012"
+    with pytest.raises(AssertionError, match="PSDL-T001\\.\\.T026"):
+        _assert_psdl_architecture_range_parity(drifted_psdl, arch)
+
+    drifted_arch = copy.deepcopy(arch)
+    drifted_arch["reconciled_fixture_coverage"]["range"] = "PSDL-T001..T012"
+    with pytest.raises(AssertionError, match="divergência entre deferred_fragments\\.range"):
+        _assert_psdl_architecture_range_parity(psdl_schema, drifted_arch)
 
 
 def test_arbitration_record_fixture_digest_and_ed25519_signature() -> None:
@@ -551,24 +688,48 @@ def test_arbitration_record_fixture_digest_and_ed25519_signature() -> None:
     arb_validator = _build_validator(arb_schema)
     excluded = arb_schema["x-aos-contract"]["digest_contract"]["excluded_fields"]
     fixtures = _load_json(FIXTURES_PATH)
+    catalog = _load_json(CATALOG_PATH)
 
     psds_by_id = {p["psd_id"]: p for p in fixtures["positive_psds"]}
+    catalog_by_pid = {p["protocol_id"]: p for p in catalog["protocols"]}
     records = fixtures["arbitration_record_fixtures"]
-    assert len(records) == 1
+    _require(len(records) == 1, f"esperado 1 fixture ArbitrationRecord, obtidos {len(records)}")
     record = records[0]
 
     errors = list(arb_validator.iter_errors(record))
-    assert not errors, f"ARB-T001 inválido: {[e.message for e in errors]}"
+    _require(not errors, f"ARB-T001 inválido: {[e.message for e in errors]}")
 
-    # Referência imutável à PSD (H-SA-I02)
+    # Referência imutável à PSD (H-SA-I02) incluindo psd_version alinhada ao Catálogo UCF
     ref = record["psd_ref"]
     target_psd = psds_by_id[ref["psd_id"]]
-    assert ref["protocol_id"] == target_psd["protocol_id"]
-    assert ref["declaration_digest"] == target_psd["declaration_digest"]
+    target_catalog_rec = catalog_by_pid[ref["protocol_id"]]
+    _require(
+        ref["protocol_id"] == target_psd["protocol_id"],
+        "psd_ref.protocol_id diverge da PSD alvo",
+    )
+    _require(
+        ref["declaration_digest"] == target_psd["declaration_digest"],
+        "psd_ref.declaration_digest diverge da PSD alvo",
+    )
+    _require(
+        ref["psd_version"] == target_catalog_rec["psd_ref"]["psd_version"],
+        "psd_ref.psd_version diverge do Catálogo UCF",
+    )
+    _require(
+        isinstance(record["native_state"], str) and bool(record["native_state"].strip()),
+        "native_state obrigatório deve ser string não vazia",
+    )
+    _require(record["telemetry_timeout"] is False, "ARB-T001 deve declarar telemetry_timeout=false")
+    _require(
+        record["evaluation_complete"] is True, "ARB-T001 deve declarar evaluation_complete=true"
+    )
 
     # Recomputação determinística de record_digest
     recomputed = f"sha256:{compute_aos_c14n_digest(record, excluded)}"
-    assert record["record_digest"] == recomputed
+    _require(
+        record["record_digest"] == recomputed,
+        f"record_digest divergente em ARB-T001: {record['record_digest']!r} != {recomputed!r}",
+    )
 
     # Verificação criptográfica Ed25519 (puro Python RFC 8032 + cross-check cryptography se disponível)
     sig = record["signature"]
@@ -581,12 +742,18 @@ def test_arbitration_record_fixture_digest_and_ed25519_signature() -> None:
     )
     pk_bytes = bytes.fromhex(sig["public_key_hex"])
     sig_bytes = bytes.fromhex(sig["signature_hex"])
-    assert verify_ed25519_rfc8032(pk_bytes, sig_bytes, preimage)
+    _require(
+        verify_ed25519_rfc8032(pk_bytes, sig_bytes, preimage),
+        "verificação Ed25519 (RFC 8032 puro Python) falhou para ARB-T001",
+    )
 
     # Adulteração de 1 bit na assinatura deve falhar fechado
     tampered_sig = bytearray(sig_bytes)
     tampered_sig[0] ^= 0x01
-    assert not verify_ed25519_rfc8032(pk_bytes, bytes(tampered_sig), preimage)
+    _require(
+        not verify_ed25519_rfc8032(pk_bytes, bytes(tampered_sig), preimage),
+        "assinatura Ed25519 adulterada em 1 bit foi aceita indevidamente",
+    )
 
     # Cross-check independente via cryptography quando instalado
     try:
@@ -609,114 +776,219 @@ def test_psdl_and_arbitration_record_h_sa_i01_i12_fail_closed() -> None:
     # H-SA-I01: declaração semântica nunca equivale a VERIFIED
     m_i01 = copy.deepcopy(base_psd)
     m_i01["epistemic_boundary"]["promoted_to_verified"] = True
-    assert list(psdl_validator.iter_errors(m_i01)), (
-        "H-SA-I01 deve rejeitar promoted_to_verified=true em PSDL"
+    _require(
+        bool(list(psdl_validator.iter_errors(m_i01))),
+        "H-SA-I01 deve rejeitar promoted_to_verified=true em PSDL",
     )
 
-    # H-SA-I02: psd_ref imutável obrigatório com declaration_digest
+    # H-SA-I02: psd_ref imutável obrigatório com declaration_digest e psd_version
     m_i02 = copy.deepcopy(base_arb)
     del m_i02["psd_ref"]["declaration_digest"]
-    assert list(arb_validator.iter_errors(m_i02)), "H-SA-I02 deve exigir psd_ref.declaration_digest"
+    _require(
+        bool(list(arb_validator.iter_errors(m_i02))),
+        "H-SA-I02 deve exigir psd_ref.declaration_digest",
+    )
+    m_i02_ver = copy.deepcopy(base_arb)
+    del m_i02_ver["psd_ref"]["psd_version"]
+    _require(
+        bool(list(arb_validator.iter_errors(m_i02_ver))),
+        "H-SA-I02 deve exigir psd_ref.psd_version",
+    )
+    m_i02_bad_ver = copy.deepcopy(base_arb)
+    m_i02_bad_ver["psd_ref"]["psd_version"] = "not-a-semver"
+    _require(
+        bool(list(arb_validator.iter_errors(m_i02_bad_ver))),
+        "H-SA-I02 deve rejeitar psd_ref.psd_version fora do padrão SemVer",
+    )
 
     # H-SA-I03: ausência ou esvaziamento de does_not_prove
     m_i03_missing = copy.deepcopy(base_psd)
     del m_i03_missing["epistemic_boundary"]["does_not_prove"]
-    assert list(psdl_validator.iter_errors(m_i03_missing)), "H-SA-I03 deve exigir does_not_prove"
+    _require(
+        bool(list(psdl_validator.iter_errors(m_i03_missing))),
+        "H-SA-I03 deve exigir does_not_prove",
+    )
     m_i03_empty = copy.deepcopy(base_psd)
     m_i03_empty["epistemic_boundary"]["does_not_prove"] = []
-    assert list(psdl_validator.iter_errors(m_i03_empty)), (
-        "H-SA-I03 deve rejeitar does_not_prove vazio"
+    _require(
+        bool(list(psdl_validator.iter_errors(m_i03_empty))),
+        "H-SA-I03 deve rejeitar does_not_prove vazio",
     )
 
-    # H-SA-I04: timeout_state deve permanecer UNCONFIRMED e blind_retry_permitted=false
+    # H-SA-I04: timeout_state deve permanecer UNCONFIRMED, blind_retry_permitted=false e native_state obrigatório
     m_i04_timeout = copy.deepcopy(base_psd)
     m_i04_timeout["semantic_claims"]["timeout_state"] = "CONFIRMED"
-    assert list(psdl_validator.iter_errors(m_i04_timeout)), (
-        "H-SA-I04 deve rejeitar timeout_state != UNCONFIRMED"
+    _require(
+        bool(list(psdl_validator.iter_errors(m_i04_timeout))),
+        "H-SA-I04 deve rejeitar timeout_state != UNCONFIRMED",
     )
     m_i04_retry = copy.deepcopy(base_psd)
     m_i04_retry["semantic_claims"]["blind_retry_permitted"] = True
-    assert list(psdl_validator.iter_errors(m_i04_retry)), (
-        "H-SA-I04 deve rejeitar blind_retry_permitted=true"
+    _require(
+        bool(list(psdl_validator.iter_errors(m_i04_retry))),
+        "H-SA-I04 deve rejeitar blind_retry_permitted=true",
+    )
+    m_i04_missing_native = copy.deepcopy(base_arb)
+    del m_i04_missing_native["native_state"]
+    _require(
+        bool(list(arb_validator.iter_errors(m_i04_missing_native))),
+        "H-SA-I04..I05 deve rejeitar ArbitrationRecord sem native_state",
+    )
+    m_i04_blank_native = copy.deepcopy(base_arb)
+    m_i04_blank_native["native_state"] = "   "
+    _require(
+        bool(list(arb_validator.iter_errors(m_i04_blank_native))),
+        "H-SA-I04..I05 deve rejeitar native_state vazio ou só espaços",
     )
 
     # H-SA-I05: promoted_to_verified: true proibido em ArbitrationRecord
     m_i05 = copy.deepcopy(base_arb)
     m_i05["promoted_to_verified"] = True
-    assert list(arb_validator.iter_errors(m_i05)), (
-        "H-SA-I05 deve rejeitar promoted_to_verified=true"
+    _require(
+        bool(list(arb_validator.iter_errors(m_i05))),
+        "H-SA-I05 deve rejeitar promoted_to_verified=true",
     )
 
     # H-SA-I06 / H-SA-I09: CONSENSUS proibido com contradiction_ledger não vazio e em resolution_state
     m_i06_outcome = copy.deepcopy(base_arb)
     m_i06_outcome["arbitration_outcome"] = "CONSENSUS"
-    assert list(arb_validator.iter_errors(m_i06_outcome)), (
-        "H-SA-I06 deve rejeitar arbitration_outcome=CONSENSUS com contradiction_ledger não vazio"
+    _require(
+        bool(list(arb_validator.iter_errors(m_i06_outcome))),
+        "H-SA-I06 deve rejeitar arbitration_outcome=CONSENSUS com contradiction_ledger não vazio",
     )
     m_i06_state = copy.deepcopy(base_arb)
     m_i06_state["contradiction_ledger"][0]["resolution_state"] = "CONSENSUS"
-    assert list(arb_validator.iter_errors(m_i06_state)), (
-        "H-SA-I06/H-SA-I09 deve rejeitar resolution_state=CONSENSUS"
+    _require(
+        bool(list(arb_validator.iter_errors(m_i06_state))),
+        "H-SA-I06/H-SA-I09 deve rejeitar resolution_state=CONSENSUS",
     )
 
     # H-SA-I07: proibido campo capability ou grants_arkhe_authority=true
     m_i07_psd = copy.deepcopy(base_psd)
     m_i07_psd["epistemic_boundary"]["grants_arkhe_authority"] = True
-    assert list(psdl_validator.iter_errors(m_i07_psd)), (
-        "H-SA-I07 deve rejeitar grants_arkhe_authority=true"
+    _require(
+        bool(list(psdl_validator.iter_errors(m_i07_psd))),
+        "H-SA-I07 deve rejeitar grants_arkhe_authority=true",
     )
     m_i07_arb = copy.deepcopy(base_arb)
     m_i07_arb["capability"] = "exec:*"
-    assert list(arb_validator.iter_errors(m_i07_arb)), "H-SA-I07 deve rejeitar campo capability"
+    _require(
+        bool(list(arb_validator.iter_errors(m_i07_arb))),
+        "H-SA-I07 deve rejeitar campo capability",
+    )
 
     # H-SA-I08: proibido authority_grant ou ack_implies_verified=true
     m_i08_psd = copy.deepcopy(base_psd)
     m_i08_psd["epistemic_boundary"]["ack_implies_verified"] = True
-    assert list(psdl_validator.iter_errors(m_i08_psd)), (
-        "H-SA-I08 deve rejeitar ack_implies_verified=true"
+    _require(
+        bool(list(psdl_validator.iter_errors(m_i08_psd))),
+        "H-SA-I08 deve rejeitar ack_implies_verified=true",
     )
     m_i08_arb = copy.deepcopy(base_arb)
     m_i08_arb["authority_grant"] = "root"
-    assert list(arb_validator.iter_errors(m_i08_arb)), (
-        "H-SA-I08 deve rejeitar campo authority_grant"
+    _require(
+        bool(list(arb_validator.iter_errors(m_i08_arb))),
+        "H-SA-I08 deve rejeitar campo authority_grant",
     )
 
-    # H-SA-I10: INSUFFICIENT_EVALUATION impõe desfecho fail-closed
+    # H-SA-I10: INSUFFICIENT_EVALUATION, telemetry_timeout=true e evaluation_complete=false impõem desfecho fail-closed
     m_i10_bad = copy.deepcopy(base_arb)
     m_i10_bad["evaluation_status"] = "INSUFFICIENT_EVALUATION"
     m_i10_bad["arbitration_outcome"] = "CONTESTED"
-    assert list(arb_validator.iter_errors(m_i10_bad)), (
-        "H-SA-I10 deve rejeitar INSUFFICIENT_EVALUATION com arbitration_outcome=CONTESTED"
+    _require(
+        bool(list(arb_validator.iter_errors(m_i10_bad))),
+        "H-SA-I10 deve rejeitar INSUFFICIENT_EVALUATION com arbitration_outcome=CONTESTED",
     )
     m_i10_valid = copy.deepcopy(base_arb)
     m_i10_valid["evaluation_status"] = "INSUFFICIENT_EVALUATION"
     m_i10_valid["arbitration_outcome"] = "INSUFFICIENT_EVALUATION"
-    assert not list(arb_validator.iter_errors(m_i10_valid)), (
-        "H-SA-I10 deve aceitar INSUFFICIENT_EVALUATION com desfecho fail-closed"
+    _require(
+        not list(arb_validator.iter_errors(m_i10_valid)),
+        "H-SA-I10 deve aceitar INSUFFICIENT_EVALUATION com desfecho fail-closed",
+    )
+
+    # Base sem contradições para provar que a rejeição decorre estritamente de telemetry_timeout/evaluation_complete
+    clean_consensus = copy.deepcopy(base_arb)
+    clean_consensus["contradiction_ledger"] = []
+    clean_consensus["arbitration_outcome"] = "CONSENSUS"
+    clean_consensus["evaluation_status"] = "SUFFICIENT_EVALUATION"
+    clean_consensus["telemetry_timeout"] = False
+    clean_consensus["evaluation_complete"] = True
+    _require(
+        not list(arb_validator.iter_errors(clean_consensus)),
+        "baseline limpo com CONSENSUS, telemetry_timeout=false e evaluation_complete=true deve ser aceito",
+    )
+
+    m_timeout_consensus = copy.deepcopy(clean_consensus)
+    m_timeout_consensus["telemetry_timeout"] = True
+    _require(
+        bool(list(arb_validator.iter_errors(m_timeout_consensus))),
+        "telemetry_timeout=true com arbitration_outcome=CONSENSUS deve ser rejeitado fail-closed",
+    )
+    m_timeout_sufficient = copy.deepcopy(clean_consensus)
+    m_timeout_sufficient["telemetry_timeout"] = True
+    m_timeout_sufficient["arbitration_outcome"] = "INSUFFICIENT_EVALUATION"
+    _require(
+        bool(list(arb_validator.iter_errors(m_timeout_sufficient))),
+        "telemetry_timeout=true com evaluation_status=SUFFICIENT_EVALUATION deve ser rejeitado fail-closed",
+    )
+    m_timeout_valid = copy.deepcopy(clean_consensus)
+    m_timeout_valid["telemetry_timeout"] = True
+    m_timeout_valid["evaluation_status"] = "INSUFFICIENT_EVALUATION"
+    m_timeout_valid["arbitration_outcome"] = "INSUFFICIENT_EVALUATION"
+    _require(
+        not list(arb_validator.iter_errors(m_timeout_valid)),
+        "telemetry_timeout=true com evaluation_status=INSUFFICIENT_EVALUATION e desfecho fail-closed deve ser aceito",
+    )
+
+    m_incomplete_consensus = copy.deepcopy(clean_consensus)
+    m_incomplete_consensus["evaluation_complete"] = False
+    _require(
+        bool(list(arb_validator.iter_errors(m_incomplete_consensus))),
+        "evaluation_complete=false com arbitration_outcome=CONSENSUS deve ser rejeitado fail-closed",
+    )
+    m_incomplete_sufficient = copy.deepcopy(clean_consensus)
+    m_incomplete_sufficient["evaluation_complete"] = False
+    m_incomplete_sufficient["arbitration_outcome"] = "REJECTED_FAIL_CLOSED"
+    _require(
+        bool(list(arb_validator.iter_errors(m_incomplete_sufficient))),
+        "evaluation_complete=false com evaluation_status=SUFFICIENT_EVALUATION deve ser rejeitado fail-closed",
+    )
+    m_incomplete_valid = copy.deepcopy(clean_consensus)
+    m_incomplete_valid["evaluation_complete"] = False
+    m_incomplete_valid["evaluation_status"] = "INSUFFICIENT_EVALUATION"
+    m_incomplete_valid["arbitration_outcome"] = "REJECTED_FAIL_CLOSED"
+    _require(
+        not list(arb_validator.iter_errors(m_incomplete_valid)),
+        "evaluation_complete=false com evaluation_status=INSUFFICIENT_EVALUATION e REJECTED_FAIL_CLOSED deve ser aceito",
     )
 
     # H-SA-I11: política fail-closed de avaliação em PSDL não pode ser relaxada
     m_i11 = copy.deepcopy(base_psd)
     m_i11["evaluation_policy"]["unknown_claim_behavior"] = "ACCEPT_BY_DEFAULT"
-    assert list(psdl_validator.iter_errors(m_i11)), (
-        "H-SA-I11 deve rejeitar unknown_claim_behavior != INSUFFICIENT_EVALUATION"
+    _require(
+        bool(list(psdl_validator.iter_errors(m_i11))),
+        "H-SA-I11 deve rejeitar unknown_claim_behavior != INSUFFICIENT_EVALUATION",
     )
 
     # H-SA-I12: proibido authorization, IMPLEMENTATION_AUTHORIZED e FREEZE_AUTHORIZED
     m_i12_authz = copy.deepcopy(base_arb)
     m_i12_authz["authorization"] = "allow"
-    assert list(arb_validator.iter_errors(m_i12_authz)), (
-        "H-SA-I12 deve rejeitar campo authorization"
+    _require(
+        bool(list(arb_validator.iter_errors(m_i12_authz))),
+        "H-SA-I12 deve rejeitar campo authorization",
     )
     m_i12_impl = copy.deepcopy(base_psd)
     m_i12_impl["epistemic_boundary"]["implementation_lock"] = "IMPLEMENTATION_AUTHORIZED"
-    assert list(psdl_validator.iter_errors(m_i12_impl)), (
-        "H-SA-I12 deve rejeitar IMPLEMENTATION_AUTHORIZED"
+    _require(
+        bool(list(psdl_validator.iter_errors(m_i12_impl))),
+        "H-SA-I12 deve rejeitar IMPLEMENTATION_AUTHORIZED",
     )
     m_i12_freeze = copy.deepcopy(base_psd)
     m_i12_freeze["epistemic_boundary"]["freeze_lock"] = "FREEZE_AUTHORIZED"
-    assert list(psdl_validator.iter_errors(m_i12_freeze)), (
-        "H-SA-I12 deve rejeitar FREEZE_AUTHORIZED"
+    _require(
+        bool(list(psdl_validator.iter_errors(m_i12_freeze))),
+        "H-SA-I12 deve rejeitar FREEZE_AUTHORIZED",
     )
 
 
@@ -803,16 +1075,28 @@ def test_catalog_psdl_cross_digest_verification_and_iot_wave2_fail_closed() -> N
     catalog = _load_json(CATALOG_PATH)
 
     h0_count, pending_count = _validate_catalog_psdl_cross_digests(catalog, fixtures, excluded)
-    assert h0_count == 25
-    assert pending_count == 113
+    _require(h0_count == 25, f"esperados 25 protocolos H0, obtidos {h0_count}")
+    _require(pending_count == 113, f"esperados 113 protocolos pendentes, obtidos {pending_count}")
 
     protocols_by_id = {p["protocol_id"]: p for p in catalog["protocols"]}
     for pid, expected_psd_id in EXPECTED_WAVE2_IOT_TELEMETRY_BINDINGS:
         rec = protocols_by_id[pid]
-        assert rec["documentary_state"] == "PROFILE_SPECIFIED"
-        assert rec["conformance_state"] == "DISCOVERED"
-        assert rec["psd_ref"]["psd_id"] == expected_psd_id
-        assert rec["homologation_evidence"]["achieved_stage"] == "H0"
+        _require(
+            rec["documentary_state"] == "PROFILE_SPECIFIED",
+            f"documentary_state inválido em {pid}",
+        )
+        _require(
+            rec["conformance_state"] == "DISCOVERED",
+            f"conformance_state inválido em {pid}",
+        )
+        _require(
+            rec["psd_ref"]["psd_id"] == expected_psd_id,
+            f"psd_id divergente em {pid}: esperado {expected_psd_id}",
+        )
+        _require(
+            rec["homologation_evidence"]["achieved_stage"] == "H0",
+            f"achieved_stage inválido em {pid}",
+        )
 
     # Negativo fail-closed: adulteração de digest em protocolo da Onda 2 (OTLP / PSDL-T018)
     tampered_catalog = copy.deepcopy(catalog)
@@ -839,6 +1123,16 @@ def test_catalog_psdl_cross_digest_verification_and_iot_wave2_fail_closed() -> N
     )
     with pytest.raises(ValueError, match="divergência de declaration_digest"):
         validate_catalog_psdl_cross_refs(catalog, drifted_fixture)
+
+
+def test_suite_has_zero_bare_asserts_for_python_o_safety() -> None:
+    """Garante via AST que esta suíte não possui `assert` nu removível por `python3 -O`."""
+    tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
+    bare_asserts = [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Assert)]
+    _require(
+        not bare_asserts,
+        f"FAIL_CLOSED: instruções `assert` nuas proibidas sob python3 -O nas linhas {bare_asserts}",
+    )
 
 
 if __name__ == "__main__":

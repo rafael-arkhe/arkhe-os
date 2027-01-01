@@ -113,11 +113,37 @@ fn is_general_identifier(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'-'))
 }
 
+fn is_semver(s: &str) -> bool {
+    let (core, pre) = match s.split_once('-') {
+        Some((c, p)) => (c, Some(p)),
+        None => (s, None),
+    };
+    let parts: Vec<&str> = core.split('.').collect();
+    if parts.len() != 3
+        || parts
+            .iter()
+            .any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return false;
+    }
+    if let Some(p) = pre {
+        if p.is_empty()
+            || !p
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+        {
+            return false;
+        }
+    }
+    true
+}
+
 fn matches_supported_pattern(pattern: &str, value: &str) -> Result<bool, String> {
     match pattern {
         r".*\S.*" => Ok(value.chars().any(|ch| !ch.is_whitespace())),
         r"^[A-Z][A-Z0-9._:-]*$" => Ok(is_ucf_identifier(value)),
         r"^[A-Za-z0-9._:-]+$" => Ok(is_general_identifier(value)),
+        r"^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$" => Ok(is_semver(value)),
         r"^sha256:[0-9a-f]{64}$" => Ok(is_prefixed_digest(value, false)),
         r"^(sha256|blake3):[0-9a-f]{64}$" => Ok(is_prefixed_digest(value, true)),
         r"^[0-9a-f]{32}$" => Ok(is_lower_hex_exact(value, 32)),
@@ -2876,10 +2902,14 @@ fn synthetic_tcp_arbitration_record(tcp_psdl: &Value, excluded_fields: &[String]
         "arbitration_record_id": "arb-ucf-net-001-tcp-0001",
         "psd_ref": {
             "psd_id": tcp_psdl["psd_id"].clone(),
+            "psd_version": "0.1.0",
             "protocol_id": tcp_psdl["protocol_id"].clone(),
             "declaration_digest": tcp_psdl["declaration_digest"].clone()
         },
+        "native_state": "TCP_ACK_TRANSPORT_ONLY",
         "record_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "telemetry_timeout": false,
+        "evaluation_complete": true,
         "evaluation_status": "SUFFICIENT_EVALUATION",
         "arbitration_outcome": "CONSENSUS",
         "promoted_to_verified": false,
@@ -2936,13 +2966,13 @@ fn psdl_and_arbitration_schemas_compile_and_reject_n001_n004() {
         "record_digest",
     );
 
-    // Fragmentos PSDL-T001..T012 materializados e verificados em CI (sem flag obsoleta NOT_RUN),
+    // Fragmentos PSDL-T001..T026 materializados e verificados em CI (sem flag obsoleta NOT_RUN),
     // mantendo IMPLEMENTATION_NOT_AUTHORIZED e FREEZE_NOT_AUTHORIZED.
     assert_eq!(
         psdl_schema
             .pointer("/x-aos-contract/deferred_fragments/range")
             .and_then(Value::as_str),
-        Some("PSDL-T001..T012")
+        Some("PSDL-T001..T026")
     );
     assert_eq!(
         psdl_schema
@@ -3061,6 +3091,15 @@ fn psdl_and_arbitration_schemas_compile_and_reject_n001_n004() {
             "H-SA-I08", "H-SA-I09", "H-SA-I10", "H-SA-I11", "H-SA-I12",
         ],
         "arquitetura deve declarar todos os 12 invariantes H-SA-I01..I12"
+    );
+    assert_eq!(
+        psdl_schema
+            .pointer("/x-aos-contract/deferred_fragments/range")
+            .and_then(Value::as_str),
+        arch_doc
+            .pointer("/reconciled_fixture_coverage/range")
+            .and_then(Value::as_str),
+        "deferred_fragments.range em PSDL deve coincidir exatamente com reconciled_fixture_coverage.range na arquitetura"
     );
 
     // 2) Caso positivo sintético (TCP / UCF-NET-001) + contrato de exclusão de campos no digest
@@ -3262,5 +3301,64 @@ fn psdl_and_arbitration_schemas_compile_and_reject_n001_n004() {
         validate_against_schema(&arb_schema, &arb_schema, &bad_digest_arb, "bad_digest_arb")
             .is_err(),
         "record_digest fora do padrão sha256:<64-hex> deve ser rejeitado"
+    );
+
+    // Paridade normativa adicional: native_state e psd_version obrigatórios, e fail-closed sob
+    // telemetry_timeout=true ou evaluation_complete=false.
+    let mut missing_native_state = tcp_arb.clone();
+    missing_native_state
+        .as_object_mut()
+        .unwrap()
+        .remove("native_state");
+    assert!(
+        validate_against_schema(
+            &arb_schema,
+            &arb_schema,
+            &missing_native_state,
+            "missing_native_state"
+        )
+        .is_err(),
+        "ArbitrationRecord sem native_state deve ser rejeitado fail-closed"
+    );
+    let mut missing_psd_version = tcp_arb.clone();
+    missing_psd_version["psd_ref"]
+        .as_object_mut()
+        .unwrap()
+        .remove("psd_version");
+    assert!(
+        validate_against_schema(
+            &arb_schema,
+            &arb_schema,
+            &missing_psd_version,
+            "missing_psd_version"
+        )
+        .is_err(),
+        "ArbitrationRecord sem psd_ref.psd_version deve ser rejeitado fail-closed"
+    );
+    let mut timeout_consensus = tcp_arb.clone();
+    timeout_consensus["telemetry_timeout"] = json!(true);
+    timeout_consensus["arbitration_outcome"] = json!("CONSENSUS");
+    assert!(
+        validate_against_schema(
+            &arb_schema,
+            &arb_schema,
+            &timeout_consensus,
+            "telemetry_timeout_consensus"
+        )
+        .is_err(),
+        "telemetry_timeout=true com arbitration_outcome=CONSENSUS deve ser rejeitado fail-closed"
+    );
+    let mut incomplete_consensus = tcp_arb.clone();
+    incomplete_consensus["evaluation_complete"] = json!(false);
+    incomplete_consensus["arbitration_outcome"] = json!("CONSENSUS");
+    assert!(
+        validate_against_schema(
+            &arb_schema,
+            &arb_schema,
+            &incomplete_consensus,
+            "evaluation_complete_false_consensus"
+        )
+        .is_err(),
+        "evaluation_complete=false com arbitration_outcome=CONSENSUS deve ser rejeitado fail-closed"
     );
 }

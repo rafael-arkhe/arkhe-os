@@ -1351,10 +1351,14 @@
       "arbitration_record_id": "ARB-T001",
       "psd_ref": {
         "psd_id": "PSDL-T001",
+        "psd_version": "0.1.0",
         "protocol_id": "UCF-NET-001",
         "declaration_digest": "sha256:ac9e48a64666b3447595136364046f64bf363fc6237788b61ddf8390ddb54d25"
       },
-      "record_digest": "sha256:be093aab85cbd2890af67b227129f213058c69966e3a67c09c378dbb6026e829",
+      "native_state": "TCP_ACK_TRANSPORT_ONLY",
+      "record_digest": "sha256:6c122485781c68772fd0a834b9b2953830d2c9b66f1ca7a774f8e20839cc1a73",
+      "telemetry_timeout": false,
+      "evaluation_complete": true,
       "evaluation_status": "SUFFICIENT_EVALUATION",
       "arbitration_outcome": "UNRESOLVED_CONTRADICTION",
       "promoted_to_verified": false,
@@ -1384,8 +1388,8 @@
       "signature": {
         "signature_profile": "ED25519",
         "signer_id": "arkhe:verifier:psdl-independent-01",
-        "public_key_hex": "0e7a3fe286910c2ea29140aedd9ae247211b6c4114fd0cda43afae8fe5be74e4",
-        "signature_hex": "33755dc0623ac1e65f4014ed064acca28e41a25eecb547028b1cd64c4af26ea3741a0f9ec26b9358c627d77a5e90456c08c431debc931af974cb6d7c5313e906",
+        "public_key_hex": "16b0cda1073cccc903d659fd6a11bb08e451ab2d8a4c0371591149c8dfebb913",
+        "signature_hex": "addb36d221cb5169322015cdb7c12abca44a0f1b1444a157241e314ad5759eef4d1e4c5546510a038d4e91cfd07468331d63e6728461cc3a4698650c98f82c0a",
         "domain": "ARKHE-OS:AOS-UCF-ARBITRATION-RECORD",
         "contract_version": "0.1.0"
       }

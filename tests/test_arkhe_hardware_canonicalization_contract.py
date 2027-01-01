@@ -90,7 +90,6 @@ FORBIDDEN_ENVELOPE_FIELDS = (
 SIG_MAGIC_NULL_TERMINATED = b"ARKHE:HARDWARE:SIG:V1\x00"
 DOCUMENT_DIGEST_PREFIX_NULL_TERMINATED = b"ARKHE:HARDWARE:DOCUMENT:DIGEST:V1\x00"
 NORMATIVE_SIG_MAGIC_NULL_TERMINATED = b"ARKHE:HARDWARE:SIGNATURE:V1\x00"
-SIGNATURE_V1_MAGIC_NULL_TERMINATED = NORMATIVE_SIG_MAGIC_NULL_TERMINATED
 EXPECTED_SIGNATURE_DOMAINS = (
     "PARTNER_SUBMISSION",
     "CALIBRATION_CERT",
@@ -124,9 +123,6 @@ EXPECTED_V02_DOMAINS_BY_KEY = {
     "INGESTION_RECEIPT": "ARKHE:HARDWARE:INGESTION_RECEIPT:V1",
 }
 ALLOWED_V02_DOMAINS = frozenset(EXPECTED_V02_DOMAINS_BY_KEY.values())
-EXPECTED_HW_INVARIANT_IDS = tuple(f"HW-C14N-I{i:02d}" for i in range(1, 9))
-EXPECTED_CAN_INVARIANT_IDS = EXPECTED_INVARIANT_IDS
-EXPECTED_CAN_ERROR_CODES = EXPECTED_ERROR_CODES
 EXPECTED_VECTOR_IDS = tuple(f"CAN-T{i:03d}" for i in range(1, 33))
 
 SYMBOLIC_TO_CAN_ERROR: dict[str, str] = {
@@ -977,42 +973,6 @@ def compute_hardware_v02_domain_digest(domain_ascii: str, canonical_bytes: bytes
     return hashlib.sha256(domain_ascii.encode("ascii") + b"\x00" + canonical_bytes).hexdigest()
 
 
-def build_hardware_signature_v1_preimage(
-    *,
-    signer_role: str,
-    key_id: str,
-    signature_profile: str,
-    digest_domain: str,
-    payload_digest_hex: str,
-    expected_domain: str | None = None,
-) -> bytes:
-    """Constrói preimage sob framing ARKHE:HARDWARE:SIGNATURE:V1 cobrindo os 9 domínios."""
-    nfc = get_nfc_checker()
-    if not nfc.is_nfc(signer_role):
-        raise HardwareC14nRejectionError("REJECTED_NON_NFC_STRING", "signer_role fora de NFC")
-    if not nfc.is_nfc(key_id):
-        raise HardwareC14nRejectionError("REJECTED_NON_NFC_STRING", "key_id fora de NFC")
-    if digest_domain not in ALLOWED_V02_DOMAINS or (
-        expected_domain is not None and digest_domain != expected_domain
-    ):
-        raise HardwareC14nRejectionError(
-            "REJECTED_DIGEST_DOMAIN_CONFUSION",
-            f"domínio '{digest_domain}' inválido (esperado '{expected_domain}')",
-        )
-    if not SHA256_HEX_RE.match(payload_digest_hex):
-        raise HardwareC14nRejectionError(
-            "REJECTED_INVALID_DIGEST", "payload_digest deve ser hex SHA-256"
-        )
-    return (
-        SIGNATURE_V1_MAGIC_NULL_TERMINATED
-        + encode_length_prefix_u32be(signer_role.encode("utf-8"))
-        + encode_length_prefix_u32be(key_id.encode("utf-8"))
-        + encode_length_prefix_u32be(signature_profile.encode("ascii"))
-        + encode_length_prefix_u32be(digest_domain.encode("ascii"))
-        + encode_length_prefix_u32be(bytes.fromhex(payload_digest_hex))
-    )
-
-
 # ---------------------------------------------------------------------------
 # Verificador RFC 8032 PureEdDSA Ed25519 em Python puro (stdlib)
 # ---------------------------------------------------------------------------
@@ -1727,8 +1687,168 @@ def test_operational_limits_and_all_27_can_error_codes_fail_closed() -> None:
     require(tuple(exercised) == EXPECTED_ERROR_CODES, "cobertura exata de CAN-E001..CAN-E027")
 
 
+def _resolve_json_pointer(doc: dict[str, Any], pointer: str) -> Any:
+    require(pointer.startswith("#/"), f"ponteiro JSON inválido: '{pointer}'")
+    cur: Any = doc
+    for segment in pointer[2:].split("/"):
+        require(
+            isinstance(cur, dict) and segment in cur,
+            f"ponteiro JSON '{pointer}' não resolveu segmento '{segment}'",
+        )
+        cur = cur[segment]
+    return cur
+
+
+def _validate_single_signature_v1_and_unique_can_errors(contract: dict[str, Any]) -> None:
+    """Valida unicidade do layout ARKHE:HARDWARE:SIGNATURE:V1 e ausência de colisão em CAN-E001..E027."""
+    sig_v1_paths: list[str] = []
+    legacy_sig_paths: list[str] = []
+    can_code_re = re.compile(r"^CAN-E\d{3}$")
+
+    def _walk_magic(node: Any, path: str) -> None:
+        if isinstance(node, dict):
+            if node.get("magic_ascii") == "ARKHE:HARDWARE:SIGNATURE:V1":
+                sig_v1_paths.append(path)
+            if node.get("magic_ascii") == "ARKHE:HARDWARE:SIG:V1":
+                legacy_sig_paths.append(path)
+            for k, v in node.items():
+                _walk_magic(v, f"{path}/{k}")
+        elif isinstance(node, list):
+            for idx, item in enumerate(node):
+                _walk_magic(item, f"{path}[{idx}]")
+
+    _walk_magic(contract, "#")
+    require(
+        sig_v1_paths == ["#/hardware_signature_envelope/normative_ed25519_framing"],
+        f"deve existir exatamente um layout normativo sob ARKHE:HARDWARE:SIGNATURE:V1; encontrado: {sig_v1_paths}",
+    )
+    require(
+        legacy_sig_paths == ["#/hardware_signature_envelope/signing_input_framing"],
+        f"ARKHE:HARDWARE:SIG:V1 deve existir exclusivamente como legado v0.1; encontrado: {legacy_sig_paths}",
+    )
+
+    binding = contract.get("evidence_v02_binding", {})
+    for forbidden_dup in (
+        "signature_framing_v1",
+        "operational_limits",
+        "invariant_and_error_mapping",
+    ):
+        require(
+            forbidden_dup not in binding,
+            f"evidence_v02_binding não pode redefinir '{forbidden_dup}' (split-brain proibido)",
+        )
+
+    # Tabela top-level CAN-E001..E027 como SSOT único
+    top_errors = contract["error_codes"]
+    seen_codes: set[str] = set()
+    code_to_symbol: dict[str, str] = {}
+    for entry in top_errors:
+        code = entry["code"]
+        require(code not in seen_codes, f"código duplicado na tabela top-level error_codes: {code}")
+        seen_codes.add(code)
+        code_to_symbol[code] = entry["symbolic_name"]
+    require(tuple(code_to_symbol.keys()) == EXPECTED_ERROR_CODES, "error_codes == CAN-E001..E027")
+
+    # Nenhuma subseção pode redefinir tabelas 'can_error_codes' ou remapear CAN-E* em conflito
+    expected_key_to_can: dict[str, str] = {
+        "float_or_exponent": "CAN-E010",
+        "negative_zero": "CAN-E011",
+        "leading_zero": "CAN-E012",
+        "leading_zero_or_plus": "CAN-E012",
+        "non_finite": "CAN-E013",
+        "out_of_range": "CAN-E014",
+        "out_of_safe_range": "CAN-E014",
+        "max_document_bytes": "CAN-E015",
+        "max_payload_bytes_exceeded": "CAN-E015",
+        "max_depth": "CAN-E016",
+        "max_nesting_depth_exceeded": "CAN-E016",
+        "max_properties": "CAN-E017",
+        "max_object_properties_exceeded": "CAN-E017",
+        "max_array_items": "CAN-E018",
+        "max_array_items_exceeded": "CAN-E018",
+        "max_string_bytes": "CAN-E019",
+        "max_key_utf8_bytes": "CAN-E020",
+        "confusion_rejection_code": "CAN-E024",
+        "digest_domain_confusion": "CAN-E024",
+    }
+
+    def _walk_can_codes(node: Any, path: str) -> None:
+        if isinstance(node, dict):
+            require(
+                "can_error_codes" not in node,
+                f"subseção não pode redefinir 'can_error_codes' em {path}",
+            )
+            for k, v in node.items():
+                child_path = f"{path}/{k}"
+                if isinstance(v, str) and can_code_re.match(v):
+                    require(v in code_to_symbol, f"código CAN desconhecido '{v}' em {child_path}")
+                    if k in expected_key_to_can:
+                        require(
+                            v == expected_key_to_can[k],
+                            f"conflito de mapeamento em {child_path}: obtido '{v}', esperado '{expected_key_to_can[k]}' ({code_to_symbol[expected_key_to_can[k]]})",
+                        )
+                else:
+                    _walk_can_codes(v, child_path)
+        elif isinstance(node, list):
+            for idx, item in enumerate(node):
+                if isinstance(item, str) and can_code_re.match(item):
+                    require(
+                        item in code_to_symbol,
+                        f"código CAN desconhecido '{item}' em {path}[{idx}]",
+                    )
+                else:
+                    _walk_can_codes(item, f"{path}[{idx}]")
+
+    _walk_can_codes(contract, "#")
+
+
+def test_single_normative_signature_v1_layout_and_unique_can_error_codes() -> None:
+    """Teste negativo fail-closed: exige SSOT único para ARKHE:HARDWARE:SIGNATURE:V1 e CAN-E001..E027."""
+    contract = load_contract()
+    _validate_single_signature_v1_and_unique_can_errors(contract)
+
+    # Negativo 1: injetar segundo layout sob ARKHE:HARDWARE:SIGNATURE:V1 deve falhar fechado
+    dup_layout = json.loads(json.dumps(contract))
+    dup_layout["evidence_v02_binding"]["signature_framing_v1"] = {
+        "magic_ascii": "ARKHE:HARDWARE:SIGNATURE:V1",
+        "layout": "CONFLICTING_LAYOUT",
+    }
+    try:
+        _validate_single_signature_v1_and_unique_can_errors(dup_layout)
+    except RuntimeError as err:
+        require("ARKHE:HARDWARE:SIGNATURE:V1" in str(err), f"erro inesperado: {err}")
+    else:
+        raise RuntimeError(
+            "FAIL_CLOSED: split-brain de ARKHE:HARDWARE:SIGNATURE:V1 não foi bloqueado"
+        )
+
+    # Negativo 2: remapear CAN-E026 para confusion_rejection_code (conflito CAN-E024 vs CAN-E026) deve falhar fechado
+    conflicting_can = json.loads(json.dumps(contract))
+    conflicting_can["evidence_v02_binding"]["domain_separators_v02"]["confusion_rejection_code"] = (
+        "CAN-E026"
+    )
+    try:
+        _validate_single_signature_v1_and_unique_can_errors(conflicting_can)
+    except RuntimeError as err:
+        require("conflito de mapeamento" in str(err), f"erro inesperado: {err}")
+    else:
+        raise RuntimeError("FAIL_CLOSED: colisão CAN-E024/CAN-E026 não foi bloqueada")
+
+    # Negativo 3: remapear CAN-E015 em signed_safe_integer_domain (conflito CAN-E014 vs CAN-E015) deve falhar fechado
+    conflicting_num = json.loads(json.dumps(contract))
+    conflicting_num["evidence_v02_binding"]["signed_safe_integer_domain"]["rejection_codes"][
+        "out_of_safe_range"
+    ] = "CAN-E015"
+    try:
+        _validate_single_signature_v1_and_unique_can_errors(conflicting_num)
+    except RuntimeError as err:
+        require("conflito de mapeamento" in str(err), f"erro inesperado: {err}")
+    else:
+        raise RuntimeError("FAIL_CLOSED: colisão CAN-E014/CAN-E015 não foi bloqueada")
+
+
 def test_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() -> None:
-    """Valida a seção aditiva evidence_v02_binding (limites, mapeamento, negativos seguros e SIGNATURE:V1 9 domínios)."""
+    """Valida a seção aditiva evidence_v02_binding delegada ao SSOT raiz sem split-brain."""
     contract = load_contract()
     require(
         "evidence_v02_binding" in contract,
@@ -1755,35 +1875,34 @@ def test_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() -> N
             f"contrato alvo de evidence_v02_binding ausente: '{rel_path}'",
         )
 
-    # 1. Limites operacionais fechados (16 MiB, prof. 32, 4.096 props, 65.536 itens)
-    limits = binding["operational_limits"]
+    # 1. Delegação declarativa ao SSOT raiz (sem redefinições locais)
+    require(
+        binding["operational_limits_ref"] == "#/operational_limits",
+        "evidence_v02_binding.operational_limits_ref",
+    )
+    require(binding["invariants_ref"] == "#/invariants", "evidence_v02_binding.invariants_ref")
+    require(binding["error_codes_ref"] == "#/error_codes", "evidence_v02_binding.error_codes_ref")
+    require(
+        binding["framing_ref"] == "#/hardware_signature_envelope/normative_ed25519_framing",
+        "evidence_v02_binding.framing_ref",
+    )
+    limits = _resolve_json_pointer(contract, binding["operational_limits_ref"])
     require(limits["enforcement_mode"] == "FAIL_CLOSED", "operational_limits.enforcement_mode")
+    require(limits["max_document_bytes"] == MAX_DOCUMENT_BYTES, "max_document_bytes == 16 MiB")
+    require(limits["max_depth"] == MAX_DEPTH, "max_depth == 32")
+    require(limits["max_properties"] == MAX_PROPERTIES, "max_properties == 4096")
+    require(limits["max_array_items"] == MAX_ARRAY_ITEMS, "max_array_items == 65536")
     require(
-        limits["max_payload_bytes"] == EVIDENCE_V02_MAX_PAYLOAD_BYTES,
-        "max_payload_bytes == 16 MiB",
-    )
-    require(limits["max_payload_mib"] == 16, "max_payload_mib == 16")
-    require(
-        limits["max_nesting_depth"] == EVIDENCE_V02_MAX_NESTING_DEPTH,
-        "max_nesting_depth == 32",
-    )
-    require(
-        limits["max_object_properties"] == EVIDENCE_V02_MAX_OBJECT_PROPERTIES,
-        "max_object_properties == 4096",
-    )
-    require(
-        limits["max_array_items"] == EVIDENCE_V02_MAX_ARRAY_ITEMS,
-        "max_array_items == 65536",
-    )
-    require(
-        limits["rejection_codes"]
+        limits["error_codes"]
         == {
-            "max_payload_bytes_exceeded": "CAN-E022",
-            "max_nesting_depth_exceeded": "CAN-E023",
-            "max_object_properties_exceeded": "CAN-E024",
-            "max_array_items_exceeded": "CAN-E025",
+            "max_document_bytes": "CAN-E015",
+            "max_depth": "CAN-E016",
+            "max_properties": "CAN-E017",
+            "max_array_items": "CAN-E018",
+            "max_string_bytes": "CAN-E019",
+            "max_key_utf8_bytes": "CAN-E020",
         },
-        "operational_limits.rejection_codes",
+        "operational_limits.error_codes == CAN-E015..E020",
     )
 
     # 2. Suporte a inteiros negativos seguros [-(2^53-1), +(2^53-1)] alinhado à raiz
@@ -1801,6 +1920,17 @@ def test_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() -> N
     require(signed_dom["forbid_leading_zeros"] is True, "forbid_leading_zeros")
     require(signed_dom["forbid_plus_sign"] is True, "forbid_plus_sign")
     require(
+        signed_dom["rejection_codes"]
+        == {
+            "float_or_exponent": "CAN-E010",
+            "negative_zero": "CAN-E011",
+            "leading_zero_or_plus": "CAN-E012",
+            "non_finite": "CAN-E013",
+            "out_of_safe_range": "CAN-E014",
+        },
+        "signed_safe_integer_domain.rejection_codes == CAN-E010..E014",
+    )
+    require(
         contract["numeric_domain"]["forbid_negative"] is False
         and contract["numeric_domain"]["forbid_negative_zero"] is True
         and contract["numeric_domain"]["min_value"] == SAFE_SIGNED_INT_MIN,
@@ -1814,6 +1944,9 @@ def test_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() -> N
     require(dom_v02["count"] == 9 and len(v02_entries) == 9, "exatamente 9 domínios em v0.2")
     require(dom_v02["v01_preserved_count"] == 6, "v01_preserved_count == 6")
     require(dom_v02["v02_additive_count"] == 3, "v02_additive_count == 3")
+    require(
+        dom_v02["confusion_rejection_code"] == "CAN-E024", "confusion_rejection_code == CAN-E024"
+    )
     require(
         tuple(e["id"] for e in v02_entries) == tuple(f"HW-DOM-0{i}" for i in range(1, 10)),
         "ids HW-DOM-01..09",
@@ -1856,63 +1989,35 @@ def test_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() -> N
             if i != j:
                 require(not b.startswith(a), "9 domínios devem ser mutuamente livres de prefixo")
 
-    # 4. Framing ARKHE:HARDWARE:SIGNATURE:V1 preservando ARKHE:HARDWARE:SIG:V1 na raiz
-    framing = binding["signature_framing_v1"]
+    # 4. Framing normativo resolvido via framing_ref (SSOT único) preservando ARKHE:HARDWARE:SIG:V1 legado
+    framing = _resolve_json_pointer(contract, binding["framing_ref"])
     require(framing["magic_ascii"] == "ARKHE:HARDWARE:SIGNATURE:V1", "magic_ascii SIGNATURE:V1")
     require(
-        framing["magic_null_terminated_hex"] == SIGNATURE_V1_MAGIC_NULL_TERMINATED.hex(),
+        framing["magic_null_terminated_hex"] == NORMATIVE_SIG_MAGIC_NULL_TERMINATED.hex(),
         "magic_null_terminated_hex SIGNATURE:V1",
     )
-    require(framing["magic_bytes"] == len(SIGNATURE_V1_MAGIC_NULL_TERMINATED) == 28, "magic_bytes")
+    require(framing["magic_bytes"] == len(NORMATIVE_SIG_MAGIC_NULL_TERMINATED) == 28, "magic_bytes")
     require(
-        framing["v01_legacy_magic_preserved"] == "ARKHE:HARDWARE:SIG:V1"
-        and contract["hardware_signature_envelope"]["signing_input_framing"]["magic_ascii"]
+        contract["hardware_signature_envelope"]["signing_input_framing"]["magic_ascii"]
         == "ARKHE:HARDWARE:SIG:V1",
-        "framing v0.1 ARKHE:HARDWARE:SIG:V1 deve permanecer intacto",
+        "framing legado v0.1 ARKHE:HARDWARE:SIG:V1 deve permanecer intacto",
     )
     require(
-        tuple(framing["allowed_domains"]) == tuple(e["ascii"] for e in v02_entries),
-        "signature_framing_v1.allowed_domains == 9 domínios",
+        tuple(d["purpose"] for d in framing["domains"]) == EXPECTED_SIGNATURE_DOMAINS,
+        "normative_ed25519_framing.domains == 9 propósitos",
     )
 
-    # 5. Tabela de mapeamento HW-C14N-I01..I08 -> CAN-I01..I14 e CAN-E001..E027
-    mapping = binding["invariant_and_error_mapping"]
-    hw_map = mapping["hw_c14n_to_can_invariants"]
+    # 5. Invariantes e códigos de erro resolvidos via ponteiros SSOT
+    can_invariants = _resolve_json_pointer(contract, binding["invariants_ref"])
     require(
-        tuple(item["source_id"] for item in hw_map) == EXPECTED_HW_INVARIANT_IDS,
-        "mapeamento deve cobrir HW-C14N-I01..I08",
+        tuple(inv["id"] for inv in can_invariants) == EXPECTED_INVARIANT_IDS,
+        "invariants_ref == CAN-I01..I14",
     )
-    mapped_targets: set[str] = set()
-    for item in hw_map:
-        targets = item["target_ids"]
-        require(isinstance(targets, list) and len(targets) >= 1, f"{item['source_id']} sem alvos")
-        mapped_targets.update(targets)
+    can_errors = _resolve_json_pointer(contract, binding["error_codes_ref"])
     require(
-        mapped_targets == set(EXPECTED_CAN_INVARIANT_IDS),
-        "união dos alvos de HW-C14N-I01..I08 deve ser exatamente CAN-I01..I14",
+        tuple(err["code"] for err in can_errors) == EXPECTED_ERROR_CODES,
+        "error_codes_ref == CAN-E001..E027",
     )
-
-    can_invariants = mapping["can_invariants"]
-    require(
-        tuple(inv["id"] for inv in can_invariants) == EXPECTED_CAN_INVARIANT_IDS,
-        "can_invariants == CAN-I01..I14",
-    )
-    for inv in can_invariants:
-        require(
-            inv["source_hw_id"] in EXPECTED_HW_INVARIANT_IDS,
-            f"{inv['id']} com source_hw_id inválido",
-        )
-
-    can_errors = mapping["can_error_codes"]
-    require(
-        tuple(err["code"] for err in can_errors) == EXPECTED_CAN_ERROR_CODES,
-        "can_error_codes == CAN-E001..E027",
-    )
-    for err in can_errors:
-        require(bool(err["legacy_code"]), f"{err['code']} sem legacy_code")
-        require(len(err["invariants"]) >= 1, f"{err['code']} sem invariantes")
-        for inv_id in err["invariants"]:
-            require(inv_id in EXPECTED_CAN_INVARIANT_IDS, f"{err['code']} -> {inv_id} inválido")
 
     # 6. Travas epistêmicas herdadas
     locks = binding["epistemic_locks_inherited"]
@@ -1995,40 +2100,37 @@ def test_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() -> N
         "v02_payload_over_16mib",
     )
 
-    # 9. Validação comportamental em runtime: 9 domínios distintos + framing ARKHE:HARDWARE:SIGNATURE:V1
+    # 9. Validação comportamental em runtime: 9 domínios distintos + framing normativo ARKHE:HARDWARE:SIGNATURE:V1
     seen_9_digests: set[str] = set()
-    for dom_ascii in framing["allowed_domains"]:
+    for entry in v02_entries:
+        dom_ascii = entry["ascii"]
         d_hex = compute_hardware_v02_domain_digest(dom_ascii, canon_signed)
         require(d_hex != signed_jcs_sha, f"{dom_ascii} não pode colidir com JCS bruto")
         seen_9_digests.add(d_hex)
     require(len(seen_9_digests) == 9, "9 domínios devem produzir 9 digests SHA-256 distintos")
 
-    partner_digest = compute_hardware_v02_domain_digest(
-        "ARKHE:HARDWARE:PARTNER_PACKAGE:V1", canon_signed
-    )
-    pre_v1 = build_hardware_signature_v1_preimage(
-        signer_role="hardware_partner_submitter",
-        key_id="key-hw-partner-01",
-        signature_profile="ED25519",
-        digest_domain="ARKHE:HARDWARE:PARTNER_PACKAGE:V1",
-        payload_digest_hex=partner_digest,
-        expected_domain="ARKHE:HARDWARE:PARTNER_PACKAGE:V1",
+    doc_digest = compute_document_digest(canon_signed)
+    pre_norm = build_normative_ed25519_preimage(
+        purpose="EVIDENCE_EVENT",
+        schema_id="ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2",
+        schema_version="0.2.0",
+        document_digest_hex=doc_digest,
+        expected_purpose="EVIDENCE_EVENT",
     )
     require(
-        pre_v1.startswith(SIGNATURE_V1_MAGIC_NULL_TERMINATED),
-        "preimage v0.2 deve iniciar com ARKHE:HARDWARE:SIGNATURE:V1\\0",
+        pre_norm.startswith(NORMATIVE_SIG_MAGIC_NULL_TERMINATED),
+        "preimage normativo deve iniciar com ARKHE:HARDWARE:SIGNATURE:V1\\0",
     )
     _expect_rejection(
-        lambda: build_hardware_signature_v1_preimage(
-            signer_role="hardware_partner_submitter",
-            key_id="key-hw-partner-01",
-            signature_profile="ED25519",
-            digest_domain="ARKHE:HARDWARE:INGESTION_RECEIPT:V1",
-            payload_digest_hex=partner_digest,
-            expected_domain="ARKHE:HARDWARE:PARTNER_PACKAGE:V1",
+        lambda: build_normative_ed25519_preimage(
+            purpose="PARTNER_SUBMISSION",
+            schema_id="ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2",
+            schema_version="0.2.0",
+            document_digest_hex=doc_digest,
+            expected_purpose="EVIDENCE_EVENT",
         ),
         "REJECTED_DIGEST_DOMAIN_CONFUSION",
-        "v02_domain_confusion",
+        "v02_purpose_confusion",
     )
 
 
@@ -2037,10 +2139,11 @@ def main() -> int:
     test_six_hardware_domain_separators_prefix_free()
     test_conformance_vectors_can_t001_to_t032_complete_and_verified()
     test_operational_limits_and_all_27_can_error_codes_fail_closed()
+    test_single_normative_signature_v1_layout_and_unique_can_error_codes()
     test_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1()
     print(
         "OK: ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1 + evidence_v02_binding verificado "
-        "(CAN-I01..I14, CAN-T01..T12, CAN-E001..E027, 9 domínios Ed25519, CAN-T001..T032 32/32)."
+        "(SSOT único SIGNATURE:V1, CAN-I01..I14, CAN-T01..T12, CAN-E001..E027, 9 domínios Ed25519, CAN-T001..T032 32/32)."
     )
     return 0
 

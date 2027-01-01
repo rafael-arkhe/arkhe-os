@@ -157,10 +157,11 @@ def _require_close(value: Any, expected: float, path: str, *, tol: float = 1e-9)
         _fail(f"{path} esperado={expected!r}, obtido={value!r}.")
 
 
-def _load_contract() -> dict[str, Any]:
-    if not CONTRACT_PATH.is_file():
+def _load_contract(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
+    path = repo_root / CONTRACT_REL_PATH
+    if not path.is_file():
         _fail(f"contrato ausente em {CONTRACT_REL_PATH.as_posix()}.")
-    raw = json.loads(CONTRACT_PATH.read_text(encoding="utf-8"))
+    raw = json.loads(path.read_text(encoding="utf-8"))
     return _require_dict(raw, "$")
 
 
@@ -186,6 +187,11 @@ def _validate_front_2_nv(front_2: dict[str, Any]) -> None:
         front_2.get("experimental_snr_measured"),
         False,
         "fronts.front_2_diamond_nv.experimental_snr_measured",
+    )
+    _require_bool(
+        front_2.get("simulation_equals_hardware"),
+        False,
+        "fronts.front_2_diamond_nv.simulation_equals_hardware",
     )
 
     arch = _require_dict(
@@ -1082,10 +1088,25 @@ def validate_nanophotonics_devices_contract(contract: dict[str, Any]) -> None:
         _fail(f"contract_id deve ser {EXPECTED_CONTRACT_ID!r}.")
     if root.get("schema_version") != EXPECTED_SCHEMA_VERSION:
         _fail(f"schema_version deve ser {EXPECTED_SCHEMA_VERSION!r}.")
+    _require_bool(root.get("authority_eligible"), False, "authority_eligible")
 
     taxonomy = _require_dict(root.get("evidence_tier_taxonomy"), "evidence_tier_taxonomy")
     if set(taxonomy.keys()) != ALLOWED_EVIDENCE_TIERS:
         _fail(f"evidence_tier_taxonomy deve conter exatamente {sorted(ALLOWED_EVIDENCE_TIERS)}.")
+    for numerical_tier in ("NUMERICAL_FEM", "NUMERICAL_SIMULATION"):
+        tier_obj = _require_dict(
+            taxonomy.get(numerical_tier), f"evidence_tier_taxonomy.{numerical_tier}"
+        )
+        _require_bool(
+            tier_obj.get("device_fabricated_allowed"),
+            False,
+            f"evidence_tier_taxonomy.{numerical_tier}.device_fabricated_allowed",
+        )
+        _require_bool(
+            tier_obj.get("experimental_measurement_claimed"),
+            False,
+            f"evidence_tier_taxonomy.{numerical_tier}.experimental_measurement_claimed",
+        )
 
     locks = _require_dict(root.get("epistemic_locks"), "epistemic_locks")
     _require_bool(
@@ -1154,9 +1175,10 @@ def validate_nanophotonics_devices_contract(contract: dict[str, Any]) -> None:
         "epistemic_locks.ray_tracing_ideal_not_equal_bench_prism_dichroic",
     )
     forbidden_claims = locks.get("forbidden_claims")
+    if not isinstance(forbidden_claims, list) or "AUTHORITY_ELIGIBLE" not in forbidden_claims:
+        _fail("epistemic_locks.forbidden_claims deve incluir 'AUTHORITY_ELIGIBLE'.")
     if (
-        not isinstance(forbidden_claims, list)
-        or EXPECTED_FORBIDDEN_CLAIM_F28 not in forbidden_claims
+        EXPECTED_FORBIDDEN_CLAIM_F28 not in forbidden_claims
         or EXPECTED_FORBIDDEN_CLAIM_F28_PRISM not in forbidden_claims
     ):
         _fail(
@@ -1269,6 +1291,12 @@ def test_rejects_fem_quartz_cis_and_2d_phc_conflation() -> None:
     nv_promoted["fronts"]["front_2_diamond_nv"]["evidence_tier"] = "FABRICATED_DEVICE_MEASURED"
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_nanophotonics_devices_contract(nv_promoted)
+
+    # 1d. Frente 2 (NV): equiparar simulação FEM a hardware fabricado
+    nv_sim_hw = copy.deepcopy(baseline)
+    nv_sim_hw["fronts"]["front_2_diamond_nv"]["simulation_equals_hardware"] = True
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(nv_sim_hw)
 
     # 2a. Frente 4 (Quartzo -> CIS): copiar eficiências de quartzo (58/62/70) para ganhos CIS
     quartz_copied_to_cis = copy.deepcopy(baseline)
@@ -1467,6 +1495,70 @@ def test_rejects_photonic_bench_and_postselected_conflation() -> None:
     ] = True
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_nanophotonics_devices_contract(f25_aging)
+
+    # 1d. Frente 7: inflar probabilidade de pós-seleção ou desabilitar phase_optimized
+    f7_postselection = copy.deepcopy(baseline)
+    f7_postselection["fronts"]["front_7_telecom_time_bin_fusion"][
+        "postselection_probability_pct"
+    ] = 100.0
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(f7_postselection)
+
+    f7_phase = copy.deepcopy(baseline)
+    f7_phase["fronts"]["front_7_telecom_time_bin_fusion"]["phase_optimized"] = False
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(f7_phase)
+
+    # 2c. Frente 8: marcar escala 100x100 numérica como fabricada
+    f8_scale_fab = copy.deepcopy(baseline)
+    f8_scale_fab["fronts"]["front_8_uv_lcos_slm"]["scale_100x100_numerical"][
+        "device_fabricated"
+    ] = True
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(f8_scale_fab)
+
+    # 3c. Frente 19: alterar temperatura criogênica (3,7 K) para ambiente
+    f19_temp = copy.deepcopy(baseline)
+    f19_temp["fronts"]["front_19_qd_optical_gating"]["temperature_k"] = 300.0
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(f19_temp)
+
+    # 4d. Frente 20: alegar banda contínua FDTD/FAU medida experimentalmente
+    f20_continuous_measured = copy.deepcopy(baseline)
+    f20_continuous_measured["fronts"]["front_20_si3n4_trident_coupler"][
+        "fdtd_fau_continuous_band_numerical"
+    ]["continuous_band_experimentally_measured"] = True
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(f20_continuous_measured)
+
+    # 5c. Frente 25: alargar banda estreita além de 930-950 nm
+    f25_band = copy.deepcopy(baseline)
+    f25_band["fronts"]["front_25_electrowetting_si_metalens"]["narrow_band_nm"]["min"] = 400.0
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(f25_band)
+
+
+def test_fails_closed_when_contract_missing_or_authority_drifts(tmp_path: Path) -> None:
+    """Remoção do contrato, elegibilidade de autoridade ou drift de travas/citação falha fechado."""
+    with pytest.raises(ValueError, match="FAIL_CLOSED: contrato ausente"):
+        _load_contract(tmp_path)
+
+    baseline = _load_contract()
+
+    auth_promoted = copy.deepcopy(baseline)
+    auth_promoted["authority_eligible"] = True
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(auth_promoted)
+
+    tier_promoted = copy.deepcopy(baseline)
+    tier_promoted["epistemic_locks"]["implicit_tier_promotion_allowed"] = True
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(tier_promoted)
+
+    corrupted_citation = copy.deepcopy(baseline)
+    corrupted_citation["fronts"]["front_20_si3n4_trident_coupler"]["citation"]["authors"] = ""
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(corrupted_citation)
 
 
 def test_rejects_front_28_zemax_vs_bench_and_mt50_conflation() -> None:

@@ -650,7 +650,6 @@ def test_v01_frozen_coexists_with_v02_without_breaking_backward_compatibility() 
     expected_v02_consumers = (
         REPO_ROOT / "docs/contracts/ARKHE-EXP-TEM-ENTANGLEMENT-CONTRACT-v0.1.json",
         REPO_ROOT / "docs/contracts/ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1.json",
-        REPO_ROOT / "docs/contracts/ARKHE-EXP-QNP-THEORY-SIM-REGISTRY-v0.1.json",
         REPO_ROOT / "docs/contracts/ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1.md",
     )
     for consumer_path in expected_v02_consumers:

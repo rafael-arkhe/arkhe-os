@@ -53,6 +53,8 @@
   },
   "epistemic_locks": {
     "closed_registry_entry_count": 17,
+    "authority_eligible": false,
+    "simulation_equals_hardware": false,
     "implicit_promotion_allowed": false,
     "forbidden_evidence_tiers": [
       "FABRICATED_DEVICE_MEASURED"
@@ -64,6 +66,10 @@
       "device_fabricated"
     ],
     "pending_ingest_blocks_promotion": true
+  },
+  "immutable_contract_refs": {
+    "exp_qnp_evidence_contract_id": "https://arkhe.computer/schemas/exp-qnp/v0.2/ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2.schema.json",
+    "provenance_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
   },
   "boundary_non_duplication": {
     "reality_compiler": {

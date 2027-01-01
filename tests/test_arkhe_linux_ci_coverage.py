@@ -24,12 +24,15 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 TESTS_DIR = REPO_ROOT / "tests"
 CONTRACTS_GUARD_WORKFLOW = REPO_ROOT / ".github/workflows/contracts-guard.yml"
 PYTHON_LINT_WORKFLOW = REPO_ROOT / ".github/workflows/python-lint.yml"
+PACKAGING_WORKFLOW = REPO_ROOT / ".github/workflows/packaging.yml"
 ARKHE_LINUX_CLI_VERIFIER_REL_PATH = "tools/scripts/verify_arkhe_linux_contracts.py"
 ARKHE_LINUX_CLI_VERIFIER = REPO_ROOT / ARKHE_LINUX_CLI_VERIFIER_REL_PATH
 
 ARKHE_LINUX_DISK_GLOB = "test_arkhe_linux_*.py"
 ARKHE_LINUX_CI_PATTERN = "test_arkhe_linux*.py"
 ARKHE_LINUX_WORKFLOW_PATH_GLOB = "tests/test_arkhe_linux*.py"
+PACKAGING_WORKFLOW_PATH_GLOB = "packaging/**"
+PACKAGING_CONTRACT_SUITE_REL_PATH = "tests/test_arkhe_linux_packaging_supply_chain_contract.py"
 
 
 def _discover_arkhe_linux_suites_on_disk() -> list[str]:
@@ -166,6 +169,48 @@ def test_contracts_guard_triggers_include_arkhe_linux_glob() -> None:
             f"FAIL_CLOSED: gatilho `on.{trigger}.paths` de contracts-guard.yml não inclui "
             f"`{ARKHE_LINUX_WORKFLOW_PATH_GLOB}`: {paths!r}"
         )
+
+
+def test_contracts_guard_triggers_on_packaging_changes() -> None:
+    """Garante que alterações em `packaging/**` acionam `contracts-guard.yml` (contrato e locks)."""
+    workflow_text = CONTRACTS_GUARD_WORKFLOW.read_text(encoding="utf-8")
+    real_packaging_files = (
+        "packaging/debian/control",
+        "packaging/debian/rules",
+    )
+    for rel_path in real_packaging_files:
+        assert (REPO_ROOT / rel_path).is_file(), (
+            f"FAIL_CLOSED: artefato real de packaging ausente em disco: {rel_path}"
+        )
+
+    for trigger in ("push", "pull_request"):
+        paths = _extract_trigger_paths(workflow_text, trigger)
+        assert PACKAGING_WORKFLOW_PATH_GLOB in paths, (
+            f"FAIL_CLOSED: gatilho `on.{trigger}.paths` de contracts-guard.yml não inclui "
+            f"`{PACKAGING_WORKFLOW_PATH_GLOB}`: {paths!r}"
+        )
+        paths_without_packaging = tuple(p for p in paths if p != PACKAGING_WORKFLOW_PATH_GLOB)
+        for rel_path in real_packaging_files:
+            assert any(fnmatch.fnmatch(rel_path, pat) for pat in paths), (
+                f"FAIL_CLOSED: `{rel_path}` não é coberto por `on.{trigger}.paths`."
+            )
+            assert not any(fnmatch.fnmatch(rel_path, pat) for pat in paths_without_packaging), (
+                f"FAIL_CLOSED: mutação negativa inválida — remover `{PACKAGING_WORKFLOW_PATH_GLOB}` "
+                f"de `on.{trigger}.paths` deveria deixar `{rel_path}` descoberto."
+            )
+
+    patterns = _extract_contracts_guard_patterns(workflow_text)
+    selected = _select_suites_by_tests_dir_patterns(patterns)
+    assert PACKAGING_CONTRACT_SUITE_REL_PATH in selected, (
+        "FAIL_CLOSED: suíte de empacotamento ausente da seleção de `contracts-guard.yml`: "
+        f"{PACKAGING_CONTRACT_SUITE_REL_PATH}"
+    )
+
+    expected_cmd = f"python3 -O {ARKHE_LINUX_CLI_VERIFIER_REL_PATH} --self-test --check-locks"
+    assert expected_cmd in workflow_text, (
+        "FAIL_CLOSED: verificador CLI `--check-locks` ausente em `contracts-guard.yml` "
+        f"(esperado `{expected_cmd}`)."
+    )
 
 
 def test_python_lint_contract_suites_cover_all_arkhe_linux_suites() -> None:
@@ -330,3 +375,127 @@ def test_cli_verifier_self_test_and_ci_wiring(tmp_path: Path) -> None:
         "FAIL_CLOSED: passo do verificador CLI ARKHE-LINUX ausente em "
         f"contracts-guard.yml (esperado `{expected_cmd}`)."
     )
+
+
+def _extract_job_block(workflow_text: str, job_name: str) -> str:
+    """Extrai o bloco YAML de um job sob `jobs:` sem depender de `PyYAML`."""
+    lines = workflow_text.splitlines()
+    in_jobs = False
+    in_target_job = False
+    job_indent = -1
+    collected: list[str] = []
+
+    for raw_line in lines:
+        stripped = raw_line.strip()
+        indent = len(raw_line) - len(raw_line.lstrip(" "))
+
+        if not in_jobs:
+            if indent == 0 and stripped == "jobs:":
+                in_jobs = True
+            continue
+
+        if stripped and not stripped.startswith("#") and indent == 0:
+            break
+
+        if not in_target_job:
+            if stripped == f"{job_name}:":
+                in_target_job = True
+                job_indent = indent
+                collected.append(raw_line)
+            continue
+
+        if stripped and not stripped.startswith("#") and indent <= job_indent:
+            break
+        collected.append(raw_line)
+
+    if not collected:
+        raise ValueError(f"FAIL_CLOSED: job `{job_name}` não encontrado no workflow.")
+    return "\n".join(collected)
+
+
+def _validate_packaging_workflow_arkhe_linux_guards(workflow_text: str) -> None:
+    """Valida em modo fail-closed que `packaging-lint` executa as guardas ARKHE-LINUX."""
+    job_block = _extract_job_block(workflow_text, "packaging-lint")
+    errors: list[str] = []
+
+    if not re.search(r"uses:\s*actions/setup-python@[0-9a-f]{40}\b", job_block):
+        errors.append(
+            "`actions/setup-python` pinado por SHA de 40 caracteres ausente em packaging-lint"
+        )
+
+    for pinned_dep in ("pytest==9.2.0", "jsonschema==4.23.0"):
+        if pinned_dep not in job_block:
+            errors.append(f"dependência pinada ausente em packaging-lint: {pinned_dep}")
+
+    expected_pytest_cmd = (
+        "pytest tests/test_arkhe_linux_packaging_supply_chain_contract.py "
+        "tests/test_arkhe_linux_boot_integrity_contract.py -v"
+    )
+    if expected_pytest_cmd not in job_block:
+        errors.append(
+            f"comando pytest ARKHE-LINUX ausente em packaging-lint (esperado `{expected_pytest_cmd}`)"
+        )
+
+    expected_cli_cmd = f"python3 -O {ARKHE_LINUX_CLI_VERIFIER_REL_PATH} --check-locks"
+    if expected_cli_cmd not in job_block:
+        errors.append(
+            f"comando CLI sob python3 -O ausente em packaging-lint (esperado `{expected_cli_cmd}`)"
+        )
+
+    for line in job_block.splitlines():
+        if (
+            "test_arkhe_linux_packaging_supply_chain_contract.py" in line
+            or "verify_arkhe_linux_contracts.py" in line
+        ) and "|| true" in line:
+            errors.append(f"mascaramento de falha `|| true` proibido na linha: {line.strip()}")
+
+    if "continue-on-error: true" in job_block:
+        errors.append("`continue-on-error: true` proibido em packaging-lint")
+
+    if errors:
+        joined = "\n - ".join(errors)
+        raise ValueError(
+            f"FAIL_CLOSED: guarda ARKHE-LINUX ausente ou enfraquecida em packaging.yml:\n - {joined}"
+        )
+
+
+def test_packaging_workflow_enforces_arkhe_linux_guards() -> None:
+    """Teste consumidor: garante que `.github/workflows/packaging.yml` invoca as guardas ARKHE-LINUX e `--check-locks` sob `python3 -O`."""
+    assert PACKAGING_WORKFLOW.is_file(), (
+        "FAIL_CLOSED: workflow `.github/workflows/packaging.yml` ausente em disco."
+    )
+    workflow_text = PACKAGING_WORKFLOW.read_text(encoding="utf-8")
+    _validate_packaging_workflow_arkhe_linux_guards(workflow_text)
+
+    # Mutações negativas anti-vacuidade: remover qualquer guarda ou pin deve falhar fechado
+    for token_to_remove in (
+        "pytest==9.2.0",
+        "jsonschema==4.23.0",
+        "pytest tests/test_arkhe_linux_packaging_supply_chain_contract.py "
+        "tests/test_arkhe_linux_boot_integrity_contract.py -v",
+        f"python3 -O {ARKHE_LINUX_CLI_VERIFIER_REL_PATH} --check-locks",
+    ):
+        tampered = workflow_text.replace(token_to_remove, "REMOVED_BY_NEGATIVE_TEST")
+        assert tampered != workflow_text
+        try:
+            _validate_packaging_workflow_arkhe_linux_guards(tampered)
+        except ValueError as exc:
+            assert "FAIL_CLOSED" in str(exc)
+        else:
+            raise AssertionError(
+                f"FAIL_CLOSED: mutação negativa deveria falhar ao remover `{token_to_remove}`."
+            )
+
+    without_optimize = workflow_text.replace(
+        f"python3 -O {ARKHE_LINUX_CLI_VERIFIER_REL_PATH} --check-locks",
+        f"python3 {ARKHE_LINUX_CLI_VERIFIER_REL_PATH} --check-locks",
+    )
+    assert without_optimize != workflow_text
+    try:
+        _validate_packaging_workflow_arkhe_linux_guards(without_optimize)
+    except ValueError as exc:
+        assert "FAIL_CLOSED" in str(exc)
+    else:
+        raise AssertionError(
+            "FAIL_CLOSED: mutação negativa deveria falhar ao remover `-O` do comando CLI."
+        )

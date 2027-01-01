@@ -20,6 +20,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -127,6 +128,13 @@ def _validate_record(schema: dict[str, Any], record: dict[str, Any]) -> list[str
             str(vs.get("independent_validator_entity_id", "")),
         ):
             errors.append("$.validator_separation.independent_validator_entity_id proíbe AACA")
+        dp = record.get("discrepancy_protocol", {})
+        dm = dp.get("discrepancy_metrics", [])
+        if isinstance(dm, list) and len(dm) != len(set(dm)):
+            errors.append(
+                "$.discrepancy_protocol.discrepancy_metrics: "
+                "itens duplicados proibidos (uniqueItems: true)"
+            )
 
     if _parse_strict_rfc3339_utc(record.get("recorded_at_utc", "")) is None:
         errors.append("$.recorded_at_utc: RFC 3339 UTC estrito inválido")
@@ -317,3 +325,22 @@ def test_digital_twin_and_phase0_invariants_cannot_be_weakened(field: str, bad_v
     record = copy.deepcopy(_make_valid_record())
     record[field] = bad_value
     assert _validate_record(schema, record)
+
+
+def test_fallback_unique_items_discrepancy_metrics_fails_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Exercita explicitamente o ramo fallback stdlib para uniqueItems em discrepancy_metrics."""
+    monkeypatch.setattr(sys.modules[__name__], "Draft202012Validator", None)
+    schema = _load_schema()
+
+    valid = _make_valid_record()
+    assert _validate_record(schema, valid) == []
+
+    dup_metrics = _make_valid_record()
+    dup_metrics["discrepancy_protocol"]["discrepancy_metrics"] = ["RMSE", "RMSE"]
+    errors = _validate_record(schema, dup_metrics)
+    assert any(
+        "$.discrepancy_protocol.discrepancy_metrics" in err and "uniqueItems: true" in err
+        for err in errors
+    ), f"FAIL_CLOSED: fallback deveria rejeitar discrepancy_metrics duplicados; erros={errors}"

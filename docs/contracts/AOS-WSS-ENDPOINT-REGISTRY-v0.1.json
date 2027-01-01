@@ -132,7 +132,7 @@
       "protocol_peer_identity"
     ]
   },
-  "expected_source_count": 4,
+  "expected_source_count": 6,
   "endpoints": [
     {
       "entry_id": "AOS-WSS-REG-001",
@@ -205,6 +205,42 @@
         "protocol_peer_identity": "NOT_OBSERVED"
       },
       "scope_notes": "Fonte Web3 priorizada 4/4: gateway HTTP/HTTPS IPFS (delegated-ipfs.dev). Proibida conversão automática de https:// para wss://; HTTP 200 não comprova execução nem autoridade."
+    },
+    {
+      "entry_id": "AOS-WSS-REG-005",
+      "source_id": "hashtree-nostr-relay-wss",
+      "network": "nostr-mainnet",
+      "protocol_family": "hashtree-nostr-nip01-wss",
+      "address_class": "wss_uri",
+      "address": "wss://relay.damus.io",
+      "discovery_state": "DOCUMENTED",
+      "authority_plane_member": false,
+      "grants_authority": false,
+      "auto_https_to_wss_conversion": false,
+      "identities": {
+        "tls_certificate_identity": "NOT_OBSERVED",
+        "provider_identity": "NOT_OBSERVED",
+        "protocol_peer_identity": "NOT_OBSERVED"
+      },
+      "scope_notes": "Fonte Web3 priorizada (HashTree/Nostr): relay Nostr NIP-01 via WebSocket Secure explícito em wss_uri. Somente leitura (REQ/EOSE/CLOSE, sem EVENT mutável) fora do Authority Plane; identidades iniciadas em NOT_OBSERVED."
+    },
+    {
+      "entry_id": "AOS-WSS-REG-006",
+      "source_id": "filecoin-glif-lotus-wss",
+      "network": "filecoin-mainnet",
+      "protocol_family": "filecoin-lotus-jsonrpc-wss",
+      "address_class": "wss_uri",
+      "address": "wss://api.node.glif.io/rpc/v1",
+      "discovery_state": "DOCUMENTED",
+      "authority_plane_member": false,
+      "grants_authority": false,
+      "auto_https_to_wss_conversion": false,
+      "identities": {
+        "tls_certificate_identity": "NOT_OBSERVED",
+        "provider_identity": "NOT_OBSERVED",
+        "protocol_peer_identity": "NOT_OBSERVED"
+      },
+      "scope_notes": "Fonte Web3 priorizada (Filecoin): endpoint Lotus JSON-RPC WSS da rede filecoin-mainnet (GLIF). Somente leitura (Filecoin.Version/ChainHead/ChainNotify, sem MpoolPush) fora do Authority Plane; identidades iniciadas em NOT_OBSERVED."
     }
   ]
 }

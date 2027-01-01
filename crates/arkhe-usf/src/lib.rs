@@ -47,9 +47,10 @@ pub use crate::ac_matrix_telemetry::{
     USF_POLICY_AUTHORITY_REF,
 };
 pub use crate::actuator_hil_guard::{
-    ActuatorCallToken, ActuatorCommand, ActuatorCommandKind, ActuatorHilGuardError,
+    compute_actuator_command_digest, serve_ipc_stream_once, ActuatorCallToken,
+    ActuatorCallTokenIssuer, ActuatorCommand, ActuatorCommandKind, ActuatorHilGuardError,
     ActuatorHilIpcReceiver, ActuatorHilIpcRequest, ActuatorHilIpcResponse, ActuatorHilReceipt,
-    CheckAddressBinding, PhysicalActuatorBus, ACTUATOR_CALL_TOKEN_DOMAIN,
+    CheckAddressBinding, PhysicalActuatorBus, StrictActuatorHilGuard, ACTUATOR_CALL_TOKEN_DOMAIN,
     ACTUATOR_COMMAND_DIGEST_DOMAIN, ACTUATOR_HARDWARE_LOOP_ID, ACTUATOR_HIL_ADVERSARIAL_ID,
     ACTUATOR_HIL_CONTRACT_SCHEMA_V1, ACTUATOR_HIL_REMEDIATION_ID, ACTUATOR_IPC_MAX_FRAME_BYTES,
     BYPASS_ATTEMPT_DENIED, TARGET_AUTH_REJECTED,

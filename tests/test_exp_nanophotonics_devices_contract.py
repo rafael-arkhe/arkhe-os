@@ -131,6 +131,18 @@ EXPECTED_FORBIDDEN_CLAIM_F33_GATE = (
 EXPECTED_FORBIDDEN_CLAIM_F33_LONG_CHAIN = (
     "SR88_SINGLE_ION_WEAK_BOGOLIUBOV_AS_SCALABLE_LONG_CHAIN_THERMOMETRY"
 )
+EXPECTED_FORBIDDEN_CLAIM_JOINT_PRODUCT = (
+    "SINGLE_AXIS_QUBIT_SOURCE_OPTIMIZATION_WITHOUT_JOINT_PRODUCT"
+)
+EXPECTED_JOINT_PRODUCT_AXES: tuple[str, ...] = ("rate", "fidelity", "coupling")
+EXPECTED_JOINT_PRODUCT_APPLICABLE_FRONTS: frozenset[str] = frozenset({"FRONT-7", "FRONT-19"})
+QUBIT_SOURCE_CLASSIFICATIONS: frozenset[str] = frozenset(
+    {
+        "physical_photonic_qubit_source",
+        "physical_qubit_source",
+        "photonic_qubit_source",
+    }
+)
 EXPECTED_COUPLING_FACTORS: frozenset[str] = frozenset(
     {
         "tungsten_grid",
@@ -1394,6 +1406,11 @@ def validate_nanophotonics_devices_contract(contract: dict[str, Any]) -> None:
     )
 
 
+def validate_qubit_source_joint_product_payload(payload: dict[str, Any]) -> None:
+    """Interface de validação fail-closed do produto conjunto (taxa, fidelidade, acoplamento)."""
+    _require_dict(payload, "payload")
+
+
 def test_canonical_nanophotonics_devices_contract_is_valid() -> None:
     """Garante que o contrato canônico publicado em disco passa na validação fail-closed."""
     contract = _load_contract()
@@ -2024,3 +2041,117 @@ def test_rejects_front_33_weak_bogoliubov_to_multi_qubit_gate_or_long_chain_prom
     )
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_nanophotonics_devices_contract(invented_doi)
+
+
+def test_rejects_missing_joint_product_axis_or_single_axis_optimization() -> None:
+    """Teste consumidor obrigatório (Rodada 6): rejeita omissão de eixo do produto conjunto
+    (taxa, fidelidade, acoplamento) ou otimização unidimensional em fonte de qubit físico/fotônico.
+
+    Seguro sob `python -O` / `PYTHONOPTIMIZE=1` (sem depender de `assert`).
+    """
+    baseline = _load_contract()
+    validate_nanophotonics_devices_contract(baseline)
+
+    # 1. Mutações no contrato: desativar travas ou omitir claim/eixo do produto conjunto
+    for lock_key in (
+        "qubit_source_joint_product_required",
+        "single_axis_qubit_source_optimization_forbidden",
+    ):
+        disabled_lock = copy.deepcopy(baseline)
+        disabled_lock["epistemic_locks"][lock_key] = False
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_nanophotonics_devices_contract(disabled_lock)
+
+    missing_claim = copy.deepcopy(baseline)
+    missing_claim["epistemic_locks"]["forbidden_claims"] = [
+        claim
+        for claim in missing_claim["epistemic_locks"]["forbidden_claims"]
+        if claim != EXPECTED_FORBIDDEN_CLAIM_JOINT_PRODUCT
+    ]
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(missing_claim)
+
+    for omitted_axis in EXPECTED_JOINT_PRODUCT_AXES:
+        missing_axis = copy.deepcopy(baseline)
+        missing_axis["epistemic_locks"]["joint_product_lock"]["required_axes"] = [
+            axis for axis in EXPECTED_JOINT_PRODUCT_AXES if axis != omitted_axis
+        ]
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_nanophotonics_devices_contract(missing_axis)
+
+    single_axis_allowed = copy.deepcopy(baseline)
+    single_axis_allowed["epistemic_locks"]["joint_product_lock"][
+        "single_axis_optimization_allowed"
+    ] = True
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(single_axis_allowed)
+
+    # 2. Mutações nas frentes de fonte de qubit fotônico (Frentes 7 e 19)
+    for front_key in ("front_7_telecom_time_bin_fusion", "front_19_qd_optical_gating"):
+        promoted_incomplete = copy.deepcopy(baseline)
+        promoted_incomplete["fronts"][front_key]["joint_product_gate"]["joint_product_complete"] = (
+            True
+        )
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_nanophotonics_devices_contract(promoted_incomplete)
+
+        unblocked_promo = copy.deepcopy(baseline)
+        unblocked_promo["fronts"][front_key]["joint_product_gate"]["promotion_blocked"] = False
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_nanophotonics_devices_contract(unblocked_promo)
+
+        unblocked_single = copy.deepcopy(baseline)
+        unblocked_single["fronts"][front_key]["joint_product_gate"][
+            "single_axis_optimization_blocked"
+        ] = False
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_nanophotonics_devices_contract(unblocked_single)
+
+    # 3. Validação de payload de fonte de qubit físico/fotônico:
+    #    controle positivo com taxa, fidelidade e acoplamento simultâneos
+    valid_payload = {
+        "qubit_source_classification": "physical_photonic_qubit_source",
+        "rate": 1.2e6,
+        "fidelity": 0.94,
+        "coupling": 0.72,
+        "single_axis_optimization": False,
+    }
+    validate_qubit_source_joint_product_payload(valid_payload)
+
+    # 4. Omissão de cada eixo individual falha fechado
+    for omitted_axis in EXPECTED_JOINT_PRODUCT_AXES:
+        incomplete_payload = copy.deepcopy(valid_payload)
+        del incomplete_payload[omitted_axis]
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_qubit_source_joint_product_payload(incomplete_payload)
+
+    # 5. Otimização unidimensional (apenas 1 eixo informado) falha fechado
+    for single_axis, sample_val in (("rate", 5.0e6), ("fidelity", 0.99), ("coupling", 0.85)):
+        single_axis_payload = {
+            "qubit_source_classification": "physical_photonic_qubit_source",
+            single_axis: sample_val,
+        }
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_qubit_source_joint_product_payload(single_axis_payload)
+
+    # 6. Flag explícita de otimização unidimensional falha fechado mesmo com 3 eixos preenchidos
+    flagged_single_axis = copy.deepcopy(valid_payload)
+    flagged_single_axis["single_axis_optimization"] = True
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_qubit_source_joint_product_payload(flagged_single_axis)
+
+    # 7. Valores fora de domínio ou não-finitos falham fechado
+    for bad_field, bad_value in (
+        ("rate", 0.0),
+        ("rate", -10.0),
+        ("rate", float("nan")),
+        ("fidelity", 0.0),
+        ("fidelity", 1.05),
+        ("coupling", 0.0),
+        ("coupling", 1.2),
+        ("coupling", True),
+    ):
+        invalid_domain = copy.deepcopy(valid_payload)
+        invalid_domain[bad_field] = bad_value
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_qubit_source_joint_product_payload(invalid_domain)

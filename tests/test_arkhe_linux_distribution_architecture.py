@@ -195,6 +195,38 @@ REQUIRED_CHILD_CONTRACTS: tuple[tuple[str, str], ...] = (
 
 RIM_CONTRACT_ID = "ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1"
 RIM_CONTRACT_REL_PATH = "docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md"
+REQUIRED_BOOT_DRAFT_ARTIFACTS_INDEXED: tuple[tuple[str, str], ...] = (
+    (
+        "ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1",
+        "docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md",
+    ),
+    (
+        "ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1",
+        "docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md",
+    ),
+    (
+        "ARKHE-LINUX-BOOT-RIM-v0.1.schema.json",
+        "docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json",
+    ),
+    (
+        "ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1",
+        "docs/contracts/ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md",
+    ),
+    (
+        "ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1",
+        "docs/contracts/ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1.md",
+    ),
+)
+REQUIRED_UBUNTU_2604_DECISION_TOKENS: tuple[str, ...] = (
+    "### 2.1 Registro Decisório da Base Upstream: `Ubuntu 26.04 LTS`",
+    "ADR-0003",
+    "Debian 13 (Trixie)",
+    "### 2.2 Separação Estrita da Baseline WSL `Ubuntu 24.04.5 LTS` (`NXocXGO8Ww4`)",
+)
+REQUIRED_SECTION_91_SYNC_TOKENS: tuple[str, ...] = (
+    "### 9.1 Estado dos Contratos F0 Materializados e Próximos Passos Recomendados",
+    "já se encontra materializado em rascunho normativo (`SPECIFIED_DRAFT`) e indexado na Seção 12",
+)
 REQUIRED_CROSSWALK_SECTION_HEADING = "Crosswalk de Planos e Invariantes F0"
 REQUIRED_CROSSWALK_PLANES: tuple[str, ...] = ("P7", "P8", "P9")
 REQUIRED_LOCAL_PACKAGING_INVARIANTS: tuple[str, ...] = ("AL-PKG-I01", "AL-PKG-I02")
@@ -626,7 +658,17 @@ def validate_arkhe_linux_distribution_architecture_text(content: str) -> None:
         if f"| `{threat_id}` |" not in content:
             errors.append(f"vetor obrigatório do modelo de ameaças ausente na tabela: {threat_id}")
 
-    # Fases F0..F6 e próximo documento recomendado
+    for token in REQUIRED_UBUNTU_2604_DECISION_TOKENS:
+        if token not in content:
+            errors.append(
+                f"registro decisório §2.1 da base Ubuntu 26.04 LTS ausente ou incompleto: {token}"
+            )
+
+    for token in REQUIRED_SECTION_91_SYNC_TOKENS:
+        if token not in content:
+            errors.append(f"sincronização F0 da seção §9.1 ausente ou defasada: {token}")
+
+    # Fases F0..F6 e referência ao contrato de integridade de boot
     for phase_id in REQUIRED_PHASES:
         if f"| `{phase_id}` |" not in content:
             errors.append(f"fase obrigatória ausente na tabela F0-F6: {phase_id}")
@@ -777,6 +819,12 @@ def validate_arkhe_linux_baseline_status_manifest(repo_root: Path) -> None:
     if data.get("contract_id") != "ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1":
         errors.append(f"contract_id divergente no manifesto: {data.get('contract_id')!r}")
 
+    if data.get("audit_baseline_commit") in (None, "", "be35fb4"):
+        errors.append(
+            f"audit_baseline_commit defasado ou ausente no manifesto: "
+            f"{data.get('audit_baseline_commit')!r}"
+        )
+
     base_distro = data.get("base_distribution")
     if not isinstance(base_distro, dict):
         errors.append("bloco base_distribution ausente ou inválido no manifesto")
@@ -800,6 +848,17 @@ def validate_arkhe_linux_baseline_status_manifest(repo_root: Path) -> None:
             errors.append(
                 f"base_distribution.adr_path deve ser {ADR_BASE_DISTRO_REL_PATH.as_posix()!r}, "
                 f"encontrado {base_distro.get('adr_path')!r}"
+            )
+        if base_distro.get("decision_record_section") != "§2.1":
+            errors.append(
+                f"base_distribution.decision_record_section deve ser '§2.1', "
+                f"encontrado {base_distro.get('decision_record_section')!r}"
+            )
+        if base_distro.get("decision_record_mode") != "INLINE_SUBSECTION_ZERO_NEW_FILES":
+            errors.append(
+                "base_distribution.decision_record_mode deve ser "
+                "'INLINE_SUBSECTION_ZERO_NEW_FILES', encontrado "
+                f"{base_distro.get('decision_record_mode')!r}"
             )
 
     lock_states = data.get("lock_states")
@@ -895,6 +954,25 @@ def validate_arkhe_linux_baseline_status_manifest(repo_root: Path) -> None:
                 f"f0_taxonomy_crosswalk.rim_indexed_in_child_contracts deve referenciar "
                 f"{RIM_CONTRACT_ID} ({RIM_CONTRACT_REL_PATH})"
             )
+
+        boot_drafts = crosswalk.get("boot_draft_artifacts_indexed")
+        if not isinstance(boot_drafts, list):
+            errors.append(
+                "f0_taxonomy_crosswalk.boot_draft_artifacts_indexed ausente ou inválido no manifesto"
+            )
+        else:
+            indexed_pairs = [
+                (item.get("contract_id"), item.get("path"))
+                for item in boot_drafts
+                if isinstance(item, dict)
+            ]
+            for expected_id, expected_path in REQUIRED_BOOT_DRAFT_ARTIFACTS_INDEXED:
+                if (expected_id, expected_path) not in indexed_pairs:
+                    errors.append(
+                        f"artefato de boot obrigatório ausente em "
+                        f"f0_taxonomy_crosswalk.boot_draft_artifacts_indexed: "
+                        f"{expected_id} ({expected_path})"
+                    )
 
         cw_planes = crosswalk.get("planes")
         if not isinstance(cw_planes, list):
@@ -1823,4 +1901,37 @@ def test_fails_closed_when_published_f0_contract_omitted_from_baseline_json(
     target.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
     with pytest.raises(ValueError, match=re.escape(required_f0_path)):
+        validate_arkhe_linux_baseline_status_manifest(tmp_path)
+
+
+def test_fails_closed_when_ubuntu_2604_decision_section_2_1_is_removed() -> None:
+    """Remover o registro decisório §2.1 de Ubuntu 26.04 LTS deve falhar fechado."""
+    tampered = _read_contract_text().replace(
+        "### 2.1 Registro Decisório da Base Upstream: `Ubuntu 26.04 LTS`",
+        "### 2.1 Seção Removida",
+    )
+    with pytest.raises(ValueError, match="registro decisório §2.1"):
+        validate_arkhe_linux_distribution_architecture_text(tampered)
+
+
+def test_fails_closed_when_baseline_json_omits_pcr_or_key_ceremony_or_reverts_commit(
+    tmp_path: Path,
+) -> None:
+    """Reverter audit_baseline_commit para be35fb4 ou omitir PCR/Key Ceremony deve falhar fechado."""
+    target = tmp_path / BASELINE_STATUS_REL_PATH
+    target.parent.mkdir(parents=True, exist_ok=True)
+    data = json.loads((REPO_ROOT / BASELINE_STATUS_REL_PATH).read_text(encoding="utf-8"))
+    data["audit_baseline_commit"] = "be35fb4"
+    data["f0_taxonomy_crosswalk"]["boot_draft_artifacts_indexed"] = [
+        item
+        for item in data["f0_taxonomy_crosswalk"]["boot_draft_artifacts_indexed"]
+        if item.get("contract_id")
+        not in (
+            "ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1",
+            "ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1",
+        )
+    ]
+    target.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="audit_baseline_commit"):
         validate_arkhe_linux_baseline_status_manifest(tmp_path)

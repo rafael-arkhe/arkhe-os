@@ -15,7 +15,10 @@
     "status": "PROPOSED",
     "adr_id": "ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001",
     "adr_path": "docs/contracts/ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001.md",
-    "supersedes": "ADR-0003 (Debian 13 Trixie em docs/rfcs/RFC-0001-ArkheOS-Distro.md)",
+    "decision_record_section": "§2.1",
+    "decision_record_path": "docs/contracts/ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1.md",
+    "decision_record_mode": "INLINE_SUBSECTION_ZERO_NEW_FILES",
+    "supersedes": "docs/rfcs/RFC-0001-ArkheOS-Distro.md (ADR-0003: Debian 13 Trixie)",
     "packaging": ".deb (APT/DPKG)",
     "mac_policy": "SELinux enforcing (sem ativar AppArmor em paralelo)",
     "repository_proposed": "packages.arkhe.computer",
@@ -332,6 +335,33 @@
       "contract_id": "ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1",
       "path": "docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md"
     },
+    "boot_draft_artifacts_indexed": [
+      {
+        "contract_id": "ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1",
+        "path": "docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md",
+        "status": "SPECIFIED_DRAFT"
+      },
+      {
+        "contract_id": "ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1",
+        "path": "docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md",
+        "status": "SPECIFIED_DRAFT"
+      },
+      {
+        "contract_id": "ARKHE-LINUX-BOOT-RIM-v0.1.schema.json",
+        "path": "docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json",
+        "status": "SPECIFIED_DRAFT"
+      },
+      {
+        "contract_id": "ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1",
+        "path": "docs/contracts/ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md",
+        "status": "SPECIFIED_DRAFT"
+      },
+      {
+        "contract_id": "ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1",
+        "path": "docs/contracts/ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1.md",
+        "status": "SPECIFIED_DRAFT"
+      }
+    ],
     "planes": [
       {
         "canonical_plane": "P7",

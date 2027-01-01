@@ -59,7 +59,8 @@ EXPECTED_BACKEND_STATES: tuple[str, ...] = (
     "HYBRID_QUANTUM_CLASSICAL",
 )
 
-CANONICAL_ENVELOPE_SCHEMA_VERSION = "1.1.0"
+CANONICAL_ENVELOPE_SCHEMA_VERSIONS: frozenset[str] = frozenset({"1.0.0", "1.1.0"})
+CANONICAL_ENVELOPE_COMPAT_LABEL = "1.0.0 | 1.1.0"
 CANONICAL_ENVELOPE_EXECUTION_REGIMES: tuple[str, ...] = (
     "local_aer_ideal",
     "local_aer_noisy",
@@ -645,11 +646,25 @@ def test_experiment_contract_covers_qnt01_08_invariants_backends_and_15_result_f
     assert res_fields == EXPECTED_JOB_RESULT_MIN_FIELDS
 
 
+def validate_canonical_envelope_schema_version(schema_version: object) -> str:
+    """Valida em modo fail-closed o conjunto fechado {'1.0.0', '1.1.0'} na janela de transição."""
+    if (
+        not isinstance(schema_version, str)
+        or schema_version not in CANONICAL_ENVELOPE_SCHEMA_VERSIONS
+    ):
+        raise ValueError(
+            "FAIL_CLOSED: schema_version de quantum-execution-envelope fora do conjunto fechado "
+            f"{sorted(CANONICAL_ENVELOPE_SCHEMA_VERSIONS)}: {schema_version!r}"
+        )
+    return schema_version
+
+
 def test_readonly_mapping_against_quantum_execution_envelope_schema() -> None:
     exp_md = _load_text(EXPERIMENT_CONTRACT_REL_PATH)
     assert "schemas/quantum-execution-envelope.schema.json" in exp_md
     assert "iY9itmBSEs0" in exp_md
     assert "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS" in exp_md
+    assert CANONICAL_ENVELOPE_COMPAT_LABEL in exp_md
 
     mapping_block = _extract_marked_block(exp_md, "QG-2-ENVELOPE-MAPPING")
     for regime in CANONICAL_ENVELOPE_EXECUTION_REGIMES:
@@ -663,18 +678,20 @@ def test_readonly_mapping_against_quantum_execution_envelope_schema() -> None:
         pytest.fail(
             "FAIL_CLOSED: vínculo criptográfico payload_canonical_sha256 ausente no contrato QG-2"
         )
-    if CANONICAL_ENVELOPE_SCHEMA_VERSION not in exp_md:
+    if CANONICAL_ENVELOPE_COMPAT_LABEL not in exp_md:
         pytest.fail(
-            f"FAIL_CLOSED: schema_version {CANONICAL_ENVELOPE_SCHEMA_VERSION} ausente no contrato QG-2"
+            f"FAIL_CLOSED: compatibilidade {CANONICAL_ENVELOPE_COMPAT_LABEL} ausente no contrato QG-2"
         )
 
     if SIBLING_ENVELOPE_SCHEMA_PATH.is_file():
         schema = json.loads(SIBLING_ENVELOPE_SCHEMA_PATH.read_text(encoding="utf-8"))
-        if schema["properties"]["schema_version"]["const"] != CANONICAL_ENVELOPE_SCHEMA_VERSION:
+        schema_version = validate_canonical_envelope_schema_version(
+            schema["properties"]["schema_version"]["const"]
+        )
+        if schema_version not in CANONICAL_ENVELOPE_SCHEMA_VERSIONS:
             pytest.fail(
-                "FAIL_CLOSED: schema_version divergente do envelope canônico: "
-                f"{schema['properties']['schema_version']['const']!r} != "
-                f"{CANONICAL_ENVELOPE_SCHEMA_VERSION!r}"
+                "FAIL_CLOSED: schema_version fora do conjunto fechado do envelope canônico: "
+                f"{schema_version!r} not in {sorted(CANONICAL_ENVELOPE_SCHEMA_VERSIONS)!r}"
             )
         assert (
             tuple(schema["properties"]["execution_regime"]["enum"])
@@ -690,6 +707,22 @@ def test_readonly_mapping_against_quantum_execution_envelope_schema() -> None:
                 "FAIL_CLOSED: authority_eligible.const deve permanecer estritamente False no envelope"
             )
         assert tuple(schema["required"]) == CANONICAL_ENVELOPE_REQUIRED_FIELDS
+
+
+@pytest.mark.parametrize("accepted_version", sorted(CANONICAL_ENVELOPE_SCHEMA_VERSIONS))
+def test_canonical_envelope_schema_version_accepts_closed_transition_set(
+    accepted_version: str,
+) -> None:
+    if validate_canonical_envelope_schema_version(accepted_version) != accepted_version:
+        pytest.fail(f"FAIL_CLOSED: versão aceita inesperadamente alterada: {accepted_version!r}")
+
+
+@pytest.mark.parametrize("rejected_version", ["0.9.0", "1.0.1", "1.2.0", "2.0.0", "", None])
+def test_fail_closed_rejects_canonical_envelope_schema_version_outside_closed_set(
+    rejected_version: object,
+) -> None:
+    with pytest.raises(ValueError, match="conjunto fechado"):
+        validate_canonical_envelope_schema_version(rejected_version)
 
 
 def test_benchmark_protocol_covers_qnt08_formula_baselines_and_7_negative_states() -> None:
@@ -996,22 +1029,27 @@ def test_qg2_json_schemas_valid_draft202012_and_readonly_envelope_compat() -> No
         sample_payload=_valid_job_result(),
     )
 
+    for schema_label, qg2_schema in (
+        ("QUANTUM-JOB-REQUEST-001", req_schema),
+        ("QUANTUM-JOB-RESULT-001", res_schema),
+    ):
+        env_ref = qg2_schema["x-arkhe-contract"].get("readonly_envelope_ref", {})
+        if env_ref.get("schema_version") != CANONICAL_ENVELOPE_COMPAT_LABEL:
+            pytest.fail(
+                f"FAIL_CLOSED: {schema_label} deve documentar readonly_envelope_ref.schema_version="
+                f"{CANONICAL_ENVELOPE_COMPAT_LABEL!r}, obtido {env_ref.get('schema_version')!r}"
+            )
+        if (
+            frozenset(env_ref.get("supported_schema_versions", ()))
+            != CANONICAL_ENVELOPE_SCHEMA_VERSIONS
+        ):
+            pytest.fail(
+                f"FAIL_CLOSED: {schema_label} deve declarar supported_schema_versions fechado "
+                f"{sorted(CANONICAL_ENVELOPE_SCHEMA_VERSIONS)}"
+            )
+
     if res_schema["properties"]["authority_eligible"].get("const") is not False:
         pytest.fail("FAIL_CLOSED: authority_eligible deve fixar const: false")
-    for schema_label, qg2_schema in (
-        ("request", req_schema),
-        ("result", res_schema),
-    ):
-        ref_ver = (
-            qg2_schema.get("x-arkhe-contract", {})
-            .get("readonly_envelope_ref", {})
-            .get("schema_version")
-        )
-        if ref_ver != CANONICAL_ENVELOPE_SCHEMA_VERSION:
-            pytest.fail(
-                f"FAIL_CLOSED: readonly_envelope_ref.schema_version divergente ({schema_label}): "
-                f"{ref_ver!r} != {CANONICAL_ENVELOPE_SCHEMA_VERSION!r}"
-            )
     timing_req = tuple(res_schema["$defs"]["Qnt08TimingBreakdown"]["required"])
     if timing_req != (*QNT08_TIMING_COMPONENTS, "T_total"):
         pytest.fail(f"FAIL_CLOSED: parcelas QNT-08 divergentes em timing_breakdown: {timing_req}")

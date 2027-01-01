@@ -36,6 +36,8 @@ EXPECTED_SCHEMA_VERSION = "aos.android17.qpr2.lock-device-gate.v0.1"
 EXPECTED_CONTRACT_ID = "ARKHE-OS-ANDROID17-QPR2-LOCK-AND-DEVICE-GATE-v0.1"
 EXPECTED_MANIFEST_FILENAME = "android17-qpr2-locked.xml"
 EXPECTED_DEVICE_STATE = "DEVICE_TARGET_NOT_SELECTED"
+EXPECTED_PR2_DEFERRED_SCOPE_STATUS = "PR2_ENVELOPE_PUBLISHED_SPECIFIED_DRAFT"
+EXPECTED_DEFERRED_BLOCKER_STATUS = "OPEN_BLOCKER"
 
 REQUIRED_CRITERIA_IDS: tuple[str, ...] = tuple(f"AND-DEV-CRIT-{i:02d}" for i in range(1, 9))
 REQUIRED_IN_SCOPE_BLOCKERS: tuple[str, ...] = ("AND-B04", "AND-B05")
@@ -210,8 +212,11 @@ def validate_android17_qpr2_lock_and_device_gate_contract(repo_root: Path) -> di
     if not isinstance(deferred, dict):
         errors.append("seção obrigatória x-deferred-scope ausente ou inválida")
     else:
-        if deferred.get("status") != "DEFERRED_TO_PR2":
-            errors.append("x-deferred-scope.status deve ser 'DEFERRED_TO_PR2'")
+        if deferred.get("status") != EXPECTED_PR2_DEFERRED_SCOPE_STATUS:
+            errors.append(
+                f"x-deferred-scope.status deve ser {EXPECTED_PR2_DEFERRED_SCOPE_STATUS!r}, "
+                f"obtido {deferred.get('status')!r}"
+            )
         if deferred.get("domain_package_count") != 16:
             errors.append("x-deferred-scope.domain_package_count deve ser 16")
         def_items = deferred.get("deferred_blockers", [])
@@ -223,7 +228,7 @@ def validate_android17_qpr2_lock_and_device_gate_contract(repo_root: Path) -> di
         for item in def_items:
             if (
                 not isinstance(item, dict)
-                or item.get("status") != "DEFERRED_TO_PR2"
+                or item.get("status") != EXPECTED_DEFERRED_BLOCKER_STATUS
                 or item.get("not_in_scope_pr1") is not True
             ):
                 errors.append(f"item diferido inválido em x-deferred-scope: {item!r}")
@@ -540,6 +545,8 @@ def _clone_contract_to_tmp(tmp_path: Path) -> Path:
 def test_android17_qpr2_lock_gate_contract_valid_fail_closed() -> None:
     """Teste consumidor principal: valida o contrato real no repositório em modo fail-closed."""
     schema = validate_android17_qpr2_lock_and_device_gate_contract(REPO_ROOT)
+    pr2_scope = schema["x-deferred-scope"]["pr2_deferred_scope"]
+    assert (REPO_ROOT / pr2_scope["homologation_envelope_schema_path"]).is_file()
     validate_manifest_lock_and_device_gate_payload(_canonical_valid_payload(), schema)
 
 
@@ -577,7 +584,8 @@ def test_fails_closed_when_device_target_not_selected_violated_in_contract(tmp_p
         "AND-B05",
         "AND-B15",
         "AND-B16",
-        "DEFERRED_TO_PR2",
+        "PR2_ENVELOPE_PUBLISHED_SPECIFIED_DRAFT",
+        "OPEN_BLOCKER",
         "AND-DEV-CRIT-01",
         "AND-DEV-CRIT-08",
         "NOT_AUTHORIZED",
@@ -595,6 +603,28 @@ def test_fails_closed_when_critical_contract_clause_tampered(
     contract_copy.write_text(tampered, encoding="utf-8")
 
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_android17_qpr2_lock_and_device_gate_contract(tmp_path)
+
+
+def test_fails_closed_when_pr2_deferred_scope_reverted_to_deferred_to_pr2(tmp_path: Path) -> None:
+    """Reverter x-deferred-scope.status ou AND-B15/AND-B16 para DEFERRED_TO_PR2 falha fechado."""
+    contract_copy = _clone_contract_to_tmp(tmp_path)
+    original_data = json.loads(contract_copy.read_text(encoding="utf-8"))
+
+    reverted_status = copy.deepcopy(original_data)
+    reverted_status["x-deferred-scope"]["status"] = "DEFERRED_TO_PR2"
+    contract_copy.write_text(
+        json.dumps(reverted_status, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="PR2_ENVELOPE_PUBLISHED_SPECIFIED_DRAFT"):
+        validate_android17_qpr2_lock_and_device_gate_contract(tmp_path)
+
+    reverted_blocker = copy.deepcopy(original_data)
+    reverted_blocker["x-deferred-scope"]["deferred_blockers"][0]["status"] = "DEFERRED_TO_PR2"
+    contract_copy.write_text(
+        json.dumps(reverted_blocker, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="item diferido inválido em x-deferred-scope"):
         validate_android17_qpr2_lock_and_device_gate_contract(tmp_path)
 
 

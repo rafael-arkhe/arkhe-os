@@ -173,6 +173,8 @@ FORBIDDEN_MD_TOKENS: tuple[str, ...] = (
     "BOOT_CHAIN=IMPLEMENTED",
     "UKI_PROFILE=PROPOSED",
     "UKI_PROFILE=FROZEN",
+    "KEY_CEREMONY=EXECUTED",
+    "TRUST_ANCHORS=SELECTED",
     "IMPLEMENTATION=AUTHORIZED",
     "FREEZE=AUTHORIZED",
     "FREEZE_AUTHORIZED",
@@ -362,6 +364,10 @@ FORBIDDEN_PREMATURE_CLAIM_TOKENS: tuple[str, ...] = (
     "KERNEL_CONFIG=GENERATED",
     "ISO=GENERATED",
     "INSTALLER=GENERATED",
+    "UKI_PROFILE=PROPOSED",
+    "UKI_PROFILE=FROZEN",
+    "KEY_CEREMONY=EXECUTED",
+    "TRUST_ANCHORS=SELECTED",
     "PCR_PROFILE=NOT_SPECIFIED",
     "PCR_PROFILE=FROZEN",
     "TPM_PROFILE=FROZEN",
@@ -651,6 +657,25 @@ def validate_matrix_structure_and_locks(matrix: dict[str, Any]) -> None:
     sources = matrix.get("canonical_sources", {})
     if sources.get("mutation_policy") != "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS":
         raise ValueError("FAIL_CLOSED: mutation_policy deve ser READ_ONLY")
+    pqc_source = sources.get("pqc_transition_policy", {})
+    if (
+        pqc_source.get("path") != PQC_POLICY_MD_REL_PATH.as_posix()
+        or pqc_source.get("access_mode") != "READ_ONLY"
+    ):
+        raise ValueError(
+            "FAIL_CLOSED: canonical_sources.pqc_transition_policy deve referenciar "
+            f"{PQC_POLICY_MD_REL_PATH.as_posix()} em modo READ_ONLY"
+        )
+    key_ceremony_source = sources.get("key_ceremony_and_uki_profile", {})
+    if (
+        key_ceremony_source.get("path") != KEY_CEREMONY_UKI_REL_PATH.as_posix()
+        or key_ceremony_source.get("access_mode") != "READ_ONLY"
+        or key_ceremony_source.get("status") != "SPECIFIED_DRAFT"
+    ):
+        raise ValueError(
+            "FAIL_CLOSED: canonical_sources.key_ceremony_and_uki_profile deve referenciar "
+            f"{KEY_CEREMONY_UKI_REL_PATH.as_posix()} em modo READ_ONLY e status SPECIFIED_DRAFT"
+        )
 
     archs = matrix.get("architectures", {})
     if set(archs.keys()) != {"x86_64", "ARM64"}:
@@ -718,6 +743,21 @@ def validate_matrix_structure_and_locks(matrix: dict[str, Any]) -> None:
         raise ValueError("FAIL_CLOSED: key_ceremony_status deve permanecer NOT_EXECUTED")
     if key_hierarchy.get("trust_anchor_status") != "NOT_SELECTED":
         raise ValueError("FAIL_CLOSED: trust_anchor_status deve permanecer NOT_SELECTED")
+    if key_hierarchy.get("uki_profile_status") != "SPECIFIED_DRAFT":
+        raise ValueError("FAIL_CLOSED: uki_profile_status deve permanecer SPECIFIED_DRAFT")
+    if key_hierarchy.get("pqc_transition_policy_ref") != PQC_POLICY_MD_REL_PATH.as_posix():
+        raise ValueError(
+            "FAIL_CLOSED: key_hierarchy.pqc_transition_policy_ref deve referenciar "
+            f"{PQC_POLICY_MD_REL_PATH.as_posix()}"
+        )
+    if (
+        key_hierarchy.get("key_ceremony_and_uki_profile_ref")
+        != KEY_CEREMONY_UKI_REL_PATH.as_posix()
+    ):
+        raise ValueError(
+            "FAIL_CLOSED: key_hierarchy.key_ceremony_and_uki_profile_ref deve referenciar "
+            f"{KEY_CEREMONY_UKI_REL_PATH.as_posix()}"
+        )
     logical_keys = tuple(item.get("key_id") for item in key_hierarchy.get("logical_keys", []))
     if logical_keys != REQUIRED_FIVE_KEYS:
         raise ValueError(
@@ -2388,10 +2428,8 @@ def validate_uki_profile_and_readonly_references_parity(repo_root: Path = REPO_R
     kh = matrix.get("key_hierarchy", {})
     if (
         kh.get("uki_profile_status") != "SPECIFIED_DRAFT"
-        or kh.get("pqc_transition_policy_ref", {}).get("schema_path")
-        != PQC_POLICY_SCHEMA_REL_PATH.as_posix()
-        or kh.get("key_ceremony_and_uki_profile_ref", {}).get("path")
-        != KEY_CEREMONY_UKI_REL_PATH.as_posix()
+        or kh.get("pqc_transition_policy_ref") != PQC_POLICY_MD_REL_PATH.as_posix()
+        or kh.get("key_ceremony_and_uki_profile_ref") != KEY_CEREMONY_UKI_REL_PATH.as_posix()
     ):
         raise ValueError(
             "FAIL_CLOSED: matrix.key_hierarchy deve referenciar AOS-PQC-TRANSITION-POLICY-v0.1 "
@@ -2467,3 +2505,40 @@ def test_boot_artifacts_agree_on_uki_profile_specified_draft_and_readonly_refs(
     )
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_uki_profile_and_readonly_references_parity(dir_rim)
+
+
+def test_boot_artifacts_have_no_uki_profile_proposed_and_keep_rim_cross_refs() -> None:
+    """Teste consumidor fail-closed: elimina UKI_PROFILE=PROPOSED e garante referências cruzadas do RIM."""
+    boot_md = _load_text(REPO_ROOT / CONTRACT_MD_REL_PATH)
+    rim_md = _load_text(REPO_ROOT / RIM_CONTRACT_REL_PATH)
+    kcu_md = _load_text(REPO_ROOT / KEY_CEREMONY_UKI_REL_PATH)
+    matrix = _load_json(REPO_ROOT / MATRIX_JSON_REL_PATH)
+
+    for label, text in (
+        (CONTRACT_MD_REL_PATH.as_posix(), boot_md),
+        (RIM_CONTRACT_REL_PATH.as_posix(), rim_md),
+        (KEY_CEREMONY_UKI_REL_PATH.as_posix(), kcu_md),
+    ):
+        assert "UKI_PROFILE=PROPOSED" not in text, (
+            f"FAIL_CLOSED: contradição UKI_PROFILE=PROPOSED encontrada em {label}"
+        )
+        assert "UKI_PROFILE=SPECIFIED_DRAFT" in text, (
+            f"FAIL_CLOSED: UKI_PROFILE=SPECIFIED_DRAFT ausente em {label}"
+        )
+
+    assert matrix["mandatory_locks"]["UKI_PROFILE"] == "SPECIFIED_DRAFT"
+    assert RIM_SCHEMA_REL_PATH.as_posix() in rim_md
+    assert KEY_CEREMONY_UKI_REL_PATH.as_posix() in rim_md
+
+    # Mutação negativa: reintroduzir UKI_PROFILE=PROPOSED no contrato Markdown falha fechado
+    tampered_md = boot_md.replace("UKI_PROFILE=SPECIFIED_DRAFT", "UKI_PROFILE=PROPOSED", 1)
+    with pytest.raises(ValueError, match="UKI_PROFILE=PROPOSED"):
+        validate_contract_content(tampered_md)
+    with pytest.raises(ValueError, match="UKI_PROFILE=PROPOSED"):
+        validate_markdown_contract(tampered_md)
+
+    # Mutação negativa: reverter mandatory_locks.UKI_PROFILE para PROPOSED na matriz JSON falha fechado
+    tampered_matrix = copy.deepcopy(matrix)
+    tampered_matrix["mandatory_locks"]["UKI_PROFILE"] = "PROPOSED"
+    with pytest.raises(ValueError, match="UKI_PROFILE"):
+        validate_matrix_structure_and_locks(tampered_matrix)

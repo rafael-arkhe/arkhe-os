@@ -131,6 +131,8 @@ Enquanto `SPT_TXN_BINDING=PROPOSED`, a estrutura lógica proposta para o objeto 
 > 2. **Identificador opaco** — referência sem estado decodificável pelo chamador, resolvida integralmente contra a autoridade central a cada chamada protegida (combinando resolução de escopo e verificação síncrona de revogação em uma única consulta autoritativa).
 >
 > Nenhuma das duas alternativas está congelada nesta versão; a decisão formal é pré-requisito obrigatório antes de qualquer implementação (`IMPLEMENTATION_NOT_AUTHORIZED`).
+>
+> **Referência cruzada (`AUT-B01`):** em rascunho (`SPECIFIED_DRAFT`), `ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1` (`docs/contracts/ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1.md`, bloqueio `AUT-B01`) registra a Opção A (`SIGNED_SELF_CONTAINED_WITH_SYNC_REVOCATION`) como decisão arquitetural recomendada em rascunho, mantendo `SPT_TXN_BINDING=PROPOSED`, `B03` em `BLOCKED` e `FREEZE_NOT_AUTHORIZED` até congelamento formal de governança.
 
 ---
 
@@ -291,7 +293,7 @@ Os 12 bloqueios abaixo impedem formalmente autorização de implementação (`IM
 | --- | --- | --- | --- |
 | `B01` | Premissa externa de integridade do kernel Android / driver Binder (AVB e atestação de plataforma) ainda sem contrato operacional integrado | Impede `HOMOLOGATION_NOT_ESTABLISHED` -> homologação e congelamento | `BLOCKED` |
 | `B02` | Especificação formal do catálogo de mapeamento de `ArkheIdentityResolver` e política para UIDs compartilhados pendente | Mantém `IMPLEMENTATION_NOT_AUTHORIZED` | `BLOCKED` |
-| `B03` | Decisão arquitetural pendente de `SPT-Txn`: token assinado autocontido com consulta autoritativa síncrona de revogação vs. identificador opaco | Mantém `SPT_TXN_BINDING=PROPOSED` e `IMPLEMENTATION_NOT_AUTHORIZED` | `BLOCKED` |
+| `B03` | Decisão arquitetural pendente de `SPT-Txn`: token assinado autocontido com consulta autoritativa síncrona de revogação vs. identificador opaco (Opção A em rascunho em `ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1`, bloqueio `AUT-B01`) | Mantém `SPT_TXN_BINDING=PROPOSED` e `IMPLEMENTATION_NOT_AUTHORIZED` | `BLOCKED` |
 | `B04` | Definição de política canônica para o parâmetro `max_delegation_depth` por domínio/perfil operacional | Mantém `MAX_DELEGATION_DEPTH=SPECIFIED_AS_POLICY_PARAMETER` e bloqueia implementação | `BLOCKED` |
 | `B05` | Especificação criptográfica de assinatura salto a salto de `DelegationEntry` e formato canônico de serialização pendentes | Mantém `IMPLEMENTATION_NOT_AUTHORIZED` e `FREEZE_NOT_AUTHORIZED` | `BLOCKED` |
 | `B06` | Protocolo, SLA de latência, janela de expiração e mecanismo de failover da autoridade de revogação síncrona não especificados | Mantém `IMPLEMENTATION_NOT_AUTHORIZED` e `HOMOLOGATION_NOT_ESTABLISHED` | `BLOCKED` |

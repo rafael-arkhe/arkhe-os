@@ -70,16 +70,6 @@
       "NOT_ASSESSED",
       "UNMITIGATED_DISPARITY"
     ],
-    "external_semantic_error_codes": [
-      "DENOMINATOR_RECONCILIATION_FAILED",
-      "DENOMINATOR_DEFINITION_AMBIGUOUS",
-      "UNIT_OF_ANALYSIS_UNRESOLVED"
-    ],
-    "external_semantic_error_code_definitions": {
-      "DENOMINATOR_RECONCILIATION_FAILED": "Violação da cadeia monotônica de denominadores do Bias Audit (exige eligible_count >= observed_count >= analyzed_count na camada semântica externa L3).",
-      "DENOMINATOR_DEFINITION_AMBIGUOUS": "Divergência ou ambiguidade entre os denominadores declarados (eligible_count/observed_count vs. total_target_units/total_observed_units) no Bias Audit.",
-      "UNIT_OF_ANALYSIS_UNRESOLVED": "Unidade de análise (unit_of_analysis) ausente, vazia ou não resolvida (ex.: UNKNOWN, UNRESOLVED, UNSPECIFIED, MIXED, AMBIGUOUS, TBD, NONE, N/A, NA) no Bias Audit."
-    },
     "dht_metadata_groups_count": 12,
     "epistemic_locks": {
       "V3_SCOPE": "DIGITAL_BIOMARKERS_ONLY",
@@ -94,6 +84,16 @@
       "utc_precision": "UTC_9_FRACTIONAL_DIGITS_NANOSECONDS",
       "calendar_validation_rule": "EX-I03",
       "draft_2020_12_annotation_trap_mitigated": true
+    },
+    "external_semantic_error_codes": [
+      "DENOMINATOR_RECONCILIATION_FAILED",
+      "DENOMINATOR_DEFINITION_AMBIGUOUS",
+      "UNIT_OF_ANALYSIS_UNRESOLVED"
+    ],
+    "external_semantic_error_code_definitions": {
+      "DENOMINATOR_RECONCILIATION_FAILED": "Violação de coerência monotônica de denominadores na Camada 3 em BIAS_AUDIT_RECORD: exige eligible_count >= observed_count >= analyzed_count.",
+      "DENOMINATOR_DEFINITION_AMBIGUOUS": "Divergência semântica na Camada 3 entre eligible_count/observed_count e total_target_units/total_observed_units em BIAS_AUDIT_RECORD.",
+      "UNIT_OF_ANALYSIS_UNRESOLVED": "Campo unit_of_analysis ausente, vazio ou pertencente a marcadores não resolvidos (UNKNOWN, UNRESOLVED, UNSPECIFIED, MIXED, AMBIGUOUS, TBD, NONE, N/A, NA) na Camada 3 em BIAS_AUDIT_RECORD."
     },
     "immutable_contract_refs": {
       "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",

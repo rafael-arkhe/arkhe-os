@@ -256,6 +256,100 @@ pub fn handle_key(
         return None;
     }
 
+    if app.screen == Screen::UsfStudio {
+        if key.modifiers.contains(KeyModifiers::CONTROL)
+            && matches!(key.code, KeyCode::Char('k') | KeyCode::Char('K'))
+        {
+            let was_open = app.usf.agi.command_palette_open;
+            app.filter_active = false;
+            app.close_detail();
+            let notice = if was_open {
+                app.usf.close_command_palette()
+            } else {
+                app.usf.toggle_command_palette()
+            };
+            app.set_notice(notice);
+            return None;
+        }
+
+        if app.usf.agi.command_palette_open {
+            match key.code {
+                KeyCode::Esc => {
+                    let notice = app.usf.close_command_palette();
+                    app.set_notice(notice);
+                }
+                KeyCode::Down => app.usf.agi.command_palette_next(),
+                KeyCode::Up => app.usf.agi.command_palette_prev(),
+                KeyCode::Backspace => {
+                    app.usf.agi.command_palette_query.pop();
+                    app.usf.agi.clamp_command_palette_selection();
+                }
+                KeyCode::Enter => {
+                    if let Some(entry) = app.usf.agi.selected_command_entry() {
+                        let action = entry.action;
+                        app.usf.agi.close_command_palette();
+                        match action {
+                            screens::CommandPaletteAction::SwitchSubView(subview) => {
+                                app.usf.agi_mode = true;
+                                app.usf.agi.set_view(subview);
+                                app.usf_table_state.select(Some(0));
+                                app.close_detail();
+                                app.set_notice(format!("Command Center → {}", subview.title()));
+                            }
+                            screens::CommandPaletteAction::OpenModal(modal) => {
+                                let notice = app.usf.open_agi_modal(modal);
+                                app.show_detail = true;
+                                app.detail_scroll = 0;
+                                app.set_notice(notice);
+                            }
+                            screens::CommandPaletteAction::ToggleWormGraphNegFilter => {
+                                app.usf.agi_mode = true;
+                                let notice = app.usf.toggle_conformance_neg_catalog();
+                                app.set_notice(notice);
+                            }
+                            screens::CommandPaletteAction::SelectPeerQuarantine => {
+                                app.usf.agi.containment_operation =
+                                    screens::AgiContainmentOperation::PeerQuarantine;
+                                app.usf.agi.containment_stage =
+                                    screens::ContainmentStage::Stage3PeerQuarantine;
+                                let notice = app.usf.open_agi_modal(
+                                    screens::UsfAgiModalKind::ContainmentKillSwitch,
+                                );
+                                app.show_detail = true;
+                                app.detail_scroll = 0;
+                                app.set_notice(notice);
+                            }
+                            screens::CommandPaletteAction::ExportAgiJcs => {
+                                app.usf.agi_mode = true;
+                                let dir = resolve_snapshot_dir(app);
+                                match app.usf.export_jcs_fail_closed(&app.filter_query, &dir) {
+                                    Ok((path, artifact)) => {
+                                        let short_digest: String =
+                                            artifact.sha256_digest.chars().take(23).collect();
+                                        app.set_notice(format!(
+                                            "JCS RFC 8785 exportado: {} ({short_digest}…)",
+                                            path.display()
+                                        ));
+                                    }
+                                    Err(err) => app.set_notice(err.to_string()),
+                                }
+                            }
+                        }
+                    } else {
+                        let notice = app.usf.close_command_palette();
+                        app.set_notice(notice);
+                    }
+                }
+                KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                    app.usf.agi.command_palette_query.push(c);
+                    app.usf.agi.clamp_command_palette_selection();
+                }
+                _ => {}
+            }
+            return None;
+        }
+    }
+
     if app.screen != Screen::Infer {
         match key.code {
             KeyCode::Tab => {
@@ -548,8 +642,19 @@ fn dispatch_action(
             if app.usf.agi_mode
                 && app.usf.agi.active_modal == Some(screens::UsfAgiModalKind::ContainmentKillSwitch)
             {
-                let action = app.usf.build_agi_containment_confirm_action();
-                app.open_confirm(PendingConfirmModal::UsfCriticalAction(action));
+                let decision = app
+                    .usf
+                    .agi
+                    .evaluate_containment_now(&app.usf.telemetry_evaluation);
+                if decision.allowed {
+                    let action = app.usf.build_agi_containment_confirm_action();
+                    app.open_confirm(PendingConfirmModal::UsfCriticalAction(action));
+                } else {
+                    app.set_notice(format!(
+                        "Contenção bloqueada [{}]: {}",
+                        decision.status_code, decision.reason_pt_br
+                    ));
+                }
             }
         }
         KeyAction::UsfCycleFilter => {

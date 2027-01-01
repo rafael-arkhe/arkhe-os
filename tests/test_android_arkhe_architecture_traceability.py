@@ -149,6 +149,7 @@ REQUIRED_AND_B08_TOKENS: tuple[str, ...] = (
     "system_ext",
     "A17-B03",
     "GM-I02",
+    "ARKHE-ANDROID17-GKI-KMI-NON-MODIFICATION-CONTRACT-v0.1.md",
     "ARKHE-ANDROID17-PHASE1-INTEGRATION-CONTRACTS-v0.1.md",
     "ARKHE-GM45K-FACTORY-KERNEL-AND-BINDER-BASELINE-v0.1.md",
     "docs/contracts/android17-id-registry-and-reconciliation-v0.1.json",
@@ -599,8 +600,8 @@ def validate_android_arkhe_architecture_and_traceability(repo_root: Path) -> Non
     gki_nt_ids_found: list[str] = []
     gki_nt_covered_invs: set[str] = set()
     for row in gki_nt_rows:
-        gki_nt_id = row[0].strip("`")
-        gki_nt_inv = row[1].strip("`")
+        gki_nt_inv = row[0].strip("`")
+        gki_nt_id = row[1].strip("`")
         gki_nt_scenario = row[2]
         gki_nt_expected = row[3]
         gki_nt_status = row[4].strip("`")
@@ -1652,17 +1653,13 @@ def test_fails_closed_when_and_b08_gki_negative_test_removed_or_marked_passed(
     arch_copy, _ = _clone_docs_to_tmp(tmp_path)
     original = arch_copy.read_text(encoding="utf-8")
 
-    lines_without_nt = [
-        line for line in original.splitlines() if not line.startswith("| `AND-GKI-NT-004` |")
-    ]
+    lines_without_nt = [line for line in original.splitlines() if "`AND-GKI-NT-004`" not in line]
     arch_copy.write_text("\n".join(lines_without_nt) + "\n", encoding="utf-8")
     with pytest.raises(ValueError, match="testes negativos AND-GKI-NT-\\* ausentes"):
         validate_android_arkhe_architecture_and_traceability(tmp_path)
 
     mutated_pass = "\n".join(
-        line.replace("| `NOT_RUN` |", "| `PASS` |")
-        if line.startswith("| `AND-GKI-NT-004` |")
-        else line
+        line.replace("| `NOT_RUN` |", "| `PASS` |") if "`AND-GKI-NT-004`" in line else line
         for line in original.splitlines()
     )
     arch_copy.write_text(mutated_pass + "\n", encoding="utf-8")

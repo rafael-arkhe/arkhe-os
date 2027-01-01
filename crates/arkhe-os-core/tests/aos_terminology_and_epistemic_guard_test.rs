@@ -1602,6 +1602,39 @@ fn is_sha256_prefixed_hex(s: &str) -> bool {
             .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
+fn is_valid_iso_date_yyyy_mm_dd(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+        return false;
+    }
+    let Ok(year) = s[0..4].parse::<u32>() else {
+        return false;
+    };
+    let Ok(month) = s[5..7].parse::<u32>() else {
+        return false;
+    };
+    let Ok(day) = s[8..10].parse::<u32>() else {
+        return false;
+    };
+    if !(1..=12).contains(&month) || day == 0 {
+        return false;
+    }
+    let is_leap = (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400);
+    let max_day = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            if is_leap {
+                29
+            } else {
+                28
+            }
+        }
+        _ => return false,
+    };
+    day <= max_day
+}
+
 fn matches_supported_pattern(pattern: &str, value: &str) -> Result<bool, String> {
     match pattern {
         r".*\S.*" => Ok(value.chars().any(|ch| !ch.is_whitespace())),
@@ -1610,6 +1643,7 @@ fn matches_supported_pattern(pattern: &str, value: &str) -> Result<bool, String>
             && value
                 .bytes()
                 .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))),
+        r"^\d{4}-\d{2}-\d{2}$" => Ok(is_valid_iso_date_yyyy_mm_dd(value)),
         other => Err(format!(
             "padrão regex não suportado pelo validador fail-closed: '{other}'"
         )),
@@ -11936,5 +11970,591 @@ fn enforces_aos_homologation_package_v0_1_fail_closed() {
         )
         .is_err(),
         "cobertura truncada em acceptance_criteria_results deve ser rejeitada"
+    );
+}
+
+const AOS_PQC_TRANSITION_CUTOFF_DATE: &str = "2028-01-01";
+const AOS_PQC_ED25519_DEPRECATED_UNTIL: &str = "2027-12-31";
+
+fn validate_pqc_transition_policy_fail_closed(
+    schema: &Value,
+    payload: &Value,
+    path: &str,
+) -> Result<(), String> {
+    validate_against_schema(schema, payload, path)?;
+
+    let eval = payload
+        .get("signature_evaluation")
+        .and_then(Value::as_object)
+        .ok_or_else(|| format!("{path}: signature_evaluation ausente"))?;
+
+    let operation = eval
+        .get("operation")
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("{path}: operation ausente"))?;
+    let profile = eval
+        .get("signature_profile")
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("{path}: signature_profile ausente"))?;
+    let evaluated_date = eval
+        .get("evaluated_date")
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("{path}: evaluated_date ausente"))?;
+    let usage_mode = eval
+        .get("usage_mode")
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("{path}: usage_mode ausente"))?;
+    let verdict = eval
+        .get("verdict")
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("{path}: verdict ausente"))?;
+    let rejection_code = eval.get("rejection_code").and_then(Value::as_str);
+    let legacy_provenance = eval.get("legacy_provenance").and_then(Value::as_object);
+
+    if !is_valid_iso_date_yyyy_mm_dd(evaluated_date) {
+        return Err(format!(
+            "{path}: FAIL_CLOSED: evaluated_date '{evaluated_date}' inválida"
+        ));
+    }
+
+    let is_post_cutoff = evaluated_date >= AOS_PQC_TRANSITION_CUTOFF_DATE;
+
+    if profile == "ED25519" {
+        match operation {
+            "sign" => {
+                if is_post_cutoff {
+                    if verdict != "REJECT_FAIL_CLOSED"
+                        || rejection_code != Some("ED25519_SIGN_DISALLOWED_POST_2028")
+                    {
+                        return Err(format!(
+                            "{path}: FAIL_CLOSED (ED25519_SIGN_DISALLOWED_POST_2028): assinatura Ed25519 isolada em {evaluated_date} (>= {AOS_PQC_TRANSITION_CUTOFF_DATE}) é proibida"
+                        ));
+                    }
+                } else if verdict != "ALLOW_DEPRECATED_WINDOW" && verdict != "REJECT_FAIL_CLOSED" {
+                    return Err(format!(
+                        "{path}: FAIL_CLOSED: Ed25519 em janela deprecated (<= {AOS_PQC_ED25519_DEPRECATED_UNTIL}) exige ALLOW_DEPRECATED_WINDOW ou REJECT_FAIL_CLOSED"
+                    ));
+                }
+            }
+            "verify" => {
+                if is_post_cutoff {
+                    match legacy_provenance {
+                        Some(prov) if usage_mode == "legacy-use" => {
+                            let origin_date = prov
+                                .get("origin_signed_date")
+                                .and_then(Value::as_str)
+                                .ok_or_else(|| {
+                                    format!("{path}: legacy_provenance.origin_signed_date ausente")
+                                })?;
+                            if origin_date >= AOS_PQC_TRANSITION_CUTOFF_DATE {
+                                if verdict != "REJECT_FAIL_CLOSED"
+                                    || rejection_code
+                                        != Some("ED25519_LEGACY_PROVENANCE_POST_CUTOFF_INVALID")
+                                {
+                                    return Err(format!(
+                                        "{path}: FAIL_CLOSED (ED25519_LEGACY_PROVENANCE_POST_CUTOFF_INVALID): legacy_provenance com origin_signed_date={origin_date} (>= {AOS_PQC_TRANSITION_CUTOFF_DATE}) é inválida"
+                                    ));
+                                }
+                            } else if verdict != "ALLOW_LEGACY_VERIFY_ONLY"
+                                && verdict != "REJECT_FAIL_CLOSED"
+                            {
+                                return Err(format!(
+                                    "{path}: FAIL_CLOSED: verify Ed25519 pós-corte com legacy-provenance válida exige ALLOW_LEGACY_VERIFY_ONLY ou REJECT_FAIL_CLOSED"
+                                ));
+                            }
+                        }
+                        _ => {
+                            if verdict != "REJECT_FAIL_CLOSED"
+                                || rejection_code
+                                    != Some("ED25519_VERIFY_REQUIRES_LEGACY_PROVENANCE")
+                            {
+                                return Err(format!(
+                                    "{path}: FAIL_CLOSED (ED25519_VERIFY_REQUIRES_LEGACY_PROVENANCE): verify Ed25519 em {evaluated_date} exige usage_mode='legacy-use' e legacy_provenance pré-corte"
+                                ));
+                            }
+                        }
+                    }
+                } else if verdict == "ALLOW" {
+                    return Err(format!(
+                        "{path}: FAIL_CLOSED: verify Ed25519 em janela deprecated (<= {AOS_PQC_ED25519_DEPRECATED_UNTIL}) não pode usar ALLOW irrestrito"
+                    ));
+                }
+            }
+            other => {
+                return Err(format!("{path}: operação desconhecida '{other}'"));
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn build_pqc_transition_policy_fixture(
+    operation: &str,
+    signature_profile: &str,
+    evaluated_date: &str,
+    usage_mode: &str,
+    legacy_provenance: Value,
+    verdict: &str,
+    rejection_code: Option<&str>,
+) -> Value {
+    json!({
+        "schema_version": "aos.pqc.transition.policy.v0.1",
+        "contract_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "transition_policy": {
+            "cutoff_date": AOS_PQC_TRANSITION_CUTOFF_DATE,
+            "ed25519_deprecation_window": {
+                "algorithm": "Ed25519",
+                "status": "deprecated",
+                "deprecated_until": AOS_PQC_ED25519_DEPRECATED_UNTIL,
+                "sign_allowed_until": AOS_PQC_ED25519_DEPRECATED_UNTIL
+            },
+            "post_cutoff_policy": {
+                "effective_from": AOS_PQC_TRANSITION_CUTOFF_DATE,
+                "ed25519_sign_status": "disallowed",
+                "ed25519_verify_mode": "legacy-use",
+                "ed25519_verify_requires": "legacy-provenance",
+                "isolated_ed25519_post_cutoff_action": "REJECT_FAIL_CLOSED"
+            },
+            "target_profiles": {
+                "hybrid": {
+                    "label": "Ed25519 + ML-DSA-65",
+                    "c14n_profile_id": "HYBRID_ED25519_ML_DSA_65",
+                    "acceptance_policy": "BOTH_SIGNATURES_REQUIRED_FAIL_CLOSED"
+                },
+                "pqc_only": {
+                    "label": "ML-DSA-65",
+                    "c14n_profile_id": "ML_DSA_65",
+                    "standard": "FIPS 204"
+                }
+            }
+        },
+        "signature_evaluation": {
+            "operation": operation,
+            "signature_profile": signature_profile,
+            "evaluated_date": evaluated_date,
+            "usage_mode": usage_mode,
+            "legacy_provenance": legacy_provenance,
+            "verdict": verdict,
+            "rejection_code": rejection_code
+        },
+        "policy_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    })
+}
+
+const REQUIRED_PQC_POLICY_DOC_MARKERS: &[&str] = &[
+    "AOS-PQC-TRANSITION-POLICY-v0.1",
+    "NIST Catalog v0.1.0",
+    "SPECIFIED_DRAFT",
+    "IMPLEMENTATION = NOT_AUTHORIZED",
+    "FREEZE = NOT_AUTHORIZED",
+    "FREEZE_NOT_AUTHORIZED",
+    "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+    "Ed25519",
+    "edwards25519",
+    "2027-12-31",
+    "2028-01-01",
+    "2028-01-01T00:00:00Z",
+    "deprecated",
+    "disallowed",
+    "legacy-use",
+    "legacy-provenance",
+    "ML-DSA-65",
+    "FIPS 204",
+    "HYBRID_ED25519_ML_DSA_65",
+    "ML_DSA_65",
+    "AOS-JSON-C14N-1-PROFILE.json",
+    "C14N-T20",
+    "AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+];
+
+const REQUIRED_PQC_IMPACTED_CONTRACTS: &[&str] = &[
+    "AOS-AUTH-001",
+    "AOS-EVIDENCE-001",
+    "AOS-HOMOLOGATION-PACKAGE-v0.1",
+    "ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1",
+    "AOS-WSS-ENDPOINT-CONFORMANCE-v0.1",
+];
+
+fn validate_aos_pqc_transition_policy_doc(content: &str) -> Result<(), String> {
+    for marker in REQUIRED_PQC_POLICY_DOC_MARKERS {
+        if !content.contains(marker) {
+            return Err(format!(
+                "AOS-PQC-TRANSITION-POLICY-v0.1 incompleto: marcador obrigatório `{marker}` ausente"
+            ));
+        }
+    }
+    for contract in REQUIRED_PQC_IMPACTED_CONTRACTS {
+        if !content.contains(contract) {
+            return Err(format!(
+                "AOS-PQC-TRANSITION-POLICY-v0.1 incompleto: impacto aditivo sobre `{contract}` ausente"
+            ));
+        }
+    }
+
+    for (idx, line) in content.lines().enumerate() {
+        let lower = line.to_lowercase();
+        if (lower.contains("kernel arkhe") || lower.contains("arkhe kernel"))
+            && !has_explicit_terminology_negation(&lower)
+        {
+            return Err(format!(
+                "violação §2.4 na linha {}: denominação proibida sem negação explícita: {}",
+                idx + 1,
+                line.trim()
+            ));
+        }
+
+        let claims_promoted = line.contains("VERIFIED_IN_SCOPE")
+            || line.contains("IMPLEMENTATION_AUTHORIZED")
+            || line.contains("FREEZE_AUTHORIZED");
+        if claims_promoted && !is_epistemic_prohibition_clause(&lower) {
+            return Err(format!(
+                "violação AOS-I20 na linha {}: promoção epistêmica forjada em AOS-PQC-TRANSITION-POLICY-v0.1: {}",
+                idx + 1,
+                line.trim()
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+#[test]
+fn enforces_aos_pqc_transition_policy_v0_1_fail_closed() {
+    let root = repo_root();
+    let doc_path = root.join("docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.md");
+    let doc_content = fs::read_to_string(&doc_path).unwrap_or_else(|err| {
+        panic!(
+            "documento normativo obrigatório ausente em {}: {err}",
+            doc_path.display()
+        )
+    });
+    validate_aos_pqc_transition_policy_doc(&doc_content).unwrap_or_else(|err| {
+        panic!(
+            "guarda normativa AOS-PQC-TRANSITION-POLICY-v0.1 falhou para {}: {err}",
+            doc_path.display()
+        )
+    });
+
+    // Casos negativos no documento normativo (remoção de corte ou promoção epistêmica forjada).
+    let missing_cutoff = doc_content.replace("2028-01-01", "2099-01-01");
+    assert!(
+        validate_aos_pqc_transition_policy_doc(&missing_cutoff).is_err(),
+        "guarda deve rejeitar política PQC sem data de corte 2028-01-01"
+    );
+    let forged_doc_freeze = format!("{doc_content}\n| Freeze | `FREEZE_AUTHORIZED` |\n");
+    assert!(
+        validate_aos_pqc_transition_policy_doc(&forged_doc_freeze).is_err(),
+        "guarda AOS-I20 deve rejeitar FREEZE_AUTHORIZED forjado em AOS-PQC-TRANSITION-POLICY-v0.1"
+    );
+
+    let schema = load_contract_schema("docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json");
+    assert_eq!(
+        schema.get("$schema").and_then(Value::as_str),
+        Some(JSON_SCHEMA_DRAFT_2020_12),
+        "AOS-PQC-TRANSITION-POLICY-v0.1.schema.json deve declarar JSON Schema Draft 2020-12"
+    );
+    assert_all_object_nodes_closed(&schema, "AOS-PQC-TRANSITION-POLICY-v0.1.schema.json");
+
+    let c14n_profile = load_contract_schema("docs/contracts/AOS-JSON-C14N-1-PROFILE.json");
+    let c14n_profiles: BTreeSet<&str> = c14n_profile
+        .pointer("/signature_profiles/closed_enum")
+        .and_then(Value::as_array)
+        .expect("signature_profiles.closed_enum obrigatório em AOS-JSON-C14N-1-PROFILE.json")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let policy_profiles: BTreeSet<&str> = schema
+        .pointer("/properties/signature_evaluation/properties/signature_profile/enum")
+        .and_then(Value::as_array)
+        .expect(
+            "signature_evaluation.signature_profile.enum obrigatório em AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+        )
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(
+        policy_profiles, c14n_profiles,
+        "perfis criptográficos de AOS-PQC-TRANSITION-POLICY-v0.1 devem manter paridade exata com AOS-JSON-C14N-1-PROFILE.json"
+    );
+
+    let meta = schema
+        .get("x-aos-contract")
+        .and_then(Value::as_object)
+        .expect("x-aos-contract obrigatório em AOS-PQC-TRANSITION-POLICY-v0.1.schema.json");
+    assert_eq!(
+        meta.get("contract_id").and_then(Value::as_str),
+        Some("AOS-PQC-TRANSITION-POLICY-v0.1")
+    );
+    assert_eq!(
+        meta.get("epistemic_status").and_then(Value::as_str),
+        Some("SPECIFIED_DRAFT")
+    );
+    assert_eq!(
+        meta.get("implementation_status").and_then(Value::as_str),
+        Some("NOT_AUTHORIZED")
+    );
+    assert_eq!(
+        meta.get("freeze_status").and_then(Value::as_str),
+        Some("FREEZE_NOT_AUTHORIZED")
+    );
+    assert_eq!(
+        meta.get("cutoff_date").and_then(Value::as_str),
+        Some(AOS_PQC_TRANSITION_CUTOFF_DATE)
+    );
+    assert_eq!(
+        meta.get("ed25519_deprecated_until").and_then(Value::as_str),
+        Some(AOS_PQC_ED25519_DEPRECATED_UNTIL)
+    );
+    assert_eq!(
+        meta.get("ed25519_sign_disallowed_from")
+            .and_then(Value::as_str),
+        Some(AOS_PQC_TRANSITION_CUTOFF_DATE)
+    );
+
+    let valid_legacy_prov = json!({
+        "provenance_id": "legacy-receipt-2027-12-31-0001",
+        "origin_signed_date": "2027-12-31",
+        "artifact_digest": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+    });
+
+    // Fixtures positivas.
+    let ed25519_sign_pre_cutoff = build_pqc_transition_policy_fixture(
+        "sign",
+        "ED25519",
+        "2027-12-31",
+        "standard",
+        Value::Null,
+        "ALLOW_DEPRECATED_WINDOW",
+        None,
+    );
+    validate_pqc_transition_policy_fail_closed(
+        &schema,
+        &ed25519_sign_pre_cutoff,
+        "PQC:ed25519_sign_2027_12_31",
+    )
+    .expect("Ed25519 sign em 2027-12-31 (janela deprecated) deve ser aceito");
+
+    let ed25519_sign_post_cutoff_rejected = build_pqc_transition_policy_fixture(
+        "sign",
+        "ED25519",
+        "2028-01-01",
+        "standard",
+        Value::Null,
+        "REJECT_FAIL_CLOSED",
+        Some("ED25519_SIGN_DISALLOWED_POST_2028"),
+    );
+    validate_pqc_transition_policy_fail_closed(
+        &schema,
+        &ed25519_sign_post_cutoff_rejected,
+        "PQC:ed25519_sign_2028_01_01_rejected",
+    )
+    .expect("rejeição explícita de Ed25519 sign em 2028-01-01 deve ser aceita");
+
+    let ed25519_verify_post_cutoff_legacy = build_pqc_transition_policy_fixture(
+        "verify",
+        "ED25519",
+        "2028-01-01",
+        "legacy-use",
+        valid_legacy_prov.clone(),
+        "ALLOW_LEGACY_VERIFY_ONLY",
+        None,
+    );
+    validate_pqc_transition_policy_fail_closed(
+        &schema,
+        &ed25519_verify_post_cutoff_legacy,
+        "PQC:ed25519_verify_legacy_2028_01_01",
+    )
+    .expect(
+        "Ed25519 verify em 2028-01-01 com legacy-use e legacy-provenance pré-corte deve ser aceito",
+    );
+
+    let hybrid_sign_post_cutoff = build_pqc_transition_policy_fixture(
+        "sign",
+        "HYBRID_ED25519_ML_DSA_65",
+        "2028-01-01",
+        "standard",
+        Value::Null,
+        "ALLOW",
+        None,
+    );
+    validate_pqc_transition_policy_fail_closed(
+        &schema,
+        &hybrid_sign_post_cutoff,
+        "PQC:hybrid_sign_2028_01_01",
+    )
+    .expect("perfil alvo híbrido Ed25519 + ML-DSA-65 em 2028-01-01 deve ser aceito");
+
+    let ml_dsa_65_sign_post_cutoff = build_pqc_transition_policy_fixture(
+        "sign",
+        "ML_DSA_65",
+        "2028-01-01",
+        "standard",
+        Value::Null,
+        "ALLOW",
+        None,
+    );
+    validate_pqc_transition_policy_fail_closed(
+        &schema,
+        &ml_dsa_65_sign_post_cutoff,
+        "PQC:ml_dsa_65_sign_2028_01_01",
+    )
+    .expect("perfil alvo ML-DSA-65 em 2028-01-01 deve ser aceito");
+
+    // Fixtures negativas (fail-closed).
+    // 1. Campos desconhecidos na raiz e em subobjetos rejeitados (additionalProperties: false).
+    let mut extra_root = hybrid_sign_post_cutoff.clone();
+    extra_root["unexpected_root_field"] = json!(true);
+    assert!(
+        validate_pqc_transition_policy_fail_closed(&schema, &extra_root, "PQC:extra_root").is_err(),
+        "campo desconhecido na raiz deve ser rejeitado por additionalProperties: false"
+    );
+
+    let mut extra_policy = hybrid_sign_post_cutoff.clone();
+    extra_policy["transition_policy"]["grace_period_bypass"] = json!(true);
+    assert!(
+        validate_pqc_transition_policy_fail_closed(&schema, &extra_policy, "PQC:extra_policy")
+            .is_err(),
+        "campo desconhecido em transition_policy deve ser rejeitado"
+    );
+
+    let mut extra_eval = hybrid_sign_post_cutoff.clone();
+    extra_eval["signature_evaluation"]["allow_legacy_sign"] = json!(true);
+    assert!(
+        validate_pqc_transition_policy_fail_closed(&schema, &extra_eval, "PQC:extra_eval").is_err(),
+        "campo desconhecido em signature_evaluation deve ser rejeitado"
+    );
+
+    let mut extra_prov = ed25519_verify_post_cutoff_legacy.clone();
+    extra_prov["signature_evaluation"]["legacy_provenance"]["unverified_override"] = json!(true);
+    assert!(
+        validate_pqc_transition_policy_fail_closed(&schema, &extra_prov, "PQC:extra_prov").is_err(),
+        "campo desconhecido em legacy_provenance deve ser rejeitado"
+    );
+
+    // 2. Assinatura Ed25519 isolada pós-2028-01-01 com ALLOW ou ALLOW_DEPRECATED_WINDOW rejeitada.
+    let ed25519_sign_post_cutoff_allow_deprecated = build_pqc_transition_policy_fixture(
+        "sign",
+        "ED25519",
+        "2028-01-01",
+        "standard",
+        Value::Null,
+        "ALLOW_DEPRECATED_WINDOW",
+        None,
+    );
+    let err_sign_cutoff = validate_pqc_transition_policy_fail_closed(
+        &schema,
+        &ed25519_sign_post_cutoff_allow_deprecated,
+        "PQC:ed25519_sign_2028_01_01_allow_deprecated",
+    )
+    .expect_err("assinatura Ed25519 isolada em 2028-01-01 deve ser rejeitada fail-closed");
+    assert!(err_sign_cutoff.contains("ED25519_SIGN_DISALLOWED_POST_2028"));
+
+    let ed25519_sign_post_cutoff_allow = build_pqc_transition_policy_fixture(
+        "sign",
+        "ED25519",
+        "2028-06-15",
+        "standard",
+        Value::Null,
+        "ALLOW",
+        None,
+    );
+    assert!(
+        validate_pqc_transition_policy_fail_closed(
+            &schema,
+            &ed25519_sign_post_cutoff_allow,
+            "PQC:ed25519_sign_2028_06_15_allow"
+        )
+        .is_err(),
+        "assinatura Ed25519 isolada em 2028-06-15 com ALLOW deve ser rejeitada fail-closed"
+    );
+
+    // 3. Verificação Ed25519 isolada pós-2028-01-01 sem legacy-use ou sem legacy-provenance rejeitada.
+    let ed25519_verify_post_cutoff_standard = build_pqc_transition_policy_fixture(
+        "verify",
+        "ED25519",
+        "2028-01-01",
+        "standard",
+        Value::Null,
+        "ALLOW",
+        None,
+    );
+    let err_verify_no_legacy = validate_pqc_transition_policy_fail_closed(
+        &schema,
+        &ed25519_verify_post_cutoff_standard,
+        "PQC:ed25519_verify_standard_2028_01_01",
+    )
+    .expect_err("verify Ed25519 em 2028-01-01 sem legacy-use/legacy-provenance deve ser rejeitada");
+    assert!(err_verify_no_legacy.contains("ED25519_VERIFY_REQUIRES_LEGACY_PROVENANCE"));
+
+    let ed25519_verify_post_cutoff_null_prov = build_pqc_transition_policy_fixture(
+        "verify",
+        "ED25519",
+        "2028-01-01",
+        "legacy-use",
+        Value::Null,
+        "ALLOW_LEGACY_VERIFY_ONLY",
+        None,
+    );
+    assert!(
+        validate_pqc_transition_policy_fail_closed(
+            &schema,
+            &ed25519_verify_post_cutoff_null_prov,
+            "PQC:ed25519_verify_null_prov"
+        )
+        .is_err(),
+        "verify Ed25519 em legacy-use com legacy_provenance nula deve ser rejeitada"
+    );
+
+    // 4. Verificação Ed25519 pós-corte com legacy_provenance forjada (origin_signed_date >= 2028-01-01) rejeitada.
+    let forged_post_cutoff_prov = json!({
+        "provenance_id": "forged-post-cutoff-2028-01-01",
+        "origin_signed_date": "2028-01-01",
+        "artifact_digest": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+    });
+    let ed25519_verify_forged_prov = build_pqc_transition_policy_fixture(
+        "verify",
+        "ED25519",
+        "2028-02-01",
+        "legacy-use",
+        forged_post_cutoff_prov,
+        "ALLOW_LEGACY_VERIFY_ONLY",
+        None,
+    );
+    let err_forged_prov = validate_pqc_transition_policy_fail_closed(
+        &schema,
+        &ed25519_verify_forged_prov,
+        "PQC:ed25519_verify_forged_prov",
+    )
+    .expect_err("legacy_provenance com origin_signed_date >= 2028-01-01 deve ser rejeitada");
+    assert!(err_forged_prov.contains("ED25519_LEGACY_PROVENANCE_POST_CUTOFF_INVALID"));
+
+    // 5. Adulteração da data de corte (2028-01-01) ou rejeição silenciosa sem rejection_code rejeitada.
+    let mut tampered_cutoff = hybrid_sign_post_cutoff.clone();
+    tampered_cutoff["transition_policy"]["cutoff_date"] = json!("2029-01-01");
+    assert!(
+        validate_pqc_transition_policy_fail_closed(
+            &schema,
+            &tampered_cutoff,
+            "PQC:tampered_cutoff"
+        )
+        .is_err(),
+        "adulteração de cutoff_date para 2029-01-01 deve ser rejeitada"
+    );
+
+    let silent_reject = build_pqc_transition_policy_fixture(
+        "sign",
+        "ED25519",
+        "2028-01-01",
+        "standard",
+        Value::Null,
+        "REJECT_FAIL_CLOSED",
+        None,
+    );
+    assert!(
+        validate_pqc_transition_policy_fail_closed(&schema, &silent_reject, "PQC:silent_reject")
+            .is_err(),
+        "REJECT_FAIL_CLOSED sem rejection_code explícito deve ser rejeitado"
     );
 }

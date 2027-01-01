@@ -32,7 +32,7 @@
     "architecture": {
       "doc_id": "ARKHE-ANDROID-ARKHE-AGI-ASI-ARCHITECTURE-v0.1",
       "path": "docs/contracts/ARKHE-ANDROID-ARKHE-AGI-ASI-ARCHITECTURE-v0.1.md",
-      "role": "Especificação arquitetural pai (15 invariantes AND-I*, 28 ameaças AND-T*, 16 domínios AND-HD-*, 15 ADRs AND-ADR-*, 16 bloqueios AND-B*) e proprietária in-place da especificação normativa AND-B08 GKI/KMI (AND-GKI-I01..I08 e AND-GKI-NT-001..008 NOT_RUN)."
+      "role": "Especificação arquitetural pai (15 invariantes AND-I*, 28 ameaças AND-T*, 16 domínios AND-HD-*, 15 ADRs AND-ADR-*, 16 bloqueios AND-B*) com ponte normativa in-place para AND-B08 na Seção 11.1 referenciando o contrato SSOT gki_kmi_non_modification."
     },
     "traceability_matrix": {
       "doc_id": "ARKHE-ANDROID17-ARCHITECTURE-TRACEABILITY-MATRIX-v0.1",
@@ -89,6 +89,11 @@
       "path": "docs/contracts/ARKHE-GM45K-FACTORY-KERNEL-AND-BINDER-BASELINE-v0.1.md",
       "role": "Baseline documental de fábrica, kernel/GKI/KMI e adaptação Binder para dispositivo de referência GM45K (sem selecionar alvo nos contratos genéricos da Fase 1); proprietário de GM-I01..I12, GM-TM-01..07 e GM-CLOSE-01..05."
     },
+    "gki_kmi_non_modification": {
+      "doc_id": "ARKHE-ANDROID17-GKI-KMI-NON-MODIFICATION-CONTRACT-v0.1",
+      "path": "docs/contracts/ARKHE-ANDROID17-GKI-KMI-NON-MODIFICATION-CONTRACT-v0.1.md",
+      "role": "Contrato normativo pré-implementação de não-modificação GKI/KMI e fronteira userspace-only em system_ext (AND-B08); proprietário exclusivo de AND-GKI-I01..I08, AND-GKI-NT-001..008 (NOT_RUN) e AND-GKI-B01..B05 (OPEN_BLOCKER)."
+    },
     "aos_bridge_mapping": {
       "doc_id": "ANDROID17-AOS-BRIDGE-MAPPING-v0.1",
       "path": "docs/contracts/android17-aos-bridge-mapping-v0.1.json",
@@ -115,17 +120,6 @@
         "AND-I01", "AND-I02", "AND-I03", "AND-I04", "AND-I05",
         "AND-I06", "AND-I07", "AND-I08", "AND-I09", "AND-I10",
         "AND-I11", "AND-I12", "AND-I13", "AND-I14", "AND-I15"
-      ]
-    },
-    {
-      "namespace_id": "AND-GKI-I",
-      "owner_doc": "architecture",
-      "linked_blocker": "AND-B08",
-      "pattern": "^AND-GKI-I0[1-8]$",
-      "count": 8,
-      "ids": [
-        "AND-GKI-I01", "AND-GKI-I02", "AND-GKI-I03", "AND-GKI-I04",
-        "AND-GKI-I05", "AND-GKI-I06", "AND-GKI-I07", "AND-GKI-I08"
       ]
     },
     {
@@ -206,6 +200,17 @@
       "ids": [
         "GM-I01", "GM-I02", "GM-I03", "GM-I04", "GM-I05", "GM-I06",
         "GM-I07", "GM-I08", "GM-I09", "GM-I10", "GM-I11", "GM-I12"
+      ]
+    },
+    {
+      "namespace_id": "AND-GKI-I",
+      "owner_doc": "gki_kmi_non_modification",
+      "linked_blocker": "AND-B08",
+      "pattern": "^AND-GKI-I0[1-8]$",
+      "count": 8,
+      "ids": [
+        "AND-GKI-I01", "AND-GKI-I02", "AND-GKI-I03", "AND-GKI-I04",
+        "AND-GKI-I05", "AND-GKI-I06", "AND-GKI-I07", "AND-GKI-I08"
       ]
     }
   ],
@@ -383,7 +388,7 @@
     },
     {
       "namespace_id": "AND-GKI-NT",
-      "owner_doc": "architecture",
+      "owner_doc": "gki_kmi_non_modification",
       "linked_blocker": "AND-B08",
       "exclusive": true,
       "status": "NOT_RUN",
@@ -501,6 +506,14 @@
         "ids": [
           "GM-CLOSE-01", "GM-CLOSE-02", "GM-CLOSE-03", "GM-CLOSE-04", "GM-CLOSE-05"
         ]
+      },
+      {
+        "namespace_id": "AND-GKI-B",
+        "owner_doc": "gki_kmi_non_modification",
+        "count": 5,
+        "ids": [
+          "AND-GKI-B01", "AND-GKI-B02", "AND-GKI-B03", "AND-GKI-B04", "AND-GKI-B05"
+        ]
       }
     ],
     "and_b_reconciliation": [
@@ -604,17 +617,24 @@
         "id": "AND-B08",
         "architecture_title": "Contrato de Não-Modificação GKI/KMI",
         "architecture_status": "OPEN_BLOCKER",
-        "linked_namespaces": ["AND-GKI-I", "AND-GKI-NT"],
+        "linked_namespaces": ["AND-GKI-I", "AND-GKI-NT", "AND-GKI-B"],
         "scoped_reuses": [
           {
+            "doc": "gki_kmi_non_modification",
+            "scoped_title": "Contrato normativo pré-implementação de não-modificação GKI/KMI e fronteira userspace-only em system_ext (GKI_MODIFICATION_NOT_AUTHORIZED)",
+            "status": "SPECIFIED_DRAFT_PRE_IMPLEMENTATION",
+            "canonical_architecture_equivalent": "AND-B08",
+            "related_blockers": ["A17-B03", "AND-ID-B13", "AND-GKI-B01", "AND-GKI-B02", "AND-GKI-B03", "AND-GKI-B04", "AND-GKI-B05"]
+          },
+          {
             "doc": "architecture",
-            "scoped_title": "Especificação normativa in-place de não-modificação GKI/KMI (Seção 11.1): invariantes AND-GKI-I01..I08, testes negativos AND-GKI-NT-001..008 (NOT_RUN), regras userspace-only system_ext e ponte read-only para A17-B03/GM-I02",
+            "scoped_title": "Ponte normativa in-place de não-modificação GKI/KMI (Seção 11.1): referência a AND-GKI-I01..I08, AND-GKI-NT-001..008 (NOT_RUN), regras userspace-only system_ext e ponte read-only para A17-B03/GM-I02",
             "status": "CLOSED_NORMATIVE_DRAFT_ONLY",
             "canonical_architecture_equivalent": "AND-B08",
             "related_blockers": ["A17-B03", "AND-ID-B13"]
           }
         ],
-        "related_blockers": ["A17-B03", "AND-ID-B13"]
+        "related_blockers": ["A17-B03", "AND-ID-B13", "AND-GKI-B01", "AND-GKI-B02", "AND-GKI-B03", "AND-GKI-B04", "AND-GKI-B05"]
       },
       {
         "id": "AND-B09",

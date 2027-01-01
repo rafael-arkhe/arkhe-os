@@ -23,6 +23,9 @@ import copy
 import json
 import math
 import re
+import sys
+from collections.abc import Mapping
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +35,13 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 EXPERIMENT_CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-QGEN-QUANTUM-EXPERIMENT-CONTRACT-v0.1.md")
 BENCHMARK_PROTOCOL_REL_PATH = Path("docs/contracts/ARKHE-QGEN-BENCHMARK-PROTOCOL-v0.1.md")
 SRQ_CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-QGEN-SCIENTIFIC-RESEARCH-QUESTIONS-v0.1.md")
+EXPECTED_JSON_SCHEMA_DRAFT = "https://json-schema.org/draft/2020-12/schema"
+QUANTUM_JOB_REQUEST_SCHEMA_REL_PATH = Path(
+    "docs/contracts/ARKHE-QGEN-QUANTUM-JOB-REQUEST-001.schema.json"
+)
+QUANTUM_JOB_RESULT_SCHEMA_REL_PATH = Path(
+    "docs/contracts/ARKHE-QGEN-QUANTUM-JOB-RESULT-001.schema.json"
+)
 SIBLING_ENVELOPE_SCHEMA_PATH = (
     REPO_ROOT.parent / "arkhe-chain" / "schemas" / "quantum-execution-envelope.schema.json"
 )
@@ -844,13 +854,13 @@ def test_fail_closed_rejects_premature_lock_promotion_mutation(forbidden_lock: s
 
 
 INTEROP_OBJECTS_SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-QGEN-INTEROP-OBJECTS-001.schema.json")
-EXPECTED_INTEROP_SCHEMA_DRAFT = "https://json-schema.org/draft/2020-12/schema"
+EXPECTED_INTEROP_SCHEMA_DRAFT = EXPECTED_JSON_SCHEMA_DRAFT
 EXPECTED_INTEROP_SCHEMA_ID = (
     "https://arkhe.computer/schemas/qgen/v1/ARKHE-QGEN-INTEROP-OBJECTS-001.schema.json"
 )
 
 
-def _check_closed_objects_recursive(node: Any, path: str, errors: list[str]) -> None:
+def _check_closed_objects(node: Any, path: str, errors: list[str]) -> None:
     """Verifica recursivamente se todo objeto estrutural declara additionalProperties: false."""
     if isinstance(node, dict):
         if node.get("type") == "object" and node.get("additionalProperties") is not False:
@@ -858,39 +868,218 @@ def _check_closed_objects_recursive(node: Any, path: str, errors: list[str]) -> 
         for key, value in node.items():
             if key in ("if", "then", "else", "x-arkhe-contract"):
                 continue
-            _check_closed_objects_recursive(value, f"{path}.{key}", errors)
+            _check_closed_objects(value, f"{path}.{key}", errors)
     elif isinstance(node, list):
         for idx, item in enumerate(node):
-            _check_closed_objects_recursive(item, f"{path}[{idx}]", errors)
+            _check_closed_objects(item, f"{path}[{idx}]", errors)
+
+
+def _build_draft202012_validator(schema: dict[str, Any]) -> Any:
+    """Instancia Draft202012Validator com FormatChecker RFC 3339; falha fechado sem jsonschema."""
+    try:
+        from jsonschema import Draft202012Validator, FormatChecker
+    except ImportError as exc:
+        raise ValueError(
+            "FAIL_CLOSED: dependência obrigatória jsonschema==4.23.0 ausente — "
+            "execute com `uv run --no-project --with pytest==9.2.0 --with jsonschema==4.23.0 "
+            "python -O -m pytest tests/test_*qgen*.py -v`"
+        ) from exc
+
+    Draft202012Validator.check_schema(schema)
+    checker = FormatChecker()
+
+    @checker.checks("date-time", ValueError)
+    def _check_rfc3339(value: object) -> bool:
+        if not isinstance(value, str):
+            return True
+        if not RFC3339_RE.match(value):
+            raise ValueError("timestamp fora do padrão RFC 3339")
+        normalized = value[:-1] + "+00:00" if value.endswith("Z") else value
+        datetime.fromisoformat(normalized)
+        return True
+
+    return Draft202012Validator(schema, format_checker=checker)
+
+
+def _assert_schema_rejects(validator: Any, payload: Mapping[str, Any], label: str) -> None:
+    """Falha fechado (inclusive sob python -O) se payload inválido for aceito pelo schema."""
+    if not list(validator.iter_errors(dict(payload))):
+        pytest.fail(f"FAIL_CLOSED: payload inválido '{label}' foi aceito pelo schema")
 
 
 def _build_interop_objects_validator() -> tuple[dict[str, Any], Any]:
     """Carrega ARKHE-QGEN-INTEROP-OBJECTS-001.schema.json e instancia Draft202012Validator."""
-    from datetime import datetime
-
-    from jsonschema import Draft202012Validator, FormatChecker
-
     schema_path = REPO_ROOT / INTEROP_OBJECTS_SCHEMA_REL_PATH
     if not schema_path.is_file():
         raise FileNotFoundError(
             f"FAIL_CLOSED: schema unificado ausente: {INTEROP_OBJECTS_SCHEMA_REL_PATH.as_posix()}"
         )
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
-    Draft202012Validator.check_schema(schema)
+    return schema, _build_draft202012_validator(schema)
 
-    checker = FormatChecker()
 
-    @checker.checks("date-time", ValueError)
-    def _check_strict_rfc3339(value: object) -> bool:
-        if not isinstance(value, str):
-            return True
-        normalized = value[:-1] + "+00:00" if value.endswith("Z") else value
-        dt = datetime.fromisoformat(normalized)
-        if dt.tzinfo is None:
-            raise ValueError("timestamp RFC 3339 exige fuso explícito")
-        return True
+def validate_qg2_json_schema_contract(
+    repo_root: Path,
+    schema_rel_path: Path,
+    *,
+    expected_contract_id: str,
+    expected_required_fields: tuple[str, ...],
+    sample_payload: Mapping[str, Any],
+) -> tuple[dict[str, Any], Any]:
+    """Valida schema Draft 2020-12 de QG-2 no disco em modo estritamente fail-closed."""
+    schema_path = repo_root / schema_rel_path
+    if not schema_path.is_file():
+        raise ValueError(f"FAIL_CLOSED: schema ausente: {schema_rel_path.as_posix()}")
 
-    return schema, Draft202012Validator(schema, format_checker=checker)
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    errors: list[str] = []
+
+    if schema.get("$schema") != EXPECTED_JSON_SCHEMA_DRAFT:
+        errors.append(f"$schema inválido: {schema.get('$schema')!r}")
+    expected_id = f"https://arkhe.computer/schemas/qgen/v1/{expected_contract_id}.schema.json"
+    if schema.get("$id") != expected_id:
+        errors.append(f"$id inválido: {schema.get('$id')!r} != {expected_id!r}")
+
+    _check_closed_objects(schema, "$", errors)
+
+    required_fields = tuple(schema.get("required", []))
+    if required_fields != expected_required_fields:
+        errors.append(
+            f"campos obrigatórios divergentes em {expected_contract_id}: "
+            f"obtido={required_fields}, esperado={expected_required_fields}"
+        )
+
+    backend_enum = tuple(schema.get("$defs", {}).get("BackendClass", {}).get("enum", []))
+    if backend_enum != EXPECTED_BACKEND_STATES:
+        errors.append(
+            f"estados de backend divergentes em {expected_contract_id}: "
+            f"obtido={backend_enum}, esperado={EXPECTED_BACKEND_STATES}"
+        )
+
+    contract = schema.get("x-arkhe-contract", {})
+    if contract.get("contract_id") != expected_contract_id or contract.get("gate") != "QG-2":
+        errors.append("metadados x-arkhe-contract inválidos para QG-2")
+    prohibitions = contract.get("prohibitions", {})
+    for lock_key, lock_val in (
+        ("QUANTUM_EXPERIMENTS", "NOT_AUTHORIZED"),
+        ("QUANTUM_ADVANTAGE", "NOT_DEMONSTRATED"),
+        ("IMPLEMENTATION", "NOT_AUTHORIZED"),
+        ("FREEZE", "NOT_AUTHORIZED"),
+    ):
+        if prohibitions.get(lock_key) != lock_val:
+            errors.append(f"trava obrigatória {lock_key}={lock_val} ausente ou adulterada")
+
+    validator = _build_draft202012_validator(schema)
+    payload_errors = list(validator.iter_errors(dict(sample_payload)))
+    if payload_errors:
+        errors.append(f"payload positivo válido rejeitado pelo schema: {payload_errors[0].message}")
+
+    if errors:
+        joined = "\n - ".join(errors)
+        raise ValueError(f"FAIL_CLOSED: violação de {expected_contract_id}:\n - {joined}")
+    return schema, validator
+
+
+def test_qg2_json_schemas_valid_draft202012_and_readonly_envelope_compat() -> None:
+    """Valida schemas Draft 2020-12 de QUANTUM_JOB_REQUEST e QUANTUM_JOB_RESULT no disco."""
+    req_schema, req_validator = validate_qg2_json_schema_contract(
+        REPO_ROOT,
+        QUANTUM_JOB_REQUEST_SCHEMA_REL_PATH,
+        expected_contract_id="ARKHE-QGEN-QUANTUM-JOB-REQUEST-001",
+        expected_required_fields=EXPECTED_JOB_REQUEST_FIELDS,
+        sample_payload=_valid_job_request(),
+    )
+    res_schema, res_validator = validate_qg2_json_schema_contract(
+        REPO_ROOT,
+        QUANTUM_JOB_RESULT_SCHEMA_REL_PATH,
+        expected_contract_id="ARKHE-QGEN-QUANTUM-JOB-RESULT-001",
+        expected_required_fields=EXPECTED_JOB_RESULT_MIN_FIELDS,
+        sample_payload=_valid_job_result(),
+    )
+
+    if res_schema["properties"]["authority_eligible"].get("const") is not False:
+        pytest.fail("FAIL_CLOSED: authority_eligible deve fixar const: false")
+    timing_req = tuple(res_schema["$defs"]["Qnt08TimingBreakdown"]["required"])
+    if timing_req != (*QNT08_TIMING_COMPONENTS, "T_total"):
+        pytest.fail(f"FAIL_CLOSED: parcelas QNT-08 divergentes em timing_breakdown: {timing_req}")
+
+    if SIBLING_ENVELOPE_SCHEMA_PATH.is_file():
+        env_schema = json.loads(SIBLING_ENVELOPE_SCHEMA_PATH.read_text(encoding="utf-8"))
+        if tuple(req_schema["properties"]["circuit_ir_format"]["enum"]) != tuple(
+            env_schema["properties"]["circuit_ir_format"]["enum"]
+        ):
+            pytest.fail("FAIL_CLOSED: divergência read-only em circuit_ir_format (request)")
+        if tuple(res_schema["properties"]["circuit_ir_format"]["enum"]) != tuple(
+            env_schema["properties"]["circuit_ir_format"]["enum"]
+        ):
+            pytest.fail("FAIL_CLOSED: divergência read-only em circuit_ir_format (result)")
+        if tuple(res_schema["$defs"]["ProvenanceSignature"]["required"]) != tuple(
+            env_schema["properties"]["provenance_signature"]["required"]
+        ):
+            pytest.fail("FAIL_CLOSED: divergência read-only em provenance_signature.required")
+
+    extra_req = _valid_job_request()
+    extra_req["unexpected_field"] = "forbidden"
+    _assert_schema_rejects(req_validator, extra_req, "quantum_job_request_extra_field")
+
+    sim_null_seed = _valid_job_request()
+    sim_null_seed["seed"] = None
+    _assert_schema_rejects(req_validator, sim_null_seed, "quantum_job_request_sim_null_seed")
+
+    confused_req = _valid_job_request()
+    confused_req["backend_class"] = "QUANTUM_HARDWARE"
+    confused_req["target_execution_regime"] = "local_aer_noisy"
+    _assert_schema_rejects(req_validator, confused_req, "quantum_job_request_qg2_i02_confusion")
+
+    extra_res = _valid_job_result()
+    extra_res["unexpected_field"] = "forbidden"
+    _assert_schema_rejects(res_validator, extra_res, "quantum_job_result_extra_field")
+
+    auth_true_res = _valid_job_result()
+    auth_true_res["authority_eligible"] = True
+    _assert_schema_rejects(res_validator, auth_true_res, "quantum_job_result_authority_true")
+
+    confused_res = _valid_job_result(
+        backend_class="QUANTUM_HARDWARE",
+        execution_regime="local_aer_noisy",
+        provider="qiskit_aer_simulator",
+    )
+    _assert_schema_rejects(res_validator, confused_res, "quantum_job_result_qg2_i02_confusion")
+
+    missing_timing_res = _valid_job_result()
+    del missing_timing_res["timing_breakdown"]["T_mitigação"]
+    _assert_schema_rejects(res_validator, missing_timing_res, "quantum_job_result_missing_qnt08")
+
+    bad_cal_ts_res = _valid_job_result()
+    bad_cal_ts_res["calibration_timestamp"] = "2026-02-30T10:00:00Z"
+    _assert_schema_rejects(res_validator, bad_cal_ts_res, "quantum_job_result_invalid_rfc3339")
+
+
+def test_qg2_json_schemas_fail_closed_when_removed_or_jsonschema_missing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Remoção dos schemas QG-2 ou ausência de jsonschema falha fechado."""
+    with pytest.raises(ValueError, match="FAIL_CLOSED: schema ausente"):
+        validate_qg2_json_schema_contract(
+            tmp_path,
+            QUANTUM_JOB_REQUEST_SCHEMA_REL_PATH,
+            expected_contract_id="ARKHE-QGEN-QUANTUM-JOB-REQUEST-001",
+            expected_required_fields=EXPECTED_JOB_REQUEST_FIELDS,
+            sample_payload=_valid_job_request(),
+        )
+    with pytest.raises(ValueError, match="FAIL_CLOSED: schema ausente"):
+        validate_qg2_json_schema_contract(
+            tmp_path,
+            QUANTUM_JOB_RESULT_SCHEMA_REL_PATH,
+            expected_contract_id="ARKHE-QGEN-QUANTUM-JOB-RESULT-001",
+            expected_required_fields=EXPECTED_JOB_RESULT_MIN_FIELDS,
+            sample_payload=_valid_job_result(),
+        )
+
+    monkeypatch.setitem(sys.modules, "jsonschema", None)
+    with pytest.raises(ValueError, match="FAIL_CLOSED: dependência obrigatória jsonschema"):
+        _build_draft202012_validator({"type": "object"})
 
 
 def test_interop_objects_schema_covers_quantum_request_and_result_closed_defs() -> None:
@@ -900,7 +1089,7 @@ def test_interop_objects_schema_covers_quantum_request_and_result_closed_defs() 
     assert schema.get("$id") == EXPECTED_INTEROP_SCHEMA_ID
 
     closed_errors: list[str] = []
-    _check_closed_objects_recursive(schema, "$", closed_errors)
+    _check_closed_objects(schema, "$", closed_errors)
     assert not closed_errors, f"FAIL_CLOSED: objetos abertos detectados: {closed_errors}"
 
     defs = schema.get("$defs", {})
@@ -961,7 +1150,7 @@ def test_interop_objects_schema_quantum_request_rejects_missing_field(
     _, validator = _build_interop_objects_validator()
     payload = {"object_type": "QUANTUM_JOB_REQUEST", **_valid_job_request()}
     del payload[missing_field]
-    assert list(validator.iter_errors(payload))
+    _assert_schema_rejects(validator, payload, f"interop_quantum_request_missing_{missing_field}")
 
 
 @pytest.mark.parametrize("missing_field", EXPECTED_JOB_RESULT_MIN_FIELDS)
@@ -972,7 +1161,7 @@ def test_interop_objects_schema_quantum_result_rejects_missing_min_field(
     _, validator = _build_interop_objects_validator()
     payload = {"object_type": "QUANTUM_JOB_RESULT", **_valid_job_result()}
     del payload[missing_field]
-    assert list(validator.iter_errors(payload))
+    _assert_schema_rejects(validator, payload, f"interop_quantum_result_missing_{missing_field}")
 
 
 def test_interop_objects_schema_enforces_qg2_invariants_and_additional_properties_false() -> None:
@@ -980,14 +1169,14 @@ def test_interop_objects_schema_enforces_qg2_invariants_and_additional_propertie
     _, validator = _build_interop_objects_validator()
 
     extra_req = {"object_type": "QUANTUM_JOB_REQUEST", **_valid_job_request(), "extra": 1}
-    assert list(validator.iter_errors(extra_req))
+    _assert_schema_rejects(validator, extra_req, "interop_quantum_request_extra_field")
 
     extra_res = {"object_type": "QUANTUM_JOB_RESULT", **_valid_job_result(), "extra": 1}
-    assert list(validator.iter_errors(extra_res))
+    _assert_schema_rejects(validator, extra_res, "interop_quantum_result_extra_field")
 
     bad_authority = {"object_type": "QUANTUM_JOB_RESULT", **_valid_job_result()}
     bad_authority["authority_eligible"] = True
-    assert list(validator.iter_errors(bad_authority))
+    _assert_schema_rejects(validator, bad_authority, "interop_quantum_result_authority_true")
 
     sim_as_hw = {
         "object_type": "QUANTUM_JOB_RESULT",
@@ -997,7 +1186,7 @@ def test_interop_objects_schema_enforces_qg2_invariants_and_additional_propertie
             provider="qiskit_aer_simulator",
         ),
     }
-    assert list(validator.iter_errors(sim_as_hw))
+    _assert_schema_rejects(validator, sim_as_hw, "interop_quantum_result_qg2_i02")
 
     qpu_without_cal = {
         "object_type": "QUANTUM_JOB_RESULT",
@@ -1009,22 +1198,22 @@ def test_interop_objects_schema_enforces_qg2_invariants_and_additional_propertie
             calibration_timestamp=None,
         ),
     }
-    assert list(validator.iter_errors(qpu_without_cal))
+    _assert_schema_rejects(validator, qpu_without_cal, "interop_quantum_result_qpu_without_cal")
 
     bad_cal_date = {
         "object_type": "QUANTUM_JOB_RESULT",
         **_valid_job_result(calibration_timestamp="2026-02-31T10:00:00Z"),
     }
-    assert list(validator.iter_errors(bad_cal_date))
+    _assert_schema_rejects(validator, bad_cal_date, "interop_quantum_result_bad_cal_date")
 
     missing_timing_part = {"object_type": "QUANTUM_JOB_RESULT", **_valid_job_result()}
     del missing_timing_part["timing_breakdown"]["T_mitigação"]
-    assert list(validator.iter_errors(missing_timing_part))
+    _assert_schema_rejects(validator, missing_timing_part, "interop_quantum_result_missing_timing")
 
     zero_budget = {"object_type": "QUANTUM_JOB_REQUEST", **_valid_job_request()}
     zero_budget["budget"]["max_wall_time_s"] = 0
-    assert list(validator.iter_errors(zero_budget))
+    _assert_schema_rejects(validator, zero_budget, "interop_quantum_request_zero_budget")
 
     blank_fallback = {"object_type": "QUANTUM_JOB_REQUEST", **_valid_job_request()}
     blank_fallback["classical_fallback_ref"] = "   "
-    assert list(validator.iter_errors(blank_fallback))
+    _assert_schema_rejects(validator, blank_fallback, "interop_quantum_request_blank_fallback")

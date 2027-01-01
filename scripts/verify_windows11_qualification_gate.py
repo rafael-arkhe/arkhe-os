@@ -118,11 +118,23 @@ UTC_ISO_RE = re.compile(
     r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2})$"
 )
 
+VM_QUALIFICATION_SCHEMA_REL_PATH = Path(
+    "docs/contracts/windows11-vm-qualification-v0.1.schema.json"
+)
+E1_MANIFESTS_SCHEMA_REL_PATH = Path("docs/contracts/windows11-e1-manifests-v0.1.schema.json")
+
+VM_QUALIFICATION_RECORD_TYPES: frozenset[str] = frozenset(
+    {
+        "ENVIRONMENT_LOCK_W11_BR_01_02",
+        "SURFACE_APPROVAL_W11_BR_09",
+        "SURFACE_APPROVAL_RECORD_W11_BR_09",
+    }
+)
+
 BUNDLE_SCHEMA_BY_ID: dict[str, str] = {
-    "ARKHE-WINDOWS11-ENVIRONMENT-LOCK-v0.1": "docs/contracts/windows11-environment-lock-v0.1.schema.json",
-    "ARKHE-WINDOWS11-SURFACE-APPROVAL-v0.1": "docs/contracts/windows11-surface-approval-v0.1.schema.json",
-    "ARKHE-WINDOWS11-VM-QUALIFICATION-v0.1": "docs/contracts/windows11-vm-qualification-v0.1.schema.json",
-    "ARKHE-WINDOWS11-E1-MANIFESTS-v0.1": "docs/contracts/windows11-e1-manifests-v0.1.schema.json",
+    "ARKHE-WINDOWS11-VM-QUALIFICATION-v0.1": VM_QUALIFICATION_SCHEMA_REL_PATH.as_posix(),
+    "ARKHE-WINDOWS11-E1-MANIFESTS-v0.1": E1_MANIFESTS_SCHEMA_REL_PATH.as_posix(),
+    "ARKHE-WINDOWS11-HOST-GUEST-ORACLE-v0.3": ORACLE_SCHEMA_REL_PATH.as_posix(),
 }
 
 
@@ -796,20 +808,35 @@ def _select_schema_for_bundle_artifact(
     ):
         return ORACLE_SCHEMA_REL_PATH.as_posix()
 
-    if any(key in payload for key in ("staging_id", "binary_entries", "manifest_type")):
-        return "docs/contracts/windows11-e1-manifests-v0.1.schema.json"
+    record_type = payload.get("record_type")
+    if isinstance(record_type, str) and record_type in VM_QUALIFICATION_RECORD_TYPES:
+        return VM_QUALIFICATION_SCHEMA_REL_PATH.as_posix()
+
+    if (
+        {"binary_id", "operation_id", "canonical_path"}.issubset(payload.keys())
+        or {"transfer_id", "source_file_identity", "artifact_name_canonical"}.issubset(
+            payload.keys()
+        )
+        or payload.get("manifest_version") == "ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1"
+        or any(key in payload for key in ("staging_id", "binary_entries", "manifest_type"))
+    ):
+        return E1_MANIFESTS_SCHEMA_REL_PATH.as_posix()
 
     lower_name = filename.lower()
-    if "environment-lock" in lower_name or "env-lock" in lower_name:
-        return "docs/contracts/windows11-environment-lock-v0.1.schema.json"
-    if "surface-approval" in lower_name:
-        return "docs/contracts/windows11-surface-approval-v0.1.schema.json"
-    if "vm-qualification" in lower_name:
-        return "docs/contracts/windows11-vm-qualification-v0.1.schema.json"
+    if any(
+        token in lower_name
+        for token in (
+            "environment-lock",
+            "env-lock",
+            "surface-approval",
+            "vm-qualification",
+        )
+    ):
+        return VM_QUALIFICATION_SCHEMA_REL_PATH.as_posix()
     if "oracle" in lower_name:
         return ORACLE_SCHEMA_REL_PATH.as_posix()
     if "e1-manifest" in lower_name or "binary-manifest" in lower_name or "staging" in lower_name:
-        return "docs/contracts/windows11-e1-manifests-v0.1.schema.json"
+        return E1_MANIFESTS_SCHEMA_REL_PATH.as_posix()
 
     return None
 
@@ -1056,6 +1083,20 @@ def run_negative_self_test_vectors(repo_root: Path) -> GateCheckResult:
                 if extra_errs
                 else "propriedade extra não foi rejeitada pelo schema do oráculo",
             )
+
+    # 6. Todos os caminhos de destino em BUNDLE_SCHEMA_BY_ID devem existir em disco
+    missing_bundle_schemas = sorted(
+        f"{schema_id} -> {rel_path}"
+        for schema_id, rel_path in BUNDLE_SCHEMA_BY_ID.items()
+        if not (repo_root / rel_path).is_file()
+    )
+    _record(
+        "verify_bundle_schema_map_paths_exist",
+        bool(BUNDLE_SCHEMA_BY_ID) and not missing_bundle_schemas,
+        f"todos os {len(BUNDLE_SCHEMA_BY_ID)} caminhos em BUNDLE_SCHEMA_BY_ID existem em disco"
+        if BUNDLE_SCHEMA_BY_ID and not missing_bundle_schemas
+        else f"caminho(s) ausente(s) em BUNDLE_SCHEMA_BY_ID: {missing_bundle_schemas}",
+    )
 
     passed = bool(vectors) and all(v["passed"] for v in vectors) and not errors
     return GateCheckResult(

@@ -24,7 +24,9 @@ from __future__ import annotations
 import copy
 import json
 import re
+import sys
 from collections.abc import Callable, Mapping
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +39,13 @@ MOLECULAR_CONTRACT_REL_PATH = Path(
 )
 QG1_CONTRACT_REL_PATH = GENOMICS_CONTRACT_REL_PATH
 QG3_CONTRACT_REL_PATH = MOLECULAR_CONTRACT_REL_PATH
+
+EXPECTED_JSON_SCHEMA_DRAFT = "https://json-schema.org/draft/2020-12/schema"
+GENOMIC_DATASET_SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-QGEN-GENOMIC-DATASET-001.schema.json")
+GENOMIC_VARIANT_SET_SCHEMA_REL_PATH = Path(
+    "docs/contracts/ARKHE-QGEN-GENOMIC-VARIANT-SET-001.schema.json"
+)
+MOLECULAR_MODEL_SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-QGEN-MOLECULAR-MODEL-001.schema.json")
 
 REQUIRED_AOS_SCHEMAS: tuple[Path, ...] = (
     Path("docs/contracts/AOS-AUTH-001.schema.json"),
@@ -162,6 +171,7 @@ FORBIDDEN_PREMATURE_CLAIMS: tuple[str, ...] = (
     "MOLECULAR_SIMULATION=AUTHORIZED",
     "IMPLEMENTATION=AUTHORIZED",
     "QUANTUM_ADVANTAGE=ESTABLISHED",
+    "QUANTUM_ADVANTAGE=DEMONSTRATED",
     "BENCHMARKS=PASSED",
     "TESTS=PASSED",
     "FREEZE=AUTHORIZED",
@@ -201,7 +211,7 @@ REQUIRED_MOLECULAR_TOKENS: tuple[str, ...] = (
     "correlação ≠ causalidade biológica",
     "Cross-Domain Knowledge Graph",
     CANONICAL_KG_CHAIN,
-    "QUANTUM_ADVANTAGE=NOT_ESTABLISHED",
+    "QUANTUM_ADVANTAGE=NOT_DEMONSTRATED",
     "rafael-arkhe/arkhe-chain/cognition/arkhe-cognition-sdk/src/genomic_eval.rs",
 )
 
@@ -282,6 +292,7 @@ QG3_REQUIRED_TOKENS: tuple[str, ...] = (
     "VARIATIONAL_APPROXIMATION",
     "NOISY_NISQ_BACKEND",
     "QUANTUM_ADVANTAGE_CLAIM=PROHIBITED",
+    "QUANTUM_ADVANTAGE=NOT_DEMONSTRATED",
     "PHYSICAL_SYNTHESIS_EXECUTION=PROHIBITED",
     "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
     "AOS-RESOURCE-001",
@@ -1569,7 +1580,7 @@ def test_qg1_srq001_subtracks_isolation_fail_closed(tmp_path: Path) -> None:
 
 
 INTEROP_OBJECTS_SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-QGEN-INTEROP-OBJECTS-001.schema.json")
-EXPECTED_INTEROP_SCHEMA_DRAFT = "https://json-schema.org/draft/2020-12/schema"
+EXPECTED_INTEROP_SCHEMA_DRAFT = EXPECTED_JSON_SCHEMA_DRAFT
 EXPECTED_INTEROP_SCHEMA_ID = (
     "https://arkhe.computer/schemas/qgen/v1/ARKHE-QGEN-INTEROP-OBJECTS-001.schema.json"
 )
@@ -1582,7 +1593,7 @@ EXPECTED_INTEROP_OBJECT_TYPES: tuple[str, ...] = (
 )
 
 
-def _check_closed_objects_recursive(node: Any, path: str, errors: list[str]) -> None:
+def _check_closed_objects(node: Any, path: str, errors: list[str]) -> None:
     """Verifica recursivamente se todo objeto estrutural declara additionalProperties: false."""
     if isinstance(node, dict):
         if node.get("type") == "object" and node.get("additionalProperties") is not False:
@@ -1590,10 +1601,36 @@ def _check_closed_objects_recursive(node: Any, path: str, errors: list[str]) -> 
         for key, value in node.items():
             if key in ("if", "then", "else", "x-arkhe-contract"):
                 continue
-            _check_closed_objects_recursive(value, f"{path}.{key}", errors)
+            _check_closed_objects(value, f"{path}.{key}", errors)
     elif isinstance(node, list):
         for idx, item in enumerate(node):
-            _check_closed_objects_recursive(item, f"{path}[{idx}]", errors)
+            _check_closed_objects(item, f"{path}[{idx}]", errors)
+
+
+def _build_draft202012_validator(schema: dict[str, Any]) -> Any:
+    """Instancia Draft202012Validator com FormatChecker RFC 3339; falha fechado sem jsonschema."""
+    try:
+        from jsonschema import Draft202012Validator, FormatChecker
+    except ImportError as exc:
+        raise ValueError(
+            "FAIL_CLOSED: dependência obrigatória jsonschema==4.23.0 ausente — "
+            "execute com `uv run --no-project --with pytest==9.2.0 --with jsonschema==4.23.0 "
+            "python -O -m pytest tests/test_*qgen*.py -v`"
+        ) from exc
+
+    Draft202012Validator.check_schema(schema)
+    checker = FormatChecker()
+
+    @checker.checks("date-time", ValueError)
+    def _check_strict_rfc3339(value: object) -> bool:
+        if not isinstance(value, str):
+            return True
+        if not value.endswith("Z"):
+            raise ValueError("timestamp UTC deve terminar com 'Z'")
+        datetime.fromisoformat(value[:-1] + "+00:00")
+        return True
+
+    return Draft202012Validator(schema, format_checker=checker)
 
 
 def _load_interop_objects_schema(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
@@ -1612,24 +1649,252 @@ def _load_interop_objects_schema(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
 
 def _build_interop_objects_validator(schema: dict[str, Any]) -> Any:
     """Instancia Draft202012Validator com FormatChecker RFC 3339 estrito (fail-closed)."""
-    from datetime import datetime
+    return _build_draft202012_validator(schema)
 
-    from jsonschema import Draft202012Validator, FormatChecker
 
-    Draft202012Validator.check_schema(schema)
-    checker = FormatChecker()
+def validate_qgen_json_schema_contract(
+    repo_root: Path,
+    schema_rel_path: Path,
+    *,
+    expected_contract_id: str,
+    expected_gate: str,
+    expected_required_fields: tuple[str, ...],
+    expected_prohibitions: Mapping[str, str],
+    sample_payload: Mapping[str, Any],
+) -> Any:
+    """Valida um schema JSON Draft 2020-12 QGEN no disco em modo estritamente fail-closed."""
+    schema_path = repo_root / schema_rel_path
+    if not schema_path.is_file():
+        raise ValueError(f"FAIL_CLOSED: schema ausente: {schema_rel_path.as_posix()}")
 
-    @checker.checks("date-time", ValueError)
-    def _check_strict_rfc3339(value: object) -> bool:
-        if not isinstance(value, str):
-            return True
-        normalized = value[:-1] + "+00:00" if value.endswith("Z") else value
-        dt = datetime.fromisoformat(normalized)
-        if dt.tzinfo is None:
-            raise ValueError("timestamp RFC 3339 exige fuso explícito")
-        return True
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    errors: list[str] = []
 
-    return Draft202012Validator(schema, format_checker=checker)
+    if schema.get("$schema") != EXPECTED_JSON_SCHEMA_DRAFT:
+        errors.append(f"$schema inválido: {schema.get('$schema')!r}")
+    expected_id = f"https://arkhe.computer/schemas/qgen/v1/{expected_contract_id}.schema.json"
+    if schema.get("$id") != expected_id:
+        errors.append(f"$id inválido: {schema.get('$id')!r} != {expected_id!r}")
+
+    _check_closed_objects(schema, "$", errors)
+
+    required_fields = tuple(schema.get("required", []))
+    if required_fields != expected_required_fields:
+        errors.append(
+            f"campos obrigatórios divergentes em {expected_contract_id}: "
+            f"obtido={required_fields}, esperado={expected_required_fields}"
+        )
+
+    contract = schema.get("x-arkhe-contract", {})
+    if contract.get("contract_id") != expected_contract_id:
+        errors.append("x-arkhe-contract.contract_id divergente")
+    if contract.get("gate") != expected_gate:
+        errors.append(f"x-arkhe-contract.gate deve ser {expected_gate}")
+
+    prohibitions = contract.get("prohibitions", {})
+    for lock_key, lock_val in expected_prohibitions.items():
+        if prohibitions.get(lock_key) != lock_val:
+            errors.append(f"trava obrigatória {lock_key}={lock_val} ausente ou adulterada")
+
+    validator = _build_draft202012_validator(schema)
+    payload_errors = list(validator.iter_errors(dict(sample_payload)))
+    if payload_errors:
+        errors.append(f"payload positivo válido rejeitado pelo schema: {payload_errors[0].message}")
+
+    if errors:
+        joined = "\n - ".join(errors)
+        raise ValueError(f"FAIL_CLOSED: violação de {expected_contract_id}:\n - {joined}")
+    return validator
+
+
+def _assert_schema_rejects(validator: Any, payload: Mapping[str, Any], label: str) -> None:
+    """Falha fechado (inclusive sob python -O) se payload inválido for aceito pelo schema."""
+    if not list(validator.iter_errors(dict(payload))):
+        pytest.fail(f"FAIL_CLOSED: payload inválido '{label}' foi aceito pelo schema")
+
+
+def test_qg1_json_schemas_valid_draft202012_fail_closed() -> None:
+    """Valida schemas Draft 2020-12 de GENOMIC_DATASET e GENOMIC_VARIANT_SET no disco."""
+    qg1_locks = {
+        "IMPLEMENTATION": "NOT_AUTHORIZED",
+        "HUMAN_GENOMIC_DATA": "NOT_AUTHORIZED",
+        "CLINICAL_DIAGNOSTIC_USE": "PROHIBITED",
+        "WETLAB_AUTONOMOUS_EXECUTION": "PROHIBITED",
+        "FREEZE": "NOT_AUTHORIZED",
+    }
+    ds_validator = validate_qgen_json_schema_contract(
+        REPO_ROOT,
+        GENOMIC_DATASET_SCHEMA_REL_PATH,
+        expected_contract_id="ARKHE-QGEN-GENOMIC-DATASET-001",
+        expected_gate="QG-1",
+        expected_required_fields=GENOMIC_DATASET_MIN_FIELDS,
+        expected_prohibitions=qg1_locks,
+        sample_payload=_valid_genomic_dataset_record(),
+    )
+    vs_validator = validate_qgen_json_schema_contract(
+        REPO_ROOT,
+        GENOMIC_VARIANT_SET_SCHEMA_REL_PATH,
+        expected_contract_id="ARKHE-QGEN-GENOMIC-VARIANT-SET-001",
+        expected_gate="QG-1",
+        expected_required_fields=GENOMIC_VARIANT_SET_MIN_FIELDS,
+        expected_prohibitions=qg1_locks,
+        sample_payload=_valid_genomic_variant_set_record(),
+    )
+
+    extra_ds = _valid_genomic_dataset_record()
+    extra_ds["unexpected_field"] = "forbidden"
+    _assert_schema_rejects(ds_validator, extra_ds, "genomic_dataset_extra_field")
+
+    float_qc_ds = _valid_genomic_dataset_record()
+    float_qc_ds["quality_metrics_summary"] = {"q30_bps": 94.5}
+    _assert_schema_rejects(ds_validator, float_qc_ds, "genomic_dataset_float_qc")
+
+    bad_date_ds = _valid_genomic_dataset_record()
+    bad_date_ds["created_at_utc"] = "2026-02-30T10:00:00Z"
+    _assert_schema_rejects(ds_validator, bad_date_ds, "genomic_dataset_invalid_date")
+
+    extra_vs = _valid_genomic_variant_set_record()
+    extra_vs["unexpected_field"] = "forbidden"
+    _assert_schema_rejects(vs_validator, extra_vs, "genomic_variant_set_extra_field")
+
+    bad_vrs = _valid_genomic_variant_set_record()
+    bad_vrs["ga4gh_vrs_version"] = "VRS v1.3"
+    _assert_schema_rejects(vs_validator, bad_vrs, "genomic_variant_set_bad_vrs")
+
+    floating_caller = _valid_genomic_variant_set_record()
+    floating_caller["caller_pipeline_id"] = "classical-caller:latest"
+    _assert_schema_rejects(vs_validator, floating_caller, "genomic_variant_set_latest_tag")
+
+
+def test_qg1_json_schemas_fail_closed_when_removed_or_weakened(tmp_path: Path) -> None:
+    """Remoção dos arquivos de schema QG-1 ou enfraquecimento de travas falha fechado."""
+    qg1_locks = {
+        "IMPLEMENTATION": "NOT_AUTHORIZED",
+        "HUMAN_GENOMIC_DATA": "NOT_AUTHORIZED",
+    }
+    with pytest.raises(ValueError, match="FAIL_CLOSED: schema ausente"):
+        validate_qgen_json_schema_contract(
+            tmp_path,
+            GENOMIC_DATASET_SCHEMA_REL_PATH,
+            expected_contract_id="ARKHE-QGEN-GENOMIC-DATASET-001",
+            expected_gate="QG-1",
+            expected_required_fields=GENOMIC_DATASET_MIN_FIELDS,
+            expected_prohibitions=qg1_locks,
+            sample_payload=_valid_genomic_dataset_record(),
+        )
+    with pytest.raises(ValueError, match="FAIL_CLOSED: schema ausente"):
+        validate_qgen_json_schema_contract(
+            tmp_path,
+            GENOMIC_VARIANT_SET_SCHEMA_REL_PATH,
+            expected_contract_id="ARKHE-QGEN-GENOMIC-VARIANT-SET-001",
+            expected_gate="QG-1",
+            expected_required_fields=GENOMIC_VARIANT_SET_MIN_FIELDS,
+            expected_prohibitions=qg1_locks,
+            sample_payload=_valid_genomic_variant_set_record(),
+        )
+
+    weakened = tmp_path / GENOMIC_DATASET_SCHEMA_REL_PATH
+    weakened.parent.mkdir(parents=True, exist_ok=True)
+    schema = json.loads((REPO_ROOT / GENOMIC_DATASET_SCHEMA_REL_PATH).read_text(encoding="utf-8"))
+    schema["x-arkhe-contract"]["prohibitions"]["HUMAN_GENOMIC_DATA"] = "AUTHORIZED"
+    weakened.write_text(json.dumps(schema, indent=2), encoding="utf-8")
+    with pytest.raises(ValueError, match="HUMAN_GENOMIC_DATA=NOT_AUTHORIZED"):
+        validate_qgen_json_schema_contract(
+            tmp_path,
+            GENOMIC_DATASET_SCHEMA_REL_PATH,
+            expected_contract_id="ARKHE-QGEN-GENOMIC-DATASET-001",
+            expected_gate="QG-1",
+            expected_required_fields=GENOMIC_DATASET_MIN_FIELDS,
+            expected_prohibitions=qg1_locks,
+            sample_payload=_valid_genomic_dataset_record(),
+        )
+
+
+def test_qg1_json_schemas_fail_closed_when_jsonschema_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Ausência da dependência jsonschema falha fechado (sem pular silenciosamente)."""
+    monkeypatch.setitem(sys.modules, "jsonschema", None)
+    with pytest.raises(ValueError, match="FAIL_CLOSED: dependência obrigatória jsonschema"):
+        _build_draft202012_validator({"type": "object"})
+
+
+def test_qg3_molecular_model_json_schema_valid_draft202012_fail_closed() -> None:
+    """Valida schema Draft 2020-12 de MOLECULAR_MODEL no disco em modo fail-closed."""
+    qg3_locks = {
+        "PHYSICAL_SYNTHESIS_EXECUTION": "PROHIBITED",
+        "MOLECULAR_SIMULATION": "NOT_AUTHORIZED",
+        "CLASSICAL_BASELINE": "NOT_IMPLEMENTED",
+        "QUANTUM_ADVANTAGE_CLAIM": "PROHIBITED",
+        "IMPLEMENTATION": "NOT_AUTHORIZED",
+        "FREEZE": "NOT_AUTHORIZED",
+    }
+    mol_validator = validate_qgen_json_schema_contract(
+        REPO_ROOT,
+        MOLECULAR_MODEL_SCHEMA_REL_PATH,
+        expected_contract_id="ARKHE-QGEN-MOLECULAR-MODEL-001",
+        expected_gate="QG-3",
+        expected_required_fields=MOLECULAR_MODEL_MIN_FIELDS,
+        expected_prohibitions=qg3_locks,
+        sample_payload=_valid_molecular_model_record(),
+    )
+
+    extra_mol = _valid_molecular_model_record()
+    extra_mol["unexpected_field"] = "forbidden"
+    _assert_schema_rejects(mol_validator, extra_mol, "molecular_model_extra_field")
+
+    for forbidden_target in ("CHROMOSOME", "CELL", "ORGANISM", "CROMOSSOMO", "ORGANISMO"):
+        extrapolated = _valid_molecular_model_record()
+        extrapolated["fragment_scope_declaration"] = f"FRAGMENT_ONLY:{forbidden_target}_SCALE"
+        _assert_schema_rejects(
+            mol_validator,
+            extrapolated,
+            f"molecular_model_extrapolation_{forbidden_target.lower()}",
+        )
+
+    vqe_missing_spec = _valid_molecular_model_record()
+    vqe_missing_spec["hybrid_vqe_spec"] = "NOT_APPLICABLE"
+    _assert_schema_rejects(mol_validator, vqe_missing_spec, "molecular_model_vqe_not_applicable")
+
+    bad_spin = _valid_molecular_model_record()
+    bad_spin["spin_multiplicity"] = 0
+    _assert_schema_rejects(mol_validator, bad_spin, "molecular_model_invalid_spin")
+
+
+def test_qg3_molecular_model_json_schema_fails_closed_when_removed_or_weakened(
+    tmp_path: Path,
+) -> None:
+    """Remoção do schema MOLECULAR_MODEL ou enfraquecimento de travas falha fechado."""
+    qg3_locks = {
+        "PHYSICAL_SYNTHESIS_EXECUTION": "PROHIBITED",
+        "IMPLEMENTATION": "NOT_AUTHORIZED",
+    }
+    with pytest.raises(ValueError, match="FAIL_CLOSED: schema ausente"):
+        validate_qgen_json_schema_contract(
+            tmp_path,
+            MOLECULAR_MODEL_SCHEMA_REL_PATH,
+            expected_contract_id="ARKHE-QGEN-MOLECULAR-MODEL-001",
+            expected_gate="QG-3",
+            expected_required_fields=MOLECULAR_MODEL_MIN_FIELDS,
+            expected_prohibitions=qg3_locks,
+            sample_payload=_valid_molecular_model_record(),
+        )
+
+    weakened = tmp_path / MOLECULAR_MODEL_SCHEMA_REL_PATH
+    weakened.parent.mkdir(parents=True, exist_ok=True)
+    schema = json.loads((REPO_ROOT / MOLECULAR_MODEL_SCHEMA_REL_PATH).read_text(encoding="utf-8"))
+    schema["x-arkhe-contract"]["prohibitions"]["PHYSICAL_SYNTHESIS_EXECUTION"] = "ALLOWED"
+    weakened.write_text(json.dumps(schema, indent=2), encoding="utf-8")
+    with pytest.raises(ValueError, match="PHYSICAL_SYNTHESIS_EXECUTION=PROHIBITED"):
+        validate_qgen_json_schema_contract(
+            tmp_path,
+            MOLECULAR_MODEL_SCHEMA_REL_PATH,
+            expected_contract_id="ARKHE-QGEN-MOLECULAR-MODEL-001",
+            expected_gate="QG-3",
+            expected_required_fields=MOLECULAR_MODEL_MIN_FIELDS,
+            expected_prohibitions=qg3_locks,
+            sample_payload=_valid_molecular_model_record(),
+        )
 
 
 def test_interop_objects_schema_draft2020_12_closed_defs_and_discriminator() -> None:
@@ -1639,7 +1904,7 @@ def test_interop_objects_schema_draft2020_12_closed_defs_and_discriminator() -> 
     assert schema.get("$id") == EXPECTED_INTEROP_SCHEMA_ID
 
     closed_errors: list[str] = []
-    _check_closed_objects_recursive(schema, "$", closed_errors)
+    _check_closed_objects(schema, "$", closed_errors)
     assert not closed_errors, f"FAIL_CLOSED: objetos abertos detectados: {closed_errors}"
 
     defs = schema.get("$defs", {})
@@ -1690,10 +1955,10 @@ def test_interop_objects_schema_rejects_missing_or_unknown_object_type_and_extra
     validator = _build_interop_objects_validator(_load_interop_objects_schema())
 
     no_discriminator = _valid_genomic_dataset_record()
-    assert list(validator.iter_errors(no_discriminator))
+    _assert_schema_rejects(validator, no_discriminator, "interop_missing_object_type")
 
     unknown_discriminator = {"object_type": "UNKNOWN_OBJECT", **_valid_genomic_dataset_record()}
-    assert list(validator.iter_errors(unknown_discriminator))
+    _assert_schema_rejects(validator, unknown_discriminator, "interop_unknown_object_type")
 
     for obj_type, factory in (
         ("GENOMIC_DATASET", _valid_genomic_dataset_record),
@@ -1701,9 +1966,7 @@ def test_interop_objects_schema_rejects_missing_or_unknown_object_type_and_extra
         ("MOLECULAR_MODEL", _valid_molecular_model_record),
     ):
         with_extra = {"object_type": obj_type, **factory(), "unexpected_extra_field": "forged"}
-        assert list(validator.iter_errors(with_extra)), (
-            f"FAIL_CLOSED: {obj_type} aceitou campo extra indevido"
-        )
+        _assert_schema_rejects(validator, with_extra, f"interop_{obj_type.lower()}_extra_field")
 
 
 @pytest.mark.parametrize("missing_field", GENOMIC_DATASET_MIN_FIELDS)
@@ -1714,7 +1977,7 @@ def test_interop_objects_schema_genomic_dataset_rejects_missing_min_field(
     validator = _build_interop_objects_validator(_load_interop_objects_schema())
     payload = {"object_type": "GENOMIC_DATASET", **_valid_genomic_dataset_record()}
     del payload[missing_field]
-    assert list(validator.iter_errors(payload))
+    _assert_schema_rejects(validator, payload, f"interop_genomic_dataset_missing_{missing_field}")
 
 
 @pytest.mark.parametrize("missing_field", GENOMIC_VARIANT_SET_MIN_FIELDS)
@@ -1725,7 +1988,9 @@ def test_interop_objects_schema_genomic_variant_set_rejects_missing_min_field(
     validator = _build_interop_objects_validator(_load_interop_objects_schema())
     payload = {"object_type": "GENOMIC_VARIANT_SET", **_valid_genomic_variant_set_record()}
     del payload[missing_field]
-    assert list(validator.iter_errors(payload))
+    _assert_schema_rejects(
+        validator, payload, f"interop_genomic_variant_set_missing_{missing_field}"
+    )
 
 
 @pytest.mark.parametrize("missing_field", MOLECULAR_MODEL_MIN_FIELDS)
@@ -1736,7 +2001,7 @@ def test_interop_objects_schema_molecular_model_rejects_missing_min_field(
     validator = _build_interop_objects_validator(_load_interop_objects_schema())
     payload = {"object_type": "MOLECULAR_MODEL", **_valid_molecular_model_record()}
     del payload[missing_field]
-    assert list(validator.iter_errors(payload))
+    _assert_schema_rejects(validator, payload, f"interop_molecular_model_missing_{missing_field}")
 
 
 def test_interop_objects_schema_enforces_domain_invariants_qg1_and_qg3() -> None:
@@ -1745,25 +2010,25 @@ def test_interop_objects_schema_enforces_domain_invariants_qg1_and_qg3() -> None
 
     float_qc = {"object_type": "GENOMIC_DATASET", **_valid_genomic_dataset_record()}
     float_qc["quality_metrics_summary"]["q30_bps"] = 94.5
-    assert list(validator.iter_errors(float_qc))
+    _assert_schema_rejects(validator, float_qc, "interop_genomic_dataset_float_qc")
 
     bad_calendar = {"object_type": "GENOMIC_DATASET", **_valid_genomic_dataset_record()}
     bad_calendar["created_at_utc"] = "2026-02-31T10:00:00Z"
-    assert list(validator.iter_errors(bad_calendar))
+    _assert_schema_rejects(validator, bad_calendar, "interop_genomic_dataset_bad_calendar")
 
     floating_latest = {"object_type": "GENOMIC_VARIANT_SET", **_valid_genomic_variant_set_record()}
     floating_latest["caller_pipeline_id"] = "deepvariant:latest"
-    assert list(validator.iter_errors(floating_latest))
+    _assert_schema_rejects(validator, floating_latest, "interop_genomic_variant_set_latest")
 
     mixed_subtrack = {"object_type": "GENOMIC_VARIANT_SET", **_valid_genomic_variant_set_record()}
     mixed_subtrack["reference_genome_build"] = "GRCh38"
     mixed_subtrack["giab_benchmark_reference"] = "GIAB HG002 v5.0q · BENCHMARKS=NOT_RUN"
-    assert list(validator.iter_errors(mixed_subtrack))
+    _assert_schema_rejects(validator, mixed_subtrack, "interop_genomic_variant_set_mixed_subtrack")
 
     extrapolated = {"object_type": "MOLECULAR_MODEL", **_valid_molecular_model_record()}
     extrapolated["fragment_scope_declaration"] = "FRAGMENT_ONLY:FULL_ORGANISM_MODEL"
-    assert list(validator.iter_errors(extrapolated))
+    _assert_schema_rejects(validator, extrapolated, "interop_molecular_model_extrapolated")
 
     vqe_missing_spec = {"object_type": "MOLECULAR_MODEL", **_valid_molecular_model_record()}
     vqe_missing_spec["hybrid_vqe_spec"] = "NOT_APPLICABLE"
-    assert list(validator.iter_errors(vqe_missing_spec))
+    _assert_schema_rejects(validator, vqe_missing_spec, "interop_molecular_model_vqe_missing_spec")

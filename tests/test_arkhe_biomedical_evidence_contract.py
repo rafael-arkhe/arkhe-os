@@ -22,9 +22,12 @@ de violação):
 
 from __future__ import annotations
 
+import ast
 import copy
 import json
 import re
+import subprocess
+import sys
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1097,3 +1100,104 @@ def test_cou_record_rejects_4_layer_violations(
     mutator(record)
     with pytest.raises(BiomedicalEvidenceContractError, match="INDETERMINATE"):
         validate_cou_record_4_layers(REPO_ROOT, record)
+
+
+# ---------------------------------------------------------------------------
+# Guardrail Mecânico — Verificador CLI offline + integração contracts-guard.yml
+# ---------------------------------------------------------------------------
+
+CLI_VERIFIER_REL_PATH = Path("scripts/verify_arkhe_biomedical_contracts.py")
+WORKFLOW_REL_PATH = Path(".github/workflows/contracts-guard.yml")
+
+
+def test_biomedical_contracts_cli_verifier_self_test_under_python_o() -> None:
+    """Valida `python3 -O scripts/verify_arkhe_biomedical_contracts.py --self-test --json`."""
+    script_path = REPO_ROOT / CLI_VERIFIER_REL_PATH
+    assert script_path.is_file(), f"verificador CLI ausente: {CLI_VERIFIER_REL_PATH.as_posix()}"
+
+    # Garante ausência absoluta de instruções `assert` no verificador (seguro sob `python3 -O`)
+    tree = ast.parse(script_path.read_text(encoding="utf-8"), filename=script_path.as_posix())
+    assert_nodes = [node for node in ast.walk(tree) if isinstance(node, ast.Assert)]
+    assert not assert_nodes, (
+        f"{CLI_VERIFIER_REL_PATH.as_posix()} não deve conter instruções assert "
+        f"(encontradas {len(assert_nodes)})"
+    )
+
+    proc = subprocess.run(
+        [sys.executable, "-O", str(script_path), "--self-test", "--json"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, (
+        f"verificador CLI falhou (rc={proc.returncode}): stdout={proc.stdout!r} stderr={proc.stderr!r}"
+    )
+
+    payload = json.loads(proc.stdout)
+    assert payload["contract_id"] == "ARKHE-BIOMEDICAL-CONTRACTS-v0.1"
+    assert payload["passed"] is True
+    assert payload["status"] == "PASS"
+    assert payload["verdict"] == "VERIFIED_WITHIN_DECLARED_SCOPE"
+    assert payload["violations"] == []
+    assert len(payload["artifacts"]) == 8
+    for item in payload["artifacts"]:
+        assert item["sha256"].startswith("sha256:") and len(item["sha256"]) == 71
+
+    locks = payload["epistemic_locks"]
+    assert locks["ARCHITECTURE"] == "NOT_FROZEN"
+    assert locks["IMPLEMENTATION"] == "NOT_AUTHORIZED"
+    assert locks["FREEZE"] == "NOT_AUTHORIZED"
+    assert locks["CLINICAL_VALIDATION"] == "NOT_ESTABLISHED"
+    assert locks["REGULATORY_QUALIFICATION"] == "NOT_ESTABLISHED"
+    assert locks["REAL_PARTICIPANT_DATA"] == "NOT_ACQUIRED"
+    assert locks["V3_SCOPE"] == "DIGITAL_BIOMARKERS_ONLY"
+
+    self_test = payload["self_test_summary"]
+    assert self_test["total_cases"] >= 15
+    assert self_test["failed_cases"] == 0
+    assert self_test["passed_cases"] == self_test["total_cases"]
+
+
+def test_biomedical_contracts_cli_verifier_present_in_contracts_guard_workflow() -> None:
+    """Falha se o verificador CLI for removido de `.github/workflows/contracts-guard.yml`."""
+    wf_path = REPO_ROOT / WORKFLOW_REL_PATH
+    assert wf_path.is_file(), f"workflow ausente: {WORKFLOW_REL_PATH.as_posix()}"
+    wf_text = wf_path.read_text(encoding="utf-8")
+
+    path_entry = f"'{CLI_VERIFIER_REL_PATH.as_posix()}'"
+    assert wf_text.count(path_entry) >= 2, (
+        f"{WORKFLOW_REL_PATH.as_posix()} deve listar {path_entry} em push.paths e pull_request.paths"
+    )
+    expected_cmd = f"python3 -O {CLI_VERIFIER_REL_PATH.as_posix()} --self-test --json"
+    assert expected_cmd in wf_text, (
+        f"{WORKFLOW_REL_PATH.as_posix()} deve executar `{expected_cmd}` no job contracts-guard"
+    )
+
+
+def test_biomedical_contracts_cli_verifier_fails_closed_on_missing_artifacts(
+    tmp_path: Path,
+) -> None:
+    """Verificador CLI deve falhar fechado (INDETERMINATE) em repositório sem contratos."""
+    script_path = REPO_ROOT / CLI_VERIFIER_REL_PATH
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            str(script_path),
+            "--repo-root",
+            str(tmp_path),
+            "--check-contracts",
+            "--json",
+        ],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode != 0
+    payload = json.loads(proc.stdout)
+    assert payload["passed"] is False
+    assert payload["status"] == "FAIL_CLOSED"
+    assert payload["verdict"] == "INDETERMINATE"
+    assert any(v["code"] == "ARTIFACT_MISSING" for v in payload["violations"])

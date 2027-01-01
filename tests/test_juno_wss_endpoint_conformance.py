@@ -38,6 +38,7 @@ from tools.juno_wss_conformance import (  # noqa: E402
     OSMOSIS_RECORDS,
     READ_ONLY_MODE,
     READ_ONLY_TEST_MATRIX,
+    REQUIRED_PRIORITIZED_WEB3_FAMILIES,
     REVOKED_LEGACY_EXTERNAL_AAD,
     WSS_INT_INVARIANTS,
     WSS_INVARIANTS,
@@ -63,6 +64,7 @@ from tools.juno_wss_conformance import (  # noqa: E402
     WssLayerCVerifier,
     WssTransportEvent,
     assert_no_hardcoded_api_keys,
+    assert_protocol_family_read_only_probe,
     assert_read_only_operation,
     canonical_report_json,
     classify_address_taxonomy,
@@ -1753,3 +1755,158 @@ def test_rejects_chain_id_drift_and_mutating_probes_wss_i11() -> None:
         with pytest.raises(ExternalEffectForbiddenError) as exc_mut:
             evaluate_endpoint(wss_record, mutating_obs, reference_tip_height=45189830)
         assert exc_mut.value.invariant_id == "JNO-I09"
+
+
+def test_wss_registry_covers_four_prioritized_web3_families_and_authority_isolation() -> None:
+    """Falha fechado se qualquer das 4 famílias Web3 priorizadas (libp2p/IPFS, HashTree/Nostr, RPC WSS, Filecoin) for removida ou promovida."""
+    registry_path = REPO_ROOT / CANONICAL_WSS_REGISTRY_REL_PATH
+    registry_doc = json.loads(registry_path.read_text(encoding="utf-8"))
+    validate_wss_registry_document(registry_doc)
+
+    assert registry_doc["expected_source_count"] == 6
+    endpoints = registry_doc["endpoints"]
+    assert len(endpoints) == 6
+    by_entry_id = {entry["entry_id"]: entry for entry in endpoints}
+
+    # Cobertura obrigatória das 4 famílias priorizadas
+    observed_families = {entry["protocol_family"] for entry in endpoints}
+    for family_label, expected_protocol_families in REQUIRED_PRIORITIZED_WEB3_FAMILIES.items():
+        assert any(pf in observed_families for pf in expected_protocol_families), (
+            f"FAIL_CLOSED: família priorizada {family_label} ausente em {CANONICAL_WSS_REGISTRY_REL_PATH}."
+        )
+
+    # 1. HashTree/Nostr (AOS-WSS-REG-005)
+    nostr_entry = by_entry_id["AOS-WSS-REG-005"]
+    assert nostr_entry["protocol_family"] == "nostr-hashtree-wss"
+    assert nostr_entry["address_class"] == "wss_uri"
+    assert nostr_entry["address"].startswith("wss://")
+    assert nostr_entry["discovery_state"] == "DOCUMENTED"
+    assert nostr_entry["authority_plane_member"] is False
+    assert nostr_entry["grants_authority"] is False
+    assert nostr_entry["auto_https_to_wss_conversion"] is False
+    assert nostr_entry["identities"] == {
+        "tls_certificate_identity": "NOT_OBSERVED",
+        "provider_identity": "NOT_OBSERVED",
+        "protocol_peer_identity": "NOT_OBSERVED",
+    }
+
+    # 2. Filecoin (AOS-WSS-REG-006)
+    filecoin_entry = by_entry_id["AOS-WSS-REG-006"]
+    assert filecoin_entry["protocol_family"] == "filecoin-lotus-jsonrpc-wss"
+    assert filecoin_entry["address_class"] == "wss_uri"
+    assert filecoin_entry["network"] == "filecoin-mainnet"
+    assert filecoin_entry["address"] == "wss://api.node.glif.io/rpc/v1"
+    assert filecoin_entry["discovery_state"] == "DOCUMENTED"
+    assert filecoin_entry["authority_plane_member"] is False
+    assert filecoin_entry["grants_authority"] is False
+    assert filecoin_entry["auto_https_to_wss_conversion"] is False
+    assert filecoin_entry["identities"] == {
+        "tls_certificate_identity": "NOT_OBSERVED",
+        "provider_identity": "NOT_OBSERVED",
+        "protocol_peer_identity": "NOT_OBSERVED",
+    }
+
+    # 3. Anti-vacuidade: deletar HashTree/Nostr (AOS-WSS-REG-005) ou Filecoin (AOS-WSS-REG-006) falha fechado
+    for removed_id in ("AOS-WSS-REG-005", "AOS-WSS-REG-006"):
+        reduced_doc = copy.deepcopy(registry_doc)
+        reduced_doc["endpoints"] = [
+            entry for entry in reduced_doc["endpoints"] if entry["entry_id"] != removed_id
+        ]
+        reduced_doc["expected_source_count"] = len(reduced_doc["endpoints"])
+        with pytest.raises(LayerCRejectionError) as exc_missing_family:
+            validate_wss_registry_document(reduced_doc)
+        assert exc_missing_family.value.invariant_id == "WSS-I07"
+        assert exc_missing_family.value.error_code == "ERR_WSS_MISSING_PRIORITIZED_FAMILY"
+
+    # 4. Divergência de expected_source_count falha fechado
+    wrong_count_doc = copy.deepcopy(registry_doc)
+    wrong_count_doc["expected_source_count"] = 4
+    with pytest.raises(LayerCRejectionError) as exc_count:
+        validate_wss_registry_document(wrong_count_doc)
+    assert exc_count.value.invariant_id == "WSS-I07"
+    assert exc_count.value.error_code == "ERR_WSS_SOURCE_COUNT_MISMATCH"
+
+    # 5. Isolamento do Authority Plane, identidades NOT_OBSERVED e proibição https:// -> wss:// nas novas entradas
+    for target_idx in (4, 5):
+        ap_doc = copy.deepcopy(registry_doc)
+        ap_doc["endpoints"][target_idx]["authority_plane_member"] = True
+        with pytest.raises(LayerCRejectionError) as exc_ap:
+            validate_wss_registry_document(ap_doc)
+        assert exc_ap.value.error_code == "ERR_WSS_AUTHORITY_PLANE_VIOLATION"
+
+        id_doc = copy.deepcopy(registry_doc)
+        id_doc["endpoints"][target_idx]["identities"]["protocol_peer_identity"] = (
+            "OBSERVED_UNVERIFIED"
+        )
+        with pytest.raises(LayerCRejectionError) as exc_id:
+            validate_wss_registry_document(id_doc)
+        assert exc_id.value.error_code == "ERR_WSS_INITIAL_IDENTITY_PROMOTED"
+
+        https_doc = copy.deepcopy(registry_doc)
+        https_doc["endpoints"][target_idx]["address"] = https_doc["endpoints"][target_idx][
+            "address"
+        ].replace("wss://", "https://", 1)
+        with pytest.raises(LayerCRejectionError) as exc_https:
+            validate_wss_registry_document(https_doc)
+        assert exc_https.value.invariant_id == "WSS-I03"
+        assert exc_https.value.error_code == "ERR_WSS_TAXONOMY_MISMATCH"
+
+
+def test_nostr_and_filecoin_read_only_probes_and_mutating_rejections() -> None:
+    """Valida sondas somente leitura Nostr (REQ/EOSE/CLOSE) e Filecoin (Version/ChainHead/ChainNotify) e rejeição fail-closed de EVENT e MpoolPush."""
+    # 1. HashTree/Nostr: sondas somente leitura permitidas
+    for nostr_op in (
+        ReadOnlyOperation.NOSTR_REQ,
+        ReadOnlyOperation.NOSTR_EOSE,
+        ReadOnlyOperation.NOSTR_CLOSE,
+    ):
+        assert assert_read_only_operation(nostr_op.value) == nostr_op
+        assert assert_protocol_family_read_only_probe("nostr-hashtree-wss", nostr_op.value) == (
+            nostr_op
+        )
+
+    # 2. HashTree/Nostr: rejeição fail-closed de EVENT mutável
+    for forbidden_nostr_op in ("EVENT", "Nostr EVENT", '["EVENT",{"kind":1,"content":"tx"}]'):
+        with pytest.raises(ExternalEffectForbiddenError) as exc_global_nostr:
+            assert_read_only_operation(forbidden_nostr_op)
+        assert exc_global_nostr.value.invariant_id == "JNO-I09"
+
+        with pytest.raises(ExternalEffectForbiddenError) as exc_family_nostr:
+            assert_protocol_family_read_only_probe("nostr-hashtree-wss", forbidden_nostr_op)
+        assert exc_family_nostr.value.invariant_id == "JNO-I09"
+
+    # 3. Filecoin: sondas somente leitura permitidas
+    for fil_op in (
+        ReadOnlyOperation.FILECOIN_VERSION,
+        ReadOnlyOperation.FILECOIN_CHAIN_HEAD,
+        ReadOnlyOperation.FILECOIN_CHAIN_NOTIFY,
+    ):
+        assert assert_read_only_operation(fil_op.value) == fil_op
+        assert (
+            assert_protocol_family_read_only_probe("filecoin-lotus-jsonrpc-wss", fil_op.value)
+            == fil_op
+        )
+
+    # 4. Filecoin: rejeição fail-closed de MpoolPush mutável
+    for forbidden_fil_op in (
+        "MpoolPush",
+        "Filecoin.MpoolPush",
+        "MpoolPushMessage",
+        "Filecoin.MpoolPushMessage",
+    ):
+        with pytest.raises(ExternalEffectForbiddenError) as exc_global_fil:
+            assert_read_only_operation(forbidden_fil_op)
+        assert exc_global_fil.value.invariant_id == "JNO-I09"
+
+        with pytest.raises(ExternalEffectForbiddenError) as exc_family_fil:
+            assert_protocol_family_read_only_probe("filecoin-lotus-jsonrpc-wss", forbidden_fil_op)
+        assert exc_family_fil.value.invariant_id == "JNO-I09"
+
+    # 5. Mistura de sonda entre famílias distintas falha fechado
+    with pytest.raises(ExternalEffectForbiddenError) as exc_cross_1:
+        assert_protocol_family_read_only_probe("nostr-hashtree-wss", "Filecoin.ChainHead")
+    assert exc_cross_1.value.invariant_id == "JNO-I09"
+
+    with pytest.raises(ExternalEffectForbiddenError) as exc_cross_2:
+        assert_protocol_family_read_only_probe("filecoin-lotus-jsonrpc-wss", "Nostr REQ")
+    assert exc_cross_2.value.invariant_id == "JNO-I09"

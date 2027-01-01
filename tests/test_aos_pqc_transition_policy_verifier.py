@@ -393,18 +393,21 @@ def test_contracts_guard_workflow_enforces_pqc_transition_policy_verifier_and_su
 
 
 def test_impacted_contracts_explicitly_reference_pqc_transition_policy(tmp_path: Path) -> None:
-    """Teste consumidor fail-closed: exige vínculo explícito pqc_transition_policy nos 3 contratos."""
+    """Teste consumidor fail-closed: exige vínculo explícito pqc_transition_policy nos 4 contratos."""
     homologation_path = REPO_ROOT / verifier.DEFAULT_HOMOLOGATION_SCHEMA_REL
     evidence_path = REPO_ROOT / verifier.DEFAULT_EVIDENCE_SCHEMA_REL
     wss_doc_path = REPO_ROOT / verifier.DEFAULT_WSS_CONTRACT_DOC_REL
+    wss_conformance_path = REPO_ROOT / verifier.DEFAULT_WSS_CONFORMANCE_DOC_REL
 
     assert homologation_path.is_file(), f"consumidor ausente: {homologation_path}"
     assert evidence_path.is_file(), f"consumidor ausente: {evidence_path}"
     assert wss_doc_path.is_file(), f"consumidor ausente: {wss_doc_path}"
+    assert wss_conformance_path.is_file(), f"consumidor ausente: {wss_conformance_path}"
 
     homologation_schema, _ = verifier.load_strict_json_file(homologation_path)
     evidence_schema, _ = verifier.load_strict_json_file(evidence_path)
     wss_doc, _ = verifier.load_text_file(wss_doc_path)
+    wss_conformance_doc, _ = verifier.load_text_file(wss_conformance_path)
 
     assert (
         homologation_schema["x-aos-contract"][verifier.PQC_POLICY_CROSS_REF_KEY]
@@ -416,11 +419,20 @@ def test_impacted_contracts_explicitly_reference_pqc_transition_policy(tmp_path:
     assert verifier.WSS_PQC_POLICY_BINDING_RE.search(wss_doc) is not None
     assert verifier.CUTOFF_DATE in wss_doc
     assert "ML-DSA-65" in wss_doc
+    assert verifier.WSS_PQC_POLICY_BINDING_RE.search(wss_conformance_doc) is not None
+    assert verifier.CUTOFF_DATE in wss_conformance_doc
+    assert verifier.CODE_ED25519_SIGN_DISALLOWED_POST_2028 in wss_conformance_doc
+    assert "HYBRID_ED25519_ML_DSA_65" in wss_conformance_doc
+    assert "ML_DSA_65" in wss_conformance_doc
+    assert "ML-DSA-65" in wss_conformance_doc
+    assert "legacy-use" in wss_conformance_doc
+    assert "legacy-provenance" in wss_conformance_doc
     assert (
         verifier.validate_impacted_contract_references(
             homologation_schema,
             evidence_schema,
             wss_doc,
+            wss_conformance_doc,
         )
         == ()
     )
@@ -488,3 +500,69 @@ def test_impacted_contracts_explicitly_reference_pqc_transition_policy(tmp_path:
     assert verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING in {
         item["code"] for item in json.loads(proc_missing.stdout)["violations"]
     }
+
+
+def test_rejects_missing_pqc_binding_in_wss_endpoint_conformance(tmp_path: Path) -> None:
+    """Teste consumidor fail-closed: remover vínculo PQC de AOS-WSS-ENDPOINT-CONFORMANCE-v0.1.md falha fechado."""
+    wss_conformance_path = REPO_ROOT / verifier.DEFAULT_WSS_CONFORMANCE_DOC_REL
+    assert wss_conformance_path.is_file(), f"consumidor ausente: {wss_conformance_path}"
+    wss_conformance_doc, _ = verifier.load_text_file(wss_conformance_path)
+
+    # Remover o vínculo explícito da política PQC falha fechado com IMPACTED_CONTRACT_CROSS_REF_MISSING.
+    tampered_binding = wss_conformance_doc.replace(verifier.CONTRACT_ID, "REMOVED_POLICY")
+    tampered_binding_path = tmp_path / "wss_conformance_missing_binding.md"
+    tampered_binding_path.write_text(tampered_binding, encoding="utf-8")
+    proc_binding = _run_cli_optimized(
+        "--wss-conformance-doc",
+        str(tampered_binding_path),
+        "--check-schema",
+        "--json",
+    )
+    assert proc_binding.returncode == 1
+    assert verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING in {
+        item["code"] for item in json.loads(proc_binding.stdout)["violations"]
+    }
+
+    # Remover regra normativa da Camada C (código de rejeição pós-2028) também falha fechado.
+    tampered_layer_c = wss_conformance_doc.replace(
+        verifier.CODE_ED25519_SIGN_DISALLOWED_POST_2028,
+        "REMOVED_CODE",
+    )
+    tampered_layer_c_path = tmp_path / "wss_conformance_missing_layer_c_rule.md"
+    tampered_layer_c_path.write_text(tampered_layer_c, encoding="utf-8")
+    proc_layer_c = _run_cli_optimized(
+        "--wss-conformance-doc",
+        str(tampered_layer_c_path),
+        "--check-schema",
+        "--json",
+    )
+    assert proc_layer_c.returncode == 1
+    assert verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING in {
+        item["code"] for item in json.loads(proc_layer_c.stdout)["violations"]
+    }
+
+    # Arquivo ausente falha fechado com IMPACTED_CONTRACT_CROSS_REF_MISSING.
+    missing_conformance_path = tmp_path / "nonexistent_wss_conformance.md"
+    proc_missing = _run_cli_optimized(
+        "--wss-conformance-doc",
+        str(missing_conformance_path),
+        "--check-schema",
+        "--json",
+    )
+    assert proc_missing.returncode == 1
+    assert verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING in {
+        item["code"] for item in json.loads(proc_missing.stdout)["violations"]
+    }
+
+    # Autoteste sob python3 -O inclui e aprova a mutação negativa do 4º consumidor.
+    proc_self_test = _run_cli_optimized("--self-test", "--json")
+    assert proc_self_test.returncode == 0, proc_self_test.stderr
+    self_test_payload = json.loads(proc_self_test.stdout)
+    assert self_test_payload["passed"] is True
+    case_ids = {case["case_id"]: case for case in self_test_payload["self_test_summary"]["cases"]}
+    assert "negative_wss_endpoint_conformance_missing_pqc_policy_ref" in case_ids
+    assert case_ids["negative_wss_endpoint_conformance_missing_pqc_policy_ref"]["passed"] is True
+    assert (
+        case_ids["negative_wss_endpoint_conformance_missing_pqc_policy_ref"]["expected_code"]
+        == verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING
+    )

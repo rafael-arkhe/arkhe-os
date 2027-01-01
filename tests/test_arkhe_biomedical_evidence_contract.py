@@ -1489,6 +1489,7 @@ def test_biomedical_contracts_cli_verifier_self_test_under_python_o() -> None:
         Path("docs/contracts/ARKHE-BIOMEDICAL-INDEPENDENT-REVIEW-PACKAGES-v0.1.md"),
         Path("docs/contracts/ARKHE-BIOMEDICAL-THREAT-MATRIX-v0.1.json"),
         Path("docs/contracts/ARKHE-BIOMEDICAL-THREAT-FIXTURES-v0.1.json"),
+        Path("docs/contracts/ARKHE-BIOMEDICAL-SCHEMA-REGISTRY-MANIFEST-v0.1.json"),
         PROVENANCE_SCHEMA_REL_PATH,
         AUTH_SCHEMA_REL_PATH,
         Path("docs/contracts/AOS-JSON-C14N-1-PROFILE.json"),

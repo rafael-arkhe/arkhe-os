@@ -8,6 +8,8 @@
 > - **Domínio:** `Boot Integrity, Measured Boot Event Log Replay and Remote Attestation Quote Verification`
 > - **Contrato Pai:** `docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md` (`ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1`)
 > - **Matriz Estruturada Associada (*Read-Only*):** `docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json`
+> - **Schema JSON Fechado Associado (`SPECIFIED_DRAFT`):** `docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json` (JSON Schema Draft 2020-12 fechado)
+> - **Perfil de Cerimônia de Chaves e UKI Referenciado (`SPECIFIED_DRAFT`):** `ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1` (`docs/contracts/ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1.md`, mantendo `KEY_CEREMONY=NOT_EXECUTED`, `TRUST_ANCHORS=NOT_SELECTED` e `UKI_PROFILE=SPECIFIED_DRAFT`)
 > - **Política de Consumo de Schemas Canônicos:** `READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS` (`docs/contracts/AOS-HW-001.schema.json`, `docs/contracts/AOS-BOOT-001.schema.json`, `docs/contracts/AOS-RECOVERY-001.schema.json`)
 > - **Substrato Oficial (`§2.4`):** `ARKHE-OS / LINUX-KERNEL-SUBSTRATE` (`seL4` permanece apenas referência de pesquisa futura em `AOS-MICROKERNEL`, fora do escopo `v0.1`)
 > - **Estado Normativo Obrigatório:** `CONTRACT=SPECIFIED_DRAFT`, `RIM_SCHEMA=SPECIFIED_DRAFT`
@@ -67,7 +69,7 @@ Todas as travas de não-autorização herdadas de `ARKHE-LINUX-BOOT-INTEGRITY-CO
 
 ## 3. Estrutura Normativa do Reference Integrity Manifest (RIM)
 
-O RIM é um objeto fechado (*unknown fields rejected* em validação estrita). A ausência, nulidade ou indeterminação de qualquer campo obrigatório impede `VERIFIED_WITHIN_SCOPE`.
+O RIM é um objeto fechado (*unknown fields rejected* em validação estrita), formalizado em máquina pelo schema JSON Schema Draft 2020-12 `docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json` e alinhado ao perfil técnico de cerimônia de chaves e UKI `docs/contracts/ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1.md` (`UKI_PROFILE=SPECIFIED_DRAFT`). A ausência, nulidade ou indeterminação de qualquer campo obrigatório impede `VERIFIED_WITHIN_SCOPE`.
 
 | # | Campo Obrigatório do RIM | Tipo / Restrição Normativa | Papel na Verificação *Fail-Closed* |
 | --- | --- | --- | --- |

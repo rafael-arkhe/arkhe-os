@@ -8,11 +8,13 @@
   "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
   "document_path": "docs/contracts/ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1.md",
   "manifest_path": "docs/contracts/arkhe-linux-baseline-status-v0.1.json",
-  "audit_baseline_commit": "f45e2b0",
+  "audit_baseline_commit": "bcf27de",
   "pr_stage": "F0_RECONCILED_WITH_CONSUMER_TESTS",
   "base_distribution": {
     "proposed": "Ubuntu 26.04 LTS",
     "status": "PROPOSED",
+    "adr_id": "ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001",
+    "adr_path": "docs/contracts/ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001.md",
     "decision_record_section": "§2.1",
     "decision_record_path": "docs/contracts/ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1.md",
     "decision_record_mode": "INLINE_SUBSECTION_ZERO_NEW_FILES",
@@ -692,5 +694,109 @@
         ]
       }
     ]
-  }
+  },
+  "published_f0_contracts": [
+    {
+      "contract_id": "ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001",
+      "path": "docs/contracts/ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001.md",
+      "kind": "ADR",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "contract_id": "ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1",
+      "path": "docs/contracts/ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1.md",
+      "kind": "ROOT_ARCHITECTURE",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "contract_id": "ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1",
+      "path": "docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md",
+      "kind": "CHILD_CONTRACT",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "contract_id": "ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1",
+      "path": "docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md",
+      "kind": "CHILD_CONTRACT",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "contract_id": "ARKHE-LINUX-BOOT-RIM-v0.1.schema.json",
+      "path": "docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json",
+      "kind": "JSON_SCHEMA_DRAFT_2020_12",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "contract_id": "ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1",
+      "path": "docs/contracts/ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md",
+      "kind": "PCR_PROFILE",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "contract_id": "ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1",
+      "path": "docs/contracts/ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1.md",
+      "kind": "CHILD_CONTRACT",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "contract_id": "ARKHE-LINUX-DNS-PROTOCOL-CATALOG-AND-SECURE-RESOLVER-v0.1",
+      "path": "docs/contracts/ARKHE-LINUX-DNS-PROTOCOL-CATALOG-AND-SECURE-RESOLVER-v0.1.md",
+      "kind": "CHILD_CONTRACT",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "contract_id": "ARKHE-LINUX-DNS-EGRESS-POLICY-v0.1",
+      "path": "docs/contracts/ARKHE-LINUX-DNS-EGRESS-POLICY-v0.1.md",
+      "kind": "CHILD_CONTRACT",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "contract_id": "ARKHE-LINUX-DNS-EGRESS-POLICY-PROPOSAL-v0.1.schema.json",
+      "path": "docs/contracts/ARKHE-LINUX-DNS-EGRESS-POLICY-PROPOSAL-v0.1.schema.json",
+      "kind": "JSON_SCHEMA_DRAFT_2020_12",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "contract_id": "ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1",
+      "path": "docs/contracts/ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1.md",
+      "kind": "CHILD_CONTRACT",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "contract_id": "ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1.schema.json",
+      "path": "docs/contracts/ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1.schema.json",
+      "kind": "JSON_SCHEMA_DRAFT_2020_12",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "contract_id": "ARKHE-LINUX-DNS-IMPLEMENTATION-PROFILE-v0.1",
+      "path": "docs/contracts/ARKHE-LINUX-DNS-IMPLEMENTATION-PROFILE-v0.1.md",
+      "kind": "CHILD_CONTRACT",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "contract_id": "ARKHE-LINUX-DNS-VALIDATION-PLAN-v0.1",
+      "path": "docs/contracts/ARKHE-LINUX-DNS-VALIDATION-PLAN-v0.1.md",
+      "kind": "CHILD_CONTRACT",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "contract_id": "ARKHE-LINUX-DNS-VALIDATION-MANIFEST-v0.1.schema.json",
+      "path": "docs/contracts/ARKHE-LINUX-DNS-VALIDATION-MANIFEST-v0.1.schema.json",
+      "kind": "JSON_SCHEMA_DRAFT_2020_12",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "contract_id": "ARKHE-LINUX-GOVERNANCE-AND-MAC-POLICY-CONTRACT-v0.1",
+      "path": "docs/contracts/ARKHE-LINUX-GOVERNANCE-AND-MAC-POLICY-CONTRACT-v0.1.md",
+      "kind": "CHILD_CONTRACT",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "contract_id": "ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1",
+      "path": "docs/contracts/ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md",
+      "kind": "CHILD_CONTRACT",
+      "status": "SPECIFIED_DRAFT"
+    }
+  ]
 }

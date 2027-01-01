@@ -18,12 +18,13 @@ Princípios arquiteturais obrigatórios (`PROVAR, NÃO PROMETER`):
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import json
 import re
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
@@ -3237,6 +3238,134 @@ def _build_self_test_report(
     )
 
 
+def _run_negative_vector(
+    *,
+    vector_id: str,
+    description: str,
+    expected_error_type: type[ConformanceContractError],
+    expected_invariant_id: str,
+    probe_fn: Callable[[], Any],
+) -> SelfTestVectorResult:
+    """Executa um vetor negativo offline e verifica rejeição fail-closed exata."""
+    try:
+        probe_fn()
+    except ConformanceContractError as exc:
+        rejected = (
+            isinstance(exc, expected_error_type) and exc.invariant_id == expected_invariant_id
+        )
+        return SelfTestVectorResult(
+            vector_id=vector_id,
+            description=description,
+            expected_invariant_id=expected_invariant_id,
+            observed_invariant_id=exc.invariant_id,
+            expected_error_type=expected_error_type.__name__,
+            observed_error_type=type(exc).__name__,
+            rejected_fail_closed=rejected,
+        )
+    return SelfTestVectorResult(
+        vector_id=vector_id,
+        description=description,
+        expected_invariant_id=expected_invariant_id,
+        observed_invariant_id=None,
+        expected_error_type=expected_error_type.__name__,
+        observed_error_type=None,
+        rejected_fail_closed=False,
+    )
+
+
+def _run_offline_negative_vectors(
+    registry_doc: dict[str, Any],
+) -> tuple[SelfTestVectorResult, ...]:
+    """Executa vetores negativos fail-closed offline sobre transporte, URI, mutação e catálogo WSS."""
+    juno_wss_record = next(
+        (rec for rec in JUNO_MAINNET_RECORDS if rec.record_id == "JNO-WSS-001"),
+        None,
+    )
+    if juno_wss_record is None:
+        raise ConformanceContractError(
+            "JNO-I02",
+            "Registro canônico obrigatório JNO-WSS-001 ausente em JUNO_MAINNET_RECORDS.",
+        )
+
+    def _mutate_invalid_wss_catalog_source() -> None:
+        mutated = copy.deepcopy(registry_doc)
+        target = next(
+            (entry for entry in mutated["endpoints"] if entry.get("entry_id") == "AOS-WSS-REG-001"),
+            None,
+        )
+        if target is None:
+            raise ConformanceContractError(
+                "WSS-I07",
+                "Entrada obrigatória AOS-WSS-REG-001 ausente no catálogo WSS de 6 fontes.",
+            )
+        target["address"] = "https://juno-rpc.publicnode.com/websocket"
+        validate_wss_registry_document(mutated)
+
+    def _mutate_promoted_wss_catalog_state() -> None:
+        mutated = copy.deepcopy(registry_doc)
+        target = next(
+            (entry for entry in mutated["endpoints"] if entry.get("entry_id") == "AOS-WSS-REG-005"),
+            None,
+        )
+        if target is None:
+            raise ConformanceContractError(
+                "WSS-I07",
+                "Entrada obrigatória AOS-WSS-REG-005 ausente no catálogo WSS de 6 fontes.",
+            )
+        target["discovery_state"] = "CONFORMANCE_VERIFIED"
+        validate_wss_registry_document(mutated)
+
+    return (
+        _run_negative_vector(
+            vector_id="NEG-WS-PLAINTEXT",
+            description="Rejeita esquema WebSocket sem TLS (ws://) fail-closed.",
+            expected_error_type=ProtocolConversionError,
+            expected_invariant_id="WSS-I01",
+            probe_fn=lambda: classify_address_taxonomy("ws://juno-rpc.publicnode.com/websocket"),
+        ),
+        _run_negative_vector(
+            vector_id="NEG-HTTPS-TO-WSS-CONVERSION",
+            description="Rejeita conversão automática entre https:// e wss:// em JNO-WSS-001.",
+            expected_error_type=ProtocolConversionError,
+            expected_invariant_id="JNO-I03",
+            probe_fn=lambda: validate_protocol_and_scheme(
+                juno_wss_record,
+                "https://juno-rpc.publicnode.com/websocket",
+            ),
+        ),
+        _run_negative_vector(
+            vector_id="NEG-API-KEY-IN-URI",
+            description="Rejeita API key embutida em URI WSS (WSS-I09).",
+            expected_error_type=ApiKeyExposureError,
+            expected_invariant_id="WSS-I09",
+            probe_fn=lambda: assert_no_hardcoded_api_keys(
+                "wss://juno-rpc.publicnode.com/websocket?api_key=secret123"
+            ),
+        ),
+        _run_negative_vector(
+            vector_id="NEG-MUTATING-OPERATION",
+            description="Rejeita operação mutante fora da allowlist read-only (JNO-I09).",
+            expected_error_type=ExternalEffectForbiddenError,
+            expected_invariant_id="JNO-I09",
+            probe_fn=lambda: assert_read_only_operation("broadcast_tx_commit"),
+        ),
+        _run_negative_vector(
+            vector_id="NEG-INVALID-WSS-CATALOG-SOURCE",
+            description="Rejeita fonte WSS inválida entre as 6 entradas do catálogo AOS-WSS-ENDPOINT-REGISTRY-v0.1.",
+            expected_error_type=LayerCRejectionError,
+            expected_invariant_id="WSS-I03",
+            probe_fn=_mutate_invalid_wss_catalog_source,
+        ),
+        _run_negative_vector(
+            vector_id="NEG-WSS-CATALOG-PROMOTED-STATE",
+            description="Rejeita promoção epistêmica inicial indevida entre as 6 entradas do catálogo WSS.",
+            expected_error_type=LayerCRejectionError,
+            expected_invariant_id="WSS-I07",
+            probe_fn=_mutate_promoted_wss_catalog_state,
+        ),
+    )
+
+
 def run_self_test(registry_path: Path | None = None) -> SelfTestReport:
     """Executa autoteste estritamente offline/read-only e retorna `SelfTestReport` determinístico."""
     if (
@@ -3276,10 +3405,14 @@ def run_self_test(registry_path: Path | None = None) -> SelfTestReport:
     registry_doc: dict[str, Any] = json.loads(resolved_registry_path.read_text(encoding="utf-8"))
     validate_wss_registry_document(registry_doc)
 
+    negative_vectors = _run_offline_negative_vectors(registry_doc)
+    passed = bool(negative_vectors) and all(
+        vector.rejected_fail_closed for vector in negative_vectors
+    )
     return _build_self_test_report(
         wss_registry_source_count=len(registry_doc["endpoints"]),
-        negative_vectors=(),
-        passed=True,
+        negative_vectors=negative_vectors,
+        passed=passed,
     )
 
 

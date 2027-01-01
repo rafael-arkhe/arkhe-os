@@ -41,6 +41,7 @@ on:
       - 'scripts/verify_aos_pqc_transition_policy.py'
       - 'scripts/verify_arkhe_biomedical_contracts.py'
       - 'scripts/verify_arkhe_hardware_contracts.py'
+      - 'scripts/verify_asfc_contract.py'
       - 'scripts/verify_asi_control_conformance.py'
       - 'scripts/verify_gm45k_readonly_inventory.py'
       - 'scripts/verify_kernel_decisions_gate.py'
@@ -90,6 +91,7 @@ on:
       - 'scripts/verify_aos_pqc_transition_policy.py'
       - 'scripts/verify_arkhe_biomedical_contracts.py'
       - 'scripts/verify_arkhe_hardware_contracts.py'
+      - 'scripts/verify_asfc_contract.py'
       - 'scripts/verify_asi_control_conformance.py'
       - 'scripts/verify_gm45k_readonly_inventory.py'
       - 'scripts/verify_kernel_decisions_gate.py'
@@ -212,6 +214,9 @@ jobs:
 
       - name: Run kernel open decisions gate verifier self-test (fail-closed)
         run: python3 -O scripts/verify_kernel_decisions_gate.py --self-test --json
+
+      - name: Run ASFC contract verifier self-test (fail-closed)
+        run: python3 -O scripts/verify_asfc_contract.py --self-test --json
 
       - name: Run Windows 11 & WSL2 qualification gate verifier self-test (fail-closed)
         run: python3 -O scripts/verify_windows11_qualification_gate.py --self-test --json

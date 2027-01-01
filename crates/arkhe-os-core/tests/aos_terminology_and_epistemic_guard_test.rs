@@ -12143,8 +12143,112 @@ fn build_pqc_transition_policy_fixture(
     })
 }
 
+const REQUIRED_PQC_POLICY_DOC_MARKERS: &[&str] = &[
+    "AOS-PQC-TRANSITION-POLICY-v0.1",
+    "NIST Catalog v0.1.0",
+    "SPECIFIED_DRAFT",
+    "IMPLEMENTATION = NOT_AUTHORIZED",
+    "FREEZE = NOT_AUTHORIZED",
+    "FREEZE_NOT_AUTHORIZED",
+    "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+    "Ed25519",
+    "edwards25519",
+    "2027-12-31",
+    "2028-01-01",
+    "2028-01-01T00:00:00Z",
+    "deprecated",
+    "disallowed",
+    "legacy-use",
+    "legacy-provenance",
+    "ML-DSA-65",
+    "FIPS 204",
+    "HYBRID_ED25519_ML_DSA_65",
+    "ML_DSA_65",
+    "AOS-JSON-C14N-1-PROFILE.json",
+    "C14N-T20",
+    "AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+];
+
+const REQUIRED_PQC_IMPACTED_CONTRACTS: &[&str] = &[
+    "AOS-AUTH-001",
+    "AOS-EVIDENCE-001",
+    "AOS-HOMOLOGATION-PACKAGE-v0.1",
+    "ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1",
+    "AOS-WSS-ENDPOINT-CONFORMANCE-v0.1",
+];
+
+fn validate_aos_pqc_transition_policy_doc(content: &str) -> Result<(), String> {
+    for marker in REQUIRED_PQC_POLICY_DOC_MARKERS {
+        if !content.contains(marker) {
+            return Err(format!(
+                "AOS-PQC-TRANSITION-POLICY-v0.1 incompleto: marcador obrigatório `{marker}` ausente"
+            ));
+        }
+    }
+    for contract in REQUIRED_PQC_IMPACTED_CONTRACTS {
+        if !content.contains(contract) {
+            return Err(format!(
+                "AOS-PQC-TRANSITION-POLICY-v0.1 incompleto: impacto aditivo sobre `{contract}` ausente"
+            ));
+        }
+    }
+
+    for (idx, line) in content.lines().enumerate() {
+        let lower = line.to_lowercase();
+        if (lower.contains("kernel arkhe") || lower.contains("arkhe kernel"))
+            && !has_explicit_terminology_negation(&lower)
+        {
+            return Err(format!(
+                "violação §2.4 na linha {}: denominação proibida sem negação explícita: {}",
+                idx + 1,
+                line.trim()
+            ));
+        }
+
+        let claims_promoted = line.contains("VERIFIED_IN_SCOPE")
+            || line.contains("IMPLEMENTATION_AUTHORIZED")
+            || line.contains("FREEZE_AUTHORIZED");
+        if claims_promoted && !is_epistemic_prohibition_clause(&lower) {
+            return Err(format!(
+                "violação AOS-I20 na linha {}: promoção epistêmica forjada em AOS-PQC-TRANSITION-POLICY-v0.1: {}",
+                idx + 1,
+                line.trim()
+            ));
+        }
+    }
+
+    Ok(())
+}
+
 #[test]
 fn enforces_aos_pqc_transition_policy_v0_1_fail_closed() {
+    let root = repo_root();
+    let doc_path = root.join("docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.md");
+    let doc_content = fs::read_to_string(&doc_path).unwrap_or_else(|err| {
+        panic!(
+            "documento normativo obrigatório ausente em {}: {err}",
+            doc_path.display()
+        )
+    });
+    validate_aos_pqc_transition_policy_doc(&doc_content).unwrap_or_else(|err| {
+        panic!(
+            "guarda normativa AOS-PQC-TRANSITION-POLICY-v0.1 falhou para {}: {err}",
+            doc_path.display()
+        )
+    });
+
+    // Casos negativos no documento normativo (remoção de corte ou promoção epistêmica forjada).
+    let missing_cutoff = doc_content.replace("2028-01-01", "2099-01-01");
+    assert!(
+        validate_aos_pqc_transition_policy_doc(&missing_cutoff).is_err(),
+        "guarda deve rejeitar política PQC sem data de corte 2028-01-01"
+    );
+    let forged_doc_freeze = format!("{doc_content}\n| Freeze | `FREEZE_AUTHORIZED` |\n");
+    assert!(
+        validate_aos_pqc_transition_policy_doc(&forged_doc_freeze).is_err(),
+        "guarda AOS-I20 deve rejeitar FREEZE_AUTHORIZED forjado em AOS-PQC-TRANSITION-POLICY-v0.1"
+    );
+
     let schema = load_contract_schema("docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json");
     assert_eq!(
         schema.get("$schema").and_then(Value::as_str),
@@ -12152,6 +12256,28 @@ fn enforces_aos_pqc_transition_policy_v0_1_fail_closed() {
         "AOS-PQC-TRANSITION-POLICY-v0.1.schema.json deve declarar JSON Schema Draft 2020-12"
     );
     assert_all_object_nodes_closed(&schema, "AOS-PQC-TRANSITION-POLICY-v0.1.schema.json");
+
+    let c14n_profile = load_contract_schema("docs/contracts/AOS-JSON-C14N-1-PROFILE.json");
+    let c14n_profiles: BTreeSet<&str> = c14n_profile
+        .pointer("/signature_profiles/closed_enum")
+        .and_then(Value::as_array)
+        .expect("signature_profiles.closed_enum obrigatório em AOS-JSON-C14N-1-PROFILE.json")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let policy_profiles: BTreeSet<&str> = schema
+        .pointer("/properties/signature_evaluation/properties/signature_profile/enum")
+        .and_then(Value::as_array)
+        .expect(
+            "signature_evaluation.signature_profile.enum obrigatório em AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+        )
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(
+        policy_profiles, c14n_profiles,
+        "perfis criptográficos de AOS-PQC-TRANSITION-POLICY-v0.1 devem manter paridade exata com AOS-JSON-C14N-1-PROFILE.json"
+    );
 
     let meta = schema
         .get("x-aos-contract")

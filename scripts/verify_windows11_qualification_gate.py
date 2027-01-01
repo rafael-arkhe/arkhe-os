@@ -119,8 +119,8 @@ UTC_ISO_RE = re.compile(
 )
 
 BUNDLE_SCHEMA_BY_ID: dict[str, str] = {
-    "ARKHE-WINDOWS11-ENVIRONMENT-LOCK-v0.1": "docs/contracts/windows11-environment-lock-v0.1.schema.json",
-    "ARKHE-WINDOWS11-SURFACE-APPROVAL-v0.1": "docs/contracts/windows11-surface-approval-v0.1.schema.json",
+    "ARKHE-WINDOWS11-ENVIRONMENT-LOCK-v0.1": "docs/contracts/windows11-vm-qualification-v0.1.schema.json",
+    "ARKHE-WINDOWS11-SURFACE-APPROVAL-v0.1": "docs/contracts/windows11-vm-qualification-v0.1.schema.json",
     "ARKHE-WINDOWS11-VM-QUALIFICATION-v0.1": "docs/contracts/windows11-vm-qualification-v0.1.schema.json",
     "ARKHE-WINDOWS11-E1-MANIFESTS-v0.1": "docs/contracts/windows11-e1-manifests-v0.1.schema.json",
 }
@@ -801,9 +801,9 @@ def _select_schema_for_bundle_artifact(
 
     lower_name = filename.lower()
     if "environment-lock" in lower_name or "env-lock" in lower_name:
-        return "docs/contracts/windows11-environment-lock-v0.1.schema.json"
+        return "docs/contracts/windows11-vm-qualification-v0.1.schema.json"
     if "surface-approval" in lower_name:
-        return "docs/contracts/windows11-surface-approval-v0.1.schema.json"
+        return "docs/contracts/windows11-vm-qualification-v0.1.schema.json"
     if "vm-qualification" in lower_name:
         return "docs/contracts/windows11-vm-qualification-v0.1.schema.json"
     if "oracle" in lower_name:

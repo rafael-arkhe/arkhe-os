@@ -1,21 +1,23 @@
 """Suíte consumidora fail-closed para `ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1`.
 
 Valida diretamente do disco (em modo somente leitura) o catálogo normativo fechado
-`docs/contracts/ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1.json` para as 21 frentes
-das auditorias Rodada 2 e Rodada 5 (Frentes 6, 9–18, 21–24, 26–27 e 29–32), classificadas
-em 4 regimes estritos:
-- `NUMERICAL_SIMULATION_ONLY` (6 frentes): Frentes 6 (`Gunnarsson`), 12 (`Rahmani`
+`docs/contracts/ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1.json` para as 25 frentes
+das auditorias Rodada 2, Rodada 5 e Rodada 6 (Frentes 6, 9–18, 21–24, 26–27, 29–32 e
+34–37), classificadas em 4 regimes estritos:
+- `NUMERICAL_SIMULATION_ONLY` (7 frentes): Frentes 6 (`Gunnarsson`), 12 (`Rahmani`
   CsPbBr3), 14 (`Morrison` `fdtdx` 87Rb), 18 (`Hayashi` `GOGP-net`),
-  31 (`Jilek & Bergfield` modelo reduzido pi-EFT + MDE) e 32 (`Taylor & Das Sarma`
-  `KwantGPU`).
-- `ANALYTICAL_THEORY_ONLY` (10 frentes): Frentes 9 (`Tibiássy` 4H-SiC V2),
+  31 (`Jilek & Bergfield` modelo reduzido pi-EFT + MDE), 32 (`Taylor & Das Sarma`
+  `KwantGPU`) e 35 (`Ozturk et al.` grafeno EIR).
+- `ANALYTICAL_THEORY_ONLY` (11 frentes): Frentes 9 (`Tibiássy` 4H-SiC V2),
   10 (`Mansouri`), 21 (`Setty` zerons), 22 (`Barci & Aquino`), 23 (`Wei & Zhen`),
   24 (`Pavón`), 26 (`Motovilov`), 27 (`Bianchi I WDW`), 29 (`Silva` transporte
-  coerente de qubit em 2 passos e interferometria de comutador) e 30 (`Jin` cotas
-  exatas de ação em leitura QND binária).
-- `LAB_BENCH_CHARACTERIZATION_ONLY` (4 frentes): Frentes 13 (`Speranza` `LoT-HPC`
+  coerente de qubit em 2 passos e interferometria de comutador), 30 (`Jin` cotas
+  exatas de ação em leitura QND binária) e 37 (`Saltykova et al.` polaritons GPE).
+- `LAB_BENCH_CHARACTERIZATION_ONLY` (6 frentes): Frentes 13 (`Speranza` `LoT-HPC`
   DSSC 14,8%, com fronteira explícita `H03`/`MT50apLf6HA`), 15 (`Alpha-LFM`),
-  16 (`Bak` AZO33 NO2 em câmara N2) e 17 (`Sharma` MoTe2/WSe2 PVR=1,5).
+  16 (`Bak` AZO33 NO2 em câmara N2), 17 (`Sharma` MoTe2/WSe2 PVR=1,5), 34 (`Liu et al.`
+  X-cut TFLT, com fronteira explícita `3GLRNV1z9q4`/`MT50apLf6HA`) e 36 (`Xu et al.`
+  [3]radialenos AIE).
 - `PENDING_QUANTITATIVE_INGEST` (1 frente): Frente 11 (`arXiv:2612.39872v1`,
   bloqueada contra promoção até reenvio dos dados quantitativos).
 
@@ -50,7 +52,7 @@ EXPECTED_PARENT_EVIDENCE_REF = (
     "https://arkhe.computer/schemas/exp-qnp/v0.2/ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2.schema.json"
 )
 EXPECTED_PROVENANCE_REF = "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
-EXPECTED_ENTRY_COUNT = 21
+EXPECTED_ENTRY_COUNT = 25
 FORBIDDEN_PT_PT_TERMS: tuple[str, ...] = (
     "ficheiro",
     "registo",
@@ -69,17 +71,17 @@ FORBIDDEN_PROMOTION_FLAGS: tuple[str, ...] = (
 
 EXPECTED_REGIME_SPECS: dict[str, dict[str, Any]] = {
     "NUMERICAL_SIMULATION_ONLY": {
-        "expected_count": 6,
+        "expected_count": 7,
         "allowed_evidence_tier": "NUMERICAL_FEM",
         "allowed_homologation_status": "NOT_HOMOLOGATED",
     },
     "ANALYTICAL_THEORY_ONLY": {
-        "expected_count": 10,
+        "expected_count": 11,
         "allowed_evidence_tier": "ANALYTICAL_MODEL",
         "allowed_homologation_status": "NOT_HOMOLOGATED",
     },
     "LAB_BENCH_CHARACTERIZATION_ONLY": {
-        "expected_count": 4,
+        "expected_count": 6,
         "allowed_evidence_tier": "TEST_SUBSTRATE_OPTICAL",
         "allowed_homologation_status": "BENCH_PRELIMINARY",
     },
@@ -112,6 +114,10 @@ EXPECTED_FRONT_REGIMES: dict[int, tuple[str, str]] = {
     30: ("ANALYTICAL_THEORY_ONLY", "Jin"),
     31: ("NUMERICAL_SIMULATION_ONLY", "Jilek & Bergfield"),
     32: ("NUMERICAL_SIMULATION_ONLY", "Taylor & Das Sarma"),
+    34: ("LAB_BENCH_CHARACTERIZATION_ONLY", "Liu et al."),
+    35: ("NUMERICAL_SIMULATION_ONLY", "Ozturk et al."),
+    36: ("LAB_BENCH_CHARACTERIZATION_ONLY", "Xu et al."),
+    37: ("ANALYTICAL_THEORY_ONLY", "Saltykova et al."),
 }
 
 EXPECTED_BOUNDARY_LOOPS: dict[str, str] = {
@@ -316,7 +322,7 @@ def validate_theory_sim_bench_registry(
     *,
     repo_root: Path = REPO_ROOT,
 ) -> None:
-    """Valida fail-closed o catálogo fechado das 21 frentes e suas travas de não-promoção."""
+    """Valida fail-closed o catálogo fechado das 25 frentes e suas travas de não-promoção."""
     root = _require_dict(registry, "$")
     parent_tiers = _validate_parent_schemas(repo_root)
 
@@ -532,7 +538,7 @@ def _find_entry(registry: dict[str, Any], front_number: int) -> dict[str, Any]:
 
 
 def test_canonical_theory_sim_bench_registry_is_valid() -> None:
-    """Garante que o catálogo fechado das 21 frentes publicado em disco passa na validação."""
+    """Garante que o catálogo fechado das 25 frentes publicado em disco passa na validação."""
     registry = _load_registry()
     validate_theory_sim_bench_registry(registry)
 

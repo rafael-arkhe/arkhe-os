@@ -482,7 +482,7 @@ Para impedir escalação estrutural de autoridade por design, os **8 recursos/op
   - **`IDENTITY != AUTHORITY`** — A identidade de chamador (UID, PID, pacote ou contexto `SELinux`) autentica quem solicita, mas nunca confere autoridade operacional sem decisão explícita de `ActionGate` (`P2`).
   - **`TRANSPORT != AUTHORIZATION`** — O fato de uma chamada trafegar pelo barramento Binder/AIDL (`com.arkhe.android.update`) nunca implica autorização de efeito ou elevação de privilégio.
 
-#### Registro Canônico de Contratos Android 17 Sincronizados (16 Artefatos Registrados)
+#### Registro Canônico de Contratos Android 17 Sincronizados (17 Artefatos Registrados)
 
 <!-- BEGIN: ANDROID17-REGISTERED-CONTRACTS -->
 | Chave no Registro | Identificador Canônico (`doc_id`) | Caminho no Repositório | Status / Papel Normativo |
@@ -503,6 +503,7 @@ Para impedir escalação estrutural de autoridade por design, os **8 recursos/op
 | `aos_bridge_mapping` | `ANDROID17-AOS-BRIDGE-MAPPING-v0.1` | `docs/contracts/android17-aos-bridge-mapping-v0.1.json` | `SPECIFIED_DRAFT` — Mapeamento normativo *fail-closed* para `AOS-AUTH-001`, `AOS-EFFECT-001` e `AOS-RECOVERY-001`. |
 | `spt_txn_issuance_schema` | `ARKHE-ANDROID17-SPT-TXN-ISSUANCE-v0.1` | `docs/contracts/android17-spt-txn-issuance-v0.1.schema.json` | `SPECIFIED_DRAFT` — Schema JSON Draft 2020-12 fechado (`additionalProperties: false`) para envelopes SPT-Txn. |
 | `gm45k_readonly_inventory_schema` | `GM45K-READONLY-INVENTORY-BUNDLE-SCHEMA` | `docs/contracts/gm45k-readonly-inventory-bundle-v0.1.schema.json` | `SPECIFIED_DRAFT` — Schema JSON Draft 2020-12 fechado (`additionalProperties: false`) para inventário somente leitura da referência GM45K. |
+| `homologation_envelope_schema` | `ARKHE-ANDROID17-HOMOLOGATION-ENVELOPE-v0.1` | `docs/contracts/android17-homologation-envelope-v0.1.schema.json` | `SPECIFIED_DRAFT` — Schema JSON Draft 2020-12 fechado (`additionalProperties: false`) do envelope de homologação individual Android 17 (`DOM-01..16`, `EV-01..18`, handoff `AACA`). |
 <!-- END: ANDROID17-REGISTERED-CONTRACTS -->
 
 ---

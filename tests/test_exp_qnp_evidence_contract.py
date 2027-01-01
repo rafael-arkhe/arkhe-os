@@ -984,6 +984,21 @@ def test_rejects_missing_mt50_boundary_and_postselected_or_bench_promotion(
             _valid_numerical_fem_record,
             lambda doc: doc.__setitem__("quantum_gate_fidelity_measured", True),
         ),
+        (
+            "unknown_device_domain_rejected",
+            _valid_fabricated_non_cis_device_record,
+            lambda doc: doc.__setitem__("device_domain", "UNDECLARED_OPTICAL_DOMAIN"),
+        ),
+        (
+            "missing_post_selected_regime_rejected",
+            _valid_fabricated_non_cis_device_record,
+            lambda doc: doc.pop("post_selected_regime"),
+        ),
+        (
+            "missing_optical_bench_only_rejected",
+            _valid_fabricated_non_cis_device_record,
+            lambda doc: doc.pop("optical_bench_only"),
+        ),
     ]
 
     for label, factory, mutator in negative_vectors:
@@ -999,20 +1014,30 @@ def test_rejects_missing_mt50_boundary_and_postselected_or_bench_promotion(
             f"FAIL_CLOSED: vetor negativo deveria ser rejeitado pelo schema ({label})"
         )
 
-    # Remoção da fronteira MT50apLf6HA do próprio schema deve falhar fechado na auditoria estrutural.
+    # Adulteração do const da fronteira MT50apLf6HA no próprio schema deve falhar fechado.
     target = tmp_path / SCHEMA_REL_PATH
     target.parent.mkdir(parents=True, exist_ok=True)
-    tampered_schema = copy.deepcopy(schema)
-    tampered_schema["x-arkhe-contract"]["boundary_non_duplication"].pop("hardware_rd")
-    tampered_schema["$defs"]["BoundaryNonDuplication"]["properties"].pop("hardware_rd_loop_id")
-    tampered_schema["$defs"]["BoundaryNonDuplication"]["required"].remove("hardware_rd_loop_id")
-    target.write_text(json.dumps(tampered_schema, indent=2), encoding="utf-8")
-
     prov_dst = tmp_path / PROVENANCE_SCHEMA_REL_PATH
     prov_dst.write_text(
         (REPO_ROOT / PROVENANCE_SCHEMA_REL_PATH).read_text(encoding="utf-8"),
         encoding="utf-8",
     )
+
+    wrong_const_schema = copy.deepcopy(schema)
+    wrong_const_schema["$defs"]["BoundaryNonDuplication"]["properties"]["hardware_rd_loop_id"][
+        "const"
+    ] = "WRONG-LOOP"
+    target.write_text(json.dumps(wrong_const_schema, indent=2), encoding="utf-8")
+
+    with pytest.raises(ValueError, match=r"hardware_rd_loop_id\.const"):
+        validate_exp_qnp_evidence_contract(tmp_path)
+
+    # Remoção da fronteira MT50apLf6HA do próprio schema deve falhar fechado na auditoria estrutural.
+    tampered_schema = copy.deepcopy(schema)
+    tampered_schema["x-arkhe-contract"]["boundary_non_duplication"].pop("hardware_rd")
+    tampered_schema["$defs"]["BoundaryNonDuplication"]["properties"].pop("hardware_rd_loop_id")
+    tampered_schema["$defs"]["BoundaryNonDuplication"]["required"].remove("hardware_rd_loop_id")
+    target.write_text(json.dumps(tampered_schema, indent=2), encoding="utf-8")
 
     with pytest.raises(ValueError, match="MT50apLf6HA"):
         validate_exp_qnp_evidence_contract(tmp_path)

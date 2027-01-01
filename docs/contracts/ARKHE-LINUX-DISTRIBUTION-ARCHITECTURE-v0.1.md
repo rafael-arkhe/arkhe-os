@@ -341,6 +341,7 @@ Este documento atua como especificação-raiz da distribuição `ARKHE-LINUX` na
 | **DNS 5/5 — Plano de Validação em VM (`P4`, `P6`)** | `ARKHE-LINUX-DNS-VALIDATION-PLAN-v0.1` | `docs/contracts/ARKHE-LINUX-DNS-VALIDATION-PLAN-v0.1.md` | `tests/test_arkhe_linux_dns_validation_plan.py` |
 | **Governança `P7`/`P8` e Política MAC (`P3`, `P4`, `P7`, `P8`)** | `ARKHE-LINUX-GOVERNANCE-AND-MAC-POLICY-CONTRACT-v0.1` | `docs/contracts/ARKHE-LINUX-GOVERNANCE-AND-MAC-POLICY-CONTRACT-v0.1.md` | `docs/contracts/arkhe-linux-governance-mac-bridge-v0.1.json` |
 | **Empacotamento, Repositório APT e Supply Chain (`P5`, `P6`)** | `ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1` | `docs/contracts/ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md` | Consolida `#562`/`#566`; `tests/test_arkhe_linux_packaging_supply_chain_contract.py` |
+| **Atualização A/B, Recuperação e Variantes `EDGE`/`WSL` (`P2`, `P5`, `P6`, `P7`)** | `ARKHE-LINUX-UPDATE-RECOVERY-AND-VARIANTS-CONTRACT-v0.1` | `docs/contracts/ARKHE-LINUX-UPDATE-RECOVERY-AND-VARIANTS-CONTRACT-v0.1.md` | `docs/contracts/AOS-RECOVERY-001.schema.json` (*read-only*); cobre `AL-B08`/`AL-B09`; `tests/test_arkhe_linux_update_recovery_variants_contract.py` |
 <!-- END: AL-CHILD-CONTRACTS -->
 
 ### 12.1 Artefatos Normativos de Boot (`P1`, `P2`) em Rascunho (`SPECIFIED_DRAFT`)

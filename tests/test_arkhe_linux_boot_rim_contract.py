@@ -30,6 +30,7 @@ RIM_CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRIT
 RIM_SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json")
 PCR_PROFILE_REL_PATH = Path("docs/contracts/ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md")
 BOOT_CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md")
+BOOT_MATRIX_REL_PATH = Path("docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json")
 
 REQUIRED_NINE_STATES: tuple[str, ...] = (
     "UNVERIFIED",
@@ -167,6 +168,7 @@ REQUIRED_RIM_TECHNICAL_TOKENS: tuple[str, ...] = (
 )
 
 FORBIDDEN_PREMATURE_CLAIMS: tuple[str, ...] = (
+    "PCR_PROFILE=NOT_SPECIFIED",
     "PCR_PROFILE=FROZEN",
     "TPM_PROFILE=FROZEN",
     "ATTESTATION=IMPLEMENTED",
@@ -276,12 +278,8 @@ def validate_rim_document_content(rim_content: str, boot_content: str) -> None:
         if critical_lock not in boot_content:
             errors.append(f"trava crítica ausente no contrato de boot: {critical_lock}")
 
-    if "PCR_PROFILE=NOT_SPECIFIED" in rim_content:
-        errors.append("contradição proibida detectada no RIM: PCR_PROFILE=NOT_SPECIFIED")
     if "PCR_PROFILE=NOT_SPECIFIED" in boot_content:
-        errors.append(
-            "contradição proibida detectada no contrato de boot: PCR_PROFILE=NOT_SPECIFIED"
-        )
+        errors.append("contrato de boot não pode manter PCR_PROFILE=NOT_SPECIFIED")
 
     for forbidden in FORBIDDEN_PREMATURE_CLAIMS:
         if forbidden in rim_content:
@@ -1295,3 +1293,38 @@ def test_boot_rim_json_schema_fail_closed() -> None:
         assert not validator.is_valid(missing_ev), (
             f"FAIL_CLOSED: remoção do campo obrigatório {field_name} deveria invalidar o schema"
         )
+
+
+def test_rim_four_boot_artifacts_pcr_profile_parity_and_fail_closed_verdict() -> None:
+    """Confirma paridade PCR_PROFILE=SPECIFIED_DRAFT nos 4 artefatos de boot e INDETERMINATE sob SPECIFIED_DRAFT/NOT_FROZEN."""
+    for rel in (PCR_PROFILE_REL_PATH, BOOT_CONTRACT_REL_PATH, RIM_CONTRACT_REL_PATH):
+        text = (REPO_ROOT / rel).read_text(encoding="utf-8")
+        assert "PCR_PROFILE=SPECIFIED_DRAFT" in text
+        assert "TPM_PROFILE=NOT_FROZEN" in text
+        assert "ATTESTATION=NOT_IMPLEMENTED" in text
+        assert "PCR_PROFILE=NOT_SPECIFIED" not in text
+        assert "PCR_PROFILE=FROZEN" not in text
+
+    matrix = json.loads((REPO_ROOT / BOOT_MATRIX_REL_PATH).read_text(encoding="utf-8"))
+    assert matrix["mandatory_locks"]["PCR_PROFILE"] == "SPECIFIED_DRAFT"
+    assert matrix["mandatory_locks"]["TPM_PROFILE"] == "NOT_FROZEN"
+    assert matrix["mandatory_locks"]["ATTESTATION"] == "NOT_IMPLEMENTED"
+    assert matrix["architectures"]["x86_64"]["measured_boot"]["pcr_profile_status"] == (
+        "SPECIFIED_DRAFT"
+    )
+    assert matrix["reference_integrity_manifest"]["pcr_profile_status"] == "SPECIFIED_DRAFT"
+
+    # Avaliador em memória nunca promove SPECIFIED_DRAFT ou NOT_FROZEN para VERIFIED_WITHIN_SCOPE
+    for pcr_status, tpm_status in (
+        ("SPECIFIED_DRAFT", "NOT_FROZEN"),
+        ("SPECIFIED_DRAFT", "FROZEN"),
+        ("FROZEN", "NOT_FROZEN"),
+    ):
+        evidence, rim, nonce_hex = _build_synthetic_valid_bundle()
+        evidence["tpm_pcr_profile_status"] = pcr_status
+        rim["pcr_profile_status"] = pcr_status
+        evidence["tpm_profile_status"] = tpm_status
+        rim["tpm_profile_status"] = tpm_status
+        verdict = evaluate_boot_rim_state(evidence, rim, expected_nonce_hex=nonce_hex)
+        assert verdict == "INDETERMINATE"
+        assert verdict != "VERIFIED_WITHIN_SCOPE"

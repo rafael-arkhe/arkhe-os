@@ -26,6 +26,7 @@ import argparse
 import copy
 import hashlib
 import json
+import re
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -53,6 +54,10 @@ POST_G0_CONTRACTS: tuple[str, ...] = (
     "AOS-FS-001",
     "AOS-EVIDENCE-001",
 )
+POST_G0_CONTRACT_SCHEMAS: dict[str, str] = {
+    contract_id: f"docs/contracts/{contract_id}.schema.json" for contract_id in POST_G0_CONTRACTS
+}
+SHA256_PREFIXED_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 WAVE_2_TO_4_CONTRACTS: frozenset[str] = frozenset(
     {
         "AOS-PROC-001",
@@ -134,6 +139,18 @@ class VerificationReport:
         if self.self_test_summary is not None:
             payload["self_test_summary"] = self.self_test_summary
         return payload
+
+
+def _is_valid_sha256_prefixed(value: Any) -> bool:
+    return isinstance(value, str) and bool(SHA256_PREFIXED_RE.fullmatch(value))
+
+
+def compute_canonical_json_sha256(payload: Any) -> str:
+    """Calcula SHA-256 determinístico (`sha256:<hex>`) sobre JSON canônico compacto UTF-8."""
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode(
+        "utf-8"
+    )
+    return f"sha256:{hashlib.sha256(encoded).hexdigest()}"
 
 
 def _reject_non_finite_constant(token: str) -> Any:
@@ -554,7 +571,7 @@ def verify_post_g0_corpus_in_memory(
                 )
             )
 
-    # 3. Catálogo fechado das 40 fixtures AOS-FX-001..040.
+    # 3. Catálogo fechado das 40 fixtures AOS-FX-001..040 e digests canônicos dos 8 schemas.
     fixture_catalog = corpus.get("fixture_catalog")
     if not isinstance(fixture_catalog, list) or tuple(fixture_catalog) != REQUIRED_FIXTURES:
         violations.append(
@@ -565,6 +582,32 @@ def verify_post_g0_corpus_in_memory(
             )
         )
 
+    canonical_digests = corpus.get("canonical_digests")
+    declared_schema_digests = (
+        canonical_digests.get("schema_sha256")
+        if isinstance(canonical_digests, dict)
+        and isinstance(canonical_digests.get("schema_sha256"), dict)
+        else {}
+    )
+    if set(declared_schema_digests.keys()) != set(POST_G0_CONTRACT_SCHEMAS.values()):
+        violations.append(
+            Violation(
+                "POST_G0_SCHEMA_DIGEST_MISMATCH",
+                "canonical_digests.schema_sha256 deve listar exatamente os 8 schemas pós-G0",
+            )
+        )
+    for contract_id, rel_schema in POST_G0_CONTRACT_SCHEMAS.items():
+        live_digest = schema_sha256.get(contract_id)
+        declared_digest = declared_schema_digests.get(rel_schema)
+        if live_digest is not None and declared_digest != live_digest:
+            violations.append(
+                Violation(
+                    "POST_G0_SCHEMA_DIGEST_MISMATCH",
+                    f"digest SHA-256 divergente para {rel_schema}: "
+                    f"declarado={declared_digest!r}, calculado={live_digest!r}",
+                )
+            )
+
     # 4. Validação cruzada de cada caso de fixture contra o respectivo schema Draft 2020-12.
     cases_raw = corpus.get("cases")
     per_contract_counts: dict[str, dict[str, int]] = {
@@ -574,6 +617,8 @@ def verify_post_g0_corpus_in_memory(
     covered_pairs: set[tuple[str, str]] = set()
     cases_positive = 0
     cases_negative = 0
+    cases_passed = 0
+    cases_failed = 0
 
     if not isinstance(cases_raw, list) or len(cases_raw) == 0:
         violations.append(
@@ -594,6 +639,7 @@ def verify_post_g0_corpus_in_memory(
         seen_case_ids: set[str] = set()
         for idx, case in enumerate(cases_raw):
             if not isinstance(case, dict):
+                cases_failed += 1
                 violations.append(
                     Violation(
                         "FIXTURE_CASE_INVALID",
@@ -602,8 +648,10 @@ def verify_post_g0_corpus_in_memory(
                 )
                 continue
 
+            case_ok = True
             case_id = case.get("case_id")
             if not isinstance(case_id, str) or not case_id.strip():
+                case_ok = False
                 violations.append(
                     Violation(
                         "FIXTURE_CASE_INVALID",
@@ -612,6 +660,7 @@ def verify_post_g0_corpus_in_memory(
                 )
                 case_id = f"cases[{idx}]"
             elif case_id in seen_case_ids:
+                case_ok = False
                 violations.append(
                     Violation(
                         "FIXTURE_CASE_INVALID",
@@ -623,6 +672,7 @@ def verify_post_g0_corpus_in_memory(
 
             cid = case.get("contract_id")
             if not isinstance(cid, str) or cid not in POST_G0_CONTRACTS:
+                cases_failed += 1
                 violations.append(
                     Violation(
                         "CONTRACT_CATALOG_MISMATCH",
@@ -631,8 +681,9 @@ def verify_post_g0_corpus_in_memory(
                 )
                 continue
 
-            expected_schema_path = f"docs/contracts/{cid}.schema.json"
+            expected_schema_path = POST_G0_CONTRACT_SCHEMAS[cid]
             if case.get("schema_path") != expected_schema_path:
+                case_ok = False
                 violations.append(
                     Violation(
                         "FIXTURE_CASE_INVALID",
@@ -643,6 +694,7 @@ def verify_post_g0_corpus_in_memory(
 
             fx_id = case.get("fixture_id")
             if not isinstance(fx_id, str) or fx_id not in REQUIRED_FIXTURES:
+                cases_failed += 1
                 violations.append(
                     Violation(
                         "INCOMPLETE_FIXTURE_COVERAGE",
@@ -652,6 +704,7 @@ def verify_post_g0_corpus_in_memory(
                 continue
 
             if fx_id not in schema_declared_fixtures.get(cid, ()):
+                case_ok = False
                 violations.append(
                     Violation(
                         "CONTRACT_FIXTURE_CATALOG_MISMATCH",
@@ -661,6 +714,7 @@ def verify_post_g0_corpus_in_memory(
 
             test_level = case.get("test_level")
             if not isinstance(test_level, str) or test_level not in ALLOWED_TEST_LEVELS:
+                case_ok = False
                 violations.append(
                     Violation(
                         "FIXTURE_CASE_INVALID",
@@ -670,6 +724,7 @@ def verify_post_g0_corpus_in_memory(
 
             expected_valid = case.get("expected_valid")
             if not isinstance(expected_valid, bool):
+                cases_failed += 1
                 violations.append(
                     Violation(
                         "FIXTURE_CASE_INVALID",
@@ -680,6 +735,7 @@ def verify_post_g0_corpus_in_memory(
 
             payload = case.get("payload")
             if not isinstance(payload, dict):
+                cases_failed += 1
                 violations.append(
                     Violation(
                         "FIXTURE_CASE_INVALID",
@@ -687,6 +743,20 @@ def verify_post_g0_corpus_in_memory(
                     )
                 )
                 continue
+
+            declared_payload_sha = case.get("payload_sha256")
+            computed_payload_sha = compute_canonical_json_sha256(payload)
+            if not _is_valid_sha256_prefixed(declared_payload_sha) or (
+                declared_payload_sha != computed_payload_sha
+            ):
+                case_ok = False
+                violations.append(
+                    Violation(
+                        "POST_G0_DIGEST_MISMATCH",
+                        f"{case_id}: payload_sha256 divergente "
+                        f"(declarado={declared_payload_sha!r}, calculado={computed_payload_sha!r})",
+                    )
+                )
 
             covered_fixtures.add(fx_id)
             covered_pairs.add((cid, fx_id))
@@ -700,31 +770,39 @@ def verify_post_g0_corpus_in_memory(
 
             validator = validators.get(cid)
             if validator is None:
-                continue
-            errors = sorted(
-                validator.iter_errors(payload),
-                key=lambda err: (
-                    "/".join(str(p) for p in err.absolute_path),
-                    err.validator,
-                    err.message,
-                ),
-            )
-            is_valid = len(errors) == 0
-            if expected_valid and not is_valid:
-                first_err = errors[0].message
-                violations.append(
-                    Violation(
-                        "FIXTURE_EXPECTED_VALID_FAILED",
-                        f"{case_id}: fixture positiva falhou na validação de {cid}: {first_err}",
-                    )
+                case_ok = False
+            else:
+                errors = sorted(
+                    validator.iter_errors(payload),
+                    key=lambda err: (
+                        "/".join(str(p) for p in err.absolute_path),
+                        err.validator,
+                        err.message,
+                    ),
                 )
-            elif not expected_valid and is_valid:
-                violations.append(
-                    Violation(
-                        "FIXTURE_EXPECTED_INVALID_PASSED",
-                        f"{case_id}: fixture negativa foi aceita indevidamente por {cid}",
+                is_valid = len(errors) == 0
+                if expected_valid and not is_valid:
+                    case_ok = False
+                    first_err = errors[0].message
+                    violations.append(
+                        Violation(
+                            "FIXTURE_EXPECTED_VALID_FAILED",
+                            f"{case_id}: fixture positiva falhou na validação de {cid}: {first_err}",
+                        )
                     )
-                )
+                elif not expected_valid and is_valid:
+                    case_ok = False
+                    violations.append(
+                        Violation(
+                            "FIXTURE_EXPECTED_INVALID_PASSED",
+                            f"{case_id}: fixture negativa foi aceita indevidamente por {cid}",
+                        )
+                    )
+
+            if case_ok:
+                cases_passed += 1
+            else:
+                cases_failed += 1
 
     # 5. Cobertura integral dos 8 contratos, pares (contract_id, fixture_id) e 40 fixtures.
     for req_fx in REQUIRED_FIXTURES:
@@ -756,7 +834,17 @@ def verify_post_g0_corpus_in_memory(
                 )
 
     sorted_violations = _dedupe_and_sort_violations(violations)
-    passed = len(sorted_violations) == 0
+    passed = len(sorted_violations) == 0 and cases_failed == 0
+    ep_locks_snapshot = (
+        {
+            "epistemic_status": ep_locks.get("epistemic_status"),
+            "freeze_status": ep_locks.get("freeze_status"),
+            "homologation_status": ep_locks.get("homologation_status"),
+            "implementation_status": ep_locks.get("implementation_status"),
+        }
+        if isinstance(ep_locks, dict)
+        else {}
+    )
     return VerificationReport(
         mode="corpus",
         passed=passed,
@@ -768,10 +856,13 @@ def verify_post_g0_corpus_in_memory(
         fixture_catalog=REQUIRED_FIXTURES,
         violations=sorted_violations,
         coverage_summary={
+            "cases_failed": cases_failed,
             "cases_negative": cases_negative,
+            "cases_passed": cases_passed,
             "cases_positive": cases_positive,
-            "cases_total": cases_positive + cases_negative,
+            "cases_total": cases_passed + cases_failed,
             "contracts_count": len(POST_G0_CONTRACTS),
+            "epistemic_locks": ep_locks_snapshot,
             "fixtures_covered_count": len(covered_fixtures),
             "fixtures_expected_count": len(REQUIRED_FIXTURES),
             "per_contract_counts": per_contract_counts,
@@ -791,6 +882,25 @@ def verify_post_g0_corpus(repo_root: Path, corpus_path: Path) -> VerificationRep
         corpus_sha256=corpus_sha,
         schema_sha256=schema_sha256,
     )
+
+
+def verify_post_g0_fixtures(
+    repo_root: Path,
+    fixtures_path: Path | None = None,
+) -> VerificationReport:
+    """Interface pública estável para validação fail-closed do corpus pós-G0 (`AOS-FX-001..040`)."""
+    resolved_root = repo_root.resolve()
+    if not resolved_root.is_dir():
+        raise PostG0VerifierError(
+            "POST_G0_REPO_ROOT_INVALID",
+            f"raiz de repositório ausente ou inválida: {repo_root.as_posix()}",
+        )
+    target_fixtures = (
+        fixtures_path.resolve()
+        if fixtures_path is not None
+        else (resolved_root / DEFAULT_CORPUS_REL)
+    )
+    return verify_post_g0_corpus(resolved_root, target_fixtures)
 
 
 def run_self_test(repo_root: Path, corpus_path: Path) -> VerificationReport:

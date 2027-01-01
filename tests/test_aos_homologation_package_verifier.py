@@ -13,6 +13,7 @@ Valida o verificador CLI determinístico offline de `AOS-HOMOLOGATION-PACKAGE-v0
 
 from __future__ import annotations
 
+import ast
 import copy
 import hashlib
 import json
@@ -32,6 +33,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import verify_aos_homologation_package as verifier  # noqa: E402
+import verify_aos_post_g0_fixtures as post_g0_verifier  # noqa: E402
 
 SCRIPT_PATH = REPO_ROOT / "scripts/verify_aos_homologation_package.py"
 SCHEMA_PATH = REPO_ROOT / verifier.DEFAULT_SCHEMA_REL
@@ -912,3 +914,75 @@ def test_post_g0_cli_rejects_missing_bom_duplicate_keys_and_tampered_corpus(
     tampered_payload = json.loads(proc_tampered.stdout)
     assert tampered_payload["passed"] is False
     assert tampered_payload["status"] == "REJECTED_FAIL_CLOSED"
+
+
+def test_homologation_delegates_post_g0_to_single_engine(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Teste consumidor obrigatório: garante delegação ao motor único sem redefinir POST_G0_CONTRACT_SCHEMAS."""
+    # 1. Contrato público estável no módulo canônico.
+    _require(
+        hasattr(post_g0_verifier, "POST_G0_CONTRACT_SCHEMAS"),
+        "verify_aos_post_g0_fixtures deve expor POST_G0_CONTRACT_SCHEMAS",
+    )
+    _require(
+        callable(getattr(post_g0_verifier, "verify_post_g0_fixtures", None)),
+        "verify_aos_post_g0_fixtures deve expor função pública verify_post_g0_fixtures",
+    )
+
+    # 2. verify_aos_homologation_package.py não pode redefinir POST_G0_CONTRACT_SCHEMAS.
+    tree = ast.parse(SCRIPT_PATH.read_text(encoding="utf-8"), filename=str(SCRIPT_PATH))
+    redefined_targets: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id == "POST_G0_CONTRACT_SCHEMAS":
+                    redefined_targets.append(target.id)
+        elif isinstance(node, ast.AnnAssign):
+            if isinstance(node.target, ast.Name) and node.target.id == "POST_G0_CONTRACT_SCHEMAS":
+                redefined_targets.append(node.target.id)
+    _require(
+        not redefined_targets,
+        "verify_aos_homologation_package.py não deve redefinir POST_G0_CONTRACT_SCHEMAS",
+    )
+    _require(
+        verifier.POST_G0_CONTRACT_SCHEMAS is post_g0_verifier.POST_G0_CONTRACT_SCHEMAS,
+        "verify_aos_homologation_package.POST_G0_CONTRACT_SCHEMAS deve referenciar o mesmo objeto canônico",
+    )
+
+    # 3. Delegação efetiva ao motor único em verify_aos_post_g0_fixtures.verify_post_g0_fixtures.
+    calls: list[tuple[Path, Path | None]] = []
+    original_verify = post_g0_verifier.verify_post_g0_fixtures
+
+    def _spy_verify(
+        repo_root: Path,
+        fixtures_path: Path | None = None,
+    ) -> post_g0_verifier.VerificationReport:
+        calls.append((repo_root, fixtures_path))
+        return original_verify(repo_root, fixtures_path=fixtures_path)
+
+    monkeypatch.setattr(post_g0_verifier, "verify_post_g0_fixtures", _spy_verify)
+    delegated_report = verifier.verify_post_g0_fixtures(REPO_ROOT)
+
+    _require(
+        len(calls) == 1,
+        f"verify_aos_homologation_package.verify_post_g0_fixtures deve delegar exatamente 1 vez "
+        f"para verify_aos_post_g0_fixtures.verify_post_g0_fixtures (chamadas={len(calls)})",
+    )
+    _require(delegated_report.passed is True, "delegação pós-G0 deve passar no corpus canônico")
+
+    canonical_report = original_verify(REPO_ROOT)
+    summary = delegated_report.post_g0_fixtures_summary or {}
+    cov = canonical_report.coverage_summary or {}
+    _require(
+        summary.get("corpus_sha256") == canonical_report.corpus_sha256,
+        "corpus_sha256 delegado deve coincidir com o motor canônico",
+    )
+    _require(
+        summary.get("cases_total") == cov.get("cases_total"),
+        "cases_total delegado deve coincidir com o motor canônico",
+    )
+    _require(
+        summary.get("fixtures_count") == cov.get("fixtures_covered_count"),
+        "fixtures_count delegado deve coincidir com o motor canônico",
+    )

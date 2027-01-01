@@ -3,6 +3,7 @@
   "schema_version": "arkhe.exp.nanophotonics.devices.v0.1",
   "version": "0.1.0",
   "status": "SPECIFIED_DRAFT",
+  "authority_eligible": false,
   "title": "ARKHE-EXP-NANOPHOTONICS-DEVICES-CONTRACT-v0.1 — Contrato Unificado de Dispositivos de Nanofotônica Experimental (Frentes 2, 4, 5, 7, 8, 19, 20 e 25)",
   "description": "Contrato normativo fail-closed que registra e separa epistemicamente as Frentes 2 (Diamante NV — FEM), 4 (Roteadores de Cor DL TiO2/HfO2 em CIS — substrato de quartzo vs. Sony IMX214 integrado), 5 (Laje PhC a-Si SP-BIC + Mie/Q-BIC — dispositivo 1D fabricado vs. variante circular 2D FEM), 7 (Fusão time-bin reconfigurável em fibra telecom — pós-selecionada 50%), 8 (LCOS-SLM UV 411 nm — bancada CMOS/Mach-Zehnder vs. escala 100x100 puramente numérica), 19 (Gating óptico pulsado em QD InAs/GaAs — micro-PL criogênica 3,7 K), 20 (Acoplador tridente 3D Si3N4 — janelas estreitas com fibras com lente vs. FDTD/FAU e fora de empacotamento qualificado/CPO) e 25 (Lente zoom eletro-molhável + metalente Si em 940 nm — banda estreita 930-950 nm), impedindo promoção implícita de nível de evidência ou conflação de métricas entre regimes.",
   "source_artifact": "artifacts/7d5b2382-977a-4842-aa24-d0942a41c5bc/experimental-quantum-nanophotonics-baseline-audit.md",
@@ -64,7 +65,8 @@
       "UV_LCOS_100X100_NUMERICAL_AS_EXPERIMENTAL",
       "QD_CRYO_MICRO_PL_AS_INTEGRATED_DETERMINISTIC_SOURCE",
       "SI3N4_TRIDENT_LENSED_FIBER_AS_CONTINUOUS_FDTD_OR_QUALIFIED_PACKAGING_CPO",
-      "ELECTROWETTING_METALENS_940NM_AS_WHITE_LIGHT_ACHROMATIC_OR_AGING_VALIDATED"
+      "ELECTROWETTING_METALENS_940NM_AS_WHITE_LIGHT_ACHROMATIC_OR_AGING_VALIDATED",
+      "AUTHORITY_ELIGIBLE"
     ]
   },
   "fronts": {
@@ -78,6 +80,7 @@
       "evidence_tier": "NUMERICAL_FEM",
       "device_fabricated": false,
       "experimental_snr_measured": false,
+      "simulation_equals_hardware": false,
       "optical_architecture": {
         "emitter": "centro NV em diamante",
         "collection_structures": [

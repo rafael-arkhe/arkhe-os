@@ -148,6 +148,24 @@ EXPECTED_CIS_PHOTORESPONSE_GAINS: dict[str, tuple[float, float]] = {
     "G": (43.0, 570.0),
     "B": (52.0, 440.0),
 }
+REQUIRED_JOINT_PRODUCT_AXES: tuple[str, ...] = (
+    "rate_or_first_lens_brightness",
+    "fidelity_or_indistinguishability",
+    "coupling_efficiency_or_loss_db",
+)
+EXPECTED_F19_FIRST_LENS_BRIGHTNESS_PCT_MAX = 21.0
+EXPECTED_F19_P_CHARGE_PCT_RANGE: tuple[float, float] = (64.0, 75.0)
+EXPECTED_F19_COUPLING_REGIME = "cryogenic_micro_pl_first_lens_only"
+EXPECTED_F20_COUPLING_LOSSES_DB: dict[str, float] = {
+    "window_1045_1085_nm": 1.09,
+    "window_770_780_nm": 1.41,
+}
+EXPECTED_FORBIDDEN_CLAIM_JOINT_PRODUCT = (
+    "SINGLE_AXIS_QUBIT_SOURCE_OPTIMIZATION_AS_SCALABLE_PRODUCTION"
+)
+EXPECTED_FORBIDDEN_CLAIM_CRYO_FDTD_SOURCE = (
+    "FDTD_OR_CRYO_MICRO_PL_AS_SCALABLE_INTEGRATED_QUBIT_SOURCE"
+)
 
 
 def _fail(message: str) -> None:
@@ -179,6 +197,53 @@ def _load_contract(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
         _fail(f"contrato ausente em {CONTRACT_REL_PATH.as_posix()}.")
     raw = json.loads(path.read_text(encoding="utf-8"))
     return _require_dict(raw, "$")
+
+
+def validate_joint_product_triad(
+    payload: dict[str, Any],
+    path: str,
+    *,
+    is_policy: bool = False,
+) -> None:
+    """Validador puro fail-closed para a tríade de Produto Conjunto (Taxa x Fidelidade x Acoplamento).
+
+    Seguro sob `python3 -O`: rejeita via `ValueError("FAIL_CLOSED: ...")` sem usar `assert`.
+    Quando `is_policy=True`, valida a declaração normativa dos 3 eixos em `required_axes`.
+    Quando `is_policy=False`, valida a presença não vazia dos 3 eixos no relatório e bloqueia
+    otimização de eixo único ou promoção de micro-PL criogênica / FDTD a fonte integrada escalável.
+    """
+    node = _require_dict(payload, path)
+    _require_bool(
+        node.get("single_axis_optimization_prohibited"),
+        True,
+        f"{path}.single_axis_optimization_prohibited",
+    )
+    _require_bool(
+        node.get("fdtd_or_cryogenic_micro_pl_is_not_scalable_integrated_source"),
+        True,
+        f"{path}.fdtd_or_cryogenic_micro_pl_is_not_scalable_integrated_source",
+    )
+
+    if is_policy:
+        axes = node.get("required_axes")
+        if not isinstance(axes, list) or set(axes) != set(REQUIRED_JOINT_PRODUCT_AXES):
+            _fail(
+                f"{path}.required_axes deve exigir exatamente os 3 eixos "
+                f"{list(REQUIRED_JOINT_PRODUCT_AXES)}; obtido {axes!r}."
+            )
+    else:
+        for axis in REQUIRED_JOINT_PRODUCT_AXES:
+            axis_val = node.get(axis)
+            if not isinstance(axis_val, dict) or not axis_val:
+                _fail(
+                    f"{path}.{axis} é obrigatório e deve ser um objeto JSON não vazio "
+                    "(tríade Taxa x Fidelidade x Acoplamento)."
+                )
+        _require_bool(
+            node.get("scalable_integrated_source_claimed"),
+            False,
+            f"{path}.scalable_integrated_source_claimed",
+        )
 
 
 def _validate_front_2_nv(front_2: dict[str, Any]) -> None:

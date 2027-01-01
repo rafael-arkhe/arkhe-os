@@ -24,6 +24,8 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md")
 DEPRECATED_DUPLICATE_REL_PATH = Path("docs/contracts/ARKHE-LINUX-PACKAGE-REPO-CONTRACT-v0.1.md")
+KDOC15_REF_REL_PATH = Path("docs/contracts/ARKHE-OS-KERNEL-REPRODUCIBLE-BUILD-SPEC-v0.1.md")
+HOMOLOGATION_PACKAGE_REF_REL_PATH = Path("docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.md")
 
 GLOBAL_ACCEPT_CRITERION = (
     "ACCEPT_ARTIFACT = SignatureValid ∧ DigestMatchesIndex ∧ FreshnessValid ∧ "
@@ -82,6 +84,12 @@ REQUIRED_CORE_TOKENS: tuple[str, ...] = (
     "packaging/debian/control",
     "packaging/debian/rules",
     ".github/workflows/packaging.yml",
+    ".github/workflows/contracts-guard.yml",
+    "KDOC-15",
+    "ARKHE-OS-KERNEL-REPRODUCIBLE-BUILD-SPEC-v0.1",
+    "docs/contracts/ARKHE-OS-KERNEL-REPRODUCIBLE-BUILD-SPEC-v0.1.md",
+    "AOS-HOMOLOGATION-PACKAGE-v0.1",
+    "docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.md",
     "DEB822",
     "version clobbering",
     "<= 14 dias",
@@ -133,6 +141,14 @@ REQUIRED_SEMANTIC_PATTERNS: tuple[tuple[str, str], ...] = (
     (
         "proibição de pacotes AGI.go em ARKHE-RECOVERY",
         r"(?i)ARKHE-RECOVERY[^\n]*sem pacotes[^\n]*AGI\.go",
+    ),
+    (
+        "vínculo read-only com KDOC-15",
+        r"(?i)read-only[^\n]*KDOC-15",
+    ),
+    (
+        "vínculo read-only com AOS-HOMOLOGATION-PACKAGE-v0.1",
+        r"(?i)read-only[^\n]*AOS-HOMOLOGATION-PACKAGE-v0\.1",
     ),
 )
 
@@ -381,6 +397,9 @@ def test_fails_closed_when_document_empty(tmp_path: Path) -> None:
         "TESTS=NOT_RUN",
         "IMPLEMENTATION=NOT_AUTHORIZED",
         "FREEZE=NOT_AUTHORIZED",
+        "KDOC-15",
+        "ARKHE-OS-KERNEL-REPRODUCIBLE-BUILD-SPEC-v0.1",
+        "AOS-HOMOLOGATION-PACKAGE-v0.1",
     ],
 )
 def test_fails_closed_when_critical_token_removed(
@@ -482,3 +501,13 @@ def test_fails_closed_when_redundant_package_repo_contract_reintroduced(tmp_path
 
     with pytest.raises(ValueError, match="contrato redundante #566 reintroduzido"):
         validate_arkhe_linux_packaging_supply_chain_contract(tmp_path)
+
+
+def test_referenced_kdoc15_and_homologation_contracts_exist_on_disk() -> None:
+    """Os documentos referenciados em modo read-only (KDOC-15 e AOS-HOMOLOGATION) devem existir."""
+    for rel_path in (KDOC15_REF_REL_PATH, HOMOLOGATION_PACKAGE_REF_REL_PATH):
+        target = REPO_ROOT / rel_path
+        assert target.is_file(), f"FAIL_CLOSED: contrato referenciado ausente: {rel_path}"
+        assert target.read_text(encoding="utf-8").strip(), (
+            f"FAIL_CLOSED: contrato referenciado vazio: {rel_path}"
+        )

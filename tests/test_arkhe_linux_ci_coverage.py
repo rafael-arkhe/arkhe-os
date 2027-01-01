@@ -30,6 +30,8 @@ ARKHE_LINUX_CLI_VERIFIER = REPO_ROOT / ARKHE_LINUX_CLI_VERIFIER_REL_PATH
 ARKHE_LINUX_DISK_GLOB = "test_arkhe_linux_*.py"
 ARKHE_LINUX_CI_PATTERN = "test_arkhe_linux*.py"
 ARKHE_LINUX_WORKFLOW_PATH_GLOB = "tests/test_arkhe_linux*.py"
+PACKAGING_WORKFLOW_PATH_GLOB = "packaging/**"
+PACKAGING_CONTRACT_SUITE_REL_PATH = "tests/test_arkhe_linux_packaging_supply_chain_contract.py"
 
 
 def _discover_arkhe_linux_suites_on_disk() -> list[str]:
@@ -166,6 +168,48 @@ def test_contracts_guard_triggers_include_arkhe_linux_glob() -> None:
             f"FAIL_CLOSED: gatilho `on.{trigger}.paths` de contracts-guard.yml não inclui "
             f"`{ARKHE_LINUX_WORKFLOW_PATH_GLOB}`: {paths!r}"
         )
+
+
+def test_contracts_guard_triggers_on_packaging_changes() -> None:
+    """Garante que alterações em `packaging/**` acionam `contracts-guard.yml` (contrato e locks)."""
+    workflow_text = CONTRACTS_GUARD_WORKFLOW.read_text(encoding="utf-8")
+    real_packaging_files = (
+        "packaging/debian/control",
+        "packaging/debian/rules",
+    )
+    for rel_path in real_packaging_files:
+        assert (REPO_ROOT / rel_path).is_file(), (
+            f"FAIL_CLOSED: artefato real de packaging ausente em disco: {rel_path}"
+        )
+
+    for trigger in ("push", "pull_request"):
+        paths = _extract_trigger_paths(workflow_text, trigger)
+        assert PACKAGING_WORKFLOW_PATH_GLOB in paths, (
+            f"FAIL_CLOSED: gatilho `on.{trigger}.paths` de contracts-guard.yml não inclui "
+            f"`{PACKAGING_WORKFLOW_PATH_GLOB}`: {paths!r}"
+        )
+        paths_without_packaging = tuple(p for p in paths if p != PACKAGING_WORKFLOW_PATH_GLOB)
+        for rel_path in real_packaging_files:
+            assert any(fnmatch.fnmatch(rel_path, pat) for pat in paths), (
+                f"FAIL_CLOSED: `{rel_path}` não é coberto por `on.{trigger}.paths`."
+            )
+            assert not any(fnmatch.fnmatch(rel_path, pat) for pat in paths_without_packaging), (
+                f"FAIL_CLOSED: mutação negativa inválida — remover `{PACKAGING_WORKFLOW_PATH_GLOB}` "
+                f"de `on.{trigger}.paths` deveria deixar `{rel_path}` descoberto."
+            )
+
+    patterns = _extract_contracts_guard_patterns(workflow_text)
+    selected = _select_suites_by_tests_dir_patterns(patterns)
+    assert PACKAGING_CONTRACT_SUITE_REL_PATH in selected, (
+        "FAIL_CLOSED: suíte de empacotamento ausente da seleção de `contracts-guard.yml`: "
+        f"{PACKAGING_CONTRACT_SUITE_REL_PATH}"
+    )
+
+    expected_cmd = f"python3 -O {ARKHE_LINUX_CLI_VERIFIER_REL_PATH} --self-test --check-locks"
+    assert expected_cmd in workflow_text, (
+        "FAIL_CLOSED: verificador CLI `--check-locks` ausente em `contracts-guard.yml` "
+        f"(esperado `{expected_cmd}`)."
+    )
 
 
 def test_python_lint_contract_suites_cover_all_arkhe_linux_suites() -> None:

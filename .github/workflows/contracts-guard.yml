@@ -30,6 +30,7 @@ on:
       - 'scripts/verify_aos_homologation_package.py'
       - 'scripts/verify_asi_control_conformance.py'
       - 'scripts/verify_gm45k_readonly_inventory.py'
+      - 'scripts/verify_kernel_decisions_gate.py'
       - 'scripts/verify_windows11_qualification_gate.py'
       - 'tools/juno_wss_conformance.py'
       - 'tools/scripts/verify_aos_json_c14n_1.py'
@@ -63,6 +64,7 @@ on:
       - 'scripts/verify_aos_homologation_package.py'
       - 'scripts/verify_asi_control_conformance.py'
       - 'scripts/verify_gm45k_readonly_inventory.py'
+      - 'scripts/verify_kernel_decisions_gate.py'
       - 'scripts/verify_windows11_qualification_gate.py'
       - 'tools/juno_wss_conformance.py'
       - 'tools/scripts/verify_aos_json_c14n_1.py'
@@ -156,6 +158,9 @@ jobs:
 
       - name: Run GM45K read-only inventory verifier self-test (fail-closed)
         run: python3 -O scripts/verify_gm45k_readonly_inventory.py --self-test --json
+
+      - name: Run kernel open decisions gate verifier self-test (fail-closed)
+        run: python3 -O scripts/verify_kernel_decisions_gate.py --self-test --json
 
       - name: Run Windows 11 & WSL2 qualification gate verifier self-test (fail-closed)
         run: python3 -O scripts/verify_windows11_qualification_gate.py --self-test --json

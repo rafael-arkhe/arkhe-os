@@ -24,7 +24,8 @@
       "docs/contracts/AOS-EFFECT-001.schema.json",
       "docs/contracts/AOS-RECOVERY-001.schema.json",
       "docs/contracts/AOS-IDENTITY-BINDING-001.schema.json",
-      "docs/contracts/AOS-BOOT-001.schema.json"
+      "docs/contracts/AOS-BOOT-001.schema.json",
+      "docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json"
     ],
     "consumer_guard_test": "tests/test_android17_cross_contract_id_registry.py"
   },
@@ -108,6 +109,11 @@
       "doc_id": "GM45K-READONLY-INVENTORY-BUNDLE-SCHEMA",
       "path": "docs/contracts/gm45k-readonly-inventory-bundle-v0.1.schema.json",
       "role": "Schema JSON Draft 2020-12 fechado (additionalProperties: false) para o pacote de evidências de inventário estritamente somente leitura via ADB/Fastboot do dispositivo de referência GM45K, acompanhando gm45k_baseline e preservando DEVICE_TARGET_NOT_SELECTED nos contratos genéricos da Fase 1."
+    },
+    "homologation_envelope_schema": {
+      "doc_id": "ARKHE-ANDROID17-HOMOLOGATION-ENVELOPE-v0.1",
+      "path": "docs/contracts/android17-homologation-envelope-v0.1.schema.json",
+      "role": "Schema JSON Draft 2020-12 fechado (additionalProperties: false) do envelope de homologação individual Android 17 (PR2 de AND-B15/AND-B16), vinculando DOM-01..DOM-16, EV-01..EV-18, handoff independente AACA (u9d5cRrs1Gw) e referência somente leitura a AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json (dHi93Ie89Sc), preservando DEVICE_TARGET_NOT_SELECTED e HOMOLOGATION_NOT_ESTABLISHED."
     }
   },
   "invariant_namespaces": [

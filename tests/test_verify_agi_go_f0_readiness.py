@@ -349,6 +349,91 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
                     codes = {v["code"] for v in payload["violations"]}
                     self.assertIn("DEPENDENCY_MISSING", codes)
 
+    def test_rejects_epistemic_label_and_aaca_auto_homologation_drift(self) -> None:
+        evidence_schema_rel = verifier.EVIDENCE_REPLAY_SCHEMA_REL
+
+        # 1. Drift em properties.epistemic_label.enum (SPECIFIED -> SPECIFIED_DRAFT) via CLI -O.
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = self._stage_clean_workspace(tmp_dir)
+            schema_path = tmp_root / evidence_schema_rel
+            doc = json.loads(schema_path.read_text(encoding="utf-8"))
+            doc["properties"]["epistemic_label"]["enum"] = [
+                "SPECIFIED_DRAFT" if item == "SPECIFIED" else item
+                for item in doc["properties"]["epistemic_label"]["enum"]
+            ]
+            schema_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+            proc = _run_cli_optimized("--repo-root", str(tmp_root), "--json")
+            self.assertEqual(proc.returncode, 1)
+            payload = json.loads(proc.stdout)
+            self.assertFalse(payload["passed"])
+            self.assertEqual(payload["status"], "REJECTED_FAIL_CLOSED")
+            codes = {v["code"] for v in payload["violations"]}
+            self.assertIn("SCHEMA_METADATA_MISMATCH", codes)
+            self.assertTrue(
+                any(
+                    "properties.epistemic_label.enum" in v["message"] for v in payload["violations"]
+                )
+            )
+
+        # 2. Mistura de vocabulário AACA (HOMOLOGATED) em properties.epistemic_label.enum.
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = self._stage_clean_workspace(tmp_dir)
+            schema_path = tmp_root / evidence_schema_rel
+            doc = json.loads(schema_path.read_text(encoding="utf-8"))
+            doc["properties"]["epistemic_label"]["enum"].append("HOMOLOGATED")
+            schema_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+            report = verifier.verify_f0_readiness(tmp_root)
+            self.assertFalse(report.passed)
+            codes = {v.code for v in report.violations}
+            self.assertIn("SCHEMA_METADATA_MISMATCH", codes)
+
+        # 3. Auto-homologação AACA habilitada (auto_homologation_allowed=True) via CLI -O.
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = self._stage_clean_workspace(tmp_dir)
+            schema_path = tmp_root / evidence_schema_rel
+            doc = json.loads(schema_path.read_text(encoding="utf-8"))
+            doc["x-aos-contract"]["aaca_epistemic_mapping"]["auto_homologation_allowed"] = True
+            schema_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+            proc = _run_cli_optimized("--repo-root", str(tmp_root), "--json")
+            self.assertEqual(proc.returncode, 1)
+            payload = json.loads(proc.stdout)
+            self.assertFalse(payload["passed"])
+            self.assertEqual(payload["status"], "REJECTED_FAIL_CLOSED")
+            codes = {v["code"] for v in payload["violations"]}
+            self.assertIn("SCHEMA_METADATA_MISMATCH", codes)
+            self.assertTrue(
+                any("auto_homologation_allowed" in v["message"] for v in payload["violations"])
+            )
+
+        # 4. Ausência do bloco x-aos-contract.aaca_epistemic_mapping.
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = self._stage_clean_workspace(tmp_dir)
+            schema_path = tmp_root / evidence_schema_rel
+            doc = json.loads(schema_path.read_text(encoding="utf-8"))
+            del doc["x-aos-contract"]["aaca_epistemic_mapping"]
+            schema_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+            report = verifier.verify_f0_readiness(tmp_root)
+            self.assertFalse(report.passed)
+            codes = {v.code for v in report.violations}
+            self.assertIn("SCHEMA_METADATA_MISMATCH", codes)
+
+        # 5. Drift em matrix.epistemic_ladder divergindo do schema.
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = self._stage_clean_workspace(tmp_dir)
+            matrix_path = tmp_root / verifier.ADVERSARIAL_MATRIX_REL
+            matrix_doc = json.loads(matrix_path.read_text(encoding="utf-8"))
+            matrix_doc["epistemic_ladder"] = list(reversed(matrix_doc["epistemic_ladder"]))
+            matrix_path.write_text(json.dumps(matrix_doc, indent=2), encoding="utf-8")
+
+            report = verifier.verify_f0_readiness(tmp_root)
+            self.assertFalse(report.passed)
+            codes = {v.code for v in report.violations}
+            self.assertIn("SCHEMA_METADATA_MISMATCH", codes)
+
     def test_contracts_guard_workflow_wires_verifier_and_unittest_suite(self) -> None:
         workflow = WORKFLOW_PATH.read_text(encoding="utf-8")
         for required_token in (

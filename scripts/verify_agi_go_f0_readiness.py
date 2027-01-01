@@ -60,12 +60,14 @@ BASELINE_DOC_REL = Path("docs/ARKHE-AGI-GO-V0.1-BASELINE.md")
 ADVERSARIAL_MATRIX_REL = Path("docs/contracts/agi-go-adversarial-matrix-v0.1.json")
 CONTRACTS_DIR_REL = Path("docs/contracts")
 
+EVIDENCE_REPLAY_SCHEMA_REL = "docs/contracts/AGI-GO-EVIDENCE-REPLAY-001.schema.json"
+
 EXPECTED_AGI_GO_SCHEMAS: tuple[str, ...] = (
     "docs/contracts/AGI-GO-CHANGE-APPROVAL-001.schema.json",
     "docs/contracts/AGI-GO-COGNITIVE-DELEGATION-001.schema.json",
     "docs/contracts/AGI-GO-CONTAINMENT-SIGNAL-001.schema.json",
     "docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json",
-    "docs/contracts/AGI-GO-EVIDENCE-REPLAY-001.schema.json",
+    EVIDENCE_REPLAY_SCHEMA_REL,
     "docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json",
     "docs/contracts/AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json",
     "docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json",
@@ -365,6 +367,7 @@ def scan_go_files_recursive(repo_root: Path) -> tuple[str, ...]:
 
 def check_closed_schema_inventory(
     repo_root: Path,
+    matrix_doc: dict[str, Any] | None = None,
 ) -> tuple[CheckResult, tuple[dict[str, Any], ...]]:
     """Verificação 1: inventário fechado dos 8 schemas AGI-GO, Draft 2020-12 e `x-aos-contract`."""
     violations: list[Violation] = []
@@ -492,6 +495,68 @@ def check_closed_schema_inventory(
                         f"encontrado {go_auth!r}",
                     )
                 )
+
+            if rel_path == EVIDENCE_REPLAY_SCHEMA_REL:
+                aaca_mapping = meta.get("aaca_epistemic_mapping")
+                if not isinstance(aaca_mapping, dict):
+                    violations.append(
+                        Violation(
+                            "SCHEMA_METADATA_MISMATCH",
+                            f"{rel_path}: bloco obrigatório "
+                            "`x-aos-contract.aaca_epistemic_mapping` ausente ou inválido",
+                        )
+                    )
+                else:
+                    auto_homolog = aaca_mapping.get("auto_homologation_allowed")
+                    if auto_homolog is not False:
+                        violations.append(
+                            Violation(
+                                "SCHEMA_METADATA_MISMATCH",
+                                f"{rel_path}: x-aos-contract.aaca_epistemic_mapping."
+                                f"auto_homologation_allowed deve ser false, "
+                                f"encontrado {auto_homolog!r}",
+                            )
+                        )
+
+        if rel_path == EVIDENCE_REPLAY_SCHEMA_REL:
+            expected_ladder = (
+                matrix_doc.get("epistemic_ladder") if isinstance(matrix_doc, dict) else None
+            )
+            if (
+                not isinstance(expected_ladder, list)
+                or not expected_ladder
+                or not all(isinstance(item, str) and bool(item.strip()) for item in expected_ladder)
+            ):
+                violations.append(
+                    Violation(
+                        "SCHEMA_METADATA_MISMATCH",
+                        f"{ADVERSARIAL_MATRIX_REL.as_posix()}: `epistemic_ladder` ausente ou "
+                        f"inválido para paridade com {rel_path}",
+                    )
+                )
+            else:
+                props = schema_doc.get("properties")
+                epistemic_label_prop = (
+                    props.get("epistemic_label") if isinstance(props, dict) else None
+                )
+                observed_enum = (
+                    epistemic_label_prop.get("enum")
+                    if isinstance(epistemic_label_prop, dict)
+                    else None
+                )
+                if (
+                    not isinstance(observed_enum, list)
+                    or not all(isinstance(item, str) for item in observed_enum)
+                    or observed_enum != expected_ladder
+                ):
+                    violations.append(
+                        Violation(
+                            "SCHEMA_METADATA_MISMATCH",
+                            f"{rel_path}: properties.epistemic_label.enum ({observed_enum!r}) "
+                            f"diverge de {ADVERSARIAL_MATRIX_REL.as_posix()}#epistemic_ladder "
+                            f"({expected_ladder!r})",
+                        )
+                    )
 
         schema_records.append(
             {
@@ -903,7 +968,7 @@ def verify_f0_readiness(repo_root: Path = REPO_ROOT_DEFAULT) -> ReadinessReport:
     except AgiGoF0ReadinessError as exc:
         matrix_load_violations.append(Violation(exc.code, str(exc)))
 
-    schema_check, schema_records = check_closed_schema_inventory(resolved_root)
+    schema_check, schema_records = check_closed_schema_inventory(resolved_root, matrix_doc)
     lock_check = check_epistemic_lock_and_zero_go(resolved_root, matrix_doc)
     blockers_check, blocker_records, artifact_hashes = check_f0_blockers_b01_b05_inventory(
         resolved_root, matrix_doc
@@ -1033,6 +1098,29 @@ def _mutate_promote_b06_closed_verified(tmp_root: Path) -> None:
     )
 
 
+def _mutate_evidence_replay_epistemic_label_drift(tmp_root: Path) -> None:
+    schema_path = tmp_root / EVIDENCE_REPLAY_SCHEMA_REL
+    schema_doc, _ = load_strict_json_file(schema_path)
+    enum_values = schema_doc["properties"]["epistemic_label"]["enum"]
+    schema_doc["properties"]["epistemic_label"]["enum"] = [
+        "SPECIFIED_DRAFT" if item == "SPECIFIED" else item for item in enum_values
+    ]
+    schema_path.write_text(
+        json.dumps(schema_doc, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _mutate_aaca_auto_homologation_allowed(tmp_root: Path) -> None:
+    schema_path = tmp_root / EVIDENCE_REPLAY_SCHEMA_REL
+    schema_doc, _ = load_strict_json_file(schema_path)
+    schema_doc["x-aos-contract"]["aaca_epistemic_mapping"]["auto_homologation_allowed"] = True
+    schema_path.write_text(
+        json.dumps(schema_doc, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
 def _make_self_test_cases() -> tuple[tuple[str, bool, str | None, Callable[[Path], None]], ...]:
     return (
         ("clean_f0_baseline_passes", True, None, lambda _root: None),
@@ -1073,6 +1161,18 @@ def _make_self_test_cases() -> tuple[tuple[str, bool, str | None, Callable[[Path
             False,
             "BLOCKER_PREMATURE_PROMOTION",
             _mutate_promote_b06_closed_verified,
+        ),
+        (
+            "reject_evidence_replay_epistemic_label_drift",
+            False,
+            "SCHEMA_METADATA_MISMATCH",
+            _mutate_evidence_replay_epistemic_label_drift,
+        ),
+        (
+            "reject_aaca_auto_homologation_allowed",
+            False,
+            "SCHEMA_METADATA_MISMATCH",
+            _mutate_aaca_auto_homologation_allowed,
         ),
     )
 

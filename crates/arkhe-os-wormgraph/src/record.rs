@@ -423,6 +423,39 @@ pub enum EffectLedgerError {
     RevokedAtUse { effect_id: String, detail: String },
 }
 
+impl EffectLedgerError {
+    /// Mapeia o erro do ledger *fail-closed* para o código canônico literal P2 correspondente (`P4-R5`).
+    #[must_use]
+    pub fn p2_error_code(&self) -> Option<P2FailClosedErrorCode> {
+        match self {
+            Self::StorageFailure { .. }
+            | Self::IntentNotDurable { .. }
+            | Self::LedgerPersistenceFailure { .. } => {
+                Some(P2FailClosedErrorCode::LedgerPersistenceFailure)
+            }
+            Self::RevokedAtUse { .. }
+            | Self::ForbiddenTransition {
+                from: EffectState::Revoked,
+                ..
+            } => Some(P2FailClosedErrorCode::RevokedAtUse),
+            Self::SelfAttestationForbidden { .. } | Self::InvalidVerifierSignature { .. } => {
+                Some(P2FailClosedErrorCode::BypassAttemptDenied)
+            }
+            _ => None,
+        }
+    }
+
+    /// Converte o erro do ledger para o envelope serializável canônico P2, quando aplicável (`P4-R5`).
+    #[must_use]
+    pub fn to_p2_envelope(&self) -> Option<P2FailClosedErrorEnvelope> {
+        let code = self.p2_error_code()?;
+        Some(P2FailClosedErrorEnvelope {
+            code,
+            detail: self.to_string(),
+        })
+    }
+}
+
 /// Registro imutável inicial de intenção de efeito (`EFF-G0-02`, `AOS-I06`).
 ///
 /// Deve ser gravado com `fsync` em estado `INTENT_DURABLE` (`sequence_no == 1`)
@@ -980,6 +1013,37 @@ pub enum EffectTransitionError {
     },
     /// Tentativa de reativar `REVOKED -> AUTHORIZED` sem nova autorização válida distinta.
     MissingNewValidAuthorization,
+}
+
+impl EffectTransitionError {
+    /// Mapeia o erro da máquina de estados `AOS-EFFECT-001` para o código canônico literal P2 (`P4-R5`).
+    #[must_use]
+    pub fn p2_error_code(&self) -> Option<P2FailClosedErrorCode> {
+        match self {
+            Self::MissingNewValidAuthorization
+            | Self::ForbiddenTransition {
+                from: EffectState::Revoked,
+                ..
+            } => Some(P2FailClosedErrorCode::RevokedAtUse),
+            Self::SelfVerificationForbidden { .. } => {
+                Some(P2FailClosedErrorCode::BypassAttemptDenied)
+            }
+            Self::ExecutorIdentityMismatch { .. } => {
+                Some(P2FailClosedErrorCode::TargetAuthRejected)
+            }
+            _ => None,
+        }
+    }
+
+    /// Converte o erro de transição para o envelope serializável canônico P2, quando aplicável (`P4-R5`).
+    #[must_use]
+    pub fn to_p2_envelope(&self) -> Option<P2FailClosedErrorEnvelope> {
+        let code = self.p2_error_code()?;
+        Some(P2FailClosedErrorEnvelope {
+            code,
+            detail: self.to_string(),
+        })
+    }
 }
 
 impl fmt::Display for EffectTransitionError {

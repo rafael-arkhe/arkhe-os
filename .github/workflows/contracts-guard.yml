@@ -309,10 +309,10 @@ jobs:
           "$tmp_bin"
 
       - name: Run Python FFI smoke and adversarial self-tests (fail-closed)
-        run: python3 bindings/python/arkhe_ffi.py
+        run: python3 -O bindings/python/arkhe_ffi.py
 
       - name: Run Python FFI contract and CI guard tests (fail-closed)
-        run: python3 -m unittest bindings/python/test_arkhe_ffi_contract.py
+        run: python3 -O -m unittest bindings/python/test_arkhe_ffi_contract.py
 
   agi-go-f0-guard:
     name: AGI-GO F0 Contract & Schema Gate (JSON Schema Draft 2020-12 + Rust)

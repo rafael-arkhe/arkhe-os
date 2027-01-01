@@ -148,6 +148,7 @@ Um build só poderá transitar de `REPRODUCIBLE_BUILD=NOT_VERIFIED` para verific
 2. **Reconstrução Independente:** execução de pelo menos dois builds independentes a partir do mesmo commit SHA em ambientes distintos (variando horário, hostname, diretório de build e usuário não privilegiado).
 3. **Igualdade Exata Bit-a-Bit:** comparação criptográfica exigindo `SHA-256(build_A) == SHA-256(build_B)` para cada `.deb` gerado; qualquer divergência de 1 único bit invalida a release em modo *fail-closed* e exige diagnóstico forense (ex.: inspeção estilo `diffoscope` / `reprotest`) antes de nova tentativa.
 4. **Publicação de Evidência:** os registros de verificação bit-a-bit de ambos os construtores devem ser anexados à evidência da release antes de qualquer promoção.
+5. **Vínculo *Read-Only* com `KDOC-15` (Determinismo de Toolchain e Build Reproduzível):** os requisitos de hermeticidade de toolchain, `SOURCE_DATE_EPOCH`, normalização de caminhos, reconstrução independente bit-a-bit e invariantes `RBS-I01..RBS-I10` deste contrato vinculam-se em modo estritamente *read-only* a `docs/contracts/ARKHE-OS-KERNEL-REPRODUCIBLE-BUILD-SPEC-v0.1.md` (`KDOC-15`). Este vínculo somente leitura não modifica `KDOC-15`, não pré-seleciona compilador (`GCC` vs `Clang/LLVM`) e preserva integralmente `BUILD_PIPELINE=NOT_IMPLEMENTED`, `REPRODUCIBLE_BUILD=NOT_VERIFIED`, `SBOM=NOT_GENERATED`, `IMPLEMENTATION=NOT_AUTHORIZED` e `FREEZE=NOT_AUTHORIZED`.
 
 ---
 
@@ -210,6 +211,7 @@ A transição de `SECURITY_HOMOLOGATION=NOT_ESTABLISHED` para homologado exige r
 3. **Auditoria de SBOM e Proveniência:** validação independente de completude de SBOM (`SPDX`/`CycloneDX`) e verificação criptográfica da proveniência assinada (`AL-T005..AL-T006`).
 4. **Auditoria de Variantes e Recuperação:** verificação de fronteiras das 5 variantes, ausência estrita de `AGI.go` em `ARKHE-RECOVERY`, independência da baseline WSL `24.04.5 LTS` e execução bem-sucedida do cenário de recuperação (`AL-T008..AL-T012`).
 5. **Ausência de Exceções Silenciosas:** todas as não conformidades críticas e altas devem estar encerradas; qualquer falha pendente mantém a homologação em `NOT_ESTABLISHED`.
+6. **Vínculo *Read-Only* com `AOS-HOMOLOGATION-PACKAGE-v0.1` (`AL-B10`):** a evidência offline de homologação independente para fechamento de `AL-B10` (`Bloqueio #10`) vincula-se em modo estritamente *read-only* ao pacote normativo `docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.md` e ao seu schema JSON Draft 2020-12 fechado `docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json` (envelope `HOMOLOGATION-REPORT`, separação independente `verifier_identity != executor_identity` sob `AOS-I20`), preservando `SECURITY_HOMOLOGATION=NOT_ESTABLISHED`, `TESTS=NOT_RUN`, `IMPLEMENTATION=NOT_AUTHORIZED` e `FREEZE=NOT_AUTHORIZED`.
 
 ### 6.3 Registro de Bloqueios para Promoção
 
@@ -217,7 +219,17 @@ A transição de `SECURITY_HOMOLOGATION=NOT_ESTABLISHED` para homologado exige r
 | ID Bloqueio | Escopo Normativo | Trava Vinculada | Condição Objetiva de Fechamento | Status |
 | --- | --- | --- | --- | --- |
 | `Bloqueio #5` | Empacotamento `.deb` (`APT/DPKG`) em `Ubuntu 26.04 LTS` (`x86_64`), repositório assinado `packages.arkhe.computer`, atualização autenticada e anti-downgrade (`AL-I08`, `AL-I12`) | `BUILD_PIPELINE=NOT_IMPLEMENTED`, `IMPLEMENTATION=NOT_AUTHORIZED` | Provisionar e assinar `packages.arkhe.computer`, substituir empacotamento monolítico legado e aprovar `AL-T001..AL-T004`. | `BLOCKED` |
-| `Bloqueio #8` | SBOM obrigatório (`SPDX` ou `CycloneDX`), proveniência assinada e build reproduzível bit-a-bit (`AL-I09`) | `BUILD_PIPELINE=NOT_IMPLEMENTED`, `REPRODUCIBLE_BUILD=NOT_VERIFIED`, `SBOM=NOT_GENERATED` | Implementar pipeline hermético, gerar SBOM `SPDX`/`CycloneDX` + proveniência assinada e aprovar verificação bit-a-bit (`AL-T005..AL-T007`). | `BLOCKED` |
+| `Bloqueio #8` | SBOM obrigatório (`SPDX` ou `CycloneDX`), proveniência assinada e build reproduzível bit-a-bit (`AL-I09`, vínculo *read-only* com `KDOC-15`) | `BUILD_PIPELINE=NOT_IMPLEMENTED`, `REPRODUCIBLE_BUILD=NOT_VERIFIED`, `SBOM=NOT_GENERATED` | Implementar pipeline hermético, gerar SBOM `SPDX`/`CycloneDX` + proveniência assinada e aprovar verificação bit-a-bit (`AL-T005..AL-T007`) em conformidade com `KDOC-15`. | `BLOCKED` |
 | `Bloqueio #9` | Segregação das 5 variantes (`DESKTOP`, `SERVER`, `WSL` independente da baseline `Ubuntu 24.04.5 LTS` de `NXocXGO8Ww4`, `EDGE` reservado a `Yocto/OpenEmbedded`, `ARKHE-RECOVERY` sem pacotes `AGI.go`) | `IMPLEMENTATION=NOT_AUTHORIZED`, `TESTS=NOT_RUN` | Materializar manifestos por variante, aplicar portões de fronteira e aprovar `AL-T008..AL-T011`. | `BLOCKED` |
-| `Bloqueio #10` | Testes de segurança/recuperação e homologação independente de segurança | `SECURITY_HOMOLOGATION=NOT_ESTABLISHED`, `TESTS=NOT_RUN`, `FREEZE=NOT_AUTHORIZED` | Concluir `AL-T001..AL-T012` com evidência reproduzível e obter relatório assinado de homologação independente. | `BLOCKED` |
+| `Bloqueio #10` | Testes de segurança/recuperação e homologação independente de segurança (`AL-B10`, vínculo *read-only* com `AOS-HOMOLOGATION-PACKAGE-v0.1`) | `SECURITY_HOMOLOGATION=NOT_ESTABLISHED`, `TESTS=NOT_RUN`, `FREEZE=NOT_AUTHORIZED` | Concluir `AL-T001..AL-T012` com evidência reproduzível e obter relatório offline assinado conforme `AOS-HOMOLOGATION-PACKAGE-v0.1` (`AL-B10`). | `BLOCKED` |
 <!-- END: BLOCKERS-TABLE -->
+
+### 6.4 Referências Normativas *Read-Only*
+
+Os contratos abaixo são referenciados em modo estritamente *read-only* (somente leitura) para alinhamento de determinismo de build e pacote offline de homologação, sem alterar suas travas próprias nem autorizar implementação, build ou congelamento:
+
+| Identificador | Caminho Canônico (*Read-Only*) | Papel Normativo neste Contrato | Trava Preservada |
+| --- | --- | --- | --- |
+| `KDOC-15` | `docs/contracts/ARKHE-OS-KERNEL-REPRODUCIBLE-BUILD-SPEC-v0.1.md` | Determinismo de toolchain, ambiente hermético (`SOURCE_DATE_EPOCH`) e verificação bit-a-bit de build reproduzível (`AL-I09`, `Bloqueio #8`). | `BUILD_PIPELINE=NOT_IMPLEMENTED`, `REPRODUCIBLE_BUILD=NOT_VERIFIED`, `IMPLEMENTATION=NOT_AUTHORIZED`, `FREEZE=NOT_AUTHORIZED` |
+| `AOS-HOMOLOGATION-PACKAGE-v0.1` | `docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.md` | Pacote offline normativo de homologação independente para fechamento de `AL-B10` (`Bloqueio #10`). | `SECURITY_HOMOLOGATION=NOT_ESTABLISHED`, `TESTS=NOT_RUN`, `IMPLEMENTATION=NOT_AUTHORIZED`, `FREEZE=NOT_AUTHORIZED` |
+| `AOS-HOMOLOGATION-PACKAGE-v0.1` (Schema) | `docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json` | Schema Draft 2020-12 fechado do envelope `HOMOLOGATION-REPORT` exigido para validação offline de `AL-B10` (`Bloqueio #10`). | `SECURITY_HOMOLOGATION=NOT_ESTABLISHED`, `SBOM=NOT_GENERATED`, `IMPLEMENTATION=NOT_AUTHORIZED`, `FREEZE=NOT_AUTHORIZED` |

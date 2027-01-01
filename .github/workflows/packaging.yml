@@ -297,6 +297,16 @@ jobs:
             echo "ERRO: $debian_copyright contém licença ou URL legada proibida" >&2
             exit 1
           fi
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: "Instalar dependências Python pinadas para guardas ARKHE-LINUX"
+        run: python -m pip install --no-cache-dir pytest==9.2.0 jsonschema==4.23.0
+      - name: "Validar contratos ARKHE-LINUX e travas normativas (fail-closed)"
+        run: |
+          set -euo pipefail
+          pytest tests/test_arkhe_linux_packaging_supply_chain_contract.py tests/test_arkhe_linux_boot_integrity_contract.py -v
+          python3 -O tools/scripts/verify_arkhe_linux_contracts.py --check-locks
 
   trivy-scan:
     name: "Trivy scan (packaging)"

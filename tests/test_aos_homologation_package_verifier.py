@@ -912,3 +912,113 @@ def test_post_g0_cli_rejects_missing_bom_duplicate_keys_and_tampered_corpus(
     tampered_payload = json.loads(proc_tampered.stdout)
     assert tampered_payload["passed"] is False
     assert tampered_payload["status"] == "REJECTED_FAIL_CLOSED"
+
+
+ASFC_SCRIPT_PATH = REPO_ROOT / "scripts/verify_asfc_contract.py"
+ASFC_SCHEMA_PATH = (
+    REPO_ROOT / "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json"
+)
+
+
+def _run_asfc_cli_optimized(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-O", str(ASFC_SCRIPT_PATH), *args],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_asfc_contract_verifier_cli_deterministic_and_ci_wired() -> None:
+    """Teste consumidor obrigatório: falha se o contrato ASFC, verificador ou passo de CI forem removidos."""
+    _require(ASFC_SCRIPT_PATH.is_file(), "scripts/verify_asfc_contract.py ausente")
+    _require(
+        ASFC_SCHEMA_PATH.is_file(),
+        "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json ausente",
+    )
+
+    run1 = _run_asfc_cli_optimized("--self-test", "--json")
+    run2 = _run_asfc_cli_optimized("--self-test", "--json")
+    _require(run1.returncode == 0, f"ASFC --self-test falhou: {run1.stdout}\n{run1.stderr}")
+    _require(run2.returncode == 0, f"ASFC --self-test (2ª execução) falhou: {run2.stderr}")
+    _require(run1.stdout == run2.stdout, "saída JSON de verify_asfc_contract.py não determinística")
+
+    payload = json.loads(run1.stdout)
+    _require(payload["passed"] is True, "ASFC --self-test deve retornar passed=True")
+    _require(payload["status"] == "PASS", f"status inesperado: {payload['status']!r}")
+    _require(payload["violations"] == [], f"violações inesperadas: {payload['violations']!r}")
+    _require(
+        payload["contract_id"] == "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1",
+        f"contract_id inesperado: {payload['contract_id']!r}",
+    )
+
+    schema_summary = payload["schema_summary"]
+    _require(schema_summary["invariants_count"] == 7, "esperados 7 invariantes ASFC-01..07")
+    _require(schema_summary["ra_01_2_rules_count"] == 8, "esperadas 8 regras RA-01.2-R01..R08")
+    _require(schema_summary["scenarios_count"] == 20, "esperados 20 cenários ASFC-41..60")
+
+    self_test_summary = payload["self_test_summary"]
+    _require(
+        self_test_summary["total_cases"] >= 20
+        and self_test_summary["passed_cases"] == self_test_summary["total_cases"],
+        f"resumo de self-test inválido: {self_test_summary!r}",
+    )
+
+    workflow_text = WORKFLOW_PATH.read_text(encoding="utf-8")
+    _require(
+        "scripts/verify_asfc_contract.py" in workflow_text,
+        "scripts/verify_asfc_contract.py ausente em .github/workflows/contracts-guard.yml",
+    )
+    _require(
+        "python3 -O scripts/verify_asfc_contract.py --self-test --json" in workflow_text,
+        "execução fail-closed de verify_asfc_contract.py ausente em contracts-guard.yml",
+    )
+
+
+def test_asfc_verifier_rejects_snapshot_only_and_stale_generation_fail_closed(
+    tmp_path: Path,
+) -> None:
+    """Teste consumidor fail-closed: rejeita explicitamente SNAPSHOT_ONLY e geração obsoleta (< e ==)."""
+    import verify_asfc_contract as asfc_verifier
+
+    # 1. Negativo: SNAPSHOT_ONLY autorizado deve falhar com SNAPSHOT_ONLY_FORBIDDEN.
+    snapshot_rec = asfc_verifier.build_valid_record_fixture(
+        scenario_id="ASFC-42",
+        invariant_id="ASFC-01",
+        ra_01_2_rule="RA-01.2-R02",
+    )
+    snapshot_rec["serialization_context"]["isolation_level"] = "SNAPSHOT_ONLY"
+    snapshot_path = tmp_path / "asfc_snapshot_only.json"
+    snapshot_path.write_text(json.dumps(snapshot_rec, indent=2), encoding="utf-8")
+    proc_snapshot = _run_asfc_cli_optimized("--record", str(snapshot_path), "--json")
+    _require(proc_snapshot.returncode == 1, "SNAPSHOT_ONLY deve falhar fechado")
+    snapshot_payload = json.loads(proc_snapshot.stdout)
+    _require(snapshot_payload["passed"] is False, "SNAPSHOT_ONLY deve retornar passed=False")
+    _require(snapshot_payload["status"] == "FAIL_CLOSED", "status esperado FAIL_CLOSED")
+    snapshot_codes = {item["code"] for item in snapshot_payload["violations"]}
+    _require(
+        "SNAPSHOT_ONLY_FORBIDDEN" in snapshot_codes,
+        f"código SNAPSHOT_ONLY_FORBIDDEN ausente: {snapshot_codes!r}",
+    )
+
+    # 2. Negativo: geração obsoleta (< e ==) deve falhar com STALE_GENERATION_FORBIDDEN.
+    for scenario_id, bad_gen in (("ASFC-45", 40), ("ASFC-46", 41)):
+        stale_rec = asfc_verifier.build_valid_record_fixture(
+            scenario_id=scenario_id,
+            invariant_id="ASFC-02",
+            ra_01_2_rule="RA-01.2-R04",
+        )
+        stale_rec["fencing_context"]["fencing_generation"] = bad_gen
+        stale_rec["fencing_context"]["last_committed_generation"] = 41
+        stale_path = tmp_path / f"asfc_stale_{bad_gen}.json"
+        stale_path.write_text(json.dumps(stale_rec, indent=2), encoding="utf-8")
+        proc_stale = _run_asfc_cli_optimized("--record", str(stale_path), "--json")
+        _require(proc_stale.returncode == 1, f"geração obsoleta {bad_gen} deve falhar fechado")
+        stale_payload = json.loads(proc_stale.stdout)
+        _require(stale_payload["passed"] is False, "geração obsoleta deve retornar passed=False")
+        stale_codes = {item["code"] for item in stale_payload["violations"]}
+        _require(
+            "STALE_GENERATION_FORBIDDEN" in stale_codes,
+            f"código STALE_GENERATION_FORBIDDEN ausente para gen={bad_gen}: {stale_codes!r}",
+        )

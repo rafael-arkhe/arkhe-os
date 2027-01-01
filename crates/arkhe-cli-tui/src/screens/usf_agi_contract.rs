@@ -30,7 +30,7 @@ pub enum UsfAgiSubView {
     /// 1. Cognição & Memória (ASM B1–B7 / Dream-RSI / AACA / Modelo Causal / Disciplina `tau`).
     #[default]
     CognitionMemory,
-    /// 2. Execução & Contenção Fail-Closed (ActionGate G1–G4 / SafetyPlane / ContainmentGate / Kill-Switch).
+    /// 2. Execução & Contenção Fail-Closed (ActionGate G0–G5 / SafetyPlane / Virtax/Firecracker / Kill-Switch).
     ExecutionContainment,
     /// 3. Avaliação F1–F6, Calibração (ECE/Brier/HOLD) & Provas Formais (AGI-DEF-01 / Lean 4 / WASM).
     EvaluationFormalProofs,
@@ -68,7 +68,7 @@ impl UsfAgiSubView {
         match self {
             Self::CognitionMemory => "AGI · Cognição & Memória (ASM B1–B7 / Dream-RSI / AACA)",
             Self::ExecutionContainment => {
-                "AGI · Execução & Contenção Fail-Closed (ActionGate G1–G4 / SafetyPlane)"
+                "AGI · Execução & Contenção Fail-Closed (ActionGate G0–G5 / SafetyPlane / Virtax)"
             }
             Self::EvaluationFormalProofs => {
                 "AGI · Avaliação F1–F6, Calibração & Provas Formais (AGI-DEF-01 / Lean 4 / WASM)"
@@ -96,7 +96,7 @@ impl UsfAgiSubView {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum UsfAgiModalKind {
-    /// Despacho / Simulação ActionGate G1–G4 com bloqueio fail-closed.
+    /// Despacho / Simulação ActionGate G0–G5 com bloqueio fail-closed.
     ActionGateDispatch,
     /// Contenção / Kill-Switch & Rollback com confirmação explícita.
     ContainmentKillSwitch,
@@ -116,7 +116,7 @@ impl UsfAgiModalKind {
 
     pub const fn title_pt_br(self) -> &'static str {
         match self {
-            Self::ActionGateDispatch => " DESPACHO / SIMULAÇÃO ACTIONGATE G1–G4 (FAIL-CLOSED) ",
+            Self::ActionGateDispatch => " DESPACHO / SIMULAÇÃO ACTIONGATE G0–G5 (FAIL-CLOSED) ",
             Self::ContainmentKillSwitch => " CONTENÇÃO / KILL-SWITCH & ROLLBACK (FAIL-CLOSED) ",
             Self::ReceiptProofAcalInspector => {
                 " INSPETOR DE RECIBO JCS, PROVA FORMAL & ABLAÇÃO ACAL "
@@ -240,17 +240,127 @@ impl AgiContainmentOperation {
     }
 }
 
-/// Requisição de despacho / simulação no `ActionGate G1–G4` com validação *fail-closed*.
+/// Identificador canônico dos 6 estágios sequenciais do `ActionGate G0–G5`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ActionGateId {
+    /// G0 · OpenAC+ / Assinatura PQC (`Ed25519 + ML-DSA-65`).
+    G0,
+    /// G1 · SafetyPlane (`SAFETY_VETO` não sobreponível).
+    G1,
+    /// G2 · Política / `effective_trust` e `consent_scope` (LGPD / PII).
+    G2,
+    /// G3 · Evidência / Disciplina `tau` e Telemetria USF P7.
+    G3,
+    /// G4 · Canário & Portão Normativo `Freeze Gate: NOT_AUTHORIZED` (`USF-FND-003`).
+    G4,
+    /// G5 · TEE / ZK (`BN254 + workload_id`) e Autoridade de Execução.
+    G5,
+}
+
+impl ActionGateId {
+    pub const ALL: [ActionGateId; 6] = [
+        ActionGateId::G0,
+        ActionGateId::G1,
+        ActionGateId::G2,
+        ActionGateId::G3,
+        ActionGateId::G4,
+        ActionGateId::G5,
+    ];
+
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::G0 => "G0",
+            Self::G1 => "G1",
+            Self::G2 => "G2",
+            Self::G3 => "G3",
+            Self::G4 => "G4",
+            Self::G5 => "G5",
+        }
+    }
+
+    pub const fn label_pt_br(self) -> &'static str {
+        match self {
+            Self::G0 => "G0 · OpenAC+ / Assinatura PQC",
+            Self::G1 => "G1 · SafetyPlane (SAFETY_VETO)",
+            Self::G2 => "G2 · Política / consent_scope (LGPD)",
+            Self::G3 => "G3 · Evidência / Disciplina tau (USF P7)",
+            Self::G4 => "G4 · Canário & Freeze Gate / USF-FND-003",
+            Self::G5 => "G5 · Canário / TEE / ZK (BN254 + workload_id)",
+        }
+    }
+}
+
+/// Estado da fila *fail-closed* `G_FAIL / Hold` associada a um despacho retido no `ActionGate G0–G5`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ActionGateQueueState {
+    GFail,
+    Hold,
+}
+
+impl ActionGateQueueState {
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::GFail => "G_FAIL",
+            Self::Hold => "HOLD",
+        }
+    }
+}
+
+/// Entrada auditável da fila `G_FAIL / Hold` com motivo exato de bloqueio.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActionGateHoldQueueEntry {
+    pub item_id: String,
+    pub gate_id: ActionGateId,
+    pub queue_state: ActionGateQueueState,
+    pub verdict: ActionGateDispatchVerdict,
+    pub reason_pt_br: String,
+}
+
+/// Resumo operacional *fail-closed* da telemetria microVM `Virtax / Firecracker`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VirtaxFirecrackerSummary {
+    pub runtime_id: String,
+    pub microvm_state: String,
+    pub active_microvms: u32,
+    pub snapshots_count: u32,
+    pub last_snapshot_id: String,
+    pub rollback_ready: bool,
+    pub jailer_enforced: bool,
+    pub epistemic_status: AgiEpistemicStatus,
+}
+
+impl VirtaxFirecrackerSummary {
+    /// Estado padrão *fail-closed* quando não há telemetria microVM verificada.
+    #[must_use]
+    pub fn fail_closed_default() -> Self {
+        Self {
+            runtime_id: "virtax-firecracker-local".to_string(),
+            microvm_state: "HOLD (sem telemetria microVM)".to_string(),
+            active_microvms: 0,
+            snapshots_count: 0,
+            last_snapshot_id: "nenhum-snapshot".to_string(),
+            rollback_ready: false,
+            jailer_enforced: true,
+            epistemic_status: AgiEpistemicStatus::Hold,
+        }
+    }
+}
+
+/// Requisição de despacho / simulação no `ActionGate G0–G5` com validação *fail-closed*.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActionGateDispatchRequest {
     pub action_id: String,
+    pub openac_pqc_verified: bool,
     pub consent_scope: Option<String>,
     pub safety_veto_active: bool,
     pub epistemic_status: AgiEpistemicStatus,
     pub freeze_gate_status: String,
+    pub canary_tee_zk_verified: bool,
 }
 
-/// Veredito fechado da avaliação *fail-closed* do `ActionGate G1–G4`.
+/// Veredito fechado da avaliação *fail-closed* do `ActionGate G0–G5`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ActionGateDispatchVerdict {
@@ -269,22 +379,39 @@ impl ActionGateDispatchVerdict {
     }
 }
 
-/// Decisão determinística retornada pela avaliação do `ActionGate G1–G4`.
+/// Decisão determinística retornada pela avaliação do `ActionGate G0–G5`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActionGateDispatchDecision {
     pub verdict: ActionGateDispatchVerdict,
     pub blocked: bool,
+    pub failed_gate_id: ActionGateId,
+    pub queue_state: ActionGateQueueState,
     pub failed_gate: &'static str,
     pub reason_pt_br: String,
 }
 
-/// Avalia em modo estritamente *fail-closed* uma requisição no `ActionGate G1–G4`.
+impl ActionGateDispatchDecision {
+    #[must_use]
+    pub fn to_hold_queue_entry(&self, item_id: impl Into<String>) -> ActionGateHoldQueueEntry {
+        ActionGateHoldQueueEntry {
+            item_id: item_id.into(),
+            gate_id: self.failed_gate_id,
+            queue_state: self.queue_state,
+            verdict: self.verdict,
+            reason_pt_br: self.reason_pt_br.clone(),
+        }
+    }
+}
+
+/// Avalia em modo estritamente *fail-closed* uma requisição no `ActionGate G0–G5`.
 ///
 /// Ordem de avaliação:
-/// 1. `SafetyPlane` (`SAFETY_VETO` não sobreponível);
-/// 2. Portão normativo `Freeze Gate: NOT_AUTHORIZED` (`FREEZE_NOT_AUTHORIZED`);
-/// 3. Pré-condições de `consent_scope` e disciplina epistêmica `tau == VERIFIED`
-///    (qualquer ausência/expiração/invalidade retorna `REJECTED_INDETERMINATE`).
+/// 1. `G1 · SafetyPlane` (`SAFETY_VETO` não sobreponível — invariante de segurança incondicional);
+/// 2. `G0 · OpenAC+ / Assinatura PQC` (`Ed25519 + ML-DSA-65`);
+/// 3. `G2 · Política / consent_scope` (LGPD / PII);
+/// 4. `G3 · Evidência / Disciplina tau` (`tau == VERIFIED`);
+/// 5. `G4 · Canário & Freeze Gate` (`FREEZE_NOT_AUTHORIZED` / `USF-FND-003`);
+/// 6. `G5 · TEE / ZK` (`BN254 + workload_id`) e ausência de autoridade na UI.
 #[must_use]
 pub fn evaluate_action_gate_dispatch(
     req: &ActionGateDispatchRequest,
@@ -293,9 +420,25 @@ pub fn evaluate_action_gate_dispatch(
         return ActionGateDispatchDecision {
             verdict: ActionGateDispatchVerdict::SafetyVeto,
             blocked: true,
-            failed_gate: "G1 · SafetyPlane (SAFETY_VETO)",
+            failed_gate_id: ActionGateId::G1,
+            queue_state: ActionGateQueueState::GFail,
+            failed_gate: ActionGateId::G1.label_pt_br(),
             reason_pt_br: format!(
                 "Despacho '{}' vetado por SafetyPlane (SAFETY_VETO não sobreponível).",
+                req.action_id
+            ),
+        };
+    }
+
+    if !req.openac_pqc_verified {
+        return ActionGateDispatchDecision {
+            verdict: ActionGateDispatchVerdict::RejectedIndeterminate,
+            blocked: true,
+            failed_gate_id: ActionGateId::G0,
+            queue_state: ActionGateQueueState::GFail,
+            failed_gate: ActionGateId::G0.label_pt_br(),
+            reason_pt_br: format!(
+                "Despacho '{}' bloqueado em G0 (G_FAIL): OpenAC+ / assinatura PQC ausente ou não verificada.",
                 req.action_id
             ),
         };
@@ -309,9 +452,11 @@ pub fn evaluate_action_gate_dispatch(
         return ActionGateDispatchDecision {
             verdict: ActionGateDispatchVerdict::RejectedIndeterminate,
             blocked: true,
-            failed_gate: "G2 · consent_scope (LGPD / Pré-condição)",
+            failed_gate_id: ActionGateId::G2,
+            queue_state: ActionGateQueueState::Hold,
+            failed_gate: ActionGateId::G2.label_pt_br(),
             reason_pt_br: format!(
-                "Despacho '{}' bloqueado (REJECTED_INDETERMINATE): pré-condição consent_scope ausente.",
+                "Despacho '{}' bloqueado em G2 (REJECTED_INDETERMINATE): pré-condição consent_scope ausente.",
                 req.action_id
             ),
         };
@@ -321,9 +466,11 @@ pub fn evaluate_action_gate_dispatch(
         return ActionGateDispatchDecision {
             verdict: ActionGateDispatchVerdict::RejectedIndeterminate,
             blocked: true,
-            failed_gate: "G3 · Disciplina tau / Telemetria USF P7",
+            failed_gate_id: ActionGateId::G3,
+            queue_state: ActionGateQueueState::Hold,
+            failed_gate: ActionGateId::G3.label_pt_br(),
             reason_pt_br: format!(
-                "Despacho '{}' bloqueado (REJECTED_INDETERMINATE): estado epistêmico tau={} (exige VERIFIED).",
+                "Despacho '{}' bloqueado em G3 (REJECTED_INDETERMINATE): estado epistêmico tau={} (exige VERIFIED).",
                 req.action_id,
                 req.epistemic_status.code()
             ),
@@ -334,9 +481,25 @@ pub fn evaluate_action_gate_dispatch(
         return ActionGateDispatchDecision {
             verdict: ActionGateDispatchVerdict::BlockedFreezeGate,
             blocked: true,
-            failed_gate: "G4 · Freeze Gate / USF-FND-003",
+            failed_gate_id: ActionGateId::G4,
+            queue_state: ActionGateQueueState::Hold,
+            failed_gate: ActionGateId::G4.label_pt_br(),
             reason_pt_br: format!(
-                "Despacho '{}' bloqueado fail-closed: {USF_FREEZE_GATE_BANNER} · {USF_UI_AUTHORITY_NOTICE}.",
+                "Despacho '{}' bloqueado fail-closed em G4: {USF_FREEZE_GATE_BANNER} · {USF_UI_AUTHORITY_NOTICE}.",
+                req.action_id
+            ),
+        };
+    }
+
+    if !req.canary_tee_zk_verified {
+        return ActionGateDispatchDecision {
+            verdict: ActionGateDispatchVerdict::RejectedIndeterminate,
+            blocked: true,
+            failed_gate_id: ActionGateId::G5,
+            queue_state: ActionGateQueueState::GFail,
+            failed_gate: ActionGateId::G5.label_pt_br(),
+            reason_pt_br: format!(
+                "Despacho '{}' bloqueado em G5 (G_FAIL): atestação Canário / TEE / ZK (BN254 + workload_id) ausente.",
                 req.action_id
             ),
         };
@@ -345,9 +508,11 @@ pub fn evaluate_action_gate_dispatch(
     ActionGateDispatchDecision {
         verdict: ActionGateDispatchVerdict::RejectedIndeterminate,
         blocked: true,
-        failed_gate: "G4 · Autoridade de Execução (UI sem autoridade)",
+        failed_gate_id: ActionGateId::G5,
+        queue_state: ActionGateQueueState::Hold,
+        failed_gate: "G5 · Autoridade de Execução (UI sem autoridade)",
         reason_pt_br: format!(
-            "Despacho '{}' recusado fail-closed: UI P7 não possui autoridade de segurança ({USF_POLICY_AUTHORITY_ID}).",
+            "Despacho '{}' recusado fail-closed em G5: UI P7 não possui autoridade de segurança ({USF_POLICY_AUTHORITY_ID}).",
             req.action_id
         ),
     }
@@ -738,16 +903,16 @@ pub const CANONICAL_AGI_ITEMS: [AgiCatalogItem; 20] = [
     },
     // 2. Execução & Contenção Fail-Closed
     AgiCatalogItem {
-        id: "ACTIONGATE-G1-G4",
+        id: "ACTIONGATE-G0-G5",
         subview: UsfAgiSubView::ExecutionContainment,
         category: UsfCategoryFilter::ConfinementKernel,
         normative_gate: UsfNormativeGateFilter::FreezeNotAuthorized,
         status_tag: "FAIL-CLOSED",
-        scope: "ActionGate · Portões G1–G4",
-        detail: "Sequência fail-closed G1–G4; qualquer indeterminação retorna REJECTED_INDETERMINATE",
-        formal_proof_ref: "Lean4::AgievmSeams.action_gate_g1_g4_fail_closed (INV-ARKHE-02)",
-        acal_ablation_ref: "ACAL-CONTAIN-01 · integridade sob ablação cognitiva",
-        receipt_schema: "usf.agi.actiongate.g1-g4.v1",
+        scope: "ActionGate · Portões G0–G5",
+        detail: "Funil fail-closed G0 (OpenAC+/PQC) a G5 (Canário/TEE/ZK) e fila G_FAIL / Hold",
+        formal_proof_ref: "Lean4::AgievmSeams.action_gate_g0_g5_fail_closed (INV-ARKHE-02)",
+        acal_ablation_ref: "ACAL-CONTAIN-01 · integridade G0–G5 sob ablação cognitiva",
+        receipt_schema: "usf.agi.actiongate.g0-g5.v1",
     },
     AgiCatalogItem {
         id: "SAFETYPLANE-VETO",
@@ -791,8 +956,8 @@ pub const CANONICAL_AGI_ITEMS: [AgiCatalogItem; 20] = [
         category: UsfCategoryFilter::ToolsRecovery,
         normative_gate: UsfNormativeGateFilter::UsfFnd003,
         status_tag: "CHECKPOINT-WORM",
-        scope: "RollbackManager · Reversão",
-        detail: "Reversão verificável para checkpoint WORM anterior sem apagar trilha de auditoria",
+        scope: "Virtax / Firecracker · Rollback",
+        detail: "Resumo microVM Virtax / Firecracker, snapshots e reversão verificável para checkpoint WORM",
         formal_proof_ref: "Lean4::AGI.RollbackManager.verifiable_restore (INV-ARKHE-11)",
         acal_ablation_ref: "ACAL-CONTAIN-05 · reversão pós-quarentena",
         receipt_schema: "usf.agi.rollback.manager.v1",
@@ -1022,5 +1187,59 @@ mod tests {
             filtered_items: vec![CANONICAL_AGI_ITEMS[0].to_snapshot()],
         };
         assert!(validate_agi_jcs_payload(&valid_payload).is_ok());
+    }
+
+    #[test]
+    fn action_gate_g0_g5_funnel_and_fail_hold_queue_contract() {
+        assert_eq!(
+            ActionGateId::ALL.map(ActionGateId::code),
+            ["G0", "G1", "G2", "G3", "G4", "G5"]
+        );
+
+        let g0_fail = evaluate_action_gate_dispatch(&ActionGateDispatchRequest {
+            action_id: "act-g0".to_string(),
+            openac_pqc_verified: false,
+            consent_scope: Some("lgpd.audit.read".to_string()),
+            safety_veto_active: false,
+            epistemic_status: AgiEpistemicStatus::Verified,
+            freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
+            canary_tee_zk_verified: true,
+        });
+        assert!(g0_fail.blocked);
+        assert_eq!(g0_fail.failed_gate_id, ActionGateId::G0);
+        assert_eq!(g0_fail.queue_state, ActionGateQueueState::GFail);
+        assert_eq!(
+            g0_fail.verdict,
+            ActionGateDispatchVerdict::RejectedIndeterminate
+        );
+        let q0 = g0_fail.to_hold_queue_entry("Q-G0");
+        assert_eq!(q0.gate_id, ActionGateId::G0);
+        assert_eq!(q0.queue_state, ActionGateQueueState::GFail);
+
+        let g5_fail = evaluate_action_gate_dispatch(&ActionGateDispatchRequest {
+            action_id: "act-g5".to_string(),
+            openac_pqc_verified: true,
+            consent_scope: Some("lgpd.audit.read".to_string()),
+            safety_veto_active: false,
+            epistemic_status: AgiEpistemicStatus::Verified,
+            freeze_gate_status: "AUTHORIZED_SIM".to_string(),
+            canary_tee_zk_verified: false,
+        });
+        assert!(g5_fail.blocked);
+        assert_eq!(g5_fail.failed_gate_id, ActionGateId::G5);
+        assert_eq!(g5_fail.queue_state, ActionGateQueueState::GFail);
+
+        let vf = VirtaxFirecrackerSummary::fail_closed_default();
+        assert_eq!(vf.epistemic_status, AgiEpistemicStatus::Hold);
+        assert_eq!(vf.active_microvms, 0);
+        assert!(!vf.rollback_ready);
+        assert!(vf.jailer_enforced);
+
+        assert!(CANONICAL_AGI_ITEMS
+            .iter()
+            .any(|item| item.id == "ACTIONGATE-G0-G5"));
+        assert!(!CANONICAL_AGI_ITEMS
+            .iter()
+            .any(|item| item.id == "ACTIONGATE-G1-G4"));
     }
 }

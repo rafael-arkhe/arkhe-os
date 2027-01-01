@@ -420,7 +420,7 @@ Para impedir escalação estrutural de autoridade por design, os **8 recursos/op
 | ID | Bloqueio de Rastreabilidade | Condição de Desbloqueio | Status |
 | --- | --- | --- | --- |
 | `AND-TR-B01` | Revisão independente da matriz de rastreabilidade (`Gate A`) | Aprovação independente do rascunho `TRACEABILITY_MATRIX_DRAFT_COMPLETE_FOR_REVIEW`. | `OPEN_BLOCKER` |
-| `AND-TR-B02` | Contrato de identidade e confiança Binder pendente | Publicação e revisão de `ARKHE-ANDROID17-IDENTITY-AND-BINDER-TRUST-CONTRACT-v0.1`. | `OPEN_BLOCKER` |
+| `AND-TR-B02` | Revisão independente e fechamento operacional do contrato de identidade e confiança Binder (`SPECIFIED_DRAFT`) | `ARKHE-ANDROID17-IDENTITY-AND-BINDER-TRUST-CONTRACT-v0.1` publicado como rascunho normativo (`IDENTITY_CONTRACT=SPECIFIED_DRAFT` em `docs/contracts/ARKHE-ANDROID17-IDENTITY-AND-BINDER-TRUST-CONTRACT-v0.1.md`); desbloqueio condicionado à revisão independente e ao fechamento de `AND-ID-B01..B15`. | `OPEN_BLOCKER` |
 | `AND-TR-B03` | Fechamento completo dos contratos AIDL (`PARTIALLY_MAPPED`) | Especificação integral de assinaturas, erros e versionamento de `com.arkhe.android.update`. | `OPEN_BLOCKER` |
 | `AND-TR-B04` | Compilação AIDL não executada | Execução verificada da baseline de compilação AIDL (`AIDL_COMPILATION_NOT_RUN`). | `OPEN_BLOCKER` |
 | `AND-TR-B05` | Grafo Soong não validado | Análise formal de `Android.bp` e dependências em árvore AOSP 17 (`SOONG_GRAPH = NOT_VALIDATED`). | `OPEN_BLOCKER` |
@@ -476,8 +476,8 @@ Para impedir escalação estrutural de autoridade por design, os **8 recursos/op
 
 ### 8.4 Próximo Artefato Recomendado
 
-- **Artefato Recomendado:** **`ARKHE-ANDROID17-IDENTITY-AND-BINDER-TRUST-CONTRACT-v0.1`**
-- **Axiomas Obrigatórios do Próximo Artefato:**
+- **Artefato Recomendado (já publicado como rascunho normativo):** **`ARKHE-ANDROID17-IDENTITY-AND-BINDER-TRUST-CONTRACT-v0.1`** (`docs/contracts/ARKHE-ANDROID17-IDENTITY-AND-BINDER-TRUST-CONTRACT-v0.1.md`, status atual `IDENTITY_CONTRACT=SPECIFIED_DRAFT`; mantém `AND-TR-B02` em `OPEN_BLOCKER` até revisão independente e fechamento de `AND-ID-B01..B15`).
+- **Axiomas Obrigatórios Preservados no Artefato:**
   - **`IDENTITY != AUTHORITY`** — A identidade de chamador (UID, PID, pacote ou contexto `SELinux`) autentica quem solicita, mas nunca confere autoridade operacional sem decisão explícita de `ActionGate` (`P2`).
   - **`TRANSPORT != AUTHORIZATION`** — O fato de uma chamada trafegar pelo barramento Binder/AIDL (`com.arkhe.android.update`) nunca implica autorização de efeito ou elevação de privilégio.
 

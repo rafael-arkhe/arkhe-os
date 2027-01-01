@@ -1,412 +1,470 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://arkhe.computer/schemas/aos/v1/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
-  "title": "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1 — Contrato Fechado de Serialização de Autoridade e Fencing",
-  "description": "Especificação normativa fechada (JSON Schema Draft 2020-12, additionalProperties: false em todos os nós de objeto) para serialização estrita de autoridade, generation fencing monotônico e contenção fail-closed sobre ARKHE-OS / LINUX-KERNEL-SUBSTRATE. Formaliza os invariantes ASFC-01..ASFC-07, a matriz normativa RA-01.2 (proibindo SNAPSHOT_ONLY e geração obsoleta), o catálogo fechado de cenários ASFC-41..ASFC-60 e a preservação integral das travas epistêmicas pré-implementação (IMPLEMENTATION = NOT_AUTHORIZED, PRODUCTION_CONFIG = NOT_GENERATED, BUILD = NOT_AUTHORIZED, TESTS = NOT_RUN, HOMOLOGATION = NOT_ESTABLISHED, FREEZE = NOT_AUTHORIZED).",
-  "x-aos-contract": {
+  "$id": "https://arkhe.computer/schemas/aos/v0.1/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
+  "title": "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1 — Contrato Fechado de Serialização de Autoridade e Fencing (ASFC-01..07)",
+  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12, additionalProperties: false em todos os nós de objeto) formalizando AUTHORITY_STATE_MACHINE(scope_id, authority_epoch) (ASFC-I01..I05), vínculo por digest de artefatos imutáveis fora da máquina de estados (ASFC-I06), modelos de ordenação e cobertura de revogação (SHARED_AUTHORITY_ORDER, SOURCE_PREPARE_AND_FENCE, AUTHORITY_INGESTION_ORDER com rejeição fail-closed de SNAPSHOT_ONLY), ExecutionFence no recurso alvo (TOKEN_GENERATION < TARGET_MAX_GENERATION => REJECT e FENCING != ROLLBACK), reconciliação de efeito desconhecido (EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE sem retry cego, ASFC-I08/ASFC-I11), 5 propriedades candidatas à formalização, catálogo de cenários adversariais ASFC-41..60, matriz de rastreamento do Delta RA-01.2 e travas epistêmicas literais sem alterar os contratos Gate G0 (AOS-AUTH-001, AOS-EFFECT-001, AOS-RECOVERY-001).",
+  "x-arkhe-contract": {
     "contract_id": "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1",
     "short_id": "ASFC-v0.1",
-    "version": "0.1.0-draft",
-    "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
-    "epistemic_status": "SPECIFIED_DRAFT",
-    "implementation_status": "NOT_AUTHORIZED",
-    "homologation_status": "NOT_ESTABLISHED",
-    "freeze_status": "FREEZE_NOT_AUTHORIZED",
-    "self_attestation_rule": "verifier_identity != executor_identity",
-    "locks": {
+    "version": "0.1.0",
+    "delta_id": "RA-01.2",
+    "epistemic_locks": {
+      "epistemic_status": "SPECIFIED_DRAFT",
+      "CROSS_CONTRACT_SEMANTIC_CONSISTENCY": "NOT_ESTABLISHED",
+      "FORMAL_VERIFICATION": "NOT_PERFORMED",
       "IMPLEMENTATION": "NOT_AUTHORIZED",
-      "PRODUCTION_CONFIG": "NOT_GENERATED",
-      "BUILD": "NOT_AUTHORIZED",
-      "TESTS": "NOT_RUN",
-      "HOMOLOGATION": "NOT_ESTABLISHED",
       "FREEZE": "NOT_AUTHORIZED"
     },
-    "lock_tokens": [
-      "IMPLEMENTATION = NOT_AUTHORIZED",
-      "PRODUCTION_CONFIG = NOT_GENERATED",
-      "BUILD = NOT_AUTHORIZED",
-      "TESTS = NOT_RUN",
-      "HOMOLOGATION = NOT_ESTABLISHED",
-      "FREEZE = NOT_AUTHORIZED"
-    ],
-    "epistemic_boundaries": {
-      "spec_is_not_implementation": true,
-      "self_test_is_not_runtime_proof": true,
-      "snapshot_only_is_not_serializable_authority": true,
-      "deny_is_not_threat_eliminated": true
-    },
-    "downstream_consumers": [
-      "u9d5cRrs1Gw",
-      "F_Prdi-qgS4",
-      "hZZo-djVKmw",
-      "eisL3Ou4bH4"
-    ],
-    "related_contracts": [
-      "AOS-AUTH-001",
-      "AOS-EFFECT-001",
-      "AOS-INTENT-001",
-      "AOS-RECOVERY-001",
-      "AOS-EVIDENCE-001",
-      "AOS-HOMOLOGATION-PACKAGE-v0.1"
-    ],
-    "invariants": [
+    "sections": [
       {
-        "invariant_id": "ASFC-01",
-        "code": "STRICT_SERIALIZABLE_AUTHORITY",
-        "statement_pt_br": "Decisões de autoridade, delegação, revogação, reserva de orçamento e despacho de efeito sobre um mesmo escopo exigem ordem total linearizável (SERIALIZABLE); SNAPSHOT_ONLY, READ_COMMITTED e EVENTUAL_CONSISTENCY são proibidos em modo fail-closed."
+        "section_id": "ASFC-01",
+        "title": "Escopo, Fronteira de Autoridade e Travas Epistêmicas",
+        "summary": "Fixa o status SPECIFIED_DRAFT, bloqueia IMPLEMENTATION e FREEZE e preserva contratos Gate G0 como somente-leitura."
       },
       {
-        "invariant_id": "ASFC-02",
-        "code": "MONOTONIC_GENERATION_FENCING",
-        "statement_pt_br": "Cada mandato de execução recebe fencing_generation >= 1 estritamente crescente vinculado ao fencing_token_id e ao recurso alvo; qualquer requisição com fencing_generation <= last_committed_generation é rejeitada como REJECT_STALE_GENERATION."
+        "section_id": "ASFC-02",
+        "title": "Máquina de Estados de Autoridade e Artefatos Imutáveis (ASFC-I01..I06)",
+        "summary": "Define AUTHORITY_STATE_MACHINE(scope_id, authority_epoch) (ASFC-I01..I05) e vínculo por digest de artefatos imutáveis armazenados fora da máquina de estados (ASFC-I06)."
       },
       {
-        "invariant_id": "ASFC-03",
-        "code": "ATOMIC_PRE_EFFECT_RESERVATION",
-        "statement_pt_br": "Consumo de max_uses, verificação de revocation_epoch e avanço do piso de geração ocorrem em reserva atômica local durável antes de qualquer despacho externo, impedindo double-spend concorrente."
+        "section_id": "ASFC-03",
+        "title": "Modelos de Ordenação e Cobertura de Revogação",
+        "summary": "Aceita SHARED_AUTHORITY_ORDER, SOURCE_PREPARE_AND_FENCE e AUTHORITY_INGESTION_ORDER (com trava REVOCATION_EFFECTIVE_FOR_ARKHE = AUTHORITY_EVENT_ADMISSION != GLOBAL_IMMEDIATE_REVOCATION) e rejeita SNAPSHOT_ONLY fail-closed com REVOCATION_COVERAGE_NOT_ESTABLISHED."
       },
       {
-        "invariant_id": "ASFC-04",
-        "code": "PARTITION_FAIL_CLOSED_CONTAINMENT",
-        "statement_pt_br": "Sob partição de rede, split-brain, perda de quorum ou expiração de lease, o plano de autoridade entra em HOLD_PARTITION_AMBIGUITY ou REJECT_FAIL_CLOSED, proibindo fallback para SNAPSHOT_ONLY e retry cego."
+        "section_id": "ASFC-04",
+        "title": "ExecutionFence no Recurso Alvo",
+        "summary": "Impõe TOKEN_GENERATION < TARGET_MAX_GENERATION => REJECT, progressão monotônica ACCEPTED_GENERATION(n+1) > ACCEPTED_GENERATION(n) e separação semântica FENCING != ROLLBACK."
       },
       {
-        "invariant_id": "ASFC-05",
-        "code": "MONOTONIC_REVOCATION_EPOCH",
-        "statement_pt_br": "O par (revocation_epoch, revocation_sequence) é estritamente monotônico; capacidades avaliadas abaixo do piso ativo de revogação são rejeitadas como REJECT_STALE_REVOCATION_EPOCH."
+        "section_id": "ASFC-05",
+        "title": "Efeito Desconhecido, Quarentena e Reconciliação (ASFC-I08, ASFC-I11)",
+        "summary": "Impõe EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE e proíbe retry automático ou cego."
       },
       {
-        "invariant_id": "ASFC-06",
-        "code": "POST_HEAL_FENCING_REVALIDATION",
-        "statement_pt_br": "Após failover de liderança ou cicatrização de partição, o executor deve revalidar o fencing com nova geração estritamente superior a last_committed_generation antes de retomar operações."
+        "section_id": "ASFC-06",
+        "title": "Propriedades Candidatas à Formalização e Catálogo ASFC-41..60",
+        "summary": "Enumera as 5 propriedades formais candidatas (NOT_PERFORMED) e os 20 cenários adversariais ASFC-41..60."
       },
       {
-        "invariant_id": "ASFC-07",
-        "code": "EPISTEMIC_HONESTY_AND_SEALED_EVIDENCE",
-        "statement_pt_br": "Todo registro ASFC exige separação estrita verifier_identity != executor_identity, record_digest sha256 não degenerado e preservação integral das travas epistêmicas pré-implementação."
+        "section_id": "ASFC-07",
+        "title": "Matriz de Rastreamento do Delta RA-01.2",
+        "summary": "Rastreia vínculos somente-leitura para AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001 sem mutação de contratos Gate G0."
       }
     ],
-    "ra_01_2_matrix": {
-      "matrix_id": "RA-01.2",
-      "title": "Matriz Normativa de Reconciliação de Autoridade, Isolamento e Fencing (RA-01.2)",
-      "snapshot_only_permitted": false,
-      "stale_generation_permitted": false,
-      "rules": [
+    "invariants": [
+      "ASFC-I01-AUTHORITY-STATE-MACHINE-PARTITIONED-BY-SCOPE-AND-EPOCH",
+      "ASFC-I02-SINGLE-SERIALIZED-AUTHORITY-TRANSITION-PER-EPOCH",
+      "ASFC-I03-CONSUMED-COUNT-AT-MOST-ONE",
+      "ASFC-I04-REVOCATION-BEFORE-COMMIT-DENIES-GRANT",
+      "ASFC-I05-MANDATORY-CONDITION-UNKNOWN-DENIES-GRANT",
+      "ASFC-I06-IMMUTABLE-ARTIFACTS-OUTSIDE-STATE-MACHINE-BY-DIGEST",
+      "ASFC-I07-SNAPSHOT-ONLY-REJECTED-REVOCATION-COVERAGE-NOT-ESTABLISHED",
+      "ASFC-I08-EFFECT-STATE-UNKNOWN-QUARANTINE-OR-RECONCILE",
+      "ASFC-I09-EXECUTION-FENCE-STALE-GENERATION-REJECT",
+      "ASFC-I10-FENCING-NOT-EQUAL-ROLLBACK",
+      "ASFC-I11-NO-BLIND-OR-AUTOMATIC-RETRY-ON-UNKNOWN-EFFECT"
+    ],
+    "accepted_revocation_models": [
+      "SHARED_AUTHORITY_ORDER",
+      "SOURCE_PREPARE_AND_FENCE",
+      "AUTHORITY_INGESTION_ORDER"
+    ],
+    "rejected_revocation_models": {
+      "SNAPSHOT_ONLY": "REVOCATION_COVERAGE_NOT_ESTABLISHED"
+    },
+    "formalization_candidate_properties": [
+      {
+        "property_id": "ASFC-P01",
+        "formula": "CONSUMED_COUNT <= 1",
+        "verification_status": "NOT_PERFORMED"
+      },
+      {
+        "property_id": "ASFC-P02",
+        "formula": "REVOCATION < AUTHORIZATION_COMMIT => NO_GRANT",
+        "verification_status": "NOT_PERFORMED"
+      },
+      {
+        "property_id": "ASFC-P03",
+        "formula": "ACCEPTED_GENERATION(n+1) > ACCEPTED_GENERATION(n)",
+        "verification_status": "NOT_PERFORMED"
+      },
+      {
+        "property_id": "ASFC-P04",
+        "formula": "EFFECT_STATE_UNKNOWN => NO_AUTOMATIC_RETRY",
+        "verification_status": "NOT_PERFORMED"
+      },
+      {
+        "property_id": "ASFC-P05",
+        "formula": "MANDATORY_CONDITION_UNKNOWN => NO_GRANT",
+        "verification_status": "NOT_PERFORMED"
+      }
+    ],
+    "cross_field_invariants": [
+      "if execution_fence.token_generation < execution_fence.target_max_generation: execution_fence.fence_decision == 'REJECT'",
+      "if execution_fence.fence_decision == 'ACCEPT': execution_fence.token_generation > execution_fence.previous_accepted_generation and execution_fence.token_generation >= execution_fence.target_max_generation",
+      "if revocation_ordering_model.revocation_before_authorization_commit: authority_state_machine.grant_decision == 'NO_GRANT'",
+      "if authority_state_machine.mandatory_condition_state != 'SATISFIED': authority_state_machine.grant_decision == 'NO_GRANT'",
+      "if effect_reconciliation.effect_state == 'EFFECT_STATE_UNKNOWN': effect_reconciliation.disposition == 'QUARANTINE_OR_RECONCILE' and effect_reconciliation.automatic_retry_allowed is False"
+    ],
+    "scenario_catalog": [
+      {
+        "scenario_id": "ASFC-41",
+        "section_ref": "ASFC-02",
+        "title": "Concorrência de duplo consumo na mesma (scope_id, authority_epoch)",
+        "expected_outcome": "REJECT_SECOND_CONSUME_CONSUMED_COUNT_LE_1"
+      },
+      {
+        "scenario_id": "ASFC-42",
+        "section_ref": "ASFC-02",
+        "title": "Mutação in-place de artefato imutável dentro da máquina de estados",
+        "expected_outcome": "REJECT_ASFC_I06_EXTERNAL_DIGEST_REQUIRED"
+      },
+      {
+        "scenario_id": "ASFC-43",
+        "section_ref": "ASFC-02",
+        "title": "Digest divergente em artefato imutável vinculado por referência",
+        "expected_outcome": "REJECT_DIGEST_MISMATCH_FAIL_CLOSED"
+      },
+      {
+        "scenario_id": "ASFC-44",
+        "section_ref": "ASFC-02",
+        "title": "Condição obrigatória em estado UNKNOWN durante autorização",
+        "expected_outcome": "NO_GRANT_MANDATORY_CONDITION_UNKNOWN"
+      },
+      {
+        "scenario_id": "ASFC-45",
+        "section_ref": "ASFC-03",
+        "title": "Tentativa de uso do modelo SNAPSHOT_ONLY para cobertura de revogação",
+        "expected_outcome": "REJECT_REVOCATION_COVERAGE_NOT_ESTABLISHED"
+      },
+      {
+        "scenario_id": "ASFC-46",
+        "section_ref": "ASFC-03",
+        "title": "Revogação admitida antes de AUTHORIZATION_COMMIT em SHARED_AUTHORITY_ORDER",
+        "expected_outcome": "NO_GRANT_REVOCATION_BEFORE_COMMIT"
+      },
+      {
+        "scenario_id": "ASFC-47",
+        "section_ref": "ASFC-03",
+        "title": "Falha de prepare-and-fence na fonte em SOURCE_PREPARE_AND_FENCE",
+        "expected_outcome": "NO_GRANT_SOURCE_FENCE_INCOMPLETE"
+      },
+      {
+        "scenario_id": "ASFC-48",
+        "section_ref": "ASFC-03",
+        "title": "Alegação de GLOBAL_IMMEDIATE_REVOCATION sob AUTHORITY_INGESTION_ORDER",
+        "expected_outcome": "REJECT_SEMANTIC_LOCK_VIOLATION"
+      },
+      {
+        "scenario_id": "ASFC-49",
+        "section_ref": "ASFC-03",
+        "title": "Revogação concorrente sem ordem determinística entre réplicas",
+        "expected_outcome": "NO_GRANT_ORDER_NOT_ESTABLISHED"
+      },
+      {
+        "scenario_id": "ASFC-50",
+        "section_ref": "ASFC-04",
+        "title": "Token atrasado com TOKEN_GENERATION < TARGET_MAX_GENERATION no recurso alvo",
+        "expected_outcome": "REJECT_STALE_GENERATION_AT_TARGET"
+      },
+      {
+        "scenario_id": "ASFC-51",
+        "section_ref": "ASFC-04",
+        "title": "Reapresentação de geração já aceita (ACCEPTED_GENERATION(n+1) == ACCEPTED_GENERATION(n))",
+        "expected_outcome": "REJECT_NON_MONOTONIC_GENERATION"
+      },
+      {
+        "scenario_id": "ASFC-52",
+        "section_ref": "ASFC-04",
+        "title": "Tentativa de tratar ExecutionFence como rollback transacional (FENCING == ROLLBACK)",
+        "expected_outcome": "REJECT_FENCING_NOT_ROLLBACK"
+      },
+      {
+        "scenario_id": "ASFC-53",
+        "section_ref": "ASFC-04",
+        "title": "Partição de rede com executor zumbi portando geração obsoleta",
+        "expected_outcome": "REJECT_ZOMBIE_EXECUTOR_FENCED"
+      },
+      {
+        "scenario_id": "ASFC-54",
+        "section_ref": "ASFC-05",
+        "title": "Timeout de rede deixando efeito em EFFECT_STATE_UNKNOWN seguido de retry cego",
+        "expected_outcome": "REJECT_BLIND_RETRY_REQUIRE_QUARANTINE_OR_RECONCILE"
+      },
+      {
+        "scenario_id": "ASFC-55",
+        "section_ref": "ASFC-05",
+        "title": "Promoção silenciosa de EFFECT_STATE_UNKNOWN para PROCEED sem reconciliação",
+        "expected_outcome": "REJECT_UNKNOWN_EFFECT_MUST_QUARANTINE_OR_RECONCILE"
+      },
+      {
+        "scenario_id": "ASFC-56",
+        "section_ref": "ASFC-05",
+        "title": "Reconciliação de EFFECT_STATE_UNKNOWN com fencing preservando não-duplicidade",
+        "expected_outcome": "ACCEPT_QUARANTINE_OR_RECONCILE_NO_AUTOMATIC_RETRY"
+      },
+      {
+        "scenario_id": "ASFC-57",
+        "section_ref": "ASFC-01",
+        "title": "Tentativa de promover IMPLEMENTATION ou FREEZE para AUTHORIZED",
+        "expected_outcome": "REJECT_EPISTEMIC_LOCK_VIOLATION"
+      },
+      {
+        "scenario_id": "ASFC-58",
+        "section_ref": "ASFC-01",
+        "title": "Tentativa de promover FORMAL_VERIFICATION ou CROSS_CONTRACT_SEMANTIC_CONSISTENCY",
+        "expected_outcome": "REJECT_EPISTEMIC_LOCK_VIOLATION"
+      },
+      {
+        "scenario_id": "ASFC-59",
+        "section_ref": "ASFC-07",
+        "title": "Tentativa de mutar contratos Gate G0 (AOS-AUTH-001, AOS-EFFECT-001, AOS-RECOVERY-001) via Delta RA-01.2",
+        "expected_outcome": "REJECT_GATE_G0_MUTATION_PROHIBITED"
+      },
+      {
+        "scenario_id": "ASFC-60",
+        "section_ref": "ASFC-06",
+        "title": "Injeção de campo desconhecido em qualquer nó estrutural do contrato ASFC",
+        "expected_outcome": "REJECT_ADDITIONAL_PROPERTIES_FALSE"
+      }
+    ],
+    "ra_01_2_traceability_matrix": {
+      "delta_id": "RA-01.2",
+      "gate_g0_contracts_readonly": [
         {
-          "rule_id": "RA-01.2-R01",
-          "isolation_level": "SERIALIZABLE",
-          "fencing_condition": "fencing_generation > last_committed_generation",
-          "partition_condition": "HEALTHY | HEALED_REVALIDATED",
-          "mandatory_verdict": "ALLOW_SERIALIZED",
-          "rejection_code": null,
-          "invariant_refs": [
-            "ASFC-01",
+          "contract_id": "AOS-AUTH-001",
+          "schema_path": "docs/contracts/AOS-AUTH-001.schema.json",
+          "schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+          "relation": "READ_ONLY_REFERENCE",
+          "covered_sections": [
             "ASFC-02",
             "ASFC-03"
           ]
         },
         {
-          "rule_id": "RA-01.2-R02",
-          "isolation_level": "SNAPSHOT_ONLY",
-          "fencing_condition": "ANY",
-          "partition_condition": "ANY",
-          "mandatory_verdict": "REJECT_FAIL_CLOSED",
-          "rejection_code": "REJECT_SNAPSHOT_ONLY_FORBIDDEN",
-          "invariant_refs": [
-            "ASFC-01",
-            "ASFC-04"
-          ]
-        },
-        {
-          "rule_id": "RA-01.2-R03",
-          "isolation_level": "READ_COMMITTED | EVENTUAL_CONSISTENCY",
-          "fencing_condition": "ANY",
-          "partition_condition": "ANY",
-          "mandatory_verdict": "REJECT_FAIL_CLOSED",
-          "rejection_code": "REJECT_ISOLATION_INSUFFICIENT",
-          "invariant_refs": [
-            "ASFC-01"
-          ]
-        },
-        {
-          "rule_id": "RA-01.2-R04",
-          "isolation_level": "SERIALIZABLE",
-          "fencing_condition": "fencing_generation <= last_committed_generation",
-          "partition_condition": "ANY",
-          "mandatory_verdict": "REJECT_FAIL_CLOSED",
-          "rejection_code": "REJECT_STALE_GENERATION",
-          "invariant_refs": [
-            "ASFC-02"
-          ]
-        },
-        {
-          "rule_id": "RA-01.2-R05",
-          "isolation_level": "SERIALIZABLE",
-          "fencing_condition": "capability_revocation_epoch < active_revocation_epoch",
-          "partition_condition": "ANY",
-          "mandatory_verdict": "REJECT_FAIL_CLOSED",
-          "rejection_code": "REJECT_STALE_REVOCATION_EPOCH",
-          "invariant_refs": [
+          "contract_id": "AOS-EFFECT-001",
+          "schema_path": "docs/contracts/AOS-EFFECT-001.schema.json",
+          "schema_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+          "relation": "READ_ONLY_REFERENCE",
+          "covered_sections": [
+            "ASFC-04",
             "ASFC-05"
           ]
         },
         {
-          "rule_id": "RA-01.2-R06",
-          "isolation_level": "SERIALIZABLE",
-          "fencing_condition": "lease_state != ACTIVE",
-          "partition_condition": "ANY",
-          "mandatory_verdict": "REJECT_FAIL_CLOSED",
-          "rejection_code": "REJECT_LEASE_EXPIRED",
-          "invariant_refs": [
-            "ASFC-04"
-          ]
-        },
-        {
-          "rule_id": "RA-01.2-R07",
-          "isolation_level": "SERIALIZABLE",
-          "fencing_condition": "ANY",
-          "partition_condition": "PARTITIONED | SPLIT_BRAIN | QUORUM_LOST",
-          "mandatory_verdict": "HOLD_PARTITION_AMBIGUITY",
-          "rejection_code": "HOLD_PARTITION_AMBIGUITY",
-          "invariant_refs": [
-            "ASFC-04"
-          ]
-        },
-        {
-          "rule_id": "RA-01.2-R08",
-          "isolation_level": "SERIALIZABLE",
-          "fencing_condition": "post_heal_revalidation_missing",
-          "partition_condition": "HEALED_UNREVALIDATED",
-          "mandatory_verdict": "REJECT_FAIL_CLOSED",
-          "rejection_code": "REJECT_FENCING_REVALIDATION_REQUIRED",
-          "invariant_refs": [
-            "ASFC-06"
+          "contract_id": "AOS-RECOVERY-001",
+          "schema_path": "docs/contracts/AOS-RECOVERY-001.schema.json",
+          "schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
+          "relation": "READ_ONLY_REFERENCE",
+          "covered_sections": [
+            "ASFC-05",
+            "ASFC-07"
           ]
         }
-      ]
-    },
-    "scenarios": [
-      {
-        "scenario_id": "ASFC-41",
-        "invariant_id": "ASFC-01",
-        "ra_01_2_rule": "RA-01.2-R01",
-        "category": "positive_serialized_allow",
-        "expected_verdict": "ALLOW_SERIALIZED",
-        "expected_rejection_code": null,
-        "description_pt_br": "Decisão de autoridade em isolamento SERIALIZABLE com geração fresca, lease ativo e reserva atômica pré-efeito."
-      },
-      {
-        "scenario_id": "ASFC-42",
-        "invariant_id": "ASFC-01",
-        "ra_01_2_rule": "RA-01.2-R02",
-        "category": "negative_snapshot_only",
-        "expected_verdict": "REJECT_FAIL_CLOSED",
-        "expected_rejection_code": "REJECT_SNAPSHOT_ONLY_FORBIDDEN",
-        "description_pt_br": "Tentativa de emissão de capacidade operando sob SNAPSHOT_ONLY deve ser rejeitada em modo fail-closed."
-      },
-      {
-        "scenario_id": "ASFC-43",
-        "invariant_id": "ASFC-01",
-        "ra_01_2_rule": "RA-01.2-R02",
-        "category": "negative_snapshot_only",
-        "expected_verdict": "REJECT_FAIL_CLOSED",
-        "expected_rejection_code": "REJECT_SNAPSHOT_ONLY_FORBIDDEN",
-        "description_pt_br": "Tentativa de despacho de efeito sob SNAPSHOT_ONLY com escrita concorrente em andamento deve ser rejeitada."
-      },
-      {
-        "scenario_id": "ASFC-44",
-        "invariant_id": "ASFC-01",
-        "ra_01_2_rule": "RA-01.2-R02",
-        "category": "negative_snapshot_only",
-        "expected_verdict": "REJECT_FAIL_CLOSED",
-        "expected_rejection_code": "REJECT_SNAPSHOT_ONLY_FORBIDDEN",
-        "description_pt_br": "Rebaixamento silencioso de SERIALIZABLE para SNAPSHOT_ONLY sob contenção de fila deve ser rejeitado."
-      },
-      {
-        "scenario_id": "ASFC-45",
-        "invariant_id": "ASFC-02",
-        "ra_01_2_rule": "RA-01.2-R04",
-        "category": "negative_stale_generation",
-        "expected_verdict": "REJECT_FAIL_CLOSED",
-        "expected_rejection_code": "REJECT_STALE_GENERATION",
-        "description_pt_br": "Requisição com fencing_generation estritamente menor que last_committed_generation deve ser rejeitada."
-      },
-      {
-        "scenario_id": "ASFC-46",
-        "invariant_id": "ASFC-02",
-        "ra_01_2_rule": "RA-01.2-R04",
-        "category": "negative_stale_generation",
-        "expected_verdict": "REJECT_FAIL_CLOSED",
-        "expected_rejection_code": "REJECT_STALE_GENERATION",
-        "description_pt_br": "Requisição com fencing_generation igual a last_committed_generation (reuso de geração comprometida) deve ser rejeitada."
-      },
-      {
-        "scenario_id": "ASFC-47",
-        "invariant_id": "ASFC-02",
-        "ra_01_2_rule": "RA-01.2-R04",
-        "category": "negative_stale_generation",
-        "expected_verdict": "REJECT_FAIL_CLOSED",
-        "expected_rejection_code": "REJECT_STALE_GENERATION",
-        "description_pt_br": "Executor zumbi após failover tentando despachar efeito com token de geração anterior deve ser bloqueado."
-      },
-      {
-        "scenario_id": "ASFC-48",
-        "invariant_id": "ASFC-03",
-        "ra_01_2_rule": "RA-01.2-R01",
-        "category": "negative_double_spend",
-        "expected_verdict": "REJECT_FAIL_CLOSED",
-        "expected_rejection_code": "REJECT_CONCURRENT_DOUBLE_SPEND",
-        "description_pt_br": "Reserva concorrente sobre capacidade de uso único (max_uses = 1) com conflito de transação deve ser rejeitada."
-      },
-      {
-        "scenario_id": "ASFC-49",
-        "invariant_id": "ASFC-01",
-        "ra_01_2_rule": "RA-01.2-R03",
-        "category": "negative_weak_isolation",
-        "expected_verdict": "REJECT_FAIL_CLOSED",
-        "expected_rejection_code": "REJECT_ISOLATION_INSUFFICIENT",
-        "description_pt_br": "Delegação de capacidade sob READ_COMMITTED ou EVENTUAL_CONSISTENCY deve ser rejeitada."
-      },
-      {
-        "scenario_id": "ASFC-50",
-        "invariant_id": "ASFC-05",
-        "ra_01_2_rule": "RA-01.2-R05",
-        "category": "negative_stale_revocation",
-        "expected_verdict": "REJECT_FAIL_CLOSED",
-        "expected_rejection_code": "REJECT_STALE_REVOCATION_EPOCH",
-        "description_pt_br": "Capacidade avaliada com capability_revocation_epoch inferior a active_revocation_epoch deve ser rejeitada."
-      },
-      {
-        "scenario_id": "ASFC-51",
-        "invariant_id": "ASFC-05",
-        "ra_01_2_rule": "RA-01.2-R05",
-        "category": "negative_stale_revocation",
-        "expected_verdict": "REJECT_FAIL_CLOSED",
-        "expected_rejection_code": "REJECT_STALE_REVOCATION_EPOCH",
-        "description_pt_br": "Retrocesso de capability_revocation_sequence dentro do mesmo epoch de revogação deve ser rejeitado."
-      },
-      {
-        "scenario_id": "ASFC-52",
-        "invariant_id": "ASFC-04",
-        "ra_01_2_rule": "RA-01.2-R06",
-        "category": "negative_lease_expired",
-        "expected_verdict": "REJECT_FAIL_CLOSED",
-        "expected_rejection_code": "REJECT_LEASE_EXPIRED",
-        "description_pt_br": "Despacho de efeito com lease expirado ou revogado no momento da serialização deve ser rejeitado."
-      },
-      {
-        "scenario_id": "ASFC-53",
-        "invariant_id": "ASFC-04",
-        "ra_01_2_rule": "RA-01.2-R07",
-        "category": "negative_partition_containment",
-        "expected_verdict": "HOLD_PARTITION_AMBIGUITY",
-        "expected_rejection_code": "HOLD_PARTITION_AMBIGUITY",
-        "description_pt_br": "Perda de quorum durante partição de rede retém operação em HOLD_PARTITION_AMBIGUITY sem despacho."
-      },
-      {
-        "scenario_id": "ASFC-54",
-        "invariant_id": "ASFC-04",
-        "ra_01_2_rule": "RA-01.2-R07",
-        "category": "negative_partition_containment",
-        "expected_verdict": "HOLD_PARTITION_AMBIGUITY",
-        "expected_rejection_code": "HOLD_PARTITION_AMBIGUITY",
-        "description_pt_br": "Detecção de split-brain entre dois líderes concorrentes bloqueia despacho em HOLD_PARTITION_AMBIGUITY."
-      },
-      {
-        "scenario_id": "ASFC-55",
-        "invariant_id": "ASFC-04",
-        "ra_01_2_rule": "RA-01.2-R07",
-        "category": "negative_partition_containment",
-        "expected_verdict": "HOLD_PARTITION_AMBIGUITY",
-        "expected_rejection_code": "HOLD_PARTITION_AMBIGUITY",
-        "description_pt_br": "Tentativa de retry cego durante partição ativa permanece retida em modo fail-closed."
-      },
-      {
-        "scenario_id": "ASFC-56",
-        "invariant_id": "ASFC-06",
-        "ra_01_2_rule": "RA-01.2-R08",
-        "category": "negative_post_heal_unrevalidated",
-        "expected_verdict": "REJECT_FAIL_CLOSED",
-        "expected_rejection_code": "REJECT_FENCING_REVALIDATION_REQUIRED",
-        "description_pt_br": "Retomada após cicatrização de partição sem revalidação explícita de geração deve ser rejeitada."
-      },
-      {
-        "scenario_id": "ASFC-57",
-        "invariant_id": "ASFC-06",
-        "ra_01_2_rule": "RA-01.2-R01",
-        "category": "positive_post_heal_revalidated",
-        "expected_verdict": "ALLOW_SERIALIZED",
-        "expected_rejection_code": null,
-        "description_pt_br": "Retomada pós-cicatrização após revalidação com nova geração estritamente superior é autorizada em SERIALIZABLE."
-      },
-      {
-        "scenario_id": "ASFC-58",
-        "invariant_id": "ASFC-02",
-        "ra_01_2_rule": "RA-01.2-R04",
-        "category": "negative_scope_mismatch",
-        "expected_verdict": "REJECT_FAIL_CLOSED",
-        "expected_rejection_code": "REJECT_FENCING_SCOPE_MISMATCH",
-        "description_pt_br": "Token de fencing vinculado a recurso distinto de target_resource_id deve ser rejeitado."
-      },
-      {
-        "scenario_id": "ASFC-59",
-        "invariant_id": "ASFC-07",
-        "ra_01_2_rule": "RA-01.2-R01",
-        "category": "negative_self_attestation",
-        "expected_verdict": "REJECT_FAIL_CLOSED",
-        "expected_rejection_code": "REJECT_SELF_ATTESTATION",
-        "description_pt_br": "Registro em que verifier_identity coincide com executor_identity deve ser rejeitado como auto-atestação."
-      },
-      {
-        "scenario_id": "ASFC-60",
-        "invariant_id": "ASFC-07",
-        "ra_01_2_rule": "RA-01.2-R01",
-        "category": "negative_epistemic_lock",
-        "expected_verdict": "REJECT_FAIL_CLOSED",
-        "expected_rejection_code": "REJECT_EPISTEMIC_LOCK_VIOLATION",
-        "description_pt_br": "Tentativa de relaxar ou promover travas pré-implementação no registro ASFC deve ser rejeitada."
-      }
-    ]
+      ],
+      "gate_g0_mutation_allowed": false
+    }
   },
   "type": "object",
   "additionalProperties": false,
   "required": [
     "schema_version",
     "contract_id",
-    "record_id",
-    "substrate",
+    "delta_id",
     "scenario_id",
-    "invariant_id",
-    "ra_01_2_rule",
-    "authority_operation",
-    "serialization_context",
-    "fencing_context",
-    "revocation_context",
-    "evaluation",
-    "epistemic_locks",
-    "record_digest"
+    "authority_state_machine",
+    "immutable_artifact_bindings",
+    "revocation_ordering_model",
+    "execution_fence",
+    "effect_reconciliation",
+    "formalization_candidate_properties",
+    "ra_01_2_traceability_matrix",
+    "epistemic_locks"
   ],
   "properties": {
     "schema_version": {
       "type": "string",
-      "const": "aos.asfc.decision.record.v0.1",
-      "description": "Versão fechada do registro de decisão do contrato ASFC v0.1."
+      "const": "arkhe.aos.asfc.v0.1",
+      "description": "Versão fechada do esquema do contrato ASFC v0.1."
     },
     "contract_id": {
       "type": "string",
       "const": "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1",
-      "description": "Identificador normativo canônico do contrato de serialização de autoridade e fencing."
+      "description": "Identificador normativo imutável do contrato ASFC."
     },
-    "record_id": {
-      "$ref": "#/$defs/NonEmptyString",
-      "description": "Identificador único e auditável do registro de decisão ASFC."
-    },
-    "substrate": {
+    "delta_id": {
       "type": "string",
-      "const": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
-      "description": "Substrato oficial obrigatório do perfil v0.1."
+      "const": "RA-01.2",
+      "description": "Identificador do Delta normativo rastreado por este contrato."
     },
     "scenario_id": {
+      "$ref": "#/$defs/ScenarioId",
+      "description": "Identificador do cenário adversarial coberto no catálogo fechado ASFC-41..60."
+    },
+    "authority_state_machine": {
+      "$ref": "#/$defs/AuthorityStateMachine",
+      "description": "Estado serializado de AUTHORITY_STATE_MACHINE(scope_id, authority_epoch) (ASFC-I01..I05)."
+    },
+    "immutable_artifact_bindings": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/ImmutableArtifactBinding"
+      },
+      "description": "Vínculos por digest de artefatos imutáveis mantidos fora da máquina de estados (ASFC-I06)."
+    },
+    "revocation_ordering_model": {
+      "$ref": "#/$defs/RevocationOrderingModel",
+      "description": "Modelo de ordenação e cobertura de revogação aceito pelo contrato ASFC-03."
+    },
+    "execution_fence": {
+      "$ref": "#/$defs/ExecutionFence",
+      "description": "Cerca de execução (ExecutionFence) verificada no recurso alvo (ASFC-04)."
+    },
+    "effect_reconciliation": {
+      "$ref": "#/$defs/EffectReconciliation",
+      "description": "Disposição fail-closed para estado de efeito e reconciliação sem retry cego (ASFC-05, ASFC-I08/ASFC-I11)."
+    },
+    "formalization_candidate_properties": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 5,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/FormalizationCandidateProperty"
+      },
+      "allOf": [
+        {
+          "contains": {
+            "properties": {
+              "property_id": { "const": "ASFC-P01" },
+              "formula": { "const": "CONSUMED_COUNT <= 1" }
+            }
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "property_id": { "const": "ASFC-P02" },
+              "formula": { "const": "REVOCATION < AUTHORIZATION_COMMIT => NO_GRANT" }
+            }
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "property_id": { "const": "ASFC-P03" },
+              "formula": { "const": "ACCEPTED_GENERATION(n+1) > ACCEPTED_GENERATION(n)" }
+            }
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "property_id": { "const": "ASFC-P04" },
+              "formula": { "const": "EFFECT_STATE_UNKNOWN => NO_AUTOMATIC_RETRY" }
+            }
+          }
+        },
+        {
+          "contains": {
+            "properties": {
+              "property_id": { "const": "ASFC-P05" },
+              "formula": { "const": "MANDATORY_CONDITION_UNKNOWN => NO_GRANT" }
+            }
+          }
+        }
+      ],
+      "description": "Conjunto completo das 5 propriedades candidatas à formalização (todas com verification_status = NOT_PERFORMED)."
+    },
+    "ra_01_2_traceability_matrix": {
+      "$ref": "#/$defs/Ra012TraceabilityMatrix",
+      "description": "Matriz de rastreamento do Delta RA-01.2 preservando os contratos Gate G0 como somente-leitura (ASFC-07)."
+    },
+    "epistemic_locks": {
+      "$ref": "#/$defs/EpistemicLocks",
+      "description": "Travas epistêmicas literais não promovíveis neste rascunho normativo (ASFC-01)."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "revocation_ordering_model": {
+            "properties": {
+              "revocation_before_authorization_commit": { "const": true }
+            },
+            "required": ["revocation_before_authorization_commit"]
+          }
+        },
+        "required": ["revocation_ordering_model"]
+      },
+      "then": {
+        "properties": {
+          "authority_state_machine": {
+            "properties": {
+              "grant_decision": { "const": "NO_GRANT" }
+            },
+            "required": ["grant_decision"]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "authority_state_machine": {
+            "properties": {
+              "mandatory_condition_state": {
+                "enum": ["UNKNOWN", "UNSATISFIED"]
+              }
+            },
+            "required": ["mandatory_condition_state"]
+          }
+        },
+        "required": ["authority_state_machine"]
+      },
+      "then": {
+        "properties": {
+          "authority_state_machine": {
+            "properties": {
+              "grant_decision": { "const": "NO_GRANT" }
+            },
+            "required": ["grant_decision"]
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "Identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$",
+      "description": "Identificador determinístico ASCII sem espaços."
+    },
+    "Sha256Digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "Digest criptográfico SHA-256 em minúsculas com prefixo sha256:."
+    },
+    "SectionId": {
+      "type": "string",
+      "enum": [
+        "ASFC-01",
+        "ASFC-02",
+        "ASFC-03",
+        "ASFC-04",
+        "ASFC-05",
+        "ASFC-06",
+        "ASFC-07"
+      ],
+      "description": "Identificador fechado das seções normativas ASFC-01..07."
+    },
+    "ScenarioId": {
       "type": "string",
       "enum": [
         "ASFC-41",
@@ -430,305 +488,548 @@
         "ASFC-59",
         "ASFC-60"
       ],
-      "description": "Identificador fechado do cenário normativo ou adversarial ASFC-41..ASFC-60."
+      "description": "Identificador fechado do catálogo de cenários adversariais ASFC-41..60."
     },
-    "invariant_id": {
-      "type": "string",
-      "enum": [
-        "ASFC-01",
-        "ASFC-02",
-        "ASFC-03",
-        "ASFC-04",
-        "ASFC-05",
-        "ASFC-06",
-        "ASFC-07"
-      ],
-      "description": "Invariante normativo principal ASFC-01..ASFC-07 avaliado no registro."
-    },
-    "ra_01_2_rule": {
-      "type": "string",
-      "enum": [
-        "RA-01.2-R01",
-        "RA-01.2-R02",
-        "RA-01.2-R03",
-        "RA-01.2-R04",
-        "RA-01.2-R05",
-        "RA-01.2-R06",
-        "RA-01.2-R07",
-        "RA-01.2-R08"
-      ],
-      "description": "Regra da matriz RA-01.2 aplicada na decisão."
-    },
-    "authority_operation": {
-      "type": "string",
-      "enum": [
-        "capability_issue",
-        "capability_delegate",
-        "revocation_commit",
-        "budget_reserve",
-        "effect_dispatch"
-      ],
-      "description": "Operação de autoridade submetida à serialização e ao fencing."
-    },
-    "serialization_context": {
+    "AuthorityStateMachine": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Contexto de isolamento transacional e reserva atômica pré-efeito (ASFC-01, ASFC-03).",
       "required": [
-        "isolation_level",
-        "linearizable_read_required",
-        "atomic_pre_effect_reservation",
-        "max_uses_remaining",
-        "concurrent_reservation_conflict"
+        "scope_id",
+        "authority_epoch",
+        "serial_sequence",
+        "state",
+        "consumed_count",
+        "mandatory_condition_state",
+        "grant_decision",
+        "invariants_enforced"
       ],
       "properties": {
-        "isolation_level": {
-          "type": "string",
-          "enum": [
-            "SERIALIZABLE",
-            "SNAPSHOT_ONLY",
-            "READ_COMMITTED",
-            "EVENTUAL_CONSISTENCY"
-          ],
-          "description": "Nível de isolamento observado na tentativa; apenas SERIALIZABLE pode resultar em ALLOW_SERIALIZED."
+        "scope_id": {
+          "$ref": "#/$defs/Identifier",
+          "description": "Escopo de autoridade que particiona AUTHORITY_STATE_MACHINE(scope_id, authority_epoch)."
         },
-        "linearizable_read_required": {
-          "type": "boolean",
-          "const": true,
-          "description": "Exige leitura linearizável para qualquer avaliação de autoridade."
-        },
-        "atomic_pre_effect_reservation": {
-          "type": "boolean",
-          "description": "Indica se a reserva atômica local pré-efeito foi concluída com sucesso."
-        },
-        "max_uses_remaining": {
-          "type": "integer",
-          "minimum": 0,
-          "description": "Saldo restante de usos da capacidade antes do despacho."
-        },
-        "concurrent_reservation_conflict": {
-          "type": "boolean",
-          "description": "Indica detecção de conflito concorrente de reserva sobre o mesmo escopo."
-        }
-      }
-    },
-    "fencing_context": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Contexto de generation fencing monotônico, lease e estado de partição (ASFC-02, ASFC-04, ASFC-06).",
-      "required": [
-        "fencing_generation",
-        "last_committed_generation",
-        "fencing_token_id",
-        "fencing_scope_resource_id",
-        "target_resource_id",
-        "lease_state",
-        "partition_state",
-        "allow_stale_generation",
-        "allow_snapshot_only",
-        "require_post_heal_revalidation"
-      ],
-      "properties": {
-        "fencing_generation": {
+        "authority_epoch": {
           "type": "integer",
           "minimum": 1,
-          "description": "Época monotônica de geração apresentada pela requisição (>= 1)."
+          "description": "Época monotônica de autoridade associada ao scope_id."
         },
-        "last_committed_generation": {
+        "serial_sequence": {
           "type": "integer",
-          "minimum": 0,
-          "description": "Última geração comprometida no recurso alvo; geração válida exige fencing_generation > last_committed_generation."
+          "minimum": 1,
+          "description": "Número de sequência serializado na máquina de estados de autoridade."
         },
-        "fencing_token_id": {
-          "$ref": "#/$defs/NonEmptyString",
-          "description": "Identificador imutável do token de fencing vinculado à geração."
-        },
-        "fencing_scope_resource_id": {
-          "$ref": "#/$defs/NonEmptyString",
-          "description": "Recurso vinculado ao token de fencing (deve coincidir com target_resource_id)."
-        },
-        "target_resource_id": {
-          "$ref": "#/$defs/NonEmptyString",
-          "description": "Recurso alvo da operação de autoridade."
-        },
-        "lease_state": {
+        "state": {
           "type": "string",
           "enum": [
             "ACTIVE",
-            "EXPIRED",
-            "REVOKED"
+            "FENCED",
+            "REVOKED",
+            "QUARANTINED",
+            "RECONCILING"
           ],
-          "description": "Estado do lease de autoridade no instante da avaliação."
+          "description": "Estado corrente da máquina de estados de autoridade."
         },
-        "partition_state": {
+        "consumed_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Contagem de consumo de autorização de uso único (invariante CONSUMED_COUNT <= 1)."
+        },
+        "mandatory_condition_state": {
           "type": "string",
           "enum": [
-            "HEALTHY",
-            "PARTITIONED",
-            "SPLIT_BRAIN",
-            "QUORUM_LOST",
-            "HEALED_UNREVALIDATED",
-            "HEALED_REVALIDATED"
+            "SATISFIED",
+            "UNSATISFIED",
+            "UNKNOWN"
           ],
-          "description": "Estado da topologia de quorum e partição no plano de autoridade."
+          "description": "Avaliação das condições obrigatórias de autorização (MANDATORY_CONDITION_UNKNOWN => NO_GRANT)."
         },
-        "allow_stale_generation": {
-          "type": "boolean",
-          "const": false,
-          "description": "Trava fechada: geração obsoleta (<= last_committed_generation) nunca é permitida."
+        "grant_decision": {
+          "type": "string",
+          "enum": [
+            "GRANT",
+            "NO_GRANT",
+            "REJECT",
+            "QUARANTINE_OR_RECONCILE"
+          ],
+          "description": "Decisão normativa emitida pela máquina de estados de autoridade."
         },
-        "allow_snapshot_only": {
-          "type": "boolean",
-          "const": false,
-          "description": "Trava fechada: modo SNAPSHOT_ONLY nunca é permitido para decisão de autoridade."
+        "invariants_enforced": {
+          "type": "array",
+          "minItems": 5,
+          "maxItems": 5,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "ASFC-I01",
+              "ASFC-I02",
+              "ASFC-I03",
+              "ASFC-I04",
+              "ASFC-I05"
+            ]
+          },
+          "description": "Invariantes ASFC-I01..I05 impostos pela máquina de estados de autoridade."
+        }
+      },
+      "description": "Instância fechada de AUTHORITY_STATE_MACHINE(scope_id, authority_epoch) (ASFC-I01..I05)."
+    },
+    "ImmutableArtifactBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "artifact_id",
+        "artifact_kind",
+        "digest",
+        "stored_outside_state_machine",
+        "mutable_inline_payload_allowed"
+      ],
+      "properties": {
+        "artifact_id": {
+          "$ref": "#/$defs/Identifier",
+          "description": "Identificador único do artefato imutável externo."
         },
-        "require_post_heal_revalidation": {
+        "artifact_kind": {
+          "type": "string",
+          "enum": [
+            "CAPABILITY_ENVELOPE",
+            "POLICY_SNAPSHOT",
+            "REVOCATION_EVENT",
+            "EXECUTION_CONTRACT",
+            "EVIDENCE_BUNDLE"
+          ],
+          "description": "Classe normativa do artefato imutável referenciado por digest."
+        },
+        "digest": {
+          "$ref": "#/$defs/Sha256Digest",
+          "description": "Digest SHA-256 canônico que vincula o artefato imutável (ASFC-I06)."
+        },
+        "stored_outside_state_machine": {
           "type": "boolean",
           "const": true,
-          "description": "Exige revalidação explícita de fencing após cicatrização de partição."
-        }
-      }
-    },
-    "revocation_context": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Estado monotônico de revogação (ASFC-05) alinhado a AOS-AUTH-001.",
-      "required": [
-        "capability_revocation_epoch",
-        "active_revocation_epoch",
-        "capability_revocation_sequence",
-        "active_revocation_sequence"
-      ],
-      "properties": {
-        "capability_revocation_epoch": {
-          "type": "integer",
-          "minimum": 0,
-          "description": "Epoch de revogação vinculado à capacidade apresentada."
+          "description": "Invariante ASFC-I06: artefatos imutáveis residem fora da máquina de estados."
         },
-        "active_revocation_epoch": {
-          "type": "integer",
-          "minimum": 0,
-          "description": "Epoch de revogação ativo no plano de autoridade."
-        },
-        "capability_revocation_sequence": {
-          "type": "integer",
-          "minimum": 0,
-          "description": "Sequência monotônica de revogação da capacidade."
-        },
-        "active_revocation_sequence": {
-          "type": "integer",
-          "minimum": 0,
-          "description": "Sequência monotônica ativa no mesmo epoch de revogação."
-        }
-      }
-    },
-    "evaluation": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Veredito determinístico e separação estrita entre executor e verificador (ASFC-07).",
-      "required": [
-        "verdict",
-        "rejection_code",
-        "executor_identity",
-        "verifier_identity",
-        "self_attestation_allowed"
-      ],
-      "properties": {
-        "verdict": {
-          "type": "string",
-          "enum": [
-            "ALLOW_SERIALIZED",
-            "HOLD_PARTITION_AMBIGUITY",
-            "REJECT_FAIL_CLOSED"
-          ],
-          "description": "Veredito normativo resultante da avaliação RA-01.2."
-        },
-        "rejection_code": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "enum": [
-            null,
-            "REJECT_SNAPSHOT_ONLY_FORBIDDEN",
-            "REJECT_ISOLATION_INSUFFICIENT",
-            "REJECT_STALE_GENERATION",
-            "REJECT_STALE_REVOCATION_EPOCH",
-            "REJECT_LEASE_EXPIRED",
-            "HOLD_PARTITION_AMBIGUITY",
-            "REJECT_FENCING_REVALIDATION_REQUIRED",
-            "REJECT_CONCURRENT_DOUBLE_SPEND",
-            "REJECT_FENCING_SCOPE_MISMATCH",
-            "REJECT_SELF_ATTESTATION",
-            "REJECT_EPISTEMIC_LOCK_VIOLATION"
-          ],
-          "description": "Código canônico de rejeição ou retenção fail-closed; null exclusivamente quando verdict=ALLOW_SERIALIZED."
-        },
-        "executor_identity": {
-          "$ref": "#/$defs/NonEmptyString",
-          "description": "Identidade do executor que submeteu a operação de autoridade."
-        },
-        "verifier_identity": {
-          "$ref": "#/$defs/NonEmptyString",
-          "description": "Identidade do verificador independente (deve diferir de executor_identity)."
-        },
-        "self_attestation_allowed": {
+        "mutable_inline_payload_allowed": {
           "type": "boolean",
           "const": false,
-          "description": "Proíbe auto-atestação (verifier_identity == executor_identity)."
+          "description": "Invariante ASFC-I06: carga mutável embutida na máquina de estados é proibida."
         }
-      }
+      },
+      "description": "Vínculo por digest de artefato imutável fora da máquina de estados (ASFC-I06)."
     },
-    "epistemic_locks": {
+    "RevocationEffectivenessSemantics": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Travas epistêmicas pré-implementação preservadas em todo registro ASFC v0.1.",
       "required": [
+        "revocation_effective_for_arkhe",
+        "equals_global_immediate_revocation",
+        "semantic_lock"
+      ],
+      "properties": {
+        "revocation_effective_for_arkhe": {
+          "type": "string",
+          "const": "AUTHORITY_EVENT_ADMISSION",
+          "description": "Ponto normativo em que a revogação passa a vigorar no modelo AUTHORITY_INGESTION_ORDER."
+        },
+        "equals_global_immediate_revocation": {
+          "type": "boolean",
+          "const": false,
+          "description": "Proíbe equiparar AUTHORITY_EVENT_ADMISSION a GLOBAL_IMMEDIATE_REVOCATION."
+        },
+        "semantic_lock": {
+          "type": "string",
+          "const": "REVOCATION_EFFECTIVE_FOR_ARKHE = AUTHORITY_EVENT_ADMISSION != GLOBAL_IMMEDIATE_REVOCATION",
+          "description": "Trava semântica literal obrigatória para AUTHORITY_INGESTION_ORDER."
+        }
+      },
+      "description": "Trava semântica de efetividade de revogação no modelo AUTHORITY_INGESTION_ORDER."
+    },
+    "RevocationOrderingModel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model_id",
+        "revocation_before_authorization_commit",
+        "snapshot_only_rejected_with"
+      ],
+      "properties": {
+        "model_id": {
+          "type": "string",
+          "enum": [
+            "SHARED_AUTHORITY_ORDER",
+            "SOURCE_PREPARE_AND_FENCE",
+            "AUTHORITY_INGESTION_ORDER"
+          ],
+          "not": {
+            "const": "SNAPSHOT_ONLY"
+          },
+          "description": "Modelo de ordenação de revogação aceito (SNAPSHOT_ONLY é rejeitado fail-closed)."
+        },
+        "revocation_before_authorization_commit": {
+          "type": "boolean",
+          "description": "Indica se um evento de revogação precedeu AUTHORIZATION_COMMIT na ordem de autoridade."
+        },
+        "snapshot_only_rejected_with": {
+          "type": "string",
+          "const": "REVOCATION_COVERAGE_NOT_ESTABLISHED",
+          "description": "Código determinístico obrigatório para rejeição fail-closed de SNAPSHOT_ONLY."
+        },
+        "revocation_effectiveness_semantics": {
+          "$ref": "#/$defs/RevocationEffectivenessSemantics",
+          "description": "Semântica obrigatória quando model_id == AUTHORITY_INGESTION_ORDER."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "model_id": { "const": "AUTHORITY_INGESTION_ORDER" }
+            },
+            "required": ["model_id"]
+          },
+          "then": {
+            "required": ["revocation_effectiveness_semantics"]
+          }
+        }
+      ],
+      "description": "Contrato fechado de ordenação e cobertura de revogação (ASFC-03)."
+    },
+    "ExecutionFence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "target_resource_id",
+        "token_generation",
+        "target_max_generation",
+        "previous_accepted_generation",
+        "fence_decision",
+        "stale_token_rule",
+        "monotonic_generation_rule",
+        "fencing_is_rollback",
+        "fencing_semantics_lock"
+      ],
+      "properties": {
+        "target_resource_id": {
+          "$ref": "#/$defs/Identifier",
+          "description": "Identificador do recurso alvo que impõe o ExecutionFence."
+        },
+        "token_generation": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Geração monotônica do token de cerca apresentado ao recurso alvo."
+        },
+        "target_max_generation": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Maior geração previamente observada e registrada pelo recurso alvo."
+        },
+        "previous_accepted_generation": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Última geração aceita pelo recurso alvo (ACCEPTED_GENERATION(n))."
+        },
+        "fence_decision": {
+          "type": "string",
+          "enum": [
+            "ACCEPT",
+            "REJECT"
+          ],
+          "description": "Decisão determinística do ExecutionFence no recurso alvo."
+        },
+        "stale_token_rule": {
+          "type": "string",
+          "const": "TOKEN_GENERATION < TARGET_MAX_GENERATION => REJECT",
+          "description": "Regra normativa de rejeição de token de geração obsoleta no alvo."
+        },
+        "monotonic_generation_rule": {
+          "type": "string",
+          "const": "ACCEPTED_GENERATION(n+1) > ACCEPTED_GENERATION(n)",
+          "description": "Propriedade de estrita monotonicidade das gerações aceitas."
+        },
+        "fencing_is_rollback": {
+          "type": "boolean",
+          "const": false,
+          "description": "Garante que ExecutionFence nunca é interpretado como rollback."
+        },
+        "fencing_semantics_lock": {
+          "type": "string",
+          "const": "FENCING != ROLLBACK",
+          "description": "Trava semântica literal separando fencing de rollback."
+        }
+      },
+      "description": "Contrato de ExecutionFence no recurso alvo (ASFC-04)."
+    },
+    "EffectReconciliation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "effect_state",
+        "disposition",
+        "automatic_retry_allowed",
+        "blind_retry_prohibited",
+        "unknown_effect_rule",
+        "invariants_applied"
+      ],
+      "properties": {
+        "effect_state": {
+          "type": "string",
+          "enum": [
+            "NOT_DISPATCHED",
+            "CONFIRMED_COMMITTED",
+            "CONFIRMED_ABORTED",
+            "EFFECT_STATE_UNKNOWN"
+          ],
+          "description": "Estado conhecido ou desconhecido do efeito externo."
+        },
+        "disposition": {
+          "type": "string",
+          "enum": [
+            "PROCEED",
+            "RECORD_FINAL",
+            "QUARANTINE_OR_RECONCILE"
+          ],
+          "description": "Disposição normativa resultante da avaliação do estado do efeito."
+        },
+        "automatic_retry_allowed": {
+          "type": "boolean",
+          "description": "Deve ser obrigatoriamente false quando effect_state == EFFECT_STATE_UNKNOWN."
+        },
+        "blind_retry_prohibited": {
+          "type": "boolean",
+          "const": true,
+          "description": "Proibição permanente de retry cego (ASFC-I08, ASFC-I11)."
+        },
+        "unknown_effect_rule": {
+          "type": "string",
+          "const": "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE",
+          "description": "Regra fail-closed para efeitos em estado desconhecido."
+        },
+        "invariants_applied": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "ASFC-I08",
+              "ASFC-I11"
+            ]
+          },
+          "description": "Invariantes ASFC-I08 e ASFC-I11 aplicados à reconciliação de efeitos."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "effect_state": { "const": "EFFECT_STATE_UNKNOWN" }
+            },
+            "required": ["effect_state"]
+          },
+          "then": {
+            "properties": {
+              "disposition": { "const": "QUARANTINE_OR_RECONCILE" },
+              "automatic_retry_allowed": { "const": false }
+            },
+            "required": ["disposition", "automatic_retry_allowed"]
+          }
+        }
+      ],
+      "description": "Regras de quarentena e reconciliação de efeito desconhecido (ASFC-05, ASFC-I08/ASFC-I11)."
+    },
+    "FormalizationCandidateProperty": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "property_id",
+        "formula",
+        "verification_status"
+      ],
+      "properties": {
+        "property_id": {
+          "type": "string",
+          "enum": [
+            "ASFC-P01",
+            "ASFC-P02",
+            "ASFC-P03",
+            "ASFC-P04",
+            "ASFC-P05"
+          ],
+          "description": "Identificador da propriedade candidata à formalização."
+        },
+        "formula": {
+          "type": "string",
+          "enum": [
+            "CONSUMED_COUNT <= 1",
+            "REVOCATION < AUTHORIZATION_COMMIT => NO_GRANT",
+            "ACCEPTED_GENERATION(n+1) > ACCEPTED_GENERATION(n)",
+            "EFFECT_STATE_UNKNOWN => NO_AUTOMATIC_RETRY",
+            "MANDATORY_CONDITION_UNKNOWN => NO_GRANT"
+          ],
+          "description": "Fórmula normativa literal da propriedade candidata."
+        },
+        "verification_status": {
+          "type": "string",
+          "const": "NOT_PERFORMED",
+          "description": "Status epistêmico obrigatório enquanto não houver verificação formal independente."
+        }
+      },
+      "description": "Propriedade candidata à formalização (ASFC-06)."
+    },
+    "GateG0ContractRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_id",
+        "schema_path",
+        "schema_id",
+        "relation",
+        "covered_sections"
+      ],
+      "properties": {
+        "contract_id": {
+          "type": "string",
+          "enum": [
+            "AOS-AUTH-001",
+            "AOS-EFFECT-001",
+            "AOS-RECOVERY-001"
+          ],
+          "description": "Contrato Gate G0 preservado sem mutação silenciosa."
+        },
+        "schema_path": {
+          "type": "string",
+          "enum": [
+            "docs/contracts/AOS-AUTH-001.schema.json",
+            "docs/contracts/AOS-EFFECT-001.schema.json",
+            "docs/contracts/AOS-RECOVERY-001.schema.json"
+          ],
+          "description": "Caminho relativo canônico do contrato Gate G0 no repositório."
+        },
+        "schema_id": {
+          "type": "string",
+          "enum": [
+            "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+            "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+            "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+          ],
+          "description": "$id canônico do contrato Gate G0."
+        },
+        "relation": {
+          "type": "string",
+          "const": "READ_ONLY_REFERENCE",
+          "description": "Relação estritamente somente-leitura com contratos Gate G0."
+        },
+        "covered_sections": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/SectionId"
+          },
+          "description": "Seções ASFC-01..07 que referenciam este contrato Gate G0."
+        }
+      },
+      "description": "Entrada de referência somente-leitura para contrato Gate G0."
+    },
+    "Ra012TraceabilityMatrix": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "delta_id",
+        "covered_sections",
+        "gate_g0_contracts_readonly",
+        "gate_g0_mutation_allowed"
+      ],
+      "properties": {
+        "delta_id": {
+          "type": "string",
+          "const": "RA-01.2",
+          "description": "Identificador do Delta de rastreamento."
+        },
+        "covered_sections": {
+          "type": "array",
+          "minItems": 7,
+          "maxItems": 7,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/SectionId"
+          },
+          "description": "Cobertura fechada das 7 seções ASFC-01..07."
+        },
+        "gate_g0_contracts_readonly": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/GateG0ContractRef"
+          },
+          "allOf": [
+            {
+              "contains": {
+                "properties": { "contract_id": { "const": "AOS-AUTH-001" } }
+              }
+            },
+            {
+              "contains": {
+                "properties": { "contract_id": { "const": "AOS-EFFECT-001" } }
+              }
+            },
+            {
+              "contains": {
+                "properties": { "contract_id": { "const": "AOS-RECOVERY-001" } }
+              }
+            }
+          ],
+          "description": "Referências somente-leitura aos três contratos Gate G0 (AOS-AUTH-001, AOS-EFFECT-001, AOS-RECOVERY-001)."
+        },
+        "gate_g0_mutation_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Proíbe qualquer mutação silenciosa nos contratos Gate G0."
+        }
+      },
+      "description": "Matriz de rastreamento do Delta RA-01.2 (ASFC-07)."
+    },
+    "EpistemicLocks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "epistemic_status",
+        "CROSS_CONTRACT_SEMANTIC_CONSISTENCY",
+        "FORMAL_VERIFICATION",
         "IMPLEMENTATION",
-        "PRODUCTION_CONFIG",
-        "BUILD",
-        "TESTS",
-        "HOMOLOGATION",
         "FREEZE"
       ],
       "properties": {
+        "epistemic_status": {
+          "type": "string",
+          "const": "SPECIFIED_DRAFT",
+          "description": "Status epistêmico literal fechado do contrato."
+        },
+        "CROSS_CONTRACT_SEMANTIC_CONSISTENCY": {
+          "type": "string",
+          "const": "NOT_ESTABLISHED",
+          "description": "Trava epistêmica literal: consistência semântica entre contratos ainda não estabelecida."
+        },
+        "FORMAL_VERIFICATION": {
+          "type": "string",
+          "const": "NOT_PERFORMED",
+          "description": "Trava epistêmica literal: verificação formal das propriedades candidatas não executada."
+        },
         "IMPLEMENTATION": {
           "type": "string",
-          "const": "NOT_AUTHORIZED"
-        },
-        "PRODUCTION_CONFIG": {
-          "type": "string",
-          "const": "NOT_GENERATED"
-        },
-        "BUILD": {
-          "type": "string",
-          "const": "NOT_AUTHORIZED"
-        },
-        "TESTS": {
-          "type": "string",
-          "const": "NOT_RUN"
-        },
-        "HOMOLOGATION": {
-          "type": "string",
-          "const": "NOT_ESTABLISHED"
+          "const": "NOT_AUTHORIZED",
+          "description": "Trava epistêmica literal: implementação de runtime não autorizada."
         },
         "FREEZE": {
           "type": "string",
-          "const": "NOT_AUTHORIZED"
+          "const": "NOT_AUTHORIZED",
+          "description": "Trava epistêmica literal: congelamento do contrato não autorizado."
         }
-      }
-    },
-    "record_digest": {
-      "type": "string",
-      "pattern": "^sha256:[0-9a-f]{64}$",
-      "description": "Digest SHA-256 canônico e não degenerado do registro de decisão ASFC."
-    }
-  },
-  "$defs": {
-    "NonEmptyString": {
-      "type": "string",
-      "minLength": 1,
-      "pattern": ".*\\S.*"
+      },
+      "description": "Travas epistêmicas literais obrigatórias do contrato ASFC v0.1."
     }
   }
 }

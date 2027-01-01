@@ -19,6 +19,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -119,12 +120,12 @@ def _validate_record(schema: dict[str, Any], record: dict[str, Any]) -> list[str
                 errors.append("$.violation_codes: exige NON_EMPIRICAL_CATEGORY_AS_PHYSICAL")
         verdict = record.get("semantic_verdict")
         vc = record.get("violation_codes", [])
+        pbc = record.get("physical_bounds_check", {})
         if verdict == "PASS_IN_SCOPE":
             if vc:
                 errors.append("$.violation_codes: deve ser vazio em PASS_IN_SCOPE")
             if not record.get("dimensional_check", {}).get("dimensional_consistency_verified"):
                 errors.append("$.dimensional_check: exige dimensional_consistency_verified=true")
-            pbc = record.get("physical_bounds_check", {})
             if not (
                 pbc.get("conservation_laws_satisfied")
                 and pbc.get("domain_physical_limits_satisfied")
@@ -132,6 +133,14 @@ def _validate_record(schema: dict[str, Any], record: dict[str, Any]) -> list[str
                 errors.append("$.physical_bounds_check: exige leis de conservação e limites true")
         elif not vc:
             errors.append("$.violation_codes: obrigatório quando veredito != PASS_IN_SCOPE")
+        if isinstance(vc, list) and len(vc) != len(set(vc)):
+            errors.append("$.violation_codes: itens duplicados proibidos (uniqueItems: true)")
+        clc = pbc.get("conservation_laws_checked", [])
+        if isinstance(clc, list) and len(clc) != len(set(clc)):
+            errors.append(
+                "$.physical_bounds_check.conservation_laws_checked: "
+                "itens duplicados proibidos (uniqueItems: true)"
+            )
         si = record.get("statistical_integrity", {})
         if si.get("silent_outlier_deletion_allowed") is not False:
             errors.append("$.statistical_integrity.silent_outlier_deletion_allowed deve ser false")
@@ -345,3 +354,36 @@ def test_phase0_locks_cannot_be_weakened(field: str, bad_value: Any) -> None:
     record = copy.deepcopy(_make_valid_record())
     record[field] = bad_value
     assert _validate_record(schema, record)
+
+
+def test_fallback_unique_items_violation_codes_and_conservation_laws_fail_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Exercita explicitamente o ramo fallback stdlib para uniqueItems em violation_codes e conservation_laws_checked."""
+    monkeypatch.setattr(sys.modules[__name__], "Draft202012Validator", None)
+    schema = _load_schema()
+
+    valid = _make_valid_record()
+    assert _validate_record(schema, valid) == []
+
+    dup_violations = _make_valid_record(
+        verdict="REJECT_PHYSICAL_VIOLATION",
+        violation_codes=["CONSERVATION_LAW_VIOLATED", "CONSERVATION_LAW_VIOLATED"],
+    )
+    err_vc = _validate_record(schema, dup_violations)
+    assert any("$.violation_codes" in err and "uniqueItems: true" in err for err in err_vc), (
+        f"FAIL_CLOSED: fallback deveria rejeitar violation_codes duplicados; erros={err_vc}"
+    )
+
+    dup_laws = _make_valid_record()
+    dup_laws["physical_bounds_check"]["conservation_laws_checked"] = [
+        "ENERGY_CONSERVATION",
+        "ENERGY_CONSERVATION",
+    ]
+    err_clc = _validate_record(schema, dup_laws)
+    assert any(
+        "$.physical_bounds_check.conservation_laws_checked" in err and "uniqueItems: true" in err
+        for err in err_clc
+    ), (
+        f"FAIL_CLOSED: fallback deveria rejeitar conservation_laws_checked duplicados; erros={err_clc}"
+    )

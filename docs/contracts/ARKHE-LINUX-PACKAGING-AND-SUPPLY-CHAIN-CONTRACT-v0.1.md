@@ -7,6 +7,7 @@
 > - **Repositório Canônico:** `rafael-arkhe/arkhe-os`
 > - **Consolidação F0 (SSOT):** Contrato canônico único de empacotamento, repositório APT e cadeia de suprimentos; absorve o escopo de repositório `.deb` do antigo `ARKHE-LINUX-PACKAGE-REPO-CONTRACT-v0.1.md` (`#566`, removido para eliminar sobreposição e divergência de variantes).
 > - **Escopo de Plataforma:** Distribuição Linux `.deb` (`APT/DPKG`) sobre `Ubuntu 26.04 LTS` (`x86_64`) e fronteiras normativas das 5 variantes oficiais
+> - **Política de Transição PQC Associada (*Read-Only*):** `docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.md` (`AOS-PQC-TRANSITION-POLICY-v0.1`) e `docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json` (vínculo normativo *read-only*, estritamente aditivo, preservando `KEY_CEREMONY=NOT_EXECUTED`, `IMPLEMENTATION=NOT_AUTHORIZED` e `FREEZE=NOT_AUTHORIZED`)
 > - **Travas Obrigatórias de Status:**
 >   - `BUILD_PIPELINE=NOT_IMPLEMENTED`
 >   - `REPRODUCIBLE_BUILD=NOT_VERIFIED`
@@ -107,6 +108,7 @@ Signed-By: /usr/share/keyrings/arkhe-archive-keyring.gpg
 3. **Hierarquia de Chaves, Rotação e Revogação:** hierarquia em duas camadas com chave raiz estritamente offline (HSM/KMS air-gapped) certificando subchaves de assinatura de repositório com validade limitada (máximo 12 meses), janela de sobreposição mínima de 30 dias na rotação e certificados de revogação pré-gerados sob custódia segura; nenhum fingerprint ou digest SHA-256 fabricado pode constar neste contrato antes da cerimônia auditável de chaves.
 4. **Integridade e Assinatura de Pacotes:** cada pacote `.deb` publicado deve ter seu digest `SHA-256` (e `SHA-512` quando suportado) registrado no índice `Packages` coberto pelo `InRelease` assinado, acompanhado de assinatura destacada/atestação de pacote vinculada ao manifesto da release.
 5. **Proibições Absolutas de Configuração:** é estritamente proibido o uso de `apt-key`, `[trusted=yes]`, `Acquire::AllowInsecureRepositories`, `--allow-unauthenticated` ou fontes HTTP sem TLS.
+6. **Vínculo Normativo *Read-Only* à Transição Pós-Quântica (`AOS-PQC-TRANSITION-POLICY-v0.1`):** a assinatura de metadados de repositório, índices e proveniência associada às chaves `ARKHE-ROOT-RELEASE-KEY` e `ARKHE-REPOSITORY-KEY` vincula-se em modo *read-only* a `docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.md` e `docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json`, em paridade com a tabela de mapeamento das 5 chaves em `docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md`: `Ed25519` (`ED25519`) isolado permanece `deprecated` até `2027-12-31` e `disallowed` para `sign` a partir de `2028-01-01` (`ED25519_SIGN_DISALLOWED_POST_2028`), restringindo `verify` pós-corte a `legacy-use` com `legacy-provenance` pré-corte e adotando os perfis alvo `HYBRID_ED25519_ML_DSA_65` (`BOTH_SIGNATURES_REQUIRED_FAIL_CLOSED`) ou `ML_DSA_65` (`FIPS 204`). Este vínculo não executa cerimônia nem autoriza implementação (`KEY_CEREMONY=NOT_EXECUTED`, `BUILD_PIPELINE=NOT_IMPLEMENTED`, `IMPLEMENTATION=NOT_AUTHORIZED`, `FREEZE=NOT_AUTHORIZED`).
 
 ### 3.3 Política de Atualização Autenticada e Bloqueio de Downgrade Vulnerável (`AL-I12`)
 

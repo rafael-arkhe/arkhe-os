@@ -729,3 +729,43 @@ def test_envelope_verifier_cli_rejects_adversarial_envelopes(
         f"FAIL_CLOSED: vetor `{vector_name}` esperado código {expected_code!r}, "
         f"observados={sorted(observed_codes)!r}"
     )
+
+
+def test_homologation_protocol_references_offline_cli_verifier() -> None:
+    """Teste consumidor: garante referência canônica ao verificador CLI offline na Seção 6.2 e no registro JSON."""
+    verifier_rel = ENVELOPE_VERIFIER_REL_PATH.as_posix()
+    assert (REPO_ROOT / ENVELOPE_VERIFIER_REL_PATH).is_file()
+
+    protocol_text = (REPO_ROOT / CONTRACT_REL_PATH).read_text(encoding="utf-8")
+    sec_6_2_marker = "### 6.2 Estrutura Normativa do Envelope do Pacote de Homologação"
+    sec_6_3_marker = "### 6.3 Matriz de Vinculação de Evidências"
+    sec_6_2_idx = protocol_text.find(sec_6_2_marker)
+    sec_6_3_idx = protocol_text.find(sec_6_3_marker)
+    assert sec_6_2_idx != -1 and sec_6_3_idx > sec_6_2_idx, (
+        "FAIL_CLOSED: Seção 6.2 ausente ou mal delimitada no protocolo de homologação"
+    )
+    sec_6_2_block = protocol_text[sec_6_2_idx:sec_6_3_idx]
+
+    assert verifier_rel in sec_6_2_block
+    assert f"python3 -O {verifier_rel} --self-test --json" in sec_6_2_block
+    assert f"python3 -O {verifier_rel} --envelope" in sec_6_2_block
+    assert "--json" in sec_6_2_block
+    assert "AACA" in sec_6_2_block
+    for lock in REQUIRED_LOCKS:
+        assert lock in protocol_text
+
+    registry_path = REPO_ROOT / "docs/contracts/android17-id-registry-and-reconciliation-v0.1.json"
+    registry = json.loads(registry_path.read_text(encoding="utf-8"))
+    hom_entry = registry["documents"]["homologation_envelope_schema"]
+    verifier_cli = hom_entry.get("verifier_cli")
+    assert isinstance(verifier_cli, dict), (
+        "FAIL_CLOSED: metadado `verifier_cli` ausente em documents.homologation_envelope_schema"
+    )
+    assert verifier_cli.get("path") == verifier_rel
+    self_test_cmd = verifier_cli.get("self_test_command", "")
+    envelope_cmd = verifier_cli.get("envelope_command", "")
+    assert self_test_cmd == f"python3 -O {verifier_rel} --self-test --json"
+    assert "python3 -O" in envelope_cmd
+    assert verifier_rel in envelope_cmd
+    assert "--envelope" in envelope_cmd
+    assert "--json" in envelope_cmd

@@ -1531,6 +1531,152 @@ def test_catalog_psdl_cross_digest_verification_and_iot_wave2_fail_closed() -> N
         validate_catalog_psdl_cross_refs(catalog, drifted_fixture)
 
 
+def _validate_modbus_audp_rtu_epistemic_lock(
+    catalog: dict[str, Any],
+    fixtures: dict[str, Any],
+) -> None:
+    """Valida fail-closed o perfil Modbus AUDP ↔ RTU e a trava epistêmica UCF-I30/UCF-I35."""
+    protocols_by_id = {p["protocol_id"]: p for p in catalog["protocols"]}
+    psds_by_id = {p["psd_id"]: p for p in fixtures["positive_psds"]}
+
+    required_tokens = (
+        "doi:10.3390/s25133861",
+        "A_max = 2",
+        "trust = NO_ANCHOR",
+        "FINALIZED",
+        "R3/R4",
+        "UCF-I30",
+        "UCF-I35",
+    )
+
+    for pid, psd_id in (("UCF-OT-002", "PSDL-T032"), ("UCF-OT-003", "PSDL-T033")):
+        rec = protocols_by_id[pid]
+        cat_blob = " ".join(
+            [
+                rec["finality_model"]["semantics"],
+                rec["failure_semantics"]["behavior"],
+                rec["known_limitations"],
+            ]
+        )
+        for token in required_tokens:
+            _require(
+                token in cat_blob,
+                f"FAIL_CLOSED: registro {pid} no Catálogo UCF omitiu trava Modbus AUDP-RTU '{token}'",
+            )
+        _require(
+            "nem estado FINALIZED para efeitos R3/R4" in cat_blob,
+            f"FAIL_CLOSED: registro {pid} no Catálogo UCF omitiu proibição explícita de FINALIZED para R3/R4",
+        )
+
+        psd = psds_by_id[psd_id]
+        claims = psd["semantic_claims"]
+        psd_blob = " ".join(
+            [
+                claims["delivery_semantics"],
+                claims["finality_semantics"],
+                claims["failure_semantics"],
+            ]
+        )
+        for token in required_tokens:
+            _require(
+                token in psd_blob,
+                f"FAIL_CLOSED: fixture {psd_id} ({pid}) omitiu trava Modbus AUDP-RTU '{token}'",
+            )
+        _require(
+            "não confere estado FINALIZED" in claims["finality_semantics"]
+            and "R3/R4" in claims["finality_semantics"],
+            f"FAIL_CLOSED: fixture {psd_id} ({pid}) omitiu proibição explícita de FINALIZED para R3/R4",
+        )
+        does_not_prove = psd["epistemic_boundary"]["does_not_prove"]
+        _require(
+            "MODBUS_AUDP_RTU_DOES_NOT_CONFER_AUTHENTICITY_TRUST_NO_ANCHOR_UCF_I35"
+            in does_not_prove,
+            f"FAIL_CLOSED: fixture {psd_id} omitiu trava trust=NO_ANCHOR em does_not_prove",
+        )
+        _require(
+            "MODBUS_AUDP_RTU_DOES_NOT_PREVENT_SPOOFING_OR_REPLAY_OR_GRANT_R3_R4_FINALIZED_UCF_I30"
+            in does_not_prove,
+            f"FAIL_CLOSED: fixture {psd_id} omitiu trava anti-spoofing/replay e R3/R4 FINALIZED em does_not_prove",
+        )
+
+
+def _validate_arbitration_pqc_standard_identifiers(
+    arb_schema: dict[str, Any],
+    c14n_profile: dict[str, Any],
+    manifest_schema: dict[str, Any],
+) -> None:
+    """Valida paridade exata de oid/iana/cyclonedx entre ArbitrationRecord, C14N Profile e AdapterManifest."""
+    arb_ids = arb_schema.get("x-aos-contract", {}).get("standard_identifiers")
+    _require(
+        isinstance(arb_ids, dict),
+        "FAIL_CLOSED: x-aos-contract.standard_identifiers ausente em ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1.schema.json",
+    )
+    profile_ids = c14n_profile["signature_profiles"]["standard_identifiers"]
+    manifest_ids = manifest_schema["x-aos-contract"]["standard_identifiers"]
+
+    expected_profiles = ("ED25519", "ML_DSA_65", "HYBRID_ED25519_ML_DSA_65")
+    for sig_profile in expected_profiles:
+        _require(
+            sig_profile in arb_ids,
+            f"FAIL_CLOSED: perfil '{sig_profile}' ausente em ArbitrationRecord standard_identifiers",
+        )
+        entry = arb_ids[sig_profile]
+        for field in ("oid", "iana", "cyclonedx"):
+            _require(
+                isinstance(entry.get(field), str) and bool(entry[field].strip()),
+                f"FAIL_CLOSED: campo '{field}' ausente ou vazio para '{sig_profile}' em ArbitrationRecord",
+            )
+        _require(
+            entry == profile_ids[sig_profile],
+            f"FAIL_CLOSED: divergência de standard_identifiers[{sig_profile!r}] entre ArbitrationRecord e AOS-JSON-C14N-1-PROFILE.json",
+        )
+        _require(
+            entry == manifest_ids[sig_profile],
+            f"FAIL_CLOSED: divergência de standard_identifiers[{sig_profile!r}] entre ArbitrationRecord e AOS-UCF-ADAPTER-MANIFEST-v0.2.schema.json",
+        )
+
+
+def test_modbus_audp_rtu_epistemic_lock_and_arbitration_pqc_identifiers() -> None:
+    """Guarda consumidora fail-closed (python3 -O): Modbus AUDP ↔ RTU em UCF-OT-002/003 e PSDL-T032/T033 + PQC oid/iana/cyclonedx."""
+    catalog = _load_json(CATALOG_PATH)
+    fixtures = _load_json(FIXTURES_PATH)
+    arb_schema = _load_json(ARB_SCHEMA_PATH)
+    c14n_profile = _load_json(REPO_ROOT / "docs/contracts/AOS-JSON-C14N-1-PROFILE.json")
+    manifest_schema = _load_json(
+        REPO_ROOT / "docs/contracts/AOS-UCF-ADAPTER-MANIFEST-v0.2.schema.json"
+    )
+
+    _validate_modbus_audp_rtu_epistemic_lock(catalog, fixtures)
+    _validate_arbitration_pqc_standard_identifiers(arb_schema, c14n_profile, manifest_schema)
+
+    # Negativos fail-closed: remover doi:10.3390/s25133861 ou trust = NO_ANCHOR deve falhar
+    drifted_catalog = copy.deepcopy(catalog)
+    for rec in drifted_catalog["protocols"]:
+        if rec["protocol_id"] == "UCF-OT-002":
+            rec["finality_model"]["semantics"] = "sem doi"
+            rec["failure_semantics"]["behavior"] = "sem doi"
+            rec["known_limitations"] = "sem doi"
+            break
+    with pytest.raises(AssertionError, match="doi:10\\.3390/s25133861"):
+        _validate_modbus_audp_rtu_epistemic_lock(drifted_catalog, fixtures)
+
+    drifted_fixtures = copy.deepcopy(fixtures)
+    for psd in drifted_fixtures["positive_psds"]:
+        if psd["psd_id"] == "PSDL-T033":
+            psd["semantic_claims"]["delivery_semantics"] = "sem ancora"
+            psd["semantic_claims"]["finality_semantics"] = "sem ancora"
+            psd["semantic_claims"]["failure_semantics"] = "sem ancora"
+            break
+    with pytest.raises(AssertionError, match="doi:10\\.3390/s25133861"):
+        _validate_modbus_audp_rtu_epistemic_lock(catalog, drifted_fixtures)
+
+    # Negativo fail-closed: remover oid/iana/cyclonedx de ArbitrationRecord deve falhar
+    drifted_arb = copy.deepcopy(arb_schema)
+    del drifted_arb["x-aos-contract"]["standard_identifiers"]["ML_DSA_65"]["oid"]
+    with pytest.raises(AssertionError, match="campo 'oid' ausente"):
+        _validate_arbitration_pqc_standard_identifiers(drifted_arb, c14n_profile, manifest_schema)
+
+
 def test_no_assert_statements_and_contracts_guard_python_o_wiring() -> None:
     """Garante ausência total de `assert` nesta suíte e execução sob `python3 -O` em `contracts-guard.yml`."""
     self_path = Path(__file__).resolve()

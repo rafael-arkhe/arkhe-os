@@ -4,6 +4,12 @@ Toda a lógica de parsing estrito F0.1 (`USF-CANON-1`), semântica *last-write-w
 (`uart_id`/`slot_index`), rejeição de diretivas malformadas e detecção de chaves JSON
 duplicadas/colisões *case-insensitive* reside exclusivamente no binário canônico
 ``arkhe-fpv-gate`` (subcomando ``audit-flight``).
+
+Códigos de regra normativos de endurecimento Betaflight (ARM e VBAT):
+- ``BF_AUX_ARM_MULTIPLE_SLOTS``: múltiplos slots ``aux`` ativos configurados para ``ARM``.
+- ``BF_AUX_ARM_INVERTED_LOGIC``: slot ``ARM`` configurado com lógica invertida (``dir != 0``).
+- ``BF_AUX_ARM_ALWAYS_ARMED``: faixa PWM de ``ARM`` sem margem desarmada obrigatória.
+- ``BF_VBAT_CELL_LIMITS``: limites ``vbat_min_cell_voltage`` / ``vbat_warning_cell_voltage`` inseguros ou malformados.
 """
 
 from __future__ import annotations

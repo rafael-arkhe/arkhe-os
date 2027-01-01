@@ -1268,4 +1268,123 @@ mod tests {
         };
         assert!(validate_agi_jcs_payload(&valid_payload).is_ok());
     }
+
+    #[test]
+    fn action_gate_g0_g5_sequential_fail_closed_hold_queue_virtax_and_split_artifacts() {
+        // Contrato explícito de 6 estágios G0..G5
+        assert_eq!(ActionGateStage::ALL.len(), 6);
+        let codes: Vec<&str> = ActionGateStage::ALL.iter().map(|s| s.code()).collect();
+        assert_eq!(codes, vec!["G0", "G1", "G2", "G3", "G4", "G5"]);
+        assert!(ActionGateStage::G0.label_pt_br().contains("OpenAC+ / PQC"));
+        assert!(ActionGateStage::G1.label_pt_br().contains("SafetyPlane"));
+        assert!(ActionGateStage::G2
+            .label_pt_br()
+            .contains("LGPD consent_scope"));
+        assert!(ActionGateStage::G3.label_pt_br().contains("Disciplina tau"));
+        assert!(ActionGateStage::G4
+            .label_pt_br()
+            .contains("Canário / Freeze Gate"));
+        assert!(ActionGateStage::G5
+            .label_pt_br()
+            .contains("Virtax-Firecracker"));
+
+        // G0 fail-closed: action_id vazio
+        let g0 = evaluate_action_gate_dispatch(&ActionGateDispatchRequest {
+            action_id: "   ".to_string(),
+            consent_scope: Some("lgpd.audit.read".to_string()),
+            safety_veto_active: false,
+            epistemic_status: AgiEpistemicStatus::Verified,
+            freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
+        });
+        assert!(g0.blocked);
+        assert_eq!(g0.failed_stage, ActionGateStage::G0);
+        assert_eq!(g0.verdict, ActionGateDispatchVerdict::RejectedIndeterminate);
+        assert_eq!(g0.stage_trace[0].status, ActionGateStageStatus::Failed);
+        assert_eq!(g0.stage_trace[1].status, ActionGateStageStatus::Pending);
+
+        // G1 fail-closed: SAFETY_VETO não sobreponível
+        let g1 = evaluate_action_gate_dispatch(&ActionGateDispatchRequest {
+            action_id: "act-g1".to_string(),
+            consent_scope: Some("lgpd.audit.read".to_string()),
+            safety_veto_active: true,
+            epistemic_status: AgiEpistemicStatus::Verified,
+            freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
+        });
+        assert!(g1.blocked);
+        assert_eq!(g1.failed_stage, ActionGateStage::G1);
+        assert_eq!(g1.verdict, ActionGateDispatchVerdict::SafetyVeto);
+        assert_eq!(g1.stage_trace[0].status, ActionGateStageStatus::Pass);
+        assert_eq!(g1.stage_trace[1].status, ActionGateStageStatus::Failed);
+
+        // G2 fail-closed: consent_scope ausente
+        let g2 = evaluate_action_gate_dispatch(&ActionGateDispatchRequest {
+            action_id: "act-g2".to_string(),
+            consent_scope: None,
+            safety_veto_active: false,
+            epistemic_status: AgiEpistemicStatus::Verified,
+            freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
+        });
+        assert!(g2.blocked);
+        assert_eq!(g2.failed_stage, ActionGateStage::G2);
+        assert_eq!(g2.stage_trace[2].status, ActionGateStageStatus::Failed);
+
+        // G3 fail-closed: tau != VERIFIED -> HOLD
+        let g3 = evaluate_action_gate_dispatch(&ActionGateDispatchRequest {
+            action_id: "act-g3".to_string(),
+            consent_scope: Some("lgpd.audit.read".to_string()),
+            safety_veto_active: false,
+            epistemic_status: AgiEpistemicStatus::Hold,
+            freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
+        });
+        assert!(g3.blocked);
+        assert_eq!(g3.failed_stage, ActionGateStage::G3);
+        assert_eq!(g3.stage_trace[3].status, ActionGateStageStatus::Hold);
+
+        // G4 fail-closed: Freeze Gate NOT_AUTHORIZED
+        let g4 = evaluate_action_gate_dispatch(&ActionGateDispatchRequest {
+            action_id: "act-g4".to_string(),
+            consent_scope: Some("lgpd.audit.read".to_string()),
+            safety_veto_active: false,
+            epistemic_status: AgiEpistemicStatus::Verified,
+            freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
+        });
+        assert!(g4.blocked);
+        assert_eq!(g4.failed_stage, ActionGateStage::G4);
+        assert_eq!(g4.verdict, ActionGateDispatchVerdict::BlockedFreezeGate);
+        assert_eq!(g4.stage_trace[4].status, ActionGateStageStatus::Hold);
+
+        // G5 fail-closed: UI P7 sem autoridade de execução TEE/ZK/Virtax-Firecracker
+        let g5 = evaluate_action_gate_dispatch(&ActionGateDispatchRequest {
+            action_id: "act-g5".to_string(),
+            consent_scope: Some("lgpd.audit.read".to_string()),
+            safety_veto_active: false,
+            epistemic_status: AgiEpistemicStatus::Verified,
+            freeze_gate_status: "AUTHORIZED".to_string(),
+        });
+        assert!(g5.blocked);
+        assert_eq!(g5.failed_stage, ActionGateStage::G5);
+        assert_eq!(g5.verdict, ActionGateDispatchVerdict::RejectedIndeterminate);
+        assert_eq!(g5.stage_trace[5].status, ActionGateStageStatus::Failed);
+
+        // Fila G_FAIL / Hold + Telemetria Virtax/Firecracker
+        let virtax = VirtaxFirecrackerTelemetry::default_fail_closed();
+        assert!(virtax.network_blocked);
+        assert!(virtax.memory_mb <= virtax.memory_limit_mb);
+        let hold_entry = hold_queue_entry_from_decision("act-g4", &g4, &virtax.microvm_id);
+        assert_eq!(hold_entry.failed_gate, ActionGateStage::G4);
+        assert_eq!(hold_entry.microvm_id, virtax.microvm_id);
+
+        // Split-View Artifacts canônicos (lean4-wasm, diff, acal-ablation)
+        let artifacts = canonical_split_artifacts();
+        assert_eq!(artifacts.len(), 3);
+        let kinds: Vec<&str> = artifacts.iter().map(|a| a.kind.code()).collect();
+        assert_eq!(kinds, vec!["lean4-wasm", "diff", "acal-ablation"]);
+        for art in &artifacts {
+            assert!(
+                validate_sha256_digest(&art.jcs_sha256).is_ok(),
+                "artefato '{}' deve possuir digest SHA-256 canônico não-placeholder",
+                art.title
+            );
+        }
+    }
 }

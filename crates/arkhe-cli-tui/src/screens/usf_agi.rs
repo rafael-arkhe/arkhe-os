@@ -16,9 +16,10 @@ use crate::interaction::{render_scrollable_table, render_wrapped_modal};
 use crate::screens::usf_agi_contract::{
     evaluate_action_gate_dispatch, evaluate_agi_epistemic_status, evaluate_model_registry_action,
     validate_agi_jcs_payload, ActionGateDispatchDecision, ActionGateDispatchRequest,
-    AgiCatalogItem, AgiContainmentOperation, AgiEpistemicStatus, ModelRegistryActionDecision,
-    ModelRegistryActionRequest, ModelRegistryOperation, UsfAgiJcsExportPayload, UsfAgiJcsExporter,
-    UsfAgiModalKind, UsfAgiSubView, CANONICAL_AGI_ITEMS, DEFAULT_MAX_CALIBRATION_ECE_BP,
+    ActionGateHoldQueueEntry, AgiCatalogItem, AgiContainmentOperation, AgiEpistemicStatus,
+    ModelRegistryActionDecision, ModelRegistryActionRequest, ModelRegistryOperation,
+    UsfAgiJcsExportPayload, UsfAgiJcsExporter, UsfAgiModalKind, UsfAgiSubView,
+    VirtaxFirecrackerSummary, CANONICAL_AGI_ITEMS, DEFAULT_MAX_CALIBRATION_ECE_BP,
     USF_AGI_JCS_EXPORT_SCHEMA_V1,
 };
 use crate::screens::usf_contract::{
@@ -108,9 +109,13 @@ pub struct UsfAgiState {
     pub acal_degraded: bool,
     pub calibration_ece_bp: Option<u32>,
     pub calibration_brier_bp: Option<u32>,
+    pub openac_pqc_verified: bool,
+    pub canary_tee_zk_verified: bool,
     pub dispatch_consent_scope: Option<String>,
     pub safety_veto_active: bool,
     pub last_dispatch_decision: Option<ActionGateDispatchDecision>,
+    pub fail_hold_queue: Vec<ActionGateHoldQueueEntry>,
+    pub virtax_firecracker: VirtaxFirecrackerSummary,
     pub last_model_registry_decision: Option<ModelRegistryActionDecision>,
     pub containment_executions: usize,
     pub last_containment_summary: Option<String>,
@@ -135,9 +140,13 @@ impl UsfAgiState {
             acal_degraded: false,
             calibration_ece_bp: None,
             calibration_brier_bp: None,
+            openac_pqc_verified: false,
+            canary_tee_zk_verified: false,
             dispatch_consent_scope: None,
             safety_veto_active: false,
             last_dispatch_decision: None,
+            fail_hold_queue: Vec::new(),
+            virtax_firecracker: VirtaxFirecrackerSummary::fail_closed_default(),
             last_model_registry_decision: None,
             containment_executions: 0,
             last_containment_summary: None,
@@ -282,14 +291,23 @@ impl UsfAgiState {
         telemetry: &TelemetryEvaluation,
     ) -> ActionGateDispatchDecision {
         let tau = self.epistemic_status(telemetry);
+        let action_id = format!("agi-dispatch-{:02}", self.active_view.index() + 1);
         let req = ActionGateDispatchRequest {
-            action_id: format!("agi-dispatch-{:02}", self.active_view.index() + 1),
+            action_id: action_id.clone(),
+            openac_pqc_verified: self.openac_pqc_verified,
             consent_scope: self.dispatch_consent_scope.clone(),
             safety_veto_active: self.safety_veto_active,
             epistemic_status: tau,
             freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
+            canary_tee_zk_verified: self.canary_tee_zk_verified,
         };
         let decision = evaluate_action_gate_dispatch(&req);
+        let queue_entry = decision.to_hold_queue_entry(format!(
+            "Q-{}-{:02}",
+            decision.failed_gate_id.code(),
+            self.fail_hold_queue.len() + 1
+        ));
+        self.fail_hold_queue.push(queue_entry);
         self.last_dispatch_decision = Some(decision.clone());
         decision
     }
@@ -534,11 +552,15 @@ pub fn render_agi_subview(
     // 4. Barra de KPIs e atalhos contextuais da sub-tela AGI ativa
     let kpi_text = match agi.active_view {
         UsfAgiSubView::CognitionMemory => format!(
-            "ASM B1–B7 · Dream-RSI · AACA · {} · [t] ActionGate G1–G4 · [Enter] Inspetor JCS/ACAL · [e] Exportar JCS",
+            "ASM B1–B7 · Dream-RSI · AACA · {} · [t] ActionGate G0–G5 · [Enter] Inspetor JCS/ACAL · [e] Exportar JCS",
             filter.summary_pt_br()
         ),
         UsfAgiSubView::ExecutionContainment => format!(
-            "ActionGate G1–G4 · SafetyPlane · Contenção ({}) · [t] Despacho G1–G4 · [z] Modal Contenção · [d] Confirmar Kill-Switch/Rollback",
+            "ActionGate G0–G5 · Fila G_FAIL/Hold ({}) · Virtax/Firecracker: {} ({} microVMs/{} snaps) · Contenção ({}) · [t] Despacho G0–G5",
+            agi.fail_hold_queue.len(),
+            agi.virtax_firecracker.microvm_state,
+            agi.virtax_firecracker.active_microvms,
+            agi.virtax_firecracker.snapshots_count,
             agi.containment_executions
         ),
         UsfAgiSubView::EvaluationFormalProofs => format!(
@@ -579,7 +601,7 @@ pub fn render_agi_subview(
     let block = Block::default()
         .title(format!(" S8 · {} ", agi.active_view.title()))
         .title_bottom(format!(
-            " {USF_RC4_PROVENANCE_GATE} · [a] AGI(4) · [u] USF(9) · [t] G1–G4 · [z/d] Contenção · [p] ModelRegistry · [e] JCS "
+            " {USF_RC4_PROVENANCE_GATE} · [a] AGI(4) · [u] USF(9) · [t] G0–G5 · [z/d] Contenção · [p] ModelRegistry · [e] JCS "
         ))
         .borders(Borders::ALL)
         .border_style(Palette::border_hi())
@@ -664,10 +686,12 @@ pub fn render_agi_modal(
             let decision = agi.last_dispatch_decision.clone().unwrap_or_else(|| {
                 evaluate_action_gate_dispatch(&ActionGateDispatchRequest {
                     action_id: format!("agi-dispatch-{:02}", agi.active_view.index() + 1),
+                    openac_pqc_verified: agi.openac_pqc_verified,
                     consent_scope: agi.dispatch_consent_scope.clone(),
                     safety_veto_active: agi.safety_veto_active,
                     epistemic_status: tau,
                     freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
+                    canary_tee_zk_verified: agi.canary_tee_zk_verified,
                 })
             });
             let consent_label = agi
@@ -675,7 +699,15 @@ pub fn render_agi_modal(
                 .as_deref()
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or("AUSENTE (pré-condição não satisfeita)");
-            lines.push(Line::from("Pipeline Fail-Closed ActionGate G1–G4:"));
+            lines.push(Line::from("Pipeline Fail-Closed ActionGate G0–G5:"));
+            lines.push(Line::from(format!(
+                "  • G0 OpenAC+ / PQC:             {}",
+                if agi.openac_pqc_verified {
+                    "VERIFICADO (Ed25519 + ML-DSA-65)"
+                } else {
+                    "AUSENTE / G_FAIL"
+                }
+            )));
             lines.push(Line::from(format!(
                 "  • G1 SafetyPlane (SAFETY_VETO): {}",
                 if agi.safety_veto_active {
@@ -685,29 +717,55 @@ pub fn render_agi_modal(
                 }
             )));
             lines.push(Line::from(format!(
-                "  • G2 consent_scope (LGPD):      {consent_label}"
+                "  • G2 Política / consent_scope:  {consent_label}"
             )));
             lines.push(Line::from(format!(
-                "  • G3 Disciplina tau / USF P7:   {} ({})",
+                "  • G3 Evidência / Disciplina tau: {} ({})",
                 tau.code(),
                 tau.canonical_tau_pt_br()
             )));
             lines.push(Line::from(format!(
-                "  • G4 Portão Normativo:          {USF_FREEZE_GATE_BANNER}"
+                "  • G4 Canário / Freeze Gate:     {USF_FREEZE_GATE_BANNER}"
+            )));
+            lines.push(Line::from(format!(
+                "  • G5 TEE / ZK (BN254+workload): {}",
+                if agi.canary_tee_zk_verified {
+                    "VERIFICADO"
+                } else {
+                    "AUSENTE / G_FAIL"
+                }
             )));
             lines.push(Line::from(""));
             lines.push(Line::from(format!(
-                "Veredito Fail-Closed: {} (bloqueado={})",
+                "Veredito Fail-Closed: {} · Fila: {} (bloqueado={})",
                 decision.verdict.code(),
+                decision.queue_state.code(),
                 if decision.blocked { "SIM" } else { "NÃO" }
             )));
             lines.push(Line::from(format!(
-                "Portão de Bloqueio:   {}",
+                "Portão de Bloqueio:   {} ({})",
+                decision.failed_gate_id.code(),
                 decision.failed_gate
             )));
             lines.push(Line::from(format!(
                 "Diagnóstico:          {}",
                 decision.reason_pt_br
+            )));
+            lines.push(Line::from(format!(
+                "Fila G_FAIL / Hold:   {} item(ns) retido(s)",
+                agi.fail_hold_queue.len()
+            )));
+            lines.push(Line::from(format!(
+                "Virtax / Firecracker: {} · {} · microVMs={} · snaps={} · jailer={}",
+                agi.virtax_firecracker.runtime_id,
+                agi.virtax_firecracker.microvm_state,
+                agi.virtax_firecracker.active_microvms,
+                agi.virtax_firecracker.snapshots_count,
+                if agi.virtax_firecracker.jailer_enforced {
+                    "ATIVO"
+                } else {
+                    "AUSENTE"
+                }
             )));
             lines.push(Line::from(""));
             lines.push(Line::from(

@@ -1208,7 +1208,7 @@ impl UsfStudioState {
             UsfAgiModalKind::ActionGateDispatch => {
                 let decision = self.agi.evaluate_dispatch_now(&self.telemetry_evaluation);
                 self.record_audit(format!(
-                    "ActionGate G1–G4 [{}]: {}",
+                    "ActionGate G0–G5 [{}]: {}",
                     decision.verdict.code(),
                     decision.reason_pt_br
                 ))
@@ -2314,7 +2314,7 @@ impl UsfStudioState {
                 _ => {
                     let decision = self.agi.evaluate_dispatch_now(&self.telemetry_evaluation);
                     UsfActionOutcome::Notice(self.record_audit(format!(
-                        "ActionGate G1–G4 [{}]: {}",
+                        "ActionGate G0–G5 [{}]: {}",
                         decision.verdict.code(),
                         decision.reason_pt_br
                     )))

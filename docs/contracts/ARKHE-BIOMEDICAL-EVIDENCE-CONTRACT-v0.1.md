@@ -8,7 +8,7 @@
 > - **Repositório Canônico:** `rafael-arkhe/arkhe-os`
 > - **Idioma:** `pt-BR`
 > - **Estado Epistêmico:** `SPECIFIED_DRAFT`
-> - **Gate de Geração de Schema:** transição formal de `SCHEMA_GENERATION_REMAINS_BLOCKED` para `SCHEMA_GENERATION_UNBLOCKED_FOR_V0_2_DRAFT` (evolução do schema `ARKHE-BIOMEDICAL-COU-001` para `v0.2` com arquitetura de enforcement em 4 camadas, preservando integralmente todas as travas de implementação e validação clínica)
+> - **Gate de Geração de Schema:** `SCHEMA_GENERATION_REMAINS_BLOCKED` (`BLOCKED_PENDING_APPROVAL` — nenhuma geração ou promoção de novos schemas biomédicos está autorizada sem aprovação humana explícita dos portões pré-gate, preservando integralmente todas as travas de implementação, implantação e validação clínica)
 > - **Política de Schemas Canônicos:** `READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS` (`docs/contracts/AOS-PROVENANCE-001.schema.json`, versão `0.4.0`, `$id`: `https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json`)
 > - **Schema Associado do Registro de Contexto de Uso:** `docs/contracts/ARKHE-BIOMEDICAL-COU-001.schema.json` (`CONTEXT_OF_USE_RECORD`, `v0.2.0`)
 > - **Política Versionada da Camada 2:** `docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json` (`v0.2.0`)
@@ -17,6 +17,7 @@
 >   - `V3_SCOPE=DIGITAL_BIOMARKERS_ONLY`
 >   - `ARCHITECTURE=NOT_FROZEN`
 >   - `IMPLEMENTATION=NOT_AUTHORIZED`
+>   - `DEPLOYMENT=NOT_AUTHORIZED`
 >   - `FREEZE=NOT_AUTHORIZED`
 >   - `CLINICAL_RELEASE=NOT_AUTHORIZED`
 >   - `CLINICAL_VALIDATION=NOT_ESTABLISHED`
@@ -170,7 +171,7 @@ A delimitação **`V3_SCOPE=DIGITAL_BIOMARKERS_ONLY`** restringe o framework `Di
   - `DRUG_DISCOVERY`: `NOT_APPLICABLE_AS_PRIMARY_FRAMEWORK`
   - `CLINICAL_TRIALS`: `NOT_APPLICABLE_AS_PRIMARY_FRAMEWORK`
 - **Isenção de Afiliação:** o uso das denominações `DiMe_V3` / `DiMe_V3_PLUS` não implica afiliação, endosso ou certificação pela Digital Medicine Society (DiMe).
-- **Travas de Fase:** `ARCHITECTURE=NOT_FROZEN`, `IMPLEMENTATION=NOT_AUTHORIZED`, `FREEZE=NOT_AUTHORIZED`, `CLINICAL_VALIDATION=NOT_ESTABLISHED`, `REGULATORY_QUALIFICATION=NOT_ESTABLISHED`, `REAL_PARTICIPANT_DATA=NOT_ACQUIRED`, `PRODUCTION_CODE_IN_DELIVERY=FORBIDDEN`
+- **Travas de Fase:** `ARCHITECTURE=NOT_FROZEN`, `IMPLEMENTATION=NOT_AUTHORIZED`, `DEPLOYMENT=NOT_AUTHORIZED`, `FREEZE=NOT_AUTHORIZED`, `CLINICAL_VALIDATION=NOT_ESTABLISHED`, `REGULATORY_QUALIFICATION=NOT_ESTABLISHED`, `REAL_PARTICIPANT_DATA=NOT_ACQUIRED`, `PRODUCTION_CODE_IN_DELIVERY=FORBIDDEN`
 - **Permitido (`IN_SCOPE`):**
   1. Reconciliação normativa de `docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-CONTRACT-v0.1.md` com `ARKHE-BIOMEDICAL-SCHEMA-SEMANTIC-RESOLUTIONS-v0.1` (`SR-01..SR-05`, `F04`, `F07`, `BR-I01..BR-I12`, matriz `B0–B6`, matriz `does_not_prove[]` `DNP-01..DNP-12` e `V3_SCOPE=DIGITAL_BIOMARKERS_ONLY`).
   2. Evolução de `docs/contracts/ARKHE-BIOMEDICAL-COU-001.schema.json` (`CONTEXT_OF_USE_RECORD`, `v0.2`, JSON Schema Draft 2020-12 fechado) e publicação da política versionada da Camada 2 `docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json`.

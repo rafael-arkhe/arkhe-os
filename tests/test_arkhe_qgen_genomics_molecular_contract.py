@@ -1566,3 +1566,204 @@ def test_qg1_srq001_subtracks_isolation_fail_closed(tmp_path: Path) -> None:
         gen_dst.write_text(original.replace(target, replacement), encoding="utf-8")
         with pytest.raises(ValueError, match="FAIL_CLOSED"):
             validate_arkhe_qgen_genomics_pipeline_contract(tmp_path)
+
+
+INTEROP_OBJECTS_SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-QGEN-INTEROP-OBJECTS-001.schema.json")
+EXPECTED_INTEROP_SCHEMA_DRAFT = "https://json-schema.org/draft/2020-12/schema"
+EXPECTED_INTEROP_SCHEMA_ID = (
+    "https://arkhe.computer/schemas/qgen/v1/ARKHE-QGEN-INTEROP-OBJECTS-001.schema.json"
+)
+EXPECTED_INTEROP_OBJECT_TYPES: tuple[str, ...] = (
+    "GENOMIC_DATASET",
+    "GENOMIC_VARIANT_SET",
+    "MOLECULAR_MODEL",
+    "QUANTUM_JOB_REQUEST",
+    "QUANTUM_JOB_RESULT",
+)
+
+
+def _check_closed_objects_recursive(node: Any, path: str, errors: list[str]) -> None:
+    """Verifica recursivamente se todo objeto estrutural declara additionalProperties: false."""
+    if isinstance(node, dict):
+        if node.get("type") == "object" and node.get("additionalProperties") is not False:
+            errors.append(f"{path}: objeto estrutural sem additionalProperties: false")
+        for key, value in node.items():
+            if key in ("if", "then", "else", "x-arkhe-contract"):
+                continue
+            _check_closed_objects_recursive(value, f"{path}.{key}", errors)
+    elif isinstance(node, list):
+        for idx, item in enumerate(node):
+            _check_closed_objects_recursive(item, f"{path}[{idx}]", errors)
+
+
+def _load_interop_objects_schema(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
+    schema_path = repo_root / INTEROP_OBJECTS_SCHEMA_REL_PATH
+    if not schema_path.is_file():
+        raise FileNotFoundError(
+            f"FAIL_CLOSED: schema unificado ausente: {INTEROP_OBJECTS_SCHEMA_REL_PATH.as_posix()}"
+        )
+    raw = schema_path.read_text(encoding="utf-8")
+    _check_no_pt_pt_or_fabricated_hashes(raw, "ARKHE-QGEN-INTEROP-OBJECTS-001.schema.json")
+    parsed = json.loads(raw)
+    if not isinstance(parsed, dict):
+        raise ValueError("FAIL_CLOSED: schema JSON unificado deve ser um objeto")
+    return parsed
+
+
+def _build_interop_objects_validator(schema: dict[str, Any]) -> Any:
+    """Instancia Draft202012Validator com FormatChecker RFC 3339 estrito (fail-closed)."""
+    from datetime import datetime
+
+    from jsonschema import Draft202012Validator, FormatChecker
+
+    Draft202012Validator.check_schema(schema)
+    checker = FormatChecker()
+
+    @checker.checks("date-time", ValueError)
+    def _check_strict_rfc3339(value: object) -> bool:
+        if not isinstance(value, str):
+            return True
+        normalized = value[:-1] + "+00:00" if value.endswith("Z") else value
+        dt = datetime.fromisoformat(normalized)
+        if dt.tzinfo is None:
+            raise ValueError("timestamp RFC 3339 exige fuso explícito")
+        return True
+
+    return Draft202012Validator(schema, format_checker=checker)
+
+
+def test_interop_objects_schema_draft2020_12_closed_defs_and_discriminator() -> None:
+    """Valida $schema, $id, $defs fechados e discriminador object_type do schema unificado."""
+    schema = _load_interop_objects_schema()
+    assert schema.get("$schema") == EXPECTED_INTEROP_SCHEMA_DRAFT
+    assert schema.get("$id") == EXPECTED_INTEROP_SCHEMA_ID
+
+    closed_errors: list[str] = []
+    _check_closed_objects_recursive(schema, "$", closed_errors)
+    assert not closed_errors, f"FAIL_CLOSED: objetos abertos detectados: {closed_errors}"
+
+    defs = schema.get("$defs", {})
+    for obj_type in EXPECTED_INTEROP_OBJECT_TYPES:
+        assert obj_type in defs, f"FAIL_CLOSED: $defs.{obj_type} ausente"
+        obj_def = defs[obj_type]
+        assert obj_def.get("type") == "object"
+        assert obj_def.get("additionalProperties") is False
+        assert obj_def.get("properties", {}).get("object_type", {}).get("const") == obj_type
+        assert "object_type" in obj_def.get("required", [])
+
+    one_of_refs = tuple(branch.get("$ref") for branch in schema.get("oneOf", []))
+    assert one_of_refs == tuple(f"#/$defs/{t}" for t in EXPECTED_INTEROP_OBJECT_TYPES)
+
+    assert set(GENOMIC_DATASET_MIN_FIELDS).issubset(set(defs["GENOMIC_DATASET"]["required"]))
+    assert set(GENOMIC_VARIANT_SET_MIN_FIELDS).issubset(
+        set(defs["GENOMIC_VARIANT_SET"]["required"])
+    )
+    assert set(MOLECULAR_MODEL_MIN_FIELDS).issubset(set(defs["MOLECULAR_MODEL"]["required"]))
+
+    _build_interop_objects_validator(schema)
+
+
+def test_interop_objects_schema_accepts_valid_genomics_and_molecular_records() -> None:
+    """Payloads canônicos válidos de QG-1 e QG-3 com object_type passam no schema unificado."""
+    validator = _build_interop_objects_validator(_load_interop_objects_schema())
+
+    ds = {"object_type": "GENOMIC_DATASET", **_valid_genomic_dataset_record()}
+    vs = {"object_type": "GENOMIC_VARIANT_SET", **_valid_genomic_variant_set_record()}
+    mol_vqe = {"object_type": "MOLECULAR_MODEL", **_valid_molecular_model_record()}
+    mol_dft = {
+        "object_type": "MOLECULAR_MODEL",
+        **_valid_molecular_model_record(),
+        "method_family": "DFT",
+        "active_space_spec": "FULL_SPACE",
+        "hybrid_vqe_spec": "NOT_APPLICABLE",
+    }
+
+    for payload in (ds, vs, mol_vqe, mol_dft):
+        errors = list(validator.iter_errors(payload))
+        assert not errors, (
+            f"FAIL_CLOSED: payload válido {payload['object_type']} rejeitado: {errors}"
+        )
+
+
+def test_interop_objects_schema_rejects_missing_or_unknown_object_type_and_extra_fields() -> None:
+    """Omissão/alteração do discriminador object_type e campos extras falham fechado."""
+    validator = _build_interop_objects_validator(_load_interop_objects_schema())
+
+    no_discriminator = _valid_genomic_dataset_record()
+    assert list(validator.iter_errors(no_discriminator))
+
+    unknown_discriminator = {"object_type": "UNKNOWN_OBJECT", **_valid_genomic_dataset_record()}
+    assert list(validator.iter_errors(unknown_discriminator))
+
+    for obj_type, factory in (
+        ("GENOMIC_DATASET", _valid_genomic_dataset_record),
+        ("GENOMIC_VARIANT_SET", _valid_genomic_variant_set_record),
+        ("MOLECULAR_MODEL", _valid_molecular_model_record),
+    ):
+        with_extra = {"object_type": obj_type, **factory(), "unexpected_extra_field": "forged"}
+        assert list(validator.iter_errors(with_extra)), (
+            f"FAIL_CLOSED: {obj_type} aceitou campo extra indevido"
+        )
+
+
+@pytest.mark.parametrize("missing_field", GENOMIC_DATASET_MIN_FIELDS)
+def test_interop_objects_schema_genomic_dataset_rejects_missing_min_field(
+    missing_field: str,
+) -> None:
+    """Remover qualquer um dos 15 campos mínimos de GENOMIC_DATASET falha no schema."""
+    validator = _build_interop_objects_validator(_load_interop_objects_schema())
+    payload = {"object_type": "GENOMIC_DATASET", **_valid_genomic_dataset_record()}
+    del payload[missing_field]
+    assert list(validator.iter_errors(payload))
+
+
+@pytest.mark.parametrize("missing_field", GENOMIC_VARIANT_SET_MIN_FIELDS)
+def test_interop_objects_schema_genomic_variant_set_rejects_missing_min_field(
+    missing_field: str,
+) -> None:
+    """Remover qualquer um dos 15 campos mínimos de GENOMIC_VARIANT_SET falha no schema."""
+    validator = _build_interop_objects_validator(_load_interop_objects_schema())
+    payload = {"object_type": "GENOMIC_VARIANT_SET", **_valid_genomic_variant_set_record()}
+    del payload[missing_field]
+    assert list(validator.iter_errors(payload))
+
+
+@pytest.mark.parametrize("missing_field", MOLECULAR_MODEL_MIN_FIELDS)
+def test_interop_objects_schema_molecular_model_rejects_missing_min_field(
+    missing_field: str,
+) -> None:
+    """Remover qualquer um dos 15 campos mínimos de MOLECULAR_MODEL falha no schema."""
+    validator = _build_interop_objects_validator(_load_interop_objects_schema())
+    payload = {"object_type": "MOLECULAR_MODEL", **_valid_molecular_model_record()}
+    del payload[missing_field]
+    assert list(validator.iter_errors(payload))
+
+
+def test_interop_objects_schema_enforces_domain_invariants_qg1_and_qg3() -> None:
+    """Schema rejeita floats brutos em QC, datas impossíveis, tag latest, mistura SRQ e extrapolação."""
+    validator = _build_interop_objects_validator(_load_interop_objects_schema())
+
+    float_qc = {"object_type": "GENOMIC_DATASET", **_valid_genomic_dataset_record()}
+    float_qc["quality_metrics_summary"]["q30_bps"] = 94.5
+    assert list(validator.iter_errors(float_qc))
+
+    bad_calendar = {"object_type": "GENOMIC_DATASET", **_valid_genomic_dataset_record()}
+    bad_calendar["created_at_utc"] = "2026-02-31T10:00:00Z"
+    assert list(validator.iter_errors(bad_calendar))
+
+    floating_latest = {"object_type": "GENOMIC_VARIANT_SET", **_valid_genomic_variant_set_record()}
+    floating_latest["caller_pipeline_id"] = "deepvariant:latest"
+    assert list(validator.iter_errors(floating_latest))
+
+    mixed_subtrack = {"object_type": "GENOMIC_VARIANT_SET", **_valid_genomic_variant_set_record()}
+    mixed_subtrack["reference_genome_build"] = "GRCh38"
+    mixed_subtrack["giab_benchmark_reference"] = "GIAB HG002 v5.0q · BENCHMARKS=NOT_RUN"
+    assert list(validator.iter_errors(mixed_subtrack))
+
+    extrapolated = {"object_type": "MOLECULAR_MODEL", **_valid_molecular_model_record()}
+    extrapolated["fragment_scope_declaration"] = "FRAGMENT_ONLY:FULL_ORGANISM_MODEL"
+    assert list(validator.iter_errors(extrapolated))
+
+    vqe_missing_spec = {"object_type": "MOLECULAR_MODEL", **_valid_molecular_model_record()}
+    vqe_missing_spec["hybrid_vqe_spec"] = "NOT_APPLICABLE"
+    assert list(validator.iter_errors(vqe_missing_spec))

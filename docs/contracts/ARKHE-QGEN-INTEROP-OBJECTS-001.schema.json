@@ -1,0 +1,1264 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/qgen/v1/ARKHE-QGEN-INTEROP-OBJECTS-001.schema.json",
+  "title": "ARKHE-QGEN-INTEROP-OBJECTS-001 — Objetos Canônicos de Interoperabilidade QGEN (QG-1, QG-2 e QG-3)",
+  "description": "Schema JSON Draft 2020-12 unificado e fechado (additionalProperties: false, fail-closed) contendo $defs para GENOMIC_DATASET, GENOMIC_VARIANT_SET, MOLECULAR_MODEL, QUANTUM_JOB_REQUEST e QUANTUM_JOB_RESULT, discriminados na raiz por object_type. Preserva integralmente os contratos normativos QG-1, QG-2 e QG-3 sem autorizar implementação, execução experimental, uso clínico, síntese física ou congelamento.",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-QGEN-INTEROP-OBJECTS-001",
+    "gates": [
+      "QG-1",
+      "QG-2",
+      "QG-3"
+    ],
+    "version": "0.1.0",
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "discriminator": "object_type",
+    "object_types": [
+      "GENOMIC_DATASET",
+      "GENOMIC_VARIANT_SET",
+      "MOLECULAR_MODEL",
+      "QUANTUM_JOB_REQUEST",
+      "QUANTUM_JOB_RESULT"
+    ],
+    "prohibitions": {
+      "CLINICAL_DIAGNOSTIC_USE": "PROHIBITED",
+      "WETLAB_AUTONOMOUS_EXECUTION": "PROHIBITED",
+      "PHYSICAL_SYNTHESIS_EXECUTION": "PROHIBITED",
+      "QUANTUM_EXPERIMENTS": "NOT_AUTHORIZED",
+      "QUANTUM_ADVANTAGE": "NOT_DEMONSTRATED",
+      "IMPLEMENTATION": "NOT_AUTHORIZED",
+      "FREEZE": "NOT_AUTHORIZED"
+    },
+    "format_policy": {
+      "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+      "draft_2020_12_annotation_trap_mitigated": true
+    },
+    "source_contracts": {
+      "qg1_genomics_pipeline": "docs/contracts/ARKHE-QGEN-GENOMICS-PIPELINE-CONTRACT-v0.1.md",
+      "qg2_quantum_experiment": "docs/contracts/ARKHE-QGEN-QUANTUM-EXPERIMENT-CONTRACT-v0.1.md",
+      "qg2_benchmark_protocol": "docs/contracts/ARKHE-QGEN-BENCHMARK-PROTOCOL-v0.1.md",
+      "qg3_molecular_simulation": "docs/contracts/ARKHE-QGEN-MOLECULAR-SIMULATION-CONTRACT-v0.1.md",
+      "readonly_quantum_envelope": "https://arkhe.dev/schemas/quantum-execution-envelope.schema.json"
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/GENOMIC_DATASET"
+    },
+    {
+      "$ref": "#/$defs/GENOMIC_VARIANT_SET"
+    },
+    {
+      "$ref": "#/$defs/MOLECULAR_MODEL"
+    },
+    {
+      "$ref": "#/$defs/QUANTUM_JOB_REQUEST"
+    },
+    {
+      "$ref": "#/$defs/QUANTUM_JOB_RESULT"
+    }
+  ],
+  "$defs": {
+    "Identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:/-]+$"
+    },
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": ".*\\S.*"
+    },
+    "SemVer": {
+      "type": "string",
+      "minLength": 5,
+      "maxLength": 64,
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[A-Za-z0-9.-]+)?(\\+[A-Za-z0-9.-]+)?$"
+    },
+    "OpaquePseudonymId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    },
+    "UriRef": {
+      "type": "string",
+      "minLength": 5,
+      "maxLength": 512,
+      "pattern": "^(urn|https?):\\S+$"
+    },
+    "Sha256PrefixedDigest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "Sha256Hex64": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "UtcTimestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$"
+    },
+    "Rfc3339Timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$"
+    },
+    "GenomicQualityMetricsSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "description": "Resumo determinístico de controle de qualidade (QC) pré-alinhamento exclusivamente em inteiros e basis points (zero floats brutos, QG1-I01 / GEN-02).",
+      "properties": {
+        "read_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "mean_coverage_x": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "median_phred": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "median_read_length": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "q30_bps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "gc_bps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "ambiguous_base_n_bps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        }
+      }
+    },
+    "GENOMIC_DATASET": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Contrato canônico GENOMIC_DATASET (QG-1, Seção 5.3.1): 15 campos mínimos obrigatórios mais discriminador object_type.",
+      "required": [
+        "object_type",
+        "dataset_id",
+        "schema_version",
+        "sample_pseudonym_id",
+        "organism_taxon_id",
+        "reference_genome_build",
+        "reference_genome_digest",
+        "data_format",
+        "sequencing_platform",
+        "read_layout",
+        "coordinate_system",
+        "quality_metrics_summary",
+        "content_digest_sha256",
+        "provenance_record_uri",
+        "consent_and_privacy_scope",
+        "created_at_utc"
+      ],
+      "properties": {
+        "object_type": {
+          "type": "string",
+          "const": "GENOMIC_DATASET",
+          "description": "Discriminador fechado do objeto canônico GENOMIC_DATASET."
+        },
+        "dataset_id": {
+          "$ref": "#/$defs/Identifier",
+          "description": "01: Identificador imutável e único do conjunto de dados genômicos."
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SemVer",
+          "description": "02: Versão semver exata do contrato de dados GENOMIC_DATASET aplicada."
+        },
+        "sample_pseudonym_id": {
+          "$ref": "#/$defs/OpaquePseudonymId",
+          "description": "03: Identificador pseudonimizado opaco da amostra biológica, sem PII direta."
+        },
+        "organism_taxon_id": {
+          "type": "string",
+          "pattern": "^NCBITaxon:[1-9][0-9]*$",
+          "description": "04: Identificador taxonômico explícito NCBITaxon:* do organismo de origem."
+        },
+        "reference_genome_build": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "05: Identificador canônico da montagem do genoma de referência (ex.: GRCh38, T2T-CHM13)."
+        },
+        "reference_genome_digest": {
+          "$ref": "#/$defs/Sha256PrefixedDigest",
+          "description": "06: Digest criptográfico SHA-256 prefixado do arquivo FASTA de referência fixado."
+        },
+        "data_format": {
+          "type": "string",
+          "enum": [
+            "FASTA",
+            "FASTQ",
+            "SAM",
+            "BAM",
+            "CRAM",
+            "BED"
+          ],
+          "description": "07: Formato fechado do artefato genômico transportado pelo dataset."
+        },
+        "sequencing_platform": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "08: Plataforma ou tecnologia de sequenciamento (ex.: ILLUMINA, PACBIO_HIFI, ONT)."
+        },
+        "read_layout": {
+          "type": "string",
+          "enum": [
+            "SINGLE_END",
+            "PAIRED_END",
+            "LONG_READ",
+            "REFERENCE_ONLY"
+          ],
+          "description": "09: Disposição estrutural das leituras ou indicação de sequência de referência."
+        },
+        "coordinate_system": {
+          "type": "string",
+          "enum": [
+            "ZERO_BASED_HALF_OPEN",
+            "ONE_BASED_CLOSED",
+            "UNALIGNED"
+          ],
+          "description": "10: Sistema de coordenadas explícito para eliminar ambiguidade entre BED, SAM/BAM e VCF."
+        },
+        "quality_metrics_summary": {
+          "$ref": "#/$defs/GenomicQualityMetricsSummary",
+          "description": "11: Resumo determinístico de QC em inteiros e basis points."
+        },
+        "content_digest_sha256": {
+          "$ref": "#/$defs/Sha256PrefixedDigest",
+          "description": "12: Digest criptográfico SHA-256 do conteúdo integral do artefato genômico."
+        },
+        "provenance_record_uri": {
+          "$ref": "#/$defs/UriRef",
+          "description": "13: Referência auditável imutável para a cadeia de custódia e execução do pipeline."
+        },
+        "consent_and_privacy_scope": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "14: Escopo fechado de consentimento, finalidade permitida e restrição de privacidade (GEN-07)."
+        },
+        "created_at_utc": {
+          "$ref": "#/$defs/UtcTimestamp",
+          "description": "15: Carimbo temporal ISO-8601 UTC (RFC 3339 estrito) de selagem do registro."
+        }
+      }
+    },
+    "GENOMIC_VARIANT_SET": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Contrato canônico GENOMIC_VARIANT_SET (QG-1, Seção 5.3.2): 15 campos mínimos obrigatórios mais discriminador object_type.",
+      "required": [
+        "object_type",
+        "variant_set_id",
+        "schema_version",
+        "source_dataset_id",
+        "reference_genome_build",
+        "reference_genome_digest",
+        "serialization_format",
+        "ga4gh_vrs_version",
+        "phenopacket_ref",
+        "target_regions_bed_digest",
+        "caller_pipeline_id",
+        "caller_parameters_digest",
+        "normalization_policy",
+        "giab_benchmark_reference",
+        "variant_set_digest_sha256",
+        "genomic_eval_verdict_ref"
+      ],
+      "properties": {
+        "object_type": {
+          "type": "string",
+          "const": "GENOMIC_VARIANT_SET",
+          "description": "Discriminador fechado do objeto canônico GENOMIC_VARIANT_SET."
+        },
+        "variant_set_id": {
+          "$ref": "#/$defs/Identifier",
+          "description": "01: Identificador imutável e único do conjunto de variantes chamadas."
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SemVer",
+          "description": "02: Versão semver exata do contrato de dados GENOMIC_VARIANT_SET."
+        },
+        "source_dataset_id": {
+          "$ref": "#/$defs/Identifier",
+          "description": "03: Referência criptograficamente rastreável ao GENOMIC_DATASET de origem."
+        },
+        "reference_genome_build": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "04: Montagem do genoma de referência idêntica à do GENOMIC_DATASET de origem."
+        },
+        "reference_genome_digest": {
+          "$ref": "#/$defs/Sha256PrefixedDigest",
+          "description": "05: Digest SHA-256 exato do FASTA de referência usado na chamada e normalização."
+        },
+        "serialization_format": {
+          "type": "string",
+          "enum": [
+            "VCF",
+            "BCF"
+          ],
+          "description": "06: Formato canônico fechado de serialização das variantes (GEN-04)."
+        },
+        "ga4gh_vrs_version": {
+          "type": "string",
+          "const": "VRS v2.0",
+          "description": "07: Versão normativa GA4GH VRS v2.0 fixada para identificação computacional de alelos (GEN-05)."
+        },
+        "phenopacket_ref": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 512,
+          "pattern": "^(NONE|(urn|https?):\\S+)$",
+          "description": "08: Referência estruturada ao GA4GH Phenopackets associado, ou NONE explícito quando ausente."
+        },
+        "target_regions_bed_digest": {
+          "$ref": "#/$defs/Sha256PrefixedDigest",
+          "description": "09: Digest SHA-256 do arquivo BED que delimita regiões-alvo e máscaras de confiança."
+        },
+        "caller_pipeline_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": ".*\\S.*",
+          "not": {
+            "pattern": "(^|[:@/_-])([Ll][Aa][Tt][Ee][Ss][Tt])($|[:@/_-])"
+          },
+          "description": "10: Identificador imutável do chamador de variantes com versão fixada (proibida tag flutuante latest)."
+        },
+        "caller_parameters_digest": {
+          "$ref": "#/$defs/Sha256PrefixedDigest",
+          "description": "11: Digest canônico dos parâmetros e limiares determinísticos do chamador."
+        },
+        "normalization_policy": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "12: Política explícita de normalização e decomposição multialélica aplicada às variantes."
+        },
+        "giab_benchmark_reference": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "13: Referência explícita ao conjunto de verdade GIAB HG002 e status honesto da avaliação."
+        },
+        "variant_set_digest_sha256": {
+          "$ref": "#/$defs/Sha256PrefixedDigest",
+          "description": "14: Digest criptográfico SHA-256 do arquivo VCF/BCF normalizado final."
+        },
+        "genomic_eval_verdict_ref": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 512,
+          "pattern": "^(PENDING_GENOMIC_EVAL|sha256:[0-9a-f]{64}|(urn|https?):\\S+)$",
+          "description": "15: Referência ao veredito determinístico emitido exclusivamente por genomic_eval (arkhe-chain) ou PENDING_GENOMIC_EVAL."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "reference_genome_build": {
+                "pattern": "GRCh38|GRCH38"
+              }
+            },
+            "required": [
+              "reference_genome_build"
+            ]
+          },
+          "then": {
+            "properties": {
+              "giab_benchmark_reference": {
+                "not": {
+                  "pattern": "v5\\.0q|V5\\.0Q|T2T-HG002|T2T_HG002"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "reference_genome_build": {
+                "pattern": "T2T-HG002|T2T_HG002"
+              }
+            },
+            "required": [
+              "reference_genome_build"
+            ]
+          },
+          "then": {
+            "properties": {
+              "giab_benchmark_reference": {
+                "not": {
+                  "pattern": "v4\\.2\\.1|V4\\.2\\.1|GRCh38|GRCH38"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ActiveSpaceSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Especificação fechada de redução em espaço ativo (MOL-03).",
+      "required": [
+        "active_electrons",
+        "active_orbitals"
+      ],
+      "properties": {
+        "active_electrons": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "active_orbitals": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "orbital_selection_criterion": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "truncation_error_bound": {
+          "$ref": "#/$defs/NonEmptyString"
+        }
+      }
+    },
+    "HybridVqeSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Especificação fechada de circuito híbrido VQE (MOL-04).",
+      "required": [
+        "ansatz",
+        "mapping",
+        "shots"
+      ],
+      "properties": {
+        "ansatz": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "mapping": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "shots": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "circuit_depth": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "noise_model_ref": {
+          "$ref": "#/$defs/NonEmptyString"
+        }
+      }
+    },
+    "MOLECULAR_MODEL": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Contrato canônico MOLECULAR_MODEL (QG-3/QG-4, Seção 5.3): 15 campos mínimos obrigatórios mais discriminador object_type.",
+      "required": [
+        "object_type",
+        "model_id",
+        "schema_version",
+        "fragment_scope_declaration",
+        "atomic_coordinates_xyz_digest",
+        "net_charge",
+        "spin_multiplicity",
+        "basis_set",
+        "method_family",
+        "active_space_spec",
+        "classical_baseline_ref",
+        "hybrid_vqe_spec",
+        "energy_uncertainty_bound",
+        "knowledge_graph_node_ref",
+        "experimental_evidence_status",
+        "model_digest_sha256"
+      ],
+      "properties": {
+        "object_type": {
+          "type": "string",
+          "const": "MOLECULAR_MODEL",
+          "description": "Discriminador fechado do objeto canônico MOLECULAR_MODEL."
+        },
+        "model_id": {
+          "$ref": "#/$defs/Identifier",
+          "description": "01: Identificador imutável e único do modelo molecular."
+        },
+        "schema_version": {
+          "$ref": "#/$defs/SemVer",
+          "description": "02: Versão semver exata do contrato MOLECULAR_MODEL aplicada."
+        },
+        "fragment_scope_declaration": {
+          "type": "string",
+          "minLength": 13,
+          "maxLength": 512,
+          "pattern": "^FRAGMENT_ONLY(:.*\\S.*)?$",
+          "not": {
+            "pattern": "([Cc][Hh][Rr][Oo][Mm][Oo][Ss][Oo][Mm][Ee]|[Cc][Rr][Oo][Mm][Oo][Ss][Ss][Oo][Mm][Oo]|[Cc][Ee][Ll][Ll]|[Cc][EeÉé][Ll][Uu][Ll][Aa]|[Oo][Rr][Gg][Aa][Nn][Ii][Ss][Mm][Oo]?)"
+          },
+          "description": "03: Declaração estrita de escopo de fragmento (MOL-01; proíbe extrapolação para cromossomo, célula ou organismo)."
+        },
+        "atomic_coordinates_xyz_digest": {
+          "$ref": "#/$defs/Sha256PrefixedDigest",
+          "description": "04: Digest SHA-256 da geometria atômica 3D (XYZ/equivalente) do fragmento."
+        },
+        "net_charge": {
+          "type": "integer",
+          "description": "05: Carga elétrica líquida inteira do fragmento molecular modelado."
+        },
+        "spin_multiplicity": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "06: Multiplicidade de spin inteira (2S + 1 >= 1)."
+        },
+        "basis_set": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "07: Conjunto de funções de base utilizado na discretização do Hamiltoniano eletrônico."
+        },
+        "method_family": {
+          "type": "string",
+          "enum": [
+            "Hartree-Fock",
+            "DFT",
+            "Coupled Cluster",
+            "VQE"
+          ],
+          "description": "08: Família metodológica fechada empregada na modelagem do fragmento."
+        },
+        "active_space_spec": {
+          "oneOf": [
+            {
+              "type": "string",
+              "const": "FULL_SPACE"
+            },
+            {
+              "$ref": "#/$defs/ActiveSpaceSpec"
+            }
+          ],
+          "description": "09: Especificação explícita de espaço ativo (ActiveSpaceSpec) ou FULL_SPACE."
+        },
+        "classical_baseline_ref": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "10: Referência ao cálculo clássico comparativo ou CLASSICAL_BASELINE=NOT_IMPLEMENTED."
+        },
+        "hybrid_vqe_spec": {
+          "oneOf": [
+            {
+              "type": "string",
+              "const": "NOT_APPLICABLE"
+            },
+            {
+              "$ref": "#/$defs/HybridVqeSpec"
+            }
+          ],
+          "description": "11: Especificação completa do circuito híbrido VQE quando method_family == VQE, ou NOT_APPLICABLE em métodos clássicos."
+        },
+        "energy_uncertainty_bound": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "12: Limite explícito de incerteza numérica, de truncamento e/ou estatística."
+        },
+        "knowledge_graph_node_ref": {
+          "$ref": "#/$defs/UriRef",
+          "description": "13: Referência ao nó MOLECULAR_STRUCTURE tipado no Cross-Domain Knowledge Graph (QG-I01)."
+        },
+        "experimental_evidence_status": {
+          "type": "string",
+          "enum": [
+            "NONE",
+            "CORRELATIONAL_ONLY",
+            "INDEPENDENTLY_VERIFIED"
+          ],
+          "description": "14: Estado epistêmico fechado da evidência experimental independente (QG-I07)."
+        },
+        "model_digest_sha256": {
+          "$ref": "#/$defs/Sha256PrefixedDigest",
+          "description": "15: Digest criptográfico SHA-256 canônico do pacote completo MOLECULAR_MODEL."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "method_family": {
+                "const": "VQE"
+              }
+            },
+            "required": [
+              "method_family"
+            ]
+          },
+          "then": {
+            "properties": {
+              "active_space_spec": {
+                "$ref": "#/$defs/ActiveSpaceSpec"
+              },
+              "hybrid_vqe_spec": {
+                "$ref": "#/$defs/HybridVqeSpec"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method_family": {
+                "enum": [
+                  "Hartree-Fock",
+                  "DFT",
+                  "Coupled Cluster"
+                ]
+              }
+            },
+            "required": [
+              "method_family"
+            ]
+          },
+          "then": {
+            "properties": {
+              "hybrid_vqe_spec": {
+                "const": "NOT_APPLICABLE"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "QuantumBackendClass": {
+      "type": "string",
+      "enum": [
+        "CLASSICAL_SIMULATOR",
+        "QUANTUM_INSPIRED_CLASSICAL",
+        "QUANTUM_HARDWARE",
+        "HYBRID_QUANTUM_CLASSICAL"
+      ],
+      "description": "Os 4 estados fechados e mutuamente exclusivos de backend sob QNT-02 e QG2-I02."
+    },
+    "QuantumJobBudget": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Tetos explícitos de orçamento e encerramento seguro (QNT-07).",
+      "required": [
+        "max_shots",
+        "max_wall_time_s",
+        "max_cost_usd"
+      ],
+      "properties": {
+        "max_shots": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_wall_time_s": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "max_cost_usd": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "QuantumTimingBreakdown": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Contabilização end-to-end obrigatória das 5 parcelas e T_total do gate QNT-08 (QG2-I05).",
+      "required": [
+        "T_preparação",
+        "T_codificação",
+        "T_execução",
+        "T_mitigação",
+        "T_pós-processamento",
+        "T_total"
+      ],
+      "properties": {
+        "T_preparação": {
+          "type": "number",
+          "minimum": 0
+        },
+        "T_codificação": {
+          "type": "number",
+          "minimum": 0
+        },
+        "T_execução": {
+          "type": "number",
+          "minimum": 0
+        },
+        "T_mitigação": {
+          "type": "number",
+          "minimum": 0
+        },
+        "T_pós-processamento": {
+          "type": "number",
+          "minimum": 0
+        },
+        "T_total": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "QuantumProvenanceSignature": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Assinatura de proveniência compatível com schemas/quantum-execution-envelope.schema.json (somente leitura).",
+      "required": [
+        "algorithm",
+        "payload_sha256",
+        "signature_hex",
+        "signer_id",
+        "signed_at"
+      ],
+      "properties": {
+        "algorithm": {
+          "type": "string",
+          "enum": [
+            "sha256-envelope-digest-v1",
+            "ed25519",
+            "ml-dsa-65"
+          ]
+        },
+        "payload_sha256": {
+          "$ref": "#/$defs/Sha256Hex64"
+        },
+        "signature_hex": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64,16384}$"
+        },
+        "signer_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "signed_at": {
+          "$ref": "#/$defs/Rfc3339Timestamp"
+        }
+      }
+    },
+    "QUANTUM_JOB_REQUEST": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Contrato canônico QUANTUM_JOB_REQUEST (QG-2, Seção 6): 12 campos obrigatórios mais discriminador object_type.",
+      "required": [
+        "object_type",
+        "request_id",
+        "problem_family",
+        "hypothesis_ref",
+        "backend_class",
+        "target_execution_regime",
+        "circuit_ir_format",
+        "circuit_hash",
+        "shots",
+        "seed",
+        "classical_fallback_ref",
+        "classical_baseline_ref",
+        "budget"
+      ],
+      "properties": {
+        "object_type": {
+          "type": "string",
+          "const": "QUANTUM_JOB_REQUEST",
+          "description": "Discriminador fechado do objeto canônico QUANTUM_JOB_REQUEST."
+        },
+        "request_id": {
+          "$ref": "#/$defs/Identifier",
+          "description": "01: Identificador único e imutável da solicitação experimental."
+        },
+        "problem_family": {
+          "type": "string",
+          "enum": [
+            "combinatorial_optimization",
+            "machine_learning",
+            "molecular_simulation",
+            "other_bounded"
+          ],
+          "description": "02: Família fechada do problema experimental (QNT-01)."
+        },
+        "hypothesis_ref": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "03: Referência à hipótese falsificável preregistrada (QNT-01)."
+        },
+        "backend_class": {
+          "$ref": "#/$defs/QuantumBackendClass",
+          "description": "04: Estado fechado de backend sob QNT-02 e QG2-I02."
+        },
+        "target_execution_regime": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "05: Regime alvo coerente com backend_class (QG2-I02)."
+        },
+        "circuit_ir_format": {
+          "type": "string",
+          "enum": [
+            "openqasm3",
+            "qir"
+          ],
+          "description": "06: Representação intermediária canônica do circuito (QNT-03)."
+        },
+        "circuit_hash": {
+          "$ref": "#/$defs/Sha256Hex64",
+          "description": "07: Digest SHA-256 hexadecimal minúsculo (64 chars) do circuito submetido (QNT-03)."
+        },
+        "shots": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "08: Número estritamente positivo de amostras solicitadas."
+        },
+        "seed": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "09: Semente determinística obrigatória em simuladores; nula permitida apenas em QPU real."
+        },
+        "classical_fallback_ref": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "10: Referência obrigatória ao algoritmo/serviço de fallback clássico determinístico (QG2-I09, QNT-06)."
+        },
+        "classical_baseline_ref": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "11: Referência obrigatória ao baseline clássico justo (QG2-I07, QNT-08)."
+        },
+        "budget": {
+          "$ref": "#/$defs/QuantumJobBudget",
+          "description": "12: Orçamento explícito e finito da execução (QNT-07)."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "backend_class": {
+                "const": "CLASSICAL_SIMULATOR"
+              }
+            },
+            "required": [
+              "backend_class"
+            ]
+          },
+          "then": {
+            "properties": {
+              "target_execution_regime": {
+                "enum": [
+                  "local_aer_ideal",
+                  "local_aer_noisy"
+                ]
+              },
+              "seed": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "backend_class": {
+                "const": "QUANTUM_HARDWARE"
+              }
+            },
+            "required": [
+              "backend_class"
+            ]
+          },
+          "then": {
+            "properties": {
+              "target_execution_regime": {
+                "enum": [
+                  "ibm_quantum_qpu",
+                  "azure_quantum_qpu"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "backend_class": {
+                "const": "QUANTUM_INSPIRED_CLASSICAL"
+              }
+            },
+            "required": [
+              "backend_class"
+            ]
+          },
+          "then": {
+            "properties": {
+              "target_execution_regime": {
+                "not": {
+                  "enum": [
+                    "local_aer_ideal",
+                    "local_aer_noisy",
+                    "ibm_quantum_qpu",
+                    "azure_quantum_qpu"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "backend_class": {
+                "const": "HYBRID_QUANTUM_CLASSICAL"
+              }
+            },
+            "required": [
+              "backend_class"
+            ]
+          },
+          "then": {
+            "properties": {
+              "target_execution_regime": {
+                "enum": [
+                  "local_aer_ideal",
+                  "local_aer_noisy",
+                  "ibm_quantum_qpu",
+                  "azure_quantum_qpu"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "QUANTUM_JOB_RESULT": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Contrato canônico QUANTUM_JOB_RESULT (QG-2, Seção 7): 15 campos mínimos obrigatórios mais discriminador object_type e campos complementares opcionais fechados.",
+      "required": [
+        "object_type",
+        "job_id",
+        "request_hash",
+        "backend_class",
+        "execution_regime",
+        "provider",
+        "backend_name",
+        "sdk_version",
+        "circuit_ir_format",
+        "circuit_hash",
+        "shots",
+        "noise_model_applied",
+        "calibration_timestamp",
+        "authority_eligible",
+        "timing_breakdown",
+        "provenance_signature"
+      ],
+      "properties": {
+        "object_type": {
+          "type": "string",
+          "const": "QUANTUM_JOB_RESULT",
+          "description": "Discriminador fechado do objeto canônico QUANTUM_JOB_RESULT."
+        },
+        "job_id": {
+          "$ref": "#/$defs/Identifier",
+          "description": "01: Identificador único da execução concluída ou abortada."
+        },
+        "request_hash": {
+          "$ref": "#/$defs/Sha256Hex64",
+          "description": "02: Digest SHA-256 canônico do QUANTUM_JOB_REQUEST original."
+        },
+        "backend_class": {
+          "$ref": "#/$defs/QuantumBackendClass",
+          "description": "03: Um dos 4 estados fechados de backend (QNT-02 / QG2-I02)."
+        },
+        "execution_regime": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "04: Regime efetivamente executado, estritamente consistente com backend_class."
+        },
+        "provider": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "05: Adaptador de provedor compatível com execution_regime."
+        },
+        "backend_name": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "06: Nome explícito do backend, simulador ou QPU utilizado."
+        },
+        "sdk_version": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "07: Versão exata e fixada do SDK utilizado."
+        },
+        "circuit_ir_format": {
+          "type": "string",
+          "enum": [
+            "openqasm3",
+            "qir"
+          ],
+          "description": "08: Formato canônico do circuito efetivamente executado."
+        },
+        "circuit_hash": {
+          "$ref": "#/$defs/Sha256Hex64",
+          "description": "09: SHA-256 hexadecimal minúsculo do circuito executado."
+        },
+        "shots": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "10: Quantidade real de shots executados."
+        },
+        "noise_model_applied": {
+          "type": "boolean",
+          "description": "11: false em local_aer_ideal; obrigatoriamente true em local_aer_noisy, ibm_quantum_qpu e azure_quantum_qpu."
+        },
+        "calibration_timestamp": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Rfc3339Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "12: Timestamp RFC 3339 obrigatório em regimes ruidosos e QPUs reais; pode ser null apenas em regime ideal ou clássico puro."
+        },
+        "authority_eligible": {
+          "type": "boolean",
+          "const": false,
+          "description": "13: Barreira epistêmica obrigatória QG2-I01: deve ser estritamente false."
+        },
+        "timing_breakdown": {
+          "$ref": "#/$defs/QuantumTimingBreakdown",
+          "description": "14: As 5 parcelas obrigatórias de T_total sob o gate QNT-08."
+        },
+        "provenance_signature": {
+          "$ref": "#/$defs/QuantumProvenanceSignature",
+          "description": "15: Assinatura criptográfica de proveniência vinculada aos metadados do circuito."
+        },
+        "seed": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Campo complementar opcional: semente determinística da execução."
+        },
+        "classical_fallback_used": {
+          "type": "boolean",
+          "description": "Campo complementar opcional: indica se o fallback clássico obrigatório (QG2-I09) foi acionado."
+        },
+        "outcome_status": {
+          "type": "string",
+          "enum": [
+            "NO_ADVANTAGE_OBSERVED",
+            "CLASSICAL_BASELINE_SUPERIOR",
+            "INCONCLUSIVE_UNDER_NOISE",
+            "OVERHEAD_DOMINATED",
+            "INSUFFICIENT_STATISTICAL_POWER",
+            "BACKEND_UNAVAILABLE_FALLBACK_USED",
+            "PROTOCOL_VIOLATION_REJECTED"
+          ],
+          "description": "Campo complementar opcional restrito aos 7 estados negativos válidos de ARKHE-QGEN-BENCHMARK-PROTOCOL-v0.1 enquanto QUANTUM_ADVANTAGE=NOT_DEMONSTRATED."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "backend_class": {
+                "const": "CLASSICAL_SIMULATOR"
+              }
+            },
+            "required": [
+              "backend_class"
+            ]
+          },
+          "then": {
+            "properties": {
+              "execution_regime": {
+                "enum": [
+                  "local_aer_ideal",
+                  "local_aer_noisy"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "backend_class": {
+                "const": "QUANTUM_HARDWARE"
+              }
+            },
+            "required": [
+              "backend_class"
+            ]
+          },
+          "then": {
+            "properties": {
+              "execution_regime": {
+                "enum": [
+                  "ibm_quantum_qpu",
+                  "azure_quantum_qpu"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "backend_class": {
+                "const": "QUANTUM_INSPIRED_CLASSICAL"
+              }
+            },
+            "required": [
+              "backend_class"
+            ]
+          },
+          "then": {
+            "properties": {
+              "execution_regime": {
+                "not": {
+                  "enum": [
+                    "local_aer_ideal",
+                    "local_aer_noisy",
+                    "ibm_quantum_qpu",
+                    "azure_quantum_qpu"
+                  ]
+                }
+              },
+              "noise_model_applied": {
+                "const": false
+              },
+              "calibration_timestamp": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "backend_class": {
+                "const": "HYBRID_QUANTUM_CLASSICAL"
+              }
+            },
+            "required": [
+              "backend_class"
+            ]
+          },
+          "then": {
+            "properties": {
+              "execution_regime": {
+                "enum": [
+                  "local_aer_ideal",
+                  "local_aer_noisy",
+                  "ibm_quantum_qpu",
+                  "azure_quantum_qpu"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "execution_regime": {
+                "const": "local_aer_ideal"
+              }
+            },
+            "required": [
+              "execution_regime"
+            ]
+          },
+          "then": {
+            "properties": {
+              "provider": {
+                "enum": [
+                  "qiskit_statevector_sampler",
+                  "qiskit_aer_simulator"
+                ]
+              },
+              "noise_model_applied": {
+                "const": false
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "execution_regime": {
+                "const": "local_aer_noisy"
+              }
+            },
+            "required": [
+              "execution_regime"
+            ]
+          },
+          "then": {
+            "properties": {
+              "provider": {
+                "const": "qiskit_aer_simulator"
+              },
+              "noise_model_applied": {
+                "const": true
+              },
+              "calibration_timestamp": {
+                "$ref": "#/$defs/Rfc3339Timestamp"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "execution_regime": {
+                "const": "ibm_quantum_qpu"
+              }
+            },
+            "required": [
+              "execution_regime"
+            ]
+          },
+          "then": {
+            "properties": {
+              "provider": {
+                "const": "ibm_quantum_runtime"
+              },
+              "noise_model_applied": {
+                "const": true
+              },
+              "calibration_timestamp": {
+                "$ref": "#/$defs/Rfc3339Timestamp"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "execution_regime": {
+                "const": "azure_quantum_qpu"
+              }
+            },
+            "required": [
+              "execution_regime"
+            ]
+          },
+          "then": {
+            "properties": {
+              "provider": {
+                "const": "azure_quantum"
+              },
+              "noise_model_applied": {
+                "const": true
+              },
+              "calibration_timestamp": {
+                "$ref": "#/$defs/Rfc3339Timestamp"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

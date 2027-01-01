@@ -841,3 +841,190 @@ def test_fail_closed_rejects_premature_lock_promotion_mutation(forbidden_lock: s
     )
     with pytest.raises(ValueError, match="promoção prematura proibida"):
         validate_contract_locks(mutated, "mutated-doc")
+
+
+INTEROP_OBJECTS_SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-QGEN-INTEROP-OBJECTS-001.schema.json")
+EXPECTED_INTEROP_SCHEMA_DRAFT = "https://json-schema.org/draft/2020-12/schema"
+EXPECTED_INTEROP_SCHEMA_ID = (
+    "https://arkhe.computer/schemas/qgen/v1/ARKHE-QGEN-INTEROP-OBJECTS-001.schema.json"
+)
+
+
+def _check_closed_objects_recursive(node: Any, path: str, errors: list[str]) -> None:
+    """Verifica recursivamente se todo objeto estrutural declara additionalProperties: false."""
+    if isinstance(node, dict):
+        if node.get("type") == "object" and node.get("additionalProperties") is not False:
+            errors.append(f"{path}: objeto estrutural sem additionalProperties: false")
+        for key, value in node.items():
+            if key in ("if", "then", "else", "x-arkhe-contract"):
+                continue
+            _check_closed_objects_recursive(value, f"{path}.{key}", errors)
+    elif isinstance(node, list):
+        for idx, item in enumerate(node):
+            _check_closed_objects_recursive(item, f"{path}[{idx}]", errors)
+
+
+def _build_interop_objects_validator() -> tuple[dict[str, Any], Any]:
+    """Carrega ARKHE-QGEN-INTEROP-OBJECTS-001.schema.json e instancia Draft202012Validator."""
+    from datetime import datetime
+
+    from jsonschema import Draft202012Validator, FormatChecker
+
+    schema_path = REPO_ROOT / INTEROP_OBJECTS_SCHEMA_REL_PATH
+    if not schema_path.is_file():
+        raise FileNotFoundError(
+            f"FAIL_CLOSED: schema unificado ausente: {INTEROP_OBJECTS_SCHEMA_REL_PATH.as_posix()}"
+        )
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    Draft202012Validator.check_schema(schema)
+
+    checker = FormatChecker()
+
+    @checker.checks("date-time", ValueError)
+    def _check_strict_rfc3339(value: object) -> bool:
+        if not isinstance(value, str):
+            return True
+        normalized = value[:-1] + "+00:00" if value.endswith("Z") else value
+        dt = datetime.fromisoformat(normalized)
+        if dt.tzinfo is None:
+            raise ValueError("timestamp RFC 3339 exige fuso explícito")
+        return True
+
+    return schema, Draft202012Validator(schema, format_checker=checker)
+
+
+def test_interop_objects_schema_covers_quantum_request_and_result_closed_defs() -> None:
+    """Valida $defs fechados de QUANTUM_JOB_REQUEST e QUANTUM_JOB_RESULT com object_type."""
+    schema, _ = _build_interop_objects_validator()
+    assert schema.get("$schema") == EXPECTED_INTEROP_SCHEMA_DRAFT
+    assert schema.get("$id") == EXPECTED_INTEROP_SCHEMA_ID
+
+    closed_errors: list[str] = []
+    _check_closed_objects_recursive(schema, "$", closed_errors)
+    assert not closed_errors, f"FAIL_CLOSED: objetos abertos detectados: {closed_errors}"
+
+    defs = schema.get("$defs", {})
+    req_def = defs["QUANTUM_JOB_REQUEST"]
+    res_def = defs["QUANTUM_JOB_RESULT"]
+
+    assert req_def.get("additionalProperties") is False
+    assert res_def.get("additionalProperties") is False
+    assert req_def["properties"]["object_type"]["const"] == "QUANTUM_JOB_REQUEST"
+    assert res_def["properties"]["object_type"]["const"] == "QUANTUM_JOB_RESULT"
+    assert res_def["properties"]["authority_eligible"]["const"] is False
+
+    assert set(EXPECTED_JOB_REQUEST_FIELDS).issubset(set(req_def["required"]))
+    assert set(EXPECTED_JOB_RESULT_MIN_FIELDS).issubset(set(res_def["required"]))
+    assert tuple(defs["QuantumBackendClass"]["enum"]) == EXPECTED_BACKEND_STATES
+
+
+def test_interop_objects_schema_accepts_valid_quantum_request_and_result() -> None:
+    """Payloads válidos de QUANTUM_JOB_REQUEST e QUANTUM_JOB_RESULT passam no schema."""
+    _, validator = _build_interop_objects_validator()
+
+    valid_req = {"object_type": "QUANTUM_JOB_REQUEST", **_valid_job_request()}
+    valid_res_noisy = {"object_type": "QUANTUM_JOB_RESULT", **_valid_job_result()}
+    valid_res_ideal = {
+        "object_type": "QUANTUM_JOB_RESULT",
+        **_valid_job_result(
+            backend_class="CLASSICAL_SIMULATOR",
+            execution_regime="local_aer_ideal",
+            provider="qiskit_statevector_sampler",
+            noise_model_applied=False,
+            calibration_timestamp=None,
+        ),
+    }
+    valid_res_hw = {
+        "object_type": "QUANTUM_JOB_RESULT",
+        **_valid_job_result(
+            backend_class="QUANTUM_HARDWARE",
+            execution_regime="ibm_quantum_qpu",
+            provider="ibm_quantum_runtime",
+            noise_model_applied=True,
+            calibration_timestamp="2026-12-30T10:00:00Z",
+        ),
+        "outcome_status": "NO_ADVANTAGE_OBSERVED",
+    }
+
+    for payload in (valid_req, valid_res_noisy, valid_res_ideal, valid_res_hw):
+        errors = list(validator.iter_errors(payload))
+        assert not errors, (
+            f"FAIL_CLOSED: payload válido {payload['object_type']} rejeitado: {errors}"
+        )
+
+
+@pytest.mark.parametrize("missing_field", EXPECTED_JOB_REQUEST_FIELDS)
+def test_interop_objects_schema_quantum_request_rejects_missing_field(
+    missing_field: str,
+) -> None:
+    """Remover qualquer campo obrigatório de QUANTUM_JOB_REQUEST falha no schema."""
+    _, validator = _build_interop_objects_validator()
+    payload = {"object_type": "QUANTUM_JOB_REQUEST", **_valid_job_request()}
+    del payload[missing_field]
+    assert list(validator.iter_errors(payload))
+
+
+@pytest.mark.parametrize("missing_field", EXPECTED_JOB_RESULT_MIN_FIELDS)
+def test_interop_objects_schema_quantum_result_rejects_missing_min_field(
+    missing_field: str,
+) -> None:
+    """Remover qualquer um dos 15 campos mínimos de QUANTUM_JOB_RESULT falha no schema."""
+    _, validator = _build_interop_objects_validator()
+    payload = {"object_type": "QUANTUM_JOB_RESULT", **_valid_job_result()}
+    del payload[missing_field]
+    assert list(validator.iter_errors(payload))
+
+
+def test_interop_objects_schema_enforces_qg2_invariants_and_additional_properties_false() -> None:
+    """Schema rejeita campos extras, authority_eligible=true, QG2-I02, QG2-I06, QNT-07 e QNT-08."""
+    _, validator = _build_interop_objects_validator()
+
+    extra_req = {"object_type": "QUANTUM_JOB_REQUEST", **_valid_job_request(), "extra": 1}
+    assert list(validator.iter_errors(extra_req))
+
+    extra_res = {"object_type": "QUANTUM_JOB_RESULT", **_valid_job_result(), "extra": 1}
+    assert list(validator.iter_errors(extra_res))
+
+    bad_authority = {"object_type": "QUANTUM_JOB_RESULT", **_valid_job_result()}
+    bad_authority["authority_eligible"] = True
+    assert list(validator.iter_errors(bad_authority))
+
+    sim_as_hw = {
+        "object_type": "QUANTUM_JOB_RESULT",
+        **_valid_job_result(
+            backend_class="QUANTUM_HARDWARE",
+            execution_regime="local_aer_noisy",
+            provider="qiskit_aer_simulator",
+        ),
+    }
+    assert list(validator.iter_errors(sim_as_hw))
+
+    qpu_without_cal = {
+        "object_type": "QUANTUM_JOB_RESULT",
+        **_valid_job_result(
+            backend_class="QUANTUM_HARDWARE",
+            execution_regime="ibm_quantum_qpu",
+            provider="ibm_quantum_runtime",
+            noise_model_applied=True,
+            calibration_timestamp=None,
+        ),
+    }
+    assert list(validator.iter_errors(qpu_without_cal))
+
+    bad_cal_date = {
+        "object_type": "QUANTUM_JOB_RESULT",
+        **_valid_job_result(calibration_timestamp="2026-02-31T10:00:00Z"),
+    }
+    assert list(validator.iter_errors(bad_cal_date))
+
+    missing_timing_part = {"object_type": "QUANTUM_JOB_RESULT", **_valid_job_result()}
+    del missing_timing_part["timing_breakdown"]["T_mitigação"]
+    assert list(validator.iter_errors(missing_timing_part))
+
+    zero_budget = {"object_type": "QUANTUM_JOB_REQUEST", **_valid_job_request()}
+    zero_budget["budget"]["max_wall_time_s"] = 0
+    assert list(validator.iter_errors(zero_budget))
+
+    blank_fallback = {"object_type": "QUANTUM_JOB_REQUEST", **_valid_job_request()}
+    blank_fallback["classical_fallback_ref"] = "   "
+    assert list(validator.iter_errors(blank_fallback))

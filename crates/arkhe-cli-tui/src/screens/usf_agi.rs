@@ -14,15 +14,17 @@ use ratatui::Frame;
 
 use crate::interaction::{render_scrollable_table, render_wrapped_modal};
 use crate::screens::usf_agi_contract::{
-    evaluate_action_gate_dispatch, evaluate_action_gate_funnel, evaluate_agi_epistemic_status,
-    evaluate_containment_request, evaluate_model_registry_action, validate_agi_jcs_payload,
-    ActionGateDispatchDecision, ActionGateDispatchRequest, ActionGateStageStatus,
-    AgiAuditReadinessSummary, AgiCatalogItem, AgiContainmentDecision, AgiContainmentOperation,
-    AgiContainmentRequest, AgiEpistemicStatus, CommandPaletteEntry, ContainmentStage,
-    DpgS1Telemetry, ModelPromotionTwoStepState, ModelRegistryActionDecision,
-    ModelRegistryActionRequest, ModelRegistryOperation, P2pFabricState, UsfAgiJcsExportPayload,
-    UsfAgiJcsExporter, UsfAgiModalKind, UsfAgiSubView, WorkerSuspensionState, WormGraphCausalNode,
-    CANONICAL_AGI_ITEMS, CANONICAL_COMMAND_PALETTE_ENTRIES, CANONICAL_WORMGRAPH_CAUSAL_TIMELINE,
+    canonical_split_artifacts, evaluate_action_gate_dispatch, evaluate_action_gate_funnel,
+    evaluate_agi_epistemic_status, evaluate_containment_request, evaluate_model_registry_action,
+    hold_queue_entry_from_decision, validate_agi_jcs_payload, ActionGateDispatchDecision,
+    ActionGateDispatchRequest, ActionGateStageStatus, AgiAuditReadinessSummary, AgiCatalogItem,
+    AgiContainmentDecision, AgiContainmentOperation, AgiContainmentRequest, AgiEpistemicStatus,
+    CommandPaletteEntry, ContainmentStage, DpgS1Telemetry, HoldQueueEntry,
+    ModelPromotionTwoStepState, ModelRegistryActionDecision, ModelRegistryActionRequest,
+    ModelRegistryOperation, P2pFabricState, SplitArtifactItem, UsfAgiJcsExportPayload,
+    UsfAgiJcsExporter, UsfAgiModalKind, UsfAgiSubView, VirtaxFirecrackerTelemetry,
+    WorkerSuspensionState, WormGraphCausalNode, CANONICAL_AGI_ITEMS,
+    CANONICAL_COMMAND_PALETTE_ENTRIES, CANONICAL_WORMGRAPH_CAUSAL_TIMELINE,
     DEFAULT_MAX_CALIBRATION_ECE_BP, SYMMETRIC_NAT_HOLE_PUNCH_LIMIT, USF_AGI_JCS_EXPORT_SCHEMA_V1,
     USF_EPISTEMIC_SEPARATION_NOTICE, USF_LOCAL_BITLLM_ENDPOINT, USF_NATIVE_NODE_LABEL,
 };
@@ -132,6 +134,11 @@ pub struct UsfAgiState {
     pub containment_executions: usize,
     pub last_containment_summary: Option<String>,
     pub last_agi_jcs_export: Option<UsfJcsExportArtifact>,
+    pub split_view_open: bool,
+    pub split_artifact_index: usize,
+    pub split_artifacts: Vec<SplitArtifactItem>,
+    pub hold_queue: Vec<HoldQueueEntry>,
+    pub virtax_telemetry: VirtaxFirecrackerTelemetry,
 }
 
 impl Default for UsfAgiState {
@@ -171,7 +178,29 @@ impl UsfAgiState {
             containment_executions: 0,
             last_containment_summary: None,
             last_agi_jcs_export: None,
+            split_view_open: false,
+            split_artifact_index: 0,
+            split_artifacts: canonical_split_artifacts(),
+            hold_queue: Vec::new(),
+            virtax_telemetry: VirtaxFirecrackerTelemetry::default_fail_closed(),
         }
+    }
+
+    pub fn toggle_split_view(&mut self) -> bool {
+        self.split_view_open = !self.split_view_open;
+        self.split_view_open
+    }
+
+    pub fn next_split_artifact(&mut self) {
+        if !self.split_artifacts.is_empty() {
+            self.split_artifact_index =
+                (self.split_artifact_index + 1) % self.split_artifacts.len();
+        }
+    }
+
+    #[must_use]
+    pub fn active_split_artifact(&self) -> Option<&SplitArtifactItem> {
+        self.split_artifacts.get(self.split_artifact_index)
     }
 
     pub fn open_command_palette(&mut self) {
@@ -435,6 +464,18 @@ impl UsfAgiState {
             freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
         };
         let decision = evaluate_action_gate_dispatch(&req);
+        if decision.blocked {
+            let entry = hold_queue_entry_from_decision(
+                &req.action_id,
+                &decision,
+                &self.virtax_telemetry.microvm_id,
+            );
+            if let Some(existing) = self.hold_queue.iter_mut().find(|e| e.id == entry.id) {
+                *existing = entry;
+            } else {
+                self.hold_queue.push(entry);
+            }
+        }
         self.last_dispatch_decision = Some(decision.clone());
         decision
     }
@@ -736,7 +777,16 @@ pub fn render_agi_subview(
             let funnel = agi.evaluate_funnel_now(telemetry);
             let passed_stages = funnel.iter().filter(|s| s.passed).count();
             format!(
-                "Funil ActionGate G0..G5 + G_FAIL ({passed_stages}/6 ok) · Contenção ({}) · {} · [t] agi-dispatch-action · [z] agi-containment-control",
+                "Funil ActionGate G0..G5 + G_FAIL ({passed_stages}/6 ok) · ActionGate G0–G5 · G_FAIL/Hold ({}) · Virtax {} ({}/{}MiB · rede:{}) · Contenção ({}) · {}",
+                agi.hold_queue.len(),
+                agi.virtax_telemetry.microvm_id,
+                agi.virtax_telemetry.memory_mb,
+                agi.virtax_telemetry.memory_limit_mb,
+                if agi.virtax_telemetry.network_blocked {
+                    "BLOQUEADA"
+                } else {
+                    "ABERTA"
+                },
                 agi.containment_executions,
                 agi.worker_suspension_state.label_pt_br()
             )
@@ -790,19 +840,35 @@ pub fn render_agi_subview(
         (chunks[5], chunks[6])
     };
 
+    let (main_table_area, split_pane_area) = if agi.split_view_open && table_area.width >= 60 {
+        let split_chunks = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Percentage(60), Constraint::Percentage(40)])
+            .split(table_area);
+        (split_chunks[0], Some(split_chunks[1]))
+    } else if agi.split_view_open && table_area.height >= 10 {
+        let split_chunks = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Percentage(55), Constraint::Percentage(45)])
+            .split(table_area);
+        (split_chunks[0], Some(split_chunks[1]))
+    } else {
+        (table_area, None)
+    };
+
     let rows_data = agi.filtered_rows(filter, telemetry);
     let block = Block::default()
         .title(format!(" S8 · {} ", agi.active_view.title()))
         .title_bottom(format!(
-            " {USF_RC4_PROVENANCE_GATE} · [a] AGI(4) · [u] USF(9) · [t] G1–G4 · [z/d] Contenção · [p] ModelRegistry · [e] JCS "
+            " {USF_RC4_PROVENANCE_GATE} · [a] AGI(4) · [u] USF(9) · [t] G0–G5 · [z/d] Contenção · [p] ModelRegistry · [e] JCS "
         ))
         .borders(Borders::ALL)
         .border_style(Palette::border_hi())
         .style(Palette::base());
 
     if rows_data.is_empty() {
-        let inner = block.inner(table_area);
-        frame.render_widget(block, table_area);
+        let inner = block.inner(main_table_area);
+        frame.render_widget(block, main_table_area);
         frame.render_widget(
             Paragraph::new(
                 "Nenhum item AGI corresponde ao filtro atual. Pressione Esc para limpar o filtro.",
@@ -821,7 +887,7 @@ pub fn render_agi_subview(
             .collect();
         render_scrollable_table(
             frame,
-            table_area,
+            main_table_area,
             block,
             header,
             rows,
@@ -833,6 +899,34 @@ pub fn render_agi_subview(
             ],
             table_state,
         );
+    }
+
+    if let Some(split_area) = split_pane_area {
+        let split_block = Block::default()
+            .title(" Split-View Artifacts (Lean 4+WASM / Diff / ACAL) ")
+            .borders(Borders::ALL)
+            .border_style(Palette::border_hi())
+            .style(Palette::base());
+        let inner = split_block.inner(split_area);
+        frame.render_widget(split_block, split_area);
+        let mut split_lines = Vec::new();
+        if let Some(art) = agi.active_split_artifact() {
+            split_lines.push(Line::from(vec![
+                Span::styled(format!("[{}] ", art.kind.code()), Palette::accent()),
+                Span::raw(art.title.as_str()),
+            ]));
+            split_lines.push(Line::from(Span::styled(
+                format!("JCS: {}", art.jcs_sha256),
+                Palette::dim(),
+            )));
+            split_lines.push(Line::from(""));
+            for content_line in art.content.lines() {
+                split_lines.push(Line::from(content_line.to_string()));
+            }
+        } else {
+            split_lines.push(Line::from("Nenhum artefato disponível no Split-View."));
+        }
+        frame.render_widget(Paragraph::new(split_lines).style(Palette::base()), inner);
     }
 
     let footer_line = Line::from(vec![
@@ -902,7 +996,7 @@ pub fn render_agi_modal(
                 )));
             }
             lines.push(Line::from(
-                "Funil Fail-Closed ActionGate G0..G5 + G_FAIL / Hold (G1–G4):",
+                "Funil Fail-Closed ActionGate G0..G5 + G_FAIL / Hold:",
             ));
             for stage in &funnel {
                 let state_str = if stage.passed { "PASS" } else { "BLOQUEADO" };
@@ -918,22 +1012,31 @@ pub fn render_agi_modal(
                 )));
             }
             lines.push(Line::from(format!(
-                "  • consent_scope (LGPD): {consent_label} · SAFETY_VETO={}",
-                if agi.safety_veto_active {
-                    "ATIVO"
+                "Fila G_FAIL / Hold:   {} entrada(s) · Virtax {} ({}/{}MiB · rede:{})",
+                agi.hold_queue.len(),
+                agi.virtax_telemetry.microvm_id,
+                agi.virtax_telemetry.memory_mb,
+                agi.virtax_telemetry.memory_limit_mb,
+                if agi.virtax_telemetry.network_blocked {
+                    "BLOQUEADA (fail-closed)"
                 } else {
-                    "ARMADO"
+                    "NÃO ISOLADA"
                 }
             )));
-            lines.push(Line::from(""));
             lines.push(Line::from(format!(
-                "Veredito Fail-Closed: {} (bloqueado={})",
+                "Veredito Fail-Closed: {} (bloqueado={}) · Portão: {}",
                 decision.verdict.code(),
-                if decision.blocked { "SIM" } else { "NÃO" }
-            )));
-            lines.push(Line::from(format!(
-                "Portão de Bloqueio:   {}",
+                if decision.blocked { "SIM" } else { "NÃO" },
                 decision.failed_gate
+            )));
+            let trace_summary: String = decision
+                .stage_trace
+                .iter()
+                .map(|t| format!("{}={}", t.stage.code(), t.status.code()))
+                .collect::<Vec<_>>()
+                .join(" · ");
+            lines.push(Line::from(format!(
+                "Traço G0–G5:          {trace_summary} · consent_scope: {consent_label}"
             )));
             lines.push(Line::from(format!(
                 "Diagnóstico:          {}",

@@ -12,8 +12,9 @@ pub mod stdio;
 pub mod strict_json;
 
 pub use crate::guarded_effect_adapter::{
-    ExecutionBrokerEffectAdapter, GuardedDispatchOutcome, GuardedExternalEffectAdapter,
-    GuardedExternalEffectBundle, GuardedExternalEffectError,
+    ClassifiedEffectDispatch, EffectProtectionClass, ExecutionBrokerEffectAdapter,
+    GuardedDispatchOutcome, GuardedExternalEffectAdapter, GuardedExternalEffectBundle,
+    GuardedExternalEffectError, ProtectedExternalEffectRequest,
     ERROR_CODE_USF_GUARDED_DISPATCH_DENIED,
 };
 pub use crate::server::{AdapterManifestError, McpAdapterManifest, ValidatedAdapterManifest};

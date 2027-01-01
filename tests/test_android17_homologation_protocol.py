@@ -13,9 +13,12 @@ protocolo.
 
 from __future__ import annotations
 
+import ast
 import copy
 import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +32,7 @@ CONTRACT_REL_PATH = Path(
 ENVELOPE_SCHEMA_REL_PATH = Path("docs/contracts/android17-homologation-envelope-v0.1.schema.json")
 AOS_HOMOLOGATION_SCHEMA_REL_PATH = Path("docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json")
 QPR2_LOCK_GATE_REL_PATH = Path("docs/contracts/android17-qpr2-lock-and-device-gate-v0.1.json")
+ENVELOPE_VERIFIER_REL_PATH = Path("scripts/verify_android17_homologation_envelope.py")
 
 EXPECTED_VERIFICATION_STATES: tuple[str, ...] = (
     "NOT_RUN",
@@ -573,3 +577,155 @@ def test_homologation_envelope_schema_rejects_structural_and_epistemic_bypasses(
         assert not re.search(rf"\b{re.escape(forbidden_name)}\b", raw_schema, flags=re.IGNORECASE)
     for forbidden_claim in FORBIDDEN_PREMATURE_CLAIMS:
         assert forbidden_claim not in raw_schema
+
+
+def _run_envelope_verifier_cli(args: list[str]) -> subprocess.CompletedProcess[str]:
+    """Executa `scripts/verify_android17_homologation_envelope.py` via `python3 -O`."""
+    script_path = REPO_ROOT / ENVELOPE_VERIFIER_REL_PATH
+    if not script_path.is_file():
+        raise FileNotFoundError(
+            f"FAIL_CLOSED: verificador CLI ausente: {ENVELOPE_VERIFIER_REL_PATH.as_posix()}"
+        )
+    return subprocess.run(
+        [sys.executable, "-O", str(script_path), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_envelope_verifier_has_no_bare_asserts_ast() -> None:
+    """Garante por AST que `verify_android17_homologation_envelope.py` não contém `assert` nu."""
+    script_path = REPO_ROOT / ENVELOPE_VERIFIER_REL_PATH
+    tree = ast.parse(script_path.read_text(encoding="utf-8"), filename=str(script_path))
+    bare_asserts = [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Assert)]
+    assert bare_asserts == [], (
+        f"FAIL_CLOSED: `assert` nu detectado em {ENVELOPE_VERIFIER_REL_PATH.as_posix()} "
+        f"nas linhas {bare_asserts}"
+    )
+
+
+def test_envelope_verifier_cli_self_test_optimized_json() -> None:
+    """Teste consumidor CLI: `--self-test --json` sob `python3 -O` deve passar com >= 8 vetores negativos."""
+    proc = _run_envelope_verifier_cli(["--self-test", "--json"])
+    assert proc.returncode == 0, (
+        f"FAIL_CLOSED: `--self-test --json` falhou (rc={proc.returncode}): "
+        f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
+    )
+
+    payload = json.loads(proc.stdout)
+    assert payload["passed"] is True
+    assert payload["status"] == "SELF_TEST_PASSED"
+    assert payload["python_optimize"] is True
+    assert payload["aos_reference_policy"] == "READ_ONLY_NO_MUTATION"
+    assert payload["evaluation_separation_rule"] == "SELF_EVALUATION != INDEPENDENT_VALIDATION"
+    assert payload["violations"] == []
+
+    summary = payload["self_test_summary"]
+    assert summary["negative_vectors"] >= 8
+    assert summary["passed_vectors"] == summary["total_vectors"]
+    vectors_by_name = {vec["name"]: vec for vec in summary["vectors"]}
+    assert vectors_by_name["negative_self_evaluation_separation_rule_violation"]["passed"] is True
+    assert vectors_by_name["negative_self_evaluation_evaluator_equals_subject"]["passed"] is True
+    assert vectors_by_name["negative_missing_domain_dom01_dom16"]["passed"] is True
+    assert vectors_by_name["negative_duplicate_domain_dom01_dom16"]["passed"] is True
+
+
+def test_envelope_verifier_cli_accepts_valid_candidate_envelope(tmp_path: Path) -> None:
+    """Teste consumidor CLI: envelope candidato válido via `--envelope <path> --json` retorna exit 0."""
+    envelope_file = tmp_path / "valid_envelope.json"
+    envelope_file.write_text(
+        json.dumps(_canonical_valid_homologation_envelope(), ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+    proc = _run_envelope_verifier_cli(["--envelope", str(envelope_file), "--json"])
+    assert proc.returncode == 0, (
+        f"FAIL_CLOSED: envelope válido rejeitado (rc={proc.returncode}): "
+        f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
+    )
+    payload = json.loads(proc.stdout)
+    assert payload["passed"] is True
+    assert payload["status"] == "VERIFIED_ENVELOPE_IN_SCOPE"
+    assert payload["python_optimize"] is True
+    assert payload["violations"] == []
+
+
+@pytest.mark.parametrize(
+    ("vector_name", "mutator", "expected_code"),
+    [
+        (
+            "promote_homologation_established",
+            lambda env: env["epistemic_locks"].__setitem__(
+                "homologation", "HOMOLOGATION_ESTABLISHED"
+            ),
+            "AND_HOM_EPISTEMIC_LOCK_VIOLATION",
+        ),
+        (
+            "promote_device_target_selected",
+            lambda env: (
+                env["epistemic_locks"].__setitem__("device_target", "DEVICE_TARGET_SELECTED"),
+                env["target_tuple"].__setitem__("selection_state", "DEVICE_TARGET_SELECTED"),
+            ),
+            "AND_HOM_EPISTEMIC_LOCK_VIOLATION",
+        ),
+        (
+            "self_evaluation_evaluator_equals_subject",
+            lambda env: (
+                env["aaca_handoff"].__setitem__("evaluator_id", "arkhe-build-author"),
+                env["aaca_handoff"].__setitem__("subject_id", "arkhe-build-author"),
+            ),
+            "AND_HOM_SELF_EVALUATION_DETECTED",
+        ),
+        (
+            "self_evaluation_separation_rule_tamper",
+            lambda env: env["aaca_handoff"].__setitem__(
+                "evaluation_separation_rule", "SELF_EVALUATION == INDEPENDENT_VALIDATION"
+            ),
+            "AND_HOM_SELF_EVALUATION_DETECTED",
+        ),
+        (
+            "missing_domain_in_dom01_dom16",
+            lambda env: env["domains"].pop(),
+            "AND_HOM_DOMAIN_COVERAGE_INVALID",
+        ),
+        (
+            "invalid_evidence_id_outside_ev01_ev18",
+            lambda env: env["evidence_manifest"][0].__setitem__("evidence_id", "EV-99"),
+            "AND_HOM_EVIDENCE_MANIFEST_INVALID",
+        ),
+        (
+            "unknown_extra_key_outside_schema",
+            lambda env: env.__setitem__("extra_undeclared_key", "bypass"),
+            "AND_HOM_UNKNOWN_FIELD",
+        ),
+    ],
+)
+def test_envelope_verifier_cli_rejects_adversarial_envelopes(
+    tmp_path: Path,
+    vector_name: str,
+    mutator: Any,
+    expected_code: str,
+) -> None:
+    """Teste consumidor CLI: vetores adversariais devem falhar em modo fail-closed (exit != 0)."""
+    envelope = _canonical_valid_homologation_envelope()
+    mutator(envelope)
+    envelope_file = tmp_path / f"{vector_name}.json"
+    envelope_file.write_text(
+        json.dumps(envelope, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+    proc = _run_envelope_verifier_cli(["--envelope", str(envelope_file), "--json"])
+    assert proc.returncode != 0, (
+        f"FAIL_CLOSED: vetor adversarial `{vector_name}` deveria retornar exit != 0: "
+        f"stdout={proc.stdout!r}"
+    )
+    payload = json.loads(proc.stdout)
+    assert payload["passed"] is False
+    assert payload["status"] == "REJECTED_FAIL_CLOSED"
+    observed_codes = {item["code"] for item in payload["violations"]}
+    assert expected_code in observed_codes, (
+        f"FAIL_CLOSED: vetor `{vector_name}` esperado código {expected_code!r}, "
+        f"observados={sorted(observed_codes)!r}"
+    )

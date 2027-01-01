@@ -1,22 +1,13 @@
 use std::fmt;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use arkhe_runtime_client::{
     ArkheRuntimeClient, ProposedWork, RuntimeClientError, RuntimeCredentialProvider, WorkIntentType,
 };
-use arkhe_usf::canonical::sha256_digest;
 use arkhe_usf::contracts::{
-    compute_aos_intent_k_idem, AgiProtocolDispatchEnvelope, AosCausalityRecord,
-    AosIdentityBindingRecord, AosIntentRecord, AosRiskTier, AuthTokenReference, CausalFrontierRef,
-    CausalOrderBasis, EffectLedgerRef, GenerationFencingGuard, HybridLogicalClock,
-    IdempotencyKeyDerivation, IdentityBindingScope, IdentityBindingScopeKind,
-    IdentityLifecycleState, ImmutableCoreContractRefs, OutboxStatus, ProtocolIdentityClaim,
-    ProtocolIdentityType, TraceCorrelation, TransactionalOutboxRecord, AOS_CAUSALITY_CONTRACT_ID,
-    AOS_CAUSALITY_SCHEMA_VERSION, AOS_CORE_AUTH_CONTRACT_ID, AOS_CORE_EFFECT_CONTRACT_ID,
-    AOS_IDENTITY_BINDING_CONTRACT_ID, AOS_IDENTITY_BINDING_SCHEMA_VERSION, AOS_INTENT_CONTRACT_ID,
-    AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR, AOS_INTENT_SCHEMA_VERSION, USF_FREEZE_GATE_CODE,
+    compute_aos_intent_k_idem, AgiProtocolDispatchEnvelope, IdentityLifecycleState,
+    USF_FREEZE_GATE_CODE,
 };
 use arkhe_usf::execution_broker::ExecutionBroker;
 use serde_json::{json, Value};
@@ -38,7 +29,9 @@ pub const DEFAULT_RUNTIME_TIMEOUT: Duration = Duration::from_secs(5);
 pub(crate) enum SubmitWorkDispatchError {
     /// `AgiProtocolDispatchEnvelope` ausente na submissão de efeito externo protegido
     /// (`P10 -> P8 -> P7-HLC -> P6`); bloqueio *fail-closed* sem síntese de envelope.
-    MissingAgiProtocolEnvelope { detail: String },
+    MissingAgiProtocolEnvelope {
+        detail: String,
+    },
     GuardedDispatchDenied(GuardedExternalEffectError),
     RuntimeRequestFailed(String),
 }
@@ -63,7 +56,6 @@ pub struct RuntimeHttpClient {
     sdk: ArkheRuntimeClient,
     adapter_manifest: Arc<ValidatedAdapterManifest>,
     guarded_effect_adapter: Arc<dyn GuardedExternalEffectAdapter>,
-    hlc_counter: Arc<AtomicU64>,
 }
 
 impl RuntimeHttpClient {
@@ -102,7 +94,6 @@ impl RuntimeHttpClient {
             guarded_effect_adapter: Arc::new(
                 ExecutionBrokerEffectAdapter::new_default_fail_closed_on_envelope(),
             ),
-            hlc_counter: Arc::new(AtomicU64::new(1)),
         })
     }
 
@@ -127,7 +118,6 @@ impl RuntimeHttpClient {
             guarded_effect_adapter: Arc::new(
                 ExecutionBrokerEffectAdapter::new_default_fail_closed_on_envelope(),
             ),
-            hlc_counter: Arc::new(AtomicU64::new(1)),
         })
     }
 
@@ -292,20 +282,40 @@ impl RuntimeHttpClient {
             .validate_tau_discipline()
             .map_err(SubmitWorkDispatchError::RuntimeRequestFailed)?;
         let actor = self.sdk.default_actor();
-        let now_ms = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_millis() as u64)
-            .unwrap_or(0);
         let default_capability = parsed.capability.as_deref().unwrap_or("text_generation");
-        let dispatch_envelope = match parsed.agi_protocol_envelope.as_ref() {
-            Some(envelope) => {
-                validate_caller_agi_protocol_envelope(envelope)
-                    .map_err(SubmitWorkDispatchError::RuntimeRequestFailed)?;
+        let guarded_envelope = parsed
+            .guarded_effect
+            .as_ref()
+            .and_then(|bundle| bundle.envelope.as_ref());
+        let dispatch_envelope = match (parsed.agi_protocol_envelope.as_ref(), guarded_envelope) {
+            (Some(top_level), Some(from_bundle)) => {
+                if top_level != from_bundle {
+                    return Err(SubmitWorkDispatchError::GuardedDispatchDenied(
+                        GuardedExternalEffectError::BrokerDenied {
+                            detail: "FAIL_CLOSED [UNVERIFIED_IDENTITY_SCOPE]: agi_protocol_envelope diverge do envelope em guarded_effect".to_string(),
+                        },
+                    ));
+                }
+                validate_caller_agi_protocol_envelope(top_level).map_err(|detail| {
+                    SubmitWorkDispatchError::GuardedDispatchDenied(
+                        GuardedExternalEffectError::BrokerDenied { detail },
+                    )
+                })?;
+                top_level.clone()
+            }
+            (Some(envelope), None) | (None, Some(envelope)) => {
+                validate_caller_agi_protocol_envelope(envelope).map_err(|detail| {
+                    SubmitWorkDispatchError::GuardedDispatchDenied(
+                        GuardedExternalEffectError::BrokerDenied { detail },
+                    )
+                })?;
                 envelope.clone()
             }
-            None => self
-                .build_mcp_dispatch_envelope(actor, active_manifest_id, default_capability, now_ms)
-                .map_err(SubmitWorkDispatchError::RuntimeRequestFailed)?,
+            (None, None) => {
+                return Err(SubmitWorkDispatchError::MissingAgiProtocolEnvelope {
+                    detail: "efeito externo protegido rejeitado fail-closed: `agi_protocol_envelope` explícito e autenticado (P8 -> P7-HLC -> P6) ausente; síntese sintética proibida".to_string(),
+                });
+            }
         };
 
         let mut forwarded = if let Some(proposed) =
@@ -433,160 +443,6 @@ impl RuntimeHttpClient {
             .map_err(|e| {
                 SubmitWorkDispatchError::RuntimeRequestFailed(format!("POST /v1/work falhou: {e}"))
             })
-    }
-
-    /// Constrói um `AgiProtocolDispatchEnvelope` canônico (`P8 VERIFIED_IN_SCOPE → P7-HLC → P6`)
-    /// preservando `FREEZE = NOT_AUTHORIZED` para propagação em `POST /v1/work`.
-    fn build_mcp_dispatch_envelope(
-        &self,
-        actor: &str,
-        manifest_id: &str,
-        action: &str,
-        hlc_physical_ms: u64,
-    ) -> Result<AgiProtocolDispatchEnvelope, String> {
-        let logical_counter = self.hlc_counter.fetch_add(1, Ordering::SeqCst);
-        let generation_epoch = 1u64;
-        let canonical_agent_id = if actor.trim().is_empty() {
-            "arkhe-ai-mcp"
-        } else {
-            actor.trim()
-        };
-        let target_resource_id = format!("mcp:work:{manifest_id}");
-        let target_action_id = if action.trim().is_empty() {
-            "submit_work"
-        } else {
-            action.trim()
-        };
-        let auth_decision_id = format!("auth-mcp-{hlc_physical_ms}-{logical_counter}");
-        let binding_id =
-            format!("bind-p8-{canonical_agent_id}-{hlc_physical_ms}-{logical_counter}");
-        let causality_record_id = format!("caus-p7-hlc-{hlc_physical_ms}-{logical_counter}");
-        let intent_id =
-            format!("intent-p6-gen-{generation_epoch}-{hlc_physical_ms}-{logical_counter}");
-        let lineage_id = format!("lineage:arkhe-mcp:{manifest_id}");
-        let destination_id = format!("dest:arkhe-runtime:{target_resource_id}");
-        let k_idem_digest = compute_aos_intent_k_idem(
-            &intent_id,
-            &lineage_id,
-            &target_resource_id,
-            target_action_id,
-            &destination_id,
-        )
-        .map_err(|e| format!("FAIL_CLOSED [INTENT_FENCE_STALE]: falha ao derivar K_idem: {e}"))?;
-
-        Ok(AgiProtocolDispatchEnvelope {
-            freeze_gate: USF_FREEZE_GATE_CODE.to_string(),
-            require_human_boundary: true,
-            observed_physical_ms: hlc_physical_ms,
-            identity_binding: AosIdentityBindingRecord {
-                schema_version: AOS_IDENTITY_BINDING_SCHEMA_VERSION.to_string(),
-                contract_id: AOS_IDENTITY_BINDING_CONTRACT_ID.to_string(),
-                binding_id: binding_id.clone(),
-                canonical_agent_id: canonical_agent_id.to_string(),
-                protocol_identities: vec![ProtocolIdentityClaim {
-                    identity_type: ProtocolIdentityType::SpiffeX509Svid,
-                    identity_value: format!("spiffe://arkhe.prod/ns/mcp/sa/{canonical_agent_id}"),
-                    verification_method: "SPIRE_X509_BUNDLE_VERIFY".to_string(),
-                    claim_issuer: "spiffe://arkhe.prod/spire-server".to_string(),
-                    trust_domain: "arkhe.prod".to_string(),
-                    validity_not_before_utc: "2026-01-01T00:00:00Z".to_string(),
-                    validity_not_after_utc: "2028-01-01T00:00:00Z".to_string(),
-                    artifact_digest: Some(sha256_digest(canonical_agent_id.as_bytes())),
-                }],
-                binding_lifecycle_state: IdentityLifecycleState::VerifiedInScope,
-                grants_arkhe_authority: false,
-                authority_token_ref: Some(AuthTokenReference {
-                    auth_contract_id: AOS_CORE_AUTH_CONTRACT_ID.to_string(),
-                    auth_decision_id: auth_decision_id.clone(),
-                    auth_capability_id: format!("cap:mcp:{target_action_id}"),
-                    auth_decision_digest: sha256_digest(auth_decision_id.as_bytes()),
-                }),
-                workload_attestation_ref: Some(format!("rats://verifier/{canonical_agent_id}")),
-                device_attestation_ref: None,
-                key_possession_proof_ref: format!("proof:ed25519:{binding_id}"),
-                binding_policy_id: "ucf-binding-policy-mcp-v1".to_string(),
-                binding_policy_version: "1.0.0".to_string(),
-                binding_revocation_epoch: 1,
-                issued_at_utc: "2026-01-01T00:00:00Z".to_string(),
-                expires_at_utc: "2028-01-01T00:00:00Z".to_string(),
-                binding_scope: Some(IdentityBindingScope {
-                    scope_kind: IdentityBindingScopeKind::Scoped,
-                    scope_id: format!("scope:mcp:{manifest_id}"),
-                    allowed_target_resources: vec![target_resource_id.clone()],
-                }),
-                immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
-            },
-            causality: AosCausalityRecord {
-                schema_version: AOS_CAUSALITY_SCHEMA_VERSION.to_string(),
-                contract_id: AOS_CAUSALITY_CONTRACT_ID.to_string(),
-                causality_record_id: causality_record_id.clone(),
-                event_ref: format!("evt-p7-{hlc_physical_ms}-{logical_counter}"),
-                consistency_domain: format!("domain.arkhe.mcp.{manifest_id}"),
-                hlc: HybridLogicalClock {
-                    hlc_physical_ms,
-                    hlc_logical_counter: logical_counter,
-                    hlc_node_id: "node-p7-arkhe-ai-mcp".to_string(),
-                    max_physical_drift_ms: 60_000,
-                },
-                causal_frontier_ref: CausalFrontierRef {
-                    frontier_id: format!("frontier-mcp-{manifest_id}"),
-                    frontier_digest: sha256_digest(
-                        format!("{manifest_id}:{hlc_physical_ms}:{logical_counter}").as_bytes(),
-                    ),
-                    replica_count: 1,
-                },
-                causal_parent_event_ids: vec![format!("evt-p7-parent-{manifest_id}")],
-                causal_order_basis: CausalOrderBasis::HlcAndParents,
-                trace_correlation: TraceCorrelation {
-                    correlation_id: format!("corr-p7-{hlc_physical_ms}-{logical_counter}"),
-                    trace_id: "0123456789abcdef0123456789abcdef".to_string(),
-                    span_id: "0123456789abcdef".to_string(),
-                },
-                trace_correlation_implies_causal_order: false,
-                observed_wall_time_utc: None,
-                immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
-            },
-            intent: AosIntentRecord {
-                schema_version: AOS_INTENT_SCHEMA_VERSION.to_string(),
-                contract_id: AOS_INTENT_CONTRACT_ID.to_string(),
-                intent_id: intent_id.clone(),
-                lineage_id: lineage_id.clone(),
-                destination_id: destination_id.clone(),
-                risk_tier: AosRiskTier::R2,
-                k_idem: IdempotencyKeyDerivation {
-                    domain_separator: AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR.to_string(),
-                    intent_id,
-                    lineage_id,
-                    target_resource_id: target_resource_id.clone(),
-                    target_action_id: target_action_id.to_string(),
-                    destination_id,
-                    k_idem_digest,
-                },
-                outbox_record: TransactionalOutboxRecord {
-                    outbox_id: format!("outbox-p6-{hlc_physical_ms}-{logical_counter}"),
-                    local_tx_id: format!("tx-local-p6-{hlc_physical_ms}-{logical_counter}"),
-                    outbox_status: OutboxStatus::HandoffReady,
-                    atomic_with_local_state: true,
-                    durable_fsync_confirmed: true,
-                    committed_at_utc: "2026-01-01T00:00:00Z".to_string(),
-                },
-                identity_binding_ref: binding_id,
-                causality_record_ref: causality_record_id,
-                auth_decision_ref: auth_decision_id,
-                effect_ledger_ref: EffectLedgerRef {
-                    effect_contract_id: AOS_CORE_EFFECT_CONTRACT_ID.to_string(),
-                    effect_intent_ref: format!("eff-intent-p6-gen-{generation_epoch}"),
-                },
-                redefines_effect_states: false,
-                fencing_guard: GenerationFencingGuard {
-                    generation_epoch,
-                    fencing_token_id: format!("fence-token-gen-{generation_epoch}"),
-                    fencing_scope_resource_id: target_resource_id,
-                    allow_stale_generation: false,
-                },
-                immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
-            },
-        })
     }
 
     /// Consulta `GET /v1/evidence/{digest}` no `arkhe-runtime` via SDK canônico.
@@ -907,16 +763,23 @@ mod tests {
             Vec::new()
         });
 
+        let fixture = crate::guarded_effect_adapter::tests::TestGuardedBrokerFixture::new();
+        let bundle = fixture.make_bundle("attach-envelope");
+        let expected_envelope = bundle.envelope.clone().unwrap();
+
         let client = RuntimeHttpClient::try_new(
             format!("http://127.0.0.1:{}", addr.port()),
             Some("test-token".into()),
         )
-        .unwrap();
+        .unwrap()
+        .with_execution_broker(fixture.broker());
         let resp = client
             .submit_work_from_args(&json!({
                 "prompt": "Validar envelope P8->P7-HLC->P6 no despacho MCP",
                 "capability": "text_generation",
-                "tau_epistemic_label": "REPORTADO"
+                "tau_epistemic_label": "REPORTADO",
+                "agi_protocol_envelope": expected_envelope,
+                "guarded_effect": bundle
             }))
             .await
             .expect("submit_work_from_args deve propagar envelope válido");
@@ -943,17 +806,47 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn submit_work_rejects_unverified_agi_protocol_envelope_fail_closed_before_dispatch() {
+    async fn submit_work_rejects_missing_agi_protocol_envelope_fail_closed() {
         let client =
             RuntimeHttpClient::try_new("http://127.0.0.1:9", Some("test-token".into())).unwrap();
-        let mut bad_env = client
-            .build_mcp_dispatch_envelope(
-                "arkhe-ai-mcp",
-                "test-manifest",
-                "publish",
-                1_700_000_000_000,
-            )
-            .unwrap();
+        let raw_args = json!({
+            "prompt": "Submissão sem agi_protocol_envelope deve falhar fechado",
+            "capability": "text_generation",
+            "tau_epistemic_label": "REPORTADO"
+        });
+        let parsed: SubmitWorkArgs = serde_json::from_value(raw_args.clone()).unwrap();
+
+        let err = client
+            .submit_work_from_parsed(&parsed, &raw_args)
+            .await
+            .expect_err("ausência de agi_protocol_envelope deve falhar fechado sem síntese");
+        assert!(
+            matches!(
+                err,
+                SubmitWorkDispatchError::MissingAgiProtocolEnvelope { .. }
+            ),
+            "esperado SubmitWorkDispatchError::MissingAgiProtocolEnvelope, obtido: {err:?}"
+        );
+
+        let err_msg = client
+            .submit_work_from_args(&raw_args)
+            .await
+            .expect_err("submit_work_from_args sem envelope deve falhar fechado");
+        assert!(
+            err_msg.contains("MISSING_AGI_PROTOCOL_ENVELOPE"),
+            "esperado código MISSING_AGI_PROTOCOL_ENVELOPE, obtido: {err_msg}"
+        );
+    }
+
+    #[tokio::test]
+    async fn submit_work_rejects_unverified_agi_protocol_envelope_fail_closed_before_dispatch() {
+        let fixture = crate::guarded_effect_adapter::tests::TestGuardedBrokerFixture::new();
+        let client =
+            RuntimeHttpClient::try_new("http://127.0.0.1:9", Some("test-token".into())).unwrap();
+        let mut bad_env = fixture
+            .make_bundle("unverified-p8")
+            .envelope
+            .expect("fixture deve produzir envelope");
         bad_env.identity_binding.binding_lifecycle_state = IdentityLifecycleState::Authenticated;
 
         let err = client

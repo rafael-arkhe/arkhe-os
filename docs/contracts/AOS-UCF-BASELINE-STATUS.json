@@ -95,6 +95,17 @@
       }
     }
   },
+  "pqc_transition_policy_ref": {
+    "contract_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+    "consumption_mode": "IMMUTABLE_REFERENCE_ONLY",
+    "canonical_path": "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+    "schema_ref": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+    "cutoff_date": "2028-01-01",
+    "ed25519_sign_post_cutoff": "disallowed",
+    "ed25519_verify_post_cutoff_mode": "legacy-use",
+    "ed25519_verify_post_cutoff_requirement": "legacy-provenance",
+    "rejection_code_post_2028": "ED25519_SIGN_DISALLOWED_POST_2028"
+  },
   "closure": {
     "s0_s9_cross_implementation_closed": true,
     "c14n_b01_b12_closed": true,

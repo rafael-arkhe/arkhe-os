@@ -1,0 +1,180 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/qgen/v1/ARKHE-QGEN-GENOMIC-VARIANT-SET-001.schema.json",
+  "title": "ARKHE-QGEN-GENOMIC-VARIANT-SET-001 — Contrato de Dados Canônico GENOMIC_VARIANT_SET (QG-1)",
+  "description": "Contrato normativo fechado em JSON Schema Draft 2020-12 para o objeto de interoperabilidade GENOMIC_VARIANT_SET no domínio QG-1 do observatório ARKHE-QGEN. Exige integralmente os 15 campos mínimos obrigatórios com fechamento recursivo (additionalProperties: false), fixação de GA4GH VRS v2.0, bloqueio de versões flutuantes (latest) e preservação das travas IMPLEMENTATION=NOT_AUTHORIZED e HUMAN_GENOMIC_DATA=NOT_AUTHORIZED.",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-QGEN-GENOMIC-VARIANT-SET-001",
+    "gate": "QG-1",
+    "version": "0.1.0",
+    "epistemic_status": "SPECIFIED",
+    "source_document": "docs/contracts/ARKHE-QGEN-GENOMICS-PIPELINE-CONTRACT-v0.1.md",
+    "invariants": [
+      "QG1-I01",
+      "QG1-I02",
+      "QG1-I03",
+      "QG1-I04",
+      "QG1-I06",
+      "QG1-I07",
+      "QG1-I09",
+      "QG1-I10",
+      "QG-I01",
+      "QG-I06"
+    ],
+    "prohibitions": {
+      "IMPLEMENTATION": "NOT_AUTHORIZED",
+      "HUMAN_GENOMIC_DATA": "NOT_AUTHORIZED",
+      "CLINICAL_DIAGNOSTIC_USE": "PROHIBITED",
+      "WETLAB_AUTONOMOUS_EXECUTION": "PROHIBITED",
+      "CLASSICAL_BASELINE": "NOT_IMPLEMENTED",
+      "MOLECULAR_SIMULATION": "NOT_AUTHORIZED",
+      "FREEZE": "NOT_AUTHORIZED"
+    },
+    "boundary_rule": "Contrato de dados fechado GENOMIC_VARIANT_SET (QG-1): exige todos os 15 campos mínimos obrigatórios com additionalProperties: false, fixa ga4gh_vrs_version em VRS v2.0, bloqueia versões flutuantes (latest) em caller_pipeline_id, preserva a fronteira de não-duplicação com genomic_eval (GEN-I2) e mantém IMPLEMENTATION=NOT_AUTHORIZED e HUMAN_GENOMIC_DATA=NOT_AUTHORIZED.",
+    "format_policy": {
+      "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+      "draft_2020_12_annotation_trap_mitigated": true
+    },
+    "immutable_contract_refs": {
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "provenance": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
+      "data_governance": "https://arkhe.computer/schemas/qgen/v1/ARKHE-QGEN-DATA-GOVERNANCE-001.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "variant_set_id",
+    "schema_version",
+    "source_dataset_id",
+    "reference_genome_build",
+    "reference_genome_digest",
+    "serialization_format",
+    "ga4gh_vrs_version",
+    "phenopacket_ref",
+    "target_regions_bed_digest",
+    "caller_pipeline_id",
+    "caller_parameters_digest",
+    "normalization_policy",
+    "giab_benchmark_reference",
+    "variant_set_digest_sha256",
+    "genomic_eval_verdict_ref"
+  ],
+  "properties": {
+    "variant_set_id": {
+      "$ref": "#/$defs/StableIdentifier",
+      "description": "Identificador imutável e único (UUID/URN estável) do conjunto de variantes chamadas."
+    },
+    "schema_version": {
+      "$ref": "#/$defs/Semver",
+      "description": "Versão exata (semver) do contrato de dados GENOMIC_VARIANT_SET aplicada."
+    },
+    "source_dataset_id": {
+      "$ref": "#/$defs/StableIdentifier",
+      "description": "Referência criptograficamente rastreável (FK) ao GENOMIC_DATASET.dataset_id de origem."
+    },
+    "reference_genome_build": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Montagem do genoma de referência idêntica à do GENOMIC_DATASET de origem."
+    },
+    "reference_genome_digest": {
+      "$ref": "#/$defs/Sha256PrefixedDigest",
+      "description": "Digest SHA-256 exato do FASTA de referência usado na chamada e normalização."
+    },
+    "serialization_format": {
+      "type": "string",
+      "enum": [
+        "VCF",
+        "BCF"
+      ],
+      "description": "Formato canônico de serialização das variantes (GEN-04)."
+    },
+    "ga4gh_vrs_version": {
+      "type": "string",
+      "const": "VRS v2.0",
+      "description": "Versão normativa GA4GH VRS v2.0 fixada para identificação computacional de alelos (GEN-05)."
+    },
+    "phenopacket_ref": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 512,
+      "pattern": "^(NONE|[A-Za-z][A-Za-z0-9+.-]*:[^\\s]+)$",
+      "description": "Referência URI/URN estruturada ao GA4GH Phenopackets associado, ou NONE explícito quando ausente."
+    },
+    "target_regions_bed_digest": {
+      "$ref": "#/$defs/Sha256PrefixedDigest",
+      "description": "Digest SHA-256 do arquivo BED que delimita regiões-alvo e máscaras de confiança."
+    },
+    "caller_pipeline_id": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        {
+          "not": {
+            "pattern": "(^|[:@/._\\s-])[Ll][Aa][Tt][Ee][Ss][Tt]($|[:@/._\\s-])"
+          }
+        }
+      ],
+      "description": "Identificador imutável do chamador de variantes com versão fixada (rejeita tag flutuante latest)."
+    },
+    "caller_parameters_digest": {
+      "$ref": "#/$defs/Sha256PrefixedDigest",
+      "description": "Digest canônico SHA-256 de todos os parâmetros e limiares determinísticos do chamador."
+    },
+    "normalization_policy": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Política explícita de normalização e decomposição multialélica aplicada às variantes."
+    },
+    "giab_benchmark_reference": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        {
+          "not": {
+            "pattern": "BENCHMARKS=PASSED|BENCHMARK_STATUS=PASS"
+          }
+        }
+      ],
+      "description": "Referência explícita ao conjunto de verdade GIAB HG002 e status honesto da avaliação."
+    },
+    "variant_set_digest_sha256": {
+      "$ref": "#/$defs/Sha256PrefixedDigest",
+      "description": "Digest criptográfico SHA-256 do arquivo VCF/BCF normalizado final."
+    },
+    "genomic_eval_verdict_ref": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 512,
+      "pattern": "^(PENDING_GENOMIC_EVAL|sha256:[0-9a-f]{64}|[A-Za-z][A-Za-z0-9+.-]*:[^\\s]+)$",
+      "description": "Referência (digest/URI de GenomicEvalReport ou PENDING_GENOMIC_EVAL) ao veredito emitido exclusivamente por genomic_eval (arkhe-chain)."
+    }
+  },
+  "$defs": {
+    "StableIdentifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[A-Za-z0-9._:/-]+$"
+    },
+    "Semver": {
+      "type": "string",
+      "minLength": 5,
+      "maxLength": 64,
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([+-][A-Za-z0-9.-]+)?$"
+    },
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": ".*\\S.*"
+    },
+    "Sha256PrefixedDigest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    }
+  }
+}

@@ -1,0 +1,269 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/qgen/v1/ARKHE-QGEN-QUANTUM-JOB-REQUEST-001.schema.json",
+  "title": "ARKHE-QGEN-QUANTUM-JOB-REQUEST-001 — Contrato de Solicitação de Job Quântico (QG-2)",
+  "description": "Contrato normativo fechado em JSON Schema Draft 2020-12 para o objeto QUANTUM_JOB_REQUEST no marco QG-2 do observatório ARKHE-QGEN. Exige os 12 campos obrigatórios com fechamento recursivo (additionalProperties: false), os 4 estados estritos de backend (QG2-I02), fallback clássico obrigatório (QG2-I09), baseline clássico justo (QG2-I07), orçamento limitado (QNT-07) e compatibilidade somente leitura com quantum-execution-envelope.schema.json.",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-QGEN-QUANTUM-JOB-REQUEST-001",
+    "gate": "QG-2",
+    "version": "0.1.0",
+    "epistemic_status": "SPECIFIED",
+    "source_document": "docs/contracts/ARKHE-QGEN-QUANTUM-EXPERIMENT-CONTRACT-v0.1.md",
+    "invariants": [
+      "QG2-I02",
+      "QG2-I03",
+      "QG2-I07",
+      "QG2-I09",
+      "QG2-I10"
+    ],
+    "prohibitions": {
+      "QUANTUM_EXPERIMENTS": "NOT_AUTHORIZED",
+      "QUANTUM_ADVANTAGE": "NOT_DEMONSTRATED",
+      "HARDWARE_ACCESS": "NOT_AUTHORIZED",
+      "IMPLEMENTATION": "NOT_AUTHORIZED",
+      "FREEZE": "NOT_AUTHORIZED"
+    },
+    "readonly_envelope_ref": {
+      "schema_id": "https://arkhe.dev/schemas/quantum-execution-envelope.schema.json",
+      "schema_version": "1.0.0",
+      "mode": "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
+      "loop_id": "iY9itmBSEs0"
+    },
+    "boundary_rule": "Contrato fechado QUANTUM_JOB_REQUEST (QG-2): exige 12 campos obrigatórios, 4 estados fechados de backend_class com coerência estrita sobre target_execution_regime (QG2-I02), fallback clássico verificável (QG2-I09), baseline clássico justo (QG2-I07) e orçamento finito (QNT-07), mantendo QUANTUM_EXPERIMENTS=NOT_AUTHORIZED e consumo somente leitura de quantum-execution-envelope.schema.json.",
+    "format_policy": {
+      "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+      "draft_2020_12_annotation_trap_mitigated": true
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "request_id",
+    "problem_family",
+    "hypothesis_ref",
+    "backend_class",
+    "target_execution_regime",
+    "circuit_ir_format",
+    "circuit_hash",
+    "shots",
+    "seed",
+    "classical_fallback_ref",
+    "classical_baseline_ref",
+    "budget"
+  ],
+  "properties": {
+    "request_id": {
+      "$ref": "#/$defs/StableIdentifier",
+      "description": "Identificador único e imutável (UUID/ULID/URN) da solicitação experimental."
+    },
+    "problem_family": {
+      "type": "string",
+      "enum": [
+        "combinatorial_optimization",
+        "machine_learning",
+        "molecular_simulation",
+        "other_bounded"
+      ],
+      "description": "Família fechada de problema submetida ao experimento (QNT-01)."
+    },
+    "hypothesis_ref": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Referência à hipótese falsificável preregistrada (QNT-01)."
+    },
+    "backend_class": {
+      "$ref": "#/$defs/BackendClass",
+      "description": "Um dos 4 estados fechados de backend (QNT-02 / QG2-I02)."
+    },
+    "target_execution_regime": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Regime alvo coerente com backend_class e compatível somente leitura com quantum-execution-envelope.schema.json."
+    },
+    "circuit_ir_format": {
+      "type": "string",
+      "enum": [
+        "openqasm3",
+        "qir"
+      ],
+      "description": "Representação intermediária canônica do circuito (QNT-03)."
+    },
+    "circuit_hash": {
+      "$ref": "#/$defs/Sha256Hex64",
+      "description": "Digest SHA-256 hexadecimal minúsculo (64 caracteres) do circuito submetido (QNT-03)."
+    },
+    "shots": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Número estritamente positivo de amostras (shots) solicitadas."
+    },
+    "seed": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "Semente determinística obrigatória em simuladores; pode ser nula apenas em hardware QPU real."
+    },
+    "classical_fallback_ref": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Referência obrigatória ao algoritmo ou serviço de fallback clássico determinístico (QG2-I09 / QNT-06)."
+    },
+    "classical_baseline_ref": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Referência obrigatória ao baseline clássico justo para comparação (QNT-08 / QG2-I07)."
+    },
+    "budget": {
+      "$ref": "#/$defs/JobBudget",
+      "description": "Tetos explícitos de orçamento computacional e financeiro (QNT-07)."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "backend_class": {
+            "const": "CLASSICAL_SIMULATOR"
+          }
+        },
+        "required": [
+          "backend_class"
+        ]
+      },
+      "then": {
+        "properties": {
+          "target_execution_regime": {
+            "enum": [
+              "local_aer_ideal",
+              "local_aer_noisy"
+            ]
+          },
+          "seed": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "backend_class": {
+            "const": "QUANTUM_HARDWARE"
+          }
+        },
+        "required": [
+          "backend_class"
+        ]
+      },
+      "then": {
+        "properties": {
+          "target_execution_regime": {
+            "enum": [
+              "ibm_quantum_qpu",
+              "azure_quantum_qpu"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "backend_class": {
+            "const": "QUANTUM_INSPIRED_CLASSICAL"
+          }
+        },
+        "required": [
+          "backend_class"
+        ]
+      },
+      "then": {
+        "properties": {
+          "target_execution_regime": {
+            "not": {
+              "enum": [
+                "local_aer_ideal",
+                "local_aer_noisy",
+                "ibm_quantum_qpu",
+                "azure_quantum_qpu"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "backend_class": {
+            "const": "HYBRID_QUANTUM_CLASSICAL"
+          }
+        },
+        "required": [
+          "backend_class"
+        ]
+      },
+      "then": {
+        "properties": {
+          "target_execution_regime": {
+            "enum": [
+              "local_aer_ideal",
+              "local_aer_noisy",
+              "ibm_quantum_qpu",
+              "azure_quantum_qpu"
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "StableIdentifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[A-Za-z0-9._:/-]+$"
+    },
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": ".*\\S.*"
+    },
+    "Sha256Hex64": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "BackendClass": {
+      "type": "string",
+      "enum": [
+        "CLASSICAL_SIMULATOR",
+        "QUANTUM_INSPIRED_CLASSICAL",
+        "QUANTUM_HARDWARE",
+        "HYBRID_QUANTUM_CLASSICAL"
+      ]
+    },
+    "JobBudget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "max_shots",
+        "max_wall_time_s",
+        "max_cost_usd"
+      ],
+      "properties": {
+        "max_shots": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_wall_time_s": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "max_cost_usd": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

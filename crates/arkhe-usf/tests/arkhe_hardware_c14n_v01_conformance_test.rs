@@ -34,7 +34,6 @@ const UCD_18_TABLE_SHA256: &str =
 const SIG_MAGIC_NULL_TERMINATED: &[u8] = b"ARKHE:HARDWARE:SIG:V1\0";
 const DOCUMENT_DIGEST_PREFIX_NULL_TERMINATED: &[u8] = b"ARKHE:HARDWARE:DOCUMENT:DIGEST:V1\0";
 const NORMATIVE_SIG_MAGIC_NULL_TERMINATED: &[u8] = b"ARKHE:HARDWARE:SIGNATURE:V1\0";
-const SIGNATURE_V1_MAGIC_NULL_TERMINATED: &[u8] = NORMATIVE_SIG_MAGIC_NULL_TERMINATED;
 
 const SAFE_INT_MIN: i64 = -9_007_199_254_740_991;
 const SAFE_INT_MAX: i64 = 9_007_199_254_740_991;
@@ -2065,37 +2064,216 @@ fn compute_hardware_v02_domain_digest(
     Ok(sha256_bytes_hex(&preimage))
 }
 
-fn build_hardware_signature_v1_preimage(
-    signer_role: &str,
-    key_id: &str,
-    signature_profile: &str,
-    digest_domain: &str,
-    payload_digest_hex: &str,
-    expected_domain: Option<&str>,
-) -> Result<Vec<u8>, &'static str> {
-    if !is_nfc(signer_role) || !is_nfc(key_id) {
-        return Err("REJECTED_NON_NFC_STRING");
+fn resolve_json_pointer<'a>(doc: &'a Value, pointer: &str) -> &'a Value {
+    assert!(
+        pointer.starts_with("#/"),
+        "ponteiro JSON inválido: '{pointer}'"
+    );
+    let mut cur = doc;
+    for seg in pointer[2..].split('/') {
+        cur = cur
+            .get(seg)
+            .unwrap_or_else(|| panic!("ponteiro JSON '{pointer}' não resolveu segmento '{seg}'"));
     }
-    if !is_allowed_v02_domain(digest_domain) {
-        return Err("REJECTED_DIGEST_DOMAIN_CONFUSION");
-    }
-    if let Some(exp) = expected_domain {
-        if digest_domain != exp {
-            return Err("REJECTED_DIGEST_DOMAIN_CONFUSION");
+    cur
+}
+
+fn validate_single_signature_v1_and_unique_can_errors(profile: &Value) -> Result<(), String> {
+    fn walk_magic(
+        node: &Value,
+        path: &str,
+        sig_v1_paths: &mut Vec<String>,
+        legacy_sig_paths: &mut Vec<String>,
+    ) {
+        match node {
+            Value::Object(map) => {
+                if map.get("magic_ascii").and_then(Value::as_str)
+                    == Some("ARKHE:HARDWARE:SIGNATURE:V1")
+                {
+                    sig_v1_paths.push(path.to_string());
+                }
+                if map.get("magic_ascii").and_then(Value::as_str) == Some("ARKHE:HARDWARE:SIG:V1") {
+                    legacy_sig_paths.push(path.to_string());
+                }
+                for (k, v) in map {
+                    walk_magic(v, &format!("{path}/{k}"), sig_v1_paths, legacy_sig_paths);
+                }
+            }
+            Value::Array(arr) => {
+                for (idx, item) in arr.iter().enumerate() {
+                    walk_magic(
+                        item,
+                        &format!("{path}[{idx}]"),
+                        sig_v1_paths,
+                        legacy_sig_paths,
+                    );
+                }
+            }
+            _ => {}
         }
     }
-    let digest_bytes = hex::decode(payload_digest_hex).map_err(|_| "REJECTED_INVALID_DIGEST")?;
-    if digest_bytes.len() != 32 {
-        return Err("REJECTED_INVALID_DIGEST");
+
+    let mut sig_v1_paths = Vec::new();
+    let mut legacy_sig_paths = Vec::new();
+    walk_magic(profile, "#", &mut sig_v1_paths, &mut legacy_sig_paths);
+
+    if sig_v1_paths != vec!["#/hardware_signature_envelope/normative_ed25519_framing"] {
+        return Err(format!(
+            "deve existir exatamente um layout normativo sob ARKHE:HARDWARE:SIGNATURE:V1; encontrado: {sig_v1_paths:?}"
+        ));
     }
-    let mut out = Vec::new();
-    out.extend_from_slice(SIGNATURE_V1_MAGIC_NULL_TERMINATED);
-    push_length_prefixed(&mut out, signer_role.as_bytes())?;
-    push_length_prefixed(&mut out, key_id.as_bytes())?;
-    push_length_prefixed(&mut out, signature_profile.as_bytes())?;
-    push_length_prefixed(&mut out, digest_domain.as_bytes())?;
-    push_length_prefixed(&mut out, &digest_bytes)?;
-    Ok(out)
+    if legacy_sig_paths != vec!["#/hardware_signature_envelope/signing_input_framing"] {
+        return Err(format!(
+            "ARKHE:HARDWARE:SIG:V1 deve existir exclusivamente como legado v0.1; encontrado: {legacy_sig_paths:?}"
+        ));
+    }
+
+    if let Some(binding) = profile
+        .get("evidence_v02_binding")
+        .and_then(Value::as_object)
+    {
+        for forbidden_dup in [
+            "signature_framing_v1",
+            "operational_limits",
+            "invariant_and_error_mapping",
+        ] {
+            if binding.contains_key(forbidden_dup) {
+                return Err(format!(
+                    "evidence_v02_binding não pode redefinir '{forbidden_dup}' (split-brain proibido)"
+                ));
+            }
+        }
+    }
+
+    let top_errors = profile["error_codes"]
+        .as_array()
+        .ok_or_else(|| "tabela top-level error_codes ausente".to_string())?;
+    let mut code_to_symbol = BTreeMap::new();
+    for (idx, entry) in top_errors.iter().enumerate() {
+        let code = entry["code"]
+            .as_str()
+            .ok_or_else(|| "error_codes.code ausente".to_string())?;
+        let sym = entry["symbolic_name"]
+            .as_str()
+            .ok_or_else(|| "error_codes.symbolic_name ausente".to_string())?;
+        let expected_code = format!("CAN-E{:03}", idx + 1);
+        if code != expected_code {
+            return Err(format!(
+                "esperado '{expected_code}' em error_codes[{idx}], obtido '{code}'"
+            ));
+        }
+        if code_to_symbol
+            .insert(code.to_string(), sym.to_string())
+            .is_some()
+        {
+            return Err(format!("código duplicado em error_codes: {code}"));
+        }
+    }
+    if code_to_symbol.len() != 27 {
+        return Err(format!(
+            "esperados 27 códigos em error_codes, obtido {}",
+            code_to_symbol.len()
+        ));
+    }
+
+    fn is_can_code(s: &str) -> bool {
+        s.len() == 8 && s.starts_with("CAN-E") && s[5..].bytes().all(|b| b.is_ascii_digit())
+    }
+
+    fn expected_for_key(key: &str) -> Option<&'static str> {
+        match key {
+            "float_or_exponent" => Some("CAN-E010"),
+            "negative_zero" => Some("CAN-E011"),
+            "leading_zero" | "leading_zero_or_plus" => Some("CAN-E012"),
+            "non_finite" => Some("CAN-E013"),
+            "out_of_range" | "out_of_safe_range" => Some("CAN-E014"),
+            "max_document_bytes" | "max_payload_bytes_exceeded" => Some("CAN-E015"),
+            "max_depth" | "max_nesting_depth_exceeded" => Some("CAN-E016"),
+            "max_properties" | "max_object_properties_exceeded" => Some("CAN-E017"),
+            "max_array_items" | "max_array_items_exceeded" => Some("CAN-E018"),
+            "max_string_bytes" => Some("CAN-E019"),
+            "max_key_utf8_bytes" => Some("CAN-E020"),
+            "confusion_rejection_code" | "digest_domain_confusion" => Some("CAN-E024"),
+            _ => None,
+        }
+    }
+
+    fn walk_can_codes(
+        node: &Value,
+        path: &str,
+        code_to_symbol: &BTreeMap<String, String>,
+    ) -> Result<(), String> {
+        match node {
+            Value::Object(map) => {
+                if map.contains_key("can_error_codes") {
+                    return Err(format!(
+                        "subseção não pode redefinir 'can_error_codes' em {path}"
+                    ));
+                }
+                for (k, v) in map {
+                    let child_path = format!("{path}/{k}");
+                    if let Some(s) = v.as_str() {
+                        if is_can_code(s) {
+                            if !code_to_symbol.contains_key(s) {
+                                return Err(format!(
+                                    "código CAN desconhecido '{s}' em {child_path}"
+                                ));
+                            }
+                            if let Some(expected) = expected_for_key(k) {
+                                if s != expected {
+                                    return Err(format!(
+                                        "conflito de mapeamento em {child_path}: obtido '{s}', esperado '{expected}'"
+                                    ));
+                                }
+                            }
+                        }
+                    } else {
+                        walk_can_codes(v, &child_path, code_to_symbol)?;
+                    }
+                }
+            }
+            Value::Array(arr) => {
+                for (idx, item) in arr.iter().enumerate() {
+                    if let Some(s) = item.as_str() {
+                        if is_can_code(s) && !code_to_symbol.contains_key(s) {
+                            return Err(format!("código CAN desconhecido '{s}' em {path}[{idx}]"));
+                        }
+                    } else {
+                        walk_can_codes(item, &format!("{path}[{idx}]"), code_to_symbol)?;
+                    }
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    walk_can_codes(profile, "#", &code_to_symbol)
+}
+
+#[test]
+fn verifies_single_normative_signature_v1_layout_and_unique_can_error_codes() {
+    let profile = load_profile_json();
+    validate_single_signature_v1_and_unique_can_errors(&profile)
+        .expect("perfil canônico deve ter SSOT único para SIGNATURE:V1 e CAN-E001..E027");
+
+    // Negativo 1: injetar segundo layout sob ARKHE:HARDWARE:SIGNATURE:V1 falha fechado
+    let mut dup_layout = profile.clone();
+    dup_layout["evidence_v02_binding"]["signature_framing_v1"] = serde_json::json!({
+        "magic_ascii": "ARKHE:HARDWARE:SIGNATURE:V1",
+        "layout": "CONFLICTING_LAYOUT"
+    });
+    let err_dup = validate_single_signature_v1_and_unique_can_errors(&dup_layout)
+        .expect_err("split-brain de ARKHE:HARDWARE:SIGNATURE:V1 deve falhar fechado");
+    assert!(err_dup.contains("ARKHE:HARDWARE:SIGNATURE:V1"));
+
+    // Negativo 2: colisão CAN-E024 vs CAN-E026 falha fechado
+    let mut conflicting_can = profile.clone();
+    conflicting_can["evidence_v02_binding"]["domain_separators_v02"]["confusion_rejection_code"] =
+        Value::String("CAN-E026".to_string());
+    let err_can = validate_single_signature_v1_and_unique_can_errors(&conflicting_can)
+        .expect_err("colisão CAN-E024/CAN-E026 deve falhar fechado");
+    assert!(err_can.contains("conflito de mapeamento"));
 }
 
 #[test]
@@ -2128,41 +2306,51 @@ fn verifies_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() {
         );
     }
 
-    // 1. Limites operacionais (16 MiB, prof. 32, 4.096 props, 65.536 itens)
-    let limits = &binding["operational_limits"];
+    // 1. Delegação declarativa ao SSOT raiz (sem redefinições locais)
+    assert_eq!(
+        binding["operational_limits_ref"].as_str(),
+        Some("#/operational_limits")
+    );
+    assert_eq!(binding["invariants_ref"].as_str(), Some("#/invariants"));
+    assert_eq!(binding["error_codes_ref"].as_str(), Some("#/error_codes"));
+    assert_eq!(
+        binding["framing_ref"].as_str(),
+        Some("#/hardware_signature_envelope/normative_ed25519_framing")
+    );
+
+    let limits = resolve_json_pointer(
+        &profile,
+        binding["operational_limits_ref"].as_str().unwrap(),
+    );
     assert_eq!(limits["enforcement_mode"].as_str(), Some("FAIL_CLOSED"));
     assert_eq!(
-        limits["max_payload_bytes"].as_u64(),
-        Some(EVIDENCE_V02_MAX_PAYLOAD_BYTES as u64)
+        limits["max_document_bytes"].as_u64(),
+        Some(MAX_DOCUMENT_BYTES as u64)
     );
-    assert_eq!(limits["max_payload_mib"].as_u64(), Some(16));
+    assert_eq!(limits["max_depth"].as_u64(), Some(MAX_DEPTH as u64));
     assert_eq!(
-        limits["max_nesting_depth"].as_u64(),
-        Some(EVIDENCE_V02_MAX_NESTING_DEPTH as u64)
-    );
-    assert_eq!(
-        limits["max_object_properties"].as_u64(),
-        Some(EVIDENCE_V02_MAX_OBJECT_PROPERTIES as u64)
+        limits["max_properties"].as_u64(),
+        Some(MAX_PROPERTIES as u64)
     );
     assert_eq!(
         limits["max_array_items"].as_u64(),
-        Some(EVIDENCE_V02_MAX_ARRAY_ITEMS as u64)
+        Some(MAX_ARRAY_ITEMS as u64)
     );
     assert_eq!(
-        limits["rejection_codes"]["max_payload_bytes_exceeded"].as_str(),
-        Some("CAN-E022")
+        limits["error_codes"]["max_document_bytes"].as_str(),
+        Some("CAN-E015")
     );
     assert_eq!(
-        limits["rejection_codes"]["max_nesting_depth_exceeded"].as_str(),
-        Some("CAN-E023")
+        limits["error_codes"]["max_depth"].as_str(),
+        Some("CAN-E016")
     );
     assert_eq!(
-        limits["rejection_codes"]["max_object_properties_exceeded"].as_str(),
-        Some("CAN-E024")
+        limits["error_codes"]["max_properties"].as_str(),
+        Some("CAN-E017")
     );
     assert_eq!(
-        limits["rejection_codes"]["max_array_items_exceeded"].as_str(),
-        Some("CAN-E025")
+        limits["error_codes"]["max_array_items"].as_str(),
+        Some("CAN-E018")
     );
 
     // 2. Domínio inteiro seguro com negativos (v0.2) preservando v0.1
@@ -2182,6 +2370,26 @@ fn verifies_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() {
     assert_eq!(signed_dom["forbid_exponents"].as_bool(), Some(true));
     assert_eq!(signed_dom["forbid_leading_zeros"].as_bool(), Some(true));
     assert_eq!(signed_dom["forbid_plus_sign"].as_bool(), Some(true));
+    assert_eq!(
+        signed_dom["rejection_codes"]["float_or_exponent"].as_str(),
+        Some("CAN-E010")
+    );
+    assert_eq!(
+        signed_dom["rejection_codes"]["negative_zero"].as_str(),
+        Some("CAN-E011")
+    );
+    assert_eq!(
+        signed_dom["rejection_codes"]["leading_zero_or_plus"].as_str(),
+        Some("CAN-E012")
+    );
+    assert_eq!(
+        signed_dom["rejection_codes"]["non_finite"].as_str(),
+        Some("CAN-E013")
+    );
+    assert_eq!(
+        signed_dom["rejection_codes"]["out_of_safe_range"].as_str(),
+        Some("CAN-E014")
+    );
     assert_eq!(
         profile["numeric_domain"]["forbid_negative"].as_bool(),
         Some(false)
@@ -2206,6 +2414,10 @@ fn verifies_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() {
     assert_eq!(v02_dom["count"].as_u64(), Some(9));
     assert_eq!(v02_dom["v01_preserved_count"].as_u64(), Some(6));
     assert_eq!(v02_dom["v02_additive_count"].as_u64(), Some(3));
+    assert_eq!(
+        v02_dom["confusion_rejection_code"].as_str(),
+        Some("CAN-E024")
+    );
     assert_eq!(v02_entries.len(), EXPECTED_V02_DOMAINS.len());
 
     let mut raw_domains = Vec::with_capacity(v02_entries.len());
@@ -2252,74 +2464,44 @@ fn verifies_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() {
         }
     }
 
-    // 4. Framing ARKHE:HARDWARE:SIGNATURE:V1 preservando ARKHE:HARDWARE:SIG:V1 na raiz
-    let framing = &binding["signature_framing_v1"];
+    // 4. Framing normativo resolvido via framing_ref preservando ARKHE:HARDWARE:SIG:V1 legado
+    let framing = resolve_json_pointer(&profile, binding["framing_ref"].as_str().unwrap());
     assert_eq!(
         framing["magic_ascii"].as_str(),
         Some("ARKHE:HARDWARE:SIGNATURE:V1")
     );
     assert_eq!(
         framing["magic_null_terminated_hex"].as_str(),
-        Some(hex::encode(SIGNATURE_V1_MAGIC_NULL_TERMINATED).as_str())
+        Some(hex::encode(NORMATIVE_SIG_MAGIC_NULL_TERMINATED).as_str())
     );
     assert_eq!(
         framing["magic_bytes"].as_u64(),
-        Some(SIGNATURE_V1_MAGIC_NULL_TERMINATED.len() as u64)
-    );
-    assert_eq!(
-        framing["v01_legacy_magic_preserved"].as_str(),
-        Some("ARKHE:HARDWARE:SIG:V1")
+        Some(NORMATIVE_SIG_MAGIC_NULL_TERMINATED.len() as u64)
     );
     assert_eq!(
         profile["hardware_signature_envelope"]["signing_input_framing"]["magic_ascii"].as_str(),
         Some("ARKHE:HARDWARE:SIG:V1")
     );
-    let allowed_domains = framing["allowed_domains"]
-        .as_array()
-        .expect("allowed_domains");
-    assert_eq!(allowed_domains.len(), 9);
+    let domains = framing["domains"].as_array().expect("normative domains");
+    assert_eq!(domains.len(), 9);
 
-    // 5. Tabela de mapeamento HW-C14N-I01..I08 -> CAN-I01..I14 e CAN-E001..E027
-    let mapping = &binding["invariant_and_error_mapping"];
-    let hw_map = mapping["hw_c14n_to_can_invariants"]
+    // 5. Invariantes e códigos de erro resolvidos via ponteiros SSOT
+    let can_invs = resolve_json_pointer(&profile, binding["invariants_ref"].as_str().unwrap())
         .as_array()
-        .expect("hw_c14n_to_can_invariants");
-    assert_eq!(hw_map.len(), 8);
-    let mut mapped_targets = BTreeSet::new();
-    for (idx, item) in hw_map.iter().enumerate() {
-        let expected_src = format!("HW-C14N-I{:02}", idx + 1);
-        assert_eq!(item["source_id"].as_str(), Some(expected_src.as_str()));
-        let targets = item["target_ids"].as_array().expect("target_ids");
-        assert!(!targets.is_empty());
-        for t in targets {
-            mapped_targets.insert(t.as_str().expect("target str").to_string());
-        }
-    }
-    let expected_can_invs: BTreeSet<String> = (1..=14).map(|i| format!("CAN-I{i:02}")).collect();
-    assert_eq!(mapped_targets, expected_can_invs);
-
-    let can_invs = mapping["can_invariants"]
-        .as_array()
-        .expect("can_invariants");
+        .expect("invariants");
     assert_eq!(can_invs.len(), 14);
     for (idx, inv) in can_invs.iter().enumerate() {
         let expected_id = format!("CAN-I{:02}", idx + 1);
         assert_eq!(inv["id"].as_str(), Some(expected_id.as_str()));
     }
 
-    let can_errors = mapping["can_error_codes"]
+    let can_errors = resolve_json_pointer(&profile, binding["error_codes_ref"].as_str().unwrap())
         .as_array()
-        .expect("can_error_codes");
+        .expect("error_codes");
     assert_eq!(can_errors.len(), 27);
     for (idx, err) in can_errors.iter().enumerate() {
         let expected_code = format!("CAN-E{:03}", idx + 1);
         assert_eq!(err["code"].as_str(), Some(expected_code.as_str()));
-        assert!(!err["legacy_code"].as_str().unwrap_or("").is_empty());
-        let invs = err["invariants"].as_array().expect("error invariants");
-        assert!(!invs.is_empty());
-        for inv_id in invs {
-            assert!(expected_can_invs.contains(inv_id.as_str().unwrap()));
-        }
     }
 
     // 6. Travas epistêmicas herdadas
@@ -2413,7 +2595,7 @@ fn verifies_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() {
         "REJECTED_MAX_PAYLOAD_BYTES_EXCEEDED"
     );
 
-    // 9. Validação comportamental em runtime: 9 domínios distintos + framing ARKHE:HARDWARE:SIGNATURE:V1 + Ed25519
+    // 9. Validação comportamental em runtime: 9 domínios distintos + framing normativo ARKHE:HARDWARE:SIGNATURE:V1 + Ed25519
     let mut distinct_9 = BTreeSet::new();
     for (_, dom_ascii) in EXPECTED_V02_DOMAINS {
         let d_hex = compute_hardware_v02_domain_digest(dom_ascii, &canon_signed)
@@ -2423,31 +2605,27 @@ fn verifies_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() {
     }
     assert_eq!(distinct_9.len(), 9);
 
-    let partner_digest =
-        compute_hardware_v02_domain_digest("ARKHE:HARDWARE:PARTNER_PACKAGE:V1", &canon_signed)
-            .expect("partner digest");
-    let pre_v1 = build_hardware_signature_v1_preimage(
-        "hardware_partner_submitter",
-        "key-hw-partner-01",
-        "ED25519",
-        "ARKHE:HARDWARE:PARTNER_PACKAGE:V1",
-        &partner_digest,
-        Some("ARKHE:HARDWARE:PARTNER_PACKAGE:V1"),
+    let doc_digest = compute_document_digest(&canon_signed);
+    let pre_norm = build_normative_ed25519_preimage(
+        "EVIDENCE_EVENT",
+        "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2",
+        "0.2.0",
+        &doc_digest,
+        Some("EVIDENCE_EVENT"),
     )
-    .expect("SIGNATURE:V1 preimage");
-    assert!(pre_v1.starts_with(SIGNATURE_V1_MAGIC_NULL_TERMINATED));
+    .expect("normative SIGNATURE:V1 preimage");
+    assert!(pre_norm.starts_with(NORMATIVE_SIG_MAGIC_NULL_TERMINATED));
 
-    let (pk, sig) = sign_ed25519_preimage(&[0x77u8; 32], &pre_v1);
-    verify_hardware_ed25519(&pk, &pre_v1, &sig).expect("Ed25519 SIGNATURE:V1 verify");
+    let (pk, sig) = sign_ed25519_preimage(&[0x77u8; 32], &pre_norm);
+    verify_hardware_ed25519(&pk, &pre_norm, &sig).expect("Ed25519 SIGNATURE:V1 verify");
 
     assert_eq!(
-        build_hardware_signature_v1_preimage(
-            "hardware_partner_submitter",
-            "key-hw-partner-01",
-            "ED25519",
-            "ARKHE:HARDWARE:INGESTION_RECEIPT:V1",
-            &partner_digest,
-            Some("ARKHE:HARDWARE:PARTNER_PACKAGE:V1"),
+        build_normative_ed25519_preimage(
+            "PARTNER_SUBMISSION",
+            "ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2",
+            "0.2.0",
+            &doc_digest,
+            Some("EVIDENCE_EVENT"),
         )
         .unwrap_err(),
         "REJECTED_DIGEST_DOMAIN_CONFUSION"

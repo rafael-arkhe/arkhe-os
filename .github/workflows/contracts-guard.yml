@@ -21,6 +21,7 @@ on:
       - 'tests/test_*wss*.py'
       - 'tests/test_android*.py'
       - 'tests/test_arkhe_linux*.py'
+      - 'tests/test_verify_agi_go_f0_readiness.py'
       - 'tests/test_verify_arkhe_linux_contracts.py'
       - 'tests/test_aos_homologation_package_verifier.py'
       - 'tests/test_aos_pqc_transition_policy_verifier.py'
@@ -29,6 +30,7 @@ on:
       - 'tests/test_kernel*.py'
       - 'tests/test_boot*.py'
       - 'tests/test_windows11*.py'
+      - 'scripts/verify_agi_go_f0_readiness.py'
       - 'scripts/verify_android17_phase1_gate.py'
       - 'scripts/verify_aos_homologation_package.py'
       - 'scripts/verify_aos_pqc_transition_policy.py'
@@ -48,6 +50,7 @@ on:
       - 'crates/arkhe-ai-mcp/**'
       - 'crates/arkhe-ffi/**'
       - 'bindings/**'
+      - 'packaging/**'
       - 'scripts/generate-bindings.sh'
       - '.github/workflows/contracts-guard.yml'
   pull_request:
@@ -60,6 +63,7 @@ on:
       - 'tests/test_*wss*.py'
       - 'tests/test_android*.py'
       - 'tests/test_arkhe_linux*.py'
+      - 'tests/test_verify_agi_go_f0_readiness.py'
       - 'tests/test_verify_arkhe_linux_contracts.py'
       - 'tests/test_aos_homologation_package_verifier.py'
       - 'tests/test_aos_pqc_transition_policy_verifier.py'
@@ -68,6 +72,7 @@ on:
       - 'tests/test_kernel*.py'
       - 'tests/test_boot*.py'
       - 'tests/test_windows11*.py'
+      - 'scripts/verify_agi_go_f0_readiness.py'
       - 'scripts/verify_android17_phase1_gate.py'
       - 'scripts/verify_aos_homologation_package.py'
       - 'scripts/verify_aos_pqc_transition_policy.py'
@@ -87,6 +92,7 @@ on:
       - 'crates/arkhe-ai-mcp/**'
       - 'crates/arkhe-ffi/**'
       - 'bindings/**'
+      - 'packaging/**'
       - 'scripts/generate-bindings.sh'
       - '.github/workflows/contracts-guard.yml'
   workflow_dispatch:
@@ -377,6 +383,12 @@ jobs:
 
           print(f"Validados {len(discovered)} schemas AGI-GO-*.schema.json (Draft 2020-12).")
           PY
+
+      - name: Run AGI-GO F0 readiness verifier self-test, readiness check, and unittest suite (fail-closed)
+        run: |
+          python3 -O scripts/verify_agi_go_f0_readiness.py --self-test --json
+          python3 -O scripts/verify_agi_go_f0_readiness.py --json
+          python3 -O -m unittest tests/test_verify_agi_go_f0_readiness.py
 
       - name: Run Rust AGI-GO F0 contract parity suite (arkhe-os-core)
         run: cargo test --locked -p arkhe-os-core --test agi_go_f0_contract_parity_test

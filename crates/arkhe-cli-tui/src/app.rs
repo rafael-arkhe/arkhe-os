@@ -529,6 +529,7 @@ impl App {
         self.detail_scroll = 0;
         self.usf.active_modal = None;
         self.usf.agi.active_modal = None;
+        self.usf.agi.close_command_palette();
     }
 
     pub fn scroll_detail_down(&mut self) {

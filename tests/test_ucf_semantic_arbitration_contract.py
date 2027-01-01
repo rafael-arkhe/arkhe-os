@@ -39,7 +39,10 @@ ARB_SCHEMA_PATH = REPO_ROOT / "docs/contracts/ARKHE-OS-ARBITRATION-RECORD-SCHEMA
 FIXTURES_PATH = REPO_ROOT / "docs/contracts/ARKHE-OS-PSDL-FIXTURES-v0.1.json"
 CATALOG_PATH = REPO_ROOT / "docs/contracts/ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1.json"
 ARCH_PATH = REPO_ROOT / "docs/contracts/ARKHE-OS-UCF-SEMANTIC-ARBITRATION-ARCHITECTURE-v1.0.json"
+C14N_PROFILE_PATH = REPO_ROOT / "docs/contracts/AOS-JSON-C14N-1-PROFILE.json"
 CONTRACTS_GUARD_WORKFLOW = REPO_ROOT / ".github/workflows/contracts-guard.yml"
+REQUIRED_PQC_STANDARD_ID_KEYS = ("oid", "iana", "cyclonedx")
+REQUIRED_PQC_SIGNATURE_PROFILES = ("ED25519", "ML_DSA_65", "HYBRID_ED25519_ML_DSA_65")
 REQUIRED_OPTIMIZED_PYTEST_CMD = (
     "python3 -O -m pytest tests/test_ucf_semantic_arbitration_contract.py -q"
 )
@@ -1225,20 +1228,89 @@ def evaluate_arbitration_record_pqc_policy(record: dict[str, Any]) -> None:
         )
 
 
+def _validate_arbitration_pqc_standard_identifiers_strict(
+    arb_schema: dict[str, Any],
+    c14n_profile: dict[str, Any],
+) -> None:
+    """Valida paridade fail-closed de x-aos-contract.standard_identifiers (oid/iana/cyclonedx)."""
+    contract_meta = arb_schema.get("x-aos-contract")
+    if not isinstance(contract_meta, dict):
+        raise ValueError("FAIL_CLOSED: x-aos-contract ausente em ArbitrationRecord schema")
+
+    std_ids = contract_meta.get("standard_identifiers")
+    if not isinstance(std_ids, dict):
+        raise ValueError(
+            "FAIL_CLOSED: x-aos-contract.standard_identifiers obrigatório ausente em ArbitrationRecord schema"
+        )
+
+    expected_std_ids = c14n_profile.get("signature_profiles", {}).get("standard_identifiers")
+    if not isinstance(expected_std_ids, dict):
+        raise ValueError(
+            "FAIL_CLOSED: signature_profiles.standard_identifiers ausente em AOS-JSON-C14N-1-PROFILE.json"
+        )
+
+    for profile in REQUIRED_PQC_SIGNATURE_PROFILES:
+        entry = std_ids.get(profile)
+        if not isinstance(entry, dict):
+            raise ValueError(
+                f"FAIL_CLOSED: perfil '{profile}' ausente em standard_identifiers de ArbitrationRecord"
+            )
+        expected_entry = expected_std_ids.get(profile)
+        if not isinstance(expected_entry, dict):
+            raise ValueError(
+                f"FAIL_CLOSED: perfil '{profile}' ausente em standard_identifiers de AOS-JSON-C14N-1-PROFILE.json"
+            )
+        for key in REQUIRED_PQC_STANDARD_ID_KEYS:
+            val = entry.get(key)
+            if not isinstance(val, str) or not val.strip():
+                raise ValueError(
+                    f"FAIL_CLOSED: identificador '{key}' ausente ou vazio em standard_identifiers.{profile}"
+                )
+            if val != expected_entry.get(key):
+                raise ValueError(
+                    f"FAIL_CLOSED: divergência em standard_identifiers.{profile}.{key}: "
+                    f"obtido={val!r}, esperado={expected_entry.get(key)!r}"
+                )
+
+
 def test_arbitration_record_pqc_transition_policy_and_signature_envelope() -> None:
-    """Valida SignatureEnvelope (3 perfis), pqc_transition_policy_ref e corte fail-closed 2028-01-01."""
+    """Valida SignatureEnvelope (3 perfis), standard_identifiers (oid/iana/cyclonedx), pqc_transition_policy_ref e corte fail-closed 2028-01-01."""
     arb_schema = _load_json(ARB_SCHEMA_PATH)
+    c14n_profile = _load_json(C14N_PROFILE_PATH)
     arb_validator = _build_validator(arb_schema)
     fixtures = _load_json(FIXTURES_PATH)
     base_arb = copy.deepcopy(fixtures["arbitration_record_fixtures"][0])
 
-    # 1. Referência imutável a AOS-PQC-TRANSITION-POLICY-v0.1 e substituição de Ed25519SignatureEnvelope
+    # 1. Referência imutável a AOS-PQC-TRANSITION-POLICY-v0.1, tabela standard_identifiers e substituição de Ed25519SignatureEnvelope
     refs = arb_schema["x-aos-contract"]["immutable_contract_refs"]
     _require(
         refs["pqc_transition_policy_ref"]
         == "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
         f"pqc_transition_policy_ref inesperado: {refs.get('pqc_transition_policy_ref')!r}",
     )
+    _validate_arbitration_pqc_standard_identifiers_strict(arb_schema, c14n_profile)
+
+    # Negativos fail-closed: remoção ou divergência de oid/iana/cyclonedx em standard_identifiers
+    missing_std_ids = copy.deepcopy(arb_schema)
+    missing_std_ids["x-aos-contract"].pop("standard_identifiers", None)
+    with pytest.raises(ValueError, match="standard_identifiers obrigatório ausente"):
+        _validate_arbitration_pqc_standard_identifiers_strict(missing_std_ids, c14n_profile)
+
+    for profile in REQUIRED_PQC_SIGNATURE_PROFILES:
+        for key in REQUIRED_PQC_STANDARD_ID_KEYS:
+            tampered_missing = copy.deepcopy(arb_schema)
+            tampered_missing["x-aos-contract"]["standard_identifiers"][profile].pop(key, None)
+            with pytest.raises(ValueError, match=f"identificador '{key}' ausente"):
+                _validate_arbitration_pqc_standard_identifiers_strict(
+                    tampered_missing, c14n_profile
+                )
+
+    tampered_oid = copy.deepcopy(arb_schema)
+    tampered_oid["x-aos-contract"]["standard_identifiers"]["ML_DSA_65"]["oid"] = (
+        "2.16.840.1.101.3.4.3.99"
+    )
+    with pytest.raises(ValueError, match="divergência em standard_identifiers\\.ML_DSA_65\\.oid"):
+        _validate_arbitration_pqc_standard_identifiers_strict(tampered_oid, c14n_profile)
     _require(
         "Ed25519SignatureEnvelope" not in arb_schema["$defs"],
         "Ed25519SignatureEnvelope não deve permanecer em $defs",

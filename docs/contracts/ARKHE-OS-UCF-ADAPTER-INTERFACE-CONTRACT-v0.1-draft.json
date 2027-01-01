@@ -84,11 +84,18 @@
     },
     "AOS-PQC-TRANSITION-POLICY-v0.1": {
       "redefined": false,
-      "consumption_mode": "READ_ONLY_REFERENCE",
+      "consumption_mode": "IMMUTABLE_REFERENCE_ONLY",
       "canonical_schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
       "canonical_path": "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
       "cutoff_date": "2028-01-01",
-      "rationale_pt_br": "Referência somente leitura à política canônica AOS-PQC-TRANSITION-POLICY-v0.1 (corte 2028-01-01), sem duplicar regras nem alterar contratos de transição PQC."
+      "rejection_code_post_2028": "ED25519_SIGN_DISALLOWED_POST_2028",
+      "prohibits_redefining": [
+        "pqc_cutoff_date_2028_01_01",
+        "ed25519_post_cutoff_sign_disallowed",
+        "ed25519_post_cutoff_legacy_verify_provenance",
+        "target_pqc_signature_profiles"
+      ],
+      "rationale_pt_br": "Adaptadores UCF consomem AOS-PQC-TRANSITION-POLICY-v0.1 exclusivamente por referência imutável somente leitura, preservando o corte 2028-01-01 (ED25519_SIGN_DISALLOWED_POST_2028) e os perfis alvo ML_DSA_65 e HYBRID_ED25519_ML_DSA_65."
     }
   },
   "planes": [
@@ -961,6 +968,8 @@
     "job_id": "aos-json-c14n-ucf-guard",
     "required_trigger_paths": [
       "docs/contracts/**",
+      "docs/contracts/AOS-PQC-TRANSITION-POLICY-*",
+      "scripts/verify_aos_pqc_transition_policy.py",
       "tests/test_ucf_semantic_arbitration_contract.py",
       "tools/scripts/verify_aos_json_c14n_1.py",
       "tools/scripts/verify_aos_ucf_s0_s9.py",
@@ -970,10 +979,12 @@
       "crates/arkhe-ai-mcp/**"
     ],
     "required_checks": [
+      "python3 -O scripts/verify_aos_pqc_transition_policy.py --self-test --json",
+      "python3 -O -m pytest tests/test_ucf_semantic_arbitration_contract.py -q",
       "python3 -O tools/scripts/verify_aos_json_c14n_1.py",
       "python3 -O tools/scripts/verify_aos_ucf_s0_s9.py --mode self-test",
-      "python3 -O -m pytest tests/test_ucf_semantic_arbitration_contract.py -q",
-      "cargo test --locked -p arkhe-usf --test aos_json_c14n_1_conformance_test --test aos_ucf_adapter_manifest_s0_s2_test --test aos_ucf_adapter_manifest_s0_s9_test --test aos_ucf_boundary_contracts_test --test aos_ucf_protocol_catalog_test --test aos_ucf_risk_formula_test --test aos_ucf_v03_adversarial_invariants_test --test ucf_chaos_ct001_ct012_contract_test",
+      "python3 -O tests/test_arkhe_hardware_canonicalization_contract.py",
+      "cargo test --locked -p arkhe-usf --test aos_json_c14n_1_conformance_test --test arkhe_hardware_c14n_v01_conformance_test --test aos_ucf_adapter_manifest_s0_s2_test --test aos_ucf_adapter_manifest_s0_s9_test --test aos_ucf_boundary_contracts_test --test aos_ucf_protocol_catalog_test --test aos_ucf_risk_formula_test --test aos_ucf_v03_adversarial_invariants_test --test ucf_chaos_ct001_ct012_contract_test",
       "cargo test --locked -p arkhe-os-core --test aos_terminology_and_epistemic_guard_test",
       "cargo test --locked -p arkhe-ai-mcp --test ucf_p10_boundary_invariants_test"
     ]

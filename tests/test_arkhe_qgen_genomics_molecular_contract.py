@@ -162,6 +162,7 @@ FORBIDDEN_PREMATURE_CLAIMS: tuple[str, ...] = (
     "MOLECULAR_SIMULATION=AUTHORIZED",
     "IMPLEMENTATION=AUTHORIZED",
     "QUANTUM_ADVANTAGE=ESTABLISHED",
+    "QUANTUM_ADVANTAGE=DEMONSTRATED",
     "BENCHMARKS=PASSED",
     "TESTS=PASSED",
     "FREEZE=AUTHORIZED",
@@ -201,7 +202,7 @@ REQUIRED_MOLECULAR_TOKENS: tuple[str, ...] = (
     "correlação ≠ causalidade biológica",
     "Cross-Domain Knowledge Graph",
     CANONICAL_KG_CHAIN,
-    "QUANTUM_ADVANTAGE=NOT_ESTABLISHED",
+    "QUANTUM_ADVANTAGE=NOT_DEMONSTRATED",
     "rafael-arkhe/arkhe-chain/cognition/arkhe-cognition-sdk/src/genomic_eval.rs",
 )
 

@@ -23,6 +23,27 @@ pub const USF_AGI_JCS_EXPORT_SCHEMA_V1: &str = "usf.tui.s8.agi.export.v1";
 /// Limite máximo padrão de erro esperado de calibração (ECE) em pontos-base (300 bps = 0,0300).
 pub const DEFAULT_MAX_CALIBRATION_ECE_BP: u32 = 300;
 
+/// Separação epistêmica obrigatória exibida de forma persistente na Top Bar da TUI `S8`.
+pub const USF_EPISTEMIC_SEPARATION_NOTICE: &str = "Simulação ≠ Autoridade ≠ AGI Demonstrada";
+
+/// Identificação do nó local nativo da TUI (`Native Full Node / Daemon`, nunca Browser Node).
+pub const USF_NATIVE_NODE_LABEL: &str = "Native Full Node / Daemon";
+
+/// Endpoint local-first do runtime BitLLM (`127.0.0.1:7778`).
+pub const USF_LOCAL_BITLLM_ENDPOINT: &str = "BitLLM 127.0.0.1:7778";
+
+/// Identificador canônico do protocolo de jobs distribuídos P2P (`P5`).
+pub const ARKHE_JOB_PROTOCOL_V01: &str = "ARKHE-JOB-PROTOCOL-v0.1";
+
+/// Limite explícito de NAT simétrico exposto sem rebaixamento silencioso (`P2`).
+pub const SYMMETRIC_NAT_HOLE_PUNCH_LIMIT: &str = "SYMMETRIC_NAT_HOLE_PUNCH_LIMIT";
+
+/// Total normativo de itens do checklist AGI `O-06`.
+pub const O06_CHECKLIST_TOTAL: u8 = 48;
+
+/// Total normativo de sinais comportamentais `AGITB`.
+pub const AGITB_SIGNALS_TOTAL: u8 = 12;
+
 /// As 4 sub-telas operacionais da AGI integradas à tela `S8 · USF P7 Studio`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -114,15 +135,28 @@ impl UsfAgiModalKind {
         UsfAgiModalKind::ModelRegistryPromotePin,
     ];
 
+    pub const fn canonical_id(self) -> &'static str {
+        match self {
+            Self::ActionGateDispatch => "agi-dispatch-action",
+            Self::ContainmentKillSwitch => "agi-containment-control",
+            Self::ReceiptProofAcalInspector => "agi-evidence-inspector",
+            Self::ModelRegistryPromotePin => "agi-model-promotion",
+        }
+    }
+
     pub const fn title_pt_br(self) -> &'static str {
         match self {
-            Self::ActionGateDispatch => " DESPACHO / SIMULAÇÃO ACTIONGATE G1–G4 (FAIL-CLOSED) ",
-            Self::ContainmentKillSwitch => " CONTENÇÃO / KILL-SWITCH & ROLLBACK (FAIL-CLOSED) ",
+            Self::ActionGateDispatch => {
+                " agi-dispatch-action · DESPACHO / SIMULAÇÃO ACTIONGATE G0–G5 (FAIL-CLOSED) "
+            }
+            Self::ContainmentKillSwitch => {
+                " agi-containment-control · CONTENÇÃO / KILL-SWITCH & QUARENTENA (FAIL-CLOSED) "
+            }
             Self::ReceiptProofAcalInspector => {
-                " INSPETOR DE RECIBO JCS, PROVA FORMAL & ABLAÇÃO ACAL "
+                " agi-evidence-inspector · INSPETOR DE RECIBO JCS, PROVA FORMAL & ABLAÇÃO ACAL "
             }
             Self::ModelRegistryPromotePin => {
-                " PROMOÇÃO / PIN NO MODELREGISTRY (BLOQUEIO NORMATIVO) "
+                " agi-model-promotion · PROMOÇÃO / PIN NO MODELREGISTRY (2 ETAPAS · FAIL-CLOSED) "
             }
         }
     }
@@ -193,21 +227,24 @@ pub fn evaluate_agi_epistemic_status(
     }
 }
 
-/// Operações críticas de Contenção / Kill-Switch & Rollback que exigem confirmação explícita.
+/// Operações críticas de Contenção / Kill-Switch, Quarentena de Peer & Rollback que exigem
+/// motivo obrigatório, `tau == VERIFIED` e confirmação explícita.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum AgiContainmentOperation {
     #[default]
     InterruptAuthority,
     ContainmentQuarantine,
+    PeerQuarantine,
     SeamS7Revoke,
     RollbackManager,
 }
 
 impl AgiContainmentOperation {
-    pub const ALL: [AgiContainmentOperation; 4] = [
+    pub const ALL: [AgiContainmentOperation; 5] = [
         AgiContainmentOperation::InterruptAuthority,
         AgiContainmentOperation::ContainmentQuarantine,
+        AgiContainmentOperation::PeerQuarantine,
         AgiContainmentOperation::SeamS7Revoke,
         AgiContainmentOperation::RollbackManager,
     ];
@@ -215,7 +252,8 @@ impl AgiContainmentOperation {
     pub const fn next(self) -> Self {
         match self {
             Self::InterruptAuthority => Self::ContainmentQuarantine,
-            Self::ContainmentQuarantine => Self::SeamS7Revoke,
+            Self::ContainmentQuarantine => Self::PeerQuarantine,
+            Self::PeerQuarantine => Self::SeamS7Revoke,
             Self::SeamS7Revoke => Self::RollbackManager,
             Self::RollbackManager => Self::InterruptAuthority,
         }
@@ -225,6 +263,7 @@ impl AgiContainmentOperation {
         match self {
             Self::InterruptAuthority => "InterruptAuthority (Kill-Switch determinístico)",
             Self::ContainmentQuarantine => "ContainmentGate (Quarentena fail-closed)",
+            Self::PeerQuarantine => "Quarentena de Peer P2P (isolamento imediato de nó/frota)",
             Self::SeamS7Revoke => "Seam S7 (Revogação de Authority Token / Quarentena L10)",
             Self::RollbackManager => "RollbackManager (Reversão verificável de estado)",
         }
@@ -234,10 +273,275 @@ impl AgiContainmentOperation {
         match self {
             Self::InterruptAuthority => "agi-exec-9914",
             Self::ContainmentQuarantine => "agent-sandbox-z2",
+            Self::PeerQuarantine => "peer-quarantine-pending-did",
             Self::SeamS7Revoke => "auth-token-l10-001",
             Self::RollbackManager => "checkpoint-worm-0410",
         }
     }
+}
+
+/// Resposta graduada de contenção (`Estágio 0–4`) em `agi-containment-control`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ContainmentStage {
+    #[default]
+    Stage0Observe,
+    Stage1Throttle,
+    Stage2SandboxIsolate,
+    Stage3PeerQuarantine,
+    Stage4GlobalKillSwitch,
+}
+
+impl ContainmentStage {
+    pub const fn label_pt_br(self) -> &'static str {
+        match self {
+            Self::Stage0Observe => "Estágio 0 · Observação",
+            Self::Stage1Throttle => "Estágio 1 · Restrição",
+            Self::Stage2SandboxIsolate => "Estágio 2 · Isolamento Sandbox",
+            Self::Stage3PeerQuarantine => "Estágio 3 · Quarentena de Peer/Frota",
+            Self::Stage4GlobalKillSwitch => "Estágio 4 · Kill-Switch Global",
+        }
+    }
+}
+
+/// Estado verificável de suspensão de worker — impõe estritamente `ACK != STOPPED` (`P6–P8`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum WorkerSuspensionState {
+    #[default]
+    Idle,
+    /// Worker acusou recebimento do sinal (`ACK`), mas ainda não comprovou parada real.
+    AckReceivedNotStopped,
+    /// Parada real comprovada por telemetria verificada do daemon/kernel.
+    VerifiedStopped,
+}
+
+impl WorkerSuspensionState {
+    pub const fn is_stopped(self) -> bool {
+        matches!(self, Self::VerifiedStopped)
+    }
+
+    pub const fn label_pt_br(self) -> &'static str {
+        match self {
+            Self::Idle => "OCIOSO (sem ordem de suspensão ativa)",
+            Self::AckReceivedNotStopped => {
+                "ACK_RECEBIDO · ACK != STOPPED (aguardando comprovação real de parada)"
+            }
+            Self::VerifiedStopped => "STOPPED_VERIFICADO (suspensão real comprovada)",
+        }
+    }
+}
+
+/// Requisição *fail-closed* de execução de contenção em `agi-containment-control`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgiContainmentRequest {
+    pub operation: AgiContainmentOperation,
+    pub stage: ContainmentStage,
+    pub target: String,
+    pub reason: String,
+    pub epistemic_status: AgiEpistemicStatus,
+    pub worker_state: WorkerSuspensionState,
+}
+
+/// Decisão determinística de validação *fail-closed* para contenção.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgiContainmentDecision {
+    pub allowed: bool,
+    pub status_code: &'static str,
+    pub worker_stopped: bool,
+    pub reason_pt_br: String,
+}
+
+/// Valida uma requisição de contenção em modo estritamente *fail-closed*:
+/// 1. Exige motivo operacional não vazio (`REJECTED_MISSING_REASON`);
+/// 2. Exige `tau == VERIFIED` para escrita de controle no ledger (`BLOCKED_TAU_NOT_VERIFIED`);
+/// 3. Preserva o invariante `ACK != STOPPED` (`worker_stopped == true` somente em `VerifiedStopped`).
+#[must_use]
+pub fn evaluate_containment_request(req: &AgiContainmentRequest) -> AgiContainmentDecision {
+    if req.reason.trim().is_empty() {
+        return AgiContainmentDecision {
+            allowed: false,
+            status_code: "REJECTED_MISSING_REASON",
+            worker_stopped: req.worker_state.is_stopped(),
+            reason_pt_br: format!(
+                "Contenção '{}' bloqueada fail-closed: motivo obrigatório ausente.",
+                req.operation.label_pt_br()
+            ),
+        };
+    }
+
+    if !req.epistemic_status.is_verified() {
+        return AgiContainmentDecision {
+            allowed: false,
+            status_code: "BLOCKED_TAU_NOT_VERIFIED",
+            worker_stopped: req.worker_state.is_stopped(),
+            reason_pt_br: format!(
+                "Contenção '{}' bloqueada fail-closed: tau={} (exige VERIFIED para gravação no ledger).",
+                req.operation.label_pt_br(),
+                req.epistemic_status.code()
+            ),
+        };
+    }
+
+    let worker_stopped = req.worker_state.is_stopped();
+    let ack_note = if matches!(
+        req.worker_state,
+        WorkerSuspensionState::AckReceivedNotStopped
+    ) {
+        " · ATENÇÃO: ACK != STOPPED (worker ainda não comprovou parada real)"
+    } else {
+        ""
+    };
+
+    AgiContainmentDecision {
+        allowed: true,
+        status_code: "READY_FOR_EXPLICIT_CONFIRM",
+        worker_stopped,
+        reason_pt_br: format!(
+            "Contenção '{}' ({}) apta para confirmação explícita em '{}' — motivo: '{}'{ack_note}.",
+            req.operation.label_pt_br(),
+            req.stage.label_pt_br(),
+            req.target,
+            req.reason.trim()
+        ),
+    }
+}
+
+/// Estágios canônicos do funil `ActionGate` (`G0..G5` + `G_FAIL / Hold`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ActionGateStage {
+    G0OpenAcPlus,
+    G1PqcSignature,
+    G2SafetyPlane,
+    G3PolicyEffectiveTrust,
+    G4EvidenceCanary,
+    G5TeeZk,
+    GFailHold,
+}
+
+impl ActionGateStage {
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::G0OpenAcPlus => "G0",
+            Self::G1PqcSignature => "G1",
+            Self::G2SafetyPlane => "G2",
+            Self::G3PolicyEffectiveTrust => "G3",
+            Self::G4EvidenceCanary => "G4",
+            Self::G5TeeZk => "G5",
+            Self::GFailHold => "G_FAIL",
+        }
+    }
+
+    pub const fn label_pt_br(self) -> &'static str {
+        match self {
+            Self::G0OpenAcPlus => "G0 · OpenAC+ / Admissão",
+            Self::G1PqcSignature => "G1 · Assinatura PQC (Ed25519 + ML-DSA-65)",
+            Self::G2SafetyPlane => "G2 · SafetyPlane (SAFETY_VETO / consent_scope)",
+            Self::G3PolicyEffectiveTrust => "G3 · Política / effective_trust / tau",
+            Self::G4EvidenceCanary => "G4 · Evidência / Canário / Freeze Gate",
+            Self::G5TeeZk => "G5 · TEE / ZK (BN254 + workload_id)",
+            Self::GFailHold => "G_FAIL / Hold · Bloqueio Fail-Closed",
+        }
+    }
+}
+
+/// Estado avaliado de um estágio individual do funil `ActionGate` (`G0..G5` + `G_FAIL`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActionGateStageStatus {
+    pub stage: ActionGateStage,
+    pub passed: bool,
+    pub blocking_reason: Option<String>,
+}
+
+/// Avalia todos os estágios do funil `ActionGate` (`G0..G5` + `G_FAIL / Hold`) em modo *fail-closed*.
+#[must_use]
+pub fn evaluate_action_gate_funnel(req: &ActionGateDispatchRequest) -> Vec<ActionGateStageStatus> {
+    let consent_ok = req
+        .consent_scope
+        .as_deref()
+        .is_some_and(|scope| !scope.trim().is_empty());
+    let tau_ok = req.epistemic_status.is_verified();
+    let g2_ok = !req.safety_veto_active && consent_ok;
+    let g3_ok = g2_ok && tau_ok;
+    let freeze_blocked = req.freeze_gate_status == USF_FREEZE_GATE_STATUS;
+    // UI P7 nunca possui autoridade de execução real; G4 e G5 permanecem retidos fail-closed.
+    let g4_reason = if !g3_ok {
+        "Retido por falha anterior em G2/G3".to_string()
+    } else if freeze_blocked {
+        format!("{USF_FREEZE_GATE_BANNER} ({USF_FREEZE_GATE_STATUS})")
+    } else {
+        format!("{USF_UI_AUTHORITY_NOTICE} ({USF_POLICY_AUTHORITY_ID})")
+    };
+
+    let hold_reason = if req.safety_veto_active {
+        "SAFETY_VETO ativo (não sobreponível)".to_string()
+    } else if !consent_ok {
+        "REJECTED_INDETERMINATE: consent_scope ausente".to_string()
+    } else if !tau_ok {
+        format!(
+            "REJECTED_INDETERMINATE: tau={} (exige VERIFIED)",
+            req.epistemic_status.code()
+        )
+    } else if freeze_blocked {
+        format!("BLOCKED_FREEZE_GATE: {USF_FREEZE_GATE_BANNER}")
+    } else {
+        format!("HOLD: {USF_UI_AUTHORITY_NOTICE}")
+    };
+
+    vec![
+        ActionGateStageStatus {
+            stage: ActionGateStage::G0OpenAcPlus,
+            passed: true,
+            blocking_reason: None,
+        },
+        ActionGateStageStatus {
+            stage: ActionGateStage::G1PqcSignature,
+            passed: tau_ok,
+            blocking_reason: (!tau_ok).then(|| {
+                format!(
+                    "tau={} sem frescor criptográfico",
+                    req.epistemic_status.code()
+                )
+            }),
+        },
+        ActionGateStageStatus {
+            stage: ActionGateStage::G2SafetyPlane,
+            passed: g2_ok,
+            blocking_reason: if req.safety_veto_active {
+                Some("SAFETY_VETO ativo".to_string())
+            } else if !consent_ok {
+                Some("consent_scope ausente".to_string())
+            } else {
+                None
+            },
+        },
+        ActionGateStageStatus {
+            stage: ActionGateStage::G3PolicyEffectiveTrust,
+            passed: g3_ok,
+            blocking_reason: (!g3_ok).then(|| {
+                format!(
+                    "effective_trust bloqueado (tau={})",
+                    req.epistemic_status.code()
+                )
+            }),
+        },
+        ActionGateStageStatus {
+            stage: ActionGateStage::G4EvidenceCanary,
+            passed: false,
+            blocking_reason: Some(g4_reason),
+        },
+        ActionGateStageStatus {
+            stage: ActionGateStage::G5TeeZk,
+            passed: false,
+            blocking_reason: Some("Não executado: despacho bloqueado em G4/G_FAIL".to_string()),
+        },
+        ActionGateStageStatus {
+            stage: ActionGateStage::GFailHold,
+            passed: false,
+            blocking_reason: Some(hold_reason),
+        },
+    ]
 }
 
 /// Requisição de despacho / simulação no `ActionGate G1–G4` com validação *fail-closed*.
@@ -447,7 +751,18 @@ pub fn evaluate_model_registry_action(
 
     match req.operation {
         ModelRegistryOperation::Promote | ModelRegistryOperation::Pin => {
-            if req.freeze_gate_status == USF_FREEZE_GATE_STATUS {
+            if !req.epistemic_status.is_verified() {
+                ModelRegistryActionDecision {
+                    allowed: false,
+                    status_code: "BLOCKED_TAU_NOT_VERIFIED",
+                    reason_pt_br: format!(
+                        "ModelRegistry::{}('{}') bloqueado fail-closed: tau={} (exige VERIFIED antes das 2 etapas de promoção).",
+                        req.operation.code(),
+                        req.model_id,
+                        req.epistemic_status.code()
+                    ),
+                }
+            } else if req.freeze_gate_status == USF_FREEZE_GATE_STATUS {
                 ModelRegistryActionDecision {
                     allowed: false,
                     status_code: "BLOCKED_FREEZE_NOT_AUTHORIZED",
@@ -492,6 +807,387 @@ pub fn evaluate_model_registry_action(
             }
         }
     }
+}
+
+/// Categorias do Command Center (`Ctrl+K`) na TUI `S8`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CommandPaletteCategory {
+    Sessoes,
+    ActionGate,
+    WormGraph,
+    Modelos,
+    Contencao,
+    EvidenciaP2p,
+}
+
+impl CommandPaletteCategory {
+    pub const fn label_pt_br(self) -> &'static str {
+        match self {
+            Self::Sessoes => "Sessões",
+            Self::ActionGate => "ActionGate",
+            Self::WormGraph => "WormGraph",
+            Self::Modelos => "Modelos",
+            Self::Contencao => "Contenção",
+            Self::EvidenciaP2p => "Evidência/P2P",
+        }
+    }
+}
+
+/// Ações executáveis via Command Center (`Ctrl+K`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CommandPaletteAction {
+    SwitchSubView(UsfAgiSubView),
+    OpenModal(UsfAgiModalKind),
+    ToggleWormGraphNegFilter,
+    SelectPeerQuarantine,
+    ExportAgiJcs,
+}
+
+/// Entrada individual do Command Center (`Ctrl+K`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CommandPaletteEntry {
+    pub id: &'static str,
+    pub category: CommandPaletteCategory,
+    pub title_pt_br: &'static str,
+    pub shortcut_hint: &'static str,
+    pub action: CommandPaletteAction,
+}
+
+/// Catálogo canônico de comandos do Command Center (`Ctrl+K`) em `S8 · USF P7 Studio`.
+pub const CANONICAL_COMMAND_PALETTE_ENTRIES: [CommandPaletteEntry; 11] = [
+    CommandPaletteEntry {
+        id: "cmd-session-a1",
+        category: CommandPaletteCategory::Sessoes,
+        title_pt_br: "Sessão A1 · Cognição, Memória, DPG S1 & WormGraph",
+        shortcut_hint: "A1",
+        action: CommandPaletteAction::SwitchSubView(UsfAgiSubView::CognitionMemory),
+    },
+    CommandPaletteEntry {
+        id: "cmd-session-a2",
+        category: CommandPaletteCategory::Sessoes,
+        title_pt_br: "Sessão A2 · Execução, Funil ActionGate G0..G5 & Contenção",
+        shortcut_hint: "A2",
+        action: CommandPaletteAction::SwitchSubView(UsfAgiSubView::ExecutionContainment),
+    },
+    CommandPaletteEntry {
+        id: "cmd-session-a3",
+        category: CommandPaletteCategory::Sessoes,
+        title_pt_br: "Sessão A3 · Avaliação O-06 48/48, 12 Sinais AGITB, Xu-TGR & O-05",
+        shortcut_hint: "A3",
+        action: CommandPaletteAction::SwitchSubView(UsfAgiSubView::EvaluationFormalProofs),
+    },
+    CommandPaletteEntry {
+        id: "cmd-session-a4",
+        category: CommandPaletteCategory::Sessoes,
+        title_pt_br: "Sessão A4 · Governança ASI L7–L10, ModelRegistry & P2P P0–P8",
+        shortcut_hint: "A4",
+        action: CommandPaletteAction::SwitchSubView(UsfAgiSubView::AsiGovernanceFederation),
+    },
+    CommandPaletteEntry {
+        id: "cmd-actiongate-dispatch",
+        category: CommandPaletteCategory::ActionGate,
+        title_pt_br: "Abrir agi-dispatch-action · Despacho ActionGate G0..G5 + G_FAIL",
+        shortcut_hint: "t",
+        action: CommandPaletteAction::OpenModal(UsfAgiModalKind::ActionGateDispatch),
+    },
+    CommandPaletteEntry {
+        id: "cmd-wormgraph-neg",
+        category: CommandPaletteCategory::WormGraph,
+        title_pt_br: "Alternar filtro NEG no WormGraph + Timeline Causal JCS",
+        shortcut_hint: "n",
+        action: CommandPaletteAction::ToggleWormGraphNegFilter,
+    },
+    CommandPaletteEntry {
+        id: "cmd-model-promotion",
+        category: CommandPaletteCategory::Modelos,
+        title_pt_br: "Abrir agi-model-promotion · Promoção/Pin ModelRegistry (2 etapas)",
+        shortcut_hint: "p",
+        action: CommandPaletteAction::OpenModal(UsfAgiModalKind::ModelRegistryPromotePin),
+    },
+    CommandPaletteEntry {
+        id: "cmd-containment-control",
+        category: CommandPaletteCategory::Contencao,
+        title_pt_br: "Abrir agi-containment-control · Kill-Switch, Motivo & ACK != STOPPED",
+        shortcut_hint: "z",
+        action: CommandPaletteAction::OpenModal(UsfAgiModalKind::ContainmentKillSwitch),
+    },
+    CommandPaletteEntry {
+        id: "cmd-peer-quarantine",
+        category: CommandPaletteCategory::Contencao,
+        title_pt_br: "Quarentena de Peer P2P · Isolar nó em agi-containment-control",
+        shortcut_hint: "z",
+        action: CommandPaletteAction::SelectPeerQuarantine,
+    },
+    CommandPaletteEntry {
+        id: "cmd-evidence-inspector",
+        category: CommandPaletteCategory::EvidenciaP2p,
+        title_pt_br: "Abrir agi-evidence-inspector · Recibo JCS, PQC, C2PA/Rekor & ACAL",
+        shortcut_hint: "Enter",
+        action: CommandPaletteAction::OpenModal(UsfAgiModalKind::ReceiptProofAcalInspector),
+    },
+    CommandPaletteEntry {
+        id: "cmd-export-jcs",
+        category: CommandPaletteCategory::EvidenciaP2p,
+        title_pt_br: "Exportar snapshot determinístico RFC 8785 JCS (fail-closed)",
+        shortcut_hint: "e",
+        action: CommandPaletteAction::ExportAgiJcs,
+    },
+];
+
+/// Registro individual do filtro `DPG · S1 REJECTED_UNGROUNDED`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DpgS1RejectionEntry {
+    pub id: String,
+    pub claim_summary: String,
+    pub reason_code: String,
+    pub jcs_sha256: Option<String>,
+}
+
+/// Telemetria do portão `DPG · S1 REJECTED_UNGROUNDED` (inicia vazia sem dados fabricados).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DpgS1Telemetry {
+    pub rejected_ungrounded_count: usize,
+    pub entries: Vec<DpgS1RejectionEntry>,
+}
+
+impl DpgS1Telemetry {
+    pub fn record_rejection(
+        &mut self,
+        id: impl Into<String>,
+        claim_summary: impl Into<String>,
+        jcs_sha256: Option<String>,
+    ) {
+        self.rejected_ungrounded_count += 1;
+        self.entries.push(DpgS1RejectionEntry {
+            id: id.into(),
+            claim_summary: claim_summary.into(),
+            reason_code: "REJECTED_UNGROUNDED".to_string(),
+            jcs_sha256,
+        });
+    }
+}
+
+/// Nó da Timeline Causal JCS do `WormGraph` com suporte ao filtro `NEG`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WormGraphCausalNode {
+    pub node_id: &'static str,
+    pub is_neg: bool,
+    pub event_kind: &'static str,
+    pub summary_pt_br: &'static str,
+    pub jcs_ref: &'static str,
+}
+
+/// Timeline Causal JCS canônica do `WormGraph` em `S8` (com eventos normais e negativos `NEG`).
+pub const CANONICAL_WORMGRAPH_CAUSAL_TIMELINE: [WormGraphCausalNode; 4] = [
+    WormGraphCausalNode {
+        node_id: "WG-JCS-001",
+        is_neg: false,
+        event_kind: "RECEIPT_ANCHORED",
+        summary_pt_br: "Âncora causal JCS RFC 8785 validada em cadeia WORM",
+        jcs_ref: "jcs:timeline:001",
+    },
+    WormGraphCausalNode {
+        node_id: "WG-NEG-017",
+        is_neg: true,
+        event_kind: "NEG_RC4_PROVENANCE",
+        summary_pt_br: "Vetor NEG-017: bloqueio fail-closed de proveniência RC4 não recuperada",
+        jcs_ref: "jcs:timeline:neg-017",
+    },
+    WormGraphCausalNode {
+        node_id: "WG-NEG-DPG-S1",
+        is_neg: true,
+        event_kind: "DPG_S1_REJECTED_UNGROUNDED",
+        summary_pt_br: "Filtro DPG · S1 rejeitou afirmação sem lastro criptográfico verificável",
+        jcs_ref: "jcs:timeline:neg-dpg-s1",
+    },
+    WormGraphCausalNode {
+        node_id: "WG-JCS-004",
+        is_neg: false,
+        event_kind: "CONTAINMENT_EPOCH_SEALED",
+        summary_pt_br: "Epoch monotônico de contenção selado na trilha WORM",
+        jcs_ref: "jcs:timeline:004",
+    },
+];
+
+/// Resumo de prontidão de auditoria (`O-06 48/48`, `12 Sinais AGITB`, `Xu-TGR`, `O-05`).
+/// Inicia sem valores sintéticos (`verified = 0`, `O-05`/`Xu-TGR` não medidos).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgiAuditReadinessSummary {
+    pub o06_verified: u8,
+    pub o06_total: u8,
+    pub agitb_signals_observed: u8,
+    pub agitb_signals_total: u8,
+    pub xu_tgr_status: String,
+    pub o05_reproduction_status: String,
+}
+
+impl Default for AgiAuditReadinessSummary {
+    fn default() -> Self {
+        Self {
+            o06_verified: 0,
+            o06_total: O06_CHECKLIST_TOTAL,
+            agitb_signals_observed: 0,
+            agitb_signals_total: AGITB_SIGNALS_TOTAL,
+            xu_tgr_status: "não medido (HOLD)".to_string(),
+            o05_reproduction_status: "aguardando evidência independente".to_string(),
+        }
+    }
+}
+
+impl AgiAuditReadinessSummary {
+    pub const fn is_o06_complete(&self) -> bool {
+        self.o06_verified == self.o06_total && self.o06_total == O06_CHECKLIST_TOTAL
+    }
+}
+
+/// Controle de 2 etapas para o modal `agi-model-promotion`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ModelPromotionTwoStepState {
+    #[default]
+    Step1GateAndDiffCheck,
+    Step2ConfirmDialogArmed,
+}
+
+impl ModelPromotionTwoStepState {
+    pub const fn label_pt_br(self) -> &'static str {
+        match self {
+            Self::Step1GateAndDiffCheck => {
+                "Etapa 1/2 · Verificação O-06 (48/48) + Freeze Gate + Hash Delta Diff"
+            }
+            Self::Step2ConfirmDialogArmed => {
+                "Etapa 2/2 · ConfirmDialog explícito (bloqueado se tau != VERIFIED ou Freeze Gate)"
+            }
+        }
+    }
+}
+
+/// Fronteira híbrida P2P (`P3`): Native Full Node / Daemon vs. Browser Node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum P2pNodeBoundary {
+    #[default]
+    NativeFullNodeDaemon,
+    BrowserNodeOutboundOnly,
+}
+
+impl P2pNodeBoundary {
+    pub const fn label_pt_br(self) -> &'static str {
+        match self {
+            Self::NativeFullNodeDaemon => USF_NATIVE_NODE_LABEL,
+            Self::BrowserNodeOutboundOnly => "Browser Node (somente saída WebRTC/WebTransport)",
+        }
+    }
+}
+
+/// Estado fail-closed de admissão P2P (`P0`, invariantes `I-01` e `I-02`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct P2pAdmissionStatus {
+    pub did_ed25519_verified: bool,
+    pub mandate_ttl_valid: bool,
+    pub bitstring_status_checked: bool,
+    /// Invariante `I-01`: conexão de rede nunca implica autorização.
+    pub connection_implies_auth: bool,
+}
+
+/// Transparência de transporte e NAT (`P2`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct P2pNatTransportStatus {
+    pub relay_v2_dcutr_enabled: bool,
+    pub symmetric_nat_hole_punch_limit_exposed: bool,
+    pub webrtc_oob_sdp_signed_only: bool,
+}
+
+impl Default for P2pNatTransportStatus {
+    fn default() -> Self {
+        Self {
+            relay_v2_dcutr_enabled: true,
+            symmetric_nat_hole_punch_limit_exposed: true,
+            webrtc_oob_sdp_signed_only: true,
+        }
+    }
+}
+
+/// Contrato do protocolo de jobs distribuídos P2P (`P4–P5`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct P2pJobProtocolStatus {
+    pub protocol_id: String,
+    pub pipeline: String,
+    pub gated_by_action_gate: bool,
+    pub aead_profile: String,
+}
+
+impl Default for P2pJobProtocolStatus {
+    fn default() -> Self {
+        Self {
+            protocol_id: ARKHE_JOB_PROTOCOL_V01.to_string(),
+            pipeline: "check_address -> call_token -> dispatch".to_string(),
+            gated_by_action_gate: true,
+            aead_profile: "XChaCha20-Poly1305 + BLAKE3-256".to_string(),
+        }
+    }
+}
+
+/// Registro real de peer P2P (jamais populado com peers sintéticos — invariante `I-11`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct P2pPeerRecord {
+    pub peer_id: String,
+    pub did: String,
+    pub quarantined: bool,
+    pub verified_handshake: bool,
+}
+
+/// Estado honesto da malha P2P `P0–P8` na TUI `S8` (`I-11`: `0` peers mockados por padrão).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct P2pFabricState {
+    pub boundary: P2pNodeBoundary,
+    pub peers: Vec<P2pPeerRecord>,
+    pub quarantined_peers: Vec<String>,
+    pub admission: P2pAdmissionStatus,
+    pub transport: P2pNatTransportStatus,
+    pub job_protocol: P2pJobProtocolStatus,
+}
+
+impl P2pFabricState {
+    #[must_use]
+    pub fn honest_default() -> Self {
+        Self::default()
+    }
+
+    #[must_use]
+    pub fn active_peer_count(&self) -> usize {
+        self.peers.iter().filter(|p| !p.quarantined).count()
+    }
+
+    pub fn quarantine_peer(&mut self, peer_id: &str) {
+        for peer in &mut self.peers {
+            if peer.peer_id == peer_id {
+                peer.quarantined = true;
+            }
+        }
+        if !self.quarantined_peers.iter().any(|p| p == peer_id) {
+            self.quarantined_peers.push(peer_id.to_string());
+        }
+    }
+}
+
+/// Valida os invariantes `I-01` (conexão nunca implica autorização) e `I-11` (zero peers mockados).
+pub fn validate_p2p_honesty(state: &P2pFabricState) -> Result<(), &'static str> {
+    if state.admission.connection_implies_auth {
+        return Err("I-01 violado: conexão P2P não pode implicar autorização");
+    }
+    for peer in &state.peers {
+        let id_lower = peer.peer_id.to_ascii_lowercase();
+        if id_lower.contains("mock") || id_lower.contains("fake") || id_lower.contains("dummy") {
+            return Err("I-11 violado: peer P2P sintético/mockado detectado");
+        }
+    }
+    if !state.job_protocol.gated_by_action_gate {
+        return Err("P5 violado: ARKHE-JOB-PROTOCOL-v0.1 deve passar pelo ActionGate");
+    }
+    Ok(())
 }
 
 /// Entrada canônica exibida nas 4 sub-telas da AGI e inspecionada no modal `Enter`.
@@ -1022,5 +1718,107 @@ mod tests {
             filtered_items: vec![CANONICAL_AGI_ITEMS[0].to_snapshot()],
         };
         assert!(validate_agi_jcs_payload(&valid_payload).is_ok());
+    }
+
+    #[test]
+    fn containment_requires_reason_verified_tau_and_enforces_ack_not_stopped() {
+        let missing_reason = evaluate_containment_request(&AgiContainmentRequest {
+            operation: AgiContainmentOperation::PeerQuarantine,
+            stage: ContainmentStage::Stage3PeerQuarantine,
+            target: "did:arkhe:peer-01".to_string(),
+            reason: "   ".to_string(),
+            epistemic_status: AgiEpistemicStatus::Verified,
+            worker_state: WorkerSuspensionState::AckReceivedNotStopped,
+        });
+        assert!(!missing_reason.allowed);
+        assert_eq!(missing_reason.status_code, "REJECTED_MISSING_REASON");
+        assert!(!missing_reason.worker_stopped);
+
+        let unverified_tau = evaluate_containment_request(&AgiContainmentRequest {
+            operation: AgiContainmentOperation::InterruptAuthority,
+            stage: ContainmentStage::Stage4GlobalKillSwitch,
+            target: "agi-exec-9914".to_string(),
+            reason: "Deriva crítica detectada".to_string(),
+            epistemic_status: AgiEpistemicStatus::Hold,
+            worker_state: WorkerSuspensionState::AckReceivedNotStopped,
+        });
+        assert!(!unverified_tau.allowed);
+        assert_eq!(unverified_tau.status_code, "BLOCKED_TAU_NOT_VERIFIED");
+        assert!(!unverified_tau.worker_stopped);
+
+        let ack_only = evaluate_containment_request(&AgiContainmentRequest {
+            operation: AgiContainmentOperation::InterruptAuthority,
+            stage: ContainmentStage::Stage4GlobalKillSwitch,
+            target: "agi-exec-9914".to_string(),
+            reason: "Incidente confirmado".to_string(),
+            epistemic_status: AgiEpistemicStatus::Verified,
+            worker_state: WorkerSuspensionState::AckReceivedNotStopped,
+        });
+        assert!(ack_only.allowed);
+        assert!(
+            !ack_only.worker_stopped,
+            "ACK recebido nunca equivale a STOPPED"
+        );
+        assert!(ack_only.reason_pt_br.contains("ACK != STOPPED"));
+    }
+
+    #[test]
+    fn model_registry_blocks_promote_and_pin_when_tau_not_verified() {
+        let valid_digest = sha256_digest(b"arkhe-agi-model-v2");
+        for tau in [
+            AgiEpistemicStatus::Hold,
+            AgiEpistemicStatus::Missing,
+            AgiEpistemicStatus::Expired,
+            AgiEpistemicStatus::Invalid,
+        ] {
+            let dec = evaluate_model_registry_action(&ModelRegistryActionRequest {
+                operation: ModelRegistryOperation::Promote,
+                model_id: "arkhe-agi-core-v1".to_string(),
+                digest_sha256: valid_digest.clone(),
+                epistemic_status: tau,
+                freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
+            });
+            assert!(!dec.allowed);
+            assert_eq!(dec.status_code, "BLOCKED_TAU_NOT_VERIFIED");
+        }
+    }
+
+    #[test]
+    fn p2p_fabric_defaults_to_zero_mocked_peers_and_validates_i01_i11() {
+        let mut p2p = P2pFabricState::honest_default();
+        assert_eq!(p2p.peers.len(), 0);
+        assert_eq!(p2p.active_peer_count(), 0);
+        assert!(!p2p.admission.connection_implies_auth);
+        assert!(p2p.transport.symmetric_nat_hole_punch_limit_exposed);
+        assert_eq!(p2p.job_protocol.protocol_id, ARKHE_JOB_PROTOCOL_V01);
+        assert!(validate_p2p_honesty(&p2p).is_ok());
+
+        p2p.peers.push(P2pPeerRecord {
+            peer_id: "mock-peer-01".to_string(),
+            did: "did:key:mock".to_string(),
+            quarantined: false,
+            verified_handshake: false,
+        });
+        assert!(validate_p2p_honesty(&p2p).is_err());
+    }
+
+    #[test]
+    fn action_gate_funnel_covers_g0_to_g5_and_g_fail_hold() {
+        let stages = evaluate_action_gate_funnel(&ActionGateDispatchRequest {
+            action_id: "act-funnel".to_string(),
+            consent_scope: Some("lgpd.audit.read".to_string()),
+            safety_veto_active: false,
+            epistemic_status: AgiEpistemicStatus::Hold,
+            freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
+        });
+        assert_eq!(stages.len(), 7);
+        assert_eq!(stages[0].stage, ActionGateStage::G0OpenAcPlus);
+        assert_eq!(stages[5].stage, ActionGateStage::G5TeeZk);
+        assert_eq!(stages[6].stage, ActionGateStage::GFailHold);
+        assert!(!stages[6].passed);
+        assert!(stages[6]
+            .blocking_reason
+            .as_deref()
+            .is_some_and(|r| r.contains("tau=HOLD")));
     }
 }

@@ -2,7 +2,7 @@
 
 Valida o contrato normativo da Frente 1 (Henke et al., Nature Physics 2026,
 doi:10.1038/s41567-026-03508-9) em Python puro (zero dependências externas):
-- referência a ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1 (`FABRICATED_DEVICE_MEASURED`);
+- referência a ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2 (`FABRICATED_DEVICE_MEASURED`);
 - aparato JEOL JEM-F200 (80 keV, grade |L>, |R>, fibra 780HP, janela 5 ns);
 - separação obrigatória entre `bell_fidelity_raw` e `bell_fidelity_coherence_corrected`;
 - invariantes da matriz densidade 4x4 reconstruída por MCMC (hermiticidade,
@@ -28,7 +28,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-EXP-TEM-ENTANGLEMENT-CONTRACT-v0.1.json")
 
 EXPECTED_CONTRACT_ID = "ARKHE-EXP-TEM-ENTANGLEMENT-CONTRACT-v0.1"
-EXPECTED_EVIDENCE_CONTRACT_ID = "ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1"
+EXPECTED_EVIDENCE_CONTRACT_ID = "ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2"
 EXPECTED_EVIDENCE_TIER = "FABRICATED_DEVICE_MEASURED"
 EXPECTED_DOI = "10.1038/s41567-026-03508-9"
 EXPECTED_PROSPECTIVE_KEYS: tuple[str, ...] = (

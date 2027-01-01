@@ -33,6 +33,7 @@ on:
       - 'scripts/verify_agi_go_f0_readiness.py'
       - 'scripts/verify_android17_homologation_envelope.py'
       - 'scripts/verify_android17_phase1_gate.py'
+      - 'scripts/verify_android17_spt_txn_and_bridge.py'
       - 'scripts/verify_aos_homologation_package.py'
       - 'scripts/verify_aos_pqc_transition_policy.py'
       - 'scripts/verify_arkhe_biomedical_contracts.py'
@@ -77,6 +78,7 @@ on:
       - 'scripts/verify_agi_go_f0_readiness.py'
       - 'scripts/verify_android17_homologation_envelope.py'
       - 'scripts/verify_android17_phase1_gate.py'
+      - 'scripts/verify_android17_spt_txn_and_bridge.py'
       - 'scripts/verify_aos_homologation_package.py'
       - 'scripts/verify_aos_pqc_transition_policy.py'
       - 'scripts/verify_arkhe_biomedical_contracts.py'
@@ -188,6 +190,9 @@ jobs:
 
       - name: Run Android 17 homologation envelope verifier self-test (fail-closed)
         run: python3 -O scripts/verify_android17_homologation_envelope.py --self-test --json
+
+      - name: Run Android 17 SPT-Txn and AOS bridge verifier self-test (fail-closed)
+        run: python3 -O scripts/verify_android17_spt_txn_and_bridge.py --self-test --json
 
       - name: Run GM45K read-only inventory verifier self-test (fail-closed)
         run: python3 -O scripts/verify_gm45k_readonly_inventory.py --self-test --json

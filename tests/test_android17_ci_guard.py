@@ -41,6 +41,7 @@ GM45K_WORKFLOW_PATH_GLOB = "tests/test_gm45k*.py"
 REQUIRED_VALIDATOR_SCRIPTS: tuple[str, ...] = (
     "scripts/verify_android17_homologation_envelope.py",
     "scripts/verify_android17_phase1_gate.py",
+    "scripts/verify_android17_spt_txn_and_bridge.py",
     "scripts/verify_gm45k_readonly_inventory.py",
 )
 REQUIRED_ANDROID17_GATE_CMD = "python3 -O scripts/verify_android17_phase1_gate.py --json"
@@ -50,6 +51,9 @@ REQUIRED_ANDROID17_SELF_TEST_CMD = (
 REQUIRED_ANDROID17_HOMOLOGATION_ENVELOPE_SELF_TEST_CMD = (
     "python3 -O scripts/verify_android17_homologation_envelope.py --self-test --json"
 )
+REQUIRED_ANDROID17_SPT_TXN_SELF_TEST_CMD = (
+    "python3 -O scripts/verify_android17_spt_txn_and_bridge.py --self-test --json"
+)
 REQUIRED_GM45K_SELF_TEST_CMD = (
     "python3 -O scripts/verify_gm45k_readonly_inventory.py --self-test --json"
 )
@@ -57,6 +61,7 @@ REQUIRED_CONTRACTS_GUARD_OPTIMIZED_COMMANDS: tuple[str, ...] = (
     REQUIRED_ANDROID17_GATE_CMD,
     REQUIRED_ANDROID17_SELF_TEST_CMD,
     REQUIRED_ANDROID17_HOMOLOGATION_ENVELOPE_SELF_TEST_CMD,
+    REQUIRED_ANDROID17_SPT_TXN_SELF_TEST_CMD,
     REQUIRED_GM45K_SELF_TEST_CMD,
 )
 
@@ -413,6 +418,50 @@ def test_contracts_guard_runs_android17_homologation_envelope_self_test_optimize
     assert payload.get("passed") is True
     assert payload.get("python_optimize") is True
     assert payload.get("self_test_summary", {}).get("negative_vectors", 0) >= 8
+
+
+def test_contracts_guard_runs_android17_spt_txn_verifier_self_test_optimized() -> None:
+    """Exige `verify_android17_spt_txn_and_bridge.py --self-test --json` sob `python3 -O` em `contracts-guard.yml`."""
+    workflow_text = CONTRACTS_GUARD_WORKFLOW.read_text(encoding="utf-8")
+    run_commands = _extract_job_run_commands(workflow_text, "contracts-guard")
+
+    assert REQUIRED_ANDROID17_SPT_TXN_SELF_TEST_CMD in run_commands, (
+        "FAIL_CLOSED: job `contracts-guard` em .github/workflows/contracts-guard.yml deve "
+        f"executar `{REQUIRED_ANDROID17_SPT_TXN_SELF_TEST_CMD}` "
+        f"(comandos encontrados: {run_commands!r})."
+    )
+
+    commented_out = workflow_text.replace(
+        f"run: {REQUIRED_ANDROID17_SPT_TXN_SELF_TEST_CMD}",
+        f"# run: {REQUIRED_ANDROID17_SPT_TXN_SELF_TEST_CMD}",
+    )
+    assert REQUIRED_ANDROID17_SPT_TXN_SELF_TEST_CMD not in _extract_job_run_commands(
+        commented_out, "contracts-guard"
+    ), (
+        "FAIL_CLOSED: mutação negativa inválida — comentar o passo `--self-test` de "
+        "`verify_android17_spt_txn_and_bridge.py` deve falhar a verificação."
+    )
+
+    script_path = REPO_ROOT / "scripts/verify_android17_spt_txn_and_bridge.py"
+    proc = subprocess.run(
+        [sys.executable, "-O", str(script_path), "--self-test", "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, (
+        f"FAIL_CLOSED: `{REQUIRED_ANDROID17_SPT_TXN_SELF_TEST_CMD}` falhou "
+        f"(rc={proc.returncode}): stdout={proc.stdout!r} stderr={proc.stderr!r}"
+    )
+
+    payload = json.loads(proc.stdout)
+    assert payload.get("passed") is True
+    assert payload.get("python_optimize") is True
+    summary = payload.get("self_test_summary", {})
+    assert summary.get("total_vectors", 0) >= 10
+    assert summary.get("positive_vectors", 0) >= 2
+    assert summary.get("negative_vectors", 0) >= 8
+    assert summary.get("passed_vectors") == summary.get("total_vectors")
 
 
 def test_python_lint_contract_suites_covers_all_android_and_gm45k_suites_on_disk() -> None:

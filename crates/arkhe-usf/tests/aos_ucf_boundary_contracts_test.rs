@@ -2329,7 +2329,6 @@ const UCF_BASELINE_STATUS_REL_PATH: &str = "../../docs/contracts/AOS-UCF-BASELIN
 const CONTRACTS_GUARD_WORKFLOW_REL_PATH: &str = "../../.github/workflows/contracts-guard.yml";
 const PQC_TRANSITION_POLICY_ID: &str =
     "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json";
-
 fn validate_ucf_baseline_pqc_policy_ref(baseline: &Value) -> Result<(), String> {
     let pqc_ref = baseline
         .get("pqc_transition_policy_ref")
@@ -2341,6 +2340,7 @@ fn validate_ucf_baseline_pqc_policy_ref(baseline: &Value) -> Result<(), String> 
     for (field, expected) in [
         ("contract_id", "AOS-PQC-TRANSITION-POLICY-v0.1"),
         ("consumption_mode", "IMMUTABLE_REFERENCE_ONLY"),
+        ("canonical_schema_id", PQC_TRANSITION_POLICY_ID),
         (
             "canonical_path",
             "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
@@ -2363,6 +2363,12 @@ fn validate_ucf_baseline_pqc_policy_ref(baseline: &Value) -> Result<(), String> 
                 "FAIL_CLOSED: pqc_transition_policy_ref.{field} divergente em AOS-UCF-BASELINE-STATUS.json (esperado '{expected}')"
             ));
         }
+    }
+    if pqc_ref.get("redefined").and_then(Value::as_bool) != Some(false) {
+        return Err(
+            "FAIL_CLOSED: pqc_transition_policy_ref.redefined deve ser false em AOS-UCF-BASELINE-STATUS.json"
+                .to_string(),
+        );
     }
     Ok(())
 }
@@ -2771,6 +2777,7 @@ fn ucf_adapter_interface_contract_enforces_p0_p10_m01_m20_req001_015_and_non_dup
         "docs/contracts/**",
         "docs/contracts/AOS-PQC-TRANSITION-POLICY-*",
         "scripts/verify_aos_pqc_transition_policy.py",
+        "tests/test_ucf_semantic_arbitration_contract.py",
         "tools/scripts/verify_aos_json_c14n_1.py",
         "tools/scripts/verify_aos_ucf_s0_s9.py",
         "crates/arkhe-usf/**",

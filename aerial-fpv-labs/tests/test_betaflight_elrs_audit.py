@@ -505,3 +505,79 @@ def test_invalid_env_binary_fails_closed(
     assert exit_code == 2
     assert captured.out == ""
     assert "FAIL_CLOSED" in captured.err
+
+
+def test_adversarial_multi_arm_inverted_dir_always_armed_and_low_vbat() -> None:
+    """Rejeita os 5 vetores BF-ARM-MULTI-01..02, BF-ARM-RANGE-03, BF-ARM-DIR-04 e BF-VBAT-05."""
+    # BF-ARM-MULTI-01: múltiplos slots ARM ativos em AUX1.
+    multi_arm_same_aux = VALID_5INCH_6S_DIFF_ALL + "\naux 3 0 0 1300 1700 0 0\n"
+    res_multi_same = audit_flight_config(multi_arm_same_aux, _valid_elrs_profile_dict())
+    assert res_multi_same.passed is False
+    assert res_multi_same.betaflight_summary["arm_on_aux1"] is False
+    assert "BF_AUX_ARM_MULTIPLE_SLOTS" in res_multi_same.failed_rule_ids
+
+    # BF-ARM-MULTI-02: slot ARM em AUX1 + slot ARM secundário em AUX2.
+    multi_arm_other_aux = VALID_5INCH_6S_DIFF_ALL + "\naux 3 0 1 1700 2100 0 0\n"
+    res_multi_other = audit_flight_config(multi_arm_other_aux, _valid_elrs_profile_dict())
+    assert res_multi_other.passed is False
+    assert res_multi_other.betaflight_summary["arm_on_aux1"] is False
+    assert "BF_AUX_ARM_MULTIPLE_SLOTS" in res_multi_other.failed_rule_ids
+
+    # BF-ARM-RANGE-03: faixas always-armed (900..2100 e 1000..2000).
+    for arm_line in ("aux 0 0 0 900 2100 0 0", "aux 0 0 0 1000 2000 0 0"):
+        always_armed = VALID_5INCH_6S_DIFF_ALL.replace("aux 0 0 0 1700 2100 0 0", arm_line)
+        res_always = audit_flight_config(always_armed, _valid_elrs_profile_dict())
+        assert res_always.passed is False
+        assert res_always.betaflight_summary["arm_on_aux1"] is False
+        assert "BF_AUX_ARM_ALWAYS_ARMED" in res_always.failed_rule_ids
+
+    # BF-ARM-DIR-04: lógica invertida (dir=1) preservada em AuxRule e reprovada na auditoria.
+    inverted_arm = VALID_5INCH_6S_DIFF_ALL.replace(
+        "aux 0 0 0 1700 2100 0 0",
+        "aux 0 0 0 1700 2100 1 0",
+    )
+    parsed_inv = parse_betaflight_diff(inverted_arm)
+    arm_rule = next(r for r in parsed_inv.aux_rules if r.slot_index == 0)
+    assert arm_rule.dir == 1
+
+    res_inv = audit_flight_config(inverted_arm, _valid_elrs_profile_dict())
+    assert res_inv.passed is False
+    assert res_inv.betaflight_summary["arm_on_aux1"] is False
+    assert "BF_AUX_ARM_INVERTED_LOGIC" in res_inv.failed_rule_ids
+
+    # `dir` fora de {0, 1} deve falhar no parser com BF_PARSE_ERROR.
+    invalid_dir = VALID_5INCH_6S_DIFF_ALL.replace(
+        "aux 0 0 0 1700 2100 0 0",
+        "aux 0 0 0 1700 2100 2 0",
+    )
+    with pytest.raises(ValueError, match="BF_PARSE_ERROR"):
+        parse_betaflight_diff(invalid_dir)
+
+    # BF-VBAT-05: limites de célula VBAT inseguros ou incoerentes.
+    bad_vbat_diffs = [
+        VALID_5INCH_6S_DIFF_ALL.replace(
+            "set vbat_min_cell_voltage = 350",
+            "set vbat_min_cell_voltage = 250",
+        ),
+        VALID_5INCH_6S_DIFF_ALL + "\nset vbat_warning_cell_voltage = 320\n",
+        VALID_5INCH_6S_DIFF_ALL + "\nset vbat_warning_cell_voltage = 340\n",
+        VALID_5INCH_6S_DIFF_ALL.replace(
+            "set vbat_min_cell_voltage = 350",
+            "set vbat_min_cell_voltage = INVALID",
+        ),
+    ]
+    for bad_vbat in bad_vbat_diffs:
+        res_vbat = audit_flight_config(bad_vbat, _valid_elrs_profile_dict())
+        assert res_vbat.passed is False
+        assert "BF_VBAT_CELL_LIMITS" in res_vbat.failed_rule_ids
+
+    # Borda válida (min=300, warning=330) deve aprovar.
+    valid_vbat_boundary = (
+        VALID_5INCH_6S_DIFF_ALL.replace(
+            "set vbat_min_cell_voltage = 350",
+            "set vbat_min_cell_voltage = 300",
+        )
+        + "\nset vbat_warning_cell_voltage = 330\n"
+    )
+    res_ok = audit_flight_config(valid_vbat_boundary, _valid_elrs_profile_dict())
+    assert res_ok.passed is True

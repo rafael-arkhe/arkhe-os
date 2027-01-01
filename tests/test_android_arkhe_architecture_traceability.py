@@ -2121,3 +2121,79 @@ def test_fails_closed_when_stale_tr_b02_or_section_8_4_reintroduced(tmp_path: Pa
     matrix_copy.write_text(stale_count_sec_8_4, encoding="utf-8")
     with pytest.raises(ValueError, match="contagem exata de contratos registrados divergente"):
         validate_root_docs_registered_contracts_and_tr_b02_parity(tmp_path)
+
+
+def test_architecture_and_matrix_reference_homologation_envelope_cli_verifier() -> None:
+    """Teste consumidor: garante referência canônica ao verificador CLI offline em AND-B15/AND-B16, AND-TR-B15/Seção 8.4 e registro JSON."""
+    verifier_rel = "scripts/verify_android17_homologation_envelope.py"
+    expected_self_test_cmd = f"python3 -O {verifier_rel} --self-test --json"
+    assert (REPO_ROOT / verifier_rel).is_file()
+
+    # 1. Arquitetura: tabela de bloqueios AND-B15 e AND-B16 preservando OPEN_BLOCKER e travas
+    arch_text = (REPO_ROOT / ARCH_REL_PATH).read_text(encoding="utf-8")
+    b15_lines = [line for line in arch_text.splitlines() if line.startswith("| `AND-B15` |")]
+    b16_lines = [line for line in arch_text.splitlines() if line.startswith("| `AND-B16` |")]
+    assert len(b15_lines) == 1, "FAIL_CLOSED: linha única de AND-B15 ausente na arquitetura"
+    assert len(b16_lines) == 1, "FAIL_CLOSED: linha única de AND-B16 ausente na arquitetura"
+
+    assert "`OPEN_BLOCKER`" in b15_lines[0]
+    assert verifier_rel in b15_lines[0]
+    assert expected_self_test_cmd in b15_lines[0]
+
+    assert "`OPEN_BLOCKER`" in b16_lines[0]
+    assert verifier_rel in b16_lines[0]
+    assert expected_self_test_cmd in b16_lines[0]
+    assert f"python3 -O {verifier_rel} --envelope" in b16_lines[0]
+    assert "--json" in b16_lines[0]
+
+    # 2. Matriz de rastreabilidade: AND-TR-B15 e Seção 8.4 preservando OPEN_BLOCKER e travas
+    matrix_text = (REPO_ROOT / MATRIX_REL_PATH).read_text(encoding="utf-8")
+    tr_b15_lines = [
+        line for line in matrix_text.splitlines() if line.startswith("| `AND-TR-B15` |")
+    ]
+    assert len(tr_b15_lines) == 1, "FAIL_CLOSED: linha única de AND-TR-B15 ausente na matriz"
+    assert "`OPEN_BLOCKER`" in tr_b15_lines[0]
+    assert verifier_rel in tr_b15_lines[0]
+    assert expected_self_test_cmd in tr_b15_lines[0]
+    assert f"python3 -O {verifier_rel} --envelope" in tr_b15_lines[0]
+    assert "--json" in tr_b15_lines[0]
+
+    sec_8_4_marker = "### 8.4 Próximo Artefato Recomendado"
+    sec_9_marker = "## 9. Preservação de Travas e Veredito Consolidado"
+    sec_8_4_idx = matrix_text.find(sec_8_4_marker)
+    sec_9_idx = matrix_text.find(sec_9_marker)
+    assert sec_8_4_idx != -1 and sec_9_idx > sec_8_4_idx
+    sec_8_4_block = matrix_text[sec_8_4_idx:sec_9_idx]
+    assert verifier_rel in sec_8_4_block
+    assert expected_self_test_cmd in sec_8_4_block
+    assert f"python3 -O {verifier_rel} --envelope" in sec_8_4_block
+    assert "--json" in sec_8_4_block
+
+    # 3. Registro JSON: metadado verifier_cli em documents.homologation_envelope_schema
+    registry = json.loads((REPO_ROOT / ID_REGISTRY_REL_PATH).read_text(encoding="utf-8"))
+    hom_entry = registry["documents"]["homologation_envelope_schema"]
+    verifier_cli = hom_entry.get("verifier_cli")
+    assert isinstance(verifier_cli, dict), (
+        "FAIL_CLOSED: metadado `verifier_cli` ausente em documents.homologation_envelope_schema"
+    )
+    assert verifier_cli.get("path") == verifier_rel
+    assert verifier_cli.get("self_test_command") == expected_self_test_cmd
+    envelope_cmd = verifier_cli.get("envelope_command", "")
+    assert "python3 -O" in envelope_cmd
+    assert verifier_rel in envelope_cmd
+    assert "--envelope" in envelope_cmd
+    assert "--json" in envelope_cmd
+
+    # 4. Preservação explícita das 4 travas centrais nos artefatos-raiz
+    for lock in (
+        "HOMOLOGATION_NOT_ESTABLISHED",
+        "DEVICE_TARGET_NOT_SELECTED",
+        "IMPLEMENTATION_NOT_AUTHORIZED",
+        "FREEZE_NOT_AUTHORIZED",
+    ):
+        assert lock in arch_text
+        assert lock in matrix_text
+    assert registry["epistemic_locks"]["homologation"] == "HOMOLOGATION_NOT_ESTABLISHED"
+    assert registry["epistemic_locks"]["device_target"] == "DEVICE_TARGET_NOT_SELECTED"
+    assert registry["epistemic_locks"]["implementation"] == "IMPLEMENTATION_NOT_AUTHORIZED"
+    assert registry["epistemic_locks"]["freeze"] == "FREEZE_NOT_AUTHORIZED"

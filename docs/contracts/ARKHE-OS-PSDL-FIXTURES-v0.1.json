@@ -1387,7 +1387,7 @@
       "version_profile": "Modbus Messaging on TCP/IP v1.1b3",
       "domain": "UCF-OT",
       "layer": "P5",
-      "declaration_digest": "sha256:aa8bfa12f0b765eb18ea177f759add5974fe547165c38d6e548bc80b3545f700",
+      "declaration_digest": "sha256:0a5c9e47c8249bb5731fee6b8124b3b479d289c34c439c6378cc8ffa46d64928",
       "epistemic_boundary": {
         "promoted_to_verified": false,
         "grants_arkhe_authority": false,
@@ -1396,16 +1396,18 @@
           "MODBUS_TCP_WRITE_RESPONSE_DOES_NOT_PROVE_PHYSICAL_ACTUATION_FINALITY",
           "MODBUS_TCP_UNIT_ID_OR_IP_DOES_NOT_GRANT_ARKHE_AUTHORITY",
           "MODBUS_TCP_R4_EFFECT_REQUIRES_FINALIZED_AND_INDEPENDENT_CONFIRMATION_UCF_I30",
-          "MODBUS_TCP_PARTITION_OMISSION_TRIGGERS_DENY_BY_OMISSION_WITH_QUORUM_UCF_I33_I34"
+          "MODBUS_TCP_PARTITION_OMISSION_TRIGGERS_DENY_BY_OMISSION_WITH_QUORUM_UCF_I33_I34",
+          "MODBUS_AUDP_RTU_DOES_NOT_CONFER_AUTHENTICITY_TRUST_NO_ANCHOR_UCF_I35",
+          "MODBUS_AUDP_RTU_DOES_NOT_PREVENT_SPOOFING_OR_REPLAY_OR_GRANT_R3_R4_FINALIZED_UCF_I30"
         ],
         "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
         "freeze_lock": "FREEZE_NOT_AUTHORIZED"
       },
       "semantic_claims": {
         "identity_semantics": "Endereço IP, Unit Identifier e gateway Modbus TCP (P5) vinculados via AOS-IDENTITY-BINDING-001; modo inicial estritamente observação (leitura); sem autoridade Arkhe.",
-        "delivery_semantics": "Semântica declarada AT_LEAST_ONCE sobre TCP/MBAP sem criptografia nativa; ack_implies_finality=NEVER.",
-        "finality_semantics": "ACKNOWLEDGED (NEVER) via eco de escrita de registrador/bobina Modbus TCP jamais promove automaticamente a VERIFIED ou COMPLETED sob AOS-EFFECT-001. Para operações classe R4, exige estritamente FINALIZED com confirmação independente (UCF-I30).",
-        "failure_semantics": "Timeout de transação MBAP, exceção de CLP ou desconexão pós-despacho permanece estritamente UNCONFIRMED até reconciliação física explícita sob AOS-RECOVERY-001. Sob partição de rede ou omissão de frescor/revogação, aplica DENY_BY_OMISSION (max_staleness=0) e exige quórum explícito (UCF-I33..I34).",
+        "delivery_semantics": "Semântica declarada AT_LEAST_ONCE sobre TCP/MBAP sem criptografia nativa; ack_implies_finality=NEVER. Perfil de referência Modbus AUDP ↔ RTU (UDP + CRC-16 + Transaction ID 16-bit + exponential backoff A_max = 2; Zhao et al., Sensors 2025, 25(13), 3861, doi:10.3390/s25133861) mitiga corrupção acidental e respostas tardias, mas não confere autenticidade (trust = NO_ANCHOR, UCF-I35) nem proteção contra spoofing/replay.",
+        "finality_semantics": "ACKNOWLEDGED (NEVER) via eco de escrita de registrador/bobina Modbus TCP jamais promove automaticamente a VERIFIED ou COMPLETED sob AOS-EFFECT-001. Para operações classe R3/R4, o perfil Modbus AUDP ↔ RTU (doi:10.3390/s25133861, A_max = 2, trust = NO_ANCHOR, UCF-I35) não confere estado FINALIZED; efeitos R3/R4 exigem estritamente FINALIZED com confirmação independente (UCF-I30).",
+        "failure_semantics": "Timeout de transação MBAP, exceção de CLP ou desconexão pós-despacho permanece estritamente UNCONFIRMED até reconciliação física explícita sob AOS-RECOVERY-001. No perfil de referência Modbus AUDP ↔ RTU (doi:10.3390/s25133861), exponential backoff A_max = 2 mitiga respostas tardias sem autorizar retry cego nem comprovar autenticidade (trust = NO_ANCHOR). Sob partição de rede ou omissão de frescor/revogação, aplica DENY_BY_OMISSION (max_staleness=0) e exige quórum explícito (UCF-I33..I34).",
         "timeout_state": "UNCONFIRMED",
         "blind_retry_permitted": false
       },
@@ -1434,7 +1436,7 @@
       "version_profile": "Modbus Serial Line Protocol v1.02 (RTU)",
       "domain": "UCF-OT",
       "layer": "P0",
-      "declaration_digest": "sha256:37e5f76980e90954189866cdbe5712b7f0c79f279587fce7bed228219637ee2f",
+      "declaration_digest": "sha256:2d3d1600a56e30273850b143399538c08ecf209bdd50b9b9a6a90b305c15f8ef",
       "epistemic_boundary": {
         "promoted_to_verified": false,
         "grants_arkhe_authority": false,
@@ -1443,16 +1445,18 @@
           "MODBUS_RTU_CRC_RESPONSE_DOES_NOT_PROVE_PHYSICAL_ACTUATION_FINALITY",
           "MODBUS_RTU_SERIAL_SLAVE_ADDRESS_DOES_NOT_GRANT_ARKHE_AUTHORITY",
           "MODBUS_RTU_R4_EFFECT_REQUIRES_FINALIZED_AND_INDEPENDENT_CONFIRMATION_UCF_I30",
-          "MODBUS_RTU_PARTITION_OMISSION_TRIGGERS_DENY_BY_OMISSION_WITH_QUORUM_UCF_I33_I34"
+          "MODBUS_RTU_PARTITION_OMISSION_TRIGGERS_DENY_BY_OMISSION_WITH_QUORUM_UCF_I33_I34",
+          "MODBUS_AUDP_RTU_DOES_NOT_CONFER_AUTHENTICITY_TRUST_NO_ANCHOR_UCF_I35",
+          "MODBUS_AUDP_RTU_DOES_NOT_PREVENT_SPOOFING_OR_REPLAY_OR_GRANT_R3_R4_FINALIZED_UCF_I30"
         ],
         "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
         "freeze_lock": "FREEZE_NOT_AUTHORIZED"
       },
       "semantic_claims": {
         "identity_semantics": "Endereço de estação no barramento serial RS-485/RS-232 Modbus RTU (P0) vinculado via AOS-IDENTITY-BINDING-001; modo inicial estritamente observação; sem autoridade Arkhe.",
-        "delivery_semantics": "Semântica declarada NONE/AT_MOST_ONCE em quadro serial half-duplex com CRC-16 sem autenticação criptográfica; ack_implies_finality=NEVER.",
-        "finality_semantics": "ACKNOWLEDGED (NEVER) via resposta serial Modbus RTU jamais promove automaticamente a VERIFIED ou COMPLETED sob AOS-EFFECT-001. Para operações classe R4, exige estritamente FINALIZED com confirmação independente (UCF-I30).",
-        "failure_semantics": "Timeout de resposta serial, colisão de barramento ou erro de CRC pós-despacho permanece estritamente UNCONFIRMED até reconciliação física explícita sob AOS-RECOVERY-001. Sob partição de rede ou omissão de frescor/revogação, aplica DENY_BY_OMISSION (max_staleness=0) e exige quórum explícito (UCF-I33..I34).",
+        "delivery_semantics": "Semântica declarada NONE/AT_MOST_ONCE em quadro serial half-duplex com CRC-16 sem autenticação criptográfica; ack_implies_finality=NEVER. Perfil de referência Modbus AUDP ↔ RTU (UDP + CRC-16 + Transaction ID 16-bit + exponential backoff A_max = 2; Zhao et al., Sensors 2025, 25(13), 3861, doi:10.3390/s25133861) mitiga corrupção acidental e respostas tardias, mas não confere autenticidade (trust = NO_ANCHOR, UCF-I35) nem proteção contra spoofing/replay.",
+        "finality_semantics": "ACKNOWLEDGED (NEVER) via resposta serial Modbus RTU jamais promove automaticamente a VERIFIED ou COMPLETED sob AOS-EFFECT-001. Para operações classe R3/R4, o perfil Modbus AUDP ↔ RTU (doi:10.3390/s25133861, A_max = 2, trust = NO_ANCHOR, UCF-I35) não confere estado FINALIZED; efeitos R3/R4 exigem estritamente FINALIZED com confirmação independente (UCF-I30).",
+        "failure_semantics": "Timeout de resposta serial, colisão de barramento ou erro de CRC pós-despacho permanece estritamente UNCONFIRMED até reconciliação física explícita sob AOS-RECOVERY-001. No perfil de referência Modbus AUDP ↔ RTU (doi:10.3390/s25133861), exponential backoff A_max = 2 mitiga respostas tardias sem autorizar retry cego nem comprovar autenticidade (trust = NO_ANCHOR). Sob partição de rede ou omissão de frescor/revogação, aplica DENY_BY_OMISSION (max_staleness=0) e exige quórum explícito (UCF-I33..I34).",
         "timeout_state": "UNCONFIRMED",
         "blind_retry_permitted": false
       },

@@ -970,6 +970,7 @@
       "docs/contracts/**",
       "docs/contracts/AOS-PQC-TRANSITION-POLICY-*",
       "scripts/verify_aos_pqc_transition_policy.py",
+      "tests/test_ucf_semantic_arbitration_contract.py",
       "tools/scripts/verify_aos_json_c14n_1.py",
       "tools/scripts/verify_aos_ucf_s0_s9.py",
       "crates/arkhe-usf/**",

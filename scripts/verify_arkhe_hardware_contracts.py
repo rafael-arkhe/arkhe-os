@@ -1,0 +1,1186 @@
+#!/usr/bin/env python3
+"""Verificador CLI offline fail-closed para os 18 contratos `ARKHE-HARDWARE-*`.
+
+Executa verificações determinísticas 100% offline (stdlib + `jsonschema` quando
+presente) e totalmente compatíveis com `python3 -O` (zero instruções `assert`):
+
+- `--check-locks`: valida o inventário fechado dos 18 arquivos JSON/Schema
+  (`13` em `docs/contracts/ARKHE-HARDWARE-*.json` + `5` em
+  `docs/contracts/hardware-evidence/v0.2/*.json`), paridade das 16 travas
+  canônicas em `NormativeStatus`, reconciliação explícita e conservadora de
+  `Phase0Locks` nos 3 contratos operacionais (`DIGITAL_TWIN_HANDSHAKE`,
+  `PARTNER_INTEGRATION`, `CALIBRATION_EVIDENCE` nunca relaxam `NormativeStatus`
+  e mantêm `authority_eligible: false`), vinculação dos 5 schemas v0.2 a
+  `ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1`, ausência de floats IEEE-754
+  (`type: "number"`) e travas contra promoção prematura `H4`.
+- `--self-test`: executa o verificador sobre a linha de base e injeta mutações
+  negativas determinísticas em workspace temporário isolado, comprovando
+  rejeição fail-closed sob `python3 -O`.
+- `--json`: emite relatório JSON determinístico (`sort_keys=True`).
+- Códigos de saída: `0` (`EXIT_PASS`) ou `2` (`EXIT_FAIL_CLOSED`).
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import shutil
+import sys
+import tempfile
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+try:
+    from jsonschema import Draft202012Validator
+    from jsonschema.exceptions import SchemaError
+
+    HAS_JSONSCHEMA = True
+except ImportError:  # pragma: no cover - fallback offline sem jsonschema
+    Draft202012Validator = None
+    SchemaError = Exception  # type: ignore[misc, assignment]
+    HAS_JSONSCHEMA = False
+
+REPO_ROOT_DEFAULT = Path(__file__).resolve().parents[1]
+
+CONTRACT_ID = "ARKHE-HARDWARE-CONTRACTS-v0.1"
+REPORT_SCHEMA_VERSION = "arkhe.hardware.contracts.verifier_report.v0.1"
+JSON_SCHEMA_DRAFT_2020_12 = "https://json-schema.org/draft/2020-12/schema"
+EXPECTED_CANONICALIZATION_PROFILE = "ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1"
+EXPECTED_PARENT_CANONICALIZATION_PROFILE = "AOS-JSON-C14N-1"
+EXPECTED_C14N_PROFILE_ID = "ARKHE-HARDWARE-C14N-1"
+
+EXIT_PASS = 0
+EXIT_FAIL_CLOSED = 2
+
+TOP_LEVEL_HARDWARE_CONTRACTS: tuple[str, ...] = (
+    "docs/contracts/ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1.schema.json",
+    "docs/contracts/ARKHE-HARDWARE-CALIBRATION-EVIDENCE-CONTRACT-v0.1.schema.json",
+    "docs/contracts/ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1.json",
+    "docs/contracts/ARKHE-HARDWARE-DIGITAL-TWIN-HANDSHAKE-v0.1.schema.json",
+    "docs/contracts/ARKHE-HARDWARE-DIGITAL-TWIN-VALIDATION-PROTOCOL-v0.1.schema.json",
+    "docs/contracts/ARKHE-HARDWARE-INGESTION-STATE-MACHINE-v0.1.schema.json",
+    "docs/contracts/ARKHE-HARDWARE-PARTNER-INTEGRATION-CONTRACT-v0.1.schema.json",
+    "docs/contracts/ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1.schema.json",
+    "docs/contracts/ARKHE-HARDWARE-RD-DOMAINS-MATURITY-v0.1.schema.json",
+    "docs/contracts/ARKHE-HARDWARE-RD-METROLOGY-HSE-EVIDENCE-v0.1.schema.json",
+    "docs/contracts/ARKHE-HARDWARE-RD-SUPPLY-CHAIN-BOUNDARY-v0.1.schema.json",
+    "docs/contracts/ARKHE-HARDWARE-SEMANTIC-VALIDATION-CONTRACT-v0.1.schema.json",
+    "docs/contracts/ARKHE-HARDWARE-SIGNATURE-AND-ATTESTATION-CONTRACT-v0.1.schema.json",
+)
+
+V02_EVIDENCE_SCHEMAS: tuple[str, ...] = (
+    "docs/contracts/hardware-evidence/v0.2/calibration-evidence.schema.json",
+    "docs/contracts/hardware-evidence/v0.2/digital-twin-package.schema.json",
+    "docs/contracts/hardware-evidence/v0.2/experiment-record.schema.json",
+    "docs/contracts/hardware-evidence/v0.2/ingestion-receipt.schema.json",
+    "docs/contracts/hardware-evidence/v0.2/partner_package.schema.json",
+)
+
+ALL_HARDWARE_CONTRACTS: tuple[str, ...] = TOP_LEVEL_HARDWARE_CONTRACTS + V02_EVIDENCE_SCHEMAS
+
+ARCHITECTURE_SCHEMA_REL = "docs/contracts/ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1.schema.json"
+CALIBRATION_PROFILES_SCHEMA_REL = (
+    "docs/contracts/ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1.schema.json"
+)
+CANONICALIZATION_PROFILE_REL = "docs/contracts/ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1.json"
+PARTNER_PACKAGE_SCHEMA_REL = "docs/contracts/hardware-evidence/v0.2/partner_package.schema.json"
+INGESTION_RECEIPT_SCHEMA_REL = "docs/contracts/hardware-evidence/v0.2/ingestion-receipt.schema.json"
+
+# As 16 travas epistêmicas canônicas em NormativeStatus (ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1).
+EXPECTED_NORMATIVE_STATUS_LOCKS: dict[str, str] = {
+    "ARCHITECTURE": "SPECIFIED_DRAFT",
+    "INTERNAL_LAB_CAPABILITY": "NOT_ESTABLISHED",
+    "EXTERNAL_RESEARCH_NETWORK": "NOT_ESTABLISHED",
+    "PARTNERSHIPS": "NOT_ESTABLISHED",
+    "FACILITIES": "NOT_INVENTORIED",
+    "EQUIPMENT": "NOT_INVENTORIED",
+    "PARTNER_INTEGRATION_CONTRACT": "SPECIFIED_DRAFT",
+    "CALIBRATION_EVIDENCE_CONTRACT": "SPECIFIED_DRAFT",
+    "DIGITAL_TWIN_HANDSHAKE": "SPECIFIED_DRAFT",
+    "SCHEMAS": "NOT_IMPLEMENTED",
+    "IMPLEMENTATION": "NOT_AUTHORIZED",
+    "PHYSICAL_TESTS": "NOT_AUTHORIZED",
+    "TESTS": "NOT_RUN",
+    "INDUSTRIAL_VALIDATION": "NOT_ESTABLISHED",
+    "HOMOLOGATION": "NOT_ESTABLISHED",
+    "FREEZE": "NOT_AUTHORIZED",
+}
+
+# Mapeamento explícito e conservador de Phase0Locks -> NormativeStatus nos 3 contratos operacionais.
+# Formato: contrato -> chave Phase0Locks -> (const_esperado, chave_NormativeStatus, relação).
+OPERATIONAL_PHASE0_LOCK_RECONCILIATION: dict[str, dict[str, tuple[Any, str | None, str]]] = {
+    "docs/contracts/ARKHE-HARDWARE-DIGITAL-TWIN-HANDSHAKE-v0.1.schema.json": {
+        "DIGITAL_TWIN_HANDSHAKE": (
+            "NOT_AUTHORIZED",
+            "DIGITAL_TWIN_HANDSHAKE",
+            "CONSERVATIVE_TIGHTENING_NEVER_RELAXES",
+        ),
+        "LAB_ENERGIZATION": (
+            "NOT_AUTHORIZED",
+            "PHYSICAL_TESTS",
+            "CONSERVATIVE_TIGHTENING_NEVER_RELAXES",
+        ),
+        "PHYSICAL_TESTS": ("NOT_AUTHORIZED", "PHYSICAL_TESTS", "EXACT_MATCH"),
+        "FREEZE": ("NOT_AUTHORIZED", "FREEZE", "EXACT_MATCH"),
+        "authority_eligible": (False, None, "NON_AUTHORITY_LOCK"),
+    },
+    "docs/contracts/ARKHE-HARDWARE-PARTNER-INTEGRATION-CONTRACT-v0.1.schema.json": {
+        "PARTNER_INTEGRATION": (
+            "NOT_AUTHORIZED",
+            "PARTNER_INTEGRATION_CONTRACT",
+            "CONSERVATIVE_TIGHTENING_NEVER_RELAXES",
+        ),
+        "PARTNERSHIPS": ("NOT_ESTABLISHED", "PARTNERSHIPS", "EXACT_MATCH"),
+        "FABRICATION": (
+            "NOT_AUTHORIZED",
+            "IMPLEMENTATION",
+            "CONSERVATIVE_TIGHTENING_NEVER_RELAXES",
+        ),
+        "FREEZE": ("NOT_AUTHORIZED", "FREEZE", "EXACT_MATCH"),
+        "authority_eligible": (False, None, "NON_AUTHORITY_LOCK"),
+    },
+    "docs/contracts/ARKHE-HARDWARE-CALIBRATION-EVIDENCE-CONTRACT-v0.1.schema.json": {
+        "CALIBRATION_EVIDENCE": (
+            "NOT_VERIFIED",
+            "CALIBRATION_EVIDENCE_CONTRACT",
+            "CONSERVATIVE_TIGHTENING_NEVER_RELAXES",
+        ),
+        "METROLOGY_CALIBRATION": (
+            "NOT_VERIFIED",
+            "CALIBRATION_EVIDENCE_CONTRACT",
+            "CONSERVATIVE_TIGHTENING_NEVER_RELAXES",
+        ),
+        "PHYSICAL_TESTS": ("NOT_AUTHORIZED", "PHYSICAL_TESTS", "EXACT_MATCH"),
+        "FREEZE": ("NOT_AUTHORIZED", "FREEZE", "EXACT_MATCH"),
+        "authority_eligible": (False, None, "NON_AUTHORITY_LOCK"),
+    },
+}
+
+FORBIDDEN_H4_PLUS_STATES: frozenset[str] = frozenset(
+    {
+        "H4",
+        "H4_INDEPENDENT_METROLOGY",
+        "H5",
+        "H5_PILOT_QUALIFICATION",
+        "H6",
+        "H6_INDUSTRIALLY_VALIDATED",
+    }
+)
+
+FORBIDDEN_RELAXED_LOCK_VALUES: frozenset[str] = frozenset(
+    {
+        "AUTHORIZED",
+        "ESTABLISHED",
+        "VERIFIED",
+        "FROZEN",
+        "IMPLEMENTED",
+        "ACCEPTED",
+        "INVENTORIED",
+    }
+)
+
+
+@dataclass(frozen=True)
+class Violation:
+    """Violação fail-closed detectada pelo verificador."""
+
+    code: str
+    path: str
+    message: str
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "code": self.code,
+            "path": self.path,
+            "message": self.message,
+        }
+
+
+@dataclass(frozen=True)
+class Phase0LockReconciliation:
+    """Registro explícito de reconciliação entre `Phase0Locks` e `NormativeStatus`."""
+
+    contract_path: str
+    phase0_lock_key: str
+    phase0_lock_const: Any
+    normative_status_key: str | None
+    normative_status_const: str | None
+    relation: str
+    reconciled: bool
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "contract_path": self.contract_path,
+            "phase0_lock_key": self.phase0_lock_key,
+            "phase0_lock_const": self.phase0_lock_const,
+            "normative_status_key": self.normative_status_key,
+            "normative_status_const": self.normative_status_const,
+            "relation": self.relation,
+            "reconciled": self.reconciled,
+        }
+
+
+@dataclass
+class VerificationReport:
+    """Relatório estruturado determinístico da verificação offline."""
+
+    passed: bool
+    status: str
+    mode: str
+    contract_id: str = CONTRACT_ID
+    schema_version: str = REPORT_SCHEMA_VERSION
+    contracts_verified: int = 0
+    jsonschema_enabled: bool = HAS_JSONSCHEMA
+    normative_locks_verified: int = 0
+    phase0_lock_reconciliation: list[Phase0LockReconciliation] = field(default_factory=list)
+    self_test_summary: dict[str, Any] | None = None
+    violations: list[Violation] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "contract_id": self.contract_id,
+            "contracts_verified": self.contracts_verified,
+            "jsonschema_enabled": self.jsonschema_enabled,
+            "mode": self.mode,
+            "normative_locks_verified": self.normative_locks_verified,
+            "passed": self.passed,
+            "phase0_lock_reconciliation": [
+                entry.to_dict() for entry in self.phase0_lock_reconciliation
+            ],
+            "schema_version": self.schema_version,
+            "status": self.status,
+            "violations": [violation.to_dict() for violation in self.violations],
+        }
+        if self.self_test_summary is not None:
+            payload["self_test_summary"] = self.self_test_summary
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        payload["report_digest"] = f"sha256:{hashlib.sha256(canonical.encode('utf-8')).hexdigest()}"
+        return payload
+
+
+def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"Chave JSON duplicada detectada: {key!r}")
+        result[key] = value
+    return result
+
+
+def _load_json_strict(path: Path) -> dict[str, Any]:
+    raw = path.read_text(encoding="utf-8")
+    parsed = json.loads(raw, object_pairs_hook=_reject_duplicate_keys)
+    if not isinstance(parsed, dict):
+        raise ValueError("Documento JSON raiz deve ser um objeto.")
+    return parsed
+
+
+def _find_float_type_paths(node: Any, prefix: str = "$") -> list[str]:
+    findings: list[str] = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            cur = f"{prefix}.{key}"
+            if key == "type":
+                if value == "number" or (isinstance(value, list) and "number" in value):
+                    findings.append(cur)
+            findings.extend(_find_float_type_paths(value, cur))
+    elif isinstance(node, list):
+        for idx, item in enumerate(node):
+            findings.extend(_find_float_type_paths(item, f"{prefix}[{idx}]"))
+    return findings
+
+
+def _check_inventory_and_load(
+    repo_root: Path,
+    violations: list[Violation],
+) -> dict[str, dict[str, Any]]:
+    docs_dir = repo_root / "docs/contracts"
+    v02_dir = docs_dir / "hardware-evidence/v0.2"
+
+    discovered_top = tuple(
+        sorted(p.relative_to(repo_root).as_posix() for p in docs_dir.glob("ARKHE-HARDWARE-*.json"))
+        if docs_dir.is_dir()
+        else ()
+    )
+    if discovered_top != TOP_LEVEL_HARDWARE_CONTRACTS:
+        missing = sorted(set(TOP_LEVEL_HARDWARE_CONTRACTS) - set(discovered_top))
+        extra = sorted(set(discovered_top) - set(TOP_LEVEL_HARDWARE_CONTRACTS))
+        violations.append(
+            Violation(
+                code="CONTRACT_INVENTORY_MISMATCH",
+                path="docs/contracts",
+                message=(
+                    f"Inventário fechado de 13 contratos top-level divergente "
+                    f"(esperado=13, encontrado={len(discovered_top)}, "
+                    f"ausentes={missing}, extras={extra})."
+                ),
+            )
+        )
+
+    discovered_v02 = tuple(
+        sorted(p.relative_to(repo_root).as_posix() for p in v02_dir.glob("*.json"))
+        if v02_dir.is_dir()
+        else ()
+    )
+    if discovered_v02 != V02_EVIDENCE_SCHEMAS:
+        missing = sorted(set(V02_EVIDENCE_SCHEMAS) - set(discovered_v02))
+        extra = sorted(set(discovered_v02) - set(V02_EVIDENCE_SCHEMAS))
+        violations.append(
+            Violation(
+                code="CONTRACT_INVENTORY_MISMATCH",
+                path="docs/contracts/hardware-evidence/v0.2",
+                message=(
+                    f"Inventário fechado de 5 schemas v0.2 divergente "
+                    f"(esperado=5, encontrado={len(discovered_v02)}, "
+                    f"ausentes={missing}, extras={extra})."
+                ),
+            )
+        )
+
+    docs: dict[str, dict[str, Any]] = {}
+    for rel_path in ALL_HARDWARE_CONTRACTS:
+        full_path = repo_root / rel_path
+        if not full_path.is_file():
+            violations.append(
+                Violation(
+                    code="CONTRACT_FILE_MISSING",
+                    path=rel_path,
+                    message=f"Arquivo obrigatório ausente: {rel_path}.",
+                )
+            )
+            continue
+        try:
+            doc = _load_json_strict(full_path)
+        except (OSError, UnicodeDecodeError, ValueError) as exc:
+            violations.append(
+                Violation(
+                    code="INVALID_JSON_DOCUMENT",
+                    path=rel_path,
+                    message=f"Falha ao ler/analisar JSON estrito: {exc}",
+                )
+            )
+            continue
+
+        docs[rel_path] = doc
+
+        if rel_path.endswith(".schema.json"):
+            if doc.get("$schema") != JSON_SCHEMA_DRAFT_2020_12:
+                violations.append(
+                    Violation(
+                        code="INVALID_JSON_SCHEMA_DRAFT",
+                        path=rel_path,
+                        message=(
+                            f"Esperado $schema={JSON_SCHEMA_DRAFT_2020_12!r}, "
+                            f"encontrado={doc.get('$schema')!r}."
+                        ),
+                    )
+                )
+            if not isinstance(doc.get("$id"), str) or not doc["$id"].strip():
+                violations.append(
+                    Violation(
+                        code="MISSING_SCHEMA_ID",
+                        path=rel_path,
+                        message="Schema deve declarar $id não vazio.",
+                    )
+                )
+            if HAS_JSONSCHEMA and Draft202012Validator is not None:
+                try:
+                    Draft202012Validator.check_schema(doc)
+                except SchemaError as exc:
+                    violations.append(
+                        Violation(
+                            code="JSON_SCHEMA_CHECK_FAILED",
+                            path=rel_path,
+                            message=f"Draft202012Validator.check_schema falhou: {exc.message}",
+                        )
+                    )
+        elif rel_path == CANONICALIZATION_PROFILE_REL:
+            if doc.get("contract_id") != EXPECTED_CANONICALIZATION_PROFILE:
+                violations.append(
+                    Violation(
+                        code="CANONICALIZATION_PROFILE_DRIFT",
+                        path=rel_path,
+                        message=(
+                            f"contract_id divergente: esperado "
+                            f"{EXPECTED_CANONICALIZATION_PROFILE!r}, "
+                            f"encontrado {doc.get('contract_id')!r}."
+                        ),
+                    )
+                )
+            if doc.get("profile_id") != EXPECTED_C14N_PROFILE_ID:
+                violations.append(
+                    Violation(
+                        code="CANONICALIZATION_PROFILE_DRIFT",
+                        path=rel_path,
+                        message=(
+                            f"profile_id divergente: esperado {EXPECTED_C14N_PROFILE_ID!r}, "
+                            f"encontrado {doc.get('profile_id')!r}."
+                        ),
+                    )
+                )
+            parent_ref = doc.get("parent_profile_ref")
+            if (
+                not isinstance(parent_ref, dict)
+                or parent_ref.get("profile_id") != EXPECTED_PARENT_CANONICALIZATION_PROFILE
+            ):
+                violations.append(
+                    Violation(
+                        code="CANONICALIZATION_PROFILE_DRIFT",
+                        path=rel_path,
+                        message=(
+                            "parent_profile_ref.profile_id deve referenciar "
+                            f"{EXPECTED_PARENT_CANONICALIZATION_PROFILE!r}."
+                        ),
+                    )
+                )
+            numeric_domain = doc.get("numeric_domain")
+            if (
+                not isinstance(numeric_domain, dict)
+                or numeric_domain.get("forbid_floats") is not True
+            ):
+                violations.append(
+                    Violation(
+                        code="IEEE754_FLOAT_TYPE_FORBIDDEN",
+                        path=rel_path,
+                        message="numeric_domain.forbid_floats deve permanecer estritamente true.",
+                    )
+                )
+
+    return docs
+
+
+def _check_normative_status(
+    docs: dict[str, dict[str, Any]],
+    violations: list[Violation],
+) -> tuple[dict[str, str], int]:
+    arch_doc = docs.get(ARCHITECTURE_SCHEMA_REL)
+    if arch_doc is None:
+        return {}, 0
+
+    meta = arch_doc.get("x-arkhe-contract")
+    if not isinstance(meta, dict) or meta.get("normative_locks_count") != 16:
+        violations.append(
+            Violation(
+                code="NORMATIVE_STATUS_MISMATCH",
+                path=ARCHITECTURE_SCHEMA_REL,
+                message="x-arkhe-contract.normative_locks_count deve ser exatamente 16.",
+            )
+        )
+    if not isinstance(meta, dict) or meta.get("freeze_gate") != "NOT_AUTHORIZED":
+        violations.append(
+            Violation(
+                code="NORMATIVE_STATUS_MISMATCH",
+                path=ARCHITECTURE_SCHEMA_REL,
+                message="x-arkhe-contract.freeze_gate deve permanecer 'NOT_AUTHORIZED'.",
+            )
+        )
+
+    defs = arch_doc.get("$defs")
+    normative_status = defs.get("NormativeStatus") if isinstance(defs, dict) else None
+    if not isinstance(normative_status, dict):
+        violations.append(
+            Violation(
+                code="NORMATIVE_STATUS_LOCK_MISSING",
+                path=ARCHITECTURE_SCHEMA_REL,
+                message="$defs.NormativeStatus ausente no contrato de arquitetura.",
+            )
+        )
+        return {}, 0
+
+    if normative_status.get("additionalProperties") is not False:
+        violations.append(
+            Violation(
+                code="NORMATIVE_STATUS_MISMATCH",
+                path=ARCHITECTURE_SCHEMA_REL,
+                message="$defs.NormativeStatus deve declarar additionalProperties: false.",
+            )
+        )
+
+    required_raw = normative_status.get("required")
+    required_set = set(required_raw) if isinstance(required_raw, list) else set()
+    props = normative_status.get("properties")
+    props_dict = props if isinstance(props, dict) else {}
+
+    expected_keys = set(EXPECTED_NORMATIVE_STATUS_LOCKS.keys())
+    missing_req = sorted(expected_keys - required_set)
+    extra_req = sorted(required_set - expected_keys)
+    if missing_req or extra_req:
+        violations.append(
+            Violation(
+                code="NORMATIVE_STATUS_LOCK_MISSING"
+                if missing_req
+                else "NORMATIVE_STATUS_MISMATCH",
+                path=ARCHITECTURE_SCHEMA_REL,
+                message=(
+                    f"Chaves obrigatórias em NormativeStatus.required divergentes "
+                    f"(ausentes={missing_req}, extras={extra_req})."
+                ),
+            )
+        )
+
+    missing_props = sorted(expected_keys - set(props_dict.keys()))
+    extra_props = sorted(set(props_dict.keys()) - expected_keys)
+    if missing_props or extra_props:
+        violations.append(
+            Violation(
+                code="NORMATIVE_STATUS_LOCK_MISSING"
+                if missing_props
+                else "NORMATIVE_STATUS_MISMATCH",
+                path=ARCHITECTURE_SCHEMA_REL,
+                message=(
+                    f"Propriedades em NormativeStatus.properties divergentes "
+                    f"(ausentes={missing_props}, extras={extra_props})."
+                ),
+            )
+        )
+
+    observed: dict[str, str] = {}
+    verified_count = 0
+    for key, expected_const in EXPECTED_NORMATIVE_STATUS_LOCKS.items():
+        prop_schema = props_dict.get(key)
+        if not isinstance(prop_schema, dict):
+            continue
+        actual_type = prop_schema.get("type")
+        actual_const = prop_schema.get("const")
+        if actual_type != "string" or actual_const != expected_const:
+            violations.append(
+                Violation(
+                    code="NORMATIVE_STATUS_MISMATCH",
+                    path=f"{ARCHITECTURE_SCHEMA_REL}#/$defs/NormativeStatus/properties/{key}",
+                    message=(
+                        f"Trava canônica {key} divergente: esperado "
+                        f"type='string', const={expected_const!r}; "
+                        f"encontrado type={actual_type!r}, const={actual_const!r}."
+                    ),
+                )
+            )
+            continue
+        observed[key] = actual_const
+        if key in required_set:
+            verified_count += 1
+
+    return observed, verified_count
+
+
+def _check_phase0_reconciliation(
+    docs: dict[str, dict[str, Any]],
+    observed_normative: dict[str, str],
+    violations: list[Violation],
+) -> list[Phase0LockReconciliation]:
+    reconciliations: list[Phase0LockReconciliation] = []
+
+    for contract_path, expected_locks in OPERATIONAL_PHASE0_LOCK_RECONCILIATION.items():
+        doc = docs.get(contract_path)
+        if doc is None:
+            continue
+
+        defs = doc.get("$defs")
+        phase0 = defs.get("Phase0Locks") if isinstance(defs, dict) else None
+        if not isinstance(phase0, dict):
+            violations.append(
+                Violation(
+                    code="PHASE0_LOCK_RECONCILIATION_FAILED",
+                    path=contract_path,
+                    message="$defs.Phase0Locks ausente no contrato operacional.",
+                )
+            )
+            continue
+
+        if phase0.get("additionalProperties") is not False:
+            violations.append(
+                Violation(
+                    code="PHASE0_LOCK_RECONCILIATION_FAILED",
+                    path=contract_path,
+                    message="$defs.Phase0Locks deve declarar additionalProperties: false.",
+                )
+            )
+
+        required_raw = phase0.get("required")
+        required_set = set(required_raw) if isinstance(required_raw, list) else set()
+        props = phase0.get("properties")
+        props_dict = props if isinstance(props, dict) else {}
+
+        expected_keys = set(expected_locks.keys())
+        if required_set != expected_keys or set(props_dict.keys()) != expected_keys:
+            violations.append(
+                Violation(
+                    code="PHASE0_LOCK_RECONCILIATION_FAILED",
+                    path=contract_path,
+                    message=(
+                        f"Conjunto de chaves de Phase0Locks divergente: esperado="
+                        f"{sorted(expected_keys)}, required={sorted(required_set)}, "
+                        f"properties={sorted(props_dict.keys())}."
+                    ),
+                )
+            )
+
+        for lock_key, (expected_const, normative_key, relation) in expected_locks.items():
+            prop_schema = props_dict.get(lock_key)
+            actual_const = prop_schema.get("const") if isinstance(prop_schema, dict) else None
+            actual_type = prop_schema.get("type") if isinstance(prop_schema, dict) else None
+            normative_const = observed_normative.get(normative_key) if normative_key else None
+
+            if lock_key == "authority_eligible":
+                ok = actual_type == "boolean" and actual_const is False and lock_key in required_set
+                if not ok:
+                    violations.append(
+                        Violation(
+                            code="AUTHORITY_ELIGIBLE_VIOLATION",
+                            path=f"{contract_path}#/$defs/Phase0Locks/properties/authority_eligible",
+                            message=(
+                                "Phase0Locks.authority_eligible deve permanecer "
+                                "type='boolean', const=false (nunca conceder autoridade)."
+                            ),
+                        )
+                    )
+            else:
+                parent_ok = (
+                    normative_key is not None
+                    and normative_const == EXPECTED_NORMATIVE_STATUS_LOCKS.get(normative_key)
+                )
+                ok = (
+                    actual_type == "string"
+                    and actual_const == expected_const
+                    and lock_key in required_set
+                    and parent_ok
+                )
+                if not ok:
+                    violations.append(
+                        Violation(
+                            code="PHASE0_LOCK_RECONCILIATION_FAILED",
+                            path=f"{contract_path}#/$defs/Phase0Locks/properties/{lock_key}",
+                            message=(
+                                f"Falha na reconciliação conservadora de Phase0Locks.{lock_key}: "
+                                f"esperado const={expected_const!r} reconciliado com "
+                                f"NormativeStatus.{normative_key}={EXPECTED_NORMATIVE_STATUS_LOCKS.get(normative_key or '')!r}; "
+                                f"encontrado const={actual_const!r}, parent={normative_const!r}."
+                            ),
+                        )
+                    )
+
+            reconciliations.append(
+                Phase0LockReconciliation(
+                    contract_path=contract_path,
+                    phase0_lock_key=lock_key,
+                    phase0_lock_const=actual_const,
+                    normative_status_key=normative_key,
+                    normative_status_const=normative_const,
+                    relation=relation,
+                    reconciled=ok,
+                )
+            )
+
+    # Verifica metadados x-arkhe-contract.phase_0_locks nos demais contratos que os declaram.
+    for rel_path, doc in docs.items():
+        meta = doc.get("x-arkhe-contract")
+        if not isinstance(meta, dict):
+            continue
+        phase0_meta = meta.get("phase_0_locks")
+        if not isinstance(phase0_meta, dict):
+            continue
+        if "authority_eligible" in phase0_meta and phase0_meta["authority_eligible"] is not False:
+            violations.append(
+                Violation(
+                    code="AUTHORITY_ELIGIBLE_VIOLATION",
+                    path=f"{rel_path}#x-arkhe-contract/phase_0_locks/authority_eligible",
+                    message="x-arkhe-contract.phase_0_locks.authority_eligible deve ser false.",
+                )
+            )
+        for key, value in phase0_meta.items():
+            if isinstance(value, str) and value in FORBIDDEN_RELAXED_LOCK_VALUES:
+                violations.append(
+                    Violation(
+                        code="PHASE0_LOCK_RECONCILIATION_FAILED",
+                        path=f"{rel_path}#x-arkhe-contract/phase_0_locks/{key}",
+                        message=(
+                            f"Relaxamento proibido em x-arkhe-contract.phase_0_locks.{key}: "
+                            f"valor={value!r}."
+                        ),
+                    )
+                )
+
+    return reconciliations
+
+
+def _check_h4_locks(
+    docs: dict[str, dict[str, Any]],
+    violations: list[Violation],
+) -> None:
+    cal_doc = docs.get(CALIBRATION_PROFILES_SCHEMA_REL)
+    if cal_doc is not None:
+        meta = cal_doc.get("x-arkhe-contract")
+        if isinstance(meta, dict):
+            for section_name in ("extrapolation_risk_locks", "literature_evidence_locks"):
+                section = meta.get(section_name)
+                entries = section.get("blocked_for_h4_h6") if isinstance(section, dict) else None
+                if not isinstance(entries, list) or not entries:
+                    violations.append(
+                        Violation(
+                            code="PREMATURE_H4_PROMOTION_FORBIDDEN",
+                            path=f"{CALIBRATION_PROFILES_SCHEMA_REL}#x-arkhe-contract/{section_name}",
+                            message=f"Lista {section_name}.blocked_for_h4_h6 ausente ou vazia.",
+                        )
+                    )
+                    continue
+                for idx, entry in enumerate(entries):
+                    if not isinstance(entry, dict):
+                        continue
+                    if entry.get("h4_plus_eligible") is not False:
+                        violations.append(
+                            Violation(
+                                code="PREMATURE_H4_PROMOTION_FORBIDDEN",
+                                path=(
+                                    f"{CALIBRATION_PROFILES_SCHEMA_REL}#x-arkhe-contract/"
+                                    f"{section_name}/blocked_for_h4_h6[{idx}]"
+                                ),
+                                message=(
+                                    f"Entrada {entry.get('classification')!r} violou "
+                                    "h4_plus_eligible=false."
+                                ),
+                            )
+                        )
+                    max_state = entry.get("max_maturity_state")
+                    if isinstance(max_state, str) and max_state in FORBIDDEN_H4_PLUS_STATES:
+                        violations.append(
+                            Violation(
+                                code="PREMATURE_H4_PROMOTION_FORBIDDEN",
+                                path=(
+                                    f"{CALIBRATION_PROFILES_SCHEMA_REL}#x-arkhe-contract/"
+                                    f"{section_name}/blocked_for_h4_h6[{idx}]"
+                                ),
+                                message=(
+                                    f"Promoção prematura H4+ detectada em "
+                                    f"{entry.get('classification')!r}: max_maturity_state={max_state!r}."
+                                ),
+                            )
+                        )
+
+    partner_doc = docs.get(PARTNER_PACKAGE_SCHEMA_REL)
+    if partner_doc is not None:
+        defs = partner_doc.get("$defs")
+        if isinstance(defs, dict):
+            for def_name in ("PartnerSubmissionStatus", "PartnerMaturityDeclaration"):
+                def_schema = defs.get(def_name)
+                if not isinstance(def_schema, dict):
+                    violations.append(
+                        Violation(
+                            code="PREMATURE_H4_PROMOTION_FORBIDDEN",
+                            path=f"{PARTNER_PACKAGE_SCHEMA_REL}#/$defs/{def_name}",
+                            message=f"Definição obrigatória {def_name} ausente.",
+                        )
+                    )
+                    continue
+                allowed_enum = def_schema.get("enum")
+                if isinstance(allowed_enum, list):
+                    for item in allowed_enum:
+                        if item in FORBIDDEN_H4_PLUS_STATES or item == "ACCEPTED":
+                            violations.append(
+                                Violation(
+                                    code="PREMATURE_H4_PROMOTION_FORBIDDEN",
+                                    path=f"{PARTNER_PACKAGE_SCHEMA_REL}#/$defs/{def_name}/enum",
+                                    message=(
+                                        f"Promoção prematura proibida ({item!r}) permitida em "
+                                        f"{def_name}.enum."
+                                    ),
+                                )
+                            )
+                not_block = def_schema.get("not")
+                not_enum = not_block.get("enum") if isinstance(not_block, dict) else None
+                if not isinstance(not_enum, list) or "H4" not in not_enum:
+                    violations.append(
+                        Violation(
+                            code="PREMATURE_H4_PROMOTION_FORBIDDEN",
+                            path=f"{PARTNER_PACKAGE_SCHEMA_REL}#/$defs/{def_name}/not/enum",
+                            message=f"{def_name}.not.enum deve proibir explicitamente 'H4'.",
+                        )
+                    )
+
+
+def _check_v02_canonicalization_and_floats(
+    docs: dict[str, dict[str, Any]],
+    violations: list[Violation],
+) -> None:
+    for rel_path in V02_EVIDENCE_SCHEMAS:
+        doc = docs.get(rel_path)
+        if doc is None:
+            continue
+
+        meta = doc.get("x-arkhe-contract")
+        if not isinstance(meta, dict):
+            violations.append(
+                Violation(
+                    code="CANONICALIZATION_PROFILE_DRIFT",
+                    path=rel_path,
+                    message="Metadado x-arkhe-contract ausente em schema v0.2.",
+                )
+            )
+        else:
+            if meta.get("canonicalization_profile") != EXPECTED_CANONICALIZATION_PROFILE:
+                violations.append(
+                    Violation(
+                        code="CANONICALIZATION_PROFILE_DRIFT",
+                        path=f"{rel_path}#x-arkhe-contract/canonicalization_profile",
+                        message=(
+                            f"Esperado canonicalization_profile="
+                            f"{EXPECTED_CANONICALIZATION_PROFILE!r}, encontrado="
+                            f"{meta.get('canonicalization_profile')!r}."
+                        ),
+                    )
+                )
+            if (
+                meta.get("parent_canonicalization_profile")
+                != EXPECTED_PARENT_CANONICALIZATION_PROFILE
+            ):
+                violations.append(
+                    Violation(
+                        code="CANONICALIZATION_PROFILE_DRIFT",
+                        path=f"{rel_path}#x-arkhe-contract/parent_canonicalization_profile",
+                        message=(
+                            f"Esperado parent_canonicalization_profile="
+                            f"{EXPECTED_PARENT_CANONICALIZATION_PROFILE!r}, encontrado="
+                            f"{meta.get('parent_canonicalization_profile')!r}."
+                        ),
+                    )
+                )
+
+        if rel_path == INGESTION_RECEIPT_SCHEMA_REL:
+            props = doc.get("properties")
+            c14n_prop = props.get("canonicalization_profile") if isinstance(props, dict) else None
+            if (
+                not isinstance(c14n_prop, dict)
+                or c14n_prop.get("const") != EXPECTED_CANONICALIZATION_PROFILE
+            ):
+                violations.append(
+                    Violation(
+                        code="CANONICALIZATION_PROFILE_DRIFT",
+                        path=f"{rel_path}#properties/canonicalization_profile",
+                        message=(
+                            "properties.canonicalization_profile.const deve ser "
+                            f"{EXPECTED_CANONICALIZATION_PROFILE!r}."
+                        ),
+                    )
+                )
+
+        if rel_path == PARTNER_PACKAGE_SCHEMA_REL:
+            props = doc.get("properties")
+            pkg_digest = props.get("package_digest") if isinstance(props, dict) else None
+            desc = pkg_digest.get("description") if isinstance(pkg_digest, dict) else None
+            if (
+                not isinstance(desc, str)
+                or EXPECTED_CANONICALIZATION_PROFILE not in desc
+                or EXPECTED_PARENT_CANONICALIZATION_PROFILE in desc
+            ):
+                violations.append(
+                    Violation(
+                        code="CANONICALIZATION_PROFILE_DRIFT",
+                        path=f"{rel_path}#properties/package_digest/description",
+                        message=(
+                            "Descrição de package_digest deve referenciar "
+                            f"{EXPECTED_CANONICALIZATION_PROFILE!r} (sem resíduo "
+                            f"{EXPECTED_PARENT_CANONICALIZATION_PROFILE!r})."
+                        ),
+                    )
+                )
+
+        float_paths = _find_float_type_paths(doc)
+        for float_path in float_paths:
+            violations.append(
+                Violation(
+                    code="IEEE754_FLOAT_TYPE_FORBIDDEN",
+                    path=f"{rel_path}::{float_path}",
+                    message="Uso proibido de float IEEE-754 (type: 'number') em schema v0.2.",
+                )
+            )
+
+
+def verify_hardware_contracts(repo_root: Path) -> VerificationReport:
+    """Valida os 18 contratos ARKHE-HARDWARE-* em modo offline fail-closed."""
+    violations: list[Violation] = []
+    docs = _check_inventory_and_load(repo_root, violations)
+    observed_normative, normative_locks_verified = _check_normative_status(docs, violations)
+    reconciliations = _check_phase0_reconciliation(docs, observed_normative, violations)
+    _check_h4_locks(docs, violations)
+    _check_v02_canonicalization_and_floats(docs, violations)
+
+    passed = len(violations) == 0
+    return VerificationReport(
+        passed=passed,
+        status="VERIFIED_LOCKS" if passed else "REJECTED_FAIL_CLOSED",
+        mode="check_locks",
+        contracts_verified=len(docs),
+        jsonschema_enabled=HAS_JSONSCHEMA,
+        normative_locks_verified=normative_locks_verified,
+        phase0_lock_reconciliation=reconciliations,
+        violations=violations,
+    )
+
+
+def _stage_contracts_workspace(src_root: Path, dst_root: Path) -> None:
+    for rel_path in ALL_HARDWARE_CONTRACTS:
+        src = src_root / rel_path
+        dst = dst_root / rel_path
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+
+
+def _mutate_json(path: Path, mutator: Callable[[dict[str, Any]], None]) -> None:
+    doc = _load_json_strict(path)
+    mutator(doc)
+    path.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def _build_self_test_mutations() -> list[tuple[str, str, Callable[[Path], None]]]:
+    def remove_normative_lock(root: Path) -> None:
+        def mutate(doc: dict[str, Any]) -> None:
+            norm = doc["$defs"]["NormativeStatus"]
+            norm["required"] = [k for k in norm["required"] if k != "FREEZE"]
+            norm["properties"].pop("FREEZE", None)
+
+        _mutate_json(root / ARCHITECTURE_SCHEMA_REL, mutate)
+
+    def relax_phase0_lock(root: Path) -> None:
+        def mutate(doc: dict[str, Any]) -> None:
+            doc["$defs"]["Phase0Locks"]["properties"]["DIGITAL_TWIN_HANDSHAKE"]["const"] = (
+                "AUTHORIZED"
+            )
+
+        _mutate_json(
+            root / "docs/contracts/ARKHE-HARDWARE-DIGITAL-TWIN-HANDSHAKE-v0.1.schema.json",
+            mutate,
+        )
+
+    def enable_authority_eligible(root: Path) -> None:
+        def mutate(doc: dict[str, Any]) -> None:
+            doc["$defs"]["Phase0Locks"]["properties"]["authority_eligible"]["const"] = True
+
+        _mutate_json(
+            root / "docs/contracts/ARKHE-HARDWARE-PARTNER-INTEGRATION-CONTRACT-v0.1.schema.json",
+            mutate,
+        )
+
+    def promote_h4_partner_package(root: Path) -> None:
+        def mutate(doc: dict[str, Any]) -> None:
+            doc["$defs"]["PartnerMaturityDeclaration"]["enum"].append("H4")
+
+        _mutate_json(root / PARTNER_PACKAGE_SCHEMA_REL, mutate)
+
+    def promote_h4_calibration_profiles(root: Path) -> None:
+        def mutate(doc: dict[str, Any]) -> None:
+            doc["x-arkhe-contract"]["extrapolation_risk_locks"]["blocked_for_h4_h6"][0][
+                "h4_plus_eligible"
+            ] = True
+
+        _mutate_json(root / CALIBRATION_PROFILES_SCHEMA_REL, mutate)
+
+    def inject_float_type_v02(root: Path) -> None:
+        def mutate(doc: dict[str, Any]) -> None:
+            doc["properties"]["injected_float_probe"] = {"type": "number"}
+
+        _mutate_json(
+            root / "docs/contracts/hardware-evidence/v0.2/experiment-record.schema.json",
+            mutate,
+        )
+
+    def drift_canonicalization_header(root: Path) -> None:
+        def mutate(doc: dict[str, Any]) -> None:
+            doc["x-arkhe-contract"]["canonicalization_profile"] = (
+                EXPECTED_PARENT_CANONICALIZATION_PROFILE
+            )
+
+        _mutate_json(
+            root / "docs/contracts/hardware-evidence/v0.2/calibration-evidence.schema.json",
+            mutate,
+        )
+
+    def drift_package_digest_description(root: Path) -> None:
+        def mutate(doc: dict[str, Any]) -> None:
+            doc["properties"]["package_digest"]["description"] = (
+                "Digest criptográfico imutável do pacote canonicalizado sob AOS-JSON-C14N-1."
+            )
+
+        _mutate_json(root / PARTNER_PACKAGE_SCHEMA_REL, mutate)
+
+    def delete_contract_file(root: Path) -> None:
+        (root / INGESTION_RECEIPT_SCHEMA_REL).unlink()
+
+    return [
+        ("missing_normative_lock", "NORMATIVE_STATUS_LOCK_MISSING", remove_normative_lock),
+        (
+            "phase0_lock_relaxes_normative_status",
+            "PHASE0_LOCK_RECONCILIATION_FAILED",
+            relax_phase0_lock,
+        ),
+        (
+            "phase0_authority_eligible_true",
+            "AUTHORITY_ELIGIBLE_VIOLATION",
+            enable_authority_eligible,
+        ),
+        (
+            "premature_h4_promotion_partner_package",
+            "PREMATURE_H4_PROMOTION_FORBIDDEN",
+            promote_h4_partner_package,
+        ),
+        (
+            "premature_h4_promotion_calibration_profiles",
+            "PREMATURE_H4_PROMOTION_FORBIDDEN",
+            promote_h4_calibration_profiles,
+        ),
+        ("ieee754_float_type_in_v02", "IEEE754_FLOAT_TYPE_FORBIDDEN", inject_float_type_v02),
+        (
+            "canonicalization_profile_drift_header",
+            "CANONICALIZATION_PROFILE_DRIFT",
+            drift_canonicalization_header,
+        ),
+        (
+            "canonicalization_profile_drift_package_digest",
+            "CANONICALIZATION_PROFILE_DRIFT",
+            drift_package_digest_description,
+        ),
+        ("missing_contract_file", "CONTRACT_INVENTORY_MISMATCH", delete_contract_file),
+    ]
+
+
+def run_self_test(repo_root: Path) -> VerificationReport:
+    """Executa a verificação de linha de base e a bateria negativa fail-closed."""
+    baseline = verify_hardware_contracts(repo_root)
+    violations = list(baseline.violations)
+    cases_results: list[dict[str, Any]] = []
+    cases_passed = 0
+    cases_failed = 0
+
+    if baseline.passed:
+        for case_name, expected_code, mutator in _build_self_test_mutations():
+            with tempfile.TemporaryDirectory(prefix="arkhe_hw_selftest_") as tmp_dir:
+                tmp_root = Path(tmp_dir)
+                _stage_contracts_workspace(repo_root, tmp_root)
+                mutator(tmp_root)
+                mutated_report = verify_hardware_contracts(tmp_root)
+                observed_codes = sorted({v.code for v in mutated_report.violations})
+                case_ok = (not mutated_report.passed) and (expected_code in observed_codes)
+                if case_ok:
+                    cases_passed += 1
+                else:
+                    cases_failed += 1
+                    violations.append(
+                        Violation(
+                            code="SELF_TEST_MUTATION_NOT_REJECTED",
+                            path=case_name,
+                            message=(
+                                f"Mutação negativa {case_name!r} não foi rejeitada com "
+                                f"{expected_code!r} (passed={mutated_report.passed}, "
+                                f"codes={observed_codes})."
+                            ),
+                        )
+                    )
+                cases_results.append(
+                    {
+                        "case": case_name,
+                        "expected_code": expected_code,
+                        "observed_codes": observed_codes,
+                        "rejected_fail_closed": case_ok,
+                    }
+                )
+
+    all_passed = baseline.passed and cases_failed == 0 and len(violations) == 0
+    return VerificationReport(
+        passed=all_passed,
+        status="VERIFIED_SELF_TEST" if all_passed else "REJECTED_FAIL_CLOSED",
+        mode="self_test",
+        contracts_verified=baseline.contracts_verified,
+        jsonschema_enabled=HAS_JSONSCHEMA,
+        normative_locks_verified=baseline.normative_locks_verified,
+        phase0_lock_reconciliation=baseline.phase0_lock_reconciliation,
+        self_test_summary={
+            "baseline_verified": baseline.passed,
+            "cases_total": len(cases_results),
+            "cases_passed": cases_passed,
+            "cases_failed": cases_failed,
+            "cases": cases_results,
+        },
+        violations=violations,
+    )
+
+
+def build_arg_parser() -> argparse.ArgumentParser:
+    """Constrói o parser CLI normativo do verificador de contratos de hardware."""
+    parser = argparse.ArgumentParser(
+        prog="verify_arkhe_hardware_contracts.py",
+        description=(
+            "Verificador CLI offline fail-closed para os 18 contratos JSON/Schema "
+            "ARKHE-HARDWARE-* (compatível com python3 -O, sem assert)."
+        ),
+    )
+    parser.add_argument(
+        "--check-locks",
+        action="store_true",
+        help=(
+            "Valida inventário fechado (18 arquivos), 16 travas NormativeStatus, "
+            "reconciliação conservadora Phase0Locks vs. NormativeStatus, "
+            "canonicalização v0.2 e bloqueios H4/IEEE-754."
+        ),
+    )
+    parser.add_argument(
+        "--self-test",
+        action="store_true",
+        help=(
+            "Executa mutações negativas determinísticas em diretório temporário "
+            "comprovando rejeição fail-closed sob python3 -O."
+        ),
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Emite relatório JSON determinístico (sort_keys=True) em stdout.",
+    )
+    parser.add_argument(
+        "--repo-root",
+        type=Path,
+        default=REPO_ROOT_DEFAULT,
+        help="Raiz do repositório alvo (padrão: raiz do arkhe-os).",
+    )
+    return parser
+
+
+def _format_text_report(report: VerificationReport) -> str:
+    lines = [
+        f"[{report.status}] {report.contract_id} (mode={report.mode})",
+        f"  contratos_verificados={report.contracts_verified}/18",
+        f"  travas_normative_status={report.normative_locks_verified}/16",
+        f"  reconciliacoes_phase0={len(report.phase0_lock_reconciliation)}",
+        f"  jsonschema_enabled={report.jsonschema_enabled}",
+    ]
+    if report.self_test_summary is not None:
+        summary = report.self_test_summary
+        lines.append(
+            f"  self_test={summary['cases_passed']}/{summary['cases_total']} "
+            f"(falhas={summary['cases_failed']})"
+        )
+    for violation in report.violations:
+        lines.append(f"  VIOLATION [{violation.code}] {violation.path}: {violation.message}")
+    return "\n".join(lines)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Ponto de entrada CLI retornando EXIT_PASS (0) ou EXIT_FAIL_CLOSED (2)."""
+    parser = build_arg_parser()
+    args = parser.parse_args(argv)
+
+    repo_root = args.repo_root.resolve()
+    if args.self_test:
+        report = run_self_test(repo_root)
+    else:
+        report = verify_hardware_contracts(repo_root)
+
+    if args.json:
+        print(json.dumps(report.to_dict(), indent=2, sort_keys=True, ensure_ascii=False))
+    else:
+        print(_format_text_report(report))
+
+    return EXIT_PASS if report.passed else EXIT_FAIL_CLOSED
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -19,7 +19,10 @@
 //! - `INV-CLL-03`: Consistência entre checkpoints é verificável
 //! - `INV-CLL-04`: Checkpoint é registável num Transparency Service externo
 
-use arkhe_os_core::pqc::PqcSignatureBundle;
+use arkhe_os_core::pqc::{
+    sign_with_profile, verify_with_policy, PqcError, PqcPolicyMode, PqcSignatureBundle,
+    PqcSignatureProfile,
+};
 use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 
@@ -101,6 +104,84 @@ impl Checkpoint {
             }
             _ => false,
         }
+    }
+
+    /// Assina o checkpoint no perfil híbrido `Ed25519 + ML-DSA-65` (ambas obrigatórias fail-closed),
+    /// populando também os campos legados `signature` e `public_key` para retrocompatibilidade.
+    pub fn sign_hybrid(
+        &mut self,
+        ed25519_seed: &[u8; 32],
+        ml_dsa_65_seed: &[u8; 32],
+    ) -> Result<(), PqcError> {
+        self.sign_with_profile(
+            PqcSignatureProfile::HybridEd25519MlDsa65,
+            PqcPolicyMode::PqcStrictPost2028,
+            Some(ed25519_seed),
+            Some(ml_dsa_65_seed),
+        )
+    }
+
+    /// Assina o checkpoint com o perfil criptográfico `profile` sob `policy` utilizando
+    /// contexto FIPS 204 explícito [`CLL_PQC_FIPS204_CONTEXT`].
+    pub fn sign_with_profile(
+        &mut self,
+        profile: PqcSignatureProfile,
+        policy: PqcPolicyMode,
+        ed25519_seed: Option<&[u8; 32]>,
+        ml_dsa_65_seed: Option<&[u8; 32]>,
+    ) -> Result<(), PqcError> {
+        let payload = self.signing_payload();
+        let bundle = sign_with_profile(
+            profile,
+            policy,
+            &payload,
+            Some(CLL_PQC_FIPS204_CONTEXT),
+            ed25519_seed,
+            ml_dsa_65_seed,
+        )?;
+        self.public_key = bundle.ed25519_public_key;
+        self.signature = bundle.ed25519_signature.clone();
+        self.pqc_signature = Some(bundle);
+        Ok(())
+    }
+
+    /// Verifica *fail-closed* a assinatura do checkpoint conforme `policy`:
+    /// - Se `pqc_signature` estiver presente, valida o pacote completo (exigindo Ed25519 e ML-DSA-65
+    ///   no perfil híbrido e rejeitando `Ed25519Legacy` em `PqcStrictPost2028`).
+    /// - Se `pqc_signature` estiver ausente (checkpoint histórico Gate G0), aceita somente em
+    ///   `LegacyCompatible` quando `signature`/`public_key` Ed25519 forem válidos, rejeitando
+    ///   fail-closed em `PqcStrictPost2028`.
+    pub fn verify_signature_with_policy(&self, policy: PqcPolicyMode) -> Result<(), PqcError> {
+        let payload = self.signing_payload();
+        if let Some(bundle) = &self.pqc_signature {
+            verify_with_policy(bundle, policy, &payload, CLL_PQC_FIPS204_CONTEXT)?;
+            if bundle.profile == PqcSignatureProfile::HybridEd25519MlDsa65
+                && (self.public_key != bundle.ed25519_public_key
+                    || self.signature.as_deref() != bundle.ed25519_signature.as_deref())
+            {
+                return Err(PqcError::InvalidSignature {
+                    algorithm: "Ed25519",
+                    detail: "divergência entre assinatura Ed25519 legada do Checkpoint e pacote híbrido PQC".to_string(),
+                });
+            }
+            return Ok(());
+        }
+
+        if matches!(policy, PqcPolicyMode::PqcStrictPost2028) {
+            return Err(PqcError::Ed25519LegacyDisallowedPost2028 {
+                operation: "verify",
+            });
+        }
+
+        let legacy_bundle = PqcSignatureBundle {
+            profile: PqcSignatureProfile::Ed25519Legacy,
+            fips204_context: None,
+            ed25519_public_key: self.public_key,
+            ed25519_signature: self.signature.clone(),
+            ml_dsa_65_public_key: None,
+            ml_dsa_65_signature: None,
+        };
+        verify_with_policy(&legacy_bundle, policy, &payload, CLL_PQC_FIPS204_CONTEXT)
     }
 }
 

@@ -7,7 +7,9 @@
 //! Este módulo mantém apenas a adaptação de fronteira para `UsfError` e os modos de
 //! canonicalização do runtime OS (`CanonicalizationMode`, prefixo `sha256:<64 hex>`).
 
-use arkhe_os_core::pqc::PqcSignatureBundle;
+use arkhe_os_core::pqc::{
+    sign_with_profile, verify_with_policy, PqcPolicyMode, PqcSignatureBundle, PqcSignatureProfile,
+};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use unicode_normalization::UnicodeNormalization;
@@ -590,6 +592,161 @@ pub struct AosPqcCoseSign1Envelope {
     pub base: AosCoseSign1Envelope,
     /// Pacote de assinatura PQC/híbrida ou legada associado ao `Sig_structure` canônico.
     pub pqc_signature: PqcSignatureBundle,
+}
+
+impl AosPqcCoseSign1Envelope {
+    /// Encapsula um envelope histórico Gate G0 (`Ed25519` puro) para verificação retrocompatível
+    /// sob política [`PqcPolicyMode::LegacyCompatible`].
+    #[must_use]
+    pub fn from_legacy_g0(base: AosCoseSign1Envelope, ed25519_public_key: [u8; 32]) -> Self {
+        let pqc_signature = PqcSignatureBundle {
+            profile: PqcSignatureProfile::Ed25519Legacy,
+            fips204_context: None,
+            ed25519_public_key: Some(ed25519_public_key),
+            ed25519_signature: Some(base.signature.to_vec()),
+            ml_dsa_65_public_key: None,
+            ml_dsa_65_signature: None,
+        };
+        Self {
+            base,
+            pqc_signature,
+        }
+    }
+
+    /// Verifica *fail-closed* o envelope `COSE_Sign1` aditivo sob `policy` usando o
+    /// External AAD canônico [`AOS_COSE_EXTERNAL_AAD`].
+    pub fn verify_with_policy(&self, policy: PqcPolicyMode) -> Result<(), AosConformanceError> {
+        self.verify_with_policy_and_aad(policy, AOS_COSE_EXTERNAL_AAD)
+    }
+
+    /// Verifica *fail-closed* o envelope `COSE_Sign1` aditivo sob `policy` e `external_aad`:
+    /// - Rejeita `Ed25519Legacy` em `PqcStrictPost2028` (`PqcPolicyViolation`).
+    /// - Exige ambas as assinaturas válidas (`Ed25519` e `ML-DSA-65`) em `HybridEd25519MlDsa65`,
+    ///   incluindo consistência estrita entre `base.signature` e `pqc_signature.ed25519_signature`.
+    pub fn verify_with_policy_and_aad(
+        &self,
+        policy: PqcPolicyMode,
+        external_aad: &[u8],
+    ) -> Result<(), AosConformanceError> {
+        let sig_structure = self.base.build_sig_structure(external_aad)?;
+        verify_with_policy(
+            &self.pqc_signature,
+            policy,
+            &sig_structure,
+            AOS_COSE_PQC_FIPS204_CONTEXT,
+        )
+        .map_err(|err| match err {
+            arkhe_os_core::pqc::PqcError::Ed25519LegacyDisallowedPost2028 { .. }
+            | arkhe_os_core::pqc::PqcError::EmptyFips204Context
+            | arkhe_os_core::pqc::PqcError::ContextTooLong { .. }
+            | arkhe_os_core::pqc::PqcError::Fips204ContextMismatch => {
+                AosConformanceError::PqcPolicyViolation {
+                    detail: err.to_string(),
+                }
+            }
+            other => AosConformanceError::InvalidSignature {
+                detail: other.to_string(),
+            },
+        })?;
+
+        if matches!(
+            self.pqc_signature.profile,
+            PqcSignatureProfile::Ed25519Legacy | PqcSignatureProfile::HybridEd25519MlDsa65
+        ) {
+            if self.pqc_signature.ed25519_signature.as_deref()
+                != Some(self.base.signature.as_slice())
+            {
+                return Err(AosConformanceError::InvalidSignature {
+                    detail: "divergência entre assinatura Ed25519 do envelope base COSE_Sign1 e pacote PQC".to_string(),
+                });
+            }
+            let ed_pk = self.pqc_signature.ed25519_public_key.ok_or_else(|| {
+                AosConformanceError::InvalidVerifyingKey {
+                    detail: "chave pública Ed25519 ausente no pacote PQC".to_string(),
+                }
+            })?;
+            self.base.verify_ed25519_with_aad(&ed_pk, external_aad)?;
+        }
+
+        Ok(())
+    }
+}
+
+/// Assina deterministicamente um payload `AOS-CBOR-C14N-1` em um envelope aditivo
+/// [`AosPqcCoseSign1Envelope`] sobre o `Sig_structure` canônico com External AAD
+/// [`AOS_COSE_EXTERNAL_AAD`] e contexto FIPS 204 [`AOS_COSE_PQC_FIPS204_CONTEXT`].
+///
+/// Mantém intacto o caminho Gate G0 ([`sign_aos_cose_sign1`]) e impõe rejeição *fail-closed*
+/// para `Ed25519Legacy` sob [`PqcPolicyMode::PqcStrictPost2028`].
+pub fn sign_aos_cose_sign1_pqc(
+    profile: PqcSignatureProfile,
+    policy: PqcPolicyMode,
+    ed25519_seed: Option<&[u8; 32]>,
+    ml_dsa_65_seed: Option<&[u8; 32]>,
+    kid: &[u8],
+    payload_det_cbor: &[u8],
+) -> Result<AosPqcCoseSign1Envelope, AosConformanceError> {
+    if kid.is_empty() || kid.len() > 64 {
+        return Err(AosConformanceError::InvalidProtectedHeader {
+            detail: "kid deve ter entre 1 e 64 bytes".to_string(),
+        });
+    }
+    let _ = AosCborValue::decode_det_cbor(payload_det_cbor, AOS_DEFAULT_MAX_CBOR_BYTES)?;
+
+    let protected_map = AosCborValue::Map(vec![
+        (1, AosCborValue::Int(i128::from(AOS_COSE_ALG_EDDSA))),
+        (3, AosCborValue::Text(AOS_COSE_CONTENT_TYPE.to_string())),
+        (4, AosCborValue::Bytes(kid.to_vec())),
+    ]);
+    let protected_raw = protected_map.encode_det_cbor()?;
+
+    let mut base = AosCoseSign1Envelope {
+        protected_raw,
+        protected_header: AosCoseProtectedHeader {
+            alg: AOS_COSE_ALG_EDDSA,
+            content_type: AOS_COSE_CONTENT_TYPE.to_string(),
+            kid: kid.to_vec(),
+        },
+        payload_raw: payload_det_cbor.to_vec(),
+        signature: [0u8; 64],
+    };
+    let sig_structure = base.build_sig_structure(AOS_COSE_EXTERNAL_AAD)?;
+    let pqc_signature = sign_with_profile(
+        profile,
+        policy,
+        &sig_structure,
+        Some(AOS_COSE_PQC_FIPS204_CONTEXT),
+        ed25519_seed,
+        ml_dsa_65_seed,
+    )
+    .map_err(|err| match err {
+        arkhe_os_core::pqc::PqcError::Ed25519LegacyDisallowedPost2028 { .. }
+        | arkhe_os_core::pqc::PqcError::EmptyFips204Context
+        | arkhe_os_core::pqc::PqcError::ContextTooLong { .. } => {
+            AosConformanceError::PqcPolicyViolation {
+                detail: err.to_string(),
+            }
+        }
+        other => AosConformanceError::InvalidSignature {
+            detail: other.to_string(),
+        },
+    })?;
+
+    if let Some(ed_sig) = &pqc_signature.ed25519_signature {
+        let sig_arr: [u8; 64] =
+            ed_sig
+                .as_slice()
+                .try_into()
+                .map_err(|_| AosConformanceError::InvalidSignature {
+                    detail: "assinatura Ed25519 produzida deve ter 64 bytes".to_string(),
+                })?;
+        base.signature = sig_arr;
+    }
+
+    Ok(AosPqcCoseSign1Envelope {
+        base,
+        pqc_signature,
+    })
 }
 
 /// Calcula o hash canônico de registro do Effect Ledger (`AOS-EFFECT-HASH-1`):

@@ -9,7 +9,18 @@
 #![deny(unsafe_code)]
 
 use std::fmt;
+use std::sync::Arc;
 
+use arkhe_pqc_core::{
+    keygen_ml_dsa_65_from_seed, verify_ml_dsa_65, MAX_FIPS204_CONTEXT_LEN, ML_DSA_65_PK_LEN,
+    ML_DSA_65_SIG_LEN,
+};
+use ed25519_dalek::{Signature as EdSignature, Signer as _, SigningKey, VerifyingKey};
+use rustls::crypto::aws_lc_rs;
+use rustls::crypto::CryptoProvider;
+use rustls::server::WebPkiClientVerifier;
+use rustls::{ClientConfig, NamedGroup, ProtocolVersion, RootCertStore, ServerConfig};
+use rustls_pki_types::{CertificateDer, PrivateKeyDer};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -218,4 +229,441 @@ impl PqcMtlsProfile {
         }
         Ok(())
     }
+}
+
+/// Valida *fail-closed* que o contexto de domínio FIPS 204 não é vazio nem excede 255 bytes.
+pub fn validate_fips204_context(context: &[u8]) -> Result<(), PqcError> {
+    if context.is_empty() {
+        return Err(PqcError::EmptyFips204Context);
+    }
+    if context.len() > MAX_FIPS204_CONTEXT_LEN {
+        return Err(PqcError::ContextTooLong {
+            max: MAX_FIPS204_CONTEXT_LEN,
+            actual: context.len(),
+        });
+    }
+    Ok(())
+}
+
+/// Assina deterministicamente `payload` sob o perfil criptográfico `profile` e política `policy`.
+///
+/// Regras fail-closed:
+/// - Em [`PqcPolicyMode::PqcStrictPost2028`], `Ed25519Legacy` é rejeitado com
+///   [`PqcError::Ed25519LegacyDisallowedPost2028`].
+/// - Para `HybridEd25519MlDsa65` e `MlDsa65`, `fips204_context` deve ser não vazio e `<= 255` bytes.
+/// - Para `HybridEd25519MlDsa65`, ambas as sementes (`ed25519_seed` e `ml_dsa_65_seed`) são obrigatórias.
+pub fn sign_with_profile(
+    profile: PqcSignatureProfile,
+    policy: PqcPolicyMode,
+    payload: &[u8],
+    fips204_context: Option<&[u8]>,
+    ed25519_seed: Option<&[u8; 32]>,
+    ml_dsa_65_seed: Option<&[u8; 32]>,
+) -> Result<PqcSignatureBundle, PqcError> {
+    if matches!(policy, PqcPolicyMode::PqcStrictPost2028)
+        && matches!(profile, PqcSignatureProfile::Ed25519Legacy)
+    {
+        return Err(PqcError::Ed25519LegacyDisallowedPost2028 { operation: "sign" });
+    }
+
+    match profile {
+        PqcSignatureProfile::Ed25519Legacy => {
+            let seed = ed25519_seed.ok_or(PqcError::MissingSignatureComponent {
+                profile,
+                component: "ed25519_seed",
+            })?;
+            let sk = SigningKey::from_bytes(seed);
+            let pk = sk.verifying_key().to_bytes();
+            let sig = sk.sign(payload).to_bytes().to_vec();
+            Ok(PqcSignatureBundle {
+                profile,
+                fips204_context: None,
+                ed25519_public_key: Some(pk),
+                ed25519_signature: Some(sig),
+                ml_dsa_65_public_key: None,
+                ml_dsa_65_signature: None,
+            })
+        }
+        PqcSignatureProfile::HybridEd25519MlDsa65 => {
+            let ctx = fips204_context.ok_or(PqcError::EmptyFips204Context)?;
+            validate_fips204_context(ctx)?;
+            let ed_seed = ed25519_seed.ok_or(PqcError::MissingSignatureComponent {
+                profile,
+                component: "ed25519_seed",
+            })?;
+            let pqc_seed = ml_dsa_65_seed.ok_or(PqcError::MissingSignatureComponent {
+                profile,
+                component: "ml_dsa_65_seed",
+            })?;
+
+            let ed_sk = SigningKey::from_bytes(ed_seed);
+            let ed_pk = ed_sk.verifying_key().to_bytes();
+            let ed_sig = ed_sk.sign(payload).to_bytes().to_vec();
+
+            let (pqc_pk, pqc_sk) = keygen_ml_dsa_65_from_seed(pqc_seed);
+            let pqc_sig = pqc_sk
+                .sign_deterministic(payload, ctx)
+                .map_err(|err| PqcError::InvalidSignature {
+                    algorithm: "ML-DSA-65",
+                    detail: err.to_string(),
+                })?
+                .to_vec();
+
+            Ok(PqcSignatureBundle {
+                profile,
+                fips204_context: Some(ctx.to_vec()),
+                ed25519_public_key: Some(ed_pk),
+                ed25519_signature: Some(ed_sig),
+                ml_dsa_65_public_key: Some(pqc_pk.to_bytes().to_vec()),
+                ml_dsa_65_signature: Some(pqc_sig),
+            })
+        }
+        PqcSignatureProfile::MlDsa65 => {
+            let ctx = fips204_context.ok_or(PqcError::EmptyFips204Context)?;
+            validate_fips204_context(ctx)?;
+            let pqc_seed = ml_dsa_65_seed.ok_or(PqcError::MissingSignatureComponent {
+                profile,
+                component: "ml_dsa_65_seed",
+            })?;
+
+            let (pqc_pk, pqc_sk) = keygen_ml_dsa_65_from_seed(pqc_seed);
+            let pqc_sig = pqc_sk
+                .sign_deterministic(payload, ctx)
+                .map_err(|err| PqcError::InvalidSignature {
+                    algorithm: "ML-DSA-65",
+                    detail: err.to_string(),
+                })?
+                .to_vec();
+
+            Ok(PqcSignatureBundle {
+                profile,
+                fips204_context: Some(ctx.to_vec()),
+                ed25519_public_key: None,
+                ed25519_signature: None,
+                ml_dsa_65_public_key: Some(pqc_pk.to_bytes().to_vec()),
+                ml_dsa_65_signature: Some(pqc_sig),
+            })
+        }
+    }
+}
+
+fn verify_ed25519_component(
+    pk_bytes: &[u8; 32],
+    payload: &[u8],
+    sig_bytes: &[u8],
+) -> Result<(), PqcError> {
+    if sig_bytes.len() != 64 {
+        return Err(PqcError::InvalidSignature {
+            algorithm: "Ed25519",
+            detail: format!(
+                "assinatura Ed25519 deve ter 64 bytes, recebido {}",
+                sig_bytes.len()
+            ),
+        });
+    }
+    let vk = VerifyingKey::from_bytes(pk_bytes).map_err(|err| PqcError::InvalidPublicKey {
+        algorithm: "Ed25519",
+        detail: err.to_string(),
+    })?;
+    let mut arr = [0u8; 64];
+    arr.copy_from_slice(sig_bytes);
+    let sig = EdSignature::from_bytes(&arr);
+    vk.verify_strict(payload, &sig)
+        .map_err(|err| PqcError::InvalidSignature {
+            algorithm: "Ed25519",
+            detail: err.to_string(),
+        })
+}
+
+fn verify_ml_dsa_65_component(
+    pk_bytes: &[u8],
+    payload: &[u8],
+    sig_bytes: &[u8],
+    context: &[u8],
+) -> Result<(), PqcError> {
+    validate_fips204_context(context)?;
+    if pk_bytes.len() != ML_DSA_65_PK_LEN {
+        return Err(PqcError::InvalidPublicKey {
+            algorithm: "ML-DSA-65",
+            detail: format!(
+                "chave pública ML-DSA-65 deve ter {ML_DSA_65_PK_LEN} bytes, recebido {}",
+                pk_bytes.len()
+            ),
+        });
+    }
+    if sig_bytes.len() != ML_DSA_65_SIG_LEN {
+        return Err(PqcError::InvalidSignature {
+            algorithm: "ML-DSA-65",
+            detail: format!(
+                "assinatura ML-DSA-65 deve ter {ML_DSA_65_SIG_LEN} bytes, recebido {}",
+                sig_bytes.len()
+            ),
+        });
+    }
+    verify_ml_dsa_65(pk_bytes, payload, sig_bytes, context).map_err(|err| {
+        PqcError::InvalidSignature {
+            algorithm: "ML-DSA-65",
+            detail: err.to_string(),
+        }
+    })
+}
+
+/// Verifica *fail-closed* um [`PqcSignatureBundle`] sobre `payload` respeitando `policy`.
+///
+/// - Sob [`PqcPolicyMode::PqcStrictPost2028`], `Ed25519Legacy` falha fechado com
+///   [`PqcError::Ed25519LegacyDisallowedPost2028`].
+/// - Em `HybridEd25519MlDsa65`, **ambas** as assinaturas (Ed25519 e ML-DSA-65) são
+///   obrigatórias e verificadas contra `payload`; qualquer ausência ou adulteração falha fechado.
+/// - Para `HybridEd25519MlDsa65` e `MlDsa65`, `expected_fips204_context` deve ser não vazio
+///   e coincidir exatamente com `bundle.fips204_context`.
+pub fn verify_with_policy(
+    bundle: &PqcSignatureBundle,
+    policy: PqcPolicyMode,
+    payload: &[u8],
+    expected_fips204_context: &[u8],
+) -> Result<(), PqcError> {
+    if matches!(policy, PqcPolicyMode::PqcStrictPost2028)
+        && matches!(bundle.profile, PqcSignatureProfile::Ed25519Legacy)
+    {
+        return Err(PqcError::Ed25519LegacyDisallowedPost2028 {
+            operation: "verify",
+        });
+    }
+
+    match bundle.profile {
+        PqcSignatureProfile::Ed25519Legacy => {
+            let pk =
+                bundle
+                    .ed25519_public_key
+                    .as_ref()
+                    .ok_or(PqcError::MissingSignatureComponent {
+                        profile: bundle.profile,
+                        component: "ed25519_public_key",
+                    })?;
+            let sig =
+                bundle
+                    .ed25519_signature
+                    .as_deref()
+                    .ok_or(PqcError::MissingSignatureComponent {
+                        profile: bundle.profile,
+                        component: "ed25519_signature",
+                    })?;
+            verify_ed25519_component(pk, payload, sig)
+        }
+        PqcSignatureProfile::HybridEd25519MlDsa65 => {
+            validate_fips204_context(expected_fips204_context)?;
+            let bundle_ctx = bundle
+                .fips204_context
+                .as_deref()
+                .ok_or(PqcError::EmptyFips204Context)?;
+            validate_fips204_context(bundle_ctx)?;
+            if bundle_ctx != expected_fips204_context {
+                return Err(PqcError::Fips204ContextMismatch);
+            }
+
+            let ed_pk =
+                bundle
+                    .ed25519_public_key
+                    .as_ref()
+                    .ok_or(PqcError::MissingSignatureComponent {
+                        profile: bundle.profile,
+                        component: "ed25519_public_key",
+                    })?;
+            let ed_sig =
+                bundle
+                    .ed25519_signature
+                    .as_deref()
+                    .ok_or(PqcError::MissingSignatureComponent {
+                        profile: bundle.profile,
+                        component: "ed25519_signature",
+                    })?;
+            let pqc_pk = bundle.ml_dsa_65_public_key.as_deref().ok_or(
+                PqcError::MissingSignatureComponent {
+                    profile: bundle.profile,
+                    component: "ml_dsa_65_public_key",
+                },
+            )?;
+            let pqc_sig = bundle.ml_dsa_65_signature.as_deref().ok_or(
+                PqcError::MissingSignatureComponent {
+                    profile: bundle.profile,
+                    component: "ml_dsa_65_signature",
+                },
+            )?;
+
+            verify_ed25519_component(ed_pk, payload, ed_sig)?;
+            verify_ml_dsa_65_component(pqc_pk, payload, pqc_sig, expected_fips204_context)?;
+            Ok(())
+        }
+        PqcSignatureProfile::MlDsa65 => {
+            validate_fips204_context(expected_fips204_context)?;
+            let bundle_ctx = bundle
+                .fips204_context
+                .as_deref()
+                .ok_or(PqcError::EmptyFips204Context)?;
+            validate_fips204_context(bundle_ctx)?;
+            if bundle_ctx != expected_fips204_context {
+                return Err(PqcError::Fips204ContextMismatch);
+            }
+
+            let pqc_pk = bundle.ml_dsa_65_public_key.as_deref().ok_or(
+                PqcError::MissingSignatureComponent {
+                    profile: bundle.profile,
+                    component: "ml_dsa_65_public_key",
+                },
+            )?;
+            let pqc_sig = bundle.ml_dsa_65_signature.as_deref().ok_or(
+                PqcError::MissingSignatureComponent {
+                    profile: bundle.profile,
+                    component: "ml_dsa_65_signature",
+                },
+            )?;
+
+            verify_ml_dsa_65_component(pqc_pk, payload, pqc_sig, expected_fips204_context)
+        }
+    }
+}
+
+/// Implementação padrão do verificador de pacotes PQC baseada em `ed25519-dalek` e `arkhe-pqc-core`.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct DefaultPqcSignatureVerifier;
+
+impl PqcSignatureVerifier for DefaultPqcSignatureVerifier {
+    fn verify_bundle(
+        &self,
+        bundle: &PqcSignatureBundle,
+        policy: PqcPolicyMode,
+        payload: &[u8],
+        expected_fips204_context: &[u8],
+    ) -> Result<(), PqcError> {
+        verify_with_policy(bundle, policy, payload, expected_fips204_context)
+    }
+}
+
+/// Constrói um [`CryptoProvider`] `rustls` (`aws-lc-rs`) configurado para KEM híbrido PQC (`X25519MLKEM768`).
+///
+/// - Em [`PqcTlsMode::HybridPqcStrict`], restringe `kx_groups` exclusivamente a
+///   `[aws_lc_rs::kx_group::X25519MLKEM768]`, tornando impossível o downgrade silencioso para
+///   grupos clássicos (`X25519`, `secp256r1`, `secp384r1`) durante o handshake TLS 1.3.
+/// - Em [`PqcTlsMode::HybridPqcPreferred`], prioriza `X25519MLKEM768` na primeira posição,
+///   mantendo os demais grupos padrão apenas para interoperabilidade de transição.
+#[must_use]
+pub fn pqc_crypto_provider(mode: PqcTlsMode) -> Arc<CryptoProvider> {
+    let mut provider = aws_lc_rs::default_provider();
+    match mode {
+        PqcTlsMode::HybridPqcStrict => {
+            provider.kx_groups = vec![aws_lc_rs::kx_group::X25519MLKEM768];
+        }
+        PqcTlsMode::HybridPqcPreferred => {
+            let mut groups = vec![aws_lc_rs::kx_group::X25519MLKEM768];
+            for group in aws_lc_rs::DEFAULT_KX_GROUPS {
+                if group.name() != NamedGroup::X25519MLKEM768 {
+                    groups.push(*group);
+                }
+            }
+            provider.kx_groups = groups;
+        }
+    }
+    Arc::new(provider)
+}
+
+/// Constrói um [`ClientConfig`] `rustls` endurecido para TLS 1.3 + KEM híbrido PQC (`X25519MLKEM768`)
+/// e autenticação mútua (mTLS SPIFFE) quando `profile.require_client_auth` estiver ativo.
+pub fn build_pqc_client_config(
+    profile: &PqcMtlsProfile,
+    root_certs: RootCertStore,
+    client_identity: Option<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>)>,
+) -> Result<ClientConfig, PqcError> {
+    profile.validate()?;
+    let provider = pqc_crypto_provider(profile.mode);
+    let builder = ClientConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(|err| PqcError::TlsConfigError {
+            detail: format!("falha ao fixar TLS 1.3 no cliente PQC: {err}"),
+        })?
+        .with_root_certificates(root_certs);
+
+    if profile.require_client_auth {
+        let (cert_chain, private_key) =
+            client_identity.ok_or_else(|| PqcError::TlsConfigError {
+                detail: "mTLS SPIFFE exige identidade de cliente (certificado e chave privada)"
+                    .to_string(),
+            })?;
+        builder
+            .with_client_auth_cert(cert_chain, private_key)
+            .map_err(|err| PqcError::TlsConfigError {
+                detail: format!("falha ao configurar certificado de cliente mTLS: {err}"),
+            })
+    } else if let Some((cert_chain, private_key)) = client_identity {
+        builder
+            .with_client_auth_cert(cert_chain, private_key)
+            .map_err(|err| PqcError::TlsConfigError {
+                detail: format!("falha ao configurar certificado de cliente TLS: {err}"),
+            })
+    } else {
+        Ok(builder.with_no_client_auth())
+    }
+}
+
+/// Constrói um [`ServerConfig`] `rustls` endurecido para TLS 1.3 + KEM híbrido PQC (`X25519MLKEM768`)
+/// e autenticação mútua (mTLS SPIFFE) quando `profile.require_client_auth` estiver ativo.
+pub fn build_pqc_server_config(
+    profile: &PqcMtlsProfile,
+    client_roots: Option<RootCertStore>,
+    server_certs: Vec<CertificateDer<'static>>,
+    server_key: PrivateKeyDer<'static>,
+) -> Result<ServerConfig, PqcError> {
+    profile.validate()?;
+    let provider = pqc_crypto_provider(profile.mode);
+    let builder = ServerConfig::builder_with_provider(Arc::clone(&provider))
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(|err| PqcError::TlsConfigError {
+            detail: format!("falha ao fixar TLS 1.3 no servidor PQC: {err}"),
+        })?;
+
+    let builder = if profile.require_client_auth {
+        let roots = client_roots.ok_or_else(|| PqcError::TlsConfigError {
+            detail: "mTLS SPIFFE exige RootCertStore de clientes para verificação mútua"
+                .to_string(),
+        })?;
+        let verifier = WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider)
+            .build()
+            .map_err(|err| PqcError::TlsConfigError {
+                detail: format!("falha ao construir verificador WebPKI mTLS: {err}"),
+            })?;
+        builder.with_client_cert_verifier(verifier)
+    } else {
+        builder.with_no_client_auth()
+    };
+
+    builder
+        .with_single_cert(server_certs, server_key)
+        .map_err(|err| PqcError::TlsConfigError {
+            detail: format!("falha ao configurar certificado do servidor mTLS: {err}"),
+        })
+}
+
+/// Valida *fail-closed* os parâmetros negociados após o handshake TLS/mTLS.
+///
+/// Rejeita qualquer versão diferente de TLS 1.3 e, em [`PqcTlsMode::HybridPqcStrict`],
+/// rejeita qualquer grupo de troca de chaves diferente de [`NamedGroup::X25519MLKEM768`].
+pub fn verify_negotiated_pqc_handshake(
+    mode: PqcTlsMode,
+    protocol_version: Option<ProtocolVersion>,
+    kx_group: Option<NamedGroup>,
+) -> Result<(), PqcError> {
+    if protocol_version != Some(ProtocolVersion::TLSv1_3) {
+        return Err(PqcError::TlsDowngradeRejected {
+            expected: "TLSv1.3",
+            detail: format!("versão TLS negociada não autorizada: {protocol_version:?}"),
+        });
+    }
+    if matches!(mode, PqcTlsMode::HybridPqcStrict) && kx_group != Some(NamedGroup::X25519MLKEM768) {
+        return Err(PqcError::TlsDowngradeRejected {
+            expected: PQC_HYBRID_KEM_GROUP_NAME,
+            detail: format!(
+                "downgrade de KEM rejeitado em modo PQC estrito: grupo negociado {kx_group:?}"
+            ),
+        });
+    }
+    Ok(())
 }

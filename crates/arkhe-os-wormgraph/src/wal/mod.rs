@@ -5,11 +5,12 @@ pub mod rotation;
 pub use entry::WalEntry;
 pub use recovery::{
     can_auto_replay_after_crash, compute_ledger_head_digest, reconcile_effect_after_crash, recover,
-    recover_with_context, DispatchRequest, EffectIntentRecord, EffectStatus, IdempotencyMode,
-    OsSystemState, PqcSignedRecoveryArtifact, ReconciliationAction, ReconciliationEntry,
-    RecoveryAuditEvent, RecoveryContext, RecoveryError, RecoveryExitChecklist, RecoveryReport,
-    RecoveryRequest, SystemTransitionReceipt, WalRecoveryOutcome, AOS_RECOVERY_CONTRACT_VERSION,
-    AOS_RECOVERY_PQC_FIPS204_CONTEXT,
+    recover_with_context, recovery_report_signing_digest, sign_recovery_report_pqc,
+    verify_legacy_recovery_report_with_policy, verify_recovery_report_pqc, DispatchRequest,
+    EffectIntentRecord, EffectStatus, IdempotencyMode, OsSystemState, PqcSignedRecoveryArtifact,
+    ReconciliationAction, ReconciliationEntry, RecoveryAuditEvent, RecoveryContext, RecoveryError,
+    RecoveryExitChecklist, RecoveryReport, RecoveryRequest, SystemTransitionReceipt,
+    WalRecoveryOutcome, AOS_RECOVERY_CONTRACT_VERSION, AOS_RECOVERY_PQC_FIPS204_CONTEXT,
 };
 pub use rotation::WalConfig;
 

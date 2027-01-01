@@ -49,8 +49,9 @@ pub use crate::c11_registry::{
     C11ArtifactSpec, C11_ARTIFACT_REGISTRY,
 };
 pub use crate::canonical::{
-    compute_aos_effect_record_hash, sign_aos_cose_sign1, validate_aos_cbor_against_cddl_rule,
-    validate_aos_cddl_contract, validate_aos_reference_digests_manifest, verify_aos_cddl_sha256,
+    compute_aos_effect_record_hash, sign_aos_cose_sign1, sign_aos_cose_sign1_pqc,
+    validate_aos_cbor_against_cddl_rule, validate_aos_cddl_contract,
+    validate_aos_reference_digests_manifest, verify_aos_cddl_sha256,
     verify_aos_effect_hash_chain_link, AosCborValue, AosCddlRuleKind, AosConformanceError,
     AosCoseProtectedHeader, AosCoseSign1Envelope, AosCoseSign1Verifier,
     AosFixtureVerificationReport, AosIndependentConformanceVerifier, AosPqcCoseSign1Envelope,

@@ -59,7 +59,7 @@ EXPECTED_BACKEND_STATES: tuple[str, ...] = (
     "HYBRID_QUANTUM_CLASSICAL",
 )
 
-CANONICAL_ENVELOPE_SCHEMA_VERSION = "1.0.0"
+CANONICAL_ENVELOPE_SCHEMA_VERSION = "1.1.0"
 CANONICAL_ENVELOPE_EXECUTION_REGIMES: tuple[str, ...] = (
     "local_aer_ideal",
     "local_aer_noisy",
@@ -659,9 +659,23 @@ def test_readonly_mapping_against_quantum_execution_envelope_schema() -> None:
     for field in CANONICAL_ENVELOPE_REQUIRED_FIELDS:
         assert field in exp_md, f"FAIL_CLOSED: campo required {field} do envelope ausente no doc"
 
+    if "payload_canonical_sha256" not in exp_md:
+        pytest.fail(
+            "FAIL_CLOSED: vínculo criptográfico payload_canonical_sha256 ausente no contrato QG-2"
+        )
+    if CANONICAL_ENVELOPE_SCHEMA_VERSION not in exp_md:
+        pytest.fail(
+            f"FAIL_CLOSED: schema_version {CANONICAL_ENVELOPE_SCHEMA_VERSION} ausente no contrato QG-2"
+        )
+
     if SIBLING_ENVELOPE_SCHEMA_PATH.is_file():
         schema = json.loads(SIBLING_ENVELOPE_SCHEMA_PATH.read_text(encoding="utf-8"))
-        assert schema["properties"]["schema_version"]["const"] == CANONICAL_ENVELOPE_SCHEMA_VERSION
+        if schema["properties"]["schema_version"]["const"] != CANONICAL_ENVELOPE_SCHEMA_VERSION:
+            pytest.fail(
+                "FAIL_CLOSED: schema_version divergente do envelope canônico: "
+                f"{schema['properties']['schema_version']['const']!r} != "
+                f"{CANONICAL_ENVELOPE_SCHEMA_VERSION!r}"
+            )
         assert (
             tuple(schema["properties"]["execution_regime"]["enum"])
             == CANONICAL_ENVELOPE_EXECUTION_REGIMES
@@ -671,7 +685,10 @@ def test_readonly_mapping_against_quantum_execution_envelope_schema() -> None:
             tuple(schema["properties"]["circuit_ir_format"]["enum"])
             == CANONICAL_ENVELOPE_IR_FORMATS
         )
-        assert schema["properties"]["authority_eligible"]["const"] is False
+        if schema["properties"]["authority_eligible"]["const"] is not False:
+            pytest.fail(
+                "FAIL_CLOSED: authority_eligible.const deve permanecer estritamente False no envelope"
+            )
         assert tuple(schema["required"]) == CANONICAL_ENVELOPE_REQUIRED_FIELDS
 
 
@@ -981,6 +998,20 @@ def test_qg2_json_schemas_valid_draft202012_and_readonly_envelope_compat() -> No
 
     if res_schema["properties"]["authority_eligible"].get("const") is not False:
         pytest.fail("FAIL_CLOSED: authority_eligible deve fixar const: false")
+    for schema_label, qg2_schema in (
+        ("request", req_schema),
+        ("result", res_schema),
+    ):
+        ref_ver = (
+            qg2_schema.get("x-arkhe-contract", {})
+            .get("readonly_envelope_ref", {})
+            .get("schema_version")
+        )
+        if ref_ver != CANONICAL_ENVELOPE_SCHEMA_VERSION:
+            pytest.fail(
+                f"FAIL_CLOSED: readonly_envelope_ref.schema_version divergente ({schema_label}): "
+                f"{ref_ver!r} != {CANONICAL_ENVELOPE_SCHEMA_VERSION!r}"
+            )
     timing_req = tuple(res_schema["$defs"]["Qnt08TimingBreakdown"]["required"])
     if timing_req != (*QNT08_TIMING_COMPONENTS, "T_total"):
         pytest.fail(f"FAIL_CLOSED: parcelas QNT-08 divergentes em timing_breakdown: {timing_req}")

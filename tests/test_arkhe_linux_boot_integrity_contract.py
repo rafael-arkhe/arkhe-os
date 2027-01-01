@@ -1520,6 +1520,7 @@ def test_fails_closed_when_contract_files_removed(tmp_path: Path) -> None:
     [
         ("KERNEL_BASELINE", "FROZEN"),
         ("BOOT_CHAIN", "IMPLEMENTED"),
+        ("PCR_PROFILE", "NOT_SPECIFIED"),
         ("PCR_PROFILE", "FROZEN"),
         ("TPM_PROFILE", "FROZEN"),
         ("IMPLEMENTATION", "AUTHORIZED"),

@@ -9,6 +9,7 @@
 > - **Matriz Estruturada Associada:** `docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json`
 > - **Manifesto de Integridade de Referência (RIM) Associado:** `docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md` (`ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1`) e `docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json`
 > - **Perfil de PCR Associado (`SPECIFIED_DRAFT`):** `docs/contracts/ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md` (`ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1`, mantendo `TPM_PROFILE=NOT_FROZEN` e `FREEZE=NOT_AUTHORIZED`)
+> - **Perfil de Cerimônia de Chaves e UKI Associado (`SPECIFIED_DRAFT`):** `docs/contracts/ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1.md` (`ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1`, mantendo `KEY_CEREMONY=NOT_EXECUTED`, `TRUST_ANCHORS=NOT_SELECTED` e `UKI_PROFILE=SPECIFIED_DRAFT`)
 > - **Versão:** `v0.1.0 · Normative Draft`
 > - **Repositório Canônico:** `rafael-arkhe/arkhe-os`
 > - **Substrato Oficial (`§2.4`):** `ARKHE-OS / LINUX-KERNEL-SUBSTRATE` (`seL4` permanece apenas referência de pesquisa futura em `AOS-MICROKERNEL`, fora do escopo `v0.1`)
@@ -263,7 +264,7 @@ Em paridade com `docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json`, os 
 | `ROOTFS_VERITY_KEY` | Assinatura da raiz Merkle (`dm-verity` root hash) do `rootfs` e manifesto do `initramfs`. | HSM de release com janela de validade explícita | Rotação vinculada a incremento de `SVN` anti-rollback |
 | `RECOVERY_SIGNING_KEY` | Assinatura exclusiva da imagem e mídia externa de **`ARKHE-RECOVERY`**. | HSM isolado (domínio distinto da chave de runtime) | Revogação independente em `dbx` + validação obrigatória em `recovery_media.signature_verified` |
 
-**Transição Criptográfica e PQC:** a especificação prevê compatibilidade futura com perfis híbridos e assinatura pós-quântica baseada em `FIPS 204` (`ML-DSA`) em coordenação com `AK-PD-06` e `AOS-AUTH-001`, sem pré-selecionar algoritmos ou âncoras concretas antes da aprovação dos gates `G0–G1`.
+**Transição Criptográfica e PQC:** a especificação consome em modo estritamente *read-only* a política normativa **`AOS-PQC-TRANSITION-POLICY-v0.1`** (`docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.md` e `docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json`), prevendo compatibilidade com perfis híbridos (`Ed25519 + ML-DSA-65`) e assinatura pós-quântica baseada em `FIPS 204` (`ML-DSA`) em coordenação com `AK-PD-06`, `AOS-AUTH-001` e o perfil dedicado `docs/contracts/ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1.md` (`ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1`), sem duplicar regras PQC e sem pré-selecionar algoritmos ou âncoras concretas antes da aprovação dos gates `G0–G1`.
 
 #### 5.2.3 Vínculo *Read-Only* e Mapeamento das 5 Chaves para `AOS-PQC-TRANSITION-POLICY-v0.1`
 
@@ -521,9 +522,9 @@ Toda avaliação, auditoria ou veredito de integridade de boot do `ARKHE-LINUX` 
 | 1 | `AL-BOOT-B01` | Aprovação formal deste contrato normativo (`AL-BOOT-I01..AL-BOOT-I12`) e da separação `Boot verification ≠ Measured boot ≠ Remote attestation`. | `CONTRACT=SPECIFIED_DRAFT` | `BLOCKED` |
 | 2 | `AL-BOOT-B02` | Especificação e revisão do manifesto de integridade de referência (`docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md` e `docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json`, publicados em rascunho normativo; aguarda revisão de segurança e congelamento). | `RIM_SCHEMA=SPECIFIED_DRAFT` / `IMPLEMENTATION=NOT_AUTHORIZED` | `SPECIFIED_DRAFT` |
 | 3 | `AL-BOOT-B03` | Revisão de segurança e congelamento formal de `ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1` (`docs/contracts/ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md` publicado em rascunho normativo `PCR_PROFILE=SPECIFIED_DRAFT`) em banco `SHA-256`. | `PCR_PROFILE=SPECIFIED_DRAFT` / `TPM_PROFILE=NOT_FROZEN` | `BLOCKED` |
-| 4 | `AL-BOOT-B04` | Definição de cerimônia de chaves, política HSM/offline e revogação para a hierarquia de 5 chaves (`ARKHE-ROOT-RELEASE-KEY` .. `ARKHE-ATTESTATION-AK`). | `KEY_HIERARCHY=SPECIFIED_DRAFT` | `BLOCKED` |
+| 4 | `AL-BOOT-B04` | Definição de cerimônia de chaves, política HSM/offline e revogação para a hierarquia de 5 chaves (`ARKHE-ROOT-RELEASE-KEY` .. `ARKHE-ATTESTATION-AK`), com rascunho normativo em `docs/contracts/ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1.md` alinhado *read-only* a `AOS-PQC-TRANSITION-POLICY-v0.1` (aguarda execução auditada da cerimônia e aprovação de governança). | `KEY_HIERARCHY=SPECIFIED_DRAFT` | `BLOCKED` |
 | 5 | `AL-BOOT-B05` | Compilação reproduzível, auditoria de assinatura e homologação da combinação `shim + segundo estágio` preservando chaves OEM e certificados Microsoft. | `BOOT_CHAIN=NOT_IMPLEMENTED` / `HOMOLOGATION=NOT_ESTABLISHED` | `BLOCKED` |
-| 6 | `AL-BOOT-B06` | Fechamento do perfil técnico completo da UKI (`Signed Unified Kernel Image`) unificando kernel, `initramfs`, `cmdline` e metadados. | `UKI_PROFILE=PROPOSED` | `BLOCKED` |
+| 6 | `AL-BOOT-B06` | Fechamento do perfil técnico completo da UKI (`Signed Unified Kernel Image`) unificando kernel, `initramfs`, `cmdline` e metadados, com rascunho normativo em `docs/contracts/ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1.md` vinculado a `ARKHE-LINUX-BOOT-RIM-v0.1.schema.json` (aguarda revisão e homologação). | `UKI_PROFILE=PROPOSED` | `BLOCKED` |
 | 7 | `AL-BOOT-B07` | Autorização formal de linha de base de kernel com `lockdown`, módulos assinados e vedação a DKMS/terceiros antes de qualquer geração de `.config`. | `KERNEL_CONFIG=NOT_GENERATED` / `KERNEL_CUSTOMIZATION=NOT_AUTHORIZED` | `BLOCKED` |
 | 8 | `AL-BOOT-B08` | Implementação e verificação independente do protocolo de atestação remota (`nonce` anti-replay + `Quote` assinado por `AK` + reconstrução de `Event Log`). | `ATTESTATION=NOT_IMPLEMENTED` | `BLOCKED` |
 | 9 | `AL-BOOT-B09` | Qualificação de suporte de contador monotônico por plataforma alvo e verificação do marcador `NOT_ENFORCED` na ausência de suporte em hardware. | `ANTI_ROLLBACK=PLATFORM_DEPENDENT` | `BLOCKED` |
@@ -544,7 +545,7 @@ Toda avaliação, auditoria ou veredito de integridade de boot do `ARKHE-LINUX` 
 | --- | --- | --- | --- |
 | `LBI-B01` | Congelamento da série Linux LTS e baseline de kernel | `AK-PD-01`, `AK-PD-07`, Gate `G2` | `BLOCKED` |
 | `LBI-B02` | Extensão formal de `AOS-HW-001` para `ARM64` (`SMMU`, `EBBR`/`TF-A`) | `AOS-HW-001` v0.2, `AK-PD-02` | `BLOCKED` |
-| `LBI-B03` | Cerimônia offline de chaves (`PK`/`KEK`/`db`/`dbx`/kernel/recovery) e perfil PQC | `AK-PD-06`, `BAS-ADR-007` | `BLOCKED` |
+| `LBI-B03` | Cerimônia offline de chaves (`PK`/`KEK`/`db`/`dbx`/kernel/recovery) e perfil PQC (`ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1` + `AOS-PQC-TRANSITION-POLICY-v0.1` *read-only*) | `AK-PD-06`, `BAS-ADR-007`, `AOS-PQC-TRANSITION-POLICY-v0.1` | `BLOCKED` |
 | `LBI-B04` | Seleção de índices de PCR, *hash banks* e formato de *event log* | `AK-PD-04`, `AK-PD-05`, `BAS-ADR-005` | `BLOCKED` |
 | `LBI-B05` | Implementação e auditoria de `/usr/bin/arkhe-verify --boot-check` | `arkhe-boot-verify.service`, Gate `G1` | `BLOCKED` |
 | `LBI-B06` | Implementação verificada de anti-rollback monotônico (`x86_64` e `ARM64`) | `AOS-BOOT-001`, Gate `G10` | `BLOCKED` |

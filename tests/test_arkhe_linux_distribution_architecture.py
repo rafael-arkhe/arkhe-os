@@ -108,6 +108,10 @@ REQUIRED_CHILD_CONTRACTS: tuple[tuple[str, str], ...] = (
         "docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md",
     ),
     (
+        "ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1",
+        "docs/contracts/ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1.md",
+    ),
+    (
         "ARKHE-LINUX-DNS-PROTOCOL-CATALOG-AND-SECURE-RESOLVER-v0.1",
         "docs/contracts/ARKHE-LINUX-DNS-PROTOCOL-CATALOG-AND-SECURE-RESOLVER-v0.1.md",
     ),

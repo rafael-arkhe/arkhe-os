@@ -500,6 +500,31 @@ const CANONICAL_AGI_GO_EPISTEMIC_LADDER: &[&str] = &[
     "INDEPENDENTLY_REPRODUCED",
 ];
 
+const CANONICAL_AACA_STATES: &[&str] = &[
+    "NOT_STARTED",
+    "DECLARED_ONLY",
+    "IMPLEMENTED",
+    "STATIC_VERIFIED",
+    "TESTED_PASS",
+    "TESTED_FAIL",
+    "PARTIAL",
+    "BLOCKED",
+    "NOT_ESTABLISHED",
+    "HOMOLOGATED",
+];
+
+const CANONICAL_AACA_NON_PROGRESSIVE_STATES: &[&str] =
+    &["TESTED_FAIL", "PARTIAL", "BLOCKED", "NOT_ESTABLISHED"];
+
+const CANONICAL_AACA_PROGRESSIVE_STATES: &[&str] = &[
+    "NOT_STARTED",
+    "DECLARED_ONLY",
+    "IMPLEMENTED",
+    "STATIC_VERIFIED",
+    "TESTED_PASS",
+    "HOMOLOGATED",
+];
+
 const CANONICAL_AGI_GO_PLANE_MODULES: &[(&str, &[&str])] = &[
     ("P10", &["M01", "M02", "M03"]),
     ("P9", &["M04", "M05", "M06"]),
@@ -4412,6 +4437,209 @@ fn validate_agi_go_cross_contract_parity_and_id_resolution(
         ));
     }
 
+    // 7. Paridade 1:1 de AGI-GO-EVIDENCE-REPLAY-001 (properties.epistemic_label.enum == matrix.epistemic_ladder)
+    //    e integridade do mapeamento explícito somente-leitura AGI.go <-> AACA (u9d5cRrs1Gw).
+    let er = agi_go_schemas
+        .get("docs/contracts/AGI-GO-EVIDENCE-REPLAY-001.schema.json")
+        .ok_or_else(|| "AGI-GO-EVIDENCE-REPLAY-001 ausente".to_string())?;
+    validate_evidence_replay_epistemic_ladder_and_aaca_mapping(er, &matrix.epistemic_ladder)?;
+
+    let baseline_path = root.join(&matrix.normative_document_path);
+    let baseline_doc = fs::read_to_string(&baseline_path).map_err(|err| {
+        format!(
+            "falha ao ler baseline normativo '{}': {err}",
+            baseline_path.display()
+        )
+    })?;
+    for required_marker in [
+        "aaca_epistemic_mapping",
+        "u9d5cRrs1Gw",
+        "NOT_STARTED",
+        "DECLARED_ONLY",
+        "STATIC_VERIFIED",
+        "TESTED_PASS",
+        "HOMOLOGATED",
+    ] {
+        if !baseline_doc.contains(required_marker) {
+            return Err(format!(
+                "baseline '{}' deve documentar marcador obrigatório '{required_marker}' do mapeamento somente-leitura AGI.go <-> AACA",
+                matrix.normative_document_path
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+fn validate_evidence_replay_epistemic_ladder_and_aaca_mapping(
+    schema: &Value,
+    expected_ladder: &[String],
+) -> Result<(), String> {
+    let actual_enum = extract_string_array(
+        schema,
+        "/properties/epistemic_label/enum",
+        "AGI-GO-EVIDENCE-REPLAY-001.schema.json",
+    )?;
+    if actual_enum != expected_ladder {
+        return Err(format!(
+            "AGI-GO-EVIDENCE-REPLAY-001: divergência em properties.epistemic_label.enum — esperado {expected_ladder:?} (matrix.epistemic_ladder), obtido {actual_enum:?}"
+        ));
+    }
+
+    let mapping = schema
+        .pointer("/x-aos-contract/aaca_epistemic_mapping")
+        .and_then(Value::as_object)
+        .ok_or_else(|| {
+            "AGI-GO-EVIDENCE-REPLAY-001: x-aos-contract.aaca_epistemic_mapping ausente".to_string()
+        })?;
+
+    if mapping.get("target_system").and_then(Value::as_str) != Some("AACA") {
+        return Err(
+            "AGI-GO-EVIDENCE-REPLAY-001: aaca_epistemic_mapping.target_system deve ser 'AACA'"
+                .to_string(),
+        );
+    }
+    if mapping.get("target_loop_id").and_then(Value::as_str) != Some("u9d5cRrs1Gw") {
+        return Err(
+            "AGI-GO-EVIDENCE-REPLAY-001: aaca_epistemic_mapping.target_loop_id deve ser 'u9d5cRrs1Gw'"
+                .to_string(),
+        );
+    }
+    if mapping.get("mode").and_then(Value::as_str) != Some("READ_ONLY") {
+        return Err(
+            "AGI-GO-EVIDENCE-REPLAY-001: aaca_epistemic_mapping.mode deve permanecer 'READ_ONLY'"
+                .to_string(),
+        );
+    }
+    if mapping
+        .get("auto_homologation_allowed")
+        .and_then(Value::as_bool)
+        != Some(false)
+    {
+        return Err(
+            "AGI-GO-EVIDENCE-REPLAY-001: aaca_epistemic_mapping.auto_homologation_allowed deve permanecer false"
+                .to_string(),
+        );
+    }
+    let sep_rule = mapping
+        .get("vocabulary_separation_rule")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    if sep_rule.is_empty() {
+        return Err(
+            "AGI-GO-EVIDENCE-REPLAY-001: aaca_epistemic_mapping.vocabulary_separation_rule não pode ser vazio"
+                .to_string(),
+        );
+    }
+
+    let aaca_states = extract_string_array(
+        schema,
+        "/x-aos-contract/aaca_epistemic_mapping/aaca_states",
+        "AGI-GO-EVIDENCE-REPLAY-001.schema.json",
+    )?;
+    let aaca_states_ref: Vec<&str> = aaca_states.iter().map(String::as_str).collect();
+    if aaca_states_ref.as_slice() != CANONICAL_AACA_STATES {
+        return Err(format!(
+            "AGI-GO-EVIDENCE-REPLAY-001: aaca_epistemic_mapping.aaca_states divergente — esperado {CANONICAL_AACA_STATES:?}, obtido {aaca_states_ref:?}"
+        ));
+    }
+
+    let non_prog = extract_string_array(
+        schema,
+        "/x-aos-contract/aaca_epistemic_mapping/non_progressive_aaca_states",
+        "AGI-GO-EVIDENCE-REPLAY-001.schema.json",
+    )?;
+    let non_prog_ref: Vec<&str> = non_prog.iter().map(String::as_str).collect();
+    if non_prog_ref.as_slice() != CANONICAL_AACA_NON_PROGRESSIVE_STATES {
+        return Err(format!(
+            "AGI-GO-EVIDENCE-REPLAY-001: aaca_epistemic_mapping.non_progressive_aaca_states divergente — esperado {CANONICAL_AACA_NON_PROGRESSIVE_STATES:?}, obtido {non_prog_ref:?}"
+        ));
+    }
+
+    let corr_table = mapping
+        .get("correspondence_table")
+        .and_then(Value::as_object)
+        .ok_or_else(|| {
+            "AGI-GO-EVIDENCE-REPLAY-001: aaca_epistemic_mapping.correspondence_table ausente"
+                .to_string()
+        })?;
+    let expected_keys: BTreeSet<&str> = expected_ladder.iter().map(String::as_str).collect();
+    let actual_keys: BTreeSet<&str> = corr_table.keys().map(String::as_str).collect();
+    if actual_keys != expected_keys {
+        return Err(format!(
+            "AGI-GO-EVIDENCE-REPLAY-001: chaves de aaca_epistemic_mapping.correspondence_table ({actual_keys:?}) divergem de matrix.epistemic_ladder ({expected_keys:?})"
+        ));
+    }
+
+    let canonical_aaca_set: BTreeSet<&str> = CANONICAL_AACA_STATES.iter().copied().collect();
+    let non_prog_set: BTreeSet<&str> = CANONICAL_AACA_NON_PROGRESSIVE_STATES
+        .iter()
+        .copied()
+        .collect();
+    let mut covered_progressive: BTreeSet<&str> = BTreeSet::new();
+
+    for (agi_state, mapped_val) in corr_table {
+        let Some(items) = mapped_val.as_array() else {
+            return Err(format!(
+                "AGI-GO-EVIDENCE-REPLAY-001: correspondence_table[{agi_state}] deve ser uma lista de estados AACA"
+            ));
+        };
+        if items.is_empty() {
+            return Err(format!(
+                "AGI-GO-EVIDENCE-REPLAY-001: correspondence_table[{agi_state}] não pode estar vazia"
+            ));
+        }
+        let mut seen_in_entry: BTreeSet<&str> = BTreeSet::new();
+        for item in items {
+            let Some(aaca_state) = item.as_str() else {
+                return Err(format!(
+                    "AGI-GO-EVIDENCE-REPLAY-001: correspondence_table[{agi_state}] contém entrada não textual"
+                ));
+            };
+            if !canonical_aaca_set.contains(aaca_state) {
+                return Err(format!(
+                    "AGI-GO-EVIDENCE-REPLAY-001: correspondence_table[{agi_state}] referencia estado AACA desconhecido '{aaca_state}'"
+                ));
+            }
+            if non_prog_set.contains(aaca_state) {
+                return Err(format!(
+                    "AGI-GO-EVIDENCE-REPLAY-001: estado AACA não-progressivo '{aaca_state}' não pode constar como alvo de promoção em correspondence_table[{agi_state}]"
+                ));
+            }
+            if !seen_in_entry.insert(aaca_state) {
+                return Err(format!(
+                    "AGI-GO-EVIDENCE-REPLAY-001: estado AACA duplicado '{aaca_state}' em correspondence_table[{agi_state}]"
+                ));
+            }
+            if aaca_state == "HOMOLOGATED" && agi_state != "INDEPENDENTLY_REPRODUCED" {
+                return Err(format!(
+                    "AGI-GO-EVIDENCE-REPLAY-001: violação epistêmica — estado AACA 'HOMOLOGATED' é exclusivo de 'INDEPENDENTLY_REPRODUCED' (encontrado em '{agi_state}')"
+                ));
+            }
+            covered_progressive.insert(aaca_state);
+        }
+    }
+
+    let repro_mapped: Vec<&str> = corr_table
+        .get("INDEPENDENTLY_REPRODUCED")
+        .and_then(Value::as_array)
+        .map(|arr| arr.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    if repro_mapped != ["HOMOLOGATED"] {
+        return Err(format!(
+            "AGI-GO-EVIDENCE-REPLAY-001: correspondence_table[INDEPENDENTLY_REPRODUCED] deve mapear exclusivamente para [\"HOMOLOGATED\"] (obtido {repro_mapped:?})"
+        ));
+    }
+
+    let expected_progressive: BTreeSet<&str> =
+        CANONICAL_AACA_PROGRESSIVE_STATES.iter().copied().collect();
+    if covered_progressive != expected_progressive {
+        return Err(format!(
+            "AGI-GO-EVIDENCE-REPLAY-001: correspondence_table deve cobrir todos os estados progressivos AACA ({expected_progressive:?}), obtido {covered_progressive:?}"
+        ));
+    }
+
     Ok(())
 }
 
@@ -5325,6 +5553,75 @@ fn enforces_agi_go_cross_contract_parity_and_id_resolution() {
     let err_collision = load_docs_contracts_id_registry(temp_dup.path())
         .expect_err("colisão de $id duplicado deve falhar fechado");
     assert!(err_collision.contains("colisão de $id duplicado"));
+
+    // Caso negativo 10: drift em properties.epistemic_label.enum ou no mapeamento somente-leitura AACA de AGI-GO-EVIDENCE-REPLAY-001.
+    let mut drifted_ladder_schemas = agi_go_schemas_by_rel.clone();
+    drifted_ladder_schemas
+        .get_mut("docs/contracts/AGI-GO-EVIDENCE-REPLAY-001.schema.json")
+        .expect("schema evidence replay presente")["properties"]["epistemic_label"]["enum"] =
+        json!([
+            "HYPOTHESIS",
+            "SPECIFIED_DRAFT",
+            "IMPLEMENTED_UNVERIFIED",
+            "TESTED_LOCALLY",
+            "VERIFIED_IN_SCOPE",
+            "INDEPENDENTLY_REPRODUCED"
+        ]);
+    let err_ladder_drift = validate_agi_go_cross_contract_parity_and_id_resolution(
+        &id_registry,
+        &drifted_ladder_schemas,
+        &matrix,
+        &root,
+    )
+    .expect_err(
+        "drift de properties.epistemic_label.enum vs matrix.epistemic_ladder deve falhar fechado",
+    );
+    assert!(err_ladder_drift.contains("epistemic_label.enum"));
+
+    let mut mixed_aaca_enum_schemas = agi_go_schemas_by_rel.clone();
+    mixed_aaca_enum_schemas
+        .get_mut("docs/contracts/AGI-GO-EVIDENCE-REPLAY-001.schema.json")
+        .expect("schema evidence replay presente")["properties"]["epistemic_label"]["enum"]
+        .as_array_mut()
+        .expect("array epistemic_label.enum")
+        .push(json!("HOMOLOGATED"));
+    let err_mixed_vocab = validate_agi_go_cross_contract_parity_and_id_resolution(
+        &id_registry,
+        &mixed_aaca_enum_schemas,
+        &matrix,
+        &root,
+    )
+    .expect_err("mistura de estado AACA (HOMOLOGATED) em properties.epistemic_label.enum deve falhar fechado");
+    assert!(err_mixed_vocab.contains("epistemic_label.enum"));
+
+    let mut writable_aaca_mapping = agi_go_schemas_by_rel.clone();
+    writable_aaca_mapping
+        .get_mut("docs/contracts/AGI-GO-EVIDENCE-REPLAY-001.schema.json")
+        .expect("schema evidence replay presente")["x-aos-contract"]["aaca_epistemic_mapping"]
+        ["mode"] = json!("READ_WRITE");
+    let err_mode = validate_agi_go_cross_contract_parity_and_id_resolution(
+        &id_registry,
+        &writable_aaca_mapping,
+        &matrix,
+        &root,
+    )
+    .expect_err("aaca_epistemic_mapping.mode != READ_ONLY deve falhar fechado");
+    assert!(err_mode.contains("READ_ONLY"));
+
+    let mut premature_homologation = agi_go_schemas_by_rel.clone();
+    premature_homologation
+        .get_mut("docs/contracts/AGI-GO-EVIDENCE-REPLAY-001.schema.json")
+        .expect("schema evidence replay presente")["x-aos-contract"]["aaca_epistemic_mapping"]
+        ["correspondence_table"]["EXPERIMENTALLY_VALIDATED"] =
+        json!(["TESTED_PASS", "HOMOLOGATED"]);
+    let err_homolog = validate_agi_go_cross_contract_parity_and_id_resolution(
+        &id_registry,
+        &premature_homologation,
+        &matrix,
+        &root,
+    )
+    .expect_err("mapeamento de HOMOLOGATED abaixo de INDEPENDENTLY_REPRODUCED deve falhar fechado");
+    assert!(err_homolog.contains("HOMOLOGATED"));
 }
 
 fn valid_agi_go_containment_signal_001_payload() -> Value {
@@ -5658,7 +5955,7 @@ fn valid_agi_go_evidence_replay_001_payload() -> Value {
             "sequence_number": 1,
             "effect_ledger_ref": "effect-ledger-entry-0001"
         },
-        "epistemic_label": "VERIFIED_IN_SCOPE",
+        "epistemic_label": "EXPERIMENTALLY_VALIDATED",
         "independent_reproduction_report_ref": null,
         "self_declared_independent_reproduction_allowed": false,
         "immutable_contract_refs": valid_agi_go_evidence_replay_immutable_refs()
@@ -5727,6 +6024,14 @@ fn test_agi_go_evidence_replay_001_fail_closed_contract() {
         Some(AOS_RECOVERY_SCHEMA_ID)
     );
     assert_all_object_nodes_closed(&schema, "AGI-GO-EVIDENCE-REPLAY-001");
+
+    // Paridade 1:1 com a escada epistêmica canônica de 6 estados e validação do mapeamento somente-leitura AACA.
+    let expected_ladder: Vec<String> = CANONICAL_AGI_GO_EPISTEMIC_LADDER
+        .iter()
+        .map(|s| (*s).to_string())
+        .collect();
+    validate_evidence_replay_epistemic_ladder_and_aaca_mapping(&schema, &expected_ladder)
+        .expect("AGI-GO-EVIDENCE-REPLAY-001 deve manter paridade 1:1 com epistemic_ladder e mapeamento AACA somente-leitura");
 
     // Paridade de logical_contracts com o catálogo canônico de 18 contratos em AGI-GO-DURABLE-EXECUTION-001.
     let durable_contracts: BTreeSet<String> = extract_string_array(
@@ -5803,6 +6108,28 @@ fn test_agi_go_evidence_replay_001_fail_closed_contract() {
             .is_err(),
         "rótulo epistêmico fora da escada canônica de 6 estados deve ser rejeitado"
     );
+
+    for forbidden_label in [
+        "SPECIFIED_DRAFT",
+        "IMPLEMENTED_UNVERIFIED",
+        "TESTED_LOCALLY",
+        "VERIFIED_IN_SCOPE",
+        "NOT_STARTED",
+        "TESTED_PASS",
+        "HOMOLOGATED",
+    ] {
+        let mut mixed_or_legacy = valid_agi_go_evidence_replay_001_payload();
+        mixed_or_legacy["epistemic_label"] = json!(forbidden_label);
+        assert!(
+            validate_against_schema(
+                &schema,
+                &mixed_or_legacy,
+                &format!("EVIDENCE_REPLAY:forbidden_{forbidden_label}")
+            )
+            .is_err(),
+            "rótulo legado ou do vocabulário AACA '{forbidden_label}' não pode ser aceito em properties.epistemic_label.enum"
+        );
+    }
 
     // 4. Casos negativos fail-closed: trava F0 (go_code_authorized: true) e campos desconhecidos.
     let mut unlocked = valid_agi_go_evidence_replay_001_payload();

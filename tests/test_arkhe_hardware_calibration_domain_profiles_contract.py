@@ -35,6 +35,9 @@ except ImportError:  # pragma: no cover - fallback stdlib quando jsonschema não
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1.schema.json")
 DOMAINS_SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-HARDWARE-RD-DOMAINS-MATURITY-v0.1.schema.json")
+METROLOGY_HSE_SCHEMA_REL_PATH = Path(
+    "docs/contracts/ARKHE-HARDWARE-RD-METROLOGY-HSE-EVIDENCE-v0.1.schema.json"
+)
 
 EXPECTED_DRAFT = "https://json-schema.org/draft/2020-12/schema"
 EXPECTED_SCHEMA_ID = (
@@ -55,6 +58,8 @@ BLOCKED_LITERATURE_CLASSES: tuple[str, ...] = (
     "YAN_2026",
     "PIETRALUNGA_2026",
     "SUN_2025",
+    "ZHAO_2025",
+    "MINGOTTI_2025",
 )
 QUALIFIED_EMPIRICAL_CLASSES: tuple[str, ...] = (
     "ACCREDITED_PHYSICAL_MEASUREMENT",
@@ -109,6 +114,8 @@ NEW_EXTRAPOLATION_RISK_CLASSES: tuple[tuple[str, str, str], ...] = (
     ("SATURATED_8BIT_OPEN_RESERVOIR_ELECTROKINETIC_BENCH", "H04", "H3_LAB_PROTOTYPE"),
     ("IDEAL_RAYTRACING_OR_ISC_ONLY_PV_PROTOTYPE", "H03", "H3_LAB_PROTOTYPE"),
     ("SYNTHETIC_PNL_FASTICA_WITHOUT_LEO_HIL", "H04", "H2_COMPUTATIONAL_SIMULATION"),
+    ("ZHAO_2025_BENCH_WITHOUT_ACCREDITED_H04_METROLOGY", "H04", "H3_LAB_PROTOTYPE"),
+    ("MV_CABLE_SPLICE_BENCH_ONLY_WITHOUT_FIELD_QUALIFICATION", "H04", "H3_LAB_PROTOTYPE"),
 )
 
 
@@ -403,6 +410,8 @@ def _make_valid_record(domain_id: str = "H01") -> dict[str, Any]:
             "full_iv_curve_mpp_pce_verified": True,
             "thermal_uv_cycling_and_tir_dichroic_modeled": True,
             "dynamic_leo_hil_and_hyperparameter_consistency_verified": True,
+            "zhao_2025_h04_independent_metrology_verified": True,
+            "mv_cable_splice_field_qualification_verified": True,
         },
         "artifact_digest": "sha256:" + "a" * 64,
         "recorded_at_utc": "2026-02-01T12:00:00Z",
@@ -605,6 +614,8 @@ def test_extrapolation_risk_classes_rejected_for_h4_to_h6_promotion(
         ("H04", "encapsulation_rh_oxidation_thermal_logged", False),
         ("H04", "final_ph_conductivity_and_replicates_logged", False),
         ("H04", "dynamic_leo_hil_and_hyperparameter_consistency_verified", False),
+        ("H04", "zhao_2025_h04_independent_metrology_verified", False),
+        ("H04", "mv_cable_splice_field_qualification_verified", False),
         ("H05", "cell_safety_qualification_from_indicative_triage_blocked", False),
         ("H05", "encapsulation_rh_oxidation_thermal_logged", False),
     ],
@@ -639,7 +650,7 @@ def test_literature_evidence_locks_metadata_and_fail_closed_enforcement() -> Non
     locks = schema["x-arkhe-contract"]["literature_evidence_locks"]
 
     blocked_entries = locks["blocked_for_h4_h6"]
-    assert len(blocked_entries) == 12
+    assert len(blocked_entries) == 14
     assert tuple(item["classification"] for item in blocked_entries) == BLOCKED_LITERATURE_CLASSES
     assert all(item["h4_plus_eligible"] is False for item in blocked_entries)
     assert all(item["max_maturity_state"] not in H4_PLUS_STATES for item in blocked_entries)
@@ -659,6 +670,8 @@ def test_literature_evidence_locks_metadata_and_fail_closed_enforcement() -> Non
         ("YAN_2026", "H3_LAB_PROTOTYPE"),
         ("PIETRALUNGA_2026", "H3_LAB_PROTOTYPE"),
         ("SUN_2025", "H3_LAB_PROTOTYPE"),
+        ("ZHAO_2025", "H3_LAB_PROTOTYPE"),
+        ("MINGOTTI_2025", "H3_LAB_PROTOTYPE"),
     ]
     for classification, target_state in literature_allowed:
         rec = _make_valid_record("H01")
@@ -727,9 +740,9 @@ def test_all_12_blocked_literature_categories_block_h4_h6_promotion(
     blocked_class: str,
     h4_plus_state: str,
 ) -> None:
-    """Verifica que todas as 12 categorias de literatura bloqueiam promoção H4–H6 (fail-closed)."""
+    """Verifica que todas as 14 categorias de literatura bloqueiam promoção H4–H6 (fail-closed)."""
     schema = _load_schema()
-    assert len(BLOCKED_LITERATURE_CLASSES) == 12
+    assert len(BLOCKED_LITERATURE_CLASSES) == 14
 
     promoted_true = _make_valid_record("H01")
     promoted_true["target_maturity_state"] = h4_plus_state
@@ -769,3 +782,73 @@ def test_fallback_unique_items_mandatory_verification_tracks_fails_closed(
     assert any(
         "$.mandatory_verification_tracks" in err and "uniqueItems: true" in err for err in errors
     ), f"FAIL_CLOSED: fallback deveria rejeitar trilhas duplicadas; erros={errors}"
+
+
+def test_rejects_zhao_2025_and_mingotti_2025_h4_h6_promotion() -> None:
+    """Garante travas fail-closed para Zhao 2025 (H04) e Mingotti 2025 (H04/P6) e paridade cruzada."""
+    schema = _load_schema()
+    metrology_hse_schema = json.loads(
+        (REPO_ROOT / METROLOGY_HSE_SCHEMA_REL_PATH).read_text(encoding="utf-8")
+    )
+
+    extrapolation_by_class = {
+        entry["classification"]: entry
+        for entry in schema["x-arkhe-contract"]["extrapolation_risk_locks"]["blocked_for_h4_h6"]
+    }
+    zhao_lock = extrapolation_by_class["ZHAO_2025_BENCH_WITHOUT_ACCREDITED_H04_METROLOGY"]
+    mingotti_lock = extrapolation_by_class["MV_CABLE_SPLICE_BENCH_ONLY_WITHOUT_FIELD_QUALIFICATION"]
+
+    assert zhao_lock["affected_domains"] == ["H04"]
+    assert zhao_lock["h4_plus_eligible"] is False
+    assert mingotti_lock["affected_domains"] == ["H04"]
+    assert mingotti_lock["protocol_stage"] == "P6"
+    assert mingotti_lock["normative_standards"] == ["IEEE_STD_404_2022", "IEC_60502_4"]
+    assert mingotti_lock["h4_plus_eligible"] is False
+
+    # Consistência cruzada com ARKHE-HARDWARE-RD-METROLOGY-HSE-EVIDENCE-v0.1.schema.json
+    mirrored = metrology_hse_schema["x-arkhe-contract"]["p6_field_vs_bench_locks"][
+        "mingotti_2025_mv_cable_splice"
+    ]
+    assert mirrored["mirrored_literature_classification"] == "MINGOTTI_2025"
+    assert (
+        mirrored["mirrored_extrapolation_risk_class"]
+        == "MV_CABLE_SPLICE_BENCH_ONLY_WITHOUT_FIELD_QUALIFICATION"
+    )
+    assert mirrored["mirrored_domain_id"] == "H04"
+    assert mirrored["protocol_stage"] == mingotti_lock["protocol_stage"]
+    assert mirrored["normative_standards"] == mingotti_lock["normative_standards"]
+    assert mirrored["mirrored_from_contract_id"] == EXPECTED_SCHEMA_ID
+
+    blocked_classifications = (
+        "ZHAO_2025",
+        "MINGOTTI_2025",
+        "ZHAO_2025_BENCH_WITHOUT_ACCREDITED_H04_METROLOGY",
+        "MV_CABLE_SPLICE_BENCH_ONLY_WITHOUT_FIELD_QUALIFICATION",
+    )
+    for classification in blocked_classifications:
+        for h4_plus_state in H4_PLUS_STATES:
+            for eligible_flag in (True, False):
+                promoted = _make_valid_record("H04")
+                promoted["evidence_classification"] = classification
+                promoted["target_maturity_state"] = h4_plus_state
+                promoted["h4_plus_eligible"] = eligible_flag
+                assert _validate_record(schema, promoted), (
+                    f"FAIL_CLOSED: {classification} não pode promover para {h4_plus_state} "
+                    f"(h4_plus_eligible={eligible_flag})"
+                )
+
+        bad_h3_eligible = _make_valid_record("H04")
+        bad_h3_eligible["evidence_classification"] = classification
+        bad_h3_eligible["target_maturity_state"] = "H3_LAB_PROTOTYPE"
+        bad_h3_eligible["h4_plus_eligible"] = True
+        assert _validate_record(schema, bad_h3_eligible), (
+            f"FAIL_CLOSED: {classification} com h4_plus_eligible=True deve falhar mesmo em H3"
+        )
+
+        allowed_h3 = _make_valid_record("H04")
+        allowed_h3["evidence_classification"] = classification
+        allowed_h3["target_maturity_state"] = "H3_LAB_PROTOTYPE"
+        allowed_h3["h4_plus_eligible"] = False
+        assert _validate_record(schema, allowed_h3) == [], (
+            f"{classification} deveria ser aceito em H3_LAB_PROTOTYPE com h4_plus_eligible=False"
+        )

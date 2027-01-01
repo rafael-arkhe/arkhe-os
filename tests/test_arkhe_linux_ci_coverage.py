@@ -232,6 +232,33 @@ def test_python_lint_contract_suites_cover_all_arkhe_linux_suites() -> None:
     )
 
 
+def test_python_lint_contract_suites_cover_cli_verifier_suite() -> None:
+    """Teste consumidor: garante que `python-lint.yml` inclui `tests/test_verify_arkhe_linux_contracts.py` em `contract_suites`."""
+    cli_suite_rel = "tests/test_verify_arkhe_linux_contracts.py"
+    assert (REPO_ROOT / cli_suite_rel).is_file(), (
+        f"FAIL_CLOSED: suíte do verificador CLI ausente em disco: {cli_suite_rel}"
+    )
+
+    workflow_text = PYTHON_LINT_WORKFLOW.read_text(encoding="utf-8")
+    contract_suites = _extract_python_lint_contract_suites(workflow_text)
+    assert cli_suite_rel in contract_suites, (
+        f"FAIL_CLOSED: `{cli_suite_rel}` ausente em `contract_suites` de "
+        f"{PYTHON_LINT_WORKFLOW.relative_to(REPO_ROOT)}: {contract_suites!r}"
+    )
+
+    selected = _select_suites_by_repo_globs(contract_suites)
+    assert cli_suite_rel in selected, (
+        f"FAIL_CLOSED: `{cli_suite_rel}` não foi selecionada por `contract_suites` em `python-lint.yml`."
+    )
+
+    # Anti-vacuidade: remover a entrada de contract_suites deixa a suíte descoberta
+    without_cli = tuple(g for g in contract_suites if g != cli_suite_rel)
+    assert cli_suite_rel not in _select_suites_by_repo_globs(without_cli), (
+        "FAIL_CLOSED: mutação negativa inválida — remover `tests/test_verify_arkhe_linux_contracts.py` "
+        "de `contract_suites` deveria deixar a suíte descoberta."
+    )
+
+
 def test_removing_arkhe_linux_glob_fails_closed_on_real_suites() -> None:
     """Teste negativo anti-vacuidade: remover o glob ARKHE-LINUX deixa suítes reais descobertas."""
     arkhe_linux_suites = _discover_arkhe_linux_suites_on_disk()
@@ -302,7 +329,7 @@ def test_cli_verifier_self_test_and_ci_wiring(tmp_path: Path) -> None:
     checks = {item["check"]: item for item in report["results"]}
     assert checks["self_test"]["status"] == "PASS"
     assert checks["locks"]["status"] == "PASS"
-    assert checks["locks"]["contracts_checked"] == 10
+    assert checks["locks"]["contracts_checked"] == 12
 
     # 3. Caminhos negativos fail-closed via subprocesso sob `-O`
     no_mode = subprocess.run(

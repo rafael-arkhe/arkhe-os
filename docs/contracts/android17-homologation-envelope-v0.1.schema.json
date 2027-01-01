@@ -1,82 +1,53 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://arkhe.computer/schemas/aos/android17/v0.1/android17-homologation-envelope-v0.1.schema.json",
-  "title": "ARKHE-ANDROID17-HOMOLOGATION-ENVELOPE-v0.1 — Schema Fechado do Envelope de Homologação Individual Android 17 QPR2",
-  "description": "JSON Schema Draft 2020-12 fechado (additionalProperties: false em todos os nós de objeto) para o envelope do pacote de homologação individual Android 17 QPR2 por tupla (dispositivo, variante, firmware), cobrindo integralmente os 16 domínios (DOM-01..DOM-16), as 18 classes de evidência (EV-01..EV-18), as travas epistêmicas fail-closed vigentes e o handoff independente AACA (u9d5cRrs1Gw).",
+  "title": "ARKHE-ANDROID17-HOMOLOGATION-ENVELOPE-v0.1 — Schema Fechado do Envelope de Homologação Individual Android 17 (PR2 AND-B15/AND-B16)",
+  "description": "JSON Schema Draft 2020-12 fechado (additionalProperties: false em todos os nós de objeto) correspondente ao PR2 de AND-B15/AND-B16. Vincula os 16 domínios de homologação individual (DOM-01..DOM-16), as 18 classes de evidência obrigatórias (EV-01..EV-18), o handoff independente AACA (u9d5cRrs1Gw, AND-I12/AND-B16) e a referência estritamente somente leitura a docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json (propriedade de dHi93Ie89Sc), preservando as travas fail-closed DEVICE_TARGET_NOT_SELECTED, HOMOLOGATION_NOT_ESTABLISHED, GKI_MODIFICATION_NOT_AUTHORIZED e FREEZE_NOT_AUTHORIZED.",
   "x-arkhe-contract": {
-    "contract_id": "ARKHE-ANDROID17-HOMOLOGATION-AND-DEVICE-QUALIFICATION-v0.1",
+    "contract_id": "ARKHE-ANDROID17-HOMOLOGATION-ENVELOPE-v0.1",
+    "protocol_id": "ARKHE-ANDROID17-HOMOLOGATION-AND-DEVICE-QUALIFICATION-v0.1",
     "envelope_version": "arkhe.android17.homologation.envelope.v0.1",
     "version": "0.1.0",
-    "epistemic_status": "SPECIFIED_DRAFT",
-    "protocol_status": "HOMOLOGATION_PROTOCOL_SPECIFIED_DRAFT",
-    "normative_document_path": "docs/contracts/ARKHE-ANDROID17-HOMOLOGATION-AND-DEVICE-QUALIFICATION-v0.1.md",
-    "loop_id": "atgpc2aVieE",
-    "aaca_target_loop_id": "u9d5cRrs1Gw",
+    "stage": "PR2_HOMOLOGATION_ENVELOPE_SCHEMA",
+    "epistemic_status": "HOMOLOGATION_PROTOCOL_SPECIFIED_DRAFT",
+    "repository": "rafael-arkhe/arkhe-os",
+    "canonical_loop_id": "atgpc2aVieE",
+    "aaca_handoff_loop_id": "u9d5cRrs1Gw",
     "json_schema_draft": "https://json-schema.org/draft/2020-12/schema",
+    "in_scope_blockers": [
+      "AND-B15",
+      "AND-B16"
+    ],
+    "linked_invariants": [
+      "AND-I07",
+      "AND-I12"
+    ],
+    "read_only_aos_reference": {
+      "owner_loop_id": "dHi93Ie89Sc",
+      "schema_path": "docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json",
+      "schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json",
+      "mutation_policy": "READ_ONLY_NO_MUTATION"
+    },
     "epistemic_locks": {
       "device_target": "DEVICE_TARGET_NOT_SELECTED",
       "homologation": "HOMOLOGATION_NOT_ESTABLISHED",
       "gki_modification": "GKI_MODIFICATION_NOT_AUTHORIZED",
       "freeze": "FREEZE_NOT_AUTHORIZED",
       "tests": "TESTS_NOT_RUN",
-      "build": "BUILD_NOT_AUTHORIZED"
+      "build": "BUILD_NOT_AUTHORIZED",
+      "evaluation_separation_rule": "SELF_EVALUATION != INDEPENDENT_VALIDATION"
     },
-    "domains": [
-      "DOM-01",
-      "DOM-02",
-      "DOM-03",
-      "DOM-04",
-      "DOM-05",
-      "DOM-06",
-      "DOM-07",
-      "DOM-08",
-      "DOM-09",
-      "DOM-10",
-      "DOM-11",
-      "DOM-12",
-      "DOM-13",
-      "DOM-14",
-      "DOM-15",
-      "DOM-16"
-    ],
-    "evidence_classes": [
-      "EV-01",
-      "EV-02",
-      "EV-03",
-      "EV-04",
-      "EV-05",
-      "EV-06",
-      "EV-07",
-      "EV-08",
-      "EV-09",
-      "EV-10",
-      "EV-11",
-      "EV-12",
-      "EV-13",
-      "EV-14",
-      "EV-15",
-      "EV-16",
-      "EV-17",
-      "EV-18"
-    ],
-    "in_scope_blockers": [
-      "AND-B04",
-      "AND-B05",
-      "AND-B06",
-      "AND-B15",
-      "AND-B16"
-    ],
-    "in_scope_invariants": [
-      "AND-I07",
-      "AND-I12"
-    ],
-    "consumer_test": "tests/test_android17_homologation_protocol.py"
+    "consumer_tests": [
+      "tests/test_android17_homologation_protocol.py",
+      "tests/test_android17_cross_contract_id_registry.py"
+    ]
   },
   "type": "object",
   "additionalProperties": false,
   "required": [
     "envelope_version",
     "protocol_id",
+    "aos_homologation_package_ref",
     "epistemic_locks",
     "target_tuple",
     "manifest_lock",
@@ -90,24 +61,28 @@
     "envelope_version": {
       "type": "string",
       "const": "arkhe.android17.homologation.envelope.v0.1",
-      "description": "Versão fechada do envelope do pacote de homologação individual Android 17 QPR2."
+      "description": "Versão fechada do envelope de homologação individual Android 17 QPR2."
     },
     "protocol_id": {
       "type": "string",
       "const": "ARKHE-ANDROID17-HOMOLOGATION-AND-DEVICE-QUALIFICATION-v0.1",
-      "description": "Identificador canônico do protocolo normativo de homologação Android 17 QPR2."
+      "description": "Identificador normativo canônico do protocolo de homologação e qualificação de dispositivo."
+    },
+    "aos_homologation_package_ref": {
+      "$ref": "#/$defs/AosHomologationPackageReadOnlyRef",
+      "description": "Vínculo estritamente somente leitura ao contrato canônico AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json (dHi93Ie89Sc)."
     },
     "epistemic_locks": {
       "$ref": "#/$defs/EpistemicLocks",
-      "description": "Travas epistêmicas obrigatórias em modo fail-closed vigentes durante a fase de especificação."
+      "description": "Travas epistêmicas fail-closed obrigatórias nesta revisão."
     },
     "target_tuple": {
       "$ref": "#/$defs/TargetTuple",
-      "description": "Tupla agnóstica e imutável de identificação individual (dispositivo, revisão, variante, firmware, bootloader e chave AVB)."
+      "description": "Tupla agnóstica de hardware por (dispositivo, variante, firmware), mantida sob DEVICE_TARGET_NOT_SELECTED sem coleta física."
     },
     "manifest_lock": {
       "$ref": "#/$defs/ManifestLock",
-      "description": "Referência criptográfica ao manifesto travado android17-qpr2-locked.xml (AND-B04)."
+      "description": "Referência ao manifesto determinístico travado android17-qpr2-locked.xml e seu digest SHA-256 (AND-B04)."
     },
     "gki_kmi_profile": {
       "$ref": "#/$defs/GkiKmiProfile",
@@ -115,19 +90,69 @@
     },
     "recovery_preservation": {
       "$ref": "#/$defs/RecoveryPreservation",
-      "description": "Critérios de preservação da recuperação nativa Android sob Kill Switch (P2) e falha de system_ext (AND-I07, AND-B15)."
+      "description": "Critérios verificáveis de preservação da recuperação nativa Android (AND-I07, AND-B15) sob Kill Switch P2 e falha de system_ext."
     },
     "domains": {
-      "$ref": "#/$defs/DomainsMap",
-      "description": "Mapa fechado exigindo integralmente todos os 16 domínios de homologação individual (DOM-01..DOM-16)."
+      "type": "array",
+      "description": "Conjunto completo e fechado dos 16 domínios de homologação individual (DOM-01..DOM-16), sem omissões nem duplicatas.",
+      "minItems": 16,
+      "maxItems": 16,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/DomainEntry"
+      },
+      "allOf": [
+        { "contains": { "properties": { "domain_id": { "const": "DOM-01" } }, "required": ["domain_id"] }, "minContains": 1, "maxContains": 1 },
+        { "contains": { "properties": { "domain_id": { "const": "DOM-02" } }, "required": ["domain_id"] }, "minContains": 1, "maxContains": 1 },
+        { "contains": { "properties": { "domain_id": { "const": "DOM-03" } }, "required": ["domain_id"] }, "minContains": 1, "maxContains": 1 },
+        { "contains": { "properties": { "domain_id": { "const": "DOM-04" } }, "required": ["domain_id"] }, "minContains": 1, "maxContains": 1 },
+        { "contains": { "properties": { "domain_id": { "const": "DOM-05" } }, "required": ["domain_id"] }, "minContains": 1, "maxContains": 1 },
+        { "contains": { "properties": { "domain_id": { "const": "DOM-06" } }, "required": ["domain_id"] }, "minContains": 1, "maxContains": 1 },
+        { "contains": { "properties": { "domain_id": { "const": "DOM-07" } }, "required": ["domain_id"] }, "minContains": 1, "maxContains": 1 },
+        { "contains": { "properties": { "domain_id": { "const": "DOM-08" } }, "required": ["domain_id"] }, "minContains": 1, "maxContains": 1 },
+        { "contains": { "properties": { "domain_id": { "const": "DOM-09" } }, "required": ["domain_id"] }, "minContains": 1, "maxContains": 1 },
+        { "contains": { "properties": { "domain_id": { "const": "DOM-10" } }, "required": ["domain_id"] }, "minContains": 1, "maxContains": 1 },
+        { "contains": { "properties": { "domain_id": { "const": "DOM-11" } }, "required": ["domain_id"] }, "minContains": 1, "maxContains": 1 },
+        { "contains": { "properties": { "domain_id": { "const": "DOM-12" } }, "required": ["domain_id"] }, "minContains": 1, "maxContains": 1 },
+        { "contains": { "properties": { "domain_id": { "const": "DOM-13" } }, "required": ["domain_id"] }, "minContains": 1, "maxContains": 1 },
+        { "contains": { "properties": { "domain_id": { "const": "DOM-14" } }, "required": ["domain_id"] }, "minContains": 1, "maxContains": 1 },
+        { "contains": { "properties": { "domain_id": { "const": "DOM-15" } }, "required": ["domain_id"] }, "minContains": 1, "maxContains": 1 },
+        { "contains": { "properties": { "domain_id": { "const": "DOM-16" } }, "required": ["domain_id"] }, "minContains": 1, "maxContains": 1 }
+      ]
     },
     "evidence_manifest": {
-      "$ref": "#/$defs/EvidenceManifestMap",
-      "description": "Mapa fechado exigindo integralmente todas as 18 classes de evidência obrigatórias (EV-01..EV-18)."
+      "type": "array",
+      "description": "Conjunto completo e fechado das 18 classes de evidência obrigatórias (EV-01..EV-18) para handoff independente AACA.",
+      "minItems": 18,
+      "maxItems": 18,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/EvidenceEntry"
+      },
+      "allOf": [
+        { "contains": { "properties": { "evidence_id": { "const": "EV-01" } }, "required": ["evidence_id"] }, "minContains": 1, "maxContains": 1 },
+        { "contains": { "properties": { "evidence_id": { "const": "EV-02" } }, "required": ["evidence_id"] }, "minContains": 1, "maxContains": 1 },
+        { "contains": { "properties": { "evidence_id": { "const": "EV-03" } }, "required": ["evidence_id"] }, "minContains": 1, "maxContains": 1 },
+        { "contains": { "properties": { "evidence_id": { "const": "EV-04" } }, "required": ["evidence_id"] }, "minContains": 1, "maxContains": 1 },
+        { "contains": { "properties": { "evidence_id": { "const": "EV-05" } }, "required": ["evidence_id"] }, "minContains": 1, "maxContains": 1 },
+        { "contains": { "properties": { "evidence_id": { "const": "EV-06" } }, "required": ["evidence_id"] }, "minContains": 1, "maxContains": 1 },
+        { "contains": { "properties": { "evidence_id": { "const": "EV-07" } }, "required": ["evidence_id"] }, "minContains": 1, "maxContains": 1 },
+        { "contains": { "properties": { "evidence_id": { "const": "EV-08" } }, "required": ["evidence_id"] }, "minContains": 1, "maxContains": 1 },
+        { "contains": { "properties": { "evidence_id": { "const": "EV-09" } }, "required": ["evidence_id"] }, "minContains": 1, "maxContains": 1 },
+        { "contains": { "properties": { "evidence_id": { "const": "EV-10" } }, "required": ["evidence_id"] }, "minContains": 1, "maxContains": 1 },
+        { "contains": { "properties": { "evidence_id": { "const": "EV-11" } }, "required": ["evidence_id"] }, "minContains": 1, "maxContains": 1 },
+        { "contains": { "properties": { "evidence_id": { "const": "EV-12" } }, "required": ["evidence_id"] }, "minContains": 1, "maxContains": 1 },
+        { "contains": { "properties": { "evidence_id": { "const": "EV-13" } }, "required": ["evidence_id"] }, "minContains": 1, "maxContains": 1 },
+        { "contains": { "properties": { "evidence_id": { "const": "EV-14" } }, "required": ["evidence_id"] }, "minContains": 1, "maxContains": 1 },
+        { "contains": { "properties": { "evidence_id": { "const": "EV-15" } }, "required": ["evidence_id"] }, "minContains": 1, "maxContains": 1 },
+        { "contains": { "properties": { "evidence_id": { "const": "EV-16" } }, "required": ["evidence_id"] }, "minContains": 1, "maxContains": 1 },
+        { "contains": { "properties": { "evidence_id": { "const": "EV-17" } }, "required": ["evidence_id"] }, "minContains": 1, "maxContains": 1 },
+        { "contains": { "properties": { "evidence_id": { "const": "EV-18" } }, "required": ["evidence_id"] }, "minContains": 1, "maxContains": 1 }
+      ]
     },
     "aaca_handoff": {
       "$ref": "#/$defs/AacaHandoff",
-      "description": "Contrato de handoff independente obrigatório para AACA (u9d5cRrs1Gw, AND-I12, AND-B16)."
+      "description": "Vínculo normativo obrigatório de avaliação independente no fluxo AACA (u9d5cRrs1Gw, AND-I12/AND-B16)."
     }
   },
   "$defs": {
@@ -135,12 +160,26 @@
       "type": "string",
       "minLength": 1,
       "pattern": ".*\\S.*",
-      "description": "String não vazia contendo ao menos um caractere diferente de espaço."
+      "description": "Cadeia de caracteres não vazia com ao menos um caractere não branco."
     },
     "Sha256Hex": {
       "type": "string",
       "pattern": "^[0-9a-f]{64}$",
-      "description": "Digest SHA-256 canônico representado em exatamente 64 dígitos hexadecimais minúsculos."
+      "not": {
+        "const": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "description": "Digest SHA-256 em 64 dígitos hexadecimais minúsculos (digest zerado rejeitado em modo fail-closed)."
+    },
+    "NullableSha256Hex": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/Sha256Hex"
+        }
+      ],
+      "description": "Digest SHA-256 opcional enquanto em estado NOT_RUN ou INDETERMINATE; obrigatório quando coletado ou verificado."
     },
     "DomainId": {
       "type": "string",
@@ -162,7 +201,7 @@
         "DOM-15",
         "DOM-16"
       ],
-      "description": "Identificador fechado de um dos 16 domínios de homologação individual (DOM-01..DOM-16)."
+      "description": "Enum fechado dos 16 domínios de homologação individual Android 17."
     },
     "EvidenceId": {
       "type": "string",
@@ -186,11 +225,73 @@
         "EV-17",
         "EV-18"
       ],
-      "description": "Identificador fechado de uma das 18 classes obrigatórias de evidência (EV-01..EV-18)."
+      "description": "Enum fechado das 18 classes de evidência obrigatórias para handoff independente AACA."
+    },
+    "VerificationState": {
+      "type": "string",
+      "enum": [
+        "NOT_RUN",
+        "COLLECTED",
+        "VERIFIED_WITHIN_SCOPE",
+        "INDETERMINATE"
+      ],
+      "description": "Enum fechado de estado de verificação fail-closed para domínios, evidências e parecer AACA."
+    },
+    "AosHomologationPackageReadOnlyRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referência estritamente somente leitura ao schema AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json (propriedade de dHi93Ie89Sc).",
+      "required": [
+        "schema_id",
+        "schema_path",
+        "owner_loop_id",
+        "access_mode",
+        "mutation_policy",
+        "target_package_id",
+        "target_envelope_kind"
+      ],
+      "properties": {
+        "schema_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json",
+          "description": "URI canônica imutável de AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json."
+        },
+        "schema_path": {
+          "type": "string",
+          "const": "docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json",
+          "description": "Caminho relativo no repositório do schema canônico somente leitura."
+        },
+        "owner_loop_id": {
+          "type": "string",
+          "const": "dHi93Ie89Sc",
+          "description": "Loop proprietário exclusivo do contrato AOS-HOMOLOGATION-PACKAGE."
+        },
+        "access_mode": {
+          "type": "string",
+          "const": "READ_ONLY",
+          "description": "Modo de acesso obrigatório: somente leitura."
+        },
+        "mutation_policy": {
+          "type": "string",
+          "const": "READ_ONLY_NO_MUTATION",
+          "description": "Proibição estrita de mutação de AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json."
+        },
+        "target_package_id": {
+          "type": "string",
+          "const": "AOS-HOMOLOGATION-PACKAGE",
+          "description": "Identificador do pacote canônico referenciado."
+        },
+        "target_envelope_kind": {
+          "type": "string",
+          "const": "HOMOLOGATION-REPORT",
+          "description": "Tipo de envelope canônico no contrato AOS-HOMOLOGATION-PACKAGE."
+        }
+      }
     },
     "EpistemicLocks": {
       "type": "object",
       "additionalProperties": false,
+      "description": "Travas epistêmicas imutáveis fail-closed; rejeitam promoção não verificada de homologação ou seleção de alvo.",
       "required": [
         "device_target",
         "homologation",
@@ -200,26 +301,33 @@
       "properties": {
         "device_target": {
           "type": "string",
-          "const": "DEVICE_TARGET_NOT_SELECTED"
+          "const": "DEVICE_TARGET_NOT_SELECTED",
+          "description": "Trava fail-closed obrigatória enquanto não houver seleção formal com coleta física auditada."
         },
         "homologation": {
           "type": "string",
-          "const": "HOMOLOGATION_NOT_ESTABLISHED"
+          "const": "HOMOLOGATION_NOT_ESTABLISHED",
+          "description": "Trava fail-closed obrigatória até emissão de parecer independente AACA (u9d5cRrs1Gw)."
         },
         "gki_modification": {
           "type": "string",
-          "const": "GKI_MODIFICATION_NOT_AUTHORIZED"
+          "const": "GKI_MODIFICATION_NOT_AUTHORIZED",
+          "description": "Proibição estrita de modificação no kernel GKI ou quebra de KMI."
         },
         "freeze": {
           "type": "string",
-          "const": "FREEZE_NOT_AUTHORIZED"
+          "const": "FREEZE_NOT_AUTHORIZED",
+          "description": "Proibição estrita de congelamento de release ou baseline antes do fechamento integral dos bloqueios."
         }
       }
     },
     "TargetTuple": {
       "type": "object",
       "additionalProperties": false,
+      "description": "Tupla individual agnóstica de hardware (dispositivo, variante, firmware), sem favorecimento de marca ou SoC.",
       "required": [
+        "selection_state",
+        "physical_collection_attested",
         "device_class_id",
         "hardware_revision_id",
         "variant_id",
@@ -228,29 +336,61 @@
         "avb_key_fingerprint"
       ],
       "properties": {
+        "selection_state": {
+          "type": "string",
+          "const": "DEVICE_TARGET_NOT_SELECTED",
+          "description": "Estado normativo fail-closed: rejeita seleção prematura de dispositivo alvo."
+        },
+        "physical_collection_attested": {
+          "type": "boolean",
+          "const": false,
+          "description": "Indica se há coleta física atestada em hardware real; permanece false sob DEVICE_TARGET_NOT_SELECTED."
+        },
         "device_class_id": {
-          "$ref": "#/$defs/NonEmptyString"
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/NonEmptyString" }
+          ],
+          "description": "Identificador agnóstico de classe de dispositivo (nulo ou identificador técnico sem nome comercial/SoC)."
         },
         "hardware_revision_id": {
-          "$ref": "#/$defs/NonEmptyString"
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/NonEmptyString" }
+          ],
+          "description": "Identificador de revisão de placa/hardware."
         },
         "variant_id": {
-          "$ref": "#/$defs/NonEmptyString"
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/NonEmptyString" }
+          ],
+          "description": "Identificador da variante individual do alvo."
         },
         "firmware_build_id": {
-          "$ref": "#/$defs/NonEmptyString"
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/NonEmptyString" }
+          ],
+          "description": "Identificador imutável da compilação de firmware."
         },
         "bootloader_version": {
-          "$ref": "#/$defs/NonEmptyString"
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/NonEmptyString" }
+          ],
+          "description": "Versão verificável do bootloader."
         },
         "avb_key_fingerprint": {
-          "$ref": "#/$defs/Sha256Hex"
+          "$ref": "#/$defs/NullableSha256Hex",
+          "description": "Digest SHA-256 da chave pública AVB 2.0 customizada do operador."
         }
       }
     },
     "ManifestLock": {
       "type": "object",
       "additionalProperties": false,
+      "description": "Âncora determinística do manifesto travado android17-qpr2-locked.xml (AND-B04).",
       "required": [
         "manifest_file",
         "manifest_sha256",
@@ -259,20 +399,24 @@
       "properties": {
         "manifest_file": {
           "type": "string",
-          "const": "android17-qpr2-locked.xml"
+          "const": "android17-qpr2-locked.xml",
+          "description": "Nome canônico obrigatório do manifesto travado QPR2."
         },
         "manifest_sha256": {
-          "$ref": "#/$defs/Sha256Hex"
+          "$ref": "#/$defs/NullableSha256Hex",
+          "description": "Digest SHA-256 do manifesto travado (nulo enquanto NOT_RUN)."
         },
         "blocker_ref": {
           "type": "string",
-          "const": "AND-B04"
+          "const": "AND-B04",
+          "description": "Referência normativa do bloqueio de travamento de manifesto."
         }
       }
     },
     "GkiKmiProfile": {
       "type": "object",
       "additionalProperties": false,
+      "description": "Perfil de conformidade GKI/KMI sob GKI_MODIFICATION_NOT_AUTHORIZED (AND-B06).",
       "required": [
         "gki_version",
         "kmi_symbol_list_sha256",
@@ -281,24 +425,32 @@
       ],
       "properties": {
         "gki_version": {
-          "$ref": "#/$defs/NonEmptyString"
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/NonEmptyString" }
+          ],
+          "description": "Versão oficial do kernel GKI compatível com Android 17 QPR2."
         },
         "kmi_symbol_list_sha256": {
-          "$ref": "#/$defs/Sha256Hex"
+          "$ref": "#/$defs/NullableSha256Hex",
+          "description": "Digest SHA-256 da lista de símbolos KMI oficial."
         },
         "gki_unmodified": {
           "type": "boolean",
-          "const": true
+          "const": true,
+          "description": "Invariante fail-closed: o kernel GKI deve permanecer 100% sem modificações."
         },
         "blocker_ref": {
           "type": "string",
-          "const": "AND-B06"
+          "const": "AND-B06",
+          "description": "Referência normativa do bloqueio de perfil GKI/KMI."
         }
       }
     },
     "RecoveryPreservation": {
       "type": "object",
       "additionalProperties": false,
+      "description": "Preservação incondicional da recuperação nativa Android (AND-I07, AND-B15).",
       "required": [
         "invariant_ref",
         "blocker_ref",
@@ -308,36 +460,41 @@
       "properties": {
         "invariant_ref": {
           "type": "string",
-          "const": "AND-I07"
+          "const": "AND-I07",
+          "description": "Invariante de preservação incondicional da recuperação nativa Android."
         },
         "blocker_ref": {
           "type": "string",
-          "const": "AND-B15"
+          "const": "AND-B15",
+          "description": "Bloqueio de evidência de recuperação nativa sob P2 e falha de system_ext."
         },
         "kill_switch_p2_verified": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Indica se a preservação de recovery/fastbootd pós-Kill Switch P2 foi verificada empiricamente."
         },
         "system_ext_failure_recovery_verified": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Indica se o fallback A/B e a entrada em recovery nativo sob falha de system_ext foram verificados."
         }
       }
     },
-    "DomainEvaluation": {
+    "DomainEntry": {
       "type": "object",
       "additionalProperties": false,
+      "description": "Registro individual de um dos 16 domínios de homologação (DOM-01..DOM-16).",
       "required": [
+        "domain_id",
         "status",
         "evidence_refs",
-        "evidence_sha256"
+        "evidence_sha256",
+        "independent_aaca_verified"
       ],
       "properties": {
+        "domain_id": {
+          "$ref": "#/$defs/DomainId"
+        },
         "status": {
-          "type": "string",
-          "enum": [
-            "NOT_ESTABLISHED",
-            "VERIFIED_IN_SCOPE",
-            "REJECTED_FAIL_CLOSED"
-          ]
+          "$ref": "#/$defs/VerificationState"
         },
         "evidence_refs": {
           "type": "array",
@@ -345,17 +502,16 @@
           "uniqueItems": true,
           "items": {
             "$ref": "#/$defs/EvidenceId"
-          }
+          },
+          "description": "Classes de evidência EV-01..EV-18 vinculadas a este domínio."
         },
         "evidence_sha256": {
-          "oneOf": [
-            {
-              "type": "null"
-            },
-            {
-              "$ref": "#/$defs/Sha256Hex"
-            }
-          ]
+          "$ref": "#/$defs/NullableSha256Hex",
+          "description": "Digest SHA-256 consolidado da evidência do domínio (obrigatório quando COLLECTED ou VERIFIED_WITHIN_SCOPE)."
+        },
+        "independent_aaca_verified": {
+          "type": "boolean",
+          "description": "Indica verificação independente emitida por AACA (u9d5cRrs1Gw); obrigatório como true para VERIFIED_WITHIN_SCOPE."
         }
       },
       "allOf": [
@@ -363,7 +519,10 @@
           "if": {
             "properties": {
               "status": {
-                "const": "VERIFIED_IN_SCOPE"
+                "enum": [
+                  "COLLECTED",
+                  "VERIFIED_WITHIN_SCOPE"
+                ]
               }
             },
             "required": [
@@ -377,98 +536,44 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "VERIFIED_WITHIN_SCOPE"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "independent_aaca_verified": {
+                "const": true
+              }
+            }
+          }
         }
       ]
-    },
-    "DomainsMap": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "DOM-01",
-        "DOM-02",
-        "DOM-03",
-        "DOM-04",
-        "DOM-05",
-        "DOM-06",
-        "DOM-07",
-        "DOM-08",
-        "DOM-09",
-        "DOM-10",
-        "DOM-11",
-        "DOM-12",
-        "DOM-13",
-        "DOM-14",
-        "DOM-15",
-        "DOM-16"
-      ],
-      "properties": {
-        "DOM-01": {
-          "$ref": "#/$defs/DomainEvaluation"
-        },
-        "DOM-02": {
-          "$ref": "#/$defs/DomainEvaluation"
-        },
-        "DOM-03": {
-          "$ref": "#/$defs/DomainEvaluation"
-        },
-        "DOM-04": {
-          "$ref": "#/$defs/DomainEvaluation"
-        },
-        "DOM-05": {
-          "$ref": "#/$defs/DomainEvaluation"
-        },
-        "DOM-06": {
-          "$ref": "#/$defs/DomainEvaluation"
-        },
-        "DOM-07": {
-          "$ref": "#/$defs/DomainEvaluation"
-        },
-        "DOM-08": {
-          "$ref": "#/$defs/DomainEvaluation"
-        },
-        "DOM-09": {
-          "$ref": "#/$defs/DomainEvaluation"
-        },
-        "DOM-10": {
-          "$ref": "#/$defs/DomainEvaluation"
-        },
-        "DOM-11": {
-          "$ref": "#/$defs/DomainEvaluation"
-        },
-        "DOM-12": {
-          "$ref": "#/$defs/DomainEvaluation"
-        },
-        "DOM-13": {
-          "$ref": "#/$defs/DomainEvaluation"
-        },
-        "DOM-14": {
-          "$ref": "#/$defs/DomainEvaluation"
-        },
-        "DOM-15": {
-          "$ref": "#/$defs/DomainEvaluation"
-        },
-        "DOM-16": {
-          "$ref": "#/$defs/DomainEvaluation"
-        }
-      }
     },
     "EvidenceEntry": {
       "type": "object",
       "additionalProperties": false,
+      "description": "Registro individual de uma das 18 classes de evidência obrigatórias (EV-01..EV-18).",
       "required": [
+        "evidence_id",
         "status",
         "linked_domains",
         "artifact_sha256"
       ],
       "properties": {
+        "evidence_id": {
+          "$ref": "#/$defs/EvidenceId"
+        },
         "status": {
-          "type": "string",
-          "enum": [
-            "NOT_COLLECTED",
-            "COLLECTED",
-            "VERIFIED_OFFLINE",
-            "REJECTED_FAIL_CLOSED"
-          ]
+          "$ref": "#/$defs/VerificationState"
         },
         "linked_domains": {
           "type": "array",
@@ -476,17 +581,12 @@
           "uniqueItems": true,
           "items": {
             "$ref": "#/$defs/DomainId"
-          }
+          },
+          "description": "Domínios DOM-01..DOM-16 cobertos por esta classe de evidência."
         },
         "artifact_sha256": {
-          "oneOf": [
-            {
-              "type": "null"
-            },
-            {
-              "$ref": "#/$defs/Sha256Hex"
-            }
-          ]
+          "$ref": "#/$defs/NullableSha256Hex",
+          "description": "Digest SHA-256 do artefato de evidência (obrigatório quando COLLECTED ou VERIFIED_WITHIN_SCOPE)."
         }
       },
       "allOf": [
@@ -496,7 +596,7 @@
               "status": {
                 "enum": [
                   "COLLECTED",
-                  "VERIFIED_OFFLINE"
+                  "VERIFIED_WITHIN_SCOPE"
                 ]
               }
             },
@@ -514,123 +614,93 @@
         }
       ]
     },
-    "EvidenceManifestMap": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "EV-01",
-        "EV-02",
-        "EV-03",
-        "EV-04",
-        "EV-05",
-        "EV-06",
-        "EV-07",
-        "EV-08",
-        "EV-09",
-        "EV-10",
-        "EV-11",
-        "EV-12",
-        "EV-13",
-        "EV-14",
-        "EV-15",
-        "EV-16",
-        "EV-17",
-        "EV-18"
-      ],
-      "properties": {
-        "EV-01": {
-          "$ref": "#/$defs/EvidenceEntry"
-        },
-        "EV-02": {
-          "$ref": "#/$defs/EvidenceEntry"
-        },
-        "EV-03": {
-          "$ref": "#/$defs/EvidenceEntry"
-        },
-        "EV-04": {
-          "$ref": "#/$defs/EvidenceEntry"
-        },
-        "EV-05": {
-          "$ref": "#/$defs/EvidenceEntry"
-        },
-        "EV-06": {
-          "$ref": "#/$defs/EvidenceEntry"
-        },
-        "EV-07": {
-          "$ref": "#/$defs/EvidenceEntry"
-        },
-        "EV-08": {
-          "$ref": "#/$defs/EvidenceEntry"
-        },
-        "EV-09": {
-          "$ref": "#/$defs/EvidenceEntry"
-        },
-        "EV-10": {
-          "$ref": "#/$defs/EvidenceEntry"
-        },
-        "EV-11": {
-          "$ref": "#/$defs/EvidenceEntry"
-        },
-        "EV-12": {
-          "$ref": "#/$defs/EvidenceEntry"
-        },
-        "EV-13": {
-          "$ref": "#/$defs/EvidenceEntry"
-        },
-        "EV-14": {
-          "$ref": "#/$defs/EvidenceEntry"
-        },
-        "EV-15": {
-          "$ref": "#/$defs/EvidenceEntry"
-        },
-        "EV-16": {
-          "$ref": "#/$defs/EvidenceEntry"
-        },
-        "EV-17": {
-          "$ref": "#/$defs/EvidenceEntry"
-        },
-        "EV-18": {
-          "$ref": "#/$defs/EvidenceEntry"
-        }
-      }
-    },
     "AacaHandoff": {
       "type": "object",
       "additionalProperties": false,
+      "description": "Contrato de separação estrita entre autoavaliação e validação independente AACA (AND-I12, AND-B16).",
       "required": [
         "target_system",
         "target_loop_id",
         "invariant_ref",
         "blocker_ref",
         "independent_evaluator_required",
-        "self_certification_forbidden"
+        "self_certification_forbidden",
+        "self_evaluation_equals_independent_validation",
+        "evaluation_separation_rule",
+        "verdict_status",
+        "aaca_verdict_sha256"
       ],
       "properties": {
         "target_system": {
           "type": "string",
-          "const": "AACA"
+          "const": "AACA",
+          "description": "Sistema independente destinatário do pacote de homologação."
         },
         "target_loop_id": {
           "type": "string",
-          "const": "u9d5cRrs1Gw"
+          "const": "u9d5cRrs1Gw",
+          "description": "Identificador canônico do loop independente AACA."
         },
         "invariant_ref": {
           "type": "string",
-          "const": "AND-I12"
+          "const": "AND-I12",
+          "description": "Invariante de handoff independente obrigatório para AACA."
         },
         "blocker_ref": {
           "type": "string",
-          "const": "AND-B16"
+          "const": "AND-B16",
+          "description": "Bloqueio de fechamento até parecer independente AACA."
         },
         "independent_evaluator_required": {
           "type": "boolean",
-          "const": true
+          "const": true,
+          "description": "Exige avaliador institucionalmente independente para qualquer veredito."
         },
         "self_certification_forbidden": {
           "type": "boolean",
-          "const": true
+          "const": true,
+          "description": "Proíbe autocertificação pela equipe autora do build ou da integração."
+        },
+        "self_evaluation_equals_independent_validation": {
+          "type": "boolean",
+          "const": false,
+          "description": "Trava fail-closed: rejeita qualquer tentativa de equiparar autoavaliação a validação independente."
+        },
+        "evaluation_separation_rule": {
+          "type": "string",
+          "const": "SELF_EVALUATION != INDEPENDENT_VALIDATION",
+          "description": "Regra epistêmica literal obrigatória de separação de avaliação."
+        },
+        "verdict_status": {
+          "$ref": "#/$defs/VerificationState",
+          "description": "Estado atual do parecer independente emitido pelo fluxo AACA."
+        },
+        "aaca_verdict_sha256": {
+          "$ref": "#/$defs/NullableSha256Hex",
+          "description": "Digest SHA-256 do parecer assinado AACA (obrigatório quando verdict_status for VERIFIED_WITHIN_SCOPE)."
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "verdict_status": {
+                "const": "VERIFIED_WITHIN_SCOPE"
+              }
+            },
+            "required": [
+              "verdict_status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "aaca_verdict_sha256": {
+                "$ref": "#/$defs/Sha256Hex"
+              }
+            }
+          }
+        }
+      ]
     }
   }
 }

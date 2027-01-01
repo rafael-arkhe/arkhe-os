@@ -36,12 +36,16 @@ from jsonschema import Draft202012Validator
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_MD_REL_PATH = Path("docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md")
 CONTRACT_REL_PATH = CONTRACT_MD_REL_PATH
+RIM_CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md")
 PACKAGING_CONTRACT_REL_PATH = Path(
     "docs/contracts/ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md"
 )
 PQC_POLICY_MD_REL_PATH = Path("docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.md")
 PQC_POLICY_SCHEMA_REL_PATH = Path("docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json")
 PCR_PROFILE_REL_PATH = Path("docs/contracts/ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md")
+KEY_CEREMONY_UKI_REL_PATH = Path("docs/contracts/ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1.md")
+AOS_PQC_POLICY_MD_REL_PATH = Path("docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.md")
+AOS_PQC_POLICY_SCHEMA_REL_PATH = Path("docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json")
 RIM_SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json")
 DISTRO_ARCH_REL_PATH = Path("docs/contracts/ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1.md")
 MATRIX_JSON_REL_PATH = Path("docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json")
@@ -76,7 +80,7 @@ EXPECTED_MANDATORY_LOCKS: dict[str, str] = {
     "KEY_CEREMONY": "NOT_EXECUTED",
     "TRUST_ANCHORS": "NOT_SELECTED",
     "TPM_PROFILE": "NOT_FROZEN",
-    "PCR_PROFILE": "NOT_SPECIFIED",
+    "PCR_PROFILE": "SPECIFIED_DRAFT",
     "ATTESTATION": "NOT_IMPLEMENTED",
     "ANTI_ROLLBACK": "PLATFORM_DEPENDENT",
     "RECOVERY": "NOT_IMPLEMENTED",
@@ -211,7 +215,7 @@ REQUIRED_STATUS_LOCKS: tuple[str, ...] = (
     "UKI_PROFILE=PROPOSED",
     "KEY_HIERARCHY=SPECIFIED_DRAFT",
     "TPM_PROFILE=NOT_FROZEN",
-    "PCR_PROFILE=NOT_SPECIFIED",
+    "PCR_PROFILE=SPECIFIED_DRAFT",
     "ATTESTATION=NOT_IMPLEMENTED",
     "ANTI_ROLLBACK=PLATFORM_DEPENDENT",
     "RECOVERY=NOT_IMPLEMENTED",
@@ -356,6 +360,7 @@ FORBIDDEN_PREMATURE_CLAIM_TOKENS: tuple[str, ...] = (
     "KERNEL_CONFIG=GENERATED",
     "ISO=GENERATED",
     "INSTALLER=GENERATED",
+    "PCR_PROFILE=NOT_SPECIFIED",
     "PCR_PROFILE=FROZEN",
     "TPM_PROFILE=FROZEN",
     "IMPLEMENTATION=AUTHORIZED",
@@ -728,9 +733,14 @@ def validate_matrix_structure_and_locks(matrix: dict[str, Any]) -> None:
             "FAIL_CLOSED: x86_64.measured_boot.pcr_profile_ref deve referenciar "
             "ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1"
         )
-    if x86_mb.get("pcr_profile_status") != "NOT_SPECIFIED":
+    if x86_mb.get("pcr_profile_status") != "SPECIFIED_DRAFT":
         raise ValueError(
-            "FAIL_CLOSED: x86_64.measured_boot.pcr_profile_status deve permanecer NOT_SPECIFIED"
+            "FAIL_CLOSED: x86_64.measured_boot.pcr_profile_status deve permanecer SPECIFIED_DRAFT"
+        )
+    if x86_mb.get("pcr_profile_path") != PCR_PROFILE_REL_PATH.as_posix():
+        raise ValueError(
+            "FAIL_CLOSED: x86_64.measured_boot.pcr_profile_path deve referenciar "
+            f"{PCR_PROFILE_REL_PATH.as_posix()}"
         )
 
     state_machine = matrix.get("boot_integrity_state_machine", {})
@@ -773,9 +783,14 @@ def validate_matrix_structure_and_locks(matrix: dict[str, Any]) -> None:
             "FAIL_CLOSED: reference_integrity_manifest.document_id deve referenciar "
             "ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1"
         )
-    if rim.get("pcr_profile_status") != "NOT_SPECIFIED":
+    if rim.get("pcr_profile_status") != "SPECIFIED_DRAFT":
         raise ValueError(
-            "FAIL_CLOSED: reference_integrity_manifest.pcr_profile_status deve ser NOT_SPECIFIED"
+            "FAIL_CLOSED: reference_integrity_manifest.pcr_profile_status deve ser SPECIFIED_DRAFT"
+        )
+    if rim.get("pcr_profile_path") != PCR_PROFILE_REL_PATH.as_posix():
+        raise ValueError(
+            "FAIL_CLOSED: reference_integrity_manifest.pcr_profile_path deve referenciar "
+            f"{PCR_PROFILE_REL_PATH.as_posix()}"
         )
 
 
@@ -1301,6 +1316,152 @@ def validate_pcr_profile_and_rim_schema_parity(repo_root: Path = REPO_ROOT) -> N
             )
 
 
+def validate_key_ceremony_and_uki_profile_parity(repo_root: Path = REPO_ROOT) -> None:
+    """Valida ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1.md em paridade read-only com AOS-PQC."""
+    required_files = (
+        KEY_CEREMONY_UKI_REL_PATH,
+        AOS_PQC_POLICY_MD_REL_PATH,
+        AOS_PQC_POLICY_SCHEMA_REL_PATH,
+        RIM_SCHEMA_REL_PATH,
+        CONTRACT_REL_PATH,
+        DISTRO_ARCH_REL_PATH,
+    )
+    for rel_path in required_files:
+        if not (repo_root / rel_path).is_file():
+            raise FileNotFoundError(
+                f"FAIL_CLOSED: artefato normativo obrigatório ausente: {rel_path.as_posix()}"
+            )
+
+    doc_text = (repo_root / KEY_CEREMONY_UKI_REL_PATH).read_text(encoding="utf-8")
+    pqc_schema = json.loads(
+        (repo_root / AOS_PQC_POLICY_SCHEMA_REL_PATH).read_text(encoding="utf-8")
+    )
+    rim_schema = json.loads((repo_root / RIM_SCHEMA_REL_PATH).read_text(encoding="utf-8"))
+    boot_contract_text = (repo_root / CONTRACT_REL_PATH).read_text(encoding="utf-8")
+    arch_text = (repo_root / DISTRO_ARCH_REL_PATH).read_text(encoding="utf-8")
+
+    # 1. Meta-validação read-only de AOS-PQC-TRANSITION-POLICY-v0.1.schema.json
+    if pqc_schema.get("$schema") != "https://json-schema.org/draft/2020-12/schema":
+        raise ValueError(
+            "FAIL_CLOSED: AOS-PQC-TRANSITION-POLICY-v0.1.schema.json deve usar Draft 2020-12"
+        )
+    if pqc_schema.get("additionalProperties") is not False:
+        raise ValueError(
+            "FAIL_CLOSED: AOS-PQC-TRANSITION-POLICY-v0.1.schema.json deve declarar additionalProperties=false"
+        )
+    Draft202012Validator.check_schema(pqc_schema)
+
+    x_aos = pqc_schema.get("x-aos-contract", {})
+    tp_props = pqc_schema["properties"]["transition_policy"]["properties"]
+    pqc_expected_tokens = (
+        x_aos["contract_id"],
+        AOS_PQC_POLICY_MD_REL_PATH.as_posix(),
+        AOS_PQC_POLICY_SCHEMA_REL_PATH.as_posix(),
+        "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
+        x_aos["cutoff_date"],
+        x_aos["ed25519_deprecated_until"],
+        tp_props["ed25519_deprecation_window"]["properties"]["status"]["const"],
+        tp_props["post_cutoff_policy"]["properties"]["ed25519_sign_status"]["const"],
+        x_aos["ed25519_post_cutoff_verify_mode"],
+        x_aos["ed25519_post_cutoff_verify_requirement"],
+        *x_aos["target_profiles"],
+        *x_aos["c14n_target_profile_ids"],
+        tp_props["target_profiles"]["properties"]["pqc_only"]["properties"]["standard"]["const"],
+    )
+    for token in pqc_expected_tokens:
+        if token not in doc_text:
+            raise ValueError(
+                f"FAIL_CLOSED: paridade read-only com AOS-PQC-TRANSITION-POLICY-v0.1 violada "
+                f"(token ausente em {KEY_CEREMONY_UKI_REL_PATH.as_posix()}): {token!r}"
+            )
+
+    # 2. Preservação das travas obrigatórias e proibição de promoções prematuras
+    required_locks = (
+        "KEY_CEREMONY=NOT_EXECUTED",
+        "TRUST_ANCHORS=NOT_SELECTED",
+        "UKI_PROFILE=SPECIFIED_DRAFT",
+        "KERNEL_CONFIG=NOT_GENERATED",
+        "ISO=NOT_GENERATED",
+        "IMPLEMENTATION=NOT_AUTHORIZED",
+        "FREEZE=NOT_AUTHORIZED",
+    )
+    for lock in required_locks:
+        if lock not in doc_text:
+            raise ValueError(
+                f"FAIL_CLOSED: trava obrigatória ausente em {KEY_CEREMONY_UKI_REL_PATH.as_posix()}: "
+                f"{lock!r}"
+            )
+
+    forbidden_claims = (
+        "KEY_CEREMONY=EXECUTED",
+        "TRUST_ANCHORS=SELECTED",
+        "UKI_PROFILE=FROZEN",
+        "KERNEL_CONFIG=GENERATED",
+        "ISO=GENERATED",
+        "IMPLEMENTATION=AUTHORIZED",
+        "FREEZE=AUTHORIZED",
+        "Kernel Arkhe",
+        "Arkhe Kernel",
+    )
+    for forbidden in forbidden_claims:
+        if forbidden in doc_text:
+            raise ValueError(
+                f"FAIL_CLOSED: alegação prematura ou terminologia proibida em "
+                f"{KEY_CEREMONY_UKI_REL_PATH.as_posix()}: {forbidden!r}"
+            )
+
+    # 3. Cobertura das 5 chaves, cerimônia HSM/offline, quórum, rotação, dbx/SBAT e perfil UKI
+    for key_id in REQUIRED_FIVE_KEYS:
+        if f"`{key_id}`" not in doc_text:
+            raise ValueError(
+                f"FAIL_CLOSED: chave obrigatória ausente em {KEY_CEREMONY_UKI_REL_PATH.as_posix()}: "
+                f"{key_id}"
+            )
+
+    required_technical = (
+        "HSM",
+        "quórum",
+        "dbx",
+        "SBAT",
+        "systemd-stub",
+        "initramfs",
+        "cmdline",
+        "PE/COFF",
+        RIM_SCHEMA_REL_PATH.as_posix(),
+        "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+    )
+    for token in required_technical:
+        if token not in doc_text:
+            raise ValueError(
+                f"FAIL_CLOSED: requisito técnico ausente em {KEY_CEREMONY_UKI_REL_PATH.as_posix()}: "
+                f"{token!r}"
+            )
+
+    uki_ref_required = rim_schema.get("$defs", {}).get("UkiReference", {}).get("required", ())
+    for field_name in uki_ref_required:
+        if field_name not in doc_text:
+            raise ValueError(
+                f"FAIL_CLOSED: campo de UkiReference ({RIM_SCHEMA_REL_PATH.as_posix()}) ausente "
+                f"em {KEY_CEREMONY_UKI_REL_PATH.as_posix()}: {field_name!r}"
+            )
+
+    # 4. Indexação em AL-CHILD-CONTRACTS e referência em ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md
+    if KEY_CEREMONY_UKI_REL_PATH.as_posix() not in arch_text:
+        raise ValueError(
+            f"FAIL_CLOSED: {KEY_CEREMONY_UKI_REL_PATH.as_posix()} não indexado em "
+            f"{DISTRO_ARCH_REL_PATH.as_posix()}"
+        )
+    for ref_token in (
+        "AOS-PQC-TRANSITION-POLICY-v0.1",
+        "ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1",
+    ):
+        if ref_token not in boot_contract_text:
+            raise ValueError(
+                f"FAIL_CLOSED: referência obrigatória {ref_token!r} ausente em "
+                f"{CONTRACT_REL_PATH.as_posix()}"
+            )
+
+
 def validate_aos_pqc_transition_policy_binding(repo_root: Path = REPO_ROOT) -> None:
     """Valida vínculo normativo read-only a AOS-PQC-TRANSITION-POLICY-v0.1 em boot e packaging."""
     pqc_md = _load_text(repo_root / PQC_POLICY_MD_REL_PATH)
@@ -1450,6 +1611,7 @@ def validate_full_contract(repo_root: Path = REPO_ROOT) -> None:
     validate_systemd_unit_binding(matrix, systemd_unit)
     validate_arkhe_linux_boot_integrity_contract(repo_root)
     validate_pcr_profile_and_rim_schema_parity(repo_root)
+    validate_key_ceremony_and_uki_profile_parity(repo_root)
     validate_aos_pqc_transition_policy_binding(repo_root)
 
 
@@ -1508,6 +1670,7 @@ def test_fails_closed_when_contract_files_removed(tmp_path: Path) -> None:
     [
         ("KERNEL_BASELINE", "FROZEN"),
         ("BOOT_CHAIN", "IMPLEMENTED"),
+        ("PCR_PROFILE", "NOT_SPECIFIED"),
         ("PCR_PROFILE", "FROZEN"),
         ("TPM_PROFILE", "FROZEN"),
         ("IMPLEMENTATION", "AUTHORIZED"),
@@ -1940,6 +2103,173 @@ def test_fails_closed_when_pcr_profile_claims_frozen(tmp_path: Path) -> None:
     )
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_pcr_profile_and_rim_schema_parity(tmp_path)
+
+
+def test_key_ceremony_and_uki_profile_binds_aos_pqc_readonly() -> None:
+    """Teste consumidor principal: valida paridade read-only com AOS-PQC-TRANSITION-POLICY-v0.1 e travas."""
+    validate_key_ceremony_and_uki_profile_parity(REPO_ROOT)
+
+
+def _clone_key_ceremony_bundle(tmp_path: Path) -> Path:
+    for rel in (
+        KEY_CEREMONY_UKI_REL_PATH,
+        AOS_PQC_POLICY_MD_REL_PATH,
+        AOS_PQC_POLICY_SCHEMA_REL_PATH,
+        RIM_SCHEMA_REL_PATH,
+        CONTRACT_REL_PATH,
+        DISTRO_ARCH_REL_PATH,
+    ):
+        dst = tmp_path / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text((REPO_ROOT / rel).read_text(encoding="utf-8"), encoding="utf-8")
+    return tmp_path / KEY_CEREMONY_UKI_REL_PATH
+
+
+def test_fails_closed_when_key_ceremony_uki_profile_removed(tmp_path: Path) -> None:
+    """Remover ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1.md deve falhar fechado."""
+    doc_copy = _clone_key_ceremony_bundle(tmp_path)
+    validate_key_ceremony_and_uki_profile_parity(tmp_path)
+
+    doc_copy.unlink()
+    with pytest.raises(FileNotFoundError, match="FAIL_CLOSED"):
+        validate_key_ceremony_and_uki_profile_parity(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("lock_to_tamper", "replacement"),
+    [
+        ("KEY_CEREMONY=NOT_EXECUTED", "KEY_CEREMONY=EXECUTED"),
+        ("UKI_PROFILE=SPECIFIED_DRAFT", "UKI_PROFILE=FROZEN"),
+        ("IMPLEMENTATION=NOT_AUTHORIZED", "IMPLEMENTATION=AUTHORIZED"),
+        ("FREEZE=NOT_AUTHORIZED", "FREEZE=AUTHORIZED"),
+    ],
+)
+def test_fails_closed_when_key_ceremony_uki_locks_weakened(
+    tmp_path: Path,
+    lock_to_tamper: str,
+    replacement: str,
+) -> None:
+    """Enfraquecer travas KEY_CEREMONY/UKI_PROFILE/IMPLEMENTATION/FREEZE deve falhar fechado."""
+    doc_copy = _clone_key_ceremony_bundle(tmp_path)
+    doc_copy.write_text(
+        doc_copy.read_text(encoding="utf-8").replace(lock_to_tamper, replacement),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_key_ceremony_and_uki_profile_parity(tmp_path)
+
+
+def test_fails_closed_when_aos_pqc_schema_drifts_from_key_ceremony_profile(tmp_path: Path) -> None:
+    """Deriva de data de corte em AOS-PQC-TRANSITION-POLICY-v0.1.schema.json deve falhar fechado."""
+    _clone_key_ceremony_bundle(tmp_path)
+    pqc_schema_copy = tmp_path / AOS_PQC_POLICY_SCHEMA_REL_PATH
+    schema = json.loads(pqc_schema_copy.read_text(encoding="utf-8"))
+    schema["x-aos-contract"]["cutoff_date"] = "2029-01-01"
+    pqc_schema_copy.write_text(json.dumps(schema, indent=2), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="paridade read-only com AOS-PQC-TRANSITION-POLICY-v0.1"):
+        validate_key_ceremony_and_uki_profile_parity(tmp_path)
+
+
+def validate_four_boot_artifacts_pcr_profile_parity(repo_root: Path = REPO_ROOT) -> None:
+    """Valida paridade exata de PCR_PROFILE=SPECIFIED_DRAFT entre os 4 artefatos de boot."""
+    md_artifacts = (
+        PCR_PROFILE_REL_PATH,
+        CONTRACT_MD_REL_PATH,
+        RIM_CONTRACT_REL_PATH,
+    )
+    for rel in (*md_artifacts, MATRIX_JSON_REL_PATH):
+        if not (repo_root / rel).is_file():
+            raise FileNotFoundError(f"FAIL_CLOSED: artefato de boot ausente: {rel.as_posix()}")
+
+    for rel in md_artifacts:
+        text = (repo_root / rel).read_text(encoding="utf-8")
+        for required in (
+            "PCR_PROFILE=SPECIFIED_DRAFT",
+            "TPM_PROFILE=NOT_FROZEN",
+            "ATTESTATION=NOT_IMPLEMENTED",
+            "INDETERMINATE",
+            "VERIFIED_WITHIN_SCOPE",
+        ):
+            if required not in text:
+                raise ValueError(
+                    f"FAIL_CLOSED: marcador obrigatório ausente em {rel.as_posix()}: {required}"
+                )
+        if rel != PCR_PROFILE_REL_PATH and PCR_PROFILE_REL_PATH.as_posix() not in text:
+            raise ValueError(
+                f"FAIL_CLOSED: {rel.as_posix()} deve referenciar {PCR_PROFILE_REL_PATH.as_posix()}"
+            )
+        for forbidden in ("PCR_PROFILE=NOT_SPECIFIED", "PCR_PROFILE=FROZEN", "TPM_PROFILE=FROZEN"):
+            if forbidden in text:
+                raise ValueError(
+                    f"FAIL_CLOSED: status contraditório ou prematuro em {rel.as_posix()}: "
+                    f"{forbidden}"
+                )
+
+    matrix = json.loads((repo_root / MATRIX_JSON_REL_PATH).read_text(encoding="utf-8"))
+    locks = matrix.get("mandatory_locks", {})
+    if locks.get("PCR_PROFILE") != "SPECIFIED_DRAFT":
+        raise ValueError("FAIL_CLOSED: matrix.mandatory_locks.PCR_PROFILE deve ser SPECIFIED_DRAFT")
+    if locks.get("TPM_PROFILE") != "NOT_FROZEN":
+        raise ValueError("FAIL_CLOSED: matrix.mandatory_locks.TPM_PROFILE deve ser NOT_FROZEN")
+    if locks.get("ATTESTATION") != "NOT_IMPLEMENTED":
+        raise ValueError("FAIL_CLOSED: matrix.mandatory_locks.ATTESTATION deve ser NOT_IMPLEMENTED")
+
+    x86_mb = matrix.get("architectures", {}).get("x86_64", {}).get("measured_boot", {})
+    rim_ref = matrix.get("reference_integrity_manifest", {})
+    if x86_mb.get("pcr_profile_status") != "SPECIFIED_DRAFT":
+        raise ValueError(
+            "FAIL_CLOSED: matrix.architectures.x86_64.measured_boot.pcr_profile_status "
+            "deve ser SPECIFIED_DRAFT"
+        )
+    if rim_ref.get("pcr_profile_status") != "SPECIFIED_DRAFT":
+        raise ValueError(
+            "FAIL_CLOSED: matrix.reference_integrity_manifest.pcr_profile_status "
+            "deve ser SPECIFIED_DRAFT"
+        )
+
+
+def test_boot_artifacts_agree_on_pcr_profile_specified_draft(tmp_path: Path) -> None:
+    """Exige paridade exata PCR_PROFILE=SPECIFIED_DRAFT entre os 4 artefatos de boot e bloqueio de VERIFIED_WITHIN_SCOPE."""
+    validate_four_boot_artifacts_pcr_profile_parity(REPO_ROOT)
+
+    # Verifica também que o JSON Schema do RIM proíbe VERIFIED_WITHIN_SCOPE sob SPECIFIED_DRAFT / NOT_FROZEN
+    rim_schema = json.loads((REPO_ROOT / RIM_SCHEMA_REL_PATH).read_text(encoding="utf-8"))
+    all_of = rim_schema.get("allOf", [])
+    schema_text = json.dumps(all_of)
+    assert "SPECIFIED_DRAFT" in schema_text
+    assert "NOT_FROZEN" in schema_text
+    assert "VERIFIED_WITHIN_SCOPE" in schema_text
+
+    # Mutações negativas: qualquer regressão para NOT_SPECIFIED ou FROZEN em qualquer um dos 4 artefatos falha fechado
+    boot_four = (
+        PCR_PROFILE_REL_PATH,
+        CONTRACT_MD_REL_PATH,
+        RIM_CONTRACT_REL_PATH,
+        MATRIX_JSON_REL_PATH,
+    )
+    for target_rel in boot_four:
+        case_dir = tmp_path / target_rel.stem
+        for rel in boot_four:
+            dst = case_dir / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_text((REPO_ROOT / rel).read_text(encoding="utf-8"), encoding="utf-8")
+
+        mutated_path = case_dir / target_rel
+        original = mutated_path.read_text(encoding="utf-8")
+        if target_rel.suffix == ".json":
+            tampered = original.replace(
+                '"PCR_PROFILE": "SPECIFIED_DRAFT"',
+                '"PCR_PROFILE": "NOT_SPECIFIED"',
+                1,
+            )
+        else:
+            tampered = original.replace("PCR_PROFILE=SPECIFIED_DRAFT", "PCR_PROFILE=NOT_SPECIFIED")
+        assert tampered != original
+        mutated_path.write_text(tampered, encoding="utf-8")
+
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_four_boot_artifacts_pcr_profile_parity(case_dir)
 
 
 def _clone_pqc_binding_bundle_to_tmp(tmp_path: Path) -> None:

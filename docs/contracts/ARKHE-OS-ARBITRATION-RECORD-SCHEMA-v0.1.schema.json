@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://arkhe.computer/schemas/aos/v1/ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1.schema.json",
   "title": "ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1 — Esquema Normativo de Registro de Arbitragem Semântica",
-  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12, additionalProperties: false) para registros de arbitragem sobre declarações PSDL no Arkhe-OS UCF. Define o contrato de campos excluídos no cálculo determinístico de record_digest sob AOS-JSON-C14N-1, o bloco obrigatório does_not_prove, a trava promoted_to_verified=false, o comportamento fail-closed sob INSUFFICIENT_EVALUATION e a proibição estrita de CONSENSUS quando contradiction_ledger for não vazio ou dentro de entradas do contradiction_ledger.",
+  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12, additionalProperties: false) para registros de arbitragem sobre declarações PSDL no Arkhe-OS UCF. Define o contrato de campos excluídos no cálculo determinístico de record_digest sob AOS-JSON-C14N-1, o bloco obrigatório does_not_prove, a trava promoted_to_verified=false, o comportamento fail-closed sob INSUFFICIENT_EVALUATION, a proibição estrita de CONSENSUS quando contradiction_ledger for não vazio ou dentro de entradas do contradiction_ledger e o envelope de assinatura alinhado a AOS-PQC-TRANSITION-POLICY-v0.1 (ED25519 pré-2028-01-01, ML_DSA_65 e HYBRID_ED25519_ML_DSA_65).",
   "x-aos-contract": {
     "contract_id": "ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1",
     "version": "0.1.0-draft",
@@ -10,7 +10,7 @@
     "epistemic_status": "SPECIFIED_DRAFT",
     "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
     "freeze_lock": "FREEZE_NOT_AUTHORIZED",
-    "boundary_rule": "Um registro de arbitragem nunca promove automaticamente a VERIFIED (promoted_to_verified=false), exige does_not_prove não vazio, falha fechado sob INSUFFICIENT_EVALUATION e proíbe CONSENSUS quando houver qualquer entrada em contradiction_ledger.",
+    "boundary_rule": "Um registro de arbitragem nunca promove automaticamente a VERIFIED (promoted_to_verified=false), exige does_not_prove não vazio, falha fechado sob INSUFFICIENT_EVALUATION, proíbe CONSENSUS quando houver qualquer entrada em contradiction_ledger e rejeita assinatura ED25519 isolada com recorded_at_utc >= 2028-01-01T00:00:00Z sob AOS-PQC-TRANSITION-POLICY-v0.1.",
     "digest_contract": {
       "digest_field": "record_digest",
       "algorithm": "SHA-256",
@@ -368,13 +368,13 @@
           "type": "string",
           "minLength": 64,
           "maxLength": 64,
-          "pattern": "^[A-Za-z0-9._:-]+$"
+          "pattern": "^[0-9a-f]{64}$"
         },
         "signature_hex": {
           "type": "string",
           "minLength": 128,
           "maxLength": 128,
-          "pattern": "^[A-Za-z0-9._:-]+$"
+          "pattern": "^[0-9a-f]{128}$"
         },
         "domain": {
           "type": "string",

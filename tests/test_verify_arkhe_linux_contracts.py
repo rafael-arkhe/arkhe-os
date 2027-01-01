@@ -27,10 +27,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from jsonschema import Draft202012Validator, FormatChecker
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CLI_SCRIPT = REPO_ROOT / "tools/scripts/verify_arkhe_linux_contracts.py"
+BOOT_RIM_SCHEMA = REPO_ROOT / "docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json"
 CONTRACTS_GUARD_WORKFLOW = REPO_ROOT / ".github/workflows/contracts-guard.yml"
+PYTHON_LINT_WORKFLOW = REPO_ROOT / ".github/workflows/python-lint.yml"
 
 
 def _load_verifier_module() -> Any:
@@ -58,9 +61,10 @@ def _run_cli(*args: str) -> subprocess.CompletedProcess[str]:
 
 
 def _clone_arkhe_linux_contracts(tmp_path: Path) -> Path:
-    """Clona os 10 contratos ARKHE-LINUX e o JSON Schema DNS para um repositório temporário."""
+    """Clona os 11 contratos ARKHE-LINUX/PCR e os schemas Boot RIM e DNS para um repositório temporário."""
     rel_paths = [
         *VERIFIER.ARKHE_LINUX_LOCK_CONTRACTS.keys(),
+        VERIFIER.BOOT_RIM_SCHEMA_REL_PATH,
         VERIFIER.DNS_SCHEMA_REL_PATH,
     ]
     for rel_path in rel_paths:
@@ -96,6 +100,12 @@ def test_contracts_guard_workflow_invokes_cli_verifier_with_python_O() -> None:
     assert "tests/test_verify_arkhe_linux_contracts.py" in workflow_text
 
 
+def test_python_lint_workflow_includes_verify_arkhe_linux_contracts_suite() -> None:
+    """Garante que `.github/workflows/python-lint.yml` inclui `tests/test_verify_arkhe_linux_contracts.py`."""
+    workflow_text = PYTHON_LINT_WORKFLOW.read_text(encoding="utf-8")
+    assert "tests/test_verify_arkhe_linux_contracts.py" in workflow_text
+
+
 def test_cli_without_actions_fails_closed() -> None:
     """Invocar o verificador sem nenhuma flag de ação deve falhar fechado (exit code != 0)."""
     proc = _run_cli()
@@ -117,7 +127,30 @@ def test_cli_self_test_and_check_locks_pass_under_python_O() -> None:
     checks = {item["check"]: item for item in payload["results"]}
     assert checks["self_test"]["status"] == "PASS"
     assert checks["locks"]["status"] == "PASS"
-    assert checks["locks"]["contracts_checked"] == 10
+    assert checks["locks"]["contracts_checked"] == 11
+
+
+def test_cli_boot_rim_bundle_conforms_to_official_schema(tmp_path: Path) -> None:
+    """Teste consumidor: payload Boot RIM do CLI deve validar 100% no schema oficial Draft 2020-12."""
+    schema = json.loads(BOOT_RIM_SCHEMA.read_text(encoding="utf-8"))
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema, format_checker=FormatChecker())
+
+    bundle = VERIFIER.build_synthetic_boot_rim_bundle()
+    schema_errors = list(validator.iter_errors(bundle))
+    assert schema_errors == [], (
+        "FAIL_CLOSED: build_synthetic_boot_rim_bundle() divergiu de "
+        f"ARKHE-LINUX-BOOT-RIM-v0.1.schema.json: {[e.message for e in schema_errors]}"
+    )
+
+    # Verifica também que --verify-boot-rim rejeita violação de schema ANTES do replay TPM 2.0
+    extra_field_bundle = copy.deepcopy(bundle)
+    extra_field_bundle["unexpected_root_field"] = True
+    bad_path = tmp_path / "extra_field_boot_rim.json"
+    bad_path.write_text(json.dumps(extra_field_bundle), encoding="utf-8")
+    proc = _run_cli("--verify-boot-rim", str(bad_path))
+    assert proc.returncode != 0
+    assert "schema oficial" in proc.stderr
 
 
 def test_cli_verify_boot_rim_accepts_valid_bundle(tmp_path: Path) -> None:
@@ -147,8 +180,66 @@ def test_cli_verify_dns_manifest_accepts_valid_payload(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Casos Negativos — Boot RIM (Mutação SHA-256, Nonce Curto, Replay, AK)
+# Casos Negativos — Boot RIM (Schema Oficial + Replay SHA-256 + Quote/Nonce/AK)
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("case_name", "mutator"),
+    [
+        (
+            "unknown_root_field",
+            lambda b: b.__setitem__("extra_unknown_field", True),
+        ),
+        (
+            "unknown_evidence_field",
+            lambda b: b["evidence"].__setitem__("extra_evidence_field", True),
+        ),
+        (
+            "sha1_downgrade_rim",
+            lambda b: b.__setitem__("hash_bank", "SHA-1"),
+        ),
+        (
+            "sha1_downgrade_evidence",
+            lambda b: b["evidence"].__setitem__("tpm_hash_bank", "SHA-1"),
+        ),
+        (
+            "short_nonce_under_32_bytes",
+            lambda b: b["evidence"]["attestation_quote_envelope"].__setitem__(
+                "challenge_nonce", "deadbeef"
+            ),
+        ),
+        (
+            "wrong_ak_key_role",
+            lambda b: b["evidence"]["attestation_quote_envelope"].__setitem__(
+                "ak_key_role", "ARKHE-BOOT-SIGNING-KEY"
+            ),
+        ),
+        (
+            "tpm_profile_not_frozen_with_verified_state",
+            lambda b: b.__setitem__("tpm_profile_status", "NOT_FROZEN"),
+        ),
+        (
+            "pcr_profile_draft_with_verified_state",
+            lambda b: b.__setitem__("pcr_profile_status", "SPECIFIED_DRAFT"),
+        ),
+    ],
+)
+def test_cli_verify_boot_rim_rejects_schema_violations(
+    tmp_path: Path,
+    case_name: str,
+    mutator: Any,
+) -> None:
+    """Violações do schema oficial Draft 2020-12 devem ser rejeitadas antes do replay TPM 2.0."""
+    bundle = copy.deepcopy(VERIFIER.build_synthetic_boot_rim_bundle())
+    mutator(bundle)
+    bundle_path = tmp_path / f"invalid_schema_boot_rim_{case_name}.json"
+    bundle_path.write_text(json.dumps(bundle), encoding="utf-8")
+
+    proc = _run_cli("--verify-boot-rim", str(bundle_path))
+    assert proc.returncode != 0, f"Violação de schema {case_name!r} deveria falhar fechado"
+    assert "FAIL_CLOSED" in proc.stderr
+    assert "schema oficial" in proc.stderr
 
 
 @pytest.mark.parametrize(
@@ -156,51 +247,64 @@ def test_cli_verify_dns_manifest_accepts_valid_payload(tmp_path: Path) -> None:
     [
         (
             "sha256_event_log_mutation",
-            lambda b: b["evidence"]["event_log"][2].__setitem__(
+            lambda b: b["expected_event_log_entries"][2].__setitem__(
                 "digest_sha256", hashlib.sha256(b"mutated-uki-payload").hexdigest()
             ),
             "REJECTED",
         ),
         (
-            "sha1_downgrade",
-            lambda b: b["evidence"].__setitem__("tpm_hash_bank", "SHA-1"),
-            "REJECTED",
-        ),
-        (
-            "truncated_event_log",
-            lambda b: b["evidence"]["event_log"][-1].__setitem__("truncated", True),
-            "INDETERMINATE",
-        ),
-        (
-            "short_nonce_under_32_bytes",
-            lambda b: (
-                b.__setitem__("expected_nonce_hex", "deadbeef"),
-                b["evidence"]["quote"].__setitem__("qualifying_nonce_hex", "deadbeef"),
-            ),
-            "REJECTED",
-        ),
-        (
-            "replayed_consumed_nonce",
-            lambda b: b.__setitem__("consumed_nonces", [b["expected_nonce_hex"]]),
+            "out_of_order_event_log",
+            lambda b: b["expected_event_log_entries"][1].__setitem__("sequence_index", 9),
             "REJECTED",
         ),
         (
             "tampered_quote_signature",
-            lambda b: b["evidence"]["quote"].__setitem__("signature_hex", "0" * 64),
+            lambda b: b["evidence"]["attestation_quote_envelope"].__setitem__(
+                "quote_signature_hex", "0" * 64
+            ),
             "REJECTED",
         ),
         (
-            "wrong_ak_key_role",
-            lambda b: b["evidence"]["quote"].__setitem__("ak_key_role", "ARKHE-BOOT-SIGNING-KEY"),
+            "tampered_pcr_composite_digest",
+            lambda b: b["evidence"]["attestation_quote_envelope"].__setitem__(
+                "pcr_composite_digest_sha256", "f" * 64
+            ),
             "REJECTED",
+        ),
+        (
+            "cmdline_mismatch",
+            lambda b: b["evidence"].__setitem__(
+                "kernel_cmdline_effective", "ro quiet init=/bin/sh"
+            ),
+            "REJECTED",
+        ),
+        (
+            "unverified_ak_cert_chain",
+            lambda b: b["evidence"]["attestation_quote_envelope"].__setitem__(
+                "ak_cert_chain_verified", False
+            ),
+            "INDETERMINATE",
         ),
         (
             "pcr_profile_not_specified",
             lambda b: (
-                b["evidence"].__setitem__("tpm_pcr_profile_status", "NOT_SPECIFIED"),
-                b["rim"].__setitem__("pcr_profile_status", "NOT_SPECIFIED"),
+                b.__setitem__("pcr_profile_status", "NOT_SPECIFIED"),
+                b["evidence"].__setitem__("boot_integrity_state", "INDETERMINATE"),
             ),
             "INDETERMINATE",
+        ),
+        (
+            "tpm_profile_not_frozen",
+            lambda b: (
+                b.__setitem__("tpm_profile_status", "NOT_FROZEN"),
+                b["evidence"].__setitem__("boot_integrity_state", "INDETERMINATE"),
+            ),
+            "INDETERMINATE",
+        ),
+        (
+            "corrupted_bootloader_chain",
+            lambda b: b["evidence"].__setitem__("bootloader_chain_status", "CORRUPTED"),
+            "RECOVERY_REQUIRED",
         ),
     ],
 )
@@ -210,7 +314,7 @@ def test_cli_verify_boot_rim_rejects_negative_mutations(
     mutator: Any,
     expected_state: str,
 ) -> None:
-    """Qualquer mutação criptográfica ou estrutural no Boot RIM deve falhar fechado."""
+    """Payloads válidos no schema mas adulterados no replay/Quote devem falhar fechado."""
     bundle = copy.deepcopy(VERIFIER.build_synthetic_boot_rim_bundle())
     mutator(bundle)
     bundle_path = tmp_path / f"invalid_boot_rim_{case_name}.json"
@@ -221,6 +325,16 @@ def test_cli_verify_boot_rim_rejects_negative_mutations(
     assert f"estado={expected_state}" in proc.stderr
 
 
+def test_evaluate_boot_rim_state_rejects_replayed_nonce() -> None:
+    """Reutilizar o mesmo challenge_nonce em uma segunda avaliação deve retornar REJECTED."""
+    bundle = VERIFIER.build_synthetic_boot_rim_bundle()
+    consumed: set[str] = set()
+    assert VERIFIER.evaluate_boot_rim_state(bundle, consumed_nonces=consumed) == (
+        "VERIFIED_WITHIN_SCOPE"
+    )
+    assert VERIFIER.evaluate_boot_rim_state(bundle, consumed_nonces=consumed) == "REJECTED"
+
+
 # ---------------------------------------------------------------------------
 # Casos Negativos — Travas F0 (--check-locks)
 # ---------------------------------------------------------------------------
@@ -229,6 +343,14 @@ def test_cli_verify_boot_rim_rejects_negative_mutations(
 @pytest.mark.parametrize(
     ("contract_rel", "missing_lock"),
     [
+        (
+            Path("docs/contracts/ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md"),
+            "PCR_PROFILE=SPECIFIED_DRAFT",
+        ),
+        (
+            Path("docs/contracts/ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md"),
+            "TPM_PROFILE=NOT_FROZEN",
+        ),
         (
             Path("docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md"),
             "IMPLEMENTATION=NOT_AUTHORIZED",

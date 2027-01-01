@@ -165,8 +165,9 @@
     "Phase0Locks": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Travas obrigatórias de Fase 0 para evidência de calibração metrológica (HW-I02, HW-I15).",
+      "description": "Travas obrigatórias de Fase 0 para evidência de calibração metrológica (HW-I02, HW-I15), alinhadas literalmente a NormativeStatus em ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1.schema.json (CALIBRATION_EVIDENCE_CONTRACT=SPECIFIED_DRAFT, PHYSICAL_TESTS=NOT_AUTHORIZED, FREEZE=NOT_AUTHORIZED) mantendo travas operacionais (CALIBRATION_EVIDENCE=NOT_VERIFIED, METROLOGY_CALIBRATION=NOT_VERIFIED, authority_eligible=false).",
       "required": [
+        "CALIBRATION_EVIDENCE_CONTRACT",
         "CALIBRATION_EVIDENCE",
         "METROLOGY_CALIBRATION",
         "PHYSICAL_TESTS",
@@ -174,6 +175,11 @@
         "authority_eligible"
       ],
       "properties": {
+        "CALIBRATION_EVIDENCE_CONTRACT": {
+          "type": "string",
+          "const": "SPECIFIED_DRAFT",
+          "description": "Estado epistêmico do contrato de evidência de calibração alinhado literalmente a NormativeStatus.CALIBRATION_EVIDENCE_CONTRACT (SPECIFIED_DRAFT na Fase 0, sem evidência física verificada)."
+        },
         "CALIBRATION_EVIDENCE": {
           "type": "string",
           "const": "NOT_VERIFIED",

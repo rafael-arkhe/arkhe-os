@@ -393,7 +393,7 @@
     },
     "package_digest": {
       "$ref": "#/$defs/PrefixedDigest",
-      "description": "Digest criptográfico imutável (sha256 ou blake3) do pacote canonicalizado sob AOS-JSON-C14N-1."
+      "description": "Digest criptográfico imutável (sha256 ou blake3) do pacote canonicalizado sob ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1 (herda AOS-JSON-C14N-1)."
     },
     "manifest_items": {
       "type": "array",

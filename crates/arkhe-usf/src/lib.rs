@@ -15,6 +15,7 @@ pub mod aos_json_c14n_1;
 pub mod c11_registry;
 pub mod canonical;
 pub mod contracts;
+pub mod econ_isolation;
 pub mod execution_broker;
 mod fhs_policy;
 pub mod fs_hierarchy;
@@ -90,6 +91,14 @@ pub use crate::contracts::{
     USF_FREEZE_GATE_LABEL, USF_POLICY_AUTHORITY_ID, VIOLATION_FC10_INVALID_METADATA,
     VIOLATION_FC10_LOCAL_AER_IDEAL, VIOLATION_FC10_NON_PHYSICAL_ORIGIN,
     VIOLATION_FC10_TAU_INCONCLUSIVE, VIOLATION_FC10_VERDICT_NOT_PASS,
+};
+pub use crate::econ_isolation::{
+    enforce_economic_isolation_fail_closed, evaluate_economic_isolation_fail_closed,
+    EconIsolationError, EconomicIsolationGate, EconomicIsolationReceipt, EconomicIsolationReport,
+    EconomicPayload, EconomicPayloadDomain, GovernanceTargetSurface, StrictEconomicIsolationGate,
+    ECON_BILLING_LOOP_ID, ECON_ISOLATION_ADVERSARIAL_ID, ECON_ISOLATION_CONTRACT_ID,
+    ECON_ISOLATION_INVARIANT_ID, ECON_ISOLATION_VIOLATION, ECON_VOTE_WEIGHT_INVARIANT,
+    RESOURCE_PROVISIONING_ONLY, SCHEMA_ECON_ISOLATION_VERDICT_V1,
 };
 pub use crate::labs_f7::{
     default_repo_root, verify_c11_binding, verify_hog_cli_c11_binding,

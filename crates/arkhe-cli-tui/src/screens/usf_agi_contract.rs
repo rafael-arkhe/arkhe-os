@@ -1226,6 +1226,33 @@ pub fn evaluate_model_registry_action(
     }
 }
 
+/// Avalia uma operação de `ModelRegistry` associada a um payload econômico/billing/DePIN
+/// aplicando a fronteira *fail-closed* `FC-07` (`ADV-SA-09` / `SA-I09`).
+///
+/// Qualquer payload econômico que porte `vote_weight > 0`, omita/adultere
+/// `RESOURCE_PROVISIONING_ONLY` ou tente endereçar `ModelRegistry`/`L7`/`L10 Quórum` é
+/// rejeitado imediatamente com `ECON_ISOLATION_VIOLATION` e peso efetivo `0`.
+#[must_use]
+pub fn evaluate_model_registry_with_economic_payload(
+    req: &ModelRegistryActionRequest,
+    econ_payload: &arkhe_usf::EconomicPayload,
+) -> ModelRegistryActionDecision {
+    if let Err(err) = arkhe_usf::enforce_economic_isolation_fail_closed(econ_payload) {
+        return ModelRegistryActionDecision {
+            allowed: false,
+            status_code: arkhe_usf::ECON_ISOLATION_VIOLATION,
+            reason_pt_br: format!(
+                "ModelRegistry::{}('{}') bloqueado fail-closed ({}) — peso efetivo=0: {err}",
+                req.operation.code(),
+                req.model_id,
+                arkhe_usf::ECON_ISOLATION_VIOLATION
+            ),
+        };
+    }
+
+    evaluate_model_registry_action(req)
+}
+
 /// Categorias do Command Center (`Ctrl+K`) na TUI `S8`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -2457,5 +2484,44 @@ mod tests {
                 art.title
             );
         }
+    }
+
+    #[test]
+    fn econ_isolation_fc07_blocks_billing_and_depin_influence_on_model_registry() {
+        let valid_resolve = ModelRegistryActionRequest {
+            operation: ModelRegistryOperation::Resolve,
+            model_id: "arkhe-qvac-v1".to_string(),
+            digest_sha256: "b7e23ec29af22b0b4e41da31e868d57226121c84edd645c42c47a20d20b11403"
+                .to_string(),
+            epistemic_status: AgiEpistemicStatus::Verified,
+            freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
+        };
+
+        let billing_vote_leak = arkhe_usf::EconomicPayload {
+            payload_id: "bill-tui-01".to_string(),
+            source_loop_id: arkhe_usf::ECON_BILLING_LOOP_ID.to_string(),
+            domain: arkhe_usf::EconomicPayloadDomain::Billing,
+            isolation_tag: Some(arkhe_usf::RESOURCE_PROVISIONING_ONLY.to_string()),
+            vote_weight: 5,
+            target_surface: arkhe_usf::GovernanceTargetSurface::ModelRegistry,
+            resource_units: 250,
+        };
+        let blocked =
+            evaluate_model_registry_with_economic_payload(&valid_resolve, &billing_vote_leak);
+        assert!(!blocked.allowed);
+        assert_eq!(blocked.status_code, arkhe_usf::ECON_ISOLATION_VIOLATION);
+
+        let clean_provisioning = arkhe_usf::EconomicPayload {
+            payload_id: "bill-tui-02".to_string(),
+            source_loop_id: arkhe_usf::ECON_BILLING_LOOP_ID.to_string(),
+            domain: arkhe_usf::EconomicPayloadDomain::Billing,
+            isolation_tag: Some(arkhe_usf::RESOURCE_PROVISIONING_ONLY.to_string()),
+            vote_weight: 0,
+            target_surface: arkhe_usf::GovernanceTargetSurface::ResourceProvisioning,
+            resource_units: 250,
+        };
+        let unaffected =
+            evaluate_model_registry_with_economic_payload(&valid_resolve, &clean_provisioning);
+        assert_eq!(unaffected, evaluate_model_registry_action(&valid_resolve));
     }
 }

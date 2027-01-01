@@ -155,6 +155,9 @@ pub enum UsfError {
 
     #[error("ERR_EXECUTION_FAILED: {detail}")]
     ExecutionFailed { detail: String },
+
+    #[error("ECON_ISOLATION_VIOLATION: {detail}")]
+    EconIsolationViolation { detail: String },
 }
 
 /// Planos arquiteturais da Universal Systems Foundry (`P0..P7`, `T`).

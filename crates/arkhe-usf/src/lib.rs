@@ -11,6 +11,7 @@
 //! e `F9`: `LAB-05`, `LAB-08`, `LAB-16`, `LAB-17`, `LAB-19`).
 
 pub mod ac_matrix_telemetry;
+pub mod actuator_hil_guard;
 pub mod aos_json_c14n_1;
 pub mod c11_registry;
 pub mod canonical;
@@ -44,6 +45,14 @@ pub use crate::ac_matrix_telemetry::{
     CANONICAL_AC_MATRIX, DEFAULT_TELEMETRY_MAX_AGE_SECONDS, ORIGINAL_RC4_SOURCE_127ED848_STATUS,
     SCHEMA_USF_AC_MATRIX_TELEMETRY_V1, USF_AUTHORITY_NOTICE, USF_FREEZE_GATE_STATUS,
     USF_POLICY_AUTHORITY_REF,
+};
+pub use crate::actuator_hil_guard::{
+    ActuatorCallToken, ActuatorCommand, ActuatorCommandKind, ActuatorHilGuardError,
+    ActuatorHilIpcReceiver, ActuatorHilIpcRequest, ActuatorHilIpcResponse, ActuatorHilReceipt,
+    CheckAddressBinding, PhysicalActuatorBus, ACTUATOR_CALL_TOKEN_DOMAIN,
+    ACTUATOR_COMMAND_DIGEST_DOMAIN, ACTUATOR_HARDWARE_LOOP_ID, ACTUATOR_HIL_ADVERSARIAL_ID,
+    ACTUATOR_HIL_CONTRACT_SCHEMA_V1, ACTUATOR_HIL_REMEDIATION_ID, ACTUATOR_IPC_MAX_FRAME_BYTES,
+    BYPASS_ATTEMPT_DENIED, TARGET_AUTH_REJECTED,
 };
 pub use crate::c11_registry::{
     find_c11_artifact_spec, verify_all_c11_bindings, verify_c11_binding_from_registry,

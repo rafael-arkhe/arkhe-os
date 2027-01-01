@@ -158,6 +158,12 @@ pub enum UsfError {
 
     #[error("ECON_ISOLATION_VIOLATION: {detail}")]
     EconIsolationViolation { detail: String },
+
+    #[error("BYPASS_ATTEMPT_DENIED: {detail}")]
+    BypassAttemptDenied { detail: String },
+
+    #[error("TARGET_AUTH_REJECTED: {detail}")]
+    TargetAuthRejected { detail: String },
 }
 
 /// Planos arquiteturais da Universal Systems Foundry (`P0..P7`, `T`).

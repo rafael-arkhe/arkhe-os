@@ -2987,13 +2987,13 @@ fn psdl_and_arbitration_schemas_compile_and_reject_n001_n004() {
         "record_digest",
     );
 
-    // Fragmentos PSDL-T001..T052 materializados e verificados em CI (sem flag obsoleta NOT_RUN),
+    // Fragmentos PSDL-T001..T084 materializados e verificados em CI (sem flag obsoleta NOT_RUN),
     // mantendo IMPLEMENTATION_NOT_AUTHORIZED e FREEZE_NOT_AUTHORIZED.
     assert_eq!(
         psdl_schema
             .pointer("/x-aos-contract/deferred_fragments/range")
             .and_then(Value::as_str),
-        Some("PSDL-T001..T052")
+        Some("PSDL-T001..T084")
     );
     assert_eq!(
         psdl_schema

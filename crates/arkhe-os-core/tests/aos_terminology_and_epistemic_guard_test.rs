@@ -10926,14 +10926,14 @@ fn validate_ucf_semantic_arbitration_epistemic_locks(
     }
 
     if psdl_schema.pointer("/x-aos-contract/deferred_fragments/range")
-        != Some(&json!("PSDL-T001..T052"))
+        != Some(&json!("PSDL-T001..T084"))
         || psdl_schema.pointer("/x-aos-contract/deferred_fragments/range")
             != arch.pointer("/reconciled_fixture_coverage/range")
         || psdl_schema.pointer("/x-aos-contract/deferred_fragments/status")
             != Some(&json!("EXECUTED_VERIFIED_IN_CI"))
     {
         return Err(
-            "ARKHE-OS-PSDL-SCHEMA-v0.1 deve declarar deferred_fragments.status=EXECUTED_VERIFIED_IN_CI para PSDL-T001..T052 em paridade com reconciled_fixture_coverage.range"
+            "ARKHE-OS-PSDL-SCHEMA-v0.1 deve declarar deferred_fragments.status=EXECUTED_VERIFIED_IN_CI para PSDL-T001..T084 em paridade com reconciled_fixture_coverage.range"
                 .into(),
         );
     }
@@ -11059,9 +11059,9 @@ fn validate_ucf_semantic_arbitration_epistemic_locks(
         .get("positive_psds")
         .and_then(Value::as_array)
         .ok_or_else(|| "positive_psds ausente em ARKHE-OS-PSDL-FIXTURES-v0.1.json".to_string())?;
-    if positives.len() != 52 {
+    if positives.len() != 84 {
         return Err(format!(
-            "esperadas 52 PSDs positivas (PSDL-T001..T052), obtidas {}",
+            "esperadas 84 PSDs positivas (PSDL-T001..T084), obtidas {}",
             positives.len()
         ));
     }

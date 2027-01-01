@@ -16,11 +16,14 @@ from __future__ import annotations
 
 import ast
 import copy
+import importlib.util
 import json
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import pytest
@@ -709,9 +712,48 @@ def test_payload_validator_rejects_unknown_fields_fail_closed() -> None:
 
 
 PHASE1_GATE_SCRIPT_REL = Path("scripts/verify_android17_phase1_gate.py")
+PHASE1_CONTRACTS_DOC_REL = Path(
+    "docs/contracts/ARKHE-ANDROID17-PHASE1-INTEGRATION-CONTRACTS-v0.1.md"
+)
+PHASE1_AIDL_ROOT_REL = Path("device/arkhe/common/aidl")
 CONTRACTS_GUARD_WORKFLOW_REL = Path(".github/workflows/contracts-guard.yml")
+REQUIRED_PHASE1_DEFAULT_CMD = "python3 -O scripts/verify_android17_phase1_gate.py --json"
 REQUIRED_PHASE1_SELF_TEST_CMD = (
     "python3 -O scripts/verify_android17_phase1_gate.py --self-test --json"
+)
+
+EXPECTED_A17_BLOCKER_IDS: tuple[str, ...] = tuple(f"A17-B{i:02d}" for i in range(1, 13))
+EXPECTED_PHASE1_ACTIVE_LOCKS: tuple[str, ...] = (
+    "DEVICE_TARGET_NOT_SELECTED",
+    "SERVICE_IMPLEMENTATION_NOT_AUTHORIZED",
+    "GKI_MODIFICATION_NOT_AUTHORIZED",
+    "AIDL_COMPILATION_NOT_RUN",
+    "FREEZE_NOT_AUTHORIZED",
+)
+REQUIRED_SELF_TEST_VECTORS: tuple[str, ...] = (
+    "pending_without_manifest",
+    "reject_missing_manifest_when_required",
+    "accept_pinned_manifest_and_sha256",
+    "reject_sha256_mismatch",
+    "reject_floating_revision",
+    "reject_xml_doctype",
+    "reject_xml_include",
+    "validate_progress_permille_domain",
+    "accept_baseline_soong_aidl_tree",
+    "reject_missing_unstable_true",
+    "reject_forbidden_android_bp_vendor_available",
+    "reject_forbidden_android_bp_stability",
+    "reject_mutation_method_in_interface",
+    "reject_out_of_range_progress_permille",
+    "accept_baseline_gki_kmi_tree",
+    "accept_clean_userspace_changed_path",
+    "reject_kernel_changed_path",
+    "reject_update_engine_changed_path",
+    "reject_device_soc_changed_path",
+    "reject_existing_kernel_directory",
+    "phase1_blockers_reconciled_12_of_12",
+    "reject_omitted_phase1_blocker",
+    "reject_promoted_phase1_blocker_without_evidence",
 )
 
 
@@ -730,8 +772,55 @@ def _extract_active_run_commands(workflow_text: str) -> tuple[str, ...]:
     return tuple(commands)
 
 
+def _load_phase1_gate_module() -> ModuleType:
+    """Carrega dinamicamente scripts/verify_android17_phase1_gate.py (falha se removido)."""
+    script_path = REPO_ROOT / PHASE1_GATE_SCRIPT_REL
+    if not script_path.is_file():
+        raise FileNotFoundError(
+            f"FAIL_CLOSED: validador obrigatório ausente: {PHASE1_GATE_SCRIPT_REL.as_posix()}"
+        )
+    spec = importlib.util.spec_from_file_location("_verify_a17_phase1_gate_qpr2", script_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(
+            f"FAIL_CLOSED: falha ao carregar módulo {PHASE1_GATE_SCRIPT_REL.as_posix()}"
+        )
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _clone_phase1_gate_workspace(tmp_path: Path) -> Path:
+    """Clona artefatos mínimos da Fase 1 em tmp_path para mutações negativas isoladas."""
+    doc_dst = tmp_path / PHASE1_CONTRACTS_DOC_REL
+    doc_dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(REPO_ROOT / PHASE1_CONTRACTS_DOC_REL, doc_dst)
+    shutil.copytree(REPO_ROOT / PHASE1_AIDL_ROOT_REL, tmp_path / PHASE1_AIDL_ROOT_REL)
+    return tmp_path
+
+
+def _assert_phase1_blockers_12_of_12_blocked(phase1_blockers: dict[str, Any]) -> None:
+    """Valida presença exata de A17-B01..A17-B12 com 12/12 BLOCKED e reconciliação ativa."""
+    assert phase1_blockers["source_document"] == PHASE1_CONTRACTS_DOC_REL.as_posix()
+    assert phase1_blockers["reconciled"] is True
+    assert phase1_blockers["total_count"] == 12
+    assert phase1_blockers["blocked_count"] == 12
+    assert phase1_blockers["summary"] == "12/12 BLOCKED"
+    assert phase1_blockers["errors"] == []
+
+    entries = phase1_blockers["blockers"]
+    assert isinstance(entries, list)
+    assert tuple(entry["id"] for entry in entries) == EXPECTED_A17_BLOCKER_IDS
+    assert all(entry["status"] == "BLOCKED" for entry in entries)
+    assert all(isinstance(entry["blocker"], str) and entry["blocker"].strip() for entry in entries)
+    assert all(
+        isinstance(entry["precondition"], str) and entry["precondition"].strip()
+        for entry in entries
+    )
+
+
 def test_phase1_gate_cli_self_test_passes_under_python_O() -> None:
-    """Teste consumidor: `--self-test --json` sob `python3 -O` deve cobrir os 3 checks sem `assert`."""
+    """Teste consumidor: `--self-test --json` sob `python3 -O` deve cobrir os checks e 12/12 BLOCKED sem `assert`."""
     script_path = REPO_ROOT / PHASE1_GATE_SCRIPT_REL
     assert script_path.is_file(), (
         f"FAIL_CLOSED: script obrigatório ausente: {PHASE1_GATE_SCRIPT_REL.as_posix()}"
@@ -757,9 +846,18 @@ def test_phase1_gate_cli_self_test_passes_under_python_O() -> None:
 
     payload = json.loads(proc.stdout, object_pairs_hook=_strict_no_duplicate_keys_hook)
     assert payload["passed"] is True
+    assert tuple(payload["active_locks"]) == EXPECTED_PHASE1_ACTIVE_LOCKS
+
+    _assert_phase1_blockers_12_of_12_blocked(payload["phase1_blockers"])
 
     checks_by_id = {item["gate_id"]: item for item in payload["checks"]}
-    assert {"A17-B09", "A17-B02/A17-B10", "A17-B03", "A17-SELF-TEST"}.issubset(checks_by_id)
+    assert {
+        "A17-B09",
+        "A17-B02/A17-B10",
+        "A17-B03",
+        "A17-B01..A17-B12",
+        "A17-SELF-TEST",
+    }.issubset(checks_by_id)
 
     self_test_check = checks_by_id["A17-SELF-TEST"]
     assert self_test_check["status"] == "PASS"
@@ -768,17 +866,104 @@ def test_phase1_gate_cli_self_test_passes_under_python_O() -> None:
 
     details = self_test_check["details"]
     assert details["python_optimize"] is True
-    assert details["covered_gates"] == ["A17-B09", "A17-B02/A17-B10", "A17-B03"]
+    assert details["covered_gates"] == [
+        "A17-B09",
+        "A17-B02/A17-B10",
+        "A17-B03",
+        "A17-B01..A17-B12",
+    ]
 
     vectors = details["vectors"]
-    assert isinstance(vectors, list) and len(vectors) >= 9
+    assert isinstance(vectors, list) and len(vectors) >= len(REQUIRED_SELF_TEST_VECTORS)
     assert all(vec.get("passed") is True for vec in vectors), f"vetores reprovados: {vectors!r}"
     vector_gates = {vec.get("gate_id") for vec in vectors}
-    assert vector_gates == {"A17-B09", "A17-B02/A17-B10", "A17-B03"}
+    assert vector_gates == {"A17-B09", "A17-B02/A17-B10", "A17-B03", "A17-B01..A17-B12"}
+
+    vectors_by_name = {vec["name"]: vec for vec in vectors}
+    for vector_name in REQUIRED_SELF_TEST_VECTORS:
+        assert vector_name in vectors_by_name, (
+            f"FAIL_CLOSED: vetor obrigatório de --self-test ausente: {vector_name}"
+        )
+        assert vectors_by_name[vector_name]["passed"] is True, (
+            f"FAIL_CLOSED: vetor de --self-test falhou: {vectors_by_name[vector_name]!r}"
+        )
+
+
+def test_phase1_gate_default_json_emits_reconciled_phase1_blockers_under_python_O() -> None:
+    """Valida que o relatório padrão --json sob python3 -O emite phase1_blockers (12/12 BLOCKED)."""
+    script_path = REPO_ROOT / PHASE1_GATE_SCRIPT_REL
+    proc = subprocess.run(
+        [sys.executable, "-O", str(script_path), "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"stderr={proc.stderr}\nstdout={proc.stdout}"
+
+    payload = json.loads(proc.stdout, object_pairs_hook=_strict_no_duplicate_keys_hook)
+    assert payload["passed"] is True
+    assert tuple(payload["active_locks"]) == EXPECTED_PHASE1_ACTIVE_LOCKS
+    assert payload["checks"][0]["gate_id"] == "A17-B09"
+    assert payload["checks"][0]["code"] == "FULL_REPOSITORY_REVISION_LOCK_PENDING"
+
+    _assert_phase1_blockers_12_of_12_blocked(payload["phase1_blockers"])
+
+
+@pytest.mark.parametrize("omitted_id", ["A17-B01", "A17-B09", "A17-B12"])
+def test_phase1_blockers_fails_closed_when_blocker_omitted(
+    tmp_path: Path,
+    omitted_id: str,
+) -> None:
+    """Omitir qualquer bloqueio A17-B01..A17-B12 na Seção 10 deve falhar fechado."""
+    gate = _load_phase1_gate_module()
+    ws = _clone_phase1_gate_workspace(tmp_path)
+    doc_path = ws / PHASE1_CONTRACTS_DOC_REL
+    original = doc_path.read_text(encoding="utf-8")
+    tampered = "\n".join(
+        line for line in original.splitlines() if not line.startswith(f"| `{omitted_id}` |")
+    )
+    assert tampered != original
+    doc_path.write_text(tampered + "\n", encoding="utf-8")
+
+    with pytest.raises(gate.Phase1GateError, match=omitted_id):
+        gate.assert_phase1_gate(ws)
+
+
+@pytest.mark.parametrize(
+    ("promoted_id", "bad_status"),
+    [
+        ("A17-B01", "RESOLVED"),
+        ("A17-B09", "UNBLOCKED"),
+        ("A17-B12", "DONE"),
+    ],
+)
+def test_phase1_blockers_fails_closed_when_blocker_promoted_without_evidence(
+    tmp_path: Path,
+    promoted_id: str,
+    bad_status: str,
+) -> None:
+    """Promover qualquer bloqueio para fora de BLOCKED sem evidência deve falhar fechado."""
+    gate = _load_phase1_gate_module()
+    ws = _clone_phase1_gate_workspace(tmp_path)
+    doc_path = ws / PHASE1_CONTRACTS_DOC_REL
+    original = doc_path.read_text(encoding="utf-8")
+    replaced_lines: list[str] = []
+    changed = False
+    for line in original.splitlines():
+        if line.startswith(f"| `{promoted_id}` |") and "| `BLOCKED` |" in line:
+            replaced_lines.append(line.replace("| `BLOCKED` |", f"| `{bad_status}` |", 1))
+            changed = True
+        else:
+            replaced_lines.append(line)
+    assert changed is True
+    doc_path.write_text("\n".join(replaced_lines) + "\n", encoding="utf-8")
+
+    with pytest.raises(gate.Phase1GateError, match="promoção indevida sem evidência"):
+        gate.assert_phase1_gate(ws)
 
 
 def test_contracts_guard_activates_phase1_gate_self_test_under_python_O() -> None:
-    """Teste consumidor: `contracts-guard.yml` deve executar `--self-test --json` sob `python3 -O`."""
+    """Teste consumidor: `contracts-guard.yml` deve executar `--self-test --json` e `--json` sob `python3 -O`."""
     workflow_path = REPO_ROOT / CONTRACTS_GUARD_WORKFLOW_REL
     assert workflow_path.is_file(), (
         f"FAIL_CLOSED: workflow obrigatório ausente: {CONTRACTS_GUARD_WORKFLOW_REL.as_posix()}"
@@ -786,6 +971,10 @@ def test_contracts_guard_activates_phase1_gate_self_test_under_python_O() -> Non
 
     workflow_text = workflow_path.read_text(encoding="utf-8")
     active_commands = _extract_active_run_commands(workflow_text)
+    assert REQUIRED_PHASE1_DEFAULT_CMD in active_commands, (
+        "FAIL_CLOSED: passo padrão obrigatório ausente em `.github/workflows/contracts-guard.yml`: "
+        f"`{REQUIRED_PHASE1_DEFAULT_CMD}`"
+    )
     assert REQUIRED_PHASE1_SELF_TEST_CMD in active_commands, (
         "FAIL_CLOSED: passo obrigatório ausente em `.github/workflows/contracts-guard.yml`: "
         f"`{REQUIRED_PHASE1_SELF_TEST_CMD}`"

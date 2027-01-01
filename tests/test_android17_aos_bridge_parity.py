@@ -490,9 +490,20 @@ def validate_pqc_transition_policy_readonly_ref(
         raise ValueError(
             "FAIL_CLOSED: mutation_policy em aos_pqc_transition_policy_ref deve ser READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS"
         )
-    if pqc_ref.get("spt_txn_schema_mutated") is not False:
+    if "spt_txn_schema_mutated" in pqc_ref:
         raise ValueError(
-            "FAIL_CLOSED: spt_txn_schema_mutated deve ser False (android17-spt-txn-issuance-v0.1.schema.json não pode ser mutado)"
+            "FAIL_CLOSED: campo contraditório spt_txn_schema_mutated não pode constar em "
+            "aos_pqc_transition_policy_ref"
+        )
+    if pqc_ref.get("canonical_aos_pqc_schema_mutated") is not False:
+        raise ValueError(
+            "FAIL_CLOSED: canonical_aos_pqc_schema_mutated deve ser False "
+            "(AOS-PQC-TRANSITION-POLICY-v0.1.schema.json não pode ser mutado)"
+        )
+    if pqc_ref.get("spt_txn_schema_pqc_ref_aligned") is not True:
+        raise ValueError(
+            "FAIL_CLOSED: spt_txn_schema_pqc_ref_aligned deve ser True "
+            "(android17-spt-txn-issuance-v0.1.schema.json está alinhado à política PQC)"
         )
 
     if (
@@ -592,7 +603,10 @@ def test_full_android17_aos_bridge_parity_against_disk_schemas() -> None:
 
 
 def test_bridge_consumes_aos_pqc_transition_policy_readonly() -> None:
-    assert (REPO_ROOT / PQC_POLICY_SCHEMA_REL_PATH).is_file()
+    if not (REPO_ROOT / PQC_POLICY_SCHEMA_REL_PATH).is_file():
+        raise FileNotFoundError(
+            f"FAIL_CLOSED: schema canônico ausente: {PQC_POLICY_SCHEMA_REL_PATH}"
+        )
     mapping = load_bridge_mapping()
     pqc_policy_schema = load_pqc_transition_policy_schema()
     validate_pqc_transition_policy_readonly_ref(mapping, pqc_policy_schema)
@@ -739,7 +753,19 @@ def test_missing_or_drifted_aos_pqc_transition_policy_ref_fails_closed() -> None
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_pqc_transition_policy_readonly_ref(drifted_cutoff, pqc_policy_schema)
 
-    mutated_spt_flag = copy.deepcopy(load_bridge_mapping())
-    mutated_spt_flag["aos_pqc_transition_policy_ref"]["spt_txn_schema_mutated"] = True
+    mutated_canonical_flag = copy.deepcopy(load_bridge_mapping())
+    mutated_canonical_flag["aos_pqc_transition_policy_ref"]["canonical_aos_pqc_schema_mutated"] = (
+        True
+    )
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_pqc_transition_policy_readonly_ref(mutated_spt_flag, pqc_policy_schema)
+        validate_pqc_transition_policy_readonly_ref(mutated_canonical_flag, pqc_policy_schema)
+
+    unaligned_spt_flag = copy.deepcopy(load_bridge_mapping())
+    unaligned_spt_flag["aos_pqc_transition_policy_ref"]["spt_txn_schema_pqc_ref_aligned"] = False
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_pqc_transition_policy_readonly_ref(unaligned_spt_flag, pqc_policy_schema)
+
+    legacy_contradictory_flag = copy.deepcopy(load_bridge_mapping())
+    legacy_contradictory_flag["aos_pqc_transition_policy_ref"]["spt_txn_schema_mutated"] = False
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_pqc_transition_policy_readonly_ref(legacy_contradictory_flag, pqc_policy_schema)

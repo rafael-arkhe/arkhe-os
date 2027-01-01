@@ -148,7 +148,7 @@ Todo resultado emitido sob `QG-2` deve conter, no mínimo, os **15 campos obriga
 | `12` | `calibration_timestamp` | `string (RFC 3339) \| null` | `quantum-execution-envelope.schema.json` | Não nulo (RFC 3339) sempre que `execution_regime` for ruidoso ou QPU real. |
 | `13` | `authority_eligible` | `boolean` (`const: false`) | `QG2-I01` / `quantum-execution-envelope.schema.json` | Deve ser estritamente `false`; qualquer valor diferente causa rejeição imediata. |
 | `14` | `timing_breakdown` | `object` (`QNT-08`) | `ARKHE-QGEN-BENCHMARK-PROTOCOL-v0.1` | Deve conter as 5 parcelas (`T_preparação`, `T_codificação`, `T_execução`, `T_mitigação`, `T_pós-processamento`) e `T_total` igual à soma exata. |
-| `15` | `provenance_signature` | `object` | `quantum-execution-envelope.schema.json` | Contém `algorithm` (`sha256-envelope-digest-v1` \| `ed25519` \| `ml-dsa-65`), `payload_sha256`, `signature_hex`, `signer_id` e `signed_at`. |
+| `15` | `provenance_signature` | `object` | `quantum-execution-envelope.schema.json` | Contém `algorithm` (`sha256-envelope-digest-v1` \| `ed25519` \| `ml-dsa-65`), `payload_sha256` (com vínculo criptográfico `payload_canonical_sha256` sobre o `payload` canônico do envelope `1.1.0`), `signature_hex`, `signer_id` e `signed_at`. |
 <!-- END: QUANTUM-JOB-RESULT-MIN-FIELDS -->
 
 Campos complementares recomendados (sem substituir nenhum dos 15 campos mínimos): `seed`, `classical_fallback_used` (`boolean`), `outcome_status` (incluindo os 7 estados negativos de `ARKHE-QGEN-BENCHMARK-PROTOCOL-v0.1`) e `payload` (métricas observacionais não autoritativas).

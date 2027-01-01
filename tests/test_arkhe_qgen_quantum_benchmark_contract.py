@@ -674,12 +674,25 @@ def test_readonly_mapping_against_quantum_execution_envelope_schema() -> None:
     for field in CANONICAL_ENVELOPE_REQUIRED_FIELDS:
         assert field in exp_md, f"FAIL_CLOSED: campo required {field} do envelope ausente no doc"
 
+    if "payload_canonical_sha256" not in exp_md:
+        pytest.fail(
+            "FAIL_CLOSED: vínculo criptográfico payload_canonical_sha256 ausente no contrato QG-2"
+        )
+    if CANONICAL_ENVELOPE_COMPAT_LABEL not in exp_md:
+        pytest.fail(
+            f"FAIL_CLOSED: compatibilidade {CANONICAL_ENVELOPE_COMPAT_LABEL} ausente no contrato QG-2"
+        )
+
     if SIBLING_ENVELOPE_SCHEMA_PATH.is_file():
         schema = json.loads(SIBLING_ENVELOPE_SCHEMA_PATH.read_text(encoding="utf-8"))
         schema_version = validate_canonical_envelope_schema_version(
             schema["properties"]["schema_version"]["const"]
         )
-        assert schema_version in CANONICAL_ENVELOPE_SCHEMA_VERSIONS
+        if schema_version not in CANONICAL_ENVELOPE_SCHEMA_VERSIONS:
+            pytest.fail(
+                "FAIL_CLOSED: schema_version fora do conjunto fechado do envelope canônico: "
+                f"{schema_version!r} not in {sorted(CANONICAL_ENVELOPE_SCHEMA_VERSIONS)!r}"
+            )
         assert (
             tuple(schema["properties"]["execution_regime"]["enum"])
             == CANONICAL_ENVELOPE_EXECUTION_REGIMES
@@ -689,7 +702,10 @@ def test_readonly_mapping_against_quantum_execution_envelope_schema() -> None:
             tuple(schema["properties"]["circuit_ir_format"]["enum"])
             == CANONICAL_ENVELOPE_IR_FORMATS
         )
-        assert schema["properties"]["authority_eligible"]["const"] is False
+        if schema["properties"]["authority_eligible"]["const"] is not False:
+            pytest.fail(
+                "FAIL_CLOSED: authority_eligible.const deve permanecer estritamente False no envelope"
+            )
         assert tuple(schema["required"]) == CANONICAL_ENVELOPE_REQUIRED_FIELDS
 
 
@@ -697,7 +713,8 @@ def test_readonly_mapping_against_quantum_execution_envelope_schema() -> None:
 def test_canonical_envelope_schema_version_accepts_closed_transition_set(
     accepted_version: str,
 ) -> None:
-    assert validate_canonical_envelope_schema_version(accepted_version) == accepted_version
+    if validate_canonical_envelope_schema_version(accepted_version) != accepted_version:
+        pytest.fail(f"FAIL_CLOSED: versão aceita inesperadamente alterada: {accepted_version!r}")
 
 
 @pytest.mark.parametrize("rejected_version", ["0.9.0", "1.0.1", "1.2.0", "2.0.0", "", None])

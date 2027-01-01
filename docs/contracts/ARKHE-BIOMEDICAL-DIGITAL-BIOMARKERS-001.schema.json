@@ -93,6 +93,7 @@
   },
   "type": "object",
   "additionalProperties": false,
+  "unevaluatedProperties": false,
   "required": [
     "schema_version",
     "contract_id",
@@ -1544,7 +1545,10 @@
         "NOT_ASSESSED",
         "UNMITIGATED_DISPARITY"
       ],
-      "description": "Vocabulário fechado de 5 estados de disparidade (F06): distingue explicitamente NO_DISPARITY_DETECTED_WITHIN_POWER de INSUFFICIENT_EVIDENCE e NOT_ASSESSED (ausência de significância != ausência de diferença) e sinaliza UNMITIGATED_DISPARITY quando não mitigada."
+      "not": {
+        "const": "EQUITABLE"
+      },
+      "description": "Vocabulário fechado de 5 estados de disparidade (F06): distingue explicitamente NO_DISPARITY_DETECTED_WITHIN_POWER de INSUFFICIENT_EVIDENCE e NOT_ASSESSED (ausência de significância != ausência de diferença), sinaliza UNMITIGATED_DISPARITY quando não mitigada e bloqueia fail-closed o veredito universal EQUITABLE."
     },
     "StratificationAxis": {
       "type": "string",
@@ -1844,12 +1848,27 @@
           "type": "object",
           "additionalProperties": false,
           "required": [
+            "eligible_count",
+            "observed_count",
+            "analyzed_count",
             "total_target_units",
             "total_observed_units",
             "evaluated_subgroups_count",
             "underpowered_subgroups_count"
           ],
           "properties": {
+            "eligible_count": {
+              "$ref": "#/$defs/SafeNonNegativeInt",
+              "description": "Total de unidades elegíveis na população-alvo (tripé fail-closed: eligible_count >= observed_count >= analyzed_count)."
+            },
+            "observed_count": {
+              "$ref": "#/$defs/SafeNonNegativeInt",
+              "description": "Total de unidades efetivamente observadas (tripé fail-closed: eligible_count >= observed_count >= analyzed_count)."
+            },
+            "analyzed_count": {
+              "$ref": "#/$defs/SafeNonNegativeInt",
+              "description": "Total de unidades efetivamente analisadas (tripé fail-closed: eligible_count >= observed_count >= analyzed_count)."
+            },
             "total_target_units": {
               "$ref": "#/$defs/PositiveSafeInt"
             },

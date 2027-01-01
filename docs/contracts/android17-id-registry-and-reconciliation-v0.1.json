@@ -108,6 +108,11 @@
       "doc_id": "GM45K-READONLY-INVENTORY-BUNDLE-SCHEMA",
       "path": "docs/contracts/gm45k-readonly-inventory-bundle-v0.1.schema.json",
       "role": "Schema JSON Draft 2020-12 fechado (additionalProperties: false) para o pacote de evidências de inventário estritamente somente leitura via ADB/Fastboot do dispositivo de referência GM45K, acompanhando gm45k_baseline e preservando DEVICE_TARGET_NOT_SELECTED nos contratos genéricos da Fase 1."
+    },
+    "homologation_envelope_schema": {
+      "doc_id": "ARKHE-ANDROID17-HOMOLOGATION-ENVELOPE-v0.1",
+      "path": "docs/contracts/android17-homologation-envelope-v0.1.schema.json",
+      "role": "Schema JSON Draft 2020-12 fechado (additionalProperties: false) do envelope de homologação individual Android 17 QPR2 cobrindo DOM-01..DOM-16, EV-01..EV-18 e handoff independente AACA (u9d5cRrs1Gw), acompanhando homologation_protocol."
     }
   },
   "invariant_namespaces": [

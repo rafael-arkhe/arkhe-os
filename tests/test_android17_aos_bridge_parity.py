@@ -4,6 +4,7 @@ Carrega diretamente do disco:
 - `docs/contracts/AOS-AUTH-001.schema.json`
 - `docs/contracts/AOS-EFFECT-001.schema.json`
 - `docs/contracts/AOS-RECOVERY-001.schema.json`
+- `docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json`
 - `docs/contracts/android17-aos-bridge-mapping-v0.1.json`
 
 Verifica paridade estrita de todos os enums fechados, invariantes (`verifier_identity !=
@@ -26,7 +27,6 @@ AUTH_SCHEMA_REL_PATH = Path("docs/contracts/AOS-AUTH-001.schema.json")
 EFFECT_SCHEMA_REL_PATH = Path("docs/contracts/AOS-EFFECT-001.schema.json")
 RECOVERY_SCHEMA_REL_PATH = Path("docs/contracts/AOS-RECOVERY-001.schema.json")
 PQC_POLICY_SCHEMA_REL_PATH = Path("docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json")
-PQC_POLICY_DOC_REL_PATH = Path("docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.md")
 
 REQUIRED_P4_RUNTIME_STATES: tuple[str, ...] = (
     "CREATED",
@@ -73,77 +73,8 @@ def load_bridge_mapping(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
 
 
 def load_pqc_transition_policy_schema(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
-    """Carrega o schema canônico AOS-PQC-TRANSITION-POLICY-v0.1 em modo somente leitura."""
+    """Carrega o schema canônico AOS-PQC-TRANSITION-POLICY-v0.1 diretamente do disco."""
     return _load_json(repo_root / PQC_POLICY_SCHEMA_REL_PATH)
-
-
-def validate_pqc_transition_policy_binding(
-    mapping: dict[str, Any],
-    pqc_policy_schema: dict[str, Any],
-) -> None:
-    """Valida consumo read-only de AOS-PQC-TRANSITION-POLICY-v0.1 no mapeamento da ponte."""
-    schemas_map = mapping.get("canonical_contract_sources", {}).get("schemas", {})
-    if schemas_map.get("AOS-PQC-TRANSITION-POLICY-v0.1") != PQC_POLICY_SCHEMA_REL_PATH.as_posix():
-        raise ValueError(
-            "FAIL_CLOSED: referência somente leitura a AOS-PQC-TRANSITION-POLICY-v0.1 ausente "
-            "em canonical_contract_sources.schemas"
-        )
-
-    binding = mapping.get("pqc_transition_policy_binding")
-    if not isinstance(binding, dict):
-        raise ValueError(
-            "FAIL_CLOSED: seção pqc_transition_policy_binding ausente em "
-            "android17-aos-bridge-mapping-v0.1.json"
-        )
-
-    x_aos = pqc_policy_schema["x-aos-contract"]
-    post_cutoff = pqc_policy_schema["properties"]["transition_policy"]["properties"][
-        "post_cutoff_policy"
-    ]["properties"]
-
-    if binding.get("source_loop_id") != "dHi93Ie89Sc":
-        raise ValueError("FAIL_CLOSED: pqc_transition_policy_binding deve referenciar dHi93Ie89Sc")
-    if binding.get("consumption_mode") != "READ_ONLY_NO_MUTATION":
-        raise ValueError(
-            "FAIL_CLOSED: pqc_transition_policy_binding deve impor consumption_mode=READ_ONLY_NO_MUTATION"
-        )
-    if binding.get("policy_contract_id") != x_aos["contract_id"]:
-        raise ValueError(
-            "FAIL_CLOSED: policy_contract_id diverge de AOS-PQC-TRANSITION-POLICY-v0.1"
-        )
-    if binding.get("policy_schema_id") != pqc_policy_schema["$id"]:
-        raise ValueError("FAIL_CLOSED: policy_schema_id diverge de AOS-PQC-TRANSITION-POLICY-v0.1")
-    if binding.get("policy_schema_path") != PQC_POLICY_SCHEMA_REL_PATH.as_posix():
-        raise ValueError("FAIL_CLOSED: policy_schema_path divergente no mapeamento da ponte")
-    if binding.get("policy_doc_path") != PQC_POLICY_DOC_REL_PATH.as_posix():
-        raise ValueError("FAIL_CLOSED: policy_doc_path divergente no mapeamento da ponte")
-
-    window = binding.get("transition_window")
-    if not isinstance(window, dict):
-        raise ValueError("FAIL_CLOSED: transition_window ausente em pqc_transition_policy_binding")
-
-    expected_window = {
-        "cutoff_date": x_aos["cutoff_date"],
-        "ed25519_deprecated_until": x_aos["ed25519_deprecated_until"],
-        "ed25519_sign_disallowed_from": x_aos["ed25519_sign_disallowed_from"],
-        "ed25519_post_cutoff_verify_mode": x_aos["ed25519_post_cutoff_verify_mode"],
-        "ed25519_post_cutoff_verify_requirement": x_aos["ed25519_post_cutoff_verify_requirement"],
-        "isolated_ed25519_post_cutoff_action": post_cutoff["isolated_ed25519_post_cutoff_action"][
-            "const"
-        ],
-    }
-    if window != expected_window:
-        raise ValueError(
-            "FAIL_CLOSED: transition_window diverge de AOS-PQC-TRANSITION-POLICY-v0.1: "
-            f"obtido={window!r}, esperado={expected_window!r}"
-        )
-
-    if binding.get("target_profiles") != x_aos["target_profiles"]:
-        raise ValueError("FAIL_CLOSED: target_profiles diverge de AOS-PQC-TRANSITION-POLICY-v0.1")
-    if binding.get("c14n_target_profile_ids") != x_aos["c14n_target_profile_ids"]:
-        raise ValueError(
-            "FAIL_CLOSED: c14n_target_profile_ids diverge de AOS-PQC-TRANSITION-POLICY-v0.1"
-        )
 
 
 def _extract_auth_denial_reason_enum(auth_schema: dict[str, Any]) -> list[str]:
@@ -514,13 +445,117 @@ def validate_recovery_parity(mapping: dict[str, Any], recovery_schema: dict[str,
             )
 
 
+def validate_pqc_transition_policy_readonly_ref(
+    mapping: dict[str, Any],
+    pqc_policy_schema: dict[str, Any],
+) -> None:
+    """Valida a referência somente leitura a AOS-PQC-TRANSITION-POLICY-v0.1 sem mutar schemas."""
+    sources = mapping.get("canonical_contract_sources", {})
+    if sources.get("mutation_policy") != "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS":
+        raise ValueError("FAIL_CLOSED: política de imutabilidade dos schemas canônicos ausente")
+
+    schemas_map = sources.get("schemas")
+    expected_schema_path = PQC_POLICY_SCHEMA_REL_PATH.as_posix()
+    if (
+        not isinstance(schemas_map, dict)
+        or schemas_map.get("AOS-PQC-TRANSITION-POLICY-v0.1") != expected_schema_path
+    ):
+        raise ValueError(
+            "FAIL_CLOSED: entrada AOS-PQC-TRANSITION-POLICY-v0.1 ausente ou divergente em "
+            "canonical_contract_sources.schemas"
+        )
+
+    pqc_ref = mapping.get("aos_pqc_transition_policy_ref")
+    if not isinstance(pqc_ref, dict):
+        raise ValueError("FAIL_CLOSED: bloco aos_pqc_transition_policy_ref ausente no mapeamento")
+
+    x_aos = pqc_policy_schema["x-aos-contract"]
+    tp_props = pqc_policy_schema["properties"]["transition_policy"]["properties"]
+    dep_props = tp_props["ed25519_deprecation_window"]["properties"]
+    post_props = tp_props["post_cutoff_policy"]["properties"]
+
+    if pqc_ref.get("target_contract") != x_aos["contract_id"]:
+        raise ValueError(
+            "FAIL_CLOSED: target_contract diverge de AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+        )
+    if pqc_ref.get("target_schema_path") != expected_schema_path:
+        raise ValueError(
+            "FAIL_CLOSED: target_schema_path diverge de docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+        )
+    if pqc_ref.get("access_mode") != "READ_ONLY":
+        raise ValueError(
+            "FAIL_CLOSED: referência a AOS-PQC-TRANSITION-POLICY-v0.1 deve declarar access_mode=READ_ONLY"
+        )
+    if pqc_ref.get("mutation_policy") != "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS":
+        raise ValueError(
+            "FAIL_CLOSED: mutation_policy em aos_pqc_transition_policy_ref deve ser READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS"
+        )
+    if pqc_ref.get("spt_txn_schema_mutated") is not False:
+        raise ValueError(
+            "FAIL_CLOSED: spt_txn_schema_mutated deve ser False (android17-spt-txn-issuance-v0.1.schema.json não pode ser mutado)"
+        )
+
+    if (
+        pqc_ref.get("cutoff_date") != x_aos["cutoff_date"]
+        or pqc_ref.get("cutoff_date") != tp_props["cutoff_date"]["const"]
+    ):
+        raise ValueError(
+            "FAIL_CLOSED: cutoff_date em aos_pqc_transition_policy_ref diverge de AOS-PQC-TRANSITION-POLICY-v0.1"
+        )
+    if (
+        pqc_ref.get("ed25519_deprecated_until") != x_aos["ed25519_deprecated_until"]
+        or pqc_ref.get("ed25519_deprecated_until") != dep_props["deprecated_until"]["const"]
+    ):
+        raise ValueError(
+            "FAIL_CLOSED: ed25519_deprecated_until diverge de AOS-PQC-TRANSITION-POLICY-v0.1"
+        )
+    if (
+        pqc_ref.get("ed25519_sign_disallowed_from") != x_aos["ed25519_sign_disallowed_from"]
+        or pqc_ref.get("ed25519_sign_disallowed_from") != post_props["effective_from"]["const"]
+    ):
+        raise ValueError(
+            "FAIL_CLOSED: ed25519_sign_disallowed_from diverge de AOS-PQC-TRANSITION-POLICY-v0.1"
+        )
+    if (
+        pqc_ref.get("ed25519_post_cutoff_verify_mode") != x_aos["ed25519_post_cutoff_verify_mode"]
+        or pqc_ref.get("ed25519_post_cutoff_verify_mode")
+        != post_props["ed25519_verify_mode"]["const"]
+    ):
+        raise ValueError(
+            "FAIL_CLOSED: ed25519_post_cutoff_verify_mode diverge de AOS-PQC-TRANSITION-POLICY-v0.1"
+        )
+    if (
+        pqc_ref.get("ed25519_post_cutoff_verify_requirement")
+        != x_aos["ed25519_post_cutoff_verify_requirement"]
+        or pqc_ref.get("ed25519_post_cutoff_verify_requirement")
+        != post_props["ed25519_verify_requires"]["const"]
+    ):
+        raise ValueError(
+            "FAIL_CLOSED: ed25519_post_cutoff_verify_requirement diverge de AOS-PQC-TRANSITION-POLICY-v0.1"
+        )
+    if (
+        pqc_ref.get("isolated_ed25519_post_cutoff_action")
+        != post_props["isolated_ed25519_post_cutoff_action"]["const"]
+    ):
+        raise ValueError(
+            "FAIL_CLOSED: isolated_ed25519_post_cutoff_action diverge de AOS-PQC-TRANSITION-POLICY-v0.1"
+        )
+    if pqc_ref.get("target_profiles") != x_aos["target_profiles"]:
+        raise ValueError("FAIL_CLOSED: target_profiles diverge de AOS-PQC-TRANSITION-POLICY-v0.1")
+    if pqc_ref.get("c14n_target_profile_ids") != x_aos["c14n_target_profile_ids"]:
+        raise ValueError(
+            "FAIL_CLOSED: c14n_target_profile_ids diverge de AOS-PQC-TRANSITION-POLICY-v0.1"
+        )
+
+
 def validate_bridge_mapping(
     mapping: dict[str, Any],
     auth_schema: dict[str, Any],
     effect_schema: dict[str, Any],
     recovery_schema: dict[str, Any],
+    pqc_policy_schema: dict[str, Any] | None = None,
 ) -> None:
-    """Valida a paridade completa de android17-aos-bridge-mapping-v0.1.json contra os 3 schemas."""
+    """Valida a paridade completa de android17-aos-bridge-mapping-v0.1.json contra os schemas."""
     if mapping.get("canonical_contract_sources", {}).get("source_loop_id") != "dHi93Ie89Sc":
         raise ValueError("FAIL_CLOSED: referência ao loop canônico dHi93Ie89Sc ausente")
     if (
@@ -532,6 +567,8 @@ def validate_bridge_mapping(
     validate_auth_parity(mapping, auth_schema)
     validate_effect_parity(mapping, effect_schema)
     validate_recovery_parity(mapping, recovery_schema)
+    if pqc_policy_schema is not None:
+        validate_pqc_transition_policy_readonly_ref(mapping, pqc_policy_schema)
 
 
 # ---------------------------------------------------------------------------
@@ -543,13 +580,22 @@ def test_canonical_schemas_and_bridge_mapping_exist_on_disk() -> None:
     assert (REPO_ROOT / AUTH_SCHEMA_REL_PATH).is_file()
     assert (REPO_ROOT / EFFECT_SCHEMA_REL_PATH).is_file()
     assert (REPO_ROOT / RECOVERY_SCHEMA_REL_PATH).is_file()
+    assert (REPO_ROOT / PQC_POLICY_SCHEMA_REL_PATH).is_file()
     assert (REPO_ROOT / MAPPING_REL_PATH).is_file()
 
 
 def test_full_android17_aos_bridge_parity_against_disk_schemas() -> None:
     auth_schema, effect_schema, recovery_schema = load_canonical_schemas()
+    pqc_policy_schema = load_pqc_transition_policy_schema()
     mapping = load_bridge_mapping()
-    validate_bridge_mapping(mapping, auth_schema, effect_schema, recovery_schema)
+    validate_bridge_mapping(mapping, auth_schema, effect_schema, recovery_schema, pqc_policy_schema)
+
+
+def test_bridge_consumes_aos_pqc_transition_policy_readonly() -> None:
+    assert (REPO_ROOT / PQC_POLICY_SCHEMA_REL_PATH).is_file()
+    mapping = load_bridge_mapping()
+    pqc_policy_schema = load_pqc_transition_policy_schema()
+    validate_pqc_transition_policy_readonly_ref(mapping, pqc_policy_schema)
 
 
 # ---------------------------------------------------------------------------
@@ -668,43 +714,32 @@ def test_missing_c1_c11_or_f1_f7_criterion_fails_closed() -> None:
         validate_bridge_mapping(mutated_f, auth_schema, effect_schema, recovery_schema)
 
 
-def test_bridge_consumes_aos_pqc_transition_policy_readonly() -> None:
-    """Garante consumo read-only de AOS-PQC-TRANSITION-POLICY-v0.1 e rejeição fail-closed de deriva."""
-    mapping = load_bridge_mapping()
+def test_missing_or_drifted_aos_pqc_transition_policy_ref_fails_closed() -> None:
     pqc_policy_schema = load_pqc_transition_policy_schema()
-    validate_pqc_transition_policy_binding(mapping, pqc_policy_schema)
 
-    # Remoção da seção pqc_transition_policy_binding deve falhar fechado
-    removed_section = copy.deepcopy(mapping)
-    removed_section.pop("pqc_transition_policy_binding")
-    with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_pqc_transition_policy_binding(removed_section, pqc_policy_schema)
-
-    # Remoção da referência em canonical_contract_sources.schemas deve falhar fechado
-    removed_schema_ref = copy.deepcopy(mapping)
-    removed_schema_ref["canonical_contract_sources"]["schemas"].pop(
+    missing_schema_entry = copy.deepcopy(load_bridge_mapping())
+    del missing_schema_entry["canonical_contract_sources"]["schemas"][
         "AOS-PQC-TRANSITION-POLICY-v0.1"
-    )
+    ]
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_pqc_transition_policy_binding(removed_schema_ref, pqc_policy_schema)
+        validate_pqc_transition_policy_readonly_ref(missing_schema_entry, pqc_policy_schema)
 
-    # Adulteração da data de corte (2028-01-01) ou janela de depreciação (2027-12-31) falha fechado
-    tampered_cutoff = copy.deepcopy(mapping)
-    tampered_cutoff["pqc_transition_policy_binding"]["transition_window"]["cutoff_date"] = (
-        "2029-01-01"
-    )
+    missing_ref_block = copy.deepcopy(load_bridge_mapping())
+    del missing_ref_block["aos_pqc_transition_policy_ref"]
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_pqc_transition_policy_binding(tampered_cutoff, pqc_policy_schema)
+        validate_pqc_transition_policy_readonly_ref(missing_ref_block, pqc_policy_schema)
 
-    tampered_deprecation = copy.deepcopy(mapping)
-    tampered_deprecation["pqc_transition_policy_binding"]["transition_window"][
-        "ed25519_deprecated_until"
-    ] = "2028-12-31"
+    writable_access_mode = copy.deepcopy(load_bridge_mapping())
+    writable_access_mode["aos_pqc_transition_policy_ref"]["access_mode"] = "READ_WRITE"
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_pqc_transition_policy_binding(tampered_deprecation, pqc_policy_schema)
+        validate_pqc_transition_policy_readonly_ref(writable_access_mode, pqc_policy_schema)
 
-    # Tentativa de relaxar consumption_mode fora de READ_ONLY_NO_MUTATION falha fechado
-    tampered_mode = copy.deepcopy(mapping)
-    tampered_mode["pqc_transition_policy_binding"]["consumption_mode"] = "MUTABLE_COPY"
+    drifted_cutoff = copy.deepcopy(load_bridge_mapping())
+    drifted_cutoff["aos_pqc_transition_policy_ref"]["cutoff_date"] = "2030-01-01"
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_pqc_transition_policy_binding(tampered_mode, pqc_policy_schema)
+        validate_pqc_transition_policy_readonly_ref(drifted_cutoff, pqc_policy_schema)
+
+    mutated_spt_flag = copy.deepcopy(load_bridge_mapping())
+    mutated_spt_flag["aos_pqc_transition_policy_ref"]["spt_txn_schema_mutated"] = True
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_pqc_transition_policy_readonly_ref(mutated_spt_flag, pqc_policy_schema)

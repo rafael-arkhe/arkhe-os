@@ -83,6 +83,7 @@ REQUIRED_EPISTEMIC_LOCKS: tuple[str, ...] = (
     "V3_SCOPE=DIGITAL_BIOMARKERS_ONLY",
     "ARCHITECTURE=NOT_FROZEN",
     "IMPLEMENTATION=NOT_AUTHORIZED",
+    "DEPLOYMENT=NOT_AUTHORIZED",
     "FREEZE=NOT_AUTHORIZED",
     "CLINICAL_RELEASE=NOT_AUTHORIZED",
     "CLINICAL_VALIDATION=NOT_ESTABLISHED",
@@ -93,7 +94,8 @@ REQUIRED_EPISTEMIC_LOCKS: tuple[str, ...] = (
     "SELF_VERIFICATION=FORBIDDEN",
     "ACTION_GATE_BYPASS=FORBIDDEN",
     "PRODUCTION_CODE_IN_DELIVERY=FORBIDDEN",
-    "SCHEMA_GENERATION_UNBLOCKED_FOR_V0_2_DRAFT",
+    "SCHEMA_GENERATION_REMAINS_BLOCKED",
+    "BLOCKED_PENDING_APPROVAL",
     "FAIL_CLOSED_VERDICT=INDETERMINATE",
 )
 
@@ -103,6 +105,7 @@ FORBIDDEN_CONTRACT_REDEFINITION_TOKENS: tuple[str, ...] = (
     "Declarações Não Permitidas",
     "declarações não permitidas",
     "Invariantes Regulatórios e de Governança no Brasil",
+    "SCHEMA_GENERATION_UNBLOCKED_FOR_V0_2_DRAFT",
 )
 
 FORBIDDEN_BR_JURISDICTIONAL_TOKENS: tuple[str, ...] = (
@@ -117,6 +120,7 @@ FORBIDDEN_BR_JURISDICTIONAL_TOKENS: tuple[str, ...] = (
 FORBIDDEN_PROMOTION_TOKENS: tuple[str, ...] = (
     "ARCHITECTURE=FROZEN",
     "IMPLEMENTATION=AUTHORIZED",
+    "DEPLOYMENT=AUTHORIZED",
     "FREEZE=AUTHORIZED",
     "CLINICAL_RELEASE=AUTHORIZED",
     "CLINICAL_VALIDATION=ESTABLISHED",
@@ -127,6 +131,7 @@ FORBIDDEN_PROMOTION_TOKENS: tuple[str, ...] = (
     "SELF_VERIFICATION=ALLOWED",
     "ACTION_GATE_BYPASS=ALLOWED",
     "SCHEMA_GENERATION_ALLOWED",
+    "SCHEMA_GENERATION_UNBLOCKED_FOR_V0_2_DRAFT",
 )
 
 FORBIDDEN_RECONCILED_LEGACY_TOKENS: tuple[str, ...] = (
@@ -538,10 +543,22 @@ def test_biomedical_evidence_fails_closed_when_document_missing(tmp_path: Path) 
             "Domínio de Pesquisa Biomédica (*Biomedical Research*)",
             "Marco Regulatório / Requisito no Brasil (ANVISA / LGPD)",
         ),
+        ("deployment_authorized", "DEPLOYMENT=NOT_AUTHORIZED", "DEPLOYMENT=AUTHORIZED"),
+        ("missing_deployment_not_authorized", "DEPLOYMENT=NOT_AUTHORIZED", "DEPLOYMENT=PENDING"),
         (
-            "missing_schema_generation_unblocked_v0_2_draft",
+            "reintroduce_schema_generation_unblocked_v0_2_draft",
+            "SCHEMA_GENERATION_REMAINS_BLOCKED",
             "SCHEMA_GENERATION_UNBLOCKED_FOR_V0_2_DRAFT",
+        ),
+        (
+            "schema_generation_allowed",
+            "SCHEMA_GENERATION_REMAINS_BLOCKED",
             "SCHEMA_GENERATION_ALLOWED",
+        ),
+        (
+            "missing_blocked_pending_approval",
+            "BLOCKED_PENDING_APPROVAL",
+            "APPROVED_FOR_GENERATION",
         ),
     ],
 )

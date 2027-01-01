@@ -7,7 +7,7 @@
   "title": "Contrato Normativo de Evidência Experimental para Emaranhamento Elétron Livre–Fóton em TEM (Henke et al., Nature Physics 2026)",
   "description": "Contrato fail-closed para registro e verificação matemática dos observáveis medidos de emaranhamento elétron livre–fóton em microscópio eletrônico de transmissão (TEM), preservando separação estrita entre fidelidade bruta e corrigida por coerência, critério de Peres–Horodecki (PPT) sobre matriz densidade 4x4 reconstruída por MCMC, não-promoção de extensões prospectivas e fronteira de não-duplicação frente ao schema de circuitos quânticos.",
   "evidence_reference": {
-    "contract_id": "ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1",
+    "contract_id": "ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2",
     "evidence_tier": "FABRICATED_DEVICE_MEASURED",
     "epistemic_rule": "Apenas observáveis diretamente medidos no aparato experimental publicado recebem classificação FABRICATED_DEVICE_MEASURED; extensões futuras permanecem estritamente marcadas como PROSPECTIVE_EXTENSION com measured=false."
   },

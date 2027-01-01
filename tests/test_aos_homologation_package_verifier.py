@@ -14,9 +14,13 @@ Valida o verificador CLI determinístico offline de `AOS-HOMOLOGATION-PACKAGE-v0
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
+import shutil
 import subprocess
 import sys
+import tempfile
+import unittest
 from pathlib import Path
 from typing import Any
 
@@ -312,3 +316,144 @@ def test_contracts_guard_workflow_enforces_homologation_verifier_and_suite() -> 
     assert (
         "python3 -O scripts/verify_aos_homologation_package.py --self-test --json" in workflow_text
     )
+
+
+def _materialize_agi_go_f0_fixture_repo(dest_root: Path) -> None:
+    """Copia apenas os artefatos mínimos da Fase F0 do AGI-GO para testes isolados em `dest_root`."""
+    matrix_src = REPO_ROOT / verifier.AGI_GO_MATRIX_REL
+    matrix_doc = json.loads(matrix_src.read_text(encoding="utf-8"))
+
+    rel_paths: set[str] = {verifier.AGI_GO_MATRIX_REL.as_posix(), *verifier.AGI_GO_F0_SCHEMAS}
+    for blocker in matrix_doc.get("blockers", []):
+        if isinstance(blocker, dict) and blocker.get("id") in verifier.AGI_GO_F0_BLOCKERS:
+            for artifact in blocker.get("required_artifacts", []):
+                if isinstance(artifact, str):
+                    rel_paths.add(artifact)
+
+    for rel_str in sorted(rel_paths):
+        src = REPO_ROOT / rel_str
+        dst = dest_root / rel_str
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+
+
+class TestAgiGoF0Check(unittest.TestCase):
+    """Testes positivos e negativos para `--check-agi-go-f0` (compatível com `python3 -O -m unittest`)."""
+
+    def test_check_agi_go_f0_positive_cli_is_deterministic_and_leaves_default_unchanged(
+        self,
+    ) -> None:
+        run1 = _run_cli_optimized("--check-agi-go-f0", "--json")
+        run2 = _run_cli_optimized("--check-agi-go-f0", "--json")
+        self.assertEqual(run1.returncode, 0, run1.stderr)
+        self.assertEqual(run2.returncode, 0, run2.stderr)
+        self.assertEqual(run1.stdout, run2.stdout)
+
+        payload = json.loads(run1.stdout)
+        self.assertTrue(payload["passed"])
+        self.assertEqual(payload["mode"], "agi_go_f0")
+        self.assertEqual(payload["status"], "VERIFIED_AGI_GO_F0")
+        self.assertEqual(payload["violations"], [])
+
+        summary = payload["agi_go_f0_summary"]
+        self.assertEqual(summary["schemas_expected"], 8)
+        self.assertEqual(summary["schemas_count"], 8)
+        self.assertEqual(set(summary["schema_sha256"].keys()), set(verifier.AGI_GO_F0_SCHEMAS))
+        self.assertEqual(summary["go_files_count"], 0)
+        self.assertEqual(summary["go_files"], [])
+        self.assertFalse(summary["go_runtime_files_permitted"])
+        self.assertEqual(set(summary["blockers"].keys()), set(verifier.AGI_GO_F0_BLOCKERS))
+
+        for rel_path, digest in summary["artifact_sha256"].items():
+            expected_sha = (
+                f"sha256:{hashlib.sha256((REPO_ROOT / rel_path).read_bytes()).hexdigest()}"
+            )
+            self.assertEqual(digest, expected_sha)
+
+        # Execução padrão de AOS-HOMOLOGATION-PACKAGE-v0.1 permanece inalterada.
+        default_proc = _run_cli_optimized("--check-schema", "--json")
+        self.assertEqual(default_proc.returncode, 0, default_proc.stderr)
+        default_payload = json.loads(default_proc.stdout)
+        self.assertEqual(default_payload["mode"], "schema_only")
+        self.assertNotIn("agi_go_f0_summary", default_payload)
+
+    def test_check_agi_go_f0_negative_rejects_go_files_under_f0_lock(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = Path(tmp_dir)
+            _materialize_agi_go_f0_fixture_repo(tmp_root)
+
+            # Sanidade positiva no fixture isolado antes de injetar .go.
+            clean_proc = _run_cli_optimized(
+                "--repo-root", str(tmp_root), "--check-agi-go-f0", "--json"
+            )
+            self.assertEqual(clean_proc.returncode, 0, clean_proc.stdout)
+
+            forbidden_go = tmp_root / "cmd/agi-go/main.go"
+            forbidden_go.parent.mkdir(parents=True, exist_ok=True)
+            forbidden_go.write_text("package main\nfunc main() {}\n", encoding="utf-8")
+
+            proc = _run_cli_optimized("--repo-root", str(tmp_root), "--check-agi-go-f0", "--json")
+            self.assertEqual(proc.returncode, 1)
+            payload = json.loads(proc.stdout)
+            self.assertFalse(payload["passed"])
+            self.assertEqual(payload["status"], "REJECTED_FAIL_CLOSED")
+            codes = {item["code"] for item in payload["violations"]}
+            self.assertIn("AGI_GO_F0_GO_FILES_FORBIDDEN", codes)
+            self.assertEqual(payload["agi_go_f0_summary"]["go_files_count"], 1)
+            self.assertEqual(payload["agi_go_f0_summary"]["go_files"], ["cmd/agi-go/main.go"])
+
+    def test_check_agi_go_f0_negative_rejects_schema_inventory_drift_and_missing_artifact(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = Path(tmp_dir)
+            _materialize_agi_go_f0_fixture_repo(tmp_root)
+
+            # Remove um dos 8 schemas AGI-GO-*.schema.json.
+            (tmp_root / verifier.AGI_GO_F0_SCHEMAS[0]).unlink()
+            proc_missing_schema = _run_cli_optimized(
+                "--repo-root", str(tmp_root), "--check-agi-go-f0", "--json"
+            )
+            self.assertEqual(proc_missing_schema.returncode, 1)
+            codes_schema = {
+                item["code"] for item in json.loads(proc_missing_schema.stdout)["violations"]
+            }
+            self.assertIn("AGI_GO_F0_SCHEMA_INVENTORY_MISMATCH", codes_schema)
+            self.assertIn("AGI_GO_F0_ARTIFACT_MISSING", codes_schema)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = Path(tmp_dir)
+            _materialize_agi_go_f0_fixture_repo(tmp_root)
+
+            # Remove artefato obrigatório de AGI-GO-B01 (baseline markdown).
+            (tmp_root / "docs/ARKHE-AGI-GO-V0.1-BASELINE.md").unlink()
+            proc_missing_art = _run_cli_optimized(
+                "--repo-root", str(tmp_root), "--check-agi-go-f0", "--json"
+            )
+            self.assertEqual(proc_missing_art.returncode, 1)
+            codes_art = {item["code"] for item in json.loads(proc_missing_art.stdout)["violations"]}
+            self.assertIn("AGI_GO_F0_ARTIFACT_MISSING", codes_art)
+
+    def test_check_agi_go_f0_negative_rejects_tampered_epistemic_lock_and_cli_conflict(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = Path(tmp_dir)
+            _materialize_agi_go_f0_fixture_repo(tmp_root)
+
+            matrix_file = tmp_root / verifier.AGI_GO_MATRIX_REL
+            matrix_doc = json.loads(matrix_file.read_text(encoding="utf-8"))
+            matrix_doc["epistemic_locks"]["go_runtime_files_permitted"] = True
+            matrix_file.write_text(json.dumps(matrix_doc, indent=2), encoding="utf-8")
+
+            proc_lock = _run_cli_optimized(
+                "--repo-root", str(tmp_root), "--check-agi-go-f0", "--json"
+            )
+            self.assertEqual(proc_lock.returncode, 1)
+            codes_lock = {item["code"] for item in json.loads(proc_lock.stdout)["violations"]}
+            self.assertIn("AGI_GO_F0_EPISTEMIC_LOCK_VIOLATED", codes_lock)
+
+        proc_conflict = _run_cli_optimized("--check-agi-go-f0", "--self-test", "--json")
+        self.assertEqual(proc_conflict.returncode, 1)
+        codes_conflict = {item["code"] for item in json.loads(proc_conflict.stdout)["violations"]}
+        self.assertIn("CLI_ARGUMENT_CONFLICT", codes_conflict)

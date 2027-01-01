@@ -8,7 +8,7 @@
 > - **Marco Normativo:** `QG-2`
 > - **Versão:** `0.1.0-draft`
 > - **Repositório Canônico de Contratos OS:** `rafael-arkhe/arkhe-os`
-> - **Schema Canônico Consumido (*Read-Only*):** `schemas/quantum-execution-envelope.schema.json` (`rafael-arkhe/arkhe-chain`, loop `iY9itmBSEs0`, `schema_version = 1.0.0`)
+> - **Schema Canônico Consumido (*Read-Only*):** `schemas/quantum-execution-envelope.schema.json` (`rafael-arkhe/arkhe-chain`, loop `iY9itmBSEs0`, `schema_version = 1.1.0`)
 > - **Protocolo Irmão Obrigatório:** `docs/contracts/ARKHE-QGEN-BENCHMARK-PROTOCOL-v0.1.md` (gate `QNT-08`)
 
 ---
@@ -21,7 +21,7 @@ Enquanto este contrato permanecer em `SPECIFICATION_DRAFT` e não houver fechame
 
 1. **Proibição de execução autorizada de experimentos (`QUANTUM_EXPERIMENTS=NOT_AUTHORIZED`):** nenhuma cláusula deste documento autoriza execução em produção ou acesso a hardware quântico real (`HARDWARE_ACCESS=NOT_AUTHORIZED`).
 2. **Proibição de declaração de vantagem quântica (`QUANTUM_ADVANTAGE=NOT_DEMONSTRATED`):** nenhum resultado simulado, híbrido ou preliminar pode ser promovido a vantagem quântica sem cumprir integralmente `ARKHE-QGEN-BENCHMARK-PROTOCOL-v0.1` (gate `QNT-08`).
-3. **Proibição de mutação do schema canônico (`READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS`):** o mapeamento sobre `schemas/quantum-execution-envelope.schema.json` (`iY9itmBSEs0`) é estritamente *read-only*; este contrato não altera, não relaxa e não sobrescreve `schema_version = 1.0.0` nem `authority_eligible = false`.
+3. **Proibição de mutação do schema canônico (`READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS`):** o mapeamento sobre `schemas/quantum-execution-envelope.schema.json` (`iY9itmBSEs0`) é estritamente *read-only*; este contrato não altera, não relaxa e não sobrescreve `schema_version = 1.1.0` nem `authority_eligible = false`.
 4. **Proibição de autoridade operacional (`authority_eligible = false`):** resultados quânticos nunca concedem autoridade de decisão, não substituem provas criptográficas clássicas e não contornam `ActionGate`, `Authority Manager` ou `Containment Manager`.
 5. **Proibição de congelamento prematuro (`FREEZE=NOT_AUTHORIZED`):** o contrato não está congelado nem homologado (`IMPLEMENTATION=NOT_AUTHORIZED`).
 
@@ -80,7 +80,7 @@ O conjunto de estados de backend de `QG-2` é fechado em **exatamente 4 valores 
 
 ## 5. Mapeamento *Read-Only* sobre `schemas/quantum-execution-envelope.schema.json` (`iY9itmBSEs0`)
 
-O contrato `QG-2` consome em modo estritamente **somente leitura** o schema canônico `schemas/quantum-execution-envelope.schema.json` mantido em `rafael-arkhe/arkhe-chain` (loop `iY9itmBSEs0`, `$id: https://arkhe.dev/schemas/quantum-execution-envelope.schema.json`, `schema_version: "1.0.0"`).
+O contrato `QG-2` consome em modo estritamente **somente leitura** o schema canônico `schemas/quantum-execution-envelope.schema.json` mantido em `rafael-arkhe/arkhe-chain` (loop `iY9itmBSEs0`, `$id: https://arkhe.dev/schemas/quantum-execution-envelope.schema.json`, `schema_version: "1.1.0"`).
 
 ### 5.1 Mapeamento Explícito `backend_class` ↔ `execution_regime`
 
@@ -147,7 +147,7 @@ Todo resultado emitido sob `QG-2` deve conter, no mínimo, os **15 campos obriga
 | `12` | `calibration_timestamp` | `string (RFC 3339) \| null` | `quantum-execution-envelope.schema.json` | Não nulo (RFC 3339) sempre que `execution_regime` for ruidoso ou QPU real. |
 | `13` | `authority_eligible` | `boolean` (`const: false`) | `QG2-I01` / `quantum-execution-envelope.schema.json` | Deve ser estritamente `false`; qualquer valor diferente causa rejeição imediata. |
 | `14` | `timing_breakdown` | `object` (`QNT-08`) | `ARKHE-QGEN-BENCHMARK-PROTOCOL-v0.1` | Deve conter as 5 parcelas (`T_preparação`, `T_codificação`, `T_execução`, `T_mitigação`, `T_pós-processamento`) e `T_total` igual à soma exata. |
-| `15` | `provenance_signature` | `object` | `quantum-execution-envelope.schema.json` | Contém `algorithm` (`sha256-envelope-digest-v1` \| `ed25519` \| `ml-dsa-65`), `payload_sha256`, `signature_hex`, `signer_id` e `signed_at`. |
+| `15` | `provenance_signature` | `object` | `quantum-execution-envelope.schema.json` | Contém `algorithm` (`sha256-envelope-digest-v1` \| `ed25519` \| `ml-dsa-65`), `payload_sha256` (com vínculo criptográfico `payload_canonical_sha256` sobre o `payload` canônico do envelope `1.1.0`), `signature_hex`, `signer_id` e `signed_at`. |
 <!-- END: QUANTUM-JOB-RESULT-MIN-FIELDS -->
 
 Campos complementares recomendados (sem substituir nenhum dos 15 campos mínimos): `seed`, `classical_fallback_used` (`boolean`), `outcome_status` (incluindo os 7 estados negativos de `ARKHE-QGEN-BENCHMARK-PROTOCOL-v0.1`) e `payload` (métricas observacionais não autoritativas).

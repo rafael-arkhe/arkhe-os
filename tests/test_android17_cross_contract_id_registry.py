@@ -89,6 +89,17 @@ EXPECTED_EPISTEMIC_LOCKS = {
     "freeze": "FREEZE_NOT_AUTHORIZED",
 }
 
+REQUIRED_UNTOUCHED_PATHS: tuple[str, ...] = (
+    "device/arkhe/common/aidl/",
+    "docs/contracts/AOS-AUTH-001.schema.json",
+    "docs/contracts/AOS-EFFECT-001.schema.json",
+    "docs/contracts/AOS-RECOVERY-001.schema.json",
+    "docs/contracts/AOS-IDENTITY-BINDING-001.schema.json",
+    "docs/contracts/AOS-BOOT-001.schema.json",
+    "docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json",
+    "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+)
+
 
 def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     obj: dict[str, Any] = {}
@@ -634,29 +645,39 @@ def test_android17_invariants_threats_and_positive_tests_disjoint_across_contrac
     validate_invariants_and_threats_disjointness(registry, doc_texts)
 
 
-REQUIRED_UNTOUCHED_PATHS: tuple[str, ...] = (
-    "device/arkhe/common/aidl/",
-    "docs/contracts/AOS-AUTH-001.schema.json",
-    "docs/contracts/AOS-EFFECT-001.schema.json",
-    "docs/contracts/AOS-RECOVERY-001.schema.json",
-    "docs/contracts/AOS-IDENTITY-BINDING-001.schema.json",
-    "docs/contracts/AOS-BOOT-001.schema.json",
-    "docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json",
-    "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
-)
+def validate_mutation_boundaries_untouched_paths(
+    registry: dict[str, Any],
+    repo_root: Path = REPO_ROOT,
+) -> None:
+    """Valida em modo fail-closed (compatível com python3 -O) as fronteiras de mutação."""
+    boundaries = registry.get("mutation_boundaries")
+    if not isinstance(boundaries, dict):
+        raise ValueError("FAIL_CLOSED: bloco mutation_boundaries ausente no registro canônico")
+    if boundaries.get("read_only_canonical_loop") != "dHi93Ie89Sc":
+        raise ValueError(
+            "FAIL_CLOSED: read_only_canonical_loop deve referenciar dHi93Ie89Sc em mutation_boundaries"
+        )
 
+    untouched = boundaries.get("untouched_paths")
+    if not isinstance(untouched, list) or not all(isinstance(p, str) for p in untouched):
+        raise ValueError(
+            "FAIL_CLOSED: mutation_boundaries.untouched_paths deve ser lista de strings"
+        )
+    if len(untouched) != len(set(untouched)):
+        raise ValueError("FAIL_CLOSED: caminhos duplicados em mutation_boundaries.untouched_paths")
 
-def validate_mutation_boundaries(registry: dict[str, Any]) -> None:
-    """Valida em modo fail-closed que todas as fronteiras somente leitura estão em untouched_paths."""
-    untouched = registry.get("mutation_boundaries", {}).get("untouched_paths")
-    if not isinstance(untouched, list):
-        raise ValueError("FAIL_CLOSED: mutation_boundaries.untouched_paths ausente ou inválido")
     missing = [path for path in REQUIRED_UNTOUCHED_PATHS if path not in untouched]
     if missing:
         raise ValueError(
-            "FAIL_CLOSED: caminhos canônicos somente leitura ausentes em "
-            f"mutation_boundaries.untouched_paths: {missing}"
+            "FAIL_CLOSED: caminhos obrigatórios ausentes em mutation_boundaries.untouched_paths: "
+            f"{missing}"
         )
+
+    for rel_path in REQUIRED_UNTOUCHED_PATHS:
+        if rel_path.endswith(".schema.json") and not (repo_root / rel_path).is_file():
+            raise ValueError(
+                f"FAIL_CLOSED: schema canônico protegido em untouched_paths ausente no disco: {rel_path}"
+            )
 
 
 def test_android17_id_registry_epistemic_locks_and_hygiene() -> None:
@@ -664,34 +685,43 @@ def test_android17_id_registry_epistemic_locks_and_hygiene() -> None:
     raw_text = REGISTRY_PATH.read_text(encoding="utf-8")
     registry = load_strict_json(raw_text)
 
-    assert registry["schema_version"] == "aos.android17.id-registry.reconciliation.v0.1"
-    assert registry["status"] == "SPECIFIED_DRAFT"
-    assert registry["epistemic_locks"] == EXPECTED_EPISTEMIC_LOCKS
+    if registry["schema_version"] != "aos.android17.id-registry.reconciliation.v0.1":
+        raise ValueError(f"FAIL_CLOSED: schema_version divergente: {registry['schema_version']!r}")
+    if registry["status"] != "SPECIFIED_DRAFT":
+        raise ValueError(f"FAIL_CLOSED: status divergente: {registry['status']!r}")
+    if registry["epistemic_locks"] != EXPECTED_EPISTEMIC_LOCKS:
+        raise ValueError("FAIL_CLOSED: epistemic_locks diverge de EXPECTED_EPISTEMIC_LOCKS")
 
-    validate_mutation_boundaries(registry)
-    assert (REPO_ROOT / "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json").is_file()
-
-    # Mutação negativa fail-closed: remover AOS-PQC-TRANSITION-POLICY-v0.1.schema.json falha
-    tampered_registry = json.loads(raw_text)
-    tampered_registry["mutation_boundaries"]["untouched_paths"] = [
-        p
-        for p in tampered_registry["mutation_boundaries"]["untouched_paths"]
-        if p != "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
-    ]
-    with pytest.raises(ValueError, match="AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"):
-        validate_mutation_boundaries(tampered_registry)
+    validate_mutation_boundaries_untouched_paths(registry, REPO_ROOT)
 
     lower_text = raw_text.lower()
     for token in FORBIDDEN_HARDWARE_TOKENS:
-        assert token not in lower_text, f"Token de hardware proibido no registro: {token}"
+        if token in lower_text:
+            raise ValueError(f"FAIL_CLOSED: token de hardware proibido no registro: {token}")
 
     for token in FORBIDDEN_PREMATURE_CLAIM_TOKENS:
-        assert token not in raw_text, f"Claim prematuro proibido no registro: {token}"
+        if token in raw_text:
+            raise ValueError(f"FAIL_CLOSED: claim prematuro proibido no registro: {token}")
 
     for token in FORBIDDEN_PT_PT_TOKENS:
-        assert not re.search(rf"\b{re.escape(token)}\b", lower_text), (
-            f"Vocabulário pt-PT proibido no registro (use pt-BR): {token}"
-        )
+        if re.search(rf"\b{re.escape(token)}\b", lower_text):
+            raise ValueError(
+                f"FAIL_CLOSED: vocabulário pt-PT proibido no registro (use pt-BR): {token}"
+            )
+
+
+def test_mutation_boundaries_fails_closed_when_pqc_policy_schema_missing_from_untouched_paths() -> (
+    None
+):
+    """Teste negativo fail-closed: omitir AOS-PQC-TRANSITION-POLICY-v0.1.schema.json deve falhar."""
+    tampered = json.loads(json.dumps(load_registry()))
+    tampered["mutation_boundaries"]["untouched_paths"] = [
+        path
+        for path in tampered["mutation_boundaries"]["untouched_paths"]
+        if path != "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+    ]
+    with pytest.raises(ValueError, match="AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"):
+        validate_mutation_boundaries_untouched_paths(tampered, REPO_ROOT)
 
 
 def test_android17_cross_contract_guard_fails_closed_on_negative_test_collision() -> None:

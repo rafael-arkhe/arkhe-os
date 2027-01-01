@@ -35,7 +35,7 @@
     ],
     "canonical_aos_pqc_schema_mutated": false,
     "spt_txn_schema_pqc_ref_aligned": true,
-    "semantics": "Referência estritamente somente leitura à política aditiva AOS-PQC-TRANSITION-POLICY-v0.1 (corte 2028-01-01, Ed25519 deprecated até 2027-12-31 e disallowed para sign a partir de 2028-01-01, verify pós-corte restrita a legacy-use com legacy-provenance e perfis alvo Ed25519 + ML-DSA-65 e ML-DSA-65), sem mutar o schema canônico de dHi93Ie89Sc e em alinhamento aditivo com a referência read-only publicada em android17-spt-txn-issuance-v0.1.schema.json."
+    "semantics": "Referência estritamente somente leitura à política aditiva AOS-PQC-TRANSITION-POLICY-v0.1 (corte 2028-01-01, Ed25519 deprecated até 2027-12-31 e disallowed para sign a partir de 2028-01-01, verify pós-corte restrita a legacy-use com legacy-provenance e perfis alvo Ed25519 + ML-DSA-65 e ML-DSA-65), sem mutar o schema canônico AOS-PQC-TRANSITION-POLICY-v0.1.schema.json e com referência PQC alinhada em android17-spt-txn-issuance-v0.1.schema.json."
   },
   "epistemic_policy": {
     "fail_closed_default": true,

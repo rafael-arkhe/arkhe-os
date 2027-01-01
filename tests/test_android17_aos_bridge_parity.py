@@ -499,7 +499,8 @@ def validate_pqc_transition_policy_readonly_ref(
         )
     if "spt_txn_schema_mutated" in pqc_ref:
         raise ValueError(
-            "FAIL_CLOSED: campo obsoleto spt_txn_schema_mutated proibido em aos_pqc_transition_policy_ref"
+            "FAIL_CLOSED: campo contraditório spt_txn_schema_mutated não pode constar em "
+            "aos_pqc_transition_policy_ref"
         )
     if pqc_ref.get("canonical_aos_pqc_schema_mutated") is not False:
         raise ValueError(
@@ -509,7 +510,7 @@ def validate_pqc_transition_policy_readonly_ref(
     if pqc_ref.get("spt_txn_schema_pqc_ref_aligned") is not True:
         raise ValueError(
             "FAIL_CLOSED: spt_txn_schema_pqc_ref_aligned deve ser True "
-            "(alinhamento factual com android17-spt-txn-issuance-v0.1.schema.json)"
+            "(android17-spt-txn-issuance-v0.1.schema.json está alinhado à política PQC)"
         )
     semantics = pqc_ref.get("semantics")
     if not isinstance(semantics, str) or not semantics.strip():
@@ -664,8 +665,12 @@ def test_full_android17_aos_bridge_parity_against_disk_schemas() -> None:
 
 
 def test_bridge_consumes_aos_pqc_transition_policy_readonly() -> None:
-    assert (REPO_ROOT / PQC_POLICY_SCHEMA_REL_PATH).is_file()
-    assert (REPO_ROOT / SPT_TXN_SCHEMA_REL_PATH).is_file()
+    if not (REPO_ROOT / PQC_POLICY_SCHEMA_REL_PATH).is_file():
+        raise FileNotFoundError(
+            f"FAIL_CLOSED: schema canônico ausente: {PQC_POLICY_SCHEMA_REL_PATH}"
+        )
+    if not (REPO_ROOT / SPT_TXN_SCHEMA_REL_PATH).is_file():
+        raise FileNotFoundError(f"FAIL_CLOSED: schema SPT-Txn ausente: {SPT_TXN_SCHEMA_REL_PATH}")
     mapping = load_bridge_mapping()
     pqc_policy_schema = load_pqc_transition_policy_schema()
     spt_txn_schema = load_spt_txn_issuance_schema()

@@ -28,12 +28,13 @@ seguro sob `python3 -O`):
 from __future__ import annotations
 
 import argparse
+import copy
 import datetime as dt
 import hashlib
 import json
 import re
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -800,6 +801,554 @@ def verify_evaluation_file(
     )
 
 
+def build_self_test_fixture(
+    *,
+    operation: str,
+    signature_profile: str,
+    evaluated_date: str,
+    usage_mode: str,
+    legacy_provenance: dict[str, Any] | None,
+    verdict: str,
+    rejection_code: str | None,
+) -> dict[str, Any]:
+    """Constrói fixture canônica fechada para o autoteste offline fail-closed."""
+    return {
+        "schema_version": ENVELOPE_SCHEMA_VERSION,
+        "contract_id": CONTRACT_ID,
+        "substrate": CANONICAL_SUBSTRATE,
+        "transition_policy": {
+            "cutoff_date": CUTOFF_DATE,
+            "ed25519_deprecation_window": {
+                "algorithm": "Ed25519",
+                "status": "deprecated",
+                "deprecated_until": ED25519_DEPRECATED_UNTIL,
+                "sign_allowed_until": ED25519_DEPRECATED_UNTIL,
+            },
+            "post_cutoff_policy": {
+                "effective_from": CUTOFF_DATE,
+                "ed25519_sign_status": "disallowed",
+                "ed25519_verify_mode": "legacy-use",
+                "ed25519_verify_requires": "legacy-provenance",
+                "isolated_ed25519_post_cutoff_action": "REJECT_FAIL_CLOSED",
+            },
+            "target_profiles": {
+                "hybrid": {
+                    "label": "Ed25519 + ML-DSA-65",
+                    "c14n_profile_id": "HYBRID_ED25519_ML_DSA_65",
+                    "acceptance_policy": "BOTH_SIGNATURES_REQUIRED_FAIL_CLOSED",
+                },
+                "pqc_only": {
+                    "label": "ML-DSA-65",
+                    "c14n_profile_id": "ML_DSA_65",
+                    "standard": "FIPS 204",
+                },
+            },
+        },
+        "signature_evaluation": {
+            "operation": operation,
+            "signature_profile": signature_profile,
+            "evaluated_date": evaluated_date,
+            "usage_mode": usage_mode,
+            "legacy_provenance": legacy_provenance,
+            "verdict": verdict,
+            "rejection_code": rejection_code,
+        },
+        "policy_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    }
+
+
+def _make_evaluation_self_test_cases() -> tuple[
+    tuple[str, bool, str | None, Callable[[], dict[str, Any]]],
+    ...,
+]:
+    valid_legacy_prov: dict[str, Any] = {
+        "provenance_id": "legacy-receipt-2027-12-31-0001",
+        "origin_signed_date": "2027-12-31",
+        "artifact_digest": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+    }
+    forged_post_cutoff_prov: dict[str, Any] = {
+        "provenance_id": "forged-post-cutoff-2028-01-01",
+        "origin_signed_date": "2028-01-01",
+        "artifact_digest": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+    }
+
+    def _positive_ed25519_sign_pre_cutoff() -> dict[str, Any]:
+        return build_self_test_fixture(
+            operation="sign",
+            signature_profile="ED25519",
+            evaluated_date="2027-12-31",
+            usage_mode="standard",
+            legacy_provenance=None,
+            verdict="ALLOW_DEPRECATED_WINDOW",
+            rejection_code=None,
+        )
+
+    def _positive_ed25519_verify_pre_cutoff() -> dict[str, Any]:
+        return build_self_test_fixture(
+            operation="verify",
+            signature_profile="ED25519",
+            evaluated_date="2027-12-31",
+            usage_mode="standard",
+            legacy_provenance=None,
+            verdict="ALLOW_DEPRECATED_WINDOW",
+            rejection_code=None,
+        )
+
+    def _positive_ed25519_sign_post_cutoff_rejected() -> dict[str, Any]:
+        return build_self_test_fixture(
+            operation="sign",
+            signature_profile="ED25519",
+            evaluated_date="2028-01-01",
+            usage_mode="standard",
+            legacy_provenance=None,
+            verdict="REJECT_FAIL_CLOSED",
+            rejection_code=ERR_ED25519_SIGN_DISALLOWED_POST_2028,
+        )
+
+    def _positive_ed25519_verify_post_cutoff_legacy() -> dict[str, Any]:
+        return build_self_test_fixture(
+            operation="verify",
+            signature_profile="ED25519",
+            evaluated_date="2028-01-01",
+            usage_mode="legacy-use",
+            legacy_provenance=copy.deepcopy(valid_legacy_prov),
+            verdict="ALLOW_LEGACY_VERIFY_ONLY",
+            rejection_code=None,
+        )
+
+    def _positive_hybrid_sign_post_cutoff() -> dict[str, Any]:
+        return build_self_test_fixture(
+            operation="sign",
+            signature_profile="HYBRID_ED25519_ML_DSA_65",
+            evaluated_date="2028-01-01",
+            usage_mode="standard",
+            legacy_provenance=None,
+            verdict="ALLOW",
+            rejection_code=None,
+        )
+
+    def _positive_ml_dsa_65_sign_post_cutoff() -> dict[str, Any]:
+        return build_self_test_fixture(
+            operation="sign",
+            signature_profile="ML_DSA_65",
+            evaluated_date="2028-01-01",
+            usage_mode="standard",
+            legacy_provenance=None,
+            verdict="ALLOW",
+            rejection_code=None,
+        )
+
+    def _positive_ml_dsa_65_verify_post_cutoff() -> dict[str, Any]:
+        return build_self_test_fixture(
+            operation="verify",
+            signature_profile="ML_DSA_65",
+            evaluated_date="2028-06-15",
+            usage_mode="standard",
+            legacy_provenance=None,
+            verdict="ALLOW",
+            rejection_code=None,
+        )
+
+    def _negative_unknown_root_field() -> dict[str, Any]:
+        payload = _positive_hybrid_sign_post_cutoff()
+        payload["unexpected_root_field"] = True
+        return payload
+
+    def _negative_unknown_policy_field() -> dict[str, Any]:
+        payload = _positive_hybrid_sign_post_cutoff()
+        payload["transition_policy"]["grace_period_bypass"] = True
+        return payload
+
+    def _negative_unknown_eval_field() -> dict[str, Any]:
+        payload = _positive_hybrid_sign_post_cutoff()
+        payload["signature_evaluation"]["allow_legacy_sign"] = True
+        return payload
+
+    def _negative_unknown_provenance_field() -> dict[str, Any]:
+        payload = _positive_ed25519_verify_post_cutoff_legacy()
+        payload["signature_evaluation"]["legacy_provenance"]["unverified_override"] = True
+        return payload
+
+    def _negative_ed25519_sign_post_cutoff_allow_deprecated() -> dict[str, Any]:
+        return build_self_test_fixture(
+            operation="sign",
+            signature_profile="ED25519",
+            evaluated_date="2028-01-01",
+            usage_mode="standard",
+            legacy_provenance=None,
+            verdict="ALLOW_DEPRECATED_WINDOW",
+            rejection_code=None,
+        )
+
+    def _negative_ed25519_sign_post_cutoff_allow() -> dict[str, Any]:
+        return build_self_test_fixture(
+            operation="sign",
+            signature_profile="ED25519",
+            evaluated_date="2028-06-15",
+            usage_mode="standard",
+            legacy_provenance=None,
+            verdict="ALLOW",
+            rejection_code=None,
+        )
+
+    def _negative_ed25519_verify_post_cutoff_standard() -> dict[str, Any]:
+        return build_self_test_fixture(
+            operation="verify",
+            signature_profile="ED25519",
+            evaluated_date="2028-01-01",
+            usage_mode="standard",
+            legacy_provenance=None,
+            verdict="ALLOW",
+            rejection_code=None,
+        )
+
+    def _negative_ed25519_verify_post_cutoff_null_prov() -> dict[str, Any]:
+        return build_self_test_fixture(
+            operation="verify",
+            signature_profile="ED25519",
+            evaluated_date="2028-01-01",
+            usage_mode="legacy-use",
+            legacy_provenance=None,
+            verdict="ALLOW_LEGACY_VERIFY_ONLY",
+            rejection_code=None,
+        )
+
+    def _negative_ed25519_verify_forged_post_cutoff_prov() -> dict[str, Any]:
+        return build_self_test_fixture(
+            operation="verify",
+            signature_profile="ED25519",
+            evaluated_date="2028-02-01",
+            usage_mode="legacy-use",
+            legacy_provenance=copy.deepcopy(forged_post_cutoff_prov),
+            verdict="ALLOW_LEGACY_VERIFY_ONLY",
+            rejection_code=None,
+        )
+
+    def _negative_ed25519_verify_pre_cutoff_allow() -> dict[str, Any]:
+        return build_self_test_fixture(
+            operation="verify",
+            signature_profile="ED25519",
+            evaluated_date="2027-12-31",
+            usage_mode="standard",
+            legacy_provenance=None,
+            verdict="ALLOW",
+            rejection_code=None,
+        )
+
+    def _negative_unknown_crypto_profile() -> dict[str, Any]:
+        return build_self_test_fixture(
+            operation="sign",
+            signature_profile="RSA_2048",
+            evaluated_date="2028-01-01",
+            usage_mode="standard",
+            legacy_provenance=None,
+            verdict="ALLOW",
+            rejection_code=None,
+        )
+
+    def _negative_invalid_calendar_date() -> dict[str, Any]:
+        return build_self_test_fixture(
+            operation="sign",
+            signature_profile="ML_DSA_65",
+            evaluated_date="2028-02-30",
+            usage_mode="standard",
+            legacy_provenance=None,
+            verdict="ALLOW",
+            rejection_code=None,
+        )
+
+    def _negative_tampered_cutoff_date() -> dict[str, Any]:
+        payload = _positive_hybrid_sign_post_cutoff()
+        payload["transition_policy"]["cutoff_date"] = "2029-01-01"
+        return payload
+
+    def _negative_silent_reject_without_code() -> dict[str, Any]:
+        return build_self_test_fixture(
+            operation="sign",
+            signature_profile="ED25519",
+            evaluated_date="2028-01-01",
+            usage_mode="standard",
+            legacy_provenance=None,
+            verdict="REJECT_FAIL_CLOSED",
+            rejection_code=None,
+        )
+
+    return (
+        (
+            "positive_ed25519_sign_pre_cutoff_2027_12_31",
+            True,
+            None,
+            _positive_ed25519_sign_pre_cutoff,
+        ),
+        (
+            "positive_ed25519_verify_pre_cutoff_2027_12_31",
+            True,
+            None,
+            _positive_ed25519_verify_pre_cutoff,
+        ),
+        (
+            "positive_ed25519_sign_post_cutoff_explicit_reject",
+            True,
+            None,
+            _positive_ed25519_sign_post_cutoff_rejected,
+        ),
+        (
+            "positive_ed25519_verify_post_cutoff_legacy_provenance",
+            True,
+            None,
+            _positive_ed25519_verify_post_cutoff_legacy,
+        ),
+        (
+            "positive_hybrid_sign_post_cutoff_2028_01_01",
+            True,
+            None,
+            _positive_hybrid_sign_post_cutoff,
+        ),
+        (
+            "positive_ml_dsa_65_sign_post_cutoff_2028_01_01",
+            True,
+            None,
+            _positive_ml_dsa_65_sign_post_cutoff,
+        ),
+        (
+            "positive_ml_dsa_65_verify_post_cutoff_2028_06_15",
+            True,
+            None,
+            _positive_ml_dsa_65_verify_post_cutoff,
+        ),
+        (
+            "negative_unknown_root_field",
+            False,
+            ERR_UNKNOWN_FIELD_REJECTED,
+            _negative_unknown_root_field,
+        ),
+        (
+            "negative_unknown_transition_policy_field",
+            False,
+            ERR_UNKNOWN_FIELD_REJECTED,
+            _negative_unknown_policy_field,
+        ),
+        (
+            "negative_unknown_signature_evaluation_field",
+            False,
+            ERR_UNKNOWN_FIELD_REJECTED,
+            _negative_unknown_eval_field,
+        ),
+        (
+            "negative_unknown_legacy_provenance_field",
+            False,
+            ERR_UNKNOWN_FIELD_REJECTED,
+            _negative_unknown_provenance_field,
+        ),
+        (
+            "negative_ed25519_sign_2028_01_01_allow_deprecated",
+            False,
+            ERR_ED25519_SIGN_DISALLOWED_POST_2028,
+            _negative_ed25519_sign_post_cutoff_allow_deprecated,
+        ),
+        (
+            "negative_ed25519_sign_2028_06_15_allow",
+            False,
+            ERR_ED25519_SIGN_DISALLOWED_POST_2028,
+            _negative_ed25519_sign_post_cutoff_allow,
+        ),
+        (
+            "negative_ed25519_verify_2028_01_01_standard_mode",
+            False,
+            ERR_ED25519_VERIFY_REQUIRES_LEGACY_PROVENANCE,
+            _negative_ed25519_verify_post_cutoff_standard,
+        ),
+        (
+            "negative_ed25519_verify_2028_01_01_null_provenance",
+            False,
+            ERR_ED25519_VERIFY_REQUIRES_LEGACY_PROVENANCE,
+            _negative_ed25519_verify_post_cutoff_null_prov,
+        ),
+        (
+            "negative_ed25519_verify_forged_post_cutoff_provenance",
+            False,
+            ERR_ED25519_LEGACY_PROVENANCE_POST_CUTOFF_INVALID,
+            _negative_ed25519_verify_forged_post_cutoff_prov,
+        ),
+        (
+            "negative_ed25519_verify_pre_cutoff_unrestricted_allow",
+            False,
+            ERR_INVALID_VERDICT_TRANSITION,
+            _negative_ed25519_verify_pre_cutoff_allow,
+        ),
+        (
+            "negative_unknown_cryptographic_profile",
+            False,
+            ERR_UNKNOWN_CRYPTOGRAPHIC_PROFILE,
+            _negative_unknown_crypto_profile,
+        ),
+        (
+            "negative_invalid_calendar_date_2028_02_30",
+            False,
+            ERR_INVALID_CALENDAR_DATE,
+            _negative_invalid_calendar_date,
+        ),
+        (
+            "negative_tampered_cutoff_date_2029_01_01",
+            False,
+            ERR_SCHEMA_VALIDATION_FAILED,
+            _negative_tampered_cutoff_date,
+        ),
+        (
+            "negative_silent_reject_without_rejection_code",
+            False,
+            ERR_SCHEMA_VALIDATION_FAILED,
+            _negative_silent_reject_without_code,
+        ),
+    )
+
+
+def run_self_test(
+    schema_path: Path,
+    doc_path: Path,
+    c14n_profile_path: Path,
+) -> VerificationReport:
+    """Executa autoteste determinístico offline e fail-closed sem uso de `assert`."""
+    schema, schema_sha256 = load_strict_json_file(schema_path)
+    c14n_profile, _ = load_strict_json_file(c14n_profile_path)
+    doc_content = load_utf8_text_file(doc_path)
+
+    violations: list[Violation] = []
+    violations.extend(validate_schema_contract(schema))
+    violations.extend(validate_c14n_profile_parity(schema, c14n_profile))
+    violations.extend(validate_normative_doc(doc_content))
+
+    if violations:
+        sorted_violations = _dedupe_and_sort_violations(violations)
+        return VerificationReport(
+            mode="self_test",
+            passed=False,
+            status="REJECTED_FAIL_CLOSED",
+            schema_path=schema_path.as_posix(),
+            schema_sha256=schema_sha256,
+            violations=sorted_violations,
+            self_test_summary={
+                "cases": [],
+                "cases_failed": 0,
+                "cases_passed": 0,
+                "cases_total": 0,
+                "schema_verified": False,
+            },
+        )
+
+    case_records: list[dict[str, Any]] = []
+    cases_passed = 0
+    cases_failed = 0
+
+    def _record_case(
+        case_id: str,
+        expect_pass: bool,
+        expected_code: str | None,
+        observed_violations: Sequence[Violation],
+    ) -> None:
+        nonlocal cases_passed, cases_failed
+        observed_codes = sorted({v.code for v in observed_violations})
+        if expect_pass:
+            case_ok = len(observed_codes) == 0
+        else:
+            case_ok = (len(observed_codes) > 0) and (
+                expected_code is None or expected_code in observed_codes
+            )
+
+        if case_ok:
+            cases_passed += 1
+        else:
+            cases_failed += 1
+            violations.append(
+                Violation(
+                    expected_code or ERR_SCHEMA_VALIDATION_FAILED,
+                    f"falha no autoteste {case_id!r}: esperado passed={expect_pass} "
+                    f"e código={expected_code!r}, obtido códigos={observed_codes}",
+                )
+            )
+
+        case_records.append(
+            {
+                "case_id": case_id,
+                "expected_code": expected_code,
+                "expected_pass": expect_pass,
+                "observed_codes": observed_codes,
+                "passed": case_ok,
+            }
+        )
+
+    # 1. Matriz de avaliações positivas e negativas contra o schema fechado.
+    for case_id, expect_pass, expected_code, builder in _make_evaluation_self_test_cases():
+        case_report = verify_policy_evaluation(
+            schema,
+            builder(),
+            schema_path=schema_path.as_posix(),
+            schema_sha256=schema_sha256,
+        )
+        _record_case(case_id, expect_pass, expected_code, case_report.violations)
+
+    # 2. Casos negativos sobre integridade do documento normativo, schema e paridade C14N.
+    doc_missing_cutoff = doc_content.replace("2028-01-01", "2099-01-01")
+    _record_case(
+        "negative_doc_missing_cutoff_2028_01_01",
+        False,
+        ERR_NORMATIVE_DOC_VIOLATION,
+        validate_normative_doc(doc_missing_cutoff),
+    )
+
+    doc_forged_freeze = f"{doc_content}\n| Freeze | `FREEZE_AUTHORIZED` |\n"
+    _record_case(
+        "negative_doc_forged_freeze_authorized",
+        False,
+        ERR_NORMATIVE_DOC_VIOLATION,
+        validate_normative_doc(doc_forged_freeze),
+    )
+
+    doc_forbidden_substrate_term = f"{doc_content}\nO Kernel Arkhe executa diretamente.\n"
+    _record_case(
+        "negative_doc_forbidden_kernel_arkhe_term",
+        False,
+        ERR_NORMATIVE_DOC_VIOLATION,
+        validate_normative_doc(doc_forbidden_substrate_term),
+    )
+
+    schema_open_object = copy.deepcopy(schema)
+    schema_open_object["additionalProperties"] = True
+    _record_case(
+        "negative_schema_open_additional_properties",
+        False,
+        ERR_SCHEMA_VALIDATION_FAILED,
+        validate_schema_contract(schema_open_object),
+    )
+
+    c14n_divergent = copy.deepcopy(c14n_profile)
+    c14n_divergent["signature_profiles"]["closed_enum"] = ["ED25519", "ML_DSA_65"]
+    _record_case(
+        "negative_c14n_profile_parity_divergence",
+        False,
+        ERR_C14N_PROFILE_PARITY_FAILED,
+        validate_c14n_profile_parity(schema, c14n_divergent),
+    )
+
+    sorted_violations = _dedupe_and_sort_violations(violations)
+    passed = len(sorted_violations) == 0 and cases_failed == 0
+    return VerificationReport(
+        mode="self_test",
+        passed=passed,
+        status="VERIFIED_SELF_TEST" if passed else "REJECTED_FAIL_CLOSED",
+        schema_path=schema_path.as_posix(),
+        schema_sha256=schema_sha256,
+        violations=sorted_violations,
+        self_test_summary={
+            "cases": case_records,
+            "cases_failed": cases_failed,
+            "cases_passed": cases_passed,
+            "cases_total": len(case_records),
+            "schema_verified": True,
+        },
+    )
+
+
 def format_report_json(report: VerificationReport) -> str:
     """Serializa o relatório em JSON determinístico (chaves ordenadas)."""
     return json.dumps(report.to_dict(), indent=2, sort_keys=True, ensure_ascii=False)
@@ -848,6 +1397,14 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Caminho para arquivo JSON de avaliação signature_evaluation a validar.",
     )
     parser.add_argument(
+        "--self-test",
+        action="store_true",
+        help=(
+            "Executa autoteste determinístico offline (fail-closed) sobre o schema "
+            "fechado, paridade C14N, documento normativo e matriz positiva/negativa."
+        ),
+    )
+    parser.add_argument(
         "--json",
         action="store_true",
         help="Emite saída determinística em JSON.",
@@ -866,15 +1423,27 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.c14n_profile is not None
         else (args.repo_root / DEFAULT_C14N_PROFILE_REL)
     )
-    mode = "evaluation" if args.evaluation is not None and not args.check_schema else "schema_only"
+    if args.self_test:
+        mode = "self_test"
+    elif args.evaluation is not None and not args.check_schema:
+        mode = "evaluation"
+    else:
+        mode = "schema_only"
 
     try:
-        if args.evaluation is not None and args.check_schema:
+        if args.self_test:
+            if args.evaluation is not None or args.check_schema:
+                raise PqcPolicyVerifierError(
+                    ERR_CLI_ARGUMENT_CONFLICT,
+                    "--self-test não pode ser combinado com --evaluation ou --check-schema",
+                )
+            report = run_self_test(schema_path, doc_path, c14n_profile_path)
+        elif args.evaluation is not None and args.check_schema:
             raise PqcPolicyVerifierError(
                 ERR_CLI_ARGUMENT_CONFLICT,
                 "--evaluation não pode ser combinado com --check-schema",
             )
-        if args.evaluation is not None:
+        elif args.evaluation is not None:
             report = verify_evaluation_file(
                 args.evaluation,
                 schema_path,

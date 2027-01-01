@@ -1288,3 +1288,134 @@ fn stage6_elrs_duplicate_and_case_colliding_keys_rejected() {
         legacy_report.failed_rule_ids
     );
 }
+
+#[test]
+fn stage5_betaflight_rejects_arm_dir1_always_armed_multi_slot_and_unsafe_vbat() {
+    // 1. Inversão Betaflight dir=1 na diretiva aux de ARM deve reprovar BF_AUX_ARM_AUX1.
+    let dir1_diff =
+        VALID_5INCH_6S_DIFF_ALL.replace("aux 0 0 0 1700 2100 0 0", "aux 0 0 0 1700 2100 1 0");
+    let (code, stdout, stderr) = run_audit_flight_cli(&dir1_diff, VALID_ELRS_PROFILE_JSON);
+    assert_eq!(code, 2, "ARM com dir=1 deve reprovar; stderr={stderr}");
+    let report: arkhe_fpv_gate::FlightConfigAuditResult =
+        serde_json::from_str(&stdout).expect("JSON válido");
+    assert!(!report.passed);
+    assert!(!report.betaflight_summary.arm_on_aux1);
+    assert!(report
+        .failed_rule_ids
+        .iter()
+        .any(|id| id == "BF_AUX_ARM_AUX1"));
+
+    // 2. Faixas ARM always-armed cobrindo [1000, 2000] (ex.: 900..2100, 1000..2000) devem reprovar.
+    for (start, end) in [(900, 2100), (1000, 2000), (900, 2000), (1000, 2100)] {
+        let always_armed = VALID_5INCH_6S_DIFF_ALL.replace(
+            "aux 0 0 0 1700 2100 0 0",
+            &format!("aux 0 0 0 {start} {end} 0 0"),
+        );
+        let (code, stdout, stderr) = run_audit_flight_cli(&always_armed, VALID_ELRS_PROFILE_JSON);
+        assert_eq!(
+            code, 2,
+            "ARM always-armed {start}..{end} deve reprovar; stderr={stderr}"
+        );
+        let report: arkhe_fpv_gate::FlightConfigAuditResult =
+            serde_json::from_str(&stdout).expect("JSON válido");
+        assert!(!report.passed);
+        assert!(!report.betaflight_summary.arm_on_aux1);
+        assert!(report
+            .failed_rule_ids
+            .iter()
+            .any(|id| id == "BF_AUX_ARM_AUX1"));
+    }
+
+    // 3. Múltiplos slots ativos de ARM (mesmo canal AUX1 ou canal secundário AUX2) devem reprovar.
+    for (label, extra_line) in [
+        ("múltiplos slots ARM em AUX1", "aux 3 0 0 1300 1600 0 0"),
+        ("slot secundário ARM em AUX2", "aux 3 0 1 1700 2100 0 0"),
+    ] {
+        let multi_arm = format!("{VALID_5INCH_6S_DIFF_ALL}\n{extra_line}\n");
+        let (code, stdout, stderr) = run_audit_flight_cli(&multi_arm, VALID_ELRS_PROFILE_JSON);
+        assert_eq!(code, 2, "{label} deve reprovar; stderr={stderr}");
+        let report: arkhe_fpv_gate::FlightConfigAuditResult =
+            serde_json::from_str(&stdout).expect("JSON válido");
+        assert!(!report.passed);
+        assert!(!report.betaflight_summary.arm_on_aux1);
+        assert!(report
+            .failed_rule_ids
+            .iter()
+            .any(|id| id == "BF_AUX_ARM_AUX1"));
+    }
+
+    // 4. Controle LWW: limpar slot 0 (900..900) e redefinir ARM único válido em slot 3 deve aprovar.
+    let lww_moved =
+        format!("{VALID_5INCH_6S_DIFF_ALL}\naux 0 0 0 900 900 0 0\naux 3 0 0 1700 2100 0 0\n");
+    let (code, stdout, stderr) = run_audit_flight_cli(&lww_moved, VALID_ELRS_PROFILE_JSON);
+    assert_eq!(
+        code, 0,
+        "LWW movendo ARM único para slot 3 deve aprovar; stderr={stderr}"
+    );
+    let ok_report: arkhe_fpv_gate::FlightConfigAuditResult =
+        serde_json::from_str(&stdout).expect("JSON válido");
+    assert!(ok_report.passed);
+    assert!(ok_report.betaflight_summary.arm_on_aux1);
+
+    // 5. vbat_min_cell_voltage inseguro (< 3.0 V ou > 3.8 V) deve reprovar BF_VBAT_MIN_CELL_VOLTAGE.
+    for bad_min in ["280", "390", "NAO_INT"] {
+        let bad_vbat = VALID_5INCH_6S_DIFF_ALL.replace(
+            "set vbat_min_cell_voltage = 350",
+            &format!("set vbat_min_cell_voltage = {bad_min}"),
+        );
+        let (code, stdout, stderr) = run_audit_flight_cli(&bad_vbat, VALID_ELRS_PROFILE_JSON);
+        assert_eq!(
+            code, 2,
+            "vbat_min_cell_voltage={bad_min} deve reprovar; stderr={stderr}"
+        );
+        let report: arkhe_fpv_gate::FlightConfigAuditResult =
+            serde_json::from_str(&stdout).expect("JSON válido");
+        assert!(!report.passed);
+        assert!(
+            report
+                .failed_rule_ids
+                .iter()
+                .any(|id| id == "BF_VBAT_MIN_CELL_VOLTAGE"),
+            "esperado BF_VBAT_MIN_CELL_VOLTAGE; obtido {:?}",
+            report.failed_rule_ids
+        );
+    }
+
+    // 6. vbat_warning_cell_voltage inseguro (< 3.3 V ou < vbat_min_cell_voltage) deve reprovar.
+    let low_warn = format!("{VALID_5INCH_6S_DIFF_ALL}\nset vbat_warning_cell_voltage = 310\n");
+    let (code, stdout, stderr) = run_audit_flight_cli(&low_warn, VALID_ELRS_PROFILE_JSON);
+    assert_eq!(
+        code, 2,
+        "vbat_warning_cell_voltage=310 deve reprovar; stderr={stderr}"
+    );
+    let report: arkhe_fpv_gate::FlightConfigAuditResult =
+        serde_json::from_str(&stdout).expect("JSON válido");
+    assert!(report
+        .failed_rule_ids
+        .iter()
+        .any(|id| id == "BF_VBAT_WARNING_CELL_VOLTAGE"));
+
+    let inverted_vbat = format!(
+        "{}\nset vbat_warning_cell_voltage = 330\n",
+        VALID_5INCH_6S_DIFF_ALL.replace(
+            "set vbat_min_cell_voltage = 350",
+            "set vbat_min_cell_voltage = 370"
+        )
+    );
+    let (code, stdout, stderr) = run_audit_flight_cli(&inverted_vbat, VALID_ELRS_PROFILE_JSON);
+    assert_eq!(code, 2, "warning < min deve reprovar; stderr={stderr}");
+    let report: arkhe_fpv_gate::FlightConfigAuditResult =
+        serde_json::from_str(&stdout).expect("JSON válido");
+    assert!(report
+        .failed_rule_ids
+        .iter()
+        .any(|id| id == "BF_VBAT_WARNING_CELL_VOLTAGE"));
+
+    // 7. Controle válido: warning == min (350 == 350) deve aprovar.
+    let equal_vbat = format!("{VALID_5INCH_6S_DIFF_ALL}\nset vbat_warning_cell_voltage = 350\n");
+    let (code, _, stderr) = run_audit_flight_cli(&equal_vbat, VALID_ELRS_PROFILE_JSON);
+    assert_eq!(
+        code, 0,
+        "warning == min (350) deve aprovar; stderr={stderr}"
+    );
+}

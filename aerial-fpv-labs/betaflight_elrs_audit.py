@@ -122,6 +122,7 @@ class AuxRule:
     aux_channel: int
     range_start: int
     range_end: int
+    dir: int = 0
 
     @property
     def is_active(self) -> bool:

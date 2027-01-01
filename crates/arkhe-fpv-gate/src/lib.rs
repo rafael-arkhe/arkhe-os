@@ -1166,6 +1166,12 @@ pub const BETAFLIGHT_MODE_ANGLE_ID: i64 = 1;
 pub const BETAFLIGHT_AUX1_CHANNEL_INDEX: i64 = 0;
 pub const BETAFLIGHT_AUX_MIN_US: i64 = 900;
 pub const BETAFLIGHT_AUX_MAX_US: i64 = 2_100;
+pub const BETAFLIGHT_AUX_STANDARD_LOW_US: i64 = 1_000;
+pub const BETAFLIGHT_AUX_STANDARD_HIGH_US: i64 = 2_000;
+pub const BETAFLIGHT_VBAT_MIN_CELL_MIN_MV: i64 = 3_000;
+pub const BETAFLIGHT_VBAT_MIN_CELL_MAX_MV: i64 = 3_800;
+pub const BETAFLIGHT_VBAT_WARNING_CELL_MIN_MV: i64 = 3_300;
+pub const BETAFLIGHT_VBAT_WARNING_CELL_MAX_MV: i64 = 3_900;
 
 /// Códigos de erro *fail-closed* para parsing estrito F0.1 de Betaflight e EdgeTX/ExpressLRS.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1391,6 +1397,8 @@ pub struct AuxRule {
     pub aux_channel: i64,
     pub range_start: i64,
     pub range_end: i64,
+    #[serde(default)]
+    pub dir: i64,
 }
 
 impl AuxRule {
@@ -1400,6 +1408,14 @@ impl AuxRule {
         self.range_start >= BETAFLIGHT_AUX_MIN_US
             && self.range_start < self.range_end
             && self.range_end <= BETAFLIGHT_AUX_MAX_US
+    }
+
+    /// Retorna `true` se a faixa PWM cobrir integralmente os extremos padrão `[1000, 2000]`
+    /// (ex.: `900..2100`), caracterizando configuração *always-armed*.
+    #[must_use]
+    pub const fn covers_full_standard_switch_range(self) -> bool {
+        self.range_start <= BETAFLIGHT_AUX_STANDARD_LOW_US
+            && self.range_end >= BETAFLIGHT_AUX_STANDARD_HIGH_US
     }
 }
 

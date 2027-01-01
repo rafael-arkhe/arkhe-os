@@ -505,3 +505,58 @@ def test_invalid_env_binary_fails_closed(
     assert exit_code == 2
     assert captured.out == ""
     assert "FAIL_CLOSED" in captured.err
+
+
+def test_adversarial_arm_dir1_always_armed_multi_slot_and_unsafe_vbat() -> None:
+    """Consumidor Python deve herdar rejeição de dir=1, always-armed, múltiplos ARM e vbat inseguro."""
+    # 1. dir=1 preservado no parser e rejeitado na auditoria
+    dir1_diff = VALID_5INCH_6S_DIFF_ALL.replace(
+        "aux 0 0 0 1700 2100 0 0",
+        "aux 0 0 0 1700 2100 1 0",
+    )
+    parsed_dir1 = parse_betaflight_diff(dir1_diff)
+    arm_rule = next(rule for rule in parsed_dir1.aux_rules if rule.slot_index == 0)
+    assert arm_rule.dir == 1
+
+    res_dir1 = audit_flight_config(dir1_diff, _valid_elrs_profile_dict())
+    assert res_dir1.passed is False
+    assert "BF_AUX_ARM_AUX1" in res_dir1.failed_rule_ids
+
+    # 2. Faixa always-armed 900..2100 e 1000..2000
+    for start, end in ((900, 2100), (1000, 2000)):
+        always_armed = VALID_5INCH_6S_DIFF_ALL.replace(
+            "aux 0 0 0 1700 2100 0 0",
+            f"aux 0 0 0 {start} {end} 0 0",
+        )
+        res_always = audit_flight_config(always_armed, _valid_elrs_profile_dict())
+        assert res_always.passed is False
+        assert "BF_AUX_ARM_AUX1" in res_always.failed_rule_ids
+
+    # 3. Múltiplos slots ARM e canal secundário AUX2
+    for extra in ("aux 3 0 0 1300 1600 0 0", "aux 3 0 1 1700 2100 0 0"):
+        res_multi = audit_flight_config(
+            f"{VALID_5INCH_6S_DIFF_ALL}\n{extra}\n",
+            _valid_elrs_profile_dict(),
+        )
+        assert res_multi.passed is False
+        assert "BF_AUX_ARM_AUX1" in res_multi.failed_rule_ids
+
+    # 4. vbat_min_cell_voltage abaixo de 3.0 V e warning < min
+    low_min = VALID_5INCH_6S_DIFF_ALL.replace(
+        "set vbat_min_cell_voltage = 350",
+        "set vbat_min_cell_voltage = 280",
+    )
+    res_low_min = audit_flight_config(low_min, _valid_elrs_profile_dict())
+    assert res_low_min.passed is False
+    assert "BF_VBAT_MIN_CELL_VOLTAGE" in res_low_min.failed_rule_ids
+
+    inverted_vbat = (
+        VALID_5INCH_6S_DIFF_ALL.replace(
+            "set vbat_min_cell_voltage = 350",
+            "set vbat_min_cell_voltage = 370",
+        )
+        + "\nset vbat_warning_cell_voltage = 330\n"
+    )
+    res_inv = audit_flight_config(inverted_vbat, _valid_elrs_profile_dict())
+    assert res_inv.passed is False
+    assert "BF_VBAT_WARNING_CELL_VOLTAGE" in res_inv.failed_rule_ids

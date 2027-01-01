@@ -134,9 +134,6 @@ E1_MANIFESTS_SCHEMA_REL_PATH = Path("docs/contracts/windows11-e1-manifests-v0.1.
 VM_QUALIFICATION_RECORD_TYPES: frozenset[str] = frozenset(
     {
         "ENVIRONMENT_LOCK_W11_BR_01_02",
-        "DYNAMIC_DEPENDENCIES_AUDIT_W11_BR_04",
-        "RESOURCE_LIMITS_ENFORCEMENT_W11_BR_05",
-        "E1H_USER_MODE_API_AUDIT_W11_BR_06",
         "SURFACE_APPROVAL_W11_BR_09",
         "SURFACE_APPROVAL_RECORD_W11_BR_09",
     }
@@ -575,6 +572,47 @@ def validate_oracle_fixtures_against_schema(
     return errors, counts
 
 
+def _extract_record_type_consts(node: Any) -> set[str]:
+    """Extrai recursivamente todos os discriminadores `properties.record_type.const` de um schema."""
+    found: set[str] = set()
+    if isinstance(node, Mapping):
+        props = node.get("properties")
+        if isinstance(props, Mapping):
+            record_type = props.get("record_type")
+            if isinstance(record_type, Mapping):
+                const_val = record_type.get("const")
+                if isinstance(const_val, str) and const_val.strip():
+                    found.add(const_val)
+        for key, value in node.items():
+            if key == "x-arkhe-contract":
+                continue
+            found.update(_extract_record_type_consts(value))
+    elif isinstance(node, list):
+        for item in node:
+            found.update(_extract_record_type_consts(item))
+    return found
+
+
+def check_unique_record_type_consts(
+    loaded_schemas: Mapping[str, Mapping[str, Any]],
+) -> tuple[list[str], dict[str, list[str]]]:
+    """Garante unicidade global fail-closed de `record_type.const` entre todos os schemas Windows 11."""
+    owners_by_const: dict[str, list[str]] = {}
+    for schema_label in sorted(loaded_schemas.keys()):
+        consts = _extract_record_type_consts(loaded_schemas[schema_label])
+        for const_val in sorted(consts):
+            owners_by_const.setdefault(const_val, []).append(schema_label)
+
+    errors: list[str] = []
+    for const_val, owners in sorted(owners_by_const.items()):
+        if len(owners) > 1:
+            errors.append(
+                f"FAIL_CLOSED: record_type.const duplicado entre schemas Windows 11 "
+                f"({const_val!r}): {owners}"
+            )
+    return errors, owners_by_const
+
+
 def check_schemas_and_oracle_fixtures(repo_root: Path) -> GateCheckResult:
     """Verificação 2: Draft 2020-12 em todos os schemas Windows 11 + fixtures do oráculo."""
     _, sources, load_errors = _load_crosswalk_source_artifacts(repo_root)
@@ -594,6 +632,9 @@ def check_schemas_and_oracle_fixtures(repo_root: Path) -> GateCheckResult:
             continue
         loaded_schemas[rel] = schema_doc
         errors.extend(validate_schema_draft_2020_12(schema_doc, schema_label=rel))
+
+    dup_record_type_errors, record_type_owners = check_unique_record_type_consts(loaded_schemas)
+    errors.extend(dup_record_type_errors)
 
     fixture_counts = {"positive": 0, "negative": 0}
     oracle_schema = loaded_schemas.get(ORACLE_SCHEMA_REL_PATH.as_posix())
@@ -621,6 +662,7 @@ def check_schemas_and_oracle_fixtures(repo_root: Path) -> GateCheckResult:
         errors=tuple(errors),
         details={
             "schemas_validated": len(loaded_schemas),
+            "unique_record_type_consts": len(record_type_owners),
             "positive_fixtures_validated": fixture_counts["positive"],
             "negative_fixtures_validated": fixture_counts["negative"],
         },
@@ -1124,6 +1166,40 @@ def run_negative_self_test_vectors(repo_root: Path) -> GateCheckResult:
         f"todos os {len(BUNDLE_SCHEMA_BY_ID)} caminhos em BUNDLE_SCHEMA_BY_ID existem em disco"
         if BUNDLE_SCHEMA_BY_ID and not missing_bundle_schemas
         else f"caminho(s) ausente(s) em BUNDLE_SCHEMA_BY_ID: {missing_bundle_schemas}",
+    )
+
+    # 7. Colisão de `record_type.const` entre dois schemas Windows 11 deve falhar fechado
+    dup_const_schemas: dict[str, dict[str, Any]] = {
+        "self_test#schema_a.schema.json": {
+            "$defs": {
+                "RecordA": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "record_type": {"type": "string", "const": "COLLIDING_RECORD_TYPE_TEST"}
+                    },
+                }
+            }
+        },
+        "self_test#schema_b.schema.json": {
+            "$defs": {
+                "RecordB": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "record_type": {"type": "string", "const": "COLLIDING_RECORD_TYPE_TEST"}
+                    },
+                }
+            }
+        },
+    }
+    dup_const_errs, _ = check_unique_record_type_consts(dup_const_schemas)
+    _record(
+        "reject_duplicate_record_type_const_across_schemas",
+        bool(dup_const_errs),
+        "colisão de record_type.const entre dois schemas rejeitada em modo fail-closed"
+        if dup_const_errs
+        else "colisão de record_type.const entre dois schemas não foi rejeitada",
     )
 
     passed = bool(vectors) and all(v["passed"] for v in vectors) and not errors

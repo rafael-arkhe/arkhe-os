@@ -39,10 +39,14 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-CONTRACT-v0.1.md")
 AI_ARCHITECTURE_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-AI-ARCHITECTURE-v0.1.md")
 THREAT_MODEL_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-THREAT-MODEL-v0.1.md")
-REQUIRED_PREGATE_DOCS_PR1: tuple[Path, ...] = (
+DIGITAL_BIOMARKERS_ARCHITECTURE_REL_PATH = Path(
+    "docs/contracts/ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1.md"
+)
+REQUIRED_PREGATE_DOCS: tuple[Path, ...] = (
     CONTRACT_REL_PATH,
     AI_ARCHITECTURE_REL_PATH,
     THREAT_MODEL_REL_PATH,
+    DIGITAL_BIOMARKERS_ARCHITECTURE_REL_PATH,
 )
 COU_SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-COU-001.schema.json")
 POLICY_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json")
@@ -467,7 +471,7 @@ def validate_biomedical_evidence_document(repo_root: Path) -> None:
         if "test_*contract*.py" not in wf_text or "docs/contracts/**" not in wf_text:
             errors.append("contracts-guard.yml não cobre docs/contracts/** e test_*contract*.py")
 
-    for pregate_doc in REQUIRED_PREGATE_DOCS_PR1:
+    for pregate_doc in REQUIRED_PREGATE_DOCS:
         if not (repo_root / pregate_doc).is_file():
             errors.append(f"documento normativo pré-gate obrigatório ausente: {pregate_doc}")
 
@@ -578,7 +582,7 @@ def validate_biomedical_ai_architecture_document(repo_root: Path) -> None:
 
 
 def _copy_contract_env(tmp_path: Path) -> Path:
-    for rel_path in (*REQUIRED_PREGATE_DOCS_PR1, PROVENANCE_SCHEMA_REL_PATH):
+    for rel_path in (*REQUIRED_PREGATE_DOCS, PROVENANCE_SCHEMA_REL_PATH):
         dst = tmp_path / rel_path
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_text((REPO_ROOT / rel_path).read_text(encoding="utf-8"), encoding="utf-8")
@@ -693,8 +697,12 @@ def test_biomedical_evidence_document_rejects_tampering(
 
 
 def test_biomedical_evidence_fails_closed_when_pregate_doc_missing(tmp_path: Path) -> None:
-    """Ausência de qualquer documento normativo pré-gate do PR-1 falha fechado com INDETERMINATE."""
-    for missing_rel in (AI_ARCHITECTURE_REL_PATH, THREAT_MODEL_REL_PATH):
+    """Ausência de qualquer um dos 4 documentos normativos pré-gate falha fechado com INDETERMINATE."""
+    for missing_rel in (
+        AI_ARCHITECTURE_REL_PATH,
+        THREAT_MODEL_REL_PATH,
+        DIGITAL_BIOMARKERS_ARCHITECTURE_REL_PATH,
+    ):
         env_dir = tmp_path / missing_rel.stem
         _copy_contract_env(env_dir)
         (env_dir / missing_rel).unlink()

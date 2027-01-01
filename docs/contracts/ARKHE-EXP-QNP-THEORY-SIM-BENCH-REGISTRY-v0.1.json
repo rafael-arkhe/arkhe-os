@@ -5,14 +5,15 @@
   "status": "NORMATIVE_CLOSED_REGISTRY",
   "domain": "experimental-quantum-nanophotonics",
   "loop_id": "DSqVlhPf-uU",
-  "title": "ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1 — Catálogo Normativo Fechado das 21 Frentes Teóricas, Numéricas, de Bancada Isolada e Ingestão Pendente",
-  "description": "Catálogo normativo fail-closed que registra e classifica estritamente as 21 frentes das auditorias Rodada 2 e Rodada 5 (Frentes 6, 9–18, 21–24, 26–27 e 29–32) em 4 regimes fechados (NUMERICAL_SIMULATION_ONLY, ANALYTICAL_THEORY_ONLY, LAB_BENCH_CHARACTERIZATION_ONLY e PENDING_QUANTITATIVE_INGEST), impedindo promoção silenciosa para FABRICATED_DEVICE_MEASURED, compiled_in_reality_ir=true, industrial_r2r_validated=true ou authority_eligible=true.",
+  "title": "ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1 — Catálogo Normativo Fechado das 24 Frentes Teóricas, Numéricas, de Bancada Isolada e Ingestão Pendente",
+  "description": "Catálogo normativo fail-closed que registra e classifica estritamente as 24 frentes das auditorias Rodada 2, Rodada 5 e Rodada 6 (Frentes 6, 9–18, 21–24, 26–27, 29–32 e 35–37) em 4 regimes fechados (NUMERICAL_SIMULATION_ONLY, ANALYTICAL_THEORY_ONLY, LAB_BENCH_CHARACTERIZATION_ONLY e PENDING_QUANTITATIVE_INGEST), impedindo promoção silenciosa para FABRICATED_DEVICE_MEASURED, compiled_in_reality_ir=true, industrial_r2r_validated=true ou authority_eligible=true.",
   "source_artifact": "artifacts/4c417385-e402-45b4-a05d-dc870c093dcc/experimental-quantum-nanophotonics-round2-audit.md",
   "round5_source_artifact": "artifacts/fad8aa5a-5903-4d47-9222-4de906d84c8d/experimental-quantum-nanophotonics-round5-audit.md",
+  "round6_source_artifact": "artifacts/9d8b8c37-a7ab-4bcf-8b05-2808959c75e5/experimental-quantum-nanophotonics-round6-audit.md",
   "parent_evidence_contract_id": "ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2",
   "regime_taxonomy": {
     "NUMERICAL_SIMULATION_ONLY": {
-      "expected_count": 6,
+      "expected_count": 7,
       "allowed_evidence_tier": "NUMERICAL_FEM",
       "allowed_homologation_status": "NOT_HOMOLOGATED",
       "device_fabricated_allowed": false,
@@ -22,7 +23,7 @@
       "description": "Resultado exclusivamente computacional/numérico sem fabricação física de dispositivo, sem validação industrial R2R e sem compilação em Reality IR."
     },
     "ANALYTICAL_THEORY_ONLY": {
-      "expected_count": 10,
+      "expected_count": 11,
       "allowed_evidence_tier": "ANALYTICAL_MODEL",
       "allowed_homologation_status": "NOT_HOMOLOGATED",
       "device_fabricated_allowed": false,
@@ -32,7 +33,7 @@
       "description": "Desenvolvimento estritamente teórico/analítico sem fabricação física, sem validação experimental de dispositivo e sem elegibilidade de autoridade."
     },
     "LAB_BENCH_CHARACTERIZATION_ONLY": {
-      "expected_count": 4,
+      "expected_count": 5,
       "allowed_evidence_tier": "TEST_SUBSTRATE_OPTICAL",
       "allowed_homologation_status": "BENCH_PRELIMINARY",
       "device_fabricated_allowed": false,
@@ -53,7 +54,7 @@
     }
   },
   "epistemic_locks": {
-    "closed_registry_entry_count": 21,
+    "closed_registry_entry_count": 24,
     "authority_eligible": false,
     "simulation_equals_hardware": false,
     "implicit_promotion_allowed": false,
@@ -561,6 +562,118 @@
       "promotion_blocked": true,
       "scope_summary": "Implementação numérica acelerada em GPU KwantGPU (import kwantgpu as kwant, exigindo paridade numérica com Kwant 1.5 CPU; Taylor & Das Sarma, arXiv:2612.48903v1, 2026), sem medição experimental em dispositivo mesoscópico real.",
       "epistemic_boundary": "KwantGPU (import kwantgpu as kwant, exigindo paridade numérica com Kwant 1.5 CPU) não equivale a medição experimental em dispositivo mesoscópico real; classificado estritamente como NUMERICAL_SIMULATION_ONLY; proibida promoção para FABRICATED_DEVICE_MEASURED, Reality IR, validação R2R ou autoridade."
+    },
+    {
+      "front_number": 35,
+      "front_id": "FRONT-35",
+      "entry_key": "front_35_ozturk_tasgin_sahin_graphene_lspr_fdtd",
+      "title": "Frente 35 — Ozturk, Tasgin & Sahin (FDTD 3D Ansys Lumerical — Grafeno/LSPR IR)",
+      "citation": {
+        "authors": "Ozturk, Tasgin & Sahin",
+        "year": 2026,
+        "arxiv_id": "arXiv:2612.49285v1",
+        "reference": "Ozturk, Tasgin & Sahin, arXiv:2612.49285v1, 2026"
+      },
+      "simulation_tool": "Ansys Lumerical",
+      "simulation_method": "FDTD 3D",
+      "conductivity_model": "Falkovsky",
+      "numerical_metrics": {
+        "falkovsky_delta_nm": 1.0,
+        "carrier_mobility_m2_per_vs": 1.0,
+        "lspr_scaling_nm_sqrt_ev": {
+          "value": 1099.4,
+          "uncertainty": 2.6
+        },
+        "re_n_loc": 148.11,
+        "r_squared_enhancement_factor": 10000.0
+      },
+      "demonstrated_ir_modulator": false,
+      "regime": "NUMERICAL_SIMULATION_ONLY",
+      "evidence_tier": "NUMERICAL_FEM",
+      "protocol_homologation_status": "NOT_HOMOLOGATED",
+      "authority_eligible": false,
+      "device_fabricated": false,
+      "compiled_in_reality_ir": false,
+      "industrial_r2r_validated": false,
+      "promotion_blocked": true,
+      "scope_summary": "Simulação FDTD 3D em Ansys Lumerical com modelo de condutividade de Falkovsky (Delta=1 nm, mu=1,0 m^2/(V*s), lambda_LSPR*sqrt(mu_c)=1099,4 +- 2,6 nm*eV^(1/2), Re(n_loc)=148,11, R^2=10^4x; Ozturk, Tasgin & Sahin, arXiv:2612.49285v1, 2026), sem dispositivo fabricado nem modulador IR demonstrado.",
+      "epistemic_boundary": "Simulação FDTD 3D em Ansys Lumerical (Falkovsky Delta=1 nm, mu=1,0 m^2/(V*s), lambda_LSPR*sqrt(mu_c)=1099,4 +- 2,6 nm*eV^(1/2), Re(n_loc)=148,11, R^2=10^4x) não equivale a dispositivo fabricado nem a modulador IR demonstrado; classificado estritamente como NUMERICAL_SIMULATION_ONLY; proibida promoção para FABRICATED_DEVICE_MEASURED, Reality IR, validação R2R ou autoridade."
+    },
+    {
+      "front_number": 36,
+      "front_id": "FRONT-36",
+      "entry_key": "front_36_xu_thr_tar_single_crystals_nps",
+      "title": "Frente 36 — Xu et al. (Monocristais THR-beta/TAR e TAR-NPs — Aggregate 2026)",
+      "citation": {
+        "authors": "Xu et al.",
+        "venue": "Aggregate",
+        "year": 2026,
+        "volume": 7,
+        "issue": 11,
+        "article_number": "e70466",
+        "doi": "10.1002/agt2.70466",
+        "reference": "Xu et al., Aggregate 2026, 7(11), e70466, doi:10.1002/agt2.70466"
+      },
+      "bench_metrics": {
+        "thr_beta_single_crystal": {
+          "phi_f_pct": 49.2,
+          "emission_wavelength_nm": 550.0
+        },
+        "tar_single_crystal": {
+          "phi_f_pct": 14.2,
+          "emission_wavelength_nm": 685.0
+        },
+        "tar_nps_water": {
+          "phi_f_pct": 3.0,
+          "emission_wavelength_nm": 635.0,
+          "medium": "water"
+        }
+      },
+      "thr_alpha_air_stable": false,
+      "supporting_simulations": [
+        "TD-DFT",
+        "ONIOM"
+      ],
+      "direct_time_resolved_experiment_measured": false,
+      "regime": "LAB_BENCH_CHARACTERIZATION_ONLY",
+      "evidence_tier": "TEST_SUBSTRATE_OPTICAL",
+      "protocol_homologation_status": "BENCH_PRELIMINARY",
+      "authority_eligible": false,
+      "device_fabricated": false,
+      "compiled_in_reality_ir": false,
+      "industrial_r2r_validated": false,
+      "promotion_blocked": true,
+      "scope_summary": "Caracterização em bancada de monocristais THR-beta (Phi_F=49,2%, 550 nm) e TAR (Phi_F=14,2%, 685 nm), queda em TAR-NPs em água (Phi_F=3%, 635 nm), instabilidade ao ar de THR-alpha e simulações TD-DFT/ONIOM sem resolução temporal direta (Xu et al., Aggregate 2026, 7(11), e70466, doi:10.1002/agt2.70466).",
+      "epistemic_boundary": "Caracterização fotofísica em bancada de THR-beta/TAR e TAR-NPs (queda para Phi_F=3% em água, THR-alpha instável ao ar, suporte apenas TD-DFT/ONIOM sem medição resolvida no tempo direta) não equivale a dispositivo fabricado nem a processo industrial R2R; classificado estritamente como LAB_BENCH_CHARACTERIZATION_ONLY; proibida promoção para FABRICATED_DEVICE_MEASURED, Reality IR, validação R2R ou autoridade."
+    },
+    {
+      "front_number": 37,
+      "front_id": "FRONT-37",
+      "entry_key": "front_37_saltykova_polariton_driven_dissipative_gpe",
+      "title": "Frente 37 — Saltykova, Kudlis, Yulin & Shelykh (GPE Driven-Dissipative de Campo Médio Clássico)",
+      "citation": {
+        "authors": "Saltykova, Kudlis, Yulin & Shelykh",
+        "year": 2026,
+        "arxiv_id": "arXiv:2612.49033v1",
+        "reference": "Saltykova, Kudlis, Yulin & Shelykh, arXiv:2612.49033v1, 2026"
+      },
+      "theoretical_construct": "driven_dissipative_classical_mean_field_gpe",
+      "mean_field_locks": {
+        "classical_mean_field_only": true,
+        "beyond_mean_field_quantum_dynamics_claimed": false,
+        "non_gaussian_g2_correlations_claimed": false,
+        "measured_polariton_device_claimed": false
+      },
+      "regime": "ANALYTICAL_THEORY_ONLY",
+      "evidence_tier": "ANALYTICAL_MODEL",
+      "protocol_homologation_status": "NOT_HOMOLOGATED",
+      "authority_eligible": false,
+      "device_fabricated": false,
+      "compiled_in_reality_ir": false,
+      "industrial_r2r_validated": false,
+      "promotion_blocked": true,
+      "scope_summary": "Modelagem analítica de campo médio clássico via equação de Gross-Pitaevskii (GPE) driven-dissipative (Saltykova, Kudlis, Yulin & Shelykh, arXiv:2612.49033v1, 2026), sem dinâmica quântica além de campo médio, sem correlações g^(2) não-gaussianas e sem dispositivo polaritônico medido.",
+      "epistemic_boundary": "Campo médio clássico (GPE driven-dissipative) não equivale a dinâmica quântica além de campo médio, correlações g^(2) não-gaussianas ou dispositivo polaritônico medido; classificado estritamente como ANALYTICAL_THEORY_ONLY; proibida promoção para FABRICATED_DEVICE_MEASURED, Reality IR, validação R2R ou autoridade."
     }
   ]
 }

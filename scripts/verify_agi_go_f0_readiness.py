@@ -13,13 +13,17 @@ Valida em modo estritamente somente leitura (read-only) e fail-closed:
    `go_runtime_files_permitted == false`) e varredura recursiva garantindo `0`
    arquivos `.go` no repositório.
 3. Inventário e hashes `sha256:` determinísticos de todos os `required_artifacts`
-   de `AGI-GO-B01..B05`, confirmando que todos permanecem em `OPEN (BLOCKING)`
-   com `evidence_status == "NOT_COLLECTED"` (nunca promovendo bloqueios).
-4. Emissão de saída JSON determinística (`sort_keys=True`) com digest canônico e
-   metadados de revisão independente (`verifier_identity != executor_identity`,
-   `D-004`/`AGI-GO-I09`).
+   de `AGI-GO-B01..B05`, e guarda fail-closed contra promoção prematura no conjunto
+   fechado completo `AGI-GO-B01..B18` (`status == "OPEN (BLOCKING)"`,
+   `evidence_status == "NOT_COLLECTED"`, `evidence_ref is None`, sem omissões ou
+   duplicatas).
+4. Emissão de saída JSON determinística (`sort_keys=True`) com `report_digest`
+   canônico independente de `repo_root` e metadados de revisão independente
+   (`verifier_identity != executor_identity`, `D-004`/`AGI-GO-I09`).
 5. Modo `--self-test` compatível com `python3 -O` (zero uso de `assert`),
-   exercitando casos negativos embutidos em diretório temporário isolado.
+   exercitando casos negativos embutidos em diretório temporário isolado, e
+   tratamento fail-closed estruturado (`DEPENDENCY_MISSING`) na ausência de
+   `jsonschema`.
 """
 
 from __future__ import annotations
@@ -36,8 +40,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from jsonschema import Draft202012Validator
-from jsonschema.exceptions import SchemaError
+try:
+    from jsonschema import Draft202012Validator
+    from jsonschema.exceptions import SchemaError
+
+    _HAS_JSONSCHEMA = True
+except ImportError:
+    Draft202012Validator = None  # type: ignore[assignment]
+    SchemaError = Exception  # type: ignore[assignment,misc]
+    _HAS_JSONSCHEMA = False
 
 REPO_ROOT_DEFAULT = Path(__file__).resolve().parents[1]
 
@@ -114,6 +125,7 @@ EXPECTED_F0_BLOCKER_IDS: tuple[str, ...] = (
     "AGI-GO-B04",
     "AGI-GO-B05",
 )
+EXPECTED_ALL_BLOCKER_IDS: tuple[str, ...] = tuple(f"AGI-GO-B{idx:02d}" for idx in range(1, 19))
 
 EXPECTED_BLOCKER_STATUS = "OPEN (BLOCKING)"
 EXPECTED_BLOCKER_EVIDENCE_STATUS = "NOT_COLLECTED"
@@ -186,14 +198,13 @@ class ReadinessReport:
     self_test_summary: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        payload: dict[str, Any] = {
+        canonical_payload: dict[str, Any] = {
             "blockers": list(self.blockers),
             "checks": [check.to_dict() for check in self.checks],
             "contract_id": CONTRACT_ID,
             "independent_review_contract": dict(INDEPENDENT_REVIEW_CONTRACT),
             "mode": self.mode,
             "passed": self.passed,
-            "repo_root": self.repo_root,
             "required_artifacts_sha256": dict(
                 sorted((self.required_artifacts_sha256 or {}).items())
             ),
@@ -203,14 +214,16 @@ class ReadinessReport:
             "violations": [item.to_dict() for item in self.violations],
         }
         if self.self_test_summary is not None:
-            payload["self_test_summary"] = self.self_test_summary
+            canonical_payload["self_test_summary"] = self.self_test_summary
 
         canonical_bytes = json.dumps(
-            payload,
+            canonical_payload,
             ensure_ascii=False,
             separators=(",", ":"),
             sort_keys=True,
         ).encode("utf-8")
+        payload: dict[str, Any] = dict(canonical_payload)
+        payload["repo_root"] = self.repo_root
         payload["report_digest"] = f"sha256:{hashlib.sha256(canonical_bytes).hexdigest()}"
         return payload
 
@@ -395,6 +408,15 @@ def check_closed_schema_inventory(
             )
         )
 
+    if not _HAS_JSONSCHEMA or Draft202012Validator is None:
+        violations.append(
+            Violation(
+                "DEPENDENCY_MISSING",
+                "dependência obrigatória 'jsonschema' ausente; validação Draft 2020-12 "
+                "(Draft202012Validator.check_schema) indisponível (fail-closed)",
+            )
+        )
+
     for rel_path in discovered:
         full_path = repo_root / rel_path
         try:
@@ -413,15 +435,16 @@ def check_closed_schema_inventory(
                 )
             )
 
-        try:
-            Draft202012Validator.check_schema(schema_doc)
-        except SchemaError as exc:
-            violations.append(
-                Violation(
-                    "SCHEMA_VALIDATION_FAILED",
-                    f"{rel_path}: violação Draft202012Validator.check_schema: {exc.message}",
+        if _HAS_JSONSCHEMA and Draft202012Validator is not None:
+            try:
+                Draft202012Validator.check_schema(schema_doc)
+            except SchemaError as exc:
+                violations.append(
+                    Violation(
+                        "SCHEMA_VALIDATION_FAILED",
+                        f"{rel_path}: violação Draft202012Validator.check_schema: {exc.message}",
+                    )
                 )
-            )
 
         meta = schema_doc.get("x-aos-contract")
         if not isinstance(meta, dict):
@@ -623,7 +646,7 @@ def check_f0_blockers_b01_b05_inventory(
     repo_root: Path,
     matrix_doc: dict[str, Any] | None,
 ) -> tuple[CheckResult, tuple[dict[str, Any], ...], dict[str, str]]:
-    """Verificação 3: `AGI-GO-B01..B05` em `OPEN (BLOCKING)` e `sha256:` dos artefatos."""
+    """Verificação 3: guarda fail-closed `AGI-GO-B01..B18` e `sha256:` de `B01..B05`."""
     violations: list[Violation] = []
     blocker_records: list[dict[str, Any]] = []
     artifact_hashes: dict[str, str] = {}
@@ -643,9 +666,11 @@ def check_f0_blockers_b01_b05_inventory(
                 code="FAIL_CLOSED",
                 violations=sorted_violations,
                 details={
+                    "expected_all_blockers_count": len(EXPECTED_ALL_BLOCKER_IDS),
                     "expected_blockers": list(EXPECTED_F0_BLOCKER_IDS),
-                    "verified_blockers_count": 0,
                     "unique_required_artifacts_count": 0,
+                    "verified_all_blockers_count": 0,
+                    "verified_blockers_count": 0,
                 },
             ),
             (),
@@ -718,19 +743,38 @@ def check_f0_blockers_b01_b05_inventory(
             continue
         blockers_by_id[bid] = entry
 
-    for bid in EXPECTED_F0_BLOCKER_IDS:
+    expected_all_set = set(EXPECTED_ALL_BLOCKER_IDS)
+    discovered_set = set(blockers_by_id.keys())
+    missing_all = sorted(expected_all_set - discovered_set)
+    extra_all = sorted(discovered_set - expected_all_set)
+
+    if missing_all:
+        violations.append(
+            Violation(
+                "BLOCKER_INVENTORY_MISMATCH",
+                f"bloqueio(s) obrigatório(s) AGI-GO-B01..B18 ausente(s) na matriz: {missing_all}",
+            )
+        )
+    if extra_all:
+        violations.append(
+            Violation(
+                "BLOCKER_INVENTORY_MISMATCH",
+                f"bloqueio(s) não registrado(s) no conjunto fechado AGI-GO-B01..B18: {extra_all}",
+            )
+        )
+
+    f0_blocker_set = set(EXPECTED_F0_BLOCKER_IDS)
+    verified_all_count = 0
+
+    for bid in EXPECTED_ALL_BLOCKER_IDS:
         entry = blockers_by_id.get(bid)
         if entry is None:
-            violations.append(
-                Violation(
-                    "BLOCKER_INVENTORY_MISMATCH",
-                    f"bloqueio F0 obrigatório ausente na matriz: {bid}",
-                )
-            )
             continue
+        verified_all_count += 1
 
         phase_gate = entry.get("phase_gate")
-        if phase_gate != "F0":
+        is_f0_blocker = bid in f0_blocker_set
+        if is_f0_blocker and phase_gate != "F0":
             violations.append(
                 Violation(
                     "BLOCKER_INVENTORY_MISMATCH",
@@ -775,6 +819,9 @@ def check_f0_blockers_b01_b05_inventory(
                     f"{bid}: requires_independent_verification deve ser true",
                 )
             )
+
+        if not is_f0_blocker:
+            continue
 
         req_artifacts = entry.get("required_artifacts")
         blocker_artifact_entries: list[dict[str, str]] = []
@@ -824,15 +871,21 @@ def check_f0_blockers_b01_b05_inventory(
         )
 
     sorted_violations = _dedupe_and_sort_violations(violations)
-    passed = len(sorted_violations) == 0 and len(blocker_records) == len(EXPECTED_F0_BLOCKER_IDS)
+    passed = (
+        len(sorted_violations) == 0
+        and len(blocker_records) == len(EXPECTED_F0_BLOCKER_IDS)
+        and verified_all_count == len(EXPECTED_ALL_BLOCKER_IDS)
+    )
     result = CheckResult(
         name="f0_blockers_b01_b05_inventory",
         passed=passed,
         code="OK" if passed else "FAIL_CLOSED",
         violations=sorted_violations,
         details={
+            "expected_all_blockers_count": len(EXPECTED_ALL_BLOCKER_IDS),
             "expected_blockers": list(EXPECTED_F0_BLOCKER_IDS),
             "unique_required_artifacts_count": len(artifact_hashes),
+            "verified_all_blockers_count": verified_all_count,
             "verified_blockers_count": len(blocker_records),
         },
     )
@@ -967,6 +1020,19 @@ def _mutate_b01_evidence_status(tmp_root: Path) -> None:
     )
 
 
+def _mutate_promote_b06_closed_verified(tmp_root: Path) -> None:
+    matrix_path = tmp_root / ADVERSARIAL_MATRIX_REL
+    matrix_doc, _ = load_strict_json_file(matrix_path)
+    for entry in matrix_doc["blockers"]:
+        if entry.get("id") == "AGI-GO-B06":
+            entry["status"] = "CLOSED_VERIFIED"
+            break
+    matrix_path.write_text(
+        json.dumps(matrix_doc, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
 def _make_self_test_cases() -> tuple[tuple[str, bool, str | None, Callable[[Path], None]], ...]:
     return (
         ("clean_f0_baseline_passes", True, None, lambda _root: None),
@@ -1002,12 +1068,33 @@ def _make_self_test_cases() -> tuple[tuple[str, bool, str | None, Callable[[Path
             "BLOCKER_PREMATURE_PROMOTION",
             _mutate_b01_evidence_status,
         ),
+        (
+            "reject_premature_b06_promotion",
+            False,
+            "BLOCKER_PREMATURE_PROMOTION",
+            _mutate_promote_b06_closed_verified,
+        ),
     )
 
 
 def run_self_test(repo_root: Path = REPO_ROOT_DEFAULT) -> ReadinessReport:
     """Executa validação do repositório + autoteste negativo isolado sem uso de `assert`."""
     resolved_root = repo_root.resolve()
+    if not _HAS_JSONSCHEMA or Draft202012Validator is None:
+        return ReadinessReport(
+            mode="self_test",
+            repo_root=resolved_root.as_posix(),
+            passed=False,
+            status="REJECTED_FAIL_CLOSED",
+            checks=(),
+            violations=(
+                Violation(
+                    "DEPENDENCY_MISSING",
+                    "dependência obrigatória 'jsonschema' ausente; validação Draft 2020-12 "
+                    "(Draft202012Validator.check_schema) indisponível (fail-closed)",
+                ),
+            ),
+        )
     baseline_report = verify_f0_readiness(resolved_root)
 
     violations: list[Violation] = list(baseline_report.violations)

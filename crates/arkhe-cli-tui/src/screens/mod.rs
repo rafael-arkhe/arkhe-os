@@ -17,13 +17,15 @@ pub use usf::{
 };
 pub use usf_agi::{ArkheUsfAgiJcsExporter, UsfAgiState};
 pub use usf_agi_contract::{
-    evaluate_action_gate_dispatch, evaluate_agi_epistemic_status, evaluate_model_registry_action,
-    validate_agi_jcs_payload, ActionGateDispatchDecision, ActionGateDispatchRequest,
-    ActionGateDispatchVerdict, AgiCatalogItem, AgiCatalogItemSnapshot, AgiContainmentOperation,
-    AgiEpistemicStatus, ModelRegistryActionDecision, ModelRegistryActionRequest,
-    ModelRegistryOperation, UsfAgiJcsExportPayload, UsfAgiJcsExporter, UsfAgiModalKind,
-    UsfAgiSubView, CANONICAL_AGI_ITEMS, DEFAULT_MAX_CALIBRATION_ECE_BP,
-    USF_AGI_JCS_EXPORT_SCHEMA_V1,
+    canonical_split_artifacts, evaluate_action_gate_dispatch, evaluate_agi_epistemic_status,
+    evaluate_model_registry_action, hold_queue_entry_from_decision, validate_agi_jcs_payload,
+    ActionGateDispatchDecision, ActionGateDispatchRequest, ActionGateDispatchVerdict,
+    ActionGateStage, ActionGateStageStatus, ActionGateStageTrace, AgiCatalogItem,
+    AgiCatalogItemSnapshot, AgiContainmentOperation, AgiEpistemicStatus, HoldQueueEntry,
+    ModelRegistryActionDecision, ModelRegistryActionRequest, ModelRegistryOperation,
+    SplitArtifactItem, SplitArtifactKind, UsfAgiJcsExportPayload, UsfAgiJcsExporter,
+    UsfAgiModalKind, UsfAgiSubView, VirtaxFirecrackerTelemetry, CANONICAL_AGI_ITEMS,
+    DEFAULT_MAX_CALIBRATION_ECE_BP, USF_AGI_JCS_EXPORT_SCHEMA_V1,
 };
 pub use usf_contract::{
     TelemetryEvaluation, TelemetryFreshnessStatus, UsfAcMatrixTelemetryV1, UsfCategoryFilter,

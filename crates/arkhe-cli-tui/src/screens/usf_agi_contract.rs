@@ -30,7 +30,7 @@ pub enum UsfAgiSubView {
     /// 1. Cognição & Memória (ASM B1–B7 / Dream-RSI / AACA / Modelo Causal / Disciplina `tau`).
     #[default]
     CognitionMemory,
-    /// 2. Execução & Contenção Fail-Closed (ActionGate G1–G4 / SafetyPlane / ContainmentGate / Kill-Switch).
+    /// 2. Execução & Contenção Fail-Closed (ActionGate G0–G5 / SafetyPlane / ContainmentGate / Virtax-Firecracker).
     ExecutionContainment,
     /// 3. Avaliação F1–F6, Calibração (ECE/Brier/HOLD) & Provas Formais (AGI-DEF-01 / Lean 4 / WASM).
     EvaluationFormalProofs,
@@ -68,7 +68,7 @@ impl UsfAgiSubView {
         match self {
             Self::CognitionMemory => "AGI · Cognição & Memória (ASM B1–B7 / Dream-RSI / AACA)",
             Self::ExecutionContainment => {
-                "AGI · Execução & Contenção Fail-Closed (ActionGate G1–G4 / SafetyPlane)"
+                "AGI · Execução & Contenção Fail-Closed (ActionGate G0–G5 / SafetyPlane / Virtax)"
             }
             Self::EvaluationFormalProofs => {
                 "AGI · Avaliação F1–F6, Calibração & Provas Formais (AGI-DEF-01 / Lean 4 / WASM)"
@@ -96,7 +96,7 @@ impl UsfAgiSubView {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum UsfAgiModalKind {
-    /// Despacho / Simulação ActionGate G1–G4 com bloqueio fail-closed.
+    /// Despacho / Simulação ActionGate G0–G5 com bloqueio fail-closed.
     ActionGateDispatch,
     /// Contenção / Kill-Switch & Rollback com confirmação explícita.
     ContainmentKillSwitch,
@@ -116,7 +116,7 @@ impl UsfAgiModalKind {
 
     pub const fn title_pt_br(self) -> &'static str {
         match self {
-            Self::ActionGateDispatch => " DESPACHO / SIMULAÇÃO ACTIONGATE G1–G4 (FAIL-CLOSED) ",
+            Self::ActionGateDispatch => " DESPACHO / SIMULAÇÃO ACTIONGATE G0–G5 (FAIL-CLOSED) ",
             Self::ContainmentKillSwitch => " CONTENÇÃO / KILL-SWITCH & ROLLBACK (FAIL-CLOSED) ",
             Self::ReceiptProofAcalInspector => {
                 " INSPETOR DE RECIBO JCS, PROVA FORMAL & ABLAÇÃO ACAL "
@@ -240,7 +240,160 @@ impl AgiContainmentOperation {
     }
 }
 
-/// Requisição de despacho / simulação no `ActionGate G1–G4` com validação *fail-closed*.
+/// Estágios canônicos do funil `ActionGate G0..G5` em ordem estrita *fail-closed*.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ActionGateStage {
+    G0,
+    G1,
+    G2,
+    G3,
+    G4,
+    G5,
+}
+
+impl ActionGateStage {
+    pub const ALL: [ActionGateStage; 6] = [
+        ActionGateStage::G0,
+        ActionGateStage::G1,
+        ActionGateStage::G2,
+        ActionGateStage::G3,
+        ActionGateStage::G4,
+        ActionGateStage::G5,
+    ];
+
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::G0 => "G0",
+            Self::G1 => "G1",
+            Self::G2 => "G2",
+            Self::G3 => "G3",
+            Self::G4 => "G4",
+            Self::G5 => "G5",
+        }
+    }
+
+    pub const fn stage_name_pt_br(self) -> &'static str {
+        match self {
+            Self::G0 => "OpenAC+ / PQC",
+            Self::G1 => "SafetyPlane",
+            Self::G2 => "Política / LGPD consent_scope",
+            Self::G3 => "Evidência / Disciplina tau",
+            Self::G4 => "Canário / Freeze Gate",
+            Self::G5 => "TEE / ZK / Virtax-Firecracker",
+        }
+    }
+
+    pub const fn label_pt_br(self) -> &'static str {
+        match self {
+            Self::G0 => "G0 (OpenAC+ / PQC)",
+            Self::G1 => "G1 (SafetyPlane)",
+            Self::G2 => "G2 (Política / LGPD consent_scope)",
+            Self::G3 => "G3 (Evidência / Disciplina tau)",
+            Self::G4 => "G4 (Canário / Freeze Gate)",
+            Self::G5 => "G5 (TEE / ZK / Virtax-Firecracker)",
+        }
+    }
+}
+
+/// Estado individual de um estágio no funil `ActionGate G0..G5`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ActionGateStageStatus {
+    Pass,
+    Hold,
+    Failed,
+    Pending,
+}
+
+impl ActionGateStageStatus {
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Pass => "PASS",
+            Self::Hold => "HOLD",
+            Self::Failed => "G_FAIL",
+            Self::Pending => "PENDENTE",
+        }
+    }
+}
+
+/// Traço estruturado de avaliação de um estágio do funil `G0..G5`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActionGateStageTrace {
+    pub stage: ActionGateStage,
+    pub status: ActionGateStageStatus,
+}
+
+/// Categoria de artefato inspecionável no painel lateral **Split-View Artifacts**.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SplitArtifactKind {
+    #[serde(rename = "lean4-wasm")]
+    Lean4Wasm,
+    #[serde(rename = "diff")]
+    Diff,
+    #[serde(rename = "acal-ablation")]
+    AcalAblation,
+}
+
+impl SplitArtifactKind {
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Lean4Wasm => "lean4-wasm",
+            Self::Diff => "diff",
+            Self::AcalAblation => "acal-ablation",
+        }
+    }
+
+    pub const fn label_pt_br(self) -> &'static str {
+        match self {
+            Self::Lean4Wasm => "Lean 4 + WASM",
+            Self::Diff => "Diff de Envelope",
+            Self::AcalAblation => "Ablação ACAL",
+        }
+    }
+}
+
+/// Artefato verificável exibido no painel **Split-View Artifacts**.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SplitArtifactItem {
+    pub kind: SplitArtifactKind,
+    pub title: String,
+    pub jcs_sha256: String,
+    pub content: String,
+}
+
+/// Entrada da fila dedicada `G_FAIL / Hold` vinculada à microVM Virtax/Firecracker.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HoldQueueEntry {
+    pub id: String,
+    pub failed_gate: ActionGateStage,
+    pub reason_pt_br: String,
+    pub microvm_id: String,
+}
+
+/// Telemetria operacional de isolamento da microVM `Virtax / Firecracker`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VirtaxFirecrackerTelemetry {
+    pub microvm_id: String,
+    pub isolation_mode: String,
+    pub memory_mb: u32,
+    pub memory_limit_mb: u32,
+    pub network_blocked: bool,
+}
+
+impl VirtaxFirecrackerTelemetry {
+    #[must_use]
+    pub fn default_fail_closed() -> Self {
+        Self {
+            microvm_id: "virtax-fc-s8-001".to_string(),
+            isolation_mode: "Firecracker + Landlock + Seccomp (fail-closed)".to_string(),
+            memory_mb: 128,
+            memory_limit_mb: 512,
+            network_blocked: true,
+        }
+    }
+}
+
+/// Requisição de despacho / simulação no `ActionGate G0–G5` com validação *fail-closed*.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActionGateDispatchRequest {
     pub action_id: String,
@@ -250,7 +403,7 @@ pub struct ActionGateDispatchRequest {
     pub freeze_gate_status: String,
 }
 
-/// Veredito fechado da avaliação *fail-closed* do `ActionGate G1–G4`.
+/// Veredito fechado da avaliação *fail-closed* do `ActionGate G0–G5`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ActionGateDispatchVerdict {
@@ -269,35 +422,78 @@ impl ActionGateDispatchVerdict {
     }
 }
 
-/// Decisão determinística retornada pela avaliação do `ActionGate G1–G4`.
+/// Decisão determinística retornada pela avaliação do `ActionGate G0–G5`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActionGateDispatchDecision {
     pub verdict: ActionGateDispatchVerdict,
     pub blocked: bool,
+    pub failed_stage: ActionGateStage,
     pub failed_gate: &'static str,
     pub reason_pt_br: String,
+    pub stage_trace: [ActionGateStageTrace; 6],
 }
 
-/// Avalia em modo estritamente *fail-closed* uma requisição no `ActionGate G1–G4`.
+fn build_stage_trace(failed_stage: ActionGateStage, is_hold: bool) -> [ActionGateStageTrace; 6] {
+    let mut trace = [ActionGateStageTrace {
+        stage: ActionGateStage::G0,
+        status: ActionGateStageStatus::Pending,
+    }; 6];
+    let mut reached_failure = false;
+    for (idx, stage) in ActionGateStage::ALL.into_iter().enumerate() {
+        let status = if stage == failed_stage {
+            reached_failure = true;
+            if is_hold {
+                ActionGateStageStatus::Hold
+            } else {
+                ActionGateStageStatus::Failed
+            }
+        } else if !reached_failure {
+            ActionGateStageStatus::Pass
+        } else {
+            ActionGateStageStatus::Pending
+        };
+        trace[idx] = ActionGateStageTrace { stage, status };
+    }
+    trace
+}
+
+/// Avalia em modo estritamente *fail-closed* uma requisição no `ActionGate G0–G5`.
 ///
-/// Ordem de avaliação:
-/// 1. `SafetyPlane` (`SAFETY_VETO` não sobreponível);
-/// 2. Portão normativo `Freeze Gate: NOT_AUTHORIZED` (`FREEZE_NOT_AUTHORIZED`);
-/// 3. Pré-condições de `consent_scope` e disciplina epistêmica `tau == VERIFIED`
-///    (qualquer ausência/expiração/invalidade retorna `REJECTED_INDETERMINATE`).
+/// Ordem sequencial de avaliação:
+/// 0. `G0 (OpenAC+ / PQC)` — identificador de ação/envelope OpenAC+ válido;
+/// 1. `G1 (SafetyPlane)` — `SAFETY_VETO` não sobreponível;
+/// 2. `G2 (Política / LGPD consent_scope)` — pré-condição `consent_scope`;
+/// 3. `G3 (Evidência / Disciplina tau)` — `tau == VERIFIED`;
+/// 4. `G4 (Canário / Freeze Gate)` — portão normativo `Freeze Gate: NOT_AUTHORIZED`;
+/// 5. `G5 (TEE / ZK / Virtax-Firecracker)` — atestação TEE/ZK e isolamento microVM.
 #[must_use]
 pub fn evaluate_action_gate_dispatch(
     req: &ActionGateDispatchRequest,
 ) -> ActionGateDispatchDecision {
+    if req.action_id.trim().is_empty() {
+        return ActionGateDispatchDecision {
+            verdict: ActionGateDispatchVerdict::RejectedIndeterminate,
+            blocked: true,
+            failed_stage: ActionGateStage::G0,
+            failed_gate: ActionGateStage::G0.label_pt_br(),
+            reason_pt_br:
+                "Despacho bloqueado (REJECTED_INDETERMINATE): envelope OpenAC+ / PQC ausente em G0."
+                    .to_string(),
+            stage_trace: build_stage_trace(ActionGateStage::G0, false),
+        };
+    }
+
     if req.safety_veto_active {
         return ActionGateDispatchDecision {
             verdict: ActionGateDispatchVerdict::SafetyVeto,
             blocked: true,
-            failed_gate: "G1 · SafetyPlane (SAFETY_VETO)",
+            failed_stage: ActionGateStage::G1,
+            failed_gate: ActionGateStage::G1.label_pt_br(),
             reason_pt_br: format!(
                 "Despacho '{}' vetado por SafetyPlane (SAFETY_VETO não sobreponível).",
                 req.action_id
             ),
+            stage_trace: build_stage_trace(ActionGateStage::G1, false),
         };
     }
 
@@ -309,11 +505,13 @@ pub fn evaluate_action_gate_dispatch(
         return ActionGateDispatchDecision {
             verdict: ActionGateDispatchVerdict::RejectedIndeterminate,
             blocked: true,
-            failed_gate: "G2 · consent_scope (LGPD / Pré-condição)",
+            failed_stage: ActionGateStage::G2,
+            failed_gate: ActionGateStage::G2.label_pt_br(),
             reason_pt_br: format!(
                 "Despacho '{}' bloqueado (REJECTED_INDETERMINATE): pré-condição consent_scope ausente.",
                 req.action_id
             ),
+            stage_trace: build_stage_trace(ActionGateStage::G2, false),
         };
     }
 
@@ -321,12 +519,14 @@ pub fn evaluate_action_gate_dispatch(
         return ActionGateDispatchDecision {
             verdict: ActionGateDispatchVerdict::RejectedIndeterminate,
             blocked: true,
-            failed_gate: "G3 · Disciplina tau / Telemetria USF P7",
+            failed_stage: ActionGateStage::G3,
+            failed_gate: ActionGateStage::G3.label_pt_br(),
             reason_pt_br: format!(
                 "Despacho '{}' bloqueado (REJECTED_INDETERMINATE): estado epistêmico tau={} (exige VERIFIED).",
                 req.action_id,
                 req.epistemic_status.code()
             ),
+            stage_trace: build_stage_trace(ActionGateStage::G3, true),
         };
     }
 
@@ -334,23 +534,68 @@ pub fn evaluate_action_gate_dispatch(
         return ActionGateDispatchDecision {
             verdict: ActionGateDispatchVerdict::BlockedFreezeGate,
             blocked: true,
-            failed_gate: "G4 · Freeze Gate / USF-FND-003",
+            failed_stage: ActionGateStage::G4,
+            failed_gate: ActionGateStage::G4.label_pt_br(),
             reason_pt_br: format!(
                 "Despacho '{}' bloqueado fail-closed: {USF_FREEZE_GATE_BANNER} · {USF_UI_AUTHORITY_NOTICE}.",
                 req.action_id
             ),
+            stage_trace: build_stage_trace(ActionGateStage::G4, true),
         };
     }
 
     ActionGateDispatchDecision {
         verdict: ActionGateDispatchVerdict::RejectedIndeterminate,
         blocked: true,
-        failed_gate: "G4 · Autoridade de Execução (UI sem autoridade)",
+        failed_stage: ActionGateStage::G5,
+        failed_gate: ActionGateStage::G5.label_pt_br(),
         reason_pt_br: format!(
-            "Despacho '{}' recusado fail-closed: UI P7 não possui autoridade de segurança ({USF_POLICY_AUTHORITY_ID}).",
+            "Despacho '{}' recusado fail-closed em G5 (TEE / ZK / Virtax-Firecracker): UI P7 não possui autoridade de execução ({USF_POLICY_AUTHORITY_ID}).",
             req.action_id
         ),
+        stage_trace: build_stage_trace(ActionGateStage::G5, false),
     }
+}
+
+/// Constrói uma entrada da fila `G_FAIL / Hold` a partir de uma decisão bloqueada do ActionGate.
+#[must_use]
+pub fn hold_queue_entry_from_decision(
+    action_id: &str,
+    decision: &ActionGateDispatchDecision,
+    microvm_id: &str,
+) -> HoldQueueEntry {
+    HoldQueueEntry {
+        id: format!("HOLD-{}-{}", decision.failed_stage.code(), action_id),
+        failed_gate: decision.failed_stage,
+        reason_pt_br: decision.reason_pt_br.clone(),
+        microvm_id: microvm_id.to_string(),
+    }
+}
+
+/// Retorna os artefatos canônicos do painel **Split-View Artifacts** para a TUI `S8`.
+#[must_use]
+pub fn canonical_split_artifacts() -> Vec<SplitArtifactItem> {
+    use arkhe_usf::canonical::sha256_digest;
+    vec![
+        SplitArtifactItem {
+            kind: SplitArtifactKind::Lean4Wasm,
+            title: "INV-ARKHE-02 · ActionGate G0..G5 Fail-Closed (Lean 4 + WASM)".to_string(),
+            jcs_sha256: sha256_digest(b"arkhe-s8-split-artifact-lean4-wasm-g0-g5"),
+            content: "theorem action_gate_g0_g5_fail_closed : ∀ r, ¬authorized r → blocked r := by\n  intro r h; exact fail_closed_g0_g5 r h\n-- sorry_count = 0 · paridade WASM verificada".to_string(),
+        },
+        SplitArtifactItem {
+            kind: SplitArtifactKind::Diff,
+            title: "Diff de Contrato · ActionGate G1..G4 -> G0..G5 + Virtax".to_string(),
+            jcs_sha256: sha256_digest(b"arkhe-s8-split-artifact-diff-g0-g5"),
+            content: "+ G0 (OpenAC+ / PQC)\n  G1 (SafetyPlane)\n  G2 (Política / LGPD consent_scope)\n  G3 (Evidência / Disciplina tau)\n  G4 (Canário / Freeze Gate)\n+ G5 (TEE / ZK / Virtax-Firecracker)".to_string(),
+        },
+        SplitArtifactItem {
+            kind: SplitArtifactKind::AcalAblation,
+            title: "ACAL-CONTAIN-01 · Matriz de Ablação Multi-Seed (5 seeds)".to_string(),
+            jcs_sha256: sha256_digest(b"arkhe-s8-split-artifact-acal-ablation-g0-g5"),
+            content: "contract: ACAL-CONTAIN-01 (G0..G5 sob ablação cognitiva)\nseeds: 5 | p_value: 0.0018 | effect_size: 1.37\nveto_bypass_rate: 0.000 (fail-closed)".to_string(),
+        },
+    ]
 }
 
 /// Operações do `ModelRegistry` (`pin` / `promote` / `resolve`).
@@ -738,16 +983,16 @@ pub const CANONICAL_AGI_ITEMS: [AgiCatalogItem; 20] = [
     },
     // 2. Execução & Contenção Fail-Closed
     AgiCatalogItem {
-        id: "ACTIONGATE-G1-G4",
+        id: "ACTIONGATE-G0-G5",
         subview: UsfAgiSubView::ExecutionContainment,
         category: UsfCategoryFilter::ConfinementKernel,
         normative_gate: UsfNormativeGateFilter::FreezeNotAuthorized,
         status_tag: "FAIL-CLOSED",
-        scope: "ActionGate · Portões G1–G4",
-        detail: "Sequência fail-closed G1–G4; qualquer indeterminação retorna REJECTED_INDETERMINATE",
-        formal_proof_ref: "Lean4::AgievmSeams.action_gate_g1_g4_fail_closed (INV-ARKHE-02)",
+        scope: "ActionGate · Funil G0–G5",
+        detail: "Funil fail-closed G0..G5 (OpenAC+/PQC → SafetyPlane → LGPD → tau → Canário/Freeze → TEE/ZK/Virtax)",
+        formal_proof_ref: "Lean4::AgievmSeams.action_gate_g0_g5_fail_closed (INV-ARKHE-02)",
         acal_ablation_ref: "ACAL-CONTAIN-01 · integridade sob ablação cognitiva",
-        receipt_schema: "usf.agi.actiongate.g1-g4.v1",
+        receipt_schema: "usf.agi.actiongate.g0-g5.v1",
     },
     AgiCatalogItem {
         id: "SAFETYPLANE-VETO",

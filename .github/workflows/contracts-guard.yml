@@ -12,6 +12,7 @@ on:
       - main
     paths:
       - 'docs/contracts/**'
+      - 'docs/ARKHE-AGI-GO-V0.1-BASELINE.md'
       # Prefixo '**/device/arkhe/**' casa 'device/arkhe/**' na raiz do repositório e evita
       # falso-positivo 'nonexistent-watched-path' enquanto device/arkhe/ não existe na main.
       - '**/device/arkhe/**'
@@ -48,6 +49,7 @@ on:
   pull_request:
     paths:
       - 'docs/contracts/**'
+      - 'docs/ARKHE-AGI-GO-V0.1-BASELINE.md'
       - '**/device/arkhe/**'
       - 'tests/test_*contract*.py'
       - 'tests/test_*wss*.py'

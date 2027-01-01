@@ -11,7 +11,7 @@
 > - **Princípio Epistêmico (`AOS-I20`):** provar, não prometer — nenhuma propriedade de distribuição, build, boot ou imagem ISO é promovida de especificada para implementada ou homologada sem evidência reproduzível.
 > - **Manifesto Estruturado de Referência (Fase `F0`):** `docs/contracts/arkhe-linux-baseline-status-v0.1.json`
 > - **Loop Vinculado:** `DF6bLBQPcZw`
-> - **Próximo Documento Recomendado (após fechar arquitetura e matriz de hardware):** `ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1`
+> - **Status dos Documentos F0 e Próximo Marco Recomendado:** `ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1` e o conjunto normativo F0 (incluindo `ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001`) já estão publicados em `SPECIFIED_DRAFT`; o próximo marco recomendado antes de avançar para `F1–F2` é o fechamento da matriz de hardware alvo (`HARDWARE_TARGET=NOT_SELECTED`), dos documentos pré-implementação do kernel (`KDOC-01..KDOC-16`) e dos bloqueios `AL-B01..AL-B10` (`IMPLEMENTATION=NOT_AUTHORIZED`, `FREEZE=NOT_AUTHORIZED`).
 > - **Travas Obrigatórias de Não-Autorização (`AL-L01..AL-L12` + travas de rascunho arquitetural):**
 >   - `ARTIFACT_STATUS=ARCHITECTURE_PROPOSAL`
 >   - `ARCHITECTURE=SPECIFIED_DRAFT`
@@ -288,9 +288,10 @@ A evolução da distribuição Arkhe Linux obedece a **7 fases sequenciais (`F0`
 | `F5` | **Integração isolada do `AGI.go Runtime`** | Integração opcional e estritamente contida do plano `P8` (`AGI.go Runtime`), provando que a remoção ou quarentena da AGI não afeta boot, segurança ou recuperação. | Evidência empírica de contenção *fail-closed* e preservação de `AL-I01..AL-I12`. |
 | `F6` | **Homologação de segurança e freeze controlado** | Auditoria independente de segurança, verificação completa dos 14 vetores `AL-T01..AL-T14`, fechamento de todos os bloqueios `AL-B01..AL-B10` e decisão formal de freeze. | Emissão de relatório de homologação verificável autorizando a remoção controlada das travas de não-autorização. |
 
-### 9.1 Próximo Documento Recomendado
+### 9.1 Estado dos Documentos F0 e Próximo Marco Recomendado
 
-- Após fechar esta arquitetura (`ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1`) e a matriz de hardware alvo, o **próximo documento recomendado** é obrigatoriamente **`ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1`**, responsável por formalizar a cadeia de inicialização, medições, verificação de integridade e critérios *fail-closed* dos planos `P1` e `P2`.
+- O documento anteriormente recomendado nesta seção — **`ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1`** — já foi publicado em `SPECIFIED_DRAFT` juntamente com o conjunto normativo de Fase `F0` indexado na Seção 12 (incluindo `ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001`, Boot RIM + schema, perfil PCR `x86_64`, cerimônia de chaves/UKI, 5 contratos DNS + 3 schemas Draft 2020-12, Governança/MAC e Empacotamento/Supply Chain).
+- Com os contratos documentais de `F0` materializados e auditados por suítes consumidoras *fail-closed*, o **próximo marco recomendado** antes de destravar qualquer etapa de implementação (`F1–F2`) é o fechamento objetivo da matriz de hardware alvo (`HARDWARE_TARGET=NOT_SELECTED`), dos documentos pré-implementação do kernel (`KDOC-01..KDOC-16`) e da revisão formal dos 10 bloqueios `AL-B01..AL-B10`, preservando integralmente `BASE_DISTRIBUTION=PROPOSED`, `KERNEL_BASELINE=NOT_FROZEN`, `IMPLEMENTATION=NOT_AUTHORIZED` e `FREEZE=NOT_AUTHORIZED`.
 
 ---
 
@@ -324,21 +325,22 @@ A auditoria baseline registrada em `rafael-arkhe/arkhe-os@be35fb4` (e refletida 
 
 ---
 
-## 12. Índice Normativo dos Contratos Filhos (`ARKHE-LINUX` — Boot + RIM, 5 DNS, Governança/MAC e Empacotamento)
+## 12. Índice Normativo dos Contratos Filhos e ADR (`ARKHE-LINUX` — ADR da Base, Boot + RIM, 5 DNS + 3 Schemas, Governança/MAC e Empacotamento)
 
-Este documento atua como especificação-raiz da distribuição `ARKHE-LINUX` na Fase `F0`, subordinando e indexando os contratos filhos normativos abaixo (todos preservando `IMPLEMENTATION=NOT_AUTHORIZED` e `FREEZE=NOT_AUTHORIZED` até fechamento dos respectivos bloqueios):
+Este documento atua como especificação-raiz da distribuição `ARKHE-LINUX` na Fase `F0`, subordinando e indexando o ADR da distribuição base e os contratos filhos normativos abaixo (todos preservando `IMPLEMENTATION=NOT_AUTHORIZED` e `FREEZE=NOT_AUTHORIZED` até fechamento dos respectivos bloqueios):
 
 <!-- BEGIN: AL-CHILD-CONTRACTS -->
 | Domínio | Identificador do Contrato Filho | Caminho Canônico | Artefato JSON / Vínculo Associado |
 | --- | --- | --- | --- |
+| **ADR — Distribuição Base (`F0`, `AL-B01`)** | `ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001` | `docs/contracts/ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001.md` | `docs/contracts/arkhe-linux-baseline-status-v0.1.json`; supera `ADR-0003` em `docs/rfcs/RFC-0001-ArkheOS-Distro.md`; `tests/test_arkhe_linux_distribution_architecture.py` |
 | **Boot e Hardware (`P1`, `P2`)** | `ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1` | `docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md` | `docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json`; `docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md`; `docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json`; `docs/contracts/ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md` |
 | **Boot RIM — Manifesto de Referência (`P1`, `P2`, `P6`)** | `ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1` | `docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md` | `docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json`; `tests/test_arkhe_linux_boot_rim_contract.py` |
 | **Cerimônia de Chaves e Perfil UKI (`P1`, `P2`, `P6`)** | `ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1` | `docs/contracts/ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1.md` | `docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.md` (*read-only*); `docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json`; `tests/test_arkhe_linux_boot_integrity_contract.py` |
 | **DNS 1/5 — Protocolos e Resolvedor (`P4`, `P5`)** | `ARKHE-LINUX-DNS-PROTOCOL-CATALOG-AND-SECURE-RESOLVER-v0.1` | `docs/contracts/ARKHE-LINUX-DNS-PROTOCOL-CATALOG-AND-SECURE-RESOLVER-v0.1.md` | `tests/test_arkhe_linux_dns_protocol_catalog_and_secure_resolver.py` |
-| **DNS 2/5 — Política de Egresso (`P4`, `P5`)** | `ARKHE-LINUX-DNS-EGRESS-POLICY-v0.1` | `docs/contracts/ARKHE-LINUX-DNS-EGRESS-POLICY-v0.1.md` | `tests/test_arkhe_linux_dns_egress_policy.py` |
-| **DNS 3/5 — Inventário de Rede do Host (`P4`, `P5`)** | `ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1` | `docs/contracts/ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1.md` | `tests/test_arkhe_linux_dns_host_network_inventory.py` |
+| **DNS 2/5 — Política de Egresso (`P4`, `P5`)** | `ARKHE-LINUX-DNS-EGRESS-POLICY-v0.1` | `docs/contracts/ARKHE-LINUX-DNS-EGRESS-POLICY-v0.1.md` | `docs/contracts/ARKHE-LINUX-DNS-EGRESS-POLICY-PROPOSAL-v0.1.schema.json`; `tests/test_arkhe_linux_dns_egress_policy.py` |
+| **DNS 3/5 — Inventário de Rede do Host (`P4`, `P5`)** | `ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1` | `docs/contracts/ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1.md` | `docs/contracts/ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1.schema.json`; `tests/test_arkhe_linux_dns_host_network_inventory.py` |
 | **DNS 4/5 — Perfil de Implementação (`P4`, `P5`)** | `ARKHE-LINUX-DNS-IMPLEMENTATION-PROFILE-v0.1` | `docs/contracts/ARKHE-LINUX-DNS-IMPLEMENTATION-PROFILE-v0.1.md` | `tests/test_arkhe_linux_dns_implementation_profile.py` |
-| **DNS 5/5 — Plano de Validação em VM (`P4`, `P6`)** | `ARKHE-LINUX-DNS-VALIDATION-PLAN-v0.1` | `docs/contracts/ARKHE-LINUX-DNS-VALIDATION-PLAN-v0.1.md` | `tests/test_arkhe_linux_dns_validation_plan.py` |
+| **DNS 5/5 — Plano de Validação em VM (`P4`, `P6`)** | `ARKHE-LINUX-DNS-VALIDATION-PLAN-v0.1` | `docs/contracts/ARKHE-LINUX-DNS-VALIDATION-PLAN-v0.1.md` | `docs/contracts/ARKHE-LINUX-DNS-VALIDATION-MANIFEST-v0.1.schema.json`; `tests/test_arkhe_linux_dns_validation_plan.py` |
 | **Governança `P7`/`P8` e Política MAC (`P3`, `P4`, `P7`, `P8`)** | `ARKHE-LINUX-GOVERNANCE-AND-MAC-POLICY-CONTRACT-v0.1` | `docs/contracts/ARKHE-LINUX-GOVERNANCE-AND-MAC-POLICY-CONTRACT-v0.1.md` | `docs/contracts/arkhe-linux-governance-mac-bridge-v0.1.json` |
 | **Empacotamento, Repositório APT e Supply Chain (`P5`, `P6`)** | `ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1` | `docs/contracts/ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md` | Consolida `#562`/`#566`; `tests/test_arkhe_linux_packaging_supply_chain_contract.py` |
 <!-- END: AL-CHILD-CONTRACTS -->

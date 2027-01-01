@@ -125,7 +125,7 @@ def test_cli_self_test_and_check_locks_pass_under_python_O() -> None:
     checks = {item["check"]: item for item in payload["results"]}
     assert checks["self_test"]["status"] == "PASS"
     assert checks["locks"]["status"] == "PASS"
-    assert checks["locks"]["contracts_checked"] == 12
+    assert checks["locks"]["contracts_checked"] == 13
 
 
 def test_cli_boot_rim_bundle_conforms_to_official_schema(tmp_path: Path) -> None:
@@ -420,6 +420,41 @@ def test_cli_check_locks_covers_pcr_profile(tmp_path: Path) -> None:
             f"Remoção de {lock_literal} em {pcr_rel.as_posix()} deveria falhar --check-locks"
         )
         assert lock_literal in proc.stderr
+
+
+def test_cli_check_locks_covers_base_distribution_adr(tmp_path: Path) -> None:
+    """Teste consumidor: remover qualquer trava obrigatória em ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001.md falha --check-locks."""
+    adr_rel = Path("docs/contracts/ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001.md")
+    assert adr_rel in VERIFIER.ARKHE_LINUX_LOCK_CONTRACTS
+
+    required_adr_locks = (
+        "BASE_DISTRIBUTION=PROPOSED",
+        "KERNEL_BASELINE=NOT_FROZEN",
+        "IMPLEMENTATION=NOT_AUTHORIZED",
+        "FREEZE=NOT_AUTHORIZED",
+    )
+    for lock_literal in required_adr_locks:
+        fake_repo = _clone_arkhe_linux_contracts(tmp_path / lock_literal.replace("=", "_"))
+        target = fake_repo / adr_rel
+        original = target.read_text(encoding="utf-8")
+        target.write_text(original.replace(lock_literal, "LOCK_REMOVED"), encoding="utf-8")
+
+        proc = _run_cli("--check-locks", "--repo-root", str(fake_repo))
+        assert proc.returncode != 0, (
+            f"Remoção de {lock_literal} em {adr_rel.as_posix()} deveria falhar --check-locks"
+        )
+        assert lock_literal in proc.stderr
+
+    # Promoção prematura BASE_DISTRIBUTION=FROZEN também deve falhar fechado
+    fake_repo_promo = _clone_arkhe_linux_contracts(tmp_path / "promo_frozen")
+    target_promo = fake_repo_promo / adr_rel
+    target_promo.write_text(
+        target_promo.read_text(encoding="utf-8") + "\nBASE_DISTRIBUTION=FROZEN\n",
+        encoding="utf-8",
+    )
+    proc_promo = _run_cli("--check-locks", "--repo-root", str(fake_repo_promo))
+    assert proc_promo.returncode != 0
+    assert "BASE_DISTRIBUTION=FROZEN" in proc_promo.stderr
 
 
 def test_cli_check_locks_fails_on_premature_promotion_token(tmp_path: Path) -> None:

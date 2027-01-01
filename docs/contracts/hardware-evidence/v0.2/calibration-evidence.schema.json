@@ -56,6 +56,7 @@
       "calibration_valid_until_utc > calibrated_at_utc"
     ],
     "canonicalization_profile": "AOS-JSON-C14N-1",
+    "hardware_canonicalization_profile": "ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1",
     "format_policy": {
       "date_time_policy": "STRICT_RFC3339_UTC_NANOSECOND_REQUIRED",
       "draft_2020_12_annotation_trap_mitigated": true

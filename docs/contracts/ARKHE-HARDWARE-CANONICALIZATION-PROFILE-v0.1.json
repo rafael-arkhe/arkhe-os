@@ -1690,7 +1690,7 @@
     "binding_id": "ARKHE-HARDWARE-C14N-EVIDENCE-V02-BINDING",
     "binding_version": "0.2.0",
     "mode": "ADDITIVE_BACKWARD_COMPATIBLE",
-    "description": "Vínculo aditivo de ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1 à família ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2: impõe limites operacionais fechados (16 MiB, profundidade 32, 4.096 propriedades por objeto, 65.536 itens por array), tabela de mapeamento HW-C14N-I01..I08 -> CAN-I01..I14 e taxonomia CAN-E001..E027, suporte a inteiros negativos seguros [-(2^53-1), +(2^53-1)] e framing ARKHE:HARDWARE:SIGNATURE:V1 cobrindo 9 domínios prefix-free, preservando HW-DOM-01..06 e ARKHE:HARDWARE:SIG:V1 intactos para compatibilidade retroativa.",
+    "description": "Vínculo aditivo de ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1 à família ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2: impõe limites operacionais fechados (16 MiB, profundidade 32, 4.096 propriedades por objeto, 65.536 itens por array), tabela de mapeamento HW-C14N-I01..I08 -> CAN-I01..I14 e taxonomia CAN-E001..E027 alinhada ao top-level, suporte a inteiros negativos seguros [-(2^53-1), +(2^53-1)] e 9 domínios prefix-free, restringindo o magic ARKHE:HARDWARE:SIGNATURE:V1\\x00 exclusivamente ao layout normativo (LP32(purpose) || LP32(schema_id) || LP32(schema_version) || document_digest) e mantendo o layout legado signer_role/key_id sob ARKHE:HARDWARE:SIG:V1\\x00 (DEPRECATED_V01_COMPAT).",
     "target_evidence_contracts": [
       "docs/contracts/hardware-evidence/v0.2/partner_package.schema.json",
       "docs/contracts/hardware-evidence/v0.2/calibration-evidence.schema.json",
@@ -1714,10 +1714,10 @@
       "max_object_properties": 4096,
       "max_array_items": 65536,
       "rejection_codes": {
-        "max_payload_bytes_exceeded": "CAN-E022",
-        "max_nesting_depth_exceeded": "CAN-E023",
-        "max_object_properties_exceeded": "CAN-E024",
-        "max_array_items_exceeded": "CAN-E025"
+        "max_payload_bytes_exceeded": "CAN-E015",
+        "max_nesting_depth_exceeded": "CAN-E016",
+        "max_object_properties_exceeded": "CAN-E017",
+        "max_array_items_exceeded": "CAN-E018"
       }
     },
     "signed_safe_integer_domain": {
@@ -1745,11 +1745,11 @@
         "EnumValue"
       ],
       "rejection_codes": {
-        "float_or_exponent": "CAN-E011",
-        "negative_zero": "CAN-E012",
-        "leading_zero_or_plus": "CAN-E013",
-        "non_finite": "CAN-E014",
-        "out_of_safe_range": "CAN-E015"
+        "float_or_exponent": "CAN-E010",
+        "negative_zero": "CAN-E011",
+        "leading_zero_or_plus": "CAN-E012",
+        "non_finite": "CAN-E013",
+        "out_of_safe_range": "CAN-E014"
       },
       "v01_backward_compatibility_note": "O bloco raiz numeric_domain está alinhado a SIGNED_SAFE_INTEGER_ONLY [-(2^53-1), +(2^53-1)] (forbid_negative=false, forbid_negative_zero=true), garantindo paridade direta com BoundedInteger da família Evidence v0.2 mantendo -0, floats, expoentes e zeros à esquerda proibidos."
     },
@@ -1762,7 +1762,7 @@
       "version_suffix": ":V1",
       "hash_algorithm": "SHA-256",
       "formula_template": "SHA-256(ASCII(<domain_separator>) || 0x00 || JCS_UTF8(<canonical_payload>))",
-      "confusion_rejection_code": "CAN-E026",
+      "confusion_rejection_code": "CAN-E024",
       "entries": [
         {
           "id": "HW-DOM-01",
@@ -1848,10 +1848,12 @@
       ]
     },
     "signature_framing_v1": {
-      "magic_ascii": "ARKHE:HARDWARE:SIGNATURE:V1",
-      "magic_null_terminated_hex": "41524b48453a48415244574152453a5349474e41545552453a563100",
-      "magic_bytes": 28,
+      "status": "DEPRECATED_V01_COMPAT",
+      "magic_ascii": "ARKHE:HARDWARE:SIG:V1",
+      "magic_null_terminated_hex": "41524b48453a48415244574152453a5349473a563100",
+      "magic_bytes": 22,
       "v01_legacy_magic_preserved": "ARKHE:HARDWARE:SIG:V1",
+      "normative_framing_magic_reserved": "ARKHE:HARDWARE:SIGNATURE:V1",
       "algorithm": "PureEdDSA Ed25519 (RFC 8032)",
       "signature_profile": "ED25519",
       "public_key_bytes": 32,
@@ -1887,7 +1889,9 @@
         "ARKHE:HARDWARE:INGESTION_RECEIPT:V1"
       ],
       "rejection_codes": {
-        "digest_domain_confusion": "CAN-E026",
+        "digest_domain_confusion": "CAN-E024",
+        "length_prefix_overflow": "CAN-E025",
+        "invalid_key_or_signature": "CAN-E026",
         "signature_invalid": "CAN-E027"
       }
     },
@@ -1945,7 +1949,7 @@
             "CAN-I11",
             "CAN-I12"
           ],
-          "rationale": "Define framing ARKHE:HARDWARE:SIGNATURE:V1 com LENGTH_PREFIX UINT32_BE (CAN-I11) e verificação estrita PureEdDSA Ed25519 low-S (CAN-I12)."
+          "rationale": "Restringe ARKHE:HARDWARE:SIGNATURE:V1\\x00 exclusivamente ao layout normativo (LP32(purpose) || LP32(schema_id) || LP32(schema_version) || document_digest), mantém o layout legado signer_role/key_id sob ARKHE:HARDWARE:SIG:V1\\x00 (DEPRECATED_V01_COMPAT) (CAN-I11) e impõe verificação estrita PureEdDSA Ed25519 low-S (CAN-I12)."
         },
         {
           "source_id": "HW-C14N-I08",
@@ -2021,7 +2025,7 @@
           "id": "CAN-I11",
           "source_hw_id": "HW-C14N-I07",
           "name": "signature_v1_framing_and_uint32_be_length_prefix",
-          "summary": "Framing de assinatura ARKHE:HARDWARE:SIGNATURE:V1 (28 bytes null-terminated) com LENGTH_PREFIX UINT32_BE cobrindo todos os 9 domínios."
+          "summary": "Unicidade de magic por layout binário: ARKHE:HARDWARE:SIGNATURE:V1 (28 bytes null-terminated) reservado exclusivamente ao layout normativo (LP32(purpose) || LP32(schema_id) || LP32(schema_version) || document_digest) e ARKHE:HARDWARE:SIG:V1 (22 bytes, DEPRECATED_V01_COMPAT) para o layout legado signer_role/key_id."
         },
         {
           "id": "CAN-I12",
@@ -2045,11 +2049,11 @@
       "can_error_codes": [
         {
           "code": "CAN-E001",
-          "legacy_code": "REJECTED_INVALID_UTF8",
+          "legacy_code": "REJECTED_EMPTY_INPUT",
           "invariants": [
-            "CAN-I02"
+            "CAN-I01"
           ],
-          "summary": "Sequência de bytes UTF-8 inválida na entrada."
+          "summary": "Entrada JSON vazia ou composta apenas por espaços em branco."
         },
         {
           "code": "CAN-E002",
@@ -2057,31 +2061,31 @@
           "invariants": [
             "CAN-I02"
           ],
-          "summary": "Prefixo BOM UTF-8 (EF BB BF) proibido."
+          "summary": "Presença de BOM UTF-8 (EF BB BF) no início do documento."
         },
         {
           "code": "CAN-E003",
+          "legacy_code": "REJECTED_INVALID_UTF8",
+          "invariants": [
+            "CAN-I02"
+          ],
+          "summary": "Sequência de bytes inválida sob UTF-8 estrito."
+        },
+        {
+          "code": "CAN-E004",
           "legacy_code": "REJECTED_LONE_SURROGATE",
           "invariants": [
             "CAN-I02"
           ],
-          "summary": "Surrogate UTF-16 isolado (U+D800..U+DFFF) em escape JSON."
+          "summary": "Surrogate UTF-16 isolado (U+D800..U+DFFF) em escape \\uXXXX."
         },
         {
-          "code": "CAN-E004",
+          "code": "CAN-E005",
           "legacy_code": "REJECTED_NON_NFC_STRING",
           "invariants": [
             "CAN-I02"
           ],
-          "summary": "Chave ou string fora de Unicode 18.0.0 NFC (sem auto-normalização)."
-        },
-        {
-          "code": "CAN-E005",
-          "legacy_code": "REJECTED_EMPTY_INPUT",
-          "invariants": [
-            "CAN-I01"
-          ],
-          "summary": "Entrada JSON vazia ou composta apenas de espaços em branco."
+          "summary": "Chave, valor string ou metadado de assinatura fora de Unicode 18.0.0 NFC."
         },
         {
           "code": "CAN-E006",
@@ -2089,7 +2093,7 @@
           "invariants": [
             "CAN-I01"
           ],
-          "summary": "Erro léxico/sintático JSON ou caractere de controle sem escape."
+          "summary": "Erro sintático JSON, caractere de controle sem escape ou escape inválido."
         },
         {
           "code": "CAN-E007",
@@ -2097,7 +2101,7 @@
           "invariants": [
             "CAN-I01"
           ],
-          "summary": "Bytes excedentes após o valor JSON raiz."
+          "summary": "Bytes excedentes após o término do valor JSON raiz."
         },
         {
           "code": "CAN-E008",
@@ -2105,7 +2109,7 @@
           "invariants": [
             "CAN-I06"
           ],
-          "summary": "Valor JSON raiz não é um objeto."
+          "summary": "O valor JSON raiz não é um objeto ({...})."
         },
         {
           "code": "CAN-E009",
@@ -2113,155 +2117,155 @@
           "invariants": [
             "CAN-I06"
           ],
-          "summary": "Chave de objeto duplicada após decodificação de escapes JSON."
+          "summary": "Chave duplicada em objeto JSON (literal ou após decodificação de escape)."
         },
         {
           "code": "CAN-E010",
-          "legacy_code": "REJECTED_ENVELOPE_FIELD_IN_PAYLOAD",
-          "invariants": [
-            "CAN-I06"
-          ],
-          "summary": "Campo de envelope, digest ou assinatura presente na raiz do payload."
-        },
-        {
-          "code": "CAN-E011",
           "legacy_code": "REJECTED_FLOAT_OR_EXPONENT",
           "invariants": [
             "CAN-I03"
           ],
-          "summary": "Literal de ponto flutuante ou notação exponencial proibido."
+          "summary": "Literal de ponto flutuante ou notação exponencial estritamente proibido."
         },
         {
-          "code": "CAN-E012",
-          "legacy_code": "REJECTED_NEGATIVE_OR_NEG_ZERO",
+          "code": "CAN-E011",
+          "legacy_code": "REJECTED_NEGATIVE_ZERO",
           "invariants": [
             "CAN-I03",
             "CAN-I04"
           ],
-          "summary": "Zero negativo (-0) proibido em todos os modos ou inteiro negativo em modo v0.1 estrito."
+          "summary": "Zero negativo (-0 ou SIGNED_DECIMAL_SCALED_UINT com sign=NEG e magnitude=0) proibido."
         },
         {
-          "code": "CAN-E013",
+          "code": "CAN-E012",
           "legacy_code": "REJECTED_LEADING_ZERO_NUMBER",
           "invariants": [
             "CAN-I03"
           ],
-          "summary": "Literal numérico com zero à esquerda (01, -01) ou sinal '+' explícito."
+          "summary": "Zero à esquerda em literal inteiro (01, -01) ou sinal '+' explícito proibido."
         },
         {
-          "code": "CAN-E014",
+          "code": "CAN-E013",
           "legacy_code": "REJECTED_NON_FINITE_NUMBER",
           "invariants": [
             "CAN-I03"
           ],
-          "summary": "Literal numérico não finito (NaN, -NaN, Infinity, -Infinity)."
+          "summary": "Literal numérico não finito (NaN, -NaN, Infinity, -Infinity) proibido."
         },
         {
-          "code": "CAN-E015",
+          "code": "CAN-E014",
           "legacy_code": "REJECTED_INTEGER_OUT_OF_SAFE_RANGE",
           "invariants": [
             "CAN-I04"
           ],
-          "summary": "Inteiro fora do intervalo seguro [-(2^53-1), +(2^53-1)] (v0.2) ou [0, 2^53-1] (v0.1)."
+          "summary": "Inteiro fora do domínio seguro com sinal [-(2^53-1), +(2^53-1)]."
         },
         {
-          "code": "CAN-E016",
-          "legacy_code": "REJECTED_HARDWARE_METRIC_OUT_OF_RANGE",
-          "invariants": [
-            "CAN-I05"
-          ],
-          "summary": "Métrica metrológica escalada (*_ppm, *_ppb, *_bps) fora da faixa normativa."
-        },
-        {
-          "code": "CAN-E017",
-          "legacy_code": "REJECTED_NON_CANONICAL_DECIMAL_STRING",
-          "invariants": [
-            "CAN-I05"
-          ],
-          "summary": "String decimal *_dec fora da forma canônica ou excedendo 12 casas fracionárias."
-        },
-        {
-          "code": "CAN-E018",
-          "legacy_code": "REJECTED_ZERO_DENOMINATOR",
-          "invariants": [
-            "CAN-I05"
-          ],
-          "summary": "Denominador igual a zero em RATIONAL_UINT_PAIR."
-        },
-        {
-          "code": "CAN-E019",
-          "legacy_code": "REJECTED_UNREDUCED_RATIONAL",
-          "invariants": [
-            "CAN-I05"
-          ],
-          "summary": "Fração redutível (mdc > 1) ou representação não canônica 0/d com d != 1."
-        },
-        {
-          "code": "CAN-E020",
-          "legacy_code": "REJECTED_DUPLICATE_SET_MEMBER",
-          "invariants": [
-            "CAN-I07"
-          ],
-          "summary": "Membro duplicado em array-conjunto de strings ou catálogo."
-        },
-        {
-          "code": "CAN-E021",
-          "legacy_code": "REJECTED_INVALID_SET_ELEMENT",
-          "invariants": [
-            "CAN-I07"
-          ],
-          "summary": "Elemento inválido ou sem chave de ordenação em array-conjunto."
-        },
-        {
-          "code": "CAN-E022",
-          "legacy_code": "REJECTED_MAX_PAYLOAD_BYTES_EXCEEDED",
+          "code": "CAN-E015",
+          "legacy_code": "REJECTED_MAX_DOCUMENT_BYTES_EXCEEDED",
           "invariants": [
             "CAN-I08"
           ],
-          "summary": "Tamanho bruto do payload UTF-8 excede o limite operacional de 16 MiB (16.777.216 bytes)."
+          "summary": "Documento excede o limite operacional max_document_bytes (16.777.216 bytes / 16 MiB)."
         },
         {
-          "code": "CAN-E023",
+          "code": "CAN-E016",
           "legacy_code": "REJECTED_MAX_DEPTH_EXCEEDED",
           "invariants": [
             "CAN-I08"
           ],
-          "summary": "Profundidade de aninhamento JSON excede o limite operacional de 32 níveis."
+          "summary": "Profundidade de aninhamento JSON excede max_depth (32 níveis)."
         },
         {
-          "code": "CAN-E024",
-          "legacy_code": "REJECTED_MAX_OBJECT_PROPERTIES_EXCEEDED",
+          "code": "CAN-E017",
+          "legacy_code": "REJECTED_MAX_PROPERTIES_EXCEEDED",
           "invariants": [
             "CAN-I08"
           ],
-          "summary": "Objeto JSON excede o limite operacional de 4.096 propriedades."
+          "summary": "Número de propriedades de um objeto excede max_properties (4.096)."
         },
         {
-          "code": "CAN-E025",
+          "code": "CAN-E018",
           "legacy_code": "REJECTED_MAX_ARRAY_ITEMS_EXCEEDED",
           "invariants": [
             "CAN-I08"
           ],
-          "summary": "Array JSON excede o limite operacional de 65.536 itens."
+          "summary": "Número de elementos de um array excede max_array_items (65.536)."
         },
         {
-          "code": "CAN-E026",
+          "code": "CAN-E019",
+          "legacy_code": "REJECTED_MAX_STRING_BYTES_EXCEEDED",
+          "invariants": [
+            "CAN-I08"
+          ],
+          "summary": "Comprimento UTF-8 de string de valor excede max_string_bytes (1.048.576 bytes)."
+        },
+        {
+          "code": "CAN-E020",
+          "legacy_code": "REJECTED_MAX_KEY_UTF8_BYTES_EXCEEDED",
+          "invariants": [
+            "CAN-I08"
+          ],
+          "summary": "Comprimento UTF-8 de chave de objeto excede max_key_utf8_bytes (256 bytes)."
+        },
+        {
+          "code": "CAN-E021",
+          "legacy_code": "REJECTED_HARDWARE_METRIC_OUT_OF_RANGE",
+          "invariants": [
+            "CAN-I05"
+          ],
+          "summary": "Violação de domínio metrológico (*_ppm, *_ppb, *_bps, *_dec, RATIONAL_UINT_PAIR ou SIGNED_DECIMAL_SCALED_UINT)."
+        },
+        {
+          "code": "CAN-E022",
+          "legacy_code": "REJECTED_ENVELOPE_FIELD_IN_PAYLOAD",
+          "invariants": [
+            "CAN-I06"
+          ],
+          "summary": "Campo reservado de envelope presente na raiz do payload canônico."
+        },
+        {
+          "code": "CAN-E023",
+          "legacy_code": "REJECTED_DUPLICATE_SET_MEMBER",
+          "invariants": [
+            "CAN-I07"
+          ],
+          "summary": "Membro duplicado ou elemento inválido em array-conjunto de strings/catálogo."
+        },
+        {
+          "code": "CAN-E024",
           "legacy_code": "REJECTED_DIGEST_DOMAIN_CONFUSION",
           "invariants": [
             "CAN-I09",
             "CAN-I10",
             "CAN-I11"
           ],
-          "summary": "Domínio SHA-256 desconhecido, substituição entre domínios ou magic de framing inválido."
+          "summary": "Domínio de digest ou propósito de assinatura desconhecido, trocado ou divergente do esperado."
+        },
+        {
+          "code": "CAN-E025",
+          "legacy_code": "REJECTED_LENGTH_PREFIX_OVERFLOW",
+          "invariants": [
+            "CAN-I11"
+          ],
+          "summary": "Estouro de comprimento LP32 (UINT32_BE) ou digest documental inválido (!= 32 bytes)."
+        },
+        {
+          "code": "CAN-E026",
+          "legacy_code": "REJECTED_ED25519_INVALID_KEY",
+          "invariants": [
+            "CAN-I12"
+          ],
+          "summary": "Chave pública Ed25519 inválida (!= 32 bytes ou ponto fora da curva) ou assinatura com comprimento inválido (!= 64 bytes)."
         },
         {
           "code": "CAN-E027",
-          "legacy_code": "REJECTED_ED25519_SIGNATURE_INVALID",
+          "legacy_code": "REJECTED_ED25519_SIGNATURE_MISMATCH",
           "invariants": [
             "CAN-I11",
             "CAN-I12"
           ],
-          "summary": "Falha de assinatura PureEdDSA Ed25519 (chave inválida, comprimento inválido, S >= L maleável, mismatch ou overflow de LENGTH_PREFIX)."
+          "summary": "Falha na verificação PureEdDSA Ed25519 (adulteração, deslocamento LP32 ou escalar maleável S >= L)."
         }
       ]
     },

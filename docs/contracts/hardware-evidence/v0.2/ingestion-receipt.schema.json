@@ -56,6 +56,7 @@
       "EVD-I10"
     ],
     "canonicalization_profile": "AOS-JSON-C14N-1",
+    "hardware_canonicalization_profile": "ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1",
     "provenance_hash_chain_profile": "AOS-EFFECT-HASH-1",
     "format_policy": {
       "date_time_policy": "STRICT_RFC3339_UTC_NANOSECOND_REQUIRED",

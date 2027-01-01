@@ -159,6 +159,9 @@ jobs:
       - name: Run Android 17 Phase 1 gate verifier (fail-closed)
         run: python3 -O scripts/verify_android17_phase1_gate.py --json
 
+      - name: Run Android 17 Phase 1 gate verifier self-test (fail-closed)
+        run: python3 -O scripts/verify_android17_phase1_gate.py --self-test --json
+
       - name: Run GM45K read-only inventory verifier self-test (fail-closed)
         run: python3 -O scripts/verify_gm45k_readonly_inventory.py --self-test --json
 

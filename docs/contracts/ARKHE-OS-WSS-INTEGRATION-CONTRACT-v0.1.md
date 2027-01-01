@@ -90,6 +90,17 @@ Nenhum endpoint pode atingir `CONFORMANCE_VERIFIED` sem evidência `PASS` simult
 2. **Camada B — Protocolo (`layer_b_protocol`):** conformidade do protocolo declarado (`libp2p`, `Nostr/HashTree`, `CometBFT JSON-RPC`, `Filecoin Lotus JSON-RPC`), confirmação explícita de `chain_id` quando aplicável, separação de identidades (`JNO-I02`) e sondas estritamente somente leitura (`JNO-I09`).
 3. **Camada C — Contratos Arkhe (`layer_c_arkhe_contracts`):** validação *fail-closed* de `AOS-AUTH-001` (`AUTH`), rejeição de *replay* (`replay`), proibição de promoção `ACK` → `COMPLETED` (`ACK`), preservação de `UNCONFIRMED` sob falha (`UNCONFIRMED`) e *failover* sem reenvio cego (`failover` / `AOS-RECOVERY-001`).
 
+### 6.1 Vínculo Normativo de Transição PQC (`AOS-PQC-TRANSITION-POLICY-v0.1`, corte `2028-01-01`)
+
+Sem alterar os contratos ou vetores canônicos do Gate `G0` (`AOS-AUTH-001`, `AOS-EFFECT-001`, `AOS-RECOVERY-001`) e preservando integralmente `SPECIFIED_DRAFT`, `IMPLEMENTATION = NOT_AUTHORIZED`, `FREEZE = NOT_AUTHORIZED` (`FREEZE_NOT_AUTHORIZED`) e `authority_plane_member = false`:
+
+1. **Política Vinculada:** envelopes criptográficos de borda e artefatos da Camada C obedecem de forma *fail-closed* à política **`AOS-PQC-TRANSITION-POLICY-v0.1`** (`docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json`, `NIST Catalog v0.1.0`, data de corte **`2028-01-01`** / `2028-01-01T00:00:00Z`).
+2. **Perfis Fechados Explícitos:** o conjunto fechado de perfis de assinatura alinhado a `AOS-JSON-C14N-1-PROFILE.json` é exclusivamente:
+   - `ED25519` (`deprecated` até `2027-12-31`; `disallowed` para operação `sign` a partir de `2028-01-01`, código `ED25519_SIGN_DISALLOWED_POST_2028`; `verify` pós-corte restrito a `legacy-use` com `legacy-provenance` pré-corte);
+   - `HYBRID_ED25519_ML_DSA_65` (`Ed25519 + ML-DSA-65`, política `BOTH_SIGNATURES_REQUIRED_FAIL_CLOSED`);
+   - `ML_DSA_65` (`ML-DSA-65`, FIPS 204).
+3. **Separação de Fronteira:** a migração PQC na borda WSS **não** transfere autoridade ao transporte (`Conexão segura ≠ autorização`, `WSS-I01`, `WSS-INT-I01`).
+
 ---
 
 ## 7. Verificação Consumidora *Fail-Closed*

@@ -93,6 +93,8 @@ REQUIRED_CORE_TOKENS: tuple[str, ...] = (
     "AND-DR-NT-001",
     "AND-DR-NT-001..AND-DR-NT-020",
     "ARKHE-ANDROID17-ARCHITECTURE-TRACEABILITY-MATRIX-v0.1",
+    "ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1",
+    "AUT-B01",
 )
 
 REQUIRED_SEMANTIC_PATTERNS: tuple[tuple[str, str], ...] = (
@@ -131,6 +133,10 @@ REQUIRED_SEMANTIC_PATTERNS: tuple[tuple[str, str], ...] = (
     (
         "nota de reconciliação de namespace AND-DR-NT-001..AND-DR-NT-020 disjunto de AND-NT-001..AND-NT-028",
         r"(?i)AND-DR-NT-001\.\.AND-DR-NT-020[^\n]*AND-NT-001\.\.AND-NT-028[^\n]*matriz anterior",
+    ),
+    (
+        "nota de referência cruzada na Seção 4.3 para ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1 (AUT-B01, Opção A em rascunho)",
+        r"(?i)refer[êe]ncia cruzada[^\n]*AUT-B01[^\n]*ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0\.1[^\n]*Op[çc][ãa]o A[^\n]*SPT_TXN_BINDING=PROPOSED",
     ),
 )
 
@@ -309,6 +315,14 @@ def validate_android17_binder_identity_delegation_revocation_contract(repo_root:
             errors.append(
                 f"bloqueio {blocker_id} deve permanecer em estado BLOCKED, encontrado {status!r}"
             )
+        if blocker_id == "B03":
+            if "ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1" not in row[1]:
+                errors.append(
+                    "bloqueio B03 deve conter referência cruzada a "
+                    "ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1"
+                )
+            if "AUT-B01" not in row[1]:
+                errors.append("bloqueio B03 deve referenciar o bloqueio AUT-B01")
 
     for forbidden in FORBIDDEN_CLAIM_TOKENS:
         if forbidden in content:
@@ -537,6 +551,8 @@ def test_android17_binder_contract_fails_closed_when_removed(tmp_path: Path) -> 
         "AND-DR-NT-001..AND-DR-NT-020",
         "B01",
         "B12",
+        "ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1",
+        "AUT-B01",
     ],
 )
 def test_android17_binder_contract_fails_closed_when_critical_clause_tampered(
@@ -680,3 +696,26 @@ def test_android17_binder_spt_txn_b03_sync_fails_closed_when_schema_cutoff_drift
 
     with pytest.raises(ValueError, match="2028-01-01"):
         validate_spt_txn_b03_cross_contract_sync(tmp_path)
+
+
+def test_android17_binder_contract_fails_closed_when_b03_authority_crossref_removed(
+    tmp_path: Path,
+) -> None:
+    """Remover a referência cruzada em B03 deve falhar imediatamente em modo fail-closed."""
+    contract_copy = _clone_contract_to_tmp(tmp_path)
+    original = contract_copy.read_text(encoding="utf-8")
+    tampered = re.sub(
+        r"(\|\s*`B03`\s*\|[^\n]*?)\s*\(Opção A em rascunho em `ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0\.1`, bloqueio `AUT-B01`\)([^\n]*\|)",
+        r"\1\2",
+        original,
+        count=1,
+    )
+    if tampered == original:
+        raise AssertionError("falha ao remover referência cruzada de B03 no teste negativo")
+    contract_copy.write_text(tampered, encoding="utf-8")
+
+    with pytest.raises(
+        ValueError,
+        match=r"B03.*ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0\.1",
+    ):
+        validate_android17_binder_identity_delegation_revocation_contract(tmp_path)

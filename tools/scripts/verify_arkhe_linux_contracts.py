@@ -110,6 +110,9 @@ ARKHE_LINUX_LOCK_CONTRACTS: dict[Path, tuple[str, ...]] = {
         "FREEZE=NOT_AUTHORIZED",
     ),
     Path("docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md"): (
+        "UKI_PROFILE=SPECIFIED_DRAFT",
+        "KEY_CEREMONY=NOT_EXECUTED",
+        "TRUST_ANCHORS=NOT_SELECTED",
         "IMPLEMENTATION=NOT_AUTHORIZED",
         "FREEZE=NOT_AUTHORIZED",
     ),
@@ -171,6 +174,72 @@ ARKHE_LINUX_LOCK_CONTRACTS: dict[Path, tuple[str, ...]] = {
     ),
 }
 
+ARKHE_LINUX_STATE_JSON_LOCKS: dict[Path, tuple[str, dict[str, Any]]] = {
+    Path("docs/contracts/arkhe-linux-baseline-status-v0.1.json"): (
+        "lock_states",
+        {
+            "ARTIFACT_STATUS": "ARCHITECTURE_PROPOSAL",
+            "ARCHITECTURE": "SPECIFIED_DRAFT",
+            "BASE_DISTRIBUTION": "PROPOSED",
+            "KERNEL_BASELINE": "NOT_FROZEN",
+            "KERNEL_CONFIG": "NOT_GENERATED",
+            "BOOT_CHAIN": "NOT_IMPLEMENTED",
+            "BOOTABLE_ISO": "NOT_IMPLEMENTED",
+            "ARKHE_GOVERNANCE": "NOT_IMPLEMENTED",
+            "AGI_RUNTIME": "NOT_INTEGRATED",
+            "BUILD_PIPELINE": "NOT_IMPLEMENTED",
+            "IMAGE_BUILD": "NOT_AUTHORIZED",
+            "PACKAGE_REPO": "NOT_PROVISIONED",
+            "HARDWARE_TARGET": "NOT_SELECTED",
+            "REPRODUCIBLE_BUILD": "NOT_VERIFIED",
+            "SBOM": "NOT_GENERATED",
+            "TESTS": "NOT_RUN",
+            "HOMOLOGATION": "NOT_ESTABLISHED",
+            "SECURITY_HOMOLOGATION": "NOT_ESTABLISHED",
+            "IMPLEMENTATION": "NOT_AUTHORIZED",
+            "PRODUCTION_RELEASE": "NOT_AUTHORIZED",
+            "FREEZE": "NOT_AUTHORIZED",
+        },
+    ),
+    Path("docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json"): (
+        "mandatory_locks",
+        {
+            "CONTRACT": "SPECIFIED_DRAFT",
+            "KERNEL_BASELINE": "NOT_FROZEN",
+            "BOOT_CHAIN": "NOT_IMPLEMENTED",
+            "UKI_PROFILE": "SPECIFIED_DRAFT",
+            "KEY_HIERARCHY": "SPECIFIED_DRAFT",
+            "KEY_CEREMONY": "NOT_EXECUTED",
+            "TRUST_ANCHORS": "NOT_SELECTED",
+            "TPM_PROFILE": "NOT_FROZEN",
+            "PCR_PROFILE": "SPECIFIED_DRAFT",
+            "ATTESTATION": "NOT_IMPLEMENTED",
+            "ANTI_ROLLBACK": "PLATFORM_DEPENDENT",
+            "RECOVERY": "NOT_IMPLEMENTED",
+            "TESTS": "NOT_RUN",
+            "HOMOLOGATION": "NOT_ESTABLISHED",
+            "KERNEL_CONFIG": "NOT_GENERATED",
+            "PRODUCTION_CONFIG": "NOT_GENERATED",
+            "ISO": "NOT_GENERATED",
+            "INSTALLER": "NOT_GENERATED",
+            "KERNEL_CUSTOMIZATION": "NOT_AUTHORIZED",
+            "IMPLEMENTATION": "NOT_AUTHORIZED",
+            "FREEZE": "NOT_AUTHORIZED",
+        },
+    ),
+    Path("docs/contracts/arkhe-linux-governance-mac-bridge-v0.1.json"): (
+        "epistemic_and_integration_locks",
+        {
+            "ARKHE_GOVERNANCE": "NOT_IMPLEMENTED",
+            "AGI_RUNTIME": "NOT_INTEGRATED",
+            "mac_policy_homologation": "PENDING_HOMOLOGATION",
+            "canonical_schemas_mutation_policy": "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
+            "fail_closed_default": True,
+            "unknown_field_or_enum_policy": "REJECT_FAIL_CLOSED",
+        },
+    ),
+}
+
 FORBIDDEN_PROMOTION_TOKENS: tuple[str, ...] = (
     "IMPLEMENTATION=AUTHORIZED",
     "FREEZE=AUTHORIZED",
@@ -188,6 +257,10 @@ FORBIDDEN_PROMOTION_TOKENS: tuple[str, ...] = (
     "ATTESTATION=IMPLEMENTED",
     "BOOT_CHAIN=IMPLEMENTED",
     "RECOVERY=IMPLEMENTED",
+    "KEY_CEREMONY=EXECUTED",
+    "TRUST_ANCHORS=SELECTED",
+    "UKI_PROFILE=FROZEN",
+    "UKI_PROFILE=PROPOSED",
 )
 
 ALL_37_VALIDATION_TEST_IDS: tuple[str, ...] = tuple(
@@ -342,6 +415,39 @@ def check_locks(repo_root: Path = REPO_ROOT_DEFAULT) -> dict[str, Any]:
                     f"({lock_key}): esperado {expected_val!r}, obtido {actual_val!r}"
                 )
 
+    def _validate_state_json_locks(
+        json_rel: Path,
+        locks_field: str,
+        expected_locks: dict[str, Any],
+    ) -> None:
+        json_path = repo_root / json_rel
+        try:
+            payload = load_strict_json_object(json_path)
+        except VerificationError as exc:
+            errors.append(str(exc))
+            return
+        locks_obj = payload.get(locks_field)
+        if not isinstance(locks_obj, dict):
+            errors.append(f"bloco {locks_field} ausente ou inválido em {json_rel.as_posix()}")
+            return
+        for lock_key, expected_val in expected_locks.items():
+            if lock_key not in locks_obj:
+                errors.append(
+                    f"trava obrigatória ausente em {json_rel.as_posix()} ({locks_field}.{lock_key})"
+                )
+                continue
+            actual_val = locks_obj.get(lock_key)
+            if actual_val != expected_val or type(actual_val) is not type(expected_val):
+                errors.append(
+                    f"trava divergente em {json_rel.as_posix()} "
+                    f"({locks_field}.{lock_key}): esperado {expected_val!r}, obtido {actual_val!r}"
+                )
+
+    checked_state_jsons: list[str] = []
+    for state_json_rel, (locks_field, expected_locks) in ARKHE_LINUX_STATE_JSON_LOCKS.items():
+        checked_state_jsons.append(state_json_rel.as_posix())
+        _validate_state_json_locks(state_json_rel, locks_field, expected_locks)
+
     if (repo_root / BOOT_RIM_SCHEMA_REL_PATH).is_file():
         _validate_schema_locks(
             BOOT_RIM_SCHEMA_REL_PATH,
@@ -363,6 +469,7 @@ def check_locks(repo_root: Path = REPO_ROOT_DEFAULT) -> dict[str, Any]:
         "check": "locks",
         "status": "PASS",
         "contracts_checked": len(checked_contracts),
+        "state_jsons_checked": len(checked_state_jsons),
         "required_locks": [f"{k}={v}" for k, v in REQUIRED_STATUS_LOCKS.items()],
     }
 
@@ -1493,6 +1600,21 @@ def run_self_test(repo_root: Path = REPO_ROOT_DEFAULT) -> dict[str, Any]:
         bool(premature_errors),
         "promoção prematura FREEZE=AUTHORIZED deveria produzir erro",
     )
+    for forbidden_tok in (
+        "KEY_CEREMONY=EXECUTED",
+        "TRUST_ANCHORS=SELECTED",
+        "UKI_PROFILE=FROZEN",
+        "UKI_PROFILE=PROPOSED",
+    ):
+        tok_errors = validate_contract_locks_text(
+            "synthetic-key-ceremony.md",
+            f"IMPLEMENTATION=NOT_AUTHORIZED\n{forbidden_tok}\n",
+            ("IMPLEMENTATION=NOT_AUTHORIZED",),
+        )
+        _require_condition(
+            bool(tok_errors),
+            f"token proibido {forbidden_tok} deveria produzir erro",
+        )
     executed_checks.append("locks_negative_in_memory")
 
     return {

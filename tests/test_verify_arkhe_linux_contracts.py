@@ -64,9 +64,10 @@ def _run_cli(*args: str) -> subprocess.CompletedProcess[str]:
 
 
 def _clone_arkhe_linux_contracts(tmp_path: Path) -> Path:
-    """Clona os 11 contratos ARKHE-LINUX/PCR e os schemas JSON para um repositório temporário."""
+    """Clona os contratos Markdown, os 3 JSONs de estado ARKHE-LINUX e os schemas JSON para um repositório temporário."""
     rel_paths = [
         *VERIFIER.ARKHE_LINUX_LOCK_CONTRACTS.keys(),
+        *VERIFIER.ARKHE_LINUX_STATE_JSON_LOCKS.keys(),
         VERIFIER.BOOT_RIM_SCHEMA_REL_PATH,
         VERIFIER.DNS_SCHEMA_REL_PATH,
         *VERIFIER.ADDITIONAL_DNS_SCHEMA_LOCKS.keys(),
@@ -126,6 +127,7 @@ def test_cli_self_test_and_check_locks_pass_under_python_O() -> None:
     assert checks["self_test"]["status"] == "PASS"
     assert checks["locks"]["status"] == "PASS"
     assert checks["locks"]["contracts_checked"] == 13
+    assert checks["locks"]["state_jsons_checked"] == 3
 
 
 def test_cli_boot_rim_bundle_conforms_to_official_schema(tmp_path: Path) -> None:
@@ -438,6 +440,140 @@ def test_cli_check_locks_fails_on_premature_promotion_token(tmp_path: Path) -> N
     proc = _run_cli("--check-locks", "--repo-root", str(fake_repo))
     assert proc.returncode != 0
     assert "IMPLEMENTATION=AUTHORIZED" in proc.stderr
+
+
+def test_cli_check_locks_covers_key_ceremony_and_uki_profile_fail_closed(tmp_path: Path) -> None:
+    """Teste consumidor sob python3 -O: mutações de trava ou promoções em KEY-CEREMONY-AND-UKI-PROFILE falham --check-locks."""
+    kcu_rel = Path("docs/contracts/ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1.md")
+    assert kcu_rel in VERIFIER.ARKHE_LINUX_LOCK_CONTRACTS
+
+    for lock_literal in VERIFIER.ARKHE_LINUX_LOCK_CONTRACTS[kcu_rel]:
+        fake_repo = _clone_arkhe_linux_contracts(tmp_path / f"rm_{lock_literal.replace('=', '_')}")
+        target = fake_repo / kcu_rel
+        original = target.read_text(encoding="utf-8")
+        target.write_text(original.replace(lock_literal, "LOCK_REMOVED"), encoding="utf-8")
+
+        proc = _run_cli("--check-locks", "--repo-root", str(fake_repo))
+        assert proc.returncode != 0, (
+            f"Remoção de {lock_literal} em {kcu_rel.as_posix()} deveria falhar --check-locks"
+        )
+        assert lock_literal in proc.stderr
+
+    for forbidden_token in (
+        "KEY_CEREMONY=EXECUTED",
+        "TRUST_ANCHORS=SELECTED",
+        "UKI_PROFILE=FROZEN",
+        "UKI_PROFILE=PROPOSED",
+    ):
+        fake_repo = _clone_arkhe_linux_contracts(
+            tmp_path / f"forb_{forbidden_token.replace('=', '_')}"
+        )
+        target = fake_repo / kcu_rel
+        target.write_text(
+            target.read_text(encoding="utf-8") + f"\n{forbidden_token}\n",
+            encoding="utf-8",
+        )
+
+        proc = _run_cli("--check-locks", "--repo-root", str(fake_repo))
+        assert proc.returncode != 0, (
+            f"Injeção de {forbidden_token} em {kcu_rel.as_posix()} deveria falhar --check-locks"
+        )
+        assert forbidden_token in proc.stderr
+
+
+@pytest.mark.parametrize(
+    ("json_rel", "locks_field", "lock_key", "mutated_value"),
+    [
+        (
+            Path("docs/contracts/arkhe-linux-baseline-status-v0.1.json"),
+            "lock_states",
+            "IMPLEMENTATION",
+            "AUTHORIZED",
+        ),
+        (
+            Path("docs/contracts/arkhe-linux-baseline-status-v0.1.json"),
+            "lock_states",
+            "FREEZE",
+            "AUTHORIZED",
+        ),
+        (
+            Path("docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json"),
+            "mandatory_locks",
+            "UKI_PROFILE",
+            "PROPOSED",
+        ),
+        (
+            Path("docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json"),
+            "mandatory_locks",
+            "UKI_PROFILE",
+            "FROZEN",
+        ),
+        (
+            Path("docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json"),
+            "mandatory_locks",
+            "KEY_CEREMONY",
+            "EXECUTED",
+        ),
+        (
+            Path("docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json"),
+            "mandatory_locks",
+            "TRUST_ANCHORS",
+            "SELECTED",
+        ),
+        (
+            Path("docs/contracts/arkhe-linux-governance-mac-bridge-v0.1.json"),
+            "epistemic_and_integration_locks",
+            "ARKHE_GOVERNANCE",
+            "IMPLEMENTED",
+        ),
+        (
+            Path("docs/contracts/arkhe-linux-governance-mac-bridge-v0.1.json"),
+            "epistemic_and_integration_locks",
+            "AGI_RUNTIME",
+            "INTEGRATED",
+        ),
+        (
+            Path("docs/contracts/arkhe-linux-governance-mac-bridge-v0.1.json"),
+            "epistemic_and_integration_locks",
+            "fail_closed_default",
+            False,
+        ),
+    ],
+)
+def test_cli_check_locks_fails_on_state_json_lock_mutations_under_python_O(
+    tmp_path: Path,
+    json_rel: Path,
+    locks_field: str,
+    lock_key: str,
+    mutated_value: Any,
+) -> None:
+    """Teste consumidor sob python3 -O: mutar ou remover travas nos 3 JSONs de estado falha --check-locks."""
+    # 1. Mutação de valor da trava
+    fake_repo_mut = _clone_arkhe_linux_contracts(tmp_path / "mutated")
+    target_mut = fake_repo_mut / json_rel
+    data_mut = json.loads(target_mut.read_text(encoding="utf-8"))
+    data_mut[locks_field][lock_key] = mutated_value
+    target_mut.write_text(json.dumps(data_mut, indent=2), encoding="utf-8")
+
+    proc_mut = _run_cli("--check-locks", "--repo-root", str(fake_repo_mut))
+    assert proc_mut.returncode != 0, (
+        f"Mutação {locks_field}.{lock_key}={mutated_value!r} em {json_rel.as_posix()} "
+        "deveria falhar --check-locks"
+    )
+    assert lock_key in proc_mut.stderr
+
+    # 2. Remoção da chave de trava
+    fake_repo_del = _clone_arkhe_linux_contracts(tmp_path / "deleted")
+    target_del = fake_repo_del / json_rel
+    data_del = json.loads(target_del.read_text(encoding="utf-8"))
+    del data_del[locks_field][lock_key]
+    target_del.write_text(json.dumps(data_del, indent=2), encoding="utf-8")
+
+    proc_del = _run_cli("--check-locks", "--repo-root", str(fake_repo_del))
+    assert proc_del.returncode != 0, (
+        f"Remoção de {locks_field}.{lock_key} em {json_rel.as_posix()} deveria falhar --check-locks"
+    )
+    assert lock_key in proc_del.stderr
 
 
 # ---------------------------------------------------------------------------

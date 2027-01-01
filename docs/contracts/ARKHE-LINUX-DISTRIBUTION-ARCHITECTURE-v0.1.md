@@ -11,7 +11,7 @@
 > - **Princípio Epistêmico (`AOS-I20`):** provar, não prometer — nenhuma propriedade de distribuição, build, boot ou imagem ISO é promovida de especificada para implementada ou homologada sem evidência reproduzível.
 > - **Manifesto Estruturado de Referência (Fase `F0`):** `docs/contracts/arkhe-linux-baseline-status-v0.1.json`
 > - **Loop Vinculado:** `DF6bLBQPcZw`
-> - **Próximo Documento Recomendado (após fechar arquitetura e matriz de hardware):** `ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1`
+> - **Estado dos Contratos Filhos de Boot (`§9.1` / `§12`):** `ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1`, `ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1`, `ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1` e `ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1` já materializados em rascunho normativo (`SPECIFIED_DRAFT`) e indexados na Seção 12 (próxima etapa: fechamento F0/F1 de `AL-B01..AL-B10`)
 > - **Travas Obrigatórias de Não-Autorização (`AL-L01..AL-L12` + travas de rascunho arquitetural):**
 >   - `ARTIFACT_STATUS=ARCHITECTURE_PROPOSAL`
 >   - `ARCHITECTURE=SPECIFIED_DRAFT`
@@ -115,7 +115,27 @@ A tabela abaixo fixa a base tecnológica **proposta** (`BASE_DISTRIBUTION=PROPOS
 | **Cadeia de suprimentos** | SBOM (`SPDX`/`CycloneDX`) e proveniência assinada | Todo artefato publicável exigirá geração de SBOM nos formatos `SPDX` e `CycloneDX`, assinatura criptográfica verificável e atestação de proveniência (`SBOM=NOT_GENERATED` na fase atual). |
 | **Exceção de build embarcado** | `Yocto/OpenEmbedded` exclusivo para `ARKHE-LINUX EDGE` | O sistema de build `Yocto/OpenEmbedded` é reservado **exclusivamente** para a variante `ARKHE-LINUX EDGE`, não substituindo `.deb` (`APT/DPKG`) em `DESKTOP`, `SERVER` ou `WSL`. |
 
-### 2.1 Separação Estrita da Baseline WSL `Ubuntu 24.04.5 LTS` (`NXocXGO8Ww4`)
+### 2.1 Registro Decisório da Base Upstream: `Ubuntu 26.04 LTS` (Superação de `RFC-0001` / `ADR-0003`)
+
+Esta subseção consolida, diretamente no contrato raiz (`0` arquivos novos), o registro decisório que fundamenta a proposta da distribuição base **`Ubuntu 26.04 LTS`** sobre o substrato oficial **`ARKHE-OS / LINUX-KERNEL-SUBSTRATE`**, superando formalmente o rascunho histórico `docs/rfcs/RFC-0001-ArkheOS-Distro.md` (`ADR-0003: Debian 13 (Trixie)`).
+
+- **Estado decisório e travas (*fail-closed*):** `BASE_DISTRIBUTION=PROPOSED`, `KERNEL_BASELINE=NOT_FROZEN`, `HARDWARE_TARGET=NOT_SELECTED`, `IMPLEMENTATION=NOT_AUTHORIZED`, `FREEZE=NOT_AUTHORIZED`.
+- **Forma de registro e *trade-off* explícito:** a decisão é registrada inline nesta subseção `§2.1` (preservando `0` arquivos novos no repositório) em vez de criar um artefato independente no padrão `docs/contracts/ADR-ARKHE-*.md`. Em conformidade com `AOS-I20`, o bloqueio **`AL-B01`** permanece **`BLOCKED`** até o fechamento da matriz de hardware (`x86_64`, futura `ARM64`, pesquisa `RISC-V`, TPM, IOMMU, UEFI) e dos critérios objetivos de congelamento (`AL-B01..AL-B10`).
+- **Contexto e superação formal de `RFC-0001` (`ADR-0003`):** o rascunho histórico `docs/rfcs/RFC-0001-ArkheOS-Distro.md` (`ADR-0003`) previa `Debian 13 (Trixie)` como base fechada. Com a consolidação da arquitetura em 5 variantes oficiais e 10 planos (`P1–P10`), a escolha histórica de `RFC-0001` foi formalmente superada (`SUPERSEDED`) pela proposta `Ubuntu 26.04 LTS` sem fork inicial de kernel.
+
+| Alternativa Avaliada | Classificação | Avaliação Técnica e Motivação (*Fail-Closed*) |
+| --- | --- | --- |
+| **`Ubuntu 26.04 LTS`** | **Proposta (`BASE_DISTRIBUTION=PROPOSED`)** | Janela LTS longa de correções de segurança upstream, ecossistema `.deb` (`APT/DPKG`) maduro, kernel Linux LTS mantido pela distribuição base **sem fork inicial**, `systemd` nativo, amplo suporte de drivers para `x86_64` (com trilha futura `ARM64`) e viabilidade de política MAC única `SELinux enforcing` (com AppArmor desativado) + cadeia de suprimentos verificável (`packages.arkhe.computer`, SBOM `SPDX`/`CycloneDX`). |
+| **`Debian 13 (Trixie)` (`RFC-0001` / `ADR-0003`)** | **Superada (`SUPERSEDED`)** | Mantém ecossistema `.deb`, mas fica formalmente superada por `Ubuntu 26.04 LTS` em função da janela LTS padronizada e do alinhamento de suporte upstream para o ciclo operacional alvo do `ARKHE-LINUX`. |
+| **`Alpine` / `NixOS` / `Fedora Silverblue`** | **Descartadas como base principal** | Descartadas para as variantes `DESKTOP`, `SERVER` e `WSL` por divergirem do requisito de empacotamento `.deb` (`APT/DPKG`), `systemd` padrão e ecossistema de drivers/manutenção sem fork inicial de kernel. |
+| **`Yocto/OpenEmbedded`** | **Exceção exclusiva (`ARKHE-LINUX EDGE`)** | Reservado **exclusivamente** para a variante embarcada `ARKHE-LINUX EDGE`, sem substituir `.deb` (`APT/DPKG`) em `DESKTOP`, `SERVER` ou `WSL`. |
+
+- **Consequências e fronteiras obrigatórias:**
+  1. **Absorção contínua de CVEs sem fork inicial:** o kernel permanece alinhado à linha LTS suportada por `Ubuntu 26.04 LTS` sobre `ARKHE-OS / LINUX-KERNEL-SUBSTRATE` (`KERNEL_BASELINE=NOT_FROZEN`).
+  2. **Política MAC única (`SELinux enforcing` sem AppArmor):** a adoção de `Ubuntu 26.04 LTS` impõe a desativação integral de AppArmor (perfil padrão upstream) e a homologação formal prévia de `SELinux enforcing` antes de qualquer uso em produção (`AL-I07`, `AL-B04`), sendo vedada a convivência paralela AppArmor + SELinux.
+  3. **Preservação da baseline WSL `Ubuntu 24.04.5 LTS` (`NXocXGO8Ww4`):** esta decisão não substitui, não altera e não invalida o ambiente fechado `ARKHE-WIN11-WSL2-E1-001`, detalhado na subseção `§2.2`.
+
+### 2.2 Separação Estrita da Baseline WSL `Ubuntu 24.04.5 LTS` (`NXocXGO8Ww4`)
 
 Para preservar a disciplina de Fonte Única da Verdade (SSOT) e evitar colisão entre trilhas paralelas em `rafael-arkhe/arkhe-os`:
 
@@ -288,9 +308,10 @@ A evolução da distribuição Arkhe Linux obedece a **7 fases sequenciais (`F0`
 | `F5` | **Integração isolada do `AGI.go Runtime`** | Integração opcional e estritamente contida do plano `P8` (`AGI.go Runtime`), provando que a remoção ou quarentena da AGI não afeta boot, segurança ou recuperação. | Evidência empírica de contenção *fail-closed* e preservação de `AL-I01..AL-I12`. |
 | `F6` | **Homologação de segurança e freeze controlado** | Auditoria independente de segurança, verificação completa dos 14 vetores `AL-T01..AL-T14`, fechamento de todos os bloqueios `AL-B01..AL-B10` e decisão formal de freeze. | Emissão de relatório de homologação verificável autorizando a remoção controlada das travas de não-autorização. |
 
-### 9.1 Próximo Documento Recomendado
+### 9.1 Estado dos Contratos F0 Materializados e Próximos Passos Recomendados
 
-- Após fechar esta arquitetura (`ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1`) e a matriz de hardware alvo, o **próximo documento recomendado** é obrigatoriamente **`ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1`**, responsável por formalizar a cadeia de inicialização, medições, verificação de integridade e critérios *fail-closed* dos planos `P1` e `P2`.
+- O documento **`ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1`** — inicialmente previsto como próximo passo após o rascunho desta arquitetura — **já se encontra materializado em rascunho normativo (`SPECIFIED_DRAFT`) e indexado na Seção 12**, juntamente com os artefatos complementares de Boot e Segurança **`ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1`**, **`ARKHE-LINUX-BOOT-RIM-v0.1.schema.json`**, **`ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1`**, **`ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1`**, os **5 contratos DNS**, **`ARKHE-LINUX-GOVERNANCE-AND-MAC-POLICY-CONTRACT-v0.1`** e **`ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1`** (todos preservando `IMPLEMENTATION=NOT_AUTHORIZED` e `FREEZE=NOT_AUTHORIZED`).
+- Os **próximos passos recomendados** para fechamento das Fases `F0`/`F1` (antes de qualquer destravamento de implementação ou congelamento) são: fechar formalmente a matriz de hardware alvo (`AL-B01`, com o registro decisório `Ubuntu 26.04 LTS` consolidado em `§2.1`), concluir os documentos pré-implementação do kernel (`KDOC-01..KDOC-16`, `AL-B02`), congelar o perfil TPM/PCR `x86_64` (`AL-B03`) e homologar a política MAC única `SELinux enforcing` (`AL-B04`), preservando o espelho atualizado em `docs/contracts/arkhe-linux-baseline-status-v0.1.json`.
 
 ---
 
@@ -301,7 +322,7 @@ Enquanto qualquer um dos **10 bloqueios explícitos** abaixo permanecer aberto (
 <!-- BEGIN: AL-BLOCKERS -->
 | ID | Bloqueio para Promoção | Critério Objetivo de Fechamento | Dependências | Status |
 | --- | --- | --- | --- | --- |
-| `AL-B01` | **Matriz de hardware, arquiteturas e ADR da base upstream não fechados** | Formalizar requisitos mínimos de hardware (`x86_64`, futura `ARM64`, pesquisa `RISC-V`, TPM, IOMMU, UEFI) e publicar ADR versionado sobre `Ubuntu 26.04 LTS`, superando definitivamente escolhas históricas de `RFC-0001`. | `AL-I09`, `KDOC-01` | `BLOCKED` |
+| `AL-B01` | **Matriz de hardware, arquiteturas e ADR da base upstream não fechados** | Formalizar requisitos mínimos de hardware (`x86_64`, futura `ARM64`, pesquisa `RISC-V`, TPM, IOMMU, UEFI) e encerrar critérios formais de congelamento da base `Ubuntu 26.04 LTS` (registro decisório incorporado em `§2.1` superando `RFC-0001` / `ADR-0003`, sem gerar arquivo ADR independente). | `AL-I09`, `KDOC-01` | `BLOCKED` |
 | `AL-B02` | **Contrato de integridade de boot e documentos pré-implementação do kernel não concluídos** | Aprovar `ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1` cobrindo `P1`, `P2` e transição para `ARKHE-RECOVERY`, e concluir `KDOC-01..KDOC-16` / `AK-PD-01..AK-PD-15`. | `P1`, `P2`, `AL-I01` | `BLOCKED` |
 | `AL-B03` | **Base `Ubuntu 26.04 LTS`, linha de kernel e raiz de confiança não congeladas** | Congelar formalmente versão exata, política de suporte do kernel sem fork inicial (`KERNEL_BASELINE=NOT_FROZEN`) e perfil de firmware/medição (`AOS-HW-001`, `AOS-BOOT-001`). | `P1`, `P3`, `AL-L08` | `BLOCKED` |
 | `AL-B04` | **Política MAC `SELinux enforcing` e pipeline de build reproduzível não homologados** | Homologar integralmente a política única `SELinux enforcing` (com AppArmor desativado) e validar toolchain fixada, `SOURCE_DATE_EPOCH` e build reproduzível bit-a-bit antes de destravar `BUILD_PIPELINE=NOT_IMPLEMENTED`. | `P4`, `P6`, `AL-I07`, `AL-I09` | `BLOCKED` |
@@ -324,9 +345,9 @@ A auditoria baseline registrada em `rafael-arkhe/arkhe-os@be35fb4` (e refletida 
 
 ---
 
-## 12. Índice Normativo dos Contratos Filhos (`ARKHE-LINUX` — Boot + RIM, 5 DNS, Governança/MAC e Empacotamento)
+## 12. Índice Normativo dos Contratos Filhos (`ARKHE-LINUX` — Boot + RIM + PCR Profile + Cerimônia de Chaves/UKI, 5 DNS, Governança/MAC e Empacotamento)
 
-Este documento atua como especificação-raiz da distribuição `ARKHE-LINUX` na Fase `F0`, subordinando e indexando os contratos filhos normativos abaixo (todos preservando `IMPLEMENTATION=NOT_AUTHORIZED` e `FREEZE=NOT_AUTHORIZED` até fechamento dos respectivos bloqueios):
+Este documento atua como especificação-raiz da distribuição `ARKHE-LINUX` na Fase `F0` (incluindo o registro decisório da base `Ubuntu 26.04 LTS` em `§2.1`), subordinando e indexando os contratos filhos normativos abaixo em sincronia com `docs/contracts/arkhe-linux-baseline-status-v0.1.json` (todos preservando `IMPLEMENTATION=NOT_AUTHORIZED` e `FREEZE=NOT_AUTHORIZED` até fechamento dos respectivos bloqueios):
 
 <!-- BEGIN: AL-CHILD-CONTRACTS -->
 | Domínio | Identificador do Contrato Filho | Caminho Canônico | Artefato JSON / Vínculo Associado |

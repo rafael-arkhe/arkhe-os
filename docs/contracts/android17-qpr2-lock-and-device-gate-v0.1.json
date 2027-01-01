@@ -79,6 +79,8 @@
     "pr2_deferred_scope": {
       "homologation_envelope_schema_path": "docs/contracts/android17-homologation-envelope-v0.1.schema.json",
       "homologation_envelope_schema_id": "https://arkhe.computer/schemas/aos/android17/v0.1/android17-homologation-envelope-v0.1.schema.json",
+      "homologation_envelope_verifier_path": "scripts/verify_android17_homologation_envelope.py",
+      "homologation_envelope_verifier_cli": "python3 -O scripts/verify_android17_homologation_envelope.py --self-test --json",
       "read_only_aos_homologation_package_schema": "docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json",
       "read_only_aos_owner_loop": "dHi93Ie89Sc",
       "aaca_handoff_loop_id": "u9d5cRrs1Gw",

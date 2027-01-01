@@ -36,8 +36,9 @@ pub use crate::catalog::{
     ToolAnnotations, ToolDefinition,
 };
 pub use crate::guarded_effect_adapter::{
-    ExecutionBrokerEffectAdapter, GuardedDispatchOutcome, GuardedExternalEffectAdapter,
-    GuardedExternalEffectBundle, GuardedExternalEffectError,
+    ClassifiedEffectDispatch, EffectProtectionClass, ExecutionBrokerEffectAdapter,
+    GuardedDispatchOutcome, GuardedExternalEffectAdapter, GuardedExternalEffectBundle,
+    GuardedExternalEffectError, ProtectedExternalEffectRequest,
     ERROR_CODE_USF_GUARDED_DISPATCH_DENIED,
 };
 use crate::rpc_runtime_client::SubmitWorkDispatchError;

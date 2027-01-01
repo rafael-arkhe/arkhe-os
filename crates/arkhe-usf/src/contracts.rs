@@ -158,6 +158,18 @@ pub enum UsfError {
 
     #[error("ECON_ISOLATION_VIOLATION: {detail}")]
     EconIsolationViolation { detail: String },
+
+    #[error("BYPASS_ATTEMPT_DENIED: {detail}")]
+    BypassAttemptDenied { detail: String },
+
+    #[error("TARGET_AUTH_REJECTED: {detail}")]
+    TargetAuthRejected { detail: String },
+
+    #[error("REVOKED_AT_USE: {detail}")]
+    RevokedAtUse { detail: String },
+
+    #[error("LEDGER_PERSISTENCE_FAILURE: {detail}")]
+    LedgerPersistenceFailure { detail: String },
 }
 
 /// Planos arquiteturais da Universal Systems Foundry (`P0..P7`, `T`).
@@ -3525,4 +3537,104 @@ pub fn evaluate_hardware_promotion_fail_closed(
             "Artefato físico calibrado '{trimmed_id}' aprovado no portão {FC_10_INVARIANT_ID} sob {USF_POLICY_AUTHORITY_ID}"
         ),
     }
+}
+
+// -----------------------------------------------------------------------------
+// Contrato e Schema do Manifesto Executável `ADV-SA-01..ADV-SA-14` (`P4-R5`)
+// -----------------------------------------------------------------------------
+
+/// Versão fechada do schema do manifesto adversarial `ADV-SA-01..ADV-SA-14` (`P4-R5`).
+pub const SCHEMA_ADV_SA_MANIFEST_V0_1: &str = "arkhe.standalone.adv-sa.manifest.v0.1";
+
+/// Caminho relativo canônico do manifesto `ADV-SA-01..ADV-SA-14` em `rafael-arkhe/arkhe-os`.
+pub const ADV_SA_MANIFEST_RELATIVE_PATH: &str =
+    "docs/contracts/arkhe-standalone-adv-sa-manifest-v0.1.json";
+
+/// Repositório proprietário local verificado pelo agregador em `arkhe-os`.
+pub const ADV_SA_LOCAL_OWNER_REPO: &str = "rafael-arkhe/arkhe-os";
+
+/// Lista exaustiva e ordenada dos 14 identificadores adversariais `ADV-SA-01..ADV-SA-14`.
+pub const ADV_SA_CANONICAL_IDS: [&str; 14] = [
+    "ADV-SA-01",
+    "ADV-SA-02",
+    "ADV-SA-03",
+    "ADV-SA-04",
+    "ADV-SA-05",
+    "ADV-SA-06",
+    "ADV-SA-07",
+    "ADV-SA-08",
+    "ADV-SA-09",
+    "ADV-SA-10",
+    "ADV-SA-11",
+    "ADV-SA-12",
+    "ADV-SA-13",
+    "ADV-SA-14",
+];
+
+/// Situação epistêmica de cobertura de um cenário `ADV-SA-*` no manifesto executável (`P4-R5`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum AdvSaCoverageStatus {
+    /// Cenário pertencente a `rafael-arkhe/arkhe-os`, respaldado por testes reais verificados em disco.
+    CoveredLocal,
+    /// Cenário cuja superfície de runtime reside em outro repositório (sem fabricação de teste local).
+    ExternalRepoScope,
+}
+
+/// Referência verificável a um teste real existente no repositório `rafael-arkhe/arkhe-os`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdvSaTestRef {
+    pub crate_name: String,
+    pub test_file: String,
+    pub test_name: String,
+}
+
+/// Entrada fechada de um cenário adversarial `ADV-SA-01..ADV-SA-14` no manifesto executável.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdvSaScenarioEntry {
+    pub adversarial_id: String,
+    pub invariant_id: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p2_error_code: Option<arkhe_os_wormgraph::P2FailClosedErrorCode>,
+    pub owner_repo: String,
+    pub coverage_status: AdvSaCoverageStatus,
+    pub test_refs: Vec<AdvSaTestRef>,
+}
+
+/// Manifesto fechado `ADV-SA-01..ADV-SA-14` para agregação e auditoria executável (`P4-R5`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdvSaManifest {
+    pub schema_version: String,
+    pub plan_ref: String,
+    pub remediation_id: String,
+    pub owner_repo: String,
+    pub scenarios: Vec<AdvSaScenarioEntry>,
+}
+
+/// Relatório determinístico emitido pelo agregador executável do manifesto `ADV-SA-01..ADV-SA-14`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdvSaAggregationReport {
+    pub schema_version: String,
+    pub remediation_id: String,
+    pub total_scenarios: usize,
+    pub covered_local_count: usize,
+    pub external_repo_count: usize,
+    pub verified_test_refs_count: usize,
+    pub p2_codes_covered: Vec<arkhe_os_wormgraph::P2FailClosedErrorCode>,
+}
+
+/// Interface normativa do verificador/agregador *fail-closed* do manifesto `ADV-SA-01..ADV-SA-14`.
+pub trait AdvSaManifestVerifier: Send + Sync {
+    /// Valida o manifesto contra a árvore real do repositório em `repo_root`, falhando em modo
+    /// *fail-closed* caso algum ID `ADV-SA-01..ADV-SA-14`, código P2 ou teste referenciado falte.
+    fn verify_manifest(
+        &self,
+        manifest: &AdvSaManifest,
+        repo_root: &std::path::Path,
+    ) -> Result<AdvSaAggregationReport, UsfError>;
 }

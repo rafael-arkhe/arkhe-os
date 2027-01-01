@@ -21,6 +21,91 @@ const OUTCOME_SIGNING_DOMAIN: &[u8] = b"ARKHE/AOS-EFFECT/OUTCOME-REPORT/v1\0";
 /// Contexto explícito de domínio FIPS 204 para assinaturas híbridas/PQC de `OutcomeReport`.
 pub const AOS_EFFECT_PQC_FIPS204_CONTEXT: &[u8] = b"ARKHE/AOS-EFFECT/OUTCOME-REPORT/PQC/v1";
 
+/// Código canônico P2 para tentativa de bypass do funil de autorização/broker (`P4-R5`).
+pub const P2_CODE_BYPASS_ATTEMPT_DENIED: &str = "BYPASS_ATTEMPT_DENIED";
+/// Código canônico P2 para rejeição de *Target-Side Authorization* (`P4-R5`).
+pub const P2_CODE_TARGET_AUTH_REJECTED: &str = "TARGET_AUTH_REJECTED";
+/// Código canônico P2 para revogação no momento do uso / TOCTOU (`P4-R5`).
+pub const P2_CODE_REVOKED_AT_USE: &str = "REVOKED_AT_USE";
+/// Código canônico P2 para violação do isolamento econômico `ECON -.-> V4` (`P4-R5`).
+pub const P2_CODE_ECON_ISOLATION_VIOLATION: &str = "ECON_ISOLATION_VIOLATION";
+/// Código canônico P2 para falha de persistência durável no ledger (`P4-R5`).
+pub const P2_CODE_LEDGER_PERSISTENCE_FAILURE: &str = "LEDGER_PERSISTENCE_FAILURE";
+
+/// Taxonomia fechada dos 5 códigos literais *fail-closed* do contrato P2 (`P4-R5`).
+///
+/// Serializa e formata (`Display` / `serde`) exatamente nos identificadores literais
+/// `BYPASS_ATTEMPT_DENIED`, `TARGET_AUTH_REJECTED`, `REVOKED_AT_USE`,
+/// `ECON_ISOLATION_VIOLATION` e `LEDGER_PERSISTENCE_FAILURE`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum P2FailClosedErrorCode {
+    /// Tentativa de contornar o `ExecutionBroker` / `ActionGate`.
+    BypassAttemptDenied,
+    /// Rejeição de *Target-Side Authorization* (recurso alvo, parâmetros ou identidade de processo).
+    TargetAuthRejected,
+    /// Autorização, capacidade ou efeito revogado no momento do uso (TOCTOU).
+    RevokedAtUse,
+    /// Violação da fronteira constitucional de isolamento econômico (`ECON -.-> V4`).
+    EconIsolationViolation,
+    /// Falha de persistência durável (`fsync` / `INTENT_DURABLE`) no ledger de efeitos.
+    LedgerPersistenceFailure,
+}
+
+impl P2FailClosedErrorCode {
+    /// Lista exaustiva dos 5 códigos canônicos literais do contrato P2.
+    pub const ALL: [P2FailClosedErrorCode; 5] = [
+        Self::BypassAttemptDenied,
+        Self::TargetAuthRejected,
+        Self::RevokedAtUse,
+        Self::EconIsolationViolation,
+        Self::LedgerPersistenceFailure,
+    ];
+
+    /// Retorna a representação literal canônica `SCREAMING_SNAKE_CASE` do código P2.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::BypassAttemptDenied => P2_CODE_BYPASS_ATTEMPT_DENIED,
+            Self::TargetAuthRejected => P2_CODE_TARGET_AUTH_REJECTED,
+            Self::RevokedAtUse => P2_CODE_REVOKED_AT_USE,
+            Self::EconIsolationViolation => P2_CODE_ECON_ISOLATION_VIOLATION,
+            Self::LedgerPersistenceFailure => P2_CODE_LEDGER_PERSISTENCE_FAILURE,
+        }
+    }
+}
+
+impl fmt::Display for P2FailClosedErrorCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl std::str::FromStr for P2FailClosedErrorCode {
+    type Err = String;
+
+    fn from_str(raw: &str) -> Result<Self, Self::Err> {
+        match raw {
+            P2_CODE_BYPASS_ATTEMPT_DENIED => Ok(Self::BypassAttemptDenied),
+            P2_CODE_TARGET_AUTH_REJECTED => Ok(Self::TargetAuthRejected),
+            P2_CODE_REVOKED_AT_USE => Ok(Self::RevokedAtUse),
+            P2_CODE_ECON_ISOLATION_VIOLATION => Ok(Self::EconIsolationViolation),
+            P2_CODE_LEDGER_PERSISTENCE_FAILURE => Ok(Self::LedgerPersistenceFailure),
+            other => Err(format!(
+                "código de erro P2 desconhecido (rejeitado fail-closed): '{other}'"
+            )),
+        }
+    }
+}
+
+/// Envelope estruturado fechado para serialização de erros *fail-closed* do contrato P2 (`P4-R5`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct P2FailClosedErrorEnvelope {
+    pub code: P2FailClosedErrorCode,
+    pub detail: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Record {
     pub id: u64,
@@ -330,6 +415,12 @@ pub enum EffectLedgerError {
 
     #[error("AOS-EFFECT-E009: falha de persistência durável no ledger: {detail}")]
     StorageFailure { detail: String },
+
+    #[error("LEDGER_PERSISTENCE_FAILURE: falha de persistência durável no ledger: {detail}")]
+    LedgerPersistenceFailure { detail: String },
+
+    #[error("REVOKED_AT_USE: efeito '{effect_id}' revogado no momento do uso: {detail}")]
+    RevokedAtUse { effect_id: String, detail: String },
 }
 
 /// Registro imutável inicial de intenção de efeito (`EFF-G0-02`, `AOS-I06`).

@@ -1018,6 +1018,58 @@ pub fn verify_usf_fhs_policy_report(
     }
 }
 
+/// Constrói um [`VerifyReport`] *fail-closed* para a fronteira de isolamento econômico
+/// `FC-07` (`ADV-SA-09` / `SA-I09`: `RESOURCE_PROVISIONING_ONLY` e `vote_weight == 0`).
+#[must_use]
+pub fn verify_usf_econ_isolation_report(payload: &arkhe_usf::EconomicPayload) -> VerifyReport {
+    let report = arkhe_usf::evaluate_economic_isolation_fail_closed(payload);
+    let record_hash = blake3::hash(
+        format!(
+            "usf-fc07:{}:{:?}:{:?}:{}:{}",
+            report.payload_id,
+            report.domain,
+            report.target_surface,
+            report.effective_vote_weight,
+            report.accepted
+        )
+        .as_bytes(),
+    )
+    .to_hex()
+    .to_string();
+
+    if report.accepted {
+        VerifyReport {
+            status: "VERIFIED".to_string(),
+            artifact: report.payload_id,
+            record_hash,
+            exit_code: VerifyExitCode::Verified.as_u8(),
+            gates: vec![GateReport {
+                gate_id: 0,
+                name: "USF-FC-07".to_string(),
+                status: "VERIFIED".to_string(),
+                code: arkhe_usf::RESOURCE_PROVISIONING_ONLY.to_string(),
+                message: report.detail,
+            }],
+        }
+    } else {
+        VerifyReport {
+            status: "FAILED".to_string(),
+            artifact: report.payload_id,
+            record_hash,
+            exit_code: VerifyExitCode::MalformedInput.as_u8(),
+            gates: vec![GateReport {
+                gate_id: 0,
+                name: "USF-FC-07".to_string(),
+                status: "FAILED".to_string(),
+                code: report
+                    .error_code
+                    .unwrap_or_else(|| arkhe_usf::ECON_ISOLATION_VIOLATION.to_string()),
+                message: report.detail,
+            }],
+        }
+    }
+}
+
 #[cfg(test)]
 mod usf_verify_tests {
     use super::*;
@@ -1060,5 +1112,31 @@ mod usf_verify_tests {
         assert_eq!(fhs_denied.status, "FAILED");
         assert_ne!(fhs_denied.exit_code, 0);
         assert_eq!(fhs_denied.gates[0].code, "USF_FHS_DENIED");
+    }
+
+    #[test]
+    fn usf_econ_isolation_report_rejects_vote_weight_and_governance_influence() {
+        let valid = arkhe_usf::EconomicPayload {
+            payload_id: "bill-verify-01".to_string(),
+            source_loop_id: arkhe_usf::ECON_BILLING_LOOP_ID.to_string(),
+            domain: arkhe_usf::EconomicPayloadDomain::Billing,
+            isolation_tag: Some(arkhe_usf::RESOURCE_PROVISIONING_ONLY.to_string()),
+            vote_weight: 0,
+            target_surface: arkhe_usf::GovernanceTargetSurface::ResourceProvisioning,
+            resource_units: 100,
+        };
+        let ok = verify_usf_econ_isolation_report(&valid);
+        assert_eq!(ok.status, "VERIFIED");
+        assert_eq!(ok.exit_code, 0);
+        assert_eq!(ok.gates[0].code, arkhe_usf::RESOURCE_PROVISIONING_ONLY);
+
+        let mut leak = valid.clone();
+        leak.vote_weight = 7;
+        leak.target_surface = arkhe_usf::GovernanceTargetSurface::L10Quorum;
+        let denied = verify_usf_econ_isolation_report(&leak);
+        assert_eq!(denied.status, "FAILED");
+        assert_ne!(denied.exit_code, 0);
+        assert_eq!(denied.gates[0].code, arkhe_usf::ECON_ISOLATION_VIOLATION);
+        assert!(denied.gates[0].message.contains("effective_vote_weight=0"));
     }
 }

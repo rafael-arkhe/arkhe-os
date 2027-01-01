@@ -12,6 +12,8 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::contracts::UsfError;
+
 /// Tag normativa obrigatória de isolamento econômico (`ECON -.-> V4` / `SA-I09` / `FC-07`).
 pub const RESOURCE_PROVISIONING_ONLY: &str = "RESOURCE_PROVISIONING_ONLY";
 
@@ -179,4 +181,172 @@ pub trait EconomicIsolationGate: Send + Sync {
 
     /// Retorna o peso de voto efetivo na fronteira `ECON -.-> V4` (invariante constitucional `0`).
     fn effective_vote_weight(&self, payload: &EconomicPayload) -> u64;
+}
+
+impl EconIsolationError {
+    /// Retorna o código de erro canônico `ECON_ISOLATION_VIOLATION`.
+    #[must_use]
+    pub const fn code(&self) -> &'static str {
+        ECON_ISOLATION_VIOLATION
+    }
+
+    /// Retorna o peso de voto efetivo garantido em modo *fail-closed* (sempre `0`).
+    #[must_use]
+    pub const fn effective_vote_weight(&self) -> u64 {
+        match self {
+            Self::NonZeroVoteWeight {
+                effective_vote_weight,
+                ..
+            }
+            | Self::MissingOrInvalidIsolationTag {
+                effective_vote_weight,
+                ..
+            }
+            | Self::ForbiddenGovernanceInfluence {
+                effective_vote_weight,
+                ..
+            }
+            | Self::InvalidPayloadMetadata {
+                effective_vote_weight,
+                ..
+            } => *effective_vote_weight,
+        }
+    }
+}
+
+impl From<EconIsolationError> for UsfError {
+    fn from(err: EconIsolationError) -> Self {
+        let rendered = err.to_string();
+        let detail = rendered
+            .strip_prefix("ECON_ISOLATION_VIOLATION: ")
+            .unwrap_or(&rendered)
+            .to_string();
+        Self::EconIsolationViolation { detail }
+    }
+}
+
+/// Implementação estrita e *fail-closed* de [`EconomicIsolationGate`] para a fronteira `FC-07`.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct StrictEconomicIsolationGate;
+
+impl StrictEconomicIsolationGate {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self
+    }
+}
+
+impl EconomicIsolationGate for StrictEconomicIsolationGate {
+    fn enforce_economic_isolation(
+        &self,
+        payload: &EconomicPayload,
+    ) -> Result<EconomicIsolationReceipt, EconIsolationError> {
+        if payload.payload_id.trim().is_empty() || payload.source_loop_id.trim().is_empty() {
+            return Err(EconIsolationError::InvalidPayloadMetadata {
+                payload_id: payload.payload_id.clone(),
+                detail: "payload_id e source_loop_id são obrigatórios".to_string(),
+                effective_vote_weight: ECON_VOTE_WEIGHT_INVARIANT,
+            });
+        }
+
+        if payload.vote_weight != ECON_VOTE_WEIGHT_INVARIANT {
+            return Err(EconIsolationError::NonZeroVoteWeight {
+                payload_id: payload.payload_id.clone(),
+                domain: payload.domain,
+                attempted_vote_weight: payload.vote_weight,
+                effective_vote_weight: ECON_VOTE_WEIGHT_INVARIANT,
+            });
+        }
+
+        if payload.isolation_tag.as_deref() != Some(RESOURCE_PROVISIONING_ONLY) {
+            return Err(EconIsolationError::MissingOrInvalidIsolationTag {
+                payload_id: payload.payload_id.clone(),
+                domain: payload.domain,
+                received_tag: payload.isolation_tag.clone(),
+                expected_tag: RESOURCE_PROVISIONING_ONLY.to_string(),
+                effective_vote_weight: ECON_VOTE_WEIGHT_INVARIANT,
+            });
+        }
+
+        if payload.target_surface != GovernanceTargetSurface::ResourceProvisioning {
+            return Err(EconIsolationError::ForbiddenGovernanceInfluence {
+                payload_id: payload.payload_id.clone(),
+                domain: payload.domain,
+                target_surface: payload.target_surface,
+                effective_vote_weight: ECON_VOTE_WEIGHT_INVARIANT,
+            });
+        }
+
+        Ok(EconomicIsolationReceipt {
+            schema_version: SCHEMA_ECON_ISOLATION_VERDICT_V1.to_string(),
+            contract_id: ECON_ISOLATION_CONTRACT_ID.to_string(),
+            payload_id: payload.payload_id.clone(),
+            source_loop_id: payload.source_loop_id.clone(),
+            domain: payload.domain,
+            isolation_tag: RESOURCE_PROVISIONING_ONLY.to_string(),
+            effective_vote_weight: ECON_VOTE_WEIGHT_INVARIANT,
+            target_surface: payload.target_surface,
+            allowed: true,
+        })
+    }
+
+    fn evaluate_economic_isolation(&self, payload: &EconomicPayload) -> EconomicIsolationReport {
+        build_economic_isolation_report(payload, self.enforce_economic_isolation(payload))
+    }
+
+    fn effective_vote_weight(&self, _payload: &EconomicPayload) -> u64 {
+        ECON_VOTE_WEIGHT_INVARIANT
+    }
+}
+
+pub(crate) fn build_economic_isolation_report(
+    payload: &EconomicPayload,
+    result: Result<EconomicIsolationReceipt, EconIsolationError>,
+) -> EconomicIsolationReport {
+    match result {
+        Ok(receipt) => EconomicIsolationReport {
+            schema_version: SCHEMA_ECON_ISOLATION_VERDICT_V1.to_string(),
+            contract_id: ECON_ISOLATION_CONTRACT_ID.to_string(),
+            payload_id: receipt.payload_id,
+            domain: receipt.domain,
+            isolation_tag: Some(receipt.isolation_tag),
+            attempted_vote_weight: payload.vote_weight,
+            effective_vote_weight: ECON_VOTE_WEIGHT_INVARIANT,
+            target_surface: receipt.target_surface,
+            accepted: true,
+            error_code: None,
+            detail: format!(
+                "payload econômico aprovado estritamente como {RESOURCE_PROVISIONING_ONLY} (effective_vote_weight=0)"
+            ),
+        },
+        Err(err) => EconomicIsolationReport {
+            schema_version: SCHEMA_ECON_ISOLATION_VERDICT_V1.to_string(),
+            contract_id: ECON_ISOLATION_CONTRACT_ID.to_string(),
+            payload_id: payload.payload_id.clone(),
+            domain: payload.domain,
+            isolation_tag: payload.isolation_tag.clone(),
+            attempted_vote_weight: payload.vote_weight,
+            effective_vote_weight: err.effective_vote_weight(),
+            target_surface: payload.target_surface,
+            accepted: false,
+            error_code: Some(err.code().to_string()),
+            detail: err.to_string(),
+        },
+    }
+}
+
+/// Valida um [`EconomicPayload`] na fronteira `FC-07` em modo *fail-closed* sem estado.
+pub fn enforce_economic_isolation_fail_closed(
+    payload: &EconomicPayload,
+) -> Result<EconomicIsolationReceipt, EconIsolationError> {
+    StrictEconomicIsolationGate.enforce_economic_isolation(payload)
+}
+
+/// Avalia um [`EconomicPayload`] na fronteira `FC-07` retornando relatório *fail-closed*
+/// com `effective_vote_weight == 0`.
+#[must_use]
+pub fn evaluate_economic_isolation_fail_closed(
+    payload: &EconomicPayload,
+) -> EconomicIsolationReport {
+    StrictEconomicIsolationGate.evaluate_economic_isolation(payload)
 }

@@ -21,6 +21,11 @@ use crate::contracts::{
     SecurityControlVerdict, SecurityException, TrustZone, UsfError, SCHEMA_FS_POLICY_DECISION_V1,
     SCHEMA_FS_POLICY_REVOCATION_V1, SCHEMA_SEC_BASELINE_VERDICT_V1, SCHEMA_SEC_EXCEPTION_V1,
 };
+use crate::econ_isolation::{
+    build_economic_isolation_report, EconIsolationError, EconomicIsolationGate,
+    EconomicIsolationReceipt, EconomicIsolationReport, EconomicPayload,
+    StrictEconomicIsolationGate, ECON_VOTE_WEIGHT_INVARIANT,
+};
 use crate::security_baseline_eval::evaluate_single_control;
 
 pub use crate::contracts::SCHEMA_POLICY_DECISION_V1;
@@ -833,6 +838,16 @@ impl PolicyEngine {
         })
     }
 
+    /// Aplica a fronteira de isolamento econômico *fail-closed* (`FC-07` / `ADV-SA-09`),
+    /// retornando [`UsfError::EconIsolationViolation`] diante de qualquer violação.
+    pub fn enforce_economic_isolation_payload(
+        &self,
+        payload: &EconomicPayload,
+    ) -> Result<EconomicIsolationReceipt, UsfError> {
+        <Self as EconomicIsolationGate>::enforce_economic_isolation(self, payload)
+            .map_err(UsfError::from)
+    }
+
     fn finalize_decision(
         &self,
         decision_id: String,
@@ -855,6 +870,33 @@ impl PolicyEngine {
         };
         decision.decision_digest = compute_decision_digest(&decision)?;
         Ok(decision)
+    }
+}
+
+impl EconomicIsolationGate for PolicyEngine {
+    fn enforce_economic_isolation(
+        &self,
+        payload: &EconomicPayload,
+    ) -> Result<EconomicIsolationReceipt, EconIsolationError> {
+        let receipt = StrictEconomicIsolationGate.enforce_economic_isolation(payload)?;
+        if !self.is_connected() {
+            return Err(EconIsolationError::InvalidPayloadMetadata {
+                payload_id: payload.payload_id.clone(),
+                detail:
+                    "PolicyEngine desconectado: avaliação econômica FC-07 bloqueada fail-closed"
+                        .to_string(),
+                effective_vote_weight: ECON_VOTE_WEIGHT_INVARIANT,
+            });
+        }
+        Ok(receipt)
+    }
+
+    fn evaluate_economic_isolation(&self, payload: &EconomicPayload) -> EconomicIsolationReport {
+        build_economic_isolation_report(payload, self.enforce_economic_isolation(payload))
+    }
+
+    fn effective_vote_weight(&self, _payload: &EconomicPayload) -> u64 {
+        ECON_VOTE_WEIGHT_INVARIANT
     }
 }
 

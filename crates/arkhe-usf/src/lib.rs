@@ -87,11 +87,12 @@ pub use crate::contracts::{
     USF_FREEZE_GATE_CODE, USF_FREEZE_GATE_LABEL, USF_POLICY_AUTHORITY_ID,
 };
 pub use crate::econ_isolation::{
+    enforce_economic_isolation_fail_closed, evaluate_economic_isolation_fail_closed,
     EconIsolationError, EconomicIsolationGate, EconomicIsolationReceipt, EconomicIsolationReport,
-    EconomicPayload, EconomicPayloadDomain, GovernanceTargetSurface, ECON_BILLING_LOOP_ID,
-    ECON_ISOLATION_ADVERSARIAL_ID, ECON_ISOLATION_CONTRACT_ID, ECON_ISOLATION_INVARIANT_ID,
-    ECON_ISOLATION_VIOLATION, ECON_VOTE_WEIGHT_INVARIANT, RESOURCE_PROVISIONING_ONLY,
-    SCHEMA_ECON_ISOLATION_VERDICT_V1,
+    EconomicPayload, EconomicPayloadDomain, GovernanceTargetSurface, StrictEconomicIsolationGate,
+    ECON_BILLING_LOOP_ID, ECON_ISOLATION_ADVERSARIAL_ID, ECON_ISOLATION_CONTRACT_ID,
+    ECON_ISOLATION_INVARIANT_ID, ECON_ISOLATION_VIOLATION, ECON_VOTE_WEIGHT_INVARIANT,
+    RESOURCE_PROVISIONING_ONLY, SCHEMA_ECON_ISOLATION_VERDICT_V1,
 };
 pub use crate::labs_f7::{
     default_repo_root, verify_c11_binding, verify_hog_cli_c11_binding,

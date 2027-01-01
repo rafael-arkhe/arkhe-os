@@ -59,19 +59,19 @@
   ],
   "x-deferred-scope": {
     "target_pr": "PR2",
-    "status": "DEFERRED_TO_PR2",
+    "status": "PR2_ENVELOPE_PUBLISHED_SPECIFIED_DRAFT",
     "domain_package_count": 16,
     "deferred_blockers": [
       {
         "id": "AND-B15",
         "scope": "Especificação e matriz normativa do pacote de 16 domínios operacionais Android 17 QPR2",
-        "status": "DEFERRED_TO_PR2",
+        "status": "OPEN_BLOCKER",
         "not_in_scope_pr1": true
       },
       {
         "id": "AND-B16",
         "scope": "Testes consumidores e fechamento fail-closed do pacote de 16 domínios Android 17 QPR2",
-        "status": "DEFERRED_TO_PR2",
+        "status": "OPEN_BLOCKER",
         "not_in_scope_pr1": true
       }
     ],

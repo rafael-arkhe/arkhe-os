@@ -9,7 +9,7 @@
 > - **Documento Arquitetural Pai:** `ARKHE-ANDROID-ARKHE-AGI-ASI-ARCHITECTURE-v0.1` (`ARCHITECTURE_DRAFT_COMPLETE_FOR_REVIEW`)
 > - **Repositório Canônico:** `rafael-arkhe/arkhe-os`
 > - **Loop Canônico Vinculado:** `atgpc2aVieE` (*Android–Arkhe — Integração AOSP 17, Planos P1–P10 & Homologação*)
-> - **Próximo Artefato Recomendado:** `ARKHE-ANDROID17-IDENTITY-AND-BINDER-TRUST-CONTRACT-v0.1`
+> - **Próximo Artefato Recomendado:** Revisão independente de `Gate A`/`Gate B` (`AND-TR-B01`, `AND-B04`, `SOONG_GRAPH = NOT_VALIDATED`, `FULL_REPOSITORY_REVISION_LOCK_PENDING`) e coleta estritamente somente leitura `GM45K` (`GM45K-READONLY-INVENTORY-BUNDLE-SCHEMA`); `ARKHE-ANDROID17-IDENTITY-AND-BINDER-TRUST-CONTRACT-v0.1` já publicado em `SPECIFIED_DRAFT`
 > - **Travas Obrigatórias Vigentes:**
 >   - `DEVICE_TARGET_NOT_SELECTED`
 >   - `IMPLEMENTATION_NOT_AUTHORIZED`
@@ -476,8 +476,8 @@ Para impedir escalação estrutural de autoridade por design, os **8 recursos/op
 
 ### 8.4 Próximo Artefato Recomendado
 
-- **Estado de Publicação do Artefato Anteriormente Recomendado:** **`ARKHE-ANDROID17-IDENTITY-AND-BINDER-TRUST-CONTRACT-v0.1`** (`docs/contracts/ARKHE-ANDROID17-IDENTITY-AND-BINDER-TRUST-CONTRACT-v0.1.md`) **já foi publicado** como rascunho normativo em status **`IDENTITY_CONTRACT=SPECIFIED_DRAFT`** (`CLOSED_NORMATIVE_DRAFT_ONLY`), integrando o conjunto sincronizado de **16 contratos registrados** na fonte única de verdade **`docs/contracts/android17-id-registry-and-reconciliation-v0.1.json`** (permanecendo `AND-TR-B02` como `OPEN_BLOCKER` até revisão independente, fechamento de `AND-ID-B01..AND-ID-B15` e verificação executável).
-- **Próximo Marco Operacional Recomendado:** revisão independente da arquitetura e da matriz (`Gate A` / `AND-TR-B01` / `AND-B04`) seguida do fechamento estático de `Gate B` (revisão dos contratos em `SPECIFIED_DRAFT`, validação de grafo Soong `SOONG_GRAPH = NOT_VALIDATED` e travamento determinístico de revisões `FULL_REPOSITORY_REVISION_LOCK_PENDING`), mantendo integralmente `OPEN_BLOCKER`, `DEVICE_TARGET_NOT_SELECTED`, `IMPLEMENTATION_NOT_AUTHORIZED` e `FREEZE_NOT_AUTHORIZED`.
+- **Estado de Publicação do Artefato Anteriormente Recomendado:** **`ARKHE-ANDROID17-IDENTITY-AND-BINDER-TRUST-CONTRACT-v0.1`** (`docs/contracts/ARKHE-ANDROID17-IDENTITY-AND-BINDER-TRUST-CONTRACT-v0.1.md`) **já foi publicado** como rascunho normativo em status **`IDENTITY_CONTRACT=SPECIFIED_DRAFT`** (`CLOSED_NORMATIVE_DRAFT_ONLY`), integrando o conjunto sincronizado de **17 contratos registrados** na fonte única de verdade **`docs/contracts/android17-id-registry-and-reconciliation-v0.1.json`** (permanecendo `AND-TR-B02` como `OPEN_BLOCKER` até revisão independente, fechamento de `AND-ID-B01..AND-ID-B15` e verificação executável).
+- **Próximo Marco Operacional Recomendado:** revisão independente da arquitetura e da matriz (`Gate A` / `AND-TR-B01` / `AND-B04`) seguida do fechamento estático de `Gate B` (revisão dos contratos em `SPECIFIED_DRAFT`, validação de grafo Soong `SOONG_GRAPH = NOT_VALIDATED` e travamento determinístico de revisões `FULL_REPOSITORY_REVISION_LOCK_PENDING`) e coleta estritamente somente leitura `GM45K` (`GM45K-READONLY-INVENTORY-BUNDLE-SCHEMA`), mantendo integralmente `OPEN_BLOCKER`, `DEVICE_TARGET_NOT_SELECTED`, `IMPLEMENTATION_NOT_AUTHORIZED` e `FREEZE_NOT_AUTHORIZED`.
 - **Axiomas Obrigatórios Preservados na Fronteira Binder/AIDL:**
   - **`IDENTITY != AUTHORITY`** — A identidade de chamador (UID, PID, pacote ou contexto `SELinux`) autentica quem solicita, mas nunca confere autoridade operacional sem decisão explícita de `ActionGate` (`P2`).
   - **`TRANSPORT != AUTHORIZATION`** — O fato de uma chamada trafegar pelo barramento Binder/AIDL (`com.arkhe.android.update`) nunca implica autorização de efeito ou elevação de privilégio.

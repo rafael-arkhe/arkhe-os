@@ -19,10 +19,14 @@
 //! - `INV-CLL-03`: Consistência entre checkpoints é verificável
 //! - `INV-CLL-04`: Checkpoint é registável num Transparency Service externo
 
+use arkhe_os_core::pqc::PqcSignatureBundle;
 use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 
 use crate::MmrState;
+
+/// Contexto explícito de domínio FIPS 204 para assinaturas híbridas/PQC de checkpoints CLL.
+pub const CLL_PQC_FIPS204_CONTEXT: &[u8] = b"ARKHE/AOS-CLL/CHECKPOINT/PQC/v1";
 
 /// Contrato de costura para verificação criptográfica de assinaturas de checkpoint (`INV-CLL-02`).
 pub trait SignatureVerifier {
@@ -45,6 +49,10 @@ pub struct Checkpoint {
     pub signature: Option<Vec<u8>>,
     /// Chave pública do assinante.
     pub public_key: Option<[u8; 32]>,
+    /// Pacote aditivo de assinatura híbrida/PQC (`Ed25519 + ML-DSA-65` ou `ML-DSA-65`),
+    /// opcional para retrocompatibilidade estrita de leitura de checkpoints históricos Gate G0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pqc_signature: Option<PqcSignatureBundle>,
 }
 
 impl Checkpoint {
@@ -58,6 +66,7 @@ impl Checkpoint {
             timestamp,
             signature: None,
             public_key: None,
+            pqc_signature: None,
         }
     }
 

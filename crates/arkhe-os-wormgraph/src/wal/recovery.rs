@@ -3,6 +3,7 @@ use std::fs::OpenOptions;
 use std::io::{BufReader, Seek};
 use std::path::Path;
 
+use arkhe_os_core::pqc::PqcSignatureBundle;
 use ed25519_dalek::{Signer, SigningKey};
 use serde::{Deserialize, Serialize};
 use tracing::{error, warn};
@@ -15,6 +16,9 @@ pub const AOS_RECOVERY_CONTRACT_VERSION: &str = "0.1.0-rc1";
 const GENESIS_DOMAIN: &[u8] = b"ARKHE/AOS-RECOVERY/GENESIS/v1\0";
 const ENTRY_DOMAIN: &[u8] = b"ARKHE/AOS-RECOVERY/ENTRY/v1\0";
 const SIGNATURE_DOMAIN: &[u8] = b"AOS-RECOVERY-001/v0.1.0-rc1\0";
+
+/// Contexto explícito de domínio FIPS 204 para assinaturas híbridas/PQC de artefatos `AOS-RECOVERY-001`.
+pub const AOS_RECOVERY_PQC_FIPS204_CONTEXT: &[u8] = b"ARKHE/AOS-RECOVERY/v1/PQC";
 
 /// Domínio obrigatório de idempotência para `DispatchRequest` e `EffectIntentRecord`
 /// (`REC-G0-03`, `AOS-I12`, `AOS-T10`, `AOS-FX-039`).
@@ -273,6 +277,19 @@ pub struct SystemTransitionReceipt {
     pub signature: String,
 }
 
+/// Envelope aditivo pós-quântico para artefatos assinados de recuperação (`RecoveryReport`,
+/// `RecoveryRequest`, `ReconciliationEntry`, `SystemTransitionReceipt`), preservando os
+/// contratos congelados do Gate G0 (`AOS-RECOVERY-001`) e habilitando verificação híbrida
+/// `Ed25519 + ML-DSA-65` ou `ML-DSA-65` sob política pós-2028.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PqcSignedRecoveryArtifact<T> {
+    /// Artefato base `AOS-RECOVERY-001` inalterado.
+    pub artifact: T,
+    /// Pacote de assinatura PQC/híbrida ou legada associado ao digest canônico do artefato.
+    pub pqc_signature: PqcSignatureBundle,
+}
+
 /// Resultado estruturado de recuperação de WAL que substitui o retorno silencioso legado.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WalRecoveryOutcome {
@@ -327,6 +344,9 @@ pub enum RecoveryError {
     InvalidDispatchRequest {
         reason: String,
     },
+    PqcVerificationFailed {
+        detail: String,
+    },
 }
 
 impl fmt::Display for RecoveryError {
@@ -361,6 +381,9 @@ impl fmt::Display for RecoveryError {
             }
             Self::InvalidDispatchRequest { reason } => {
                 write!(f, "DispatchRequest inválido: {reason}")
+            }
+            Self::PqcVerificationFailed { detail } => {
+                write!(f, "falha na verificação PQC de recuperação: {detail}")
             }
         }
     }

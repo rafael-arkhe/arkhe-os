@@ -6,6 +6,7 @@ license.workspace = true
 description = "Universal Systems Foundry (USF) MVP: contratos fechados, canonicalização RFC 8785, orquestração, governança fail-closed e laboratórios executáveis"
 
 [dependencies]
+arkhe-os-core = { path = "../arkhe-os-core" }
 arkhe-os-wormgraph = { path = "../arkhe-os-wormgraph" }
 arkhe-pqc-core = { workspace = true }
 blake3 = { workspace = true }
@@ -19,3 +20,7 @@ tempfile = { workspace = true }
 thiserror = { workspace = true }
 unicode-normalization = "=0.1.26"
 usf-contracts = { workspace = true }
+
+[dev-dependencies]
+rustls = { workspace = true }
+rustls-pki-types = { workspace = true }

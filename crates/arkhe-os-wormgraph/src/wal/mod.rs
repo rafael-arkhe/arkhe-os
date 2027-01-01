@@ -6,9 +6,10 @@ pub use entry::WalEntry;
 pub use recovery::{
     can_auto_replay_after_crash, compute_ledger_head_digest, reconcile_effect_after_crash, recover,
     recover_with_context, DispatchRequest, EffectIntentRecord, EffectStatus, IdempotencyMode,
-    OsSystemState, ReconciliationAction, ReconciliationEntry, RecoveryAuditEvent, RecoveryContext,
-    RecoveryError, RecoveryExitChecklist, RecoveryReport, RecoveryRequest, SystemTransitionReceipt,
-    WalRecoveryOutcome, AOS_RECOVERY_CONTRACT_VERSION,
+    OsSystemState, PqcSignedRecoveryArtifact, ReconciliationAction, ReconciliationEntry,
+    RecoveryAuditEvent, RecoveryContext, RecoveryError, RecoveryExitChecklist, RecoveryReport,
+    RecoveryRequest, SystemTransitionReceipt, WalRecoveryOutcome, AOS_RECOVERY_CONTRACT_VERSION,
+    AOS_RECOVERY_PQC_FIPS204_CONTEXT,
 };
 pub use rotation::WalConfig;
 

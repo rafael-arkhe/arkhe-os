@@ -1,5 +1,6 @@
 use std::fmt;
 
+use arkhe_os_core::pqc::PqcSignatureBundle;
 use arkhe_os_core::types::ArkheHash;
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use serde::{Deserialize, Serialize};
@@ -14,6 +15,9 @@ pub const AOS_EFFECT_CONTRACT_VERSION: &str = "0.1.0-rc1";
 const INTENT_DIGEST_DOMAIN: &[u8] = b"ARKHE/AOS-EFFECT/INTENT/v1\0";
 const TRANSITION_DIGEST_DOMAIN: &[u8] = b"ARKHE/AOS-EFFECT/TRANSITION/v1\0";
 const OUTCOME_SIGNING_DOMAIN: &[u8] = b"ARKHE/AOS-EFFECT/OUTCOME-REPORT/v1\0";
+
+/// Contexto explícito de domínio FIPS 204 para assinaturas híbridas/PQC de `OutcomeReport`.
+pub const AOS_EFFECT_PQC_FIPS204_CONTEXT: &[u8] = b"ARKHE/AOS-EFFECT/OUTCOME-REPORT/PQC/v1";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Record {
@@ -680,6 +684,18 @@ impl SignedOutcomeReport {
 
         Ok(())
     }
+}
+
+/// Envelope aditivo pós-quântico para `SignedOutcomeReport`, preservando 100% dos campos
+/// congelados do Gate G0 (`AOS-EFFECT-001`) enquanto vincula assinatura híbrida
+/// `Ed25519 + ML-DSA-65` ou `ML-DSA-65` (`AOS-PQC-TRANSITION-POLICY-v0.1`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PqcSignedOutcomeReport {
+    /// Registro base `AOS-EFFECT-001` (mantém retrocompatibilidade com Gate G0).
+    pub report: SignedOutcomeReport,
+    /// Pacote de assinatura criptográfica PQC/híbrida ou legada.
+    pub pqc_signature: PqcSignatureBundle,
 }
 
 /// Contrato de resultado verificado (`AOS-EFFECT-001`, §12.5) da máquina de estados pura.

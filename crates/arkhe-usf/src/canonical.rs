@@ -7,6 +7,7 @@
 //! Este módulo mantém apenas a adaptação de fronteira para `UsfError` e os modos de
 //! canonicalização do runtime OS (`CanonicalizationMode`, prefixo `sha256:<64 hex>`).
 
+use arkhe_os_core::pqc::PqcSignatureBundle;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use unicode_normalization::UnicodeNormalization;
@@ -207,6 +208,8 @@ pub const AOS_CDDL_REFERENCE_SHA256: &str =
 pub const AOS_CBOR_PROFILE: &str = "AOS-CBOR-C14N-1";
 /// Algoritmo COSE para EdDSA (Ed25519 puro, RFC 9052 / RFC 8152).
 pub const AOS_COSE_ALG_EDDSA: i64 = -8;
+/// Contexto explícito de domínio FIPS 204 para envelopes aditivos `COSE_Sign1` híbridos/PQC.
+pub const AOS_COSE_PQC_FIPS204_CONTEXT: &[u8] = b"ARKHE-AOS-AUTH-001-PQC-v1";
 /// Tipo de conteúdo canônico do cabeçalho protegido COSE (`3`).
 pub const AOS_COSE_CONTENT_TYPE: &str = "application/aos-capability+cbor";
 /// External AAD canônico obrigatório para `AOS-AUTH-001` (reconciliado).
@@ -311,6 +314,9 @@ pub enum AosConformanceError {
 
     #[error("ERR_AOS_INVALID_PROTECTED_HEADER: cabeçalho protegido COSE inválido: {detail}")]
     InvalidProtectedHeader { detail: String },
+
+    #[error("ERR_AOS_PQC_POLICY_VIOLATION: violação fail-closed da política PQC: {detail}")]
+    PqcPolicyViolation { detail: String },
 
     #[error("ERR_AOS_INVALID_VERIFYING_KEY: chave pública Ed25519 inválida: {detail}")]
     InvalidVerifyingKey { detail: String },
@@ -572,6 +578,18 @@ pub fn sign_aos_cose_sign1(
     let sig = signing_key.sign(&sig_structure);
     envelope.signature = sig.to_bytes();
     Ok(envelope)
+}
+
+/// Envelope aditivo pós-quântico sobre `AosCoseSign1Envelope`, preservando integralmente
+/// o formato congelado Gate G0 (`AOS-AUTH-001` / `AOS-CBOR-C14N-1`) e vinculando o pacote
+/// `PqcSignatureBundle` (`Ed25519Legacy`, `HybridEd25519MlDsa65` ou `MlDsa65`) sobre o
+/// mesmo `Sig_structure` canônico.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AosPqcCoseSign1Envelope {
+    /// Envelope base `COSE_Sign1` compatível com o Gate G0.
+    pub base: AosCoseSign1Envelope,
+    /// Pacote de assinatura PQC/híbrida ou legada associado ao `Sig_structure` canônico.
+    pub pqc_signature: PqcSignatureBundle,
 }
 
 /// Calcula o hash canônico de registro do Effect Ledger (`AOS-EFFECT-HASH-1`):

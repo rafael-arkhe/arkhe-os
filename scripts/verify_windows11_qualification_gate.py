@@ -125,6 +125,16 @@ BUNDLE_SCHEMA_BY_ID: dict[str, str] = {
     "ARKHE-WINDOWS11-E1-MANIFESTS-v0.1": "docs/contracts/windows11-e1-manifests-v0.1.schema.json",
 }
 
+VM_QUALIFICATION_RECORD_TYPES: frozenset[str] = frozenset(
+    {
+        "ENVIRONMENT_LOCK_W11_BR_01_02",
+        "DYNAMIC_DEPENDENCIES_AUDIT_W11_BR_04",
+        "RESOURCE_LIMITS_ENFORCEMENT_W11_BR_05",
+        "E1H_USER_MODE_API_AUDIT_W11_BR_06",
+        "SURFACE_APPROVAL_RECORD_W11_BR_09",
+    }
+)
+
 
 class QualificationGateError(ValueError):
     """Erro fail-closed lançado em violações estruturais, epistêmicas ou de esquema."""
@@ -790,6 +800,10 @@ def _select_schema_for_bundle_artifact(
     schema_id = payload.get("schema_id")
     if isinstance(schema_id, str) and schema_id in BUNDLE_SCHEMA_BY_ID:
         return BUNDLE_SCHEMA_BY_ID[schema_id]
+
+    record_type = payload.get("record_type")
+    if isinstance(record_type, str) and record_type in VM_QUALIFICATION_RECORD_TYPES:
+        return "docs/contracts/windows11-vm-qualification-v0.1.schema.json"
 
     if payload.get("contract_id") == "ARKHE-WINDOWS11-HOST-GUEST-CONTRACT-v0.3" or (
         set(EXPECTED_ORACLE_16_FIELDS).issubset(payload.keys())

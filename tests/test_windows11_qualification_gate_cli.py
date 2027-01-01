@@ -288,3 +288,42 @@ def test_cli_bundle_dir_rejects_missing_empty_and_invalid_payloads(tmp_path: Pat
     report = _parse_json_stdout(invalid_proc)
     assert report["passed"] is False
     assert any("oracle-deny-violation.json" in err for err in report["errors"])
+
+
+def test_cli_bundle_dir_routes_and_validates_w11_br04_05_06_runtime_audits(tmp_path: Path) -> None:
+    """Modo `--bundle-dir` roteia via `record_type` e valida W11-BR-04, W11-BR-05 e W11-BR-06."""
+    from tests.test_windows11_vm_qualification_schema import (
+        _sample_dynamic_dependencies_audit_post_vm,
+        _sample_e1h_user_mode_api_audit_post_vm,
+        _sample_resource_limits_enforcement_post_vm,
+    )
+
+    bundle_dir = tmp_path / "runtime_audits_bundle"
+    bundle_dir.mkdir()
+    (bundle_dir / "w11-br-04-audit.json").write_text(
+        json.dumps(_sample_dynamic_dependencies_audit_post_vm(), indent=2), encoding="utf-8"
+    )
+    (bundle_dir / "w11-br-05-limits.json").write_text(
+        json.dumps(_sample_resource_limits_enforcement_post_vm(), indent=2), encoding="utf-8"
+    )
+    (bundle_dir / "w11-br-06-e1h.json").write_text(
+        json.dumps(_sample_e1h_user_mode_api_audit_post_vm(), indent=2), encoding="utf-8"
+    )
+
+    proc = _run_cli_optimized("--bundle-dir", str(bundle_dir), "--json")
+    assert proc.returncode == 0, f"stderr={proc.stderr}\nstdout={proc.stdout}"
+    report = _parse_json_stdout(proc)
+    assert report["passed"] is True
+    checks_by_name = {item["name"]: item for item in report["checks"]}
+    assert checks_by_name["vm_bundle_dir_validation"]["details"]["files_inspected"] == 3
+
+    # Mutação negativa: ShellExecuteW encontrado em W11-BR-06 deve falhar fechado no bundle
+    bad_e1h = _sample_e1h_user_mode_api_audit_post_vm()
+    bad_e1h["static_import_table_audit"]["forbidden_imports_found"] = ["ShellExecuteW"]
+    (bundle_dir / "w11-br-06-e1h.json").write_text(json.dumps(bad_e1h, indent=2), encoding="utf-8")
+
+    bad_proc = _run_cli_optimized("--bundle-dir", str(bundle_dir), "--json")
+    assert bad_proc.returncode == 1
+    bad_report = _parse_json_stdout(bad_proc)
+    assert bad_report["passed"] is False
+    assert any("w11-br-06-e1h.json" in err for err in bad_report["errors"])

@@ -72,6 +72,7 @@ CANONICALIZATION_REL = Path("docs/contracts/ARKHE-BIOMEDICAL-CANONICALIZATION-v0
 REVIEW_PACKAGES_REL = Path("docs/contracts/ARKHE-BIOMEDICAL-INDEPENDENT-REVIEW-PACKAGES-v0.1.md")
 THREAT_MATRIX_REL = Path("docs/contracts/ARKHE-BIOMEDICAL-THREAT-MATRIX-v0.1.json")
 THREAT_FIXTURES_REL = Path("docs/contracts/ARKHE-BIOMEDICAL-THREAT-FIXTURES-v0.1.json")
+REGISTRY_MANIFEST_REL = Path("docs/contracts/ARKHE-BIOMEDICAL-SCHEMA-REGISTRY-MANIFEST-v0.1.json")
 
 BIOMEDICAL_CONTRACT_INVENTORY: tuple[Path, ...] = (
     EVIDENCE_CONTRACT_REL,
@@ -155,6 +156,26 @@ EXPECTED_F05_DIGEST_STATES: tuple[str, ...] = (
     "DIGEST_MISMATCH",
     "DIGEST_NOT_VERIFIED",
 )
+EXPECTED_DEP_INVARIANTS: tuple[str, ...] = tuple(f"DEP-I{i:02d}" for i in range(1, 9))
+EXPECTED_DEP_THREATS: tuple[str, ...] = tuple(f"DEP-T{i:02d}" for i in range(1, 11))
+EXPECTED_GATES: tuple[str, ...] = tuple(f"G{i}" for i in range(0, 8))
+EXPECTED_BIAS_DENOMINATOR_ERROR_CODES: tuple[str, ...] = (
+    "DENOMINATOR_RECONCILIATION_FAILED",
+    "DENOMINATOR_DEFINITION_AMBIGUOUS",
+    "UNIT_OF_ANALYSIS_UNRESOLVED",
+)
+EXPECTED_REGISTRY_APPROVAL_LOCKS: dict[str, str] = {
+    "G7": "NOT_AUTHORIZED",
+    "DEPLOYMENT": "NOT_AUTHORIZED",
+    "IMPLEMENTATION": "NOT_AUTHORIZED",
+    "FREEZE": "NOT_AUTHORIZED",
+    "SCHEMA_GENERATION": "BLOCKED_PENDING_APPROVAL",
+    "CLINICAL_VALIDATION": "NOT_ESTABLISHED",
+    "REGULATORY_QUALIFICATION": "NOT_ESTABLISHED",
+    "REAL_PARTICIPANT_DATA": "NOT_ACQUIRED",
+    "V3_SCOPE": "DIGITAL_BIOMARKERS_ONLY",
+}
+SHA256_PREFIXED_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 REQUIRED_EVIDENCE_DOC_LOCKS: tuple[str, ...] = (
     "ARKHE-BIOMEDICAL-EVIDENCE-CONTRACT-v0.1",
@@ -857,6 +878,33 @@ def validate_digital_biomarkers_schema(db_schema: dict[str, Any]) -> list[Violat
                 "bridging_groups_count deve ser 13 e bias_audit_groups_count deve ser 12",
             )
         )
+    semantic_codes = tuple(meta.get("external_semantic_error_codes", []))
+    if semantic_codes != EXPECTED_BIAS_DENOMINATOR_ERROR_CODES:
+        violations.append(
+            Violation(
+                "DB_SEMANTIC_ERROR_CODES_DRIFT",
+                "x-arkhe-contract.external_semantic_error_codes deve declarar exatamente "
+                f"{EXPECTED_BIAS_DENOMINATOR_ERROR_CODES}, obtido={semantic_codes!r}",
+            )
+        )
+    semantic_defs = meta.get("external_semantic_error_code_definitions", {})
+    if not isinstance(semantic_defs, dict):
+        violations.append(
+            Violation(
+                "DB_SEMANTIC_ERROR_CODES_DRIFT",
+                "x-arkhe-contract.external_semantic_error_code_definitions deve ser objeto",
+            )
+        )
+    else:
+        for code in EXPECTED_BIAS_DENOMINATOR_ERROR_CODES:
+            desc = semantic_defs.get(code)
+            if not isinstance(desc, str) or not desc.strip():
+                violations.append(
+                    Violation(
+                        "DB_SEMANTIC_ERROR_CODES_DRIFT",
+                        f"definição normativa ausente para código semântico {code}",
+                    )
+                )
     locks = meta.get("epistemic_locks", {})
     for key, expected in (
         ("V3_SCOPE", "DIGITAL_BIOMARKERS_ONLY"),
@@ -1124,6 +1172,220 @@ def validate_threat_matrix_and_fixtures(
                         f"{fid} deveria ser rejeitado pelo COU schema v0.2, mas passou",
                     )
                 )
+    return violations
+
+
+def validate_registry_manifest(
+    manifest_doc: dict[str, Any],
+    repo_root: Path,
+) -> list[Violation]:
+    """Valida ARKHE-BIOMEDICAL-SCHEMA-REGISTRY-MANIFEST-v0.1.json (hashes reais, DEP-I01..I08, DEP-T01..T10 e G7)."""
+    violations: list[Violation] = []
+    if manifest_doc.get("contract_id") != "ARKHE-BIOMEDICAL-SCHEMA-REGISTRY-MANIFEST-v0.1":
+        violations.append(
+            Violation(
+                "REGISTRY_MANIFEST_ID_DRIFT",
+                f"contract_id do manifesto divergente: {manifest_doc.get('contract_id')!r}",
+            )
+        )
+
+    invariants = manifest_doc.get("invariants", [])
+    inv_ids = tuple(item.get("id") for item in invariants if isinstance(item, dict))
+    if inv_ids != EXPECTED_DEP_INVARIANTS:
+        violations.append(
+            Violation(
+                "REGISTRY_MANIFEST_INVARIANTS_DRIFT",
+                f"invariants deve cobrir DEP-I01..DEP-I08; obtido={inv_ids!r}",
+            )
+        )
+
+    threats = manifest_doc.get("threats", [])
+    threat_ids = tuple(item.get("id") for item in threats if isinstance(item, dict))
+    if threat_ids != EXPECTED_DEP_THREATS:
+        violations.append(
+            Violation(
+                "REGISTRY_MANIFEST_THREATS_DRIFT",
+                f"threats deve cobrir DEP-T01..DEP-T10; obtido={threat_ids!r}",
+            )
+        )
+
+    approval = manifest_doc.get("approval", {})
+    if not isinstance(approval, dict):
+        violations.append(
+            Violation("REGISTRY_MANIFEST_APPROVAL_INVALID", "seção approval deve ser objeto")
+        )
+    else:
+        for lock_key, expected_val in EXPECTED_REGISTRY_APPROVAL_LOCKS.items():
+            actual_val = approval.get(lock_key)
+            if actual_val != expected_val:
+                code = (
+                    "REGISTRY_MANIFEST_G7_LOCK_DRIFT"
+                    if lock_key == "G7"
+                    else "REGISTRY_MANIFEST_APPROVAL_LOCK_DRIFT"
+                )
+                violations.append(
+                    Violation(
+                        code,
+                        f"approval.{lock_key} esperado {expected_val!r}, obtido {actual_val!r}",
+                    )
+                )
+        if approval.get("clinical_authority_claimed") is not False:
+            violations.append(
+                Violation(
+                    "REGISTRY_MANIFEST_APPROVAL_LOCK_DRIFT",
+                    "approval.clinical_authority_claimed deve ser false",
+                )
+            )
+        gates = approval.get("gates", {})
+        if not isinstance(gates, dict) or tuple(gates.keys()) != EXPECTED_GATES:
+            violations.append(
+                Violation(
+                    "REGISTRY_MANIFEST_GATES_DRIFT",
+                    "approval.gates deve cobrir exatamente G0..G7; "
+                    f"obtido={tuple(gates.keys()) if isinstance(gates, dict) else gates!r}",
+                )
+            )
+        elif not isinstance(gates.get("G7"), dict) or gates["G7"].get("status") != "NOT_AUTHORIZED":
+            violations.append(
+                Violation(
+                    "REGISTRY_MANIFEST_G7_LOCK_DRIFT",
+                    f"approval.gates.G7.status esperado 'NOT_AUTHORIZED', obtido {gates.get('G7')!r}",
+                )
+            )
+
+    manifest_section = manifest_doc.get("manifest", {})
+    if not isinstance(manifest_section, dict):
+        violations.append(
+            Violation("REGISTRY_MANIFEST_SECTION_INVALID", "seção manifest deve ser objeto")
+        )
+        return violations
+
+    if manifest_section.get("json_schema_draft") != JSON_SCHEMA_DRAFT_2020_12:
+        violations.append(
+            Violation(
+                "REGISTRY_MANIFEST_DRAFT_DRIFT",
+                "manifest.json_schema_draft deve fixar Draft 2020-12",
+            )
+        )
+    if manifest_section.get("remote_schema_fetch_policy") != "FORBIDDEN_FAIL_CLOSED":
+        violations.append(
+            Violation(
+                "REGISTRY_MANIFEST_REMOTE_FETCH_DRIFT",
+                "manifest.remote_schema_fetch_policy deve ser FORBIDDEN_FAIL_CLOSED",
+            )
+        )
+
+    artifacts_list = manifest_section.get("artifacts", [])
+    if not isinstance(artifacts_list, list) or not artifacts_list:
+        violations.append(
+            Violation(
+                "REGISTRY_MANIFEST_INVENTORY_DRIFT",
+                "manifest.artifacts deve ser lista não vazia",
+            )
+        )
+        return violations
+
+    contracts_dir = repo_root / "docs" / "contracts"
+    discovered_paths = sorted(
+        p.relative_to(repo_root).as_posix()
+        for p in contracts_dir.glob("ARKHE-BIOMEDICAL-*")
+        if p.is_file() and p.name != REGISTRY_MANIFEST_REL.name
+    )
+
+    listed_paths: list[str] = []
+    schema_entries_by_id: dict[str, dict[str, str]] = {}
+    for entry in artifacts_list:
+        if not isinstance(entry, dict):
+            violations.append(
+                Violation(
+                    "REGISTRY_MANIFEST_ENTRY_INVALID", "entrada inválida em manifest.artifacts"
+                )
+            )
+            continue
+        rel_path_str = entry.get("path")
+        expected_sha = entry.get("sha256")
+        if not isinstance(rel_path_str, str) or not rel_path_str:
+            violations.append(
+                Violation("REGISTRY_MANIFEST_ENTRY_INVALID", "entrada sem path válido")
+            )
+            continue
+        listed_paths.append(rel_path_str)
+        if not isinstance(expected_sha, str) or SHA256_PREFIXED_RE.match(expected_sha) is None:
+            violations.append(
+                Violation(
+                    "REGISTRY_MANIFEST_HASH_DRIFT",
+                    f"{rel_path_str}: formato de sha256 inválido ({expected_sha!r})",
+                )
+            )
+            continue
+
+        abs_path = repo_root / rel_path_str
+        if not abs_path.is_file():
+            violations.append(
+                Violation(
+                    "REGISTRY_MANIFEST_HASH_DRIFT",
+                    f"{rel_path_str}: arquivo ausente no disco",
+                )
+            )
+            continue
+
+        actual_sha = _sha256_prefixed(abs_path.read_bytes())
+        if actual_sha != expected_sha:
+            violations.append(
+                Violation(
+                    "REGISTRY_MANIFEST_HASH_DRIFT",
+                    f"{rel_path_str}: SHA-256 divergente "
+                    f"(manifesto={expected_sha}, disco={actual_sha})",
+                )
+            )
+
+        if rel_path_str.endswith(".schema.json"):
+            try:
+                loaded_schema, _ = _load_strict_json_file(abs_path)
+            except BiomedicalVerifierError as exc:
+                violations.append(Violation(exc.code, exc.message))
+                continue
+            actual_id = loaded_schema.get("$id")
+            if entry.get("schema_id") != actual_id or not isinstance(actual_id, str):
+                violations.append(
+                    Violation(
+                        "REGISTRY_MANIFEST_SCHEMA_ID_DRIFT",
+                        f"{rel_path_str}: schema_id no manifesto ({entry.get('schema_id')!r}) "
+                        f"diverge de $id em disco ({actual_id!r})",
+                    )
+                )
+            else:
+                schema_entries_by_id[actual_id] = {
+                    "path": rel_path_str,
+                    "sha256": expected_sha,
+                }
+
+    if len(listed_paths) != len(set(listed_paths)):
+        violations.append(
+            Violation(
+                "REGISTRY_MANIFEST_INVENTORY_DRIFT",
+                "manifest.artifacts contém caminhos duplicados",
+            )
+        )
+    if sorted(set(listed_paths)) != discovered_paths:
+        violations.append(
+            Violation(
+                "REGISTRY_MANIFEST_INVENTORY_DRIFT",
+                "inventário do manifesto diverge do disco "
+                f"(manifesto={sorted(set(listed_paths))}, disco={discovered_paths})",
+            )
+        )
+
+    immutable_ids = manifest_section.get("immutable_schema_ids", {})
+    if immutable_ids != schema_entries_by_id:
+        violations.append(
+            Violation(
+                "REGISTRY_MANIFEST_SCHEMA_ID_DRIFT",
+                "manifest.immutable_schema_ids diverge dos schemas registrados em "
+                "manifest.artifacts",
+            )
+        )
+
     return violations
 
 
@@ -1477,9 +1739,11 @@ def run_self_test(
     policy: dict[str, Any],
     evidence_doc_text: str,
     *,
+    registry_manifest: dict[str, Any] | None = None,
     threat_matrix: dict[str, Any] | None = None,
     threat_fixtures: dict[str, Any] | None = None,
     db_schema: dict[str, Any] | None = None,
+    repo_root: Path | None = None,
 ) -> tuple[list[Violation], dict[str, Any]]:
     """Executa bateria determinística em memória de casos positivos e negativos (L1..L4 + C14N)."""
     violations: list[Violation] = []
@@ -1687,6 +1951,52 @@ def run_self_test(
                 else f"esperado {expected_code}, obtido {exc.code}",
             )
 
+    # Casos negativos do manifesto imutável (hash drift, trava G7 e códigos semânticos DB)
+    if registry_manifest is not None and repo_root is not None:
+        tampered_hash = copy.deepcopy(registry_manifest)
+        tampered_hash["manifest"]["artifacts"][0]["sha256"] = "sha256:" + "0" * 64
+        hash_errs = validate_registry_manifest(tampered_hash, repo_root)
+        hash_codes = [e.code for e in hash_errs]
+        hash_ok = "REGISTRY_MANIFEST_HASH_DRIFT" in hash_codes
+        record_case(
+            "negative_registry_manifest_hash_drift_rejected",
+            hash_ok,
+            "rejeitado com REGISTRY_MANIFEST_HASH_DRIFT"
+            if hash_ok
+            else f"esperado REGISTRY_MANIFEST_HASH_DRIFT, obtido {hash_codes}",
+        )
+
+        tampered_g7 = copy.deepcopy(registry_manifest)
+        tampered_g7["approval"]["G7"] = "AUTHORIZED"
+        tampered_g7["approval"]["gates"]["G7"]["status"] = "AUTHORIZED"
+        g7_errs = validate_registry_manifest(tampered_g7, repo_root)
+        g7_codes = [e.code for e in g7_errs]
+        g7_ok = "REGISTRY_MANIFEST_G7_LOCK_DRIFT" in g7_codes
+        record_case(
+            "negative_registry_manifest_g7_authorized_rejected",
+            g7_ok,
+            "rejeitado com REGISTRY_MANIFEST_G7_LOCK_DRIFT"
+            if g7_ok
+            else f"esperado REGISTRY_MANIFEST_G7_LOCK_DRIFT, obtido {g7_codes}",
+        )
+
+    if db_schema is not None:
+        tampered_db = copy.deepcopy(db_schema)
+        tampered_db["x-arkhe-contract"]["external_semantic_error_codes"] = [
+            "DENOMINATOR_RECONCILIATION_FAILED",
+            "DENOMINATOR_DEFINITION_AMBIGUOUS",
+        ]
+        db_errs = validate_digital_biomarkers_schema(tampered_db)
+        db_codes = [e.code for e in db_errs]
+        db_ok = "DB_SEMANTIC_ERROR_CODES_DRIFT" in db_codes
+        record_case(
+            "negative_db_missing_semantic_error_code_rejected",
+            db_ok,
+            "rejeitado com DB_SEMANTIC_ERROR_CODES_DRIFT"
+            if db_ok
+            else f"esperado DB_SEMANTIC_ERROR_CODES_DRIFT, obtido {db_codes}",
+        )
+
     passed_count = sum(1 for item in case_results if item["passed"])
     summary = {
         "cases": case_results,
@@ -1815,10 +2125,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         provenance_schema, _ = _load_strict_json_file(repo_root / PROVENANCE_SCHEMA_REL)
         auth_schema, _ = _load_strict_json_file(repo_root / AUTH_SCHEMA_REL)
         parent_c14n_profile, _ = _load_strict_json_file(repo_root / C14N_PARENT_PROFILE_REL)
+        registry_manifest, _ = _load_strict_json_file(repo_root / REGISTRY_MANIFEST_REL)
 
         cou_validator = build_cou_l1_validator(cou_schema, provenance_schema, auth_schema)
 
-        # Executa todas as verificações dos 8 contratos biomédicos
+        # Executa todas as verificações dos contratos biomédicos e do manifesto imutável
         check_groups: tuple[tuple[str, list[Violation]], ...] = (
             ("evidence_contract_doc", validate_evidence_contract_doc(evidence_doc_text)),
             ("evidence_policy_v0_2", validate_evidence_policy(policy)),
@@ -1836,6 +2147,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             (
                 "threat_matrix_and_fixtures",
                 validate_threat_matrix_and_fixtures(threat_matrix, threat_fixtures, cou_validator),
+            ),
+            (
+                "registry_manifest_v0_1",
+                validate_registry_manifest(registry_manifest, repo_root),
             ),
         )
         for group_name, group_violations in check_groups:
@@ -1862,9 +2177,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 cou_validator,
                 policy,
                 evidence_doc_text,
+                registry_manifest=registry_manifest,
                 threat_matrix=threat_matrix,
                 threat_fixtures=threat_fixtures,
                 db_schema=db_schema,
+                repo_root=repo_root,
             )
             violations.extend(st_violations)
 

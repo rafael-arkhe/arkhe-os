@@ -5,13 +5,14 @@
   "status": "NORMATIVE_CLOSED_REGISTRY",
   "domain": "experimental-quantum-nanophotonics",
   "loop_id": "DSqVlhPf-uU",
-  "title": "ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1 — Catálogo Normativo Fechado das 17 Frentes Teóricas, Numéricas, de Bancada Isolada e Ingestão Pendente",
-  "description": "Catálogo normativo fail-closed que registra e classifica estritamente as 17 frentes da auditoria Rodada 2 (Frentes 6, 9–18, 21–24 e 26–27) em 4 regimes fechados (NUMERICAL_SIMULATION_ONLY, ANALYTICAL_THEORY_ONLY, LAB_BENCH_CHARACTERIZATION_ONLY e PENDING_QUANTITATIVE_INGEST), impedindo promoção silenciosa para FABRICATED_DEVICE_MEASURED, compiled_in_reality_ir=true, industrial_r2r_validated=true ou authority_eligible=true.",
+  "title": "ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1 — Catálogo Normativo Fechado das 21 Frentes Teóricas, Numéricas, de Bancada Isolada e Ingestão Pendente",
+  "description": "Catálogo normativo fail-closed que registra e classifica estritamente as 21 frentes das auditorias Rodada 2 e Rodada 5 (Frentes 6, 9–18, 21–24, 26–27 e 29–32) em 4 regimes fechados (NUMERICAL_SIMULATION_ONLY, ANALYTICAL_THEORY_ONLY, LAB_BENCH_CHARACTERIZATION_ONLY e PENDING_QUANTITATIVE_INGEST), impedindo promoção silenciosa para FABRICATED_DEVICE_MEASURED, compiled_in_reality_ir=true, industrial_r2r_validated=true ou authority_eligible=true.",
   "source_artifact": "artifacts/4c417385-e402-45b4-a05d-dc870c093dcc/experimental-quantum-nanophotonics-round2-audit.md",
+  "round5_source_artifact": "artifacts/fad8aa5a-5903-4d47-9222-4de906d84c8d/experimental-quantum-nanophotonics-round5-audit.md",
   "parent_evidence_contract_id": "ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2",
   "regime_taxonomy": {
     "NUMERICAL_SIMULATION_ONLY": {
-      "expected_count": 4,
+      "expected_count": 6,
       "allowed_evidence_tier": "NUMERICAL_FEM",
       "allowed_homologation_status": "NOT_HOMOLOGATED",
       "device_fabricated_allowed": false,
@@ -21,7 +22,7 @@
       "description": "Resultado exclusivamente computacional/numérico sem fabricação física de dispositivo, sem validação industrial R2R e sem compilação em Reality IR."
     },
     "ANALYTICAL_THEORY_ONLY": {
-      "expected_count": 8,
+      "expected_count": 10,
       "allowed_evidence_tier": "ANALYTICAL_MODEL",
       "allowed_homologation_status": "NOT_HOMOLOGATED",
       "device_fabricated_allowed": false,
@@ -52,7 +53,7 @@
     }
   },
   "epistemic_locks": {
-    "closed_registry_entry_count": 17,
+    "closed_registry_entry_count": 21,
     "authority_eligible": false,
     "simulation_equals_hardware": false,
     "implicit_promotion_allowed": false,
@@ -453,6 +454,113 @@
       "promotion_blocked": true,
       "scope_summary": "Estudo analítico da equação de Wheeler-DeWitt em cosmologia Bianchi I (Bianchi I WDW), sem qualquer realização experimental ou elegibilidade operacional.",
       "epistemic_boundary": "Classificado estritamente como ANALYTICAL_THEORY_ONLY; proibida promoção para FABRICATED_DEVICE_MEASURED, Reality IR, validação R2R ou autoridade."
+    },
+    {
+      "front_number": 29,
+      "front_id": "FRONT-29",
+      "entry_key": "front_29_silva_qubit_transport_commutator",
+      "title": "Frente 29 — Silva (Transporte Coerente de Qubit em 2 Passos e Interferometria de Comutador)",
+      "citation": {
+        "authors": "Silva",
+        "year": 2026,
+        "arxiv_id": "arXiv:2612.42335v1",
+        "reference": "Silva, arXiv:2612.42335v1, 2026"
+      },
+      "theoretical_construct": "two_step_coherent_qubit_transport_and_commutator_interferometry",
+      "regime": "ANALYTICAL_THEORY_ONLY",
+      "evidence_tier": "ANALYTICAL_MODEL",
+      "protocol_homologation_status": "NOT_HOMOLOGATED",
+      "authority_eligible": false,
+      "device_fabricated": false,
+      "compiled_in_reality_ir": false,
+      "industrial_r2r_validated": false,
+      "promotion_blocked": true,
+      "scope_summary": "Estudo estritamente teórico-analítico sobre transporte coerente de qubit em 2 passos e interferometria de comutador (Silva, arXiv:2612.42335v1, 2026), sem aparato óptico/fotônico fabricado nem medição em bancada.",
+      "epistemic_boundary": "Transporte coerente de qubit em 2 passos e interferometria de comutador não equivale a aparato óptico/fotônico fabricado ou medição em bancada; classificado estritamente como ANALYTICAL_THEORY_ONLY; proibida promoção para FABRICATED_DEVICE_MEASURED, Reality IR, validação R2R ou autoridade."
+    },
+    {
+      "front_number": 30,
+      "front_id": "FRONT-30",
+      "entry_key": "front_30_jin_qnd_binary_readout_bounds",
+      "title": "Frente 30 — Jin (Cotas Exatas de Ação em Leitura QND Binária)",
+      "citation": {
+        "authors": "Jin",
+        "year": 2026,
+        "arxiv_id": "arXiv:2612.41880v1",
+        "reference": "Jin, arXiv:2612.41880v1, 2026"
+      },
+      "theoretical_construct": "exact_action_bounds_binary_qnd_readout",
+      "analytical_bounds": {
+        "max_nats_per_action": 0.92986,
+        "current_prior_scaling": "O(delta)",
+        "every_prior_scaling": "Theta(sqrt(delta))"
+      },
+      "regime": "ANALYTICAL_THEORY_ONLY",
+      "evidence_tier": "ANALYTICAL_MODEL",
+      "protocol_homologation_status": "NOT_HOMOLOGATED",
+      "authority_eligible": false,
+      "device_fabricated": false,
+      "compiled_in_reality_ir": false,
+      "industrial_r2r_validated": false,
+      "promotion_blocked": true,
+      "scope_summary": "Derivação analítica de cotas exatas de ação em leitura QND binária (<= 0,92986 nats/ação; current-prior O(delta) vs. every-prior Theta(sqrt(delta)); Jin, arXiv:2612.41880v1, 2026), sem experimento de bancada nem medição física com ruído.",
+      "epistemic_boundary": "Cotas exatas de ação em leitura QND binária (<= 0,92986 nats/ação, current-prior vs. every-prior, O(delta) vs. Theta(sqrt(delta))) não equivalem a experimento de bancada ou medição física com ruído; classificado estritamente como ANALYTICAL_THEORY_ONLY; proibida promoção para FABRICATED_DEVICE_MEASURED, Reality IR, validação R2R ou autoridade."
+    },
+    {
+      "front_number": 31,
+      "front_id": "FRONT-31",
+      "entry_key": "front_31_jilek_bergfield_pi_eft_mde",
+      "title": "Frente 31 — Jilek & Bergfield (Modelo Reduzido pi-EFT + MDE)",
+      "citation": {
+        "authors": "Jilek & Bergfield",
+        "year": 2026,
+        "arxiv_id": "arXiv:2612.49021v1",
+        "reference": "Jilek & Bergfield, arXiv:2612.49021v1, 2026"
+      },
+      "simulation_model": "pi-EFT + MDE (Delta_Sigma_C=0, WKB)",
+      "numerical_metrics": {
+        "delta_sigma_c": 0.0,
+        "approximation": "WKB",
+        "c_g_ab": 0.9956,
+        "c_s_ab": 0.0541,
+        "conductance_g0": 1.81e-06
+      },
+      "regime": "NUMERICAL_SIMULATION_ONLY",
+      "evidence_tier": "NUMERICAL_FEM",
+      "protocol_homologation_status": "NOT_HOMOLOGATED",
+      "authority_eligible": false,
+      "device_fabricated": false,
+      "compiled_in_reality_ir": false,
+      "industrial_r2r_validated": false,
+      "promotion_blocked": true,
+      "scope_summary": "Simulação numérica de modelo reduzido pi-EFT + MDE (Delta Sigma_C = 0, WKB, C_G^{AB} = 0,9956 vs. C_S^{AB} = 0,0541, 1,81e-6 G_0; Jilek & Bergfield, arXiv:2612.49021v1, 2026), sem mapa espacial experimental medido em termopotência de molécula única.",
+      "epistemic_boundary": "Modelo reduzido pi-EFT + MDE (Delta Sigma_C = 0, WKB, C_G^{AB} = 0,9956 vs. C_S^{AB} = 0,0541, 1,81e-6 G_0) não equivale a mapa espacial experimental medido em termopotência de molécula única; classificado estritamente como NUMERICAL_SIMULATION_ONLY; proibida promoção para FABRICATED_DEVICE_MEASURED, Reality IR, validação R2R ou autoridade."
+    },
+    {
+      "front_number": 32,
+      "front_id": "FRONT-32",
+      "entry_key": "front_32_taylor_das_sarma_kwantgpu",
+      "title": "Frente 32 — Taylor & Das Sarma (KwantGPU)",
+      "citation": {
+        "authors": "Taylor & Das Sarma",
+        "year": 2026,
+        "arxiv_id": "arXiv:2612.48903v1",
+        "reference": "Taylor & Das Sarma, arXiv:2612.48903v1, 2026"
+      },
+      "simulation_tool": "KwantGPU",
+      "api_drop_in_import": "import kwantgpu as kwant",
+      "cpu_parity_reference": "Kwant 1.5 CPU",
+      "cpu_numerical_parity_required": true,
+      "regime": "NUMERICAL_SIMULATION_ONLY",
+      "evidence_tier": "NUMERICAL_FEM",
+      "protocol_homologation_status": "NOT_HOMOLOGATED",
+      "authority_eligible": false,
+      "device_fabricated": false,
+      "compiled_in_reality_ir": false,
+      "industrial_r2r_validated": false,
+      "promotion_blocked": true,
+      "scope_summary": "Implementação numérica acelerada em GPU KwantGPU (import kwantgpu as kwant, exigindo paridade numérica com Kwant 1.5 CPU; Taylor & Das Sarma, arXiv:2612.48903v1, 2026), sem medição experimental em dispositivo mesoscópico real.",
+      "epistemic_boundary": "KwantGPU (import kwantgpu as kwant, exigindo paridade numérica com Kwant 1.5 CPU) não equivale a medição experimental em dispositivo mesoscópico real; classificado estritamente como NUMERICAL_SIMULATION_ONLY; proibida promoção para FABRICATED_DEVICE_MEASURED, Reality IR, validação R2R ou autoridade."
     }
   ]
 }

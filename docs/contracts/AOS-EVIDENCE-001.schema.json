@@ -17,6 +17,7 @@
     "epistemic_status": "SPECIFIED_DRAFT",
     "implementation_status": "NOT_AUTHORIZED",
     "freeze_status": "FREEZE_NOT_AUTHORIZED",
+    "pqc_transition_policy": "AOS-PQC-TRANSITION-POLICY-v0.1",
     "pref_pei_epistemic_lock": "PREF/PEI != prova criptográfica ou garantia formal de não-vazamento",
     "promotion_requirement": "Promoção para VERIFIED_IN_SCOPE proibida apenas por schema; exige execução completa das fixtures AOS-FX-035..040 nos níveis T0-T7 (Gate G6) e relatório de homologação válido reproduzido de forma independente (AOS-I20).",
     "invariants": [

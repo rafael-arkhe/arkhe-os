@@ -316,6 +316,49 @@ def _validate_front_specific_invariants(entry: dict[str, Any], front_number: int
             f"{path}.cpu_numerical_parity_required",
         )
 
+    if front_number == 34:
+        if entry.get("material_platform") != "X-cut TFLT":
+            _fail(f"{path}.material_platform deve ser 'X-cut TFLT'.")
+        boundaries = _require_dict(
+            entry.get("cross_loop_boundaries"),
+            f"{path}.cross_loop_boundaries",
+        )
+        fotonica_cpo = _require_dict(
+            boundaries.get("fotonica_cpo"),
+            f"{path}.cross_loop_boundaries.fotonica_cpo",
+        )
+        if fotonica_cpo.get("loop_id") != "3GLRNV1z9q4":
+            _fail(f"{path}.cross_loop_boundaries.fotonica_cpo.loop_id deve ser '3GLRNV1z9q4'.")
+        _require_bool(
+            fotonica_cpo.get("replaces_external_loop"),
+            False,
+            f"{path}.cross_loop_boundaries.fotonica_cpo.replaces_external_loop",
+        )
+        hardware_rd = _require_dict(
+            boundaries.get("hardware_rd"),
+            f"{path}.cross_loop_boundaries.hardware_rd",
+        )
+        if hardware_rd.get("loop_id") != "MT50apLf6HA":
+            _fail(f"{path}.cross_loop_boundaries.hardware_rd.loop_id deve ser 'MT50apLf6HA'.")
+        _require_bool(
+            hardware_rd.get("replaces_external_loop"),
+            False,
+            f"{path}.cross_loop_boundaries.hardware_rd.replaces_external_loop",
+        )
+        _require_non_empty_str(
+            boundaries.get("rationale"),
+            f"{path}.cross_loop_boundaries.rationale",
+        )
+
+    if front_number == 35 and entry.get("material_system") != "grafeno EIR":
+        _fail(f"{path}.material_system deve ser 'grafeno EIR'.")
+
+    if front_number == 36 and entry.get("material_system") != "[3]radialenos AIE":
+        _fail(f"{path}.material_system deve ser '[3]radialenos AIE'.")
+
+    if front_number == 37 and entry.get("theoretical_construct") != "polaritons_gpe":
+        _fail(f"{path}.theoretical_construct deve ser 'polaritons_gpe'.")
+
 
 def validate_theory_sim_bench_registry(
     registry: dict[str, Any],
@@ -583,6 +626,10 @@ def test_rejects_promotion_of_theory_sim_bench_and_pending_entries() -> None:
         (30, "ANALYTICAL_THEORY_ONLY"),
         (31, "NUMERICAL_SIMULATION_ONLY"),
         (32, "NUMERICAL_SIMULATION_ONLY"),
+        (34, "LAB_BENCH_CHARACTERIZATION_ONLY"),
+        (35, "NUMERICAL_SIMULATION_ONLY"),
+        (36, "LAB_BENCH_CHARACTERIZATION_ONLY"),
+        (37, "ANALYTICAL_THEORY_ONLY"),
     )
 
     for front_number, _regime in representative_fronts:
@@ -675,6 +722,70 @@ def test_rejects_promotion_of_theory_sim_bench_and_pending_entries() -> None:
     _find_entry(f32_wrong_import, 32)["api_drop_in_import"] = "import kwant"
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_theory_sim_bench_registry(f32_wrong_import)
+
+    # 8. Frentes 34–37 (Rodada 6): adulteração de invariantes específicos e fronteiras deve falhar fechado
+    f34_tampered_cpo = copy.deepcopy(baseline)
+    _find_entry(f34_tampered_cpo, 34)["cross_loop_boundaries"]["fotonica_cpo"]["loop_id"] = (
+        "tampered-cpo"
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_theory_sim_bench_registry(f34_tampered_cpo)
+
+    f34_cpo_replaces_true = copy.deepcopy(baseline)
+    _find_entry(f34_cpo_replaces_true, 34)["cross_loop_boundaries"]["fotonica_cpo"][
+        "replaces_external_loop"
+    ] = True
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_theory_sim_bench_registry(f34_cpo_replaces_true)
+
+    f34_tampered_hw = copy.deepcopy(baseline)
+    _find_entry(f34_tampered_hw, 34)["cross_loop_boundaries"]["hardware_rd"]["loop_id"] = (
+        "tampered-hw"
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_theory_sim_bench_registry(f34_tampered_hw)
+
+    f34_hw_replaces_true = copy.deepcopy(baseline)
+    _find_entry(f34_hw_replaces_true, 34)["cross_loop_boundaries"]["hardware_rd"][
+        "replaces_external_loop"
+    ] = True
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_theory_sim_bench_registry(f34_hw_replaces_true)
+
+    f34_tampered_platform = copy.deepcopy(baseline)
+    _find_entry(f34_tampered_platform, 34)["material_platform"] = "Si3N4"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_theory_sim_bench_registry(f34_tampered_platform)
+
+    f35_tampered_material = copy.deepcopy(baseline)
+    _find_entry(f35_tampered_material, 35)["material_system"] = "silicon"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_theory_sim_bench_registry(f35_tampered_material)
+
+    f35_promoted_status = copy.deepcopy(baseline)
+    _find_entry(f35_promoted_status, 35)["protocol_homologation_status"] = "BENCH_PRELIMINARY"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_theory_sim_bench_registry(f35_promoted_status)
+
+    f36_tampered_material = copy.deepcopy(baseline)
+    _find_entry(f36_tampered_material, 36)["material_system"] = "unknown-aie"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_theory_sim_bench_registry(f36_tampered_material)
+
+    f36_promoted_status = copy.deepcopy(baseline)
+    _find_entry(f36_promoted_status, 36)["protocol_homologation_status"] = "HOMOLOGATED"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_theory_sim_bench_registry(f36_promoted_status)
+
+    f37_tampered_construct = copy.deepcopy(baseline)
+    _find_entry(f37_tampered_construct, 37)["theoretical_construct"] = "experimental_polaritons"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_theory_sim_bench_registry(f37_tampered_construct)
+
+    f37_promoted_tier = copy.deepcopy(baseline)
+    _find_entry(f37_promoted_tier, 37)["evidence_tier"] = "TEST_SUBSTRATE_OPTICAL"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_theory_sim_bench_registry(f37_promoted_tier)
 
 
 def test_fails_closed_on_missing_file_or_entry_count_drift(tmp_path: Path) -> None:

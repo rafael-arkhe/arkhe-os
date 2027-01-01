@@ -4,14 +4,15 @@
 > **ESTADO EPISTÊMICO E TRAVAS OBRIGATÓRIAS DE GATE (FAIL-CLOSED — NÃO REMOVER NEM ATENUAR)**
 >
 > - **Identificador do Documento:** `ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1`
-> - **Versão:** `v0.1.0-draft` (`NORMATIVE_DRAFT` em paridade executável com `docs/contracts/ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001.schema.json`, `ARKHE-BIOMEDICAL-EVIDENCE-CONTRACT-v0.1`, `ARKHE-BIOMEDICAL-SCHEMA-SEMANTIC-RESOLUTIONS-v0.1` — `F03` e `F06` — e `ARKHE-BIOMEDICAL-INDEPENDENT-REVIEW-PACKAGES-v0.1`)
+> - **Versão:** `v0.1.0-draft` (`SPECIFIED_DRAFT` em paridade executável com `docs/contracts/ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001.schema.json`, `ARKHE-BIOMEDICAL-EVIDENCE-CONTRACT-v0.1`, `ARKHE-BIOMEDICAL-SCHEMA-SEMANTIC-RESOLUTIONS-v0.1` — `F03` e `F06` — e `ARKHE-BIOMEDICAL-INDEPENDENT-REVIEW-PACKAGES-v0.1`)
 > - **Repositório Canônico:** `rafael-arkhe/arkhe-os`
 > - **Idioma:** `pt-BR`
 > - **Estado Epistêmico:** `SPECIFIED_DRAFT`
 > - **Gate de Geração de Schema:** `SCHEMA_GENERATION_REMAINS_BLOCKED` (`BLOCKED_PENDING_APPROVAL` — nenhuma geração ou promoção de novos schemas biomédicos está autorizada sem aprovação humana explícita dos portões pré-gate)
 > - **Política de Schemas Canônicos:** `READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS` (`AOS-AUTH-001`, `AOS-EFFECT-001`, `AOS-RECOVERY-001`, `AOS-PROVENANCE-001`)
+> - **Escopo de Framework:** `V3_SCOPE=DIGITAL_BIOMARKERS_ONLY` (`DiMe_V3` e `DiMe_V3_PLUS` restritos exclusivamente ao domínio `DIGITAL_BIOMARKERS`, sem implicar afiliação ou endosso pela Digital Medicine Society)
 > - **Perfil de Canonicalização:** `AOS-JSON-C14N-1` (`NON_NEGATIVE_SAFE_INTEGER_ONLY`, sem ponto flutuante; timestamps UTC com 9 dígitos fracionários `YYYY-MM-DDTHH:mm:ss.fffffffffZ` sob validação calendárica gregoriana real `EX-I03`)
-> - **Workflow de Guarda em CI:** `.github/workflows/contracts-guard.yml` (`tests/test_arkhe_biomedical_digital_biomarkers_contract.py` e `tests/test_arkhe_biomedical_evidence_contract.py`)
+> - **Workflow de Guarda em CI:** `.github/workflows/contracts-guard.yml` (`tests/test_arkhe_biomedical_evidence_contract.py` e `tests/test_arkhe_biomedical_digital_biomarkers_contract.py`)
 > - **Travas Obrigatórias Vigentes:**
 >   - `V3_SCOPE=DIGITAL_BIOMARKERS_ONLY`
 >   - `ARCHITECTURE=NOT_FROZEN`
@@ -43,7 +44,7 @@ Este documento materializa o **4º e último documento normativo pré-gate** da 
 Ele especifica:
 
 - a separação epistêmica estrita dos **4 objetos** (`SENSOR_OBSERVATION` → `DIGITAL_MEASURE` → `CANDIDATE_DIGITAL_BIOMARKER` → `QUALIFIED_BIOMARKER_FOR_COU`);
-- os **6 planos arquiteturais DHT (`DHT-P1..DHT-P6`)** com aplicação exclusiva de `DiMe_V3` e `DiMe_V3_PLUS` ao domínio `DIGITAL_BIOMARKERS` (`V3_SCOPE=DIGITAL_BIOMARKERS_ONLY`, sem implicar afiliação ou endosso pela *Digital Medicine Society*);
+- os **6 planos arquiteturais DHT (`DB-P1..DB-P6`)** com aplicação exclusiva de `DiMe_V3` e `DiMe_V3_PLUS` ao domínio `DIGITAL_BIOMARKERS` (`V3_SCOPE=DIGITAL_BIOMARKERS_ONLY`, sem implicar afiliação ou endosso pela *Digital Medicine Society*);
 - os **12 grupos fechados de metadados** do `DHT_ACQUISITION_RECORD`, impondo `wear_time_ratio != received_data_ratio` e exclusão *fail-closed* de `quality_flag=FAIL` da análise primária;
 - os **13 grupos conceituais** do `BRIDGING_TEST_RECORD` (9 classes de mudança, 5 fases, correlação ≠ concordância e bloqueio de herança ao COU de destino sem rebaixar o COU de origem);
 - os **12 grupos conceituais** do `BIAS_AUDIT_RECORD` (obrigatório em `B3–B6`, tripé `eligible_count >= observed_count >= analyzed_count`, proibição absoluta de `EQUITABLE`, vocabulário de 5 estados e estratificação etária incluindo `70+`);
@@ -66,19 +67,19 @@ Nenhum estágio pode ser colapsado, renomeado ou promovido sem evidência formal
 
 ---
 
-## 3. Arquitetura em 6 Planos DHT (`DHT-P1..DHT-P6`)
+## 3. Arquitetura em 6 Planos DHT (`DB-P1..DB-P6`)
 
 Os 6 planos DHT especializam o domínio `B03` (`DIGITAL_BIOMARKERS`) da arquitetura `ARKHE-BIOMEDICAL-AI-ARCHITECTURE-v0.1`, preservando composição somente leitura com os contratos centrais `AOS-*` (`READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS`):
 
 <!-- BEGIN: BIO-DB-DHT-PLANES -->
 | Plano | Nome Canônico | Responsabilidade Normativa | Registros / Contratos Vinculados |
 | --- | --- | --- | --- |
-| `DHT-P1` | Plano de Hardware de Sensor, Firmware e Aquisição Bruta | Captura amostras verificadas (`SENSOR_OBSERVATION`), ancora relógio UTC (`F03`/`EX-I03`), fixa digests de calibração/firmware e isola coortes sintéticas sob `REAL_PARTICIPANT_DATA=NOT_ACQUIRED`. | `DHT_ACQUISITION_RECORD`, `AOS-PROVENANCE-001` |
-| `DHT-P2` | Plano de Qualidade de Sinal, Completude e Pré-Processamento | Separa explicitamente `wear_time_ratio != received_data_ratio`, aplica exclusão determinística de `quality_flag=FAIL`, fixa digest do pipeline de filtragem e proíbe imputação silenciosa. | `DHT_ACQUISITION_RECORD`, `AOS-JSON-C14N-1` |
-| `DHT-P3` | Plano de Extração de Medidas Digitais e Candidatos a Biomarcador | Transforma séries verificadas em `DIGITAL_MEASURE` e `CANDIDATE_DIGITAL_BIOMARKER` sob codificação inteira sem ponto flutuante (`NON_NEGATIVE_SAFE_INTEGER_ONLY`), vedando colapso de estágios (`DB-I01`). | `ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001`, `ARKHE-BIOMEDICAL-COU-001` |
-| `DHT-P4` | Plano de Verificação Analítica, *Bridging* e Comparabilidade (`DiMe_V3` / `DiMe_V3_PLUS`) | Governa mudanças técnicas e de COU via `BRIDGING_TEST_RECORD` (13 grupos, 9 classes de mudança, 5 fases), exigindo concordância real (correlação ≠ concordância) e bloqueando herança ao destino sem rebaixar a origem. | `BRIDGING_TEST_RECORD`, `ARKHE-BIOMEDICAL-INDEPENDENT-REVIEW-PACKAGES-v0.1` (Pacote A) |
-| `DHT-P5` | Plano de Auditoria de Viés em Subgrupos e Governança de Equidade | Exige `BIAS_AUDIT_RECORD` (12 grupos) para qualquer nível `B3+`, impõe `eligible_count >= observed_count >= analyzed_count`, bloqueia o veredito `EQUITABLE`, estratifica faixas etárias incluindo `70+` e impede omissão de minorias. | `BIAS_AUDIT_RECORD`, `ARKHE-BIOMEDICAL-INDEPENDENT-REVIEW-PACKAGES-v0.1` (Pacote B) |
-| `DHT-P6` | Plano de Proveniência, COU, Supervisão Humana (`HITL`) e Vigilância Pós-Mercado | Vincula recibos imutáveis (`AOS-PROVENANCE-001`), media qualquer efeito externo via `ActionGate` (`AOS-AUTH-001`, `AOS-EFFECT-001`), exige adjudicação humana independente (`AI_REVIEWER_PROHIBITED=TRUE`) e aciona recuperação governada (`AOS-RECOVERY-001`). | `AOS-AUTH-001`, `AOS-EFFECT-001`, `AOS-RECOVERY-001`, `AOS-PROVENANCE-001` |
+| `DB-P1` | Plano de Hardware de Sensor, Firmware e Aquisição Bruta | Captura amostras verificadas (`SENSOR_OBSERVATION`), ancora relógio UTC (`F03`/`EX-I03`), fixa digests de calibração/firmware e isola coortes sintéticas sob `REAL_PARTICIPANT_DATA=NOT_ACQUIRED`. | `DHT_ACQUISITION_RECORD`, `AOS-PROVENANCE-001` |
+| `DB-P2` | Plano de Qualidade de Sinal, Completude e Pré-Processamento | Separa explicitamente `wear_time_ratio != received_data_ratio`, aplica exclusão determinística de `quality_flag=FAIL`, fixa digest do pipeline de filtragem e proíbe imputação silenciosa. | `DHT_ACQUISITION_RECORD`, `AOS-JSON-C14N-1` |
+| `DB-P3` | Plano de Extração de Medidas Digitais e Candidatos a Biomarcador | Transforma séries verificadas em `DIGITAL_MEASURE` e `CANDIDATE_DIGITAL_BIOMARKER` sob codificação inteira sem ponto flutuante (`NON_NEGATIVE_SAFE_INTEGER_ONLY`), vedando colapso de estágios (`DB-I01`). | `ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001`, `ARKHE-BIOMEDICAL-COU-001` |
+| `DB-P4` | Plano de Verificação Analítica, *Bridging* e Comparabilidade (`DiMe_V3` / `DiMe_V3_PLUS`) | Governa mudanças técnicas e de COU via `BRIDGING_TEST_RECORD` (13 grupos, 9 classes de mudança, 5 fases), exigindo concordância real (correlação ≠ concordância) e bloqueando herança ao destino sem rebaixar a origem. | `BRIDGING_TEST_RECORD`, `ARKHE-BIOMEDICAL-INDEPENDENT-REVIEW-PACKAGES-v0.1` (Pacote A) |
+| `DB-P5` | Plano de Auditoria de Viés em Subgrupos e Governança de Equidade | Exige `BIAS_AUDIT_RECORD` (12 grupos) para qualquer nível `B3+`, impõe `eligible_count >= observed_count >= analyzed_count`, bloqueia o veredito `EQUITABLE`, estratifica faixas etárias incluindo `70+` e impede omissão de minorias. | `BIAS_AUDIT_RECORD`, `ARKHE-BIOMEDICAL-INDEPENDENT-REVIEW-PACKAGES-v0.1` (Pacote B) |
+| `DB-P6` | Plano de Proveniência, COU, Supervisão Humana (`HITL`) e Vigilância Pós-Mercado | Vincula recibos imutáveis (`AOS-PROVENANCE-001`), media qualquer efeito externo via `ActionGate` (`AOS-AUTH-001`, `AOS-EFFECT-001`), exige adjudicação humana independente (`AI_REVIEWER_PROHIBITED=TRUE`) e aciona recuperação governada (`AOS-RECOVERY-001`). | `AOS-AUTH-001`, `AOS-EFFECT-001`, `AOS-RECOVERY-001`, `AOS-PROVENANCE-001` |
 <!-- END: BIO-DB-DHT-PLANES -->
 
 ---
@@ -169,18 +170,18 @@ Regras semânticas invioláveis:
 <!-- BEGIN: BIO-DB-INVARIANTS -->
 | Invariante | Plano Primário | Regra Normativa *Fail-Closed* |
 | --- | --- | --- |
-| `DB-I01` | `DHT-P3` | Separação estrita dos 4 objetos: `SENSOR_OBSERVATION` → `DIGITAL_MEASURE` → `CANDIDATE_DIGITAL_BIOMARKER` → `QUALIFIED_BIOMARKER_FOR_COU`; nenhum estágio pode ser colapsado ou promovido sem evidência formal. |
-| `DB-I02` | `DHT-P1` | `DHT_ACQUISITION_RECORD` exige os 12 grupos fechados de metadados de aquisição sem omissões. |
-| `DB-I03` | `DHT-P2` | Separação métrica estrita `wear_time_ratio != received_data_ratio`, ambos codificados sem floats em conformidade com `AOS-JSON-C14N-1`. |
-| `DB-I04` | `DHT-P2` | Qualquer registro com `quality_flag=FAIL` é excluído *fail-closed* da análise primária (`primary_analysis_eligible=false`, `excluded_from_primary_analysis=true`). |
-| `DB-I05` | `DHT-P2` / `DHT-P3` | Proibição absoluta de ponto flutuante (`number`/`float`) em `DHT_ACQUISITION_RECORD`, `BRIDGING_TEST_RECORD` e `BIAS_AUDIT_RECORD`; apenas inteiros seguros não-negativos (`AOS-JSON-C14N-1`). |
-| `DB-I06` | `DHT-P4` | `BRIDGING_TEST_RECORD` é estruturado em 13 grupos conceituais fechados (`F06`), cobrindo exatamente 9 classes de mudança e 5 fases obrigatórias de comparabilidade antes de autorizar herança para o COU de destino. |
-| `DB-I07` | `DHT-P4` | Conclusão `NOT_EQUIVALENT` ou `INSUFFICIENT_EVIDENCE` (ou deriva acima do limite permitido) em `BRIDGING_TEST_RECORD` bloqueia *fail-closed* a herança ao COU de destino (`destination_inheritance_blocked=true`, `destination_cou_status=NOT_ESTABLISHED`) e mantém imutável o status/digest do COU de origem (`source_cou_status_preserved=true`, `source_cou_downgraded=false`). |
-| `DB-I08` | `DHT-P5` | `BIAS_AUDIT_RECORD` estruturado em 12 grupos conceituais (`F06`) é obrigatório para qualquer candidatura ou operação em maturidade `B3+` (`B3`, `B4`, `B5` ou `B6`). |
-| `DB-I09` | `DHT-P5` | Subgrupos com `sample_size` abaixo de `minimum_subgroup_size` recebem obrigatoriamente `INSUFFICIENT_EVIDENCE` e nunca podem ser omitidos (`omitted_subgroups_count=0`), distinguindo explicitamente `NO_DISPARITY_DETECTED_WITHIN_POWER` de `INSUFFICIENT_EVIDENCE` e `NOT_ASSESSED` e proibindo `EQUITABLE`. |
-| `DB-I10` | `DHT-P5` | Estados `DISPARITY_FOUND` e `UNMITIGATED_DISPARITY` (`disparity_flag=true`) em `BIAS_AUDIT_RECORD` bloqueiam promoção automática (`promotion_blocked_until_mitigated=true`) e `DISPARITY_FOUND` exige `mitigation_actions[]` não vazio (`minItems=1`). |
-| `DB-I11` | `DHT-P6` | Preservação obrigatória das travas `V3_SCOPE=DIGITAL_BIOMARKERS_ONLY`, `REAL_PARTICIPANT_DATA=NOT_ACQUIRED` e `INDEPENDENT_SCIENTIFIC_REVIEW=PENDING_SUBMISSION`. |
-| `DB-I12` | `DHT-P6` | `INDEPENDENT_SCIENTIFIC_REVIEW` proíbe estritamente revisores de IA (`AI_REVIEWER_PROHIBITED=TRUE`) e autores do sistema/protocolo (`AUTHOR_SELF_REVIEW_PROHIBITED=TRUE`), exigindo adjudicação humana independente sobre os Pacotes A e B. |
+| `DB-I01` | `DB-P3` | Separação estrita dos 4 objetos: `SENSOR_OBSERVATION` → `DIGITAL_MEASURE` → `CANDIDATE_DIGITAL_BIOMARKER` → `QUALIFIED_BIOMARKER_FOR_COU`; nenhum estágio pode ser colapsado ou promovido sem evidência formal. |
+| `DB-I02` | `DB-P1` | `DHT_ACQUISITION_RECORD` exige os 12 grupos fechados de metadados de aquisição sem omissões. |
+| `DB-I03` | `DB-P2` | Separação métrica estrita `wear_time_ratio != received_data_ratio`, ambos codificados sem floats em conformidade com `AOS-JSON-C14N-1`. |
+| `DB-I04` | `DB-P2` | Qualquer registro com `quality_flag=FAIL` é excluído *fail-closed* da análise primária (`primary_analysis_eligible=false`, `excluded_from_primary_analysis=true`). |
+| `DB-I05` | `DB-P2` / `DB-P3` | Proibição absoluta de ponto flutuante (`number`/`float`) em `DHT_ACQUISITION_RECORD`, `BRIDGING_TEST_RECORD` e `BIAS_AUDIT_RECORD`; apenas inteiros seguros não-negativos (`AOS-JSON-C14N-1`). |
+| `DB-I06` | `DB-P4` | `BRIDGING_TEST_RECORD` é estruturado em 13 grupos conceituais fechados (`F06`), cobrindo exatamente 9 classes de mudança e 5 fases obrigatórias de comparabilidade antes de autorizar herança para o COU de destino. |
+| `DB-I07` | `DB-P4` | Conclusão `NOT_EQUIVALENT` ou `INSUFFICIENT_EVIDENCE` (ou deriva acima do limite permitido) em `BRIDGING_TEST_RECORD` bloqueia *fail-closed* a herança ao COU de destino (`destination_inheritance_blocked=true`, `destination_cou_status=NOT_ESTABLISHED`) e mantém imutável o status/digest do COU de origem (`source_cou_status_preserved=true`, `source_cou_downgraded=false`). |
+| `DB-I08` | `DB-P5` | `BIAS_AUDIT_RECORD` estruturado em 12 grupos conceituais (`F06`) é obrigatório para qualquer candidatura ou operação em maturidade `B3+` (`B3`, `B4`, `B5` ou `B6`). |
+| `DB-I09` | `DB-P5` | Subgrupos com `sample_size` abaixo de `minimum_subgroup_size` recebem obrigatoriamente `INSUFFICIENT_EVIDENCE` e nunca podem ser omitidos (`omitted_subgroups_count=0`), distinguindo explicitamente `NO_DISPARITY_DETECTED_WITHIN_POWER` de `INSUFFICIENT_EVIDENCE` e `NOT_ASSESSED` e proibindo `EQUITABLE`. |
+| `DB-I10` | `DB-P5` | Estados `DISPARITY_FOUND` e `UNMITIGATED_DISPARITY` (`disparity_flag=true`) em `BIAS_AUDIT_RECORD` bloqueiam promoção automática (`promotion_blocked_until_mitigated=true`) e `DISPARITY_FOUND` exige `mitigation_actions[]` não vazio (`minItems=1`). |
+| `DB-I11` | `DB-P6` | Preservação obrigatória das travas `V3_SCOPE=DIGITAL_BIOMARKERS_ONLY`, `REAL_PARTICIPANT_DATA=NOT_ACQUIRED` e `INDEPENDENT_SCIENTIFIC_REVIEW=PENDING_SUBMISSION`. |
+| `DB-I12` | `DB-P6` | `INDEPENDENT_SCIENTIFIC_REVIEW` proíbe estritamente revisores de IA (`AI_REVIEWER_PROHIBITED=TRUE`) e autores do sistema/protocolo (`AUTHOR_SELF_REVIEW_PROHIBITED=TRUE`), exigindo adjudicação humana independente sobre os Pacotes A e B. |
 <!-- END: BIO-DB-INVARIANTS -->
 
 ---

@@ -62,6 +62,9 @@ EXPECTED_ENFORCEMENT_LAYERS: tuple[str, ...] = (
 )
 CANONICAL_DNP_CODES: tuple[str, ...] = tuple(f"DNP-{i:02d}" for i in range(1, 13))
 NON_REMOVABLE_DNP_ON_PROMOTION: tuple[str, ...] = ("DNP-05", "DNP-07", "DNP-11", "DNP-12")
+EXPECTED_DEP_INVARIANTS: tuple[str, ...] = tuple(f"DEP-I{i:02d}" for i in range(1, 9))
+EXPECTED_DEPLOYMENT_GUIDE_REF = "ARKHE-BIOMEDICAL-SCHEMA-DEPLOYMENT-GUIDE-v0.1"
+EXPECTED_DEPLOYMENT_G7_STATE = "NOT_AUTHORIZED"
 SYNTHETIC_PROHIBITED_STAGES: frozenset[str] = frozenset({"B3", "B4", "B5", "B6"})
 UTC_9_DIGITS_RE = re.compile(
     r"^(?P<year>[0-9]{4})-(?P<month>0[1-9]|1[0-2])-(?P<day>0[1-9]|[12][0-9]|3[01])"
@@ -671,6 +674,46 @@ def validate_biomedical_cou_contract(repo_root: Path) -> None:
     if refs.get("evidence_policy") != POLICY_REL_PATH.as_posix():
         errors.append("referência imutável para política da Camada 2 ausente ou divergente")
 
+    dep_gov = policy.get("deployment_governance")
+    if not isinstance(dep_gov, dict):
+        errors.append(
+            "política da Camada 2 sem bloco deployment_governance (DEP-I01..DEP-I08 / G7)"
+        )
+    else:
+        if dep_gov.get("deployment_guide_ref") != EXPECTED_DEPLOYMENT_GUIDE_REF:
+            errors.append(
+                "deployment_governance.deployment_guide_ref divergente de "
+                f"{EXPECTED_DEPLOYMENT_GUIDE_REF}"
+            )
+        if tuple(dep_gov.get("invariants", [])) != EXPECTED_DEP_INVARIANTS:
+            errors.append(
+                "deployment_governance.invariants deve declarar exatamente DEP-I01..DEP-I08"
+            )
+        dep_defs = dep_gov.get("invariant_definitions")
+        if not isinstance(dep_defs, dict):
+            errors.append("deployment_governance.invariant_definitions ausente ou inválido")
+        else:
+            if set(dep_defs.keys()) != set(EXPECTED_DEP_INVARIANTS):
+                errors.append(
+                    "deployment_governance.invariant_definitions deve cobrir exatamente "
+                    "DEP-I01..DEP-I08"
+                )
+            for inv in EXPECTED_DEP_INVARIANTS:
+                desc = dep_defs.get(inv)
+                if not isinstance(desc, str) or not desc.strip():
+                    errors.append(
+                        f"deployment_governance.invariant_definitions[{inv!r}] ausente ou vazio"
+                    )
+        if dep_gov.get("gate_status", {}).get("G7") != EXPECTED_DEPLOYMENT_G7_STATE:
+            errors.append("deployment_governance.gate_status.G7 deve ser NOT_AUTHORIZED")
+        auth_locks = dep_gov.get("authorization_locks", {})
+        if auth_locks.get("G7") != EXPECTED_DEPLOYMENT_G7_STATE:
+            errors.append("deployment_governance.authorization_locks.G7 deve ser NOT_AUTHORIZED")
+        if auth_locks.get("DEPLOYMENT") != "NOT_AUTHORIZED":
+            errors.append(
+                "deployment_governance.authorization_locks.DEPLOYMENT deve ser NOT_AUTHORIZED"
+            )
+
     validator = _build_l1_validator(repo_root, schema)
     sample = _valid_cou_payload()
     l1_errs = list(validator.iter_errors(sample))
@@ -813,6 +856,66 @@ def test_biomedical_cou_fails_closed_when_closed_object_guard_removed(
     target.write_text(json.dumps(schema, indent=2), encoding="utf-8")
 
     with pytest.raises(ValueError, match=f"sem {keyword}: false"):
+        validate_biomedical_cou_contract(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("label", "mutator", "expected_match"),
+    [
+        (
+            "missing_deployment_governance_block",
+            lambda p: p.pop("deployment_governance", None),
+            "deployment_governance",
+        ),
+        (
+            "missing_dep_i08_invariant",
+            lambda p: p["deployment_governance"]["invariants"].remove("DEP-I08"),
+            "DEP-I01..DEP-I08",
+        ),
+        (
+            "tampered_gate_status_g7_authorized",
+            lambda p: p["deployment_governance"]["gate_status"].__setitem__("G7", "AUTHORIZED"),
+            r"gate_status\.G7 deve ser NOT_AUTHORIZED",
+        ),
+        (
+            "tampered_authorization_locks_g7_authorized",
+            lambda p: p["deployment_governance"]["authorization_locks"].__setitem__(
+                "G7", "AUTHORIZED"
+            ),
+            r"authorization_locks\.G7 deve ser NOT_AUTHORIZED",
+        ),
+        (
+            "tampered_authorization_locks_deployment_authorized",
+            lambda p: p["deployment_governance"]["authorization_locks"].__setitem__(
+                "DEPLOYMENT", "AUTHORIZED"
+            ),
+            r"authorization_locks\.DEPLOYMENT deve ser NOT_AUTHORIZED",
+        ),
+    ],
+)
+def test_biomedical_cou_fails_closed_when_policy_deployment_governance_tampered(
+    tmp_path: Path,
+    label: str,
+    mutator: Any,
+    expected_match: str,
+) -> None:
+    """Remoção de DEP-I01..DEP-I08 ou promoção indevida de G7 na política deve falhar fechado."""
+    for rel in (
+        SCHEMA_REL_PATH,
+        POLICY_REL_PATH,
+        PROVENANCE_SCHEMA_REL_PATH,
+        AUTH_SCHEMA_REL_PATH,
+    ):
+        dst = tmp_path / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text((REPO_ROOT / rel).read_text(encoding="utf-8"), encoding="utf-8")
+
+    policy_target = tmp_path / POLICY_REL_PATH
+    policy = json.loads(policy_target.read_text(encoding="utf-8"))
+    mutator(policy)
+    policy_target.write_text(json.dumps(policy, indent=2), encoding="utf-8")
+
+    with pytest.raises(ValueError, match=expected_match):
         validate_biomedical_cou_contract(tmp_path)
 
 

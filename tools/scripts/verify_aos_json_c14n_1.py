@@ -50,6 +50,29 @@ HANGUL_S_COUNT = HANGUL_L_COUNT * HANGUL_N_COUNT
 NAMESPACE_RE = re.compile(r"^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$")
 SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 ALLOWED_PROFILES = ("ED25519", "ML_DSA_65", "HYBRID_ED25519_ML_DSA_65")
+PQC_POLICY_ID = "AOS-PQC-TRANSITION-POLICY-v0.1"
+PQC_POLICY_SCHEMA_REF = (
+    "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+)
+PQC_CUTOFF_DATE = "2028-01-01"
+REQUIRED_STANDARD_ID_KEYS = ("oid", "iana", "cyclonedx")
+EXPECTED_STANDARD_IDENTIFIERS = {
+    "ED25519": {
+        "oid": "1.3.101.112",
+        "iana": "ed25519 (TLS 0x0807; COSE alg=-8/crv=6; JOSE EdDSA)",
+        "cyclonedx": "Ed25519",
+    },
+    "ML_DSA_65": {
+        "oid": "2.16.840.1.101.3.4.3.18",
+        "iana": "ML-DSA-65 (COSE alg=-49; TLS 0x0905 mldsa65; JOSE ML-DSA-65)",
+        "cyclonedx": "ML-DSA-65",
+    },
+    "HYBRID_ED25519_ML_DSA_65": {
+        "oid": "1.3.101.112+2.16.840.1.101.3.4.3.18",
+        "iana": "ed25519+mldsa65 (COSE -8 + -49; TLS 0x0807 + 0x0905)",
+        "cyclonedx": "Ed25519+ML-DSA-65",
+    },
+}
 FORBIDDEN_ENVELOPE_FIELDS = (
     "integrity",
     "signature",
@@ -686,6 +709,53 @@ def verify_profile_epistemic_and_blockers_consistency(profile: dict[str, Any]) -
         "docs/contracts/AOS-UCF-S0-S9-HOMOLOGATION-REPORT-v0.1.json",
     )
 
+    # Reconciliação aditiva com AOS-PQC-TRANSITION-POLICY-v0.1 e tabela standard_identifiers (oid/iana/cyclonedx)
+    sig_profiles = profile.get("signature_profiles", {})
+    pqc_ref = sig_profiles.get("pqc_transition_policy_ref", {})
+    require_equal(
+        "signature_profiles.pqc_transition_policy_ref.contract_id",
+        pqc_ref.get("contract_id"),
+        PQC_POLICY_ID,
+    )
+    require_equal(
+        "signature_profiles.pqc_transition_policy_ref.schema_ref",
+        pqc_ref.get("schema_ref"),
+        PQC_POLICY_SCHEMA_REF,
+    )
+    require_equal(
+        "signature_profiles.pqc_transition_policy_ref.cutoff_date",
+        pqc_ref.get("cutoff_date"),
+        PQC_CUTOFF_DATE,
+    )
+    require_equal(
+        "signature_profiles.pqc_transition_policy_ref.rejection_code_post_2028",
+        pqc_ref.get("rejection_code_post_2028"),
+        "ED25519_SIGN_DISALLOWED_POST_2028",
+    )
+
+    std_ids = sig_profiles.get("standard_identifiers")
+    if not isinstance(std_ids, dict):
+        raise RuntimeError(
+            "FALHA_PQC_STANDARD_IDS: signature_profiles.standard_identifiers obrigatório ausente"
+        )
+    for prof in ALLOWED_PROFILES:
+        entry = std_ids.get(prof)
+        if not isinstance(entry, dict):
+            raise RuntimeError(
+                f"FALHA_PQC_STANDARD_IDS: perfil '{prof}' ausente em standard_identifiers"
+            )
+        for key in REQUIRED_STANDARD_ID_KEYS:
+            val = entry.get(key)
+            if not isinstance(val, str) or not val.strip():
+                raise RuntimeError(
+                    f"FALHA_PQC_STANDARD_IDS: campo obrigatório '{key}' ausente ou vazio em standard_identifiers.{prof}"
+                )
+            require_equal(
+                f"signature_profiles.standard_identifiers.{prof}.{key}",
+                val,
+                EXPECTED_STANDARD_IDENTIFIERS[prof][key],
+            )
+
 
 def verify_homologation_report_and_baseline(
     repo_root: Path,
@@ -913,6 +983,28 @@ def verify_all(repo_root: Path) -> None:
             lambda p: p["unicode_policy"]["python_library"].__setitem__(
                 "embedded_unicode_version", "15.0.0"
             ),
+        ),
+        (
+            "pqc-cutoff-date-drift",
+            lambda p: p["signature_profiles"]["pqc_transition_policy_ref"].__setitem__(
+                "cutoff_date", "2030-01-01"
+            ),
+        ),
+        (
+            "pqc-missing-oid-ed25519",
+            lambda p: p["signature_profiles"]["standard_identifiers"]["ED25519"].pop("oid", None),
+        ),
+        (
+            "pqc-missing-iana-mldsa65",
+            lambda p: p["signature_profiles"]["standard_identifiers"]["ML_DSA_65"].pop(
+                "iana", None
+            ),
+        ),
+        (
+            "pqc-missing-cyclonedx-hybrid",
+            lambda p: p["signature_profiles"]["standard_identifiers"][
+                "HYBRID_ED25519_ML_DSA_65"
+            ].pop("cyclonedx", None),
         ),
     ):
         mutated = copy.deepcopy(profile)

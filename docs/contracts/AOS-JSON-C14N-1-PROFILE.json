@@ -302,6 +302,32 @@
     ],
     "aliases_forbidden": true,
     "case_sensitive": true,
+    "pqc_transition_policy_ref": {
+      "contract_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+      "schema_ref": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+      "cutoff_date": "2028-01-01",
+      "ed25519_sign_post_cutoff": "disallowed",
+      "ed25519_verify_post_cutoff_mode": "legacy-use",
+      "ed25519_verify_post_cutoff_requirement": "legacy-provenance",
+      "rejection_code_post_2028": "ED25519_SIGN_DISALLOWED_POST_2028"
+    },
+    "standard_identifiers": {
+      "ED25519": {
+        "oid": "1.3.101.112",
+        "iana": "ed25519 (TLS 0x0807; COSE alg=-8/crv=6; JOSE EdDSA)",
+        "cyclonedx": "Ed25519"
+      },
+      "ML_DSA_65": {
+        "oid": "2.16.840.1.101.3.4.3.18",
+        "iana": "ML-DSA-65 (COSE alg=-49; TLS 0x0905 mldsa65; JOSE ML-DSA-65)",
+        "cyclonedx": "ML-DSA-65"
+      },
+      "HYBRID_ED25519_ML_DSA_65": {
+        "oid": "1.3.101.112+2.16.840.1.101.3.4.3.18",
+        "iana": "ed25519+mldsa65 (COSE -8 + -49; TLS 0x0807 + 0x0905)",
+        "cyclonedx": "Ed25519+ML-DSA-65"
+      }
+    },
     "profiles": {
       "ED25519": {
         "algorithm": "PureEdDSA Ed25519 (RFC 8032)",

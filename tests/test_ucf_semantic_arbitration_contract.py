@@ -720,6 +720,108 @@ def test_psdl_and_arbitration_record_h_sa_i01_i12_fail_closed() -> None:
     )
 
 
+def evaluate_arbitration_record_pqc_policy(record: dict[str, Any]) -> None:
+    """Avalia fail-closed a regra AOS-PQC-TRANSITION-POLICY-v0.1 sobre ArbitrationRecord."""
+    recorded_at = record.get("recorded_at_utc", "")
+    signature = record.get("signature")
+    if (
+        isinstance(recorded_at, str)
+        and isinstance(signature, dict)
+        and recorded_at >= "2028-01-01T00:00:00Z"
+        and signature.get("signature_profile") == "ED25519"
+    ):
+        raise ValueError(
+            "ED25519_SIGN_DISALLOWED_POST_2028: ED25519 isolado proibido em recorded_at_utc >= 2028-01-01T00:00:00Z"
+        )
+
+
+def test_arbitration_record_pqc_transition_policy_and_signature_envelope() -> None:
+    """Valida SignatureEnvelope (3 perfis), pqc_transition_policy_ref e corte fail-closed 2028-01-01."""
+    arb_schema = _load_json(ARB_SCHEMA_PATH)
+    arb_validator = _build_validator(arb_schema)
+    fixtures = _load_json(FIXTURES_PATH)
+    base_arb = copy.deepcopy(fixtures["arbitration_record_fixtures"][0])
+
+    # 1. Referência imutável a AOS-PQC-TRANSITION-POLICY-v0.1 e substituição de Ed25519SignatureEnvelope
+    refs = arb_schema["x-aos-contract"]["immutable_contract_refs"]
+    assert (
+        refs["pqc_transition_policy_ref"]
+        == "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+    )
+    assert "Ed25519SignatureEnvelope" not in arb_schema["$defs"]
+    assert "SignatureEnvelope" in arb_schema["$defs"]
+    assert arb_schema["$defs"]["SignatureProfile"]["enum"] == [
+        "ED25519",
+        "ML_DSA_65",
+        "HYBRID_ED25519_ML_DSA_65",
+    ]
+
+    # 2. Pré-corte (2027-12-31T23:59:59Z): ED25519 ainda permitido
+    pre_cutoff = copy.deepcopy(base_arb)
+    pre_cutoff["recorded_at_utc"] = "2027-12-31T23:59:59Z"
+    assert not list(arb_validator.iter_errors(pre_cutoff)), (
+        "ED25519 em 2027-12-31T23:59:59Z (pré-corte) deve ser aceito"
+    )
+    evaluate_arbitration_record_pqc_policy(pre_cutoff)
+
+    # 3. Negativo obrigatório: ED25519 isolado em 2028-01-01T00:00:00Z deve falhar fechado no schema e no avaliador
+    post_cutoff_ed25519 = copy.deepcopy(base_arb)
+    post_cutoff_ed25519["recorded_at_utc"] = "2028-01-01T00:00:00Z"
+    schema_errors = list(arb_validator.iter_errors(post_cutoff_ed25519))
+    assert schema_errors, (
+        "ED25519_SIGN_DISALLOWED_POST_2028: schema deve rejeitar ED25519 isolado em 2028-01-01T00:00:00Z"
+    )
+    with pytest.raises(ValueError, match="ED25519_SIGN_DISALLOWED_POST_2028"):
+        evaluate_arbitration_record_pqc_policy(post_cutoff_ed25519)
+
+    # 4. Pós-corte (2028-01-01T00:00:00Z): ML_DSA_65 e HYBRID_ED25519_ML_DSA_65 aceitos
+    post_mldsa = copy.deepcopy(base_arb)
+    post_mldsa["recorded_at_utc"] = "2028-01-01T00:00:00Z"
+    post_mldsa["signature"] = {
+        "signature_profile": "ML_DSA_65",
+        "signer_id": "arkhe:verifier:psdl-independent-01",
+        "public_key_hex": "a" * 3904,
+        "signature_hex": "b" * 6618,
+        "domain": "ARKHE-OS:AOS-UCF-ARBITRATION-RECORD",
+        "contract_version": "0.1.0",
+    }
+    assert not list(arb_validator.iter_errors(post_mldsa)), (
+        "ML_DSA_65 deve ser aceito em 2028-01-01T00:00:00Z"
+    )
+    evaluate_arbitration_record_pqc_policy(post_mldsa)
+
+    post_hybrid = copy.deepcopy(base_arb)
+    post_hybrid["recorded_at_utc"] = "2028-01-01T00:00:00Z"
+    post_hybrid["signature"] = {
+        "signature_profile": "HYBRID_ED25519_ML_DSA_65",
+        "signer_id": "arkhe:verifier:psdl-independent-01",
+        "ed25519_public_key_hex": "c" * 64,
+        "ed25519_signature_hex": "d" * 128,
+        "ml_dsa_65_public_key_hex": "e" * 3904,
+        "ml_dsa_65_signature_hex": "f" * 6618,
+        "acceptance_policy": "BOTH_SIGNATURES_REQUIRED_FAIL_CLOSED",
+        "domain": "ARKHE-OS:AOS-UCF-ARBITRATION-RECORD",
+        "contract_version": "0.1.0",
+    }
+    assert not list(arb_validator.iter_errors(post_hybrid)), (
+        "HYBRID_ED25519_ML_DSA_65 deve ser aceito em 2028-01-01T00:00:00Z"
+    )
+    evaluate_arbitration_record_pqc_policy(post_hybrid)
+
+    # 5. Proibição absoluta de capability/authorization dentro de SignatureEnvelope
+    for field_name in ("capability", "authorization"):
+        bad_sig_mldsa = copy.deepcopy(post_mldsa)
+        bad_sig_mldsa["signature"][field_name] = "forbidden"
+        assert list(arb_validator.iter_errors(bad_sig_mldsa)), (
+            f"SignatureEnvelope (ML_DSA_65) deve rejeitar campo '{field_name}'"
+        )
+        bad_sig_hybrid = copy.deepcopy(post_hybrid)
+        bad_sig_hybrid["signature"][field_name] = "forbidden"
+        assert list(arb_validator.iter_errors(bad_sig_hybrid)), (
+            f"SignatureEnvelope (HYBRID) deve rejeitar campo '{field_name}'"
+        )
+
+
 def _validate_catalog_psdl_cross_digests(
     catalog: dict[str, Any],
     fixtures: dict[str, Any],

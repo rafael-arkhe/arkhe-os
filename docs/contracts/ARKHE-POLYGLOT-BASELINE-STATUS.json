@@ -11,7 +11,7 @@
     "freeze": "NOT_AUTHORIZED",
     "arkheipc_binary_contract": "PUBLISHED_SPECIFIED_DRAFT",
     "local_equals_verified": false,
-    "promotion_rule": "IMPLEMENTATION, PARSERS e FREEZE permanecem estritamente NOT_AUTHORIZED enquanto qualquer bloqueio APL-B01..B15 estiver OPEN ou enquanto não houver relatório independente de homologação cruzada.",
+    "promotion_rule": "IMPLEMENTATION, PARSERS e FREEZE permanecem estritamente NOT_AUTHORIZED enquanto qualquer bloqueio APL-B01..B15 estiver OPEN_BLOCKING ou enquanto não houver relatório independente de homologação cruzada.",
     "forbidden_claims": [
       "IMPLEMENTATION_AUTHORIZED",
       "PARSERS_AUTHORIZED",
@@ -395,78 +395,78 @@
   "blockers": [
     {
       "id": "APL-B01",
-      "status": "OPEN",
-      "description": "Validação diferencial independente e congelamento do contrato binário ARKHEIPC de 84 bytes + trailer 32 bytes publicado em docs/contracts/ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json."
+      "status": "OPEN_BLOCKING",
+      "description": "Fechamento da revisão formal da matriz 1-para-1 APL-C01..C18 sem padrões concorrentes."
     },
     {
       "id": "APL-B02",
-      "status": "OPEN",
-      "description": "Paridade de canonicalização AOS-JSON-C14N-1 e normalização NFC UCD 18.0.0 entre LANG-001..015."
+      "status": "OPEN_BLOCKING",
+      "description": "Publicação de vetores canônicos cruzados AOS-CBOR-C14N-1 e AOS-JSON-C14N-1 para LANG-001..015."
     },
     {
       "id": "APL-B03",
-      "status": "OPEN",
-      "description": "Paridade determinística AOS-CBOR-C14N-1 e COSE_Sign1 Ed25519 entre implementações independentes."
+      "status": "OPEN_BLOCKING",
+      "description": "Definição do perfil de mapeamento de tipos exatos sem float (LANG-I03) para todas as 15 linguagens."
     },
     {
       "id": "APL-B04",
-      "status": "OPEN",
-      "description": "Estabilização da fronteira C-ABI em arkhe-ffi com verificação obrigatória de segurança de memória (ASan/UBSan/Miri)."
+      "status": "OPEN_BLOCKING",
+      "description": "Validação de conformidade UTF-8/NFC (UCD 18.0.0) entre parsers heterogêneos."
     },
     {
       "id": "APL-B05",
-      "status": "OPEN",
-      "description": "Matriz unificada de vetores dourados cross-language cobrindo os 18 contratos APL-C01..C18."
+      "status": "OPEN_BLOCKING",
+      "description": "Especificação do modelo de fronteira sem autoridade ambiente para FFI/WASI/IPC."
     },
     {
       "id": "APL-B06",
-      "status": "OPEN",
-      "description": "Aplicação fail-closed de AOS-AUTH-001 e âncora monotônica de revogação em todos os bindings."
+      "status": "OPEN_BLOCKING",
+      "description": "Alinhamento formal das regras de delegação e interseção de capacidades com AOS-AUTH-001."
     },
     {
       "id": "APL-B07",
-      "status": "OPEN",
-      "description": "Semântica idempotente de AOS-EFFECT-001 e reconciliação AOS-RECOVERY-001 sem divergência entre runtimes."
+      "status": "OPEN_BLOCKING",
+      "description": "Alinhamento da contabilidade de orçamento por linhagem poliglota com AGI-GO-RESOURCE-GOVERNANCE-001."
     },
     {
       "id": "APL-B08",
-      "status": "OPEN",
-      "description": "Conservação de orçamento por linhagem (AGI-GO-I05) garantida de forma homogênea nos consumidores poliglotas."
+      "status": "OPEN_BLOCKING",
+      "description": "Definição de códigos de erro determinísticos e mapeamento fail-closed entre runtimes."
     },
     {
       "id": "APL-B09",
-      "status": "OPEN",
-      "description": "Isolamento de sandbox e contenção de saída de rede (AOS-EGRESS-001 e AOS-NET-CONTAINMENT-001) por linguagem."
+      "status": "OPEN_BLOCKING",
+      "description": "Especificação de isolamento de falhas e contenção de adaptadores com AOS-RECOVERY-001."
     },
     {
       "id": "APL-B10",
-      "status": "OPEN",
-      "description": "Assinatura criptográfica e verificação de proveniência para artefatos binários, módulos nativos e fronteiras de execução isoladas."
+      "status": "OPEN_BLOCKING",
+      "description": "Vinculação de identidade de workload poliglota com AOS-IDENTITY-BINDING-001."
     },
     {
       "id": "APL-B11",
-      "status": "OPEN",
-      "description": "Paridade verificada entre provas formais Lean 4 (LANG-004) e kernels executáveis Rust (LANG-002) sem sorry ou axiomas."
+      "status": "OPEN_BLOCKING",
+      "description": "Aderência estrutural dos manifestos de adaptadores poliglotas a AOS-UCF-ADAPTER-MANIFEST-v0.2."
     },
     {
       "id": "APL-B12",
-      "status": "OPEN",
-      "description": "Reprodutibilidade determinística de toolchains e lockfiles em CI para todas as linguagens habilitadas."
+      "status": "OPEN_BLOCKING",
+      "description": "Prova diferencial em pelo menos duas implementações independentes antes de sair de SPECIFIED_DRAFT."
     },
     {
       "id": "APL-B13",
-      "status": "OPEN",
-      "description": "Propagação fail-closed de códigos de erro canônicos na fronteira FFI/IPC sem truncamento ou fallback permissivo."
+      "status": "OPEN_BLOCKING",
+      "description": "Auditoria de proveniência ponta a ponta sobre fronteiras poliglotas (AOS-PROVENANCE-001)."
     },
     {
       "id": "APL-B14",
-      "status": "OPEN",
-      "description": "Conformidade de telemetria, proveniência (AOS-PROVENANCE-001) e disciplina epistêmica em todos os adaptadores."
+      "status": "OPEN_BLOCKING",
+      "description": "Integração da classificação de risco R0..R4 (AOS-UCF-RISK-CLASSIFICATION-v0.1) na admissão de adaptadores."
     },
     {
       "id": "APL-B15",
-      "status": "OPEN",
-      "description": "Relatório independente de homologação cruzada e assinatura formal de governança antes de autorizar IMPLEMENTATION, PARSERS ou FREEZE."
+      "status": "OPEN_BLOCKING",
+      "description": "Aprovação formal do Gate F0 para destravar IMPLEMENTATION, PARSERS e FREEZE (atualmente NOT_AUTHORIZED)."
     }
   ],
   "closure": {

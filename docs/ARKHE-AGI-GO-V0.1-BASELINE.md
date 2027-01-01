@@ -41,6 +41,21 @@ Nenhuma propriedade arquitetural, módulo ou contrato do `AGI.go` é promovido a
 | `E4` | `REPLICATED` | Resultados replicados de forma determinística em execuções distintas com pacote de reprodução consistente |
 | `E5` | `INDEPENDENTLY_REPRODUCED` | Reprodução integral confirmada por avaliador independente com relatório verificável publicado |
 
+#### Mapeamento Explícito Somente-Leitura `AGI.go ↔ AACA` (`u9d5cRrs1Gw`: `NOT_STARTED..HOMOLOGATED`)
+
+Para interoperabilidade auditável com o pipeline de garantia `AACA` (`u9d5cRrs1Gw`) sem misturar vocabulários em `AGI-GO-EVIDENCE-REPLAY-001.schema.json` (`properties.epistemic_label.enum` permanece estritamente fechado nos 6 estados `HYPOTHESIS..INDEPENDENTLY_REPRODUCED`), a seção `x-aos-contract.aaca_epistemic_mapping` declara o seguinte mapeamento **somente-leitura** (`mode = READ_ONLY`, `auto_homologation_allowed = false`):
+
+| Estado `AGI.go` (`epistemic_label`) | Estados Progressivos `AACA` (`u9d5cRrs1Gw`) | Regra de Fronteira e Disciplina Epistêmica |
+| --- | --- | --- |
+| `HYPOTHESIS` | `NOT_STARTED` | Proposta exploratória sem especificação fechada nem início de implementação |
+| `SPECIFIED` | `DECLARED_ONLY` | Especificação normativa fechada sem código autorizado (`IMPLEMENTATION = NOT_AUTHORIZED` em `F0`) |
+| `IMPLEMENTED` | `IMPLEMENTED`, `STATIC_VERIFIED` | Código em escopo controlado (com ou sem checagem estática); `IMPLEMENTED != STATIC_VERIFIED != TESTED_PASS != HOMOLOGATED` |
+| `EXPERIMENTALLY_VALIDATED` | `TESTED_PASS` | Validado experimentalmente sob testes adversariais no escopo declarado; não equivale a `HOMOLOGATED` |
+| `REPLICATED` | `TESTED_PASS` | Replicado de forma determinística em execuções distintas; permanece pré-homologação independente |
+| `INDEPENDENTLY_REPRODUCED` | `HOMOLOGATED` | Único nível elegível a `HOMOLOGATED` após parecer externo independente do `AACA`; auto-homologação é estritamente proibida |
+
+> **Estados não-progressivos `AACA` (`TESTED_FAIL`, `PARTIAL`, `BLOCKED`, `NOT_ESTABLISHED`):** atuam exclusivamente como sinais *fail-closed* de retenção, falha ou bloqueio e **nunca** promovem `epistemic_label` nem entram em `properties.epistemic_label.enum`.
+
 ### 2.2 Estado Real e Travas Vigentes na Fase `F0`
 
 | Dimensão | Estado Atual | Regra Normativa (Fail-Closed) |

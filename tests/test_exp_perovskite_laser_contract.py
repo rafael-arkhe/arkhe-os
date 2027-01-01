@@ -58,10 +58,10 @@ FORBIDDEN_PT_PT_TERMS: tuple[str, ...] = (
 def _load_contract(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
     path = repo_root / CONTRACT_REL_PATH
     if not path.is_file():
-        raise ValueError(f"FAIL_CLOSED: Contrato normativo ausente: {CONTRACT_REL_PATH}")
+        raise ValueError(f"FAIL_CLOSED: contrato normativo ausente: {CONTRACT_REL_PATH}")
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
-        raise ValueError("FAIL_CLOSED: Contrato JSON deve ser um objeto na raiz.")
+        raise ValueError("FAIL_CLOSED: contrato JSON deve ser um objeto na raiz.")
     return data
 
 
@@ -250,12 +250,12 @@ def test_rejects_homologated_literature_review_and_missing_limits() -> None:
 
 
 def test_load_contract_fails_closed_under_optimize(tmp_path: Path) -> None:
-    """Garante que _load_contract() falha com ValueError mesmo sob `python3 -O`."""
-    with pytest.raises(ValueError, match="Contrato normativo ausente"):
+    """Garante que _load_contract falha fechado mesmo sob python3 -O (sem depender de assert)."""
+    with pytest.raises(ValueError, match="FAIL_CLOSED: contrato normativo ausente"):
         _load_contract(tmp_path)
 
-    non_object = tmp_path / CONTRACT_REL_PATH
-    non_object.parent.mkdir(parents=True, exist_ok=True)
-    non_object.write_text("[]", encoding="utf-8")
-    with pytest.raises(ValueError, match="objeto na raiz"):
+    bad_contract = tmp_path / CONTRACT_REL_PATH
+    bad_contract.parent.mkdir(parents=True, exist_ok=True)
+    bad_contract.write_text("[]", encoding="utf-8")
+    with pytest.raises(ValueError, match="FAIL_CLOSED: contrato JSON deve ser um objeto na raiz"):
         _load_contract(tmp_path)

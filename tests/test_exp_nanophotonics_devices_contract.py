@@ -2,7 +2,7 @@
 
 Valida diretamente do disco (em modo somente leitura) o contrato unificado
 `docs/contracts/ARKHE-EXP-NANOPHOTONICS-DEVICES-CONTRACT-v0.1.json` cobrindo
-as Frentes 2, 4, 5, 7, 8, 19, 20 e 25 e executa mutações adversariais que DEVEM
+as Frentes 2, 4, 5, 7, 8, 19, 20, 25 e 28 e executa mutações adversariais que DEVEM
 falhar fechado:
 - Frente 2 (Diamante NV — Roy, Hu & Momeen): `NUMERICAL_FEM`, micro-guia +
   e-SIL + filtro 8 camadas SiO2/Ta2O5 (637 nm emissão / 532 nm excitação),
@@ -42,6 +42,13 @@ falhar fechado:
   940 nm, zoom 1,65x, 59,06%, 75/80 ms, banda estreita 930-950 nm, abertura
   efetiva 1,47 mm, ciclagem 0-150 V, `white_light_achromatic=False` e
   `voltage_cycling_aging_validated=False`.
+- Frente 28 (Óptica dicroica/TIR fotovoltaica — Pietralunga et al., Energies
+  2026, doi:10.3390/en19246230): separação estrita entre
+  `zemax_ideal_raytracing_numerical` (`NUMERICAL_SIMULATION`, ZEMAX
+  `OPRtotal > 90%`) e `optical_bench_nbk7_corning_79800f`
+  (`OPTICAL_BENCH_MEASURED`, N-BK7/Corning 79800F, `~62%`, TIR `41,81°`,
+  shift `+100 nm`, sem curva I-V completa/MPP/PCE nem ciclagem térmica/UV,
+  fronteira `MT50apLf6HA` explícita e `h4_plus_eligible=False`).
 """
 
 from __future__ import annotations
@@ -79,6 +86,7 @@ EXPECTED_FRONT_KEYS: frozenset[str] = frozenset(
         "front_19_qd_optical_gating",
         "front_20_si3n4_trident_coupler",
         "front_25_electrowetting_si_metalens",
+        "front_28_pv_dichroic_optics",
     }
 )
 EXPECTED_EXCLUDED_QUALIFICATION_SCOPES_F20: frozenset[str] = frozenset(
@@ -86,6 +94,11 @@ EXPECTED_EXCLUDED_QUALIFICATION_SCOPES_F20: frozenset[str] = frozenset(
         "MT50apLf6HA",
         "3GLRNV1z9q4",
     }
+)
+EXPECTED_EXCLUDED_QUALIFICATION_SCOPES_F28: frozenset[str] = frozenset({"MT50apLf6HA"})
+EXPECTED_SUBSTRATES_F28: frozenset[str] = frozenset({"N-BK7", "Corning 79800F"})
+EXPECTED_FORBIDDEN_CLAIM_F28 = (
+    "ZEMAX_OPRTOTAL_GT_90_AS_NBK7_CORNING_79800F_BENCH_OR_QUALIFIED_PV_MT50APLF6HA"
 )
 EXPECTED_COUPLING_FACTORS: frozenset[str] = frozenset(
     {
@@ -808,8 +821,156 @@ def _validate_front_25_metalens(front_25: dict[str, Any]) -> None:
     )
 
 
+def _validate_front_28_pv_dichroic(front_28: dict[str, Any]) -> None:
+    if front_28.get("front_id") != "FRONT-28":
+        _fail("front_28_pv_dichroic_optics.front_id deve ser 'FRONT-28'.")
+
+    citation = _require_dict(
+        front_28.get("citation"),
+        "fronts.front_28_pv_dichroic_optics.citation",
+    )
+    if (
+        citation.get("authors") != "Pietralunga et al."
+        or citation.get("venue") != "Energies"
+        or citation.get("year") != 2026
+    ):
+        _fail("Frente 28 deve citar 'Pietralunga et al.', Energies 2026.")
+    if citation.get("doi") != "10.3390/en19246230":
+        _fail("Frente 28 exige DOI '10.3390/en19246230'.")
+
+    _require_bool(
+        front_28.get("strict_block_separation_required"),
+        True,
+        "fronts.front_28_pv_dichroic_optics.strict_block_separation_required",
+    )
+    if front_28.get("boundary_ref") != "MT50apLf6HA":
+        _fail("Frente 28 exige boundary_ref == 'MT50apLf6HA'.")
+
+    hw_refs = _require_dict(
+        front_28.get("hardware_calibration_profile_refs"),
+        "fronts.front_28_pv_dichroic_optics.hardware_calibration_profile_refs",
+    )
+    if hw_refs.get("contract_id") != "ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1":
+        _fail(
+            "hardware_calibration_profile_refs.contract_id deve referenciar "
+            "'ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1'."
+        )
+    if hw_refs.get("boundary_loop_id") != "MT50apLf6HA":
+        _fail("hardware_calibration_profile_refs.boundary_loop_id deve ser 'MT50apLf6HA'.")
+    if hw_refs.get("domain_id") != "H03":
+        _fail("hardware_calibration_profile_refs.domain_id deve ser 'H03'.")
+    if hw_refs.get("evidence_classification") != "IDEAL_RAYTRACING_OR_ISC_ONLY_PV_PROTOTYPE":
+        _fail(
+            "hardware_calibration_profile_refs.evidence_classification deve ser "
+            "'IDEAL_RAYTRACING_OR_ISC_ONLY_PV_PROTOTYPE'."
+        )
+    if hw_refs.get("literature_evidence_lock") != "PIETRALUNGA_2026":
+        _fail(
+            "hardware_calibration_profile_refs.literature_evidence_lock deve ser 'PIETRALUNGA_2026'."
+        )
+    if hw_refs.get("max_maturity_state") != "H3_LAB_PROTOTYPE":
+        _fail("hardware_calibration_profile_refs.max_maturity_state deve ser 'H3_LAB_PROTOTYPE'.")
+    _require_bool(
+        hw_refs.get("h4_plus_eligible"),
+        False,
+        "fronts.front_28_pv_dichroic_optics.hardware_calibration_profile_refs.h4_plus_eligible",
+    )
+
+    zemax = _require_dict(
+        front_28.get("zemax_ideal_raytracing_numerical"),
+        "fronts.front_28_pv_dichroic_optics.zemax_ideal_raytracing_numerical",
+    )
+    if zemax.get("evidence_tier") != "NUMERICAL_SIMULATION":
+        _fail(
+            "zemax_ideal_raytracing_numerical exige evidence_tier == 'NUMERICAL_SIMULATION'; "
+            f"obtido {zemax.get('evidence_tier')!r}."
+        )
+    if zemax.get("simulation_tool") != "ZEMAX":
+        _fail("zemax_ideal_raytracing_numerical.simulation_tool deve ser 'ZEMAX'.")
+    _require_bool(
+        zemax.get("device_fabricated"),
+        False,
+        "zemax_ideal_raytracing_numerical.device_fabricated",
+    )
+    _require_bool(
+        zemax.get("experimental_measurement_claimed"),
+        False,
+        "zemax_ideal_raytracing_numerical.experimental_measurement_claimed",
+    )
+    _require_close(
+        zemax.get("opr_total_pct_min"),
+        90.0,
+        "zemax_ideal_raytracing_numerical.opr_total_pct_min",
+    )
+    if zemax.get("opr_total_notation") != "> 90%":
+        _fail("zemax_ideal_raytracing_numerical.opr_total_notation deve ser '> 90%'.")
+
+    bench = _require_dict(
+        front_28.get("optical_bench_nbk7_corning_79800f"),
+        "fronts.front_28_pv_dichroic_optics.optical_bench_nbk7_corning_79800f",
+    )
+    if bench.get("evidence_tier") != "OPTICAL_BENCH_MEASURED":
+        _fail(
+            "optical_bench_nbk7_corning_79800f exige evidence_tier == 'OPTICAL_BENCH_MEASURED'; "
+            f"obtido {bench.get('evidence_tier')!r}."
+        )
+    substrates = bench.get("substrates")
+    if not isinstance(substrates, list) or set(substrates) != EXPECTED_SUBSTRATES_F28:
+        _fail(
+            "optical_bench_nbk7_corning_79800f.substrates deve conter exatamente "
+            f"{sorted(EXPECTED_SUBSTRATES_F28)}."
+        )
+    bench_opr = bench.get("opr_total_pct_approx")
+    _require_close(
+        bench_opr,
+        62.0,
+        "optical_bench_nbk7_corning_79800f.opr_total_pct_approx",
+    )
+    if float(bench_opr) >= float(zemax["opr_total_pct_min"]):
+        _fail(
+            "Conflação detectada na Frente 28: OPRtotal de bancada não pode igualar ou superar "
+            "o limite numérico ZEMAX (> 90%)."
+        )
+    _require_close(
+        bench.get("tir_critical_angle_deg"),
+        41.81,
+        "optical_bench_nbk7_corning_79800f.tir_critical_angle_deg",
+    )
+    _require_close(
+        bench.get("dichroic_shift_nm"),
+        100.0,
+        "optical_bench_nbk7_corning_79800f.dichroic_shift_nm",
+    )
+    if bench.get("dichroic_shift_notation") != "+100 nm":
+        _fail("optical_bench_nbk7_corning_79800f.dichroic_shift_notation deve ser '+100 nm'.")
+    _require_bool(
+        bench.get("full_iv_curve_mpp_pce_verified"),
+        False,
+        "optical_bench_nbk7_corning_79800f.full_iv_curve_mpp_pce_verified",
+    )
+    _require_bool(
+        bench.get("thermal_uv_cycling_validated"),
+        False,
+        "optical_bench_nbk7_corning_79800f.thermal_uv_cycling_validated",
+    )
+    _require_bool(
+        bench.get("h4_plus_eligible"),
+        False,
+        "optical_bench_nbk7_corning_79800f.h4_plus_eligible",
+    )
+    excluded = bench.get("excluded_qualification_scopes")
+    if (
+        not isinstance(excluded, list)
+        or set(excluded) != EXPECTED_EXCLUDED_QUALIFICATION_SCOPES_F28
+    ):
+        _fail(
+            "optical_bench_nbk7_corning_79800f.excluded_qualification_scopes deve conter "
+            f"exatamente {sorted(EXPECTED_EXCLUDED_QUALIFICATION_SCOPES_F28)}."
+        )
+
+
 def validate_nanophotonics_devices_contract(contract: dict[str, Any]) -> None:
-    """Valida fail-closed a integridade estrutural e epistêmica das Frentes 2, 4, 5, 7, 8, 19, 20 e 25."""
+    """Valida fail-closed a integridade estrutural e epistêmica das Frentes 2, 4, 5, 7, 8, 19, 20, 25 e 28."""
     root = _require_dict(contract, "$")
 
     if root.get("contract_id") != EXPECTED_CONTRACT_ID:
@@ -892,9 +1053,16 @@ def validate_nanophotonics_devices_contract(contract: dict[str, Any]) -> None:
         True,
         "epistemic_locks.narrowband_metalens_to_white_light_or_aging_conflation_forbidden",
     )
+    _require_bool(
+        locks.get("zemax_raytracing_to_bench_or_qualified_pv_conflation_forbidden"),
+        True,
+        "epistemic_locks.zemax_raytracing_to_bench_or_qualified_pv_conflation_forbidden",
+    )
     forbidden_claims = locks.get("forbidden_claims")
     if not isinstance(forbidden_claims, list) or "AUTHORITY_ELIGIBLE" not in forbidden_claims:
         _fail("epistemic_locks.forbidden_claims deve incluir 'AUTHORITY_ELIGIBLE'.")
+    if EXPECTED_FORBIDDEN_CLAIM_F28 not in forbidden_claims:
+        _fail(f"epistemic_locks.forbidden_claims deve conter {EXPECTED_FORBIDDEN_CLAIM_F28!r}.")
 
     fronts = _require_dict(root.get("fronts"), "fronts")
     if set(fronts.keys()) != EXPECTED_FRONT_KEYS:
@@ -943,6 +1111,12 @@ def validate_nanophotonics_devices_contract(contract: dict[str, Any]) -> None:
         _require_dict(
             fronts.get("front_25_electrowetting_si_metalens"),
             "fronts.front_25_electrowetting_si_metalens",
+        )
+    )
+    _validate_front_28_pv_dichroic(
+        _require_dict(
+            fronts.get("front_28_pv_dichroic_optics"),
+            "fronts.front_28_pv_dichroic_optics",
         )
     )
 
@@ -1263,3 +1437,129 @@ def test_fails_closed_when_contract_missing_or_authority_drifts(tmp_path: Path) 
     corrupted_citation["fronts"]["front_20_si3n4_trident_coupler"]["citation"]["authors"] = ""
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_nanophotonics_devices_contract(corrupted_citation)
+
+
+def test_rejects_front_28_zemax_vs_bench_and_mt50_conflation() -> None:
+    """Teste consumidor obrigatório (Frente 28): rejeita remoção da Frente 28 ou conflação ZEMAX vs. bancada.
+
+    Seguro sob `python -O` (o validador lança `ValueError("FAIL_CLOSED: ...")`
+    sem depender de `assert`). Mutações adversariais que DEVEM falhar fechado:
+    1. Remover a entrada `front_28_pv_dichroic_optics` ou sua trava epistêmica
+       (`zemax_raytracing_to_bench_or_qualified_pv_conflation_forbidden` /
+       `forbidden_claims`).
+    2. Promover `zemax_ideal_raytracing_numerical` (`OPRtotal > 90%`) para
+       `OPTICAL_BENCH_MEASURED` ou `device_fabricated=True`.
+    3. Copiar `OPRtotal` numérico ZEMAX (`> 90%`) para a bancada N-BK7/Corning
+       79800F (`~62%`), ou adulterar substratos, ângulo TIR (`41.81°`) ou
+       desvio dicroico (`+100 nm`).
+    4. Marcar curva I-V completa/MPP/PCE, ciclagem térmica/UV ou elegibilidade
+       `H4+` como validadas, remover a fronteira `MT50apLf6HA` ou corromper o
+       DOI `10.3390/en19246230`.
+    """
+    baseline = _load_contract()
+    validate_nanophotonics_devices_contract(baseline)
+
+    # 1a. Remover a entrada da Frente 28
+    missing_f28 = copy.deepcopy(baseline)
+    del missing_f28["fronts"]["front_28_pv_dichroic_optics"]
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(missing_f28)
+
+    # 1b. Desativar ou remover a trava epistêmica ZEMAX != bancada
+    disabled_lock = copy.deepcopy(baseline)
+    disabled_lock["epistemic_locks"][
+        "zemax_raytracing_to_bench_or_qualified_pv_conflation_forbidden"
+    ] = False
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(disabled_lock)
+
+    # 1c. Remover claim proibido da Frente 28
+    missing_claim = copy.deepcopy(baseline)
+    missing_claim["epistemic_locks"]["forbidden_claims"] = [
+        claim
+        for claim in missing_claim["epistemic_locks"]["forbidden_claims"]
+        if claim != EXPECTED_FORBIDDEN_CLAIM_F28
+    ]
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(missing_claim)
+
+    # 2a. Promover ray-tracing ZEMAX para OPTICAL_BENCH_MEASURED
+    zemax_promoted = copy.deepcopy(baseline)
+    zemax_promoted["fronts"]["front_28_pv_dichroic_optics"]["zemax_ideal_raytracing_numerical"][
+        "evidence_tier"
+    ] = "OPTICAL_BENCH_MEASURED"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(zemax_promoted)
+
+    # 2b. Marcar ray-tracing ZEMAX como dispositivo fabricado
+    zemax_fabricated = copy.deepcopy(baseline)
+    zemax_fabricated["fronts"]["front_28_pv_dichroic_optics"]["zemax_ideal_raytracing_numerical"][
+        "device_fabricated"
+    ] = True
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(zemax_fabricated)
+
+    # 3a. Copiar OPRtotal ZEMAX (> 90%) para a bancada N-BK7/Corning 79800F (~62%)
+    conflated_opr = copy.deepcopy(baseline)
+    conflated_opr["fronts"]["front_28_pv_dichroic_optics"]["optical_bench_nbk7_corning_79800f"][
+        "opr_total_pct_approx"
+    ] = 90.0
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(conflated_opr)
+
+    # 3b. Omitir substrato Corning 79800F da bancada
+    missing_substrate = copy.deepcopy(baseline)
+    missing_substrate["fronts"]["front_28_pv_dichroic_optics"]["optical_bench_nbk7_corning_79800f"][
+        "substrates"
+    ] = ["N-BK7"]
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(missing_substrate)
+
+    # 3c. Adulterar ângulo crítico TIR (41.81°) ou desvio dicroico (+100 nm)
+    corrupted_tir = copy.deepcopy(baseline)
+    corrupted_tir["fronts"]["front_28_pv_dichroic_optics"]["optical_bench_nbk7_corning_79800f"][
+        "tir_critical_angle_deg"
+    ] = 45.0
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(corrupted_tir)
+
+    corrupted_shift = copy.deepcopy(baseline)
+    corrupted_shift["fronts"]["front_28_pv_dichroic_optics"]["optical_bench_nbk7_corning_79800f"][
+        "dichroic_shift_nm"
+    ] = 0.0
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(corrupted_shift)
+
+    # 4a. Alegar curva I-V/MPP/PCE, ciclagem térmica/UV ou elegibilidade H4+
+    for flag in (
+        "full_iv_curve_mpp_pce_verified",
+        "thermal_uv_cycling_validated",
+        "h4_plus_eligible",
+    ):
+        promoted_bench = copy.deepcopy(baseline)
+        promoted_bench["fronts"]["front_28_pv_dichroic_optics"][
+            "optical_bench_nbk7_corning_79800f"
+        ][flag] = True
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_nanophotonics_devices_contract(promoted_bench)
+
+    # 4b. Remover fronteira MT50apLf6HA
+    missing_boundary = copy.deepcopy(baseline)
+    missing_boundary["fronts"]["front_28_pv_dichroic_optics"]["boundary_ref"] = ""
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(missing_boundary)
+
+    missing_scope = copy.deepcopy(baseline)
+    missing_scope["fronts"]["front_28_pv_dichroic_optics"]["optical_bench_nbk7_corning_79800f"][
+        "excluded_qualification_scopes"
+    ] = []
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(missing_scope)
+
+    # 4c. Corromper DOI 10.3390/en19246230
+    corrupted_doi_f28 = copy.deepcopy(baseline)
+    corrupted_doi_f28["fronts"]["front_28_pv_dichroic_optics"]["citation"]["doi"] = (
+        "10.0000/invalid"
+    )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(corrupted_doi_f28)

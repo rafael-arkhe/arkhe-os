@@ -33,7 +33,7 @@ A transição de assinaturas digitais segue estritamente a janela temporal do **
 
 | Perfil / Algoritmo | Identificador | Até `2027-12-31` (`< 2028-01-01T00:00:00Z`) | A partir de `2028-01-01` (`>= 2028-01-01T00:00:00Z`) — `sign` | A partir de `2028-01-01` (`>= 2028-01-01T00:00:00Z`) — `verify` |
 | --- | --- | --- | --- | --- |
-| **`ED25519` isolado** | `Ed25519` (`edwards25519`, RFC 8032) | **`deprecated`** (permitido em transição controlada; migração obrigatória) | **`disallowed`** (rejeição *fail-closed* para qualquer nova assinatura) | Permitido **exclusivamente** sob **`legacy-use`** acompanhado de **`legacy-provenance`** verificável com emissão pré-corte (`signed_at_utc < 2028-01-01T00:00:00Z`) |
+| **`ED25519` isolado** | `Ed25519` (`edwards25519`, RFC 8032) | **`deprecated`** (permitido em transição controlada; migração obrigatória) | **`disallowed`** (rejeição *fail-closed* para qualquer nova assinatura) | Permitido **exclusivamente** sob **`legacy-use`** acompanhado de **`legacy-provenance`** verificável com emissão pré-corte (`origin_signed_date < 2028-01-01`) |
 | **`HYBRID_ED25519_ML_DSA_65`** | `Ed25519 + ML-DSA-65` (`edwards25519+ML-DSA-65`, RFC 8032 + FIPS 204) | **Autorizado** (perfil alvo recomendado de transição) | **Autorizado** (conjunção obrigatória *fail-closed* de ambas as assinaturas) | **Autorizado** (`BOTH_SIGNATURES_REQUIRED_FAIL_CLOSED`) |
 | **`ML_DSA_65`** | `ML-DSA-65 (FIPS 204)` | **Autorizado** (perfil alvo PQC puro) | **Autorizado** | **Autorizado** |
 
@@ -41,12 +41,12 @@ A transição de assinaturas digitais segue estritamente a janela temporal do **
 
 - **Fim da janela de depreciação do `Ed25519` isolado:** `2027-12-31` (`2027-12-31T23:59:59Z`) — status `deprecated`.
 - **Data de corte normativa (*cutoff*):** **`2028-01-01`** (`2028-01-01T00:00:00Z`).
-- **Regra de `sign` pós-corte:** qualquer tentativa de assinar (`operation == "sign"`) com `Ed25519` (`edwards25519`) isolado em `timestamp >= 2028-01-01T00:00:00Z` é **`disallowed`** e deve falhar fechada (`ED25519_SIGN_DISALLOWED_POST_CUTOFF`).
-- **Regra de `verify` pós-corte (`legacy-use` + `legacy-provenance`):** a verificação (`operation == "verify"`) de assinaturas `Ed25519` isoladas em `timestamp >= 2028-01-01T00:00:00Z` só é admitida quando:
+- **Regra de `sign` pós-corte:** qualquer tentativa de assinar (`signature_evaluation.operation == "sign"`) com `Ed25519` (`edwards25519`) isolado em `evaluated_date >= 2028-01-01` é **`disallowed`** e deve falhar fechada (`REJECT_FAIL_CLOSED`, código `ED25519_SIGN_DISALLOWED_POST_2028`).
+- **Regra de `verify` pós-corte (`legacy-use` + `legacy-provenance`):** a verificação (`signature_evaluation.operation == "verify"`) de assinaturas `Ed25519` isoladas em `evaluated_date >= 2028-01-01` só é admitida (`ALLOW_LEGACY_VERIFY_ONLY`) quando:
   1. o modo de uso declara explicitamente `usage_mode == "legacy-use"`;
-  2. existe um objeto `legacy_provenance` não nulo e estruturalmente fechado contendo `provenance_id`, `artifact_digest` (`sha256:`), `signed_at_utc`, `anchor_ref` e `verifier_policy_ref`;
-  3. o registro comprova emissão estritamente anterior à data de corte (`signed_at_utc < 2028-01-01T00:00:00Z`).
-  - A ausência de `legacy-use` ou de `legacy-provenance` verificável rejeita a verificação de forma *fail-closed* (`LEGACY_USE_FLAG_REQUIRED` / `LEGACY_VERIFY_MISSING_PROVENANCE` / `LEGACY_PROVENANCE_NOT_PRE_CUTOFF`).
+  2. existe um objeto `legacy_provenance` não nulo e estruturalmente fechado contendo `provenance_id`, `origin_signed_date` (`YYYY-MM-DD`) e `artifact_digest` (`sha256:`);
+  3. o registro comprova emissão estritamente anterior à data de corte (`origin_signed_date < 2028-01-01`).
+  - A ausência de `legacy-use` ou de `legacy-provenance` verificável rejeita a verificação de forma *fail-closed* (`ED25519_VERIFY_REQUIRES_LEGACY_PROVENANCE` / `ED25519_LEGACY_PROVENANCE_POST_CUTOFF_INVALID`).
 
 ---
 
@@ -80,16 +80,14 @@ Nenhum contrato listado abaixo é alterado silenciosamente no Gate `G0` por esta
 
 ## 5. Contrato Estrutural Fechado e Códigos de Violação *Fail-Closed*
 
-O schema fechado `docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json` (JSON Schema Draft 2020-12 com `additionalProperties: false` em todos os nós de objeto) valida declarações de uso de perfil criptográfico contra a janela `NIST Catalog v0.1.0`:
+O schema fechado `docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json` (JSON Schema Draft 2020-12 com `additionalProperties: false` em todos os nós de objeto) valida declarações de uso de perfil criptográfico (`signature_evaluation`) contra a janela `NIST Catalog v0.1.0`:
 
-| Código de Violação *Fail-Closed* | Condição de Disparo |
+| Código de Rejeição *Fail-Closed* (`rejection_code`) | Condição de Disparo |
 | --- | --- |
-| `ED25519_SIGN_DISALLOWED_POST_CUTOFF` | `cryptographic_profile == "ED25519"` com `operation == "sign"` em `timestamp >= 2028-01-01T00:00:00Z`. |
-| `LEGACY_USE_FLAG_REQUIRED` | `cryptographic_profile == "ED25519"` com `operation == "verify"` em `timestamp >= 2028-01-01T00:00:00Z` sem `usage_mode == "legacy-use"`. |
-| `LEGACY_VERIFY_MISSING_PROVENANCE` | `cryptographic_profile == "ED25519"` com `operation == "verify"` em `timestamp >= 2028-01-01T00:00:00Z` sem objeto `legacy_provenance` válido. |
-| `LEGACY_PROVENANCE_NOT_PRE_CUTOFF` | `legacy_provenance.signed_at_utc >= 2028-01-01T00:00:00Z` (não comprova assinatura pré-corte). |
-| `UNKNOWN_CRYPTOGRAPHIC_PROFILE` | Perfil criptográfico ou identificador de algoritmo fora do conjunto fechado (`ED25519`, `HYBRID_ED25519_ML_DSA_65`, `ML_DSA_65`). |
-| `SILENT_G0_MUTATION_FORBIDDEN` | Tentativa de promover estado epistêmico ou alterar contrato do Gate `G0` sem emenda explícita. |
+| `ED25519_SIGN_DISALLOWED_POST_2028` | `signature_profile == "ED25519"` com `operation == "sign"` em `evaluated_date >= 2028-01-01`. |
+| `ED25519_VERIFY_REQUIRES_LEGACY_PROVENANCE` | `signature_profile == "ED25519"` com `operation == "verify"` em `evaluated_date >= 2028-01-01` sem `usage_mode == "legacy-use"` ou sem objeto `legacy_provenance` válido. |
+| `ED25519_LEGACY_PROVENANCE_POST_CUTOFF_INVALID` | `legacy_provenance.origin_signed_date >= 2028-01-01` (não comprova assinatura pré-corte). |
+| `UNKNOWN_FIELD_REJECTED` | Presença de campo desconhecido rejeitado por `additionalProperties: false` na raiz ou em qualquer subobjeto fechado do schema. |
 
 ---
 

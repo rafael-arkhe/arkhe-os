@@ -1,392 +1,559 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
-  "title": "AOS-PQC-TRANSITION-POLICY-v0.1 — Política Normativa Aditiva de Transição Pós-Quântica (NIST Catalog v0.1.0)",
-  "description": "Schema JSON Draft 2020-12 fechado (additionalProperties: false em todos os nós de objeto) para declarações de perfil criptográfico sob AOS-PQC-TRANSITION-POLICY-v0.1 alinhado ao NIST Catalog v0.1.0. Impõe a janela de corte 2028-01-01 (Ed25519 isolado deprecated até 2027-12-31, disallowed para sign a partir de 2028-01-01T00:00:00Z, verify pós-corte restrito a legacy-use com legacy_provenance verificável pré-corte), paridade com AOS-JSON-C14N-1-PROFILE.json (C14N-T20: HYBRID_ED25519_ML_DSA_65 e ML_DSA_65) e preservação estrita de SPECIFIED_DRAFT, IMPLEMENTATION = NOT_AUTHORIZED e FREEZE = NOT_AUTHORIZED sem alterar contratos do Gate G0.",
+  "title": "AOS-PQC-TRANSITION-POLICY-v0.1 — Política Normativa Fechada de Transição PQC (Corte 2028-01-01)",
+  "description": "Especificação normativa fechada (JSON Schema Draft 2020-12) da política de transição pós-quântica (PQC) do Arkhe-OS sobre ARKHE-OS / LINUX-KERNEL-SUBSTRATE. Formaliza a data de corte 2028-01-01: Ed25519 permanece em estado deprecated até 2027-12-31, torna-se disallowed para operação sign a partir de 2028-01-01, restringe operação verify pós-corte exclusivamente a legacy-use com legacy-provenance pré-corte obrigatória e fixa os perfis alvo Ed25519 + ML-DSA-65 (HYBRID_ED25519_ML_DSA_65) e ML-DSA-65 (FIPS 204), rejeitando campos desconhecidos e assinaturas Ed25519 isoladas pós-corte de forma fail-closed.",
   "x-aos-contract": {
-    "policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+    "contract_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
     "version": "0.1.0-draft",
-    "normative_document_path": "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.md",
-    "nist_catalog_version": "NIST Catalog v0.1.0",
     "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
     "epistemic_status": "SPECIFIED_DRAFT",
     "implementation_status": "NOT_AUTHORIZED",
     "freeze_status": "FREEZE_NOT_AUTHORIZED",
-    "additive_only": true,
-    "g0_contract_mutation_permitted": false,
-    "ed25519_deprecated_through": "2027-12-31",
     "cutoff_date": "2028-01-01",
-    "cutoff_timestamp_utc": "2028-01-01T00:00:00Z",
-    "c14n_parity_ref": "docs/contracts/AOS-JSON-C14N-1-PROFILE.json",
-    "c14n_parity_test_id": "C14N-T20",
-    "authorized_post_cutoff_profiles": [
+    "ed25519_deprecated_until": "2027-12-31",
+    "ed25519_sign_disallowed_from": "2028-01-01",
+    "ed25519_post_cutoff_verify_mode": "legacy-use",
+    "ed25519_post_cutoff_verify_requirement": "legacy-provenance",
+    "target_profiles": [
+      "Ed25519 + ML-DSA-65",
+      "ML-DSA-65"
+    ],
+    "c14n_target_profile_ids": [
       "HYBRID_ED25519_ML_DSA_65",
       "ML_DSA_65"
     ],
-    "impacted_contracts": [
+    "related_contracts": [
       "AOS-AUTH-001",
       "AOS-EVIDENCE-001",
-      "AOS-HOMOLOGATION-PACKAGE-v0.1",
-      "ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1",
-      "AOS-WSS-ENDPOINT-CONFORMANCE-v0.1"
+      "AOS-JSON-C14N-1",
+      "ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1"
     ]
   },
   "type": "object",
   "additionalProperties": false,
   "required": [
     "schema_version",
-    "policy_id",
-    "nist_catalog_version",
+    "contract_id",
     "substrate",
-    "epistemic_status",
-    "implementation_status",
-    "freeze_status",
-    "target_contract",
-    "c14n_profile_ref",
-    "transition_window",
-    "cryptographic_profile",
-    "algorithm_identifier",
-    "operation",
-    "timestamp",
-    "usage_mode",
-    "legacy_provenance"
+    "transition_policy",
+    "signature_evaluation",
+    "policy_digest"
   ],
   "properties": {
     "schema_version": {
       "type": "string",
       "const": "aos.pqc.transition.policy.v0.1",
-      "description": "Versão fechada do envelope de declaração de perfil criptográfico AOS-PQC-TRANSITION-POLICY-v0.1."
+      "description": "Versão fechada do contrato de política de transição PQC AOS-PQC-TRANSITION-POLICY-v0.1."
     },
-    "policy_id": {
+    "contract_id": {
       "type": "string",
       "const": "AOS-PQC-TRANSITION-POLICY-v0.1",
-      "description": "Identificador normativo da política aditiva de transição pós-quântica."
-    },
-    "nist_catalog_version": {
-      "type": "string",
-      "const": "NIST Catalog v0.1.0",
-      "description": "Referência normativa do catálogo NIST para depreciação e corte pós-quântico."
+      "description": "Identificador normativo fechado da política de transição PQC."
     },
     "substrate": {
       "type": "string",
       "const": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
-      "description": "Substrato oficial obrigatório do perfil v0.1 (§2.4)."
+      "description": "Substrato canônico obrigatório do perfil v0.1 (§2.4)."
     },
-    "epistemic_status": {
-      "type": "string",
-      "const": "SPECIFIED_DRAFT",
-      "description": "Estado epistêmico preservado sob AOS-I20."
-    },
-    "implementation_status": {
-      "type": "string",
-      "const": "NOT_AUTHORIZED",
-      "description": "Trava normativa preservada até emenda formal após o Gate G0."
-    },
-    "freeze_status": {
-      "type": "string",
-      "const": "FREEZE_NOT_AUTHORIZED",
-      "description": "Trava de congelamento preservada sob AOS-I20."
-    },
-    "target_contract": {
-      "type": "string",
-      "enum": [
-        "AOS-AUTH-001",
-        "AOS-EVIDENCE-001",
-        "AOS-HOMOLOGATION-PACKAGE-v0.1",
-        "ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1",
-        "AOS-WSS-ENDPOINT-CONFORMANCE-v0.1"
-      ],
-      "description": "Contrato alvo mapeado de forma estritamente aditiva sem alterar o baseline G0."
-    },
-    "c14n_profile_ref": {
-      "type": "string",
-      "const": "AOS-JSON-C14N-1",
-      "description": "Perfil canônico em paridade com docs/contracts/AOS-JSON-C14N-1-PROFILE.json (C14N-T20)."
-    },
-    "transition_window": {
+    "transition_policy": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Janela normativa fechada do NIST Catalog v0.1.0 para Ed25519 isolado e transição PQC.",
+      "description": "Parâmetros normativos imutáveis da janela de depreciação de Ed25519, data de corte 2028-01-01 e perfis alvo PQC.",
       "required": [
-        "ed25519_deprecated_through",
         "cutoff_date",
-        "cutoff_timestamp_utc",
-        "ed25519_pre_cutoff_status",
-        "ed25519_post_cutoff_sign_status",
-        "ed25519_post_cutoff_verify_mode"
+        "ed25519_deprecation_window",
+        "post_cutoff_policy",
+        "target_profiles"
       ],
       "properties": {
-        "ed25519_deprecated_through": {
-          "type": "string",
-          "const": "2027-12-31",
-          "description": "Último dia em que Ed25519 isolado permanece em estado deprecated."
-        },
         "cutoff_date": {
           "type": "string",
           "const": "2028-01-01",
-          "description": "Data de corte normativa a partir da qual sign com Ed25519 isolado é disallowed."
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Data de corte obrigatória em formato ISO 8601 (YYYY-MM-DD) a partir da qual Ed25519 isolado é proibido para assinatura."
         },
-        "cutoff_timestamp_utc": {
-          "type": "string",
-          "const": "2028-01-01T00:00:00Z",
-          "description": "Instante UTC exato da data de corte normativa."
-        },
-        "ed25519_pre_cutoff_status": {
-          "type": "string",
-          "const": "deprecated",
-          "description": "Classificação de Ed25519 isolado até 2027-12-31."
-        },
-        "ed25519_post_cutoff_sign_status": {
-          "type": "string",
-          "const": "disallowed",
-          "description": "Classificação de novas assinaturas (sign) com Ed25519 isolado a partir de 2028-01-01."
-        },
-        "ed25519_post_cutoff_verify_mode": {
-          "type": "string",
-          "const": "legacy-use",
-          "description": "Modo obrigatório para verify pós-corte de assinaturas Ed25519 isoladas."
-        }
-      }
-    },
-    "cryptographic_profile": {
-      "type": "string",
-      "enum": [
-        "ED25519",
-        "HYBRID_ED25519_ML_DSA_65",
-        "ML_DSA_65"
-      ],
-      "description": "Perfil criptográfico fechado em paridade com AOS-JSON-C14N-1-PROFILE.json."
-    },
-    "algorithm_identifier": {
-      "type": "string",
-      "enum": [
-        "edwards25519",
-        "edwards25519+ML-DSA-65",
-        "ML-DSA-65"
-      ],
-      "description": "Identificador algorítmico alinhado ao NIST Catalog v0.1.0 e FIPS 204."
-    },
-    "operation": {
-      "type": "string",
-      "enum": [
-        "sign",
-        "verify"
-      ],
-      "description": "Operação criptográfica declarada."
-    },
-    "timestamp": {
-      "type": "string",
-      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z$",
-      "description": "Timestamp UTC estrito (RFC 3339 com sufixo Z) avaliado contra a data de corte 2028-01-01T00:00:00Z."
-    },
-    "usage_mode": {
-      "type": "string",
-      "enum": [
-        "standard",
-        "legacy-use"
-      ],
-      "description": "Modo operacional; verify pós-corte de Ed25519 isolado exige estritamente legacy-use."
-    },
-    "legacy_provenance": {
-      "description": "Evidência verificável de proveniência pré-corte (legacy-provenance), obrigatória quando cryptographic_profile == ED25519, operation == verify e timestamp >= 2028-01-01T00:00:00Z.",
-      "oneOf": [
-        {
-          "type": "null"
-        },
-        {
+        "ed25519_deprecation_window": {
           "type": "object",
           "additionalProperties": false,
+          "description": "Janela de transição controlada em que Ed25519 permanece deprecated até 2027-12-31.",
           "required": [
-            "provenance_id",
-            "artifact_digest",
-            "signed_at_utc",
-            "anchor_ref",
-            "verifier_policy_ref"
+            "algorithm",
+            "status",
+            "deprecated_until",
+            "sign_allowed_until"
           ],
           "properties": {
-            "provenance_id": {
+            "algorithm": {
               "type": "string",
-              "minLength": 1,
-              "pattern": ".*\\S.*",
-              "description": "Identificador único do registro de legacy-provenance."
+              "const": "Ed25519"
             },
-            "artifact_digest": {
+            "status": {
               "type": "string",
-              "pattern": "^sha256:[0-9a-f]{64}$",
-              "description": "Digest SHA-256 do artefato assinado antes da data de corte."
+              "const": "deprecated"
             },
-            "signed_at_utc": {
+            "deprecated_until": {
               "type": "string",
-              "pattern": "^(19[0-9]{2}|20[0-1][0-9]|202[0-7])-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z$",
-              "description": "Instante UTC de assinatura estritamente anterior a 2028-01-01T00:00:00Z."
+              "const": "2027-12-31",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
             },
-            "anchor_ref": {
+            "sign_allowed_until": {
               "type": "string",
-              "minLength": 1,
-              "pattern": ".*\\S.*",
-              "description": "Referência verificável de ancoragem (ex.: raiz MMR WormGraph ou recibo de auditoria pré-corte)."
+              "const": "2027-12-31",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
+          }
+        },
+        "post_cutoff_policy": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Regras fail-closed vigentes a partir de 2028-01-01 para Ed25519 isolado.",
+          "required": [
+            "effective_from",
+            "ed25519_sign_status",
+            "ed25519_verify_mode",
+            "ed25519_verify_requires",
+            "isolated_ed25519_post_cutoff_action"
+          ],
+          "properties": {
+            "effective_from": {
+              "type": "string",
+              "const": "2028-01-01",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
             },
-            "verifier_policy_ref": {
+            "ed25519_sign_status": {
               "type": "string",
-              "minLength": 1,
-              "pattern": ".*\\S.*",
-              "description": "Política de verificação legada autorizada para auditoria histórica."
+              "const": "disallowed",
+              "description": "Ed25519 isolado é proibido (disallowed) para operação sign a partir de 2028-01-01."
+            },
+            "ed25519_verify_mode": {
+              "type": "string",
+              "const": "legacy-use",
+              "description": "Operação verify com Ed25519 pós-2028-01-01 é restrita exclusivamente ao modo legacy-use."
+            },
+            "ed25519_verify_requires": {
+              "type": "string",
+              "const": "legacy-provenance",
+              "description": "Toda verificação Ed25519 em legacy-use exige prova explícita de legacy-provenance com data de assinatura anterior ao corte."
+            },
+            "isolated_ed25519_post_cutoff_action": {
+              "type": "string",
+              "const": "REJECT_FAIL_CLOSED",
+              "description": "Ação obrigatória ao detectar assinatura Ed25519 isolada pós-2028-01-01 ou verificação sem legacy-provenance válida."
+            }
+          }
+        },
+        "target_profiles": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Perfis criptográficos alvo autorizados para operação contínua pré e pós-2028-01-01, alinhados a AOS-JSON-C14N-1-PROFILE.json.",
+          "required": [
+            "hybrid",
+            "pqc_only"
+          ],
+          "properties": {
+            "hybrid": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "label",
+                "c14n_profile_id",
+                "acceptance_policy"
+              ],
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "const": "Ed25519 + ML-DSA-65"
+                },
+                "c14n_profile_id": {
+                  "type": "string",
+                  "const": "HYBRID_ED25519_ML_DSA_65"
+                },
+                "acceptance_policy": {
+                  "type": "string",
+                  "const": "BOTH_SIGNATURES_REQUIRED_FAIL_CLOSED"
+                }
+              }
+            },
+            "pqc_only": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "label",
+                "c14n_profile_id",
+                "standard"
+              ],
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "const": "ML-DSA-65"
+                },
+                "c14n_profile_id": {
+                  "type": "string",
+                  "const": "ML_DSA_65"
+                },
+                "standard": {
+                  "type": "string",
+                  "const": "FIPS 204"
+                }
+              }
             }
           }
         }
-      ]
+      }
+    },
+    "signature_evaluation": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Registro determinístico de avaliação fail-closed de uma operação criptográfica (sign ou verify) frente à política de corte 2028-01-01.",
+      "required": [
+        "operation",
+        "signature_profile",
+        "evaluated_date",
+        "usage_mode",
+        "legacy_provenance",
+        "verdict",
+        "rejection_code"
+      ],
+      "properties": {
+        "operation": {
+          "type": "string",
+          "enum": [
+            "sign",
+            "verify"
+          ],
+          "description": "Operação criptográfica avaliada pela política de transição PQC."
+        },
+        "signature_profile": {
+          "type": "string",
+          "enum": [
+            "ED25519",
+            "HYBRID_ED25519_ML_DSA_65",
+            "ML_DSA_65"
+          ],
+          "description": "Perfil de assinatura fechado alinhado a AOS-JSON-C14N-1-PROFILE.json."
+        },
+        "evaluated_date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Data UTC (YYYY-MM-DD) em que a operação criptográfica é avaliada contra a data de corte 2028-01-01."
+        },
+        "usage_mode": {
+          "type": "string",
+          "enum": [
+            "standard",
+            "legacy-use"
+          ],
+          "description": "Modo de uso da operação; legacy-use é permitido exclusivamente para verify de artefatos legados com legacy-provenance."
+        },
+        "legacy_provenance": {
+          "description": "Evidência estruturada de legacy-provenance obrigatória para verify Ed25519 em modo legacy-use pós-2028-01-01, ou null fora desse escopo.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "provenance_id",
+                "origin_signed_date",
+                "artifact_digest"
+              ],
+              "properties": {
+                "provenance_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": ".*\\S.*"
+                },
+                "origin_signed_date": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                },
+                "artifact_digest": {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$"
+                }
+              }
+            }
+          ]
+        },
+        "verdict": {
+          "type": "string",
+          "enum": [
+            "ALLOW",
+            "ALLOW_DEPRECATED_WINDOW",
+            "ALLOW_LEGACY_VERIFY_ONLY",
+            "REJECT_FAIL_CLOSED"
+          ],
+          "description": "Veredito fail-closed da política de transição PQC."
+        },
+        "rejection_code": {
+          "description": "Código explícito de rejeição obrigatório quando verdict == REJECT_FAIL_CLOSED e nulo caso contrário.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "enum": [
+                "ED25519_SIGN_DISALLOWED_POST_2028",
+                "ED25519_VERIFY_REQUIRES_LEGACY_PROVENANCE",
+                "ED25519_LEGACY_PROVENANCE_POST_CUTOFF_INVALID",
+                "UNKNOWN_FIELD_REJECTED"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "policy_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "Digest SHA-256 canônico do registro de avaliação da política de transição PQC."
     }
   },
   "allOf": [
     {
       "if": {
         "properties": {
-          "cryptographic_profile": {
-            "const": "ED25519"
-          }
-        },
-        "required": [
-          "cryptographic_profile"
-        ]
-      },
-      "then": {
-        "properties": {
-          "algorithm_identifier": {
-            "const": "edwards25519"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "cryptographic_profile": {
-            "const": "HYBRID_ED25519_ML_DSA_65"
-          }
-        },
-        "required": [
-          "cryptographic_profile"
-        ]
-      },
-      "then": {
-        "properties": {
-          "algorithm_identifier": {
-            "const": "edwards25519+ML-DSA-65"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "cryptographic_profile": {
-            "const": "ML_DSA_65"
-          }
-        },
-        "required": [
-          "cryptographic_profile"
-        ]
-      },
-      "then": {
-        "properties": {
-          "algorithm_identifier": {
-            "const": "ML-DSA-65"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "cryptographic_profile": {
-            "const": "ED25519"
-          },
-          "operation": {
-            "const": "sign"
-          },
-          "timestamp": {
-            "pattern": "^(202[8-9]|20[3-9][0-9]|2[1-9][0-9]{2}|[3-9][0-9]{3})-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z$"
-          }
-        },
-        "required": [
-          "cryptographic_profile",
-          "operation",
-          "timestamp"
-        ]
-      },
-      "then": {
-        "properties": {
-          "operation": {
-            "const": "verify"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "cryptographic_profile": {
-            "const": "ED25519"
-          },
-          "operation": {
-            "const": "verify"
-          },
-          "timestamp": {
-            "pattern": "^(202[8-9]|20[3-9][0-9]|2[1-9][0-9]{2}|[3-9][0-9]{3})-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z$"
-          }
-        },
-        "required": [
-          "cryptographic_profile",
-          "operation",
-          "timestamp"
-        ]
-      },
-      "then": {
-        "properties": {
-          "usage_mode": {
-            "const": "legacy-use"
-          },
-          "legacy_provenance": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "provenance_id",
-              "artifact_digest",
-              "signed_at_utc",
-              "anchor_ref",
-              "verifier_policy_ref"
-            ],
+          "signature_evaluation": {
             "properties": {
-              "provenance_id": {
+              "verdict": {
+                "const": "REJECT_FAIL_CLOSED"
+              }
+            },
+            "required": [
+              "verdict"
+            ]
+          }
+        },
+        "required": [
+          "signature_evaluation"
+        ]
+      },
+      "then": {
+        "properties": {
+          "signature_evaluation": {
+            "properties": {
+              "rejection_code": {
                 "type": "string",
-                "minLength": 1,
-                "pattern": ".*\\S.*"
-              },
-              "artifact_digest": {
-                "type": "string",
-                "pattern": "^sha256:[0-9a-f]{64}$"
-              },
-              "signed_at_utc": {
-                "type": "string",
-                "pattern": "^(19[0-9]{2}|20[0-1][0-9]|202[0-7])-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z$"
-              },
-              "anchor_ref": {
-                "type": "string",
-                "minLength": 1,
-                "pattern": ".*\\S.*"
-              },
-              "verifier_policy_ref": {
-                "type": "string",
-                "minLength": 1,
-                "pattern": ".*\\S.*"
+                "enum": [
+                  "ED25519_SIGN_DISALLOWED_POST_2028",
+                  "ED25519_VERIFY_REQUIRES_LEGACY_PROVENANCE",
+                  "ED25519_LEGACY_PROVENANCE_POST_CUTOFF_INVALID",
+                  "UNKNOWN_FIELD_REJECTED"
+                ]
               }
             }
           }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "signature_evaluation": {
+            "properties": {
+              "verdict": {
+                "enum": [
+                  "ALLOW",
+                  "ALLOW_DEPRECATED_WINDOW",
+                  "ALLOW_LEGACY_VERIFY_ONLY"
+                ]
+              }
+            },
+            "required": [
+              "verdict"
+            ]
+          }
         },
         "required": [
-          "usage_mode",
-          "legacy_provenance"
+          "signature_evaluation"
         ]
+      },
+      "then": {
+        "properties": {
+          "signature_evaluation": {
+            "properties": {
+              "rejection_code": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "signature_evaluation": {
+            "properties": {
+              "operation": {
+                "const": "sign"
+              }
+            },
+            "required": [
+              "operation"
+            ]
+          }
+        },
+        "required": [
+          "signature_evaluation"
+        ]
+      },
+      "then": {
+        "properties": {
+          "signature_evaluation": {
+            "properties": {
+              "usage_mode": {
+                "const": "standard"
+              },
+              "legacy_provenance": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "signature_evaluation": {
+            "properties": {
+              "operation": {
+                "const": "sign"
+              },
+              "signature_profile": {
+                "const": "ED25519"
+              }
+            },
+            "required": [
+              "operation",
+              "signature_profile"
+            ]
+          }
+        },
+        "required": [
+          "signature_evaluation"
+        ]
+      },
+      "then": {
+        "properties": {
+          "signature_evaluation": {
+            "properties": {
+              "verdict": {
+                "enum": [
+                  "ALLOW_DEPRECATED_WINDOW",
+                  "REJECT_FAIL_CLOSED"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "signature_evaluation": {
+            "properties": {
+              "verdict": {
+                "const": "ALLOW_LEGACY_VERIFY_ONLY"
+              }
+            },
+            "required": [
+              "verdict"
+            ]
+          }
+        },
+        "required": [
+          "signature_evaluation"
+        ]
+      },
+      "then": {
+        "properties": {
+          "signature_evaluation": {
+            "properties": {
+              "operation": {
+                "const": "verify"
+              },
+              "signature_profile": {
+                "const": "ED25519"
+              },
+              "usage_mode": {
+                "const": "legacy-use"
+              },
+              "legacy_provenance": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "provenance_id",
+                  "origin_signed_date",
+                  "artifact_digest"
+                ],
+                "properties": {
+                  "provenance_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": ".*\\S.*"
+                  },
+                  "origin_signed_date": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  "artifact_digest": {
+                    "type": "string",
+                    "pattern": "^sha256:[0-9a-f]{64}$"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "signature_evaluation": {
+            "properties": {
+              "signature_profile": {
+                "enum": [
+                  "HYBRID_ED25519_ML_DSA_65",
+                  "ML_DSA_65"
+                ]
+              }
+            },
+            "required": [
+              "signature_profile"
+            ]
+          }
+        },
+        "required": [
+          "signature_evaluation"
+        ]
+      },
+      "then": {
+        "properties": {
+          "signature_evaluation": {
+            "properties": {
+              "usage_mode": {
+                "const": "standard"
+              },
+              "legacy_provenance": {
+                "type": "null"
+              },
+              "verdict": {
+                "enum": [
+                  "ALLOW",
+                  "REJECT_FAIL_CLOSED"
+                ]
+              }
+            }
+          }
+        }
       }
     }
   ]

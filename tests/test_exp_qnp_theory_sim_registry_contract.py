@@ -1,23 +1,16 @@
-"""Suíte consumidora fail-closed para ARKHE-EXP-QNP-THEORY-SIM-REGISTRY-v0.1 (PR A).
+"""Suíte consumidora fail-closed para ARKHE-EXP-QNP-THEORY-SIM-REGISTRY-v0.1.
 
-Valida diretamente do disco (em modo somente leitura) o contrato normativo
-`docs/contracts/ARKHE-EXP-QNP-THEORY-SIM-REGISTRY-v0.1.json` cobrindo as 13
-frentes teóricas, numéricas e pendente da Auditoria Rodada 2 (Frentes 6, 9, 10,
-11, 12, 14, 18, 21, 22, 23, 24, 26 e 27, incluindo quarentena de
-`arXiv:2612.39872v1`) e executa mutações adversariais que DEVEM falhar fechado:
-- teto epistêmico estrito em `LITERATURE_REVIEW`, `ANALYTICAL_MODEL` e
-  `NUMERICAL_FEM` (proibindo `TEST_SUBSTRATE_OPTICAL` e
-  `FABRICATED_DEVICE_MEASURED`);
-- bloqueio de promoção silenciosa (`device_fabricated=False`,
-  `experimental_snr_measured=False`, `chip_electrical_photoresponse_measured=False`,
-  `simulation_equals_hardware=False`, `protocol_homologation_status='NOT_HOMOLOGATED'`,
-  `authority_eligible=False`);
-- quarentena fail-closed da referência pendente `arXiv:2612.39872v1`;
-- composição somente leitura com `ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1.schema.json`
-  e `AOS-PROVENANCE-001.schema.json`;
-- fronteiras explícitas de não-duplicação (`yCnepnbMC1c`, `3GLRNV1z9q4`,
-  `iY9itmBSEs0`, `H03`/`MT50apLf6HA`) e escopo diferido explícito do PR B
-  (Frentes 13, 15, 16 e 17).
+Valida diretamente do disco (em modo somente leitura) o contrato secundário
+`docs/contracts/ARKHE-EXP-QNP-THEORY-SIM-REGISTRY-v0.1.json`, garantindo:
+- preservação da política de teto epistêmico (`LITERATURE_REVIEW`, `ANALYTICAL_MODEL`,
+  `NUMERICAL_FEM`), disciplina VVUQ e quarentena fail-closed de `arXiv:2612.39872v1`;
+- ausência de entradas duplicadas em `fronts` (`fronts == []`), mantendo todas as 17
+  frentes da Rodada 2 exclusivamente em
+  `docs/contracts/ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1.json`;
+- remoção do ponteiro morto `deferred_scope` (PR B) e presença de referência viva em
+  `canonical_owner_contract`;
+- composição somente leitura com `ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2.schema.json`
+  e `AOS-PROVENANCE-001.schema.json`.
 """
 
 from __future__ import annotations
@@ -33,7 +26,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-EXP-QNP-THEORY-SIM-REGISTRY-v0.1.json")
 PARENT_EVIDENCE_SCHEMA_REL_PATH = Path(
-    "docs/contracts/ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1.schema.json"
+    "docs/contracts/ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2.schema.json"
 )
 PROVENANCE_SCHEMA_REL_PATH = Path("docs/contracts/AOS-PROVENANCE-001.schema.json")
 
@@ -43,22 +36,9 @@ EXPECTED_SOURCE_ARTIFACT = (
     "artifacts/4c417385-e402-45b4-a05d-dc870c093dcc/"
     "experimental-quantum-nanophotonics-round2-audit.md"
 )
-EXPECTED_FRONT_NUMBERS: tuple[int, ...] = (
-    6,
-    9,
-    10,
-    11,
-    12,
-    14,
-    18,
-    21,
-    22,
-    23,
-    24,
-    26,
-    27,
-)
-PR_B_DEFERRED_FRONT_NUMBERS: tuple[int, ...] = (13, 15, 16, 17)
+EXPECTED_CANONICAL_OWNER_ID = "ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1"
+EXPECTED_CANONICAL_OWNER_PATH = "docs/contracts/ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1.json"
+EXPECTED_CANONICAL_OWNER_TEST_PATH = "tests/test_exp_qnp_theory_sim_bench_registry_contract.py"
 ALLOWED_THEORY_SIM_TIERS: tuple[str, ...] = (
     "LITERATURE_REVIEW",
     "ANALYTICAL_MODEL",
@@ -71,7 +51,7 @@ FORBIDDEN_EXPERIMENTAL_TIERS: tuple[str, ...] = (
 EXPECTED_PENDING_ARXIV_ID = "arXiv:2612.39872v1"
 EXPECTED_INVARIANT_IDS: tuple[str, ...] = tuple(f"EXP-QNP-TS-I0{i}" for i in range(1, 8))
 EXPECTED_PARENT_EVIDENCE_REF = (
-    "https://arkhe.computer/schemas/exp-qnp/v0.1/ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1.schema.json"
+    "https://arkhe.computer/schemas/exp-qnp/v0.2/ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2.schema.json"
 )
 EXPECTED_PROVENANCE_REF = "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
 FORBIDDEN_PT_PT_TERMS: tuple[str, ...] = (
@@ -134,7 +114,7 @@ def _validate_parent_schemas(repo_root: Path) -> set[str]:
 
     tier_enum = parent_schema.get("properties", {}).get("evidence_tier", {}).get("enum", [])
     if not isinstance(tier_enum, list) or not tier_enum:
-        _fail("evidence_tier.enum ausente no schema pai ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1.")
+        _fail("evidence_tier.enum ausente no schema pai ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2.")
     return set(tier_enum)
 
 
@@ -169,10 +149,10 @@ def validate_theory_sim_registry(
         _fail("audit_baseline.arkhe_chain_commit deve ser 'bbbf0f112'.")
     if baseline.get("loop_id") != "DSqVlhPf-uU":
         _fail("audit_baseline.loop_id deve ser 'DSqVlhPf-uU'.")
-    if baseline.get("pr_a_registered_fronts_count") != len(EXPECTED_FRONT_NUMBERS):
-        _fail("audit_baseline.pr_a_registered_fronts_count deve ser 13.")
-    if baseline.get("pr_b_deferred_fronts_count") != len(PR_B_DEFERRED_FRONT_NUMBERS):
-        _fail("audit_baseline.pr_b_deferred_fronts_count deve ser 4.")
+    if baseline.get("local_duplicated_fronts_count") != 0:
+        _fail("audit_baseline.local_duplicated_fronts_count deve ser 0.")
+    if baseline.get("canonical_registry_fronts_count") != 17:
+        _fail("audit_baseline.canonical_registry_fronts_count deve ser 17.")
 
     # Política fechada de níveis epistêmicos
     policy = _require_dict(root.get("evidence_tier_policy"), "evidence_tier_policy")
@@ -189,7 +169,7 @@ def validate_theory_sim_registry(
             f"obtido {forbidden_tiers!r}."
         )
     if not set(allowed_tiers).issubset(parent_tiers):
-        _fail("allowed_tiers diverge do enum fechado de ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1.")
+        _fail("allowed_tiers diverge do enum fechado de ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2.")
     if policy.get("allowed_homologation_statuses") != ["NOT_HOMOLOGATED"]:
         _fail("evidence_tier_policy.allowed_homologation_statuses deve ser ['NOT_HOMOLOGATED'].")
     if policy.get("strict_tier_ceiling") != "NUMERICAL_FEM":
@@ -299,89 +279,50 @@ def validate_theory_sim_registry(
         arxiv_entry.get("authority_eligible"), False, "pending_references[0].authority_eligible"
     )
 
-    # Validação estrita das 13 frentes
+    # Ausência de frentes duplicadas neste contrato secundário
     fronts = root.get("fronts")
     if not isinstance(fronts, list):
-        _fail("fronts deve ser uma lista JSON com exatamente 13 frentes.")
-
-    seen_numbers: list[int] = []
-    for idx, raw_front in enumerate(fronts):
-        path = f"fronts[{idx}]"
-        front = _require_dict(raw_front, path)
-        num = front.get("front_number")
-        if isinstance(num, bool) or not isinstance(num, int):
-            _fail(f"{path}.front_number deve ser inteiro; obtido {num!r}.")
-        if num in PR_B_DEFERRED_FRONT_NUMBERS:
-            _fail(
-                f"{path}: frente de bancada {num} pertence exclusivamente ao PR B "
-                "(ARKHE-EXP-QNP-MATERIALS-SENSORS-BENCH-CONTRACT-v0.1)."
-            )
-        if front.get("front_id") != f"FRONT-{num}":
-            _fail(f"{path}.front_id deve ser 'FRONT-{num}'; obtido {front.get('front_id')!r}.")
-
-        tier = front.get("evidence_tier")
-        if tier in FORBIDDEN_EXPERIMENTAL_TIERS or tier not in ALLOWED_THEORY_SIM_TIERS:
-            _fail(
-                f"{path} (FRONT-{num}): promoção epistêmica bloqueada — evidence_tier={tier!r} "
-                f"fora de {ALLOWED_THEORY_SIM_TIERS!r}."
-            )
-        if front.get("allowed_evidence_tiers") != list(ALLOWED_THEORY_SIM_TIERS):
-            _fail(f"{path}.allowed_evidence_tiers deve ser {list(ALLOWED_THEORY_SIM_TIERS)!r}.")
-        if front.get("protocol_homologation_status") != "NOT_HOMOLOGATED":
-            _fail(
-                f"{path} (FRONT-{num}): protocol_homologation_status deve ser 'NOT_HOMOLOGATED'; "
-                f"obtido {front.get('protocol_homologation_status')!r}."
-            )
-        _require_bool(front.get("authority_eligible"), False, f"{path}.authority_eligible")
-        _require_bool(front.get("device_fabricated"), False, f"{path}.device_fabricated")
-        _require_bool(
-            front.get("experimental_snr_measured"), False, f"{path}.experimental_snr_measured"
-        )
-        _require_bool(
-            front.get("chip_electrical_photoresponse_measured"),
-            False,
-            f"{path}.chip_electrical_photoresponse_measured",
-        )
-        _require_bool(
-            front.get("simulation_equals_hardware"), False, f"{path}.simulation_equals_hardware"
-        )
-        _require_non_empty_str(front.get("epistemic_boundary"), f"{path}.epistemic_boundary")
-        seen_numbers.append(num)
-
-    if len(seen_numbers) != len(set(seen_numbers)):
-        _fail(f"front_number duplicado encontrado em fronts: {seen_numbers!r}.")
-    if tuple(seen_numbers) != EXPECTED_FRONT_NUMBERS:
+        _fail("fronts deve ser uma lista JSON vazia neste contrato secundário.")
+    if fronts:
         _fail(
-            f"fronts deve declarar exatamente as 13 frentes {EXPECTED_FRONT_NUMBERS!r}; "
-            f"obtido {tuple(seen_numbers)!r}."
+            "fronts deve permanecer vazio ([]) para garantir unicidade global de front_id "
+            f"frente a {EXPECTED_CANONICAL_OWNER_ID}; obtido {len(fronts)} entrada(s)."
         )
 
-    # Escopo diferido explícito para PR B
-    deferred = _require_dict(root.get("deferred_scope"), "deferred_scope")
-    pr_b = _require_dict(
-        deferred.get("pr_b_materials_sensors_bench"),
-        "deferred_scope.pr_b_materials_sensors_bench",
+    # Ausência de ponteiro morto deferred_scope e presença de referência canônica viva
+    if "deferred_scope" in root:
+        _fail("deferred_scope não pode manter ponteiro morto para PR B.")
+
+    owner = _require_dict(root.get("canonical_owner_contract"), "canonical_owner_contract")
+    if owner.get("contract_id") != EXPECTED_CANONICAL_OWNER_ID:
+        _fail(f"canonical_owner_contract.contract_id deve ser {EXPECTED_CANONICAL_OWNER_ID!r}.")
+    if owner.get("contract_path") != EXPECTED_CANONICAL_OWNER_PATH:
+        _fail(f"canonical_owner_contract.contract_path deve ser {EXPECTED_CANONICAL_OWNER_PATH!r}.")
+    if owner.get("test_path") != EXPECTED_CANONICAL_OWNER_TEST_PATH:
+        _fail(
+            f"canonical_owner_contract.test_path deve ser {EXPECTED_CANONICAL_OWNER_TEST_PATH!r}."
+        )
+    if owner.get("consolidation_status") != "CONSOLIDATED_NO_DUPLICATE_FRONTS":
+        _fail(
+            "canonical_owner_contract.consolidation_status deve ser "
+            "'CONSOLIDATED_NO_DUPLICATE_FRONTS'."
+        )
+    for path_key in ("contract_path", "test_path"):
+        if not (repo_root / str(owner[path_key])).is_file():
+            _fail(
+                f"canonical_owner_contract.{path_key} aponta para arquivo inexistente: "
+                f"{owner[path_key]}"
+            )
+    owner_boundary = _require_dict(
+        owner.get("explicit_boundary"),
+        "canonical_owner_contract.explicit_boundary",
     )
-    if pr_b.get("contract_id") != "ARKHE-EXP-QNP-MATERIALS-SENSORS-BENCH-CONTRACT-v0.1":
-        _fail("deferred_scope.pr_b_materials_sensors_bench.contract_id divergente.")
-    if pr_b.get("front_numbers") != list(PR_B_DEFERRED_FRONT_NUMBERS):
-        _fail(
-            "deferred_scope.pr_b_materials_sensors_bench.front_numbers deve ser [13, 15, 16, 17]."
-        )
-    pr_b_boundary = _require_dict(
-        pr_b.get("explicit_boundary"),
-        "deferred_scope.pr_b_materials_sensors_bench.explicit_boundary",
-    )
-    if pr_b_boundary.get("domain_id") != "H03" or pr_b_boundary.get("loop_id") != "MT50apLf6HA":
-        _fail("deferred_scope.pr_b_materials_sensors_bench deve fixar fronteira H03/MT50apLf6HA.")
-    if pr_b.get("status") != "DEFERRED_TO_SUBSEQUENT_PR":
-        _fail(
-            "deferred_scope.pr_b_materials_sensors_bench.status deve ser 'DEFERRED_TO_SUBSEQUENT_PR'."
-        )
+    if owner_boundary.get("domain_id") != "H03" or owner_boundary.get("loop_id") != "MT50apLf6HA":
+        _fail("canonical_owner_contract deve fixar fronteira H03/MT50apLf6HA.")
 
 
 def test_canonical_theory_sim_registry_contract_is_valid() -> None:
-    """Valida o contrato canônico das 13 frentes, cobertura de CI e conformidade pt-BR."""
+    """Valida o contrato secundário consolidado, cobertura de CI e conformidade pt-BR."""
     contract = _load_contract()
     validate_theory_sim_registry(contract)
 
@@ -398,38 +339,18 @@ def test_canonical_theory_sim_registry_contract_is_valid() -> None:
 
 
 def test_blocks_theory_sim_promotion() -> None:
-    """Teste consumidor obrigatório: bloqueia fail-closed qualquer promoção de teoria/simulação."""
+    """Teste consumidor obrigatório: bloqueia fail-closed promoção, duplicatas e ponteiros mortos."""
     baseline = _load_contract()
     validate_theory_sim_registry(baseline)
 
-    # 1. Bloqueia promoção de evidence_tier para camadas experimentais em qualquer frente.
+    # 1. Bloqueia promoção de política de níveis epistêmicos na raiz.
     for forbidden_tier in FORBIDDEN_EXPERIMENTAL_TIERS:
         mutated = copy.deepcopy(baseline)
-        mutated["fronts"][0]["evidence_tier"] = forbidden_tier
+        mutated["evidence_tier_policy"]["allowed_tiers"].append(forbidden_tier)
         with pytest.raises(ValueError, match="FAIL_CLOSED"):
             validate_theory_sim_registry(mutated)
 
-    # 2. Bloqueia sinalizadores experimentais ou elegibilidade de autoridade em qualquer frente.
-    for flag in (
-        "device_fabricated",
-        "experimental_snr_measured",
-        "chip_electrical_photoresponse_measured",
-        "simulation_equals_hardware",
-        "authority_eligible",
-    ):
-        mutated = copy.deepcopy(baseline)
-        mutated["fronts"][5][flag] = True
-        with pytest.raises(ValueError, match="FAIL_CLOSED"):
-            validate_theory_sim_registry(mutated)
-
-    # 3. Bloqueia promoção de homologação fora de NOT_HOMOLOGATED.
-    for promoted_status in ("BENCH_PRELIMINARY", "INDEPENDENTLY_REPRODUCED", "HOMOLOGATED"):
-        mutated = copy.deepcopy(baseline)
-        mutated["fronts"][-1]["protocol_homologation_status"] = promoted_status
-        with pytest.raises(ValueError, match="FAIL_CLOSED"):
-            validate_theory_sim_registry(mutated)
-
-    # 4. Bloqueia enfraquecimento de travas epistêmicas na raiz.
+    # 2. Bloqueia enfraquecimento de travas epistêmicas na raiz.
     for root_flag in (
         "authority_eligible",
         "simulation_equals_hardware",
@@ -441,7 +362,7 @@ def test_blocks_theory_sim_promotion() -> None:
         with pytest.raises(ValueError, match="FAIL_CLOSED"):
             validate_theory_sim_registry(mutated)
 
-    # 5. Bloqueia promoção ou desbloqueio da referência pendente arXiv:2612.39872v1.
+    # 3. Bloqueia promoção ou desbloqueio da referência pendente arXiv:2612.39872v1.
     arxiv_promoted = copy.deepcopy(baseline)
     arxiv_promoted["pending_references"][0]["verification_status"] = "VERIFIED_EXPERIMENTAL"
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
@@ -452,17 +373,21 @@ def test_blocks_theory_sim_promotion() -> None:
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_theory_sim_registry(arxiv_unblocked)
 
-    # 6. Bloqueia omissão de frente ou injeção de frente de bancada (PR B: 13, 15, 16, 17).
-    missing_front = copy.deepcopy(baseline)
-    missing_front["fronts"].pop()
+    # 4. Bloqueia reintrodução de front_id duplicado em fronts.
+    reintroduced_front = copy.deepcopy(baseline)
+    reintroduced_front["fronts"].append({"front_id": "FRONT-6", "front_number": 6})
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_theory_sim_registry(missing_front)
+        validate_theory_sim_registry(reintroduced_front)
 
-    smuggled_bench_front = copy.deepcopy(baseline)
-    smuggled_bench_front["fronts"][0]["front_number"] = 13
-    smuggled_bench_front["fronts"][0]["front_id"] = "FRONT-13"
+    # 5. Bloqueia reintrodução de ponteiro morto deferred_scope.
+    dead_pointer = copy.deepcopy(baseline)
+    dead_pointer["deferred_scope"] = {
+        "pr_b_materials_sensors_bench": {
+            "contract_path": "docs/contracts/ARKHE-EXP-QNP-MATERIALS-SENSORS-BENCH-CONTRACT-v0.1.json"
+        }
+    }
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_theory_sim_registry(smuggled_bench_front)
+        validate_theory_sim_registry(dead_pointer)
 
 
 def test_fails_closed_when_registry_missing(tmp_path: Path) -> None:

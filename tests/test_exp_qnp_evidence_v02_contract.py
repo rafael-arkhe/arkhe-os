@@ -62,7 +62,7 @@ EXPECTED_BOUNDARY_LOOP_IDS: dict[str, str] = {
     "reality_compiler_loop_id": "yCnepnbMC1c",
     "fotonica_cpo_loop_id": "3GLRNV1z9q4",
     "computacao_quantica_loop_id": "iY9itmBSEs0",
-    "mt50_boundary_loop_id": "MT50apLf6HA",
+    "hardware_rd_loop_id": "MT50apLf6HA",
 }
 
 
@@ -226,8 +226,8 @@ def _base_v02_record(
             "replaces_fotonica_cpo": False,
             "computacao_quantica_loop_id": "iY9itmBSEs0",
             "replaces_computacao_quantica": False,
-            "mt50_boundary_loop_id": "MT50apLf6HA",
-            "replaces_mt50_boundary": False,
+            "hardware_rd_loop_id": "MT50apLf6HA",
+            "replaces_hardware_rd": False,
         },
         "provenance": provenance if provenance is not None else _valid_provenance_v01(),
         "recorded_at_utc": "2026-12-31T10:15:00Z",
@@ -377,10 +377,13 @@ def validate_exp_qnp_evidence_v02_contract(repo_root: Path) -> None:
             "RealityIR.Physical e RealityIR.Quantum"
         )
 
-    mt50_meta = contract.get("boundary_non_duplication", {}).get("mt50_boundary", {})
-    if mt50_meta.get("loop_id") != "MT50apLf6HA" or mt50_meta.get("replaces_loop") is not False:
+    hardware_rd_meta = contract.get("boundary_non_duplication", {}).get("hardware_rd", {})
+    if (
+        hardware_rd_meta.get("loop_id") != "MT50apLf6HA"
+        or hardware_rd_meta.get("replaces_loop") is not False
+    ):
         errors.append(
-            "x-arkhe-contract.boundary_non_duplication.mt50_boundary deve fixar "
+            "x-arkhe-contract.boundary_non_duplication.hardware_rd deve fixar "
             "loop_id='MT50apLf6HA' e replaces_loop=false"
         )
 
@@ -420,9 +423,9 @@ def validate_exp_qnp_evidence_v02_contract(repo_root: Path) -> None:
                 f"$defs.BoundaryNonDuplication.properties.{field_name}.const divergente: "
                 f"esperado {expected_loop_id!r}, obtido {actual_const!r}"
             )
-    if boundary_props.get("replaces_mt50_boundary", {}).get("const") is not False:
+    if boundary_props.get("replaces_hardware_rd", {}).get("const") is not False:
         errors.append(
-            "$defs.BoundaryNonDuplication.properties.replaces_mt50_boundary deve declarar const: false"
+            "$defs.BoundaryNonDuplication.properties.replaces_hardware_rd deve declarar const: false"
         )
 
     for positive_record in (
@@ -457,21 +460,21 @@ def test_exp_qnp_v02_enforces_mt50_boundary_and_non_cis_devices() -> None:
         tuple[str, Callable[[], dict[str, Any]], Callable[[dict[str, Any]], None]]
     ] = [
         (
-            "mt50_boundary_loop_id_missing",
+            "hardware_rd_loop_id_missing",
             _valid_non_cis_fabricated_photonic_record,
-            lambda doc: doc["boundary_non_duplication"].pop("mt50_boundary_loop_id"),
+            lambda doc: doc["boundary_non_duplication"].pop("hardware_rd_loop_id"),
         ),
         (
-            "mt50_boundary_loop_id_tampered",
+            "hardware_rd_loop_id_tampered",
             _valid_non_cis_fabricated_photonic_record,
             lambda doc: doc["boundary_non_duplication"].__setitem__(
-                "mt50_boundary_loop_id", "TAMPERED-MT50"
+                "hardware_rd_loop_id", "TAMPERED-MT50"
             ),
         ),
         (
-            "mt50_boundary_replaces_true_forbidden",
+            "hardware_rd_replaces_true_forbidden",
             _valid_non_cis_optical_bench_post_selected_record,
-            lambda doc: doc["boundary_non_duplication"].__setitem__("replaces_mt50_boundary", True),
+            lambda doc: doc["boundary_non_duplication"].__setitem__("replaces_hardware_rd", True),
         ),
         (
             "boundary_replaces_reality_compiler",
@@ -591,7 +594,7 @@ def test_exp_qnp_v02_enforces_mt50_boundary_and_non_cis_devices() -> None:
 
 
 def test_v01_frozen_coexists_with_v02_without_breaking_backward_compatibility() -> None:
-    """Confirma que v0.1 permanece congelado em paralelo ao v0.2 para retrocompatibilidade."""
+    """Confirma congelamento estrito de v0.1 e conformidade dos consumidores com v0.2."""
     v01_path = REPO_ROOT / SCHEMA_V01_REL_PATH
     v02_path = REPO_ROOT / SCHEMA_V02_REL_PATH
     assert v01_path.is_file(), "FAIL_CLOSED: schema v0.1 congelado ausente"
@@ -604,16 +607,60 @@ def test_v01_frozen_coexists_with_v02_without_breaking_backward_compatibility() 
     assert v02_schema["$id"] == EXPECTED_SCHEMA_V02_ID
     assert v01_schema["properties"]["schema_version"]["const"] == "arkhe.exp_qnp.evidence.v0.1"
     assert v02_schema["properties"]["schema_version"]["const"] == "arkhe.exp_qnp.evidence.v0.2"
-    assert (
-        "mt50_boundary_loop_id" not in v01_schema["$defs"]["BoundaryNonDuplication"]["properties"]
-    )
-    assert (
-        "replaces_mt50_boundary" not in v01_schema["$defs"]["BoundaryNonDuplication"]["properties"]
-    )
-    assert "mt50_boundary_loop_id" in v02_schema["$defs"]["BoundaryNonDuplication"]["properties"]
-    assert "replaces_mt50_boundary" in v02_schema["$defs"]["BoundaryNonDuplication"]["properties"]
+    assert v02_schema["x-arkhe-contract"]["parallel_frozen_baseline"] == EXPECTED_SCHEMA_V01_ID
+
+    v01_boundary_props = v01_schema["$defs"]["BoundaryNonDuplication"]["properties"]
+    v02_boundary_props = v02_schema["$defs"]["BoundaryNonDuplication"]["properties"]
+    for forbidden_v01_boundary in (
+        "hardware_rd_loop_id",
+        "replaces_hardware_rd",
+        "mt50_boundary_loop_id",
+        "replaces_mt50_boundary",
+    ):
+        assert forbidden_v01_boundary not in v01_boundary_props
+    assert "hardware_rd" not in v01_schema["x-arkhe-contract"]["boundary_non_duplication"]
+    assert "mt50_boundary" not in v01_schema["x-arkhe-contract"]["boundary_non_duplication"]
+
+    for forbidden_v01_prop in (
+        "device_domain",
+        "post_selected_regime",
+        "deterministic_scalable_generation",
+        "optical_bench_only",
+        "quantum_gate_fidelity_measured",
+    ):
+        assert forbidden_v01_prop not in v01_schema["properties"]
+
+    assert "hardware_rd_loop_id" in v02_boundary_props
+    assert "replaces_hardware_rd" in v02_boundary_props
+    assert "mt50_boundary_loop_id" not in v02_boundary_props
+    assert "replaces_mt50_boundary" not in v02_boundary_props
+    assert "device_domain" in v02_schema["properties"]
     assert "post_selected_regime" in v02_schema["properties"]
     assert "optical_bench_only" in v02_schema["properties"]
+
+    # Nenhum contrato consumidor ARKHE-EXP-* pode permanecer apontando para v0.1 congelado.
+    for contract_path in sorted((REPO_ROOT / "docs/contracts").glob("ARKHE-EXP-*.json")):
+        if contract_path.name.endswith(".schema.json"):
+            continue
+        raw_text = contract_path.read_text(encoding="utf-8")
+        assert "ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1" not in raw_text, (
+            f"FAIL_CLOSED: consumidor ainda referencia v0.1 congelado: {contract_path.name}"
+        )
+
+    expected_v02_consumers = (
+        REPO_ROOT / "docs/contracts/ARKHE-EXP-TEM-ENTANGLEMENT-CONTRACT-v0.1.json",
+        REPO_ROOT / "docs/contracts/ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1.json",
+        REPO_ROOT / "docs/contracts/ARKHE-EXP-QNP-THEORY-SIM-REGISTRY-v0.1.json",
+        REPO_ROOT / "docs/contracts/ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1.md",
+    )
+    for consumer_path in expected_v02_consumers:
+        content = consumer_path.read_text(encoding="utf-8")
+        assert "ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2" in content, (
+            f"FAIL_CLOSED: consumidor não migrado para v0.2: {consumer_path.name}"
+        )
+        assert "ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1" not in content, (
+            f"FAIL_CLOSED: referência residual a v0.1 encontrada em {consumer_path.name}"
+        )
 
 
 def test_fails_closed_when_v02_schema_missing(tmp_path: Path) -> None:
@@ -627,7 +674,7 @@ def test_fails_closed_when_mt50_boundary_removed_from_schema(tmp_path: Path) -> 
     target = tmp_path / SCHEMA_V02_REL_PATH
     target.parent.mkdir(parents=True, exist_ok=True)
     schema = json.loads((REPO_ROOT / SCHEMA_V02_REL_PATH).read_text(encoding="utf-8"))
-    schema["$defs"]["BoundaryNonDuplication"]["properties"]["mt50_boundary_loop_id"]["const"] = (
+    schema["$defs"]["BoundaryNonDuplication"]["properties"]["hardware_rd_loop_id"]["const"] = (
         "WRONG-LOOP"
     )
     target.write_text(json.dumps(schema, indent=2), encoding="utf-8")
@@ -638,7 +685,7 @@ def test_fails_closed_when_mt50_boundary_removed_from_schema(tmp_path: Path) -> 
         encoding="utf-8",
     )
 
-    with pytest.raises(ValueError, match=r"mt50_boundary_loop_id\.const"):
+    with pytest.raises(ValueError, match=r"hardware_rd_loop_id\.const"):
         validate_exp_qnp_evidence_v02_contract(tmp_path)
 
 

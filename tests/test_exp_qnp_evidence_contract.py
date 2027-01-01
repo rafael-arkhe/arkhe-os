@@ -9,14 +9,7 @@ sem dependências externas), garantindo:
 - composição somente leitura por `$ref` com `docs/contracts/AOS-PROVENANCE-001.schema.json`;
 - referência explícita à disciplina VVUQ de `RealityIR.Physical` e `RealityIR.Quantum`;
 - fronteiras imutáveis de não-duplicação frente a `Reality Compiler` (`yCnepnbMC1c`),
-  `Fotônica CPO` (`3GLRNV1z9q4`), `Computação Quântica` (`iY9itmBSEs0`) e
-  `Hardware R&D` (`MT50apLf6HA`);
-- desacoplamento de `chip_electrical_photoresponse_measured` por `device_domain`,
-  obrigando `true` em `FABRICATED_DEVICE_MEASURED` apenas para
-  `CIS_ELECTRICAL_PHOTORESPONSE` e permitindo `false` para dispositivos
-  ópticos/quânticos não-CIS;
-- travas explícitas `post_selected_regime` (bloqueando `deterministic_scalable_generation: true`)
-  e `optical_bench_only` (bloqueando `quantum_gate_fidelity_measured: true`);
+  `Fotônica CPO` (`3GLRNV1z9q4`) e `Computação Quântica` (`iY9itmBSEs0`);
 - rejeição fail-closed de promoção epistêmica silenciosa (FEM fabricado/SNR experimental,
   substrato de quartzo com fotoresposta CIS, revisão bibliográfica homologada e
   `authority_eligible: true`).
@@ -54,19 +47,7 @@ EXPECTED_BOUNDARY_LOOP_IDS: dict[str, str] = {
     "reality_compiler_loop_id": "yCnepnbMC1c",
     "fotonica_cpo_loop_id": "3GLRNV1z9q4",
     "computacao_quantica_loop_id": "iY9itmBSEs0",
-    "hardware_rd_loop_id": "MT50apLf6HA",
 }
-EXPECTED_NON_CIS_DOMAINS: tuple[str, ...] = (
-    "NON_CIS_OPTICAL_QUANTUM",
-    "INTEGRATED_PHOTONIC_DEVICE",
-    "QUANTUM_EMITTER_CAVITY",
-    "METASURFACE_OPTICAL_DEVICE",
-    "FREE_ELECTRON_PHOTON_TEM",
-)
-EXPECTED_DEVICE_DOMAINS: tuple[str, ...] = (
-    "CIS_ELECTRICAL_PHOTORESPONSE",
-    *EXPECTED_NON_CIS_DOMAINS,
-)
 
 
 def _json_equal(left: Any, right: Any) -> bool:
@@ -423,11 +404,6 @@ def _base_evidence_record(
     experimental_snr_measured: bool,
     chip_electrical_photoresponse_measured: bool,
     summary: str,
-    device_domain: str = "CIS_ELECTRICAL_PHOTORESPONSE",
-    post_selected_regime: bool = False,
-    deterministic_scalable_generation: bool = False,
-    optical_bench_only: bool = False,
-    quantum_gate_fidelity_measured: bool = False,
     provenance: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Constrói registro completo válido para um nível epistêmico específico."""
@@ -436,16 +412,11 @@ def _base_evidence_record(
         "contract_id": "ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1",
         "evidence_id": f"exp-qnp-{evidence_tier.lower()}-001",
         "evidence_tier": evidence_tier,
-        "device_domain": device_domain,
         "protocol_homologation_status": protocol_homologation_status,
         "authority_eligible": False,
         "device_fabricated": device_fabricated,
         "experimental_snr_measured": experimental_snr_measured,
         "chip_electrical_photoresponse_measured": chip_electrical_photoresponse_measured,
-        "post_selected_regime": post_selected_regime,
-        "deterministic_scalable_generation": deterministic_scalable_generation,
-        "optical_bench_only": optical_bench_only,
-        "quantum_gate_fidelity_measured": quantum_gate_fidelity_measured,
         "artifact_digest": "sha256:" + "a" * 64,
         "summary": summary,
         "vvuq_discipline": {
@@ -462,8 +433,6 @@ def _base_evidence_record(
             "replaces_fotonica_cpo": False,
             "computacao_quantica_loop_id": "iY9itmBSEs0",
             "replaces_computacao_quantica": False,
-            "hardware_rd_loop_id": "MT50apLf6HA",
-            "replaces_hardware_rd": False,
         },
         "provenance": provenance if provenance is not None else _valid_provenance_v01(),
         "recorded_at_utc": "2026-12-30T10:15:00Z",
@@ -526,30 +495,11 @@ def _valid_test_substrate_optical_record() -> dict[str, Any]:
 def _valid_fabricated_device_measured_record() -> dict[str, Any]:
     return _base_evidence_record(
         evidence_tier="FABRICATED_DEVICE_MEASURED",
-        device_domain="CIS_ELECTRICAL_PHOTORESPONSE",
         protocol_homologation_status="INDEPENDENTLY_REPRODUCED",
         device_fabricated=True,
         experimental_snr_measured=True,
         chip_electrical_photoresponse_measured=True,
         summary="Dispositivo nanofotônico integrado fabricado e caracterizado com SNR e fotoresposta CIS.",
-        provenance=_valid_provenance_v04(),
-    )
-
-
-def _valid_fabricated_non_cis_device_record(
-    device_domain: str = "NON_CIS_OPTICAL_QUANTUM",
-) -> dict[str, Any]:
-    return _base_evidence_record(
-        evidence_tier="FABRICATED_DEVICE_MEASURED",
-        device_domain=device_domain,
-        protocol_homologation_status="INDEPENDENTLY_REPRODUCED",
-        device_fabricated=True,
-        experimental_snr_measured=True,
-        chip_electrical_photoresponse_measured=False,
-        summary=(
-            "Dispositivo óptico/quântico não-CIS fabricado e medido com SNR experimental "
-            "sem fotoresposta elétrica CIS."
-        ),
         provenance=_valid_provenance_v04(),
     )
 
@@ -583,12 +533,6 @@ def validate_exp_qnp_evidence_contract(repo_root: Path) -> None:
             f"evidence_tier.enum divergente: esperado {EXPECTED_EVIDENCE_TIERS}, obtido {actual_tiers}"
         )
 
-    actual_domains = tuple(props.get("device_domain", {}).get("enum", []))
-    if actual_domains != EXPECTED_DEVICE_DOMAINS:
-        errors.append(
-            f"device_domain.enum divergente: esperado {EXPECTED_DEVICE_DOMAINS}, obtido {actual_domains}"
-        )
-
     if props.get("authority_eligible", {}).get("const") is not False:
         errors.append("properties.authority_eligible deve declarar const: false")
 
@@ -596,17 +540,6 @@ def validate_exp_qnp_evidence_contract(repo_root: Path) -> None:
     if provenance_ref != EXPECTED_PROVENANCE_REF:
         errors.append(
             f"properties.provenance.$ref deve apontar para {EXPECTED_PROVENANCE_REF}, obtido {provenance_ref!r}"
-        )
-
-    contract_boundary = contract.get("boundary_non_duplication", {})
-    hardware_rd_meta = contract_boundary.get("hardware_rd", {})
-    if hardware_rd_meta.get("loop_id") != "MT50apLf6HA":
-        errors.append(
-            "x-arkhe-contract.boundary_non_duplication.hardware_rd.loop_id deve ser 'MT50apLf6HA'"
-        )
-    if hardware_rd_meta.get("replaces_loop") is not False:
-        errors.append(
-            "x-arkhe-contract.boundary_non_duplication.hardware_rd.replaces_loop deve ser false"
         )
 
     boundary_props = schema.get("$defs", {}).get("BoundaryNonDuplication", {}).get("properties", {})
@@ -617,10 +550,6 @@ def validate_exp_qnp_evidence_contract(repo_root: Path) -> None:
                 f"$defs.BoundaryNonDuplication.properties.{field_name}.const divergente: "
                 f"esperado {expected_loop_id!r}, obtido {actual_const!r}"
             )
-    if boundary_props.get("replaces_hardware_rd", {}).get("const") is not False:
-        errors.append(
-            "$defs.BoundaryNonDuplication.properties.replaces_hardware_rd deve declarar const: false"
-        )
 
     for positive_record in (
         _valid_literature_review_record(),
@@ -628,7 +557,6 @@ def validate_exp_qnp_evidence_contract(repo_root: Path) -> None:
         _valid_numerical_fem_record(),
         _valid_test_substrate_optical_record(),
         _valid_fabricated_device_measured_record(),
-        _valid_fabricated_non_cis_device_record(),
     ):
         record_errors = evaluate_schema(
             positive_record,
@@ -838,181 +766,247 @@ def test_fails_closed_when_provenance_ref_tampered(tmp_path: Path) -> None:
         validate_exp_qnp_evidence_contract(tmp_path)
 
 
-def test_fabricated_non_cis_device_allowed_without_fake_cis_flag() -> None:
-    """Dispositivo fabricado não-CIS deve ser aceito com chip_electrical_photoresponse_measured=False."""
-    schema, registry = _load_schema_and_registry(REPO_ROOT)
+LOCAL_POINTER_KEYS: frozenset[str] = frozenset({"contract_path", "test_path"})
 
-    for domain in EXPECTED_NON_CIS_DOMAINS:
-        record = _valid_fabricated_non_cis_device_record(device_domain=domain)
-        errors = evaluate_schema(
-            record,
-            schema,
-            root_schema=schema,
-            registry=registry,
+
+def _collect_front_ids_and_pointers(
+    node: Any,
+    *,
+    json_path: str,
+    front_ids: list[tuple[str, str]],
+    local_pointers: list[tuple[str, str, str]],
+) -> None:
+    """Coleta recursivamente todas as chaves front_id e ponteiros locais em um contrato JSON."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            child_path = f"{json_path}.{key}"
+            if key == "front_id":
+                if not isinstance(value, str) or not value.strip():
+                    front_ids.append(("", child_path))
+                else:
+                    front_ids.append((value.strip(), child_path))
+            elif key in LOCAL_POINTER_KEYS and isinstance(value, str):
+                local_pointers.append((key, value, child_path))
+            else:
+                _collect_front_ids_and_pointers(
+                    value,
+                    json_path=child_path,
+                    front_ids=front_ids,
+                    local_pointers=local_pointers,
+                )
+    elif isinstance(node, list):
+        for idx, item in enumerate(node):
+            _collect_front_ids_and_pointers(
+                item,
+                json_path=f"{json_path}[{idx}]",
+                front_ids=front_ids,
+                local_pointers=local_pointers,
+            )
+
+
+def validate_exp_contracts_front_id_uniqueness(repo_root: Path) -> dict[str, Path]:
+    """Garante fail-closed que cada front_id pertence a exatamente 1 contrato ARKHE-EXP-*
+    e que não existem ponteiros locais mortos em docs/contracts/ARKHE-EXP-*.json."""
+    contracts_dir = repo_root / "docs/contracts"
+    contract_files = sorted(contracts_dir.glob("ARKHE-EXP-*.json"))
+    if not contract_files:
+        raise ValueError("FAIL_CLOSED: nenhum contrato docs/contracts/ARKHE-EXP-*.json encontrado.")
+
+    owner_by_front_id: dict[str, tuple[Path, str]] = {}
+    errors: list[str] = []
+
+    for contract_path in contract_files:
+        rel_path = contract_path.relative_to(repo_root)
+        try:
+            payload = json.loads(contract_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            errors.append(f"{rel_path.as_posix()}: falha ao carregar JSON ({exc})")
+            continue
+
+        found_front_ids: list[tuple[str, str]] = []
+        found_pointers: list[tuple[str, str, str]] = []
+        _collect_front_ids_and_pointers(
+            payload,
+            json_path="$",
+            front_ids=found_front_ids,
+            local_pointers=found_pointers,
         )
-        assert not errors, (
-            f"FAIL_CLOSED: dispositivo fabricado não-CIS ({domain}) deveria ser aceito sem "
-            f"flag CIS artificial: {errors}"
+
+        for front_id, jpath in found_front_ids:
+            if not front_id:
+                errors.append(f"{rel_path.as_posix()} ({jpath}): front_id vazio ou inválido")
+                continue
+            if front_id in owner_by_front_id:
+                prev_rel, prev_jpath = owner_by_front_id[front_id]
+                errors.append(
+                    f"front_id duplicado {front_id!r}: já pertence a "
+                    f"{prev_rel.as_posix()} ({prev_jpath}) e reaparece em "
+                    f"{rel_path.as_posix()} ({jpath})"
+                )
+            else:
+                owner_by_front_id[front_id] = (rel_path, jpath)
+
+        for ptr_key, ptr_value, jpath in found_pointers:
+            if not ptr_value.strip() or not (repo_root / ptr_value).is_file():
+                errors.append(
+                    f"ponteiro morto em {rel_path.as_posix()} ({jpath}): "
+                    f"{ptr_key}={ptr_value!r} não existe no repositório"
+                )
+
+    if errors:
+        joined = "\n - ".join(errors)
+        raise ValueError(
+            f"FAIL_CLOSED: violação de unicidade de front_id ou ponteiro morto em ARKHE-EXP-*:\n - {joined}"
         )
 
-    # Declaração honesta de regime pós-selecionado e bancada óptica sem promoção indevida é permitida.
-    honest_regime_record = _valid_fabricated_non_cis_device_record()
-    honest_regime_record["post_selected_regime"] = True
-    honest_regime_record["deterministic_scalable_generation"] = False
-    honest_regime_record["optical_bench_only"] = True
-    honest_regime_record["quantum_gate_fidelity_measured"] = False
-    assert not evaluate_schema(
-        honest_regime_record,
-        schema,
-        root_schema=schema,
-        registry=registry,
-    )
-
-    # Para domínio CIS, chip_electrical_photoresponse_measured=False continua estritamente bloqueado.
-    cis_without_photoresponse = _valid_fabricated_device_measured_record()
-    cis_without_photoresponse["chip_electrical_photoresponse_measured"] = False
-    cis_errors = evaluate_schema(
-        cis_without_photoresponse,
-        schema,
-        root_schema=schema,
-        registry=registry,
-    )
-    assert cis_errors, (
-        "FAIL_CLOSED: dispositivo CIS fabricado sem chip_electrical_photoresponse_measured=True "
-        "deve continuar sendo rejeitado"
-    )
+    return {fid: rel_path for fid, (rel_path, _jpath) in owner_by_front_id.items()}
 
 
-def test_rejects_missing_mt50_boundary_and_postselected_or_bench_promotion(
+def test_exp_contracts_front_id_uniqueness_and_live_pointers() -> None:
+    """Invariante de índice: cada front_id pertence a exatamente 1 contrato ARKHE-EXP-* sem ponteiros mortos."""
+    index = validate_exp_contracts_front_id_uniqueness(REPO_ROOT)
+
+    expected_device_fronts = {
+        "FRONT-2",
+        "FRONT-4",
+        "FRONT-5",
+        "FRONT-7",
+        "FRONT-8",
+        "FRONT-19",
+        "FRONT-20",
+        "FRONT-25",
+        "FRONT-28",
+    }
+    expected_registry_fronts = {
+        "FRONT-6",
+        "FRONT-9",
+        "FRONT-10",
+        "FRONT-11",
+        "FRONT-12",
+        "FRONT-13",
+        "FRONT-14",
+        "FRONT-15",
+        "FRONT-16",
+        "FRONT-17",
+        "FRONT-18",
+        "FRONT-21",
+        "FRONT-22",
+        "FRONT-23",
+        "FRONT-24",
+        "FRONT-26",
+        "FRONT-27",
+    }
+    expected_all = expected_device_fronts | expected_registry_fronts
+    if set(index.keys()) != expected_all:
+        raise ValueError(
+            f"FAIL_CLOSED: conjunto de front_id divergente: esperado={sorted(expected_all)}, "
+            f"obtido={sorted(index.keys())}"
+        )
+
+    device_contract = Path("docs/contracts/ARKHE-EXP-NANOPHOTONICS-DEVICES-CONTRACT-v0.1.json")
+    registry_contract = Path("docs/contracts/ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1.json")
+    for fid in expected_device_fronts:
+        if index[fid] != device_contract:
+            raise ValueError(
+                f"FAIL_CLOSED: {fid} deve pertencer a {device_contract.as_posix()}, "
+                f"obtido {index[fid].as_posix()}"
+            )
+    for fid in expected_registry_fronts:
+        if index[fid] != registry_contract:
+            raise ValueError(
+                f"FAIL_CLOSED: {fid} deve pertencer a {registry_contract.as_posix()}, "
+                f"obtido {index[fid].as_posix()}"
+            )
+
+
+def test_exp_contracts_front_id_uniqueness_fails_closed_on_duplicate_or_dead_pointer(
     tmp_path: Path,
 ) -> None:
-    """Rejeita fail-closed ausência/adulteração de MT50apLf6HA e promoções pós-selecionadas ou de bancada."""
-    schema, registry = _load_schema_and_registry(REPO_ROOT)
+    """Teste consumidor obrigatório: falha se o mesmo front_id aparecer em dois contratos ARKHE-EXP-* ou houver ponteiro morto."""
+    contracts_dir = tmp_path / "docs/contracts"
+    contracts_dir.mkdir(parents=True, exist_ok=True)
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir(parents=True, exist_ok=True)
 
-    negative_vectors: list[
-        tuple[str, Callable[[], dict[str, Any]], Callable[[dict[str, Any]], None]]
-    ] = [
-        (
-            "boundary_missing_hardware_rd_loop_id",
-            _valid_fabricated_non_cis_device_record,
-            lambda doc: doc["boundary_non_duplication"].pop("hardware_rd_loop_id"),
-        ),
-        (
-            "boundary_missing_replaces_hardware_rd",
-            _valid_fabricated_non_cis_device_record,
-            lambda doc: doc["boundary_non_duplication"].pop("replaces_hardware_rd"),
-        ),
-        (
-            "boundary_tampered_hardware_rd_loop_id",
-            _valid_fabricated_non_cis_device_record,
-            lambda doc: doc["boundary_non_duplication"].__setitem__(
-                "hardware_rd_loop_id", "WRONG_LOOP_ID"
-            ),
-        ),
-        (
-            "boundary_replaces_hardware_rd_true",
-            _valid_fabricated_non_cis_device_record,
-            lambda doc: doc["boundary_non_duplication"].__setitem__("replaces_hardware_rd", True),
-        ),
-        (
-            "post_selected_regime_claims_deterministic_scalable_generation_non_cis",
-            _valid_fabricated_non_cis_device_record,
-            lambda doc: doc.update(
-                {
-                    "post_selected_regime": True,
-                    "deterministic_scalable_generation": True,
-                }
-            ),
-        ),
-        (
-            "post_selected_regime_claims_deterministic_scalable_generation_cis",
-            _valid_fabricated_device_measured_record,
-            lambda doc: doc.update(
-                {
-                    "post_selected_regime": True,
-                    "deterministic_scalable_generation": True,
-                }
-            ),
-        ),
-        (
-            "post_selected_regime_claims_deterministic_scalable_generation_substrate",
-            _valid_test_substrate_optical_record,
-            lambda doc: doc.update(
-                {
-                    "post_selected_regime": True,
-                    "deterministic_scalable_generation": True,
-                }
-            ),
-        ),
-        (
-            "optical_bench_only_claims_quantum_gate_fidelity_non_cis",
-            _valid_fabricated_non_cis_device_record,
-            lambda doc: doc.update(
-                {
-                    "optical_bench_only": True,
-                    "quantum_gate_fidelity_measured": True,
-                }
-            ),
-        ),
-        (
-            "optical_bench_only_claims_quantum_gate_fidelity_cis",
-            _valid_fabricated_device_measured_record,
-            lambda doc: doc.update(
-                {
-                    "optical_bench_only": True,
-                    "quantum_gate_fidelity_measured": True,
-                }
-            ),
-        ),
-        (
-            "optical_bench_only_claims_quantum_gate_fidelity_substrate",
-            _valid_test_substrate_optical_record,
-            lambda doc: doc.update(
-                {
-                    "optical_bench_only": True,
-                    "quantum_gate_fidelity_measured": True,
-                }
-            ),
-        ),
-        (
-            "fem_claims_deterministic_scalable_generation",
-            _valid_numerical_fem_record,
-            lambda doc: doc.__setitem__("deterministic_scalable_generation", True),
-        ),
-        (
-            "fem_claims_quantum_gate_fidelity_measured",
-            _valid_numerical_fem_record,
-            lambda doc: doc.__setitem__("quantum_gate_fidelity_measured", True),
-        ),
-    ]
+    dummy_test = tests_dir / "test_dummy.py"
+    dummy_test.write_text("# dummy\n", encoding="utf-8")
 
-    for label, factory, mutator in negative_vectors:
-        candidate = copy.deepcopy(factory())
-        mutator(candidate)
-        validation_errors = evaluate_schema(
-            candidate,
-            schema,
-            root_schema=schema,
-            registry=registry,
-        )
-        assert validation_errors, (
-            f"FAIL_CLOSED: vetor negativo deveria ser rejeitado pelo schema ({label})"
-        )
+    primary_path = contracts_dir / "ARKHE-EXP-PRIMARY-v0.1.json"
+    secondary_path = contracts_dir / "ARKHE-EXP-SECONDARY-v0.1.json"
 
-    # Remoção da fronteira MT50apLf6HA do próprio schema deve falhar fechado na auditoria estrutural.
-    target = tmp_path / SCHEMA_REL_PATH
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tampered_schema = copy.deepcopy(schema)
-    tampered_schema["x-arkhe-contract"]["boundary_non_duplication"].pop("hardware_rd")
-    tampered_schema["$defs"]["BoundaryNonDuplication"]["properties"].pop("hardware_rd_loop_id")
-    tampered_schema["$defs"]["BoundaryNonDuplication"]["required"].remove("hardware_rd_loop_id")
-    target.write_text(json.dumps(tampered_schema, indent=2), encoding="utf-8")
-
-    prov_dst = tmp_path / PROVENANCE_SCHEMA_REL_PATH
-    prov_dst.write_text(
-        (REPO_ROOT / PROVENANCE_SCHEMA_REL_PATH).read_text(encoding="utf-8"),
+    # 1. Controle positivo: front_id disjuntos e ponteiro vivo.
+    primary_path.write_text(
+        json.dumps(
+            {
+                "contract_id": "ARKHE-EXP-PRIMARY-v0.1",
+                "fronts": {
+                    "front_7": {
+                        "front_id": "FRONT-7",
+                        "evidence_tier": "OPTICAL_BENCH_MEASURED",
+                    }
+                },
+            },
+            indent=2,
+        ),
         encoding="utf-8",
     )
+    secondary_path.write_text(
+        json.dumps(
+            {
+                "contract_id": "ARKHE-EXP-SECONDARY-v0.1",
+                "canonical_owner_contract": {
+                    "contract_path": "docs/contracts/ARKHE-EXP-PRIMARY-v0.1.json",
+                    "test_path": "tests/test_dummy.py",
+                },
+                "entries": [
+                    {
+                        "front_id": "FRONT-6",
+                        "evidence_tier": "NUMERICAL_FEM",
+                    }
+                ],
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    index = validate_exp_contracts_front_id_uniqueness(tmp_path)
+    if set(index.keys()) != {"FRONT-6", "FRONT-7"}:
+        raise ValueError(f"FAIL_CLOSED: índice positivo inesperado: {index!r}")
 
-    with pytest.raises(ValueError, match="MT50apLf6HA"):
-        validate_exp_qnp_evidence_contract(tmp_path)
+    # 2. Negativo: mesmo front_id com definição divergente em dois contratos ARKHE-EXP-*.
+    secondary_path.write_text(
+        json.dumps(
+            {
+                "contract_id": "ARKHE-EXP-SECONDARY-v0.1",
+                "fronts": {
+                    "front_7_dup": {
+                        "front_id": "FRONT-7",
+                        "evidence_tier": "BENCH_OPTICAL_MEASURED",
+                    }
+                },
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match=r"(?s)FAIL_CLOSED.*FRONT-7"):
+        validate_exp_contracts_front_id_uniqueness(tmp_path)
+
+    # 3. Negativo: ponteiro morto (contract_path para arquivo inexistente).
+    secondary_path.write_text(
+        json.dumps(
+            {
+                "contract_id": "ARKHE-EXP-SECONDARY-v0.1",
+                "deferred_scope": {
+                    "pr_b": {
+                        "contract_path": "docs/contracts/ARKHE-EXP-NONEXISTENT-v0.1.json",
+                        "test_path": "tests/test_nonexistent.py",
+                    }
+                },
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match=r"(?s)FAIL_CLOSED.*ponteiro morto"):
+        validate_exp_contracts_front_id_uniqueness(tmp_path)

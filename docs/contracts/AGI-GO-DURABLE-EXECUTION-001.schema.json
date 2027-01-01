@@ -11,6 +11,9 @@
     "go_code_authorized": false,
     "transport_independent": true,
     "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+    "logical_contracts": [
+      "EFFECT_OUTCOME"
+    ],
     "immutable_contract_refs": {
       "AOS-AUTH-001": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
       "AOS-EFFECT-001": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",

@@ -5168,17 +5168,10 @@ fn validate_agi_go_cross_contract_enum_parity(
             ));
         }
     }
-    let evidence_epistemic_labels = extract_string_array(
+    validate_evidence_replay_epistemic_ladder_and_aaca_mapping(
         evidence_replay,
-        "/properties/epistemic_label/enum",
-        "AGI-GO-EVIDENCE-REPLAY-001.schema.json",
+        &matrix.epistemic_ladder,
     )?;
-    if evidence_epistemic_labels != matrix.epistemic_ladder {
-        return Err(format!(
-            "AGI-GO-EVIDENCE-REPLAY-001: properties.epistemic_label.enum ({evidence_epistemic_labels:?}) diverge da escada epistêmica canônica matrix.epistemic_ladder ({:?})",
-            matrix.epistemic_ladder
-        ));
-    }
 
     for (schema_file, variant_defs) in [
         (
@@ -5253,6 +5246,45 @@ fn validate_agi_go_cross_contract_enum_parity(
                 "{schema_file}: divergência entre x-aos-contract.logical_contracts ({expected_union:?}) e a união dos enums em $defs.*.properties.logical_contract ({defs_union:?})"
             ));
         }
+    }
+
+    // Cobertura fechada 18/18: a união de x-aos-contract.logical_contracts entre todos os
+    // schemas AGI-GO-*.schema.json deve cobrir integralmente matrix.logical_message_contracts.
+    let mut covered_logical_contracts: BTreeSet<&str> = BTreeSet::new();
+    for (schema_file, schema) in schemas {
+        if let Some(raw_contracts) = schema.pointer("/x-aos-contract/logical_contracts") {
+            let arr = raw_contracts.as_array().ok_or_else(|| {
+                format!("{schema_file}: x-aos-contract.logical_contracts deve ser array JSON")
+            })?;
+            if arr.is_empty() {
+                return Err(format!(
+                    "{schema_file}: x-aos-contract.logical_contracts não pode ser vazio"
+                ));
+            }
+            for item in arr {
+                let contract = item.as_str().ok_or_else(|| {
+                    format!(
+                        "{schema_file}: entrada não textual em x-aos-contract.logical_contracts"
+                    )
+                })?;
+                if !durable_set.contains(contract) {
+                    return Err(format!(
+                        "{schema_file}: enum divergente '{contract}' em x-aos-contract.logical_contracts fora do catálogo canônico de 18 contratos de AGI-GO-DURABLE-EXECUTION-001"
+                    ));
+                }
+                covered_logical_contracts.insert(contract);
+            }
+        }
+    }
+    if covered_logical_contracts != matrix_msg_set {
+        let missing: Vec<&str> = matrix_msg_set
+            .difference(&covered_logical_contracts)
+            .copied()
+            .collect();
+        return Err(format!(
+            "cobertura incompleta de matrix.logical_message_contracts na união de x-aos-contract.logical_contracts ({}/18); ausentes: {missing:?}",
+            covered_logical_contracts.len()
+        ));
     }
 
     Ok(())
@@ -5400,6 +5432,24 @@ fn enforces_agi_go_cross_contract_parity_and_id_resolution() {
         validate_agi_go_cross_contract_enum_parity(&matrix, &divergent_durable, &contracts_dir)
             .expect_err("divergência de enum em AGI-GO-DURABLE-EXECUTION-001 deve falhar fechado");
     assert!(err_div_dur.contains("divergência"));
+
+    let mut missing_effect_outcome_coverage = schemas.clone();
+    missing_effect_outcome_coverage
+        .get_mut("AGI-GO-DURABLE-EXECUTION-001.schema.json")
+        .expect("schema durable presente")["x-aos-contract"]
+        .as_object_mut()
+        .expect("objeto x-aos-contract")
+        .remove("logical_contracts");
+    let err_missing_coverage = validate_agi_go_cross_contract_enum_parity(
+        &matrix,
+        &missing_effect_outcome_coverage,
+        &contracts_dir,
+    )
+    .expect_err(
+        "ausência de EFFECT_OUTCOME na união de x-aos-contract.logical_contracts (17/18) deve falhar fechado",
+    );
+    assert!(err_missing_coverage.contains("17/18"));
+    assert!(err_missing_coverage.contains("EFFECT_OUTCOME"));
 
     let mut divergent_budget_target = schemas.clone();
     divergent_budget_target

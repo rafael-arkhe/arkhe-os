@@ -659,6 +659,9 @@ def test_cli_bundle_schema_map_has_no_missing_paths(tmp_path: Path) -> None:
         "ARKHE-WINDOWS11-HOST-GUEST-ORACLE-v0.3": (
             "docs/contracts/windows11-host-guest-oracle-v0.3.schema.json"
         ),
+        "ARKHE-WINDOWS11-RUNTIME-AUDITS-v0.1": (
+            "docs/contracts/windows11-runtime-audits-v0.1.schema.json"
+        ),
     }
 
     missing_paths = [

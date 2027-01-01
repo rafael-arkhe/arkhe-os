@@ -21,7 +21,8 @@
     "host_guest_oracle_schema": "docs/contracts/windows11-host-guest-oracle-v0.3.schema.json",
     "host_guest_oracle_fixtures": "docs/contracts/fixtures/windows11-host-guest-oracle-fixtures-v0.3.json",
     "aos_bridge_mapping": "docs/contracts/windows11-aos-bridge-mapping-v0.1.json",
-    "vm_qualification_schema": "docs/contracts/windows11-vm-qualification-v0.1.schema.json"
+    "vm_qualification_schema": "docs/contracts/windows11-vm-qualification-v0.1.schema.json",
+    "runtime_audits_schema": "docs/contracts/windows11-runtime-audits-v0.1.schema.json"
   },
   "deferred_scope_reconciliation": {
     "source_artifact": "docs/contracts/windows11-blockers-status-v0.1.json",

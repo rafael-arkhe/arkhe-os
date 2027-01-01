@@ -5,14 +5,15 @@
   "status": "NORMATIVE_CLOSED_REGISTRY",
   "domain": "experimental-quantum-nanophotonics",
   "loop_id": "DSqVlhPf-uU",
-  "title": "ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1 — Catálogo Normativo Fechado das 21 Frentes Teóricas, Numéricas, de Bancada Isolada e Ingestão Pendente",
-  "description": "Catálogo normativo fail-closed que registra e classifica estritamente as 21 frentes das auditorias Rodada 2 e Rodada 5 (Frentes 6, 9–18, 21–24, 26–27 e 29–32) em 4 regimes fechados (NUMERICAL_SIMULATION_ONLY, ANALYTICAL_THEORY_ONLY, LAB_BENCH_CHARACTERIZATION_ONLY e PENDING_QUANTITATIVE_INGEST), impedindo promoção silenciosa para FABRICATED_DEVICE_MEASURED, compiled_in_reality_ir=true, industrial_r2r_validated=true ou authority_eligible=true.",
+  "title": "ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1 — Catálogo Normativo Fechado das 25 Frentes Teóricas, Numéricas, de Bancada Isolada e Ingestão Pendente",
+  "description": "Catálogo normativo fail-closed que registra e classifica estritamente as 25 frentes das auditorias Rodada 2, Rodada 5 e Rodada 6 (Frentes 6, 9–18, 21–24, 26–27, 29–32 e 34–37) em 4 regimes fechados (NUMERICAL_SIMULATION_ONLY, ANALYTICAL_THEORY_ONLY, LAB_BENCH_CHARACTERIZATION_ONLY e PENDING_QUANTITATIVE_INGEST), impedindo promoção silenciosa para FABRICATED_DEVICE_MEASURED, compiled_in_reality_ir=true, industrial_r2r_validated=true ou authority_eligible=true.",
   "source_artifact": "artifacts/4c417385-e402-45b4-a05d-dc870c093dcc/experimental-quantum-nanophotonics-round2-audit.md",
   "round5_source_artifact": "artifacts/fad8aa5a-5903-4d47-9222-4de906d84c8d/experimental-quantum-nanophotonics-round5-audit.md",
+  "round6_source_artifact": "artifacts/9d8b8c37-a7ab-4bcf-8b05-2808959c75e5/experimental-quantum-nanophotonics-round6-audit.md",
   "parent_evidence_contract_id": "ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2",
   "regime_taxonomy": {
     "NUMERICAL_SIMULATION_ONLY": {
-      "expected_count": 6,
+      "expected_count": 7,
       "allowed_evidence_tier": "NUMERICAL_FEM",
       "allowed_homologation_status": "NOT_HOMOLOGATED",
       "device_fabricated_allowed": false,
@@ -22,7 +23,7 @@
       "description": "Resultado exclusivamente computacional/numérico sem fabricação física de dispositivo, sem validação industrial R2R e sem compilação em Reality IR."
     },
     "ANALYTICAL_THEORY_ONLY": {
-      "expected_count": 10,
+      "expected_count": 11,
       "allowed_evidence_tier": "ANALYTICAL_MODEL",
       "allowed_homologation_status": "NOT_HOMOLOGATED",
       "device_fabricated_allowed": false,
@@ -32,7 +33,7 @@
       "description": "Desenvolvimento estritamente teórico/analítico sem fabricação física, sem validação experimental de dispositivo e sem elegibilidade de autoridade."
     },
     "LAB_BENCH_CHARACTERIZATION_ONLY": {
-      "expected_count": 4,
+      "expected_count": 6,
       "allowed_evidence_tier": "TEST_SUBSTRATE_OPTICAL",
       "allowed_homologation_status": "BENCH_PRELIMINARY",
       "device_fabricated_allowed": false,
@@ -53,7 +54,7 @@
     }
   },
   "epistemic_locks": {
-    "closed_registry_entry_count": 21,
+    "closed_registry_entry_count": 25,
     "authority_eligible": false,
     "simulation_equals_hardware": false,
     "implicit_promotion_allowed": false,
@@ -561,6 +562,101 @@
       "promotion_blocked": true,
       "scope_summary": "Implementação numérica acelerada em GPU KwantGPU (import kwantgpu as kwant, exigindo paridade numérica com Kwant 1.5 CPU; Taylor & Das Sarma, arXiv:2612.48903v1, 2026), sem medição experimental em dispositivo mesoscópico real.",
       "epistemic_boundary": "KwantGPU (import kwantgpu as kwant, exigindo paridade numérica com Kwant 1.5 CPU) não equivale a medição experimental em dispositivo mesoscópico real; classificado estritamente como NUMERICAL_SIMULATION_ONLY; proibida promoção para FABRICATED_DEVICE_MEASURED, Reality IR, validação R2R ou autoridade."
+    },
+    {
+      "front_number": 34,
+      "front_id": "FRONT-34",
+      "entry_key": "front_34_liu_tflt",
+      "title": "Frente 34 — Liu et al. (X-cut TFLT — Caracterização de Bancada)",
+      "citation": {
+        "authors": "Liu et al.",
+        "reference": "Liu et al. — X-cut TFLT"
+      },
+      "material_platform": "X-cut TFLT",
+      "cross_loop_boundaries": {
+        "fotonica_cpo": {
+          "loop_id": "3GLRNV1z9q4",
+          "replaces_external_loop": false
+        },
+        "hardware_rd": {
+          "loop_id": "MT50apLf6HA",
+          "replaces_external_loop": false
+        },
+        "rationale": "Fronteira explícita frente a Fotônica CPO (3GLRNV1z9q4) e Hardware R&D (MT50apLf6HA): caracterização de bancada em chip fotônico integrado X-cut TFLT (Liu et al.) consolidada neste catálogo fechado sem promover empacotamento qualificado, integração CPO ou autoridade."
+      },
+      "regime": "LAB_BENCH_CHARACTERIZATION_ONLY",
+      "evidence_tier": "TEST_SUBSTRATE_OPTICAL",
+      "protocol_homologation_status": "BENCH_PRELIMINARY",
+      "authority_eligible": false,
+      "device_fabricated": false,
+      "compiled_in_reality_ir": false,
+      "industrial_r2r_validated": false,
+      "promotion_blocked": true,
+      "scope_summary": "Caracterização isolada em bancada laboratorial de chip fotônico integrado em tantalato de lítio de filme fino X-cut TFLT (Liu et al.), mantida no catálogo fechado com fronteira explícita 3GLRNV1z9q4 / MT50apLf6HA.",
+      "epistemic_boundary": "Classificado estritamente como LAB_BENCH_CHARACTERIZATION_ONLY (TEST_SUBSTRATE_OPTICAL) com fronteira explícita 3GLRNV1z9q4 / MT50apLf6HA; não substitui Fotônica CPO nem Hardware R&D e proíbe promoção para FABRICATED_DEVICE_MEASURED, Reality IR, validação R2R ou autoridade."
+    },
+    {
+      "front_number": 35,
+      "front_id": "FRONT-35",
+      "entry_key": "front_35_ozturk_graphene_eir",
+      "title": "Frente 35 — Ozturk et al. (Grafeno EIR — Simulação Numérica)",
+      "citation": {
+        "authors": "Ozturk et al.",
+        "reference": "Ozturk et al. — grafeno EIR"
+      },
+      "material_system": "grafeno EIR",
+      "regime": "NUMERICAL_SIMULATION_ONLY",
+      "evidence_tier": "NUMERICAL_FEM",
+      "protocol_homologation_status": "NOT_HOMOLOGATED",
+      "authority_eligible": false,
+      "device_fabricated": false,
+      "compiled_in_reality_ir": false,
+      "industrial_r2r_validated": false,
+      "promotion_blocked": true,
+      "scope_summary": "Estudo exclusivamente numérico sobre grafeno EIR (Ozturk et al.), sem fabricação física de dispositivo nem medição experimental integrada.",
+      "epistemic_boundary": "Simulação numérica de grafeno EIR (Ozturk et al.) não equivale a dispositivo fabricado nem a caracterização experimental em bancada; classificado estritamente como NUMERICAL_SIMULATION_ONLY; proibida promoção para FABRICATED_DEVICE_MEASURED, Reality IR, validação R2R ou autoridade."
+    },
+    {
+      "front_number": 36,
+      "front_id": "FRONT-36",
+      "entry_key": "front_36_xu_3_radialenes_aie",
+      "title": "Frente 36 — Xu et al. ([3]radialenos AIE — Caracterização de Bancada)",
+      "citation": {
+        "authors": "Xu et al.",
+        "reference": "Xu et al. — [3]radialenos AIE"
+      },
+      "material_system": "[3]radialenos AIE",
+      "regime": "LAB_BENCH_CHARACTERIZATION_ONLY",
+      "evidence_tier": "TEST_SUBSTRATE_OPTICAL",
+      "protocol_homologation_status": "BENCH_PRELIMINARY",
+      "authority_eligible": false,
+      "device_fabricated": false,
+      "compiled_in_reality_ir": false,
+      "industrial_r2r_validated": false,
+      "promotion_blocked": true,
+      "scope_summary": "Caracterização isolada em bancada laboratorial de [3]radialenos com emissão induzida por agregação AIE (Xu et al.), sem integração em dispositivo fabricado homologado nem validação industrial R2R.",
+      "epistemic_boundary": "Caracterização em bancada de [3]radialenos AIE (Xu et al.) não equivale a dispositivo integrado fabricado nem a validação industrial R2R; classificado estritamente como LAB_BENCH_CHARACTERIZATION_ONLY; proibida promoção para FABRICATED_DEVICE_MEASURED, Reality IR, validação R2R ou autoridade."
+    },
+    {
+      "front_number": 37,
+      "front_id": "FRONT-37",
+      "entry_key": "front_37_saltykova_polaritons_gpe",
+      "title": "Frente 37 — Saltykova et al. (Polaritons GPE — Teoria Analítica)",
+      "citation": {
+        "authors": "Saltykova et al.",
+        "reference": "Saltykova et al. — polaritons GPE"
+      },
+      "theoretical_construct": "polaritons_gpe",
+      "regime": "ANALYTICAL_THEORY_ONLY",
+      "evidence_tier": "ANALYTICAL_MODEL",
+      "protocol_homologation_status": "NOT_HOMOLOGATED",
+      "authority_eligible": false,
+      "device_fabricated": false,
+      "compiled_in_reality_ir": false,
+      "industrial_r2r_validated": false,
+      "promotion_blocked": true,
+      "scope_summary": "Estudo estritamente teórico-analítico de polaritons via equação de Gross-Pitaevskii (GPE) (Saltykova et al.), sem dispositivo físico fabricado nem medição experimental em bancada.",
+      "epistemic_boundary": "Modelagem analítica de polaritons via GPE (Saltykova et al.) não equivale a dispositivo fabricado nem a medição experimental; classificado estritamente como ANALYTICAL_THEORY_ONLY; proibida promoção para FABRICATED_DEVICE_MEASURED, Reality IR, validação R2R ou autoridade."
     }
   ]
 }

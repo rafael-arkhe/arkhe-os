@@ -114,7 +114,12 @@
     "homologation_envelope_schema": {
       "doc_id": "ARKHE-ANDROID17-HOMOLOGATION-ENVELOPE-v0.1",
       "path": "docs/contracts/android17-homologation-envelope-v0.1.schema.json",
-      "role": "Schema JSON Draft 2020-12 fechado (additionalProperties: false) do envelope de homologação individual Android 17 (PR2 de AND-B15/AND-B16), vinculando DOM-01..DOM-16, EV-01..EV-18, handoff independente AACA (u9d5cRrs1Gw) e referência somente leitura a AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json (dHi93Ie89Sc), preservando DEVICE_TARGET_NOT_SELECTED e HOMOLOGATION_NOT_ESTABLISHED."
+      "role": "Schema JSON Draft 2020-12 fechado (additionalProperties: false) do envelope de homologação individual Android 17 (PR2 de AND-B15/AND-B16), vinculando DOM-01..DOM-16, EV-01..EV-18, handoff independente AACA (u9d5cRrs1Gw) e referência somente leitura a AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json (dHi93Ie89Sc), preservando DEVICE_TARGET_NOT_SELECTED e HOMOLOGATION_NOT_ESTABLISHED.",
+      "verifier_cli": {
+        "path": "scripts/verify_android17_homologation_envelope.py",
+        "self_test_command": "python3 -O scripts/verify_android17_homologation_envelope.py --self-test --json",
+        "envelope_command": "python3 -O scripts/verify_android17_homologation_envelope.py --envelope <arquivo> --json"
+      }
     }
   },
   "invariant_namespaces": [

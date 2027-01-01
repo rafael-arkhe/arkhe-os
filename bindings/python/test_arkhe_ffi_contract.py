@@ -269,11 +269,11 @@ class TestArkheFFIGuardContract(unittest.TestCase):
 
     def test_negative_reintroduced_duplicate_inline_harness_fails_closed(self) -> None:
         workflow_text = WORKFLOW_PATH.read_text(encoding="utf-8")
+        job_block = _extract_arkhe_ffi_guard_block(workflow_text)
         for forbidden_token in FORBIDDEN_DUPLICATE_FFI_JOB_TOKENS:
             with self.subTest(forbidden_token=forbidden_token):
-                tampered = (
-                    f"{workflow_text}\n      - name: Duplicate\n        run: {forbidden_token}\n"
-                )
+                duplicate_step = f"\n      - name: Duplicate\n        run: {forbidden_token}\n"
+                tampered = workflow_text.replace(job_block, f"{job_block}{duplicate_step}", 1)
                 with self.assertRaisesRegex(AssertionError, "FAIL_CLOSED"):
                     validate_arkhe_ffi_guard_workflow(tampered)
 

@@ -70,6 +70,16 @@
       "NOT_ASSESSED",
       "UNMITIGATED_DISPARITY"
     ],
+    "external_semantic_error_codes": [
+      "DENOMINATOR_RECONCILIATION_FAILED",
+      "DENOMINATOR_DEFINITION_AMBIGUOUS",
+      "UNIT_OF_ANALYSIS_UNRESOLVED"
+    ],
+    "external_semantic_error_code_definitions": {
+      "DENOMINATOR_RECONCILIATION_FAILED": "Violação da cadeia monotônica de denominadores do Bias Audit (exige eligible_count >= observed_count >= analyzed_count na camada semântica externa L3).",
+      "DENOMINATOR_DEFINITION_AMBIGUOUS": "Divergência ou ambiguidade entre os denominadores declarados (eligible_count/observed_count vs. total_target_units/total_observed_units) no Bias Audit.",
+      "UNIT_OF_ANALYSIS_UNRESOLVED": "Unidade de análise (unit_of_analysis) ausente, vazia ou não resolvida (ex.: UNKNOWN, UNRESOLVED, UNSPECIFIED, MIXED, AMBIGUOUS, TBD, NONE, N/A, NA) no Bias Audit."
+    },
     "dht_metadata_groups_count": 12,
     "epistemic_locks": {
       "V3_SCOPE": "DIGITAL_BIOMARKERS_ONLY",

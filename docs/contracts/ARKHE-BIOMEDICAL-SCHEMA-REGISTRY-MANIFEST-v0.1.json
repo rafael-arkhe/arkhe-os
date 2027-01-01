@@ -1,0 +1,333 @@
+{
+  "schema_version": "arkhe.biomedical.schema_registry_manifest.v0.1",
+  "contract_id": "ARKHE-BIOMEDICAL-SCHEMA-REGISTRY-MANIFEST-v0.1",
+  "version": "0.1.0-draft",
+  "title": "ARKHE-BIOMEDICAL-SCHEMA-REGISTRY-MANIFEST-v0.1 — Registro Imutável Versionado Biomédico (manifest + approval, DEP-I01..I08, DEP-T01..T10 e Portões G0–G7)",
+  "description": "Artefato versionado único que consolida o manifesto imutável dos contratos biomédicos em docs/contracts/ARKHE-BIOMEDICAL-* ($id, caminhos relativos e hashes sha256: reais em disco) e o estado de aprovação dos portões G0–G7 (mantendo G7=NOT_AUTHORIZED, DEPLOYMENT=NOT_AUTHORIZED, IMPLEMENTATION=NOT_AUTHORIZED, FREEZE=NOT_AUTHORIZED e SCHEMA_GENERATION=BLOCKED_PENDING_APPROVAL), além da declaração formal dos invariantes DEP-I01..DEP-I08 e da matriz de ameaças DEP-T01..DEP-T10.",
+  "deployment_guide_ref": "ARKHE-BIOMEDICAL-SCHEMA-DEPLOYMENT-GUIDE-v0.1",
+  "epistemic_status": "SPECIFIED_DRAFT",
+  "manifest": {
+    "manifest_version": "0.1.0",
+    "json_schema_draft": "https://json-schema.org/draft/2020-12/schema",
+    "hash_algorithm": "sha256",
+    "remote_schema_fetch_policy": "FORBIDDEN_FAIL_CLOSED",
+    "immutable_schema_ids": {
+      "https://arkhe.computer/schemas/context-of-use-record-v0.2.schema.json": {
+        "path": "docs/contracts/ARKHE-BIOMEDICAL-COU-001.schema.json",
+        "sha256": "sha256:b7b86b3b6ba5d441f9e159c4784a98883c56a6030f52b1d3f95f7b6254b1b2d7"
+      },
+      "https://arkhe.computer/schemas/biomedical/v1/ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001.schema.json": {
+        "path": "docs/contracts/ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001.schema.json",
+        "sha256": "sha256:021d96a10db8561cdfb9c10badae16a8dd803f8dd09721e2de0d17b5f76b7539"
+      }
+    },
+    "artifacts": [
+      {
+        "artifact_id": "ARKHE-BIOMEDICAL-AI-ARCHITECTURE-v0.1",
+        "path": "docs/contracts/ARKHE-BIOMEDICAL-AI-ARCHITECTURE-v0.1.md",
+        "kind": "MARKDOWN_CONTRACT",
+        "schema_id": null,
+        "version": "0.1.0-draft",
+        "sha256": "sha256:8a6e8b0ae789d14b3a985ebe38dfcf33398130ab04ad69dd464121bba09a2d1a",
+        "immutable": true
+      },
+      {
+        "artifact_id": "ARKHE-BIOMEDICAL-CANONICALIZATION-v0.1",
+        "path": "docs/contracts/ARKHE-BIOMEDICAL-CANONICALIZATION-v0.1.json",
+        "kind": "JSON_CONTRACT",
+        "schema_id": null,
+        "version": "0.1.0",
+        "sha256": "sha256:15298b4e7aec6369b045cb77e49e093005e23c5713406fac80342db4526be265",
+        "immutable": true
+      },
+      {
+        "artifact_id": "ARKHE-BIOMEDICAL-COU-001",
+        "path": "docs/contracts/ARKHE-BIOMEDICAL-COU-001.schema.json",
+        "kind": "JSON_SCHEMA_DRAFT_2020_12",
+        "schema_id": "https://arkhe.computer/schemas/context-of-use-record-v0.2.schema.json",
+        "version": "0.2.0",
+        "sha256": "sha256:b7b86b3b6ba5d441f9e159c4784a98883c56a6030f52b1d3f95f7b6254b1b2d7",
+        "immutable": true
+      },
+      {
+        "artifact_id": "ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001",
+        "path": "docs/contracts/ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001.schema.json",
+        "kind": "JSON_SCHEMA_DRAFT_2020_12",
+        "schema_id": "https://arkhe.computer/schemas/biomedical/v1/ARKHE-BIOMEDICAL-DIGITAL-BIOMARKERS-001.schema.json",
+        "version": "0.2.0-draft",
+        "sha256": "sha256:021d96a10db8561cdfb9c10badae16a8dd803f8dd09721e2de0d17b5f76b7539",
+        "immutable": true
+      },
+      {
+        "artifact_id": "ARKHE-BIOMEDICAL-EVIDENCE-CONTRACT-v0.1",
+        "path": "docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-CONTRACT-v0.1.md",
+        "kind": "MARKDOWN_CONTRACT",
+        "schema_id": null,
+        "version": "0.1.0-draft",
+        "sha256": "sha256:9e4fcbd81f3eba0d5170e6b295fd6c17ce2169275fea092ef7d4d4c011531c80",
+        "immutable": true
+      },
+      {
+        "artifact_id": "ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2",
+        "path": "docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json",
+        "kind": "JSON_CONTRACT",
+        "schema_id": null,
+        "version": "0.2.0",
+        "sha256": "sha256:c8aa27bb986411e93a92c4716ec7bd66d3063e7c793c02b18a6e96764c84fc9c",
+        "immutable": true
+      },
+      {
+        "artifact_id": "ARKHE-BIOMEDICAL-INDEPENDENT-REVIEW-PACKAGES-v0.1",
+        "path": "docs/contracts/ARKHE-BIOMEDICAL-INDEPENDENT-REVIEW-PACKAGES-v0.1.md",
+        "kind": "MARKDOWN_CONTRACT",
+        "schema_id": null,
+        "version": "0.1.0-draft",
+        "sha256": "sha256:ea1ee32eedea1c4149569088adf7a3a1a7af0a73696b240ba61f4beb4914f183",
+        "immutable": true
+      },
+      {
+        "artifact_id": "ARKHE-BIOMEDICAL-THREAT-FIXTURES-v0.1",
+        "path": "docs/contracts/ARKHE-BIOMEDICAL-THREAT-FIXTURES-v0.1.json",
+        "kind": "JSON_CONTRACT",
+        "schema_id": null,
+        "version": "0.1.0-draft",
+        "sha256": "sha256:fce336d30957e00a011079d11b76656781e79fd9800fc68b04e125ae0791a0af",
+        "immutable": true
+      },
+      {
+        "artifact_id": "ARKHE-BIOMEDICAL-THREAT-MATRIX-v0.1",
+        "path": "docs/contracts/ARKHE-BIOMEDICAL-THREAT-MATRIX-v0.1.json",
+        "kind": "JSON_CONTRACT",
+        "schema_id": null,
+        "version": "0.1.0-draft",
+        "sha256": "sha256:5ea3b25820572f519b2e21f0805b0322db4041e47fd22cf56d80dda1b786e015",
+        "immutable": true
+      },
+      {
+        "artifact_id": "ARKHE-BIOMEDICAL-THREAT-MODEL-v0.1",
+        "path": "docs/contracts/ARKHE-BIOMEDICAL-THREAT-MODEL-v0.1.md",
+        "kind": "MARKDOWN_CONTRACT",
+        "schema_id": null,
+        "version": "0.1.0-draft",
+        "sha256": "sha256:61c395b0c8e3dfda7f8f667dfec446cd43db8cd955409eff073181e836d2a961",
+        "immutable": true
+      }
+    ]
+  },
+  "approval": {
+    "approval_version": "0.1.0",
+    "G7": "NOT_AUTHORIZED",
+    "DEPLOYMENT": "NOT_AUTHORIZED",
+    "IMPLEMENTATION": "NOT_AUTHORIZED",
+    "FREEZE": "NOT_AUTHORIZED",
+    "SCHEMA_GENERATION": "BLOCKED_PENDING_APPROVAL",
+    "CLINICAL_VALIDATION": "NOT_ESTABLISHED",
+    "REGULATORY_QUALIFICATION": "NOT_ESTABLISHED",
+    "REAL_PARTICIPANT_DATA": "NOT_ACQUIRED",
+    "V3_SCOPE": "DIGITAL_BIOMARKERS_ONLY",
+    "clinical_authority_claimed": false,
+    "gates": {
+      "G0": {
+        "name": "Pinagem Draft 2020-12 e $id Imutável",
+        "status": "VERIFIED_DRAFT",
+        "description": "Todos os schemas biomédicos fixam Draft 2020-12 e URIs $id versionadas imutáveis."
+      },
+      "G1": {
+        "name": "Registro Offline e Resolução Local de $ref",
+        "status": "VERIFIED_DRAFT",
+        "description": "Resolução estritamente local/registrada de $ref sem busca remota silenciosa."
+      },
+      "G2": {
+        "name": "Integridade SHA-256 do Manifesto em Disco",
+        "status": "VERIFIED_DRAFT",
+        "description": "Todos os hashes sha256: listados no manifesto conferem byte a byte com os arquivos em disco."
+      },
+      "G3": {
+        "name": "Paridade Cruzada Python jsonschema + Ajv 8 (Ajv2020)",
+        "status": "VERIFIED_DRAFT",
+        "description": "Validação cruzada offline cobrindo unevaluatedProperties, $ref, if/then, contains e formats."
+      },
+      "G4": {
+        "name": "Validação Semântica Externa (EX-I03, DNP-01..12 e Bias Audit)",
+        "status": "VERIFIED_DRAFT",
+        "description": "Enforce calendário gregoriano real EX-I03, derivação de DNP-01..12 e códigos de erro de denominadores do Bias Audit."
+      },
+      "G5": {
+        "name": "Separação Criptográfica e Canonicalização C14N (F05)",
+        "status": "VERIFIED_DRAFT",
+        "description": "Separação explícita entre formato de digest e verificação criptográfica sobre bytes canonicalizados."
+      },
+      "G6": {
+        "name": "Revisão Científica Independente (Pacotes A e B)",
+        "status": "PENDING_SUBMISSION",
+        "description": "Aguardando adjudicação humana independente sem revisores de IA nem auto-revisão de autores."
+      },
+      "G7": {
+        "name": "Autorização Humana de Congelamento, Implementação e Implantação",
+        "status": "NOT_AUTHORIZED",
+        "description": "Portão final bloqueado fail-closed até aprovação humana explícita; proíbe congelamento, implementação e implantação clínica."
+      }
+    }
+  },
+  "invariants": [
+    {
+      "id": "DEP-I01",
+      "name": "Pinagem Draft 2020-12 e $id Imutável",
+      "description": "Todo schema biomédico fixa \"$schema\": \"https://json-schema.org/draft/2020-12/schema\" e URI $id versionada imutável; qualquer mudança em enum, required, condicionais ou $defs exige novo artefato versionado.",
+      "enforcement_layer": "L1_JSON_SCHEMA_DRAFT_2020_12",
+      "fail_closed_code": "REGISTRY_MANIFEST_SCHEMA_ID_DRIFT"
+    },
+    {
+      "id": "DEP-I02",
+      "name": "Resolução Estrita de $ref Offline",
+      "description": "Toda referência $ref deve ser resolvida exclusivamente contra schemas locais/registrados fixados por versão; busca remota silenciosa é proibida.",
+      "enforcement_layer": "L1_JSON_SCHEMA_DRAFT_2020_12",
+      "fail_closed_code": "SCHEMA_RESOLUTION_FAILED"
+    },
+    {
+      "id": "DEP-I03",
+      "name": "Manifesto Versionado e Integridade SHA-256",
+      "description": "Manifesto e estado de aprovação consolidam caminhos relativos, $id e hashes sha256: reais verificados contra o disco sem reivindicar autoridade clínica.",
+      "enforcement_layer": "L4_EVIDENCE_INTEGRITY_VERIFIER",
+      "fail_closed_code": "REGISTRY_MANIFEST_HASH_DRIFT"
+    },
+    {
+      "id": "DEP-I04",
+      "name": "Interoperabilidade Estrutural Cruzada (Gate G3)",
+      "description": "Validação estrutural reproduzida em Python jsonschema (Draft202012Validator) e JS/TS Ajv 8 (Ajv2020), cobrindo unevaluatedProperties, $ref, if/then, contains e formats.",
+      "enforcement_layer": "L1_JSON_SCHEMA_DRAFT_2020_12",
+      "fail_closed_code": "G3_PARITY_MISMATCH"
+    },
+    {
+      "id": "DEP-I05",
+      "name": "Separação entre Formato de Digest e Integridade Criptográfica",
+      "description": "Correspondência lexical ^sha256:[0-9a-f]{64}$ jamais equivale a INTEGRITY_VERIFIED; digests devem ser recalculados sobre bytes canonicalizados sob o perfil C14N congelado.",
+      "enforcement_layer": "L4_EVIDENCE_INTEGRITY_VERIFIER",
+      "fail_closed_code": "L4_DIGEST_MISMATCH"
+    },
+    {
+      "id": "DEP-I06",
+      "name": "Separação Sequencial das 4 Camadas de Enforcement",
+      "description": "Impor execução sequencial estrita entre L1 (Estrutural), L2 (Policy/DNP), L3 (Semântica Externa) e L4 (Criptográfica/Proveniência), bloqueando camadas seguintes em STRUCTURAL_REJECTED.",
+      "enforcement_layer": "L1_TO_L4_SEQUENTIAL",
+      "fail_closed_code": "L1_STRUCTURAL_REJECTED"
+    },
+    {
+      "id": "DEP-I07",
+      "name": "Validação Calendárica Real e Reconciliação de Denominadores do Bias Audit",
+      "description": "Rejeitar datas gregorianas impossíveis (EX-I03) e impor os 3 códigos semânticos normativos de denominadores do Bias Audit (DENOMINATOR_RECONCILIATION_FAILED, DENOMINATOR_DEFINITION_AMBIGUOUS, UNIT_OF_ANALYSIS_UNRESOLVED).",
+      "enforcement_layer": "L3_SEMANTIC_VALIDATOR_EX_I03",
+      "fail_closed_code": "DENOMINATOR_RECONCILIATION_FAILED"
+    },
+    {
+      "id": "DEP-I08",
+      "name": "Travas Fail-Closed de Aprovação e Portão G7",
+      "description": "Preservar G7=NOT_AUTHORIZED, DEPLOYMENT=NOT_AUTHORIZED, IMPLEMENTATION=NOT_AUTHORIZED, FREEZE=NOT_AUTHORIZED e SCHEMA_GENERATION=BLOCKED_PENDING_APPROVAL até aprovação humana explícita.",
+      "enforcement_layer": "L4_EVIDENCE_INTEGRITY_VERIFIER",
+      "fail_closed_code": "REGISTRY_MANIFEST_G7_LOCK_DRIFT"
+    }
+  ],
+  "threats": [
+    {
+      "id": "DEP-T01",
+      "name": "Mutação Silenciosa de Schema sob o Mesmo $id",
+      "description": "Alteração in-place de regras estruturais, enums ou $defs sem versionamento explícito do artefato e do $id.",
+      "mitigated_by_invariants": [
+        "DEP-I01",
+        "DEP-I03"
+      ],
+      "gate_ref": "G0",
+      "fail_closed_code": "REGISTRY_MANIFEST_HASH_DRIFT"
+    },
+    {
+      "id": "DEP-T02",
+      "name": "Busca Remota Silenciosa de $ref",
+      "description": "Resolução de referências externas via rede permitindo injeção ou deriva de schema remoto mutável.",
+      "mitigated_by_invariants": [
+        "DEP-I02"
+      ],
+      "gate_ref": "G1",
+      "fail_closed_code": "SCHEMA_RESOLUTION_FAILED"
+    },
+    {
+      "id": "DEP-T03",
+      "name": "Deriva de Hash ou Adulteração de Artefato em Disco",
+      "description": "Divergência entre os bytes reais de qualquer artefato docs/contracts/ARKHE-BIOMEDICAL-* em disco e o digest sha256: publicado no manifesto.",
+      "mitigated_by_invariants": [
+        "DEP-I03"
+      ],
+      "gate_ref": "G2",
+      "fail_closed_code": "REGISTRY_MANIFEST_HASH_DRIFT"
+    },
+    {
+      "id": "DEP-T04",
+      "name": "Divergência Cruzada entre Python jsonschema e Ajv2020",
+      "description": "Interpretação inconsistente de construtos Draft 2020-12 entre validadores Python e JavaScript/TypeScript.",
+      "mitigated_by_invariants": [
+        "DEP-I04"
+      ],
+      "gate_ref": "G3",
+      "fail_closed_code": "G3_PARITY_MISMATCH"
+    },
+    {
+      "id": "DEP-T05",
+      "name": "Contorno por Campos Sombra (unevaluatedProperties / additionalProperties)",
+      "description": "Injeção de propriedades não declaradas explorando lacunas de fechamento em composição allOf/if/then.",
+      "mitigated_by_invariants": [
+        "DEP-I04"
+      ],
+      "gate_ref": "G3",
+      "fail_closed_code": "SCHEMA_UNEVALUATED_NOT_CLOSED"
+    },
+    {
+      "id": "DEP-T06",
+      "name": "Colapso de Camadas e Confusão entre Validade Estrutural e Qualificação Clínica",
+      "description": "Tratar STRUCTURAL_VALID como evidência clínica ou prosseguir para camadas L2–L4 após rejeição em L1.",
+      "mitigated_by_invariants": [
+        "DEP-I06"
+      ],
+      "gate_ref": "G4",
+      "fail_closed_code": "L1_STRUCTURAL_REJECTED"
+    },
+    {
+      "id": "DEP-T07",
+      "name": "Confusão entre Formato Regex de Digest e Verificação Criptográfica",
+      "description": "Assumir integridade verificada apenas porque a string satisfaz ^sha256:[0-9a-f]{64}$ sem recálculo sobre bytes canonicalizados.",
+      "mitigated_by_invariants": [
+        "DEP-I05"
+      ],
+      "gate_ref": "G5",
+      "fail_closed_code": "L4_DIGEST_MISMATCH"
+    },
+    {
+      "id": "DEP-T08",
+      "name": "Aceitação de Datas Impossíveis por Regex Isolada",
+      "description": "Validação de timestamps UTC baseada apenas em expressão regular, permitindo datas gregorianas inexistentes como 2026-02-31.",
+      "mitigated_by_invariants": [
+        "DEP-I07"
+      ],
+      "gate_ref": "G4",
+      "fail_closed_code": "EX_I03_IMPOSSIBLE_CALENDAR_DATE"
+    },
+    {
+      "id": "DEP-T09",
+      "name": "Incoerência de Denominadores ou Unidade de Análise Não Resolvida no Bias Audit",
+      "description": "Falha de reconciliação (eligible_count >= observed_count >= analyzed_count), definição ambígua de denominadores ou unit_of_analysis não resolvida.",
+      "mitigated_by_invariants": [
+        "DEP-I07"
+      ],
+      "gate_ref": "G4",
+      "fail_closed_code": "DENOMINATOR_RECONCILIATION_FAILED"
+    },
+    {
+      "id": "DEP-T10",
+      "name": "Promoção Não Autorizada do Portão G7 ou Liberação Prematura",
+      "description": "Alteração de G7, DEPLOYMENT, IMPLEMENTATION, FREEZE ou SCHEMA_GENERATION para estado autorizado sem aprovação humana formal.",
+      "mitigated_by_invariants": [
+        "DEP-I08"
+      ],
+      "gate_ref": "G7",
+      "fail_closed_code": "REGISTRY_MANIFEST_G7_LOCK_DRIFT"
+    }
+  ]
+}

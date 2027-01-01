@@ -7233,10 +7233,25 @@ fn validate_agi_go_f0_closed_inventory_and_ci_wiring(
     }
 
     let job_block = extract_workflow_job_block(contracts_guard_yml, "agi-go-f0-guard")?;
+    for required_path in [
+        "'scripts/verify_agi_go_f0_readiness.py'",
+        "'tests/test_verify_agi_go_f0_readiness.py'",
+    ] {
+        let occurrences = contracts_guard_yml.matches(required_path).count();
+        if occurrences < 2 {
+            return Err(format!(
+                "FAIL_CLOSED: gatilhos `paths` (push e pull_request) em .github/workflows/contracts-guard.yml devem referenciar `{required_path}` (ocorrências={occurrences})"
+            ));
+        }
+    }
+
     for required_token in [
         "toolchain: \"1.96.0\"",
         "jsonschema==4.23.0",
         "Draft202012Validator.check_schema",
+        "python3 -O scripts/verify_agi_go_f0_readiness.py --self-test --json",
+        "python3 -O scripts/verify_agi_go_f0_readiness.py --json",
+        "python3 -O -m unittest tests/test_verify_agi_go_f0_readiness.py",
         "cargo test --locked -p arkhe-os-core --test agi_go_f0_contract_parity_test",
     ] {
         if !job_block.contains(required_token) {
@@ -7297,6 +7312,16 @@ fn agi_go_f0_closed_schema_inventory_and_contracts_guard_wired() {
         );
     }
 
+    for required_verifier_file in [
+        "scripts/verify_agi_go_f0_readiness.py",
+        "tests/test_verify_agi_go_f0_readiness.py",
+    ] {
+        assert!(
+            root.join(required_verifier_file).is_file(),
+            "artefato obrigatório do verificador AGI-GO F0 ausente: {required_verifier_file}"
+        );
+    }
+
     let workflow_rel = ".github/workflows/contracts-guard.yml";
     let workflow_yml = fs::read_to_string(root.join(workflow_rel))
         .unwrap_or_else(|e| panic!("workflow obrigatório '{workflow_rel}' ausente: {e}"));
@@ -7328,6 +7353,32 @@ fn agi_go_f0_closed_schema_inventory_and_contracts_guard_wired() {
         validate_agi_go_f0_closed_inventory_and_ci_wiring(&discovered_paths, &without_parity_cmd)
             .is_err(),
         "remoção de agi_go_f0_contract_parity_test do job agi-go-f0-guard deve falhar fechado"
+    );
+
+    let without_verifier_self_test = workflow_yml.replace(
+        "python3 -O scripts/verify_agi_go_f0_readiness.py --self-test --json",
+        "echo skipped",
+    );
+    assert!(
+        validate_agi_go_f0_closed_inventory_and_ci_wiring(
+            &discovered_paths,
+            &without_verifier_self_test
+        )
+        .is_err(),
+        "remoção do --self-test de verify_agi_go_f0_readiness.py do job agi-go-f0-guard deve falhar fechado"
+    );
+
+    let without_verifier_unittest = workflow_yml.replace(
+        "python3 -O -m unittest tests/test_verify_agi_go_f0_readiness.py",
+        "echo skipped",
+    );
+    assert!(
+        validate_agi_go_f0_closed_inventory_and_ci_wiring(
+            &discovered_paths,
+            &without_verifier_unittest
+        )
+        .is_err(),
+        "remoção da suíte unittest de verify_agi_go_f0_readiness.py do job agi-go-f0-guard deve falhar fechado"
     );
 
     let without_job = workflow_yml.replace("  agi-go-f0-guard:", "  removed-job:");

@@ -39,6 +39,14 @@ CANONICAL_UCF_SCHEMA_ID = (
 )
 FORMAT_ASSERTION_VOCAB = "https://json-schema.org/draft/2020-12/vocab/format-assertion"
 MAX_SAFE_INTEGER = 9_007_199_254_740_991
+# 2028-01-01T00:00:00Z em epoch Unix (AOS-PQC-TRANSITION-POLICY-v0.1)
+PQC_CUTOFF_EPOCH_S = 1_830_297_600
+PQC_CUTOFF_DATE = "2028-01-01"
+PQC_POLICY_ID = "AOS-PQC-TRANSITION-POLICY-v0.1"
+PQC_POLICY_SCHEMA_REF = (
+    "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+)
+PREF_SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 REQUIRED_UCF_STAGES = ("S0", "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9")
 REQUIRED_C14N_BLOCKERS = tuple(f"C14N-B{i:02d}" for i in range(1, 13))
@@ -1092,12 +1100,64 @@ def validate_crypto_key_s8(
     now_epoch_s: int,
     ed25519_sig_valid: bool,
     ml_dsa_65_sig_valid: bool,
+    *,
+    operation: str = "sign",
+    usage_mode: str = "standard",
+    legacy_provenance: dict[str, Any] | None = None,
 ) -> str:
-    """Executa estágio S8 sobre perfil criptográfico, chave e validade de assinaturas."""
+    """Executa estágio S8 sobre perfil criptográfico, chave, assinaturas e janela PQC 2028-01-01."""
     if profile_raw not in C14N.ALLOWED_PROFILES:
         raise StageFailureError(
             "S8", "CRY-004", f"perfil criptográfico não autorizado '{profile_raw}'"
         )
+    if operation not in ("sign", "verify"):
+        raise StageFailureError(
+            "S8", "CRY-PQC-INVALID-OPERATION", f"operação criptográfica inválida '{operation}'"
+        )
+    if usage_mode not in ("standard", "legacy-use"):
+        raise StageFailureError(
+            "S8", "CRY-PQC-INVALID-USAGE-MODE", f"modo de uso inválido '{usage_mode}'"
+        )
+    if operation == "sign" and usage_mode != "standard":
+        raise StageFailureError(
+            "S8",
+            "ED25519_SIGN_DISALLOWED_POST_2028",
+            "operação sign exige usage_mode='standard' (legacy-use proibido para assinatura)",
+        )
+    if profile_raw == "ED25519" and now_epoch_s >= PQC_CUTOFF_EPOCH_S:
+        if operation == "sign":
+            raise StageFailureError(
+                "S8",
+                "ED25519_SIGN_DISALLOWED_POST_2028",
+                "ED25519 isolado é proibido para operação sign a partir de 2028-01-01T00:00:00Z",
+            )
+        if usage_mode != "legacy-use" or not isinstance(legacy_provenance, dict):
+            raise StageFailureError(
+                "S8",
+                "ED25519_VERIFY_REQUIRES_LEGACY_PROVENANCE",
+                "verify ED25519 pós-2028-01-01 exige usage_mode='legacy-use' e legacy_provenance válido",
+            )
+        prov_id = legacy_provenance.get("provenance_id")
+        origin_epoch = legacy_provenance.get("origin_signed_epoch_s")
+        art_digest = legacy_provenance.get("artifact_digest")
+        if (
+            not isinstance(prov_id, str)
+            or not prov_id.strip()
+            or not isinstance(art_digest, str)
+            or PREF_SHA256_RE.fullmatch(art_digest) is None
+            or not _is_json_integer(origin_epoch)
+        ):
+            raise StageFailureError(
+                "S8",
+                "ED25519_VERIFY_REQUIRES_LEGACY_PROVENANCE",
+                "legacy_provenance incompleto ou malformado para verify ED25519 pós-2028-01-01",
+            )
+        if origin_epoch >= PQC_CUTOFF_EPOCH_S:
+            raise StageFailureError(
+                "S8",
+                "ED25519_LEGACY_PROVENANCE_POST_CUTOFF_INVALID",
+                "legacy_provenance.origin_signed_epoch_s deve ser estritamente anterior a 2028-01-01T00:00:00Z",
+            )
     if key.get("profile") != profile_raw:
         raise StageFailureError("S8", "CRY-009", "chave incompatível com signature_profile")
     if key.get("revoked", False):
@@ -1154,6 +1214,9 @@ def evaluate_manifest_s0_s9(
                 int(crypto_context["now_epoch_s"]),
                 bool(crypto_context["ed25519_sig_valid"]),
                 bool(crypto_context["ml_dsa_65_sig_valid"]),
+                operation=str(crypto_context.get("operation", "sign")),
+                usage_mode=str(crypto_context.get("usage_mode", "standard")),
+                legacy_provenance=crypto_context.get("legacy_provenance"),
             )
         elif sig_profile not in C14N.ALLOWED_PROFILES:
             raise StageFailureError(
@@ -1519,6 +1582,128 @@ def run_self_verification(repo_root: Path) -> DeterministicVerdict:
     )
     _require_equal("S8.preimage_103.len", len(preimage), 103)
 
+    # S8 / PQC 2028-01-01: reconciliação de standard_identifiers (oid/iana/cyclonedx) no schema v0.2
+    contract_meta = compiled.root.get("x-aos-contract", {})
+    pqc_meta = contract_meta.get("pqc_transition_policy", {})
+    _require_equal("S8.schema.pqc.policy_id", pqc_meta.get("policy_id"), PQC_POLICY_ID)
+    _require_equal("S8.schema.pqc.schema_ref", pqc_meta.get("schema_ref"), PQC_POLICY_SCHEMA_REF)
+    _require_equal("S8.schema.pqc.cutoff_date", pqc_meta.get("cutoff_date"), PQC_CUTOFF_DATE)
+    std_ids = contract_meta.get("standard_identifiers", {})
+    for prof in C14N.ALLOWED_PROFILES:
+        entry = std_ids.get(prof, {})
+        for req_key in C14N.REQUIRED_STANDARD_ID_KEYS:
+            _require_equal(
+                f"S8.schema.standard_identifiers.{prof}.{req_key}",
+                entry.get(req_key),
+                C14N.EXPECTED_STANDARD_IDENTIFIERS[prof][req_key],
+            )
+
+    # S8 / PQC 2028-01-01: autoverificação positiva e negativa fail-closed
+    ed_key = {
+        "profile": "ED25519",
+        "revoked": False,
+        "valid_from_epoch_s": 1_700_000_000,
+        "valid_until_epoch_s": 1_900_000_000,
+        "purpose_manifest_signing": True,
+    }
+    hyb_key = {
+        "profile": "HYBRID_ED25519_ML_DSA_65",
+        "revoked": False,
+        "valid_from_epoch_s": 1_700_000_000,
+        "valid_until_epoch_s": 1_900_000_000,
+        "purpose_manifest_signing": True,
+    }
+    mldsa_key = {
+        "profile": "ML_DSA_65",
+        "revoked": False,
+        "valid_from_epoch_s": 1_700_000_000,
+        "valid_until_epoch_s": 1_900_000_000,
+        "purpose_manifest_signing": True,
+    }
+    # Pré-corte (2027-12-31T23:59:59Z) permitido para ED25519
+    validate_crypto_key_s8("ED25519", ed_key, PQC_CUTOFF_EPOCH_S - 1, True, False, operation="sign")
+    # Pós-corte (2028-01-01T00:00:00Z): ED25519 sign deve falhar com ED25519_SIGN_DISALLOWED_POST_2028
+    try:
+        validate_crypto_key_s8("ED25519", ed_key, PQC_CUTOFF_EPOCH_S, True, False, operation="sign")
+    except StageFailureError as err:
+        _require_equal(
+            "S8.pqc.ed25519_post_2028_sign.code", err.code, "ED25519_SIGN_DISALLOWED_POST_2028"
+        )
+    else:
+        raise RuntimeError(
+            "FALHA_S8_PQC: ED25519 isolado foi aceito para sign em 2028-01-01T00:00:00Z"
+        )
+
+    # Pós-corte: ED25519 verify sem legacy-use/legacy-provenance deve falhar
+    try:
+        validate_crypto_key_s8(
+            "ED25519",
+            ed_key,
+            PQC_CUTOFF_EPOCH_S,
+            True,
+            False,
+            operation="verify",
+            usage_mode="standard",
+        )
+    except StageFailureError as err:
+        _require_equal(
+            "S8.pqc.ed25519_post_2028_verify_no_prov.code",
+            err.code,
+            "ED25519_VERIFY_REQUIRES_LEGACY_PROVENANCE",
+        )
+    else:
+        raise RuntimeError("FALHA_S8_PQC: verify ED25519 pós-2028 sem legacy-provenance foi aceito")
+
+    # Pós-corte: ED25519 verify com legacy-provenance pós-corte deve falhar
+    try:
+        validate_crypto_key_s8(
+            "ED25519",
+            ed_key,
+            PQC_CUTOFF_EPOCH_S + 3600,
+            True,
+            False,
+            operation="verify",
+            usage_mode="legacy-use",
+            legacy_provenance={
+                "provenance_id": "PROV-POST-2028",
+                "origin_signed_epoch_s": PQC_CUTOFF_EPOCH_S,
+                "artifact_digest": "sha256:" + ("a" * 64),
+            },
+        )
+    except StageFailureError as err:
+        _require_equal(
+            "S8.pqc.ed25519_post_2028_verify_bad_origin.code",
+            err.code,
+            "ED25519_LEGACY_PROVENANCE_POST_CUTOFF_INVALID",
+        )
+    else:
+        raise RuntimeError(
+            "FALHA_S8_PQC: verify ED25519 com origin_signed_epoch_s >= 2028 foi aceito"
+        )
+
+    # Pós-corte: ED25519 verify com legacy-use + legacy-provenance pré-corte válido -> ALLOW
+    validate_crypto_key_s8(
+        "ED25519",
+        ed_key,
+        PQC_CUTOFF_EPOCH_S + 3600,
+        True,
+        False,
+        operation="verify",
+        usage_mode="legacy-use",
+        legacy_provenance={
+            "provenance_id": "PROV-PRE-2028",
+            "origin_signed_epoch_s": PQC_CUTOFF_EPOCH_S - 1,
+            "artifact_digest": "sha256:" + ("b" * 64),
+        },
+    )
+    # Pós-corte: ML_DSA_65 e HYBRID_ED25519_ML_DSA_65 permitidos
+    validate_crypto_key_s8(
+        "ML_DSA_65", mldsa_key, PQC_CUTOFF_EPOCH_S, False, True, operation="sign"
+    )
+    validate_crypto_key_s8(
+        "HYBRID_ED25519_ML_DSA_65", hyb_key, PQC_CUTOFF_EPOCH_S, True, True, operation="sign"
+    )
+
     return verdict
 
 
@@ -1555,6 +1740,9 @@ def _eval_batch_item(
                 int(item["now_epoch_s"]),
                 bool(item["ed25519_sig_valid"]),
                 bool(item["ml_dsa_65_sig_valid"]),
+                operation=str(item.get("operation", "sign")),
+                usage_mode=str(item.get("usage_mode", "standard")),
+                legacy_provenance=item.get("legacy_provenance"),
             )
             verdict = DeterministicVerdict("S8", "OK_CRYPTO_VALID", "ALLOW", None)
         except StageFailureError as err:

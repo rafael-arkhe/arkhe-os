@@ -34,7 +34,8 @@
       "identity_binding": "https://arkhe.computer/schemas/aos/v1/AOS-IDENTITY-BINDING-001.schema.json",
       "causality": "https://arkhe.computer/schemas/aos/v1/AOS-CAUSALITY-001.schema.json",
       "provenance": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
-      "risk_classification": "https://arkhe.computer/schemas/aos/v1/AOS-UCF-RISK-CLASSIFICATION-v0.1.schema.json"
+      "risk_classification": "https://arkhe.computer/schemas/aos/v1/AOS-UCF-RISK-CLASSIFICATION-v0.1.schema.json",
+      "pqc_transition_policy": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
     }
   },
   "type": "object",
@@ -345,6 +346,134 @@
         },
         "hardware_evidence_schema": {
           "$ref": "#/$defs/HardwareEvidenceBinding"
+        }
+      }
+    },
+    "StandardIdentifierEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "oid",
+        "iana",
+        "cyclonedx"
+      ],
+      "properties": {
+        "oid": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "iana": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "cyclonedx": {
+          "$ref": "#/$defs/NonEmptyString"
+        }
+      }
+    },
+    "StandardIdentifiersTable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ED25519",
+        "ML_DSA_65",
+        "HYBRID_ED25519_ML_DSA_65"
+      ],
+      "properties": {
+        "ED25519": {
+          "$ref": "#/$defs/StandardIdentifierEntry"
+        },
+        "ML_DSA_65": {
+          "$ref": "#/$defs/StandardIdentifierEntry"
+        },
+        "HYBRID_ED25519_ML_DSA_65": {
+          "$ref": "#/$defs/StandardIdentifierEntry"
+        }
+      }
+    },
+    "EccSub384Impact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "affected_primitives",
+        "impact_summary",
+        "post_cutoff_sign_policy",
+        "post_cutoff_verify_mode",
+        "post_cutoff_verify_requirement"
+      ],
+      "properties": {
+        "affected_primitives": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "P-256",
+              "Ed25519",
+              "X25519",
+              "secp256k1"
+            ]
+          }
+        },
+        "impact_summary": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "post_cutoff_sign_policy": {
+          "type": "string",
+          "const": "ED25519_SIGN_DISALLOWED_POST_2028"
+        },
+        "post_cutoff_verify_mode": {
+          "type": "string",
+          "const": "legacy-use"
+        },
+        "post_cutoff_verify_requirement": {
+          "type": "string",
+          "const": "legacy-provenance"
+        }
+      }
+    },
+    "PqcTransitionRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Metadados aditivos de transição PQC vinculados a AOS-PQC-TRANSITION-POLICY-v0.1 (corte 2028-01-01), mapeando impacto ECC < 384 bits (P-256/Ed25519) e identificadores oid/iana/cyclonedx.",
+      "required": [
+        "policy_id",
+        "policy_schema_ref",
+        "cutoff_date",
+        "ecc_sub_384_impact",
+        "target_profiles",
+        "standard_identifiers"
+      ],
+      "properties": {
+        "policy_id": {
+          "type": "string",
+          "const": "AOS-PQC-TRANSITION-POLICY-v0.1"
+        },
+        "policy_schema_ref": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+        },
+        "cutoff_date": {
+          "type": "string",
+          "const": "2028-01-01"
+        },
+        "ecc_sub_384_impact": {
+          "$ref": "#/$defs/EccSub384Impact"
+        },
+        "target_profiles": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "HYBRID_ED25519_ML_DSA_65",
+              "ML_DSA_65"
+            ]
+          }
+        },
+        "standard_identifiers": {
+          "$ref": "#/$defs/StandardIdentifiersTable"
         }
       }
     },
@@ -866,6 +995,10 @@
         "cross_layer_bindings": {
           "$ref": "#/$defs/CrossLayerBindings",
           "description": "Vinculação opcional por protocolo com Handshake v0.2 e Hardware Evidence Schema sem duplicar contratos."
+        },
+        "pqc_transition_ref": {
+          "$ref": "#/$defs/PqcTransitionRef",
+          "description": "Metadados aditivos de transição PQC obrigatórios para protocolos P8 e família UCF-ID-* sob AOS-PQC-TRANSITION-POLICY-v0.1 (corte 2028-01-01)."
         }
       },
       "allOf": [
@@ -940,6 +1073,56 @@
             "properties": {
               "homologation_evidence": {
                 "$ref": "#/$defs/HomologationEvidenceRef"
+              }
+            }
+          }
+        },
+        {
+          "x-aos-rule-id": "AOS-PQC-TRANSITION-POLICY-v0.1-P8",
+          "description": "Regra fail-closed PQC: todo protocolo na camada P8 exige pqc_transition_ref com mapeamento ECC < 384 bits e identificadores oid/iana/cyclonedx.",
+          "if": {
+            "type": "object",
+            "required": [
+              "layer"
+            ],
+            "properties": {
+              "layer": {
+                "const": "P8"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "pqc_transition_ref"
+            ],
+            "properties": {
+              "pqc_transition_ref": {
+                "$ref": "#/$defs/PqcTransitionRef"
+              }
+            }
+          }
+        },
+        {
+          "x-aos-rule-id": "AOS-PQC-TRANSITION-POLICY-v0.1-UCF-ID",
+          "description": "Regra fail-closed PQC: todo protocolo da família UCF-ID exige pqc_transition_ref com mapeamento ECC < 384 bits e identificadores oid/iana/cyclonedx.",
+          "if": {
+            "type": "object",
+            "required": [
+              "domain"
+            ],
+            "properties": {
+              "domain": {
+                "const": "UCF-ID"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "pqc_transition_ref"
+            ],
+            "properties": {
+              "pqc_transition_ref": {
+                "$ref": "#/$defs/PqcTransitionRef"
               }
             }
           }

@@ -75,7 +75,15 @@
         "not_in_scope_pr1": true
       }
     ],
-    "rationale": "Separação explícita em 2 etapas para manter o raio de impacto mínimo no PR 1 (somente lock QPR2 e critérios agnósticos de seleção) e diferir o pacote de 16 domínios para o PR 2 sem misturar fronteiras."
+    "rationale": "Separação explícita em 2 etapas para manter o raio de impacto mínimo no PR 1 (somente lock QPR2 e critérios agnósticos de seleção) e diferir o pacote de 16 domínios para o PR 2 sem misturar fronteiras.",
+    "pr2_deferred_scope": {
+      "homologation_envelope_schema_path": "docs/contracts/android17-homologation-envelope-v0.1.schema.json",
+      "homologation_envelope_schema_id": "https://arkhe.computer/schemas/aos/android17/v0.1/android17-homologation-envelope-v0.1.schema.json",
+      "read_only_aos_homologation_package_schema": "docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json",
+      "read_only_aos_owner_loop": "dHi93Ie89Sc",
+      "aaca_handoff_loop_id": "u9d5cRrs1Gw",
+      "consumer_test": "tests/test_android17_homologation_protocol.py"
+    }
   },
   "x-device-selection-criteria": [
     {

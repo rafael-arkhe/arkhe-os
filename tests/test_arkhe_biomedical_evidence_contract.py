@@ -22,9 +22,12 @@ de violação):
 
 from __future__ import annotations
 
+import ast
 import copy
 import json
 import re
+import subprocess
+import sys
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
@@ -34,6 +37,13 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-CONTRACT-v0.1.md")
+AI_ARCHITECTURE_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-AI-ARCHITECTURE-v0.1.md")
+THREAT_MODEL_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-THREAT-MODEL-v0.1.md")
+REQUIRED_PREGATE_DOCS_PR1: tuple[Path, ...] = (
+    CONTRACT_REL_PATH,
+    AI_ARCHITECTURE_REL_PATH,
+    THREAT_MODEL_REL_PATH,
+)
 COU_SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-COU-001.schema.json")
 POLICY_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json")
 PROVENANCE_SCHEMA_REL_PATH = Path("docs/contracts/AOS-PROVENANCE-001.schema.json")
@@ -64,6 +74,8 @@ EXPECTED_CORE_REFS: dict[str, str] = {
 EXPECTED_BIO_E_INVARIANTS: tuple[str, ...] = tuple(f"BIO-E-I{i:02d}" for i in range(1, 11))
 EXPECTED_BIO_CORE_INVARIANTS: tuple[str, ...] = tuple(f"BIO-I{i:02d}" for i in range(1, 16))
 EXPECTED_BR_INVARIANTS: tuple[str, ...] = tuple(f"BR-I{i:02d}" for i in range(1, 13))
+EXPECTED_ARCH_PLANES: tuple[str, ...] = ("P1", "P2", "P3", "P4", "P5", "P6", "PT")
+EXPECTED_ARCH_DOMAINS: tuple[str, ...] = ("B01", "B02", "B03")
 EXPECTED_B_LEVELS: tuple[str, ...] = tuple(f"B{i}" for i in range(0, 7))
 EXPECTED_DNP_CODES: tuple[str, ...] = tuple(f"DNP-{i:02d}" for i in range(1, 13))
 EXPECTED_SR_CODES: tuple[str, ...] = ("SR-01", "SR-02", "SR-03", "SR-04", "SR-05")
@@ -222,7 +234,7 @@ def _extract_table_first_column_codes(block: str) -> list[str]:
         if (
             not first
             or first.startswith("---")
-            or first in ("Invariante", "Nível", "Código", "Resolução")
+            or first in ("Invariante", "Nível", "Código", "Resolução", "Plano")
         ):
             continue
         codes.append(first)
@@ -396,6 +408,7 @@ def validate_biomedical_evidence_document(repo_root: Path) -> None:
         "OUT_OF_SCOPE",
         "ARCHITECTURE=NOT_FROZEN",
         "IMPLEMENTATION=NOT_AUTHORIZED",
+        "DEPLOYMENT=NOT_AUTHORIZED",
         "CLINICAL_VALIDATION=NOT_ESTABLISHED",
         "REGULATORY_QUALIFICATION=NOT_ESTABLISHED",
         "REAL_PARTICIPANT_DATA=NOT_ACQUIRED",
@@ -454,23 +467,122 @@ def validate_biomedical_evidence_document(repo_root: Path) -> None:
         if "test_*contract*.py" not in wf_text or "docs/contracts/**" not in wf_text:
             errors.append("contracts-guard.yml não cobre docs/contracts/** e test_*contract*.py")
 
+    for pregate_doc in REQUIRED_PREGATE_DOCS_PR1:
+        if not (repo_root / pregate_doc).is_file():
+            errors.append(f"documento normativo pré-gate obrigatório ausente: {pregate_doc}")
+
+    if errors:
+        raise BiomedicalEvidenceContractError("\n - ".join(errors))
+
+
+def validate_biomedical_ai_architecture_document(repo_root: Path) -> None:
+    """Valida docs/contracts/ARKHE-BIOMEDICAL-AI-ARCHITECTURE-v0.1.md em modo fail-closed."""
+    doc_text = _load_text(repo_root / AI_ARCHITECTURE_REL_PATH)
+    errors: list[str] = []
+
+    for forbidden_redef in FORBIDDEN_CONTRACT_REDEFINITION_TOKENS:
+        if forbidden_redef in doc_text:
+            errors.append(
+                f"termo ou promoção proibida detectada em AI-ARCHITECTURE: {forbidden_redef!r}"
+            )
+
+    arch_markers: dict[str, tuple[str, str]] = {
+        "epistemic_state": (
+            "<!-- BEGIN: BIO-ARCH-EPISTEMIC-STATE -->",
+            "<!-- END: BIO-ARCH-EPISTEMIC-STATE -->",
+        ),
+        "planes": ("<!-- BEGIN: BIO-ARCH-PLANES -->", "<!-- END: BIO-ARCH-PLANES -->"),
+        "domains": ("<!-- BEGIN: BIO-ARCH-DOMAINS -->", "<!-- END: BIO-ARCH-DOMAINS -->"),
+        "invariants": ("<!-- BEGIN: BIO-ARCH-INVARIANTS -->", "<!-- END: BIO-ARCH-INVARIANTS -->"),
+    }
+    blocks: dict[str, str] = {}
+    for name, (begin, end) in arch_markers.items():
+        try:
+            blocks[name] = _extract_delimited_block(doc_text, begin, end)
+        except BiomedicalEvidenceContractError as exc:
+            errors.append(str(exc))
+
+    if errors:
+        raise BiomedicalEvidenceContractError("; ".join(errors))
+
+    epistemic_block = blocks["epistemic_state"]
+    for lock in (
+        "ARKHE-BIOMEDICAL-AI-ARCHITECTURE-v0.1",
+        "SPECIFIED_DRAFT",
+        "SCHEMA_GENERATION_REMAINS_BLOCKED",
+        "BLOCKED_PENDING_APPROVAL",
+        "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
+        "V3_SCOPE=DIGITAL_BIOMARKERS_ONLY",
+        "ARCHITECTURE=NOT_FROZEN",
+        "IMPLEMENTATION=NOT_AUTHORIZED",
+        "DEPLOYMENT=NOT_AUTHORIZED",
+        "FREEZE=NOT_AUTHORIZED",
+        "CLINICAL_RELEASE=NOT_AUTHORIZED",
+        "CLINICAL_VALIDATION=NOT_ESTABLISHED",
+        "REGULATORY_QUALIFICATION=NOT_ESTABLISHED",
+        "REAL_PARTICIPANT_DATA=NOT_ACQUIRED",
+        "AUTONOMOUS_CLINICAL_DECISION=NOT_AUTHORIZED",
+        "REAL_PATIENT_PHI=NOT_AUTHORIZED",
+        "SELF_VERIFICATION=FORBIDDEN",
+        "ACTION_GATE_BYPASS=FORBIDDEN",
+        "PRODUCTION_CODE_IN_DELIVERY=FORBIDDEN",
+        "FAIL_CLOSED_VERDICT=INDETERMINATE",
+    ):
+        if lock not in epistemic_block:
+            errors.append(
+                f"trava epistêmica obrigatória ausente em BIO-ARCH-EPISTEMIC-STATE: {lock}"
+            )
+
+    for forbidden in FORBIDDEN_PROMOTION_TOKENS:
+        if forbidden in epistemic_block:
+            errors.append(f"promoção proibida detectada em BIO-ARCH-EPISTEMIC-STATE: {forbidden}")
+
+    _validate_exact_sequence(
+        blocks["planes"],
+        EXPECTED_ARCH_PLANES,
+        "BIO-ARCH-PLANES",
+        errors,
+    )
+    if "Plano Transversal" not in blocks["planes"]:
+        errors.append("BIO-ARCH-PLANES deve declarar explicitamente o Plano Transversal (PT)")
+
+    _validate_exact_sequence(
+        blocks["domains"],
+        EXPECTED_ARCH_DOMAINS,
+        "BIO-ARCH-DOMAINS",
+        errors,
+    )
+    for required_domain_token in (
+        "DRUG_DISCOVERY",
+        "CLINICAL_TRIALS",
+        "DIGITAL_BIOMARKERS",
+        "DiMe_V3",
+        "DiMe_V3_PLUS",
+        "NOT_APPLICABLE_AS_PRIMARY_FRAMEWORK",
+        "V3_SCOPE=DIGITAL_BIOMARKERS_ONLY",
+    ):
+        if required_domain_token not in blocks["domains"]:
+            errors.append(
+                f"token obrigatório de domínio ausente em BIO-ARCH-DOMAINS: {required_domain_token}"
+            )
+
+    _validate_exact_sequence(
+        blocks["invariants"],
+        EXPECTED_BIO_CORE_INVARIANTS,
+        "BIO-ARCH-INVARIANTS",
+        errors,
+    )
+
     if errors:
         raise BiomedicalEvidenceContractError("\n - ".join(errors))
 
 
 def _copy_contract_env(tmp_path: Path) -> Path:
-    doc_dst = tmp_path / CONTRACT_REL_PATH
-    doc_dst.parent.mkdir(parents=True, exist_ok=True)
-    doc_dst.write_text(
-        (REPO_ROOT / CONTRACT_REL_PATH).read_text(encoding="utf-8"), encoding="utf-8"
-    )
-
-    prov_dst = tmp_path / PROVENANCE_SCHEMA_REL_PATH
-    prov_dst.write_text(
-        (REPO_ROOT / PROVENANCE_SCHEMA_REL_PATH).read_text(encoding="utf-8"),
-        encoding="utf-8",
-    )
-    return doc_dst
+    for rel_path in (*REQUIRED_PREGATE_DOCS_PR1, PROVENANCE_SCHEMA_REL_PATH):
+        dst = tmp_path / rel_path
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text((REPO_ROOT / rel_path).read_text(encoding="utf-8"), encoding="utf-8")
+    return tmp_path / CONTRACT_REL_PATH
 
 
 def test_biomedical_evidence_document_contract_fail_closed() -> None:
@@ -578,6 +690,41 @@ def test_biomedical_evidence_document_rejects_tampering(
 
     with pytest.raises(BiomedicalEvidenceContractError, match="INDETERMINATE"):
         validate_biomedical_evidence_document(tmp_path)
+
+
+def test_biomedical_evidence_fails_closed_when_pregate_doc_missing(tmp_path: Path) -> None:
+    """Ausência de qualquer documento normativo pré-gate do PR-1 falha fechado com INDETERMINATE."""
+    for missing_rel in (AI_ARCHITECTURE_REL_PATH, THREAT_MODEL_REL_PATH):
+        env_dir = tmp_path / missing_rel.stem
+        _copy_contract_env(env_dir)
+        (env_dir / missing_rel).unlink()
+        with pytest.raises(BiomedicalEvidenceContractError, match="INDETERMINATE"):
+            validate_biomedical_evidence_document(env_dir)
+
+
+def test_biomedical_ai_architecture_document_contract_fail_closed() -> None:
+    """Valida ARKHE-BIOMEDICAL-AI-ARCHITECTURE-v0.1.md (P1..P6 + PT, B01-B03, BIO-I01..I15)."""
+    validate_biomedical_ai_architecture_document(REPO_ROOT)
+
+
+def test_biomedical_ai_architecture_document_rejects_missing_or_tampered(tmp_path: Path) -> None:
+    """Ausência ou adulteração de ARKHE-BIOMEDICAL-AI-ARCHITECTURE-v0.1.md falha fechado."""
+    with pytest.raises(BiomedicalEvidenceContractError, match="INDETERMINATE"):
+        validate_biomedical_ai_architecture_document(tmp_path)
+
+    _copy_contract_env(tmp_path)
+    arch_dst = tmp_path / AI_ARCHITECTURE_REL_PATH
+    original = arch_dst.read_text(encoding="utf-8")
+    for target, replacement in (
+        ("SCHEMA_GENERATION_REMAINS_BLOCKED", "SCHEMA_GENERATION_UNBLOCKED_FOR_V0_2_DRAFT"),
+        ("DEPLOYMENT=NOT_AUTHORIZED", "DEPLOYMENT=AUTHORIZED"),
+        ("| `PT` |", "| `P9` |"),
+        ("| `B03` |", "| `B99` |"),
+        ("| `BIO-I15` |", "| `BIO-I99` |"),
+    ):
+        arch_dst.write_text(original.replace(target, replacement), encoding="utf-8")
+        with pytest.raises(BiomedicalEvidenceContractError, match="INDETERMINATE"):
+            validate_biomedical_ai_architecture_document(tmp_path)
 
 
 # ---------------------------------------------------------------------------
@@ -1117,92 +1264,123 @@ def test_cou_record_rejects_4_layer_violations(
 
 
 # ---------------------------------------------------------------------------
-# Guardrail Mecânico — Verificador CLI offline (python3 -O) e Gate G3 Ajv2020
+# Guardrail Mecânico — Verificador CLI offline + Gate G3 Ajv2020 + contracts-guard.yml
 # ---------------------------------------------------------------------------
 
-VERIFIER_SCRIPT_REL_PATH = Path("scripts/verify_arkhe_biomedical_contracts.py")
+CLI_VERIFIER_REL_PATH = Path("scripts/verify_arkhe_biomedical_contracts.py")
 AJV2020_SCRIPT_REL_PATH = Path("scripts/check_biomedical_ajv2020.mjs")
-CONTRACTS_GUARD_WORKFLOW_REL_PATH = Path(".github/workflows/contracts-guard.yml")
+WORKFLOW_REL_PATH = Path(".github/workflows/contracts-guard.yml")
 
 
-def test_biomedical_contracts_guard_workflow_enforces_verifier_and_ajv2020() -> None:
-    """Teste consumidor: contracts-guard.yml deve ativar o verificador sob python3 -O e Ajv2020."""
-    verifier_path = REPO_ROOT / VERIFIER_SCRIPT_REL_PATH
-    ajv_path = REPO_ROOT / AJV2020_SCRIPT_REL_PATH
-    workflow_path = REPO_ROOT / CONTRACTS_GUARD_WORKFLOW_REL_PATH
+def test_biomedical_contracts_cli_verifier_self_test_under_python_o() -> None:
+    """Valida `python3 -O scripts/verify_arkhe_biomedical_contracts.py --self-test --json`."""
+    script_path = REPO_ROOT / CLI_VERIFIER_REL_PATH
+    assert script_path.is_file(), f"verificador CLI ausente: {CLI_VERIFIER_REL_PATH.as_posix()}"
 
-    if not verifier_path.is_file():
-        pytest.fail(f"FAIL_CLOSED: verificador CLI ausente: {VERIFIER_SCRIPT_REL_PATH.as_posix()}")
-    if not ajv_path.is_file():
-        pytest.fail(f"FAIL_CLOSED: harness Ajv2020 ausente: {AJV2020_SCRIPT_REL_PATH.as_posix()}")
-    if not workflow_path.is_file():
-        pytest.fail(
-            f"FAIL_CLOSED: workflow de guarda ausente: {CONTRACTS_GUARD_WORKFLOW_REL_PATH.as_posix()}"
-        )
-
-    wf_text = workflow_path.read_text(encoding="utf-8")
-    required_snippets = (
-        "scripts/verify_arkhe_biomedical_contracts.py",
-        "scripts/check_biomedical_ajv2020.mjs",
-        "python3 -O scripts/verify_arkhe_biomedical_contracts.py --self-test --json",
-        "ajv@8.17.1",
-        "ajv-formats@3.0.1",
-        "node scripts/check_biomedical_ajv2020.mjs",
+    # Garante ausência absoluta de instruções `assert` no verificador (seguro sob `python3 -O`)
+    tree = ast.parse(script_path.read_text(encoding="utf-8"), filename=script_path.as_posix())
+    assert_nodes = [node for node in ast.walk(tree) if isinstance(node, ast.Assert)]
+    assert not assert_nodes, (
+        f"{CLI_VERIFIER_REL_PATH.as_posix()} não deve conter instruções assert "
+        f"(encontradas {len(assert_nodes)})"
     )
-    missing = [snippet for snippet in required_snippets if snippet not in wf_text]
-    if missing:
-        pytest.fail(
-            "FAIL_CLOSED: .github/workflows/contracts-guard.yml omitiu passo(s) obrigatório(s) "
-            f"do verificador biomédico / Gate G3 Ajv2020: {missing}"
-        )
 
-
-def test_biomedical_verifier_has_no_bare_assert_statements() -> None:
-    """Garante que verify_arkhe_biomedical_contracts.py não usa `assert` nu (seguro sob python3 -O)."""
-    import ast
-
-    verifier_path = REPO_ROOT / VERIFIER_SCRIPT_REL_PATH
-    tree = ast.parse(verifier_path.read_text(encoding="utf-8"), filename=str(verifier_path))
-    assert_lines = [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Assert)]
-    if assert_lines:
-        pytest.fail(
-            f"FAIL_CLOSED: instrução `assert` nua proibida em {VERIFIER_SCRIPT_REL_PATH.as_posix()} "
-            f"(linhas {assert_lines}); use exceções explícitas para funcionar sob python3 -O"
-        )
-
-
-def test_biomedical_verifier_cli_self_test_under_python_o() -> None:
-    """Executa verify_arkhe_biomedical_contracts.py --self-test --json via subprocesso python3 -O."""
-    import subprocess
-    import sys
-
-    verifier_path = REPO_ROOT / VERIFIER_SCRIPT_REL_PATH
     proc = subprocess.run(
-        [sys.executable, "-O", str(verifier_path), "--self-test", "--json"],
+        [sys.executable, "-O", str(script_path), "--self-test", "--json"],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
         check=False,
     )
-    if proc.returncode != 0:
+    assert proc.returncode == 0, (
+        f"verificador CLI falhou (rc={proc.returncode}): stdout={proc.stdout!r} stderr={proc.stderr!r}"
+    )
+
+    payload = json.loads(proc.stdout)
+    assert payload["contract_id"] == "ARKHE-BIOMEDICAL-CONTRACTS-v0.1"
+    assert payload["passed"] is True
+    assert payload["status"] == "PASS"
+    assert payload["verdict"] == "VERIFIED_WITHIN_DECLARED_SCOPE"
+    assert payload["violations"] == []
+    assert len(payload["artifacts"]) == 8
+    for item in payload["artifacts"]:
+        assert item["sha256"].startswith("sha256:") and len(item["sha256"]) == 71
+
+    locks = payload["epistemic_locks"]
+    assert locks["ARCHITECTURE"] == "NOT_FROZEN"
+    assert locks["IMPLEMENTATION"] == "NOT_AUTHORIZED"
+    assert locks["FREEZE"] == "NOT_AUTHORIZED"
+    assert locks["CLINICAL_VALIDATION"] == "NOT_ESTABLISHED"
+    assert locks["REGULATORY_QUALIFICATION"] == "NOT_ESTABLISHED"
+    assert locks["REAL_PARTICIPANT_DATA"] == "NOT_ACQUIRED"
+    assert locks["V3_SCOPE"] == "DIGITAL_BIOMARKERS_ONLY"
+
+    self_test = payload["self_test_summary"]
+    assert self_test["total_cases"] >= 15
+    assert self_test["failed_cases"] == 0
+    assert self_test["passed_cases"] == self_test["total_cases"]
+
+
+def test_biomedical_contracts_cli_verifier_present_in_contracts_guard_workflow() -> None:
+    """Falha se o verificador CLI ou Gate G3 Ajv2020 forem removidos de `.github/workflows/contracts-guard.yml`."""
+    wf_path = REPO_ROOT / WORKFLOW_REL_PATH
+    ajv_path = REPO_ROOT / AJV2020_SCRIPT_REL_PATH
+    if not wf_path.is_file():
+        pytest.fail(f"FAIL_CLOSED: workflow ausente: {WORKFLOW_REL_PATH.as_posix()}")
+    if not ajv_path.is_file():
+        pytest.fail(f"FAIL_CLOSED: harness Ajv2020 ausente: {AJV2020_SCRIPT_REL_PATH.as_posix()}")
+    wf_text = wf_path.read_text(encoding="utf-8")
+
+    verifier_path_entry = f"'{CLI_VERIFIER_REL_PATH.as_posix()}'"
+    if wf_text.count(verifier_path_entry) < 2:
         pytest.fail(
-            f"FAIL_CLOSED: verify_arkhe_biomedical_contracts.py --self-test falhou "
-            f"(rc={proc.returncode}): stdout={proc.stdout}\nstderr={proc.stderr}"
+            f"FAIL_CLOSED: {WORKFLOW_REL_PATH.as_posix()} deve listar {verifier_path_entry} "
+            "em push.paths e pull_request.paths"
+        )
+    ajv_path_entry = f"'{AJV2020_SCRIPT_REL_PATH.as_posix()}'"
+    if wf_text.count(ajv_path_entry) < 2:
+        pytest.fail(
+            f"FAIL_CLOSED: {WORKFLOW_REL_PATH.as_posix()} deve listar {ajv_path_entry} "
+            "em push.paths e pull_request.paths"
         )
 
-    report = json.loads(proc.stdout)
-    if report.get("passed") is not True:
-        pytest.fail(f"FAIL_CLOSED: relatório --self-test retornou passed != True: {report}")
-    if report.get("self_test_summary", {}).get("python_optimize_flag", 0) < 1:
-        pytest.fail(f"FAIL_CLOSED: subprocesso não executou sob -O: {report}")
-    if report.get("epistemic_locks", {}).get("IMPLEMENTATION") != "NOT_AUTHORIZED":
-        pytest.fail(f"FAIL_CLOSED: trava IMPLEMENTATION=NOT_AUTHORIZED violada: {report}")
-    if report.get("epistemic_locks", {}).get("DEPLOYMENT") != "NOT_AUTHORIZED":
-        pytest.fail(f"FAIL_CLOSED: trava DEPLOYMENT=NOT_AUTHORIZED violada: {report}")
-    if report.get("epistemic_locks", {}).get("V3_SCOPE") != "DIGITAL_BIOMARKERS_ONLY":
-        pytest.fail(f"FAIL_CLOSED: trava V3_SCOPE=DIGITAL_BIOMARKERS_ONLY violada: {report}")
-    f05_stage = report.get("stages", {}).get("stage_4_semantic_and_f05_integrity", {})
-    if f05_stage.get("f05_match_requires_jcs_sha256_recalculation") is not True:
-        pytest.fail(f"FAIL_CLOSED: estágio F05 não confirmou recálculo JCS/SHA-256: {report}")
-    if sorted(f05_stage.get("f05_vectors_verified", [])) != ["BIO-V01", "BIO-V02", "BIO-V03"]:
-        pytest.fail(f"FAIL_CLOSED: vetores F05 incompletos: {f05_stage}")
+    required_snippets = (
+        f"python3 -O {CLI_VERIFIER_REL_PATH.as_posix()} --self-test --json",
+        "ajv@8.17.1",
+        "ajv-formats@3.0.1",
+        f"node {AJV2020_SCRIPT_REL_PATH.as_posix()}",
+    )
+    missing = [snippet for snippet in required_snippets if snippet not in wf_text]
+    if missing:
+        pytest.fail(
+            f"FAIL_CLOSED: {WORKFLOW_REL_PATH.as_posix()} omitiu passo(s) obrigatório(s) "
+            f"do verificador biomédico / Gate G3 Ajv2020: {missing}"
+        )
+
+
+def test_biomedical_contracts_cli_verifier_fails_closed_on_missing_artifacts(
+    tmp_path: Path,
+) -> None:
+    """Verificador CLI deve falhar fechado (INDETERMINATE) em repositório sem contratos."""
+    script_path = REPO_ROOT / CLI_VERIFIER_REL_PATH
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            str(script_path),
+            "--repo-root",
+            str(tmp_path),
+            "--check-contracts",
+            "--json",
+        ],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode != 0
+    payload = json.loads(proc.stdout)
+    assert payload["passed"] is False
+    assert payload["status"] == "FAIL_CLOSED"
+    assert payload["verdict"] == "INDETERMINATE"
+    assert any(v["code"] == "ARTIFACT_MISSING" for v in payload["violations"])

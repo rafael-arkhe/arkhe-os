@@ -4,6 +4,7 @@ contra a biblioteca compartilhada compilada `crates/arkhe-ffi` (`libarkhe_ffi`),
 guarda de contrato fail-closed para o job `arkhe-ffi-guard` em `contracts-guard.yml`.
 """
 
+import ast
 import json
 import os
 import re
@@ -21,6 +22,7 @@ WORKFLOW_PATH = REPO_ROOT_PATH / ".github/workflows/contracts-guard.yml"
 C_HEADER_PATH = REPO_ROOT_PATH / "bindings/c/arkhe_ffi.h"
 C_ASAN_TEST_PATH = REPO_ROOT_PATH / "bindings/c/test_arkhe_ffi_asan.c"
 FFI_LIB_PATH = REPO_ROOT_PATH / "crates/arkhe-ffi/src/lib.rs"
+PYTHON_FFI_PATH = REPO_ROOT_PATH / "bindings/python/arkhe_ffi.py"
 
 REQUIRED_FFI_JOB_TOKENS = (
     "cargo test --locked -p arkhe-ffi",
@@ -36,8 +38,8 @@ REQUIRED_FFI_JOB_TOKENS = (
     "UBSAN_OPTIONS=",
     "LSAN_OPTIONS=",
     "exitcode=23",
-    "python3 bindings/python/arkhe_ffi.py",
-    "python3 -m unittest bindings/python/test_arkhe_ffi_contract.py",
+    "python3 -O bindings/python/arkhe_ffi.py",
+    "python3 -O -m unittest bindings/python/test_arkhe_ffi_contract.py",
 )
 
 FORBIDDEN_DUPLICATE_FFI_JOB_TOKENS = (
@@ -248,6 +250,18 @@ class TestArkheFFIGuardContract(unittest.TestCase):
                     f"FAIL_CLOSED: proteção de contenção de pânico `{required}` ausente em {FFI_LIB_PATH}."
                 )
 
+    def test_python_ffi_module_has_no_bare_asserts(self) -> None:
+        source = PYTHON_FFI_PATH.read_text(encoding="utf-8")
+        tree = ast.parse(source, filename=str(PYTHON_FFI_PATH))
+        bare_assert_lines = sorted(
+            node.lineno for node in ast.walk(tree) if isinstance(node, ast.Assert)
+        )
+        if bare_assert_lines:
+            raise AssertionError(
+                f"FAIL_CLOSED: {PYTHON_FFI_PATH} contém assert(s) nu(s) nas linhas "
+                f"{bare_assert_lines}, removidos sob `python3 -O`."
+            )
+
     def test_negative_missing_memory_safety_control_fails_closed(self) -> None:
         workflow_text = WORKFLOW_PATH.read_text(encoding="utf-8")
         critical_tokens = (
@@ -259,7 +273,8 @@ class TestArkheFFIGuardContract(unittest.TestCase):
             "UBSAN_OPTIONS=",
             "LSAN_OPTIONS=",
             "cargo test --locked -p arkhe-ffi",
-            "python3 -m unittest bindings/python/test_arkhe_ffi_contract.py",
+            "python3 -O bindings/python/arkhe_ffi.py",
+            "python3 -O -m unittest bindings/python/test_arkhe_ffi_contract.py",
         )
         for removed_token in critical_tokens:
             with self.subTest(removed_token=removed_token):

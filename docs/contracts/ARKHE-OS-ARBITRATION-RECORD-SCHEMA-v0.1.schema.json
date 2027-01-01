@@ -29,7 +29,18 @@
       "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
       "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
       "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
-      "psdl": "https://arkhe.computer/schemas/aos/v1/ARKHE-OS-PSDL-SCHEMA-v0.1.schema.json"
+      "psdl": "https://arkhe.computer/schemas/aos/v1/ARKHE-OS-PSDL-SCHEMA-v0.1.schema.json",
+      "pqc_transition_policy_ref": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+    },
+    "pqc_transition_policy": {
+      "policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+      "cutoff_date": "2028-01-01",
+      "cutoff_timestamp_utc": "2028-01-01T00:00:00Z",
+      "ed25519_post_cutoff_rejection_code": "ED25519_SIGN_DISALLOWED_POST_2028",
+      "allowed_post_cutoff_profiles": [
+        "ML_DSA_65",
+        "HYBRID_ED25519_ML_DSA_65"
+      ]
     }
   },
   "type": "object",
@@ -131,8 +142,8 @@
       "description": "Referências imutáveis por $id aos contratos centrais AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001."
     },
     "signature": {
-      "$ref": "#/$defs/Ed25519SignatureEnvelope",
-      "description": "Envelope opcional de assinatura Ed25519 (RFC 8032) sobre o preimage AOS-SIG-PREIMAGE-V1 para integridade do registro, excluído de record_digest e sem conceder autoridade ou capacidade."
+      "$ref": "#/$defs/SignatureEnvelope",
+      "description": "Envelope opcional de assinatura discriminado por signature_profile (ED25519, ML_DSA_65 ou HYBRID_ED25519_ML_DSA_65) sobre o preimage AOS-SIG-PREIMAGE-V1 para integridade do registro, excluído de record_digest, sujeito à janela AOS-PQC-TRANSITION-POLICY-v0.1 (corte 2028-01-01T00:00:00Z) e sem conceder autoridade ou capacidade."
     }
   },
   "allOf": [
@@ -179,6 +190,36 @@
               "INSUFFICIENT_EVALUATION",
               "REJECTED_FAIL_CLOSED"
             ]
+          }
+        }
+      }
+    },
+    {
+      "x-aos-rule-id": "ED25519_SIGN_DISALLOWED_POST_2028",
+      "description": "Regra fail-closed AOS-PQC-TRANSITION-POLICY-v0.1: se recorded_at_utc >= 2028-01-01T00:00:00Z e signature estiver presente, signature.signature_profile == ED25519 isolado é proibido (ED25519_SIGN_DISALLOWED_POST_2028); apenas ML_DSA_65 ou HYBRID_ED25519_ML_DSA_65 são aceitos.",
+      "if": {
+        "required": [
+          "recorded_at_utc",
+          "signature"
+        ],
+        "properties": {
+          "recorded_at_utc": {
+            "type": "string",
+            "pattern": "^(202[89]|20[3-9][0-9]|2[1-9][0-9]{2}|[3-9][0-9]{3})-"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "signature": {
+            "properties": {
+              "signature_profile": {
+                "enum": [
+                  "ML_DSA_65",
+                  "HYBRID_ED25519_ML_DSA_65"
+                ]
+              }
+            }
           }
         }
       }
@@ -280,9 +321,33 @@
         }
       }
     },
-    "Ed25519SignatureEnvelope": {
+    "SignatureProfile": {
+      "type": "string",
+      "enum": [
+        "ED25519",
+        "ML_DSA_65",
+        "HYBRID_ED25519_ML_DSA_65"
+      ],
+      "description": "Enum fechado de perfis de assinatura alinhado a AOS-JSON-C14N-1-PROFILE.json e AOS-PQC-TRANSITION-POLICY-v0.1."
+    },
+    "SignatureEnvelope": {
+      "description": "Envelope de assinatura discriminado por signature_profile (ED25519, ML_DSA_65 ou HYBRID_ED25519_ML_DSA_65), fechado (additionalProperties: false) e estritamente desprovido de campos de capability ou authorization.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Ed25519SignatureBranch"
+        },
+        {
+          "$ref": "#/$defs/MlDsa65SignatureBranch"
+        },
+        {
+          "$ref": "#/$defs/HybridEd25519MlDsa65SignatureBranch"
+        }
+      ]
+    },
+    "Ed25519SignatureBranch": {
       "type": "object",
       "additionalProperties": false,
+      "description": "Ramo Ed25519 (RFC 8032) de SignatureEnvelope; permitido para emissão apenas antes de 2028-01-01T00:00:00Z (rejeitado pós-corte por ED25519_SIGN_DISALLOWED_POST_2028).",
       "required": [
         "signature_profile",
         "signer_id",
@@ -310,6 +375,117 @@
           "minLength": 128,
           "maxLength": 128,
           "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "domain": {
+          "type": "string",
+          "const": "ARKHE-OS:AOS-UCF-ARBITRATION-RECORD"
+        },
+        "contract_version": {
+          "type": "string",
+          "const": "0.1.0"
+        }
+      }
+    },
+    "MlDsa65SignatureBranch": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Ramo ML-DSA-65 (FIPS 204) de SignatureEnvelope (chave pública 1952 bytes / 3904 hex, assinatura 3309 bytes / 6618 hex); autorizado pré e pós-2028-01-01.",
+      "required": [
+        "signature_profile",
+        "signer_id",
+        "public_key_hex",
+        "signature_hex",
+        "domain",
+        "contract_version"
+      ],
+      "properties": {
+        "signature_profile": {
+          "type": "string",
+          "const": "ML_DSA_65"
+        },
+        "signer_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "public_key_hex": {
+          "type": "string",
+          "minLength": 3904,
+          "maxLength": 3904,
+          "pattern": "^[0-9a-f]{3904}$"
+        },
+        "signature_hex": {
+          "type": "string",
+          "minLength": 6618,
+          "maxLength": 6618,
+          "pattern": "^[0-9a-f]{6618}$"
+        },
+        "fips204_context_ascii": {
+          "type": "string",
+          "const": "ARKHE-OS:AOS-UCF-ARBITRATION-RECORD:v0.1.0"
+        },
+        "domain": {
+          "type": "string",
+          "const": "ARKHE-OS:AOS-UCF-ARBITRATION-RECORD"
+        },
+        "contract_version": {
+          "type": "string",
+          "const": "0.1.0"
+        }
+      }
+    },
+    "HybridEd25519MlDsa65SignatureBranch": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Ramo híbrido Ed25519 + ML-DSA-65 (RFC 8032 + FIPS 204) de SignatureEnvelope com política fail-closed BOTH_SIGNATURES_REQUIRED_FAIL_CLOSED; autorizado pré e pós-2028-01-01.",
+      "required": [
+        "signature_profile",
+        "signer_id",
+        "ed25519_public_key_hex",
+        "ed25519_signature_hex",
+        "ml_dsa_65_public_key_hex",
+        "ml_dsa_65_signature_hex",
+        "acceptance_policy",
+        "domain",
+        "contract_version"
+      ],
+      "properties": {
+        "signature_profile": {
+          "type": "string",
+          "const": "HYBRID_ED25519_ML_DSA_65"
+        },
+        "signer_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "ed25519_public_key_hex": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "ed25519_signature_hex": {
+          "type": "string",
+          "minLength": 128,
+          "maxLength": 128,
+          "pattern": "^[0-9a-f]{128}$"
+        },
+        "ml_dsa_65_public_key_hex": {
+          "type": "string",
+          "minLength": 3904,
+          "maxLength": 3904,
+          "pattern": "^[0-9a-f]{3904}$"
+        },
+        "ml_dsa_65_signature_hex": {
+          "type": "string",
+          "minLength": 6618,
+          "maxLength": 6618,
+          "pattern": "^[0-9a-f]{6618}$"
+        },
+        "acceptance_policy": {
+          "type": "string",
+          "const": "BOTH_SIGNATURES_REQUIRED_FAIL_CLOSED"
+        },
+        "fips204_context_ascii": {
+          "type": "string",
+          "const": "ARKHE-OS:AOS-UCF-ARBITRATION-RECORD:v0.1.0"
         },
         "domain": {
           "type": "string",

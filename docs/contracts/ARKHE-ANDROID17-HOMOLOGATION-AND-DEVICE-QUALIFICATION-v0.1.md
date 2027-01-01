@@ -216,57 +216,26 @@ Para eliminar divergência de nomenclatura entre os **16 domínios arquiteturais
 - **`AND-I12` (Handoff Independente Obrigatório para `AACA`):** a equipe autora do build ou da integração Android 17 **não tem autoridade** para emitir veredito de homologação. Todo pacote de homologação individual deve ser empacotado, selado por digest criptográfico e transferido ao fluxo independente **`AACA`** (`u9d5cRrs1Gw`) para reexecução e parecer independente.
 - **`AND-B16` (Bloqueio de Fechamento até Parecer Independente `AACA`):** o estado `HOMOLOGATION_NOT_ESTABLISHED` só pode ser reavaliado para uma tupla específica `(dispositivo, variante, firmware)` após recebimento de parecer assinado e verificável offline originado pelo avaliador independente `AACA` (`u9d5cRrs1Gw`) cobrindo integralmente `DOM-01..DOM-16` e `EV-01..EV-18`.
 
-### 6.2 Estrutura Normativa do Envelope do Pacote de Homologação
+### 6.2 Estrutura Normativa do Envelope do Pacote de Homologação (Contrato Validável por Máquina)
 
-Cada submissão individual ao fluxo `AACA` (`u9d5cRrs1Gw`) deve conformar-se ao envelope canônico abaixo (especificação estrutural normativa; nenhum pacote operacional real é gerado nesta fase):
+Cada submissão individual ao fluxo `AACA` (`u9d5cRrs1Gw`) deve conformar-se integralmente ao **JSON Schema Draft 2020-12 fechado** publicado em:
 
-```json
-{
-  "envelope_version": "arkhe.android17.homologation.envelope.v0.1",
-  "protocol_id": "ARKHE-ANDROID17-HOMOLOGATION-AND-DEVICE-QUALIFICATION-v0.1",
-  "epistemic_locks": {
-    "device_target": "DEVICE_TARGET_NOT_SELECTED",
-    "homologation": "HOMOLOGATION_NOT_ESTABLISHED",
-    "gki_modification": "GKI_MODIFICATION_NOT_AUTHORIZED",
-    "freeze": "FREEZE_NOT_AUTHORIZED"
-  },
-  "target_tuple": {
-    "device_class_id": "<agnostic-identifier>",
-    "hardware_revision_id": "<revision-id>",
-    "variant_id": "<variant-id>",
-    "firmware_build_id": "<firmware-build-id>",
-    "bootloader_version": "<bootloader-version>",
-    "avb_key_fingerprint": "<sha256-hex>"
-  },
-  "manifest_lock": {
-    "manifest_file": "android17-qpr2-locked.xml",
-    "manifest_sha256": "<sha256-hex>",
-    "blocker_ref": "AND-B04"
-  },
-  "gki_kmi_profile": {
-    "gki_version": "<android17-gki-release>",
-    "kmi_symbol_list_sha256": "<sha256-hex>",
-    "gki_unmodified": true,
-    "blocker_ref": "AND-B06"
-  },
-  "recovery_preservation": {
-    "invariant_ref": "AND-I07",
-    "blocker_ref": "AND-B15",
-    "kill_switch_p2_verified": false,
-    "system_ext_failure_recovery_verified": false
-  },
-  "domains": "DOM-01..DOM-16",
-  "evidence_manifest": "EV-01..EV-18",
-  "aaca_handoff": {
-    "target_system": "AACA",
-    "target_loop_id": "u9d5cRrs1Gw",
-    "invariant_ref": "AND-I12",
-    "blocker_ref": "AND-B16",
-    "independent_evaluator_required": true,
-    "self_certification_forbidden": true
-  }
-}
-```
+- **Schema Canônico do Envelope (PR2 `AND-B15`/`AND-B16`):** [`docs/contracts/android17-homologation-envelope-v0.1.schema.json`](./android17-homologation-envelope-v0.1.schema.json) (`$id`: `https://arkhe.computer/schemas/aos/android17/v0.1/android17-homologation-envelope-v0.1.schema.json`, `additionalProperties: false` em todos os nós de objeto).
+- **Referência Somente Leitura ao Pacote Canônico Arkhe-OS:** `docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json` (propriedade exclusiva do loop `dHi93Ie89Sc`, sob política `READ_ONLY_NO_MUTATION`).
+
+Este contrato validável por máquina substitui o exemplo ilustrativo anterior e impõe estruturalmente (em modo *fail-closed* via `jsonschema.Draft202012Validator`):
+
+| Seção do Envelope | Regras Estruturais Obrigatórias (`android17-homologation-envelope-v0.1.schema.json`) |
+| --- | --- |
+| `envelope_version` / `protocol_id` | Constantes fechadas `arkhe.android17.homologation.envelope.v0.1` e `ARKHE-ANDROID17-HOMOLOGATION-AND-DEVICE-QUALIFICATION-v0.1`. |
+| `aos_homologation_package_ref` | Referência **somente leitura** (`READ_ONLY`, `READ_ONLY_NO_MUTATION`) a `docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json` (`dHi93Ie89Sc`, `AOS-HOMOLOGATION-PACKAGE` / `HOMOLOGATION-REPORT`). |
+| `epistemic_locks` | Fixa `DEVICE_TARGET_NOT_SELECTED`, `HOMOLOGATION_NOT_ESTABLISHED`, `GKI_MODIFICATION_NOT_AUTHORIZED` e `FREEZE_NOT_AUTHORIZED` (rejeita qualquer promoção não verificada). |
+| `target_tuple` | Mantém `selection_state = DEVICE_TARGET_NOT_SELECTED` e `physical_collection_attested = false`, com campos agnósticos de hardware e `avb_key_fingerprint` em SHA-256 não zerado quando preenchido. |
+| `manifest_lock` / `gki_kmi_profile` | Ancora `android17-qpr2-locked.xml` (`AND-B04`) e `gki_unmodified = true` (`AND-B06`). |
+| `recovery_preservation` | Vincula `AND-I07` e `AND-B15` com sinalizadores explícitos para Kill Switch (`P2`) e recuperação sob falha de `system_ext`. |
+| `domains` | Vetor fechado de exatamente **16 itens únicos** cobrindo 1:1 `DOM-01..DOM-16`, com enum fechado de estado (`NOT_RUN`, `COLLECTED`, `VERIFIED_WITHIN_SCOPE`, `INDETERMINATE`), exigindo `evidence_sha256` não nulo em `COLLECTED`/`VERIFIED_WITHIN_SCOPE` e `independent_aaca_verified = true` em `VERIFIED_WITHIN_SCOPE`. |
+| `evidence_manifest` | Vetor fechado de exatamente **18 itens únicos** cobrindo 1:1 `EV-01..EV-18`, com enum fechado de estado (`NOT_RUN`, `COLLECTED`, `VERIFIED_WITHIN_SCOPE`, `INDETERMINATE`) e `artifact_sha256` obrigatório em `COLLECTED`/`VERIFIED_WITHIN_SCOPE`. |
+| `aaca_handoff` | Fixa `target_system = AACA`, `target_loop_id = u9d5cRrs1Gw`, `invariant_ref = AND-I12`, `blocker_ref = AND-B16`, `independent_evaluator_required = true`, `self_certification_forbidden = true`, `self_evaluation_equals_independent_validation = false` e `evaluation_separation_rule = SELF_EVALUATION != INDEPENDENT_VALIDATION`. |
 
 ### 6.3 Matriz de Vinculação de Evidências `EV-01..EV-18` ao Handoff `AACA` (`u9d5cRrs1Gw`)
 

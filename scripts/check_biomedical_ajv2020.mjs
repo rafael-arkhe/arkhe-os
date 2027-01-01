@@ -56,7 +56,7 @@ const SCHEMA_SPECS = [
 // Paridade exata de Camada 1 com Python jsonschema (Draft202012Validator)
 const EXPECTED_THREAT_FIXTURE_L1_VALIDITY = {
   "DD-POS-001": true,
-  "DD-NEG-001": true, // Isola ausência de DNP-03 na Camada 2 (Policy Resolver)
+  "DD-NEG-001": false, // Isola ausência do código universal DNP-06 em L1/L2 (PR #854)
   "DD-NEG-002": false,
   "CT-POS-001": true,
   "CT-NEG-001": false,

@@ -1,0 +1,276 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/qgen/v1/ARKHE-QGEN-MOLECULAR-MODEL-001.schema.json",
+  "title": "ARKHE-QGEN-MOLECULAR-MODEL-001 — Contrato de Dados Canônico MOLECULAR_MODEL (QG-3 / QG-4)",
+  "description": "Contrato normativo fechado em JSON Schema Draft 2020-12 para o objeto de interoperabilidade MOLECULAR_MODEL no domínio QG-3/QG-4 do observatório ARKHE-QGEN. Exige integralmente os 15 campos mínimos obrigatórios com fechamento recursivo (additionalProperties: false), impõe a regra de escala fragmento != cromossomo/célula/organismo em fragment_scope_declaration, exige especificação de espaço ativo e VQE quando aplicável e preserva PHYSICAL_SYNTHESIS_EXECUTION=PROHIBITED e IMPLEMENTATION=NOT_AUTHORIZED.",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-QGEN-MOLECULAR-MODEL-001",
+    "gate": "QG-3",
+    "version": "0.1.0",
+    "epistemic_status": "SPECIFIED",
+    "source_document": "docs/contracts/ARKHE-QGEN-MOLECULAR-SIMULATION-CONTRACT-v0.1.md",
+    "invariants": [
+      "QG3-I01",
+      "QG3-I02",
+      "QG3-I04",
+      "QG3-I05",
+      "QG3-I07",
+      "QG3-I09",
+      "QG3-I10",
+      "QG-I01",
+      "QG-I07"
+    ],
+    "prohibitions": {
+      "PHYSICAL_SYNTHESIS_EXECUTION": "PROHIBITED",
+      "MOLECULAR_SIMULATION": "NOT_AUTHORIZED",
+      "CLASSICAL_BASELINE": "NOT_IMPLEMENTED",
+      "QUANTUM_ADVANTAGE_CLAIM": "PROHIBITED",
+      "IMPLEMENTATION": "NOT_AUTHORIZED",
+      "FREEZE": "NOT_AUTHORIZED"
+    },
+    "boundary_rule": "Contrato fechado MOLECULAR_MODEL (QG-3/QG-4): exige todos os 15 campos mínimos obrigatórios com additionalProperties: false, proíbe extrapolação de fragmento para CHROMOSOME/CELL/ORGANISM, preserva QG-I01 e QG-I07 (correlação != causalidade biológica) e mantém PHYSICAL_SYNTHESIS_EXECUTION=PROHIBITED e IMPLEMENTATION=NOT_AUTHORIZED.",
+    "format_policy": {
+      "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+      "draft_2020_12_annotation_trap_mitigated": true
+    },
+    "immutable_contract_refs": {
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "provenance": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+      "resource": "https://arkhe.computer/schemas/aos/v1/AOS-RESOURCE-001.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "model_id",
+    "schema_version",
+    "fragment_scope_declaration",
+    "atomic_coordinates_xyz_digest",
+    "net_charge",
+    "spin_multiplicity",
+    "basis_set",
+    "method_family",
+    "active_space_spec",
+    "classical_baseline_ref",
+    "hybrid_vqe_spec",
+    "energy_uncertainty_bound",
+    "knowledge_graph_node_ref",
+    "experimental_evidence_status",
+    "model_digest_sha256"
+  ],
+  "properties": {
+    "model_id": {
+      "$ref": "#/$defs/StableIdentifier",
+      "description": "Identificador imutável e único (UUID/URN estável) do modelo molecular."
+    },
+    "schema_version": {
+      "$ref": "#/$defs/Semver",
+      "description": "Versão exata (semver) do contrato MOLECULAR_MODEL aplicada."
+    },
+    "fragment_scope_declaration": {
+      "allOf": [
+        {
+          "type": "string",
+          "minLength": 13,
+          "maxLength": 512,
+          "pattern": "^FRAGMENT_ONLY([: _-].+)?$"
+        },
+        {
+          "not": {
+            "pattern": "([Cc][Hh][Rr][Oo][Mm][Oo][Ss][Oo][Mm][Ee]|[Cc][Rr][Oo][Mm][Oo][Ss][Ss][Oo][Mm][Oo]|[Cc][Ee][Ll][Ll]|[Cc][EeÉé][Ll][Uu][Ll][Aa]|[Oo][Rr][Gg][Aa][Nn][Ii][Ss][Mm][Oo]?)"
+          }
+        }
+      ],
+      "description": "Declaração explícita de escopo restrito a fragmento molecular (proíbe extrapolação para CHROMOSOME, CELL ou ORGANISM)."
+    },
+    "atomic_coordinates_xyz_digest": {
+      "$ref": "#/$defs/Sha256PrefixedDigest",
+      "description": "Digest SHA-256 da geometria atômica 3D (XYZ ou equivalente) do fragmento."
+    },
+    "net_charge": {
+      "type": "integer",
+      "description": "Carga elétrica líquida inteira do fragmento molecular modelado."
+    },
+    "spin_multiplicity": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Multiplicidade de spin (2S + 1 >= 1) consistente com a paridade eletrônica do fragmento."
+    },
+    "basis_set": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Conjunto de funções de base utilizado na discretização do Hamiltoniano eletrônico (ex.: cc-pVDZ, def2-TZVP)."
+    },
+    "method_family": {
+      "type": "string",
+      "enum": [
+        "Hartree-Fock",
+        "DFT",
+        "Coupled Cluster",
+        "VQE"
+      ],
+      "description": "Família metodológica fechada empregada na modelagem do fragmento."
+    },
+    "active_space_spec": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "FULL_SPACE"
+        },
+        {
+          "$ref": "#/$defs/ActiveSpaceSpecObject"
+        }
+      ],
+      "description": "Especificação explícita de espaço ativo (elétrons e orbitais ativos) ou FULL_SPACE."
+    },
+    "classical_baseline_ref": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Referência ao cálculo clássico comparativo (URI/digest ou CLASSICAL_BASELINE=NOT_IMPLEMENTED)."
+    },
+    "hybrid_vqe_spec": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "NOT_APPLICABLE"
+        },
+        {
+          "$ref": "#/$defs/HybridVqeSpecObject"
+        }
+      ],
+      "description": "Especificação completa do circuito híbrido VQE quando method_family == VQE, ou NOT_APPLICABLE em métodos puramente clássicos."
+    },
+    "energy_uncertainty_bound": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Limite explícito de incerteza numérica, de truncamento e/ou estatística com unidade (ex.: ±1.6 mHa, kcal/mol)."
+    },
+    "knowledge_graph_node_ref": {
+      "$ref": "#/$defs/ImmutableUri",
+      "description": "Referência ao nó MOLECULAR_STRUCTURE tipado no Cross-Domain Knowledge Graph (QG-I01)."
+    },
+    "experimental_evidence_status": {
+      "type": "string",
+      "enum": [
+        "NONE",
+        "CORRELATIONAL_ONLY",
+        "INDEPENDENTLY_VERIFIED"
+      ],
+      "description": "Estado epistêmico explícito da evidência experimental independente (QG-I07)."
+    },
+    "model_digest_sha256": {
+      "$ref": "#/$defs/Sha256PrefixedDigest",
+      "description": "Digest criptográfico SHA-256 canônico do pacote completo MOLECULAR_MODEL."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "method_family": {
+            "const": "VQE"
+          }
+        },
+        "required": [
+          "method_family"
+        ]
+      },
+      "then": {
+        "properties": {
+          "active_space_spec": {
+            "$ref": "#/$defs/ActiveSpaceSpecObject"
+          },
+          "hybrid_vqe_spec": {
+            "$ref": "#/$defs/HybridVqeSpecObject"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "StableIdentifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[A-Za-z0-9._:/-]+$"
+    },
+    "Semver": {
+      "type": "string",
+      "minLength": 5,
+      "maxLength": 64,
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([+-][A-Za-z0-9.-]+)?$"
+    },
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": ".*\\S.*"
+    },
+    "ImmutableUri": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 512,
+      "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:[^\\s]+$"
+    },
+    "Sha256PrefixedDigest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "ActiveSpaceSpecObject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "active_electrons",
+        "active_orbitals"
+      ],
+      "properties": {
+        "active_electrons": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "active_orbitals": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "selection_criterion": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "truncation_error_bound": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "effective_hamiltonian_ref": {
+          "$ref": "#/$defs/NonEmptyString"
+        }
+      }
+    },
+    "HybridVqeSpecObject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ansatz",
+        "mapping",
+        "shots"
+      ],
+      "properties": {
+        "ansatz": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "mapping": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "shots": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "circuit_depth": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "noise_model_ref": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "optimizer": {
+          "$ref": "#/$defs/NonEmptyString"
+        }
+      }
+    }
+  }
+}

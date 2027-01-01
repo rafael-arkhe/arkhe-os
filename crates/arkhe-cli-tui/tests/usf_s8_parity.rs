@@ -748,23 +748,27 @@ fn s8_agi_contract_enforces_fail_closed_epistemic_actiongate_modelregistry_and_j
         AgiEpistemicStatus::Hold
     );
 
-    // 3. ActionGate G1–G4 bloqueia fail-closed em SAFETY_VETO, consent_scope ausente, tau != VERIFIED e Freeze Gate
+    // 3. ActionGate G0–G5 bloqueia fail-closed em SAFETY_VETO, G0 (OpenAC+/PQC), consent_scope, tau != VERIFIED, Freeze Gate e G5 (TEE/ZK)
     let veto_decision = evaluate_action_gate_dispatch(&ActionGateDispatchRequest {
         action_id: "act-veto".to_string(),
+        openac_pqc_verified: true,
         consent_scope: Some("lgpd.audit.read".to_string()),
         safety_veto_active: true,
         epistemic_status: AgiEpistemicStatus::Verified,
         freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
+        canary_tee_zk_verified: true,
     });
     assert!(veto_decision.blocked);
     assert_eq!(veto_decision.verdict, ActionGateDispatchVerdict::SafetyVeto);
 
     let no_consent = evaluate_action_gate_dispatch(&ActionGateDispatchRequest {
         action_id: "act-no-consent".to_string(),
+        openac_pqc_verified: true,
         consent_scope: None,
         safety_veto_active: false,
         epistemic_status: AgiEpistemicStatus::Verified,
         freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
+        canary_tee_zk_verified: true,
     });
     assert!(no_consent.blocked);
     assert_eq!(
@@ -774,10 +778,12 @@ fn s8_agi_contract_enforces_fail_closed_epistemic_actiongate_modelregistry_and_j
 
     let freeze_blocked = evaluate_action_gate_dispatch(&ActionGateDispatchRequest {
         action_id: "act-freeze".to_string(),
+        openac_pqc_verified: true,
         consent_scope: Some("lgpd.audit.read".to_string()),
         safety_veto_active: false,
         epistemic_status: AgiEpistemicStatus::Verified,
         freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
+        canary_tee_zk_verified: true,
     });
     assert!(freeze_blocked.blocked);
     assert_eq!(
@@ -914,7 +920,7 @@ fn s8_agi_four_subviews_navigation_filtering_empty_state_and_normative_gates() {
         (
             UsfAgiSubView::ExecutionContainment,
             "ACTIONGATE-G0-G5",
-            "SAFETY_VETO",
+            "Virtax / Firecracker",
         ),
         (
             UsfAgiSubView::EvaluationFormalProofs,
@@ -997,8 +1003,9 @@ fn s8_agi_four_interactive_modals_fail_closed_validation_confirm_and_esc_close()
     );
     handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('a')));
 
-    // 1. Modal de Despacho / Simulação ActionGate G1–G4 ('t'):
-    // 1a) Por padrão, dispatch_consent_scope é None -> REJECTED_INDETERMINATE sem fabricação
+    // 1. Modal de Despacho / Simulação ActionGate G0–G5 ('t'):
+    // 1a) Por padrão, openac_pqc_verified=false e dispatch_consent_scope=None -> REJECTED_INDETERMINATE em G0 (G_FAIL)
+    assert!(!app.usf.agi.openac_pqc_verified);
     assert!(app.usf.agi.dispatch_consent_scope.is_none());
     handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('t')));
     assert!(app.show_detail);
@@ -1014,13 +1021,16 @@ fn s8_agi_four_interactive_modals_fail_closed_validation_confirm_and_esc_close()
             .map(|d| d.verdict),
         Some(ActionGateDispatchVerdict::RejectedIndeterminate)
     );
-    let ag_missing_consent = render_frame(160, 36, &mut app, &infer, &data, Locale::PtBr);
+    assert_eq!(app.usf.agi.fail_hold_queue.len(), 1);
+    let ag_missing_consent = render_frame(160, 42, &mut app, &infer, &data, Locale::PtBr);
     assert!(ag_missing_consent.contains("agi-dispatch-action"));
     assert!(ag_missing_consent.contains("ACTIONGATE G0–G5"));
     assert!(ag_missing_consent.contains("G0 · OpenAC+"));
     assert!(ag_missing_consent.contains("G5 · TEE / ZK"));
     assert!(ag_missing_consent.contains("G_FAIL / Hold"));
     assert!(ag_missing_consent.contains("REJECTED_INDETERMINATE"));
+    assert!(ag_missing_consent.contains("G_FAIL"));
+    assert!(ag_missing_consent.contains("Virtax / Firecracker"));
     assert!(ag_missing_consent.contains("G0"));
     assert!(ag_missing_consent.contains("G5"));
     assert!(ag_missing_consent.contains("Virtax"));
@@ -1032,7 +1042,8 @@ fn s8_agi_four_interactive_modals_fail_closed_validation_confirm_and_esc_close()
     handle_key(&mut app, &mut infer, &data, key(KeyCode::Esc));
     assert!(!app.show_detail);
 
-    // 1b) Com consent_scope presente e calibração medida -> ainda bloqueado fail-closed por Freeze Gate: NOT_AUTHORIZED
+    // 1b) Com OpenAC+/PQC verificado, consent_scope presente e calibração medida -> bloqueado fail-closed em G4 por Freeze Gate: NOT_AUTHORIZED
+    app.usf.agi.openac_pqc_verified = true;
     app.usf.agi.dispatch_consent_scope = Some("lgpd.audit.read".to_string());
     app.usf.agi.calibration_ece_bp = Some(150);
     app.usf.agi.calibration_brier_bp = Some(180);
@@ -1049,7 +1060,7 @@ fn s8_agi_four_interactive_modals_fail_closed_validation_confirm_and_esc_close()
         !app.usf.agi.hold_queue.is_empty(),
         "decisão bloqueada deve popular a fila dedicada G_FAIL / Hold"
     );
-    let ag_freeze = render_frame(160, 36, &mut app, &infer, &data, Locale::PtBr);
+    let ag_freeze = render_frame(160, 42, &mut app, &infer, &data, Locale::PtBr);
     assert!(ag_freeze.contains("BLOCKED_FREEZE_GATE"));
     handle_key(&mut app, &mut infer, &data, key(KeyCode::Esc));
     assert!(!app.show_detail);

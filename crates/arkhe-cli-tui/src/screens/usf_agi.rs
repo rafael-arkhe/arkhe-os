@@ -17,16 +17,17 @@ use crate::screens::usf_agi_contract::{
     canonical_split_artifacts, evaluate_action_gate_dispatch, evaluate_action_gate_funnel,
     evaluate_agi_epistemic_status, evaluate_containment_request, evaluate_model_registry_action,
     hold_queue_entry_from_decision, validate_agi_jcs_payload, ActionGateDispatchDecision,
-    ActionGateDispatchRequest, ActionGateStageStatus, AgiAuditReadinessSummary, AgiCatalogItem,
-    AgiContainmentDecision, AgiContainmentOperation, AgiContainmentRequest, AgiEpistemicStatus,
-    CommandPaletteEntry, ContainmentStage, DpgS1Telemetry, HoldQueueEntry,
-    ModelPromotionTwoStepState, ModelRegistryActionDecision, ModelRegistryActionRequest,
-    ModelRegistryOperation, P2pFabricState, SplitArtifactItem, UsfAgiJcsExportPayload,
-    UsfAgiJcsExporter, UsfAgiModalKind, UsfAgiSubView, VirtaxFirecrackerTelemetry,
-    WorkerSuspensionState, WormGraphCausalNode, CANONICAL_AGI_ITEMS,
-    CANONICAL_COMMAND_PALETTE_ENTRIES, CANONICAL_WORMGRAPH_CAUSAL_TIMELINE,
-    DEFAULT_MAX_CALIBRATION_ECE_BP, SYMMETRIC_NAT_HOLE_PUNCH_LIMIT, USF_AGI_JCS_EXPORT_SCHEMA_V1,
-    USF_EPISTEMIC_SEPARATION_NOTICE, USF_LOCAL_BITLLM_ENDPOINT, USF_NATIVE_NODE_LABEL,
+    ActionGateDispatchRequest, ActionGateHoldQueueEntry, ActionGateStageStatus,
+    AgiAuditReadinessSummary, AgiCatalogItem, AgiContainmentDecision, AgiContainmentOperation,
+    AgiContainmentRequest, AgiEpistemicStatus, CommandPaletteEntry, ContainmentStage,
+    DpgS1Telemetry, HoldQueueEntry, ModelPromotionTwoStepState, ModelRegistryActionDecision,
+    ModelRegistryActionRequest, ModelRegistryOperation, P2pFabricState, SplitArtifactItem,
+    UsfAgiJcsExportPayload, UsfAgiJcsExporter, UsfAgiModalKind, UsfAgiSubView,
+    VirtaxFirecrackerSummary, VirtaxFirecrackerTelemetry, WorkerSuspensionState,
+    WormGraphCausalNode, CANONICAL_AGI_ITEMS, CANONICAL_COMMAND_PALETTE_ENTRIES,
+    CANONICAL_WORMGRAPH_CAUSAL_TIMELINE, DEFAULT_MAX_CALIBRATION_ECE_BP,
+    SYMMETRIC_NAT_HOLE_PUNCH_LIMIT, USF_AGI_JCS_EXPORT_SCHEMA_V1, USF_EPISTEMIC_SEPARATION_NOTICE,
+    USF_LOCAL_BITLLM_ENDPOINT, USF_NATIVE_NODE_LABEL,
 };
 use crate::screens::usf_contract::{
     TelemetryEvaluation, TelemetryFreshnessStatus, UsfJcsExportArtifact, UsfJcsExportError,
@@ -123,6 +124,8 @@ pub struct UsfAgiState {
     pub acal_degraded: bool,
     pub calibration_ece_bp: Option<u32>,
     pub calibration_brier_bp: Option<u32>,
+    pub openac_pqc_verified: bool,
+    pub canary_tee_zk_verified: bool,
     pub dispatch_consent_scope: Option<String>,
     pub safety_veto_active: bool,
     pub dpg_s1: DpgS1Telemetry,
@@ -130,6 +133,8 @@ pub struct UsfAgiState {
     pub audit_readiness: AgiAuditReadinessSummary,
     pub p2p_fabric: P2pFabricState,
     pub last_dispatch_decision: Option<ActionGateDispatchDecision>,
+    pub fail_hold_queue: Vec<ActionGateHoldQueueEntry>,
+    pub virtax_firecracker: VirtaxFirecrackerSummary,
     pub last_model_registry_decision: Option<ModelRegistryActionDecision>,
     pub containment_executions: usize,
     pub last_containment_summary: Option<String>,
@@ -167,6 +172,8 @@ impl UsfAgiState {
             acal_degraded: false,
             calibration_ece_bp: None,
             calibration_brier_bp: None,
+            openac_pqc_verified: false,
+            canary_tee_zk_verified: false,
             dispatch_consent_scope: None,
             safety_veto_active: false,
             dpg_s1: DpgS1Telemetry::default(),
@@ -174,6 +181,8 @@ impl UsfAgiState {
             audit_readiness: AgiAuditReadinessSummary::default(),
             p2p_fabric: P2pFabricState::honest_default(),
             last_dispatch_decision: None,
+            fail_hold_queue: Vec::new(),
+            virtax_firecracker: VirtaxFirecrackerSummary::fail_closed_default(),
             last_model_registry_decision: None,
             containment_executions: 0,
             last_containment_summary: None,
@@ -294,10 +303,12 @@ impl UsfAgiState {
         let tau = self.epistemic_status(telemetry);
         evaluate_action_gate_funnel(&ActionGateDispatchRequest {
             action_id: format!("agi-dispatch-{:02}", self.active_view.index() + 1),
+            openac_pqc_verified: self.openac_pqc_verified,
             consent_scope: self.dispatch_consent_scope.clone(),
             safety_veto_active: self.safety_veto_active,
             epistemic_status: tau,
             freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
+            canary_tee_zk_verified: self.canary_tee_zk_verified,
         })
     }
 
@@ -456,14 +467,23 @@ impl UsfAgiState {
         telemetry: &TelemetryEvaluation,
     ) -> ActionGateDispatchDecision {
         let tau = self.epistemic_status(telemetry);
+        let action_id = format!("agi-dispatch-{:02}", self.active_view.index() + 1);
         let req = ActionGateDispatchRequest {
-            action_id: format!("agi-dispatch-{:02}", self.active_view.index() + 1),
+            action_id: action_id.clone(),
+            openac_pqc_verified: self.openac_pqc_verified,
             consent_scope: self.dispatch_consent_scope.clone(),
             safety_veto_active: self.safety_veto_active,
             epistemic_status: tau,
             freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
+            canary_tee_zk_verified: self.canary_tee_zk_verified,
         };
         let decision = evaluate_action_gate_dispatch(&req);
+        let queue_entry = decision.to_hold_queue_entry(format!(
+            "Q-{}-{:02}",
+            decision.failed_gate_id.code(),
+            self.fail_hold_queue.len() + 1
+        ));
+        self.fail_hold_queue.push(queue_entry);
         if decision.blocked {
             let entry = hold_queue_entry_from_decision(
                 &req.action_id,
@@ -777,8 +797,8 @@ pub fn render_agi_subview(
             let funnel = agi.evaluate_funnel_now(telemetry);
             let passed_stages = funnel.iter().filter(|s| s.passed).count();
             format!(
-                "Funil ActionGate G0..G5 + G_FAIL ({passed_stages}/6 ok) · ActionGate G0–G5 · G_FAIL/Hold ({}) · Virtax {} ({}/{}MiB · rede:{}) · Contenção ({}) · {}",
-                agi.hold_queue.len(),
+                "Funil ActionGate G0..G5 + G_FAIL ({passed_stages}/6 ok) · ActionGate G0–G5 · Fila G_FAIL/Hold ({}) · Virtax/Firecracker: {} ({}/{}MiB · rede:{}) · Contenção ({}) · {} · [t] agi-dispatch-action",
+                agi.fail_hold_queue.len().max(agi.hold_queue.len()),
                 agi.virtax_telemetry.microvm_id,
                 agi.virtax_telemetry.memory_mb,
                 agi.virtax_telemetry.memory_limit_mb,
@@ -973,10 +993,12 @@ pub fn render_agi_modal(
             let decision = agi.last_dispatch_decision.clone().unwrap_or_else(|| {
                 evaluate_action_gate_dispatch(&ActionGateDispatchRequest {
                     action_id: format!("agi-dispatch-{:02}", agi.active_view.index() + 1),
+                    openac_pqc_verified: agi.openac_pqc_verified,
                     consent_scope: agi.dispatch_consent_scope.clone(),
                     safety_veto_active: agi.safety_veto_active,
                     epistemic_status: tau,
                     freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
+                    canary_tee_zk_verified: agi.canary_tee_zk_verified,
                 })
             });
             let funnel = agi.evaluate_funnel_now(telemetry);
@@ -1012,8 +1034,26 @@ pub fn render_agi_modal(
                 )));
             }
             lines.push(Line::from(format!(
-                "Fila G_FAIL / Hold:   {} entrada(s) · Virtax {} ({}/{}MiB · rede:{})",
-                agi.hold_queue.len(),
+                "  • consent_scope (LGPD): {consent_label} · SAFETY_VETO={} · OpenAC+/PQC={} · TEE/ZK={}",
+                if agi.safety_veto_active {
+                    "ATIVO"
+                } else {
+                    "ARMADO"
+                },
+                if agi.openac_pqc_verified {
+                    "VERIFICADO"
+                } else {
+                    "AUSENTE"
+                },
+                if agi.canary_tee_zk_verified {
+                    "VERIFICADO"
+                } else {
+                    "AUSENTE"
+                }
+            )));
+            lines.push(Line::from(format!(
+                "Fila G_FAIL / Hold:   {} entrada(s) · Virtax / Firecracker: {} ({}/{}MiB · rede:{} · microVMs={} · snaps={} · jailer={})",
+                agi.fail_hold_queue.len().max(agi.hold_queue.len()),
                 agi.virtax_telemetry.microvm_id,
                 agi.virtax_telemetry.memory_mb,
                 agi.virtax_telemetry.memory_limit_mb,
@@ -1021,12 +1061,21 @@ pub fn render_agi_modal(
                     "BLOQUEADA (fail-closed)"
                 } else {
                     "NÃO ISOLADA"
+                },
+                agi.virtax_firecracker.active_microvms,
+                agi.virtax_firecracker.snapshots_count,
+                if agi.virtax_firecracker.jailer_enforced {
+                    "ATIVO"
+                } else {
+                    "AUSENTE"
                 }
             )));
             lines.push(Line::from(format!(
-                "Veredito Fail-Closed: {} (bloqueado={}) · Portão: {}",
+                "Veredito Fail-Closed: {} · Fila: {} (bloqueado={}) · Portão: {} ({})",
                 decision.verdict.code(),
+                decision.queue_state.code(),
                 if decision.blocked { "SIM" } else { "NÃO" },
+                decision.failed_gate_id.code(),
                 decision.failed_gate
             )));
             let trace_summary: String = decision

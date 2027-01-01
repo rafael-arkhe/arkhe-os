@@ -10926,12 +10926,14 @@ fn validate_ucf_semantic_arbitration_epistemic_locks(
     }
 
     if psdl_schema.pointer("/x-aos-contract/deferred_fragments/range")
-        != Some(&json!("PSDL-T001..T012"))
+        != Some(&json!("PSDL-T001..T052"))
+        || psdl_schema.pointer("/x-aos-contract/deferred_fragments/range")
+            != arch.pointer("/reconciled_fixture_coverage/range")
         || psdl_schema.pointer("/x-aos-contract/deferred_fragments/status")
             != Some(&json!("EXECUTED_VERIFIED_IN_CI"))
     {
         return Err(
-            "ARKHE-OS-PSDL-SCHEMA-v0.1 deve declarar deferred_fragments.status=EXECUTED_VERIFIED_IN_CI para PSDL-T001..T012"
+            "ARKHE-OS-PSDL-SCHEMA-v0.1 deve declarar deferred_fragments.status=EXECUTED_VERIFIED_IN_CI para PSDL-T001..T052 em paridade com reconciled_fixture_coverage.range"
                 .into(),
         );
     }

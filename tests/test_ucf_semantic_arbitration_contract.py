@@ -252,6 +252,32 @@ def _serialize_jcs(value: Any) -> str:
     raise TypeError(f"tipo JSON não suportado em AOS-JSON-C14N-1: {type(value)}")
 
 
+def _assert_psdl_architecture_range_parity(
+    psdl_schema: dict[str, Any],
+    arch: dict[str, Any],
+) -> None:
+    """Exige paridade exata entre deferred_fragments.range (PSDL) e reconciled_fixture_coverage.range (Arquitetura)."""
+    deferred = psdl_schema["x-aos-contract"]["deferred_fragments"]
+    cov = arch["reconciled_fixture_coverage"]
+    _require(
+        deferred["range"] == "PSDL-T001..T052",
+        f"deferred_fragments.range esperado 'PSDL-T001..T052', obtido {deferred['range']!r}",
+    )
+    _require(
+        deferred["status"] == "EXECUTED_VERIFIED_IN_CI",
+        f"deferred_fragments.status esperado 'EXECUTED_VERIFIED_IN_CI', obtido {deferred['status']!r}",
+    )
+    _require(
+        deferred["status"] != "NOT_RUN",
+        "deferred_fragments.status não pode declarar flag obsoleta NOT_RUN",
+    )
+    _require(
+        deferred["range"] == cov["range"],
+        f"FAIL_CLOSED: divergência entre deferred_fragments.range ({deferred['range']!r}) "
+        f"e reconciled_fixture_coverage.range ({cov['range']!r})",
+    )
+
+
 def compute_aos_c14n_digest(doc: dict[str, Any], excluded_fields: list[str]) -> str:
     """Calcula SHA-256 sobre AOS-JSON-C14N-1 excluindo estritamente `excluded_fields`."""
     stripped = {k: v for k, v in doc.items() if k not in excluded_fields}
@@ -401,16 +427,8 @@ def test_schemas_are_valid_draft_2020_12_and_closed() -> None:
         )
 
     psdl_schema = _load_json(PSDL_SCHEMA_PATH)
-    deferred = psdl_schema["x-aos-contract"]["deferred_fragments"]
-    _require(
-        deferred["range"] == "PSDL-T001..T012",
-        f"deferred_fragments.range inesperado: {deferred['range']!r}",
-    )
-    _require(
-        deferred["status"] == "EXECUTED_VERIFIED_IN_CI",
-        f"deferred_fragments.status inesperado: {deferred['status']!r}",
-    )
-    _require(deferred["status"] != "NOT_RUN", "deferred_fragments.status não pode ser NOT_RUN")
+    arch = _load_json(ARCH_PATH)
+    _assert_psdl_architecture_range_parity(psdl_schema, arch)
 
     arb_schema = _load_json(ARB_SCHEMA_PATH)
     res_enum = arb_schema["$defs"]["ContradictionEntry"]["properties"]["resolution_state"]["enum"]
@@ -643,6 +661,7 @@ def test_semantic_arbitration_architecture_v1_0_contract() -> None:
     _require(ARCH_PATH.is_file(), f"arquitetura normativa ausente: {ARCH_PATH}")
     arch = _load_json(ARCH_PATH)
     fixtures = _load_json(FIXTURES_PATH)
+    psdl_schema = _load_json(PSDL_SCHEMA_PATH)
 
     _require(
         arch["architecture_id"] == "ARKHE-OS-UCF-SEMANTIC-ARBITRATION-ARCHITECTURE-v1.0",
@@ -720,6 +739,18 @@ def test_semantic_arbitration_architecture_v1_0_contract() -> None:
         f"catalog_cross_reference_count inesperado: {cov['catalog_cross_reference_count']!r}",
     )
 
+    # Paridade normativa entre PSDL schema e arquitetura + guarda negativa contra divergência
+    _assert_psdl_architecture_range_parity(psdl_schema, arch)
+    drifted_psdl = copy.deepcopy(psdl_schema)
+    drifted_psdl["x-aos-contract"]["deferred_fragments"]["range"] = "PSDL-T001..T012"
+    with pytest.raises(AssertionError, match="PSDL-T001\\.\\.T052"):
+        _assert_psdl_architecture_range_parity(drifted_psdl, arch)
+
+    drifted_arch = copy.deepcopy(arch)
+    drifted_arch["reconciled_fixture_coverage"]["range"] = "PSDL-T001..T012"
+    with pytest.raises(AssertionError, match="divergência entre deferred_fragments\\.range"):
+        _assert_psdl_architecture_range_parity(psdl_schema, drifted_arch)
+
 
 def test_arbitration_record_fixture_digest_and_ed25519_signature() -> None:
     """Valida ArbitrationRecords (ED25519 pré-2028, ML_DSA_65 e HYBRID_ED25519_ML_DSA_65), record_digest e assinaturas."""
@@ -727,8 +758,10 @@ def test_arbitration_record_fixture_digest_and_ed25519_signature() -> None:
     arb_validator = _build_validator(arb_schema)
     excluded = arb_schema["x-aos-contract"]["digest_contract"]["excluded_fields"]
     fixtures = _load_json(FIXTURES_PATH)
+    catalog = _load_json(CATALOG_PATH)
 
     psds_by_id = {p["psd_id"]: p for p in fixtures["positive_psds"]}
+    catalog_by_pid = {p["protocol_id"]: p for p in catalog["protocols"]}
     records = fixtures["arbitration_record_fixtures"]
     _require(
         len(records) == 3,
@@ -751,17 +784,34 @@ def test_arbitration_record_fixture_digest_and_ed25519_signature() -> None:
         errors = list(arb_validator.iter_errors(record))
         _require(not errors, f"{rec_id} inválido: {[e.message for e in errors]}")
 
-        # Referência imutável à PSD (H-SA-I02)
+        # Referência imutável à PSD (H-SA-I02) incluindo psd_version alinhada ao Catálogo UCF
         ref = record["psd_ref"]
         target_psd = psds_by_id[ref["psd_id"]]
+        target_catalog_rec = catalog_by_pid[ref["protocol_id"]]
         _require(
             ref["protocol_id"] == target_psd["protocol_id"],
             f"psd_ref.protocol_id divergente em {rec_id}: "
             f"{ref['protocol_id']!r} != {target_psd['protocol_id']!r}",
         )
         _require(
+            ref["psd_version"] == target_catalog_rec["psd_ref"]["psd_version"],
+            f"psd_ref.psd_version diverge do Catálogo UCF em {rec_id}",
+        )
+        _require(
             ref["declaration_digest"] == target_psd["declaration_digest"],
             f"psd_ref.declaration_digest divergente da PSD alvo em {rec_id}",
+        )
+        _require(
+            isinstance(record["native_state"], str) and bool(record["native_state"].strip()),
+            f"native_state obrigatório deve ser string não vazia em {rec_id}",
+        )
+        _require(
+            record["telemetry_timeout"] is False,
+            f"{rec_id} deve declarar telemetry_timeout=false",
+        )
+        _require(
+            record["evaluation_complete"] is True,
+            f"{rec_id} deve declarar evaluation_complete=true",
         )
 
         # Recomputação determinística de record_digest
@@ -949,12 +999,24 @@ def test_psdl_and_arbitration_record_h_sa_i01_i12_fail_closed() -> None:
         "H-SA-I01 deve rejeitar promoted_to_verified=true em PSDL",
     )
 
-    # H-SA-I02: psd_ref imutável obrigatório com declaration_digest
+    # H-SA-I02: psd_ref imutável obrigatório com declaration_digest e psd_version
     m_i02 = copy.deepcopy(base_arb)
     del m_i02["psd_ref"]["declaration_digest"]
     _require(
         bool(list(arb_validator.iter_errors(m_i02))),
         "H-SA-I02 deve exigir psd_ref.declaration_digest",
+    )
+    m_i02_ver = copy.deepcopy(base_arb)
+    del m_i02_ver["psd_ref"]["psd_version"]
+    _require(
+        bool(list(arb_validator.iter_errors(m_i02_ver))),
+        "H-SA-I02 deve exigir psd_ref.psd_version",
+    )
+    m_i02_bad_ver = copy.deepcopy(base_arb)
+    m_i02_bad_ver["psd_ref"]["psd_version"] = "not-a-semver"
+    _require(
+        bool(list(arb_validator.iter_errors(m_i02_bad_ver))),
+        "H-SA-I02 deve rejeitar psd_ref.psd_version fora do padrão SemVer",
     )
 
     # H-SA-I03: ausência ou esvaziamento de does_not_prove
@@ -971,7 +1033,7 @@ def test_psdl_and_arbitration_record_h_sa_i01_i12_fail_closed() -> None:
         "H-SA-I03 deve rejeitar does_not_prove vazio",
     )
 
-    # H-SA-I04: timeout_state deve permanecer UNCONFIRMED e blind_retry_permitted=false
+    # H-SA-I04: timeout_state deve permanecer UNCONFIRMED, blind_retry_permitted=false e native_state obrigatório
     m_i04_timeout = copy.deepcopy(base_psd)
     m_i04_timeout["semantic_claims"]["timeout_state"] = "CONFIRMED"
     _require(
@@ -983,6 +1045,18 @@ def test_psdl_and_arbitration_record_h_sa_i01_i12_fail_closed() -> None:
     _require(
         bool(list(psdl_validator.iter_errors(m_i04_retry))),
         "H-SA-I04 deve rejeitar blind_retry_permitted=true",
+    )
+    m_i04_missing_native = copy.deepcopy(base_arb)
+    del m_i04_missing_native["native_state"]
+    _require(
+        bool(list(arb_validator.iter_errors(m_i04_missing_native))),
+        "H-SA-I04..I05 deve rejeitar ArbitrationRecord sem native_state",
+    )
+    m_i04_blank_native = copy.deepcopy(base_arb)
+    m_i04_blank_native["native_state"] = "   "
+    _require(
+        bool(list(arb_validator.iter_errors(m_i04_blank_native))),
+        "H-SA-I04..I05 deve rejeitar native_state vazio ou só espaços",
     )
 
     # H-SA-I05: promoted_to_verified: true proibido em ArbitrationRecord
@@ -1035,7 +1109,7 @@ def test_psdl_and_arbitration_record_h_sa_i01_i12_fail_closed() -> None:
         "H-SA-I08 deve rejeitar campo authority_grant",
     )
 
-    # H-SA-I10: INSUFFICIENT_EVALUATION impõe desfecho fail-closed
+    # H-SA-I10: INSUFFICIENT_EVALUATION, telemetry_timeout=true e evaluation_complete=false impõem desfecho fail-closed
     m_i10_bad = copy.deepcopy(base_arb)
     m_i10_bad["evaluation_status"] = "INSUFFICIENT_EVALUATION"
     m_i10_bad["arbitration_outcome"] = "CONTESTED"
@@ -1049,6 +1123,62 @@ def test_psdl_and_arbitration_record_h_sa_i01_i12_fail_closed() -> None:
     _require(
         not list(arb_validator.iter_errors(m_i10_valid)),
         "H-SA-I10 deve aceitar INSUFFICIENT_EVALUATION com desfecho fail-closed",
+    )
+
+    # Base sem contradições para provar que a rejeição decorre estritamente de telemetry_timeout/evaluation_complete
+    clean_consensus = copy.deepcopy(base_arb)
+    clean_consensus["contradiction_ledger"] = []
+    clean_consensus["arbitration_outcome"] = "CONSENSUS"
+    clean_consensus["evaluation_status"] = "SUFFICIENT_EVALUATION"
+    clean_consensus["telemetry_timeout"] = False
+    clean_consensus["evaluation_complete"] = True
+    _require(
+        not list(arb_validator.iter_errors(clean_consensus)),
+        "baseline limpo com CONSENSUS, telemetry_timeout=false e evaluation_complete=true deve ser aceito",
+    )
+
+    m_timeout_consensus = copy.deepcopy(clean_consensus)
+    m_timeout_consensus["telemetry_timeout"] = True
+    _require(
+        bool(list(arb_validator.iter_errors(m_timeout_consensus))),
+        "telemetry_timeout=true com arbitration_outcome=CONSENSUS deve ser rejeitado fail-closed",
+    )
+    m_timeout_sufficient = copy.deepcopy(clean_consensus)
+    m_timeout_sufficient["telemetry_timeout"] = True
+    m_timeout_sufficient["arbitration_outcome"] = "INSUFFICIENT_EVALUATION"
+    _require(
+        bool(list(arb_validator.iter_errors(m_timeout_sufficient))),
+        "telemetry_timeout=true com evaluation_status=SUFFICIENT_EVALUATION deve ser rejeitado fail-closed",
+    )
+    m_timeout_valid = copy.deepcopy(clean_consensus)
+    m_timeout_valid["telemetry_timeout"] = True
+    m_timeout_valid["evaluation_status"] = "INSUFFICIENT_EVALUATION"
+    m_timeout_valid["arbitration_outcome"] = "INSUFFICIENT_EVALUATION"
+    _require(
+        not list(arb_validator.iter_errors(m_timeout_valid)),
+        "telemetry_timeout=true com evaluation_status=INSUFFICIENT_EVALUATION e desfecho fail-closed deve ser aceito",
+    )
+
+    m_incomplete_consensus = copy.deepcopy(clean_consensus)
+    m_incomplete_consensus["evaluation_complete"] = False
+    _require(
+        bool(list(arb_validator.iter_errors(m_incomplete_consensus))),
+        "evaluation_complete=false com arbitration_outcome=CONSENSUS deve ser rejeitado fail-closed",
+    )
+    m_incomplete_sufficient = copy.deepcopy(clean_consensus)
+    m_incomplete_sufficient["evaluation_complete"] = False
+    m_incomplete_sufficient["arbitration_outcome"] = "REJECTED_FAIL_CLOSED"
+    _require(
+        bool(list(arb_validator.iter_errors(m_incomplete_sufficient))),
+        "evaluation_complete=false com evaluation_status=SUFFICIENT_EVALUATION deve ser rejeitado fail-closed",
+    )
+    m_incomplete_valid = copy.deepcopy(clean_consensus)
+    m_incomplete_valid["evaluation_complete"] = False
+    m_incomplete_valid["evaluation_status"] = "INSUFFICIENT_EVALUATION"
+    m_incomplete_valid["arbitration_outcome"] = "REJECTED_FAIL_CLOSED"
+    _require(
+        not list(arb_validator.iter_errors(m_incomplete_valid)),
+        "evaluation_complete=false com evaluation_status=INSUFFICIENT_EVALUATION e REJECTED_FAIL_CLOSED deve ser aceito",
     )
 
     # H-SA-I11: política fail-closed de avaliação em PSDL não pode ser relaxada

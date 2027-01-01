@@ -25,7 +25,8 @@
       "docs/contracts/AOS-RECOVERY-001.schema.json",
       "docs/contracts/AOS-IDENTITY-BINDING-001.schema.json",
       "docs/contracts/AOS-BOOT-001.schema.json",
-      "docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json"
+      "docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json",
+      "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
     ],
     "consumer_guard_test": "tests/test_android17_cross_contract_id_registry.py"
   },

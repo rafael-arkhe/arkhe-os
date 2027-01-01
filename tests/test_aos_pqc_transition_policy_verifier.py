@@ -1,0 +1,392 @@
+"""Suíte de testes consumidora fail-closed para `scripts/verify_aos_pqc_transition_policy.py`.
+
+Valida o verificador CLI determinístico offline de `AOS-PQC-TRANSITION-POLICY-v0.1`:
+- execução em `python3 -O` (`--check-schema`, `--self-test` determinístico, `--evaluation`) e
+  ausência mecânica de instruções `assert` no verificador;
+- validação contra `docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json` (Draft 2020-12
+  fechado) e paridade estrita com `docs/contracts/AOS-JSON-C14N-1-PROFILE.json`
+  (`PROFILE_PARITY_DRIFT`);
+- rejeição de `Ed25519` isolado em `sign` para `evaluated_date >= 2028-01-01`
+  (`ED25519_SIGN_DISALLOWED_POST_2028`);
+- rejeição de `Ed25519` isolado em `verify` pós-corte sem `legacy-use` / `legacy_provenance` ou
+  com `origin_signed_date >= 2028-01-01` (`ED25519_VERIFY_REQUIRES_LEGACY_PROVENANCE`,
+  `ED25519_LEGACY_PROVENANCE_POST_CUTOFF_INVALID`);
+- rejeição de qualquer remoção ou promoção das travas `IMPLEMENTATION = NOT_AUTHORIZED` e
+  `FREEZE = NOT_AUTHORIZED` (`EPISTEMIC_PROMOTION_FORBIDDEN`);
+- guarda de integração obrigatória em `.github/workflows/contracts-guard.yml`.
+"""
+
+from __future__ import annotations
+
+import ast
+import copy
+import json
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS_DIR = REPO_ROOT / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import verify_aos_pqc_transition_policy as verifier  # noqa: E402
+
+SCRIPT_PATH = REPO_ROOT / "scripts/verify_aos_pqc_transition_policy.py"
+SCHEMA_PATH = REPO_ROOT / verifier.DEFAULT_SCHEMA_REL
+C14N_PROFILE_PATH = REPO_ROOT / verifier.DEFAULT_C14N_PROFILE_REL
+DOC_PATH = REPO_ROOT / verifier.DEFAULT_DOC_REL
+WORKFLOW_PATH = REPO_ROOT / ".github/workflows/contracts-guard.yml"
+
+
+def _load_canonical_artifacts() -> tuple[dict[str, Any], str, dict[str, Any], str, str, str]:
+    schema, schema_sha = verifier.load_strict_json_file(SCHEMA_PATH)
+    c14n_profile, c14n_sha = verifier.load_strict_json_file(C14N_PROFILE_PATH)
+    doc_content, doc_sha = verifier.load_text_file(DOC_PATH)
+    return schema, schema_sha, c14n_profile, c14n_sha, doc_content, doc_sha
+
+
+def _violation_codes(report: verifier.VerificationReport) -> set[str]:
+    return {v.code for v in report.violations}
+
+
+def _run_cli_optimized(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-O", str(SCRIPT_PATH), *args],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_verifier_contains_no_assert_statements_for_python_o_safety() -> None:
+    tree = ast.parse(SCRIPT_PATH.read_text(encoding="utf-8"), filename=str(SCRIPT_PATH))
+    assert_lines = [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Assert)]
+    assert assert_lines == [], (
+        f"scripts/verify_aos_pqc_transition_policy.py contém assert nas linhas {assert_lines}"
+    )
+
+
+def test_check_schema_cli_under_python_optimized_verifies_schema_parity_and_locks() -> None:
+    proc = _run_cli_optimized("--check-schema", "--json")
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["passed"] is True
+    assert payload["status"] == "VERIFIED_SCHEMA"
+    assert payload["mode"] == "schema_only"
+    assert payload["contract_id"] == verifier.CONTRACT_ID
+    assert payload["cutoff_date"] == "2028-01-01"
+    assert payload["substrate"] == verifier.CANONICAL_SUBSTRATE
+    assert payload["epistemic_locks"] == {
+        "epistemic_status": "SPECIFIED_DRAFT",
+        "freeze": "NOT_AUTHORIZED",
+        "implementation": "NOT_AUTHORIZED",
+    }
+    assert payload["schema_sha256"].startswith("sha256:")
+    assert payload["c14n_profile_sha256"].startswith("sha256:")
+    assert payload["doc_sha256"].startswith("sha256:")
+    assert payload["violations"] == []
+
+
+def test_self_test_cli_under_python_optimized_is_deterministic() -> None:
+    run1 = _run_cli_optimized("--self-test", "--json")
+    run2 = _run_cli_optimized("--self-test", "--json")
+    assert run1.returncode == 0, run1.stderr
+    assert run2.returncode == 0, run2.stderr
+    assert run1.stdout == run2.stdout
+
+    payload = json.loads(run1.stdout)
+    assert payload["passed"] is True
+    assert payload["status"] == "VERIFIED_SELF_TEST"
+    assert payload["mode"] == "self_test"
+    summary = payload["self_test_summary"]
+    assert summary["schema_verified"] is True
+    assert summary["cases_failed"] == 0
+    assert summary["cases_total"] >= 26
+    assert summary["cases_passed"] == summary["cases_total"]
+
+
+def test_evaluation_cli_accepts_valid_and_rejects_disallowed_post_2028_under_python_o(
+    tmp_path: Path,
+) -> None:
+    valid_payload = verifier.build_policy_evaluation_fixture(
+        operation="sign",
+        signature_profile="HYBRID_ED25519_ML_DSA_65",
+        evaluated_date="2028-01-01",
+        usage_mode="standard",
+        legacy_provenance=None,
+        verdict="ALLOW",
+        rejection_code=None,
+    )
+    valid_path = tmp_path / "valid_hybrid.json"
+    valid_path.write_text(json.dumps(valid_payload, indent=2), encoding="utf-8")
+
+    proc_ok = _run_cli_optimized("--evaluation", str(valid_path), "--json")
+    assert proc_ok.returncode == 0, proc_ok.stderr
+    ok_data = json.loads(proc_ok.stdout)
+    assert ok_data["passed"] is True
+    assert ok_data["status"] == "VERIFIED_EVALUATION"
+    assert ok_data["evaluation_summary"]["signature_profile"] == "HYBRID_ED25519_ML_DSA_65"
+
+    bad_payload = verifier.build_policy_evaluation_fixture(
+        operation="sign",
+        signature_profile="ED25519",
+        evaluated_date="2028-01-01",
+        usage_mode="standard",
+        legacy_provenance=None,
+        verdict="ALLOW_DEPRECATED_WINDOW",
+        rejection_code=None,
+    )
+    bad_path = tmp_path / "bad_ed25519_sign.json"
+    bad_path.write_text(json.dumps(bad_payload, indent=2), encoding="utf-8")
+
+    proc_bad = _run_cli_optimized("--evaluation", str(bad_path), "--json")
+    assert proc_bad.returncode == 1
+    bad_data = json.loads(proc_bad.stdout)
+    assert bad_data["passed"] is False
+    assert bad_data["status"] == "REJECTED_FAIL_CLOSED"
+    codes = {item["code"] for item in bad_data["violations"]}
+    assert verifier.CODE_ED25519_SIGN_DISALLOWED_POST_2028 in codes
+
+
+@pytest.mark.parametrize(
+    ("evaluated_date", "verdict"),
+    [
+        ("2028-01-01", "ALLOW_DEPRECATED_WINDOW"),
+        ("2028-01-01", "ALLOW"),
+        ("2028-06-15", "ALLOW_DEPRECATED_WINDOW"),
+        ("2030-12-31", "ALLOW"),
+    ],
+)
+def test_rejects_isolated_ed25519_sign_post_2028(evaluated_date: str, verdict: str) -> None:
+    schema, schema_sha, c14n, c14n_sha, doc, doc_sha = _load_canonical_artifacts()
+    payload = verifier.build_policy_evaluation_fixture(
+        operation="sign",
+        signature_profile="ED25519",
+        evaluated_date=evaluated_date,
+        usage_mode="standard",
+        legacy_provenance=None,
+        verdict=verdict,
+        rejection_code=None,
+    )
+    report = verifier.verify_policy_evaluation(
+        schema,
+        c14n,
+        doc,
+        payload,
+        schema_path=str(SCHEMA_PATH),
+        schema_sha256=schema_sha,
+        c14n_profile_path=str(C14N_PROFILE_PATH),
+        c14n_profile_sha256=c14n_sha,
+        doc_path=str(DOC_PATH),
+        doc_sha256=doc_sha,
+    )
+    assert report.passed is False
+    assert report.status == "REJECTED_FAIL_CLOSED"
+    assert verifier.CODE_ED25519_SIGN_DISALLOWED_POST_2028 in _violation_codes(report)
+
+
+@pytest.mark.parametrize(
+    ("usage_mode", "legacy_provenance", "verdict", "expected_code"),
+    [
+        (
+            "standard",
+            None,
+            "ALLOW",
+            verifier.CODE_ED25519_VERIFY_REQUIRES_LEGACY_PROVENANCE,
+        ),
+        (
+            "legacy-use",
+            None,
+            "ALLOW_LEGACY_VERIFY_ONLY",
+            verifier.CODE_ED25519_VERIFY_REQUIRES_LEGACY_PROVENANCE,
+        ),
+        (
+            "legacy-use",
+            {
+                "provenance_id": "forged-at-cutoff",
+                "origin_signed_date": "2028-01-01",
+                "artifact_digest": "sha256:" + "a" * 64,
+            },
+            "ALLOW_LEGACY_VERIFY_ONLY",
+            verifier.CODE_ED25519_LEGACY_PROVENANCE_POST_CUTOFF_INVALID,
+        ),
+        (
+            "legacy-use",
+            {
+                "provenance_id": "forged-post-cutoff",
+                "origin_signed_date": "2028-05-20",
+                "artifact_digest": "sha256:" + "b" * 64,
+            },
+            "ALLOW_LEGACY_VERIFY_ONLY",
+            verifier.CODE_ED25519_LEGACY_PROVENANCE_POST_CUTOFF_INVALID,
+        ),
+    ],
+)
+def test_rejects_isolated_ed25519_verify_post_cutoff_without_valid_pre_cutoff_provenance(
+    usage_mode: str,
+    legacy_provenance: dict[str, Any] | None,
+    verdict: str,
+    expected_code: str,
+) -> None:
+    schema, schema_sha, c14n, c14n_sha, doc, doc_sha = _load_canonical_artifacts()
+    payload = verifier.build_policy_evaluation_fixture(
+        operation="verify",
+        signature_profile="ED25519",
+        evaluated_date="2028-06-01",
+        usage_mode=usage_mode,
+        legacy_provenance=legacy_provenance,
+        verdict=verdict,
+        rejection_code=None,
+    )
+    report = verifier.verify_policy_evaluation(
+        schema,
+        c14n,
+        doc,
+        payload,
+        schema_path=str(SCHEMA_PATH),
+        schema_sha256=schema_sha,
+        c14n_profile_path=str(C14N_PROFILE_PATH),
+        c14n_profile_sha256=c14n_sha,
+        doc_path=str(DOC_PATH),
+        doc_sha256=doc_sha,
+    )
+    assert report.passed is False
+    assert expected_code in _violation_codes(report)
+
+
+def test_detects_c14n_profile_parity_drift(tmp_path: Path) -> None:
+    _, _, c14n, _, _, _ = _load_canonical_artifacts()
+
+    drifted_enum = copy.deepcopy(c14n)
+    drifted_enum["signature_profiles"]["closed_enum"] = ["ED25519", "ML_DSA_65"]
+    drifted_enum_path = tmp_path / "drifted_enum.json"
+    drifted_enum_path.write_text(json.dumps(drifted_enum, indent=2), encoding="utf-8")
+
+    proc_enum = _run_cli_optimized(
+        "--c14n-profile",
+        str(drifted_enum_path),
+        "--check-schema",
+        "--json",
+    )
+    assert proc_enum.returncode == 1
+    enum_codes = {item["code"] for item in json.loads(proc_enum.stdout)["violations"]}
+    assert verifier.CODE_PROFILE_PARITY_DRIFT in enum_codes
+
+    drifted_policy = copy.deepcopy(c14n)
+    drifted_policy["signature_profiles"]["profiles"]["HYBRID_ED25519_ML_DSA_65"][
+        "acceptance_policy"
+    ] = "EITHER_SIGNATURE_ALLOWED"
+    drifted_policy_path = tmp_path / "drifted_policy.json"
+    drifted_policy_path.write_text(json.dumps(drifted_policy, indent=2), encoding="utf-8")
+
+    proc_policy = _run_cli_optimized(
+        "--c14n-profile",
+        str(drifted_policy_path),
+        "--check-schema",
+        "--json",
+    )
+    assert proc_policy.returncode == 1
+    policy_codes = {item["code"] for item in json.loads(proc_policy.stdout)["violations"]}
+    assert verifier.CODE_PROFILE_PARITY_DRIFT in policy_codes
+
+
+def test_rejects_removal_or_promotion_of_implementation_and_freeze_locks(tmp_path: Path) -> None:
+    schema, _, c14n, _, doc, _ = _load_canonical_artifacts()
+
+    tampered_schema = copy.deepcopy(schema)
+    tampered_schema["x-aos-contract"]["implementation_status"] = "IMPLEMENTATION_AUTHORIZED"
+    tampered_schema["x-aos-contract"]["freeze_status"] = "FREEZE_AUTHORIZED"
+    tampered_schema_path = tmp_path / "tampered.schema.json"
+    tampered_schema_path.write_text(json.dumps(tampered_schema, indent=2), encoding="utf-8")
+    proc_schema = _run_cli_optimized(
+        "--schema",
+        str(tampered_schema_path),
+        "--check-schema",
+        "--json",
+    )
+    assert proc_schema.returncode == 1
+    assert verifier.CODE_EPISTEMIC_PROMOTION_FORBIDDEN in {
+        item["code"] for item in json.loads(proc_schema.stdout)["violations"]
+    }
+
+    tampered_doc = doc.replace("IMPLEMENTATION = NOT_AUTHORIZED", "IMPLEMENTATION = AUTHORIZED")
+    tampered_doc = tampered_doc.replace("FREEZE = NOT_AUTHORIZED", "FREEZE = AUTHORIZED")
+    tampered_doc_path = tmp_path / "tampered.md"
+    tampered_doc_path.write_text(tampered_doc, encoding="utf-8")
+    proc_doc = _run_cli_optimized("--doc", str(tampered_doc_path), "--check-schema", "--json")
+    assert proc_doc.returncode == 1
+    assert verifier.CODE_EPISTEMIC_PROMOTION_FORBIDDEN in {
+        item["code"] for item in json.loads(proc_doc.stdout)["violations"]
+    }
+
+    tampered_c14n = copy.deepcopy(c14n)
+    tampered_c14n["epistemic_state"]["implementation"] = "AUTHORIZED"
+    tampered_c14n["epistemic_state"]["freeze"] = "AUTHORIZED"
+    tampered_c14n_path = tmp_path / "tampered_c14n.json"
+    tampered_c14n_path.write_text(json.dumps(tampered_c14n, indent=2), encoding="utf-8")
+    proc_c14n = _run_cli_optimized(
+        "--c14n-profile",
+        str(tampered_c14n_path),
+        "--check-schema",
+        "--json",
+    )
+    assert proc_c14n.returncode == 1
+    assert verifier.CODE_EPISTEMIC_PROMOTION_FORBIDDEN in {
+        item["code"] for item in json.loads(proc_c14n.stdout)["violations"]
+    }
+
+
+def test_rejects_open_schema_strict_json_violations_and_cli_conflicts(tmp_path: Path) -> None:
+    schema, _, _, _, _, _ = _load_canonical_artifacts()
+
+    open_schema = copy.deepcopy(schema)
+    open_schema["properties"]["transition_policy"]["additionalProperties"] = True
+    open_schema_path = tmp_path / "open.schema.json"
+    open_schema_path.write_text(json.dumps(open_schema, indent=2), encoding="utf-8")
+    proc_open = _run_cli_optimized("--schema", str(open_schema_path), "--check-schema", "--json")
+    assert proc_open.returncode == 1
+    assert verifier.CODE_UNKNOWN_FIELD_REJECTED in {
+        item["code"] for item in json.loads(proc_open.stdout)["violations"]
+    }
+
+    dup_json = tmp_path / "dup.json"
+    dup_json.write_text('{"contract_id": "a", "contract_id": "b"}', encoding="utf-8")
+    proc_dup = _run_cli_optimized("--evaluation", str(dup_json), "--json")
+    assert proc_dup.returncode == 1
+    assert json.loads(proc_dup.stdout)["passed"] is False
+
+    nan_json = tmp_path / "nan.json"
+    nan_json.write_text('{"contract_id": NaN}', encoding="utf-8")
+    proc_nan = _run_cli_optimized("--evaluation", str(nan_json), "--json")
+    assert proc_nan.returncode == 1
+    assert json.loads(proc_nan.stdout)["passed"] is False
+
+    proc_conflict = _run_cli_optimized("--self-test", "--check-schema", "--json")
+    assert proc_conflict.returncode == 1
+    assert verifier.CODE_CLI_ARGUMENT_CONFLICT in {
+        item["code"] for item in json.loads(proc_conflict.stdout)["violations"]
+    }
+
+
+def test_contracts_guard_workflow_enforces_pqc_transition_policy_verifier_and_suite() -> None:
+    """Teste consumidor: falha se o verificador, suíte ou triggers forem removidos do CI."""
+    assert SCRIPT_PATH.is_file(), "scripts/verify_aos_pqc_transition_policy.py ausente"
+    assert SCHEMA_PATH.is_file(), (
+        "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json ausente"
+    )
+    assert DOC_PATH.is_file(), "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.md ausente"
+    assert C14N_PROFILE_PATH.is_file(), "docs/contracts/AOS-JSON-C14N-1-PROFILE.json ausente"
+
+    workflow_text = WORKFLOW_PATH.read_text(encoding="utf-8")
+    assert "docs/contracts/AOS-PQC-TRANSITION-POLICY-*" in workflow_text
+    assert "scripts/verify_aos_pqc_transition_policy.py" in workflow_text
+    assert "tests/test_aos_pqc_transition_policy_verifier.py" in workflow_text
+    assert "test_aos_pqc_transition_policy_verifier.py" in workflow_text
+    assert (
+        "python3 -O scripts/verify_aos_pqc_transition_policy.py --self-test --json" in workflow_text
+    )

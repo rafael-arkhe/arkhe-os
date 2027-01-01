@@ -21,12 +21,13 @@ Valida em modo fail-closed (compatível com `python3 -O`, sem uso de `assert`):
 from __future__ import annotations
 
 import argparse
+import copy
 import datetime
 import hashlib
 import json
 import re
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -970,30 +971,547 @@ def verify_evaluation_file(
     )
 
 
+def build_policy_evaluation_fixture(
+    *,
+    operation: str = "sign",
+    signature_profile: str = "HYBRID_ED25519_ML_DSA_65",
+    evaluated_date: str = CUTOFF_DATE,
+    usage_mode: str = "standard",
+    legacy_provenance: dict[str, Any] | None = None,
+    verdict: str = "ALLOW",
+    rejection_code: str | None = None,
+) -> dict[str, Any]:
+    """Constrói um registro determinístico de avaliação da política PQC."""
+    return {
+        "schema_version": ENVELOPE_SCHEMA_VERSION,
+        "contract_id": CONTRACT_ID,
+        "substrate": CANONICAL_SUBSTRATE,
+        "transition_policy": {
+            "cutoff_date": CUTOFF_DATE,
+            "ed25519_deprecation_window": {
+                "algorithm": "Ed25519",
+                "status": "deprecated",
+                "deprecated_until": ED25519_DEPRECATED_UNTIL,
+                "sign_allowed_until": ED25519_DEPRECATED_UNTIL,
+            },
+            "post_cutoff_policy": {
+                "effective_from": CUTOFF_DATE,
+                "ed25519_sign_status": "disallowed",
+                "ed25519_verify_mode": "legacy-use",
+                "ed25519_verify_requires": "legacy-provenance",
+                "isolated_ed25519_post_cutoff_action": "REJECT_FAIL_CLOSED",
+            },
+            "target_profiles": {
+                "hybrid": {
+                    "label": "Ed25519 + ML-DSA-65",
+                    "c14n_profile_id": "HYBRID_ED25519_ML_DSA_65",
+                    "acceptance_policy": HYBRID_ACCEPTANCE_POLICY,
+                },
+                "pqc_only": {
+                    "label": "ML-DSA-65",
+                    "c14n_profile_id": "ML_DSA_65",
+                    "standard": "FIPS 204",
+                },
+            },
+        },
+        "signature_evaluation": {
+            "operation": operation,
+            "signature_profile": signature_profile,
+            "evaluated_date": evaluated_date,
+            "usage_mode": usage_mode,
+            "legacy_provenance": legacy_provenance,
+            "verdict": verdict,
+            "rejection_code": rejection_code,
+        },
+        "policy_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    }
+
+
+def _valid_legacy_provenance() -> dict[str, str]:
+    return {
+        "provenance_id": "legacy-receipt-2027-12-31-0001",
+        "origin_signed_date": ED25519_DEPRECATED_UNTIL,
+        "artifact_digest": (
+            "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+        ),
+    }
+
+
+def _make_evaluation_self_test_cases() -> tuple[
+    tuple[str, dict[str, Any], bool, str | None],
+    ...,
+]:
+    extra_root = build_policy_evaluation_fixture()
+    extra_root["unexpected_root_field"] = True
+
+    extra_policy = build_policy_evaluation_fixture()
+    extra_policy["transition_policy"]["grace_period_bypass"] = True
+
+    extra_eval = build_policy_evaluation_fixture()
+    extra_eval["signature_evaluation"]["allow_legacy_sign"] = True
+
+    extra_prov = build_policy_evaluation_fixture(
+        operation="verify",
+        signature_profile="ED25519",
+        evaluated_date=CUTOFF_DATE,
+        usage_mode="legacy-use",
+        legacy_provenance=_valid_legacy_provenance(),
+        verdict="ALLOW_LEGACY_VERIFY_ONLY",
+        rejection_code=None,
+    )
+    extra_prov["signature_evaluation"]["legacy_provenance"]["unverified_override"] = True
+
+    tampered_cutoff = build_policy_evaluation_fixture()
+    tampered_cutoff["transition_policy"]["cutoff_date"] = "2029-01-01"
+
+    forged_prov_at_cutoff = _valid_legacy_provenance()
+    forged_prov_at_cutoff["origin_signed_date"] = CUTOFF_DATE
+
+    forged_prov_after_cutoff = _valid_legacy_provenance()
+    forged_prov_after_cutoff["origin_signed_date"] = "2028-02-01"
+
+    return (
+        (
+            "positive_ed25519_sign_pre_cutoff_deprecated",
+            build_policy_evaluation_fixture(
+                operation="sign",
+                signature_profile="ED25519",
+                evaluated_date=ED25519_DEPRECATED_UNTIL,
+                usage_mode="standard",
+                legacy_provenance=None,
+                verdict="ALLOW_DEPRECATED_WINDOW",
+                rejection_code=None,
+            ),
+            True,
+            None,
+        ),
+        (
+            "positive_ed25519_verify_pre_cutoff_deprecated",
+            build_policy_evaluation_fixture(
+                operation="verify",
+                signature_profile="ED25519",
+                evaluated_date=ED25519_DEPRECATED_UNTIL,
+                usage_mode="standard",
+                legacy_provenance=None,
+                verdict="ALLOW_DEPRECATED_WINDOW",
+                rejection_code=None,
+            ),
+            True,
+            None,
+        ),
+        (
+            "positive_ed25519_sign_post_cutoff_explicit_reject",
+            build_policy_evaluation_fixture(
+                operation="sign",
+                signature_profile="ED25519",
+                evaluated_date=CUTOFF_DATE,
+                usage_mode="standard",
+                legacy_provenance=None,
+                verdict="REJECT_FAIL_CLOSED",
+                rejection_code=CODE_ED25519_SIGN_DISALLOWED_POST_2028,
+            ),
+            True,
+            None,
+        ),
+        (
+            "positive_ed25519_verify_post_cutoff_legacy_provenance",
+            build_policy_evaluation_fixture(
+                operation="verify",
+                signature_profile="ED25519",
+                evaluated_date=CUTOFF_DATE,
+                usage_mode="legacy-use",
+                legacy_provenance=_valid_legacy_provenance(),
+                verdict="ALLOW_LEGACY_VERIFY_ONLY",
+                rejection_code=None,
+            ),
+            True,
+            None,
+        ),
+        (
+            "positive_hybrid_sign_post_cutoff",
+            build_policy_evaluation_fixture(
+                operation="sign",
+                signature_profile="HYBRID_ED25519_ML_DSA_65",
+                evaluated_date=CUTOFF_DATE,
+                usage_mode="standard",
+                legacy_provenance=None,
+                verdict="ALLOW",
+                rejection_code=None,
+            ),
+            True,
+            None,
+        ),
+        (
+            "positive_ml_dsa_65_sign_post_cutoff",
+            build_policy_evaluation_fixture(
+                operation="sign",
+                signature_profile="ML_DSA_65",
+                evaluated_date=CUTOFF_DATE,
+                usage_mode="standard",
+                legacy_provenance=None,
+                verdict="ALLOW",
+                rejection_code=None,
+            ),
+            True,
+            None,
+        ),
+        (
+            "positive_ml_dsa_65_verify_post_cutoff",
+            build_policy_evaluation_fixture(
+                operation="verify",
+                signature_profile="ML_DSA_65",
+                evaluated_date="2028-06-15",
+                usage_mode="standard",
+                legacy_provenance=None,
+                verdict="ALLOW",
+                rejection_code=None,
+            ),
+            True,
+            None,
+        ),
+        (
+            "negative_ed25519_sign_post_cutoff_allow_deprecated",
+            build_policy_evaluation_fixture(
+                operation="sign",
+                signature_profile="ED25519",
+                evaluated_date=CUTOFF_DATE,
+                usage_mode="standard",
+                legacy_provenance=None,
+                verdict="ALLOW_DEPRECATED_WINDOW",
+                rejection_code=None,
+            ),
+            False,
+            CODE_ED25519_SIGN_DISALLOWED_POST_2028,
+        ),
+        (
+            "negative_ed25519_sign_post_cutoff_allow",
+            build_policy_evaluation_fixture(
+                operation="sign",
+                signature_profile="ED25519",
+                evaluated_date="2028-06-15",
+                usage_mode="standard",
+                legacy_provenance=None,
+                verdict="ALLOW",
+                rejection_code=None,
+            ),
+            False,
+            CODE_ED25519_SIGN_DISALLOWED_POST_2028,
+        ),
+        (
+            "negative_ed25519_verify_post_cutoff_standard_no_legacy",
+            build_policy_evaluation_fixture(
+                operation="verify",
+                signature_profile="ED25519",
+                evaluated_date=CUTOFF_DATE,
+                usage_mode="standard",
+                legacy_provenance=None,
+                verdict="ALLOW",
+                rejection_code=None,
+            ),
+            False,
+            CODE_ED25519_VERIFY_REQUIRES_LEGACY_PROVENANCE,
+        ),
+        (
+            "negative_ed25519_verify_post_cutoff_null_provenance",
+            build_policy_evaluation_fixture(
+                operation="verify",
+                signature_profile="ED25519",
+                evaluated_date=CUTOFF_DATE,
+                usage_mode="legacy-use",
+                legacy_provenance=None,
+                verdict="ALLOW_LEGACY_VERIFY_ONLY",
+                rejection_code=None,
+            ),
+            False,
+            CODE_ED25519_VERIFY_REQUIRES_LEGACY_PROVENANCE,
+        ),
+        (
+            "negative_ed25519_verify_post_cutoff_forged_origin_at_cutoff",
+            build_policy_evaluation_fixture(
+                operation="verify",
+                signature_profile="ED25519",
+                evaluated_date="2028-02-01",
+                usage_mode="legacy-use",
+                legacy_provenance=forged_prov_at_cutoff,
+                verdict="ALLOW_LEGACY_VERIFY_ONLY",
+                rejection_code=None,
+            ),
+            False,
+            CODE_ED25519_LEGACY_PROVENANCE_POST_CUTOFF_INVALID,
+        ),
+        (
+            "negative_ed25519_verify_post_cutoff_forged_origin_after_cutoff",
+            build_policy_evaluation_fixture(
+                operation="verify",
+                signature_profile="ED25519",
+                evaluated_date="2028-03-01",
+                usage_mode="legacy-use",
+                legacy_provenance=forged_prov_after_cutoff,
+                verdict="ALLOW_LEGACY_VERIFY_ONLY",
+                rejection_code=None,
+            ),
+            False,
+            CODE_ED25519_LEGACY_PROVENANCE_POST_CUTOFF_INVALID,
+        ),
+        (
+            "negative_ed25519_verify_pre_cutoff_unrestricted_allow",
+            build_policy_evaluation_fixture(
+                operation="verify",
+                signature_profile="ED25519",
+                evaluated_date=ED25519_DEPRECATED_UNTIL,
+                usage_mode="standard",
+                legacy_provenance=None,
+                verdict="ALLOW",
+                rejection_code=None,
+            ),
+            False,
+            CODE_INVALID_VERDICT_TRANSITION,
+        ),
+        (
+            "negative_unknown_field_root",
+            extra_root,
+            False,
+            CODE_UNKNOWN_FIELD_REJECTED,
+        ),
+        (
+            "negative_unknown_field_transition_policy",
+            extra_policy,
+            False,
+            CODE_UNKNOWN_FIELD_REJECTED,
+        ),
+        (
+            "negative_unknown_field_signature_evaluation",
+            extra_eval,
+            False,
+            CODE_UNKNOWN_FIELD_REJECTED,
+        ),
+        (
+            "negative_unknown_field_legacy_provenance",
+            extra_prov,
+            False,
+            CODE_UNKNOWN_FIELD_REJECTED,
+        ),
+        (
+            "negative_tampered_cutoff_date",
+            tampered_cutoff,
+            False,
+            CODE_SCHEMA_VALIDATION_FAILED,
+        ),
+        (
+            "negative_silent_reject_without_code",
+            build_policy_evaluation_fixture(
+                operation="sign",
+                signature_profile="ED25519",
+                evaluated_date=CUTOFF_DATE,
+                usage_mode="standard",
+                legacy_provenance=None,
+                verdict="REJECT_FAIL_CLOSED",
+                rejection_code=None,
+            ),
+            False,
+            CODE_INVALID_VERDICT_TRANSITION,
+        ),
+        (
+            "negative_invalid_calendar_date",
+            build_policy_evaluation_fixture(
+                operation="sign",
+                signature_profile="HYBRID_ED25519_ML_DSA_65",
+                evaluated_date="2028-02-30",
+                usage_mode="standard",
+                legacy_provenance=None,
+                verdict="ALLOW",
+                rejection_code=None,
+            ),
+            False,
+            CODE_INVALID_ISO_DATE,
+        ),
+    )
+
+
+def _make_contract_mutation_self_test_cases(
+    schema: dict[str, Any],
+    c14n_profile: dict[str, Any],
+    doc_content: str,
+) -> tuple[tuple[str, Callable[[], tuple[Violation, ...]], str], ...]:
+    def _open_schema() -> tuple[Violation, ...]:
+        mutated = copy.deepcopy(schema)
+        mutated["properties"]["signature_evaluation"]["additionalProperties"] = True
+        return validate_schema_contract(mutated)
+
+    def _c14n_enum_drift() -> tuple[Violation, ...]:
+        mutated = copy.deepcopy(c14n_profile)
+        mutated["signature_profiles"]["closed_enum"] = ["ED25519", "ML_DSA_65"]
+        return validate_c14n_profile_parity(schema, mutated)
+
+    def _schema_epistemic_promotion() -> tuple[Violation, ...]:
+        mutated = copy.deepcopy(schema)
+        mutated["x-aos-contract"]["implementation_status"] = "AUTHORIZED"
+        mutated["x-aos-contract"]["freeze_status"] = "FREEZE_AUTHORIZED"
+        return validate_schema_contract(mutated)
+
+    def _doc_missing_locks() -> tuple[Violation, ...]:
+        mutated = doc_content.replace("IMPLEMENTATION = NOT_AUTHORIZED", "IMPLEMENTATION = OK")
+        mutated = mutated.replace("FREEZE = NOT_AUTHORIZED", "FREEZE = OK")
+        return validate_normative_document(mutated)
+
+    def _doc_forged_freeze() -> tuple[Violation, ...]:
+        mutated = f"{doc_content}\n| Freeze | `FREEZE_AUTHORIZED` |\n"
+        return validate_normative_document(mutated)
+
+    return (
+        ("negative_schema_open_additional_properties", _open_schema, CODE_UNKNOWN_FIELD_REJECTED),
+        ("negative_c14n_profile_enum_drift", _c14n_enum_drift, CODE_PROFILE_PARITY_DRIFT),
+        (
+            "negative_schema_epistemic_lock_promotion",
+            _schema_epistemic_promotion,
+            CODE_EPISTEMIC_PROMOTION_FORBIDDEN,
+        ),
+        (
+            "negative_doc_missing_implementation_and_freeze_locks",
+            _doc_missing_locks,
+            CODE_EPISTEMIC_PROMOTION_FORBIDDEN,
+        ),
+        (
+            "negative_doc_forged_freeze_authorized",
+            _doc_forged_freeze,
+            CODE_EPISTEMIC_PROMOTION_FORBIDDEN,
+        ),
+    )
+
+
 def run_self_test(
     schema_path: Path,
     c14n_profile_path: Path,
     doc_path: Path,
 ) -> VerificationReport:
     """Executa autoteste determinístico offline e fail-closed sem uso de `assert`."""
-    base_report = verify_schema_and_parity_files(schema_path, c14n_profile_path, doc_path)
+    schema, schema_sha256 = load_strict_json_file(schema_path)
+    c14n_profile, c14n_sha256 = load_strict_json_file(c14n_profile_path)
+    doc_content, doc_sha256 = load_text_file(doc_path)
+
+    violations: list[Violation] = []
+    violations.extend(validate_schema_contract(schema))
+    violations.extend(validate_c14n_profile_parity(schema, c14n_profile))
+    violations.extend(validate_normative_document(doc_content))
+
+    if violations:
+        sorted_violations = _dedupe_and_sort_violations(violations)
+        return VerificationReport(
+            mode="self_test",
+            passed=False,
+            status="REJECTED_FAIL_CLOSED",
+            schema_path=schema_path.as_posix(),
+            schema_sha256=schema_sha256,
+            c14n_profile_path=c14n_profile_path.as_posix(),
+            c14n_profile_sha256=c14n_sha256,
+            doc_path=doc_path.as_posix(),
+            doc_sha256=doc_sha256,
+            violations=sorted_violations,
+            self_test_summary={
+                "cases": [],
+                "cases_failed": 0,
+                "cases_passed": 0,
+                "cases_total": 0,
+                "schema_verified": False,
+            },
+        )
+
+    case_records: list[dict[str, Any]] = []
+    cases_passed = 0
+    cases_failed = 0
+
+    for case_id, payload, expect_pass, expected_code in _make_evaluation_self_test_cases():
+        case_report = verify_policy_evaluation(
+            schema,
+            c14n_profile,
+            doc_content,
+            payload,
+            schema_path=schema_path.as_posix(),
+            schema_sha256=schema_sha256,
+            c14n_profile_path=c14n_profile_path.as_posix(),
+            c14n_profile_sha256=c14n_sha256,
+            doc_path=doc_path.as_posix(),
+            doc_sha256=doc_sha256,
+        )
+        observed_codes = sorted({v.code for v in case_report.violations})
+        if expect_pass:
+            case_ok = case_report.passed and len(observed_codes) == 0
+        else:
+            case_ok = (not case_report.passed) and (
+                expected_code is None or expected_code in observed_codes
+            )
+
+        if case_ok:
+            cases_passed += 1
+        else:
+            cases_failed += 1
+            violations.append(
+                Violation(
+                    expected_code or CODE_SCHEMA_VALIDATION_FAILED,
+                    f"falha no autoteste {case_id!r}: esperado passed={expect_pass} "
+                    f"e código={expected_code!r}, obtido passed={case_report.passed} "
+                    f"e códigos={observed_codes}",
+                )
+            )
+
+        case_records.append(
+            {
+                "case_id": case_id,
+                "expected_code": expected_code,
+                "expected_pass": expect_pass,
+                "observed_codes": observed_codes,
+                "passed": case_ok,
+            }
+        )
+
+    for case_id, runner, expected_code in _make_contract_mutation_self_test_cases(
+        schema,
+        c14n_profile,
+        doc_content,
+    ):
+        observed_violations = runner()
+        observed_codes = sorted({v.code for v in observed_violations})
+        case_ok = expected_code in observed_codes
+        if case_ok:
+            cases_passed += 1
+        else:
+            cases_failed += 1
+            violations.append(
+                Violation(
+                    expected_code,
+                    f"falha no autoteste de mutação {case_id!r}: esperado código={expected_code!r}, "
+                    f"obtido códigos={observed_codes}",
+                )
+            )
+        case_records.append(
+            {
+                "case_id": case_id,
+                "expected_code": expected_code,
+                "expected_pass": False,
+                "observed_codes": observed_codes,
+                "passed": case_ok,
+            }
+        )
+
+    sorted_violations = _dedupe_and_sort_violations(violations)
+    passed = len(sorted_violations) == 0 and cases_failed == 0
     return VerificationReport(
         mode="self_test",
-        passed=base_report.passed,
-        status="VERIFIED_SELF_TEST" if base_report.passed else "REJECTED_FAIL_CLOSED",
-        schema_path=base_report.schema_path,
-        schema_sha256=base_report.schema_sha256,
-        c14n_profile_path=base_report.c14n_profile_path,
-        c14n_profile_sha256=base_report.c14n_profile_sha256,
-        doc_path=base_report.doc_path,
-        doc_sha256=base_report.doc_sha256,
-        violations=base_report.violations,
+        passed=passed,
+        status="VERIFIED_SELF_TEST" if passed else "REJECTED_FAIL_CLOSED",
+        schema_path=schema_path.as_posix(),
+        schema_sha256=schema_sha256,
+        c14n_profile_path=c14n_profile_path.as_posix(),
+        c14n_profile_sha256=c14n_sha256,
+        doc_path=doc_path.as_posix(),
+        doc_sha256=doc_sha256,
+        violations=sorted_violations,
         self_test_summary={
-            "cases": [],
-            "cases_failed": 0,
-            "cases_passed": 0,
-            "cases_total": 0,
-            "schema_verified": base_report.passed,
+            "cases": case_records,
+            "cases_failed": cases_failed,
+            "cases_passed": cases_passed,
+            "cases_total": len(case_records),
+            "schema_verified": True,
         },
     )
 

@@ -12,8 +12,12 @@ Coberto automaticamente por `.github/workflows/contracts-guard.yml` via glob `te
 
 from __future__ import annotations
 
+import ast
+import copy
 import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +33,8 @@ DECISION_RECORD_SCHEMA_REL_PATH = Path(
 THREAT_MODEL_REL_PATH = Path("docs/ARKHE-OS-KERNEL-THREAT-MODEL-v0.1.md")
 SECURITY_BASELINE_REL_PATH = Path("docs/contracts/kernel-security-baseline-v0.1.json")
 UNIFIED_TREE_REL_PATH = Path("docs/contracts/ARKHE-OS-KERNEL-UNIFIED-SOURCE-TREE-v0.1.md")
+DECISIONS_GATE_SCRIPT_REL_PATH = Path("scripts/verify_kernel_decisions_gate.py")
+CONTRACTS_GUARD_WORKFLOW_REL_PATH = Path(".github/workflows/contracts-guard.yml")
 
 EXPECTED_DECISION_IDS: tuple[str, ...] = tuple(f"D{i:02d}" for i in range(1, 16))
 EXPECTED_ADR_IDS: tuple[str, ...] = tuple(f"ADR-KSB-{i:03d}" for i in range(1, 16))
@@ -1547,3 +1553,186 @@ def test_kernel_decision_record_schema_fail_closed(tmp_path: Path) -> None:
     mismatched_tuple["adr_id"] = "ADR-KSB-002"
     with pytest.raises(ValueError, match="REGISTER_PARITY_MISMATCH"):
         validate_kernel_decision_record(mismatched_tuple, REPO_ROOT)
+
+
+def _build_valid_decision_record_fixture(*, status: str = "PENDING") -> dict[str, Any]:
+    """Constrói fixture válida de KernelDecisionRecord para testes consumidores da CLI."""
+    register = json.loads((REPO_ROOT / REGISTER_REL_PATH).read_text(encoding="utf-8"))
+    d01_entry = register["decisions"][0]
+    record = _build_pending_decision_record(d01_entry)
+    if status == "APPROVED":
+        record.update(
+            {
+                "decision_status": "APPROVED",
+                "selected_alternative": d01_entry["alternatives"][0],
+                "approver_identity": "independent.chair@arkhe.local",
+                "evidence_artifacts": [
+                    {
+                        "evidence_id": "KDOC-14",
+                        "artifact_path": "docs/contracts/ARKHE-OS-KERNEL-PLATFORM-REFERENCE-PROFILE-v0.1.md",
+                        "sha256": f"sha256:{'a' * 64}",
+                    },
+                    {
+                        "evidence_id": "KSB-EV-03",
+                        "artifact_path": "docs/contracts/kernel-security-baseline-v0.1.json",
+                        "sha256": f"sha256:{'b' * 64}",
+                    },
+                ],
+                "approval_signature": {
+                    "algorithm": "HYBRID_ED25519_ML_DSA_65",
+                    "key_id": "arkhe-kdr-approver-key-01",
+                    "signature_ref": f"sig:sha256:{'c' * 64}",
+                    "signed_at_utc": "2027-01-01T00:00:00Z",
+                },
+            }
+        )
+    return record
+
+
+def _run_decisions_gate_cli(*args: str) -> tuple[subprocess.CompletedProcess[str], dict[str, Any]]:
+    """Executa scripts/verify_kernel_decisions_gate.py sob `python3 -O` e decodifica o JSON."""
+    script_path = REPO_ROOT / DECISIONS_GATE_SCRIPT_REL_PATH
+    if not script_path.is_file():
+        raise AssertionError(f"Verificador obrigatório ausente: {DECISIONS_GATE_SCRIPT_REL_PATH}")
+    proc = subprocess.run(
+        [sys.executable, "-O", str(script_path), *args, "--json"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    payload: dict[str, Any] = json.loads(proc.stdout)
+    return proc, payload
+
+
+def test_kernel_decisions_gate_cli_no_assert_and_self_test_under_python_dash_o() -> None:
+    """Valida ausência de `assert` na AST e aprovação de `--check-register` e `--self-test` sob `python3 -O`."""
+    script_path = REPO_ROOT / DECISIONS_GATE_SCRIPT_REL_PATH
+    assert script_path.is_file(), (
+        f"Verificador CLI obrigatório ausente: {DECISIONS_GATE_SCRIPT_REL_PATH}"
+    )
+
+    tree = ast.parse(script_path.read_text(encoding="utf-8"), filename=str(script_path))
+    assert_nodes = [node for node in ast.walk(tree) if isinstance(node, ast.Assert)]
+    assert not assert_nodes, (
+        "scripts/verify_kernel_decisions_gate.py não pode usar `assert` (incompatível com python3 -O)"
+    )
+
+    proc_reg, payload_reg = _run_decisions_gate_cli("--check-register")
+    assert proc_reg.returncode == 0, proc_reg.stdout + proc_reg.stderr
+    assert payload_reg["passed"] is True
+    assert payload_reg["status"] == "PASS"
+    assert payload_reg["register_summary"]["decision_count"] == 15
+    assert payload_reg["register_summary"]["pending_count"] == 15
+
+    proc_st, payload_st = _run_decisions_gate_cli("--self-test")
+    assert proc_st.returncode == 0, proc_st.stdout + proc_st.stderr
+    assert payload_st["passed"] is True
+    assert payload_st["status"] == "PASS"
+    st_summary = payload_st["self_test_summary"]
+    assert st_summary["total_cases"] >= 20
+    assert st_summary["passed_cases"] == st_summary["total_cases"]
+
+
+def test_kernel_decisions_gate_cli_record_positive_and_negative_cases(tmp_path: Path) -> None:
+    """Valida `--record <path>` sob `python3 -O` para registros válidos e mutações proibidas."""
+    valid_path = tmp_path / "valid_d01_pending.json"
+    valid_record = _build_valid_decision_record_fixture(status="PENDING")
+    valid_path.write_text(json.dumps(valid_record, indent=2), encoding="utf-8")
+
+    proc_ok, payload_ok = _run_decisions_gate_cli("--record", str(valid_path))
+    assert proc_ok.returncode == 0, proc_ok.stdout + proc_ok.stderr
+    assert payload_ok["passed"] is True
+
+    approved_record = _build_valid_decision_record_fixture(status="APPROVED")
+    approved_path = tmp_path / "valid_d01_approved.json"
+    approved_path.write_text(json.dumps(approved_record, indent=2), encoding="utf-8")
+    proc_appr, payload_appr = _run_decisions_gate_cli("--record", str(approved_path))
+    assert proc_appr.returncode == 0, proc_appr.stdout + proc_appr.stderr
+    assert payload_appr["passed"] is True
+
+    negative_mutations: list[tuple[str, dict[str, Any], str]] = []
+
+    rec_self_approve = copy.deepcopy(approved_record)
+    rec_self_approve["approver_identity"] = rec_self_approve["proposer_identity"]
+    negative_mutations.append(("self_approval", rec_self_approve, "SELF_APPROVAL_DETECTED"))
+
+    rec_one_alt = copy.deepcopy(valid_record)
+    rec_one_alt["alternatives_considered"] = rec_one_alt["alternatives_considered"][:1]
+    negative_mutations.append(("single_alternative", rec_one_alt, "INSUFFICIENT_ALTERNATIVES"))
+
+    rec_bad_sel = copy.deepcopy(approved_record)
+    rec_bad_sel["selected_alternative"] = "Alternativa inexistente"
+    negative_mutations.append(
+        ("selected_not_evaluated", rec_bad_sel, "SELECTED_ALTERNATIVE_NOT_EVALUATED")
+    )
+
+    rec_bad_sha = copy.deepcopy(approved_record)
+    rec_bad_sha["evidence_artifacts"][0]["sha256"] = "sha256:bad"
+    negative_mutations.append(("invalid_sha256", rec_bad_sha, "INVALID_EVIDENCE_DIGEST"))
+
+    rec_deg_sha = copy.deepcopy(approved_record)
+    rec_deg_sha["evidence_artifacts"][0]["sha256"] = f"sha256:{'0' * 64}"
+    negative_mutations.append(("degenerate_sha256", rec_deg_sha, "DEGENERATE_EVIDENCE_DIGEST"))
+
+    rec_bad_tuple = copy.deepcopy(valid_record)
+    rec_bad_tuple["platform_decision_id"] = "AK-PD-01"
+    negative_mutations.append(("tuple_mismatch", rec_bad_tuple, "REGISTER_TUPLE_MISMATCH"))
+
+    for lock_key, bad_val in (
+        ("IMPLEMENTATION", "AUTHORIZED"),
+        ("PRODUCTION_CONFIG", "GENERATED"),
+        ("BUILD", "AUTHORIZED"),
+        ("TESTS", "PASSED"),
+        ("HOMOLOGATION", "ESTABLISHED"),
+        ("FREEZE", "AUTHORIZED"),
+    ):
+        rec_lock = copy.deepcopy(approved_record)
+        rec_lock["pre_implementation_locks"][lock_key] = bad_val
+        negative_mutations.append(
+            (f"lock_{lock_key.lower()}", rec_lock, "PREMATURE_LOCK_RELAXATION")
+        )
+
+    rec_hw = copy.deepcopy(approved_record)
+    rec_hw["hardware_selection_status"] = "SELECTED"
+    negative_mutations.append(("hardware_selected", rec_hw, "PREMATURE_LOCK_RELAXATION"))
+
+    for case_name, mutated, expected_code in negative_mutations:
+        case_file = tmp_path / f"neg_{case_name}.json"
+        case_file.write_text(json.dumps(mutated, indent=2), encoding="utf-8")
+        proc, payload = _run_decisions_gate_cli("--record", str(case_file))
+        assert proc.returncode != 0, f"Caso negativo {case_name} deveria falhar fechado"
+        assert payload["passed"] is False
+        codes = [item["code"] for item in payload["violations"]]
+        assert expected_code in codes, f"{case_name}: esperado {expected_code}, obtido {codes}"
+
+
+def test_kernel_decisions_gate_cli_fails_closed_on_missing_schema_or_tampered_register(
+    tmp_path: Path,
+) -> None:
+    """Remoção do schema ou adulteração do registro (decisão fora de PENDING / trava removida) deve falhar fechado."""
+    missing_schema = tmp_path / "missing.schema.json"
+    proc_missing, payload_missing = _run_decisions_gate_cli(
+        "--check-register", "--schema", str(missing_schema)
+    )
+    assert proc_missing.returncode != 0
+    assert payload_missing["passed"] is False
+    assert any(v["code"] == "MISSING_ARTIFACT" for v in payload_missing["violations"])
+
+    tampered_reg = tmp_path / "tampered_register.json"
+    reg_data = json.loads((REPO_ROOT / REGISTER_REL_PATH).read_text(encoding="utf-8"))
+    reg_data["decisions"][0]["status"] = "APPROVED"
+    tampered_reg.write_text(json.dumps(reg_data, indent=2), encoding="utf-8")
+    proc_tampered, payload_tampered = _run_decisions_gate_cli(
+        "--check-register", "--register", str(tampered_reg)
+    )
+    assert proc_tampered.returncode != 0
+    assert payload_tampered["passed"] is False
+    assert any(v["code"] == "DECISION_NOT_PENDING" for v in payload_tampered["violations"])
+
+
+def test_contracts_guard_workflow_wires_kernel_decisions_gate() -> None:
+    """Garante que `.github/workflows/contracts-guard.yml` executa o portão sob `python3 -O`."""
+    wf_text = (REPO_ROOT / CONTRACTS_GUARD_WORKFLOW_REL_PATH).read_text(encoding="utf-8")
+    assert "scripts/verify_kernel_decisions_gate.py" in wf_text
+    assert "python3 -O scripts/verify_kernel_decisions_gate.py --self-test --json" in wf_text

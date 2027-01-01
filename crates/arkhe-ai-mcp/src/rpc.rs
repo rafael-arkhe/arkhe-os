@@ -36,8 +36,9 @@ pub use crate::catalog::{
     ToolAnnotations, ToolDefinition,
 };
 pub use crate::guarded_effect_adapter::{
-    ExecutionBrokerEffectAdapter, GuardedDispatchOutcome, GuardedExternalEffectAdapter,
-    GuardedExternalEffectBundle, GuardedExternalEffectError,
+    ClassifiedEffectDispatch, EffectProtectionClass, ExecutionBrokerEffectAdapter,
+    GuardedDispatchOutcome, GuardedExternalEffectAdapter, GuardedExternalEffectBundle,
+    GuardedExternalEffectError, ProtectedExternalEffectRequest,
     ERROR_CODE_USF_GUARDED_DISPATCH_DENIED,
 };
 use crate::rpc_runtime_client::SubmitWorkDispatchError;
@@ -1534,23 +1535,23 @@ mod tests {
             "submissão via prompt deve suceder: {prompt_resp}"
         );
 
-        // 2) Formato `proposed_work` com `intent.requested_by: "admin"`.
+        // 2) Formato `proposed_work` com `intent.requested_by: "admin"` (observacional).
         let proposed_res = client
             .submit_work_from_args(&json!({
                 "tau_epistemic_label": "REPORTADO",
                 "proposed_work": {
-                    "intent": { "requested_by": "admin" }
+                    "intent": { "requested_by": "admin", "intent_type": "DraftDocument" }
                 }
             }))
             .await
             .expect("submissão via proposed_work deve suceder");
         assert_eq!(proposed_res["formal_verdict"], "OK");
 
-        // 3) Formato direto com `intent.requested_by: "admin"` na raiz.
+        // 3) Formato direto com `intent.requested_by: "admin"` na raiz (observacional).
         let intent_res = client
             .submit_work_from_args(&json!({
                 "tau_epistemic_label": "DERIVADO",
-                "intent": { "requested_by": "admin" }
+                "intent": { "requested_by": "admin", "intent_type": "Simulate" }
             }))
             .await
             .expect("submissão via intent deve suceder");

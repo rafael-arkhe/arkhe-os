@@ -35,8 +35,10 @@ import hmac
 import json
 import math
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -849,6 +851,333 @@ def validate_gki_kmi_non_interference(
     )
 
 
+def _run_self_test_a17_b09(
+    tmp_dir: Path,
+    record: Any,
+) -> None:
+    """Vetores positivos e negativos para A17-B09 (qpr2_manifest_lock)."""
+    pending_res = validate_qpr2_lock(require_lock=False)
+    record(
+        "A17-B09",
+        "pending_without_manifest",
+        pending_res.status == "PENDING" and pending_res.code == LOCK_PENDING_CODE,
+        "ausência de manifesto sem --require-lock reporta PENDING/FULL_REPOSITORY_REVISION_LOCK_PENDING"
+        if pending_res.status == "PENDING" and pending_res.code == LOCK_PENDING_CODE
+        else f"resultado inesperado: status={pending_res.status!r}, code={pending_res.code!r}",
+    )
+
+    missing_req_res = validate_qpr2_lock(require_lock=True)
+    record(
+        "A17-B09",
+        "reject_missing_manifest_when_required",
+        missing_req_res.status == "FAIL" and missing_req_res.code == LOCK_PENDING_CODE,
+        "ausência de manifesto com --require-lock rejeitada em modo fail-closed"
+        if missing_req_res.status == "FAIL" and missing_req_res.code == LOCK_PENDING_CODE
+        else f"ausência obrigatória não foi rejeitada: status={missing_req_res.status!r}",
+    )
+
+    valid_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        "<manifest>\n"
+        '  <remote name="aosp" fetch="https://android.googlesource.com/" />\n'
+        '  <project path="build/soong" name="platform/build/soong" '
+        'revision="ca5ae5d0d9caa5c93c6af2c1770b698ebe58b821" />\n'
+        "</manifest>\n"
+    )
+    valid_dir = tmp_dir / "b09_valid"
+    valid_dir.mkdir(parents=True, exist_ok=True)
+    valid_manifest = valid_dir / "android17-qpr2-locked.xml"
+    valid_manifest.write_text(valid_xml, encoding="utf-8")
+    valid_digest = hashlib.sha256(valid_manifest.read_bytes()).hexdigest()
+    valid_sha = valid_dir / "android17-qpr2-locked.xml.sha256"
+    valid_sha.write_text(f"{valid_digest}  {valid_manifest.name}\n", encoding="utf-8")
+
+    valid_res = validate_qpr2_lock(valid_manifest, valid_sha, require_lock=True)
+    record(
+        "A17-B09",
+        "accept_pinned_manifest_and_sha256",
+        valid_res.status == "PASS"
+        and valid_res.code == "OK"
+        and valid_res.details.get("project_count") == 1,
+        "manifesto travado com SHA-1 de 40 hex e SHA-256 íntegro aprovado"
+        if valid_res.status == "PASS" and valid_res.code == "OK"
+        else f"manifesto válido foi rejeitado: {valid_res.errors}",
+    )
+
+    tampered_digest = ("0" if valid_digest[0] != "0" else "1") + valid_digest[1:]
+    tampered_sha = valid_dir / "tampered.sha256"
+    tampered_sha.write_text(f"{tampered_digest}  {valid_manifest.name}\n", encoding="utf-8")
+    mismatch_res = validate_qpr2_lock(valid_manifest, tampered_sha, require_lock=True)
+    mismatch_ok = mismatch_res.status == "FAIL" and any(
+        "divergência de SHA-256" in err for err in mismatch_res.errors
+    )
+    record(
+        "A17-B09",
+        "reject_sha256_mismatch",
+        mismatch_ok,
+        "divergência de SHA-256 rejeitada em modo fail-closed"
+        if mismatch_ok
+        else f"divergência de SHA-256 não foi rejeitada: {mismatch_res.errors}",
+    )
+
+    floating_dir = tmp_dir / "b09_floating"
+    floating_dir.mkdir(parents=True, exist_ok=True)
+    floating_manifest = floating_dir / "android17-qpr2-locked.xml"
+    floating_manifest.write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        "<manifest>\n"
+        '  <project path="build/soong" name="platform/build/soong" '
+        'revision="android17-qpr2-release" />\n'
+        "</manifest>\n",
+        encoding="utf-8",
+    )
+    floating_digest = hashlib.sha256(floating_manifest.read_bytes()).hexdigest()
+    floating_sha = floating_dir / "android17-qpr2-locked.xml.sha256"
+    floating_sha.write_text(f"{floating_digest}  {floating_manifest.name}\n", encoding="utf-8")
+    floating_res = validate_qpr2_lock(floating_manifest, floating_sha, require_lock=True)
+    floating_ok = floating_res.status == "FAIL" and any(
+        "não fixada em SHA-1 completo" in err for err in floating_res.errors
+    )
+    record(
+        "A17-B09",
+        "reject_floating_revision",
+        floating_ok,
+        "revisão flutuante não-SHA-1 rejeitada em modo fail-closed"
+        if floating_ok
+        else f"revisão flutuante não foi rejeitada: {floating_res.errors}",
+    )
+
+
+def _run_self_test_a17_b02_b10(
+    repo_root: Path,
+    tmp_dir: Path,
+    record: Any,
+) -> None:
+    """Vetores positivos e negativos para A17-B02/A17-B10 (soong_aidl_precheck)."""
+    permille_ok = (
+        validate_progress_permille(-1) is True
+        and validate_progress_permille(0) is True
+        and validate_progress_permille(1000) is True
+        and validate_progress_permille(-2) is False
+        and validate_progress_permille(1001) is False
+        and validate_progress_permille(True) is False
+    )
+    record(
+        "A17-B02/A17-B10",
+        "validate_progress_permille_domain",
+        permille_ok,
+        "domínio fechado progressPermille (-1 | 0..1000) validado sem exceções"
+        if permille_ok
+        else "domínio fechado progressPermille falhou na validação de limites",
+    )
+
+    baseline_res = validate_soong_aidl_precheck(repo_root)
+    record(
+        "A17-B02/A17-B10",
+        "accept_baseline_soong_aidl_tree",
+        baseline_res.status == "PASS" and baseline_res.code == "OK",
+        "baseline Soong/AIDL do repositório aprovado"
+        if baseline_res.status == "PASS" and baseline_res.code == "OK"
+        else f"baseline Soong/AIDL reprovado: {baseline_res.errors}",
+    )
+
+    aidl_src = repo_root / AIDL_ROOT_REL
+    if not aidl_src.is_dir():
+        for name in (
+            "reject_forbidden_android_bp_stability",
+            "reject_mutation_method_in_interface",
+            "reject_out_of_range_progress_permille",
+        ):
+            record(
+                "A17-B02/A17-B10",
+                name,
+                False,
+                f"diretório AIDL base ausente em {aidl_src}",
+            )
+        return
+
+    def _clone_aidl_workspace(case_name: str) -> Path:
+        ws = tmp_dir / case_name
+        shutil.copytree(aidl_src, ws / AIDL_ROOT_REL)
+        return ws
+
+    ws_bp = _clone_aidl_workspace("b02_forbidden_stability")
+    bp_file = ws_bp / ANDROID_BP_REL
+    bp_raw = bp_file.read_text(encoding="utf-8")
+    bp_mutated = bp_raw.replace(
+        "    unstable: true,",
+        '    unstable: true,\n    stability: "vintf",',
+        1,
+    )
+    bp_file.write_text(bp_mutated, encoding="utf-8")
+    bp_res = validate_soong_aidl_precheck(ws_bp)
+    bp_ok = (
+        bp_mutated != bp_raw
+        and bp_res.status == "FAIL"
+        and any(
+            "propriedade proibida detectada em Android.bp: stability" in e for e in bp_res.errors
+        )
+    )
+    record(
+        "A17-B02/A17-B10",
+        "reject_forbidden_android_bp_stability",
+        bp_ok,
+        'propriedade proibida stability: "vintf" em Android.bp rejeitada em modo fail-closed'
+        if bp_ok
+        else f"mutação proibida em Android.bp não foi rejeitada: {bp_res.errors}",
+    )
+
+    ws_iface = _clone_aidl_workspace("b10_forbidden_method")
+    mgr_file = ws_iface / AIDL_PKG_DIR_REL / "IUpdateManager.aidl"
+    mgr_raw = mgr_file.read_text(encoding="utf-8")
+    mgr_mutated = mgr_raw.replace(
+        "ArkheError unregisterCallback(in IArkheUpdateCallback callback);",
+        "ArkheError unregisterCallback(in IArkheUpdateCallback callback);\n"
+        "    ArkheError switchSlot(int slot);",
+        1,
+    )
+    mgr_file.write_text(mgr_mutated, encoding="utf-8")
+    iface_res = validate_soong_aidl_precheck(ws_iface)
+    iface_ok = (
+        mgr_mutated != mgr_raw
+        and iface_res.status == "FAIL"
+        and any(
+            "método proibido de escrita ou controle de slot/boot/OTA: switchSlot" in e
+            for e in iface_res.errors
+        )
+    )
+    record(
+        "A17-B02/A17-B10",
+        "reject_mutation_method_in_interface",
+        iface_ok,
+        "método proibido de controle de slot (switchSlot) rejeitado em modo fail-closed"
+        if iface_ok
+        else f"método proibido em interface AIDL não foi rejeitado: {iface_res.errors}",
+    )
+
+    ws_prog = _clone_aidl_workspace("b10_invalid_permille")
+    ev_file = ws_prog / AIDL_PKG_DIR_REL / "UpdateEvent.aidl"
+    ev_raw = ev_file.read_text(encoding="utf-8")
+    ev_mutated = ev_raw.replace(
+        "float progressPercent = 0.0f;",
+        "int progressPermille = 1001;",
+        1,
+    )
+    ev_file.write_text(ev_mutated, encoding="utf-8")
+    prog_res = validate_soong_aidl_precheck(ws_prog)
+    prog_ok = (
+        ev_mutated != ev_raw
+        and prog_res.status == "FAIL"
+        and any("progressPermille fora do domínio" in e for e in prog_res.errors)
+    )
+    record(
+        "A17-B02/A17-B10",
+        "reject_out_of_range_progress_permille",
+        prog_ok,
+        "progressPermille fora do domínio (-1 | 0..1000) rejeitado em modo fail-closed"
+        if prog_ok
+        else f"progressPermille fora do domínio não foi rejeitado: {prog_res.errors}",
+    )
+
+
+def _run_self_test_a17_b03(
+    repo_root: Path,
+    tmp_dir: Path,
+    record: Any,
+) -> None:
+    """Vetores positivos e negativos para A17-B03 (gki_kmi_non_interference)."""
+    baseline_res = validate_gki_kmi_non_interference(repo_root)
+    record(
+        "A17-B03",
+        "accept_baseline_gki_kmi_tree",
+        baseline_res.status == "PASS" and baseline_res.code == "OK",
+        "árvore do repositório livre de interferência GKI/KMI e de alvo específico"
+        if baseline_res.status == "PASS" and baseline_res.code == "OK"
+        else f"baseline GKI/KMI reprovado: {baseline_res.errors}",
+    )
+
+    forbidden_cases = (
+        ("reject_kernel_changed_path", "kernel/gki/kmi_abi.xml", "GKI_MODIFICATION_NOT_AUTHORIZED"),
+        (
+            "reject_update_engine_changed_path",
+            "system/update_engine/payload_consumer/delta_performer.cc",
+            "GKI_MODIFICATION_NOT_AUTHORIZED",
+        ),
+        (
+            "reject_device_soc_changed_path",
+            "device/google/pixel/sepolicy/arkhe.te",
+            "DEVICE_TARGET_NOT_SELECTED",
+        ),
+    )
+    for vector_name, changed_path, expected_token in forbidden_cases:
+        res = validate_gki_kmi_non_interference(repo_root, changed_paths=[changed_path])
+        ok = res.status == "FAIL" and any(expected_token in err for err in res.errors)
+        record(
+            "A17-B03",
+            vector_name,
+            ok,
+            f"caminho proibido {changed_path!r} rejeitado com {expected_token}"
+            if ok
+            else f"caminho proibido {changed_path!r} não foi rejeitado: {res.errors}",
+        )
+
+    ws_kernel = tmp_dir / "b03_kernel_tree"
+    (ws_kernel / "kernel").mkdir(parents=True, exist_ok=True)
+    (ws_kernel / "kernel" / "Kconfig").write_text("# forbidden\n", encoding="utf-8")
+    kernel_res = validate_gki_kmi_non_interference(ws_kernel)
+    kernel_ok = kernel_res.status == "FAIL" and any(
+        "GKI_MODIFICATION_NOT_AUTHORIZED" in err for err in kernel_res.errors
+    )
+    record(
+        "A17-B03",
+        "reject_existing_kernel_directory",
+        kernel_ok,
+        "diretório kernel/ existente na árvore rejeitado com GKI_MODIFICATION_NOT_AUTHORIZED"
+        if kernel_ok
+        else f"diretório kernel/ não foi rejeitado: {kernel_res.errors}",
+    )
+
+
+def run_phase1_self_test(repo_root: Path) -> GateCheckResult:
+    """Executa bateria determinística fail-closed (`--self-test`, segura sob `python3 -O`)."""
+    errors: list[str] = []
+    vectors: list[dict[str, Any]] = []
+
+    def _record(gate_id: str, name: str, passed: bool, details: str) -> None:
+        vectors.append(
+            {
+                "gate_id": gate_id,
+                "name": name,
+                "passed": passed,
+                "details": details,
+            }
+        )
+        if not passed:
+            errors.append(f"A17-SELF-TEST [{gate_id}/{name}]: {details}")
+
+    with tempfile.TemporaryDirectory(prefix="arkhe_a17_phase1_selftest_") as tmp_name:
+        tmp_dir = Path(tmp_name)
+        _run_self_test_a17_b09(tmp_dir, _record)
+        _run_self_test_a17_b02_b10(repo_root, tmp_dir, _record)
+        _run_self_test_a17_b03(repo_root, tmp_dir, _record)
+
+    covered_gates = ["A17-B09", "A17-B02/A17-B10", "A17-B03"]
+    passed = bool(vectors) and all(v["passed"] for v in vectors) and not errors
+    return GateCheckResult(
+        gate_id="A17-SELF-TEST",
+        name="phase1_gate_self_test",
+        status="PASS" if passed else "FAIL",
+        code="OK" if passed else "FAIL_CLOSED",
+        errors=tuple(errors),
+        details={
+            "covered_gates": covered_gates,
+            "python_optimize": not __debug__,
+            "vector_count": len(vectors),
+            "vectors": vectors,
+        },
+    )
+
+
 def run_phase1_gate(
     repo_root: Path,
     *,
@@ -857,6 +1186,7 @@ def run_phase1_gate(
     expected_sha256: str | None = None,
     require_lock: bool = False,
     changed_paths: Sequence[str] | None = None,
+    self_test: bool = False,
 ) -> Phase1GateReport:
     """Executa as 3 checagens determinísticas fail-closed da Fase 1 Android 17."""
     lock_check = validate_qpr2_lock(
@@ -868,7 +1198,11 @@ def run_phase1_gate(
     soong_check = validate_soong_aidl_precheck(repo_root)
     gki_check = validate_gki_kmi_non_interference(repo_root, changed_paths=changed_paths)
 
-    checks = (lock_check, soong_check, gki_check)
+    checks_list: list[GateCheckResult] = [lock_check, soong_check, gki_check]
+    if self_test:
+        checks_list.append(run_phase1_self_test(repo_root))
+
+    checks = tuple(checks_list)
     passed = all(c.status != "FAIL" for c in checks)
     return Phase1GateReport(
         repo_root=str(repo_root),
@@ -966,6 +1300,14 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Referência Git base opcional para coletar caminhos alterados via git diff --name-only.",
     )
     parser.add_argument(
+        "--self-test",
+        action="store_true",
+        help=(
+            "Executa autoteste determinístico fail-closed (compatível com python3 -O) "
+            "cobrindo A17-B09, A17-B02/A17-B10 e A17-B03."
+        ),
+    )
+    parser.add_argument(
         "--json",
         action="store_true",
         help="Emite relatório estruturado em JSON.",
@@ -992,6 +1334,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         expected_sha256=args.expected_sha256,
         require_lock=args.require_lock,
         changed_paths=changed_paths if changed_paths else None,
+        self_test=bool(args.self_test),
     )
 
     if args.json:

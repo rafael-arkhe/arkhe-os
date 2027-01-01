@@ -31,6 +31,11 @@ const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 const SIG_PREIMAGE_MAGIC: &[u8] = b"AOS-SIG-PREIMAGE-V1\0";
 const SIG_PREIMAGE_DOMAIN: &[u8] = b"ARKHE-OS:AOS-UCF-ADAPTER-MANIFEST";
 const SIG_CONTRACT_VERSION: &[u8] = b"0.1.0";
+const PQC_CUTOFF_EPOCH_S: u64 = 1_830_297_600; // 2028-01-01T00:00:00Z
+const PQC_POLICY_ID: &str = "AOS-PQC-TRANSITION-POLICY-v0.1";
+const PQC_POLICY_SCHEMA_REF: &str =
+    "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json";
+const C14N_PROFILE_REL_PATH: &str = "../../docs/contracts/AOS-JSON-C14N-1-PROFILE.json";
 
 // =============================================================================
 // S0 — Strict JSON Parser (UTF-8, sem BOM, sem chaves duplicadas, NFC, inteiros seguros)
@@ -1580,14 +1585,79 @@ struct SigningKeyRecord {
     purpose_manifest_signing: bool,
 }
 
-fn validate_crypto_key_s8(
+#[derive(Debug, Clone)]
+struct LegacyProvenanceRecord {
+    provenance_id: String,
+    origin_signed_epoch_s: u64,
+    artifact_digest: String,
+}
+
+fn is_prefixed_sha256(s: &str) -> bool {
+    let Some(hex_part) = s.strip_prefix("sha256:") else {
+        return false;
+    };
+    hex_part.len() == 64
+        && hex_part
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn validate_crypto_key_s8_with_pqc(
     profile_raw: &str,
     key: &SigningKeyRecord,
     now_epoch_s: u64,
     ed25519_sig_valid: bool,
     ml_dsa_65_sig_valid: bool,
+    operation: &str,
+    usage_mode: &str,
+    legacy_provenance: Option<&LegacyProvenanceRecord>,
 ) -> Result<CryptoProfile, String> {
     let profile = CryptoProfile::parse_strict(profile_raw)?;
+    if operation != "sign" && operation != "verify" {
+        return Err(format!(
+            "S8/CRY-PQC-INVALID-OPERATION: operação criptográfica inválida '{operation}'"
+        ));
+    }
+    if usage_mode != "standard" && usage_mode != "legacy-use" {
+        return Err(format!(
+            "S8/CRY-PQC-INVALID-USAGE-MODE: modo de uso inválido '{usage_mode}'"
+        ));
+    }
+    if operation == "sign" && usage_mode != "standard" {
+        return Err(
+            "S8/ED25519_SIGN_DISALLOWED_POST_2028: operação sign exige usage_mode='standard'"
+                .to_string(),
+        );
+    }
+    if profile == CryptoProfile::Ed25519 && now_epoch_s >= PQC_CUTOFF_EPOCH_S {
+        if operation == "sign" {
+            return Err(
+                "S8/ED25519_SIGN_DISALLOWED_POST_2028: ED25519 isolado proibido para sign a partir de 2028-01-01T00:00:00Z"
+                    .to_string(),
+            );
+        }
+        let Some(prov) = legacy_provenance else {
+            return Err(
+                "S8/ED25519_VERIFY_REQUIRES_LEGACY_PROVENANCE: verify ED25519 pós-2028-01-01 exige legacy-use + legacy-provenance"
+                    .to_string(),
+            );
+        };
+        if usage_mode != "legacy-use"
+            || prov.provenance_id.trim().is_empty()
+            || !is_prefixed_sha256(&prov.artifact_digest)
+        {
+            return Err(
+                "S8/ED25519_VERIFY_REQUIRES_LEGACY_PROVENANCE: verify ED25519 pós-2028-01-01 exige usage_mode='legacy-use' e legacy_provenance válido"
+                    .to_string(),
+            );
+        }
+        if prov.origin_signed_epoch_s >= PQC_CUTOFF_EPOCH_S {
+            return Err(
+                "S8/ED25519_LEGACY_PROVENANCE_POST_CUTOFF_INVALID: legacy_provenance.origin_signed_epoch_s deve ser anterior a 2028-01-01T00:00:00Z"
+                    .to_string(),
+            );
+        }
+    }
     if key.profile != profile {
         return Err("S8/CRY-009: chave incompatível com signature_profile".to_string());
     }
@@ -1615,6 +1685,25 @@ fn validate_crypto_key_s8(
         _ => {}
     }
     Ok(profile)
+}
+
+fn validate_crypto_key_s8(
+    profile_raw: &str,
+    key: &SigningKeyRecord,
+    now_epoch_s: u64,
+    ed25519_sig_valid: bool,
+    ml_dsa_65_sig_valid: bool,
+) -> Result<CryptoProfile, String> {
+    validate_crypto_key_s8_with_pqc(
+        profile_raw,
+        key,
+        now_epoch_s,
+        ed25519_sig_valid,
+        ml_dsa_65_sig_valid,
+        "sign",
+        "standard",
+        None,
+    )
 }
 
 fn build_signature_preimage(profile: CryptoProfile, payload_digest: &[u8; 32]) -> Vec<u8> {
@@ -2812,6 +2901,172 @@ fn s8_crypto_profiles_and_preimage_tests_cry_001_to_012() {
     assert_eq!(&preimage[64..66], &(5u16).to_be_bytes());
     assert_eq!(&preimage[66..71], SIG_CONTRACT_VERSION);
     assert_eq!(&preimage[71..103], &digest);
+
+    // Janela PQC 2028-01-01 (AOS-PQC-TRANSITION-POLICY-v0.1) em S8
+    let ed_key = SigningKeyRecord {
+        profile: CryptoProfile::Ed25519,
+        revoked: false,
+        valid_from_epoch_s: 1_700_000_000,
+        valid_until_epoch_s: 1_900_000_000,
+        purpose_manifest_signing: true,
+    };
+    let mldsa_key = SigningKeyRecord {
+        profile: CryptoProfile::MlDsa65,
+        revoked: false,
+        valid_from_epoch_s: 1_700_000_000,
+        valid_until_epoch_s: 1_900_000_000,
+        purpose_manifest_signing: true,
+    };
+    let post_hybrid_key = SigningKeyRecord {
+        profile: CryptoProfile::HybridEd25519MlDsa65,
+        revoked: false,
+        valid_from_epoch_s: 1_700_000_000,
+        valid_until_epoch_s: 1_900_000_000,
+        purpose_manifest_signing: true,
+    };
+
+    // Pré-corte (2027-12-31T23:59:59Z) permitido para ED25519
+    assert_eq!(
+        validate_crypto_key_s8("ED25519", &ed_key, PQC_CUTOFF_EPOCH_S - 1, true, false),
+        Ok(CryptoProfile::Ed25519)
+    );
+    // Pós-corte (2028-01-01T00:00:00Z): ED25519 sign deve ser rejeitado com ED25519_SIGN_DISALLOWED_POST_2028
+    let err_post_sign = validate_crypto_key_s8("ED25519", &ed_key, PQC_CUTOFF_EPOCH_S, true, false)
+        .expect_err("ED25519 isolado deve ser rejeitado em 2028-01-01T00:00:00Z");
+    assert!(
+        err_post_sign.contains("ED25519_SIGN_DISALLOWED_POST_2028"),
+        "código inesperado: {err_post_sign}"
+    );
+    // Pós-corte: verify ED25519 sem legacy-use + legacy-provenance deve falhar
+    let err_verify_no_prov = validate_crypto_key_s8_with_pqc(
+        "ED25519",
+        &ed_key,
+        PQC_CUTOFF_EPOCH_S,
+        true,
+        false,
+        "verify",
+        "standard",
+        None,
+    )
+    .expect_err("verify ED25519 pós-2028 sem legacy-provenance deve falhar");
+    assert!(err_verify_no_prov.contains("ED25519_VERIFY_REQUIRES_LEGACY_PROVENANCE"));
+
+    // Pós-corte: verify ED25519 com legacy-provenance origin >= 2028-01-01 deve falhar
+    let bad_prov = LegacyProvenanceRecord {
+        provenance_id: "PROV-POST-2028".to_string(),
+        origin_signed_epoch_s: PQC_CUTOFF_EPOCH_S,
+        artifact_digest: format!("sha256:{}", "a".repeat(64)),
+    };
+    let err_bad_origin = validate_crypto_key_s8_with_pqc(
+        "ED25519",
+        &ed_key,
+        PQC_CUTOFF_EPOCH_S + 60,
+        true,
+        false,
+        "verify",
+        "legacy-use",
+        Some(&bad_prov),
+    )
+    .expect_err("legacy-provenance com data pós-corte deve falhar");
+    assert!(err_bad_origin.contains("ED25519_LEGACY_PROVENANCE_POST_CUTOFF_INVALID"));
+
+    // Pós-corte: verify ED25519 com legacy-use + legacy-provenance pré-corte válido -> Ok
+    let valid_prov = LegacyProvenanceRecord {
+        provenance_id: "PROV-PRE-2028".to_string(),
+        origin_signed_epoch_s: PQC_CUTOFF_EPOCH_S - 1,
+        artifact_digest: format!("sha256:{}", "b".repeat(64)),
+    };
+    assert_eq!(
+        validate_crypto_key_s8_with_pqc(
+            "ED25519",
+            &ed_key,
+            PQC_CUTOFF_EPOCH_S + 60,
+            true,
+            false,
+            "verify",
+            "legacy-use",
+            Some(&valid_prov),
+        ),
+        Ok(CryptoProfile::Ed25519)
+    );
+
+    // Pós-corte: ML_DSA_65 e HYBRID_ED25519_ML_DSA_65 permitidos
+    assert_eq!(
+        validate_crypto_key_s8("ML_DSA_65", &mldsa_key, PQC_CUTOFF_EPOCH_S, false, true),
+        Ok(CryptoProfile::MlDsa65)
+    );
+    assert_eq!(
+        validate_crypto_key_s8(
+            "HYBRID_ED25519_ML_DSA_65",
+            &post_hybrid_key,
+            PQC_CUTOFF_EPOCH_S,
+            true,
+            true
+        ),
+        Ok(CryptoProfile::HybridEd25519MlDsa65)
+    );
+}
+
+fn validate_standard_identifiers_table(table: &Value) -> Result<(), String> {
+    let obj = table
+        .as_object()
+        .ok_or_else(|| "standard_identifiers deve ser um objeto JSON".to_string())?;
+    for profile in ["ED25519", "ML_DSA_65", "HYBRID_ED25519_ML_DSA_65"] {
+        let entry = obj
+            .get(profile)
+            .and_then(Value::as_object)
+            .ok_or_else(|| format!("perfil '{profile}' ausente em standard_identifiers"))?;
+        for key in ["oid", "iana", "cyclonedx"] {
+            let val = entry.get(key).and_then(Value::as_str).ok_or_else(|| {
+                format!("campo '{key}' ausente em standard_identifiers.{profile}")
+            })?;
+            if val.trim().is_empty() {
+                return Err(format!(
+                    "campo '{key}' vazio em standard_identifiers.{profile}"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn s8_standard_identifiers_and_pqc_transition_policy_negative_guards() {
+    let schema: Value = serde_json::from_str(&load_ucf_schema_raw()).unwrap();
+    let profile_path = Path::new(env!("CARGO_MANIFEST_DIR")).join(C14N_PROFILE_REL_PATH);
+    let profile_doc: Value =
+        serde_json::from_str(&fs::read_to_string(&profile_path).unwrap()).unwrap();
+
+    let schema_pqc = &schema["x-aos-contract"]["pqc_transition_policy"];
+    assert_eq!(schema_pqc["policy_id"], PQC_POLICY_ID);
+    assert_eq!(schema_pqc["schema_ref"], PQC_POLICY_SCHEMA_REF);
+    assert_eq!(schema_pqc["cutoff_date"], "2028-01-01");
+
+    let schema_std = &schema["x-aos-contract"]["standard_identifiers"];
+    let profile_std = &profile_doc["signature_profiles"]["standard_identifiers"];
+    validate_standard_identifiers_table(schema_std).expect("schema standard_identifiers válido");
+    validate_standard_identifiers_table(profile_std).expect("profile standard_identifiers válido");
+    assert_eq!(
+        schema_std, profile_std,
+        "tabela standard_identifiers deve ter paridade exata entre manifest schema v0.2 e AOS-JSON-C14N-1-PROFILE.json"
+    );
+
+    // Casos negativos obrigatórios: remoção de oid, iana ou cyclonedx deve falhar fechado
+    for (profile_name, key_name) in [
+        ("ED25519", "oid"),
+        ("ML_DSA_65", "iana"),
+        ("HYBRID_ED25519_ML_DSA_65", "cyclonedx"),
+    ] {
+        let mut mutated = schema_std.clone();
+        mutated[profile_name]
+            .as_object_mut()
+            .unwrap()
+            .remove(key_name);
+        assert!(
+            validate_standard_identifiers_table(&mutated).is_err(),
+            "remoção de '{key_name}' em '{profile_name}' deve falhar fechado"
+        );
+    }
 }
 
 // =============================================================================
@@ -3115,7 +3370,13 @@ fn classify_s7_outcome(outcome: &ValidationOutcome) -> Option<DeterministicVerdi
 }
 
 fn classify_s8_error(err: &str) -> (&'static str, &'static str) {
-    if err.contains("CRY-009") {
+    if err.contains("ED25519_SIGN_DISALLOWED_POST_2028") {
+        ("S8", "ED25519_SIGN_DISALLOWED_POST_2028")
+    } else if err.contains("ED25519_VERIFY_REQUIRES_LEGACY_PROVENANCE") {
+        ("S8", "ED25519_VERIFY_REQUIRES_LEGACY_PROVENANCE")
+    } else if err.contains("ED25519_LEGACY_PROVENANCE_POST_CUTOFF_INVALID") {
+        ("S8", "ED25519_LEGACY_PROVENANCE_POST_CUTOFF_INVALID")
+    } else if err.contains("CRY-009") {
         ("S8", "CRY-009")
     } else if err.contains("CRY-010") {
         ("S8", "CRY-010")
@@ -3843,7 +4104,7 @@ fn cross_implementation_rust_python_s0_s9_parity() {
         true,
         true,
     );
-    let mut wrong_purpose = hybrid_key;
+    let mut wrong_purpose = hybrid_key.clone();
     wrong_purpose.purpose_manifest_signing = false;
     push_crypto_case(
         "CRY-012-PURPOSE",
@@ -3852,6 +4113,120 @@ fn cross_implementation_rust_python_s0_s9_parity() {
         1_800_000_000,
         true,
         true,
+    );
+
+    // S8 / PQC 2028-01-01 parity cases (Rust vs Python)
+    let ed_key_pqc = SigningKeyRecord {
+        profile: CryptoProfile::Ed25519,
+        revoked: false,
+        valid_from_epoch_s: 1_700_000_000,
+        valid_until_epoch_s: 1_900_000_000,
+        purpose_manifest_signing: true,
+    };
+    let mut push_pqc_crypto_case =
+        |id: &str,
+         profile: &str,
+         key: &SigningKeyRecord,
+         now: u64,
+         ed_ok: bool,
+         ml_ok: bool,
+         operation: &str,
+         usage_mode: &str,
+         prov: Option<&LegacyProvenanceRecord>| {
+            let expected = match validate_crypto_key_s8_with_pqc(
+                profile, key, now, ed_ok, ml_ok, operation, usage_mode, prov,
+            ) {
+                Ok(_) => DeterministicVerdict {
+                    stage: "S8".to_string(),
+                    code: "OK_CRYPTO_VALID".to_string(),
+                    decision: "ALLOW".to_string(),
+                    canonical_sha256: None,
+                },
+                Err(err) => {
+                    let (stage, code) = classify_s8_error(&err);
+                    DeterministicVerdict {
+                        stage: stage.to_string(),
+                        code: code.to_string(),
+                        decision: "REJECT".to_string(),
+                        canonical_sha256: None,
+                    }
+                }
+            };
+            expected_by_id.insert(id.to_string(), expected);
+            let prov_json = prov.map(|p| {
+                json!({
+                    "provenance_id": p.provenance_id,
+                    "origin_signed_epoch_s": p.origin_signed_epoch_s,
+                    "artifact_digest": p.artifact_digest
+                })
+            });
+            batch_cases.push(json!({
+                "id": id,
+                "kind": "crypto",
+                "profile": profile,
+                "key": {
+                    "profile": key.profile.as_str(),
+                    "revoked": key.revoked,
+                    "valid_from_epoch_s": key.valid_from_epoch_s,
+                    "valid_until_epoch_s": key.valid_until_epoch_s,
+                    "purpose_manifest_signing": key.purpose_manifest_signing
+                },
+                "now_epoch_s": now,
+                "ed25519_sig_valid": ed_ok,
+                "ml_dsa_65_sig_valid": ml_ok,
+                "operation": operation,
+                "usage_mode": usage_mode,
+                "legacy_provenance": prov_json
+            }));
+        };
+    push_pqc_crypto_case(
+        "CRY-PQC-ED25519-POST-2028-SIGN-REJECT",
+        "ED25519",
+        &ed_key_pqc,
+        PQC_CUTOFF_EPOCH_S,
+        true,
+        false,
+        "sign",
+        "standard",
+        None,
+    );
+    push_pqc_crypto_case(
+        "CRY-PQC-ED25519-POST-2028-VERIFY-NO-PROV-REJECT",
+        "ED25519",
+        &ed_key_pqc,
+        PQC_CUTOFF_EPOCH_S,
+        true,
+        false,
+        "verify",
+        "standard",
+        None,
+    );
+    let pre_cutoff_prov = LegacyProvenanceRecord {
+        provenance_id: "PROV-PARITY-PRE-2028".to_string(),
+        origin_signed_epoch_s: PQC_CUTOFF_EPOCH_S - 1,
+        artifact_digest: format!("sha256:{}", "c".repeat(64)),
+    };
+    push_pqc_crypto_case(
+        "CRY-PQC-ED25519-POST-2028-LEGACY-VERIFY-ALLOW",
+        "ED25519",
+        &ed_key_pqc,
+        PQC_CUTOFF_EPOCH_S + 120,
+        true,
+        false,
+        "verify",
+        "legacy-use",
+        Some(&pre_cutoff_prov),
+    );
+    push_pqc_crypto_case(
+        "CRY-PQC-HYBRID-POST-2028-SIGN-ALLOW",
+        "HYBRID_ED25519_ML_DSA_65",
+        &hybrid_key,
+        PQC_CUTOFF_EPOCH_S,
+        true,
+        true,
+        "sign",
+        "standard",
+        None,
     );
 
     let batch_bytes = serde_json::to_vec(&batch_cases).unwrap();

@@ -69,8 +69,11 @@ const REQUIRED_PROTOCOL_FIELDS: [&str; 17] = [
     "psd_ref",
 ];
 
-const ALLOWED_OPTIONAL_PROTOCOL_FIELDS: [&str; 2] =
-    ["homologation_evidence", "cross_layer_bindings"];
+const ALLOWED_OPTIONAL_PROTOCOL_FIELDS: [&str; 3] = [
+    "homologation_evidence",
+    "cross_layer_bindings",
+    "pqc_transition_ref",
+];
 
 const HOMOLOGATION_PROMOTED_STATES: [&str; 7] = [
     "DISCOVERED",
@@ -1820,5 +1823,96 @@ fn rejects_single_char_tampering_in_catalog_psdl_digests_fail_closed() {
     assert!(
         err_fixture.contains("divergência de declaration_digest"),
         "mensagem inesperada: {err_fixture}"
+    );
+}
+
+#[test]
+fn validates_pqc_transition_ref_on_all_17_p8_and_ucf_id_protocols_fail_closed() {
+    let schema = load_json(SCHEMA_REL_PATH);
+    let catalog = load_json(CATALOG_REL_PATH);
+
+    assert_eq!(
+        schema["x-aos-contract"]["immutable_contract_refs"]["pqc_transition_policy"],
+        "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+    );
+
+    let protocols = catalog["protocols"].as_array().unwrap();
+    let mut p8_or_id_indices = Vec::new();
+    for (idx, rec) in protocols.iter().enumerate() {
+        let is_p8 = rec["layer"].as_str() == Some("P8");
+        let is_ucf_id = rec["domain"].as_str() == Some("UCF-ID");
+        if is_p8 || is_ucf_id {
+            p8_or_id_indices.push(idx);
+            let pqc = rec
+                .get("pqc_transition_ref")
+                .expect("protocolo P8/UCF-ID-* deve declarar pqc_transition_ref");
+            assert_eq!(pqc["policy_id"], "AOS-PQC-TRANSITION-POLICY-v0.1");
+            assert_eq!(pqc["cutoff_date"], "2028-01-01");
+            assert_eq!(
+                pqc["ecc_sub_384_impact"]["post_cutoff_sign_policy"],
+                "ED25519_SIGN_DISALLOWED_POST_2028"
+            );
+            assert_eq!(
+                pqc["ecc_sub_384_impact"]["post_cutoff_verify_mode"],
+                "legacy-use"
+            );
+            assert_eq!(
+                pqc["ecc_sub_384_impact"]["post_cutoff_verify_requirement"],
+                "legacy-provenance"
+            );
+            let std_ids = &pqc["standard_identifiers"];
+            for prof in ["ED25519", "ML_DSA_65", "HYBRID_ED25519_ML_DSA_65"] {
+                for key in ["oid", "iana", "cyclonedx"] {
+                    let val = std_ids[prof][key].as_str().unwrap_or("");
+                    assert!(
+                        !val.trim().is_empty(),
+                        "{}: standard_identifiers.{prof}.{key} obrigatório",
+                        rec["protocol_id"]
+                    );
+                }
+            }
+        }
+    }
+    assert_eq!(
+        p8_or_id_indices.len(),
+        17,
+        "esperados exatamente 17 protocolos P8/UCF-ID-* com pqc_transition_ref"
+    );
+
+    // Negativo 1: remover pqc_transition_ref de um protocolo P8/UCF-ID-* deve falhar fechado no schema
+    let target_idx = p8_or_id_indices[0];
+    let mut missing_pqc = catalog.clone();
+    missing_pqc["protocols"][target_idx]
+        .as_object_mut()
+        .unwrap()
+        .remove("pqc_transition_ref");
+    assert!(
+        validate_against_schema(&schema, &schema, &missing_pqc, "$").is_err(),
+        "remoção de pqc_transition_ref em protocolo P8/UCF-ID-* deve falhar fechado"
+    );
+
+    // Negativo 2: remover oid, iana ou cyclonedx de standard_identifiers deve falhar fechado no schema
+    for (prof, key) in [
+        ("ED25519", "oid"),
+        ("ML_DSA_65", "iana"),
+        ("HYBRID_ED25519_ML_DSA_65", "cyclonedx"),
+    ] {
+        let mut mutated = catalog.clone();
+        mutated["protocols"][target_idx]["pqc_transition_ref"]["standard_identifiers"][prof]
+            .as_object_mut()
+            .unwrap()
+            .remove(key);
+        assert!(
+            validate_against_schema(&schema, &schema, &mutated, "$").is_err(),
+            "remoção de standard_identifiers.{prof}.{key} deve falhar fechado"
+        );
+    }
+
+    // Negativo 3: alterar cutoff_date para fora de 2028-01-01 deve falhar fechado
+    let mut bad_cutoff = catalog.clone();
+    bad_cutoff["protocols"][target_idx]["pqc_transition_ref"]["cutoff_date"] = json!("2029-01-01");
+    assert!(
+        validate_against_schema(&schema, &schema, &bad_cutoff, "$").is_err(),
+        "cutoff_date != 2028-01-01 deve falhar fechado"
     );
 }

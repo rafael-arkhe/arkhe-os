@@ -3916,6 +3916,9 @@ const REQUIRED_CONSUMED_AOS_CONTRACTS: &[&str] = &[
     "AOS-RESOURCE-001",
 ];
 
+const REQUIRED_ANCHORED_EXTRA_AOS_CONTRACTS: &[&str] =
+    &["AOS-MEM-001", "AOS-PROVENANCE-001", "AOS-EGRESS-001"];
+
 const EXPECTED_BUDGET_EXCEEDED_TARGET_STATES: &[&str] = &["QUARANTINED", "SUSPENDED"];
 
 const EXPECTED_CONTAINMENT_SIGNAL_TARGET_STATES: &[&str] =
@@ -6683,7 +6686,7 @@ fn validate_agi_go_f0_baseline_matrix_schema_status_and_b05_parity(
         ));
     }
 
-    // (c) Presença integral e sem duplicatas dos 8 schemas AGI-GO + matriz + 5 contratos AOS-* em AGI-GO-B05.required_artifacts
+    // (c) Presença integral e sem duplicatas dos 8 schemas AGI-GO + matriz + 8 contratos AOS-* ancorados em AGI-GO-B05.required_artifacts
     let Some(b05) = matrix.blockers.iter().find(|b| b.id == "AGI-GO-B05") else {
         return Err("bloqueio obrigatório 'AGI-GO-B05' ausente na matriz adversarial".to_string());
     };
@@ -6714,13 +6717,26 @@ fn validate_agi_go_f0_baseline_matrix_schema_status_and_b05_parity(
             ));
         }
     }
-    for aos_id in REQUIRED_CONSUMED_AOS_CONTRACTS {
+    for aos_id in REQUIRED_CONSUMED_AOS_CONTRACTS
+        .iter()
+        .chain(REQUIRED_ANCHORED_EXTRA_AOS_CONTRACTS.iter())
+    {
         let aos_rel = format!("docs/contracts/{aos_id}.schema.json");
         if !b05_artifacts.contains(aos_rel.as_str()) {
             return Err(format!(
-                "AGI-GO-B05.required_artifacts ausente de contrato AOS consumido obrigatório: '{aos_rel}'"
+                "AGI-GO-B05.required_artifacts ausente de contrato AOS ancorado obrigatório: '{aos_rel}'"
             ));
         }
+    }
+    let expected_b05_count = 1
+        + AGI_GO_CONTRACT_SCHEMA_PATHS.len()
+        + REQUIRED_CONSUMED_AOS_CONTRACTS.len()
+        + REQUIRED_ANCHORED_EXTRA_AOS_CONTRACTS.len();
+    if b05_artifacts.len() != expected_b05_count {
+        return Err(format!(
+            "AGI-GO-B05.required_artifacts deve conter exatamente {expected_b05_count} artefatos sem duplicatas (encontrados {})",
+            b05_artifacts.len()
+        ));
     }
 
     Ok(())
@@ -6859,6 +6875,28 @@ fn agi_go_f0_baseline_matrix_schema_status_and_b05_artifacts_parity() {
     )
     .expect_err("entrada duplicada em AGI-GO-B05.required_artifacts deve falhar fechado");
     assert!(err_b05_dup.contains("duplicada"));
+
+    // Negativo 8: omissão de qualquer um dos 3 contratos AOS-* ancorados extras em AGI-GO-B05.required_artifacts
+    for aos_id in REQUIRED_ANCHORED_EXTRA_AOS_CONTRACTS {
+        let aos_rel = format!("docs/contracts/{aos_id}.schema.json");
+        let mut missing_aos_b05 = matrix.clone();
+        missing_aos_b05
+            .blockers
+            .iter_mut()
+            .find(|b| b.id == "AGI-GO-B05")
+            .expect("AGI-GO-B05 presente")
+            .required_artifacts
+            .retain(|a| a != &aos_rel);
+        let err_aos_b05 = validate_agi_go_f0_baseline_matrix_schema_status_and_b05_parity(
+            &baseline_md,
+            &missing_aos_b05,
+            &schemas_by_rel,
+        )
+        .expect_err(
+            "ausência de contrato AOS-* ancorado em AGI-GO-B05.required_artifacts deve falhar fechado",
+        );
+        assert!(err_aos_b05.contains(&aos_rel));
+    }
 }
 
 #[test]
@@ -7085,6 +7123,89 @@ fn extract_workflow_job_block<'a>(workflow_yml: &'a str, job_id: &str) -> Result
     }
 }
 
+fn extract_workflow_trigger_paths(
+    workflow_yml: &str,
+    trigger: &str,
+) -> Result<BTreeSet<String>, String> {
+    let trigger_header = format!("  {trigger}:");
+    let mut in_on = false;
+    let mut in_trigger = false;
+    let mut in_paths = false;
+    let mut found_paths = false;
+    let mut paths = BTreeSet::new();
+
+    for raw_line in workflow_yml.lines() {
+        let line = raw_line.trim_end_matches('\r');
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+
+        if !line.starts_with(' ') {
+            if in_on {
+                break;
+            }
+            if line == "on:" {
+                in_on = true;
+            }
+            continue;
+        }
+
+        if !in_on {
+            continue;
+        }
+
+        if line.starts_with("  ") && !line.starts_with("   ") {
+            if in_trigger {
+                break;
+            }
+            if line == trigger_header {
+                in_trigger = true;
+            }
+            continue;
+        }
+
+        if !in_trigger {
+            continue;
+        }
+
+        if line.starts_with("    ") && !line.starts_with("     ") {
+            if in_paths {
+                break;
+            }
+            if line == "    paths:" {
+                in_paths = true;
+                found_paths = true;
+            }
+            continue;
+        }
+
+        if in_paths {
+            if let Some(rest) = trimmed.strip_prefix("- ") {
+                let value_no_comment = rest.split('#').next().unwrap_or(rest).trim();
+                let unquoted = value_no_comment
+                    .strip_prefix('\'')
+                    .and_then(|s| s.strip_suffix('\''))
+                    .or_else(|| {
+                        value_no_comment
+                            .strip_prefix('"')
+                            .and_then(|s| s.strip_suffix('"'))
+                    })
+                    .unwrap_or(value_no_comment);
+                paths.insert(unquoted.to_string());
+            }
+        }
+    }
+
+    if !found_paths {
+        return Err(format!(
+            "FAIL_CLOSED: bloco `on.{trigger}.paths` ausente em .github/workflows/contracts-guard.yml"
+        ));
+    }
+
+    Ok(paths)
+}
+
 fn validate_agi_go_f0_closed_inventory_and_ci_wiring(
     discovered_schema_paths: &BTreeSet<String>,
     contracts_guard_yml: &str,
@@ -7129,6 +7250,16 @@ fn validate_agi_go_f0_closed_inventory_and_ci_wiring(
         if !job_block.contains(rel_path) {
             return Err(format!(
                 "FAIL_CLOSED: job `agi-go-f0-guard` em .github/workflows/contracts-guard.yml não referencia o schema obrigatório `{rel_path}`"
+            ));
+        }
+    }
+
+    let required_baseline_path = "docs/ARKHE-AGI-GO-V0.1-BASELINE.md";
+    for trigger in ["push", "pull_request"] {
+        let trigger_paths = extract_workflow_trigger_paths(contracts_guard_yml, trigger)?;
+        if !trigger_paths.contains(required_baseline_path) {
+            return Err(format!(
+                "FAIL_CLOSED: caminho obrigatório `{required_baseline_path}` ausente em `on.{trigger}.paths` de .github/workflows/contracts-guard.yml"
             ));
         }
     }
@@ -7204,4 +7335,28 @@ fn agi_go_f0_closed_schema_inventory_and_contracts_guard_wired() {
         validate_agi_go_f0_closed_inventory_and_ci_wiring(&discovered_paths, &without_job).is_err(),
         "remoção do job dedicado agi-go-f0-guard em contracts-guard.yml deve falhar fechado"
     );
+
+    let without_baseline_push =
+        workflow_yml.replacen("      - 'docs/ARKHE-AGI-GO-V0.1-BASELINE.md'\n", "", 1);
+    let err_missing_push = validate_agi_go_f0_closed_inventory_and_ci_wiring(
+        &discovered_paths,
+        &without_baseline_push,
+    )
+    .expect_err(
+        "remoção de docs/ARKHE-AGI-GO-V0.1-BASELINE.md de on.push.paths deve falhar fechado",
+    );
+    assert!(err_missing_push.contains("on.push.paths"));
+
+    let mut pr_parts = workflow_yml.rsplitn(2, "      - 'docs/ARKHE-AGI-GO-V0.1-BASELINE.md'\n");
+    let pr_tail = pr_parts.next().expect("trecho posterior presente");
+    let pr_head = pr_parts.next().expect(
+        "ocorrência de docs/ARKHE-AGI-GO-V0.1-BASELINE.md em on.pull_request.paths presente",
+    );
+    let without_baseline_pr = format!("{pr_head}{pr_tail}");
+    let err_missing_pr =
+        validate_agi_go_f0_closed_inventory_and_ci_wiring(&discovered_paths, &without_baseline_pr)
+            .expect_err(
+                "remoção de docs/ARKHE-AGI-GO-V0.1-BASELINE.md de on.pull_request.paths deve falhar fechado",
+            );
+    assert!(err_missing_pr.contains("on.pull_request.paths"));
 }

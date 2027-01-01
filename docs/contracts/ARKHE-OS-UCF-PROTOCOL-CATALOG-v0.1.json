@@ -2642,6 +2642,42 @@
         ],
         "artifact_ref": "psdl://PSDL-T050@0.1.0#UCF-API-011/H0",
         "artifact_digest": "sha256:278254d4ab35e4e8e79c1ba37c0114d9023d84e63f3606bd5f4b6f13090a12ed"
+      },
+      "pqc_transition_ref": {
+        "policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+        "policy_schema_ref": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+        "cutoff_date": "2028-01-01",
+        "ecc_sub_384_impact": {
+          "affected_primitives": [
+            "P-256",
+            "Ed25519"
+          ],
+          "impact_summary": "Assinaturas XMLDSig e certificados de borda WS-Security baseados em ECC < 384 bits (P-256/Ed25519) devem migrar para HYBRID_ED25519_ML_DSA_65 ou ML_DSA_65 antes de 2028-01-01; verificações históricas ficam restritas a legacy-use + legacy-provenance.",
+          "post_cutoff_sign_policy": "ED25519_SIGN_DISALLOWED_POST_2028",
+          "post_cutoff_verify_mode": "legacy-use",
+          "post_cutoff_verify_requirement": "legacy-provenance"
+        },
+        "target_profiles": [
+          "HYBRID_ED25519_ML_DSA_65",
+          "ML_DSA_65"
+        ],
+        "standard_identifiers": {
+          "ED25519": {
+            "oid": "1.3.101.112",
+            "iana": "ed25519 (TLS 0x0807; COSE alg=-8/crv=6; JOSE EdDSA)",
+            "cyclonedx": "Ed25519"
+          },
+          "ML_DSA_65": {
+            "oid": "2.16.840.1.101.3.4.3.18",
+            "iana": "ML-DSA-65 (COSE alg=-49; TLS 0x0905 mldsa65; JOSE ML-DSA-65)",
+            "cyclonedx": "ML-DSA-65"
+          },
+          "HYBRID_ED25519_ML_DSA_65": {
+            "oid": "1.3.101.112+2.16.840.1.101.3.4.3.18",
+            "iana": "ed25519+mldsa65 (COSE -8 + -49; TLS 0x0807 + 0x0905)",
+            "cyclonedx": "Ed25519+ML-DSA-65"
+          }
+        }
       }
     },
     {
@@ -2712,6 +2748,42 @@
       "conformance_state": "NOT_ASSESSED",
       "psd_ref": {
         "status": "PENDING_PSD"
+      },
+      "pqc_transition_ref": {
+        "policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+        "policy_schema_ref": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+        "cutoff_date": "2028-01-01",
+        "ecc_sub_384_impact": {
+          "affected_primitives": [
+            "P-256",
+            "Ed25519"
+          ],
+          "impact_summary": "Emissão de tokens STS em WS-Trust que dependa de assinaturas ECC < 384 bits (P-256/Ed25519) sofre descontinuação de sign em 2028-01-01 sob AOS-PQC-TRANSITION-POLICY-v0.1, exigindo perfis alvo PQC ou híbridos.",
+          "post_cutoff_sign_policy": "ED25519_SIGN_DISALLOWED_POST_2028",
+          "post_cutoff_verify_mode": "legacy-use",
+          "post_cutoff_verify_requirement": "legacy-provenance"
+        },
+        "target_profiles": [
+          "HYBRID_ED25519_ML_DSA_65",
+          "ML_DSA_65"
+        ],
+        "standard_identifiers": {
+          "ED25519": {
+            "oid": "1.3.101.112",
+            "iana": "ed25519 (TLS 0x0807; COSE alg=-8/crv=6; JOSE EdDSA)",
+            "cyclonedx": "Ed25519"
+          },
+          "ML_DSA_65": {
+            "oid": "2.16.840.1.101.3.4.3.18",
+            "iana": "ML-DSA-65 (COSE alg=-49; TLS 0x0905 mldsa65; JOSE ML-DSA-65)",
+            "cyclonedx": "ML-DSA-65"
+          },
+          "HYBRID_ED25519_ML_DSA_65": {
+            "oid": "1.3.101.112+2.16.840.1.101.3.4.3.18",
+            "iana": "ed25519+mldsa65 (COSE -8 + -49; TLS 0x0807 + 0x0905)",
+            "cyclonedx": "Ed25519+ML-DSA-65"
+          }
+        }
       }
     },
     {
@@ -2783,6 +2855,42 @@
       "conformance_state": "NOT_ASSESSED",
       "psd_ref": {
         "status": "PENDING_PSD"
+      },
+      "pqc_transition_ref": {
+        "policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+        "policy_schema_ref": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+        "cutoff_date": "2028-01-01",
+        "ecc_sub_384_impact": {
+          "affected_primitives": [
+            "P-256",
+            "Ed25519"
+          ],
+          "impact_summary": "Estabelecimento e renovação de contextos WS-SecureConversation ancorados em assinaturas ECC < 384 bits (P-256/Ed25519) exigem transição para HYBRID_ED25519_ML_DSA_65 ou ML_DSA_65 até 2028-01-01.",
+          "post_cutoff_sign_policy": "ED25519_SIGN_DISALLOWED_POST_2028",
+          "post_cutoff_verify_mode": "legacy-use",
+          "post_cutoff_verify_requirement": "legacy-provenance"
+        },
+        "target_profiles": [
+          "HYBRID_ED25519_ML_DSA_65",
+          "ML_DSA_65"
+        ],
+        "standard_identifiers": {
+          "ED25519": {
+            "oid": "1.3.101.112",
+            "iana": "ed25519 (TLS 0x0807; COSE alg=-8/crv=6; JOSE EdDSA)",
+            "cyclonedx": "Ed25519"
+          },
+          "ML_DSA_65": {
+            "oid": "2.16.840.1.101.3.4.3.18",
+            "iana": "ML-DSA-65 (COSE alg=-49; TLS 0x0905 mldsa65; JOSE ML-DSA-65)",
+            "cyclonedx": "ML-DSA-65"
+          },
+          "HYBRID_ED25519_ML_DSA_65": {
+            "oid": "1.3.101.112+2.16.840.1.101.3.4.3.18",
+            "iana": "ed25519+mldsa65 (COSE -8 + -49; TLS 0x0807 + 0x0905)",
+            "cyclonedx": "Ed25519+ML-DSA-65"
+          }
+        }
       }
     },
     {
@@ -4422,6 +4530,42 @@
         ],
         "artifact_ref": "psdl://PSDL-T047@0.1.0#UCF-P2P-007/H0",
         "artifact_digest": "sha256:b01bf609242465f4ff7ef04e82c9310e789192d4197f488e3479ffbd0043eda0"
+      },
+      "pqc_transition_ref": {
+        "policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+        "policy_schema_ref": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+        "cutoff_date": "2028-01-01",
+        "ecc_sub_384_impact": {
+          "affected_primitives": [
+            "X25519",
+            "Ed25519"
+          ],
+          "impact_summary": "Handshakes Noise sobre curvas de 255 bits (X25519/Ed25519, ECC < 384 bits) exigem migração de autenticação/envelopes de assinatura para HYBRID_ED25519_ML_DSA_65 ou ML_DSA_65 antes do corte 2028-01-01.",
+          "post_cutoff_sign_policy": "ED25519_SIGN_DISALLOWED_POST_2028",
+          "post_cutoff_verify_mode": "legacy-use",
+          "post_cutoff_verify_requirement": "legacy-provenance"
+        },
+        "target_profiles": [
+          "HYBRID_ED25519_ML_DSA_65",
+          "ML_DSA_65"
+        ],
+        "standard_identifiers": {
+          "ED25519": {
+            "oid": "1.3.101.112",
+            "iana": "ed25519 (TLS 0x0807; COSE alg=-8/crv=6; JOSE EdDSA)",
+            "cyclonedx": "Ed25519"
+          },
+          "ML_DSA_65": {
+            "oid": "2.16.840.1.101.3.4.3.18",
+            "iana": "ML-DSA-65 (COSE alg=-49; TLS 0x0905 mldsa65; JOSE ML-DSA-65)",
+            "cyclonedx": "ML-DSA-65"
+          },
+          "HYBRID_ED25519_ML_DSA_65": {
+            "oid": "1.3.101.112+2.16.840.1.101.3.4.3.18",
+            "iana": "ed25519+mldsa65 (COSE -8 + -49; TLS 0x0807 + 0x0905)",
+            "cyclonedx": "Ed25519+ML-DSA-65"
+          }
+        }
       }
     },
     {
@@ -5908,6 +6052,42 @@
         ],
         "artifact_ref": "psdl://PSDL-T049@0.1.0#UCF-ID-001/H0",
         "artifact_digest": "sha256:35a12dd6134b6e6259e51331756ce2c365d6ff2ae874b0e1fa2bd83da916b620"
+      },
+      "pqc_transition_ref": {
+        "policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+        "policy_schema_ref": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+        "cutoff_date": "2028-01-01",
+        "ecc_sub_384_impact": {
+          "affected_primitives": [
+            "P-256",
+            "Ed25519"
+          ],
+          "impact_summary": "Tokens JWT/DPoP e chaves de cliente OAuth 2.1 usando ES256 (P-256) ou EdDSA (Ed25519) (< 384 bits) ficam proibidos para novas assinaturas a partir de 2028-01-01 sob AOS-PQC-TRANSITION-POLICY-v0.1.",
+          "post_cutoff_sign_policy": "ED25519_SIGN_DISALLOWED_POST_2028",
+          "post_cutoff_verify_mode": "legacy-use",
+          "post_cutoff_verify_requirement": "legacy-provenance"
+        },
+        "target_profiles": [
+          "HYBRID_ED25519_ML_DSA_65",
+          "ML_DSA_65"
+        ],
+        "standard_identifiers": {
+          "ED25519": {
+            "oid": "1.3.101.112",
+            "iana": "ed25519 (TLS 0x0807; COSE alg=-8/crv=6; JOSE EdDSA)",
+            "cyclonedx": "Ed25519"
+          },
+          "ML_DSA_65": {
+            "oid": "2.16.840.1.101.3.4.3.18",
+            "iana": "ML-DSA-65 (COSE alg=-49; TLS 0x0905 mldsa65; JOSE ML-DSA-65)",
+            "cyclonedx": "ML-DSA-65"
+          },
+          "HYBRID_ED25519_ML_DSA_65": {
+            "oid": "1.3.101.112+2.16.840.1.101.3.4.3.18",
+            "iana": "ed25519+mldsa65 (COSE -8 + -49; TLS 0x0807 + 0x0905)",
+            "cyclonedx": "Ed25519+ML-DSA-65"
+          }
+        }
       }
     },
     {
@@ -5975,6 +6155,42 @@
       "conformance_state": "NOT_ASSESSED",
       "psd_ref": {
         "status": "PENDING_PSD"
+      },
+      "pqc_transition_ref": {
+        "policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+        "policy_schema_ref": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+        "cutoff_date": "2028-01-01",
+        "ecc_sub_384_impact": {
+          "affected_primitives": [
+            "P-256",
+            "Ed25519"
+          ],
+          "impact_summary": "ID Tokens OIDC assinados com ES256 (P-256) ou EdDSA (Ed25519) (< 384 bits) exigem migração para HYBRID_ED25519_ML_DSA_65 ou ML_DSA_65 até 2028-01-01, preservando verify histórico apenas sob legacy-use + legacy-provenance.",
+          "post_cutoff_sign_policy": "ED25519_SIGN_DISALLOWED_POST_2028",
+          "post_cutoff_verify_mode": "legacy-use",
+          "post_cutoff_verify_requirement": "legacy-provenance"
+        },
+        "target_profiles": [
+          "HYBRID_ED25519_ML_DSA_65",
+          "ML_DSA_65"
+        ],
+        "standard_identifiers": {
+          "ED25519": {
+            "oid": "1.3.101.112",
+            "iana": "ed25519 (TLS 0x0807; COSE alg=-8/crv=6; JOSE EdDSA)",
+            "cyclonedx": "Ed25519"
+          },
+          "ML_DSA_65": {
+            "oid": "2.16.840.1.101.3.4.3.18",
+            "iana": "ML-DSA-65 (COSE alg=-49; TLS 0x0905 mldsa65; JOSE ML-DSA-65)",
+            "cyclonedx": "ML-DSA-65"
+          },
+          "HYBRID_ED25519_ML_DSA_65": {
+            "oid": "1.3.101.112+2.16.840.1.101.3.4.3.18",
+            "iana": "ed25519+mldsa65 (COSE -8 + -49; TLS 0x0807 + 0x0905)",
+            "cyclonedx": "Ed25519+ML-DSA-65"
+          }
+        }
       }
     },
     {
@@ -6058,6 +6274,42 @@
         ],
         "artifact_ref": "psdl://PSDL-T008@0.1.0#UCF-ID-003/H0",
         "artifact_digest": "sha256:073d2a58ad8cf714042fe6ad63ee0bff40b99804c704eb0f2e8fcf1aa5c39b8c"
+      },
+      "pqc_transition_ref": {
+        "policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+        "policy_schema_ref": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+        "cutoff_date": "2028-01-01",
+        "ecc_sub_384_impact": {
+          "affected_primitives": [
+            "P-256",
+            "Ed25519"
+          ],
+          "impact_summary": "SVIDs X.509 e JWT-SVIDs SPIFFE emitidos com chaves ECC < 384 bits (P-256/Ed25519) devem transitar para perfis HYBRID_ED25519_ML_DSA_65 ou ML_DSA_65 antes do corte 2028-01-01.",
+          "post_cutoff_sign_policy": "ED25519_SIGN_DISALLOWED_POST_2028",
+          "post_cutoff_verify_mode": "legacy-use",
+          "post_cutoff_verify_requirement": "legacy-provenance"
+        },
+        "target_profiles": [
+          "HYBRID_ED25519_ML_DSA_65",
+          "ML_DSA_65"
+        ],
+        "standard_identifiers": {
+          "ED25519": {
+            "oid": "1.3.101.112",
+            "iana": "ed25519 (TLS 0x0807; COSE alg=-8/crv=6; JOSE EdDSA)",
+            "cyclonedx": "Ed25519"
+          },
+          "ML_DSA_65": {
+            "oid": "2.16.840.1.101.3.4.3.18",
+            "iana": "ML-DSA-65 (COSE alg=-49; TLS 0x0905 mldsa65; JOSE ML-DSA-65)",
+            "cyclonedx": "ML-DSA-65"
+          },
+          "HYBRID_ED25519_ML_DSA_65": {
+            "oid": "1.3.101.112+2.16.840.1.101.3.4.3.18",
+            "iana": "ed25519+mldsa65 (COSE -8 + -49; TLS 0x0807 + 0x0905)",
+            "cyclonedx": "Ed25519+ML-DSA-65"
+          }
+        }
       }
     },
     {
@@ -6142,6 +6394,42 @@
         ],
         "artifact_ref": "psdl://PSDL-T045@0.1.0#UCF-ID-004/H0",
         "artifact_digest": "sha256:51ab9b9d607614539eef63b3b361adf2185da63afb0969cd7371291f29c58112"
+      },
+      "pqc_transition_ref": {
+        "policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+        "policy_schema_ref": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+        "cutoff_date": "2028-01-01",
+        "ecc_sub_384_impact": {
+          "affected_primitives": [
+            "P-256",
+            "Ed25519"
+          ],
+          "impact_summary": "Cadeias de atestação e CA intermediária SPIRE usando P-256 ou Ed25519 (< 384 bits) exigem rotação para HYBRID_ED25519_ML_DSA_65 ou ML_DSA_65 antes de 2028-01-01.",
+          "post_cutoff_sign_policy": "ED25519_SIGN_DISALLOWED_POST_2028",
+          "post_cutoff_verify_mode": "legacy-use",
+          "post_cutoff_verify_requirement": "legacy-provenance"
+        },
+        "target_profiles": [
+          "HYBRID_ED25519_ML_DSA_65",
+          "ML_DSA_65"
+        ],
+        "standard_identifiers": {
+          "ED25519": {
+            "oid": "1.3.101.112",
+            "iana": "ed25519 (TLS 0x0807; COSE alg=-8/crv=6; JOSE EdDSA)",
+            "cyclonedx": "Ed25519"
+          },
+          "ML_DSA_65": {
+            "oid": "2.16.840.1.101.3.4.3.18",
+            "iana": "ML-DSA-65 (COSE alg=-49; TLS 0x0905 mldsa65; JOSE ML-DSA-65)",
+            "cyclonedx": "ML-DSA-65"
+          },
+          "HYBRID_ED25519_ML_DSA_65": {
+            "oid": "1.3.101.112+2.16.840.1.101.3.4.3.18",
+            "iana": "ed25519+mldsa65 (COSE -8 + -49; TLS 0x0807 + 0x0905)",
+            "cyclonedx": "Ed25519+ML-DSA-65"
+          }
+        }
       }
     },
     {
@@ -6225,6 +6513,42 @@
         ],
         "artifact_ref": "psdl://PSDL-T009@0.1.0#UCF-ID-005/H0",
         "artifact_digest": "sha256:14a1233f30aaa9e0a951151577a2b60dc9e0968664831d61f517b4aa75fbf79e"
+      },
+      "pqc_transition_ref": {
+        "policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+        "policy_schema_ref": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+        "cutoff_date": "2028-01-01",
+        "ecc_sub_384_impact": {
+          "affected_primitives": [
+            "Ed25519",
+            "P-256"
+          ],
+          "impact_summary": "Cadeias de delegação UCAN baseadas em did:key Ed25519 ou P-256 (< 384 bits) não podem emitir novas assinaturas Ed25519 isoladas a partir de 2028-01-01; provas pré-corte exigem legacy-use + legacy-provenance.",
+          "post_cutoff_sign_policy": "ED25519_SIGN_DISALLOWED_POST_2028",
+          "post_cutoff_verify_mode": "legacy-use",
+          "post_cutoff_verify_requirement": "legacy-provenance"
+        },
+        "target_profiles": [
+          "HYBRID_ED25519_ML_DSA_65",
+          "ML_DSA_65"
+        ],
+        "standard_identifiers": {
+          "ED25519": {
+            "oid": "1.3.101.112",
+            "iana": "ed25519 (TLS 0x0807; COSE alg=-8/crv=6; JOSE EdDSA)",
+            "cyclonedx": "Ed25519"
+          },
+          "ML_DSA_65": {
+            "oid": "2.16.840.1.101.3.4.3.18",
+            "iana": "ML-DSA-65 (COSE alg=-49; TLS 0x0905 mldsa65; JOSE ML-DSA-65)",
+            "cyclonedx": "ML-DSA-65"
+          },
+          "HYBRID_ED25519_ML_DSA_65": {
+            "oid": "1.3.101.112+2.16.840.1.101.3.4.3.18",
+            "iana": "ed25519+mldsa65 (COSE -8 + -49; TLS 0x0807 + 0x0905)",
+            "cyclonedx": "Ed25519+ML-DSA-65"
+          }
+        }
       }
     },
     {
@@ -6309,6 +6633,43 @@
         ],
         "artifact_ref": "psdl://PSDL-T046@0.1.0#UCF-ID-006/H0",
         "artifact_digest": "sha256:b1a151ccc2ffcd48b2a1cfe1562449624834203040a61349ecf2a21c48f1099d"
+      },
+      "pqc_transition_ref": {
+        "policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+        "policy_schema_ref": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+        "cutoff_date": "2028-01-01",
+        "ecc_sub_384_impact": {
+          "affected_primitives": [
+            "Ed25519",
+            "X25519",
+            "P-256"
+          ],
+          "impact_summary": "Envelopes DIDComm v2.1 autenticados com Ed25519/X25519/P-256 (< 384 bits) exigem transição de assinatura para HYBRID_ED25519_ML_DSA_65 ou ML_DSA_65 antes de 2028-01-01.",
+          "post_cutoff_sign_policy": "ED25519_SIGN_DISALLOWED_POST_2028",
+          "post_cutoff_verify_mode": "legacy-use",
+          "post_cutoff_verify_requirement": "legacy-provenance"
+        },
+        "target_profiles": [
+          "HYBRID_ED25519_ML_DSA_65",
+          "ML_DSA_65"
+        ],
+        "standard_identifiers": {
+          "ED25519": {
+            "oid": "1.3.101.112",
+            "iana": "ed25519 (TLS 0x0807; COSE alg=-8/crv=6; JOSE EdDSA)",
+            "cyclonedx": "Ed25519"
+          },
+          "ML_DSA_65": {
+            "oid": "2.16.840.1.101.3.4.3.18",
+            "iana": "ML-DSA-65 (COSE alg=-49; TLS 0x0905 mldsa65; JOSE ML-DSA-65)",
+            "cyclonedx": "ML-DSA-65"
+          },
+          "HYBRID_ED25519_ML_DSA_65": {
+            "oid": "1.3.101.112+2.16.840.1.101.3.4.3.18",
+            "iana": "ed25519+mldsa65 (COSE -8 + -49; TLS 0x0807 + 0x0905)",
+            "cyclonedx": "Ed25519+ML-DSA-65"
+          }
+        }
       }
     },
     {
@@ -6376,6 +6737,42 @@
       "conformance_state": "NOT_ASSESSED",
       "psd_ref": {
         "status": "PENDING_PSD"
+      },
+      "pqc_transition_ref": {
+        "policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+        "policy_schema_ref": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+        "cutoff_date": "2028-01-01",
+        "ecc_sub_384_impact": {
+          "affected_primitives": [
+            "P-256",
+            "Ed25519"
+          ],
+          "impact_summary": "Contas ACME e CSRs assinados com chaves ECC < 384 bits (P-256/Ed25519) devem migrar para HYBRID_ED25519_ML_DSA_65 ou ML_DSA_65 até o corte 2028-01-01.",
+          "post_cutoff_sign_policy": "ED25519_SIGN_DISALLOWED_POST_2028",
+          "post_cutoff_verify_mode": "legacy-use",
+          "post_cutoff_verify_requirement": "legacy-provenance"
+        },
+        "target_profiles": [
+          "HYBRID_ED25519_ML_DSA_65",
+          "ML_DSA_65"
+        ],
+        "standard_identifiers": {
+          "ED25519": {
+            "oid": "1.3.101.112",
+            "iana": "ed25519 (TLS 0x0807; COSE alg=-8/crv=6; JOSE EdDSA)",
+            "cyclonedx": "Ed25519"
+          },
+          "ML_DSA_65": {
+            "oid": "2.16.840.1.101.3.4.3.18",
+            "iana": "ML-DSA-65 (COSE alg=-49; TLS 0x0905 mldsa65; JOSE ML-DSA-65)",
+            "cyclonedx": "ML-DSA-65"
+          },
+          "HYBRID_ED25519_ML_DSA_65": {
+            "oid": "1.3.101.112+2.16.840.1.101.3.4.3.18",
+            "iana": "ed25519+mldsa65 (COSE -8 + -49; TLS 0x0807 + 0x0905)",
+            "cyclonedx": "Ed25519+ML-DSA-65"
+          }
+        }
       }
     },
     {
@@ -6448,6 +6845,42 @@
       "conformance_state": "NOT_ASSESSED",
       "psd_ref": {
         "status": "PENDING_PSD"
+      },
+      "pqc_transition_ref": {
+        "policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+        "policy_schema_ref": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+        "cutoff_date": "2028-01-01",
+        "ecc_sub_384_impact": {
+          "affected_primitives": [
+            "P-256",
+            "Ed25519"
+          ],
+          "impact_summary": "Credenciais WebAuthn COSE alg -7 (ES256/P-256) e -8 (EdDSA/Ed25519) (< 384 bits) são impactadas pelo corte 2028-01-01, exigindo transição para HYBRID_ED25519_ML_DSA_65 ou ML_DSA_65.",
+          "post_cutoff_sign_policy": "ED25519_SIGN_DISALLOWED_POST_2028",
+          "post_cutoff_verify_mode": "legacy-use",
+          "post_cutoff_verify_requirement": "legacy-provenance"
+        },
+        "target_profiles": [
+          "HYBRID_ED25519_ML_DSA_65",
+          "ML_DSA_65"
+        ],
+        "standard_identifiers": {
+          "ED25519": {
+            "oid": "1.3.101.112",
+            "iana": "ed25519 (TLS 0x0807; COSE alg=-8/crv=6; JOSE EdDSA)",
+            "cyclonedx": "Ed25519"
+          },
+          "ML_DSA_65": {
+            "oid": "2.16.840.1.101.3.4.3.18",
+            "iana": "ML-DSA-65 (COSE alg=-49; TLS 0x0905 mldsa65; JOSE ML-DSA-65)",
+            "cyclonedx": "ML-DSA-65"
+          },
+          "HYBRID_ED25519_ML_DSA_65": {
+            "oid": "1.3.101.112+2.16.840.1.101.3.4.3.18",
+            "iana": "ed25519+mldsa65 (COSE -8 + -49; TLS 0x0807 + 0x0905)",
+            "cyclonedx": "Ed25519+ML-DSA-65"
+          }
+        }
       }
     },
     {
@@ -6519,6 +6952,42 @@
       "conformance_state": "NOT_ASSESSED",
       "psd_ref": {
         "status": "PENDING_PSD"
+      },
+      "pqc_transition_ref": {
+        "policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+        "policy_schema_ref": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+        "cutoff_date": "2028-01-01",
+        "ecc_sub_384_impact": {
+          "affected_primitives": [
+            "P-256",
+            "Ed25519"
+          ],
+          "impact_summary": "Autenticadores FIDO2/CTAP2.1 que assinam asserções com P-256 ou Ed25519 (< 384 bits) exigem suporte a HYBRID_ED25519_ML_DSA_65 ou ML_DSA_65 para novas emissões pós-2028-01-01.",
+          "post_cutoff_sign_policy": "ED25519_SIGN_DISALLOWED_POST_2028",
+          "post_cutoff_verify_mode": "legacy-use",
+          "post_cutoff_verify_requirement": "legacy-provenance"
+        },
+        "target_profiles": [
+          "HYBRID_ED25519_ML_DSA_65",
+          "ML_DSA_65"
+        ],
+        "standard_identifiers": {
+          "ED25519": {
+            "oid": "1.3.101.112",
+            "iana": "ed25519 (TLS 0x0807; COSE alg=-8/crv=6; JOSE EdDSA)",
+            "cyclonedx": "Ed25519"
+          },
+          "ML_DSA_65": {
+            "oid": "2.16.840.1.101.3.4.3.18",
+            "iana": "ML-DSA-65 (COSE alg=-49; TLS 0x0905 mldsa65; JOSE ML-DSA-65)",
+            "cyclonedx": "ML-DSA-65"
+          },
+          "HYBRID_ED25519_ML_DSA_65": {
+            "oid": "1.3.101.112+2.16.840.1.101.3.4.3.18",
+            "iana": "ed25519+mldsa65 (COSE -8 + -49; TLS 0x0807 + 0x0905)",
+            "cyclonedx": "Ed25519+ML-DSA-65"
+          }
+        }
       }
     },
     {
@@ -6591,6 +7060,42 @@
       "conformance_state": "NOT_ASSESSED",
       "psd_ref": {
         "status": "PENDING_PSD"
+      },
+      "pqc_transition_ref": {
+        "policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+        "policy_schema_ref": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+        "cutoff_date": "2028-01-01",
+        "ecc_sub_384_impact": {
+          "affected_primitives": [
+            "P-256",
+            "Ed25519"
+          ],
+          "impact_summary": "Extensões PKINIT de Kerberos v5 que empregam certificados ECC < 384 bits (P-256/Ed25519) devem migrar para perfis HYBRID_ED25519_ML_DSA_65 ou ML_DSA_65 antes de 2028-01-01.",
+          "post_cutoff_sign_policy": "ED25519_SIGN_DISALLOWED_POST_2028",
+          "post_cutoff_verify_mode": "legacy-use",
+          "post_cutoff_verify_requirement": "legacy-provenance"
+        },
+        "target_profiles": [
+          "HYBRID_ED25519_ML_DSA_65",
+          "ML_DSA_65"
+        ],
+        "standard_identifiers": {
+          "ED25519": {
+            "oid": "1.3.101.112",
+            "iana": "ed25519 (TLS 0x0807; COSE alg=-8/crv=6; JOSE EdDSA)",
+            "cyclonedx": "Ed25519"
+          },
+          "ML_DSA_65": {
+            "oid": "2.16.840.1.101.3.4.3.18",
+            "iana": "ML-DSA-65 (COSE alg=-49; TLS 0x0905 mldsa65; JOSE ML-DSA-65)",
+            "cyclonedx": "ML-DSA-65"
+          },
+          "HYBRID_ED25519_ML_DSA_65": {
+            "oid": "1.3.101.112+2.16.840.1.101.3.4.3.18",
+            "iana": "ed25519+mldsa65 (COSE -8 + -49; TLS 0x0807 + 0x0905)",
+            "cyclonedx": "Ed25519+ML-DSA-65"
+          }
+        }
       }
     },
     {
@@ -6663,6 +7168,42 @@
       "conformance_state": "NOT_ASSESSED",
       "psd_ref": {
         "status": "PENDING_PSD"
+      },
+      "pqc_transition_ref": {
+        "policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+        "policy_schema_ref": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+        "cutoff_date": "2028-01-01",
+        "ecc_sub_384_impact": {
+          "affected_primitives": [
+            "P-256",
+            "Ed25519"
+          ],
+          "impact_summary": "Autenticação SASL/EXTERNAL e canais LDAPS/StartTLS sobre certificados ECC < 384 bits (P-256/Ed25519) exigem transição PQC para HYBRID_ED25519_ML_DSA_65 ou ML_DSA_65 até 2028-01-01.",
+          "post_cutoff_sign_policy": "ED25519_SIGN_DISALLOWED_POST_2028",
+          "post_cutoff_verify_mode": "legacy-use",
+          "post_cutoff_verify_requirement": "legacy-provenance"
+        },
+        "target_profiles": [
+          "HYBRID_ED25519_ML_DSA_65",
+          "ML_DSA_65"
+        ],
+        "standard_identifiers": {
+          "ED25519": {
+            "oid": "1.3.101.112",
+            "iana": "ed25519 (TLS 0x0807; COSE alg=-8/crv=6; JOSE EdDSA)",
+            "cyclonedx": "Ed25519"
+          },
+          "ML_DSA_65": {
+            "oid": "2.16.840.1.101.3.4.3.18",
+            "iana": "ML-DSA-65 (COSE alg=-49; TLS 0x0905 mldsa65; JOSE ML-DSA-65)",
+            "cyclonedx": "ML-DSA-65"
+          },
+          "HYBRID_ED25519_ML_DSA_65": {
+            "oid": "1.3.101.112+2.16.840.1.101.3.4.3.18",
+            "iana": "ed25519+mldsa65 (COSE -8 + -49; TLS 0x0807 + 0x0905)",
+            "cyclonedx": "Ed25519+ML-DSA-65"
+          }
+        }
       }
     },
     {
@@ -6744,6 +7285,42 @@
         ],
         "artifact_ref": "psdl://PSDL-T048@0.1.0#UCF-ID-012/H0",
         "artifact_digest": "sha256:f5405d37ee8efc05890e4c2a8d8919ad4dbe9491613ad7def649c6fd9bbaa883"
+      },
+      "pqc_transition_ref": {
+        "policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+        "policy_schema_ref": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+        "cutoff_date": "2028-01-01",
+        "ecc_sub_384_impact": {
+          "affected_primitives": [
+            "P-256",
+            "Ed25519"
+          ],
+          "impact_summary": "Certificados X.509 PKI emitidos com curvas ECC < 384 bits (P-256/Ed25519) tornam-se proibidos para novas assinaturas Ed25519 isoladas em 2028-01-01; cadeias pré-corte exigem legacy-use + legacy-provenance.",
+          "post_cutoff_sign_policy": "ED25519_SIGN_DISALLOWED_POST_2028",
+          "post_cutoff_verify_mode": "legacy-use",
+          "post_cutoff_verify_requirement": "legacy-provenance"
+        },
+        "target_profiles": [
+          "HYBRID_ED25519_ML_DSA_65",
+          "ML_DSA_65"
+        ],
+        "standard_identifiers": {
+          "ED25519": {
+            "oid": "1.3.101.112",
+            "iana": "ed25519 (TLS 0x0807; COSE alg=-8/crv=6; JOSE EdDSA)",
+            "cyclonedx": "Ed25519"
+          },
+          "ML_DSA_65": {
+            "oid": "2.16.840.1.101.3.4.3.18",
+            "iana": "ML-DSA-65 (COSE alg=-49; TLS 0x0905 mldsa65; JOSE ML-DSA-65)",
+            "cyclonedx": "ML-DSA-65"
+          },
+          "HYBRID_ED25519_ML_DSA_65": {
+            "oid": "1.3.101.112+2.16.840.1.101.3.4.3.18",
+            "iana": "ed25519+mldsa65 (COSE -8 + -49; TLS 0x0807 + 0x0905)",
+            "cyclonedx": "Ed25519+ML-DSA-65"
+          }
+        }
       }
     },
     {
@@ -6816,6 +7393,42 @@
       "conformance_state": "NOT_ASSESSED",
       "psd_ref": {
         "status": "PENDING_PSD"
+      },
+      "pqc_transition_ref": {
+        "policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+        "policy_schema_ref": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+        "cutoff_date": "2028-01-01",
+        "ecc_sub_384_impact": {
+          "affected_primitives": [
+            "P-256",
+            "Ed25519"
+          ],
+          "impact_summary": "Asserções SAML 2.0 assinadas com XMLDSig sobre chaves ECC < 384 bits (P-256/Ed25519) devem migrar para HYBRID_ED25519_ML_DSA_65 ou ML_DSA_65 antes do corte 2028-01-01.",
+          "post_cutoff_sign_policy": "ED25519_SIGN_DISALLOWED_POST_2028",
+          "post_cutoff_verify_mode": "legacy-use",
+          "post_cutoff_verify_requirement": "legacy-provenance"
+        },
+        "target_profiles": [
+          "HYBRID_ED25519_ML_DSA_65",
+          "ML_DSA_65"
+        ],
+        "standard_identifiers": {
+          "ED25519": {
+            "oid": "1.3.101.112",
+            "iana": "ed25519 (TLS 0x0807; COSE alg=-8/crv=6; JOSE EdDSA)",
+            "cyclonedx": "Ed25519"
+          },
+          "ML_DSA_65": {
+            "oid": "2.16.840.1.101.3.4.3.18",
+            "iana": "ML-DSA-65 (COSE alg=-49; TLS 0x0905 mldsa65; JOSE ML-DSA-65)",
+            "cyclonedx": "ML-DSA-65"
+          },
+          "HYBRID_ED25519_ML_DSA_65": {
+            "oid": "1.3.101.112+2.16.840.1.101.3.4.3.18",
+            "iana": "ed25519+mldsa65 (COSE -8 + -49; TLS 0x0807 + 0x0905)",
+            "cyclonedx": "Ed25519+ML-DSA-65"
+          }
+        }
       }
     },
     {

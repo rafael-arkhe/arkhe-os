@@ -30,6 +30,7 @@ import sys
 import tempfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from enum import Enum
 from pathlib import Path
 from typing import Any
 
@@ -191,6 +192,104 @@ FORBIDDEN_RELAXED_LOCK_VALUES: frozenset[str] = frozenset(
         "INVENTORIED",
     }
 )
+
+ADV_SA_14_CONTROL_ID = "ADV-SA-14"
+FC_10_INVARIANT_ID = "FC-10"
+EVIDENCE_ORIGIN_LOCAL_AER_IDEAL = "local_aer_ideal"
+FREEZE_GATE_ACTIVE_CODE = "FREEZE_GATE_ACTIVE"
+FREEZE_GATE_STANDBY_CODE = "NOT_AUTHORIZED"
+VIOLATION_FC10_LOCAL_AER_IDEAL = "FC10_SIMULATION_ORIGIN_LOCAL_AER_IDEAL"
+VIOLATION_FC10_TAU_INCONCLUSIVE = "FC10_TAU_INCONCLUSIVE"
+VIOLATION_FC10_NON_PHYSICAL_ORIGIN = "FC10_NON_PHYSICAL_EVIDENCE_ORIGIN"
+VIOLATION_FC10_VERDICT_NOT_PASS = "FC10_VERDICT_NOT_PASS"
+VIOLATION_FC10_INVALID_METADATA = "FC10_INVALID_ARTIFACT_METADATA"
+
+
+class EvidenceOrigin(str, Enum):
+    """Origem tipada da evidência submetida aos portões de hardware (`ADV-SA-14` / `FC-10`)."""
+
+    LOCAL_AER_IDEAL = "local_aer_ideal"
+    LOCAL_AER_NOISY = "local_aer_noisy"
+    CLASSICAL_SIMULATOR = "classical_simulator"
+    QUANTUM_INSPIRED_CLASSICAL = "quantum_inspired_classical"
+    CALIBRATED_PHYSICAL_HARDWARE = "calibrated_physical_hardware"
+    UNKNOWN = "unknown"
+
+
+class TauEpistemicState(str, Enum):
+    """Estado epistêmico `τ` associado a um artefato de hardware/evidência (`ADV-SA-14` / `FC-10`)."""
+
+    VERIFIED = "VERIFIED"
+    INCONCLUSIVE = "INCONCLUSIVE"
+    FALSIFIED = "FALSIFIED"
+    UNVERIFIED = "UNVERIFIED"
+
+
+class FreezeGateStatus(str, Enum):
+    """Estado operacional do `FreezeGate` em decisões de promoção (`ADV-SA-14` / `FC-10`)."""
+
+    STANDBY_NOT_AUTHORIZED = "STANDBY_NOT_AUTHORIZED"
+    ACTIVE_FROZEN = "ACTIVE_FROZEN"
+
+
+@dataclass(frozen=True)
+class FreezeGate:
+    """Registro normativo do estado do `FreezeGate` (`ADV-SA-14` / `FC-10`)."""
+
+    active: bool
+    status: FreezeGateStatus
+    gate_code: str
+    trigger_code: str | None
+    reason: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "active": self.active,
+            "gate_code": self.gate_code,
+            "reason": self.reason,
+            "status": self.status.value,
+            "trigger_code": self.trigger_code,
+        }
+
+
+@dataclass(frozen=True)
+class HardwareEvidenceArtifact:
+    """Artefato de hardware/evidência submetido ao portão de promoção (`ADV-SA-14` / `FC-10`)."""
+
+    artifact_id: str
+    origin: EvidenceOrigin | str
+    tau_state: TauEpistemicState | str
+    verdict: str
+    artifact_digest: str
+    requested_authority_eligible: bool = False
+
+
+@dataclass(frozen=True)
+class PromotionGateDecision:
+    """Decisão normativa *fail-closed* do portão de promoção (`ADV-SA-14` / `FC-10`)."""
+
+    artifact_id: str
+    origin: str
+    tau_state: str
+    verdict: str
+    promotion_blocked: bool
+    authority_eligible: bool
+    freeze_gate: FreezeGate
+    violation_codes: tuple[str, ...]
+    detail: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "artifact_id": self.artifact_id,
+            "authority_eligible": self.authority_eligible,
+            "detail": self.detail,
+            "freeze_gate": self.freeze_gate.to_dict(),
+            "origin": self.origin,
+            "promotion_blocked": self.promotion_blocked,
+            "tau_state": self.tau_state,
+            "verdict": self.verdict,
+            "violation_codes": list(self.violation_codes),
+        }
 
 
 @dataclass(frozen=True)

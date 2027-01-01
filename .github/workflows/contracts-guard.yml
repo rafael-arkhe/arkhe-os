@@ -11,6 +11,7 @@ on:
     branches:
       - main
     paths:
+      - 'docs/ARKHE-AGI-GO-V0.1-BASELINE.md'
       - 'docs/contracts/**'
       # Prefixo '**/device/arkhe/**' casa 'device/arkhe/**' na raiz do repositório e evita
       # falso-positivo 'nonexistent-watched-path' enquanto device/arkhe/ não existe na main.
@@ -47,6 +48,7 @@ on:
       - '.github/workflows/contracts-guard.yml'
   pull_request:
     paths:
+      - 'docs/ARKHE-AGI-GO-V0.1-BASELINE.md'
       - 'docs/contracts/**'
       - '**/device/arkhe/**'
       - 'tests/test_*contract*.py'

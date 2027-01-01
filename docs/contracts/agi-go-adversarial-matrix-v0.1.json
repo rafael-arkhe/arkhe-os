@@ -342,7 +342,10 @@
         "docs/contracts/AOS-EFFECT-001.schema.json",
         "docs/contracts/AOS-RECOVERY-001.schema.json",
         "docs/contracts/AOS-IDENTITY-BINDING-001.schema.json",
-        "docs/contracts/AOS-RESOURCE-001.schema.json"
+        "docs/contracts/AOS-RESOURCE-001.schema.json",
+        "docs/contracts/AOS-MEM-001.schema.json",
+        "docs/contracts/AOS-PROVENANCE-001.schema.json",
+        "docs/contracts/AOS-EGRESS-001.schema.json"
       ],
       "verified_by_test": "crates/arkhe-os-core/tests/agi_go_f0_contract_parity_test.rs::enforces_agi_go_cross_contract_parity_and_id_resolution",
       "closure_predicate": "all(required_artifacts_present_in_main) && test_passes(verified_by_test) && logical_message_contracts_bijection_18 && pending_f1_schemas_closed",

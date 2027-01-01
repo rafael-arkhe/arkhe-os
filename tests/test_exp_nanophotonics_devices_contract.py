@@ -1323,6 +1323,16 @@ def validate_nanophotonics_devices_contract(contract: dict[str, Any]) -> None:
         True,
         "epistemic_locks.single_ion_weak_bogoliubov_to_fault_tolerant_gate_or_long_chain_conflation_forbidden",
     )
+    _require_bool(
+        locks.get("qubit_source_joint_product_required"),
+        True,
+        "epistemic_locks.qubit_source_joint_product_required",
+    )
+    _require_bool(
+        locks.get("single_axis_qubit_source_optimization_forbidden"),
+        True,
+        "epistemic_locks.single_axis_qubit_source_optimization_forbidden",
+    )
     forbidden_claims = locks.get("forbidden_claims")
     if not isinstance(forbidden_claims, list) or "AUTHORITY_ELIGIBLE" not in forbidden_claims:
         _fail("epistemic_locks.forbidden_claims deve incluir 'AUTHORITY_ELIGIBLE'.")
@@ -1341,6 +1351,53 @@ def validate_nanophotonics_devices_contract(contract: dict[str, Any]) -> None:
         _fail(
             "epistemic_locks.forbidden_claims deve conter "
             f"{EXPECTED_FORBIDDEN_CLAIM_F33_GATE!r} e {EXPECTED_FORBIDDEN_CLAIM_F33_LONG_CHAIN!r}."
+        )
+    if EXPECTED_FORBIDDEN_CLAIM_JOINT_PRODUCT not in forbidden_claims:
+        _fail(
+            "epistemic_locks.forbidden_claims deve conter "
+            f"{EXPECTED_FORBIDDEN_CLAIM_JOINT_PRODUCT!r}."
+        )
+
+    joint_lock = _require_dict(
+        locks.get("joint_product_lock"),
+        "epistemic_locks.joint_product_lock",
+    )
+    if joint_lock.get("applies_to_classification") != "physical_photonic_qubit_source":
+        _fail(
+            "epistemic_locks.joint_product_lock.applies_to_classification deve ser "
+            "'physical_photonic_qubit_source'."
+        )
+    required_axes = joint_lock.get("required_axes")
+    if not isinstance(required_axes, list) or set(required_axes) != set(
+        EXPECTED_JOINT_PRODUCT_AXES
+    ):
+        _fail(
+            "epistemic_locks.joint_product_lock.required_axes deve conter exatamente "
+            f"{list(EXPECTED_JOINT_PRODUCT_AXES)}."
+        )
+    _require_bool(
+        joint_lock.get("simultaneous_reporting_required"),
+        True,
+        "epistemic_locks.joint_product_lock.simultaneous_reporting_required",
+    )
+    _require_bool(
+        joint_lock.get("single_axis_optimization_allowed"),
+        False,
+        "epistemic_locks.joint_product_lock.single_axis_optimization_allowed",
+    )
+    _require_bool(
+        joint_lock.get("fail_closed_on_missing_axis"),
+        True,
+        "epistemic_locks.joint_product_lock.fail_closed_on_missing_axis",
+    )
+    applicable_fronts = joint_lock.get("applicable_front_ids")
+    if (
+        not isinstance(applicable_fronts, list)
+        or set(applicable_fronts) != EXPECTED_JOINT_PRODUCT_APPLICABLE_FRONTS
+    ):
+        _fail(
+            "epistemic_locks.joint_product_lock.applicable_front_ids deve conter exatamente "
+            f"{sorted(EXPECTED_JOINT_PRODUCT_APPLICABLE_FRONTS)}."
         )
 
     fronts = _require_dict(root.get("fronts"), "fronts")
@@ -1404,11 +1461,126 @@ def validate_nanophotonics_devices_contract(contract: dict[str, Any]) -> None:
             "fronts.front_33_sr88_bogoliubov_thermometry",
         )
     )
+    for front_key in ("front_7_telecom_time_bin_fusion", "front_19_qd_optical_gating"):
+        _validate_front_joint_product_gate(
+            _require_dict(fronts.get(front_key), f"fronts.{front_key}"),
+            front_key,
+        )
+
+
+def _validate_front_joint_product_gate(front: dict[str, Any], front_key: str) -> None:
+    path = f"fronts.{front_key}"
+    if front.get("qubit_source_classification") != "physical_photonic_qubit_source":
+        _fail(f"{path}.qubit_source_classification deve ser 'physical_photonic_qubit_source'.")
+    gate = _require_dict(front.get("joint_product_gate"), f"{path}.joint_product_gate")
+    req_axes = gate.get("required_axes")
+    if not isinstance(req_axes, list) or set(req_axes) != set(EXPECTED_JOINT_PRODUCT_AXES):
+        _fail(
+            f"{path}.joint_product_gate.required_axes deve conter exatamente "
+            f"{list(EXPECTED_JOINT_PRODUCT_AXES)}."
+        )
+    axes_reported = _require_dict(
+        gate.get("axes_reported"), f"{path}.joint_product_gate.axes_reported"
+    )
+    if set(axes_reported.keys()) != set(EXPECTED_JOINT_PRODUCT_AXES):
+        _fail(
+            f"{path}.joint_product_gate.axes_reported deve declarar exatamente "
+            f"{list(EXPECTED_JOINT_PRODUCT_AXES)}."
+        )
+    for axis in EXPECTED_JOINT_PRODUCT_AXES:
+        if not isinstance(axes_reported.get(axis), bool):
+            _fail(f"{path}.joint_product_gate.axes_reported.{axis} deve ser booleano.")
+    all_reported = all(axes_reported[axis] is True for axis in EXPECTED_JOINT_PRODUCT_AXES)
+    _require_bool(
+        gate.get("single_axis_optimization_blocked"),
+        True,
+        f"{path}.joint_product_gate.single_axis_optimization_blocked",
+    )
+    if not all_reported:
+        _require_bool(
+            gate.get("joint_product_complete"),
+            False,
+            f"{path}.joint_product_gate.joint_product_complete",
+        )
+        _require_bool(
+            gate.get("promotion_blocked"),
+            True,
+            f"{path}.joint_product_gate.promotion_blocked",
+        )
+
+
+def _require_finite_axis(
+    value: Any,
+    axis_name: str,
+    *,
+    min_exclusive: float | None = None,
+    max_inclusive: float | None = None,
+) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        _fail(f"Eixo de produto conjunto {axis_name!r} deve ser numérico; obtido {value!r}.")
+    numeric = float(value)
+    if not math.isfinite(numeric):
+        _fail(f"Eixo de produto conjunto {axis_name!r} deve ser finito; obtido {value!r}.")
+    if min_exclusive is not None and numeric <= min_exclusive:
+        _fail(
+            f"Eixo de produto conjunto {axis_name!r} deve ser > {min_exclusive}; obtido {value!r}."
+        )
+    if max_inclusive is not None and numeric > max_inclusive:
+        _fail(
+            f"Eixo de produto conjunto {axis_name!r} deve ser <= {max_inclusive}; obtido {value!r}."
+        )
+    return numeric
 
 
 def validate_qubit_source_joint_product_payload(payload: dict[str, Any]) -> None:
-    """Interface de validação fail-closed do produto conjunto (taxa, fidelidade, acoplamento)."""
-    _require_dict(payload, "payload")
+    """Valida fail-closed o produto conjunto simultâneo (taxa, fidelidade, acoplamento) em fonte de qubit físico/fotônico."""
+    data = _require_dict(payload, "payload")
+
+    if (
+        data.get("single_axis_optimization") is True
+        or data.get("single_axis_optimization_claimed") is True
+        or data.get("optimization_mode") == "single_axis"
+    ):
+        _fail(
+            "Otimização unidimensional proibida: fonte de qubit físico/fotônico exige "
+            "produto conjunto simultâneo (rate, fidelity, coupling)."
+        )
+
+    classification = data.get("qubit_source_classification")
+    is_qubit_source = data.get("physical_photonic_qubit_source") is True or (
+        isinstance(classification, str) and classification in QUBIT_SOURCE_CLASSIFICATIONS
+    )
+    if not is_qubit_source:
+        return
+
+    nested = data.get("joint_product")
+    if nested is not None and not isinstance(nested, dict):
+        _fail("payload.joint_product deve ser um objeto JSON quando presente.")
+
+    resolved_axes: dict[str, Any] = {}
+    missing_axes: list[str] = []
+    for axis in EXPECTED_JOINT_PRODUCT_AXES:
+        val = data.get(axis)
+        if val is None and isinstance(nested, dict):
+            val = nested.get(axis)
+        if val is None:
+            missing_axes.append(axis)
+        else:
+            resolved_axes[axis] = val
+
+    if missing_axes:
+        _fail(
+            "Produto conjunto incompleto para fonte de qubit físico/fotônico: "
+            f"eixo(s) ausente(s) {missing_axes}; informe simultaneamente rate, fidelity e coupling."
+        )
+
+    _require_finite_axis(resolved_axes["rate"], "rate", min_exclusive=0.0)
+    _require_finite_axis(
+        resolved_axes["fidelity"], "fidelity", min_exclusive=0.0, max_inclusive=1.0
+    )
+    _require_finite_axis(
+        resolved_axes["coupling"], "coupling", min_exclusive=0.0, max_inclusive=1.0
+    )
 
 
 def test_canonical_nanophotonics_devices_contract_is_valid() -> None:

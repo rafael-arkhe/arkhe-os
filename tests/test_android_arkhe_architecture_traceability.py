@@ -140,6 +140,22 @@ REQUIRED_RECONCILED_HOMOLOGATION_BLOCKERS: tuple[str, ...] = (
 REQUIRED_ROADMAP_PHASES: tuple[str, ...] = tuple(f"Fase {i}" for i in range(0, 9))
 REQUIRED_ADRS: tuple[str, ...] = tuple(f"AND-ADR-{i:03d}" for i in range(1, 16))
 REQUIRED_BLOCKERS: tuple[str, ...] = tuple(f"AND-B{i:02d}" for i in range(1, 17))
+REQUIRED_AND_GKI_INVARIANTS: tuple[str, ...] = tuple(f"AND-GKI-I{i:02d}" for i in range(1, 9))
+REQUIRED_AND_GKI_NEGATIVE_TESTS: tuple[str, ...] = tuple(f"AND-GKI-NT-{i:03d}" for i in range(1, 9))
+REQUIRED_AND_B08_TOKENS: tuple[str, ...] = (
+    "### 11.1 Especificação Normativa de Não-Modificação GKI/KMI (`AND-B08`)",
+    "CLOSED_NORMATIVE_DRAFT_ONLY",
+    "userspace-only",
+    "system_ext",
+    "A17-B03",
+    "GM-I02",
+    "ARKHE-ANDROID17-GKI-KMI-NON-MODIFICATION-CONTRACT-v0.1.md",
+    "ARKHE-ANDROID17-PHASE1-INTEGRATION-CONTRACTS-v0.1.md",
+    "ARKHE-GM45K-FACTORY-KERNEL-AND-BINDER-BASELINE-v0.1.md",
+    "docs/contracts/android17-id-registry-and-reconciliation-v0.1.json",
+    "KMI_BRANCH=INDICATED_NOT_RECONCILED",
+    "abi_gki_aarch64_*",
+)
 
 REQUIRED_AIDL_CONTRACTS: tuple[str, ...] = (
     "IUpdateObserver",
@@ -355,6 +371,10 @@ DOMAIN_EQUIV_BEGIN = "<!-- BEGIN: DOMAIN-EQUIVALENCE-TABLE -->"
 DOMAIN_EQUIV_END = "<!-- END: DOMAIN-EQUIVALENCE-TABLE -->"
 BLOCKER_EQUIV_BEGIN = "<!-- BEGIN: BLOCKER-EQUIVALENCE-TABLE -->"
 BLOCKER_EQUIV_END = "<!-- END: BLOCKER-EQUIVALENCE-TABLE -->"
+AND_B08_GKI_INV_BEGIN = "<!-- BEGIN: AND-B08-GKI-INVARIANTS -->"
+AND_B08_GKI_INV_END = "<!-- END: AND-B08-GKI-INVARIANTS -->"
+AND_B08_GKI_NT_BEGIN = "<!-- BEGIN: AND-B08-GKI-NEGATIVE-TESTS -->"
+AND_B08_GKI_NT_END = "<!-- END: AND-B08-GKI-NEGATIVE-TESTS -->"
 
 
 def _parse_markdown_table(
@@ -538,6 +558,82 @@ def validate_android_arkhe_architecture_and_traceability(repo_root: Path) -> Non
             errors.append(
                 f"arquitetura: referência obrigatória de não-duplicação ausente: {ref_token}"
             )
+
+    # 3.1 Subseção normativa in-place de AND-B08 (GKI/KMI: AND-GKI-I01..I08 e AND-GKI-NT-001..008)
+    for token in REQUIRED_AND_B08_TOKENS:
+        if token not in arch_content:
+            errors.append(
+                f"arquitetura-AND-B08: requisito normativo GKI/KMI obrigatório ausente: {token}"
+            )
+
+    try:
+        gki_inv_rows = _parse_markdown_table(
+            arch_content,
+            AND_B08_GKI_INV_BEGIN,
+            AND_B08_GKI_INV_END,
+            expected_columns=4,
+            label="AND-B08-GKI-INVARIANTS",
+        )
+    except ValueError as exc:
+        errors.append(str(exc))
+        gki_inv_rows = []
+
+    gki_inv_ids_found = [row[0].strip("`") for row in gki_inv_rows]
+    missing_gki_invs = sorted(set(REQUIRED_AND_GKI_INVARIANTS) - set(gki_inv_ids_found))
+    if missing_gki_invs:
+        errors.append(f"arquitetura-AND-B08: invariantes AND-GKI-I* ausentes: {missing_gki_invs}")
+    if len(gki_inv_ids_found) != len(set(gki_inv_ids_found)):
+        errors.append("arquitetura-AND-B08: invariantes AND-GKI-I* duplicados")
+
+    try:
+        gki_nt_rows = _parse_markdown_table(
+            arch_content,
+            AND_B08_GKI_NT_BEGIN,
+            AND_B08_GKI_NT_END,
+            expected_columns=5,
+            label="AND-B08-GKI-NEGATIVE-TESTS",
+        )
+    except ValueError as exc:
+        errors.append(str(exc))
+        gki_nt_rows = []
+
+    gki_nt_ids_found: list[str] = []
+    gki_nt_covered_invs: set[str] = set()
+    for row in gki_nt_rows:
+        gki_nt_inv = row[0].strip("`")
+        gki_nt_id = row[1].strip("`")
+        gki_nt_scenario = row[2]
+        gki_nt_expected = row[3]
+        gki_nt_status = row[4].strip("`")
+        gki_nt_ids_found.append(gki_nt_id)
+        if not re.fullmatch(r"AND-GKI-I0[1-8]", gki_nt_inv):
+            errors.append(
+                f"arquitetura-AND-B08: teste negativo {gki_nt_id} sem invariante AND-GKI-I* válido"
+            )
+        else:
+            gki_nt_covered_invs.add(gki_nt_inv)
+        if not gki_nt_scenario or not gki_nt_expected:
+            errors.append(
+                f"arquitetura-AND-B08: teste negativo {gki_nt_id} sem cenário ou resultado esperado"
+            )
+        if gki_nt_status != "NOT_RUN":
+            errors.append(
+                f"arquitetura-AND-B08: teste negativo {gki_nt_id} com status inválido "
+                f"{gki_nt_status!r} (esperado NOT_RUN)"
+            )
+
+    missing_gki_nts = sorted(set(REQUIRED_AND_GKI_NEGATIVE_TESTS) - set(gki_nt_ids_found))
+    if missing_gki_nts:
+        errors.append(
+            f"arquitetura-AND-B08: testes negativos AND-GKI-NT-* ausentes: {missing_gki_nts}"
+        )
+    if len(gki_nt_ids_found) != len(set(gki_nt_ids_found)):
+        errors.append("arquitetura-AND-B08: testes negativos AND-GKI-NT-* duplicados")
+    uncovered_gki_invs = sorted(set(REQUIRED_AND_GKI_INVARIANTS) - gki_nt_covered_invs)
+    if uncovered_gki_invs:
+        errors.append(
+            f"arquitetura-AND-B08: invariantes AND-GKI-I* sem teste negativo vinculado: {uncovered_gki_invs}"
+        )
 
     # 4. Cabeçalho, veredito, travas, axiomas e próximo artefato na matriz de rastreabilidade
     for token in (
@@ -1531,3 +1627,56 @@ def test_fails_closed_when_delegation_id_collides_or_homologation_equivalence_re
     )
     with pytest.raises(ValueError, match="AND-B07"):
         validate_cross_contract_id_disjointness_and_equivalence(tmp_path)
+
+
+@pytest.mark.parametrize("removed_gki_inv", ["AND-GKI-I01", "AND-GKI-I06", "AND-GKI-I08"])
+def test_fails_closed_when_and_b08_gki_invariant_removed(
+    tmp_path: Path,
+    removed_gki_inv: str,
+) -> None:
+    """Remover qualquer invariante AND-GKI-I* da subseção AND-B08 deve falhar fechado."""
+    arch_copy, _ = _clone_docs_to_tmp(tmp_path)
+    lines = [
+        line
+        for line in arch_copy.read_text(encoding="utf-8").splitlines()
+        if not line.startswith(f"| `{removed_gki_inv}` |")
+    ]
+    arch_copy.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="invariantes AND-GKI-I\\* ausentes"):
+        validate_android_arkhe_architecture_and_traceability(tmp_path)
+
+
+def test_fails_closed_when_and_b08_gki_negative_test_removed_or_marked_passed(
+    tmp_path: Path,
+) -> None:
+    """Remover AND-GKI-NT-004 ou marcá-lo falsamente como PASS deve falhar fechado."""
+    arch_copy, _ = _clone_docs_to_tmp(tmp_path)
+    original = arch_copy.read_text(encoding="utf-8")
+
+    lines_without_nt = [line for line in original.splitlines() if "`AND-GKI-NT-004`" not in line]
+    arch_copy.write_text("\n".join(lines_without_nt) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="testes negativos AND-GKI-NT-\\* ausentes"):
+        validate_android_arkhe_architecture_and_traceability(tmp_path)
+
+    mutated_pass = "\n".join(
+        line.replace("| `NOT_RUN` |", "| `PASS` |") if "`AND-GKI-NT-004`" in line else line
+        for line in original.splitlines()
+    )
+    arch_copy.write_text(mutated_pass + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="status inválido 'PASS'"):
+        validate_android_arkhe_architecture_and_traceability(tmp_path)
+
+
+@pytest.mark.parametrize("removed_bridge", ["A17-B03", "GM-I02", "userspace-only"])
+def test_fails_closed_when_and_b08_readonly_bridge_or_userspace_rule_removed(
+    tmp_path: Path,
+    removed_bridge: str,
+) -> None:
+    """Remover a ponte read-only (A17-B03/GM-I02) ou regra userspace-only falha fechado."""
+    arch_copy, _ = _clone_docs_to_tmp(tmp_path)
+    arch_copy.write_text(
+        arch_copy.read_text(encoding="utf-8").replace(removed_bridge, "REMOVED_TOKEN"),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="arquitetura-AND-B08"):
+        validate_android_arkhe_architecture_and_traceability(tmp_path)

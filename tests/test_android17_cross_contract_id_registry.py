@@ -520,6 +520,58 @@ def validate_single_canonical_owner_per_blocker_b07_b13(registry: dict[str, Any]
             )
 
 
+def validate_and_b08_gki_registry_binding(registry: dict[str, Any]) -> None:
+    """Valida vínculo normativo fail-closed de AND-GKI-I, AND-GKI-NT e AND-GKI-B com AND-B08."""
+    inv_map = {ns["namespace_id"]: ns for ns in registry["invariant_namespaces"]}
+    nt_map = {ns["namespace_id"]: ns for ns in registry["negative_test_namespaces"]}
+
+    for ns_id, expected_ids, mapping in (
+        ("AND-GKI-I", [f"AND-GKI-I{i:02d}" for i in range(1, 9)], inv_map),
+        ("AND-GKI-NT", [f"AND-GKI-NT-{i:03d}" for i in range(1, 9)], nt_map),
+    ):
+        ns = mapping.get(ns_id)
+        if ns is None:
+            raise ValueError(f"Namespace obrigatório {ns_id} ausente do registro (AND-B08)")
+        if ns.get("owner_doc") != "gki_kmi_non_modification":
+            raise ValueError(
+                f"Namespace {ns_id} deve ter owner_doc='gki_kmi_non_modification' (SSOT AND-B08)"
+            )
+        if ns.get("linked_blocker") != "AND-B08":
+            raise ValueError(f"Namespace {ns_id} deve declarar linked_blocker='AND-B08'")
+        if ns.get("ids") != expected_ids:
+            raise ValueError(
+                f"IDs de {ns_id} divergem do esperado: {ns.get('ids')!r} != {expected_ids!r}"
+            )
+        if ns_id == "AND-GKI-NT" and ns.get("status") != "NOT_RUN":
+            raise ValueError(
+                f"Namespace {ns_id} deve permanecer com status='NOT_RUN' (encontrado {ns.get('status')!r})"
+            )
+
+    reconciliation = {
+        entry["id"]: entry for entry in registry["blocker_namespaces"]["and_b_reconciliation"]
+    }
+    b08 = reconciliation.get("AND-B08")
+    if b08 is None:
+        raise ValueError("Entrada AND-B08 ausente em and_b_reconciliation")
+    if b08.get("architecture_status") != "OPEN_BLOCKER":
+        raise ValueError("AND-B08 deve permanecer com architecture_status='OPEN_BLOCKER'")
+    if set(b08.get("linked_namespaces", [])) != {"AND-GKI-I", "AND-GKI-NT", "AND-GKI-B"}:
+        raise ValueError(
+            "AND-B08 deve vincular explicitamente "
+            "linked_namespaces=['AND-GKI-I', 'AND-GKI-NT', 'AND-GKI-B']"
+        )
+    reuse_by_doc = {r.get("doc"): r for r in b08.get("scoped_reuses", [])}
+    if "gki_kmi_non_modification" not in reuse_by_doc or "architecture" not in reuse_by_doc:
+        raise ValueError(
+            "AND-B08 deve registrar gki_kmi_non_modification e architecture em scoped_reuses"
+        )
+    for doc_key in ("gki_kmi_non_modification", "architecture"):
+        if reuse_by_doc[doc_key].get("canonical_architecture_equivalent") != "AND-B08":
+            raise ValueError("scoped_reuses de AND-B08 deve equivaler canonicamente a AND-B08")
+    if "A17-B03" not in b08.get("related_blockers", []):
+        raise ValueError("AND-B08 deve manter ponte para A17-B03 em related_blockers")
+
+
 def validate_all_android17_and_gm45k_contracts_registered(
     registry: dict[str, Any],
     repo_root: Path = REPO_ROOT,
@@ -785,6 +837,33 @@ def test_fails_closed_when_aut_or_gm_namespace_removed_from_registry(
         ]
     with pytest.raises(ValueError, match=re.escape(removed_ns)):
         validate_required_aut_and_gm_namespaces_present(tampered)
+
+
+def test_and_b08_gki_namespaces_linked_in_registry() -> None:
+    """Valida vínculo canônico de AND-GKI-I01..I08, AND-GKI-NT-001..008 e AND-GKI-B01..B05 com AND-B08."""
+    registry = load_registry()
+    validate_and_b08_gki_registry_binding(registry)
+
+
+def test_fails_closed_when_and_b08_gki_binding_or_disjointness_broken() -> None:
+    """Esvaziar scoped_reuses de AND-B08 ou colidir AND-GKI-NT-001 em outro doc falha fechado."""
+    registry = load_registry()
+    doc_texts = _load_document_texts(registry)
+
+    tampered_registry = json.loads(json.dumps(registry))
+    for entry in tampered_registry["blocker_namespaces"]["and_b_reconciliation"]:
+        if entry["id"] == "AND-B08":
+            entry["scoped_reuses"] = []
+    with pytest.raises(ValueError, match="scoped_reuses"):
+        validate_and_b08_gki_registry_binding(tampered_registry)
+
+    tampered_texts = dict(doc_texts)
+    tampered_texts["phase1_integration"] = (
+        tampered_texts["phase1_integration"]
+        + "\n| `AND-GKI-NT-001` | Colisão injetada para teste fail-closed |\n"
+    )
+    with pytest.raises(ValueError, match="Colisão cross-contract detectada"):
+        validate_negative_test_disjointness(registry, tampered_texts)
 
 
 def test_and_b08_links_gki_kmi_non_modification_and_namespaces() -> None:

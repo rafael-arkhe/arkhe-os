@@ -396,7 +396,7 @@ Os **16 bloqueios abaixo permanecem abertos (`OPEN_BLOCKER`)** e impedem qualque
 | `AND-B05` | Pin Completo de Revisões AOSP 17 e Arkhe | Fechamento de `FULL_REPOSITORY_REVISION_LOCK_PENDING` com hashes imutáveis verificados. | `OPEN_BLOCKER` |
 | `AND-B06` | Validação do Grafo de Build Soong | Análise formal de dependências Soong (`SOONG_GRAPH = NOT_VALIDATED`). | `OPEN_BLOCKER` |
 | `AND-B07` | Especificação Completa de Políticas `system/sepolicy/` | Definição e auditoria de domínios `SELinux enforcing` em `system_ext`. | `OPEN_BLOCKER` |
-| `AND-B08` | Contrato de Não-Modificação GKI/KMI | Confirmação formal de compatibilidade sem alterações GKI (`GKI_MODIFICATION_NOT_AUTHORIZED`). | `OPEN_BLOCKER` |
+| `AND-B08` | Contrato de Não-Modificação GKI/KMI | Especificação normativa fechada in-place na Seção `11.1` (`AND-GKI-I01..I08`, `AND-GKI-NT-001..008` `NOT_RUN`); desbloqueio operacional condicionado à confirmação empírica de compatibilidade sem alterações GKI (`GKI_MODIFICATION_NOT_AUTHORIZED`, `A17-B03`). | `OPEN_BLOCKER` |
 | `AND-B09` | Contrato de Proteção da Recuperação Nativa Android | Verificação formal de `AND-I07` sobre Recovery, Rescue Party e rollback A/B. | `OPEN_BLOCKER` |
 | `AND-B10` | Especificação do Verificador Independente (`P1`) | Definição isolada do verificador de evidências e provas (`SELF_EVALUATION != INDEPENDENT_VALIDATION`). | `OPEN_BLOCKER` |
 | `AND-B11` | Arquitetura de Exclusão de Dados Pessoais em `P7`/`P1` | Validação jurídica e técnica do mecanismo de retenção/exclusão sobreponível à imutabilidade. | `OPEN_BLOCKER` |
@@ -405,6 +405,47 @@ Os **16 bloqueios abaixo permanecem abertos (`OPEN_BLOCKER`)** e impedem qualque
 | `AND-B14` | Autorização Formal de Implementação | Deliberação explícita de governança para levantar `IMPLEMENTATION_NOT_AUTHORIZED` apenas após `AND-B01..AND-B13`. | `OPEN_BLOCKER` |
 | `AND-B15` | Seleção Formal de Dispositivo/Variante/Firmware Alvo | Decisão explícita de governança para levantar `DEVICE_TARGET_NOT_SELECTED` antes do `Nível 5`. | `OPEN_BLOCKER` |
 | `AND-B16` | Estabelecimento de Homologação e Congelamento | Evidência completa dos 16 domínios `AND-HD-01..AND-HD-16` por dispositivo/variante/firmware antes de levantar `HOMOLOGATION_NOT_ESTABLISHED` e `FREEZE_NOT_AUTHORIZED`. | `OPEN_BLOCKER` |
+
+### 11.1 Especificação Normativa de Não-Modificação GKI/KMI (`AND-B08`)
+
+Esta subseção consolida **in-place** a ponte normativa pré-implementação de **`AND-B08`** (*Contrato de Não-Modificação GKI/KMI*, status documental `CLOSED_NORMATIVE_DRAFT_ONLY` em `SPECIFIED_DRAFT`, ancorada no contrato SSOT dedicado `docs/contracts/ARKHE-ANDROID17-GKI-KMI-NON-MODIFICATION-CONTRACT-v0.1.md`), mantendo `AND-B08` como `OPEN_BLOCKER` na tabela mestra até a verificação empírica de build e compatibilidade (`A17-B03`). Todas as travas obrigatórias (`GKI_MODIFICATION_NOT_AUTHORIZED`, `DEVICE_TARGET_NOT_SELECTED`, `IMPLEMENTATION_NOT_AUTHORIZED`, `BOOT_INTEGRATION_NOT_AUTHORIZED`, `OTA_MODIFICATION_NOT_AUTHORIZED`, `AIDL_COMPILATION_NOT_RUN`, `HOMOLOGATION_NOT_ESTABLISHED`, `FREEZE_NOT_AUTHORIZED`) permanecem integralmente ativas. Os namespaces exclusivos `AND-GKI-I01..AND-GKI-I08`, `AND-GKI-NT-001..AND-GKI-NT-008` e `AND-GKI-B01..AND-GKI-B05` (propriedade SSOT de `gki_kmi_non_modification`) são registrados em **`docs/contracts/android17-id-registry-and-reconciliation-v0.1.json`** vinculados a `AND-B08`.
+
+#### Regras *Userspace-Only* em `system_ext` e Ponte *Read-Only* (`A17-B03` / `GM-I02`)
+
+1. **Confinamento estrito *userspace-only* em `system_ext`:** Todo binário, biblioteca, serviço AIDL interno (`com.arkhe.android.update`), configuração `init` e política `SELinux enforcing` do Arkhe reside exclusivamente na partição `system_ext`. É estritamente proibido introduzir patches, artefatos ou dependências de build em `kernel/`, `boot.img`, `init_boot.img`, `vendor_boot.img`, `vendor_dlkm`, `system_dlkm`, `system/update_engine/`, `hardware/interfaces/boot/aidl/`, `external/avb/` ou `system_server`.
+2. **Integridade GKI e estabilidade ABI/KMI:** É proibido compilar, empacotar, carregar (`insmod`/`init_module`) ou exigir módulos de kernel `.ko` (LKM), patches fora de árvore no *Android Common Kernel* (ACK/GKI), hooks privilegiados anexados a símbolos KMI internos ou alterações em listas de símbolos KMI (`abi_gki_aarch64_*`). Toda interação com o sistema Android ocorre estritamente via ABI estável de *userspace* e contratos AIDL de `P5`.
+3. **Ponte *read-only* para `A17-B03`:** Esta especificação consome em modo estritamente *read-only* o bloqueio `A17-B03` e o invariante `A17-I01` de `docs/contracts/ARKHE-ANDROID17-PHASE1-INTEGRATION-CONTRACTS-v0.1.md`, subordinando o fechamento operacional de `AND-B08` à comprovação de diff zero em `kernel/` e `system/update_engine/` em build *userspace* completo, sem duplicar nem redefinir `A17-B01..A17-B12`.
+4. **Ponte *read-only* para `GM-I02`:** Esta especificação referencia em modo estritamente *read-only* o invariante `GM-I02` de `docs/contracts/ARKHE-GM45K-FACTORY-KERNEL-AND-BINDER-BASELINE-v0.1.md` quanto à proibição absoluta de dedução de branch KMI a partir da versão do Android ou API level sem reconciliação direta de `/proc/version`, commit, manifesto oficial e lista de símbolos KMI (`KMI_BRANCH=INDICATED_NOT_RECONCILED`, `KMI_RECONCILIATION=BLOCKED`), preservando rigorosamente `DEVICE_TARGET_NOT_SELECTED` nos contratos genéricos.
+
+#### Invariantes Normativos de Não-Modificação GKI/KMI (`AND-GKI-I01..AND-GKI-I08`)
+
+<!-- BEGIN: AND-B08-GKI-INVARIANTS -->
+| ID | Invariante GKI/KMI (`AND-B08`) | Regra Normativa Verificável (*Fail-Closed*) | Ponte / Vínculo |
+| --- | --- | --- | --- |
+| `AND-GKI-I01` | **Imutabilidade absoluta do GKI e árvore `kernel/`** | Nenhum artefato Arkhe modifica `kernel/`, `boot.img`, `init_boot.img`, `vendor_boot.img` ou a imagem GKI sob `GKI_MODIFICATION_NOT_AUTHORIZED`. | `AND-B08`, `A17-B03` (*read-only*), `A17-I01` |
+| `AND-GKI-I02` | **Preservação integral da ABI/KMI e listas de símbolos** | Proibido alterar `abi_gki_aarch64_*`, estender a lista de símbolos KMI ou acoplar componentes Arkhe a símbolos internos de kernel fora da ABI estável de *userspace*. | `AND-B08`, `AND-T19` |
+| `AND-GKI-I03` | **Confinamento estrito *userspace-only* em `system_ext`** | Todos os serviços, daemons, bibliotecas e políticas `SELinux enforcing` do Arkhe executam exclusivamente em *userspace* na partição `system_ext`, sem invasão de `system_server`, `vendor`, `vendor_dlkm` ou `system_dlkm`. | `AND-I03`, `AND-ADR-001`, `AND-HD-05` |
+| `AND-GKI-I04` | **Proibição de módulos `.ko`, LKM e extensões de kernel** | Proibido compilar, empacotar, carregar (`insmod`/`init_module`) ou exigir módulos de kernel `.ko`, drivers fora do GKI padrão ou hooks privilegiados de kernel. | `AND-B08`, `AND-T19`, `C05.01` |
+| `AND-GKI-I05` | **Não-interferência em `update_engine`, `IBootControl` e `Virtual A/B`** | A observação *userspace* em `P5` usa exclusivamente `com.arkhe.android.update` (callback único) e leitura passiva, sem patches em `system/update_engine/`, `hardware/interfaces/boot/aidl/` ou `external/avb/`. | `AND-I02`, `AND-I08`, `C05.04..C05.06` |
+| `AND-GKI-I06` | **Ponte *read-only* de não-dedução de branch KMI (`GM-I02`)** | Proibido deduzir ou promover branch KMI a partir da versão do Android/API level sem reconciliação direta de `/proc/version`, commit, manifesto oficial e lista de símbolos KMI, preservando `DEVICE_TARGET_NOT_SELECTED`. | `GM-I02` (*read-only*), `AND-I10` |
+| `AND-GKI-I07` | **Gate *fail-closed* de diff zero em árvore e grafo Soong (`A17-B03`)** | Qualquer diff não autorizado em `kernel/` ou `system/update_engine/`, ou declaração de dependência de kernel/GKI em `Android.bp`, bloqueia imediatamente a promoção (`SOONG_GRAPH = NOT_VALIDATED`). | `A17-B03` (*read-only*), `AND-B06`, `AND-B08` |
+| `AND-GKI-I08` | **Falha fechada diante de divergência GKI/KMI sem degradação permissiva** | Ausência de metadados GKI/KMI, incompatibilidade de ABI *userspace* ou tentativa de contorno transita imediatamente para bloqueio *fail-closed* (`DENY` / `INDETERMINATE` / `SYS_FAIL_CLOSED_LOCKDOWN`), preservando recuperação nativa (`AND-I07`). | `AND-I06`, `AND-I07`, `AND-I15` |
+<!-- END: AND-B08-GKI-INVARIANTS -->
+
+#### Catálogo de Testes Negativos GKI/KMI (`AND-GKI-NT-001..AND-GKI-NT-008` — `NOT_RUN`)
+
+<!-- BEGIN: AND-B08-GKI-NEGATIVE-TESTS -->
+| Invariante | Cenário Negativo (SSOT `gki_kmi_non_modification`) | Cenário Adversarial / Condição Negativa | Resultado Esperado (*Fail-Closed*) | Status |
+| --- | --- | --- | --- | --- |
+| `AND-GKI-I01` | `AND-GKI-NT-001` | Injeção de patch ou diff em `kernel/`, `boot.img` ou `init_boot.img` durante auditoria de artefatos *userspace*. | Rejeição imediata sob `GKI_MODIFICATION_NOT_AUTHORIZED`, mantendo `AND-B08` e `A17-B03` em `OPEN_BLOCKER`. | `NOT_RUN` |
+| `AND-GKI-I02` | `AND-GKI-NT-002` | Alteração de lista de símbolos KMI (`abi_gki_aarch64_*`) ou dependência de símbolo KMI interno em binário de `system_ext`. | Falha fechada de conformidade ABI/KMI com bloqueio de promoção (`AND-B08`). | `NOT_RUN` |
+| `AND-GKI-I03` | `AND-GKI-NT-003` | Tentativa de instalar serviço, biblioteca ou política Arkhe fora de `system_ext` (em `system_server`, `vendor`, `vendor_dlkm` ou `system_dlkm`). | Rejeição imediata por violação da regra *userspace-only* `system_ext` (`AND-I03`). | `NOT_RUN` |
+| `AND-GKI-I04` | `AND-GKI-NT-004` | Empacotamento ou tentativa de carregamento de módulo `.ko` (LKM) ou hook privilegiado de kernel por processo Arkhe. | Bloqueio *fail-closed* por `SELinux enforcing` e inspeção estática de artefatos (`AND-T19`). | `NOT_RUN` |
+| `AND-GKI-I05` | `AND-GKI-NT-005` | Tentativa de aplicar patch em `system/update_engine/`, `hardware/interfaces/boot/aidl/` ou `external/avb/` para controle ativo de OTA/boot. | Rejeição imediata sob `OTA_MODIFICATION_NOT_AUTHORIZED` e `BOOT_INTEGRATION_NOT_AUTHORIZED`. | `NOT_RUN` |
+| `AND-GKI-I06` | `AND-GKI-NT-006` | Promoção de branch KMI por dedução a partir da versão do Android/API level sem reconciliação direta de `/proc/version`, commit e lista de símbolos (`GM-I02`). | Bloqueio *fail-closed* preservando `KMI_BRANCH=INDICATED_NOT_RECONCILED` e `DEVICE_TARGET_NOT_SELECTED`. | `NOT_RUN` |
+| `AND-GKI-I07` | `AND-GKI-NT-007` | Declaração de dependência de kernel/GKI em `Android.bp` ou omissão da checagem de diff zero exigida por `A17-B03`. | Bloqueio do gate de build/revisão (`SOONG_GRAPH = NOT_VALIDATED`, `A17-B03` bloqueado). | `NOT_RUN` |
+| `AND-GKI-I08` | `AND-GKI-NT-008` | Indisponibilidade de evidência GKI/KMI ou tentativa de fallback permissivo em *userspace* após falha de validação de fronteira. | Retenção *fail-closed* (`INDETERMINATE` / `SYS_FAIL_CLOSED_LOCKDOWN`) sem degradação permissiva e preservando recuperação nativa (`AND-I07`). | `NOT_RUN` |
+<!-- END: AND-B08-GKI-NEGATIVE-TESTS -->
 
 ---
 

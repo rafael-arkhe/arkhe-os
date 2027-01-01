@@ -4,8 +4,8 @@
   "version": "0.1.0",
   "status": "SPECIFIED_DRAFT",
   "authority_eligible": false,
-  "title": "ARKHE-EXP-NANOPHOTONICS-DEVICES-CONTRACT-v0.1 — Contrato Unificado de Dispositivos de Nanofotônica Experimental (Frentes 2, 4, 5, 7, 8, 19, 20, 25, 28 e 33)",
-  "description": "Contrato normativo fail-closed que registra e separa epistemicamente as Frentes 2 (Diamante NV — FEM), 4 (Roteadores de Cor DL TiO2/HfO2 em CIS — substrato de quartzo vs. Sony IMX214 integrado), 5 (Laje PhC a-Si SP-BIC + Mie/Q-BIC — dispositivo 1D fabricado vs. variante circular 2D FEM), 7 (Fusão time-bin reconfigurável em fibra telecom — pós-selecionada 50%), 8 (LCOS-SLM UV 411 nm — bancada CMOS/Mach-Zehnder vs. escala 100x100 puramente numérica), 19 (Gating óptico pulsado em QD InAs/GaAs — micro-PL criogênica 3,7 K), 20 (Acoplador tridente 3D Si3N4 — janelas estreitas com fibras com lente vs. FDTD/FAU e fora de empacotamento qualificado/CPO), 25 (Lente zoom eletro-molhável + metalente Si em 940 nm — banda estreita 930-950 nm), 28 (Óptica dicroica/TIR fotovoltaica em prisma dicroico N-BK7/Corning 79800F — bancada óptica com TIR espúria theta_L ~= 41,81°, OPRtotal ~ 62% e deslocamento +100 nm em lambda_cut 805 -> 900 nm vs. ray-tracing ideal ZEMAX > 90%, sem duplicar engenharia de módulo FV H03 sob MT50apLf6HA) e 33 (Termometria de Bogoliubov em bancada óptica com 1 íon 88Sr+ em 674 nm sob regime fraco r_TM << 1 e <ab> = 0, sem equivaler a porta lógica multi-qubit tolerante a falhas sob iY9itmBSEs0 nem a termometria escalável em cadeias longas), impedindo promoção implícita de nível de evidência ou conflação de métricas entre regimes.",
+  "title": "ARKHE-EXP-NANOPHOTONICS-DEVICES-CONTRACT-v0.1 — Contrato Unificado de Dispositivos de Nanofotônica Experimental (Frentes 2, 4, 5, 7, 8, 19, 20, 25, 28, 33 e 34)",
+  "description": "Contrato normativo fail-closed que registra e separa epistemicamente as Frentes 2 (Diamante NV — FEM), 4 (Roteadores de Cor DL TiO2/HfO2 em CIS — substrato de quartzo vs. Sony IMX214 integrado), 5 (Laje PhC a-Si SP-BIC + Mie/Q-BIC — dispositivo 1D fabricado vs. variante circular 2D FEM), 7 (Fusão time-bin reconfigurável em fibra telecom — pós-selecionada 50%), 8 (LCOS-SLM UV 411 nm — bancada CMOS/Mach-Zehnder vs. escala 100x100 puramente numérica), 19 (Gating óptico pulsado em QD InAs/GaAs — micro-PL criogênica 3,7 K), 20 (Acoplador tridente 3D Si3N4 — janelas estreitas com fibras com lente vs. FDTD/FAU e fora de empacotamento qualificado/CPO), 25 (Lente zoom eletro-molhável + metalente Si em 940 nm — banda estreita 930-950 nm), 28 (Óptica dicroica/TIR fotovoltaica em prisma dicroico N-BK7/Corning 79800F — bancada óptica com TIR espúria theta_L ~= 41,81°, OPRtotal ~ 62% e deslocamento +100 nm em lambda_cut 805 -> 900 nm vs. ray-tracing ideal ZEMAX > 90%, sem duplicar engenharia de módulo FV H03 sob MT50apLf6HA), 33 (Termometria de Bogoliubov em bancada óptica com 1 íon 88Sr+ em 674 nm sob regime fraco r_TM << 1 e <ab> = 0, sem equivaler a porta lógica multi-qubit tolerante a falhas sob iY9itmBSEs0 nem a termometria escalável em cadeias longas) e 34 (Plataforma integrada X-cut TFLT visível próximo/NIR de baixa birrefringência para EOCs — chip de pesquisa fabricado e medido, sem qualificação CPO sob 3GLRNV1z9q4 nem qualificação de produção/empacotamento EOC sob MT50apLf6HA), impedindo promoção implícita de nível de evidência ou conflação de métricas entre regimes.",
   "source_artifact": "artifacts/7d5b2382-977a-4842-aa24-d0942a41c5bc/experimental-quantum-nanophotonics-baseline-audit.md",
   "round2_source_artifact": "artifacts/4c417385-e402-45b4-a05d-dc870c093dcc/experimental-quantum-nanophotonics-round2-audit.md",
   "round5_source_artifact": "artifacts/fad8aa5a-5903-4d47-9222-4de906d84c8d/experimental-quantum-nanophotonics-round5-audit.md",
@@ -60,6 +60,7 @@
     "zemax_raytracing_to_bench_or_qualified_pv_conflation_forbidden": true,
     "ray_tracing_ideal_not_equal_bench_prism_dichroic": true,
     "single_ion_weak_bogoliubov_to_fault_tolerant_gate_or_long_chain_conflation_forbidden": true,
+    "tflt_vis_nir_eoc_research_chip_to_cpo_or_production_conflation_forbidden": true,
     "qubit_source_joint_product_required": true,
     "single_axis_qubit_source_optimization_forbidden": true,
     "joint_product_lock": {
@@ -94,6 +95,8 @@
       "IDEAL_RAY_TRACING_ZEMAX_AS_BENCH_PRISM_DICHROIC_OR_H03_PV_QUALIFIED",
       "SR88_SINGLE_ION_WEAK_BOGOLIUBOV_AS_FAULT_TOLERANT_MULTI_QUBIT_GATE_IY9ITMBSES0",
       "SR88_SINGLE_ION_WEAK_BOGOLIUBOV_AS_SCALABLE_LONG_CHAIN_THERMOMETRY",
+      "TFLT_VIS_NIR_EOC_RESEARCH_CHIP_AS_CPO_QUALIFIED_3GLRNV1Z9Q4",
+      "TFLT_VIS_NIR_EOC_RESEARCH_CHIP_AS_PRODUCTION_EOC_QUALIFIED_MT50APLF6HA",
       "SINGLE_AXIS_QUBIT_SOURCE_OPTIMIZATION_WITHOUT_JOINT_PRODUCT",
       "SINGLE_AXIS_QUBIT_SOURCE_OPTIMIZATION_AS_SCALABLE_PRODUCTION",
       "FDTD_OR_CRYO_MICRO_PL_AS_SCALABLE_INTEGRATED_QUBIT_SOURCE"
@@ -608,6 +611,30 @@
         "iY9itmBSEs0"
       ],
       "epistemic_boundary": "Medição em bancada óptica com 1 íon 88Sr+ (674 nm; SMS lambda = 2pi*(9,0 +- 0,8) kHz; TMS lambda_TM = 2pi*(6,6 +- 1,5) kHz; n_bar_a = 0,28 +- 0,16 vs. 0,34 +- 0,07) sob trava explícita de regime fraco (r_TM << 1, <ab> = 0); não equivale a porta lógica multi-qubit tolerante a falhas (iY9itmBSEs0) nem a termometria escalável em cadeias longas."
+    },
+    "front_34_tflt_vis_nir_eoc": {
+      "front_id": "FRONT-34",
+      "name": "Plataforma Integrada X-cut TFLT Visível Próximo/NIR de Baixa Birrefringência para EOCs",
+      "citation": {
+        "authors": "Liu et al.",
+        "year": 2026,
+        "arxiv_id": "2612.41624v1",
+        "reference": "Liu et al., arXiv:2612.41624v1, 2026"
+      },
+      "evidence_tier": "FABRICATED_DEVICE_MEASURED",
+      "device_fabricated": true,
+      "platform": "X-cut TFLT",
+      "spectral_regime": "vis_nir",
+      "low_birefringence": true,
+      "application_domain": "electro_optic_combs",
+      "cpo_qualified": false,
+      "production_eoc_qualified": false,
+      "authority_eligible": false,
+      "excluded_qualification_scopes": [
+        "3GLRNV1z9q4",
+        "MT50apLf6HA"
+      ],
+      "epistemic_boundary": "Chip de pesquisa fabricado e medido na plataforma integrada X-cut TFLT visível próximo/NIR de baixa birrefringência para pentes eletro-ópticos (EOCs) (Liu et al., arXiv:2612.41624v1, 2026); classificado como FABRICATED_DEVICE_MEASURED, porém com cpo_qualified=false, production_eoc_qualified=false e authority_eligible=false, excluído de qualificação CPO (3GLRNV1z9q4) e produção/empacotamento (MT50apLf6HA)."
     }
   }
 }

@@ -2,7 +2,7 @@
 
 Valida diretamente do disco (em modo somente leitura) o contrato unificado
 `docs/contracts/ARKHE-EXP-NANOPHOTONICS-DEVICES-CONTRACT-v0.1.json` cobrindo
-as Frentes 2, 4, 5, 7, 8, 19, 20, 25, 28 e 33 e executa mutações adversariais que DEVEM
+as Frentes 2, 4, 5, 7, 8, 19, 20, 25, 28, 33 e 34 e executa mutações adversariais que DEVEM
 falhar fechado:
 - Frente 2 (Diamante NV — Roy, Hu & Momeen): `NUMERICAL_FEM`, micro-guia +
   e-SIL + filtro 8 camadas SiO2/Ta2O5 (637 nm emissão / 532 nm excitação),
@@ -60,6 +60,13 @@ falhar fechado:
   `0,34 +- 0,07`, trava explícita de regime fraco (`r_TM << 1`, `<ab> = 0`),
   não equivale a porta lógica multi-qubit tolerante a falhas (`iY9itmBSEs0`)
   nem a termometria escalável em cadeias longas.
+- Frente 34 (Plataforma integrada X-cut TFLT visível próximo/NIR de baixa
+  birrefringência para EOCs — Liu et al., arXiv:2612.41624v1, 2026):
+  `FABRICATED_DEVICE_MEASURED` (`device_fabricated=True`, `cpo_qualified=False`,
+  `production_eoc_qualified=False`, `authority_eligible=False`,
+  `excluded_qualification_scopes=["3GLRNV1z9q4", "MT50apLf6HA"]`), bloqueando
+  promoção de chip de pesquisa para CPO (`3GLRNV1z9q4`) ou produção/empacotamento
+  EOC (`MT50apLf6HA`).
 """
 
 from __future__ import annotations
@@ -99,6 +106,7 @@ EXPECTED_FRONT_KEYS: frozenset[str] = frozenset(
         "front_25_electrowetting_si_metalens",
         "front_28_pv_dichroic_optics",
         "front_33_sr88_bogoliubov_thermometry",
+        "front_34_tflt_vis_nir_eoc",
     }
 )
 FORBIDDEN_DUPLICATED_H03_PV_KEYS: frozenset[str] = frozenset(
@@ -130,6 +138,16 @@ EXPECTED_FORBIDDEN_CLAIM_F33_GATE = (
 )
 EXPECTED_FORBIDDEN_CLAIM_F33_LONG_CHAIN = (
     "SR88_SINGLE_ION_WEAK_BOGOLIUBOV_AS_SCALABLE_LONG_CHAIN_THERMOMETRY"
+)
+EXPECTED_EXCLUDED_QUALIFICATION_SCOPES_F34: frozenset[str] = frozenset(
+    {
+        "3GLRNV1z9q4",
+        "MT50apLf6HA",
+    }
+)
+EXPECTED_FORBIDDEN_CLAIM_F34_CPO = "TFLT_VIS_NIR_EOC_RESEARCH_CHIP_AS_CPO_QUALIFIED_3GLRNV1Z9Q4"
+EXPECTED_FORBIDDEN_CLAIM_F34_PRODUCTION = (
+    "TFLT_VIS_NIR_EOC_RESEARCH_CHIP_AS_PRODUCTION_EOC_QUALIFIED_MT50APLF6HA"
 )
 EXPECTED_FORBIDDEN_CLAIM_JOINT_PRODUCT = (
     "SINGLE_AXIS_QUBIT_SOURCE_OPTIMIZATION_WITHOUT_JOINT_PRODUCT"
@@ -1419,8 +1437,69 @@ def _validate_front_33_sr88_bogoliubov(front_33: dict[str, Any]) -> None:
         )
 
 
+def _validate_front_34_tflt_vis_nir_eoc(front_34: dict[str, Any]) -> None:
+    if front_34.get("front_id") != "FRONT-34":
+        _fail("front_34_tflt_vis_nir_eoc.front_id deve ser 'FRONT-34'.")
+
+    citation = _require_dict(
+        front_34.get("citation"),
+        "fronts.front_34_tflt_vis_nir_eoc.citation",
+    )
+    _reject_unprovided_doi(citation, "fronts.front_34_tflt_vis_nir_eoc.citation")
+    if citation.get("authors") != "Liu et al." or citation.get("year") != 2026:
+        _fail("Frente 34 deve citar 'Liu et al.', 2026.")
+    if citation.get("arxiv_id") != "2612.41624v1":
+        _fail("Frente 34 exige arxiv_id == '2612.41624v1'.")
+
+    if front_34.get("evidence_tier") != "FABRICATED_DEVICE_MEASURED":
+        _fail(
+            "Frente 34 exige evidence_tier == 'FABRICATED_DEVICE_MEASURED'; "
+            f"obtido {front_34.get('evidence_tier')!r}."
+        )
+    _require_bool(
+        front_34.get("device_fabricated"),
+        True,
+        "fronts.front_34_tflt_vis_nir_eoc.device_fabricated",
+    )
+    if front_34.get("platform") != "X-cut TFLT":
+        _fail("Frente 34 exige platform == 'X-cut TFLT'.")
+    if front_34.get("spectral_regime") != "vis_nir":
+        _fail("Frente 34 exige spectral_regime == 'vis_nir'.")
+    _require_bool(
+        front_34.get("low_birefringence"),
+        True,
+        "fronts.front_34_tflt_vis_nir_eoc.low_birefringence",
+    )
+    if front_34.get("application_domain") != "electro_optic_combs":
+        _fail("Frente 34 exige application_domain == 'electro_optic_combs'.")
+    _require_bool(
+        front_34.get("cpo_qualified"),
+        False,
+        "fronts.front_34_tflt_vis_nir_eoc.cpo_qualified",
+    )
+    _require_bool(
+        front_34.get("production_eoc_qualified"),
+        False,
+        "fronts.front_34_tflt_vis_nir_eoc.production_eoc_qualified",
+    )
+    _require_bool(
+        front_34.get("authority_eligible"),
+        False,
+        "fronts.front_34_tflt_vis_nir_eoc.authority_eligible",
+    )
+    excluded = front_34.get("excluded_qualification_scopes")
+    if (
+        not isinstance(excluded, list)
+        or set(excluded) != EXPECTED_EXCLUDED_QUALIFICATION_SCOPES_F34
+    ):
+        _fail(
+            "front_34_tflt_vis_nir_eoc.excluded_qualification_scopes deve conter "
+            f"exatamente {sorted(EXPECTED_EXCLUDED_QUALIFICATION_SCOPES_F34)}."
+        )
+
+
 def validate_nanophotonics_devices_contract(contract: dict[str, Any]) -> None:
-    """Valida fail-closed a integridade estrutural e epistêmica das Frentes 2, 4, 5, 7, 8, 19, 20, 25, 28 e 33."""
+    """Valida fail-closed a integridade estrutural e epistêmica das Frentes 2, 4, 5, 7, 8, 19, 20, 25, 28, 33 e 34."""
     root = _require_dict(contract, "$")
 
     if root.get("contract_id") != EXPECTED_CONTRACT_ID:
@@ -1521,6 +1600,11 @@ def validate_nanophotonics_devices_contract(contract: dict[str, Any]) -> None:
         "epistemic_locks.single_ion_weak_bogoliubov_to_fault_tolerant_gate_or_long_chain_conflation_forbidden",
     )
     _require_bool(
+        locks.get("tflt_vis_nir_eoc_research_chip_to_cpo_or_production_conflation_forbidden"),
+        True,
+        "epistemic_locks.tflt_vis_nir_eoc_research_chip_to_cpo_or_production_conflation_forbidden",
+    )
+    _require_bool(
         locks.get("qubit_source_joint_product_required"),
         True,
         "epistemic_locks.qubit_source_joint_product_required",
@@ -1548,6 +1632,14 @@ def validate_nanophotonics_devices_contract(contract: dict[str, Any]) -> None:
         _fail(
             "epistemic_locks.forbidden_claims deve conter "
             f"{EXPECTED_FORBIDDEN_CLAIM_F33_GATE!r} e {EXPECTED_FORBIDDEN_CLAIM_F33_LONG_CHAIN!r}."
+        )
+    if (
+        EXPECTED_FORBIDDEN_CLAIM_F34_CPO not in forbidden_claims
+        or EXPECTED_FORBIDDEN_CLAIM_F34_PRODUCTION not in forbidden_claims
+    ):
+        _fail(
+            "epistemic_locks.forbidden_claims deve conter "
+            f"{EXPECTED_FORBIDDEN_CLAIM_F34_CPO!r} e {EXPECTED_FORBIDDEN_CLAIM_F34_PRODUCTION!r}."
         )
     if EXPECTED_FORBIDDEN_CLAIM_JOINT_PRODUCT not in forbidden_claims:
         _fail(
@@ -1704,6 +1796,12 @@ def validate_nanophotonics_devices_contract(contract: dict[str, Any]) -> None:
         _require_dict(
             fronts.get("front_33_sr88_bogoliubov_thermometry"),
             "fronts.front_33_sr88_bogoliubov_thermometry",
+        )
+    )
+    _validate_front_34_tflt_vis_nir_eoc(
+        _require_dict(
+            fronts.get("front_34_tflt_vis_nir_eoc"),
+            "fronts.front_34_tflt_vis_nir_eoc",
         )
     )
     for front_key in ("front_7_telecom_time_bin_fusion", "front_19_qd_optical_gating"):
@@ -2456,6 +2554,72 @@ def test_rejects_front_33_weak_bogoliubov_to_multi_qubit_gate_or_long_chain_prom
     invented_doi["fronts"]["front_33_sr88_bogoliubov_thermometry"]["citation"]["doi"] = (
         "10.0000/invented"
     )
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(invented_doi)
+
+
+def test_rejects_front_34_tflt_research_chip_to_cpo_or_production_promotion() -> None:
+    """Teste consumidor obrigatório (Frente 34 — Liu et al., arXiv:2612.41624v1):
+    rejeita fail-closed promoção do chip de pesquisa X-cut TFLT visível próximo/NIR
+    para qualificação CPO (`3GLRNV1z9q4`), qualificação de produção EOC (`MT50apLf6HA`)
+    ou elegibilidade de autoridade.
+    """
+    baseline = _load_contract()
+    validate_nanophotonics_devices_contract(baseline)
+
+    # 1a. Remover a entrada da Frente 34
+    missing_f34 = copy.deepcopy(baseline)
+    del missing_f34["fronts"]["front_34_tflt_vis_nir_eoc"]
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(missing_f34)
+
+    # 1b. Desativar trava global ou remover claims proibidos da Frente 34
+    disabled_lock = copy.deepcopy(baseline)
+    disabled_lock["epistemic_locks"][
+        "tflt_vis_nir_eoc_research_chip_to_cpo_or_production_conflation_forbidden"
+    ] = False
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(disabled_lock)
+
+    for forbidden_claim in (
+        EXPECTED_FORBIDDEN_CLAIM_F34_CPO,
+        EXPECTED_FORBIDDEN_CLAIM_F34_PRODUCTION,
+    ):
+        missing_claim = copy.deepcopy(baseline)
+        missing_claim["epistemic_locks"]["forbidden_claims"] = [
+            claim
+            for claim in missing_claim["epistemic_locks"]["forbidden_claims"]
+            if claim != forbidden_claim
+        ]
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_nanophotonics_devices_contract(missing_claim)
+
+    # 2. Promover Frente 34 para CPO, produção EOC, autoridade ou adulterar regime/plataforma
+    for field, tampered_value in (
+        ("cpo_qualified", True),
+        ("production_eoc_qualified", True),
+        ("authority_eligible", True),
+        ("device_fabricated", False),
+        ("evidence_tier", "OPTICAL_BENCH_MEASURED"),
+        ("low_birefringence", False),
+    ):
+        mutated = copy.deepcopy(baseline)
+        mutated["fronts"]["front_34_tflt_vis_nir_eoc"][field] = tampered_value
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_nanophotonics_devices_contract(mutated)
+
+    # 3. Remover fronteira excluída 3GLRNV1z9q4 ou MT50apLf6HA
+    for partial_scopes in (["3GLRNV1z9q4"], ["MT50apLf6HA"], []):
+        missing_scope = copy.deepcopy(baseline)
+        missing_scope["fronts"]["front_34_tflt_vis_nir_eoc"]["excluded_qualification_scopes"] = (
+            partial_scopes
+        )
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_nanophotonics_devices_contract(missing_scope)
+
+    # 4. Injetar DOI inventado não fornecido na auditoria
+    invented_doi = copy.deepcopy(baseline)
+    invented_doi["fronts"]["front_34_tflt_vis_nir_eoc"]["citation"]["doi"] = "10.0000/invented"
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_nanophotonics_devices_contract(invented_doi)
 

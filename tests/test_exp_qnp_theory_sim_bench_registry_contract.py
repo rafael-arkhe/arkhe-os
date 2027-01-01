@@ -1,23 +1,25 @@
 """Suíte consumidora fail-closed para `ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1`.
 
 Valida diretamente do disco (em modo somente leitura) o catálogo normativo fechado
-`docs/contracts/ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1.json` para as 25 frentes
+`docs/contracts/ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1.json` para as 24 frentes
 das auditorias Rodada 2, Rodada 5 e Rodada 6 (Frentes 6, 9–18, 21–24, 26–27, 29–32 e
-34–37), classificadas em 4 regimes estritos:
+35–37), classificadas em 4 regimes estritos:
 - `NUMERICAL_SIMULATION_ONLY` (7 frentes): Frentes 6 (`Gunnarsson`), 12 (`Rahmani`
   CsPbBr3), 14 (`Morrison` `fdtdx` 87Rb), 18 (`Hayashi` `GOGP-net`),
   31 (`Jilek & Bergfield` modelo reduzido pi-EFT + MDE), 32 (`Taylor & Das Sarma`
-  `KwantGPU`) e 35 (`Ozturk et al.` grafeno EIR).
+  `KwantGPU`) e 35 (`Ozturk, Tasgin & Sahin` FDTD 3D `Ansys Lumerical`, modelo
+  de Falkovsky).
 - `ANALYTICAL_THEORY_ONLY` (11 frentes): Frentes 9 (`Tibiássy` 4H-SiC V2),
   10 (`Mansouri`), 21 (`Setty` zerons), 22 (`Barci & Aquino`), 23 (`Wei & Zhen`),
   24 (`Pavón`), 26 (`Motovilov`), 27 (`Bianchi I WDW`), 29 (`Silva` transporte
   coerente de qubit em 2 passos e interferometria de comutador), 30 (`Jin` cotas
-  exatas de ação em leitura QND binária) e 37 (`Saltykova et al.` polaritons GPE).
-- `LAB_BENCH_CHARACTERIZATION_ONLY` (6 frentes): Frentes 13 (`Speranza` `LoT-HPC`
+  exatas de ação em leitura QND binária) e 37 (`Saltykova, Kudlis, Yulin & Shelykh`
+  GPE driven-dissipative de campo médio clássico).
+- `LAB_BENCH_CHARACTERIZATION_ONLY` (5 frentes): Frentes 13 (`Speranza` `LoT-HPC`
   DSSC 14,8%, com fronteira explícita `H03`/`MT50apLf6HA`), 15 (`Alpha-LFM`),
-  16 (`Bak` AZO33 NO2 em câmara N2), 17 (`Sharma` MoTe2/WSe2 PVR=1,5), 34 (`Liu et al.`
-  X-cut TFLT, com fronteira explícita `3GLRNV1z9q4`/`MT50apLf6HA`) e 36 (`Xu et al.`
-  [3]radialenos AIE).
+  16 (`Bak` AZO33 NO2 em câmara N2), 17 (`Sharma` MoTe2/WSe2 PVR=1,5) e
+  36 (`Xu et al.`, Aggregate 2026, monocristais `THR-beta`/`TAR`, `TAR-NPs` em
+  água, `THR-alpha` instável ao ar e TD-DFT/ONIOM sem resolução temporal direta).
 - `PENDING_QUANTITATIVE_INGEST` (1 frente): Frente 11 (`arXiv:2612.39872v1`,
   bloqueada contra promoção até reenvio dos dados quantitativos).
 
@@ -52,7 +54,7 @@ EXPECTED_PARENT_EVIDENCE_REF = (
     "https://arkhe.computer/schemas/exp-qnp/v0.2/ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.2.schema.json"
 )
 EXPECTED_PROVENANCE_REF = "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
-EXPECTED_ENTRY_COUNT = 25
+EXPECTED_ENTRY_COUNT = 24
 FORBIDDEN_PT_PT_TERMS: tuple[str, ...] = (
     "ficheiro",
     "registo",
@@ -81,7 +83,7 @@ EXPECTED_REGIME_SPECS: dict[str, dict[str, Any]] = {
         "allowed_homologation_status": "NOT_HOMOLOGATED",
     },
     "LAB_BENCH_CHARACTERIZATION_ONLY": {
-        "expected_count": 6,
+        "expected_count": 5,
         "allowed_evidence_tier": "TEST_SUBSTRATE_OPTICAL",
         "allowed_homologation_status": "BENCH_PRELIMINARY",
     },
@@ -114,10 +116,9 @@ EXPECTED_FRONT_REGIMES: dict[int, tuple[str, str]] = {
     30: ("ANALYTICAL_THEORY_ONLY", "Jin"),
     31: ("NUMERICAL_SIMULATION_ONLY", "Jilek & Bergfield"),
     32: ("NUMERICAL_SIMULATION_ONLY", "Taylor & Das Sarma"),
-    34: ("LAB_BENCH_CHARACTERIZATION_ONLY", "Liu et al."),
-    35: ("NUMERICAL_SIMULATION_ONLY", "Ozturk et al."),
+    35: ("NUMERICAL_SIMULATION_ONLY", "Ozturk, Tasgin & Sahin"),
     36: ("LAB_BENCH_CHARACTERIZATION_ONLY", "Xu et al."),
-    37: ("ANALYTICAL_THEORY_ONLY", "Saltykova et al."),
+    37: ("ANALYTICAL_THEORY_ONLY", "Saltykova, Kudlis, Yulin & Shelykh"),
 }
 
 EXPECTED_BOUNDARY_LOOPS: dict[str, str] = {
@@ -422,48 +423,142 @@ def _validate_front_specific_invariants(entry: dict[str, Any], front_number: int
             f"{path}.cpu_numerical_parity_required",
         )
 
-    if front_number == 34:
-        if entry.get("material_platform") != "X-cut TFLT":
-            _fail(f"{path}.material_platform deve ser 'X-cut TFLT'.")
-        boundaries = _require_dict(
-            entry.get("cross_loop_boundaries"),
-            f"{path}.cross_loop_boundaries",
+    if front_number == 35:
+        citation = _require_dict(entry.get("citation"), f"{path}.citation")
+        if citation.get("arxiv_id") != "arXiv:2612.49285v1" or citation.get("year") != 2026:
+            _fail(f"{path}.citation deve referenciar 'arXiv:2612.49285v1' (2026).")
+        if entry.get("simulation_tool") != "Ansys Lumerical":
+            _fail(f"{path}.simulation_tool deve ser 'Ansys Lumerical'.")
+        if entry.get("simulation_method") != "FDTD 3D":
+            _fail(f"{path}.simulation_method deve ser 'FDTD 3D'.")
+        if entry.get("conductivity_model") != "Falkovsky":
+            _fail(f"{path}.conductivity_model deve ser 'Falkovsky'.")
+        metrics = _require_dict(entry.get("numerical_metrics"), f"{path}.numerical_metrics")
+        _require_close(
+            metrics.get("falkovsky_delta_nm"),
+            1.0,
+            f"{path}.numerical_metrics.falkovsky_delta_nm",
         )
-        fotonica_cpo = _require_dict(
-            boundaries.get("fotonica_cpo"),
-            f"{path}.cross_loop_boundaries.fotonica_cpo",
+        _require_close(
+            metrics.get("carrier_mobility_m2_per_vs"),
+            1.0,
+            f"{path}.numerical_metrics.carrier_mobility_m2_per_vs",
         )
-        if fotonica_cpo.get("loop_id") != "3GLRNV1z9q4":
-            _fail(f"{path}.cross_loop_boundaries.fotonica_cpo.loop_id deve ser '3GLRNV1z9q4'.")
+        lspr = _require_dict(
+            metrics.get("lspr_scaling_nm_sqrt_ev"),
+            f"{path}.numerical_metrics.lspr_scaling_nm_sqrt_ev",
+        )
+        _require_close(
+            lspr.get("value"),
+            1099.4,
+            f"{path}.numerical_metrics.lspr_scaling_nm_sqrt_ev.value",
+        )
+        _require_close(
+            lspr.get("uncertainty"),
+            2.6,
+            f"{path}.numerical_metrics.lspr_scaling_nm_sqrt_ev.uncertainty",
+        )
+        _require_close(metrics.get("re_n_loc"), 148.11, f"{path}.numerical_metrics.re_n_loc")
+        _require_close(
+            metrics.get("r_squared_enhancement_factor"),
+            10000.0,
+            f"{path}.numerical_metrics.r_squared_enhancement_factor",
+        )
         _require_bool(
-            fotonica_cpo.get("replaces_external_loop"),
+            entry.get("demonstrated_ir_modulator"),
             False,
-            f"{path}.cross_loop_boundaries.fotonica_cpo.replaces_external_loop",
+            f"{path}.demonstrated_ir_modulator",
         )
-        hardware_rd = _require_dict(
-            boundaries.get("hardware_rd"),
-            f"{path}.cross_loop_boundaries.hardware_rd",
+
+    if front_number == 36:
+        citation = _require_dict(entry.get("citation"), f"{path}.citation")
+        if (
+            citation.get("venue") != "Aggregate"
+            or citation.get("year") != 2026
+            or citation.get("volume") != 7
+            or citation.get("issue") != 11
+            or citation.get("article_number") != "e70466"
+            or citation.get("doi") != "10.1002/agt2.70466"
+        ):
+            _fail(
+                f"{path}.citation deve referenciar 'Xu et al., Aggregate 2026, 7(11), e70466, "
+                "doi:10.1002/agt2.70466'."
+            )
+        bench = _require_dict(entry.get("bench_metrics"), f"{path}.bench_metrics")
+        thr_beta = _require_dict(
+            bench.get("thr_beta_single_crystal"), f"{path}.bench_metrics.thr_beta_single_crystal"
         )
-        if hardware_rd.get("loop_id") != "MT50apLf6HA":
-            _fail(f"{path}.cross_loop_boundaries.hardware_rd.loop_id deve ser 'MT50apLf6HA'.")
+        _require_close(
+            thr_beta.get("phi_f_pct"),
+            49.2,
+            f"{path}.bench_metrics.thr_beta_single_crystal.phi_f_pct",
+        )
+        _require_close(
+            thr_beta.get("emission_wavelength_nm"),
+            550.0,
+            f"{path}.bench_metrics.thr_beta_single_crystal.emission_wavelength_nm",
+        )
+        tar = _require_dict(
+            bench.get("tar_single_crystal"), f"{path}.bench_metrics.tar_single_crystal"
+        )
+        _require_close(
+            tar.get("phi_f_pct"), 14.2, f"{path}.bench_metrics.tar_single_crystal.phi_f_pct"
+        )
+        _require_close(
+            tar.get("emission_wavelength_nm"),
+            685.0,
+            f"{path}.bench_metrics.tar_single_crystal.emission_wavelength_nm",
+        )
+        tar_nps = _require_dict(bench.get("tar_nps_water"), f"{path}.bench_metrics.tar_nps_water")
+        _require_close(
+            tar_nps.get("phi_f_pct"), 3.0, f"{path}.bench_metrics.tar_nps_water.phi_f_pct"
+        )
+        _require_close(
+            tar_nps.get("emission_wavelength_nm"),
+            635.0,
+            f"{path}.bench_metrics.tar_nps_water.emission_wavelength_nm",
+        )
+        if tar_nps.get("medium") != "water":
+            _fail(f"{path}.bench_metrics.tar_nps_water.medium deve ser 'water'.")
+        _require_bool(entry.get("thr_alpha_air_stable"), False, f"{path}.thr_alpha_air_stable")
+        sims = entry.get("supporting_simulations")
+        if not isinstance(sims, list) or set(sims) != {"TD-DFT", "ONIOM"}:
+            _fail(f"{path}.supporting_simulations deve conter exatamente ['TD-DFT', 'ONIOM'].")
         _require_bool(
-            hardware_rd.get("replaces_external_loop"),
+            entry.get("direct_time_resolved_experiment_measured"),
             False,
-            f"{path}.cross_loop_boundaries.hardware_rd.replaces_external_loop",
-        )
-        _require_non_empty_str(
-            boundaries.get("rationale"),
-            f"{path}.cross_loop_boundaries.rationale",
+            f"{path}.direct_time_resolved_experiment_measured",
         )
 
-    if front_number == 35 and entry.get("material_system") != "grafeno EIR":
-        _fail(f"{path}.material_system deve ser 'grafeno EIR'.")
-
-    if front_number == 36 and entry.get("material_system") != "[3]radialenos AIE":
-        _fail(f"{path}.material_system deve ser '[3]radialenos AIE'.")
-
-    if front_number == 37 and entry.get("theoretical_construct") != "polaritons_gpe":
-        _fail(f"{path}.theoretical_construct deve ser 'polaritons_gpe'.")
+    if front_number == 37:
+        citation = _require_dict(entry.get("citation"), f"{path}.citation")
+        if citation.get("arxiv_id") != "arXiv:2612.49033v1" or citation.get("year") != 2026:
+            _fail(f"{path}.citation deve referenciar 'arXiv:2612.49033v1' (2026).")
+        if entry.get("theoretical_construct") != "driven_dissipative_classical_mean_field_gpe":
+            _fail(
+                f"{path}.theoretical_construct deve ser 'driven_dissipative_classical_mean_field_gpe'."
+            )
+        mf_locks = _require_dict(entry.get("mean_field_locks"), f"{path}.mean_field_locks")
+        _require_bool(
+            mf_locks.get("classical_mean_field_only"),
+            True,
+            f"{path}.mean_field_locks.classical_mean_field_only",
+        )
+        _require_bool(
+            mf_locks.get("beyond_mean_field_quantum_dynamics_claimed"),
+            False,
+            f"{path}.mean_field_locks.beyond_mean_field_quantum_dynamics_claimed",
+        )
+        _require_bool(
+            mf_locks.get("non_gaussian_g2_correlations_claimed"),
+            False,
+            f"{path}.mean_field_locks.non_gaussian_g2_correlations_claimed",
+        )
+        _require_bool(
+            mf_locks.get("measured_polariton_device_claimed"),
+            False,
+            f"{path}.mean_field_locks.measured_polariton_device_claimed",
+        )
 
 
 def validate_theory_sim_bench_registry(
@@ -471,7 +566,7 @@ def validate_theory_sim_bench_registry(
     *,
     repo_root: Path = REPO_ROOT,
 ) -> None:
-    """Valida fail-closed o catálogo fechado das 25 frentes e suas travas de não-promoção."""
+    """Valida fail-closed o catálogo fechado das 24 frentes e suas travas de não-promoção."""
     root = _require_dict(registry, "$")
     parent_tiers = _validate_parent_schemas(repo_root)
 
@@ -740,7 +835,7 @@ def _find_entry(registry: dict[str, Any], front_number: int) -> dict[str, Any]:
 
 
 def test_canonical_theory_sim_bench_registry_is_valid() -> None:
-    """Garante que o catálogo fechado das 25 frentes publicado em disco passa na validação."""
+    """Garante que o catálogo fechado das 24 frentes publicado em disco passa na validação."""
     registry = _load_registry()
     validate_theory_sim_bench_registry(registry)
 
@@ -785,7 +880,6 @@ def test_rejects_promotion_of_theory_sim_bench_and_pending_entries() -> None:
         (30, "ANALYTICAL_THEORY_ONLY"),
         (31, "NUMERICAL_SIMULATION_ONLY"),
         (32, "NUMERICAL_SIMULATION_ONLY"),
-        (34, "LAB_BENCH_CHARACTERIZATION_ONLY"),
         (35, "NUMERICAL_SIMULATION_ONLY"),
         (36, "LAB_BENCH_CHARACTERIZATION_ONLY"),
         (37, "ANALYTICAL_THEORY_ONLY"),
@@ -882,69 +976,42 @@ def test_rejects_promotion_of_theory_sim_bench_and_pending_entries() -> None:
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_theory_sim_bench_registry(f32_wrong_import)
 
-    # 8. Frentes 34–37 (Rodada 6): adulteração de invariantes específicos e fronteiras deve falhar fechado
-    f34_tampered_cpo = copy.deepcopy(baseline)
-    _find_entry(f34_tampered_cpo, 34)["cross_loop_boundaries"]["fotonica_cpo"]["loop_id"] = (
-        "tampered-cpo"
-    )
+    # 8. Frentes 35–37 (Rodada 6): bloquear promoção a modulador IR, dispositivo ou além de campo médio
+    f35_ir_modulator = copy.deepcopy(baseline)
+    _find_entry(f35_ir_modulator, 35)["demonstrated_ir_modulator"] = True
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_theory_sim_bench_registry(f34_tampered_cpo)
+        validate_theory_sim_bench_registry(f35_ir_modulator)
 
-    f34_cpo_replaces_true = copy.deepcopy(baseline)
-    _find_entry(f34_cpo_replaces_true, 34)["cross_loop_boundaries"]["fotonica_cpo"][
-        "replaces_external_loop"
-    ] = True
+    f35_re_n_loc_drift = copy.deepcopy(baseline)
+    _find_entry(f35_re_n_loc_drift, 35)["numerical_metrics"]["re_n_loc"] = 1.5
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_theory_sim_bench_registry(f34_cpo_replaces_true)
+        validate_theory_sim_bench_registry(f35_re_n_loc_drift)
 
-    f34_tampered_hw = copy.deepcopy(baseline)
-    _find_entry(f34_tampered_hw, 34)["cross_loop_boundaries"]["hardware_rd"]["loop_id"] = (
-        "tampered-hw"
-    )
+    f36_air_stable = copy.deepcopy(baseline)
+    _find_entry(f36_air_stable, 36)["thr_alpha_air_stable"] = True
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_theory_sim_bench_registry(f34_tampered_hw)
+        validate_theory_sim_bench_registry(f36_air_stable)
 
-    f34_hw_replaces_true = copy.deepcopy(baseline)
-    _find_entry(f34_hw_replaces_true, 34)["cross_loop_boundaries"]["hardware_rd"][
-        "replaces_external_loop"
-    ] = True
+    f36_time_resolved = copy.deepcopy(baseline)
+    _find_entry(f36_time_resolved, 36)["direct_time_resolved_experiment_measured"] = True
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_theory_sim_bench_registry(f34_hw_replaces_true)
+        validate_theory_sim_bench_registry(f36_time_resolved)
 
-    f34_tampered_platform = copy.deepcopy(baseline)
-    _find_entry(f34_tampered_platform, 34)["material_platform"] = "Si3N4"
+    f36_doi_drift = copy.deepcopy(baseline)
+    _find_entry(f36_doi_drift, 36)["citation"]["doi"] = "10.0000/invalid"
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_theory_sim_bench_registry(f34_tampered_platform)
+        validate_theory_sim_bench_registry(f36_doi_drift)
 
-    f35_tampered_material = copy.deepcopy(baseline)
-    _find_entry(f35_tampered_material, 35)["material_system"] = "silicon"
-    with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_theory_sim_bench_registry(f35_tampered_material)
-
-    f35_promoted_status = copy.deepcopy(baseline)
-    _find_entry(f35_promoted_status, 35)["protocol_homologation_status"] = "BENCH_PRELIMINARY"
-    with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_theory_sim_bench_registry(f35_promoted_status)
-
-    f36_tampered_material = copy.deepcopy(baseline)
-    _find_entry(f36_tampered_material, 36)["material_system"] = "unknown-aie"
-    with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_theory_sim_bench_registry(f36_tampered_material)
-
-    f36_promoted_status = copy.deepcopy(baseline)
-    _find_entry(f36_promoted_status, 36)["protocol_homologation_status"] = "HOMOLOGATED"
-    with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_theory_sim_bench_registry(f36_promoted_status)
-
-    f37_tampered_construct = copy.deepcopy(baseline)
-    _find_entry(f37_tampered_construct, 37)["theoretical_construct"] = "experimental_polaritons"
-    with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_theory_sim_bench_registry(f37_tampered_construct)
-
-    f37_promoted_tier = copy.deepcopy(baseline)
-    _find_entry(f37_promoted_tier, 37)["evidence_tier"] = "TEST_SUBSTRATE_OPTICAL"
-    with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_theory_sim_bench_registry(f37_promoted_tier)
+    for mf_field, tampered_val in (
+        ("classical_mean_field_only", False),
+        ("beyond_mean_field_quantum_dynamics_claimed", True),
+        ("non_gaussian_g2_correlations_claimed", True),
+        ("measured_polariton_device_claimed", True),
+    ):
+        f37_tampered = copy.deepcopy(baseline)
+        _find_entry(f37_tampered, 37)["mean_field_locks"][mf_field] = tampered_val
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_theory_sim_bench_registry(f37_tampered)
 
 
 def test_fails_closed_on_missing_file_or_entry_count_drift(tmp_path: Path) -> None:

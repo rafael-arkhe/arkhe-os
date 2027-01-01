@@ -23,7 +23,8 @@
       "HWRD-I07-SOFTWARE-ESTOP-NOT-PHYSICAL-HSE",
       "HWRD-I08-METROLOGICAL-TRACEABILITY-CALIBRATION-CHAIN",
       "HWRD-I09-CONTINUOUS-SAMPLE-CUSTODY-AND-PRE-TRANSFER-IP",
-      "HWRD-I10-PHASE-0-LOCKS-IMMUTABLE"
+      "HWRD-I10-PHASE-0-LOCKS-IMMUTABLE",
+      "HWRD-I11-P6-MV-CABLE-SPLICE-FIELD-QUALIFICATION-LOCK"
     ],
     "cross_field_invariants": [
       "independent_verification.executor_entity_id != independent_verification.independent_verifier_entity_id",
@@ -35,6 +36,23 @@
       "component": "HardwareStopSink",
       "canonical_contract_path": "rafael-arkhe/arkhe-chain/kernel/arkhe-gate/tests/hardware_stop_sink_contract.rs",
       "replaces_physical_hse_authority": false
+    },
+    "p6_field_vs_bench_locks": {
+      "mingotti_2025_mv_cable_splice": {
+        "source_reference": "Mingotti 2025 (H04/P6 — IEEE Std 404-2022 / IEC 60502-4)",
+        "mirrored_literature_classification": "MINGOTTI_2025",
+        "mirrored_extrapolation_risk_class": "MV_CABLE_SPLICE_BENCH_ONLY_WITHOUT_FIELD_QUALIFICATION",
+        "mirrored_domain_id": "H04",
+        "protocol_stage": "P6",
+        "normative_standards": [
+          "IEEE_STD_404_2022",
+          "IEC_60502_4"
+        ],
+        "bench_test_counts_as_field_qualification": false,
+        "requires_accredited_field_qualification": true,
+        "mirrored_from_contract_id": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1.schema.json",
+        "description": "Espelha a trava normativa de Mingotti 2025 (H04/P6): emendas de cabos de média tensão regidas por IEEE Std 404-2022 ou IEC 60502-4 não podem ser promovidas a qualificação de campo apenas com ensaio de bancada; exigem qualificação de campo acreditada."
+      }
     },
     "format_policy": {
       "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
@@ -128,6 +146,10 @@
     "provenance_composition": {
       "$ref": "#/$defs/ProvenanceComposition",
       "description": "Composição estritamente somente leitura com AOS-PROVENANCE-001.schema.json (v0.1 AOS-EFFECT-HASH-1 e v0.4 integrity vs trust)."
+    },
+    "p6_field_qualification_gate": {
+      "$ref": "#/$defs/P6FieldQualificationGate",
+      "description": "Trava opcional de ensaio de campo vs. bancada em P6 (H04, Mingotti 2025) para emendas de cabos de média tensão sob IEEE Std 404-2022 / IEC 60502-4."
     },
     "recorded_at_utc": {
       "$ref": "#/$defs/UtcTimestamp",
@@ -586,6 +608,123 @@
           "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
         }
       }
+    },
+    "MvCableSpliceNormativeStandard": {
+      "type": "string",
+      "enum": [
+        "IEEE_STD_404_2022",
+        "IEC_60502_4"
+      ],
+      "description": "Normas técnicas aplicáveis a emendas de cabos de média tensão sob a trava de Mingotti 2025 em P6 (IEEE Std 404-2022 e IEC 60502-4)."
+    },
+    "P6FieldQualificationGate": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Invariante HWRD-I11: espelha a trava de Mingotti 2025 (H04/P6), bloqueando promoção de ensaio de bancada a qualificação de campo sob IEEE Std 404-2022 / IEC 60502-4.",
+      "required": [
+        "protocol_stage",
+        "domain_id",
+        "literature_lock_ref",
+        "applicable_normative_standards",
+        "test_environment",
+        "bench_test_counts_as_field_qualification",
+        "field_qualification_claimed",
+        "field_qualification_verified"
+      ],
+      "properties": {
+        "protocol_stage": {
+          "type": "string",
+          "const": "P6",
+          "description": "Estágio normativo P6 de qualificação em campo vs. bancada."
+        },
+        "domain_id": {
+          "type": "string",
+          "const": "H04",
+          "description": "Domínio H04 (Electronic Systems) espelhado de ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1."
+        },
+        "literature_lock_ref": {
+          "type": "string",
+          "const": "MINGOTTI_2025",
+          "description": "Referência imutável à trava de literatura MINGOTTI_2025."
+        },
+        "applicable_normative_standards": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/MvCableSpliceNormativeStandard"
+          },
+          "description": "Lista fechada das normas aplicáveis (IEEE_STD_404_2022 e/ou IEC_60502_4)."
+        },
+        "test_environment": {
+          "type": "string",
+          "enum": [
+            "BENCH_ONLY",
+            "FIELD_QUALIFIED_ACCREDITED"
+          ],
+          "description": "Ambiente efetivo do ensaio: bancada isolada (BENCH_ONLY) ou qualificação de campo acreditada (FIELD_QUALIFIED_ACCREDITED)."
+        },
+        "bench_test_counts_as_field_qualification": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante fail-closed (HWRD-I11): ensaio de bancada nunca equivale a qualificação de campo."
+        },
+        "field_qualification_claimed": {
+          "type": "boolean",
+          "description": "Indica se o registro reivindica qualificação de campo sob IEEE Std 404-2022 / IEC 60502-4."
+        },
+        "field_qualification_verified": {
+          "type": "boolean",
+          "description": "Indica se a qualificação de campo acreditada foi verificada independentemente."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "test_environment": {
+                "const": "BENCH_ONLY"
+              }
+            },
+            "required": [
+              "test_environment"
+            ]
+          },
+          "then": {
+            "properties": {
+              "field_qualification_claimed": {
+                "const": false
+              },
+              "field_qualification_verified": {
+                "const": false
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "field_qualification_claimed": {
+                "const": true
+              }
+            },
+            "required": [
+              "field_qualification_claimed"
+            ]
+          },
+          "then": {
+            "properties": {
+              "test_environment": {
+                "const": "FIELD_QUALIFIED_ACCREDITED"
+              },
+              "field_qualification_verified": {
+                "const": true
+              }
+            }
+          }
+        }
+      ]
     }
   }
 }

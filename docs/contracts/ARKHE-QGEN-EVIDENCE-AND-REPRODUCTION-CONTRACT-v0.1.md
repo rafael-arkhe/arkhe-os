@@ -3,6 +3,7 @@
 > **AVISO EPISTÊMICO E TRAVAS OBRIGATÓRIAS DE NÃO-AUTORIZAÇÃO (FAIL-CLOSED — NÃO REMOVER NEM ATENUAR)**
 >
 > - **Identificador do Documento:** `ARKHE-QGEN-EVIDENCE-AND-REPRODUCTION-CONTRACT-v0.1`
+> - **Domínios Consolidados em `v0.1`:** `QG-5` (*Evidência & Reprodução*) e `QG-6` (*Regras Detalhadas do Painel do Observatório Científico*, Seção 7)
 > - **Contrato Irmão de Governança de Dados:** `docs/contracts/ARKHE-QGEN-DATA-GOVERNANCE-CONTRACT-v0.1.md`
 > - **Versão:** `v0.1.0 · Normative Draft`
 > - **Repositório Canônico:** `rafael-arkhe/arkhe-os`
@@ -141,3 +142,54 @@ Referência direta aos invariantes globais definidos em `docs/contracts/ARKHE-QG
 | `QER-B04` | Implementação formal, auditada e isolada da barreira `ActionGate` (`QG-I10`) antes de qualquer efeito externo. |
 | `QER-B05` | Encerramento prévio dos bloqueios `QDG-B01..QDG-B06` de governança de dados antes de qualquer reconsideração clínica. |
 | `QER-B06` | Execução verde da suíte consumidora *fail-closed* em `.github/workflows/contracts-guard.yml`. |
+
+---
+
+## 7. Regras Normativas Consolidadas do Painel do Observatório Científico (`QG-6`)
+
+Esta seção consolida em `v0.1` as regras operacionais e epistêmicas detalhadas do painel do **Observatório Científico (`QG-6`)** sobre o `Evidence Ledger` (`QG-5`), garantindo transparência total de resultados, limites conhecidos, hipóteses ativas, falhas, encerramentos negativos, incertezas quantificadas e estágios de maturidade científica — sempre em modo *fail-closed* sob **`QG6-S0`** (`SPECIFIED_DRAFT`, `IMPLEMENTATION=NOT_AUTHORIZED`, `FREEZE=NOT_AUTHORIZED`, `HUMAN_GENOMIC_DATA=NOT_AUTHORIZED`).
+
+### 7.1 Regras Obrigatórias do Painel do Observatório (`QG6-P01..QG6-P08`)
+
+<!-- BEGIN: QG6-OBSERVATORY-PANEL-RULES -->
+| ID | Regra do Painel `QG-6` | Requisito Normativo Obrigatório | Invariante Vinculado | Condição de Falha (*Fail-Closed*) |
+| --- | --- | --- | --- | --- |
+| `QG6-P01` | **Vínculo Obrigatório ao `Evidence Ledger`** | Todo cartão ou entrada publicada no painel `QG-6` deve referenciar uma entrada verificável no `Evidence Ledger` (`entry_id`, `entry_digest`, `provenance_record_ref`) sem edição silenciosa pós-publicação. | `QG-I05` | Publicação órfã, digest ausente ou quebra de vínculo com o `Evidence Ledger` impõe `INDETERMINATE`. |
+| `QG6-P02` | **Separação Visual e Semântica de Tipos Epistêmicos** | O painel exibe distintamente `AI_HYPOTHESIS`, `EXPERIMENTAL_EVIDENCE` e `VALIDATION_REPORT`, proibindo agregar hipóteses computacionais no mesmo indicador que evidência experimental validada. | `QG-I03` | Mistura ou promoção visual/semântica de `AI_HYPOTHESIS` como `EXPERIMENTAL_EVIDENCE` impõe `INDETERMINATE`. |
+| `QG6-P03` | **Publicação Obrigatória de Limites Conhecidos e Incertezas** | Toda métrica ou resultado publicado deve exibir explicitamente escopo de validade, limites conhecidos (ex.: `fragmento ≠ cromossomo/célula/organismo`, `CLASSICAL_SIMULATOR ≠ QUANTUM_HARDWARE`) e intervalo de incerteza quantificado. | `QG-I01`, `QG-I02` | Resultado publicado sem intervalo de incerteza ou omitindo limites conhecidos impõe `INDETERMINATE`. |
+| `QG6-P04` | **Visibilidade Integral de Hipóteses Ativas e Falhas** | Hipóteses ativas (`HYPOTHESIS`), execuções inconclusivas (`INCONCLUSIVE_HOLD`) e falhas de reprodução permanecem permanentemente visíveis e auditáveis no painel, sem remoção seletiva (*cherry-picking*). | `QG-I05` | Ocultação de falhas, exclusão seletiva de corridas ou ausência de histórico de hipóteses impõe `INDETERMINATE`. |
+| `QG6-P05` | **Não-Supressão dos 7 Encerramentos Negativos** | Todos os **7 estados de encerramento negativo** da Seção 7.2 são tratados como saídas científicas de primeira classe com publicação obrigatória e imutável no painel `QG-6`. | `QG-I04`, `QG-I05` | Supressão, reclassificação silenciosa ou ocultação de qualquer encerramento negativo impõe `INDETERMINATE`. |
+| `QG6-P06` | **Trava de Maturidade em 7 Estágios (`QG6-S0..QG6-S6`)** | O painel exibe o estágio de maturidade global e por frente estritamente no vocabulário fechado `QG6-S0..QG6-S6` e na escala de 7 estados (`HYPOTHESIS -> SPECIFIED -> IMPLEMENTED -> COMPUTATIONALLY_TESTED -> EXPERIMENTALLY_VALIDATED -> REPLICATED -> INDEPENDENTLY_REPRODUCED`), travado em `QG6-S0` em `v0.1`. | `QG-I05`, `SRQ-v0.1` | Promoção acima de `QG6-S0` em `v0.1` ou salto de estágio sem fechamento de pré-requisitos impõe `INDETERMINATE`. |
+| `QG6-P07` | **Verificação Independente e Bloqueio de Autoaprovação** | Nenhuma atualização de estado ou parecer no painel `QG-6` pode ser assinada pelo mesmo agente/executor que produziu a hipótese ou execução (`verifier_identity_ref != producer_identity_ref`). | `QG-I08` | Autoaprovação de parecer no Observatório ou ausência de verificador independente impõe `INDETERMINATE`. |
+| `QG6-P08` | **Barreira de Não-Intervenção (`ActionGate`) e Privacidade** | Publicações no painel `QG-6` são estritamente informacionais/científicas: jamais autorizam diagnóstico, prescrição, tratamento ou intervenção externa (`ActionGate`) e jamais expõem dados genômicos humanos (`QG-5.3` bloqueado sob `HUMAN_GENOMIC_DATA=NOT_AUTHORIZED`). | `QG-I06`, `QG-I10` | Qualquer recomendação clínica autônoma, bypass de `ActionGate` ou exposição de dado humano impõe `INDETERMINATE`. |
+<!-- END: QG6-OBSERVATORY-PANEL-RULES -->
+
+### 7.2 Publicação Obrigatória dos 7 Estados de Encerramento Negativo (Sem Supressão)
+
+Em paridade estrita com a Seção 4.4 de `ARKHE-QGEN-SCIENTIFIC-RESEARCH-QUESTIONS-v0.1.md`, o painel `QG-6` exige registro imutável e público para todos os **7 estados de encerramento negativo**:
+
+<!-- BEGIN: QG6-NEGATIVE-CLOSURE-PUBLICATION -->
+| Estado de Encerramento Negativo | Regra de Publicação no Painel `QG-6` | Política de Não-Supressão (*Fail-Closed*) |
+| --- | --- | --- |
+| `NO_ADVANTAGE_DEMONSTRATED` | Publicar decomposição completa `T_total` (`QNT-08`) e comparação pareada contra o baseline clássico. | Proibido ocultar; mantém `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED`. |
+| `CLASSICAL_METHOD_SUPERIOR` | Publicar margem de superioridade do baseline clássico como referência negativa permanente. | Proibido ocultar; encerra a frente como dominada por método clássico. |
+| `FORMULATION_INVALID` | Publicar divergência matemática ou violação de equivalência estrutural que invalidou a formulação. | Proibido ocultar; bloqueia avanço experimental até nova especificação. |
+| `INSUFFICIENT_EVIDENCE` | Publicar poder estatístico insuficiente, intervalos de confiança e motivo de manutenção de `H0`. | Proibido ocultar; fixa veredito `INDETERMINATE`. |
+| `DATA_INSUFFICIENT` | Publicar lacuna de cobertura, qualidade ou tamanho amostral em dados públicos/sintéticos. | Proibido ocultar; preserva `HUMAN_GENOMIC_DATA=NOT_AUTHORIZED`. |
+| `EXPERIMENT_NOT_REPRODUCIBLE` | Publicar divergência entre execução original e tentativa de replicação/auditoria independente. | Proibido ocultar; invalida o experimento como evidência promovível. |
+| `OUT_OF_SCOPE` | Publicar limite físico, legal ou de segurança ultrapassado (ex.: uso clínico ou extrapolação de fragmento). | Proibido ocultar; encerra imediatamente a frente sem autorização. |
+<!-- END: QG6-NEGATIVE-CLOSURE-PUBLICATION -->
+
+### 7.3 Estágios de Maturidade do Painel `QG-6` (`QG6-S0..QG6-S6`, Travado em `QG6-S0`)
+
+<!-- BEGIN: QG6-MATURITY-GATES -->
+| Estágio `QG-6` | Nome Normativo | Condição Obrigatória de Transição | Estado em `v0.1` |
+| --- | --- | --- | --- |
+| `QG6-S0` | **Especificação Epistêmica Inicial (Fase 0)** | Contratos normativos publicados com travas `NOT_AUTHORIZED` e suítes consumidoras verdes. | `ACTIVE_LOCKED` (`SPECIFIED_DRAFT`) |
+| `QG6-S1` | **Revisão Sistemática e Formalização** | Fechamento de `QG-AT-001..003` e superação formal de revisão inicial direcionada. | `BLOCKED` |
+| `QG6-S2` | **Baselines Clássicos e Datasets Não Humanos** | Fechamento de `QG-AT-004..005` mantendo `HUMAN_GENOMIC_DATA=NOT_AUTHORIZED`. | `BLOCKED` |
+| `QG6-S3` | **Simulação Controlada e Perfil de Ruído** | Autorização explícita fora da Fase 0 e fechamento de `QG-AT-008`. | `BLOCKED` |
+| `QG6-S4` | **Validação Físico-Química e Fronteira Prática** | Fechamento de `QG-AT-006` e `QG-AT-009` contra baselines clássicos. | `BLOCKED` |
+| `QG6-S5` | **Auditoria de Integração e Reprodução Independente** | Fechamento de `QG-AT-010..011` com verificador independente (`QG-I08`). | `BLOCKED` |
+| `QG6-S6` | **Observatório Consolidado e Decisão de Fase** | Fechamento integral de `QG-AT-001..012` e deliberação explícita de congelamento. | `BLOCKED` |
+<!-- END: QG6-MATURITY-GATES -->

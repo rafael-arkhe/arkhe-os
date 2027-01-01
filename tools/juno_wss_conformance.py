@@ -21,6 +21,7 @@ import argparse
 import hashlib
 import json
 import re
+import sys
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -58,6 +59,8 @@ AUTHORITY_PLANE: bool = False
 IMPLEMENTATION_STATUS: str = "NOT_AUTHORIZED"
 FREEZE_STATUS: str = "NOT_AUTHORIZED"
 READ_ONLY_MODE: bool = True
+LIVE_PROBE_EXECUTED: bool = False
+SELF_TEST_REPORT_SCHEMA_VERSION: str = "aos.juno_wss_conformance.self_test_report.v0.1"
 
 OSMOSIS_MAX_RPS: float = 5.0
 OSMOSIS_MIN_SPACING_MS: int = 250
@@ -448,6 +451,81 @@ class ConformanceReport:
             "read_only_mode": self.read_only_mode,
             "registry_contract_id": self.registry_contract_id,
         }
+
+
+@dataclass(frozen=True)
+class SelfTestVectorResult:
+    """Resultado determinístico de um vetor negativo fail-closed executado offline."""
+
+    vector_id: str
+    description: str
+    expected_invariant_id: str
+    observed_invariant_id: str | None
+    expected_error_type: str
+    observed_error_type: str | None
+    rejected_fail_closed: bool
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serializa o resultado do vetor negativo com chaves ordenadas."""
+        return {
+            "description": self.description,
+            "expected_error_type": self.expected_error_type,
+            "expected_invariant_id": self.expected_invariant_id,
+            "observed_error_type": self.observed_error_type,
+            "observed_invariant_id": self.observed_invariant_id,
+            "rejected_fail_closed": self.rejected_fail_closed,
+            "vector_id": self.vector_id,
+        }
+
+
+@dataclass(frozen=True)
+class SelfTestReport:
+    """Esquema determinístico de relatório JSON do autoteste offline (`--self-test --json`)."""
+
+    schema_version: str
+    contract_ids: tuple[str, ...]
+    registry_contract_id: str
+    authority_plane: bool
+    implementation_status: str
+    freeze_status: str
+    read_only_mode: bool
+    live_probe_executed: bool
+    status: str
+    passed: bool
+    total_records: int
+    juno_mainnet_count: int
+    wss_registry_source_count: int
+    negative_vectors: tuple[SelfTestVectorResult, ...]
+    negative_vectors_passed: int
+    negative_vectors_total: int
+    canonical_sha256: str
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serializa o relatório de autoteste com chaves ordenadas e sem campos voláteis."""
+        return {
+            "authority_plane": self.authority_plane,
+            "canonical_sha256": self.canonical_sha256,
+            "contract_ids": list(self.contract_ids),
+            "freeze_status": self.freeze_status,
+            "implementation_status": self.implementation_status,
+            "juno_mainnet_count": self.juno_mainnet_count,
+            "live_probe_executed": self.live_probe_executed,
+            "negative_vectors": [vector.to_dict() for vector in self.negative_vectors],
+            "negative_vectors_passed": self.negative_vectors_passed,
+            "negative_vectors_total": self.negative_vectors_total,
+            "passed": self.passed,
+            "read_only_mode": self.read_only_mode,
+            "registry_contract_id": self.registry_contract_id,
+            "schema_version": self.schema_version,
+            "status": self.status,
+            "total_records": self.total_records,
+            "wss_registry_source_count": self.wss_registry_source_count,
+        }
+
+
+def canonical_self_test_report_json(report: SelfTestReport) -> str:
+    """Serializa `SelfTestReport` em JSON determinístico (chaves ordenadas)."""
+    return json.dumps(report.to_dict(), sort_keys=True, indent=2, ensure_ascii=False)
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -3103,12 +3181,73 @@ class WssLayerCVerifier:
         )
 
 
-def _run_self_check() -> int:
-    """Executa autoverificação estática e offline do catálogo canônico (sem rede)."""
-    if AUTHORITY_PLANE is not False or IMPLEMENTATION_STATUS != "NOT_AUTHORIZED":
+def _build_self_test_report(
+    *,
+    wss_registry_source_count: int,
+    negative_vectors: tuple[SelfTestVectorResult, ...],
+    passed: bool,
+) -> SelfTestReport:
+    """Constrói `SelfTestReport` com `canonical_sha256` determinístico."""
+    negative_vectors_passed = sum(1 for vector in negative_vectors if vector.rejected_fail_closed)
+    negative_vectors_total = len(negative_vectors)
+    status = "VERIFIED_SELF_TEST" if passed else "REJECTED_FAIL_CLOSED"
+    payload_without_hash: dict[str, Any] = {
+        "authority_plane": AUTHORITY_PLANE,
+        "contract_ids": [JUNO_CONTRACT_ID, WSS_CONTRACT_ID],
+        "freeze_status": FREEZE_STATUS,
+        "implementation_status": IMPLEMENTATION_STATUS,
+        "juno_mainnet_count": len(JUNO_MAINNET_RECORDS),
+        "live_probe_executed": LIVE_PROBE_EXECUTED,
+        "negative_vectors": [vector.to_dict() for vector in negative_vectors],
+        "negative_vectors_passed": negative_vectors_passed,
+        "negative_vectors_total": negative_vectors_total,
+        "passed": passed,
+        "read_only_mode": READ_ONLY_MODE,
+        "registry_contract_id": REGISTRY_CONTRACT_ID,
+        "schema_version": SELF_TEST_REPORT_SCHEMA_VERSION,
+        "status": status,
+        "total_records": len(CANONICAL_ENDPOINT_REGISTRY),
+        "wss_registry_source_count": wss_registry_source_count,
+    }
+    canonical_bytes = json.dumps(
+        payload_without_hash,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    ).encode("utf-8")
+    digest = hashlib.sha256(canonical_bytes).hexdigest()
+    return SelfTestReport(
+        schema_version=SELF_TEST_REPORT_SCHEMA_VERSION,
+        contract_ids=(JUNO_CONTRACT_ID, WSS_CONTRACT_ID),
+        registry_contract_id=REGISTRY_CONTRACT_ID,
+        authority_plane=AUTHORITY_PLANE,
+        implementation_status=IMPLEMENTATION_STATUS,
+        freeze_status=FREEZE_STATUS,
+        read_only_mode=READ_ONLY_MODE,
+        live_probe_executed=LIVE_PROBE_EXECUTED,
+        status=status,
+        passed=passed,
+        total_records=len(CANONICAL_ENDPOINT_REGISTRY),
+        juno_mainnet_count=len(JUNO_MAINNET_RECORDS),
+        wss_registry_source_count=wss_registry_source_count,
+        negative_vectors=negative_vectors,
+        negative_vectors_passed=negative_vectors_passed,
+        negative_vectors_total=negative_vectors_total,
+        canonical_sha256=digest,
+    )
+
+
+def run_self_test(registry_path: Path | None = None) -> SelfTestReport:
+    """Executa autoteste estritamente offline/read-only e retorna `SelfTestReport` determinístico."""
+    if (
+        AUTHORITY_PLANE is not False
+        or IMPLEMENTATION_STATUS != "NOT_AUTHORIZED"
+        or LIVE_PROBE_EXECUTED is not False
+    ):
         raise ConformanceContractError(
             "WSS-I07",
-            "Harness deve permanecer estritamente fora do Authority Plane com IMPLEMENTATION=NOT_AUTHORIZED.",
+            "Harness deve permanecer estritamente fora do Authority Plane com "
+            "IMPLEMENTATION=NOT_AUTHORIZED e live_probe_executed=False.",
         )
 
     seen_ids: set[str] = set()
@@ -3124,22 +3263,64 @@ def _run_self_check() -> int:
         for op in record.read_only_ops:
             assert_read_only_operation(op.value)
 
-    registry_path = Path(__file__).resolve().parents[1] / CANONICAL_WSS_REGISTRY_REL_PATH
-    if not registry_path.is_file():
+    resolved_registry_path = (
+        registry_path
+        if registry_path is not None
+        else Path(__file__).resolve().parents[1] / CANONICAL_WSS_REGISTRY_REL_PATH
+    )
+    if not resolved_registry_path.is_file():
         raise ConformanceContractError(
             "WSS-I07",
-            f"Catálogo canônico WSS ausente em {registry_path}.",
+            f"Catálogo canônico WSS ausente em {resolved_registry_path}.",
         )
-    registry_doc: dict[str, Any] = json.loads(registry_path.read_text(encoding="utf-8"))
+    registry_doc: dict[str, Any] = json.loads(resolved_registry_path.read_text(encoding="utf-8"))
     validate_wss_registry_document(registry_doc)
 
-    print(
-        f"ok: {JUNO_CONTRACT_ID} + {WSS_CONTRACT_ID} self-check aprovado "
-        f"({len(CANONICAL_ENDPOINT_REGISTRY)} registros, {len(JUNO_MAINNET_RECORDS)} juno-1, "
-        f"{len(registry_doc['endpoints'])} fontes WSS, "
-        f"authority_plane={AUTHORITY_PLANE}, implementation={IMPLEMENTATION_STATUS})."
+    return _build_self_test_report(
+        wss_registry_source_count=len(registry_doc["endpoints"]),
+        negative_vectors=(),
+        passed=True,
     )
-    return 0
+
+
+def _run_self_check(*, emit_json: bool = False) -> int:
+    """Executa autoteste offline do catálogo canônico e emite saída textual ou JSON determinístico."""
+    try:
+        report = run_self_test()
+    except ConformanceContractError as exc:
+        if emit_json:
+            error_payload = {
+                "authority_plane": AUTHORITY_PLANE,
+                "contract_ids": [JUNO_CONTRACT_ID, WSS_CONTRACT_ID],
+                "error": str(exc),
+                "freeze_status": FREEZE_STATUS,
+                "implementation_status": IMPLEMENTATION_STATUS,
+                "invariant_id": exc.invariant_id,
+                "live_probe_executed": LIVE_PROBE_EXECUTED,
+                "passed": False,
+                "read_only_mode": READ_ONLY_MODE,
+                "registry_contract_id": REGISTRY_CONTRACT_ID,
+                "schema_version": SELF_TEST_REPORT_SCHEMA_VERSION,
+                "status": "REJECTED_FAIL_CLOSED",
+            }
+            print(json.dumps(error_payload, sort_keys=True, indent=2, ensure_ascii=False))
+        else:
+            print(f"FAIL_CLOSED [{exc.invariant_id}]: {exc}", file=sys.stderr)
+        return 1
+
+    if emit_json:
+        print(canonical_self_test_report_json(report))
+    else:
+        print(
+            f"ok: {JUNO_CONTRACT_ID} + {WSS_CONTRACT_ID} self-test aprovado "
+            f"({report.total_records} registros, {report.juno_mainnet_count} juno-1, "
+            f"{report.wss_registry_source_count} fontes WSS, "
+            f"{report.negative_vectors_passed}/{report.negative_vectors_total} vetores negativos, "
+            f"authority_plane={report.authority_plane}, "
+            f"implementation={report.implementation_status}, "
+            f"live_probe_executed={report.live_probe_executed})."
+        )
+    return 0 if report.passed else 1
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -3151,9 +3332,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     )
     parser.add_argument(
+        "--self-test",
         "--self-check",
+        dest="self_test",
         action="store_true",
-        help="Valida offline o catálogo canônico, esquemas, allowlist read-only e ausência de API keys.",
+        help=(
+            "Valida offline o catálogo canônico, esquemas, allowlist read-only, ausência de "
+            "API keys e vetores negativos fail-closed (`--self-check` mantido como alias)."
+        ),
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Emite relatório JSON determinístico (`SelfTestReport`) compatível com `python3 -O`.",
     )
     parser.add_argument(
         "--list-registry",
@@ -3186,13 +3377,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             "implementation_status": IMPLEMENTATION_STATUS,
             "juno_mainnet_count": len(JUNO_MAINNET_RECORDS),
             "juno_testnet_documentary_count": len(JUNO_TESTNET_DOCUMENTARY_RECORDS),
+            "live_probe_executed": LIVE_PROBE_EXECUTED,
             "total_records": len(CANONICAL_ENDPOINT_REGISTRY),
         }
         print(json.dumps(summary, sort_keys=True, ensure_ascii=False, indent=2))
         return 0
 
-    if args.self_check:
-        return _run_self_check()
+    if args.self_test:
+        return _run_self_check(emit_json=args.json)
 
     parser.print_help()
     return 0

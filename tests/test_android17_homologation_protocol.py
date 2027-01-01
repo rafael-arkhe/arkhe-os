@@ -13,9 +13,12 @@ protocolo.
 
 from __future__ import annotations
 
+import ast
 import copy
 import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +30,8 @@ CONTRACT_REL_PATH = Path(
     "docs/contracts/ARKHE-ANDROID17-HOMOLOGATION-AND-DEVICE-QUALIFICATION-v0.1.md"
 )
 ENVELOPE_SCHEMA_REL_PATH = Path("docs/contracts/android17-homologation-envelope-v0.1.schema.json")
+ENVELOPE_VERIFIER_REL_PATH = Path("scripts/verify_android17_homologation_envelope.py")
+CONTRACTS_GUARD_WORKFLOW_REL_PATH = Path(".github/workflows/contracts-guard.yml")
 AOS_HOMOLOGATION_SCHEMA_REL_PATH = Path("docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json")
 QPR2_LOCK_GATE_REL_PATH = Path("docs/contracts/android17-qpr2-lock-and-device-gate-v0.1.json")
 
@@ -573,3 +578,134 @@ def test_homologation_envelope_schema_rejects_structural_and_epistemic_bypasses(
         assert not re.search(rf"\b{re.escape(forbidden_name)}\b", raw_schema, flags=re.IGNORECASE)
     for forbidden_claim in FORBIDDEN_PREMATURE_CLAIMS:
         assert forbidden_claim not in raw_schema
+
+
+def _require(condition: bool, message: str) -> None:
+    """Garante falha explícita mesmo quando pytest é executado sob `python3 -O`."""
+    if not condition:
+        raise AssertionError(message)
+
+
+def test_cli_homologation_envelope_self_test_under_python_O(tmp_path: Path) -> None:
+    """Teste consumidor fail-closed do CLI `verify_android17_homologation_envelope.py` sob `python3 -O`.
+
+    Falha imediatamente se o verificador for deletado, usar `assert` nu, rejeitar o vetor
+    canônico válido, aceitar qualquer promoção ilegal (`HOMOLOGATION_ESTABLISHED`,
+    `DEVICE_TARGET_SELECTED` ou equiparação de autoavaliação), ou perder o step no
+    `.github/workflows/contracts-guard.yml`.
+    """
+    verifier_path = REPO_ROOT / ENVELOPE_VERIFIER_REL_PATH
+    _require(
+        verifier_path.is_file(),
+        f"FAIL_CLOSED: verificador CLI ausente: {ENVELOPE_VERIFIER_REL_PATH.as_posix()}",
+    )
+
+    # Garante ausência de `assert` nu (segurança sob `python3 -O`)
+    tree = ast.parse(verifier_path.read_text(encoding="utf-8"), filename=str(verifier_path))
+    bare_asserts = [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Assert)]
+    _require(
+        not bare_asserts,
+        f"FAIL_CLOSED: `assert` nu proibido em {ENVELOPE_VERIFIER_REL_PATH.as_posix()} "
+        f"(linhas: {bare_asserts})",
+    )
+
+    # Executa `--self-test --json` sob `python3 -O`
+    proc = subprocess.run(
+        [sys.executable, "-O", str(verifier_path), "--self-test", "--json"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    _require(
+        proc.returncode == 0,
+        f"FAIL_CLOSED: `--self-test --json` sob python3 -O falhou (rc={proc.returncode}): "
+        f"stdout={proc.stdout!r} stderr={proc.stderr!r}",
+    )
+
+    report = json.loads(proc.stdout)
+    _require(report.get("passed") is True, f"Relatório --self-test não aprovado: {report}")
+    _require(report.get("status") == "SELF_TEST_PASSED", f"Status inesperado: {report}")
+    _require(report.get("mode") == "self_test", f"Modo inesperado: {report}")
+    _require(report.get("violations") == [], f"Violações inesperadas: {report}")
+
+    vectors = report.get("self_test_vectors")
+    _require(isinstance(vectors, list) and len(vectors) == 4, f"Esperados 4 vetores: {vectors}")
+    expected_vectors = {
+        "valid_canonical_envelope": True,
+        "illegal_promotion_homologation_established": False,
+        "illegal_promotion_device_target_selected": False,
+        "illegal_self_evaluation_promotion": False,
+    }
+    observed_vectors = {entry["vector_id"]: entry for entry in vectors}
+    _require(
+        set(observed_vectors) == set(expected_vectors),
+        f"Conjunto de vetores divergente: esperado={sorted(expected_vectors)} "
+        f"observado={sorted(observed_vectors)}",
+    )
+    for vector_id, expected_valid in expected_vectors.items():
+        entry = observed_vectors[vector_id]
+        _require(
+            entry.get("expected_valid") is expected_valid
+            and entry.get("actual_valid") is expected_valid
+            and entry.get("passed") is True,
+            f"Vetor {vector_id} falhou: {entry}",
+        )
+
+    # Exercita `--envelope <arquivo> --json` sob `python3 -O` (válido -> 0, ilegal -> 1)
+    valid_file = tmp_path / "valid_envelope.json"
+    valid_payload = _canonical_valid_homologation_envelope()
+    valid_file.write_text(json.dumps(valid_payload), encoding="utf-8")
+
+    proc_valid = subprocess.run(
+        [sys.executable, "-O", str(verifier_path), "--envelope", str(valid_file), "--json"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    _require(
+        proc_valid.returncode == 0,
+        f"Envelope válido deve retornar 0 (rc={proc_valid.returncode}): {proc_valid.stdout}",
+    )
+    valid_report = json.loads(proc_valid.stdout)
+    _require(
+        valid_report.get("passed") is True and valid_report.get("status") == "VALID",
+        f"Relatório inválido para envelope válido: {valid_report}",
+    )
+
+    invalid_payload = copy.deepcopy(valid_payload)
+    invalid_payload["epistemic_locks"]["homologation"] = "HOMOLOGATION_ESTABLISHED"
+    invalid_file = tmp_path / "invalid_envelope.json"
+    invalid_file.write_text(json.dumps(invalid_payload), encoding="utf-8")
+
+    proc_invalid = subprocess.run(
+        [sys.executable, "-O", str(verifier_path), "--envelope", str(invalid_file), "--json"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    _require(
+        proc_invalid.returncode == 1,
+        f"Envelope ilegal deve retornar 1 (rc={proc_invalid.returncode}): {proc_invalid.stdout}",
+    )
+    invalid_report = json.loads(proc_invalid.stdout)
+    _require(
+        invalid_report.get("passed") is False
+        and invalid_report.get("status") == "REJECTED_FAIL_CLOSED"
+        and len(invalid_report.get("violations", [])) >= 1,
+        f"Relatório inválido para envelope ilegal: {invalid_report}",
+    )
+
+    # Confirma ativação no workflow contracts-guard.yml
+    workflow_text = (REPO_ROOT / CONTRACTS_GUARD_WORKFLOW_REL_PATH).read_text(encoding="utf-8")
+    _require(
+        "python3 -O scripts/verify_android17_homologation_envelope.py --self-test --json"
+        in workflow_text,
+        "FAIL_CLOSED: step de verify_android17_homologation_envelope.py ausente em contracts-guard.yml",
+    )
+    _require(
+        "'scripts/verify_android17_homologation_envelope.py'" in workflow_text,
+        "FAIL_CLOSED: trigger de caminho de verify_android17_homologation_envelope.py ausente em contracts-guard.yml",
+    )

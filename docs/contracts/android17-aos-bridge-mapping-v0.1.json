@@ -10,8 +10,33 @@
     "schemas": {
       "AOS-AUTH-001": "docs/contracts/AOS-AUTH-001.schema.json",
       "AOS-EFFECT-001": "docs/contracts/AOS-EFFECT-001.schema.json",
-      "AOS-RECOVERY-001": "docs/contracts/AOS-RECOVERY-001.schema.json"
+      "AOS-RECOVERY-001": "docs/contracts/AOS-RECOVERY-001.schema.json",
+      "AOS-PQC-TRANSITION-POLICY-v0.1": "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
     }
+  },
+  "pqc_transition_policy_binding": {
+    "source_loop_id": "dHi93Ie89Sc",
+    "policy_contract_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+    "policy_schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+    "policy_schema_path": "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+    "policy_doc_path": "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.md",
+    "consumption_mode": "READ_ONLY_NO_MUTATION",
+    "transition_window": {
+      "cutoff_date": "2028-01-01",
+      "ed25519_deprecated_until": "2027-12-31",
+      "ed25519_sign_disallowed_from": "2028-01-01",
+      "ed25519_post_cutoff_verify_mode": "legacy-use",
+      "ed25519_post_cutoff_verify_requirement": "legacy-provenance",
+      "isolated_ed25519_post_cutoff_action": "REJECT_FAIL_CLOSED"
+    },
+    "target_profiles": [
+      "Ed25519 + ML-DSA-65",
+      "ML-DSA-65"
+    ],
+    "c14n_target_profile_ids": [
+      "HYBRID_ED25519_ML_DSA_65",
+      "ML_DSA_65"
+    ]
   },
   "epistemic_policy": {
     "fail_closed_default": true,

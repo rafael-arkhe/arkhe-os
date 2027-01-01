@@ -12,7 +12,28 @@
     "canonical_auth_schema_policy": "READ_ONLY_NO_MUTATION",
     "immutable_contract_refs": {
       "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
-      "identity_binding": "https://arkhe.computer/schemas/aos/v1/AOS-IDENTITY-BINDING-001.schema.json"
+      "identity_binding": "https://arkhe.computer/schemas/aos/v1/AOS-IDENTITY-BINDING-001.schema.json",
+      "pqc_transition_policy": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+    },
+    "pqc_transition_policy": {
+      "policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+      "source_loop_id": "dHi93Ie89Sc",
+      "schema_path": "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+      "schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+      "consumption_mode": "READ_ONLY_NO_MUTATION",
+      "cutoff_date": "2028-01-01",
+      "ed25519_deprecated_until": "2027-12-31",
+      "ed25519_sign_disallowed_from": "2028-01-01",
+      "ed25519_post_cutoff_verify_mode": "legacy-use",
+      "ed25519_post_cutoff_verify_requirement": "legacy-provenance",
+      "target_profiles": [
+        "Ed25519 + ML-DSA-65",
+        "ML-DSA-65"
+      ],
+      "c14n_target_profile_ids": [
+        "HYBRID_ED25519_ML_DSA_65",
+        "ML_DSA_65"
+      ]
     },
     "referenced_aos_auth_enums": {
       "decision": "docs/contracts/AOS-AUTH-001.schema.json#/properties/decision/enum",
@@ -97,6 +118,11 @@
           "type": "string",
           "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
           "description": "URI canônica imutável de AOS-AUTH-001.schema.json."
+        },
+        "pqc_transition_policy": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+          "description": "URI canônica imutável (somente leitura) de AOS-PQC-TRANSITION-POLICY-v0.1.schema.json (corte 2028-01-01)."
         }
       }
     },
@@ -393,11 +419,12 @@
     "AosAuthSignatureAlgorithm": {
       "type": "string",
       "x-aos-auth-enum-ref": "docs/contracts/AOS-AUTH-001.schema.json#/properties/signature/properties/algorithm/enum",
+      "x-aos-pqc-transition-policy-ref": "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
       "enum": [
         "EdDSA",
         "ML-DSA-65"
       ],
-      "description": "Enum fechado de algoritmos de assinatura referenciado de AOS-AUTH-001.schema.json sem mutação."
+      "description": "Enum fechado de algoritmos de assinatura referenciado de AOS-AUTH-001.schema.json sem mutação; sujeito em modo somente leitura a AOS-PQC-TRANSITION-POLICY-v0.1 (Ed25519/EdDSA deprecated até 2027-12-31 e disallowed para sign a partir de 2028-01-01)."
     },
     "BoundedAuthorityScope": {
       "type": "object",
@@ -529,6 +556,46 @@
         }
       }
     },
+    "PqcTransitionCompliance": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Metadado estruturado opcional de conformidade com AOS-PQC-TRANSITION-POLICY-v0.1 (consumo somente leitura; corte 2028-01-01, Ed25519 deprecated até 2027-12-31 e disallowed para sign a partir de 2028-01-01).",
+      "required": [
+        "policy_id",
+        "policy_schema_id",
+        "cutoff_date",
+        "ed25519_deprecated_until",
+        "target_c14n_profile"
+      ],
+      "properties": {
+        "policy_id": {
+          "type": "string",
+          "const": "AOS-PQC-TRANSITION-POLICY-v0.1"
+        },
+        "policy_schema_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+        },
+        "cutoff_date": {
+          "type": "string",
+          "const": "2028-01-01",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "ed25519_deprecated_until": {
+          "type": "string",
+          "const": "2027-12-31",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "target_c14n_profile": {
+          "type": "string",
+          "enum": [
+            "ED25519",
+            "HYBRID_ED25519_ML_DSA_65",
+            "ML_DSA_65"
+          ]
+        }
+      }
+    },
     "BindingProof": {
       "type": "object",
       "additionalProperties": false,
@@ -547,6 +614,10 @@
         },
         "value": {
           "$ref": "#/$defs/NonEmptyString"
+        },
+        "pqc_transition_compliance": {
+          "$ref": "#/$defs/PqcTransitionCompliance",
+          "description": "Metadado opcional de conformidade com AOS-PQC-TRANSITION-POLICY-v0.1 (preserva validação atual de SPT-Txn até 2027-12-31)."
         }
       }
     }

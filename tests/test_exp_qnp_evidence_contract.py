@@ -1041,3 +1041,248 @@ def test_rejects_missing_mt50_boundary_and_postselected_or_bench_promotion(
 
     with pytest.raises(ValueError, match="MT50apLf6HA"):
         validate_exp_qnp_evidence_contract(tmp_path)
+
+
+LOCAL_POINTER_KEYS: frozenset[str] = frozenset({"contract_path", "test_path"})
+
+
+def _collect_front_ids_and_pointers(
+    node: Any,
+    *,
+    json_path: str,
+    front_ids: list[tuple[str, str]],
+    local_pointers: list[tuple[str, str, str]],
+) -> None:
+    """Coleta recursivamente todas as chaves front_id e ponteiros locais em um contrato JSON."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            child_path = f"{json_path}.{key}"
+            if key == "front_id":
+                if not isinstance(value, str) or not value.strip():
+                    front_ids.append(("", child_path))
+                else:
+                    front_ids.append((value.strip(), child_path))
+            elif key in LOCAL_POINTER_KEYS and isinstance(value, str):
+                local_pointers.append((key, value, child_path))
+            else:
+                _collect_front_ids_and_pointers(
+                    value,
+                    json_path=child_path,
+                    front_ids=front_ids,
+                    local_pointers=local_pointers,
+                )
+    elif isinstance(node, list):
+        for idx, item in enumerate(node):
+            _collect_front_ids_and_pointers(
+                item,
+                json_path=f"{json_path}[{idx}]",
+                front_ids=front_ids,
+                local_pointers=local_pointers,
+            )
+
+
+def validate_exp_contracts_front_id_uniqueness(repo_root: Path) -> dict[str, Path]:
+    """Garante fail-closed que cada front_id pertence a exatamente 1 contrato ARKHE-EXP-*
+    e que não existem ponteiros locais mortos em docs/contracts/ARKHE-EXP-*.json."""
+    contracts_dir = repo_root / "docs/contracts"
+    contract_files = sorted(contracts_dir.glob("ARKHE-EXP-*.json"))
+    if not contract_files:
+        raise ValueError("FAIL_CLOSED: nenhum contrato docs/contracts/ARKHE-EXP-*.json encontrado.")
+
+    owner_by_front_id: dict[str, tuple[Path, str]] = {}
+    errors: list[str] = []
+
+    for contract_path in contract_files:
+        rel_path = contract_path.relative_to(repo_root)
+        try:
+            payload = json.loads(contract_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            errors.append(f"{rel_path.as_posix()}: falha ao carregar JSON ({exc})")
+            continue
+
+        found_front_ids: list[tuple[str, str]] = []
+        found_pointers: list[tuple[str, str, str]] = []
+        _collect_front_ids_and_pointers(
+            payload,
+            json_path="$",
+            front_ids=found_front_ids,
+            local_pointers=found_pointers,
+        )
+
+        for front_id, jpath in found_front_ids:
+            if not front_id:
+                errors.append(f"{rel_path.as_posix()} ({jpath}): front_id vazio ou inválido")
+                continue
+            if front_id in owner_by_front_id:
+                prev_rel, prev_jpath = owner_by_front_id[front_id]
+                errors.append(
+                    f"front_id duplicado {front_id!r}: já pertence a "
+                    f"{prev_rel.as_posix()} ({prev_jpath}) e reaparece em "
+                    f"{rel_path.as_posix()} ({jpath})"
+                )
+            else:
+                owner_by_front_id[front_id] = (rel_path, jpath)
+
+        for ptr_key, ptr_value, jpath in found_pointers:
+            if not ptr_value.strip() or not (repo_root / ptr_value).is_file():
+                errors.append(
+                    f"ponteiro morto em {rel_path.as_posix()} ({jpath}): "
+                    f"{ptr_key}={ptr_value!r} não existe no repositório"
+                )
+
+    if errors:
+        joined = "\n - ".join(errors)
+        raise ValueError(
+            f"FAIL_CLOSED: violação de unicidade de front_id ou ponteiro morto em ARKHE-EXP-*:\n - {joined}"
+        )
+
+    return {fid: rel_path for fid, (rel_path, _jpath) in owner_by_front_id.items()}
+
+
+def test_exp_contracts_front_id_uniqueness_and_live_pointers() -> None:
+    """Invariante de índice: cada front_id pertence a exatamente 1 contrato ARKHE-EXP-* sem ponteiros mortos."""
+    index = validate_exp_contracts_front_id_uniqueness(REPO_ROOT)
+
+    expected_device_fronts = {
+        "FRONT-2",
+        "FRONT-4",
+        "FRONT-5",
+        "FRONT-7",
+        "FRONT-8",
+        "FRONT-19",
+        "FRONT-20",
+        "FRONT-25",
+    }
+    expected_registry_fronts = {
+        "FRONT-6",
+        "FRONT-9",
+        "FRONT-10",
+        "FRONT-11",
+        "FRONT-12",
+        "FRONT-13",
+        "FRONT-14",
+        "FRONT-15",
+        "FRONT-16",
+        "FRONT-17",
+        "FRONT-18",
+        "FRONT-21",
+        "FRONT-22",
+        "FRONT-23",
+        "FRONT-24",
+        "FRONT-26",
+        "FRONT-27",
+    }
+    expected_all = expected_device_fronts | expected_registry_fronts
+    if set(index.keys()) != expected_all:
+        raise ValueError(
+            f"FAIL_CLOSED: conjunto de front_id divergente: esperado={sorted(expected_all)}, "
+            f"obtido={sorted(index.keys())}"
+        )
+
+    device_contract = Path("docs/contracts/ARKHE-EXP-NANOPHOTONICS-DEVICES-CONTRACT-v0.1.json")
+    registry_contract = Path("docs/contracts/ARKHE-EXP-QNP-THEORY-SIM-BENCH-REGISTRY-v0.1.json")
+    for fid in expected_device_fronts:
+        if index[fid] != device_contract:
+            raise ValueError(
+                f"FAIL_CLOSED: {fid} deve pertencer a {device_contract.as_posix()}, "
+                f"obtido {index[fid].as_posix()}"
+            )
+    for fid in expected_registry_fronts:
+        if index[fid] != registry_contract:
+            raise ValueError(
+                f"FAIL_CLOSED: {fid} deve pertencer a {registry_contract.as_posix()}, "
+                f"obtido {index[fid].as_posix()}"
+            )
+
+
+def test_exp_contracts_front_id_uniqueness_fails_closed_on_duplicate_or_dead_pointer(
+    tmp_path: Path,
+) -> None:
+    """Teste consumidor obrigatório: falha se o mesmo front_id aparecer em dois contratos ARKHE-EXP-* ou houver ponteiro morto."""
+    contracts_dir = tmp_path / "docs/contracts"
+    contracts_dir.mkdir(parents=True, exist_ok=True)
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir(parents=True, exist_ok=True)
+
+    dummy_test = tests_dir / "test_dummy.py"
+    dummy_test.write_text("# dummy\n", encoding="utf-8")
+
+    primary_path = contracts_dir / "ARKHE-EXP-PRIMARY-v0.1.json"
+    secondary_path = contracts_dir / "ARKHE-EXP-SECONDARY-v0.1.json"
+
+    # 1. Controle positivo: front_id disjuntos e ponteiro vivo.
+    primary_path.write_text(
+        json.dumps(
+            {
+                "contract_id": "ARKHE-EXP-PRIMARY-v0.1",
+                "fronts": {
+                    "front_7": {
+                        "front_id": "FRONT-7",
+                        "evidence_tier": "OPTICAL_BENCH_MEASURED",
+                    }
+                },
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    secondary_path.write_text(
+        json.dumps(
+            {
+                "contract_id": "ARKHE-EXP-SECONDARY-v0.1",
+                "canonical_owner_contract": {
+                    "contract_path": "docs/contracts/ARKHE-EXP-PRIMARY-v0.1.json",
+                    "test_path": "tests/test_dummy.py",
+                },
+                "entries": [
+                    {
+                        "front_id": "FRONT-6",
+                        "evidence_tier": "NUMERICAL_FEM",
+                    }
+                ],
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    index = validate_exp_contracts_front_id_uniqueness(tmp_path)
+    if set(index.keys()) != {"FRONT-6", "FRONT-7"}:
+        raise ValueError(f"FAIL_CLOSED: índice positivo inesperado: {index!r}")
+
+    # 2. Negativo: mesmo front_id com definição divergente em dois contratos ARKHE-EXP-*.
+    secondary_path.write_text(
+        json.dumps(
+            {
+                "contract_id": "ARKHE-EXP-SECONDARY-v0.1",
+                "fronts": {
+                    "front_7_dup": {
+                        "front_id": "FRONT-7",
+                        "evidence_tier": "BENCH_OPTICAL_MEASURED",
+                    }
+                },
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match=r"(?s)FAIL_CLOSED.*FRONT-7"):
+        validate_exp_contracts_front_id_uniqueness(tmp_path)
+
+    # 3. Negativo: ponteiro morto (contract_path para arquivo inexistente).
+    secondary_path.write_text(
+        json.dumps(
+            {
+                "contract_id": "ARKHE-EXP-SECONDARY-v0.1",
+                "deferred_scope": {
+                    "pr_b": {
+                        "contract_path": "docs/contracts/ARKHE-EXP-NONEXISTENT-v0.1.json",
+                        "test_path": "tests/test_nonexistent.py",
+                    }
+                },
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match=r"(?s)FAIL_CLOSED.*ponteiro morto"):
+        validate_exp_contracts_front_id_uniqueness(tmp_path)

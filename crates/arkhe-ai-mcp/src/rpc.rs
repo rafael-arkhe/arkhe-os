@@ -820,6 +820,21 @@ pub async fn handle_rpc_async_value_for_locale_with_manifest(
                 match runtime {
                     Some(client) => match client.submit_work_from_parsed(&args, &raw_args).await {
                         Ok(res) => (res, false),
+                        Err(SubmitWorkDispatchError::MissingAgiProtocolEnvelope { detail }) => {
+                            let message =
+                                format!("FAIL_CLOSED [MISSING_AGI_PROTOCOL_ENVELOPE]: {detail}");
+                            (
+                                json!({
+                                    "configured": true,
+                                    "error_code": ERROR_CODE_USF_GUARDED_DISPATCH_DENIED,
+                                    "policy_code": "USF_GUARDED_ENVELOPE_MISSING",
+                                    "freeze_gate": arkhe_usf::contracts::USF_FREEZE_GATE_CODE,
+                                    "error": message,
+                                    "message": message,
+                                }),
+                                true,
+                            )
+                        }
                         Err(SubmitWorkDispatchError::GuardedDispatchDenied(err)) => (
                             json!({
                                 "configured": true,
@@ -1062,11 +1077,13 @@ mod tests {
             let _ = axum::serve(listener, app).await;
         });
 
+        let guarded_fixture = crate::guarded_effect_adapter::tests::TestGuardedBrokerFixture::new();
         let client = RuntimeHttpClient::try_new(
             format!("http://{addr}"),
             Some("secret-runtime-token".to_string()),
         )
-        .expect("cliente runtime loopback válido");
+        .expect("cliente runtime loopback válido")
+        .with_execution_broker(guarded_fixture.broker());
 
         let status_raw = handle_rpc_async(
             r#"{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"arkhe_status"}}"#,
@@ -1076,6 +1093,7 @@ mod tests {
         assert!(status_raw.contains("arkhe-runtime"));
         assert!(status_raw.contains("\"isError\":false"));
 
+        let work_bundle = guarded_fixture.make_bundle("rpc-bridge-work");
         let work_req = json!({
             "jsonrpc": "2.0",
             "id": 11,
@@ -1086,7 +1104,8 @@ mod tests {
                     "prompt": "verify node posture",
                     "capability": "text_generation",
                     "requested_by": "operator-mcp",
-                    "tau_epistemic_label": "HIPÓTESE"
+                    "tau_epistemic_label": "HIPÓTESE",
+                    "guarded_effect": work_bundle
                 }
             }
         })
@@ -1506,14 +1525,17 @@ mod tests {
             let _ = axum::serve(listener, app).await;
         });
 
+        let guarded_fixture = crate::guarded_effect_adapter::tests::TestGuardedBrokerFixture::new();
         let client = RuntimeHttpClient::from_delegated_hmac(
             format!("http://{addr}"),
             delegation_key,
             configured_actor,
         )
-        .expect("cliente HMAC delegado deve ser inicializado");
+        .expect("cliente HMAC delegado deve ser inicializado")
+        .with_execution_broker(guarded_fixture.broker());
 
         // 1) Formato `prompt` + `requested_by: "admin"` via chamada MCP `arkhe_submit_work`.
+        let prompt_bundle = guarded_fixture.make_bundle("hmac-prompt");
         let prompt_req = json!({
             "jsonrpc": "2.0",
             "id": 201,
@@ -1524,7 +1546,8 @@ mod tests {
                     "prompt": "inspecionar postura",
                     "capability": "text_generation",
                     "requested_by": "admin",
-                    "tau_epistemic_label": "HIPÓTESE"
+                    "tau_epistemic_label": "HIPÓTESE",
+                    "guarded_effect": prompt_bundle
                 }
             }
         })
@@ -1535,23 +1558,27 @@ mod tests {
             "submissão via prompt deve suceder: {prompt_resp}"
         );
 
-        // 2) Formato `proposed_work` com `intent.requested_by: "admin"` (observacional).
+        // 2) Formato `proposed_work` com `intent.requested_by: "admin"`.
+        let proposed_bundle = guarded_fixture.make_bundle("hmac-proposed");
         let proposed_res = client
             .submit_work_from_args(&json!({
                 "tau_epistemic_label": "REPORTADO",
                 "proposed_work": {
-                    "intent": { "requested_by": "admin", "intent_type": "DraftDocument" }
-                }
+                    "intent": { "requested_by": "admin" }
+                },
+                "guarded_effect": proposed_bundle
             }))
             .await
             .expect("submissão via proposed_work deve suceder");
         assert_eq!(proposed_res["formal_verdict"], "OK");
 
-        // 3) Formato direto com `intent.requested_by: "admin"` na raiz (observacional).
+        // 3) Formato direto com `intent.requested_by: "admin"` na raiz.
+        let intent_bundle = guarded_fixture.make_bundle("hmac-intent");
         let intent_res = client
             .submit_work_from_args(&json!({
                 "tau_epistemic_label": "DERIVADO",
-                "intent": { "requested_by": "admin", "intent_type": "Simulate" }
+                "intent": { "requested_by": "admin" },
+                "guarded_effect": intent_bundle
             }))
             .await
             .expect("submissão via intent deve suceder");

@@ -11,6 +11,7 @@
 > - **Execution environment:** `Isolated disposable VM`
 > - **Provisioning method:** `cloud-init`
 > - **Perfil de referência:** `ARKHE-LINUX-DNS-IMPLEMENTATION-PROFILE-v0.1`
+> - **JSON Schema Draft 2020-12 consolidado:** `docs/contracts/ARKHE-LINUX-DNS-VALIDATION-MANIFEST-v0.1.schema.json`
 > - **Travas explícitas de cabeçalho:**
 >   - `IMPLEMENTATION=NOT_AUTHORIZED`
 >   - `VM_CREATION=NOT_PERFORMED`
@@ -456,6 +457,8 @@ Todo artefato registrado em `/var/lib/arkhe-dns-validation/` e referenciado no m
 ## 13. Schema `ARKHE-LINUX-DNS-VALIDATION-MANIFEST` (`manifest.json v0.1`) e Regras de Validação
 
 ### 13.1 Schema Estruturado (`manifest.json v0.1`)
+
+O contrato estrutural fechado (*Draft 2020-12*, `additionalProperties: false`) consolidado deste manifesto está publicado em **`docs/contracts/ARKHE-LINUX-DNS-VALIDATION-MANIFEST-v0.1.schema.json`**.
 
 <!-- BEGIN: DNS-V-MANIFEST-SCHEMA -->
 ```json

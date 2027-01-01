@@ -972,9 +972,25 @@ def validate_digital_biomarkers_schema_contract(repo_root: Path) -> dict[str, An
     if bias_groups != EXPECTED_BIAS_AUDIT_GROUPS_12:
         errors.append("BiasAuditGroups12 deve exigir exatamente os 12 grupos conceituais (F06)")
 
-    disparity_states = tuple(defs.get("BiasDisparityState", {}).get("enum", []))
+    bias_denom = defs.get("BiasAuditGroups12", {}).get("properties", {}).get("denominators", {})
+    bias_denom_req = set(bias_denom.get("required", []))
+    bias_denom_props = bias_denom.get("properties", {})
+    for field in ("eligible_count", "observed_count", "analyzed_count"):
+        if field not in bias_denom_req:
+            errors.append(f"BiasAuditGroups12.denominators deve exigir campo obrigatório {field}")
+        if bias_denom_props.get(field, {}).get("$ref") != "#/$defs/SafeNonNegativeInt":
+            errors.append(
+                f"BiasAuditGroups12.denominators.{field} deve referenciar #/$defs/SafeNonNegativeInt"
+            )
+
+    disparity_def = defs.get("BiasDisparityState", {})
+    disparity_states = tuple(disparity_def.get("enum", []))
     if disparity_states != EXPECTED_BIAS_DISPARITY_STATES:
         errors.append("BiasDisparityState deve enumerar exatamente os 5 estados (F06)")
+    if "EQUITABLE" in disparity_states:
+        errors.append("BiasDisparityState jamais pode aceitar o veredito universal EQUITABLE")
+    if disparity_def.get("not") != {"const": "EQUITABLE"}:
+        errors.append("BiasDisparityState deve declarar bloqueio explícito not: {const: EQUITABLE}")
 
     if errors:
         raise ValueError("FAIL_CLOSED: " + "; ".join(errors))
@@ -1001,6 +1017,21 @@ def test_schema_structure_closed_objects_and_no_floats(tmp_path: Path) -> None:
         target.write_text(json.dumps(tampered, indent=2), encoding="utf-8")
         with pytest.raises(ValueError, match="unevaluatedProperties: false"):
             validate_digital_biomarkers_schema_contract(tmp_path)
+
+    # Remover campo do tripé de denominadores ou bloqueio explícito not:{const:EQUITABLE} falha closed
+    missing_tripod = copy.deepcopy(schema)
+    missing_tripod["$defs"]["BiasAuditGroups12"]["properties"]["denominators"]["required"].remove(
+        "analyzed_count"
+    )
+    target.write_text(json.dumps(missing_tripod, indent=2), encoding="utf-8")
+    with pytest.raises(ValueError, match="analyzed_count"):
+        validate_digital_biomarkers_schema_contract(tmp_path)
+
+    no_equitable_lock = copy.deepcopy(schema)
+    del no_equitable_lock["$defs"]["BiasDisparityState"]["not"]
+    target.write_text(json.dumps(no_equitable_lock, indent=2), encoding="utf-8")
+    with pytest.raises(ValueError, match="EQUITABLE"):
+        validate_digital_biomarkers_schema_contract(tmp_path)
 
 
 def test_dht_quality_fail_excluded_from_primary_analysis() -> None:
@@ -1408,6 +1439,21 @@ def test_bias_audit_mandatory_b3_plus_insufficient_data_and_mitigation() -> None
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_record_semantics(small_lying_flag, validator)
 
+    # Tripé de denominadores: eligible_count >= observed_count >= analyzed_count (fronteira igual passa)
+    equal_tripod = _valid_bias_audit_envelope(
+        eligible_count=124,
+        observed_count=124,
+        analyzed_count=124,
+    )
+    validate_record_semantics(equal_tripod, validator)
+
+    # Omissão de qualquer campo do tripé de denominadores deve falhar closed
+    for required_denom_field in ("eligible_count", "observed_count", "analyzed_count"):
+        missing_denom = _valid_bias_audit_envelope()
+        del missing_denom["record"]["bias_audit_groups"]["denominators"][required_denom_field]
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_record_semantics(missing_denom, validator)
+
     # F03 + EX-I03: rejeitar timestamps sem 9 dígitos fracionários ou datas gregorianas impossíveis
     for bad_ts in (
         "2026-12-31T01:00:00Z",
@@ -1464,6 +1510,10 @@ def test_bias_audit_mandatory_b3_plus_insufficient_data_and_mitigation() -> None
     equitable_env["record"]["bias_audit_groups"]["disparity_determination"]["disparity_state"] = (
         "EQUITABLE"
     )
+    if not list(validator.iter_errors(equitable_env)):
+        raise AssertionError(
+            "Draft202012Validator deve rejeitar veredito EQUITABLE na camada estrutural"
+        )
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_record_semantics(equitable_env, validator)
     with pytest.raises(ValueError, match="EQUITABLE"):
@@ -1473,6 +1523,10 @@ def test_bias_audit_mandatory_b3_plus_insufficient_data_and_mitigation() -> None
     equitable_subgroup_env["record"]["bias_audit_groups"]["stratification_subgroups"][
         "subgroup_results"
     ][0]["disparity_state"] = "EQUITABLE"
+    if not list(validator.iter_errors(equitable_subgroup_env)):
+        raise AssertionError(
+            "Draft202012Validator deve rejeitar veredito EQUITABLE em subgrupo na camada estrutural"
+        )
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_record_semantics(equitable_subgroup_env, validator)
     with pytest.raises(ValueError, match="EQUITABLE"):

@@ -1640,7 +1640,10 @@
         "NOT_ASSESSED",
         "UNMITIGATED_DISPARITY"
       ],
-      "description": "Vocabulário fechado de 5 estados de disparidade (F06): distingue explicitamente NO_DISPARITY_DETECTED_WITHIN_POWER de INSUFFICIENT_EVIDENCE e NOT_ASSESSED (ausência de significância != ausência de diferença) e sinaliza UNMITIGATED_DISPARITY quando não mitigada."
+      "not": {
+        "const": "EQUITABLE"
+      },
+      "description": "Vocabulário fechado de 5 estados de disparidade (F06): distingue explicitamente NO_DISPARITY_DETECTED_WITHIN_POWER de INSUFFICIENT_EVIDENCE e NOT_ASSESSED (ausência de significância != ausência de diferença), sinaliza UNMITIGATED_DISPARITY quando não mitigada e bloqueia fail-closed o veredito universal EQUITABLE."
     },
     "StratificationAxis": {
       "type": "string",

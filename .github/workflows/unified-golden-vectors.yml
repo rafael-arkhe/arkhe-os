@@ -54,3 +54,4 @@ jobs:
         run: |
           cargo +stable test -p arkhe-os-verify --test unified_golden_vectors
           cargo +stable test -p arkhe-os-verify --test federated_conformance
+          cargo +stable test --locked -p arkhe-os-verify --test strict_json_f01_golden_vectors

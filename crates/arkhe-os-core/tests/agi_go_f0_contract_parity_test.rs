@@ -7123,16 +7123,18 @@ fn extract_workflow_job_block<'a>(workflow_yml: &'a str, job_id: &str) -> Result
     }
 }
 
+const AGI_GO_BASELINE_DOC_PATH: &str = "docs/ARKHE-AGI-GO-V0.1-BASELINE.md";
+
 fn extract_workflow_trigger_paths(
     workflow_yml: &str,
     trigger: &str,
 ) -> Result<BTreeSet<String>, String> {
-    let trigger_header = format!("  {trigger}:");
     let mut in_on = false;
     let mut in_trigger = false;
     let mut in_paths = false;
     let mut found_paths = false;
     let mut paths = BTreeSet::new();
+    let trigger_header = format!("{trigger}:");
 
     for raw_line in workflow_yml.lines() {
         let line = raw_line.trim_end_matches('\r');
@@ -7140,13 +7142,17 @@ fn extract_workflow_trigger_paths(
         if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
         }
+        let indent = line.len() - line.trim_start_matches(' ').len();
 
-        if !line.starts_with(' ') {
+        if indent == 0 {
+            if trimmed == "on:" {
+                in_on = true;
+                in_trigger = false;
+                in_paths = false;
+                continue;
+            }
             if in_on {
                 break;
-            }
-            if line == "on:" {
-                in_on = true;
             }
             continue;
         }
@@ -7155,12 +7161,12 @@ fn extract_workflow_trigger_paths(
             continue;
         }
 
-        if line.starts_with("  ") && !line.starts_with("   ") {
-            if in_trigger {
-                break;
-            }
-            if line == trigger_header {
+        if indent == 2 {
+            if trimmed == trigger_header {
                 in_trigger = true;
+                in_paths = false;
+            } else if in_trigger {
+                break;
             }
             continue;
         }
@@ -7169,18 +7175,17 @@ fn extract_workflow_trigger_paths(
             continue;
         }
 
-        if line.starts_with("    ") && !line.starts_with("     ") {
-            if in_paths {
-                break;
-            }
-            if line == "    paths:" {
+        if indent == 4 {
+            if trimmed == "paths:" {
                 in_paths = true;
                 found_paths = true;
+            } else if in_paths {
+                in_paths = false;
             }
             continue;
         }
 
-        if in_paths {
+        if in_paths && indent >= 6 {
             if let Some(rest) = trimmed.strip_prefix("- ") {
                 let value_no_comment = rest.split('#').next().unwrap_or(rest).trim();
                 let unquoted = value_no_comment
@@ -7199,7 +7204,7 @@ fn extract_workflow_trigger_paths(
 
     if !found_paths {
         return Err(format!(
-            "FAIL_CLOSED: bloco `on.{trigger}.paths` ausente em .github/workflows/contracts-guard.yml"
+            "FAIL_CLOSED: seção obrigatória `on.{trigger}.paths` ausente em .github/workflows/contracts-guard.yml"
         ));
     }
 
@@ -7232,11 +7237,35 @@ fn validate_agi_go_f0_closed_inventory_and_ci_wiring(
         ));
     }
 
+    for trigger in ["push", "pull_request"] {
+        let trigger_paths = extract_workflow_trigger_paths(contracts_guard_yml, trigger)?;
+        if !trigger_paths.contains(AGI_GO_BASELINE_DOC_PATH) {
+            return Err(format!(
+                "FAIL_CLOSED: gatilho `on.{trigger}.paths` em .github/workflows/contracts-guard.yml não inclui `{AGI_GO_BASELINE_DOC_PATH}`"
+            ));
+        }
+    }
+
     let job_block = extract_workflow_job_block(contracts_guard_yml, "agi-go-f0-guard")?;
+    for required_path in [
+        "'scripts/verify_agi_go_f0_readiness.py'",
+        "'tests/test_verify_agi_go_f0_readiness.py'",
+    ] {
+        let occurrences = contracts_guard_yml.matches(required_path).count();
+        if occurrences < 2 {
+            return Err(format!(
+                "FAIL_CLOSED: gatilhos `paths` (push e pull_request) em .github/workflows/contracts-guard.yml devem referenciar `{required_path}` (ocorrências={occurrences})"
+            ));
+        }
+    }
+
     for required_token in [
         "toolchain: \"1.96.0\"",
         "jsonschema==4.23.0",
         "Draft202012Validator.check_schema",
+        "python3 -O scripts/verify_agi_go_f0_readiness.py --self-test --json",
+        "python3 -O scripts/verify_agi_go_f0_readiness.py --json",
+        "python3 -O -m unittest tests/test_verify_agi_go_f0_readiness.py",
         "cargo test --locked -p arkhe-os-core --test agi_go_f0_contract_parity_test",
     ] {
         if !job_block.contains(required_token) {
@@ -7250,16 +7279,6 @@ fn validate_agi_go_f0_closed_inventory_and_ci_wiring(
         if !job_block.contains(rel_path) {
             return Err(format!(
                 "FAIL_CLOSED: job `agi-go-f0-guard` em .github/workflows/contracts-guard.yml não referencia o schema obrigatório `{rel_path}`"
-            ));
-        }
-    }
-
-    let required_baseline_path = "docs/ARKHE-AGI-GO-V0.1-BASELINE.md";
-    for trigger in ["push", "pull_request"] {
-        let trigger_paths = extract_workflow_trigger_paths(contracts_guard_yml, trigger)?;
-        if !trigger_paths.contains(required_baseline_path) {
-            return Err(format!(
-                "FAIL_CLOSED: caminho obrigatório `{required_baseline_path}` ausente em `on.{trigger}.paths` de .github/workflows/contracts-guard.yml"
             ));
         }
     }
@@ -7297,6 +7316,16 @@ fn agi_go_f0_closed_schema_inventory_and_contracts_guard_wired() {
         );
     }
 
+    for required_verifier_file in [
+        "scripts/verify_agi_go_f0_readiness.py",
+        "tests/test_verify_agi_go_f0_readiness.py",
+    ] {
+        assert!(
+            root.join(required_verifier_file).is_file(),
+            "artefato obrigatório do verificador AGI-GO F0 ausente: {required_verifier_file}"
+        );
+    }
+
     let workflow_rel = ".github/workflows/contracts-guard.yml";
     let workflow_yml = fs::read_to_string(root.join(workflow_rel))
         .unwrap_or_else(|e| panic!("workflow obrigatório '{workflow_rel}' ausente: {e}"));
@@ -7305,7 +7334,8 @@ fn agi_go_f0_closed_schema_inventory_and_contracts_guard_wired() {
         "inventário fechado dos 8 schemas AGI-GO F0 e fiação em contracts-guard.yml devem passar",
     );
 
-    // Testes negativos fail-closed: remoção de schema, schema não registrado e desacoplamento do job CI.
+    // Testes negativos fail-closed: remoção de schema, schema não registrado,
+    // remoção do gatilho do baseline normativo e desacoplamento do job CI.
     let mut missing_one = discovered_paths.clone();
     missing_one.remove("docs/contracts/AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json");
     assert!(
@@ -7320,6 +7350,53 @@ fn agi_go_f0_closed_schema_inventory_and_contracts_guard_wired() {
         "adição de schema AGI-GO-*.schema.json fora do inventário fechado deve falhar fechado"
     );
 
+    let baseline_trigger_line = format!("      - '{AGI_GO_BASELINE_DOC_PATH}'\n");
+    let without_push_baseline_trigger = workflow_yml.replacen(&baseline_trigger_line, "", 1);
+    let err_push_trigger = validate_agi_go_f0_closed_inventory_and_ci_wiring(
+        &discovered_paths,
+        &without_push_baseline_trigger,
+    )
+    .expect_err(
+        "remoção de docs/ARKHE-AGI-GO-V0.1-BASELINE.md de on.push.paths deve falhar fechado",
+    );
+    assert!(
+        err_push_trigger.contains("on.push.paths")
+            && err_push_trigger.contains(AGI_GO_BASELINE_DOC_PATH),
+        "erro esperado para remoção em on.push.paths, obtido: {err_push_trigger}"
+    );
+
+    let without_pr_baseline_trigger = {
+        let last_idx = workflow_yml.rfind(&baseline_trigger_line).expect(
+            "entrada de docs/ARKHE-AGI-GO-V0.1-BASELINE.md presente em on.pull_request.paths",
+        );
+        let mut mutated = String::with_capacity(workflow_yml.len());
+        mutated.push_str(&workflow_yml[..last_idx]);
+        mutated.push_str(&workflow_yml[last_idx + baseline_trigger_line.len()..]);
+        mutated
+    };
+    let err_pr_trigger = validate_agi_go_f0_closed_inventory_and_ci_wiring(
+        &discovered_paths,
+        &without_pr_baseline_trigger,
+    )
+    .expect_err(
+        "remoção de docs/ARKHE-AGI-GO-V0.1-BASELINE.md de on.pull_request.paths deve falhar fechado",
+    );
+    assert!(
+        err_pr_trigger.contains("on.pull_request.paths")
+            && err_pr_trigger.contains(AGI_GO_BASELINE_DOC_PATH),
+        "erro esperado para remoção em on.pull_request.paths, obtido: {err_pr_trigger}"
+    );
+
+    let without_both_baseline_triggers = workflow_yml.replace(&baseline_trigger_line, "");
+    assert!(
+        validate_agi_go_f0_closed_inventory_and_ci_wiring(
+            &discovered_paths,
+            &without_both_baseline_triggers,
+        )
+        .is_err(),
+        "remoção de docs/ARKHE-AGI-GO-V0.1-BASELINE.md de ambos os gatilhos push/pull_request deve falhar fechado"
+    );
+
     let without_parity_cmd = workflow_yml.replace(
         "cargo test --locked -p arkhe-os-core --test agi_go_f0_contract_parity_test",
         "echo skipped",
@@ -7330,33 +7407,35 @@ fn agi_go_f0_closed_schema_inventory_and_contracts_guard_wired() {
         "remoção de agi_go_f0_contract_parity_test do job agi-go-f0-guard deve falhar fechado"
     );
 
+    let without_verifier_self_test = workflow_yml.replace(
+        "python3 -O scripts/verify_agi_go_f0_readiness.py --self-test --json",
+        "echo skipped",
+    );
+    assert!(
+        validate_agi_go_f0_closed_inventory_and_ci_wiring(
+            &discovered_paths,
+            &without_verifier_self_test
+        )
+        .is_err(),
+        "remoção do --self-test de verify_agi_go_f0_readiness.py do job agi-go-f0-guard deve falhar fechado"
+    );
+
+    let without_verifier_unittest = workflow_yml.replace(
+        "python3 -O -m unittest tests/test_verify_agi_go_f0_readiness.py",
+        "echo skipped",
+    );
+    assert!(
+        validate_agi_go_f0_closed_inventory_and_ci_wiring(
+            &discovered_paths,
+            &without_verifier_unittest
+        )
+        .is_err(),
+        "remoção da suíte unittest de verify_agi_go_f0_readiness.py do job agi-go-f0-guard deve falhar fechado"
+    );
+
     let without_job = workflow_yml.replace("  agi-go-f0-guard:", "  removed-job:");
     assert!(
         validate_agi_go_f0_closed_inventory_and_ci_wiring(&discovered_paths, &without_job).is_err(),
         "remoção do job dedicado agi-go-f0-guard em contracts-guard.yml deve falhar fechado"
     );
-
-    let without_baseline_push =
-        workflow_yml.replacen("      - 'docs/ARKHE-AGI-GO-V0.1-BASELINE.md'\n", "", 1);
-    let err_missing_push = validate_agi_go_f0_closed_inventory_and_ci_wiring(
-        &discovered_paths,
-        &without_baseline_push,
-    )
-    .expect_err(
-        "remoção de docs/ARKHE-AGI-GO-V0.1-BASELINE.md de on.push.paths deve falhar fechado",
-    );
-    assert!(err_missing_push.contains("on.push.paths"));
-
-    let mut pr_parts = workflow_yml.rsplitn(2, "      - 'docs/ARKHE-AGI-GO-V0.1-BASELINE.md'\n");
-    let pr_tail = pr_parts.next().expect("trecho posterior presente");
-    let pr_head = pr_parts.next().expect(
-        "ocorrência de docs/ARKHE-AGI-GO-V0.1-BASELINE.md em on.pull_request.paths presente",
-    );
-    let without_baseline_pr = format!("{pr_head}{pr_tail}");
-    let err_missing_pr =
-        validate_agi_go_f0_closed_inventory_and_ci_wiring(&discovered_paths, &without_baseline_pr)
-            .expect_err(
-                "remoção de docs/ARKHE-AGI-GO-V0.1-BASELINE.md de on.pull_request.paths deve falhar fechado",
-            );
-    assert!(err_missing_pr.contains("on.pull_request.paths"));
 }

@@ -23,9 +23,15 @@ use crate::server::{McpServer, ValidatedAdapterManifest};
 pub const DEFAULT_RUNTIME_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Erro estruturado da submissão de trabalho no `RuntimeHttpClient`, separando
-/// bloqueios *fail-closed* do [`GuardedExternalEffectAdapter`] de falhas HTTP/RPC.
+/// bloqueios *fail-closed* de ausência de envelope `AgiProtocolDispatchEnvelope`
+/// e do [`GuardedExternalEffectAdapter`] de falhas HTTP/RPC.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum SubmitWorkDispatchError {
+    /// `AgiProtocolDispatchEnvelope` ausente na submissão de efeito externo protegido
+    /// (`P10 -> P8 -> P7-HLC -> P6`); bloqueio *fail-closed* sem síntese de envelope.
+    MissingAgiProtocolEnvelope {
+        detail: String,
+    },
     GuardedDispatchDenied(GuardedExternalEffectError),
     RuntimeRequestFailed(String),
 }
@@ -33,6 +39,9 @@ pub(crate) enum SubmitWorkDispatchError {
 impl fmt::Display for SubmitWorkDispatchError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::MissingAgiProtocolEnvelope { detail } => {
+                write!(f, "FAIL_CLOSED [MISSING_AGI_PROTOCOL_ENVELOPE]: {detail}")
+            }
             Self::GuardedDispatchDenied(err) => fmt::Display::fmt(err, f),
             Self::RuntimeRequestFailed(msg) => f.write_str(msg),
         }
@@ -273,13 +282,43 @@ impl RuntimeHttpClient {
             .validate_tau_discipline()
             .map_err(SubmitWorkDispatchError::RuntimeRequestFailed)?;
         let actor = self.sdk.default_actor();
-        let caller_envelope = match parsed.agi_protocol_envelope.as_ref() {
-            Some(envelope) => {
-                validate_caller_agi_protocol_envelope(envelope)
-                    .map_err(SubmitWorkDispatchError::RuntimeRequestFailed)?;
+        let guarded_envelope = parsed
+            .guarded_effect
+            .as_ref()
+            .and_then(|bundle| bundle.envelope.as_ref());
+        let caller_envelope = match (parsed.agi_protocol_envelope.as_ref(), guarded_envelope) {
+            (Some(top_level), Some(from_bundle)) => {
+                if top_level != from_bundle {
+                    return Err(SubmitWorkDispatchError::GuardedDispatchDenied(
+                        GuardedExternalEffectError::BrokerDenied {
+                            detail: "FAIL_CLOSED [UNVERIFIED_IDENTITY_SCOPE]: agi_protocol_envelope diverge do envelope em guarded_effect".to_string(),
+                        },
+                    ));
+                }
+                validate_caller_agi_protocol_envelope(top_level).map_err(|detail| {
+                    SubmitWorkDispatchError::GuardedDispatchDenied(
+                        GuardedExternalEffectError::BrokerDenied { detail },
+                    )
+                })?;
+                Some(top_level.clone())
+            }
+            (Some(envelope), None) => {
+                validate_caller_agi_protocol_envelope(envelope).map_err(|detail| {
+                    SubmitWorkDispatchError::GuardedDispatchDenied(
+                        GuardedExternalEffectError::BrokerDenied { detail },
+                    )
+                })?;
                 Some(envelope.clone())
             }
-            None => None,
+            (None, Some(envelope)) => {
+                validate_caller_agi_protocol_envelope(envelope).map_err(|detail| {
+                    SubmitWorkDispatchError::GuardedDispatchDenied(
+                        GuardedExternalEffectError::BrokerDenied { detail },
+                    )
+                })?;
+                None
+            }
+            (None, None) => None,
         };
 
         let (mut forwarded, protection_class) = if let Some(proposed) =
@@ -344,6 +383,15 @@ impl RuntimeHttpClient {
             })?;
             (payload, class)
         };
+
+        if protection_class.requires_authentic_envelope()
+            && caller_envelope.is_none()
+            && guarded_envelope.is_none()
+        {
+            return Err(SubmitWorkDispatchError::MissingAgiProtocolEnvelope {
+                detail: "efeito externo protegido rejeitado fail-closed: `agi_protocol_envelope` explícito e autenticado (P8 -> P7-HLC -> P6) ausente; síntese sintética proibida".to_string(),
+            });
+        }
 
         attach_epistemic_metadata(&mut forwarded, label, active_manifest_id);
         attach_effect_protection_metadata(&mut forwarded, protection_class);
@@ -779,145 +827,48 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn submit_work_rejects_unverified_agi_protocol_envelope_fail_closed_before_dispatch() {
-        use arkhe_usf::canonical::sha256_digest;
-        use arkhe_usf::contracts::{
-            AosCausalityRecord, AosIdentityBindingRecord, AosIntentRecord, AosRiskTier,
-            AuthTokenReference, CausalFrontierRef, CausalOrderBasis, EffectLedgerRef,
-            GenerationFencingGuard, HybridLogicalClock, IdempotencyKeyDerivation,
-            IdentityBindingScope, IdentityBindingScopeKind, ImmutableCoreContractRefs,
-            OutboxStatus, ProtocolIdentityClaim, ProtocolIdentityType, TraceCorrelation,
-            TransactionalOutboxRecord, AOS_CAUSALITY_CONTRACT_ID, AOS_CAUSALITY_SCHEMA_VERSION,
-            AOS_CORE_AUTH_CONTRACT_ID, AOS_CORE_EFFECT_CONTRACT_ID,
-            AOS_IDENTITY_BINDING_CONTRACT_ID, AOS_IDENTITY_BINDING_SCHEMA_VERSION,
-            AOS_INTENT_CONTRACT_ID, AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR, AOS_INTENT_SCHEMA_VERSION,
-        };
-
+    async fn submit_work_rejects_missing_agi_protocol_envelope_fail_closed() {
         let client =
             RuntimeHttpClient::try_new("http://127.0.0.1:9", Some("test-token".into())).unwrap();
-        let target_resource_id = "mcp:work:test-manifest".to_string();
-        let intent_id = "intent-p6-gen-1-1700000000000-1".to_string();
-        let lineage_id = "lineage:arkhe-mcp:test-manifest".to_string();
-        let destination_id = format!("dest:arkhe-runtime:{target_resource_id}");
-        let k_idem_digest = compute_aos_intent_k_idem(
-            &intent_id,
-            &lineage_id,
-            &target_resource_id,
-            "publish",
-            &destination_id,
-        )
-        .unwrap();
-        let bad_env = AgiProtocolDispatchEnvelope {
-            freeze_gate: USF_FREEZE_GATE_CODE.to_string(),
-            require_human_boundary: true,
-            observed_physical_ms: 1_700_000_000_000,
-            identity_binding: AosIdentityBindingRecord {
-                schema_version: AOS_IDENTITY_BINDING_SCHEMA_VERSION.to_string(),
-                contract_id: AOS_IDENTITY_BINDING_CONTRACT_ID.to_string(),
-                binding_id: "bind-p8-test-1".to_string(),
-                canonical_agent_id: "arkhe-ai-mcp".to_string(),
-                protocol_identities: vec![ProtocolIdentityClaim {
-                    identity_type: ProtocolIdentityType::SpiffeX509Svid,
-                    identity_value: "spiffe://arkhe.prod/ns/mcp/sa/arkhe-ai-mcp".to_string(),
-                    verification_method: "SPIRE_X509_BUNDLE_VERIFY".to_string(),
-                    claim_issuer: "spiffe://arkhe.prod/spire-server".to_string(),
-                    trust_domain: "arkhe.prod".to_string(),
-                    validity_not_before_utc: "2026-01-01T00:00:00Z".to_string(),
-                    validity_not_after_utc: "2028-01-01T00:00:00Z".to_string(),
-                    artifact_digest: Some(sha256_digest(b"arkhe-ai-mcp")),
-                }],
-                binding_lifecycle_state: IdentityLifecycleState::Authenticated,
-                grants_arkhe_authority: false,
-                authority_token_ref: Some(AuthTokenReference {
-                    auth_contract_id: AOS_CORE_AUTH_CONTRACT_ID.to_string(),
-                    auth_decision_id: "auth-mcp-test-1".to_string(),
-                    auth_capability_id: "cap:mcp:publish".to_string(),
-                    auth_decision_digest: sha256_digest(b"auth-mcp-test-1"),
-                }),
-                workload_attestation_ref: Some("rats://verifier/arkhe-ai-mcp".to_string()),
-                device_attestation_ref: None,
-                key_possession_proof_ref: "proof:ed25519:bind-p8-test-1".to_string(),
-                binding_policy_id: "ucf-binding-policy-mcp-v1".to_string(),
-                binding_policy_version: "1.0.0".to_string(),
-                binding_revocation_epoch: 1,
-                issued_at_utc: "2026-01-01T00:00:00Z".to_string(),
-                expires_at_utc: "2028-01-01T00:00:00Z".to_string(),
-                binding_scope: Some(IdentityBindingScope {
-                    scope_kind: IdentityBindingScopeKind::Scoped,
-                    scope_id: "scope:mcp:test-manifest".to_string(),
-                    allowed_target_resources: vec![target_resource_id.clone()],
-                }),
-                immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
-            },
-            causality: AosCausalityRecord {
-                schema_version: AOS_CAUSALITY_SCHEMA_VERSION.to_string(),
-                contract_id: AOS_CAUSALITY_CONTRACT_ID.to_string(),
-                causality_record_id: "caus-p7-hlc-test-1".to_string(),
-                event_ref: "evt-p7-test-1".to_string(),
-                consistency_domain: "domain.arkhe.mcp.test-manifest".to_string(),
-                hlc: HybridLogicalClock {
-                    hlc_physical_ms: 1_700_000_000_000,
-                    hlc_logical_counter: 1,
-                    hlc_node_id: "node-p7-arkhe-ai-mcp".to_string(),
-                    max_physical_drift_ms: 60_000,
-                },
-                causal_frontier_ref: CausalFrontierRef {
-                    frontier_id: "frontier-mcp-test-manifest".to_string(),
-                    frontier_digest: sha256_digest(b"frontier-test"),
-                    replica_count: 1,
-                },
-                causal_parent_event_ids: vec!["evt-p7-parent-test-manifest".to_string()],
-                causal_order_basis: CausalOrderBasis::HlcAndParents,
-                trace_correlation: TraceCorrelation {
-                    correlation_id: "corr-p7-test-1".to_string(),
-                    trace_id: "0123456789abcdef0123456789abcdef".to_string(),
-                    span_id: "0123456789abcdef".to_string(),
-                },
-                trace_correlation_implies_causal_order: false,
-                observed_wall_time_utc: None,
-                immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
-            },
-            intent: AosIntentRecord {
-                schema_version: AOS_INTENT_SCHEMA_VERSION.to_string(),
-                contract_id: AOS_INTENT_CONTRACT_ID.to_string(),
-                intent_id: intent_id.clone(),
-                lineage_id: lineage_id.clone(),
-                destination_id: destination_id.clone(),
-                risk_tier: AosRiskTier::R2,
-                k_idem: IdempotencyKeyDerivation {
-                    domain_separator: AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR.to_string(),
-                    intent_id,
-                    lineage_id,
-                    target_resource_id: target_resource_id.clone(),
-                    target_action_id: "publish".to_string(),
-                    destination_id,
-                    k_idem_digest,
-                },
-                outbox_record: TransactionalOutboxRecord {
-                    outbox_id: "outbox-p6-test-1".to_string(),
-                    local_tx_id: "tx-local-p6-test-1".to_string(),
-                    outbox_status: OutboxStatus::HandoffReady,
-                    atomic_with_local_state: true,
-                    durable_fsync_confirmed: true,
-                    committed_at_utc: "2026-01-01T00:00:00Z".to_string(),
-                },
-                identity_binding_ref: "bind-p8-test-1".to_string(),
-                causality_record_ref: "caus-p7-hlc-test-1".to_string(),
-                auth_decision_ref: "auth-mcp-test-1".to_string(),
-                effect_ledger_ref: EffectLedgerRef {
-                    effect_contract_id: AOS_CORE_EFFECT_CONTRACT_ID.to_string(),
-                    effect_intent_ref: "eff-intent-p6-gen-1".to_string(),
-                },
-                redefines_effect_states: false,
-                fencing_guard: GenerationFencingGuard {
-                    generation_epoch: 1,
-                    fencing_token_id: "fence-token-gen-1".to_string(),
-                    fencing_scope_resource_id: target_resource_id,
-                    allow_stale_generation: false,
-                },
-                immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
-            },
-        };
+        let raw_args = json!({
+            "prompt": "Submissão de efeito externo protegido sem agi_protocol_envelope deve falhar fechado",
+            "capability": "publish",
+            "tau_epistemic_label": "REPORTADO"
+        });
+        let parsed: SubmitWorkArgs = serde_json::from_value(raw_args.clone()).unwrap();
+
+        let err = client
+            .submit_work_from_parsed(&parsed, &raw_args)
+            .await
+            .expect_err("ausência de agi_protocol_envelope deve falhar fechado sem síntese");
+        assert!(
+            matches!(
+                err,
+                SubmitWorkDispatchError::MissingAgiProtocolEnvelope { .. }
+            ),
+            "esperado SubmitWorkDispatchError::MissingAgiProtocolEnvelope, obtido: {err:?}"
+        );
+
+        let err_msg = client
+            .submit_work_from_args(&raw_args)
+            .await
+            .expect_err("submit_work_from_args sem envelope deve falhar fechado");
+        assert!(
+            err_msg.contains("MISSING_AGI_PROTOCOL_ENVELOPE"),
+            "esperado código MISSING_AGI_PROTOCOL_ENVELOPE, obtido: {err_msg}"
+        );
+    }
+
+    #[tokio::test]
+    async fn submit_work_rejects_unverified_agi_protocol_envelope_fail_closed_before_dispatch() {
+        let fixture = crate::guarded_effect_adapter::tests::TestGuardedBrokerFixture::new();
+        let client =
+            RuntimeHttpClient::try_new("http://127.0.0.1:9", Some("test-token".into())).unwrap();
+        let mut bad_env = fixture
+            .make_bundle("unverified-p8")
+            .envelope
+            .expect("fixture deve produzir envelope");
+        bad_env.identity_binding.binding_lifecycle_state = IdentityLifecycleState::Authenticated;
 
         let err = client
             .submit_work_from_args(&json!({

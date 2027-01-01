@@ -12,6 +12,7 @@ códigos de resultado, 20 testes negativos `AND-DR-NT-001..AND-DR-NT-020` em `NO
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -20,6 +21,22 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_REL_PATH = Path(
     "docs/contracts/ARKHE-ANDROID17-BINDER-IDENTITY-DELEGATION-AND-REVOCATION-CONTRACT-v0.1.md"
+)
+AUTHORITY_ISSUANCE_CONTRACT_REL_PATH = Path(
+    "docs/contracts/ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1.md"
+)
+SPT_TXN_SCHEMA_REL_PATH = Path("docs/contracts/android17-spt-txn-issuance-v0.1.schema.json")
+
+REQUIRED_SPT_TXN_B03_SYNC_TOKENS: tuple[str, ...] = (
+    "ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1",
+    "AUT-B01",
+    "android17-spt-txn-issuance-v0.1.schema.json",
+    "SPT_TXN_ARCHITECTURE_DECISION=SIGNED_SELF_CONTAINED_WITH_SYNC_REVOCATION",
+    "AOS-PQC-TRANSITION-POLICY-v0.1",
+    "2028-01-01",
+    "SPT_TXN_BINDING=PROPOSED",
+    "IMPLEMENTATION_NOT_AUTHORIZED",
+    "FREEZE_NOT_AUTHORIZED",
 )
 
 REQUIRED_METADATA_TOKENS: tuple[str, ...] = (
@@ -320,12 +337,169 @@ def validate_android17_binder_identity_delegation_revocation_contract(repo_root:
         )
 
 
+def _extract_section_4_3(content: str) -> str:
+    """Extrai o bloco normativo da Seção 4.3 do contrato Binder."""
+    match = re.search(
+        r"(?ms)^### 4\.3\b.*?(?=^\s*---\s*$|^## 5\.)",
+        content,
+    )
+    if not match:
+        raise ValueError("Seção 4.3 ausente ou malformada no contrato Binder")
+    return match.group(0)
+
+
+def validate_spt_txn_b03_cross_contract_sync(repo_root: Path) -> None:
+    """Valida em modo fail-closed a sincronização cruzada da Seção 4.3 e B03.
+
+    Lê ambos os contratos e o schema Draft 2020-12 do disco e falha imediatamente se a
+    referência cruzada entre Binder (Seção 4.3 / B03), Emissão de Autoridade (`AUT-B01` /
+    `SPT_TXN_ARCHITECTURE_DECISION=SIGNED_SELF_CONTAINED_WITH_SYNC_REVOCATION`),
+    `android17-spt-txn-issuance-v0.1.schema.json` e `AOS-PQC-TRANSITION-POLICY-v0.1`
+    (`2028-01-01`) for removida, quebrada ou se alguma trava obrigatória for enfraquecida.
+    """
+    binder_path = repo_root / CONTRACT_REL_PATH
+    authority_path = repo_root / AUTHORITY_ISSUANCE_CONTRACT_REL_PATH
+    schema_path = repo_root / SPT_TXN_SCHEMA_REL_PATH
+
+    for label, path in (
+        ("contrato Binder", binder_path),
+        ("contrato de emissão de autoridade", authority_path),
+        ("schema SPT-Txn Draft 2020-12", schema_path),
+    ):
+        if not path.is_file():
+            raise ValueError(f"FAIL_CLOSED: {label} ausente para sincronização B03: {path}")
+
+    binder_content = binder_path.read_text(encoding="utf-8")
+    authority_content = authority_path.read_text(encoding="utf-8")
+    schema_data = json.loads(schema_path.read_text(encoding="utf-8"))
+
+    errors: list[str] = []
+
+    try:
+        section_4_3 = _extract_section_4_3(binder_content)
+    except ValueError as exc:
+        errors.append(str(exc))
+        section_4_3 = ""
+
+    for token in REQUIRED_SPT_TXN_B03_SYNC_TOKENS:
+        if token not in section_4_3:
+            errors.append(f"Seção 4.3 sem referência obrigatória de sincronização B03: {token}")
+
+    try:
+        binder_blockers = _extract_markdown_table_rows(
+            binder_content,
+            BLOCKERS_BEGIN,
+            BLOCKERS_END,
+            "tabela de bloqueios B01..B12",
+        )
+    except ValueError as exc:
+        errors.append(str(exc))
+        binder_blockers = []
+
+    b03_row = next((row for row in binder_blockers if row and row[0].strip("`") == "B03"), None)
+    if b03_row is None or len(b03_row) < 4:
+        errors.append("linha B03 ausente ou malformada na tabela de bloqueios do contrato Binder")
+    else:
+        b03_status = b03_row[3].strip("`")
+        if b03_status != "BLOCKED":
+            errors.append(f"B03 deve permanecer em estado BLOCKED, encontrado {b03_status!r}")
+        b03_row_text = " | ".join(b03_row)
+        for token in REQUIRED_SPT_TXN_B03_SYNC_TOKENS:
+            if token not in b03_row_text:
+                errors.append(f"linha B03 sem referência obrigatória de sincronização: {token}")
+
+    for token in REQUIRED_SPT_TXN_B03_SYNC_TOKENS:
+        if token not in authority_content:
+            errors.append(
+                f"contrato de emissão de autoridade sem token sincronizado obrigatório: {token}"
+            )
+
+    try:
+        authority_blockers = _extract_markdown_table_rows(
+            authority_content,
+            BLOCKERS_BEGIN,
+            BLOCKERS_END,
+            "tabela de bloqueios AUT-B01..AUT-B08",
+        )
+    except ValueError as exc:
+        errors.append(str(exc))
+        authority_blockers = []
+
+    aut_b01_row = next(
+        (row for row in authority_blockers if row and row[0].strip("`") == "AUT-B01"),
+        None,
+    )
+    if aut_b01_row is None or len(aut_b01_row) < 5:
+        errors.append(
+            "linha AUT-B01 ausente ou malformada na tabela de bloqueios do contrato de autoridade"
+        )
+    else:
+        if aut_b01_row[2].strip("`") != "B03":
+            errors.append(
+                f"AUT-B01 deve apontar para vínculo upstream B03, encontrado {aut_b01_row[2]!r}"
+            )
+        if aut_b01_row[4].strip("`") != "BLOCKED":
+            errors.append(
+                f"AUT-B01 deve permanecer em estado BLOCKED, encontrado {aut_b01_row[4]!r}"
+            )
+
+    contract_meta = schema_data.get("x-arkhe-contract", {})
+    status_locks = contract_meta.get("status_locks", {})
+    pqc_policy = contract_meta.get("pqc_transition_policy", {})
+    if status_locks.get("SPT_TXN_BINDING") != "PROPOSED":
+        errors.append(
+            "schema SPT-Txn deve manter status_locks.SPT_TXN_BINDING='PROPOSED', "
+            f"encontrado {status_locks.get('SPT_TXN_BINDING')!r}"
+        )
+    if status_locks.get("IMPLEMENTATION") != "NOT_AUTHORIZED":
+        errors.append(
+            "schema SPT-Txn deve manter status_locks.IMPLEMENTATION='NOT_AUTHORIZED', "
+            f"encontrado {status_locks.get('IMPLEMENTATION')!r}"
+        )
+    if status_locks.get("FREEZE") != "NOT_AUTHORIZED":
+        errors.append(
+            "schema SPT-Txn deve manter status_locks.FREEZE='NOT_AUTHORIZED', "
+            f"encontrado {status_locks.get('FREEZE')!r}"
+        )
+    if pqc_policy.get("policy_id") != "AOS-PQC-TRANSITION-POLICY-v0.1":
+        errors.append(
+            "schema SPT-Txn deve referenciar AOS-PQC-TRANSITION-POLICY-v0.1, "
+            f"encontrado {pqc_policy.get('policy_id')!r}"
+        )
+    if pqc_policy.get("cutoff_date") != "2028-01-01":
+        errors.append(
+            "schema SPT-Txn deve manter pqc_transition_policy.cutoff_date='2028-01-01', "
+            f"encontrado {pqc_policy.get('cutoff_date')!r}"
+        )
+
+    if errors:
+        joined = "\n - ".join(errors)
+        raise ValueError(
+            f"FAIL_CLOSED: divergência de sincronização cruzada SPT-Txn / B03 / PQC:\n - {joined}"
+        )
+
+
 def _clone_contract_to_tmp(tmp_path: Path) -> Path:
     """Cria cópia isolada do contrato em tmp_path para testes negativos de adulteração."""
     target = tmp_path / CONTRACT_REL_PATH
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text((REPO_ROOT / CONTRACT_REL_PATH).read_text(encoding="utf-8"), encoding="utf-8")
     return target
+
+
+def _clone_sync_artifacts_to_tmp(tmp_path: Path) -> tuple[Path, Path, Path]:
+    """Cria cópia isolada dos dois contratos e do schema SPT-Txn em tmp_path."""
+    paths: list[Path] = []
+    for rel_path in (
+        CONTRACT_REL_PATH,
+        AUTHORITY_ISSUANCE_CONTRACT_REL_PATH,
+        SPT_TXN_SCHEMA_REL_PATH,
+    ):
+        target = tmp_path / rel_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text((REPO_ROOT / rel_path).read_text(encoding="utf-8"), encoding="utf-8")
+        paths.append(target)
+    return paths[0], paths[1], paths[2]
 
 
 def test_android17_binder_contract_fail_closed() -> None:
@@ -452,6 +626,76 @@ def test_android17_binder_contract_fails_closed_when_result_code_count_changes(
 
     with pytest.raises(ValueError, match="contagem inválida de códigos de resultado"):
         validate_android17_binder_identity_delegation_revocation_contract(tmp_path)
+
+
+def test_android17_binder_spt_txn_b03_cross_contract_sync_fail_closed() -> None:
+    """Teste consumidor fail-closed da sincronização Seção 4.3 / B03 entre os dois contratos."""
+    validate_spt_txn_b03_cross_contract_sync(REPO_ROOT)
+
+
+@pytest.mark.parametrize("sync_token", REQUIRED_SPT_TXN_B03_SYNC_TOKENS)
+def test_android17_binder_spt_txn_b03_sync_fails_closed_when_section_4_3_tampered(
+    tmp_path: Path,
+    sync_token: str,
+) -> None:
+    """Remover qualquer referência obrigatória da Seção 4.3 deve falhar imediatamente."""
+    binder_copy, _, _ = _clone_sync_artifacts_to_tmp(tmp_path)
+    original = binder_copy.read_text(encoding="utf-8")
+    section_4_3 = _extract_section_4_3(original)
+    tampered_section = section_4_3.replace(sync_token, "REMOVED_SYNC_TOKEN")
+    binder_copy.write_text(original.replace(section_4_3, tampered_section, 1), encoding="utf-8")
+
+    with pytest.raises(ValueError, match=re.escape(sync_token)):
+        validate_spt_txn_b03_cross_contract_sync(tmp_path)
+
+
+@pytest.mark.parametrize("sync_token", REQUIRED_SPT_TXN_B03_SYNC_TOKENS)
+def test_android17_binder_spt_txn_b03_sync_fails_closed_when_b03_row_tampered(
+    tmp_path: Path,
+    sync_token: str,
+) -> None:
+    """Remover qualquer referência obrigatória da entrada B03 deve falhar imediatamente."""
+    binder_copy, _, _ = _clone_sync_artifacts_to_tmp(tmp_path)
+    original = binder_copy.read_text(encoding="utf-8")
+    match = re.search(r"(?m)^\| `B03` \|[^\n]*$", original)
+    assert match is not None
+    b03_line = match.group(0)
+    tampered_line = b03_line.replace(sync_token, "REMOVED_SYNC_TOKEN")
+    binder_copy.write_text(original.replace(b03_line, tampered_line, 1), encoding="utf-8")
+
+    with pytest.raises(ValueError, match=re.escape(sync_token)):
+        validate_spt_txn_b03_cross_contract_sync(tmp_path)
+
+
+def test_android17_binder_spt_txn_b03_sync_fails_closed_when_authority_contract_drifts(
+    tmp_path: Path,
+) -> None:
+    """Deriva em AUT-B01 ou na decisão SPT-Txn no contrato de autoridade deve falhar fechado."""
+    _, authority_copy, _ = _clone_sync_artifacts_to_tmp(tmp_path)
+    original = authority_copy.read_text(encoding="utf-8")
+    tampered = re.sub(
+        r"(\|\s*`AUT-B01`\s*\|[^\n]*\|\s*)`BLOCKED`(\s*\|)",
+        r"\1`CLOSED`\2",
+        original,
+        count=1,
+    )
+    authority_copy.write_text(tampered, encoding="utf-8")
+
+    with pytest.raises(ValueError, match="AUT-B01"):
+        validate_spt_txn_b03_cross_contract_sync(tmp_path)
+
+
+def test_android17_binder_spt_txn_b03_sync_fails_closed_when_schema_cutoff_drifts(
+    tmp_path: Path,
+) -> None:
+    """Alterar a data de corte PQC ou a trava SPT_TXN_BINDING no schema deve falhar fechado."""
+    _, _, schema_copy = _clone_sync_artifacts_to_tmp(tmp_path)
+    schema_data = json.loads(schema_copy.read_text(encoding="utf-8"))
+    schema_data["x-arkhe-contract"]["pqc_transition_policy"]["cutoff_date"] = "2030-01-01"
+    schema_copy.write_text(json.dumps(schema_data, indent=2), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="2028-01-01"):
+        validate_spt_txn_b03_cross_contract_sync(tmp_path)
 
 
 def test_android17_binder_contract_fails_closed_when_b03_authority_crossref_removed(

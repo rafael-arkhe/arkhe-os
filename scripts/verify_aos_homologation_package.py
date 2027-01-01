@@ -44,6 +44,12 @@ from typing import Any
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError, ValidationError
 
+_SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+import verify_aos_pqc_transition_policy as pqc_policy  # noqa: E402
+
 PACKAGE_ID = "AOS-HOMOLOGATION-PACKAGE"
 PACKAGE_VERSION = "0.1.0-draft"
 CONTRACT_ID = "AOS-HOMOLOGATION-PACKAGE-v0.1"
@@ -57,6 +63,16 @@ JSON_SCHEMA_DRAFT_2020_12 = "https://json-schema.org/draft/2020-12/schema"
 
 PREF_PEI_DISCLAIMER = "PREF/PEI != prova criptográfica ou garantia formal de não-vazamento"
 G12_IDENTITY_RULE = "verifier_identity != executor_identity"
+PQC_POLICY_CONTRACT_ID = pqc_policy.CONTRACT_ID
+PQC_POLICY_SCHEMA_ID = (
+    "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+)
+PQC_CUTOFF_DATE = pqc_policy.CUTOFF_DATE
+PQC_CLOSED_SIGNATURE_PROFILES: tuple[str, ...] = (
+    "ED25519",
+    "HYBRID_ED25519_ML_DSA_65",
+    "ML_DSA_65",
+)
 
 REQUIRED_CONTRACTS: tuple[str, ...] = (
     "AOS-HW-001",
@@ -90,6 +106,9 @@ CANONICAL_VIOLATION_CODES: frozenset[str] = frozenset(
         "INCOMPLETE_CRITERIA_COVERAGE",
         "INCOMPLETE_GATE_COVERAGE",
         "UNKNOWN_FIELD_REJECTED",
+        pqc_policy.CODE_ED25519_SIGN_DISALLOWED_POST_2028,
+        pqc_policy.CODE_ED25519_VERIFY_REQUIRES_LEGACY_PROVENANCE,
+        pqc_policy.CODE_ED25519_LEGACY_PROVENANCE_POST_CUTOFF_INVALID,
     }
 )
 
@@ -106,6 +125,9 @@ EXPECTED_X_AOS_SCALARS: dict[str, str] = {
     "freeze_status": "FREEZE_NOT_AUTHORIZED",
     "pref_pei_epistemic_lock": PREF_PEI_DISCLAIMER,
     "g12_independent_verifier_rule": G12_IDENTITY_RULE,
+    "pqc_transition_policy_ref": PQC_POLICY_CONTRACT_ID,
+    "pqc_transition_policy_schema_id": PQC_POLICY_SCHEMA_ID,
+    "pqc_cutoff_date": PQC_CUTOFF_DATE,
 }
 
 EXPECTED_X_AOS_LISTS: dict[str, tuple[str, ...]] = {
@@ -117,6 +139,7 @@ EXPECTED_X_AOS_LISTS: dict[str, tuple[str, ...]] = {
     "threats": REQUIRED_THREATS,
     "test_levels": REQUIRED_TEST_LEVELS,
     "gates": REQUIRED_GATES,
+    "pqc_signature_profiles": PQC_CLOSED_SIGNATURE_PROFILES,
 }
 
 SHA256_PREFIXED_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
@@ -839,6 +862,65 @@ def verify_homologation_report(
                 )
             )
 
+    # 9. Conformidade fail-closed com AOS-PQC-TRANSITION-POLICY-v0.1 (corte 2028-01-01).
+    pqc_compliance = report.get("pqc_policy_compliance")
+    if pqc_compliance is not None:
+        if not isinstance(pqc_compliance, dict):
+            violations.append(
+                Violation(
+                    "SCHEMA_VALIDATION_FAILED",
+                    "pqc_policy_compliance deve ser um objeto JSON fechado",
+                )
+            )
+        else:
+            if pqc_compliance.get("policy_id") != PQC_POLICY_CONTRACT_ID:
+                violations.append(
+                    Violation(
+                        "SCHEMA_VALIDATION_FAILED",
+                        f"pqc_policy_compliance.policy_id deve ser {PQC_POLICY_CONTRACT_ID!r}, "
+                        f"obtido {pqc_compliance.get('policy_id')!r}",
+                    )
+                )
+            if pqc_compliance.get("cutoff_date") != PQC_CUTOFF_DATE:
+                violations.append(
+                    Violation(
+                        "SCHEMA_VALIDATION_FAILED",
+                        f"pqc_policy_compliance.cutoff_date deve ser {PQC_CUTOFF_DATE!r}, "
+                        f"obtido {pqc_compliance.get('cutoff_date')!r}",
+                    )
+                )
+            pqc_eval_payload = {
+                "signature_evaluation": {
+                    "operation": pqc_compliance.get("operation"),
+                    "signature_profile": pqc_compliance.get("signature_profile"),
+                    "evaluated_date": pqc_compliance.get("evaluated_date"),
+                    "usage_mode": pqc_compliance.get("usage_mode"),
+                    "legacy_provenance": pqc_compliance.get("legacy_provenance"),
+                    "verdict": pqc_compliance.get("policy_verdict"),
+                    "rejection_code": pqc_compliance.get("rejection_code"),
+                }
+            }
+            for pqc_violation in pqc_policy.validate_evaluation_semantics(pqc_eval_payload):
+                violations.append(Violation(pqc_violation.code, pqc_violation.message))
+
+            pqc_verdict = pqc_compliance.get("policy_verdict")
+            pqc_rejection_code = pqc_compliance.get("rejection_code")
+            if pqc_verdict == "REJECT_FAIL_CLOSED" and verdict != "REJECTED_FAIL_CLOSED":
+                rej_code = (
+                    pqc_rejection_code
+                    if isinstance(pqc_rejection_code, str)
+                    and pqc_rejection_code in pqc_policy.CANONICAL_REJECTION_CODES
+                    else "SCHEMA_VALIDATION_FAILED"
+                )
+                violations.append(
+                    Violation(
+                        rej_code,
+                        "envelope HOMOLOGATION-REPORT com pqc_policy_compliance.policy_verdict="
+                        f"REJECT_FAIL_CLOSED ({rej_code}) exige report_verdict='REJECTED_FAIL_CLOSED', "
+                        f"obtido {verdict!r}",
+                    )
+                )
+
     deduped = _dedupe_and_sort_violations(violations)
     passed = len(deduped) == 0
     return VerificationReport(
@@ -955,6 +1037,17 @@ def build_self_test_report_fixture(*, verified: bool) -> dict[str, Any]:
             "reproduction_status": "INDEPENDENTLY_REPRODUCED" if verified else "PENDING",
             "evidence_bundle_sha256": sha if verified else None,
         },
+        "pqc_policy_compliance": {
+            "policy_id": PQC_POLICY_CONTRACT_ID,
+            "cutoff_date": PQC_CUTOFF_DATE,
+            "operation": "sign",
+            "signature_profile": "HYBRID_ED25519_ML_DSA_65",
+            "evaluated_date": PQC_CUTOFF_DATE,
+            "usage_mode": "standard",
+            "legacy_provenance": None,
+            "policy_verdict": "ALLOW",
+            "rejection_code": None,
+        },
         "epistemic_boundaries": {
             "pref_pei_is_cryptographic_proof": False,
             "pref_pei_is_formal_non_leakage_guarantee": False,
@@ -1045,10 +1138,40 @@ def _make_self_test_cases() -> tuple[
     def _forbidden_substrate(doc: dict[str, Any]) -> None:
         doc["substrate"] = "Kernel Arkhe"
 
+    def _pqc_ed25519_pre_cutoff(doc: dict[str, Any]) -> None:
+        doc["pqc_policy_compliance"]["signature_profile"] = "ED25519"
+        doc["pqc_policy_compliance"]["evaluated_date"] = pqc_policy.ED25519_DEPRECATED_UNTIL
+        doc["pqc_policy_compliance"]["policy_verdict"] = "ALLOW_DEPRECATED_WINDOW"
+        doc["pqc_policy_compliance"]["rejection_code"] = None
+
+    def _pqc_ml_dsa_65_post_cutoff(doc: dict[str, Any]) -> None:
+        doc["pqc_policy_compliance"]["signature_profile"] = "ML_DSA_65"
+        doc["pqc_policy_compliance"]["evaluated_date"] = PQC_CUTOFF_DATE
+        doc["pqc_policy_compliance"]["policy_verdict"] = "ALLOW"
+        doc["pqc_policy_compliance"]["rejection_code"] = None
+
+    def _pqc_ed25519_sign_post_cutoff(doc: dict[str, Any]) -> None:
+        doc["pqc_policy_compliance"]["signature_profile"] = "ED25519"
+        doc["pqc_policy_compliance"]["operation"] = "sign"
+        doc["pqc_policy_compliance"]["evaluated_date"] = PQC_CUTOFF_DATE
+        doc["pqc_policy_compliance"]["policy_verdict"] = "ALLOW_DEPRECATED_WINDOW"
+        doc["pqc_policy_compliance"]["rejection_code"] = None
+
+    def _pqc_ed25519_verify_post_cutoff_no_provenance(doc: dict[str, Any]) -> None:
+        doc["pqc_policy_compliance"]["signature_profile"] = "ED25519"
+        doc["pqc_policy_compliance"]["operation"] = "verify"
+        doc["pqc_policy_compliance"]["evaluated_date"] = PQC_CUTOFF_DATE
+        doc["pqc_policy_compliance"]["usage_mode"] = "standard"
+        doc["pqc_policy_compliance"]["legacy_provenance"] = None
+        doc["pqc_policy_compliance"]["policy_verdict"] = "ALLOW"
+        doc["pqc_policy_compliance"]["rejection_code"] = None
+
     return (
         ("positive_draft_report", False, True, None, _noop),
         ("positive_verified_report", True, True, None, _noop),
         ("positive_explicit_rejected_report", False, True, None, _explicit_rejected),
+        ("positive_pqc_ed25519_pre_2028_cutoff", False, True, None, _pqc_ed25519_pre_cutoff),
+        ("positive_pqc_ml_dsa_65_post_2028_cutoff", True, True, None, _pqc_ml_dsa_65_post_cutoff),
         (
             "negative_g12_self_attestation",
             True,
@@ -1168,6 +1291,20 @@ def _make_self_test_cases() -> tuple[
             False,
             "FALSE_EPISTEMIC_PROMOTION",
             _forbidden_substrate,
+        ),
+        (
+            "negative_ed25519_only_sign_post_2028_cutoff",
+            True,
+            False,
+            pqc_policy.CODE_ED25519_SIGN_DISALLOWED_POST_2028,
+            _pqc_ed25519_sign_post_cutoff,
+        ),
+        (
+            "negative_ed25519_verify_post_2028_without_legacy_provenance",
+            False,
+            False,
+            pqc_policy.CODE_ED25519_VERIFY_REQUIRES_LEGACY_PROVENANCE,
+            _pqc_ed25519_verify_post_cutoff_no_provenance,
         ),
     )
 

@@ -2756,6 +2756,48 @@ def validate_wss_registry_document(registry_doc: dict[str, Any]) -> None:
             "authority_boundary.invariants.auto_https_to_wss_conversion_allowed deve ser estritamente false.",
         )
 
+    pqc_binding = registry_doc.get("pqc_transition_policy")
+    expected_pqc_fields = {
+        "policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+        "schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+        "cutoff_date": "2028-01-01",
+        "ed25519_deprecated_until": "2027-12-31",
+        "ed25519_post_cutoff_sign_status": "disallowed",
+        "ed25519_post_cutoff_verify_mode": "legacy-use",
+        "ed25519_post_cutoff_verify_requires": "legacy-provenance",
+        "closed_signature_profiles": [
+            "ED25519",
+            "HYBRID_ED25519_ML_DSA_65",
+            "ML_DSA_65",
+        ],
+        "post_cutoff_target_profiles": [
+            "HYBRID_ED25519_ML_DSA_65",
+            "ML_DSA_65",
+        ],
+        "hybrid_acceptance_policy": "BOTH_SIGNATURES_REQUIRED_FAIL_CLOSED",
+        "post_cutoff_rejection_code": "ED25519_SIGN_DISALLOWED_POST_2028",
+    }
+    if not isinstance(pqc_binding, dict):
+        raise LayerCRejectionError(
+            "WSS-INT-I01",
+            "ERR_WSS_PQC_POLICY_BINDING_INVALID",
+            "Bloco obrigatório pqc_transition_policy ausente ou inválido em AOS-WSS-ENDPOINT-REGISTRY-v0.1.json.",
+        )
+    if set(pqc_binding.keys()) != set(expected_pqc_fields.keys()):
+        raise LayerCRejectionError(
+            "WSS-INT-I01",
+            "ERR_WSS_PQC_POLICY_BINDING_INVALID",
+            "Chaves fechadas de pqc_transition_policy divergem do contrato canônico AOS-PQC-TRANSITION-POLICY-v0.1.",
+        )
+    for field_name, expected_val in expected_pqc_fields.items():
+        if pqc_binding.get(field_name) != expected_val:
+            raise LayerCRejectionError(
+                "WSS-INT-I01",
+                "ERR_WSS_PQC_POLICY_BINDING_INVALID",
+                f"pqc_transition_policy.{field_name} divergente: esperado {expected_val!r}, "
+                f"obtido {pqc_binding.get(field_name)!r}.",
+            )
+
     allowed_initial = {
         "DISCOVERED",
         "DOCUMENTED",

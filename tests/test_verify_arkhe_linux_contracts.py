@@ -270,6 +270,57 @@ def test_cli_verify_dns_manifest_accepts_valid_payload(tmp_path: Path) -> None:
             ),
             "estado=INDETERMINATE",
         ),
+        (
+            "unknown_evidence_field_rejected_by_schema",
+            lambda b: b["evidence"].__setitem__("extra_evidence_field", True),
+            "payload Boot RIM inválido",
+        ),
+        (
+            "sha1_downgrade_rim_rejected_by_schema",
+            lambda b: b.__setitem__("hash_bank", "SHA-1"),
+            "payload Boot RIM inválido",
+        ),
+        (
+            "tpm_profile_not_frozen_with_verified_state_rejected_by_schema",
+            lambda b: b.__setitem__("tpm_profile_status", "NOT_FROZEN"),
+            "payload Boot RIM inválido",
+        ),
+        (
+            "pcr_profile_draft_with_verified_state_rejected_by_schema",
+            lambda b: b.__setitem__("pcr_profile_status", "SPECIFIED_DRAFT"),
+            "payload Boot RIM inválido",
+        ),
+        (
+            "out_of_order_event_log",
+            lambda b: b["expected_event_log_entries"][1].__setitem__("sequence_index", 9),
+            "estado=REJECTED",
+        ),
+        (
+            "tampered_pcr_composite_digest",
+            lambda b: b["evidence"]["attestation_quote_envelope"].__setitem__(
+                "pcr_composite_digest_sha256", "f" * 64
+            ),
+            "estado=REJECTED",
+        ),
+        (
+            "cmdline_mismatch",
+            lambda b: b["evidence"].__setitem__(
+                "kernel_cmdline_effective", "ro quiet init=/bin/sh"
+            ),
+            "estado=REJECTED",
+        ),
+        (
+            "unverified_ak_cert_chain",
+            lambda b: b["evidence"]["attestation_quote_envelope"].__setitem__(
+                "ak_cert_chain_verified", False
+            ),
+            "estado=INDETERMINATE",
+        ),
+        (
+            "corrupted_bootloader_chain",
+            lambda b: b["evidence"].__setitem__("bootloader_chain_status", "CORRUPTED"),
+            "estado=RECOVERY_REQUIRED",
+        ),
     ],
 )
 def test_cli_verify_boot_rim_rejects_negative_mutations(
@@ -287,6 +338,17 @@ def test_cli_verify_boot_rim_rejects_negative_mutations(
     proc = _run_cli("--verify-boot-rim", str(bundle_path))
     assert proc.returncode != 0, f"Caso negativo {case_name!r} deveria falhar fechado"
     assert expected_stderr_token in proc.stderr
+
+
+def test_evaluate_boot_rim_state_rejects_replayed_nonce() -> None:
+    """Reutilizar o mesmo challenge_nonce em uma segunda avaliação deve retornar REJECTED."""
+    bundle = VERIFIER.build_synthetic_boot_rim_bundle()
+    consumed: set[str] = set()
+    assert (
+        VERIFIER.evaluate_boot_rim_state(bundle, consumed_nonces=consumed)
+        == "VERIFIED_WITHIN_SCOPE"
+    )
+    assert VERIFIER.evaluate_boot_rim_state(bundle, consumed_nonces=consumed) == "REJECTED"
 
 
 # ---------------------------------------------------------------------------

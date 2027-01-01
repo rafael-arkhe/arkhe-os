@@ -329,7 +329,7 @@ def test_cli_verifier_self_test_and_ci_wiring(tmp_path: Path) -> None:
     checks = {item["check"]: item for item in report["results"]}
     assert checks["self_test"]["status"] == "PASS"
     assert checks["locks"]["status"] == "PASS"
-    assert checks["locks"]["contracts_checked"] == 13
+    assert checks["locks"]["contracts_checked"] == 14
 
     # 3. Caminhos negativos fail-closed via subprocesso sob `-O`
     no_mode = subprocess.run(

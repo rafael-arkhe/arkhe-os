@@ -36,6 +36,11 @@ from jsonschema import Draft202012Validator
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_MD_REL_PATH = Path("docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md")
 CONTRACT_REL_PATH = CONTRACT_MD_REL_PATH
+PACKAGING_CONTRACT_REL_PATH = Path(
+    "docs/contracts/ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md"
+)
+PQC_POLICY_MD_REL_PATH = Path("docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.md")
+PQC_POLICY_SCHEMA_REL_PATH = Path("docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json")
 PCR_PROFILE_REL_PATH = Path("docs/contracts/ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md")
 KEY_CEREMONY_UKI_REL_PATH = Path("docs/contracts/ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1.md")
 AOS_PQC_POLICY_MD_REL_PATH = Path("docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.md")
@@ -180,6 +185,8 @@ VARIANT_MATRIX_BEGIN = "<!-- BEGIN: ARKHE-LINUX-VARIANT-BOOT-MATRIX -->"
 VARIANT_MATRIX_END = "<!-- END: ARKHE-LINUX-VARIANT-BOOT-MATRIX -->"
 RECOVERY_INDEP_BEGIN = "<!-- BEGIN: ARKHE-RECOVERY-INDEPENDENCE -->"
 RECOVERY_INDEP_END = "<!-- END: ARKHE-RECOVERY-INDEPENDENCE -->"
+PQC_KEY_MAPPING_BEGIN = "<!-- BEGIN: ARKHE-LINUX-PQC-KEY-MAPPING -->"
+PQC_KEY_MAPPING_END = "<!-- END: ARKHE-LINUX-PQC-KEY-MAPPING -->"
 
 AGI_DEPENDENCY_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(
@@ -1443,6 +1450,141 @@ def validate_key_ceremony_and_uki_profile_parity(repo_root: Path = REPO_ROOT) ->
             )
 
 
+def validate_aos_pqc_transition_policy_binding(repo_root: Path = REPO_ROOT) -> None:
+    """Valida vínculo normativo read-only a AOS-PQC-TRANSITION-POLICY-v0.1 em boot e packaging."""
+    pqc_md = _load_text(repo_root / PQC_POLICY_MD_REL_PATH)
+    pqc_schema = _load_json(repo_root / PQC_POLICY_SCHEMA_REL_PATH)
+    boot_md = _load_text(repo_root / CONTRACT_MD_REL_PATH)
+    packaging_md = _load_text(repo_root / PACKAGING_CONTRACT_REL_PATH)
+
+    if not pqc_md.strip():
+        raise ValueError(
+            f"FAIL_CLOSED: política PQC normativa vazia: {PQC_POLICY_MD_REL_PATH.as_posix()}"
+        )
+
+    Draft202012Validator.check_schema(pqc_schema)
+    policy_id = pqc_schema["properties"]["contract_id"]["const"]
+    transition_props = pqc_schema["properties"]["transition_policy"]["properties"]
+    cutoff_date = transition_props["cutoff_date"]["const"]
+    deprecated_until = transition_props["ed25519_deprecation_window"]["properties"][
+        "deprecated_until"
+    ]["const"]
+    deprecated_status = transition_props["ed25519_deprecation_window"]["properties"]["status"][
+        "const"
+    ]
+    post_cutoff_props = transition_props["post_cutoff_policy"]["properties"]
+    sign_status = post_cutoff_props["ed25519_sign_status"]["const"]
+    verify_mode = post_cutoff_props["ed25519_verify_mode"]["const"]
+    verify_requires = post_cutoff_props["ed25519_verify_requires"]["const"]
+    target_props = transition_props["target_profiles"]["properties"]
+    hybrid_profile = target_props["hybrid"]["properties"]["c14n_profile_id"]["const"]
+    hybrid_acceptance = target_props["hybrid"]["properties"]["acceptance_policy"]["const"]
+    pqc_only_profile = target_props["pqc_only"]["properties"]["c14n_profile_id"]["const"]
+
+    errors: list[str] = []
+    shared_required_tokens = (
+        PQC_POLICY_MD_REL_PATH.as_posix(),
+        PQC_POLICY_SCHEMA_REL_PATH.as_posix(),
+        policy_id,
+        cutoff_date,
+        deprecated_until,
+        deprecated_status,
+        sign_status,
+        verify_mode,
+        verify_requires,
+        hybrid_profile,
+        hybrid_acceptance,
+        pqc_only_profile,
+        "KEY_CEREMONY=NOT_EXECUTED",
+        "IMPLEMENTATION=NOT_AUTHORIZED",
+        "FREEZE=NOT_AUTHORIZED",
+    )
+
+    for label, doc_text in (
+        (CONTRACT_MD_REL_PATH.as_posix(), boot_md),
+        (PACKAGING_CONTRACT_REL_PATH.as_posix(), packaging_md),
+    ):
+        for token in shared_required_tokens:
+            if token not in doc_text:
+                errors.append(f"referência PQC obrigatória ausente em {label}: {token!r}")
+
+    for key_ref in ("ARKHE-ROOT-RELEASE-KEY", "ARKHE-REPOSITORY-KEY"):
+        if key_ref not in packaging_md:
+            errors.append(
+                f"chave lógica {key_ref!r} ausente no vínculo PQC de "
+                f"{PACKAGING_CONTRACT_REL_PATH.as_posix()}"
+            )
+
+    try:
+        mapping_block = _extract_block(
+            boot_md,
+            PQC_KEY_MAPPING_BEGIN,
+            PQC_KEY_MAPPING_END,
+            "ARKHE-LINUX-PQC-KEY-MAPPING",
+        )
+    except ValueError as exc:
+        errors.append(str(exc))
+    else:
+        mapped_rows: list[list[str]] = []
+        header_seen = False
+        for raw_line in mapping_block.splitlines():
+            line = raw_line.strip()
+            if not line.startswith("|"):
+                continue
+            cells = [cell.strip() for cell in line.strip("|").split("|")]
+            if not cells:
+                continue
+            if all(re.fullmatch(r":?-{3,}:?", cell) for cell in cells):
+                continue
+            if not header_seen:
+                header_seen = True
+                continue
+            mapped_rows.append(cells)
+
+        mapped_keys = tuple(row[0].strip("`") for row in mapped_rows if row)
+        if mapped_keys != REQUIRED_FIVE_KEYS:
+            errors.append(
+                "tabela de mapeamento PQC das 5 chaves diverge do conjunto fechado: "
+                f"obtido={mapped_keys!r}, esperado={REQUIRED_FIVE_KEYS!r}"
+            )
+
+        for row in mapped_rows:
+            if len(row) < 5:
+                errors.append(f"linha incompleta na tabela de mapeamento PQC: {row!r}")
+                continue
+            key_id = row[0].strip("`")
+            row_text = " | ".join(row)
+            for required_cell_token in (
+                hybrid_profile,
+                pqc_only_profile,
+                verify_mode,
+                verify_requires,
+                "KEY_CEREMONY=NOT_EXECUTED",
+                "IMPLEMENTATION=NOT_AUTHORIZED",
+            ):
+                if required_cell_token not in row_text:
+                    errors.append(
+                        f"mapeamento PQC de {key_id} sem marcador obrigatório "
+                        f"{required_cell_token!r}"
+                    )
+
+    for blocker_id in ("AL-BOOT-B04", "AL-BOOT-B06"):
+        if not re.search(
+            rf"\|\s*`{re.escape(blocker_id)}`\s*\|[^\n]*\|\s*`BLOCKED`\s*\|",
+            boot_md,
+        ):
+            errors.append(
+                f"bloqueio {blocker_id} deve permanecer BLOCKED sem documento dedicado HSM/UKI"
+            )
+
+    if errors:
+        joined = "\n - ".join(errors)
+        raise ValueError(
+            f"FAIL_CLOSED: violação de vínculo read-only AOS-PQC-TRANSITION-POLICY-v0.1:\n"
+            f" - {joined}"
+        )
+
+
 def validate_full_contract(repo_root: Path = REPO_ROOT) -> None:
     """Executa validação ponta a ponta fail-closed do contrato ARKHE-LINUX."""
     contract_md, matrix, hw_schema, boot_schema, recovery_schema, systemd_unit = load_artifacts(
@@ -1458,6 +1600,7 @@ def validate_full_contract(repo_root: Path = REPO_ROOT) -> None:
     validate_arkhe_linux_boot_integrity_contract(repo_root)
     validate_pcr_profile_and_rim_schema_parity(repo_root)
     validate_key_ceremony_and_uki_profile_parity(repo_root)
+    validate_aos_pqc_transition_policy_binding(repo_root)
 
 
 def _clone_bundle_to_tmp(tmp_path: Path) -> Path:
@@ -1492,6 +1635,11 @@ def test_arkhe_linux_boot_integrity_contract_full_parity() -> None:
 def test_arkhe_linux_boot_integrity_contract_fail_closed() -> None:
     """Teste consumidor principal: falha imediatamente se o contrato real for removido ou adulterado."""
     validate_arkhe_linux_boot_integrity_contract(REPO_ROOT)
+
+
+def test_boot_contract_references_aos_pqc_transition_policy() -> None:
+    """Teste consumidor fail-closed: valida vínculo read-only a AOS-PQC-TRANSITION-POLICY-v0.1."""
+    validate_aos_pqc_transition_policy_binding(REPO_ROOT)
 
 
 # ---------------------------------------------------------------------------
@@ -2008,3 +2156,72 @@ def test_fails_closed_when_aos_pqc_schema_drifts_from_key_ceremony_profile(tmp_p
 
     with pytest.raises(ValueError, match="paridade read-only com AOS-PQC-TRANSITION-POLICY-v0.1"):
         validate_key_ceremony_and_uki_profile_parity(tmp_path)
+
+
+def _clone_pqc_binding_bundle_to_tmp(tmp_path: Path) -> None:
+    """Copia política PQC (.md/.schema.json) e contratos de boot e empacotamento para tmp_path."""
+    for rel in (
+        PQC_POLICY_MD_REL_PATH,
+        PQC_POLICY_SCHEMA_REL_PATH,
+        CONTRACT_MD_REL_PATH,
+        PACKAGING_CONTRACT_REL_PATH,
+    ):
+        dst = tmp_path / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text((REPO_ROOT / rel).read_text(encoding="utf-8"), encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("target_rel_path", "removed_token"),
+    [
+        (CONTRACT_MD_REL_PATH, PQC_POLICY_MD_REL_PATH.as_posix()),
+        (CONTRACT_MD_REL_PATH, PQC_POLICY_SCHEMA_REL_PATH.as_posix()),
+        (PACKAGING_CONTRACT_REL_PATH, PQC_POLICY_MD_REL_PATH.as_posix()),
+        (PACKAGING_CONTRACT_REL_PATH, PQC_POLICY_SCHEMA_REL_PATH.as_posix()),
+    ],
+)
+def test_fails_closed_when_pqc_policy_reference_removed_from_boot_or_packaging_contract(
+    tmp_path: Path,
+    target_rel_path: Path,
+    removed_token: str,
+) -> None:
+    """Remover referência à política PQC (.md ou .schema.json) em boot ou packaging falha fechado."""
+    _clone_pqc_binding_bundle_to_tmp(tmp_path)
+    target = tmp_path / target_rel_path
+    original = target.read_text(encoding="utf-8")
+    tampered = original.replace(removed_token, "REMOVED_BY_PQC_TEST")
+    assert tampered != original
+    target.write_text(tampered, encoding="utf-8")
+
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_aos_pqc_transition_policy_binding(tmp_path)
+
+
+@pytest.mark.parametrize("omitted_key", REQUIRED_FIVE_KEYS)
+def test_fails_closed_when_pqc_key_mapping_omits_any_of_five_keys(
+    tmp_path: Path,
+    omitted_key: str,
+) -> None:
+    """Omitir qualquer uma das 5 chaves da tabela de mapeamento PQC deve falhar fechado."""
+    _clone_pqc_binding_bundle_to_tmp(tmp_path)
+    boot_copy = tmp_path / CONTRACT_MD_REL_PATH
+    lines = boot_copy.read_text(encoding="utf-8").splitlines()
+    filtered = [line for line in lines if not line.startswith(f"| `{omitted_key}` |")]
+    assert len(filtered) == len(lines) - 1
+    boot_copy.write_text("\n".join(filtered) + "\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_aos_pqc_transition_policy_binding(tmp_path)
+
+
+@pytest.mark.parametrize("missing_rel_path", [PQC_POLICY_MD_REL_PATH, PQC_POLICY_SCHEMA_REL_PATH])
+def test_fails_closed_when_pqc_policy_files_missing(
+    tmp_path: Path,
+    missing_rel_path: Path,
+) -> None:
+    """Ausência de AOS-PQC-TRANSITION-POLICY-v0.1.md ou .schema.json deve falhar fechado."""
+    _clone_pqc_binding_bundle_to_tmp(tmp_path)
+    (tmp_path / missing_rel_path).unlink()
+
+    with pytest.raises(FileNotFoundError, match="FAIL_CLOSED"):
+        validate_aos_pqc_transition_policy_binding(tmp_path)

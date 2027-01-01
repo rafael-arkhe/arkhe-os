@@ -10,13 +10,13 @@
 > - **Manifesto de Integridade de Referência (RIM) Associado:** `docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md` (`ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1`) e `docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json`
 > - **Perfil de PCR Associado (`SPECIFIED_DRAFT`):** `docs/contracts/ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md` (`ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1`, mantendo `TPM_PROFILE=NOT_FROZEN` e `FREEZE=NOT_AUTHORIZED`)
 > - **Perfil de Cerimônia de Chaves e UKI Associado (`SPECIFIED_DRAFT`):** `docs/contracts/ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1.md` (`ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1`, mantendo `KEY_CEREMONY=NOT_EXECUTED`, `TRUST_ANCHORS=NOT_SELECTED` e `UKI_PROFILE=SPECIFIED_DRAFT`)
-> - **Política de Transição PQC Associada (*Read-Only*):** `docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.md` e `docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json` (`AOS-PQC-TRANSITION-POLICY-v0.1`, consumida exclusivamente em modo somente leitura)
 > - **Versão:** `v0.1.0 · Normative Draft`
 > - **Repositório Canônico:** `rafael-arkhe/arkhe-os`
 > - **Substrato Oficial (`§2.4`):** `ARKHE-OS / LINUX-KERNEL-SUBSTRATE` (`seL4` permanece apenas referência de pesquisa futura em `AOS-MICROKERNEL`, fora do escopo `v0.1`)
 > - **Estado Normativo Obrigatório:** `SPECIFIED_DRAFT` (`CONTRACT=SPECIFIED_DRAFT`, `NORMATIVE_DRAFT`)
 > - **Separação Arquitetural Obrigatória:** `Boot verification ≠ Measured boot ≠ Remote attestation`
 > - **Política de Consumo de Schemas Canônicos:** `READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS` (`docs/contracts/AOS-HW-001.schema.json`, `docs/contracts/AOS-BOOT-001.schema.json`, `docs/contracts/AOS-RECOVERY-001.schema.json`)
+> - **Política de Transição PQC Associada (*Read-Only*):** `docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.md` (`AOS-PQC-TRANSITION-POLICY-v0.1`) e `docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json` (consumo *read-only*, estritamente aditivo, preservando `KEY_CEREMONY=NOT_EXECUTED`, `TRUST_ANCHORS=NOT_SELECTED`, `IMPLEMENTATION=NOT_AUTHORIZED` e `FREEZE=NOT_AUTHORIZED`)
 > - **Referência de Unidade *Systemd* (*Read-Only*):** `packaging/arkhe-os/etc/systemd/system/arkhe-boot-verify.service` (`/usr/bin/arkhe-verify --boot-check`)
 > - **Escopo desta Versão:** Especificação estritamente documental e contratual em modo *fail-closed*. Não gera `.config` de kernel, imagem ISO, instalador, scripts de build nem customização de kernel, e não autoriza implementação operacional, homologação ou congelamento (*freeze*).
 
@@ -265,6 +265,27 @@ Em paridade com `docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json`, os 
 | `RECOVERY_SIGNING_KEY` | Assinatura exclusiva da imagem e mídia externa de **`ARKHE-RECOVERY`**. | HSM isolado (domínio distinto da chave de runtime) | Revogação independente em `dbx` + validação obrigatória em `recovery_media.signature_verified` |
 
 **Transição Criptográfica e PQC:** a especificação consome em modo estritamente *read-only* a política normativa **`AOS-PQC-TRANSITION-POLICY-v0.1`** (`docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.md` e `docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json`), prevendo compatibilidade com perfis híbridos (`Ed25519 + ML-DSA-65`) e assinatura pós-quântica baseada em `FIPS 204` (`ML-DSA`) em coordenação com `AK-PD-06`, `AOS-AUTH-001` e o perfil dedicado `docs/contracts/ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1.md` (`ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1`), sem duplicar regras PQC e sem pré-selecionar algoritmos ou âncoras concretas antes da aprovação dos gates `G0–G1`.
+
+#### 5.2.3 Vínculo *Read-Only* e Mapeamento das 5 Chaves para `AOS-PQC-TRANSITION-POLICY-v0.1`
+
+Este contrato estabelece vínculo normativo **estritamente *read-only* e aditivo** com `docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.md` (`AOS-PQC-TRANSITION-POLICY-v0.1`) e seu schema fechado `docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json` (JSON Schema Draft 2020-12), sem mutar nenhum schema canônico (`READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS`). Sob a janela normativa do `NIST Catalog v0.1.0`:
+
+- `Ed25519` (`ED25519`) isolado permanece em estado **`deprecated`** até **`2027-12-31`**;
+- a partir da data de corte **`2028-01-01`**, `Ed25519` isolado torna-se **`disallowed`** para `sign` (`REJECT_FAIL_CLOSED`, código `ED25519_SIGN_DISALLOWED_POST_2028`);
+- a operação `verify` pós-corte de artefatos legados em `Ed25519` isolado restringe-se exclusivamente a **`legacy-use`** acompanhado de **`legacy-provenance`** verificável com emissão pré-corte (`origin_signed_date < 2028-01-01`);
+- os perfis alvo autorizados pré e pós-corte são **`HYBRID_ED25519_ML_DSA_65`** (`Ed25519 + ML-DSA-65`, política `BOTH_SIGNATURES_REQUIRED_FAIL_CLOSED`) e **`ML_DSA_65`** (`ML-DSA-65 (FIPS 204)`).
+
+<!-- BEGIN: ARKHE-LINUX-PQC-KEY-MAPPING -->
+| Chave Lógica (`key_id`) | Janela Pré-Corte (`<= 2027-12-31`) | Perfil Alvo Pós-Corte `sign` (`>= 2028-01-01`) | Verificação Pós-Corte `verify` Legado (`>= 2028-01-01`) | Travas e Pendências Preservadas |
+| --- | --- | --- | --- | --- |
+| `ARKHE-ROOT-RELEASE-KEY` | `ED25519` (`deprecated` em transição controlada) ou `HYBRID_ED25519_ML_DSA_65` | `HYBRID_ED25519_ML_DSA_65` (`BOTH_SIGNATURES_REQUIRED_FAIL_CLOSED`) ou `ML_DSA_65` (`FIPS 204`); `ED25519` isolado `disallowed` (`ED25519_SIGN_DISALLOWED_POST_2028`) | Exclusivamente `legacy-use` com `legacy-provenance` pré-corte (`origin_signed_date < 2028-01-01`) | `KEY_CEREMONY=NOT_EXECUTED`, `TRUST_ANCHORS=NOT_SELECTED`, `IMPLEMENTATION=NOT_AUTHORIZED`, `AL-BOOT-B04` (`BLOCKED`) |
+| `ARKHE-BOOT-SIGNING-KEY` | `ED25519` (`deprecated`) ou `HYBRID_ED25519_ML_DSA_65` em metadados/envelopes de boot (respeitada compatibilidade UEFI Secure Boot/PE-COFF) | `HYBRID_ED25519_ML_DSA_65` (`BOTH_SIGNATURES_REQUIRED_FAIL_CLOSED`) ou `ML_DSA_65` (`FIPS 204`) em envelopes Arkhe-OS; `ED25519` isolado `disallowed` | Exclusivamente `legacy-use` com `legacy-provenance` pré-corte (`origin_signed_date < 2028-01-01`) | `KEY_CEREMONY=NOT_EXECUTED`, `UKI_PROFILE=PROPOSED`, `IMPLEMENTATION=NOT_AUTHORIZED`, `AL-BOOT-B04` / `AL-BOOT-B06` (`BLOCKED`) |
+| `ARKHE-RECOVERY-SIGNING-KEY` | `ED25519` (`deprecated`) ou `HYBRID_ED25519_ML_DSA_65` no domínio isolado de mídia/imagem `ARKHE-RECOVERY` | `HYBRID_ED25519_ML_DSA_65` (`BOTH_SIGNATURES_REQUIRED_FAIL_CLOSED`) ou `ML_DSA_65` (`FIPS 204`); `ED25519` isolado `disallowed` | Exclusivamente `legacy-use` com `legacy-provenance` pré-corte (`origin_signed_date < 2028-01-01`) para mídia histórica não revogada | `KEY_CEREMONY=NOT_EXECUTED`, `RECOVERY=NOT_IMPLEMENTED`, `IMPLEMENTATION=NOT_AUTHORIZED`, `AL-BOOT-B04` / `AL-BOOT-B10` (`BLOCKED`) |
+| `ARKHE-REPOSITORY-KEY` | `ED25519` (`deprecated`) ou `HYBRID_ED25519_ML_DSA_65` para metadados/proveniência de `packages.arkhe.computer` (em paridade com `ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md`) | `HYBRID_ED25519_ML_DSA_65` (`BOTH_SIGNATURES_REQUIRED_FAIL_CLOSED`) ou `ML_DSA_65` (`FIPS 204`); `ED25519` isolado `disallowed` (`ED25519_SIGN_DISALLOWED_POST_2028`) | Exclusivamente `legacy-use` com `legacy-provenance` pré-corte (`origin_signed_date < 2028-01-01`) | `KEY_CEREMONY=NOT_EXECUTED`, `IMPLEMENTATION=NOT_AUTHORIZED`, `AL-BOOT-B04` (`BLOCKED`) |
+| `ARKHE-ATTESTATION-AK` | `Quote` TPM 2.0 na camada de hardware + envelope de verificação/atestação Arkhe-OS sob `ED25519` (`deprecated`) ou `HYBRID_ED25519_ML_DSA_65` (sem alegar PQC nativo em silício TPM 2.0 não homologado) | `HYBRID_ED25519_ML_DSA_65` (`BOTH_SIGNATURES_REQUIRED_FAIL_CLOSED`) ou `ML_DSA_65` (`FIPS 204`) nos envelopes de atestação/verificação Arkhe-OS; `ED25519` isolado `disallowed` | Exclusivamente `legacy-use` com `legacy-provenance` pré-corte (`origin_signed_date < 2028-01-01`) | `KEY_CEREMONY=NOT_EXECUTED`, `ATTESTATION=NOT_IMPLEMENTED`, `IMPLEMENTATION=NOT_AUTHORIZED`, `AL-BOOT-B04` / `AL-BOOT-B08` (`BLOCKED`) |
+<!-- END: ARKHE-LINUX-PQC-KEY-MAPPING -->
+
+> **Limitação Explícita de Escopo (*Fail-Closed*):** este vínculo *read-only* a `docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.md` e `docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json` preserva integralmente `KEY_CEREMONY=NOT_EXECUTED`, `TRUST_ANCHORS=NOT_SELECTED`, `IMPLEMENTATION=NOT_AUTHORIZED` e `FREEZE=NOT_AUTHORIZED`, e **mantém `AL-BOOT-B04` (cerimônia HSM/offline das 5 chaves), `AL-BOOT-B06` (perfil técnico dedicado da UKI) e `LBI-B03` em estado `BLOCKED`**, sem documento dedicado de cerimônia HSM/UKI nesta etapa.
 
 ### 5.3 UKI Integrity (`UKI_PROFILE=PROPOSED`)
 

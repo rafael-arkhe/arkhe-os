@@ -11,6 +11,7 @@ on:
     branches:
       - main
     paths:
+      - 'docs/ARKHE-AGI-GO-V0.1-BASELINE.md'
       - 'docs/contracts/**'
       - 'docs/contracts/AOS-PQC-TRANSITION-POLICY-*'
       # Prefixo '**/device/arkhe/**' casa 'device/arkhe/**' na raiz do repositório e evita
@@ -50,6 +51,7 @@ on:
       - '.github/workflows/contracts-guard.yml'
   pull_request:
     paths:
+      - 'docs/ARKHE-AGI-GO-V0.1-BASELINE.md'
       - 'docs/contracts/**'
       - 'docs/contracts/AOS-PQC-TRANSITION-POLICY-*'
       - '**/device/arkhe/**'
@@ -180,6 +182,9 @@ jobs:
 
       - name: Run Windows 11 CI guard and cross-contract parity under python3 -O (fail-closed)
         run: python3 -O -m pytest tests/test_windows11_ci_guard.py tests/test_windows11_cross_contract_parity.py -q
+
+      - name: Run UCF semantic arbitration contract suite under python3 -O (fail-closed)
+        run: python3 -O -m pytest tests/test_ucf_semantic_arbitration_contract.py -q
 
   aos-json-c14n-ucf-guard:
     name: AOS-JSON-C14N-1 & UCF Conformance Gate (Rust + Python)

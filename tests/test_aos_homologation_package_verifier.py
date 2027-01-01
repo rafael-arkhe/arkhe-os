@@ -612,3 +612,102 @@ def test_rejects_ed25519_only_homologation_report_post_2028_cutoff(tmp_path: Pat
         "HYBRID_ED25519_ML_DSA_65",
         "ML_DSA_65",
     ]
+
+
+POST_G0_SCRIPT_PATH = REPO_ROOT / "scripts/verify_aos_post_g0_fixtures.py"
+POST_G0_CORPUS_PATH = REPO_ROOT / "docs/contracts/fixtures/aos-post-g0-fixtures-v0.1.json"
+CORE_G0_CONTRACTS: frozenset[str] = frozenset(
+    {"AOS-AUTH-001", "AOS-EFFECT-001", "AOS-RECOVERY-001"}
+)
+
+
+def _run_post_g0_cli_optimized(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-O", str(POST_G0_SCRIPT_PATH), *args],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_post_g0_cli_cross_validation_matches_homologation_catalog() -> None:
+    """Teste consumidor obrigatório: falha se o corpus ou verificador pós-G0 forem removidos."""
+    assert POST_G0_SCRIPT_PATH.is_file(), "scripts/verify_aos_post_g0_fixtures.py ausente"
+    assert POST_G0_CORPUS_PATH.is_file(), (
+        "docs/contracts/fixtures/aos-post-g0-fixtures-v0.1.json ausente"
+    )
+
+    run1 = _run_post_g0_cli_optimized("--self-test", "--json")
+    run2 = _run_post_g0_cli_optimized("--self-test", "--json")
+    assert run1.returncode == 0, run1.stderr
+    assert run2.returncode == 0, run2.stderr
+    assert run1.stdout == run2.stdout
+
+    payload = json.loads(run1.stdout)
+    assert payload["passed"] is True
+    assert payload["status"] == "VERIFIED_SELF_TEST"
+    assert payload["mode"] == "self_test"
+    assert payload["violations"] == []
+    assert payload["substrate"] == verifier.CANONICAL_SUBSTRATE
+    assert payload["pref_pei_epistemic_lock"] == verifier.PREF_PEI_DISCLAIMER
+    assert payload["corpus_sha256"].startswith("sha256:")
+
+    expected_post_g0_contracts = [
+        cid for cid in verifier.REQUIRED_CONTRACTS if cid not in CORE_G0_CONTRACTS
+    ]
+    assert len(expected_post_g0_contracts) == 8
+    assert payload["contracts_verified"] == expected_post_g0_contracts
+    assert sorted(payload["schema_sha256"].keys()) == sorted(expected_post_g0_contracts)
+    assert payload["fixture_catalog"] == list(verifier.REQUIRED_FIXTURES)
+
+    coverage = payload["coverage_summary"]
+    assert coverage["contracts_count"] == 8
+    assert coverage["fixtures_expected_count"] == 40
+    assert coverage["fixtures_covered_count"] == 40
+    assert coverage["cases_positive"] > 0
+    assert coverage["cases_negative"] > 0
+    assert coverage["cases_total"] == coverage["cases_positive"] + coverage["cases_negative"]
+
+    self_test = payload["self_test_summary"]
+    assert self_test["corpus_verified"] is True
+    assert self_test["cases_failed"] == 0
+    assert self_test["cases_total"] >= 8
+    assert self_test["cases_passed"] == self_test["cases_total"]
+
+    workflow_text = WORKFLOW_PATH.read_text(encoding="utf-8")
+    assert "scripts/verify_aos_post_g0_fixtures.py" in workflow_text
+    assert "python3 -O scripts/verify_aos_post_g0_fixtures.py --self-test --json" in workflow_text
+
+
+def test_post_g0_cli_rejects_missing_bom_duplicate_keys_and_tampered_corpus(
+    tmp_path: Path,
+) -> None:
+    missing = tmp_path / "missing.json"
+    proc_missing = _run_post_g0_cli_optimized("--corpus", str(missing), "--json")
+    assert proc_missing.returncode == 1
+    assert json.loads(proc_missing.stdout)["passed"] is False
+
+    bom_path = tmp_path / "bom.json"
+    bom_path.write_bytes(b"\xef\xbb\xbf{}")
+    proc_bom = _run_post_g0_cli_optimized("--corpus", str(bom_path), "--json")
+    assert proc_bom.returncode == 1
+    bom_codes = {item["code"] for item in json.loads(proc_bom.stdout)["violations"]}
+    assert "STRICT_JSON_VIOLATION" in bom_codes
+
+    dup_path = tmp_path / "dup.json"
+    dup_path.write_text('{"corpus_id": "a", "corpus_id": "b"}', encoding="utf-8")
+    proc_dup = _run_post_g0_cli_optimized("--corpus", str(dup_path), "--json")
+    assert proc_dup.returncode == 1
+    dup_codes = {item["code"] for item in json.loads(proc_dup.stdout)["violations"]}
+    assert "STRICT_JSON_VIOLATION" in dup_codes
+
+    tampered = json.loads(POST_G0_CORPUS_PATH.read_text(encoding="utf-8"))
+    tampered["cases"][0]["expected_valid"] = not tampered["cases"][0]["expected_valid"]
+    tampered_path = tmp_path / "tampered.json"
+    tampered_path.write_text(json.dumps(tampered, indent=2), encoding="utf-8")
+    proc_tampered = _run_post_g0_cli_optimized("--corpus", str(tampered_path), "--json")
+    assert proc_tampered.returncode == 1
+    tampered_payload = json.loads(proc_tampered.stdout)
+    assert tampered_payload["passed"] is False
+    assert tampered_payload["status"] == "REJECTED_FAIL_CLOSED"

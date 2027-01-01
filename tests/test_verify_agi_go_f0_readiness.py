@@ -6,8 +6,11 @@ Compatível com `python3 -O -m unittest tests/test_verify_agi_go_f0_readiness.py
 - valida a paridade da trava epistêmica em `docs/ARKHE-AGI-GO-V0.1-BASELINE.md` e
   `docs/contracts/agi-go-adversarial-matrix-v0.1.json` + ausência de arquivos `.go`;
 - valida o inventário e hashes `sha256:` dos `required_artifacts` de `AGI-GO-B01..B05`
-  em `OPEN (BLOCKING)` com `evidence_status == "NOT_COLLECTED"`;
-- valida determinismo JSON (`sort_keys=True`), contrato de revisão independente
+  e a guarda fail-closed contra promoção prematura em todo o conjunto `AGI-GO-B01..B18`
+  (`OPEN (BLOCKING)`, `evidence_status == "NOT_COLLECTED"`, `evidence_ref is None`);
+- valida determinismo JSON (`sort_keys=True`), invariância de `report_digest` entre
+  diretórios `repo_root` distintos, tratamento fail-closed estruturado
+  (`DEPENDENCY_MISSING`) na ausência de `jsonschema`, contrato de revisão independente
   (`verifier_identity != executor_identity`, `D-004`/`AGI-GO-I09`), ausência de `assert`
   no verificador e fiação obrigatória em `.github/workflows/contracts-guard.yml`.
 """
@@ -15,6 +18,8 @@ Compatível com `python3 -O -m unittest tests/test_verify_agi_go_f0_readiness.py
 from __future__ import annotations
 
 import ast
+import contextlib
+import io
 import json
 import re
 import shutil
@@ -23,6 +28,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS_DIR = REPO_ROOT / "scripts"
@@ -240,6 +246,108 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
             self.assertFalse(report.passed)
             codes = {v.code for v in report.violations}
             self.assertIn("REQUIRED_ARTIFACT_MISSING", codes)
+
+    def test_report_digest_is_invariant_across_distinct_repo_roots(self) -> None:
+        with tempfile.TemporaryDirectory() as parent_dir:
+            root_a = Path(parent_dir) / "workspace_a"
+            root_b = Path(parent_dir) / "workspace_b"
+            root_a.mkdir()
+            root_b.mkdir()
+            verifier._stage_minimal_f0_workspace(REPO_ROOT, root_a)
+            verifier._stage_minimal_f0_workspace(REPO_ROOT, root_b)
+
+            proc_a = _run_cli_optimized("--repo-root", str(root_a), "--json")
+            proc_b = _run_cli_optimized("--repo-root", str(root_b), "--json")
+            self.assertEqual(proc_a.returncode, 0, proc_a.stderr)
+            self.assertEqual(proc_b.returncode, 0, proc_b.stderr)
+
+            payload_a = json.loads(proc_a.stdout)
+            payload_b = json.loads(proc_b.stdout)
+            self.assertNotEqual(payload_a["repo_root"], payload_b["repo_root"])
+            self.assertRegex(payload_a["report_digest"], SHA256_PREFIXED_RE)
+            self.assertEqual(
+                payload_a["report_digest"],
+                payload_b["report_digest"],
+                "report_digest deve ser invariante ao caminho local repo_root",
+            )
+
+    def test_rejects_premature_promotion_and_inventory_drift_for_b06_to_b18(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = self._stage_clean_workspace(tmp_dir)
+            matrix_path = tmp_root / verifier.ADVERSARIAL_MATRIX_REL
+            doc = json.loads(matrix_path.read_text(encoding="utf-8"))
+            for entry in doc["blockers"]:
+                if entry.get("id") == "AGI-GO-B06":
+                    entry["status"] = "CLOSED_VERIFIED"
+                    break
+            matrix_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+            report = verifier.verify_f0_readiness(tmp_root)
+            self.assertFalse(report.passed)
+            codes = {v.code for v in report.violations}
+            self.assertIn("BLOCKER_PREMATURE_PROMOTION", codes)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = self._stage_clean_workspace(tmp_dir)
+            matrix_path = tmp_root / verifier.ADVERSARIAL_MATRIX_REL
+            doc = json.loads(matrix_path.read_text(encoding="utf-8"))
+            for entry in doc["blockers"]:
+                if entry.get("id") == "AGI-GO-B18":
+                    entry["evidence_status"] = "COLLECTED"
+                    entry["evidence_ref"] = "evidence/agi-go/premature.json"
+                    break
+            matrix_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+            report = verifier.verify_f0_readiness(tmp_root)
+            self.assertFalse(report.passed)
+            codes = {v.code for v in report.violations}
+            self.assertIn("BLOCKER_PREMATURE_PROMOTION", codes)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = self._stage_clean_workspace(tmp_dir)
+            matrix_path = tmp_root / verifier.ADVERSARIAL_MATRIX_REL
+            doc = json.loads(matrix_path.read_text(encoding="utf-8"))
+            doc["blockers"] = [
+                entry for entry in doc["blockers"] if entry.get("id") != "AGI-GO-B06"
+            ]
+            matrix_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+            report = verifier.verify_f0_readiness(tmp_root)
+            self.assertFalse(report.passed)
+            codes = {v.code for v in report.violations}
+            self.assertIn("BLOCKER_INVENTORY_MISMATCH", codes)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = self._stage_clean_workspace(tmp_dir)
+            matrix_path = tmp_root / verifier.ADVERSARIAL_MATRIX_REL
+            doc = json.loads(matrix_path.read_text(encoding="utf-8"))
+            extra = dict(doc["blockers"][-1])
+            extra["id"] = "AGI-GO-B19"
+            doc["blockers"].append(extra)
+            matrix_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+            report = verifier.verify_f0_readiness(tmp_root)
+            self.assertFalse(report.passed)
+            codes = {v.code for v in report.violations}
+            self.assertIn("BLOCKER_INVENTORY_MISMATCH", codes)
+
+    def test_missing_jsonschema_fails_closed_with_dependency_missing_json(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = self._stage_clean_workspace(tmp_dir)
+            with (
+                mock.patch.object(verifier, "_HAS_JSONSCHEMA", False),
+                mock.patch.object(verifier, "Draft202012Validator", None),
+            ):
+                for cli_args in (
+                    ["--repo-root", str(tmp_root), "--json"],
+                    ["--repo-root", str(tmp_root), "--self-test", "--json"],
+                ):
+                    buf = io.StringIO()
+                    with contextlib.redirect_stdout(buf):
+                        rc = verifier.main(cli_args)
+                    self.assertEqual(rc, 1)
+                    payload = json.loads(buf.getvalue())
+                    self.assertFalse(payload["passed"])
+                    self.assertEqual(payload["status"], "REJECTED_FAIL_CLOSED")
+                    self.assertRegex(payload["report_digest"], SHA256_PREFIXED_RE)
+                    codes = {v["code"] for v in payload["violations"]}
+                    self.assertIn("DEPENDENCY_MISSING", codes)
 
     def test_contracts_guard_workflow_wires_verifier_and_unittest_suite(self) -> None:
         workflow = WORKFLOW_PATH.read_text(encoding="utf-8")

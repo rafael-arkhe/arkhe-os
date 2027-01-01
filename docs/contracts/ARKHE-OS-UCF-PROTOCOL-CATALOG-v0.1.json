@@ -8526,13 +8526,13 @@
         "effect_contract_ref": "AOS-EFFECT-001",
         "ack_is_verified": false,
         "timeout_state": "UNCONFIRMED",
-        "semantics": "Perfil de finalização específico de Modbus TCP para 'Leitura/escrita de registradores': ACKNOWLEDGED nunca promove automaticamente para VERIFIED ou COMPLETED; conclusão exige verificação independente conforme AOS-EFFECT-001."
+        "semantics": "Perfil de finalização específico de Modbus TCP para 'Leitura/escrita de registradores': ACKNOWLEDGED nunca promove automaticamente para VERIFIED ou COMPLETED; conclusão exige verificação independente conforme AOS-EFFECT-001. No perfil Modbus AUDP ↔ RTU (doi:10.3390/s25133861, A_max = 2, trust = NO_ANCHOR, UCF-I30 / UCF-I35), não confere autenticidade, proteção contra spoofing/replay nem estado FINALIZED para efeitos R3/R4."
       },
       "failure_semantics": {
         "recovery_contract_ref": "AOS-RECOVERY-001",
         "blind_retry_permitted": false,
         "timeout_proves_failure": false,
-        "behavior": "Em timeout, desconexão ou falha ambígua em Modbus TCP, o efeito permanece UNCONFIRMED até reconciliação explícita conforme AOS-RECOVERY-001; reconexão ou retry cego nunca comprovam falha da operação anterior."
+        "behavior": "Em timeout, desconexão ou falha ambígua em Modbus TCP, o efeito permanece UNCONFIRMED até reconciliação explícita conforme AOS-RECOVERY-001; reconexão ou retry cego nunca comprovam falha da operação anterior. Modbus AUDP ↔ RTU (UDP + CRC-16 + Transaction ID 16-bit + exponential backoff A_max = 2, doi:10.3390/s25133861) mitiga corrupção acidental e respostas tardias sem alterar trust = NO_ANCHOR (UCF-I35)."
       },
       "homologation_profile": {
         "required_stages": [
@@ -8565,13 +8565,13 @@
       "dependencies": [
         "UCF-NET-001"
       ],
-      "known_limitations": "Operação típica 'Leitura/escrita de registradores' (Aplicação industrial); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Adaptadores OT devem iniciar exclusivamente em modo de observação (leitura).",
+      "known_limitations": "Operação típica 'Leitura/escrita de registradores' (Aplicação industrial); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Adaptadores OT devem iniciar exclusivamente em modo de observação (leitura). Perfil de referência Modbus AUDP ↔ RTU (UDP + CRC-16 + Transaction ID 16-bit + exponential backoff A_max = 2; Zhao et al., Sensors 2025, 25(13), 3861, doi:10.3390/s25133861; trava epistêmica UCF-I30 / UCF-I35): mitiga corrupção acidental e respostas tardias, mas não confere autenticidade (trust = NO_ANCHOR), proteção contra spoofing/replay nem estado FINALIZED para efeitos R3/R4.",
       "documentary_state": "PROFILE_SPECIFIED",
       "conformance_state": "DISCOVERED",
       "psd_ref": {
         "psd_id": "PSDL-T032",
         "psd_version": "0.1.0",
-        "declaration_digest": "sha256:aa8bfa12f0b765eb18ea177f759add5974fe547165c38d6e548bc80b3545f700"
+        "declaration_digest": "sha256:0a5c9e47c8249bb5731fee6b8124b3b479d289c34c439c6378cc8ffa46d64928"
       },
       "homologation_evidence": {
         "achieved_stage": "H0",
@@ -8581,7 +8581,7 @@
           "EV-H-13"
         ],
         "artifact_ref": "psdl://PSDL-T032@0.1.0#UCF-OT-002/H0",
-        "artifact_digest": "sha256:aa8bfa12f0b765eb18ea177f759add5974fe547165c38d6e548bc80b3545f700"
+        "artifact_digest": "sha256:0a5c9e47c8249bb5731fee6b8124b3b479d289c34c439c6378cc8ffa46d64928"
       }
     },
     {
@@ -8610,13 +8610,13 @@
         "effect_contract_ref": "AOS-EFFECT-001",
         "ack_is_verified": false,
         "timeout_state": "UNCONFIRMED",
-        "semantics": "Perfil de finalização específico de Modbus RTU para 'Leitura/escrita': ACKNOWLEDGED nunca promove automaticamente para VERIFIED ou COMPLETED; conclusão exige verificação independente conforme AOS-EFFECT-001."
+        "semantics": "Perfil de finalização específico de Modbus RTU para 'Leitura/escrita': ACKNOWLEDGED nunca promove automaticamente para VERIFIED ou COMPLETED; conclusão exige verificação independente conforme AOS-EFFECT-001. No perfil Modbus AUDP ↔ RTU (doi:10.3390/s25133861, A_max = 2, trust = NO_ANCHOR, UCF-I30 / UCF-I35), não confere autenticidade, proteção contra spoofing/replay nem estado FINALIZED para efeitos R3/R4."
       },
       "failure_semantics": {
         "recovery_contract_ref": "AOS-RECOVERY-001",
         "blind_retry_permitted": false,
         "timeout_proves_failure": false,
-        "behavior": "Em timeout, desconexão ou falha ambígua em Modbus RTU, o efeito permanece UNCONFIRMED até reconciliação explícita conforme AOS-RECOVERY-001; reconexão ou retry cego nunca comprovam falha da operação anterior."
+        "behavior": "Em timeout, desconexão ou falha ambígua em Modbus RTU, o efeito permanece UNCONFIRMED até reconciliação explícita conforme AOS-RECOVERY-001; reconexão ou retry cego nunca comprovam falha da operação anterior. Modbus AUDP ↔ RTU (UDP + CRC-16 + Transaction ID 16-bit + exponential backoff A_max = 2, doi:10.3390/s25133861) mitiga corrupção acidental e respostas tardias sem alterar trust = NO_ANCHOR (UCF-I35)."
       },
       "homologation_profile": {
         "required_stages": [
@@ -8649,13 +8649,13 @@
       "dependencies": [
         "RS-485/Serial"
       ],
-      "known_limitations": "Operação típica 'Leitura/escrita' (Protocolo serial industrial); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Adaptadores OT devem iniciar exclusivamente em modo de observação (leitura).",
+      "known_limitations": "Operação típica 'Leitura/escrita' (Protocolo serial industrial); inclusão no catálogo não autoriza implementação nem homologação. Identidade de protocolo não equivale a ArkheAuthority e ACK de transporte ou aplicação não comprova efeito concluído. Adaptadores OT devem iniciar exclusivamente em modo de observação (leitura). Perfil de referência Modbus AUDP ↔ RTU (UDP + CRC-16 + Transaction ID 16-bit + exponential backoff A_max = 2; Zhao et al., Sensors 2025, 25(13), 3861, doi:10.3390/s25133861; trava epistêmica UCF-I30 / UCF-I35): mitiga corrupção acidental e respostas tardias, mas não confere autenticidade (trust = NO_ANCHOR), proteção contra spoofing/replay nem estado FINALIZED para efeitos R3/R4.",
       "documentary_state": "PROFILE_SPECIFIED",
       "conformance_state": "DISCOVERED",
       "psd_ref": {
         "psd_id": "PSDL-T033",
         "psd_version": "0.1.0",
-        "declaration_digest": "sha256:37e5f76980e90954189866cdbe5712b7f0c79f279587fce7bed228219637ee2f"
+        "declaration_digest": "sha256:2d3d1600a56e30273850b143399538c08ecf209bdd50b9b9a6a90b305c15f8ef"
       },
       "homologation_evidence": {
         "achieved_stage": "H0",
@@ -8665,7 +8665,7 @@
           "EV-H-13"
         ],
         "artifact_ref": "psdl://PSDL-T033@0.1.0#UCF-OT-003/H0",
-        "artifact_digest": "sha256:37e5f76980e90954189866cdbe5712b7f0c79f279587fce7bed228219637ee2f"
+        "artifact_digest": "sha256:2d3d1600a56e30273850b143399538c08ecf209bdd50b9b9a6a90b305c15f8ef"
       }
     },
     {

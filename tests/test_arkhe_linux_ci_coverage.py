@@ -14,11 +14,13 @@ from __future__ import annotations
 
 import ast
 import fnmatch
+import importlib.util
 import json
 import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TESTS_DIR = REPO_ROOT / "tests"
@@ -33,6 +35,18 @@ ARKHE_LINUX_CI_PATTERN = "test_arkhe_linux*.py"
 ARKHE_LINUX_WORKFLOW_PATH_GLOB = "tests/test_arkhe_linux*.py"
 PACKAGING_WORKFLOW_PATH_GLOB = "packaging/**"
 PACKAGING_CONTRACT_SUITE_REL_PATH = "tests/test_arkhe_linux_packaging_supply_chain_contract.py"
+
+
+def _load_arkhe_linux_verifier_module() -> Any:
+    """Importa dinamicamente `tools/scripts/verify_arkhe_linux_contracts.py`."""
+    spec = importlib.util.spec_from_file_location(
+        "verify_arkhe_linux_contracts", ARKHE_LINUX_CLI_VERIFIER
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["verify_arkhe_linux_contracts"] = module
+    spec.loader.exec_module(module)
+    return module
 
 
 def _discover_arkhe_linux_suites_on_disk() -> list[str]:
@@ -329,7 +343,21 @@ def test_cli_verifier_self_test_and_ci_wiring(tmp_path: Path) -> None:
     checks = {item["check"]: item for item in report["results"]}
     assert checks["self_test"]["status"] == "PASS"
     assert checks["locks"]["status"] == "PASS"
-    assert checks["locks"]["contracts_checked"] == 13
+    verify_arkhe_linux_contracts = _load_arkhe_linux_verifier_module()
+    lock_contracts = verify_arkhe_linux_contracts.ARKHE_LINUX_LOCK_CONTRACTS
+    assert len(lock_contracts) >= 14, (
+        "FAIL_CLOSED: piso mínimo de contratos em ARKHE_LINUX_LOCK_CONTRACTS violado "
+        f"(obtido={len(lock_contracts)}, esperado>=14)."
+    )
+    for required_contract in (
+        Path("docs/contracts/ADR-ARKHE-LINUX-BASE-DISTRIBUTION-001.md"),
+        Path("docs/contracts/ARKHE-LINUX-UPDATE-RECOVERY-AND-VARIANTS-CONTRACT-v0.1.md"),
+    ):
+        assert required_contract in lock_contracts, (
+            "FAIL_CLOSED: contrato obrigatório ausente em ARKHE_LINUX_LOCK_CONTRACTS: "
+            f"{required_contract.as_posix()}"
+        )
+    assert checks["locks"]["contracts_checked"] == len(lock_contracts)
 
     # 3. Caminhos negativos fail-closed via subprocesso sob `-O`
     no_mode = subprocess.run(

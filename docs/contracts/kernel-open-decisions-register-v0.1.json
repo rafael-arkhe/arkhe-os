@@ -364,6 +364,76 @@
       "kdoc_refs": ["KDOC-02", "KDOC-04", "KDOC-05", "KDOC-14", "KDOC-16"]
     }
   ],
+  "kdoc_foundation": [
+    {
+      "kdoc_id": "KDOC-01",
+      "title": "Baseline Arquitetural do Arkhe-OS",
+      "canonical_artifact": "ARKHE-OS-ARCHITECTURE-v0.1",
+      "artifact_path": "docs/ARKHE-OS-V0.1-BASELINE.md",
+      "companion_paths": [],
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "kdoc_id": "KDOC-02",
+      "title": "Inventário da Árvore Unificada de Fontes",
+      "canonical_artifact": "ARKHE-OS-KERNEL-UNIFIED-SOURCE-TREE-v0.1",
+      "artifact_path": "docs/contracts/ARKHE-OS-KERNEL-UNIFIED-SOURCE-TREE-v0.1.md",
+      "companion_paths": [],
+      "status": "ARCHITECTURE_PROPOSAL"
+    },
+    {
+      "kdoc_id": "KDOC-03",
+      "title": "Matriz de Mapeamento Upstream",
+      "canonical_artifact": "ARKHE-OS-KERNEL-UPSTREAM-MAPPING-MATRIX-v0.1",
+      "artifact_path": "docs/contracts/ARKHE-OS-KERNEL-UNIFIED-SOURCE-TREE-v0.1.md",
+      "companion_paths": [],
+      "status": "ARCHITECTURE_PROPOSAL"
+    },
+    {
+      "kdoc_id": "KDOC-04",
+      "title": "Modelo de Ameaças do Substrato de Kernel",
+      "canonical_artifact": "ARKHE-OS-KERNEL-THREAT-MODEL-v0.1",
+      "artifact_path": "docs/ARKHE-OS-KERNEL-THREAT-MODEL-v0.1.md",
+      "companion_paths": [],
+      "status": "THREAT_MODEL_DRAFT_ACCEPTABLE_FOR_REVIEW"
+    },
+    {
+      "kdoc_id": "KDOC-05",
+      "title": "Baseline de Segurança do Substrato de Kernel",
+      "canonical_artifact": "ARKHE-OS-KERNEL-SECURITY-BASELINE-v0.1",
+      "artifact_path": "docs/contracts/ARKHE-OS-KERNEL-SECURITY-BASELINE-v0.1.md",
+      "companion_paths": [
+        "docs/contracts/kernel-security-baseline-v0.1.json"
+      ],
+      "status": "SECURITY_BASELINE_DRAFT"
+    },
+    {
+      "kdoc_id": "KDOC-06",
+      "title": "Contrato de Integridade de Boot",
+      "canonical_artifact": "ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1",
+      "artifact_path": "docs/contracts/ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1.md",
+      "companion_paths": [],
+      "status": "BOOT_INTEGRITY_PROTOCOL_SPECIFIED_DRAFT"
+    },
+    {
+      "kdoc_id": "KDOC-07",
+      "title": "Modelo de Evidência de Atestação de Boot",
+      "canonical_artifact": "ARKHE-OS-KERNEL-BOOT-ATTESTATION-EVIDENCE-SCHEMA-v0.1",
+      "artifact_path": "docs/contracts/ARKHE-OS-KERNEL-BOOT-ATTESTATION-EVIDENCE-SCHEMA-v0.1.md",
+      "companion_paths": [],
+      "status": "BOOT_ATTESTATION_EVIDENCE_MODEL_SPECIFIED_DRAFT"
+    },
+    {
+      "kdoc_id": "KDOC-08",
+      "title": "JSON Schema Executável de Atestação de Boot",
+      "canonical_artifact": "ARKHE-OS-KERNEL-BOOT-ATTESTATION-JSON-SCHEMA-v0.1",
+      "artifact_path": "docs/contracts/arkhe-os-kernel-boot-attestation.schema.json",
+      "companion_paths": [
+        "docs/contracts/ARKHE-OS-KERNEL-BOOT-ATTESTATION-JSON-SCHEMA-AUDIT-v0.1.md"
+      ],
+      "status": "JSON_SCHEMA_DRAFT_SPECIFIED"
+    }
+  ],
   "kdoc_track": [
     {
       "kdoc_id": "KDOC-09",

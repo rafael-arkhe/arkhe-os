@@ -254,7 +254,7 @@
       { "id": "APL-B12", "status": "OPEN_BLOCKING", "summary": "Prova diferencial em pelo menos duas implementações independentes antes de sair de SPECIFIED_DRAFT." },
       { "id": "APL-B13", "status": "OPEN_BLOCKING", "summary": "Auditoria de proveniência ponta a ponta sobre fronteiras poliglotas (AOS-PROVENANCE-001)." },
       { "id": "APL-B14", "status": "OPEN_BLOCKING", "summary": "Integração da classificação de risco R0..R4 (AOS-UCF-RISK-CLASSIFICATION-v0.1) na admissão de adaptadores." },
-      { "id": "APL-B15", "status": "OPEN_BLOCKING", "summary": "Aprovação formal do Gate F0 para destravar IMPLEMENTATION e FREEZE (atualmente NOT_AUTHORIZED)." }
+      { "id": "APL-B15", "status": "OPEN_BLOCKING", "summary": "Aprovação formal do Gate F0 para destravar IMPLEMENTATION, PARSERS e FREEZE (atualmente NOT_AUTHORIZED)." }
     ],
     "ipc_blockers": [
       { "id": "IPC-B01", "status": "OPEN_BLOCKING", "summary": "Congelamento dos vetores binários de referência do cabeçalho fixo ARKHEIPC de 84 bytes + trailer de 32 bytes." },

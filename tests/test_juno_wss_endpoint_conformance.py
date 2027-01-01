@@ -11,6 +11,7 @@ import copy
 import hashlib
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -870,6 +871,57 @@ def _extract_workflow_trigger_paths(workflow_text: str, trigger: str) -> tuple[s
     return tuple(collected)
 
 
+def _extract_job_run_commands(workflow_text: str, job_name: str) -> tuple[str, ...]:
+    """Extrai comandos `run:` ativos (não comentados) de um job específico sem depender de `PyYAML`."""
+    in_jobs = False
+    in_target_job = False
+    job_indent = -1
+    in_run_block = False
+    run_block_indent = -1
+    collected: list[str] = []
+
+    for raw_line in workflow_text.splitlines():
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(raw_line) - len(raw_line.lstrip(" "))
+
+        if in_run_block:
+            if indent > run_block_indent:
+                collected.append(stripped)
+                continue
+            in_run_block = False
+            run_block_indent = -1
+
+        if not in_jobs:
+            if indent == 0 and stripped == "jobs:":
+                in_jobs = True
+            continue
+
+        if indent == 0:
+            break
+
+        if not in_target_job:
+            if stripped == f"{job_name}:":
+                in_target_job = True
+                job_indent = indent
+            continue
+
+        if indent <= job_indent:
+            break
+
+        run_line = stripped[2:].lstrip() if stripped.startswith("- ") else stripped
+        if run_line.startswith("run:"):
+            cmd = run_line[len("run:") :].strip().strip("'\"")
+            if cmd in {"|", "|-", "|+", ">", ">-", ">+"}:
+                in_run_block = True
+                run_block_indent = indent + 2 if stripped.startswith("- ") else indent
+            elif cmd:
+                collected.append(cmd)
+
+    return tuple(collected)
+
+
 def test_contracts_guard_covers_wss_conformance_suite() -> None:
     """Falha fechado se `.github/workflows/contracts-guard.yml` deixar de selecionar a suíte WSS."""
     workflow_path = REPO_ROOT / ".github/workflows/contracts-guard.yml"
@@ -915,6 +967,64 @@ def test_contracts_guard_covers_wss_conformance_suite() -> None:
     assert this_suite not in selected_without_wss, (
         "FAIL_CLOSED: mutação negativa inválida — remover `test_*wss*.py` de "
         "contracts-guard.yml deveria deixar a suíte WSS descoberta."
+    )
+
+
+def test_contracts_guard_runs_juno_wss_self_check_under_python_dash_o() -> None:
+    """Falha fechado se `contracts-guard.yml` não executar `python3 -O tools/juno_wss_conformance.py --self-check`."""
+    workflow_path = REPO_ROOT / ".github/workflows/contracts-guard.yml"
+    cli_rel_path = "tools/juno_wss_conformance.py"
+    expected_cmd = f"python3 -O {cli_rel_path} --self-check"
+
+    assert (REPO_ROOT / cli_rel_path).is_file(), (
+        f"FAIL_CLOSED: CLI de conformidade Juno/WSS ausente em disco: {cli_rel_path}"
+    )
+
+    workflow_text = workflow_path.read_text(encoding="utf-8")
+    for trigger in ("push", "pull_request"):
+        trigger_paths = _extract_workflow_trigger_paths(workflow_text, trigger)
+        assert cli_rel_path in trigger_paths, (
+            f"FAIL_CLOSED: gatilho `on.{trigger}.paths` de contracts-guard.yml não inclui "
+            f"`{cli_rel_path}`: {trigger_paths!r}"
+        )
+
+    run_commands = _extract_job_run_commands(workflow_text, "contracts-guard")
+    assert run_commands, (
+        "FAIL_CLOSED: nenhum comando `run:` ativo encontrado no job `contracts-guard` de "
+        "contracts-guard.yml."
+    )
+    assert expected_cmd in run_commands, (
+        "FAIL_CLOSED: step obrigatório sob `python3 -O` ausente no job `contracts-guard` de "
+        f"contracts-guard.yml: `{expected_cmd}` (encontrados: {run_commands!r})"
+    )
+
+    # Anti-vacuidade: comentar o step deve removê-lo dos comandos ativos do job `contracts-guard`.
+    commented_out = workflow_text.replace(
+        f"run: {expected_cmd}",
+        f"# run: {expected_cmd}",
+    )
+    assert commented_out != workflow_text, (
+        "FAIL_CLOSED: formato esperado `run: python3 -O tools/juno_wss_conformance.py --self-check` "
+        "não encontrado para teste negativo anti-vacuidade."
+    )
+    assert expected_cmd not in _extract_job_run_commands(commented_out, "contracts-guard"), (
+        "FAIL_CLOSED: mutação negativa inválida — comentar o step `python3 -O` deveria "
+        "removê-lo dos comandos ativos do job `contracts-guard`."
+    )
+
+    # Validação empírica do comando exato sob `python3 -O` (sem rede, fail-closed).
+    result = subprocess.run(
+        [sys.executable, "-O", str(REPO_ROOT / cli_rel_path), "--self-check"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, (
+        f"FAIL_CLOSED: `{expected_cmd}` falhou sob `python3 -O`: "
+        f"rc={result.returncode}, stdout={result.stdout!r}, stderr={result.stderr!r}"
+    )
+    assert "self-check aprovado" in result.stdout, (
+        f"FAIL_CLOSED: saída inesperada de `{expected_cmd}`: {result.stdout!r}"
     )
 
 
@@ -2103,3 +2213,104 @@ def test_wss_registry_declares_pqc_transition_policy_binding() -> None:
             f"FAIL_CLOSED: token PQC obrigatório ausente em "
             f"ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1.md: {token!r}"
         )
+
+
+def test_cli_self_test_json_runs_under_python_dash_o_and_wired_in_contracts_guard() -> None:
+    """Teste consumidor fail-closed: valida CLI --self-test --json sob python3 -O, ausência de assert via AST e wiring no contracts-guard.yml."""
+    harness_path = REPO_ROOT / "tools/juno_wss_conformance.py"
+    workflow_path = REPO_ROOT / ".github/workflows/contracts-guard.yml"
+
+    # 1. Ausência estrita de instruções `assert` nus via AST em tools/juno_wss_conformance.py
+    tree = ast.parse(harness_path.read_text(encoding="utf-8"), filename=str(harness_path))
+    bare_assert_lines = [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Assert)]
+    assert bare_assert_lines == [], (
+        "FAIL_CLOSED: tools/juno_wss_conformance.py não pode conter `assert` nus "
+        f"(linhas encontradas: {bare_assert_lines})."
+    )
+
+    # 2. Execução em subprocesso com `python3 -O --self-test --json` e determinismo byte-a-byte
+    cmd_self_test = [sys.executable, "-O", str(harness_path), "--self-test", "--json"]
+    run_a = subprocess.run(
+        cmd_self_test,
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    run_b = subprocess.run(
+        cmd_self_test,
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert run_a.returncode == 0, f"stderr={run_a.stderr}\nstdout={run_a.stdout}"
+    assert run_b.returncode == 0, f"stderr={run_b.stderr}\nstdout={run_b.stdout}"
+    assert run_a.stdout == run_b.stdout, (
+        "FAIL_CLOSED: saída JSON de `--self-test --json` deve ser determinística byte-a-byte."
+    )
+
+    payload = json.loads(run_a.stdout)
+    assert payload["authority_plane"] is False
+    assert payload["implementation_status"] == "NOT_AUTHORIZED"
+    assert payload["freeze_status"] == "NOT_AUTHORIZED"
+    assert payload["read_only_mode"] is True
+    assert payload["live_probe_executed"] is False
+    assert payload["passed"] is True
+    assert payload["status"] == "VERIFIED_SELF_TEST"
+    assert payload["total_records"] == 50
+    assert payload["juno_mainnet_count"] == 32
+    assert payload["wss_registry_source_count"] == 6
+    assert isinstance(payload["canonical_sha256"], str) and len(payload["canonical_sha256"]) == 64
+
+    vectors_by_id = {entry["vector_id"]: entry for entry in payload["negative_vectors"]}
+    required_vector_ids = {
+        "NEG-WS-PLAINTEXT",
+        "NEG-HTTPS-TO-WSS-CONVERSION",
+        "NEG-API-KEY-IN-URI",
+        "NEG-MUTATING-OPERATION",
+        "NEG-INVALID-WSS-CATALOG-SOURCE",
+        "NEG-WSS-CATALOG-PROMOTED-STATE",
+    }
+    assert required_vector_ids.issubset(set(vectors_by_id)), (
+        f"FAIL_CLOSED: vetores negativos obrigatórios ausentes: "
+        f"{sorted(required_vector_ids - set(vectors_by_id))}"
+    )
+    assert payload["negative_vectors_total"] == len(payload["negative_vectors"])
+    assert payload["negative_vectors_passed"] == payload["negative_vectors_total"]
+    for vector_id in required_vector_ids:
+        assert vectors_by_id[vector_id]["rejected_fail_closed"] is True
+
+    # 3. Retrocompatibilidade do alias `--self-check` sob `python3 -O` (com e sem `--json`)
+    run_alias_json = subprocess.run(
+        [sys.executable, "-O", str(harness_path), "--self-check", "--json"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert run_alias_json.returncode == 0, (
+        f"stderr={run_alias_json.stderr}\nstdout={run_alias_json.stdout}"
+    )
+    assert run_alias_json.stdout == run_a.stdout
+
+    run_alias_text = subprocess.run(
+        [sys.executable, "-O", str(harness_path), "--self-check"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert run_alias_text.returncode == 0, (
+        f"stderr={run_alias_text.stderr}\nstdout={run_alias_text.stdout}"
+    )
+    assert "authority_plane=False" in run_alias_text.stdout
+    assert "implementation=NOT_AUTHORIZED" in run_alias_text.stdout
+    assert "live_probe_executed=False" in run_alias_text.stdout
+
+    # 4. Wiring obrigatório no workflow `.github/workflows/contracts-guard.yml`
+    workflow_text = workflow_path.read_text(encoding="utf-8")
+    expected_ci_command = "python3 -O tools/juno_wss_conformance.py --self-test --json"
+    assert expected_ci_command in workflow_text, (
+        f"FAIL_CLOSED: comando obrigatório `{expected_ci_command}` ausente em {workflow_path}."
+    )

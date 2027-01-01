@@ -5,6 +5,7 @@
 > - **`status`:** `SPECIFIED_DRAFT`
 > - **`IMPLEMENTATION`:** `NOT_AUTHORIZED` (`IMPLEMENTATION = NOT_AUTHORIZED`)
 > - **`FREEZE`:** `NOT_AUTHORIZED` (`FREEZE = NOT_AUTHORIZED`)
+> - **`pqc_transition_policy`:** `"AOS-PQC-TRANSITION-POLICY-v0.1"` (vínculo normativo aditivo: corte `2028-01-01`, perfis alvo `HYBRID_ED25519_ML_DSA_65` / `ML-DSA-65` (`ML_DSA_65`), mantendo `WSS-I01..WSS-I12` e `WSS-INT-I01..WSS-INT-I08` intactos no Gate `G0`)
 > - **Bloqueio normativo:** toda implementação de transporte (`tokio-tungstenite` ou adaptadores de rede) permanece bloqueada até o fechamento formal do **Gate G0**.
 > - **Fronteira de autoridade:** `AOS-WSS-ENDPOINT-REGISTRY-v0.1` reside **estritamente fora do `Authority Plane`**.
 

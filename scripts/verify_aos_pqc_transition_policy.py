@@ -25,10 +25,8 @@ import copy
 import datetime
 import hashlib
 import json
-import math
 import re
 import sys
-import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,6 +34,11 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
+
+try:
+    from _strict_json_f01 import StrictJsonF01Error, loads_strict_json_f01
+except ModuleNotFoundError:  # pragma: no cover
+    from scripts._strict_json_f01 import StrictJsonF01Error, loads_strict_json_f01
 
 CONTRACT_ID = "AOS-PQC-TRANSITION-POLICY-v0.1"
 POLICY_VERSION = "0.1.0-draft"
@@ -225,8 +228,8 @@ FORBIDDEN_EPISTEMIC_PROMOTIONS: tuple[str, ...] = (
     "FREEZE_AUTHORIZED",
 )
 
-ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\Z")
-SHA256_PREFIXED_RE = re.compile(r"^sha256:[0-9a-f]{64}\Z")
+ISO_DATE_RE = re.compile(r"\A\d{4}-\d{2}-\d{2}\Z")
+SHA256_PREFIXED_RE = re.compile(r"\Asha256:[0-9a-f]{64}\Z")
 WSS_PQC_POLICY_BINDING_RE = re.compile(
     r'pqc_transition_policy[\s`*":=]+AOS-PQC-TRANSITION-POLICY-v0\.1'
 )
@@ -309,11 +312,22 @@ def _dedupe_and_sort_violations(violations: Sequence[Violation]) -> tuple[Violat
     return tuple(unique)
 
 
+def _contains_control_chars(value: str) -> bool:
+    return any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value)
+
+
+def _is_valid_sha256_prefixed(value: Any) -> bool:
+    return (
+        isinstance(value, str)
+        and not _contains_control_chars(value)
+        and bool(SHA256_PREFIXED_RE.fullmatch(value))
+    )
+
+
 def _is_valid_iso_date(value: Any) -> bool:
     if (
         not isinstance(value, str)
-        or "\n" in value
-        or "\r" in value
+        or _contains_control_chars(value)
         or not ISO_DATE_RE.fullmatch(value)
     ):
         return False
@@ -339,90 +353,15 @@ def _is_valid_sha256_prefixed(value: Any) -> bool:
     )
 
 
-def _reject_non_finite_constant(token: str) -> Any:
-    raise PqcPolicyVerifierError(
-        CODE_SCHEMA_VALIDATION_FAILED,
-        f"constante numérica não finita proibida em JSON: {token!r}",
-    )
-
-
-def _parse_finite_json_float(token: str) -> float:
-    """Converte literal float JSON rejeitando overflow não finito (ex.: `1e309`, `-1e309`)."""
-    value = float(token)
-    if not math.isfinite(value):
-        raise PqcPolicyVerifierError(
-            CODE_SCHEMA_VALIDATION_FAILED,
-            f"literal float JSON não finito proibido: {token!r}",
-        )
-    return value
-
-
-def _validate_strict_json_utf8_str(value: str) -> str:
-    """Garante codificação UTF-8 estrita sem surrogates UTF-16 isolados."""
-    try:
-        value.encode("utf-8", errors="strict")
-    except UnicodeEncodeError as exc:
-        raise PqcPolicyVerifierError(
-            CODE_SCHEMA_VALIDATION_FAILED,
-            f"string JSON contém surrogate UTF-16/UTF-8 inválido: {exc}",
-        ) from exc
-    return value
-
-
-def _validate_strict_json_tree(value: Any) -> Any:
-    """Percorre iterativamente a árvore JSON validando ausência de surrogates UTF-16."""
-    stack: list[Any] = [value]
-    while stack:
-        current = stack.pop()
-        if isinstance(current, str):
-            _validate_strict_json_utf8_str(current)
-        elif isinstance(current, dict):
-            for key, item in current.items():
-                if isinstance(key, str):
-                    _validate_strict_json_utf8_str(key)
-                stack.append(item)
-        elif isinstance(current, list):
-            stack.extend(current)
-    return value
-
-
-def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    out: dict[str, Any] = {}
-    seen_nfc: dict[str, str] = {}
-    for key, value in pairs:
-        if key in out:
-            raise PqcPolicyVerifierError(
-                CODE_SCHEMA_VALIDATION_FAILED,
-                f"chave JSON duplicada detectada (fail-closed): {key!r}",
-            )
-        nfc_key = unicodedata.normalize("NFC", key)
-        if nfc_key in seen_nfc:
-            raise PqcPolicyVerifierError(
-                CODE_SCHEMA_VALIDATION_FAILED,
-                "colisão de chaves JSON após normalização NFC (fail-closed): "
-                f"{seen_nfc[nfc_key]!r} vs {key!r}",
-            )
-        seen_nfc[nfc_key] = key
-        out[key] = value
-    return out
-
-
 def loads_strict_json(raw: str) -> Any:
-    """Decodifica JSON estrito rejeitando duplicatas/colisões NFC, não finitos e surrogates."""
-    _validate_strict_json_utf8_str(raw)
+    """Decodifica JSON estrito conforme AACA/F0.1 via helper SSOT."""
     try:
-        parsed = json.loads(
-            raw,
-            object_pairs_hook=_reject_duplicate_keys,
-            parse_constant=_reject_non_finite_constant,
-            parse_float=_parse_finite_json_float,
-        )
-    except (json.JSONDecodeError, RecursionError) as exc:
+        return loads_strict_json_f01(raw)
+    except StrictJsonF01Error as exc:
         raise PqcPolicyVerifierError(
             CODE_SCHEMA_VALIDATION_FAILED,
-            f"JSON inválido: {exc}",
+            exc.message,
         ) from exc
-    return _validate_strict_json_tree(parsed)
 
 
 def load_strict_json_file(path: Path) -> tuple[dict[str, Any], str]:
@@ -1441,6 +1380,17 @@ def validate_evaluation_semantics(payload: dict[str, Any]) -> tuple[Violation, .
     """Valida invariantes semânticos fail-closed de `signature_evaluation`."""
     violations: list[Violation] = []
 
+    if "policy_digest" in payload:
+        policy_digest = payload.get("policy_digest")
+        if not _is_valid_sha256_prefixed(policy_digest):
+            violations.append(
+                Violation(
+                    CODE_SCHEMA_VALIDATION_FAILED,
+                    "policy_digest inválido (exige sha256:<64-hex> sem caracteres de controle): "
+                    f"{policy_digest!r}",
+                )
+            )
+
     sig_eval = payload.get("signature_evaluation")
     if not isinstance(sig_eval, dict):
         violations.append(
@@ -1458,6 +1408,26 @@ def validate_evaluation_semantics(payload: dict[str, Any]) -> tuple[Violation, .
     legacy_provenance = sig_eval.get("legacy_provenance")
     verdict = sig_eval.get("verdict")
     rejection_code = sig_eval.get("rejection_code")
+
+    if isinstance(legacy_provenance, dict):
+        prov_id = legacy_provenance.get("provenance_id")
+        if not isinstance(prov_id, str) or not prov_id.strip() or _contains_control_chars(prov_id):
+            violations.append(
+                Violation(
+                    CODE_SCHEMA_VALIDATION_FAILED,
+                    "legacy_provenance.provenance_id inválido (não vazio e sem caracteres de "
+                    f"controle): {prov_id!r}",
+                )
+            )
+        artifact_digest = legacy_provenance.get("artifact_digest")
+        if not _is_valid_sha256_prefixed(artifact_digest):
+            violations.append(
+                Violation(
+                    CODE_SCHEMA_VALIDATION_FAILED,
+                    "legacy_provenance.artifact_digest inválido (exige sha256:<64-hex> sem "
+                    f"caracteres de controle): {artifact_digest!r}",
+                )
+            )
 
     if not _is_valid_iso_date(evaluated_date):
         violations.append(
@@ -1881,14 +1851,27 @@ def _make_evaluation_self_test_cases() -> tuple[
     tampered_cutoff = build_policy_evaluation_fixture()
     tampered_cutoff["transition_policy"]["cutoff_date"] = "2029-01-01"
 
-    trailing_newline_digest = build_policy_evaluation_fixture()
-    trailing_newline_digest["policy_digest"] = trailing_newline_digest["policy_digest"] + "\n"
-
     forged_prov_at_cutoff = _valid_legacy_provenance()
     forged_prov_at_cutoff["origin_signed_date"] = CUTOFF_DATE
 
     forged_prov_after_cutoff = _valid_legacy_provenance()
     forged_prov_after_cutoff["origin_signed_date"] = "2028-02-01"
+
+    trailing_nl_policy_digest = build_policy_evaluation_fixture()
+    trailing_nl_policy_digest["policy_digest"] = f"{trailing_nl_policy_digest['policy_digest']}\n"
+
+    trailing_nl_legacy_prov = _valid_legacy_provenance()
+    trailing_nl_legacy_prov["artifact_digest"] = f"{trailing_nl_legacy_prov['artifact_digest']}\n"
+
+    trailing_nl_legacy_payload = build_policy_evaluation_fixture(
+        operation="verify",
+        signature_profile="ED25519",
+        evaluated_date=CUTOFF_DATE,
+        usage_mode="legacy-use",
+        legacy_provenance=trailing_nl_legacy_prov,
+        verdict="ALLOW_LEGACY_VERIFY_ONLY",
+        rejection_code=None,
+    )
 
     return (
         (
@@ -2146,8 +2129,28 @@ def _make_evaluation_self_test_cases() -> tuple[
             CODE_INVALID_ISO_DATE,
         ),
         (
-            "negative_policy_digest_trailing_newline",
-            trailing_newline_digest,
+            "negative_trailing_newline_policy_digest",
+            trailing_nl_policy_digest,
+            False,
+            CODE_SCHEMA_VALIDATION_FAILED,
+        ),
+        (
+            "negative_trailing_newline_evaluated_date",
+            build_policy_evaluation_fixture(
+                operation="sign",
+                signature_profile="HYBRID_ED25519_ML_DSA_65",
+                evaluated_date="2028-01-01\n",
+                usage_mode="standard",
+                legacy_provenance=None,
+                verdict="ALLOW",
+                rejection_code=None,
+            ),
+            False,
+            CODE_INVALID_ISO_DATE,
+        ),
+        (
+            "negative_trailing_newline_legacy_artifact_digest",
+            trailing_nl_legacy_payload,
             False,
             CODE_SCHEMA_VALIDATION_FAILED,
         ),

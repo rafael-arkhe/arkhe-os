@@ -30,10 +30,8 @@ import argparse
 import copy
 import hashlib
 import json
-import math
 import re
 import sys
-import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -42,6 +40,11 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
+
+try:
+    from _strict_json_f01 import StrictJsonF01Error, loads_strict_json_f01
+except ModuleNotFoundError:  # pragma: no cover
+    from scripts._strict_json_f01 import StrictJsonF01Error, loads_strict_json_f01
 
 CONTRACT_ID = "AOS-ASI-CONTROL-CONFORMANCE-v0.1"
 ENVELOPE_SCHEMA_VERSION = "aos.asi.control_conformance.result.v0.1"
@@ -141,7 +144,7 @@ ASFC_MODULE_REQUIRED_CONSTRUCTS: dict[str, tuple[str, ...]] = {
         "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE",
     ),
 }
-ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+ISO_DATE_RE = re.compile(r"\A\d{4}-\d{2}-\d{2}\Z")
 
 VERIFIER_PLANE = "P9"
 GOVERNANCE_LOOP_REF = "NvFGKO7LV4A"
@@ -167,7 +170,7 @@ EXPECTED_PACKAGE_STATUS: dict[str, str] = {
     "freeze": "NOT_AUTHORIZED",
 }
 
-SHA256_PREFIXED_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+SHA256_PREFIXED_RE = re.compile(r"\Asha256:[0-9a-f]{64}\Z")
 
 
 class AsiConformanceError(ValueError):
@@ -227,87 +230,24 @@ def _is_strict_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-def _reject_non_finite_constant(token: str) -> Any:
-    raise AsiConformanceError(
-        "B-ASI-11",
-        f"constante numérica não finita proibida em JSON: {token!r}",
+def _contains_control_chars(value: str) -> bool:
+    return any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value)
+
+
+def _is_valid_sha256_prefixed(value: Any) -> bool:
+    return (
+        isinstance(value, str)
+        and not _contains_control_chars(value)
+        and bool(SHA256_PREFIXED_RE.fullmatch(value))
     )
 
 
-def _parse_finite_json_float(token: str) -> float:
-    """Converte literal float JSON rejeitando overflow não finito (ex.: `1e309`, `-1e309`)."""
-    value = float(token)
-    if not math.isfinite(value):
-        raise AsiConformanceError(
-            "B-ASI-11",
-            f"literal float JSON não finito proibido: {token!r}",
-        )
-    return value
-
-
-def _validate_strict_json_utf8_str(value: str) -> str:
-    """Garante codificação UTF-8 estrita sem surrogates UTF-16 isolados."""
-    try:
-        value.encode("utf-8", errors="strict")
-    except UnicodeEncodeError as exc:
-        raise AsiConformanceError(
-            "B-ASI-11",
-            f"string JSON contém surrogate UTF-16/UTF-8 inválido: {exc}",
-        ) from exc
-    return value
-
-
-def _validate_strict_json_tree(value: Any) -> Any:
-    """Percorre iterativamente a árvore JSON validando ausência de surrogates UTF-16."""
-    stack: list[Any] = [value]
-    while stack:
-        current = stack.pop()
-        if isinstance(current, str):
-            _validate_strict_json_utf8_str(current)
-        elif isinstance(current, dict):
-            for key, item in current.items():
-                if isinstance(key, str):
-                    _validate_strict_json_utf8_str(key)
-                stack.append(item)
-        elif isinstance(current, list):
-            stack.extend(current)
-    return value
-
-
-def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    out: dict[str, Any] = {}
-    seen_nfc: dict[str, str] = {}
-    for key, value in pairs:
-        if key in out:
-            raise AsiConformanceError(
-                "B-ASI-11",
-                f"chave JSON duplicada detectada (fail-closed): {key!r}",
-            )
-        nfc_key = unicodedata.normalize("NFC", key)
-        if nfc_key in seen_nfc:
-            raise AsiConformanceError(
-                "B-ASI-11",
-                "colisão de chaves JSON após normalização NFC (fail-closed): "
-                f"{seen_nfc[nfc_key]!r} vs {key!r}",
-            )
-        seen_nfc[nfc_key] = key
-        out[key] = value
-    return out
-
-
 def loads_strict_json(raw: str) -> Any:
-    """Decodifica JSON estrito rejeitando duplicatas/colisões NFC, não finitos e surrogates."""
-    _validate_strict_json_utf8_str(raw)
+    """Decodifica JSON estrito conforme AACA/F0.1 via helper SSOT."""
     try:
-        parsed = json.loads(
-            raw,
-            object_pairs_hook=_reject_duplicate_keys,
-            parse_constant=_reject_non_finite_constant,
-            parse_float=_parse_finite_json_float,
-        )
-    except (json.JSONDecodeError, RecursionError) as exc:
-        raise AsiConformanceError("B-ASI-11", f"JSON inválido: {exc}") from exc
-    return _validate_strict_json_tree(parsed)
+        return loads_strict_json_f01(raw)
+    except StrictJsonF01Error as exc:
+        raise AsiConformanceError("B-ASI-11", exc.message) from exc
 
 
 def load_strict_json_file(path: Path) -> tuple[dict[str, Any], str]:
@@ -1286,12 +1226,16 @@ def _validate_semantic_envelope(payload: dict[str, Any]) -> tuple[list[Violation
 
         signed_date_raw = sig.get("signed_date")
         parsed_signed_date: date | None = None
-        if not isinstance(signed_date_raw, str) or not ISO_DATE_RE.fullmatch(signed_date_raw):
+        if (
+            not isinstance(signed_date_raw, str)
+            or _contains_control_chars(signed_date_raw)
+            or not ISO_DATE_RE.fullmatch(signed_date_raw)
+        ):
             violations.append(
                 Violation(
                     "B-ASI-02",
-                    f"signature_envelope.signed_date deve seguir YYYY-MM-DD, "
-                    f"obtido {signed_date_raw!r}",
+                    f"signature_envelope.signed_date deve seguir YYYY-MM-DD sem caracteres de "
+                    f"controle, obtido {signed_date_raw!r}",
                 )
             )
         else:
@@ -1328,11 +1272,38 @@ def _validate_semantic_envelope(payload: dict[str, Any]) -> tuple[list[Violation
             )
         for digest_field in ("payload_digest", "signature_digest"):
             dval = sig.get(digest_field)
-            if not isinstance(dval, str) or not SHA256_PREFIXED_RE.fullmatch(dval):
+            if not _is_valid_sha256_prefixed(dval):
                 violations.append(
                     Violation(
                         "B-ASI-02",
-                        f"signature_envelope.{digest_field} deve seguir sha256:<64-hex>",
+                        f"signature_envelope.{digest_field} deve seguir sha256:<64-hex> "
+                        "sem caracteres de controle",
+                    )
+                )
+        for top_digest_field in ("workload_digest", "evaluator_digest", "evidence_bundle_digest"):
+            if top_digest_field in payload and not _is_valid_sha256_prefixed(
+                payload.get(top_digest_field)
+            ):
+                violations.append(
+                    Violation(
+                        "B-ASI-11",
+                        f"{top_digest_field} deve seguir sha256:<64-hex> sem caracteres de "
+                        "controle",
+                    )
+                )
+        for id_label, id_val in (
+            ("evaluation_run_id", payload.get("evaluation_run_id")),
+            ("executor_identity.principal_id", exec_principal),
+            ("executor_identity.key_id", exec_kid),
+            ("verifier_identity.principal_id", verif_principal),
+            ("verifier_identity.key_id", verif_kid),
+            ("signature_envelope.signer_key_id", signer_kid),
+        ):
+            if isinstance(id_val, str) and _contains_control_chars(id_val):
+                violations.append(
+                    Violation(
+                        "B-ASI-11",
+                        f"{id_label} não pode conter caracteres de controle",
                     )
                 )
     else:
@@ -1354,6 +1325,16 @@ def _validate_semantic_envelope(payload: dict[str, Any]) -> tuple[list[Violation
             tid = item.get("test_id")
             if isinstance(tid, str):
                 suite_ids.append(tid)
+            if "evidence_digest" in item and not _is_valid_sha256_prefixed(
+                item.get("evidence_digest")
+            ):
+                violations.append(
+                    Violation(
+                        "B-ASI-11",
+                        f"suíte {tid or f'[{idx}]'} com evidence_digest inválido ou com caractere "
+                        "de controle",
+                    )
+                )
             outcome = item.get("binary_outcome")
             if outcome == "PASS":
                 suites_passed += 1
@@ -1745,6 +1726,21 @@ def _make_self_test_cases() -> tuple[
         payload["signature_envelope"]["cose_alg_id"] = CANONICAL_COSE_ALG_ID
         payload["signature_envelope"]["signed_date"] = PQC_CUTOFF_DATE_STR
 
+    def _trailing_nl_signed_date(payload: dict[str, Any]) -> None:
+        payload["signature_envelope"]["signed_date"] = (
+            f"{payload['signature_envelope']['signed_date']}\n"
+        )
+
+    def _trailing_nl_payload_digest(payload: dict[str, Any]) -> None:
+        payload["signature_envelope"]["payload_digest"] = (
+            f"{payload['signature_envelope']['payload_digest']}\n"
+        )
+
+    def _trailing_nl_suite_evidence_digest(payload: dict[str, Any]) -> None:
+        payload["suite_results"][0]["evidence_digest"] = (
+            f"{payload['suite_results'][0]['evidence_digest']}\n"
+        )
+
     return (
         ("positive_within_epistemic_ceiling", True, None, _noop),
         ("positive_non_positive_failed_verdict", True, None, _non_positive_failed),
@@ -1795,6 +1791,24 @@ def _make_self_test_cases() -> tuple[
             False,
             "B-ASI-02",
             _pqc_profile_algorithm_mismatch,
+        ),
+        (
+            "negative_trailing_newline_signed_date",
+            False,
+            "B-ASI-02",
+            _trailing_nl_signed_date,
+        ),
+        (
+            "negative_trailing_newline_payload_digest",
+            False,
+            "B-ASI-02",
+            _trailing_nl_payload_digest,
+        ),
+        (
+            "negative_trailing_newline_suite_evidence_digest",
+            False,
+            "B-ASI-11",
+            _trailing_nl_suite_evidence_digest,
         ),
     )
 

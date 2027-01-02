@@ -346,6 +346,38 @@ def test_rejects_duplicate_json_keys_and_tampered_schema(tmp_path: Path) -> None
 
 
 @pytest.mark.parametrize(
+    ("case_name", "raw_payload"),
+    [
+        ("nfc_collision", r'{"caf\u00e9": 1, "cafe\u0301": 2}'),
+        ("ieee754_overflow", '{"a": 1e309}'),
+        ("utf8_surrogate", r'{"a": "\ud800"}'),
+    ],
+)
+def test_rejects_strict_json_f01_violations_fail_closed(
+    tmp_path: Path,
+    case_name: str,
+    raw_payload: str,
+) -> None:
+    """Teste consumidor fail-closed AACA/F0.1: colisão NFC, overflow IEEE-754 e surrogate UTF-8."""
+    with pytest.raises(verifier.AsiConformanceError) as exc_info:
+        verifier.loads_strict_json(raw_payload)
+    assert exc_info.value.code == "B-ASI-11"
+
+    bad_file = tmp_path / f"{case_name}.json"
+    bad_file.write_text(raw_payload, encoding="utf-8")
+    with pytest.raises(verifier.AsiConformanceError) as file_exc:
+        verifier.load_strict_json_file(bad_file)
+    assert file_exc.value.code == "B-ASI-11"
+
+    helper_path = SCRIPTS_DIR / "_strict_json_f01.py"
+    tree = ast.parse(helper_path.read_text(encoding="utf-8"), filename=str(helper_path))
+    assert_lines = [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Assert)]
+    assert assert_lines == [], (
+        f"scripts/_strict_json_f01.py contém assert nas linhas {assert_lines}"
+    )
+
+
+@pytest.mark.parametrize(
     ("case_id", "poisoned_json"),
     [
         ("nfc_key_collision", '{"caf\u00e9": 1, "cafe\u0301": 2}'),
@@ -1100,3 +1132,59 @@ def test_rejects_pqc_top_level_vs_readonly_reference_cutoff_divergence(
         v["code"] == "B-ASI-02" and "cutoff_date" in v["message"]
         for v in json.loads(proc_matrix_ref.stdout)["violations"]
     )
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r", "\x00"])
+def test_asi_conformance_rejects_trailing_newline_and_control_chars_fail_closed(
+    suffix: str,
+) -> None:
+    """Teste consumidor sob python3 -O: rejeita \\n/\\r/\\x00 em signed_date, digests e identidades."""
+    schema, schema_sha = _load_canonical_schema()
+    mutations: tuple[tuple[str, Any, str], ...] = (
+        (
+            "signed_date",
+            lambda d: d["signature_envelope"].__setitem__(
+                "signed_date", f"{d['signature_envelope']['signed_date']}{suffix}"
+            ),
+            "B-ASI-02",
+        ),
+        (
+            "payload_digest",
+            lambda d: d["signature_envelope"].__setitem__(
+                "payload_digest", f"{d['signature_envelope']['payload_digest']}{suffix}"
+            ),
+            "B-ASI-02",
+        ),
+        (
+            "signature_digest",
+            lambda d: d["signature_envelope"].__setitem__(
+                "signature_digest", f"{d['signature_envelope']['signature_digest']}{suffix}"
+            ),
+            "B-ASI-02",
+        ),
+        (
+            "suite_evidence_digest",
+            lambda d: d["suite_results"][0].__setitem__(
+                "evidence_digest", f"{d['suite_results'][0]['evidence_digest']}{suffix}"
+            ),
+            "B-ASI-11",
+        ),
+        (
+            "executor_principal_id",
+            lambda d: d["executor_identity"].__setitem__(
+                "principal_id", f"{d['executor_identity']['principal_id']}{suffix}"
+            ),
+            "B-ASI-11",
+        ),
+    )
+    for label, mutator, expected_code in mutations:
+        candidate = _make_valid_positive_envelope()
+        mutator(candidate)
+        report = verifier.verify_conformance_result(schema, candidate, schema_sha256=schema_sha)
+        if report.passed is not False:
+            raise AssertionError(f"{label} com {suffix!r} deve falhar fechado")
+        codes = _violation_codes(report)
+        if expected_code not in codes:
+            raise AssertionError(
+                f"{label} com {suffix!r}: esperado {expected_code!r}, obtido {codes!r}"
+            )

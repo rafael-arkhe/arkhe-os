@@ -374,6 +374,35 @@ def test_rejects_open_schema_strict_json_violations_and_cli_conflicts(tmp_path: 
 
 
 @pytest.mark.parametrize(
+    ("case_name", "raw_payload"),
+    [
+        ("nfc_collision", r'{"caf\u00e9": 1, "cafe\u0301": 2}'),
+        ("ieee754_overflow", '{"a": 1e309}'),
+        ("utf8_surrogate", r'{"a": "\ud800"}'),
+    ],
+)
+def test_rejects_strict_json_f01_violations_fail_closed(
+    tmp_path: Path,
+    case_name: str,
+    raw_payload: str,
+) -> None:
+    """Teste consumidor fail-closed AACA/F0.1: colisão NFC, overflow IEEE-754 e surrogate UTF-8."""
+    with pytest.raises(verifier.PqcPolicyVerifierError) as exc_info:
+        verifier.loads_strict_json(raw_payload)
+    assert exc_info.value.code == verifier.CODE_SCHEMA_VALIDATION_FAILED
+
+    bad_file = tmp_path / f"{case_name}.json"
+    bad_file.write_text(raw_payload, encoding="utf-8")
+    proc_bad = _run_cli_optimized("--evaluation", str(bad_file), "--json")
+    assert proc_bad.returncode == 1
+    payload = json.loads(proc_bad.stdout)
+    assert payload["passed"] is False
+    assert verifier.CODE_SCHEMA_VALIDATION_FAILED in {
+        item["code"] for item in payload["violations"]
+    }
+
+
+@pytest.mark.parametrize(
     ("case_id", "poisoned_json"),
     [
         ("nfc_key_collision", '{"caf\u00e9": 1, "cafe\u0301": 2}'),
@@ -890,6 +919,59 @@ def test_rejects_trailing_newline_and_cr_in_policy_digest_and_provenance_under_p
             raise AssertionError(
                 f"legacy_provenance.{prov_field} com {suffix!r} foi aceito indevidamente"
             )
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r", "\x00"])
+def test_pqc_verifier_rejects_trailing_newline_and_control_chars_fail_closed(
+    tmp_path: Path,
+    suffix: str,
+) -> None:
+    """Teste consumidor sob python3 -O: rejeita \\n/\\r/\\x00 em policy_digest, datas e legacy_provenance."""
+    # 1. policy_digest com caractere de controle final.
+    bad_policy = verifier.build_policy_evaluation_fixture()
+    bad_policy["policy_digest"] = f"{bad_policy['policy_digest']}{suffix}"
+    bad_policy_path = tmp_path / f"bad_policy_{ord(suffix)}.json"
+    bad_policy_path.write_text(json.dumps(bad_policy, indent=2), encoding="utf-8")
+    proc_policy = _run_cli_optimized("--evaluation", str(bad_policy_path), "--json")
+    if proc_policy.returncode != 1:
+        raise AssertionError(
+            f"policy_digest com {suffix!r} deveria falhar fechado (rc={proc_policy.returncode})"
+        )
+    policy_payload = json.loads(proc_policy.stdout)
+    if policy_payload["passed"] is not False:
+        raise AssertionError("policy_digest com caractere de controle deve retornar passed=False")
+
+    # 2. evaluated_date com caractere de controle final.
+    bad_date = verifier.build_policy_evaluation_fixture()
+    bad_date["signature_evaluation"]["evaluated_date"] = (
+        f"{bad_date['signature_evaluation']['evaluated_date']}{suffix}"
+    )
+    date_violations = verifier.validate_evaluation_semantics(bad_date)
+    if not any(v.code == verifier.CODE_INVALID_ISO_DATE for v in date_violations):
+        raise AssertionError(
+            f"evaluated_date com {suffix!r} deve falhar com {verifier.CODE_INVALID_ISO_DATE}"
+        )
+
+    # 3. legacy_provenance.artifact_digest com caractere de controle final.
+    legacy_prov = {
+        "provenance_id": "prov-legacy-2027-01",
+        "origin_signed_date": "2027-12-31",
+        "artifact_digest": f"sha256:{'a' * 64}{suffix}",
+    }
+    bad_legacy = verifier.build_policy_evaluation_fixture(
+        operation="verify",
+        signature_profile="ED25519",
+        evaluated_date=verifier.CUTOFF_DATE,
+        usage_mode="legacy-use",
+        legacy_provenance=legacy_prov,
+        verdict="ALLOW_LEGACY_VERIFY_ONLY",
+        rejection_code=None,
+    )
+    legacy_violations = verifier.validate_evaluation_semantics(bad_legacy)
+    if not any(v.code == verifier.CODE_SCHEMA_VALIDATION_FAILED for v in legacy_violations):
+        raise AssertionError(
+            f"legacy_provenance.artifact_digest com {suffix!r} deve falhar fechado"
+        )
 
 
 def test_rejects_missing_pqc_binding_or_cutoff_drift_in_ersc(tmp_path: Path) -> None:

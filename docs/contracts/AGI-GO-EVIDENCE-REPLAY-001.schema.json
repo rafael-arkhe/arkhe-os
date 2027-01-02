@@ -198,11 +198,15 @@
       "properties": {
         "prev_evidence_digest": {
           "type": "string",
+          "minLength": 71,
+          "maxLength": 71,
           "pattern": "^sha256:[0-9a-f]{64}$",
           "description": "Digest SHA-256 do elo imediatamente anterior na cadeia de evidência."
         },
         "current_evidence_digest": {
           "type": "string",
+          "minLength": 71,
+          "maxLength": 71,
           "pattern": "^sha256:[0-9a-f]{64}$",
           "description": "Digest SHA-256 canônico do pacote atual de evidência."
         },

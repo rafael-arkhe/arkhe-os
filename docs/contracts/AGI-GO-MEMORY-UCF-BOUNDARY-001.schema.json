@@ -107,6 +107,8 @@
         },
         "auth_decision_digest": {
           "type": "string",
+          "minLength": 71,
+          "maxLength": 71,
           "pattern": "^sha256:[0-9a-f]{64}$",
           "description": "Digest SHA-256 canônico da decisão de autorização."
         }
@@ -287,6 +289,8 @@
         },
         "context_state_digest": {
           "type": "string",
+          "minLength": 71,
+          "maxLength": 71,
           "pattern": "^sha256:[0-9a-f]{64}$",
           "description": "Digest SHA-256 canônico do estado de contexto isolado."
         },
@@ -418,6 +422,8 @@
         },
         "content_digest": {
           "type": "string",
+          "minLength": 71,
+          "maxLength": 71,
           "pattern": "^sha256:[0-9a-f]{64}$",
           "description": "Digest SHA-256 canônico do conteúdo de memória rastreado."
         },
@@ -565,6 +571,8 @@
         },
         "canonical_arguments_digest": {
           "type": "string",
+          "minLength": 71,
+          "maxLength": 71,
           "pattern": "^sha256:[0-9a-f]{64}$",
           "description": "Digest SHA-256 canônico dos argumentos validados da ferramenta."
         },
@@ -691,6 +699,8 @@
         },
         "egress_policy_digest": {
           "type": "string",
+          "minLength": 71,
+          "maxLength": 71,
           "pattern": "^sha256:[0-9a-f]{64}$",
           "description": "Digest SHA-256 canônico da política de egresso aplicada."
         },

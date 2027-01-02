@@ -287,6 +287,13 @@ fn validate_against_schema_with_root(
                 ));
             }
         }
+        if let Some(max_len) = schema_obj.get("maxLength").and_then(Value::as_u64) {
+            if (s.chars().count() as u64) > max_len {
+                return Err(format!(
+                    "{path}: string com comprimento maior que maxLength={max_len}"
+                ));
+            }
+        }
         if let Some(pattern) = schema_obj.get("pattern").and_then(Value::as_str) {
             if !matches_supported_pattern(pattern, s)? {
                 return Err(format!(
@@ -7951,5 +7958,108 @@ fn agi_go_f0_closed_schema_inventory_and_contracts_guard_wired() {
     assert!(
         validate_agi_go_f0_closed_inventory_and_ci_wiring(&discovered_paths, &without_job).is_err(),
         "remoção do job dedicado agi-go-f0-guard em contracts-guard.yml deve falhar fechado"
+    );
+}
+
+const SHA256_PREFIXED_PATTERN: &str = r"^sha256:[0-9a-f]{64}$";
+const SHA256_PREFIXED_EXACT_LEN: u64 = 71;
+
+fn validate_sha256_pattern_length_bounds(node: &Value, path: &str) -> Result<usize, String> {
+    let mut checked = 0usize;
+    match node {
+        Value::Object(obj) => {
+            if obj.get("pattern").and_then(Value::as_str) == Some(SHA256_PREFIXED_PATTERN) {
+                let min_len = obj.get("minLength").and_then(Value::as_u64);
+                let max_len = obj.get("maxLength").and_then(Value::as_u64);
+                if min_len != Some(SHA256_PREFIXED_EXACT_LEN)
+                    || max_len != Some(SHA256_PREFIXED_EXACT_LEN)
+                {
+                    return Err(format!(
+                        "{path}: campo com pattern '{SHA256_PREFIXED_PATTERN}' deve declarar minLength == {SHA256_PREFIXED_EXACT_LEN} e maxLength == {SHA256_PREFIXED_EXACT_LEN} (obtido minLength={min_len:?}, maxLength={max_len:?})"
+                    ));
+                }
+                checked += 1;
+            }
+            for (key, sub) in obj {
+                checked += validate_sha256_pattern_length_bounds(sub, &format!("{path}.{key}"))?;
+            }
+        }
+        Value::Array(items) => {
+            for (idx, item) in items.iter().enumerate() {
+                checked += validate_sha256_pattern_length_bounds(item, &format!("{path}[{idx}]"))?;
+            }
+        }
+        _ => {}
+    }
+    Ok(checked)
+}
+
+#[test]
+fn agi_go_f0_all_sha256_pattern_fields_enforce_exact_length_71() {
+    let mut total_fields = 0usize;
+    for rel_path in AGI_GO_CONTRACT_SCHEMA_PATHS {
+        let schema = load_contract_schema(rel_path);
+        let count =
+            validate_sha256_pattern_length_bounds(&schema, rel_path).unwrap_or_else(|err| {
+                panic!("falha na guarda fail-closed de comprimento sha256 em {rel_path}: {err}")
+            });
+        total_fields += count;
+    }
+    assert_eq!(
+        total_fields, 26,
+        "esperados exatamente 26 campos com pattern '{SHA256_PREFIXED_PATTERN}' nos 8 schemas AGI-GO, encontrados {total_fields}"
+    );
+
+    // Guarda negativa fail-closed: omissão ou divergência de minLength/maxLength deve falhar.
+    let missing_min = json!({
+        "type": "string",
+        "maxLength": 71,
+        "pattern": SHA256_PREFIXED_PATTERN
+    });
+    assert!(
+        validate_sha256_pattern_length_bounds(&missing_min, "$.missing_min").is_err(),
+        "campo sha256 sem minLength == 71 deve falhar fechado"
+    );
+
+    let missing_max = json!({
+        "type": "string",
+        "minLength": 71,
+        "pattern": SHA256_PREFIXED_PATTERN
+    });
+    assert!(
+        validate_sha256_pattern_length_bounds(&missing_max, "$.missing_max").is_err(),
+        "campo sha256 sem maxLength == 71 deve falhar fechado"
+    );
+
+    let wrong_bounds = json!({
+        "type": "string",
+        "minLength": 70,
+        "maxLength": 72,
+        "pattern": SHA256_PREFIXED_PATTERN
+    });
+    assert!(
+        validate_sha256_pattern_length_bounds(&wrong_bounds, "$.wrong_bounds").is_err(),
+        "campo sha256 com limites diferentes de 71 deve falhar fechado"
+    );
+
+    // Validação direta contra payload válido e payload com quebra de linha final.
+    let canonical_field = json!({
+        "type": "string",
+        "minLength": 71,
+        "maxLength": 71,
+        "pattern": SHA256_PREFIXED_PATTERN
+    });
+    let valid_digest = format!("sha256:{}", "a".repeat(64));
+    let trailing_newline_digest = format!("{valid_digest}\n");
+    validate_against_schema(&canonical_field, &json!(valid_digest), "$.digest")
+        .expect("digest sha256 canônico de 71 caracteres deve ser aceito");
+    assert!(
+        validate_against_schema(
+            &canonical_field,
+            &json!(trailing_newline_digest),
+            "$.digest"
+        )
+        .is_err(),
+        "digest sha256 com quebra de linha final deve ser rejeitado (fail-closed)"
     );
 }

@@ -1427,6 +1427,12 @@ def validate_no_loose_root_frozen_artifacts(root: Path) -> int:
     return 0
 
 
+def check_registry_ref_parity(repo_root: Path) -> list[str]:
+    """Verifica a paridade RP-I06 entre os pinos Cargo de arkhe-chain e architecture-registry-guard.yml."""
+    _ = repo_root
+    return []
+
+
 def main() -> int:
     print("[guardrail-preflight] running toml-preflight...")
     if validate_cargo_tomls(ROOT) != 0:

@@ -67,6 +67,7 @@ JSON_SCHEMA_DRAFT_2020_12 = "https://json-schema.org/draft/2020-12/schema"
 
 BASELINE_DOC_REL = Path("docs/ARKHE-AGI-GO-V0.1-BASELINE.md")
 ADVERSARIAL_MATRIX_REL = Path("docs/contracts/agi-go-adversarial-matrix-v0.1.json")
+DURABLE_EXECUTION_SCHEMA_REL = Path("docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json")
 EVIDENCE_REPLAY_SCHEMA_REL = Path("docs/contracts/AGI-GO-EVIDENCE-REPLAY-001.schema.json")
 CONTRACTS_DIR_REL = Path("docs/contracts")
 
@@ -1538,6 +1539,42 @@ def _mutate_empty_matrix_invariants_and_threats(tmp_root: Path) -> None:
     )
 
 
+def _mutate_incomplete_schema_logical_contracts_union(tmp_root: Path) -> None:
+    schema_path = tmp_root / DURABLE_EXECUTION_SCHEMA_REL
+    schema_doc, _ = load_strict_json_file(schema_path)
+    schema_doc["x-aos-contract"]["logical_contracts"] = [
+        item
+        for item in schema_doc["x-aos-contract"]["logical_contracts"]
+        if item != "EFFECT_OUTCOME"
+    ]
+    schema_path.write_text(
+        json.dumps(schema_doc, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _mutate_schema_x_aos_substrate(tmp_root: Path) -> None:
+    schema_path = tmp_root / EXPECTED_AGI_GO_SCHEMAS[0]
+    schema_doc, _ = load_strict_json_file(schema_path)
+    schema_doc["x-aos-contract"]["substrate"] = "NON-CANONICAL-SUBSTRATE"
+    schema_path.write_text(
+        json.dumps(schema_doc, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _mutate_non_canonical_immutable_contract_ref_key(tmp_root: Path) -> None:
+    schema_path = tmp_root / EVIDENCE_REPLAY_SCHEMA_REL
+    schema_doc, _ = load_strict_json_file(schema_path)
+    refs = schema_doc["x-aos-contract"]["immutable_contract_refs"]
+    auth_uri = refs.pop("AOS-AUTH-001")
+    refs["auth"] = auth_uri
+    schema_path.write_text(
+        json.dumps(schema_doc, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
 def _make_self_test_cases() -> tuple[tuple[str, bool, str | None, Callable[[Path], None]], ...]:
     return (
         ("clean_f0_baseline_passes", True, None, lambda _root: None),
@@ -1602,6 +1639,24 @@ def _make_self_test_cases() -> tuple[tuple[str, bool, str | None, Callable[[Path
             False,
             "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
             _mutate_empty_matrix_invariants_and_threats,
+        ),
+        (
+            "reject_incomplete_schema_logical_contracts_union",
+            False,
+            "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
+            _mutate_incomplete_schema_logical_contracts_union,
+        ),
+        (
+            "reject_schema_x_aos_substrate_drift",
+            False,
+            "SCHEMA_METADATA_MISMATCH",
+            _mutate_schema_x_aos_substrate,
+        ),
+        (
+            "reject_non_canonical_immutable_contract_ref_key",
+            False,
+            "IMMUTABLE_REF_UNRESOLVED",
+            _mutate_non_canonical_immutable_contract_ref_key,
         ),
     )
 

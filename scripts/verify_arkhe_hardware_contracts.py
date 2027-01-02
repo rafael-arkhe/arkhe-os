@@ -37,11 +37,6 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from _strict_json_f01 import loads_strict_json_f01
-except ModuleNotFoundError:  # pragma: no cover
-    from scripts._strict_json_f01 import loads_strict_json_f01
-
-try:
     from jsonschema import Draft202012Validator
     from jsonschema.exceptions import SchemaError
 
@@ -50,6 +45,11 @@ except ImportError:  # pragma: no cover - fallback offline sem jsonschema
     Draft202012Validator = None
     SchemaError = Exception  # type: ignore[misc, assignment]
     HAS_JSONSCHEMA = False
+
+try:
+    from _strict_json_f01 import loads_strict_json_f01
+except ModuleNotFoundError:  # pragma: no cover
+    from scripts._strict_json_f01 import loads_strict_json_f01
 
 REPO_ROOT_DEFAULT = Path(__file__).resolve().parents[1]
 

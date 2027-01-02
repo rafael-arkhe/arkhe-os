@@ -381,7 +381,9 @@
                 },
                 {
                   "type": "string",
-                  "pattern": "^[0-9a-f]{64}$"
+                  "pattern": "^[0-9a-f]{64}$",
+                  "minLength": 64,
+                  "maxLength": 64
                 }
               ]
             }
@@ -427,7 +429,9 @@
                 },
                 {
                   "type": "string",
-                  "pattern": "^[0-9a-f]{64}$"
+                  "pattern": "^[0-9a-f]{64}$",
+                  "minLength": 64,
+                  "maxLength": 64
                 }
               ]
             }
@@ -497,7 +501,9 @@
               "ubuntu_image": {
                 "properties": {
                   "sha256": {
-                    "pattern": "^[0-9a-f]{64}$"
+                    "pattern": "^[0-9a-f]{64}$",
+                    "minLength": 64,
+                    "maxLength": 64
                   },
                   "gpg_verification": {
                     "properties": {
@@ -519,7 +525,9 @@
                     }
                   },
                   "dump_sha256": {
-                    "pattern": "^[0-9a-f]{64}$"
+                    "pattern": "^[0-9a-f]{64}$",
+                    "minLength": 64,
+                    "maxLength": 64
                   }
                 }
               }
@@ -694,9 +702,18 @@
                 "description": "Referência canônica do pacote de evidência (ou NOT_COLLECTED enquanto BLOCKED)."
               },
               "evidence_sha256": {
-                "type": "string",
-                "pattern": "^(HASH_PENDING|[0-9a-f]{64})$",
-                "description": "Digest SHA-256 do pacote de evidência (ou HASH_PENDING enquanto BLOCKED)."
+                "description": "Digest SHA-256 do pacote de evidência (ou HASH_PENDING enquanto BLOCKED).",
+                "oneOf": [
+                  {
+                    "const": "HASH_PENDING"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$",
+                    "minLength": 64,
+                    "maxLength": 64
+                  }
+                ]
               }
             },
             "allOf": [
@@ -741,7 +758,9 @@
                       "pattern": "^evidence/w11-br-0[1-8]/[A-Za-z0-9._/-]{3,128}$"
                     },
                     "evidence_sha256": {
-                      "pattern": "^[0-9a-f]{64}$"
+                      "pattern": "^[0-9a-f]{64}$",
+                      "minLength": 64,
+                      "maxLength": 64
                     }
                   }
                 }
@@ -1199,7 +1218,9 @@
                       "pattern": "^evidence/w11-br-0[1-8]/[A-Za-z0-9._/-]{3,128}$"
                     },
                     "evidence_sha256": {
-                      "pattern": "^[0-9a-f]{64}$"
+                      "pattern": "^[0-9a-f]{64}$",
+                      "minLength": 64,
+                      "maxLength": 64
                     }
                   }
                 }

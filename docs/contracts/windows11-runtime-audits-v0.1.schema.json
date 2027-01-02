@@ -135,7 +135,9 @@
                 },
                 {
                   "type": "string",
-                  "pattern": "^[0-9a-f]{64}$"
+                  "pattern": "^[0-9a-f]{64}$",
+                  "minLength": 64,
+                  "maxLength": 64
                 }
               ]
             },
@@ -245,7 +247,9 @@
                   },
                   {
                     "type": "string",
-                    "pattern": "^[0-9a-f]{64}$"
+                    "pattern": "^[0-9a-f]{64}$",
+                    "minLength": 64,
+                    "maxLength": 64
                   }
                 ]
               },
@@ -620,7 +624,9 @@
             },
             {
               "type": "string",
-              "pattern": "^[0-9a-f]{64}$"
+              "pattern": "^[0-9a-f]{64}$",
+              "minLength": 64,
+              "maxLength": 64
             }
           ]
         }
@@ -688,7 +694,9 @@
                     "pattern": "^evidence/w11-br-02/[A-Za-z0-9._/-]{3,128}$"
                   },
                   "dpkg_dump_sha256": {
-                    "pattern": "^[0-9a-f]{64}$"
+                    "pattern": "^[0-9a-f]{64}$",
+                    "minLength": 64,
+                    "maxLength": 64
                   }
                 }
               },
@@ -696,7 +704,9 @@
                 "items": {
                   "properties": {
                     "binary_sha256": {
-                      "pattern": "^[0-9a-f]{64}$"
+                      "pattern": "^[0-9a-f]{64}$",
+                      "minLength": 64,
+                      "maxLength": 64
                     }
                   }
                 }
@@ -705,7 +715,9 @@
                 "pattern": "^evidence/w11-br-04/[A-Za-z0-9._/-]{3,128}$"
               },
               "evidence_sha256": {
-                "pattern": "^[0-9a-f]{64}$"
+                "pattern": "^[0-9a-f]{64}$",
+                "minLength": 64,
+                "maxLength": 64
               }
             }
           }
@@ -1035,7 +1047,9 @@
             },
             {
               "type": "string",
-              "pattern": "^[0-9a-f]{64}$"
+              "pattern": "^[0-9a-f]{64}$",
+              "minLength": 64,
+              "maxLength": 64
             }
           ]
         }
@@ -1126,7 +1140,9 @@
                 "pattern": "^evidence/w11-br-05/[A-Za-z0-9._/-]{3,128}$"
               },
               "evidence_sha256": {
-                "pattern": "^[0-9a-f]{64}$"
+                "pattern": "^[0-9a-f]{64}$",
+                "minLength": 64,
+                "maxLength": 64
               }
             }
           }
@@ -1533,7 +1549,9 @@
             },
             {
               "type": "string",
-              "pattern": "^[0-9a-f]{64}$"
+              "pattern": "^[0-9a-f]{64}$",
+              "minLength": 64,
+              "maxLength": 64
             }
           ]
         }
@@ -1598,7 +1616,9 @@
                 "pattern": "^evidence/w11-br-06/[A-Za-z0-9._/-]{3,128}$"
               },
               "evidence_sha256": {
-                "pattern": "^[0-9a-f]{64}$"
+                "pattern": "^[0-9a-f]{64}$",
+                "minLength": 64,
+                "maxLength": 64
               }
             }
           }

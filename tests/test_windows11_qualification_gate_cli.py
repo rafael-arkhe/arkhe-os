@@ -898,3 +898,98 @@ def test_utc_iso_re_rejects_trailing_newline_and_self_test_covers_new_vectors() 
     assert st_vectors["reject_trailing_newline_in_bundle_payload"]["passed"] is True
     assert "reject_degenerate_sha256_with_trailing_newline" in st_vectors
     assert st_vectors["reject_degenerate_sha256_with_trailing_newline"]["passed"] is True
+    assert "reject_unicode_line_separators_and_nul_in_bundle_payload" in st_vectors
+    assert st_vectors["reject_unicode_line_separators_and_nul_in_bundle_payload"]["passed"] is True
+    assert "reject_mixed_case_degenerate_sha256" in st_vectors
+    assert st_vectors["reject_mixed_case_degenerate_sha256"]["passed"] is True
+    assert "reject_symlink_in_bundle_dir" in st_vectors
+    assert st_vectors["reject_symlink_in_bundle_dir"]["passed"] is True
+
+
+def test_cli_bundle_dir_rejects_symlinks_and_root_escape(tmp_path: Path) -> None:
+    """Falha fechado sob `python3 -O` para symlink em `--bundle-dir`, subdiretório ou arquivo `.json`."""
+    fixtures_doc = json.loads(ORACLE_FIXTURES_PATH.read_text(encoding="utf-8"))
+    valid_payload = fixtures_doc["positive_fixtures"][0]["payload"]
+
+    outside_dir = tmp_path / "outside"
+    outside_dir.mkdir()
+    outside_file = outside_dir / "oracle-outside.json"
+    outside_file.write_text(json.dumps(valid_payload, indent=2), encoding="utf-8")
+
+    # 1. `--bundle-dir` apontando diretamente para um symlink
+    symlink_root = tmp_path / "bundle_root_symlink"
+    symlink_root.symlink_to(outside_dir, target_is_directory=True)
+    root_proc = _run_cli_optimized("--bundle-dir", str(symlink_root), "--json")
+    assert root_proc.returncode == 1
+    root_report = _parse_json_stdout(root_proc)
+    assert root_report["passed"] is False
+    assert any("symlink" in err.lower() for err in root_report["errors"])
+
+    # 2. Arquivo `.json` symlink dentro de `--bundle-dir` escapando para fora da raiz
+    file_link_bundle = tmp_path / "bundle_with_file_symlink"
+    file_link_bundle.mkdir()
+    (file_link_bundle / "escaped-oracle.json").symlink_to(outside_file)
+    file_proc = _run_cli_optimized("--bundle-dir", str(file_link_bundle), "--json")
+    assert file_proc.returncode == 1
+    file_report = _parse_json_stdout(file_proc)
+    assert file_report["passed"] is False
+    assert any("symlink" in err.lower() for err in file_report["errors"])
+
+    # 3. Diretório intermediário symlink dentro de `--bundle-dir` escapando para fora da raiz
+    dir_link_bundle = tmp_path / "bundle_with_dir_symlink"
+    dir_link_bundle.mkdir()
+    (dir_link_bundle / "oracle-valid.json").write_text(
+        json.dumps(valid_payload, indent=2), encoding="utf-8"
+    )
+    (dir_link_bundle / "nested_link").symlink_to(outside_dir, target_is_directory=True)
+    dir_proc = _run_cli_optimized("--bundle-dir", str(dir_link_bundle), "--json")
+    assert dir_proc.returncode == 1
+    dir_report = _parse_json_stdout(dir_proc)
+    assert dir_report["passed"] is False
+    assert any("symlink" in err.lower() for err in dir_report["errors"])
+
+
+def test_cli_bundle_dir_rejects_mixed_case_degenerate_sha256_and_unicode_nul(
+    tmp_path: Path,
+) -> None:
+    """Falha fechado para SHA-256 degenerado em caixa mista e caracteres `\\u2028`/`\\u2029`/`\\x00`."""
+    # 1. Caixa mista ("F"*32 + "f"*32) deve ser detectada como SHA-256 degenerado
+    mixed_case_bundle = tmp_path / "bundle_mixed_case_sha"
+    mixed_case_bundle.mkdir()
+    mixed_payload = _valid_environment_lock_payload()
+    mixed_payload["environment_lock_status"] = "GENERATED_IN_DISPOSABLE_VM"
+    mixed_payload["ubuntu_image"]["gpg_verification"]["status"] = "VERIFIED_IN_DISPOSABLE_VM"
+    mixed_payload["ubuntu_image"]["sha256"] = ("F" * 32) + ("f" * 32)
+    mixed_payload["dpkg_query_dump"]["collection_status"] = "COLLECTED_IN_DISPOSABLE_VM"
+    mixed_payload["dpkg_query_dump"]["artifact_ref"] = "evidence/w11-br-02/dpkg-query.txt"
+    mixed_payload["dpkg_query_dump"]["dump_sha256"] = "0123456789abcdef" * 4
+    (mixed_case_bundle / "environment-lock.json").write_text(
+        json.dumps(mixed_payload, indent=2), encoding="utf-8"
+    )
+
+    mixed_proc = _run_cli_optimized("--bundle-dir", str(mixed_case_bundle), "--json")
+    assert mixed_proc.returncode == 1
+    mixed_report = _parse_json_stdout(mixed_proc)
+    assert mixed_report["passed"] is False
+    assert any(
+        "environment-lock.json" in err and "SHA-256 degenerado" in err
+        for err in mixed_report["errors"]
+    ), f"erro de SHA-256 degenerado em caixa mista ausente: {mixed_report['errors']}"
+
+    # 2. Separadores de linha Unicode (`\u2028`, `\u2029`) e byte NUL (`\x00`) em valores e chaves
+    fixtures_doc = json.loads(ORACLE_FIXTURES_PATH.read_text(encoding="utf-8"))
+    for label, bad_char in (("u2028", "\u2028"), ("u2029", "\u2029"), ("nul", "\x00")):
+        char_bundle = tmp_path / f"bundle_disallowed_{label}"
+        char_bundle.mkdir()
+        payload = dict(fixtures_doc["positive_fixtures"][0]["payload"])
+        payload["test_case_id"] = f"{payload['test_case_id']}{bad_char}"
+        (char_bundle / f"oracle-{label}.json").write_text(
+            json.dumps(payload, indent=2), encoding="utf-8"
+        )
+        proc = _run_cli_optimized("--bundle-dir", str(char_bundle), "--json")
+        assert proc.returncode == 1
+        report = _parse_json_stdout(proc)
+        assert report["passed"] is False
+        assert any(
+            f"oracle-{label}.json" in err and "quebra de linha" in err for err in report["errors"]
+        ), f"erro de caractere proibido ({label}) ausente: {report['errors']}"

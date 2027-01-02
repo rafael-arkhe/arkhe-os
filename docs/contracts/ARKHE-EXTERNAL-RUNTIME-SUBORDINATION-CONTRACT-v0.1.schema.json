@@ -989,7 +989,10 @@
         "independent_verifier_identity_ref",
         "self_verification_allowed",
         "independent_verifier_required",
-        "provenance_contract_id"
+        "provenance_contract_id",
+        "pqc_transition_policy_ref",
+        "pqc_cutoff_date",
+        "post_cutoff_target_profiles"
       ],
       "properties": {
         "artifact_digest": {
@@ -1018,9 +1021,37 @@
           "type": "string",
           "const": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
           "description": "Referência canônica ao contrato AOS-PROVENANCE-001."
+        },
+        "pqc_transition_policy_ref": {
+          "type": "string",
+          "const": "AOS-PQC-TRANSITION-POLICY-v0.1",
+          "description": "Referência somente-leitura à política normativa de transição PQC aplicável a assinaturas de proveniência (AOS-PROVENANCE-001)."
+        },
+        "pqc_cutoff_date": {
+          "type": "string",
+          "const": "2028-01-01",
+          "description": "Data de corte normativa (2028-01-01) a partir da qual assinaturas Ed25519 isoladas são proibidas para novas emissões de proveniência."
+        },
+        "post_cutoff_target_profiles": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "HYBRID_ED25519_ML_DSA_65",
+              "ML_DSA_65"
+            ]
+          },
+          "allOf": [
+            { "contains": { "const": "HYBRID_ED25519_ML_DSA_65" } },
+            { "contains": { "const": "ML_DSA_65" } }
+          ],
+          "description": "Perfis criptográficos alvo obrigatórios pós-corte 2028-01-01 para AOS-PROVENANCE-001 conforme AOS-PQC-TRANSITION-POLICY-v0.1."
         }
       },
-      "description": "Vínculo de proveniência criptográfica e separação de verificador independente (ERSC-I07)."
+      "description": "Vínculo de proveniência criptográfica, transição PQC (2028-01-01) e separação de verificador independente (ERSC-I07)."
     },
     "SshGatewayControls": {
       "type": "object",
@@ -1272,6 +1303,9 @@
       "required": [
         "tool_confirmation_satisfies_human_boundary",
         "hmac_plugin_substitutes_aos_auth_allowed",
+        "tool_call_integrity_plugin_satisfies_pqc_transition_policy",
+        "pqc_transition_policy_ref",
+        "pqc_cutoff_date",
         "in_memory_revocation_cache_sufficient",
         "workflow_and_resume_blindspot_mitigation_required",
         "kms_revocation_revalidation_required",
@@ -1287,6 +1321,21 @@
           "type": "boolean",
           "const": false,
           "description": "Proíbe tratar ToolCallIntegrityPlugin (v1: HMAC-SHA256) como substituto de autorização AOS-AUTH-001."
+        },
+        "tool_call_integrity_plugin_satisfies_pqc_transition_policy": {
+          "type": "boolean",
+          "const": false,
+          "description": "Trava normativa PQC: ToolCallIntegrityPlugin (v1: HMAC-SHA256) não satisfaz AOS-PQC-TRANSITION-POLICY-v0.1 nem substitui atestação pós-quântica após 2028-01-01."
+        },
+        "pqc_transition_policy_ref": {
+          "type": "string",
+          "const": "AOS-PQC-TRANSITION-POLICY-v0.1",
+          "description": "Referência somente-leitura à política normativa de transição PQC subordinando ToolCallIntegrityPlugin."
+        },
+        "pqc_cutoff_date": {
+          "type": "string",
+          "const": "2028-01-01",
+          "description": "Data de corte normativa da política AOS-PQC-TRANSITION-POLICY-v0.1 aplicável a ToolCallIntegrityPlugin."
         },
         "in_memory_revocation_cache_sufficient": {
           "type": "boolean",
@@ -1741,7 +1790,8 @@
             "AOS-AUTH-001",
             "AOS-EFFECT-001",
             "AOS-RECOVERY-001",
-            "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1"
+            "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1",
+            "AOS-PQC-TRANSITION-POLICY-v0.1"
           ],
           "description": "Identificador do contrato base referenciado somente para leitura."
         },
@@ -1751,7 +1801,8 @@
             "docs/contracts/AOS-AUTH-001.schema.json",
             "docs/contracts/AOS-EFFECT-001.schema.json",
             "docs/contracts/AOS-RECOVERY-001.schema.json",
-            "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json"
+            "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
+            "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
           ],
           "description": "Caminho relativo canônico no repositório."
         },
@@ -1761,7 +1812,8 @@
             "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
             "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
             "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
-            "https://arkhe.computer/schemas/aos/v0.1/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json"
+            "https://arkhe.computer/schemas/aos/v0.1/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
+            "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
           ],
           "description": "$id canônico do contrato referenciado."
         },
@@ -1771,7 +1823,7 @@
           "description": "Relação estritamente somente-leitura."
         }
       },
-      "description": "Entrada de referência somente-leitura para contratos Gate G0 e ASFC-v0.1."
+      "description": "Entrada de referência somente-leitura para contratos Gate G0, ASFC-v0.1 e AOS-PQC-TRANSITION-POLICY-v0.1."
     },
     "ReadonlyContractRefs": {
       "type": "object",
@@ -1783,8 +1835,8 @@
       "properties": {
         "contracts": {
           "type": "array",
-          "minItems": 4,
-          "maxItems": 4,
+          "minItems": 5,
+          "maxItems": 5,
           "uniqueItems": true,
           "items": {
             "$ref": "#/$defs/ReadonlyContractRef"
@@ -1813,9 +1865,18 @@
                   }
                 }
               }
+            },
+            {
+              "contains": {
+                "properties": {
+                  "contract_id": {
+                    "const": "AOS-PQC-TRANSITION-POLICY-v0.1"
+                  }
+                }
+              }
             }
           ],
-          "description": "Conjunto fechado de referências somente-leitura aos 3 contratos Gate G0 e ao ASFC-v0.1."
+          "description": "Conjunto fechado de referências somente-leitura aos 3 contratos Gate G0, ao ASFC-v0.1 e à política AOS-PQC-TRANSITION-POLICY-v0.1."
         },
         "gate_g0_mutation_allowed": {
           "type": "boolean",
@@ -1823,7 +1884,7 @@
           "description": "Invariante ERSC-I09: proíbe qualquer mutação silenciosa nos contratos Gate G0."
         }
       },
-      "description": "Referências somente-leitura obrigatórias para preservação de fronteira Gate G0 e ASFC-v0.1 (ERSC-I09)."
+      "description": "Referências somente-leitura obrigatórias para preservação de fronteira Gate G0, ASFC-v0.1 e AOS-PQC-TRANSITION-POLICY-v0.1 (ERSC-I09)."
     },
     "EpistemicLocks": {
       "type": "object",

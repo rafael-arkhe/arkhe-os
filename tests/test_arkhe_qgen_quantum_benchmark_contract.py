@@ -202,8 +202,8 @@ FORBIDDEN_PT_PT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("pt-PT:por_omis" + "são", re.compile(r"\bpor omis" + r"são\b", re.IGNORECASE)),
 )
 
-SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
-RFC3339_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$")
+SHA256_HEX_RE = re.compile(r"\A[0-9a-f]{64}\Z")
+RFC3339_RE = re.compile(r"\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})\Z")
 
 
 def _load_text(rel_path: Path, repo_root: Path = REPO_ROOT) -> str:
@@ -354,6 +354,15 @@ def validate_quantum_job_request(request: dict[str, Any]) -> None:
         str(request["backend_class"]), str(request["target_execution_regime"])
     )
 
+    circuit_hash = request.get("circuit_hash")
+    if not isinstance(circuit_hash, str) or not SHA256_HEX_RE.fullmatch(circuit_hash):
+        raise ValueError("FAIL_CLOSED: circuit_hash deve ser SHA-256 hex minúsculo (64 chars)")
+
+    if "created_at_utc" in request:
+        created_at_utc = request["created_at_utc"]
+        if not isinstance(created_at_utc, str) or not RFC3339_RE.fullmatch(created_at_utc):
+            raise ValueError("FAIL_CLOSED: created_at_utc deve ser timestamp RFC 3339 válido")
+
     fallback = request.get("classical_fallback_ref")
     if not isinstance(fallback, str) or not fallback.strip():
         raise ValueError("FAIL_CLOSED (QG2-I09): classical_fallback_ref obrigatório ausente/vazio")
@@ -404,14 +413,16 @@ def validate_quantum_job_result(result: dict[str, Any]) -> None:
                 f"FAIL_CLOSED (QG2-I06): {execution_regime} exige noise_model_applied=True"
             )
         cal_ts = result["calibration_timestamp"]
-        if not isinstance(cal_ts, str) or not RFC3339_RE.match(cal_ts):
+        if not isinstance(cal_ts, str) or not RFC3339_RE.fullmatch(cal_ts):
             raise ValueError(
                 f"FAIL_CLOSED (QG2-I06): {execution_regime} exige calibration_timestamp RFC 3339"
             )
 
-    if not SHA256_HEX_RE.match(str(result["request_hash"])):
+    request_hash = result["request_hash"]
+    if not isinstance(request_hash, str) or not SHA256_HEX_RE.fullmatch(request_hash):
         raise ValueError("FAIL_CLOSED: request_hash deve ser SHA-256 hex minúsculo (64 chars)")
-    if not SHA256_HEX_RE.match(str(result["circuit_hash"])):
+    circuit_hash = result["circuit_hash"]
+    if not isinstance(circuit_hash, str) or not SHA256_HEX_RE.fullmatch(circuit_hash):
         raise ValueError("FAIL_CLOSED: circuit_hash deve ser SHA-256 hex minúsculo (64 chars)")
     if result["circuit_ir_format"] not in CANONICAL_ENVELOPE_IR_FORMATS:
         raise ValueError(
@@ -935,7 +946,7 @@ def _build_draft202012_validator(schema: dict[str, Any]) -> Any:
     def _check_rfc3339(value: object) -> bool:
         if not isinstance(value, str):
             return True
-        if not RFC3339_RE.match(value):
+        if not RFC3339_RE.fullmatch(value):
             raise ValueError("timestamp fora do padrão RFC 3339")
         normalized = value[:-1] + "+00:00" if value.endswith("Z") else value
         datetime.fromisoformat(normalized)
@@ -1131,3 +1142,56 @@ def test_qg2_json_schemas_fail_closed_when_removed_or_jsonschema_missing(
     monkeypatch.setitem(sys.modules, "jsonschema", None)
     with pytest.raises(ValueError, match="FAIL_CLOSED: dependência obrigatória jsonschema"):
         _build_draft202012_validator({"type": "object"})
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r\n"])
+def test_fail_closed_rejects_trailing_newlines_in_hashes_and_timestamps(suffix: str) -> None:
+    """Falha fechado se houver \\n ou \\r\\n final em hashes SHA-256 ou timestamps RFC 3339."""
+    bad_req_hash_res = _valid_job_result()
+    bad_req_hash_res["request_hash"] = "b" * 64 + suffix
+    with pytest.raises(ValueError, match="request_hash"):
+        validate_quantum_job_result(bad_req_hash_res)
+
+    bad_circ_hash_res = _valid_job_result()
+    bad_circ_hash_res["circuit_hash"] = "a" * 64 + suffix
+    with pytest.raises(ValueError, match="circuit_hash"):
+        validate_quantum_job_result(bad_circ_hash_res)
+
+    bad_circ_hash_req = _valid_job_request()
+    bad_circ_hash_req["circuit_hash"] = "a" * 64 + suffix
+    with pytest.raises(ValueError, match="circuit_hash"):
+        validate_quantum_job_request(bad_circ_hash_req)
+
+    bad_cal_ts_res = _valid_job_result(calibration_timestamp="2027-01-02T00:00:00Z" + suffix)
+    with pytest.raises(ValueError, match="calibration_timestamp"):
+        validate_quantum_job_result(bad_cal_ts_res)
+
+    bad_created_req = _valid_job_request()
+    bad_created_req["created_at_utc"] = "2027-01-02T00:00:00Z" + suffix
+    with pytest.raises(ValueError, match="created_at_utc"):
+        validate_quantum_job_request(bad_created_req)
+
+    _, res_validator = validate_qg2_json_schema_contract(
+        REPO_ROOT,
+        QUANTUM_JOB_RESULT_SCHEMA_REL_PATH,
+        expected_contract_id="ARKHE-QGEN-QUANTUM-JOB-RESULT-001",
+        expected_required_fields=EXPECTED_JOB_RESULT_MIN_FIELDS,
+        sample_payload=_valid_job_result(),
+    )
+    _assert_schema_rejects(
+        res_validator, bad_cal_ts_res, f"calibration_timestamp_suffix_{suffix!r}"
+    )
+
+    created_at_validator = _build_draft202012_validator(
+        {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["created_at_utc"],
+            "properties": {"created_at_utc": {"type": "string", "format": "date-time"}},
+        }
+    )
+    _assert_schema_rejects(
+        created_at_validator,
+        {"created_at_utc": "2027-01-02T00:00:00Z" + suffix},
+        f"created_at_utc_suffix_{suffix!r}",
+    )

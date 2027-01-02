@@ -259,8 +259,7 @@ def _validate_record(schema: dict[str, Any], record: dict[str, Any]) -> list[str
                     f"$.target_maturity_state: {ev_cls!r} não pode promover para {target_state!r}"
                 )
             if (
-                ev_cls
-                in {"SIMULATOR_DSE_AIG", "SYNTHETIC_PNL_FASTICA_WITHOUT_LEO_HIL", "AGORA_2026"}
+                ev_cls in {"SIMULATOR_DSE_AIG", "SYNTHETIC_PNL_FASTICA_WITHOUT_LEO_HIL"}
                 and target_state == "H3_LAB_PROTOTYPE"
             ):
                 errors.append(
@@ -784,7 +783,7 @@ def test_literature_evidence_locks_metadata_and_fail_closed_enforcement() -> Non
         ("ZHAO_2025", "H3_LAB_PROTOTYPE"),
         ("MINGOTTI_2025", "H1_THEORETICAL_MODEL"),
         ("SEDLAKOVA_2026", "H3_LAB_PROTOTYPE"),
-        ("AGORA_2026", "H2_COMPUTATIONAL_SIMULATION"),
+        ("AGORA_2026", "H3_LAB_PROTOTYPE"),
         ("SENSORS_2027", "H3_LAB_PROTOTYPE"),
     ]
     for classification, target_state in literature_allowed:
@@ -1199,7 +1198,7 @@ def test_rejects_sedlakova_agora_sensors2027_and_four_sectoral_gates_h4_h6_promo
     }
     new_literature_specs = (
         ("SEDLAKOVA_2026", "H3_LAB_PROTOTYPE"),
-        ("AGORA_2026", "H2_COMPUTATIONAL_SIMULATION"),
+        ("AGORA_2026", "H3_LAB_PROTOTYPE"),
         ("SENSORS_2027", "H3_LAB_PROTOTYPE"),
     )
     for lit_cls, max_state in new_literature_specs:
@@ -1232,14 +1231,14 @@ def test_rejects_sedlakova_agora_sensors2027_and_four_sectoral_gates_h4_h6_promo
             f"{lit_cls} deveria ser aceito em {max_state} com h4_plus_eligible=False",
         )
 
-    # AGORA_2026 tem teto H2_COMPUTATIONAL_SIMULATION e não pode promover para H3_LAB_PROTOTYPE.
-    bad_agora_h3 = _make_valid_record("H02")
-    bad_agora_h3["evidence_classification"] = "AGORA_2026"
-    bad_agora_h3["target_maturity_state"] = "H3_LAB_PROTOTYPE"
-    bad_agora_h3["h4_plus_eligible"] = False
+    # AGORA_2026 (bancada SDR passiva HackRF One via MCP) tem teto H3_LAB_PROTOTYPE e bloqueia H4–H6.
+    ok_agora_h3 = _make_valid_record("H04")
+    ok_agora_h3["evidence_classification"] = "AGORA_2026"
+    ok_agora_h3["target_maturity_state"] = "H3_LAB_PROTOTYPE"
+    ok_agora_h3["h4_plus_eligible"] = False
     _require(
-        bool(_validate_record(schema, bad_agora_h3)),
-        "FAIL_CLOSED: AGORA_2026 não pode promover para H3_LAB_PROTOTYPE",
+        _validate_record(schema, ok_agora_h3) == [],
+        "AGORA_2026 (SDR passivo HackRF One) deveria ser aceito em H3_LAB_PROTOTYPE com h4_plus_eligible=False",
     )
 
     # 3. Os 4 portões setoriais canônicos (Packaging, Baterias Next-Gen, SiC/GaN/IGBT 800V DC, Space rad-hard/TVAC).
@@ -1362,4 +1361,99 @@ def test_extrapolation_risk_locks_have_unique_source_and_classification_no_dupli
         _require(
             removed_dup not in enum_classes,
             f"FAIL_CLOSED: entrada redundante {removed_dup} ainda presente em EvidenceClassificationId.enum",
+        )
+
+
+def test_agora_sdr_mcp_reference_and_cap_exact() -> None:
+    """Valida correção factual exata de AGORA_2026 (Popescu & Stanescu, Sensors 2027, 27(1), 43) e DOIs/modos de falha de SEDLAKOVA_2026 e SENSORS_2027."""
+    schema = _load_schema()
+    lit_by_cls = {
+        item["classification"]: item
+        for item in schema["x-arkhe-contract"]["literature_evidence_locks"]["blocked_for_h4_h6"]
+    }
+
+    agora = lit_by_cls["AGORA_2026"]
+    _require(
+        agora["source_reference"]
+        == "Popescu & Stanescu, Sensors 2027, 27(1), 43 (doi:10.3390/s0004750511)",
+        f"Referência bibliográfica de AGORA_2026 divergente: {agora.get('source_reference')!r}",
+    )
+    _require(
+        agora["doi"] == "10.3390/s0004750511",
+        f"DOI de AGORA_2026 divergente: {agora.get('doi')!r}",
+    )
+    _require(
+        agora["hardware_bench"] == "HackRF One",
+        f"Bancada de AGORA_2026 deve ser 'HackRF One', obtido {agora.get('hardware_bench')!r}",
+    )
+    _require(
+        agora["allow_tx"] is False,
+        "FAIL_CLOSED: AGORA_2026 exige allow_tx=False (SDR passivo via MCP)",
+    )
+    _require(
+        agora["iso_iec_17025_eligible"] is False,
+        "FAIL_CLOSED: AGORA_2026 deve permanecer bloqueado para acreditação ISO/IEC 17025",
+    )
+    _require(
+        agora["max_maturity_state"] == "H3_LAB_PROTOTYPE",
+        f"Teto de AGORA_2026 deve ser H3_LAB_PROTOTYPE, obtido {agora.get('max_maturity_state')!r}",
+    )
+    _require(
+        agora["h4_plus_eligible"] is False,
+        "FAIL_CLOSED: AGORA_2026 deve manter h4_plus_eligible=False",
+    )
+    _require(
+        "ALLOW_TX=False" in agora["description"] and "ISO/IEC 17025" in agora["description"],
+        "Descrição de AGORA_2026 deve explicitar ALLOW_TX=False e bloqueio ISO/IEC 17025",
+    )
+    _require(
+        bool(agora.get("failure_modes")),
+        "AGORA_2026 deve declarar failure_modes não vazios",
+    )
+
+    # Aceito em H3_LAB_PROTOTYPE com h4_plus_eligible=False, rejeitado com h4_plus_eligible=True ou H4–H6.
+    allowed_h3 = _make_valid_record("H04")
+    allowed_h3["evidence_classification"] = "AGORA_2026"
+    allowed_h3["target_maturity_state"] = "H3_LAB_PROTOTYPE"
+    allowed_h3["h4_plus_eligible"] = False
+    _require(
+        _validate_record(schema, allowed_h3) == [],
+        "AGORA_2026 deveria ser aceito no teto H3_LAB_PROTOTYPE com h4_plus_eligible=False",
+    )
+
+    bad_h3_eligible = copy.deepcopy(allowed_h3)
+    bad_h3_eligible["h4_plus_eligible"] = True
+    _require(
+        bool(_validate_record(schema, bad_h3_eligible)),
+        "FAIL_CLOSED: AGORA_2026 com h4_plus_eligible=True deve ser rejeitado mesmo em H3",
+    )
+
+    for h4_plus_state in H4_PLUS_STATES:
+        for eligible_flag in (True, False):
+            promoted = copy.deepcopy(allowed_h3)
+            promoted["target_maturity_state"] = h4_plus_state
+            promoted["h4_plus_eligible"] = eligible_flag
+            _require(
+                bool(_validate_record(schema, promoted)),
+                f"FAIL_CLOSED: AGORA_2026 não pode promover para {h4_plus_state} (h4_plus_eligible={eligible_flag})",
+            )
+
+    # SEDLAKOVA_2026 e SENSORS_2027 enriquecidos com DOIs e modos de falha.
+    for cls_name, expected_doi in (
+        ("SEDLAKOVA_2026", "10.3390/bioengineering13111291"),
+        ("SENSORS_2027", "10.3390/s27010220"),
+    ):
+        entry = lit_by_cls[cls_name]
+        _require(
+            entry.get("doi") == expected_doi,
+            f"DOI divergente em {cls_name}: esperado {expected_doi!r}, obtido {entry.get('doi')!r}",
+        )
+        _require(
+            isinstance(entry.get("failure_modes"), list) and len(entry["failure_modes"]) >= 3,
+            f"{cls_name} deve declarar failure_modes explícitos",
+        )
+        _require(
+            entry.get("max_maturity_state") == "H3_LAB_PROTOTYPE"
+            and entry.get("h4_plus_eligible") is False,
+            f"{cls_name} deve manter teto H3_LAB_PROTOTYPE e h4_plus_eligible=False",
         )

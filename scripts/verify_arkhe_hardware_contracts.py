@@ -235,6 +235,14 @@ EXPECTED_2026_2027_LITERATURE_LOCKS: tuple[str, ...] = (
     "SENSORS_2027",
 )
 
+AGORA_EXPECTED_SOURCE_REFERENCE = (
+    "Popescu & Stanescu, Sensors 2027, 27(1), 43 (doi:10.3390/s0004750511)"
+)
+AGORA_EXPECTED_DOI = "10.3390/s0004750511"
+AGORA_EXPECTED_HARDWARE_BENCH = "HackRF One"
+AGORA_EXPECTED_MAX_MATURITY = "H3_LAB_PROTOTYPE"
+VIOLATION_LITERATURE_REFERENCE_DRIFT = "LITERATURE_REFERENCE_DRIFT"
+
 FORBIDDEN_DUPLICATE_ZHAO_MINGOTTI_CLASSES: frozenset[str] = frozenset(
     {
         "ZHAO_2025_BENCH_WITHOUT_ACCREDITED_H04_METROLOGY",
@@ -1081,6 +1089,89 @@ def _check_sectoral_h4_gates(
                     message=f"Trava de literatura 2026-2027 {lit_cls!r} ausente ou relaxada.",
                 )
             )
+            continue
+
+        doi_val = lit_entry.get("doi")
+        src_val = lit_entry.get("source_reference")
+        failure_modes = lit_entry.get("failure_modes")
+        if (
+            not isinstance(doi_val, str)
+            or not doi_val.strip()
+            or not isinstance(src_val, str)
+            or not src_val.strip()
+            or not isinstance(failure_modes, list)
+            or not failure_modes
+            or lit_entry.get("max_maturity_state") != AGORA_EXPECTED_MAX_MATURITY
+        ):
+            violations.append(
+                Violation(
+                    code=VIOLATION_LITERATURE_REFERENCE_DRIFT,
+                    path=f"{CALIBRATION_PROFILES_SCHEMA_REL}#x-arkhe-contract/literature_evidence_locks/{lit_cls}",
+                    message=(
+                        f"Trava de literatura {lit_cls!r} deve declarar doi, source_reference, "
+                        f"failure_modes não vazios e max_maturity_state={AGORA_EXPECTED_MAX_MATURITY!r}."
+                    ),
+                )
+            )
+
+        if lit_cls == "AGORA_2026":
+            desc_val = lit_entry.get("description", "")
+            if (
+                lit_entry.get("source_reference") != AGORA_EXPECTED_SOURCE_REFERENCE
+                or lit_entry.get("doi") != AGORA_EXPECTED_DOI
+                or lit_entry.get("hardware_bench") != AGORA_EXPECTED_HARDWARE_BENCH
+                or lit_entry.get("allow_tx") is not False
+                or lit_entry.get("iso_iec_17025_eligible") is not False
+                or lit_entry.get("max_maturity_state") != AGORA_EXPECTED_MAX_MATURITY
+                or not isinstance(desc_val, str)
+                or "ALLOW_TX=False" not in desc_val
+                or "ISO/IEC 17025" not in desc_val
+            ):
+                violations.append(
+                    Violation(
+                        code=VIOLATION_LITERATURE_REFERENCE_DRIFT,
+                        path=f"{CALIBRATION_PROFILES_SCHEMA_REL}#x-arkhe-contract/literature_evidence_locks/AGORA_2026",
+                        message=(
+                            "AGORA_2026 deve referenciar exatamente "
+                            f"{AGORA_EXPECTED_SOURCE_REFERENCE!r} (HackRF One via MCP, "
+                            "ALLOW_TX=False, iso_iec_17025_eligible=false, teto H3_LAB_PROTOTYPE)."
+                        ),
+                    )
+                )
+
+    cal_all_of = cal_doc.get("allOf")
+    if isinstance(cal_all_of, list):
+        for entry in cal_all_of:
+            if not isinstance(entry, dict):
+                continue
+            ev_enum = (
+                entry.get("if", {})
+                .get("properties", {})
+                .get("evidence_classification", {})
+                .get("enum")
+            )
+            then_states = (
+                entry.get("then", {})
+                .get("properties", {})
+                .get("target_maturity_state", {})
+                .get("enum")
+            )
+            if (
+                isinstance(ev_enum, list)
+                and "AGORA_2026" in ev_enum
+                and isinstance(then_states, list)
+                and "H3_LAB_PROTOTYPE" not in then_states
+            ):
+                violations.append(
+                    Violation(
+                        code=VIOLATION_LITERATURE_REFERENCE_DRIFT,
+                        path=f"{CALIBRATION_PROFILES_SCHEMA_REL}#allOf",
+                        message=(
+                            "AGORA_2026 (bancada SDR passiva HackRF One) deve ter teto "
+                            "H3_LAB_PROTOTYPE em allOf, não H2_COMPUTATIONAL_SIMULATION."
+                        ),
+                    )
+                )
 
     cal_sectoral = cal_meta.get("sectoral_h4_gates")
     mat_sectoral = mat_meta.get("sectoral_h4_transition_gates")
@@ -1888,6 +1979,16 @@ def _build_self_test_mutations() -> list[tuple[str, str, Callable[[Path], None]]
 
         _mutate_json(root / DOMAINS_MATURITY_SCHEMA_REL, mutate)
 
+    def drift_agora_2026_reference_and_cap(root: Path) -> None:
+        def mutate(doc: dict[str, Any]) -> None:
+            for item in doc["x-arkhe-contract"]["literature_evidence_locks"]["blocked_for_h4_h6"]:
+                if item.get("classification") == "AGORA_2026":
+                    item["max_maturity_state"] = "H2_COMPUTATIONAL_SIMULATION"
+                    item["allow_tx"] = True
+                    break
+
+        _mutate_json(root / CALIBRATION_PROFILES_SCHEMA_REL, mutate)
+
     return [
         ("missing_normative_lock", "NORMATIVE_STATUS_LOCK_MISSING", remove_normative_lock),
         (
@@ -1956,6 +2057,11 @@ def _build_self_test_mutations() -> list[tuple[str, str, Callable[[Path], None]]
             "sectoral_gate_sg04_space_radhard_tvac_drift",
             "SECTORAL_H4_GATE_VIOLATION",
             drift_sectoral_gate_sg04_space_radhard_tvac,
+        ),
+        (
+            "agora_2026_factual_reference_drift",
+            VIOLATION_LITERATURE_REFERENCE_DRIFT,
+            drift_agora_2026_reference_and_cap,
         ),
     ]
 

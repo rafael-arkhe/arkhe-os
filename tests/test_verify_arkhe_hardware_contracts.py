@@ -110,6 +110,15 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
                 "SECTORAL_H4_GATE_VIOLATION",
             )
 
+        self.assertIn("agora_2026_factual_reference_drift", cases_by_name)
+        self.assertTrue(
+            cases_by_name["agora_2026_factual_reference_drift"]["rejected_fail_closed"]
+        )
+        self.assertEqual(
+            cases_by_name["agora_2026_factual_reference_drift"]["expected_code"],
+            verifier.VIOLATION_LITERATURE_REFERENCE_DRIFT,
+        )
+
     def test_partner_package_digest_description_uses_hardware_c14n_profile(self) -> None:
         partner_path = REPO_ROOT / verifier.PARTNER_PACKAGE_SCHEMA_REL
         doc = json.loads(partner_path.read_text(encoding="utf-8"))

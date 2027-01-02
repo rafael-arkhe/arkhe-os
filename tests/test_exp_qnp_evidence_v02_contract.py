@@ -704,3 +704,56 @@ def test_fails_closed_when_provenance_ref_tampered(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match=r"properties\.provenance\.\$ref"):
         validate_exp_qnp_evidence_v02_contract(tmp_path)
+
+
+def test_exp_qnp_v02_rejects_all_zero_digests_and_newline_injection() -> None:
+    """Rejeita digests todo-zero e quebras de linha finais/embutidas (compatível com python3 -O)."""
+    _, validator = _load_v02_validator(REPO_ROOT)
+
+    # Controle positivo: sha256 e blake3 válidos de 71 caracteres e evidence_id limpo.
+    for valid_digest in ("sha256:" + "a" * 64, "blake3:" + "b" * 64):
+        positive = copy.deepcopy(_valid_non_cis_fabricated_photonic_record())
+        positive["artifact_digest"] = valid_digest
+        positive["evidence_id"] = "FRONT-20"
+        positive_errors = list(validator.iter_errors(positive))
+        if positive_errors:
+            raise AssertionError(
+                f"FAIL_CLOSED: controle positivo rejeitado ({valid_digest}): "
+                f"{positive_errors[0].message}"
+            )
+
+    negative_vectors: list[tuple[str, Callable[[dict[str, Any]], None]]] = [
+        (
+            "artifact_digest_sha256_all_zero",
+            lambda doc: doc.__setitem__("artifact_digest", "sha256:" + "0" * 64),
+        ),
+        (
+            "artifact_digest_blake3_all_zero",
+            lambda doc: doc.__setitem__("artifact_digest", "blake3:" + "0" * 64),
+        ),
+        (
+            "artifact_digest_sha256_trailing_newline",
+            lambda doc: doc.__setitem__("artifact_digest", "sha256:" + "a" * 64 + "\n"),
+        ),
+        (
+            "artifact_digest_blake3_trailing_newline",
+            lambda doc: doc.__setitem__("artifact_digest", "blake3:" + "b" * 64 + "\n"),
+        ),
+        (
+            "evidence_id_trailing_lf",
+            lambda doc: doc.__setitem__("evidence_id", "FRONT-20\n"),
+        ),
+        (
+            "evidence_id_trailing_cr",
+            lambda doc: doc.__setitem__("evidence_id", "FRONT-20\r"),
+        ),
+    ]
+
+    for label, mutator in negative_vectors:
+        candidate = copy.deepcopy(_valid_non_cis_fabricated_photonic_record())
+        mutator(candidate)
+        validation_errors = list(validator.iter_errors(candidate))
+        if not validation_errors:
+            raise AssertionError(
+                f"FAIL_CLOSED: vetor negativo deveria ser rejeitado pelo schema v0.2 ({label})"
+            )

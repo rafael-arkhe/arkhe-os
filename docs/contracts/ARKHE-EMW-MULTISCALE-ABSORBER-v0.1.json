@@ -62,7 +62,7 @@
       {
         "id": "EMW-I05",
         "name": "paraffin_bench_vs_operational_qualification_separation",
-        "summary": "Separação epistêmica fail-closed entre medição VNA de bancada em compósito disperso em parafina/matriz laboratorial (ex.: FCN@CAs, doi:10.1016/j.jallcom.2026.193449) e revestimento ou componente estrutural qualificado em ambiente operacional (ciclo térmico, umidade, oxidação e tolerâncias industriais), bloqueando promoção indevida a qualificação operacional."
+        "summary": "Separação epistêmica fail-closed entre medição VNA de bancada em compósito disperso em parafina/matriz laboratorial (PARAFFIN_LAB_COMPOSITE, ex.: FCN@CAs, doi:10.1016/j.jallcom.2026.193449) e revestimento ou componente estrutural qualificado em ambiente operacional (STRUCTURAL_COATING_QUALIFIED com ciclo térmico, umidade, oxidação e tolerâncias industriais), travando operational_qualification_authorized=false para amostras de bancada e remetendo qualificação industrial H05/HW-I01..I20 à fronteira MT50apLf6HA."
       }
     ]
   },
@@ -644,7 +644,7 @@
     "epistemic_governance": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Governança epistêmica fail-closed que impede promoção de modelos teóricos ou simulados a validação experimental (EMW-I04) e bloqueia promoção de amostras de bancada dispersas em parafina a revestimento estrutural qualificado em ambiente operacional (EMW-I05).",
+      "description": "Governança epistêmica fail-closed que impede promoção de modelos teóricos ou simulados a validação experimental (EMW-I04) e bloqueia promoção de amostras de bancada dispersas em parafina a revestimento estrutural qualificado em ambiente operacional (EMW-I05; qualificação industrial H05/HW-I01..I20 remetida a MT50apLf6HA).",
       "required": [
         "claimed_validation_level",
         "experimental_promotion_authorized",
@@ -718,7 +718,116 @@
           "maximum": 0.001,
           "description": "Tolerância numérica epsilon_num para conservação de passividade e consistência de absorção."
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "test_matrix_type"
+            ],
+            "properties": {
+              "test_matrix_type": {
+                "enum": [
+                  "UNSPECIFIED_SIMULATION",
+                  "PARAFFIN_LAB_COMPOSITE",
+                  "EPOXY_LAB_COUPON"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "operational_qualification_authorized": {
+                "const": false
+              },
+              "claimed_validation_level": {
+                "not": {
+                  "const": "OPERATIONAL_QUALIFIED_COMPONENT"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "operational_qualification_authorized"
+            ],
+            "properties": {
+              "operational_qualification_authorized": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "experimental_promotion_authorized": {
+                "const": true
+              },
+              "test_matrix_type": {
+                "const": "STRUCTURAL_COATING_QUALIFIED"
+              },
+              "environmental_qualification": {
+                "properties": {
+                  "thermal_cycling_qualified": {
+                    "const": true
+                  },
+                  "humidity_qualified": {
+                    "const": true
+                  },
+                  "oxidation_resistance_qualified": {
+                    "const": true
+                  },
+                  "industrial_tolerance_qualified": {
+                    "const": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "claimed_validation_level"
+            ],
+            "properties": {
+              "claimed_validation_level": {
+                "const": "OPERATIONAL_QUALIFIED_COMPONENT"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "operational_qualification_authorized": {
+                "const": true
+              },
+              "experimental_promotion_authorized": {
+                "const": true
+              },
+              "test_matrix_type": {
+                "const": "STRUCTURAL_COATING_QUALIFIED"
+              },
+              "environmental_qualification": {
+                "properties": {
+                  "thermal_cycling_qualified": {
+                    "const": true
+                  },
+                  "humidity_qualified": {
+                    "const": true
+                  },
+                  "oxidation_resistance_qualified": {
+                    "const": true
+                  },
+                  "industrial_tolerance_qualified": {
+                    "const": true
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
     }
   }
 }

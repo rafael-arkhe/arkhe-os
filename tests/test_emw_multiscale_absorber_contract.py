@@ -13,9 +13,10 @@ Invariantes obrigatórios:
 - EMW-I03: limite integral banda-espessura de Rozanov para absorvedores não-magnéticos (mu_r = 1);
 - EMW-I04: acoplamento de incerteza (uncertainty_budget) e proveniência (evidence_origin)
   entre escalas, bloqueando promoção de simulação/modelo teórico a validação experimental;
-- EMW-I05: separação entre amostra de bancada dispersa em parafina (ex.: FCN@CAs em VNA,
-  doi:10.1016/j.jallcom.2026.193449) e revestimento estrutural qualificado em ambiente operacional
-  (ciclo térmico, umidade, oxidação e tolerâncias industriais).
+- EMW-I05: separação entre amostra de bancada dispersa em parafina (PARAFFIN_LAB_COMPOSITE,
+  ex.: FCN@CAs em VNA, doi:10.1016/j.jallcom.2026.193449) e revestimento estrutural qualificado
+  em ambiente operacional (ciclo térmico, umidade, oxidação e tolerâncias industriais;
+  qualificação industrial H05/HW-I01..I20 remetida a MT50apLf6HA).
 """
 
 from __future__ import annotations
@@ -847,6 +848,7 @@ def validate_emw_multiscale_absorber(
             )
 
         # EMW-I05: bloqueio fail-closed de promoção a qualificação operacional
+        # (qualificação industrial H05/HW-I01..I20 remetida a MT50apLf6HA).
         claims_operational = op_auth is True or claimed == "OPERATIONAL_QUALIFIED_COMPONENT"
         if claims_operational:
             if macro_origin not in EXPERIMENTAL_ORIGINS or promo_auth is not True:
@@ -859,7 +861,8 @@ def validate_emw_multiscale_absorber(
                 errors.append(
                     f"OPERATIONAL_QUALIFICATION_BLOCKED (EMW-I05): matriz de ensaio "
                     f"{test_matrix_type!r} (amostra de bancada/parafina ou simulação) não pode "
-                    "ser promovida a revestimento estrutural qualificado em ambiente operacional"
+                    "ser promovida a revestimento estrutural qualificado em ambiente operacional "
+                    "(qualificação industrial H05/HW-I01..I20 remetida a MT50apLf6HA)"
                 )
             if env_qual_valid and isinstance(env_qual, dict):
                 missing_env = sorted(k for k in ENVIRONMENTAL_QUALIFICATION_KEYS if not env_qual[k])
@@ -1205,7 +1208,7 @@ def test_fails_closed_when_contract_or_scale_missing(tmp_path: Path) -> None:
 
 def test_paraffin_lab_composite_blocks_operational_qualification_promotion() -> None:
     """Guardrail EMW-I05: bloqueia promoção de VNA em parafina de bancada (FCN@CAs) a qualificação operacional."""
-    from jsonschema import Draft202012Validator
+    from jsonschema import Draft202012Validator, ValidationError
 
     schema = validate_contract_schema(REPO_ROOT)
     validator = Draft202012Validator(schema)
@@ -1231,8 +1234,8 @@ def test_paraffin_lab_composite_blocks_operational_qualification_promotion() -> 
     assert bench_result["test_matrix_type"] == "PARAFFIN_LAB_COMPOSITE"
     assert bench_result["operational_qualification_authorized"] is False
 
-    # 2) Tentativa de promover FCN@CAs em parafina a qualificação operacional falha fail-closed (EMW-I05),
-    # mesmo se as flags ambientais forem preenchidas como True.
+    # 2) Tentativa de promover FCN@CAs em parafina a qualificação operacional falha fail-closed (EMW-I05)
+    # tanto no JSON Schema Draft 2020-12 quanto no validador Python, mesmo forjando flags ambientais.
     promoted_paraffin = copy.deepcopy(fcn_cas_paraffin)
     promoted_paraffin["epistemic_governance"]["operational_qualification_authorized"] = True
     promoted_paraffin["epistemic_governance"]["environmental_qualification"] = {
@@ -1241,6 +1244,8 @@ def test_paraffin_lab_composite_blocks_operational_qualification_promotion() -> 
         "oxidation_resistance_qualified": True,
         "industrial_tolerance_qualified": True,
     }
+    with pytest.raises(ValidationError):
+        validator.validate(promoted_paraffin)
     with pytest.raises(ValueError, match="OPERATIONAL_QUALIFICATION_BLOCKED.*EMW-I05"):
         validate_emw_multiscale_absorber(promoted_paraffin)
 
@@ -1249,6 +1254,8 @@ def test_paraffin_lab_composite_blocks_operational_qualification_promotion() -> 
     claimed_operational_paraffin["epistemic_governance"]["claimed_validation_level"] = (
         "OPERATIONAL_QUALIFIED_COMPONENT"
     )
+    with pytest.raises(ValidationError):
+        validator.validate(claimed_operational_paraffin)
     with pytest.raises(ValueError, match="OPERATIONAL_QUALIFICATION_BLOCKED.*EMW-I05"):
         validate_emw_multiscale_absorber(claimed_operational_paraffin)
 
@@ -1267,10 +1274,35 @@ def test_paraffin_lab_composite_blocks_operational_qualification_promotion() -> 
         "oxidation_resistance_qualified": False,
         "industrial_tolerance_qualified": True,
     }
+    with pytest.raises(ValidationError):
+        validator.validate(incomplete_structural)
     with pytest.raises(ValueError, match="oxidation_resistance_qualified"):
         validate_emw_multiscale_absorber(incomplete_structural)
 
-    # 5) Revestimento estrutural com VNA experimental e todas as 4 qualificações ambientais aprovadas passa.
+    # 5) Revestimento estrutural apenas simulado não pode autorizar qualificação operacional.
+    sim_structural = _valid_nonmagnetic_simulated_absorber()
+    sim_structural["epistemic_governance"]["test_matrix_type"] = "STRUCTURAL_COATING_QUALIFIED"
+    sim_structural["epistemic_governance"]["environmental_qualification"] = {
+        "thermal_cycling_qualified": True,
+        "humidity_qualified": True,
+        "oxidation_resistance_qualified": True,
+        "industrial_tolerance_qualified": True,
+    }
+    sim_structural["epistemic_governance"]["operational_qualification_authorized"] = True
+    with pytest.raises(ValidationError):
+        validator.validate(sim_structural)
+    with pytest.raises(ValueError, match="OPERATIONAL_QUALIFICATION_BLOCKED.*EMW-I05"):
+        validate_emw_multiscale_absorber(sim_structural)
+
+    # 6) Matriz fora do enum falha fail-closed no JSON Schema e no validador Python.
+    invalid_matrix = copy.deepcopy(fcn_cas_paraffin)
+    invalid_matrix["epistemic_governance"]["test_matrix_type"] = "UNKNOWN_MATRIX"
+    with pytest.raises(ValidationError):
+        validator.validate(invalid_matrix)
+    with pytest.raises(ValueError, match="test_matrix_type inválido"):
+        validate_emw_multiscale_absorber(invalid_matrix)
+
+    # 7) Revestimento estrutural com VNA experimental e todas as 4 qualificações ambientais aprovadas passa.
     qualified_structural = copy.deepcopy(incomplete_structural)
     qualified_structural["epistemic_governance"]["environmental_qualification"][
         "oxidation_resistance_qualified"

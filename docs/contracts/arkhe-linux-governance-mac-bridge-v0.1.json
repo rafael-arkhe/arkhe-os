@@ -5,7 +5,7 @@
   "status": "SPECIFIED_DRAFT_PRE_INTEGRATION",
   "target_profile": "ARKHE-LINUX",
   "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
-  "description": "Mapa normativo fechado (fail-closed) que vincula os 10 subsistemas do ARKHE-LINUX aos schemas canônicos de dHi93Ie89Sc (AOS-AUTH-001, AOS-EFFECT-001, AOS-RECOVERY-001, AOS-IDENTITY-BINDING-001, ASFC-v0.1 / Delta RA-01.2) e Zxm3ID9Ng70 (AGI-GO-IDENTITY-LINEAGE-001, AGI-GO-RESOURCE-GOVERNANCE-001) em modo estritamente read-only, impõe vereditos fail-closed, serialização de autoridade com ExecutionFence e quarentena em EFFECT_STATE_UNKNOWN e revogação por revocation_epoch (AL-I04, AL-I05, AL-I06), proíbe auto-concessão de autoridade por P8 AGI.go (AL-I03), fecha o Bloqueio #7 reconciliando AK-PD-08 com SELinux enforcing exclusivo sem AppArmor em paralelo (AL-I07) e preserva as travas ARKHE_GOVERNANCE=NOT_IMPLEMENTED e AGI_RUNTIME=NOT_INTEGRATED.",
+  "description": "Mapa normativo fechado (fail-closed) que vincula os 10 subsistemas do ARKHE-LINUX aos schemas canônicos de dHi93Ie89Sc (AOS-AUTH-001, AOS-EFFECT-001, AOS-RECOVERY-001, AOS-IDENTITY-BINDING-001, ASFC-v0.1 / Delta RA-01.2) e Zxm3ID9Ng70 (AGI-GO-IDENTITY-LINEAGE-001, AGI-GO-RESOURCE-GOVERNANCE-001) em modo estritamente read-only, impõe vereditos fail-closed, serialização de autoridade e revogação por revocation_epoch (AL-I04, AL-I05, AL-I06, ASFC-I01..I07), ExecutionFence (FENCING != ROLLBACK) e quarentena em EFFECT_STATE_UNKNOWN (ASFC-I08..I11), proíbe auto-concessão de autoridade por P8 AGI.go (AL-I03), fecha o Bloqueio #7 reconciliando AK-PD-08 com SELinux enforcing exclusivo sem AppArmor em paralelo (AL-I07) e preserva as travas ARKHE_GOVERNANCE=NOT_IMPLEMENTED e AGI_RUNTIME=NOT_INTEGRATED.",
   "epistemic_and_integration_locks": {
     "ARKHE_GOVERNANCE": "NOT_IMPLEMENTED",
     "AGI_RUNTIME": "NOT_INTEGRATED",
@@ -26,8 +26,12 @@
       "TIMEOUT_OR_CLOSED_SOCKET == FAILED",
       "SELINUX_PERMISSIVE == SELINUX_ENFORCING",
       "APPARMOR_PARALLEL_ACTIVE == COMPLIANT",
-      "FENCING == ROLLBACK",
+      "SNAPSHOT_ONLY == ACCEPTED_REVOCATION_MODEL",
       "SNAPSHOT_ONLY == REVOCATION_COVERAGE_ESTABLISHED",
+      "AUTHORITY_EVENT_ADMISSION == GLOBAL_IMMEDIATE_REVOCATION",
+      "FENCING == ROLLBACK",
+      "EFFECT_STATE_UNKNOWN == PROCEED",
+      "EFFECT_STATE_UNKNOWN == AUTOMATIC_RETRY",
       "EFFECT_STATE_UNKNOWN == SAFE_BLIND_RETRY"
     ]
   },
@@ -82,6 +86,59 @@
       }
     }
   },
+  "asfc_v01_readonly_binding": {
+    "target_contract": "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1",
+    "short_id": "ASFC-v0.1",
+    "delta_id": "RA-01.2",
+    "target_schema_path": "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
+    "target_schema_id": "https://arkhe.computer/schemas/aos/v0.1/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
+    "access_mode": "READ_ONLY",
+    "mutation_policy": "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
+    "canonical_asfc_schema_mutated": false,
+    "gate_g0_mutation_allowed": false,
+    "authority_state_machine": "AUTHORITY_STATE_MACHINE(scope_id, authority_epoch)",
+    "bound_invariants": [
+      "ASFC-I01",
+      "ASFC-I02",
+      "ASFC-I03",
+      "ASFC-I04",
+      "ASFC-I05",
+      "ASFC-I06",
+      "ASFC-I07",
+      "ASFC-I08",
+      "ASFC-I09",
+      "ASFC-I10",
+      "ASFC-I11"
+    ],
+    "accepted_revocation_models": [
+      "SHARED_AUTHORITY_ORDER",
+      "SOURCE_PREPARE_AND_FENCE",
+      "AUTHORITY_INGESTION_ORDER"
+    ],
+    "rejected_revocation_models": {
+      "SNAPSHOT_ONLY": "REVOCATION_COVERAGE_NOT_ESTABLISHED"
+    },
+    "authority_ingestion_order_semantic_lock": "REVOCATION_EFFECTIVE_FOR_ARKHE = AUTHORITY_EVENT_ADMISSION != GLOBAL_IMMEDIATE_REVOCATION",
+    "execution_fence_rules": {
+      "stale_token_rule": "TOKEN_GENERATION < TARGET_MAX_GENERATION => REJECT",
+      "monotonic_generation_rule": "ACCEPTED_GENERATION(n+1) > ACCEPTED_GENERATION(n)",
+      "fencing_is_rollback": false,
+      "fencing_semantics_lock": "FENCING != ROLLBACK"
+    },
+    "effect_reconciliation_rules": {
+      "unknown_effect_rule": "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE",
+      "automatic_retry_allowed_on_unknown": false,
+      "blind_retry_prohibited": true
+    },
+    "epistemic_locks": {
+      "epistemic_status": "SPECIFIED_DRAFT",
+      "CROSS_CONTRACT_SEMANTIC_CONSISTENCY": "NOT_ESTABLISHED",
+      "FORMAL_VERIFICATION": "NOT_PERFORMED",
+      "IMPLEMENTATION": "NOT_AUTHORIZED",
+      "FREEZE": "NOT_AUTHORIZED"
+    },
+    "semantics": "Vínculo estritamente read-only ao contrato fechado ASFC-v0.1 (Delta RA-01.2, dHi93Ie89Sc), acoplando AUTHORITY_STATE_MACHINE(scope_id, authority_epoch), rejeição fail-closed de SNAPSHOT_ONLY (REVOCATION_COVERAGE_NOT_ESTABLISHED), ExecutionFence (TOKEN_GENERATION < TARGET_MAX_GENERATION => REJECT e FENCING != ROLLBACK) e reconciliação de efeito desconhecido (EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE sem retry cego ou automático) sem mutar o schema ASFC-v0.1 nem os contratos Gate G0."
+  },
   "normative_invariants": [
     {
       "id": "AL-I02",
@@ -131,7 +188,7 @@
         "AGI-GO-IDENTITY-LINEAGE-001",
         "ASFC-v0.1"
       ],
-      "rule": "Toda decisão e vinculação carrega época monotônica de revogação (revocation_epoch >= 1 / binding_revocation_epoch >= 1) sob modelos aceitos de ASFC-v0.1 (SHARED_AUTHORITY_ORDER, SOURCE_PREPARE_AND_FENCE, AUTHORITY_INGESTION_ORDER), rejeitando SNAPSHOT_ONLY fail-closed com REVOCATION_COVERAGE_NOT_ESTABLISHED; estado REVOKED é terminal em AOS-EFFECT-001 e impede reutilização sem nova autorização distinta."
+      "rule": "Toda decisão e vinculação carrega época monotônica de revogação (revocation_epoch >= 1 / binding_revocation_epoch >= 1) serializada em AUTHORITY_STATE_MACHINE(scope_id, authority_epoch) (ASFC-I01..I07) sob modelos aceitos de ASFC-v0.1 (SHARED_AUTHORITY_ORDER, SOURCE_PREPARE_AND_FENCE, AUTHORITY_INGESTION_ORDER), rejeitando SNAPSHOT_ONLY fail-closed com REVOCATION_COVERAGE_NOT_ESTABLISHED; estado REVOKED é terminal em AOS-EFFECT-001 e impede reutilização sem nova autorização distinta."
     },
     {
       "id": "AL-I07",
@@ -148,9 +205,10 @@
       "name": "Evidência verificável independente e recuperação fail-closed",
       "bound_schemas": [
         "AOS-EFFECT-001",
-        "AOS-RECOVERY-001"
+        "AOS-RECOVERY-001",
+        "ASFC-v0.1"
       ],
-      "rule": "A conclusão de efeito exige verifier_identity != executor_identity, critérios C1-C11 para COMPLETED, F1-F7 para FAILED, blind_retry_attempted=false e preservação estrita de PARTIAL != FAILED."
+      "rule": "A conclusão de efeito exige verifier_identity != executor_identity, critérios C1-C11 para COMPLETED, F1-F7 para FAILED, blind_retry_attempted=false, preservação estrita de PARTIAL != FAILED, ExecutionFence (FENCING != ROLLBACK) e quarentena/reconciliação em EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE (ASFC-I08..I11)."
     }
   ],
   "arkhe_linux_subsystems_count": 10,

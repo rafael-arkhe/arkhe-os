@@ -22,19 +22,6 @@
       "freeze": "NOT_AUTHORIZED"
     },
     "independent_evaluator_rule": "verifier_identity != executor_identity",
-    "pqc_transition_policy": "AOS-PQC-TRANSITION-POLICY-v0.1",
-    "pqc_transition_policy_ref": "AOS-PQC-TRANSITION-POLICY-v0.1",
-    "pqc_transition_policy_schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
-    "pqc_cutoff_date": "2028-01-01",
-    "pqc_signature_profiles": [
-      "ED25519",
-      "HYBRID_ED25519_ML_DSA_65",
-      "ML_DSA_65"
-    ],
-    "pqc_post_cutoff_target_profiles": [
-      "HYBRID_ED25519_ML_DSA_65",
-      "ML_DSA_65"
-    ],
     "cross_loop_boundary": {
       "loop_id": "NvFGKO7LV4A",
       "plane": "P9",
@@ -123,7 +110,12 @@
         "ed25519_post_cutoff_rejection_code": "ED25519_SIGN_DISALLOWED_POST_2028",
         "ed25519_post_cutoff_verify_mode": "legacy-use",
         "ed25519_post_cutoff_verify_requirement": "legacy-provenance",
-        "allowed_post_cutoff_profiles": [
+        "signature_profiles": [
+          "ED25519",
+          "HYBRID_ED25519_ML_DSA_65",
+          "ML_DSA_65"
+        ],
+        "post_cutoff_target_profiles": [
           "HYBRID_ED25519_ML_DSA_65",
           "ML_DSA_65"
         ]

@@ -81,7 +81,7 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
         self.assertEqual(payload["contracts_verified"], 18)
         self.assertEqual(payload["normative_locks_verified"], 16)
         self.assertEqual(payload["violations"], [])
-        self.assertRegex(payload["report_digest"], SHA256_PREFIXED_RE)
+        self.assertIsNotNone(SHA256_PREFIXED_RE.fullmatch(payload["report_digest"]))
 
         reconciliations = payload["phase0_lock_reconciliation"]
         self.assertEqual(len(reconciliations), 17)
@@ -341,6 +341,7 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
         self.assertRegex(valid_digest, SHA256_PREFIXED_RE)
         self.assertIsNone(SHA256_PREFIXED_RE.fullmatch(trailing_nl_digest))
         self.assertIsNone(SHA256_PREFIXED_RE.match(trailing_nl_digest))
+        self.assertIsNone(SHA256_PREFIXED_RE.match(valid_digest + "\r\n"))
         self.assertNotRegex(trailing_nl_digest, SHA256_PREFIXED_RE)
 
 

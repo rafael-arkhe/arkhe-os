@@ -87,27 +87,26 @@ EXPECTED_EPISTEMIC_LOCKS: dict[str, str] = {
 EXPECTED_SUBDOMAIN_IDS: tuple[str, ...] = tuple(f"QNB-{i:02d}" for i in range(1, 9))
 EXPECTED_PHENOMENON_STATUSES: tuple[str, ...] = (
     "NOT_TESTED",
-    "UNCONFIRMED",
-    "SINGLE_LAB_OBSERVED",
-    "CONTESTED",
+    "OBSERVED",
     "REPLICATED",
     "REFUTED",
+    "INCONCLUSIVE",
 )
 EXPECTED_MECHANISM_STATUSES: tuple[str, ...] = (
     "NOT_PROPOSED",
-    "CLASSICAL_SUFFICIENT",
-    "AMBIGUOUS_CLASSICAL_OR_QUANTUM",
-    "QUANTUM_CONTRIBUTION_CANDIDATE",
-    "QUANTUM_MECHANISM_SUPPORTED",
-    "QUANTUM_ENTANGLEMENT_SUPPORTED",
-    "FALSIFIED",
+    "PROPOSED",
+    "MODEL_SUPPORTED",
+    "EXPERIMENTALLY_SUPPORTED",
+    "REPLICATED",
+    "REFUTED",
 )
 EXPECTED_COGNITIVE_FUNCTION_STATUSES: tuple[str, ...] = (
     "NOT_PROPOSED",
-    "NOT_DEMONSTRATED",
-    "CORRELATIONAL_ONLY",
+    "HYPOTHESIS",
+    "CORRELATION_OBSERVED",
     "CAUSAL_CONTRIBUTION_SUPPORTED",
-    "NOT_APPLICABLE",
+    "REPLICATED",
+    "INDEPENDENTLY_REPRODUCED",
     "REFUTED",
 )
 EXPECTED_BOUNDARY_NON_DUPLICATION: dict[str, dict[str, Any]] = {
@@ -132,7 +131,6 @@ UTC_TIMESTAMP_RE = re.compile(
 )
 IDENTIFIER_RE = re.compile(r"\A[A-Za-z0-9._:/-]{1,128}\Z", re.ASCII)
 PREFIXED_DIGEST_RE = re.compile(r"\A(sha256|blake3):[0-9a-f]{64}\Z", re.ASCII)
-
 DEGENERATE_DIGESTS: frozenset[str] = frozenset(
     {
         f"sha256:{'0' * 64}",
@@ -580,7 +578,6 @@ def validate_record_2_layers(
                 f"artifact_digest degenerado proibido: {artifact_digest}",
             )
         )
-
     provenance = record.get("provenance")
     if isinstance(provenance, dict):
         if provenance.get("schema_version") == "aos.ucf.provenance.v0.1":
@@ -719,6 +716,7 @@ def valid_provenance_v04() -> dict[str, Any]:
 def build_base_record(
     *,
     evidence_id: str,
+    subdomain_id: str = "QNB-01",
     phenomenon_status: str,
     mechanism_status: str,
     cognitive_function_status: str,
@@ -736,6 +734,7 @@ def build_base_record(
         "schema_version": RECORD_SCHEMA_VERSION,
         "contract_id": CONTRACT_ID,
         "evidence_id": evidence_id,
+        "subdomain_id": subdomain_id,
         "phenomenon_status": phenomenon_status,
         "mechanism_status": mechanism_status,
         "cognitive_function_status": cognitive_function_status,
@@ -780,9 +779,10 @@ def build_base_record(
 def sample_single_lab_in_vitro_record() -> dict[str, Any]:
     return build_base_record(
         evidence_id="aaca-qnb-single-lab-invitro-001",
-        phenomenon_status="SINGLE_LAB_OBSERVED",
-        mechanism_status="AMBIGUOUS_CLASSICAL_OR_QUANTUM",
-        cognitive_function_status="NOT_DEMONSTRATED",
+        subdomain_id="QNB-02",
+        phenomenon_status="OBSERVED",
+        mechanism_status="PROPOSED",
+        cognitive_function_status="NOT_PROPOSED",
         experimental_context="IN_VITRO",
         target_claim_context="IN_VITRO",
         observable_signature="resonance_or_oscillation",
@@ -800,9 +800,10 @@ def sample_single_lab_in_vitro_record() -> dict[str, Any]:
 def sample_replicated_classical_sufficient_record() -> dict[str, Any]:
     return build_base_record(
         evidence_id="aaca-qnb-replicated-classical-002",
+        subdomain_id="QNB-01",
         phenomenon_status="REPLICATED",
-        mechanism_status="CLASSICAL_SUFFICIENT",
-        cognitive_function_status="NOT_DEMONSTRATED",
+        mechanism_status="REFUTED",
+        cognitive_function_status="NOT_PROPOSED",
         experimental_context="IN_VITRO",
         target_claim_context="IN_VITRO",
         observable_signature="resonance_or_oscillation",
@@ -820,9 +821,10 @@ def sample_replicated_classical_sufficient_record() -> dict[str, Any]:
 def sample_replicated_quantum_mechanism_no_cognition_record() -> dict[str, Any]:
     return build_base_record(
         evidence_id="aaca-qnb-replicated-quantum-mech-003",
+        subdomain_id="QNB-04",
         phenomenon_status="REPLICATED",
-        mechanism_status="QUANTUM_MECHANISM_SUPPORTED",
-        cognitive_function_status="NOT_DEMONSTRATED",
+        mechanism_status="EXPERIMENTALLY_SUPPORTED",
+        cognitive_function_status="NOT_PROPOSED",
         experimental_context="IN_VITRO",
         target_claim_context="IN_VITRO",
         observable_signature="isotope_substitution_shift",
@@ -831,7 +833,7 @@ def sample_replicated_quantum_mechanism_no_cognition_record() -> dict[str, Any]:
         independent_labs_count=2,
         summary=(
             "Deslocamento isotópico replicado em 2 laboratórios com modelo nulo clássico "
-            "comparado; função cognitiva não demonstrada."
+            "comparado; função cognitiva não proposta."
         ),
         provenance=valid_provenance_v04(),
     )
@@ -840,9 +842,10 @@ def sample_replicated_quantum_mechanism_no_cognition_record() -> dict[str, Any]:
 def sample_replicated_entanglement_witness_record() -> dict[str, Any]:
     return build_base_record(
         evidence_id="aaca-qnb-replicated-entanglement-004",
+        subdomain_id="QNB-03",
         phenomenon_status="REPLICATED",
-        mechanism_status="QUANTUM_ENTANGLEMENT_SUPPORTED",
-        cognitive_function_status="NOT_DEMONSTRATED",
+        mechanism_status="REPLICATED",
+        cognitive_function_status="HYPOTHESIS",
         experimental_context="IN_VITRO",
         target_claim_context="IN_VITRO",
         observable_signature="bell_or_entanglement_witness",
@@ -851,7 +854,7 @@ def sample_replicated_entanglement_witness_record() -> dict[str, Any]:
         independent_labs_count=2,
         summary=(
             "Testemunha de emaranhamento replicada em 2 laboratórios independentes "
-            "in vitro sem alegação cognitiva."
+            "in vitro sem alegação causal cognitiva."
         ),
         provenance=valid_provenance_v04(),
     )
@@ -860,8 +863,9 @@ def sample_replicated_entanglement_witness_record() -> dict[str, Any]:
 def sample_replicated_in_vivo_causal_contribution_record() -> dict[str, Any]:
     return build_base_record(
         evidence_id="aaca-qnb-replicated-invivo-causal-005",
+        subdomain_id="QNB-08",
         phenomenon_status="REPLICATED",
-        mechanism_status="QUANTUM_ENTANGLEMENT_SUPPORTED",
+        mechanism_status="REPLICATED",
         cognitive_function_status="CAUSAL_CONTRIBUTION_SUPPORTED",
         experimental_context="IN_VIVO_ANIMAL",
         target_claim_context="IN_VIVO_ANIMAL",
@@ -917,7 +921,7 @@ def run_self_test(
         (
             "neg_qnb_i01_quantum_supported_without_replication",
             sample_single_lab_in_vitro_record,
-            lambda r: r.__setitem__("mechanism_status", "QUANTUM_MECHANISM_SUPPORTED"),
+            lambda r: r.__setitem__("mechanism_status", "EXPERIMENTALLY_SUPPORTED"),
         ),
         (
             "neg_qnb_i02_causal_cognition_without_quantum_mechanism",
@@ -942,7 +946,7 @@ def run_self_test(
             lambda r: r.update(
                 {
                     "observable_signature": "resonance_or_oscillation",
-                    "mechanism_status": "QUANTUM_ENTANGLEMENT_SUPPORTED",
+                    "mechanism_status": "REPLICATED",
                 }
             ),
         ),
@@ -962,9 +966,9 @@ def run_self_test(
             lambda r: r.__setitem__("independent_labs_count", 1),
         ),
         (
-            "neg_qnb_i07_single_lab_with_two_labs",
+            "neg_qnb_i07_observed_with_zero_labs",
             sample_single_lab_in_vitro_record,
-            lambda r: r.__setitem__("independent_labs_count", 2),
+            lambda r: r.__setitem__("independent_labs_count", 0),
         ),
         (
             "neg_qnb_i08_authority_eligible_true",

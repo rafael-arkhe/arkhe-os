@@ -50,7 +50,7 @@ MAX_LENGTH_PREFIX_BYTES = 65_535
 SHA256_HEX_RE = re.compile(r"\A[0-9a-f]{64}\Z")
 CANONICAL_DECIMAL_RE = re.compile(r"\A(0|[1-9][0-9]*)(\.[0-9]*[1-9])?\Z")
 DOMAIN_ASCII_RE = re.compile(r"\AARKHE:HARDWARE:[A-Z0-9_]+:V1\Z")
-CAN_CODE_RE = re.compile(r"\ACAN-E\d{3}\Z")
+CAN_CODE_RE = re.compile(r"\ACAN-E[0-9]{3}\Z")
 
 HANGUL_S_BASE = 0xAC00
 HANGUL_L_BASE = 0x1100
@@ -2141,6 +2141,10 @@ def test_trailing_newline_rejected_in_c14n_validators() -> None:
     trailing_nl_digest = valid_digest + "\n"
 
     # Bypass 1: CANONICAL_DECIMAL_RE via validate_hardware_metrology_fields e canonicalize_hardware_json
+    require(
+        CANONICAL_DECIMAL_RE.fullmatch("1.5") is not None,
+        "decimal canônico válido deve casar",
+    )
     _expect_rejection(
         lambda: validate_hardware_metrology_fields({"temp_dec": "1.5\n"}, "$"),
         "REJECTED_NON_CANONICAL_DECIMAL_STRING",
@@ -2158,6 +2162,10 @@ def test_trailing_newline_rejected_in_c14n_validators() -> None:
     )
 
     # Bypass 2: SHA256_HEX_RE via build_normative_ed25519_preimage e build_hardware_signing_preimage
+    require(
+        SHA256_HEX_RE.fullmatch(valid_digest) is not None,
+        "digest SHA-256 válido deve casar",
+    )
     _expect_rejection(
         lambda: build_normative_ed25519_preimage(
             purpose="EVIDENCE_EVENT",
@@ -2188,6 +2196,10 @@ def test_trailing_newline_rejected_in_c14n_validators() -> None:
     )
 
     # Bypass 3: DOMAIN_ASCII_RE e CAN_CODE_RE
+    require(
+        DOMAIN_ASCII_RE.fullmatch("ARKHE:HARDWARE:ARTIFACT:V1") is not None,
+        "domínio ASCII válido deve casar",
+    )
     require(
         DOMAIN_ASCII_RE.fullmatch("ARKHE:HARDWARE:ARTIFACT:V1\n") is None
         and DOMAIN_ASCII_RE.match("ARKHE:HARDWARE:ARTIFACT:V1\n") is None,

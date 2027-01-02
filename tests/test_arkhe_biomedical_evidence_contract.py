@@ -1464,7 +1464,7 @@ def test_biomedical_contracts_cli_verifier_self_test_under_python_o() -> None:
     assert locks["V3_SCOPE"] == "DIGITAL_BIOMARKERS_ONLY"
 
     self_test = payload["self_test_summary"]
-    assert self_test["total_cases"] == 27
+    assert self_test["total_cases"] == 30
     assert self_test["failed_cases"] == 0
     assert self_test["passed_cases"] == self_test["total_cases"]
     case_map = {item["case"]: item["passed"] for item in self_test["cases"]}
@@ -1476,7 +1476,10 @@ def test_biomedical_contracts_cli_verifier_self_test_under_python_o() -> None:
         "negative_threat_model_doc_deployment_authorized_rejected",
         "negative_threat_fixture_digest_laundering_rejected",
         "negative_db_schema_missing_root_unevaluated_rejected",
-        "negative_evidence_policy_dep_parity_and_g7_drift_rejected",
+        "negative_registry_manifest_missing_db_arch_rejected",
+        "negative_policy_duplicate_invariant_definitions_rejected",
+        "negative_policy_missing_registry_manifest_ref_rejected",
+        "negative_policy_g7_authorized_rejected",
     ):
         assert case_map.get(required_case) is True, f"caso negativo ausente/falhou: {required_case}"
 
@@ -1520,9 +1523,9 @@ def test_biomedical_contracts_cli_verifier_self_test_under_python_o() -> None:
                 "EPISTEMIC_PROMOTION_FORBIDDEN",
             ),
             (
-                "policy_dep_parity_and_g7_drift",
+                "policy_duplicate_invariant_definitions_and_g7_drift",
                 POLICY_REL_PATH,
-                "POLICY_DEP_PARITY_DRIFT",
+                "POLICY_DUPLICATE_INVARIANT_DEFINITIONS",
             ),
         ):
             env_root = base_dir / scenario
@@ -1537,10 +1540,11 @@ def test_biomedical_contracts_cli_verifier_self_test_under_python_o() -> None:
                 fx_data["fixtures"][0]["cou_payload"]["cou_digest"] = "sha256:" + "0" * 64
                 fx_data["fixtures"][0]["cou_payload"]["digest_verification_state"] = "DIGEST_MATCH"
                 mutated_path.write_text(json.dumps(fx_data, indent=2), encoding="utf-8")
-            elif scenario == "policy_dep_parity_and_g7_drift":
+            elif scenario == "policy_duplicate_invariant_definitions_and_g7_drift":
                 pol_data = json.loads(mutated_path.read_text(encoding="utf-8"))
-                defs = pol_data["deployment_governance"]["invariant_definitions"]
-                defs["DEP-I03"], defs["DEP-I06"] = defs["DEP-I06"], defs["DEP-I03"]
+                pol_data["deployment_governance"]["invariant_definitions"] = {
+                    "DEP-I03": "Redefinição duplicada proibida."
+                }
                 pol_data["deployment_governance"]["gate_status"]["G7"] = "AUTHORIZED"
                 mutated_path.write_text(json.dumps(pol_data, indent=2), encoding="utf-8")
             else:
@@ -1574,8 +1578,8 @@ def test_biomedical_contracts_cli_verifier_self_test_under_python_o() -> None:
             assert expected_code in neg_codes, (
                 f"mutação {scenario}: esperado {expected_code}, obtido {neg_codes}"
             )
-            if scenario == "policy_dep_parity_and_g7_drift":
-                assert "POLICY_DEPLOYMENT_G7_LOCK_DRIFT" in neg_codes
+            if scenario == "policy_duplicate_invariant_definitions_and_g7_drift":
+                assert "POLICY_G7_LOCK_DRIFT" in neg_codes
 
 
 def test_biomedical_contracts_cli_verifier_present_in_contracts_guard_workflow() -> None:

@@ -67,6 +67,7 @@ CANONICAL_DNP_CODES: tuple[str, ...] = tuple(f"DNP-{i:02d}" for i in range(1, 13
 NON_REMOVABLE_DNP_ON_PROMOTION: tuple[str, ...] = ("DNP-05", "DNP-07", "DNP-11", "DNP-12")
 EXPECTED_DEP_INVARIANTS: tuple[str, ...] = tuple(f"DEP-I{i:02d}" for i in range(1, 9))
 EXPECTED_DEPLOYMENT_GUIDE_REF = "ARKHE-BIOMEDICAL-SCHEMA-DEPLOYMENT-GUIDE-v0.1"
+EXPECTED_REGISTRY_MANIFEST_REF = REGISTRY_MANIFEST_REL_PATH.as_posix()
 EXPECTED_DEPLOYMENT_G7_STATE = "NOT_AUTHORIZED"
 SYNTHETIC_PROHIBITED_STAGES: frozenset[str] = frozenset({"B3", "B4", "B5", "B6"})
 UTC_9_DIGITS_RE = re.compile(
@@ -610,19 +611,13 @@ def validate_biomedical_cou_contract(repo_root: Path) -> None:
     """Valida o contrato ARKHE-BIOMEDICAL-COU-001 (v0.2, 4 camadas) em modo fail-closed."""
     schema_path = repo_root / SCHEMA_REL_PATH
     policy_path = repo_root / POLICY_REL_PATH
-    manifest_path = repo_root / REGISTRY_MANIFEST_REL_PATH
     if not schema_path.is_file():
         raise ValueError(f"FAIL_CLOSED: schema ausente: {SCHEMA_REL_PATH.as_posix()}")
     if not policy_path.is_file():
         raise ValueError(f"FAIL_CLOSED: política da Camada 2 ausente: {POLICY_REL_PATH.as_posix()}")
-    if not manifest_path.is_file():
-        raise ValueError(
-            f"FAIL_CLOSED: manifesto de registro ausente: {REGISTRY_MANIFEST_REL_PATH.as_posix()}"
-        )
 
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
     policy = json.loads(policy_path.read_text(encoding="utf-8"))
-    registry_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     errors: list[str] = []
 
     if schema.get("$schema") != EXPECTED_DRAFT:
@@ -694,40 +689,44 @@ def validate_biomedical_cou_contract(repo_root: Path) -> None:
                 "deployment_governance.deployment_guide_ref divergente de "
                 f"{EXPECTED_DEPLOYMENT_GUIDE_REF}"
             )
-        if dep_gov.get("registry_manifest_ref") != REGISTRY_MANIFEST_REL_PATH.as_posix():
+        manifest_ref = dep_gov.get("registry_manifest_ref")
+        if manifest_ref != EXPECTED_REGISTRY_MANIFEST_REF:
             errors.append(
-                "deployment_governance.registry_manifest_ref divergente de "
-                f"{REGISTRY_MANIFEST_REL_PATH.as_posix()}"
+                "deployment_governance.registry_manifest_ref deve apontar para o SSOT "
+                f"{EXPECTED_REGISTRY_MANIFEST_REF} (obtido={manifest_ref!r})"
+            )
+        if "invariant_definitions" in dep_gov:
+            errors.append(
+                "deployment_governance.invariant_definitions proibido na política "
+                "(SSOT único em ARKHE-BIOMEDICAL-SCHEMA-REGISTRY-MANIFEST-v0.1.json)"
             )
         if tuple(dep_gov.get("invariants", [])) != EXPECTED_DEP_INVARIANTS:
             errors.append(
                 "deployment_governance.invariants deve declarar exatamente DEP-I01..DEP-I08"
             )
-        dep_defs = dep_gov.get("invariant_definitions")
-        if not isinstance(dep_defs, dict):
-            errors.append("deployment_governance.invariant_definitions ausente ou inválido")
-        else:
-            if set(dep_defs.keys()) != set(EXPECTED_DEP_INVARIANTS):
+        if isinstance(manifest_ref, str) and manifest_ref == EXPECTED_REGISTRY_MANIFEST_REF:
+            manifest_path = repo_root / manifest_ref
+            if not manifest_path.is_file():
                 errors.append(
-                    "deployment_governance.invariant_definitions deve cobrir exatamente "
-                    "DEP-I01..DEP-I08"
+                    f"manifesto SSOT referenciado por registry_manifest_ref ausente: {manifest_ref}"
                 )
-            manifest_dep_map = {
-                item.get("id"): item.get("description")
-                for item in registry_manifest.get("invariants", [])
-                if isinstance(item, dict) and isinstance(item.get("id"), str)
-            }
-            for inv in EXPECTED_DEP_INVARIANTS:
-                desc = dep_defs.get(inv)
-                if not isinstance(desc, str) or not desc.strip():
+            else:
+                manifest_doc = json.loads(manifest_path.read_text(encoding="utf-8"))
+                manifest_invs = manifest_doc.get("invariants", [])
+                manifest_inv_ids = tuple(
+                    item.get("id") for item in manifest_invs if isinstance(item, dict)
+                )
+                if manifest_inv_ids != EXPECTED_DEP_INVARIANTS:
                     errors.append(
-                        f"deployment_governance.invariant_definitions[{inv!r}] ausente ou vazio"
+                        "manifesto SSOT deve definir exatamente DEP-I01..DEP-I08 em invariants"
                     )
-                elif desc != manifest_dep_map.get(inv):
-                    errors.append(
-                        f"paridade DEP violada em {inv}: definição em EVIDENCE-POLICY-v0.2.json "
-                        "diverge do SSOT em SCHEMA-REGISTRY-MANIFEST-v0.1.json"
-                    )
+                for item in manifest_invs:
+                    if isinstance(item, dict):
+                        desc = item.get("description")
+                        if not isinstance(desc, str) or not desc.strip():
+                            errors.append(
+                                f"manifesto SSOT sem description válida para {item.get('id')!r}"
+                            )
         if dep_gov.get("gate_status", {}).get("G7") != EXPECTED_DEPLOYMENT_G7_STATE:
             errors.append("deployment_governance.gate_status.G7 deve ser NOT_AUTHORIZED")
         auth_locks = dep_gov.get("authorization_locks", {})
@@ -895,6 +894,26 @@ def test_biomedical_cou_fails_closed_when_closed_object_guard_removed(
             "deployment_governance",
         ),
         (
+            "missing_registry_manifest_ref",
+            lambda p: p["deployment_governance"].pop("registry_manifest_ref", None),
+            "registry_manifest_ref",
+        ),
+        (
+            "tampered_registry_manifest_ref",
+            lambda p: p["deployment_governance"].__setitem__(
+                "registry_manifest_ref", "docs/contracts/OTHER-MANIFEST.json"
+            ),
+            "registry_manifest_ref",
+        ),
+        (
+            "reintroduced_duplicate_invariant_definitions",
+            lambda p: p["deployment_governance"].__setitem__(
+                "invariant_definitions",
+                {"DEP-I03": "Definição permutada divergente na política."},
+            ),
+            "invariant_definitions proibido na política",
+        ),
+        (
             "missing_dep_i08_invariant",
             lambda p: p["deployment_governance"]["invariants"].remove("DEP-I08"),
             "DEP-I01..DEP-I08",
@@ -918,17 +937,6 @@ def test_biomedical_cou_fails_closed_when_closed_object_guard_removed(
             ),
             r"authorization_locks\.DEPLOYMENT deve ser NOT_AUTHORIZED",
         ),
-        (
-            "permuted_dep_i03_i06_i07_definitions",
-            lambda p: p["deployment_governance"]["invariant_definitions"].update(
-                {
-                    "DEP-I03": p["deployment_governance"]["invariant_definitions"]["DEP-I06"],
-                    "DEP-I06": p["deployment_governance"]["invariant_definitions"]["DEP-I07"],
-                    "DEP-I07": p["deployment_governance"]["invariant_definitions"]["DEP-I03"],
-                }
-            ),
-            r"paridade DEP violada em DEP-I03",
-        ),
     ],
 )
 def test_biomedical_cou_fails_closed_when_policy_deployment_governance_tampered(
@@ -937,7 +945,7 @@ def test_biomedical_cou_fails_closed_when_policy_deployment_governance_tampered(
     mutator: Any,
     expected_match: str,
 ) -> None:
-    """Remoção de DEP-I01..DEP-I08 ou promoção indevida de G7 na política deve falhar fechado."""
+    """Remoção de registry_manifest_ref, redefinição duplicada, omissão de DEP-I* ou promoção de G7 falha fechado."""
     for rel in (
         SCHEMA_REL_PATH,
         POLICY_REL_PATH,

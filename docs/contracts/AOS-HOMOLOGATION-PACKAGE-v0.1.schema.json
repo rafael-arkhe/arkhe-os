@@ -186,24 +186,30 @@
       "G11",
       "G12"
     ],
-    "readonly_contract_refs": [
-      {
-        "short_id": "ASFC-v0.1",
-        "contract_id": "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1",
-        "schema_path": "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
-        "schema_id": "https://arkhe.computer/schemas/aos/v0.1/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
-        "relation": "READ_ONLY_REFERENCE",
-        "gate_g0_mutation_allowed": false
-      },
-      {
-        "short_id": "ERSC-v0.1",
-        "contract_id": "ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1",
-        "schema_path": "docs/contracts/ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1.schema.json",
-        "schema_id": "https://arkhe.computer/schemas/aos/v0.1/ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1.schema.json",
-        "relation": "READ_ONLY_REFERENCE",
-        "gate_g0_mutation_allowed": false
-      }
-    ]
+    "read_only_contract_references": {
+      "gate_g0_mutation_allowed": false,
+      "contracts": [
+        {
+          "contract_id": "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1",
+          "short_id": "ASFC-v0.1",
+          "delta_id": "RA-01.2",
+          "version": "0.1.0",
+          "schema_path": "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
+          "schema_id": "https://arkhe.computer/schemas/aos/v0.1/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
+          "relation": "READ_ONLY_REFERENCE",
+          "gate_g0_mutation_allowed": false
+        },
+        {
+          "contract_id": "ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1",
+          "short_id": "ERSC-v0.1",
+          "version": "0.1.0",
+          "schema_path": "docs/contracts/ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1.schema.json",
+          "schema_id": "https://arkhe.computer/schemas/aos/v0.1/ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1.schema.json",
+          "relation": "READ_ONLY_REFERENCE",
+          "gate_g0_mutation_allowed": false
+        }
+      ]
+    }
   },
   "type": "object",
   "additionalProperties": false,
@@ -949,133 +955,6 @@
       "type": "string",
       "pattern": "^sha256:[0-9a-f]{64}$",
       "description": "Digest SHA-256 canônico do envelope HOMOLOGATION-REPORT (AOS-I17)."
-    },
-    "readonly_contract_refs": {
-      "type": "array",
-      "minItems": 2,
-      "maxItems": 2,
-      "uniqueItems": true,
-      "description": "Referências aditivas estritamente somente-leitura (READ_ONLY_REFERENCE) aos contratos ASFC-v0.1 e ERSC-v0.1, sem mutação dos 11 contratos fechados ou do Gate G0.",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "short_id",
-          "contract_id",
-          "schema_path",
-          "schema_id",
-          "relation",
-          "gate_g0_mutation_allowed"
-        ],
-        "properties": {
-          "short_id": {
-            "type": "string",
-            "enum": [
-              "ASFC-v0.1",
-              "ERSC-v0.1"
-            ]
-          },
-          "contract_id": {
-            "type": "string",
-            "enum": [
-              "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1",
-              "ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1"
-            ]
-          },
-          "schema_path": {
-            "type": "string",
-            "enum": [
-              "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
-              "docs/contracts/ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1.schema.json"
-            ]
-          },
-          "schema_id": {
-            "type": "string",
-            "enum": [
-              "https://arkhe.computer/schemas/aos/v0.1/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
-              "https://arkhe.computer/schemas/aos/v0.1/ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1.schema.json"
-            ]
-          },
-          "relation": {
-            "type": "string",
-            "const": "READ_ONLY_REFERENCE"
-          },
-          "gate_g0_mutation_allowed": {
-            "type": "boolean",
-            "const": false
-          }
-        }
-      },
-      "allOf": [
-        {
-          "contains": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "short_id",
-              "contract_id",
-              "schema_path",
-              "schema_id",
-              "relation",
-              "gate_g0_mutation_allowed"
-            ],
-            "properties": {
-              "short_id": {
-                "const": "ASFC-v0.1"
-              },
-              "contract_id": {
-                "const": "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1"
-              },
-              "schema_path": {
-                "const": "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json"
-              },
-              "schema_id": {
-                "const": "https://arkhe.computer/schemas/aos/v0.1/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json"
-              },
-              "relation": {
-                "const": "READ_ONLY_REFERENCE"
-              },
-              "gate_g0_mutation_allowed": {
-                "const": false
-              }
-            }
-          }
-        },
-        {
-          "contains": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "short_id",
-              "contract_id",
-              "schema_path",
-              "schema_id",
-              "relation",
-              "gate_g0_mutation_allowed"
-            ],
-            "properties": {
-              "short_id": {
-                "const": "ERSC-v0.1"
-              },
-              "contract_id": {
-                "const": "ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1"
-              },
-              "schema_path": {
-                "const": "docs/contracts/ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1.schema.json"
-              },
-              "schema_id": {
-                "const": "https://arkhe.computer/schemas/aos/v0.1/ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1.schema.json"
-              },
-              "relation": {
-                "const": "READ_ONLY_REFERENCE"
-              },
-              "gate_g0_mutation_allowed": {
-                "const": false
-              }
-            }
-          }
-        }
-      ]
     }
   },
   "allOf": [

@@ -73,25 +73,6 @@ PQC_CLOSED_SIGNATURE_PROFILES: tuple[str, ...] = (
     "HYBRID_ED25519_ML_DSA_65",
     "ML_DSA_65",
 )
-CODE_READONLY_CONTRACT_REF_INVALID = "READONLY_CONTRACT_REF_INVALID"
-EXPECTED_READONLY_CONTRACT_REFS: tuple[dict[str, Any], ...] = (
-    {
-        "short_id": "ASFC-v0.1",
-        "contract_id": "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1",
-        "schema_path": "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
-        "schema_id": "https://arkhe.computer/schemas/aos/v0.1/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
-        "relation": "READ_ONLY_REFERENCE",
-        "gate_g0_mutation_allowed": False,
-    },
-    {
-        "short_id": "ERSC-v0.1",
-        "contract_id": "ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1",
-        "schema_path": "docs/contracts/ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1.schema.json",
-        "schema_id": "https://arkhe.computer/schemas/aos/v0.1/ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1.schema.json",
-        "relation": "READ_ONLY_REFERENCE",
-        "gate_g0_mutation_allowed": False,
-    },
-)
 
 REQUIRED_CONTRACTS: tuple[str, ...] = (
     "AOS-HW-001",
@@ -160,6 +141,44 @@ EXPECTED_X_AOS_LISTS: dict[str, tuple[str, ...]] = {
     "gates": REQUIRED_GATES,
     "pqc_signature_profiles": PQC_CLOSED_SIGNATURE_PROFILES,
 }
+
+CODE_READ_ONLY_CONTRACT_REF_INVALID = "READ_ONLY_CONTRACT_REF_INVALID"
+EXPECTED_READ_ONLY_CONTRACT_REFERENCES: tuple[dict[str, Any], ...] = (
+    {
+        "contract_id": "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1",
+        "short_id": "ASFC-v0.1",
+        "delta_id": "RA-01.2",
+        "version": "0.1.0",
+        "schema_path": "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
+        "schema_id": (
+            "https://arkhe.computer/schemas/aos/v0.1/"
+            "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json"
+        ),
+        "relation": "READ_ONLY_REFERENCE",
+        "target_gate_g0_path": (
+            "x-arkhe-contract",
+            "ra_01_2_traceability_matrix",
+            "gate_g0_mutation_allowed",
+        ),
+    },
+    {
+        "contract_id": "ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1",
+        "short_id": "ERSC-v0.1",
+        "delta_id": None,
+        "version": "0.1.0",
+        "schema_path": "docs/contracts/ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1.schema.json",
+        "schema_id": (
+            "https://arkhe.computer/schemas/aos/v0.1/"
+            "ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1.schema.json"
+        ),
+        "relation": "READ_ONLY_REFERENCE",
+        "target_gate_g0_path": (
+            "x-arkhe-contract",
+            "readonly_contract_refs",
+            "gate_g0_mutation_allowed",
+        ),
+    },
+)
 
 SHA256_PREFIXED_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 
@@ -403,7 +422,216 @@ def _check_all_object_nodes_closed(
             _check_all_object_nodes_closed(item, f"{pointer}/{idx}", violations)
 
 
-def validate_schema_contract(schema: dict[str, Any]) -> list[Violation]:
+def _extract_nested_value(mapping: dict[str, Any], path: tuple[str, ...]) -> Any:
+    current: Any = mapping
+    for key in path:
+        if not isinstance(current, dict):
+            return None
+        current = current.get(key)
+    return current
+
+
+def validate_read_only_contract_references(
+    schema: dict[str, Any],
+    *,
+    repo_root: Path | None = None,
+) -> list[Violation]:
+    """Valida em modo fail-closed `x-aos-contract.read_only_contract_references` (`ASFC-v0.1`, `ERSC-v0.1`)."""
+    violations: list[Violation] = []
+    meta = schema.get("x-aos-contract")
+    if not isinstance(meta, dict):
+        return violations
+
+    ro_refs = meta.get("read_only_contract_references")
+    if not isinstance(ro_refs, dict):
+        violations.append(
+            Violation(
+                CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                "bloco obrigatório x-aos-contract.read_only_contract_references ausente ou inválido",
+            )
+        )
+        return violations
+
+    if ro_refs.get("gate_g0_mutation_allowed") is not False:
+        violations.append(
+            Violation(
+                CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                "x-aos-contract.read_only_contract_references.gate_g0_mutation_allowed deve ser false",
+            )
+        )
+
+    raw_contracts = ro_refs.get("contracts")
+    if not isinstance(raw_contracts, list) or len(raw_contracts) != len(
+        EXPECTED_READ_ONLY_CONTRACT_REFERENCES
+    ):
+        violations.append(
+            Violation(
+                CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                "x-aos-contract.read_only_contract_references.contracts deve listar exatamente "
+                f"{len(EXPECTED_READ_ONLY_CONTRACT_REFERENCES)} referências somente-leitura "
+                "(ASFC-v0.1 e ERSC-v0.1)",
+            )
+        )
+        return violations
+
+    entries_by_id: dict[str, dict[str, Any]] = {}
+    for idx, entry in enumerate(raw_contracts):
+        if not isinstance(entry, dict):
+            violations.append(
+                Violation(
+                    CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                    f"read_only_contract_references.contracts[{idx}] deve ser um objeto JSON",
+                )
+            )
+            continue
+        cid = entry.get("contract_id")
+        if not isinstance(cid, str) or not cid:
+            violations.append(
+                Violation(
+                    CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                    f"read_only_contract_references.contracts[{idx}].contract_id ausente ou inválido",
+                )
+            )
+            continue
+        if cid in entries_by_id:
+            violations.append(
+                Violation(
+                    CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                    f"contract_id duplicado em read_only_contract_references: {cid!r}",
+                )
+            )
+            continue
+        entries_by_id[cid] = entry
+
+    effective_root = (
+        repo_root.resolve() if repo_root is not None else Path(__file__).resolve().parents[1]
+    )
+
+    for expected in EXPECTED_READ_ONLY_CONTRACT_REFERENCES:
+        cid = expected["contract_id"]
+        entry = entries_by_id.get(cid)
+        if entry is None:
+            violations.append(
+                Violation(
+                    CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                    f"referência somente-leitura obrigatória ausente para {cid!r}",
+                )
+            )
+            continue
+
+        for scalar_key in ("short_id", "version", "schema_path", "schema_id", "relation"):
+            if entry.get(scalar_key) != expected[scalar_key]:
+                violations.append(
+                    Violation(
+                        CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                        f"read_only_contract_references[{cid}].{scalar_key} divergente: "
+                        f"esperado {expected[scalar_key]!r}, obtido {entry.get(scalar_key)!r}",
+                    )
+                )
+
+        if expected["delta_id"] is not None and entry.get("delta_id") != expected["delta_id"]:
+            violations.append(
+                Violation(
+                    CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                    f"read_only_contract_references[{cid}].delta_id divergente: "
+                    f"esperado {expected['delta_id']!r}, obtido {entry.get('delta_id')!r}",
+                )
+            )
+
+        if entry.get("gate_g0_mutation_allowed") is not False:
+            violations.append(
+                Violation(
+                    CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                    f"read_only_contract_references[{cid}].gate_g0_mutation_allowed deve ser false",
+                )
+            )
+
+        declared_rel_path = entry.get("schema_path")
+        if not isinstance(declared_rel_path, str) or not declared_rel_path:
+            continue
+        target_path = effective_root / declared_rel_path
+        if not target_path.is_file():
+            violations.append(
+                Violation(
+                    CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                    f"arquivo de schema referenciado ausente em disco: {declared_rel_path!r}",
+                )
+            )
+            continue
+
+        try:
+            target_schema, _ = load_strict_json_file(target_path)
+        except HomologationVerifierError as exc:
+            violations.append(
+                Violation(
+                    CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                    f"falha ao carregar schema referenciado {declared_rel_path!r}: {exc}",
+                )
+            )
+            continue
+
+        if target_schema.get("$id") != expected["schema_id"]:
+            violations.append(
+                Violation(
+                    CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                    f"$id divergente no schema alvo {declared_rel_path!r}: "
+                    f"esperado {expected['schema_id']!r}, obtido {target_schema.get('$id')!r}",
+                )
+            )
+
+        target_meta = target_schema.get("x-arkhe-contract")
+        if not isinstance(target_meta, dict):
+            violations.append(
+                Violation(
+                    CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                    f"bloco x-arkhe-contract ausente no schema alvo {declared_rel_path!r}",
+                )
+            )
+            continue
+
+        if target_meta.get("contract_id") != cid:
+            violations.append(
+                Violation(
+                    CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                    f"contract_id divergente no schema alvo {declared_rel_path!r}: "
+                    f"esperado {cid!r}, obtido {target_meta.get('contract_id')!r}",
+                )
+            )
+        if target_meta.get("short_id") != expected["short_id"]:
+            violations.append(
+                Violation(
+                    CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                    f"short_id divergente no schema alvo {declared_rel_path!r}: "
+                    f"esperado {expected['short_id']!r}, obtido {target_meta.get('short_id')!r}",
+                )
+            )
+        if target_meta.get("version") != expected["version"]:
+            violations.append(
+                Violation(
+                    CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                    f"versão divergente no schema alvo {declared_rel_path!r}: "
+                    f"esperado {expected['version']!r}, obtido {target_meta.get('version')!r}",
+                )
+            )
+
+        target_gate_g0 = _extract_nested_value(target_schema, expected["target_gate_g0_path"])
+        if target_gate_g0 is not False:
+            violations.append(
+                Violation(
+                    CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                    f"schema alvo {declared_rel_path!r} deve fixar gate_g0_mutation_allowed=false "
+                    f"(obtido {target_gate_g0!r})",
+                )
+            )
+
+    return violations
+
+
+def validate_schema_contract(
+    schema: dict[str, Any],
+    *,
+    repo_root: Path | None = None,
+) -> list[Violation]:
     """Valida fechamento Draft 2020-12 e metadados normativos `x-aos-contract`."""
     violations: list[Violation] = []
 
@@ -464,123 +692,7 @@ def validate_schema_contract(schema: dict[str, Any]) -> list[Violation]:
                 )
             )
 
-    observed_ro_refs = meta.get("readonly_contract_refs")
-    if observed_ro_refs != list(EXPECTED_READONLY_CONTRACT_REFS):
-        violations.append(
-            Violation(
-                CODE_READONLY_CONTRACT_REF_INVALID,
-                "x-aos-contract.readonly_contract_refs deve registrar exatamente ASFC-v0.1 e "
-                "ERSC-v0.1 como READ_ONLY_REFERENCE com gate_g0_mutation_allowed=false",
-            )
-        )
-
-    props = schema.get("properties")
-    ro_prop = props.get("readonly_contract_refs") if isinstance(props, dict) else None
-    if (
-        not isinstance(ro_prop, dict)
-        or ro_prop.get("type") != "array"
-        or ro_prop.get("minItems") != len(EXPECTED_READONLY_CONTRACT_REFS)
-        or ro_prop.get("maxItems") != len(EXPECTED_READONLY_CONTRACT_REFS)
-        or ro_prop.get("uniqueItems") is not True
-    ):
-        violations.append(
-            Violation(
-                CODE_READONLY_CONTRACT_REF_INVALID,
-                "properties.readonly_contract_refs deve ser array fechado com minItems=2, "
-                "maxItems=2 e uniqueItems=true",
-            )
-        )
-
-    return violations
-
-
-def validate_readonly_contract_refs_on_disk(
-    schema: dict[str, Any],
-    repo_root: Path,
-) -> list[Violation]:
-    """Valida em disco os schemas ASFC-v0.1/ERSC-v0.1 e a seção normativa em .md (fail-closed)."""
-    violations: list[Violation] = []
-    meta = schema.get("x-aos-contract")
-    if not isinstance(meta, dict):
-        return violations
-
-    resolved_root = repo_root.resolve()
-    for expected in EXPECTED_READONLY_CONTRACT_REFS:
-        short_id = expected["short_id"]
-        rel_path = expected["schema_path"]
-        target_path = resolved_root / rel_path
-        try:
-            ref_schema, _ = load_strict_json_file(target_path)
-        except HomologationVerifierError as exc:
-            violations.append(
-                Violation(
-                    CODE_READONLY_CONTRACT_REF_INVALID,
-                    f"schema referenciado somente-leitura ({short_id}) ausente ou inválido em "
-                    f"{rel_path}: {exc}",
-                )
-            )
-            continue
-
-        if ref_schema.get("$id") != expected["schema_id"]:
-            violations.append(
-                Violation(
-                    CODE_READONLY_CONTRACT_REF_INVALID,
-                    f"{rel_path} possui $id divergente: esperado {expected['schema_id']!r}, "
-                    f"obtido {ref_schema.get('$id')!r}",
-                )
-            )
-        ref_meta = ref_schema.get("x-arkhe-contract")
-        if (
-            not isinstance(ref_meta, dict)
-            or ref_meta.get("contract_id") != expected["contract_id"]
-            or ref_meta.get("short_id") != short_id
-        ):
-            violations.append(
-                Violation(
-                    CODE_READONLY_CONTRACT_REF_INVALID,
-                    f"{rel_path} possui metadados x-arkhe-contract divergentes de {short_id}",
-                )
-            )
-
-    doc_path = resolved_root / NORMATIVE_DOC_PATH
-    if not doc_path.is_file():
-        violations.append(
-            Violation(
-                CODE_READONLY_CONTRACT_REF_INVALID,
-                f"documento normativo ausente: {NORMATIVE_DOC_PATH}",
-            )
-        )
-    else:
-        try:
-            doc_text = doc_path.read_text(encoding="utf-8")
-        except OSError as exc:
-            violations.append(
-                Violation(
-                    CODE_READONLY_CONTRACT_REF_INVALID,
-                    f"falha ao ler {NORMATIVE_DOC_PATH}: {exc}",
-                )
-            )
-        else:
-            if "READ_ONLY_REFERENCE" not in doc_text:
-                violations.append(
-                    Violation(
-                        CODE_READONLY_CONTRACT_REF_INVALID,
-                        f"{NORMATIVE_DOC_PATH} deve declarar relação READ_ONLY_REFERENCE",
-                    )
-                )
-            for expected in EXPECTED_READONLY_CONTRACT_REFS:
-                for token in (
-                    expected["short_id"],
-                    expected["contract_id"],
-                    expected["schema_path"],
-                ):
-                    if token not in doc_text:
-                        violations.append(
-                            Violation(
-                                CODE_READONLY_CONTRACT_REF_INVALID,
-                                f"{NORMATIVE_DOC_PATH} não referencia {token!r}",
-                            )
-                        )
+    violations.extend(validate_read_only_contract_references(schema, repo_root=repo_root))
 
     return violations
 
@@ -609,8 +721,6 @@ def _classify_schema_error(error: ValidationError) -> str:
         return "INCOMPLETE_CRITERIA_COVERAGE"
     if "epistemic_boundaries" in path_parts or "package_status" in path_parts:
         return "FALSE_EPISTEMIC_PROMOTION"
-    if "readonly_contract_refs" in path_parts:
-        return CODE_READONLY_CONTRACT_REF_INVALID
     if path_str == "violation_codes" or "violation_codes" in path_parts:
         return "VIOLATION_CODES_INVALID"
     return "SCHEMA_VALIDATION_FAILED"
@@ -634,9 +744,10 @@ def verify_homologation_report(
     *,
     schema_path: str,
     schema_sha256: str,
+    repo_root: Path | None = None,
 ) -> VerificationReport:
     """Valida um envelope `HOMOLOGATION-REPORT` contra o schema e regras semânticas fail-closed."""
-    violations: list[Violation] = list(validate_schema_contract(schema))
+    violations: list[Violation] = list(validate_schema_contract(schema, repo_root=repo_root))
 
     validator = Draft202012Validator(schema)
     schema_errors = sorted(
@@ -1106,66 +1217,6 @@ def verify_homologation_report(
                     )
                 )
 
-    # 10. Referências aditivas somente-leitura (ASFC-v0.1 e ERSC-v0.1), quando presentes no envelope.
-    ro_refs = report.get("readonly_contract_refs")
-    if ro_refs is not None:
-        if not isinstance(ro_refs, list) or len(ro_refs) != len(EXPECTED_READONLY_CONTRACT_REFS):
-            violations.append(
-                Violation(
-                    CODE_READONLY_CONTRACT_REF_INVALID,
-                    "readonly_contract_refs deve conter exatamente 2 referências "
-                    "(ASFC-v0.1 e ERSC-v0.1) em modo READ_ONLY_REFERENCE",
-                )
-            )
-        else:
-            expected_by_short = {
-                entry["short_id"]: entry for entry in EXPECTED_READONLY_CONTRACT_REFS
-            }
-            seen_short_ids: set[str] = set()
-            for idx, item in enumerate(ro_refs):
-                if not isinstance(item, dict):
-                    violations.append(
-                        Violation(
-                            CODE_READONLY_CONTRACT_REF_INVALID,
-                            f"readonly_contract_refs[{idx}] deve ser objeto fechado",
-                        )
-                    )
-                    continue
-                sid = item.get("short_id")
-                if not isinstance(sid, str) or sid not in expected_by_short:
-                    violations.append(
-                        Violation(
-                            CODE_READONLY_CONTRACT_REF_INVALID,
-                            f"readonly_contract_refs[{idx}].short_id inválido: {sid!r}",
-                        )
-                    )
-                    continue
-                if sid in seen_short_ids:
-                    violations.append(
-                        Violation(
-                            CODE_READONLY_CONTRACT_REF_INVALID,
-                            f"readonly_contract_refs duplicado para {sid!r}",
-                        )
-                    )
-                    continue
-                seen_short_ids.add(sid)
-                if item != expected_by_short[sid]:
-                    violations.append(
-                        Violation(
-                            CODE_READONLY_CONTRACT_REF_INVALID,
-                            f"readonly_contract_refs[{idx}] ({sid}) diverge do registro "
-                            "canônico READ_ONLY_REFERENCE com gate_g0_mutation_allowed=false",
-                        )
-                    )
-            for req_sid in expected_by_short:
-                if req_sid not in seen_short_ids:
-                    violations.append(
-                        Violation(
-                            CODE_READONLY_CONTRACT_REF_INVALID,
-                            f"referência somente-leitura obrigatória ausente: {req_sid}",
-                        )
-                    )
-
     deduped = _dedupe_and_sort_violations(violations)
     passed = len(deduped) == 0
     return VerificationReport(
@@ -1191,12 +1242,9 @@ def verify_schema_file(
     *,
     repo_root: Path | None = None,
 ) -> VerificationReport:
-    """Valida o schema fechado Draft 2020-12 e as referências somente-leitura em disco."""
+    """Valida apenas o schema fechado Draft 2020-12 do pacote de homologação."""
     schema, schema_sha256 = load_strict_json_file(schema_path)
-    raw_violations = list(validate_schema_contract(schema))
-    if repo_root is not None:
-        raw_violations.extend(validate_readonly_contract_refs_on_disk(schema, repo_root))
-    violations = _dedupe_and_sort_violations(raw_violations)
+    violations = _dedupe_and_sort_violations(validate_schema_contract(schema, repo_root=repo_root))
     passed = len(violations) == 0
     return VerificationReport(
         mode="schema_only",
@@ -1208,7 +1256,12 @@ def verify_schema_file(
     )
 
 
-def verify_report_file(report_path: Path, schema_path: Path) -> VerificationReport:
+def verify_report_file(
+    report_path: Path,
+    schema_path: Path,
+    *,
+    repo_root: Path | None = None,
+) -> VerificationReport:
     """Carrega e valida um arquivo JSON de envelope `HOMOLOGATION-REPORT`."""
     schema, schema_sha256 = load_strict_json_file(schema_path)
     report, _ = load_strict_json_file(report_path)
@@ -1217,6 +1270,7 @@ def verify_report_file(report_path: Path, schema_path: Path) -> VerificationRepo
         report,
         schema_path=schema_path.as_posix(),
         schema_sha256=schema_sha256,
+        repo_root=repo_root,
     )
 
 
@@ -1317,7 +1371,6 @@ def build_self_test_report_fixture(*, verified: bool) -> dict[str, Any]:
         ),
         "violation_codes": [],
         "report_digest": sha,
-        "readonly_contract_refs": copy.deepcopy(list(EXPECTED_READONLY_CONTRACT_REFS)),
     }
 
 
@@ -1418,15 +1471,6 @@ def _make_self_test_cases() -> tuple[
         doc["pqc_policy_compliance"]["legacy_provenance"] = None
         doc["pqc_policy_compliance"]["policy_verdict"] = "ALLOW"
         doc["pqc_policy_compliance"]["rejection_code"] = None
-
-    def _readonly_ref_missing_ersc(doc: dict[str, Any]) -> None:
-        doc["readonly_contract_refs"] = [doc["readonly_contract_refs"][0]]
-
-    def _readonly_ref_gate_g0_mutation_true(doc: dict[str, Any]) -> None:
-        doc["readonly_contract_refs"][0]["gate_g0_mutation_allowed"] = True
-
-    def _readonly_ref_relation_mutable(doc: dict[str, Any]) -> None:
-        doc["readonly_contract_refs"][1]["relation"] = "MUTABLE_DEPENDENCY"
 
     return (
         ("positive_draft_report", False, True, None, _noop),
@@ -1568,27 +1612,6 @@ def _make_self_test_cases() -> tuple[
             pqc_policy.CODE_ED25519_VERIFY_REQUIRES_LEGACY_PROVENANCE,
             _pqc_ed25519_verify_post_cutoff_no_provenance,
         ),
-        (
-            "negative_readonly_contract_ref_missing_ersc",
-            False,
-            False,
-            CODE_READONLY_CONTRACT_REF_INVALID,
-            _readonly_ref_missing_ersc,
-        ),
-        (
-            "negative_readonly_contract_ref_gate_g0_mutation_true",
-            False,
-            False,
-            CODE_READONLY_CONTRACT_REF_INVALID,
-            _readonly_ref_gate_g0_mutation_true,
-        ),
-        (
-            "negative_readonly_contract_ref_relation_mutable",
-            True,
-            False,
-            CODE_READONLY_CONTRACT_REF_INVALID,
-            _readonly_ref_relation_mutable,
-        ),
     )
 
 
@@ -1596,8 +1619,7 @@ def run_self_test(schema_path: Path, *, repo_root: Path | None = None) -> Verifi
     """Executa autoteste determinístico offline e fail-closed sem uso de `assert`."""
     schema, schema_sha256 = load_strict_json_file(schema_path)
     effective_root = repo_root if repo_root is not None else schema_path.resolve().parents[2]
-    violations = list(validate_schema_contract(schema))
-    violations.extend(validate_readonly_contract_refs_on_disk(schema, effective_root))
+    violations = list(validate_schema_contract(schema, repo_root=effective_root))
     if violations:
         sorted_violations = _dedupe_and_sort_violations(violations)
         return VerificationReport(
@@ -1633,6 +1655,7 @@ def run_self_test(schema_path: Path, *, repo_root: Path | None = None) -> Verifi
             candidate,
             schema_path=schema_path.as_posix(),
             schema_sha256=schema_sha256,
+            repo_root=effective_root,
         )
         observed_codes = sorted({v.code for v in case_report.violations})
         if expect_pass:
@@ -1665,7 +1688,68 @@ def run_self_test(schema_path: Path, *, repo_root: Path | None = None) -> Verifi
             }
         )
 
-    effective_root = repo_root if repo_root is not None else schema_path.resolve().parents[2]
+    # Mutações negativas de read_only_contract_references (ASFC-v0.1 e ERSC-v0.1).
+    def _ro_remove_ersc(mut_schema: dict[str, Any]) -> None:
+        contracts = mut_schema["x-aos-contract"]["read_only_contract_references"]["contracts"]
+        mut_schema["x-aos-contract"]["read_only_contract_references"]["contracts"] = [
+            item
+            for item in contracts
+            if item.get("contract_id") != "ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1"
+        ]
+
+    def _ro_asfc_schema_id_drift(mut_schema: dict[str, Any]) -> None:
+        for item in mut_schema["x-aos-contract"]["read_only_contract_references"]["contracts"]:
+            if item.get("short_id") == "ASFC-v0.1":
+                item["schema_id"] = "https://arkhe.computer/schemas/aos/v99/FORGED-ASFC.schema.json"
+
+    def _ro_gate_g0_mutation_true(mut_schema: dict[str, Any]) -> None:
+        mut_schema["x-aos-contract"]["read_only_contract_references"][
+            "gate_g0_mutation_allowed"
+        ] = True
+
+    def _ro_missing_file(mut_schema: dict[str, Any]) -> None:
+        for item in mut_schema["x-aos-contract"]["read_only_contract_references"]["contracts"]:
+            if item.get("short_id") == "ERSC-v0.1":
+                item["schema_path"] = "docs/contracts/NONEXISTENT-ERSC-v0.1.schema.json"
+
+    def _ro_version_drift(mut_schema: dict[str, Any]) -> None:
+        for item in mut_schema["x-aos-contract"]["read_only_contract_references"]["contracts"]:
+            if item.get("short_id") == "ERSC-v0.1":
+                item["version"] = "9.9.9"
+
+    for ro_case_id, ro_mutator in (
+        ("negative_read_only_refs_missing_ersc", _ro_remove_ersc),
+        ("negative_read_only_refs_asfc_schema_id_drift", _ro_asfc_schema_id_drift),
+        ("negative_read_only_refs_gate_g0_mutation_true", _ro_gate_g0_mutation_true),
+        ("negative_read_only_refs_missing_file", _ro_missing_file),
+        ("negative_read_only_refs_version_drift", _ro_version_drift),
+    ):
+        mut_schema = copy.deepcopy(schema)
+        ro_mutator(mut_schema)
+        ro_violations = validate_read_only_contract_references(mut_schema, repo_root=effective_root)
+        ro_observed = sorted({v.code for v in ro_violations})
+        ro_ok = CODE_READ_ONLY_CONTRACT_REF_INVALID in ro_observed
+        if ro_ok:
+            cases_passed += 1
+        else:
+            cases_failed += 1
+            violations.append(
+                Violation(
+                    CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                    f"falha na mutação negativa de read_only_contract_references {ro_case_id!r}: "
+                    f"esperado {CODE_READ_ONLY_CONTRACT_REF_INVALID!r}, obtido {ro_observed}",
+                )
+            )
+        case_records.append(
+            {
+                "case_id": ro_case_id,
+                "expected_code": CODE_READ_ONLY_CONTRACT_REF_INVALID,
+                "expected_pass": False,
+                "observed_codes": ro_observed,
+                "passed": ro_ok,
+            }
+        )
+
     post_g0_ok = False
     post_g0_sha = ""
     post_g0_observed_codes: list[str] = []
@@ -2687,7 +2771,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "--report não pode ser combinado com --check-schema",
             )
         elif args.report is not None:
-            report = verify_report_file(args.report, schema_path)
+            report = verify_report_file(args.report, schema_path, repo_root=args.repo_root)
         else:
             report = verify_schema_file(schema_path, repo_root=args.repo_root)
     except HomologationVerifierError as exc:

@@ -55,14 +55,16 @@ Este documento consolida o pacote normativo **`AOS-HOMOLOGATION-PACKAGE`** em `r
 - **Onda 4 — `AOS-FS-001` (`G6`):** `AOS-FX-029`, `AOS-FX-030`, `AOS-FX-031`, `AOS-FX-032`, `AOS-FX-033`, `AOS-FX-034`.
 - **Onda 4 — `AOS-EVIDENCE-001` (`G6`, `G11–G12`):** `AOS-FX-035`, `AOS-FX-036`, `AOS-FX-037`, `AOS-FX-038`, `AOS-FX-039`, `AOS-FX-040`.
 
-### 2.2 Referências Somente-Leitura Aditivas (`ASFC-v0.1` e `ERSC-v0.1`)
+### 2.2 Referências Somente-Leitura (`read_only_contract_references`) — `ASFC-v0.1` e `ERSC-v0.1`
 
-Sem alterar o catálogo fechado dos 11 contratos (`AOS-HW-001`..`AOS-EVIDENCE-001`) nem os contratos do Gate `G0` (`AOS-AUTH-001`, `AOS-EFFECT-001`, `AOS-RECOVERY-001`), este pacote registra as seguintes referências aditivas estritamente somente-leitura (`READ_ONLY_REFERENCE`), preservando integralmente as travas `SPECIFIED_DRAFT`, `IMPLEMENTATION = NOT_AUTHORIZED`, `HOMOLOGATION = NOT_ESTABLISHED` e `FREEZE = NOT_AUTHORIZED`:
+Além dos 11 contratos fechados do pacote, o bloco `x-aos-contract.read_only_contract_references` de `docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json` registra referências estritamente somente-leitura (`relation = READ_ONLY_REFERENCE`, `gate_g0_mutation_allowed = false`) para os contratos aditivos de serialização/cercamento de autoridade e subordinação de runtimes externos, sem alterar o Gate `G0` nem promover `HOMOLOGATION = NOT_ESTABLISHED`:
 
-| Short ID | Contrato Normativo (`contract_id`) | Schema Fechado (`schema_path`) | `$id` Canônico | Relação | Mutação Gate `G0` |
+| Contrato (`short_id`) | Identificador Canônico (`contract_id`) | Versão | Schema Fechado (`schema_path`) | `$id` Canônico (`schema_id`) | Escopo e Trava |
 | --- | --- | --- | --- | --- | --- |
-| `ASFC-v0.1` | `ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1` | `docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json` | `https://arkhe.computer/schemas/aos/v0.1/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json` | `READ_ONLY_REFERENCE` | `false` |
-| `ERSC-v0.1` | `ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1` | `docs/contracts/ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1.schema.json` | `https://arkhe.computer/schemas/aos/v0.1/ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1.schema.json` | `READ_ONLY_REFERENCE` | `false` |
+| **`ASFC-v0.1`** (`RA-01.2`) | `ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1` | `0.1.0` | `docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json` | `https://arkhe.computer/schemas/aos/v0.1/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json` | Serialização de autoridade e `ExecutionFence` (`RA-01.2`); `gate_g0_mutation_allowed = false`. |
+| **`ERSC-v0.1`** | `ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1` | `0.1.0` | `docs/contracts/ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1.schema.json` | `https://arkhe.computer/schemas/aos/v0.1/ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1.schema.json` | Subordinação dos 10 perfis de runtimes externos (`Lotes 1–3`) com vínculo PQC `2028-01-01`; `gate_g0_mutation_allowed = false`. |
+
+Essas referências são exclusivamente declarativas e auditáveis em modo somente-leitura: não ampliam os 11 contratos do Gate `G0`, não alteram os 20 critérios `AOS-AC01..AC20` e mantêm integralmente `SPECIFIED_DRAFT`, `IMPLEMENTATION = NOT_AUTHORIZED`, `HOMOLOGATION = NOT_ESTABLISHED` e `FREEZE = NOT_AUTHORIZED` (`FREEZE_NOT_AUTHORIZED`).
 
 ---
 

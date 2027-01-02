@@ -60,6 +60,7 @@
     "schema_version",
     "contract_id",
     "evidence_id",
+    "subdomain_id",
     "phenomenon_status",
     "mechanism_status",
     "cognitive_function_status",
@@ -93,36 +94,52 @@
       "$ref": "#/$defs/Identifier",
       "description": "Identificador único e imutável do registro de evidência AACA-QNB."
     },
+    "subdomain_id": {
+      "type": "string",
+      "enum": [
+        "QNB-01",
+        "QNB-02",
+        "QNB-03",
+        "QNB-04",
+        "QNB-05",
+        "QNB-06",
+        "QNB-07",
+        "QNB-08"
+      ],
+      "description": "Identificador canônico fechado do subdomínio AACA-QNB (QNB-01..QNB-08) ao qual o registro de evidência pertence."
+    },
     "phenomenon_status": {
       "type": "string",
       "enum": [
-        "UNCONFIRMED",
-        "SINGLE_LAB_OBSERVED",
-        "CONTESTED",
+        "NOT_TESTED",
+        "OBSERVED",
         "REPLICATED",
-        "REFUTED"
+        "REFUTED",
+        "INCONCLUSIVE"
       ],
       "description": "Eixo E1 (independente): estado observacional e de replicação do fenômeno físico/biológico (QNB-I01, QNB-I07)."
     },
     "mechanism_status": {
       "type": "string",
       "enum": [
-        "CLASSICAL_SUFFICIENT",
-        "AMBIGUOUS_CLASSICAL_OR_QUANTUM",
-        "QUANTUM_CONTRIBUTION_CANDIDATE",
-        "QUANTUM_MECHANISM_SUPPORTED",
-        "QUANTUM_ENTANGLEMENT_SUPPORTED",
-        "FALSIFIED"
+        "NOT_PROPOSED",
+        "PROPOSED",
+        "MODEL_SUPPORTED",
+        "EXPERIMENTALLY_SUPPORTED",
+        "REPLICATED",
+        "REFUTED"
       ],
       "description": "Eixo E2 (independente): estado de atribuição mecanística física (clássica vs quântica), nunca promovido automaticamente por E1 (QNB-I01, QNB-I03, QNB-I04)."
     },
     "cognitive_function_status": {
       "type": "string",
       "enum": [
-        "NOT_DEMONSTRATED",
-        "CORRELATIONAL_ONLY",
+        "NOT_PROPOSED",
+        "HYPOTHESIS",
+        "CORRELATION_OBSERVED",
         "CAUSAL_CONTRIBUTION_SUPPORTED",
-        "NOT_APPLICABLE",
+        "REPLICATED",
+        "INDEPENDENTLY_REPRODUCED",
         "REFUTED"
       ],
       "description": "Eixo E3 (independente): estado de relevância funcional/cognitiva, nunca promovido automaticamente por E1 ou E2 (QNB-I02, QNB-I05, QNB-I06)."
@@ -215,8 +232,8 @@
         "properties": {
           "mechanism_status": {
             "enum": [
-              "QUANTUM_MECHANISM_SUPPORTED",
-              "QUANTUM_ENTANGLEMENT_SUPPORTED"
+              "EXPERIMENTALLY_SUPPORTED",
+              "REPLICATED"
             ]
           }
         },
@@ -236,7 +253,11 @@
       "if": {
         "properties": {
           "cognitive_function_status": {
-            "const": "CAUSAL_CONTRIBUTION_SUPPORTED"
+            "enum": [
+              "CAUSAL_CONTRIBUTION_SUPPORTED",
+              "REPLICATED",
+              "INDEPENDENTLY_REPRODUCED"
+            ]
           }
         },
         "required": [
@@ -250,8 +271,8 @@
           },
           "mechanism_status": {
             "enum": [
-              "QUANTUM_MECHANISM_SUPPORTED",
-              "QUANTUM_ENTANGLEMENT_SUPPORTED"
+              "EXPERIMENTALLY_SUPPORTED",
+              "REPLICATED"
             ]
           },
           "experimental_context": {
@@ -269,11 +290,33 @@
     {
       "if": {
         "properties": {
+          "cognitive_function_status": {
+            "enum": [
+              "REPLICATED",
+              "INDEPENDENTLY_REPRODUCED"
+            ]
+          }
+        },
+        "required": [
+          "cognitive_function_status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "mechanism_status": {
+            "const": "REPLICATED"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
           "mechanism_status": {
             "enum": [
-              "QUANTUM_CONTRIBUTION_CANDIDATE",
-              "QUANTUM_MECHANISM_SUPPORTED",
-              "QUANTUM_ENTANGLEMENT_SUPPORTED"
+              "MODEL_SUPPORTED",
+              "EXPERIMENTALLY_SUPPORTED",
+              "REPLICATED"
             ]
           }
         },
@@ -304,31 +347,11 @@
         "properties": {
           "mechanism_status": {
             "enum": [
-              "CLASSICAL_SUFFICIENT",
-              "AMBIGUOUS_CLASSICAL_OR_QUANTUM",
-              "QUANTUM_CONTRIBUTION_CANDIDATE",
-              "QUANTUM_MECHANISM_SUPPORTED",
-              "FALSIFIED"
+              "NOT_PROPOSED",
+              "PROPOSED",
+              "MODEL_SUPPORTED",
+              "REFUTED"
             ]
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "mechanism_status": {
-            "const": "QUANTUM_ENTANGLEMENT_SUPPORTED"
-          }
-        },
-        "required": [
-          "mechanism_status"
-        ]
-      },
-      "then": {
-        "properties": {
-          "observable_signature": {
-            "const": "bell_or_entanglement_witness"
           }
         }
       }
@@ -425,6 +448,44 @@
       "if": {
         "properties": {
           "phenomenon_status": {
+            "const": "NOT_TESTED"
+          }
+        },
+        "required": [
+          "phenomenon_status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "independent_labs_count": {
+            "const": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "phenomenon_status": {
+            "const": "OBSERVED"
+          }
+        },
+        "required": [
+          "phenomenon_status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "independent_labs_count": {
+            "minimum": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "phenomenon_status": {
             "const": "REPLICATED"
           }
         },
@@ -439,25 +500,6 @@
           }
         }
       }
-    },
-    {
-      "if": {
-        "properties": {
-          "phenomenon_status": {
-            "const": "SINGLE_LAB_OBSERVED"
-          }
-        },
-        "required": [
-          "phenomenon_status"
-        ]
-      },
-      "then": {
-        "properties": {
-          "independent_labs_count": {
-            "const": 1
-          }
-        }
-      }
     }
   ],
   "$defs": {
@@ -465,22 +507,48 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 128,
-      "pattern": "^[A-Za-z0-9._:/-]+$"
+      "pattern": "^[A-Za-z0-9._:/-]+$",
+      "not": {
+        "pattern": "[\\r\\n]"
+      }
     },
     "NonEmptyString": {
       "type": "string",
       "minLength": 1,
       "maxLength": 1024,
-      "pattern": ".*\\S.*"
+      "pattern": ".*\\S.*",
+      "not": {
+        "pattern": "[\\r\\n]"
+      }
     },
     "UtcTimestamp": {
       "type": "string",
       "format": "date-time",
-      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$"
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$",
+      "not": {
+        "pattern": "[\\r\\n]"
+      }
     },
     "PrefixedDigest": {
       "type": "string",
-      "pattern": "^(sha256|blake3):[0-9a-f]{64}$"
+      "pattern": "^(sha256|blake3):[0-9a-f]{64}$",
+      "allOf": [
+        {
+          "not": {
+            "pattern": "[\\r\\n]"
+          }
+        },
+        {
+          "not": {
+            "enum": [
+              "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+              "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+              "blake3:0000000000000000000000000000000000000000000000000000000000000000",
+              "blake3:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+            ]
+          }
+        }
+      ]
     },
     "EpistemicLocks": {
       "type": "object",

@@ -306,12 +306,12 @@ def _make_profile_controls(profile_id: str) -> dict[str, Any]:
             "adk_controls": {
                 "tool_confirmation_satisfies_human_boundary": False,
                 "hmac_plugin_substitutes_aos_auth_allowed": False,
-                "hmac_plugin_satisfies_pqc_transition_policy": False,
+                "tool_call_integrity_plugin_satisfies_pqc_transition_policy": False,
+                "pqc_transition_policy_ref": "AOS-PQC-TRANSITION-POLICY-v0.1",
+                "pqc_cutoff_date": "2028-01-01",
                 "in_memory_revocation_cache_sufficient": False,
                 "workflow_and_resume_blindspot_mitigation_required": True,
                 "kms_revocation_revalidation_required": True,
-                "pqc_transition_policy_ref": "AOS-PQC-TRANSITION-POLICY-v0.1",
-                "pqc_cutoff_date": "2028-01-01",
                 "blindspot_contexts": ["Workflow", "resume"],
             }
         }
@@ -489,10 +489,12 @@ def _make_valid_record(
             "provenance_contract_id": (
                 "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
             ),
-            "pqc_transition_policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+            "pqc_transition_policy_ref": "AOS-PQC-TRANSITION-POLICY-v0.1",
             "pqc_cutoff_date": "2028-01-01",
-            "signature_profile": "HYBRID_ED25519_ML_DSA_65",
-            "post_cutoff_isolated_ed25519_sign_allowed": False,
+            "post_cutoff_target_profiles": [
+                "HYBRID_ED25519_ML_DSA_65",
+                "ML_DSA_65",
+            ],
         },
         "profile_specific_controls": _make_profile_controls(profile_id),
         "readonly_contract_refs": {
@@ -944,26 +946,6 @@ def test_ersc_i06_i07_egress_identity_and_provenance_verifier_separation() -> No
                 d["provenance_binding"]["executor_identity_ref"],
             ),
         ),
-        (
-            "provenance_wrong_pqc_transition_policy_id",
-            lambda d: d["provenance_binding"].__setitem__(
-                "pqc_transition_policy_id", "AOS-PQC-LEGACY"
-            ),
-        ),
-        (
-            "provenance_wrong_pqc_cutoff_date",
-            lambda d: d["provenance_binding"].__setitem__("pqc_cutoff_date", "2029-01-01"),
-        ),
-        (
-            "provenance_unknown_signature_profile_alias",
-            lambda d: d["provenance_binding"].__setitem__("signature_profile", "Ed25519"),
-        ),
-        (
-            "provenance_post_cutoff_isolated_ed25519_sign_allowed_true",
-            lambda d: d["provenance_binding"].__setitem__(
-                "post_cutoff_isolated_ed25519_sign_allowed", True
-            ),
-        ),
     )
     for label, mutator in mutations:
         candidate = copy.deepcopy(_make_valid_record(profile_id="SSH_GATEWAY"))
@@ -1097,27 +1079,6 @@ def test_ersc_i08_profile_specific_controls_discrimination_and_hardening() -> No
             "adk_in_memory_revocation_cache_sufficient_true",
             lambda d: d["profile_specific_controls"]["adk_controls"].__setitem__(
                 "in_memory_revocation_cache_sufficient", True
-            ),
-        ),
-        (
-            "ADK",
-            "adk_hmac_plugin_satisfies_pqc_transition_policy_true",
-            lambda d: d["profile_specific_controls"]["adk_controls"].__setitem__(
-                "hmac_plugin_satisfies_pqc_transition_policy", True
-            ),
-        ),
-        (
-            "ADK",
-            "adk_wrong_pqc_transition_policy_ref",
-            lambda d: d["profile_specific_controls"]["adk_controls"].__setitem__(
-                "pqc_transition_policy_ref", "AOS-PQC-LEGACY"
-            ),
-        ),
-        (
-            "ADK",
-            "adk_wrong_pqc_cutoff_date",
-            lambda d: d["profile_specific_controls"]["adk_controls"].__setitem__(
-                "pqc_cutoff_date", "2030-01-01"
             ),
         ),
         (
@@ -1477,23 +1438,6 @@ def test_ersc_i09_i10_epistemic_locks_additional_properties_timestamp_and_tamper
             lambda d: d["readonly_contract_refs"].__setitem__("gate_g0_mutation_allowed", True),
         ),
         (
-            "readonly_contract_refs_missing_pqc_policy",
-            lambda d: d["readonly_contract_refs"].__setitem__(
-                "contracts",
-                [
-                    ref
-                    for ref in d["readonly_contract_refs"]["contracts"]
-                    if ref["contract_id"] != "AOS-PQC-TRANSITION-POLICY-v0.1"
-                ],
-            ),
-        ),
-        (
-            "readonly_contract_refs_pqc_policy_mutable_relation",
-            lambda d: d["readonly_contract_refs"]["contracts"][4].__setitem__(
-                "relation", "MUTABLE_REFERENCE"
-            ),
-        ),
-        (
             "authority_eligible_true",
             lambda d: d.__setitem__("authority_eligible", True),
         ),
@@ -1539,6 +1483,81 @@ def test_ersc_i09_i10_epistemic_locks_additional_properties_timestamp_and_tamper
     dst.write_text(json.dumps(tampered, indent=2), encoding="utf-8")
     with pytest.raises(ValueError, match=r"epistemic_locks\.IMPLEMENTATION"):
         validate_contract_metadata(tmp_path)
+
+
+def test_pqc_transition_2028_traceability_in_readonly_refs_provenance_and_adk_fail_closed() -> None:
+    """Valida vínculo explícito PQC 2028-01-01 em ReadonlyContractRefs, ProvenanceBinding e AdkControls."""
+    schema = validate_contract_metadata()
+
+    # Positivo: registro ADK completo com PQC 2028-01-01 explícito é aceito.
+    adk_valid = _make_valid_record(profile_id="ADK")
+    _require(
+        _validate_ersc_record(schema, adk_valid) == [],
+        "FAIL_CLOSED: registro ADK canônico com vínculo PQC 2028-01-01 deveria ser aceito",
+    )
+
+    # Negativos: remoção ou adulteração de PQC 2028-01-01 em ReadonlyContractRefs, ProvenanceBinding e AdkControls.
+    pqc_mutations: tuple[tuple[str, Callable[[dict[str, Any]], None]], ...] = (
+        (
+            "readonly_refs_missing_pqc_policy",
+            lambda d: d["readonly_contract_refs"].__setitem__(
+                "contracts",
+                [
+                    entry
+                    for entry in d["readonly_contract_refs"]["contracts"]
+                    if entry.get("contract_id") != "AOS-PQC-TRANSITION-POLICY-v0.1"
+                ],
+            ),
+        ),
+        (
+            "readonly_refs_pqc_mutable_relation",
+            lambda d: next(
+                entry
+                for entry in d["readonly_contract_refs"]["contracts"]
+                if entry.get("contract_id") == "AOS-PQC-TRANSITION-POLICY-v0.1"
+            ).__setitem__("relation", "MUTABLE_REFERENCE"),
+        ),
+        (
+            "provenance_binding_missing_pqc_cutoff",
+            lambda d: d["provenance_binding"].pop("pqc_cutoff_date", None),
+        ),
+        (
+            "provenance_binding_drifted_pqc_cutoff",
+            lambda d: d["provenance_binding"].__setitem__("pqc_cutoff_date", "2029-01-01"),
+        ),
+        (
+            "provenance_binding_missing_pqc_policy_ref",
+            lambda d: d["provenance_binding"].pop("pqc_transition_policy_ref", None),
+        ),
+        (
+            "provenance_binding_missing_ml_dsa_65_target",
+            lambda d: d["provenance_binding"].__setitem__(
+                "post_cutoff_target_profiles", ["HYBRID_ED25519_ML_DSA_65"]
+            ),
+        ),
+        (
+            "adk_tool_call_integrity_claims_pqc_compliance",
+            lambda d: d["profile_specific_controls"]["adk_controls"].__setitem__(
+                "tool_call_integrity_plugin_satisfies_pqc_transition_policy", True
+            ),
+        ),
+        (
+            "adk_missing_pqc_policy_ref",
+            lambda d: d["profile_specific_controls"]["adk_controls"].pop(
+                "pqc_transition_policy_ref", None
+            ),
+        ),
+        (
+            "adk_drifted_pqc_cutoff_date",
+            lambda d: d["profile_specific_controls"]["adk_controls"].__setitem__(
+                "pqc_cutoff_date", "2030-01-01"
+            ),
+        ),
+    )
+    for label, mutator in pqc_mutations:
+        candidate = copy.deepcopy(adk_valid)
+        mutator(candidate)
+        _assert_rejected(schema, label, candidate)
 
 
 def test_ci_contracts_guard_registers_external_runtime_subordination_under_python_o() -> None:

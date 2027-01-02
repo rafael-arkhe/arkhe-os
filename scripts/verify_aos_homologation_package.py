@@ -33,7 +33,6 @@ import argparse
 import copy
 import hashlib
 import json
-import os
 import re
 import sys
 from collections.abc import Callable, Sequence
@@ -148,7 +147,6 @@ SHA256_PREFIXED_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 AGI_GO_MATRIX_REL = agi_go_f0_ssot.ADVERSARIAL_MATRIX_REL
 AGI_GO_F0_SCHEMAS: tuple[str, ...] = agi_go_f0_ssot.EXPECTED_AGI_GO_SCHEMAS
 AGI_GO_F0_BLOCKERS: tuple[str, ...] = agi_go_f0_ssot.EXPECTED_F0_BLOCKER_IDS
-AGI_GO_SCAN_SKIP_DIRS: frozenset[str] = agi_go_f0_ssot.IGNORED_GO_SCAN_DIRS
 
 AGI_GO_F0_SSOT_VIOLATION_CODE_MAP: dict[str, str] = {
     "AACA_MAPPING_CONTRACT_VIOLATION": "AGI_GO_F0_AACA_MAPPING_CONTRACT_VIOLATION",
@@ -1759,294 +1757,17 @@ def adapt_agi_go_f0_readiness_report(
     )
 
 
-def _is_safe_relative_repo_path(rel_str: Any) -> bool:
-    if not isinstance(rel_str, str) or not rel_str.strip():
-        return False
-    rel = Path(rel_str)
-    if rel.is_absolute():
-        return False
-    return not any(part in {"", "..", "."} for part in rel.parts)
-
-
-def _collect_go_files(repo_root: Path) -> list[str]:
-    """Percorre `repo_root` em modo somente leitura buscando arquivos `.go` (ignorando `.git`/`target`)."""
-    found: list[str] = []
-    for current_root, dirnames, filenames in os.walk(repo_root, topdown=True, followlinks=False):
-        dirnames[:] = sorted(d for d in dirnames if d not in AGI_GO_SCAN_SKIP_DIRS)
-        root_path = Path(current_root)
-        for filename in sorted(filenames):
-            if filename.endswith(".go"):
-                file_path = root_path / filename
-                found.append(file_path.relative_to(repo_root).as_posix())
-    found.sort()
-    return found
-
-
-def _compute_file_sha256_prefixed(path: Path) -> tuple[str, int]:
-    """Calcula digest canônico `sha256:<hex>` e tamanho em bytes de um arquivo regular."""
-    raw_bytes = path.read_bytes()
-    return f"sha256:{hashlib.sha256(raw_bytes).hexdigest()}", len(raw_bytes)
-
-
 def verify_agi_go_f0(repo_root: Path) -> VerificationReport:
-    """Verifica em modo somente leitura o inventário F0 de AGI-GO (8 schemas, `.go == 0` e `AGI-GO-B01..B05`)."""
+    """Delega integralmente a verificação F0 do AGI-GO ao verificador SSOT `verify_agi_go_f0_readiness`."""
     resolved_root = repo_root.resolve()
-    matrix_path = resolved_root / AGI_GO_MATRIX_REL
     if not resolved_root.is_dir():
         raise HomologationVerifierError(
             "AGI_GO_F0_REPO_ROOT_INVALID",
             f"raiz de repositório ausente ou inválida: {repo_root.as_posix()}",
         )
 
-    violations: list[Violation] = []
-
-    # 1. Inventário fechado dos 8 schemas AGI-GO-*.schema.json (Draft 2020-12).
-    contracts_dir = resolved_root / "docs/contracts"
-    discovered_schemas: tuple[str, ...] = (
-        tuple(
-            sorted(
-                p.relative_to(resolved_root).as_posix()
-                for p in contracts_dir.glob("AGI-GO-*.schema.json")
-                if p.is_file()
-            )
-        )
-        if contracts_dir.is_dir()
-        else ()
-    )
-    if discovered_schemas != AGI_GO_F0_SCHEMAS:
-        violations.append(
-            Violation(
-                "AGI_GO_F0_SCHEMA_INVENTORY_MISMATCH",
-                "inventário fechado dos 8 schemas AGI-GO-*.schema.json divergente: "
-                f"esperado={list(AGI_GO_F0_SCHEMAS)} encontrado={list(discovered_schemas)}",
-            )
-        )
-
-    schema_digests: dict[str, str] = {}
-    for rel_schema in AGI_GO_F0_SCHEMAS:
-        abs_schema = resolved_root / rel_schema
-        try:
-            parsed_schema, digest = load_strict_json_file(abs_schema)
-        except HomologationVerifierError as exc:
-            violations.append(
-                Violation(
-                    "AGI_GO_F0_SCHEMA_INVALID",
-                    f"falha ao carregar schema {rel_schema}: {exc}",
-                )
-            )
-            continue
-
-        schema_digests[rel_schema] = digest
-        if parsed_schema.get("$schema") != JSON_SCHEMA_DRAFT_2020_12:
-            violations.append(
-                Violation(
-                    "AGI_GO_F0_SCHEMA_INVALID",
-                    f"{rel_schema}: $schema deve ser {JSON_SCHEMA_DRAFT_2020_12!r}, "
-                    f"obtido {parsed_schema.get('$schema')!r}",
-                )
-            )
-        try:
-            Draft202012Validator.check_schema(parsed_schema)
-        except SchemaError as exc:
-            violations.append(
-                Violation(
-                    "AGI_GO_F0_SCHEMA_INVALID",
-                    f"{rel_schema}: schema Draft 2020-12 inválido: {exc.message}",
-                )
-            )
-
-    # 2. Trava F0: zero arquivos .go no repositório.
-    go_files = _collect_go_files(resolved_root)
-    if go_files:
-        violations.append(
-            Violation(
-                "AGI_GO_F0_GO_FILES_FORBIDDEN",
-                f"trava F0 (.go == 0) violada: detectado(s) {len(go_files)} arquivo(s) .go: "
-                f"{go_files}",
-            )
-        )
-
-    # 3. Matriz adversarial e hashes SHA-256 dos artefatos de AGI-GO-B01..B05.
-    matrix_sha256 = ""
-    go_runtime_files_permitted: Any = None
-    blockers_summary: dict[str, dict[str, Any]] = {}
-    artifact_sha256: dict[str, str] = {}
-
-    matrix_doc: dict[str, Any] | None = None
-    try:
-        matrix_doc, matrix_sha256 = load_strict_json_file(matrix_path)
-    except HomologationVerifierError as exc:
-        violations.append(
-            Violation(
-                "AGI_GO_F0_MATRIX_INVALID",
-                f"matriz adversarial obrigatória ausente ou inválida ({AGI_GO_MATRIX_REL.as_posix()}): {exc}",
-            )
-        )
-
-    if matrix_doc is not None:
-        epistemic_locks = matrix_doc.get("epistemic_locks")
-        if not isinstance(epistemic_locks, dict):
-            violations.append(
-                Violation(
-                    "AGI_GO_F0_EPISTEMIC_LOCK_VIOLATED",
-                    "bloco epistemic_locks ausente ou inválido na matriz adversarial AGI-GO",
-                )
-            )
-        else:
-            go_runtime_files_permitted = epistemic_locks.get("go_runtime_files_permitted")
-            if go_runtime_files_permitted is not False:
-                violations.append(
-                    Violation(
-                        "AGI_GO_F0_EPISTEMIC_LOCK_VIOLATED",
-                        "epistemic_locks.go_runtime_files_permitted deve ser false na Fase F0",
-                    )
-                )
-            if epistemic_locks.get("implementation") != "NOT_AUTHORIZED":
-                violations.append(
-                    Violation(
-                        "AGI_GO_F0_EPISTEMIC_LOCK_VIOLATED",
-                        "epistemic_locks.implementation deve ser 'NOT_AUTHORIZED' na Fase F0",
-                    )
-                )
-
-        raw_blockers = matrix_doc.get("blockers")
-        blocker_by_id: dict[str, dict[str, Any]] = {}
-        if not isinstance(raw_blockers, list):
-            violations.append(
-                Violation(
-                    "AGI_GO_F0_MATRIX_INVALID",
-                    "campo blockers ausente ou não é lista na matriz adversarial AGI-GO",
-                )
-            )
-        else:
-            for item in raw_blockers:
-                if not isinstance(item, dict):
-                    continue
-                bid = item.get("id")
-                if isinstance(bid, str) and bid in AGI_GO_F0_BLOCKERS:
-                    if bid in blocker_by_id:
-                        violations.append(
-                            Violation(
-                                "AGI_GO_F0_MATRIX_INVALID",
-                                f"bloqueio F0 duplicado na matriz adversarial: {bid}",
-                            )
-                        )
-                    else:
-                        blocker_by_id[bid] = item
-
-        for bid in AGI_GO_F0_BLOCKERS:
-            blocker = blocker_by_id.get(bid)
-            if blocker is None:
-                violations.append(
-                    Violation(
-                        "AGI_GO_F0_BLOCKER_MISSING",
-                        f"bloqueio F0 obrigatório ausente na matriz adversarial: {bid}",
-                    )
-                )
-                continue
-
-            phase_gate = blocker.get("phase_gate")
-            status = blocker.get("status")
-            if phase_gate != "F0":
-                violations.append(
-                    Violation(
-                        "AGI_GO_F0_BLOCKER_INVALID",
-                        f"bloqueio {bid} deve declarar phase_gate='F0' (obtido {phase_gate!r})",
-                    )
-                )
-            if status != "OPEN (BLOCKING)":
-                violations.append(
-                    Violation(
-                        "AGI_GO_F0_EPISTEMIC_LOCK_VIOLATED",
-                        f"bloqueio {bid} deve permanecer em status='OPEN (BLOCKING)' na Fase F0 "
-                        f"(obtido {status!r})",
-                    )
-                )
-
-            req_artifacts = blocker.get("required_artifacts")
-            if not isinstance(req_artifacts, list) or len(req_artifacts) == 0:
-                violations.append(
-                    Violation(
-                        "AGI_GO_F0_ARTIFACT_MISSING",
-                        f"bloqueio {bid} deve declarar required_artifacts não vazio",
-                    )
-                )
-                continue
-
-            blocker_artifacts: dict[str, str] = {}
-            for rel_artifact in req_artifacts:
-                if not _is_safe_relative_repo_path(rel_artifact):
-                    violations.append(
-                        Violation(
-                            "AGI_GO_F0_ARTIFACT_INVALID",
-                            f"bloqueio {bid} contém caminho de artefato inseguro ou inválido: "
-                            f"{rel_artifact!r}",
-                        )
-                    )
-                    continue
-
-                abs_artifact = resolved_root / rel_artifact
-                if not abs_artifact.is_file():
-                    violations.append(
-                        Violation(
-                            "AGI_GO_F0_ARTIFACT_MISSING",
-                            f"artefato obrigatório ausente para {bid}: {rel_artifact}",
-                        )
-                    )
-                    continue
-
-                try:
-                    digest, size_bytes = _compute_file_sha256_prefixed(abs_artifact)
-                except OSError as exc:
-                    violations.append(
-                        Violation(
-                            "AGI_GO_F0_ARTIFACT_INVALID",
-                            f"falha ao ler artefato de {bid} ({rel_artifact}): {exc}",
-                        )
-                    )
-                    continue
-
-                if size_bytes == 0 or not _is_valid_sha256_prefixed(digest):
-                    violations.append(
-                        Violation(
-                            "AGI_GO_F0_ARTIFACT_INVALID",
-                            f"artefato de {bid} vazio ou com digest SHA-256 inválido: {rel_artifact}",
-                        )
-                    )
-                    continue
-
-                blocker_artifacts[rel_artifact] = digest
-                artifact_sha256[rel_artifact] = digest
-
-            blockers_summary[bid] = {
-                "artifact_count": len(blocker_artifacts),
-                "artifacts": dict(sorted(blocker_artifacts.items())),
-                "phase_gate": phase_gate if isinstance(phase_gate, str) else "",
-                "status": status if isinstance(status, str) else "",
-            }
-
-    sorted_violations = _dedupe_and_sort_violations(violations)
-    passed = len(sorted_violations) == 0
-    return VerificationReport(
-        mode="agi_go_f0",
-        passed=passed,
-        status="VERIFIED_AGI_GO_F0" if passed else "REJECTED_FAIL_CLOSED",
-        schema_path=matrix_path.as_posix(),
-        schema_sha256=matrix_sha256,
-        violations=sorted_violations,
-        agi_go_f0_summary={
-            "artifact_sha256": dict(sorted(artifact_sha256.items())),
-            "blockers": blockers_summary,
-            "go_files": go_files,
-            "go_files_count": len(go_files),
-            "go_runtime_files_permitted": go_runtime_files_permitted,
-            "matrix_path": AGI_GO_MATRIX_REL.as_posix(),
-            "matrix_sha256": matrix_sha256,
-            "schema_sha256": dict(sorted(schema_digests.items())),
-            "schemas_count": len(discovered_schemas),
-            "schemas_expected": len(AGI_GO_F0_SCHEMAS),
-        },
-    )
+    ssot_report = agi_go_f0_ssot.verify_f0_readiness(resolved_root)
+    return adapt_agi_go_f0_readiness_report(ssot_report)
 
 
 def compute_canonical_json_sha256(payload: Any) -> str:

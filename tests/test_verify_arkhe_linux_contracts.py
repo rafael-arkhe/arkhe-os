@@ -692,6 +692,85 @@ def test_cli_check_locks_enforces_asfc_readonly_binding_fail_closed(tmp_path: Pa
     assert "CROSS_CONTRACT_SEMANTIC_CONSISTENCY=ESTABLISHED" in proc_promo.stderr
 
 
+@pytest.mark.parametrize(
+    ("case_name", "mutator", "expected_stderr_token"),
+    [
+        (
+            "remove_parallel_asfc_block",
+            lambda b: b.pop("asfc_authority_serialization_and_fencing"),
+            "asfc_authority_serialization_and_fencing",
+        ),
+        (
+            "parallel_fencing_is_rollback_true",
+            lambda b: b["asfc_authority_serialization_and_fencing"]["execution_fence"].__setitem__(
+                "fencing_is_rollback", True
+            ),
+            "execution_fence",
+        ),
+        (
+            "parallel_accepts_snapshot_only",
+            lambda b: b["asfc_authority_serialization_and_fencing"][
+                "accepted_revocation_models"
+            ].append("SNAPSHOT_ONLY"),
+            "accepted_revocation_models",
+        ),
+        (
+            "parallel_epistemic_lock_promoted",
+            lambda b: b["asfc_authority_serialization_and_fencing"][
+                "upstream_epistemic_locks"
+            ].__setitem__("IMPLEMENTATION", "AUTHORIZED"),
+            "upstream_epistemic_locks",
+        ),
+        (
+            "parallel_automatic_retry_enabled",
+            lambda b: b["asfc_authority_serialization_and_fencing"][
+                "effect_reconciliation"
+            ].__setitem__("automatic_retry_allowed_on_unknown", True),
+            "automatic_retry_allowed_on_unknown",
+        ),
+        (
+            "parallel_unknown_disposition_weakened",
+            lambda b: b["asfc_authority_serialization_and_fencing"][
+                "effect_reconciliation"
+            ].__setitem__("unknown_effect_disposition", "PROCEED"),
+            "unknown_effect_disposition",
+        ),
+        (
+            "parallel_schema_path_diverged",
+            lambda b: b["asfc_authority_serialization_and_fencing"].__setitem__(
+                "schema_path", "docs/contracts/OTHER.schema.json"
+            ),
+            "schema_path",
+        ),
+        (
+            "parallel_invariants_prefix_mismatch",
+            lambda b: b["asfc_authority_serialization_and_fencing"]["asfc_invariants"].__setitem__(
+                0, "ASFC-I99-INVALID"
+            ),
+            "asfc_invariants",
+        ),
+    ],
+)
+def test_cli_check_locks_enforces_asfc_dual_blocks_equivalence_under_python_O(
+    tmp_path: Path,
+    case_name: str,
+    mutator: Any,
+    expected_stderr_token: str,
+) -> None:
+    """Teste consumidor sob python3 -O: qualquer remoção ou deriva entre os dois blocos ASFC-v0.1 falha --check-locks."""
+    fake_repo = _clone_arkhe_linux_contracts(tmp_path / case_name)
+    bridge_path = fake_repo / VERIFIER.GOVERNANCE_MAC_BRIDGE_REL_PATH
+    bridge_data = json.loads(bridge_path.read_text(encoding="utf-8"))
+    mutator(bridge_data)
+    bridge_path.write_text(json.dumps(bridge_data, indent=2), encoding="utf-8")
+
+    proc = _run_cli("--check-locks", "--repo-root", str(fake_repo))
+    assert proc.returncode != 0, (
+        f"Deriva ASFC-v0.1 ({case_name}) deveria falhar --check-locks em modo fail-closed"
+    )
+    assert expected_stderr_token in proc.stderr
+
+
 # ---------------------------------------------------------------------------
 # Casos Negativos — Manifesto DNS Draft 2020-12 (--verify-dns-manifest)
 # ---------------------------------------------------------------------------

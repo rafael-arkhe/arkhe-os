@@ -25,8 +25,8 @@
     ],
     "lineage_conservation_rule": "self_usage + descendants_allocated_sum <= allocated_budget",
     "immutable_contract_refs": {
-      "resource": "https://arkhe.computer/schemas/aos/v1/AOS-RESOURCE-001.schema.json",
-      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+      "AOS-RESOURCE-001": "https://arkhe.computer/schemas/aos/v1/AOS-RESOURCE-001.schema.json",
+      "AOS-AUTH-001": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
     }
   },
   "type": "object",

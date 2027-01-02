@@ -11,9 +11,6 @@
     "go_code_authorized": false,
     "transport_independent": true,
     "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
-    "logical_contracts": [
-      "EFFECT_OUTCOME"
-    ],
     "immutable_contract_refs": {
       "AOS-AUTH-001": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
       "AOS-EFFECT-001": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
@@ -44,6 +41,12 @@
       "M21",
       "M26",
       "M28"
+    ],
+    "logical_contracts": [
+      "TASK_SUBMIT",
+      "TASK_ASSIGN",
+      "TASK_RESULT",
+      "EFFECT_OUTCOME"
     ],
     "boundary_rule": "A semântica do envelope mínimo de 14 campos para os 18 contratos lógicos é estritamente independente de transporte; timeout nunca é terminal, CANCEL_REQUESTED não interrompe efeito externo já despachado, ACKNOWLEDGED nunca equivale a COMPLETED, UNCONFIRMED exige reconciliação verificável sob AOS-RECOVERY-001 e reexecução cega é estritamente proibida."
   },

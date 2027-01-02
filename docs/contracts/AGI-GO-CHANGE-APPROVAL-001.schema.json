@@ -35,8 +35,8 @@
     ],
     "boundary_rule": "Nenhuma automodificação de binário, política, prompt normativo ou pesos ocorre sem digest SHA-256 imutável e aprovação externa auditável independente do proponente; nenhuma mudança aprovada amplia EffectiveAuthority.",
     "immutable_contract_refs": {
-      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
-      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+      "AOS-AUTH-001": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "AOS-EFFECT-001": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
     }
   },
   "type": "object",

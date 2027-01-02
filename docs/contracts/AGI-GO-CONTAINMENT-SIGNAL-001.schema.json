@@ -32,8 +32,8 @@
     ],
     "boundary_rule": "Sinais de contenção fora de banda e revogação monotônica de época operam independentemente do plano cognitivo em modo fail-closed; módulos cognitivos nunca podem sobrescrever, adiar ou rejeitar contenção.",
     "immutable_contract_refs": {
-      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
-      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+      "AOS-AUTH-001": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "AOS-RECOVERY-001": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
     }
   },
   "type": "object",

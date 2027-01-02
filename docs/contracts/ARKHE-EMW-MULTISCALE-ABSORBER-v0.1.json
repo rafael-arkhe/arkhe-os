@@ -58,6 +58,11 @@
         "id": "EMW-I04",
         "name": "cross_scale_uncertainty_and_provenance",
         "summary": "Cada transição de escala (atômica -> microestrutural -> macroscópica) declara uncertainty_budget e evidence_origin explícitos, bloqueando promoção de modelo teórico/simulado (THEORETICAL/SIMULATION) a validação experimental (VNA_EXPERIMENTAL/THZ_TDS_EXPERIMENTAL)."
+      },
+      {
+        "id": "EMW-I05",
+        "name": "paraffin_specimen_operational_qualification_guard",
+        "summary": "Separa medição VNA em compósito disperso em parafina de bancada (paraffin_lab_composite, ex.: FCN@CAs, doi:10.1016/j.jallcom.2026.193449) de revestimento ou componente estrutural qualificado em ambiente operacional: trava operational_qualification_authorized=false para paraffin_lab_composite, exige verificação ambiental (thermal_cycling_verified, humidity_verified, oxidation_verified) e evidência experimental para autorização operacional em free_standing_coupon/structural_panel, e remete qualificação industrial H05/HW-I01..I20 à fronteira MT50apLf6HA."
       }
     ]
   },
@@ -639,11 +644,14 @@
     "epistemic_governance": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Governança epistêmica fail-closed que impede promoção de modelos teóricos ou simulados a validação experimental.",
+      "description": "Governança epistêmica fail-closed que impede promoção de modelos teóricos ou simulados a validação experimental (EMW-I04) e bloqueia promoção de compósitos de bancada dispersos em parafina a qualificação operacional/estrutural (EMW-I05; qualificação industrial H05/HW-I01..I20 remetida a MT50apLf6HA).",
       "required": [
         "claimed_validation_level",
         "experimental_promotion_authorized",
-        "numerical_tolerance_epsilon"
+        "numerical_tolerance_epsilon",
+        "specimen_matrix",
+        "environmental_qualification",
+        "operational_qualification_authorized"
       ],
       "properties": {
         "claimed_validation_level": {
@@ -665,8 +673,104 @@
           "minimum": 0,
           "maximum": 0.001,
           "description": "Tolerância numérica epsilon_num para conservação de passividade e consistência de absorção."
+        },
+        "specimen_matrix": {
+          "type": "string",
+          "enum": [
+            "paraffin_lab_composite",
+            "free_standing_coupon",
+            "structural_panel"
+          ],
+          "description": "Matriz física do corpo de prova ensaiado: compósito disperso em parafina de bancada (paraffin_lab_composite), cupom autoportante (free_standing_coupon) ou painel estrutural (structural_panel)."
+        },
+        "environmental_qualification": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Evidências de qualificação ambiental exigidas antes de autorizar qualificação operacional (qualificação industrial H05/HW-I01..I20 remetida a MT50apLf6HA).",
+          "required": [
+            "thermal_cycling_verified",
+            "humidity_verified",
+            "oxidation_verified"
+          ],
+          "properties": {
+            "thermal_cycling_verified": {
+              "type": "boolean",
+              "description": "Indica se o corpo de prova foi qualificado sob ciclos térmicos operacionais."
+            },
+            "humidity_verified": {
+              "type": "boolean",
+              "description": "Indica se o corpo de prova foi qualificado sob exposição a umidade operacional."
+            },
+            "oxidation_verified": {
+              "type": "boolean",
+              "description": "Indica se o corpo de prova foi qualificado sob resistência à oxidação em ambiente operacional."
+            }
+          }
+        },
+        "operational_qualification_authorized": {
+          "type": "boolean",
+          "description": "EMW-I05: obrigatoriamente false para paraffin_lab_composite; verdadeiro somente para free_standing_coupon ou structural_panel com evidência experimental e qualificação ambiental completa (qualificação industrial H05/HW-I01..I20 remetida a MT50apLf6HA)."
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "specimen_matrix"
+            ],
+            "properties": {
+              "specimen_matrix": {
+                "const": "paraffin_lab_composite"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "operational_qualification_authorized": {
+                "const": false
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "operational_qualification_authorized"
+            ],
+            "properties": {
+              "operational_qualification_authorized": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "experimental_promotion_authorized": {
+                "const": true
+              },
+              "specimen_matrix": {
+                "enum": [
+                  "free_standing_coupon",
+                  "structural_panel"
+                ]
+              },
+              "environmental_qualification": {
+                "properties": {
+                  "thermal_cycling_verified": {
+                    "const": true
+                  },
+                  "humidity_verified": {
+                    "const": true
+                  },
+                  "oxidation_verified": {
+                    "const": true
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
     }
   }
 }

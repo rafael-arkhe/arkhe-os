@@ -1698,3 +1698,53 @@ def test_partner_package_digest_description_references_hardware_canonicalization
         "ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1" in desc,
         f"package_digest.description deve referenciar ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1: {desc!r}",
     )
+
+
+def test_trailing_newline_rejected_in_version_and_utc_regexes() -> None:
+    """Regressão fail-closed: rejeita '\\n' final em V01_VERSION_RE, V02_VERSION_RE e STRICT_UTC_V01_RE."""
+    schemas = _load_all_schemas()
+
+    _require(V01_VERSION_RE.match("0.1.0") is not None, "versão v0.1 válida deve casar")
+    _require(V01_VERSION_RE.match("0.1.0\n") is None, "V01_VERSION_RE não pode aceitar '\\n' final")
+
+    _require(V02_VERSION_RE.match("0.2.0") is not None, "versão v0.2 válida deve casar")
+    _require(
+        V02_VERSION_RE.match("arkhe.hardware_evidence.partner_package.v0.2") is not None,
+        "schema_version v0.2 qualificada deve casar",
+    )
+    _require(V02_VERSION_RE.match("0.2.0\n") is None, "V02_VERSION_RE não pode aceitar '\\n' final")
+    _require(
+        V02_VERSION_RE.match("arkhe.hardware_evidence.partner_package.v0.2\n") is None,
+        "V02_VERSION_RE não pode aceitar '\\n' final em versão qualificada",
+    )
+
+    _require(
+        STRICT_UTC_V01_RE.match("2027-01-02T12:00:00Z") is not None,
+        "timestamp UTC válido deve casar",
+    )
+    _require(
+        STRICT_UTC_V01_RE.match("2027-01-02T12:00:00Z\n") is None,
+        "STRICT_UTC_V01_RE não pode aceitar '\\n' final",
+    )
+    _require(
+        _parse_strict_rfc3339_utc("2027-01-02T12:00:00Z") is not None,
+        "parser UTC deve aceitar timestamp válido",
+    )
+    _require(
+        _parse_strict_rfc3339_utc("2027-01-02T12:00:00Z\n") is None,
+        "parser UTC deve rejeitar '\\n' final",
+    )
+
+    for payload in (
+        {"schema_id": EXPECTED_SCHEMA_ID_V01, "schema_version": "0.1.0\n"},
+        {"contract_id": EXPECTED_SCHEMA_ID_V02, "schema_version": "0.2.0\n"},
+        {
+            "contract_id": EXPECTED_SCHEMA_ID_V02,
+            "schema_version": "arkhe.hardware_evidence.partner_package.v0.2\n",
+        },
+    ):
+        ok, code, _ = route_and_validate(payload, schemas)
+        _require(
+            not ok and code == "REJECT_UNSUPPORTED_SCHEMA_VERSION",
+            f"route_and_validate deve rejeitar schema_version com '\\n' final: {payload!r} -> {code}",
+        )

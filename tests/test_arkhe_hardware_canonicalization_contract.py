@@ -2134,6 +2134,61 @@ def test_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() -> N
     )
 
 
+def test_trailing_newline_rejected_in_decimal_digest_and_domain_validators() -> None:
+    """Regressão fail-closed: rejeita '\\n' final em decimal canônico, digest SHA-256 e domínio ASCII."""
+    valid_digest = "a" * 64
+    trailing_nl_digest = valid_digest + "\n"
+
+    require(CANONICAL_DECIMAL_RE.match("1.5") is not None, "decimal canônico válido deve casar")
+    require(
+        CANONICAL_DECIMAL_RE.match("1.5\n") is None,
+        "CANONICAL_DECIMAL_RE não pode aceitar '\\n' final",
+    )
+    _expect_rejection(
+        lambda: validate_hardware_metrology_fields({"temp_dec": "1.5\n"}, "$"),
+        "REJECTED_NON_CANONICAL_DECIMAL_STRING",
+        "temp_dec com '\\n' final",
+    )
+
+    require(SHA256_HEX_RE.match(valid_digest) is not None, "digest SHA-256 válido deve casar")
+    require(
+        SHA256_HEX_RE.match(trailing_nl_digest) is None,
+        "SHA256_HEX_RE não pode aceitar '\\n' final",
+    )
+    _expect_rejection(
+        lambda: build_normative_ed25519_preimage(
+            purpose="EVIDENCE_EVENT",
+            schema_id="ARKHE-HARDWARE-EVIDENCE-SCHEMA-v0.2",
+            schema_version="0.2.0",
+            document_digest_hex=trailing_nl_digest,
+            expected_purpose="EVIDENCE_EVENT",
+        ),
+        "REJECTED_INVALID_DIGEST",
+        "build_normative_ed25519_preimage com document_digest_hex contendo '\\n' final",
+    )
+    _expect_rejection(
+        lambda: build_hardware_signing_preimage(
+            signer_role="lab_lead",
+            key_id="key-01",
+            signature_profile="COSE_SIGN1_ED25519_PURE",
+            digest_domain="ARKHE:HARDWARE:ARTIFACT:V1",
+            payload_digest_hex=trailing_nl_digest,
+            expected_domain="ARKHE:HARDWARE:ARTIFACT:V1",
+        ),
+        "REJECTED_INVALID_DIGEST",
+        "build_hardware_signing_preimage com payload_digest_hex contendo '\\n' final",
+    )
+
+    require(
+        DOMAIN_ASCII_RE.match("ARKHE:HARDWARE:ARTIFACT:V1") is not None,
+        "domínio ASCII válido deve casar",
+    )
+    require(
+        DOMAIN_ASCII_RE.match("ARKHE:HARDWARE:ARTIFACT:V1\n") is None,
+        "DOMAIN_ASCII_RE não pode aceitar '\\n' final",
+    )
+
+
 def main() -> int:
     test_profile_metadata_parent_parity_and_epistemic_locks()
     test_six_hardware_domain_separators_prefix_free()
@@ -2141,6 +2196,7 @@ def main() -> int:
     test_operational_limits_and_all_27_can_error_codes_fail_closed()
     test_single_normative_signature_v1_layout_and_unique_can_error_codes()
     test_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1()
+    test_trailing_newline_rejected_in_decimal_digest_and_domain_validators()
     print(
         "OK: ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1 + evidence_v02_binding verificado "
         "(SSOT único SIGNATURE:V1, CAN-I01..I14, CAN-T01..T12, CAN-E001..E027, 9 domínios Ed25519, CAN-T001..T032 32/32)."

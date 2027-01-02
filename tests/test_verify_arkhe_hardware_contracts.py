@@ -334,6 +334,14 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
         )
         self.assertEqual(phys_decision.violation_codes, ())
 
+    def test_sha256_prefixed_regex_rejects_trailing_newline(self) -> None:
+        valid_digest = "sha256:" + ("a" * 64)
+        self.assertIsNotNone(SHA256_PREFIXED_RE.fullmatch(valid_digest))
+        self.assertIsNone(SHA256_PREFIXED_RE.match(valid_digest + "\n"))
+        self.assertIsNone(SHA256_PREFIXED_RE.fullmatch(valid_digest + "\n"))
+        self.assertIsNone(SHA256_PREFIXED_RE.match(valid_digest + "\r\n"))
+        self.assertNotRegex(valid_digest + "\n", SHA256_PREFIXED_RE)
+
 
 if __name__ == "__main__":
     unittest.main()

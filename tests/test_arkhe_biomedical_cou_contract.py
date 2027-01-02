@@ -1343,3 +1343,157 @@ def test_cli_verifier_layer4_enforces_sha256_prefixed_format_for_all_states(
     assert "L4_INVALID_DIGEST_FORMAT" in codes, (
         f"esperado L4_INVALID_DIGEST_FORMAT para {digest_state}, obtido {codes}"
     )
+
+
+@pytest.mark.parametrize("achieved_level", ["B3", "B4", "B5", "B6"])
+def test_cli_verifier_layer3_rejects_achieved_b3_plus_with_synthetic_data(
+    achieved_level: str,
+) -> None:
+    """Falha se L3_SYNTHETIC_FORBIDDEN_IN_B3_PLUS for removida de validate_cou_record_4_layers."""
+    verifier = _load_cli_verifier_module()
+    schema = json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
+    policy = json.loads((REPO_ROOT / POLICY_REL_PATH).read_text(encoding="utf-8"))
+    cou_validator = _build_l1_validator(REPO_ROOT, schema)
+
+    record = verifier._build_valid_cou_record(
+        maturity_stage="B1",
+        is_synthetic=True,
+        source_type="SYNTHETIC",
+    )
+    record["evidence_assessment"]["achieved_evidence_level"] = achieved_level
+    if achieved_level == "B3":
+        record["does_not_prove"] = sorted(set(record["does_not_prove"]) | {"DNP-08"})
+    record["cou_digest"] = verifier.compute_cou_digest(record)
+
+    # Em L1 isolado, maturity_stage=B1 permite passar o schema congelado; L3 deve bloquear fail-closed
+    assert list(cou_validator.iter_errors(record)) == []
+    violations = verifier.validate_cou_record_4_layers(record, cou_validator, policy)
+    codes = [v.code for v in violations]
+    assert codes == ["L3_SYNTHETIC_FORBIDDEN_IN_B3_PLUS"], (
+        f"esperado apenas L3_SYNTHETIC_FORBIDDEN_IN_B3_PLUS para achieved={achieved_level}, obtido {codes}"
+    )
+
+
+@pytest.mark.parametrize("evidence_origin", ["SYNTHETIC", "MIXED_SYNTHETIC_AND_REAL"])
+def test_cli_verifier_layer3_rejects_b3_with_synthetic_or_mixed_evidence_origin(
+    evidence_origin: str,
+) -> None:
+    """Falha se L3 deixar de bloquear maturity_stage=B3 com evidence_origin sintético/misto."""
+    verifier = _load_cli_verifier_module()
+    schema = json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
+    policy = json.loads((REPO_ROOT / POLICY_REL_PATH).read_text(encoding="utf-8"))
+    cou_validator = _build_l1_validator(REPO_ROOT, schema)
+
+    record = verifier._build_valid_cou_record(
+        domain="DIGITAL_BIOMARKERS",
+        maturity_stage="B3",
+        primary_framework="DiMe_V3",
+        dime_v3_applicability="ALLOWED_PRIMARY_FRAMEWORK",
+        is_synthetic=False,
+        source_type="EHR_DEIDENTIFIED",
+        decision_consequence="HIGH",
+        required_level="B3",
+    )
+    record["dnp_derivation_inputs"]["evidence_origin"] = evidence_origin
+    record["does_not_prove"] = sorted(set(record["does_not_prove"]) | {"DNP-05"})
+    record["cou_digest"] = verifier.compute_cou_digest(record)
+
+    assert list(cou_validator.iter_errors(record)) == []
+    violations = verifier.validate_cou_record_4_layers(record, cou_validator, policy)
+    codes = [v.code for v in violations]
+    assert "L3_SYNTHETIC_FORBIDDEN_IN_B3_PLUS" in codes, (
+        f"esperado L3_SYNTHETIC_FORBIDDEN_IN_B3_PLUS para B3 + {evidence_origin}, obtido {codes}"
+    )
+    assert "L3_EVIDENCE_ORIGIN_DATA_SOURCE_CONFLICT" in codes, (
+        f"esperado L3_EVIDENCE_ORIGIN_DATA_SOURCE_CONFLICT para B3 + {evidence_origin}, obtido {codes}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("label", "is_synthetic", "source_type", "evidence_origin", "extra_real_source"),
+    [
+        ("synthetic_source_with_prospective_real", True, "SYNTHETIC", "PROSPECTIVE_REAL", False),
+        (
+            "synthetic_source_with_retrospective_real",
+            True,
+            "SYNTHETIC",
+            "RETROSPECTIVE_REAL",
+            False,
+        ),
+        ("synthetic_source_with_preclinical", True, "SYNTHETIC", "PRECLINICAL", False),
+        ("real_source_with_synthetic_origin", False, "PRECLINICAL_ASSAY", "SYNTHETIC", False),
+        (
+            "real_only_with_mixed_origin",
+            False,
+            "PRECLINICAL_ASSAY",
+            "MIXED_SYNTHETIC_AND_REAL",
+            False,
+        ),
+        ("synthetic_only_with_mixed_origin", True, "SYNTHETIC", "MIXED_SYNTHETIC_AND_REAL", False),
+        ("mixed_sources_with_pure_synthetic_origin", True, "SYNTHETIC", "SYNTHETIC", True),
+    ],
+)
+def test_cli_verifier_layer3_rejects_evidence_origin_data_source_conflict(
+    label: str,
+    is_synthetic: bool,
+    source_type: str,
+    evidence_origin: str,
+    extra_real_source: bool,
+) -> None:
+    """Falha se L3_EVIDENCE_ORIGIN_DATA_SOURCE_CONFLICT for removida de validate_cou_record_4_layers."""
+    verifier = _load_cli_verifier_module()
+    schema = json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
+    policy = json.loads((REPO_ROOT / POLICY_REL_PATH).read_text(encoding="utf-8"))
+    cou_validator = _build_l1_validator(REPO_ROOT, schema)
+
+    record = verifier._build_valid_cou_record(
+        maturity_stage="B1",
+        is_synthetic=is_synthetic,
+        source_type=source_type,
+    )
+    if extra_real_source:
+        real_src = copy.deepcopy(record["data_sources"][0])
+        real_src["source_id"] = "src-bio-selftest-real-002"
+        real_src["is_synthetic"] = False
+        real_src["source_type"] = "PRECLINICAL_ASSAY"
+        record["data_sources"].append(real_src)
+
+    record["dnp_derivation_inputs"]["evidence_origin"] = evidence_origin
+    if evidence_origin in {"SYNTHETIC", "MIXED_SYNTHETIC_AND_REAL"} or is_synthetic:
+        record["does_not_prove"] = sorted(set(record["does_not_prove"]) | {"DNP-05"})
+    if evidence_origin == "RETROSPECTIVE_REAL":
+        record["does_not_prove"] = sorted(set(record["does_not_prove"]) | {"DNP-08"})
+    record["cou_digest"] = verifier.compute_cou_digest(record)
+
+    assert list(cou_validator.iter_errors(record)) == []
+    violations = verifier.validate_cou_record_4_layers(record, cou_validator, policy)
+    codes = [v.code for v in violations]
+    assert codes == ["L3_EVIDENCE_ORIGIN_DATA_SOURCE_CONFLICT"], (
+        f"esperado apenas L3_EVIDENCE_ORIGIN_DATA_SOURCE_CONFLICT ({label}), obtido {codes}"
+    )
+
+
+def test_cli_verifier_layer3_accepts_consistent_mixed_sources_in_b2() -> None:
+    """Aceita MIXED_SYNTHETIC_AND_REAL em B2 quando há fontes sintética e real declaradas."""
+    verifier = _load_cli_verifier_module()
+    schema = json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
+    policy = json.loads((REPO_ROOT / POLICY_REL_PATH).read_text(encoding="utf-8"))
+    cou_validator = _build_l1_validator(REPO_ROOT, schema)
+
+    record = verifier._build_valid_cou_record(
+        maturity_stage="B2",
+        is_synthetic=True,
+        source_type="SYNTHETIC",
+        decision_consequence="MEDIUM",
+        required_level="B2",
+    )
+    real_src = copy.deepcopy(record["data_sources"][0])
+    real_src["source_id"] = "src-bio-selftest-real-002"
+    real_src["is_synthetic"] = False
+    real_src["source_type"] = "PRECLINICAL_ASSAY"
+    record["data_sources"].append(real_src)
+    record["dnp_derivation_inputs"]["evidence_origin"] = "MIXED_SYNTHETIC_AND_REAL"
+    record["cou_digest"] = verifier.compute_cou_digest(record)
+
+    violations = verifier.validate_cou_record_4_layers(record, cou_validator, policy)
+    assert violations == [], f"payload misto válido em B2 não deveria falhar: {violations}"

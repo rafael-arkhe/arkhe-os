@@ -2211,6 +2211,62 @@ def validate_cou_record_4_layers(
                 )
             )
 
+    b3_plus_stages = frozenset(
+        policy.get("evidence_level_policy", {}).get(
+            "real_participant_data_required_stages",
+            ("B3", "B4", "B5", "B6"),
+        )
+    )
+    maturity_stage = record.get("intended_use", {}).get("maturity_stage")
+    achieved_level = record.get("evidence_assessment", {}).get("achieved_evidence_level")
+    evidence_origin = record.get("dnp_derivation_inputs", {}).get("evidence_origin")
+    data_sources = record.get("data_sources", [])
+    has_synthetic_source = any(
+        src.get("is_synthetic") is True or src.get("source_type") == "SYNTHETIC"
+        for src in data_sources
+    )
+    has_non_synthetic_source = any(
+        src.get("is_synthetic") is False and src.get("source_type") != "SYNTHETIC"
+        for src in data_sources
+    )
+    has_synthetic_origin = evidence_origin in {"SYNTHETIC", "MIXED_SYNTHETIC_AND_REAL"}
+
+    if (maturity_stage in b3_plus_stages or achieved_level in b3_plus_stages) and (
+        has_synthetic_source or has_synthetic_origin
+    ):
+        violations.append(
+            Violation(
+                "L3_SYNTHETIC_FORBIDDEN_IN_B3_PLUS",
+                "Camada 3 (B0-B6): dados sintéticos ou evidence_origin sintético/misto são "
+                f"proibidos em B3..B6 (maturity_stage={maturity_stage!r}, "
+                f"achieved_evidence_level={achieved_level!r}, "
+                f"evidence_origin={evidence_origin!r}, "
+                f"has_synthetic_source={has_synthetic_source})",
+            )
+        )
+
+    origin_source_conflict = (
+        (evidence_origin == "SYNTHETIC" and (not has_synthetic_source or has_non_synthetic_source))
+        or (
+            evidence_origin == "MIXED_SYNTHETIC_AND_REAL"
+            and not (has_synthetic_source and has_non_synthetic_source)
+        )
+        or (
+            evidence_origin in {"PRECLINICAL", "RETROSPECTIVE_REAL", "PROSPECTIVE_REAL"}
+            and has_synthetic_source
+        )
+    )
+    if origin_source_conflict:
+        violations.append(
+            Violation(
+                "L3_EVIDENCE_ORIGIN_DATA_SOURCE_CONFLICT",
+                "Camada 3 (SR-02/COU-R09): contradição entre "
+                f"dnp_derivation_inputs.evidence_origin ({evidence_origin!r}) e "
+                f"data_sources[].is_synthetic (has_synthetic_source={has_synthetic_source}, "
+                f"has_non_synthetic_source={has_non_synthetic_source})",
+            )
+        )
+
     oversight = record.get("human_oversight", {})
     if oversight.get("required") is True and oversight.get("execution_status") == "NOT_APPLICABLE":
         violations.append(
@@ -2603,6 +2659,55 @@ def run_self_test(
         "rejeitado com L2_MISSING_REQUIRED_DNP"
         if b3_l2_ok
         else f"esperado L2_MISSING_REQUIRED_DNP, obtido {b3_l2_codes}",
+    )
+
+    # Casos negativos L3: achieved_evidence_level B3..B6 com dados sintéticos e conflito evidence_origin
+    mutated_b6_synth = copy.deepcopy(pos_b1)
+    mutated_b6_synth["evidence_assessment"]["achieved_evidence_level"] = "B6"
+    mutated_b6_synth["cou_digest"] = compute_cou_digest(mutated_b6_synth)
+    b6_synth_codes = [
+        e.code for e in validate_cou_record_4_layers(mutated_b6_synth, cou_validator, policy)
+    ]
+    b6_synth_ok = "L3_SYNTHETIC_FORBIDDEN_IN_B3_PLUS" in b6_synth_codes
+    record_case(
+        "negative_l3_achieved_b6_with_synthetic_data_rejected",
+        b6_synth_ok,
+        "rejeitado com L3_SYNTHETIC_FORBIDDEN_IN_B3_PLUS"
+        if b6_synth_ok
+        else f"esperado L3_SYNTHETIC_FORBIDDEN_IN_B3_PLUS, obtido {b6_synth_codes}",
+    )
+
+    mutated_b3_mixed = copy.deepcopy(pos_b3)
+    mutated_b3_mixed["dnp_derivation_inputs"]["evidence_origin"] = "MIXED_SYNTHETIC_AND_REAL"
+    mutated_b3_mixed["does_not_prove"] = sorted(
+        set(mutated_b3_mixed["does_not_prove"]) | {"DNP-05"}
+    )
+    mutated_b3_mixed["cou_digest"] = compute_cou_digest(mutated_b3_mixed)
+    b3_mixed_codes = [
+        e.code for e in validate_cou_record_4_layers(mutated_b3_mixed, cou_validator, policy)
+    ]
+    b3_mixed_ok = "L3_SYNTHETIC_FORBIDDEN_IN_B3_PLUS" in b3_mixed_codes
+    record_case(
+        "negative_l3_b3_with_mixed_synthetic_evidence_origin_rejected",
+        b3_mixed_ok,
+        "rejeitado com L3_SYNTHETIC_FORBIDDEN_IN_B3_PLUS"
+        if b3_mixed_ok
+        else f"esperado L3_SYNTHETIC_FORBIDDEN_IN_B3_PLUS, obtido {b3_mixed_codes}",
+    )
+
+    mutated_origin_conflict = copy.deepcopy(pos_b1)
+    mutated_origin_conflict["dnp_derivation_inputs"]["evidence_origin"] = "PROSPECTIVE_REAL"
+    mutated_origin_conflict["cou_digest"] = compute_cou_digest(mutated_origin_conflict)
+    origin_conflict_codes = [
+        e.code for e in validate_cou_record_4_layers(mutated_origin_conflict, cou_validator, policy)
+    ]
+    origin_conflict_ok = "L3_EVIDENCE_ORIGIN_DATA_SOURCE_CONFLICT" in origin_conflict_codes
+    record_case(
+        "negative_l3_prospective_real_with_synthetic_source_conflict_rejected",
+        origin_conflict_ok,
+        "rejeitado com L3_EVIDENCE_ORIGIN_DATA_SOURCE_CONFLICT"
+        if origin_conflict_ok
+        else f"esperado L3_EVIDENCE_ORIGIN_DATA_SOURCE_CONFLICT, obtido {origin_conflict_codes}",
     )
 
     # Casos negativos: adulteração de travas epistêmicas nos documentos pré-gate (PR #838 / #858)

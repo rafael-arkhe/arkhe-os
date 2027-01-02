@@ -283,9 +283,11 @@ ALL_37_VALIDATION_TEST_IDS: tuple[str, ...] = tuple(
     f"DNS-IM-AT-{i:03d}" for i in range(0, 25)
 ) + tuple(f"DNS-IM-NT-{i:03d}" for i in range(1, 13))
 
-_HEX_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-_UTC_ISO_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z$")
-_NON_NEG_INT_RE = re.compile(r"^(0|[1-9][0-9]*)$")
+_HEX_SHA256_RE = re.compile(r"\A[0-9a-f]{64}\Z")
+_UTC_ISO_RE = re.compile(
+    r"\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z\Z"
+)
+_NON_NEG_INT_RE = re.compile(r"\A(0|[1-9][0-9]*)\Z")
 _SYNTHETIC_AK_SECRET = b"synthetic-test-only-arkhe-attestation-ak-key-material"
 
 
@@ -303,7 +305,24 @@ def _sha256_hex(data: bytes) -> str:
 
 
 def _is_valid_sha256_hex(value: Any) -> bool:
-    return isinstance(value, str) and bool(_HEX_SHA256_RE.match(value))
+    return isinstance(value, str) and bool(_HEX_SHA256_RE.fullmatch(value))
+
+
+def _find_disallowed_line_break_paths(node: Any, path: str = "$") -> list[str]:
+    """Localiza recursivamente chaves de objeto ou valores string contendo `\\n` ou `\\r`."""
+    violations: list[str] = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if isinstance(key, str) and ("\n" in key or "\r" in key):
+                violations.append(f"{path}.key[{key!r}]")
+            child_path = f"{path}.{key}" if isinstance(key, str) else f"{path}[{key!r}]"
+            violations.extend(_find_disallowed_line_break_paths(value, child_path))
+    elif isinstance(node, (list, tuple)):
+        for idx, item in enumerate(node):
+            violations.extend(_find_disallowed_line_break_paths(item, f"{path}[{idx}]"))
+    elif isinstance(node, str) and ("\n" in node or "\r" in node):
+        violations.append(path)
+    return violations
 
 
 def _strict_no_duplicate_keys_hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -587,7 +606,7 @@ def _normalize_expected_pcr_digests(raw_expected: Any) -> dict[int, str] | None:
             if raw_key < 0 or raw_key > 23:
                 return None
             pcr_idx = raw_key
-        elif isinstance(raw_key, str) and _NON_NEG_INT_RE.match(raw_key):
+        elif isinstance(raw_key, str) and _NON_NEG_INT_RE.fullmatch(raw_key):
             pcr_idx = int(raw_key)
             if pcr_idx > 23:
                 return None
@@ -610,6 +629,9 @@ def evaluate_boot_rim_state(
     """Avalia payload Boot RIM (schema oficial ARKHE-LINUX-BOOT-RIM-v0.1) em modo fail-closed."""
     if not isinstance(bundle, dict):
         return "INDETERMINATE"
+
+    if _find_disallowed_line_break_paths(bundle):
+        return "REJECTED"
 
     evidence = bundle.get("evidence")
     if not isinstance(evidence, dict):
@@ -693,6 +715,8 @@ def evaluate_boot_rim_state(
     expires_raw = validity.get("expires_at_utc")
     if not isinstance(issued_raw, str) or not isinstance(expires_raw, str):
         return "INDETERMINATE"
+    if not _UTC_ISO_RE.fullmatch(issued_raw) or not _UTC_ISO_RE.fullmatch(expires_raw):
+        return "REJECTED"
     try:
         issued_dt = datetime.fromisoformat(issued_raw.replace("Z", "+00:00"))
         expires_dt = datetime.fromisoformat(expires_raw.replace("Z", "+00:00"))
@@ -803,6 +827,12 @@ def verify_boot_rim_file(
 ) -> dict[str, Any]:
     """Carrega payload Boot RIM do disco, valida contra o schema oficial e executa replay TPM 2.0."""
     bundle = load_strict_json_object(bundle_path)
+    line_break_paths = _find_disallowed_line_break_paths(bundle)
+    if line_break_paths:
+        raise VerificationError(
+            f"FAIL_CLOSED: verificação Boot RIM rejeitada para {bundle_path.as_posix()}: "
+            f"estado=REJECTED (quebra de linha proibida em {line_break_paths[0]})"
+        )
     validator = load_boot_rim_validator(repo_root)
     verify_schema_payload(
         bundle,
@@ -845,7 +875,7 @@ def _build_utc_format_checker() -> FormatChecker:
     def _check_strict_utc_datetime(value: object) -> bool:
         if not isinstance(value, str):
             return True
-        if not _UTC_ISO_RE.match(value):
+        if not _UTC_ISO_RE.fullmatch(value):
             raise ValueError(f"timestamp UTC ISO-8601 inválido: {value!r}")
         datetime.fromisoformat(value.replace("Z", "+00:00"))
         return True
@@ -925,6 +955,12 @@ def verify_schema_payload(
     source_label: str,
 ) -> None:
     """Valida payload JSON contra schema Draft 2020-12 fechado em modo fail-closed."""
+    line_break_paths = _find_disallowed_line_break_paths(payload)
+    if line_break_paths:
+        raise VerificationError(
+            f"FAIL_CLOSED: {artifact_label} inválido ({source_label}) em "
+            f"{line_break_paths[0]}: quebra de linha (\\n/\\r) proibida"
+        )
     errors = sorted(
         validator.iter_errors(payload),
         key=lambda err: (list(err.absolute_path), err.message),
@@ -1482,6 +1518,42 @@ def run_self_test(repo_root: Path = REPO_ROOT_DEFAULT) -> dict[str, Any]:
         evaluate_boot_rim_state(recovery_bundle) == "RECOVERY_BOOTED",
         "modo RECOVERY autenticado deveria retornar RECOVERY_BOOTED",
     )
+
+    # Regressão anti-smuggling de quebra de linha (\n/\r) em regexes, chaves e valores
+    _require_condition(
+        not _is_valid_sha256_hex(("a" * 64) + "\n"),
+        "_is_valid_sha256_hex deveria rejeitar digest com \\n final",
+    )
+    _require_condition(
+        _normalize_expected_pcr_digests({"0\n": "a" * 64}) is None,
+        "_normalize_expected_pcr_digests deveria rejeitar chave '0\\n'",
+    )
+    _require_condition(
+        not bool(_UTC_ISO_RE.fullmatch("2026-12-30T10:00:00Z\n")),
+        "_UTC_ISO_RE deveria rejeitar timestamp com \\n final",
+    )
+    newline_pcr_key_bundle = copy.deepcopy(bundle)
+    newline_pcr_key_bundle["expected_pcr_digests"]["0\n"] = newline_pcr_key_bundle[
+        "expected_pcr_digests"
+    ].pop("0")
+    _require_condition(
+        evaluate_boot_rim_state(newline_pcr_key_bundle) == "REJECTED",
+        "expected_pcr_digests com chave '0\\n' deveria retornar REJECTED",
+    )
+    newline_boot_rejected = False
+    try:
+        verify_schema_payload(
+            newline_pcr_key_bundle,
+            validator=boot_rim_validator,
+            artifact_label="payload Boot RIM",
+            source_label="self-test:boot-rim-newline-key",
+        )
+    except VerificationError:
+        newline_boot_rejected = True
+    _require_condition(
+        newline_boot_rejected,
+        "chave '0\\n' em Boot RIM deveria falhar fechado em verify_schema_payload",
+    )
     executed_checks.append("boot_rim_negative_mutations")
 
     # 3. 3 Schemas DNS Draft 2020-12: manifesto, inventário de rede e política de egresso
@@ -1573,12 +1645,28 @@ def run_self_test(repo_root: Path = REPO_ROOT_DEFAULT) -> dict[str, Any]:
     )
 
     dns_egress_validator = load_dns_egress_validator(repo_root)
+    valid_dns_egress = build_synthetic_valid_dns_egress()
     _exercise_dns_schema_vectors(
         validator=dns_egress_validator,
-        valid_payload=build_synthetic_valid_dns_egress(),
+        valid_payload=valid_dns_egress,
         artifact_label="proposta de política de egresso DNS",
         fqdn_mutator=lambda d: d["inventory_domains"]["upstreams"].append("dns.example.com"),
         duplicate_json_text='{"policy_id": "A", "policy_id": "B"}',
+    )
+    newline_manifest = copy.deepcopy(valid_dns_manifest)
+    newline_manifest["provenance"]["image_sha256"] += "\n"
+    newline_manifest_rejected = False
+    try:
+        verify_dns_manifest_payload(
+            newline_manifest,
+            validator=dns_manifest_validator,
+            source_label="self-test:dns-manifest-trailing-newline",
+        )
+    except VerificationError:
+        newline_manifest_rejected = True
+    _require_condition(
+        newline_manifest_rejected,
+        "manifesto DNS com \\n final em provenance.image_sha256 deveria falhar fechado",
     )
     executed_checks.append("dns_three_schemas_draft_2020_12_positive_and_negative")
 

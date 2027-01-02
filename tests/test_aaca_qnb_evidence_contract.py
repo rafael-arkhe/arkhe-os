@@ -130,6 +130,42 @@ def _check_closed_objects(node: Any, path: str, errors: list[str]) -> None:
             _check_closed_objects(item, f"{path}[{idx}]", errors)
 
 
+def _reject_non_finite_json_constant(token: str) -> Any:
+    """Rejeita constantes JSON não finitas (NaN, Infinity, -Infinity) em modo fail-closed."""
+    raise ValueError(f"FAIL_CLOSED: constante JSON não finita proibida: {token!r}")
+
+
+def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Rejeita chaves JSON duplicadas em modo fail-closed (parser estrito F0.1)."""
+    result: dict[str, Any] = {}
+    for key, val in pairs:
+        if key in result:
+            raise ValueError(f"FAIL_CLOSED: chave JSON duplicada proibida: {key!r}")
+        result[key] = val
+    return result
+
+
+def _load_strict_json(path: Path) -> dict[str, Any]:
+    """Carrega objeto JSON em modo estrito F0.1 (sem BOM UTF-8, chaves duplicadas ou NaN/Infinity)."""
+    raw_bytes = path.read_bytes()
+    if raw_bytes.startswith(b"\xef\xbb\xbf"):
+        raise ValueError(f"FAIL_CLOSED: BOM UTF-8 proibido em {path.as_posix()}")
+    try:
+        raw_text = raw_bytes.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"FAIL_CLOSED: UTF-8 inválido em {path.as_posix()}: {exc}") from exc
+    if raw_text.startswith("\ufeff"):
+        raise ValueError(f"FAIL_CLOSED: BOM UTF-8 proibido em {path.as_posix()}")
+    parsed = json.loads(
+        raw_text,
+        parse_constant=_reject_non_finite_json_constant,
+        object_pairs_hook=_reject_duplicate_json_keys,
+    )
+    if not isinstance(parsed, dict):
+        raise ValueError(f"FAIL_CLOSED: raiz JSON deve ser um objeto em {path.as_posix()}")
+    return parsed
+
+
 def _load_validator(repo_root: Path) -> tuple[dict[str, Any], Draft202012Validator]:
     """Carrega AACA-QNB-EVIDENCE-001 e compõe AOS-PROVENANCE-001 em Registry offline."""
     schema_path = repo_root / SCHEMA_REL_PATH
@@ -142,8 +178,8 @@ def _load_validator(repo_root: Path) -> tuple[dict[str, Any], Draft202012Validat
             f"FAIL_CLOSED: schema referenciado ausente: {PROVENANCE_SCHEMA_REL_PATH.as_posix()}"
         )
 
-    schema = json.loads(schema_path.read_text(encoding="utf-8"))
-    provenance_schema = json.loads(provenance_path.read_text(encoding="utf-8"))
+    schema = _load_strict_json(schema_path)
+    provenance_schema = _load_strict_json(provenance_path)
 
     Draft202012Validator.check_schema(schema)
     Draft202012Validator.check_schema(provenance_schema)
@@ -880,7 +916,7 @@ def test_aaca_qnb_boundary_non_duplication_and_provenance_ref_fail_closed(
         validate_aaca_qnb_evidence_contract(tmp_path)
 
     # Remoção do $ref para AOS-PROVENANCE-001.schema.json deve falhar fechado.
-    schema = json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
+    schema = _load_strict_json(REPO_ROOT / SCHEMA_REL_PATH)
     schema["properties"]["provenance"] = {"type": "object", "additionalProperties": False}
     target = tmp_path / SCHEMA_REL_PATH
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -948,6 +984,82 @@ def test_aaca_qnb_baseline_levels_and_subdomain_id_validation() -> None:
     invalid_subdomain = copy.deepcopy(baseline_record)
     invalid_subdomain["subdomain_id"] = "QNB-99"
     _assert_rejected(validator, "invalid_subdomain_id_qnb_99", invalid_subdomain)
+
+
+@pytest.mark.parametrize(
+    ("field_name", "suffix"),
+    [
+        ("evidence_id", "\n"),
+        ("artifact_digest", "\n"),
+        ("artifact_digest", "\r\n"),
+        ("recorded_at_utc", "\n"),
+    ],
+)
+def test_qnb_rejects_trailing_newline_in_id_digest_and_timestamp(
+    field_name: str,
+    suffix: str,
+) -> None:
+    """Rejeita fail-closed quebra de linha final em evidence_id, artifact_digest e recorded_at_utc."""
+    schema, validator = _load_validator(REPO_ROOT)
+    candidate = copy.deepcopy(_valid_single_lab_in_vitro_record())
+    candidate[field_name] = f"{candidate[field_name]}{suffix}"
+
+    _assert_rejected(
+        validator,
+        f"trailing_newline_{field_name}_{suffix!r}",
+        candidate,
+    )
+
+    # Garante que a trava de schema (`not.pattern`) rejeita mesmo sem FormatChecker explícito.
+    provenance_schema = _load_strict_json(REPO_ROOT / PROVENANCE_SCHEMA_REL_PATH)
+    registry = Registry().with_resources(
+        [
+            (EXPECTED_PROVENANCE_REF, Resource.from_contents(provenance_schema)),
+            (EXPECTED_SCHEMA_ID, Resource.from_contents(schema)),
+        ]
+    )
+    pattern_only_validator = Draft202012Validator(schema, registry=registry)
+    _assert_rejected(
+        pattern_only_validator,
+        f"trailing_newline_pattern_only_{field_name}_{suffix!r}",
+        candidate,
+    )
+
+
+def test_qnb_strict_json_loader_rejects_bom_duplicate_keys_and_non_finite_constants(
+    tmp_path: Path,
+) -> None:
+    """Impõe parser JSON estrito F0.1 no carregamento de schemas (BOM UTF-8, duplicatas, NaN/Infinity)."""
+    valid_schema_bytes = (REPO_ROOT / SCHEMA_REL_PATH).read_bytes()
+    valid_prov_bytes = (REPO_ROOT / PROVENANCE_SCHEMA_REL_PATH).read_bytes()
+
+    def _prepare_repo(subdir: str, schema_bytes: bytes) -> Path:
+        root = tmp_path / subdir
+        schema_dst = root / SCHEMA_REL_PATH
+        prov_dst = root / PROVENANCE_SCHEMA_REL_PATH
+        schema_dst.parent.mkdir(parents=True, exist_ok=True)
+        schema_dst.write_bytes(schema_bytes)
+        prov_dst.write_bytes(valid_prov_bytes)
+        return root
+
+    # 1. BOM UTF-8 no início do schema deve falhar fechado.
+    bom_root = _prepare_repo("bom", b"\xef\xbb\xbf" + valid_schema_bytes)
+    with pytest.raises(ValueError, match="BOM UTF-8 proibido"):
+        _load_validator(bom_root)
+
+    # 2. Chave JSON duplicada no schema deve falhar fechado.
+    dup_root = _prepare_repo("dup", b'{"$schema": "a", "$schema": "b"}')
+    with pytest.raises(ValueError, match="chave JSON duplicada proibida"):
+        _load_validator(dup_root)
+
+    # 3. Constantes JSON não finitas (NaN, Infinity, -Infinity) devem falhar fechado.
+    for token in ("NaN", "Infinity", "-Infinity"):
+        non_finite_root = _prepare_repo(
+            f"non_finite_{token.lower().replace('-', 'neg_')}",
+            f'{{"invalid_number": {token}}}'.encode(),
+        )
+        with pytest.raises(ValueError, match="constante JSON não finita proibida"):
+            _load_validator(non_finite_root)
 
 
 def test_aaca_qnb_ci_guard_registered_under_python_o() -> None:

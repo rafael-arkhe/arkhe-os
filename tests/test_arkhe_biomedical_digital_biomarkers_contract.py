@@ -1869,11 +1869,15 @@ def test_biomedical_registry_manifest_hashes_and_g7_lock_fail_closed(tmp_path: P
     assert tuple(approval["gates"].keys()) == EXPECTED_GATES
     assert approval["gates"]["G7"]["status"] == "NOT_AUTHORIZED"
 
-    # 3. Confere independentemente cada hash SHA-256 em disco (cobertura 11/11)
+    # 3. Confere independentemente cada hash SHA-256 em disco (cobertura exata 11/11)
     artifacts = manifest_doc["manifest"]["artifacts"]
-    assert len(artifacts) == 11
+    assert len(artifacts) == 11, (
+        f"manifesto deve cobrir exatamente 11/11 artefatos biomédicos, obtido={len(artifacts)}"
+    )
     artifact_paths = {entry["path"] for entry in artifacts}
-    assert ARCHITECTURE_DOC_REL_PATH.as_posix() in artifact_paths
+    assert ARCHITECTURE_DOC_REL_PATH.as_posix() in artifact_paths, (
+        f"manifesto omitiu {ARCHITECTURE_DOC_REL_PATH.as_posix()}"
+    )
     for entry in artifacts:
         abs_file = REPO_ROOT / entry["path"]
         assert abs_file.is_file(), f"artefato ausente no disco: {entry['path']}"
@@ -1901,23 +1905,22 @@ def test_biomedical_registry_manifest_hashes_and_g7_lock_fail_closed(tmp_path: P
         v.code for v in verifier.validate_registry_manifest(tampered_db_arch_hash, REPO_ROOT)
     ]
 
-    # 3c. Paridade exata DEP-I01..DEP-I08 entre EVIDENCE-POLICY-v0.2.json e o manifesto SSOT
+    # 3c. Confere SSOT na política (registry_manifest_ref presente, sem invariant_definitions duplicado)
     policy_doc = json.loads((REPO_ROOT / POLICY_REL_PATH).read_text(encoding="utf-8"))
-    manifest_dep_map = {item["id"]: item["description"] for item in manifest_doc["invariants"]}
-    policy_dep_map = policy_doc["deployment_governance"]["invariant_definitions"]
-    assert policy_dep_map == manifest_dep_map
+    dep_gov = policy_doc["deployment_governance"]
+    assert dep_gov.get("registry_manifest_ref") == REGISTRY_MANIFEST_REL_PATH.as_posix()
+    assert "invariant_definitions" not in dep_gov
     assert verifier.validate_evidence_policy(policy_doc, registry_manifest=manifest_doc) == []
 
-    permuted_policy = copy.deepcopy(policy_doc)
-    p_defs = permuted_policy["deployment_governance"]["invariant_definitions"]
-    p_defs["DEP-I03"], p_defs["DEP-I06"], p_defs["DEP-I07"] = (
-        p_defs["DEP-I06"],
-        p_defs["DEP-I07"],
-        p_defs["DEP-I03"],
-    )
-    assert "POLICY_DEP_PARITY_DRIFT" in [
+    tampered_policy_dup = copy.deepcopy(policy_doc)
+    tampered_policy_dup["deployment_governance"]["invariant_definitions"] = {
+        "DEP-I03": "Redefinição divergente proibida."
+    }
+    assert "POLICY_DUPLICATE_INVARIANT_DEFINITIONS" in [
         v.code
-        for v in verifier.validate_evidence_policy(permuted_policy, registry_manifest=manifest_doc)
+        for v in verifier.validate_evidence_policy(
+            tampered_policy_dup, registry_manifest=manifest_doc
+        )
     ]
 
     # 4. Confere paridade dos 3 códigos semânticos no contrato JSON e no validador consumidor
@@ -1983,7 +1986,7 @@ def test_biomedical_registry_manifest_hashes_and_g7_lock_fail_closed(tmp_path: P
     ]
     assert "REGISTRY_MANIFEST_G7_LOCK_DRIFT" in gate_g7_codes
 
-    # 8. Fail-closed em omissão de invariante DEP-I* ou ameaça DEP-T*
+    # 8. Fail-closed em omissão de invariante DEP-I*, ameaça DEP-T* ou ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1.md
     missing_inv = copy.deepcopy(manifest_doc)
     missing_inv["invariants"].pop()
     assert "REGISTRY_MANIFEST_INVARIANTS_DRIFT" in [
@@ -1994,6 +1997,16 @@ def test_biomedical_registry_manifest_hashes_and_g7_lock_fail_closed(tmp_path: P
     missing_threat["threats"].pop()
     assert "REGISTRY_MANIFEST_THREATS_DRIFT" in [
         v.code for v in verifier.validate_registry_manifest(missing_threat, REPO_ROOT)
+    ]
+
+    missing_db_arch = copy.deepcopy(manifest_doc)
+    missing_db_arch["manifest"]["artifacts"] = [
+        entry
+        for entry in missing_db_arch["manifest"]["artifacts"]
+        if entry["path"] != ARCHITECTURE_DOC_REL_PATH.as_posix()
+    ]
+    assert "REGISTRY_MANIFEST_INVENTORY_DRIFT" in [
+        v.code for v in verifier.validate_registry_manifest(missing_db_arch, REPO_ROOT)
     ]
 
 

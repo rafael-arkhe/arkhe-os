@@ -12,7 +12,7 @@ Impõe em modo fail-closed:
 2. Preservação integral das travas epistêmicas (`DEVICE_TARGET_NOT_SELECTED`,
    `HOMOLOGATION_NOT_ESTABLISHED`, `GKI_MODIFICATION_NOT_AUTHORIZED`, `FREEZE_NOT_AUTHORIZED`)
    e neutralidade de hardware (proibição de `Pixel`, `Tensor`, `Snapdragon`, `MediaTek`,
-   `GM45K`, `grizzly`, `malibu`).
+   `GM45K`, `grizzly`, `malibu` enquanto `DEVICE_TARGET_NOT_SELECTED`).
 3. Separação estrita de avaliação (`SELF_EVALUATION != INDEPENDENT_VALIDATION`,
    `self_evaluation_equals_independent_validation = false`, `self_certification_forbidden = true`,
    `independent_evaluator_required = true`, rejeição de `evaluator_id == subject_id` e exigência
@@ -1640,10 +1640,10 @@ def _build_self_test_vectors() -> list[tuple[str, bool, tuple[str, ...], dict[st
     neg_domain_without_aaca["domains"][0]["independent_aaca_verified"] = False
 
     # Negativo 12: codinomes GM45K/grizzly/malibu no envelope agnóstico sob DEVICE_TARGET_NOT_SELECTED
-    neg_forbidden_gm45k_codenames = copy.deepcopy(base)
-    neg_forbidden_gm45k_codenames["target_tuple"]["device_class_id"] = "class-grizzly"
-    neg_forbidden_gm45k_codenames["target_tuple"]["hardware_revision_id"] = "rev-malibu"
-    neg_forbidden_gm45k_codenames["target_tuple"]["variant_id"] = "variant-GM45K"
+    neg_gm45k_codenames = copy.deepcopy(base)
+    neg_gm45k_codenames["target_tuple"]["device_class_id"] = "class-grizzly"
+    neg_gm45k_codenames["target_tuple"]["hardware_revision_id"] = "rev-malibu"
+    neg_gm45k_codenames["target_tuple"]["variant_id"] = "var-GM45K"
 
     return [
         ("positive_canonical_draft_envelope", True, (), pos_draft),
@@ -1715,10 +1715,10 @@ def _build_self_test_vectors() -> list[tuple[str, bool, tuple[str, ...], dict[st
             neg_domain_without_aaca,
         ),
         (
-            "negative_forbidden_gm45k_codenames_in_agnostic_envelope",
+            "negative_forbidden_gm45k_codenames",
             False,
             (AND_HOM_FORBIDDEN_HARDWARE_NAME,),
-            neg_forbidden_gm45k_codenames,
+            neg_gm45k_codenames,
         ),
     ]
 

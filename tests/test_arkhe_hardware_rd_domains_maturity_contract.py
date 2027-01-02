@@ -886,6 +886,13 @@ def test_sectoral_h4_gates_require_physical_qualification() -> None:
             "H05",
             "H03",
         ),
+        (
+            "SG05_RTL_VERIFICATION_AND_POST_SILICON_GATE",
+            "RTL/Post-Silicon",
+            "RTL_LINT_SIM_OR_SYNTHESIS_WITHOUT_POST_SILICON_QUAL",
+            "H01",
+            "H03",
+        ),
     )
 
     mat_gates = schema["x-arkhe-contract"]["sectoral_h4_transition_gates"]
@@ -921,6 +928,17 @@ def test_sectoral_h4_gates_require_physical_qualification() -> None:
             mat_entry["mirrored_from_contract_id"] == cal_schema["$id"],
             f"Referência canônica de contrato divergente em {gate_id}",
         )
+        if gate_id == "SG05_RTL_VERIFICATION_AND_POST_SILICON_GATE":
+            expected_chain = (
+                "RTL_LINTED_OR_SIMULATED != SYNTHESIS_TIMING_CLEAN "
+                "!= POST_SILICON_VERIFIED != H4/H6"
+            )
+            _require(
+                mat_entry.get("non_equivalence_chain")
+                == cal_entry.get("non_equivalence_chain")
+                == expected_chain,
+                "Cadeia de não-equivalência RTL/Post-Silicon divergente em SG05",
+            )
 
         # Vetor positivo: transição H3 -> H4 com qualificação física acreditada e VT06.
         valid_h4 = _base_record(

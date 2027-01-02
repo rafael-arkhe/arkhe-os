@@ -629,9 +629,7 @@ def test_envelope_verifier_cli_self_test_optimized_json() -> None:
     assert vectors_by_name["negative_self_evaluation_evaluator_equals_subject"]["passed"] is True
     assert vectors_by_name["negative_missing_domain_dom01_dom16"]["passed"] is True
     assert vectors_by_name["negative_duplicate_domain_dom01_dom16"]["passed"] is True
-    assert (
-        vectors_by_name["negative_forbidden_gm45k_codenames_in_agnostic_envelope"]["passed"] is True
-    )
+    assert vectors_by_name["negative_forbidden_gm45k_codenames"]["passed"] is True
 
 
 def test_envelope_verifier_cli_accepts_valid_candidate_envelope(tmp_path: Path) -> None:
@@ -734,48 +732,6 @@ def test_envelope_verifier_cli_rejects_adversarial_envelopes(
     )
 
 
-@pytest.mark.parametrize(
-    "forbidden_device_class_id",
-    [
-        "class-GM45K",
-        "class-gm45k",
-        "class-grizzly",
-        "class-GRIZZLY",
-        "class-malibu",
-        "class-MALIBU",
-    ],
-)
-def test_homologation_envelope_cli_rejects_gm45k_codenames_while_device_not_selected(
-    tmp_path: Path,
-    forbidden_device_class_id: str,
-) -> None:
-    """Teste consumidor CLI: codinomes GM45K/grizzly/malibu devem falhar fechado sob DEVICE_TARGET_NOT_SELECTED."""
-    envelope = _canonical_valid_homologation_envelope()
-    assert envelope["epistemic_locks"]["device_target"] == "DEVICE_TARGET_NOT_SELECTED"
-    assert envelope["target_tuple"]["selection_state"] == "DEVICE_TARGET_NOT_SELECTED"
-    envelope["target_tuple"]["device_class_id"] = forbidden_device_class_id
-
-    envelope_file = tmp_path / f"forbidden_{forbidden_device_class_id}.json"
-    envelope_file.write_text(
-        json.dumps(envelope, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-
-    proc = _run_envelope_verifier_cli(["--envelope", str(envelope_file), "--json"])
-    assert proc.returncode != 0, (
-        f"FAIL_CLOSED: codinome proibido `{forbidden_device_class_id}` deveria retornar exit != 0: "
-        f"stdout={proc.stdout!r}"
-    )
-    payload = json.loads(proc.stdout)
-    assert payload["passed"] is False
-    assert payload["status"] == "REJECTED_FAIL_CLOSED"
-    observed_codes = {item["code"] for item in payload["violations"]}
-    assert "AND_HOM_FORBIDDEN_HARDWARE_NAME" in observed_codes, (
-        f"FAIL_CLOSED: codinome `{forbidden_device_class_id}` esperado código "
-        f"'AND_HOM_FORBIDDEN_HARDWARE_NAME', observados={sorted(observed_codes)!r}"
-    )
-
-
 def test_homologation_protocol_references_offline_cli_verifier() -> None:
     """Teste consumidor: garante referência canônica ao verificador CLI offline na Seção 6.2 e no registro JSON."""
     verifier_rel = ENVELOPE_VERIFIER_REL_PATH.as_posix()
@@ -814,3 +770,48 @@ def test_homologation_protocol_references_offline_cli_verifier() -> None:
     assert verifier_rel in envelope_cmd
     assert "--envelope" in envelope_cmd
     assert "--json" in envelope_cmd
+
+
+@pytest.mark.parametrize(
+    "codename",
+    [
+        "class-GM45K",
+        "class-gm45k",
+        "class-grizzly",
+        "class-GRIZZLY",
+        "class-malibu",
+        "class-MALIBU",
+        "GM45K",
+        "grizzly",
+        "malibu",
+    ],
+)
+def test_homologation_envelope_cli_rejects_gm45k_codenames_while_device_not_selected(
+    tmp_path: Path,
+    codename: str,
+) -> None:
+    """Teste consumidor CLI: codinomes GM45K/grizzly/malibu devem falhar fechado sob DEVICE_TARGET_NOT_SELECTED."""
+    envelope = _canonical_valid_homologation_envelope()
+    assert envelope["epistemic_locks"]["device_target"] == "DEVICE_TARGET_NOT_SELECTED"
+    assert envelope["target_tuple"]["selection_state"] == "DEVICE_TARGET_NOT_SELECTED"
+    envelope["target_tuple"]["device_class_id"] = codename
+
+    envelope_file = tmp_path / f"forbidden_codename_{codename.lower()}.json"
+    envelope_file.write_text(
+        json.dumps(envelope, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+    proc = _run_envelope_verifier_cli(["--envelope", str(envelope_file), "--json"])
+    assert proc.returncode != 0, (
+        f"FAIL_CLOSED: codinome proibido {codename!r} deveria ser rejeitado sob "
+        f"DEVICE_TARGET_NOT_SELECTED (rc={proc.returncode}, stdout={proc.stdout!r})"
+    )
+    payload = json.loads(proc.stdout)
+    assert payload["passed"] is False
+    assert payload["status"] == "REJECTED_FAIL_CLOSED"
+    observed_codes = {item["code"] for item in payload["violations"]}
+    assert "AND_HOM_FORBIDDEN_HARDWARE_NAME" in observed_codes, (
+        f"FAIL_CLOSED: esperado AND_HOM_FORBIDDEN_HARDWARE_NAME para {codename!r}, "
+        f"observados={sorted(observed_codes)!r}"
+    )

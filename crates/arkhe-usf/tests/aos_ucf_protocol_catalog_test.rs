@@ -492,6 +492,10 @@ fn is_iot_case_id(s: &str) -> bool {
     )
 }
 
+fn is_external_integration_case_id(s: &str) -> bool {
+    matches!(s, "EXT-INT-001" | "EXT-INT-002" | "EXT-INT-003")
+}
+
 fn is_evidence_id(s: &str) -> bool {
     let Some(num) = s.strip_prefix("EV-H-") else {
         return false;
@@ -620,6 +624,7 @@ fn matches_supported_pattern(pattern: &str, value: &str) -> Result<bool, String>
         r"^UCF-(NET|API|MSG|P2P|ID|STO|OT|HPC|OBS|FIN|TEL)-[0-9]{3}$" => Ok(is_protocol_id(value)),
         r"^TAX-CORR-(0[1-9]|1[0-6])$" => Ok(is_tax_corr_id(value)),
         r"^IOT-TEL-00[1-5]$" => Ok(is_iot_case_id(value)),
+        r"^EXT-INT-00[1-3]$" => Ok(is_external_integration_case_id(value)),
         r"^EV-H-(0[1-9]|1[0-3])$" => Ok(is_evidence_id(value)),
         r"^sha256:[0-9a-f]{64}$" => Ok(is_sha256_digest(value)),
         r"^PSDL-[A-Z][0-9]{3}$" => Ok(is_psd_id(value)),
@@ -1136,6 +1141,87 @@ fn validate_catalog_semantics(schema: &Value, catalog: &Value) -> Result<(), Str
         {
             return Err(format!(
                 "caso IoT '{cid}' colapsa IDENTITY_BINDING_RECORD, AOS-CAUSALITY-001 ou autoridade"
+            ));
+        }
+    }
+
+    // 4b. 3 casos obrigatórios de integração externa sob AOS-INTENT-001 (EXT-INT-001..003)
+    let ext_cases = catalog["external_integration_cases"]
+        .as_array()
+        .ok_or_else(|| "external_integration_cases deve ser array".to_string())?;
+    if ext_cases.len() != 3 {
+        return Err(format!(
+            "esperados 3 casos de integração externa, obtidos {}",
+            ext_cases.len()
+        ));
+    }
+    let mut seen_ext_ids = BTreeSet::new();
+    let mut seen_ext_domains = BTreeSet::new();
+    for case in ext_cases {
+        let cid = case["case_id"].as_str().unwrap_or("");
+        if !seen_ext_ids.insert(cid.to_string()) {
+            return Err(format!("case_id de integração externa duplicado: '{cid}'"));
+        }
+        let domain = case["domain"].as_str().unwrap_or("");
+        if !seen_ext_domains.insert(domain.to_string()) {
+            return Err(format!(
+                "domain de integração externa duplicado: '{domain}'"
+            ));
+        }
+        let pids = case["protocol_ids"]
+            .as_array()
+            .ok_or_else(|| format!("caso externo '{cid}' exige array protocol_ids"))?;
+        if pids.is_empty() {
+            return Err(format!(
+                "caso externo '{cid}' deve referenciar ao menos um protocol_id"
+            ));
+        }
+        for pid_val in pids {
+            let pid = pid_val.as_str().unwrap_or("");
+            if !id_to_record.contains_key(pid) {
+                return Err(format!(
+                    "caso externo '{cid}' referencia protocol_id inexistente '{pid}'"
+                ));
+            }
+        }
+        if case["intent_contract"] != "AOS-INTENT-001"
+            || case["requires_k_idem_and_outbox"] != Value::Bool(true)
+            || case["ack_implies_finalized_or_published"] != Value::Bool(false)
+            || case["retry_policy"] != "NO_BLIND_RETRY"
+            || case["enforces_rate_limits"] != Value::Bool(true)
+            || case["identity_binding_contract"] != "AOS-IDENTITY-BINDING-001"
+            || case["identity_binding_record_type"] != "IDENTITY_BINDING_RECORD"
+            || case["collapses_identity_binding"] != Value::Bool(false)
+            || case["causality_contract"] != "AOS-CAUSALITY-001"
+            || case["collapses_causality"] != Value::Bool(false)
+            || case["grants_arkhe_authority"] != Value::Bool(false)
+        {
+            return Err(format!(
+                "caso de integração externa '{cid}' viola travas normativas de AOS-INTENT-001, identidade, causalidade ou autoridade"
+            ));
+        }
+        let rule = case["fail_closed_rule"].as_str().unwrap_or("");
+        if rule.trim().is_empty() {
+            return Err(format!(
+                "caso de integração externa '{cid}' exige fail_closed_rule não vazio"
+            ));
+        }
+    }
+    for req_id in ["EXT-INT-001", "EXT-INT-002", "EXT-INT-003"] {
+        if !seen_ext_ids.contains(req_id) {
+            return Err(format!(
+                "caso obrigatório de integração externa ausente: '{req_id}'"
+            ));
+        }
+    }
+    for req_domain in [
+        "PAYMENT_GATEWAY",
+        "FISCAL_PROVIDER_BR",
+        "SOCIAL_POSTING_API",
+    ] {
+        if !seen_ext_domains.contains(req_domain) {
+            return Err(format!(
+                "domínio obrigatório de integração externa ausente: '{req_domain}'"
             ));
         }
     }
@@ -2247,5 +2333,154 @@ fn validates_pqc_transition_ref_on_all_17_p8_and_ucf_id_protocols_fail_closed() 
     assert!(
         validate_against_schema(&schema, &schema, &bad_cutoff, "$").is_err(),
         "cutoff_date != 2028-01-01 deve falhar fechado"
+    );
+}
+
+#[test]
+fn validates_external_integration_cases_under_aos_intent_001_fail_closed() {
+    let schema = load_json(SCHEMA_REL_PATH);
+    let catalog = load_json(CATALOG_REL_PATH);
+
+    // 1. Validação positiva: 3 casos fechados (EXT-INT-001..003) sob AOS-INTENT-001
+    validate_against_schema(&schema, &schema, &catalog, "$").expect(
+        "catálogo canônico com external_integration_cases deve satisfazer o schema Draft 2020-12",
+    );
+    validate_catalog_semantics(&schema, &catalog).expect(
+        "catálogo canônico com external_integration_cases deve satisfazer validação semântica",
+    );
+
+    let ext_cases = catalog["external_integration_cases"]
+        .as_array()
+        .expect("external_integration_cases deve ser array");
+    assert_eq!(ext_cases.len(), 3);
+
+    let expected_cases: [(&str, &str, &[&str]); 3] = [
+        (
+            "EXT-INT-001",
+            "PAYMENT_GATEWAY",
+            &["UCF-API-002", "UCF-API-005", "UCF-FIN-002"],
+        ),
+        (
+            "EXT-INT-002",
+            "FISCAL_PROVIDER_BR",
+            &["UCF-API-002", "UCF-API-010", "UCF-API-011"],
+        ),
+        (
+            "EXT-INT-003",
+            "SOCIAL_POSTING_API",
+            &["UCF-API-002", "UCF-API-005", "UCF-MSG-009"],
+        ),
+    ];
+
+    let h0_ids: BTreeSet<&str> = catalog["protocols"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["conformance_state"].as_str() == Some("DISCOVERED"))
+        .filter_map(|p| p["protocol_id"].as_str())
+        .collect();
+    assert_eq!(
+        catalog["protocols"].as_array().unwrap().len(),
+        138,
+        "contagem canônica de 138 protocolos deve permanecer intacta"
+    );
+
+    for (idx, (exp_id, exp_domain, exp_pids)) in expected_cases.iter().enumerate() {
+        let case = &ext_cases[idx];
+        assert_eq!(case["case_id"].as_str(), Some(*exp_id));
+        assert_eq!(case["domain"].as_str(), Some(*exp_domain));
+        let actual_pids: Vec<&str> = case["protocol_ids"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert_eq!(actual_pids.as_slice(), *exp_pids);
+        for pid in actual_pids {
+            assert!(
+                h0_ids.contains(pid),
+                "caso externo '{exp_id}' referencia protocolo '{pid}' fora de H0"
+            );
+        }
+    }
+
+    // Negativo (a): ack_implies_finalized_or_published = true deve falhar fechado
+    let mut forged_ack = catalog.clone();
+    forged_ack["external_integration_cases"][0]["ack_implies_finalized_or_published"] = json!(true);
+    assert!(
+        validate_against_schema(&schema, &schema, &forged_ack, "$").is_err(),
+        "schema deve rejeitar ack_implies_finalized_or_published = true"
+    );
+    assert!(
+        validate_catalog_semantics(&schema, &forged_ack).is_err(),
+        "validador semântico deve rejeitar ack_implies_finalized_or_published = true"
+    );
+
+    // Negativo (b): retry_policy = "BLIND_RETRY" deve falhar fechado
+    let mut forged_retry = catalog.clone();
+    forged_retry["external_integration_cases"][1]["retry_policy"] = json!("BLIND_RETRY");
+    assert!(
+        validate_against_schema(&schema, &schema, &forged_retry, "$").is_err(),
+        "schema deve rejeitar retry_policy = BLIND_RETRY"
+    );
+    assert!(
+        validate_catalog_semantics(&schema, &forged_retry).is_err(),
+        "validador semântico deve rejeitar retry_policy = BLIND_RETRY"
+    );
+
+    // Negativo (c): requires_k_idem_and_outbox = false ou enforces_rate_limits = false deve falhar fechado
+    let mut forged_outbox = catalog.clone();
+    forged_outbox["external_integration_cases"][0]["requires_k_idem_and_outbox"] = json!(false);
+    assert!(
+        validate_against_schema(&schema, &schema, &forged_outbox, "$").is_err(),
+        "schema deve rejeitar requires_k_idem_and_outbox = false"
+    );
+    assert!(
+        validate_catalog_semantics(&schema, &forged_outbox).is_err(),
+        "validador semântico deve rejeitar requires_k_idem_and_outbox = false"
+    );
+
+    let mut forged_rate_limit = catalog.clone();
+    forged_rate_limit["external_integration_cases"][2]["enforces_rate_limits"] = json!(false);
+    assert!(
+        validate_against_schema(&schema, &schema, &forged_rate_limit, "$").is_err(),
+        "schema deve rejeitar enforces_rate_limits = false"
+    );
+    assert!(
+        validate_catalog_semantics(&schema, &forged_rate_limit).is_err(),
+        "validador semântico deve rejeitar enforces_rate_limits = false"
+    );
+
+    // Negativo (d): collapses_identity_binding = true / collapses_causality = true / grants_arkhe_authority = true deve falhar fechado
+    for (idx, field) in [
+        (0usize, "collapses_identity_binding"),
+        (1usize, "collapses_causality"),
+        (2usize, "grants_arkhe_authority"),
+    ] {
+        let mut forged = catalog.clone();
+        forged["external_integration_cases"][idx][field] = json!(true);
+        assert!(
+            validate_against_schema(&schema, &schema, &forged, "$").is_err(),
+            "schema deve rejeitar {field} = true em external_integration_cases[{idx}]"
+        );
+        assert!(
+            validate_catalog_semantics(&schema, &forged).is_err(),
+            "validador semântico deve rejeitar {field} = true em external_integration_cases[{idx}]"
+        );
+    }
+
+    // Negativo extra: remoção da seção external_integration_cases deve falhar fechado
+    let mut missing_section = catalog.clone();
+    missing_section
+        .as_object_mut()
+        .unwrap()
+        .remove("external_integration_cases");
+    assert!(
+        validate_against_schema(&schema, &schema, &missing_section, "$").is_err(),
+        "schema deve rejeitar remoção de external_integration_cases"
+    );
+    assert!(
+        validate_catalog_semantics(&schema, &missing_section).is_err(),
+        "validador semântico deve rejeitar remoção de external_integration_cases"
     );
 }

@@ -54,6 +54,10 @@ pub async fn run_stdio(runtime: Option<&RuntimeHttpClient>) -> io::Result<()> {
 
 /// Processa quadros JSON-RPC 2.0 delimitados por `\n` de `reader` e grava respostas em `writer`.
 ///
+/// Suporta dualidade de handshake MCP em `stdio`:
+/// - Era `2026-07-28`: método `server/discover` aceito diretamente sem exigir `initialize` prévio.
+/// - Eras legadas `2025-03-26` / `2024-11-05`: handshake `initialize` + `notifications/initialized`.
+///
 /// Notificações JSON-RPC sem campo `id` (ex.: `notifications/initialized`) não emitem resposta.
 /// Quadros maiores que [`MAX_STDIO_FRAME_BYTES`] emitem erro JSON-RPC `-32600`
 /// (`MCP_FRAME_TOO_LARGE`) e encerram o loop em modo fail-closed.
@@ -292,5 +296,48 @@ mod tests {
         let ping: Value = serde_json::from_str(lines[4]).unwrap();
         assert_eq!(ping["id"], 4);
         assert_eq!(ping["result"], serde_json::json!({}));
+    }
+
+    #[tokio::test]
+    async fn serve_stdio_supports_2026_07_28_server_discover_without_initialize_and_blocks_roots() {
+        let input = concat!(
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"server/discover\"}\n",
+            "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"roots/list\"}\n",
+            "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"server/discover\",\"params\":{\"roots\":[\"file:///\"]}}\n",
+            "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2024-11-05\"}}\n"
+        );
+        let reader = BufReader::new(Cursor::new(input.as_bytes()));
+        let mut output = Vec::new();
+
+        serve_stdio(reader, &mut output, None).await.unwrap();
+
+        let stdout = String::from_utf8(output).unwrap();
+        let lines: Vec<&str> = stdout.lines().collect();
+        assert_eq!(lines.len(), 4, "saída inesperada em stdio: {lines:?}");
+
+        let discover: Value = serde_json::from_str(lines[0]).unwrap();
+        assert_eq!(discover["id"], 1);
+        assert_eq!(discover["result"]["protocolVersion"], "2026-07-28");
+        assert!(discover["result"]["capabilities"].get("roots").is_none());
+
+        let roots_list: Value = serde_json::from_str(lines[1]).unwrap();
+        assert_eq!(roots_list["id"], 2);
+        assert_eq!(roots_list["error"]["code"], -32601);
+        assert_eq!(
+            roots_list["error"]["data"]["error_code"],
+            "MCP_ROOTS_DEPRECATED_FAIL_CLOSED"
+        );
+
+        let roots_param: Value = serde_json::from_str(lines[2]).unwrap();
+        assert_eq!(roots_param["id"], 3);
+        assert_eq!(roots_param["error"]["code"], -32602);
+        assert_eq!(
+            roots_param["error"]["data"]["error_code"],
+            "MCP_ROOTS_DEPRECATED_FAIL_CLOSED"
+        );
+
+        let legacy_init: Value = serde_json::from_str(lines[3]).unwrap();
+        assert_eq!(legacy_init["id"], 4);
+        assert_eq!(legacy_init["result"]["protocolVersion"], "2024-11-05");
     }
 }

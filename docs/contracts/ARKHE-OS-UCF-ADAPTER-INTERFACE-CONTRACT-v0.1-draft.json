@@ -959,6 +959,26 @@
       "acknowledgement_is_terminal": false,
       "blind_retry_allowed": false
     },
+    "supported_protocol_eras": [
+      "2026-07-28",
+      "2025-03-26",
+      "2024-11-05"
+    ],
+    "stdio_handshake_duality": {
+      "era_2026_07_28_method": "server/discover",
+      "era_2026_07_28_requires_prior_initialize": false,
+      "legacy_era_method": "initialize",
+      "legacy_eras": [
+        "2025-03-26",
+        "2024-11-05"
+      ]
+    },
+    "roots_trust_policy": {
+      "deprecated_in_2026_07_28": true,
+      "trusted_as_security_boundary": false,
+      "server_side_allowlist_required": true
+    },
+    "reference_impl_equals_production_ready": false,
     "required_epistemic_locks": [
       "IMPLEMENTATION_NOT_AUTHORIZED",
       "FREEZE_NOT_AUTHORIZED"

@@ -19,8 +19,9 @@ Valida em modo determinístico, 100% offline e compatível com `python3 -O` (sem
    - integridade da matriz experimental `AACA-QNB-EXPERIMENT-MATRIX-v0.1.json`
      (`QNB-01..QNB-08`, protocolos `QNB-EXP-01..05`, bancadas `QNB-BENCH-01..08`,
      envelope `D02`, modelos nulos clássicos, não-equivalência a emaranhamento,
-     replicação multi-laboratório `>= 2` e aderência cruzada com
-     `AACA-QNB-EVIDENCE-001.schema.json` e `AOS-PROVENANCE-001.schema.json`).
+     replicação multi-laboratório `>= 2`, aderência cruzada não-vacuosa com
+     `AACA-QNB-EVIDENCE-001.schema.json` e `AOS-PROVENANCE-001.schema.json`, e
+     digest canônico RFC 8785 JCS SHA-256 `matrix_jcs_sha256`).
 2. `--record <path>`: executa validação explícita em 2 camadas sobre um registro
    `aaca.qnb.evidence.v0.1`:
    - Camada 1: bloqueio recursivo de quebras de linha (`\\n`/`\\r`), JSON Schema
@@ -34,7 +35,8 @@ Valida em modo determinístico, 100% offline e compatível com `python3 -O` (sem
    determinística em memória cobrindo casos positivos (proveniência v0.1/v0.4),
    casos negativos para todos os invariantes `QNB-I01..QNB-I08`, fronteiras de
    não-duplicação, bloqueio de quebra de linha final (`\\n`/`\\r`), parser JSON estrito
-   (BOM, chaves duplicadas, `NaN`/`Infinity`) e mutações de schema.
+   (BOM, chaves duplicadas, `NaN`/`Infinity`), mutações de schema e mutações da matriz
+   experimental e de aderência cruzada.
 4. `--json`: emite relatório JSON determinístico (`sort_keys=True`).
 """
 
@@ -77,6 +79,7 @@ EXPECTED_MATRIX_NORMATIVE_STATE: dict[str, str] = {
 EXPECTED_SUBDOMAIN_COUNT = 8
 EXPECTED_PROTOCOL_COUNT = 5
 MIN_REPLICATION_LABS = 2
+JCS_SAFE_INT_MAX = (1 << 53) - 1
 
 EXPECTED_EVIDENCE_SCHEMA_ID = (
     "https://arkhe.computer/schemas/aaca-qnb/v1/AACA-QNB-EVIDENCE-001.schema.json"
@@ -363,6 +366,131 @@ def load_strict_json_file(path: Path) -> tuple[dict[str, Any], str]:
     digest = f"sha256:{hashlib.sha256(raw_bytes).hexdigest()}"
     obj = loads_strict_json_object(raw_text, path.as_posix())
     return obj, digest
+
+
+def _utf16_code_unit_key(text: str) -> tuple[int, ...]:
+    """Chave de ordenação RFC 8785 §3.2.3 por unidades UTF-16 unsigned (big-endian)."""
+    raw = text.encode("utf-16-be")
+    return tuple(int.from_bytes(raw[i : i + 2], "big") for i in range(0, len(raw), 2))
+
+
+def _serialize_jcs_string(value: str) -> str:
+    """Serializa uma string JSON conforme RFC 8785 §3.2.2.2."""
+    out = ['"']
+    for ch in value:
+        code = ord(ch)
+        if ch == '"':
+            out.append('\\"')
+        elif ch == "\\":
+            out.append("\\\\")
+        elif code == 0x08:
+            out.append("\\b")
+        elif code == 0x09:
+            out.append("\\t")
+        elif code == 0x0A:
+            out.append("\\n")
+        elif code == 0x0C:
+            out.append("\\f")
+        elif code == 0x0D:
+            out.append("\\r")
+        elif code < 0x20:
+            out.append(f"\\u{code:04x}")
+        else:
+            out.append(ch)
+    out.append('"')
+    return "".join(out)
+
+
+def _serialize_jcs_number(value: int | float) -> str:
+    """Serializa número JSON conforme RFC 8785 §3.2.2.3 (ECMA-262 Number::toString)."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        if -JCS_SAFE_INT_MAX <= value <= JCS_SAFE_INT_MAX:
+            return str(value)
+        num = float(value)
+    elif isinstance(value, float):
+        num = value
+    else:
+        raise AacaQnbVerifierError(
+            "JCS_INVALID_NUMBER",
+            f"tipo numérico inválido para serialização JCS: {type(value).__name__}",
+        )
+
+    if not math.isfinite(num):
+        raise AacaQnbVerifierError(
+            "JSON_NON_FINITE",
+            f"número não finito proibido em RFC 8785 JCS: {num!r}",
+        )
+    if num == 0.0:
+        return "0"
+
+    sign = "-" if num < 0.0 else ""
+    abs_num = abs(num)
+    raw = repr(abs_num)
+
+    if "e" in raw or "E" in raw:
+        mantissa, exp_part = raw.lower().split("e", 1)
+        exp_val = int(exp_part)
+    else:
+        mantissa = raw
+        exp_val = 0
+
+    if "." in mantissa:
+        int_part, frac_part = mantissa.split(".", 1)
+    else:
+        int_part, frac_part = mantissa, ""
+
+    raw_digits = int_part + frac_part
+    first_non_zero = 0
+    while first_non_zero < len(raw_digits) and raw_digits[first_non_zero] == "0":
+        first_non_zero += 1
+    digits = raw_digits[first_non_zero:].rstrip("0")
+    if not digits:
+        return "0"
+
+    # n satisfaz 10^(n-1) <= abs_num < 10^n (ECMA-262 §7.1.12.1)
+    n = len(int_part) - first_non_zero + exp_val
+    k = len(digits)
+
+    if k <= n <= 21:
+        return f"{sign}{digits}{'0' * (n - k)}"
+    if 0 < n <= 21:
+        return f"{sign}{digits[:n]}.{digits[n:]}"
+    if -6 < n <= 0:
+        return f"{sign}0.{'0' * (-n)}{digits}"
+
+    sci_exp = n - 1
+    sci_exp_str = f"+{sci_exp}" if sci_exp > 0 else str(sci_exp)
+    if k == 1:
+        return f"{sign}{digits}e{sci_exp_str}"
+    return f"{sign}{digits[0]}.{digits[1:]}e{sci_exp_str}"
+
+
+def serialize_jcs(value: Any) -> str:
+    """Serializa valor JSON arbitrário conforme RFC 8785 (JSON Canonicalization Scheme)."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return _serialize_jcs_number(value)
+    if isinstance(value, str):
+        return _serialize_jcs_string(value)
+    if isinstance(value, list):
+        return "[" + ",".join(serialize_jcs(item) for item in value) + "]"
+    if isinstance(value, dict):
+        sorted_keys = sorted(value.keys(), key=_utf16_code_unit_key)
+        parts = [f"{_serialize_jcs_string(k)}:{serialize_jcs(value[k])}" for k in sorted_keys]
+        return "{" + ",".join(parts) + "}"
+    raise AacaQnbVerifierError(
+        "JCS_UNSUPPORTED_TYPE",
+        f"tipo não suportado na serialização RFC 8785 JCS: {type(value).__name__}",
+    )
+
+
+def compute_jcs_sha256(value: Any) -> str:
+    """Calcula digest `sha256:<hex>` sobre a serialização canônica RFC 8785 JCS."""
+    canonical_bytes = serialize_jcs(value).encode("utf-8")
+    return f"sha256:{hashlib.sha256(canonical_bytes).hexdigest()}"
 
 
 def is_valid_strict_rfc3339_utc(value: object) -> bool:
@@ -725,6 +853,8 @@ def validate_cross_adherence_with_evidence_schema(
     matrix: dict[str, Any],
     *,
     repo_root: Path = REPO_ROOT_DEFAULT,
+    evidence_schema: dict[str, Any] | None = None,
+    provenance_schema: dict[str, Any] | None = None,
 ) -> None:
     """Valida aderência cruzada com `AOS-PROVENANCE-001.schema.json` e `AACA-QNB-EVIDENCE-001.schema.json`."""
     root = _require_dict(matrix, "$")
@@ -760,28 +890,30 @@ def validate_cross_adherence_with_evidence_schema(
             f"{EXPECTED_PROVENANCE_SCHEMA_ID!r}; obtido {provenance_ref!r}."
         )
 
-    provenance_path = repo_root / PROVENANCE_SCHEMA_REL
-    if not provenance_path.is_file():
-        _fail(f"schema de proveniência ausente: {PROVENANCE_SCHEMA_REL.as_posix()}.")
-    try:
-        provenance_schema, _ = load_strict_json_file(provenance_path)
-    except AacaQnbVerifierError as exc:
-        _fail(str(exc))
+    if provenance_schema is None:
+        provenance_path = repo_root / PROVENANCE_SCHEMA_REL
+        if not provenance_path.is_file():
+            _fail(f"schema de proveniência ausente: {PROVENANCE_SCHEMA_REL.as_posix()}.")
+        try:
+            provenance_schema, _ = load_strict_json_file(provenance_path)
+        except AacaQnbVerifierError as exc:
+            _fail(str(exc))
     if provenance_schema.get("$id") != EXPECTED_PROVENANCE_SCHEMA_ID:
         _fail(
             f"$id de AOS-PROVENANCE-001.schema.json divergente: {provenance_schema.get('$id')!r}."
         )
 
-    evidence_schema_path = repo_root / EVIDENCE_SCHEMA_REL
-    if not evidence_schema_path.is_file():
-        _fail(
-            "aderência cruzada violada: schema de evidência ausente em "
-            f"{EVIDENCE_SCHEMA_REL.as_posix()}."
-        )
-    try:
-        evidence_schema, _ = load_strict_json_file(evidence_schema_path)
-    except AacaQnbVerifierError as exc:
-        _fail(str(exc))
+    if evidence_schema is None:
+        evidence_schema_path = repo_root / EVIDENCE_SCHEMA_REL
+        if not evidence_schema_path.is_file():
+            _fail(
+                "aderência cruzada violada: schema de evidência ausente em "
+                f"{EVIDENCE_SCHEMA_REL.as_posix()}."
+            )
+        try:
+            evidence_schema, _ = load_strict_json_file(evidence_schema_path)
+        except AacaQnbVerifierError as exc:
+            _fail(str(exc))
     schema_id = evidence_schema.get("$id")
     if schema_id != evidence_ref:
         _fail(
@@ -969,6 +1101,8 @@ def validate_aaca_qnb_experiment_matrix(
     *,
     raw_text: str | None = None,
     repo_root: Path = REPO_ROOT_DEFAULT,
+    evidence_schema: dict[str, Any] | None = None,
+    provenance_schema: dict[str, Any] | None = None,
 ) -> None:
     """Validador puro fail-closed para `AACA-QNB-EXPERIMENT-MATRIX-v0.1.json`."""
     root = _require_dict(matrix, "$")
@@ -987,7 +1121,12 @@ def validate_aaca_qnb_experiment_matrix(
     if root.get("domain_profile_ref") != EXPECTED_DOMAIN_PROFILE_REF:
         _fail(f"domain_profile_ref deve ser {EXPECTED_DOMAIN_PROFILE_REF!r}.")
 
-    validate_cross_adherence_with_evidence_schema(root, repo_root=repo_root)
+    validate_cross_adherence_with_evidence_schema(
+        root,
+        repo_root=repo_root,
+        evidence_schema=evidence_schema,
+        provenance_schema=provenance_schema,
+    )
 
     # Travas normativas na raiz
     normative_state = _require_dict(root.get("normative_state"), "$.normative_state")
@@ -1398,10 +1537,18 @@ def validate_experiment_matrix(
     *,
     raw_text: str | None = None,
     repo_root: Path = REPO_ROOT_DEFAULT,
+    evidence_schema: dict[str, Any] | None = None,
+    provenance_schema: dict[str, Any] | None = None,
 ) -> list[Violation]:
     """Executa `validate_aaca_qnb_experiment_matrix` e devolve violações estruturadas."""
     try:
-        validate_aaca_qnb_experiment_matrix(matrix, raw_text=raw_text, repo_root=repo_root)
+        validate_aaca_qnb_experiment_matrix(
+            matrix,
+            raw_text=raw_text,
+            repo_root=repo_root,
+            evidence_schema=evidence_schema,
+            provenance_schema=provenance_schema,
+        )
     except ValueError as exc:
         return [Violation("QNB_EXPERIMENT_MATRIX_VIOLATION", str(exc))]
     return []
@@ -1982,41 +2129,80 @@ def run_self_test(
             )
         )
 
-    # Testes negativos de mutação da matriz experimental AACA-QNB-EXPERIMENT-MATRIX-v0.1
+    # Testes negativos de mutação da matriz experimental AACA-QNB-EXPERIMENT-MATRIX-v0.1 e aderência cruzada
     matrix_mutation_count = 0
     if experiment_matrix is not None:
-        matrix_negative_cases: tuple[tuple[str, Callable[[dict[str, Any]], None]], ...] = (
+        matrix_negative_cases: tuple[
+            tuple[str, Callable[[dict[str, Any], dict[str, Any]], None]], ...
+        ] = (
             (
                 "matrix_normative_spec_frozen",
-                lambda m: m["normative_state"].__setitem__("SPECIFICATION", "FROZEN"),
+                lambda m, _s: m["normative_state"].__setitem__("SPECIFICATION", "FROZEN"),
+            ),
+            (
+                "matrix_epistemic_lock_architecture_freeze",
+                lambda m, _s: m["epistemic_locks"].__setitem__("ARCHITECTURE_FREEZE", "AUTHORIZED"),
+            ),
+            (
+                "matrix_missing_subdomain",
+                lambda m, _s: m["subdomains"].pop() and None,
+            ),
+            (
+                "matrix_protocol_empty_classical_nulls",
+                lambda m, _s: m["experimental_protocols"][0].__setitem__(
+                    "classical_null_models_required", []
+                ),
             ),
             (
                 "matrix_missing_experiment",
-                lambda m: m["experiments"].pop(0),
+                lambda m, _s: m["experiments"].pop(0) and None,
             ),
             (
                 "matrix_single_lab_replication",
-                lambda m: m["epistemic_locks"].__setitem__("multi_lab_replication_min_labs", 1),
+                lambda m, _s: m["epistemic_locks"].__setitem__("multi_lab_replication_min_labs", 1),
+            ),
+            (
+                "matrix_experiment_single_lab_replication",
+                lambda m, _s: m["experiments"][0]["multi_lab_replication"].__setitem__(
+                    "min_independent_labs", 1
+                ),
             ),
             (
                 "matrix_d04_agi_core_dependency",
-                lambda m: m["aaca_integration_mapping"]["D04"].__setitem__(
+                lambda m, _s: m["aaca_integration_mapping"]["D04"].__setitem__(
                     "agi_core_depends_on_qnb", True
                 ),
             ),
             (
                 "matrix_tampered_evidence_schema_ref",
-                lambda m: m["immutable_contract_refs"].__setitem__(
+                lambda m, _s: m["immutable_contract_refs"].__setitem__(
                     "aaca_qnb_evidence_contract_id",
                     "https://arkhe.computer/schemas/aaca-qnb/v1/WRONG.schema.json",
                 ),
             ),
+            (
+                "matrix_cross_adherence_drifted_e1_enum",
+                lambda _m, s: s["properties"]["phenomenon_status"].__setitem__(
+                    "enum",
+                    [v for v in s["properties"]["phenomenon_status"]["enum"] if v != "NOT_TESTED"],
+                ),
+            ),
+            (
+                "matrix_cross_adherence_missing_subdomain_enum",
+                lambda _m, s: s["properties"].pop("subdomain_id") and None,
+            ),
         )
         for label, mutator in matrix_negative_cases:
             mutated_matrix = copy.deepcopy(experiment_matrix)
-            mutator(mutated_matrix)
+            mutated_schema = copy.deepcopy(evidence_schema)
+            mutator(mutated_matrix, mutated_schema)
             matrix_mutation_count += 1
-            if not validate_experiment_matrix(mutated_matrix, repo_root=repo_root):
+            if not validate_experiment_matrix(
+                mutated_matrix,
+                repo_root=repo_root,
+                evidence_schema=mutated_schema,
+                provenance_schema=provenance_schema,
+            ):
                 violations.append(
                     Violation(
                         "SELF_TEST_MATRIX_MUTATION_ACCEPTED",
@@ -2141,14 +2327,24 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         matrix_path = repo_root / EXPERIMENT_MATRIX_REL
         experiment_matrix, matrix_sha = load_strict_json_file(matrix_path)
-        artifacts_meta.append({"path": EXPERIMENT_MATRIX_REL.as_posix(), "sha256": matrix_sha})
+        matrix_jcs_sha256 = compute_jcs_sha256(experiment_matrix)
+        artifacts_meta.append(
+            {
+                "matrix_jcs_sha256": matrix_jcs_sha256,
+                "path": EXPERIMENT_MATRIX_REL.as_posix(),
+                "sha256": matrix_sha,
+            }
+        )
         matrix_raw_text = matrix_path.read_text(encoding="utf-8")
         matrix_violations = validate_experiment_matrix(
             experiment_matrix,
             raw_text=matrix_raw_text,
             repo_root=repo_root,
+            evidence_schema=evidence_schema,
+            provenance_schema=provenance_schema,
         )
         checks_summary["aaca_qnb_experiment_matrix"] = {
+            "matrix_jcs_sha256": matrix_jcs_sha256,
             "passed": len(matrix_violations) == 0,
             "violation_count": len(matrix_violations),
         }

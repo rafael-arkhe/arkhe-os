@@ -71,6 +71,50 @@ def test_verifier_contains_no_assert_statements_for_python_o_safety() -> None:
     )
 
 
+def test_verifier_has_no_duplicate_top_level_definitions_and_sha256_uses_control_char_guard() -> (
+    None
+):
+    """Guarda AST fail-closed (imune a python3 -O): bloqueia redefinições top-level duplicadas."""
+    tree = ast.parse(SCRIPT_PATH.read_text(encoding="utf-8"), filename=str(SCRIPT_PATH))
+    definitions: dict[str, list[int]] = {}
+    sha256_fn: ast.FunctionDef | None = None
+
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            definitions.setdefault(node.name, []).append(node.lineno)
+            if isinstance(node, ast.FunctionDef) and node.name == "_is_valid_sha256_prefixed":
+                sha256_fn = node
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    definitions.setdefault(target.id, []).append(node.lineno)
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            definitions.setdefault(node.target.id, []).append(node.lineno)
+
+    duplicates = {name: lines for name, lines in definitions.items() if len(lines) > 1}
+    if duplicates:
+        raise AssertionError(
+            "scripts/verify_aos_pqc_transition_policy.py contém definições top-level "
+            f"duplicadas: {duplicates}"
+        )
+
+    if sha256_fn is None:
+        raise AssertionError(
+            "scripts/verify_aos_pqc_transition_policy.py não define _is_valid_sha256_prefixed"
+        )
+
+    calls_control_char_guard = any(
+        isinstance(child, ast.Call)
+        and isinstance(child.func, ast.Name)
+        and child.func.id == "_contains_control_chars"
+        for child in ast.walk(sha256_fn)
+    )
+    if not calls_control_char_guard:
+        raise AssertionError(
+            "_is_valid_sha256_prefixed deve referenciar e invocar _contains_control_chars"
+        )
+
+
 def test_check_schema_cli_under_python_optimized_verifies_schema_parity_and_locks() -> None:
     proc = _run_cli_optimized("--check-schema", "--json")
     assert proc.returncode == 0, proc.stderr

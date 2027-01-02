@@ -75,3 +75,6 @@ jobs:
           --require-pynacl
           --rust-verified
           --check-report docs/contracts/AOS-CORE-CONFORMANCE-REPORT-v0.1.md
+
+      - name: Run Polyglot CBOR + ARKHEIPC + PL-T001..T016 Python suite (python3 -O)
+        run: python3 -O -m unittest scripts/verify_aos_core_conformance.py -v

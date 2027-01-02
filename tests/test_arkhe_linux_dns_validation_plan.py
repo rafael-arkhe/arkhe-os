@@ -955,6 +955,48 @@ class TestArkheLinuxDnsValidationPlan(unittest.TestCase):
                     f"Draft202012Validator deveria rejeitar mutação adversarial {case_name}",
                 )
 
+    def test_manifest_json_schema_rejects_sha256_with_trailing_newline(self) -> None:
+        """Draft202012Validator direto deve rejeitar 'a'*64 + '\\n' nos 3 subschemas SHA-256."""
+        _, schema = self._load_manifest_schema()
+        validator = Draft202012Validator(schema)
+        trailing_nl_digest = ("a" * 64) + "\n"
+
+        # 1. $.allOf[0].then.properties.provenance.properties.image_sha256 (verdict=VALIDATION_PASS)
+        with self.subTest(subschema="root_allOf_validation_pass_image_sha256"):
+            candidate = _build_valid_passing_manifest()
+            candidate["provenance"]["IMAGE_IDENTITY_VERIFIED"] = False
+            candidate["provenance"]["image_sha256"] = trailing_nl_digest
+            errors = list(validator.iter_errors(candidate))
+            image_sha256_errors = [
+                err for err in errors if list(err.absolute_path) == ["provenance", "image_sha256"]
+            ]
+            self.assertTrue(
+                image_sha256_errors,
+                "Draft202012Validator deveria rejeitar provenance.image_sha256 com '\\n' sob VALIDATION_PASS",
+            )
+
+        # 2. $.$defs.provenanceSpec.allOf[0].then.properties.image_sha256 (IMAGE_IDENTITY_VERIFIED=true)
+        with self.subTest(subschema="provenanceSpec_allOf_image_sha256"):
+            candidate = _build_valid_passing_manifest()
+            candidate["verdict"] = "VALIDATION_INCOMPLETE"
+            candidate["provenance"]["IMAGE_IDENTITY_VERIFIED"] = True
+            candidate["provenance"]["image_sha256"] = trailing_nl_digest
+            errors = list(validator.iter_errors(candidate))
+            self.assertTrue(
+                errors,
+                "Draft202012Validator deveria rejeitar provenance.image_sha256 com '\\n' sob IMAGE_IDENTITY_VERIFIED=true",
+            )
+
+        # 3. $.$defs.evidenceArtifact.properties.sha256
+        with self.subTest(subschema="evidenceArtifact_sha256"):
+            candidate = _build_valid_passing_manifest()
+            candidate["tests"][0]["evidence"][0]["sha256"] = trailing_nl_digest
+            errors = list(validator.iter_errors(candidate))
+            self.assertTrue(
+                errors,
+                "Draft202012Validator deveria rejeitar evidence[0].sha256 com '\\n' final",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

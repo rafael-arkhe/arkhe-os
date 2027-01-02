@@ -733,7 +733,7 @@ def test_gm45k_readonly_validator_rejects_schema_tampering_and_phase1_lock_drift
 def test_gm45k_readonly_validator_rejects_duplicate_json_keys_and_non_ascii_control_commands(
     tmp_path: Path,
 ) -> None:
-    """Teste consumidor: rejeita chaves JSON duplicadas, constantes não finitas e comandos com controle/não-ASCII."""
+    """Teste consumidor fail-closed: rejeita chaves JSON duplicadas, NaN/Infinity/-Infinity, controle/não-ASCII e quebra de linha final."""
     base = _make_valid_gm45k_readonly_bundle(full_closure=False)
 
     # 1. Chaves JSON duplicadas (ex.: bootloader_state.unlocked duplicada) devem falhar fechado
@@ -775,7 +775,7 @@ def test_gm45k_readonly_validator_rejects_duplicate_json_keys_and_non_ascii_cont
             for i in range(1, 5)
         )
 
-    # 3. Caracteres de controle (VTAB/FF/TAB/NUL) e Unicode não-ASCII (NBSP/U+2000/ZWSP) em commands_executed
+    # 3. Caracteres de controle (VTAB/FF/TAB/NUL/DEL) e Unicode não-ASCII (NBSP/U+2000/ZWSP) em commands_executed
     obfuscated_commands = (
         "adb\u00a0devices -l",  # NBSP (U+00A0)
         "adb\x0bshell uname -a",  # VTAB (0x0B)
@@ -783,6 +783,7 @@ def test_gm45k_readonly_validator_rejects_duplicate_json_keys_and_non_ascii_cont
         "adb\u2000shell uname -a",  # EN QUAD (U+2000)
         "adb\tshell uname -a",  # TAB (0x09)
         "adb\x00shell uname -a",  # NUL (0x00)
+        "adb\x7fshell uname -a",  # DEL (0x7F)
         "adb shell uname -a\u200b",  # ZERO WIDTH SPACE (U+200B)
     )
     for idx, bad_cmd in enumerate(obfuscated_commands):
@@ -803,6 +804,16 @@ def test_gm45k_readonly_validator_rejects_duplicate_json_keys_and_non_ascii_cont
             report_bad["gm_close_status"][f"GM-CLOSE-0{i}"]["status"] == "BLOCKED"
             for i in range(1, 5)
         )
+
+    # 4. Quebra de linha final em digest/commit bloqueada por âncora \A...\Z com re.ASCII
+    trailing_nl_payload = copy.deepcopy(base)
+    trailing_nl_payload["digests_sha256"]["proc_version.txt"] = ("4" * 64) + "\n"
+    trailing_nl_path = tmp_path / "trailing_nl_digest.json"
+    trailing_nl_path.write_text(json.dumps(trailing_nl_payload), encoding="utf-8")
+
+    proc_nl = _run_gm45k_validator_cli(trailing_nl_path, repo_root=REPO_ROOT)
+    assert proc_nl.returncode == 1, proc_nl.stdout + proc_nl.stderr
+    assert json.loads(proc_nl.stdout)["valid"] is False
 
 
 def test_gm45k_readonly_validator_cli_self_test_under_python_optimized(tmp_path: Path) -> None:
@@ -835,6 +846,8 @@ def test_gm45k_readonly_validator_cli_self_test_under_python_optimized(tmp_path:
         "reject_forbidden_fastboot_flashing_unlock",
         "reject_forbidden_fastboot_flash",
         "reject_undue_kmi_android17_deduction_gm_i02",
+        "reject_duplicate_json_key_and_non_finite_constant",
+        "reject_control_and_non_ascii_whitespace_commands",
     )
     for vector_name in expected_vectors:
         assert vector_name in checks_by_name, (

@@ -12302,6 +12302,88 @@
       "fail_closed_rule": "Application URI OPC UA e resource attributes OTLP exigem IDENTITY_BINDING_RECORD; trace_id/span_id OTLP nunca substituem ordem causal de AOS-CAUSALITY-001 e telemetria é estritamente evidência auxiliar (não comprova efeito)."
     }
   ],
+  "external_integration_cases": [
+    {
+      "case_id": "EXT-INT-001",
+      "title": "HTTPS/REST e Webhooks externos — Mutações em APIs corporativas com K_idem e Transactional Outbox",
+      "protocol_ids": [
+        "UCF-API-002",
+        "UCF-API-005"
+      ],
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3"
+      ],
+      "intent_contract": "AOS-INTENT-001",
+      "intent_schema_ref": "https://arkhe.computer/schemas/aos/v1/AOS-INTENT-001.schema.json",
+      "k_idem_domain_separator": "ARKHE/AOS-INTENT/K_IDEM/v1",
+      "requires_transactional_outbox": true,
+      "requires_generation_fencing": true,
+      "fencing_is_rollback": false,
+      "allows_blind_retry": false,
+      "redefines_effect_states": false,
+      "ack_implies_verified": false,
+      "grants_arkhe_authority": false,
+      "on_unknown_outcome": "UNCONFIRMED",
+      "fail_closed_rule": "Intenção de mutação REST/Webhook sobre HTTPS exige persistência atômica em Transactional Outbox e derivação determinística de K_idem (ARKHE/AOS-INTENT/K_IDEM/v1) antes do despacho; HTTP 200/202 (ACK) não equivale a VERIFIED, gerações obsoletas são rejeitadas por generation fencing (FENCING != ROLLBACK) e timeout ou partição retém o efeito em UNCONFIRMED sem retry cego."
+    },
+    {
+      "case_id": "EXT-INT-002",
+      "title": "gRPC e mensageria corporativa (AMQP/NATS) — Orquestração assíncrona entre serviços externos",
+      "protocol_ids": [
+        "UCF-API-008",
+        "UCF-MSG-002",
+        "UCF-MSG-006"
+      ],
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3"
+      ],
+      "intent_contract": "AOS-INTENT-001",
+      "intent_schema_ref": "https://arkhe.computer/schemas/aos/v1/AOS-INTENT-001.schema.json",
+      "k_idem_domain_separator": "ARKHE/AOS-INTENT/K_IDEM/v1",
+      "requires_transactional_outbox": true,
+      "requires_generation_fencing": true,
+      "fencing_is_rollback": false,
+      "allows_blind_retry": false,
+      "redefines_effect_states": false,
+      "ack_implies_verified": false,
+      "grants_arkhe_authority": false,
+      "on_unknown_outcome": "UNCONFIRMED",
+      "fail_closed_rule": "Chamadas gRPC e publicações AMQP/NATS com efeitos externos vinculam-se a AOS-INTENT-001 sem redefinir AOS-EFFECT-001 nem conceder ArkheAuthority; confirmação de broker ou status gRPC OK não promove efeito para VERIFIED, fencing monotônico bloqueia despachos obsoletos e ambiguidade pós-despacho permanece em UNCONFIRMED até reconciliação."
+    },
+    {
+      "case_id": "EXT-INT-003",
+      "title": "Integração financeira externa (ISO 20022 e SWIFT) — Liquidação R3/R4 irreversível sem retry cego",
+      "protocol_ids": [
+        "UCF-FIN-002",
+        "UCF-FIN-003"
+      ],
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3",
+        "R4"
+      ],
+      "intent_contract": "AOS-INTENT-001",
+      "intent_schema_ref": "https://arkhe.computer/schemas/aos/v1/AOS-INTENT-001.schema.json",
+      "k_idem_domain_separator": "ARKHE/AOS-INTENT/K_IDEM/v1",
+      "requires_transactional_outbox": true,
+      "requires_generation_fencing": true,
+      "fencing_is_rollback": false,
+      "allows_blind_retry": false,
+      "redefines_effect_states": false,
+      "ack_implies_verified": false,
+      "grants_arkhe_authority": false,
+      "on_unknown_outcome": "UNCONFIRMED",
+      "fail_closed_rule": "Instruções financeiras ISO 20022 e SWIFT exigem intenção durável em Transactional Outbox, K_idem derivado de coordenadas estáveis da fonte e generation fencing monotônico (UCF-I31/UCF-I32); protocolo financeiro não concede ArkheAuthority, ACK de rede ou fila não comprova liquidação FINALIZED e estado desconhecido aciona quarentena ou reconciliação em UNCONFIRMED sem retry cego."
+    }
+  ],
   "homologation_model": {
     "stages": [
       {

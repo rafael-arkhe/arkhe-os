@@ -1312,3 +1312,50 @@ def test_rejects_sedlakova_agora_sensors2027_and_four_sectoral_gates_h4_h6_promo
                 f"FAIL_CLOSED: {domain_id} deve rejeitar {required_control}=False ({gate_id})",
             )
 
+
+def test_extrapolation_risk_locks_have_unique_source_and_classification_no_duplicates() -> None:
+    """Garante unicidade de classification e source_reference em extrapolation_risk_locks (sem duplicatas Zhao/Mingotti)."""
+    schema = _load_schema()
+    meta = schema["x-arkhe-contract"]
+    extrapolation_entries = meta["extrapolation_risk_locks"]["blocked_for_h4_h6"]
+    literature_entries = meta["literature_evidence_locks"]["blocked_for_h4_h6"]
+
+    extrapolation_classes = [item["classification"] for item in extrapolation_entries]
+    literature_classes = [item["classification"] for item in literature_entries]
+    _require(
+        len(extrapolation_classes) == len(set(extrapolation_classes)),
+        f"FAIL_CLOSED: classificações duplicadas em extrapolation_risk_locks: {extrapolation_classes}",
+    )
+    _require(
+        len(literature_classes) == len(set(literature_classes)),
+        f"FAIL_CLOSED: classificações duplicadas em literature_evidence_locks: {literature_classes}",
+    )
+    _require(
+        set(extrapolation_classes).isdisjoint(set(literature_classes)),
+        "FAIL_CLOSED: interseção proibida entre extrapolation_risk_locks e literature_evidence_locks",
+    )
+
+    raw_sources = [item["source_reference"] for item in extrapolation_entries]
+    canonical_sources = [src.split("(", 1)[0].strip().lower() for src in raw_sources]
+    _require(
+        len(raw_sources) == len(set(raw_sources)),
+        f"FAIL_CLOSED: source_reference duplicado em extrapolation_risk_locks: {raw_sources}",
+    )
+    _require(
+        len(canonical_sources) == len(set(canonical_sources)),
+        f"FAIL_CLOSED: fonte canônica duplicada em extrapolation_risk_locks: {canonical_sources}",
+    )
+
+    enum_classes = set(schema["$defs"]["EvidenceClassificationId"]["enum"])
+    for removed_dup in (
+        "ZHAO_2025_BENCH_WITHOUT_ACCREDITED_H04_METROLOGY",
+        "ISOLATED_LAB_MV_CABLE_SPLICE_STANDARDS_REVIEW",
+    ):
+        _require(
+            removed_dup not in extrapolation_classes,
+            f"FAIL_CLOSED: entrada redundante {removed_dup} ainda presente em extrapolation_risk_locks",
+        )
+        _require(
+            removed_dup not in enum_classes,
+            f"FAIL_CLOSED: entrada redundante {removed_dup} ainda presente em EvidenceClassificationId.enum",
+        )

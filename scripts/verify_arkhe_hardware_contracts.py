@@ -857,6 +857,7 @@ def _check_h4_locks(
     if cal_doc is not None:
         meta = cal_doc.get("x-arkhe-contract")
         if isinstance(meta, dict):
+            seen_classifications: dict[str, str] = {}
             for section_name in ("extrapolation_risk_locks", "literature_evidence_locks"):
                 section = meta.get(section_name)
                 entries = section.get("blocked_for_h4_h6") if isinstance(section, dict) else None
@@ -869,20 +870,54 @@ def _check_h4_locks(
                         )
                     )
                     continue
+                seen_sources: dict[str, str] = {}
                 for idx, entry in enumerate(entries):
                     if not isinstance(entry, dict):
                         continue
+                    entry_path = (
+                        f"{CALIBRATION_PROFILES_SCHEMA_REL}#x-arkhe-contract/"
+                        f"{section_name}/blocked_for_h4_h6[{idx}]"
+                    )
+                    classification = entry.get("classification")
+                    if isinstance(classification, str) and classification.strip():
+                        if classification in seen_classifications:
+                            violations.append(
+                                Violation(
+                                    code="DUPLICATE_LOCK_ENTRY",
+                                    path=entry_path,
+                                    message=(
+                                        f"Classificação duplicada {classification!r} já declarada em "
+                                        f"{seen_classifications[classification]}."
+                                    ),
+                                )
+                            )
+                        else:
+                            seen_classifications[classification] = entry_path
+                    if section_name == "extrapolation_risk_locks":
+                        source_ref = entry.get("source_reference")
+                        if isinstance(source_ref, str) and source_ref.strip():
+                            canonical_source = source_ref.split("(", 1)[0].strip().lower()
+                            if canonical_source in seen_sources:
+                                violations.append(
+                                    Violation(
+                                        code="DUPLICATE_LOCK_ENTRY",
+                                        path=entry_path,
+                                        message=(
+                                            f"Fonte duplicada em extrapolation_risk_locks: "
+                                            f"{source_ref!r} (canônica {canonical_source!r}) já "
+                                            f"declarada em {seen_sources[canonical_source]}."
+                                        ),
+                                    )
+                                )
+                            else:
+                                seen_sources[canonical_source] = entry_path
                     if entry.get("h4_plus_eligible") is not False:
                         violations.append(
                             Violation(
                                 code="PREMATURE_H4_PROMOTION_FORBIDDEN",
-                                path=(
-                                    f"{CALIBRATION_PROFILES_SCHEMA_REL}#x-arkhe-contract/"
-                                    f"{section_name}/blocked_for_h4_h6[{idx}]"
-                                ),
+                                path=entry_path,
                                 message=(
-                                    f"Entrada {entry.get('classification')!r} violou "
-                                    "h4_plus_eligible=false."
+                                    f"Entrada {classification!r} violou h4_plus_eligible=false."
                                 ),
                             )
                         )
@@ -891,13 +926,10 @@ def _check_h4_locks(
                         violations.append(
                             Violation(
                                 code="PREMATURE_H4_PROMOTION_FORBIDDEN",
-                                path=(
-                                    f"{CALIBRATION_PROFILES_SCHEMA_REL}#x-arkhe-contract/"
-                                    f"{section_name}/blocked_for_h4_h6[{idx}]"
-                                ),
+                                path=entry_path,
                                 message=(
                                     f"Promoção prematura H4+ detectada em "
-                                    f"{entry.get('classification')!r}: max_maturity_state={max_state!r}."
+                                    f"{classification!r}: max_maturity_state={max_state!r}."
                                 ),
                             )
                         )
@@ -1428,6 +1460,22 @@ def _build_self_test_mutations() -> list[tuple[str, str, Callable[[Path], None]]
     def delete_contract_file(root: Path) -> None:
         (root / INGESTION_RECEIPT_SCHEMA_REL).unlink()
 
+    def duplicate_extrapolation_lock_source(root: Path) -> None:
+        def mutate(doc: dict[str, Any]) -> None:
+            doc["x-arkhe-contract"]["extrapolation_risk_locks"]["blocked_for_h4_h6"].append(
+                {
+                    "classification": "ZHAO_2025_DUPLICATE_PROBE",
+                    "source_reference": "Zhao 2025 (H04)",
+                    "affected_domains": ["H04"],
+                    "max_maturity_state": "H3_LAB_PROTOTYPE",
+                    "h4_plus_eligible": False,
+                    "required_controls": ["emc_esd_and_crypto_auth_verified"],
+                    "description": "Sonda negativa de fonte duplicada Zhao 2025.",
+                }
+            )
+
+        _mutate_json(root / CALIBRATION_PROFILES_SCHEMA_REL, mutate)
+
     def relax_sectoral_gate_sg01_packaging(root: Path) -> None:
         def mutate(doc: dict[str, Any]) -> None:
             doc["x-arkhe-contract"]["sectoral_h4_transition_gates"][
@@ -1494,6 +1542,11 @@ def _build_self_test_mutations() -> list[tuple[str, str, Callable[[Path], None]]
             drift_package_digest_description,
         ),
         ("missing_contract_file", "CONTRACT_INVENTORY_MISMATCH", delete_contract_file),
+        (
+            "duplicate_extrapolation_risk_lock_source",
+            "DUPLICATE_LOCK_ENTRY",
+            duplicate_extrapolation_lock_source,
+        ),
         (
             "sectoral_gate_sg01_packaging_relaxation",
             "SECTORAL_H4_GATE_VIOLATION",

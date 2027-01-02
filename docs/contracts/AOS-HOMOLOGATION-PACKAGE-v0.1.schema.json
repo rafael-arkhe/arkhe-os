@@ -185,7 +185,31 @@
       "G10",
       "G11",
       "G12"
-    ]
+    ],
+    "read_only_contract_references": {
+      "gate_g0_mutation_allowed": false,
+      "contracts": [
+        {
+          "contract_id": "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1",
+          "short_id": "ASFC-v0.1",
+          "delta_id": "RA-01.2",
+          "version": "0.1.0",
+          "schema_path": "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
+          "schema_id": "https://arkhe.computer/schemas/aos/v0.1/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
+          "relation": "READ_ONLY_REFERENCE",
+          "gate_g0_mutation_allowed": false
+        },
+        {
+          "contract_id": "ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1",
+          "short_id": "ERSC-v0.1",
+          "version": "0.1.0",
+          "schema_path": "docs/contracts/ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1.schema.json",
+          "schema_id": "https://arkhe.computer/schemas/aos/v0.1/ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1.schema.json",
+          "relation": "READ_ONLY_REFERENCE",
+          "gate_g0_mutation_allowed": false
+        }
+      ]
+    }
   },
   "type": "object",
   "additionalProperties": false,

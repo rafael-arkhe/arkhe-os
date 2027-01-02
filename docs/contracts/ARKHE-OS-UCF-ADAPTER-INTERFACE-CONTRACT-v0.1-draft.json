@@ -986,6 +986,7 @@
     "mcp_protocol_governance": {
       "target_spec_revision": "2026-07-28",
       "currently_implemented_protocol_versions": [
+        "2026-07-28",
         "2025-03-26",
         "2024-11-05"
       ],
@@ -993,10 +994,10 @@
       "handshake_duality": {
         "stateless_discovery_method": "server/discover",
         "stateful_handshake_method": "initialize",
-        "server_discover_handler_status": "DEFERRED_STAGE_2",
+        "server_discover_handler_status": "IMPLEMENTED_ACTIVE",
         "initialize_handler_status": "IMPLEMENTED_LEGACY_COMPAT",
         "discovery_grants_arkhe_authority": false,
-        "rationale_pt_br": "A revisão MCP 2026-07-28 registra a dualidade entre descoberta stateless (server/discover) e negociação de sessão stateful (initialize); o handler server/discover em crates/arkhe-ai-mcp/src/rpc.rs permanece postergado para a segunda etapa em modo fail-closed, sem conceder ArkheAuthority."
+        "rationale_pt_br": "A revisão MCP 2026-07-28 registra a dualidade entre descoberta stateless (server/discover) e negociação de sessão stateful (initialize); o handler server/discover em crates/arkhe-ai-mcp/src/rpc.rs está implementado e ativo (IMPLEMENTED_ACTIVE) em modo fail-closed, coerente com supported_protocol_eras, sem conceder ArkheAuthority."
       },
       "roots_deprecation": {
         "primitive": "Roots",

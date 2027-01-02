@@ -755,13 +755,14 @@
     "contract_ref": "docs/contracts/ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft.json",
     "rpc_source_ref": "crates/arkhe-ai-mcp/src/rpc.rs",
     "currently_implemented_protocol_versions": [
+      "2026-07-28",
       "2025-03-26",
       "2024-11-05"
     ],
     "handshake_duality": {
       "stateless_discovery_method": "server/discover",
       "stateful_handshake_method": "initialize",
-      "server_discover_handler_status": "DEFERRED_STAGE_2",
+      "server_discover_handler_status": "IMPLEMENTED_ACTIVE",
       "initialize_handler_status": "IMPLEMENTED_LEGACY_COMPAT",
       "discovery_grants_arkhe_authority": false
     },
@@ -785,9 +786,9 @@
       {
         "id": "P10-MCP-2026-01",
         "category": "mcp_handshake_duality",
-        "statement_pt_br": "Na revisão MCP 2026-07-28, a dualidade entre descoberta stateless (server/discover) e handshake stateful (initialize) é registrada normativamente com server/discover postergado para a segunda etapa (DEFERRED_STAGE_2) em crates/arkhe-ai-mcp/src/rpc.rs, sem conceder ArkheAuthority.",
-        "fail_closed_criterion": "Qualquer omissão da dualidade server/discover vs. initialize, marcação prematura de server/discover como implementado antes da etapa 2 ou promoção de descoberta a autoridade falha fechado.",
-        "expected_outcome": "DEFERRED_STAGE_2_FAIL_CLOSED",
+        "statement_pt_br": "Na revisão MCP 2026-07-28, a dualidade entre descoberta stateless (server/discover) e handshake stateful (initialize) é registrada normativamente com server/discover ativo (IMPLEMENTED_ACTIVE) em crates/arkhe-ai-mcp/src/rpc.rs e coerente com supported_protocol_eras, sem conceder ArkheAuthority.",
+        "fail_closed_criterion": "Qualquer omissão da dualidade server/discover vs. initialize, divergência entre supported_protocol_eras e currently_implemented_protocol_versions, status diferente de IMPLEMENTED_ACTIVE ou promoção de descoberta a autoridade falha fechado.",
+        "expected_outcome": "IMPLEMENTED_ACTIVE_FAIL_CLOSED",
         "enforcement_target": "crates/arkhe-usf/tests/aos_ucf_boundary_contracts_test.rs"
       },
       {

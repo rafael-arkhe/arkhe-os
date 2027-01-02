@@ -34,6 +34,7 @@
     "asfc_alignment": {
       "contract_id": "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1",
       "short_id": "ASFC-v0.1",
+      "delta_id": "RA-01.2",
       "schema_path": "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
       "schema_id": "https://arkhe.computer/schemas/aos/v0.1/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
       "relation": "READ_ONLY_ALIGNMENT",
@@ -41,6 +42,7 @@
       "asfc_epistemic_status": "SPECIFIED_DRAFT",
       "asfc_implementation_status": "IMPLEMENTATION_NOT_AUTHORIZED",
       "asfc_freeze_status": "FREEZE_NOT_AUTHORIZED",
+      "CROSS_CONTRACT_SEMANTIC_CONSISTENCY": "NOT_ESTABLISHED",
       "aligned_mappings": [
         {
           "ucf_invariant": "UCF-I31",
@@ -60,7 +62,25 @@
           "asfc_section": "ASFC-05",
           "semantics": "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE; NO_BLIND_RETRY"
         }
-      ]
+      ],
+      "mappings": {
+        "generation_fencing": {
+          "ucf_invariant": "UCF-I31",
+          "asfc_section": "ASFC-04",
+          "asfc_construct": "ExecutionFence",
+          "stale_token_rule": "TOKEN_GENERATION < TARGET_MAX_GENERATION => REJECT",
+          "fencing_semantics_lock": "FENCING != ROLLBACK"
+        },
+        "idempotency_source_policy": {
+          "ucf_invariant": "UCF-I32",
+          "intent_policies": [
+            "NO_BLIND_RETRY",
+            "OUTCOME_UNCONFIRMED"
+          ],
+          "asfc_section": "ASFC-05",
+          "unknown_effect_rule": "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE"
+        }
+      }
     }
   },
   "type": "object",

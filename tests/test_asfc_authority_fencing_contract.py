@@ -612,3 +612,111 @@ def test_asfc_traceability_matrix_links_aos_intent_001_readonly_ucf_i31_i32() ->
         bool(_validate_asfc_record(schema, extra_ucf_field)),
         "Campo adicional em UcfBoundaryContractRef deve ser rejeitado por additionalProperties: false",
     )
+
+
+def test_asfc_ucf_intent_bilateral_readonly_link_preserves_locks() -> None:
+    """Guarda consumidora sob python3 -O: vínculo bilateral somente-leitura ASFC-v0.1 <-> AOS-INTENT-001."""
+    schema = _load_schema()
+    meta = schema.get("x-arkhe-contract", {})
+
+    # 1. Travas epistêmicas preservadas sem promoção.
+    locks = meta.get("epistemic_locks", {})
+    _require(
+        locks.get("epistemic_status") == "SPECIFIED_DRAFT",
+        f"epistemic_status deve permanecer SPECIFIED_DRAFT: {locks!r}",
+    )
+    _require(
+        locks.get("CROSS_CONTRACT_SEMANTIC_CONSISTENCY") == "NOT_ESTABLISHED",
+        f"CROSS_CONTRACT_SEMANTIC_CONSISTENCY deve permanecer NOT_ESTABLISHED: {locks!r}",
+    )
+    _require(
+        locks.get("FORMAL_VERIFICATION") == "NOT_PERFORMED",
+        f"FORMAL_VERIFICATION deve permanecer NOT_PERFORMED: {locks!r}",
+    )
+    _require(
+        locks.get("IMPLEMENTATION") == "NOT_AUTHORIZED",
+        f"IMPLEMENTATION deve permanecer NOT_AUTHORIZED: {locks!r}",
+    )
+    _require(
+        locks.get("FREEZE") == "NOT_AUTHORIZED",
+        f"FREEZE deve permanecer NOT_AUTHORIZED: {locks!r}",
+    )
+
+    # 2. Matriz RA-01.2 preserva gate_g0_mutation_allowed is False e referencia AOS-INTENT-001 (UCF-I31, UCF-I32).
+    matrix = meta.get("ra_01_2_traceability_matrix", {})
+    _require(
+        matrix.get("gate_g0_mutation_allowed") is False,
+        "ra_01_2_traceability_matrix.gate_g0_mutation_allowed deve ser estritamente False",
+    )
+    gate_g0_ids = [
+        item.get("contract_id")
+        for item in matrix.get("gate_g0_contracts_readonly", [])
+        if isinstance(item, dict)
+    ]
+    _require(
+        gate_g0_ids == list(EXPECTED_GATE_G0_REFS.keys()),
+        f"gate_g0_contracts_readonly não pode ser alterado: {gate_g0_ids!r}",
+    )
+
+    ucf_boundary = matrix.get("ucf_boundary_contracts_readonly", [])
+    _require(
+        isinstance(ucf_boundary, list) and len(ucf_boundary) >= 1,
+        "ra_01_2_traceability_matrix deve declarar ucf_boundary_contracts_readonly",
+    )
+    intent_entries = [
+        entry
+        for entry in ucf_boundary
+        if isinstance(entry, dict) and entry.get("contract_id") == "AOS-INTENT-001"
+    ]
+    _require(
+        len(intent_entries) == 1,
+        f"AOS-INTENT-001 deve aparecer exatamente uma vez em ucf_boundary_contracts_readonly: {ucf_boundary!r}",
+    )
+    intent_entry = intent_entries[0]
+
+    expected_intent_path = "docs/contracts/AOS-INTENT-001.schema.json"
+    expected_intent_id = "https://arkhe.computer/schemas/aos/v1/AOS-INTENT-001.schema.json"
+    _require(
+        intent_entry.get("schema_path") == expected_intent_path,
+        f"schema_path inesperado para AOS-INTENT-001: {intent_entry.get('schema_path')!r}",
+    )
+    _require(
+        intent_entry.get("schema_id") == expected_intent_id,
+        f"schema_id inesperado para AOS-INTENT-001: {intent_entry.get('schema_id')!r}",
+    )
+    _require(
+        intent_entry.get("relation") == "READ_ONLY_REFERENCE",
+        f"relation de AOS-INTENT-001 deve ser READ_ONLY_REFERENCE: {intent_entry.get('relation')!r}",
+    )
+    _require(
+        {"UCF-I31", "UCF-I32"}.issubset(set(intent_entry.get("aligned_invariants", []))),
+        f"AOS-INTENT-001 deve referenciar UCF-I31 e UCF-I32: {intent_entry.get('aligned_invariants')!r}",
+    )
+    _require(
+        {"ASFC-04", "ASFC-05"}.issubset(set(intent_entry.get("covered_sections", []))),
+        f"AOS-INTENT-001 deve cobrir ASFC-04 e ASFC-05: {intent_entry.get('covered_sections')!r}",
+    )
+
+    # 3. Vínculo bilateral reverso em docs/contracts/AOS-INTENT-001.schema.json.
+    intent_path = REPO_ROOT / expected_intent_path
+    _require(intent_path.is_file(), f"Schema {expected_intent_path} ausente")
+    intent_schema = json.loads(intent_path.read_text(encoding="utf-8"))
+    Draft202012Validator.check_schema(intent_schema)
+    _require(
+        intent_schema.get("$id") == expected_intent_id,
+        f"$id de AOS-INTENT-001 divergente: {intent_schema.get('$id')!r}",
+    )
+    intent_meta = intent_schema.get("x-aos-contract", {})
+    _require(
+        intent_meta.get("immutable_contract_refs", {}).get("asfc") == EXPECTED_SCHEMA_ID,
+        "AOS-INTENT-001 deve referenciar o $id canônico de ASFC-v0.1 em immutable_contract_refs.asfc",
+    )
+    alignment = intent_meta.get("asfc_alignment", {})
+    _require(
+        alignment.get("relation") == "READ_ONLY_ALIGNMENT",
+        f"asfc_alignment.relation deve ser READ_ONLY_ALIGNMENT: {alignment!r}",
+    )
+    _require(
+        alignment.get("CROSS_CONTRACT_SEMANTIC_CONSISTENCY") == "NOT_ESTABLISHED",
+        f"asfc_alignment deve preservar CROSS_CONTRACT_SEMANTIC_CONSISTENCY = NOT_ESTABLISHED: {alignment!r}",
+    )

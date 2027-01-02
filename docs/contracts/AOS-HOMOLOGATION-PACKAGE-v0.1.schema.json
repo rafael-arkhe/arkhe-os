@@ -253,7 +253,7 @@
       "type": "string",
       "minLength": 1,
       "pattern": ".*\\S.*",
-      "description": "Identificador único e auditável do relatório de homologação."
+      "description": "Identificador único e auditável do relatório de homologação em linha única; qualquer \\n ou \\r (inclusive \\n final) é rejeitado fail-closed."
     },
     "package_status": {
       "type": "object",
@@ -341,13 +341,13 @@
           "type": "string",
           "minLength": 1,
           "pattern": ".*\\S.*",
-          "description": "Identidade do executor que produziu os artefatos submetidos à homologação."
+          "description": "Identidade em linha única do executor que produziu os artefatos submetidos à homologação; qualquer \\n ou \\r (inclusive \\n final) é rejeitado fail-closed."
         },
         "verifier_identity": {
           "type": "string",
           "minLength": 1,
           "pattern": ".*\\S.*",
-          "description": "Identidade do verificador independente do Gate G12 (deve diferir de executor_identity)."
+          "description": "Identidade em linha única do verificador independente do Gate G12 (deve diferir de executor_identity); qualquer \\n ou \\r (inclusive \\n final) é rejeitado fail-closed."
         },
         "self_attestation_allowed": {
           "type": "boolean",

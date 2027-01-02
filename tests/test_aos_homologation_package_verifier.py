@@ -1282,6 +1282,56 @@ def test_asfc_verifier_rejects_snapshot_only_and_stale_generation_fail_closed(
         )
 
 
+@pytest.mark.parametrize("suffix", ["\n", "\r", "\r\n"])
+@pytest.mark.parametrize(
+    "target_field",
+    ["report_id", "executor_identity", "verifier_identity"],
+)
+def test_rejects_trailing_newline_and_cr_in_homologation_identifiers_under_python_o(
+    tmp_path: Path,
+    target_field: str,
+    suffix: str,
+) -> None:
+    """Teste consumidor fail-closed (imune a python3 -O): rejeita \\n/\\r em report_id e identidades G12."""
+    schema, schema_sha = _load_canonical_schema()
+    envelope = verifier.build_self_test_report_fixture(verified=True)
+    if target_field == "report_id":
+        envelope["report_id"] = envelope["report_id"] + suffix
+    else:
+        envelope["independent_verification"][target_field] = (
+            envelope["independent_verification"][target_field] + suffix
+        )
+
+    report = verifier.verify_homologation_report(
+        schema,
+        envelope,
+        schema_path=str(SCHEMA_PATH),
+        schema_sha256=schema_sha,
+    )
+    _require(
+        report.passed is False and report.status == "REJECTED_FAIL_CLOSED",
+        f"{target_field} com {suffix!r} foi aceito indevidamente: {report!r}",
+    )
+    _require(
+        "SCHEMA_VALIDATION_FAILED" in _violation_codes(report),
+        f"código SCHEMA_VALIDATION_FAILED ausente para {target_field} com {suffix!r}: "
+        f"{_violation_codes(report)!r}",
+    )
+
+    bad_path = tmp_path / f"hom_{target_field}_{len(suffix)}.json"
+    bad_path.write_text(json.dumps(envelope, indent=2), encoding="utf-8")
+    proc = _run_cli_optimized("--report", str(bad_path), "--json")
+    _require(
+        proc.returncode == 1,
+        f"CLI sob python3 -O aceitou {target_field} com {suffix!r}: {proc.stdout}",
+    )
+    cli_payload = json.loads(proc.stdout)
+    _require(
+        cli_payload.get("passed") is False,
+        f"CLI retornou passed!=False para {target_field} com {suffix!r}",
+    )
+
+
 def test_read_only_contract_references_asfc_and_ersc_fail_closed(tmp_path: Path) -> None:
     """Teste consumidor fail-closed: valida integridade de ASFC-v0.1 e ERSC-v0.1 no pacote de homologação."""
     schema, _ = _load_canonical_schema()

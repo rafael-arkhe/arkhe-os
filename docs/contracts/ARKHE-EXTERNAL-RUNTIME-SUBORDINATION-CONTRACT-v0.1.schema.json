@@ -53,7 +53,8 @@
     },
     "format_policy": {
       "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
-      "draft_2020_12_annotation_trap_mitigated": true
+      "draft_2020_12_annotation_trap_mitigated": true,
+      "single_line_no_crlf_policy": "REJECT_LF_CR_AND_TRAILING_NEWLINE_WITH_END_OF_STRING_ANCHOR"
     },
     "invariants": [
       "ERSC-I01-EXTERNAL-RUNTIME-NEVER-AUTHORITY-SOURCE",
@@ -566,18 +567,18 @@
       "minLength": 1,
       "maxLength": 128,
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$",
-      "description": "Identificador determinístico ASCII sem espaços."
+      "description": "Identificador determinístico ASCII em linha única sem espaços; qualquer \\n ou \\r (inclusive \\n final) é rejeitado fail-closed pelos verificadores (âncora \\Z)."
     },
     "PrefixedDigest": {
       "type": "string",
       "pattern": "^(sha256|blake3):[0-9a-f]{64}$",
-      "description": "Digest criptográfico SHA-256 ou BLAKE3 em minúsculas com prefixo explícito."
+      "description": "Digest criptográfico SHA-256 ou BLAKE3 em minúsculas com prefixo explícito em linha única; qualquer \\n ou \\r (inclusive \\n final) é rejeitado fail-closed pelos verificadores (âncora \\Z)."
     },
     "UtcTimestamp": {
       "type": "string",
       "format": "date-time",
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$",
-      "description": "Timestamp UTC em formato RFC 3339 estrito terminado em Z."
+      "description": "Timestamp UTC em formato RFC 3339 estrito terminado em Z em linha única (sem \\n ou \\r)."
     },
     "RuntimeProfileId": {
       "type": "string",

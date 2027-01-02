@@ -21,6 +21,7 @@ import argparse
 import copy
 import hashlib
 import json
+import math
 import re
 import sys
 import time
@@ -2656,18 +2657,65 @@ def loads_strict_json_object(
             f"Constante numérica JSON não finita {token!r} proibida em {source_label}.",
         )
 
+    def _parse_finite_float(token: str) -> float:
+        value = float(token)
+        if not math.isfinite(value):
+            raise LayerCRejectionError(
+                invariant_id,
+                error_code or "ERR_JSON_NON_FINITE_CONSTANT",
+                f"Overflow IEEE-754 ou número JSON não finito {token!r} proibido em {source_label}.",
+            )
+        return value
+
+    def _reject_utf8_surrogates_iterative(root: Any) -> None:
+        stack: list[Any] = [root]
+        while stack:
+            current = stack.pop()
+            if isinstance(current, str):
+                try:
+                    current.encode("utf-8")
+                except UnicodeEncodeError as exc:
+                    raise LayerCRejectionError(
+                        invariant_id,
+                        error_code or "ERR_JSON_UTF8_SURROGATE",
+                        f"Surrogate UTF-8 proibido detectado em string JSON de {source_label}: {exc}.",
+                    ) from exc
+            elif isinstance(current, dict):
+                stack.extend(current.keys())
+                stack.extend(current.values())
+            elif isinstance(current, list):
+                stack.extend(current)
+
+    if not isinstance(raw_text, str):
+        raise LayerCRejectionError(
+            invariant_id,
+            error_code or "ERR_JSON_INVALID_SYNTAX",
+            f"Entrada JSON deve ser str em {source_label}.",
+        )
+    try:
+        raw_text.encode("utf-8", errors="strict")
+    except UnicodeEncodeError as exc:
+        raise LayerCRejectionError(
+            invariant_id,
+            error_code or "ERR_JSON_UTF8_SURROGATE",
+            f"Surrogate UTF-8 proibido detectado em entrada JSON de {source_label}: {exc}.",
+        ) from exc
+
     try:
         parsed = json.loads(
             raw_text,
             object_pairs_hook=_reject_duplicate_or_nfc_colliding_keys,
             parse_constant=_reject_non_finite_constant,
+            parse_float=_parse_finite_float,
         )
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, RecursionError) as exc:
         raise LayerCRejectionError(
             invariant_id,
             error_code or "ERR_JSON_INVALID_SYNTAX",
             f"JSON inválido em {source_label}: {exc}.",
         ) from exc
+
+    _reject_utf8_surrogates_iterative(parsed)
 
     if not isinstance(parsed, dict):
         raise LayerCRejectionError(

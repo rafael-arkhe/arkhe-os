@@ -23,11 +23,13 @@ import argparse
 import hashlib
 import importlib.util
 import json
+import math
 import platform
 import re
 import struct
 import subprocess
 import sys
+import unicodedata
 import unittest
 from pathlib import Path
 from typing import Any
@@ -612,22 +614,74 @@ def _reject_non_finite_constant(token: str) -> Any:
     )
 
 
+def _parse_finite_float(token: str) -> float:
+    value = float(token)
+    if not math.isfinite(value):
+        fail(
+            "REJECTED_NON_FINITE_NUMBER",
+            f"overflow IEEE-754 ou número não finito proibido em JSON: {token!r}",
+        )
+    return value
+
+
 def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     out: dict[str, Any] = {}
+    seen_nfc: dict[str, str] = {}
     for key, value in pairs:
         if key in out:
             fail("REJECTED_DUPLICATE_KEY", f"chave duplicada em JSON: '{key}'")
+        nfc_key = unicodedata.normalize("NFC", key)
+        if nfc_key in seen_nfc:
+            fail(
+                "REJECTED_NFC_KEY_COLLISION",
+                f"colisão Unicode NFC entre chaves JSON: {seen_nfc[nfc_key]!r} e {key!r}",
+            )
+        seen_nfc[nfc_key] = key
         out[key] = value
     return out
 
 
+def _reject_utf8_surrogates_iterative(root: Any) -> None:
+    stack: list[Any] = [root]
+    while stack:
+        current = stack.pop()
+        if isinstance(current, str):
+            try:
+                current.encode("utf-8")
+            except UnicodeEncodeError as exc:
+                fail(
+                    "REJECTED_UTF8_SURROGATE",
+                    f"surrogate UTF-8 proibido detectado em string JSON: {exc}",
+                )
+        elif isinstance(current, dict):
+            stack.extend(current.keys())
+            stack.extend(current.values())
+        elif isinstance(current, list):
+            stack.extend(current)
+
+
 def _loads_strict_json(raw: str) -> Any:
-    """Decodifica JSON estrito rejeitando chaves duplicadas e NaN/Infinity/-Infinity."""
-    return json.loads(
-        raw,
-        object_pairs_hook=_reject_duplicate_keys,
-        parse_constant=_reject_non_finite_constant,
-    )
+    """Decodifica JSON estrito AACA/F0.1 (duplicatas, NFC, não-finitos/overflow e surrogates UTF-8)."""
+    if not isinstance(raw, str):
+        fail("REJECTED_INVALID_JSON", "entrada JSON deve ser str")
+    try:
+        raw.encode("utf-8", errors="strict")
+    except UnicodeEncodeError as exc:
+        fail(
+            "REJECTED_UTF8_SURROGATE",
+            f"surrogate UTF-8 proibido detectado em entrada JSON: {exc}",
+        )
+    try:
+        parsed = json.loads(
+            raw,
+            object_pairs_hook=_reject_duplicate_keys,
+            parse_constant=_reject_non_finite_constant,
+            parse_float=_parse_finite_float,
+        )
+    except (json.JSONDecodeError, RecursionError) as exc:
+        fail("REJECTED_INVALID_JSON", f"JSON inválido: {exc}")
+    _reject_utf8_surrogates_iterative(parsed)
+    return parsed
 
 
 def _detect_rustc_version(repo_root: Path) -> str:
@@ -2102,7 +2156,7 @@ class TestPolyglotCborAndArkheIpcCorpusConformance(unittest.TestCase):
     def test_arkheipc_revoked_header_lengths_and_oversized_payload_rejected(self) -> None:
         repo_root = Path(__file__).resolve().parent.parent
         nfc_engine = _load_ucd_18_nfc_engine(repo_root)
-        corpus = json.loads(
+        corpus = _loads_strict_json(
             (repo_root / "docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1.json").read_text(
                 encoding="utf-8"
             )

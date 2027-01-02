@@ -1776,7 +1776,8 @@ def validate_threat_matrix_and_fixtures(
                 )
             )
             continue
-        # Defesa anti-quebra de linha (paridade G3): rejeita \n/\r em todos os 9 fixtures
+        # Paridade Gate G3 (Python jsonschema vs. Ajv2020): bloqueia quebras de linha (\n/\r)
+        # em payloads de fixtures, pois `$` em Python re aceita `\n` final.
         line_break_paths = _find_disallowed_line_break_paths(payload)
         if line_break_paths:
             violations.append(
@@ -1785,6 +1786,22 @@ def validate_threat_matrix_and_fixtures(
                     f"{fid}: quebra de linha (\\n/\\r) proibida em {line_break_paths[0]}",
                 )
             )
+        # Camada 3 (EX-I03 / DEP-T08): valida created_at (e migrated_at opcional) contra calendário real UTC
+        try:
+            _validate_ex_i03_real_calendar_utc(payload.get("created_at"))
+        except BiomedicalVerifierError as exc:
+            violations.append(Violation(exc.code, f"{fid}: {exc.message}"))
+        migration_record = payload.get("cou_migration_record")
+        if isinstance(migration_record, dict) and "migrated_at" in migration_record:
+            try:
+                _validate_ex_i03_real_calendar_utc(migration_record.get("migrated_at"))
+            except BiomedicalVerifierError as exc:
+                violations.append(
+                    Violation(
+                        exc.code,
+                        f"{fid}: cou_migration_record.migrated_at: {exc.message}",
+                    )
+                )
         # Defesa anti-digest laundering (DEP-I05/F05): recálculo JCS/SHA-256 real em cada fixture
         digest_state = payload.get("digest_verification_state")
         if digest_state == "DIGEST_MISMATCH":
@@ -1824,10 +1841,6 @@ def validate_threat_matrix_and_fixtures(
                         f"{fid} deveria passar no COU schema v0.2, mas falhou: {l1_errors[0].message}",
                     )
                 )
-            try:
-                _validate_ex_i03_real_calendar_utc(payload.get("created_at"))
-            except BiomedicalVerifierError as exc:
-                violations.append(Violation(exc.code, f"{fid}: {exc.message}"))
         elif fid == "DD-NEG-001":
             # F01: DD-NEG-001 isola exclusivamente a omissão do código universal DNP-06 (PR #854)
             if not l1_errors:
@@ -1857,10 +1870,6 @@ def validate_threat_matrix_and_fixtures(
                             f"{repaired_l1_errors[0].message}",
                         )
                     )
-                try:
-                    _validate_ex_i03_real_calendar_utc(repaired.get("created_at"))
-                except BiomedicalVerifierError as exc:
-                    violations.append(Violation(exc.code, f"{fid} (reparado): {exc.message}"))
         else:
             if not l1_errors:
                 violations.append(
@@ -2775,11 +2784,11 @@ def run_self_test(
             else f"esperado THREAT_FIXTURE_DIGEST_LAUNDERING, obtido {dl_codes}",
         )
 
-        # Caso negativo: trailing \n em DD-POS-001 rejeitado por validate_threat_matrix_and_fixtures
+        # Caso negativo Gate G3: trailing \n em cou_id de DD-POS-001 (com digest recalculado)
         tampered_nl = copy.deepcopy(threat_fixtures)
-        dd_pos_nl = tampered_nl["fixtures"][0]["cou_payload"]
-        dd_pos_nl["cou_id"] = f"{dd_pos_nl['cou_id']}\n"
-        dd_pos_nl["cou_digest"] = compute_cou_digest(dd_pos_nl)
+        nl_payload = tampered_nl["fixtures"][0]["cou_payload"]
+        nl_payload["cou_id"] = f"{nl_payload['cou_id']}\n"
+        nl_payload["cou_digest"] = compute_cou_digest(nl_payload)
         nl_codes = [
             e.code
             for e in validate_threat_matrix_and_fixtures(threat_matrix, tampered_nl, cou_validator)
@@ -2793,11 +2802,11 @@ def run_self_test(
             else f"esperado THREAT_FIXTURE_DISALLOWED_LINE_BREAK, obtido {nl_codes}",
         )
 
-        # Caso negativo: data calendárica impossível 2026-02-31 em DD-POS-001 (EX-I03)
+        # Caso negativo EX-I03 / DEP-T08: data calendárica impossível em DD-POS-001 (com digest recalculado)
         tampered_cal = copy.deepcopy(threat_fixtures)
-        dd_pos_cal = tampered_cal["fixtures"][0]["cou_payload"]
-        dd_pos_cal["created_at"] = "2026-02-31T09:10:00.123456789Z"
-        dd_pos_cal["cou_digest"] = compute_cou_digest(dd_pos_cal)
+        cal_payload = tampered_cal["fixtures"][0]["cou_payload"]
+        cal_payload["created_at"] = "2026-02-31T09:10:00.123456789Z"
+        cal_payload["cou_digest"] = compute_cou_digest(cal_payload)
         cal_codes = [
             e.code
             for e in validate_threat_matrix_and_fixtures(threat_matrix, tampered_cal, cou_validator)

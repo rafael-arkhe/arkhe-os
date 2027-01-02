@@ -23,17 +23,38 @@ Valida diretamente do disco:
 from __future__ import annotations
 
 import copy
+import importlib.util
 import json
 import re
 import shutil
-from datetime import datetime
+import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
-from jsonschema import Draft202012Validator, FormatChecker
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import FormatError
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+VERIFIER_CLI_PATH = REPO_ROOT / "tools/scripts/verify_arkhe_linux_contracts.py"
+
+
+def _load_arkhe_linux_verifier_module() -> Any:
+    """Importa dinamicamente o SSOT `tools/scripts/verify_arkhe_linux_contracts.py`."""
+    existing = sys.modules.get("verify_arkhe_linux_contracts")
+    if existing is not None:
+        return existing
+    spec = importlib.util.spec_from_file_location("verify_arkhe_linux_contracts", VERIFIER_CLI_PATH)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"FAIL_CLOSED: não foi possível carregar {VERIFIER_CLI_PATH}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["verify_arkhe_linux_contracts"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+_ARKHE_LINUX_VERIFIER = _load_arkhe_linux_verifier_module()
+_build_utc_format_checker = _ARKHE_LINUX_VERIFIER._build_utc_format_checker
 REMOVED_UMBRELLA_SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-LINUX-DNS-SCHEMAS-v0.1.schema.json")
 
 SCHEMA_PATHS: dict[str, Path] = {
@@ -189,7 +210,6 @@ ALL_37_VALIDATION_TEST_IDS: tuple[str, ...] = tuple(
     f"DNS-IM-AT-{i:03d}" for i in range(0, 25)
 ) + tuple(f"DNS-IM-NT-{i:03d}" for i in range(1, 13))
 
-UTC_ISO_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z$")
 SAMPLE_SHA256_A = "a" * 64
 SAMPLE_SHA256_B = "b" * 64
 
@@ -277,28 +297,12 @@ def _extract_marked_table_rows(content: str, block_name: str) -> list[list[str]]
     return rows
 
 
-def _build_format_checker() -> FormatChecker:
-    """Constrói FormatChecker com validação estrita de date-time UTC (RFC 3339)."""
-    checker = FormatChecker()
-
-    @checker.checks("date-time", ValueError)
-    def _check_strict_utc_datetime(value: object) -> bool:
-        if not isinstance(value, str):
-            return True
-        if not UTC_ISO_RE.match(value):
-            raise ValueError(f"timestamp UTC ISO-8601 inválido: {value!r}")
-        datetime.fromisoformat(value.replace("Z", "+00:00"))
-        return True
-
-    return checker
-
-
 def _build_schema_validator(
     schemas: dict[str, dict[str, Any]],
     schema_key: str,
 ) -> Draft202012Validator:
     """Constrói Draft202012Validator para um dos 3 arquivos JSON Schema individuais."""
-    return Draft202012Validator(schemas[schema_key], format_checker=_build_format_checker())
+    return Draft202012Validator(schemas[schema_key], format_checker=_build_utc_format_checker())
 
 
 def _assert_all_object_schemas_closed(node: Any, path: str = "$") -> None:
@@ -1192,3 +1196,28 @@ def test_dns_markdown_contracts_reference_consolidated_schemas(tmp_path: Path) -
         schema_path.write_text(original.replace(md_name, "REMOVED_MD_REF.md"), encoding="utf-8")
         with pytest.raises(ValueError, match="FAIL_CLOSED"):
             validate_dns_bidirectional_schema_references(case_dir)
+
+
+def test_dns_parity_utc_format_checker_delegates_to_ssot_and_rejects_trailing_newline() -> None:
+    """Garante delegação de `_build_utc_format_checker` ao SSOT e rejeição de `\\n` final."""
+    assert _build_utc_format_checker is _ARKHE_LINUX_VERIFIER._build_utc_format_checker
+
+    schemas = {key: _load_strict_json(REPO_ROOT / rel)[1] for key, rel in SCHEMA_PATHS.items()}
+    validator = _build_schema_validator(schemas, "DNSValidationManifest")
+    assert validator.format_checker is not None
+
+    validator.format_checker.check("2026-12-30T10:00:00Z", "date-time")
+    validator.format_checker.check("2026-12-30T10:00:00.123456Z", "date-time")
+    with pytest.raises(FormatError):
+        validator.format_checker.check("2026-12-30T10:00:00Z\n", "date-time")
+    with pytest.raises(FormatError):
+        validator.format_checker.check("2026-12-30T10:00:00.123456Z\n", "date-time")
+
+
+def test_format_checker_rejects_utc_datetime_trailing_newline() -> None:
+    """Rejeita timestamp UTC ISO-8601 com quebra de linha final em _build_utc_format_checker()."""
+    checker = _build_utc_format_checker()
+    checker.check("2027-01-02T12:00:00Z", "date-time")
+    for invalid_timestamp in ("2027-01-02T12:00:00Z\n", "2027-01-02T12:00:00Z\r\n"):
+        with pytest.raises(FormatError):
+            checker.check(invalid_timestamp, "date-time")

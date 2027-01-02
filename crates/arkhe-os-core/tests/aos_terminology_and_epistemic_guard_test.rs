@@ -526,7 +526,6 @@ struct AsiReconciliationMatrix {
     taxonomy: Vec<String>,
     lineage_budget_policy: AsiLineageBudgetPolicy,
     cross_loop_boundary: AsiCrossLoopBoundary,
-    pqc_transition_policy: AsiPqcTransitionPolicy,
     #[serde(default)]
     read_only_contract_references: Option<Value>,
     invariants: Vec<AsiInvariantEntry>,
@@ -574,21 +573,6 @@ struct AsiCrossLoopBoundary {
     modules: Vec<String>,
     open_issue_ref: String,
     non_overlap_rule: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct AsiPqcTransitionPolicy {
-    policy_id: String,
-    schema_id: String,
-    access_mode: String,
-    cutoff_date: String,
-    ed25519_deprecated_until: String,
-    ed25519_post_cutoff_sign_status: String,
-    ed25519_post_cutoff_verify_mode: String,
-    ed25519_post_cutoff_verify_requirement: String,
-    target_profiles: Vec<String>,
-    core_contract_mutation_permitted: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -831,46 +815,55 @@ fn validate_asi_reconciliation(
         );
     }
 
-    if matrix.pqc_transition_policy.policy_id != "AOS-PQC-TRANSITION-POLICY-v0.1"
-        || matrix.pqc_transition_policy.schema_id
-            != "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
-        || matrix.pqc_transition_policy.access_mode != "READ_ONLY"
-        || matrix.pqc_transition_policy.cutoff_date != "2028-01-01"
-        || matrix.pqc_transition_policy.ed25519_deprecated_until != "2027-12-31"
-        || matrix.pqc_transition_policy.ed25519_post_cutoff_sign_status != "disallowed"
-        || matrix.pqc_transition_policy.ed25519_post_cutoff_verify_mode != "legacy-use"
-        || matrix
-            .pqc_transition_policy
-            .ed25519_post_cutoff_verify_requirement
-            != "legacy-provenance"
-        || matrix.pqc_transition_policy.target_profiles
-            != vec![
-                "HYBRID_ED25519_ML_DSA_65".to_string(),
-                "ML_DSA_65".to_string(),
-            ]
-        || matrix
-            .pqc_transition_policy
-            .core_contract_mutation_permitted
-    {
-        return Err(
-            "vínculo read-only pqc_transition_policy (AOS-PQC-TRANSITION-POLICY-v0.1 / 2028-01-01) ausente ou divergente na matriz ASI"
-                .to_string(),
-        );
-    }
-
     if matrix
         .read_only_contract_references
         .as_ref()
         .is_none_or(|refs| {
             refs.pointer("/asfc_v0_1/short_id").and_then(Value::as_str) != Some("ASFC-v0.1")
                 || refs
+                    .pointer("/aos_pqc_transition_policy_v0_1/contract_id")
+                    .and_then(Value::as_str)
+                    != Some("AOS-PQC-TRANSITION-POLICY-v0.1")
+                || refs
+                    .pointer("/aos_pqc_transition_policy_v0_1/schema_id")
+                    .and_then(Value::as_str)
+                    != Some(
+                        "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+                    )
+                || refs
+                    .pointer("/aos_pqc_transition_policy_v0_1/access_mode")
+                    .and_then(Value::as_str)
+                    != Some("READ_ONLY")
+                || refs
                     .pointer("/aos_pqc_transition_policy_v0_1/cutoff_date")
                     .and_then(Value::as_str)
                     != Some("2028-01-01")
+                || refs
+                    .pointer("/aos_pqc_transition_policy_v0_1/ed25519_deprecated_until")
+                    .and_then(Value::as_str)
+                    != Some("2027-12-31")
+                || refs
+                    .pointer("/aos_pqc_transition_policy_v0_1/ed25519_sign_disallowed_from")
+                    .and_then(Value::as_str)
+                    != Some("2028-01-01")
+                || refs
+                    .pointer("/aos_pqc_transition_policy_v0_1/ed25519_post_cutoff_verify_mode")
+                    .and_then(Value::as_str)
+                    != Some("legacy-use")
+                || refs
+                    .pointer(
+                        "/aos_pqc_transition_policy_v0_1/ed25519_post_cutoff_verify_requirement",
+                    )
+                    .and_then(Value::as_str)
+                    != Some("legacy-provenance")
+                || refs.pointer("/aos_pqc_transition_policy_v0_1/signature_profiles")
+                    != Some(&json!(["ED25519", "HYBRID_ED25519_ML_DSA_65", "ML_DSA_65"]))
+                || refs.pointer("/aos_pqc_transition_policy_v0_1/post_cutoff_target_profiles")
+                    != Some(&json!(["HYBRID_ED25519_ML_DSA_65", "ML_DSA_65"]))
         })
     {
         return Err(
-            "read_only_contract_references (ASFC-v0.1 e AOS-PQC-TRANSITION-POLICY-v0.1) ausente ou inconsistente na matriz ASI"
+            "read_only_contract_references (ASFC-v0.1 e AOS-PQC-TRANSITION-POLICY-v0.1 SSOT) ausente ou inconsistente na matriz ASI"
                 .to_string(),
         );
     }
@@ -1433,17 +1426,34 @@ fn validate_asi_control_conformance_artifacts(root: &Path) -> Result<Value, Stri
                 .to_string(),
         );
     }
+    for dup_key in [
+        "pqc_transition_policy",
+        "pqc_transition_policy_ref",
+        "pqc_transition_policy_schema_id",
+        "pqc_cutoff_date",
+        "pqc_signature_profiles",
+        "pqc_post_cutoff_target_profiles",
+    ] {
+        if schema
+            .pointer(&format!("/x-aos-contract/{dup_key}"))
+            .is_some()
+        {
+            return Err(format!(
+                "violação B-ASI-02: chave PQC duplicada `{dup_key}` proibida fora do SSOT read_only_contract_references.aos_pqc_transition_policy_v0_1"
+            ));
+        }
+    }
     if schema
-        .pointer("/x-aos-contract/pqc_transition_policy")
+        .pointer("/x-aos-contract/read_only_contract_references/aos_pqc_transition_policy_v0_1/contract_id")
         .and_then(Value::as_str)
         != Some("AOS-PQC-TRANSITION-POLICY-v0.1")
         || schema
-            .pointer("/x-aos-contract/pqc_cutoff_date")
+            .pointer("/x-aos-contract/read_only_contract_references/aos_pqc_transition_policy_v0_1/cutoff_date")
             .and_then(Value::as_str)
             != Some("2028-01-01")
     {
         return Err(
-            "violação B-ASI-02: vínculo PQC AOS-PQC-TRANSITION-POLICY-v0.1 / 2028-01-01 ausente no schema de conformidade ASI"
+            "violação B-ASI-02: vínculo PQC SSOT AOS-PQC-TRANSITION-POLICY-v0.1 / 2028-01-01 ausente no schema de conformidade ASI"
                 .to_string(),
         );
     }

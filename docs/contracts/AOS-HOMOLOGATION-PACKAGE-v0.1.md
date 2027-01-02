@@ -55,6 +55,17 @@ Este documento consolida o pacote normativo **`AOS-HOMOLOGATION-PACKAGE`** em `r
 - **Onda 4 — `AOS-FS-001` (`G6`):** `AOS-FX-029`, `AOS-FX-030`, `AOS-FX-031`, `AOS-FX-032`, `AOS-FX-033`, `AOS-FX-034`.
 - **Onda 4 — `AOS-EVIDENCE-001` (`G6`, `G11–G12`):** `AOS-FX-035`, `AOS-FX-036`, `AOS-FX-037`, `AOS-FX-038`, `AOS-FX-039`, `AOS-FX-040`.
 
+### 2.2 Referências Somente-Leitura (`read_only_contract_references`) — `ASFC-v0.1` e `ERSC-v0.1`
+
+Além dos 11 contratos fechados do pacote, o bloco `x-aos-contract.read_only_contract_references` de `docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json` registra referências estritamente somente-leitura (`relation = READ_ONLY_REFERENCE`, `gate_g0_mutation_allowed = false`) para os contratos aditivos de serialização/cercamento de autoridade e subordinação de runtimes externos, sem alterar o Gate `G0` nem promover `HOMOLOGATION = NOT_ESTABLISHED`:
+
+| Contrato (`short_id`) | Identificador Canônico (`contract_id`) | Versão | Schema Fechado (`schema_path`) | `$id` Canônico (`schema_id`) | Escopo e Trava |
+| --- | --- | --- | --- | --- | --- |
+| **`ASFC-v0.1`** (`RA-01.2`) | `ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1` | `0.1.0` | `docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json` | `https://arkhe.computer/schemas/aos/v0.1/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json` | Serialização de autoridade e `ExecutionFence` (`RA-01.2`); `gate_g0_mutation_allowed = false`. |
+| **`ERSC-v0.1`** | `ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1` | `0.1.0` | `docs/contracts/ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1.schema.json` | `https://arkhe.computer/schemas/aos/v0.1/ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1.schema.json` | Subordinação dos 10 perfis de runtimes externos (`Lotes 1–3`) com vínculo PQC `2028-01-01`; `gate_g0_mutation_allowed = false`. |
+
+Essas referências são exclusivamente declarativas e auditáveis em modo somente-leitura: não ampliam os 11 contratos do Gate `G0`, não alteram os 20 critérios `AOS-AC01..AC20` e mantêm integralmente `SPECIFIED_DRAFT`, `IMPLEMENTATION = NOT_AUTHORIZED`, `HOMOLOGATION = NOT_ESTABLISHED` e `FREEZE = NOT_AUTHORIZED` (`FREEZE_NOT_AUTHORIZED`).
+
 ---
 
 ## 3. Níveis de Verificação (`T0–T7`)
@@ -122,6 +133,7 @@ O schema fechado `docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json` (JSO
 2. **Bloqueio de Auto-Atestação no Gate `G12`:** a promoção para `VERIFIED_IN_SCOPE`, `HOMOLOGATION_ESTABLISHED` ou `FREEZE_AUTHORIZED` exige `independent_verification.self_attestation_allowed = false`, `independent_verification.independent_verifier_required = true`, `independent_verification.g12_identity_separation_verified = true`, `independent_verification.reproduction_status = INDEPENDENTLY_REPRODUCED` e verificação semântica estrita `verifier_identity != executor_identity`.
 3. **Preservação de `PREF/PEI`:** todos os relatórios devem manter `pref_pei_is_cryptographic_proof = false`, `pref_pei_is_formal_non_leakage_guarantee = false` e `pref_pei_disclaimer = "PREF/PEI != prova criptográfica ou garantia formal de não-vazamento"`.
 4. **Rejeição Explícita sem Falhas Silenciosas:** todo veredito `REJECTED_FAIL_CLOSED` exige `violation_codes` não vazio; vereditos aprovados exigem `violation_codes` vazio.
+5. **Rejeição de Quebras de Linha (`\n`/`\r`) em Identificadores e Digests:** `report_id`, `independent_verification.executor_identity`, `independent_verification.verifier_identity`, `report_digest`, `evidence_bundle_sha256` e demais digests `sha256:` devem ser strings estritamente em linha única; qualquer `\n` (LF) ou `\r` (CR), inclusive `\n` final, é rejeitado de forma *fail-closed* pelos verificadores (`\Z` em vez de `$`).
 
 ---
 

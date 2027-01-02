@@ -749,23 +749,19 @@ def validate_asfc_serialization_fencing_readonly_ref(
     schema_locks = x_arkhe["epistemic_locks"]
     if (
         not isinstance(epistemic_locks, dict)
-        or epistemic_locks.get("epistemic_status") != schema_locks["epistemic_status"]
+        or epistemic_locks != schema_locks
         or epistemic_locks.get("epistemic_status") != "SPECIFIED_DRAFT"
-        or epistemic_locks.get("CROSS_CONTRACT_SEMANTIC_CONSISTENCY")
-        != schema_locks["CROSS_CONTRACT_SEMANTIC_CONSISTENCY"]
         or epistemic_locks.get("CROSS_CONTRACT_SEMANTIC_CONSISTENCY") != "NOT_ESTABLISHED"
-        or epistemic_locks.get("FORMAL_VERIFICATION") != schema_locks["FORMAL_VERIFICATION"]
         or epistemic_locks.get("FORMAL_VERIFICATION") != "NOT_PERFORMED"
-        or epistemic_locks.get("IMPLEMENTATION") != "IMPLEMENTATION_NOT_AUTHORIZED"
-        or epistemic_locks.get("FREEZE") != schema_locks["FREEZE"]
+        or epistemic_locks.get("IMPLEMENTATION") != "NOT_AUTHORIZED"
         or epistemic_locks.get("FREEZE") != "NOT_AUTHORIZED"
     ):
         raise ValueError(
             "FAIL_CLOSED: travas epistêmicas em aos_asfc_serialization_fencing_ref devem "
-            "preservar epistemic_status=SPECIFIED_DRAFT, "
+            "preservar paridade literal com ASFC-v0.1 (epistemic_status=SPECIFIED_DRAFT, "
             "CROSS_CONTRACT_SEMANTIC_CONSISTENCY=NOT_ESTABLISHED, "
             "FORMAL_VERIFICATION=NOT_PERFORMED, "
-            "IMPLEMENTATION=IMPLEMENTATION_NOT_AUTHORIZED e FREEZE=NOT_AUTHORIZED"
+            "IMPLEMENTATION=NOT_AUTHORIZED e FREEZE=NOT_AUTHORIZED)"
         )
 
     semantics = asfc_ref.get("semantics")
@@ -858,6 +854,14 @@ def test_bridge_consumes_asfc_v01_readonly_and_fails_on_drift(tmp_path: Path) ->
     asfc_schema = load_asfc_schema()
     assert "asfc_v01_ref" not in bridge
     validate_asfc_serialization_fencing_readonly_ref(bridge, asfc_schema)
+    assert (
+        bridge["aos_asfc_serialization_fencing_ref"]["epistemic_locks"]
+        == asfc_schema["x-arkhe-contract"]["epistemic_locks"]
+    )
+    assert (
+        bridge["aos_asfc_serialization_fencing_ref"]["epistemic_locks"]["IMPLEMENTATION"]
+        == "NOT_AUTHORIZED"
+    )
 
     duplicated_ref = copy.deepcopy(bridge)
     duplicated_ref["asfc_v01_ref"] = copy.deepcopy(bridge["aos_asfc_serialization_fencing_ref"])
@@ -913,6 +917,7 @@ def test_bridge_consumes_asfc_v01_readonly_and_fails_on_drift(tmp_path: Path) ->
         ("CROSS_CONTRACT_SEMANTIC_CONSISTENCY", "ESTABLISHED"),
         ("FORMAL_VERIFICATION", "VERIFIED"),
         ("IMPLEMENTATION", "AUTHORIZED"),
+        ("IMPLEMENTATION", "IMPLEMENTATION_NOT_AUTHORIZED"),
         ("FREEZE", "AUTHORIZED"),
     ):
         drifted_locks = copy.deepcopy(bridge)
@@ -929,12 +934,20 @@ def test_bridge_consumes_asfc_v01_readonly_and_fails_on_drift(tmp_path: Path) ->
     with pytest.raises(ValueError, match="SYNCHRONOUS_AUTHORITATIVE"):
         validate_asfc_serialization_fencing_readonly_ref(drifted_plane_map, asfc_schema)
 
+    drifted_impl_lock = copy.deepcopy(bridge)
+    drifted_impl_lock["aos_asfc_serialization_fencing_ref"]["epistemic_locks"]["IMPLEMENTATION"] = (
+        "IMPLEMENTATION_NOT_AUTHORIZED"
+    )
+    with pytest.raises(ValueError, match="IMPLEMENTATION=NOT_AUTHORIZED"):
+        validate_asfc_serialization_fencing_readonly_ref(drifted_impl_lock, asfc_schema)
+
     # Verifica que o CLI SPT-Txn também rejeita fail-closed sob python3 -O quando ASFC-v0.1 deriva
     # ou quando a chave duplicada asfc_v01_ref é reintroduzida.
     script_path = REPO_ROOT / "scripts/verify_android17_spt_txn_and_bridge.py"
     for filename, mutated_payload in (
         ("drifted_asfc_bridge.json", drifted_fencing_schema_id),
         ("duplicated_asfc_bridge.json", duplicated_ref),
+        ("drifted_asfc_impl_lock_bridge.json", drifted_impl_lock),
     ):
         tampered_bridge_path = tmp_path / filename
         tampered_bridge_path.write_text(json.dumps(mutated_payload), encoding="utf-8")
@@ -963,6 +976,24 @@ def test_bridge_consumes_asfc_v01_readonly_and_fails_on_drift(tmp_path: Path) ->
             for code in vec.get("observed_codes", [])
         }
         assert "AND_SPT_BRIDGE_PARITY_MISMATCH" in observed_vector_codes
+
+    # Verifica que --self-test --json sob python3 -O inclui e aprova os vetores negativos ASFC-v0.1
+    clean_self_test = subprocess.run(
+        [sys.executable, "-O", str(script_path), "--self-test", "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert clean_self_test.returncode == 0, clean_self_test.stdout + clean_self_test.stderr
+    clean_report = json.loads(clean_self_test.stdout)
+    assert clean_report.get("passed") is True
+    clean_vectors = {
+        vec["name"]: vec for vec in clean_report.get("self_test_summary", {}).get("vectors", [])
+    }
+    assert "negative_asfc_v01_duplicate_key_coexistence" in clean_vectors
+    assert clean_vectors["negative_asfc_v01_duplicate_key_coexistence"]["passed"] is True
+    assert "negative_asfc_v01_epistemic_lock_drift" in clean_vectors
+    assert clean_vectors["negative_asfc_v01_epistemic_lock_drift"]["passed"] is True
 
 
 # ---------------------------------------------------------------------------
@@ -1455,6 +1486,10 @@ def test_spt_txn_cli_verifier_rejects_degenerate_digest_nonce_and_allow_with_den
         "negative_degenerate_all_zero_arguments_digest",
         "negative_degenerate_all_zero_nonce",
         "negative_allow_with_non_null_denial_reason",
+        "negative_trailing_newline_arguments_digest",
+        "negative_trailing_newline_all_zero_arguments_digest",
+        "negative_trailing_newline_nonce",
+        "negative_trailing_newline_all_zero_nonce",
     ):
         assert expected_vector in vectors_by_name
         assert vectors_by_name[expected_vector]["passed"] is True
@@ -1525,29 +1560,20 @@ def test_spt_txn_cli_verifier_rejects_newlines_and_trailing_newline_all_zero_byp
 
     cases: list[tuple[str, dict[str, Any], str]] = []
 
-    zero_digest_nl = copy.deepcopy(base_payload)
-    zero_digest_nl["arguments_digest"] = f"sha256:{'0' * 64}\n"
-    cases.append(("zero_digest_trailing_lf", zero_digest_nl, "/arguments_digest"))
-
-    zero_nonce_nl = copy.deepcopy(base_payload)
-    zero_nonce_nl["nonce"] = f"{'0' * 32}\n"
-    cases.append(("zero_nonce_trailing_lf", zero_nonce_nl, "/nonce"))
-
-    nonzero_digest_nl = copy.deepcopy(base_payload)
-    nonzero_digest_nl["arguments_digest"] = f"sha256:{'a' * 64}\n"
-    cases.append(("nonzero_digest_trailing_lf", nonzero_digest_nl, "/arguments_digest"))
-
-    nonzero_nonce_nl = copy.deepcopy(base_payload)
-    nonzero_nonce_nl["nonce"] = "0123456789abcdef0123456789abcdef\n"
-    cases.append(("nonzero_nonce_trailing_lf", nonzero_nonce_nl, "/nonce"))
-
-    root_lf = copy.deepcopy(base_payload)
-    root_lf["spt_txn_id"] = "spt-txn-newline-probe-001\n"
-    cases.append(("root_scalar_lf", root_lf, "/spt_txn_id"))
-
-    root_cr = copy.deepcopy(base_payload)
-    root_cr["capability_id"] = "cap-android17-newline\rprobe-001"
-    cases.append(("root_scalar_cr", root_cr, "/capability_id"))
+    for case_name, field_name, bad_value in (
+        ("zero_digest_trailing_lf", "arguments_digest", f"sha256:{'0' * 64}\n"),
+        ("zero_nonce_trailing_lf", "nonce", f"{'0' * 32}\n"),
+        ("nonzero_digest_trailing_lf", "arguments_digest", f"sha256:{'a' * 64}\n"),
+        ("nonzero_digest_trailing_cr", "arguments_digest", f"sha256:{'a' * 64}\r"),
+        ("nonzero_nonce_trailing_lf", "nonce", "0123456789abcdef0123456789abcdef\n"),
+        ("nonzero_nonce_trailing_cr", "nonce", "0123456789abcdef0123456789abcdef\r"),
+        ("root_scalar_lf", "spt_txn_id", "spt-txn-newline-probe-001\n"),
+        ("root_scalar_trailing_cr", "spt_txn_id", "spt-txn-newline-probe-001\r"),
+        ("root_scalar_cr", "capability_id", "cap-android17-newline\rprobe-001"),
+    ):
+        mutated = copy.deepcopy(base_payload)
+        mutated[field_name] = bad_value
+        cases.append((case_name, mutated, f"/{field_name}"))
 
     nested_boot_id_lf = copy.deepcopy(base_payload)
     nested_boot_id_lf["process_start_identity"]["boot_id"] = (
@@ -1570,6 +1596,10 @@ def test_spt_txn_cli_verifier_rejects_newlines_and_trailing_newline_all_zero_byp
     proof_key_crlf = copy.deepcopy(base_payload)
     proof_key_crlf["binding_proof"]["key_id"] = "arkhe-p2-ed25519-k1\r\n"
     cases.append(("proof_key_crlf", proof_key_crlf, "/binding_proof/key_id"))
+
+    proof_value_lf = copy.deepcopy(base_payload)
+    proof_value_lf["binding_proof"]["value"] = "cose-sign1-ed25519-probe\n"
+    cases.append(("proof_value_lf", proof_value_lf, "/binding_proof/value"))
 
     for case_name, mutated_payload, expected_path in cases:
         payload_path = tmp_path / f"spt_{case_name}.json"
@@ -1631,7 +1661,9 @@ def test_spt_txn_cli_verifier_rejects_newlines_and_trailing_newline_all_zero_byp
         vec["name"]: vec for vec in self_test_report.get("self_test_summary", {}).get("vectors", [])
     }
     for expected_vector in (
+        "negative_trailing_newline_arguments_digest",
         "negative_trailing_newline_all_zero_arguments_digest",
+        "negative_trailing_newline_nonce",
         "negative_trailing_newline_all_zero_nonce",
         "negative_crlf_in_textual_scalar_field",
     ):

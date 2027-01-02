@@ -800,3 +800,25 @@ def test_thz_tp_i06_zero_assert_and_no_dollar_anchored_regex_in_validator() -> N
         pytest.fail(
             "THZ-TP-I06 violado: trailing newline deve ser rejeitado por \\A...\\Z + fullmatch"
         )
+
+
+def test_ssot_rejects_reappearance_of_removed_modular_pair() -> None:
+    """Teste consumidor anti-regressão SSOT: falha fechado se o par modular removido reaparecer."""
+    if not (REPO_ROOT / CONTRACT_REL_PATH).is_file():
+        pytest.fail(
+            f"FAIL_CLOSED: contrato monolítico canônico ausente em {CONTRACT_REL_PATH.as_posix()}."
+        )
+    forbidden_modular_files = (
+        REPO_ROOT / "docs/contracts" / ("ARKHE-EMW-THZ-" + "TOMOGRAPHY-v0.1.json"),
+        REPO_ROOT / "docs/contracts" / ("ARKHE-EMW-THZ-" + "WAVEGUIDE-QCL-v0.1.json"),
+        REPO_ROOT / "tests" / ("test_emw_thz_" + "tomography_contract.py"),
+        REPO_ROOT / "tests" / ("test_emw_thz_" + "waveguide_qcl_contract.py"),
+    )
+    for forbidden_path in forbidden_modular_files:
+        if forbidden_path.exists():
+            pytest.fail(
+                "FAIL_CLOSED: regressão de split-brain SSOT — arquivo do par modular removido "
+                f"reapareceu em {forbidden_path.relative_to(REPO_ROOT).as_posix()}. "
+                "As Frentes 9–11 devem permanecer consolidadas no contrato monolítico único "
+                "(ARKHE-EMW-THZ-TOMOGRAPHY-PHOTONICS-v0.1.json)."
+            )

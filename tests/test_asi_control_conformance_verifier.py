@@ -755,9 +755,11 @@ def test_enforces_bidirectional_pqc_transition_policy_cutoff_2028(tmp_path: Path
     assert proc_ok.returncode == 0, proc_ok.stderr
     assert json.loads(proc_ok.stdout)["passed"] is True
 
-    # 2. Negativo A: alterar pqc_cutoff_date no schema ASI falha fechado com B-ASI-02.
+    # 2. Negativo A: alterar cutoff_date no SSOT do schema ASI falha fechado com B-ASI-02.
     tampered_schema = copy.deepcopy(schema)
-    tampered_schema["x-aos-contract"]["pqc_cutoff_date"] = "2099-01-01"
+    tampered_schema["x-aos-contract"]["read_only_contract_references"][
+        "aos_pqc_transition_policy_v0_1"
+    ]["cutoff_date"] = "2099-01-01"
     tampered_schema_path = tmp_path / "asi_bad_pqc_cutoff.schema.json"
     tampered_schema_path.write_text(json.dumps(tampered_schema, indent=2), encoding="utf-8")
     proc_bad_schema = subprocess.run(
@@ -777,9 +779,11 @@ def test_enforces_bidirectional_pqc_transition_policy_cutoff_2028(tmp_path: Path
     assert proc_bad_schema.returncode == 1
     assert any(v["code"] == "B-ASI-02" for v in json.loads(proc_bad_schema.stdout)["violations"])
 
-    # 3. Negativo B: alterar cutoff_date em asi-reconciliation-matrix-v0.1.json falha fechado com B-ASI-02.
+    # 3. Negativo B: alterar cutoff_date no SSOT de asi-reconciliation-matrix-v0.1.json falha fechado com B-ASI-02.
     tampered_matrix = copy.deepcopy(matrix)
-    tampered_matrix["pqc_transition_policy"]["cutoff_date"] = "2030-01-01"
+    tampered_matrix["read_only_contract_references"]["aos_pqc_transition_policy_v0_1"][
+        "cutoff_date"
+    ] = "2030-01-01"
     tampered_matrix_path = tmp_path / "matrix_bad_pqc_cutoff.json"
     tampered_matrix_path.write_text(json.dumps(tampered_matrix, indent=2), encoding="utf-8")
     proc_bad_matrix = subprocess.run(
@@ -847,6 +851,91 @@ def test_enforces_bidirectional_pqc_transition_policy_cutoff_2028(tmp_path: Path
     assert case_ids["negative_matrix_pqc_cutoff_drift"]["passed"] is True
     assert "negative_pqc_policy_schema_missing_asi_related_contract" in case_ids
     assert case_ids["negative_pqc_policy_schema_missing_asi_related_contract"]["passed"] is True
+    assert "negative_schema_duplicate_top_level_pqc_key" in case_ids
+    assert case_ids["negative_schema_duplicate_top_level_pqc_key"]["passed"] is True
+    assert "negative_matrix_duplicate_top_level_pqc_key" in case_ids
+    assert case_ids["negative_matrix_duplicate_top_level_pqc_key"]["passed"] is True
+
+
+@pytest.mark.parametrize("dup_key", verifier.FORBIDDEN_DUPLICATE_SCHEMA_PQC_KEYS)
+def test_rejects_duplicate_top_level_pqc_keys_outside_ssot_in_asi_schema(
+    tmp_path: Path,
+    dup_key: str,
+) -> None:
+    """Teste negativo fail-closed: reinserir chave PQC duplicada fora do SSOT no schema ASI falha."""
+    schema, _ = _load_canonical_schema()
+    matrix, _ = verifier.load_strict_json_file(REPO_ROOT / verifier.DEFAULT_MATRIX_REL)
+    pqc_schema, _ = verifier.load_strict_json_file(
+        REPO_ROOT / verifier.DEFAULT_PQC_POLICY_SCHEMA_REL
+    )
+
+    mutated = copy.deepcopy(schema)
+    mutated["x-aos-contract"][dup_key] = "AOS-PQC-TRANSITION-POLICY-v0.1"
+
+    schema_violations = verifier.validate_schema_contract(mutated)
+    assert any(v.code == "B-ASI-02" and dup_key in v.message for v in schema_violations)
+
+    binding_violations = verifier.validate_pqc_transition_binding(mutated, matrix, pqc_schema)
+    assert any(v.code == "B-ASI-02" and dup_key in v.message for v in binding_violations)
+
+    mutated_path = tmp_path / f"asi_dup_{dup_key}.schema.json"
+    mutated_path.write_text(json.dumps(mutated, indent=2), encoding="utf-8")
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            str(VERIFIER_SCRIPT_PATH),
+            "--schema",
+            str(mutated_path),
+            "--check-schema",
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 1
+    assert any(v["code"] == "B-ASI-02" for v in json.loads(proc.stdout)["violations"])
+
+
+def test_rejects_duplicate_top_level_pqc_key_outside_ssot_in_asi_matrix(tmp_path: Path) -> None:
+    """Teste negativo fail-closed: reinserir pqc_transition_policy fora do SSOT na matriz ASI falha."""
+    schema, _ = _load_canonical_schema()
+    matrix, _ = verifier.load_strict_json_file(REPO_ROOT / verifier.DEFAULT_MATRIX_REL)
+    pqc_schema, _ = verifier.load_strict_json_file(
+        REPO_ROOT / verifier.DEFAULT_PQC_POLICY_SCHEMA_REL
+    )
+
+    mutated_matrix = copy.deepcopy(matrix)
+    mutated_matrix["pqc_transition_policy"] = {
+        "policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+        "cutoff_date": "2028-01-01",
+    }
+    binding_violations = verifier.validate_pqc_transition_binding(
+        schema, mutated_matrix, pqc_schema
+    )
+    assert any(
+        v.code == "B-ASI-02" and "pqc_transition_policy" in v.message for v in binding_violations
+    )
+
+    mutated_matrix_path = tmp_path / "matrix_dup_pqc.json"
+    mutated_matrix_path.write_text(json.dumps(mutated_matrix, indent=2), encoding="utf-8")
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            str(VERIFIER_SCRIPT_PATH),
+            "--matrix",
+            str(mutated_matrix_path),
+            "--check-schema",
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 1
+    assert any(v["code"] == "B-ASI-02" for v in json.loads(proc.stdout)["violations"])
 
 
 @pytest.mark.parametrize("post_cutoff_date", ["2028-01-01", "2028-06-15", "2030-01-01"])
@@ -952,7 +1041,7 @@ def test_rejects_asfc_and_pqc_readonly_reference_drift_in_schema_and_matrix(
 def test_rejects_pqc_top_level_vs_readonly_reference_cutoff_divergence(
     tmp_path: Path,
 ) -> None:
-    """Teste consumidor negativo (Guardrail Mecânico): adultera cutoff em apenas um dos dois blocos PQC."""
+    """Teste consumidor negativo (Guardrail Mecânico): rejeita chave PQC duplicada e drift no SSOT."""
     assert not hasattr(verifier, "DEFAULT_PQC_SCHEMA_REL"), (
         "constante duplicada DEFAULT_PQC_SCHEMA_REL deve permanecer removida"
     )
@@ -963,28 +1052,27 @@ def test_rejects_pqc_top_level_vs_readonly_reference_cutoff_divergence(
     matrix, _ = verifier.load_strict_json_file(matrix_path)
     pqc_schema, _ = verifier.load_strict_json_file(pqc_schema_path)
 
-    # 1. Adulterar apenas o cutoff top-level no schema (mantendo read_only_contract_references intacto).
+    # 1. Reinserir chave PQC top-level no schema (mantendo read_only_contract_references intacto).
     schema_top_tampered = copy.deepcopy(schema)
     schema_top_tampered["x-aos-contract"]["pqc_cutoff_date"] = "2030-01-01"
     v_schema_top = verifier.validate_pqc_transition_binding(schema_top_tampered, matrix, pqc_schema)
     assert any(
-        v.code == "B-ASI-02" and "divergência no cross-check PQC" in v.message for v in v_schema_top
+        v.code == "B-ASI-02" and "chave PQC duplicada proibida fora do SSOT" in v.message
+        for v in v_schema_top
     )
     v_schema_contract_top = verifier.validate_schema_contract(schema_top_tampered)
     assert any(
-        v.code == "B-ASI-02" and "divergência no cross-check PQC" in v.message
+        v.code == "B-ASI-02" and "chave PQC duplicada proibida fora do SSOT" in v.message
         for v in v_schema_contract_top
     )
 
-    # 2. Adulterar apenas read_only_contract_references.aos_pqc_transition_policy_v0_1.cutoff_date no schema.
+    # 2. Adulterar read_only_contract_references.aos_pqc_transition_policy_v0_1.cutoff_date no schema.
     schema_ref_tampered = copy.deepcopy(schema)
     schema_ref_tampered["x-aos-contract"]["read_only_contract_references"][
         "aos_pqc_transition_policy_v0_1"
     ]["cutoff_date"] = "2030-01-01"
     v_schema_ref = verifier.validate_pqc_transition_binding(schema_ref_tampered, matrix, pqc_schema)
-    assert any(
-        v.code == "B-ASI-02" and "divergência no cross-check PQC" in v.message for v in v_schema_ref
-    )
+    assert any(v.code == "B-ASI-02" and "cutoff_date" in v.message for v in v_schema_ref)
     schema_ref_path = tmp_path / "schema_pqc_ref_cutoff_tampered.json"
     schema_ref_path.write_text(json.dumps(schema_ref_tampered, indent=2), encoding="utf-8")
     proc_schema_ref = subprocess.run(
@@ -1003,27 +1091,26 @@ def test_rejects_pqc_top_level_vs_readonly_reference_cutoff_divergence(
     )
     assert proc_schema_ref.returncode == 1
     assert any(
-        v["code"] == "B-ASI-02" and "divergência no cross-check PQC" in v["message"]
+        v["code"] == "B-ASI-02" and "cutoff_date" in v["message"]
         for v in json.loads(proc_schema_ref.stdout)["violations"]
     )
 
-    # 3. Adulterar apenas o cutoff top-level em asi-reconciliation-matrix-v0.1.json.
+    # 3. Reinserir bloco top-level duplicado pqc_transition_policy em asi-reconciliation-matrix-v0.1.json.
     matrix_top_tampered = copy.deepcopy(matrix)
-    matrix_top_tampered["pqc_transition_policy"]["cutoff_date"] = "2030-01-01"
+    matrix_top_tampered["pqc_transition_policy"] = {"cutoff_date": "2030-01-01"}
     v_matrix_top = verifier.validate_pqc_transition_binding(schema, matrix_top_tampered, pqc_schema)
     assert any(
-        v.code == "B-ASI-02" and "divergência no cross-check PQC" in v.message for v in v_matrix_top
+        v.code == "B-ASI-02" and "chave PQC duplicada proibida fora do SSOT" in v.message
+        for v in v_matrix_top
     )
 
-    # 4. Adulterar apenas read_only_contract_references.aos_pqc_transition_policy_v0_1.cutoff_date na matriz.
+    # 4. Adulterar read_only_contract_references.aos_pqc_transition_policy_v0_1.cutoff_date na matriz.
     matrix_ref_tampered = copy.deepcopy(matrix)
     matrix_ref_tampered["read_only_contract_references"]["aos_pqc_transition_policy_v0_1"][
         "cutoff_date"
     ] = "2030-01-01"
     v_matrix_ref = verifier.validate_pqc_transition_binding(schema, matrix_ref_tampered, pqc_schema)
-    assert any(
-        v.code == "B-ASI-02" and "divergência no cross-check PQC" in v.message for v in v_matrix_ref
-    )
+    assert any(v.code == "B-ASI-02" and "cutoff_date" in v.message for v in v_matrix_ref)
     matrix_ref_path = tmp_path / "matrix_pqc_ref_cutoff_tampered.json"
     matrix_ref_path.write_text(json.dumps(matrix_ref_tampered, indent=2), encoding="utf-8")
     proc_matrix_ref = subprocess.run(
@@ -1042,6 +1129,6 @@ def test_rejects_pqc_top_level_vs_readonly_reference_cutoff_divergence(
     )
     assert proc_matrix_ref.returncode == 1
     assert any(
-        v["code"] == "B-ASI-02" and "divergência no cross-check PQC" in v["message"]
+        v["code"] == "B-ASI-02" and "cutoff_date" in v["message"]
         for v in json.loads(proc_matrix_ref.stdout)["violations"]
     )

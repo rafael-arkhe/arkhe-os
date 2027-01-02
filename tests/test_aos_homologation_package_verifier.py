@@ -1280,3 +1280,164 @@ def test_asfc_verifier_rejects_snapshot_only_and_stale_generation_fail_closed(
             "STALE_GENERATION_FORBIDDEN" in stale_codes,
             f"código STALE_GENERATION_FORBIDDEN ausente para gen={bad_gen}: {stale_codes!r}",
         )
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r", "\r\n"])
+@pytest.mark.parametrize(
+    "target_field",
+    ["report_id", "executor_identity", "verifier_identity"],
+)
+def test_rejects_trailing_newline_and_cr_in_homologation_identifiers_under_python_o(
+    tmp_path: Path,
+    target_field: str,
+    suffix: str,
+) -> None:
+    """Teste consumidor fail-closed (imune a python3 -O): rejeita \\n/\\r em report_id e identidades G12."""
+    schema, schema_sha = _load_canonical_schema()
+    envelope = verifier.build_self_test_report_fixture(verified=True)
+    if target_field == "report_id":
+        envelope["report_id"] = envelope["report_id"] + suffix
+    else:
+        envelope["independent_verification"][target_field] = (
+            envelope["independent_verification"][target_field] + suffix
+        )
+
+    report = verifier.verify_homologation_report(
+        schema,
+        envelope,
+        schema_path=str(SCHEMA_PATH),
+        schema_sha256=schema_sha,
+    )
+    _require(
+        report.passed is False and report.status == "REJECTED_FAIL_CLOSED",
+        f"{target_field} com {suffix!r} foi aceito indevidamente: {report!r}",
+    )
+    _require(
+        "SCHEMA_VALIDATION_FAILED" in _violation_codes(report),
+        f"código SCHEMA_VALIDATION_FAILED ausente para {target_field} com {suffix!r}: "
+        f"{_violation_codes(report)!r}",
+    )
+
+    bad_path = tmp_path / f"hom_{target_field}_{len(suffix)}.json"
+    bad_path.write_text(json.dumps(envelope, indent=2), encoding="utf-8")
+    proc = _run_cli_optimized("--report", str(bad_path), "--json")
+    _require(
+        proc.returncode == 1,
+        f"CLI sob python3 -O aceitou {target_field} com {suffix!r}: {proc.stdout}",
+    )
+    cli_payload = json.loads(proc.stdout)
+    _require(
+        cli_payload.get("passed") is False,
+        f"CLI retornou passed!=False para {target_field} com {suffix!r}",
+    )
+
+
+def test_read_only_contract_references_asfc_and_ersc_fail_closed(tmp_path: Path) -> None:
+    """Teste consumidor fail-closed: valida integridade de ASFC-v0.1 e ERSC-v0.1 no pacote de homologação."""
+    schema, _ = _load_canonical_schema()
+
+    # 1. Positivo: referências somente-leitura ASFC-v0.1 e ERSC-v0.1 válidas preservando HOMOLOGATION = NOT_ESTABLISHED.
+    _require(
+        verifier.validate_read_only_contract_references(schema, repo_root=REPO_ROOT) == [],
+        "referências read_only_contract_references canônicas deveriam passar",
+    )
+    meta = schema["x-aos-contract"]
+    _require(
+        meta["homologation_status"] == "NOT_ESTABLISHED",
+        f"homologation_status alterado indevidamente: {meta['homologation_status']!r}",
+    )
+    _require(
+        meta["read_only_contract_references"]["gate_g0_mutation_allowed"] is False,
+        "gate_g0_mutation_allowed deve permanecer false",
+    )
+
+    # 2. Negativos via CLI --check-schema --schema sob python3 -O.
+    def _drop_ersc(s: dict[str, Any]) -> None:
+        contracts = s["x-aos-contract"]["read_only_contract_references"]["contracts"]
+        s["x-aos-contract"]["read_only_contract_references"]["contracts"] = [
+            c
+            for c in contracts
+            if c.get("contract_id") != "ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1"
+        ]
+
+    def _tamper_asfc_id(s: dict[str, Any]) -> None:
+        for c in s["x-aos-contract"]["read_only_contract_references"]["contracts"]:
+            if c.get("short_id") == "ASFC-v0.1":
+                c["schema_id"] = "https://arkhe.computer/schemas/aos/v99/FORGED.schema.json"
+
+    def _tamper_version(s: dict[str, Any]) -> None:
+        for c in s["x-aos-contract"]["read_only_contract_references"]["contracts"]:
+            if c.get("short_id") == "ERSC-v0.1":
+                c["version"] = "9.9.9"
+
+    def _tamper_gate_g0(s: dict[str, Any]) -> None:
+        s["x-aos-contract"]["read_only_contract_references"]["gate_g0_mutation_allowed"] = True
+
+    def _missing_target_file(s: dict[str, Any]) -> None:
+        for c in s["x-aos-contract"]["read_only_contract_references"]["contracts"]:
+            if c.get("short_id") == "ASFC-v0.1":
+                c["schema_path"] = "docs/contracts/MISSING-ASFC.schema.json"
+
+    for label, mutator in (
+        ("drop_ersc", _drop_ersc),
+        ("tamper_asfc_id", _tamper_asfc_id),
+        ("tamper_version", _tamper_version),
+        ("tamper_gate_g0", _tamper_gate_g0),
+        ("missing_target_file", _missing_target_file),
+    ):
+        mutated = copy.deepcopy(schema)
+        mutator(mutated)
+        mutated_path = tmp_path / f"homologation_{label}.schema.json"
+        mutated_path.write_text(json.dumps(mutated, indent=2), encoding="utf-8")
+        proc = _run_cli_optimized(
+            "--check-schema",
+            "--schema",
+            str(mutated_path),
+            "--json",
+        )
+        _require(proc.returncode == 1, f"mutação {label!r} deveria falhar fechado")
+        payload = json.loads(proc.stdout)
+        _require(payload["passed"] is False, f"mutação {label!r} retornou passed=True")
+        codes = {item["code"] for item in payload["violations"]}
+        _require(
+            verifier.CODE_READ_ONLY_CONTRACT_REF_INVALID in codes,
+            f"mutação {label!r} sem código {verifier.CODE_READ_ONLY_CONTRACT_REF_INVALID}: {codes!r}",
+        )
+
+    # 3. Negativo: repo_root sem os arquivos alvo ASFC/ERSC falha fechado.
+    empty_root = tmp_path / "empty_repo"
+    empty_root.mkdir()
+    proc_empty_root = _run_cli_optimized(
+        "--check-schema",
+        "--repo-root",
+        str(empty_root),
+        "--schema",
+        str(SCHEMA_PATH),
+        "--json",
+    )
+    _require(proc_empty_root.returncode == 1, "repo_root sem arquivos alvo deve falhar fechado")
+    empty_codes = {item["code"] for item in json.loads(proc_empty_root.stdout)["violations"]}
+    _require(
+        verifier.CODE_READ_ONLY_CONTRACT_REF_INVALID in empty_codes,
+        f"esperado {verifier.CODE_READ_ONLY_CONTRACT_REF_INVALID} para repo vazio: {empty_codes!r}",
+    )
+
+    # 4. Autoteste --self-test sob python3 -O inclui e aprova os 5 casos negativos de read_only_contract_references.
+    proc_st = _run_cli_optimized("--self-test", "--json")
+    _require(proc_st.returncode == 0, f"--self-test falhou: {proc_st.stdout}\n{proc_st.stderr}")
+    st_payload = json.loads(proc_st.stdout)
+    _require(st_payload["passed"] is True, "--self-test deve retornar passed=True")
+    cases_by_id = {c["case_id"]: c for c in st_payload["self_test_summary"]["cases"]}
+    for case_id in (
+        "negative_read_only_refs_missing_ersc",
+        "negative_read_only_refs_asfc_schema_id_drift",
+        "negative_read_only_refs_gate_g0_mutation_true",
+        "negative_read_only_refs_missing_file",
+        "negative_read_only_refs_version_drift",
+    ):
+        _require(case_id in cases_by_id, f"caso ausente no --self-test: {case_id!r}")
+        _require(cases_by_id[case_id]["passed"] is True, f"caso {case_id!r} falhou no --self-test")
+        _require(
+            cases_by_id[case_id]["expected_code"] == verifier.CODE_READ_ONLY_CONTRACT_REF_INVALID,
+            f"código esperado divergente para {case_id!r}",
+        )

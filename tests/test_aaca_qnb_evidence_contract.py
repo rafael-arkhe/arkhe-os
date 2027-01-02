@@ -25,6 +25,9 @@ from __future__ import annotations
 
 import copy
 import json
+import re
+import subprocess
+import sys
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -44,6 +47,7 @@ EXPECTED_SCHEMA_ID = "https://arkhe.computer/schemas/aaca-qnb/v1/AACA-QNB-EVIDEN
 EXPECTED_PROVENANCE_REF = "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
 
 EXPECTED_INVARIANTS: tuple[str, ...] = tuple(f"QNB-I{i:02d}" for i in range(1, 9))
+EXPECTED_SUBDOMAIN_IDS: tuple[str, ...] = tuple(f"QNB-{i:02d}" for i in range(1, 9))
 EXPECTED_EPISTEMIC_CONTRACT_LOCKS: dict[str, str] = {
     "DOMAIN_STATE": "PROPOSED",
     "SPECIFICATION": "NOT_FROZEN",
@@ -53,30 +57,28 @@ EXPECTED_EPISTEMIC_CONTRACT_LOCKS: dict[str, str] = {
     "IMPLEMENTATION": "NOT_APPLICABLE",
     "ARCHITECTURE_FREEZE": "NOT_AUTHORIZED",
 }
-EXPECTED_SUBDOMAIN_IDS: tuple[str, ...] = tuple(f"QNB-{i:02d}" for i in range(1, 9))
 EXPECTED_PHENOMENON_STATUSES: tuple[str, ...] = (
     "NOT_TESTED",
-    "UNCONFIRMED",
-    "SINGLE_LAB_OBSERVED",
-    "CONTESTED",
+    "OBSERVED",
     "REPLICATED",
     "REFUTED",
+    "INCONCLUSIVE",
 )
 EXPECTED_MECHANISM_STATUSES: tuple[str, ...] = (
     "NOT_PROPOSED",
-    "CLASSICAL_SUFFICIENT",
-    "AMBIGUOUS_CLASSICAL_OR_QUANTUM",
-    "QUANTUM_CONTRIBUTION_CANDIDATE",
-    "QUANTUM_MECHANISM_SUPPORTED",
-    "QUANTUM_ENTANGLEMENT_SUPPORTED",
-    "FALSIFIED",
+    "PROPOSED",
+    "MODEL_SUPPORTED",
+    "EXPERIMENTALLY_SUPPORTED",
+    "REPLICATED",
+    "REFUTED",
 )
 EXPECTED_COGNITIVE_FUNCTION_STATUSES: tuple[str, ...] = (
     "NOT_PROPOSED",
-    "NOT_DEMONSTRATED",
-    "CORRELATIONAL_ONLY",
+    "HYPOTHESIS",
+    "CORRELATION_OBSERVED",
     "CAUSAL_CONTRIBUTION_SUPPORTED",
-    "NOT_APPLICABLE",
+    "REPLICATED",
+    "INDEPENDENTLY_REPRODUCED",
     "REFUTED",
 )
 EXPECTED_BOUNDARY_LOOP_IDS: dict[str, str] = {
@@ -84,6 +86,11 @@ EXPECTED_BOUNDARY_LOOP_IDS: dict[str, str] = {
     "arkhe_biomedical_ai_loop_id": "KznDTqcAhNc",
     "arkhe_exp_qnp_loop_id": "DSqVlhPf-uU",
 }
+UTC_TIMESTAMP_RE = re.compile(
+    r"\A[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])"
+    r"T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\.[0-9]{1,9})?Z\Z",
+    re.ASCII,
+)
 
 
 def _fail_if(condition: bool, message: str) -> None:
@@ -93,12 +100,12 @@ def _fail_if(condition: bool, message: str) -> None:
 
 
 def _build_strict_format_checker() -> FormatChecker:
-    """Constrói FormatChecker com validação RFC 3339 UTC estrita para date-time."""
+    """Constrói FormatChecker com validação RFC 3339 UTC estrita (\\A...\\Z + fullmatch)."""
     checker = FormatChecker()
 
     @checker.checks("date-time")
     def _check_strict_rfc3339_utc(value: object) -> bool:
-        if not isinstance(value, str) or not value.endswith("Z"):
+        if not isinstance(value, str) or UTC_TIMESTAMP_RE.fullmatch(value) is None:
             return False
         try:
             datetime.fromisoformat(value[:-1] + "+00:00")
@@ -123,6 +130,42 @@ def _check_closed_objects(node: Any, path: str, errors: list[str]) -> None:
             _check_closed_objects(item, f"{path}[{idx}]", errors)
 
 
+def _reject_non_finite_json_constant(token: str) -> Any:
+    """Rejeita constantes JSON não finitas (NaN, Infinity, -Infinity) em modo fail-closed."""
+    raise ValueError(f"FAIL_CLOSED: constante JSON não finita proibida: {token!r}")
+
+
+def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Rejeita chaves JSON duplicadas em modo fail-closed (parser estrito F0.1)."""
+    result: dict[str, Any] = {}
+    for key, val in pairs:
+        if key in result:
+            raise ValueError(f"FAIL_CLOSED: chave JSON duplicada proibida: {key!r}")
+        result[key] = val
+    return result
+
+
+def _load_strict_json(path: Path) -> dict[str, Any]:
+    """Carrega objeto JSON em modo estrito F0.1 (sem BOM UTF-8, chaves duplicadas ou NaN/Infinity)."""
+    raw_bytes = path.read_bytes()
+    if raw_bytes.startswith(b"\xef\xbb\xbf"):
+        raise ValueError(f"FAIL_CLOSED: BOM UTF-8 proibido em {path.as_posix()}")
+    try:
+        raw_text = raw_bytes.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"FAIL_CLOSED: UTF-8 inválido em {path.as_posix()}: {exc}") from exc
+    if raw_text.startswith("\ufeff"):
+        raise ValueError(f"FAIL_CLOSED: BOM UTF-8 proibido em {path.as_posix()}")
+    parsed = json.loads(
+        raw_text,
+        parse_constant=_reject_non_finite_json_constant,
+        object_pairs_hook=_reject_duplicate_json_keys,
+    )
+    if not isinstance(parsed, dict):
+        raise ValueError(f"FAIL_CLOSED: raiz JSON deve ser um objeto em {path.as_posix()}")
+    return parsed
+
+
 def _load_validator(repo_root: Path) -> tuple[dict[str, Any], Draft202012Validator]:
     """Carrega AACA-QNB-EVIDENCE-001 e compõe AOS-PROVENANCE-001 em Registry offline."""
     schema_path = repo_root / SCHEMA_REL_PATH
@@ -135,8 +178,8 @@ def _load_validator(repo_root: Path) -> tuple[dict[str, Any], Draft202012Validat
             f"FAIL_CLOSED: schema referenciado ausente: {PROVENANCE_SCHEMA_REL_PATH.as_posix()}"
         )
 
-    schema = json.loads(schema_path.read_text(encoding="utf-8"))
-    provenance_schema = json.loads(provenance_path.read_text(encoding="utf-8"))
+    schema = _load_strict_json(schema_path)
+    provenance_schema = _load_strict_json(provenance_path)
 
     Draft202012Validator.check_schema(schema)
     Draft202012Validator.check_schema(provenance_schema)
@@ -211,6 +254,7 @@ def _valid_provenance_v04() -> dict[str, Any]:
 def _base_qnb_record(
     *,
     evidence_id: str,
+    subdomain_id: str = "QNB-01",
     phenomenon_status: str,
     mechanism_status: str,
     cognitive_function_status: str,
@@ -228,6 +272,7 @@ def _base_qnb_record(
         "schema_version": "aaca.qnb.evidence.v0.1",
         "contract_id": "AACA-QNB-EVIDENCE-001",
         "evidence_id": evidence_id,
+        "subdomain_id": subdomain_id,
         "phenomenon_status": phenomenon_status,
         "mechanism_status": mechanism_status,
         "cognitive_function_status": cognitive_function_status,
@@ -271,12 +316,31 @@ def _base_qnb_record(
     }
 
 
+def _valid_baseline_not_tested_record() -> dict[str, Any]:
+    return _base_qnb_record(
+        evidence_id="aaca-qnb-baseline-not-tested-000",
+        subdomain_id="QNB-01",
+        phenomenon_status="NOT_TESTED",
+        mechanism_status="NOT_PROPOSED",
+        cognitive_function_status="NOT_PROPOSED",
+        experimental_context="IN_SILICO",
+        target_claim_context="IN_SILICO",
+        observable_signature="other_physical_observable",
+        classical_null_model_compared=False,
+        selective_perturbation_performed=False,
+        independent_labs_count=0,
+        summary="Registro inicial de linha de base em E1=NOT_TESTED, E2=NOT_PROPOSED e E3=NOT_PROPOSED.",
+        provenance=_valid_provenance_v01(),
+    )
+
+
 def _valid_single_lab_in_vitro_record() -> dict[str, Any]:
     return _base_qnb_record(
         evidence_id="aaca-qnb-single-lab-invitro-001",
-        phenomenon_status="SINGLE_LAB_OBSERVED",
-        mechanism_status="AMBIGUOUS_CLASSICAL_OR_QUANTUM",
-        cognitive_function_status="NOT_DEMONSTRATED",
+        subdomain_id="QNB-02",
+        phenomenon_status="OBSERVED",
+        mechanism_status="PROPOSED",
+        cognitive_function_status="NOT_PROPOSED",
         experimental_context="IN_VITRO",
         target_claim_context="IN_VITRO",
         observable_signature="resonance_or_oscillation",
@@ -291,16 +355,17 @@ def _valid_single_lab_in_vitro_record() -> dict[str, Any]:
 def _valid_replicated_classical_sufficient_record() -> dict[str, Any]:
     return _base_qnb_record(
         evidence_id="aaca-qnb-replicated-classical-002",
+        subdomain_id="QNB-01",
         phenomenon_status="REPLICATED",
-        mechanism_status="CLASSICAL_SUFFICIENT",
-        cognitive_function_status="NOT_DEMONSTRATED",
+        mechanism_status="REFUTED",
+        cognitive_function_status="NOT_PROPOSED",
         experimental_context="IN_VITRO",
         target_claim_context="IN_VITRO",
         observable_signature="resonance_or_oscillation",
         classical_null_model_compared=True,
         selective_perturbation_performed=False,
         independent_labs_count=3,
-        summary="Fenômeno replicado em 3 laboratórios independentes, explicado integralmente por modelo clássico.",
+        summary="Fenômeno replicado em 3 laboratórios independentes com hipótese mecanística quântica refutada pelo modelo clássico.",
         provenance=_valid_provenance_v04(),
     )
 
@@ -308,16 +373,17 @@ def _valid_replicated_classical_sufficient_record() -> dict[str, Any]:
 def _valid_replicated_quantum_mechanism_no_cognition_record() -> dict[str, Any]:
     return _base_qnb_record(
         evidence_id="aaca-qnb-replicated-quantum-mech-003",
+        subdomain_id="QNB-04",
         phenomenon_status="REPLICATED",
-        mechanism_status="QUANTUM_MECHANISM_SUPPORTED",
-        cognitive_function_status="NOT_DEMONSTRATED",
+        mechanism_status="EXPERIMENTALLY_SUPPORTED",
+        cognitive_function_status="NOT_PROPOSED",
         experimental_context="IN_VITRO",
         target_claim_context="IN_VITRO",
         observable_signature="isotope_substitution_shift",
         classical_null_model_compared=True,
         selective_perturbation_performed=False,
         independent_labs_count=2,
-        summary="Deslocamento isotópico replicado em 2 laboratórios com modelo nulo clássico comparado; função cognitiva não demonstrada.",
+        summary="Deslocamento isotópico replicado em 2 laboratórios com modelo nulo clássico comparado; função cognitiva não proposta.",
         provenance=_valid_provenance_v04(),
     )
 
@@ -325,16 +391,17 @@ def _valid_replicated_quantum_mechanism_no_cognition_record() -> dict[str, Any]:
 def _valid_replicated_entanglement_witness_record() -> dict[str, Any]:
     return _base_qnb_record(
         evidence_id="aaca-qnb-replicated-entanglement-004",
+        subdomain_id="QNB-03",
         phenomenon_status="REPLICATED",
-        mechanism_status="QUANTUM_ENTANGLEMENT_SUPPORTED",
-        cognitive_function_status="NOT_DEMONSTRATED",
+        mechanism_status="REPLICATED",
+        cognitive_function_status="HYPOTHESIS",
         experimental_context="IN_VITRO",
         target_claim_context="IN_VITRO",
         observable_signature="bell_or_entanglement_witness",
         classical_null_model_compared=True,
         selective_perturbation_performed=False,
         independent_labs_count=2,
-        summary="Testemunha de emaranhamento replicada em 2 laboratórios independentes in vitro sem alegação cognitiva.",
+        summary="Testemunha de emaranhamento replicada em 2 laboratórios independentes in vitro sem alegação causal cognitiva.",
         provenance=_valid_provenance_v04(),
     )
 
@@ -342,8 +409,9 @@ def _valid_replicated_entanglement_witness_record() -> dict[str, Any]:
 def _valid_in_vivo_causal_perturbation_record() -> dict[str, Any]:
     return _base_qnb_record(
         evidence_id="aaca-qnb-invivo-causal-005",
+        subdomain_id="QNB-08",
         phenomenon_status="REPLICATED",
-        mechanism_status="QUANTUM_MECHANISM_SUPPORTED",
+        mechanism_status="REPLICATED",
         cognitive_function_status="CAUSAL_CONTRIBUTION_SUPPORTED",
         experimental_context="IN_VIVO_ANIMAL",
         target_claim_context="IN_VIVO_ANIMAL",
@@ -386,8 +454,10 @@ def validate_aaca_qnb_evidence_contract(repo_root: Path) -> None:
         )
 
     props = schema.get("properties", {})
+    if "subdomain_id" not in schema.get("required", []):
+        errors.append("required deve incluir subdomain_id")
     if tuple(props.get("subdomain_id", {}).get("enum", [])) != EXPECTED_SUBDOMAIN_IDS:
-        errors.append("properties.subdomain_id.enum divergente de QNB-01..QNB-08")
+        errors.append("properties.subdomain_id.enum divergente da especificação AACA-QNB")
     if tuple(props.get("phenomenon_status", {}).get("enum", [])) != EXPECTED_PHENOMENON_STATUSES:
         errors.append("properties.phenomenon_status.enum divergente da especificação AACA-QNB")
     if tuple(props.get("mechanism_status", {}).get("enum", [])) != EXPECTED_MECHANISM_STATUSES:
@@ -428,6 +498,7 @@ def validate_aaca_qnb_evidence_contract(repo_root: Path) -> None:
             )
 
     for positive_record in (
+        _valid_baseline_not_tested_record(),
         _valid_single_lab_in_vitro_record(),
         _valid_replicated_classical_sufficient_record(),
         _valid_replicated_quantum_mechanism_no_cognition_record(),
@@ -479,27 +550,26 @@ def test_aaca_qnb_evidence_contract_structure_and_positive_fixtures() -> None:
 
 
 def test_qnb_i01_phenomenon_does_not_promote_mechanism() -> None:
-    """QNB-I01: E1 não promove E2 automaticamente; mecanismo quântico suportado exige E1=REPLICATED."""
+    """QNB-I01: E1 não promove E2 automaticamente; E2 EXPERIMENTALLY_SUPPORTED/REPLICATED exige E1=REPLICATED."""
     _, validator = _load_validator(REPO_ROOT)
 
-    # E1=REPLICATED com E2=CLASSICAL_SUFFICIENT permanece válido (sem promoção automática).
+    # E1=REPLICATED com E2=REFUTED permanece válido (sem promoção automática).
     _assert_accepted(
         validator,
-        "replicated_phenomenon_with_classical_mechanism",
+        "replicated_phenomenon_with_refuted_quantum_mechanism",
         _valid_replicated_classical_sufficient_record(),
     )
 
-    # E1 não replicado não pode declarar mecanismo quântico suportado ou emaranhamento suportado.
+    # E1 não replicado não pode declarar mecanismo experimentalmente suportado ou replicado.
     for phenomenon_status, labs_count in (
         ("NOT_TESTED", 0),
-        ("UNCONFIRMED", 0),
-        ("SINGLE_LAB_OBSERVED", 1),
-        ("CONTESTED", 2),
+        ("OBSERVED", 1),
+        ("INCONCLUSIVE", 2),
         ("REFUTED", 2),
     ):
         for mechanism_status, signature in (
-            ("QUANTUM_MECHANISM_SUPPORTED", "isotope_substitution_shift"),
-            ("QUANTUM_ENTANGLEMENT_SUPPORTED", "bell_or_entanglement_witness"),
+            ("EXPERIMENTALLY_SUPPORTED", "isotope_substitution_shift"),
+            ("REPLICATED", "bell_or_entanglement_witness"),
         ):
             candidate = copy.deepcopy(_valid_replicated_quantum_mechanism_no_cognition_record())
             candidate["phenomenon_status"] = phenomenon_status
@@ -514,50 +584,66 @@ def test_qnb_i01_phenomenon_does_not_promote_mechanism() -> None:
 
 
 def test_qnb_i02_mechanism_does_not_promote_cognitive_function() -> None:
-    """QNB-I02: E1/E2 não promovem E3; contribuição causal cognitiva exige E1=REPLICATED e E2 quântico suportado."""
+    """QNB-I02: E1/E2 não promovem E3; contribuição causal cognitiva exige E1=REPLICATED e E2 suportado/replicado."""
     _, validator = _load_validator(REPO_ROOT)
 
-    # E2=QUANTUM_MECHANISM_SUPPORTED com E3=NOT_DEMONSTRATED é válido (sem promoção automática).
+    # E2=EXPERIMENTALLY_SUPPORTED com E3=NOT_PROPOSED é válido (sem promoção automática).
     _assert_accepted(
         validator,
         "quantum_mechanism_without_cognitive_promotion",
         _valid_replicated_quantum_mechanism_no_cognition_record(),
     )
 
-    # E3=CAUSAL_CONTRIBUTION_SUPPORTED deve ser rejeitado se E2 não estiver suportado.
-    for mechanism_status in (
-        "NOT_PROPOSED",
-        "CLASSICAL_SUFFICIENT",
-        "AMBIGUOUS_CLASSICAL_OR_QUANTUM",
-        "QUANTUM_CONTRIBUTION_CANDIDATE",
-        "FALSIFIED",
+    # E3 em CAUSAL_CONTRIBUTION_SUPPORTED/REPLICATED/INDEPENDENTLY_REPRODUCED exige E2 suportado.
+    for cognitive_status in (
+        "CAUSAL_CONTRIBUTION_SUPPORTED",
+        "REPLICATED",
+        "INDEPENDENTLY_REPRODUCED",
     ):
+        for mechanism_status in (
+            "NOT_PROPOSED",
+            "PROPOSED",
+            "MODEL_SUPPORTED",
+            "REFUTED",
+        ):
+            candidate = copy.deepcopy(_valid_in_vivo_causal_perturbation_record())
+            candidate["cognitive_function_status"] = cognitive_status
+            candidate["mechanism_status"] = mechanism_status
+            _assert_rejected(
+                validator,
+                f"qnb_i02_{cognitive_status.lower()}_with_{mechanism_status.lower()}",
+                candidate,
+            )
+
+    # E3=REPLICATED/INDEPENDENTLY_REPRODUCED exige E2=REPLICATED (não apenas EXPERIMENTALLY_SUPPORTED).
+    for cognitive_status in ("REPLICATED", "INDEPENDENTLY_REPRODUCED"):
         candidate = copy.deepcopy(_valid_in_vivo_causal_perturbation_record())
-        candidate["mechanism_status"] = mechanism_status
+        candidate["cognitive_function_status"] = cognitive_status
+        candidate["mechanism_status"] = "EXPERIMENTALLY_SUPPORTED"
         _assert_rejected(
             validator,
-            f"qnb_i02_causal_contribution_with_{mechanism_status.lower()}",
+            f"qnb_i02_{cognitive_status.lower()}_without_replicated_mechanism",
             candidate,
         )
 
     # E3=CAUSAL_CONTRIBUTION_SUPPORTED deve ser rejeitado se E1 não for REPLICATED.
     unreplicated = copy.deepcopy(_valid_in_vivo_causal_perturbation_record())
-    unreplicated["phenomenon_status"] = "CONTESTED"
+    unreplicated["phenomenon_status"] = "INCONCLUSIVE"
     _assert_rejected(
         validator,
-        "qnb_i02_causal_contribution_with_contested_phenomenon",
+        "qnb_i02_causal_contribution_with_inconclusive_phenomenon",
         unreplicated,
     )
 
 
 def test_qnb_i03_rejects_missing_classical_null_model() -> None:
-    """QNB-I03: exige classical_null_model_compared=true para qualquer alegação de mecanismo quântico."""
+    """QNB-I03: exige classical_null_model_compared=true para alegações de mecanismo suportado/replicado."""
     _, validator = _load_validator(REPO_ROOT)
 
     for mechanism_status, signature in (
-        ("QUANTUM_CONTRIBUTION_CANDIDATE", "isotope_substitution_shift"),
-        ("QUANTUM_MECHANISM_SUPPORTED", "isotope_substitution_shift"),
-        ("QUANTUM_ENTANGLEMENT_SUPPORTED", "bell_or_entanglement_witness"),
+        ("MODEL_SUPPORTED", "isotope_substitution_shift"),
+        ("EXPERIMENTALLY_SUPPORTED", "isotope_substitution_shift"),
+        ("REPLICATED", "bell_or_entanglement_witness"),
     ):
         candidate = copy.deepcopy(_valid_replicated_quantum_mechanism_no_cognition_record())
         candidate["mechanism_status"] = mechanism_status
@@ -571,7 +657,7 @@ def test_qnb_i03_rejects_missing_classical_null_model() -> None:
 
 
 def test_qnb_i04_rejects_resonance_or_oscillation_as_entanglement() -> None:
-    """QNB-I04: proíbe resonance_or_oscillation (ou assinatura não-testemunha) como prova de emaranhamento."""
+    """QNB-I04: proíbe resonance_or_oscillation como prova de mecanismo suportado ou replicado."""
     _, validator = _load_validator(REPO_ROOT)
 
     _assert_accepted(
@@ -580,18 +666,13 @@ def test_qnb_i04_rejects_resonance_or_oscillation_as_entanglement() -> None:
         _valid_replicated_entanglement_witness_record(),
     )
 
-    for forbidden_signature in (
-        "resonance_or_oscillation",
-        "decoherence_time_measurement",
-        "isotope_substitution_shift",
-        "magnetic_field_sensitivity",
-        "other_physical_observable",
-    ):
+    for promoted_mechanism in ("EXPERIMENTALLY_SUPPORTED", "REPLICATED"):
         candidate = copy.deepcopy(_valid_replicated_entanglement_witness_record())
-        candidate["observable_signature"] = forbidden_signature
+        candidate["observable_signature"] = "resonance_or_oscillation"
+        candidate["mechanism_status"] = promoted_mechanism
         _assert_rejected(
             validator,
-            f"qnb_i04_{forbidden_signature}_cannot_prove_entanglement",
+            f"qnb_i04_resonance_or_oscillation_cannot_support_{promoted_mechanism.lower()}",
             candidate,
         )
 
@@ -643,8 +724,25 @@ def test_qnb_i06_causal_contribution_requires_selective_perturbation() -> None:
 
 
 def test_qnb_i07_replicated_requires_multi_lab() -> None:
-    """QNB-I07: exige independent_labs_count >= 2 para phenomenon_status=REPLICATED."""
+    """QNB-I07: NOT_TESTED exige 0 labs, OBSERVED exige >= 1 lab e REPLICATED exige >= 2 labs."""
     _, validator = _load_validator(REPO_ROOT)
+
+    for bad_not_tested_labs in (1, 2):
+        candidate = copy.deepcopy(_valid_baseline_not_tested_record())
+        candidate["independent_labs_count"] = bad_not_tested_labs
+        _assert_rejected(
+            validator,
+            f"qnb_i07_not_tested_with_{bad_not_tested_labs}_labs",
+            candidate,
+        )
+
+    observed_zero = copy.deepcopy(_valid_single_lab_in_vitro_record())
+    observed_zero["independent_labs_count"] = 0
+    _assert_rejected(
+        validator,
+        "qnb_i07_observed_with_0_labs",
+        observed_zero,
+    )
 
     for bad_labs in (0, 1):
         candidate = copy.deepcopy(_valid_replicated_classical_sufficient_record())
@@ -652,15 +750,6 @@ def test_qnb_i07_replicated_requires_multi_lab() -> None:
         _assert_rejected(
             validator,
             f"qnb_i07_replicated_with_{bad_labs}_labs",
-            candidate,
-        )
-
-    for bad_single_lab_count in (0, 2):
-        candidate = copy.deepcopy(_valid_single_lab_in_vitro_record())
-        candidate["independent_labs_count"] = bad_single_lab_count
-        _assert_rejected(
-            validator,
-            f"qnb_i07_single_lab_observed_with_{bad_single_lab_count}_labs",
             candidate,
         )
 
@@ -796,6 +885,16 @@ def test_aaca_qnb_boundary_non_duplication_and_provenance_ref_fail_closed(
             ),
         ),
         (
+            "invalid_subdomain_id_rejected",
+            _valid_single_lab_in_vitro_record,
+            lambda d: d.__setitem__("subdomain_id", "QNB-99"),
+        ),
+        (
+            "missing_subdomain_id_rejected",
+            _valid_single_lab_in_vitro_record,
+            lambda d: d.pop("subdomain_id"),
+        ),
+        (
             "unknown_additional_property_rejected",
             _valid_replicated_classical_sufficient_record,
             lambda d: d.__setitem__("undeclared_extra_field", "tamper"),
@@ -817,7 +916,7 @@ def test_aaca_qnb_boundary_non_duplication_and_provenance_ref_fail_closed(
         validate_aaca_qnb_evidence_contract(tmp_path)
 
     # Remoção do $ref para AOS-PROVENANCE-001.schema.json deve falhar fechado.
-    schema = json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
+    schema = _load_strict_json(REPO_ROOT / SCHEMA_REL_PATH)
     schema["properties"]["provenance"] = {"type": "object", "additionalProperties": False}
     target = tmp_path / SCHEMA_REL_PATH
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -831,6 +930,35 @@ def test_aaca_qnb_boundary_non_duplication_and_provenance_ref_fail_closed(
 
     with pytest.raises(ValueError, match=r"properties\.provenance\.\$ref"):
         validate_aaca_qnb_evidence_contract(tmp_path)
+
+
+def test_aaca_qnb_rejects_trailing_line_breaks_and_degenerate_digests() -> None:
+    """Bloqueia quebras de linha (\\n/\\r) e digests degenerados na Camada 1 Draft 2020-12."""
+    _, validator = _load_validator(REPO_ROOT)
+
+    for suffix_name, suffix in (("lf", "\n"), ("cr", "\r")):
+        for field_name in ("evidence_id", "artifact_digest", "recorded_at_utc", "summary"):
+            candidate = copy.deepcopy(_valid_single_lab_in_vitro_record())
+            candidate[field_name] = f"{candidate[field_name]}{suffix}"
+            _assert_rejected(
+                validator,
+                f"trailing_{suffix_name}_in_{field_name}",
+                candidate,
+            )
+
+    for degenerate_digest in (
+        "sha256:" + "0" * 64,
+        "sha256:" + "f" * 64,
+        "blake3:" + "0" * 64,
+        "blake3:" + "f" * 64,
+    ):
+        candidate = copy.deepcopy(_valid_replicated_classical_sufficient_record())
+        candidate["artifact_digest"] = degenerate_digest
+        _assert_rejected(
+            validator,
+            f"degenerate_artifact_digest_{degenerate_digest[:12]}",
+            candidate,
+        )
 
 
 def test_aaca_qnb_baseline_levels_and_subdomain_id_validation() -> None:
@@ -858,16 +986,233 @@ def test_aaca_qnb_baseline_levels_and_subdomain_id_validation() -> None:
     _assert_rejected(validator, "invalid_subdomain_id_qnb_99", invalid_subdomain)
 
 
+@pytest.mark.parametrize(
+    ("field_name", "suffix"),
+    [
+        ("evidence_id", "\n"),
+        ("artifact_digest", "\n"),
+        ("artifact_digest", "\r\n"),
+        ("recorded_at_utc", "\n"),
+    ],
+)
+def test_qnb_rejects_trailing_newline_in_id_digest_and_timestamp(
+    field_name: str,
+    suffix: str,
+) -> None:
+    """Rejeita fail-closed quebra de linha final em evidence_id, artifact_digest e recorded_at_utc."""
+    schema, validator = _load_validator(REPO_ROOT)
+    candidate = copy.deepcopy(_valid_single_lab_in_vitro_record())
+    candidate[field_name] = f"{candidate[field_name]}{suffix}"
+
+    _assert_rejected(
+        validator,
+        f"trailing_newline_{field_name}_{suffix!r}",
+        candidate,
+    )
+
+    # Garante que a trava de schema (`not.pattern`) rejeita mesmo sem FormatChecker explícito.
+    provenance_schema = _load_strict_json(REPO_ROOT / PROVENANCE_SCHEMA_REL_PATH)
+    registry = Registry().with_resources(
+        [
+            (EXPECTED_PROVENANCE_REF, Resource.from_contents(provenance_schema)),
+            (EXPECTED_SCHEMA_ID, Resource.from_contents(schema)),
+        ]
+    )
+    pattern_only_validator = Draft202012Validator(schema, registry=registry)
+    _assert_rejected(
+        pattern_only_validator,
+        f"trailing_newline_pattern_only_{field_name}_{suffix!r}",
+        candidate,
+    )
+
+
+def test_qnb_strict_json_loader_rejects_bom_duplicate_keys_and_non_finite_constants(
+    tmp_path: Path,
+) -> None:
+    """Impõe parser JSON estrito F0.1 no carregamento de schemas (BOM UTF-8, duplicatas, NaN/Infinity)."""
+    valid_schema_bytes = (REPO_ROOT / SCHEMA_REL_PATH).read_bytes()
+    valid_prov_bytes = (REPO_ROOT / PROVENANCE_SCHEMA_REL_PATH).read_bytes()
+
+    def _prepare_repo(subdir: str, schema_bytes: bytes) -> Path:
+        root = tmp_path / subdir
+        schema_dst = root / SCHEMA_REL_PATH
+        prov_dst = root / PROVENANCE_SCHEMA_REL_PATH
+        schema_dst.parent.mkdir(parents=True, exist_ok=True)
+        schema_dst.write_bytes(schema_bytes)
+        prov_dst.write_bytes(valid_prov_bytes)
+        return root
+
+    # 1. BOM UTF-8 no início do schema deve falhar fechado.
+    bom_root = _prepare_repo("bom", b"\xef\xbb\xbf" + valid_schema_bytes)
+    with pytest.raises(ValueError, match="BOM UTF-8 proibido"):
+        _load_validator(bom_root)
+
+    # 2. Chave JSON duplicada no schema deve falhar fechado.
+    dup_root = _prepare_repo("dup", b'{"$schema": "a", "$schema": "b"}')
+    with pytest.raises(ValueError, match="chave JSON duplicada proibida"):
+        _load_validator(dup_root)
+
+    # 3. Constantes JSON não finitas (NaN, Infinity, -Infinity) devem falhar fechado.
+    for token in ("NaN", "Infinity", "-Infinity"):
+        non_finite_root = _prepare_repo(
+            f"non_finite_{token.lower().replace('-', 'neg_')}",
+            f'{{"invalid_number": {token}}}'.encode(),
+        )
+        with pytest.raises(ValueError, match="constante JSON não finita proibida"):
+            _load_validator(non_finite_root)
+
+
 def test_aaca_qnb_ci_guard_registered_under_python_o() -> None:
-    """Confirma acoplamento explícito da suíte AACA-QNB sob python3 -O em contracts-guard.yml."""
+    """Confirma acoplamento explícito da suíte e do CLI AACA-QNB sob python3 -O em contracts-guard.yml."""
     workflow_path = REPO_ROOT / WORKFLOW_REL_PATH
     _fail_if(
         not workflow_path.is_file(),
         f"FAIL_CLOSED: workflow ausente: {WORKFLOW_REL_PATH.as_posix()}",
     )
     content = workflow_path.read_text(encoding="utf-8")
-    expected_cmd = "python3 -O -m pytest tests/test_aaca_qnb_evidence_contract.py -q"
+    expected_cmd = "python3 -O -m pytest tests/test_aaca_qnb_evidence_contract.py -v"
     _fail_if(
         expected_cmd not in content,
         f"FAIL_CLOSED: passo obrigatório ausente em {WORKFLOW_REL_PATH.as_posix()}: {expected_cmd}",
+    )
+    expected_cli_cmd = "python3 -O scripts/verify_aaca_qnb_contracts.py --self-test --json"
+    _fail_if(
+        expected_cli_cmd not in content,
+        f"FAIL_CLOSED: passo obrigatório ausente em {WORKFLOW_REL_PATH.as_posix()}: {expected_cli_cmd}",
+    )
+    expected_cli_path = "'scripts/verify_aaca_qnb_contracts.py'"
+    _fail_if(
+        content.count(expected_cli_path) < 2,
+        f"FAIL_CLOSED: {expected_cli_path} ausente em push.paths/pull_request.paths de "
+        f"{WORKFLOW_REL_PATH.as_posix()}",
+    )
+
+
+def test_cli_self_test_and_check_contracts_under_python_optimized() -> None:
+    """Executa o verificador CLI offline sob python3 -O (--self-test e --check-contracts)."""
+    cli_path = REPO_ROOT / "scripts/verify_aaca_qnb_contracts.py"
+    _fail_if(not cli_path.is_file(), f"FAIL_CLOSED: verificador CLI ausente: {cli_path}")
+
+    proc = subprocess.run(
+        [sys.executable, "-O", str(cli_path), "--self-test", "--json"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    _fail_if(
+        proc.returncode != 0,
+        f"FAIL_CLOSED: CLI --self-test falhou (rc={proc.returncode}): {proc.stdout}\n{proc.stderr}",
+    )
+    report = json.loads(proc.stdout)
+    _fail_if(report.get("status") != "PASS", f"FAIL_CLOSED: status inesperado: {report!r}")
+    _fail_if(
+        report.get("verdict") != "VERIFIED_WITHIN_DECLARED_SCOPE",
+        f"FAIL_CLOSED: verdict inesperado: {report!r}",
+    )
+    _fail_if(
+        report.get("self_test_summary", {}).get("passed") is not True,
+        f"FAIL_CLOSED: self_test_summary.passed != True: {report!r}",
+    )
+
+    check_proc = subprocess.run(
+        [sys.executable, "-O", str(cli_path), "--check-contracts", "--json"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    _fail_if(
+        check_proc.returncode != 0,
+        f"FAIL_CLOSED: CLI --check-contracts falhou (rc={check_proc.returncode}): "
+        f"{check_proc.stdout}\n{check_proc.stderr}",
+    )
+    check_report = json.loads(check_proc.stdout)
+    _fail_if(
+        check_report.get("status") != "PASS",
+        f"FAIL_CLOSED: --check-contracts status != PASS: {check_report!r}",
+    )
+
+
+def test_cli_record_mode_accepts_valid_and_rejects_invalid_newline_or_bom(tmp_path: Path) -> None:
+    """Valida --record <path> --json aceitando válido e rejeitando inválido, \\n em proveniência e BOM."""
+    cli_path = REPO_ROOT / "scripts/verify_aaca_qnb_contracts.py"
+
+    valid_path = tmp_path / "valid_qnb_record.json"
+    valid_path.write_text(
+        json.dumps(_valid_replicated_classical_sufficient_record(), indent=2),
+        encoding="utf-8",
+    )
+    ok_proc = subprocess.run(
+        [sys.executable, "-O", str(cli_path), "--record", str(valid_path), "--json"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    _fail_if(
+        ok_proc.returncode != 0,
+        f"FAIL_CLOSED: registro válido rejeitado pelo CLI: {ok_proc.stdout}\n{ok_proc.stderr}",
+    )
+    ok_report = json.loads(ok_proc.stdout)
+    _fail_if(ok_report.get("status") != "PASS", f"FAIL_CLOSED: status != PASS: {ok_report!r}")
+
+    invalid_rec = copy.deepcopy(_valid_single_lab_in_vitro_record())
+    invalid_rec["target_claim_context"] = "IN_VIVO_HUMAN"
+    invalid_path = tmp_path / "invalid_qnb_record.json"
+    invalid_path.write_text(json.dumps(invalid_rec, indent=2), encoding="utf-8")
+    bad_proc = subprocess.run(
+        [sys.executable, "-O", str(cli_path), "--record", str(invalid_path), "--json"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    _fail_if(bad_proc.returncode != 1, "FAIL_CLOSED: registro inválido deveria retornar exit 1")
+    bad_report = json.loads(bad_proc.stdout)
+    _fail_if(
+        bad_report.get("status") != "FAIL_CLOSED" or bad_report.get("verdict") != "INDETERMINATE",
+        f"FAIL_CLOSED: relatório inesperado para registro inválido: {bad_report!r}",
+    )
+
+    newline_prov_rec = copy.deepcopy(_valid_single_lab_in_vitro_record())
+    newline_prov_rec["provenance"]["current_record_digest"] += "\n"
+    newline_prov_path = tmp_path / "newline_prov_qnb_record.json"
+    newline_prov_path.write_text(json.dumps(newline_prov_rec, indent=2), encoding="utf-8")
+    nl_proc = subprocess.run(
+        [sys.executable, "-O", str(cli_path), "--record", str(newline_prov_path), "--json"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    _fail_if(
+        nl_proc.returncode != 1,
+        "FAIL_CLOSED: quebra de linha final em provenance.current_record_digest deveria retornar exit 1",
+    )
+    nl_report = json.loads(nl_proc.stdout)
+    _fail_if(
+        not any(
+            v.get("code") == "L1_DISALLOWED_LINE_BREAK" for v in nl_report.get("violations", [])
+        ),
+        f"FAIL_CLOSED: código L1_DISALLOWED_LINE_BREAK ausente: {nl_report!r}",
+    )
+    bom_path = tmp_path / "bom_qnb_record.json"
+    bom_path.write_bytes(
+        b"\xef\xbb\xbf" + json.dumps(_valid_single_lab_in_vitro_record(), indent=2).encode("utf-8")
+    )
+    bom_proc = subprocess.run(
+        [sys.executable, "-O", str(cli_path), "--record", str(bom_path), "--json"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    _fail_if(bom_proc.returncode != 1, "FAIL_CLOSED: arquivo JSON com UTF-8 BOM deveria falhar")
+    bom_report = json.loads(bom_proc.stdout)
+    _fail_if(
+        not any(
+            v.get("code") == "JSON_UTF8_BOM_FORBIDDEN" for v in bom_report.get("violations", [])
+        ),
+        f"FAIL_CLOSED: código JSON_UTF8_BOM_FORBIDDEN ausente: {bom_report!r}",
     )

@@ -22,6 +22,9 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from tools.juno_wss_conformance import (  # noqa: E402
+    _PQC_ISO_DATE_RE,
+    _SHA256_LINE_RE,
+    _UTC_ISO_RE,
     AOS_AUTH_EXTERNAL_AAD,
     AUTHORITY_PLANE,
     CANONICAL_ENDPOINT_REGISTRY,
@@ -47,6 +50,7 @@ from tools.juno_wss_conformance import (  # noqa: E402
     ApiKeyExposureError,
     CborDeterministicError,
     ConformanceClassification,
+    ConformanceContractError,
     DurableLayerCStateStore,
     EffectLedgerState,
     EndpointProtocol,
@@ -64,6 +68,7 @@ from tools.juno_wss_conformance import (  # noqa: E402
     WssLayerCEnvelopeRequest,
     WssLayerCVerifier,
     WssTransportEvent,
+    _validate_utc_timestamp,
     assert_no_hardcoded_api_keys,
     assert_protocol_family_read_only_probe,
     assert_read_only_operation,
@@ -2420,3 +2425,52 @@ def test_self_test_rejects_ed25519_post_2028_layer_c() -> None:
         assert exc_post.value.invariant_id == "WSS-INT-I01"
         assert exc_post.value.error_code == "ED25519_SIGN_DISALLOWED_POST_2028"
         assert nonce not in durable_store.seen_nonces
+
+
+def test_regex_hardening_rejects_trailing_newline_in_juno_wss_conformance() -> None:
+    """Teste fail-closed: exige âncoras \\A...\\Z + .fullmatch() em _PQC_ISO_DATE_RE, _UTC_ISO_RE e _SHA256_LINE_RE."""
+    regex_cases = (
+        ("_PQC_ISO_DATE_RE", _PQC_ISO_DATE_RE, "2028-01-01"),
+        ("_UTC_ISO_RE", _UTC_ISO_RE, "2026-12-29T14:32:53Z"),
+        ("_SHA256_LINE_RE", _SHA256_LINE_RE, f"{'a' * 64}  report.json"),
+    )
+
+    for name, compiled, valid_sample in regex_cases:
+        assert compiled.pattern.startswith(r"\A") and compiled.pattern.endswith(r"\Z"), (
+            f"FAIL_CLOSED: {name} deve usar âncoras estritas \\A...\\Z, obtido {compiled.pattern!r}"
+        )
+        assert compiled.fullmatch(valid_sample) is not None, (
+            f"FAIL_CLOSED: {name}.fullmatch() rejeitou entrada válida {valid_sample!r}"
+        )
+        assert compiled.match(f"{valid_sample}\n") is None, (
+            f"FAIL_CLOSED: {name}.match() aceitou trailing newline em {valid_sample!r}"
+        )
+        assert compiled.fullmatch(f"{valid_sample}\n") is None, (
+            f"FAIL_CLOSED: {name}.fullmatch() aceitou trailing newline em {valid_sample!r}"
+        )
+
+    # Comportamento fail-closed no validador de timestamp UTC com trailing newline
+    with pytest.raises(ConformanceContractError, match="Timestamp UTC inválido"):
+        _validate_utc_timestamp("2026-12-29T14:32:53Z\n")
+
+    # Exige chamadas exclusivas a .fullmatch() (zero .match()) no módulo tools/juno_wss_conformance.py
+    harness_path = REPO_ROOT / "tools/juno_wss_conformance.py"
+    tree = ast.parse(harness_path.read_text(encoding="utf-8"), filename=str(harness_path))
+    target_names = {"_PQC_ISO_DATE_RE", "_UTC_ISO_RE", "_SHA256_LINE_RE"}
+    method_calls: dict[str, list[str]] = {name: [] for name in target_names}
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id in method_calls
+        ):
+            method_calls[node.func.value.id].append(node.func.attr)
+
+    for name, methods in method_calls.items():
+        assert "fullmatch" in methods, (
+            f"FAIL_CLOSED: {name}.fullmatch() não encontrado em {harness_path}"
+        )
+        assert "match" not in methods, (
+            f"FAIL_CLOSED: uso legado {name}.match() proibido em {harness_path} (use .fullmatch())"
+        )

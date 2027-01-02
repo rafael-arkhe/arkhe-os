@@ -170,11 +170,21 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
 
     def test_contracts_guard_workflow_wires_hardware_verifier(self) -> None:
         workflow_text = WORKFLOW_PATH.read_text(encoding="utf-8")
-        self.assertIn("scripts/verify_arkhe_hardware_contracts.py", workflow_text)
+        active_workflow_text = "\n".join(
+            line for line in workflow_text.splitlines() if not line.lstrip().startswith("#")
+        )
+        self.assertIn("scripts/verify_arkhe_hardware_contracts.py", active_workflow_text)
         self.assertIn(
             "python3 -O scripts/verify_arkhe_hardware_contracts.py --check-locks --self-test --json",
-            workflow_text,
+            active_workflow_text,
         )
+        self.assertIn(
+            "python3 -O -m unittest tests/test_verify_arkhe_hardware_contracts.py",
+            active_workflow_text,
+        )
+        self.assertIn("cargo test --locked -p arkhe-usf", active_workflow_text)
+        self.assertIn("--test hardware_promotion_gate_fc10_test", active_workflow_text)
+        self.assertIn("--test actuator_hil_fail_closed_p4_r1_test", active_workflow_text)
 
     def test_adv_sa_14_fc10_blocks_local_aer_ideal_and_tau_inconclusive_with_freeze_gate(
         self,

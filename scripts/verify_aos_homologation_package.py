@@ -145,6 +145,7 @@ EXPECTED_X_AOS_LISTS: dict[str, tuple[str, ...]] = {
 SHA256_PREFIXED_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 AGI_GO_MATRIX_REL = Path("docs/contracts/agi-go-adversarial-matrix-v0.1.json")
+AGI_GO_EVIDENCE_REPLAY_SCHEMA_REL = Path("docs/contracts/AGI-GO-EVIDENCE-REPLAY-001.schema.json")
 AGI_GO_F0_SCHEMAS: tuple[str, ...] = (
     "docs/contracts/AGI-GO-CHANGE-APPROVAL-001.schema.json",
     "docs/contracts/AGI-GO-COGNITIVE-DELEGATION-001.schema.json",
@@ -162,6 +163,55 @@ AGI_GO_F0_BLOCKERS: tuple[str, ...] = (
     "AGI-GO-B04",
     "AGI-GO-B05",
 )
+AGI_GO_ALL_BLOCKERS: tuple[str, ...] = tuple(f"AGI-GO-B{idx:02d}" for idx in range(1, 19))
+AGI_GO_EXPECTED_BLOCKER_STATUS = "OPEN (BLOCKING)"
+AGI_GO_EXPECTED_BLOCKER_EVIDENCE_STATUS = "NOT_COLLECTED"
+AGI_GO_EXPECTED_SCHEMA_X_AOS_VERSION = "1.0.0-draft"
+AGI_GO_EXPECTED_SCHEMA_EPISTEMIC_STATUS = "SPECIFIED"
+AGI_GO_EXPECTED_SCHEMA_IMPLEMENTATION_LOCK = "NOT_AUTHORIZED"
+AGI_GO_EXPECTED_EPISTEMIC_LOCKS: dict[str, Any] = {
+    "architecture": "ARCHITECTURE_DRAFT",
+    "implementation": "NOT_AUTHORIZED",
+    "code_gen": "NOT_AUTHORIZED",
+    "fixtures": "NOT_AUTHORIZED",
+    "tests": "NOT_RUN",
+    "homologation": "NOT_ESTABLISHED",
+    "independent_reproduction": "PENDING",
+    "freeze": "NOT_AUTHORIZED",
+    "go_runtime_files_permitted": False,
+}
+AGI_GO_EXPECTED_EPISTEMIC_LADDER: tuple[str, ...] = (
+    "HYPOTHESIS",
+    "SPECIFIED",
+    "IMPLEMENTED",
+    "EXPERIMENTALLY_VALIDATED",
+    "REPLICATED",
+    "INDEPENDENTLY_REPRODUCED",
+)
+AGI_GO_EXPECTED_INVARIANT_IDS: tuple[str, ...] = tuple(f"AGI-GO-I{idx:02d}" for idx in range(1, 13))
+AGI_GO_EXPECTED_THREAT_IDS: tuple[str, ...] = tuple(f"AGI-GO-T{idx:02d}" for idx in range(1, 21))
+AGI_GO_EXPECTED_LOGICAL_MESSAGE_CONTRACTS: tuple[str, ...] = (
+    "AGENT_CREATE",
+    "AGENT_REGISTER",
+    "TASK_SUBMIT",
+    "TASK_ASSIGN",
+    "TASK_RESULT",
+    "MODEL_INVOKE",
+    "MODEL_RESPONSE",
+    "MEMORY_QUERY",
+    "MEMORY_WRITE_PROPOSAL",
+    "TOOL_DISCOVER",
+    "TOOL_EXECUTION_REQUEST",
+    "AUTHORIZATION_DECISION",
+    "EFFECT_OUTCOME",
+    "CONTAINMENT_REQUEST",
+    "EVALUATION_SUBMISSION",
+    "MODEL_CHANGE_PROPOSAL",
+    "MODEL_PROMOTION_DECISION",
+    "REPRODUCTION_PACKAGE",
+)
+AGI_GO_EXPECTED_AACA_MAPPING_MODE = "READ_ONLY"
+AGI_GO_EXPECTED_AACA_TARGET_LOOP_ID = "u9d5cRrs1Gw"
 AGI_GO_SCAN_SKIP_DIRS: frozenset[str] = frozenset({".git", "target"})
 
 DEFAULT_POST_G0_FIXTURES_REL = Path("docs/contracts/fixtures/aos-post-g0-fixtures-v0.1.json")
@@ -1660,8 +1710,74 @@ def _compute_file_sha256_prefixed(path: Path) -> tuple[str, int]:
     return f"sha256:{hashlib.sha256(raw_bytes).hexdigest()}", len(raw_bytes)
 
 
+def _validate_agi_go_closed_id_inventory(
+    raw_items: Any,
+    field_name: str,
+    expected_ids: tuple[str, ...],
+    violations: list[Violation],
+) -> int:
+    """Valida inventário fechado de objetos com `id` único na matriz adversarial AGI-GO."""
+    if not isinstance(raw_items, list):
+        violations.append(
+            Violation(
+                "AGI_GO_F0_MATRIX_SEMANTIC_VIOLATION",
+                f"lista `{field_name}` ausente ou inválida em {AGI_GO_MATRIX_REL.as_posix()}",
+            )
+        )
+        return 0
+
+    seen_ids: set[str] = set()
+    for idx, entry in enumerate(raw_items):
+        if not isinstance(entry, dict):
+            violations.append(
+                Violation(
+                    "AGI_GO_F0_MATRIX_SEMANTIC_VIOLATION",
+                    f"{field_name}[{idx}] deve ser objeto JSON em {AGI_GO_MATRIX_REL.as_posix()}",
+                )
+            )
+            continue
+        item_id = entry.get("id")
+        if not isinstance(item_id, str) or not item_id.strip():
+            violations.append(
+                Violation(
+                    "AGI_GO_F0_MATRIX_SEMANTIC_VIOLATION",
+                    f"{field_name}[{idx}] sem identificador `id` válido em "
+                    f"{AGI_GO_MATRIX_REL.as_posix()}",
+                )
+            )
+            continue
+        if item_id in seen_ids:
+            violations.append(
+                Violation(
+                    "AGI_GO_F0_MATRIX_SEMANTIC_VIOLATION",
+                    f"identificador duplicado em `{field_name}` na matriz adversarial: {item_id!r}",
+                )
+            )
+            continue
+        seen_ids.add(item_id)
+
+    expected_set = set(expected_ids)
+    missing = sorted(expected_set - seen_ids)
+    extra = sorted(seen_ids - expected_set)
+    if missing:
+        violations.append(
+            Violation(
+                "AGI_GO_F0_MATRIX_SEMANTIC_VIOLATION",
+                f"identificador(es) obrigatório(s) ausente(s) em `{field_name}`: {missing}",
+            )
+        )
+    if extra:
+        violations.append(
+            Violation(
+                "AGI_GO_F0_MATRIX_SEMANTIC_VIOLATION",
+                f"identificador(es) não registrado(s) em `{field_name}`: {extra}",
+            )
+        )
+    return len(seen_ids & expected_set)
+
+
 def verify_agi_go_f0(repo_root: Path) -> VerificationReport:
-    """Verifica em modo somente leitura o inventário F0 de AGI-GO (8 schemas, `.go == 0` e `AGI-GO-B01..B05`)."""
+    """Verifica em modo somente leitura o inventário F0 de AGI-GO (8 schemas, `.go == 0`, `B01..B18`, `epistemic_locks`, `epistemic_label`/AACA e matriz adversarial)."""
     resolved_root = repo_root.resolve()
     matrix_path = resolved_root / AGI_GO_MATRIX_REL
     if not resolved_root.is_dir():
@@ -1672,7 +1788,7 @@ def verify_agi_go_f0(repo_root: Path) -> VerificationReport:
 
     violations: list[Violation] = []
 
-    # 1. Inventário fechado dos 8 schemas AGI-GO-*.schema.json (Draft 2020-12).
+    # 1. Inventário fechado dos 8 schemas AGI-GO-*.schema.json (Draft 2020-12 e x-aos-contract).
     contracts_dir = resolved_root / "docs/contracts"
     discovered_schemas: tuple[str, ...] = (
         tuple(
@@ -1694,7 +1810,28 @@ def verify_agi_go_f0(repo_root: Path) -> VerificationReport:
             )
         )
 
+    aos_schema_ids: set[str] = set()
+    if contracts_dir.is_dir():
+        for aos_path in sorted(contracts_dir.glob("AOS-*.schema.json")):
+            if not aos_path.is_file():
+                continue
+            try:
+                aos_doc, _ = load_strict_json_file(aos_path)
+            except HomologationVerifierError as exc:
+                violations.append(
+                    Violation(
+                        "AGI_GO_F0_SCHEMA_INVALID",
+                        f"falha ao carregar schema AOS referenciado ({aos_path.name}): {exc}",
+                    )
+                )
+                continue
+            aos_id = aos_doc.get("$id")
+            if isinstance(aos_id, str) and aos_id.strip():
+                aos_schema_ids.add(aos_id.strip())
+
     schema_digests: dict[str, str] = {}
+    loaded_schemas: dict[str, dict[str, Any]] = {}
+    resolved_immutable_refs_count = 0
     for rel_schema in AGI_GO_F0_SCHEMAS:
         abs_schema = resolved_root / rel_schema
         try:
@@ -1709,6 +1846,7 @@ def verify_agi_go_f0(repo_root: Path) -> VerificationReport:
             continue
 
         schema_digests[rel_schema] = digest
+        loaded_schemas[rel_schema] = parsed_schema
         if parsed_schema.get("$schema") != JSON_SCHEMA_DRAFT_2020_12:
             violations.append(
                 Violation(
@@ -1727,6 +1865,79 @@ def verify_agi_go_f0(repo_root: Path) -> VerificationReport:
                 )
             )
 
+        schema_meta = parsed_schema.get("x-aos-contract")
+        if not isinstance(schema_meta, dict):
+            violations.append(
+                Violation(
+                    "AGI_GO_F0_SCHEMA_INVALID",
+                    f"{rel_schema}: bloco obrigatório `x-aos-contract` ausente ou inválido",
+                )
+            )
+            continue
+
+        if schema_meta.get("version") != AGI_GO_EXPECTED_SCHEMA_X_AOS_VERSION:
+            violations.append(
+                Violation(
+                    "AGI_GO_F0_SCHEMA_INVALID",
+                    f"{rel_schema}: x-aos-contract.version deve ser "
+                    f"{AGI_GO_EXPECTED_SCHEMA_X_AOS_VERSION!r}, "
+                    f"obtido {schema_meta.get('version')!r}",
+                )
+            )
+        if schema_meta.get("epistemic_status") != AGI_GO_EXPECTED_SCHEMA_EPISTEMIC_STATUS:
+            violations.append(
+                Violation(
+                    "AGI_GO_F0_SCHEMA_INVALID",
+                    f"{rel_schema}: x-aos-contract.epistemic_status deve ser "
+                    f"{AGI_GO_EXPECTED_SCHEMA_EPISTEMIC_STATUS!r}, "
+                    f"obtido {schema_meta.get('epistemic_status')!r}",
+                )
+            )
+        if schema_meta.get("implementation_lock") != AGI_GO_EXPECTED_SCHEMA_IMPLEMENTATION_LOCK:
+            violations.append(
+                Violation(
+                    "AGI_GO_F0_SCHEMA_INVALID",
+                    f"{rel_schema}: x-aos-contract.implementation_lock deve ser "
+                    f"{AGI_GO_EXPECTED_SCHEMA_IMPLEMENTATION_LOCK!r}, "
+                    f"obtido {schema_meta.get('implementation_lock')!r}",
+                )
+            )
+        if schema_meta.get("go_code_authorized") is not False:
+            violations.append(
+                Violation(
+                    "AGI_GO_F0_SCHEMA_INVALID",
+                    f"{rel_schema}: x-aos-contract.go_code_authorized deve ser false, "
+                    f"obtido {schema_meta.get('go_code_authorized')!r}",
+                )
+            )
+
+        refs = schema_meta.get("immutable_contract_refs")
+        if not isinstance(refs, dict) or not refs:
+            violations.append(
+                Violation(
+                    "AGI_GO_F0_IMMUTABLE_REF_UNRESOLVED",
+                    f"{rel_schema}: bloco obrigatório `x-aos-contract.immutable_contract_refs` "
+                    "ausente, inválido ou vazio",
+                )
+            )
+        else:
+            for ref_key, ref_uri in sorted(refs.items()):
+                if (
+                    not isinstance(ref_uri, str)
+                    or not ref_uri.strip()
+                    or ref_uri.strip() not in aos_schema_ids
+                ):
+                    violations.append(
+                        Violation(
+                            "AGI_GO_F0_IMMUTABLE_REF_UNRESOLVED",
+                            f"{rel_schema}#x-aos-contract.immutable_contract_refs.{ref_key}: "
+                            f"URI {ref_uri!r} não corresponde a nenhum `$id` canônico de "
+                            "docs/contracts/AOS-*.schema.json em disco",
+                        )
+                    )
+                else:
+                    resolved_immutable_refs_count += 1
+
     # 2. Trava F0: zero arquivos .go no repositório.
     go_files = _collect_go_files(resolved_root)
     if go_files:
@@ -1738,11 +1949,18 @@ def verify_agi_go_f0(repo_root: Path) -> VerificationReport:
             )
         )
 
-    # 3. Matriz adversarial e hashes SHA-256 dos artefatos de AGI-GO-B01..B05.
+    # 3. Matriz adversarial, epistemic_locks completo, bloqueios B01..B18 e integridade semântica.
     matrix_sha256 = ""
     go_runtime_files_permitted: Any = None
     blockers_summary: dict[str, dict[str, Any]] = {}
     artifact_sha256: dict[str, str] = {}
+    verified_all_blockers_count = 0
+    matrix_ladder: list[str] | None = None
+    verified_invariants = 0
+    verified_threats = 0
+    verified_logical_contracts = 0
+    aaca_mode_observed: Any = None
+    aaca_target_loop_observed: Any = None
 
     matrix_doc: dict[str, Any] | None = None
     try:
@@ -1766,18 +1984,43 @@ def verify_agi_go_f0(repo_root: Path) -> VerificationReport:
             )
         else:
             go_runtime_files_permitted = epistemic_locks.get("go_runtime_files_permitted")
-            if go_runtime_files_permitted is not False:
+            for lock_key, expected_lock_val in AGI_GO_EXPECTED_EPISTEMIC_LOCKS.items():
+                observed_lock_val = epistemic_locks.get(lock_key)
+                if observed_lock_val != expected_lock_val or type(observed_lock_val) is not type(
+                    expected_lock_val
+                ):
+                    violations.append(
+                        Violation(
+                            "AGI_GO_F0_EPISTEMIC_LOCK_VIOLATED",
+                            f"trava epistêmica violada em {AGI_GO_MATRIX_REL.as_posix()}"
+                            f"#epistemic_locks.{lock_key}: esperado {expected_lock_val!r}, "
+                            f"obtido {observed_lock_val!r}",
+                        )
+                    )
+
+        promo_policy = matrix_doc.get("promotion_policy")
+        if not isinstance(promo_policy, dict):
+            violations.append(
+                Violation(
+                    "AGI_GO_F0_EPISTEMIC_LOCK_VIOLATED",
+                    f"bloco `promotion_policy` ausente ou inválido em {AGI_GO_MATRIX_REL.as_posix()}",
+                )
+            )
+        else:
+            if promo_policy.get("fail_closed") is not True:
                 violations.append(
                     Violation(
                         "AGI_GO_F0_EPISTEMIC_LOCK_VIOLATED",
-                        "epistemic_locks.go_runtime_files_permitted deve ser false na Fase F0",
+                        "promotion_policy.fail_closed deve ser true na Fase F0",
                     )
                 )
-            if epistemic_locks.get("implementation") != "NOT_AUTHORIZED":
+            if promo_policy.get("current_required_status") != AGI_GO_EXPECTED_BLOCKER_STATUS:
                 violations.append(
                     Violation(
                         "AGI_GO_F0_EPISTEMIC_LOCK_VIOLATED",
-                        "epistemic_locks.implementation deve ser 'NOT_AUTHORIZED' na Fase F0",
+                        "promotion_policy.current_required_status deve ser "
+                        f"{AGI_GO_EXPECTED_BLOCKER_STATUS!r}, obtido "
+                        f"{promo_policy.get('current_required_status')!r}",
                     )
                 )
 
@@ -1791,49 +2034,107 @@ def verify_agi_go_f0(repo_root: Path) -> VerificationReport:
                 )
             )
         else:
-            for item in raw_blockers:
+            for idx, item in enumerate(raw_blockers):
                 if not isinstance(item, dict):
+                    violations.append(
+                        Violation(
+                            "AGI_GO_F0_MATRIX_INVALID",
+                            f"blockers[{idx}] deve ser objeto JSON na matriz adversarial AGI-GO",
+                        )
+                    )
                     continue
                 bid = item.get("id")
-                if isinstance(bid, str) and bid in AGI_GO_F0_BLOCKERS:
-                    if bid in blocker_by_id:
-                        violations.append(
-                            Violation(
-                                "AGI_GO_F0_MATRIX_INVALID",
-                                f"bloqueio F0 duplicado na matriz adversarial: {bid}",
-                            )
+                if not isinstance(bid, str) or not bid.strip():
+                    violations.append(
+                        Violation(
+                            "AGI_GO_F0_MATRIX_INVALID",
+                            f"blockers[{idx}] sem identificador `id` válido na matriz adversarial AGI-GO",
                         )
-                    else:
-                        blocker_by_id[bid] = item
+                    )
+                    continue
+                if bid in blocker_by_id:
+                    violations.append(
+                        Violation(
+                            "AGI_GO_F0_MATRIX_INVALID",
+                            f"bloqueio duplicado na matriz adversarial: {bid}",
+                        )
+                    )
+                else:
+                    blocker_by_id[bid] = item
 
-        for bid in AGI_GO_F0_BLOCKERS:
+            expected_all_set = set(AGI_GO_ALL_BLOCKERS)
+            discovered_blockers_set = set(blocker_by_id.keys())
+            extra_blockers = sorted(discovered_blockers_set - expected_all_set)
+            if extra_blockers:
+                violations.append(
+                    Violation(
+                        "AGI_GO_F0_BLOCKER_INVALID",
+                        f"bloqueio(s) não registrado(s) no conjunto fechado AGI-GO-B01..B18: "
+                        f"{extra_blockers}",
+                    )
+                )
+
+        f0_blocker_set = set(AGI_GO_F0_BLOCKERS)
+        for bid in AGI_GO_ALL_BLOCKERS:
             blocker = blocker_by_id.get(bid)
             if blocker is None:
                 violations.append(
                     Violation(
                         "AGI_GO_F0_BLOCKER_MISSING",
-                        f"bloqueio F0 obrigatório ausente na matriz adversarial: {bid}",
+                        f"bloqueio obrigatório ausente na matriz adversarial: {bid}",
                     )
                 )
                 continue
 
+            verified_all_blockers_count += 1
+            is_f0_blocker = bid in f0_blocker_set
             phase_gate = blocker.get("phase_gate")
             status = blocker.get("status")
-            if phase_gate != "F0":
+            evidence_status = blocker.get("evidence_status")
+            evidence_ref = blocker.get("evidence_ref")
+
+            if is_f0_blocker and phase_gate != "F0":
                 violations.append(
                     Violation(
                         "AGI_GO_F0_BLOCKER_INVALID",
                         f"bloqueio {bid} deve declarar phase_gate='F0' (obtido {phase_gate!r})",
                     )
                 )
-            if status != "OPEN (BLOCKING)":
+            if status != AGI_GO_EXPECTED_BLOCKER_STATUS:
                 violations.append(
                     Violation(
                         "AGI_GO_F0_EPISTEMIC_LOCK_VIOLATED",
-                        f"bloqueio {bid} deve permanecer em status='OPEN (BLOCKING)' na Fase F0 "
-                        f"(obtido {status!r})",
+                        f"bloqueio {bid} deve permanecer em status={AGI_GO_EXPECTED_BLOCKER_STATUS!r} "
+                        f"na Fase F0 (obtido {status!r})",
                     )
                 )
+            if evidence_status != AGI_GO_EXPECTED_BLOCKER_EVIDENCE_STATUS:
+                violations.append(
+                    Violation(
+                        "AGI_GO_F0_EPISTEMIC_LOCK_VIOLATED",
+                        f"bloqueio {bid} deve permanecer em "
+                        f"evidence_status={AGI_GO_EXPECTED_BLOCKER_EVIDENCE_STATUS!r} na Fase F0 "
+                        f"(obtido {evidence_status!r})",
+                    )
+                )
+            if evidence_ref is not None:
+                violations.append(
+                    Violation(
+                        "AGI_GO_F0_EPISTEMIC_LOCK_VIOLATED",
+                        f"bloqueio {bid} deve manter evidence_ref=null enquanto "
+                        f"evidence_status=NOT_COLLECTED (obtido {evidence_ref!r})",
+                    )
+                )
+            if blocker.get("requires_independent_verification") is not True:
+                violations.append(
+                    Violation(
+                        "AGI_GO_F0_EPISTEMIC_LOCK_VIOLATED",
+                        f"bloqueio {bid} deve declarar requires_independent_verification=true",
+                    )
+                )
+
+            if not is_f0_blocker:
+                continue
 
             req_artifacts = blocker.get("required_artifacts")
             if not isinstance(req_artifacts, list) or len(req_artifacts) == 0:
@@ -1897,6 +2198,151 @@ def verify_agi_go_f0(repo_root: Path) -> VerificationReport:
                 "status": status if isinstance(status, str) else "",
             }
 
+        # 4. Integridade semântica da matriz adversarial (epistemic_ladder, invariants, threats, logical_message_contracts).
+        raw_ladder = matrix_doc.get("epistemic_ladder")
+        if (
+            not isinstance(raw_ladder, list)
+            or not all(isinstance(item, str) for item in raw_ladder)
+            or tuple(raw_ladder) != AGI_GO_EXPECTED_EPISTEMIC_LADDER
+        ):
+            violations.append(
+                Violation(
+                    "AGI_GO_F0_MATRIX_SEMANTIC_VIOLATION",
+                    f"{AGI_GO_MATRIX_REL.as_posix()}#epistemic_ladder deve ser "
+                    f"exatamente {list(AGI_GO_EXPECTED_EPISTEMIC_LADDER)!r}, obtido {raw_ladder!r}",
+                )
+            )
+        else:
+            matrix_ladder = list(raw_ladder)
+
+        verified_invariants = _validate_agi_go_closed_id_inventory(
+            matrix_doc.get("invariants"),
+            "invariants",
+            AGI_GO_EXPECTED_INVARIANT_IDS,
+            violations,
+        )
+        verified_threats = _validate_agi_go_closed_id_inventory(
+            matrix_doc.get("threats"),
+            "threats",
+            AGI_GO_EXPECTED_THREAT_IDS,
+            violations,
+        )
+
+        raw_logical = matrix_doc.get("logical_message_contracts")
+        if not isinstance(raw_logical, list) or not all(
+            isinstance(item, str) and item.strip() for item in raw_logical
+        ):
+            violations.append(
+                Violation(
+                    "AGI_GO_F0_MATRIX_SEMANTIC_VIOLATION",
+                    f"lista `logical_message_contracts` ausente ou inválida em "
+                    f"{AGI_GO_MATRIX_REL.as_posix()}",
+                )
+            )
+        else:
+            seen_contracts: set[str] = set()
+            for contract_name in raw_logical:
+                if contract_name in seen_contracts:
+                    violations.append(
+                        Violation(
+                            "AGI_GO_F0_MATRIX_SEMANTIC_VIOLATION",
+                            f"contrato lógico duplicado em `logical_message_contracts`: "
+                            f"{contract_name!r}",
+                        )
+                    )
+                seen_contracts.add(contract_name)
+            expected_contracts_set = set(AGI_GO_EXPECTED_LOGICAL_MESSAGE_CONTRACTS)
+            missing_contracts = sorted(expected_contracts_set - seen_contracts)
+            extra_contracts = sorted(seen_contracts - expected_contracts_set)
+            if missing_contracts:
+                violations.append(
+                    Violation(
+                        "AGI_GO_F0_MATRIX_SEMANTIC_VIOLATION",
+                        f"contrato(s) lógico(s) obrigatório(s) ausente(s) em "
+                        f"`logical_message_contracts`: {missing_contracts}",
+                    )
+                )
+            if extra_contracts:
+                violations.append(
+                    Violation(
+                        "AGI_GO_F0_MATRIX_SEMANTIC_VIOLATION",
+                        f"contrato(s) lógico(s) não registrado(s) em "
+                        f"`logical_message_contracts`: {extra_contracts}",
+                    )
+                )
+            verified_logical_contracts = len(seen_contracts & expected_contracts_set)
+
+    # 5. Paridade epistemic_label <-> matrix.epistemic_ladder e contrato AACA em AGI-GO-EVIDENCE-REPLAY-001.
+    evidence_schema_key = AGI_GO_EVIDENCE_REPLAY_SCHEMA_REL.as_posix()
+    evidence_doc = loaded_schemas.get(evidence_schema_key)
+    if evidence_doc is not None:
+        props = evidence_doc.get("properties")
+        epistemic_label_prop = props.get("epistemic_label") if isinstance(props, dict) else None
+        enum_values = (
+            epistemic_label_prop.get("enum") if isinstance(epistemic_label_prop, dict) else None
+        )
+        expected_ladder_list = (
+            matrix_ladder if matrix_ladder is not None else list(AGI_GO_EXPECTED_EPISTEMIC_LADDER)
+        )
+        if (
+            not isinstance(enum_values, list)
+            or not all(isinstance(item, str) for item in enum_values)
+            or enum_values != expected_ladder_list
+            or tuple(enum_values) != AGI_GO_EXPECTED_EPISTEMIC_LADDER
+        ):
+            violations.append(
+                Violation(
+                    "AGI_GO_F0_EPISTEMIC_LADDER_PARITY_VIOLATION",
+                    f"{evidence_schema_key}#properties.epistemic_label.enum "
+                    f"deve corresponder 1:1 (ordem e conteúdo) a matrix.epistemic_ladder "
+                    f"{list(AGI_GO_EXPECTED_EPISTEMIC_LADDER)!r}, obtido {enum_values!r}",
+                )
+            )
+
+        evidence_meta = evidence_doc.get("x-aos-contract")
+        aaca_mapping = (
+            evidence_meta.get("aaca_epistemic_mapping") if isinstance(evidence_meta, dict) else None
+        )
+        if not isinstance(aaca_mapping, dict):
+            violations.append(
+                Violation(
+                    "AGI_GO_F0_AACA_MAPPING_VIOLATION",
+                    f"{evidence_schema_key}: bloco obrigatório "
+                    "`x-aos-contract.aaca_epistemic_mapping` ausente ou inválido",
+                )
+            )
+        else:
+            aaca_mode_observed = aaca_mapping.get("mode")
+            if aaca_mode_observed != AGI_GO_EXPECTED_AACA_MAPPING_MODE:
+                violations.append(
+                    Violation(
+                        "AGI_GO_F0_AACA_MAPPING_VIOLATION",
+                        f"{evidence_schema_key}#x-aos-contract.aaca_epistemic_mapping.mode deve "
+                        f"ser {AGI_GO_EXPECTED_AACA_MAPPING_MODE!r}, obtido {aaca_mode_observed!r}",
+                    )
+                )
+            auto_homolog = aaca_mapping.get("auto_homologation_allowed")
+            if auto_homolog is not False:
+                violations.append(
+                    Violation(
+                        "AGI_GO_F0_AACA_MAPPING_VIOLATION",
+                        f"{evidence_schema_key}"
+                        "#x-aos-contract.aaca_epistemic_mapping.auto_homologation_allowed "
+                        f"deve ser false, obtido {auto_homolog!r}",
+                    )
+                )
+            aaca_target_loop_observed = aaca_mapping.get("target_loop_id")
+            if aaca_target_loop_observed != AGI_GO_EXPECTED_AACA_TARGET_LOOP_ID:
+                violations.append(
+                    Violation(
+                        "AGI_GO_F0_AACA_MAPPING_VIOLATION",
+                        f"{evidence_schema_key}"
+                        "#x-aos-contract.aaca_epistemic_mapping.target_loop_id deve ser "
+                        f"{AGI_GO_EXPECTED_AACA_TARGET_LOOP_ID!r}, obtido "
+                        f"{aaca_target_loop_observed!r}",
+                    )
+                )
+
     sorted_violations = _dedupe_and_sort_violations(violations)
     passed = len(sorted_violations) == 0
     return VerificationReport(
@@ -1907,16 +2353,25 @@ def verify_agi_go_f0(repo_root: Path) -> VerificationReport:
         schema_sha256=matrix_sha256,
         violations=sorted_violations,
         agi_go_f0_summary={
+            "aaca_mapping_mode": aaca_mode_observed,
+            "aaca_target_loop_id": aaca_target_loop_observed,
+            "all_blockers_count": verified_all_blockers_count,
+            "all_blockers_expected": len(AGI_GO_ALL_BLOCKERS),
             "artifact_sha256": dict(sorted(artifact_sha256.items())),
             "blockers": blockers_summary,
+            "epistemic_ladder_count": len(matrix_ladder) if matrix_ladder is not None else 0,
             "go_files": go_files,
             "go_files_count": len(go_files),
             "go_runtime_files_permitted": go_runtime_files_permitted,
             "matrix_path": AGI_GO_MATRIX_REL.as_posix(),
             "matrix_sha256": matrix_sha256,
+            "resolved_immutable_refs_count": resolved_immutable_refs_count,
             "schema_sha256": dict(sorted(schema_digests.items())),
             "schemas_count": len(discovered_schemas),
             "schemas_expected": len(AGI_GO_F0_SCHEMAS),
+            "verified_invariants_count": verified_invariants,
+            "verified_logical_contracts_count": verified_logical_contracts,
+            "verified_threats_count": verified_threats,
         },
     )
 

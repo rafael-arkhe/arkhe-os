@@ -11,16 +11,18 @@ Valida em modo determinístico, 100% offline e compatível com `python3 -O` (sem
    (`REVOCATION_COVERAGE_NOT_ESTABLISHED`), as 5 propriedades candidatas à formalização
    (`NOT_PERFORMED`), os 20 cenários fechados `ASFC-41..ASFC-60`, a matriz de rastreamento
    do Delta `RA-01.2` com referências somente-leitura aos contratos Gate G0 (`AOS-AUTH-001`,
-   `AOS-EFFECT-001`, `AOS-RECOVERY-001`) e a preservação integral das travas epistêmicas.
+   `AOS-EFFECT-001`, `AOS-RECOVERY-001`) e fronteira UCF (`AOS-INTENT-001`, `UCF-I31`,
+   `UCF-I32`), além da preservação integral das travas epistêmicas.
 2. `--record <path>`: valida um registro `arkhe.aos.asfc.v0.1` contra o schema Draft 2020-12
    e impõe invariantes cross-field e semânticos fail-closed, rejeitando `SNAPSHOT_ONLY`,
    geração obsoleta (`<` e `<=`), `FENCING == ROLLBACK`, promoção de `AUTHORITY_INGESTION_ORDER`
    a revogação global imediata, retry automático/cego em `EFFECT_STATE_UNKNOWN`,
    `CONSUMED_COUNT > 1`, `REVOCATION < AUTHORIZATION_COMMIT` com `GRANT`,
    `MANDATORY_CONDITION_UNKNOWN` com `GRANT`, violação de `ASFC-I06`, digest degenerado,
-   mutação de Gate G0 e promoção de travas epistêmicas.
+   mutação de Gate G0, ausência/adulteração de `ucf_boundary_contracts_readonly` e promoção
+   de travas epistêmicas.
 3. `--self-test`: executa `--check-schema` no repositório alvo e uma bateria determinística
-   em memória com 22 casos positivos e negativos (incluindo mutações de schema).
+   em memória com 28 casos positivos e negativos (incluindo mutações de schema e fronteira UCF).
 4. `--json`: emite relatório JSON determinístico (`sort_keys=True`).
 """
 
@@ -105,6 +107,16 @@ EXPECTED_GATE_G0_REFS: dict[str, tuple[str, str]] = {
         "docs/contracts/AOS-RECOVERY-001.schema.json",
         "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
     ),
+}
+EXPECTED_UCF_ALIGNED_INVARIANTS: tuple[str, ...] = ("UCF-I31", "UCF-I32")
+EXPECTED_UCF_COVERED_SECTIONS: tuple[str, ...] = ("ASFC-04", "ASFC-05", "ASFC-07")
+EXPECTED_UCF_BOUNDARY_REF: dict[str, Any] = {
+    "contract_id": "AOS-INTENT-001",
+    "schema_path": "docs/contracts/AOS-INTENT-001.schema.json",
+    "schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-INTENT-001.schema.json",
+    "relation": "READ_ONLY_REFERENCE",
+    "aligned_invariants": list(EXPECTED_UCF_ALIGNED_INVARIANTS),
+    "covered_sections": list(EXPECTED_UCF_COVERED_SECTIONS),
 }
 EXPECTED_DOWNSTREAM_CONSUMERS: tuple[str, ...] = (
     "u9d5cRrs1Gw",
@@ -280,6 +292,157 @@ def _check_closed_objects(node: Any, path: str, violations: list[GateViolation])
             _check_closed_objects(item, f"{path}[{idx}]", violations)
 
 
+def verify_ucf_boundary_reference(
+    ucf_refs: Any,
+    *,
+    repo_root: Path | None = None,
+    location: str = "ra_01_2_traceability_matrix.ucf_boundary_contracts_readonly",
+) -> tuple[list[GateViolation], int]:
+    """Valida referências somente-leitura de fronteira UCF (AOS-INTENT-001 / UCF-I31, UCF-I32)."""
+    violations: list[GateViolation] = []
+    if not isinstance(ucf_refs, list) or len(ucf_refs) != 1:
+        violations.append(
+            GateViolation(
+                "UCF_BOUNDARY_REFS_MISMATCH",
+                f"{location}: esperada exatamente 1 referência somente-leitura "
+                f"(AOS-INTENT-001), obtido {ucf_refs!r}",
+            )
+        )
+        return violations, 0
+
+    entry = ucf_refs[0]
+    if not isinstance(entry, dict):
+        violations.append(
+            GateViolation(
+                "UCF_BOUNDARY_REF_INVALID",
+                f"{location}[0]: entrada de referência UCF deve ser objeto JSON",
+            )
+        )
+        return violations, 0
+
+    expected_keys = set(EXPECTED_UCF_BOUNDARY_REF.keys())
+    extra_keys = sorted(set(entry.keys()) - expected_keys)
+    if extra_keys:
+        violations.append(
+            GateViolation(
+                "UCF_BOUNDARY_REF_INVALID",
+                f"{location}[0]: campos desconhecidos proibidos: {extra_keys!r}",
+            )
+        )
+
+    if (
+        entry.get("contract_id") != EXPECTED_UCF_BOUNDARY_REF["contract_id"]
+        or entry.get("schema_path") != EXPECTED_UCF_BOUNDARY_REF["schema_path"]
+        or entry.get("schema_id") != EXPECTED_UCF_BOUNDARY_REF["schema_id"]
+        or entry.get("relation") != EXPECTED_UCF_BOUNDARY_REF["relation"]
+    ):
+        violations.append(
+            GateViolation(
+                "UCF_BOUNDARY_REF_INVALID",
+                f"{location}[0]: referência somente-leitura a AOS-INTENT-001 inválida: {entry!r}",
+            )
+        )
+
+    aligned = entry.get("aligned_invariants")
+    if (
+        not isinstance(aligned, list)
+        or len(aligned) != len(EXPECTED_UCF_ALIGNED_INVARIANTS)
+        or set(aligned) != set(EXPECTED_UCF_ALIGNED_INVARIANTS)
+    ):
+        violations.append(
+            GateViolation(
+                "UCF_BOUNDARY_INVARIANTS_MISMATCH",
+                f"{location}[0].aligned_invariants deve conter exatamente "
+                f"{list(EXPECTED_UCF_ALIGNED_INVARIANTS)}, obtido {aligned!r}",
+            )
+        )
+
+    covered = entry.get("covered_sections")
+    if (
+        not isinstance(covered, list)
+        or len(covered) != len(set(covered))
+        or not set(covered).issubset(set(EXPECTED_SECTION_IDS))
+        or not {"ASFC-04", "ASFC-05"}.issubset(set(covered))
+    ):
+        violations.append(
+            GateViolation(
+                "UCF_BOUNDARY_SECTIONS_MISMATCH",
+                f"{location}[0].covered_sections deve conter seções válidas incluindo "
+                f"ASFC-04 e ASFC-05, obtido {covered!r}",
+            )
+        )
+
+    if repo_root is not None:
+        expected_rel = EXPECTED_UCF_BOUNDARY_REF["schema_path"]
+        expected_ref_id = EXPECTED_UCF_BOUNDARY_REF["schema_id"]
+        intent_path = repo_root / expected_rel
+        if not intent_path.is_file():
+            violations.append(
+                GateViolation(
+                    "UCF_BOUNDARY_CONTRACT_MISSING",
+                    f"contrato de fronteira UCF ausente no repositório: {expected_rel}",
+                )
+            )
+        else:
+            try:
+                intent_doc, _, _ = load_strict_json_file(intent_path)
+                Draft202012Validator.check_schema(intent_doc)
+            except (AsfcContractError, SchemaError) as exc:
+                violations.append(
+                    GateViolation(
+                        "UCF_BOUNDARY_CONTRACT_INVALID",
+                        f"falha ao validar contrato UCF {expected_rel}: {exc}",
+                    )
+                )
+            else:
+                if intent_doc.get("$id") != expected_ref_id:
+                    violations.append(
+                        GateViolation(
+                            "UCF_BOUNDARY_ID_MISMATCH",
+                            f"$id divergente para AOS-INTENT-001: "
+                            f"{intent_doc.get('$id')!r} != {expected_ref_id!r}",
+                        )
+                    )
+                intent_meta = intent_doc.get("x-aos-contract")
+                if not isinstance(intent_meta, dict):
+                    violations.append(
+                        GateViolation(
+                            "UCF_BOUNDARY_CONTRACT_INVALID",
+                            "AOS-INTENT-001 sem bloco normativo x-aos-contract",
+                        )
+                    )
+                else:
+                    intent_invs = intent_meta.get("invariants", [])
+                    if not isinstance(intent_invs, list) or not set(
+                        EXPECTED_UCF_ALIGNED_INVARIANTS
+                    ).issubset(set(intent_invs)):
+                        violations.append(
+                            GateViolation(
+                                "UCF_BOUNDARY_INVARIANTS_MISMATCH",
+                                f"AOS-INTENT-001 deve declarar {list(EXPECTED_UCF_ALIGNED_INVARIANTS)} "
+                                f"em x-aos-contract.invariants: {intent_invs!r}",
+                            )
+                        )
+                    immutable_refs = intent_meta.get("immutable_contract_refs")
+                    alignment = intent_meta.get("asfc_alignment")
+                    if (
+                        not isinstance(immutable_refs, dict)
+                        or immutable_refs.get("asfc") != EXPECTED_SCHEMA_ID
+                        or not isinstance(alignment, dict)
+                        or alignment.get("relation") != "READ_ONLY_ALIGNMENT"
+                        or alignment.get("CROSS_CONTRACT_SEMANTIC_CONSISTENCY") != "NOT_ESTABLISHED"
+                    ):
+                        violations.append(
+                            GateViolation(
+                                "UCF_BOUNDARY_BILATERAL_LINK_INVALID",
+                                "vínculo bilateral somente-leitura ASFC-v0.1 <-> AOS-INTENT-001 "
+                                "divergente ou com promoção ilegal de consistência semântica",
+                            )
+                        )
+
+    return violations, 1 if not violations else 0
+
+
 def verify_schema_object(
     schema: dict[str, Any],
     *,
@@ -425,6 +588,7 @@ def verify_schema_object(
 
     matrix = meta.get("ra_01_2_traceability_matrix")
     gate_g0_refs_count = 0
+    ucf_boundary_refs_count = 0
     if not isinstance(matrix, dict):
         violations.append(
             GateViolation(
@@ -511,6 +675,13 @@ def verify_schema_object(
                                     )
                                 )
 
+        ucf_violations, ucf_boundary_refs_count = verify_ucf_boundary_reference(
+            matrix.get("ucf_boundary_contracts_readonly"),
+            repo_root=repo_root,
+            location="x-arkhe-contract.ra_01_2_traceability_matrix.ucf_boundary_contracts_readonly",
+        )
+        violations.extend(ucf_violations)
+
     summary = {
         "accepted_revocation_models_count": len(accepted_models)
         if isinstance(accepted_models, list)
@@ -520,6 +691,7 @@ def verify_schema_object(
         "invariants_count": len(invariants_raw) if isinstance(invariants_raw, list) else 0,
         "scenarios_count": len(scenario_ids),
         "sections_count": len(section_ids),
+        "ucf_boundary_refs_count": ucf_boundary_refs_count,
     }
     return violations, summary
 
@@ -677,13 +849,20 @@ def verify_record_object(
         )
 
     matrix = record.get("ra_01_2_traceability_matrix")
-    if isinstance(matrix, dict) and matrix.get("gate_g0_mutation_allowed") is not False:
-        violations.append(
-            GateViolation(
-                "GATE_G0_MUTATION_FORBIDDEN",
-                "ra_01_2_traceability_matrix.gate_g0_mutation_allowed deve ser false",
+    if isinstance(matrix, dict):
+        if matrix.get("gate_g0_mutation_allowed") is not False:
+            violations.append(
+                GateViolation(
+                    "GATE_G0_MUTATION_FORBIDDEN",
+                    "ra_01_2_traceability_matrix.gate_g0_mutation_allowed deve ser false",
+                )
             )
+        ucf_violations, _ = verify_ucf_boundary_reference(
+            matrix.get("ucf_boundary_contracts_readonly"),
+            repo_root=None,
+            location="ra_01_2_traceability_matrix.ucf_boundary_contracts_readonly",
         )
+        violations.extend(ucf_violations)
 
     validator = Draft202012Validator(schema, format_checker=FormatChecker())
     schema_errors = sorted(
@@ -810,6 +989,7 @@ def build_valid_record_fixture(
                     "covered_sections": ["ASFC-05", "ASFC-07"],
                 },
             ],
+            "ucf_boundary_contracts_readonly": [copy.deepcopy(EXPECTED_UCF_BOUNDARY_REF)],
             "gate_g0_mutation_allowed": False,
         },
         "epistemic_locks": dict(EXPECTED_EPISTEMIC_LOCKS),
@@ -1032,7 +1212,61 @@ def run_self_test(schema: dict[str, Any]) -> tuple[list[GateViolation], dict[str
         )
     )
 
-    # Casos negativos de mutação de schema (2)
+    neg_ucf_missing = build_valid_record_fixture(scenario_id="ASFC-59")
+    del neg_ucf_missing["ra_01_2_traceability_matrix"]["ucf_boundary_contracts_readonly"]
+    cases.append(
+        (
+            "negative_ucf_boundary_missing",
+            "record",
+            False,
+            "UCF_BOUNDARY_REFS_MISMATCH",
+            neg_ucf_missing,
+        )
+    )
+
+    neg_ucf_mutable = build_valid_record_fixture(scenario_id="ASFC-59")
+    neg_ucf_mutable["ra_01_2_traceability_matrix"]["ucf_boundary_contracts_readonly"][0][
+        "relation"
+    ] = "MUTABLE_REFERENCE"
+    cases.append(
+        (
+            "negative_ucf_boundary_mutable_relation",
+            "record",
+            False,
+            "UCF_BOUNDARY_REF_INVALID",
+            neg_ucf_mutable,
+        )
+    )
+
+    neg_ucf_missing_i32 = build_valid_record_fixture(scenario_id="ASFC-59")
+    neg_ucf_missing_i32["ra_01_2_traceability_matrix"]["ucf_boundary_contracts_readonly"][0][
+        "aligned_invariants"
+    ] = ["UCF-I31"]
+    cases.append(
+        (
+            "negative_ucf_boundary_missing_ucf_i32",
+            "record",
+            False,
+            "UCF_BOUNDARY_INVARIANTS_MISMATCH",
+            neg_ucf_missing_i32,
+        )
+    )
+
+    neg_ucf_forged_id = build_valid_record_fixture(scenario_id="ASFC-59")
+    neg_ucf_forged_id["ra_01_2_traceability_matrix"]["ucf_boundary_contracts_readonly"][0][
+        "schema_id"
+    ] = "https://example.invalid/AOS-INTENT-001.schema.json"
+    cases.append(
+        (
+            "negative_ucf_boundary_forged_schema_id",
+            "record",
+            False,
+            "UCF_BOUNDARY_REF_INVALID",
+            neg_ucf_forged_id,
+        )
+    )
+
+    # Casos negativos de mutação de schema (4)
     mutated_open_schema = copy.deepcopy(schema)
     mutated_open_schema["additionalProperties"] = True
     cases.append(
@@ -1048,6 +1282,34 @@ def run_self_test(schema: dict[str, Any]) -> tuple[list[GateViolation], dict[str
             False,
             "EPISTEMIC_LOCK_VIOLATION",
             mutated_lock_schema,
+        )
+    )
+
+    mutated_missing_ucf_schema = copy.deepcopy(schema)
+    del mutated_missing_ucf_schema["x-arkhe-contract"]["ra_01_2_traceability_matrix"][
+        "ucf_boundary_contracts_readonly"
+    ]
+    cases.append(
+        (
+            "negative_schema_missing_ucf_boundary",
+            "schema",
+            False,
+            "UCF_BOUNDARY_REFS_MISMATCH",
+            mutated_missing_ucf_schema,
+        )
+    )
+
+    mutated_ucf_invariants_schema = copy.deepcopy(schema)
+    mutated_ucf_invariants_schema["x-arkhe-contract"]["ra_01_2_traceability_matrix"][
+        "ucf_boundary_contracts_readonly"
+    ][0]["aligned_invariants"] = ["UCF-I31"]
+    cases.append(
+        (
+            "negative_schema_tampered_ucf_invariants",
+            "schema",
+            False,
+            "UCF_BOUNDARY_INVARIANTS_MISMATCH",
+            mutated_ucf_invariants_schema,
         )
     )
 

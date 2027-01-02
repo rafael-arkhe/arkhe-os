@@ -8,6 +8,7 @@
 > - **Repositório Canônico:** `rafael-arkhe/arkhe-os`
 > - **Loop Vinculado:** `atgpc2aVieE` (*Android 17 — Identidade, Autoridade, Emissão de Capacidades e Revogação Fail-Closed*)
 > - **Schema Estrutural Acompanhante (Draft 2020-12):** `docs/contracts/android17-spt-txn-issuance-v0.1.schema.json`
+> - **Verificador CLI Offline (*Fail-Closed*, compatível com `python3 -O`):** `scripts/verify_android17_spt_txn_and_bridge.py` (`python3 -O scripts/verify_android17_spt_txn_and_bridge.py --self-test --json` e `python3 -O scripts/verify_android17_spt_txn_and_bridge.py --payload <arquivo> --json`), preservando `DEVICE_TARGET_NOT_SELECTED`, `HOMOLOGATION_NOT_ESTABLISHED`, `IMPLEMENTATION_NOT_AUTHORIZED` e `FREEZE_NOT_AUTHORIZED`.
 > - **Modo de Integração de Schemas Canônicos (*Read-Only*, sem duplicação ou mutação):**
 >   - `docs/contracts/AOS-AUTH-001.schema.json` (`https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json`)
 >   - `docs/contracts/AOS-IDENTITY-BINDING-001.schema.json` (`https://arkhe.computer/schemas/aos/v1/AOS-IDENTITY-BINDING-001.schema.json`)
@@ -86,7 +87,8 @@ Este contrato é estritamente aditivo e consome exclusivamente por referência o
 - **Paridade Estrutural com `docs/contracts/android17-spt-txn-issuance-v0.1.schema.json`:**
   - `decision` (`$defs/AosAuthDecision`) -> paridade 1:1 com `AOS-AUTH-001.schema.json#/properties/decision/enum`;
   - `binding_proof.algorithm` (`$defs/AosAuthSignatureAlgorithm`) -> paridade 1:1 com `AOS-AUTH-001.schema.json#/properties/signature/properties/algorithm/enum` (`EdDSA`, `ML-DSA-65`), com referência *read-only* a `AOS-PQC-TRANSITION-POLICY-v0.1.schema.json` e metadado opcional fechado `binding_proof.pqc_transition_compliance` (`$defs/PqcTransitionCompliance`);
-  - `ttl_ns` limitado a `1..86400000000000` ns (máximo 24h), `max_uses` limitado a `1..1024` com `atomic_reservation_required = true`, `revocation_binding.revocation_check_mode = "SYNCHRONOUS_AUTHORITATIVE"`, `cache_override_permitted = false` e `additionalProperties: false` em todos os objetos.
+  - `ttl_ns` limitado a `1..86400000000000` ns (máximo 24h), `max_uses` limitado a `1..1024` com `atomic_reservation_required = true`, `revocation_binding.revocation_check_mode = "SYNCHRONOUS_AUTHORITATIVE"`, `cache_override_permitted = false` e `additionalProperties: false` em todos os objetos;
+  - **Verificador CLI offline *fail-closed*:** `scripts/verify_android17_spt_txn_and_bridge.py`, executável via `python3 -O scripts/verify_android17_spt_txn_and_bridge.py --self-test --json` e `python3 -O scripts/verify_android17_spt_txn_and_bridge.py --payload <arquivo> --json`, auditando o schema SPT-Txn, o corte PQC `2028-01-01` e a paridade com `docs/contracts/android17-aos-bridge-mapping-v0.1.json`.
 
 ### 1.3 Princípios Formais e 10 Invariantes de Emissão (`AUT-I01..AUT-I10`)
 

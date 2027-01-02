@@ -52,6 +52,14 @@ DEFAULT_WSS_CONFORMANCE_DOC_REL = Path("docs/contracts/AOS-WSS-ENDPOINT-CONFORMA
 DEFAULT_ASI_CONFORMANCE_SCHEMA_REL = Path(
     "docs/contracts/AOS-ASI-CONTROL-CONFORMANCE-v0.1.schema.json"
 )
+DEFAULT_ERSC_SCHEMA_REL = Path(
+    "docs/contracts/ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1.schema.json"
+)
+ERSC_CONTRACT_ID = "ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1"
+PQC_POLICY_SCHEMA_ID = (
+    "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+)
+_UNSET: Any = object()
 
 PQC_POLICY_CROSS_REF_KEY = "pqc_transition_policy"
 
@@ -133,6 +141,7 @@ EXPECTED_X_AOS_LISTS: dict[str, tuple[str, ...]] = {
         "AOS-JSON-C14N-1",
         "ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1",
         "AOS-ASI-CONTROL-CONFORMANCE-v0.1",
+        ERSC_CONTRACT_ID,
     ),
 }
 
@@ -172,6 +181,7 @@ REQUIRED_IMPACTED_CONTRACTS: tuple[str, ...] = (
     "ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1",
     "AOS-WSS-ENDPOINT-CONFORMANCE-v0.1",
     "AOS-ASI-CONTROL-CONFORMANCE-v0.1",
+    ERSC_CONTRACT_ID,
 )
 
 TERMINOLOGY_NEGATION_MARKERS: tuple[str, ...] = (
@@ -712,7 +722,8 @@ def _resolve_impacted_contract_paths(
     wss_contract_doc_path: Path | None,
     wss_conformance_doc_path: Path | None = None,
     asi_conformance_schema_path: Path | None = None,
-) -> tuple[Path, Path, Path, Path, Path]:
+    ersc_schema_path: Path | None = None,
+) -> tuple[Path, Path, Path, Path, Path, Path]:
     repo_root = Path(__file__).resolve().parents[1]
     return (
         homologation_schema_path
@@ -730,7 +741,235 @@ def _resolve_impacted_contract_paths(
         asi_conformance_schema_path
         if asi_conformance_schema_path is not None
         else (repo_root / DEFAULT_ASI_CONFORMANCE_SCHEMA_REL),
+        ersc_schema_path if ersc_schema_path is not None else (repo_root / DEFAULT_ERSC_SCHEMA_REL),
     )
+
+
+def _validate_ersc_pqc_reference(
+    ersc_schema: dict[str, Any] | None,
+    violations: list[Violation],
+) -> None:
+    """Valida em modo fail-closed que ERSC-v0.1 referencia a política PQC e corte 2028-01-01."""
+    label = f"{ERSC_CONTRACT_ID}.schema.json"
+    if not isinstance(ersc_schema, dict):
+        violations.append(
+            Violation(
+                CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+                f"schema consumidor {label} ausente ou inválido para checagem de referência cruzada PQC",
+            )
+        )
+        return
+
+    meta = ersc_schema.get("x-arkhe-contract")
+    readonly_meta = meta.get("readonly_contract_refs") if isinstance(meta, dict) else None
+    if (
+        not isinstance(readonly_meta, dict)
+        or readonly_meta.get("gate_g0_mutation_allowed") is not False
+    ):
+        violations.append(
+            Violation(
+                CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+                f"{label}: x-arkhe-contract.readonly_contract_refs.gate_g0_mutation_allowed deve ser false",
+            )
+        )
+    else:
+        aligned = readonly_meta.get("aligned_contracts_readonly")
+        pqc_aligned_entry = None
+        if isinstance(aligned, list):
+            for entry in aligned:
+                if isinstance(entry, dict) and entry.get("contract_id") == CONTRACT_ID:
+                    pqc_aligned_entry = entry
+                    break
+        if (
+            not isinstance(pqc_aligned_entry, dict)
+            or pqc_aligned_entry.get("schema_path") != DEFAULT_SCHEMA_REL.as_posix()
+            or pqc_aligned_entry.get("schema_id") != PQC_POLICY_SCHEMA_ID
+            or pqc_aligned_entry.get("relation") != "READ_ONLY_REFERENCE"
+        ):
+            violations.append(
+                Violation(
+                    CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+                    f"{label}: x-arkhe-contract.readonly_contract_refs.aligned_contracts_readonly "
+                    f"deve referenciar {CONTRACT_ID!r} em modo READ_ONLY_REFERENCE",
+                )
+            )
+
+    defs = ersc_schema.get("$defs")
+    if not isinstance(defs, dict):
+        violations.append(
+            Violation(
+                CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+                f"{label}: bloco obrigatório $defs ausente para checagem PQC",
+            )
+        )
+        return
+
+    ro_ref_props = (
+        defs.get("ReadonlyContractRef", {}).get("properties", {})
+        if isinstance(defs.get("ReadonlyContractRef"), dict)
+        else {}
+    )
+    ro_contract_enum = (
+        ro_ref_props.get("contract_id", {}).get("enum")
+        if isinstance(ro_ref_props.get("contract_id"), dict)
+        else None
+    )
+    ro_path_enum = (
+        ro_ref_props.get("schema_path", {}).get("enum")
+        if isinstance(ro_ref_props.get("schema_path"), dict)
+        else None
+    )
+    ro_id_enum = (
+        ro_ref_props.get("schema_id", {}).get("enum")
+        if isinstance(ro_ref_props.get("schema_id"), dict)
+        else None
+    )
+    if (
+        not isinstance(ro_contract_enum, list)
+        or CONTRACT_ID not in ro_contract_enum
+        or not isinstance(ro_path_enum, list)
+        or DEFAULT_SCHEMA_REL.as_posix() not in ro_path_enum
+        or not isinstance(ro_id_enum, list)
+        or PQC_POLICY_SCHEMA_ID not in ro_id_enum
+    ):
+        violations.append(
+            Violation(
+                CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+                f"{label}: $defs.ReadonlyContractRef deve incluir {CONTRACT_ID!r} "
+                f"com schema_path e schema_id canônicos",
+            )
+        )
+
+    ro_refs_contracts = (
+        defs.get("ReadonlyContractRefs", {}).get("properties", {}).get("contracts", {})
+        if isinstance(defs.get("ReadonlyContractRefs"), dict)
+        else {}
+    )
+    ro_all_of = ro_refs_contracts.get("allOf") if isinstance(ro_refs_contracts, dict) else None
+    has_pqc_contains = False
+    if isinstance(ro_all_of, list):
+        for clause in ro_all_of:
+            if not isinstance(clause, dict):
+                continue
+            contains = clause.get("contains")
+            cid_const = (
+                contains.get("properties", {}).get("contract_id", {}).get("const")
+                if isinstance(contains, dict)
+                else None
+            )
+            if cid_const == CONTRACT_ID:
+                has_pqc_contains = True
+                break
+    if not has_pqc_contains:
+        violations.append(
+            Violation(
+                CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+                f"{label}: $defs.ReadonlyContractRefs.properties.contracts.allOf deve exigir "
+                f"contains para {CONTRACT_ID!r}",
+            )
+        )
+
+    prov_props = (
+        defs.get("ProvenanceBinding", {}).get("properties", {})
+        if isinstance(defs.get("ProvenanceBinding"), dict)
+        else {}
+    )
+    prov_ref = (
+        prov_props.get("pqc_transition_policy_ref", {}).get("const")
+        if isinstance(prov_props.get("pqc_transition_policy_ref"), dict)
+        else None
+    )
+    prov_cutoff = (
+        prov_props.get("pqc_cutoff_date", {}).get("const")
+        if isinstance(prov_props.get("pqc_cutoff_date"), dict)
+        else None
+    )
+    if prov_ref != CONTRACT_ID or prov_cutoff != CUTOFF_DATE:
+        violations.append(
+            Violation(
+                CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+                f"{label}: $defs.ProvenanceBinding deve fixar pqc_transition_policy_ref={CONTRACT_ID!r} "
+                f"e pqc_cutoff_date={CUTOFF_DATE!r} (obtido ref={prov_ref!r}, cutoff={prov_cutoff!r})",
+            )
+        )
+
+    adk_props = (
+        defs.get("AdkControls", {}).get("properties", {})
+        if isinstance(defs.get("AdkControls"), dict)
+        else {}
+    )
+    adk_pqc_satisfies = (
+        adk_props.get("tool_call_integrity_plugin_satisfies_pqc_transition_policy", {}).get("const")
+        if isinstance(
+            adk_props.get("tool_call_integrity_plugin_satisfies_pqc_transition_policy"), dict
+        )
+        else None
+    )
+    adk_ref = (
+        adk_props.get("pqc_transition_policy_ref", {}).get("const")
+        if isinstance(adk_props.get("pqc_transition_policy_ref"), dict)
+        else None
+    )
+    adk_cutoff = (
+        adk_props.get("pqc_cutoff_date", {}).get("const")
+        if isinstance(adk_props.get("pqc_cutoff_date"), dict)
+        else None
+    )
+    if adk_pqc_satisfies is not False or adk_ref != CONTRACT_ID or adk_cutoff != CUTOFF_DATE:
+        violations.append(
+            Violation(
+                CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+                f"{label}: $defs.AdkControls deve fixar "
+                "tool_call_integrity_plugin_satisfies_pqc_transition_policy=false, "
+                f"pqc_transition_policy_ref={CONTRACT_ID!r} e pqc_cutoff_date={CUTOFF_DATE!r}",
+            )
+        )
+
+    openai_props = (
+        defs.get("OpenAiAgentsControls", {}).get("properties", {})
+        if isinstance(defs.get("OpenAiAgentsControls"), dict)
+        else {}
+    )
+    openai_cutoff = (
+        openai_props.get("pqc_cutoff_date", {}).get("const")
+        if isinstance(openai_props.get("pqc_cutoff_date"), dict)
+        else None
+    )
+    if openai_cutoff != CUTOFF_DATE:
+        violations.append(
+            Violation(
+                CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+                f"{label}: $defs.OpenAiAgentsControls deve fixar pqc_cutoff_date={CUTOFF_DATE!r} "
+                f"(obtido {openai_cutoff!r})",
+            )
+        )
+
+    crewai_ref_props = (
+        defs.get("CrewAiControls", {})
+        .get("properties", {})
+        .get("a2a_pqc_policy_ref", {})
+        .get("properties", {})
+        if isinstance(defs.get("CrewAiControls"), dict)
+        else {}
+    )
+    crewai_cid = (
+        crewai_ref_props.get("contract_id", {}).get("const")
+        if isinstance(crewai_ref_props.get("contract_id"), dict)
+        else None
+    )
+    crewai_cutoff = (
+        crewai_ref_props.get("pqc_cutoff_date", {}).get("const")
+        if isinstance(crewai_ref_props.get("pqc_cutoff_date"), dict)
+        else None
+    )
+    if crewai_cid != CONTRACT_ID or crewai_cutoff != CUTOFF_DATE:
+        violations.append(
+            Violation(
+                CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+                f"{label}: $defs.CrewAiControls.a2a_pqc_policy_ref deve fixar "
+                f"contract_id={CONTRACT_ID!r} e pqc_cutoff_date={CUTOFF_DATE!r}",
+            )
+        )
 
 
 def validate_impacted_contract_references(
@@ -739,9 +978,23 @@ def validate_impacted_contract_references(
     wss_contract_doc: str | None,
     wss_conformance_doc: str | None = None,
     asi_conformance_schema: dict[str, Any] | None = None,
+    ersc_schema: dict[str, Any] | None = _UNSET,
 ) -> tuple[Violation, ...]:
-    """Valida em modo fail-closed o vínculo explícito `pqc_transition_policy` nos 5 consumidores."""
+    """Valida em modo fail-closed o vínculo explícito `pqc_transition_policy` nos 6 consumidores."""
     violations: list[Violation] = []
+
+    if ersc_schema is _UNSET:
+        default_ersc_path = Path(__file__).resolve().parents[1] / DEFAULT_ERSC_SCHEMA_REL
+        try:
+            ersc_schema, _ = load_strict_json_file(default_ersc_path)
+        except PqcPolicyVerifierError as exc:
+            violations.append(
+                Violation(
+                    CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+                    f"falha ao carregar consumidor {ERSC_CONTRACT_ID}.schema.json: {exc}",
+                )
+            )
+            ersc_schema = None
 
     schema_consumers: tuple[tuple[str, dict[str, Any] | None], ...] = (
         ("AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json", homologation_schema),
@@ -842,6 +1095,8 @@ def validate_impacted_contract_references(
                     )
                 )
 
+    _validate_ersc_pqc_reference(ersc_schema, violations)
+
     return _dedupe_and_sort_violations(violations)
 
 
@@ -851,11 +1106,13 @@ def _load_impacted_contract_artifacts(
     wss_contract_doc_path: Path,
     wss_conformance_doc_path: Path | None = None,
     asi_conformance_schema_path: Path | None = None,
+    ersc_schema_path: Path | None = None,
 ) -> tuple[
     dict[str, Any] | None,
     dict[str, Any] | None,
     str | None,
     str | None,
+    dict[str, Any] | None,
     dict[str, Any] | None,
     list[Violation],
 ]:
@@ -865,6 +1122,7 @@ def _load_impacted_contract_artifacts(
     wss_contract_doc: str | None = None
     wss_conformance_doc: str | None = None
     asi_conformance_schema: dict[str, Any] | None = None
+    ersc_schema: dict[str, Any] | None = None
 
     resolved_wss_conformance_path = (
         wss_conformance_doc_path
@@ -875,6 +1133,11 @@ def _load_impacted_contract_artifacts(
         asi_conformance_schema_path
         if asi_conformance_schema_path is not None
         else (Path(__file__).resolve().parents[1] / DEFAULT_ASI_CONFORMANCE_SCHEMA_REL)
+    )
+    resolved_ersc_path = (
+        ersc_schema_path
+        if ersc_schema_path is not None
+        else (Path(__file__).resolve().parents[1] / DEFAULT_ERSC_SCHEMA_REL)
     )
 
     try:
@@ -927,12 +1190,23 @@ def _load_impacted_contract_artifacts(
             )
         )
 
+    try:
+        ersc_schema, _ = load_strict_json_file(resolved_ersc_path)
+    except PqcPolicyVerifierError as exc:
+        violations.append(
+            Violation(
+                CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+                f"falha ao carregar consumidor {ERSC_CONTRACT_ID}.schema.json: {exc}",
+            )
+        )
+
     return (
         homologation_schema,
         evidence_schema,
         wss_contract_doc,
         wss_conformance_doc,
         asi_conformance_schema,
+        ersc_schema,
         violations,
     )
 
@@ -943,8 +1217,9 @@ def validate_impacted_contract_references_files(
     wss_contract_doc_path: Path,
     wss_conformance_doc_path: Path | None = None,
     asi_conformance_schema_path: Path | None = None,
+    ersc_schema_path: Path | None = None,
 ) -> tuple[Violation, ...]:
-    """Carrega os 5 artefatos consumidores e valida referências cruzadas em modo fail-closed."""
+    """Carrega os 6 artefatos consumidores e valida referências cruzadas em modo fail-closed."""
     resolved_wss_conformance_path = (
         wss_conformance_doc_path
         if wss_conformance_doc_path is not None
@@ -955,12 +1230,18 @@ def validate_impacted_contract_references_files(
         if asi_conformance_schema_path is not None
         else (Path(__file__).resolve().parents[1] / DEFAULT_ASI_CONFORMANCE_SCHEMA_REL)
     )
+    resolved_ersc_path = (
+        ersc_schema_path
+        if ersc_schema_path is not None
+        else (Path(__file__).resolve().parents[1] / DEFAULT_ERSC_SCHEMA_REL)
+    )
     (
         homologation_schema,
         evidence_schema,
         wss_contract_doc,
         wss_conformance_doc,
         asi_conformance_schema,
+        ersc_schema,
         load_violations,
     ) = _load_impacted_contract_artifacts(
         homologation_schema_path,
@@ -968,6 +1249,7 @@ def validate_impacted_contract_references_files(
         wss_contract_doc_path,
         resolved_wss_conformance_path,
         resolved_asi_conformance_path,
+        resolved_ersc_path,
     )
     violations = list(load_violations)
     violations.extend(
@@ -977,6 +1259,7 @@ def validate_impacted_contract_references_files(
             wss_contract_doc,
             wss_conformance_doc,
             asi_conformance_schema,
+            ersc_schema,
         )
     )
     return _dedupe_and_sort_violations(violations)
@@ -1217,17 +1500,21 @@ def verify_schema_and_parity_files(
     wss_contract_doc_path: Path | None = None,
     wss_conformance_doc_path: Path | None = None,
     asi_conformance_schema_path: Path | None = None,
+    ersc_schema_path: Path | None = None,
 ) -> VerificationReport:
     """Valida schema fechado, paridade C14N, documento normativo e referências cruzadas."""
     schema, schema_sha256 = load_strict_json_file(schema_path)
     c14n_profile, c14n_sha256 = load_strict_json_file(c14n_profile_path)
     doc_content, doc_sha256 = load_text_file(doc_path)
-    hom_path, ev_path, wss_path, wss_conf_path, asi_conf_path = _resolve_impacted_contract_paths(
-        homologation_schema_path,
-        evidence_schema_path,
-        wss_contract_doc_path,
-        wss_conformance_doc_path,
-        asi_conformance_schema_path,
+    hom_path, ev_path, wss_path, wss_conf_path, asi_conf_path, ersc_path = (
+        _resolve_impacted_contract_paths(
+            homologation_schema_path,
+            evidence_schema_path,
+            wss_contract_doc_path,
+            wss_conformance_doc_path,
+            asi_conformance_schema_path,
+            ersc_schema_path,
+        )
     )
 
     violations: list[Violation] = []
@@ -1236,7 +1523,7 @@ def verify_schema_and_parity_files(
     violations.extend(validate_normative_document(doc_content))
     violations.extend(
         validate_impacted_contract_references_files(
-            hom_path, ev_path, wss_path, wss_conf_path, asi_conf_path
+            hom_path, ev_path, wss_path, wss_conf_path, asi_conf_path, ersc_path
         )
     )
 
@@ -1266,21 +1553,25 @@ def verify_evaluation_file(
     wss_contract_doc_path: Path | None = None,
     wss_conformance_doc_path: Path | None = None,
     asi_conformance_schema_path: Path | None = None,
+    ersc_schema_path: Path | None = None,
 ) -> VerificationReport:
     """Carrega e valida um arquivo JSON de avaliação da política PQC."""
     schema, schema_sha256 = load_strict_json_file(schema_path)
     c14n_profile, c14n_sha256 = load_strict_json_file(c14n_profile_path)
     doc_content, doc_sha256 = load_text_file(doc_path)
     payload, _ = load_strict_json_file(evaluation_path)
-    hom_path, ev_path, wss_path, wss_conf_path, asi_conf_path = _resolve_impacted_contract_paths(
-        homologation_schema_path,
-        evidence_schema_path,
-        wss_contract_doc_path,
-        wss_conformance_doc_path,
-        asi_conformance_schema_path,
+    hom_path, ev_path, wss_path, wss_conf_path, asi_conf_path, ersc_path = (
+        _resolve_impacted_contract_paths(
+            homologation_schema_path,
+            evidence_schema_path,
+            wss_contract_doc_path,
+            wss_conformance_doc_path,
+            asi_conformance_schema_path,
+            ersc_schema_path,
+        )
     )
     cross_ref_violations = validate_impacted_contract_references_files(
-        hom_path, ev_path, wss_path, wss_conf_path, asi_conf_path
+        hom_path, ev_path, wss_path, wss_conf_path, asi_conf_path, ersc_path
     )
     return verify_policy_evaluation(
         schema,
@@ -1663,6 +1954,7 @@ def _make_contract_mutation_self_test_cases(
     wss_contract_doc: str,
     wss_conformance_doc: str,
     asi_conformance_schema: dict[str, Any],
+    ersc_schema: dict[str, Any],
 ) -> tuple[tuple[str, Callable[[], tuple[Violation, ...]], str], ...]:
     def _open_schema() -> tuple[Violation, ...]:
         mutated = copy.deepcopy(schema)
@@ -1698,6 +1990,7 @@ def _make_contract_mutation_self_test_cases(
             wss_contract_doc,
             wss_conformance_doc,
             asi_conformance_schema,
+            ersc_schema,
         )
 
     def _evidence_missing_pqc_ref() -> tuple[Violation, ...]:
@@ -1709,6 +2002,7 @@ def _make_contract_mutation_self_test_cases(
             wss_contract_doc,
             wss_conformance_doc,
             asi_conformance_schema,
+            ersc_schema,
         )
 
     def _wss_doc_missing_pqc_ref() -> tuple[Violation, ...]:
@@ -1719,6 +2013,7 @@ def _make_contract_mutation_self_test_cases(
             mutated,
             wss_conformance_doc,
             asi_conformance_schema,
+            ersc_schema,
         )
 
     def _wss_conformance_doc_missing_pqc_ref() -> tuple[Violation, ...]:
@@ -1729,6 +2024,7 @@ def _make_contract_mutation_self_test_cases(
             wss_contract_doc,
             mutated,
             asi_conformance_schema,
+            ersc_schema,
         )
 
     def _asi_conformance_missing_pqc_ref() -> tuple[Violation, ...]:
@@ -1740,6 +2036,7 @@ def _make_contract_mutation_self_test_cases(
             wss_contract_doc,
             wss_conformance_doc,
             mutated,
+            ersc_schema,
         )
 
     def _asi_conformance_cutoff_drift() -> tuple[Violation, ...]:
@@ -1750,6 +2047,41 @@ def _make_contract_mutation_self_test_cases(
             evidence_schema,
             wss_contract_doc,
             wss_conformance_doc,
+            mutated,
+            ersc_schema,
+        )
+
+    def _ersc_missing_pqc_ref() -> tuple[Violation, ...]:
+        mutated = copy.deepcopy(ersc_schema)
+        ro_refs = mutated.get("$defs", {}).get("ReadonlyContractRefs", {})
+        contracts_prop = ro_refs.get("properties", {}).get("contracts", {})
+        all_of = contracts_prop.get("allOf", [])
+        contracts_prop["allOf"] = [
+            clause
+            for clause in all_of
+            if clause.get("contains", {}).get("properties", {}).get("contract_id", {}).get("const")
+            != CONTRACT_ID
+        ]
+        return validate_impacted_contract_references(
+            homologation_schema,
+            evidence_schema,
+            wss_contract_doc,
+            wss_conformance_doc,
+            asi_conformance_schema,
+            mutated,
+        )
+
+    def _ersc_cutoff_drift() -> tuple[Violation, ...]:
+        mutated = copy.deepcopy(ersc_schema)
+        mutated["$defs"]["ProvenanceBinding"]["properties"]["pqc_cutoff_date"]["const"] = (
+            "2099-01-01"
+        )
+        return validate_impacted_contract_references(
+            homologation_schema,
+            evidence_schema,
+            wss_contract_doc,
+            wss_conformance_doc,
+            asi_conformance_schema,
             mutated,
         )
 
@@ -1801,6 +2133,16 @@ def _make_contract_mutation_self_test_cases(
             _asi_conformance_cutoff_drift,
             CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
         ),
+        (
+            "negative_ersc_schema_missing_pqc_policy_ref",
+            _ersc_missing_pqc_ref,
+            CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+        ),
+        (
+            "negative_ersc_schema_cutoff_date_drift",
+            _ersc_cutoff_drift,
+            CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+        ),
     )
 
 
@@ -1813,17 +2155,21 @@ def run_self_test(
     wss_contract_doc_path: Path | None = None,
     wss_conformance_doc_path: Path | None = None,
     asi_conformance_schema_path: Path | None = None,
+    ersc_schema_path: Path | None = None,
 ) -> VerificationReport:
     """Executa autoteste determinístico offline e fail-closed sem uso de `assert`."""
     schema, schema_sha256 = load_strict_json_file(schema_path)
     c14n_profile, c14n_sha256 = load_strict_json_file(c14n_profile_path)
     doc_content, doc_sha256 = load_text_file(doc_path)
-    hom_path, ev_path, wss_path, wss_conf_path, asi_conf_path = _resolve_impacted_contract_paths(
-        homologation_schema_path,
-        evidence_schema_path,
-        wss_contract_doc_path,
-        wss_conformance_doc_path,
-        asi_conformance_schema_path,
+    hom_path, ev_path, wss_path, wss_conf_path, asi_conf_path, ersc_path = (
+        _resolve_impacted_contract_paths(
+            homologation_schema_path,
+            evidence_schema_path,
+            wss_contract_doc_path,
+            wss_conformance_doc_path,
+            asi_conformance_schema_path,
+            ersc_schema_path,
+        )
     )
     (
         homologation_schema,
@@ -1831,8 +2177,11 @@ def run_self_test(
         wss_contract_doc,
         wss_conformance_doc,
         asi_conformance_schema,
+        ersc_schema,
         consumer_load_violations,
-    ) = _load_impacted_contract_artifacts(hom_path, ev_path, wss_path, wss_conf_path, asi_conf_path)
+    ) = _load_impacted_contract_artifacts(
+        hom_path, ev_path, wss_path, wss_conf_path, asi_conf_path, ersc_path
+    )
 
     violations: list[Violation] = []
     violations.extend(validate_schema_contract(schema))
@@ -1846,6 +2195,7 @@ def run_self_test(
             wss_contract_doc,
             wss_conformance_doc,
             asi_conformance_schema,
+            ersc_schema,
         )
     )
 
@@ -1928,6 +2278,7 @@ def run_self_test(
         wss_contract_doc if isinstance(wss_contract_doc, str) else "",
         wss_conformance_doc if isinstance(wss_conformance_doc, str) else "",
         asi_conformance_schema if isinstance(asi_conformance_schema, dict) else {},
+        ersc_schema if isinstance(ersc_schema, dict) else {},
     ):
         observed_violations = runner()
         observed_codes = sorted({v.code for v in observed_violations})
@@ -2043,6 +2394,12 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Caminho opcional para AOS-ASI-CONTROL-CONFORMANCE-v0.1.schema.json.",
     )
     parser.add_argument(
+        "--ersc-schema",
+        type=Path,
+        default=None,
+        help="Caminho opcional para ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1.schema.json.",
+    )
+    parser.add_argument(
         "--check-schema",
         action="store_true",
         help="Valida schema fechado, paridade C14N e documento normativo (padrão sem --evaluation).",
@@ -2102,6 +2459,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.asi_conformance_schema is not None
         else (args.repo_root / DEFAULT_ASI_CONFORMANCE_SCHEMA_REL)
     )
+    ersc_schema_path = (
+        args.ersc_schema
+        if args.ersc_schema is not None
+        else (args.repo_root / DEFAULT_ERSC_SCHEMA_REL)
+    )
 
     if args.self_test:
         mode = "self_test"
@@ -2126,6 +2488,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 wss_contract_doc_path,
                 wss_conformance_doc_path,
                 asi_conformance_schema_path,
+                ersc_schema_path,
             )
         elif args.evaluation is not None and args.check_schema:
             raise PqcPolicyVerifierError(
@@ -2143,6 +2506,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 wss_contract_doc_path,
                 wss_conformance_doc_path,
                 asi_conformance_schema_path,
+                ersc_schema_path,
             )
         else:
             report = verify_schema_and_parity_files(
@@ -2154,6 +2518,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 wss_contract_doc_path,
                 wss_conformance_doc_path,
                 asi_conformance_schema_path,
+                ersc_schema_path,
             )
     except PqcPolicyVerifierError as exc:
         error_report = VerificationReport(

@@ -2644,3 +2644,53 @@ def test_all_hardware_contract_suites_are_o_safe_and_enforced_in_ci() -> None:
         "python3 -O -m pytest tests/test_arkhe_hardware*contract*.py -q" in workflow_text,
         "FAIL_CLOSED: contracts-guard.yml deve executar `python3 -O -m pytest tests/test_arkhe_hardware*contract*.py -q`",
     )
+
+
+def test_prefixed_digest_rejects_trailing_newline_under_draft202012_validator() -> None:
+    """Teste negativo fail-closed: exige minLength/maxLength 71 e rejeita '\\n' final sob Draft202012Validator."""
+    schema, registry = _load_schema_and_registry()
+    prefixed_digest = schema["$defs"]["PrefixedDigest"]
+    _require(
+        prefixed_digest.get("minLength") == 71 and prefixed_digest.get("maxLength") == 71,
+        (
+            "FAIL_CLOSED: $defs.PrefixedDigest em ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1.schema.json "
+            "deve declarar minLength=71 e maxLength=71"
+        ),
+    )
+
+    if jsonschema is None:
+        return
+
+    valid_sha256 = "sha256:" + ("a" * 64)
+    valid_blake3 = "blake3:" + ("b" * 64)
+    digest_validator = jsonschema.Draft202012Validator(prefixed_digest)
+
+    _require(
+        digest_validator.is_valid(valid_sha256),
+        "Draft202012Validator deve aceitar PrefixedDigest sha256 canônico (71 chars)",
+    )
+    _require(
+        digest_validator.is_valid(valid_blake3),
+        "Draft202012Validator deve aceitar PrefixedDigest blake3 canônico (71 chars)",
+    )
+    for bad_value in (
+        valid_sha256 + "\n",
+        valid_blake3 + "\n",
+        valid_sha256[:-1],
+        valid_sha256 + "0",
+    ):
+        _require(
+            not digest_validator.is_valid(bad_value),
+            f"FAIL_CLOSED: Draft202012Validator deve rejeitar PrefixedDigest inválido: {bad_value!r}",
+        )
+
+    # Validação no payload composto completo contra o schema raiz (sem FormatChecker)
+    candidate = copy.deepcopy(_phase0_reference_payload())
+    candidate["calibration_evidence_contract"]["traceability_chain"]["certificate_digest"] = (
+        valid_sha256 + "\n"
+    )
+    js_errors = _validate_with_jsonschema_if_available(candidate, schema, registry)
+    _require(
+        js_errors is not None and len(js_errors) > 0,
+        "FAIL_CLOSED: Draft202012Validator no schema raiz deve rejeitar certificate_digest com '\\n' final",
+    )

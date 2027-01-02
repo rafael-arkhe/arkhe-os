@@ -1964,8 +1964,19 @@ def verify_polyglot_cbor_corpus(repo_root: Path) -> dict[str, Any]:
             f"contagem inválida: pos={pos_count}, neg={neg_count}, n002={n002_verified}, n018={n018_verified}",
         )
 
-    g289_poly = corpus["golden_vectors"]["arkhe_cbor_c14n_1_289b"]
-    if g289_poly.get("status") != POLYGLOT_STATUS_LOCAL or g289_poly.get("byte_length") != 289:
+    if "arkhe_cbor_c14n_1_289b" in corpus["golden_vectors"]:
+        fail(
+            "ERR_POLYGLOT_GOLDEN_289",
+            "chave ambígua arkhe_cbor_c14n_1_289b proibida em arkhe-polyglot-cbor-corpus-v0.1.json",
+        )
+    g289_poly = corpus["golden_vectors"]["arkhe_cbor_c14n_1_int_or_tstr_289b"]
+    if (
+        g289_poly.get("id") != "GOLDEN-ARKHE-CBOR-C14N-1-289B"
+        or g289_poly.get("profile") != "ARKHE-CBOR-C14N-1"
+        or g289_poly.get("map_key_policy") != "int_or_tstr"
+        or g289_poly.get("status") != POLYGLOT_STATUS_LOCAL
+        or g289_poly.get("byte_length") != 289
+    ):
         fail("ERR_POLYGLOT_GOLDEN_289", "metadados inválidos no vetor dourado 289B poliglota")
     g289_poly_raw = bytes.fromhex(g289_poly["cbor_hex"])
     if (
@@ -1977,8 +1988,18 @@ def verify_polyglot_cbor_corpus(repo_root: Path) -> dict[str, Any]:
     if encode_polyglot_cbor(g289_poly_decoded, nfc_engine) != g289_poly_raw:
         fail("ERR_POLYGLOT_GOLDEN_289", "divergência de round-trip no vetor dourado 289B")
 
-    g289 = golden_doc["golden_vectors"]["arkhe_cbor_c14n_1_289b"]
-    if g289.get("byte_length") != 289:
+    if "arkhe_cbor_c14n_1_289b" in golden_doc["golden_vectors"]:
+        fail(
+            "ERR_POLYGLOT_GOLDEN_289",
+            "chave ambígua arkhe_cbor_c14n_1_289b proibida em arkhe-polyglot-c14n-001-golden-vectors.json",
+        )
+    g289 = golden_doc["golden_vectors"]["aos_cbor_c14n_1_int_only_289b"]
+    if (
+        g289.get("vector_id") != "GV-ARKHE-CBOR-C14N-1-289B-001"
+        or g289.get("profile") != "AOS-CBOR-C14N-1"
+        or g289.get("map_key_policy") != "int_only"
+        or g289.get("byte_length") != 289
+    ):
         fail("ERR_POLYGLOT_GOLDEN_289", "metadados inválidos no vetor dourado 289B")
     g289_raw = bytes.fromhex(g289["raw_hex"])
     if len(g289_raw) != 289 or hashlib.sha256(g289_raw).hexdigest() != g289["sha256"]:
@@ -2244,7 +2265,9 @@ def verify_polyglot_pl_t001_to_t016_matrix(repo_root: Path) -> dict[str, Any]:
             fail("ERR_PL_MATRIX_LOCK", f"{lock_field} deve permanecer NOT_AUTHORIZED")
 
     gipc_bytes = bytes.fromhex(corpus["golden_vectors"]["arkheipc_153b"]["frame_hex"])
-    g289_bytes = bytes.fromhex(corpus["golden_vectors"]["arkhe_cbor_c14n_1_289b"]["cbor_hex"])
+    g289_bytes = bytes.fromhex(
+        corpus["golden_vectors"]["arkhe_cbor_c14n_1_int_or_tstr_289b"]["cbor_hex"]
+    )
     pl_negs = {
         entry["id"]: bytes.fromhex(entry["frame_hex"])
         for entry in corpus["polyglot_negative_vectors"]
@@ -2528,10 +2551,16 @@ def verify_polyglot_pl_t001_to_t016_matrix(repo_root: Path) -> dict[str, Any]:
             "scripts/verify_aos_core_conformance.py::"
             f"test_polyglot_pl_t001_to_t016_adversarial_matrix#{scenario_id}"
         )
+        expected_go_id = (
+            "rafael-arkhe/arkhe-chain:evidence/aaca-evidence-api/cbor_polyglot_conformance_test.go::"
+            f"TestArkhePolyglotCborCorpusConformance/AdversarialMatrixPLT001ToT016#{scenario_id}"
+        )
         if entry.get("rust_test_id") != expected_rust_id:
             fail("ERR_PL_MATRIX_RUST_ID", f"{scenario_id}: rust_test_id divergente")
         if entry.get("python_test_id") != expected_py_id:
             fail("ERR_PL_MATRIX_PY_ID", f"{scenario_id}: python_test_id divergente")
+        if entry.get("go_test_id") != expected_go_id:
+            fail("ERR_PL_MATRIX_GO_ID", f"{scenario_id}: go_test_id divergente")
         expected_err = entry.get("expected_error_code")
         if not isinstance(expected_err, str) or not expected_err:
             fail("ERR_PL_MATRIX_ERR_CODE", f"{scenario_id}: expected_error_code ausente")

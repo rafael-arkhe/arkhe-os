@@ -1688,8 +1688,18 @@ fn test_polyglot_cbor_and_arkheipc_corpus_conformance() {
         "CBOR-N018 deve ser validada explicitamente em schema_profile_validation"
     );
 
-    // 6. Golden vectors ARKHE-CBOR-C14N-1 de exatamente 289 bytes (corpus plano e catálogo de referência).
-    let g289_poly = &corpus["golden_vectors"]["arkhe_cbor_c14n_1_289b"];
+    // 6. Golden vectors de exatamente 289 bytes desambiguados por perfil (int_or_tstr vs int_only).
+    assert!(
+        corpus["golden_vectors"].get("arkhe_cbor_c14n_1_289b").is_none(),
+        "chave ambígua arkhe_cbor_c14n_1_289b não pode existir em arkhe-polyglot-cbor-corpus-v0.1.json"
+    );
+    let g289_poly = &corpus["golden_vectors"]["arkhe_cbor_c14n_1_int_or_tstr_289b"];
+    assert_eq!(
+        g289_poly["id"].as_str(),
+        Some("GOLDEN-ARKHE-CBOR-C14N-1-289B")
+    );
+    assert_eq!(g289_poly["profile"].as_str(), Some("ARKHE-CBOR-C14N-1"));
+    assert_eq!(g289_poly["map_key_policy"].as_str(), Some("int_or_tstr"));
     assert_eq!(g289_poly["status"].as_str(), Some(STATUS_GENERATED_LOCAL));
     assert_eq!(g289_poly["byte_length"].as_u64(), Some(289));
     let g289_poly_bytes = hex::decode(g289_poly["cbor_hex"].as_str().unwrap()).expect("g289 hex");
@@ -1704,8 +1714,22 @@ fn test_polyglot_cbor_and_arkheipc_corpus_conformance() {
     polyglot_encode_value(&g289_poly_decoded, &mut g289_poly_reencoded, 0)
         .expect("g289 poly reencode");
     assert_eq!(g289_poly_reencoded, g289_poly_bytes);
+    assert!(
+        AosCborValue::decode_det_cbor(&g289_poly_bytes, AOS_DEFAULT_MAX_CBOR_BYTES).is_err(),
+        "GOLDEN-ARKHE-CBOR-C14N-1-289B (int_or_tstr) deve falhar em AOS-CBOR-C14N-1 (int_only)"
+    );
 
-    let g289 = &golden_doc["golden_vectors"]["arkhe_cbor_c14n_1_289b"];
+    assert!(
+        golden_doc["golden_vectors"].get("arkhe_cbor_c14n_1_289b").is_none(),
+        "chave ambígua arkhe_cbor_c14n_1_289b não pode existir em arkhe-polyglot-c14n-001-golden-vectors.json"
+    );
+    let g289 = &golden_doc["golden_vectors"]["aos_cbor_c14n_1_int_only_289b"];
+    assert_eq!(
+        g289["vector_id"].as_str(),
+        Some("GV-ARKHE-CBOR-C14N-1-289B-001")
+    );
+    assert_eq!(g289["profile"].as_str(), Some("AOS-CBOR-C14N-1"));
+    assert_eq!(g289["map_key_policy"].as_str(), Some("int_only"));
     assert_eq!(g289["byte_length"].as_u64(), Some(289));
     let g289_bytes = hex::decode(g289["raw_hex"].as_str().unwrap()).expect("g289 hex");
     assert_eq!(g289_bytes.len(), 289);
@@ -1946,11 +1970,11 @@ fn test_polyglot_pl_t001_to_t016_adversarial_matrix() {
     )
     .expect("hex inválido em arkheipc_153b");
     let g289_bytes = hex::decode(
-        corpus["golden_vectors"]["arkhe_cbor_c14n_1_289b"]["cbor_hex"]
+        corpus["golden_vectors"]["arkhe_cbor_c14n_1_int_or_tstr_289b"]["cbor_hex"]
             .as_str()
-            .expect("golden arkhe_cbor_c14n_1_289b ausente"),
+            .expect("golden arkhe_cbor_c14n_1_int_or_tstr_289b ausente"),
     )
-    .expect("hex inválido em arkhe_cbor_c14n_1_289b");
+    .expect("hex inválido em arkhe_cbor_c14n_1_int_or_tstr_289b");
 
     let pl_negs: BTreeMap<&str, Vec<u8>> = corpus["polyglot_negative_vectors"]
         .as_array()
@@ -2293,6 +2317,9 @@ fn test_polyglot_pl_t001_to_t016_adversarial_matrix() {
         let expected_py_id = format!(
             "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#{scenario_id}"
         );
+        let expected_go_id = format!(
+            "rafael-arkhe/arkhe-chain:evidence/aaca-evidence-api/cbor_polyglot_conformance_test.go::TestArkhePolyglotCborCorpusConformance/AdversarialMatrixPLT001ToT016#{scenario_id}"
+        );
         assert_eq!(
             contract_entry["rust_test_id"].as_str(),
             Some(expected_rust_id.as_str()),
@@ -2302,6 +2329,11 @@ fn test_polyglot_pl_t001_to_t016_adversarial_matrix() {
             contract_entry["python_test_id"].as_str(),
             Some(expected_py_id.as_str()),
             "{scenario_id}: python_test_id divergente no contrato"
+        );
+        assert_eq!(
+            contract_entry["go_test_id"].as_str(),
+            Some(expected_go_id.as_str()),
+            "{scenario_id}: go_test_id divergente no contrato"
         );
         let expected_err = contract_entry["expected_error_code"]
             .as_str()

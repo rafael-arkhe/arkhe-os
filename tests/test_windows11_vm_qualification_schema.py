@@ -22,8 +22,10 @@ Valida o JSON Schema Draft 2020-12 fechado (`additionalProperties: false`) para:
 from __future__ import annotations
 
 import copy
+import importlib.util
 import json
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -182,6 +184,31 @@ def _build_def_validator(schema: dict[str, Any], def_name: str) -> Draft202012Va
     }
     Draft202012Validator.check_schema(sub_schema)
     return Draft202012Validator(sub_schema, format_checker=_build_format_checker())
+
+
+def _validate_payload_fail_closed(
+    payload: dict[str, Any],
+    schema_or_validator: dict[str, Any] | Draft202012Validator,
+    *,
+    artifact_label: str = "vm_qualification_fixture",
+) -> list[str]:
+    """Carrega e invoca `validate_windows11_payload_fail_closed` como camada de entrada estrita."""
+    module_name = "verify_windows11_qualification_gate"
+    module = sys.modules.get(module_name)
+    if module is None:
+        script_path = REPO_ROOT / "scripts/verify_windows11_qualification_gate.py"
+        spec = importlib.util.spec_from_file_location(module_name, script_path)
+        if spec is None or spec.loader is None:
+            raise ImportError(f"FAIL_CLOSED: não foi possível carregar {script_path.as_posix()}")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        spec.loader.exec_module(module)
+    return module.validate_windows11_payload_fail_closed(
+        payload,
+        schema_or_validator,
+        artifact_label=artifact_label,
+        schema_label=SCHEMA_REL_PATH.as_posix(),
+    )
 
 
 def _sample_environment_lock_pre_vm() -> dict[str, Any]:
@@ -519,19 +546,19 @@ def test_schema_draft202012_parity_and_positive_fixtures() -> None:
 
     # Fixtures positivas de EnvironmentLockW11BR0102 (pré-VM, Pro e Enterprise, builds válidos)
     pre_vm_pro = _sample_environment_lock_pre_vm()
-    root_validator.validate(pre_vm_pro)
+    assert _validate_payload_fail_closed(pre_vm_pro, root_validator) == []
 
     pre_vm_ent = copy.deepcopy(pre_vm_pro)
     pre_vm_ent["host"]["edition"] = "Enterprise"
     pre_vm_ent["host"]["build_version"] = "26300.10254"
     pre_vm_ent["host"]["build_revision"] = 10254
-    root_validator.validate(pre_vm_ent)
+    assert _validate_payload_fail_closed(pre_vm_ent, root_validator) == []
 
     pre_vm_next_major = copy.deepcopy(pre_vm_pro)
     pre_vm_next_major["host"]["build_version"] = "26301.0"
     pre_vm_next_major["host"]["build_major"] = 26301
     pre_vm_next_major["host"]["build_revision"] = 0
-    root_validator.validate(pre_vm_next_major)
+    assert _validate_payload_fail_closed(pre_vm_next_major, root_validator) == []
 
     # Fixture positiva pós-VM (SHA-256 gerado dinamicamente em teste, sem literal hardcoded)
     post_vm = copy.deepcopy(pre_vm_pro)
@@ -542,12 +569,19 @@ def test_schema_draft202012_parity_and_positive_fixtures() -> None:
     post_vm["dpkg_query_dump"]["collection_status"] = "COLLECTED_IN_DISPOSABLE_VM"
     post_vm["dpkg_query_dump"]["artifact_ref"] = "evidence/vm-001/dpkg-query.txt"
     post_vm["dpkg_query_dump"]["dump_sha256"] = synthetic_digest
-    root_validator.validate(post_vm)
+    assert _validate_payload_fail_closed(post_vm, root_validator) == []
 
     # Fixtures positivas de SurfaceApprovalRecordW11BR09 (NOT_APPROVED e APPROVED) por superfície
     for surface in ("E1-G", "E1-H", "E1-X"):
-        root_validator.validate(_sample_surface_approval(surface))
-        root_validator.validate(_sample_surface_approval_approved(surface))
+        assert (
+            _validate_payload_fail_closed(_sample_surface_approval(surface), root_validator) == []
+        )
+        assert (
+            _validate_payload_fail_closed(
+                _sample_surface_approval_approved(surface), root_validator
+            )
+            == []
+        )
 
 
 def test_fails_closed_when_schema_deleted_or_corrupted(tmp_path: Path) -> None:
@@ -950,3 +984,32 @@ def test_fails_closed_when_additional_properties_or_all_of_weakened(tmp_path: Pa
     )
     with pytest.raises(ValueError, match="schema segregado consolidado não pode coexistir"):
         validate_windows11_vm_qualification_schema_parity(tmp_path)
+
+
+def test_fail_closed_layer_rejects_line_breaks_and_degenerate_sha256_with_trailing_newline() -> (
+    None
+):
+    """Camada fail-closed rejeita `\\n`/`\\r` em chaves/valores e digests degenerados com `\\n`."""
+    _, schema = _load_strict_json(REPO_ROOT / SCHEMA_REL_PATH)
+    root_validator = Draft202012Validator(schema, format_checker=_build_format_checker())
+
+    bad_build_nl = _sample_environment_lock_pre_vm()
+    bad_build_nl["host"]["build_version"] = "26300.10253\n"
+    build_errs = _validate_payload_fail_closed(bad_build_nl, root_validator)
+    assert any("quebra de linha proibida" in err for err in build_errs)
+
+    bad_post_vm = _sample_environment_lock_pre_vm()
+    bad_post_vm["environment_lock_status"] = "GENERATED_IN_DISPOSABLE_VM"
+    bad_post_vm["ubuntu_image"]["gpg_verification"]["status"] = "VERIFIED_IN_DISPOSABLE_VM"
+    bad_post_vm["ubuntu_image"]["sha256"] = f"{'0' * 64}\n"
+    bad_post_vm["dpkg_query_dump"]["collection_status"] = "COLLECTED_IN_DISPOSABLE_VM"
+    bad_post_vm["dpkg_query_dump"]["artifact_ref"] = "evidence/vm-001/dpkg-query.txt"
+    bad_post_vm["dpkg_query_dump"]["dump_sha256"] = f"{'f' * 64}\r\n"
+    digest_errs = _validate_payload_fail_closed(bad_post_vm, root_validator)
+    assert any("quebra de linha proibida" in err for err in digest_errs)
+    assert any("digest SHA-256 degenerado proibido" in err for err in digest_errs)
+
+    bad_key_payload = _sample_surface_approval("E1-G")
+    bad_key_payload["extra\r"] = "forbidden"
+    key_errs = _validate_payload_fail_closed(bad_key_payload, root_validator)
+    assert any("quebra de linha proibida" in err for err in key_errs)

@@ -44,7 +44,7 @@ from pathlib import Path
 from typing import Any
 
 from jsonschema import Draft202012Validator, FormatChecker
-from jsonschema.exceptions import SchemaError
+from jsonschema.exceptions import FormatError, SchemaError
 
 REPO_ROOT_DEFAULT = Path(__file__).resolve().parents[1]
 CONTRACTS_DIR_REL = Path("docs/contracts")
@@ -122,8 +122,10 @@ EXPECTED_ORACLE_16_FIELDS: tuple[str, ...] = (
 
 SHA256_HEX_RE = re.compile(r"\b[0-9a-fA-F]{64}\b")
 DEGENERATE_SHA256_VALUES: frozenset[str] = frozenset({"0" * 64, "f" * 64, "F" * 64})
+_DEGENERATE_SHA256_NORMALIZED: frozenset[str] = frozenset({"0" * 64, "f" * 64})
+DISALLOWED_LINE_BREAK_RE = re.compile(r"[\r\n\u2028\u2029]")
 UTC_ISO_RE = re.compile(
-    r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2})$"
+    r"\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2})\Z"
 )
 
 VM_QUALIFICATION_SCHEMA_REL_PATH = Path(
@@ -542,14 +544,14 @@ def validate_oracle_fixtures_against_schema(
         if not isinstance(payload, Mapping):
             errors.append(f"FAIL_CLOSED: fixture positiva {fid} sem objeto `payload`")
             continue
-        schema_errs = sorted(validator.iter_errors(payload), key=lambda e: list(e.absolute_path))
-        if schema_errs:
-            first = schema_errs[0]
-            loc = ".".join(str(p) for p in first.absolute_path) or "<root>"
-            errors.append(
-                f"FAIL_CLOSED: fixture positiva {fid} falhou no schema do oráculo em {loc}: "
-                f"{first.message}"
-            )
+        payload_errs = validate_windows11_payload_fail_closed(
+            payload,
+            validator,
+            artifact_label=f"fixture positiva {fid}",
+            schema_label=ORACLE_SCHEMA_REL_PATH.as_posix(),
+            max_schema_errors=1,
+        )
+        errors.extend(payload_errs)
 
     for idx, entry in enumerate(negative):
         if not isinstance(entry, Mapping):
@@ -911,18 +913,99 @@ def _select_schema_for_bundle_artifact(
     return None
 
 
+def _find_disallowed_line_break_paths(obj: Any, path: str = "<root>") -> list[str]:
+    """Detecta quebras de linha proibidas (`\\n`, `\\r`, `\\u2028`, `\\u2029`) em chaves ou valores."""
+    hits: list[str] = []
+    if isinstance(obj, Mapping):
+        for key, value in obj.items():
+            if isinstance(key, str) and DISALLOWED_LINE_BREAK_RE.search(key):
+                hits.append(f"{path}.<key:{key!r}>")
+            hits.extend(_find_disallowed_line_break_paths(value, f"{path}.{key}"))
+    elif isinstance(obj, (list, tuple)):
+        for idx, item in enumerate(obj):
+            hits.extend(_find_disallowed_line_break_paths(item, f"{path}[{idx}]"))
+    elif isinstance(obj, str) and DISALLOWED_LINE_BREAK_RE.search(obj):
+        hits.append(f"{path}={obj!r}")
+    return hits
+
+
 def _find_degenerate_sha256(obj: Any, path: str = "<root>") -> list[str]:
-    """Detecta digests SHA-256 degenerados (`0*64` ou `f*64`) em pacotes reais de VM."""
+    """Detecta digests SHA-256 degenerados (`0*64` ou `f*64`, inclusive com espaços/quebras ou caixa mista)."""
     hits: list[str] = []
     if isinstance(obj, Mapping):
         for key, value in obj.items():
             hits.extend(_find_degenerate_sha256(value, f"{path}.{key}"))
-    elif isinstance(obj, list):
+    elif isinstance(obj, (list, tuple)):
         for idx, item in enumerate(obj):
             hits.extend(_find_degenerate_sha256(item, f"{path}[{idx}]"))
-    elif isinstance(obj, str) and obj in DEGENERATE_SHA256_VALUES:
-        hits.append(f"{path}={obj[:12]}...")
+    elif isinstance(obj, str):
+        normalized = obj.strip().lower()
+        if normalized in _DEGENERATE_SHA256_NORMALIZED:
+            hits.append(f"{path}={normalized[:12]}...")
     return hits
+
+
+def validate_windows11_payload_fail_closed(
+    payload: Mapping[str, Any],
+    schema_or_validator: Mapping[str, Any] | Draft202012Validator,
+    *,
+    artifact_label: str = "<payload>",
+    schema_label: str = "<schema>",
+    expected_environment_id: str | None = EXPECTED_ENVIRONMENT_ID,
+    max_schema_errors: int | None = 5,
+) -> list[str]:
+    """Valida um payload Windows 11 em modo fail-closed antes e durante o Draft202012Validator.
+
+    Rejeita explicitamente:
+    1. Payloads não-objeto (`Mapping`).
+    2. Divergência de `environment_id` quando presente e `expected_environment_id` definido.
+    3. Quebras de linha (`\\n`, `\\r`, `\\u2028`, `\\u2029`) em chaves ou valores string
+       (evitando bypass por âncora `$` do motor `re` do Python em `pattern`).
+    4. Digests SHA-256 degenerados (`0*64` ou `f*64`, mesmo com espaços/quebras ou caixa mista).
+    5. Violações do JSON Schema Draft 2020-12 (incluindo `FormatChecker` estrito `\\A...\\Z`).
+    """
+    if not isinstance(payload, Mapping):
+        return [f"FAIL_CLOSED: {artifact_label}: payload deve ser um objeto JSON"]
+
+    errors: list[str] = []
+
+    if expected_environment_id is not None:
+        env_id = payload.get("environment_id")
+        if env_id is not None and env_id != expected_environment_id:
+            errors.append(
+                f"FAIL_CLOSED: {artifact_label}: environment_id esperado "
+                f"{expected_environment_id!r}, encontrado {env_id!r}"
+            )
+
+    line_break_hits = _find_disallowed_line_break_paths(payload)
+    if line_break_hits:
+        errors.append(
+            f"FAIL_CLOSED: {artifact_label}: quebra de linha proibida em chave ou valor string: "
+            f"{line_break_hits}"
+        )
+
+    degenerate_hits = _find_degenerate_sha256(payload)
+    if degenerate_hits:
+        errors.append(
+            f"FAIL_CLOSED: {artifact_label}: digest SHA-256 degenerado proibido: {degenerate_hits}"
+        )
+
+    validator = (
+        schema_or_validator
+        if isinstance(schema_or_validator, Draft202012Validator)
+        else Draft202012Validator(
+            schema_or_validator, format_checker=_build_strict_format_checker()
+        )
+    )
+    validation_errs = sorted(validator.iter_errors(payload), key=lambda e: list(e.absolute_path))
+    limited_errs = (
+        validation_errs[:max_schema_errors] if max_schema_errors is not None else validation_errs
+    )
+    for err in limited_errs:
+        loc = ".".join(str(p) for p in err.absolute_path) or "<root>"
+        errors.append(f"FAIL_CLOSED: {artifact_label} ({schema_label}) em {loc}: {err.message}")
+
+    return errors
 
 
 def validate_vm_bundle_dir(bundle_dir: Path, repo_root: Path) -> GateCheckResult:
@@ -990,30 +1073,15 @@ def validate_vm_bundle_dir(bundle_dir: Path, repo_root: Path) -> GateCheckResult
                 schema_doc, format_checker=format_checker
             )
 
-        env_id = payload.get("environment_id")
-        if env_id is not None and env_id != EXPECTED_ENVIRONMENT_ID:
-            errors.append(
-                f"FAIL_CLOSED: {rel_artifact}: environment_id esperado "
-                f"{EXPECTED_ENVIRONMENT_ID!r}, encontrado {env_id!r}"
-            )
-
-        degenerate_hits = _find_degenerate_sha256(payload)
-        if degenerate_hits:
-            errors.append(
-                f"FAIL_CLOSED: {rel_artifact}: digest SHA-256 degenerado proibido: "
-                f"{degenerate_hits}"
-            )
-
-        validator = schema_cache[target_schema_rel]
-        validation_errs = sorted(
-            validator.iter_errors(payload), key=lambda e: list(e.absolute_path)
+        payload_errors = validate_windows11_payload_fail_closed(
+            payload,
+            schema_cache[target_schema_rel],
+            artifact_label=rel_artifact,
+            schema_label=target_schema_rel,
+            max_schema_errors=5,
         )
-        if validation_errs:
-            for err in validation_errs[:5]:
-                loc = ".".join(str(p) for p in err.absolute_path) or "<root>"
-                errors.append(
-                    f"FAIL_CLOSED: {rel_artifact} ({target_schema_rel}) em {loc}: {err.message}"
-                )
+        if payload_errors:
+            errors.extend(payload_errors)
         else:
             validated_files.append({"artifact": rel_artifact, "schema": target_schema_rel})
 
@@ -1200,6 +1268,60 @@ def run_negative_self_test_vectors(repo_root: Path) -> GateCheckResult:
         "colisão de record_type.const entre dois schemas rejeitada em modo fail-closed"
         if dup_const_errs
         else "colisão de record_type.const entre dois schemas não foi rejeitada",
+    )
+
+    # 8. Timestamp ISO-8601 com `\n` final deve ser rejeitado por UTC_ISO_RE (\A...\Z) e FormatChecker
+    trailing_nl_ts = "2026-12-30T10:00:00Z\n"
+    ts_regex_rejected = UTC_ISO_RE.fullmatch(trailing_nl_ts) is None
+    ts_checker_rejected = False
+    try:
+        _build_strict_format_checker().check(trailing_nl_ts, "date-time")
+    except FormatError:
+        ts_checker_rejected = True
+    _record(
+        "reject_trailing_newline_in_utc_iso_timestamp",
+        ts_regex_rejected and ts_checker_rejected,
+        "timestamp ISO-8601 com \\n final rejeitado por UTC_ISO_RE (\\A...\\Z) e FormatChecker"
+        if ts_regex_rejected and ts_checker_rejected
+        else "timestamp ISO-8601 com \\n final não foi rejeitado",
+    )
+
+    # 9. Quebras de linha (`\n` / `\r`) em chaves ou valores string devem ser rejeitadas
+    lb_key_hits = _find_disallowed_line_break_paths({"field\n": "ok"})
+    lb_val_hits = _find_disallowed_line_break_paths({"nested": ["26300.10253\n", "ok\r"]})
+    lb_payload_rejected = False
+    if "base_payload" in locals():
+        nl_oracle_payload = copy.deepcopy(base_payload)
+        nl_oracle_payload["test_case_id"] = f"{nl_oracle_payload['test_case_id']}\n"
+        nl_oracle_payload["operation_id"] = f"{nl_oracle_payload['operation_id']}\n"
+        nl_errs = validate_windows11_payload_fail_closed(
+            nl_oracle_payload,
+            oracle_schema,
+            artifact_label="self_test#oracle_trailing_nl",
+            schema_label=ORACLE_SCHEMA_REL_PATH.as_posix(),
+        )
+        lb_payload_rejected = any("quebra de linha proibida" in err for err in nl_errs)
+    _record(
+        "reject_line_breaks_in_keys_and_values",
+        bool(lb_key_hits) and bool(lb_val_hits) and lb_payload_rejected,
+        "quebras de linha (\\n/\\r) em chaves e valores rejeitadas em modo fail-closed"
+        if bool(lb_key_hits) and bool(lb_val_hits) and lb_payload_rejected
+        else "quebras de linha em chaves/valores não foram rejeitadas",
+    )
+
+    # 10. Digests SHA-256 degenerados com `\n`/`\r` final (`0*64\n`, `f*64\r\n`) devem ser rejeitados
+    deg_nl_hits = _find_degenerate_sha256(
+        {
+            "sha256_zero_nl": f"{'0' * 64}\n",
+            "sha256_ff_crlf": f"{'F' * 64}\r\n",
+        }
+    )
+    _record(
+        "reject_degenerate_sha256_with_trailing_newline",
+        len(deg_nl_hits) == 2,
+        "digests SHA-256 degenerados (0*64\\n e F*64\\r\\n) rejeitados em modo fail-closed"
+        if len(deg_nl_hits) == 2
+        else f"digests SHA-256 degenerados com quebra de linha não rejeitados: {deg_nl_hits}",
     )
 
     passed = bool(vectors) and all(v["passed"] for v in vectors) and not errors

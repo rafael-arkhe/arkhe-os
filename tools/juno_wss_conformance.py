@@ -21,11 +21,9 @@ import argparse
 import copy
 import hashlib
 import json
-import math
 import re
 import sys
 import time
-import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -33,6 +31,20 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import parse_qsl, urlparse
+
+_REPO_ROOT_FOR_SSOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT_FOR_SSOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT_FOR_SSOT))
+
+from scripts._strict_json_f01 import (  # noqa: E402
+    CODE_JSON_DUPLICATE_KEY,
+    CODE_JSON_INVALID,
+    CODE_JSON_NFC_KEY_COLLISION,
+    CODE_JSON_NON_FINITE,
+    CODE_JSON_UTF8_SURROGATE,
+    StrictJsonF01Error,
+    loads_strict_json_f01,
+)
 
 # ═══════════════════════════════════════════════════════════════════════════
 # Metadados Normativos (estritamente FORA do Authority Plane)
@@ -2619,6 +2631,15 @@ def verify_cose_sign1_envelope(
     )
 
 
+_JUNO_STRICT_JSON_ERROR_CODES: dict[str, str] = {
+    CODE_JSON_INVALID: "ERR_JSON_INVALID_SYNTAX",
+    CODE_JSON_DUPLICATE_KEY: "ERR_JSON_DUPLICATE_KEY",
+    CODE_JSON_NFC_KEY_COLLISION: "ERR_JSON_UNICODE_NFC_KEY_COLLISION",
+    CODE_JSON_NON_FINITE: "ERR_JSON_NON_FINITE_CONSTANT",
+    CODE_JSON_UTF8_SURROGATE: "ERR_JSON_UTF8_SURROGATE",
+}
+
+
 def loads_strict_json_object(
     raw_text: str,
     *,
@@ -2626,96 +2647,16 @@ def loads_strict_json_object(
     source_label: str = "<json>",
     error_code: str | None = None,
 ) -> dict[str, Any]:
-    """Interpreta objeto JSON estrito (AACA/F0.1) rejeitando chaves duplicadas, colisões Unicode NFC e NaN/Infinity."""
-
-    def _reject_duplicate_or_nfc_colliding_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-        obj: dict[str, Any] = {}
-        seen_nfc: dict[str, str] = {}
-        for key, value in pairs:
-            if key in obj:
-                raise LayerCRejectionError(
-                    invariant_id,
-                    error_code or "ERR_JSON_DUPLICATE_KEY",
-                    f"Chave JSON duplicada {key!r} detectada em {source_label}.",
-                )
-            nfc_key = unicodedata.normalize("NFC", key)
-            if nfc_key in seen_nfc:
-                raise LayerCRejectionError(
-                    invariant_id,
-                    error_code or "ERR_JSON_UNICODE_NFC_KEY_COLLISION",
-                    f"Colisão Unicode NFC entre chaves JSON {seen_nfc[nfc_key]!r} e {key!r} "
-                    f"(forma NFC {nfc_key!r}) em {source_label}.",
-                )
-            seen_nfc[nfc_key] = key
-            obj[key] = value
-        return obj
-
-    def _reject_non_finite_constant(token: str) -> Any:
-        raise LayerCRejectionError(
-            invariant_id,
-            error_code or "ERR_JSON_NON_FINITE_CONSTANT",
-            f"Constante numérica JSON não finita {token!r} proibida em {source_label}.",
-        )
-
-    def _parse_finite_float(token: str) -> float:
-        value = float(token)
-        if not math.isfinite(value):
-            raise LayerCRejectionError(
-                invariant_id,
-                error_code or "ERR_JSON_NON_FINITE_CONSTANT",
-                f"Overflow IEEE-754 ou número JSON não finito {token!r} proibido em {source_label}.",
-            )
-        return value
-
-    def _reject_utf8_surrogates_iterative(root: Any) -> None:
-        stack: list[Any] = [root]
-        while stack:
-            current = stack.pop()
-            if isinstance(current, str):
-                try:
-                    current.encode("utf-8")
-                except UnicodeEncodeError as exc:
-                    raise LayerCRejectionError(
-                        invariant_id,
-                        error_code or "ERR_JSON_UTF8_SURROGATE",
-                        f"Surrogate UTF-8 proibido detectado em string JSON de {source_label}: {exc}.",
-                    ) from exc
-            elif isinstance(current, dict):
-                stack.extend(current.keys())
-                stack.extend(current.values())
-            elif isinstance(current, list):
-                stack.extend(current)
-
-    if not isinstance(raw_text, str):
-        raise LayerCRejectionError(
-            invariant_id,
-            error_code or "ERR_JSON_INVALID_SYNTAX",
-            f"Entrada JSON deve ser str em {source_label}.",
-        )
+    """Interpreta objeto JSON estrito (AACA/F0.1) delegando ao helper SSOT `scripts/_strict_json_f01.py`."""
     try:
-        raw_text.encode("utf-8", errors="strict")
-    except UnicodeEncodeError as exc:
+        parsed = loads_strict_json_f01(raw_text)
+    except StrictJsonF01Error as exc:
+        mapped_code = _JUNO_STRICT_JSON_ERROR_CODES.get(exc.code, "ERR_JSON_INVALID_SYNTAX")
         raise LayerCRejectionError(
             invariant_id,
-            error_code or "ERR_JSON_UTF8_SURROGATE",
-            f"Surrogate UTF-8 proibido detectado em entrada JSON de {source_label}: {exc}.",
+            error_code or mapped_code,
+            f"{exc.message} em {source_label}.",
         ) from exc
-
-    try:
-        parsed = json.loads(
-            raw_text,
-            object_pairs_hook=_reject_duplicate_or_nfc_colliding_keys,
-            parse_constant=_reject_non_finite_constant,
-            parse_float=_parse_finite_float,
-        )
-    except (json.JSONDecodeError, RecursionError) as exc:
-        raise LayerCRejectionError(
-            invariant_id,
-            error_code or "ERR_JSON_INVALID_SYNTAX",
-            f"JSON inválido em {source_label}: {exc}.",
-        ) from exc
-
-    _reject_utf8_surrogates_iterative(parsed)
 
     if not isinstance(parsed, dict):
         raise LayerCRejectionError(

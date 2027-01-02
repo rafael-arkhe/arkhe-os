@@ -2051,12 +2051,31 @@ def test_kernel_decisions_gate_rejects_trailing_newline_and_control_chars_fail_c
         )
 
 
+KERNEL_GATE_STRICT_JSON_F01_EXPECTED_CODES: dict[str, str] = {
+    "nfc_collision": "JSON_NFC_KEY_COLLISION",
+    "ieee754_overflow": "JSON_NON_FINITE",
+    "utf8_surrogate": "JSON_UTF8_SURROGATE",
+}
+
+
 @pytest.mark.parametrize(
     ("case_name", "raw_payload", "expected_code"),
     [
-        ("nfc_collision", r'{"caf\u00e9": 1, "cafe\u0301": 2}', "JSON_NFC_KEY_COLLISION"),
-        ("ieee754_overflow", '{"a": 1e309}', "JSON_NON_FINITE"),
-        ("utf8_surrogate", r'{"a": "\ud800"}', "JSON_UTF8_SURROGATE"),
+        (
+            "nfc_collision",
+            r'{"caf\u00e9": 1, "cafe\u0301": 2}',
+            KERNEL_GATE_STRICT_JSON_F01_EXPECTED_CODES["nfc_collision"],
+        ),
+        (
+            "ieee754_overflow",
+            '{"a": 1e309}',
+            KERNEL_GATE_STRICT_JSON_F01_EXPECTED_CODES["ieee754_overflow"],
+        ),
+        (
+            "utf8_surrogate",
+            r'{"a": "\ud800"}',
+            KERNEL_GATE_STRICT_JSON_F01_EXPECTED_CODES["utf8_surrogate"],
+        ),
     ],
 )
 def test_kernel_decisions_gate_rejects_strict_json_f01_violations_fail_closed(
@@ -2065,7 +2084,7 @@ def test_kernel_decisions_gate_rejects_strict_json_f01_violations_fail_closed(
     raw_payload: str,
     expected_code: str,
 ) -> None:
-    """Teste consumidor fail-closed AACA/F0.1 sob python3 -O: NFC, 1e309 e surrogate UTF-8."""
+    """Teste consumidor fail-closed AACA/F0.1 sob python3 -O: colisão NFC, overflow 1e309 e surrogate."""
     import sys
 
     scripts_dir = str(REPO_ROOT / "scripts")
@@ -2074,12 +2093,28 @@ def test_kernel_decisions_gate_rejects_strict_json_f01_violations_fail_closed(
     import verify_kernel_decisions_gate as kd_gate
 
     with pytest.raises(kd_gate.KernelDecisionsGateError) as exc_info:
-        kd_gate.loads_strict_json_object(raw_payload, f"memory:{case_name}")
-    assert exc_info.value.code == expected_code
+        kd_gate.loads_strict_json_object(raw_payload, f"{case_name}.json")
+    if exc_info.value.code != expected_code:
+        raise AssertionError(
+            f"{case_name}: esperado {expected_code!r}, obtido {exc_info.value.code!r}"
+        )
 
     bad_file = tmp_path / f"{case_name}.json"
     bad_file.write_text(raw_payload, encoding="utf-8")
-    proc_bad, payload = _run_decisions_gate_cli("--record", str(bad_file))
-    assert proc_bad.returncode == 1
-    assert payload["passed"] is False
-    assert expected_code in {item["code"] for item in payload["violations"]}
+    with pytest.raises(kd_gate.KernelDecisionsGateError) as file_exc:
+        kd_gate.load_strict_json_file(bad_file)
+    if file_exc.value.code != expected_code:
+        raise AssertionError(
+            f"{case_name} (arquivo): esperado {expected_code!r}, obtido {file_exc.value.code!r}"
+        )
+
+    proc_bad, payload_bad = _run_decisions_gate_cli("--record", str(bad_file))
+    if proc_bad.returncode != 1:
+        raise AssertionError(f"{case_name} (CLI -O): esperado exit=1, obtido {proc_bad.returncode}")
+    if payload_bad["passed"] is not False:
+        raise AssertionError(f"{case_name} (CLI -O): esperado passed=False")
+    observed_codes = {item["code"] for item in payload_bad["violations"]}
+    if expected_code not in observed_codes:
+        raise AssertionError(
+            f"{case_name} (CLI -O): código {expected_code!r} ausente em {observed_codes!r}"
+        )

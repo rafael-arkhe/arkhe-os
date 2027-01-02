@@ -2607,6 +2607,7 @@ def test_ast_guard_forbids_bare_json_loads_and_json_dumps_without_allow_nan_fals
             )
 
     loads_calls: list[tuple[str | None, int, dict[str, ast.expr]]] = []
+    ssot_loads_calls: list[tuple[str | None, int]] = []
     dumps_calls: list[tuple[str | None, int, dict[str, ast.expr]]] = []
 
     class _JsonCallVisitor(ast.NodeVisitor):
@@ -2624,39 +2625,32 @@ def test_ast_guard_forbids_bare_json_loads_and_json_dumps_without_allow_nan_fals
             self._func_stack.pop()
 
         def visit_Call(self, node: ast.Call) -> None:
+            enclosing = self._func_stack[-1] if self._func_stack else None
             if (
                 isinstance(node.func, ast.Attribute)
                 and isinstance(node.func.value, ast.Name)
                 and node.func.value.id == "json"
             ):
-                enclosing = self._func_stack[-1] if self._func_stack else None
                 kw_map = {kw.arg: kw.value for kw in node.keywords if kw.arg is not None}
                 if node.func.attr == "loads":
                     loads_calls.append((enclosing, node.lineno, kw_map))
                 elif node.func.attr == "dumps":
                     dumps_calls.append((enclosing, node.lineno, kw_map))
+            elif isinstance(node.func, ast.Name) and node.func.id == "loads_strict_json_f01":
+                ssot_loads_calls.append((enclosing, node.lineno))
             self.generic_visit(node)
 
     _JsonCallVisitor().visit(tree)
 
-    assert len(loads_calls) == 1, (
-        f"FAIL_CLOSED: esperado exatamente 1 uso interno de json.loads (dentro de "
-        f"loads_strict_json_object), encontrado {len(loads_calls)}: "
-        f"{[(fn, ln) for fn, ln, _ in loads_calls]}"
+    assert len(loads_calls) == 0, (
+        f"FAIL_CLOSED: json.loads direto proibido em tools/juno_wss_conformance.py "
+        f"(deve delegar ao SSOT scripts/_strict_json_f01.loads_strict_json_f01), "
+        f"encontrado {len(loads_calls)}: {[(fn, ln) for fn, ln, _ in loads_calls]}"
     )
-    enclosing_fn, lineno, loads_kwargs = loads_calls[0]
-    assert enclosing_fn == "loads_strict_json_object", (
-        f"FAIL_CLOSED: json.loads proibido fora de loads_strict_json_object "
-        f"(encontrado em {enclosing_fn!r} linha {lineno})."
+    assert len(ssot_loads_calls) == 1 and ssot_loads_calls[0][0] == "loads_strict_json_object", (
+        f"FAIL_CLOSED: esperado exatamente 1 chamada a loads_strict_json_f01 dentro de "
+        f"loads_strict_json_object, encontrado {ssot_loads_calls!r}."
     )
-    for required_kw in ("object_pairs_hook", "parse_constant", "parse_float"):
-        assert required_kw in loads_kwargs, (
-            f"FAIL_CLOSED: json.loads na linha {lineno} deve declarar {required_kw}=... explicitamente."
-        )
-        kw_val = loads_kwargs[required_kw]
-        assert not (isinstance(kw_val, ast.Constant) and kw_val.value is None), (
-            f"FAIL_CLOSED: json.loads na linha {lineno} não pode definir {required_kw}=None."
-        )
 
     assert len(dumps_calls) >= 7, (
         f"FAIL_CLOSED: esperado ao menos 7 chamadas json.dumps auditadas, encontrado {len(dumps_calls)}."
@@ -2786,53 +2780,95 @@ def test_run_self_test_rejects_non_strict_registry_json(
     assert exc_info.value.error_code == expected_error_code
 
 
+JUNO_WSS_STRICT_JSON_F01_EXPECTED_CODES: dict[str, str] = {
+    "nfc_collision": "ERR_JSON_UNICODE_NFC_KEY_COLLISION",
+    "ieee754_overflow": "ERR_JSON_NON_FINITE_CONSTANT",
+    "utf8_surrogate": "ERR_JSON_UTF8_SURROGATE",
+}
+
+
 @pytest.mark.parametrize(
-    ("case_name", "raw_payload", "expected_code"),
+    ("case_name", "raw_payload", "expected_error_code"),
     [
         (
             "nfc_collision",
             r'{"caf\u00e9": 1, "cafe\u0301": 2}',
-            "ERR_JSON_UNICODE_NFC_KEY_COLLISION",
+            JUNO_WSS_STRICT_JSON_F01_EXPECTED_CODES["nfc_collision"],
         ),
-        ("ieee754_overflow", '{"a": 1e309}', "ERR_JSON_NON_FINITE_CONSTANT"),
-        ("utf8_surrogate", r'{"a": "\ud800"}', "ERR_JSON_UTF8_SURROGATE"),
+        (
+            "ieee754_overflow",
+            '{"a": 1e309}',
+            JUNO_WSS_STRICT_JSON_F01_EXPECTED_CODES["ieee754_overflow"],
+        ),
+        (
+            "utf8_surrogate",
+            r'{"a": "\ud800"}',
+            JUNO_WSS_STRICT_JSON_F01_EXPECTED_CODES["utf8_surrogate"],
+        ),
     ],
 )
-def test_strict_json_f01_rejects_nfc_overflow_and_surrogates_fail_closed(
+def test_juno_wss_rejects_strict_json_f01_violations_fail_closed(
     tmp_path: Path,
     case_name: str,
     raw_payload: str,
-    expected_code: str,
+    expected_error_code: str,
 ) -> None:
-    """Teste consumidor fail-closed AACA/F0.1 sob python3 -O: NFC, 1e309 e surrogate UTF-8."""
-    with pytest.raises(LayerCRejectionError) as exc_default:
+    """Teste consumidor fail-closed AACA/F0.1 sob python3 -O: colisão NFC, overflow 1e309 e surrogate."""
+    with pytest.raises(LayerCRejectionError) as exc_info:
         loads_strict_json_object(
             raw_payload,
             invariant_id="WSS-INT-I01",
-            source_label=f"memory:{case_name}",
+            source_label=f"{case_name}.json",
         )
-    assert exc_default.value.invariant_id == "WSS-INT-I01"
-    assert exc_default.value.error_code == expected_code
+    if exc_info.value.invariant_id != "WSS-INT-I01":
+        raise AssertionError(
+            f"{case_name}: invariant_id esperado 'WSS-INT-I01', obtido {exc_info.value.invariant_id!r}"
+        )
+    if exc_info.value.error_code != expected_error_code:
+        raise AssertionError(
+            f"{case_name}: error_code esperado {expected_error_code!r}, "
+            f"obtido {exc_info.value.error_code!r}"
+        )
 
     with pytest.raises(LayerCRejectionError) as exc_custom:
         loads_strict_json_object(
             raw_payload,
             invariant_id="WSS-INT-I01",
-            source_label=f"memory:{case_name}",
+            source_label=f"{case_name}.json",
             error_code="ERR_TEST_F01_OVERRIDE",
         )
-    assert exc_custom.value.error_code == "ERR_TEST_F01_OVERRIDE"
+    if exc_custom.value.error_code != "ERR_TEST_F01_OVERRIDE":
+        raise AssertionError(
+            f"{case_name} (override): esperado 'ERR_TEST_F01_OVERRIDE', "
+            f"obtido {exc_custom.value.error_code!r}"
+        )
 
-    bad_vectors = tmp_path / f"vectors-{case_name}.json"
-    bad_vectors.write_text(raw_payload, encoding="utf-8")
-    with pytest.raises(LayerCRejectionError) as exc_vec:
-        load_canonical_aos_cp_vectors(vectors_path=bad_vectors)
-    assert exc_vec.value.invariant_id == "WSS-INT-I01"
-    assert exc_vec.value.error_code == expected_code
+    vectors_file = tmp_path / f"aos-cp-vectors-f01-{case_name}.json"
+    vectors_file.write_text(raw_payload, encoding="utf-8")
+    with pytest.raises(LayerCRejectionError) as vec_exc:
+        load_canonical_aos_cp_vectors(vectors_path=vectors_file)
+    if vec_exc.value.invariant_id != "WSS-INT-I01":
+        raise AssertionError(
+            f"{case_name} (vectors): invariant_id esperado 'WSS-INT-I01', "
+            f"obtido {vec_exc.value.invariant_id!r}"
+        )
+    if vec_exc.value.error_code != expected_error_code:
+        raise AssertionError(
+            f"{case_name} (vectors): esperado {expected_error_code!r}, "
+            f"obtido {vec_exc.value.error_code!r}"
+        )
 
-    bad_registry = tmp_path / f"registry-{case_name}.json"
-    bad_registry.write_text(raw_payload, encoding="utf-8")
-    with pytest.raises(LayerCRejectionError) as exc_reg:
-        run_self_test(registry_path=bad_registry)
-    assert exc_reg.value.invariant_id == "WSS-I07"
-    assert exc_reg.value.error_code == expected_code
+    registry_file = tmp_path / f"wss-registry-f01-{case_name}.json"
+    registry_file.write_text(raw_payload, encoding="utf-8")
+    with pytest.raises(LayerCRejectionError) as reg_exc:
+        run_self_test(registry_path=registry_file)
+    if reg_exc.value.invariant_id != "WSS-I07":
+        raise AssertionError(
+            f"{case_name} (registry): invariant_id esperado 'WSS-I07', "
+            f"obtido {reg_exc.value.invariant_id!r}"
+        )
+    if reg_exc.value.error_code != expected_error_code:
+        raise AssertionError(
+            f"{case_name} (registry): esperado {expected_error_code!r}, "
+            f"obtido {reg_exc.value.error_code!r}"
+        )

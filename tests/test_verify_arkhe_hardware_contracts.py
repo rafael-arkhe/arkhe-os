@@ -28,9 +28,11 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+import _strict_json_f01 as strict_json_f01  # noqa: E402
 import verify_arkhe_hardware_contracts as verifier  # noqa: E402
 
 SCRIPT_PATH = REPO_ROOT / "scripts/verify_arkhe_hardware_contracts.py"
+STRICT_JSON_HELPER_PATH = REPO_ROOT / "scripts/_strict_json_f01.py"
 TEST_PATH = Path(__file__).resolve()
 WORKFLOW_PATH = REPO_ROOT / ".github/workflows/contracts-guard.yml"
 SHA256_PREFIXED_RE = re.compile(r"\Asha256:[0-9a-f]{64}\Z")
@@ -55,7 +57,7 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
         return tmp_root
 
     def test_verifier_and_tests_contain_zero_assert_statements(self) -> None:
-        for path in (SCRIPT_PATH, TEST_PATH):
+        for path in (SCRIPT_PATH, STRICT_JSON_HELPER_PATH, TEST_PATH):
             source = path.read_text(encoding="utf-8")
             tree = ast.parse(source, filename=path.as_posix())
             assert_nodes = [node for node in ast.walk(tree) if isinstance(node, ast.Assert)]
@@ -94,7 +96,7 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
         self.assertTrue(summary["baseline_verified"])
         self.assertEqual(summary["cases_failed"], 0)
         self.assertEqual(summary["cases_passed"], summary["cases_total"])
-        self.assertGreaterEqual(summary["cases_total"], 23)
+        self.assertGreaterEqual(summary["cases_total"], 25)
 
         cases_by_name = {entry["case"]: entry for entry in summary["cases"]}
         for sectoral_case in (
@@ -120,6 +122,29 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
             cases_by_name["literature_ref_agora_2026_factual_drift"]["expected_code"],
             verifier.VIOLATION_LITERATURE_FACTUAL_DRIFT,
         )
+
+        for fixed_len_case in (
+            "fixed_length_bounds_missing_prefixed_digest_max_length",
+            "fixed_length_bounds_missing_c14n_signature_hex_max_length",
+            "fixed_length_bounds_missing_partner_utc_timestamp_max_length",
+        ):
+            self.assertIn(fixed_len_case, cases_by_name)
+            self.assertTrue(cases_by_name[fixed_len_case]["rejected_fail_closed"])
+            self.assertEqual(
+                cases_by_name[fixed_len_case]["expected_code"],
+                verifier.VIOLATION_FIXED_LENGTH_BOUNDS_MISSING,
+            )
+
+        for strict_json_case in (
+            "strict_json_f01_non_finite_nan",
+            "strict_json_f01_nfc_key_collision",
+        ):
+            self.assertIn(strict_json_case, cases_by_name)
+            self.assertTrue(cases_by_name[strict_json_case]["rejected_fail_closed"])
+            self.assertEqual(
+                cases_by_name[strict_json_case]["expected_code"],
+                "INVALID_JSON_DOCUMENT",
+            )
 
     def test_partner_package_digest_description_uses_hardware_c14n_profile(self) -> None:
         partner_path = REPO_ROOT / verifier.PARTNER_PACKAGE_SCHEMA_REL
@@ -344,6 +369,106 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
         self.assertIsNone(SHA256_PREFIXED_RE.match(valid_digest + "\r\n"))
         self.assertNotRegex(trailing_nl_digest, SHA256_PREFIXED_RE)
 
+    def test_rejects_mutation_removing_max_length_on_fixed_length_nodes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = self._stage_clean_workspace(tmp_dir)
+
+            arch_path = tmp_root / verifier.ARCHITECTURE_SCHEMA_REL
+            arch_doc = json.loads(arch_path.read_text(encoding="utf-8"))
+            arch_doc["$defs"]["PrefixedDigest"].pop("maxLength", None)
+            arch_path.write_text(json.dumps(arch_doc, indent=2), encoding="utf-8")
+
+            c14n_path = tmp_root / verifier.CANONICALIZATION_PROFILE_REL
+            c14n_doc = json.loads(c14n_path.read_text(encoding="utf-8"))
+            c14n_doc["hardware_signature_envelope"]["envelope_schema"]["properties"][
+                "payload_digest"
+            ].pop("maxLength", None)
+            c14n_path.write_text(json.dumps(c14n_doc, indent=2), encoding="utf-8")
+
+            partner_path = tmp_root / verifier.PARTNER_PACKAGE_SCHEMA_REL
+            partner_doc = json.loads(partner_path.read_text(encoding="utf-8"))
+            partner_doc["$defs"]["UtcTimestamp"].pop("maxLength", None)
+            partner_path.write_text(json.dumps(partner_doc, indent=2), encoding="utf-8")
+
+            proc = _run_cli_optimized("--check-locks", "--repo-root", str(tmp_root), "--json")
+            self.assertEqual(proc.returncode, verifier.EXIT_FAIL_CLOSED)
+            payload = json.loads(proc.stdout)
+            self.assertFalse(payload["passed"])
+            self.assertEqual(payload["status"], "REJECTED_FAIL_CLOSED")
+
+            length_violations = [
+                v
+                for v in payload["violations"]
+                if v["code"] == verifier.VIOLATION_FIXED_LENGTH_BOUNDS_MISSING
+            ]
+            violation_paths = {v["path"] for v in length_violations}
+            self.assertIn(
+                f"{verifier.ARCHITECTURE_SCHEMA_REL}#/$defs/PrefixedDigest",
+                violation_paths,
+            )
+            self.assertIn(
+                f"{verifier.CANONICALIZATION_PROFILE_REL}#/hardware_signature_envelope/"
+                "envelope_schema/properties/payload_digest",
+                violation_paths,
+            )
+            self.assertIn(
+                f"{verifier.PARTNER_PACKAGE_SCHEMA_REL}#/$defs/UtcTimestamp",
+                violation_paths,
+            )
+
+    def test_all_17_fixed_length_nodes_enforce_exact_bounds_and_reject_trailing_newline(
+        self,
+    ) -> None:
+        self.assertEqual(len(verifier.EXPECTED_FIXED_LENGTH_SCHEMA_NODES), 17)
+        target_files = {rel for rel, _, _ in verifier.EXPECTED_FIXED_LENGTH_SCHEMA_NODES}
+        self.assertEqual(len(target_files), 14)
+
+        sample_by_length: dict[int, tuple[str, str, str]] = {
+            71: ("sha256:" + ("a" * 64), "sha256:" + ("a" * 63), "sha256:" + ("a" * 65)),
+            64: ("a" * 64, "a" * 63, "a" * 65),
+            128: ("b" * 128, "b" * 127, "b" * 129),
+            30: (
+                "2027-01-02T12:34:56.123456789Z",
+                "2027-01-02T12:34:56.12345678Z",
+                "2027-01-02T12:34:56.1234567890Z",
+            ),
+        }
+
+        validator_cls = verifier.Draft202012Validator
+        for rel_path, node_path, expected_len in verifier.EXPECTED_FIXED_LENGTH_SCHEMA_NODES:
+            doc = json.loads((REPO_ROOT / rel_path).read_text(encoding="utf-8"))
+            node = verifier._resolve_json_node(doc, node_path)
+            pointer = "/".join(node_path)
+            with self.subTest(schema=rel_path, node=pointer):
+                self.assertIsInstance(node, dict)
+                self.assertTrue(
+                    verifier._is_exact_int(node.get("minLength"), expected_len),
+                    f"{rel_path}#/{pointer}: minLength deve ser {expected_len}",
+                )
+                self.assertTrue(
+                    verifier._is_exact_int(node.get("maxLength"), expected_len),
+                    f"{rel_path}#/{pointer}: maxLength deve ser {expected_len}",
+                )
+                if validator_cls is not None:
+                    valid_val, short_val, long_val = sample_by_length[expected_len]
+                    validator = validator_cls(node)
+                    self.assertTrue(
+                        validator.is_valid(valid_val),
+                        f"{rel_path}#/{pointer}: valor canônico de {expected_len} chars deve ser aceito",
+                    )
+                    self.assertFalse(
+                        validator.is_valid(valid_val + "\n"),
+                        f"{rel_path}#/{pointer}: valor com '\\n' final deve ser rejeitado",
+                    )
+                    self.assertFalse(
+                        validator.is_valid(short_val),
+                        f"{rel_path}#/{pointer}: valor curto deve ser rejeitado",
+                    )
+                    self.assertFalse(
+                        validator.is_valid(long_val),
+                        f"{rel_path}#/{pointer}: valor longo deve ser rejeitado",
+                    )
+
     def test_load_json_strict_rejects_f01_vectors_fail_closed(self) -> None:
         f01_vectors: tuple[tuple[str, str, str], ...] = (
             ("nan_constant", '{"value": NaN}', "JSON_NON_FINITE"),
@@ -372,6 +497,52 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
             with self.subTest(case="non_object_root"):
                 with self.assertRaises(ValueError):
                     verifier._load_json_strict(non_object_path)
+
+    def test_load_json_strict_uses_f01_ssot_and_rejects_non_f01_payloads(self) -> None:
+        self.assertFalse(
+            hasattr(verifier, "_reject_duplicate_keys"),
+            "_reject_duplicate_keys deve ser removido após migração para _strict_json_f01.",
+        )
+
+        poisoned_cases: tuple[tuple[str, str, str], ...] = (
+            ("duplicate_key", '{"a": 1, "a": 2}', strict_json_f01.CODE_JSON_DUPLICATE_KEY),
+            (
+                "nfc_key_collision",
+                r'{"caf\u00e9": 1, "cafe\u0301": 2}',
+                strict_json_f01.CODE_JSON_NFC_KEY_COLLISION,
+            ),
+            ("nan_constant", '{"v": NaN}', strict_json_f01.CODE_JSON_NON_FINITE),
+            ("infinity_constant", '{"v": Infinity}', strict_json_f01.CODE_JSON_NON_FINITE),
+            ("neg_infinity_constant", '{"v": -Infinity}', strict_json_f01.CODE_JSON_NON_FINITE),
+            ("float_overflow_pos", '{"v": 1e309}', strict_json_f01.CODE_JSON_NON_FINITE),
+            ("float_overflow_neg", '{"v": -1e309}', strict_json_f01.CODE_JSON_NON_FINITE),
+            ("utf8_surrogate_value", r'{"v": "\ud800"}', strict_json_f01.CODE_JSON_UTF8_SURROGATE),
+            ("utf8_surrogate_key", r'{"\udfff": 1}', strict_json_f01.CODE_JSON_UTF8_SURROGATE),
+        )
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = Path(tmp_dir)
+            for case_name, raw_payload, expected_code in poisoned_cases:
+                with self.subTest(case=case_name):
+                    probe_file = tmp_root / f"{case_name}.json"
+                    probe_file.write_text(raw_payload, encoding="utf-8")
+                    with self.assertRaises(strict_json_f01.StrictJsonF01Error) as ctx:
+                        verifier._load_json_strict(probe_file)
+                    self.assertEqual(ctx.exception.code, expected_code)
+
+        for case_name, raw_payload in (
+            ("nan_contract_mutation", '{"_f01_nan_probe": NaN}\n'),
+            ("nfc_collision_contract_mutation", '{"caf\\u00e9": 1, "cafe\\u0301": 2}\n'),
+        ):
+            with self.subTest(e2e_case=case_name):
+                with tempfile.TemporaryDirectory() as tmp_dir:
+                    tmp_root = self._stage_clean_workspace(tmp_dir)
+                    target = tmp_root / verifier.CANONICALIZATION_PROFILE_REL
+                    target.write_text(raw_payload, encoding="utf-8")
+                    report = verifier.verify_hardware_contracts(tmp_root)
+                    self.assertFalse(report.passed)
+                    codes = {v.code for v in report.violations}
+                    self.assertIn("INVALID_JSON_DOCUMENT", codes)
 
 
 if __name__ == "__main__":

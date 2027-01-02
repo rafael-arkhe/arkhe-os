@@ -1817,3 +1817,73 @@ def test_trailing_newline_rejected_in_evidence_and_verifier_regexes() -> None:
         ),
         "fallback stdlib deve preservar '$' dentro de '[...]' e rejeitar '\\n' final em '$'",
     )
+
+
+def test_fixed_length_fields_reject_trailing_newline_under_draft202012_validator() -> None:
+    """Teste negativo fail-closed: exige minLength/maxLength e rejeita '\\n' final sob Draft202012Validator (v0.2)."""
+    schemas = _load_all_schemas()
+    partner_schema = schemas["partner_package.schema.json"]
+    defs = partner_schema["$defs"]
+
+    prefixed_digest = defs["PrefixedDigest"]
+    utc_timestamp = defs["UtcTimestamp"]
+    _require(
+        prefixed_digest.get("minLength") == 71 and prefixed_digest.get("maxLength") == 71,
+        "FAIL_CLOSED: partner_package $defs.PrefixedDigest deve declarar minLength=71 e maxLength=71",
+    )
+    _require(
+        utc_timestamp.get("minLength") == 30 and utc_timestamp.get("maxLength") == 30,
+        "FAIL_CLOSED: partner_package $defs.UtcTimestamp deve declarar minLength=30 e maxLength=30",
+    )
+
+    if not HAS_JSONSCHEMA:
+        return
+
+    digest_validator = Draft202012Validator(prefixed_digest)
+    _require(
+        digest_validator.is_valid(DIGEST_A) and digest_validator.is_valid(DIGEST_C),
+        "Draft202012Validator deve aceitar PrefixedDigest canônico v0.2 (sha256/blake3)",
+    )
+    for bad_digest in (DIGEST_A + "\n", DIGEST_C + "\n", DIGEST_A[:-1], DIGEST_A + "0"):
+        _require(
+            not digest_validator.is_valid(bad_digest),
+            f"FAIL_CLOSED: Draft202012Validator deve rejeitar PrefixedDigest inválido: {bad_digest!r}",
+        )
+
+    # Sem FormatChecker: prova que minLength/maxLength bloqueiam '\n' final no Draft 2020-12 padrão
+    valid_ts = "2026-06-01T12:00:00.123456789Z"
+    ts_validator = Draft202012Validator(utc_timestamp)
+    _require(
+        ts_validator.is_valid(valid_ts),
+        "Draft202012Validator deve aceitar UtcTimestamp v0.2 canônico (30 chars)",
+    )
+    for bad_ts in (valid_ts + "\n", valid_ts[:-1], valid_ts + "0"):
+        _require(
+            not ts_validator.is_valid(bad_ts),
+            f"FAIL_CLOSED: Draft202012Validator deve rejeitar UtcTimestamp inválido: {bad_ts!r}",
+        )
+
+    resources = [
+        (doc["$id"], Resource.from_contents(doc, default_specification=DRAFT202012))
+        for doc in schemas.values()
+    ]
+    registry = Registry().with_resources(resources)
+    partner_validator = Draft202012Validator(partner_schema, registry=registry)
+    _require(
+        partner_validator.is_valid(_valid_partner_package()),
+        "Draft202012Validator deve aceitar partner_package v0.2 canônico",
+    )
+
+    for field_name, bad_value in (
+        ("hbom_digest", DIGEST_A + "\n"),
+        ("package_digest", DIGEST_B + "\n"),
+        ("submitted_at_utc", valid_ts + "\n"),
+    ):
+        mutated = _mutate(
+            _valid_partner_package,
+            lambda d, k=field_name, v=bad_value: d.__setitem__(k, v),
+        )
+        _require(
+            not partner_validator.is_valid(mutated),
+            f"FAIL_CLOSED: Draft202012Validator deve rejeitar {field_name} com '\\n' final",
+        )

@@ -210,6 +210,9 @@ EXPECTED_SCHEMA_X_AOS_VERSION = "1.0.0-draft"
 EXPECTED_SCHEMA_EPISTEMIC_STATUS = "SPECIFIED"
 EXPECTED_SCHEMA_IMPLEMENTATION_LOCK = "NOT_AUTHORIZED"
 EXPECTED_SCHEMA_SUBSTRATE = "ARKHE-OS / LINUX-KERNEL-SUBSTRATE"
+EXPECTED_SCHEMA_ID_PREFIX = "https://arkhe.computer/schemas/aos/v1/"
+SHA256_DIGEST_PATTERN = "^sha256:[0-9a-f]{64}$"
+SHA256_DIGEST_EXACT_LENGTH = 71
 
 EXPECTED_MATRIX_EPISTEMIC_LOCKS: dict[str, Any] = {
     "architecture": "ARCHITECTURE_DRAFT",
@@ -265,46 +268,6 @@ EXPECTED_ALL_BLOCKER_IDS: tuple[str, ...] = tuple(f"AGI-GO-B{idx:02d}" for idx i
 EXPECTED_POST_F0_PHASE_GATES: frozenset[str] = frozenset(
     {"F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9"}
 )
-EXPECTED_F0_BLOCKER_REQUIRED_ARTIFACTS: dict[str, tuple[str, ...]] = {
-    "AGI-GO-B01": (
-        "docs/ARKHE-AGI-GO-V0.1-BASELINE.md",
-        "docs/contracts/agi-go-adversarial-matrix-v0.1.json",
-    ),
-    "AGI-GO-B02": (
-        "docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json",
-        "docs/contracts/AOS-IDENTITY-BINDING-001.schema.json",
-        "docs/contracts/AOS-AUTH-001.schema.json",
-    ),
-    "AGI-GO-B03": (
-        "docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json",
-        "docs/contracts/AOS-RESOURCE-001.schema.json",
-        "docs/contracts/AOS-AUTH-001.schema.json",
-    ),
-    "AGI-GO-B04": (
-        "docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json",
-        "docs/contracts/AOS-EFFECT-001.schema.json",
-        "docs/contracts/AOS-RECOVERY-001.schema.json",
-    ),
-    "AGI-GO-B05": (
-        "docs/contracts/agi-go-adversarial-matrix-v0.1.json",
-        "docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json",
-        "docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json",
-        "docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json",
-        "docs/contracts/AGI-GO-COGNITIVE-DELEGATION-001.schema.json",
-        "docs/contracts/AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json",
-        "docs/contracts/AGI-GO-CONTAINMENT-SIGNAL-001.schema.json",
-        "docs/contracts/AGI-GO-CHANGE-APPROVAL-001.schema.json",
-        "docs/contracts/AGI-GO-EVIDENCE-REPLAY-001.schema.json",
-        "docs/contracts/AOS-AUTH-001.schema.json",
-        "docs/contracts/AOS-EFFECT-001.schema.json",
-        "docs/contracts/AOS-RECOVERY-001.schema.json",
-        "docs/contracts/AOS-IDENTITY-BINDING-001.schema.json",
-        "docs/contracts/AOS-RESOURCE-001.schema.json",
-        "docs/contracts/AOS-MEM-001.schema.json",
-        "docs/contracts/AOS-PROVENANCE-001.schema.json",
-        "docs/contracts/AOS-EGRESS-001.schema.json",
-    ),
-}
 
 EXPECTED_BLOCKER_STATUS = "OPEN (BLOCKING)"
 EXPECTED_BLOCKER_EVIDENCE_STATUS = "NOT_COLLECTED"
@@ -440,6 +403,26 @@ def _find_disallowed_line_break_paths(node: Any, path: str = "$") -> list[str]:
             violations.extend(_find_disallowed_line_break_paths(item, f"{path}[{idx}]"))
     elif isinstance(node, str) and ("\n" in node or "\r" in node):
         violations.append(path)
+    return violations
+
+
+def _find_sha256_length_bound_violations(node: Any, path: str = "$") -> list[tuple[str, Any, Any]]:
+    """Localiza recursivamente objetos com pattern SHA-256 sem minLength/maxLength == 71."""
+    violations: list[tuple[str, Any, Any]] = []
+    if isinstance(node, Mapping):
+        if node.get("pattern") == SHA256_DIGEST_PATTERN:
+            min_len = node.get("minLength")
+            max_len = node.get("maxLength")
+            min_ok = type(min_len) is int and min_len == SHA256_DIGEST_EXACT_LENGTH
+            max_ok = type(max_len) is int and max_len == SHA256_DIGEST_EXACT_LENGTH
+            if not (min_ok and max_ok):
+                violations.append((path, min_len, max_len))
+        for key, value in node.items():
+            child_path = f"{path}.{key}" if isinstance(key, str) else f"{path}[{key!r}]"
+            violations.extend(_find_sha256_length_bound_violations(value, child_path))
+    elif isinstance(node, (list, tuple)):
+        for idx, item in enumerate(node):
+            violations.extend(_find_sha256_length_bound_violations(item, f"{path}[{idx}]"))
     return violations
 
 
@@ -648,6 +631,28 @@ def check_closed_schema_inventory(
                     )
                 )
 
+        schema_filename = Path(rel_path).name
+        expected_schema_id = f"{EXPECTED_SCHEMA_ID_PREFIX}{schema_filename}"
+        schema_id = schema_doc.get("$id")
+        if schema_id != expected_schema_id:
+            violations.append(
+                Violation(
+                    "SCHEMA_METADATA_MISMATCH",
+                    f"{rel_path}: $id deve ser {expected_schema_id!r}, encontrado {schema_id!r}",
+                )
+            )
+
+        for field_path, min_len, max_len in _find_sha256_length_bound_violations(schema_doc):
+            violations.append(
+                Violation(
+                    "SCHEMA_VALIDATION_FAILED",
+                    f"{rel_path} ({field_path}): campo com pattern {SHA256_DIGEST_PATTERN!r} "
+                    f"deve exigir minLength == {SHA256_DIGEST_EXACT_LENGTH} e "
+                    f"maxLength == {SHA256_DIGEST_EXACT_LENGTH}, encontrado "
+                    f"minLength={min_len!r}, maxLength={max_len!r}",
+                )
+            )
+
         meta = schema_doc.get("x-aos-contract")
         if not isinstance(meta, dict):
             violations.append(
@@ -658,6 +663,16 @@ def check_closed_schema_inventory(
             )
             meta = {}
         else:
+            expected_contract_id = schema_filename.removesuffix(".schema.json")
+            contract_id = meta.get("contract_id")
+            if contract_id != expected_contract_id:
+                violations.append(
+                    Violation(
+                        "SCHEMA_METADATA_MISMATCH",
+                        f"{rel_path}: x-aos-contract.contract_id deve ser "
+                        f"{expected_contract_id!r}, encontrado {contract_id!r}",
+                    )
+                )
             version = meta.get("version")
             if version != EXPECTED_SCHEMA_X_AOS_VERSION:
                 violations.append(
@@ -2165,6 +2180,36 @@ def _mutate_matrix_disallowed_line_break_key(tmp_root: Path) -> None:
     )
 
 
+def _mutate_schema_id_mismatch(tmp_root: Path) -> None:
+    schema_path = tmp_root / EXPECTED_AGI_GO_SCHEMAS[0]
+    schema_doc, _ = load_strict_json_file(schema_path)
+    schema_doc["$id"] = f"{EXPECTED_SCHEMA_ID_PREFIX}AGI-GO-TAMPERED-999.schema.json"
+    schema_path.write_text(
+        json.dumps(schema_doc, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _mutate_schema_contract_id_mismatch(tmp_root: Path) -> None:
+    schema_path = tmp_root / EXPECTED_AGI_GO_SCHEMAS[0]
+    schema_doc, _ = load_strict_json_file(schema_path)
+    schema_doc["x-aos-contract"]["contract_id"] = "AGI-GO-TAMPERED-999"
+    schema_path.write_text(
+        json.dumps(schema_doc, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _mutate_schema_sha256_missing_length_bounds(tmp_root: Path) -> None:
+    schema_path = tmp_root / EXPECTED_AGI_GO_SCHEMAS[0]
+    schema_doc, _ = load_strict_json_file(schema_path)
+    schema_doc["properties"]["previous_artifact_digest"].pop("maxLength", None)
+    schema_path.write_text(
+        json.dumps(schema_doc, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
 def _make_self_test_cases() -> tuple[tuple[str, bool, str | None, Callable[[Path], None]], ...]:
     return (
         ("clean_f0_baseline_passes", True, None, lambda _root: None),
@@ -2295,6 +2340,24 @@ def _make_self_test_cases() -> tuple[tuple[str, bool, str | None, Callable[[Path
             False,
             "SCHEMA_VALIDATION_FAILED",
             _mutate_matrix_disallowed_line_break_key,
+        ),
+        (
+            "reject_schema_id_mismatch",
+            False,
+            "SCHEMA_METADATA_MISMATCH",
+            _mutate_schema_id_mismatch,
+        ),
+        (
+            "reject_schema_contract_id_mismatch",
+            False,
+            "SCHEMA_METADATA_MISMATCH",
+            _mutate_schema_contract_id_mismatch,
+        ),
+        (
+            "reject_schema_sha256_missing_length_bounds",
+            False,
+            "SCHEMA_VALIDATION_FAILED",
+            _mutate_schema_sha256_missing_length_bounds,
         ),
     )
 

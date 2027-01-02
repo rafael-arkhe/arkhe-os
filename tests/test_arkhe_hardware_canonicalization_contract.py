@@ -21,6 +21,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
+try:
+    from jsonschema import Draft202012Validator
+except ImportError:  # pragma: no cover - fallback offline sem jsonschema
+    Draft202012Validator = None  # type: ignore[assignment,misc]
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1.json")
 PARENT_PROFILE_REL_PATH = Path("docs/contracts/AOS-JSON-C14N-1-PROFILE.json")
@@ -2215,6 +2220,70 @@ def test_trailing_newline_rejected_in_c14n_validators() -> None:
     )
 
 
+def test_envelope_schema_fixed_length_fields_reject_trailing_newline_under_draft202012_validator() -> (
+    None
+):
+    """Teste negativo fail-closed: exige minLength/maxLength e rejeita '\\n' final no envelope_schema sob Draft202012Validator."""
+    doc = json.loads((REPO_ROOT / CONTRACT_REL_PATH).read_text(encoding="utf-8"))
+    envelope_schema = doc["hardware_signature_envelope"]["envelope_schema"]
+    props = envelope_schema["properties"]
+
+    expected_specs: tuple[tuple[str, int, str], ...] = (
+        ("payload_digest", 64, "a" * 64),
+        ("public_key_hex", 64, "b" * 64),
+        ("signature_hex", 128, "c" * 128),
+    )
+
+    for field_name, expected_len, _ in expected_specs:
+        field_schema = props[field_name]
+        require(
+            field_schema.get("minLength") == expected_len
+            and field_schema.get("maxLength") == expected_len,
+            (
+                f"envelope_schema.properties.{field_name} deve declarar "
+                f"minLength={expected_len} e maxLength={expected_len}"
+            ),
+        )
+
+    if Draft202012Validator is None:
+        return
+
+    for field_name, expected_len, valid_value in expected_specs:
+        field_validator = Draft202012Validator(props[field_name])
+        require(
+            field_validator.is_valid(valid_value),
+            f"Draft202012Validator deve aceitar {field_name} canônico ({expected_len} chars)",
+        )
+        for bad_value in (valid_value + "\n", valid_value[:-1], valid_value + "0"):
+            require(
+                not field_validator.is_valid(bad_value),
+                f"Draft202012Validator deve rejeitar {field_name} inválido: {bad_value!r}",
+            )
+
+    base_envelope: dict[str, Any] = {
+        "envelope_version": "v1",
+        "signature_profile": "ED25519",
+        "digest_domain": "ARKHE:HARDWARE:ARTIFACT:V1",
+        "payload_digest": "a" * 64,
+        "signer_role": "hardware_verifier",
+        "key_id": "key-ed25519-01",
+        "public_key_hex": "b" * 64,
+        "signature_hex": "c" * 128,
+    }
+    envelope_validator = Draft202012Validator(envelope_schema)
+    require(
+        envelope_validator.is_valid(base_envelope),
+        "Draft202012Validator deve aceitar envelope_schema canônico completo",
+    )
+    for field_name, _, valid_value in expected_specs:
+        mutated = dict(base_envelope)
+        mutated[field_name] = valid_value + "\n"
+        require(
+            not envelope_validator.is_valid(mutated),
+            f"Draft202012Validator deve rejeitar envelope_schema com '\\n' final em {field_name}",
+        )
+
+
 def main() -> int:
     test_profile_metadata_parent_parity_and_epistemic_locks()
     test_six_hardware_domain_separators_prefix_free()
@@ -2223,6 +2292,7 @@ def main() -> int:
     test_single_normative_signature_v1_layout_and_unique_can_error_codes()
     test_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1()
     test_trailing_newline_rejected_in_c14n_validators()
+    test_envelope_schema_fixed_length_fields_reject_trailing_newline_under_draft202012_validator()
     print(
         "OK: ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1 + evidence_v02_binding verificado "
         "(SSOT único SIGNATURE:V1, CAN-I01..I14, CAN-T01..T12, CAN-E001..E027, 9 domínios Ed25519, CAN-T001..T032 32/32)."

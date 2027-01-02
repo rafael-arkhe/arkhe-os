@@ -27,6 +27,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+from jsonschema import Draft202012Validator
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_REL_PATH = Path("docs/contracts/android17-qpr2-lock-and-device-gate-v0.1.json")
@@ -1107,4 +1108,45 @@ def test_phase1_gate_rejects_trailing_newline_and_control_chars_on_digests(
         if res_rev.status != "FAIL":
             raise AssertionError(
                 f"revision com {suffix!r} deve falhar fechado, obtido status={res_rev.status!r}"
+            )
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r"])
+def test_qpr2_lock_gate_schema_direct_validator_rejects_trailing_newlines(suffix: str) -> None:
+    """Teste consumidor direto Draft202012Validator: rejeita trailing \\n/\\r nos 4 patterns do schema QPR2."""
+    schema = validate_android17_qpr2_lock_and_device_gate_contract(REPO_ROOT)
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema)
+
+    base = _canonical_valid_payload()
+    base_errors = list(validator.iter_errors(base))
+    if base_errors:
+        raise AssertionError(f"Payload canônico válido falhou no schema QPR2: {base_errors!r}")
+
+    cases: list[tuple[str, dict[str, Any]]] = []
+
+    bad_sha256 = copy.deepcopy(base)
+    bad_sha256["manifest_lock"]["manifest_sha256"] += suffix
+    cases.append(("manifest_lock.manifest_sha256", bad_sha256))
+
+    bad_upstream_sha = copy.deepcopy(base)
+    bad_upstream_sha["manifest_lock"]["upstream_manifest_commit_sha"] += suffix
+    cases.append(("manifest_lock.upstream_manifest_commit_sha", bad_upstream_sha))
+
+    bad_project_rev = copy.deepcopy(base)
+    bad_project_rev["manifest_lock"]["pinned_projects_sample"][0]["revision"] += suffix
+    cases.append(("manifest_lock.pinned_projects_sample[0].revision", bad_project_rev))
+
+    bad_generated_at = copy.deepcopy(base)
+    bad_generated_at["manifest_lock"]["generated_at_utc"] += suffix
+    cases.append(("manifest_lock.generated_at_utc", bad_generated_at))
+
+    bad_release_line = copy.deepcopy(base)
+    bad_release_line["manifest_lock"]["aosp_release_line"] += suffix
+    cases.append(("manifest_lock.aosp_release_line", bad_release_line))
+
+    for field_path, mutated in cases:
+        if not list(validator.iter_errors(mutated)):
+            raise AssertionError(
+                f"FAIL_CLOSED: Draft202012Validator aceitou {field_path} com sufixo {suffix!r}"
             )

@@ -880,6 +880,29 @@
         "external_validation_required": true,
         "created_at_monotonic_ms": 2048
       }
+    },
+    {
+      "fixture_id": "REG-NEWLINE-001",
+      "finding_ref": "AUD-F08",
+      "target_definition": "BootAttestationEnvelope",
+      "expected_valid": false,
+      "expected_classification": "SCHEMA_FORMAT_PATTERN_ERROR",
+      "audit_oracle_class": "NEGATIVE_SCHEMA",
+      "violated_rule": "not.pattern [\\r\\n] em attestation_id (rejeita bypass de quebra de linha final '\\n' em Python re)",
+      "description": "Regressão anti-trailing-newline: attestation_id com '\\n' final deve ser rejeitado por Draft202012Validator (não pode passar pelo '$' de Python re).",
+      "payload": {
+        "record_type": "BOOT_ATTESTATION_ENVELOPE",
+        "schema_version": "0.1.0",
+        "attestation_id": "att-env-reg-newline-001\n",
+        "boot_session_id": "boot-sess-0001",
+        "evidence_profile_ref": "profile-boot-abstract-v0.1",
+        "payload_format": "OPAQUE_BOOT_EVIDENCE_V0_1",
+        "payload_encoding": "BASE64_OPAQUE",
+        "opaque_payload_blob": "T1BBUVVFX1BBWUxPQURfUExBQ0VIT0xERVJfVjBfMQ==",
+        "opaque_signature_blob": "T1BBUVVFX1NJR05BVFVSRV9QTEFDRUhPTERFUl9WMF8x",
+        "external_validation_required": true,
+        "created_at_monotonic_ms": 1024
+      }
     }
   ]
 }

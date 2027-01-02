@@ -235,7 +235,12 @@
     },
     "Sha256Hex64": {
       "type": "string",
-      "pattern": "^[0-9a-f]{64}$"
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]{64}$",
+      "not": {
+        "pattern": "[\\r\\n]"
+      }
     },
     "BackendClass": {
       "type": "string",

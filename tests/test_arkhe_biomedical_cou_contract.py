@@ -1345,67 +1345,102 @@ def test_cli_verifier_layer4_enforces_sha256_prefixed_format_for_all_states(
     )
 
 
-@pytest.mark.parametrize("achieved_level", ["B3", "B4", "B5", "B6"])
-def test_cli_verifier_layer3_rejects_achieved_b3_plus_with_synthetic_data(
-    achieved_level: str,
-) -> None:
-    """Falha se L3_SYNTHETIC_FORBIDDEN_IN_B3_PLUS for removida de validate_cou_record_4_layers."""
+def test_cou_rejects_synthetic_achieved_b3_plus_and_origin_conflict() -> None:
+    """Teste consumidor (Guardrail 1): bloqueia bypass sintético em B3..B6 (L1 + L3) e conflito de origem."""
     verifier = _load_cli_verifier_module()
     schema = json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
     policy = json.loads((REPO_ROOT / POLICY_REL_PATH).read_text(encoding="utf-8"))
     cou_validator = _build_l1_validator(REPO_ROOT, schema)
 
-    record = verifier._build_valid_cou_record(
+    class _PassthroughL1Validator:
+        def iter_errors(self, _instance: dict[str, Any]) -> list[Any]:
+            return []
+
+    passthrough_l1 = _PassthroughL1Validator()
+
+    # 1. achieved_evidence_level em B3..B6 com maturity_stage=B1 + is_synthetic=True
+    for achieved_level in ("B3", "B4", "B5", "B6"):
+        rec_achieved = verifier._build_valid_cou_record(
+            maturity_stage="B1",
+            is_synthetic=True,
+            source_type="SYNTHETIC",
+        )
+        rec_achieved["evidence_assessment"]["achieved_evidence_level"] = achieved_level
+        rec_achieved["cou_digest"] = verifier.compute_cou_digest(rec_achieved)
+
+        l1_errs = list(cou_validator.iter_errors(rec_achieved))
+        assert l1_errs, (
+            f"L1 deveria rejeitar achieved_evidence_level={achieved_level} com is_synthetic=True"
+        )
+
+        full_codes = [
+            v.code
+            for v in verifier.validate_cou_record_4_layers(rec_achieved, cou_validator, policy)
+        ]
+        assert "L1_STRUCTURAL_REJECTED" in full_codes, (
+            f"L1-L4 deveria rejeitar achieved_evidence_level={achieved_level} em L1, obtido {full_codes}"
+        )
+
+        l3_codes = [
+            v.code
+            for v in verifier.validate_cou_record_4_layers(rec_achieved, passthrough_l1, policy)
+        ]
+        assert "L3_SYNTHETIC_FORBIDDEN_IN_B3_PLUS" in l3_codes, (
+            f"Camada 3 deveria rejeitar achieved_evidence_level={achieved_level} com "
+            f"L3_SYNTHETIC_FORBIDDEN_IN_B3_PLUS, obtido {l3_codes}"
+        )
+
+    # 2. maturity_stage=B3 com fonte não sintética, mas evidence_origin=SYNTHETIC / MIXED_SYNTHETIC_AND_REAL
+    for bad_origin in ("SYNTHETIC", "MIXED_SYNTHETIC_AND_REAL"):
+        rec_b3_origin = verifier._build_valid_cou_record(
+            domain="DIGITAL_BIOMARKERS",
+            maturity_stage="B3",
+            primary_framework="DiMe_V3",
+            dime_v3_applicability="ALLOWED_PRIMARY_FRAMEWORK",
+            is_synthetic=False,
+            source_type="EHR_DEIDENTIFIED",
+            decision_consequence="HIGH",
+            required_level="B3",
+        )
+        rec_b3_origin["dnp_derivation_inputs"]["evidence_origin"] = bad_origin
+        rec_b3_origin["does_not_prove"] = sorted(set(rec_b3_origin["does_not_prove"]) | {"DNP-05"})
+        rec_b3_origin["cou_digest"] = verifier.compute_cou_digest(rec_b3_origin)
+
+        l1_errs = list(cou_validator.iter_errors(rec_b3_origin))
+        assert l1_errs, f"L1 deveria rejeitar maturity_stage=B3 com evidence_origin={bad_origin}"
+
+        full_codes = [
+            v.code
+            for v in verifier.validate_cou_record_4_layers(rec_b3_origin, cou_validator, policy)
+        ]
+        assert "L1_STRUCTURAL_REJECTED" in full_codes, (
+            f"L1-L4 deveria rejeitar maturity_stage=B3 + {bad_origin}, obtido {full_codes}"
+        )
+
+        l3_codes = [
+            v.code
+            for v in verifier.validate_cou_record_4_layers(rec_b3_origin, passthrough_l1, policy)
+        ]
+        assert "L3_SYNTHETIC_FORBIDDEN_IN_B3_PLUS" in l3_codes, (
+            f"Camada 3 deveria rejeitar maturity_stage=B3 + {bad_origin} com "
+            f"L3_SYNTHETIC_FORBIDDEN_IN_B3_PLUS, obtido {l3_codes}"
+        )
+
+    # 3. Contradição: data_sources[].is_synthetic=True com evidence_origin=PROSPECTIVE_REAL (em B1)
+    rec_conflict = verifier._build_valid_cou_record(
         maturity_stage="B1",
         is_synthetic=True,
         source_type="SYNTHETIC",
     )
-    record["evidence_assessment"]["achieved_evidence_level"] = achieved_level
-    if achieved_level == "B3":
-        record["does_not_prove"] = sorted(set(record["does_not_prove"]) | {"DNP-08"})
-    record["cou_digest"] = verifier.compute_cou_digest(record)
+    rec_conflict["dnp_derivation_inputs"]["evidence_origin"] = "PROSPECTIVE_REAL"
+    rec_conflict["cou_digest"] = verifier.compute_cou_digest(rec_conflict)
 
-    # Em L1 isolado, maturity_stage=B1 permite passar o schema congelado; L3 deve bloquear fail-closed
-    assert list(cou_validator.iter_errors(record)) == []
-    violations = verifier.validate_cou_record_4_layers(record, cou_validator, policy)
-    codes = [v.code for v in violations]
-    assert codes == ["L3_SYNTHETIC_FORBIDDEN_IN_B3_PLUS"], (
-        f"esperado apenas L3_SYNTHETIC_FORBIDDEN_IN_B3_PLUS para achieved={achieved_level}, obtido {codes}"
-    )
-
-
-@pytest.mark.parametrize("evidence_origin", ["SYNTHETIC", "MIXED_SYNTHETIC_AND_REAL"])
-def test_cli_verifier_layer3_rejects_b3_with_synthetic_or_mixed_evidence_origin(
-    evidence_origin: str,
-) -> None:
-    """Falha se L3 deixar de bloquear maturity_stage=B3 com evidence_origin sintético/misto."""
-    verifier = _load_cli_verifier_module()
-    schema = json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
-    policy = json.loads((REPO_ROOT / POLICY_REL_PATH).read_text(encoding="utf-8"))
-    cou_validator = _build_l1_validator(REPO_ROOT, schema)
-
-    record = verifier._build_valid_cou_record(
-        domain="DIGITAL_BIOMARKERS",
-        maturity_stage="B3",
-        primary_framework="DiMe_V3",
-        dime_v3_applicability="ALLOWED_PRIMARY_FRAMEWORK",
-        is_synthetic=False,
-        source_type="EHR_DEIDENTIFIED",
-        decision_consequence="HIGH",
-        required_level="B3",
-    )
-    record["dnp_derivation_inputs"]["evidence_origin"] = evidence_origin
-    record["does_not_prove"] = sorted(set(record["does_not_prove"]) | {"DNP-05"})
-    record["cou_digest"] = verifier.compute_cou_digest(record)
-
-    assert list(cou_validator.iter_errors(record)) == []
-    violations = verifier.validate_cou_record_4_layers(record, cou_validator, policy)
-    codes = [v.code for v in violations]
-    assert "L3_SYNTHETIC_FORBIDDEN_IN_B3_PLUS" in codes, (
-        f"esperado L3_SYNTHETIC_FORBIDDEN_IN_B3_PLUS para B3 + {evidence_origin}, obtido {codes}"
-    )
-    assert "L3_EVIDENCE_ORIGIN_DATA_SOURCE_CONFLICT" in codes, (
-        f"esperado L3_EVIDENCE_ORIGIN_DATA_SOURCE_CONFLICT para B3 + {evidence_origin}, obtido {codes}"
+    conflict_codes = [
+        v.code for v in verifier.validate_cou_record_4_layers(rec_conflict, cou_validator, policy)
+    ]
+    assert "L3_EVIDENCE_ORIGIN_DATA_SOURCE_CONFLICT" in conflict_codes, (
+        "Camada 3 deveria rejeitar is_synthetic=True com evidence_origin=PROSPECTIVE_REAL "
+        f"(obtido {conflict_codes})"
     )
 
 

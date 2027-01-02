@@ -182,6 +182,9 @@
       "minLength": 32,
       "maxLength": 128,
       "pattern": "^[0-9a-f]{32,128}$",
+      "not": {
+        "pattern": "[\\r\\n]"
+      },
       "description": "Nonce hexadecimal anti-replay de uso único (alinhado a AOS-AUTH-001)."
     },
     "process_start_identity": {
@@ -265,7 +268,10 @@
         },
         {
           "type": "string",
-          "pattern": "^spt-opaque:[0-9a-f]{32,128}$"
+          "pattern": "^spt-opaque:[0-9a-f]{32,128}$",
+          "not": {
+            "pattern": "[\\r\\n]"
+          }
         }
       ]
     },
@@ -381,7 +387,10 @@
         "properties": {
           "opaque_handle_ref": {
             "type": "string",
-            "pattern": "^spt-opaque:[0-9a-f]{32,128}$"
+            "pattern": "^spt-opaque:[0-9a-f]{32,128}$",
+            "not": {
+              "pattern": "[\\r\\n]"
+            }
           }
         }
       }
@@ -398,10 +407,15 @@
       "minLength": 1,
       "maxLength": 256,
       "pattern": "^(?!\\s*$)(?!.*\\*)(?!(?:[Aa][Ll][Ll]|[Aa][Nn][Yy])$).*\\S.*$",
+      "not": {
+        "pattern": "[\\r\\n]"
+      },
       "description": "Identificador concreto e limitado de recurso ou ação; rejeita strings vazias, curingas '*' e tokens irrestritos 'all'/'any'."
     },
     "Sha256Digest": {
       "type": "string",
+      "minLength": 71,
+      "maxLength": 71,
       "pattern": "^sha256:[0-9a-f]{64}$"
     },
     "AosAuthDecision": {
@@ -579,11 +593,15 @@
         "cutoff_date": {
           "type": "string",
           "const": "2028-01-01",
+          "minLength": 10,
+          "maxLength": 10,
           "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
         },
         "ed25519_deprecated_until": {
           "type": "string",
           "const": "2027-12-31",
+          "minLength": 10,
+          "maxLength": 10,
           "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
         },
         "target_c14n_profile": {

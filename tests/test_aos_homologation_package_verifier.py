@@ -779,6 +779,27 @@ class TestAgiGoF0Check(unittest.TestCase):
         mapping["correspondence_table"]["SPECIFIED"] = ["HOMOLOGATED"]
         schema_file.write_text(json.dumps(schema_doc, indent=2) + "\n", encoding="utf-8")
 
+    @staticmethod
+    def _mutate_schema_id_mismatch(tmp_root: Path) -> None:
+        schema_file = tmp_root / "docs/contracts/AGI-GO-CHANGE-APPROVAL-001.schema.json"
+        schema_doc = json.loads(schema_file.read_text(encoding="utf-8"))
+        schema_doc["$id"] = "https://arkhe.computer/schemas/aos/v1/AGI-GO-TAMPERED-999.schema.json"
+        schema_file.write_text(json.dumps(schema_doc, indent=2) + "\n", encoding="utf-8")
+
+    @staticmethod
+    def _mutate_schema_contract_id_mismatch(tmp_root: Path) -> None:
+        schema_file = tmp_root / "docs/contracts/AGI-GO-CHANGE-APPROVAL-001.schema.json"
+        schema_doc = json.loads(schema_file.read_text(encoding="utf-8"))
+        schema_doc["x-aos-contract"]["contract_id"] = "AGI-GO-TAMPERED-999"
+        schema_file.write_text(json.dumps(schema_doc, indent=2) + "\n", encoding="utf-8")
+
+    @staticmethod
+    def _mutate_schema_sha256_missing_max_length(tmp_root: Path) -> None:
+        schema_file = tmp_root / "docs/contracts/AGI-GO-CHANGE-APPROVAL-001.schema.json"
+        schema_doc = json.loads(schema_file.read_text(encoding="utf-8"))
+        schema_doc["properties"]["previous_artifact_digest"].pop("maxLength", None)
+        schema_file.write_text(json.dumps(schema_doc, indent=2) + "\n", encoding="utf-8")
+
     def test_check_agi_go_f0_negative_rejects_b06_closed(self) -> None:
         proc, payload, codes = self._run_mutated_agi_go_f0_cli(self._mutate_b06_closed)
         self.assertEqual(proc.returncode, 1)
@@ -887,6 +908,21 @@ class TestAgiGoF0Check(unittest.TestCase):
                 "aaca_correspondence_table_drift",
                 self._mutate_aaca_correspondence_table_drift,
                 {"AGI_GO_F0_AACA_MAPPING_CONTRACT_VIOLATION"},
+            ),
+            (
+                "schema_id_mismatch",
+                self._mutate_schema_id_mismatch,
+                {"AGI_GO_F0_SCHEMA_METADATA_MISMATCH"},
+            ),
+            (
+                "schema_contract_id_mismatch",
+                self._mutate_schema_contract_id_mismatch,
+                {"AGI_GO_F0_SCHEMA_METADATA_MISMATCH"},
+            ),
+            (
+                "schema_sha256_missing_max_length",
+                self._mutate_schema_sha256_missing_max_length,
+                {"AGI_GO_F0_SCHEMA_INVALID"},
             ),
         )
         for case_name, mutator, expected_codes in cases:
@@ -1613,3 +1649,66 @@ def test_read_only_contract_references_asfc_and_ersc_fail_closed(tmp_path: Path)
             cases_by_id[case_id]["expected_code"] == verifier.CODE_READ_ONLY_CONTRACT_REF_INVALID,
             f"código esperado divergente para {case_id!r}",
         )
+
+
+HOMOLOGATION_STRICT_JSON_F01_EXPECTED_CODES: dict[str, str] = {
+    "nfc_collision": "SCHEMA_VALIDATION_FAILED",
+    "ieee754_overflow": "SCHEMA_VALIDATION_FAILED",
+    "utf8_surrogate": "SCHEMA_VALIDATION_FAILED",
+}
+
+
+@pytest.mark.parametrize(
+    ("case_name", "raw_payload", "expected_code"),
+    [
+        (
+            "nfc_collision",
+            r'{"caf\u00e9": 1, "cafe\u0301": 2}',
+            HOMOLOGATION_STRICT_JSON_F01_EXPECTED_CODES["nfc_collision"],
+        ),
+        (
+            "ieee754_overflow",
+            '{"a": 1e309}',
+            HOMOLOGATION_STRICT_JSON_F01_EXPECTED_CODES["ieee754_overflow"],
+        ),
+        (
+            "utf8_surrogate",
+            r'{"a": "\ud800"}',
+            HOMOLOGATION_STRICT_JSON_F01_EXPECTED_CODES["utf8_surrogate"],
+        ),
+    ],
+)
+def test_rejects_strict_json_f01_violations_fail_closed(
+    tmp_path: Path,
+    case_name: str,
+    raw_payload: str,
+    expected_code: str,
+) -> None:
+    """Teste consumidor fail-closed AACA/F0.1 sob python3 -O: colisão NFC, overflow 1e309 e surrogate."""
+    with pytest.raises(verifier.HomologationVerifierError) as exc_info:
+        verifier.loads_strict_json(raw_payload)
+    _require(
+        exc_info.value.code == expected_code,
+        f"{case_name}: esperado {expected_code!r}, obtido {exc_info.value.code!r}",
+    )
+
+    bad_file = tmp_path / f"{case_name}.json"
+    bad_file.write_text(raw_payload, encoding="utf-8")
+    with pytest.raises(verifier.HomologationVerifierError) as file_exc:
+        verifier.load_strict_json_file(bad_file)
+    _require(
+        file_exc.value.code == expected_code,
+        f"{case_name} (arquivo): esperado {expected_code!r}, obtido {file_exc.value.code!r}",
+    )
+
+    proc_bad = _run_cli_optimized("--report", str(bad_file), "--json")
+    _require(
+        proc_bad.returncode == 1,
+        f"{case_name} (CLI -O): esperado exit=1, obtido {proc_bad.returncode}",
+    )
+    payload = json.loads(proc_bad.stdout)
+    _require(payload["passed"] is False, f"{case_name} (CLI -O): esperado passed=False")
+    _require(
+        expected_code in {item["code"] for item in payload["violations"]},
+        f"{case_name} (CLI -O): código {expected_code!r} ausente em {payload['violations']!r}",
+    )

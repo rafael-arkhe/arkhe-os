@@ -47,6 +47,11 @@ from typing import Any
 from jsonschema import Draft202012Validator, FormatChecker
 from jsonschema.exceptions import SchemaError
 
+try:
+    from _strict_json_f01 import StrictJsonF01Error, loads_strict_json_f01
+except ModuleNotFoundError:  # pragma: no cover
+    from scripts._strict_json_f01 import StrictJsonF01Error, loads_strict_json_f01
+
 REPO_ROOT_DEFAULT = Path(__file__).resolve().parents[1]
 DEFAULT_SCHEMA_REL = Path("docs/contracts/ARKHE-OS-KERNEL-DECISION-RECORD-v0.1.schema.json")
 DEFAULT_REGISTER_REL = Path("docs/contracts/kernel-open-decisions-register-v0.1.json")
@@ -246,41 +251,14 @@ def _build_strict_format_checker() -> FormatChecker:
     return checker
 
 
-def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    """Rejeita chaves duplicadas no mesmo objeto JSON em modo fail-closed."""
-    result: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in result:
-            raise KernelDecisionsGateError(
-                "JSON_DUPLICATE_KEY",
-                f"chave JSON duplicada detectada (fail-closed): {key!r}",
-            )
-        result[key] = value
-    return result
-
-
-def _reject_non_finite_constant(token: str) -> Any:
-    """Rejeita constantes JSON não finitas (`NaN`, `Infinity`, `-Infinity`)."""
-    raise KernelDecisionsGateError(
-        "JSON_NON_FINITE",
-        f"constante JSON não finita proibida: {token!r}",
-    )
-
-
 def loads_strict_json_object(raw_text: str, source_label: str) -> dict[str, Any]:
-    """Decodifica texto JSON como objeto estrito sem chaves duplicadas nem NaN/Infinity."""
+    """Decodifica texto JSON como objeto estrito conforme AACA/F0.1 via helper SSOT."""
     if not raw_text.strip():
         raise KernelDecisionsGateError("JSON_EMPTY", f"conteúdo JSON vazio em {source_label}")
     try:
-        parsed = json.loads(
-            raw_text,
-            object_pairs_hook=_reject_duplicate_keys,
-            parse_constant=_reject_non_finite_constant,
-        )
-    except json.JSONDecodeError as exc:
-        raise KernelDecisionsGateError(
-            "JSON_INVALID", f"JSON inválido em {source_label}: {exc}"
-        ) from exc
+        parsed = loads_strict_json_f01(raw_text)
+    except StrictJsonF01Error as exc:
+        raise KernelDecisionsGateError(exc.code, f"{exc.message} em {source_label}") from exc
 
     if not isinstance(parsed, dict):
         raise KernelDecisionsGateError(

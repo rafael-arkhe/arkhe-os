@@ -815,3 +815,91 @@ def test_homologation_envelope_cli_rejects_gm45k_codenames_while_device_not_sele
         f"FAIL_CLOSED: esperado AND_HOM_FORBIDDEN_HARDWARE_NAME para {codename!r}, "
         f"observados={sorted(observed_codes)!r}"
     )
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r"])
+@pytest.mark.parametrize("digest_base", [VALID_SHA256_SAMPLE, "0" * 64])
+def test_homologation_envelope_schema_direct_validator_rejects_trailing_newline_sha256(
+    suffix: str,
+    digest_base: str,
+) -> None:
+    """Teste consumidor direto Draft202012Validator: rejeita trailing \\n/\\r em $defs.Sha256Hex."""
+    schema = _load_envelope_schema(REPO_ROOT)
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema)
+
+    base = _canonical_valid_homologation_envelope()
+    base_errors = list(validator.iter_errors(base))
+    if base_errors:
+        raise AssertionError(f"Payload canônico válido falhou no schema: {base_errors!r}")
+
+    bad_digest = f"{digest_base}{suffix}"
+
+    domain_payload = copy.deepcopy(base)
+    domain_payload["domains"][0]["status"] = "COLLECTED"
+    domain_payload["domains"][0]["evidence_sha256"] = bad_digest
+    if not list(validator.iter_errors(domain_payload)):
+        raise AssertionError(
+            f"FAIL_CLOSED: Draft202012Validator aceitou domains[0].evidence_sha256={bad_digest!r}"
+        )
+
+    evidence_payload = copy.deepcopy(base)
+    evidence_payload["evidence_manifest"][0]["status"] = "COLLECTED"
+    evidence_payload["evidence_manifest"][0]["artifact_sha256"] = bad_digest
+    if not list(validator.iter_errors(evidence_payload)):
+        raise AssertionError(
+            f"FAIL_CLOSED: Draft202012Validator aceitou evidence_manifest[0].artifact_sha256={bad_digest!r}"
+        )
+
+    manifest_payload = copy.deepcopy(base)
+    manifest_payload["manifest_lock"]["manifest_sha256"] = bad_digest
+    if not list(validator.iter_errors(manifest_payload)):
+        raise AssertionError(
+            f"FAIL_CLOSED: Draft202012Validator aceitou manifest_lock.manifest_sha256={bad_digest!r}"
+        )
+
+
+@pytest.mark.parametrize(
+    ("vector_name", "raw_payload", "expected_message_fragment"),
+    [
+        ("nfc_key_collision", r'{"caf\u00e9": 1, "cafe\u0301": 2}', "NFC"),
+        ("ieee754_overflow", '{"value": 1e309}', "não finito"),
+        ("utf8_surrogate", r'{"value": "\ud800"}', "surrogate"),
+    ],
+)
+def test_homologation_cli_rejects_f01_nfc_overflow_surrogate(
+    tmp_path: Path,
+    vector_name: str,
+    raw_payload: str,
+    expected_message_fragment: str,
+) -> None:
+    """Teste consumidor fail-closed F0.1: rejeita colisão NFC, overflow 1e309 e surrogate \\ud800."""
+    envelope_file = tmp_path / f"f01_{vector_name}.json"
+    envelope_file.write_text(raw_payload, encoding="utf-8")
+
+    proc = _run_envelope_verifier_cli(["--envelope", str(envelope_file), "--json"])
+    assert proc.returncode == 1, (
+        f"FAIL_CLOSED: vetor F0.1 `{vector_name}` deveria retornar exit 1: "
+        f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
+    )
+    payload = json.loads(proc.stdout)
+    assert payload["passed"] is False
+    assert payload["status"] == "REJECTED_FAIL_CLOSED"
+    assert payload["python_optimize"] is True
+    assert any(
+        item["code"] == "AND_HOM_IO_ERROR" and expected_message_fragment in item["message"]
+        for item in payload["violations"]
+    ), f"violação F0.1 esperada ausente para `{vector_name}`: {payload['violations']!r}"
+
+    self_test_proc = _run_envelope_verifier_cli(["--self-test", "--json"])
+    assert self_test_proc.returncode == 0, self_test_proc.stdout + self_test_proc.stderr
+    self_test_payload = json.loads(self_test_proc.stdout)
+    vectors_by_name = {
+        vec["name"]: vec for vec in self_test_payload["self_test_summary"]["vectors"]
+    }
+    for expected_vector in (
+        "negative_f01_nfc_key_collision",
+        "negative_f01_ieee754_overflow",
+        "negative_f01_utf8_surrogate",
+    ):
+        assert vectors_by_name[expected_vector]["passed"] is True

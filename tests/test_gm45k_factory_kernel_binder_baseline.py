@@ -856,6 +856,88 @@ def test_gm45k_readonly_validator_rejects_trailing_newlines_in_physical_fields(
             )
 
 
+def test_gm45k_rejects_nul_and_c0_control_bytes(tmp_path: Path) -> None:
+    """Teste consumidor fail-closed (compatível com python3 -O): rejeita \\x00, \\x1b, \\t e \\x7f nos 8 campos físicos."""
+    base = _make_valid_gm45k_readonly_bundle(full_closure=False)
+    physical_fields: tuple[tuple[str, str], ...] = (
+        ("device_identity", "ro.product.device"),
+        ("device_identity", "ro.boot.hardware.revision"),
+        ("device_identity", "ro.build.fingerprint"),
+        ("device_identity", "ro.build.version.release"),
+        ("device_identity", "ro.build.version.sdk"),
+        ("kernel_evidence", "uname_a"),
+        ("kernel_evidence", "proc_version"),
+        ("kernel_evidence", "kmi_branch_observed"),
+    )
+
+    for section_name, field_name in physical_fields:
+        for suffix_label, suffix in (
+            ("nul", "\x00"),
+            ("esc", "\x1b"),
+            ("tab", "\t"),
+            ("del", "\x7f"),
+        ):
+            mutated = copy.deepcopy(base)
+            mutated[section_name][field_name] = f"{mutated[section_name][field_name]}{suffix}"
+            bundle_path = tmp_path / f"gm45k_c0_{section_name}_{field_name}_{suffix_label}.json"
+            bundle_path.write_text(json.dumps(mutated), encoding="utf-8")
+
+            proc = _run_gm45k_validator_cli(bundle_path, repo_root=REPO_ROOT)
+            if proc.returncode != 1:
+                raise AssertionError(
+                    f"FAIL_CLOSED: {section_name}.{field_name} com {suffix!r} deveria ser rejeitado "
+                    f"(rc={proc.returncode}): stdout={proc.stdout!r} stderr={proc.stderr!r}"
+                )
+            report = json.loads(proc.stdout)
+            if report.get("valid") is not False:
+                raise AssertionError(
+                    f"FAIL_CLOSED: {section_name}.{field_name} com {suffix!r} deveria emitir valid=False: {report!r}"
+                )
+            if not any(
+                f"{section_name}.{field_name}" in err and "controle C0" in err
+                for err in report.get("errors", [])
+            ):
+                raise AssertionError(
+                    f"erro de controle C0 esperado ausente para {section_name}.{field_name}: "
+                    f"{report.get('errors')!r}"
+                )
+            if not all(
+                report["gm_close_status"][f"GM-CLOSE-0{i}"]["status"] == "BLOCKED"
+                for i in range(1, 5)
+            ):
+                raise AssertionError(
+                    f"todos os GM-CLOSE-01..04 devem ficar BLOCKED para {section_name}.{field_name}: "
+                    f"{report['gm_close_status']!r}"
+                )
+
+    # Verifica que --self-test --json sob python3 -O inclui e aprova o vetor negativo C0
+    self_test_proc = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            str(REPO_ROOT / VALIDATOR_SCRIPT_REL_PATH),
+            "--self-test",
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if self_test_proc.returncode != 0:
+        raise AssertionError(self_test_proc.stdout + self_test_proc.stderr)
+    self_test_report = json.loads(self_test_proc.stdout)
+    if self_test_report.get("passed") is not True:
+        raise AssertionError(f"FAIL_CLOSED: --self-test deveria passar: {self_test_report!r}")
+    checks_by_name = {entry["name"]: entry for entry in self_test_report.get("checks", [])}
+    c0_vector = "reject_c0_control_chars_in_device_and_kernel_fields"
+    if c0_vector not in checks_by_name:
+        raise AssertionError(f"vetor obrigatório ausente em --self-test: {c0_vector}")
+    if checks_by_name[c0_vector].get("passed") is not True:
+        raise AssertionError(
+            f"vetor {c0_vector} falhou em --self-test: {checks_by_name[c0_vector]!r}"
+        )
+
+
 def test_gm45k_readonly_validator_cli_self_test_under_python_optimized(tmp_path: Path) -> None:
     """Executa `python3 -O scripts/verify_gm45k_readonly_inventory.py --self-test --json` via subprocess."""
     cmd = [
@@ -1280,3 +1362,98 @@ def test_removing_android_or_gm45k_glob_leaves_real_suites_uncovered() -> None:
         for trigger in ("push", "pull_request"):
             trigger_paths = _extract_trigger_paths(workflow_text, trigger)
             assert any(fnmatch.fnmatch(f"tests/{hypothetical_suite}", pat) for pat in trigger_paths)
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r"])
+def test_gm45k_readonly_inventory_schema_direct_validator_rejects_trailing_newlines(
+    suffix: str,
+) -> None:
+    """Teste consumidor direto Draft202012Validator: rejeita trailing \\n/\\r em UtcTimestamp, GitCommitSha40 e Sha256Hex."""
+    schema = validate_gm45k_readonly_inventory_schema(REPO_ROOT)
+    validator = Draft202012Validator(schema)
+
+    base = _make_valid_gm45k_readonly_bundle(full_closure=True)
+    base_errors = list(validator.iter_errors(base))
+    if base_errors:
+        raise AssertionError(f"Payload canônico válido falhou no schema GM45K: {base_errors!r}")
+
+    cases: list[tuple[str, dict[str, Any]]] = []
+
+    bad_utc = copy.deepcopy(base)
+    bad_utc["collected_at_utc"] += suffix
+    cases.append(("collected_at_utc", bad_utc))
+
+    bad_commit = copy.deepcopy(base)
+    bad_commit["kernel_evidence"]["kernel_commit"] += suffix
+    cases.append(("kernel_evidence.kernel_commit", bad_commit))
+
+    bad_manifest_sha = copy.deepcopy(base)
+    bad_manifest_sha["kernel_evidence"]["kernel_manifest_sha256"] += suffix
+    cases.append(("kernel_evidence.kernel_manifest_sha256", bad_manifest_sha))
+
+    bad_digest_map = copy.deepcopy(base)
+    bad_digest_map["digests_sha256"]["proc_version.txt"] += suffix
+    cases.append(("digests_sha256[proc_version.txt]", bad_digest_map))
+
+    for field_path, mutated in cases:
+        if not list(validator.iter_errors(mutated)):
+            raise AssertionError(
+                f"FAIL_CLOSED: Draft202012Validator aceitou {field_path} com sufixo {suffix!r}"
+            )
+
+
+@pytest.mark.parametrize(
+    ("vector_name", "raw_payload", "expected_code_fragment"),
+    [
+        ("nfc_key_collision", r'{"caf\u00e9": 1, "cafe\u0301": 2}', "JSON_NFC_KEY_COLLISION"),
+        ("ieee754_overflow", '{"metric": 1e309}', "JSON_NON_FINITE"),
+        ("utf8_surrogate", r'{"field": "\ud800"}', "JSON_UTF8_SURROGATE"),
+    ],
+)
+def test_gm45k_cli_rejects_f01_nfc_overflow_surrogate(
+    tmp_path: Path,
+    vector_name: str,
+    raw_payload: str,
+    expected_code_fragment: str,
+) -> None:
+    """Teste consumidor fail-closed F0.1: rejeita colisão NFC, overflow 1e309 e surrogate \\ud800."""
+    bundle_path = tmp_path / f"f01_{vector_name}.json"
+    bundle_path.write_text(raw_payload, encoding="utf-8")
+
+    proc = _run_gm45k_validator_cli(bundle_path, repo_root=REPO_ROOT)
+    assert proc.returncode == 1, (
+        f"FAIL_CLOSED: vetor F0.1 `{vector_name}` deveria retornar exit 1: "
+        f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
+    )
+    report = json.loads(proc.stdout)
+    assert report["valid"] is False
+    assert any(expected_code_fragment in err for err in report["errors"]), (
+        f"erro F0.1 esperado ({expected_code_fragment}) ausente para `{vector_name}`: "
+        f"{report['errors']!r}"
+    )
+    assert all(
+        report["gm_close_status"][f"GM-CLOSE-0{idx}"]["status"] == "BLOCKED" for idx in range(1, 5)
+    )
+
+    self_test_proc = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            str(REPO_ROOT / VALIDATOR_SCRIPT_REL_PATH),
+            "--self-test",
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert self_test_proc.returncode == 0, self_test_proc.stdout + self_test_proc.stderr
+    self_test_report = json.loads(self_test_proc.stdout)
+    assert self_test_report["passed"] is True
+    checks_by_name = {item["name"]: item for item in self_test_report["checks"]}
+    for expected_check in (
+        "reject_f01_nfc_key_collision",
+        "reject_f01_ieee754_overflow",
+        "reject_f01_utf8_surrogate",
+    ):
+        assert checks_by_name[expected_check]["passed"] is True

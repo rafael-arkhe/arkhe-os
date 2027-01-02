@@ -70,6 +70,14 @@ EXPECTED_GATE_G0_REFS = {
         "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
     ),
 }
+EXPECTED_AOS_INTENT_REF = {
+    "contract_id": "AOS-INTENT-001",
+    "schema_path": "docs/contracts/AOS-INTENT-001.schema.json",
+    "schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-INTENT-001.schema.json",
+    "relation": "READ_ONLY_REFERENCE",
+    "aligned_invariants": ["UCF-I31", "UCF-I32"],
+    "covered_sections": ["ASFC-04", "ASFC-05", "ASFC-07"],
+}
 
 
 def _require(condition: bool, message: str) -> None:
@@ -252,6 +260,7 @@ def _make_valid_record(
                     "covered_sections": ["ASFC-05", "ASFC-07"],
                 },
             ],
+            "ucf_boundary_contracts_readonly": [copy.deepcopy(EXPECTED_AOS_INTENT_REF)],
             "gate_g0_mutation_allowed": False,
         },
         "epistemic_locks": dict(EXPECTED_EPISTEMIC_LOCKS),
@@ -524,6 +533,87 @@ def test_asfc_rejects_epistemic_lock_promotion_and_unknown_fields(
     )
 
 
+def test_asfc_traceability_matrix_links_aos_intent_001_readonly_ucf_i31_i32() -> None:
+    """Guarda consumidora fail-closed (python3 -O): vínculo somente-leitura ASFC -> AOS-INTENT-001 (UCF-I31/UCF-I32)."""
+    schema = _load_schema()
+    meta = schema.get("x-arkhe-contract", {})
+    matrix = meta.get("ra_01_2_traceability_matrix", {})
+
+    _require(
+        matrix.get("gate_g0_mutation_allowed") is False,
+        "ra_01_2_traceability_matrix.gate_g0_mutation_allowed deve permanecer false",
+    )
+    _require(
+        meta.get("epistemic_locks") == EXPECTED_EPISTEMIC_LOCKS,
+        f"Travas epistêmicas ASFC alteradas indevidamente: {meta.get('epistemic_locks')}",
+    )
+
+    ucf_refs = matrix.get("ucf_boundary_contracts_readonly")
+    _require(
+        isinstance(ucf_refs, list) and len(ucf_refs) == 1,
+        f"ucf_boundary_contracts_readonly deve conter exatamente 1 entrada (AOS-INTENT-001): {ucf_refs!r}",
+    )
+    _require(
+        ucf_refs[0] == EXPECTED_AOS_INTENT_REF,
+        f"Referência somente-leitura a AOS-INTENT-001 divergente: {ucf_refs[0]!r} != {EXPECTED_AOS_INTENT_REF!r}",
+    )
+
+    # Verifica que o contrato alvo AOS-INTENT-001 existe, mantém o $id canônico e declara UCF-I31/UCF-I32.
+    intent_path = REPO_ROOT / EXPECTED_AOS_INTENT_REF["schema_path"]
+    _require(intent_path.is_file(), f"Contrato alvo ausente: {intent_path}")
+    intent_schema = json.loads(intent_path.read_text(encoding="utf-8"))
+    _require(
+        intent_schema.get("$id") == EXPECTED_AOS_INTENT_REF["schema_id"],
+        f"$id de AOS-INTENT-001 divergente: {intent_schema.get('$id')!r}",
+    )
+    intent_invariants = intent_schema.get("x-aos-contract", {}).get("invariants", [])
+    for inv in ("UCF-I31", "UCF-I32"):
+        _require(
+            inv in intent_invariants,
+            f"AOS-INTENT-001 deve declarar o invariante {inv} em x-aos-contract.invariants",
+        )
+
+    # Vetor negativo 1: mutação da relação somente-leitura deve falhar fechado.
+    bad_relation = _make_valid_record(scenario_id="ASFC-59")
+    bad_relation["ra_01_2_traceability_matrix"]["ucf_boundary_contracts_readonly"][0][
+        "relation"
+    ] = "MUTABLE_REFERENCE"
+    _require(
+        bool(_validate_asfc_record(schema, bad_relation)),
+        "Relação mutável em ucf_boundary_contracts_readonly deve ser rejeitada fail-closed",
+    )
+
+    # Vetor negativo 2: remoção de UCF-I32 dos invariantes alinhados deve falhar fechado.
+    missing_inv = _make_valid_record(scenario_id="ASFC-59")
+    missing_inv["ra_01_2_traceability_matrix"]["ucf_boundary_contracts_readonly"][0][
+        "aligned_invariants"
+    ] = ["UCF-I31"]
+    _require(
+        bool(_validate_asfc_record(schema, missing_inv)),
+        "Omissão de UCF-I32 em ucf_boundary_contracts_readonly deve ser rejeitada fail-closed",
+    )
+
+    # Vetor negativo 3: $id adulterado deve falhar fechado.
+    forged_id = _make_valid_record(scenario_id="ASFC-59")
+    forged_id["ra_01_2_traceability_matrix"]["ucf_boundary_contracts_readonly"][0]["schema_id"] = (
+        "https://example.invalid/AOS-INTENT-001.schema.json"
+    )
+    _require(
+        bool(_validate_asfc_record(schema, forged_id)),
+        "$id adulterado de AOS-INTENT-001 deve ser rejeitado fail-closed",
+    )
+
+    # Vetor negativo 4: campo desconhecido em UcfBoundaryContractRef deve falhar (additionalProperties: false).
+    extra_ucf_field = _make_valid_record(scenario_id="ASFC-60")
+    extra_ucf_field["ra_01_2_traceability_matrix"]["ucf_boundary_contracts_readonly"][0][
+        "unexpected_field"
+    ] = True
+    _require(
+        bool(_validate_asfc_record(schema, extra_ucf_field)),
+        "Campo adicional em UcfBoundaryContractRef deve ser rejeitado por additionalProperties: false",
+    )
+
+
 def test_asfc_ucf_intent_bilateral_readonly_link_preserves_locks() -> None:
     """Guarda consumidora sob python3 -O: vínculo bilateral somente-leitura ASFC-v0.1 <-> AOS-INTENT-001."""
     schema = _load_schema()
@@ -568,19 +658,19 @@ def test_asfc_ucf_intent_bilateral_readonly_link_preserves_locks() -> None:
         f"gate_g0_contracts_readonly não pode ser alterado: {gate_g0_ids!r}",
     )
 
-    ucf_coupled = matrix.get("ucf_coupled_contracts_readonly", [])
+    ucf_boundary = matrix.get("ucf_boundary_contracts_readonly", [])
     _require(
-        isinstance(ucf_coupled, list) and len(ucf_coupled) >= 1,
-        "ra_01_2_traceability_matrix deve declarar ucf_coupled_contracts_readonly",
+        isinstance(ucf_boundary, list) and len(ucf_boundary) >= 1,
+        "ra_01_2_traceability_matrix deve declarar ucf_boundary_contracts_readonly",
     )
     intent_entries = [
         entry
-        for entry in ucf_coupled
+        for entry in ucf_boundary
         if isinstance(entry, dict) and entry.get("contract_id") == "AOS-INTENT-001"
     ]
     _require(
         len(intent_entries) == 1,
-        f"AOS-INTENT-001 deve aparecer exatamente uma vez em ucf_coupled_contracts_readonly: {ucf_coupled!r}",
+        f"AOS-INTENT-001 deve aparecer exatamente uma vez em ucf_boundary_contracts_readonly: {ucf_boundary!r}",
     )
     intent_entry = intent_entries[0]
 
@@ -599,8 +689,8 @@ def test_asfc_ucf_intent_bilateral_readonly_link_preserves_locks() -> None:
         f"relation de AOS-INTENT-001 deve ser READ_ONLY_REFERENCE: {intent_entry.get('relation')!r}",
     )
     _require(
-        {"UCF-I31", "UCF-I32"}.issubset(set(intent_entry.get("ucf_invariants", []))),
-        f"AOS-INTENT-001 deve referenciar UCF-I31 e UCF-I32: {intent_entry.get('ucf_invariants')!r}",
+        {"UCF-I31", "UCF-I32"}.issubset(set(intent_entry.get("aligned_invariants", []))),
+        f"AOS-INTENT-001 deve referenciar UCF-I31 e UCF-I32: {intent_entry.get('aligned_invariants')!r}",
     )
     _require(
         {"ASFC-04", "ASFC-05"}.issubset(set(intent_entry.get("covered_sections", []))),
@@ -623,8 +713,8 @@ def test_asfc_ucf_intent_bilateral_readonly_link_preserves_locks() -> None:
     )
     alignment = intent_meta.get("asfc_alignment", {})
     _require(
-        alignment.get("relation") == "READ_ONLY_REFERENCE",
-        f"asfc_alignment.relation deve ser READ_ONLY_REFERENCE: {alignment!r}",
+        alignment.get("relation") == "READ_ONLY_ALIGNMENT",
+        f"asfc_alignment.relation deve ser READ_ONLY_ALIGNMENT: {alignment!r}",
     )
     _require(
         alignment.get("CROSS_CONTRACT_SEMANTIC_CONSISTENCY") == "NOT_ESTABLISHED",

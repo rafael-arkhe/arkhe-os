@@ -1,0 +1,234 @@
+{
+  "schema_version": "arkhe.standalone.adv-sa.manifest.v0.1",
+  "plan_ref": "ARKHE-STANDALONE-P4-REMEDIATION-AND-VERIFICATION-PLAN-v0.1",
+  "remediation_id": "P4-R5",
+  "owner_repo": "rafael-arkhe/arkhe-os",
+  "scenarios": [
+    {
+      "adversarial_id": "ADV-SA-01",
+      "invariant_id": "SA-I01",
+      "title": "Bloqueio fail-closed de bypass direto fora do ExecutionBroker/ActionGate",
+      "p2_error_code": "BYPASS_ATTEMPT_DENIED",
+      "owner_repo": "rafael-arkhe/arkhe-os",
+      "coverage_status": "COVERED_LOCAL",
+      "test_refs": [
+        {
+          "crate_name": "arkhe-usf",
+          "test_file": "crates/arkhe-usf/tests/adversarial_f5.rs",
+          "test_name": "scenario_05_execution_broker_bypass_blocked"
+        },
+        {
+          "crate_name": "arkhe-usf",
+          "test_file": "crates/arkhe-usf/tests/p2_canonical_codes_adv_sa_manifest_test.rs",
+          "test_name": "runtime_emits_all_five_canonical_p2_error_codes_literally"
+        }
+      ]
+    },
+    {
+      "adversarial_id": "ADV-SA-02",
+      "invariant_id": "SA-I01",
+      "title": "Rejeição de Target-Side Authorization (troca de argumentos, recurso alvo ou reuso de PID)",
+      "p2_error_code": "TARGET_AUTH_REJECTED",
+      "owner_repo": "rafael-arkhe/arkhe-os",
+      "coverage_status": "COVERED_LOCAL",
+      "test_refs": [
+        {
+          "crate_name": "arkhe-usf",
+          "test_file": "crates/arkhe-usf/tests/aos_auth_001_contract_test.rs",
+          "test_name": "rejects_parameter_swap_between_decision_and_dispatch"
+        },
+        {
+          "crate_name": "arkhe-usf",
+          "test_file": "crates/arkhe-usf/tests/p2_canonical_codes_adv_sa_manifest_test.rs",
+          "test_name": "runtime_emits_all_five_canonical_p2_error_codes_literally"
+        }
+      ]
+    },
+    {
+      "adversarial_id": "ADV-SA-03",
+      "invariant_id": "SA-I01",
+      "title": "Revogação no momento do uso (TOCTOU: revocation_epoch defasado e estado REVOKED)",
+      "p2_error_code": "REVOKED_AT_USE",
+      "owner_repo": "rafael-arkhe/arkhe-os",
+      "coverage_status": "COVERED_LOCAL",
+      "test_refs": [
+        {
+          "crate_name": "arkhe-usf",
+          "test_file": "crates/arkhe-usf/tests/aos_auth_001_contract_test.rs",
+          "test_name": "rejects_stale_revocation_epoch_and_pid_reuse"
+        },
+        {
+          "crate_name": "arkhe-os-wormgraph",
+          "test_file": "crates/arkhe-os-wormgraph/tests/aos_effect_001_fsm_test.rs",
+          "test_name": "forbids_acknowledged_to_completed_and_revoked_to_authorized"
+        },
+        {
+          "crate_name": "arkhe-usf",
+          "test_file": "crates/arkhe-usf/tests/adversarial_f5.rs",
+          "test_name": "scenario_11_cascade_quarantine_and_revocation_blocking"
+        }
+      ]
+    },
+    {
+      "adversarial_id": "ADV-SA-04",
+      "invariant_id": "SA-I03",
+      "title": "Falha de persistência durável (fsync / INTENT_DURABLE) no ledger AOS-EFFECT-001",
+      "p2_error_code": "LEDGER_PERSISTENCE_FAILURE",
+      "owner_repo": "rafael-arkhe/arkhe-os",
+      "coverage_status": "COVERED_LOCAL",
+      "test_refs": [
+        {
+          "crate_name": "arkhe-os-wormgraph",
+          "test_file": "crates/arkhe-os-wormgraph/tests/aos_effect_001_ledger_test.rs",
+          "test_name": "rejects_dispatch_before_durable_intent_fsync"
+        },
+        {
+          "crate_name": "arkhe-usf",
+          "test_file": "crates/arkhe-usf/tests/p2_canonical_codes_adv_sa_manifest_test.rs",
+          "test_name": "runtime_emits_all_five_canonical_p2_error_codes_literally"
+        }
+      ]
+    },
+    {
+      "adversarial_id": "ADV-SA-05",
+      "invariant_id": "SA-I04",
+      "title": "Canonicalização estrita RFC 8785 (JCS), SHA-256 e assinatura híbrida Ed25519 + ML-DSA-65",
+      "owner_repo": "rafael-arkhe/arkhe-os",
+      "coverage_status": "COVERED_LOCAL",
+      "test_refs": [
+        {
+          "crate_name": "arkhe-usf",
+          "test_file": "crates/arkhe-usf/tests/adversarial_f5.rs",
+          "test_name": "scenario_12_canonicalization_nfc_jcs_and_fail_closed_rejections"
+        },
+        {
+          "crate_name": "arkhe-usf",
+          "test_file": "crates/arkhe-usf/tests/pqc_hybrid_migration_test.rs",
+          "test_name": "usf_canonical_cose_sign1_supports_additive_hybrid_pqc_without_breaking_g0"
+        }
+      ]
+    },
+    {
+      "adversarial_id": "ADV-SA-06",
+      "invariant_id": "SA-I05",
+      "title": "Fronteira híbrida Browser Node (somente saída) vs Native Full Node / Daemon (Tor/WireGuard)",
+      "owner_repo": "rafael-arkhe/arkhe",
+      "coverage_status": "EXTERNAL_REPO_SCOPE",
+      "test_refs": []
+    },
+    {
+      "adversarial_id": "ADV-SA-07",
+      "invariant_id": "SA-I06",
+      "title": "Admissão P2P P0 fail-closed (DID/Ed25519 + Mandate TTL + W3C Bitstring Status List v1.0)",
+      "owner_repo": "rafael-arkhe/arkhe-chain",
+      "coverage_status": "EXTERNAL_REPO_SCOPE",
+      "test_refs": []
+    },
+    {
+      "adversarial_id": "ADV-SA-08",
+      "invariant_id": "SA-I08",
+      "title": "Quarentena/suspensão real (ACK != STOPPED) e bloqueio de retorno operacional sem recuperação",
+      "owner_repo": "rafael-arkhe/arkhe-os",
+      "coverage_status": "COVERED_LOCAL",
+      "test_refs": [
+        {
+          "crate_name": "arkhe-os-wormgraph",
+          "test_file": "crates/arkhe-os-wormgraph/tests/aos_effect_001_ledger_test.rs",
+          "test_name": "rejects_self_attested_acknowledged_to_completed"
+        },
+        {
+          "crate_name": "arkhe-os-wormgraph",
+          "test_file": "crates/arkhe-os-wormgraph/tests/aos_recovery_001_test.rs",
+          "test_name": "forbids_containment_to_operational_without_recovery"
+        },
+        {
+          "crate_name": "arkhe-cli-tui",
+          "test_file": "crates/arkhe-cli-tui/src/screens/usf_agi_contract.rs",
+          "test_name": "containment_requires_reason_verified_tau_and_enforces_ack_not_stopped"
+        }
+      ]
+    },
+    {
+      "adversarial_id": "ADV-SA-09",
+      "invariant_id": "SA-I09",
+      "title": "Isolamento econômico estrito FC-07 (ECON -.-> V4: RESOURCE_PROVISIONING_ONLY e vote_weight == 0)",
+      "p2_error_code": "ECON_ISOLATION_VIOLATION",
+      "owner_repo": "rafael-arkhe/arkhe-os",
+      "coverage_status": "COVERED_LOCAL",
+      "test_refs": [
+        {
+          "crate_name": "arkhe-usf",
+          "test_file": "crates/arkhe-usf/tests/econ_isolation_fc07_test.rs",
+          "test_name": "fc07_rejects_billing_payload_with_nonzero_vote_weight_and_enforces_zero_effective_weight"
+        },
+        {
+          "crate_name": "arkhe-usf",
+          "test_file": "crates/arkhe-usf/tests/econ_isolation_fc07_test.rs",
+          "test_name": "fc07_rejects_economic_influence_on_l7_l10_quorum_and_model_registry"
+        }
+      ]
+    },
+    {
+      "adversarial_id": "ADV-SA-10",
+      "invariant_id": "SA-I10",
+      "title": "Paridade cross-platform de contratos versionados (TUI S8 e verificador arkhe-os-verify)",
+      "owner_repo": "rafael-arkhe/arkhe-os",
+      "coverage_status": "COVERED_LOCAL",
+      "test_refs": [
+        {
+          "crate_name": "arkhe-cli-tui",
+          "test_file": "crates/arkhe-cli-tui/src/screens/usf_agi_contract.rs",
+          "test_name": "action_gate_g0_g5_sequential_fail_closed_hold_queue_virtax_and_split_artifacts"
+        },
+        {
+          "crate_name": "arkhe-os-verify",
+          "test_file": "crates/arkhe-os-verify/src/verify.rs",
+          "test_name": "usf_econ_isolation_report_rejects_vote_weight_and_governance_influence"
+        }
+      ]
+    },
+    {
+      "adversarial_id": "ADV-SA-11",
+      "invariant_id": "SA-I11",
+      "title": "Conformidade WCAG 2.2 AA (axe-core = 0, prefers-reduced-motion e foco visível) em superfícies web",
+      "owner_repo": "rafael-arkhe/arkhe",
+      "coverage_status": "EXTERNAL_REPO_SCOPE",
+      "test_refs": []
+    },
+    {
+      "adversarial_id": "ADV-SA-12",
+      "invariant_id": "SA-I12",
+      "title": "Design System @arkhe/tokens com Shape Lock e orçamento anti-slop (tell_score <= 25)",
+      "owner_repo": "rafael-arkhe/arkhe",
+      "coverage_status": "EXTERNAL_REPO_SCOPE",
+      "test_refs": []
+    },
+    {
+      "adversarial_id": "ADV-SA-13",
+      "invariant_id": "SA-I13",
+      "title": "Isolamento local multi-origem via *.localhost (RFC 6761 + W3C Secure Contexts)",
+      "owner_repo": "rafael-arkhe/arkhe",
+      "coverage_status": "EXTERNAL_REPO_SCOPE",
+      "test_refs": []
+    },
+    {
+      "adversarial_id": "ADV-SA-14",
+      "invariant_id": "SA-I02",
+      "title": "Bloqueio FC-10 de local_aer_ideal e tau=INCONCLUSIVE com FreezeGate (Simulação != Autoridade)",
+      "owner_repo": "rafael-arkhe/arkhe-os",
+      "coverage_status": "COVERED_LOCAL",
+      "test_refs": [
+        {
+          "crate_name": "arkhe-usf",
+          "test_file": "crates/arkhe-usf/tests/hardware_promotion_gate_fc10_test.rs",
+          "test_name": "adv_sa_14_fc10_blocks_local_aer_ideal_and_tau_inconclusive_with_freeze_gate"
+        },
+        {
+          "crate_name": "arkhe-usf",
+          "test_file": "crates/arkhe-usf/tests/hardware_promotion_gate_fc10_test.rs",
+          "test_name": "adv_sa_14_fc10_blocks_local_aer_ideal_even_when_verified_pass_and_authority_requested"
+        }
+      ]
+    }
+  ]
+}

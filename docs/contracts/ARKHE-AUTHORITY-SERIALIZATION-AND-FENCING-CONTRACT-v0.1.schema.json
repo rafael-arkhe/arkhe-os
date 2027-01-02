@@ -263,21 +263,21 @@
           ]
         }
       ],
-      "ucf_coupled_contracts_readonly": [
+      "ucf_boundary_contracts_readonly": [
         {
           "contract_id": "AOS-INTENT-001",
           "schema_path": "docs/contracts/AOS-INTENT-001.schema.json",
           "schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-INTENT-001.schema.json",
-          "ucf_module": "UCF-M17",
-          "ucf_invariants": [
+          "relation": "READ_ONLY_REFERENCE",
+          "aligned_invariants": [
             "UCF-I31",
             "UCF-I32"
           ],
           "covered_sections": [
             "ASFC-04",
-            "ASFC-05"
-          ],
-          "relation": "READ_ONLY_REFERENCE"
+            "ASFC-05",
+            "ASFC-07"
+          ]
         }
       ],
       "gate_g0_mutation_allowed": false
@@ -949,6 +949,64 @@
       },
       "description": "Entrada de referência somente-leitura para contrato Gate G0."
     },
+    "UcfBoundaryContractRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_id",
+        "schema_path",
+        "schema_id",
+        "relation",
+        "aligned_invariants",
+        "covered_sections"
+      ],
+      "properties": {
+        "contract_id": {
+          "type": "string",
+          "const": "AOS-INTENT-001",
+          "description": "Contrato de fronteira UCF referenciado somente para leitura."
+        },
+        "schema_path": {
+          "type": "string",
+          "const": "docs/contracts/AOS-INTENT-001.schema.json",
+          "description": "Caminho relativo canônico de AOS-INTENT-001 no repositório."
+        },
+        "schema_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-INTENT-001.schema.json",
+          "description": "$id canônico de AOS-INTENT-001."
+        },
+        "relation": {
+          "type": "string",
+          "const": "READ_ONLY_REFERENCE",
+          "description": "Relação estritamente somente-leitura com o contrato de fronteira UCF."
+        },
+        "aligned_invariants": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "UCF-I31",
+              "UCF-I32"
+            ]
+          },
+          "description": "Invariantes UCF-I31 (fencing monotônico) e UCF-I32 (sem retry cego) rastreados somente para leitura."
+        },
+        "covered_sections": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/SectionId"
+          },
+          "description": "Seções ASFC-01..07 alinhadas somente para leitura com AOS-INTENT-001."
+        }
+      },
+      "description": "Entrada de referência somente-leitura para contrato de fronteira UCF (AOS-INTENT-001 / UCF-I31, UCF-I32)."
+    },
     "Ra012TraceabilityMatrix": {
       "type": "object",
       "additionalProperties": false,
@@ -1000,6 +1058,25 @@
             }
           ],
           "description": "Referências somente-leitura aos três contratos Gate G0 (AOS-AUTH-001, AOS-EFFECT-001, AOS-RECOVERY-001)."
+        },
+        "ucf_boundary_contracts_readonly": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/UcfBoundaryContractRef"
+          },
+          "allOf": [
+            {
+              "contains": {
+                "properties": {
+                  "contract_id": { "const": "AOS-INTENT-001" }
+                }
+              }
+            }
+          ],
+          "description": "Referência somente-leitura ao contrato de fronteira UCF AOS-INTENT-001 (UCF-I31/UCF-I32)."
         },
         "gate_g0_mutation_allowed": {
           "type": "boolean",

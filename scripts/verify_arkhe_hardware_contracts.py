@@ -86,6 +86,9 @@ ARCHITECTURE_SCHEMA_REL = "docs/contracts/ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1.sc
 CALIBRATION_PROFILES_SCHEMA_REL = (
     "docs/contracts/ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1.schema.json"
 )
+DOMAINS_MATURITY_SCHEMA_REL = (
+    "docs/contracts/ARKHE-HARDWARE-RD-DOMAINS-MATURITY-v0.1.schema.json"
+)
 CANONICALIZATION_PROFILE_REL = "docs/contracts/ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1.json"
 PARTNER_PACKAGE_SCHEMA_REL = "docs/contracts/hardware-evidence/v0.2/partner_package.schema.json"
 INGESTION_RECEIPT_SCHEMA_REL = "docs/contracts/hardware-evidence/v0.2/ingestion-receipt.schema.json"
@@ -178,6 +181,38 @@ FORBIDDEN_H4_PLUS_STATES: frozenset[str] = frozenset(
         "H5_PILOT_QUALIFICATION",
         "H6",
         "H6_INDUSTRIALLY_VALIDATED",
+    }
+)
+
+EXPECTED_SECTORAL_H4_GATES: dict[str, tuple[str, tuple[str, ...]]] = {
+    "SG01_ADVANCED_PACKAGING_QUALIFICATION": (
+        "ADVANCED_PACKAGING_SIM_OR_BENCH_WITHOUT_THERMAL_RELIABILITY_QUAL",
+        ("H01", "H05"),
+    ),
+    "SG02_NEXTGEN_BATTERY_SAFETY_QUALIFICATION": (
+        "NEXTGEN_BATTERY_COIN_CELL_WITHOUT_CALORIMETRY_AND_SAFETY_QUAL",
+        ("H02",),
+    ),
+    "SG03_SIC_GAN_IGBT_800VDC_POWER_QUALIFICATION": (
+        "SIC_GAN_IGBT_800VDC_SIM_OR_BENCH_WITHOUT_HIPOT_AND_SWITCHING_QUAL",
+        ("H04",),
+    ),
+    "SG04_SPACE_RADHARD_TVAC_QUALIFICATION": (
+        "SPACE_RADHARD_TVAC_SIM_OR_AMBIENT_BENCH_WITHOUT_BEAM_TVAC_QUAL",
+        ("H01", "H04", "H05"),
+    ),
+}
+
+EXPECTED_2026_2027_LITERATURE_LOCKS: tuple[str, ...] = (
+    "SEDLAKOVA_2026",
+    "AGORA_2026",
+    "SENSORS_2027",
+)
+
+FORBIDDEN_DUPLICATE_ZHAO_MINGOTTI_CLASSES: frozenset[str] = frozenset(
+    {
+        "ZHAO_2025_BENCH_WITHOUT_ACCREDITED_H04_METROLOGY",
+        "ISOLATED_LAB_MV_CABLE_SPLICE_STANDARDS_REVIEW",
     }
 )
 
@@ -908,6 +943,177 @@ def _check_h4_locks(
                     )
 
 
+def _check_sectoral_h4_gates(
+    docs: dict[str, dict[str, Any]],
+    violations: list[Violation],
+) -> None:
+    cal_doc = docs.get(CALIBRATION_PROFILES_SCHEMA_REL)
+    mat_doc = docs.get(DOMAINS_MATURITY_SCHEMA_REL)
+    if cal_doc is None or mat_doc is None:
+        return
+
+    cal_meta = cal_doc.get("x-arkhe-contract")
+    mat_meta = mat_doc.get("x-arkhe-contract")
+    if not isinstance(cal_meta, dict) or not isinstance(mat_meta, dict):
+        violations.append(
+            Violation(
+                code="SECTORAL_H4_GATE_VIOLATION",
+                path=DOMAINS_MATURITY_SCHEMA_REL,
+                message="Metadado x-arkhe-contract ausente em CALIBRATION-DOMAIN-PROFILES ou DOMAINS-MATURITY.",
+            )
+        )
+        return
+
+    cal_extrapolation = cal_meta.get("extrapolation_risk_locks", {}).get("blocked_for_h4_h6", [])
+    cal_extrap_by_cls: dict[str, dict[str, Any]] = {}
+    if isinstance(cal_extrapolation, list):
+        for entry in cal_extrapolation:
+            if isinstance(entry, dict) and isinstance(entry.get("classification"), str):
+                cls_name = entry["classification"]
+                if cls_name in FORBIDDEN_DUPLICATE_ZHAO_MINGOTTI_CLASSES:
+                    violations.append(
+                        Violation(
+                            code="SECTORAL_H4_GATE_VIOLATION",
+                            path=f"{CALIBRATION_PROFILES_SCHEMA_REL}#x-arkhe-contract/extrapolation_risk_locks",
+                            message=f"Duplicata Zhao/Mingotti proibida detectada: {cls_name!r}.",
+                        )
+                    )
+                cal_extrap_by_cls[cls_name] = entry
+
+    cal_lit_entries = cal_meta.get("literature_evidence_locks", {}).get("blocked_for_h4_h6", [])
+    cal_lit_by_cls: dict[str, dict[str, Any]] = {}
+    if isinstance(cal_lit_entries, list):
+        for entry in cal_lit_entries:
+            if isinstance(entry, dict) and isinstance(entry.get("classification"), str):
+                cal_lit_by_cls[entry["classification"]] = entry
+
+    for lit_cls in EXPECTED_2026_2027_LITERATURE_LOCKS:
+        lit_entry = cal_lit_by_cls.get(lit_cls)
+        if not isinstance(lit_entry, dict) or lit_entry.get("h4_plus_eligible") is not False:
+            violations.append(
+                Violation(
+                    code="SECTORAL_H4_GATE_VIOLATION",
+                    path=f"{CALIBRATION_PROFILES_SCHEMA_REL}#x-arkhe-contract/literature_evidence_locks/{lit_cls}",
+                    message=f"Trava de literatura 2026-2027 {lit_cls!r} ausente ou relaxada.",
+                )
+            )
+
+    cal_sectoral = cal_meta.get("sectoral_h4_gates")
+    mat_sectoral = mat_meta.get("sectoral_h4_transition_gates")
+    if not isinstance(cal_sectoral, dict):
+        violations.append(
+            Violation(
+                code="SECTORAL_H4_GATE_VIOLATION",
+                path=f"{CALIBRATION_PROFILES_SCHEMA_REL}#x-arkhe-contract/sectoral_h4_gates",
+                message="Catálogo sectoral_h4_gates ausente em CALIBRATION-DOMAIN-PROFILES.",
+            )
+        )
+        cal_sectoral = {}
+    if not isinstance(mat_sectoral, dict):
+        violations.append(
+            Violation(
+                code="SECTORAL_H4_GATE_VIOLATION",
+                path=f"{DOMAINS_MATURITY_SCHEMA_REL}#x-arkhe-contract/sectoral_h4_transition_gates",
+                message="Catálogo sectoral_h4_transition_gates ausente em DOMAINS-MATURITY.",
+            )
+        )
+        mat_sectoral = {}
+
+    mat_defs = mat_doc.get("$defs")
+    gate_id_enum = (
+        mat_defs.get("SectoralH4GateId", {}).get("enum")
+        if isinstance(mat_defs, dict) and isinstance(mat_defs.get("SectoralH4GateId"), dict)
+        else None
+    )
+    gate_obj = (
+        mat_defs.get("SectoralH4QualificationGate")
+        if isinstance(mat_defs, dict)
+        else None
+    )
+    sim_const = (
+        gate_obj.get("properties", {})
+        .get("simulation_or_bench_only_counts_as_h4", {})
+        .get("const")
+        if isinstance(gate_obj, dict)
+        else None
+    )
+    if sim_const is not False:
+        violations.append(
+            Violation(
+                code="SECTORAL_H4_GATE_VIOLATION",
+                path=f"{DOMAINS_MATURITY_SCHEMA_REL}#/$defs/SectoralH4QualificationGate",
+                message="simulation_or_bench_only_counts_as_h4.const deve permanecer false.",
+            )
+        )
+
+    expected_cal_id = cal_doc.get("$id")
+    for gate_id, (expected_risk_cls, expected_domains) in EXPECTED_SECTORAL_H4_GATES.items():
+        cal_gate = cal_sectoral.get(gate_id)
+        if (
+            not isinstance(cal_gate, dict)
+            or cal_gate.get("gate_id") != gate_id
+            or cal_gate.get("extrapolation_risk_class") != expected_risk_cls
+            or cal_gate.get("h4_plus_eligible") is not False
+            or tuple(cal_gate.get("affected_domains", ())) != expected_domains
+        ):
+            violations.append(
+                Violation(
+                    code="SECTORAL_H4_GATE_VIOLATION",
+                    path=f"{CALIBRATION_PROFILES_SCHEMA_REL}#x-arkhe-contract/sectoral_h4_gates/{gate_id}",
+                    message=f"Portão setorial {gate_id!r} ausente ou relaxado em CALIBRATION-DOMAIN-PROFILES.",
+                )
+            )
+
+        risk_entry = cal_extrap_by_cls.get(expected_risk_cls)
+        if (
+            not isinstance(risk_entry, dict)
+            or risk_entry.get("sectoral_gate_id") != gate_id
+            or risk_entry.get("h4_plus_eligible") is not False
+            or risk_entry.get("max_maturity_state") in FORBIDDEN_H4_PLUS_STATES
+            or tuple(risk_entry.get("affected_domains", ())) != expected_domains
+        ):
+            violations.append(
+                Violation(
+                    code="SECTORAL_H4_GATE_VIOLATION",
+                    path=f"{CALIBRATION_PROFILES_SCHEMA_REL}#x-arkhe-contract/extrapolation_risk_locks/{expected_risk_cls}",
+                    message=(
+                        f"Classe de risco setorial {expected_risk_cls!r} ausente, desvinculada de "
+                        f"{gate_id!r} ou com promoção H4+ permitida."
+                    ),
+                )
+            )
+
+        mat_gate = mat_sectoral.get(gate_id)
+        if (
+            not isinstance(mat_gate, dict)
+            or mat_gate.get("gate_id") != gate_id
+            or mat_gate.get("requires_physical_qualification") is not True
+            or mat_gate.get("simulation_or_bench_only_eligible") is not False
+            or mat_gate.get("mirrored_extrapolation_risk_class") != expected_risk_cls
+            or mat_gate.get("mirrored_from_contract_id") != expected_cal_id
+            or tuple(mat_gate.get("affected_domains", ())) != expected_domains
+        ):
+            violations.append(
+                Violation(
+                    code="SECTORAL_H4_GATE_VIOLATION",
+                    path=f"{DOMAINS_MATURITY_SCHEMA_REL}#x-arkhe-contract/sectoral_h4_transition_gates/{gate_id}",
+                    message=(
+                        f"Portão setorial H3->H4 {gate_id!r} ausente, sem qualificação física "
+                        "obrigatória ou com drift frente a CALIBRATION-DOMAIN-PROFILES."
+                    ),
+                )
+            )
+
+        if not isinstance(gate_id_enum, list) or gate_id not in gate_id_enum:
+            violations.append(
+                Violation(
+                    code="SECTORAL_H4_GATE_VIOLATION",
+                    path=f"{DOMAINS_MATURITY_SCHEMA_REL}#/$defs/SectoralH4GateId/enum",
+                    message=f"Identificador canônico {gate_id!r} ausente em SectoralH4GateId.enum.",
+                )
+            )
+
+
 def _check_v02_canonicalization_and_floats(
     docs: dict[str, dict[str, Any]],
     violations: list[Violation],
@@ -1118,6 +1324,7 @@ def verify_hardware_contracts(repo_root: Path) -> VerificationReport:
     observed_normative, normative_locks_verified = _check_normative_status(docs, violations)
     reconciliations = _check_phase0_reconciliation(docs, observed_normative, violations)
     _check_h4_locks(docs, violations)
+    _check_sectoral_h4_gates(docs, violations)
     _check_v02_canonicalization_and_floats(docs, violations)
 
     passed = len(violations) == 0
@@ -1221,6 +1428,38 @@ def _build_self_test_mutations() -> list[tuple[str, str, Callable[[Path], None]]
     def delete_contract_file(root: Path) -> None:
         (root / INGESTION_RECEIPT_SCHEMA_REL).unlink()
 
+    def relax_sectoral_gate_sg01_packaging(root: Path) -> None:
+        def mutate(doc: dict[str, Any]) -> None:
+            doc["x-arkhe-contract"]["sectoral_h4_transition_gates"][
+                "SG01_ADVANCED_PACKAGING_QUALIFICATION"
+            ]["requires_physical_qualification"] = False
+
+        _mutate_json(root / DOMAINS_MATURITY_SCHEMA_REL, mutate)
+
+    def relax_sectoral_gate_sg02_nextgen_battery(root: Path) -> None:
+        def mutate(doc: dict[str, Any]) -> None:
+            doc["x-arkhe-contract"]["sectoral_h4_transition_gates"][
+                "SG02_NEXTGEN_BATTERY_SAFETY_QUALIFICATION"
+            ]["simulation_or_bench_only_eligible"] = True
+
+        _mutate_json(root / DOMAINS_MATURITY_SCHEMA_REL, mutate)
+
+    def relax_sectoral_gate_sg03_sic_gan_igbt_800vdc(root: Path) -> None:
+        def mutate(doc: dict[str, Any]) -> None:
+            doc["x-arkhe-contract"]["sectoral_h4_gates"][
+                "SG03_SIC_GAN_IGBT_800VDC_POWER_QUALIFICATION"
+            ]["h4_plus_eligible"] = True
+
+        _mutate_json(root / CALIBRATION_PROFILES_SCHEMA_REL, mutate)
+
+    def drift_sectoral_gate_sg04_space_radhard_tvac(root: Path) -> None:
+        def mutate(doc: dict[str, Any]) -> None:
+            doc["x-arkhe-contract"]["sectoral_h4_transition_gates"].pop(
+                "SG04_SPACE_RADHARD_TVAC_QUALIFICATION", None
+            )
+
+        _mutate_json(root / DOMAINS_MATURITY_SCHEMA_REL, mutate)
+
     return [
         ("missing_normative_lock", "NORMATIVE_STATUS_LOCK_MISSING", remove_normative_lock),
         (
@@ -1255,6 +1494,26 @@ def _build_self_test_mutations() -> list[tuple[str, str, Callable[[Path], None]]
             drift_package_digest_description,
         ),
         ("missing_contract_file", "CONTRACT_INVENTORY_MISMATCH", delete_contract_file),
+        (
+            "sectoral_gate_sg01_packaging_relaxation",
+            "SECTORAL_H4_GATE_VIOLATION",
+            relax_sectoral_gate_sg01_packaging,
+        ),
+        (
+            "sectoral_gate_sg02_nextgen_battery_relaxation",
+            "SECTORAL_H4_GATE_VIOLATION",
+            relax_sectoral_gate_sg02_nextgen_battery,
+        ),
+        (
+            "sectoral_gate_sg03_sic_gan_igbt_800vdc_relaxation",
+            "SECTORAL_H4_GATE_VIOLATION",
+            relax_sectoral_gate_sg03_sic_gan_igbt_800vdc,
+        ),
+        (
+            "sectoral_gate_sg04_space_radhard_tvac_drift",
+            "SECTORAL_H4_GATE_VIOLATION",
+            drift_sectoral_gate_sg04_space_radhard_tvac,
+        ),
     ]
 
 

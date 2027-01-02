@@ -35,8 +35,34 @@
       "contract_id": "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1",
       "short_id": "ASFC-v0.1",
       "delta_id": "RA-01.2",
-      "relation": "READ_ONLY_REFERENCE",
+      "schema_path": "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
+      "schema_id": "https://arkhe.computer/schemas/aos/v0.1/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
+      "relation": "READ_ONLY_ALIGNMENT",
+      "gate_g0_mutation_allowed": false,
+      "asfc_epistemic_status": "SPECIFIED_DRAFT",
+      "asfc_implementation_status": "IMPLEMENTATION_NOT_AUTHORIZED",
+      "asfc_freeze_status": "FREEZE_NOT_AUTHORIZED",
       "CROSS_CONTRACT_SEMANTIC_CONSISTENCY": "NOT_ESTABLISHED",
+      "aligned_mappings": [
+        {
+          "ucf_invariant": "UCF-I31",
+          "asfc_invariants": [
+            "ASFC-I09",
+            "ASFC-I10"
+          ],
+          "asfc_section": "ASFC-04",
+          "semantics": "TOKEN_GENERATION < TARGET_MAX_GENERATION => REJECT; FENCING != ROLLBACK"
+        },
+        {
+          "ucf_invariant": "UCF-I32",
+          "asfc_invariants": [
+            "ASFC-I08",
+            "ASFC-I11"
+          ],
+          "asfc_section": "ASFC-05",
+          "semantics": "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE; NO_BLIND_RETRY"
+        }
+      ],
       "mappings": {
         "generation_fencing": {
           "ucf_invariant": "UCF-I31",
@@ -167,6 +193,10 @@
     "idempotency_source_policy": {
       "$ref": "#/$defs/IdempotencySourcePolicy",
       "description": "Derivação de chave a partir de coordenadas estáveis da fonte e política NO_BLIND_RETRY / OUTCOME_UNCONFIRMED quando dedup_supported == false (UCF-I32)."
+    },
+    "asfc_alignment": {
+      "$ref": "#/$defs/AsfcAlignment",
+      "description": "Alinhamento somente-leitura opcional com ASFC-v0.1 para UCF-I31 (generation fencing) e UCF-I32 (sem retry cego), preservando gate_g0_mutation_allowed: false e travas epistêmicas."
     },
     "immutable_contract_refs": {
       "$ref": "#/$defs/ImmutableCoreContractRefs",
@@ -1029,6 +1059,74 @@
         "recovery_contract_id": {
           "type": "string",
           "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        }
+      }
+    },
+    "AsfcAlignment": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Alinhamento somente-leitura de AOS-INTENT-001 (UCF-I31/UCF-I32) com ASFC-v0.1 preservando gate_g0_mutation_allowed: false, SPECIFIED_DRAFT, IMPLEMENTATION_NOT_AUTHORIZED e FREEZE_NOT_AUTHORIZED.",
+      "required": [
+        "asfc_contract_id",
+        "asfc_schema_id",
+        "relation",
+        "gate_g0_mutation_allowed",
+        "asfc_epistemic_status",
+        "asfc_implementation_status",
+        "asfc_freeze_status",
+        "fencing_is_rollback",
+        "no_blind_retry_enforced",
+        "aligned_invariants"
+      ],
+      "properties": {
+        "asfc_contract_id": {
+          "type": "string",
+          "const": "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1"
+        },
+        "asfc_schema_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v0.1/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json"
+        },
+        "relation": {
+          "type": "string",
+          "const": "READ_ONLY_ALIGNMENT"
+        },
+        "gate_g0_mutation_allowed": {
+          "type": "boolean",
+          "const": false
+        },
+        "asfc_epistemic_status": {
+          "type": "string",
+          "const": "SPECIFIED_DRAFT"
+        },
+        "asfc_implementation_status": {
+          "type": "string",
+          "const": "IMPLEMENTATION_NOT_AUTHORIZED"
+        },
+        "asfc_freeze_status": {
+          "type": "string",
+          "const": "FREEZE_NOT_AUTHORIZED"
+        },
+        "fencing_is_rollback": {
+          "type": "boolean",
+          "const": false
+        },
+        "no_blind_retry_enforced": {
+          "type": "boolean",
+          "const": true
+        },
+        "aligned_invariants": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "UCF-I31",
+              "UCF-I32"
+            ]
+          }
         }
       }
     }

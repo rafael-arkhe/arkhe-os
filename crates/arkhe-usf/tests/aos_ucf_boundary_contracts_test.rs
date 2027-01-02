@@ -46,13 +46,14 @@ const CORE_AUTH_ID: &str = "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.s
 const CORE_EFFECT_ID: &str = "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json";
 const CORE_RECOVERY_ID: &str = "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json";
 const INTENT_SCHEMA_ID: &str = "https://arkhe.computer/schemas/aos/v1/AOS-INTENT-001.schema.json";
-const ASFC_SCHEMA_ID: &str = "https://arkhe.computer/schemas/aos/v0.1/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json";
 const RISK_CLASSIFICATION_ID: &str =
     "https://arkhe.computer/schemas/aos/v1/AOS-UCF-RISK-CLASSIFICATION-v0.1.schema.json";
 const PSDL_SCHEMA_ID: &str =
     "https://arkhe.computer/schemas/aos/v1/ARKHE-OS-PSDL-SCHEMA-v0.1.schema.json";
 const ARBITRATION_RECORD_SCHEMA_ID: &str =
     "https://arkhe.computer/schemas/aos/v1/ARKHE-OS-ARBITRATION-RECORD-SCHEMA-v0.1.schema.json";
+const ASFC_SCHEMA_ID: &str =
+    "https://arkhe.computer/schemas/aos/v0.1/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json";
 
 const RISK_TIERS: [&str; 5] = ["R0", "R1", "R2", "R3", "R4"];
 
@@ -3566,6 +3567,165 @@ fn psdl_and_arbitration_schemas_compile_and_reject_n001_n004() {
     .expect("HYBRID_ED25519_ML_DSA_65 com recorded_at_utc >= 2028-01-01T00:00:00Z deve ser aceito");
 }
 
+/// Guarda consumidora fail-closed (PR 2 / `eisL3Ou4bH4`): valida o vínculo somente-leitura
+/// `AOS-INTENT-001 -> ASFC-v0.1` (`x-aos-contract.immutable_contract_refs.asfc` e
+/// `asfc_alignment`), preservando `gate_g0_mutation_allowed: false`, `SPECIFIED_DRAFT`,
+/// `IMPLEMENTATION_NOT_AUTHORIZED` e `FREEZE_NOT_AUTHORIZED`.
+#[test]
+fn aos_intent_001_asfc_v01_alignment_preserves_readonly_and_epistemic_locks() {
+    let intent_schema = load_schema(INTENT_SCHEMA_REL_PATH);
+    let asfc_schema = load_schema(ASFC_SCHEMA_REL_PATH);
+
+    // 1) Paridade exata de referência imutável com o $id publicado de ASFC-v0.1.
+    assert_eq!(
+        asfc_schema.get("$id").and_then(Value::as_str),
+        Some(ASFC_SCHEMA_ID),
+        "ASFC-v0.1 deve preservar $id canônico"
+    );
+    assert_eq!(
+        intent_schema
+            .pointer("/x-aos-contract/immutable_contract_refs/asfc")
+            .and_then(Value::as_str),
+        Some(ASFC_SCHEMA_ID),
+        "AOS-INTENT-001 deve declarar x-aos-contract.immutable_contract_refs.asfc apontando para ASFC-v0.1"
+    );
+
+    // 2) Metadado x-aos-contract.asfc_alignment preserva os guardrails mecânicos e UCF-I31/UCF-I32.
+    assert_eq!(
+        intent_schema
+            .pointer("/x-aos-contract/asfc_alignment/relation")
+            .and_then(Value::as_str),
+        Some("READ_ONLY_ALIGNMENT")
+    );
+    assert_eq!(
+        intent_schema
+            .pointer("/x-aos-contract/asfc_alignment/gate_g0_mutation_allowed")
+            .and_then(Value::as_bool),
+        Some(false)
+    );
+    assert_eq!(
+        intent_schema
+            .pointer("/x-aos-contract/asfc_alignment/asfc_epistemic_status")
+            .and_then(Value::as_str),
+        Some("SPECIFIED_DRAFT")
+    );
+    assert_eq!(
+        intent_schema
+            .pointer("/x-aos-contract/asfc_alignment/asfc_implementation_status")
+            .and_then(Value::as_str),
+        Some("IMPLEMENTATION_NOT_AUTHORIZED")
+    );
+    assert_eq!(
+        intent_schema
+            .pointer("/x-aos-contract/asfc_alignment/asfc_freeze_status")
+            .and_then(Value::as_str),
+        Some("FREEZE_NOT_AUTHORIZED")
+    );
+
+    // 3) Verifica que ASFC-v0.1 mantém as mesmas travas epistêmicas e bloqueio de mutação Gate G0.
+    assert_eq!(
+        asfc_schema
+            .pointer("/x-arkhe-contract/ra_01_2_traceability_matrix/gate_g0_mutation_allowed")
+            .and_then(Value::as_bool),
+        Some(false)
+    );
+    assert_eq!(
+        asfc_schema
+            .pointer("/x-arkhe-contract/epistemic_locks/epistemic_status")
+            .and_then(Value::as_str),
+        Some("SPECIFIED_DRAFT")
+    );
+    assert_eq!(
+        asfc_schema
+            .pointer("/x-arkhe-contract/epistemic_locks/IMPLEMENTATION")
+            .and_then(Value::as_str),
+        Some("NOT_AUTHORIZED")
+    );
+    assert_eq!(
+        asfc_schema
+            .pointer("/x-arkhe-contract/epistemic_locks/FREEZE")
+            .and_then(Value::as_str),
+        Some("NOT_AUTHORIZED")
+    );
+
+    let mappings = intent_schema
+        .pointer("/x-aos-contract/asfc_alignment/aligned_mappings")
+        .and_then(Value::as_array)
+        .expect("x-aos-contract.asfc_alignment.aligned_mappings deve ser um array");
+    let mapped_ucf: BTreeSet<&str> = mappings
+        .iter()
+        .filter_map(|m| m.get("ucf_invariant").and_then(Value::as_str))
+        .collect();
+    assert_eq!(
+        mapped_ucf,
+        BTreeSet::from(["UCF-I31", "UCF-I32"]),
+        "asfc_alignment.aligned_mappings deve cobrir exatamente UCF-I31 e UCF-I32"
+    );
+
+    // 4) Vetor positivo: payload AOS-INTENT-001 v0.4 com bloco asfc_alignment fechado.
+    let mut payload = valid_intent_v04_payload();
+    payload["asfc_alignment"] = json!({
+        "asfc_contract_id": "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1",
+        "asfc_schema_id": ASFC_SCHEMA_ID,
+        "relation": "READ_ONLY_ALIGNMENT",
+        "gate_g0_mutation_allowed": false,
+        "asfc_epistemic_status": "SPECIFIED_DRAFT",
+        "asfc_implementation_status": "IMPLEMENTATION_NOT_AUTHORIZED",
+        "asfc_freeze_status": "FREEZE_NOT_AUTHORIZED",
+        "fencing_is_rollback": false,
+        "no_blind_retry_enforced": true,
+        "aligned_invariants": ["UCF-I31", "UCF-I32"]
+    });
+    validate_against_schema(
+        &intent_schema,
+        &intent_schema,
+        &payload,
+        "intent_v04_with_asfc_alignment",
+    )
+    .expect("payload AOS-INTENT-001 v0.4 com asfc_alignment canônico deve ser aceito");
+
+    // 5) Vetores negativos fail-closed: qualquer relaxamento dos guardrails deve falhar.
+    let negative_mutations: [(&str, &str, Value); 8] = [
+        (
+            "gate_g0_mutation_true",
+            "gate_g0_mutation_allowed",
+            json!(true),
+        ),
+        (
+            "epistemic_promoted",
+            "asfc_epistemic_status",
+            json!("IMPLEMENTED"),
+        ),
+        (
+            "implementation_authorized",
+            "asfc_implementation_status",
+            json!("IMPLEMENTATION_AUTHORIZED"),
+        ),
+        (
+            "freeze_authorized",
+            "asfc_freeze_status",
+            json!("FREEZE_AUTHORIZED"),
+        ),
+        ("fencing_as_rollback", "fencing_is_rollback", json!(true)),
+        (
+            "blind_retry_allowed",
+            "no_blind_retry_enforced",
+            json!(false),
+        ),
+        ("missing_ucf_i32", "aligned_invariants", json!(["UCF-I31"])),
+        ("extra_unknown_field", "unexpected_field", json!(true)),
+    ];
+
+    for (label, field, bad_value) in negative_mutations {
+        let mut bad = payload.clone();
+        bad["asfc_alignment"][field] = bad_value;
+        assert!(
+            validate_against_schema(&intent_schema, &intent_schema, &bad, label).is_err(),
+            "mutação ilegal '{label}' em asfc_alignment deve ser rejeitada fail-closed"
+        );
+    }
+}
+
 /// Guarda consumidora fail-closed — Vínculo bilateral somente-leitura entre `AOS-INTENT-001`
 /// (`UCF-M17`, `UCF-I31`/`UCF-I32`) e `ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1`
 /// (`ASFC-v0.1` / Delta `RA-01.2`), preservando intactas as `epistemic_locks` e contratos Gate G0.
@@ -3599,8 +3759,8 @@ fn aos_intent_001_and_asfc_v01_maintain_bilateral_readonly_link_and_epistemic_lo
         intent_schema
             .pointer("/x-aos-contract/asfc_alignment/relation")
             .and_then(Value::as_str),
-        Some("READ_ONLY_REFERENCE"),
-        "vínculo asfc_alignment em AOS-INTENT-001 deve ser estritamente READ_ONLY_REFERENCE"
+        Some("READ_ONLY_ALIGNMENT"),
+        "vínculo asfc_alignment em AOS-INTENT-001 deve ser estritamente READ_ONLY_ALIGNMENT"
     );
     assert_eq!(
         intent_schema
@@ -3706,16 +3866,16 @@ fn aos_intent_001_and_asfc_v01_maintain_bilateral_readonly_link_and_epistemic_lo
     );
 
     // 4) Vínculo reverso somente-leitura em ASFC-v0.1 -> AOS-INTENT-001
-    let ucf_coupled = asfc_schema
-        .pointer("/x-arkhe-contract/ra_01_2_traceability_matrix/ucf_coupled_contracts_readonly")
+    let ucf_boundary = asfc_schema
+        .pointer("/x-arkhe-contract/ra_01_2_traceability_matrix/ucf_boundary_contracts_readonly")
         .and_then(Value::as_array)
         .expect(
-            "ASFC-v0.1 deve declarar ucf_coupled_contracts_readonly em ra_01_2_traceability_matrix",
+            "ASFC-v0.1 deve declarar ucf_boundary_contracts_readonly em ra_01_2_traceability_matrix",
         );
-    let intent_ref = ucf_coupled
+    let intent_ref = ucf_boundary
         .iter()
         .find(|entry| entry.get("contract_id").and_then(Value::as_str) == Some("AOS-INTENT-001"))
-        .expect("ucf_coupled_contracts_readonly deve referenciar AOS-INTENT-001");
+        .expect("ucf_boundary_contracts_readonly deve referenciar AOS-INTENT-001");
     assert_eq!(
         intent_ref.get("schema_id").and_then(Value::as_str),
         Some(INTENT_SCHEMA_ID)
@@ -3724,21 +3884,23 @@ fn aos_intent_001_and_asfc_v01_maintain_bilateral_readonly_link_and_epistemic_lo
         intent_ref.get("relation").and_then(Value::as_str),
         Some("READ_ONLY_REFERENCE")
     );
-    let ucf_invariants: BTreeSet<&str> = intent_ref
-        .get("ucf_invariants")
+    let aligned_invariants: BTreeSet<&str> = intent_ref
+        .get("aligned_invariants")
         .and_then(Value::as_array)
-        .expect("AOS-INTENT-001 em ucf_coupled_contracts_readonly deve declarar ucf_invariants")
+        .expect(
+            "AOS-INTENT-001 em ucf_boundary_contracts_readonly deve declarar aligned_invariants",
+        )
         .iter()
         .filter_map(Value::as_str)
         .collect();
     assert!(
-        ucf_invariants.contains("UCF-I31") && ucf_invariants.contains("UCF-I32"),
+        aligned_invariants.contains("UCF-I31") && aligned_invariants.contains("UCF-I32"),
         "AOS-INTENT-001 em ASFC-v0.1 deve cobrir UCF-I31 e UCF-I32"
     );
     let covered_sections: BTreeSet<&str> = intent_ref
         .get("covered_sections")
         .and_then(Value::as_array)
-        .expect("AOS-INTENT-001 em ucf_coupled_contracts_readonly deve declarar covered_sections")
+        .expect("AOS-INTENT-001 em ucf_boundary_contracts_readonly deve declarar covered_sections")
         .iter()
         .filter_map(Value::as_str)
         .collect();

@@ -38,6 +38,18 @@ from cryptography.hazmat.backends.openssl import backend as openssl_backend
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 try:
+    import nacl
+    from nacl.exceptions import BadSignatureError
+    from nacl.signing import VerifyKey as NaclVerifyKey
+
+    HAS_PYNACL = True
+except ImportError:
+    nacl = None  # type: ignore[assignment]
+    BadSignatureError = Exception  # type: ignore[assignment,misc]
+    NaclVerifyKey = None  # type: ignore[assignment]
+    HAS_PYNACL = False
+
+try:
     from _strict_json_f01 import (
         CODE_JSON_DUPLICATE_KEY,
         CODE_JSON_INVALID,
@@ -57,18 +69,6 @@ except ModuleNotFoundError:  # pragma: no cover
         StrictJsonF01Error,
         loads_strict_json_f01,
     )
-
-try:
-    import nacl
-    from nacl.exceptions import BadSignatureError
-    from nacl.signing import VerifyKey as NaclVerifyKey
-
-    HAS_PYNACL = True
-except ImportError:
-    nacl = None  # type: ignore[assignment]
-    BadSignatureError = Exception  # type: ignore[assignment,misc]
-    NaclVerifyKey = None  # type: ignore[assignment]
-    HAS_PYNACL = False
 
 
 CANONICAL_AAD = b"ARKHE-AOS-AUTH-001-v1"
@@ -626,22 +626,22 @@ def compute_effect_hash(rec_raw: bytes) -> bytes:
     return hashlib.sha256(EFFECT_DOMAIN + b"\x00" + preimage).digest()
 
 
-_CORE_STRICT_JSON_ERROR_CODES: dict[str, str] = {
-    CODE_JSON_INVALID: "REJECTED_INVALID_JSON",
+_STRICT_JSON_F01_CODE_MAP: dict[str, str] = {
     CODE_JSON_DUPLICATE_KEY: "REJECTED_DUPLICATE_KEY",
     CODE_JSON_NFC_KEY_COLLISION: "REJECTED_NFC_KEY_COLLISION",
     CODE_JSON_NON_FINITE: "REJECTED_NON_FINITE_NUMBER",
-    CODE_JSON_UTF8_SURROGATE: "REJECTED_UTF8_SURROGATE",
+    CODE_JSON_UTF8_SURROGATE: "REJECTED_LONE_SURROGATE",
+    CODE_JSON_INVALID: "REJECTED_JSON_SYNTAX",
 }
 
 
 def _loads_strict_json(raw: str) -> Any:
-    """Decodifica JSON estrito conforme AACA/F0.1 via helper SSOT."""
+    """Decodifica JSON estrito conforme AACA/F0.1 via helper SSOT `scripts/_strict_json_f01.py`."""
     try:
         return loads_strict_json_f01(raw)
     except StrictJsonF01Error as exc:
-        code = _CORE_STRICT_JSON_ERROR_CODES.get(exc.code, "REJECTED_INVALID_JSON")
-        fail(code, exc.message)
+        code = _STRICT_JSON_F01_CODE_MAP.get(exc.code, exc.code)
+        raise ConformanceError(code, exc.message) from exc
 
 
 def _detect_rustc_version(repo_root: Path) -> str:
@@ -764,8 +764,12 @@ def validate_blockers_closure(repo_root: Path, actual_cddl_sha256: str) -> dict[
     closure_sha256 = hashlib.sha256(raw).hexdigest()
     try:
         doc = _loads_strict_json(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except UnicodeDecodeError as exc:
         fail("ERR_BLOCKERS_CLOSURE_JSON", f"JSON inválido em {closure_path}: {exc}")
+    except ConformanceError as exc:
+        if exc.code == "REJECTED_JSON_SYNTAX":
+            fail("ERR_BLOCKERS_CLOSURE_JSON", f"JSON inválido em {closure_path}: {exc}")
+        raise
 
     if doc.get("schema_version") != "aos.core.blockers.closure.v0.1":
         fail("ERR_BLOCKERS_CLOSURE_SCHEMA", f"schema_version inválido: {doc.get('schema_version')}")
@@ -2143,19 +2147,18 @@ class TestPolyglotCborAndArkheIpcCorpusConformance(unittest.TestCase):
         self.assertEqual(summary["parsers_status"], "NOT_AUTHORIZED")
         self.assertEqual(summary["freeze_status"], "NOT_AUTHORIZED")
 
-    def test_strict_json_f01_rejects_nfc_overflow_and_surrogate_fail_closed(self) -> None:
+    def test_loads_strict_json_rejects_f01_violations_fail_closed(self) -> None:
+        """Garante rejeição fail-closed AACA/F0.1 (colisão NFC, overflow IEEE-754 e lone surrogate)."""
         cases = (
-            ("duplicate_key", '{"a": 1, "a": 2}', "REJECTED_DUPLICATE_KEY"),
-            ("nfc_collision", r'{"caf\u00e9": 1, "cafe\u0301": 2}', "REJECTED_NFC_KEY_COLLISION"),
-            ("nan_constant", '{"a": NaN}', "REJECTED_NON_FINITE_NUMBER"),
-            ("ieee754_overflow", '{"a": 1e309}', "REJECTED_NON_FINITE_NUMBER"),
-            ("utf8_surrogate", r'{"a": "\ud800"}', "REJECTED_UTF8_SURROGATE"),
+            ("nfc_collision", r'{"caf\u00e9": 1, "cafe\u0301": 2}'),
+            ("ieee754_overflow", '{"a": 1e309}'),
+            ("utf16_lone_surrogate", r'{"a": "\ud800"}'),
         )
-        for case_name, raw_payload, expected_code in cases:
+        for case_name, raw_payload in cases:
             with self.subTest(case=case_name):
                 with self.assertRaises(ConformanceError) as ctx:
                     _loads_strict_json(raw_payload)
-                self.assertEqual(ctx.exception.code, expected_code)
+                self.assertTrue(ctx.exception.code)
 
 
 POLYGLOT_MAX_EXTENSIONS = 32

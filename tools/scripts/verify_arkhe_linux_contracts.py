@@ -283,9 +283,11 @@ ALL_37_VALIDATION_TEST_IDS: tuple[str, ...] = tuple(
     f"DNS-IM-AT-{i:03d}" for i in range(0, 25)
 ) + tuple(f"DNS-IM-NT-{i:03d}" for i in range(1, 13))
 
-_HEX_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-_UTC_ISO_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z$")
-_NON_NEG_INT_RE = re.compile(r"^(0|[1-9][0-9]*)$")
+_HEX_SHA256_RE = re.compile(r"\A[0-9a-f]{64}\Z")
+_UTC_ISO_RE = re.compile(
+    r"\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z\Z"
+)
+_NON_NEG_INT_RE = re.compile(r"\A(0|[1-9][0-9]*)\Z")
 _SYNTHETIC_AK_SECRET = b"synthetic-test-only-arkhe-attestation-ak-key-material"
 
 
@@ -303,7 +305,7 @@ def _sha256_hex(data: bytes) -> str:
 
 
 def _is_valid_sha256_hex(value: Any) -> bool:
-    return isinstance(value, str) and bool(_HEX_SHA256_RE.match(value))
+    return isinstance(value, str) and bool(_HEX_SHA256_RE.fullmatch(value))
 
 
 def _strict_no_duplicate_keys_hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -587,7 +589,7 @@ def _normalize_expected_pcr_digests(raw_expected: Any) -> dict[int, str] | None:
             if raw_key < 0 or raw_key > 23:
                 return None
             pcr_idx = raw_key
-        elif isinstance(raw_key, str) and _NON_NEG_INT_RE.match(raw_key):
+        elif isinstance(raw_key, str) and _NON_NEG_INT_RE.fullmatch(raw_key):
             pcr_idx = int(raw_key)
             if pcr_idx > 23:
                 return None
@@ -845,7 +847,7 @@ def _build_utc_format_checker() -> FormatChecker:
     def _check_strict_utc_datetime(value: object) -> bool:
         if not isinstance(value, str):
             return True
-        if not _UTC_ISO_RE.match(value):
+        if not _UTC_ISO_RE.fullmatch(value):
             raise ValueError(f"timestamp UTC ISO-8601 inválido: {value!r}")
         datetime.fromisoformat(value.replace("Z", "+00:00"))
         return True

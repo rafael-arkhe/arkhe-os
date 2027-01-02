@@ -33,6 +33,7 @@ from typing import Any
 
 import pytest
 from jsonschema import Draft202012Validator
+from jsonschema.exceptions import FormatError
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CLI_SCRIPT = REPO_ROOT / "tools/scripts/verify_arkhe_linux_contracts.py"
@@ -763,3 +764,42 @@ def test_cli_verify_dns_inventory_and_egress_fail_closed(tmp_path: Path) -> None
     proc_eg_dup = _run_cli("--verify-dns-egress", str(eg_dup_path))
     assert proc_eg_dup.returncode != 0
     assert "duplicada" in proc_eg_dup.stderr
+
+
+# ---------------------------------------------------------------------------
+# Casos Negativos — Âncoras Estritas (\A...\Z + fullmatch) contra '\n' final
+# ---------------------------------------------------------------------------
+
+
+def test_is_valid_sha256_hex_rejects_trailing_newline() -> None:
+    """`_is_valid_sha256_hex` deve rejeitar digest SHA-256 com '\\n' ou '\\r\\n' final."""
+    valid_digest = "a" * 64
+    assert VERIFIER._is_valid_sha256_hex(valid_digest) is True
+    assert VERIFIER._is_valid_sha256_hex(f"{valid_digest}\n") is False
+    assert VERIFIER._is_valid_sha256_hex(f"{valid_digest}\r\n") is False
+    assert VERIFIER._is_valid_sha256_hex(f"\n{valid_digest}") is False
+
+
+def test_normalize_expected_pcr_digests_rejects_trailing_newline() -> None:
+    """`_normalize_expected_pcr_digests` deve rejeitar chaves PCR e digests com '\\n' final."""
+    valid_digest = "a" * 64
+    assert VERIFIER._normalize_expected_pcr_digests({"0": valid_digest, "7": "b" * 64}) == {
+        0: valid_digest,
+        7: "b" * 64,
+    }
+    assert VERIFIER._normalize_expected_pcr_digests({"0\n": valid_digest}) is None
+    assert VERIFIER._normalize_expected_pcr_digests({"7\n": valid_digest}) is None
+    assert VERIFIER._normalize_expected_pcr_digests({"0": f"{valid_digest}\n"}) is None
+
+
+def test_utc_format_checker_rejects_trailing_newline() -> None:
+    """`_build_utc_format_checker` deve rejeitar timestamps UTC ISO-8601 com '\\n' final."""
+    checker = VERIFIER._build_utc_format_checker()
+    checker.check("2026-01-01T00:00:00Z", "date-time")
+    checker.check("2026-01-01T00:00:00.123456Z", "date-time")
+
+    with pytest.raises(FormatError):
+        checker.check("2026-01-01T00:00:00Z\n", "date-time")
+
+    with pytest.raises(FormatError):
+        checker.check("2026-01-01T00:00:00.123456Z\n", "date-time")

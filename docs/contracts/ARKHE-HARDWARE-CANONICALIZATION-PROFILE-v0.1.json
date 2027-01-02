@@ -14,7 +14,8 @@
   "read_only_hardware_refs": [
     "docs/contracts/ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1.md",
     "docs/contracts/AOS-HW-001.schema.json",
-    "docs/contracts/AOS-PROVENANCE-001.schema.json"
+    "docs/contracts/AOS-PROVENANCE-001.schema.json",
+    "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
   ],
   "unicode_policy": {
     "pinned_version": "18.0.0",
@@ -384,7 +385,23 @@
       "malleable_signature": "REJECTED_ED25519_MALLEABLE_SIGNATURE",
       "signature_mismatch": "REJECTED_ED25519_SIGNATURE_MISMATCH",
       "digest_domain_confusion": "REJECTED_DIGEST_DOMAIN_CONFUSION",
-      "length_prefix_overflow": "REJECTED_LENGTH_PREFIX_OVERFLOW"
+      "length_prefix_overflow": "REJECTED_LENGTH_PREFIX_OVERFLOW",
+      "ed25519_post_2028_sign_disallowed": "ED25519_SIGN_DISALLOWED_POST_2028"
+    },
+    "pqc_transition_policy": {
+      "policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+      "schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+      "read_only_ref": "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+      "cutoff_date": "2028-01-01",
+      "cutoff_timestamp_utc": "2028-01-01T00:00:00.000000000Z",
+      "ed25519_sign_status_post_cutoff": "disallowed",
+      "ed25519_post_cutoff_verify_mode": "legacy-use",
+      "ed25519_post_cutoff_verify_requirement": "legacy-provenance",
+      "allowed_post_cutoff_profiles": [
+        "HYBRID_ED25519_ML_DSA_65",
+        "ML_DSA_65_FIPS_204"
+      ],
+      "rejection_code": "ED25519_SIGN_DISALLOWED_POST_2028"
     },
     "normative_ed25519_framing": {
       "magic_ascii": "ARKHE:HARDWARE:SIGNATURE:V1",

@@ -84,7 +84,7 @@
     {
       "plane_id": "C",
       "plane_name": "Plano C — Guarda Epistêmica, Homologação H0–H5 e Verificação Independente",
-      "role": "Aplica verificação cruzada fail-closed em Rust e Python entre Catálogo UCF, Fixtures PSDL (84/84 PSDL-T001..T084) e registros de arbitragem, mantendo as travas IMPLEMENTATION_NOT_AUTHORIZED e FREEZE_NOT_AUTHORIZED.",
+      "role": "Aplica verificação cruzada fail-closed em Rust e Python entre Catálogo UCF, Fixtures PSDL (139/139 PSDL-T001..T139) e registros de arbitragem, mantendo as travas IMPLEMENTATION_NOT_AUTHORIZED e FREEZE_NOT_AUTHORIZED.",
       "artifact_refs": [
         "crates/arkhe-usf/tests/aos_ucf_protocol_catalog_test.rs",
         "crates/arkhe-usf/tests/aos_ucf_boundary_contracts_test.rs",
@@ -174,11 +174,11 @@
     }
   ],
   "reconciled_fixture_coverage": {
-    "range": "PSDL-T001..T084",
+    "range": "PSDL-T001..T139",
     "status": "EXECUTED_VERIFIED_IN_CI",
-    "positive_fixture_count": 84,
+    "positive_fixture_count": 139,
     "negative_fixture_count": 4,
     "arbitration_record_fixture_count": 3,
-    "catalog_cross_reference_count": 84
+    "catalog_cross_reference_count": 139
   }
 }

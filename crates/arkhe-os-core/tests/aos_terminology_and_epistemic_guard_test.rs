@@ -3504,7 +3504,7 @@ const EXPECTED_ARKHEIPC_DOMAIN_SEPARATOR: &[u8] = b"ARKHE:POLYGLOT:FRAME:V1\0";
 
 const EXPECTED_ARKHE_CBOR_C14N_1_289B_LEN: usize = 289;
 const EXPECTED_ARKHE_CBOR_C14N_1_289B_SHA256: &str =
-    "644ca4e8f0b91efa53e2f14f89a414f4e327eef6707f6b775fb04526aea53015";
+    "01cb27e2171a5be1854115207f007889d608f2cdf5a1dd5cb63d623fe4a80aab";
 
 const EXPECTED_EXISTING_UCD_18_TABLE_SHA256: &str =
     "110134b26873862fa06f6996bf3e7d6bd57211825128ff80b046c24b451ffea9";
@@ -3581,6 +3581,7 @@ fn test_adr_arkhe_polyglot_c14n_001_golden_vectors_sha256_guard() {
         "ARKHE:POLYGLOT:FRAME:V1",
         EXPECTED_ARKHEIPC_153B_SHA256,
         EXPECTED_ARKHE_CBOR_C14N_1_289B_SHA256,
+        "arkhe_cbor_c14n_1_289b",
     ] {
         assert!(
             adr_content.contains(required_marker),
@@ -3700,15 +3701,63 @@ fn test_adr_arkhe_polyglot_c14n_001_golden_vectors_sha256_guard() {
         EXPECTED_ARKHEIPC_153B_FRAME_DIGEST_SHA256
     );
 
-    // 5. Validar golden vector #2: 289B ARKHE-CBOR-C14N-1 (tamanho e SHA-256 exato).
+    // 5. Validar golden vector único #2: 289B ARKHE-CBOR-C14N-1 (paridade exata entre catálogo ADR e corpus CBOR).
     let cbor_entry = &vectors_doc["golden_vectors"]["arkhe_cbor_c14n_1_289b"];
-    let _cbor_raw = verify_polyglot_golden_vector_entry(
+    assert_eq!(
+        cbor_entry["vector_id"].as_str(),
+        Some("GV-ARKHE-CBOR-C14N-1-289B-001")
+    );
+    assert_eq!(
+        cbor_entry["canonical_corpus_id"].as_str(),
+        Some("GOLDEN-ARKHE-CBOR-C14N-1-289B")
+    );
+    assert_eq!(cbor_entry["profile"].as_str(), Some("ARKHE-CBOR-C14N-1"));
+    assert_eq!(cbor_entry["map_key_policy"].as_str(), Some("int_or_tstr"));
+    let cbor_raw = verify_polyglot_golden_vector_entry(
         cbor_entry,
         EXPECTED_ARKHE_CBOR_C14N_1_289B_LEN,
         EXPECTED_ARKHE_CBOR_C14N_1_289B_SHA256,
         "arkhe_cbor_c14n_1_289b",
     )
-    .expect("golden vector 289B ARKHE-CBOR-C14N-1 deve validar integralmente");
+    .expect("golden vector único 289B ARKHE-CBOR-C14N-1 deve validar integralmente");
+
+    let corpus_doc: Value = serde_json::from_slice(
+        &fs::read(root.join("docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1.json"))
+            .expect("arkhe-polyglot-cbor-corpus-v0.1.json deve existir"),
+    )
+    .expect("arkhe-polyglot-cbor-corpus-v0.1.json deve ser JSON válido");
+    let poly_cbor_entry = &corpus_doc["golden_vectors"]["arkhe_cbor_c14n_1_289b"];
+    assert_eq!(
+        poly_cbor_entry["id"].as_str(),
+        Some("GOLDEN-ARKHE-CBOR-C14N-1-289B")
+    );
+    assert_eq!(
+        poly_cbor_entry["profile"].as_str(),
+        Some("ARKHE-CBOR-C14N-1")
+    );
+    assert_eq!(
+        poly_cbor_entry["map_key_policy"].as_str(),
+        Some("int_or_tstr")
+    );
+    assert_eq!(
+        poly_cbor_entry["byte_length"].as_u64(),
+        Some(EXPECTED_ARKHE_CBOR_C14N_1_289B_LEN as u64)
+    );
+    let poly_raw = hex::decode(
+        poly_cbor_entry["cbor_hex"]
+            .as_str()
+            .expect("cbor_hex obrigatório em arkhe_cbor_c14n_1_289b"),
+    )
+    .expect("cbor_hex válido em arkhe_cbor_c14n_1_289b");
+    assert_eq!(poly_raw, cbor_raw);
+    assert_eq!(
+        poly_cbor_entry["sha256"].as_str(),
+        Some(EXPECTED_ARKHE_CBOR_C14N_1_289B_SHA256)
+    );
+    assert_eq!(
+        sha256_hex_bytes(&poly_raw),
+        EXPECTED_ARKHE_CBOR_C14N_1_289B_SHA256
+    );
 
     // 6. Caso negativo fail-closed: adulteração de 1 byte deve falhar imediatamente.
     let mut tampered_ipc = ipc_entry.clone();
@@ -8176,11 +8225,53 @@ fn validate_polyglot_f0_ssot_cross_artifact_parity(
         ));
     }
 
-    // 2. Sincronismo exato dos golden vectors ARKHEIPC (153B) entre catálogo ADR e corpus CBOR.
+    // 2. Sincronismo exato dos golden vectors ARKHEIPC (153B) e ARKHE-CBOR-C14N-1 (289B) entre catálogo ADR e corpus CBOR.
     let g_hex = golden_vectors["golden_vectors"]["arkheipc_153b"]["raw_hex"].as_str();
     let c_hex = cbor_corpus["golden_vectors"]["arkheipc_153b"]["frame_hex"].as_str();
     if g_hex.is_none() || g_hex != c_hex {
         return Err("golden vector arkheipc_153b diverge entre catálogo ADR e corpus CBOR".into());
+    }
+    let g289_hex = golden_vectors["golden_vectors"]["arkhe_cbor_c14n_1_289b"]["raw_hex"].as_str();
+    let c289_hex = cbor_corpus["golden_vectors"]["arkhe_cbor_c14n_1_289b"]["cbor_hex"].as_str();
+    let g289_sha = golden_vectors["golden_vectors"]["arkhe_cbor_c14n_1_289b"]["sha256"].as_str();
+    let c289_sha = cbor_corpus["golden_vectors"]["arkhe_cbor_c14n_1_289b"]["sha256"].as_str();
+    if g289_hex.is_none()
+        || g289_hex != c289_hex
+        || g289_sha != Some(EXPECTED_ARKHE_CBOR_C14N_1_289B_SHA256)
+        || g289_sha != c289_sha
+    {
+        return Err(
+            "golden vector único arkhe_cbor_c14n_1_289b diverge entre catálogo ADR e corpus CBOR"
+                .into(),
+        );
+    }
+
+    // 2b. Rastreabilidade 16/16 de go_test_id na matriz adversarial PL-T001..PL-T016 do contrato.
+    let scenarios = interop_manifest["adversarial_scenarios"]
+        .as_array()
+        .ok_or_else(|| "adversarial_scenarios ausente em INTEROPERABILITY-CONTRACT".to_string())?;
+    if scenarios.len() != 16 {
+        return Err(format!(
+            "adversarial_scenarios deve conter exatamente 16 entradas, obtidas {}",
+            scenarios.len()
+        ));
+    }
+    for (idx, scenario) in scenarios.iter().enumerate() {
+        let scenario_id = format!("PL-T{:03}", idx + 1);
+        let actual_id = scenario["id"].as_str().unwrap_or("");
+        if actual_id != scenario_id {
+            return Err(format!(
+                "adversarial_scenarios[{idx}] id divergente: esperado={scenario_id}, obtido={actual_id}"
+            ));
+        }
+        let expected_go_id = format!(
+            "rafael-arkhe/arkhe-chain:evidence/aaca-evidence-api/cbor_polyglot_conformance_test.go::TestArkhePolyglotCborCorpusConformance/AdversarialMatrixPLT001ToT016#{scenario_id}"
+        );
+        if scenario["go_test_id"].as_str() != Some(expected_go_id.as_str()) {
+            return Err(format!(
+                "{scenario_id}: go_test_id ausente ou divergente em INTEROPERABILITY-CONTRACT"
+            ));
+        }
     }
 
     // 3. Preservação do namespace dedicado POLY-CBOR-* no corpus plano (PR #647).
@@ -8539,6 +8630,42 @@ fn test_polyglot_f0_ssot_cross_artifact_reconciliation_guard() {
         )
         .is_err(),
         "remoção de Scala em excluded_languages_v0_1 deve falhar fechado no SSOT"
+    );
+
+    // Negativo 6: divergência do golden vector único arkhe_cbor_c14n_1_289b entre catálogo ADR e corpus deve falhar fechado.
+    let mut drifted_289b = golden_vectors.clone();
+    drifted_289b["golden_vectors"]["arkhe_cbor_c14n_1_289b"]["sha256"] =
+        json!("644ca4e8f0b91efa53e2f14f89a414f4e327eef6707f6b775fb04526aea53015");
+    assert!(
+        validate_polyglot_f0_ssot_cross_artifact_parity(
+            &interop_contract,
+            &baseline_status,
+            &drifted_289b,
+            &cbor_corpus,
+            &reconciliation_md,
+            &adr_md,
+        )
+        .is_err(),
+        "divergência de arkhe_cbor_c14n_1_289b entre catálogo ADR e corpus CBOR deve falhar fechado"
+    );
+
+    // Negativo 7: remoção de go_test_id em qualquer cenário PL-T001..PL-T016 deve falhar fechado.
+    let mut missing_go_id = interop_contract.clone();
+    missing_go_id["x-aos-contract"]["adversarial_scenarios"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("go_test_id");
+    assert!(
+        validate_polyglot_f0_ssot_cross_artifact_parity(
+            &missing_go_id,
+            &baseline_status,
+            &golden_vectors,
+            &cbor_corpus,
+            &reconciliation_md,
+            &adr_md,
+        )
+        .is_err(),
+        "remoção de go_test_id em PL-T001 deve falhar fechado no SSOT"
     );
 }
 
@@ -11112,14 +11239,14 @@ fn validate_ucf_semantic_arbitration_epistemic_locks(
     }
 
     if psdl_schema.pointer("/x-aos-contract/deferred_fragments/range")
-        != Some(&json!("PSDL-T001..T084"))
+        != Some(&json!("PSDL-T001..T139"))
         || psdl_schema.pointer("/x-aos-contract/deferred_fragments/range")
             != arch.pointer("/reconciled_fixture_coverage/range")
         || psdl_schema.pointer("/x-aos-contract/deferred_fragments/status")
             != Some(&json!("EXECUTED_VERIFIED_IN_CI"))
     {
         return Err(
-            "ARKHE-OS-PSDL-SCHEMA-v0.1 deve declarar deferred_fragments.status=EXECUTED_VERIFIED_IN_CI para PSDL-T001..T084 em paridade com reconciled_fixture_coverage.range"
+            "ARKHE-OS-PSDL-SCHEMA-v0.1 deve declarar deferred_fragments.status=EXECUTED_VERIFIED_IN_CI para PSDL-T001..T139 em paridade com reconciled_fixture_coverage.range"
                 .into(),
         );
     }
@@ -11245,9 +11372,9 @@ fn validate_ucf_semantic_arbitration_epistemic_locks(
         .get("positive_psds")
         .and_then(Value::as_array)
         .ok_or_else(|| "positive_psds ausente em ARKHE-OS-PSDL-FIXTURES-v0.1.json".to_string())?;
-    if positives.len() != 84 {
+    if positives.len() != 139 {
         return Err(format!(
-            "esperadas 84 PSDs positivas (PSDL-T001..T084), obtidas {}",
+            "esperadas 139 PSDs positivas (PSDL-T001..T139), obtidas {}",
             positives.len()
         ));
     }

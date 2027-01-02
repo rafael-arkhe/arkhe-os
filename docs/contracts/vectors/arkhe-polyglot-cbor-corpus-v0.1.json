@@ -247,6 +247,60 @@
       "cbor_hex": "a101f5",
       "byte_length": 3,
       "schema_check": "require_int_field_1"
+    },
+    {
+      "id": "POLY-CBOR-N012",
+      "profile": "ARKHE-CBOR-C14N-1",
+      "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
+      "description": "String UTF-8 contendo BOM (U+FEFF) proibido por ADR-ARKHE-POLYGLOT-C14N-001",
+      "expected_error": "ERR_CBOR_NON_NFC_UTF8",
+      "cbor_hex": "63efbbbf",
+      "byte_length": 4
+    },
+    {
+      "id": "POLY-CBOR-N013",
+      "profile": "ARKHE-CBOR-C14N-1",
+      "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
+      "description": "String UTF-8 com singleton não-NFC U+212B (ANGSTROM SIGN -> U+00C5)",
+      "expected_error": "ERR_CBOR_NON_NFC_UTF8",
+      "cbor_hex": "63e284ab",
+      "byte_length": 4
+    },
+    {
+      "id": "POLY-CBOR-N014",
+      "profile": "ARKHE-CBOR-C14N-1",
+      "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
+      "description": "String UTF-8 com singleton não-NFC U+2126 (OHM SIGN -> U+03A9)",
+      "expected_error": "ERR_CBOR_NON_NFC_UTF8",
+      "cbor_hex": "63e284a6",
+      "byte_length": 4
+    },
+    {
+      "id": "POLY-CBOR-N015",
+      "profile": "ARKHE-CBOR-C14N-1",
+      "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
+      "description": "String UTF-8 fora de Unicode 18.0.0 NFC fora do conjunto latino mínimo ('o\\u0304' -> U+014D)",
+      "expected_error": "ERR_CBOR_NON_NFC_UTF8",
+      "cbor_hex": "636fcc84",
+      "byte_length": 4
+    },
+    {
+      "id": "POLY-CBOR-N016",
+      "profile": "ARKHE-CBOR-C14N-1",
+      "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
+      "description": "String UTF-8 fora de Unicode 18.0.0 NFC fora do conjunto latino mínimo ('n\\u0301' -> U+0144)",
+      "expected_error": "ERR_CBOR_NON_NFC_UTF8",
+      "cbor_hex": "636ecc81",
+      "byte_length": 4
+    },
+    {
+      "id": "POLY-CBOR-N017",
+      "profile": "ARKHE-CBOR-C14N-1",
+      "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
+      "description": "String UTF-8 com Hangul Jamo NFD ('\\u1100\\u1161' -> U+AC00)",
+      "expected_error": "ERR_CBOR_NON_NFC_UTF8",
+      "cbor_hex": "66e18480e185a1",
+      "byte_length": 7
     }
   ],
   "golden_vectors": {

@@ -547,6 +547,72 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
                         f"{payload['violations']!r}",
                     )
 
+    def test_all_26_sha256_fields_reject_trailing_newline_under_draft202012_validator(
+        self,
+    ) -> None:
+        validator_cls = verifier.Draft202012Validator
+        self.assertIsNotNone(
+            validator_cls,
+            "jsonschema.Draft202012Validator é obrigatório para a guarda anti-regressão sha256",
+        )
+        valid_digest = "sha256:" + ("a" * 64)
+        trailing_newline_digest = valid_digest + "\n"
+        short_digest = "sha256:" + ("a" * 63)
+        long_digest = "sha256:" + ("a" * 65)
+
+        discovered: list[tuple[str, str, dict[str, object]]] = []
+
+        def collect(node: object, schema_rel: str, path: str) -> None:
+            if isinstance(node, dict):
+                if node.get("pattern") == "^sha256:[0-9a-f]{64}$":
+                    discovered.append((schema_rel, path, node))
+                for key, sub in node.items():
+                    collect(sub, schema_rel, f"{path}.{key}")
+            elif isinstance(node, list):
+                for idx, item in enumerate(node):
+                    collect(item, schema_rel, f"{path}[{idx}]")
+
+        for schema_rel in verifier.EXPECTED_AGI_GO_SCHEMAS:
+            doc = json.loads((REPO_ROOT / schema_rel).read_text(encoding="utf-8"))
+            collect(doc, schema_rel, "$")
+
+        self.assertEqual(
+            len(discovered),
+            26,
+            f"esperados exatamente 26 campos ^sha256:[0-9a-f]{{64}}$ nos 8 schemas AGI-GO, "
+            f"encontrados {len(discovered)}",
+        )
+
+        for schema_rel, field_path, field_schema in discovered:
+            with self.subTest(schema=schema_rel, field=field_path):
+                self.assertEqual(
+                    field_schema.get("minLength"),
+                    71,
+                    f"{schema_rel} ({field_path}): minLength deve ser 71",
+                )
+                self.assertEqual(
+                    field_schema.get("maxLength"),
+                    71,
+                    f"{schema_rel} ({field_path}): maxLength deve ser 71",
+                )
+                validator = validator_cls(field_schema)
+                self.assertTrue(
+                    validator.is_valid(valid_digest),
+                    f"{schema_rel} ({field_path}): digest canônico de 71 chars deve ser aceito",
+                )
+                self.assertFalse(
+                    validator.is_valid(trailing_newline_digest),
+                    f"{schema_rel} ({field_path}): digest com '\\n' final deve ser rejeitado",
+                )
+                self.assertFalse(
+                    validator.is_valid(short_digest),
+                    f"{schema_rel} ({field_path}): digest curto (70 chars) deve ser rejeitado",
+                )
+                self.assertFalse(
+                    validator.is_valid(long_digest),
+                    f"{schema_rel} ({field_path}): digest longo (72 chars) deve ser rejeitado",
+                )
+
     def test_contracts_guard_workflow_wires_verifier_and_unittest_suite(self) -> None:
         workflow = WORKFLOW_PATH.read_text(encoding="utf-8")
         for required_token in (

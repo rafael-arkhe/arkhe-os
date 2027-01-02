@@ -350,8 +350,11 @@ def _make_profile_controls(profile_id: str) -> dict[str, Any]:
                     "classical_jws_post_cutoff_allowed": False,
                     "disallowed_post_cutoff_jws_families": ["RS*", "ES*", "PS*"],
                 },
+                "a2a_pqc_target_algorithm": "ML-DSA-65",
                 "mcp_client_blind_retry_forbidden": True,
                 "mcp_client_retry_requires_idempotency_key": True,
+                "mcp_retry_policy_lock": "K_IDEM_AND_NO_BLIND_RETRY",
+                "guarded_surfaces": ["crewai.a2a", "crewai.mcp"],
                 "global_schema_cache_isolation_required": True,
                 "shared_mcp_schema_cache_ttl_bypass_allowed": False,
                 "required_mediation_components": [
@@ -366,6 +369,8 @@ def _make_profile_controls(profile_id: str) -> dict[str, Any]:
             "browser_use_controls": {
                 "egress_containment_contract": "AOS-NET-CONTAINMENT-001",
                 "safe_egress_resolver_required": True,
+                "egress_resolver_component": "SafeEgressResolver",
+                "unmediated_cdp_or_cloud_egress_allowed": False,
                 "domain_rules_sufficient_as_boundary": False,
                 "documented_domain_rule_limitations": [
                     "subresources_iframes_data_blob",
@@ -651,6 +656,10 @@ def test_readonly_contract_refs_match_real_files_in_repo() -> None:
 def test_valid_records_for_all_ten_profiles_and_revocation_models() -> None:
     """Aceita registros conformes para todos os 10 perfis (Lotes 1, 2 e 3) em todos os modelos."""
     schema = validate_contract_metadata(REPO_ROOT)
+    _require(
+        len(EXPECTED_ALL_PROFILES) == 10,
+        f"FAIL_CLOSED: esperados 10 perfis ativos, obtido {len(EXPECTED_ALL_PROFILES)}",
+    )
     for profile_id in EXPECTED_ALL_PROFILES:
         for model_id in EXPECTED_ACCEPTED_REVOCATION_MODELS:
             record = _make_valid_record(profile_id=profile_id, model_id=model_id)
@@ -703,6 +712,15 @@ def test_batch_and_category_cross_mismatches_rejected_fail_closed() -> None:
     unknown_profile = _make_valid_record(profile_id="PYDANTIC_AI")
     unknown_profile["runtime_profile"]["profile_id"] = "UNKNOWN_RUNTIME"
     _assert_rejected(schema, "unknown_profile_id", unknown_profile)
+
+    crewai_wrong_batch = _make_valid_record(profile_id="CREWAI")
+    crewai_wrong_batch["subordination_batch"] = "LOTE_1_EXECUTION_ENCLAVE"
+    crewai_wrong_batch["runtime_profile"]["subordination_batch"] = "LOTE_1_EXECUTION_ENCLAVE"
+    _assert_rejected(schema, "crewai_profile_with_lote1_batch", crewai_wrong_batch)
+
+    browser_use_wrong_category = _make_valid_record(profile_id="BROWSER_USE")
+    browser_use_wrong_category["runtime_profile"]["runtime_category"] = "EXECUTION_ENCLAVE"
+    _assert_rejected(schema, "browser_use_profile_with_wrong_category", browser_use_wrong_category)
 
 
 def test_ersc_i01_i02_authority_subordination_and_pre_effect_mediation_fail_closed() -> None:
@@ -1166,6 +1184,12 @@ def test_ersc_lote3_crewai_and_browser_use_positive_and_negative_vectors() -> No
             ].__setitem__("classical_jws_post_cutoff_allowed", True),
         ),
         (
+            "crewai_a2a_pqc_algorithm_downgraded_ed25519",
+            lambda d: d["profile_specific_controls"]["crewai_controls"].__setitem__(
+                "a2a_pqc_target_algorithm", "Ed25519"
+            ),
+        ),
+        (
             "crewai_pqc_cutoff_date_tampered",
             lambda d: d["profile_specific_controls"]["crewai_controls"][
                 "a2a_pqc_policy_ref"
@@ -1199,6 +1223,24 @@ def test_ersc_lote3_crewai_and_browser_use_positive_and_negative_vectors() -> No
             "crewai_mcp_client_retry_without_k_idem",
             lambda d: d["profile_specific_controls"]["crewai_controls"].__setitem__(
                 "mcp_client_retry_requires_idempotency_key", False
+            ),
+        ),
+        (
+            "crewai_mcp_retry_policy_lock_tampered",
+            lambda d: d["profile_specific_controls"]["crewai_controls"].__setitem__(
+                "mcp_retry_policy_lock", "BLIND_RETRY_ALLOWED"
+            ),
+        ),
+        (
+            "crewai_missing_guarded_surface_mcp",
+            lambda d: d["profile_specific_controls"]["crewai_controls"].__setitem__(
+                "guarded_surfaces", ["crewai.a2a"]
+            ),
+        ),
+        (
+            "crewai_unknown_extra_property_injected",
+            lambda d: d["profile_specific_controls"]["crewai_controls"].__setitem__(
+                "undeclared_crewai_field", True
             ),
         ),
         (
@@ -1264,6 +1306,18 @@ def test_ersc_lote3_crewai_and_browser_use_positive_and_negative_vectors() -> No
             "browser_use_safe_egress_resolver_false",
             lambda d: d["profile_specific_controls"]["browser_use_controls"].__setitem__(
                 "safe_egress_resolver_required", False
+            ),
+        ),
+        (
+            "browser_use_egress_resolver_component_tampered",
+            lambda d: d["profile_specific_controls"]["browser_use_controls"].__setitem__(
+                "egress_resolver_component", "DefaultSystemResolver"
+            ),
+        ),
+        (
+            "browser_use_unmediated_cdp_or_cloud_egress_true",
+            lambda d: d["profile_specific_controls"]["browser_use_controls"].__setitem__(
+                "unmediated_cdp_or_cloud_egress_allowed", True
             ),
         ),
         (

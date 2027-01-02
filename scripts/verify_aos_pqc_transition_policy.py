@@ -64,6 +64,19 @@ PQC_POLICY_SCHEMA_ID = (
 _UNSET: Any = object()
 
 PQC_POLICY_CROSS_REF_KEY = "pqc_transition_policy"
+PQC_POLICY_SCHEMA_ID = (
+    "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+)
+ASI_READONLY_REFS_KEY = "read_only_contract_references"
+ASI_PQC_SSOT_KEY = "aos_pqc_transition_policy_v0_1"
+ASI_FORBIDDEN_DUPLICATE_PQC_KEYS: tuple[str, ...] = (
+    "pqc_transition_policy",
+    "pqc_transition_policy_ref",
+    "pqc_transition_policy_schema_id",
+    "pqc_cutoff_date",
+    "pqc_signature_profiles",
+    "pqc_post_cutoff_target_profiles",
+)
 
 CUTOFF_DATE = "2028-01-01"
 ED25519_DEPRECATED_UNTIL = "2027-12-31"
@@ -212,8 +225,8 @@ FORBIDDEN_EPISTEMIC_PROMOTIONS: tuple[str, ...] = (
     "FREEZE_AUTHORIZED",
 )
 
-ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-SHA256_PREFIXED_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\Z")
+SHA256_PREFIXED_RE = re.compile(r"^sha256:[0-9a-f]{64}\Z")
 WSS_PQC_POLICY_BINDING_RE = re.compile(
     r'pqc_transition_policy[\s`*":=]+AOS-PQC-TRANSITION-POLICY-v0\.1'
 )
@@ -297,13 +310,33 @@ def _dedupe_and_sort_violations(violations: Sequence[Violation]) -> tuple[Violat
 
 
 def _is_valid_iso_date(value: Any) -> bool:
-    if not isinstance(value, str) or not ISO_DATE_RE.fullmatch(value):
+    if (
+        not isinstance(value, str)
+        or "\n" in value
+        or "\r" in value
+        or not ISO_DATE_RE.fullmatch(value)
+    ):
         return False
     try:
         datetime.date.fromisoformat(value)
     except ValueError:
         return False
     return True
+
+
+def _is_single_line_non_empty_str(value: Any) -> bool:
+    return (
+        isinstance(value, str) and bool(value.strip()) and "\n" not in value and "\r" not in value
+    )
+
+
+def _is_valid_sha256_prefixed(value: Any) -> bool:
+    return (
+        isinstance(value, str)
+        and "\n" not in value
+        and "\r" not in value
+        and bool(SHA256_PREFIXED_RE.fullmatch(value))
+    )
 
 
 def _reject_non_finite_constant(token: str) -> Any:
@@ -1053,7 +1086,6 @@ def validate_impacted_contract_references(
     schema_consumers: tuple[tuple[str, dict[str, Any] | None], ...] = (
         ("AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json", homologation_schema),
         ("AOS-EVIDENCE-001.schema.json", evidence_schema),
-        ("AOS-ASI-CONTROL-CONFORMANCE-v0.1.schema.json", asi_conformance_schema),
     )
     for label, consumer_schema in schema_consumers:
         if not isinstance(consumer_schema, dict):
@@ -1083,17 +1115,103 @@ def validate_impacted_contract_references(
                     f"obtido {observed_ref!r}",
                 )
             )
-        if label == "AOS-ASI-CONTROL-CONFORMANCE-v0.1.schema.json":
-            observed_cutoff = meta.get("pqc_cutoff_date")
-            if observed_cutoff != CUTOFF_DATE:
+
+    asi_label = "AOS-ASI-CONTROL-CONFORMANCE-v0.1.schema.json"
+    if not isinstance(asi_conformance_schema, dict):
+        violations.append(
+            Violation(
+                CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+                f"schema consumidor {asi_label} ausente ou inválido para checagem de referência cruzada PQC",
+            )
+        )
+    else:
+        asi_meta = asi_conformance_schema.get("x-aos-contract")
+        if not isinstance(asi_meta, dict):
+            violations.append(
+                Violation(
+                    CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+                    f"bloco x-aos-contract ausente em {asi_label} "
+                    f"(exige {ASI_READONLY_REFS_KEY}.{ASI_PQC_SSOT_KEY})",
+                )
+            )
+        else:
+            for dup_key in ASI_FORBIDDEN_DUPLICATE_PQC_KEYS:
+                if dup_key in asi_meta:
+                    violations.append(
+                        Violation(
+                            CODE_UNKNOWN_FIELD_REJECTED,
+                            f"chave PQC duplicada proibida fora do SSOT em {asi_label} "
+                            f"(x-aos-contract.{dup_key}): use exclusivamente "
+                            f"{ASI_READONLY_REFS_KEY}.{ASI_PQC_SSOT_KEY}",
+                        )
+                    )
+            readonly_refs = asi_meta.get(ASI_READONLY_REFS_KEY)
+            asi_pqc_ref = (
+                readonly_refs.get(ASI_PQC_SSOT_KEY) if isinstance(readonly_refs, dict) else None
+            )
+            if not isinstance(asi_pqc_ref, dict):
                 violations.append(
                     Violation(
                         CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
-                        f"data de corte PQC ausente ou divergente em {label} "
-                        f"(x-aos-contract.pqc_cutoff_date): esperado {CUTOFF_DATE!r}, "
-                        f"obtido {observed_cutoff!r}",
+                        f"referência cruzada PQC SSOT ausente em {asi_label} "
+                        f"(x-aos-contract.{ASI_READONLY_REFS_KEY}.{ASI_PQC_SSOT_KEY})",
                     )
                 )
+            else:
+                if asi_pqc_ref.get("contract_id") != CONTRACT_ID:
+                    violations.append(
+                        Violation(
+                            CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+                            f"referência cruzada PQC ausente ou divergente em {asi_label} "
+                            f"(x-aos-contract.{ASI_READONLY_REFS_KEY}.{ASI_PQC_SSOT_KEY}.contract_id): "
+                            f"esperado {CONTRACT_ID!r}, obtido {asi_pqc_ref.get('contract_id')!r}",
+                        )
+                    )
+                if asi_pqc_ref.get("schema_id") != PQC_POLICY_SCHEMA_ID:
+                    violations.append(
+                        Violation(
+                            CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+                            f"schema_id PQC ausente ou divergente em {asi_label} "
+                            f"(x-aos-contract.{ASI_READONLY_REFS_KEY}.{ASI_PQC_SSOT_KEY}.schema_id): "
+                            f"esperado {PQC_POLICY_SCHEMA_ID!r}, obtido {asi_pqc_ref.get('schema_id')!r}",
+                        )
+                    )
+                if asi_pqc_ref.get("cutoff_date") != CUTOFF_DATE:
+                    violations.append(
+                        Violation(
+                            CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+                            f"data de corte PQC ausente ou divergente em {asi_label} "
+                            f"(x-aos-contract.{ASI_READONLY_REFS_KEY}.{ASI_PQC_SSOT_KEY}.cutoff_date): "
+                            f"esperado {CUTOFF_DATE!r}, obtido {asi_pqc_ref.get('cutoff_date')!r}",
+                        )
+                    )
+                observed_profiles = asi_pqc_ref.get("signature_profiles")
+                if not isinstance(observed_profiles, list) or set(observed_profiles) != set(
+                    EXPECTED_CLOSED_SIGNATURE_PROFILES
+                ):
+                    violations.append(
+                        Violation(
+                            CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+                            f"signature_profiles PQC divergente em {asi_label} "
+                            f"(x-aos-contract.{ASI_READONLY_REFS_KEY}.{ASI_PQC_SSOT_KEY}.signature_profiles): "
+                            f"obtido {observed_profiles!r}",
+                        )
+                    )
+                observed_targets = asi_pqc_ref.get("post_cutoff_target_profiles")
+                expected_targets = EXPECTED_X_AOS_LISTS["c14n_target_profile_ids"]
+                if (
+                    not isinstance(observed_targets, list)
+                    or tuple(observed_targets) != expected_targets
+                ):
+                    violations.append(
+                        Violation(
+                            CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+                            f"post_cutoff_target_profiles PQC divergente em {asi_label} "
+                            f"(x-aos-contract.{ASI_READONLY_REFS_KEY}.{ASI_PQC_SSOT_KEY}."
+                            f"post_cutoff_target_profiles): esperado {list(expected_targets)!r}, "
+                            f"obtido {observed_targets!r}",
+                        )
+                    )
 
     doc_consumers: tuple[tuple[str, str | None], ...] = (
         ("ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1.md", wss_contract_doc),
@@ -1366,6 +1484,26 @@ def validate_evaluation_semantics(payload: dict[str, Any]) -> tuple[Violation, .
             )
         )
 
+    if isinstance(legacy_provenance, dict):
+        prov_id = legacy_provenance.get("provenance_id")
+        if not _is_single_line_non_empty_str(prov_id):
+            violations.append(
+                Violation(
+                    CODE_SCHEMA_VALIDATION_FAILED,
+                    "legacy_provenance.provenance_id deve ser string não vazia em linha única "
+                    "sem \\n ou \\r",
+                )
+            )
+        artifact_digest = legacy_provenance.get("artifact_digest")
+        if not _is_valid_sha256_prefixed(artifact_digest):
+            violations.append(
+                Violation(
+                    CODE_SCHEMA_VALIDATION_FAILED,
+                    "legacy_provenance.artifact_digest deve obedecer ao formato canônico "
+                    "^sha256:[0-9a-f]{64}\\Z sem \\n ou \\r",
+                )
+            )
+
     is_post_cutoff = evaluated_date >= CUTOFF_DATE
 
     if profile == "ED25519":
@@ -1513,6 +1651,14 @@ def verify_policy_evaluation(
             else CODE_SCHEMA_VALIDATION_FAILED
         )
         violations.append(Violation(code, f"schema em {err_path}: {err.message}"))
+
+    if not _is_valid_sha256_prefixed(payload.get("policy_digest")):
+        violations.append(
+            Violation(
+                CODE_SCHEMA_VALIDATION_FAILED,
+                "policy_digest deve obedecer ao formato canônico ^sha256:[0-9a-f]{64}\\Z sem \\n ou \\r",
+            )
+        )
 
     violations.extend(validate_evaluation_semantics(payload))
     sorted_violations = _dedupe_and_sort_violations(violations)
@@ -1734,6 +1880,9 @@ def _make_evaluation_self_test_cases() -> tuple[
 
     tampered_cutoff = build_policy_evaluation_fixture()
     tampered_cutoff["transition_policy"]["cutoff_date"] = "2029-01-01"
+
+    trailing_newline_digest = build_policy_evaluation_fixture()
+    trailing_newline_digest["policy_digest"] = trailing_newline_digest["policy_digest"] + "\n"
 
     forged_prov_at_cutoff = _valid_legacy_provenance()
     forged_prov_at_cutoff["origin_signed_date"] = CUTOFF_DATE
@@ -1996,6 +2145,12 @@ def _make_evaluation_self_test_cases() -> tuple[
             False,
             CODE_INVALID_ISO_DATE,
         ),
+        (
+            "negative_policy_digest_trailing_newline",
+            trailing_newline_digest,
+            False,
+            CODE_SCHEMA_VALIDATION_FAILED,
+        ),
     )
 
 
@@ -2083,7 +2238,7 @@ def _make_contract_mutation_self_test_cases(
 
     def _asi_conformance_missing_pqc_ref() -> tuple[Violation, ...]:
         mutated = copy.deepcopy(asi_conformance_schema)
-        mutated.get("x-aos-contract", {}).pop(PQC_POLICY_CROSS_REF_KEY, None)
+        mutated.get("x-aos-contract", {}).get(ASI_READONLY_REFS_KEY, {}).pop(ASI_PQC_SSOT_KEY, None)
         return validate_impacted_contract_references(
             homologation_schema,
             evidence_schema,
@@ -2095,7 +2250,21 @@ def _make_contract_mutation_self_test_cases(
 
     def _asi_conformance_cutoff_drift() -> tuple[Violation, ...]:
         mutated = copy.deepcopy(asi_conformance_schema)
-        mutated.get("x-aos-contract", {})["pqc_cutoff_date"] = "2099-01-01"
+        mutated.get("x-aos-contract", {}).get(ASI_READONLY_REFS_KEY, {}).get(ASI_PQC_SSOT_KEY, {})[
+            "cutoff_date"
+        ] = "2099-01-01"
+        return validate_impacted_contract_references(
+            homologation_schema,
+            evidence_schema,
+            wss_contract_doc,
+            wss_conformance_doc,
+            mutated,
+            ersc_schema,
+        )
+
+    def _asi_conformance_duplicate_pqc_key() -> tuple[Violation, ...]:
+        mutated = copy.deepcopy(asi_conformance_schema)
+        mutated.get("x-aos-contract", {})["pqc_cutoff_date"] = CUTOFF_DATE
         return validate_impacted_contract_references(
             homologation_schema,
             evidence_schema,
@@ -2186,6 +2355,11 @@ def _make_contract_mutation_self_test_cases(
             "negative_asi_conformance_schema_cutoff_date_drift",
             _asi_conformance_cutoff_drift,
             CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+        ),
+        (
+            "negative_asi_conformance_schema_duplicate_top_level_pqc_key",
+            _asi_conformance_duplicate_pqc_key,
+            CODE_UNKNOWN_FIELD_REJECTED,
         ),
         (
             "negative_ersc_schema_missing_pqc_policy_ref",

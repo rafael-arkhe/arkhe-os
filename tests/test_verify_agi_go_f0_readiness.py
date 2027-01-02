@@ -157,8 +157,11 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
         summary = payload["self_test_summary"]
         self.assertTrue(summary["baseline_verified"])
         self.assertEqual(summary["cases_failed"], 0)
-        self.assertEqual(summary["cases_total"], 20)
+        self.assertEqual(summary["cases_total"], 22)
         self.assertEqual(summary["cases_passed"], summary["cases_total"])
+        case_ids = {item["case_id"]: item["passed"] for item in summary["cases"]}
+        self.assertTrue(case_ids.get("reject_schema_disallowed_line_break"))
+        self.assertTrue(case_ids.get("reject_matrix_disallowed_line_break_key"))
 
     def test_rejects_missing_and_extra_agi_go_schema(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -626,6 +629,76 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
                         any(expected_msg_fragment in v["message"] for v in payload["violations"]),
                         f"fragmento esperado {expected_msg_fragment!r} ausente em "
                         f"{payload['violations']!r}",
+                    )
+
+    def test_rejects_disallowed_line_breaks_in_schemas_matrix_and_keys(self) -> None:
+        # 1. Verificação direta do helper recursivo `_find_disallowed_line_break_paths`.
+        self.assertEqual(
+            verifier._find_disallowed_line_break_paths(
+                {
+                    "previous_artifact_digest": "sha256:" + ("a" * 64),
+                    "nested": [{"lineage_digest": "sha256:" + ("b" * 64)}],
+                }
+            ),
+            [],
+        )
+        direct_hits = verifier._find_disallowed_line_break_paths(
+            {
+                "previous_artifact_digest": "sha256:" + ("a" * 64) + "\n",
+                "nested": [{"lineage_digest": "sha256:" + ("b" * 64) + "\r\n"}],
+                "bad\rkey": "value",
+            }
+        )
+        self.assertIn("$.previous_artifact_digest", direct_hits)
+        self.assertIn("$.nested[0].lineage_digest", direct_hits)
+        self.assertIn("$.key['bad\\rkey']", direct_hits)
+
+        # 2. Verificação CLI fail-closed sob `python3 -O` para schemas, matriz e refs AOS.
+        def mutate_change_approval_value_lf(tmp_root: Path) -> None:
+            schema_path = tmp_root / "docs/contracts/AGI-GO-CHANGE-APPROVAL-001.schema.json"
+            doc = json.loads(schema_path.read_text(encoding="utf-8"))
+            doc["properties"]["previous_artifact_digest"]["description"] += "\n"
+            schema_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        def mutate_identity_lineage_value_crlf(tmp_root: Path) -> None:
+            schema_path = tmp_root / "docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json"
+            doc = json.loads(schema_path.read_text(encoding="utf-8"))
+            doc["properties"]["lineage_digest"]["description"] += "\r\n"
+            schema_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        def mutate_matrix_key_lf(tmp_root: Path) -> None:
+            matrix_path = tmp_root / verifier.ADVERSARIAL_MATRIX_REL
+            doc = json.loads(matrix_path.read_text(encoding="utf-8"))
+            doc["extra\nkey"] = "forbidden"
+            matrix_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        def mutate_aos_ref_schema_key_cr(tmp_root: Path) -> None:
+            aos_path = tmp_root / "docs/contracts/AOS-AUTH-001.schema.json"
+            doc = json.loads(aos_path.read_text(encoding="utf-8"))
+            doc["bad\rkey"] = "forbidden"
+            aos_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        cases = (
+            ("change_approval_value_lf", mutate_change_approval_value_lf),
+            ("identity_lineage_value_crlf", mutate_identity_lineage_value_crlf),
+            ("matrix_key_lf", mutate_matrix_key_lf),
+            ("aos_ref_schema_key_cr", mutate_aos_ref_schema_key_cr),
+        )
+        for label, mutator in cases:
+            with self.subTest(case=label):
+                with tempfile.TemporaryDirectory() as tmp_dir:
+                    tmp_root = self._stage_clean_workspace(tmp_dir)
+                    mutator(tmp_root)
+                    proc = _run_cli_optimized("--repo-root", str(tmp_root), "--json")
+                    self.assertEqual(proc.returncode, 1, proc.stderr)
+                    payload = json.loads(proc.stdout)
+                    self.assertFalse(payload["passed"])
+                    self.assertEqual(payload["status"], "REJECTED_FAIL_CLOSED")
+                    codes = {v["code"] for v in payload["violations"]}
+                    self.assertIn("SCHEMA_VALIDATION_FAILED", codes)
+                    self.assertTrue(
+                        any("quebra de linha" in v["message"] for v in payload["violations"]),
+                        f"mensagem de quebra de linha ausente em {payload['violations']!r}",
                     )
 
     def test_contracts_guard_workflow_wires_verifier_and_unittest_suite(self) -> None:

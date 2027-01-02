@@ -107,7 +107,10 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
         self.assertEqual(semantic_check["details"]["verified_invariants_count"], 12)
         self.assertEqual(semantic_check["details"]["verified_threats_count"], 20)
         self.assertEqual(semantic_check["details"]["verified_logical_contracts_count"], 18)
-        self.assertEqual(semantic_check["details"]["schema_logical_contracts_covered_count"], 18)
+        self.assertEqual(
+            semantic_check["details"]["verified_schema_logical_contracts_union_count"], 18
+        )
+        self.assertEqual(semantic_check["details"]["verified_schema_substrate_count"], 8)
         self.assertEqual(semantic_check["details"]["aaca_mapping_mode"], "READ_ONLY")
         self.assertEqual(semantic_check["details"]["aaca_target_loop_id"], "u9d5cRrs1Gw")
         self.assertGreater(semantic_check["details"]["resolved_immutable_refs_count"], 0)
@@ -154,7 +157,7 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
         summary = payload["self_test_summary"]
         self.assertTrue(summary["baseline_verified"])
         self.assertEqual(summary["cases_failed"], 0)
-        self.assertEqual(summary["cases_total"], 14)
+        self.assertEqual(summary["cases_total"], 16)
         self.assertEqual(summary["cases_passed"], summary["cases_total"])
 
     def test_rejects_missing_and_extra_agi_go_schema(self) -> None:
@@ -367,10 +370,7 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
         def mutate_epistemic_label_enum(tmp_root: Path) -> None:
             schema_path = tmp_root / verifier.EVIDENCE_REPLAY_SCHEMA_REL
             doc = json.loads(schema_path.read_text(encoding="utf-8"))
-            doc["properties"]["epistemic_label"]["enum"] = [
-                "SPECIFIED_DRAFT" if item == "SPECIFIED" else item
-                for item in doc["properties"]["epistemic_label"]["enum"]
-            ]
+            doc["properties"]["epistemic_label"]["enum"][1] = "SPECIFIED_DRAFT"
             schema_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
 
         def mutate_epistemic_label_aaca_vocabulary_mix(tmp_root: Path) -> None:
@@ -387,7 +387,7 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
             doc["x-aos-contract"]["aaca_epistemic_mapping"]["target_loop_id"] = "tamperedLoopId"
             schema_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
 
-        def mutate_aaca_mapping_missing(tmp_root: Path) -> None:
+        def mutate_missing_aaca_mapping(tmp_root: Path) -> None:
             schema_path = tmp_root / verifier.EVIDENCE_REPLAY_SCHEMA_REL
             doc = json.loads(schema_path.read_text(encoding="utf-8"))
             del doc["x-aos-contract"]["aaca_epistemic_mapping"]
@@ -411,7 +411,7 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
             doc["epistemic_ladder"] = list(reversed(doc["epistemic_ladder"]))
             matrix_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
 
-        def mutate_drop_effect_outcome_logical_contract(tmp_root: Path) -> None:
+        def mutate_schema_logical_contracts_missing_effect_outcome(tmp_root: Path) -> None:
             schema_path = tmp_root / verifier.DURABLE_EXECUTION_SCHEMA_REL
             doc = json.loads(schema_path.read_text(encoding="utf-8"))
             doc["x-aos-contract"]["logical_contracts"] = [
@@ -421,11 +421,44 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
             ]
             schema_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
 
-        def mutate_unregistered_schema_logical_contract(tmp_root: Path) -> None:
-            schema_path = tmp_root / verifier.EXPECTED_AGI_GO_SCHEMAS[2]
+        def mutate_schema_logical_contracts_empty_list(tmp_root: Path) -> None:
+            schema_path = tmp_root / "docs/contracts/AGI-GO-CONTAINMENT-SIGNAL-001.schema.json"
+            doc = json.loads(schema_path.read_text(encoding="utf-8"))
+            doc["x-aos-contract"]["logical_contracts"] = []
+            schema_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        def mutate_schema_logical_contracts_unregistered_entry(tmp_root: Path) -> None:
+            schema_path = tmp_root / "docs/contracts/AGI-GO-CONTAINMENT-SIGNAL-001.schema.json"
             doc = json.loads(schema_path.read_text(encoding="utf-8"))
             doc["x-aos-contract"]["logical_contracts"].append("UNREGISTERED_CONTRACT")
             schema_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        def mutate_schema_x_aos_substrate_drift(tmp_root: Path) -> None:
+            schema_a = tmp_root / verifier.EXPECTED_AGI_GO_SCHEMAS[0]
+            doc_a = json.loads(schema_a.read_text(encoding="utf-8"))
+            doc_a["x-aos-contract"]["substrate"] = "NON-CANONICAL-SUBSTRATE"
+            schema_a.write_text(json.dumps(doc_a, indent=2), encoding="utf-8")
+
+            schema_b = tmp_root / verifier.EXPECTED_AGI_GO_SCHEMAS[1]
+            doc_b = json.loads(schema_b.read_text(encoding="utf-8"))
+            doc_b["x-aos-contract"].pop("substrate", None)
+            schema_b.write_text(json.dumps(doc_b, indent=2), encoding="utf-8")
+
+        def mutate_non_canonical_immutable_ref_key_and_target_mismatch(tmp_root: Path) -> None:
+            # 1) Alias curto não canônico ("auth") com URI válida de AOS-AUTH-001.
+            evidence_path = tmp_root / verifier.EVIDENCE_REPLAY_SCHEMA_REL
+            evidence_doc = json.loads(evidence_path.read_text(encoding="utf-8"))
+            refs = evidence_doc["x-aos-contract"]["immutable_contract_refs"]
+            auth_uri = refs.pop("AOS-AUTH-001")
+            refs["auth"] = auth_uri
+            evidence_path.write_text(json.dumps(evidence_doc, indent=2), encoding="utf-8")
+
+            # 2) Chave canônica AOS-AUTH-001 apontando para o $id de AOS-RECOVERY-001.
+            containment_path = tmp_root / "docs/contracts/AGI-GO-CONTAINMENT-SIGNAL-001.schema.json"
+            containment_doc = json.loads(containment_path.read_text(encoding="utf-8"))
+            containment_refs = containment_doc["x-aos-contract"]["immutable_contract_refs"]
+            containment_refs["AOS-AUTH-001"] = containment_refs["AOS-RECOVERY-001"]
+            containment_path.write_text(json.dumps(containment_doc, indent=2), encoding="utf-8")
 
         cases = (
             (
@@ -435,10 +468,10 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
                 "properties.epistemic_label.enum",
             ),
             (
-                "epistemic_label_enum_aaca_vocabulary_mix",
+                "epistemic_label_aaca_vocabulary_mix",
                 mutate_epistemic_label_aaca_vocabulary_mix,
                 "EPISTEMIC_LADDER_PARITY_VIOLATION",
-                None,
+                "properties.epistemic_label.enum",
             ),
             (
                 "aaca_mapping_mutation",
@@ -448,37 +481,55 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
             ),
             (
                 "aaca_mapping_missing",
-                mutate_aaca_mapping_missing,
+                mutate_missing_aaca_mapping,
                 "AACA_MAPPING_CONTRACT_VIOLATION",
-                None,
+                "aaca_epistemic_mapping",
             ),
             (
                 "unresolved_immutable_contract_ref",
                 mutate_unresolved_immutable_ref,
                 "IMMUTABLE_REF_UNRESOLVED",
-                None,
+                "immutable_contract_refs",
             ),
             (
                 "matrix_semantic_inventory_emptied",
                 mutate_matrix_semantic_inventory,
                 "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
-                None,
+                "epistemic_ladder",
             ),
             (
                 "schema_logical_contracts_missing_effect_outcome",
-                mutate_drop_effect_outcome_logical_contract,
-                "LOGICAL_CONTRACT_COVERAGE_VIOLATION",
+                mutate_schema_logical_contracts_missing_effect_outcome,
+                "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
                 "EFFECT_OUTCOME",
             ),
             (
+                "schema_logical_contracts_empty_list",
+                mutate_schema_logical_contracts_empty_list,
+                "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
+                "logical_contracts",
+            ),
+            (
                 "schema_logical_contracts_unregistered_entry",
-                mutate_unregistered_schema_logical_contract,
-                "LOGICAL_CONTRACT_COVERAGE_VIOLATION",
+                mutate_schema_logical_contracts_unregistered_entry,
+                "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
                 "UNREGISTERED_CONTRACT",
+            ),
+            (
+                "schema_x_aos_substrate_drift",
+                mutate_schema_x_aos_substrate_drift,
+                "SCHEMA_METADATA_MISMATCH",
+                "x-aos-contract.substrate",
+            ),
+            (
+                "non_canonical_immutable_ref_key_and_target_mismatch",
+                mutate_non_canonical_immutable_ref_key_and_target_mismatch,
+                "IMMUTABLE_REF_UNRESOLVED",
+                "chave não canônica",
             ),
         )
 
-        for label, mutator, expected_code, expected_substring in cases:
+        for label, mutator, expected_code, expected_msg_fragment in cases:
             with self.subTest(case=label):
                 with tempfile.TemporaryDirectory() as tmp_dir:
                     tmp_root = self._stage_clean_workspace(tmp_dir)
@@ -490,10 +541,11 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
                     self.assertEqual(payload["status"], "REJECTED_FAIL_CLOSED")
                     codes = {v["code"] for v in payload["violations"]}
                     self.assertIn(expected_code, codes)
-                    if expected_substring is not None:
-                        self.assertTrue(
-                            any(expected_substring in v["message"] for v in payload["violations"])
-                        )
+                    self.assertTrue(
+                        any(expected_msg_fragment in v["message"] for v in payload["violations"]),
+                        f"fragmento esperado {expected_msg_fragment!r} ausente em "
+                        f"{payload['violations']!r}",
+                    )
 
     def test_contracts_guard_workflow_wires_verifier_and_unittest_suite(self) -> None:
         workflow = WORKFLOW_PATH.read_text(encoding="utf-8")

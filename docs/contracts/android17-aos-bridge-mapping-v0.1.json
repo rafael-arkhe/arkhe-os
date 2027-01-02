@@ -14,6 +14,17 @@
       "AOS-PQC-TRANSITION-POLICY-v0.1": "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
     }
   },
+  "verifier_cli": {
+    "path": "scripts/verify_android17_spt_txn_and_bridge.py",
+    "self_test_command": "python3 -O scripts/verify_android17_spt_txn_and_bridge.py --self-test --json",
+    "payload_command": "python3 -O scripts/verify_android17_spt_txn_and_bridge.py --payload <arquivo> --json",
+    "preserved_locks": [
+      "DEVICE_TARGET_NOT_SELECTED",
+      "HOMOLOGATION_NOT_ESTABLISHED",
+      "IMPLEMENTATION_NOT_AUTHORIZED",
+      "FREEZE_NOT_AUTHORIZED"
+    ]
+  },
   "aos_pqc_transition_policy_ref": {
     "target_contract": "AOS-PQC-TRANSITION-POLICY-v0.1",
     "target_schema_path": "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",

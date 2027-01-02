@@ -19,11 +19,13 @@ Valida em modo estritamente somente leitura (read-only) e fail-closed:
    duplicatas).
 4. Integridade semântica da matriz adversarial (`epistemic_ladder` canônica de 6
    estados, `invariants` `AGI-GO-I01..I12`, `threats` `AGI-GO-T01..T20`,
-   `logical_message_contracts` canônicos de 18 contratos), cobertura 18/18 de
-   `x-aos-contract.logical_contracts` nos 8 schemas (incluindo `EFFECT_OUTCOME`),
-   paridade `AGI.go ↔ AACA` em `AGI-GO-EVIDENCE-REPLAY-001.schema.json` e
-   resolução real em disco de todos os `x-aos-contract.immutable_contract_refs`
-   contra os `$id` de `docs/contracts/AOS-*.schema.json`.
+   `logical_message_contracts` canônicos de 18 contratos), paridade `AGI.go ↔ AACA`
+   em `AGI-GO-EVIDENCE-REPLAY-001.schema.json`, união completa `18/18` de
+   `x-aos-contract.logical_contracts` nos 8 schemas (sem listas vazias),
+   `x-aos-contract.substrate == "ARKHE-OS / LINUX-KERNEL-SUBSTRATE"` em todos os
+   8 schemas e resolução real em disco de chaves canônicas `AOS-*` em
+   `x-aos-contract.immutable_contract_refs` contra o `$id` alvo de
+   `docs/contracts/AOS-*.schema.json`.
 5. Emissão de saída JSON determinística (`sort_keys=True`) com `report_digest`
    canônico independente de `repo_root` e metadados de revisão independente
    (`verifier_identity != executor_identity`, `D-004`/`AGI-GO-I09`).
@@ -116,6 +118,7 @@ EXPECTED_AGI_GO_SCHEMAS: tuple[str, ...] = (
 EXPECTED_SCHEMA_X_AOS_VERSION = "1.0.0-draft"
 EXPECTED_SCHEMA_EPISTEMIC_STATUS = "SPECIFIED"
 EXPECTED_SCHEMA_IMPLEMENTATION_LOCK = "NOT_AUTHORIZED"
+EXPECTED_SCHEMA_SUBSTRATE = "ARKHE-OS / LINUX-KERNEL-SUBSTRATE"
 
 EXPECTED_MATRIX_EPISTEMIC_LOCKS: dict[str, Any] = {
     "architecture": "ARCHITECTURE_DRAFT",
@@ -1008,7 +1011,6 @@ def check_semantic_matrix_and_ref_integrity(
     """Verificação 4: integridade semântica da matriz, paridade AGI.go↔AACA e refs AOS."""
     violations: list[Violation] = []
     matrix_ladder: list[str] | None = None
-    matrix_logical_contracts: set[str] | None = None
     verified_invariants = 0
     verified_threats = 0
     verified_logical_contracts = 0
@@ -1097,7 +1099,6 @@ def check_semantic_matrix_and_ref_integrity(
                     )
                 )
             verified_logical_contracts = len(seen_contracts & expected_contracts_set)
-            matrix_logical_contracts = seen_contracts
 
     # 2. Paridade AGI.go <-> AACA em AGI-GO-EVIDENCE-REPLAY-001.schema.json.
     evidence_path = resolved_root / EVIDENCE_REPLAY_SCHEMA_REL
@@ -1176,8 +1177,10 @@ def check_semantic_matrix_and_ref_integrity(
                     )
                 )
 
-    # 3. Resolução real de x-aos-contract.immutable_contract_refs contra $id de AOS-*.schema.json.
-    aos_schema_ids: set[str] = set()
+    # 3. Guardas x-aos-contract nos 8 schemas: substrate canônico, união 18/18 de
+    #    logical_contracts (sem listas vazias) e chaves canônicas AOS-* em
+    #    immutable_contract_refs pareadas ao $id do arquivo docs/contracts/AOS-*.schema.json alvo.
+    aos_schema_ids_by_filename: dict[str, str] = {}
     contracts_dir = resolved_root / CONTRACTS_DIR_REL
     if contracts_dir.is_dir():
         for aos_path in sorted(contracts_dir.glob("AOS-*.schema.json")):
@@ -1190,14 +1193,11 @@ def check_semantic_matrix_and_ref_integrity(
                 continue
             aos_id = aos_doc.get("$id")
             if isinstance(aos_id, str) and aos_id.strip():
-                aos_schema_ids.add(aos_id.strip())
+                aos_schema_ids_by_filename[aos_path.name] = aos_id.strip()
 
-    expected_logical_union = (
-        matrix_logical_contracts
-        if matrix_logical_contracts is not None
-        else set(EXPECTED_LOGICAL_MESSAGE_CONTRACTS)
-    )
-    schema_logical_contracts_union: set[str] = set()
+    expected_logical_contracts_set = set(EXPECTED_LOGICAL_MESSAGE_CONTRACTS)
+    x_aos_logical_contracts_union: set[str] = set()
+    verified_substrate_schemas_count = 0
 
     for rel_path in EXPECTED_AGI_GO_SCHEMAS:
         full_path = resolved_root / rel_path
@@ -1208,8 +1208,25 @@ def check_semantic_matrix_and_ref_integrity(
         except AgiGoF0ReadinessError:
             continue
         meta = schema_doc.get("x-aos-contract")
-        if isinstance(meta, dict) and "logical_contracts" in meta:
-            raw_schema_logical = meta.get("logical_contracts")
+        meta_dict = meta if isinstance(meta, dict) else None
+
+        # 3a. x-aos-contract.substrate == "ARKHE-OS / LINUX-KERNEL-SUBSTRATE" em todos os 8 schemas.
+        substrate = meta_dict.get("substrate") if meta_dict is not None else None
+        if not isinstance(substrate, str) or substrate != EXPECTED_SCHEMA_SUBSTRATE:
+            violations.append(
+                Violation(
+                    "SCHEMA_METADATA_MISMATCH",
+                    f"{rel_path}: x-aos-contract.substrate deve ser "
+                    f"{EXPECTED_SCHEMA_SUBSTRATE!r}, encontrado {substrate!r}",
+                )
+            )
+        else:
+            verified_substrate_schemas_count += 1
+
+        # 3b. x-aos-contract.logical_contracts (quando declarado: lista não vazia, sem duplicatas,
+        #     apenas contratos do catálogo canônico; união global 18/18 verificada abaixo).
+        if meta_dict is not None and "logical_contracts" in meta_dict:
+            raw_schema_logical = meta_dict.get("logical_contracts")
             if (
                 not isinstance(raw_schema_logical, list)
                 or not raw_schema_logical
@@ -1217,35 +1234,36 @@ def check_semantic_matrix_and_ref_integrity(
             ):
                 violations.append(
                     Violation(
-                        "LOGICAL_CONTRACT_COVERAGE_VIOLATION",
-                        f"{rel_path}#x-aos-contract.logical_contracts deve ser lista não vazia "
-                        f"de strings não vazias, encontrado {raw_schema_logical!r}",
+                        "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
+                        f"{rel_path}: `x-aos-contract.logical_contracts` deve ser lista "
+                        "não vazia de contratos lógicos canônicos",
                     )
                 )
             else:
-                seen_in_schema: set[str] = set()
+                seen_schema_contracts: set[str] = set()
                 for contract_name in raw_schema_logical:
-                    if contract_name in seen_in_schema:
+                    if contract_name in seen_schema_contracts:
                         violations.append(
                             Violation(
-                                "LOGICAL_CONTRACT_COVERAGE_VIOLATION",
-                                f"{rel_path}#x-aos-contract.logical_contracts contém entrada "
-                                f"duplicada {contract_name!r}",
+                                "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
+                                f"{rel_path}: contrato lógico duplicado em "
+                                f"`x-aos-contract.logical_contracts`: {contract_name!r}",
                             )
                         )
-                    seen_in_schema.add(contract_name)
-                    if contract_name not in expected_logical_union:
+                    seen_schema_contracts.add(contract_name)
+                    if contract_name not in expected_logical_contracts_set:
                         violations.append(
                             Violation(
-                                "LOGICAL_CONTRACT_COVERAGE_VIOLATION",
-                                f"{rel_path}#x-aos-contract.logical_contracts contém contrato "
-                                f"lógico {contract_name!r} ausente de "
-                                "matrix.logical_message_contracts",
+                                "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
+                                f"{rel_path}: contrato lógico {contract_name!r} em "
+                                "`x-aos-contract.logical_contracts` ausente de "
+                                "`matrix.logical_message_contracts`",
                             )
                         )
-                    schema_logical_contracts_union.add(contract_name)
+                    x_aos_logical_contracts_union.add(contract_name)
 
-        refs = meta.get("immutable_contract_refs") if isinstance(meta, dict) else None
+        # 3c. Chaves canônicas AOS-* em x-aos-contract.immutable_contract_refs com match de $id.
+        refs = meta_dict.get("immutable_contract_refs") if meta_dict is not None else None
         if not isinstance(refs, dict) or not refs:
             violations.append(
                 Violation(
@@ -1257,31 +1275,59 @@ def check_semantic_matrix_and_ref_integrity(
             continue
         for ref_key, ref_uri in sorted(refs.items()):
             if (
-                not isinstance(ref_uri, str)
-                or not ref_uri.strip()
-                or ref_uri.strip() not in aos_schema_ids
+                not isinstance(ref_key, str)
+                or not ref_key.startswith("AOS-")
+                or "/" in ref_key
+                or "\\" in ref_key
+                or ".." in ref_key
             ):
                 violations.append(
                     Violation(
                         "IMMUTABLE_REF_UNRESOLVED",
                         f"{rel_path}#x-aos-contract.immutable_contract_refs.{ref_key}: "
-                        f"URI {ref_uri!r} não corresponde a nenhum `$id` canônico de "
-                        "docs/contracts/AOS-*.schema.json em disco",
+                        f"chave não canônica {ref_key!r} (esperado formato canônico 'AOS-*')",
+                    )
+                )
+                continue
+            target_filename = f"{ref_key}.schema.json"
+            expected_uri = aos_schema_ids_by_filename.get(target_filename)
+            if expected_uri is None:
+                violations.append(
+                    Violation(
+                        "IMMUTABLE_REF_UNRESOLVED",
+                        f"{rel_path}#x-aos-contract.immutable_contract_refs.{ref_key}: "
+                        f"chave {ref_key!r} não corresponde a docs/contracts/{target_filename} "
+                        "com `$id` canônico em disco",
+                    )
+                )
+                continue
+            if (
+                not isinstance(ref_uri, str)
+                or not ref_uri.strip()
+                or ref_uri.strip() != expected_uri
+            ):
+                violations.append(
+                    Violation(
+                        "IMMUTABLE_REF_UNRESOLVED",
+                        f"{rel_path}#x-aos-contract.immutable_contract_refs.{ref_key}: "
+                        f"URI {ref_uri!r} diverge do `$id` canônico esperado {expected_uri!r} "
+                        f"de docs/contracts/{target_filename}",
                     )
                 )
             else:
                 resolved_immutable_refs_count += 1
 
-    if schema_logical_contracts_union != expected_logical_union:
-        missing_schema_logical = sorted(expected_logical_union - schema_logical_contracts_union)
-        extra_schema_logical = sorted(schema_logical_contracts_union - expected_logical_union)
+    missing_schema_logical = sorted(expected_logical_contracts_set - x_aos_logical_contracts_union)
+    extra_schema_logical = sorted(x_aos_logical_contracts_union - expected_logical_contracts_set)
+    if missing_schema_logical or extra_schema_logical:
         violations.append(
             Violation(
-                "LOGICAL_CONTRACT_COVERAGE_VIOLATION",
-                "união de x-aos-contract.logical_contracts dos 8 schemas diverge de "
-                f"matrix.logical_message_contracts ({len(schema_logical_contracts_union)}/"
-                f"{len(expected_logical_union)}; ausentes={missing_schema_logical}, "
-                f"excedentes={extra_schema_logical})",
+                "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
+                "união de `x-aos-contract.logical_contracts` nos 8 schemas diverge de "
+                f"`matrix.logical_message_contracts` "
+                f"({len(x_aos_logical_contracts_union & expected_logical_contracts_set)}/"
+                f"{len(expected_logical_contracts_set)}; "
+                f"ausentes={missing_schema_logical}, excedentes={extra_schema_logical})",
             )
         )
 
@@ -1297,11 +1343,12 @@ def check_semantic_matrix_and_ref_integrity(
             "aaca_target_loop_id": aaca_target_loop_observed,
             "epistemic_ladder_count": len(matrix_ladder) if matrix_ladder is not None else 0,
             "resolved_immutable_refs_count": resolved_immutable_refs_count,
-            "schema_logical_contracts_covered_count": len(
-                schema_logical_contracts_union & expected_logical_union
-            ),
             "verified_invariants_count": verified_invariants,
             "verified_logical_contracts_count": verified_logical_contracts,
+            "verified_schema_logical_contracts_union_count": len(
+                x_aos_logical_contracts_union & expected_logical_contracts_set
+            ),
+            "verified_schema_substrate_count": verified_substrate_schemas_count,
             "verified_threats_count": verified_threats,
         },
     )
@@ -1492,7 +1539,7 @@ def _mutate_empty_matrix_invariants_and_threats(tmp_root: Path) -> None:
     )
 
 
-def _mutate_drop_effect_outcome_logical_contract(tmp_root: Path) -> None:
+def _mutate_incomplete_schema_logical_contracts_union(tmp_root: Path) -> None:
     schema_path = tmp_root / DURABLE_EXECUTION_SCHEMA_REL
     schema_doc, _ = load_strict_json_file(schema_path)
     schema_doc["x-aos-contract"]["logical_contracts"] = [
@@ -1500,6 +1547,28 @@ def _mutate_drop_effect_outcome_logical_contract(tmp_root: Path) -> None:
         for item in schema_doc["x-aos-contract"]["logical_contracts"]
         if item != "EFFECT_OUTCOME"
     ]
+    schema_path.write_text(
+        json.dumps(schema_doc, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _mutate_schema_x_aos_substrate(tmp_root: Path) -> None:
+    schema_path = tmp_root / EXPECTED_AGI_GO_SCHEMAS[0]
+    schema_doc, _ = load_strict_json_file(schema_path)
+    schema_doc["x-aos-contract"]["substrate"] = "NON-CANONICAL-SUBSTRATE"
+    schema_path.write_text(
+        json.dumps(schema_doc, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _mutate_non_canonical_immutable_contract_ref_key(tmp_root: Path) -> None:
+    schema_path = tmp_root / EVIDENCE_REPLAY_SCHEMA_REL
+    schema_doc, _ = load_strict_json_file(schema_path)
+    refs = schema_doc["x-aos-contract"]["immutable_contract_refs"]
+    auth_uri = refs.pop("AOS-AUTH-001")
+    refs["auth"] = auth_uri
     schema_path.write_text(
         json.dumps(schema_doc, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
@@ -1572,10 +1641,22 @@ def _make_self_test_cases() -> tuple[tuple[str, bool, str | None, Callable[[Path
             _mutate_empty_matrix_invariants_and_threats,
         ),
         (
-            "reject_missing_effect_outcome_logical_contract_coverage",
+            "reject_incomplete_schema_logical_contracts_union",
             False,
-            "LOGICAL_CONTRACT_COVERAGE_VIOLATION",
-            _mutate_drop_effect_outcome_logical_contract,
+            "MATRIX_SEMANTIC_INTEGRITY_VIOLATION",
+            _mutate_incomplete_schema_logical_contracts_union,
+        ),
+        (
+            "reject_schema_x_aos_substrate_drift",
+            False,
+            "SCHEMA_METADATA_MISMATCH",
+            _mutate_schema_x_aos_substrate,
+        ),
+        (
+            "reject_non_canonical_immutable_contract_ref_key",
+            False,
+            "IMMUTABLE_REF_UNRESOLVED",
+            _mutate_non_canonical_immutable_contract_ref_key,
         ),
     )
 

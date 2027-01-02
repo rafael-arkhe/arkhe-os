@@ -60,6 +60,7 @@ EXPECTED_LOTE2_PROFILES: tuple[str, ...] = (
     "ADK",
     "OPENAI_AGENTS",
     "PYDANTIC_AI",
+    "CREWAI",
 )
 EXPECTED_ALL_PROFILES: tuple[str, ...] = EXPECTED_LOTE1_PROFILES + EXPECTED_LOTE2_PROFILES
 EXPECTED_ACCEPTED_REVOCATION_MODELS: tuple[str, ...] = (
@@ -326,6 +327,18 @@ def _make_profile_controls(profile_id: str) -> dict[str, Any]:
                 "authority_workspace_grants_write_or_execution_authority": False,
                 "authority_workspace_permitted_role": "READ_CAPPING_ONLY",
                 "protected_secret_types": ["SecretStr", "SecretBytes"],
+            }
+        }
+    if profile_id == "CREWAI":
+        return {
+            "crewai_controls": {
+                "a2a_classical_signature_post_cutoff_allowed": False,
+                "a2a_pqc_target_algorithm": "ML-DSA-65",
+                "a2a_pqc_cutoff_date": "2028-01-01",
+                "mcp_blind_retry_allowed": False,
+                "mcp_idempotency_key_required": True,
+                "mcp_retry_policy_lock": "K_IDEM_AND_NO_BLIND_RETRY",
+                "guarded_surfaces": ["crewai.a2a", "crewai.mcp"],
             }
         }
     raise ValueError(f"Perfil desconhecido para fixture ERSC-v0.1: {profile_id!r}")
@@ -996,6 +1009,62 @@ def test_ersc_i08_profile_specific_controls_discrimination_and_hardening() -> No
             "pydantic_ai_authority_workspace_write_true",
             lambda d: d["profile_specific_controls"]["pydantic_ai_controls"].__setitem__(
                 "authority_workspace_grants_write_or_execution_authority", True
+            ),
+        ),
+        (
+            "CREWAI",
+            "crewai_a2a_classical_signature_post_cutoff_true",
+            lambda d: d["profile_specific_controls"]["crewai_controls"].__setitem__(
+                "a2a_classical_signature_post_cutoff_allowed", True
+            ),
+        ),
+        (
+            "CREWAI",
+            "crewai_a2a_pqc_algorithm_downgraded_ed25519",
+            lambda d: d["profile_specific_controls"]["crewai_controls"].__setitem__(
+                "a2a_pqc_target_algorithm", "Ed25519"
+            ),
+        ),
+        (
+            "CREWAI",
+            "crewai_a2a_wrong_pqc_cutoff_date",
+            lambda d: d["profile_specific_controls"]["crewai_controls"].__setitem__(
+                "a2a_pqc_cutoff_date", "2030-01-01"
+            ),
+        ),
+        (
+            "CREWAI",
+            "crewai_mcp_blind_retry_allowed_true",
+            lambda d: d["profile_specific_controls"]["crewai_controls"].__setitem__(
+                "mcp_blind_retry_allowed", True
+            ),
+        ),
+        (
+            "CREWAI",
+            "crewai_mcp_idempotency_key_required_false",
+            lambda d: d["profile_specific_controls"]["crewai_controls"].__setitem__(
+                "mcp_idempotency_key_required", False
+            ),
+        ),
+        (
+            "CREWAI",
+            "crewai_mcp_retry_policy_lock_tampered",
+            lambda d: d["profile_specific_controls"]["crewai_controls"].__setitem__(
+                "mcp_retry_policy_lock", "BLIND_RETRY_ALLOWED"
+            ),
+        ),
+        (
+            "CREWAI",
+            "crewai_missing_guarded_surface_mcp",
+            lambda d: d["profile_specific_controls"]["crewai_controls"].__setitem__(
+                "guarded_surfaces", ["crewai.a2a"]
+            ),
+        ),
+        (
+            "CREWAI",
+            "crewai_unknown_extra_property_injected",
+            lambda d: d["profile_specific_controls"]["crewai_controls"].__setitem__(
+                "undeclared_crewai_field", True
             ),
         ),
     )

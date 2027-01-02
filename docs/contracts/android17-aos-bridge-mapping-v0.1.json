@@ -97,10 +97,10 @@
       "epistemic_status": "SPECIFIED_DRAFT",
       "CROSS_CONTRACT_SEMANTIC_CONSISTENCY": "NOT_ESTABLISHED",
       "FORMAL_VERIFICATION": "NOT_PERFORMED",
-      "IMPLEMENTATION": "IMPLEMENTATION_NOT_AUTHORIZED",
+      "IMPLEMENTATION": "NOT_AUTHORIZED",
       "FREEZE": "NOT_AUTHORIZED"
     },
-    "semantics": "Referência estritamente somente leitura ao contrato fechado ASFC-v0.1 (ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1, Delta RA-01.2), mapeando revocation_binding.revocation_epoch (P2) e SYNCHRONOUS_AUTHORITATIVE (P2/P4) para AUTHORITY_STATE_MACHINE(scope_id, authority_epoch) (ASFC-I01..I06), rejeitando SNAPSHOT_ONLY (REVOCATION_COVERAGE_NOT_ESTABLISHED), cobrindo ExecutionFence (FENCING != ROLLBACK) e quarentena/reconciliação de EFFECT_STATE_UNKNOWN sem retry cego, preservando travas epistêmicas literais (epistemic_status=SPECIFIED_DRAFT, CROSS_CONTRACT_SEMANTIC_CONSISTENCY=NOT_ESTABLISHED, FORMAL_VERIFICATION=NOT_PERFORMED, IMPLEMENTATION=IMPLEMENTATION_NOT_AUTHORIZED, FREEZE=NOT_AUTHORIZED) e gate_g0_mutation_allowed=false sem mutar o schema canônico de dHi93Ie89Sc nem contratos Gate G0."
+    "semantics": "Referência estritamente somente leitura ao contrato fechado ASFC-v0.1 (ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1, Delta RA-01.2), mapeando revocation_binding.revocation_epoch (P2) e SYNCHRONOUS_AUTHORITATIVE (P2/P4) para AUTHORITY_STATE_MACHINE(scope_id, authority_epoch) (ASFC-I01..I06), rejeitando SNAPSHOT_ONLY (REVOCATION_COVERAGE_NOT_ESTABLISHED), cobrindo ExecutionFence (FENCING != ROLLBACK) e quarentena/reconciliação de EFFECT_STATE_UNKNOWN sem retry cego, preservando travas epistêmicas literais (epistemic_status=SPECIFIED_DRAFT, CROSS_CONTRACT_SEMANTIC_CONSISTENCY=NOT_ESTABLISHED, FORMAL_VERIFICATION=NOT_PERFORMED, IMPLEMENTATION=NOT_AUTHORIZED, FREEZE=NOT_AUTHORIZED) e gate_g0_mutation_allowed=false sem mutar o schema canônico de dHi93Ie89Sc nem contratos Gate G0."
   },
   "aos_pqc_transition_policy_ref": {
     "target_contract": "AOS-PQC-TRANSITION-POLICY-v0.1",

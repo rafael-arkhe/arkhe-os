@@ -12,15 +12,18 @@ Valida em modo estritamente somente leitura (read-only) e fail-closed:
    (`IMPLEMENTATION = NOT_AUTHORIZED`, `FREEZE = NOT_AUTHORIZED`,
    `go_runtime_files_permitted == false`) e varredura recursiva garantindo `0`
    arquivos `.go` no repositório.
-3. Inventário e hashes `sha256:` determinísticos de todos os `required_artifacts`
-   de `AGI-GO-B01..B05`, e guarda fail-closed contra promoção prematura no conjunto
-   fechado completo `AGI-GO-B01..B18` (`status == "OPEN (BLOCKING)"`,
+3. Inventário fechado canônico e hashes `sha256:` determinísticos de todos os
+   `required_artifacts` de `AGI-GO-B01..B05` (sem omissões, duplicatas ou
+   artefatos não registrados), e guarda fail-closed contra promoção prematura
+   no conjunto fechado completo `AGI-GO-B01..B18` (`status == "OPEN (BLOCKING)"`,
    `evidence_status == "NOT_COLLECTED"`, `evidence_ref is None`, sem omissões ou
    duplicatas).
 4. Integridade semântica da matriz adversarial (`epistemic_ladder` canônica de 6
    estados, `invariants` `AGI-GO-I01..I12`, `threats` `AGI-GO-T01..T20`,
    `logical_message_contracts` canônicos de 18 contratos), paridade `AGI.go ↔ AACA`
-   em `AGI-GO-EVIDENCE-REPLAY-001.schema.json`, união completa `18/18` de
+   em `AGI-GO-EVIDENCE-REPLAY-001.schema.json` (incluindo `aaca_states`,
+   `non_progressive_aaca_states` e `correspondence_table` sem promoção prematura
+   de `HOMOLOGATED`), união completa `18/18` de
    `x-aos-contract.logical_contracts` nos 8 schemas (sem listas vazias),
    `x-aos-contract.substrate == "ARKHE-OS / LINUX-KERNEL-SUBSTRATE"` em todos os
    8 schemas e resolução real em disco de chaves canônicas `AOS-*` em
@@ -125,6 +128,7 @@ EXPECTED_LOGICAL_MESSAGE_CONTRACTS: tuple[str, ...] = (
 )
 EXPECTED_AACA_MAPPING_MODE = "READ_ONLY"
 EXPECTED_AACA_TARGET_LOOP_ID = "u9d5cRrs1Gw"
+EXPECTED_AACA_TARGET_SYSTEM = "AACA"
 EXPECTED_AACA_STATES: tuple[str, ...] = (
     "NOT_STARTED",
     "DECLARED_ONLY",
@@ -162,6 +166,45 @@ EXPECTED_AGI_GO_SCHEMAS: tuple[str, ...] = (
     "docs/contracts/AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json",
     "docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json",
 )
+EXPECTED_AOS_CONSUMED_SCHEMAS: tuple[str, ...] = (
+    "docs/contracts/AOS-AUTH-001.schema.json",
+    "docs/contracts/AOS-EFFECT-001.schema.json",
+    "docs/contracts/AOS-RECOVERY-001.schema.json",
+    "docs/contracts/AOS-IDENTITY-BINDING-001.schema.json",
+    "docs/contracts/AOS-RESOURCE-001.schema.json",
+)
+EXPECTED_AOS_ANCHORED_EXTRA_SCHEMAS: tuple[str, ...] = (
+    "docs/contracts/AOS-MEM-001.schema.json",
+    "docs/contracts/AOS-PROVENANCE-001.schema.json",
+    "docs/contracts/AOS-EGRESS-001.schema.json",
+)
+EXPECTED_F0_BLOCKER_REQUIRED_ARTIFACTS: dict[str, tuple[str, ...]] = {
+    "AGI-GO-B01": (
+        BASELINE_DOC_REL.as_posix(),
+        ADVERSARIAL_MATRIX_REL.as_posix(),
+    ),
+    "AGI-GO-B02": (
+        "docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json",
+        "docs/contracts/AOS-IDENTITY-BINDING-001.schema.json",
+        "docs/contracts/AOS-AUTH-001.schema.json",
+    ),
+    "AGI-GO-B03": (
+        "docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json",
+        "docs/contracts/AOS-RESOURCE-001.schema.json",
+        "docs/contracts/AOS-AUTH-001.schema.json",
+    ),
+    "AGI-GO-B04": (
+        "docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json",
+        "docs/contracts/AOS-EFFECT-001.schema.json",
+        "docs/contracts/AOS-RECOVERY-001.schema.json",
+    ),
+    "AGI-GO-B05": (
+        ADVERSARIAL_MATRIX_REL.as_posix(),
+        *EXPECTED_AGI_GO_SCHEMAS,
+        *EXPECTED_AOS_CONSUMED_SCHEMAS,
+        *EXPECTED_AOS_ANCHORED_EXTRA_SCHEMAS,
+    ),
+}
 
 EXPECTED_SCHEMA_X_AOS_VERSION = "1.0.0-draft"
 EXPECTED_SCHEMA_EPISTEMIC_STATUS = "SPECIFIED"
@@ -1307,6 +1350,8 @@ def check_semantic_matrix_and_ref_integrity(
     verified_logical_contracts = 0
     aaca_mode_observed: Any = None
     aaca_target_loop_observed: Any = None
+    aaca_states_count = 0
+    aaca_correspondence_keys_count = 0
     resolved_immutable_refs_count = 0
 
     # 1. Integridade semântica da matriz adversarial.
@@ -1437,6 +1482,16 @@ def check_semantic_matrix_and_ref_integrity(
                 )
             )
         else:
+            target_system = aaca_mapping.get("target_system")
+            if target_system != EXPECTED_AACA_TARGET_SYSTEM:
+                violations.append(
+                    Violation(
+                        "AACA_MAPPING_CONTRACT_VIOLATION",
+                        f"{EVIDENCE_REPLAY_SCHEMA_REL.as_posix()}"
+                        f"#x-aos-contract.aaca_epistemic_mapping.target_system deve ser "
+                        f"{EXPECTED_AACA_TARGET_SYSTEM!r}, encontrado {target_system!r}",
+                    )
+                )
             aaca_mode_observed = aaca_mapping.get("mode")
             if aaca_mode_observed != EXPECTED_AACA_MAPPING_MODE:
                 violations.append(
@@ -1468,6 +1523,17 @@ def check_semantic_matrix_and_ref_integrity(
                         f"{aaca_target_loop_observed!r}",
                     )
                 )
+            sep_rule = aaca_mapping.get("vocabulary_separation_rule")
+            if not isinstance(sep_rule, str) or not sep_rule.strip():
+                violations.append(
+                    Violation(
+                        "AACA_MAPPING_CONTRACT_VIOLATION",
+                        f"{EVIDENCE_REPLAY_SCHEMA_REL.as_posix()}"
+                        "#x-aos-contract.aaca_epistemic_mapping.vocabulary_separation_rule "
+                        "não pode ser vazio ou inválido",
+                    )
+                )
+
             raw_aaca_states = aaca_mapping.get("aaca_states")
             if (
                 not isinstance(raw_aaca_states, list)
@@ -1483,6 +1549,9 @@ def check_semantic_matrix_and_ref_integrity(
                         f"{raw_aaca_states!r}",
                     )
                 )
+            else:
+                aaca_states_count = len(raw_aaca_states)
+
             raw_non_prog = aaca_mapping.get("non_progressive_aaca_states")
             if (
                 not isinstance(raw_non_prog, list)
@@ -1498,6 +1567,7 @@ def check_semantic_matrix_and_ref_integrity(
                         f"encontrado {raw_non_prog!r}",
                     )
                 )
+
             corr_table = aaca_mapping.get("correspondence_table")
             if not isinstance(corr_table, dict):
                 violations.append(
@@ -1523,7 +1593,9 @@ def check_semantic_matrix_and_ref_integrity(
                             f"(ausentes={missing_corr_keys}, excedentes={extra_corr_keys})",
                         )
                     )
+                aaca_correspondence_keys_count = len(observed_corr_keys & expected_ladder_set)
                 allowed_aaca_states = set(EXPECTED_AACA_STATES)
+                non_prog_set = set(EXPECTED_NON_PROGRESSIVE_AACA_STATES)
                 for ladder_state in EXPECTED_EPISTEMIC_LADDER:
                     if ladder_state not in corr_table:
                         continue
@@ -1553,6 +1625,17 @@ def check_semantic_matrix_and_ref_integrity(
                                 f"{unknown_states}",
                             )
                         )
+                    non_prog_targets = sorted(set(mapped_states) & non_prog_set)
+                    if non_prog_targets:
+                        violations.append(
+                            Violation(
+                                "AACA_MAPPING_CONTRACT_VIOLATION",
+                                f"{EVIDENCE_REPLAY_SCHEMA_REL.as_posix()}"
+                                "#x-aos-contract.aaca_epistemic_mapping.correspondence_table"
+                                f".{ladder_state} proíbe estado(s) AACA não-progressivo(s) "
+                                f"como alvo: {non_prog_targets}",
+                            )
+                        )
                     if (
                         ladder_state != "INDEPENDENTLY_REPRODUCED"
                         and "HOMOLOGATED" in mapped_states
@@ -1566,7 +1649,10 @@ def check_semantic_matrix_and_ref_integrity(
                                 "restrito a INDEPENDENTLY_REPRODUCED)",
                             )
                         )
-                    elif tuple(mapped_states) != EXPECTED_AACA_CORRESPONDENCE_TABLE[ladder_state]:
+                    elif (
+                        not non_prog_targets
+                        and tuple(mapped_states) != EXPECTED_AACA_CORRESPONDENCE_TABLE[ladder_state]
+                    ):
                         violations.append(
                             Violation(
                                 "AACA_MAPPING_CONTRACT_VIOLATION",
@@ -1740,7 +1826,9 @@ def check_semantic_matrix_and_ref_integrity(
         code="OK" if passed else "FAIL_CLOSED",
         violations=sorted_violations,
         details={
+            "aaca_correspondence_keys_count": aaca_correspondence_keys_count,
             "aaca_mapping_mode": aaca_mode_observed,
+            "aaca_states_count": aaca_states_count,
             "aaca_target_loop_id": aaca_target_loop_observed,
             "epistemic_ladder_count": len(matrix_ladder) if matrix_ladder is not None else 0,
             "resolved_immutable_refs_count": resolved_immutable_refs_count,
@@ -1976,6 +2064,23 @@ def _mutate_non_canonical_immutable_contract_ref_key(tmp_root: Path) -> None:
     )
 
 
+def _mutate_b05_missing_required_artifact(tmp_root: Path) -> None:
+    matrix_path = tmp_root / ADVERSARIAL_MATRIX_REL
+    matrix_doc, _ = load_strict_json_file(matrix_path)
+    for entry in matrix_doc["blockers"]:
+        if entry.get("id") == "AGI-GO-B05":
+            entry["required_artifacts"] = [
+                item
+                for item in entry["required_artifacts"]
+                if item != "docs/contracts/AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json"
+            ]
+            break
+    matrix_path.write_text(
+        json.dumps(matrix_doc, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
 def _mutate_b02_missing_required_artifact(tmp_root: Path) -> None:
     matrix_path = tmp_root / ADVERSARIAL_MATRIX_REL
     matrix_doc, _ = load_strict_json_file(matrix_path)
@@ -2013,6 +2118,18 @@ def _mutate_invariant_threat_broken_traceability(tmp_root: Path) -> None:
     matrix_doc["threats"][0]["expected_evidence_artifact"] = ""
     matrix_path.write_text(
         json.dumps(matrix_doc, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _mutate_aaca_correspondence_table_premature_homologation(tmp_root: Path) -> None:
+    schema_path = tmp_root / EVIDENCE_REPLAY_SCHEMA_REL
+    schema_doc, _ = load_strict_json_file(schema_path)
+    schema_doc["x-aos-contract"]["aaca_epistemic_mapping"]["correspondence_table"][
+        "EXPERIMENTALLY_VALIDATED"
+    ] = ["TESTED_PASS", "HOMOLOGATED"]
+    schema_path.write_text(
+        json.dumps(schema_doc, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
 
@@ -2130,6 +2247,18 @@ def _make_self_test_cases() -> tuple[tuple[str, bool, str | None, Callable[[Path
             False,
             "IMMUTABLE_REF_UNRESOLVED",
             _mutate_non_canonical_immutable_contract_ref_key,
+        ),
+        (
+            "reject_b05_missing_required_artifact",
+            False,
+            "REQUIRED_ARTIFACT_MISSING",
+            _mutate_b05_missing_required_artifact,
+        ),
+        (
+            "reject_aaca_correspondence_table_premature_homologation",
+            False,
+            "AACA_MAPPING_CONTRACT_VIOLATION",
+            _mutate_aaca_correspondence_table_premature_homologation,
         ),
         (
             "reject_b02_missing_required_artifact",

@@ -232,9 +232,10 @@ UNRESOLVED_UNITS_OF_ANALYSIS = frozenset(
     }
 )
 UTC_9_DIGITS_RE = re.compile(
-    r"^(?P<year>[0-9]{4})-(?P<month>0[1-9]|1[0-2])-(?P<day>0[1-9]|[12][0-9]|3[01])"
+    r"\A(?P<year>[0-9]{4})-(?P<month>0[1-9]|1[0-2])-(?P<day>0[1-9]|[12][0-9]|3[01])"
     r"T(?P<hour>[01][0-9]|2[0-3]):(?P<minute>[0-5][0-9]):(?P<second>[0-5][0-9])"
-    r"\.(?P<nanos>[0-9]{9})Z$"
+    r"\.(?P<nanos>[0-9]{9})Z\Z",
+    re.ASCII,
 )
 
 
@@ -242,7 +243,7 @@ def validate_real_utc_nanoseconds(value: object) -> None:
     """F03 + EX-I03: exige UTC com exatamente 9 dígitos fracionários e data gregoriana real."""
     if not isinstance(value, str):
         raise ValueError("FAIL_CLOSED: timestamp UTC deve ser string com 9 dígitos fracionários")
-    match = UTC_9_DIGITS_RE.match(value)
+    match = UTC_9_DIGITS_RE.fullmatch(value)
     if match is None:
         raise ValueError(
             f"FAIL_CLOSED: timestamp UTC fora do formato F03 (9 dígitos fracionários): {value!r}"
@@ -2210,3 +2211,10 @@ def test_digital_biomarkers_architecture_document_rejects_missing_or_tampered(
         doc_dst.write_text(mutated, encoding="utf-8")
         with pytest.raises(ValueError, match="FAIL_CLOSED"):
             validate_digital_biomarkers_architecture_document(tmp_path)
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r"])
+def test_digital_biomarkers_utc_timestamp_rejects_trailing_line_breaks(suffix: str) -> None:
+    """Falha se UTC_9_DIGITS_RE regredir de \\A...\\Z + fullmatch()."""
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_real_utc_nanoseconds(f"2026-12-31T01:00:00.123456789Z{suffix}")

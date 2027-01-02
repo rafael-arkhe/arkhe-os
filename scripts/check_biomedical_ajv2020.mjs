@@ -370,6 +370,15 @@ function main() {
       (c) => c !== "DNP-03"
     );
     runCase("G3-CONTAINS-03", "contains", validateCou, missingDnp03Diag, false);
+
+    // Paridade Gate G3 contra quebra de linha final (\n) em campos com pattern ^...$
+    const trailingNewlineCouId = deepClone(ddPosPayload);
+    trailingNewlineCouId.cou_id = `${trailingNewlineCouId.cou_id}\n`;
+    runCase("G3-NEWLINE-01", "formats", validateCou, trailingNewlineCouId, false);
+
+    const trailingNewlineCouDigest = deepClone(ddPosPayload);
+    trailingNewlineCouDigest.cou_digest = `${trailingNewlineCouDigest.cou_digest}\n`;
+    runCase("G3-NEWLINE-02", "formats", validateCou, trailingNewlineCouDigest, false);
   }
 
   // Digital Biomarkers: positivo + if/then + formats (date-time válido, malformado e 2026-02-31)
@@ -393,6 +402,10 @@ function main() {
   const dhtFeb31 = deepClone(dhtPos);
   dhtFeb31.recorded_at_utc = "2026-02-31T01:00:00.000000000Z";
   runCase("G3-FORMATS-02", "formats", validateDb, dhtFeb31, false);
+
+  const dhtTrailingNewlineRecordId = deepClone(dhtPos);
+  dhtTrailingNewlineRecordId.record_id = `${dhtTrailingNewlineRecordId.record_id}\n`;
+  runCase("G3-NEWLINE-03", "formats", validateDb, dhtTrailingNewlineRecordId, false);
 
   const passed = violations.length === 0;
   const report = {

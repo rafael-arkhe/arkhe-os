@@ -13,7 +13,13 @@ pub const MCP_ERRORS_DOC_URL: &str =
 pub const MCP_HTTP_DOC_URL: &str =
     "https://github.com/rafael-arkhe/arkhe-os/blob/main/docs/API_REFERENCE.md#transporte-streamable-http";
 
-/// Versão mais recente suportada da especificação Anthropic MCP.
+/// Versão da era `2026-07-28` da especificação MCP (`server/discover` em `stdio` sem `initialize` prévio e `Roots` depreciado).
+pub const MCP_PROTOCOL_VERSION_2026_07_28: &str = "2026-07-28";
+
+/// Código de erro estruturado emitido em rejeição fail-closed de `roots/list` ou parâmetros `roots`.
+pub const MCP_ROOTS_DEPRECATED_ERROR_CODE: &str = "MCP_ROOTS_DEPRECATED_FAIL_CLOSED";
+
+/// Versão mais recente suportada da especificação Anthropic MCP (era `initialize`).
 pub const MCP_PROTOCOL_VERSION_LATEST: &str = "2025-03-26";
 
 /// Versão legada suportada da especificação Anthropic MCP para retrocompatibilidade.
@@ -226,8 +232,18 @@ fn static_resource_payload(uri: &str) -> Option<Value> {
             "service": "arkhe-ai-mcp",
             "name": "arkhe-os",
             "version": env!("CARGO_PKG_VERSION"),
-            "protocolVersions": [MCP_PROTOCOL_VERSION_LATEST, MCP_PROTOCOL_VERSION_LEGACY],
+            "protocolVersions": [
+                MCP_PROTOCOL_VERSION_2026_07_28,
+                MCP_PROTOCOL_VERSION_LATEST,
+                MCP_PROTOCOL_VERSION_LEGACY,
+            ],
             "capabilities": ServerCapabilities::default(),
+            "rootsTrustPolicy": {
+                "deprecatedIn20260728": true,
+                "trustedAsSecurityBoundary": false,
+                "serverSideAllowlistRequired": true,
+            },
+            "referenceImplEqualsProductionReady": false,
         })),
         RESOURCE_URI_USF_STATUS => Some(json!({
             "service": "arkhe-ai-mcp",
@@ -483,13 +499,78 @@ fn tool_call_value(id: Value, payload: &Value, is_error: bool) -> Value {
     })
 }
 
+fn roots_method_deprecated_value(id: Value, method: &str) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "error": {
+            "code": -32601,
+            "message": format!(
+                "FAIL_CLOSED: método MCP `{method}` depreciado/bloqueado (MCP 2026-07-28); Roots nunca constitui fronteira de confiança."
+            ),
+            "data": {
+                "error_code": MCP_ROOTS_DEPRECATED_ERROR_CODE,
+                "method": method,
+                "roots_trusted_as_security_boundary": false,
+                "server_side_allowlist_required": true,
+                "hint": "Utilize allowlists canônicas impostas no servidor (`resources/list`, `tools/list`, política FHS) sem depender de `roots` do cliente.",
+                "doc_url": MCP_ERRORS_DOC_URL
+            }
+        }
+    })
+}
+
+fn roots_param_forbidden_value(id: Value, location: &str) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "error": {
+            "code": -32602,
+            "message": format!(
+                "FAIL_CLOSED: parâmetro `{location}` rejeitado; Roots é depreciado em MCP 2026-07-28 e nunca concede autoridade ou bypass de allowlist do servidor."
+            ),
+            "data": {
+                "error_code": MCP_ROOTS_DEPRECATED_ERROR_CODE,
+                "location": location,
+                "roots_trusted_as_security_boundary": false,
+                "server_side_allowlist_required": true,
+                "hint": "Remova qualquer campo ou capacidade `roots` do payload JSON-RPC; o controle de acesso é imposto exclusivamente no servidor.",
+                "doc_url": MCP_ERRORS_DOC_URL
+            }
+        }
+    })
+}
+
+fn detect_forbidden_roots_param(params: Option<&Value>) -> Option<&'static str> {
+    let obj = params.and_then(Value::as_object)?;
+    if obj.contains_key("roots") {
+        return Some("params.roots");
+    }
+    if obj
+        .get("capabilities")
+        .and_then(Value::as_object)
+        .is_some_and(|caps| caps.contains_key("roots"))
+    {
+        return Some("params.capabilities.roots");
+    }
+    if obj
+        .get("arguments")
+        .and_then(Value::as_object)
+        .is_some_and(|args| args.contains_key("roots"))
+    {
+        return Some("params.arguments.roots");
+    }
+    None
+}
+
 /// Negocia a versão do protocolo MCP solicitada pelo cliente em `initialize`.
 ///
-/// Aceita `2025-03-26` (mais recente) e `2024-11-05` (retrocompatível). Quando o cliente
+/// Aceita `2026-07-28`, `2025-03-26` e `2024-11-05` (retrocompatível). Quando o cliente
 /// omite `params.protocolVersion`, preserva `2024-11-05` para retrocompatibilidade; quando
-/// informa uma versão desconhecida, retorna a versão mais recente suportada (`2025-03-26`).
+/// informa uma versão desconhecida, retorna a versão `initialize` padrão (`2025-03-26`).
 pub fn negotiate_protocol_version(requested: Option<&str>) -> &'static str {
     match requested.map(str::trim).filter(|v| !v.is_empty()) {
+        Some(MCP_PROTOCOL_VERSION_2026_07_28) => MCP_PROTOCOL_VERSION_2026_07_28,
         Some(MCP_PROTOCOL_VERSION_LATEST) => MCP_PROTOCOL_VERSION_LATEST,
         Some(MCP_PROTOCOL_VERSION_LEGACY) => MCP_PROTOCOL_VERSION_LEGACY,
         None => MCP_PROTOCOL_VERSION_LEGACY,
@@ -518,7 +599,34 @@ pub fn handle_rpc_value_for_locale(request: &Value, locale: Locale) -> Value {
 fn dispatch_sync_request(parsed: JsonRpcRequest, locale: Locale) -> Value {
     let id = parsed.id.unwrap_or(Value::Null);
     let method = parsed.method.as_deref().unwrap_or("");
+    if matches!(method, "roots/list" | "notifications/roots/list_changed") {
+        return roots_method_deprecated_value(id, method);
+    }
+    if let Some(location) = detect_forbidden_roots_param(parsed.params.as_ref()) {
+        return roots_param_forbidden_value(id, location);
+    }
     let result = match method {
+        "server/discover" => {
+            if let Err(err) = parse_optional_params::<EmptyParams>(parsed.params) {
+                return invalid_params_value(id, &err.to_string());
+            }
+            json!({
+                "protocolVersion": MCP_PROTOCOL_VERSION_2026_07_28,
+                "supportedProtocolVersions": [
+                    MCP_PROTOCOL_VERSION_2026_07_28,
+                    MCP_PROTOCOL_VERSION_LATEST,
+                    MCP_PROTOCOL_VERSION_LEGACY,
+                ],
+                "capabilities": ServerCapabilities::default(),
+                "serverInfo": {"name": "arkhe-os", "version": env!("CARGO_PKG_VERSION")},
+                "rootsTrustPolicy": {
+                    "deprecatedIn20260728": true,
+                    "trustedAsSecurityBoundary": false,
+                    "serverSideAllowlistRequired": true,
+                },
+                "referenceImplEqualsProductionReady": false,
+            })
+        }
         "initialize" => {
             let params: InitializeParams = match parse_optional_params(parsed.params) {
                 Ok(params) => params,
@@ -670,6 +778,14 @@ pub async fn handle_rpc_async_value_for_locale_with_manifest(
         Err(err) => return invalid_params_value(id_fallback, &err.to_string()),
     };
     let method = parsed.method.as_deref().unwrap_or("");
+    if matches!(method, "roots/list" | "notifications/roots/list_changed") {
+        let id = parsed.id.unwrap_or(Value::Null);
+        return roots_method_deprecated_value(id, method);
+    }
+    if let Some(location) = detect_forbidden_roots_param(parsed.params.as_ref()) {
+        let id = parsed.id.unwrap_or(Value::Null);
+        return roots_param_forbidden_value(id, location);
+    }
     if method == "resources/read" {
         let id = parsed.id.unwrap_or(Value::Null);
         return handle_resources_read_async(id, parsed.params, runtime).await;
@@ -1798,5 +1914,87 @@ mod tests {
         assert!(async_resp.get("result").is_none());
         assert_eq!(async_resp["error"]["code"], -32700);
         assert_eq!(async_resp["error"]["data"]["error_code"], "MCP_PARSE_ERROR");
+    }
+
+    #[test]
+    fn server_discover_2026_07_28_and_roots_fail_closed_guard() {
+        let discover = handle_rpc_value(&json!({
+            "jsonrpc": "2.0",
+            "id": 401,
+            "method": "server/discover"
+        }));
+        assert!(discover.get("error").is_none(), "{discover}");
+        assert_eq!(
+            discover["result"]["protocolVersion"],
+            MCP_PROTOCOL_VERSION_2026_07_28
+        );
+        assert_eq!(
+            discover["result"]["supportedProtocolVersions"],
+            json!([
+                MCP_PROTOCOL_VERSION_2026_07_28,
+                MCP_PROTOCOL_VERSION_LATEST,
+                MCP_PROTOCOL_VERSION_LEGACY
+            ])
+        );
+        assert!(discover["result"]["capabilities"].get("tools").is_some());
+        assert!(discover["result"]["capabilities"]
+            .get("resources")
+            .is_some());
+        assert!(discover["result"]["capabilities"].get("roots").is_none());
+        assert_eq!(
+            discover["result"]["rootsTrustPolicy"]["deprecatedIn20260728"],
+            true
+        );
+        assert_eq!(
+            discover["result"]["rootsTrustPolicy"]["trustedAsSecurityBoundary"],
+            false
+        );
+        assert_eq!(
+            discover["result"]["rootsTrustPolicy"]["serverSideAllowlistRequired"],
+            true
+        );
+        assert_eq!(
+            discover["result"]["referenceImplEqualsProductionReady"],
+            false
+        );
+
+        assert_eq!(
+            negotiate_protocol_version(Some(MCP_PROTOCOL_VERSION_2026_07_28)),
+            MCP_PROTOCOL_VERSION_2026_07_28
+        );
+        assert_eq!(
+            negotiate_protocol_version(Some(MCP_PROTOCOL_VERSION_LATEST)),
+            MCP_PROTOCOL_VERSION_LATEST
+        );
+        assert_eq!(
+            negotiate_protocol_version(Some(MCP_PROTOCOL_VERSION_LEGACY)),
+            MCP_PROTOCOL_VERSION_LEGACY
+        );
+
+        let roots_list = handle_rpc_value(&json!({
+            "jsonrpc": "2.0",
+            "id": 402,
+            "method": "roots/list"
+        }));
+        assert_eq!(roots_list["error"]["code"], -32601);
+        assert_eq!(
+            roots_list["error"]["data"]["error_code"],
+            MCP_ROOTS_DEPRECATED_ERROR_CODE
+        );
+
+        let init_roots = handle_rpc_value(&json!({
+            "jsonrpc": "2.0",
+            "id": 403,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": MCP_PROTOCOL_VERSION_2026_07_28,
+                "capabilities": { "roots": { "listChanged": true } }
+            }
+        }));
+        assert_eq!(init_roots["error"]["code"], -32602);
+        assert_eq!(
+            init_roots["error"]["data"]["error_code"],
+            MCP_ROOTS_DEPRECATED_ERROR_CODE
+        );
     }
 }

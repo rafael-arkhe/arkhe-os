@@ -1929,32 +1929,38 @@ def test_biomedical_threat_model_document_missing_or_tampered_fails_closed(tmp_p
             validate_biomedical_threat_model_document(tmp_path)
 
 
-def test_trailing_newline_rejected_by_sha256_and_utc_regexes() -> None:
-    """Regexes SHA256_RE e UTC_9_DIGITS_RE devem rejeitar trailing '\\n' (paridade ECMA-262)."""
-    with pytest.raises(ValueError, match="formato UTC"):
-        _validate_real_utc_nanoseconds("2026-12-31T09:10:00.123456789Z\n")
+@pytest.mark.parametrize("suffix", ["\n", "\r"])
+def test_threat_traceability_regexes_reject_trailing_line_breaks(suffix: str) -> None:
+    """Falha se UTC_9_DIGITS_RE ou SHA256_RE regredirem de \\A...\\Z + fullmatch()."""
+    with pytest.raises(ValueError, match="created_at"):
+        _validate_real_utc_nanoseconds(f"2026-12-31T09:10:00.123456789Z{suffix}")
 
-    trailing_digest = f"sha256:{'a' * 64}\n"
-    for state in ("DIGEST_FORMAT_VALID", "DIGEST_MATCH"):
-        with pytest.raises(BiomedicalContractGuardError, match="DEP-I05/F05"):
+    valid_digest = "sha256:" + "a" * 64
+    for digest_state in ("DIGEST_FORMAT_VALID", "DIGEST_MATCH"):
+        with pytest.raises(BiomedicalContractGuardError, match="INDETERMINATE"):
             _check_cou_digest_verification_state(
-                {"digest_verification_state": state, "cou_digest": trailing_digest},
-                label="trailing-newline-test",
+                {
+                    "digest_verification_state": digest_state,
+                    "cou_digest": f"{valid_digest}{suffix}",
+                },
+                label=f"trailing-newline-{digest_state}",
             )
 
     for status in ("PASS", "NOT_RUN"):
-        with pytest.raises(BiomedicalContractGuardError, match="evidence_digest"):
+        evidence_record = {
+            "record_type": "TEST_EVIDENCE_RECORD",
+            "threat_id": "BIO-T01",
+            "test_id": "BIO-TST-001",
+            "status": status,
+            "executor_identity": "executor-bio-01",
+            "verifier_identity": "verifier-bio-02",
+            "evidence_digest": f"{valid_digest}{suffix}",
+            "does_not_prove": ["DNP-06"],
+            "recorded_at_utc": "2026-12-31T09:10:00Z",
+        }
+        with pytest.raises(BiomedicalContractGuardError, match="INDETERMINATE"):
             validate_test_evidence_record(
-                {
-                    "record_type": "TEST_EVIDENCE_RECORD",
-                    "threat_id": "BIO-T01",
-                    "test_id": "BIO-TEST-01",
-                    "status": status,
-                    "executor_identity": "executor-ci-01",
-                    "verifier_identity": "verifier-independent-02",
-                    "evidence_digest": trailing_digest,
-                    "does_not_prove": ["DNP-01"],
-                },
+                evidence_record,
                 expected_threat_id="BIO-T01",
-                expected_test_id="BIO-TEST-01",
+                expected_test_id="BIO-TST-001",
             )

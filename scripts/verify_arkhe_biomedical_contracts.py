@@ -563,6 +563,23 @@ def _check_closed_objects(
             )
 
 
+def _find_disallowed_line_break_paths(node: Any, path: str = "$") -> list[str]:
+    """Localiza recursivamente chaves de objeto ou valores string contendo `\\n` ou `\\r`."""
+    violations: list[str] = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if isinstance(key, str) and ("\n" in key or "\r" in key):
+                violations.append(f"{path}.key[{key!r}]")
+            child_path = f"{path}.{key}" if isinstance(key, str) else f"{path}[{key!r}]"
+            violations.extend(_find_disallowed_line_break_paths(value, child_path))
+    elif isinstance(node, (list, tuple)):
+        for idx, item in enumerate(node):
+            violations.extend(_find_disallowed_line_break_paths(item, f"{path}[{idx}]"))
+    elif isinstance(node, str) and ("\n" in node or "\r" in node):
+        violations.append(path)
+    return violations
+
+
 def _validate_ex_i03_real_calendar_utc(value: Any) -> None:
     """Camada 3 (EX-I03): valida timestamp UTC com 9 dígitos fracionários e calendário real."""
     if not isinstance(value, str):
@@ -2133,6 +2150,18 @@ def validate_cou_record_4_layers(
     policy: dict[str, Any],
 ) -> list[Violation]:
     """Executa validação explícita e sequencial nas 4 camadas (L1..L4)."""
+    # Paridade Gate G3 (Python jsonschema vs. Ajv2020): bloqueia quebras de linha (\n/\r)
+    # antes do Draft202012Validator, pois `$` em Python re aceita `\n` final.
+    line_break_paths = _find_disallowed_line_break_paths(record)
+    if line_break_paths:
+        return [
+            Violation(
+                "L1_DISALLOWED_LINE_BREAK",
+                "Camada 1 (paridade G3): quebra de linha (\\n/\\r) proibida em "
+                f"{line_break_paths[0]}",
+            )
+        ]
+
     # Camada 1: JSON Schema Draft 2020-12 (bloqueia camadas seguintes em STRUCTURAL_REJECTED)
     l1_errors = list(cou_validator.iter_errors(record))
     if l1_errors:
@@ -2140,31 +2169,6 @@ def validate_cou_record_4_layers(
             Violation(
                 "L1_STRUCTURAL_REJECTED",
                 f"JSON Schema Draft 2020-12 rejeitou o registro: {l1_errors[0].message}",
-            )
-        ]
-
-    # Reforço pontual de paridade ECMA-262 (Python `$` casa antes de `\n` final):
-    # rejeita `\n`/`\r` em cou_id/cou_version/cou_digest e exige SHA256_PREFIXED_RE.fullmatch().
-    for field_name in ("cou_id", "cou_version", "cou_digest"):
-        field_value = record.get(field_name)
-        if isinstance(field_value, str) and ("\n" in field_value or "\r" in field_value):
-            return [
-                Violation(
-                    "L1_STRUCTURAL_REJECTED",
-                    f"JSON Schema Draft 2020-12 (paridade ECMA-262): {field_name} contém "
-                    f"quebra de linha proibida ({field_value!r})",
-                )
-            ]
-    declared_cou_digest = record.get("cou_digest")
-    if (
-        not isinstance(declared_cou_digest, str)
-        or SHA256_PREFIXED_RE.fullmatch(declared_cou_digest) is None
-    ):
-        return [
-            Violation(
-                "L1_STRUCTURAL_REJECTED",
-                f"JSON Schema Draft 2020-12 (paridade ECMA-262): cou_digest fora do formato "
-                f"sha256:<64-hex> ({declared_cou_digest!r})",
             )
         ]
 
@@ -2234,6 +2238,19 @@ def validate_cou_record_4_layers(
 
     # Camada 4: Evidence / Integrity Verifier (F05 / DEP-I05)
     digest_state = record.get("digest_verification_state")
+    declared_digest = record.get("cou_digest")
+    if (
+        not isinstance(declared_digest, str)
+        or SHA256_PREFIXED_RE.fullmatch(declared_digest) is None
+    ):
+        violations.append(
+            Violation(
+                "L4_INVALID_DIGEST_FORMAT",
+                "Camada 4 (DEP-I05): cou_digest deve obedecer ao formato estrito "
+                f"sha256:<64-hex> para digest_verification_state={digest_state!r} "
+                f"(obtido={declared_digest!r})",
+            )
+        )
     if digest_state == "DIGEST_MISMATCH":
         violations.append(
             Violation(
@@ -2247,7 +2264,6 @@ def validate_cou_record_4_layers(
         except BiomedicalVerifierError as exc:
             violations.append(Violation("L4_DIGEST_CANONICALIZATION_FAILED", exc.message))
         else:
-            declared_digest = record.get("cou_digest")
             if not isinstance(declared_digest, str) or not hmac.compare_digest(
                 declared_digest, recomputed_digest
             ):
@@ -2509,26 +2525,6 @@ def run_self_test(
             lambda r: r["epistemic_guard"].__setitem__("implementation", "AUTHORIZED"),
         ),
         (
-            "negative_l1_cou_id_trailing_newline_rejected",
-            "L1_STRUCTURAL_REJECTED",
-            lambda r: r.__setitem__("cou_id", f"{r['cou_id']}\n"),
-        ),
-        (
-            "negative_l1_cou_version_trailing_newline_rejected",
-            "L1_STRUCTURAL_REJECTED",
-            lambda r: r.__setitem__("cou_version", f"{r['cou_version']}\n"),
-        ),
-        (
-            "negative_l1_cou_digest_trailing_newline_rejected",
-            "L1_STRUCTURAL_REJECTED",
-            lambda r: r.update(
-                {
-                    "digest_verification_state": "DIGEST_FORMAT_VALID",
-                    "cou_digest": f"{r['cou_digest']}\n",
-                }
-            ),
-        ),
-        (
             "negative_l2_unlisted_decision_consequence_policy_undefined",
             "L2_POLICY_UNDEFINED",
             lambda r: r["decision_context"].__setitem__(
@@ -2554,6 +2550,32 @@ def run_self_test(
             "negative_l4_digest_laundering_rejected",
             "L4_DIGEST_MISMATCH",
             lambda r: r.__setitem__("cou_digest", "sha256:" + "0" * 64),
+        ),
+        (
+            "negative_l1_trailing_newline_cou_id_rejected",
+            "L1_DISALLOWED_LINE_BREAK",
+            lambda r: r.__setitem__("cou_id", f"{r['cou_id']}\n"),
+        ),
+        (
+            "negative_l1_trailing_newline_cou_version_rejected",
+            "L1_DISALLOWED_LINE_BREAK",
+            lambda r: r.__setitem__("cou_version", f"{r['cou_version']}\n"),
+        ),
+        (
+            "negative_l1_trailing_newline_cou_digest_format_valid_rejected",
+            "L1_DISALLOWED_LINE_BREAK",
+            lambda r: (
+                r.__setitem__("digest_verification_state", "DIGEST_FORMAT_VALID"),
+                r.__setitem__("cou_digest", f"{r['cou_digest']}\n"),
+            ),
+        ),
+        (
+            "negative_l1_trailing_newline_cou_digest_not_verified_rejected",
+            "L1_DISALLOWED_LINE_BREAK",
+            lambda r: (
+                r.__setitem__("digest_verification_state", "DIGEST_NOT_VERIFIED"),
+                r.__setitem__("cou_digest", f"{r['cou_digest']}\n"),
+            ),
         ),
     )
 

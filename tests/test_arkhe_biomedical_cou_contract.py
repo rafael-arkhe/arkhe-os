@@ -1262,12 +1262,84 @@ def test_layer4_integrity_verifier_separates_digest_format_valid_from_digest_mat
     assert any("DIGEST_MISMATCH" in err for err in l4_mismatch)
 
 
-def test_layer3_semantic_validator_ex_i03_rejects_trailing_newline_in_created_at() -> None:
-    """Camada 3 (EX-I03): UTC_9_DIGITS_RE deve rejeitar created_at com trailing '\\n'."""
-    trailing_ts = "2026-12-31T14:25:36.123456789Z\n"
+@pytest.mark.parametrize("suffix", ["\n", "\r"])
+def test_ex_i03_utc_timestamp_rejects_trailing_line_breaks(suffix: str) -> None:
+    """Falha se UTC_9_DIGITS_RE regredir de \\A...\\Z + fullmatch()."""
+    trailing_ts = f"2026-12-31T14:25:36.123456789Z{suffix}"
     with pytest.raises(ValueError, match="EX-I03"):
         validate_ex_i03_real_utc_nanoseconds(trailing_ts)
 
     payload = _valid_cou_payload(created_at=trailing_ts)
     l3_errors = validate_l3_semantic_record(payload)
     assert any("EX-I03" in err for err in l3_errors)
+
+
+def _load_cli_verifier_module() -> Any:
+    import importlib.util
+    import sys
+
+    module_name = "verify_arkhe_biomedical_contracts"
+    if module_name in sys.modules:
+        return sys.modules[module_name]
+    verifier_path = REPO_ROOT / "scripts/verify_arkhe_biomedical_contracts.py"
+    spec = importlib.util.spec_from_file_location(module_name, verifier_path)
+    assert spec is not None and spec.loader is not None
+    verifier = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = verifier
+    spec.loader.exec_module(verifier)
+    return verifier
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r"])
+@pytest.mark.parametrize(
+    ("field_name", "digest_state"),
+    [
+        ("cou_id", "DIGEST_MATCH"),
+        ("cou_version", "DIGEST_MATCH"),
+        ("cou_digest", "DIGEST_MATCH"),
+        ("cou_digest", "DIGEST_FORMAT_VALID"),
+        ("cou_digest", "DIGEST_NOT_VERIFIED"),
+    ],
+)
+def test_cli_verifier_validate_cou_record_4_layers_rejects_trailing_line_breaks(
+    field_name: str,
+    digest_state: str,
+    suffix: str,
+) -> None:
+    """Falha se _find_disallowed_line_break_paths for removida de validate_cou_record_4_layers."""
+    verifier = _load_cli_verifier_module()
+    schema = json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
+    policy = json.loads((REPO_ROOT / POLICY_REL_PATH).read_text(encoding="utf-8"))
+    cou_validator = _build_l1_validator(REPO_ROOT, schema)
+
+    record = verifier._build_valid_cou_record()
+    record["digest_verification_state"] = digest_state
+    record[field_name] = f"{record[field_name]}{suffix}"
+
+    violations = verifier.validate_cou_record_4_layers(record, cou_validator, policy)
+    codes = [v.code for v in violations]
+    assert codes == ["L1_DISALLOWED_LINE_BREAK"], (
+        f"esperado L1_DISALLOWED_LINE_BREAK para {field_name}+{suffix!r} ({digest_state}), obtido {codes}"
+    )
+
+
+@pytest.mark.parametrize("digest_state", ["DIGEST_FORMAT_VALID", "DIGEST_NOT_VERIFIED"])
+def test_cli_verifier_layer4_enforces_sha256_prefixed_format_for_all_states(
+    digest_state: str,
+) -> None:
+    """Falha se Camada 4 deixar de checar SHA256_PREFIXED_RE.fullmatch() em todos os estados."""
+    verifier = _load_cli_verifier_module()
+    schema = json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
+    policy = json.loads((REPO_ROOT / POLICY_REL_PATH).read_text(encoding="utf-8"))
+    cou_validator = _build_l1_validator(REPO_ROOT, schema)
+
+    record = verifier._build_valid_cou_record()
+    record["digest_verification_state"] = digest_state
+    # blake3:<64-hex> passa em PrefixedDigest (L1), mas deve falhar em Camada 4 (SHA-256 obrigatório)
+    record["cou_digest"] = "blake3:" + "a" * 64
+
+    violations = verifier.validate_cou_record_4_layers(record, cou_validator, policy)
+    codes = [v.code for v in violations]
+    assert "L4_INVALID_DIGEST_FORMAT" in codes, (
+        f"esperado L4_INVALID_DIGEST_FORMAT para {digest_state}, obtido {codes}"
+    )

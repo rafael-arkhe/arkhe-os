@@ -3910,6 +3910,192 @@ fn aos_intent_001_and_asfc_v01_maintain_bilateral_readonly_link_and_epistemic_lo
     );
 }
 
+fn validate_p10_mcp_2026_07_28_contract(contract: &Value) -> Result<(), String> {
+    let p10 = contract
+        .get("p10_mcp_adapter_interface")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "p10_mcp_adapter_interface ausente no contrato UCF".to_string())?;
+
+    let eras: Vec<&str> = p10
+        .get("supported_protocol_eras")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "supported_protocol_eras ausente em p10_mcp_adapter_interface".to_string())?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    if eras != vec!["2026-07-28", "2025-03-26", "2024-11-05"] {
+        return Err(format!(
+            "supported_protocol_eras divergente em p10_mcp_adapter_interface: {eras:?}"
+        ));
+    }
+
+    let duality = p10
+        .get("stdio_handshake_duality")
+        .and_then(Value::as_object)
+        .ok_or_else(|| {
+            "stdio_handshake_duality ausente em p10_mcp_adapter_interface".to_string()
+        })?;
+    if duality.get("era_2026_07_28_method").and_then(Value::as_str) != Some("server/discover") {
+        return Err(
+            "stdio_handshake_duality.era_2026_07_28_method deve ser 'server/discover'".to_string(),
+        );
+    }
+    if duality
+        .get("era_2026_07_28_requires_prior_initialize")
+        .and_then(Value::as_bool)
+        != Some(false)
+    {
+        return Err(
+            "stdio_handshake_duality.era_2026_07_28_requires_prior_initialize deve ser false"
+                .to_string(),
+        );
+    }
+    if duality.get("legacy_era_method").and_then(Value::as_str) != Some("initialize") {
+        return Err("stdio_handshake_duality.legacy_era_method deve ser 'initialize'".to_string());
+    }
+    let legacy_eras: Vec<&str> = duality
+        .get("legacy_eras")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "stdio_handshake_duality.legacy_eras ausente".to_string())?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    if legacy_eras != vec!["2025-03-26", "2024-11-05"] {
+        return Err(format!(
+            "stdio_handshake_duality.legacy_eras divergente: {legacy_eras:?}"
+        ));
+    }
+
+    let roots = p10
+        .get("roots_trust_policy")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "roots_trust_policy ausente em p10_mcp_adapter_interface".to_string())?;
+    if roots
+        .get("deprecated_in_2026_07_28")
+        .and_then(Value::as_bool)
+        != Some(true)
+    {
+        return Err("roots_trust_policy.deprecated_in_2026_07_28 deve ser true".to_string());
+    }
+    if roots
+        .get("trusted_as_security_boundary")
+        .and_then(Value::as_bool)
+        != Some(false)
+    {
+        return Err("roots_trust_policy.trusted_as_security_boundary deve ser false".to_string());
+    }
+    if roots
+        .get("server_side_allowlist_required")
+        .and_then(Value::as_bool)
+        != Some(true)
+    {
+        return Err("roots_trust_policy.server_side_allowlist_required deve ser true".to_string());
+    }
+
+    if p10
+        .get("reference_impl_equals_production_ready")
+        .and_then(Value::as_bool)
+        != Some(false)
+    {
+        return Err("reference_impl_equals_production_ready deve ser false".to_string());
+    }
+
+    let locks: Vec<&str> = p10
+        .get("required_epistemic_locks")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "required_epistemic_locks ausente".to_string())?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    if locks != vec!["IMPLEMENTATION_NOT_AUTHORIZED", "FREEZE_NOT_AUTHORIZED"] {
+        return Err(format!("required_epistemic_locks violado: {locks:?}"));
+    }
+
+    Ok(())
+}
+
+/// Guardrail consumidor fail-closed — Formalização MCP `2026-07-28` (`server/discover` em `stdio`
+/// sem `initialize` prévio vs. `initialize` `2025-03-26`/`2024-11-05`), depreciação de `Roots`
+/// como fronteira de confiança e trava `reference_impl != production_ready` nos contratos UCF.
+#[test]
+fn p10_mcp_2026_07_28_discover_roots_and_reference_impl_locks_are_fail_closed() {
+    let contract_path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join(UCF_ADAPTER_INTERFACE_CONTRACT_REL_PATH);
+    let contract_raw = fs::read_to_string(&contract_path)
+        .expect("ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft.json deve existir");
+    let contract =
+        arkhe_usf::aos_json_c14n_1::parse_aos_json_c14n_1_bytes(contract_raw.as_bytes(), true)
+            .expect(
+            "ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft.json deve obedecer AOS-JSON-C14N-1",
+        );
+
+    validate_p10_mcp_2026_07_28_contract(&contract)
+        .expect("p10_mcp_adapter_interface deve formalizar dualidade 2026-07-28, política Roots e reference_impl != production_ready");
+
+    // Vetores negativos fail-closed: qualquer relaxamento das travas P10 deve ser rejeitado.
+    let mut trusted_roots = contract.clone();
+    trusted_roots["p10_mcp_adapter_interface"]["roots_trust_policy"]
+        ["trusted_as_security_boundary"] = json!(true);
+    assert!(
+        validate_p10_mcp_2026_07_28_contract(&trusted_roots).is_err(),
+        "trusted_as_security_boundary = true deve falhar fechado"
+    );
+
+    let mut no_allowlist = contract.clone();
+    no_allowlist["p10_mcp_adapter_interface"]["roots_trust_policy"]
+        ["server_side_allowlist_required"] = json!(false);
+    assert!(
+        validate_p10_mcp_2026_07_28_contract(&no_allowlist).is_err(),
+        "server_side_allowlist_required = false deve falhar fechado"
+    );
+
+    let mut ref_is_prod = contract.clone();
+    ref_is_prod["p10_mcp_adapter_interface"]["reference_impl_equals_production_ready"] =
+        json!(true);
+    assert!(
+        validate_p10_mcp_2026_07_28_contract(&ref_is_prod).is_err(),
+        "reference_impl_equals_production_ready = true deve falhar fechado"
+    );
+
+    let mut require_prior_init = contract.clone();
+    require_prior_init["p10_mcp_adapter_interface"]["stdio_handshake_duality"]
+        ["era_2026_07_28_requires_prior_initialize"] = json!(true);
+    assert!(
+        validate_p10_mcp_2026_07_28_contract(&require_prior_init).is_err(),
+        "era_2026_07_28_requires_prior_initialize = true deve falhar fechado"
+    );
+
+    // Paridade com docs/contracts/AOS-UCF-CONFORMANCE-MATRIX-v0.1.json
+    let matrix_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../docs/contracts/AOS-UCF-CONFORMANCE-MATRIX-v0.1.json");
+    let matrix_raw = fs::read_to_string(&matrix_path)
+        .expect("AOS-UCF-CONFORMANCE-MATRIX-v0.1.json deve existir");
+    let matrix =
+        arkhe_usf::aos_json_c14n_1::parse_aos_json_c14n_1_bytes(matrix_raw.as_bytes(), true)
+            .expect("AOS-UCF-CONFORMANCE-MATRIX-v0.1.json deve obedecer AOS-JSON-C14N-1");
+
+    assert_eq!(
+        matrix["epistemic_discipline"]["implementation_lock"],
+        "IMPLEMENTATION_NOT_AUTHORIZED"
+    );
+    assert_eq!(
+        matrix["epistemic_discipline"]["freeze_lock"],
+        "FREEZE_NOT_AUTHORIZED"
+    );
+
+    let mcp_2026_ids: Vec<&str> = matrix["mcp_2026_07_28_invariants"]
+        .as_array()
+        .expect("mcp_2026_07_28_invariants deve ser array em AOS-UCF-CONFORMANCE-MATRIX-v0.1.json")
+        .iter()
+        .filter_map(|item| item["id"].as_str())
+        .collect();
+    assert_eq!(
+        mcp_2026_ids,
+        vec!["UCF-AI-I19", "UCF-AI-I20", "UCF-AI-I21"],
+        "AOS-UCF-CONFORMANCE-MATRIX-v0.1.json deve registrar UCF-AI-I19..UCF-AI-I21 para MCP 2026-07-28"
+    );
+}
+
 const UCF_CONFORMANCE_MATRIX_REL_PATH: &str =
     "../../docs/contracts/AOS-UCF-CONFORMANCE-MATRIX-v0.1.json";
 

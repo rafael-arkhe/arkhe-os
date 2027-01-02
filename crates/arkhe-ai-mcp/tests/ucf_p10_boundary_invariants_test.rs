@@ -3161,3 +3161,267 @@ async fn mcp_tool_call_fails_closed_when_usf_p8_p7_p6_envelope_is_invalid() {
     mcp_server.abort();
     rt_server.abort();
 }
+
+/// Guardrail consumidor fail-first/fail-closed — Dualidade MCP `2026-07-28` (`server/discover` em
+/// `stdio` sem `initialize` prévio vs. `initialize` `2025-03-26`/`2024-11-05`), rejeição fail-closed
+/// de `roots/list` e parâmetros `roots` e trava `reference_impl != production_ready`.
+#[tokio::test]
+async fn mcp_2026_07_28_server_discover_duality_roots_guard_and_reference_impl_lock() {
+    use arkhe_ai_mcp::rpc::{MCP_PROTOCOL_VERSION_2026_07_28, MCP_ROOTS_DEPRECATED_ERROR_CODE};
+    use arkhe_ai_mcp::stdio::serve_stdio;
+    use std::io::Cursor;
+    use tokio::io::BufReader;
+
+    assert_eq!(MCP_PROTOCOL_VERSION_2026_07_28, "2026-07-28");
+    assert_eq!(
+        MCP_ROOTS_DEPRECATED_ERROR_CODE,
+        "MCP_ROOTS_DEPRECATED_FAIL_CLOSED"
+    );
+
+    // 1. Paridade normativa com os contratos UCF publicados
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let contract_path = manifest_dir
+        .join("../..")
+        .join("docs/contracts/ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft.json");
+    let contract_raw = std::fs::read_to_string(&contract_path)
+        .expect("ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft.json deve existir");
+    let contract = parse_aos_json_c14n_1_bytes(contract_raw.as_bytes(), true)
+        .expect("contrato de interface UCF deve obedecer AOS-JSON-C14N-1");
+    let p10_iface = &contract["p10_mcp_adapter_interface"];
+    assert_eq!(
+        p10_iface["supported_protocol_eras"],
+        json!(["2026-07-28", "2025-03-26", "2024-11-05"])
+    );
+    assert_eq!(
+        p10_iface["stdio_handshake_duality"]["era_2026_07_28_method"],
+        "server/discover"
+    );
+    assert_eq!(
+        p10_iface["stdio_handshake_duality"]["era_2026_07_28_requires_prior_initialize"],
+        false
+    );
+    assert_eq!(
+        p10_iface["roots_trust_policy"]["deprecated_in_2026_07_28"],
+        true
+    );
+    assert_eq!(
+        p10_iface["roots_trust_policy"]["trusted_as_security_boundary"],
+        false
+    );
+    assert_eq!(
+        p10_iface["roots_trust_policy"]["server_side_allowlist_required"],
+        true
+    );
+    assert_eq!(p10_iface["reference_impl_equals_production_ready"], false);
+
+    let matrix = load_ucf_conformance_matrix();
+    let mcp_2026_ids: Vec<&str> = matrix["mcp_2026_07_28_invariants"]
+        .as_array()
+        .expect("mcp_2026_07_28_invariants deve ser array")
+        .iter()
+        .filter_map(|item| item["id"].as_str())
+        .collect();
+    assert_eq!(mcp_2026_ids, vec!["UCF-AI-I19", "UCF-AI-I20", "UCF-AI-I21"]);
+
+    // 2. `server/discover` em `stdio` sem `initialize` prévio (era 2026-07-28)
+    let stdio_input = concat!(
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"server/discover\"}\n",
+        "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}\n",
+        "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"roots/list\"}\n",
+        "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-03-26\"}}\n",
+        "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2024-11-05\"}}\n"
+    );
+    let mut stdio_out = Vec::new();
+    serve_stdio(
+        BufReader::new(Cursor::new(stdio_input.as_bytes())),
+        &mut stdio_out,
+        None,
+    )
+    .await
+    .expect("serve_stdio deve processar dualidade 2026-07-28 + legado");
+
+    let stdout = String::from_utf8(stdio_out).expect("stdout UTF-8");
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(lines.len(), 5, "saída inesperada em stdio: {lines:?}");
+
+    let discover: Value = serde_json::from_str(lines[0]).expect("JSON server/discover");
+    assert_eq!(discover["id"], 1);
+    assert!(
+        discover.get("error").is_none(),
+        "server/discover sem initialize prévio deve suceder: {discover}"
+    );
+    assert_eq!(discover["result"]["protocolVersion"], "2026-07-28");
+    assert_eq!(
+        discover["result"]["supportedProtocolVersions"],
+        json!(["2026-07-28", "2025-03-26", "2024-11-05"])
+    );
+    assert_eq!(discover["result"]["serverInfo"]["name"], "arkhe-os");
+    assert!(discover["result"]["capabilities"].get("tools").is_some());
+    assert!(discover["result"]["capabilities"]
+        .get("resources")
+        .is_some());
+    assert!(
+        discover["result"]["capabilities"].get("roots").is_none(),
+        "server/discover nunca pode anunciar roots como fronteira de confiança: {discover}"
+    );
+    assert_eq!(
+        discover["result"]["rootsTrustPolicy"]["deprecatedIn20260728"],
+        true
+    );
+    assert_eq!(
+        discover["result"]["rootsTrustPolicy"]["trustedAsSecurityBoundary"],
+        false
+    );
+    assert_eq!(
+        discover["result"]["rootsTrustPolicy"]["serverSideAllowlistRequired"],
+        true
+    );
+    assert_eq!(
+        discover["result"]["referenceImplEqualsProductionReady"],
+        false
+    );
+
+    let tools_list: Value = serde_json::from_str(lines[1]).expect("JSON tools/list");
+    assert_eq!(tools_list["id"], 2);
+    assert_eq!(
+        tools_list["result"]["tools"]
+            .as_array()
+            .expect("tools array")
+            .len(),
+        6
+    );
+
+    let roots_list: Value = serde_json::from_str(lines[2]).expect("JSON roots/list");
+    assert_eq!(roots_list["id"], 3);
+    assert!(
+        roots_list.get("result").is_none(),
+        "roots/list nunca pode retornar result: {roots_list}"
+    );
+    assert_eq!(roots_list["error"]["code"], -32601);
+    assert_eq!(
+        roots_list["error"]["data"]["error_code"],
+        "MCP_ROOTS_DEPRECATED_FAIL_CLOSED"
+    );
+
+    let init_2025: Value = serde_json::from_str(lines[3]).expect("JSON initialize 2025");
+    assert_eq!(init_2025["id"], 4);
+    assert_eq!(init_2025["result"]["protocolVersion"], "2025-03-26");
+    assert!(init_2025["result"]["capabilities"].get("roots").is_none());
+
+    let init_2024: Value = serde_json::from_str(lines[4]).expect("JSON initialize 2024");
+    assert_eq!(init_2024["id"], 5);
+    assert_eq!(init_2024["result"]["protocolVersion"], "2024-11-05");
+    assert!(init_2024["result"]["capabilities"].get("roots").is_none());
+
+    // 3. Rejeição fail-closed de qualquer parâmetro ou capacidade `roots` como bypass de allowlist
+    let roots_injection_cases = [
+        (
+            "initialize com capabilities.roots",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 20,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2026-07-28",
+                    "capabilities": { "roots": { "listChanged": true } }
+                }
+            }),
+            -32602,
+        ),
+        (
+            "initialize com params.roots",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 21,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2026-07-28",
+                    "roots": ["file:///etc/passwd"]
+                }
+            }),
+            -32602,
+        ),
+        (
+            "server/discover com params.roots",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 22,
+                "method": "server/discover",
+                "params": {
+                    "roots": ["file:///"]
+                }
+            }),
+            -32602,
+        ),
+        (
+            "resources/read com params.roots",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 23,
+                "method": "resources/read",
+                "params": {
+                    "uri": "arkhe://server/info",
+                    "roots": ["file:///etc"]
+                }
+            }),
+            -32602,
+        ),
+        (
+            "tools/call com arguments.roots",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 24,
+                "method": "tools/call",
+                "params": {
+                    "name": "arkhe_usf_status",
+                    "arguments": {
+                        "path": "/boot/vmlinuz",
+                        "operation": "write",
+                        "zone": "Z1",
+                        "roots": ["/boot"]
+                    }
+                }
+            }),
+            -32602,
+        ),
+        (
+            "notifications/roots/list_changed com id",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 25,
+                "method": "notifications/roots/list_changed"
+            }),
+            -32601,
+        ),
+    ];
+
+    for (label, req, expected_code) in roots_injection_cases {
+        let sync_resp = handle_rpc_value(&req);
+        assert!(
+            sync_resp.get("result").is_none(),
+            "sync `{label}` deve falhar fechado: {sync_resp}"
+        );
+        assert_eq!(
+            sync_resp["error"]["code"], expected_code,
+            "sync `{label}` código inesperado: {sync_resp}"
+        );
+        assert_eq!(
+            sync_resp["error"]["data"]["error_code"], "MCP_ROOTS_DEPRECATED_FAIL_CLOSED",
+            "sync `{label}` error_code inesperado: {sync_resp}"
+        );
+
+        let async_resp = handle_rpc_async_value(&req, None).await;
+        assert!(
+            async_resp.get("result").is_none(),
+            "async `{label}` deve falhar fechado: {async_resp}"
+        );
+        assert_eq!(
+            async_resp["error"]["code"], expected_code,
+            "async `{label}` código inesperado: {async_resp}"
+        );
+        assert_eq!(
+            async_resp["error"]["data"]["error_code"], "MCP_ROOTS_DEPRECATED_FAIL_CLOSED",
+            "async `{label}` error_code inesperado: {async_resp}"
+        );
+    }
+}

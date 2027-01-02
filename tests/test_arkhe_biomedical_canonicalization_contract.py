@@ -660,7 +660,8 @@ def test_signature_envelope_and_epistemic_locks_honesty() -> None:
     ratios = contract["biomedical_ratio_reconciliation"]["encodings"]
     assert ratios["SCALED_UINT_BPS"]["min_value"] == 0
     assert ratios["SCALED_UINT_BPS"]["max_value"] == BPS_MAX
-    assert ratios["CANONICAL_DECIMAL_STRING"]["regex"] == CANONICAL_DECIMAL_ECMA_PATTERN
+    assert ratios["CANONICAL_DECIMAL_STRING"]["regex"] == CANONICAL_DECIMAL_JSON_PATTERN
+    assert CANONICAL_DECIMAL_RE.pattern == rf"\A{CANONICAL_DECIMAL_JSON_PATTERN[1:-1]}\Z"
 
     s3_cou_spec = contract["s3_cou_digest_spec"]
     assert s3_cou_spec["domain_separator_ascii"] == "ARKHE:BIOMEDICAL:COU:V1"
@@ -792,7 +793,7 @@ def test_biomedical_ratio_reconciliation_validators_positive_and_negative() -> N
 BPS_MAX = 10_000
 MAX_DECIMAL_FRAC_DIGITS = 12
 MAX_LENGTH_PREFIX_BYTES = 65_535
-CANONICAL_DECIMAL_ECMA_PATTERN = r"^(0|[1-9][0-9]*)(\.[0-9]*[1-9])?$"
+CANONICAL_DECIMAL_JSON_PATTERN = r"^(0|[1-9][0-9]*)(\.[0-9]*[1-9])?$"
 CANONICAL_DECIMAL_RE = re.compile(r"\A(0|[1-9][0-9]*)(\.[0-9]*[1-9])?\Z", re.ASCII)
 
 COU_EXCLUDED_FIELDS: tuple[str, ...] = (
@@ -1379,26 +1380,24 @@ def test_excluded_fields_do_not_mutate_cou_digest() -> None:
     assert digest_base == digest_mutated == v01["cou_digest_sha256"]
 
 
-def test_trailing_newline_rejected_in_canonical_decimal_and_sha256_hex() -> None:
-    """CANONICAL_DECIMAL_RE e SHA256_HEX_RE devem rejeitar strings com trailing '\\n'."""
+@pytest.mark.parametrize("suffix", ["\n", "\r"])
+def test_canonicalization_auxiliary_regexes_reject_trailing_line_breaks(suffix: str) -> None:
+    """Falha se CANONICAL_DECIMAL_RE ou SHA256_HEX_RE regredirem de \\A...\\Z + fullmatch()."""
     with pytest.raises(BioC14nRejectionError) as dec_exc:
-        validate_biomedical_numeric_fields({"dose_mg_dec": "1.25\n"})
+        validate_biomedical_numeric_fields({"ratio_dec": f"0.5{suffix}"})
     assert dec_exc.value.code == "REJECTED_NON_CANONICAL_DECIMAL_STRING"
 
-    contract = load_contract()
-    env = contract["test_vectors"]["positive_vectors"]["BIO-V01"]["biomedical_signature_envelope"]
-    trailing_hex = f"{env['cou_digest']}\n"
-
+    valid_hex = "a" * 64
     with pytest.raises(BioC14nRejectionError) as preimage_exc:
         build_biomedical_signing_preimage(
-            signer_role=env["signer_role"],
-            key_id=env["key_id"],
-            signature_profile=env["signature_profile"],
-            digest_domain=env["digest_domain"],
-            cou_digest_hex=trailing_hex,
+            signer_role="independent-verifier",
+            key_id="kid-bio-01",
+            signature_profile="ED25519_PURE_RFC8032",
+            digest_domain=EXPECTED_S3_DIGEST_DOMAINS["cou_digest"],
+            cou_digest_hex=f"{valid_hex}{suffix}",
         )
     assert preimage_exc.value.code == "REJECTED_INVALID_DIGEST"
 
     with pytest.raises(BioC14nRejectionError) as f05_exc:
-        evaluate_f05_digest_verification_state(trailing_hex)
+        evaluate_f05_digest_verification_state(f"{valid_hex}{suffix}")
     assert f05_exc.value.code == "REJECTED_INVALID_DIGEST_FORMAT"

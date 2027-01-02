@@ -2211,3 +2211,10 @@ def test_digital_biomarkers_architecture_document_rejects_missing_or_tampered(
         doc_dst.write_text(mutated, encoding="utf-8")
         with pytest.raises(ValueError, match="FAIL_CLOSED"):
             validate_digital_biomarkers_architecture_document(tmp_path)
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r"])
+def test_digital_biomarkers_utc_timestamp_rejects_trailing_line_breaks(suffix: str) -> None:
+    """Falha se UTC_9_DIGITS_RE regredir de \\A...\\Z + fullmatch()."""
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_real_utc_nanoseconds(f"2026-12-31T01:00:00.123456789Z{suffix}")

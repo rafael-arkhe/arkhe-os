@@ -1465,14 +1465,15 @@ def test_biomedical_contracts_cli_verifier_self_test_under_python_o() -> None:
     assert locks["V3_SCOPE"] == "DIGITAL_BIOMARKERS_ONLY"
 
     self_test = payload["self_test_summary"]
-    assert self_test["total_cases"] == 33
+    assert self_test["total_cases"] == 34
     assert self_test["failed_cases"] == 0
     assert self_test["passed_cases"] == self_test["total_cases"]
     case_map = {item["case"]: item["passed"] for item in self_test["cases"]}
     for required_case in (
-        "negative_l1_cou_id_trailing_newline_rejected",
-        "negative_l1_cou_version_trailing_newline_rejected",
-        "negative_l1_cou_digest_trailing_newline_rejected",
+        "negative_l1_trailing_newline_cou_id_rejected",
+        "negative_l1_trailing_newline_cou_version_rejected",
+        "negative_l1_trailing_newline_cou_digest_format_valid_rejected",
+        "negative_l1_trailing_newline_cou_digest_not_verified_rejected",
         "negative_doc_deployment_authorized_rejected",
         "negative_doc_schema_generation_unblocked_rejected",
         "negative_ai_arch_doc_deployment_authorized_rejected",
@@ -1649,3 +1650,10 @@ def test_biomedical_contracts_cli_verifier_fails_closed_on_missing_artifacts(
     assert payload["status"] == "FAIL_CLOSED"
     assert payload["verdict"] == "INDETERMINATE"
     assert any(v["code"] == "ARTIFACT_MISSING" for v in payload["violations"])
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r"])
+def test_evidence_contract_utc_timestamp_rejects_trailing_line_breaks(suffix: str) -> None:
+    """Falha se UTC_9_DIGITS_RE regredir de \\A...\\Z + fullmatch()."""
+    with pytest.raises(ValueError, match="EX-I03"):
+        _validate_ex_i03_real_calendar_utc(f"2026-12-31T09:10:00.123456789Z{suffix}")

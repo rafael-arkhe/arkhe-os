@@ -1427,10 +1427,249 @@ def validate_no_loose_root_frozen_artifacts(root: Path) -> int:
     return 0
 
 
+_ARKHE_CHAIN_REUSABLE_GUARD_USES_RE = re.compile(
+    r"""^uses:\s*['"]?(rafael-arkhe/arkhe-chain/\.github/workflows/reusable-architecture-guard\.yml)(?:@([^\s#'"]+))?['"]?(?:\s+#.*)?$"""
+)
+_REGISTRY_REF_LINE_RE = re.compile(r"^registry_ref\s*:\s*(.*)$")
+
+
+def _is_arkhe_chain_git_url(url: str) -> bool:
+    normalized = url.strip().rstrip("/")
+    if normalized.endswith(".git"):
+        normalized = normalized[:-4]
+    normalized = normalized.lower()
+    return normalized in {
+        "https://github.com/rafael-arkhe/arkhe-chain",
+        "ssh://git@github.com/rafael-arkhe/arkhe-chain",
+        "git@github.com:rafael-arkhe/arkhe-chain",
+    }
+
+
+def _collect_arkhe_chain_cargo_pins(
+    repo_root: Path,
+) -> tuple[list[tuple[str, str, str]], list[str]]:
+    pins: list[tuple[str, str, str]] = []
+    errors: list[str] = []
+
+    manifests: list[Path] = []
+    root_manifest = repo_root / "Cargo.toml"
+    if root_manifest.is_file():
+        manifests.append(root_manifest)
+    else:
+        errors.append("[RP-I06] Cargo.toml ausente na raiz do repositório.")
+    manifests.extend(sorted(repo_root.glob("crates/*/Cargo.toml")))
+
+    def _scan_dep_table(rel_path: str, table: object) -> None:
+        if not isinstance(table, dict):
+            return
+        for dep_name, dep_spec in table.items():
+            if not isinstance(dep_spec, dict):
+                continue
+            git_url = dep_spec.get("git")
+            if not isinstance(git_url, str) or not _is_arkhe_chain_git_url(git_url):
+                continue
+            rev = dep_spec.get("rev")
+            if not isinstance(rev, str) or not _SHA40_RE.match(rev):
+                errors.append(
+                    f"[RP-I06] {rel_path} ({dep_name}) referencia rafael-arkhe/arkhe-chain "
+                    f"sem rev SHA-40 imutável ({rev!r})."
+                )
+            else:
+                pins.append((rel_path, str(dep_name), rev))
+
+    for manifest in manifests:
+        rel_path = manifest.relative_to(repo_root).as_posix()
+        try:
+            data = tomllib.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, tomllib.TOMLDecodeError) as exc:
+            errors.append(f"[RP-I06] falha ao analisar {rel_path}: {exc}")
+            continue
+
+        workspace = data.get("workspace")
+        if isinstance(workspace, dict):
+            _scan_dep_table(rel_path, workspace.get("dependencies"))
+
+        for section in ("dependencies", "dev-dependencies", "build-dependencies"):
+            _scan_dep_table(rel_path, data.get(section))
+
+        targets = data.get("target")
+        if isinstance(targets, dict):
+            for target_table in targets.values():
+                if isinstance(target_table, dict):
+                    for section in ("dependencies", "dev-dependencies", "build-dependencies"):
+                        _scan_dep_table(rel_path, target_table.get(section))
+
+    return pins, errors
+
+
+def _extract_architecture_registry_guard_refs(
+    workflow_path: Path,
+) -> tuple[str | None, str | None, list[str]]:
+    rel_path = ".github/workflows/architecture-registry-guard.yml"
+    lines = workflow_path.read_text(encoding="utf-8").splitlines()
+    errors: list[str] = []
+
+    uses_sha: str | None = None
+    uses_found = False
+    uses_indent: int | None = None
+    registry_ref: str | None = None
+    registry_ref_found = False
+
+    idx = 0
+    total = len(lines)
+    while idx < total:
+        raw = lines[idx]
+        stripped = raw.lstrip(" ")
+        if not stripped or stripped.startswith("#"):
+            idx += 1
+            continue
+        indent = len(raw) - len(stripped)
+
+        if not uses_found:
+            uses_match = _ARKHE_CHAIN_REUSABLE_GUARD_USES_RE.match(stripped)
+            if uses_match:
+                uses_found = True
+                uses_indent = indent
+                ref_raw = uses_match.group(2) or ""
+                if _SHA40_RE.match(ref_raw):
+                    uses_sha = ref_raw
+                else:
+                    errors.append(
+                        f"[RP-I06] {rel_path}:{idx + 1} referencia reusable-architecture-guard.yml "
+                        f"sem SHA-40 imutável ('{ref_raw or '<ausente>'}')."
+                    )
+            idx += 1
+            continue
+
+        if uses_indent is None or indent < uses_indent:
+            break
+
+        if indent == uses_indent:
+            with_match = re.match(r"^with\s*:\s*(.*)$", stripped)
+            if with_match:
+                rest = with_match.group(1).strip()
+                if rest.startswith("{"):
+                    inline_map = _parse_inline_yaml_mapping(rest)
+                    if "registry_ref" in inline_map:
+                        registry_ref_found = True
+                        val = inline_map["registry_ref"]
+                        if _SHA40_RE.match(val):
+                            registry_ref = val
+                        else:
+                            errors.append(
+                                f"[RP-I06] {rel_path}:{idx + 1} declara registry_ref sem SHA-40 "
+                                f"('{val or '<vazio>'}')."
+                            )
+                    idx += 1
+                    continue
+
+                idx += 1
+                while idx < total:
+                    w_raw = lines[idx]
+                    w_stripped = w_raw.lstrip(" ")
+                    if not w_stripped or w_stripped.startswith("#"):
+                        idx += 1
+                        continue
+                    w_indent = len(w_raw) - len(w_stripped)
+                    if w_indent <= uses_indent:
+                        break
+                    ref_match = _REGISTRY_REF_LINE_RE.match(w_stripped)
+                    if ref_match:
+                        registry_ref_found = True
+                        val = _strip_yaml_scalar(ref_match.group(1))
+                        if _SHA40_RE.match(val):
+                            registry_ref = val
+                        else:
+                            errors.append(
+                                f"[RP-I06] {rel_path}:{idx + 1} declara registry_ref sem SHA-40 "
+                                f"('{val or '<vazio>'}')."
+                            )
+                    idx += 1
+                continue
+
+        idx += 1
+
+    if not uses_found:
+        errors.append(
+            f"[RP-I06] {rel_path} não declara caller 'uses: rafael-arkhe/arkhe-chain/"
+            ".github/workflows/reusable-architecture-guard.yml@<sha-40>'."
+        )
+    if not registry_ref_found:
+        errors.append(f"[RP-I06] {rel_path} não declara 'with.registry_ref' com SHA-40 imutável.")
+
+    return uses_sha, registry_ref, errors
+
+
 def check_registry_ref_parity(repo_root: Path) -> list[str]:
     """Verifica a paridade RP-I06 entre os pinos Cargo de arkhe-chain e architecture-registry-guard.yml."""
-    _ = repo_root
-    return []
+    pins, errors = _collect_arkhe_chain_cargo_pins(repo_root)
+    if not pins and not errors:
+        errors.append(
+            "[RP-I06] nenhum pino git de rafael-arkhe/arkhe-chain encontrado em "
+            "Cargo.toml ou crates/*/Cargo.toml."
+        )
+
+    manifests_by_rev: dict[str, list[str]] = {}
+    for rel_path, dep_name, rev in pins:
+        manifests_by_rev.setdefault(rev, []).append(f"{rel_path}:{dep_name}")
+
+    distinct_revs = sorted(manifests_by_rev)
+    if len(distinct_revs) > 1:
+        details = "; ".join(f"{rev} ({', '.join(manifests_by_rev[rev])})" for rev in distinct_revs)
+        errors.append(
+            f"[RP-I06] pinos Cargo divergentes para rafael-arkhe/arkhe-chain entre manifestos: {details}."
+        )
+
+    workflow_path = repo_root / ".github" / "workflows" / "architecture-registry-guard.yml"
+    if not workflow_path.is_file():
+        errors.append(
+            "[RP-I06] workflow .github/workflows/architecture-registry-guard.yml ausente."
+        )
+        return errors
+
+    uses_sha, registry_ref, wf_errors = _extract_architecture_registry_guard_refs(workflow_path)
+    errors.extend(wf_errors)
+
+    if uses_sha and registry_ref and uses_sha != registry_ref:
+        errors.append(
+            "[RP-I06] divergência interna em .github/workflows/architecture-registry-guard.yml: "
+            f"uses@{uses_sha} != registry_ref={registry_ref}."
+        )
+
+    for cargo_rev in distinct_revs:
+        manifests_str = ", ".join(sorted({m.split(":", 1)[0] for m in manifests_by_rev[cargo_rev]}))
+        if uses_sha and uses_sha != cargo_rev:
+            errors.append(
+                "[RP-I06] drift entre .github/workflows/architecture-registry-guard.yml "
+                f"(uses@{uses_sha}) e pinos Cargo arkhe-chain (rev={cargo_rev} em {manifests_str})."
+            )
+        if registry_ref and registry_ref != cargo_rev:
+            errors.append(
+                "[RP-I06] drift entre .github/workflows/architecture-registry-guard.yml "
+                f"(registry_ref={registry_ref}) e pinos Cargo arkhe-chain (rev={cargo_rev} em {manifests_str})."
+            )
+
+    return errors
+
+
+def validate_registry_ref_parity(root: Path) -> int:
+    violations = check_registry_ref_parity(root)
+    if violations:
+        for msg in violations:
+            print(
+                f"::error file=.github/workflows/architecture-registry-guard.yml,line=1::[registry-ref-parity] {msg}",
+                file=sys.stderr,
+            )
+        print(
+            f"FAIL: registry-ref-parity found {len(violations)} RP-I06 violation(s).",
+            file=sys.stderr,
+        )
+        return 1
+
+    print(
+        "ok: registry-ref-parity verified Cargo arkhe-chain pins match architecture-registry-guard.yml (RP-I06)."
+    )
+    return 0
 
 
 def main() -> int:
@@ -1470,6 +1709,10 @@ def main() -> int:
     if validate_hub_uses_ref_parity(ROOT) != 0:
         return 1
 
+    print("[guardrail-preflight] running registry-ref-parity...")
+    if validate_registry_ref_parity(ROOT) != 0:
+        return 1
+
     failed: list[str] = []
     for name, cmd in PREFLIGHT_STEPS:
         print(f"[guardrail-preflight] running {name}...")
@@ -1485,7 +1728,7 @@ def main() -> int:
         return 1
 
     print(
-        f"ok: guardrail-preflight passed (toml-preflight + conflict-markers + justfile-pipeline + ruff-format-contract + ruff-format-check + root-frozen-artifacts + checkout-persist-credentials + workflow-self-paths + hub-uses-ref-parity + {len(PREFLIGHT_STEPS)} check(s))."
+        f"ok: guardrail-preflight passed (toml-preflight + conflict-markers + justfile-pipeline + ruff-format-contract + ruff-format-check + root-frozen-artifacts + checkout-persist-credentials + workflow-self-paths + hub-uses-ref-parity + registry-ref-parity + {len(PREFLIGHT_STEPS)} check(s))."
     )
     return 0
 

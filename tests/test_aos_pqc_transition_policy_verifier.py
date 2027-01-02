@@ -373,6 +373,50 @@ def test_rejects_open_schema_strict_json_violations_and_cli_conflicts(tmp_path: 
     }
 
 
+@pytest.mark.parametrize(
+    ("case_id", "poisoned_json"),
+    [
+        ("nfc_key_collision", '{"caf\u00e9": 1, "cafe\u0301": 2}'),
+        ("nested_nfc_key_collision", '{"outer": {"caf\u00e9": 1, "cafe\u0301": 2}}'),
+        ("float_overflow_pos", '{"score": 1e309}'),
+        ("float_overflow_neg", '{"score": -1e309}'),
+        ("surrogate_in_value", '{"bad": "\\ud800"}'),
+        ("surrogate_in_key", '{"\\ud800": 1}'),
+        ("surrogate_nested_list", '{"items": [{"nested": "\\udfff"}]}'),
+    ],
+)
+def test_f01_strict_json_rejects_nfc_collision_overflow_and_surrogates(
+    tmp_path: Path,
+    case_id: str,
+    poisoned_json: str,
+) -> None:
+    """Contrato F0.1: loads_strict_json rejeita colisão NFC, overflow 1e309 e surrogate \\ud800."""
+    with pytest.raises(verifier.PqcPolicyVerifierError) as exc_direct:
+        verifier.loads_strict_json(poisoned_json)
+    if exc_direct.value.code != verifier.CODE_SCHEMA_VALIDATION_FAILED:
+        raise AssertionError(
+            f"{case_id}: esperado {verifier.CODE_SCHEMA_VALIDATION_FAILED!r}, "
+            f"obtido {exc_direct.value.code!r}"
+        )
+
+    poisoned_file = tmp_path / f"{case_id}.json"
+    poisoned_file.write_text(poisoned_json, encoding="utf-8")
+    with pytest.raises(verifier.PqcPolicyVerifierError) as exc_file:
+        verifier.load_strict_json_file(poisoned_file)
+    if exc_file.value.code != verifier.CODE_SCHEMA_VALIDATION_FAILED:
+        raise AssertionError(
+            f"{case_id} (arquivo): esperado {verifier.CODE_SCHEMA_VALIDATION_FAILED!r}, "
+            f"obtido {exc_file.value.code!r}"
+        )
+
+    proc = _run_cli_optimized("--evaluation", str(poisoned_file), "--json")
+    if proc.returncode != 1:
+        raise AssertionError(f"{case_id} (CLI): esperado returncode 1, obtido {proc.returncode}")
+    payload = json.loads(proc.stdout)
+    if payload.get("passed") is not False:
+        raise AssertionError(f"{case_id} (CLI): esperado passed=False, obtido {payload!r}")
+
+
 def test_contracts_guard_workflow_enforces_pqc_transition_policy_verifier_and_suite() -> None:
     """Teste consumidor: falha se o verificador, suíte ou triggers forem removidos do CI."""
     assert SCRIPT_PATH.is_file(), "scripts/verify_aos_pqc_transition_policy.py ausente"
@@ -733,3 +777,141 @@ def test_rejects_missing_pqc_binding_or_cutoff_drift_in_asi_control_conformance(
     )
     assert "negative_asi_conformance_schema_cutoff_date_drift" in case_ids
     assert case_ids["negative_asi_conformance_schema_cutoff_date_drift"]["passed"] is True
+
+
+def test_rejects_missing_pqc_binding_or_cutoff_drift_in_ersc(tmp_path: Path) -> None:
+    """Teste consumidor bidirecional fail-closed: exige vínculo PQC 2028-01-01 no ERSC-v0.1."""
+    assert verifier.ERSC_CONTRACT_ID in verifier.REQUIRED_IMPACTED_CONTRACTS
+    assert verifier.ERSC_CONTRACT_ID in verifier.EXPECTED_X_AOS_LISTS["related_contracts"]
+
+    homologation_schema, _ = verifier.load_strict_json_file(
+        REPO_ROOT / verifier.DEFAULT_HOMOLOGATION_SCHEMA_REL
+    )
+    evidence_schema, _ = verifier.load_strict_json_file(
+        REPO_ROOT / verifier.DEFAULT_EVIDENCE_SCHEMA_REL
+    )
+    wss_doc, _ = verifier.load_text_file(REPO_ROOT / verifier.DEFAULT_WSS_CONTRACT_DOC_REL)
+    wss_conformance_doc, _ = verifier.load_text_file(
+        REPO_ROOT / verifier.DEFAULT_WSS_CONFORMANCE_DOC_REL
+    )
+    asi_conformance_schema, _ = verifier.load_strict_json_file(
+        REPO_ROOT / verifier.DEFAULT_ASI_CONFORMANCE_SCHEMA_REL
+    )
+    ersc_path = REPO_ROOT / verifier.DEFAULT_ERSC_SCHEMA_REL
+    assert ersc_path.is_file(), f"consumidor ERSC ausente: {ersc_path}"
+    ersc_schema, _ = verifier.load_strict_json_file(ersc_path)
+
+    # 1. Vínculo canônico válido passa na API direta.
+    assert (
+        verifier.validate_impacted_contract_references(
+            homologation_schema,
+            evidence_schema,
+            wss_doc,
+            wss_conformance_doc,
+            asi_conformance_schema,
+            ersc_schema,
+        )
+        == ()
+    )
+
+    # 2. Negativo A: remover AOS-PQC-TRANSITION-POLICY-v0.1 de $defs.ReadonlyContractRefs falha fechado.
+    tampered_missing_ref = copy.deepcopy(ersc_schema)
+    ro_contracts = tampered_missing_ref["$defs"]["ReadonlyContractRefs"]["properties"]["contracts"]
+    ro_contracts["allOf"] = [
+        clause
+        for clause in ro_contracts["allOf"]
+        if clause.get("contains", {}).get("properties", {}).get("contract_id", {}).get("const")
+        != verifier.CONTRACT_ID
+    ]
+    tampered_missing_ref_path = tmp_path / "ersc_missing_pqc_ref.schema.json"
+    tampered_missing_ref_path.write_text(
+        json.dumps(tampered_missing_ref, indent=2), encoding="utf-8"
+    )
+    proc_missing_ref = _run_cli_optimized(
+        "--ersc-schema",
+        str(tampered_missing_ref_path),
+        "--check-schema",
+        "--json",
+    )
+    assert proc_missing_ref.returncode == 1
+    assert verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING in {
+        item["code"] for item in json.loads(proc_missing_ref.stdout)["violations"]
+    }
+
+    # 3. Negativo B: deriva na data de corte 2028-01-01 em ProvenanceBinding falha fechado.
+    tampered_prov_cutoff = copy.deepcopy(ersc_schema)
+    tampered_prov_cutoff["$defs"]["ProvenanceBinding"]["properties"]["pqc_cutoff_date"]["const"] = (
+        "2099-01-01"
+    )
+    tampered_prov_path = tmp_path / "ersc_prov_cutoff_drift.schema.json"
+    tampered_prov_path.write_text(json.dumps(tampered_prov_cutoff, indent=2), encoding="utf-8")
+    proc_prov = _run_cli_optimized(
+        "--ersc-schema",
+        str(tampered_prov_path),
+        "--check-schema",
+        "--json",
+    )
+    assert proc_prov.returncode == 1
+    assert verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING in {
+        item["code"] for item in json.loads(proc_prov.stdout)["violations"]
+    }
+
+    # 4. Negativo C: deriva em AdkControls (ToolCallIntegrityPlugin alegando conformidade PQC) falha fechado.
+    tampered_adk = copy.deepcopy(ersc_schema)
+    tampered_adk["$defs"]["AdkControls"]["properties"][
+        "tool_call_integrity_plugin_satisfies_pqc_transition_policy"
+    ]["const"] = True
+    tampered_adk_path = tmp_path / "ersc_adk_pqc_tampered.schema.json"
+    tampered_adk_path.write_text(json.dumps(tampered_adk, indent=2), encoding="utf-8")
+    proc_adk = _run_cli_optimized(
+        "--ersc-schema",
+        str(tampered_adk_path),
+        "--check-schema",
+        "--json",
+    )
+    assert proc_adk.returncode == 1
+    assert verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING in {
+        item["code"] for item in json.loads(proc_adk.stdout)["violations"]
+    }
+
+    # 5. Negativo D: arquivo ERSC ausente falha fechado.
+    missing_ersc_path = tmp_path / "nonexistent_ersc.schema.json"
+    proc_missing_file = _run_cli_optimized(
+        "--ersc-schema",
+        str(missing_ersc_path),
+        "--check-schema",
+        "--json",
+    )
+    assert proc_missing_file.returncode == 1
+    assert verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING in {
+        item["code"] for item in json.loads(proc_missing_file.stdout)["violations"]
+    }
+
+    # 6. Negativo E: chamada direta com ersc_schema=None falha fechado.
+    direct_missing_ersc = verifier.validate_impacted_contract_references(
+        homologation_schema,
+        evidence_schema,
+        wss_doc,
+        wss_conformance_doc,
+        asi_conformance_schema,
+        None,
+    )
+    assert verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING in {
+        v.code for v in direct_missing_ersc
+    }
+
+    # 7. Autoteste sob python3 -O inclui e aprova as mutações negativas do consumidor ERSC.
+    proc_self_test = _run_cli_optimized("--self-test", "--json")
+    assert proc_self_test.returncode == 0, proc_self_test.stderr
+    self_test_payload = json.loads(proc_self_test.stdout)
+    assert self_test_payload["passed"] is True
+    case_ids = {case["case_id"]: case for case in self_test_payload["self_test_summary"]["cases"]}
+    for case_id in (
+        "negative_ersc_schema_missing_pqc_policy_ref",
+        "negative_ersc_schema_cutoff_date_drift",
+    ):
+        assert case_id in case_ids
+        assert case_ids[case_id]["passed"] is True
+        assert (
+            case_ids[case_id]["expected_code"] == verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING
+        )

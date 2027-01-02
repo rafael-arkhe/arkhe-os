@@ -59,6 +59,8 @@ EXPECTED_EVIDENCE_ORIGINS: frozenset[str] = frozenset(
 )
 EXPECTED_STRICT_SEPARATION_FROM: frozenset[str] = frozenset(
     {
+        "3GLRNV1z9q4",
+        "MT50apLf6HA",
         "ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1",
         "ARKHE-HARDWARE-RD-DOMAINS-MATURITY-v0.1",
         "ARKHE-HARDWARE-RD-METROLOGY-HSE-EVIDENCE-v0.1",
@@ -223,7 +225,9 @@ def validate_emw_thz_waveguide_qcl_record(
 
     # THZ-WQ-I01 / THZ-WQ-I02: fronteira epistêmica abstract-only/simulação vs experimento
     if bib == "ABSTRACT_ONLY" and authority_eligible is True:
-        errors.append("THZ-WQ-I01: bibliographic_completeness='ABSTRACT_ONLY' proíbe authority_eligible=true")
+        errors.append(
+            "THZ-WQ-I01: bibliographic_completeness='ABSTRACT_ONLY' proíbe authority_eligible=true"
+        )
 
     if evidence_origin in non_authority_origins:
         expected_tier = (

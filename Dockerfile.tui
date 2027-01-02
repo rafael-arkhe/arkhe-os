@@ -1,6 +1,6 @@
 # PREVIEW / DESENVOLVIMENTO LOCAL APENAS (NÃO PRODUÇÃO).
 # O binário arkhe-tui usa dados sintéticos (MockDataSource::demo) e exige --demo.
-FROM rust:1.100.1-slim-bookworm AS builder
+FROM rust:1.101.0-slim-bookworm AS builder
 WORKDIR /app
 COPY . .
 RUN cargo build --release --locked --bin arkhe-tui

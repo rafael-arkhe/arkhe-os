@@ -62,23 +62,48 @@ EXPECTED_SUBDOMAIN_COUNT = 8
 EXPECTED_PROTOCOL_COUNT = 5
 MIN_REPLICATION_LABS = 2
 
-EXPECTED_EXPERIMENT_IDS: tuple[str, ...] = tuple(f"QNB-{i:02d}" for i in range(1, 9))
-EXPECTED_SUBDOMAIN_IDS: tuple[str, ...] = EXPECTED_EXPERIMENT_IDS
+EXPECTED_SUBDOMAIN_IDS: tuple[str, ...] = tuple(f"QNB-{i:02d}" for i in range(1, 9))
+EXPECTED_EXPERIMENT_IDS: tuple[str, ...] = tuple(f"QNB-BENCH-{i:02d}" for i in range(1, 9))
 EXPECTED_INVARIANT_IDS: tuple[str, ...] = tuple(f"QNB-I{i:02d}" for i in range(1, 9))
 EXPECTED_SUBDOMAIN_NAMES: dict[str, str] = {
     "QNB-01": "Myelin Electrodynamics",
-    "QNB-02": "Myelin Photon Entanglement",
-    "QNB-03": "Microtubule Oscillations",
-    "QNB-04": "Tubulin Entanglement",
-    "QNB-05": "Decoherence & Physiological Noise",
-    "QNB-06": "Bio-Electromagnetic & Optical Coupling",
-    "QNB-07": "Memory & Synaptic-Circuit Integration",
+    "QNB-02": "Microtubule Biophysics",
+    "QNB-03": "Quantum Photonics",
+    "QNB-04": "Radical Pair Dynamics",
+    "QNB-05": "Quantum Coherence",
+    "QNB-06": "Molecular Resonance",
+    "QNB-07": "Neuronal Information Transfer",
     "QNB-08": "Cognitive Causality",
 }
 EXPECTED_INITIAL_EVIDENCE_LEVELS: dict[str, str] = {
     "E1": "NOT_TESTED",
     "E2": "NOT_PROPOSED",
     "E3": "NOT_PROPOSED",
+}
+EVIDENCE_AXIS_PROPERTY_BY_LEVEL: dict[str, str] = {
+    "E1": "phenomenon_status",
+    "E2": "mechanism_status",
+    "E3": "cognitive_function_status",
+}
+EXPECTED_EVIDENCE_AXIS_ENUMS: dict[str, tuple[str, ...]] = {
+    "E1": ("NOT_TESTED", "OBSERVED", "REPLICATED", "REFUTED", "INCONCLUSIVE"),
+    "E2": (
+        "NOT_PROPOSED",
+        "PROPOSED",
+        "MODEL_SUPPORTED",
+        "EXPERIMENTALLY_SUPPORTED",
+        "REPLICATED",
+        "REFUTED",
+    ),
+    "E3": (
+        "NOT_PROPOSED",
+        "HYPOTHESIS",
+        "CORRELATION_OBSERVED",
+        "CAUSAL_CONTRIBUTION_SUPPORTED",
+        "REPLICATED",
+        "INDEPENDENTLY_REPRODUCED",
+        "REFUTED",
+    ),
 }
 EXPECTED_PROTOCOL_IDS: tuple[str, ...] = tuple(f"QNB-EXP-{i:02d}" for i in range(1, 6))
 EXPECTED_PROTOCOL_KEYS: dict[str, str] = {
@@ -226,12 +251,18 @@ def _validate_pt_br_text(text: str, path: str) -> None:
 
 
 def _extract_schema_enums(node: Any, key_name: str, found: list[list[Any]]) -> None:
-    """Coleta recursivamente listas `enum` declaradas sob uma propriedade específica."""
+    """Coleta recursivamente listas `enum` declaradas sob uma propriedade específica.
+
+    Ignora sub-schemas condicionais (`if`, `then`, `else`) e metadados `x-arkhe-contract`
+    para não confundir restrições condicionais em `allOf` com definições de propriedades.
+    """
     if isinstance(node, dict):
         prop = node.get(key_name)
         if isinstance(prop, dict) and isinstance(prop.get("enum"), list):
             found.append(prop["enum"])
-        for value in node.values():
+        for key, value in node.items():
+            if key in ("if", "then", "else", "x-arkhe-contract"):
+                continue
             _extract_schema_enums(value, key_name, found)
     elif isinstance(node, list):
         for item in node:
@@ -290,37 +321,88 @@ def validate_cross_adherence_with_evidence_schema(
         )
 
     evidence_schema_path = repo_root / EVIDENCE_SCHEMA_REL_PATH
-    if evidence_schema_path.is_file():
-        evidence_schema = _require_dict(
-            json.loads(evidence_schema_path.read_text(encoding="utf-8")),
-            "AACA-QNB-EVIDENCE-001.schema.json",
+    if not evidence_schema_path.is_file():
+        _fail(
+            "aderência cruzada violada: schema de evidência ausente em "
+            f"{EVIDENCE_SCHEMA_REL_PATH.as_posix()}."
         )
-        schema_id = evidence_schema.get("$id")
-        if schema_id != evidence_ref:
+
+    evidence_schema = _require_dict(
+        json.loads(evidence_schema_path.read_text(encoding="utf-8")),
+        "AACA-QNB-EVIDENCE-001.schema.json",
+    )
+    schema_id = evidence_schema.get("$id")
+    if schema_id != evidence_ref:
+        _fail(
+            "aderência cruzada violada: $id de AACA-QNB-EVIDENCE-001.schema.json "
+            f"({schema_id!r}) diverge de immutable_contract_refs ({evidence_ref!r})."
+        )
+
+    evidence_props = _require_dict(
+        evidence_schema.get("properties"),
+        "AACA-QNB-EVIDENCE-001.schema.json.properties",
+    )
+    evidence_required = _require_list(
+        evidence_schema.get("required"),
+        "AACA-QNB-EVIDENCE-001.schema.json.required",
+    )
+    if "subdomain_id" not in evidence_required:
+        _fail(
+            "aderência cruzada violada: AACA-QNB-EVIDENCE-001.schema.json deve exigir "
+            "subdomain_id em required."
+        )
+
+    subdomain_enums: list[list[Any]] = []
+    _extract_schema_enums(evidence_props, "subdomain_id", subdomain_enums)
+    if len(subdomain_enums) < 1:
+        _fail(
+            "aderência cruzada violada (anti-vacuidade): nenhum enum encontrado para "
+            "subdomain_id em AACA-QNB-EVIDENCE-001.schema.json."
+        )
+    for enum_values in subdomain_enums:
+        if set(enum_values) != set(EXPECTED_SUBDOMAIN_IDS):
             _fail(
-                "aderência cruzada violada: $id de AACA-QNB-EVIDENCE-001.schema.json "
-                f"({schema_id!r}) diverge de immutable_contract_refs ({evidence_ref!r})."
+                "aderência cruzada violada: enum de subdomain_id em "
+                f"AACA-QNB-EVIDENCE-001.schema.json ({enum_values!r}) diverge de "
+                f"{list(EXPECTED_SUBDOMAIN_IDS)}."
             )
 
-        subdomain_enums: list[list[Any]] = []
-        _extract_schema_enums(evidence_schema, "subdomain_id", subdomain_enums)
-        for enum_values in subdomain_enums:
-            if set(enum_values) != set(EXPECTED_SUBDOMAIN_IDS):
-                _fail(
-                    "aderência cruzada violada: enum de subdomain_id em "
-                    f"AACA-QNB-EVIDENCE-001.schema.json ({enum_values!r}) diverge de "
-                    f"{list(EXPECTED_SUBDOMAIN_IDS)}."
-                )
+    baseline_policy = _require_dict(
+        root.get("evidence_tier_baseline_policy"),
+        "evidence_tier_baseline_policy",
+    )
+    initial_levels = _require_dict(
+        baseline_policy.get("initial_levels"),
+        "evidence_tier_baseline_policy.initial_levels",
+    )
 
-        for level_key, expected_initial in EXPECTED_INITIAL_EVIDENCE_LEVELS.items():
-            level_enums: list[list[Any]] = []
-            _extract_schema_enums(evidence_schema, level_key, level_enums)
-            for enum_values in level_enums:
-                if expected_initial not in enum_values:
-                    _fail(
-                        f"aderência cruzada violada: valor inicial {expected_initial!r} de "
-                        f"{level_key} ausente no enum de AACA-QNB-EVIDENCE-001.schema.json."
-                    )
+    for level_key, prop_name in EVIDENCE_AXIS_PROPERTY_BY_LEVEL.items():
+        if level_key not in initial_levels:
+            _fail(
+                "aderência cruzada violada: nível inicial ausente em "
+                f"evidence_tier_baseline_policy.initial_levels para {level_key!r}."
+            )
+        expected_initial = initial_levels[level_key]
+        level_enums: list[list[Any]] = []
+        _extract_schema_enums(evidence_props, prop_name, level_enums)
+        if len(level_enums) < 1:
+            _fail(
+                "aderência cruzada violada (anti-vacuidade): nenhum enum encontrado para "
+                f"{prop_name!r} ({level_key}) em AACA-QNB-EVIDENCE-001.schema.json."
+            )
+        for enum_values in level_enums:
+            if expected_initial not in enum_values:
+                _fail(
+                    f"aderência cruzada violada: valor inicial {expected_initial!r} de "
+                    f"{level_key} ({prop_name}) ausente no enum de "
+                    "AACA-QNB-EVIDENCE-001.schema.json."
+                )
+            if tuple(enum_values) != EXPECTED_EVIDENCE_AXIS_ENUMS[level_key]:
+                _fail(
+                    f"aderência cruzada violada: enum de {prop_name!r} ({level_key}) em "
+                    f"AACA-QNB-EVIDENCE-001.schema.json ({enum_values!r}) diverge do "
+                    f"canônico {list(EXPECTED_EVIDENCE_AXIS_ENUMS[level_key])}."
+                )
 
 
 def _validate_d02_profile(profile: Any, path: str) -> None:
@@ -770,12 +852,12 @@ def validate_aaca_qnb_experiment_matrix(
         uncovered = sorted(set(EXPECTED_SUBDOMAIN_IDS) - covered_subdomains_by_protocols)
         _fail(f"subdomínios sem cobertura por nenhum protocolo experimental: {uncovered}.")
 
-    # Validação dos 8 experimentos normativos D02 (QNB-01..QNB-08)
+    # Validação dos 8 experimentos normativos D02 (QNB-BENCH-01..QNB-BENCH-08)
     experiments = _require_list(root.get("experiments"), "$.experiments")
     if len(experiments) != len(EXPECTED_EXPERIMENT_IDS):
         _fail(
             f"$.experiments deve conter exatamente {len(EXPECTED_EXPERIMENT_IDS)} entradas "
-            f"(QNB-01..QNB-08); obtido {len(experiments)}."
+            f"(QNB-BENCH-01..QNB-BENCH-08); obtido {len(experiments)}."
         )
 
     seen_ids: list[str] = []
@@ -786,7 +868,21 @@ def validate_aaca_qnb_experiment_matrix(
         exp_id = _require_non_empty_str(exp.get("experiment_id"), f"{exp_path}.experiment_id")
         if exp_id in seen_ids:
             _fail(f"experiment_id duplicado: {exp_id!r}.")
+        if exp_id in EXPECTED_SUBDOMAIN_NAMES:
+            _fail(
+                f"colisão semântica proibida: {exp_path}.experiment_id ({exp_id!r}) não pode "
+                "reutilizar namespace de subdomains (QNB-01..QNB-08)."
+            )
         seen_ids.append(exp_id)
+
+        exp_subdomain_id = _require_non_empty_str(
+            exp.get("subdomain_id"), f"{exp_path}.subdomain_id"
+        )
+        if exp_subdomain_id not in EXPECTED_SUBDOMAIN_NAMES:
+            _fail(
+                f"{exp_path}.subdomain_id inválido: {exp_subdomain_id!r}; esperado um de "
+                f"{list(EXPECTED_SUBDOMAIN_IDS)}."
+            )
 
         entry_key = _require_non_empty_str(exp.get("entry_key"), f"{exp_path}.entry_key")
         if entry_key in seen_keys:
@@ -977,10 +1073,16 @@ def test_all_eight_qnb_subdomains_present(tmp_path: Path) -> None:
             f"subdomains deve listar exatamente {list(EXPECTED_SUBDOMAIN_IDS)}; "
             f"obtido {subdomain_ids!r}."
         )
-    if baseline["subdomains"][0]["name"] != "Myelin Electrodynamics":
-        _fail("QNB-01 deve corresponder a 'Myelin Electrodynamics'.")
-    if baseline["subdomains"][-1]["name"] != "Cognitive Causality":
-        _fail("QNB-08 deve corresponder a 'Cognitive Causality'.")
+    for item in baseline["subdomains"]:
+        sub_id = item["subdomain_id"]
+        expected_name = EXPECTED_SUBDOMAIN_NAMES[sub_id]
+        if item["name"] != expected_name:
+            _fail(f"{sub_id} deve corresponder a {expected_name!r}; obtido {item['name']!r}.")
+
+    bad_exp_subdomain = copy.deepcopy(baseline)
+    bad_exp_subdomain["experiments"][0]["subdomain_id"] = "QNB-99"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_aaca_qnb_experiment_matrix(bad_exp_subdomain)
 
     for idx in range(EXPECTED_SUBDOMAIN_COUNT):
         mutated = copy.deepcopy(baseline)
@@ -1141,26 +1243,80 @@ def test_cross_adherence_with_aaca_qnb_evidence_schema(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    matching_evidence_schema = {
+    # Anti-vacuidade: ausência do schema de evidência deve falhar fechado.
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_cross_adherence_with_evidence_schema(baseline, repo_root=tmp_path)
+
+    matching_evidence_schema: dict[str, Any] = {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$id": EXPECTED_EVIDENCE_SCHEMA_REF,
         "type": "object",
+        "required": [
+            "subdomain_id",
+            "phenomenon_status",
+            "mechanism_status",
+            "cognitive_function_status",
+        ],
         "properties": {
             "subdomain_id": {"type": "string", "enum": list(EXPECTED_SUBDOMAIN_IDS)},
-            "E1": {"type": "string", "enum": ["NOT_TESTED", "TESTED_NEGATIVE", "TESTED_POSITIVE"]},
-            "E2": {"type": "string", "enum": ["NOT_PROPOSED", "PROPOSED", "REPLICATED"]},
-            "E3": {"type": "string", "enum": ["NOT_PROPOSED", "PROPOSED", "ESTABLISHED"]},
+            "phenomenon_status": {
+                "type": "string",
+                "enum": list(EXPECTED_EVIDENCE_AXIS_ENUMS["E1"]),
+            },
+            "mechanism_status": {
+                "type": "string",
+                "enum": list(EXPECTED_EVIDENCE_AXIS_ENUMS["E2"]),
+            },
+            "cognitive_function_status": {
+                "type": "string",
+                "enum": list(EXPECTED_EVIDENCE_AXIS_ENUMS["E3"]),
+            },
         },
     }
     evidence_file = contracts_dir / "AACA-QNB-EVIDENCE-001.schema.json"
     evidence_file.write_text(json.dumps(matching_evidence_schema), encoding="utf-8")
     validate_cross_adherence_with_evidence_schema(baseline, repo_root=tmp_path)
 
+    # Anti-vacuidade: qualquer chave de aderência ausente (0 enums) deve falhar fechado.
+    for missing_key in (
+        "subdomain_id",
+        "phenomenon_status",
+        "mechanism_status",
+        "cognitive_function_status",
+    ):
+        vacuous_schema = copy.deepcopy(matching_evidence_schema)
+        del vacuous_schema["properties"][missing_key]
+        evidence_file.write_text(json.dumps(vacuous_schema), encoding="utf-8")
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_cross_adherence_with_evidence_schema(baseline, repo_root=tmp_path)
+
+    # Remoção de valor inicial obrigatório (NOT_TESTED / NOT_PROPOSED) deve falhar fechado.
+    for axis_prop, initial_val in (
+        ("phenomenon_status", "NOT_TESTED"),
+        ("mechanism_status", "NOT_PROPOSED"),
+        ("cognitive_function_status", "NOT_PROPOSED"),
+    ):
+        missing_initial = copy.deepcopy(matching_evidence_schema)
+        missing_initial["properties"][axis_prop]["enum"] = [
+            val for val in missing_initial["properties"][axis_prop]["enum"] if val != initial_val
+        ]
+        evidence_file.write_text(json.dumps(missing_initial), encoding="utf-8")
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_cross_adherence_with_evidence_schema(baseline, repo_root=tmp_path)
+
     drifted_subdomains = copy.deepcopy(matching_evidence_schema)
     drifted_subdomains["properties"]["subdomain_id"]["enum"] = list(EXPECTED_SUBDOMAIN_IDS[:-1])
     evidence_file.write_text(json.dumps(drifted_subdomains), encoding="utf-8")
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_cross_adherence_with_evidence_schema(baseline, repo_root=tmp_path)
+
+    # Divergência nos enums E1/E2/E3 ou ausência de nível inicial deve falhar fechado.
+    for axis_prop in ("phenomenon_status", "mechanism_status", "cognitive_function_status"):
+        drifted_axis = copy.deepcopy(matching_evidence_schema)
+        drifted_axis["properties"][axis_prop]["enum"] = ["DRIFTED_ONLY"]
+        evidence_file.write_text(json.dumps(drifted_axis), encoding="utf-8")
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_cross_adherence_with_evidence_schema(baseline, repo_root=tmp_path)
 
     drifted_id = copy.deepcopy(matching_evidence_schema)
     drifted_id["$id"] = "https://arkhe.computer/schemas/aaca-qnb/v1/DRIFTED.schema.json"

@@ -61,11 +61,23 @@ EXPECTED_EVIDENCE_ORIGINS: frozenset[str] = frozenset(
 )
 EXPECTED_STRICT_SEPARATION_FROM: frozenset[str] = frozenset(
     {
+        "3GLRNV1z9q4",
+        "MT50apLf6HA",
         "ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1",
         "ARKHE-HARDWARE-RD-DOMAINS-MATURITY-v0.1",
         "ARKHE-HARDWARE-RD-METROLOGY-HSE-EVIDENCE-v0.1",
         "ARKHE-HARDWARE-RD-SUPPLY-CHAIN-BOUNDARY-v0.1",
     }
+)
+EXPECTED_EMW_THZ_CONTRACT_FILES: frozenset[str] = frozenset(
+    {
+        "ARKHE-EMW-THZ-PCM-AIST-v0.1.json",
+        "ARKHE-EMW-THZ-TOMOGRAPHY-v0.1.json",
+        "ARKHE-EMW-THZ-WAVEGUIDE-QCL-v0.1.json",
+    }
+)
+FORBIDDEN_MONOLITHIC_THZ_CONTRACT = Path(
+    "docs/contracts/ARKHE-EMW-THZ-TOMOGRAPHY-PHOTONICS-v0.1.json"
 )
 METALLIC_ALLOWED_MODES: frozenset[str] = frozenset({"GEOMETRIC_RESONANCE", "SPOOF_SPP"})
 DIELECTRIC_ALLOWED_MODES: frozenset[str] = frozenset(
@@ -667,6 +679,28 @@ def test_rejects_solver_spoofing_in_experiment_and_extra_fields() -> None:
     extra["unverified_bypass"] = True
     errors_extra = validate_emw_thz_tomography_record(extra, contract)
     assert any("additionalProperties=false" in err for err in errors_extra)
+
+
+def test_emw_thz_ssot_uniqueness_and_no_monolithic_split_brain() -> None:
+    """Garante unicidade SSOT de ARKHE-EMW-THZ-*.json sem retorno do monolítico (#1016).
+
+    Executa fail-closed via `pytest.fail` (sem `assert`) para manter proteção ativa sob `python -O`.
+    """
+    monolithic_path = REPO_ROOT / FORBIDDEN_MONOLITHIC_THZ_CONTRACT
+    if monolithic_path.exists():
+        pytest.fail(
+            "FAIL_CLOSED: split-brain detectado — contrato monolítico órfão "
+            f"{FORBIDDEN_MONOLITHIC_THZ_CONTRACT.as_posix()} não deve existir em docs/contracts/."
+        )
+
+    contracts_dir = REPO_ROOT / "docs/contracts"
+    found_files = frozenset(p.name for p in contracts_dir.glob("ARKHE-EMW-THZ-*.json"))
+    if found_files != EXPECTED_EMW_THZ_CONTRACT_FILES:
+        pytest.fail(
+            "FAIL_CLOSED: conjunto de schemas ARKHE-EMW-THZ-*.json divergiu do SSOT modular. "
+            f"Esperado={sorted(EXPECTED_EMW_THZ_CONTRACT_FILES)}, "
+            f"encontrado={sorted(found_files)}."
+        )
 
 
 def test_validator_function_contains_zero_assert_statements() -> None:

@@ -24,6 +24,7 @@ import json
 import re
 import sys
 import time
+import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -533,7 +534,13 @@ class SelfTestReport:
 
 def canonical_self_test_report_json(report: SelfTestReport) -> str:
     """Serializa `SelfTestReport` em JSON determinístico (chaves ordenadas)."""
-    return json.dumps(report.to_dict(), sort_keys=True, indent=2, ensure_ascii=False)
+    return json.dumps(
+        report.to_dict(),
+        sort_keys=True,
+        indent=2,
+        ensure_ascii=False,
+        allow_nan=False,
+    )
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -1901,6 +1908,7 @@ def _compute_report_sha256(payload_without_hash: dict[str, Any]) -> str:
         sort_keys=True,
         ensure_ascii=False,
         separators=(",", ":"),
+        allow_nan=False,
     ).encode("utf-8")
     return hashlib.sha256(canonical_bytes).hexdigest()
 
@@ -2028,7 +2036,16 @@ def run_conformance_harness(
 
 def canonical_report_json(report: ConformanceReport) -> str:
     """Serializa o relatório em JSON canônico determinístico."""
-    return json.dumps(report.to_dict(), sort_keys=True, ensure_ascii=False, indent=2) + "\n"
+    return (
+        json.dumps(
+            report.to_dict(),
+            sort_keys=True,
+            ensure_ascii=False,
+            indent=2,
+            allow_nan=False,
+        )
+        + "\n"
+    )
 
 
 def write_evidence_bundle(
@@ -2601,6 +2618,66 @@ def verify_cose_sign1_envelope(
     )
 
 
+def loads_strict_json_object(
+    raw_text: str,
+    *,
+    invariant_id: str,
+    source_label: str = "<json>",
+    error_code: str | None = None,
+) -> dict[str, Any]:
+    """Interpreta objeto JSON estrito (AACA/F0.1) rejeitando chaves duplicadas, colisões Unicode NFC e NaN/Infinity."""
+
+    def _reject_duplicate_or_nfc_colliding_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        obj: dict[str, Any] = {}
+        seen_nfc: dict[str, str] = {}
+        for key, value in pairs:
+            if key in obj:
+                raise LayerCRejectionError(
+                    invariant_id,
+                    error_code or "ERR_JSON_DUPLICATE_KEY",
+                    f"Chave JSON duplicada {key!r} detectada em {source_label}.",
+                )
+            nfc_key = unicodedata.normalize("NFC", key)
+            if nfc_key in seen_nfc:
+                raise LayerCRejectionError(
+                    invariant_id,
+                    error_code or "ERR_JSON_UNICODE_NFC_KEY_COLLISION",
+                    f"Colisão Unicode NFC entre chaves JSON {seen_nfc[nfc_key]!r} e {key!r} "
+                    f"(forma NFC {nfc_key!r}) em {source_label}.",
+                )
+            seen_nfc[nfc_key] = key
+            obj[key] = value
+        return obj
+
+    def _reject_non_finite_constant(token: str) -> Any:
+        raise LayerCRejectionError(
+            invariant_id,
+            error_code or "ERR_JSON_NON_FINITE_CONSTANT",
+            f"Constante numérica JSON não finita {token!r} proibida em {source_label}.",
+        )
+
+    try:
+        parsed = json.loads(
+            raw_text,
+            object_pairs_hook=_reject_duplicate_or_nfc_colliding_keys,
+            parse_constant=_reject_non_finite_constant,
+        )
+    except json.JSONDecodeError as exc:
+        raise LayerCRejectionError(
+            invariant_id,
+            error_code or "ERR_JSON_INVALID_SYNTAX",
+            f"JSON inválido em {source_label}: {exc}.",
+        ) from exc
+
+    if not isinstance(parsed, dict):
+        raise LayerCRejectionError(
+            invariant_id,
+            error_code or "ERR_JSON_ROOT_NOT_OBJECT",
+            f"Raiz JSON deve ser um objeto em {source_label}.",
+        )
+    return parsed
+
+
 def load_canonical_aos_cp_vectors(vectors_path: Path | None = None) -> dict[str, Any]:
     """Carrega e valida os metadados normativos de docs/contracts/vectors/aos-cp-vectors-v0.1.json."""
     target = (
@@ -2614,7 +2691,11 @@ def load_canonical_aos_cp_vectors(vectors_path: Path | None = None) -> dict[str,
             "ERR_AOS_VECTORS_MISSING",
             f"Arquivo de vetores canônicos ausente em {target}.",
         )
-    doc: dict[str, Any] = json.loads(target.read_text(encoding="utf-8"))
+    doc: dict[str, Any] = loads_strict_json_object(
+        target.read_text(encoding="utf-8"),
+        invariant_id="WSS-INT-I01",
+        source_label=str(target),
+    )
     aad_info = doc.get("external_aad_reconciliation", {})
     if aad_info.get("canonical_external_aad_ascii") != AOS_AUTH_EXTERNAL_AAD.decode("ascii"):
         raise LayerCRejectionError(
@@ -3316,6 +3397,7 @@ def _build_self_test_report(
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=False,
+        allow_nan=False,
     ).encode("utf-8")
     digest = hashlib.sha256(canonical_bytes).hexdigest()
     return SelfTestReport(
@@ -3547,7 +3629,11 @@ def run_self_test(registry_path: Path | None = None) -> SelfTestReport:
             "WSS-I07",
             f"Catálogo canônico WSS ausente em {resolved_registry_path}.",
         )
-    registry_doc: dict[str, Any] = json.loads(resolved_registry_path.read_text(encoding="utf-8"))
+    registry_doc: dict[str, Any] = loads_strict_json_object(
+        resolved_registry_path.read_text(encoding="utf-8"),
+        invariant_id="WSS-I07",
+        source_label=str(resolved_registry_path),
+    )
     validate_wss_registry_document(registry_doc)
 
     negative_vectors = _run_offline_negative_vectors(registry_doc)
@@ -3581,7 +3667,15 @@ def _run_self_check(*, emit_json: bool = False, mode_label: str = "self-test") -
                 "schema_version": SELF_TEST_REPORT_SCHEMA_VERSION,
                 "status": "REJECTED_FAIL_CLOSED",
             }
-            print(json.dumps(error_payload, sort_keys=True, indent=2, ensure_ascii=False))
+            print(
+                json.dumps(
+                    error_payload,
+                    sort_keys=True,
+                    indent=2,
+                    ensure_ascii=False,
+                    allow_nan=False,
+                )
+            )
         else:
             print(f"FAIL_CLOSED [{exc.invariant_id}]: {exc}", file=sys.stderr)
         return 1
@@ -3649,6 +3743,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 {"status": "ok", "verified_files": verified},
                 sort_keys=True,
                 ensure_ascii=False,
+                allow_nan=False,
             )
         )
         return 0
@@ -3663,7 +3758,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             "live_probe_executed": LIVE_PROBE_EXECUTED,
             "total_records": len(CANONICAL_ENDPOINT_REGISTRY),
         }
-        print(json.dumps(summary, sort_keys=True, ensure_ascii=False, indent=2))
+        print(
+            json.dumps(
+                summary,
+                sort_keys=True,
+                ensure_ascii=False,
+                indent=2,
+                allow_nan=False,
+            )
+        )
         return 0
 
     if args.self_test or args.self_check:

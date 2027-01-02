@@ -834,6 +834,16 @@ def validate_bridge_parity(
                 )
             )
 
+    if "asfc_v01_ref" in bridge_mapping:
+        violations.append(
+            SptTxnViolation(
+                AND_SPT_BRIDGE_PARITY_MISMATCH,
+                "/asfc_v01_ref",
+                "chave top-level duplicada 'asfc_v01_ref' não pode coexistir com "
+                "aos_asfc_serialization_fencing_ref (SSOT única ASFC-v0.1)",
+            )
+        )
+
     asfc_ref = bridge_mapping.get("aos_asfc_serialization_fencing_ref")
     if not isinstance(asfc_ref, dict):
         violations.append(
@@ -920,6 +930,25 @@ def validate_bridge_parity(
                     "canonical_asfc_schema_mutated deve ser estritamente false",
                 )
             )
+        trace_matrix = (
+            asfc_x_arkhe.get("ra_01_2_traceability_matrix", {})
+            if isinstance(asfc_x_arkhe, dict)
+            else {}
+        )
+        if asfc_ref.get("gate_g0_mutation_allowed") is not False or (
+            isinstance(trace_matrix, dict)
+            and "gate_g0_mutation_allowed" in trace_matrix
+            and asfc_ref.get("gate_g0_mutation_allowed")
+            != trace_matrix.get("gate_g0_mutation_allowed")
+        ):
+            violations.append(
+                SptTxnViolation(
+                    AND_SPT_BRIDGE_PARITY_MISMATCH,
+                    "/aos_asfc_serialization_fencing_ref/gate_g0_mutation_allowed",
+                    "gate_g0_mutation_allowed em aos_asfc_serialization_fencing_ref deve ser "
+                    "estritamente false",
+                )
+            )
         if asfc_ref.get("authority_state_machine") != AOS_ASFC_STATE_MACHINE:
             violations.append(
                 SptTxnViolation(
@@ -998,17 +1027,27 @@ def validate_bridge_parity(
                 )
 
         asfc_locks = asfc_ref.get("epistemic_locks")
+        expected_schema_locks = (
+            asfc_x_arkhe.get("epistemic_locks") if isinstance(asfc_x_arkhe, dict) else None
+        )
         if (
             not isinstance(asfc_locks, dict)
+            or asfc_locks.get("epistemic_status") != "SPECIFIED_DRAFT"
             or asfc_locks.get("CROSS_CONTRACT_SEMANTIC_CONSISTENCY") != "NOT_ESTABLISHED"
-            or asfc_locks.get("IMPLEMENTATION") != "IMPLEMENTATION_NOT_AUTHORIZED"
+            or asfc_locks.get("FORMAL_VERIFICATION") != "NOT_PERFORMED"
+            or asfc_locks.get("IMPLEMENTATION") != "NOT_AUTHORIZED"
+            or asfc_locks.get("FREEZE") != "NOT_AUTHORIZED"
+            or (isinstance(expected_schema_locks, dict) and asfc_locks != expected_schema_locks)
         ):
             violations.append(
                 SptTxnViolation(
                     AND_SPT_BRIDGE_PARITY_MISMATCH,
                     "/aos_asfc_serialization_fencing_ref/epistemic_locks",
                     "epistemic_locks em aos_asfc_serialization_fencing_ref deve preservar "
-                    "CROSS_CONTRACT_SEMANTIC_CONSISTENCY=NOT_ESTABLISHED e IMPLEMENTATION_NOT_AUTHORIZED",
+                    "paridade literal com ASFC-v0.1 (epistemic_status=SPECIFIED_DRAFT, "
+                    "CROSS_CONTRACT_SEMANTIC_CONSISTENCY=NOT_ESTABLISHED, "
+                    "FORMAL_VERIFICATION=NOT_PERFORMED, "
+                    "IMPLEMENTATION=NOT_AUTHORIZED e FREEZE=NOT_AUTHORIZED)",
                 )
             )
 
@@ -1031,6 +1070,33 @@ def _classify_schema_validation_error(err: Any) -> str:
     if "pqc_transition_compliance" in path_parts:
         return AND_SPT_AOS_REF_TAMPER
     return AND_SPT_SCHEMA_ERROR
+
+
+def _contains_line_break(value: Any) -> bool:
+    return isinstance(value, str) and ("\n" in value or "\r" in value)
+
+
+def _reject_newlines_in_payload_strings(
+    node: Any,
+    path_parts: tuple[Any, ...],
+    violations: list[SptTxnViolation],
+) -> None:
+    """Rejeita fail-closed \\n e \\r em todos os campos escalares textuais do payload SPT-Txn."""
+    if isinstance(node, str):
+        if _contains_line_break(node):
+            violations.append(
+                SptTxnViolation(
+                    AND_SPT_SCHEMA_ERROR,
+                    _format_json_pointer(path_parts),
+                    "quebra de linha (\\n ou \\r) proibida em campo escalar textual do payload SPT-Txn (fail-closed)",
+                )
+            )
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            _reject_newlines_in_payload_strings(value, (*path_parts, key), violations)
+    elif isinstance(node, list):
+        for idx, item in enumerate(node):
+            _reject_newlines_in_payload_strings(item, (*path_parts, idx), violations)
 
 
 def _validate_payload_structural_fallback(
@@ -1294,7 +1360,10 @@ def _validate_payload_semantics(
     # 5. Rejeição fail-closed de arguments_digest degenerado (all-zero), nonce all-zero e
     #    contradição semântica decision == "ALLOW" com denial_reason não nulo
     arguments_digest = payload.get("arguments_digest")
-    if isinstance(arguments_digest, str) and arguments_digest.lower() == f"sha256:{'0' * 64}":
+    if (
+        isinstance(arguments_digest, str)
+        and arguments_digest.strip().lower() == f"sha256:{'0' * 64}"
+    ):
         violations.append(
             SptTxnViolation(
                 AND_SPT_SCHEMA_ERROR,
@@ -1304,14 +1373,16 @@ def _validate_payload_semantics(
         )
 
     nonce = payload.get("nonce")
-    if isinstance(nonce, str) and bool(nonce) and set(nonce) == {"0"}:
-        violations.append(
-            SptTxnViolation(
-                AND_SPT_SCHEMA_ERROR,
-                "/nonce",
-                "nonce degenerado composto exclusivamente por zeros proibido (fail-closed)",
+    if isinstance(nonce, str):
+        stripped_nonce = nonce.strip()
+        if bool(stripped_nonce) and set(stripped_nonce) == {"0"}:
+            violations.append(
+                SptTxnViolation(
+                    AND_SPT_SCHEMA_ERROR,
+                    "/nonce",
+                    "nonce degenerado composto exclusivamente por zeros proibido (fail-closed)",
+                )
             )
-        )
 
     decision = payload.get("decision")
     denial_reason = payload.get("denial_reason")
@@ -1361,6 +1432,9 @@ def verify_payload_dict(
             repo_root=repo_root,
         )
     )
+
+    # Guarda fail-closed de quebras de linha (\n/\r) antes e independentemente do Draft202012Validator
+    _reject_newlines_in_payload_strings(payload, (), violations)
 
     if _HAS_JSONSCHEMA and Draft202012Validator is not None:
         validator = Draft202012Validator(spt_schema)
@@ -1564,7 +1638,7 @@ def run_self_test(
     bridge_path: Path | None = None,
     repo_root: Path = REPO_ROOT_DEFAULT,
 ) -> SptTxnVerificationResult:
-    """Executa >= 10 vetores determinísticos offline (2 positivos pré/pós-corte + 13 negativos)."""
+    """Executa >= 10 vetores determinísticos offline (2 positivos pré/pós-corte + 16 negativos)."""
     spt_path, br_path, auth_path, pqc_path = _resolve_paths(
         schema_path=schema_path,
         bridge_path=bridge_path,
@@ -1799,6 +1873,46 @@ def run_self_test(
         )
     )
 
+    # 12b. Negativo 10b: duplicação SSOT (coexistência de asfc_v01_ref com aos_asfc_serialization_fencing_ref)
+    duplicated_asfc_bridge = copy.deepcopy(bridge_mapping)
+    duplicated_asfc_bridge["asfc_v01_ref"] = copy.deepcopy(
+        bridge_mapping["aos_asfc_serialization_fencing_ref"]
+    )
+    n10b_ok, n10b_codes = _run_payload_case(
+        _sample_valid_spt_payload(algorithm="ML-DSA-65", with_pqc_compliance=True),
+        eval_date="2028-01-01",
+        bridge_override=duplicated_asfc_bridge,
+    )
+    vectors.append(
+        _evaluate_self_test_vector(
+            name="negative_asfc_v01_duplicate_key_coexistence",
+            expected_valid=False,
+            expected_codes=(AND_SPT_BRIDGE_PARITY_MISMATCH,),
+            observed_valid=n10b_ok,
+            observed_codes=n10b_codes,
+        )
+    )
+
+    # 12c. Negativo 10c: deriva literal de epistemic_locks.IMPLEMENTATION em aos_asfc_serialization_fencing_ref
+    drifted_asfc_lock_bridge = copy.deepcopy(bridge_mapping)
+    drifted_asfc_lock_bridge["aos_asfc_serialization_fencing_ref"]["epistemic_locks"][
+        "IMPLEMENTATION"
+    ] = "IMPLEMENTATION_NOT_AUTHORIZED"
+    n10c_ok, n10c_codes = _run_payload_case(
+        _sample_valid_spt_payload(algorithm="ML-DSA-65", with_pqc_compliance=True),
+        eval_date="2028-01-01",
+        bridge_override=drifted_asfc_lock_bridge,
+    )
+    vectors.append(
+        _evaluate_self_test_vector(
+            name="negative_asfc_v01_epistemic_lock_drift",
+            expected_valid=False,
+            expected_codes=(AND_SPT_BRIDGE_PARITY_MISMATCH,),
+            observed_valid=n10c_ok,
+            observed_codes=n10c_codes,
+        )
+    )
+
     # 13. Negativo 11: arguments_digest degenerado (all-zero SHA-256)
     bad_zero_digest = _sample_valid_spt_payload()
     bad_zero_digest["arguments_digest"] = f"sha256:{'0' * 64}"
@@ -1839,6 +1953,76 @@ def run_self_test(
             expected_codes=(AND_SPT_SCHEMA_ERROR,),
             observed_valid=n13_ok,
             observed_codes=n13_codes,
+        )
+    )
+
+    # 16. Negativo 14: arguments_digest com quebra de linha final (\n)
+    bad_nl_digest = _sample_valid_spt_payload()
+    bad_nl_digest["arguments_digest"] = f"sha256:{'a' * 64}\n"
+    n14_ok, n14_codes = _run_payload_case(bad_nl_digest, eval_date="2027-12-31")
+    vectors.append(
+        _evaluate_self_test_vector(
+            name="negative_trailing_newline_arguments_digest",
+            expected_valid=False,
+            expected_codes=(AND_SPT_SCHEMA_ERROR,),
+            observed_valid=n14_ok,
+            observed_codes=n14_codes,
+        )
+    )
+
+    # 17. Negativo 15: arguments_digest all-zero com quebra de linha final (\n)
+    bad_zero_nl_digest = _sample_valid_spt_payload()
+    bad_zero_nl_digest["arguments_digest"] = f"sha256:{'0' * 64}\n"
+    n15_ok, n15_codes = _run_payload_case(bad_zero_nl_digest, eval_date="2027-12-31")
+    vectors.append(
+        _evaluate_self_test_vector(
+            name="negative_trailing_newline_all_zero_arguments_digest",
+            expected_valid=False,
+            expected_codes=(AND_SPT_SCHEMA_ERROR,),
+            observed_valid=n15_ok,
+            observed_codes=n15_codes,
+        )
+    )
+
+    # 18. Negativo 16: nonce com quebra de linha final (\n)
+    bad_nl_nonce = _sample_valid_spt_payload()
+    bad_nl_nonce["nonce"] = "0123456789abcdef0123456789abcdef\n"
+    n16_ok, n16_codes = _run_payload_case(bad_nl_nonce, eval_date="2027-12-31")
+    vectors.append(
+        _evaluate_self_test_vector(
+            name="negative_trailing_newline_nonce",
+            expected_valid=False,
+            expected_codes=(AND_SPT_SCHEMA_ERROR,),
+            observed_valid=n16_ok,
+            observed_codes=n16_codes,
+        )
+    )
+
+    # 19. Negativo 17: nonce all-zero com quebra de linha final (\n)
+    bad_zero_nl_nonce = _sample_valid_spt_payload()
+    bad_zero_nl_nonce["nonce"] = ("0" * 32) + "\n"
+    n17_ok, n17_codes = _run_payload_case(bad_zero_nl_nonce, eval_date="2027-12-31")
+    vectors.append(
+        _evaluate_self_test_vector(
+            name="negative_trailing_newline_all_zero_nonce",
+            expected_valid=False,
+            expected_codes=(AND_SPT_SCHEMA_ERROR,),
+            observed_valid=n17_ok,
+            observed_codes=n17_codes,
+        )
+    )
+
+    # 20. Negativo 18: '\r' / '\n' em campo escalar textual
+    bad_scalar_crlf = _sample_valid_spt_payload()
+    bad_scalar_crlf["spt_txn_id"] = "spt-txn-0196f0a2-7c4d-7000-8000-000000000001\r\n"
+    n18_ok, n18_codes = _run_payload_case(bad_scalar_crlf, eval_date="2027-12-31")
+    vectors.append(
+        _evaluate_self_test_vector(
+            name="negative_crlf_in_textual_scalar_field",
+            expected_valid=False,
+            expected_codes=(AND_SPT_SCHEMA_ERROR,),
+            observed_valid=n18_ok,
+            observed_codes=n18_codes,
         )
     )
     self_test_violations: list[SptTxnViolation] = []

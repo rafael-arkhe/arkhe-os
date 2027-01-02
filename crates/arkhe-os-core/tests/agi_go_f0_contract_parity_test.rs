@@ -5175,6 +5175,10 @@ fn validate_agi_go_cross_contract_enum_parity(
             ));
         }
     }
+    validate_evidence_replay_epistemic_ladder_and_aaca_mapping(
+        evidence_replay,
+        &matrix.epistemic_ladder,
+    )?;
 
     for (schema_file, variant_defs) in [
         (
@@ -5285,6 +5289,11 @@ fn validate_agi_go_cross_contract_enum_parity(
         {
             let contracts =
                 extract_string_array(schema, "/x-aos-contract/logical_contracts", schema_file)?;
+            if contracts.is_empty() {
+                return Err(format!(
+                    "{schema_file}: x-aos-contract.logical_contracts não pode ser vazio"
+                ));
+            }
             for contract in contracts {
                 if !matrix_msg_set.contains(contract.as_str()) {
                     return Err(format!(
@@ -5307,7 +5316,9 @@ fn validate_agi_go_cross_contract_enum_parity(
             .map(String::as_str)
             .collect();
         return Err(format!(
-            "união de x-aos-contract.logical_contracts dos 8 schemas diverge de matrix.logical_message_contracts (ausentes={missing:?}, excedentes={extra:?})"
+            "união de x-aos-contract.logical_contracts dos 8 schemas diverge de matrix.logical_message_contracts ({}/{}; ausentes={missing:?}, excedentes={extra:?})",
+            x_aos_logical_union.len(),
+            expected_matrix_union.len()
         ));
     }
 
@@ -5456,6 +5467,23 @@ fn enforces_agi_go_cross_contract_parity_and_id_resolution() {
         validate_agi_go_cross_contract_enum_parity(&matrix, &divergent_durable, &contracts_dir)
             .expect_err("divergência de enum em AGI-GO-DURABLE-EXECUTION-001 deve falhar fechado");
     assert!(err_div_dur.contains("divergência"));
+
+    let mut missing_durable_logical_contracts = schemas.clone();
+    missing_durable_logical_contracts
+        .get_mut("AGI-GO-DURABLE-EXECUTION-001.schema.json")
+        .expect("schema durable presente")["x-aos-contract"]
+        .as_object_mut()
+        .expect("objeto x-aos-contract")
+        .remove("logical_contracts");
+    let err_missing_durable_logical = validate_agi_go_cross_contract_enum_parity(
+        &matrix,
+        &missing_durable_logical_contracts,
+        &contracts_dir,
+    )
+    .expect_err(
+        "ausência de x-aos-contract.logical_contracts em AGI-GO-DURABLE-EXECUTION-001 deve falhar fechado",
+    );
+    assert!(err_missing_durable_logical.contains("logical_contracts"));
 
     let mut divergent_budget_target = schemas.clone();
     divergent_budget_target

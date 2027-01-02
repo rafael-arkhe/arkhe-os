@@ -83,24 +83,28 @@ pub use crate::canonical::{
 pub use crate::contracts::{
     canonical_lab_family, compute_aos_intent_k_idem, evaluate_fhs_access_fail_closed,
     evaluate_hardware_promotion_fail_closed, usf_p7_status_summary, usf_p7_status_summary_at,
-    validate_evidence_verdict_fail_closed, AgiProtocolDispatchEnvelope, AgiProtocolVerifier,
-    AosCausalityRecord, AosIdentityBindingRecord, AosIntentRecord, AosRiskTier, AuthTokenReference,
-    CausalFrontierRef, CausalOrderBasis, EffectLedgerRef, EvidenceOrigin, FreezeGate,
-    FreezeGateStatus, GenerationFencingGuard, HardwarePromotionArtifact, HardwarePromotionDecision,
-    HardwarePromotionGate, HybridLogicalClock, IdempotencyKeyDerivation, IdentityBindingScope,
-    IdentityBindingScopeKind, IdentityLifecycleState, ImmutableCoreContractRefs, OutboxStatus,
-    PromotionGateVerdict, ProtocolIdentityClaim, ProtocolIdentityType, TauEpistemicState,
+    validate_evidence_verdict_fail_closed, verify_adv_sa_manifest_at, AdvSaAggregationReport,
+    AdvSaCoverageStatus, AdvSaManifest, AdvSaManifestVerifier, AdvSaScenarioEntry, AdvSaTestRef,
+    AgiProtocolDispatchEnvelope, AgiProtocolVerifier, AosCausalityRecord, AosIdentityBindingRecord,
+    AosIntentRecord, AosRiskTier, AuthTokenReference, CausalFrontierRef, CausalOrderBasis,
+    EffectLedgerRef, EvidenceOrigin, FreezeGate, FreezeGateStatus, GenerationFencingGuard,
+    HardwarePromotionArtifact, HardwarePromotionDecision, HardwarePromotionGate,
+    HybridLogicalClock, IdempotencyKeyDerivation, IdentityBindingScope, IdentityBindingScopeKind,
+    IdentityLifecycleState, ImmutableCoreContractRefs, OutboxStatus, PromotionGateVerdict,
+    ProtocolIdentityClaim, ProtocolIdentityType, StrictAdvSaManifestVerifier, TauEpistemicState,
     TraceCorrelation, TransactionalOutboxRecord, UsfEvidenceValidationReport,
     UsfFhsEvaluationReport, UsfHardwarePromotionGate, UsfLabCatalogEntry, UsfP7StatusSummary,
-    VerifiedAgiProtocolEnvelope, ADV_SA_14_CONTROL_ID, AOS_CAUSALITY_CONTRACT_ID,
+    VerifiedAgiProtocolEnvelope, ADV_SA_14_CONTROL_ID, ADV_SA_CANONICAL_IDS,
+    ADV_SA_LOCAL_OWNER_REPO, ADV_SA_MANIFEST_RELATIVE_PATH, AOS_CAUSALITY_CONTRACT_ID,
     AOS_CAUSALITY_SCHEMA_VERSION, AOS_CORE_AUTH_CONTRACT_ID, AOS_CORE_EFFECT_CONTRACT_ID,
     AOS_CORE_RECOVERY_CONTRACT_ID, AOS_IDENTITY_BINDING_CONTRACT_ID,
     AOS_IDENTITY_BINDING_SCHEMA_VERSION, AOS_INTENT_CONTRACT_ID,
     AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR, AOS_INTENT_SCHEMA_VERSION, EVIDENCE_ORIGIN_LOCAL_AER_IDEAL,
-    FC_10_INVARIANT_ID, FREEZE_GATE_ACTIVE_CODE, SCHEMA_USF_P7_STATUS_V1, USF_FREEZE_GATE_CODE,
-    USF_FREEZE_GATE_LABEL, USF_POLICY_AUTHORITY_ID, VIOLATION_FC10_INVALID_METADATA,
-    VIOLATION_FC10_LOCAL_AER_IDEAL, VIOLATION_FC10_NON_PHYSICAL_ORIGIN,
-    VIOLATION_FC10_TAU_INCONCLUSIVE, VIOLATION_FC10_VERDICT_NOT_PASS,
+    FC_10_INVARIANT_ID, FREEZE_GATE_ACTIVE_CODE, SCHEMA_ADV_SA_MANIFEST_V0_1,
+    SCHEMA_USF_P7_STATUS_V1, USF_FREEZE_GATE_CODE, USF_FREEZE_GATE_LABEL, USF_POLICY_AUTHORITY_ID,
+    VIOLATION_FC10_INVALID_METADATA, VIOLATION_FC10_LOCAL_AER_IDEAL,
+    VIOLATION_FC10_NON_PHYSICAL_ORIGIN, VIOLATION_FC10_TAU_INCONCLUSIVE,
+    VIOLATION_FC10_VERDICT_NOT_PASS,
 };
 pub use crate::econ_isolation::{
     enforce_economic_isolation_fail_closed, evaluate_economic_isolation_fail_closed,
@@ -118,6 +122,11 @@ pub use crate::execution_broker::{
 pub use crate::labs_f7::{
     default_repo_root, verify_c11_binding, verify_hog_cli_c11_binding,
     verify_hog_perceptron_c11_binding, C11ArtifactBinding, C11SanitizerEvidence,
+};
+pub use arkhe_os_wormgraph::{
+    P2FailClosedErrorCode, P2FailClosedErrorEnvelope, P2_CODE_BYPASS_ATTEMPT_DENIED,
+    P2_CODE_ECON_ISOLATION_VIOLATION, P2_CODE_LEDGER_PERSISTENCE_FAILURE, P2_CODE_REVOKED_AT_USE,
+    P2_CODE_TARGET_AUTH_REJECTED,
 };
 pub use usf_contracts::{
     canon as usf_canon, ComponentLifecycleState, ExecutionLifecycleState,

@@ -173,6 +173,130 @@ pub enum UsfError {
         sequence: u64,
         detail: String,
     },
+
+    #[error("LEDGER_PERSISTENCE_FAILURE: {detail}")]
+    LedgerPersistenceFailure { detail: String },
+}
+
+impl UsfError {
+    /// Mapeia os caminhos *fail-closed* de runtime para o código canônico literal P2 (`P4-R5`).
+    #[must_use]
+    pub fn p2_error_code(&self) -> Option<arkhe_os_wormgraph::P2FailClosedErrorCode> {
+        use arkhe_os_wormgraph::P2FailClosedErrorCode;
+        match self {
+            Self::BypassAttemptDenied { .. } => Some(P2FailClosedErrorCode::BypassAttemptDenied),
+            Self::TargetAuthRejected { .. } => Some(P2FailClosedErrorCode::TargetAuthRejected),
+            Self::RevokedAtUse { .. } => Some(P2FailClosedErrorCode::RevokedAtUse),
+            Self::EconIsolationViolation { .. } => {
+                Some(P2FailClosedErrorCode::EconIsolationViolation)
+            }
+            Self::LedgerPersistenceFailure { .. } => {
+                Some(P2FailClosedErrorCode::LedgerPersistenceFailure)
+            }
+            Self::BrokerRequired { detail } => {
+                if detail.contains("revocation_epoch") || detail.contains("REVOKED") {
+                    Some(P2FailClosedErrorCode::RevokedAtUse)
+                } else {
+                    Some(P2FailClosedErrorCode::BypassAttemptDenied)
+                }
+            }
+            Self::CascadeBlocked { detail } => {
+                if detail.contains("REVOKED")
+                    || detail.contains("AUTHORIZATION_REVOKED")
+                    || detail.contains("revog")
+                {
+                    Some(P2FailClosedErrorCode::RevokedAtUse)
+                } else {
+                    None
+                }
+            }
+            Self::PolicyDenied { detail } => {
+                if detail.contains("revocation_epoch")
+                    || detail.contains("revogada")
+                    || detail.contains("REVOKED")
+                {
+                    Some(P2FailClosedErrorCode::RevokedAtUse)
+                } else if detail.contains("process_start_identity")
+                    || detail.contains("target_resource")
+                    || detail.contains("troca de parâmetros")
+                    || detail.contains("divergência entre AosAuthDecision e AosDispatchRequest")
+                    || detail.contains("reuso de PID")
+                {
+                    Some(P2FailClosedErrorCode::TargetAuthRejected)
+                } else {
+                    None
+                }
+            }
+            Self::ExecutionFailed { detail } => {
+                if detail.contains("AOS-EFFECT-E002")
+                    || detail.contains("AOS-EFFECT-E009")
+                    || detail.contains("INTENT_DURABLE")
+                    || detail.contains("fsync")
+                    || detail.contains("LEDGER_PERSISTENCE_FAILURE")
+                {
+                    Some(P2FailClosedErrorCode::LedgerPersistenceFailure)
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// Serializa o erro *fail-closed* de runtime no envelope canônico P2 com código literal (`P4-R5`).
+    #[must_use]
+    pub fn to_p2_envelope(&self) -> Option<arkhe_os_wormgraph::P2FailClosedErrorEnvelope> {
+        let code = self.p2_error_code()?;
+        Some(arkhe_os_wormgraph::P2FailClosedErrorEnvelope {
+            code,
+            detail: self.to_string(),
+        })
+    }
+
+    /// Converte o erro de runtime para a variante literal canônica P2 de [`UsfError`], quando aplicável.
+    #[must_use]
+    pub fn into_p2_canonical(self) -> Self {
+        use arkhe_os_wormgraph::P2FailClosedErrorCode;
+        let Some(code) = self.p2_error_code() else {
+            return self;
+        };
+        if matches!(
+            self,
+            Self::BypassAttemptDenied { .. }
+                | Self::TargetAuthRejected { .. }
+                | Self::RevokedAtUse { .. }
+                | Self::EconIsolationViolation { .. }
+                | Self::LedgerPersistenceFailure { .. }
+        ) {
+            return self;
+        }
+        let detail = self.to_string();
+        let stripped = detail
+            .strip_prefix(&format!("{}: ", code.as_str()))
+            .unwrap_or(&detail)
+            .to_string();
+        match code {
+            P2FailClosedErrorCode::BypassAttemptDenied => {
+                Self::BypassAttemptDenied { detail: stripped }
+            }
+            P2FailClosedErrorCode::TargetAuthRejected => {
+                Self::TargetAuthRejected { detail: stripped }
+            }
+            P2FailClosedErrorCode::RevokedAtUse => Self::RevokedAtUse {
+                capability_id: "unknown".to_string(),
+                status_list_id: "runtime-revocation-epoch".to_string(),
+                bit_index: 0,
+                sequence: 0,
+                detail: stripped,
+            },
+            P2FailClosedErrorCode::EconIsolationViolation => {
+                Self::EconIsolationViolation { detail: stripped }
+            }
+            P2FailClosedErrorCode::LedgerPersistenceFailure => {
+                Self::LedgerPersistenceFailure { detail: stripped }
+            }
+        }
+    }
 }
 
 /// Planos arquiteturais da Universal Systems Foundry (`P0..P7`, `T`).
@@ -3540,4 +3664,343 @@ pub fn evaluate_hardware_promotion_fail_closed(
             "Artefato físico calibrado '{trimmed_id}' aprovado no portão {FC_10_INVARIANT_ID} sob {USF_POLICY_AUTHORITY_ID}"
         ),
     }
+}
+
+// -----------------------------------------------------------------------------
+// Contrato e Schema do Manifesto Executável `ADV-SA-01..ADV-SA-14` (`P4-R5`)
+// -----------------------------------------------------------------------------
+
+/// Versão fechada do schema do manifesto adversarial `ADV-SA-01..ADV-SA-14` (`P4-R5`).
+pub const SCHEMA_ADV_SA_MANIFEST_V0_1: &str = "arkhe.standalone.adv-sa.manifest.v0.1";
+
+/// Caminho relativo canônico do manifesto `ADV-SA-01..ADV-SA-14` em `rafael-arkhe/arkhe-os`.
+pub const ADV_SA_MANIFEST_RELATIVE_PATH: &str =
+    "docs/contracts/arkhe-standalone-adv-sa-manifest-v0.1.json";
+
+/// Repositório proprietário local verificado pelo agregador em `arkhe-os`.
+pub const ADV_SA_LOCAL_OWNER_REPO: &str = "rafael-arkhe/arkhe-os";
+
+/// Lista exaustiva e ordenada dos 14 identificadores adversariais `ADV-SA-01..ADV-SA-14`.
+pub const ADV_SA_CANONICAL_IDS: [&str; 14] = [
+    "ADV-SA-01",
+    "ADV-SA-02",
+    "ADV-SA-03",
+    "ADV-SA-04",
+    "ADV-SA-05",
+    "ADV-SA-06",
+    "ADV-SA-07",
+    "ADV-SA-08",
+    "ADV-SA-09",
+    "ADV-SA-10",
+    "ADV-SA-11",
+    "ADV-SA-12",
+    "ADV-SA-13",
+    "ADV-SA-14",
+];
+
+/// Situação epistêmica de cobertura de um cenário `ADV-SA-*` no manifesto executável (`P4-R5`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum AdvSaCoverageStatus {
+    /// Cenário pertencente a `rafael-arkhe/arkhe-os`, respaldado por testes reais verificados em disco.
+    CoveredLocal,
+    /// Cenário cuja superfície de runtime reside em outro repositório (sem fabricação de teste local).
+    ExternalRepoScope,
+}
+
+/// Referência verificável a um teste real existente no repositório `rafael-arkhe/arkhe-os`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdvSaTestRef {
+    pub crate_name: String,
+    pub test_file: String,
+    pub test_name: String,
+}
+
+/// Entrada fechada de um cenário adversarial `ADV-SA-01..ADV-SA-14` no manifesto executável.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdvSaScenarioEntry {
+    pub adversarial_id: String,
+    pub invariant_id: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p2_error_code: Option<arkhe_os_wormgraph::P2FailClosedErrorCode>,
+    pub owner_repo: String,
+    pub coverage_status: AdvSaCoverageStatus,
+    pub test_refs: Vec<AdvSaTestRef>,
+}
+
+/// Manifesto fechado `ADV-SA-01..ADV-SA-14` para agregação e auditoria executável (`P4-R5`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdvSaManifest {
+    pub schema_version: String,
+    pub plan_ref: String,
+    pub remediation_id: String,
+    pub owner_repo: String,
+    pub scenarios: Vec<AdvSaScenarioEntry>,
+}
+
+/// Relatório determinístico emitido pelo agregador executável do manifesto `ADV-SA-01..ADV-SA-14`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdvSaAggregationReport {
+    pub schema_version: String,
+    pub remediation_id: String,
+    pub total_scenarios: usize,
+    pub covered_local_count: usize,
+    pub external_repo_count: usize,
+    pub verified_test_refs_count: usize,
+    pub p2_codes_covered: Vec<arkhe_os_wormgraph::P2FailClosedErrorCode>,
+}
+
+/// Interface normativa do verificador/agregador *fail-closed* do manifesto `ADV-SA-01..ADV-SA-14`.
+pub trait AdvSaManifestVerifier: Send + Sync {
+    /// Valida o manifesto contra a árvore real do repositório em `repo_root`, falhando em modo
+    /// *fail-closed* caso algum ID `ADV-SA-01..ADV-SA-14`, código P2 ou teste referenciado falte.
+    fn verify_manifest(
+        &self,
+        manifest: &AdvSaManifest,
+        repo_root: &std::path::Path,
+    ) -> Result<AdvSaAggregationReport, UsfError>;
+}
+
+/// Implementação estrita e *fail-closed* do agregador executável `ADV-SA-01..ADV-SA-14` (`P4-R5`).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct StrictAdvSaManifestVerifier;
+
+impl StrictAdvSaManifestVerifier {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self
+    }
+}
+
+fn contains_rust_test_fn(source: &str, test_name: &str) -> bool {
+    let direct = format!("fn {test_name}(");
+    let spaced = format!("fn {test_name} (");
+    source.contains(&direct) || source.contains(&spaced)
+}
+
+impl AdvSaManifest {
+    /// Carrega e desserializa em modo fechado (`deny_unknown_fields`) o manifesto `ADV-SA-01..ADV-SA-14`.
+    pub fn load_from_path(path: &std::path::Path) -> Result<Self, UsfError> {
+        let raw = std::fs::read_to_string(path).map_err(|err| UsfError::SchemaValidation {
+            detail: format!(
+                "falha ao ler manifesto ADV-SA em '{}': {err}",
+                path.display()
+            ),
+        })?;
+        serde_json::from_str::<Self>(&raw).map_err(|err| UsfError::SchemaValidation {
+            detail: format!("manifesto ADV-SA inválido em '{}': {err}", path.display()),
+        })
+    }
+
+    /// Executa a verificação agregada *fail-closed* do manifesto contra `repo_root`.
+    pub fn verify_against_repo_root(
+        &self,
+        repo_root: &std::path::Path,
+    ) -> Result<AdvSaAggregationReport, UsfError> {
+        StrictAdvSaManifestVerifier::new().verify_manifest(self, repo_root)
+    }
+}
+
+impl AdvSaManifestVerifier for StrictAdvSaManifestVerifier {
+    fn verify_manifest(
+        &self,
+        manifest: &AdvSaManifest,
+        repo_root: &std::path::Path,
+    ) -> Result<AdvSaAggregationReport, UsfError> {
+        use std::collections::BTreeSet;
+        use std::path::Component;
+
+        use arkhe_os_wormgraph::P2FailClosedErrorCode;
+
+        if manifest.schema_version != SCHEMA_ADV_SA_MANIFEST_V0_1 {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "schema_version inválido no manifesto ADV-SA: esperado '{SCHEMA_ADV_SA_MANIFEST_V0_1}', recebido '{}'",
+                    manifest.schema_version
+                ),
+            });
+        }
+        if manifest.remediation_id != "P4-R5" {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "remediation_id inválido no manifesto ADV-SA: esperado 'P4-R5', recebido '{}'",
+                    manifest.remediation_id
+                ),
+            });
+        }
+        if manifest.owner_repo != ADV_SA_LOCAL_OWNER_REPO {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "owner_repo inválido no manifesto ADV-SA: esperado '{ADV_SA_LOCAL_OWNER_REPO}', recebido '{}'",
+                    manifest.owner_repo
+                ),
+            });
+        }
+        if manifest.scenarios.len() != ADV_SA_CANONICAL_IDS.len() {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "manifesto ADV-SA deve declarar exatamente {} cenários (ADV-SA-01..ADV-SA-14), recebido {}",
+                    ADV_SA_CANONICAL_IDS.len(),
+                    manifest.scenarios.len()
+                ),
+            });
+        }
+
+        let mut covered_local_count = 0usize;
+        let mut external_repo_count = 0usize;
+        let mut verified_test_refs_count = 0usize;
+        let mut p2_codes_covered: BTreeSet<P2FailClosedErrorCode> = BTreeSet::new();
+
+        for (idx, expected_id) in ADV_SA_CANONICAL_IDS.iter().enumerate() {
+            let entry = &manifest.scenarios[idx];
+            if entry.adversarial_id != *expected_id {
+                return Err(UsfError::SchemaValidation {
+                    detail: format!(
+                        "cenário na posição {idx} deve ser '{expected_id}', recebido '{}'",
+                        entry.adversarial_id
+                    ),
+                });
+            }
+            if entry.invariant_id.trim().is_empty()
+                || entry.title.trim().is_empty()
+                || entry.owner_repo.trim().is_empty()
+            {
+                return Err(UsfError::SchemaValidation {
+                    detail: format!(
+                        "cenário '{}' possui metadados obrigatórios vazios (invariant_id/title/owner_repo)",
+                        entry.adversarial_id
+                    ),
+                });
+            }
+
+            match entry.coverage_status {
+                AdvSaCoverageStatus::CoveredLocal => {
+                    if entry.owner_repo != ADV_SA_LOCAL_OWNER_REPO {
+                        return Err(UsfError::SchemaValidation {
+                            detail: format!(
+                                "cenário '{}' marcado como COVERED_LOCAL exige owner_repo='{ADV_SA_LOCAL_OWNER_REPO}', recebido '{}'",
+                                entry.adversarial_id, entry.owner_repo
+                            ),
+                        });
+                    }
+                    if entry.test_refs.is_empty() {
+                        return Err(UsfError::SchemaValidation {
+                            detail: format!(
+                                "cenário '{}' marcado como COVERED_LOCAL exige ao menos um test_ref verificável",
+                                entry.adversarial_id
+                            ),
+                        });
+                    }
+                    for test_ref in &entry.test_refs {
+                        if test_ref.crate_name.trim().is_empty()
+                            || test_ref.test_file.trim().is_empty()
+                            || test_ref.test_name.trim().is_empty()
+                        {
+                            return Err(UsfError::SchemaValidation {
+                                detail: format!(
+                                    "cenário '{}' contém test_ref com campos vazios",
+                                    entry.adversarial_id
+                                ),
+                            });
+                        }
+                        let rel_path = std::path::Path::new(&test_ref.test_file);
+                        if rel_path.is_absolute()
+                            || rel_path.components().any(|c| {
+                                matches!(
+                                    c,
+                                    Component::ParentDir
+                                        | Component::RootDir
+                                        | Component::Prefix(_)
+                                )
+                            })
+                        {
+                            return Err(UsfError::SchemaValidation {
+                                detail: format!(
+                                    "cenário '{}' contém caminho inseguro/absoluto em test_file: '{}'",
+                                    entry.adversarial_id, test_ref.test_file
+                                ),
+                            });
+                        }
+                        let full_path = repo_root.join(rel_path);
+                        let source = std::fs::read_to_string(&full_path).map_err(|err| {
+                            UsfError::SchemaValidation {
+                                detail: format!(
+                                    "cenário '{}' referencia arquivo de teste inexistente '{}': {err}",
+                                    entry.adversarial_id,
+                                    full_path.display()
+                                ),
+                            }
+                        })?;
+                        if !contains_rust_test_fn(&source, &test_ref.test_name) {
+                            return Err(UsfError::SchemaValidation {
+                                detail: format!(
+                                    "cenário '{}' referencia teste inexistente 'fn {}' em '{}'",
+                                    entry.adversarial_id, test_ref.test_name, test_ref.test_file
+                                ),
+                            });
+                        }
+                        verified_test_refs_count += 1;
+                    }
+                    if let Some(code) = entry.p2_error_code {
+                        p2_codes_covered.insert(code);
+                    }
+                    covered_local_count += 1;
+                }
+                AdvSaCoverageStatus::ExternalRepoScope => {
+                    if entry.owner_repo == ADV_SA_LOCAL_OWNER_REPO {
+                        return Err(UsfError::SchemaValidation {
+                            detail: format!(
+                                "cenário '{}' pertence a '{ADV_SA_LOCAL_OWNER_REPO}' e não pode ser classificado como EXTERNAL_REPO_SCOPE",
+                                entry.adversarial_id
+                            ),
+                        });
+                    }
+                    if !entry.test_refs.is_empty() {
+                        return Err(UsfError::SchemaValidation {
+                            detail: format!(
+                                "cenário externo '{}' não deve declarar test_refs locais fabricados",
+                                entry.adversarial_id
+                            ),
+                        });
+                    }
+                    external_repo_count += 1;
+                }
+            }
+        }
+
+        for required_code in P2FailClosedErrorCode::ALL {
+            if !p2_codes_covered.contains(&required_code) {
+                return Err(UsfError::SchemaValidation {
+                    detail: format!(
+                        "manifesto ADV-SA não cobre localmente o código canônico P2 obrigatório '{}'",
+                        required_code.as_str()
+                    ),
+                });
+            }
+        }
+
+        Ok(AdvSaAggregationReport {
+            schema_version: manifest.schema_version.clone(),
+            remediation_id: manifest.remediation_id.clone(),
+            total_scenarios: manifest.scenarios.len(),
+            covered_local_count,
+            external_repo_count,
+            verified_test_refs_count,
+            p2_codes_covered: p2_codes_covered.into_iter().collect(),
+        })
+    }
+}
+
+/// Carrega e valida o manifesto canônico `ADV-SA-01..ADV-SA-14` a partir de `repo_root`.
+pub fn verify_adv_sa_manifest_at(
+    repo_root: &std::path::Path,
+) -> Result<AdvSaAggregationReport, UsfError> {
+    let manifest_path = repo_root.join(ADV_SA_MANIFEST_RELATIVE_PATH);
+    let manifest = AdvSaManifest::load_from_path(&manifest_path)?;
+    manifest.verify_against_repo_root(repo_root)
 }

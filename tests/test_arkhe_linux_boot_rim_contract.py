@@ -183,7 +183,7 @@ FORBIDDEN_PREMATURE_CLAIMS: tuple[str, ...] = (
     "INSTALLER=GENERATED",
 )
 
-_HEX_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_HEX_SHA256_RE = re.compile(r"\A[0-9a-f]{64}\Z")
 _SYNTHETIC_AK_SECRET = b"synthetic-test-only-arkhe-attestation-ak-key-material"
 
 
@@ -364,7 +364,7 @@ def _sha256_hex(data: bytes) -> str:
 
 
 def _is_valid_sha256_hex(value: Any) -> bool:
-    return isinstance(value, str) and bool(_HEX_SHA256_RE.match(value))
+    return isinstance(value, str) and bool(_HEX_SHA256_RE.fullmatch(value))
 
 
 def _compute_composite_pcr_digest(pcr_map: dict[int, str]) -> str:
@@ -1328,3 +1328,16 @@ def test_rim_four_boot_artifacts_pcr_profile_parity_and_fail_closed_verdict() ->
         verdict = evaluate_boot_rim_state(evidence, rim, expected_nonce_hex=nonce_hex)
         assert verdict == "INDETERMINATE"
         assert verdict != "VERIFIED_WITHIN_SCOPE"
+
+
+@pytest.mark.parametrize(
+    "invalid_digest",
+    [
+        "a" * 64 + "\n",
+        "a" * 64 + "\r\n",
+    ],
+)
+def test_sha256_hex_validator_rejects_trailing_newlines(invalid_digest: str) -> None:
+    """Rejeita digests SHA-256 hex com quebra de linha final (\\n ou \\r\\n)."""
+    assert _is_valid_sha256_hex("a" * 64)
+    assert not _is_valid_sha256_hex(invalid_digest)

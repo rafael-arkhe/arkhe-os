@@ -223,7 +223,9 @@ def validate_emw_thz_waveguide_qcl_record(
 
     # THZ-WQ-I01 / THZ-WQ-I02: fronteira epistêmica abstract-only/simulação vs experimento
     if bib == "ABSTRACT_ONLY" and authority_eligible is True:
-        errors.append("THZ-WQ-I01: bibliographic_completeness='ABSTRACT_ONLY' proíbe authority_eligible=true")
+        errors.append(
+            "THZ-WQ-I01: bibliographic_completeness='ABSTRACT_ONLY' proíbe authority_eligible=true"
+        )
 
     if evidence_origin in non_authority_origins:
         expected_tier = (

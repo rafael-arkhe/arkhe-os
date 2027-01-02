@@ -113,6 +113,8 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
         self.assertEqual(semantic_check["details"]["verified_schema_substrate_count"], 8)
         self.assertEqual(semantic_check["details"]["aaca_mapping_mode"], "READ_ONLY")
         self.assertEqual(semantic_check["details"]["aaca_target_loop_id"], "u9d5cRrs1Gw")
+        self.assertEqual(semantic_check["details"]["aaca_states_count"], 10)
+        self.assertEqual(semantic_check["details"]["aaca_correspondence_keys_count"], 6)
         self.assertGreater(semantic_check["details"]["resolved_immutable_refs_count"], 0)
 
         # Inventário fechado dos 8 schemas AGI-GO.
@@ -157,7 +159,7 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
         summary = payload["self_test_summary"]
         self.assertTrue(summary["baseline_verified"])
         self.assertEqual(summary["cases_failed"], 0)
-        self.assertEqual(summary["cases_total"], 16)
+        self.assertEqual(summary["cases_total"], 18)
         self.assertEqual(summary["cases_passed"], summary["cases_total"])
 
     def test_rejects_missing_and_extra_agi_go_schema(self) -> None:
@@ -460,6 +462,61 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
             containment_refs["AOS-AUTH-001"] = containment_refs["AOS-RECOVERY-001"]
             containment_path.write_text(json.dumps(containment_doc, indent=2), encoding="utf-8")
 
+        def mutate_b05_missing_required_artifact(tmp_root: Path) -> None:
+            matrix_path = tmp_root / verifier.ADVERSARIAL_MATRIX_REL
+            doc = json.loads(matrix_path.read_text(encoding="utf-8"))
+            for entry in doc["blockers"]:
+                if entry.get("id") == "AGI-GO-B05":
+                    entry["required_artifacts"] = [
+                        item
+                        for item in entry["required_artifacts"]
+                        if item != "docs/contracts/AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json"
+                    ]
+                    break
+            matrix_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        def mutate_b02_extra_and_b01_duplicate_required_artifact(tmp_root: Path) -> None:
+            matrix_path = tmp_root / verifier.ADVERSARIAL_MATRIX_REL
+            doc = json.loads(matrix_path.read_text(encoding="utf-8"))
+            for entry in doc["blockers"]:
+                if entry.get("id") == "AGI-GO-B01":
+                    entry["required_artifacts"].append("docs/ARKHE-AGI-GO-V0.1-BASELINE.md")
+                elif entry.get("id") == "AGI-GO-B02":
+                    entry["required_artifacts"].append("docs/ARKHE-AGI-GO-V0.1-BASELINE.md")
+            matrix_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        def mutate_aaca_states_drift(tmp_root: Path) -> None:
+            schema_path = tmp_root / verifier.EVIDENCE_REPLAY_SCHEMA_REL
+            doc = json.loads(schema_path.read_text(encoding="utf-8"))
+            doc["x-aos-contract"]["aaca_epistemic_mapping"]["aaca_states"] = doc["x-aos-contract"][
+                "aaca_epistemic_mapping"
+            ]["aaca_states"][:-1]
+            schema_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        def mutate_aaca_correspondence_premature_homologation(tmp_root: Path) -> None:
+            schema_path = tmp_root / verifier.EVIDENCE_REPLAY_SCHEMA_REL
+            doc = json.loads(schema_path.read_text(encoding="utf-8"))
+            doc["x-aos-contract"]["aaca_epistemic_mapping"]["correspondence_table"][
+                "EXPERIMENTALLY_VALIDATED"
+            ] = ["TESTED_PASS", "HOMOLOGATED"]
+            schema_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        def mutate_aaca_correspondence_non_progressive_target(tmp_root: Path) -> None:
+            schema_path = tmp_root / verifier.EVIDENCE_REPLAY_SCHEMA_REL
+            doc = json.loads(schema_path.read_text(encoding="utf-8"))
+            doc["x-aos-contract"]["aaca_epistemic_mapping"]["correspondence_table"][
+                "HYPOTHESIS"
+            ] = ["NOT_STARTED", "BLOCKED"]
+            schema_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        def mutate_aaca_correspondence_missing_key(tmp_root: Path) -> None:
+            schema_path = tmp_root / verifier.EVIDENCE_REPLAY_SCHEMA_REL
+            doc = json.loads(schema_path.read_text(encoding="utf-8"))
+            del doc["x-aos-contract"]["aaca_epistemic_mapping"]["correspondence_table"][
+                "REPLICATED"
+            ]
+            schema_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
         cases = (
             (
                 "epistemic_label_enum_drift",
@@ -526,6 +583,42 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
                 mutate_non_canonical_immutable_ref_key_and_target_mismatch,
                 "IMMUTABLE_REF_UNRESOLVED",
                 "chave não canônica",
+            ),
+            (
+                "b05_missing_required_artifact",
+                mutate_b05_missing_required_artifact,
+                "BLOCKER_INVENTORY_MISMATCH",
+                "AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json",
+            ),
+            (
+                "b02_extra_and_b01_duplicate_required_artifact",
+                mutate_b02_extra_and_b01_duplicate_required_artifact,
+                "BLOCKER_INVENTORY_MISMATCH",
+                "entrada duplicada em required_artifacts",
+            ),
+            (
+                "aaca_states_drift",
+                mutate_aaca_states_drift,
+                "AACA_MAPPING_CONTRACT_VIOLATION",
+                "aaca_states",
+            ),
+            (
+                "aaca_correspondence_premature_homologation",
+                mutate_aaca_correspondence_premature_homologation,
+                "AACA_MAPPING_CONTRACT_VIOLATION",
+                "exclusivo de 'INDEPENDENTLY_REPRODUCED'",
+            ),
+            (
+                "aaca_correspondence_non_progressive_target",
+                mutate_aaca_correspondence_non_progressive_target,
+                "AACA_MAPPING_CONTRACT_VIOLATION",
+                "não-progressivo",
+            ),
+            (
+                "aaca_correspondence_missing_key",
+                mutate_aaca_correspondence_missing_key,
+                "AACA_MAPPING_CONTRACT_VIOLATION",
+                "correspondence_table",
             ),
         )
 

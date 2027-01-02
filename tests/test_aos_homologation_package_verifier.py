@@ -715,6 +715,29 @@ class TestAgiGoF0Check(unittest.TestCase):
                 break
         matrix_file.write_text(json.dumps(matrix_doc, indent=2) + "\n", encoding="utf-8")
 
+    @staticmethod
+    def _mutate_b05_missing_required_artifact(tmp_root: Path) -> None:
+        matrix_file = tmp_root / verifier.AGI_GO_MATRIX_REL
+        matrix_doc = json.loads(matrix_file.read_text(encoding="utf-8"))
+        for entry in matrix_doc["blockers"]:
+            if entry.get("id") == "AGI-GO-B05":
+                entry["required_artifacts"] = [
+                    item
+                    for item in entry["required_artifacts"]
+                    if item != "docs/contracts/AGI-GO-MEMORY-UCF-BOUNDARY-001.schema.json"
+                ]
+                break
+        matrix_file.write_text(json.dumps(matrix_doc, indent=2) + "\n", encoding="utf-8")
+
+    @staticmethod
+    def _mutate_aaca_correspondence_premature_homologation(tmp_root: Path) -> None:
+        evidence_schema = tmp_root / "docs/contracts/AGI-GO-EVIDENCE-REPLAY-001.schema.json"
+        schema_doc = json.loads(evidence_schema.read_text(encoding="utf-8"))
+        schema_doc["x-aos-contract"]["aaca_epistemic_mapping"]["correspondence_table"][
+            "EXPERIMENTALLY_VALIDATED"
+        ] = ["TESTED_PASS", "HOMOLOGATED"]
+        evidence_schema.write_text(json.dumps(schema_doc, indent=2) + "\n", encoding="utf-8")
+
     def test_check_agi_go_f0_negative_rejects_b06_closed(self) -> None:
         proc, payload, codes = self._run_mutated_agi_go_f0_cli(self._mutate_b06_closed)
         self.assertEqual(proc.returncode, 1)
@@ -793,6 +816,16 @@ class TestAgiGoF0Check(unittest.TestCase):
                 "b01_evidence_status_verified_independently",
                 self._mutate_b01_evidence_status_verified_independently,
                 {"AGI_GO_F0_BLOCKER_PREMATURE_PROMOTION"},
+            ),
+            (
+                "b05_missing_required_artifact",
+                self._mutate_b05_missing_required_artifact,
+                {"AGI_GO_F0_BLOCKER_INVENTORY_MISMATCH"},
+            ),
+            (
+                "aaca_correspondence_premature_homologation",
+                self._mutate_aaca_correspondence_premature_homologation,
+                {"AGI_GO_F0_AACA_MAPPING_CONTRACT_VIOLATION"},
             ),
         )
         for case_name, mutator, expected_codes in cases:

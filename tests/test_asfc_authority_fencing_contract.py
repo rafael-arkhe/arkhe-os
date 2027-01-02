@@ -420,3 +420,34 @@ def test_asfc_verifier_cli_self_test_validates_ucf_boundary_contracts_readonly()
         f"self-test deve cobrir casos negativos de ucf_boundary_contracts_readonly "
         f"(AOS-INTENT-001 / UCF-I31 / UCF-I32): ausentes={sorted(required_ucf_cases - case_ids)}",
     )
+
+
+@pytest.mark.parametrize(
+    ("case_name", "raw_payload"),
+    [
+        ("nfc_collision", r'{"caf\u00e9": 1, "cafe\u0301": 2}'),
+        ("ieee754_overflow", '{"a": 1e309}'),
+        ("utf8_surrogate", r'{"a": "\ud800"}'),
+    ],
+)
+def test_asfc_rejects_strict_json_f01_violations_fail_closed(
+    tmp_path: Path,
+    case_name: str,
+    raw_payload: str,
+) -> None:
+    """Teste consumidor fail-closed AACA/F0.1: colisão NFC, overflow IEEE-754 e surrogate UTF-8."""
+    with pytest.raises(asfc_verifier.AsfcContractError) as exc_info:
+        asfc_verifier.loads_strict_json_object(raw_payload, f"{case_name}.json")
+    _require(
+        bool(exc_info.value.code),
+        f"AsfcContractError deve reportar código não vazio para {case_name}",
+    )
+
+    bad_file = tmp_path / f"{case_name}.json"
+    bad_file.write_text(raw_payload, encoding="utf-8")
+    with pytest.raises(asfc_verifier.AsfcContractError) as file_exc:
+        asfc_verifier.load_strict_json_file(bad_file)
+    _require(
+        bool(file_exc.value.code),
+        f"load_strict_json_file deve rejeitar {case_name} com AsfcContractError",
+    )

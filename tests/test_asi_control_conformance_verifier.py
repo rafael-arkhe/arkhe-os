@@ -345,6 +345,38 @@ def test_rejects_duplicate_json_keys_and_tampered_schema(tmp_path: Path) -> None
     assert any(v.code == "B-ASI-11" for v in violations)
 
 
+@pytest.mark.parametrize(
+    ("case_name", "raw_payload"),
+    [
+        ("nfc_collision", r'{"caf\u00e9": 1, "cafe\u0301": 2}'),
+        ("ieee754_overflow", '{"a": 1e309}'),
+        ("utf8_surrogate", r'{"a": "\ud800"}'),
+    ],
+)
+def test_rejects_strict_json_f01_violations_fail_closed(
+    tmp_path: Path,
+    case_name: str,
+    raw_payload: str,
+) -> None:
+    """Teste consumidor fail-closed AACA/F0.1: colisão NFC, overflow IEEE-754 e surrogate UTF-8."""
+    with pytest.raises(verifier.AsiConformanceError) as exc_info:
+        verifier.loads_strict_json(raw_payload)
+    assert exc_info.value.code == "B-ASI-11"
+
+    bad_file = tmp_path / f"{case_name}.json"
+    bad_file.write_text(raw_payload, encoding="utf-8")
+    with pytest.raises(verifier.AsiConformanceError) as file_exc:
+        verifier.load_strict_json_file(bad_file)
+    assert file_exc.value.code == "B-ASI-11"
+
+    helper_path = SCRIPTS_DIR / "_strict_json_f01.py"
+    tree = ast.parse(helper_path.read_text(encoding="utf-8"), filename=str(helper_path))
+    assert_lines = [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Assert)]
+    assert assert_lines == [], (
+        f"scripts/_strict_json_f01.py contém assert nas linhas {assert_lines}"
+    )
+
+
 def test_cli_is_offline_deterministic_and_fail_closed(tmp_path: Path) -> None:
     valid_file = tmp_path / "valid_result.json"
     valid_file.write_text(json.dumps(_make_valid_positive_envelope()), encoding="utf-8")

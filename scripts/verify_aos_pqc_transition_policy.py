@@ -35,6 +35,11 @@ from typing import Any
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 
+try:
+    from _strict_json_f01 import StrictJsonF01Error, loads_strict_json_f01
+except ModuleNotFoundError:  # pragma: no cover
+    from scripts._strict_json_f01 import StrictJsonF01Error, loads_strict_json_f01
+
 CONTRACT_ID = "AOS-PQC-TRANSITION-POLICY-v0.1"
 POLICY_VERSION = "0.1.0-draft"
 ENVELOPE_SCHEMA_VERSION = "aos.pqc.transition.policy.v0.1"
@@ -294,37 +299,14 @@ def _is_valid_iso_date(value: Any) -> bool:
     return True
 
 
-def _reject_non_finite_constant(token: str) -> Any:
-    raise PqcPolicyVerifierError(
-        CODE_SCHEMA_VALIDATION_FAILED,
-        f"constante numérica não finita proibida em JSON: {token!r}",
-    )
-
-
-def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    out: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in out:
-            raise PqcPolicyVerifierError(
-                CODE_SCHEMA_VALIDATION_FAILED,
-                f"chave JSON duplicada detectada (fail-closed): {key!r}",
-            )
-        out[key] = value
-    return out
-
-
 def loads_strict_json(raw: str) -> Any:
-    """Decodifica JSON estrito rejeitando chaves duplicadas e NaN/Infinity/-Infinity."""
+    """Decodifica JSON estrito conforme AACA/F0.1 via helper SSOT."""
     try:
-        return json.loads(
-            raw,
-            object_pairs_hook=_reject_duplicate_keys,
-            parse_constant=_reject_non_finite_constant,
-        )
-    except json.JSONDecodeError as exc:
+        return loads_strict_json_f01(raw)
+    except StrictJsonF01Error as exc:
         raise PqcPolicyVerifierError(
             CODE_SCHEMA_VALIDATION_FAILED,
-            f"JSON inválido: {exc}",
+            exc.message,
         ) from exc
 
 

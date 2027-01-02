@@ -10,6 +10,9 @@ Interface pública fail-closed compatível com `python3 -O` (zero `assert`):
 
 from __future__ import annotations
 
+import json
+import math
+import unicodedata
 from typing import Any
 
 CODE_JSON_INVALID = "JSON_INVALID"
@@ -28,6 +31,80 @@ class StrictJsonF01Error(ValueError):
         self.message = message
 
 
+def _reject_non_finite_constant(token: str) -> Any:
+    """Rejeita constantes JSON não finitas (`NaN`, `Infinity`, `-Infinity`)."""
+    raise StrictJsonF01Error(
+        CODE_JSON_NON_FINITE,
+        f"constante numérica não finita proibida em JSON: {token!r}",
+    )
+
+
+def _parse_finite_float(token: str) -> float:
+    """Converte literal numérico para `float` rejeitando overflow IEEE-754 não finito."""
+    value = float(token)
+    if not math.isfinite(value):
+        raise StrictJsonF01Error(
+            CODE_JSON_NON_FINITE,
+            f"overflow IEEE-754 ou número não finito proibido em JSON: {token!r}",
+        )
+    return value
+
+
+def _reject_duplicate_or_nfc_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Rejeita chaves duplicadas literais e colisões Unicode NFC no mesmo objeto JSON."""
+    out: dict[str, Any] = {}
+    seen_nfc: dict[str, str] = {}
+    for key, value in pairs:
+        if key in out:
+            raise StrictJsonF01Error(
+                CODE_JSON_DUPLICATE_KEY,
+                f"chave JSON duplicada detectada (fail-closed): {key!r}",
+            )
+        nfc_key = unicodedata.normalize("NFC", key)
+        if nfc_key in seen_nfc:
+            raise StrictJsonF01Error(
+                CODE_JSON_NFC_KEY_COLLISION,
+                f"colisão Unicode NFC entre chaves JSON detectada (fail-closed): "
+                f"{seen_nfc[nfc_key]!r} e {key!r}",
+            )
+        seen_nfc[nfc_key] = key
+        out[key] = value
+    return out
+
+
+def _reject_utf8_surrogates_iterative(root: Any) -> None:
+    """Rejeita surrogates UTF-8 (U+D800..U+DFFF) em toda a árvore JSON em O(N) iterativo."""
+    stack: list[Any] = [root]
+    while stack:
+        current = stack.pop()
+        if isinstance(current, str):
+            try:
+                current.encode("utf-8")
+            except UnicodeEncodeError as exc:
+                raise StrictJsonF01Error(
+                    CODE_JSON_UTF8_SURROGATE,
+                    f"surrogate UTF-8 proibido detectado em string JSON (fail-closed): {exc}",
+                ) from exc
+        elif isinstance(current, dict):
+            stack.extend(current.keys())
+            stack.extend(current.values())
+        elif isinstance(current, list):
+            stack.extend(current)
+
+
 def loads_strict_json_f01(raw: str) -> Any:
     """Decodifica JSON estrito conforme a semântica fechada AACA/F0.1."""
-    raise NotImplementedError("AACA/F0.1 loads_strict_json_f01 ainda não implementado")
+    if not isinstance(raw, str):
+        raise StrictJsonF01Error(CODE_JSON_INVALID, "entrada JSON deve ser str")
+    try:
+        parsed = json.loads(
+            raw,
+            object_pairs_hook=_reject_duplicate_or_nfc_keys,
+            parse_constant=_reject_non_finite_constant,
+            parse_float=_parse_finite_float,
+        )
+    except json.JSONDecodeError as exc:
+        raise StrictJsonF01Error(CODE_JSON_INVALID, f"JSON inválido: {exc}") from exc
+
+    _reject_utf8_surrogates_iterative(parsed)
+    return parsed

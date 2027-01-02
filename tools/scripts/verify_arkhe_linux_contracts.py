@@ -66,6 +66,17 @@ ASFC_SCHEMA_REQUIRED_LOCKS: dict[str, str] = {
     "IMPLEMENTATION": "NOT_AUTHORIZED",
     "FREEZE": "NOT_AUTHORIZED",
 }
+ASFC_REQUIRED_ARKHE_LINUX_BOUND_INVARIANTS: tuple[str, ...] = (
+    "AL-I04",
+    "AL-I05",
+    "AL-I06",
+)
+ASFC_REQUIRED_BOUND_SELINUX_DOMAINS: tuple[str, ...] = (
+    "arkhe_effect_ledger_t",
+    "arkhe_p8_tool_exec_t",
+    "arkhe_p8_egress_proxy_t",
+    "arkhe_quarantine_t",
+)
 GOVERNANCE_MAC_BRIDGE_REL_PATH = Path("docs/contracts/arkhe-linux-governance-mac-bridge-v0.1.json")
 BOOT_RIM_SCHEMA_REQUIRED_LOCKS: dict[str, str] = {
     "PCR_PROFILE": "SPECIFIED_DRAFT",
@@ -509,6 +520,12 @@ def check_locks(repo_root: Path = REPO_ROOT_DEFAULT) -> dict[str, Any]:
         except VerificationError as exc:
             errors.append(str(exc))
             return
+        if "asfc_authority_serialization_and_fencing" in payload:
+            errors.append(
+                f"chave legada/duplicada proibida em {json_rel.as_posix()}: "
+                "asfc_authority_serialization_and_fencing (use exclusivamente o bloco SSOT "
+                "asfc_v01_readonly_binding)"
+            )
         binding = payload.get("asfc_v01_readonly_binding")
         if not isinstance(binding, dict):
             errors.append(
@@ -517,6 +534,7 @@ def check_locks(repo_root: Path = REPO_ROOT_DEFAULT) -> dict[str, Any]:
             return
 
         expected_top = {
+            "source_loop": "dHi93Ie89Sc",
             "short_id": "ASFC-v0.1",
             "delta_id": "RA-01.2",
             "access_mode": "READ_ONLY",
@@ -532,6 +550,24 @@ def check_locks(repo_root: Path = REPO_ROOT_DEFAULT) -> dict[str, Any]:
                     f"(asfc_v01_readonly_binding.{key}): esperado {expected_val!r}, "
                     f"obtido {actual_val!r}"
                 )
+
+        if binding.get("arkhe_linux_bound_invariants") != list(
+            ASFC_REQUIRED_ARKHE_LINUX_BOUND_INVARIANTS
+        ):
+            errors.append(
+                f"trava ASFC-v0.1 divergente em {json_rel.as_posix()} "
+                "(asfc_v01_readonly_binding.arkhe_linux_bound_invariants): esperado "
+                f"{list(ASFC_REQUIRED_ARKHE_LINUX_BOUND_INVARIANTS)!r}, "
+                f"obtido {binding.get('arkhe_linux_bound_invariants')!r}"
+            )
+
+        if binding.get("bound_selinux_domains") != list(ASFC_REQUIRED_BOUND_SELINUX_DOMAINS):
+            errors.append(
+                f"trava ASFC-v0.1 divergente em {json_rel.as_posix()} "
+                "(asfc_v01_readonly_binding.bound_selinux_domains): esperado "
+                f"{list(ASFC_REQUIRED_BOUND_SELINUX_DOMAINS)!r}, "
+                f"obtido {binding.get('bound_selinux_domains')!r}"
+            )
 
         fence_rules = binding.get("execution_fence_rules")
         if not isinstance(fence_rules, dict):

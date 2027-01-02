@@ -691,6 +691,39 @@ def test_cli_check_locks_enforces_asfc_readonly_binding_fail_closed(tmp_path: Pa
     assert proc_promo.returncode != 0
     assert "CROSS_CONTRACT_SEMANTIC_CONSISTENCY=ESTABLISHED" in proc_promo.stderr
 
+    # 5. Injetar chave legada/duplicada asfc_authority_serialization_and_fencing na ponte JSON falha --check-locks
+    repo_legacy = _clone_arkhe_linux_contracts(tmp_path / "asfc_legacy_key")
+    bridge_legacy_path = repo_legacy / VERIFIER.GOVERNANCE_MAC_BRIDGE_REL_PATH
+    bridge_legacy = json.loads(bridge_legacy_path.read_text(encoding="utf-8"))
+    bridge_legacy["asfc_authority_serialization_and_fencing"] = {
+        "short_id": "ASFC-v0.1",
+        "access_mode": "READ_ONLY",
+    }
+    bridge_legacy_path.write_text(json.dumps(bridge_legacy, indent=2), encoding="utf-8")
+    proc_legacy = _run_cli("--check-locks", "--repo-root", str(repo_legacy))
+    assert proc_legacy.returncode != 0
+    assert "asfc_authority_serialization_and_fencing" in proc_legacy.stderr
+
+    # 6. Mutar bound_selinux_domains em asfc_v01_readonly_binding falha --check-locks
+    repo_domains = _clone_arkhe_linux_contracts(tmp_path / "asfc_domains")
+    bridge_domains_path = repo_domains / VERIFIER.GOVERNANCE_MAC_BRIDGE_REL_PATH
+    bridge_domains = json.loads(bridge_domains_path.read_text(encoding="utf-8"))
+    bridge_domains["asfc_v01_readonly_binding"]["bound_selinux_domains"].pop()
+    bridge_domains_path.write_text(json.dumps(bridge_domains, indent=2), encoding="utf-8")
+    proc_domains = _run_cli("--check-locks", "--repo-root", str(repo_domains))
+    assert proc_domains.returncode != 0
+    assert "bound_selinux_domains" in proc_domains.stderr
+
+    # 7. Mutar arkhe_linux_bound_invariants em asfc_v01_readonly_binding falha --check-locks
+    repo_invs = _clone_arkhe_linux_contracts(tmp_path / "asfc_invs")
+    bridge_invs_path = repo_invs / VERIFIER.GOVERNANCE_MAC_BRIDGE_REL_PATH
+    bridge_invs = json.loads(bridge_invs_path.read_text(encoding="utf-8"))
+    bridge_invs["asfc_v01_readonly_binding"]["arkhe_linux_bound_invariants"].pop()
+    bridge_invs_path.write_text(json.dumps(bridge_invs, indent=2), encoding="utf-8")
+    proc_invs = _run_cli("--check-locks", "--repo-root", str(repo_invs))
+    assert proc_invs.returncode != 0
+    assert "arkhe_linux_bound_invariants" in proc_invs.stderr
+
 
 # ---------------------------------------------------------------------------
 # Casos Negativos — Manifesto DNS Draft 2020-12 (--verify-dns-manifest)

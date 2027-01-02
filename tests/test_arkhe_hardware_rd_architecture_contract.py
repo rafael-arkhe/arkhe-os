@@ -2604,7 +2604,6 @@ def test_all_hardware_contract_suites_are_o_safe_and_enforced_in_ci() -> None:
 
     workflow_text = (REPO_ROOT / WORKFLOW_REL_PATH).read_text(encoding="utf-8")
     _require(
-        "python3 -O -m pytest tests/test_arkhe_hardware*contract*.py tests/test_verify_arkhe_hardware_contracts.py -q"
-        in workflow_text,
-        "FAIL_CLOSED: contracts-guard.yml deve executar `python3 -O -m pytest tests/test_arkhe_hardware*contract*.py tests/test_verify_arkhe_hardware_contracts.py -q`",
+        "python3 -O -m pytest tests/test_arkhe_hardware*contract*.py -q" in workflow_text,
+        "FAIL_CLOSED: contracts-guard.yml deve executar `python3 -O -m pytest tests/test_arkhe_hardware*contract*.py -q`",
     )

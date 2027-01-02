@@ -840,3 +840,163 @@ def test_fails_closed_on_missing_schema_or_authority_tampering(tmp_path: Path) -
         validate_record(schema, unknown_domain),
         "Domínio fora do catálogo fechado H01–H05 deveria ser rejeitado!",
     )
+
+
+def test_sectoral_h4_gates_require_physical_qualification() -> None:
+    """Valida espelhamento canônico e exigência fail-closed de qualificação física nos 4 portões setoriais H3 -> H4."""
+    schema = _load_schema()
+    cal_schema = json.loads(
+        (
+            REPO_ROOT / "docs/contracts/ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1.schema.json"
+        ).read_text(encoding="utf-8")
+    )
+
+    _require(
+        "HRD-I11-SECTORAL-H3-TO-H4-PHYSICAL-QUALIFICATION-GATES"
+        in schema["x-arkhe-contract"]["invariants"],
+        "Invariante HRD-I11-SECTORAL-H3-TO-H4-PHYSICAL-QUALIFICATION-GATES ausente",
+    )
+
+    sectoral_cases = (
+        (
+            "SG01_ADVANCED_PACKAGING_QUALIFICATION",
+            "Packaging",
+            "ADVANCED_PACKAGING_SIM_OR_BENCH_WITHOUT_THERMAL_RELIABILITY_QUAL",
+            "H01",
+            "H02",
+        ),
+        (
+            "SG02_NEXTGEN_BATTERY_SAFETY_QUALIFICATION",
+            "Baterias Next-Gen",
+            "NEXTGEN_BATTERY_COIN_CELL_WITHOUT_CALORIMETRY_AND_SAFETY_QUAL",
+            "H02",
+            "H03",
+        ),
+        (
+            "SG03_SIC_GAN_IGBT_800VDC_POWER_QUALIFICATION",
+            "SiC/GaN/IGBT 800V DC",
+            "SIC_GAN_IGBT_800VDC_SIM_OR_BENCH_WITHOUT_HIPOT_AND_SWITCHING_QUAL",
+            "H04",
+            "H01",
+        ),
+        (
+            "SG04_SPACE_RADHARD_TVAC_QUALIFICATION",
+            "Space rad-hard/TVAC",
+            "SPACE_RADHARD_TVAC_SIM_OR_AMBIENT_BENCH_WITHOUT_BEAM_TVAC_QUAL",
+            "H05",
+            "H03",
+        ),
+    )
+
+    mat_gates = schema["x-arkhe-contract"]["sectoral_h4_transition_gates"]
+    cal_gates = cal_schema["x-arkhe-contract"]["sectoral_h4_gates"]
+    _require(
+        set(mat_gates.keys()) == set(cal_gates.keys()) == {c[0] for c in sectoral_cases},
+        "Catálogo de portões setoriais divergente entre DOMAINS-MATURITY e CALIBRATION-DOMAIN-PROFILES",
+    )
+
+    for gate_id, sector, risk_cls, valid_domain, wrong_domain in sectoral_cases:
+        mat_entry = mat_gates[gate_id]
+        cal_entry = cal_gates[gate_id]
+        _require(mat_entry["sector"] == sector, f"Setor divergente para {gate_id}")
+        _require(
+            mat_entry["requires_physical_qualification"] is True,
+            f"{gate_id} deve exigir qualificação física",
+        )
+        _require(
+            mat_entry["simulation_or_bench_only_eligible"] is False,
+            f"{gate_id} deve bloquear simulação/bancada para H4",
+        )
+        _require(
+            mat_entry["mirrored_extrapolation_risk_class"]
+            == cal_entry["extrapolation_risk_class"]
+            == risk_cls,
+            f"Drift de classe de risco em {gate_id}",
+        )
+        _require(
+            mat_entry["affected_domains"] == cal_entry["affected_domains"],
+            f"Drift de domínios afetados em {gate_id}",
+        )
+        _require(
+            mat_entry["mirrored_from_contract_id"] == cal_schema["$id"],
+            f"Referência canônica de contrato divergente em {gate_id}",
+        )
+
+        # Vetor positivo: transição H3 -> H4 com qualificação física acreditada e VT06.
+        valid_h4 = _base_record(
+            domain_id=valid_domain,
+            deployment_phase="FASE_2",
+            from_maturity_state="H3_LAB_PROTOTYPE",
+            to_maturity_state="H4_INDEPENDENT_METROLOGY",
+            data_origin="experiment",
+            epistemic_category="EVIDENCE",
+            physical_evidence_accredited=True,
+            independent_metrology_verified=True,
+            industrial_validation_verified=False,
+            evidence_gates_satisfied=["VVUQ_COMPUTATIONAL", "PHYSICAL_TESTS"],
+            verification_tracks=[
+                "VT06_INDEPENDENT_ACCREDITED_METROLOGY",
+                "VT07_ENVIRONMENTAL_AND_RELIABILITY_STRESS",
+            ],
+        )
+        valid_h4["sectoral_h4_gate"] = {
+            "gate_id": gate_id,
+            "mirrored_extrapolation_risk_class": risk_cls,
+            "physical_qualification_verified": True,
+            "accredited_metrology_lab_verified": True,
+            "simulation_or_bench_only_counts_as_h4": False,
+            "qualification_evidence_digest": "sha256:" + "b" * 64,
+        }
+        _require(
+            validate_record(schema, valid_h4) == [],
+            f"Transição H3 -> H4 qualificada para {gate_id} deveria passar",
+        )
+
+        # Vetores negativos fail-closed para cada portão setorial.
+        no_phys_qual = copy.deepcopy(valid_h4)
+        no_phys_qual["sectoral_h4_gate"]["physical_qualification_verified"] = False
+        _require(
+            bool(validate_record(schema, no_phys_qual)),
+            f"FAIL_CLOSED: {gate_id} sem physical_qualification_verified=True deve falhar em H4",
+        )
+
+        no_lab_qual = copy.deepcopy(valid_h4)
+        no_lab_qual["sectoral_h4_gate"]["accredited_metrology_lab_verified"] = False
+        _require(
+            bool(validate_record(schema, no_lab_qual)),
+            f"FAIL_CLOSED: {gate_id} sem accredited_metrology_lab_verified=True deve falhar em H4",
+        )
+
+        sim_counts = copy.deepcopy(valid_h4)
+        sim_counts["sectoral_h4_gate"]["simulation_or_bench_only_counts_as_h4"] = True
+        _require(
+            bool(validate_record(schema, sim_counts)),
+            f"FAIL_CLOSED: {gate_id} com simulation_or_bench_only_counts_as_h4=True deve falhar",
+        )
+
+        no_vt06 = copy.deepcopy(valid_h4)
+        no_vt06["verification_tracks"] = ["VT05_BENCH_PROTOTYPE_CHARACTERIZATION"]
+        _require(
+            bool(validate_record(schema, no_vt06)),
+            f"FAIL_CLOSED: {gate_id} em H4 sem VT06_INDEPENDENT_ACCREDITED_METROLOGY deve falhar",
+        )
+
+        wrong_dom = copy.deepcopy(valid_h4)
+        wrong_dom["domain_id"] = wrong_domain
+        _require(
+            bool(validate_record(schema, wrong_dom)),
+            f"FAIL_CLOSED: {gate_id} aplicado ao domínio incompatível {wrong_domain} deve falhar",
+        )
+
+        mismatched_risk = copy.deepcopy(valid_h4)
+        other_risk = (
+            "NEXTGEN_BATTERY_COIN_CELL_WITHOUT_CALORIMETRY_AND_SAFETY_QUAL"
+            if risk_cls != "NEXTGEN_BATTERY_COIN_CELL_WITHOUT_CALORIMETRY_AND_SAFETY_QUAL"
+            else "ADVANCED_PACKAGING_SIM_OR_BENCH_WITHOUT_THERMAL_RELIABILITY_QUAL"
+        )
+        mismatched_risk["sectoral_h4_gate"]["mirrored_extrapolation_risk_class"] = other_risk
+        _require(
+            bool(validate_record(schema, mismatched_risk)),
+            f"FAIL_CLOSED: {gate_id} com classe de risco divergente {other_risk} deve falhar",
+        )
+

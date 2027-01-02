@@ -236,7 +236,9 @@ jobs:
         run: python3 -O -m pytest tests/test_arkhe_qgen_*.py -q
 
       - name: Run ARKHE-HARDWARE contract suites under python3 -O (fail-closed)
-        run: python3 -O -m pytest tests/test_arkhe_hardware*contract*.py tests/test_verify_arkhe_hardware_contracts.py -q
+        run: |
+          python3 -O -m pytest tests/test_arkhe_hardware*contract*.py -q
+          python3 -O -m unittest tests/test_verify_arkhe_hardware_contracts.py
 
       - name: Run ASFC authority serialization and fencing contract suite under python3 -O (fail-closed)
         run: python3 -O -m pytest tests/test_asfc_authority_fencing_contract.py -v

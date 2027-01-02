@@ -14,8 +14,11 @@ pub use record::{
     validate_effect_transition, DurableIntentConfirmation, EffectChainSummary, EffectIntentRecord,
     EffectLedgerError, EffectLedgerPort, EffectRecord, EffectState, EffectTransitionContext,
     EffectTransitionError, EffectTransitionRecord, IdempotencyMode, IdempotencyRecordSnapshot,
-    OutcomeReport, PqcSignedOutcomeReport, SignedOutcomeReport, AOS_EFFECT_CONTRACT_ID,
-    AOS_EFFECT_CONTRACT_VERSION, AOS_EFFECT_PQC_FIPS204_CONTEXT,
+    OutcomeReport, P2FailClosedErrorCode, P2FailClosedErrorEnvelope, PqcSignedOutcomeReport,
+    SignedOutcomeReport, AOS_EFFECT_CONTRACT_ID, AOS_EFFECT_CONTRACT_VERSION,
+    AOS_EFFECT_PQC_FIPS204_CONTEXT, P2_CODE_BYPASS_ATTEMPT_DENIED,
+    P2_CODE_ECON_ISOLATION_VIOLATION, P2_CODE_LEDGER_PERSISTENCE_FAILURE, P2_CODE_REVOKED_AT_USE,
+    P2_CODE_TARGET_AUTH_REJECTED,
 };
 pub use wal::{dispatch_after_durable_intent, WormgraphEffectLedger};
 

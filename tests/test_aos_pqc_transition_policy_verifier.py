@@ -374,6 +374,35 @@ def test_rejects_open_schema_strict_json_violations_and_cli_conflicts(tmp_path: 
 
 
 @pytest.mark.parametrize(
+    ("case_name", "raw_payload"),
+    [
+        ("nfc_collision", r'{"caf\u00e9": 1, "cafe\u0301": 2}'),
+        ("ieee754_overflow", '{"a": 1e309}'),
+        ("utf8_surrogate", r'{"a": "\ud800"}'),
+    ],
+)
+def test_rejects_strict_json_f01_violations_fail_closed(
+    tmp_path: Path,
+    case_name: str,
+    raw_payload: str,
+) -> None:
+    """Teste consumidor fail-closed AACA/F0.1: colisão NFC, overflow IEEE-754 e surrogate UTF-8."""
+    with pytest.raises(verifier.PqcPolicyVerifierError) as exc_info:
+        verifier.loads_strict_json(raw_payload)
+    assert exc_info.value.code == verifier.CODE_SCHEMA_VALIDATION_FAILED
+
+    bad_file = tmp_path / f"{case_name}.json"
+    bad_file.write_text(raw_payload, encoding="utf-8")
+    proc_bad = _run_cli_optimized("--evaluation", str(bad_file), "--json")
+    assert proc_bad.returncode == 1
+    payload = json.loads(proc_bad.stdout)
+    assert payload["passed"] is False
+    assert verifier.CODE_SCHEMA_VALIDATION_FAILED in {
+        item["code"] for item in payload["violations"]
+    }
+
+
+@pytest.mark.parametrize(
     ("case_id", "poisoned_json"),
     [
         ("nfc_key_collision", '{"caf\u00e9": 1, "cafe\u0301": 2}'),

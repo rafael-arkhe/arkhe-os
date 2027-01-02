@@ -25,10 +25,8 @@ import copy
 import datetime
 import hashlib
 import json
-import math
 import re
 import sys
-import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,6 +34,11 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
+
+try:
+    from _strict_json_f01 import StrictJsonF01Error, loads_strict_json_f01
+except ModuleNotFoundError:  # pragma: no cover
+    from scripts._strict_json_f01 import StrictJsonF01Error, loads_strict_json_f01
 
 CONTRACT_ID = "AOS-PQC-TRANSITION-POLICY-v0.1"
 POLICY_VERSION = "0.1.0-draft"
@@ -339,90 +342,15 @@ def _is_valid_sha256_prefixed(value: Any) -> bool:
     )
 
 
-def _reject_non_finite_constant(token: str) -> Any:
-    raise PqcPolicyVerifierError(
-        CODE_SCHEMA_VALIDATION_FAILED,
-        f"constante numérica não finita proibida em JSON: {token!r}",
-    )
-
-
-def _parse_finite_json_float(token: str) -> float:
-    """Converte literal float JSON rejeitando overflow não finito (ex.: `1e309`, `-1e309`)."""
-    value = float(token)
-    if not math.isfinite(value):
-        raise PqcPolicyVerifierError(
-            CODE_SCHEMA_VALIDATION_FAILED,
-            f"literal float JSON não finito proibido: {token!r}",
-        )
-    return value
-
-
-def _validate_strict_json_utf8_str(value: str) -> str:
-    """Garante codificação UTF-8 estrita sem surrogates UTF-16 isolados."""
-    try:
-        value.encode("utf-8", errors="strict")
-    except UnicodeEncodeError as exc:
-        raise PqcPolicyVerifierError(
-            CODE_SCHEMA_VALIDATION_FAILED,
-            f"string JSON contém surrogate UTF-16/UTF-8 inválido: {exc}",
-        ) from exc
-    return value
-
-
-def _validate_strict_json_tree(value: Any) -> Any:
-    """Percorre iterativamente a árvore JSON validando ausência de surrogates UTF-16."""
-    stack: list[Any] = [value]
-    while stack:
-        current = stack.pop()
-        if isinstance(current, str):
-            _validate_strict_json_utf8_str(current)
-        elif isinstance(current, dict):
-            for key, item in current.items():
-                if isinstance(key, str):
-                    _validate_strict_json_utf8_str(key)
-                stack.append(item)
-        elif isinstance(current, list):
-            stack.extend(current)
-    return value
-
-
-def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    out: dict[str, Any] = {}
-    seen_nfc: dict[str, str] = {}
-    for key, value in pairs:
-        if key in out:
-            raise PqcPolicyVerifierError(
-                CODE_SCHEMA_VALIDATION_FAILED,
-                f"chave JSON duplicada detectada (fail-closed): {key!r}",
-            )
-        nfc_key = unicodedata.normalize("NFC", key)
-        if nfc_key in seen_nfc:
-            raise PqcPolicyVerifierError(
-                CODE_SCHEMA_VALIDATION_FAILED,
-                "colisão de chaves JSON após normalização NFC (fail-closed): "
-                f"{seen_nfc[nfc_key]!r} vs {key!r}",
-            )
-        seen_nfc[nfc_key] = key
-        out[key] = value
-    return out
-
-
 def loads_strict_json(raw: str) -> Any:
-    """Decodifica JSON estrito rejeitando duplicatas/colisões NFC, não finitos e surrogates."""
-    _validate_strict_json_utf8_str(raw)
+    """Decodifica JSON estrito conforme AACA/F0.1 via helper SSOT."""
     try:
-        parsed = json.loads(
-            raw,
-            object_pairs_hook=_reject_duplicate_keys,
-            parse_constant=_reject_non_finite_constant,
-            parse_float=_parse_finite_json_float,
-        )
-    except (json.JSONDecodeError, RecursionError) as exc:
+        return loads_strict_json_f01(raw)
+    except StrictJsonF01Error as exc:
         raise PqcPolicyVerifierError(
             CODE_SCHEMA_VALIDATION_FAILED,
-            f"JSON inválido: {exc}",
+            exc.message,
         ) from exc
-    return _validate_strict_json_tree(parsed)
 
 
 def load_strict_json_file(path: Path) -> tuple[dict[str, Any], str]:

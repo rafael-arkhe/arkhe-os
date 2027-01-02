@@ -243,6 +243,9 @@ jobs:
       - name: Run ASFC authority serialization and fencing contract suite under python3 -O (fail-closed)
         run: python3 -O -m pytest tests/test_asfc_authority_fencing_contract.py -v
 
+      - name: Run AACA-QNB evidence contract suite under python3 -O (fail-closed)
+        run: python3 -O -m pytest tests/test_aaca_qnb_evidence_contract.py -q
+
       - name: Run AACA-QNB experiment matrix contract suite under python3 -O (fail-closed)
         run: python3 -O -m pytest tests/test_aaca_qnb_experiment_matrix_contract.py -v
 

@@ -507,7 +507,10 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 128,
-      "pattern": "^[A-Za-z0-9._:/-]+$"
+      "pattern": "^[A-Za-z0-9._:/-]+$",
+      "not": {
+        "pattern": "[\\r\\n]"
+      }
     },
     "NonEmptyString": {
       "type": "string",
@@ -522,7 +525,12 @@
     },
     "PrefixedDigest": {
       "type": "string",
-      "pattern": "^(sha256|blake3):[0-9a-f]{64}$"
+      "minLength": 71,
+      "maxLength": 71,
+      "pattern": "^(sha256|blake3):[0-9a-f]{64}$",
+      "not": {
+        "pattern": "^(sha256|blake3):0{64}$"
+      }
     },
     "VvuqDisciplineReference": {
       "type": "object",

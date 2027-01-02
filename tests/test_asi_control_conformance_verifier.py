@@ -662,6 +662,128 @@ def test_verifier_script_forbids_assert_and_runs_self_test_under_python_o() -> N
     assert payload["package_status"]["freeze"] == "NOT_AUTHORIZED"
 
 
+def test_enforces_bidirectional_pqc_transition_policy_cutoff_2028(tmp_path: Path) -> None:
+    """Teste consumidor fail-closed: exige vínculo PQC 2028-01-01 no schema ASI, matriz e schema PQC."""
+    schema, _ = _load_canonical_schema()
+    matrix_path = REPO_ROOT / verifier.DEFAULT_MATRIX_REL
+    pqc_schema_path = REPO_ROOT / verifier.DEFAULT_PQC_POLICY_SCHEMA_REL
+    assert matrix_path.is_file(), f"matriz ASI ausente: {matrix_path}"
+    assert pqc_schema_path.is_file(), f"schema PQC ausente: {pqc_schema_path}"
+
+    matrix, _ = verifier.load_strict_json_file(matrix_path)
+    pqc_schema, _ = verifier.load_strict_json_file(pqc_schema_path)
+
+    # 1. Vínculo canônico válido passa na validação direta e na CLI sob python3 -O.
+    assert verifier.validate_pqc_transition_binding(schema, matrix, pqc_schema) == []
+    proc_ok = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            str(VERIFIER_SCRIPT_PATH),
+            "--check-schema",
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_ok.returncode == 0, proc_ok.stderr
+    assert json.loads(proc_ok.stdout)["passed"] is True
+
+    # 2. Negativo A: alterar pqc_cutoff_date no schema ASI falha fechado com B-ASI-02.
+    tampered_schema = copy.deepcopy(schema)
+    tampered_schema["x-aos-contract"]["pqc_cutoff_date"] = "2099-01-01"
+    tampered_schema_path = tmp_path / "asi_bad_pqc_cutoff.schema.json"
+    tampered_schema_path.write_text(json.dumps(tampered_schema, indent=2), encoding="utf-8")
+    proc_bad_schema = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            str(VERIFIER_SCRIPT_PATH),
+            "--schema",
+            str(tampered_schema_path),
+            "--check-schema",
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_bad_schema.returncode == 1
+    assert any(v["code"] == "B-ASI-02" for v in json.loads(proc_bad_schema.stdout)["violations"])
+
+    # 3. Negativo B: alterar cutoff_date em asi-reconciliation-matrix-v0.1.json falha fechado com B-ASI-02.
+    tampered_matrix = copy.deepcopy(matrix)
+    tampered_matrix["pqc_transition_policy"]["cutoff_date"] = "2030-01-01"
+    tampered_matrix_path = tmp_path / "matrix_bad_pqc_cutoff.json"
+    tampered_matrix_path.write_text(json.dumps(tampered_matrix, indent=2), encoding="utf-8")
+    proc_bad_matrix = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            str(VERIFIER_SCRIPT_PATH),
+            "--matrix",
+            str(tampered_matrix_path),
+            "--check-schema",
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_bad_matrix.returncode == 1
+    assert any(v["code"] == "B-ASI-02" for v in json.loads(proc_bad_matrix.stdout)["violations"])
+
+    # 4. Negativo C: remover AOS-ASI-CONTROL-CONFORMANCE-v0.1 de related_contracts no schema PQC falha fechado.
+    tampered_pqc = copy.deepcopy(pqc_schema)
+    tampered_pqc["x-aos-contract"]["related_contracts"] = [
+        item
+        for item in tampered_pqc["x-aos-contract"]["related_contracts"]
+        if item != verifier.CONTRACT_ID
+    ]
+    tampered_pqc_path = tmp_path / "pqc_missing_asi_ref.schema.json"
+    tampered_pqc_path.write_text(json.dumps(tampered_pqc, indent=2), encoding="utf-8")
+    proc_bad_pqc = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            str(VERIFIER_SCRIPT_PATH),
+            "--pqc-policy-schema",
+            str(tampered_pqc_path),
+            "--check-schema",
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_bad_pqc.returncode == 1
+    assert any(v["code"] == "B-ASI-02" for v in json.loads(proc_bad_pqc.stdout)["violations"])
+
+    # 5. Autoteste sob python3 -O inclui e aprova os casos negativos PQC bidirecionais.
+    proc_self = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            str(VERIFIER_SCRIPT_PATH),
+            "--self-test",
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_self.returncode == 0, proc_self.stderr
+    self_payload = json.loads(proc_self.stdout)
+    case_ids = {case["case_id"]: case for case in self_payload["self_test_summary"]["cases"]}
+    assert "negative_schema_pqc_cutoff_drift" in case_ids
+    assert case_ids["negative_schema_pqc_cutoff_drift"]["passed"] is True
+    assert "negative_matrix_pqc_cutoff_drift" in case_ids
+    assert case_ids["negative_matrix_pqc_cutoff_drift"]["passed"] is True
+    assert "negative_pqc_policy_schema_missing_asi_related_contract" in case_ids
+    assert case_ids["negative_pqc_policy_schema_missing_asi_related_contract"]["passed"] is True
+
+
 @pytest.mark.parametrize("post_cutoff_date", ["2028-01-01", "2028-06-15", "2030-01-01"])
 def test_rejects_pure_ed25519_conformance_result_post_2028_cutoff(post_cutoff_date: str) -> None:
     """Teste fail-first: rejeita ConformanceResult com Ed25519 puro a partir de 2028-01-01."""

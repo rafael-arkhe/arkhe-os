@@ -49,6 +49,9 @@ DEFAULT_HOMOLOGATION_SCHEMA_REL = Path("docs/contracts/AOS-HOMOLOGATION-PACKAGE-
 DEFAULT_EVIDENCE_SCHEMA_REL = Path("docs/contracts/AOS-EVIDENCE-001.schema.json")
 DEFAULT_WSS_CONTRACT_DOC_REL = Path("docs/contracts/ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1.md")
 DEFAULT_WSS_CONFORMANCE_DOC_REL = Path("docs/contracts/AOS-WSS-ENDPOINT-CONFORMANCE-v0.1.md")
+DEFAULT_ASI_CONFORMANCE_SCHEMA_REL = Path(
+    "docs/contracts/AOS-ASI-CONTROL-CONFORMANCE-v0.1.schema.json"
+)
 
 PQC_POLICY_CROSS_REF_KEY = "pqc_transition_policy"
 
@@ -129,6 +132,7 @@ EXPECTED_X_AOS_LISTS: dict[str, tuple[str, ...]] = {
         "AOS-EVIDENCE-001",
         "AOS-JSON-C14N-1",
         "ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1",
+        "AOS-ASI-CONTROL-CONFORMANCE-v0.1",
     ),
 }
 
@@ -167,6 +171,7 @@ REQUIRED_IMPACTED_CONTRACTS: tuple[str, ...] = (
     "AOS-HOMOLOGATION-PACKAGE-v0.1",
     "ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1",
     "AOS-WSS-ENDPOINT-CONFORMANCE-v0.1",
+    "AOS-ASI-CONTROL-CONFORMANCE-v0.1",
 )
 
 TERMINOLOGY_NEGATION_MARKERS: tuple[str, ...] = (
@@ -706,7 +711,8 @@ def _resolve_impacted_contract_paths(
     evidence_schema_path: Path | None,
     wss_contract_doc_path: Path | None,
     wss_conformance_doc_path: Path | None = None,
-) -> tuple[Path, Path, Path, Path]:
+    asi_conformance_schema_path: Path | None = None,
+) -> tuple[Path, Path, Path, Path, Path]:
     repo_root = Path(__file__).resolve().parents[1]
     return (
         homologation_schema_path
@@ -721,6 +727,9 @@ def _resolve_impacted_contract_paths(
         wss_conformance_doc_path
         if wss_conformance_doc_path is not None
         else (repo_root / DEFAULT_WSS_CONFORMANCE_DOC_REL),
+        asi_conformance_schema_path
+        if asi_conformance_schema_path is not None
+        else (repo_root / DEFAULT_ASI_CONFORMANCE_SCHEMA_REL),
     )
 
 
@@ -729,13 +738,15 @@ def validate_impacted_contract_references(
     evidence_schema: dict[str, Any] | None,
     wss_contract_doc: str | None,
     wss_conformance_doc: str | None = None,
+    asi_conformance_schema: dict[str, Any] | None = None,
 ) -> tuple[Violation, ...]:
-    """Valida em modo fail-closed o vínculo explícito `pqc_transition_policy` nos 4 consumidores."""
+    """Valida em modo fail-closed o vínculo explícito `pqc_transition_policy` nos 5 consumidores."""
     violations: list[Violation] = []
 
     schema_consumers: tuple[tuple[str, dict[str, Any] | None], ...] = (
         ("AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json", homologation_schema),
         ("AOS-EVIDENCE-001.schema.json", evidence_schema),
+        ("AOS-ASI-CONTROL-CONFORMANCE-v0.1.schema.json", asi_conformance_schema),
     )
     for label, consumer_schema in schema_consumers:
         if not isinstance(consumer_schema, dict):
@@ -765,6 +776,17 @@ def validate_impacted_contract_references(
                     f"obtido {observed_ref!r}",
                 )
             )
+        if label == "AOS-ASI-CONTROL-CONFORMANCE-v0.1.schema.json":
+            observed_cutoff = meta.get("pqc_cutoff_date")
+            if observed_cutoff != CUTOFF_DATE:
+                violations.append(
+                    Violation(
+                        CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+                        f"data de corte PQC ausente ou divergente em {label} "
+                        f"(x-aos-contract.pqc_cutoff_date): esperado {CUTOFF_DATE!r}, "
+                        f"obtido {observed_cutoff!r}",
+                    )
+                )
 
     doc_consumers: tuple[tuple[str, str | None], ...] = (
         ("ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1.md", wss_contract_doc),
@@ -828,17 +850,31 @@ def _load_impacted_contract_artifacts(
     evidence_schema_path: Path,
     wss_contract_doc_path: Path,
     wss_conformance_doc_path: Path | None = None,
-) -> tuple[dict[str, Any] | None, dict[str, Any] | None, str | None, str | None, list[Violation]]:
+    asi_conformance_schema_path: Path | None = None,
+) -> tuple[
+    dict[str, Any] | None,
+    dict[str, Any] | None,
+    str | None,
+    str | None,
+    dict[str, Any] | None,
+    list[Violation],
+]:
     violations: list[Violation] = []
     homologation_schema: dict[str, Any] | None = None
     evidence_schema: dict[str, Any] | None = None
     wss_contract_doc: str | None = None
     wss_conformance_doc: str | None = None
+    asi_conformance_schema: dict[str, Any] | None = None
 
     resolved_wss_conformance_path = (
         wss_conformance_doc_path
         if wss_conformance_doc_path is not None
         else (Path(__file__).resolve().parents[1] / DEFAULT_WSS_CONFORMANCE_DOC_REL)
+    )
+    resolved_asi_conformance_path = (
+        asi_conformance_schema_path
+        if asi_conformance_schema_path is not None
+        else (Path(__file__).resolve().parents[1] / DEFAULT_ASI_CONFORMANCE_SCHEMA_REL)
     )
 
     try:
@@ -881,7 +917,24 @@ def _load_impacted_contract_artifacts(
             )
         )
 
-    return homologation_schema, evidence_schema, wss_contract_doc, wss_conformance_doc, violations
+    try:
+        asi_conformance_schema, _ = load_strict_json_file(resolved_asi_conformance_path)
+    except PqcPolicyVerifierError as exc:
+        violations.append(
+            Violation(
+                CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+                f"falha ao carregar consumidor AOS-ASI-CONTROL-CONFORMANCE-v0.1.schema.json: {exc}",
+            )
+        )
+
+    return (
+        homologation_schema,
+        evidence_schema,
+        wss_contract_doc,
+        wss_conformance_doc,
+        asi_conformance_schema,
+        violations,
+    )
 
 
 def validate_impacted_contract_references_files(
@@ -889,24 +942,32 @@ def validate_impacted_contract_references_files(
     evidence_schema_path: Path,
     wss_contract_doc_path: Path,
     wss_conformance_doc_path: Path | None = None,
+    asi_conformance_schema_path: Path | None = None,
 ) -> tuple[Violation, ...]:
-    """Carrega os 4 artefatos consumidores e valida referências cruzadas em modo fail-closed."""
+    """Carrega os 5 artefatos consumidores e valida referências cruzadas em modo fail-closed."""
     resolved_wss_conformance_path = (
         wss_conformance_doc_path
         if wss_conformance_doc_path is not None
         else (Path(__file__).resolve().parents[1] / DEFAULT_WSS_CONFORMANCE_DOC_REL)
+    )
+    resolved_asi_conformance_path = (
+        asi_conformance_schema_path
+        if asi_conformance_schema_path is not None
+        else (Path(__file__).resolve().parents[1] / DEFAULT_ASI_CONFORMANCE_SCHEMA_REL)
     )
     (
         homologation_schema,
         evidence_schema,
         wss_contract_doc,
         wss_conformance_doc,
+        asi_conformance_schema,
         load_violations,
     ) = _load_impacted_contract_artifacts(
         homologation_schema_path,
         evidence_schema_path,
         wss_contract_doc_path,
         resolved_wss_conformance_path,
+        resolved_asi_conformance_path,
     )
     violations = list(load_violations)
     violations.extend(
@@ -915,6 +976,7 @@ def validate_impacted_contract_references_files(
             evidence_schema,
             wss_contract_doc,
             wss_conformance_doc,
+            asi_conformance_schema,
         )
     )
     return _dedupe_and_sort_violations(violations)
@@ -1154,16 +1216,18 @@ def verify_schema_and_parity_files(
     evidence_schema_path: Path | None = None,
     wss_contract_doc_path: Path | None = None,
     wss_conformance_doc_path: Path | None = None,
+    asi_conformance_schema_path: Path | None = None,
 ) -> VerificationReport:
     """Valida schema fechado, paridade C14N, documento normativo e referências cruzadas."""
     schema, schema_sha256 = load_strict_json_file(schema_path)
     c14n_profile, c14n_sha256 = load_strict_json_file(c14n_profile_path)
     doc_content, doc_sha256 = load_text_file(doc_path)
-    hom_path, ev_path, wss_path, wss_conf_path = _resolve_impacted_contract_paths(
+    hom_path, ev_path, wss_path, wss_conf_path, asi_conf_path = _resolve_impacted_contract_paths(
         homologation_schema_path,
         evidence_schema_path,
         wss_contract_doc_path,
         wss_conformance_doc_path,
+        asi_conformance_schema_path,
     )
 
     violations: list[Violation] = []
@@ -1171,7 +1235,9 @@ def verify_schema_and_parity_files(
     violations.extend(validate_c14n_profile_parity(schema, c14n_profile))
     violations.extend(validate_normative_document(doc_content))
     violations.extend(
-        validate_impacted_contract_references_files(hom_path, ev_path, wss_path, wss_conf_path)
+        validate_impacted_contract_references_files(
+            hom_path, ev_path, wss_path, wss_conf_path, asi_conf_path
+        )
     )
 
     sorted_violations = _dedupe_and_sort_violations(violations)
@@ -1199,20 +1265,22 @@ def verify_evaluation_file(
     evidence_schema_path: Path | None = None,
     wss_contract_doc_path: Path | None = None,
     wss_conformance_doc_path: Path | None = None,
+    asi_conformance_schema_path: Path | None = None,
 ) -> VerificationReport:
     """Carrega e valida um arquivo JSON de avaliação da política PQC."""
     schema, schema_sha256 = load_strict_json_file(schema_path)
     c14n_profile, c14n_sha256 = load_strict_json_file(c14n_profile_path)
     doc_content, doc_sha256 = load_text_file(doc_path)
     payload, _ = load_strict_json_file(evaluation_path)
-    hom_path, ev_path, wss_path, wss_conf_path = _resolve_impacted_contract_paths(
+    hom_path, ev_path, wss_path, wss_conf_path, asi_conf_path = _resolve_impacted_contract_paths(
         homologation_schema_path,
         evidence_schema_path,
         wss_contract_doc_path,
         wss_conformance_doc_path,
+        asi_conformance_schema_path,
     )
     cross_ref_violations = validate_impacted_contract_references_files(
-        hom_path, ev_path, wss_path, wss_conf_path
+        hom_path, ev_path, wss_path, wss_conf_path, asi_conf_path
     )
     return verify_policy_evaluation(
         schema,
@@ -1594,6 +1662,7 @@ def _make_contract_mutation_self_test_cases(
     evidence_schema: dict[str, Any],
     wss_contract_doc: str,
     wss_conformance_doc: str,
+    asi_conformance_schema: dict[str, Any],
 ) -> tuple[tuple[str, Callable[[], tuple[Violation, ...]], str], ...]:
     def _open_schema() -> tuple[Violation, ...]:
         mutated = copy.deepcopy(schema)
@@ -1624,26 +1693,64 @@ def _make_contract_mutation_self_test_cases(
         mutated = copy.deepcopy(homologation_schema)
         mutated.get("x-aos-contract", {}).pop(PQC_POLICY_CROSS_REF_KEY, None)
         return validate_impacted_contract_references(
-            mutated, evidence_schema, wss_contract_doc, wss_conformance_doc
+            mutated,
+            evidence_schema,
+            wss_contract_doc,
+            wss_conformance_doc,
+            asi_conformance_schema,
         )
 
     def _evidence_missing_pqc_ref() -> tuple[Violation, ...]:
         mutated = copy.deepcopy(evidence_schema)
         mutated.get("x-aos-contract", {}).pop(PQC_POLICY_CROSS_REF_KEY, None)
         return validate_impacted_contract_references(
-            homologation_schema, mutated, wss_contract_doc, wss_conformance_doc
+            homologation_schema,
+            mutated,
+            wss_contract_doc,
+            wss_conformance_doc,
+            asi_conformance_schema,
         )
 
     def _wss_doc_missing_pqc_ref() -> tuple[Violation, ...]:
         mutated = wss_contract_doc.replace(CONTRACT_ID, "REMOVED_POLICY")
         return validate_impacted_contract_references(
-            homologation_schema, evidence_schema, mutated, wss_conformance_doc
+            homologation_schema,
+            evidence_schema,
+            mutated,
+            wss_conformance_doc,
+            asi_conformance_schema,
         )
 
     def _wss_conformance_doc_missing_pqc_ref() -> tuple[Violation, ...]:
         mutated = wss_conformance_doc.replace(CONTRACT_ID, "REMOVED_POLICY")
         return validate_impacted_contract_references(
-            homologation_schema, evidence_schema, wss_contract_doc, mutated
+            homologation_schema,
+            evidence_schema,
+            wss_contract_doc,
+            mutated,
+            asi_conformance_schema,
+        )
+
+    def _asi_conformance_missing_pqc_ref() -> tuple[Violation, ...]:
+        mutated = copy.deepcopy(asi_conformance_schema)
+        mutated.get("x-aos-contract", {}).pop(PQC_POLICY_CROSS_REF_KEY, None)
+        return validate_impacted_contract_references(
+            homologation_schema,
+            evidence_schema,
+            wss_contract_doc,
+            wss_conformance_doc,
+            mutated,
+        )
+
+    def _asi_conformance_cutoff_drift() -> tuple[Violation, ...]:
+        mutated = copy.deepcopy(asi_conformance_schema)
+        mutated.get("x-aos-contract", {})["pqc_cutoff_date"] = "2099-01-01"
+        return validate_impacted_contract_references(
+            homologation_schema,
+            evidence_schema,
+            wss_contract_doc,
+            wss_conformance_doc,
+            mutated,
         )
 
     return (
@@ -1684,6 +1791,16 @@ def _make_contract_mutation_self_test_cases(
             _wss_conformance_doc_missing_pqc_ref,
             CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
         ),
+        (
+            "negative_asi_conformance_schema_missing_pqc_policy_ref",
+            _asi_conformance_missing_pqc_ref,
+            CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+        ),
+        (
+            "negative_asi_conformance_schema_cutoff_date_drift",
+            _asi_conformance_cutoff_drift,
+            CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING,
+        ),
     )
 
 
@@ -1695,24 +1812,27 @@ def run_self_test(
     evidence_schema_path: Path | None = None,
     wss_contract_doc_path: Path | None = None,
     wss_conformance_doc_path: Path | None = None,
+    asi_conformance_schema_path: Path | None = None,
 ) -> VerificationReport:
     """Executa autoteste determinístico offline e fail-closed sem uso de `assert`."""
     schema, schema_sha256 = load_strict_json_file(schema_path)
     c14n_profile, c14n_sha256 = load_strict_json_file(c14n_profile_path)
     doc_content, doc_sha256 = load_text_file(doc_path)
-    hom_path, ev_path, wss_path, wss_conf_path = _resolve_impacted_contract_paths(
+    hom_path, ev_path, wss_path, wss_conf_path, asi_conf_path = _resolve_impacted_contract_paths(
         homologation_schema_path,
         evidence_schema_path,
         wss_contract_doc_path,
         wss_conformance_doc_path,
+        asi_conformance_schema_path,
     )
     (
         homologation_schema,
         evidence_schema,
         wss_contract_doc,
         wss_conformance_doc,
+        asi_conformance_schema,
         consumer_load_violations,
-    ) = _load_impacted_contract_artifacts(hom_path, ev_path, wss_path, wss_conf_path)
+    ) = _load_impacted_contract_artifacts(hom_path, ev_path, wss_path, wss_conf_path, asi_conf_path)
 
     violations: list[Violation] = []
     violations.extend(validate_schema_contract(schema))
@@ -1725,6 +1845,7 @@ def run_self_test(
             evidence_schema,
             wss_contract_doc,
             wss_conformance_doc,
+            asi_conformance_schema,
         )
     )
 
@@ -1806,6 +1927,7 @@ def run_self_test(
         evidence_schema if isinstance(evidence_schema, dict) else {},
         wss_contract_doc if isinstance(wss_contract_doc, str) else "",
         wss_conformance_doc if isinstance(wss_conformance_doc, str) else "",
+        asi_conformance_schema if isinstance(asi_conformance_schema, dict) else {},
     ):
         observed_violations = runner()
         observed_codes = sorted({v.code for v in observed_violations})
@@ -1915,6 +2037,12 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Caminho opcional para AOS-WSS-ENDPOINT-CONFORMANCE-v0.1.md.",
     )
     parser.add_argument(
+        "--asi-conformance-schema",
+        type=Path,
+        default=None,
+        help="Caminho opcional para AOS-ASI-CONTROL-CONFORMANCE-v0.1.schema.json.",
+    )
+    parser.add_argument(
         "--check-schema",
         action="store_true",
         help="Valida schema fechado, paridade C14N e documento normativo (padrão sem --evaluation).",
@@ -1969,6 +2097,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.wss_conformance_doc is not None
         else (args.repo_root / DEFAULT_WSS_CONFORMANCE_DOC_REL)
     )
+    asi_conformance_schema_path = (
+        args.asi_conformance_schema
+        if args.asi_conformance_schema is not None
+        else (args.repo_root / DEFAULT_ASI_CONFORMANCE_SCHEMA_REL)
+    )
 
     if args.self_test:
         mode = "self_test"
@@ -1992,6 +2125,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 evidence_schema_path,
                 wss_contract_doc_path,
                 wss_conformance_doc_path,
+                asi_conformance_schema_path,
             )
         elif args.evaluation is not None and args.check_schema:
             raise PqcPolicyVerifierError(
@@ -2008,6 +2142,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 evidence_schema_path,
                 wss_contract_doc_path,
                 wss_conformance_doc_path,
+                asi_conformance_schema_path,
             )
         else:
             report = verify_schema_and_parity_files(
@@ -2018,6 +2153,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 evidence_schema_path,
                 wss_contract_doc_path,
                 wss_conformance_doc_path,
+                asi_conformance_schema_path,
             )
     except PqcPolicyVerifierError as exc:
         error_report = VerificationReport(

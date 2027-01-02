@@ -59,6 +59,21 @@
     "open_issue_ref": "ASI-B08",
     "non_overlap_rule": "Aprovação externa no plano P9 (M04 Self-Modification Gate e M07 Independent Evaluation Plane) é coordenada com a governança ASI L7–L10 / Seams S6–S7 em NvFGKO7LV4A por meio de envelope operacional assinado e imutável; o Arkhe-OS não reimplementa nem substitui Authority Tokens L8 ou ShadowEvaluator de NvFGKO7LV4A, consumindo exclusivamente evidência assinada verificável em modo fail-closed."
   },
+  "pqc_transition_policy": {
+    "policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+    "schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+    "access_mode": "READ_ONLY",
+    "cutoff_date": "2028-01-01",
+    "ed25519_deprecated_until": "2027-12-31",
+    "ed25519_post_cutoff_sign_status": "disallowed",
+    "ed25519_post_cutoff_verify_mode": "legacy-use",
+    "ed25519_post_cutoff_verify_requirement": "legacy-provenance",
+    "target_profiles": [
+      "HYBRID_ED25519_ML_DSA_65",
+      "ML_DSA_65"
+    ],
+    "core_contract_mutation_permitted": false
+  },
   "read_only_contract_references": {
     "asfc_v0_1": {
       "contract_id": "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1",

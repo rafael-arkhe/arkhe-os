@@ -1033,11 +1033,38 @@ def _classify_schema_validation_error(err: Any) -> str:
     return AND_SPT_SCHEMA_ERROR
 
 
+def _reject_newline_control_chars_in_strings(
+    node: Any,
+    pointer: str,
+    violations: list[SptTxnViolation],
+) -> None:
+    """Rejeita fail-closed caracteres '\\n' ou '\\r' em qualquer campo escalar textual."""
+    if isinstance(node, str):
+        if "\n" in node or "\r" in node:
+            violations.append(
+                SptTxnViolation(
+                    AND_SPT_SCHEMA_ERROR,
+                    pointer or "/",
+                    "caractere de quebra de linha (\\n/\\r) proibido em campo textual escalar (fail-closed)",
+                )
+            )
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            child_pointer = f"{pointer}/{key}" if pointer else f"/{key}"
+            _reject_newline_control_chars_in_strings(value, child_pointer, violations)
+    elif isinstance(node, list):
+        for idx, item in enumerate(node):
+            child_pointer = f"{pointer}/{idx}" if pointer else f"/{idx}"
+            _reject_newline_control_chars_in_strings(item, child_pointer, violations)
+
+
 def _validate_payload_structural_fallback(
     payload: dict[str, Any],
     violations: list[SptTxnViolation],
 ) -> None:
     """Checagens estruturais puras em Python (garante fail-closed mesmo sem jsonschema)."""
+    _reject_newline_control_chars_in_strings(payload, "", violations)
+
     unknown_root = sorted(set(payload.keys()) - ROOT_ALLOWED_KEYS)
     for key in unknown_root:
         violations.append(
@@ -1294,7 +1321,9 @@ def _validate_payload_semantics(
     # 5. Rejeição fail-closed de arguments_digest degenerado (all-zero), nonce all-zero e
     #    contradição semântica decision == "ALLOW" com denial_reason não nulo
     arguments_digest = payload.get("arguments_digest")
-    if isinstance(arguments_digest, str) and arguments_digest.lower() == f"sha256:{'0' * 64}":
+    if isinstance(arguments_digest, str) and (
+        arguments_digest.strip().lower() == f"sha256:{'0' * 64}"
+    ):
         violations.append(
             SptTxnViolation(
                 AND_SPT_SCHEMA_ERROR,
@@ -1304,14 +1333,16 @@ def _validate_payload_semantics(
         )
 
     nonce = payload.get("nonce")
-    if isinstance(nonce, str) and bool(nonce) and set(nonce) == {"0"}:
-        violations.append(
-            SptTxnViolation(
-                AND_SPT_SCHEMA_ERROR,
-                "/nonce",
-                "nonce degenerado composto exclusivamente por zeros proibido (fail-closed)",
+    if isinstance(nonce, str):
+        nonce_stripped = nonce.strip()
+        if bool(nonce_stripped) and set(nonce_stripped) == {"0"}:
+            violations.append(
+                SptTxnViolation(
+                    AND_SPT_SCHEMA_ERROR,
+                    "/nonce",
+                    "nonce degenerado composto exclusivamente por zeros proibido (fail-closed)",
+                )
             )
-        )
 
     decision = payload.get("decision")
     denial_reason = payload.get("denial_reason")
@@ -1564,7 +1595,7 @@ def run_self_test(
     bridge_path: Path | None = None,
     repo_root: Path = REPO_ROOT_DEFAULT,
 ) -> SptTxnVerificationResult:
-    """Executa >= 10 vetores determinísticos offline (2 positivos pré/pós-corte + 13 negativos)."""
+    """Executa >= 10 vetores determinísticos offline (2 positivos pré/pós-corte + 16 negativos)."""
     spt_path, br_path, auth_path, pqc_path = _resolve_paths(
         schema_path=schema_path,
         bridge_path=bridge_path,
@@ -1839,6 +1870,48 @@ def run_self_test(
             expected_codes=(AND_SPT_SCHEMA_ERROR,),
             observed_valid=n13_ok,
             observed_codes=n13_codes,
+        )
+    )
+
+    # 16. Negativo 14: bypass de arguments_digest all-zero com '\n' final
+    bad_zero_digest_nl = _sample_valid_spt_payload()
+    bad_zero_digest_nl["arguments_digest"] = f"sha256:{'0' * 64}\n"
+    n14_ok, n14_codes = _run_payload_case(bad_zero_digest_nl, eval_date="2027-12-31")
+    vectors.append(
+        _evaluate_self_test_vector(
+            name="negative_trailing_newline_all_zero_arguments_digest",
+            expected_valid=False,
+            expected_codes=(AND_SPT_SCHEMA_ERROR,),
+            observed_valid=n14_ok,
+            observed_codes=n14_codes,
+        )
+    )
+
+    # 17. Negativo 15: bypass de nonce all-zero com '\n' final
+    bad_zero_nonce_nl = _sample_valid_spt_payload()
+    bad_zero_nonce_nl["nonce"] = f"{'0' * 32}\n"
+    n15_ok, n15_codes = _run_payload_case(bad_zero_nonce_nl, eval_date="2027-12-31")
+    vectors.append(
+        _evaluate_self_test_vector(
+            name="negative_trailing_newline_all_zero_nonce",
+            expected_valid=False,
+            expected_codes=(AND_SPT_SCHEMA_ERROR,),
+            observed_valid=n15_ok,
+            observed_codes=n15_codes,
+        )
+    )
+
+    # 18. Negativo 16: '\r' / '\n' em campo escalar textual
+    bad_scalar_crlf = _sample_valid_spt_payload()
+    bad_scalar_crlf["spt_txn_id"] = "spt-txn-0196f0a2-7c4d-7000-8000-000000000001\r\n"
+    n16_ok, n16_codes = _run_payload_case(bad_scalar_crlf, eval_date="2027-12-31")
+    vectors.append(
+        _evaluate_self_test_vector(
+            name="negative_crlf_in_textual_scalar_field",
+            expected_valid=False,
+            expected_codes=(AND_SPT_SCHEMA_ERROR,),
+            observed_valid=n16_ok,
+            observed_codes=n16_codes,
         )
     )
     self_test_violations: list[SptTxnViolation] = []

@@ -1518,3 +1518,189 @@ def test_spt_txn_cli_verifier_rejects_degenerate_digest_nonce_and_allow_with_den
     ):
         assert expected_vector in vectors_by_name
         assert vectors_by_name[expected_vector]["passed"] is True
+
+
+def test_spt_txn_cli_verifier_rejects_newlines_and_trailing_newline_all_zero_bypass(
+    tmp_path: Path,
+) -> None:
+    """Teste consumidor fail-closed (compatível com python3 -O): rejeita \\n/\\r em escalares textuais e bypass all-zero com \\n final."""
+    script_path = REPO_ROOT / "scripts/verify_android17_spt_txn_and_bridge.py"
+    if not script_path.is_file():
+        raise AssertionError(f"FAIL_CLOSED: verificador CLI ausente: {script_path}")
+
+    base_payload: dict[str, Any] = {
+        "schema_version": "aos.android17.spt-txn.issuance.v0.1",
+        "contract_id": "ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1",
+        "immutable_contract_refs": {
+            "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+            "pqc_transition_policy": (
+                "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+            ),
+        },
+        "spt_txn_id": "spt-txn-newline-probe-001",
+        "representation_mode": "SIGNED_SELF_CONTAINED_WITH_SYNC_REVOCATION",
+        "decision": "ALLOW",
+        "denial_reason": None,
+        "bound_principal_id": "arkhe:android17:u0:app10142",
+        "capability_id": "cap-android17-newline-probe-001",
+        "issuer_id": "arkhe:p2:capability-authority:android17",
+        "policy_version": "policy-android17-2026.01",
+        "authority_scope": {
+            "resource_scope": "service:arkhe.telemetry/readout",
+            "permitted_actions": ["read_status"],
+            "scope_validation_profile_id": "aos-scope-profile-android17",
+            "scope_validation_profile_version": "0.1.0",
+        },
+        "arguments_digest": f"sha256:{'a' * 64}",
+        "nonce": "0123456789abcdef0123456789abcdef",
+        "process_start_identity": {
+            "pid": 4242,
+            "start_time_ns": 1_000_000_000,
+            "boot_id": "boot-00000000-0000-4000-8000-000000000001",
+        },
+        "issued_at_monotonic_ns": 10_000_000_000,
+        "monotonic_deadline_ns": 10_060_000_000,
+        "ttl_ns": 60_000_000,
+        "max_uses": 1,
+        "atomic_reservation_required": True,
+        "delegable": False,
+        "parent_capability_id": None,
+        "delegation_depth": 0,
+        "max_delegation_depth": 2,
+        "revocation_binding": {
+            "revocation_handle": "rev:android17:cap-android17-newline-probe-001",
+            "revocation_epoch": 1,
+            "revocation_check_mode": "SYNCHRONOUS_AUTHORITATIVE",
+            "cache_override_permitted": False,
+            "fail_closed_result_code": "AUTHORIZATION_INDETERMINATE",
+        },
+        "approval_reference": None,
+        "opaque_handle_ref": None,
+        "binding_proof": {
+            "algorithm": "EdDSA",
+            "key_id": "arkhe-p2-ed25519-k1",
+            "value": "cose-sign1-ed25519-probe",
+        },
+    }
+
+    cases: list[tuple[str, dict[str, Any], str]] = []
+
+    zero_digest_nl = copy.deepcopy(base_payload)
+    zero_digest_nl["arguments_digest"] = f"sha256:{'0' * 64}\n"
+    cases.append(("zero_digest_trailing_lf", zero_digest_nl, "/arguments_digest"))
+
+    zero_nonce_nl = copy.deepcopy(base_payload)
+    zero_nonce_nl["nonce"] = f"{'0' * 32}\n"
+    cases.append(("zero_nonce_trailing_lf", zero_nonce_nl, "/nonce"))
+
+    nonzero_digest_nl = copy.deepcopy(base_payload)
+    nonzero_digest_nl["arguments_digest"] = f"sha256:{'a' * 64}\n"
+    cases.append(("nonzero_digest_trailing_lf", nonzero_digest_nl, "/arguments_digest"))
+
+    nonzero_nonce_nl = copy.deepcopy(base_payload)
+    nonzero_nonce_nl["nonce"] = "0123456789abcdef0123456789abcdef\n"
+    cases.append(("nonzero_nonce_trailing_lf", nonzero_nonce_nl, "/nonce"))
+
+    root_lf = copy.deepcopy(base_payload)
+    root_lf["spt_txn_id"] = "spt-txn-newline-probe-001\n"
+    cases.append(("root_scalar_lf", root_lf, "/spt_txn_id"))
+
+    root_cr = copy.deepcopy(base_payload)
+    root_cr["capability_id"] = "cap-android17-newline\rprobe-001"
+    cases.append(("root_scalar_cr", root_cr, "/capability_id"))
+
+    nested_boot_id_lf = copy.deepcopy(base_payload)
+    nested_boot_id_lf["process_start_identity"]["boot_id"] = (
+        "boot-00000000-0000-4000-8000-000000000001\n"
+    )
+    cases.append(("nested_boot_id_lf", nested_boot_id_lf, "/process_start_identity/boot_id"))
+
+    nested_rev_handle_cr = copy.deepcopy(base_payload)
+    nested_rev_handle_cr["revocation_binding"]["revocation_handle"] = (
+        "rev:android17:cap-android17-newline-probe-001\r"
+    )
+    cases.append(
+        ("nested_rev_handle_cr", nested_rev_handle_cr, "/revocation_binding/revocation_handle")
+    )
+
+    list_action_lf = copy.deepcopy(base_payload)
+    list_action_lf["authority_scope"]["permitted_actions"] = ["read_status\n"]
+    cases.append(("list_action_lf", list_action_lf, "/authority_scope/permitted_actions/0"))
+
+    proof_key_crlf = copy.deepcopy(base_payload)
+    proof_key_crlf["binding_proof"]["key_id"] = "arkhe-p2-ed25519-k1\r\n"
+    cases.append(("proof_key_crlf", proof_key_crlf, "/binding_proof/key_id"))
+
+    for case_name, mutated_payload, expected_path in cases:
+        payload_path = tmp_path / f"spt_{case_name}.json"
+        payload_path.write_text(json.dumps(mutated_payload), encoding="utf-8")
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-O",
+                str(script_path),
+                "--payload",
+                str(payload_path),
+                "--evaluation-date",
+                "2027-12-31",
+                "--json",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode != 1:
+            raise AssertionError(
+                f"FAIL_CLOSED: caso {case_name} deveria falhar fechado (rc={proc.returncode}): "
+                f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
+            )
+        report = json.loads(proc.stdout)
+        if report.get("passed") is not False:
+            raise AssertionError(
+                f"FAIL_CLOSED: caso {case_name} deveria emitir passed=False: {report!r}"
+            )
+        if report.get("python_optimize") is not True:
+            raise AssertionError(
+                f"FAIL_CLOSED: caso {case_name} deve rodar sob python3 -O: {report!r}"
+            )
+        if not any(
+            v.get("code") == "AND_SPT_SCHEMA_ERROR" and v.get("path") == expected_path
+            for v in report.get("violations", [])
+        ):
+            raise AssertionError(
+                f"violação AND_SPT_SCHEMA_ERROR esperada em {expected_path} ausente para "
+                f"{case_name}: {report.get('violations')!r}"
+            )
+
+    self_test_proc = subprocess.run(
+        [sys.executable, "-O", str(script_path), "--self-test", "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if self_test_proc.returncode != 0:
+        raise AssertionError(self_test_proc.stdout + self_test_proc.stderr)
+    self_test_report = json.loads(self_test_proc.stdout)
+    if self_test_report.get("passed") is not True:
+        raise AssertionError(f"FAIL_CLOSED: --self-test deveria passar: {self_test_report!r}")
+    if self_test_report.get("python_optimize") is not True:
+        raise AssertionError(
+            f"FAIL_CLOSED: --self-test deve reportar python_optimize=True: {self_test_report!r}"
+        )
+    vectors_by_name = {
+        vec["name"]: vec for vec in self_test_report.get("self_test_summary", {}).get("vectors", [])
+    }
+    for expected_vector in (
+        "negative_trailing_newline_all_zero_arguments_digest",
+        "negative_trailing_newline_all_zero_nonce",
+        "negative_crlf_in_textual_scalar_field",
+    ):
+        if expected_vector not in vectors_by_name:
+            raise AssertionError(
+                f"vetor negativo esperado ausente em --self-test: {expected_vector}"
+            )
+        if vectors_by_name[expected_vector].get("passed") is not True:
+            raise AssertionError(
+                f"vetor negativo {expected_vector} falhou em --self-test: "
+                f"{vectors_by_name[expected_vector]!r}"
+            )

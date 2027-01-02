@@ -41,7 +41,7 @@
       "mingotti_2025_mv_cable_splice": {
         "source_reference": "Mingotti 2025 (H04/P6 — IEEE Std 404-2022 / IEC 60502-4)",
         "mirrored_literature_classification": "MINGOTTI_2025",
-        "mirrored_extrapolation_risk_class": "MV_CABLE_SPLICE_BENCH_ONLY_WITHOUT_FIELD_QUALIFICATION",
+        "mirrored_extrapolation_risk_class": "ISOLATED_LAB_MV_CABLE_SPLICE_STANDARDS_REVIEW",
         "mirrored_domain_id": "H04",
         "protocol_stage": "P6",
         "normative_standards": [

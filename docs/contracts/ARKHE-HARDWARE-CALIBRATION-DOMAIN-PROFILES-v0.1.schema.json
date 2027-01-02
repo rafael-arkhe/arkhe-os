@@ -48,13 +48,17 @@
         ],
         "max_calibration_interval_days": 365,
         "blocked_extrapolation_risk_classes": [
-          "UNILATERAL_SNR_OR_INSUFFICIENT_INFO_SUPPORT"
+          "UNILATERAL_SNR_OR_INSUFFICIENT_INFO_SUPPORT",
+          "ADVANCED_PACKAGING_COWOS_UCIE_WARPAGE",
+          "SPACE_RAD_HARD_TID_SEE_TVAC"
         ],
         "mandatory_domain_controls": [
           "marginalized_info_gating_enforced",
           "clock_synchronization_verified",
           "saturation_detection_enabled",
-          "discard_rate_by_time_window_logged"
+          "discard_rate_by_time_window_logged",
+          "cowos_ucie_warpage_and_thermal_cycling_verified",
+          "space_rad_hard_tid_see_tvac_accredited_verified"
         ]
       },
       "H02": {
@@ -68,10 +72,12 @@
         ],
         "max_calibration_interval_days": 180,
         "blocked_extrapolation_risk_classes": [
-          "INDICATIVE_EV_SECOND_LIFE_OR_WEEE_TRIAGE"
+          "INDICATIVE_EV_SECOND_LIFE_OR_WEEE_TRIAGE",
+          "NEXTGEN_BATTERY_SOLID_STATE_NA_ION"
         ],
         "mandatory_domain_controls": [
-          "cell_safety_qualification_from_indicative_triage_blocked"
+          "cell_safety_qualification_from_indicative_triage_blocked",
+          "solid_state_na_ion_dendrite_and_calorimetry_verified"
         ]
       },
       "H03": {
@@ -111,8 +117,8 @@
           "SYNTHETIC_PNL_FASTICA_WITHOUT_LEO_HIL",
           "SYNTHETIC_LOSS_BENCH_MODBUS_GATEWAY_WITHOUT_EMC_AUTH",
           "ISOLATED_LAB_MV_CABLE_SPLICE_STANDARDS_REVIEW",
-          "ZHAO_2025_BENCH_WITHOUT_ACCREDITED_H04_METROLOGY",
-          "MV_CABLE_SPLICE_BENCH_ONLY_WITHOUT_FIELD_QUALIFICATION"
+          "POWER_SEMICONDUCTOR_SIC_GAN_IGBT_800V",
+          "SPACE_RAD_HARD_TID_SEE_TVAC"
         ],
         "mandatory_domain_controls": [
           "marginalized_info_gating_enforced",
@@ -130,7 +136,9 @@
           "localized_splice_vs_global_tan_delta_separated",
           "vlf_vs_50hz_dac_pd_attenuation_and_compound_stress_logged",
           "zhao_2025_h04_independent_metrology_verified",
-          "mv_cable_splice_field_qualification_verified"
+          "mv_cable_splice_field_qualification_verified",
+          "sic_gan_igbt_800v_htrb_dynamic_switching_verified",
+          "space_rad_hard_tid_see_tvac_accredited_verified"
         ]
       },
       "H05": {
@@ -145,11 +153,15 @@
         "max_calibration_interval_days": 365,
         "blocked_extrapolation_risk_classes": [
           "INDICATIVE_EV_SECOND_LIFE_OR_WEEE_TRIAGE",
-          "UNENCAPSULATED_MXENE_BENCH_DRIFT"
+          "UNENCAPSULATED_MXENE_BENCH_DRIFT",
+          "ADVANCED_PACKAGING_COWOS_UCIE_WARPAGE",
+          "NEXTGEN_BATTERY_SOLID_STATE_NA_ION"
         ],
         "mandatory_domain_controls": [
           "cell_safety_qualification_from_indicative_triage_blocked",
-          "encapsulation_rh_oxidation_thermal_logged"
+          "encapsulation_rh_oxidation_thermal_logged",
+          "cowos_ucie_warpage_and_thermal_cycling_verified",
+          "solid_state_na_ion_dendrite_and_calorimetry_verified"
         ]
       }
     },
@@ -267,40 +279,14 @@
           "h4_plus_eligible": false,
           "required_controls": [
             "multi_slave_noisy_rs485_field_verified",
-            "emc_esd_and_crypto_auth_verified"
+            "emc_esd_and_crypto_auth_verified",
+            "zhao_2025_h04_independent_metrology_verified"
           ],
-          "description": "Bancada de gateway Modbus com perda sintética de pacotes sem ensaio EMC/ESD nem autenticação criptográfica (H04/P6); bloqueada para promoção H4–H6 e exige verificação de campo RS-485 multi-escravo ruidoso e verificação EMC/ESD e autenticação criptográfica."
+          "description": "Bancada de gateway Modbus com perda sintética de pacotes sem ensaio EMC/ESD, autenticação criptográfica ou certificação metrológica independente acreditada (Zhao 2025, H04/P6); bloqueada para promoção H4–H6 e exige verificação de campo RS-485 multi-escravo ruidoso, EMC/ESD, autenticação criptográfica e metrologia independente acreditada."
         },
         {
           "classification": "ISOLATED_LAB_MV_CABLE_SPLICE_STANDARDS_REVIEW",
           "source_reference": "Mingotti 2025 (Sensors 2025, 25(13), 3843)",
-          "affected_domains": [
-            "H04"
-          ],
-          "max_maturity_state": "H3_LAB_PROTOTYPE",
-          "h4_plus_eligible": false,
-          "required_controls": [
-            "localized_splice_vs_global_tan_delta_separated",
-            "vlf_vs_50hz_dac_pd_attenuation_and_compound_stress_logged"
-          ],
-          "description": "Revisão normativa ou medição laboratorial isolada de emenda de cabo de média tensão (MV) sem separação entre emenda localizada e tan delta global (H04/P6); bloqueada para promoção H4–H6 e exige separação de tan delta localizado vs. global e registro de atenuação PD VLF vs. 50 Hz/DAC e estresse composto."
-        },
-        {
-          "classification": "ZHAO_2025_BENCH_WITHOUT_ACCREDITED_H04_METROLOGY",
-          "source_reference": "Zhao 2025 (H04)",
-          "affected_domains": [
-            "H04"
-          ],
-          "max_maturity_state": "H3_LAB_PROTOTYPE",
-          "h4_plus_eligible": false,
-          "required_controls": [
-            "zhao_2025_h04_independent_metrology_verified"
-          ],
-          "description": "Evidência experimental de bancada de Zhao 2025 no domínio H04 sem certificação metrológica independente acreditada; bloqueada para promoção H4–H6."
-        },
-        {
-          "classification": "MV_CABLE_SPLICE_BENCH_ONLY_WITHOUT_FIELD_QUALIFICATION",
-          "source_reference": "Mingotti 2025 (H04/P6 — IEEE Std 404-2022 / IEC 60502-4)",
           "affected_domains": [
             "H04"
           ],
@@ -312,9 +298,66 @@
           "max_maturity_state": "H3_LAB_PROTOTYPE",
           "h4_plus_eligible": false,
           "required_controls": [
+            "localized_splice_vs_global_tan_delta_separated",
+            "vlf_vs_50hz_dac_pd_attenuation_and_compound_stress_logged",
             "mv_cable_splice_field_qualification_verified"
           ],
-          "description": "Ensaio de bancada de emendas de cabos de média tensão (Mingotti 2025, H04/P6) sob IEEE Std 404-2022 ou IEC 60502-4 sem qualificação de campo acreditada; bloqueada para promoção H4–H6."
+          "description": "Revisão normativa ou medição laboratorial isolada de emenda de cabo de média tensão (MV) sob IEEE Std 404-2022 / IEC 60502-4 sem separação entre emenda localizada e tan delta global nem qualificação de campo acreditada (Mingotti 2025, H04/P6); bloqueada para promoção H4–H6."
+        },
+        {
+          "classification": "ADVANCED_PACKAGING_COWOS_UCIE_WARPAGE",
+          "source_reference": "Setorial H01/H05 — Empacotamento Avançado CoWoS / UCIe / Warpage (JEDEC JESD22 / UCIe 2.0)",
+          "affected_domains": [
+            "H01",
+            "H05"
+          ],
+          "max_maturity_state": "H3_LAB_PROTOTYPE",
+          "h4_plus_eligible": false,
+          "required_controls": [
+            "cowos_ucie_warpage_and_thermal_cycling_verified"
+          ],
+          "description": "Empacotamento avançado 2.5D/3D (CoWoS/interposer/UCIe) sem caracterização metrológica acreditada de warpage termomecânico, integridade de microbumps e ciclagem térmica; bloqueado para promoção H4–H6."
+        },
+        {
+          "classification": "NEXTGEN_BATTERY_SOLID_STATE_NA_ION",
+          "source_reference": "Setorial H02/H05 — Baterias de Próxima Geração Estado Sólido e Íon-Sódio (UL 9540A / IEC 62660)",
+          "affected_domains": [
+            "H02",
+            "H05"
+          ],
+          "max_maturity_state": "H3_LAB_PROTOTYPE",
+          "h4_plus_eligible": false,
+          "required_controls": [
+            "solid_state_na_ion_dendrite_and_calorimetry_verified"
+          ],
+          "description": "Células de bateria de estado sólido (SSB) ou íon-sódio (Na-ion) validadas apenas em escala laboratorial sem ensaio acreditado de supressão de dendritos, pressão de pilha e calorimetria de runaway térmico; bloqueadas para promoção H4–H6."
+        },
+        {
+          "classification": "POWER_SEMICONDUCTOR_SIC_GAN_IGBT_800V",
+          "source_reference": "Setorial H04 — Semicondutores de Potência SiC / GaN / IGBT 800 V (AQG 324 / JEDEC JEP182)",
+          "affected_domains": [
+            "H04"
+          ],
+          "max_maturity_state": "H3_LAB_PROTOTYPE",
+          "h4_plus_eligible": false,
+          "required_controls": [
+            "sic_gan_igbt_800v_htrb_dynamic_switching_verified"
+          ],
+          "description": "Semicondutores de potência SiC, GaN ou IGBT em barramento de 800 V sem qualificação metrológica independente de HTRB/HTGB, comutação dinâmica (double-pulse) e isolamento dielétrico HiPot; bloqueados para promoção H4–H6."
+        },
+        {
+          "classification": "SPACE_RAD_HARD_TID_SEE_TVAC",
+          "source_reference": "Setorial H01/H04 — Eletrônica Espacial Rad-Hard TID / SEE / TVAC (ECSS-Q-ST-60 / MIL-STD-883)",
+          "affected_domains": [
+            "H01",
+            "H04"
+          ],
+          "max_maturity_state": "H3_LAB_PROTOTYPE",
+          "h4_plus_eligible": false,
+          "required_controls": [
+            "space_rad_hard_tid_see_tvac_accredited_verified"
+          ],
+          "description": "Componentes ou módulos espaciais com alegação rad-hard sem ensaios acreditados de dose ionizante total (TID), eventos de efeito único (SEE) em feixe de íons pesados e ciclagem termovácula (TVAC); bloqueados para promoção H4–H6."
         }
       ]
     },
@@ -402,6 +445,24 @@
           "classification": "MINGOTTI_2025",
           "description": "Referência de literatura Mingotti 2025 (Sensors 2025, 25(13), 3843) baseada em revisão de normas sem medição física acreditada (bloqueada para promoção H2–H6).",
           "max_maturity_state": "H1_THEORETICAL_MODEL",
+          "h4_plus_eligible": false
+        },
+        {
+          "classification": "SEDLAKOVA_2026",
+          "description": "Referência de literatura Sedlakova 2026 sem certificação metrológica independente acreditada (bloqueada para promoção H4–H6).",
+          "max_maturity_state": "H3_LAB_PROTOTYPE",
+          "h4_plus_eligible": false
+        },
+        {
+          "classification": "AGORA_POPESCU_2027",
+          "description": "Referência de literatura Agora / Popescu 2027 sem certificação metrológica independente acreditada (bloqueada para promoção H4–H6).",
+          "max_maturity_state": "H3_LAB_PROTOTYPE",
+          "h4_plus_eligible": false
+        },
+        {
+          "classification": "SENSORS_2027_BENCH_AND_VIRTUAL_DSSAD_AIS",
+          "description": "Referência de literatura Sensors 2027 (27(1)) cobrindo bancadas exploratórias e benchmarks virtuais DSSAD/AIS sem certificação metrológica independente acreditada (bloqueada para promoção H4–H6).",
+          "max_maturity_state": "H3_LAB_PROTOTYPE",
           "h4_plus_eligible": false
         }
       ],
@@ -659,6 +720,12 @@
               },
               "discard_rate_by_time_window_logged": {
                 "const": true
+              },
+              "cowos_ucie_warpage_and_thermal_cycling_verified": {
+                "const": true
+              },
+              "space_rad_hard_tid_see_tvac_accredited_verified": {
+                "const": true
               }
             }
           }
@@ -705,6 +772,9 @@
           "domain_metrology_controls": {
             "properties": {
               "cell_safety_qualification_from_indicative_triage_blocked": {
+                "const": true
+              },
+              "solid_state_na_ion_dendrite_and_calorimetry_verified": {
                 "const": true
               }
             }
@@ -848,6 +918,12 @@
               },
               "mv_cable_splice_field_qualification_verified": {
                 "const": true
+              },
+              "sic_gan_igbt_800v_htrb_dynamic_switching_verified": {
+                "const": true
+              },
+              "space_rad_hard_tid_see_tvac_accredited_verified": {
+                "const": true
               }
             }
           }
@@ -898,6 +974,12 @@
               },
               "encapsulation_rh_oxidation_thermal_logged": {
                 "const": true
+              },
+              "cowos_ucie_warpage_and_thermal_cycling_verified": {
+                "const": true
+              },
+              "solid_state_na_ion_dendrite_and_calorimetry_verified": {
+                "const": true
               }
             }
           }
@@ -923,6 +1005,9 @@
               "SUN_2025",
               "ZHAO_2025",
               "MINGOTTI_2025",
+              "SEDLAKOVA_2026",
+              "AGORA_POPESCU_2027",
+              "SENSORS_2027_BENCH_AND_VIRTUAL_DSSAD_AIS",
               "UNILATERAL_SNR_OR_INSUFFICIENT_INFO_SUPPORT",
               "INDICATIVE_EV_SECOND_LIFE_OR_WEEE_TRIAGE",
               "SURFACE_SOIL_SPECTROMETRY_IOT_DRIFT",
@@ -932,8 +1017,10 @@
               "SYNTHETIC_PNL_FASTICA_WITHOUT_LEO_HIL",
               "SYNTHETIC_LOSS_BENCH_MODBUS_GATEWAY_WITHOUT_EMC_AUTH",
               "ISOLATED_LAB_MV_CABLE_SPLICE_STANDARDS_REVIEW",
-              "ZHAO_2025_BENCH_WITHOUT_ACCREDITED_H04_METROLOGY",
-              "MV_CABLE_SPLICE_BENCH_ONLY_WITHOUT_FIELD_QUALIFICATION"
+              "ADVANCED_PACKAGING_COWOS_UCIE_WARPAGE",
+              "NEXTGEN_BATTERY_SOLID_STATE_NA_ION",
+              "POWER_SEMICONDUCTOR_SIC_GAN_IGBT_800V",
+              "SPACE_RAD_HARD_TID_SEE_TVAC"
             ]
           }
         },
@@ -1111,6 +1198,9 @@
         "SUN_2025",
         "ZHAO_2025",
         "MINGOTTI_2025",
+        "SEDLAKOVA_2026",
+        "AGORA_POPESCU_2027",
+        "SENSORS_2027_BENCH_AND_VIRTUAL_DSSAD_AIS",
         "UNILATERAL_SNR_OR_INSUFFICIENT_INFO_SUPPORT",
         "INDICATIVE_EV_SECOND_LIFE_OR_WEEE_TRIAGE",
         "SURFACE_SOIL_SPECTROMETRY_IOT_DRIFT",
@@ -1120,8 +1210,10 @@
         "SYNTHETIC_PNL_FASTICA_WITHOUT_LEO_HIL",
         "SYNTHETIC_LOSS_BENCH_MODBUS_GATEWAY_WITHOUT_EMC_AUTH",
         "ISOLATED_LAB_MV_CABLE_SPLICE_STANDARDS_REVIEW",
-        "ZHAO_2025_BENCH_WITHOUT_ACCREDITED_H04_METROLOGY",
-        "MV_CABLE_SPLICE_BENCH_ONLY_WITHOUT_FIELD_QUALIFICATION",
+        "ADVANCED_PACKAGING_COWOS_UCIE_WARPAGE",
+        "NEXTGEN_BATTERY_SOLID_STATE_NA_ION",
+        "POWER_SEMICONDUCTOR_SIC_GAN_IGBT_800V",
+        "SPACE_RAD_HARD_TID_SEE_TVAC",
         "ACCREDITED_PHYSICAL_MEASUREMENT",
         "INDEPENDENT_METROLOGY_REPORT",
         "PILOT_LOT_QUALIFICATION_DATA",
@@ -1417,7 +1509,11 @@
         "localized_splice_vs_global_tan_delta_separated",
         "vlf_vs_50hz_dac_pd_attenuation_and_compound_stress_logged",
         "zhao_2025_h04_independent_metrology_verified",
-        "mv_cable_splice_field_qualification_verified"
+        "mv_cable_splice_field_qualification_verified",
+        "cowos_ucie_warpage_and_thermal_cycling_verified",
+        "solid_state_na_ion_dendrite_and_calorimetry_verified",
+        "sic_gan_igbt_800v_htrb_dynamic_switching_verified",
+        "space_rad_hard_tid_see_tvac_accredited_verified"
       ],
       "properties": {
         "marginalized_info_gating_enforced": {
@@ -1508,6 +1604,22 @@
         "mv_cable_splice_field_qualification_verified": {
           "type": "boolean",
           "description": "Exige qualificação de campo acreditada sob IEEE Std 404-2022 / IEC 60502-4 para emendas de cabos de média tensão em P6 frente à trava de Mingotti 2025 (obrigatório true em H04)."
+        },
+        "cowos_ucie_warpage_and_thermal_cycling_verified": {
+          "type": "boolean",
+          "description": "Exige caracterização metrológica acreditada de warpage termomecânico, microbumps e ciclagem térmica para empacotamento avançado CoWoS/UCIe (obrigatório true em H01/H05)."
+        },
+        "solid_state_na_ion_dendrite_and_calorimetry_verified": {
+          "type": "boolean",
+          "description": "Exige ensaio acreditado de supressão de dendritos, pressão de pilha e calorimetria de runaway térmico para baterias de estado sólido e íon-sódio (obrigatório true em H02/H05)."
+        },
+        "sic_gan_igbt_800v_htrb_dynamic_switching_verified": {
+          "type": "boolean",
+          "description": "Exige qualificação metrológica independente de HTRB/HTGB, comutação dinâmica (double-pulse) e HiPot para semicondutores de potência SiC/GaN/IGBT 800 V (obrigatório true em H04)."
+        },
+        "space_rad_hard_tid_see_tvac_accredited_verified": {
+          "type": "boolean",
+          "description": "Exige ensaios acreditados de dose ionizante total (TID), eventos de efeito único (SEE) e ciclagem termovácula (TVAC) para eletrônica espacial rad-hard (obrigatório true em H01/H04)."
         }
       }
     },

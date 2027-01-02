@@ -9,6 +9,7 @@
 //! - Exatamente 16 campos obrigatórios por registro de protocolo;
 //! - 16 regras de não-colapso taxonômico (Seção 6);
 //! - 5 casos IoT/Telemetria sem colapso de `IDENTITY_BINDING_RECORD` ou `AOS-CAUSALITY-001`;
+//! - 3 casos de integração externa (`EXT-INT-001..003`) com presença obrigatória nesta suíte e travas `AOS-INTENT-001`;
 //! - Matriz de 13 evidências `H0–H5` e cadeia `DISCOVERED -> SENT -> ACKNOWLEDGED -> OBSERVED -> VERIFIED -> FINALIZED`
 //!   com `ACKNOWLEDGED != VERIFIED` e `UNCONFIRMED`;
 //! - Todos os 15 requisitos universais `UCF-REQ-001..015`;
@@ -1159,6 +1160,11 @@ fn validate_catalog_semantics(schema: &Value, catalog: &Value) -> Result<(), Str
     let mut seen_ext_domains = BTreeSet::new();
     for case in ext_cases {
         let cid = case["case_id"].as_str().unwrap_or("");
+        if !is_external_integration_case_id(cid) {
+            return Err(format!(
+                "case_id de integração externa inválido: '{cid}' (esperado EXT-INT-001..003)"
+            ));
+        }
         if !seen_ext_ids.insert(cid.to_string()) {
             return Err(format!("case_id de integração externa duplicado: '{cid}'"));
         }
@@ -1884,6 +1890,18 @@ fn validates_canonical_ucf_protocol_catalog_and_core_contract_refs() {
         }
     }
 
+    // Verifica fechamento de 100% dos 3 casos de integração externa (EXT-INT-001..003) em H0
+    for case in catalog["external_integration_cases"].as_array().unwrap() {
+        let cid = case["case_id"].as_str().unwrap();
+        for pid_val in case["protocol_ids"].as_array().unwrap() {
+            let pid = pid_val.as_str().unwrap();
+            assert!(
+                h0_records.contains_key(pid),
+                "caso de integração externa '{cid}' exige protocolo '{pid}' promovido a H0"
+            );
+        }
+    }
+
     // Verifica inauguração de H0 nas 11/11 famílias canônicas do catálogo (nenhuma família zerada)
     for (family, _) in EXPECTED_FAMILY_COUNTS {
         assert!(
@@ -2482,5 +2500,41 @@ fn validates_external_integration_cases_under_aos_intent_001_fail_closed() {
     assert!(
         validate_catalog_semantics(&schema, &missing_section).is_err(),
         "validador semântico deve rejeitar remoção de external_integration_cases"
+    );
+
+    // Negativo extra: omissão de 1 registro, case_id duplicado/fora de faixa e protocol_id inexistente falham fechado
+    let mut only_two = catalog.clone();
+    only_two["external_integration_cases"]
+        .as_array_mut()
+        .unwrap()
+        .pop();
+    assert!(
+        validate_against_schema(&schema, &schema, &only_two, "$").is_err(),
+        "external_integration_cases com menos de 3 itens deve falhar fechado no schema"
+    );
+    assert!(
+        validate_catalog_semantics(&schema, &only_two).is_err(),
+        "external_integration_cases com menos de 3 itens deve falhar fechado na semântica"
+    );
+
+    let mut dup_case = catalog.clone();
+    dup_case["external_integration_cases"][1]["case_id"] = json!("EXT-INT-001");
+    assert!(
+        validate_catalog_semantics(&schema, &dup_case).is_err(),
+        "case_id duplicado em external_integration_cases deve falhar fechado"
+    );
+
+    let mut bad_case_id = catalog.clone();
+    bad_case_id["external_integration_cases"][0]["case_id"] = json!("EXT-INT-004");
+    assert!(
+        validate_against_schema(&schema, &schema, &bad_case_id, "$").is_err(),
+        "case_id fora de EXT-INT-001..003 deve falhar fechado no schema"
+    );
+
+    let mut unknown_pid = catalog.clone();
+    unknown_pid["external_integration_cases"][0]["protocol_ids"] = json!(["UCF-API-999"]);
+    assert!(
+        validate_catalog_semantics(&schema, &unknown_pid).is_err(),
+        "protocol_id inexistente em external_integration_cases deve falhar fechado"
     );
 }

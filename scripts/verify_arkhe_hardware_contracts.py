@@ -46,6 +46,11 @@ except ImportError:  # pragma: no cover - fallback offline sem jsonschema
     SchemaError = Exception  # type: ignore[misc, assignment]
     HAS_JSONSCHEMA = False
 
+try:
+    from _strict_json_f01 import loads_strict_json_f01
+except ModuleNotFoundError:  # pragma: no cover
+    from scripts._strict_json_f01 import loads_strict_json_f01
+
 REPO_ROOT_DEFAULT = Path(__file__).resolve().parents[1]
 
 CONTRACT_ID = "ARKHE-HARDWARE-CONTRACTS-v0.1"
@@ -491,18 +496,9 @@ class VerificationReport:
         return payload
 
 
-def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError(f"Chave JSON duplicada detectada: {key!r}")
-        result[key] = value
-    return result
-
-
 def _load_json_strict(path: Path) -> dict[str, Any]:
     raw = path.read_text(encoding="utf-8")
-    parsed = json.loads(raw, object_pairs_hook=_reject_duplicate_keys)
+    parsed = loads_strict_json_f01(raw)
     if not isinstance(parsed, dict):
         raise ValueError("Documento JSON raiz deve ser um objeto.")
     return parsed

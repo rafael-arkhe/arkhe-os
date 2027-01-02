@@ -2218,3 +2218,27 @@ def test_digital_biomarkers_utc_timestamp_rejects_trailing_line_breaks(suffix: s
     """Falha se UTC_9_DIGITS_RE regredir de \\A...\\Z + fullmatch()."""
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_real_utc_nanoseconds(f"2026-12-31T01:00:00.123456789Z{suffix}")
+
+
+def test_digital_biomarkers_l1_draft202012_validator_natively_rejects_trailing_newline() -> None:
+    """Paridade nativa Gate G3: falha se minLength/maxLength for removido de UtcTimestamp ou PrefixedDigest."""
+    from jsonschema import Draft202012Validator
+
+    schema = json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
+    # Validador L1 puro (sem FormatChecker) prova paridade estrutural nativa com Ajv2020
+    bare_validator = Draft202012Validator(schema)
+
+    ts_payload = _valid_dht_acquisition_envelope()
+    ts_payload["recorded_at_utc"] = f"{ts_payload['recorded_at_utc']}\n"
+    ts_errors = list(bare_validator.iter_errors(ts_payload))
+    assert ts_errors, (
+        "Draft202012Validator deve rejeitar nativamente trailing \\n em $defs.UtcTimestamp"
+    )
+
+    digest_payload = _valid_dht_acquisition_envelope()
+    provenance = digest_payload["record"]["metadata_groups"]["data_integrity_and_provenance"]
+    provenance["raw_payload_digest"] = f"{provenance['raw_payload_digest']}\n"
+    digest_errors = list(bare_validator.iter_errors(digest_payload))
+    assert digest_errors, (
+        "Draft202012Validator deve rejeitar nativamente trailing \\n em $defs.PrefixedDigest"
+    )

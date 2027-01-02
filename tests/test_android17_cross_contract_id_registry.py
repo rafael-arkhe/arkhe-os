@@ -744,6 +744,19 @@ def test_untouched_paths_includes_asfc_v01_canonical_schema() -> None:
         validate_mutation_boundaries_untouched_paths(tampered, REPO_ROOT)
 
 
+def test_mutation_boundaries_fails_closed_when_asfc_v01_schema_missing_from_untouched_paths() -> (
+    None
+):
+    """Teste negativo fail-closed: omitir ASFC-v0.1.schema.json de untouched_paths deve falhar."""
+    asfc_rel = "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json"
+    tampered = json.loads(json.dumps(load_registry()))
+    tampered["mutation_boundaries"]["untouched_paths"] = [
+        path for path in tampered["mutation_boundaries"]["untouched_paths"] if path != asfc_rel
+    ]
+    with pytest.raises(ValueError, match="ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1"):
+        validate_mutation_boundaries_untouched_paths(tampered, REPO_ROOT)
+
+
 def test_android17_cross_contract_guard_fails_closed_on_negative_test_collision() -> None:
     """Teste negativo fail-closed: colisão de AND-NT-001 em outro contrato deve falhar."""
     registry = load_registry()

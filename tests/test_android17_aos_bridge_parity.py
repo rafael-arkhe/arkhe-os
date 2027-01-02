@@ -5,6 +5,7 @@ Carrega diretamente do disco:
 - `docs/contracts/AOS-EFFECT-001.schema.json`
 - `docs/contracts/AOS-RECOVERY-001.schema.json`
 - `docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json`
+- `docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json`
 - `docs/contracts/android17-aos-bridge-mapping-v0.1.json`
 
 Verifica paridade estrita de todos os enums fechados, invariantes (`verifier_identity !=
@@ -626,6 +627,83 @@ def validate_pqc_transition_policy_readonly_ref(
                 )
 
 
+def validate_asfc_v01_readonly_ref(
+    mapping: dict[str, Any],
+    asfc_schema: dict[str, Any],
+) -> None:
+    """Valida a referência estritamente somente leitura a ASFC-v0.1 no mapeamento da ponte."""
+    sources = mapping.get("canonical_contract_sources", {})
+    if sources.get("mutation_policy") != "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS":
+        raise ValueError("FAIL_CLOSED: política de imutabilidade dos schemas canônicos ausente")
+
+    schemas_map = sources.get("schemas")
+    expected_schema_path = ASFC_SCHEMA_REL_PATH.as_posix()
+    if not isinstance(schemas_map, dict) or schemas_map.get("ASFC-v0.1") != expected_schema_path:
+        raise ValueError(
+            "FAIL_CLOSED: entrada ASFC-v0.1 ausente ou divergente em "
+            "canonical_contract_sources.schemas"
+        )
+
+    asfc_ref = mapping.get("asfc_v01_ref")
+    if not isinstance(asfc_ref, dict):
+        raise ValueError("FAIL_CLOSED: bloco asfc_v01_ref ausente no mapeamento")
+
+    x_arkhe = asfc_schema["x-arkhe-contract"]
+    trace_matrix = x_arkhe["ra_01_2_traceability_matrix"]
+
+    if asfc_ref.get("target_contract") != x_arkhe["contract_id"]:
+        raise ValueError(
+            "FAIL_CLOSED: target_contract em asfc_v01_ref diverge de ASFC-v0.1.schema.json"
+        )
+    if asfc_ref.get("short_id") != x_arkhe["short_id"]:
+        raise ValueError("FAIL_CLOSED: short_id em asfc_v01_ref diverge de ASFC-v0.1.schema.json")
+    if asfc_ref.get("delta_id") != x_arkhe["delta_id"]:
+        raise ValueError("FAIL_CLOSED: delta_id em asfc_v01_ref diverge de ASFC-v0.1.schema.json")
+    if asfc_ref.get("target_schema_path") != expected_schema_path:
+        raise ValueError(
+            f"FAIL_CLOSED: target_schema_path em asfc_v01_ref diverge de {expected_schema_path}"
+        )
+    if asfc_ref.get("target_schema_id") != asfc_schema["$id"]:
+        raise ValueError(
+            "FAIL_CLOSED: target_schema_id em asfc_v01_ref diverge de $id em ASFC-v0.1.schema.json"
+        )
+    if asfc_ref.get("access_mode") != "READ_ONLY":
+        raise ValueError("FAIL_CLOSED: referência a ASFC-v0.1 deve declarar access_mode=READ_ONLY")
+    if asfc_ref.get("mutation_policy") != "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS":
+        raise ValueError(
+            "FAIL_CLOSED: mutation_policy em asfc_v01_ref deve ser "
+            "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS"
+        )
+    if asfc_ref.get("canonical_asfc_schema_mutated") is not False:
+        raise ValueError(
+            "FAIL_CLOSED: canonical_asfc_schema_mutated deve ser False "
+            "(ASFC-v0.1.schema.json não pode ser mutado)"
+        )
+    if (
+        asfc_ref.get("gate_g0_mutation_allowed") is not False
+        or asfc_ref.get("gate_g0_mutation_allowed") != trace_matrix["gate_g0_mutation_allowed"]
+    ):
+        raise ValueError(
+            "FAIL_CLOSED: gate_g0_mutation_allowed em asfc_v01_ref deve permanecer False"
+        )
+    if asfc_ref.get("accepted_revocation_models") != x_arkhe["accepted_revocation_models"]:
+        raise ValueError(
+            "FAIL_CLOSED: accepted_revocation_models em asfc_v01_ref diverge de ASFC-v0.1"
+        )
+    if asfc_ref.get("rejected_revocation_models") != x_arkhe["rejected_revocation_models"]:
+        raise ValueError(
+            "FAIL_CLOSED: rejected_revocation_models em asfc_v01_ref diverge de ASFC-v0.1"
+        )
+    if asfc_ref.get("epistemic_locks") != x_arkhe["epistemic_locks"]:
+        raise ValueError("FAIL_CLOSED: epistemic_locks em asfc_v01_ref diverge de ASFC-v0.1")
+
+    semantics = asfc_ref.get("semantics")
+    if not isinstance(semantics, str) or not semantics.strip():
+        raise ValueError("FAIL_CLOSED: semantics ausente em asfc_v01_ref")
+    if "ASFC-v0.1" not in semantics:
+        raise ValueError("FAIL_CLOSED: semantics em asfc_v01_ref deve citar ASFC-v0.1")
+
+
 def validate_asfc_serialization_fencing_readonly_ref(
     mapping: dict[str, Any],
     asfc_schema: dict[str, Any],
@@ -772,6 +850,7 @@ def validate_bridge_mapping(
     if pqc_policy_schema is not None:
         validate_pqc_transition_policy_readonly_ref(mapping, pqc_policy_schema, spt_txn_schema)
     if asfc_schema is not None:
+        validate_asfc_v01_readonly_ref(mapping, asfc_schema)
         validate_asfc_serialization_fencing_readonly_ref(mapping, asfc_schema)
 
 
@@ -818,6 +897,132 @@ def test_bridge_consumes_aos_pqc_transition_policy_readonly() -> None:
     pqc_policy_schema = load_pqc_transition_policy_schema()
     spt_txn_schema = load_spt_txn_issuance_schema()
     validate_pqc_transition_policy_readonly_ref(mapping, pqc_policy_schema, spt_txn_schema)
+
+
+def test_bridge_consumes_asfc_v01_readonly_and_fails_on_drift(tmp_path: Path) -> None:
+    """Valida consumo read-only de ASFC-v0.1 na ponte (asfc_v01_ref + aos_asfc_serialization_fencing_ref + CLI -O)."""
+    if not (REPO_ROOT / ASFC_SCHEMA_REL_PATH).is_file():
+        raise FileNotFoundError(f"FAIL_CLOSED: schema canônico ausente: {ASFC_SCHEMA_REL_PATH}")
+
+    mapping = load_bridge_mapping()
+    asfc_schema = load_asfc_schema()
+    validate_asfc_v01_readonly_ref(mapping, asfc_schema)
+    validate_asfc_serialization_fencing_readonly_ref(mapping, asfc_schema)
+
+    missing_schema_entry = copy.deepcopy(mapping)
+    del missing_schema_entry["canonical_contract_sources"]["schemas"]["ASFC-v0.1"]
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_asfc_v01_readonly_ref(missing_schema_entry, asfc_schema)
+    with pytest.raises(ValueError, match="ASFC-v0.1"):
+        validate_asfc_serialization_fencing_readonly_ref(missing_schema_entry, asfc_schema)
+
+    missing_ref_block = copy.deepcopy(mapping)
+    del missing_ref_block["asfc_v01_ref"]
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_asfc_v01_readonly_ref(missing_ref_block, asfc_schema)
+
+    writable_access_mode = copy.deepcopy(mapping)
+    writable_access_mode["asfc_v01_ref"]["access_mode"] = "READ_WRITE"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_asfc_v01_readonly_ref(writable_access_mode, asfc_schema)
+
+    mutated_canonical_flag = copy.deepcopy(mapping)
+    mutated_canonical_flag["asfc_v01_ref"]["canonical_asfc_schema_mutated"] = True
+    with pytest.raises(ValueError, match="canonical_asfc_schema_mutated"):
+        validate_asfc_v01_readonly_ref(mutated_canonical_flag, asfc_schema)
+
+    mutated_gate_g0_flag = copy.deepcopy(mapping)
+    mutated_gate_g0_flag["asfc_v01_ref"]["gate_g0_mutation_allowed"] = True
+    with pytest.raises(ValueError, match="gate_g0_mutation_allowed"):
+        validate_asfc_v01_readonly_ref(mutated_gate_g0_flag, asfc_schema)
+
+    drifted_revocation_models = copy.deepcopy(mapping)
+    drifted_revocation_models["asfc_v01_ref"]["accepted_revocation_models"].append("SNAPSHOT_ONLY")
+    with pytest.raises(ValueError, match="accepted_revocation_models"):
+        validate_asfc_v01_readonly_ref(drifted_revocation_models, asfc_schema)
+
+    drifted_rejected_models = copy.deepcopy(mapping)
+    drifted_rejected_models["asfc_v01_ref"]["rejected_revocation_models"] = {}
+    with pytest.raises(ValueError, match="rejected_revocation_models"):
+        validate_asfc_v01_readonly_ref(drifted_rejected_models, asfc_schema)
+
+    drifted_epistemic_locks = copy.deepcopy(mapping)
+    drifted_epistemic_locks["asfc_v01_ref"]["epistemic_locks"]["IMPLEMENTATION"] = "AUTHORIZED"
+    with pytest.raises(ValueError, match="epistemic_locks"):
+        validate_asfc_v01_readonly_ref(drifted_epistemic_locks, asfc_schema)
+
+    drifted_schema_id = copy.deepcopy(mapping)
+    drifted_schema_id["asfc_v01_ref"]["target_schema_id"] = (
+        "https://arkhe.computer/schemas/aos/v0.1/DRIFTED-ASFC.schema.json"
+    )
+    with pytest.raises(ValueError, match="target_schema_id"):
+        validate_asfc_v01_readonly_ref(drifted_schema_id, asfc_schema)
+
+    missing_fencing_block = copy.deepcopy(mapping)
+    del missing_fencing_block["aos_asfc_serialization_fencing_ref"]
+    with pytest.raises(ValueError, match="aos_asfc_serialization_fencing_ref"):
+        validate_asfc_serialization_fencing_readonly_ref(missing_fencing_block, asfc_schema)
+
+    writable_fencing_mode = copy.deepcopy(mapping)
+    writable_fencing_mode["aos_asfc_serialization_fencing_ref"]["access_mode"] = "READ_WRITE"
+    with pytest.raises(ValueError, match="READ_ONLY"):
+        validate_asfc_serialization_fencing_readonly_ref(writable_fencing_mode, asfc_schema)
+
+    mutated_asfc_flag = copy.deepcopy(mapping)
+    mutated_asfc_flag["aos_asfc_serialization_fencing_ref"]["canonical_asfc_schema_mutated"] = True
+    with pytest.raises(ValueError, match="canonical_asfc_schema_mutated"):
+        validate_asfc_serialization_fencing_readonly_ref(mutated_asfc_flag, asfc_schema)
+
+    drifted_fencing_schema_id = copy.deepcopy(mapping)
+    drifted_fencing_schema_id["aos_asfc_serialization_fencing_ref"]["target_schema_id"] = (
+        "https://example.invalid/drifted-asfc.schema.json"
+    )
+    with pytest.raises(ValueError, match="target_schema_id"):
+        validate_asfc_serialization_fencing_readonly_ref(drifted_fencing_schema_id, asfc_schema)
+
+    drifted_locks = copy.deepcopy(mapping)
+    drifted_locks["aos_asfc_serialization_fencing_ref"]["epistemic_locks"][
+        "CROSS_CONTRACT_SEMANTIC_CONSISTENCY"
+    ] = "ESTABLISHED"
+    with pytest.raises(ValueError, match="CROSS_CONTRACT_SEMANTIC_CONSISTENCY"):
+        validate_asfc_serialization_fencing_readonly_ref(drifted_locks, asfc_schema)
+
+    drifted_plane_map = copy.deepcopy(mapping)
+    drifted_plane_map["aos_asfc_serialization_fencing_ref"]["android17_plane_mappings"][
+        "synchronous_revocation_binding"
+    ]["source_mode"] = "SNAPSHOT_ONLY"
+    with pytest.raises(ValueError, match="SYNCHRONOUS_AUTHORITATIVE"):
+        validate_asfc_serialization_fencing_readonly_ref(drifted_plane_map, asfc_schema)
+
+    # Verifica que o CLI SPT-Txn também rejeita fail-closed sob python3 -O quando ASFC-v0.1 deriva
+    script_path = REPO_ROOT / "scripts/verify_android17_spt_txn_and_bridge.py"
+    tampered_bridge_path = tmp_path / "drifted_asfc_bridge.json"
+    tampered_bridge_path.write_text(json.dumps(drifted_fencing_schema_id), encoding="utf-8")
+
+    cli_proc = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            str(script_path),
+            "--self-test",
+            "--bridge",
+            str(tampered_bridge_path),
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert cli_proc.returncode == 1
+    cli_report = json.loads(cli_proc.stdout)
+    assert cli_report.get("passed") is False
+    observed_vector_codes = {
+        code
+        for vec in cli_report.get("self_test_summary", {}).get("vectors", [])
+        if vec.get("expected_valid")
+        for code in vec.get("observed_codes", [])
+    }
+    assert "AND_SPT_BRIDGE_PARITY_MISMATCH" in observed_vector_codes
 
 
 # ---------------------------------------------------------------------------
@@ -1183,81 +1388,3 @@ def test_spt_txn_cli_verifier_enforces_pqc_cutoff_2028_01_01(tmp_path: Path) -> 
     assert bridge_report.get("passed") is False
     bridge_codes = {v["code"] for v in bridge_report.get("violations", [])}
     assert "AND_SPT_BRIDGE_PARITY_MISMATCH" in bridge_codes
-
-
-def test_bridge_consumes_asfc_v01_readonly_and_fails_on_drift(tmp_path: Path) -> None:
-    """Valida vínculo somente leitura a ASFC-v0.1 (RA-01.2) na ponte e falha fechada sob deriva."""
-    asfc_schema = load_asfc_schema()
-    mapping = load_bridge_mapping()
-    validate_asfc_serialization_fencing_readonly_ref(mapping, asfc_schema)
-
-    missing_schema_entry = copy.deepcopy(mapping)
-    del missing_schema_entry["canonical_contract_sources"]["schemas"]["ASFC-v0.1"]
-    with pytest.raises(ValueError, match="ASFC-v0.1"):
-        validate_asfc_serialization_fencing_readonly_ref(missing_schema_entry, asfc_schema)
-
-    missing_ref_block = copy.deepcopy(mapping)
-    del missing_ref_block["aos_asfc_serialization_fencing_ref"]
-    with pytest.raises(ValueError, match="aos_asfc_serialization_fencing_ref"):
-        validate_asfc_serialization_fencing_readonly_ref(missing_ref_block, asfc_schema)
-
-    writable_access_mode = copy.deepcopy(mapping)
-    writable_access_mode["aos_asfc_serialization_fencing_ref"]["access_mode"] = "READ_WRITE"
-    with pytest.raises(ValueError, match="READ_ONLY"):
-        validate_asfc_serialization_fencing_readonly_ref(writable_access_mode, asfc_schema)
-
-    mutated_asfc_flag = copy.deepcopy(mapping)
-    mutated_asfc_flag["aos_asfc_serialization_fencing_ref"]["canonical_asfc_schema_mutated"] = True
-    with pytest.raises(ValueError, match="canonical_asfc_schema_mutated"):
-        validate_asfc_serialization_fencing_readonly_ref(mutated_asfc_flag, asfc_schema)
-
-    drifted_schema_id = copy.deepcopy(mapping)
-    drifted_schema_id["aos_asfc_serialization_fencing_ref"]["target_schema_id"] = (
-        "https://example.invalid/drifted-asfc.schema.json"
-    )
-    with pytest.raises(ValueError, match="target_schema_id"):
-        validate_asfc_serialization_fencing_readonly_ref(drifted_schema_id, asfc_schema)
-
-    drifted_locks = copy.deepcopy(mapping)
-    drifted_locks["aos_asfc_serialization_fencing_ref"]["epistemic_locks"][
-        "CROSS_CONTRACT_SEMANTIC_CONSISTENCY"
-    ] = "ESTABLISHED"
-    with pytest.raises(ValueError, match="CROSS_CONTRACT_SEMANTIC_CONSISTENCY"):
-        validate_asfc_serialization_fencing_readonly_ref(drifted_locks, asfc_schema)
-
-    drifted_plane_map = copy.deepcopy(mapping)
-    drifted_plane_map["aos_asfc_serialization_fencing_ref"]["android17_plane_mappings"][
-        "synchronous_revocation_binding"
-    ]["source_mode"] = "SNAPSHOT_ONLY"
-    with pytest.raises(ValueError, match="SYNCHRONOUS_AUTHORITATIVE"):
-        validate_asfc_serialization_fencing_readonly_ref(drifted_plane_map, asfc_schema)
-
-    # Verifica que o CLI SPT-Txn também rejeita fail-closed sob python3 -O quando ASFC-v0.1 deriva
-    script_path = REPO_ROOT / "scripts/verify_android17_spt_txn_and_bridge.py"
-    tampered_bridge_path = tmp_path / "drifted_asfc_bridge.json"
-    tampered_bridge_path.write_text(json.dumps(drifted_schema_id), encoding="utf-8")
-
-    cli_proc = subprocess.run(
-        [
-            sys.executable,
-            "-O",
-            str(script_path),
-            "--self-test",
-            "--bridge",
-            str(tampered_bridge_path),
-            "--json",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert cli_proc.returncode == 1
-    cli_report = json.loads(cli_proc.stdout)
-    assert cli_report.get("passed") is False
-    observed_vector_codes = {
-        code
-        for vec in cli_report.get("self_test_summary", {}).get("vectors", [])
-        if vec.get("expected_valid")
-        for code in vec.get("observed_codes", [])
-    }
-    assert "AND_SPT_BRIDGE_PARITY_MISMATCH" in observed_vector_codes

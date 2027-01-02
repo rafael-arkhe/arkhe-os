@@ -47,6 +47,7 @@ REVIEW_PACKAGES_REL_PATH = Path(
 REGISTRY_MANIFEST_REL_PATH = Path(
     "docs/contracts/ARKHE-BIOMEDICAL-SCHEMA-REGISTRY-MANIFEST-v0.1.json"
 )
+POLICY_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json")
 CLI_VERIFIER_REL_PATH = Path("scripts/verify_arkhe_biomedical_contracts.py")
 EXPECTED_BIAS_DENOMINATOR_ERROR_CODES = (
     "DENOMINATOR_RECONCILIATION_FAILED",
@@ -1885,20 +1886,41 @@ def test_biomedical_registry_manifest_hashes_and_g7_lock_fail_closed(tmp_path: P
             f"drift de hash em {entry['path']}: manifesto={entry['sha256']}, disco={actual_sha}"
         )
 
-    # 3b. Confere SSOT na política (registry_manifest_ref presente, sem invariant_definitions duplicado)
-    policy_path = REPO_ROOT / "docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json"
-    policy_doc = json.loads(policy_path.read_text(encoding="utf-8"))
+    # 3b. Fail-closed se ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1.md for omitido ou adulterado
+    omitted_db_arch = copy.deepcopy(manifest_doc)
+    omitted_db_arch["manifest"]["artifacts"] = [
+        entry
+        for entry in omitted_db_arch["manifest"]["artifacts"]
+        if entry["path"] != ARCHITECTURE_DOC_REL_PATH.as_posix()
+    ]
+    assert "REGISTRY_MANIFEST_INVENTORY_DRIFT" in [
+        v.code for v in verifier.validate_registry_manifest(omitted_db_arch, REPO_ROOT)
+    ]
+
+    tampered_db_arch_hash = copy.deepcopy(manifest_doc)
+    for entry in tampered_db_arch_hash["manifest"]["artifacts"]:
+        if entry["path"] == ARCHITECTURE_DOC_REL_PATH.as_posix():
+            entry["sha256"] = "sha256:" + "0" * 64
+    assert "REGISTRY_MANIFEST_HASH_DRIFT" in [
+        v.code for v in verifier.validate_registry_manifest(tampered_db_arch_hash, REPO_ROOT)
+    ]
+
+    # 3c. Confere SSOT na política (registry_manifest_ref presente, sem invariant_definitions duplicado)
+    policy_doc = json.loads((REPO_ROOT / POLICY_REL_PATH).read_text(encoding="utf-8"))
     dep_gov = policy_doc["deployment_governance"]
     assert dep_gov.get("registry_manifest_ref") == REGISTRY_MANIFEST_REL_PATH.as_posix()
     assert "invariant_definitions" not in dep_gov
-    assert verifier.validate_evidence_policy(policy_doc, manifest_doc) == []
+    assert verifier.validate_evidence_policy(policy_doc, registry_manifest=manifest_doc) == []
 
     tampered_policy_dup = copy.deepcopy(policy_doc)
     tampered_policy_dup["deployment_governance"]["invariant_definitions"] = {
         "DEP-I03": "Redefinição divergente proibida."
     }
     assert "POLICY_DUPLICATE_INVARIANT_DEFINITIONS" in [
-        v.code for v in verifier.validate_evidence_policy(tampered_policy_dup, manifest_doc)
+        v.code
+        for v in verifier.validate_evidence_policy(
+            tampered_policy_dup, registry_manifest=manifest_doc
+        )
     ]
 
     # 4. Confere paridade dos 3 códigos semânticos no contrato JSON e no validador consumidor

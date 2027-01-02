@@ -51,7 +51,8 @@
         "blocked_extrapolation_risk_classes": [
           "UNILATERAL_SNR_OR_INSUFFICIENT_INFO_SUPPORT",
           "ADVANCED_PACKAGING_SIM_OR_BENCH_WITHOUT_THERMAL_RELIABILITY_QUAL",
-          "SPACE_RADHARD_TVAC_SIM_OR_AMBIENT_BENCH_WITHOUT_BEAM_TVAC_QUAL"
+          "SPACE_RADHARD_TVAC_SIM_OR_AMBIENT_BENCH_WITHOUT_BEAM_TVAC_QUAL",
+          "RTL_LINT_SIM_OR_SYNTHESIS_WITHOUT_POST_SILICON_QUAL"
         ],
         "mandatory_domain_controls": [
           "marginalized_info_gating_enforced",
@@ -59,7 +60,8 @@
           "saturation_detection_enabled",
           "discard_rate_by_time_window_logged",
           "packaging_thermal_cycling_warpage_and_interconnect_reliability_verified",
-          "space_radhard_tid_see_and_tvac_cycling_verified"
+          "space_radhard_tid_see_and_tvac_cycling_verified",
+          "rtl_synthesis_timing_and_post_silicon_metrology_verified"
         ]
       },
       "H02": {
@@ -119,7 +121,8 @@
           "SYNTHETIC_LOSS_BENCH_MODBUS_GATEWAY_WITHOUT_EMC_AUTH",
           "MV_CABLE_SPLICE_BENCH_ONLY_WITHOUT_FIELD_QUALIFICATION",
           "SIC_GAN_IGBT_800VDC_SIM_OR_BENCH_WITHOUT_HIPOT_AND_SWITCHING_QUAL",
-          "SPACE_RADHARD_TVAC_SIM_OR_AMBIENT_BENCH_WITHOUT_BEAM_TVAC_QUAL"
+          "SPACE_RADHARD_TVAC_SIM_OR_AMBIENT_BENCH_WITHOUT_BEAM_TVAC_QUAL",
+          "RTL_LINT_SIM_OR_SYNTHESIS_WITHOUT_POST_SILICON_QUAL"
         ],
         "mandatory_domain_controls": [
           "marginalized_info_gating_enforced",
@@ -138,7 +141,8 @@
           "vlf_vs_50hz_dac_pd_attenuation_and_compound_stress_logged",
           "mv_cable_splice_field_qualification_verified",
           "sic_gan_igbt_800vdc_hipot_switching_and_htrb_verified",
-          "space_radhard_tid_see_and_tvac_cycling_verified"
+          "space_radhard_tid_see_and_tvac_cycling_verified",
+          "rtl_synthesis_timing_and_post_silicon_metrology_verified"
         ]
       },
       "H05": {
@@ -216,6 +220,33 @@
         "h4_plus_eligible": false,
         "required_control": "space_radhard_tid_see_and_tvac_cycling_verified",
         "description": "Portão setorial Space rad-hard/TVAC: exige ensaio físico acreditado de radiação (TID/SEE) e ciclagem térmico-vácuo (TVAC) antes de H4."
+      },
+      "SG05_RTL_VERIFICATION_AND_POST_SILICON_GATE": {
+        "gate_id": "SG05_RTL_VERIFICATION_AND_POST_SILICON_GATE",
+        "sector": "RTL/Post-Silicon",
+        "extrapolation_risk_class": "RTL_LINT_SIM_OR_SYNTHESIS_WITHOUT_POST_SILICON_QUAL",
+        "affected_domains": [
+          "H01",
+          "H04"
+        ],
+        "max_maturity_state_without_qualification": "H2_COMPUTATIONAL_SIMULATION",
+        "h4_plus_eligible": false,
+        "required_control": "rtl_synthesis_timing_and_post_silicon_metrology_verified",
+        "non_equivalence_chain": "RTL_LINTED_OR_SIMULATED != SYNTHESIS_TIMING_CLEAN != POST_SILICON_VERIFIED != H4/H6",
+        "description": "Portão setorial RTL/Post-Silicon (H01/H04): impõe a cadeia de não-equivalência RTL_LINTED_OR_SIMULATED != SYNTHESIS_TIMING_CLEAN != POST_SILICON_VERIFIED != H4/H6, bloqueia promoção automática de lint/simulação RTL ou síntese para H4–H6 e exige validação pós-silício e metrologia independente acreditada ISO/IEC 17025 (separando dev-kit de bancada ESP32-S31 de qualificação industrial/H4)."
+      }
+    },
+    "bench_devkit_envelopes": {
+      "ESP32_S31_DEVKIT": {
+        "hardware_ref": "ESP32-S31",
+        "affected_domains": [
+          "H01",
+          "H04"
+        ],
+        "max_maturity_state": "H3_LAB_PROTOTYPE",
+        "h4_plus_eligible": false,
+        "industrial_qualification_equivalent": false,
+        "description": "Envelope de bancada baseado em dev-kit ESP32-S31: restrito a prototipagem e caracterização de bancada (H3_LAB_PROTOTYPE); dev-kit != qualificação industrial/H4 e nunca substitui certificação metrológica independente ISO/IEC 17025."
       }
     },
     "extrapolation_risk_locks": {
@@ -414,6 +445,22 @@
             "space_radhard_tid_see_and_tvac_cycling_verified"
           ],
           "description": "Simulação de radiação ou ensaio em bancada ambiente sem qualificação física acreditada em feixe (TID/SEE) e câmara térmico-vácuo (TVAC); bloqueada para promoção H4–H6."
+        },
+        {
+          "classification": "RTL_LINT_SIM_OR_SYNTHESIS_WITHOUT_POST_SILICON_QUAL",
+          "sectoral_gate_id": "SG05_RTL_VERIFICATION_AND_POST_SILICON_GATE",
+          "source_reference": "Sectoral Gate SG05 — RTL Verification & Post-Silicon (H01/H04)",
+          "affected_domains": [
+            "H01",
+            "H04"
+          ],
+          "max_maturity_state": "H2_COMPUTATIONAL_SIMULATION",
+          "h4_plus_eligible": false,
+          "required_controls": [
+            "rtl_synthesis_timing_and_post_silicon_metrology_verified"
+          ],
+          "non_equivalence_chain": "RTL_LINTED_OR_SIMULATED != SYNTHESIS_TIMING_CLEAN != POST_SILICON_VERIFIED != H4/H6",
+          "description": "Lint/simulação RTL ou síntese com timing limpo sem verificação pós-silício e metrologia física acreditada (RTL_LINTED_OR_SIMULATED != SYNTHESIS_TIMING_CLEAN != POST_SILICON_VERIFIED != H4/H6); bloqueada para promoção H3–H6 sem silício físico qualificado (dev-kit ESP32-S31 != qualificação industrial/H4)."
         }
       ]
     },
@@ -505,19 +552,25 @@
         },
         {
           "classification": "SEDLAKOVA_2026",
-          "description": "Referência de literatura Sedlakova 2026 sem certificação metrológica independente acreditada (bloqueada para promoção H4–H6).",
+          "citation": "Sedlakova et al., Bioengineering 2026, 13(11), 1291",
+          "description": "Referência de literatura Sedlakova 2026 (Bioengineering 2026, 13(11), 1291) sem certificação metrológica independente acreditada ISO/IEC 17025 (bloqueada para promoção H4–H6).",
           "max_maturity_state": "H3_LAB_PROTOTYPE",
           "h4_plus_eligible": false
         },
         {
           "classification": "AGORA_2026",
-          "description": "Estudo técnico/setorial Agora 2026 baseado em modelagem sistêmica sem medição física acreditada (bloqueada para promoção H3–H6).",
-          "max_maturity_state": "H2_COMPUTATIONAL_SIMULATION",
+          "aliases": [
+            "AGORA_POPESCU_2027"
+          ],
+          "citation": "Popescu & Stanescu, Sensors 2027, 27(1), 43, doi:10.3390/s0004750511",
+          "description": "Referência AGORA SDR-MCP (Popescu & Stanescu, Sensors 2027, 27(1), 43, doi:10.3390/s0004750511): protótipo laboratorial de SDR sobre HackRF One com trava passiva ALLOW_TX=False, sem certificação metrológica independente acreditada ISO/IEC 17025 (teto H3_LAB_PROTOTYPE; bloqueada para promoção H4–H6).",
+          "max_maturity_state": "H3_LAB_PROTOTYPE",
           "h4_plus_eligible": false
         },
         {
           "classification": "SENSORS_2027",
-          "description": "Referência de literatura Sensors 2027, 27(1) (sensores/vestíveis exploratórios) sem certificação metrológica independente acreditada (bloqueada para promoção H4–H6).",
+          "citation": "Sensors 2027, 27(1) — DSSAD K-City (art. 42) & AIS (art. 5)",
+          "description": "Referência de literatura Sensors 2027, 27(1) abrangendo DSSAD K-City (art. 42), AIS (art. 5) e sensores/vestíveis exploratórios sem certificação metrológica independente acreditada ISO/IEC 17025 (bloqueada para promoção H4–H6).",
           "max_maturity_state": "H3_LAB_PROTOTYPE",
           "h4_plus_eligible": false
         }
@@ -782,6 +835,9 @@
               },
               "space_radhard_tid_see_and_tvac_cycling_verified": {
                 "const": true
+              },
+              "rtl_synthesis_timing_and_post_silicon_metrology_verified": {
+                "const": true
               }
             }
           }
@@ -977,6 +1033,9 @@
               },
               "space_radhard_tid_see_and_tvac_cycling_verified": {
                 "const": true
+              },
+              "rtl_synthesis_timing_and_post_silicon_metrology_verified": {
+                "const": true
               }
             }
           }
@@ -1073,7 +1132,8 @@
               "ADVANCED_PACKAGING_SIM_OR_BENCH_WITHOUT_THERMAL_RELIABILITY_QUAL",
               "NEXTGEN_BATTERY_COIN_CELL_WITHOUT_CALORIMETRY_AND_SAFETY_QUAL",
               "SIC_GAN_IGBT_800VDC_SIM_OR_BENCH_WITHOUT_HIPOT_AND_SWITCHING_QUAL",
-              "SPACE_RADHARD_TVAC_SIM_OR_AMBIENT_BENCH_WITHOUT_BEAM_TVAC_QUAL"
+              "SPACE_RADHARD_TVAC_SIM_OR_AMBIENT_BENCH_WITHOUT_BEAM_TVAC_QUAL",
+              "RTL_LINT_SIM_OR_SYNTHESIS_WITHOUT_POST_SILICON_QUAL"
             ]
           }
         },
@@ -1129,7 +1189,7 @@
             "enum": [
               "SIMULATOR_DSE_AIG",
               "SYNTHETIC_PNL_FASTICA_WITHOUT_LEO_HIL",
-              "AGORA_2026"
+              "RTL_LINT_SIM_OR_SYNTHESIS_WITHOUT_POST_SILICON_QUAL"
             ]
           }
         },
@@ -1268,6 +1328,7 @@
         "NEXTGEN_BATTERY_COIN_CELL_WITHOUT_CALORIMETRY_AND_SAFETY_QUAL",
         "SIC_GAN_IGBT_800VDC_SIM_OR_BENCH_WITHOUT_HIPOT_AND_SWITCHING_QUAL",
         "SPACE_RADHARD_TVAC_SIM_OR_AMBIENT_BENCH_WITHOUT_BEAM_TVAC_QUAL",
+        "RTL_LINT_SIM_OR_SYNTHESIS_WITHOUT_POST_SILICON_QUAL",
         "ACCREDITED_PHYSICAL_MEASUREMENT",
         "INDEPENDENT_METROLOGY_REPORT",
         "PILOT_LOT_QUALIFICATION_DATA",
@@ -1566,7 +1627,8 @@
         "packaging_thermal_cycling_warpage_and_interconnect_reliability_verified",
         "nextgen_battery_full_cell_calorimetry_and_abuse_safety_verified",
         "sic_gan_igbt_800vdc_hipot_switching_and_htrb_verified",
-        "space_radhard_tid_see_and_tvac_cycling_verified"
+        "space_radhard_tid_see_and_tvac_cycling_verified",
+        "rtl_synthesis_timing_and_post_silicon_metrology_verified"
       ],
       "properties": {
         "marginalized_info_gating_enforced": {
@@ -1669,6 +1731,10 @@
         "space_radhard_tid_see_and_tvac_cycling_verified": {
           "type": "boolean",
           "description": "Portão setorial SG04 (Space rad-hard/TVAC): exige ensaio físico acreditado em feixe de radiação (TID/SEE) e ciclagem térmico-vácuo TVAC (obrigatório true em H01/H04/H05)."
+        },
+        "rtl_synthesis_timing_and_post_silicon_metrology_verified": {
+          "type": "boolean",
+          "description": "Portão setorial SG05 (RTL/Post-Silicon): exige validação pós-silício e metrologia independente acreditada ISO/IEC 17025 (RTL_LINTED_OR_SIMULATED != SYNTHESIS_TIMING_CLEAN != POST_SILICON_VERIFIED != H4/H6; obrigatório true em H01/H04)."
         }
       }
     },

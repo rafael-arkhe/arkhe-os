@@ -94,7 +94,7 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
         self.assertTrue(summary["baseline_verified"])
         self.assertEqual(summary["cases_failed"], 0)
         self.assertEqual(summary["cases_passed"], summary["cases_total"])
-        self.assertGreaterEqual(summary["cases_total"], 15)
+        self.assertGreaterEqual(summary["cases_total"], 22)
 
         cases_by_name = {entry["case"]: entry for entry in summary["cases"]}
         for sectoral_case in (
@@ -102,6 +102,7 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
             "sectoral_gate_sg02_nextgen_battery_relaxation",
             "sectoral_gate_sg03_sic_gan_igbt_800vdc_relaxation",
             "sectoral_gate_sg04_space_radhard_tvac_drift",
+            "sectoral_gate_sg05_rtl_post_silicon_relaxation",
         ):
             self.assertIn(sectoral_case, cases_by_name)
             self.assertTrue(cases_by_name[sectoral_case]["rejected_fail_closed"])
@@ -109,6 +110,15 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
                 cases_by_name[sectoral_case]["expected_code"],
                 "SECTORAL_H4_GATE_VIOLATION",
             )
+
+        self.assertIn("literature_ref_agora_2026_factual_drift", cases_by_name)
+        self.assertTrue(
+            cases_by_name["literature_ref_agora_2026_factual_drift"]["rejected_fail_closed"]
+        )
+        self.assertEqual(
+            cases_by_name["literature_ref_agora_2026_factual_drift"]["expected_code"],
+            verifier.VIOLATION_LITERATURE_FACTUAL_DRIFT,
+        )
 
     def test_partner_package_digest_description_uses_hardware_c14n_profile(self) -> None:
         partner_path = REPO_ROOT / verifier.PARTNER_PACKAGE_SCHEMA_REL

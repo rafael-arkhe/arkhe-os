@@ -261,7 +261,7 @@
     {
       "id": "DEP-T03",
       "name": "Deriva de Hash ou Adulteração de Artefato em Disco",
-      "description": "Divergência entre os bytes reais de qualquer artefato docs/contracts/ARKHE-BIOMEDICAL-* em disco e o digest sha256: publicado no manifesto.",
+      "description": "Divergência entre os bytes reais de qualquer artefato docs/contracts/ARKHE-BIOMEDICAL-* ou docs/contracts/ARKHE-DIGITAL-BIOMARKERS-* em disco e o digest sha256: publicado no manifesto.",
       "mitigated_by_invariants": [
         "DEP-I03"
       ],

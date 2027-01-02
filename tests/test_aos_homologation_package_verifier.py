@@ -1251,13 +1251,39 @@ def test_asfc_contract_verifier_cli_deterministic_and_ci_wired() -> None:
     _require(schema_summary["formalization_properties_count"] == 5, "esperadas 5 propriedades")
     _require(schema_summary["scenarios_count"] == 20, "esperados 20 cenários ASFC-41..60")
     _require(schema_summary["gate_g0_refs_count"] == 3, "esperadas 3 referências Gate G0")
+    _require(
+        schema_summary.get("ucf_boundary_refs_count") == 1,
+        "esperada 1 referência somente-leitura de fronteira UCF (AOS-INTENT-001)",
+    )
 
     self_test_summary = payload["self_test_summary"]
     _require(
-        self_test_summary["total_cases"] >= 20
+        self_test_summary["total_cases"] >= 26
         and self_test_summary["passed_cases"] == self_test_summary["total_cases"],
         f"resumo de self-test inválido: {self_test_summary!r}",
     )
+
+    asfc_cases_by_id = {item["case_id"]: item for item in self_test_summary["cases"]}
+    expected_ucf_boundary_cases = {
+        "negative_ucf_boundary_missing": "UCF_BOUNDARY_REFS_MISMATCH",
+        "negative_ucf_boundary_mutable_relation": "UCF_BOUNDARY_REF_INVALID",
+        "negative_ucf_boundary_missing_ucf_i32": "UCF_BOUNDARY_INVARIANTS_MISMATCH",
+        "negative_ucf_boundary_forged_schema_id": "UCF_BOUNDARY_REF_INVALID",
+        "negative_schema_missing_ucf_boundary": "UCF_BOUNDARY_REFS_MISMATCH",
+        "negative_schema_tampered_ucf_invariants": "UCF_BOUNDARY_INVARIANTS_MISMATCH",
+        "negative_schema_optional_ucf_boundary_ref": "UCF_BOUNDARY_REQUIRED_MISSING",
+    }
+    for case_id, expected_code in expected_ucf_boundary_cases.items():
+        _require(
+            case_id in asfc_cases_by_id,
+            f"caso negativo obrigatório de ucf_boundary_contracts_readonly ausente no --self-test: {case_id!r}",
+        )
+        entry = asfc_cases_by_id[case_id]
+        _require(entry["passed"] is True, f"caso {case_id!r} não passou no --self-test: {entry!r}")
+        _require(
+            entry["expected_code"] == expected_code and expected_code in entry["observed_codes"],
+            f"caso {case_id!r} deve falhar com {expected_code!r}: {entry!r}",
+        )
 
     workflow_text = WORKFLOW_PATH.read_text(encoding="utf-8")
     _require(

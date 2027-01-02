@@ -618,4 +618,3 @@ def test_consumer_rejects_trailing_newline_in_identifier_and_hex64() -> None:
     assert is_hex64(valid_hex64) is True
     assert HEX64_RE.match(valid_hex64 + "\n") is None
     assert is_hex64(valid_hex64 + "\n") is False
-

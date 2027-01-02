@@ -16,16 +16,37 @@ from __future__ import annotations
 import copy
 import hashlib
 import hmac
+import importlib.util
 import json
 import re
-from datetime import datetime
+import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
-from jsonschema import Draft202012Validator, FormatChecker
+from jsonschema import Draft202012Validator
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+VERIFIER_CLI_PATH = REPO_ROOT / "tools/scripts/verify_arkhe_linux_contracts.py"
+
+
+def _load_arkhe_linux_verifier_module() -> Any:
+    """Importa dinamicamente o SSOT `tools/scripts/verify_arkhe_linux_contracts.py`."""
+    existing = sys.modules.get("verify_arkhe_linux_contracts")
+    if existing is not None:
+        return existing
+    spec = importlib.util.spec_from_file_location("verify_arkhe_linux_contracts", VERIFIER_CLI_PATH)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"FAIL_CLOSED: não foi possível carregar {VERIFIER_CLI_PATH}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["verify_arkhe_linux_contracts"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+_ARKHE_LINUX_VERIFIER = _load_arkhe_linux_verifier_module()
+_is_valid_sha256_hex = _ARKHE_LINUX_VERIFIER._is_valid_sha256_hex
+_build_utc_format_checker = _ARKHE_LINUX_VERIFIER._build_utc_format_checker
 RIM_CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md")
 RIM_SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-LINUX-BOOT-RIM-v0.1.schema.json")
 PCR_PROFILE_REL_PATH = Path("docs/contracts/ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1.md")
@@ -183,7 +204,6 @@ FORBIDDEN_PREMATURE_CLAIMS: tuple[str, ...] = (
     "INSTALLER=GENERATED",
 )
 
-_HEX_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _SYNTHETIC_AK_SECRET = b"synthetic-test-only-arkhe-attestation-ak-key-material"
 
 
@@ -361,10 +381,6 @@ def validate_pcr_profile_contract_on_disk(repo_root: Path = REPO_ROOT) -> None:
 
 def _sha256_hex(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-def _is_valid_sha256_hex(value: Any) -> bool:
-    return isinstance(value, str) and bool(_HEX_SHA256_RE.match(value))
 
 
 def _compute_composite_pcr_digest(pcr_map: dict[int, str]) -> str:
@@ -1058,16 +1074,7 @@ def _build_rim_json_schema_validator(repo_root: Path = REPO_ROOT) -> Draft202012
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
     Draft202012Validator.check_schema(schema)
 
-    checker = FormatChecker()
-
-    @checker.checks("date-time", ValueError)
-    def _check_rfc3339_utc(value: object) -> bool:
-        if not isinstance(value, str) or not value.endswith("Z"):
-            return False
-        datetime.fromisoformat(value.replace("Z", "+00:00"))
-        return True
-
-    return Draft202012Validator(schema, format_checker=checker)
+    return Draft202012Validator(schema, format_checker=_build_utc_format_checker())
 
 
 def _build_valid_rim_schema_payload(
@@ -1328,3 +1335,38 @@ def test_rim_four_boot_artifacts_pcr_profile_parity_and_fail_closed_verdict() ->
         verdict = evaluate_boot_rim_state(evidence, rim, expected_nonce_hex=nonce_hex)
         assert verdict == "INDETERMINATE"
         assert verdict != "VERIFIED_WITHIN_SCOPE"
+
+
+def test_boot_rim_helpers_delegate_to_ssot_and_reject_trailing_newline() -> None:
+    """Garante delegação direta ao SSOT e rejeição fail-closed de `\\n` final."""
+    assert _is_valid_sha256_hex is _ARKHE_LINUX_VERIFIER._is_valid_sha256_hex
+    assert _build_utc_format_checker is _ARKHE_LINUX_VERIFIER._build_utc_format_checker
+
+    valid_digest = "a" * 64
+    assert _is_valid_sha256_hex(valid_digest) is True
+    assert _is_valid_sha256_hex(f"{valid_digest}\n") is False
+
+    evidence, rim, nonce_hex = _build_synthetic_valid_bundle()
+    evidence["event_log"][0]["digest_sha256"] = f"{evidence['event_log'][0]['digest_sha256']}\n"
+    status, pcrs = replay_tpm2_event_log_sha256(evidence["event_log"])
+    assert status == "REJECTED"
+    assert pcrs == {}
+    assert evaluate_boot_rim_state(evidence, rim, expected_nonce_hex=nonce_hex) == "REJECTED"
+
+    validator = _build_rim_json_schema_validator()
+    payload = _build_valid_rim_schema_payload()
+    payload["validity_window"]["issued_at_utc"] = f"{payload['validity_window']['issued_at_utc']}\n"
+    assert not validator.is_valid(payload)
+
+
+@pytest.mark.parametrize(
+    "invalid_digest",
+    [
+        "a" * 64 + "\n",
+        "a" * 64 + "\r\n",
+    ],
+)
+def test_sha256_hex_validator_rejects_trailing_newlines(invalid_digest: str) -> None:
+    """Rejeita digests SHA-256 hex com quebra de linha final (\\n ou \\r\\n)."""
+    assert _is_valid_sha256_hex("a" * 64)
+    assert not _is_valid_sha256_hex(invalid_digest)

@@ -99,7 +99,7 @@ FORBIDDEN_DEVICE_SOC_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
     for name in FORBIDDEN_DEVICE_SOC_NAMES
 )
 
-SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+SHA256_HEX_RE = re.compile(r"\A[0-9a-f]{64}\Z", re.ASCII)
 ZERO_SHA256 = "0" * 64
 VALID_SHA256_SAMPLE = "a3f5c8e1d9b204765123456789abcdef0123456789abcdef0123456789abcdef"
 

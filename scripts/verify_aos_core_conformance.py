@@ -2294,9 +2294,9 @@ def verify_polyglot_pl_t001_to_t016_matrix(repo_root: Path) -> dict[str, Any]:
         decode_polyglot_cbor(bytes.fromhex("fb3ff0000000000000"), nfc_engine)
 
     def run_t004() -> None:
-        # Limitação residual explícita (APL-B04 permanece OPEN_BLOCKING): Python (Ucd18NfcEngine)
-        # e Rust (unicode-normalization 0.1.26) validam 100% da tabela UCD 18.0.0, mas APL-B04 não
-        # é encerrado integralmente enquanto o verificador Go não integrar o motor UCD 18.0.0 completo.
+        # Status de paridade UCD 18.0.0 (APL-B04 permanece OPEN_BLOCKING até fechamento formal de Fase 0):
+        # Python (Ucd18NfcEngine), Rust (unicode-normalization 0.1.26) e o verificador Go (norm 15.0.0 +
+        # overlay UCD 18.0.0 integrado em arkhe-chain#4229) validam 100% da tabela UCD 18.0.0.
         _expect_conformance_code(
             lambda: decode_polyglot_cbor(bytes.fromhex("63fffe80"), nfc_engine),
             "ERR_CBOR_INVALID_UTF8",

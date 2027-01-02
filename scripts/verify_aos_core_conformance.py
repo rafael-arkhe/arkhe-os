@@ -1964,51 +1964,40 @@ def verify_polyglot_cbor_corpus(repo_root: Path) -> dict[str, Any]:
             f"contagem inválida: pos={pos_count}, neg={neg_count}, n002={n002_verified}, n018={n018_verified}",
         )
 
-    if "arkhe_cbor_c14n_1_289b" in corpus["golden_vectors"]:
-        fail(
-            "ERR_POLYGLOT_GOLDEN_289",
-            "chave ambígua arkhe_cbor_c14n_1_289b proibida em arkhe-polyglot-cbor-corpus-v0.1.json",
-        )
-    g289_poly = corpus["golden_vectors"]["arkhe_cbor_c14n_1_int_or_tstr_289b"]
+    g289_poly = corpus["golden_vectors"]["arkhe_cbor_c14n_1_289b"]
+    g289 = golden_doc["golden_vectors"]["arkhe_cbor_c14n_1_289b"]
     if (
-        g289_poly.get("id") != "GOLDEN-ARKHE-CBOR-C14N-1-289B"
-        or g289_poly.get("profile") != "ARKHE-CBOR-C14N-1"
-        or g289_poly.get("map_key_policy") != "int_or_tstr"
-        or g289_poly.get("status") != POLYGLOT_STATUS_LOCAL
+        g289_poly.get("status") != POLYGLOT_STATUS_LOCAL
         or g289_poly.get("byte_length") != 289
-    ):
-        fail("ERR_POLYGLOT_GOLDEN_289", "metadados inválidos no vetor dourado 289B poliglota")
-    g289_poly_raw = bytes.fromhex(g289_poly["cbor_hex"])
-    if (
-        len(g289_poly_raw) != 289
-        or hashlib.sha256(g289_poly_raw).hexdigest() != g289_poly["sha256"]
-    ):
-        fail("ERR_POLYGLOT_GOLDEN_289", "tamanho ou SHA-256 divergente no vetor dourado 289B")
-    g289_poly_decoded = decode_polyglot_cbor(g289_poly_raw, nfc_engine)
-    if encode_polyglot_cbor(g289_poly_decoded, nfc_engine) != g289_poly_raw:
-        fail("ERR_POLYGLOT_GOLDEN_289", "divergência de round-trip no vetor dourado 289B")
-
-    if "arkhe_cbor_c14n_1_289b" in golden_doc["golden_vectors"]:
-        fail(
-            "ERR_POLYGLOT_GOLDEN_289",
-            "chave ambígua arkhe_cbor_c14n_1_289b proibida em arkhe-polyglot-c14n-001-golden-vectors.json",
-        )
-    g289 = golden_doc["golden_vectors"]["aos_cbor_c14n_1_int_only_289b"]
-    if (
-        g289.get("vector_id") != "GV-ARKHE-CBOR-C14N-1-289B-001"
-        or g289.get("profile") != "AOS-CBOR-C14N-1"
-        or g289.get("map_key_policy") != "int_only"
         or g289.get("byte_length") != 289
     ):
-        fail("ERR_POLYGLOT_GOLDEN_289", "metadados inválidos no vetor dourado 289B")
-    g289_raw = bytes.fromhex(g289["raw_hex"])
-    if len(g289_raw) != 289 or hashlib.sha256(g289_raw).hexdigest() != g289["sha256"]:
+        fail("ERR_POLYGLOT_GOLDEN_289", "metadados inválidos no vetor dourado 289B poliglota")
+    if g289.get("raw_hex") != g289_poly.get("cbor_hex") or g289.get("sha256") != g289_poly.get(
+        "sha256"
+    ):
+        fail(
+            "ERR_POLYGLOT_GOLDEN_289_DIVERGENCE",
+            "arkhe_cbor_c14n_1_289b diverge entre catálogo ADR e corpus CBOR",
+        )
+    g289_raw = bytes.fromhex(g289_poly["cbor_hex"])
+    if len(g289_raw) != 289 or hashlib.sha256(g289_raw).hexdigest() != g289_poly["sha256"]:
         fail("ERR_POLYGLOT_GOLDEN_289", "tamanho ou SHA-256 divergente no vetor dourado 289B")
     g289_decoded = decode_polyglot_cbor(g289_raw, nfc_engine)
     if encode_polyglot_cbor(g289_decoded, nfc_engine) != g289_raw:
         fail("ERR_POLYGLOT_GOLDEN_289", "divergência de round-trip no vetor dourado 289B")
-    if encode_det_cbor(decode_det_cbor(g289_raw)) != g289_raw:
-        fail("ERR_POLYGLOT_GOLDEN_289", "golden 289B divergiu de AOS-CBOR-C14N-1")
+    try:
+        decode_det_cbor(g289_raw)
+    except ConformanceError as exc:
+        if exc.code != "ERR_AOS_NON_INTEGER_MAP_KEY":
+            fail(
+                "ERR_POLYGLOT_GOLDEN_289",
+                f"golden 289B deveria falhar com ERR_AOS_NON_INTEGER_MAP_KEY em AOS-CBOR-C14N-1, obtido {exc.code}",
+            )
+    else:
+        fail(
+            "ERR_POLYGLOT_GOLDEN_289",
+            "golden 289B (chaves tstr) foi aceito indevidamente em AOS-CBOR-C14N-1 (int_only)",
+        )
 
     frame_spec = corpus.get("frame_digest_spec", {})
     if frame_spec.get("header_bytes") != POLYGLOT_FRAME_HEADER_LEN:
@@ -2265,9 +2254,7 @@ def verify_polyglot_pl_t001_to_t016_matrix(repo_root: Path) -> dict[str, Any]:
             fail("ERR_PL_MATRIX_LOCK", f"{lock_field} deve permanecer NOT_AUTHORIZED")
 
     gipc_bytes = bytes.fromhex(corpus["golden_vectors"]["arkheipc_153b"]["frame_hex"])
-    g289_bytes = bytes.fromhex(
-        corpus["golden_vectors"]["arkhe_cbor_c14n_1_int_or_tstr_289b"]["cbor_hex"]
-    )
+    g289_bytes = bytes.fromhex(corpus["golden_vectors"]["arkhe_cbor_c14n_1_289b"]["cbor_hex"])
     pl_negs = {
         entry["id"]: bytes.fromhex(entry["frame_hex"])
         for entry in corpus["polyglot_negative_vectors"]

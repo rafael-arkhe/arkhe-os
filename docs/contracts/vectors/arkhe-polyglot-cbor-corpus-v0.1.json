@@ -250,14 +250,11 @@
     }
   ],
   "golden_vectors": {
-    "arkhe_cbor_c14n_1_int_or_tstr_289b": {
+    "arkhe_cbor_c14n_1_289b": {
       "id": "GOLDEN-ARKHE-CBOR-C14N-1-289B",
       "profile": "ARKHE-CBOR-C14N-1",
       "map_key_policy": "int_or_tstr",
       "aos_subset_expected_error": "ERR_CBOR_NON_INTEGER_MAP_KEY",
-      "companion_aos_int_only_289b_key": "aos_cbor_c14n_1_int_only_289b",
-      "companion_aos_int_only_289b_vector_id": "GV-ARKHE-CBOR-C14N-1-289B-001",
-      "companion_aos_int_only_289b_sha256": "644ca4e8f0b91efa53e2f14f89a414f4e327eef6707f6b775fb04526aea53015",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Vetor dourado canonico ARKHE-CBOR-C14N-1 (int_or_tstr) de exatamente 289 bytes com chaves tstr NFC, sonda Unicode 18.0.0, id128, digest256 e mapa interno com chaves inteiras (rejeitado em AOS-CBOR-C14N-1 com ERR_CBOR_NON_INTEGER_MAP_KEY).",
       "byte_length": 289,

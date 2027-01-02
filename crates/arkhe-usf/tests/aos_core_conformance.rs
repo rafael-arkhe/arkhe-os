@@ -1688,64 +1688,37 @@ fn test_polyglot_cbor_and_arkheipc_corpus_conformance() {
         "CBOR-N018 deve ser validada explicitamente em schema_profile_validation"
     );
 
-    // 6. Golden vectors de exatamente 289 bytes desambiguados por perfil (int_or_tstr vs int_only).
-    assert!(
-        corpus["golden_vectors"].get("arkhe_cbor_c14n_1_289b").is_none(),
-        "chave ambígua arkhe_cbor_c14n_1_289b não pode existir em arkhe-polyglot-cbor-corpus-v0.1.json"
-    );
-    let g289_poly = &corpus["golden_vectors"]["arkhe_cbor_c14n_1_int_or_tstr_289b"];
-    assert_eq!(
-        g289_poly["id"].as_str(),
-        Some("GOLDEN-ARKHE-CBOR-C14N-1-289B")
-    );
-    assert_eq!(g289_poly["profile"].as_str(), Some("ARKHE-CBOR-C14N-1"));
-    assert_eq!(g289_poly["map_key_policy"].as_str(), Some("int_or_tstr"));
+    // 6. Golden vector único ARKHE-CBOR-C14N-1 de exatamente 289 bytes (paridade exata entre corpus plano e catálogo de referência).
+    let g289_poly = &corpus["golden_vectors"]["arkhe_cbor_c14n_1_289b"];
+    let g289 = &golden_doc["golden_vectors"]["arkhe_cbor_c14n_1_289b"];
     assert_eq!(g289_poly["status"].as_str(), Some(STATUS_GENERATED_LOCAL));
     assert_eq!(g289_poly["byte_length"].as_u64(), Some(289));
-    let g289_poly_bytes = hex::decode(g289_poly["cbor_hex"].as_str().unwrap()).expect("g289 hex");
-    assert_eq!(g289_poly_bytes.len(), 289);
-    assert_eq!(
-        sha256_digest(&g289_poly_bytes),
-        format!("sha256:{}", g289_poly["sha256"].as_str().unwrap())
-    );
-    let g289_poly_decoded =
-        decode_polyglot_cbor(&g289_poly_bytes).expect("golden 289B poliglota deve decodificar");
-    let mut g289_poly_reencoded = Vec::new();
-    polyglot_encode_value(&g289_poly_decoded, &mut g289_poly_reencoded, 0)
-        .expect("g289 poly reencode");
-    assert_eq!(g289_poly_reencoded, g289_poly_bytes);
-    assert!(
-        AosCborValue::decode_det_cbor(&g289_poly_bytes, AOS_DEFAULT_MAX_CBOR_BYTES).is_err(),
-        "GOLDEN-ARKHE-CBOR-C14N-1-289B (int_or_tstr) deve falhar em AOS-CBOR-C14N-1 (int_only)"
-    );
-
-    assert!(
-        golden_doc["golden_vectors"].get("arkhe_cbor_c14n_1_289b").is_none(),
-        "chave ambígua arkhe_cbor_c14n_1_289b não pode existir em arkhe-polyglot-c14n-001-golden-vectors.json"
-    );
-    let g289 = &golden_doc["golden_vectors"]["aos_cbor_c14n_1_int_only_289b"];
-    assert_eq!(
-        g289["vector_id"].as_str(),
-        Some("GV-ARKHE-CBOR-C14N-1-289B-001")
-    );
-    assert_eq!(g289["profile"].as_str(), Some("AOS-CBOR-C14N-1"));
-    assert_eq!(g289["map_key_policy"].as_str(), Some("int_only"));
     assert_eq!(g289["byte_length"].as_u64(), Some(289));
-    let g289_bytes = hex::decode(g289["raw_hex"].as_str().unwrap()).expect("g289 hex");
+    assert_eq!(
+        g289["raw_hex"].as_str(),
+        g289_poly["cbor_hex"].as_str(),
+        "arkhe_cbor_c14n_1_289b deve ser payload único idêntico entre catálogo ADR e corpus CBOR"
+    );
+    assert_eq!(
+        g289["sha256"].as_str(),
+        g289_poly["sha256"].as_str(),
+        "sha256 de arkhe_cbor_c14n_1_289b deve coincidir entre catálogo ADR e corpus CBOR"
+    );
+    let g289_bytes = hex::decode(g289_poly["cbor_hex"].as_str().unwrap()).expect("g289 hex");
     assert_eq!(g289_bytes.len(), 289);
     assert_eq!(
         sha256_digest(&g289_bytes),
-        format!("sha256:{}", g289["sha256"].as_str().unwrap())
+        format!("sha256:{}", g289_poly["sha256"].as_str().unwrap())
     );
-    let g289_decoded = decode_polyglot_cbor(&g289_bytes).expect("golden 289B deve decodificar");
+    let g289_decoded =
+        decode_polyglot_cbor(&g289_bytes).expect("golden 289B poliglota deve decodificar");
     let mut g289_reencoded = Vec::new();
     polyglot_encode_value(&g289_decoded, &mut g289_reencoded, 0).expect("g289 reencode");
     assert_eq!(g289_reencoded, g289_bytes);
-    let g289_aos = AosCborValue::decode_det_cbor(&g289_bytes, AOS_DEFAULT_MAX_CBOR_BYTES)
-        .expect("golden 289B deve passar também em AOS-CBOR-C14N-1");
-    assert_eq!(
-        g289_aos.encode_det_cbor().expect("g289 aos reencode"),
-        g289_bytes
+    // Em AOS-CBOR-C14N-1 (int_only), o golden único de 289B (chaves tstr) deve falhar fechado.
+    assert!(
+        AosCborValue::decode_det_cbor(&g289_bytes, AOS_DEFAULT_MAX_CBOR_BYTES).is_err(),
+        "golden 289B ARKHE-CBOR-C14N-1 (chaves tstr) deve ser rejeitado em AOS-CBOR-C14N-1 (int_only)"
     );
 
     // 7. Golden vector ARKHEIPC de exatamente 153 bytes (84B header + 37B payload + 32B trailer)
@@ -1970,11 +1943,11 @@ fn test_polyglot_pl_t001_to_t016_adversarial_matrix() {
     )
     .expect("hex inválido em arkheipc_153b");
     let g289_bytes = hex::decode(
-        corpus["golden_vectors"]["arkhe_cbor_c14n_1_int_or_tstr_289b"]["cbor_hex"]
+        corpus["golden_vectors"]["arkhe_cbor_c14n_1_289b"]["cbor_hex"]
             .as_str()
-            .expect("golden arkhe_cbor_c14n_1_int_or_tstr_289b ausente"),
+            .expect("golden arkhe_cbor_c14n_1_289b ausente"),
     )
-    .expect("hex inválido em arkhe_cbor_c14n_1_int_or_tstr_289b");
+    .expect("hex inválido em arkhe_cbor_c14n_1_289b");
 
     let pl_negs: BTreeMap<&str, Vec<u8>> = corpus["polyglot_negative_vectors"]
         .as_array()

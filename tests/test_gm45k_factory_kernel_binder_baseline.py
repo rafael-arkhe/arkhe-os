@@ -730,6 +730,82 @@ def test_gm45k_readonly_validator_rejects_schema_tampering_and_phase1_lock_drift
     assert any("GM-I05" in err for err in json.loads(proc_lock.stdout)["errors"])
 
 
+def test_gm45k_readonly_validator_rejects_duplicate_json_keys_and_non_ascii_control_commands(
+    tmp_path: Path,
+) -> None:
+    """Teste consumidor fail-closed: rejeita chaves JSON duplicadas, NaN/Infinity e controle/Unicode em comandos."""
+    base = _make_valid_gm45k_readonly_bundle(full_closure=False)
+
+    # 1. Chaves JSON duplicadas no pacote (shadowing de bootloader_state.unlocked)
+    raw_valid = json.dumps(base)
+    raw_duplicate = raw_valid.replace(
+        '"unlocked": "no"',
+        '"unlocked": "yes", "unlocked": "no"',
+        1,
+    )
+    assert raw_duplicate != raw_valid
+    dup_path = tmp_path / "duplicate_key_bundle.json"
+    dup_path.write_text(raw_duplicate, encoding="utf-8")
+
+    proc_dup = _run_gm45k_validator_cli(dup_path, repo_root=REPO_ROOT)
+    assert proc_dup.returncode == 1, proc_dup.stdout + proc_dup.stderr
+    report_dup = json.loads(proc_dup.stdout)
+    assert report_dup["valid"] is False
+    assert any("duplicada" in err for err in report_dup["errors"])
+    assert all(
+        report_dup["gm_close_status"][f"GM-CLOSE-0{i}"]["status"] == "BLOCKED" for i in range(1, 5)
+    )
+
+    # 2. Constante numérica não finita (NaN) no JSON
+    raw_nan = raw_valid.replace('"current-slot": "a"', '"current-slot": NaN', 1)
+    assert raw_nan != raw_valid
+    nan_path = tmp_path / "nan_constant_bundle.json"
+    nan_path.write_text(raw_nan, encoding="utf-8")
+
+    proc_nan = _run_gm45k_validator_cli(nan_path, repo_root=REPO_ROOT)
+    assert proc_nan.returncode == 1, proc_nan.stdout + proc_nan.stderr
+    report_nan = json.loads(proc_nan.stdout)
+    assert report_nan["valid"] is False
+    assert any("não finita" in err for err in report_nan["errors"])
+
+    # 3. Caracteres de controle ASCII (\t, \x0b, \x0c, \x00, \x7f) e espaços Unicode não-ASCII
+    adversarial_commands = (
+        "adb\tshell uname -a",
+        "adb\x0bshell uname -a",
+        "adb\x0cshell uname -a",
+        "adb\x00shell uname -a",
+        "adb\x7fshell uname -a",
+        "adb\u00a0shell uname -a",
+        "adb\u2000shell uname -a",
+        "adb\u200bshell uname -a",
+    )
+    for idx, bad_cmd in enumerate(adversarial_commands):
+        ws_payload = copy.deepcopy(base)
+        ws_payload["commands_executed"].append(bad_cmd)
+        ws_path = tmp_path / f"adversarial_ws_cmd_{idx}.json"
+        ws_path.write_text(json.dumps(ws_payload), encoding="utf-8")
+
+        proc_ws = _run_gm45k_validator_cli(ws_path, repo_root=REPO_ROOT)
+        assert proc_ws.returncode == 1, f"esperada rejeição fail-closed para comando {bad_cmd!r}"
+        report_ws = json.loads(proc_ws.stdout)
+        assert report_ws["valid"] is False
+        assert any("GM-I04" in err for err in report_ws["errors"])
+        assert all(
+            report_ws["gm_close_status"][f"GM-CLOSE-0{i}"]["status"] == "BLOCKED"
+            for i in range(1, 5)
+        )
+
+    # 4. Quebra de linha final em digest/commit bloqueada por âncora \A...\Z com re.ASCII
+    trailing_nl_payload = copy.deepcopy(base)
+    trailing_nl_payload["digests_sha256"]["proc_version.txt"] = ("4" * 64) + "\n"
+    trailing_nl_path = tmp_path / "trailing_nl_digest.json"
+    trailing_nl_path.write_text(json.dumps(trailing_nl_payload), encoding="utf-8")
+
+    proc_nl = _run_gm45k_validator_cli(trailing_nl_path, repo_root=REPO_ROOT)
+    assert proc_nl.returncode == 1, proc_nl.stdout + proc_nl.stderr
+    assert json.loads(proc_nl.stdout)["valid"] is False
+
+
 def test_gm45k_readonly_validator_cli_self_test_under_python_optimized(tmp_path: Path) -> None:
     """Executa `python3 -O scripts/verify_gm45k_readonly_inventory.py --self-test --json` via subprocess."""
     cmd = [
@@ -760,6 +836,8 @@ def test_gm45k_readonly_validator_cli_self_test_under_python_optimized(tmp_path:
         "reject_forbidden_fastboot_flashing_unlock",
         "reject_forbidden_fastboot_flash",
         "reject_undue_kmi_android17_deduction_gm_i02",
+        "reject_duplicate_json_key_and_non_finite_constant",
+        "reject_control_and_non_ascii_whitespace_commands",
     )
     for vector_name in expected_vectors:
         assert vector_name in checks_by_name, (

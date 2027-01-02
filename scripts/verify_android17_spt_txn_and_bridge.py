@@ -70,8 +70,8 @@ AOS_BRIDGE_MUTATION_POLICY = "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS"
 PQC_CUTOFF_DATE = "2028-01-01"
 PQC_ED25519_DEPRECATED_UNTIL = "2027-12-31"
 PQC_CUTOFF_DATE_OBJ = datetime.date(2028, 1, 1)
-ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-OPAQUE_HANDLE_RE = re.compile(r"^spt-opaque:[0-9a-f]{32,128}$")
+ISO_DATE_RE = re.compile(r"\A\d{4}-\d{2}-\d{2}\Z", re.ASCII)
+OPAQUE_HANDLE_RE = re.compile(r"\Aspt-opaque:[0-9a-f]{32,128}\Z", re.ASCII)
 
 EXPECTED_STATUS_LOCKS: dict[str, str] = {
     "SPT_TXN_BINDING": "PROPOSED",
@@ -1052,6 +1052,39 @@ def _validate_payload_semantics(
                     )
                 )
 
+    # 5. Rejeição fail-closed de arguments_digest degenerado (all-zero), nonce all-zero e
+    #    contradição semântica decision == "ALLOW" com denial_reason não nulo
+    arguments_digest = payload.get("arguments_digest")
+    if isinstance(arguments_digest, str) and arguments_digest.lower() == f"sha256:{'0' * 64}":
+        violations.append(
+            SptTxnViolation(
+                AND_SPT_SCHEMA_ERROR,
+                "/arguments_digest",
+                "arguments_digest degenerado (all-zero SHA-256) proibido (fail-closed)",
+            )
+        )
+
+    nonce = payload.get("nonce")
+    if isinstance(nonce, str) and bool(nonce) and set(nonce) == {"0"}:
+        violations.append(
+            SptTxnViolation(
+                AND_SPT_SCHEMA_ERROR,
+                "/nonce",
+                "nonce degenerado composto exclusivamente por zeros proibido (fail-closed)",
+            )
+        )
+
+    decision = payload.get("decision")
+    denial_reason = payload.get("denial_reason")
+    if decision == "ALLOW" and denial_reason is not None:
+        violations.append(
+            SptTxnViolation(
+                AND_SPT_SCHEMA_ERROR,
+                "/denial_reason",
+                "contradição semântica proibida: decision == 'ALLOW' exige denial_reason == null",
+            )
+        )
+
 
 def verify_payload_dict(
     payload: dict[str, Any],
@@ -1280,7 +1313,7 @@ def run_self_test(
     bridge_path: Path | None = None,
     repo_root: Path = REPO_ROOT_DEFAULT,
 ) -> SptTxnVerificationResult:
-    """Executa >= 10 vetores determinísticos offline (2 positivos pré/pós-corte + 9 negativos)."""
+    """Executa >= 10 vetores determinísticos offline (2 positivos pré/pós-corte + 12 negativos)."""
     spt_path, br_path, auth_path, pqc_path = _resolve_paths(
         schema_path=schema_path,
         bridge_path=bridge_path,
@@ -1489,6 +1522,49 @@ def run_self_test(
             expected_codes=(AND_SPT_BRIDGE_PARITY_MISMATCH,),
             observed_valid=n9_ok,
             observed_codes=n9_codes,
+        )
+    )
+
+    # 12. Negativo 10: arguments_digest degenerado (all-zero SHA-256)
+    bad_zero_digest = _sample_valid_spt_payload()
+    bad_zero_digest["arguments_digest"] = f"sha256:{'0' * 64}"
+    n10_ok, n10_codes = _run_payload_case(bad_zero_digest, eval_date="2027-12-31")
+    vectors.append(
+        _evaluate_self_test_vector(
+            name="negative_degenerate_all_zero_arguments_digest",
+            expected_valid=False,
+            expected_codes=(AND_SPT_SCHEMA_ERROR,),
+            observed_valid=n10_ok,
+            observed_codes=n10_codes,
+        )
+    )
+
+    # 13. Negativo 11: nonce degenerado composto exclusivamente por zeros
+    bad_zero_nonce = _sample_valid_spt_payload()
+    bad_zero_nonce["nonce"] = "0" * 32
+    n11_ok, n11_codes = _run_payload_case(bad_zero_nonce, eval_date="2027-12-31")
+    vectors.append(
+        _evaluate_self_test_vector(
+            name="negative_degenerate_all_zero_nonce",
+            expected_valid=False,
+            expected_codes=(AND_SPT_SCHEMA_ERROR,),
+            observed_valid=n11_ok,
+            observed_codes=n11_codes,
+        )
+    )
+
+    # 14. Negativo 12: contradição decision=ALLOW com denial_reason não nulo
+    bad_allow_denial = _sample_valid_spt_payload()
+    bad_allow_denial["decision"] = "ALLOW"
+    bad_allow_denial["denial_reason"] = "DENIED_BY_POLICY"
+    n12_ok, n12_codes = _run_payload_case(bad_allow_denial, eval_date="2027-12-31")
+    vectors.append(
+        _evaluate_self_test_vector(
+            name="negative_allow_with_non_null_denial_reason",
+            expected_valid=False,
+            expected_codes=(AND_SPT_SCHEMA_ERROR,),
+            observed_valid=n12_ok,
+            observed_codes=n12_codes,
         )
     )
 

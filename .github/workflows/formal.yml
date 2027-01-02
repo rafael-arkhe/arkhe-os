@@ -35,10 +35,15 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - name: "Download tla2tools.jar"
+      - name: "Download tla2tools.jar v1.8.0 (SHA-256 verified)"
+        env:
+          TLA_VERSION: v1.8.0
+          TLA2TOOLS_SHA256: 31fe0a81bb10c68f42b1a3fbfb9b3134122e866bfe6191869291b4d41a55191c
         run: |
+          set -euo pipefail
           curl -sSfL -o /tmp/tla2tools.jar \
-            https://github.com/tlaplus/tlaplus/releases/latest/download/tla2tools.jar
+            "https://github.com/tlaplus/tlaplus/releases/download/${TLA_VERSION}/tla2tools.jar"
+          echo "${TLA2TOOLS_SHA256}  /tmp/tla2tools.jar" | sha256sum -c -
       - name: "Model check WormGraph"
         run: |
           cd formal/tla

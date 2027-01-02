@@ -2197,3 +2197,88 @@ def test_architecture_and_matrix_reference_homologation_envelope_cli_verifier() 
     assert registry["epistemic_locks"]["device_target"] == "DEVICE_TARGET_NOT_SELECTED"
     assert registry["epistemic_locks"]["implementation"] == "IMPLEMENTATION_NOT_AUTHORIZED"
     assert registry["epistemic_locks"]["freeze"] == "FREEZE_NOT_AUTHORIZED"
+
+
+def test_spt_txn_bridge_verifier_referenced_across_root_android17_artifacts() -> None:
+    """Teste consumidor: garante referência canônica a verify_android17_spt_txn_and_bridge.py nos 5 artefatos-raiz."""
+    verifier_rel = "scripts/verify_android17_spt_txn_and_bridge.py"
+    expected_self_test_cmd = f"python3 -O {verifier_rel} --self-test --json"
+    expected_payload_cmd = f"python3 -O {verifier_rel} --payload <arquivo> --json"
+    assert (REPO_ROOT / verifier_rel).is_file()
+
+    # 1. Contrato de Emissão de Autoridade e Capacidades (SPT-Txn)
+    authority_path = (
+        REPO_ROOT
+        / "docs/contracts/ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1.md"
+    )
+    authority_text = authority_path.read_text(encoding="utf-8")
+    assert verifier_rel in authority_text
+    assert expected_self_test_cmd in authority_text
+    assert expected_payload_cmd in authority_text
+
+    # 2. Mapeamento da Ponte AOS (android17-aos-bridge-mapping-v0.1.json)
+    bridge_path = REPO_ROOT / "docs/contracts/android17-aos-bridge-mapping-v0.1.json"
+    bridge = json.loads(bridge_path.read_text(encoding="utf-8"))
+    bridge_cli = bridge.get("verifier_cli")
+    assert isinstance(bridge_cli, dict), (
+        "FAIL_CLOSED: metadado `verifier_cli` ausente em android17-aos-bridge-mapping-v0.1.json"
+    )
+    assert bridge_cli.get("path") == verifier_rel
+    assert bridge_cli.get("self_test_command") == expected_self_test_cmd
+    assert bridge_cli.get("payload_command") == expected_payload_cmd
+    for lock in (
+        "DEVICE_TARGET_NOT_SELECTED",
+        "HOMOLOGATION_NOT_ESTABLISHED",
+        "IMPLEMENTATION_NOT_AUTHORIZED",
+        "FREEZE_NOT_AUTHORIZED",
+    ):
+        assert lock in bridge_cli.get("preserved_locks", [])
+
+    # 3. Arquitetura Android-Arkhe v0.1
+    arch_text = (REPO_ROOT / ARCH_REL_PATH).read_text(encoding="utf-8")
+    assert verifier_rel in arch_text
+    assert expected_self_test_cmd in arch_text
+    assert expected_payload_cmd in arch_text
+
+    # 4. Matriz de Rastreabilidade Arquitetural (Seção 8.4)
+    matrix_text = (REPO_ROOT / MATRIX_REL_PATH).read_text(encoding="utf-8")
+    sec_8_4_marker = "### 8.4 Próximo Artefato Recomendado"
+    sec_9_marker = "## 9. Preservação de Travas e Veredito Consolidado"
+    sec_8_4_idx = matrix_text.find(sec_8_4_marker)
+    sec_9_idx = matrix_text.find(sec_9_marker)
+    assert sec_8_4_idx != -1 and sec_9_idx > sec_8_4_idx
+    sec_8_4_block = matrix_text[sec_8_4_idx:sec_9_idx]
+    assert verifier_rel in sec_8_4_block
+    assert expected_self_test_cmd in sec_8_4_block
+    assert expected_payload_cmd in sec_8_4_block
+
+    # 5. Registro Canônico de IDs (android17-id-registry-and-reconciliation-v0.1.json)
+    registry = json.loads((REPO_ROOT / ID_REGISTRY_REL_PATH).read_text(encoding="utf-8"))
+    for doc_key in (
+        "authority_capability_issuance",
+        "aos_bridge_mapping",
+        "spt_txn_issuance_schema",
+    ):
+        entry = registry["documents"][doc_key]
+        verifier_cli = entry.get("verifier_cli")
+        assert isinstance(verifier_cli, dict), (
+            f"FAIL_CLOSED: metadado `verifier_cli` ausente em documents.{doc_key}"
+        )
+        assert verifier_cli.get("path") == verifier_rel
+        assert verifier_cli.get("self_test_command") == expected_self_test_cmd
+        assert verifier_cli.get("payload_command") == expected_payload_cmd
+
+    # 6. Preservação explícita das 4 travas centrais
+    for lock in (
+        "DEVICE_TARGET_NOT_SELECTED",
+        "HOMOLOGATION_NOT_ESTABLISHED",
+        "IMPLEMENTATION_NOT_AUTHORIZED",
+        "FREEZE_NOT_AUTHORIZED",
+    ):
+        assert lock in authority_text
+        assert lock in arch_text
+        assert lock in matrix_text
+    assert registry["epistemic_locks"]["device_target"] == "DEVICE_TARGET_NOT_SELECTED"
+    assert registry["epistemic_locks"]["homologation"] == "HOMOLOGATION_NOT_ESTABLISHED"
+    assert registry["epistemic_locks"]["implementation"] == "IMPLEMENTATION_NOT_AUTHORIZED"
+    assert registry["epistemic_locks"]["freeze"] == "FREEZE_NOT_AUTHORIZED"

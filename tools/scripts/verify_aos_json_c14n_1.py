@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import json
 import re
 import sys
 from pathlib import Path
@@ -25,6 +24,30 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PublicKey,
 )
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+try:
+    from scripts._strict_json_f01 import (
+        CODE_JSON_DUPLICATE_KEY,
+        CODE_JSON_INVALID,
+        CODE_JSON_NFC_KEY_COLLISION,
+        CODE_JSON_NON_FINITE,
+        CODE_JSON_UTF8_SURROGATE,
+        StrictJsonF01Error,
+        loads_strict_json_f01,
+    )
+except ModuleNotFoundError:  # pragma: no cover
+    _SCRIPTS_DIR = str(Path(__file__).resolve().parents[2] / "scripts")
+    if _SCRIPTS_DIR not in sys.path:
+        sys.path.insert(0, _SCRIPTS_DIR)
+    from _strict_json_f01 import (
+        CODE_JSON_DUPLICATE_KEY,
+        CODE_JSON_INVALID,
+        CODE_JSON_NFC_KEY_COLLISION,
+        CODE_JSON_NON_FINITE,
+        CODE_JSON_UTF8_SURROGATE,
+        StrictJsonF01Error,
+        loads_strict_json_f01,
+    )
 
 SAFE_UINT_MAX = 9_007_199_254_740_991
 PREIMAGE_MAGIC = b"AOS-SIG-PREIMAGE-V1\x00"
@@ -126,7 +149,7 @@ class Ucd18NfcEngine:
             raise RuntimeError(
                 f"FALHA_DIGEST_UCD_18: esperado={expected_sha256}, obtido={actual_sha256}"
             )
-        doc = json.loads(raw.decode("utf-8"))
+        doc = _loads_strict_json(raw.decode("utf-8"), label=str(table_path))
         if doc.get("unicode_version") != PINNED_UNICODE_VERSION:
             raise RuntimeError(
                 f"FALHA_VERSAO_UCD: esperado={PINNED_UNICODE_VERSION}, "
@@ -918,31 +941,22 @@ def verify_homologation_report_and_baseline(
     return baseline
 
 
+_STRICT_JSON_F01_ERROR_CODES: dict[str, str] = {
+    CODE_JSON_DUPLICATE_KEY: "REJECTED_DUPLICATE_KEY",
+    CODE_JSON_NFC_KEY_COLLISION: "REJECTED_NFC_KEY_COLLISION",
+    CODE_JSON_NON_FINITE: "REJECTED_NON_FINITE_NUMBER",
+    CODE_JSON_UTF8_SURROGATE: "REJECTED_UTF8_SURROGATE",
+    CODE_JSON_INVALID: "REJECTED_JSON_INVALID",
+}
+
+
 def _loads_strict_json(raw: str, *, label: str) -> Any:
-    """Carrega JSON estrito rejeitando chaves duplicadas e constantes não finitas (NaN/Infinity)."""
-
-    def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-        obj: dict[str, Any] = {}
-        for key, value in pairs:
-            if key in obj:
-                raise C14nRejectionError(
-                    "REJECTED_DUPLICATE_KEY",
-                    f"chave duplicada '{key}' em {label}",
-                )
-            obj[key] = value
-        return obj
-
-    def _reject_non_finite(token: str) -> Any:
-        raise C14nRejectionError(
-            "REJECTED_NON_FINITE_NUMBER",
-            f"constante numérica não finita '{token}' em {label}",
-        )
-
-    return json.loads(
-        raw,
-        object_pairs_hook=_reject_duplicate_keys,
-        parse_constant=_reject_non_finite,
-    )
+    """Carrega JSON estrito conforme a semântica fechada AACA/F0.1 via helper SSOT."""
+    try:
+        return loads_strict_json_f01(raw)
+    except StrictJsonF01Error as exc:
+        code = _STRICT_JSON_F01_ERROR_CODES.get(exc.code, exc.code)
+        raise C14nRejectionError(code, f"{exc.message} em {label}") from exc
 
 
 def verify_all(repo_root: Path) -> None:

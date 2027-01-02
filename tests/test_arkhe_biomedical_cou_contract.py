@@ -71,9 +71,10 @@ EXPECTED_REGISTRY_MANIFEST_REF = REGISTRY_MANIFEST_REL_PATH.as_posix()
 EXPECTED_DEPLOYMENT_G7_STATE = "NOT_AUTHORIZED"
 SYNTHETIC_PROHIBITED_STAGES: frozenset[str] = frozenset({"B3", "B4", "B5", "B6"})
 UTC_9_DIGITS_RE = re.compile(
-    r"^(?P<year>[0-9]{4})-(?P<month>0[1-9]|1[0-2])-(?P<day>0[1-9]|[12][0-9]|3[01])"
+    r"\A(?P<year>[0-9]{4})-(?P<month>0[1-9]|1[0-2])-(?P<day>0[1-9]|[12][0-9]|3[01])"
     r"T(?P<hour>[01][0-9]|2[0-3]):(?P<minute>[0-5][0-9]):(?P<second>[0-5][0-9])"
-    r"\.(?P<nanos>[0-9]{9})Z$"
+    r"\.(?P<nanos>[0-9]{9})Z\Z",
+    re.ASCII,
 )
 
 
@@ -238,7 +239,7 @@ def validate_ex_i03_real_utc_nanoseconds(value: object) -> None:
     """Camada 3 (EX-I03): exige formato UTC com 9 dígitos e data calendárica gregoriana real."""
     if not isinstance(value, str):
         raise ValueError("EX-I03: timestamp deve ser string UTC com 9 dígitos fracionários")
-    match = UTC_9_DIGITS_RE.match(value)
+    match = UTC_9_DIGITS_RE.fullmatch(value)
     if match is None:
         raise ValueError(f"EX-I03: timestamp fora do formato UTC com 9 dígitos: {value!r}")
     try:
@@ -1259,3 +1260,14 @@ def test_layer4_integrity_verifier_separates_digest_format_valid_from_digest_mat
     payload_mismatch = _valid_cou_payload(digest_verification_state="DIGEST_MISMATCH")
     _, _, _, l4_mismatch = _validate_all_4_layers(payload_mismatch)
     assert any("DIGEST_MISMATCH" in err for err in l4_mismatch)
+
+
+def test_layer3_semantic_validator_ex_i03_rejects_trailing_newline_in_created_at() -> None:
+    """Camada 3 (EX-I03): UTC_9_DIGITS_RE deve rejeitar created_at com trailing '\\n'."""
+    trailing_ts = "2026-12-31T14:25:36.123456789Z\n"
+    with pytest.raises(ValueError, match="EX-I03"):
+        validate_ex_i03_real_utc_nanoseconds(trailing_ts)
+
+    payload = _valid_cou_payload(created_at=trailing_ts)
+    l3_errors = validate_l3_semantic_record(payload)
+    assert any("EX-I03" in err for err in l3_errors)

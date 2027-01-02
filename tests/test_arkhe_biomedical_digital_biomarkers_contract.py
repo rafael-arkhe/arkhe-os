@@ -232,9 +232,10 @@ UNRESOLVED_UNITS_OF_ANALYSIS = frozenset(
     }
 )
 UTC_9_DIGITS_RE = re.compile(
-    r"^(?P<year>[0-9]{4})-(?P<month>0[1-9]|1[0-2])-(?P<day>0[1-9]|[12][0-9]|3[01])"
+    r"\A(?P<year>[0-9]{4})-(?P<month>0[1-9]|1[0-2])-(?P<day>0[1-9]|[12][0-9]|3[01])"
     r"T(?P<hour>[01][0-9]|2[0-3]):(?P<minute>[0-5][0-9]):(?P<second>[0-5][0-9])"
-    r"\.(?P<nanos>[0-9]{9})Z$"
+    r"\.(?P<nanos>[0-9]{9})Z\Z",
+    re.ASCII,
 )
 
 
@@ -242,7 +243,7 @@ def validate_real_utc_nanoseconds(value: object) -> None:
     """F03 + EX-I03: exige UTC com exatamente 9 dígitos fracionários e data gregoriana real."""
     if not isinstance(value, str):
         raise ValueError("FAIL_CLOSED: timestamp UTC deve ser string com 9 dígitos fracionários")
-    match = UTC_9_DIGITS_RE.match(value)
+    match = UTC_9_DIGITS_RE.fullmatch(value)
     if match is None:
         raise ValueError(
             f"FAIL_CLOSED: timestamp UTC fora do formato F03 (9 dígitos fracionários): {value!r}"

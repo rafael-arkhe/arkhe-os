@@ -191,9 +191,10 @@ BLOCK_MARKERS: dict[str, tuple[str, str]] = {
 
 SYNTHETIC_PROHIBITED_STAGES: frozenset[str] = frozenset({"B3", "B4", "B5", "B6"})
 UTC_9_DIGITS_RE = re.compile(
-    r"^(?P<year>[0-9]{4})-(?P<month>0[1-9]|1[0-2])-(?P<day>0[1-9]|[12][0-9]|3[01])"
+    r"\A(?P<year>[0-9]{4})-(?P<month>0[1-9]|1[0-2])-(?P<day>0[1-9]|[12][0-9]|3[01])"
     r"T(?P<hour>[01][0-9]|2[0-3]):(?P<minute>[0-5][0-9]):(?P<second>[0-5][0-9])"
-    r"\.(?P<nanos>[0-9]{9})Z$"
+    r"\.(?P<nanos>[0-9]{9})Z\Z",
+    re.ASCII,
 )
 
 
@@ -893,7 +894,7 @@ def _validate_ex_i03_real_calendar_utc(value: object) -> None:
     """Camada 3 (EX-I03): valida formato UTC com 9 dígitos fracionários e data calendárica real."""
     if not isinstance(value, str):
         raise ValueError("EX-I03: timestamp deve ser string UTC com 9 dígitos fracionários")
-    match = UTC_9_DIGITS_RE.match(value)
+    match = UTC_9_DIGITS_RE.fullmatch(value)
     if match is None:
         raise ValueError(f"EX-I03: timestamp fora do formato UTC 9 dígitos: {value!r}")
     datetime(
@@ -1464,11 +1465,14 @@ def test_biomedical_contracts_cli_verifier_self_test_under_python_o() -> None:
     assert locks["V3_SCOPE"] == "DIGITAL_BIOMARKERS_ONLY"
 
     self_test = payload["self_test_summary"]
-    assert self_test["total_cases"] == 30
+    assert self_test["total_cases"] == 33
     assert self_test["failed_cases"] == 0
     assert self_test["passed_cases"] == self_test["total_cases"]
     case_map = {item["case"]: item["passed"] for item in self_test["cases"]}
     for required_case in (
+        "negative_l1_cou_id_trailing_newline_rejected",
+        "negative_l1_cou_version_trailing_newline_rejected",
+        "negative_l1_cou_digest_trailing_newline_rejected",
         "negative_doc_deployment_authorized_rejected",
         "negative_doc_schema_generation_unblocked_rejected",
         "negative_ai_arch_doc_deployment_authorized_rejected",

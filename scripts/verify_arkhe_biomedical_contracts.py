@@ -2143,6 +2143,31 @@ def validate_cou_record_4_layers(
             )
         ]
 
+    # Reforço pontual de paridade ECMA-262 (Python `$` casa antes de `\n` final):
+    # rejeita `\n`/`\r` em cou_id/cou_version/cou_digest e exige SHA256_PREFIXED_RE.fullmatch().
+    for field_name in ("cou_id", "cou_version", "cou_digest"):
+        field_value = record.get(field_name)
+        if isinstance(field_value, str) and ("\n" in field_value or "\r" in field_value):
+            return [
+                Violation(
+                    "L1_STRUCTURAL_REJECTED",
+                    f"JSON Schema Draft 2020-12 (paridade ECMA-262): {field_name} contém "
+                    f"quebra de linha proibida ({field_value!r})",
+                )
+            ]
+    declared_cou_digest = record.get("cou_digest")
+    if (
+        not isinstance(declared_cou_digest, str)
+        or SHA256_PREFIXED_RE.fullmatch(declared_cou_digest) is None
+    ):
+        return [
+            Violation(
+                "L1_STRUCTURAL_REJECTED",
+                f"JSON Schema Draft 2020-12 (paridade ECMA-262): cou_digest fora do formato "
+                f"sha256:<64-hex> ({declared_cou_digest!r})",
+            )
+        ]
+
     violations: list[Violation] = []
 
     # Camada 2: Policy Resolver (SR-01 + SR-02)
@@ -2482,6 +2507,26 @@ def run_self_test(
             "negative_l1_implementation_authorized_rejected",
             "L1_STRUCTURAL_REJECTED",
             lambda r: r["epistemic_guard"].__setitem__("implementation", "AUTHORIZED"),
+        ),
+        (
+            "negative_l1_cou_id_trailing_newline_rejected",
+            "L1_STRUCTURAL_REJECTED",
+            lambda r: r.__setitem__("cou_id", f"{r['cou_id']}\n"),
+        ),
+        (
+            "negative_l1_cou_version_trailing_newline_rejected",
+            "L1_STRUCTURAL_REJECTED",
+            lambda r: r.__setitem__("cou_version", f"{r['cou_version']}\n"),
+        ),
+        (
+            "negative_l1_cou_digest_trailing_newline_rejected",
+            "L1_STRUCTURAL_REJECTED",
+            lambda r: r.update(
+                {
+                    "digest_verification_state": "DIGEST_FORMAT_VALID",
+                    "cou_digest": f"{r['cou_digest']}\n",
+                }
+            ),
         ),
         (
             "negative_l2_unlisted_decision_consequence_policy_undefined",

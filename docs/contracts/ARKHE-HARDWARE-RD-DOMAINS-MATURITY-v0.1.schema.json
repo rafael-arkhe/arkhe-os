@@ -388,6 +388,21 @@
         "mirrored_extrapolation_risk_class": "SPACE_RADHARD_TVAC_SIM_OR_AMBIENT_BENCH_WITHOUT_BEAM_TVAC_QUAL",
         "mirrored_from_contract_id": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1.schema.json",
         "description": "Portão setorial Space rad-hard/TVAC em H3 -> H4: exige ensaio físico acreditado em feixe de radiação (TID/SEE) e câmara térmico-vácuo (TVAC)."
+      },
+      "SG05_RTL_VERIFICATION_AND_POST_SILICON_GATE": {
+        "gate_id": "SG05_RTL_VERIFICATION_AND_POST_SILICON_GATE",
+        "sector": "RTL/Post-Silicon",
+        "transition": "H3_LAB_PROTOTYPE -> H4_INDEPENDENT_METROLOGY",
+        "affected_domains": [
+          "H01",
+          "H04"
+        ],
+        "requires_physical_qualification": true,
+        "simulation_or_bench_only_eligible": false,
+        "non_equivalence_chain": "RTL_LINTED_OR_SIMULATED != SYNTHESIS_TIMING_CLEAN != POST_SILICON_VERIFIED != H4/H6",
+        "mirrored_extrapolation_risk_class": "RTL_LINT_SIM_OR_SYNTHESIS_WITHOUT_POST_SILICON_QUAL",
+        "mirrored_from_contract_id": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1.schema.json",
+        "description": "Portão setorial RTL/Post-Silicon em H3 -> H4: impõe RTL_LINTED_OR_SIMULATED != SYNTHESIS_TIMING_CLEAN != POST_SILICON_VERIFIED != H4/H6 e exige validação pós-silício e metrologia independente acreditada ISO/IEC 17025 (dev-kit ESP32-S31 != qualificação industrial/H4)."
       }
     },
     "immutable_contract_refs": {
@@ -514,7 +529,7 @@
     },
     "sectoral_h4_gate": {
       "$ref": "#/$defs/SectoralH4QualificationGate",
-      "description": "Portão setorial opcional de qualificação física para transição H3 -> H4 (Packaging, Baterias Next-Gen, SiC/GaN/IGBT 800V DC, Space rad-hard/TVAC), vinculado por identificador canônico a ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1."
+      "description": "Portão setorial opcional de qualificação física para transição H3 -> H4 (Packaging, Baterias Next-Gen, SiC/GaN/IGBT 800V DC, Space rad-hard/TVAC, RTL/Post-Silicon), vinculado por identificador canônico a ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1."
     },
     "artifact_digest": {
       "$ref": "#/$defs/PrefixedDigest",
@@ -1163,6 +1178,35 @@
           }
         }
       }
+    },
+    {
+      "if": {
+        "required": [
+          "sectoral_h4_gate"
+        ],
+        "properties": {
+          "sectoral_h4_gate": {
+            "properties": {
+              "gate_id": {
+                "const": "SG05_RTL_VERIFICATION_AND_POST_SILICON_GATE"
+              }
+            },
+            "required": [
+              "gate_id"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "domain_id": {
+            "enum": [
+              "H01",
+              "H04"
+            ]
+          }
+        }
+      }
     }
   ],
   "$defs": {
@@ -1387,9 +1431,10 @@
         "SG01_ADVANCED_PACKAGING_QUALIFICATION",
         "SG02_NEXTGEN_BATTERY_SAFETY_QUALIFICATION",
         "SG03_SIC_GAN_IGBT_800VDC_POWER_QUALIFICATION",
-        "SG04_SPACE_RADHARD_TVAC_QUALIFICATION"
+        "SG04_SPACE_RADHARD_TVAC_QUALIFICATION",
+        "SG05_RTL_VERIFICATION_AND_POST_SILICON_GATE"
       ],
-      "description": "Identificadores canônicos fechados dos 4 portões setoriais H3 -> H4."
+      "description": "Identificadores canônicos fechados dos 5 portões setoriais H3 -> H4."
     },
     "SectoralH4QualificationGate": {
       "type": "object",
@@ -1413,7 +1458,8 @@
             "ADVANCED_PACKAGING_SIM_OR_BENCH_WITHOUT_THERMAL_RELIABILITY_QUAL",
             "NEXTGEN_BATTERY_COIN_CELL_WITHOUT_CALORIMETRY_AND_SAFETY_QUAL",
             "SIC_GAN_IGBT_800VDC_SIM_OR_BENCH_WITHOUT_HIPOT_AND_SWITCHING_QUAL",
-            "SPACE_RADHARD_TVAC_SIM_OR_AMBIENT_BENCH_WITHOUT_BEAM_TVAC_QUAL"
+            "SPACE_RADHARD_TVAC_SIM_OR_AMBIENT_BENCH_WITHOUT_BEAM_TVAC_QUAL",
+            "RTL_LINT_SIM_OR_SYNTHESIS_WITHOUT_POST_SILICON_QUAL"
           ]
         },
         "physical_qualification_verified": {
@@ -1503,6 +1549,25 @@
             "properties": {
               "mirrored_extrapolation_risk_class": {
                 "const": "SPACE_RADHARD_TVAC_SIM_OR_AMBIENT_BENCH_WITHOUT_BEAM_TVAC_QUAL"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "gate_id": {
+                "const": "SG05_RTL_VERIFICATION_AND_POST_SILICON_GATE"
+              }
+            },
+            "required": [
+              "gate_id"
+            ]
+          },
+          "then": {
+            "properties": {
+              "mirrored_extrapolation_risk_class": {
+                "const": "RTL_LINT_SIM_OR_SYNTHESIS_WITHOUT_POST_SILICON_QUAL"
               }
             }
           }

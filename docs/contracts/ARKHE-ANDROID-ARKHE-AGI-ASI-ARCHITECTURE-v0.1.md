@@ -473,6 +473,8 @@ Todos os **17 contratos e schemas pré-implementação** registrados na fonte ú
 | `homologation_envelope_schema` | `ARKHE-ANDROID17-HOMOLOGATION-ENVELOPE-v0.1` | `docs/contracts/android17-homologation-envelope-v0.1.schema.json` | Schema JSON Draft 2020-12 fechado (`additionalProperties: false`) do envelope de homologação individual Android 17 (`DOM-01..16`, `EV-01..18`, handoff `AACA` `u9d5cRrs1Gw`). |
 <!-- END: ANDROID17-REGISTERED-CONTRACTS -->
 
+- **Verificador CLI Offline *Fail-Closed* de Emissão SPT-Txn e Paridade da Ponte AOS (`authority_capability_issuance` / `aos_bridge_mapping` / `spt_txn_issuance_schema`):** `scripts/verify_android17_spt_txn_and_bridge.py`, executável via `python3 -O scripts/verify_android17_spt_txn_and_bridge.py --self-test --json` e `python3 -O scripts/verify_android17_spt_txn_and_bridge.py --payload <arquivo> --json` (preservando `DEVICE_TARGET_NOT_SELECTED`, `HOMOLOGATION_NOT_ESTABLISHED`, `IMPLEMENTATION_NOT_AUTHORIZED` e `FREEZE_NOT_AUTHORIZED`).
+
 ---
 
 ## 12. Fronteira de Não-Duplicação com Loops Canônicos do Ecossistema

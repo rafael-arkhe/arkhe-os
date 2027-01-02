@@ -877,6 +877,7 @@ def test_exp_contracts_front_id_uniqueness_and_live_pointers() -> None:
         "FRONT-25",
         "FRONT-28",
         "FRONT-33",
+        "FRONT-34",
     }
     expected_registry_fronts = {
         "FRONT-6",
@@ -900,6 +901,9 @@ def test_exp_contracts_front_id_uniqueness_and_live_pointers() -> None:
         "FRONT-30",
         "FRONT-31",
         "FRONT-32",
+        "FRONT-35",
+        "FRONT-36",
+        "FRONT-37",
     }
     expected_all = expected_device_fronts | expected_registry_fronts
     if set(index.keys()) != expected_all:

@@ -2087,13 +2087,13 @@ fn test_agi_go_identity_lineage_001_fail_closed_contract() {
     );
     assert_eq!(
         schema
-            .pointer("/x-aos-contract/immutable_contract_refs/identity_binding")
+            .pointer("/x-aos-contract/immutable_contract_refs/AOS-IDENTITY-BINDING-001")
             .and_then(Value::as_str),
         Some(AOS_IDENTITY_BINDING_SCHEMA_ID)
     );
     assert_eq!(
         schema
-            .pointer("/x-aos-contract/immutable_contract_refs/auth")
+            .pointer("/x-aos-contract/immutable_contract_refs/AOS-AUTH-001")
             .and_then(Value::as_str),
         Some(AOS_AUTH_SCHEMA_ID)
     );
@@ -3171,13 +3171,13 @@ fn test_agi_go_resource_governance_001_fail_closed_contract() {
     );
     assert_eq!(
         schema
-            .pointer("/x-aos-contract/immutable_contract_refs/resource")
+            .pointer("/x-aos-contract/immutable_contract_refs/AOS-RESOURCE-001")
             .and_then(Value::as_str),
         Some("https://arkhe.computer/schemas/aos/v1/AOS-RESOURCE-001.schema.json")
     );
     assert_eq!(
         schema
-            .pointer("/x-aos-contract/immutable_contract_refs/auth")
+            .pointer("/x-aos-contract/immutable_contract_refs/AOS-AUTH-001")
             .and_then(Value::as_str),
         Some("https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json")
     );
@@ -4239,6 +4239,12 @@ fn validate_agi_go_cross_contract_parity_and_id_resolution(
                 ));
             }
         }
+        let substrate = x_aos.get("substrate").and_then(Value::as_str).unwrap_or("");
+        if substrate != "ARKHE-OS / LINUX-KERNEL-SUBSTRATE" {
+            return Err(format!(
+                "{rel_path}: x-aos-contract.substrate inválido '{substrate}' (esperado 'ARKHE-OS / LINUX-KERNEL-SUBSTRATE')"
+            ));
+        }
         if let Some(prop_lock) = schema
             .pointer("/properties/implementation_lock/const")
             .and_then(Value::as_str)
@@ -4777,23 +4783,17 @@ fn load_contract_ids_by_filename(contracts_dir: &Path) -> Result<BTreeMap<String
 
 fn resolve_target_schema_filename(ref_key: &str) -> Result<&'static str, String> {
     match ref_key {
-        "auth" | "AOS-AUTH-001" | "auth_contract_id" => Ok("AOS-AUTH-001.schema.json"),
-        "effect" | "AOS-EFFECT-001" | "effect_contract_id" => Ok("AOS-EFFECT-001.schema.json"),
-        "recovery" | "AOS-RECOVERY-001" | "recovery_contract_id" => {
-            Ok("AOS-RECOVERY-001.schema.json")
-        }
-        "identity_binding" | "AOS-IDENTITY-BINDING-001" | "identity_binding_contract_id" => {
+        "AOS-AUTH-001" | "auth_contract_id" => Ok("AOS-AUTH-001.schema.json"),
+        "AOS-EFFECT-001" | "effect_contract_id" => Ok("AOS-EFFECT-001.schema.json"),
+        "AOS-RECOVERY-001" | "recovery_contract_id" => Ok("AOS-RECOVERY-001.schema.json"),
+        "AOS-IDENTITY-BINDING-001" | "identity_binding_contract_id" => {
             Ok("AOS-IDENTITY-BINDING-001.schema.json")
         }
-        "resource" | "AOS-RESOURCE-001" | "resource_contract_id" => {
-            Ok("AOS-RESOURCE-001.schema.json")
-        }
-        "intent" | "AOS-INTENT-001" | "intent_contract_id" => Ok("AOS-INTENT-001.schema.json"),
-        "mem" | "AOS-MEM-001" | "mem_contract_id" => Ok("AOS-MEM-001.schema.json"),
-        "provenance" | "AOS-PROVENANCE-001" | "provenance_contract_id" => {
-            Ok("AOS-PROVENANCE-001.schema.json")
-        }
-        "egress" | "AOS-EGRESS-001" | "egress_contract_id" => Ok("AOS-EGRESS-001.schema.json"),
+        "AOS-RESOURCE-001" | "resource_contract_id" => Ok("AOS-RESOURCE-001.schema.json"),
+        "AOS-INTENT-001" | "intent_contract_id" => Ok("AOS-INTENT-001.schema.json"),
+        "AOS-MEM-001" | "mem_contract_id" => Ok("AOS-MEM-001.schema.json"),
+        "AOS-PROVENANCE-001" | "provenance_contract_id" => Ok("AOS-PROVENANCE-001.schema.json"),
+        "AOS-EGRESS-001" | "egress_contract_id" => Ok("AOS-EGRESS-001.schema.json"),
         other => Err(format!(
             "chave não mapeada em immutable_contract_refs: '{other}' (fail-closed)"
         )),
@@ -4818,9 +4818,16 @@ fn validate_agi_go_immutable_contract_refs(
                         "{schema_file}: x-aos-contract.immutable_contract_refs.{ref_key} deve ser string"
                     )
                 })?;
-                let target_file = resolve_target_schema_filename(ref_key)?;
-                let expected_uri = canonical_ids.get(target_file).ok_or_else(|| {
-                    format!("{schema_file}: arquivo referenciado '{target_file}' sem $id canônico")
+                if !ref_key.starts_with("AOS-") {
+                    return Err(format!(
+                        "{schema_file}: chave não canônica '{ref_key}' em x-aos-contract.immutable_contract_refs (esperado formato canônico AOS-*)"
+                    ));
+                }
+                let target_file = format!("{ref_key}.schema.json");
+                let expected_uri = canonical_ids.get(&target_file).ok_or_else(|| {
+                    format!(
+                        "{schema_file}: chave '{ref_key}' em x-aos-contract.immutable_contract_refs não corresponde a docs/contracts/{target_file} com $id canônico"
+                    )
                 })?;
                 if actual_uri != expected_uri {
                     return Err(format!(
@@ -5168,17 +5175,10 @@ fn validate_agi_go_cross_contract_enum_parity(
             ));
         }
     }
-    let evidence_epistemic_labels = extract_string_array(
+    validate_evidence_replay_epistemic_ladder_and_aaca_mapping(
         evidence_replay,
-        "/properties/epistemic_label/enum",
-        "AGI-GO-EVIDENCE-REPLAY-001.schema.json",
+        &matrix.epistemic_ladder,
     )?;
-    if evidence_epistemic_labels != matrix.epistemic_ladder {
-        return Err(format!(
-            "AGI-GO-EVIDENCE-REPLAY-001: properties.epistemic_label.enum ({evidence_epistemic_labels:?}) diverge da escada epistêmica canônica matrix.epistemic_ladder ({:?})",
-            matrix.epistemic_ladder
-        ));
-    }
 
     for (schema_file, variant_defs) in [
         (
@@ -5253,6 +5253,73 @@ fn validate_agi_go_cross_contract_enum_parity(
                 "{schema_file}: divergência entre x-aos-contract.logical_contracts ({expected_union:?}) e a união dos enums em $defs.*.properties.logical_contract ({defs_union:?})"
             ));
         }
+    }
+
+    let durable_x_aos_logical = extract_string_array(
+        durable,
+        "/x-aos-contract/logical_contracts",
+        "AGI-GO-DURABLE-EXECUTION-001.schema.json",
+    )?;
+    if durable_x_aos_logical.is_empty() {
+        return Err(
+            "AGI-GO-DURABLE-EXECUTION-001: x-aos-contract.logical_contracts não pode ser vazio"
+                .to_string(),
+        );
+    }
+    let mut durable_x_aos_seen: BTreeSet<&str> = BTreeSet::new();
+    for contract in &durable_x_aos_logical {
+        let c = contract.as_str();
+        if !durable_set.contains(c) {
+            return Err(format!(
+                "AGI-GO-DURABLE-EXECUTION-001: enum divergente '{c}' em x-aos-contract.logical_contracts fora do catálogo canônico de 18 contratos"
+            ));
+        }
+        if !durable_x_aos_seen.insert(c) {
+            return Err(format!(
+                "AGI-GO-DURABLE-EXECUTION-001: entrada duplicada '{c}' em x-aos-contract.logical_contracts"
+            ));
+        }
+    }
+
+    let mut x_aos_logical_union: BTreeSet<String> = BTreeSet::new();
+    for (schema_file, schema) in schemas {
+        if schema
+            .pointer("/x-aos-contract/logical_contracts")
+            .is_some()
+        {
+            let contracts =
+                extract_string_array(schema, "/x-aos-contract/logical_contracts", schema_file)?;
+            if contracts.is_empty() {
+                return Err(format!(
+                    "{schema_file}: x-aos-contract.logical_contracts não pode ser vazio"
+                ));
+            }
+            for contract in contracts {
+                if !matrix_msg_set.contains(contract.as_str()) {
+                    return Err(format!(
+                        "{schema_file}: contrato lógico '{contract}' em x-aos-contract.logical_contracts ausente de matrix.logical_message_contracts"
+                    ));
+                }
+                x_aos_logical_union.insert(contract);
+            }
+        }
+    }
+    let expected_matrix_union: BTreeSet<String> =
+        matrix.logical_message_contracts.iter().cloned().collect();
+    if x_aos_logical_union != expected_matrix_union {
+        let missing: Vec<&str> = expected_matrix_union
+            .difference(&x_aos_logical_union)
+            .map(String::as_str)
+            .collect();
+        let extra: Vec<&str> = x_aos_logical_union
+            .difference(&expected_matrix_union)
+            .map(String::as_str)
+            .collect();
+        return Err(format!(
+            "união de x-aos-contract.logical_contracts dos 8 schemas diverge de matrix.logical_message_contracts ({}/{}; ausentes={missing:?}, excedentes={extra:?})",
+            x_aos_logical_union.len(),
+            expected_matrix_union.len()
+        ));
     }
 
     Ok(())
@@ -5401,6 +5468,23 @@ fn enforces_agi_go_cross_contract_parity_and_id_resolution() {
             .expect_err("divergência de enum em AGI-GO-DURABLE-EXECUTION-001 deve falhar fechado");
     assert!(err_div_dur.contains("divergência"));
 
+    let mut missing_durable_logical_contracts = schemas.clone();
+    missing_durable_logical_contracts
+        .get_mut("AGI-GO-DURABLE-EXECUTION-001.schema.json")
+        .expect("schema durable presente")["x-aos-contract"]
+        .as_object_mut()
+        .expect("objeto x-aos-contract")
+        .remove("logical_contracts");
+    let err_missing_durable_logical = validate_agi_go_cross_contract_enum_parity(
+        &matrix,
+        &missing_durable_logical_contracts,
+        &contracts_dir,
+    )
+    .expect_err(
+        "ausência de x-aos-contract.logical_contracts em AGI-GO-DURABLE-EXECUTION-001 deve falhar fechado",
+    );
+    assert!(err_missing_durable_logical.contains("logical_contracts"));
+
     let mut divergent_budget_target = schemas.clone();
     divergent_budget_target
         .get_mut("AGI-GO-RESOURCE-GOVERNANCE-001.schema.json")
@@ -5417,49 +5501,52 @@ fn enforces_agi_go_cross_contract_parity_and_id_resolution() {
     .expect_err("estado permissivo ACTIVE em on_budget_exceeded.target_state deve falhar fechado");
     assert!(err_div_target.contains("estado divergente"));
 
-    let mut divergent_epistemic_label = schemas.clone();
-    divergent_epistemic_label
-        .get_mut("AGI-GO-EVIDENCE-REPLAY-001.schema.json")
-        .expect("schema evidence-replay presente")["properties"]["epistemic_label"]["enum"] =
-        json!([
-            "HYPOTHESIS",
-            "SPECIFIED",
-            "IMPLEMENTED",
-            "VERIFIED_IN_SCOPE",
-            "REPLICATED",
-            "INDEPENDENTLY_REPRODUCED"
-        ]);
-    let err_div_epistemic_content = validate_agi_go_cross_contract_enum_parity(
+    // Teste negativo 2b: união incompleta de x-aos-contract.logical_contracts (omissão de EFFECT_OUTCOME) deve falhar fechado
+    let mut missing_effect_outcome_union = schemas.clone();
+    missing_effect_outcome_union
+        .get_mut("AGI-GO-DURABLE-EXECUTION-001.schema.json")
+        .expect("schema durable presente")["x-aos-contract"]["logical_contracts"] =
+        json!(["TASK_SUBMIT", "TASK_ASSIGN", "TASK_RESULT"]);
+    let err_missing_effect_outcome = validate_agi_go_cross_contract_enum_parity(
         &matrix,
-        &divergent_epistemic_label,
+        &missing_effect_outcome_union,
         &contracts_dir,
     )
-    .expect_err(
-        "conteúdo divergente em AGI-GO-EVIDENCE-REPLAY-001#/properties/epistemic_label/enum deve falhar fechado",
-    );
-    assert!(err_div_epistemic_content.contains("epistemic_label.enum"));
+    .expect_err("união de x-aos-contract.logical_contracts sem EFFECT_OUTCOME deve falhar fechado");
+    assert!(err_missing_effect_outcome.contains("EFFECT_OUTCOME"));
 
-    let mut reordered_epistemic_label = schemas.clone();
-    reordered_epistemic_label
-        .get_mut("AGI-GO-EVIDENCE-REPLAY-001.schema.json")
-        .expect("schema evidence-replay presente")["properties"]["epistemic_label"]["enum"] =
-        json!([
-            "HYPOTHESIS",
-            "IMPLEMENTED",
-            "SPECIFIED",
-            "EXPERIMENTALLY_VALIDATED",
-            "REPLICATED",
-            "INDEPENDENTLY_REPRODUCED"
-        ]);
-    let err_div_epistemic_order = validate_agi_go_cross_contract_enum_parity(
-        &matrix,
-        &reordered_epistemic_label,
-        &contracts_dir,
-    )
-    .expect_err(
-        "ordem divergente em AGI-GO-EVIDENCE-REPLAY-001#/properties/epistemic_label/enum deve falhar fechado",
-    );
-    assert!(err_div_epistemic_order.contains("epistemic_label.enum"));
+    // Teste negativo 2c: chave curta não canônica ou AOS-* inexistente em x-aos-contract.immutable_contract_refs deve falhar fechado
+    let mut short_alias_meta_refs = schemas.clone();
+    let change_refs = short_alias_meta_refs
+        .get_mut("AGI-GO-CHANGE-APPROVAL-001.schema.json")
+        .expect("schema change-approval presente")["x-aos-contract"]["immutable_contract_refs"]
+        .as_object_mut()
+        .expect("objeto immutable_contract_refs");
+    let auth_uri = change_refs
+        .remove("AOS-AUTH-001")
+        .expect("chave canônica AOS-AUTH-001 presente");
+    change_refs.insert("auth".to_string(), auth_uri);
+    let err_short_key =
+        validate_agi_go_immutable_contract_refs(&short_alias_meta_refs, &canonical_ids).expect_err(
+            "chave curta 'auth' em x-aos-contract.immutable_contract_refs deve falhar fechado",
+        );
+    assert!(err_short_key.contains("chave não canônica"));
+
+    let mut unknown_aos_meta_refs = schemas.clone();
+    unknown_aos_meta_refs
+        .get_mut("AGI-GO-CHANGE-APPROVAL-001.schema.json")
+        .expect("schema change-approval presente")["x-aos-contract"]["immutable_contract_refs"]
+        .as_object_mut()
+        .expect("objeto immutable_contract_refs")
+        .insert(
+            "AOS-NONEXISTENT-999".to_string(),
+            json!("https://arkhe.computer/schemas/aos/v1/AOS-NONEXISTENT-999.schema.json"),
+        );
+    let err_unknown_aos =
+        validate_agi_go_immutable_contract_refs(&unknown_aos_meta_refs, &canonical_ids).expect_err(
+            "chave AOS-* sem arquivo docs/contracts/<CHAVE>.schema.json deve falhar fechado",
+        );
+    assert!(err_unknown_aos.contains("AOS-NONEXISTENT-999"));
 
     // Teste negativo 3: presença de qualquer arquivo .go sob a trava F0 deve falhar fechado
     let tmp = tempfile::tempdir().expect("falha ao criar diretório temporário");
@@ -5524,6 +5611,37 @@ fn enforces_agi_go_cross_contract_parity_and_id_resolution() {
     )
     .expect_err("divergência interna de immutable_contract_refs deve falhar fechado");
     assert!(err_drift.contains("divergência interna"));
+
+    // Caso negativo 5b: ausência ou divergência de x-aos-contract.substrate deve falhar fechado.
+    let mut missing_substrate = agi_go_schemas_by_rel.clone();
+    missing_substrate
+        .get_mut("docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json")
+        .expect("schema identity lineage presente")["x-aos-contract"]
+        .as_object_mut()
+        .expect("objeto x-aos-contract")
+        .remove("substrate");
+    let err_missing_substrate = validate_agi_go_cross_contract_parity_and_id_resolution(
+        &id_registry,
+        &missing_substrate,
+        &matrix,
+        &root,
+    )
+    .expect_err("ausência de x-aos-contract.substrate deve falhar fechado");
+    assert!(err_missing_substrate.contains("substrate"));
+
+    let mut wrong_substrate = agi_go_schemas_by_rel.clone();
+    wrong_substrate
+        .get_mut("docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json")
+        .expect("schema identity lineage presente")["x-aos-contract"]["substrate"] =
+        json!("Kernel Arkhe");
+    let err_wrong_substrate = validate_agi_go_cross_contract_parity_and_id_resolution(
+        &id_registry,
+        &wrong_substrate,
+        &matrix,
+        &root,
+    )
+    .expect_err("x-aos-contract.substrate divergente deve falhar fechado");
+    assert!(err_wrong_substrate.contains("substrate"));
 
     // Caso negativo 6 (#652): omissão ou duplicação de EffectState na correspondence_table vs AOS-EFFECT-001.
     let mut missing_effect_state = agi_go_schemas_by_rel.clone();

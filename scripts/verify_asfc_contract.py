@@ -280,6 +280,18 @@ def _check_closed_objects(node: Any, path: str, violations: list[GateViolation])
             _check_closed_objects(item, f"{path}[{idx}]", violations)
 
 
+def verify_ucf_boundary_reference(
+    ucf_refs: Any,
+    *,
+    repo_root: Path | None = None,
+    location: str = "ra_01_2_traceability_matrix.ucf_boundary_contracts_readonly",
+) -> tuple[list[GateViolation], int]:
+    """Valida referências somente-leitura de fronteira UCF (AOS-INTENT-001 / UCF-I31, UCF-I32)."""
+    raise NotImplementedError(
+        "verify_ucf_boundary_reference ainda não consolidado no motor canônico ASFC"
+    )
+
+
 def verify_schema_object(
     schema: dict[str, Any],
     *,

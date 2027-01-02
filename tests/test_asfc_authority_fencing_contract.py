@@ -720,3 +720,51 @@ def test_asfc_ucf_intent_bilateral_readonly_link_preserves_locks() -> None:
         alignment.get("CROSS_CONTRACT_SEMANTIC_CONSISTENCY") == "NOT_ESTABLISHED",
         f"asfc_alignment deve preservar CROSS_CONTRACT_SEMANTIC_CONSISTENCY = NOT_ESTABLISHED: {alignment!r}",
     )
+
+
+def test_asfc_verifier_cli_self_test_validates_ucf_boundary_contracts_readonly() -> None:
+    """Teste fail-first: verify_asfc_contract.py --self-test --json deve validar ucf_boundary_contracts_readonly."""
+    import subprocess
+    import sys
+
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            str(REPO_ROOT / "scripts/verify_asfc_contract.py"),
+            "--self-test",
+            "--json",
+        ],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    _require(
+        proc.returncode == 0,
+        f"verify_asfc_contract.py --self-test --json falhou: {proc.stdout}\n{proc.stderr}",
+    )
+    payload = json.loads(proc.stdout)
+    _require(payload.get("passed") is True, f"self-test deve passar: {payload!r}")
+    _require(
+        payload.get("schema_summary", {}).get("ucf_boundary_refs_count") == 1,
+        f"schema_summary deve reportar ucf_boundary_refs_count == 1: {payload.get('schema_summary')!r}",
+    )
+    case_ids = {
+        case.get("case_id")
+        for case in payload.get("self_test_summary", {}).get("cases", [])
+        if isinstance(case, dict)
+    }
+    required_ucf_cases = {
+        "negative_ucf_boundary_missing",
+        "negative_ucf_boundary_mutable_relation",
+        "negative_ucf_boundary_missing_ucf_i32",
+        "negative_ucf_boundary_forged_schema_id",
+        "negative_schema_missing_ucf_boundary",
+        "negative_schema_tampered_ucf_invariants",
+    }
+    _require(
+        required_ucf_cases.issubset(case_ids),
+        f"self-test deve cobrir casos negativos de ucf_boundary_contracts_readonly "
+        f"(AOS-INTENT-001 / UCF-I31 / UCF-I32): ausentes={sorted(required_ucf_cases - case_ids)}",
+    )

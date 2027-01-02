@@ -720,5 +720,92 @@
       "test_ids": ["T-38"],
       "enforcement_target": "crates/arkhe-usf/tests/aos_ucf_v03_adversarial_invariants_test.rs::t29_to_t38_fail_closed_adversarial_guards"
     }
-  ]
+  ],
+  "mcp_2026_07_28_invariants": [
+    {
+      "id": "UCF-AI-I19",
+      "category": "mcp_protocol_duality",
+      "statement_pt_br": "O adaptador P10/MCP suporta a dualidade de handshake em stdio: método server/discover na era 2026-07-28 sem exigir initialize prévio, preservando retrocompatibilidade integral com initialize nas eras 2025-03-26 e 2024-11-05.",
+      "fail_closed_criterion": "Falha em responder server/discover sem initialize prévio, ou quebra de negociação initialize em 2025-03-26/2024-11-05, falha fechado na suíte P10.",
+      "expected_outcome": "STDIO_DUALITY_2026_07_28_AND_LEGACY_VERIFIED",
+      "related_contracts": ["USF-FND-003", "ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft"],
+      "enforcement_target": "crates/arkhe-ai-mcp/tests/ucf_p10_boundary_invariants_test.rs::mcp_2026_07_28_server_discover_duality_roots_guard_and_reference_impl_lock"
+    },
+    {
+      "id": "UCF-AI-I20",
+      "category": "mcp_roots_trust_boundary",
+      "statement_pt_br": "Roots MCP é depreciado na era 2026-07-28 e nunca constitui fronteira de confiança ou concessão de autoridade; allowlists de recursos e caminhos são impostas exclusivamente no servidor.",
+      "fail_closed_criterion": "Qualquer chamada roots/list, notifications/roots/list_changed ou injeção de parâmetro roots em initialize, server/discover, resources/read ou tools/call falha fechado com MCP_ROOTS_DEPRECATED_FAIL_CLOSED.",
+      "expected_outcome": "MCP_ROOTS_DEPRECATED_FAIL_CLOSED",
+      "related_contracts": ["AOS-AUTH-001", "USF-FND-003", "ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft"],
+      "enforcement_target": "crates/arkhe-ai-mcp/tests/ucf_p10_boundary_invariants_test.rs::mcp_2026_07_28_server_discover_duality_roots_guard_and_reference_impl_lock"
+    },
+    {
+      "id": "UCF-AI-I21",
+      "category": "epistemic_discipline",
+      "statement_pt_br": "Implementação de referência não equivale a prontidão de produção (reference_impl != production_ready), preservando as travas IMPLEMENTATION_NOT_AUTHORIZED e FREEZE_NOT_AUTHORIZED até o fechamento de S0-S9.",
+      "fail_closed_criterion": "Qualquer tentativa de definir reference_impl_equals_production_ready = true ou remover IMPLEMENTATION_NOT_AUTHORIZED / FREEZE_NOT_AUTHORIZED falha fechado nos contratos UCF e no adaptador P10.",
+      "expected_outcome": "REFERENCE_IMPL_NOT_PRODUCTION_READY",
+      "related_contracts": ["USF-FND-003", "ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft"],
+      "enforcement_target": "crates/arkhe-usf/tests/aos_ucf_boundary_contracts_test.rs::p10_mcp_2026_07_28_discover_roots_and_reference_impl_locks_are_fail_closed"
+    }
+  ],
+  "p10_mcp_protocol_duality_2026_07_28": {
+    "spec_revision": "2026-07-28",
+    "contract_ref": "docs/contracts/ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft.json",
+    "rpc_source_ref": "crates/arkhe-ai-mcp/src/rpc.rs",
+    "currently_implemented_protocol_versions": [
+      "2025-03-26",
+      "2024-11-05"
+    ],
+    "handshake_duality": {
+      "stateless_discovery_method": "server/discover",
+      "stateful_handshake_method": "initialize",
+      "server_discover_handler_status": "DEFERRED_STAGE_2",
+      "initialize_handler_status": "IMPLEMENTED_LEGACY_COMPAT",
+      "discovery_grants_arkhe_authority": false
+    },
+    "roots_deprecation": {
+      "primitive": "Roots",
+      "status": "DEPRECATED",
+      "deprecated_methods": [
+        "roots/list",
+        "notifications/roots/list_changed"
+      ],
+      "accepted_as_authority_or_fhs_boundary": false,
+      "canonical_boundary_replacement": "AOS-AUTH-001 + FhsMountPolicy"
+    },
+    "epistemic_non_collapse": {
+      "invariant": "reference_impl != production_ready",
+      "reference_impl_equals_production_ready": false,
+      "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
+      "freeze_lock": "FREEZE_NOT_AUTHORIZED"
+    },
+    "normative_guards": [
+      {
+        "id": "P10-MCP-2026-01",
+        "category": "mcp_handshake_duality",
+        "statement_pt_br": "Na revisão MCP 2026-07-28, a dualidade entre descoberta stateless (server/discover) e handshake stateful (initialize) é registrada normativamente com server/discover postergado para a segunda etapa (DEFERRED_STAGE_2) em crates/arkhe-ai-mcp/src/rpc.rs, sem conceder ArkheAuthority.",
+        "fail_closed_criterion": "Qualquer omissão da dualidade server/discover vs. initialize, marcação prematura de server/discover como implementado antes da etapa 2 ou promoção de descoberta a autoridade falha fechado.",
+        "expected_outcome": "DEFERRED_STAGE_2_FAIL_CLOSED",
+        "enforcement_target": "crates/arkhe-usf/tests/aos_ucf_boundary_contracts_test.rs"
+      },
+      {
+        "id": "P10-MCP-2026-02",
+        "category": "mcp_roots_deprecation",
+        "statement_pt_br": "A primitiva MCP Roots (roots/list e notifications/roots/list_changed) é depreciada (DEPRECATED) na revisão 2026-07-28 e proibida como fronteira de autoridade ou escopo de sistema de arquivos/FHS.",
+        "fail_closed_criterion": "Qualquer tentativa de reativar Roots ou aceitar accepted_as_authority_or_fhs_boundary = true falha fechado.",
+        "expected_outcome": "REJECTED_DEPRECATED_ROOTS",
+        "enforcement_target": "crates/arkhe-usf/tests/aos_ucf_boundary_contracts_test.rs"
+      },
+      {
+        "id": "P10-MCP-2026-03",
+        "category": "epistemic_readiness_non_collapse",
+        "statement_pt_br": "Implementação de referência MCP ou harness local nunca equivale a prontidão de produção (reference_impl != production_ready), preservando IMPLEMENTATION_NOT_AUTHORIZED e FREEZE_NOT_AUTHORIZED.",
+        "fail_closed_criterion": "Qualquer tentativa de definir reference_impl_equals_production_ready = true ou remover as travas IMPLEMENTATION_NOT_AUTHORIZED / FREEZE_NOT_AUTHORIZED falha fechado.",
+        "expected_outcome": "REFERENCE_IMPL_NOT_PRODUCTION_READY",
+        "enforcement_target": "crates/arkhe-usf/tests/aos_ucf_boundary_contracts_test.rs"
+      }
+    ]
+  }
 }

@@ -27,7 +27,8 @@
       "AOS-AUTH-001",
       "AOS-EVIDENCE-001",
       "AOS-JSON-C14N-1",
-      "ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1"
+      "ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1",
+      "AOS-ASI-CONTROL-CONFORMANCE-v0.1"
     ]
   },
   "type": "object",

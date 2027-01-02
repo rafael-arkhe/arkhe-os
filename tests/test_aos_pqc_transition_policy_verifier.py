@@ -373,6 +373,50 @@ def test_rejects_open_schema_strict_json_violations_and_cli_conflicts(tmp_path: 
     }
 
 
+@pytest.mark.parametrize(
+    ("case_id", "poisoned_json"),
+    [
+        ("nfc_key_collision", '{"caf\u00e9": 1, "cafe\u0301": 2}'),
+        ("nested_nfc_key_collision", '{"outer": {"caf\u00e9": 1, "cafe\u0301": 2}}'),
+        ("float_overflow_pos", '{"score": 1e309}'),
+        ("float_overflow_neg", '{"score": -1e309}'),
+        ("surrogate_in_value", '{"bad": "\\ud800"}'),
+        ("surrogate_in_key", '{"\\ud800": 1}'),
+        ("surrogate_nested_list", '{"items": [{"nested": "\\udfff"}]}'),
+    ],
+)
+def test_f01_strict_json_rejects_nfc_collision_overflow_and_surrogates(
+    tmp_path: Path,
+    case_id: str,
+    poisoned_json: str,
+) -> None:
+    """Contrato F0.1: loads_strict_json rejeita colisão NFC, overflow 1e309 e surrogate \\ud800."""
+    with pytest.raises(verifier.PqcPolicyVerifierError) as exc_direct:
+        verifier.loads_strict_json(poisoned_json)
+    if exc_direct.value.code != verifier.CODE_SCHEMA_VALIDATION_FAILED:
+        raise AssertionError(
+            f"{case_id}: esperado {verifier.CODE_SCHEMA_VALIDATION_FAILED!r}, "
+            f"obtido {exc_direct.value.code!r}"
+        )
+
+    poisoned_file = tmp_path / f"{case_id}.json"
+    poisoned_file.write_text(poisoned_json, encoding="utf-8")
+    with pytest.raises(verifier.PqcPolicyVerifierError) as exc_file:
+        verifier.load_strict_json_file(poisoned_file)
+    if exc_file.value.code != verifier.CODE_SCHEMA_VALIDATION_FAILED:
+        raise AssertionError(
+            f"{case_id} (arquivo): esperado {verifier.CODE_SCHEMA_VALIDATION_FAILED!r}, "
+            f"obtido {exc_file.value.code!r}"
+        )
+
+    proc = _run_cli_optimized("--evaluation", str(poisoned_file), "--json")
+    if proc.returncode != 1:
+        raise AssertionError(f"{case_id} (CLI): esperado returncode 1, obtido {proc.returncode}")
+    payload = json.loads(proc.stdout)
+    if payload.get("passed") is not False:
+        raise AssertionError(f"{case_id} (CLI): esperado passed=False, obtido {payload!r}")
+
+
 def test_contracts_guard_workflow_enforces_pqc_transition_policy_verifier_and_suite() -> None:
     """Teste consumidor: falha se o verificador, suíte ou triggers forem removidos do CI."""
     assert SCRIPT_PATH.is_file(), "scripts/verify_aos_pqc_transition_policy.py ausente"
@@ -393,21 +437,27 @@ def test_contracts_guard_workflow_enforces_pqc_transition_policy_verifier_and_su
 
 
 def test_impacted_contracts_explicitly_reference_pqc_transition_policy(tmp_path: Path) -> None:
-    """Teste consumidor fail-closed: exige vínculo explícito pqc_transition_policy nos 4 contratos."""
+    """Teste consumidor fail-closed: exige vínculo explícito pqc_transition_policy nos 5 contratos."""
+    assert "AOS-ASI-CONTROL-CONFORMANCE-v0.1" in verifier.REQUIRED_IMPACTED_CONTRACTS
+    assert "AOS-ASI-CONTROL-CONFORMANCE-v0.1" in verifier.EXPECTED_X_AOS_LISTS["related_contracts"]
+
     homologation_path = REPO_ROOT / verifier.DEFAULT_HOMOLOGATION_SCHEMA_REL
     evidence_path = REPO_ROOT / verifier.DEFAULT_EVIDENCE_SCHEMA_REL
     wss_doc_path = REPO_ROOT / verifier.DEFAULT_WSS_CONTRACT_DOC_REL
     wss_conformance_path = REPO_ROOT / verifier.DEFAULT_WSS_CONFORMANCE_DOC_REL
+    asi_conformance_path = REPO_ROOT / verifier.DEFAULT_ASI_CONFORMANCE_SCHEMA_REL
 
     assert homologation_path.is_file(), f"consumidor ausente: {homologation_path}"
     assert evidence_path.is_file(), f"consumidor ausente: {evidence_path}"
     assert wss_doc_path.is_file(), f"consumidor ausente: {wss_doc_path}"
     assert wss_conformance_path.is_file(), f"consumidor ausente: {wss_conformance_path}"
+    assert asi_conformance_path.is_file(), f"consumidor ausente: {asi_conformance_path}"
 
     homologation_schema, _ = verifier.load_strict_json_file(homologation_path)
     evidence_schema, _ = verifier.load_strict_json_file(evidence_path)
     wss_doc, _ = verifier.load_text_file(wss_doc_path)
     wss_conformance_doc, _ = verifier.load_text_file(wss_conformance_path)
+    asi_conformance_schema, _ = verifier.load_strict_json_file(asi_conformance_path)
 
     assert (
         homologation_schema["x-aos-contract"][verifier.PQC_POLICY_CROSS_REF_KEY]
@@ -416,6 +466,11 @@ def test_impacted_contracts_explicitly_reference_pqc_transition_policy(tmp_path:
     assert (
         evidence_schema["x-aos-contract"][verifier.PQC_POLICY_CROSS_REF_KEY] == verifier.CONTRACT_ID
     )
+    assert (
+        asi_conformance_schema["x-aos-contract"][verifier.PQC_POLICY_CROSS_REF_KEY]
+        == verifier.CONTRACT_ID
+    )
+    assert asi_conformance_schema["x-aos-contract"]["pqc_cutoff_date"] == verifier.CUTOFF_DATE
     assert verifier.WSS_PQC_POLICY_BINDING_RE.search(wss_doc) is not None
     assert verifier.CUTOFF_DATE in wss_doc
     assert "ML-DSA-65" in wss_doc
@@ -433,6 +488,7 @@ def test_impacted_contracts_explicitly_reference_pqc_transition_policy(tmp_path:
             evidence_schema,
             wss_doc,
             wss_conformance_doc,
+            asi_conformance_schema,
         )
         == ()
     )
@@ -514,6 +570,9 @@ def test_rejects_missing_pqc_binding_in_wss_endpoint_conformance(tmp_path: Path)
     wss_conformance_path = REPO_ROOT / verifier.DEFAULT_WSS_CONFORMANCE_DOC_REL
     assert wss_conformance_path.is_file(), f"consumidor ausente: {wss_conformance_path}"
     wss_conformance_doc, _ = verifier.load_text_file(wss_conformance_path)
+    asi_conformance_schema, _ = verifier.load_strict_json_file(
+        REPO_ROOT / verifier.DEFAULT_ASI_CONFORMANCE_SCHEMA_REL
+    )
 
     # 1. Contrato canônico válido passa na API direta e via CLI sob python3 -O.
     assert verifier.WSS_PQC_POLICY_BINDING_RE.search(wss_conformance_doc) is not None
@@ -525,6 +584,7 @@ def test_rejects_missing_pqc_binding_in_wss_endpoint_conformance(tmp_path: Path)
             evidence_schema,
             wss_doc,
             wss_conformance_doc,
+            asi_conformance_schema,
         )
         == ()
     )
@@ -596,6 +656,7 @@ def test_rejects_missing_pqc_binding_in_wss_endpoint_conformance(tmp_path: Path)
         evidence_schema,
         wss_doc,
         None,
+        asi_conformance_schema,
     )
     assert verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING in {v.code for v in direct_violations}
 
@@ -611,3 +672,108 @@ def test_rejects_missing_pqc_binding_in_wss_endpoint_conformance(tmp_path: Path)
         case_ids["negative_wss_endpoint_conformance_missing_pqc_policy_ref"]["expected_code"]
         == verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING
     )
+
+
+def test_rejects_missing_pqc_binding_or_cutoff_drift_in_asi_control_conformance(
+    tmp_path: Path,
+) -> None:
+    """Teste consumidor bidirecional fail-closed: exige vínculo PQC 2028-01-01 em AOS-ASI-CONTROL-CONFORMANCE-v0.1."""
+    assert "AOS-ASI-CONTROL-CONFORMANCE-v0.1" in verifier.REQUIRED_IMPACTED_CONTRACTS
+
+    homologation_schema, _ = verifier.load_strict_json_file(
+        REPO_ROOT / verifier.DEFAULT_HOMOLOGATION_SCHEMA_REL
+    )
+    evidence_schema, _ = verifier.load_strict_json_file(
+        REPO_ROOT / verifier.DEFAULT_EVIDENCE_SCHEMA_REL
+    )
+    wss_doc, _ = verifier.load_text_file(REPO_ROOT / verifier.DEFAULT_WSS_CONTRACT_DOC_REL)
+    wss_conformance_doc, _ = verifier.load_text_file(
+        REPO_ROOT / verifier.DEFAULT_WSS_CONFORMANCE_DOC_REL
+    )
+    asi_conformance_path = REPO_ROOT / verifier.DEFAULT_ASI_CONFORMANCE_SCHEMA_REL
+    assert asi_conformance_path.is_file(), f"consumidor ASI ausente: {asi_conformance_path}"
+    asi_conformance_schema, _ = verifier.load_strict_json_file(asi_conformance_path)
+
+    # 1. Vínculo canônico válido passa na API direta.
+    assert (
+        verifier.validate_impacted_contract_references(
+            homologation_schema,
+            evidence_schema,
+            wss_doc,
+            wss_conformance_doc,
+            asi_conformance_schema,
+        )
+        == ()
+    )
+
+    # 2. Negativo A: remover referência pqc_transition_policy em AOS-ASI-CONTROL-CONFORMANCE-v0.1 falha fechado.
+    tampered_missing_ref = copy.deepcopy(asi_conformance_schema)
+    tampered_missing_ref["x-aos-contract"].pop(verifier.PQC_POLICY_CROSS_REF_KEY, None)
+    tampered_missing_ref_path = tmp_path / "asi_missing_pqc_ref.schema.json"
+    tampered_missing_ref_path.write_text(
+        json.dumps(tampered_missing_ref, indent=2), encoding="utf-8"
+    )
+    proc_missing_ref = _run_cli_optimized(
+        "--asi-conformance-schema",
+        str(tampered_missing_ref_path),
+        "--check-schema",
+        "--json",
+    )
+    assert proc_missing_ref.returncode == 1
+    assert verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING in {
+        item["code"] for item in json.loads(proc_missing_ref.stdout)["violations"]
+    }
+
+    # 3. Negativo B: deriva na data de corte 2028-01-01 em AOS-ASI-CONTROL-CONFORMANCE-v0.1 falha fechado.
+    tampered_cutoff = copy.deepcopy(asi_conformance_schema)
+    tampered_cutoff["x-aos-contract"]["pqc_cutoff_date"] = "2099-01-01"
+    tampered_cutoff_path = tmp_path / "asi_drifted_cutoff.schema.json"
+    tampered_cutoff_path.write_text(json.dumps(tampered_cutoff, indent=2), encoding="utf-8")
+    proc_cutoff = _run_cli_optimized(
+        "--asi-conformance-schema",
+        str(tampered_cutoff_path),
+        "--check-schema",
+        "--json",
+    )
+    assert proc_cutoff.returncode == 1
+    assert verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING in {
+        item["code"] for item in json.loads(proc_cutoff.stdout)["violations"]
+    }
+
+    # 4. Negativo C: arquivo consumidor ASI ausente falha fechado.
+    missing_asi_path = tmp_path / "nonexistent_asi_conformance.schema.json"
+    proc_missing_file = _run_cli_optimized(
+        "--asi-conformance-schema",
+        str(missing_asi_path),
+        "--check-schema",
+        "--json",
+    )
+    assert proc_missing_file.returncode == 1
+    assert verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING in {
+        item["code"] for item in json.loads(proc_missing_file.stdout)["violations"]
+    }
+
+    # 5. Negativo D: chamada direta com asi_conformance_schema=None falha fechado.
+    direct_missing_asi = verifier.validate_impacted_contract_references(
+        homologation_schema,
+        evidence_schema,
+        wss_doc,
+        wss_conformance_doc,
+        None,
+    )
+    assert verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING in {v.code for v in direct_missing_asi}
+
+    # 6. Autoteste sob python3 -O inclui e aprova a mutação negativa do 5º consumidor (ASI).
+    proc_self_test = _run_cli_optimized("--self-test", "--json")
+    assert proc_self_test.returncode == 0, proc_self_test.stderr
+    self_test_payload = json.loads(proc_self_test.stdout)
+    assert self_test_payload["passed"] is True
+    case_ids = {case["case_id"]: case for case in self_test_payload["self_test_summary"]["cases"]}
+    assert "negative_asi_conformance_schema_missing_pqc_policy_ref" in case_ids
+    assert case_ids["negative_asi_conformance_schema_missing_pqc_policy_ref"]["passed"] is True
+    assert (
+        case_ids["negative_asi_conformance_schema_missing_pqc_policy_ref"]["expected_code"]
+        == verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING
+    )
+    assert "negative_asi_conformance_schema_cutoff_date_drift" in case_ids
+    assert case_ids["negative_asi_conformance_schema_cutoff_date_drift"]["passed"] is True

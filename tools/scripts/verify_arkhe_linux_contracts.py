@@ -56,6 +56,28 @@ DNS_INVENTORY_SCHEMA_REL_PATH = Path(
 DNS_EGRESS_SCHEMA_REL_PATH = Path(
     "docs/contracts/ARKHE-LINUX-DNS-EGRESS-POLICY-PROPOSAL-v0.1.schema.json"
 )
+ASFC_SCHEMA_REL_PATH = Path(
+    "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json"
+)
+ASFC_SCHEMA_REQUIRED_LOCKS: dict[str, str] = {
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "CROSS_CONTRACT_SEMANTIC_CONSISTENCY": "NOT_ESTABLISHED",
+    "FORMAL_VERIFICATION": "NOT_PERFORMED",
+    "IMPLEMENTATION": "NOT_AUTHORIZED",
+    "FREEZE": "NOT_AUTHORIZED",
+}
+ASFC_REQUIRED_ARKHE_LINUX_BOUND_INVARIANTS: tuple[str, ...] = (
+    "AL-I04",
+    "AL-I05",
+    "AL-I06",
+)
+ASFC_REQUIRED_BOUND_SELINUX_DOMAINS: tuple[str, ...] = (
+    "arkhe_effect_ledger_t",
+    "arkhe_p8_tool_exec_t",
+    "arkhe_p8_egress_proxy_t",
+    "arkhe_quarantine_t",
+)
+GOVERNANCE_MAC_BRIDGE_REL_PATH = Path("docs/contracts/arkhe-linux-governance-mac-bridge-v0.1.json")
 BOOT_RIM_SCHEMA_REQUIRED_LOCKS: dict[str, str] = {
     "PCR_PROFILE": "SPECIFIED_DRAFT",
     "TPM_PROFILE": "NOT_FROZEN",
@@ -159,6 +181,12 @@ ARKHE_LINUX_LOCK_CONTRACTS: dict[Path, tuple[str, ...]] = {
     Path("docs/contracts/ARKHE-LINUX-GOVERNANCE-AND-MAC-POLICY-CONTRACT-v0.1.md"): (
         "IMPLEMENTATION=NOT_AUTHORIZED",
         "FREEZE=NOT_AUTHORIZED",
+        "ASFC-v0.1",
+        "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE",
+        "FENCING != ROLLBACK",
+        "REVOCATION_COVERAGE_NOT_ESTABLISHED",
+        "CROSS_CONTRACT_SEMANTIC_CONSISTENCY=NOT_ESTABLISHED",
+        "FORMAL_VERIFICATION=NOT_PERFORMED",
     ),
     Path("docs/contracts/ARKHE-LINUX-KEY-CEREMONY-AND-UKI-PROFILE-v0.1.md"): (
         "KEY_CEREMONY=NOT_EXECUTED",
@@ -178,6 +206,11 @@ ARKHE_LINUX_LOCK_CONTRACTS: dict[Path, tuple[str, ...]] = {
         "RECOVERY=NOT_IMPLEMENTED",
         "IMPLEMENTATION=NOT_AUTHORIZED",
         "FREEZE=NOT_AUTHORIZED",
+        "ASFC-v0.1",
+        "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE",
+        "FENCING != ROLLBACK",
+        "CROSS_CONTRACT_SEMANTIC_CONSISTENCY=NOT_ESTABLISHED",
+        "FORMAL_VERIFICATION=NOT_PERFORMED",
     ),
     Path("docs/contracts/ARKHE-LINUX-VARIANTS-EDGE-WSL-CONTRACT-v0.1.md"): (
         "EDGE_YOCTO_LAYERS=NOT_IMPLEMENTED",
@@ -277,15 +310,19 @@ FORBIDDEN_PROMOTION_TOKENS: tuple[str, ...] = (
     "TRUST_ANCHORS=SELECTED",
     "UKI_PROFILE=FROZEN",
     "UKI_PROFILE=PROPOSED",
+    "CROSS_CONTRACT_SEMANTIC_CONSISTENCY=ESTABLISHED",
+    "FORMAL_VERIFICATION=PERFORMED",
 )
 
 ALL_37_VALIDATION_TEST_IDS: tuple[str, ...] = tuple(
     f"DNS-IM-AT-{i:03d}" for i in range(0, 25)
 ) + tuple(f"DNS-IM-NT-{i:03d}" for i in range(1, 13))
 
-_HEX_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-_UTC_ISO_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z$")
-_NON_NEG_INT_RE = re.compile(r"^(0|[1-9][0-9]*)$")
+_HEX_SHA256_RE = re.compile(r"\A[0-9a-f]{64}\Z")
+_UTC_ISO_RE = re.compile(
+    r"\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?Z\Z"
+)
+_NON_NEG_INT_RE = re.compile(r"\A(0|[1-9][0-9]*)\Z")
 _SYNTHETIC_AK_SECRET = b"synthetic-test-only-arkhe-attestation-ak-key-material"
 
 
@@ -303,7 +340,24 @@ def _sha256_hex(data: bytes) -> str:
 
 
 def _is_valid_sha256_hex(value: Any) -> bool:
-    return isinstance(value, str) and bool(_HEX_SHA256_RE.match(value))
+    return isinstance(value, str) and bool(_HEX_SHA256_RE.fullmatch(value))
+
+
+def _find_disallowed_line_break_paths(node: Any, path: str = "$") -> list[str]:
+    """Localiza recursivamente chaves de objeto ou valores string contendo `\\n` ou `\\r`."""
+    violations: list[str] = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if isinstance(key, str) and ("\n" in key or "\r" in key):
+                violations.append(f"{path}.key[{key!r}]")
+            child_path = f"{path}.{key}" if isinstance(key, str) else f"{path}[{key!r}]"
+            violations.extend(_find_disallowed_line_break_paths(value, child_path))
+    elif isinstance(node, (list, tuple)):
+        for idx, item in enumerate(node):
+            violations.extend(_find_disallowed_line_break_paths(item, f"{path}[{idx}]"))
+    elif isinstance(node, str) and ("\n" in node or "\r" in node):
+        violations.append(path)
+    return violations
 
 
 def _strict_no_duplicate_keys_hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -366,6 +420,196 @@ def load_strict_json_object(path: Path) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 # 1. Validação de Travas Normativas F0 (--check-locks)
 # ---------------------------------------------------------------------------
+
+
+def _strict_json_equal(left: Any, right: Any) -> bool:
+    """Compara dois valores JSON exigindo igualdade de valor e tipo exato (ex.: False != 0)."""
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, dict):
+        if set(left.keys()) != set(right.keys()):
+            return False
+        return all(_strict_json_equal(left[k], right[k]) for k in left)
+    if isinstance(left, list):
+        if len(left) != len(right):
+            return False
+        return all(_strict_json_equal(a, b) for a, b in zip(left, right, strict=True))
+    return bool(left == right)
+
+
+ASFC_DUAL_BLOCK_MAPPED_FIELDS: tuple[tuple[str, str], ...] = (
+    ("target_contract", "target_contract"),
+    ("short_id", "short_id"),
+    ("delta_id", "delta_id"),
+    ("target_schema_path", "schema_path"),
+    ("target_schema_id", "schema_id"),
+    ("access_mode", "access_mode"),
+    ("accepted_revocation_models", "accepted_revocation_models"),
+    ("rejected_revocation_models", "rejected_revocation_models"),
+    ("authority_ingestion_order_semantic_lock", "revocation_effectiveness_semantic_lock"),
+)
+
+ASFC_SHARED_RECONCILIATION_KEYS: tuple[str, ...] = (
+    "unknown_effect_rule",
+    "automatic_retry_allowed_on_unknown",
+    "blind_retry_prohibited",
+)
+
+
+def validate_bridge_asfc_blocks_equivalence(
+    payload: dict[str, Any],
+    *,
+    source_label: str,
+) -> list[str]:
+    """Impõe equivalência estrita fail-closed entre os dois blocos paralelos ASFC-v0.1 na ponte JSON."""
+    errors: list[str] = []
+    binding = payload.get("asfc_v01_readonly_binding")
+    parallel = payload.get("asfc_authority_serialization_and_fencing")
+
+    if not isinstance(binding, dict):
+        errors.append(
+            f"bloco asfc_v01_readonly_binding ausente ou inválido em {source_label} "
+            "(equivalência ASFC-v0.1)"
+        )
+    if not isinstance(parallel, dict):
+        errors.append(
+            f"bloco asfc_authority_serialization_and_fencing ausente ou inválido em {source_label} "
+            "(equivalência ASFC-v0.1)"
+        )
+    if not isinstance(binding, dict) or not isinstance(parallel, dict):
+        return errors
+
+    for key_a, key_b in ASFC_DUAL_BLOCK_MAPPED_FIELDS:
+        if key_a not in binding:
+            errors.append(
+                f"campo obrigatório ausente em {source_label} (asfc_v01_readonly_binding.{key_a})"
+            )
+            continue
+        if key_b not in parallel:
+            errors.append(
+                f"campo obrigatório ausente em {source_label} "
+                f"(asfc_authority_serialization_and_fencing.{key_b})"
+            )
+            continue
+        val_a = binding[key_a]
+        val_b = parallel[key_b]
+        if not _strict_json_equal(val_a, val_b):
+            errors.append(
+                f"divergência de equivalência ASFC-v0.1 em {source_label}: "
+                f"asfc_v01_readonly_binding.{key_a}={val_a!r} != "
+                f"asfc_authority_serialization_and_fencing.{key_b}={val_b!r}"
+            )
+
+    # Invariantes ASFC-I01..ASFC-I11: IDs curtos em bound_invariants devem casar 1:1 com prefixos de asfc_invariants
+    short_invs = binding.get("bound_invariants")
+    full_invs = parallel.get("asfc_invariants")
+    if (
+        not isinstance(short_invs, list)
+        or not short_invs
+        or not all(isinstance(item, str) and item for item in short_invs)
+        or len(set(short_invs)) != len(short_invs)
+    ):
+        errors.append(
+            f"asfc_v01_readonly_binding.bound_invariants inválido em {source_label} "
+            "(esperada lista não vazia de strings únicas)"
+        )
+    elif (
+        not isinstance(full_invs, list)
+        or not full_invs
+        or not all(isinstance(item, str) and item for item in full_invs)
+        or len(set(full_invs)) != len(full_invs)
+    ):
+        errors.append(
+            f"asfc_authority_serialization_and_fencing.asfc_invariants inválido em {source_label} "
+            "(esperada lista não vazia de strings únicas)"
+        )
+    elif len(short_invs) != len(full_invs):
+        errors.append(
+            f"divergência de quantidade de invariantes ASFC-v0.1 em {source_label}: "
+            f"bound_invariants={len(short_invs)} != asfc_invariants={len(full_invs)}"
+        )
+    else:
+        for idx, (short_id, full_id) in enumerate(zip(short_invs, full_invs, strict=True)):
+            if not (full_id.startswith(f"{short_id}-") and len(full_id) > len(short_id) + 1):
+                errors.append(
+                    f"divergência de equivalência ASFC-v0.1 em invariante[{idx}] de {source_label}: "
+                    f"bound_invariants[{idx}]={short_id!r} não corresponde ao prefixo de "
+                    f"asfc_invariants[{idx}]={full_id!r}"
+                )
+
+    # Regras de ExecutionFence
+    fence_a = binding.get("execution_fence_rules")
+    fence_b = parallel.get("execution_fence")
+    if not isinstance(fence_a, dict) or not isinstance(fence_b, dict):
+        errors.append(
+            f"blocos execution_fence_rules/execution_fence ausentes ou inválidos em {source_label}"
+        )
+    elif not _strict_json_equal(fence_a, fence_b):
+        errors.append(
+            f"divergência de equivalência ASFC-v0.1 em {source_label}: "
+            f"asfc_v01_readonly_binding.execution_fence_rules != "
+            f"asfc_authority_serialization_and_fencing.execution_fence"
+        )
+
+    # Regras de EffectReconciliation
+    rec_a = binding.get("effect_reconciliation_rules")
+    rec_b = parallel.get("effect_reconciliation")
+    if not isinstance(rec_a, dict) or not isinstance(rec_b, dict):
+        errors.append(
+            f"blocos effect_reconciliation_rules/effect_reconciliation ausentes ou inválidos "
+            f"em {source_label}"
+        )
+    else:
+        expected_keys_a = set(ASFC_SHARED_RECONCILIATION_KEYS)
+        expected_keys_b = expected_keys_a | {"unknown_effect_disposition"}
+        if set(rec_a.keys()) != expected_keys_a:
+            errors.append(
+                f"chaves inesperadas em {source_label} "
+                f"(asfc_v01_readonly_binding.effect_reconciliation_rules): {sorted(rec_a.keys())!r}"
+            )
+        if set(rec_b.keys()) != expected_keys_b:
+            errors.append(
+                f"chaves inesperadas em {source_label} "
+                f"(asfc_authority_serialization_and_fencing.effect_reconciliation): "
+                f"{sorted(rec_b.keys())!r}"
+            )
+        for shared_key in ASFC_SHARED_RECONCILIATION_KEYS:
+            if shared_key in rec_a and shared_key in rec_b:
+                if not _strict_json_equal(rec_a[shared_key], rec_b[shared_key]):
+                    errors.append(
+                        f"divergência de equivalência ASFC-v0.1 em {source_label}: "
+                        f"effect_reconciliation_rules.{shared_key}={rec_a[shared_key]!r} != "
+                        f"effect_reconciliation.{shared_key}={rec_b[shared_key]!r}"
+                    )
+        disposition = rec_b.get("unknown_effect_disposition")
+        unknown_rule = rec_a.get("unknown_effect_rule")
+        if (
+            not isinstance(disposition, str)
+            or disposition != "QUARANTINE_OR_RECONCILE"
+            or not isinstance(unknown_rule, str)
+            or not unknown_rule.endswith(f"=> {disposition}")
+        ):
+            errors.append(
+                f"divergência de equivalência ASFC-v0.1 em {source_label}: "
+                f"effect_reconciliation.unknown_effect_disposition={disposition!r} "
+                f"incompatível com unknown_effect_rule={unknown_rule!r}"
+            )
+
+    # Travas epistêmicas
+    locks_a = binding.get("epistemic_locks")
+    locks_b = parallel.get("upstream_epistemic_locks")
+    if not isinstance(locks_a, dict) or not isinstance(locks_b, dict):
+        errors.append(
+            f"blocos epistemic_locks/upstream_epistemic_locks ausentes ou inválidos em {source_label}"
+        )
+    elif not _strict_json_equal(locks_a, locks_b):
+        errors.append(
+            f"divergência de equivalência ASFC-v0.1 em {source_label}: "
+            f"asfc_v01_readonly_binding.epistemic_locks != "
+            f"asfc_authority_serialization_and_fencing.upstream_epistemic_locks"
+        )
+
+    return errors
 
 
 def validate_contract_locks_text(
@@ -459,10 +703,164 @@ def check_locks(repo_root: Path = REPO_ROOT_DEFAULT) -> dict[str, Any]:
                     f"({locks_field}.{lock_key}): esperado {expected_val!r}, obtido {actual_val!r}"
                 )
 
+    def _validate_bridge_asfc_binding(json_rel: Path) -> None:
+        json_path = repo_root / json_rel
+        try:
+            payload = load_strict_json_object(json_path)
+        except VerificationError as exc:
+            errors.append(str(exc))
+            return
+        if "asfc_authority_serialization_and_fencing" in payload:
+            errors.append(
+                f"chave legada/duplicada proibida em {json_rel.as_posix()}: "
+                "asfc_authority_serialization_and_fencing (use exclusivamente o bloco SSOT "
+                "asfc_v01_readonly_binding)"
+            )
+        binding = payload.get("asfc_v01_readonly_binding")
+        if not isinstance(binding, dict):
+            errors.append(
+                f"bloco asfc_v01_readonly_binding ausente ou inválido em {json_rel.as_posix()}"
+            )
+            return
+
+        expected_top = {
+            "source_loop": "dHi93Ie89Sc",
+            "short_id": "ASFC-v0.1",
+            "delta_id": "RA-01.2",
+            "access_mode": "READ_ONLY",
+            "mutation_policy": "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
+            "canonical_asfc_schema_mutated": False,
+            "gate_g0_mutation_allowed": False,
+        }
+        for key, expected_val in expected_top.items():
+            actual_val = binding.get(key)
+            if actual_val != expected_val or type(actual_val) is not type(expected_val):
+                errors.append(
+                    f"trava ASFC-v0.1 divergente em {json_rel.as_posix()} "
+                    f"(asfc_v01_readonly_binding.{key}): esperado {expected_val!r}, "
+                    f"obtido {actual_val!r}"
+                )
+
+        if binding.get("arkhe_linux_bound_invariants") != list(
+            ASFC_REQUIRED_ARKHE_LINUX_BOUND_INVARIANTS
+        ):
+            errors.append(
+                f"trava ASFC-v0.1 divergente em {json_rel.as_posix()} "
+                "(asfc_v01_readonly_binding.arkhe_linux_bound_invariants): esperado "
+                f"{list(ASFC_REQUIRED_ARKHE_LINUX_BOUND_INVARIANTS)!r}, "
+                f"obtido {binding.get('arkhe_linux_bound_invariants')!r}"
+            )
+
+        if binding.get("bound_selinux_domains") != list(ASFC_REQUIRED_BOUND_SELINUX_DOMAINS):
+            errors.append(
+                f"trava ASFC-v0.1 divergente em {json_rel.as_posix()} "
+                "(asfc_v01_readonly_binding.bound_selinux_domains): esperado "
+                f"{list(ASFC_REQUIRED_BOUND_SELINUX_DOMAINS)!r}, "
+                f"obtido {binding.get('bound_selinux_domains')!r}"
+            )
+
+        fence_rules = binding.get("execution_fence_rules")
+        if not isinstance(fence_rules, dict):
+            errors.append(
+                f"bloco execution_fence_rules ausente em {json_rel.as_posix()} "
+                "(asfc_v01_readonly_binding)"
+            )
+        else:
+            if fence_rules.get("fencing_is_rollback") is not False:
+                errors.append(
+                    f"trava ASFC-v0.1 violada em {json_rel.as_posix()} "
+                    "(execution_fence_rules.fencing_is_rollback deve ser False)"
+                )
+            if fence_rules.get("fencing_semantics_lock") != "FENCING != ROLLBACK":
+                errors.append(
+                    f"trava ASFC-v0.1 violada em {json_rel.as_posix()} "
+                    "(execution_fence_rules.fencing_semantics_lock deve ser 'FENCING != ROLLBACK')"
+                )
+
+        rec_rules = binding.get("effect_reconciliation_rules")
+        if not isinstance(rec_rules, dict):
+            errors.append(
+                f"bloco effect_reconciliation_rules ausente em {json_rel.as_posix()} "
+                "(asfc_v01_readonly_binding)"
+            )
+        else:
+            if (
+                rec_rules.get("unknown_effect_rule")
+                != "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE"
+            ):
+                errors.append(
+                    f"trava ASFC-v0.1 violada em {json_rel.as_posix()} "
+                    "(effect_reconciliation_rules.unknown_effect_rule deve ser "
+                    "'EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE')"
+                )
+            if rec_rules.get("automatic_retry_allowed_on_unknown") is not False:
+                errors.append(
+                    f"trava ASFC-v0.1 violada em {json_rel.as_posix()} "
+                    "(effect_reconciliation_rules.automatic_retry_allowed_on_unknown deve ser False)"
+                )
+            if rec_rules.get("blind_retry_prohibited") is not True:
+                errors.append(
+                    f"trava ASFC-v0.1 violada em {json_rel.as_posix()} "
+                    "(effect_reconciliation_rules.blind_retry_prohibited deve ser True)"
+                )
+
+        accepted_models = binding.get("accepted_revocation_models")
+        if (
+            not isinstance(accepted_models, list)
+            or "SNAPSHOT_ONLY" in accepted_models
+            or accepted_models
+            != [
+                "SHARED_AUTHORITY_ORDER",
+                "SOURCE_PREPARE_AND_FENCE",
+                "AUTHORITY_INGESTION_ORDER",
+            ]
+        ):
+            errors.append(
+                f"trava ASFC-v0.1 violada em {json_rel.as_posix()} "
+                "(asfc_v01_readonly_binding.accepted_revocation_models diverge ou aceita SNAPSHOT_ONLY)"
+            )
+
+        rejected_models = binding.get("rejected_revocation_models")
+        if rejected_models != {"SNAPSHOT_ONLY": "REVOCATION_COVERAGE_NOT_ESTABLISHED"}:
+            errors.append(
+                f"trava ASFC-v0.1 violada em {json_rel.as_posix()} "
+                "(asfc_v01_readonly_binding.rejected_revocation_models deve rejeitar SNAPSHOT_ONLY)"
+            )
+
+        asfc_locks = binding.get("epistemic_locks")
+        if not isinstance(asfc_locks, dict):
+            errors.append(
+                f"bloco epistemic_locks ausente em {json_rel.as_posix()} "
+                "(asfc_v01_readonly_binding)"
+            )
+        else:
+            for lock_key, expected_val in ASFC_SCHEMA_REQUIRED_LOCKS.items():
+                actual_val = asfc_locks.get(lock_key)
+                if actual_val != expected_val:
+                    errors.append(
+                        f"trava epistêmica ASFC-v0.1 divergente em {json_rel.as_posix()} "
+                        f"(asfc_v01_readonly_binding.epistemic_locks.{lock_key}): "
+                        f"esperado {expected_val!r}, obtido {actual_val!r}"
+                    )
+
+        errors.extend(
+            validate_bridge_asfc_blocks_equivalence(
+                payload,
+                source_label=json_rel.as_posix(),
+            )
+        )
+
     checked_state_jsons: list[str] = []
     for state_json_rel, (locks_field, expected_locks) in ARKHE_LINUX_STATE_JSON_LOCKS.items():
         checked_state_jsons.append(state_json_rel.as_posix())
         _validate_state_json_locks(state_json_rel, locks_field, expected_locks)
+
+    _validate_bridge_asfc_binding(GOVERNANCE_MAC_BRIDGE_REL_PATH)
+    _validate_schema_locks(
+        ASFC_SCHEMA_REL_PATH,
+        ASFC_SCHEMA_REQUIRED_LOCKS,
+        locks_field="epistemic_locks",
+    )
 
     if (repo_root / BOOT_RIM_SCHEMA_REL_PATH).is_file():
         _validate_schema_locks(
@@ -587,7 +985,7 @@ def _normalize_expected_pcr_digests(raw_expected: Any) -> dict[int, str] | None:
             if raw_key < 0 or raw_key > 23:
                 return None
             pcr_idx = raw_key
-        elif isinstance(raw_key, str) and _NON_NEG_INT_RE.match(raw_key):
+        elif isinstance(raw_key, str) and _NON_NEG_INT_RE.fullmatch(raw_key):
             pcr_idx = int(raw_key)
             if pcr_idx > 23:
                 return None
@@ -610,6 +1008,9 @@ def evaluate_boot_rim_state(
     """Avalia payload Boot RIM (schema oficial ARKHE-LINUX-BOOT-RIM-v0.1) em modo fail-closed."""
     if not isinstance(bundle, dict):
         return "INDETERMINATE"
+
+    if _find_disallowed_line_break_paths(bundle):
+        return "REJECTED"
 
     evidence = bundle.get("evidence")
     if not isinstance(evidence, dict):
@@ -693,6 +1094,8 @@ def evaluate_boot_rim_state(
     expires_raw = validity.get("expires_at_utc")
     if not isinstance(issued_raw, str) or not isinstance(expires_raw, str):
         return "INDETERMINATE"
+    if not _UTC_ISO_RE.fullmatch(issued_raw) or not _UTC_ISO_RE.fullmatch(expires_raw):
+        return "REJECTED"
     try:
         issued_dt = datetime.fromisoformat(issued_raw.replace("Z", "+00:00"))
         expires_dt = datetime.fromisoformat(expires_raw.replace("Z", "+00:00"))
@@ -803,6 +1206,12 @@ def verify_boot_rim_file(
 ) -> dict[str, Any]:
     """Carrega payload Boot RIM do disco, valida contra o schema oficial e executa replay TPM 2.0."""
     bundle = load_strict_json_object(bundle_path)
+    line_break_paths = _find_disallowed_line_break_paths(bundle)
+    if line_break_paths:
+        raise VerificationError(
+            f"FAIL_CLOSED: verificação Boot RIM rejeitada para {bundle_path.as_posix()}: "
+            f"estado=REJECTED (quebra de linha proibida em {line_break_paths[0]})"
+        )
     validator = load_boot_rim_validator(repo_root)
     verify_schema_payload(
         bundle,
@@ -845,7 +1254,7 @@ def _build_utc_format_checker() -> FormatChecker:
     def _check_strict_utc_datetime(value: object) -> bool:
         if not isinstance(value, str):
             return True
-        if not _UTC_ISO_RE.match(value):
+        if not _UTC_ISO_RE.fullmatch(value):
             raise ValueError(f"timestamp UTC ISO-8601 inválido: {value!r}")
         datetime.fromisoformat(value.replace("Z", "+00:00"))
         return True
@@ -925,6 +1334,12 @@ def verify_schema_payload(
     source_label: str,
 ) -> None:
     """Valida payload JSON contra schema Draft 2020-12 fechado em modo fail-closed."""
+    line_break_paths = _find_disallowed_line_break_paths(payload)
+    if line_break_paths:
+        raise VerificationError(
+            f"FAIL_CLOSED: {artifact_label} inválido ({source_label}) em "
+            f"{line_break_paths[0]}: quebra de linha (\\n/\\r) proibida"
+        )
     errors = sorted(
         validator.iter_errors(payload),
         key=lambda err: (list(err.absolute_path), err.message),
@@ -1482,6 +1897,42 @@ def run_self_test(repo_root: Path = REPO_ROOT_DEFAULT) -> dict[str, Any]:
         evaluate_boot_rim_state(recovery_bundle) == "RECOVERY_BOOTED",
         "modo RECOVERY autenticado deveria retornar RECOVERY_BOOTED",
     )
+
+    # Regressão anti-smuggling de quebra de linha (\n/\r) em regexes, chaves e valores
+    _require_condition(
+        not _is_valid_sha256_hex(("a" * 64) + "\n"),
+        "_is_valid_sha256_hex deveria rejeitar digest com \\n final",
+    )
+    _require_condition(
+        _normalize_expected_pcr_digests({"0\n": "a" * 64}) is None,
+        "_normalize_expected_pcr_digests deveria rejeitar chave '0\\n'",
+    )
+    _require_condition(
+        not bool(_UTC_ISO_RE.fullmatch("2026-12-30T10:00:00Z\n")),
+        "_UTC_ISO_RE deveria rejeitar timestamp com \\n final",
+    )
+    newline_pcr_key_bundle = copy.deepcopy(bundle)
+    newline_pcr_key_bundle["expected_pcr_digests"]["0\n"] = newline_pcr_key_bundle[
+        "expected_pcr_digests"
+    ].pop("0")
+    _require_condition(
+        evaluate_boot_rim_state(newline_pcr_key_bundle) == "REJECTED",
+        "expected_pcr_digests com chave '0\\n' deveria retornar REJECTED",
+    )
+    newline_boot_rejected = False
+    try:
+        verify_schema_payload(
+            newline_pcr_key_bundle,
+            validator=boot_rim_validator,
+            artifact_label="payload Boot RIM",
+            source_label="self-test:boot-rim-newline-key",
+        )
+    except VerificationError:
+        newline_boot_rejected = True
+    _require_condition(
+        newline_boot_rejected,
+        "chave '0\\n' em Boot RIM deveria falhar fechado em verify_schema_payload",
+    )
     executed_checks.append("boot_rim_negative_mutations")
 
     # 3. 3 Schemas DNS Draft 2020-12: manifesto, inventário de rede e política de egresso
@@ -1573,12 +2024,28 @@ def run_self_test(repo_root: Path = REPO_ROOT_DEFAULT) -> dict[str, Any]:
     )
 
     dns_egress_validator = load_dns_egress_validator(repo_root)
+    valid_dns_egress = build_synthetic_valid_dns_egress()
     _exercise_dns_schema_vectors(
         validator=dns_egress_validator,
-        valid_payload=build_synthetic_valid_dns_egress(),
+        valid_payload=valid_dns_egress,
         artifact_label="proposta de política de egresso DNS",
         fqdn_mutator=lambda d: d["inventory_domains"]["upstreams"].append("dns.example.com"),
         duplicate_json_text='{"policy_id": "A", "policy_id": "B"}',
+    )
+    newline_manifest = copy.deepcopy(valid_dns_manifest)
+    newline_manifest["provenance"]["image_sha256"] += "\n"
+    newline_manifest_rejected = False
+    try:
+        verify_dns_manifest_payload(
+            newline_manifest,
+            validator=dns_manifest_validator,
+            source_label="self-test:dns-manifest-trailing-newline",
+        )
+    except VerificationError:
+        newline_manifest_rejected = True
+    _require_condition(
+        newline_manifest_rejected,
+        "manifesto DNS com \\n final em provenance.image_sha256 deveria falhar fechado",
     )
     executed_checks.append("dns_three_schemas_draft_2020_12_positive_and_negative")
 
@@ -1621,6 +2088,8 @@ def run_self_test(repo_root: Path = REPO_ROOT_DEFAULT) -> dict[str, Any]:
         "TRUST_ANCHORS=SELECTED",
         "UKI_PROFILE=FROZEN",
         "UKI_PROFILE=PROPOSED",
+        "CROSS_CONTRACT_SEMANTIC_CONSISTENCY=ESTABLISHED",
+        "FORMAL_VERIFICATION=PERFORMED",
     ):
         tok_errors = validate_contract_locks_text(
             "synthetic-key-ceremony.md",
@@ -1631,6 +2100,53 @@ def run_self_test(repo_root: Path = REPO_ROOT_DEFAULT) -> dict[str, Any]:
             bool(tok_errors),
             f"token proibido {forbidden_tok} deveria produzir erro",
         )
+    missing_asfc_errors = validate_contract_locks_text(
+        "synthetic-update-recovery.md",
+        "UPDATE_PIPELINE=NOT_IMPLEMENTED\nRECOVERY=NOT_IMPLEMENTED\n"
+        "IMPLEMENTATION=NOT_AUTHORIZED\nFREEZE=NOT_AUTHORIZED\n",
+        (
+            "ASFC-v0.1",
+            "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE",
+            "FENCING != ROLLBACK",
+        ),
+    )
+    _require_condition(
+        bool(missing_asfc_errors),
+        "ausência das travas ASFC-v0.1 (EFFECT_STATE_UNKNOWN/FENCING != ROLLBACK) deveria produzir erro",
+    )
+
+    bridge_payload = load_strict_json_object(repo_root / GOVERNANCE_MAC_BRIDGE_REL_PATH)
+    _require_condition(
+        not validate_bridge_asfc_blocks_equivalence(
+            bridge_payload,
+            source_label="self-test:asfc-dual-blocks:valid",
+        ),
+        "blocos paralelos ASFC-v0.1 na ponte JSON real deveriam ser estritamente equivalentes",
+    )
+    missing_parallel_bridge = copy.deepcopy(bridge_payload)
+    missing_parallel_bridge.pop("asfc_authority_serialization_and_fencing", None)
+    _require_condition(
+        bool(
+            validate_bridge_asfc_blocks_equivalence(
+                missing_parallel_bridge,
+                source_label="self-test:asfc-dual-blocks:missing",
+            )
+        ),
+        "remoção de asfc_authority_serialization_and_fencing deveria falhar equivalência",
+    )
+    diverged_bridge = copy.deepcopy(bridge_payload)
+    diverged_bridge["asfc_authority_serialization_and_fencing"]["execution_fence"][
+        "fencing_is_rollback"
+    ] = True
+    _require_condition(
+        bool(
+            validate_bridge_asfc_blocks_equivalence(
+                diverged_bridge,
+                source_label="self-test:asfc-dual-blocks:diverged",
+            )
+        ),
+        "deriva em asfc_authority_serialization_and_fencing.execution_fence deveria falhar equivalência",
+    )
     executed_checks.append("locks_negative_in_memory")
 
     return {

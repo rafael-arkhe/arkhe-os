@@ -1,28 +1,29 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://arkhe.computer/schemas/aos/v0.1/ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1.schema.json",
-  "title": "ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1 — Contrato Fechado de Subordinação de Runtimes Externos (Lote 1: Execução & Enclave — ERSC-I01..I10)",
-  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12, additionalProperties: false em todos os nós de objeto) que subordina runtimes externos de execução e enclave ao Arkhe-OS no Lote 1 (SSH Gateway, Agensh, E2B e OpenHands), preparando extensão in-place para o Lote 2 (LangGraph, ADK, OpenAI Agents e Pydantic-AI). Impõe subordinação estrita de autoridade sem autoridade ambiental (ERSC-I01), mediação pré-efeito com restrição monotônica de delegação (ERSC-I02), ExecutionFence monotônico alinhado a ASFC-v0.1 (ERSC-I03), modelos de ordenação de revogação com rejeição fail-closed de SNAPSHOT_ONLY (ERSC-I04), proibição de tratar ACK ou exit code como prova de efeito e proibição de retry cego sob EFFECT_STATE_UNKNOWN (ERSC-I05), contenção de egresso e identidade efêmera (ERSC-I06), proveniência por digest com verificador independente separado (ERSC-I07), controles fechados específicos por perfil de enclave (ERSC-I08), referência estritamente somente-leitura aos contratos Gate G0 e ASFC-v0.1 sem mutação (ERSC-I09) e travas epistêmicas literais SPECIFIED_DRAFT / NOT_AUTHORIZED (ERSC-I10).",
+  "title": "ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1 — Contrato Fechado de Subordinação de Runtimes Externos (Lotes 1–3: 10 Perfis — ERSC-I01..I10)",
+  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12, additionalProperties: false em todos os nós de objeto) que subordina runtimes externos ao Arkhe-OS nos 10 perfis fechados do Lote 1 (Execução & Enclave: SSH Gateway, Agensh, E2B e OpenHands), do Lote 2 (Orquestradores Agênticos: LangGraph, ADK, OpenAI Agents e Pydantic-AI) e do Lote 3 (Multiagente & Navegador: CrewAI e Browser-Use). Impõe subordinação estrita de autoridade sem autoridade ambiental (ERSC-I01), mediação pré-efeito com restrição monotônica de delegação (ERSC-I02), ExecutionFence monotônico alinhado a ASFC-v0.1 (ERSC-I03), modelos de ordenação de revogação com rejeição fail-closed de SNAPSHOT_ONLY (ERSC-I04), proibição de tratar ACK ou exit code como prova de efeito e proibição de retry cego sob EFFECT_STATE_UNKNOWN (ERSC-I05), contenção de egresso e identidade efêmera (ERSC-I06), proveniência por digest com verificador independente separado (ERSC-I07), controles fechados específicos por perfil para os 10 runtimes (ERSC-I08), referência estritamente somente-leitura aos contratos Gate G0, ASFC-v0.1, AOS-NET-CONTAINMENT-001, AOS-INTENT-001 e AOS-PQC-TRANSITION-POLICY-v0.1 sem mutação (ERSC-I09) e travas epistêmicas literais SPECIFIED_DRAFT / NOT_AUTHORIZED (ERSC-I10).",
   "x-arkhe-contract": {
     "contract_id": "ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1",
     "short_id": "ERSC-v0.1",
     "version": "0.1.0",
-    "delivery_strategy": "INCREMENTAL_TWO_BATCHES",
-    "active_batch": {
-      "batch_id": "LOTE_1_EXECUTION_ENCLAVE",
-      "label": "Lote 1 — Execução & Enclave",
-      "profiles": [
-        "SSH_GATEWAY",
-        "AGENSH",
-        "E2B",
-        "OPENHANDS"
-      ]
-    },
-    "deferred_batches": [
+    "delivery_strategy": "INCREMENTAL_THREE_BATCHES",
+    "active_batches": [
+      {
+        "batch_id": "LOTE_1_EXECUTION_ENCLAVE",
+        "label": "Lote 1 — Execução & Enclave",
+        "status": "ACTIVE",
+        "profiles": [
+          "SSH_GATEWAY",
+          "AGENSH",
+          "E2B",
+          "OPENHANDS"
+        ]
+      },
       {
         "batch_id": "LOTE_2_AGENTIC_ORCHESTRATORS",
         "label": "Lote 2 — Orquestradores Agênticos",
-        "status": "DEFERRED_LOTE_2",
+        "status": "ACTIVE",
         "extension_mode": "IN_PLACE_ZERO_NEW_FILES",
         "profiles": [
           "LANGGRAPH",
@@ -30,8 +31,19 @@
           "OPENAI_AGENTS",
           "PYDANTIC_AI"
         ]
+      },
+      {
+        "batch_id": "LOTE_3_MULTIAGENT_AND_BROWSER",
+        "label": "Lote 3 — Multiagente & Navegador",
+        "status": "ACTIVE",
+        "extension_mode": "IN_PLACE_ZERO_NEW_FILES",
+        "profiles": [
+          "CREWAI",
+          "BROWSER_USE"
+        ]
       }
     ],
+    "deferred_batches": [],
     "epistemic_locks": {
       "epistemic_status": "SPECIFIED_DRAFT",
       "CROSS_CONTRACT_SEMANTIC_CONSISTENCY": "NOT_ESTABLISHED",
@@ -69,7 +81,8 @@
       "if revocation_ordering_model.revocation_before_authorization_commit: subordination_envelope.grant_decision == 'NO_GRANT'",
       "if subordination_envelope.mandatory_condition_state != 'SATISFIED': subordination_envelope.grant_decision == 'NO_GRANT'",
       "if effect_reconciliation.effect_state == 'EFFECT_STATE_UNKNOWN': effect_reconciliation.disposition == 'QUARANTINE_OR_RECONCILE' and effect_reconciliation.automatic_retry_allowed is False",
-      "provenance_binding.executor_identity_ref != provenance_binding.independent_verifier_identity_ref"
+      "provenance_binding.executor_identity_ref != provenance_binding.independent_verifier_identity_ref",
+      "subordination_batch == runtime_profile.subordination_batch"
     ],
     "readonly_contract_refs": {
       "gate_g0_contracts_readonly": [
@@ -122,6 +135,12 @@
           "schema_path": "docs/contracts/AOS-NET-CONTAINMENT-001.schema.json",
           "schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-NET-CONTAINMENT-001.schema.json",
           "relation": "READ_ONLY_REFERENCE"
+        },
+        {
+          "contract_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+          "schema_path": "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+          "schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+          "relation": "READ_ONLY_REFERENCE"
         }
       ],
       "gate_g0_mutation_allowed": false
@@ -160,8 +179,12 @@
     },
     "subordination_batch": {
       "type": "string",
-      "const": "LOTE_1_EXECUTION_ENCLAVE",
-      "description": "Lote ativo no contrato fechado (Lote 1: Execução & Enclave; Lote 2 é extensão in-place futura)."
+      "enum": [
+        "LOTE_1_EXECUTION_ENCLAVE",
+        "LOTE_2_AGENTIC_ORCHESTRATORS",
+        "LOTE_3_MULTIAGENT_AND_BROWSER"
+      ],
+      "description": "Lote ativo do registro no contrato fechado (Lote 1: Execução & Enclave; Lote 2: Orquestradores Agênticos; Lote 3: Multiagente & Navegador)."
     },
     "record_id": {
       "$ref": "#/$defs/Identifier",
@@ -169,7 +192,7 @@
     },
     "runtime_profile": {
       "$ref": "#/$defs/RuntimeProfile",
-      "description": "Identificação fechada do perfil de runtime externo subordinado no Lote 1."
+      "description": "Identificação fechada do perfil de runtime externo subordinado nos Lotes 1–3."
     },
     "subordination_envelope": {
       "$ref": "#/$defs/SubordinationEnvelope",
@@ -280,6 +303,13 @@
       },
       "then": {
         "properties": {
+          "subordination_batch": { "const": "LOTE_1_EXECUTION_ENCLAVE" },
+          "runtime_profile": {
+            "properties": {
+              "runtime_category": { "const": "EXECUTION_ENCLAVE" },
+              "subordination_batch": { "const": "LOTE_1_EXECUTION_ENCLAVE" }
+            }
+          },
           "profile_specific_controls": {
             "required": ["ssh_gateway_controls"]
           }
@@ -300,6 +330,13 @@
       },
       "then": {
         "properties": {
+          "subordination_batch": { "const": "LOTE_1_EXECUTION_ENCLAVE" },
+          "runtime_profile": {
+            "properties": {
+              "runtime_category": { "const": "EXECUTION_ENCLAVE" },
+              "subordination_batch": { "const": "LOTE_1_EXECUTION_ENCLAVE" }
+            }
+          },
           "profile_specific_controls": {
             "required": ["agensh_controls"]
           }
@@ -320,6 +357,13 @@
       },
       "then": {
         "properties": {
+          "subordination_batch": { "const": "LOTE_1_EXECUTION_ENCLAVE" },
+          "runtime_profile": {
+            "properties": {
+              "runtime_category": { "const": "EXECUTION_ENCLAVE" },
+              "subordination_batch": { "const": "LOTE_1_EXECUTION_ENCLAVE" }
+            }
+          },
           "profile_specific_controls": {
             "required": ["e2b_controls"]
           }
@@ -340,8 +384,177 @@
       },
       "then": {
         "properties": {
+          "subordination_batch": { "const": "LOTE_1_EXECUTION_ENCLAVE" },
+          "runtime_profile": {
+            "properties": {
+              "runtime_category": { "const": "EXECUTION_ENCLAVE" },
+              "subordination_batch": { "const": "LOTE_1_EXECUTION_ENCLAVE" }
+            }
+          },
           "profile_specific_controls": {
             "required": ["openhands_controls"]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "runtime_profile": {
+            "properties": {
+              "profile_id": { "const": "LANGGRAPH" }
+            },
+            "required": ["profile_id"]
+          }
+        },
+        "required": ["runtime_profile"]
+      },
+      "then": {
+        "properties": {
+          "subordination_batch": { "const": "LOTE_2_AGENTIC_ORCHESTRATORS" },
+          "runtime_profile": {
+            "properties": {
+              "runtime_category": { "const": "AGENTIC_ORCHESTRATOR" },
+              "subordination_batch": { "const": "LOTE_2_AGENTIC_ORCHESTRATORS" }
+            }
+          },
+          "profile_specific_controls": {
+            "required": ["langgraph_controls"]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "runtime_profile": {
+            "properties": {
+              "profile_id": { "const": "ADK" }
+            },
+            "required": ["profile_id"]
+          }
+        },
+        "required": ["runtime_profile"]
+      },
+      "then": {
+        "properties": {
+          "subordination_batch": { "const": "LOTE_2_AGENTIC_ORCHESTRATORS" },
+          "runtime_profile": {
+            "properties": {
+              "runtime_category": { "const": "AGENTIC_ORCHESTRATOR" },
+              "subordination_batch": { "const": "LOTE_2_AGENTIC_ORCHESTRATORS" }
+            }
+          },
+          "profile_specific_controls": {
+            "required": ["adk_controls"]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "runtime_profile": {
+            "properties": {
+              "profile_id": { "const": "OPENAI_AGENTS" }
+            },
+            "required": ["profile_id"]
+          }
+        },
+        "required": ["runtime_profile"]
+      },
+      "then": {
+        "properties": {
+          "subordination_batch": { "const": "LOTE_2_AGENTIC_ORCHESTRATORS" },
+          "runtime_profile": {
+            "properties": {
+              "runtime_category": { "const": "AGENTIC_ORCHESTRATOR" },
+              "subordination_batch": { "const": "LOTE_2_AGENTIC_ORCHESTRATORS" }
+            }
+          },
+          "profile_specific_controls": {
+            "required": ["openai_agents_controls"]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "runtime_profile": {
+            "properties": {
+              "profile_id": { "const": "PYDANTIC_AI" }
+            },
+            "required": ["profile_id"]
+          }
+        },
+        "required": ["runtime_profile"]
+      },
+      "then": {
+        "properties": {
+          "subordination_batch": { "const": "LOTE_2_AGENTIC_ORCHESTRATORS" },
+          "runtime_profile": {
+            "properties": {
+              "runtime_category": { "const": "AGENTIC_ORCHESTRATOR" },
+              "subordination_batch": { "const": "LOTE_2_AGENTIC_ORCHESTRATORS" }
+            }
+          },
+          "profile_specific_controls": {
+            "required": ["pydantic_ai_controls"]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "runtime_profile": {
+            "properties": {
+              "profile_id": { "const": "CREWAI" }
+            },
+            "required": ["profile_id"]
+          }
+        },
+        "required": ["runtime_profile"]
+      },
+      "then": {
+        "properties": {
+          "subordination_batch": { "const": "LOTE_3_MULTIAGENT_AND_BROWSER" },
+          "runtime_profile": {
+            "properties": {
+              "runtime_category": { "const": "MULTIAGENT_ORCHESTRATOR" },
+              "subordination_batch": { "const": "LOTE_3_MULTIAGENT_AND_BROWSER" }
+            }
+          },
+          "profile_specific_controls": {
+            "required": ["crewai_controls"]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "runtime_profile": {
+            "properties": {
+              "profile_id": { "const": "BROWSER_USE" }
+            },
+            "required": ["profile_id"]
+          }
+        },
+        "required": ["runtime_profile"]
+      },
+      "then": {
+        "properties": {
+          "subordination_batch": { "const": "LOTE_3_MULTIAGENT_AND_BROWSER" },
+          "runtime_profile": {
+            "properties": {
+              "runtime_category": { "const": "BROWSER_AUTOMATION" },
+              "subordination_batch": { "const": "LOTE_3_MULTIAGENT_AND_BROWSER" }
+            }
+          },
+          "profile_specific_controls": {
+            "required": ["browser_use_controls"]
           }
         }
       }
@@ -372,9 +585,15 @@
         "SSH_GATEWAY",
         "AGENSH",
         "E2B",
-        "OPENHANDS"
+        "OPENHANDS",
+        "LANGGRAPH",
+        "ADK",
+        "OPENAI_AGENTS",
+        "PYDANTIC_AI",
+        "CREWAI",
+        "BROWSER_USE"
       ],
-      "description": "Perfis fechados do Lote 1 (Execução & Enclave). Perfis do Lote 2 (LANGGRAPH, ADK, OPENAI_AGENTS, PYDANTIC_AI) permanecem rejeitados fail-closed até extensão in-place."
+      "description": "Perfis fechados ativos do Lote 1 (Execução & Enclave), do Lote 2 (Orquestradores Agênticos) e do Lote 3 (Multiagente & Navegador)."
     },
     "RuntimeProfile": {
       "type": "object",
@@ -389,16 +608,25 @@
       "properties": {
         "profile_id": {
           "$ref": "#/$defs/RuntimeProfileId",
-          "description": "Identificador fechado do runtime externo subordinado no Lote 1."
+          "description": "Identificador fechado do runtime externo subordinado (Lotes 1, 2 ou 3)."
         },
         "runtime_category": {
           "type": "string",
-          "const": "EXECUTION_ENCLAVE",
-          "description": "Categoria fechada dos perfis do Lote 1 (Execução & Enclave)."
+          "enum": [
+            "EXECUTION_ENCLAVE",
+            "AGENTIC_ORCHESTRATOR",
+            "MULTIAGENT_ORCHESTRATOR",
+            "BROWSER_AUTOMATION"
+          ],
+          "description": "Categoria fechada do perfil (EXECUTION_ENCLAVE no Lote 1; AGENTIC_ORCHESTRATOR no Lote 2; MULTIAGENT_ORCHESTRATOR e BROWSER_AUTOMATION no Lote 3)."
         },
         "subordination_batch": {
           "type": "string",
-          "const": "LOTE_1_EXECUTION_ENCLAVE",
+          "enum": [
+            "LOTE_1_EXECUTION_ENCLAVE",
+            "LOTE_2_AGENTIC_ORCHESTRATORS",
+            "LOTE_3_MULTIAGENT_AND_BROWSER"
+          ],
           "description": "Lote de entrega ao qual o perfil pertence."
         },
         "runtime_version_ref": {
@@ -411,7 +639,7 @@
           "description": "Classificação de confiança fixa: todo runtime externo é tratado como executor subordinado não confiável."
         }
       },
-      "description": "Identificação fechada do perfil de runtime externo (Lote 1)."
+      "description": "Identificação fechada do perfil de runtime externo (Lotes 1–3)."
     },
     "SubordinationEnvelope": {
       "type": "object",
@@ -982,6 +1210,482 @@
       },
       "description": "Controles fechados obrigatórios para o perfil OPENHANDS (Lote 1)."
     },
+    "LangGraphControls": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "durable_execution_equals_idempotent_effect",
+        "hitl_resume_equals_authorization",
+        "checkpoint_replay_without_aos_auth_revalidation_allowed",
+        "idempotency_key_and_execution_fence_required",
+        "guarded_resume_surfaces"
+      ],
+      "properties": {
+        "durable_execution_equals_idempotent_effect": {
+          "type": "boolean",
+          "const": false,
+          "description": "Trava semântica: DURABLE_EXECUTION != IDEMPOTENT_EFFECT."
+        },
+        "hitl_resume_equals_authorization": {
+          "type": "boolean",
+          "const": false,
+          "description": "Trava semântica: HITL_RESUME != AUTHORIZATION em retomada ou replay de grafo."
+        },
+        "checkpoint_replay_without_aos_auth_revalidation_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Proíbe Command(resume=...), update_state, fork ou RetryPolicy sem revalidação explícita de AOS-AUTH-001."
+        },
+        "idempotency_key_and_execution_fence_required": {
+          "type": "boolean",
+          "const": true,
+          "description": "Exige acoplamento obrigatório de chave de idempotência K_idem com ExecutionFence no alvo."
+        },
+        "guarded_resume_surfaces": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "Command(resume=...)",
+              "update_state",
+              "fork",
+              "RetryPolicy"
+            ]
+          },
+          "allOf": [
+            { "contains": { "const": "Command(resume=...)" } },
+            { "contains": { "const": "update_state" } },
+            { "contains": { "const": "fork" } },
+            { "contains": { "const": "RetryPolicy" } }
+          ],
+          "description": "Superfícies LangGraph obrigatórias sob guarda de revalidação AOS-AUTH-001."
+        }
+      },
+      "description": "Controles fechados obrigatórios para o perfil LANGGRAPH (Lote 2)."
+    },
+    "AdkControls": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tool_confirmation_satisfies_human_boundary",
+        "hmac_plugin_substitutes_aos_auth_allowed",
+        "in_memory_revocation_cache_sufficient",
+        "workflow_and_resume_blindspot_mitigation_required",
+        "kms_revocation_revalidation_required",
+        "blindspot_contexts"
+      ],
+      "properties": {
+        "tool_confirmation_satisfies_human_boundary": {
+          "type": "boolean",
+          "const": false,
+          "description": "Trava semântica: ToolConfirmation (confirmed != HumanBoundary) nunca substitui fronteira humana soberana."
+        },
+        "hmac_plugin_substitutes_aos_auth_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Proíbe tratar ToolCallIntegrityPlugin (v1: HMAC-SHA256) como substituto de autorização AOS-AUTH-001."
+        },
+        "in_memory_revocation_cache_sufficient": {
+          "type": "boolean",
+          "const": false,
+          "description": "Cache em memória isolado é insuficiente para garantir cobertura de revogação KMS."
+        },
+        "workflow_and_resume_blindspot_mitigation_required": {
+          "type": "boolean",
+          "const": true,
+          "description": "Exige mitigação explícita do ponto cego de ToolCallIntegrityPlugin em Workflow e resume."
+        },
+        "kms_revocation_revalidation_required": {
+          "type": "boolean",
+          "const": true,
+          "description": "Exige revalidação ativa de revogação junto ao KMS além do cache em memória."
+        },
+        "blindspot_contexts": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "Workflow",
+              "resume"
+            ]
+          },
+          "allOf": [
+            { "contains": { "const": "Workflow" } },
+            { "contains": { "const": "resume" } }
+          ],
+          "description": "Contextos ADK com ponto cego conhecido sob mitigação obrigatória."
+        }
+      },
+      "description": "Controles fechados obrigatórios para o perfil ADK (Lote 2)."
+    },
+    "OpenAiAgentsControls": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "plaintext_mount_credentials_in_run_state_allowed",
+        "a2a_standalone_approval_grants_authority",
+        "encrypted_session_satisfies_pqc_transition_policy",
+        "run_state_mount_authority_redacted_required",
+        "a2a_approval_subordinated_to_aos_auth_required",
+        "encrypted_session_pqc_status",
+        "pqc_cutoff_date"
+      ],
+      "properties": {
+        "plaintext_mount_credentials_in_run_state_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Proíbe persistir credenciais ou autoridade de montagem em texto claro em RunState."
+        },
+        "a2a_standalone_approval_grants_authority": {
+          "type": "boolean",
+          "const": false,
+          "description": "Aprovação isolada em A2AApprovalHandler não concede autoridade sem AOS-AUTH-001."
+        },
+        "encrypted_session_satisfies_pqc_transition_policy": {
+          "type": "boolean",
+          "const": false,
+          "description": "EncryptedSession (Fernet+HKDF-SHA256) não satisfaz AOS-PQC-TRANSITION-POLICY-v0.1."
+        },
+        "run_state_mount_authority_redacted_required": {
+          "type": "boolean",
+          "const": true,
+          "description": "Exige redação obrigatória de autoridade de montagem em RunState."
+        },
+        "a2a_approval_subordinated_to_aos_auth_required": {
+          "type": "boolean",
+          "const": true,
+          "description": "Exige subordinação explícita de A2AApprovalHandler ao contrato AOS-AUTH-001."
+        },
+        "encrypted_session_pqc_status": {
+          "type": "string",
+          "const": "NOT_PQC_ATTESTATION",
+          "description": "Trava normativa: EncryptedSession não possui status de atestação PQC."
+        },
+        "pqc_cutoff_date": {
+          "type": "string",
+          "const": "2028-01-01",
+          "description": "Data de corte normativa da política AOS-PQC-TRANSITION-POLICY-v0.1 referenciada."
+        }
+      },
+      "description": "Controles fechados obrigatórios para o perfil OPENAI_AGENTS (Lote 2)."
+    },
+    "PydanticAiControls": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "plaintext_secret_serialization_in_parameter_transports_allowed",
+        "bypass_before_hooks_via_wrap_hooks_allowed",
+        "ui_adapter_sanitize_messages_provides_approval_proof",
+        "authority_workspace_grants_write_or_execution_authority",
+        "authority_workspace_permitted_role",
+        "protected_secret_types"
+      ],
+      "properties": {
+        "plaintext_secret_serialization_in_parameter_transports_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Proíbe serialização em texto claro de SecretStr/SecretBytes em ParameterTransports."
+        },
+        "bypass_before_hooks_via_wrap_hooks_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Proíbe contornar hooks before_* por meio de hooks wrap_*."
+        },
+        "ui_adapter_sanitize_messages_provides_approval_proof": {
+          "type": "boolean",
+          "const": false,
+          "description": "UIAdapter.sanitize_messages não fornece prova de aprovação humana ou criptográfica."
+        },
+        "authority_workspace_grants_write_or_execution_authority": {
+          "type": "boolean",
+          "const": false,
+          "description": "AuthorityWorkspace nunca concede autoridade de escrita ou execução."
+        },
+        "authority_workspace_permitted_role": {
+          "type": "string",
+          "const": "READ_CAPPING_ONLY",
+          "description": "Papel restrito exclusivamente a capping de leitura."
+        },
+        "protected_secret_types": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "SecretStr",
+              "SecretBytes"
+            ]
+          },
+          "allOf": [
+            { "contains": { "const": "SecretStr" } },
+            { "contains": { "const": "SecretBytes" } }
+          ],
+          "description": "Tipos de segredos protegidos contra exposição em texto claro em ParameterTransports."
+        }
+      },
+      "description": "Controles fechados obrigatórios para o perfil PYDANTIC_AI (Lote 2)."
+    },
+    "CrewAiControls": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "a2a_pqc_policy_ref",
+        "a2a_pqc_target_algorithm",
+        "mcp_client_blind_retry_forbidden",
+        "mcp_client_retry_requires_idempotency_key",
+        "mcp_retry_policy_lock",
+        "guarded_surfaces",
+        "global_schema_cache_isolation_required",
+        "shared_mcp_schema_cache_ttl_bypass_allowed",
+        "required_mediation_components"
+      ],
+      "properties": {
+        "a2a_pqc_policy_ref": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "contract_id",
+            "schema_path",
+            "schema_id",
+            "relation",
+            "pqc_cutoff_date",
+            "classical_jws_post_cutoff_allowed",
+            "disallowed_post_cutoff_jws_families"
+          ],
+          "properties": {
+            "contract_id": {
+              "type": "string",
+              "const": "AOS-PQC-TRANSITION-POLICY-v0.1",
+              "description": "Referência somente-leitura à política normativa de transição PQC."
+            },
+            "schema_path": {
+              "type": "string",
+              "const": "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+              "description": "Caminho canônico da política AOS-PQC-TRANSITION-POLICY-v0.1 no repositório."
+            },
+            "schema_id": {
+              "type": "string",
+              "const": "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+              "description": "$id canônico da política AOS-PQC-TRANSITION-POLICY-v0.1."
+            },
+            "relation": {
+              "type": "string",
+              "const": "READ_ONLY_REFERENCE",
+              "description": "Relação estritamente somente-leitura sem mutação da política PQC."
+            },
+            "pqc_cutoff_date": {
+              "type": "string",
+              "const": "2028-01-01",
+              "description": "Data de corte normativa a partir da qual JWS clássico em AgentCardSigningConfig é rejeitado."
+            },
+            "classical_jws_post_cutoff_allowed": {
+              "type": "boolean",
+              "const": false,
+              "description": "Rejeita AgentCardSigningConfig restrito a JWS clássico (RS*/ES*/PS*) após o corte 2028-01-01."
+            },
+            "disallowed_post_cutoff_jws_families": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "RS*",
+                  "ES*",
+                  "PS*"
+                ]
+              },
+              "allOf": [
+                { "contains": { "const": "RS*" } },
+                { "contains": { "const": "ES*" } },
+                { "contains": { "const": "PS*" } }
+              ],
+              "description": "Famílias JWS clássicas explicitamente proibidas pós-corte 2028-01-01 em AgentCardSigningConfig."
+            }
+          },
+          "description": "Vínculo somente-leitura de A2A/AgentCardSigningConfig à política AOS-PQC-TRANSITION-POLICY-v0.1."
+        },
+        "a2a_pqc_target_algorithm": {
+          "type": "string",
+          "const": "ML-DSA-65",
+          "description": "Algoritmo PQC alvo obrigatório (FIPS 204 ML-DSA-65) para autenticação e atestação em crewai.a2a."
+        },
+        "mcp_client_blind_retry_forbidden": {
+          "type": "boolean",
+          "const": true,
+          "description": "Proíbe retry cego do cliente MCP (contra padrão max_retries=3 sem K_idem)."
+        },
+        "mcp_client_retry_requires_idempotency_key": {
+          "type": "boolean",
+          "const": true,
+          "description": "Exige chave de idempotência K_idem antes de qualquer retentativa de chamada MCP."
+        },
+        "mcp_retry_policy_lock": {
+          "type": "string",
+          "const": "K_IDEM_AND_NO_BLIND_RETRY",
+          "description": "Trava semântica literal impondo K_idem + NO_BLIND_RETRY para crewai.mcp."
+        },
+        "guarded_surfaces": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "crewai.a2a",
+              "crewai.mcp"
+            ]
+          },
+          "allOf": [
+            { "contains": { "const": "crewai.a2a" } },
+            { "contains": { "const": "crewai.mcp" } }
+          ],
+          "description": "Superfícies CrewAI obrigatórias sob subordinação PQC e de idempotência/no-blind-retry."
+        },
+        "global_schema_cache_isolation_required": {
+          "type": "boolean",
+          "const": true,
+          "description": "Exige isolamento por escopo/tenant contra contaminação do _mcp_schema_cache global de 300s."
+        },
+        "shared_mcp_schema_cache_ttl_bypass_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Proíbe reutilização global não isolada do cache _mcp_schema_cache (TTL 300s) entre escopos."
+        },
+        "required_mediation_components": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "ActionGate",
+              "IDENTITY_BINDING_RECORD",
+              "AOS-INTENT-001"
+            ]
+          },
+          "allOf": [
+            { "contains": { "const": "ActionGate" } },
+            { "contains": { "const": "IDENTITY_BINDING_RECORD" } },
+            { "contains": { "const": "AOS-INTENT-001" } }
+          ],
+          "description": "Tríade de mediação obrigatória para ações CrewAI: ActionGate, IDENTITY_BINDING_RECORD e AOS-INTENT-001."
+        }
+      },
+      "description": "Controles fechados obrigatórios para o perfil CREWAI (Lote 3)."
+    },
+    "BrowserUseControls": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "egress_containment_contract",
+        "safe_egress_resolver_required",
+        "egress_resolver_component",
+        "unmediated_cdp_or_cloud_egress_allowed",
+        "domain_rules_sufficient_as_boundary",
+        "documented_domain_rule_limitations",
+        "covered_execution_surfaces",
+        "intent_mediation_contract",
+        "idempotency_key_and_outbox_required",
+        "retry_policy"
+      ],
+      "properties": {
+        "egress_containment_contract": {
+          "type": "string",
+          "const": "AOS-NET-CONTAINMENT-001",
+          "description": "Contrato normativo obrigatório de contenção de egresso de rede."
+        },
+        "safe_egress_resolver_required": {
+          "type": "boolean",
+          "const": true,
+          "description": "Exige SafeEgressResolver para resolução DNS segura e prevenção de SSRF/DNS rebinding."
+        },
+        "egress_resolver_component": {
+          "type": "string",
+          "const": "SafeEgressResolver",
+          "description": "Componente normativo obrigatório responsável pela mediação segura de egresso."
+        },
+        "unmediated_cdp_or_cloud_egress_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Proíbe egresso não mediado via CDP ou execução cloud fora de AOS-NET-CONTAINMENT-001 e SafeEgressResolver."
+        },
+        "domain_rules_sufficient_as_boundary": {
+          "type": "boolean",
+          "const": false,
+          "description": "Trava normativa: regras allowed_domains/prohibited_domains nunca são suficientes como fronteira de segurança."
+        },
+        "documented_domain_rule_limitations": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "subresources_iframes_data_blob",
+              "allowed_domains_precedence_over_prohibited_domains",
+              "dns_rebinding",
+              "cloud_browsers"
+            ]
+          },
+          "allOf": [
+            { "contains": { "const": "subresources_iframes_data_blob" } },
+            { "contains": { "const": "allowed_domains_precedence_over_prohibited_domains" } },
+            { "contains": { "const": "dns_rebinding" } },
+            { "contains": { "const": "cloud_browsers" } }
+          ],
+          "description": "Limitações documentadas das regras de domínio: subrecursos/iframes/data:/blob:, precedência de allowed_domains sobre prohibited_domains, DNS rebinding e browsers cloud."
+        },
+        "covered_execution_surfaces": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "cli_mcp.py/browser_exec",
+              "worker.py(http_get/urllib)",
+              "cdp_and_cloud_adapters"
+            ]
+          },
+          "allOf": [
+            { "contains": { "const": "cli_mcp.py/browser_exec" } },
+            { "contains": { "const": "worker.py(http_get/urllib)" } },
+            { "contains": { "const": "cdp_and_cloud_adapters" } }
+          ],
+          "description": "Superfícies de execução obrigatoriamente cobertas pela contenção: cli_mcp.py/browser_exec, worker.py (http_get/urllib) e adaptadores CDP/cloud."
+        },
+        "intent_mediation_contract": {
+          "type": "string",
+          "const": "AOS-INTENT-001",
+          "description": "Mediação obrigatória de intenções e efeitos externos sob AOS-INTENT-001."
+        },
+        "idempotency_key_and_outbox_required": {
+          "type": "boolean",
+          "const": true,
+          "description": "Exige K_idem acoplado a outbox transacional antes de disparar efeitos via navegador."
+        },
+        "retry_policy": {
+          "type": "string",
+          "const": "NO_BLIND_RETRY",
+          "description": "Política fechada de retentativa proibindo retry cego em efeitos ambíguos."
+        }
+      },
+      "description": "Controles fechados obrigatórios para o perfil BROWSER_USE (Lote 3)."
+    },
     "ProfileSpecificControls": {
       "type": "object",
       "additionalProperties": false,
@@ -999,9 +1703,27 @@
         },
         "openhands_controls": {
           "$ref": "#/$defs/OpenHandsControls"
+        },
+        "langgraph_controls": {
+          "$ref": "#/$defs/LangGraphControls"
+        },
+        "adk_controls": {
+          "$ref": "#/$defs/AdkControls"
+        },
+        "openai_agents_controls": {
+          "$ref": "#/$defs/OpenAiAgentsControls"
+        },
+        "pydantic_ai_controls": {
+          "$ref": "#/$defs/PydanticAiControls"
+        },
+        "crewai_controls": {
+          "$ref": "#/$defs/CrewAiControls"
+        },
+        "browser_use_controls": {
+          "$ref": "#/$defs/BrowserUseControls"
         }
       },
-      "description": "Bloco discriminado fechado (exatamente 1 conjunto de controles correspondente a runtime_profile.profile_id)."
+      "description": "Bloco discriminado fechado (exatamente 1 conjunto de controles correspondente a runtime_profile.profile_id nos Lotes 1, 2 e 3)."
     },
     "ReadonlyContractRef": {
       "type": "object",

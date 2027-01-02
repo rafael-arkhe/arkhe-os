@@ -22,6 +22,9 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from tools.juno_wss_conformance import (  # noqa: E402
+    _PQC_ISO_DATE_RE,
+    _SHA256_LINE_RE,
+    _UTC_ISO_RE,
     AOS_AUTH_EXTERNAL_AAD,
     AUTHORITY_PLANE,
     CANONICAL_ENDPOINT_REGISTRY,
@@ -47,6 +50,7 @@ from tools.juno_wss_conformance import (  # noqa: E402
     ApiKeyExposureError,
     CborDeterministicError,
     ConformanceClassification,
+    ConformanceContractError,
     DurableLayerCStateStore,
     EffectLedgerState,
     EndpointProtocol,
@@ -64,6 +68,7 @@ from tools.juno_wss_conformance import (  # noqa: E402
     WssLayerCEnvelopeRequest,
     WssLayerCVerifier,
     WssTransportEvent,
+    _validate_utc_timestamp,
     assert_no_hardcoded_api_keys,
     assert_protocol_family_read_only_probe,
     assert_read_only_operation,
@@ -76,8 +81,10 @@ from tools.juno_wss_conformance import (  # noqa: E402
     guard_no_implicit_promotion,
     guard_three_layer_conformance_promotion,
     load_canonical_aos_cp_vectors,
+    loads_strict_json_object,
     main,
     run_conformance_harness,
+    run_self_test,
     validate_no_connection_only_critical_state,
     validate_protocol_and_scheme,
     validate_wss_registry_document,
@@ -2420,3 +2427,360 @@ def test_self_test_rejects_ed25519_post_2028_layer_c() -> None:
         assert exc_post.value.invariant_id == "WSS-INT-I01"
         assert exc_post.value.error_code == "ED25519_SIGN_DISALLOWED_POST_2028"
         assert nonce not in durable_store.seen_nonces
+
+
+def test_regex_hardening_rejects_trailing_newline_in_juno_wss_conformance() -> None:
+    """Teste fail-closed: exige âncoras \\A...\\Z + .fullmatch() em _PQC_ISO_DATE_RE, _UTC_ISO_RE e _SHA256_LINE_RE."""
+    regex_cases = (
+        ("_PQC_ISO_DATE_RE", _PQC_ISO_DATE_RE, "2028-01-01"),
+        ("_UTC_ISO_RE", _UTC_ISO_RE, "2026-12-29T14:32:53Z"),
+        ("_SHA256_LINE_RE", _SHA256_LINE_RE, f"{'a' * 64}  report.json"),
+    )
+
+    for name, compiled, valid_sample in regex_cases:
+        assert compiled.pattern.startswith(r"\A") and compiled.pattern.endswith(r"\Z"), (
+            f"FAIL_CLOSED: {name} deve usar âncoras estritas \\A...\\Z, obtido {compiled.pattern!r}"
+        )
+        assert compiled.fullmatch(valid_sample) is not None, (
+            f"FAIL_CLOSED: {name}.fullmatch() rejeitou entrada válida {valid_sample!r}"
+        )
+        assert compiled.match(f"{valid_sample}\n") is None, (
+            f"FAIL_CLOSED: {name}.match() aceitou trailing newline em {valid_sample!r}"
+        )
+        assert compiled.fullmatch(f"{valid_sample}\n") is None, (
+            f"FAIL_CLOSED: {name}.fullmatch() aceitou trailing newline em {valid_sample!r}"
+        )
+
+    # Comportamento fail-closed no validador de timestamp UTC com trailing newline
+    with pytest.raises(ConformanceContractError, match="Timestamp UTC inválido"):
+        _validate_utc_timestamp("2026-12-29T14:32:53Z\n")
+
+    # Exige chamadas exclusivas a .fullmatch() (zero .match()) no módulo tools/juno_wss_conformance.py
+    harness_path = REPO_ROOT / "tools/juno_wss_conformance.py"
+    tree = ast.parse(harness_path.read_text(encoding="utf-8"), filename=str(harness_path))
+    target_names = {"_PQC_ISO_DATE_RE", "_UTC_ISO_RE", "_SHA256_LINE_RE"}
+    method_calls: dict[str, list[str]] = {name: [] for name in target_names}
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id in method_calls
+        ):
+            method_calls[node.func.value.id].append(node.func.attr)
+
+    for name, methods in method_calls.items():
+        assert "fullmatch" in methods, (
+            f"FAIL_CLOSED: {name}.fullmatch() não encontrado em {harness_path}"
+        )
+        assert "match" not in methods, (
+            f"FAIL_CLOSED: uso legado {name}.match() proibido em {harness_path} (use .fullmatch())"
+        )
+
+
+def test_strict_json_rejects_duplicate_keys_nfc_collisions_and_non_finite_constants(
+    tmp_path: Path,
+) -> None:
+    """Teste consumidor fail-closed (AACA/F0.1): rejeita chaves duplicadas, colisão Unicode NFC e NaN/Infinity."""
+    # 1. Helper loads_strict_json_object: aceita objeto válido e rejeita duplicatas, NFC, NaN/Infinity e raiz inválida.
+    assert loads_strict_json_object(
+        '{"ok": true, "valor": 1}',
+        invariant_id="WSS-INT-I01",
+        error_code="ERR_TEST_STRICT_JSON",
+    ) == {"ok": True, "valor": 1}
+
+    invalid_helper_payloads = (
+        ('{"chave": 1, "chave": 2}', "ERR_JSON_DUPLICATE_KEY"),
+        ('{"revis\u00e3o": 1, "revisa\u0303o": 2}', "ERR_JSON_UNICODE_NFC_KEY_COLLISION"),
+        ('{"valor": NaN}', "ERR_JSON_NON_FINITE_CONSTANT"),
+        ('{"valor": Infinity}', "ERR_JSON_NON_FINITE_CONSTANT"),
+        ('{"valor": -Infinity}', "ERR_JSON_NON_FINITE_CONSTANT"),
+        ('["nao_eh_objeto"]', "ERR_JSON_ROOT_NOT_OBJECT"),
+        ('{"incompleto": ', "ERR_JSON_INVALID_SYNTAX"),
+    )
+    for raw_payload, expected_default_code in invalid_helper_payloads:
+        with pytest.raises(LayerCRejectionError) as exc_helper:
+            loads_strict_json_object(
+                raw_payload,
+                invariant_id="WSS-INT-I01",
+                error_code="ERR_TEST_STRICT_JSON",
+            )
+        assert exc_helper.value.invariant_id == "WSS-INT-I01"
+        assert exc_helper.value.error_code == "ERR_TEST_STRICT_JSON"
+
+        with pytest.raises(LayerCRejectionError) as exc_default:
+            loads_strict_json_object(
+                raw_payload,
+                invariant_id="WSS-INT-I01",
+                source_label="memory:test",
+            )
+        assert exc_default.value.invariant_id == "WSS-INT-I01"
+        assert exc_default.value.error_code == expected_default_code
+
+    # 2. load_canonical_aos_cp_vectors(vectors_path=...): rejeita chaves duplicadas, colisão NFC e NaN/Infinity.
+    valid_vectors_prefix = '{"external_aad_reconciliation": {"canonical_external_aad_ascii": "ARKHE-AOS-AUTH-001-v1"}, '
+    vector_negative_cases = (
+        ("dup_key", valid_vectors_prefix + '"dup": 1, "dup": 2}', "ERR_JSON_DUPLICATE_KEY"),
+        (
+            "nfc_collision",
+            valid_vectors_prefix + '"revis\u00e3o": 1, "revisa\u0303o": 2}',
+            "ERR_JSON_UNICODE_NFC_KEY_COLLISION",
+        ),
+        ("nan_value", valid_vectors_prefix + '"metric": NaN}', "ERR_JSON_NON_FINITE_CONSTANT"),
+        (
+            "pos_infinity",
+            valid_vectors_prefix + '"metric": Infinity}',
+            "ERR_JSON_NON_FINITE_CONSTANT",
+        ),
+        (
+            "neg_infinity",
+            valid_vectors_prefix + '"metric": -Infinity}',
+            "ERR_JSON_NON_FINITE_CONSTANT",
+        ),
+    )
+    for case_name, raw_json, expected_code in vector_negative_cases:
+        vectors_file = tmp_path / f"vectors_{case_name}.json"
+        vectors_file.write_text(raw_json, encoding="utf-8")
+        with pytest.raises(LayerCRejectionError) as exc_vec:
+            load_canonical_aos_cp_vectors(vectors_path=vectors_file)
+        assert exc_vec.value.invariant_id == "WSS-INT-I01"
+        assert exc_vec.value.error_code == expected_code
+
+    # 3. run_self_test(registry_path=...): rejeita chaves duplicadas, colisão NFC e NaN/Infinity.
+    canonical_registry_text = (REPO_ROOT / CANONICAL_WSS_REGISTRY_REL_PATH).read_text(
+        encoding="utf-8"
+    )
+    closing_brace_idx = canonical_registry_text.rfind("}")
+    assert closing_brace_idx > 0
+    registry_prefix = canonical_registry_text[:closing_brace_idx].rstrip()
+
+    registry_negative_cases = (
+        (
+            "dup_key",
+            canonical_registry_text.replace(
+                '"registry_id": "AOS-WSS-ENDPOINT-REGISTRY-v0.1",',
+                '"registry_id": "AOS-WSS-ENDPOINT-REGISTRY-v0.1",\n  "registry_id": "AOS-WSS-ENDPOINT-REGISTRY-v0.1",',
+                1,
+            ),
+            "ERR_JSON_DUPLICATE_KEY",
+        ),
+        (
+            "nfc_collision",
+            registry_prefix + ',\n  "revis\u00e3o": 1,\n  "revisa\u0303o": 2\n}\n',
+            "ERR_JSON_UNICODE_NFC_KEY_COLLISION",
+        ),
+        (
+            "nan_value",
+            registry_prefix + ',\n  "metric": NaN\n}\n',
+            "ERR_JSON_NON_FINITE_CONSTANT",
+        ),
+        (
+            "pos_infinity",
+            registry_prefix + ',\n  "metric": Infinity\n}\n',
+            "ERR_JSON_NON_FINITE_CONSTANT",
+        ),
+        (
+            "neg_infinity",
+            registry_prefix + ',\n  "metric": -Infinity\n}\n',
+            "ERR_JSON_NON_FINITE_CONSTANT",
+        ),
+    )
+    for case_name, raw_json, expected_code in registry_negative_cases:
+        registry_file = tmp_path / f"registry_{case_name}.json"
+        registry_file.write_text(raw_json, encoding="utf-8")
+        with pytest.raises(LayerCRejectionError) as exc_reg:
+            run_self_test(registry_path=registry_file)
+        assert exc_reg.value.invariant_id == "WSS-I07"
+        assert exc_reg.value.error_code == expected_code
+
+
+def test_ast_guard_forbids_bare_json_loads_and_json_dumps_without_allow_nan_false() -> None:
+    """Guarda AST fail-closed: proíbe json.loads nu e json.dumps sem allow_nan=False em tools/juno_wss_conformance.py."""
+    harness_path = REPO_ROOT / "tools/juno_wss_conformance.py"
+    tree = ast.parse(harness_path.read_text(encoding="utf-8"), filename=str(harness_path))
+
+    # Proíbe `from json import ...` para impedir contorno da auditoria AST.
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == "json":
+            pytest.fail(
+                f"FAIL_CLOSED: import direto `from json import ...` proibido em {harness_path}:{node.lineno}."
+            )
+
+    loads_calls: list[tuple[str | None, int, dict[str, ast.expr]]] = []
+    dumps_calls: list[tuple[str | None, int, dict[str, ast.expr]]] = []
+
+    class _JsonCallVisitor(ast.NodeVisitor):
+        def __init__(self) -> None:
+            self._func_stack: list[str] = []
+
+        def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+            self._func_stack.append(node.name)
+            self.generic_visit(node)
+            self._func_stack.pop()
+
+        def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+            self._func_stack.append(node.name)
+            self.generic_visit(node)
+            self._func_stack.pop()
+
+        def visit_Call(self, node: ast.Call) -> None:
+            if (
+                isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == "json"
+            ):
+                enclosing = self._func_stack[-1] if self._func_stack else None
+                kw_map = {kw.arg: kw.value for kw in node.keywords if kw.arg is not None}
+                if node.func.attr == "loads":
+                    loads_calls.append((enclosing, node.lineno, kw_map))
+                elif node.func.attr == "dumps":
+                    dumps_calls.append((enclosing, node.lineno, kw_map))
+            self.generic_visit(node)
+
+    _JsonCallVisitor().visit(tree)
+
+    assert len(loads_calls) == 1, (
+        f"FAIL_CLOSED: esperado exatamente 1 uso interno de json.loads (dentro de "
+        f"loads_strict_json_object), encontrado {len(loads_calls)}: "
+        f"{[(fn, ln) for fn, ln, _ in loads_calls]}"
+    )
+    enclosing_fn, lineno, loads_kwargs = loads_calls[0]
+    assert enclosing_fn == "loads_strict_json_object", (
+        f"FAIL_CLOSED: json.loads proibido fora de loads_strict_json_object "
+        f"(encontrado em {enclosing_fn!r} linha {lineno})."
+    )
+    for required_kw in ("object_pairs_hook", "parse_constant"):
+        assert required_kw in loads_kwargs, (
+            f"FAIL_CLOSED: json.loads na linha {lineno} deve declarar {required_kw}=... explicitamente."
+        )
+        kw_val = loads_kwargs[required_kw]
+        assert not (isinstance(kw_val, ast.Constant) and kw_val.value is None), (
+            f"FAIL_CLOSED: json.loads na linha {lineno} não pode definir {required_kw}=None."
+        )
+
+    assert len(dumps_calls) >= 7, (
+        f"FAIL_CLOSED: esperado ao menos 7 chamadas json.dumps auditadas, encontrado {len(dumps_calls)}."
+    )
+    for dumps_fn, dumps_lineno, dumps_kwargs in dumps_calls:
+        assert "allow_nan" in dumps_kwargs, (
+            f"FAIL_CLOSED: json.dumps em {dumps_fn!r} linha {dumps_lineno} deve passar allow_nan=False."
+        )
+        allow_nan_val = dumps_kwargs["allow_nan"]
+        assert isinstance(allow_nan_val, ast.Constant) and allow_nan_val.value is False, (
+            f"FAIL_CLOSED: json.dumps em {dumps_fn!r} linha {dumps_lineno} deve passar allow_nan=False literal."
+        )
+
+
+@pytest.mark.parametrize(
+    ("case_id", "injected_snippet", "expected_error_code"),
+    [
+        (
+            "duplicate_key",
+            '    "canonical_external_aad_ascii": "ARKHE-AOS-AUTH-001-v1",\n'
+            '    "canonical_external_aad_ascii": "ARKHE-AOS-AUTH-001-v1",',
+            "ERR_JSON_DUPLICATE_KEY",
+        ),
+        (
+            "unicode_nfc_collision",
+            '    "canonical_external_aad_ascii": "ARKHE-AOS-AUTH-001-v1",\n'
+            '    "caf\\u00e9": "nfc",\n'
+            '    "cafe\\u0301": "nfd",',
+            "ERR_JSON_UNICODE_NFC_KEY_COLLISION",
+        ),
+        (
+            "nan_constant",
+            '    "canonical_external_aad_ascii": "ARKHE-AOS-AUTH-001-v1",\n'
+            '    "non_finite_probe": NaN,',
+            "ERR_JSON_NON_FINITE_CONSTANT",
+        ),
+        (
+            "infinity_constant",
+            '    "canonical_external_aad_ascii": "ARKHE-AOS-AUTH-001-v1",\n'
+            '    "non_finite_probe": Infinity,',
+            "ERR_JSON_NON_FINITE_CONSTANT",
+        ),
+        (
+            "neg_infinity_constant",
+            '    "canonical_external_aad_ascii": "ARKHE-AOS-AUTH-001-v1",\n'
+            '    "non_finite_probe": -Infinity,',
+            "ERR_JSON_NON_FINITE_CONSTANT",
+        ),
+    ],
+)
+def test_load_canonical_aos_cp_vectors_rejects_non_strict_json(
+    tmp_path: Path,
+    case_id: str,
+    injected_snippet: str,
+    expected_error_code: str,
+) -> None:
+    """Teste consumidor fail-closed: load_canonical_aos_cp_vectors rejeita chaves duplicadas, colisões NFC e NaN/Infinity."""
+    canonical_text = (REPO_ROOT / "docs/contracts/vectors/aos-cp-vectors-v0.1.json").read_text(
+        encoding="utf-8"
+    )
+    anchor = '    "canonical_external_aad_ascii": "ARKHE-AOS-AUTH-001-v1",'
+    assert anchor in canonical_text, "Âncora canônica ausente em aos-cp-vectors-v0.1.json."
+    mutated_text = canonical_text.replace(anchor, injected_snippet, 1)
+
+    vectors_file = tmp_path / f"aos-cp-vectors-{case_id}.json"
+    vectors_file.write_text(mutated_text, encoding="utf-8")
+
+    with pytest.raises(LayerCRejectionError) as exc_info:
+        load_canonical_aos_cp_vectors(vectors_path=vectors_file)
+    assert exc_info.value.invariant_id == "WSS-INT-I01"
+    assert exc_info.value.error_code == expected_error_code
+
+
+@pytest.mark.parametrize(
+    ("case_id", "injected_snippet", "expected_error_code"),
+    [
+        (
+            "duplicate_key",
+            '  "registry_id": "AOS-WSS-ENDPOINT-REGISTRY-v0.1",\n'
+            '  "registry_id": "AOS-WSS-ENDPOINT-REGISTRY-v0.1",',
+            "ERR_JSON_DUPLICATE_KEY",
+        ),
+        (
+            "unicode_nfc_collision",
+            '  "registry_id": "AOS-WSS-ENDPOINT-REGISTRY-v0.1",\n'
+            '  "caf\\u00e9": "nfc",\n'
+            '  "cafe\\u0301": "nfd",',
+            "ERR_JSON_UNICODE_NFC_KEY_COLLISION",
+        ),
+        (
+            "nan_constant",
+            '  "registry_id": "AOS-WSS-ENDPOINT-REGISTRY-v0.1",\n  "non_finite_probe": NaN,',
+            "ERR_JSON_NON_FINITE_CONSTANT",
+        ),
+        (
+            "infinity_constant",
+            '  "registry_id": "AOS-WSS-ENDPOINT-REGISTRY-v0.1",\n  "non_finite_probe": Infinity,',
+            "ERR_JSON_NON_FINITE_CONSTANT",
+        ),
+        (
+            "neg_infinity_constant",
+            '  "registry_id": "AOS-WSS-ENDPOINT-REGISTRY-v0.1",\n  "non_finite_probe": -Infinity,',
+            "ERR_JSON_NON_FINITE_CONSTANT",
+        ),
+    ],
+)
+def test_run_self_test_rejects_non_strict_registry_json(
+    tmp_path: Path,
+    case_id: str,
+    injected_snippet: str,
+    expected_error_code: str,
+) -> None:
+    """Teste consumidor fail-closed: run_self_test rejeita chaves duplicadas, colisões NFC e NaN/Infinity no catálogo WSS."""
+    canonical_text = (REPO_ROOT / CANONICAL_WSS_REGISTRY_REL_PATH).read_text(encoding="utf-8")
+    anchor = '  "registry_id": "AOS-WSS-ENDPOINT-REGISTRY-v0.1",'
+    assert anchor in canonical_text, (
+        "Âncora canônica ausente em AOS-WSS-ENDPOINT-REGISTRY-v0.1.json."
+    )
+    mutated_text = canonical_text.replace(anchor, injected_snippet, 1)
+
+    registry_file = tmp_path / f"wss-registry-{case_id}.json"
+    registry_file.write_text(mutated_text, encoding="utf-8")
+
+    with pytest.raises(LayerCRejectionError) as exc_info:
+        run_self_test(registry_path=registry_file)
+    assert exc_info.value.invariant_id == "WSS-I07"
+    assert exc_info.value.error_code == expected_error_code

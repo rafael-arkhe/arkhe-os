@@ -17,16 +17,18 @@ Valida em modo determinístico, 100% offline e compatível com `python3 -O` (sem
      `AOS-PROVENANCE-001.schema.json`.
 2. `--record <path>`: executa validação explícita em 2 camadas sobre um registro
    `aaca.qnb.evidence.v0.1`:
-   - Camada 1: JSON Schema Draft 2020-12 com `referencing.Registry` offline e
-     `FormatChecker` RFC 3339 UTC estrito;
-   - Camada 2: Validação semântica e cross-field (proibição de autoverificação em
-     `AOS-PROVENANCE-001`, digests não degenerados, datas calendáricas gregorianas
-     reais e defesa em profundidade para `QNB-I01..QNB-I08`).
+   - Camada 1: bloqueio recursivo de quebras de linha (`\\n`/`\\r`), JSON Schema
+     Draft 2020-12 com `referencing.Registry` offline e `FormatChecker` RFC 3339 UTC
+     estrito (`\\A...\\Z` + `.fullmatch()`);
+   - Camada 2: validação semântica e cross-field (proibição de autoverificação em
+     `AOS-PROVENANCE-001`, formatos estritos via `\\A...\\Z` + `.fullmatch()`, digests
+     não degenerados, datas calendáricas gregorianas reais e defesa em profundidade
+     para `QNB-I01..QNB-I08`).
 3. `--self-test`: executa `--check-contracts` no repositório alvo e uma bateria
    determinística em memória cobrindo casos positivos (proveniência v0.1/v0.4),
    casos negativos para todos os invariantes `QNB-I01..QNB-I08`, fronteiras de
-   não-duplicação, parser JSON estrito (BOM, chaves duplicadas, `NaN`/`Infinity`)
-   e mutações de schema.
+   não-duplicação, bloqueio de quebra de linha final (`\\n`/`\\r`), parser JSON estrito
+   (BOM, chaves duplicadas, `NaN`/`Infinity`) e mutações de schema.
 4. `--json`: emite relatório JSON determinístico (`sort_keys=True`).
 """
 
@@ -82,26 +84,29 @@ EXPECTED_EPISTEMIC_LOCKS: dict[str, str] = {
     "IMPLEMENTATION": "NOT_APPLICABLE",
     "ARCHITECTURE_FREEZE": "NOT_AUTHORIZED",
 }
+EXPECTED_SUBDOMAIN_IDS: tuple[str, ...] = tuple(f"QNB-{i:02d}" for i in range(1, 9))
 EXPECTED_PHENOMENON_STATUSES: tuple[str, ...] = (
-    "UNCONFIRMED",
-    "SINGLE_LAB_OBSERVED",
-    "CONTESTED",
+    "NOT_TESTED",
+    "OBSERVED",
+    "REPLICATED",
+    "REFUTED",
+    "INCONCLUSIVE",
+)
+EXPECTED_MECHANISM_STATUSES: tuple[str, ...] = (
+    "NOT_PROPOSED",
+    "PROPOSED",
+    "MODEL_SUPPORTED",
+    "EXPERIMENTALLY_SUPPORTED",
     "REPLICATED",
     "REFUTED",
 )
-EXPECTED_MECHANISM_STATUSES: tuple[str, ...] = (
-    "CLASSICAL_SUFFICIENT",
-    "AMBIGUOUS_CLASSICAL_OR_QUANTUM",
-    "QUANTUM_CONTRIBUTION_CANDIDATE",
-    "QUANTUM_MECHANISM_SUPPORTED",
-    "QUANTUM_ENTANGLEMENT_SUPPORTED",
-    "FALSIFIED",
-)
 EXPECTED_COGNITIVE_FUNCTION_STATUSES: tuple[str, ...] = (
-    "NOT_DEMONSTRATED",
-    "CORRELATIONAL_ONLY",
+    "NOT_PROPOSED",
+    "HYPOTHESIS",
+    "CORRELATION_OBSERVED",
     "CAUSAL_CONTRIBUTION_SUPPORTED",
-    "NOT_APPLICABLE",
+    "REPLICATED",
+    "INDEPENDENTLY_REPRODUCED",
     "REFUTED",
 )
 EXPECTED_BOUNDARY_NON_DUPLICATION: dict[str, dict[str, Any]] = {
@@ -117,11 +122,15 @@ CONTEXT_ORDER: dict[str, int] = {
     "IN_VIVO_HUMAN": 4,
 }
 
+# Todas as regexes Python ancoradas com \A...\Z e avaliadas exclusivamente via .fullmatch()
+# para impedir bypass de quebra de linha final (\n) característico de `$` em Python re.
 UTC_TIMESTAMP_RE = re.compile(
     r"\A[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])"
     r"T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\.[0-9]{1,9})?Z\Z",
     re.ASCII,
 )
+IDENTIFIER_RE = re.compile(r"\A[A-Za-z0-9._:/-]{1,128}\Z", re.ASCII)
+PREFIXED_DIGEST_RE = re.compile(r"\A(sha256|blake3):[0-9a-f]{64}\Z", re.ASCII)
 DEGENERATE_DIGESTS: frozenset[str] = frozenset(
     {
         f"sha256:{'0' * 64}",
@@ -292,6 +301,23 @@ def build_strict_format_checker() -> FormatChecker:
     return checker
 
 
+def _find_disallowed_line_break_paths(node: Any, path: str = "$") -> list[str]:
+    """Localiza recursivamente chaves de objeto ou valores string contendo `\\n` ou `\\r`."""
+    found: list[str] = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if isinstance(key, str) and ("\n" in key or "\r" in key):
+                found.append(f"{path}.key[{key!r}]")
+            child_path = f"{path}.{key}" if isinstance(key, str) else f"{path}[{key!r}]"
+            found.extend(_find_disallowed_line_break_paths(value, child_path))
+    elif isinstance(node, (list, tuple)):
+        for idx, item in enumerate(node):
+            found.extend(_find_disallowed_line_break_paths(item, f"{path}[{idx}]"))
+    elif isinstance(node, str) and ("\n" in node or "\r" in node):
+        found.append(path)
+    return found
+
+
 def check_closed_objects_recursive(node: Any, path: str, violations: list[Violation]) -> None:
     """Verifica recursivamente se objetos estruturais declaram additionalProperties: false."""
     if isinstance(node, dict):
@@ -447,6 +473,13 @@ def validate_evidence_schema(
         )
 
     props = evidence_schema.get("properties", {})
+    if tuple(props.get("subdomain_id", {}).get("enum", [])) != EXPECTED_SUBDOMAIN_IDS:
+        violations.append(
+            Violation(
+                "QNB_SUBDOMAIN_ENUM_MISMATCH",
+                "properties.subdomain_id.enum divergente de QNB-01..QNB-08",
+            )
+        )
     if tuple(props.get("phenomenon_status", {}).get("enum", [])) != EXPECTED_PHENOMENON_STATUSES:
         violations.append(
             Violation(
@@ -500,6 +533,17 @@ def validate_record_2_layers(
     """Valida um registro AACA-QNB-EVIDENCE-001 em 2 camadas fail-closed (L1 Schema + L2 Semântica)."""
     violations: list[Violation] = []
 
+    # Bloqueio recursivo de quebras de linha (\n/\r) antes do Draft202012Validator
+    # (protege inclusive subobjetos referenciados em AOS-PROVENANCE-001 contra `$` do Python re).
+    line_break_paths = _find_disallowed_line_break_paths(record)
+    for lb_path in line_break_paths:
+        violations.append(
+            Violation(
+                "L1_DISALLOWED_LINE_BREAK",
+                f"quebra de linha (\\n/\\r) proibida em {lb_path}",
+            )
+        )
+
     # Camada 1: JSON Schema Draft 2020-12 + $ref offline AOS-PROVENANCE-001 + RFC 3339
     l1_errors = sorted(validator.iter_errors(record), key=lambda err: (list(err.path), err.message))
     for err in l1_errors:
@@ -507,6 +551,33 @@ def validate_record_2_layers(
         violations.append(Violation("L1_SCHEMA_VIOLATION", f"{loc}: {err.message}"))
 
     # Camada 2: Validação semântica e cross-field (defesa em profundidade fail-closed)
+    evidence_id = record.get("evidence_id")
+    if not isinstance(evidence_id, str) or IDENTIFIER_RE.fullmatch(evidence_id) is None:
+        violations.append(
+            Violation(
+                "QNB_INVALID_EVIDENCE_ID",
+                f"evidence_id inválido sob validação estrita \\A...\\Z: {evidence_id!r}",
+            )
+        )
+
+    artifact_digest = record.get("artifact_digest")
+    if (
+        not isinstance(artifact_digest, str)
+        or PREFIXED_DIGEST_RE.fullmatch(artifact_digest) is None
+    ):
+        violations.append(
+            Violation(
+                "QNB_INVALID_ARTIFACT_DIGEST",
+                f"artifact_digest inválido sob validação estrita \\A...\\Z: {artifact_digest!r}",
+            )
+        )
+    elif artifact_digest in DEGENERATE_DIGESTS:
+        violations.append(
+            Violation(
+                "QNB_DEGENERATE_ARTIFACT_DIGEST",
+                f"artifact_digest degenerado proibido: {artifact_digest}",
+            )
+        )
     provenance = record.get("provenance")
     if isinstance(provenance, dict):
         if provenance.get("schema_version") == "aos.ucf.provenance.v0.1":
@@ -524,6 +595,18 @@ def validate_record_2_layers(
                         "provenance.executor_identity_ref",
                     )
                 )
+            for digest_field in ("current_record_digest", "external_checkpoint_digest"):
+                digest_val = provenance.get(digest_field)
+                if (
+                    not isinstance(digest_val, str)
+                    or PREFIXED_DIGEST_RE.fullmatch(digest_val) is None
+                ):
+                    violations.append(
+                        Violation(
+                            "QNB_INVALID_PROVENANCE_DIGEST",
+                            f"provenance.{digest_field} inválido: {digest_val!r}",
+                        )
+                    )
             prov_ts = provenance.get("recorded_at_utc")
             if not is_valid_strict_rfc3339_utc(prov_ts):
                 violations.append(
@@ -533,6 +616,17 @@ def validate_record_2_layers(
                     )
                 )
         elif provenance.get("schema_version") == "aos.ucf.provenance.v0.4":
+            prov_digest = provenance.get("artifact_digest")
+            if (
+                not isinstance(prov_digest, str)
+                or PREFIXED_DIGEST_RE.fullmatch(prov_digest) is None
+            ):
+                violations.append(
+                    Violation(
+                        "QNB_INVALID_PROVENANCE_DIGEST",
+                        f"provenance.artifact_digest inválido: {prov_digest!r}",
+                    )
+                )
             eval_ts = provenance.get("evaluated_at_utc")
             if not is_valid_strict_rfc3339_utc(eval_ts):
                 violations.append(
@@ -541,15 +635,6 @@ def validate_record_2_layers(
                         f"provenance.evaluated_at_utc inválido: {eval_ts!r}",
                     )
                 )
-
-    artifact_digest = record.get("artifact_digest")
-    if isinstance(artifact_digest, str) and artifact_digest in DEGENERATE_DIGESTS:
-        violations.append(
-            Violation(
-                "QNB_DEGENERATE_ARTIFACT_DIGEST",
-                f"artifact_digest degenerado proibido: {artifact_digest}",
-            )
-        )
 
     recorded_at = record.get("recorded_at_utc")
     if not is_valid_strict_rfc3339_utc(recorded_at):
@@ -631,6 +716,7 @@ def valid_provenance_v04() -> dict[str, Any]:
 def build_base_record(
     *,
     evidence_id: str,
+    subdomain_id: str = "QNB-01",
     phenomenon_status: str,
     mechanism_status: str,
     cognitive_function_status: str,
@@ -648,6 +734,7 @@ def build_base_record(
         "schema_version": RECORD_SCHEMA_VERSION,
         "contract_id": CONTRACT_ID,
         "evidence_id": evidence_id,
+        "subdomain_id": subdomain_id,
         "phenomenon_status": phenomenon_status,
         "mechanism_status": mechanism_status,
         "cognitive_function_status": cognitive_function_status,
@@ -692,9 +779,10 @@ def build_base_record(
 def sample_single_lab_in_vitro_record() -> dict[str, Any]:
     return build_base_record(
         evidence_id="aaca-qnb-single-lab-invitro-001",
-        phenomenon_status="SINGLE_LAB_OBSERVED",
-        mechanism_status="AMBIGUOUS_CLASSICAL_OR_QUANTUM",
-        cognitive_function_status="NOT_DEMONSTRATED",
+        subdomain_id="QNB-02",
+        phenomenon_status="OBSERVED",
+        mechanism_status="PROPOSED",
+        cognitive_function_status="NOT_PROPOSED",
         experimental_context="IN_VITRO",
         target_claim_context="IN_VITRO",
         observable_signature="resonance_or_oscillation",
@@ -712,9 +800,10 @@ def sample_single_lab_in_vitro_record() -> dict[str, Any]:
 def sample_replicated_classical_sufficient_record() -> dict[str, Any]:
     return build_base_record(
         evidence_id="aaca-qnb-replicated-classical-002",
+        subdomain_id="QNB-01",
         phenomenon_status="REPLICATED",
-        mechanism_status="CLASSICAL_SUFFICIENT",
-        cognitive_function_status="NOT_DEMONSTRATED",
+        mechanism_status="REFUTED",
+        cognitive_function_status="NOT_PROPOSED",
         experimental_context="IN_VITRO",
         target_claim_context="IN_VITRO",
         observable_signature="resonance_or_oscillation",
@@ -732,9 +821,10 @@ def sample_replicated_classical_sufficient_record() -> dict[str, Any]:
 def sample_replicated_quantum_mechanism_no_cognition_record() -> dict[str, Any]:
     return build_base_record(
         evidence_id="aaca-qnb-replicated-quantum-mech-003",
+        subdomain_id="QNB-04",
         phenomenon_status="REPLICATED",
-        mechanism_status="QUANTUM_MECHANISM_SUPPORTED",
-        cognitive_function_status="NOT_DEMONSTRATED",
+        mechanism_status="EXPERIMENTALLY_SUPPORTED",
+        cognitive_function_status="NOT_PROPOSED",
         experimental_context="IN_VITRO",
         target_claim_context="IN_VITRO",
         observable_signature="isotope_substitution_shift",
@@ -743,7 +833,28 @@ def sample_replicated_quantum_mechanism_no_cognition_record() -> dict[str, Any]:
         independent_labs_count=2,
         summary=(
             "Deslocamento isotópico replicado em 2 laboratórios com modelo nulo clássico "
-            "comparado; função cognitiva não demonstrada."
+            "comparado; função cognitiva não proposta."
+        ),
+        provenance=valid_provenance_v04(),
+    )
+
+
+def sample_replicated_entanglement_witness_record() -> dict[str, Any]:
+    return build_base_record(
+        evidence_id="aaca-qnb-replicated-entanglement-004",
+        subdomain_id="QNB-03",
+        phenomenon_status="REPLICATED",
+        mechanism_status="REPLICATED",
+        cognitive_function_status="HYPOTHESIS",
+        experimental_context="IN_VITRO",
+        target_claim_context="IN_VITRO",
+        observable_signature="bell_or_entanglement_witness",
+        classical_null_model_compared=True,
+        selective_perturbation_performed=False,
+        independent_labs_count=2,
+        summary=(
+            "Testemunha de emaranhamento replicada em 2 laboratórios independentes "
+            "in vitro sem alegação causal cognitiva."
         ),
         provenance=valid_provenance_v04(),
     )
@@ -751,9 +862,10 @@ def sample_replicated_quantum_mechanism_no_cognition_record() -> dict[str, Any]:
 
 def sample_replicated_in_vivo_causal_contribution_record() -> dict[str, Any]:
     return build_base_record(
-        evidence_id="aaca-qnb-replicated-invivo-causal-004",
+        evidence_id="aaca-qnb-replicated-invivo-causal-005",
+        subdomain_id="QNB-08",
         phenomenon_status="REPLICATED",
-        mechanism_status="QUANTUM_ENTANGLEMENT_SUPPORTED",
+        mechanism_status="REPLICATED",
         cognitive_function_status="CAUSAL_CONTRIBUTION_SUPPORTED",
         experimental_context="IN_VIVO_ANIMAL",
         target_claim_context="IN_VIVO_ANIMAL",
@@ -762,7 +874,7 @@ def sample_replicated_in_vivo_causal_contribution_record() -> dict[str, Any]:
         selective_perturbation_performed=True,
         independent_labs_count=2,
         summary=(
-            "Testemunho de emaranhamento replicado in vivo em 2 laboratórios independentes "
+            "Testemunha de emaranhamento replicada in vivo em 2 laboratórios independentes "
             "com modelo nulo clássico e perturbação seletiva controlada."
         ),
         provenance=valid_provenance_v01(),
@@ -782,6 +894,10 @@ def run_self_test(
         (
             "pos_replicated_quantum_mech_v04",
             sample_replicated_quantum_mechanism_no_cognition_record(),
+        ),
+        (
+            "pos_replicated_entanglement_witness_v04",
+            sample_replicated_entanglement_witness_record(),
         ),
         (
             "pos_replicated_invivo_causal_v01",
@@ -805,7 +921,7 @@ def run_self_test(
         (
             "neg_qnb_i01_quantum_supported_without_replication",
             sample_single_lab_in_vitro_record,
-            lambda r: r.__setitem__("mechanism_status", "QUANTUM_MECHANISM_SUPPORTED"),
+            lambda r: r.__setitem__("mechanism_status", "EXPERIMENTALLY_SUPPORTED"),
         ),
         (
             "neg_qnb_i02_causal_cognition_without_quantum_mechanism",
@@ -830,7 +946,7 @@ def run_self_test(
             lambda r: r.update(
                 {
                     "observable_signature": "resonance_or_oscillation",
-                    "mechanism_status": "QUANTUM_ENTANGLEMENT_SUPPORTED",
+                    "mechanism_status": "REPLICATED",
                 }
             ),
         ),
@@ -850,9 +966,9 @@ def run_self_test(
             lambda r: r.__setitem__("independent_labs_count", 1),
         ),
         (
-            "neg_qnb_i07_single_lab_with_two_labs",
+            "neg_qnb_i07_observed_with_zero_labs",
             sample_single_lab_in_vitro_record,
-            lambda r: r.__setitem__("independent_labs_count", 2),
+            lambda r: r.__setitem__("independent_labs_count", 0),
         ),
         (
             "neg_qnb_i08_authority_eligible_true",
@@ -898,6 +1014,29 @@ def run_self_test(
             "neg_unknown_extra_property",
             sample_replicated_classical_sufficient_record,
             lambda r: r.__setitem__("tamper_field", "injected"),
+        ),
+        (
+            "neg_trailing_newline_evidence_id",
+            sample_single_lab_in_vitro_record,
+            lambda r: r.__setitem__("evidence_id", f"{r['evidence_id']}\n"),
+        ),
+        (
+            "neg_trailing_newline_artifact_digest",
+            sample_replicated_classical_sufficient_record,
+            lambda r: r.__setitem__("artifact_digest", f"{r['artifact_digest']}\n"),
+        ),
+        (
+            "neg_trailing_cr_recorded_at_utc",
+            sample_single_lab_in_vitro_record,
+            lambda r: r.__setitem__("recorded_at_utc", f"{r['recorded_at_utc']}\r"),
+        ),
+        (
+            "neg_trailing_newline_provenance_digest",
+            sample_single_lab_in_vitro_record,
+            lambda r: r["provenance"].__setitem__(
+                "current_record_digest",
+                f"{r['provenance']['current_record_digest']}\n",
+            ),
         ),
     )
 
@@ -998,7 +1137,7 @@ def _format_human_report(report: VerifierReport) -> str:
 
 def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description=("Verificador CLI offline fail-closed para os contratos AACA-QNB do Arkhe-OS.")
+        description="Verificador CLI offline fail-closed para os contratos AACA-QNB do Arkhe-OS."
     )
     parser.add_argument(
         "--repo-root",

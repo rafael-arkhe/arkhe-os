@@ -36,6 +36,9 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-COU-001.schema.json")
 POLICY_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json")
+REGISTRY_MANIFEST_REL_PATH = Path(
+    "docs/contracts/ARKHE-BIOMEDICAL-SCHEMA-REGISTRY-MANIFEST-v0.1.json"
+)
 PROVENANCE_SCHEMA_REL_PATH = Path("docs/contracts/AOS-PROVENANCE-001.schema.json")
 AUTH_SCHEMA_REL_PATH = Path("docs/contracts/AOS-AUTH-001.schema.json")
 
@@ -64,12 +67,14 @@ CANONICAL_DNP_CODES: tuple[str, ...] = tuple(f"DNP-{i:02d}" for i in range(1, 13
 NON_REMOVABLE_DNP_ON_PROMOTION: tuple[str, ...] = ("DNP-05", "DNP-07", "DNP-11", "DNP-12")
 EXPECTED_DEP_INVARIANTS: tuple[str, ...] = tuple(f"DEP-I{i:02d}" for i in range(1, 9))
 EXPECTED_DEPLOYMENT_GUIDE_REF = "ARKHE-BIOMEDICAL-SCHEMA-DEPLOYMENT-GUIDE-v0.1"
+EXPECTED_REGISTRY_MANIFEST_REF = REGISTRY_MANIFEST_REL_PATH.as_posix()
 EXPECTED_DEPLOYMENT_G7_STATE = "NOT_AUTHORIZED"
 SYNTHETIC_PROHIBITED_STAGES: frozenset[str] = frozenset({"B3", "B4", "B5", "B6"})
 UTC_9_DIGITS_RE = re.compile(
-    r"^(?P<year>[0-9]{4})-(?P<month>0[1-9]|1[0-2])-(?P<day>0[1-9]|[12][0-9]|3[01])"
+    r"\A(?P<year>[0-9]{4})-(?P<month>0[1-9]|1[0-2])-(?P<day>0[1-9]|[12][0-9]|3[01])"
     r"T(?P<hour>[01][0-9]|2[0-3]):(?P<minute>[0-5][0-9]):(?P<second>[0-5][0-9])"
-    r"\.(?P<nanos>[0-9]{9})Z$"
+    r"\.(?P<nanos>[0-9]{9})Z\Z",
+    re.ASCII,
 )
 
 
@@ -234,7 +239,7 @@ def validate_ex_i03_real_utc_nanoseconds(value: object) -> None:
     """Camada 3 (EX-I03): exige formato UTC com 9 dígitos e data calendárica gregoriana real."""
     if not isinstance(value, str):
         raise ValueError("EX-I03: timestamp deve ser string UTC com 9 dígitos fracionários")
-    match = UTC_9_DIGITS_RE.match(value)
+    match = UTC_9_DIGITS_RE.fullmatch(value)
     if match is None:
         raise ValueError(f"EX-I03: timestamp fora do formato UTC com 9 dígitos: {value!r}")
     try:
@@ -685,25 +690,44 @@ def validate_biomedical_cou_contract(repo_root: Path) -> None:
                 "deployment_governance.deployment_guide_ref divergente de "
                 f"{EXPECTED_DEPLOYMENT_GUIDE_REF}"
             )
+        manifest_ref = dep_gov.get("registry_manifest_ref")
+        if manifest_ref != EXPECTED_REGISTRY_MANIFEST_REF:
+            errors.append(
+                "deployment_governance.registry_manifest_ref deve apontar para o SSOT "
+                f"{EXPECTED_REGISTRY_MANIFEST_REF} (obtido={manifest_ref!r})"
+            )
+        if "invariant_definitions" in dep_gov:
+            errors.append(
+                "deployment_governance.invariant_definitions proibido na política "
+                "(SSOT único em ARKHE-BIOMEDICAL-SCHEMA-REGISTRY-MANIFEST-v0.1.json)"
+            )
         if tuple(dep_gov.get("invariants", [])) != EXPECTED_DEP_INVARIANTS:
             errors.append(
                 "deployment_governance.invariants deve declarar exatamente DEP-I01..DEP-I08"
             )
-        dep_defs = dep_gov.get("invariant_definitions")
-        if not isinstance(dep_defs, dict):
-            errors.append("deployment_governance.invariant_definitions ausente ou inválido")
-        else:
-            if set(dep_defs.keys()) != set(EXPECTED_DEP_INVARIANTS):
+        if isinstance(manifest_ref, str) and manifest_ref == EXPECTED_REGISTRY_MANIFEST_REF:
+            manifest_path = repo_root / manifest_ref
+            if not manifest_path.is_file():
                 errors.append(
-                    "deployment_governance.invariant_definitions deve cobrir exatamente "
-                    "DEP-I01..DEP-I08"
+                    f"manifesto SSOT referenciado por registry_manifest_ref ausente: {manifest_ref}"
                 )
-            for inv in EXPECTED_DEP_INVARIANTS:
-                desc = dep_defs.get(inv)
-                if not isinstance(desc, str) or not desc.strip():
+            else:
+                manifest_doc = json.loads(manifest_path.read_text(encoding="utf-8"))
+                manifest_invs = manifest_doc.get("invariants", [])
+                manifest_inv_ids = tuple(
+                    item.get("id") for item in manifest_invs if isinstance(item, dict)
+                )
+                if manifest_inv_ids != EXPECTED_DEP_INVARIANTS:
                     errors.append(
-                        f"deployment_governance.invariant_definitions[{inv!r}] ausente ou vazio"
+                        "manifesto SSOT deve definir exatamente DEP-I01..DEP-I08 em invariants"
                     )
+                for item in manifest_invs:
+                    if isinstance(item, dict):
+                        desc = item.get("description")
+                        if not isinstance(desc, str) or not desc.strip():
+                            errors.append(
+                                f"manifesto SSOT sem description válida para {item.get('id')!r}"
+                            )
         if dep_gov.get("gate_status", {}).get("G7") != EXPECTED_DEPLOYMENT_G7_STATE:
             errors.append("deployment_governance.gate_status.G7 deve ser NOT_AUTHORIZED")
         auth_locks = dep_gov.get("authorization_locks", {})
@@ -797,6 +821,7 @@ def test_biomedical_cou_fails_closed_when_schema_epistemic_lock_tampered(
     for rel in (
         SCHEMA_REL_PATH,
         POLICY_REL_PATH,
+        REGISTRY_MANIFEST_REL_PATH,
         PROVENANCE_SCHEMA_REL_PATH,
         AUTH_SCHEMA_REL_PATH,
     ):
@@ -818,6 +843,7 @@ def test_biomedical_cou_fails_closed_when_sr_coverage_removed(tmp_path: Path) ->
     for rel in (
         SCHEMA_REL_PATH,
         POLICY_REL_PATH,
+        REGISTRY_MANIFEST_REL_PATH,
         PROVENANCE_SCHEMA_REL_PATH,
         AUTH_SCHEMA_REL_PATH,
     ):
@@ -843,6 +869,7 @@ def test_biomedical_cou_fails_closed_when_closed_object_guard_removed(
     for rel in (
         SCHEMA_REL_PATH,
         POLICY_REL_PATH,
+        REGISTRY_MANIFEST_REL_PATH,
         PROVENANCE_SCHEMA_REL_PATH,
         AUTH_SCHEMA_REL_PATH,
     ):
@@ -866,6 +893,26 @@ def test_biomedical_cou_fails_closed_when_closed_object_guard_removed(
             "missing_deployment_governance_block",
             lambda p: p.pop("deployment_governance", None),
             "deployment_governance",
+        ),
+        (
+            "missing_registry_manifest_ref",
+            lambda p: p["deployment_governance"].pop("registry_manifest_ref", None),
+            "registry_manifest_ref",
+        ),
+        (
+            "tampered_registry_manifest_ref",
+            lambda p: p["deployment_governance"].__setitem__(
+                "registry_manifest_ref", "docs/contracts/OTHER-MANIFEST.json"
+            ),
+            "registry_manifest_ref",
+        ),
+        (
+            "reintroduced_duplicate_invariant_definitions",
+            lambda p: p["deployment_governance"].__setitem__(
+                "invariant_definitions",
+                {"DEP-I03": "Definição permutada divergente na política."},
+            ),
+            "invariant_definitions proibido na política",
         ),
         (
             "missing_dep_i08_invariant",
@@ -899,10 +946,11 @@ def test_biomedical_cou_fails_closed_when_policy_deployment_governance_tampered(
     mutator: Any,
     expected_match: str,
 ) -> None:
-    """Remoção de DEP-I01..DEP-I08 ou promoção indevida de G7 na política deve falhar fechado."""
+    """Remoção de registry_manifest_ref, redefinição duplicada, omissão de DEP-I* ou promoção de G7 falha fechado."""
     for rel in (
         SCHEMA_REL_PATH,
         POLICY_REL_PATH,
+        REGISTRY_MANIFEST_REL_PATH,
         PROVENANCE_SCHEMA_REL_PATH,
         AUTH_SCHEMA_REL_PATH,
     ):
@@ -1212,3 +1260,86 @@ def test_layer4_integrity_verifier_separates_digest_format_valid_from_digest_mat
     payload_mismatch = _valid_cou_payload(digest_verification_state="DIGEST_MISMATCH")
     _, _, _, l4_mismatch = _validate_all_4_layers(payload_mismatch)
     assert any("DIGEST_MISMATCH" in err for err in l4_mismatch)
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r"])
+def test_ex_i03_utc_timestamp_rejects_trailing_line_breaks(suffix: str) -> None:
+    """Falha se UTC_9_DIGITS_RE regredir de \\A...\\Z + fullmatch()."""
+    trailing_ts = f"2026-12-31T14:25:36.123456789Z{suffix}"
+    with pytest.raises(ValueError, match="EX-I03"):
+        validate_ex_i03_real_utc_nanoseconds(trailing_ts)
+
+    payload = _valid_cou_payload(created_at=trailing_ts)
+    l3_errors = validate_l3_semantic_record(payload)
+    assert any("EX-I03" in err for err in l3_errors)
+
+
+def _load_cli_verifier_module() -> Any:
+    import importlib.util
+    import sys
+
+    module_name = "verify_arkhe_biomedical_contracts"
+    if module_name in sys.modules:
+        return sys.modules[module_name]
+    verifier_path = REPO_ROOT / "scripts/verify_arkhe_biomedical_contracts.py"
+    spec = importlib.util.spec_from_file_location(module_name, verifier_path)
+    assert spec is not None and spec.loader is not None
+    verifier = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = verifier
+    spec.loader.exec_module(verifier)
+    return verifier
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r"])
+@pytest.mark.parametrize(
+    ("field_name", "digest_state"),
+    [
+        ("cou_id", "DIGEST_MATCH"),
+        ("cou_version", "DIGEST_MATCH"),
+        ("cou_digest", "DIGEST_MATCH"),
+        ("cou_digest", "DIGEST_FORMAT_VALID"),
+        ("cou_digest", "DIGEST_NOT_VERIFIED"),
+    ],
+)
+def test_cli_verifier_validate_cou_record_4_layers_rejects_trailing_line_breaks(
+    field_name: str,
+    digest_state: str,
+    suffix: str,
+) -> None:
+    """Falha se _find_disallowed_line_break_paths for removida de validate_cou_record_4_layers."""
+    verifier = _load_cli_verifier_module()
+    schema = json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
+    policy = json.loads((REPO_ROOT / POLICY_REL_PATH).read_text(encoding="utf-8"))
+    cou_validator = _build_l1_validator(REPO_ROOT, schema)
+
+    record = verifier._build_valid_cou_record()
+    record["digest_verification_state"] = digest_state
+    record[field_name] = f"{record[field_name]}{suffix}"
+
+    violations = verifier.validate_cou_record_4_layers(record, cou_validator, policy)
+    codes = [v.code for v in violations]
+    assert codes == ["L1_DISALLOWED_LINE_BREAK"], (
+        f"esperado L1_DISALLOWED_LINE_BREAK para {field_name}+{suffix!r} ({digest_state}), obtido {codes}"
+    )
+
+
+@pytest.mark.parametrize("digest_state", ["DIGEST_FORMAT_VALID", "DIGEST_NOT_VERIFIED"])
+def test_cli_verifier_layer4_enforces_sha256_prefixed_format_for_all_states(
+    digest_state: str,
+) -> None:
+    """Falha se Camada 4 deixar de checar SHA256_PREFIXED_RE.fullmatch() em todos os estados."""
+    verifier = _load_cli_verifier_module()
+    schema = json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
+    policy = json.loads((REPO_ROOT / POLICY_REL_PATH).read_text(encoding="utf-8"))
+    cou_validator = _build_l1_validator(REPO_ROOT, schema)
+
+    record = verifier._build_valid_cou_record()
+    record["digest_verification_state"] = digest_state
+    # blake3:<64-hex> passa em PrefixedDigest (L1), mas deve falhar em Camada 4 (SHA-256 obrigatório)
+    record["cou_digest"] = "blake3:" + "a" * 64
+
+    violations = verifier.validate_cou_record_4_layers(record, cou_validator, policy)
+    codes = [v.code for v in violations]
+    assert "L4_INVALID_DIGEST_FORMAT" in codes, (
+        f"esperado L4_INVALID_DIGEST_FORMAT para {digest_state}, obtido {codes}"
+    )

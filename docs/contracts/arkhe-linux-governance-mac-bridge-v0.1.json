@@ -5,7 +5,7 @@
   "status": "SPECIFIED_DRAFT_PRE_INTEGRATION",
   "target_profile": "ARKHE-LINUX",
   "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
-  "description": "Mapa normativo fechado (fail-closed) que vincula os 10 subsistemas do ARKHE-LINUX aos schemas canônicos de dHi93Ie89Sc (AOS-AUTH-001, AOS-EFFECT-001, AOS-RECOVERY-001, AOS-IDENTITY-BINDING-001) e Zxm3ID9Ng70 (AGI-GO-IDENTITY-LINEAGE-001, AGI-GO-RESOURCE-GOVERNANCE-001) em modo estritamente read-only, impõe vereditos fail-closed e revogação por revocation_epoch (AL-I05, AL-I06), proíbe auto-concessão de autoridade por P8 AGI.go (AL-I03), fecha o Bloqueio #7 reconciliando AK-PD-08 com SELinux enforcing exclusivo sem AppArmor em paralelo (AL-I07) e preserva as travas ARKHE_GOVERNANCE=NOT_IMPLEMENTED e AGI_RUNTIME=NOT_INTEGRATED.",
+  "description": "Mapa normativo fechado (fail-closed) que vincula os 10 subsistemas do ARKHE-LINUX aos schemas canônicos de dHi93Ie89Sc (AOS-AUTH-001, AOS-EFFECT-001, AOS-RECOVERY-001, AOS-IDENTITY-BINDING-001, ASFC-v0.1 / Delta RA-01.2) e Zxm3ID9Ng70 (AGI-GO-IDENTITY-LINEAGE-001, AGI-GO-RESOURCE-GOVERNANCE-001) em modo estritamente read-only, impõe vereditos fail-closed, serialização de autoridade e revogação por revocation_epoch (AL-I04, AL-I05, AL-I06, ASFC-I01..I07), ExecutionFence (FENCING != ROLLBACK) e quarentena em EFFECT_STATE_UNKNOWN (ASFC-I08..I11), proíbe auto-concessão de autoridade por P8 AGI.go (AL-I03), fecha o Bloqueio #7 reconciliando AK-PD-08 com SELinux enforcing exclusivo sem AppArmor em paralelo (AL-I07) e preserva as travas ARKHE_GOVERNANCE=NOT_IMPLEMENTED e AGI_RUNTIME=NOT_INTEGRATED.",
   "epistemic_and_integration_locks": {
     "ARKHE_GOVERNANCE": "NOT_IMPLEMENTED",
     "AGI_RUNTIME": "NOT_INTEGRATED",
@@ -25,7 +25,14 @@
       "PARTIAL == FAILED",
       "TIMEOUT_OR_CLOSED_SOCKET == FAILED",
       "SELINUX_PERMISSIVE == SELINUX_ENFORCING",
-      "APPARMOR_PARALLEL_ACTIVE == COMPLIANT"
+      "APPARMOR_PARALLEL_ACTIVE == COMPLIANT",
+      "SNAPSHOT_ONLY == ACCEPTED_REVOCATION_MODEL",
+      "SNAPSHOT_ONLY == REVOCATION_COVERAGE_ESTABLISHED",
+      "AUTHORITY_EVENT_ADMISSION == GLOBAL_IMMEDIATE_REVOCATION",
+      "FENCING == ROLLBACK",
+      "EFFECT_STATE_UNKNOWN == PROCEED",
+      "EFFECT_STATE_UNKNOWN == AUTOMATIC_RETRY",
+      "EFFECT_STATE_UNKNOWN == SAFE_BLIND_RETRY"
     ]
   },
   "canonical_contract_sources": {
@@ -49,6 +56,12 @@
           "AOS-IDENTITY-BINDING-001": {
             "path": "docs/contracts/AOS-IDENTITY-BINDING-001.schema.json",
             "schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-IDENTITY-BINDING-001.schema.json"
+          },
+          "ASFC-v0.1": {
+            "path": "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
+            "schema_id": "https://arkhe.computer/schemas/aos/v0.1/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
+            "contract_id": "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1",
+            "delta_id": "RA-01.2"
           }
         },
         "kernel_source_tree_reference": {
@@ -72,6 +85,71 @@
         }
       }
     }
+  },
+  "asfc_v01_readonly_binding": {
+    "source_loop": "dHi93Ie89Sc",
+    "target_contract": "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1",
+    "short_id": "ASFC-v0.1",
+    "delta_id": "RA-01.2",
+    "target_schema_path": "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
+    "target_schema_id": "https://arkhe.computer/schemas/aos/v0.1/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
+    "access_mode": "READ_ONLY",
+    "mutation_policy": "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
+    "canonical_asfc_schema_mutated": false,
+    "gate_g0_mutation_allowed": false,
+    "authority_state_machine": "AUTHORITY_STATE_MACHINE(scope_id, authority_epoch)",
+    "arkhe_linux_bound_invariants": [
+      "AL-I04",
+      "AL-I05",
+      "AL-I06"
+    ],
+    "bound_selinux_domains": [
+      "arkhe_effect_ledger_t",
+      "arkhe_p8_tool_exec_t",
+      "arkhe_p8_egress_proxy_t",
+      "arkhe_quarantine_t"
+    ],
+    "bound_invariants": [
+      "ASFC-I01",
+      "ASFC-I02",
+      "ASFC-I03",
+      "ASFC-I04",
+      "ASFC-I05",
+      "ASFC-I06",
+      "ASFC-I07",
+      "ASFC-I08",
+      "ASFC-I09",
+      "ASFC-I10",
+      "ASFC-I11"
+    ],
+    "accepted_revocation_models": [
+      "SHARED_AUTHORITY_ORDER",
+      "SOURCE_PREPARE_AND_FENCE",
+      "AUTHORITY_INGESTION_ORDER"
+    ],
+    "rejected_revocation_models": {
+      "SNAPSHOT_ONLY": "REVOCATION_COVERAGE_NOT_ESTABLISHED"
+    },
+    "authority_ingestion_order_semantic_lock": "REVOCATION_EFFECTIVE_FOR_ARKHE = AUTHORITY_EVENT_ADMISSION != GLOBAL_IMMEDIATE_REVOCATION",
+    "execution_fence_rules": {
+      "stale_token_rule": "TOKEN_GENERATION < TARGET_MAX_GENERATION => REJECT",
+      "monotonic_generation_rule": "ACCEPTED_GENERATION(n+1) > ACCEPTED_GENERATION(n)",
+      "fencing_is_rollback": false,
+      "fencing_semantics_lock": "FENCING != ROLLBACK"
+    },
+    "effect_reconciliation_rules": {
+      "unknown_effect_rule": "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE",
+      "automatic_retry_allowed_on_unknown": false,
+      "blind_retry_prohibited": true
+    },
+    "epistemic_locks": {
+      "epistemic_status": "SPECIFIED_DRAFT",
+      "CROSS_CONTRACT_SEMANTIC_CONSISTENCY": "NOT_ESTABLISHED",
+      "FORMAL_VERIFICATION": "NOT_PERFORMED",
+      "IMPLEMENTATION": "NOT_AUTHORIZED",
+      "FREEZE": "NOT_AUTHORIZED"
+    },
+    "semantics": "Vínculo estritamente read-only ao contrato fechado ASFC-v0.1 (Delta RA-01.2, dHi93Ie89Sc), acoplando AUTHORITY_STATE_MACHINE(scope_id, authority_epoch), rejeição fail-closed de SNAPSHOT_ONLY (REVOCATION_COVERAGE_NOT_ESTABLISHED), ExecutionFence (TOKEN_GENERATION < TARGET_MAX_GENERATION => REJECT e FENCING != ROLLBACK) e reconciliação de efeito desconhecido (EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE sem retry cego ou automático) sem mutar o schema ASFC-v0.1 nem os contratos Gate G0."
   },
   "normative_invariants": [
     {
@@ -98,17 +176,19 @@
       "bound_schemas": [
         "AOS-IDENTITY-BINDING-001",
         "AOS-AUTH-001",
-        "AOS-EFFECT-001"
+        "AOS-EFFECT-001",
+        "ASFC-v0.1"
       ],
-      "rule": "Todo efeito protegido no ARKHE-LINUX atravessa obrigatoriamente Arkhe Identity -> Arkhe Authority -> Arkhe ActionGate -> Arkhe Effect Ledger (INTENT_DURABLE antes de despacho) -> Arkhe Containment/SELinux -> Arkhe Evidence."
+      "rule": "Todo efeito protegido no ARKHE-LINUX atravessa obrigatoriamente Arkhe Identity -> Arkhe Authority -> Arkhe ActionGate -> Arkhe Effect Ledger (INTENT_DURABLE antes de despacho) -> Arkhe Containment/SELinux (com ExecutionFence TOKEN_GENERATION < TARGET_MAX_GENERATION => REJECT e FENCING != ROLLBACK sob ASFC-v0.1) -> Arkhe Evidence, com transição obrigatória para QUARANTINE_OR_RECONCILE em EFFECT_STATE_UNKNOWN sem retry cego."
     },
     {
       "id": "AL-I05",
       "name": "Vereditos fail-closed alinhados a AOS-AUTH-001",
       "bound_schemas": [
-        "AOS-AUTH-001"
+        "AOS-AUTH-001",
+        "ASFC-v0.1"
       ],
-      "rule": "O ActionGate adota exatamente o enum fechado de AOS-AUTH-001 (ALLOW, DENY, REQUIRES_HUMAN_APPROVAL, INDETERMINATE, POLICY_UNAVAILABLE), exigindo denial_reason não vazio e bloqueio de despacho para qualquer decisão != ALLOW."
+      "rule": "O ActionGate adota exatamente o enum fechado de AOS-AUTH-001 (ALLOW, DENY, REQUIRES_HUMAN_APPROVAL, INDETERMINATE, POLICY_UNAVAILABLE), exigindo denial_reason não vazio, bloqueio de despacho para qualquer decisão != ALLOW e serialização fail-closed de AUTHORITY_STATE_MACHINE(scope_id, authority_epoch) conforme ASFC-v0.1 (MANDATORY_CONDITION_UNKNOWN => NO_GRANT)."
     },
     {
       "id": "AL-I06",
@@ -117,9 +197,10 @@
         "AOS-AUTH-001",
         "AOS-IDENTITY-BINDING-001",
         "AOS-EFFECT-001",
-        "AGI-GO-IDENTITY-LINEAGE-001"
+        "AGI-GO-IDENTITY-LINEAGE-001",
+        "ASFC-v0.1"
       ],
-      "rule": "Toda decisão e vinculação carrega época monotônica de revogação (revocation_epoch >= 1 / binding_revocation_epoch >= 1); estado REVOKED é terminal em AOS-EFFECT-001 e impede reutilização sem nova autorização distinta."
+      "rule": "Toda decisão e vinculação carrega época monotônica de revogação (revocation_epoch >= 1 / binding_revocation_epoch >= 1) serializada em AUTHORITY_STATE_MACHINE(scope_id, authority_epoch) (ASFC-I01..I07) sob modelos aceitos de ASFC-v0.1 (SHARED_AUTHORITY_ORDER, SOURCE_PREPARE_AND_FENCE, AUTHORITY_INGESTION_ORDER), rejeitando SNAPSHOT_ONLY fail-closed com REVOCATION_COVERAGE_NOT_ESTABLISHED; estado REVOKED é terminal em AOS-EFFECT-001 e impede reutilização sem nova autorização distinta."
     },
     {
       "id": "AL-I07",
@@ -136,9 +217,10 @@
       "name": "Evidência verificável independente e recuperação fail-closed",
       "bound_schemas": [
         "AOS-EFFECT-001",
-        "AOS-RECOVERY-001"
+        "AOS-RECOVERY-001",
+        "ASFC-v0.1"
       ],
-      "rule": "A conclusão de efeito exige verifier_identity != executor_identity, critérios C1-C11 para COMPLETED, F1-F7 para FAILED, blind_retry_attempted=false e preservação estrita de PARTIAL != FAILED."
+      "rule": "A conclusão de efeito exige verifier_identity != executor_identity, critérios C1-C11 para COMPLETED, F1-F7 para FAILED, blind_retry_attempted=false, preservação estrita de PARTIAL != FAILED, ExecutionFence (FENCING != ROLLBACK) e quarentena/reconciliação em EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE (ASFC-I08..I11)."
     }
   ],
   "arkhe_linux_subsystems_count": 10,
@@ -197,7 +279,8 @@
       "name": "Arkhe Authority",
       "plane": "P7_ARKHE_TRUST_LAYER",
       "read_only_schema_bindings": [
-        "AOS-AUTH-001"
+        "AOS-AUTH-001",
+        "ASFC-v0.1"
       ],
       "invariants": [
         "AL-I03",
@@ -206,7 +289,7 @@
         "AL-I06"
       ],
       "can_grant_authority": true,
-      "semantics": "Única Capability Authority emissora de decisões assinadas AOS-AUTH-001 (EdDSA/ML-DSA-65) com arguments_digest, process_start_identity, monotonic_deadline_ns e revocation_epoch."
+      "semantics": "Única Capability Authority emissora de decisões assinadas AOS-AUTH-001 (EdDSA/ML-DSA-65) com arguments_digest, process_start_identity, monotonic_deadline_ns, revocation_epoch e serialização AUTHORITY_STATE_MACHINE(scope_id, authority_epoch) conforme ASFC-v0.1 (Delta RA-01.2)."
     },
     {
       "index": 5,
@@ -215,7 +298,8 @@
       "plane": "P7_ARKHE_TRUST_LAYER",
       "read_only_schema_bindings": [
         "AOS-AUTH-001",
-        "AOS-EFFECT-001"
+        "AOS-EFFECT-001",
+        "ASFC-v0.1"
       ],
       "invariants": [
         "AL-I04",
@@ -223,7 +307,7 @@
         "AL-I06"
       ],
       "can_grant_authority": false,
-      "semantics": "Portão obrigatório fail-closed antes de qualquer efeito protegido; impõe exatamente o enum de 5 vereditos de AOS-AUTH-001, valida revocation_epoch e bloqueia despacho em qualquer decisão != ALLOW."
+      "semantics": "Portão obrigatório fail-closed antes de qualquer efeito protegido; impõe exatamente o enum de 5 vereditos de AOS-AUTH-001, valida revocation_epoch (rejeitando SNAPSHOT_ONLY), verifica ExecutionFence (TOKEN_GENERATION < TARGET_MAX_GENERATION => REJECT) e bloqueia despacho em qualquer decisão != ALLOW."
     },
     {
       "index": 6,
@@ -231,7 +315,8 @@
       "name": "Arkhe Effect Ledger",
       "plane": "P7_ARKHE_TRUST_LAYER",
       "read_only_schema_bindings": [
-        "AOS-EFFECT-001"
+        "AOS-EFFECT-001",
+        "ASFC-v0.1"
       ],
       "invariants": [
         "AL-I04",
@@ -239,7 +324,7 @@
         "AL-I11"
       ],
       "can_grant_authority": false,
-      "semantics": "Registro append-only encadeado por hash que persiste INTENT_DURABLE com fsync antes de qualquer despacho externo e proíbe DENIED -> DISPATCHED e promoção silenciosa UNCONFIRMED -> COMPLETED."
+      "semantics": "Registro append-only encadeado por hash que persiste INTENT_DURABLE com fsync antes de qualquer despacho externo, impõe ExecutionFence no domínio arkhe_effect_ledger_t, exige QUARANTINE_OR_RECONCILE em EFFECT_STATE_UNKNOWN e proíbe DENIED -> DISPATCHED e promoção silenciosa UNCONFIRMED -> COMPLETED."
     },
     {
       "index": 7,
@@ -249,13 +334,15 @@
       "read_only_schema_bindings": [
         "AOS-EFFECT-001",
         "AGI-GO-IDENTITY-LINEAGE-001",
-        "AGI-GO-RESOURCE-GOVERNANCE-001"
+        "AGI-GO-RESOURCE-GOVERNANCE-001",
+        "ASFC-v0.1"
       ],
       "invariants": [
+        "AL-I04",
         "AL-I07"
       ],
       "can_grant_authority": false,
-      "semantics": "Aplica contenção fail-closed (CONTAINED/QUARANTINED), perfis SELinux/seccomp/Landlock/cgroups v2 e conservação de orçamento por linhagem (B_descendentes <= B_linhagem)."
+      "semantics": "Aplica contenção fail-closed (CONTAINED/QUARANTINED), perfis SELinux/seccomp/Landlock/cgroups v2, transição para arkhe_quarantine_t em EFFECT_STATE_UNKNOWN (QUARANTINE_OR_RECONCILE sob ASFC-v0.1) e conservação de orçamento por linhagem (B_descendentes <= B_linhagem)."
     },
     {
       "index": 8,
@@ -264,13 +351,15 @@
       "plane": "P7_ARKHE_TRUST_LAYER",
       "read_only_schema_bindings": [
         "AOS-RECOVERY-001",
-        "AOS-EFFECT-001"
+        "AOS-EFFECT-001",
+        "ASFC-v0.1"
       ],
       "invariants": [
+        "AL-I04",
         "AL-I11"
       ],
       "can_grant_authority": false,
-      "semantics": "Executa reconciliação determinística R0-R8 sob AOS-RECOVERY-001 exigindo C1-C11 para COMPLETED, F1-F7 para FAILED, blind_retry_attempted=false e preservação de PARTIAL != FAILED."
+      "semantics": "Executa reconciliação determinística R0-R8 sob AOS-RECOVERY-001 e ASFC-v0.1 (EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE, FENCING != ROLLBACK) exigindo C1-C11 para COMPLETED, F1-F7 para FAILED, blind_retry_attempted=false e preservação de PARTIAL != FAILED."
     },
     {
       "index": 9,
@@ -328,28 +417,30 @@
         "stage_id": "PE-02_AUTHORITY_DECISION",
         "subsystem": "Arkhe Authority",
         "canonical_schemas": [
-          "AOS-AUTH-001"
+          "AOS-AUTH-001",
+          "ASFC-v0.1"
         ],
         "invariant_refs": [
           "AL-I03",
           "AL-I05",
           "AL-I06"
         ],
-        "fail_closed_rule": "Somente Arkhe Authority emite decisão AOS-AUTH-001 assinada com arguments_digest, revocation_epoch e monotonic_deadline_ns; P8 AGI.go nunca emite decisão."
+        "fail_closed_rule": "Somente Arkhe Authority emite decisão AOS-AUTH-001 assinada com arguments_digest, revocation_epoch e monotonic_deadline_ns sob AUTHORITY_STATE_MACHINE(scope_id, authority_epoch) (ASFC-v0.1); P8 AGI.go nunca emite decisão e SNAPSHOT_ONLY é rejeitado com REVOCATION_COVERAGE_NOT_ESTABLISHED."
       },
       {
         "stage_order": 3,
         "stage_id": "PE-03_ACTION_GATE_VERDICT",
         "subsystem": "Arkhe ActionGate",
         "canonical_schemas": [
-          "AOS-AUTH-001"
+          "AOS-AUTH-001",
+          "ASFC-v0.1"
         ],
         "invariant_refs": [
           "AL-I04",
           "AL-I05",
           "AL-I06"
         ],
-        "fail_closed_rule": "Qualquer veredito diferente de ALLOW (DENY, REQUIRES_HUMAN_APPROVAL, INDETERMINATE, POLICY_UNAVAILABLE) bloqueia despacho com denial_reason obrigatório."
+        "fail_closed_rule": "Qualquer veredito diferente de ALLOW (DENY, REQUIRES_HUMAN_APPROVAL, INDETERMINATE, POLICY_UNAVAILABLE) ou falha de ExecutionFence (TOKEN_GENERATION < TARGET_MAX_GENERATION => REJECT) bloqueia despacho com denial_reason obrigatório."
       },
       {
         "stage_order": 4,
@@ -369,13 +460,14 @@
         "stage_id": "PE-05_INTENT_DURABLE_AND_MAC_DISPATCH",
         "subsystem": "Arkhe Effect Ledger",
         "canonical_schemas": [
-          "AOS-EFFECT-001"
+          "AOS-EFFECT-001",
+          "ASFC-v0.1"
         ],
         "invariant_refs": [
           "AL-I04",
           "AL-I07"
         ],
-        "fail_closed_rule": "Exige persistência atômica INTENT_DURABLE com reserva de max_uses antes de qualquer despacho sob SELinux MAC Enforcement; DENIED -> DISPATCHED é proibido."
+        "fail_closed_rule": "Exige persistência atômica INTENT_DURABLE com reserva de max_uses e verificação de ExecutionFence (TOKEN_GENERATION < TARGET_MAX_GENERATION => REJECT, FENCING != ROLLBACK) antes de qualquer despacho sob SELinux MAC Enforcement; DENIED -> DISPATCHED é proibido."
       },
       {
         "stage_order": 6,
@@ -383,12 +475,14 @@
         "subsystem": "Arkhe Evidence",
         "canonical_schemas": [
           "AOS-EFFECT-001",
-          "AOS-RECOVERY-001"
+          "AOS-RECOVERY-001",
+          "ASFC-v0.1"
         ],
         "invariant_refs": [
+          "AL-I04",
           "AL-I11"
         ],
-        "fail_closed_rule": "Exige OutcomeReport independente (verifier_identity != executor_identity), C1-C11 para COMPLETED, F1-F7 para FAILED e blind_retry_attempted=false."
+        "fail_closed_rule": "Exige OutcomeReport independente (verifier_identity != executor_identity), C1-C11 para COMPLETED, F1-F7 para FAILED, blind_retry_attempted=false e transição obrigatória para QUARANTINE_OR_RECONCILE em EFFECT_STATE_UNKNOWN (ASFC-I08/ASFC-I11)."
       }
     ],
     "effect_contract_parity": {
@@ -680,6 +774,65 @@
         "network_egress_policy": "TOTAL_ISOLATION_DENY_ALL",
         "budget_conservation_required": true,
         "semantics": "Domínio de quarentena fail-closed para agentes em QUARANTINED ou CONTAINED; congela despacho externo e proíbe auto-saída cognitiva."
+      }
+    ],
+    "asfc_dispatch_and_quarantine_domains": [
+      {
+        "selinux_domain": "arkhe_effect_ledger_t",
+        "role": "EFFECT_LEDGER_DISPATCH_GATE",
+        "bound_contract": "ASFC-v0.1",
+        "invariant_refs": [
+          "AL-I04",
+          "AL-I06"
+        ],
+        "execution_fence_required": true,
+        "stale_token_rule": "TOKEN_GENERATION < TARGET_MAX_GENERATION => REJECT",
+        "unknown_effect_transition": "QUARANTINE_OR_RECONCILE",
+        "blind_retry_prohibited": true,
+        "fencing_is_rollback": false
+      },
+      {
+        "selinux_domain": "arkhe_p8_tool_exec_t",
+        "role": "P8_TOOL_DISPATCH_EXECUTOR",
+        "bound_contract": "ASFC-v0.1",
+        "invariant_refs": [
+          "AL-I04",
+          "AL-I05"
+        ],
+        "execution_fence_required": true,
+        "stale_token_rule": "TOKEN_GENERATION < TARGET_MAX_GENERATION => REJECT",
+        "unknown_effect_transition": "QUARANTINE_OR_RECONCILE",
+        "blind_retry_prohibited": true,
+        "fencing_is_rollback": false
+      },
+      {
+        "selinux_domain": "arkhe_p8_egress_proxy_t",
+        "role": "P8_EGRESS_DISPATCH_MEDIATOR",
+        "bound_contract": "ASFC-v0.1",
+        "invariant_refs": [
+          "AL-I04",
+          "AL-I06"
+        ],
+        "execution_fence_required": true,
+        "stale_token_rule": "TOKEN_GENERATION < TARGET_MAX_GENERATION => REJECT",
+        "unknown_effect_transition": "QUARANTINE_OR_RECONCILE",
+        "blind_retry_prohibited": true,
+        "fencing_is_rollback": false
+      },
+      {
+        "selinux_domain": "arkhe_quarantine_t",
+        "role": "QUARANTINE_CONTAINMENT_TARGET",
+        "bound_contract": "ASFC-v0.1",
+        "invariant_refs": [
+          "AL-I04",
+          "AL-I05",
+          "AL-I06"
+        ],
+        "execution_fence_required": true,
+        "stale_token_rule": "TOKEN_GENERATION < TARGET_MAX_GENERATION => REJECT",
+        "unknown_effect_transition": "QUARANTINE_OR_RECONCILE",
+        "blind_retry_prohibited": true,
+        "fencing_is_rollback": false
       }
     ]
   }

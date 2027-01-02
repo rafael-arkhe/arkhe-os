@@ -47,11 +47,12 @@ EXPECTED_BOOTLOADER_UNLOCKED = "no"
 EXPECTED_BOOTLOADER_SECURE = "yes"
 
 UTC_TIMESTAMP_RE = re.compile(
-    r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?Z$"
+    r"\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?Z\Z",
+    re.ASCII,
 )
-GIT_COMMIT_SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
-SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
-ARTIFACT_KEY_RE = re.compile(r"^[A-Za-z0-9._/@-]+$")
+GIT_COMMIT_SHA40_RE = re.compile(r"\A[0-9a-f]{40}\Z", re.ASCII)
+SHA256_HEX_RE = re.compile(r"\A[0-9a-f]{64}\Z", re.ASCII)
+ARTIFACT_KEY_RE = re.compile(r"\A[A-Za-z0-9._/@-]+\Z", re.ASCII)
 
 DEGENERATE_SHA256_VALUES: frozenset[str] = frozenset({"0" * 64, "f" * 64})
 DEGENERATE_SHA1_VALUES: frozenset[str] = frozenset({"0" * 40, "f" * 40})
@@ -142,6 +143,7 @@ REGULATORY_EVIDENCE_REQUIRED_KEYS: frozenset[str] = frozenset(
 )
 
 SHELL_CHAINING_RE = re.compile(r"(?:;|&&|\|\||\||`|\$\(|>|<|\n|\r)")
+NON_PRINTABLE_ASCII_RE = re.compile(r"[^\x20-\x7e]")
 
 FORBIDDEN_COMMAND_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
@@ -164,12 +166,12 @@ FORBIDDEN_COMMAND_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 ALLOWED_READONLY_COMMAND_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"^adb\s+devices\s+-l$"),
-    re.compile(r"^adb\s+shell\s+getprop\s+[A-Za-z0-9._-]+$"),
-    re.compile(r"^adb\s+shell\s+uname\s+-a$"),
-    re.compile(r"^adb\s+shell\s+cat\s+/proc/(?:version|cmdline)$"),
-    re.compile(r"^adb\s+shell\s+lsmod$"),
-    re.compile(r"^fastboot\s+getvar\s+[A-Za-z0-9._-]+$"),
+    re.compile(r"\Aadb +devices +-l\Z", re.ASCII),
+    re.compile(r"\Aadb +shell +getprop +[A-Za-z0-9._-]+\Z", re.ASCII),
+    re.compile(r"\Aadb +shell +uname +-a\Z", re.ASCII),
+    re.compile(r"\Aadb +shell +cat +/proc/(?:version|cmdline)\Z", re.ASCII),
+    re.compile(r"\Aadb +shell +lsmod\Z", re.ASCII),
+    re.compile(r"\Afastboot +getvar +[A-Za-z0-9._-]+\Z", re.ASCII),
 )
 
 REQUIRED_GM_CLOSE_01_COMMANDS: tuple[str, ...] = (
@@ -226,12 +228,47 @@ class InventoryValidationReport:
         }
 
 
+def _reject_non_finite_constant(token: str) -> Any:
+    raise ValueError(f"constante numérica não finita proibida em JSON: {token!r}")
+
+
+def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"chave JSON duplicada detectada (fail-closed): {key!r}")
+        result[key] = value
+    return result
+
+
+def _loads_strict_json(raw: str) -> Any:
+    """Decodifica JSON estrito rejeitando chaves duplicadas e NaN/Infinity/-Infinity."""
+    return json.loads(
+        raw,
+        object_pairs_hook=_reject_duplicate_keys,
+        parse_constant=_reject_non_finite_constant,
+    )
+
+
 def _normalize_command(command: str) -> str:
-    return " ".join(command.strip().split())
+    return " ".join(part for part in command.split(" ") if part)
 
 
 def _is_non_empty_str(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip())
+
+
+def _contains_line_break(value: Any) -> bool:
+    return isinstance(value, str) and ("\n" in value or "\r" in value)
+
+
+def _validate_single_line_str(value: Any, *, field_path: str, errors: list[str]) -> None:
+    if _contains_line_break(value):
+        errors.append(
+            f"FAIL_CLOSED: {field_path} não pode conter quebras de linha (\\n ou \\r): {value!r}"
+        )
+    elif not _is_non_empty_str(value):
+        errors.append(f"FAIL_CLOSED: {field_path} deve ser string não vazia")
 
 
 def _is_valid_sha256(value: Any) -> bool:
@@ -279,8 +316,8 @@ def _validate_schema_file(schema_path: Path, errors: list[str]) -> dict[str, Any
         errors.append(f"FAIL_CLOSED: schema estrutural ausente em {schema_path}")
         return None
     try:
-        schema = json.loads(schema_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+        schema = _loads_strict_json(schema_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, ValueError) as exc:
         errors.append(f"FAIL_CLOSED: falha ao ler schema estrutural {schema_path}: {exc}")
         return None
 
@@ -347,6 +384,13 @@ def _validate_commands_executed(commands: Any, errors: list[str]) -> tuple[str, 
         if SHELL_CHAINING_RE.search(raw_cmd):
             errors.append(
                 f"FAIL_CLOSED: GM-I04: encadeamento ou redirecionamento de shell proibido em "
+                f"commands_executed[{idx}]: {raw_cmd!r}"
+            )
+            continue
+
+        if NON_PRINTABLE_ASCII_RE.search(raw_cmd):
+            errors.append(
+                f"FAIL_CLOSED: GM-I04: caractere de controle ou Unicode não-ASCII proibido em "
                 f"commands_executed[{idx}]: {raw_cmd!r}"
             )
             continue
@@ -429,8 +473,8 @@ def _validate_phase1_generic_lock(
         phase1_path = repo_root / PHASE1_LOCK_CONTRACT_REL
         if phase1_path.is_file():
             try:
-                phase1_doc = json.loads(phase1_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as exc:
+                phase1_doc = _loads_strict_json(phase1_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError, ValueError) as exc:
                 errors.append(
                     f"FAIL_CLOSED: GM-I05: falha ao inspecionar contrato genérico da Fase 1 "
                     f"({PHASE1_LOCK_CONTRACT_REL.as_posix()}): {exc}"
@@ -611,8 +655,11 @@ def validate_gm45k_readonly_inventory_bundle(
             "ro.boot.hardware.revision",
             "ro.build.fingerprint",
         ):
-            if not _is_non_empty_str(device_identity.get(field)):
-                errors.append(f"FAIL_CLOSED: device_identity.{field} deve ser string não vazia")
+            _validate_single_line_str(
+                device_identity.get(field),
+                field_path=f"device_identity.{field}",
+                errors=errors,
+            )
         for opt_field in (
             "ro.product.board",
             "ro.hardware",
@@ -620,8 +667,12 @@ def validate_gm45k_readonly_inventory_bundle(
             "ro.build.version.release",
             "ro.build.version.sdk",
         ):
-            if opt_field in device_identity and not _is_non_empty_str(device_identity[opt_field]):
-                errors.append(f"FAIL_CLOSED: device_identity.{opt_field} deve ser string não vazia")
+            if opt_field in device_identity:
+                _validate_single_line_str(
+                    device_identity[opt_field],
+                    field_path=f"device_identity.{opt_field}",
+                    errors=errors,
+                )
         if "ro.boot.slot_suffix" in device_identity and (
             device_identity["ro.boot.slot_suffix"] not in VALID_SLOT_SUFFIXES
         ):
@@ -665,9 +716,11 @@ def validate_gm45k_readonly_inventory_bundle(
                 f"FAIL_CLOSED: bootloader_state.current-slot inválido: {bootloader['current-slot']!r}"
             )
         for opt_field in ("version-bootloader", "version-baseband", "product"):
-            if opt_field in bootloader and not _is_non_empty_str(bootloader[opt_field]):
-                errors.append(
-                    f"FAIL_CLOSED: bootloader_state.{opt_field} deve ser string não vazia"
+            if opt_field in bootloader:
+                _validate_single_line_str(
+                    bootloader[opt_field],
+                    field_path=f"bootloader_state.{opt_field}",
+                    errors=errors,
                 )
 
     # 3. kernel_evidence
@@ -680,8 +733,11 @@ def validate_gm45k_readonly_inventory_bundle(
     )
     if kernel is not None:
         for field in ("uname_a", "proc_version", "kmi_branch_observed"):
-            if not _is_non_empty_str(kernel.get(field)):
-                errors.append(f"FAIL_CLOSED: kernel_evidence.{field} deve ser string não vazia")
+            _validate_single_line_str(
+                kernel.get(field),
+                field_path=f"kernel_evidence.{field}",
+                errors=errors,
+            )
 
         commit_val = kernel.get("kernel_commit")
         if commit_val is not None and not _is_valid_sha1_commit(commit_val):
@@ -704,10 +760,16 @@ def validate_gm45k_readonly_inventory_bundle(
                     )
         if "kmi_branch_reconciled" in kernel:
             rec_val = kernel["kmi_branch_reconciled"]
-            if rec_val is not None and not _is_non_empty_str(rec_val):
-                errors.append(
-                    "FAIL_CLOSED: kernel_evidence.kmi_branch_reconciled deve ser string não vazia ou null"
-                )
+            if rec_val is not None:
+                if _contains_line_break(rec_val):
+                    errors.append(
+                        f"FAIL_CLOSED: kernel_evidence.kmi_branch_reconciled não pode conter "
+                        f"quebras de linha (\\n ou \\r): {rec_val!r}"
+                    )
+                elif not _is_non_empty_str(rec_val):
+                    errors.append(
+                        "FAIL_CLOSED: kernel_evidence.kmi_branch_reconciled deve ser string não vazia ou null"
+                    )
 
         _validate_kmi_non_deduction(kernel, errors)
 
@@ -761,10 +823,16 @@ def validate_gm45k_readonly_inventory_bundle(
                     f"encontrado {regulatory.get('jurisdiction')!r}"
                 )
             cert_id = regulatory.get("anatel_certificate_id")
-            if cert_id is not None and not _is_non_empty_str(cert_id):
-                errors.append(
-                    "FAIL_CLOSED: regulatory_evidence.anatel_certificate_id deve ser string não vazia ou null"
-                )
+            if cert_id is not None:
+                if _contains_line_break(cert_id):
+                    errors.append(
+                        f"FAIL_CLOSED: regulatory_evidence.anatel_certificate_id não pode conter "
+                        f"quebras de linha (\\n ou \\r): {cert_id!r}"
+                    )
+                elif not _is_non_empty_str(cert_id):
+                    errors.append(
+                        "FAIL_CLOSED: regulatory_evidence.anatel_certificate_id deve ser string não vazia ou null"
+                    )
             cert_sha = regulatory.get("anatel_certificate_sha256")
             if cert_sha is not None and not _is_valid_sha256(cert_sha):
                 errors.append(
@@ -812,14 +880,14 @@ def validate_gm45k_readonly_inventory_file(
         )
 
     try:
-        payload = json.loads(bundle_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+        payload = _loads_strict_json(bundle_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, ValueError) as exc:
         return InventoryValidationReport(
             valid=False,
             contract_id=EXPECTED_CONTRACT_ID,
             schema_version=EXPECTED_SCHEMA_VERSION,
             phase1_generic_contracts_lock=EXPECTED_PHASE1_LOCK,
-            errors=(f"FAIL_CLOSED: JSON malformado em {bundle_path}: {exc}",),
+            errors=(f"FAIL_CLOSED: JSON malformado ou inválido em {bundle_path}: {exc}",),
             gm_close_status=_compute_gm_close_status(
                 payload={},
                 normalized_commands=(),
@@ -1120,6 +1188,153 @@ def run_gm45k_self_test(
         )
         errors.append(
             f"FAIL_CLOSED: self-test[reject_undue_kmi_android17_deduction_gm_i02]: {detail}"
+        )
+
+    # 6. Rejeição fail-closed de chave JSON duplicada e constante não finita (parser JSON estrito)
+    dup_key_rejected = False
+    try:
+        _loads_strict_json('{"unlocked": "no", "unlocked": "yes"}')
+    except ValueError:
+        dup_key_rejected = True
+
+    nan_const_rejected = False
+    try:
+        _loads_strict_json('{"metric": NaN}')
+    except ValueError:
+        nan_const_rejected = True
+
+    if dup_key_rejected and nan_const_rejected:
+        checks.append(
+            SelfTestVectorResult(
+                name="reject_duplicate_json_key_and_non_finite_constant",
+                passed=True,
+                details="parser JSON estrito rejeitou chave duplicada e constante NaN em modo fail-closed",
+            )
+        )
+    else:
+        detail = (
+            f"parser JSON estrito falhou: dup_key_rejected={dup_key_rejected}, "
+            f"nan_const_rejected={nan_const_rejected}"
+        )
+        checks.append(
+            SelfTestVectorResult(
+                name="reject_duplicate_json_key_and_non_finite_constant",
+                passed=False,
+                details=detail,
+            )
+        )
+        errors.append(
+            f"FAIL_CLOSED: self-test[reject_duplicate_json_key_and_non_finite_constant]: {detail}"
+        )
+
+    # 7. Rejeição fail-closed de caracteres de controle ASCII e espaços Unicode não-ASCII em comandos
+    adversarial_whitespace_cmds = (
+        "adb\tshell uname -a",
+        "adb\x0bshell uname -a",
+        "adb\x0cshell uname -a",
+        "adb\u00a0shell uname -a",
+        "adb\u2000shell uname -a",
+        "adb\u200bshell uname -a",
+    )
+    ws_failed_samples: list[str] = []
+    for bad_cmd in adversarial_whitespace_cmds:
+        ws_bundle = copy.deepcopy(base_bundle)
+        ws_bundle["commands_executed"].append(bad_cmd)
+        ws_report = validate_gm45k_readonly_inventory_bundle(
+            ws_bundle,
+            schema_path=effective_schema_path,
+            repo_root=effective_repo_root,
+        )
+        if not (
+            not ws_report.valid
+            and _all_gm_close_blocked(ws_report)
+            and any("GM-I04" in err for err in ws_report.errors)
+        ):
+            ws_failed_samples.append(repr(bad_cmd))
+
+    if not ws_failed_samples:
+        checks.append(
+            SelfTestVectorResult(
+                name="reject_control_and_non_ascii_whitespace_commands",
+                passed=True,
+                details=(
+                    "comandos com controle ASCII (TAB/VTAB/FF) e espaços Unicode não-ASCII "
+                    "(NBSP/U+2000/U+200B) rejeitados por GM-I04"
+                ),
+            )
+        )
+    else:
+        detail = (
+            "comandos com controle ASCII ou espaço Unicode não-ASCII aceitos indevidamente: "
+            + ", ".join(ws_failed_samples)
+        )
+        checks.append(
+            SelfTestVectorResult(
+                name="reject_control_and_non_ascii_whitespace_commands",
+                passed=False,
+                details=detail,
+            )
+        )
+        errors.append(
+            f"FAIL_CLOSED: self-test[reject_control_and_non_ascii_whitespace_commands]: {detail}"
+        )
+
+    # 8. Rejeição fail-closed de quebra de linha (\n/\r) nos 8 campos escalares físicos
+    physical_newline_targets: tuple[tuple[str, str], ...] = (
+        ("device_identity", "ro.product.device"),
+        ("device_identity", "ro.boot.hardware.revision"),
+        ("device_identity", "ro.build.fingerprint"),
+        ("device_identity", "ro.build.version.release"),
+        ("device_identity", "ro.build.version.sdk"),
+        ("kernel_evidence", "uname_a"),
+        ("kernel_evidence", "proc_version"),
+        ("kernel_evidence", "kmi_branch_observed"),
+    )
+    nl_failed_fields: list[str] = []
+    for section_name, field_name in physical_newline_targets:
+        for suffix in ("\n", "\r"):
+            nl_bundle = copy.deepcopy(base_bundle)
+            nl_bundle[section_name][field_name] = f"{nl_bundle[section_name][field_name]}{suffix}"
+            nl_report = validate_gm45k_readonly_inventory_bundle(
+                nl_bundle,
+                schema_path=effective_schema_path,
+                repo_root=effective_repo_root,
+            )
+            if not (
+                not nl_report.valid
+                and _all_gm_close_blocked(nl_report)
+                and any(
+                    f"{section_name}.{field_name}" in err and "quebras de linha" in err
+                    for err in nl_report.errors
+                )
+            ):
+                nl_failed_fields.append(f"{section_name}.{field_name}+{suffix!r}")
+
+    if not nl_failed_fields:
+        checks.append(
+            SelfTestVectorResult(
+                name="reject_trailing_newline_in_device_and_kernel_fields",
+                passed=True,
+                details=(
+                    "quebras de linha (\\n/\\r) nos 8 campos escalares de device_identity e "
+                    "kernel_evidence rejeitadas em modo fail-closed"
+                ),
+            )
+        )
+    else:
+        detail = (
+            "campos escalares com quebra de linha (\\n/\\r) aceitos indevidamente: "
+            + ", ".join(nl_failed_fields)
+        )
+        checks.append(
+            SelfTestVectorResult(
+                name="reject_trailing_newline_in_device_and_kernel_fields",
+                passed=False,
+                details=detail,
+            )
+        )
+        errors.append(
+            f"FAIL_CLOSED: self-test[reject_trailing_newline_in_device_and_kernel_fields]: {detail}"
         )
 
     passed = bool(checks) and all(item.passed for item in checks) and not errors

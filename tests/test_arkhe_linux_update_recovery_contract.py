@@ -28,9 +28,13 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-LINUX-UPDATE-AND-RECOVERY-CONTRACT-v0.1.md")
 AOS_RECOVERY_SCHEMA_REL_PATH = Path("docs/contracts/AOS-RECOVERY-001.schema.json")
+ASFC_SCHEMA_REL_PATH = Path(
+    "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json"
+)
 READONLY_BOUND_CONTRACTS: tuple[Path, ...] = (
     Path("docs/contracts/ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1.md"),
     AOS_RECOVERY_SCHEMA_REL_PATH,
+    ASFC_SCHEMA_REL_PATH,
     Path("docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md"),
     Path("docs/contracts/ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md"),
     Path("docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.md"),
@@ -97,6 +101,8 @@ REQUIRED_STATUS_LOCKS: tuple[str, ...] = (
     "TESTS=NOT_RUN",
     "HOMOLOGATION=NOT_ESTABLISHED",
     "SECURITY_HOMOLOGATION=NOT_ESTABLISHED",
+    "CROSS_CONTRACT_SEMANTIC_CONSISTENCY=NOT_ESTABLISHED",
+    "FORMAL_VERIFICATION=NOT_PERFORMED",
     "IMPLEMENTATION=NOT_AUTHORIZED",
     "FREEZE=NOT_AUTHORIZED",
 )
@@ -111,6 +117,8 @@ FORBIDDEN_CLAIM_TOKENS: tuple[str, ...] = (
     "TESTS=PASS",
     "HOMOLOGATION=ESTABLISHED",
     "SECURITY_HOMOLOGATION=ESTABLISHED",
+    "CROSS_CONTRACT_SEMANTIC_CONSISTENCY=ESTABLISHED",
+    "FORMAL_VERIFICATION=PERFORMED",
     "IMPLEMENTATION=AUTHORIZED",
     "FREEZE=AUTHORIZED",
 )
@@ -149,6 +157,11 @@ REQUIRED_CORE_TOKENS: tuple[str, ...] = (
     "C1–C11",
     "F1–F7",
     "verifier_identity != executor_identity",
+    "ASFC-v0.1",
+    "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE",
+    "FENCING != ROLLBACK",
+    "TOKEN_GENERATION < TARGET_MAX_GENERATION => REJECT",
+    "ACCEPTED_GENERATION(n+1) > ACCEPTED_GENERATION(n)",
 )
 
 
@@ -379,6 +392,65 @@ def validate_update_recovery_aos_schema_parity(repo_root: Path) -> None:
         )
 
 
+def validate_update_recovery_asfc_schema_parity(repo_root: Path) -> None:
+    """Valida paridade read-only direta contra ASFC-v0.1 (EFFECT_STATE_UNKNOWN e FENCING != ROLLBACK)."""
+    contract_path = repo_root / CONTRACT_REL_PATH
+    schema_path = repo_root / ASFC_SCHEMA_REL_PATH
+    if not contract_path.is_file():
+        raise ValueError(f"FAIL_CLOSED: contrato normativo ausente em {CONTRACT_REL_PATH}")
+    if not schema_path.is_file():
+        raise ValueError(f"FAIL_CLOSED: schema canônico ausente em {ASFC_SCHEMA_REL_PATH}")
+
+    content = contract_path.read_text(encoding="utf-8")
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    meta = schema.get("x-arkhe-contract", {})
+    defs = schema.get("$defs", {})
+    errors: list[str] = []
+
+    schema_id = schema.get("$id", "")
+    if not schema_id or schema_id not in content:
+        errors.append(f"$id canônico de ASFC-v0.1 ausente no contrato: {schema_id}")
+
+    rec_props = defs.get("EffectReconciliation", {}).get("properties", {})
+    unknown_rule = rec_props.get("unknown_effect_rule", {}).get("const")
+    if unknown_rule != "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE":
+        errors.append(f"unknown_effect_rule divergiu em ASFC-v0.1.schema.json: {unknown_rule!r}")
+    elif unknown_rule not in content:
+        errors.append(f"regra canônica ASFC-v0.1 ausente no contrato: {unknown_rule}")
+    if rec_props.get("blind_retry_prohibited", {}).get("const") is not True:
+        errors.append("ASFC-v0.1.schema.json deve manter blind_retry_prohibited const=true")
+
+    fence_props = defs.get("ExecutionFence", {}).get("properties", {})
+    fencing_lock = fence_props.get("fencing_semantics_lock", {}).get("const")
+    if fencing_lock != "FENCING != ROLLBACK":
+        errors.append(f"fencing_semantics_lock divergiu em ASFC-v0.1.schema.json: {fencing_lock!r}")
+    elif fencing_lock not in content:
+        errors.append(f"trava canônica ASFC-v0.1 ausente no contrato: {fencing_lock}")
+    if fence_props.get("fencing_is_rollback", {}).get("const") is not False:
+        errors.append("ASFC-v0.1.schema.json deve manter fencing_is_rollback const=false")
+
+    for rule_key in ("stale_token_rule", "monotonic_generation_rule"):
+        rule_val = fence_props.get(rule_key, {}).get("const")
+        if not rule_val or rule_val not in content:
+            errors.append(f"regra ExecutionFence ({rule_key}) ausente no contrato: {rule_val!r}")
+
+    expected_locks = {
+        "epistemic_status": "SPECIFIED_DRAFT",
+        "CROSS_CONTRACT_SEMANTIC_CONSISTENCY": "NOT_ESTABLISHED",
+        "FORMAL_VERIFICATION": "NOT_PERFORMED",
+        "IMPLEMENTATION": "NOT_AUTHORIZED",
+        "FREEZE": "NOT_AUTHORIZED",
+    }
+    if meta.get("epistemic_locks") != expected_locks:
+        errors.append("travas epistêmicas em ASFC-v0.1.schema.json divergiram do esperado")
+
+    if errors:
+        joined = "\n - ".join(errors)
+        raise ValueError(
+            f"FAIL_CLOSED: divergência de paridade read-only com ASFC-v0.1:\n - {joined}"
+        )
+
+
 def validate_update_recovery_readonly_bindings(repo_root: Path) -> None:
     """Valida existência em disco e citação das referências normativas read-only."""
     contract_path = repo_root / CONTRACT_REL_PATH
@@ -422,9 +494,10 @@ def _load_f0_taxonomy_validator():
 
 
 def test_arkhe_linux_update_recovery_contract_fail_closed() -> None:
-    """Teste consumidor principal: valida o contrato, paridade AOS-RECOVERY-001 e vínculos read-only."""
+    """Teste consumidor principal: valida o contrato, paridade AOS-RECOVERY-001/ASFC-v0.1 e vínculos read-only."""
     validate_arkhe_linux_update_recovery_contract(REPO_ROOT)
     validate_update_recovery_aos_schema_parity(REPO_ROOT)
+    validate_update_recovery_asfc_schema_parity(REPO_ROOT)
     validate_update_recovery_readonly_bindings(REPO_ROOT)
 
 
@@ -474,6 +547,11 @@ def test_fails_closed_when_document_empty(tmp_path: Path) -> None:
         "RECOVERY=NOT_IMPLEMENTED",
         "IMPLEMENTATION=NOT_AUTHORIZED",
         "FREEZE=NOT_AUTHORIZED",
+        "ASFC-v0.1",
+        "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE",
+        "FENCING != ROLLBACK",
+        "CROSS_CONTRACT_SEMANTIC_CONSISTENCY=NOT_ESTABLISHED",
+        "FORMAL_VERIFICATION=NOT_PERFORMED",
     ],
 )
 def test_fails_closed_when_critical_token_removed(
@@ -571,3 +649,33 @@ def test_fails_closed_when_aos_recovery_stage_removed(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="R4_QUERY_RECEIVER"):
         validate_update_recovery_aos_schema_parity(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "asfc_clause",
+    (
+        "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE",
+        "FENCING != ROLLBACK",
+    ),
+)
+def test_fails_closed_when_asfc_clause_removed_from_update_recovery_contract(
+    tmp_path: Path,
+    asfc_clause: str,
+) -> None:
+    """Remover cláusula ASFC-v0.1 obrigatória deve falhar na paridade read-only contra ASFC-v0.1."""
+    contract_copy = _clone_contract_to_tmp(tmp_path)
+    schema_dst = tmp_path / ASFC_SCHEMA_REL_PATH
+    schema_dst.parent.mkdir(parents=True, exist_ok=True)
+    schema_dst.write_text(
+        (REPO_ROOT / ASFC_SCHEMA_REL_PATH).read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+
+    original = contract_copy.read_text(encoding="utf-8")
+    tampered = original.replace(asfc_clause, "REMOVED_ASFC_CLAUSE")
+    if tampered == original:
+        raise AssertionError(f"Mutação inválida: {asfc_clause!r} não encontrado.")
+    contract_copy.write_text(tampered, encoding="utf-8")
+
+    with pytest.raises(ValueError, match=re.escape(asfc_clause)):
+        validate_update_recovery_asfc_schema_parity(tmp_path)

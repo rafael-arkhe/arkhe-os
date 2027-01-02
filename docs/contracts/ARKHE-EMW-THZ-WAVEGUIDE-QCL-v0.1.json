@@ -1,0 +1,699 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/emw/v1/ARKHE-EMW-THZ-WAVEGUIDE-QCL-v0.1.json",
+  "title": "ARKHE-EMW-THZ-WAVEGUIDE-QCL-v0.1 — Contrato Normativo VVUQ para Guias Poliméricos THz e QCL THz Sintonizado por VO2 (Frentes 10–11)",
+  "description": "Contrato fechado em JSON Schema Draft 2020-12 para governança VVUQ fail-closed das Frentes 10–11: (Frente 10) guias de onda poliméricos THz, acopladores planares sintonizáveis e ressonadores em anel poliméricos de alto Q; (Frente 11) lasers em cascata quântica (QCL) THz monomodo sintonizados por VO2 combinando DBRs assimétricos (~41 GHz discreto), acoplador de saída por grade de 2ª ordem e região de fase VO2 (~9 GHz contínuo). Impõe fronteira epistêmica estrita alinhada a arkhe-chain/python/reality_compiler/ir_contracts.py, proibindo promoção de relatórios abstract-only ou simulações numéricas a prontidão de componente THz, epitaxia fabricada, operação a temperatura ambiente ou qualificação H4+, e preservando separação estrita do escopo óptico telecom CPO/TFLN (3GLRNV1z9q4).",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-EMW-THZ-WAVEGUIDE-QCL-v0.1",
+    "version": "0.1.0",
+    "epistemic_status": "SPECIFIED",
+    "reality_extension": "RealityIR.Physical",
+    "strict_separation_from": [
+      "ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1",
+      "ARKHE-HARDWARE-RD-DOMAINS-MATURITY-v0.1",
+      "ARKHE-HARDWARE-RD-METROLOGY-HSE-EVIDENCE-v0.1",
+      "ARKHE-HARDWARE-RD-SUPPLY-CHAIN-BOUNDARY-v0.1",
+      "OPTICAL-TELECOM-CPO-TFLN-3GLRNV1z9q4"
+    ],
+    "frequency_band": {
+      "band_name": "Terahertz (THz)",
+      "min_thz": 0.1,
+      "max_thz": 30.0
+    },
+    "ir_contracts_alignment": {
+      "canonical_source": "rafael-arkhe/arkhe-chain/python/reality_compiler/ir_contracts.py",
+      "reality_extension": "RealityIR.Physical",
+      "origin_to_data_origin": {
+        "ABSTRACT_ONLY_SUMMARY": "theoretical",
+        "ABSTRACT_ONLY_NUMERICAL_SIMULATION": "simulation",
+        "FEM_FDTD_FULL_WAVE": "simulation",
+        "COUPLED_MODE_THEORY": "theoretical",
+        "THZ_TDS_WAVEGUIDE_EXPERIMENTAL": "experiment",
+        "CRYOGENIC_QCL_FTIR_EXPERIMENTAL": "experiment"
+      },
+      "non_authority_origins": [
+        "ABSTRACT_ONLY_SUMMARY",
+        "ABSTRACT_ONLY_NUMERICAL_SIMULATION",
+        "FEM_FDTD_FULL_WAVE",
+        "COUPLED_MODE_THEORY"
+      ],
+      "experimental_origins": [
+        "THZ_TDS_WAVEGUIDE_EXPERIMENTAL",
+        "CRYOGENIC_QCL_FTIR_EXPERIMENTAL"
+      ],
+      "forbidden_promotion_sources": [
+        "UNKNOWN",
+        "HYPOTHESIS",
+        "INFERENCE",
+        "PREDICTION",
+        "MODEL",
+        "ASSUMPTION"
+      ],
+      "synthetic_origins": [
+        "simulation",
+        "synthetic"
+      ],
+      "forbidden_solver_instrument_tokens_for_experiment": [
+        "cst",
+        "hfss",
+        "ansys",
+        "comsol",
+        "lumerical",
+        "meep",
+        "fem",
+        "fdtd",
+        "full_wave",
+        "full-wave",
+        "simulation",
+        "simulated",
+        "analytical",
+        "abstract_only",
+        "abstract-only",
+        "coupled_mode",
+        "synthetic"
+      ]
+    },
+    "vvuq_invariants": [
+      "THZ-WQ-I01: Origens abstract-only (ABSTRACT_ONLY_SUMMARY, ABSTRACT_ONLY_NUMERICAL_SIMULATION) ou numéricas/teóricas (FEM_FDTD_FULL_WAVE, COUPLED_MODE_THEORY) mapeiam para DataOrigin.simulation/theoretical e exigem authority_eligible=false, bloqueando promoção a prontidão de componente THz ou qualificação H4+.",
+      "THZ-WQ-I02: Origens experimentais (THZ_TDS_WAVEGUIDE_EXPERIMENTAL, CRYOGENIC_QCL_FTIR_EXPERIMENTAL) exigem bibliographic_completeness != 'ABSTRACT_ONLY', sample_fabrication_id e instrument_calibration_ref não-placeholder e bancada física compatível sem tokens de solver numérico.",
+      "THZ-WQ-I03: Frente 10 (POLYMER_THZ_WAVEGUIDE_RING) — guias poliméricos THz, acopladores planares sintonizáveis e ressonadores em anel poliméricos de alto Q em regime abstract-only (ou sem fator Q medido, perda de inserção em dB/cm, faixa de sintonia, espectros brutos arquivados e tolerância de fabricação polimérica) nunca podem declarar thz_component_ready=true nem authority_eligible=true, mantendo optical_telecom_cpo_tfln_scope_claimed=false (separação de 3GLRNV1z9q4).",
+      "THZ-WQ-I04: Frente 11 (VO2_TUNED_THZ_QCL) — propostas de QCL THz monomodo sintonizado por VO2 (DBRs assimétricos ~41 GHz discreto, grade de saída de 2ª ordem e região VO2 ~9 GHz contínuo) em simulação numérica ou abstract-only nunca podem declarar epitaxy_fabricated=true, h4_plus_hardware_qualified=true, room_temperature_claimed=true ou authority_eligible=true; evidência experimental exige epitaxy_wafer_id não-placeholder, smsr_measured_db >= 20 dB, electrical_switching_hysteresis_characterized=true, thermal_runaway_bounded=true e operating_temperature_k explícito.",
+      "THZ-WQ-I05: Consistência física THz (0,1 <= f_min_thz < f_max_thz <= 30,0 THz), passividade em guias poliméricos (insertion_loss_db_per_cm >= 0, q_factor_measured > 0) e faixas de sintonia finitas não-negativas."
+    ],
+    "reference_studies": {
+      "polymer_thz_waveguide_ring": {
+        "front_id": "FRENTE-10-THZ-POLYMER-WAVEGUIDE-RING",
+        "evidence_tier": "ABSTRACT_ONLY_NON_AUTHORITY",
+        "authority_eligible": false,
+        "separated_optical_telecom_loop": "3GLRNV1z9q4"
+      },
+      "vo2_tuned_thz_qcl": {
+        "front_id": "FRENTE-11-VO2-TUNED-THZ-QCL",
+        "evidence_tier": "ABSTRACT_ONLY_NUMERICAL_SIMULATION_NON_AUTHORITY",
+        "authority_eligible": false,
+        "nominal_asymmetric_dbr_discrete_tuning_ghz": 41.0,
+        "nominal_vo2_continuous_tuning_ghz": 9.0,
+        "output_coupler": "2nd_order_grating"
+      }
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "record_id",
+    "device_front",
+    "reference_id",
+    "bibliographic_completeness",
+    "evidence_origin",
+    "reality_compiler_data_origin",
+    "reality_extension",
+    "provenance_tier",
+    "authority_eligible",
+    "sample_fabrication_id",
+    "instrument_calibration_ref",
+    "measurement_or_solver_engine",
+    "experimental_replication_independent_of_reference",
+    "polymer_waveguide_parameters",
+    "vo2_qcl_parameters",
+    "vvuq_boundary"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "arkhe.emw.thz.waveguide.qcl.v0.1",
+      "description": "Versão fechada do contrato ARKHE-EMW-THZ-WAVEGUIDE-QCL-v0.1."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-EMW-THZ-WAVEGUIDE-QCL-v0.1",
+      "description": "Identificador normativo canônico do contrato."
+    },
+    "record_id": {
+      "$ref": "#/$defs/NonEmptyIdentifier",
+      "description": "Identificador único do registro VVUQ das Frentes 10–11."
+    },
+    "device_front": {
+      "type": "string",
+      "enum": [
+        "POLYMER_THZ_WAVEGUIDE_RING",
+        "VO2_TUNED_THZ_QCL"
+      ],
+      "description": "Classe fechada da frente fotônica THz (Frente 10 ou Frente 11)."
+    },
+    "reference_id": {
+      "type": "string",
+      "minLength": 7,
+      "pattern": "^(arXiv:[0-9]{4}\\.[0-9]{4,5}(v[0-9]+)?|10\\.[0-9]{4,9}/[-._;()/:A-Za-z0-9]+|ABSTRACT-ONLY-[A-Za-z0-9._:/+-]{3,}|REF-[A-Za-z0-9._:/+-]{3,})$",
+      "description": "Identificador bibliográfico ou registro catalogado de abstract-only."
+    },
+    "bibliographic_completeness": {
+      "type": "string",
+      "enum": [
+        "ABSTRACT_ONLY",
+        "FULL_PEER_REVIEWED_PAPER",
+        "INDEPENDENT_LAB_REPORT"
+      ],
+      "description": "Grau de completude documental da fonte; ABSTRACT_ONLY bloqueia promoção experimental e autoridade."
+    },
+    "evidence_origin": {
+      "type": "string",
+      "enum": [
+        "ABSTRACT_ONLY_SUMMARY",
+        "ABSTRACT_ONLY_NUMERICAL_SIMULATION",
+        "FEM_FDTD_FULL_WAVE",
+        "COUPLED_MODE_THEORY",
+        "THZ_TDS_WAVEGUIDE_EXPERIMENTAL",
+        "CRYOGENIC_QCL_FTIR_EXPERIMENTAL"
+      ],
+      "description": "Origem técnica fechada da evidência (abstract-only, simulação numérica/teórica ou medição experimental)."
+    },
+    "reality_compiler_data_origin": {
+      "type": "string",
+      "enum": [
+        "simulation",
+        "theoretical",
+        "experiment"
+      ],
+      "description": "Mapeamento canônico para DataOrigin de arkhe-chain/python/reality_compiler/ir_contracts.py."
+    },
+    "reality_extension": {
+      "type": "string",
+      "const": "RealityIR.Physical",
+      "description": "Extensão ontológica isolada do Reality IR (RealityExtension.PHYSICAL)."
+    },
+    "provenance_tier": {
+      "type": "string",
+      "enum": [
+        "SIMULATION_NON_AUTHORITY",
+        "THEORETICAL_NON_AUTHORITY",
+        "EXPERIMENTAL_VERIFIED_CANDIDATE"
+      ],
+      "description": "Camada epistêmica de proveniência estritamente vinculada a evidence_origin."
+    },
+    "authority_eligible": {
+      "type": "boolean",
+      "description": "Indica elegibilidade à camada de autoridade física; estritamente false para abstract-only, simulações e teoria."
+    },
+    "sample_fabrication_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 4,
+      "description": "Identificador imutável da amostra polimérica ou wafer QCL fabricado; obrigatório em origens experimentais."
+    },
+    "instrument_calibration_ref": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 4,
+      "description": "Referência rastreável da calibração THz-TDS ou FTIR/criostato QCL; obrigatória em origens experimentais."
+    },
+    "measurement_or_solver_engine": {
+      "$ref": "#/$defs/NonEmptyIdentifier",
+      "description": "Identificação explícita do solver numérico/abstract ou bancada física experimental."
+    },
+    "experimental_replication_independent_of_reference": {
+      "type": "boolean",
+      "description": "Verdadeiro somente quando há fabricação e caracterização física independentes da referência."
+    },
+    "polymer_waveguide_parameters": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/PolymerWaveguideParameters"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Parâmetros físicos da Frente 10 (obrigatório quando device_front=POLYMER_THZ_WAVEGUIDE_RING; nulo em VO2_TUNED_THZ_QCL)."
+    },
+    "vo2_qcl_parameters": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Vo2QclParameters"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Parâmetros físicos da Frente 11 (obrigatório quando device_front=VO2_TUNED_THZ_QCL; nulo em POLYMER_THZ_WAVEGUIDE_RING)."
+    },
+    "vvuq_boundary": {
+      "$ref": "#/$defs/VvuqBoundary",
+      "description": "Declaração normativa da fronteira VVUQ e proteção contra promoção epistêmica indevida."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "evidence_origin": {
+            "enum": [
+              "ABSTRACT_ONLY_NUMERICAL_SIMULATION",
+              "FEM_FDTD_FULL_WAVE"
+            ]
+          }
+        },
+        "required": [
+          "evidence_origin"
+        ]
+      },
+      "then": {
+        "properties": {
+          "reality_compiler_data_origin": {
+            "const": "simulation"
+          },
+          "provenance_tier": {
+            "const": "SIMULATION_NON_AUTHORITY"
+          },
+          "authority_eligible": {
+            "const": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence_origin": {
+            "enum": [
+              "ABSTRACT_ONLY_SUMMARY",
+              "COUPLED_MODE_THEORY"
+            ]
+          }
+        },
+        "required": [
+          "evidence_origin"
+        ]
+      },
+      "then": {
+        "properties": {
+          "reality_compiler_data_origin": {
+            "const": "theoretical"
+          },
+          "provenance_tier": {
+            "const": "THEORETICAL_NON_AUTHORITY"
+          },
+          "authority_eligible": {
+            "const": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence_origin": {
+            "enum": [
+              "THZ_TDS_WAVEGUIDE_EXPERIMENTAL",
+              "CRYOGENIC_QCL_FTIR_EXPERIMENTAL"
+            ]
+          }
+        },
+        "required": [
+          "evidence_origin"
+        ]
+      },
+      "then": {
+        "properties": {
+          "reality_compiler_data_origin": {
+            "const": "experiment"
+          },
+          "provenance_tier": {
+            "const": "EXPERIMENTAL_VERIFIED_CANDIDATE"
+          },
+          "bibliographic_completeness": {
+            "enum": [
+              "FULL_PEER_REVIEWED_PAPER",
+              "INDEPENDENT_LAB_REPORT"
+            ]
+          },
+          "sample_fabrication_id": {
+            "type": "string",
+            "minLength": 4
+          },
+          "instrument_calibration_ref": {
+            "type": "string",
+            "minLength": 4
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "bibliographic_completeness": {
+            "const": "ABSTRACT_ONLY"
+          }
+        },
+        "required": [
+          "bibliographic_completeness"
+        ]
+      },
+      "then": {
+        "properties": {
+          "authority_eligible": {
+            "const": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "device_front": {
+            "const": "POLYMER_THZ_WAVEGUIDE_RING"
+          }
+        },
+        "required": [
+          "device_front"
+        ]
+      },
+      "then": {
+        "properties": {
+          "polymer_waveguide_parameters": {
+            "$ref": "#/$defs/PolymerWaveguideParameters"
+          },
+          "vo2_qcl_parameters": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "device_front": {
+            "const": "VO2_TUNED_THZ_QCL"
+          }
+        },
+        "required": [
+          "device_front"
+        ]
+      },
+      "then": {
+        "properties": {
+          "polymer_waveguide_parameters": {
+            "type": "null"
+          },
+          "vo2_qcl_parameters": {
+            "$ref": "#/$defs/Vo2QclParameters"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "NonEmptyIdentifier": {
+      "type": "string",
+      "minLength": 3,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/+-]{2,}$"
+    },
+    "PolymerWaveguideParameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "polymer_material",
+        "structure_type",
+        "f_min_thz",
+        "f_max_thz",
+        "q_factor_measured",
+        "insertion_loss_db_per_cm",
+        "tuning_range_ghz",
+        "raw_spectra_archived",
+        "fabrication_tolerance_um",
+        "thz_component_ready",
+        "optical_telecom_cpo_tfln_scope_claimed"
+      ],
+      "properties": {
+        "polymer_material": {
+          "type": "string",
+          "minLength": 2,
+          "description": "Polímero de baixa perda THz (ex.: TOPAS-COC, Zeonex-COP, PTFE, HDPE)."
+        },
+        "structure_type": {
+          "type": "string",
+          "enum": [
+            "POLYMER_WAVEGUIDE",
+            "PLANAR_TUNABLE_COUPLER",
+            "HIGH_Q_POLYMER_RING_RESONATOR"
+          ],
+          "description": "Tipo de componente polimérico THz (Frente 10)."
+        },
+        "f_min_thz": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 30.0,
+          "description": "Frequência inferior da banda THz em THz."
+        },
+        "f_max_thz": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 30.0,
+          "description": "Frequência superior da banda THz em THz (estritamente > f_min_thz)."
+        },
+        "q_factor_measured": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0,
+          "description": "Fator de qualidade Q medido; nulo quando ausente em relatório abstract-only."
+        },
+        "insertion_loss_db_per_cm": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Perda de inserção medida em dB/cm (>= 0 em componente passivo); nula quando ausente em abstract-only."
+        },
+        "tuning_range_ghz": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Faixa de sintonia medida em GHz; nula quando ausente em abstract-only."
+        },
+        "raw_spectra_archived": {
+          "type": "boolean",
+          "description": "Verdadeiro somente quando espectros brutos de transmissão/ressonância estão arquivados e auditáveis."
+        },
+        "fabrication_tolerance_um": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0,
+          "description": "Tolerância dimensional de fabricação polimérica em micrômetros; nula quando ausente em abstract-only."
+        },
+        "thz_component_ready": {
+          "type": "boolean",
+          "description": "Verdadeiro somente com medição experimental completa (não abstract-only) e métricas quantitativas completas."
+        },
+        "optical_telecom_cpo_tfln_scope_claimed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante de separação de escopo: guias poliméricos THz nunca reivindicam escopo óptico telecom CPO/TFLN (3GLRNV1z9q4)."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "thz_component_ready": {
+                "const": true
+              }
+            },
+            "required": [
+              "thz_component_ready"
+            ]
+          },
+          "then": {
+            "properties": {
+              "q_factor_measured": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "insertion_loss_db_per_cm": {
+                "type": "number",
+                "minimum": 0
+              },
+              "tuning_range_ghz": {
+                "type": "number",
+                "minimum": 0
+              },
+              "raw_spectra_archived": {
+                "const": true
+              },
+              "fabrication_tolerance_um": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    "Vo2QclParameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "f_min_thz",
+        "f_max_thz",
+        "asymmetric_dbr_discrete_tuning_ghz",
+        "second_order_grating_output_coupler",
+        "vo2_continuous_tuning_ghz",
+        "epitaxy_fabricated",
+        "epitaxy_wafer_id",
+        "operating_temperature_k",
+        "room_temperature_claimed",
+        "smsr_measured_db",
+        "electrical_switching_hysteresis_characterized",
+        "thermal_runaway_bounded",
+        "h4_plus_hardware_qualified"
+      ],
+      "properties": {
+        "f_min_thz": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 30.0,
+          "description": "Frequência inferior da banda de emissão do QCL THz em THz."
+        },
+        "f_max_thz": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 30.0,
+          "description": "Frequência superior da banda de emissão do QCL THz em THz (estritamente > f_min_thz)."
+        },
+        "asymmetric_dbr_discrete_tuning_ghz": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Sintonia discreta por DBRs assimétricos em GHz (ex.: ~41 GHz na proposta de referência)."
+        },
+        "second_order_grating_output_coupler": {
+          "type": "boolean",
+          "description": "Indica acoplador de saída por grade de 2ª ordem."
+        },
+        "vo2_continuous_tuning_ghz": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Sintonia contínua pela região de mudança de fase VO2 em GHz (ex.: ~9 GHz na proposta de referência)."
+        },
+        "epitaxy_fabricated": {
+          "type": "boolean",
+          "description": "Verdadeiro somente quando há epitaxia QCL fisicamente fabricada (falso em simulação/abstract-only)."
+        },
+        "epitaxy_wafer_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 4,
+          "description": "Identificador imutável do wafer epitaxial QCL (obrigatório quando epitaxy_fabricated=true)."
+        },
+        "operating_temperature_k": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0,
+          "description": "Temperatura operacional medida em Kelvin (ex.: criogênica ~10-77 K); nula em simulação puramente eletromagnética."
+        },
+        "room_temperature_claimed": {
+          "type": "boolean",
+          "description": "Proibido ser true sem epitaxia fabricada e operating_temperature_k >= 300 K."
+        },
+        "smsr_measured_db": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Razão de supressão de modo lateral (SMSR) medida em dB; obrigatória (>= 20 dB) para qualificação H4+."
+        },
+        "electrical_switching_hysteresis_characterized": {
+          "type": "boolean",
+          "description": "Verdadeiro somente quando a histerese de chaveamento elétrico do VO2 foi caracterizada experimentalmente."
+        },
+        "thermal_runaway_bounded": {
+          "type": "boolean",
+          "description": "Verdadeiro somente quando a estabilidade contra runaway térmico do VO2 acoplado ao QCL foi validada."
+        },
+        "h4_plus_hardware_qualified": {
+          "type": "boolean",
+          "description": "Verdadeiro somente com epitaxia fabricada, SMSR medido >= 20 dB, histerese elétrica caracterizada e runaway térmico contido."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "h4_plus_hardware_qualified": {
+                "const": true
+              }
+            },
+            "required": [
+              "h4_plus_hardware_qualified"
+            ]
+          },
+          "then": {
+            "properties": {
+              "epitaxy_fabricated": {
+                "const": true
+              },
+              "epitaxy_wafer_id": {
+                "type": "string",
+                "minLength": 4
+              },
+              "operating_temperature_k": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "smsr_measured_db": {
+                "type": "number",
+                "minimum": 20.0
+              },
+              "electrical_switching_hysteresis_characterized": {
+                "const": true
+              },
+              "thermal_runaway_bounded": {
+                "const": true
+              }
+            }
+          }
+        }
+      ]
+    },
+    "VvuqBoundary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "simulation_equals_experiment",
+        "implicit_promotion_allowed",
+        "calibration_traceable_to_physical_standard"
+      ],
+      "properties": {
+        "simulation_equals_experiment": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante VVUQ: simulação numérica ou abstract-only nunca equivale a caracterização experimental."
+        },
+        "implicit_promotion_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante epistêmico: promoção implícita para camada experimental/autoridade é proibida."
+        },
+        "calibration_traceable_to_physical_standard": {
+          "type": "boolean",
+          "description": "Verdadeiro apenas quando existe calibração física rastreável em bancada THz-TDS ou FTIR/criostato."
+        }
+      }
+    }
+  }
+}

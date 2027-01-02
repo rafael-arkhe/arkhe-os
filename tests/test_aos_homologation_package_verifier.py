@@ -659,6 +659,155 @@ class TestAgiGoF0Check(unittest.TestCase):
         codes_conflict = {item["code"] for item in json.loads(proc_conflict.stdout)["violations"]}
         self.assertIn("CLI_ARGUMENT_CONFLICT", codes_conflict)
 
+    def _run_mutated_agi_go_f0_cli(
+        self, mutator: Any
+    ) -> tuple[subprocess.CompletedProcess[str], dict[str, Any], set[str]]:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = Path(tmp_dir)
+            _materialize_agi_go_f0_fixture_repo(tmp_root)
+            mutator(tmp_root)
+            proc = _run_cli_optimized("--repo-root", str(tmp_root), "--check-agi-go-f0", "--json")
+            payload = json.loads(proc.stdout)
+            codes = {item["code"] for item in payload["violations"]}
+            return proc, payload, codes
+
+    @staticmethod
+    def _mutate_b06_closed(tmp_root: Path) -> None:
+        matrix_file = tmp_root / verifier.AGI_GO_MATRIX_REL
+        matrix_doc = json.loads(matrix_file.read_text(encoding="utf-8"))
+        for entry in matrix_doc["blockers"]:
+            if entry.get("id") == "AGI-GO-B06":
+                entry["status"] = "CLOSED"
+                break
+        matrix_file.write_text(json.dumps(matrix_doc, indent=2) + "\n", encoding="utf-8")
+
+    @staticmethod
+    def _mutate_freeze_and_homologation_promoted(tmp_root: Path) -> None:
+        matrix_file = tmp_root / verifier.AGI_GO_MATRIX_REL
+        matrix_doc = json.loads(matrix_file.read_text(encoding="utf-8"))
+        matrix_doc["epistemic_locks"]["freeze"] = "AUTHORIZED"
+        matrix_doc["epistemic_locks"]["homologation"] = "ESTABLISHED"
+        matrix_file.write_text(json.dumps(matrix_doc, indent=2) + "\n", encoding="utf-8")
+
+    @staticmethod
+    def _mutate_aaca_auto_homologation_and_specified_draft(tmp_root: Path) -> None:
+        evidence_schema = tmp_root / "docs/contracts/AGI-GO-EVIDENCE-REPLAY-001.schema.json"
+        schema_doc = json.loads(evidence_schema.read_text(encoding="utf-8"))
+        schema_doc["x-aos-contract"]["epistemic_status"] = "SPECIFIED_DRAFT"
+        schema_doc["x-aos-contract"]["aaca_epistemic_mapping"]["auto_homologation_allowed"] = True
+        evidence_schema.write_text(json.dumps(schema_doc, indent=2) + "\n", encoding="utf-8")
+
+    @staticmethod
+    def _mutate_empty_invariants_and_threats(tmp_root: Path) -> None:
+        matrix_file = tmp_root / verifier.AGI_GO_MATRIX_REL
+        matrix_doc = json.loads(matrix_file.read_text(encoding="utf-8"))
+        matrix_doc["invariants"] = []
+        matrix_doc["threats"] = []
+        matrix_file.write_text(json.dumps(matrix_doc, indent=2) + "\n", encoding="utf-8")
+
+    @staticmethod
+    def _mutate_b01_evidence_status_verified_independently(tmp_root: Path) -> None:
+        matrix_file = tmp_root / verifier.AGI_GO_MATRIX_REL
+        matrix_doc = json.loads(matrix_file.read_text(encoding="utf-8"))
+        for entry in matrix_doc["blockers"]:
+            if entry.get("id") == "AGI-GO-B01":
+                entry["evidence_status"] = "VERIFIED_INDEPENDENTLY"
+                break
+        matrix_file.write_text(json.dumps(matrix_doc, indent=2) + "\n", encoding="utf-8")
+
+    def test_check_agi_go_f0_negative_rejects_b06_closed(self) -> None:
+        proc, payload, codes = self._run_mutated_agi_go_f0_cli(self._mutate_b06_closed)
+        self.assertEqual(proc.returncode, 1)
+        self.assertFalse(payload["passed"])
+        self.assertEqual(payload["status"], "REJECTED_FAIL_CLOSED")
+        self.assertIn("AGI_GO_F0_BLOCKER_PREMATURE_PROMOTION", codes)
+
+    def test_check_agi_go_f0_negative_rejects_freeze_and_homologation_promotion(self) -> None:
+        proc, payload, codes = self._run_mutated_agi_go_f0_cli(
+            self._mutate_freeze_and_homologation_promoted
+        )
+        self.assertEqual(proc.returncode, 1)
+        self.assertFalse(payload["passed"])
+        self.assertEqual(payload["status"], "REJECTED_FAIL_CLOSED")
+        self.assertIn("AGI_GO_F0_EPISTEMIC_LOCK_VIOLATED", codes)
+
+    def test_check_agi_go_f0_negative_rejects_aaca_auto_homologation_and_specified_draft(
+        self,
+    ) -> None:
+        proc, payload, codes = self._run_mutated_agi_go_f0_cli(
+            self._mutate_aaca_auto_homologation_and_specified_draft
+        )
+        self.assertEqual(proc.returncode, 1)
+        self.assertFalse(payload["passed"])
+        self.assertEqual(payload["status"], "REJECTED_FAIL_CLOSED")
+        self.assertIn("AGI_GO_F0_AACA_MAPPING_CONTRACT_VIOLATION", codes)
+        self.assertIn("AGI_GO_F0_SCHEMA_METADATA_MISMATCH", codes)
+
+    def test_check_agi_go_f0_negative_rejects_empty_invariants_and_threats(self) -> None:
+        proc, payload, codes = self._run_mutated_agi_go_f0_cli(
+            self._mutate_empty_invariants_and_threats
+        )
+        self.assertEqual(proc.returncode, 1)
+        self.assertFalse(payload["passed"])
+        self.assertEqual(payload["status"], "REJECTED_FAIL_CLOSED")
+        self.assertIn("AGI_GO_F0_MATRIX_SEMANTIC_INTEGRITY_VIOLATION", codes)
+
+    def test_check_agi_go_f0_negative_rejects_b01_evidence_status_verified_independently(
+        self,
+    ) -> None:
+        proc, payload, codes = self._run_mutated_agi_go_f0_cli(
+            self._mutate_b01_evidence_status_verified_independently
+        )
+        self.assertEqual(proc.returncode, 1)
+        self.assertFalse(payload["passed"])
+        self.assertEqual(payload["status"], "REJECTED_FAIL_CLOSED")
+        self.assertIn("AGI_GO_F0_BLOCKER_PREMATURE_PROMOTION", codes)
+
+    def test_check_agi_go_f0_negative_rejects_delegated_ssot_violations(self) -> None:
+        """Teste consumidor fail-closed: garante delegação integral ao SSOT `verify_agi_go_f0_readiness`."""
+        cases = (
+            (
+                "b06_closed",
+                self._mutate_b06_closed,
+                {"AGI_GO_F0_BLOCKER_PREMATURE_PROMOTION"},
+            ),
+            (
+                "freeze_authorized_homologation_established",
+                self._mutate_freeze_and_homologation_promoted,
+                {"AGI_GO_F0_EPISTEMIC_LOCK_VIOLATED"},
+            ),
+            (
+                "auto_homologation_allowed_and_specified_draft",
+                self._mutate_aaca_auto_homologation_and_specified_draft,
+                {
+                    "AGI_GO_F0_AACA_MAPPING_CONTRACT_VIOLATION",
+                    "AGI_GO_F0_SCHEMA_METADATA_MISMATCH",
+                },
+            ),
+            (
+                "empty_invariants_and_threats",
+                self._mutate_empty_invariants_and_threats,
+                {"AGI_GO_F0_MATRIX_SEMANTIC_INTEGRITY_VIOLATION"},
+            ),
+            (
+                "b01_evidence_status_verified_independently",
+                self._mutate_b01_evidence_status_verified_independently,
+                {"AGI_GO_F0_BLOCKER_PREMATURE_PROMOTION"},
+            ),
+        )
+        for case_name, mutator, expected_codes in cases:
+            with self.subTest(case=case_name), tempfile.TemporaryDirectory() as tmp_dir:
+                tmp_root = Path(tmp_dir)
+                _materialize_agi_go_f0_fixture_repo(tmp_root)
+                mutator(tmp_root)
+                report = verifier.verify_agi_go_f0(tmp_root)
+                self.assertFalse(report.passed)
+                self.assertEqual(report.mode, "agi_go_f0")
+                self.assertEqual(report.status, "REJECTED_FAIL_CLOSED")
+                observed_codes = {v.code for v in report.violations}
+                for expected_code in expected_codes:
+                    self.assertIn(expected_code, observed_codes)
+
 
 def test_rejects_ed25519_only_homologation_report_post_2028_cutoff(tmp_path: Path) -> None:
     """Teste consumidor fail-closed: rejeita ED25519 isolado pós-2028-01-01 e valida pré/pós-corte."""
@@ -1046,13 +1195,39 @@ def test_asfc_contract_verifier_cli_deterministic_and_ci_wired() -> None:
     _require(schema_summary["formalization_properties_count"] == 5, "esperadas 5 propriedades")
     _require(schema_summary["scenarios_count"] == 20, "esperados 20 cenários ASFC-41..60")
     _require(schema_summary["gate_g0_refs_count"] == 3, "esperadas 3 referências Gate G0")
+    _require(
+        schema_summary.get("ucf_boundary_refs_count") == 1,
+        "esperada 1 referência somente-leitura de fronteira UCF (AOS-INTENT-001)",
+    )
 
     self_test_summary = payload["self_test_summary"]
     _require(
-        self_test_summary["total_cases"] >= 20
+        self_test_summary["total_cases"] >= 26
         and self_test_summary["passed_cases"] == self_test_summary["total_cases"],
         f"resumo de self-test inválido: {self_test_summary!r}",
     )
+
+    asfc_cases_by_id = {item["case_id"]: item for item in self_test_summary["cases"]}
+    expected_ucf_boundary_cases = {
+        "negative_ucf_boundary_missing": "UCF_BOUNDARY_REFS_MISMATCH",
+        "negative_ucf_boundary_mutable_relation": "UCF_BOUNDARY_REF_INVALID",
+        "negative_ucf_boundary_missing_ucf_i32": "UCF_BOUNDARY_INVARIANTS_MISMATCH",
+        "negative_ucf_boundary_forged_schema_id": "UCF_BOUNDARY_REF_INVALID",
+        "negative_schema_missing_ucf_boundary": "UCF_BOUNDARY_REFS_MISMATCH",
+        "negative_schema_tampered_ucf_invariants": "UCF_BOUNDARY_INVARIANTS_MISMATCH",
+        "negative_schema_optional_ucf_boundary_ref": "UCF_BOUNDARY_REQUIRED_MISSING",
+    }
+    for case_id, expected_code in expected_ucf_boundary_cases.items():
+        _require(
+            case_id in asfc_cases_by_id,
+            f"caso negativo obrigatório de ucf_boundary_contracts_readonly ausente no --self-test: {case_id!r}",
+        )
+        entry = asfc_cases_by_id[case_id]
+        _require(entry["passed"] is True, f"caso {case_id!r} não passou no --self-test: {entry!r}")
+        _require(
+            entry["expected_code"] == expected_code and expected_code in entry["observed_codes"],
+            f"caso {case_id!r} deve falhar com {expected_code!r}: {entry!r}",
+        )
 
     workflow_text = WORKFLOW_PATH.read_text(encoding="utf-8")
     _require(

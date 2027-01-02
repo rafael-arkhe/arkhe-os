@@ -2,7 +2,9 @@
 
 Valida o contrato JSON Schema Draft 2020-12
 `docs/contracts/ARKHE-EXTERNAL-RUNTIME-SUBORDINATION-CONTRACT-v0.1.schema.json` (Lote 1:
-Execução & Enclave — `SSH_GATEWAY`, `AGENSH`, `E2B`, `OPENHANDS`) e sua integração em
+Execução & Enclave — `SSH_GATEWAY`, `AGENSH`, `E2B`, `OPENHANDS`; Lote 2: Orquestradores
+Agênticos — `LANGGRAPH`, `ADK`, `OPENAI_AGENTS`, `PYDANTIC_AI`; Lote 3: Multiagente &
+Navegador — `CREWAI`, `BROWSER_USE`) e sua integração em
 `.github/workflows/contracts-guard.yml` sob `python3 -O` (sem depender de `assert`), garantindo:
 - fechamento recursivo `additionalProperties: false` em todos os nós de objeto;
 - subordinação estrita de autoridade sem autoridade ambiental (`ERSC-I01`) e mediação pré-efeito
@@ -13,10 +15,10 @@ Execução & Enclave — `SSH_GATEWAY`, `AGENSH`, `E2B`, `OPENHANDS`) e sua inte
   (`ERSC-I05`);
 - contenção de egresso e identidade efêmera (`ERSC-I06`) e proveniência com separação de
   verificador independente (`ERSC-I07`);
-- discriminação fechada de controles específicos por perfil do Lote 1 (`ERSC-I08`) e rejeição
-  fail-closed de perfis diferidos do Lote 2 (`LANGGRAPH`, `ADK`, `OPENAI_AGENTS`, `PYDANTIC_AI`);
-- referências estritamente somente-leitura aos contratos Gate G0 e `ASFC-v0.1` (`ERSC-I09`) e
-  travas epistêmicas literais `SPECIFIED_DRAFT` / `NOT_AUTHORIZED` (`ERSC-I10`).
+- discriminação fechada de controles específicos por perfil e lote nos 10 perfis (`ERSC-I08`);
+- referências estritamente somente-leitura aos contratos Gate G0, `ASFC-v0.1`,
+  `AOS-NET-CONTAINMENT-001`, `AOS-INTENT-001` e `AOS-PQC-TRANSITION-POLICY-v0.1` (`ERSC-I09`)
+  e travas epistêmicas literais `SPECIFIED_DRAFT` / `NOT_AUTHORIZED` (`ERSC-I10`).
 
 Verificação local obrigatória (fail-closed, sob `python3 -O`):
 `uv run --no-project --with pytest==9.2.0 --with jsonschema==4.23.0 python3 -O -m pytest tests/test_external_runtime_subordination_contract.py -v`
@@ -24,6 +26,7 @@ Verificação local obrigatória (fail-closed, sob `python3 -O`):
 
 from __future__ import annotations
 
+import ast
 import copy
 import json
 from collections.abc import Callable
@@ -53,11 +56,18 @@ EXPECTED_LOTE1_PROFILES: tuple[str, ...] = (
     "E2B",
     "OPENHANDS",
 )
-EXPECTED_LOTE2_DEFERRED_PROFILES: tuple[str, ...] = (
+EXPECTED_LOTE2_PROFILES: tuple[str, ...] = (
     "LANGGRAPH",
     "ADK",
     "OPENAI_AGENTS",
     "PYDANTIC_AI",
+)
+EXPECTED_LOTE3_PROFILES: tuple[str, ...] = (
+    "CREWAI",
+    "BROWSER_USE",
+)
+EXPECTED_ALL_PROFILES: tuple[str, ...] = (
+    EXPECTED_LOTE1_PROFILES + EXPECTED_LOTE2_PROFILES + EXPECTED_LOTE3_PROFILES
 )
 EXPECTED_ACCEPTED_REVOCATION_MODELS: tuple[str, ...] = (
     "SHARED_AUTHORITY_ORDER",
@@ -214,6 +224,19 @@ def _validate_ersc_record(schema: dict[str, Any], record: dict[str, Any]) -> lis
                 "independent_verifier_identity_ref (ERSC-I07)"
             )
 
+    runtime_profile = record.get("runtime_profile")
+    if isinstance(runtime_profile, dict):
+        top_batch = record.get("subordination_batch")
+        nested_batch = runtime_profile.get("subordination_batch")
+        if (
+            isinstance(top_batch, str)
+            and isinstance(nested_batch, str)
+            and top_batch != nested_batch
+        ):
+            errors.append(
+                "$.subordination_batch: deve coincidir com runtime_profile.subordination_batch"
+            )
+
     return errors
 
 
@@ -263,7 +286,109 @@ def _make_profile_controls(profile_id: str) -> dict[str, Any]:
                 "unknown_effect_blind_retry_prohibited": True,
             }
         }
-    raise ValueError(f"Perfil desconhecido para fixture do Lote 1: {profile_id!r}")
+    if profile_id == "LANGGRAPH":
+        return {
+            "langgraph_controls": {
+                "durable_execution_equals_idempotent_effect": False,
+                "hitl_resume_equals_authorization": False,
+                "checkpoint_replay_without_aos_auth_revalidation_allowed": False,
+                "idempotency_key_and_execution_fence_required": True,
+                "guarded_resume_surfaces": [
+                    "Command(resume=...)",
+                    "update_state",
+                    "fork",
+                    "RetryPolicy",
+                ],
+            }
+        }
+    if profile_id == "ADK":
+        return {
+            "adk_controls": {
+                "tool_confirmation_satisfies_human_boundary": False,
+                "hmac_plugin_substitutes_aos_auth_allowed": False,
+                "in_memory_revocation_cache_sufficient": False,
+                "workflow_and_resume_blindspot_mitigation_required": True,
+                "kms_revocation_revalidation_required": True,
+                "blindspot_contexts": ["Workflow", "resume"],
+            }
+        }
+    if profile_id == "OPENAI_AGENTS":
+        return {
+            "openai_agents_controls": {
+                "plaintext_mount_credentials_in_run_state_allowed": False,
+                "a2a_standalone_approval_grants_authority": False,
+                "encrypted_session_satisfies_pqc_transition_policy": False,
+                "run_state_mount_authority_redacted_required": True,
+                "a2a_approval_subordinated_to_aos_auth_required": True,
+                "encrypted_session_pqc_status": "NOT_PQC_ATTESTATION",
+                "pqc_cutoff_date": "2028-01-01",
+            }
+        }
+    if profile_id == "PYDANTIC_AI":
+        return {
+            "pydantic_ai_controls": {
+                "plaintext_secret_serialization_in_parameter_transports_allowed": False,
+                "bypass_before_hooks_via_wrap_hooks_allowed": False,
+                "ui_adapter_sanitize_messages_provides_approval_proof": False,
+                "authority_workspace_grants_write_or_execution_authority": False,
+                "authority_workspace_permitted_role": "READ_CAPPING_ONLY",
+                "protected_secret_types": ["SecretStr", "SecretBytes"],
+            }
+        }
+    if profile_id == "CREWAI":
+        return {
+            "crewai_controls": {
+                "a2a_pqc_policy_ref": {
+                    "contract_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+                    "schema_path": "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+                    "schema_id": (
+                        "https://arkhe.computer/schemas/aos/v1/"
+                        "AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+                    ),
+                    "relation": "READ_ONLY_REFERENCE",
+                    "pqc_cutoff_date": "2028-01-01",
+                    "classical_jws_post_cutoff_allowed": False,
+                    "disallowed_post_cutoff_jws_families": ["RS*", "ES*", "PS*"],
+                },
+                "a2a_pqc_target_algorithm": "ML-DSA-65",
+                "mcp_client_blind_retry_forbidden": True,
+                "mcp_client_retry_requires_idempotency_key": True,
+                "mcp_retry_policy_lock": "K_IDEM_AND_NO_BLIND_RETRY",
+                "guarded_surfaces": ["crewai.a2a", "crewai.mcp"],
+                "global_schema_cache_isolation_required": True,
+                "shared_mcp_schema_cache_ttl_bypass_allowed": False,
+                "required_mediation_components": [
+                    "ActionGate",
+                    "IDENTITY_BINDING_RECORD",
+                    "AOS-INTENT-001",
+                ],
+            }
+        }
+    if profile_id == "BROWSER_USE":
+        return {
+            "browser_use_controls": {
+                "egress_containment_contract": "AOS-NET-CONTAINMENT-001",
+                "safe_egress_resolver_required": True,
+                "egress_resolver_component": "SafeEgressResolver",
+                "unmediated_cdp_or_cloud_egress_allowed": False,
+                "domain_rules_sufficient_as_boundary": False,
+                "documented_domain_rule_limitations": [
+                    "subresources_iframes_data_blob",
+                    "allowed_domains_precedence_over_prohibited_domains",
+                    "dns_rebinding",
+                    "cloud_browsers",
+                ],
+                "covered_execution_surfaces": [
+                    "cli_mcp.py/browser_exec",
+                    "worker.py(http_get/urllib)",
+                    "cdp_and_cloud_adapters",
+                ],
+                "intent_mediation_contract": "AOS-INTENT-001",
+                "idempotency_key_and_outbox_required": True,
+                "retry_policy": "NO_BLIND_RETRY",
+            }
+        }
+    raise ValueError(f"Perfil desconhecido para fixture ERSC-v0.1: {profile_id!r}")
 
 
 def _make_valid_record(
@@ -271,6 +396,21 @@ def _make_valid_record(
     profile_id: str = "SSH_GATEWAY",
     model_id: str = "SHARED_AUTHORITY_ORDER",
 ) -> dict[str, Any]:
+    if profile_id in EXPECTED_LOTE3_PROFILES:
+        batch_id = "LOTE_3_MULTIAGENT_AND_BROWSER"
+        runtime_category = (
+            "MULTIAGENT_ORCHESTRATOR" if profile_id == "CREWAI" else "BROWSER_AUTOMATION"
+        )
+        batch_slug = "lote3"
+    elif profile_id in EXPECTED_LOTE2_PROFILES:
+        batch_id = "LOTE_2_AGENTIC_ORCHESTRATORS"
+        runtime_category = "AGENTIC_ORCHESTRATOR"
+        batch_slug = "lote2"
+    else:
+        batch_id = "LOTE_1_EXECUTION_ENCLAVE"
+        runtime_category = "EXECUTION_ENCLAVE"
+        batch_slug = "lote1"
+
     revocation_model: dict[str, Any] = {
         "model_id": model_id,
         "revocation_before_authorization_commit": False,
@@ -289,12 +429,12 @@ def _make_valid_record(
     return {
         "schema_version": EXPECTED_SCHEMA_VERSION,
         "contract_id": EXPECTED_CONTRACT_ID,
-        "subordination_batch": "LOTE_1_EXECUTION_ENCLAVE",
-        "record_id": f"ersc:lote1:{profile_id.lower()}:0001",
+        "subordination_batch": batch_id,
+        "record_id": f"ersc:{batch_slug}:{profile_id.lower()}:0001",
         "runtime_profile": {
             "profile_id": profile_id,
-            "runtime_category": "EXECUTION_ENCLAVE",
-            "subordination_batch": "LOTE_1_EXECUTION_ENCLAVE",
+            "runtime_category": runtime_category,
+            "subordination_batch": batch_id,
             "runtime_version_ref": f"runtime:{profile_id.lower()}:v1.0.0",
             "trust_boundary_mode": "UNTRUSTED_SUBORDINATE_EXECUTOR",
         },
@@ -407,7 +547,7 @@ def test_schema_valid_draft_2020_12_and_recursive_closed_objects() -> None:
 
 
 def test_x_arkhe_contract_metadata_batch_boundaries_and_epistemic_locks() -> None:
-    """Valida metadados de entrega em 2 lotes (Lote 1 ativo, Lote 2 diferido) e travas epistêmicas."""
+    """Valida metadados de entrega em 3 lotes (Lotes 1, 2 e 3 ativos) e travas epistêmicas."""
     schema = validate_contract_metadata(REPO_ROOT)
     meta = schema["x-arkhe-contract"]
 
@@ -420,32 +560,34 @@ def test_x_arkhe_contract_metadata_batch_boundaries_and_epistemic_locks() -> Non
         f"FAIL_CLOSED: short_id inesperado: {meta.get('short_id')!r}",
     )
     _require(
-        meta.get("delivery_strategy") == "INCREMENTAL_TWO_BATCHES",
+        meta.get("delivery_strategy") == "INCREMENTAL_THREE_BATCHES",
         f"FAIL_CLOSED: delivery_strategy inesperado: {meta.get('delivery_strategy')!r}",
     )
 
-    active_batch = meta.get("active_batch", {})
+    active_batches = meta.get("active_batches", [])
     _require(
-        active_batch.get("batch_id") == "LOTE_1_EXECUTION_ENCLAVE",
-        f"FAIL_CLOSED: active_batch.batch_id inesperado: {active_batch.get('batch_id')!r}",
+        len(active_batches) == 3,
+        f"FAIL_CLOSED: esperados 3 lotes ativos (Lotes 1, 2 e 3), obtido {len(active_batches)}",
+    )
+    lote1, lote2, lote3 = active_batches[0], active_batches[1], active_batches[2]
+    _require(
+        lote1.get("batch_id") == "LOTE_1_EXECUTION_ENCLAVE",
+        f"FAIL_CLOSED: lote 1 inesperado: {lote1.get('batch_id')!r}",
     )
     _require(
-        tuple(active_batch.get("profiles", [])) == EXPECTED_LOTE1_PROFILES,
-        f"FAIL_CLOSED: perfis do Lote 1 divergentes: {active_batch.get('profiles')!r}",
+        lote1.get("status") == "ACTIVE",
+        f"FAIL_CLOSED: status do Lote 1 inesperado: {lote1.get('status')!r}",
     )
-
-    deferred_batches = meta.get("deferred_batches", [])
     _require(
-        len(deferred_batches) == 1,
-        f"FAIL_CLOSED: esperado exatamente 1 lote diferido (Lote 2), obtido {len(deferred_batches)}",
+        tuple(lote1.get("profiles", [])) == EXPECTED_LOTE1_PROFILES,
+        f"FAIL_CLOSED: perfis do Lote 1 divergentes: {lote1.get('profiles')!r}",
     )
-    lote2 = deferred_batches[0]
     _require(
         lote2.get("batch_id") == "LOTE_2_AGENTIC_ORCHESTRATORS",
-        f"FAIL_CLOSED: lote diferido inesperado: {lote2.get('batch_id')!r}",
+        f"FAIL_CLOSED: lote 2 inesperado: {lote2.get('batch_id')!r}",
     )
     _require(
-        lote2.get("status") == "DEFERRED_LOTE_2",
+        lote2.get("status") == "ACTIVE",
         f"FAIL_CLOSED: status do Lote 2 inesperado: {lote2.get('status')!r}",
     )
     _require(
@@ -453,8 +595,29 @@ def test_x_arkhe_contract_metadata_batch_boundaries_and_epistemic_locks() -> Non
         f"FAIL_CLOSED: extension_mode do Lote 2 inesperado: {lote2.get('extension_mode')!r}",
     )
     _require(
-        tuple(lote2.get("profiles", [])) == EXPECTED_LOTE2_DEFERRED_PROFILES,
-        f"FAIL_CLOSED: perfis diferidos do Lote 2 divergentes: {lote2.get('profiles')!r}",
+        tuple(lote2.get("profiles", [])) == EXPECTED_LOTE2_PROFILES,
+        f"FAIL_CLOSED: perfis do Lote 2 divergentes: {lote2.get('profiles')!r}",
+    )
+    _require(
+        lote3.get("batch_id") == "LOTE_3_MULTIAGENT_AND_BROWSER",
+        f"FAIL_CLOSED: lote 3 inesperado: {lote3.get('batch_id')!r}",
+    )
+    _require(
+        lote3.get("status") == "ACTIVE",
+        f"FAIL_CLOSED: status do Lote 3 inesperado: {lote3.get('status')!r}",
+    )
+    _require(
+        lote3.get("extension_mode") == "IN_PLACE_ZERO_NEW_FILES",
+        f"FAIL_CLOSED: extension_mode do Lote 3 inesperado: {lote3.get('extension_mode')!r}",
+    )
+    _require(
+        tuple(lote3.get("profiles", [])) == EXPECTED_LOTE3_PROFILES,
+        f"FAIL_CLOSED: perfis do Lote 3 divergentes: {lote3.get('profiles')!r}",
+    )
+    _require(
+        meta.get("deferred_batches") == [],
+        f"FAIL_CLOSED: deferred_batches deve estar vazio após ativação do Lote 3: "
+        f"{meta.get('deferred_batches')!r}",
     )
     _require(
         len(meta.get("invariants", [])) == 10,
@@ -470,7 +633,7 @@ def test_readonly_contract_refs_match_real_files_in_repo() -> None:
     all_refs = list(readonly_meta["gate_g0_contracts_readonly"]) + list(
         readonly_meta["aligned_contracts_readonly"]
     )
-    _require(len(all_refs) == 8, f"FAIL_CLOSED: esperadas 8 referências, obtido {len(all_refs)}")
+    _require(len(all_refs) == 9, f"FAIL_CLOSED: esperadas 9 referências, obtido {len(all_refs)}")
 
     for ref in all_refs:
         _require(
@@ -490,10 +653,14 @@ def test_readonly_contract_refs_match_real_files_in_repo() -> None:
         )
 
 
-def test_valid_records_for_all_lote1_profiles_and_revocation_models() -> None:
-    """Aceita registros conformes para SSH_GATEWAY, AGENSH, E2B e OPENHANDS em todos os modelos."""
+def test_valid_records_for_all_ten_profiles_and_revocation_models() -> None:
+    """Aceita registros conformes para todos os 10 perfis (Lotes 1, 2 e 3) em todos os modelos."""
     schema = validate_contract_metadata(REPO_ROOT)
-    for profile_id in EXPECTED_LOTE1_PROFILES:
+    _require(
+        len(EXPECTED_ALL_PROFILES) == 10,
+        f"FAIL_CLOSED: esperados 10 perfis ativos, obtido {len(EXPECTED_ALL_PROFILES)}",
+    )
+    for profile_id in EXPECTED_ALL_PROFILES:
         for model_id in EXPECTED_ACCEPTED_REVOCATION_MODELS:
             record = _make_valid_record(profile_id=profile_id, model_id=model_id)
             errors = _validate_ersc_record(schema, record)
@@ -503,13 +670,57 @@ def test_valid_records_for_all_lote1_profiles_and_revocation_models() -> None:
             )
 
 
-def test_lote2_deferred_profiles_rejected_fail_closed() -> None:
-    """Rejeita fail-closed os perfis do Lote 2 enquanto não houver extensão in-place."""
+def test_batch_and_category_cross_mismatches_rejected_fail_closed() -> None:
+    """Rejeita fail-closed misturas entre Lotes 1–3, categoria errada ou perfil desconhecido."""
     schema = validate_contract_metadata(REPO_ROOT)
-    for deferred_profile in EXPECTED_LOTE2_DEFERRED_PROFILES:
-        candidate = _make_valid_record(profile_id="SSH_GATEWAY")
-        candidate["runtime_profile"]["profile_id"] = deferred_profile
-        _assert_rejected(schema, f"deferred_lote2_{deferred_profile}", candidate)
+
+    lote1_with_lote2_batch = _make_valid_record(profile_id="SSH_GATEWAY")
+    lote1_with_lote2_batch["subordination_batch"] = "LOTE_2_AGENTIC_ORCHESTRATORS"
+    _assert_rejected(schema, "lote1_profile_with_lote2_top_batch", lote1_with_lote2_batch)
+
+    lote2_with_lote1_batch = _make_valid_record(profile_id="LANGGRAPH")
+    lote2_with_lote1_batch["subordination_batch"] = "LOTE_1_EXECUTION_ENCLAVE"
+    lote2_with_lote1_batch["runtime_profile"]["subordination_batch"] = "LOTE_1_EXECUTION_ENCLAVE"
+    _assert_rejected(schema, "lote2_profile_with_lote1_batch", lote2_with_lote1_batch)
+
+    lote2_wrong_category = _make_valid_record(profile_id="ADK")
+    lote2_wrong_category["runtime_profile"]["runtime_category"] = "EXECUTION_ENCLAVE"
+    _assert_rejected(schema, "lote2_profile_with_wrong_category", lote2_wrong_category)
+
+    lote3_crewai_with_lote2_batch = _make_valid_record(profile_id="CREWAI")
+    lote3_crewai_with_lote2_batch["subordination_batch"] = "LOTE_2_AGENTIC_ORCHESTRATORS"
+    lote3_crewai_with_lote2_batch["runtime_profile"]["subordination_batch"] = (
+        "LOTE_2_AGENTIC_ORCHESTRATORS"
+    )
+    _assert_rejected(schema, "lote3_crewai_with_lote2_batch", lote3_crewai_with_lote2_batch)
+
+    lote3_crewai_wrong_category = _make_valid_record(profile_id="CREWAI")
+    lote3_crewai_wrong_category["runtime_profile"]["runtime_category"] = "BROWSER_AUTOMATION"
+    _assert_rejected(schema, "lote3_crewai_with_wrong_category", lote3_crewai_wrong_category)
+
+    lote3_browser_with_lote1_batch = _make_valid_record(profile_id="BROWSER_USE")
+    lote3_browser_with_lote1_batch["subordination_batch"] = "LOTE_1_EXECUTION_ENCLAVE"
+    lote3_browser_with_lote1_batch["runtime_profile"]["subordination_batch"] = (
+        "LOTE_1_EXECUTION_ENCLAVE"
+    )
+    _assert_rejected(schema, "lote3_browser_with_lote1_batch", lote3_browser_with_lote1_batch)
+
+    lote3_browser_wrong_category = _make_valid_record(profile_id="BROWSER_USE")
+    lote3_browser_wrong_category["runtime_profile"]["runtime_category"] = "MULTIAGENT_ORCHESTRATOR"
+    _assert_rejected(schema, "lote3_browser_with_wrong_category", lote3_browser_wrong_category)
+
+    unknown_profile = _make_valid_record(profile_id="PYDANTIC_AI")
+    unknown_profile["runtime_profile"]["profile_id"] = "UNKNOWN_RUNTIME"
+    _assert_rejected(schema, "unknown_profile_id", unknown_profile)
+
+    crewai_wrong_batch = _make_valid_record(profile_id="CREWAI")
+    crewai_wrong_batch["subordination_batch"] = "LOTE_1_EXECUTION_ENCLAVE"
+    crewai_wrong_batch["runtime_profile"]["subordination_batch"] = "LOTE_1_EXECUTION_ENCLAVE"
+    _assert_rejected(schema, "crewai_profile_with_lote1_batch", crewai_wrong_batch)
+
+    browser_use_wrong_category = _make_valid_record(profile_id="BROWSER_USE")
+    browser_use_wrong_category["runtime_profile"]["runtime_category"] = "EXECUTION_ENCLAVE"
+    _assert_rejected(schema, "browser_use_profile_with_wrong_category", browser_use_wrong_category)
 
 
 def test_ersc_i01_i02_authority_subordination_and_pre_effect_mediation_fail_closed() -> None:
@@ -810,9 +1021,389 @@ def test_ersc_i08_profile_specific_controls_discrimination_and_hardening() -> No
                 "prompt_or_tool_output_authority_elevation_allowed", True
             ),
         ),
+        (
+            "LANGGRAPH",
+            "langgraph_durable_execution_equals_idempotent_effect_true",
+            lambda d: d["profile_specific_controls"]["langgraph_controls"].__setitem__(
+                "durable_execution_equals_idempotent_effect", True
+            ),
+        ),
+        (
+            "LANGGRAPH",
+            "langgraph_hitl_resume_equals_authorization_true",
+            lambda d: d["profile_specific_controls"]["langgraph_controls"].__setitem__(
+                "hitl_resume_equals_authorization", True
+            ),
+        ),
+        (
+            "LANGGRAPH",
+            "langgraph_missing_guarded_resume_surface",
+            lambda d: d["profile_specific_controls"]["langgraph_controls"].__setitem__(
+                "guarded_resume_surfaces", ["Command(resume=...)", "update_state", "fork"]
+            ),
+        ),
+        (
+            "ADK",
+            "adk_tool_confirmation_satisfies_human_boundary_true",
+            lambda d: d["profile_specific_controls"]["adk_controls"].__setitem__(
+                "tool_confirmation_satisfies_human_boundary", True
+            ),
+        ),
+        (
+            "ADK",
+            "adk_hmac_plugin_substitutes_aos_auth_true",
+            lambda d: d["profile_specific_controls"]["adk_controls"].__setitem__(
+                "hmac_plugin_substitutes_aos_auth_allowed", True
+            ),
+        ),
+        (
+            "ADK",
+            "adk_in_memory_revocation_cache_sufficient_true",
+            lambda d: d["profile_specific_controls"]["adk_controls"].__setitem__(
+                "in_memory_revocation_cache_sufficient", True
+            ),
+        ),
+        (
+            "OPENAI_AGENTS",
+            "openai_agents_plaintext_mount_credentials_true",
+            lambda d: d["profile_specific_controls"]["openai_agents_controls"].__setitem__(
+                "plaintext_mount_credentials_in_run_state_allowed", True
+            ),
+        ),
+        (
+            "OPENAI_AGENTS",
+            "openai_agents_a2a_standalone_approval_true",
+            lambda d: d["profile_specific_controls"]["openai_agents_controls"].__setitem__(
+                "a2a_standalone_approval_grants_authority", True
+            ),
+        ),
+        (
+            "OPENAI_AGENTS",
+            "openai_agents_encrypted_session_pqc_promoted",
+            lambda d: d["profile_specific_controls"]["openai_agents_controls"].__setitem__(
+                "encrypted_session_satisfies_pqc_transition_policy", True
+            ),
+        ),
+        (
+            "OPENAI_AGENTS",
+            "openai_agents_wrong_pqc_cutoff_date",
+            lambda d: d["profile_specific_controls"]["openai_agents_controls"].__setitem__(
+                "pqc_cutoff_date", "2030-01-01"
+            ),
+        ),
+        (
+            "PYDANTIC_AI",
+            "pydantic_ai_plaintext_secret_serialization_true",
+            lambda d: d["profile_specific_controls"]["pydantic_ai_controls"].__setitem__(
+                "plaintext_secret_serialization_in_parameter_transports_allowed", True
+            ),
+        ),
+        (
+            "PYDANTIC_AI",
+            "pydantic_ai_bypass_before_via_wrap_true",
+            lambda d: d["profile_specific_controls"]["pydantic_ai_controls"].__setitem__(
+                "bypass_before_hooks_via_wrap_hooks_allowed", True
+            ),
+        ),
+        (
+            "PYDANTIC_AI",
+            "pydantic_ai_ui_adapter_approval_proof_true",
+            lambda d: d["profile_specific_controls"]["pydantic_ai_controls"].__setitem__(
+                "ui_adapter_sanitize_messages_provides_approval_proof", True
+            ),
+        ),
+        (
+            "PYDANTIC_AI",
+            "pydantic_ai_authority_workspace_write_true",
+            lambda d: d["profile_specific_controls"]["pydantic_ai_controls"].__setitem__(
+                "authority_workspace_grants_write_or_execution_authority", True
+            ),
+        ),
     )
     for profile_id, label, mutator in profile_mutations:
         candidate = copy.deepcopy(_make_valid_record(profile_id=profile_id))
+        mutator(candidate)
+        _assert_rejected(schema, label, candidate)
+
+    # 4. Troca de bloco entre Lote 2 e Lote 1 e dentro do Lote 3 deve falhar fechado.
+    lote2_swap = _make_valid_record(profile_id="LANGGRAPH")
+    lote2_swap["profile_specific_controls"] = _make_profile_controls("ADK")
+    _assert_rejected(schema, "profile_controls_mismatch_langgraph_vs_adk", lote2_swap)
+
+    lote3_swap_crewai = _make_valid_record(profile_id="CREWAI")
+    lote3_swap_crewai["profile_specific_controls"] = _make_profile_controls("BROWSER_USE")
+    _assert_rejected(schema, "profile_controls_mismatch_crewai_vs_browser_use", lote3_swap_crewai)
+
+    lote3_swap_browser = _make_valid_record(profile_id="BROWSER_USE")
+    lote3_swap_browser["profile_specific_controls"] = _make_profile_controls("CREWAI")
+    _assert_rejected(schema, "profile_controls_mismatch_browser_use_vs_crewai", lote3_swap_browser)
+
+
+def test_ersc_lote3_crewai_and_browser_use_positive_and_negative_vectors() -> None:
+    """Lote 3: valida vetores positivos e negativos fail-closed para CREWAI e BROWSER_USE (-O)."""
+    schema = validate_contract_metadata(REPO_ROOT)
+
+    # 1. Vetores positivos explícitos para CREWAI e BROWSER_USE (todos os modelos + travas).
+    for profile_id in EXPECTED_LOTE3_PROFILES:
+        for model_id in EXPECTED_ACCEPTED_REVOCATION_MODELS:
+            record = _make_valid_record(profile_id=profile_id, model_id=model_id)
+            errors = _validate_ersc_record(schema, record)
+            _require(
+                not errors,
+                f"FAIL_CLOSED: vetor positivo Lote 3 rejeitado ({profile_id}/{model_id}): {errors}",
+            )
+            locks = record["epistemic_locks"]
+            _require(
+                locks["epistemic_status"] == "SPECIFIED_DRAFT"
+                and locks["IMPLEMENTATION"] == "NOT_AUTHORIZED"
+                and locks["FREEZE"] == "NOT_AUTHORIZED",
+                f"FAIL_CLOSED: travas epistêmicas divergentes em fixture Lote 3 ({profile_id})",
+            )
+
+    # Confirma que a referência somente-leitura PQC em CREWAI aponta para arquivo e $id reais.
+    crewai_ref = _make_valid_record(profile_id="CREWAI")["profile_specific_controls"][
+        "crewai_controls"
+    ]["a2a_pqc_policy_ref"]
+    pqc_path = REPO_ROOT / crewai_ref["schema_path"]
+    _require(
+        pqc_path.is_file(),
+        f"FAIL_CLOSED: política PQC referenciada por CREWAI ausente: {crewai_ref['schema_path']}",
+    )
+    pqc_schema = json.loads(pqc_path.read_text(encoding="utf-8"))
+    _require(
+        pqc_schema.get("$id") == crewai_ref["schema_id"],
+        "FAIL_CLOSED: $id da política PQC em CREWAI diverge do arquivo real no repositório",
+    )
+
+    # 2. Vetores negativos obrigatórios para CREWAI.
+    crewai_mutations: tuple[tuple[str, Callable[[dict[str, Any]], None]], ...] = (
+        (
+            "crewai_classical_jws_post_cutoff_allowed_true",
+            lambda d: d["profile_specific_controls"]["crewai_controls"][
+                "a2a_pqc_policy_ref"
+            ].__setitem__("classical_jws_post_cutoff_allowed", True),
+        ),
+        (
+            "crewai_a2a_pqc_algorithm_downgraded_ed25519",
+            lambda d: d["profile_specific_controls"]["crewai_controls"].__setitem__(
+                "a2a_pqc_target_algorithm", "Ed25519"
+            ),
+        ),
+        (
+            "crewai_pqc_cutoff_date_tampered",
+            lambda d: d["profile_specific_controls"]["crewai_controls"][
+                "a2a_pqc_policy_ref"
+            ].__setitem__("pqc_cutoff_date", "2029-01-01"),
+        ),
+        (
+            "crewai_missing_ps_disallowed_jws_family",
+            lambda d: d["profile_specific_controls"]["crewai_controls"][
+                "a2a_pqc_policy_ref"
+            ].__setitem__("disallowed_post_cutoff_jws_families", ["RS*", "ES*"]),
+        ),
+        (
+            "crewai_pqc_policy_ref_not_readonly",
+            lambda d: d["profile_specific_controls"]["crewai_controls"][
+                "a2a_pqc_policy_ref"
+            ].__setitem__("relation", "MUTABLE_REFERENCE"),
+        ),
+        (
+            "crewai_pqc_policy_ref_extra_field",
+            lambda d: d["profile_specific_controls"]["crewai_controls"][
+                "a2a_pqc_policy_ref"
+            ].__setitem__("extra_pqc_field", True),
+        ),
+        (
+            "crewai_mcp_client_blind_retry_allowed",
+            lambda d: d["profile_specific_controls"]["crewai_controls"].__setitem__(
+                "mcp_client_blind_retry_forbidden", False
+            ),
+        ),
+        (
+            "crewai_mcp_client_retry_without_k_idem",
+            lambda d: d["profile_specific_controls"]["crewai_controls"].__setitem__(
+                "mcp_client_retry_requires_idempotency_key", False
+            ),
+        ),
+        (
+            "crewai_mcp_retry_policy_lock_tampered",
+            lambda d: d["profile_specific_controls"]["crewai_controls"].__setitem__(
+                "mcp_retry_policy_lock", "BLIND_RETRY_ALLOWED"
+            ),
+        ),
+        (
+            "crewai_missing_guarded_surface_mcp",
+            lambda d: d["profile_specific_controls"]["crewai_controls"].__setitem__(
+                "guarded_surfaces", ["crewai.a2a"]
+            ),
+        ),
+        (
+            "crewai_unknown_extra_property_injected",
+            lambda d: d["profile_specific_controls"]["crewai_controls"].__setitem__(
+                "undeclared_crewai_field", True
+            ),
+        ),
+        (
+            "crewai_global_schema_cache_unisolated",
+            lambda d: d["profile_specific_controls"]["crewai_controls"].__setitem__(
+                "global_schema_cache_isolation_required", False
+            ),
+        ),
+        (
+            "crewai_shared_mcp_schema_cache_ttl_bypass_true",
+            lambda d: d["profile_specific_controls"]["crewai_controls"].__setitem__(
+                "shared_mcp_schema_cache_ttl_bypass_allowed", True
+            ),
+        ),
+        (
+            "crewai_missing_action_gate_mediation",
+            lambda d: d["profile_specific_controls"]["crewai_controls"].__setitem__(
+                "required_mediation_components",
+                ["IDENTITY_BINDING_RECORD", "AOS-INTENT-001"],
+            ),
+        ),
+        (
+            "crewai_missing_identity_binding_record_mediation",
+            lambda d: d["profile_specific_controls"]["crewai_controls"].__setitem__(
+                "required_mediation_components",
+                ["ActionGate", "AOS-INTENT-001"],
+            ),
+        ),
+        (
+            "crewai_missing_aos_intent_mediation",
+            lambda d: d["profile_specific_controls"]["crewai_controls"].__setitem__(
+                "required_mediation_components",
+                ["ActionGate", "IDENTITY_BINDING_RECORD"],
+            ),
+        ),
+        (
+            "crewai_epistemic_implementation_authorized",
+            lambda d: d["epistemic_locks"].__setitem__("IMPLEMENTATION", "AUTHORIZED"),
+        ),
+        (
+            "crewai_epistemic_freeze_authorized",
+            lambda d: d["epistemic_locks"].__setitem__("FREEZE", "AUTHORIZED"),
+        ),
+        (
+            "crewai_epistemic_status_promoted",
+            lambda d: d["epistemic_locks"].__setitem__("epistemic_status", "FROZEN"),
+        ),
+    )
+    for label, mutator in crewai_mutations:
+        candidate = copy.deepcopy(_make_valid_record(profile_id="CREWAI"))
+        mutator(candidate)
+        _assert_rejected(schema, label, candidate)
+
+    # 3. Vetores negativos obrigatórios para BROWSER_USE.
+    browser_use_mutations: tuple[tuple[str, Callable[[dict[str, Any]], None]], ...] = (
+        (
+            "browser_use_domain_rules_sufficient_true",
+            lambda d: d["profile_specific_controls"]["browser_use_controls"].__setitem__(
+                "domain_rules_sufficient_as_boundary", True
+            ),
+        ),
+        (
+            "browser_use_safe_egress_resolver_false",
+            lambda d: d["profile_specific_controls"]["browser_use_controls"].__setitem__(
+                "safe_egress_resolver_required", False
+            ),
+        ),
+        (
+            "browser_use_egress_resolver_component_tampered",
+            lambda d: d["profile_specific_controls"]["browser_use_controls"].__setitem__(
+                "egress_resolver_component", "DefaultSystemResolver"
+            ),
+        ),
+        (
+            "browser_use_unmediated_cdp_or_cloud_egress_true",
+            lambda d: d["profile_specific_controls"]["browser_use_controls"].__setitem__(
+                "unmediated_cdp_or_cloud_egress_allowed", True
+            ),
+        ),
+        (
+            "browser_use_wrong_egress_containment_contract",
+            lambda d: d["profile_specific_controls"]["browser_use_controls"].__setitem__(
+                "egress_containment_contract", "DOMAIN_RULES_ONLY"
+            ),
+        ),
+        (
+            "browser_use_missing_dns_rebinding_limitation",
+            lambda d: d["profile_specific_controls"]["browser_use_controls"].__setitem__(
+                "documented_domain_rule_limitations",
+                [
+                    "subresources_iframes_data_blob",
+                    "allowed_domains_precedence_over_prohibited_domains",
+                    "cloud_browsers",
+                ],
+            ),
+        ),
+        (
+            "browser_use_missing_cloud_browsers_limitation",
+            lambda d: d["profile_specific_controls"]["browser_use_controls"].__setitem__(
+                "documented_domain_rule_limitations",
+                [
+                    "subresources_iframes_data_blob",
+                    "allowed_domains_precedence_over_prohibited_domains",
+                    "dns_rebinding",
+                ],
+            ),
+        ),
+        (
+            "browser_use_missing_cli_mcp_surface",
+            lambda d: d["profile_specific_controls"]["browser_use_controls"].__setitem__(
+                "covered_execution_surfaces",
+                ["worker.py(http_get/urllib)", "cdp_and_cloud_adapters"],
+            ),
+        ),
+        (
+            "browser_use_missing_worker_http_get_surface",
+            lambda d: d["profile_specific_controls"]["browser_use_controls"].__setitem__(
+                "covered_execution_surfaces",
+                ["cli_mcp.py/browser_exec", "cdp_and_cloud_adapters"],
+            ),
+        ),
+        (
+            "browser_use_missing_cdp_cloud_surface",
+            lambda d: d["profile_specific_controls"]["browser_use_controls"].__setitem__(
+                "covered_execution_surfaces",
+                ["cli_mcp.py/browser_exec", "worker.py(http_get/urllib)"],
+            ),
+        ),
+        (
+            "browser_use_wrong_intent_mediation_contract",
+            lambda d: d["profile_specific_controls"]["browser_use_controls"].__setitem__(
+                "intent_mediation_contract", "UNMEDIATED"
+            ),
+        ),
+        (
+            "browser_use_idempotency_key_and_outbox_false",
+            lambda d: d["profile_specific_controls"]["browser_use_controls"].__setitem__(
+                "idempotency_key_and_outbox_required", False
+            ),
+        ),
+        (
+            "browser_use_blind_retry_policy",
+            lambda d: d["profile_specific_controls"]["browser_use_controls"].__setitem__(
+                "retry_policy", "BLIND_RETRY"
+            ),
+        ),
+        (
+            "browser_use_extra_property_injected",
+            lambda d: d["profile_specific_controls"]["browser_use_controls"].__setitem__(
+                "undeclared_browser_field", True
+            ),
+        ),
+        (
+            "browser_use_epistemic_implementation_authorized",
+            lambda d: d["epistemic_locks"].__setitem__("IMPLEMENTATION", "AUTHORIZED"),
+        ),
+        (
+            "browser_use_epistemic_freeze_authorized",
+            lambda d: d["epistemic_locks"].__setitem__("FREEZE", "AUTHORIZED"),
+        ),
+    )
+    for label, mutator in browser_use_mutations:
+        candidate = copy.deepcopy(_make_valid_record(profile_id="BROWSER_USE"))
         mutator(candidate)
         _assert_rejected(schema, label, candidate)
 
@@ -888,4 +1479,14 @@ def test_ci_contracts_guard_registers_external_runtime_subordination_under_pytho
         EXPECTED_CI_CMD in content,
         f"FAIL_CLOSED: passo obrigatório ausente em {WORKFLOW_REL_PATH.as_posix()}: "
         f"{EXPECTED_CI_CMD}",
+    )
+
+
+def test_suite_contains_no_bare_assert_statements_for_python_o_safety() -> None:
+    """Garante via AST que esta suíte não usa `assert` nu (imune a `python3 -O`)."""
+    tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
+    assert_lines = [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Assert)]
+    _require(
+        not assert_lines,
+        f"FAIL_CLOSED: `assert` nu encontrado nas linhas {assert_lines}; use `_require(...)`",
     )

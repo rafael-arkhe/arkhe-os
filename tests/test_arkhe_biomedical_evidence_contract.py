@@ -191,9 +191,10 @@ BLOCK_MARKERS: dict[str, tuple[str, str]] = {
 
 SYNTHETIC_PROHIBITED_STAGES: frozenset[str] = frozenset({"B3", "B4", "B5", "B6"})
 UTC_9_DIGITS_RE = re.compile(
-    r"^(?P<year>[0-9]{4})-(?P<month>0[1-9]|1[0-2])-(?P<day>0[1-9]|[12][0-9]|3[01])"
+    r"\A(?P<year>[0-9]{4})-(?P<month>0[1-9]|1[0-2])-(?P<day>0[1-9]|[12][0-9]|3[01])"
     r"T(?P<hour>[01][0-9]|2[0-3]):(?P<minute>[0-5][0-9]):(?P<second>[0-5][0-9])"
-    r"\.(?P<nanos>[0-9]{9})Z$"
+    r"\.(?P<nanos>[0-9]{9})Z\Z",
+    re.ASCII,
 )
 
 
@@ -893,7 +894,7 @@ def _validate_ex_i03_real_calendar_utc(value: object) -> None:
     """Camada 3 (EX-I03): valida formato UTC com 9 dígitos fracionários e data calendárica real."""
     if not isinstance(value, str):
         raise ValueError("EX-I03: timestamp deve ser string UTC com 9 dígitos fracionários")
-    match = UTC_9_DIGITS_RE.match(value)
+    match = UTC_9_DIGITS_RE.fullmatch(value)
     if match is None:
         raise ValueError(f"EX-I03: timestamp fora do formato UTC 9 dígitos: {value!r}")
     datetime(
@@ -1441,14 +1442,16 @@ def test_biomedical_contracts_cli_verifier_self_test_under_python_o() -> None:
     assert payload["status"] == "PASS"
     assert payload["verdict"] == "VERIFIED_WITHIN_DECLARED_SCOPE"
     assert payload["violations"] == []
-    assert len(payload["artifacts"]) == 10
+    assert len(payload["artifacts"]) == 11
     artifact_paths = {item["path"] for item in payload["artifacts"]}
     assert AI_ARCHITECTURE_REL_PATH.as_posix() in artifact_paths
+    assert DIGITAL_BIOMARKERS_ARCH_REL_PATH.as_posix() in artifact_paths
     assert THREAT_MODEL_REL_PATH.as_posix() in artifact_paths
     for item in payload["artifacts"]:
         assert item["sha256"].startswith("sha256:") and len(item["sha256"]) == 71
 
     assert payload["checks_summary"]["ai_architecture_doc"]["passed"] is True
+    assert payload["checks_summary"]["digital_biomarkers_architecture_doc"]["passed"] is True
     assert payload["checks_summary"]["threat_model_doc"]["passed"] is True
 
     locks = payload["epistemic_locks"]
@@ -1462,24 +1465,34 @@ def test_biomedical_contracts_cli_verifier_self_test_under_python_o() -> None:
     assert locks["V3_SCOPE"] == "DIGITAL_BIOMARKERS_ONLY"
 
     self_test = payload["self_test_summary"]
-    assert self_test["total_cases"] >= 21
+    assert self_test["total_cases"] == 34
     assert self_test["failed_cases"] == 0
     assert self_test["passed_cases"] == self_test["total_cases"]
     case_map = {item["case"]: item["passed"] for item in self_test["cases"]}
     for required_case in (
+        "negative_l1_trailing_newline_cou_id_rejected",
+        "negative_l1_trailing_newline_cou_version_rejected",
+        "negative_l1_trailing_newline_cou_digest_format_valid_rejected",
+        "negative_l1_trailing_newline_cou_digest_not_verified_rejected",
         "negative_doc_deployment_authorized_rejected",
         "negative_doc_schema_generation_unblocked_rejected",
         "negative_ai_arch_doc_deployment_authorized_rejected",
+        "negative_digital_biomarkers_arch_doc_deployment_authorized_rejected",
         "negative_threat_model_doc_deployment_authorized_rejected",
         "negative_threat_fixture_digest_laundering_rejected",
         "negative_db_schema_missing_root_unevaluated_rejected",
+        "negative_registry_manifest_missing_db_arch_rejected",
+        "negative_policy_duplicate_invariant_definitions_rejected",
+        "negative_policy_missing_registry_manifest_ref_rejected",
+        "negative_policy_g7_authorized_rejected",
     ):
         assert case_map.get(required_case) is True, f"caso negativo ausente/falhou: {required_case}"
 
-    # Prova consumidora em disco sob `python3 -O`: mutações de digest laundering e
-    # DEPLOYMENT=AUTHORIZED devem falhar fechado (INDETERMINATE).
+    # Prova consumidora em disco sob `python3 -O`: mutações de digest laundering,
+    # DEPLOYMENT=AUTHORIZED e drift de deployment_governance devem falhar fechado (INDETERMINATE).
     required_files = (
         AI_ARCHITECTURE_REL_PATH,
+        DIGITAL_BIOMARKERS_ARCH_REL_PATH,
         THREAT_MODEL_REL_PATH,
         CONTRACT_REL_PATH,
         POLICY_REL_PATH,
@@ -1509,6 +1522,16 @@ def test_biomedical_contracts_cli_verifier_self_test_under_python_o() -> None:
                 CONTRACT_REL_PATH,
                 "EPISTEMIC_PROMOTION_FORBIDDEN",
             ),
+            (
+                "db_arch_deployment_authorized",
+                DIGITAL_BIOMARKERS_ARCH_REL_PATH,
+                "EPISTEMIC_PROMOTION_FORBIDDEN",
+            ),
+            (
+                "policy_duplicate_invariant_definitions_and_g7_drift",
+                POLICY_REL_PATH,
+                "POLICY_DUPLICATE_INVARIANT_DEFINITIONS",
+            ),
         ):
             env_root = base_dir / scenario
             for rel in required_files:
@@ -1522,6 +1545,13 @@ def test_biomedical_contracts_cli_verifier_self_test_under_python_o() -> None:
                 fx_data["fixtures"][0]["cou_payload"]["cou_digest"] = "sha256:" + "0" * 64
                 fx_data["fixtures"][0]["cou_payload"]["digest_verification_state"] = "DIGEST_MATCH"
                 mutated_path.write_text(json.dumps(fx_data, indent=2), encoding="utf-8")
+            elif scenario == "policy_duplicate_invariant_definitions_and_g7_drift":
+                pol_data = json.loads(mutated_path.read_text(encoding="utf-8"))
+                pol_data["deployment_governance"]["invariant_definitions"] = {
+                    "DEP-I03": "Redefinição duplicada proibida."
+                }
+                pol_data["deployment_governance"]["gate_status"]["G7"] = "AUTHORIZED"
+                mutated_path.write_text(json.dumps(pol_data, indent=2), encoding="utf-8")
             else:
                 original_text = mutated_path.read_text(encoding="utf-8")
                 mutated_path.write_text(
@@ -1553,6 +1583,8 @@ def test_biomedical_contracts_cli_verifier_self_test_under_python_o() -> None:
             assert expected_code in neg_codes, (
                 f"mutação {scenario}: esperado {expected_code}, obtido {neg_codes}"
             )
+            if scenario == "policy_duplicate_invariant_definitions_and_g7_drift":
+                assert "POLICY_G7_LOCK_DRIFT" in neg_codes
 
 
 def test_biomedical_contracts_cli_verifier_present_in_contracts_guard_workflow() -> None:
@@ -1618,3 +1650,10 @@ def test_biomedical_contracts_cli_verifier_fails_closed_on_missing_artifacts(
     assert payload["status"] == "FAIL_CLOSED"
     assert payload["verdict"] == "INDETERMINATE"
     assert any(v["code"] == "ARTIFACT_MISSING" for v in payload["violations"])
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r"])
+def test_evidence_contract_utc_timestamp_rejects_trailing_line_breaks(suffix: str) -> None:
+    """Falha se UTC_9_DIGITS_RE regredir de \\A...\\Z + fullmatch()."""
+    with pytest.raises(ValueError, match="EX-I03"):
+        _validate_ex_i03_real_calendar_utc(f"2026-12-31T09:10:00.123456789Z{suffix}")

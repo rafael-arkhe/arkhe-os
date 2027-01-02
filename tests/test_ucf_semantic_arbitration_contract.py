@@ -2008,6 +2008,129 @@ def test_modbus_audp_rtu_epistemic_lock_and_arbitration_pqc_identifiers() -> Non
         _validate_arbitration_pqc_standard_identifiers(drifted_arb, c14n_profile, manifest_schema)
 
 
+def test_verify_aos_json_c14n_1_regex_hardening_and_formal_tla2tools_pin() -> None:
+    """Guarda fail-closed (python3 -O): exige âncoras \\A...\\Z + .fullmatch() em verify_aos_json_c14n_1.py e pin SHA-256 de tla2tools.jar em formal.yml."""
+    verifier_path = REPO_ROOT / "tools/scripts/verify_aos_json_c14n_1.py"
+    _require(verifier_path.is_file(), f"FAIL_CLOSED: validador ausente: {verifier_path}")
+    verifier_src = verifier_path.read_text(encoding="utf-8")
+    tree = ast.parse(verifier_src, filename=str(verifier_path))
+
+    # 1. Extrai padrões re.compile(...) atribuídos a NAMESPACE_RE e SHA256_HEX_RE via AST
+    compiled_patterns: dict[str, str] = {}
+    for node in tree.body:
+        if (
+            isinstance(node, ast.Assign)
+            and len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name)
+            and node.targets[0].id in {"NAMESPACE_RE", "SHA256_HEX_RE"}
+            and isinstance(node.value, ast.Call)
+            and isinstance(node.value.func, ast.Attribute)
+            and node.value.func.attr == "compile"
+            and node.value.args
+            and isinstance(node.value.args[0], ast.Constant)
+            and isinstance(node.value.args[0].value, str)
+        ):
+            compiled_patterns[node.targets[0].id] = node.value.args[0].value
+
+    valid_samples = {
+        "NAMESPACE_RE": "org.arkhe",
+        "SHA256_HEX_RE": "a" * 64,
+    }
+    for regex_name, valid_value in valid_samples.items():
+        _require(
+            regex_name in compiled_patterns,
+            f"FAIL_CLOSED: {regex_name} ausente em {verifier_path}",
+        )
+        pattern = compiled_patterns[regex_name]
+        _require(
+            pattern.startswith(r"\A") and pattern.endswith(r"\Z"),
+            f"FAIL_CLOSED: {regex_name} deve usar âncoras estritas \\A...\\Z, obtido {pattern!r}",
+        )
+        compiled = re.compile(pattern)
+        _require(
+            compiled.fullmatch(valid_value) is not None,
+            f"FAIL_CLOSED: {regex_name} rejeitou entrada válida {valid_value!r}",
+        )
+        _require(
+            compiled.match(f"{valid_value}\n") is None,
+            f"FAIL_CLOSED: {regex_name}.match() aceitou trailing newline em {valid_value!r}",
+        )
+        _require(
+            compiled.fullmatch(f"{valid_value}\n") is None,
+            f"FAIL_CLOSED: {regex_name}.fullmatch() aceitou trailing newline em {valid_value!r}",
+        )
+
+    # 2. Exige chamadas exclusivas a .fullmatch() (zero .match()) sobre NAMESPACE_RE e SHA256_HEX_RE
+    method_calls: dict[str, list[str]] = {"NAMESPACE_RE": [], "SHA256_HEX_RE": []}
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id in method_calls
+        ):
+            method_calls[node.func.value.id].append(node.func.attr)
+
+    for regex_name, methods in method_calls.items():
+        _require(
+            "fullmatch" in methods,
+            f"FAIL_CLOSED: {regex_name}.fullmatch() não encontrado em {verifier_path}",
+        )
+        _require(
+            "match" not in methods,
+            f"FAIL_CLOSED: uso legado {regex_name}.match() proibido em {verifier_path} (use .fullmatch())",
+        )
+
+    # 3. Paridade direta com o módulo importado quando `cryptography` estiver instalada
+    try:
+        tools_dir = str((REPO_ROOT / "tools/scripts").resolve())
+        if tools_dir not in sys.path:
+            sys.path.insert(0, tools_dir)
+        from verify_aos_json_c14n_1 import NAMESPACE_RE, SHA256_HEX_RE
+
+        _require(
+            NAMESPACE_RE.match("org.arkhe\n") is None
+            and NAMESPACE_RE.fullmatch("org.arkhe\n") is None,
+            "FAIL_CLOSED: NAMESPACE_RE importado aceitou trailing newline",
+        )
+        _require(
+            SHA256_HEX_RE.match(("a" * 64) + "\n") is None
+            and SHA256_HEX_RE.fullmatch(("a" * 64) + "\n") is None,
+            "FAIL_CLOSED: SHA256_HEX_RE importado aceitou trailing newline",
+        )
+    except ImportError:
+        pass
+
+    # 4. Pin de versão + verificação SHA-256 de tla2tools.jar em .github/workflows/formal.yml
+    formal_workflow = REPO_ROOT / ".github/workflows/formal.yml"
+    _require(formal_workflow.is_file(), f"FAIL_CLOSED: workflow ausente: {formal_workflow}")
+    formal_text = formal_workflow.read_text(encoding="utf-8")
+
+    _require(
+        "releases/latest/download/tla2tools.jar" not in formal_text,
+        "FAIL_CLOSED: download mutável /releases/latest/download/tla2tools.jar proibido em formal.yml",
+    )
+    version_match = re.search(r"(?m)^\s*TLA_VERSION:\s*(v[0-9]+\.[0-9]+\.[0-9]+)\s*$", formal_text)
+    _require(
+        version_match is not None,
+        "FAIL_CLOSED: TLA_VERSION pinado ausente em .github/workflows/formal.yml",
+    )
+    sha_match = re.search(r"(?m)^\s*TLA2TOOLS_SHA256:\s*([0-9a-f]{64})\s*$", formal_text)
+    _require(
+        sha_match is not None,
+        "FAIL_CLOSED: TLA2TOOLS_SHA256 (64 hex minúsculos) ausente em .github/workflows/formal.yml",
+    )
+    _require(
+        "https://github.com/tlaplus/tlaplus/releases/download/${TLA_VERSION}/tla2tools.jar"
+        in formal_text,
+        "FAIL_CLOSED: URL versionada de tla2tools.jar com ${TLA_VERSION} ausente em formal.yml",
+    )
+    _require(
+        'echo "${TLA2TOOLS_SHA256}  /tmp/tla2tools.jar" | sha256sum -c -' in formal_text,
+        "FAIL_CLOSED: verificação obrigatória `sha256sum -c -` para /tmp/tla2tools.jar ausente em formal.yml",
+    )
+
+
 def test_no_assert_statements_and_contracts_guard_python_o_wiring() -> None:
     """Garante ausência total de `assert` nesta suíte e execução sob `python3 -O` em `contracts-guard.yml`."""
     self_path = Path(__file__).resolve()

@@ -47,6 +47,7 @@ REVIEW_PACKAGES_REL_PATH = Path(
 REGISTRY_MANIFEST_REL_PATH = Path(
     "docs/contracts/ARKHE-BIOMEDICAL-SCHEMA-REGISTRY-MANIFEST-v0.1.json"
 )
+POLICY_REL_PATH = Path("docs/contracts/ARKHE-BIOMEDICAL-EVIDENCE-POLICY-v0.2.json")
 CLI_VERIFIER_REL_PATH = Path("scripts/verify_arkhe_biomedical_contracts.py")
 EXPECTED_BIAS_DENOMINATOR_ERROR_CODES = (
     "DENOMINATOR_RECONCILIATION_FAILED",
@@ -231,9 +232,10 @@ UNRESOLVED_UNITS_OF_ANALYSIS = frozenset(
     }
 )
 UTC_9_DIGITS_RE = re.compile(
-    r"^(?P<year>[0-9]{4})-(?P<month>0[1-9]|1[0-2])-(?P<day>0[1-9]|[12][0-9]|3[01])"
+    r"\A(?P<year>[0-9]{4})-(?P<month>0[1-9]|1[0-2])-(?P<day>0[1-9]|[12][0-9]|3[01])"
     r"T(?P<hour>[01][0-9]|2[0-3]):(?P<minute>[0-5][0-9]):(?P<second>[0-5][0-9])"
-    r"\.(?P<nanos>[0-9]{9})Z$"
+    r"\.(?P<nanos>[0-9]{9})Z\Z",
+    re.ASCII,
 )
 
 
@@ -241,7 +243,7 @@ def validate_real_utc_nanoseconds(value: object) -> None:
     """F03 + EX-I03: exige UTC com exatamente 9 dígitos fracionários e data gregoriana real."""
     if not isinstance(value, str):
         raise ValueError("FAIL_CLOSED: timestamp UTC deve ser string com 9 dígitos fracionários")
-    match = UTC_9_DIGITS_RE.match(value)
+    match = UTC_9_DIGITS_RE.fullmatch(value)
     if match is None:
         raise ValueError(
             f"FAIL_CLOSED: timestamp UTC fora do formato F03 (9 dígitos fracionários): {value!r}"
@@ -1868,9 +1870,15 @@ def test_biomedical_registry_manifest_hashes_and_g7_lock_fail_closed(tmp_path: P
     assert tuple(approval["gates"].keys()) == EXPECTED_GATES
     assert approval["gates"]["G7"]["status"] == "NOT_AUTHORIZED"
 
-    # 3. Confere independentemente cada hash SHA-256 em disco
+    # 3. Confere independentemente cada hash SHA-256 em disco (cobertura exata 11/11)
     artifacts = manifest_doc["manifest"]["artifacts"]
-    assert len(artifacts) >= 10
+    assert len(artifacts) == 11, (
+        f"manifesto deve cobrir exatamente 11/11 artefatos biomédicos, obtido={len(artifacts)}"
+    )
+    artifact_paths = {entry["path"] for entry in artifacts}
+    assert ARCHITECTURE_DOC_REL_PATH.as_posix() in artifact_paths, (
+        f"manifesto omitiu {ARCHITECTURE_DOC_REL_PATH.as_posix()}"
+    )
     for entry in artifacts:
         abs_file = REPO_ROOT / entry["path"]
         assert abs_file.is_file(), f"artefato ausente no disco: {entry['path']}"
@@ -1878,6 +1886,43 @@ def test_biomedical_registry_manifest_hashes_and_g7_lock_fail_closed(tmp_path: P
         assert entry["sha256"] == actual_sha, (
             f"drift de hash em {entry['path']}: manifesto={entry['sha256']}, disco={actual_sha}"
         )
+
+    # 3b. Fail-closed se ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1.md for omitido ou adulterado
+    omitted_db_arch = copy.deepcopy(manifest_doc)
+    omitted_db_arch["manifest"]["artifacts"] = [
+        entry
+        for entry in omitted_db_arch["manifest"]["artifacts"]
+        if entry["path"] != ARCHITECTURE_DOC_REL_PATH.as_posix()
+    ]
+    assert "REGISTRY_MANIFEST_INVENTORY_DRIFT" in [
+        v.code for v in verifier.validate_registry_manifest(omitted_db_arch, REPO_ROOT)
+    ]
+
+    tampered_db_arch_hash = copy.deepcopy(manifest_doc)
+    for entry in tampered_db_arch_hash["manifest"]["artifacts"]:
+        if entry["path"] == ARCHITECTURE_DOC_REL_PATH.as_posix():
+            entry["sha256"] = "sha256:" + "0" * 64
+    assert "REGISTRY_MANIFEST_HASH_DRIFT" in [
+        v.code for v in verifier.validate_registry_manifest(tampered_db_arch_hash, REPO_ROOT)
+    ]
+
+    # 3c. Confere SSOT na política (registry_manifest_ref presente, sem invariant_definitions duplicado)
+    policy_doc = json.loads((REPO_ROOT / POLICY_REL_PATH).read_text(encoding="utf-8"))
+    dep_gov = policy_doc["deployment_governance"]
+    assert dep_gov.get("registry_manifest_ref") == REGISTRY_MANIFEST_REL_PATH.as_posix()
+    assert "invariant_definitions" not in dep_gov
+    assert verifier.validate_evidence_policy(policy_doc, registry_manifest=manifest_doc) == []
+
+    tampered_policy_dup = copy.deepcopy(policy_doc)
+    tampered_policy_dup["deployment_governance"]["invariant_definitions"] = {
+        "DEP-I03": "Redefinição divergente proibida."
+    }
+    assert "POLICY_DUPLICATE_INVARIANT_DEFINITIONS" in [
+        v.code
+        for v in verifier.validate_evidence_policy(
+            tampered_policy_dup, registry_manifest=manifest_doc
+        )
+    ]
 
     # 4. Confere paridade dos 3 códigos semânticos no contrato JSON e no validador consumidor
     schema = validate_digital_biomarkers_schema_contract(REPO_ROOT)
@@ -1942,7 +1987,7 @@ def test_biomedical_registry_manifest_hashes_and_g7_lock_fail_closed(tmp_path: P
     ]
     assert "REGISTRY_MANIFEST_G7_LOCK_DRIFT" in gate_g7_codes
 
-    # 8. Fail-closed em omissão de invariante DEP-I* ou ameaça DEP-T*
+    # 8. Fail-closed em omissão de invariante DEP-I*, ameaça DEP-T* ou ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1.md
     missing_inv = copy.deepcopy(manifest_doc)
     missing_inv["invariants"].pop()
     assert "REGISTRY_MANIFEST_INVARIANTS_DRIFT" in [
@@ -1953,6 +1998,16 @@ def test_biomedical_registry_manifest_hashes_and_g7_lock_fail_closed(tmp_path: P
     missing_threat["threats"].pop()
     assert "REGISTRY_MANIFEST_THREATS_DRIFT" in [
         v.code for v in verifier.validate_registry_manifest(missing_threat, REPO_ROOT)
+    ]
+
+    missing_db_arch = copy.deepcopy(manifest_doc)
+    missing_db_arch["manifest"]["artifacts"] = [
+        entry
+        for entry in missing_db_arch["manifest"]["artifacts"]
+        if entry["path"] != ARCHITECTURE_DOC_REL_PATH.as_posix()
+    ]
+    assert "REGISTRY_MANIFEST_INVENTORY_DRIFT" in [
+        v.code for v in verifier.validate_registry_manifest(missing_db_arch, REPO_ROOT)
     ]
 
 
@@ -2156,3 +2211,10 @@ def test_digital_biomarkers_architecture_document_rejects_missing_or_tampered(
         doc_dst.write_text(mutated, encoding="utf-8")
         with pytest.raises(ValueError, match="FAIL_CLOSED"):
             validate_digital_biomarkers_architecture_document(tmp_path)
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r"])
+def test_digital_biomarkers_utc_timestamp_rejects_trailing_line_breaks(suffix: str) -> None:
+    """Falha se UTC_9_DIGITS_RE regredir de \\A...\\Z + fullmatch()."""
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_real_utc_nanoseconds(f"2026-12-31T01:00:00.123456789Z{suffix}")

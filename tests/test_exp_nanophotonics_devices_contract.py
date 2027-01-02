@@ -152,8 +152,11 @@ EXPECTED_FORBIDDEN_CLAIM_F34_PRODUCTION = (
 EXPECTED_FORBIDDEN_CLAIM_JOINT_PRODUCT = (
     "SINGLE_AXIS_QUBIT_SOURCE_OPTIMIZATION_WITHOUT_JOINT_PRODUCT"
 )
+REDUNDANT_FORBIDDEN_CLAIM_JOINT_PRODUCT_SCALABLE = (
+    "SINGLE_AXIS_QUBIT_SOURCE_OPTIMIZATION_AS_SCALABLE_PRODUCTION"
+)
+EXPECTED_JOINT_PRODUCT_POLICY_ID = "ARKHE-EXP-QNP-JOINT-PRODUCT-TRIAD-v0.1"
 EXPECTED_JOINT_PRODUCT_AXES: tuple[str, ...] = ("rate", "fidelity", "coupling")
-EXPECTED_JOINT_PRODUCT_APPLICABLE_FRONTS: frozenset[str] = frozenset({"FRONT-7", "FRONT-19"})
 QUBIT_SOURCE_CLASSIFICATIONS: frozenset[str] = frozenset(
     {
         "physical_photonic_qubit_source",
@@ -183,6 +186,10 @@ REQUIRED_JOINT_PRODUCT_AXES: tuple[str, ...] = (
     "fidelity_or_indistinguishability",
     "coupling_efficiency_or_loss_db",
 )
+EXPECTED_F7_RATE_HZ = 0.28
+EXPECTED_F7_POSTSELECTED_EVENTS = 3070
+EXPECTED_F7_HOM_VISIBILITY_PCT = 92.6
+EXPECTED_F7_COUPLING_REGIME = "postselected_telecom_fiber"
 EXPECTED_F19_FIRST_LENS_BRIGHTNESS_PCT_MAX = 21.0
 EXPECTED_F19_P_CHARGE_PCT_RANGE: tuple[float, float] = (64.0, 75.0)
 EXPECTED_F19_COUPLING_REGIME = "cryogenic_micro_pl_first_lens_only"
@@ -190,9 +197,6 @@ EXPECTED_F20_COUPLING_LOSSES_DB: dict[str, float] = {
     "window_1045_1085_nm": 1.09,
     "window_770_780_nm": 1.41,
 }
-EXPECTED_FORBIDDEN_CLAIM_JOINT_PRODUCT_SCALABLE = (
-    "SINGLE_AXIS_QUBIT_SOURCE_OPTIMIZATION_AS_SCALABLE_PRODUCTION"
-)
 EXPECTED_FORBIDDEN_CLAIM_CRYO_FDTD_SOURCE = (
     "FDTD_OR_CRYO_MICRO_PL_AS_SCALABLE_INTEGRATED_QUBIT_SOURCE"
 )
@@ -255,8 +259,17 @@ def validate_joint_product_triad(
     )
 
     if is_policy:
+        if node.get("policy_id") != EXPECTED_JOINT_PRODUCT_POLICY_ID:
+            _fail(
+                f"{path}.policy_id deve ser {EXPECTED_JOINT_PRODUCT_POLICY_ID!r}; "
+                f"obtido {node.get('policy_id')!r}."
+            )
         axes = node.get("required_axes")
-        if not isinstance(axes, list) or set(axes) != set(REQUIRED_JOINT_PRODUCT_AXES):
+        if (
+            not isinstance(axes, list)
+            or len(axes) != len(REQUIRED_JOINT_PRODUCT_AXES)
+            or set(axes) != set(REQUIRED_JOINT_PRODUCT_AXES)
+        ):
             _fail(
                 f"{path}.required_axes deve exigir exatamente os 3 eixos "
                 f"{list(REQUIRED_JOINT_PRODUCT_AXES)}; obtido {axes!r}."
@@ -653,6 +666,16 @@ def _validate_front_7_time_bin(front_7: dict[str, Any]) -> None:
         False,
         "fronts.front_7_telecom_time_bin_fusion.deterministic_scalable_generation",
     )
+    if front_7.get("qubit_source_classification") != "physical_photonic_qubit_source":
+        _fail(
+            "fronts.front_7_telecom_time_bin_fusion.qubit_source_classification deve ser "
+            "'physical_photonic_qubit_source'."
+        )
+    if "joint_product_gate" in front_7:
+        _fail(
+            "fronts.front_7_telecom_time_bin_fusion não deve duplicar 'joint_product_gate'; "
+            "use exclusivamente 'joint_product_report' alinhado à tríade SSOT."
+        )
 
     metrics = _require_dict(
         front_7.get("metrics"),
@@ -667,6 +690,81 @@ def _validate_front_7_time_bin(front_7: dict[str, Any]) -> None:
     _require_close(f_ghz.get("uncertainty"), 0.02, "front_7.metrics.f_ghz_max.uncertainty")
 
     _require_close(metrics.get("g_h_2_0_approx"), 0.04, "front_7.metrics.g_h_2_0_approx")
+
+    jp_report = _require_dict(
+        front_7.get("joint_product_report"),
+        "fronts.front_7_telecom_time_bin_fusion.joint_product_report",
+    )
+    validate_joint_product_triad(
+        jp_report,
+        "fronts.front_7_telecom_time_bin_fusion.joint_product_report",
+        is_policy=False,
+    )
+    jp_rate = _require_dict(
+        jp_report.get("rate_or_first_lens_brightness"),
+        "front_7.joint_product_report.rate_or_first_lens_brightness",
+    )
+    _require_close(
+        jp_rate.get("rate_hz"),
+        EXPECTED_F7_RATE_HZ,
+        "front_7.joint_product_report.rate_or_first_lens_brightness.rate_hz",
+    )
+    events = jp_rate.get("postselected_events")
+    if isinstance(events, bool) or events != EXPECTED_F7_POSTSELECTED_EVENTS:
+        _fail(
+            "front_7.joint_product_report.rate_or_first_lens_brightness.postselected_events "
+            f"deve ser {EXPECTED_F7_POSTSELECTED_EVENTS}; obtido {events!r}."
+        )
+    _require_close(
+        jp_rate.get("postselection_probability_pct"),
+        50.0,
+        "front_7.joint_product_report.rate_or_first_lens_brightness.postselection_probability_pct",
+    )
+
+    jp_fid = _require_dict(
+        jp_report.get("fidelity_or_indistinguishability"),
+        "front_7.joint_product_report.fidelity_or_indistinguishability",
+    )
+    _require_close(
+        jp_fid.get("f_swap_max"),
+        0.90,
+        "front_7.joint_product_report.fidelity_or_indistinguishability.f_swap_max",
+    )
+    _require_close(
+        jp_fid.get("f_ghz_max"),
+        0.82,
+        "front_7.joint_product_report.fidelity_or_indistinguishability.f_ghz_max",
+    )
+    _require_close(
+        jp_fid.get("hom_visibility_pct"),
+        EXPECTED_F7_HOM_VISIBILITY_PCT,
+        "front_7.joint_product_report.fidelity_or_indistinguishability.hom_visibility_pct",
+    )
+    _require_close(
+        jp_fid.get("g_h_2_0_approx"),
+        0.04,
+        "front_7.joint_product_report.fidelity_or_indistinguishability.g_h_2_0_approx",
+    )
+
+    jp_coup = _require_dict(
+        jp_report.get("coupling_efficiency_or_loss_db"),
+        "front_7.joint_product_report.coupling_efficiency_or_loss_db",
+    )
+    if jp_coup.get("regime") != EXPECTED_F7_COUPLING_REGIME:
+        _fail(
+            "front_7.joint_product_report.coupling_efficiency_or_loss_db.regime deve ser "
+            f"{EXPECTED_F7_COUPLING_REGIME!r}; obtido {jp_coup.get('regime')!r}."
+        )
+    _require_bool(
+        jp_coup.get("integrated_photonic_circuit"),
+        False,
+        "front_7.joint_product_report.coupling_efficiency_or_loss_db.integrated_photonic_circuit",
+    )
+    _require_close(
+        jp_coup.get("postselection_probability_pct"),
+        50.0,
+        "front_7.joint_product_report.coupling_efficiency_or_loss_db.postselection_probability_pct",
+    )
 
 
 def _validate_front_8_lcos_slm(front_8: dict[str, Any]) -> None:
@@ -764,6 +862,16 @@ def _validate_front_19_qd_gating(front_19: dict[str, Any]) -> None:
         False,
         "fronts.front_19_qd_optical_gating.integrated_deterministic_source",
     )
+    if front_19.get("qubit_source_classification") != "physical_photonic_qubit_source":
+        _fail(
+            "fronts.front_19_qd_optical_gating.qubit_source_classification deve ser "
+            "'physical_photonic_qubit_source'."
+        )
+    if "joint_product_gate" in front_19:
+        _fail(
+            "fronts.front_19_qd_optical_gating não deve duplicar 'joint_product_gate'; "
+            "use exclusivamente 'joint_product_report' alinhado à tríade SSOT."
+        )
 
     metrics = _require_dict(front_19.get("metrics"), "fronts.front_19_qd_optical_gating.metrics")
     _require_close(metrics.get("g2_zero_max"), 0.03, "front_19.metrics.g2_zero_max")
@@ -1641,61 +1749,25 @@ def validate_nanophotonics_devices_contract(contract: dict[str, Any]) -> None:
             "epistemic_locks.forbidden_claims deve conter "
             f"{EXPECTED_FORBIDDEN_CLAIM_F34_CPO!r} e {EXPECTED_FORBIDDEN_CLAIM_F34_PRODUCTION!r}."
         )
-    if EXPECTED_FORBIDDEN_CLAIM_JOINT_PRODUCT not in forbidden_claims:
-        _fail(
-            "epistemic_locks.forbidden_claims deve conter "
-            f"{EXPECTED_FORBIDDEN_CLAIM_JOINT_PRODUCT!r}."
-        )
     if (
-        EXPECTED_FORBIDDEN_CLAIM_JOINT_PRODUCT_SCALABLE not in forbidden_claims
+        EXPECTED_FORBIDDEN_CLAIM_JOINT_PRODUCT not in forbidden_claims
         or EXPECTED_FORBIDDEN_CLAIM_CRYO_FDTD_SOURCE not in forbidden_claims
     ):
         _fail(
             "epistemic_locks.forbidden_claims deve conter "
-            f"{EXPECTED_FORBIDDEN_CLAIM_JOINT_PRODUCT_SCALABLE!r} e "
+            f"{EXPECTED_FORBIDDEN_CLAIM_JOINT_PRODUCT!r} e "
             f"{EXPECTED_FORBIDDEN_CLAIM_CRYO_FDTD_SOURCE!r}."
         )
-
-    joint_lock = _require_dict(
-        locks.get("joint_product_lock"),
-        "epistemic_locks.joint_product_lock",
-    )
-    if joint_lock.get("applies_to_classification") != "physical_photonic_qubit_source":
+    if REDUNDANT_FORBIDDEN_CLAIM_JOINT_PRODUCT_SCALABLE in forbidden_claims:
         _fail(
-            "epistemic_locks.joint_product_lock.applies_to_classification deve ser "
-            "'physical_photonic_qubit_source'."
+            "epistemic_locks.forbidden_claims não deve duplicar "
+            f"{REDUNDANT_FORBIDDEN_CLAIM_JOINT_PRODUCT_SCALABLE!r}; mantenha "
+            f"{EXPECTED_FORBIDDEN_CLAIM_JOINT_PRODUCT!r} como SSOT."
         )
-    required_axes = joint_lock.get("required_axes")
-    if not isinstance(required_axes, list) or set(required_axes) != set(
-        EXPECTED_JOINT_PRODUCT_AXES
-    ):
+    if "joint_product_lock" in locks:
         _fail(
-            "epistemic_locks.joint_product_lock.required_axes deve conter exatamente "
-            f"{list(EXPECTED_JOINT_PRODUCT_AXES)}."
-        )
-    _require_bool(
-        joint_lock.get("simultaneous_reporting_required"),
-        True,
-        "epistemic_locks.joint_product_lock.simultaneous_reporting_required",
-    )
-    _require_bool(
-        joint_lock.get("single_axis_optimization_allowed"),
-        False,
-        "epistemic_locks.joint_product_lock.single_axis_optimization_allowed",
-    )
-    _require_bool(
-        joint_lock.get("fail_closed_on_missing_axis"),
-        True,
-        "epistemic_locks.joint_product_lock.fail_closed_on_missing_axis",
-    )
-    applicable_fronts = joint_lock.get("applicable_front_ids")
-    if (
-        not isinstance(applicable_fronts, list)
-        or set(applicable_fronts) != EXPECTED_JOINT_PRODUCT_APPLICABLE_FRONTS
-    ):
-        _fail(
-            "epistemic_locks.joint_product_lock.applicable_front_ids deve conter exatamente "
-            f"{sorted(EXPECTED_JOINT_PRODUCT_APPLICABLE_FRONTS)}."
+            "epistemic_locks.joint_product_lock é duplicação proibida; "
+            "use exclusivamente physical_qubit_source_joint_product_policy como SSOT."
         )
 
     jp_policy = _require_dict(
@@ -1804,52 +1876,6 @@ def validate_nanophotonics_devices_contract(contract: dict[str, Any]) -> None:
             "fronts.front_34_tflt_vis_nir_eoc",
         )
     )
-    for front_key in ("front_7_telecom_time_bin_fusion", "front_19_qd_optical_gating"):
-        _validate_front_joint_product_gate(
-            _require_dict(fronts.get(front_key), f"fronts.{front_key}"),
-            front_key,
-        )
-
-
-def _validate_front_joint_product_gate(front: dict[str, Any], front_key: str) -> None:
-    path = f"fronts.{front_key}"
-    if front.get("qubit_source_classification") != "physical_photonic_qubit_source":
-        _fail(f"{path}.qubit_source_classification deve ser 'physical_photonic_qubit_source'.")
-    gate = _require_dict(front.get("joint_product_gate"), f"{path}.joint_product_gate")
-    req_axes = gate.get("required_axes")
-    if not isinstance(req_axes, list) or set(req_axes) != set(EXPECTED_JOINT_PRODUCT_AXES):
-        _fail(
-            f"{path}.joint_product_gate.required_axes deve conter exatamente "
-            f"{list(EXPECTED_JOINT_PRODUCT_AXES)}."
-        )
-    axes_reported = _require_dict(
-        gate.get("axes_reported"), f"{path}.joint_product_gate.axes_reported"
-    )
-    if set(axes_reported.keys()) != set(EXPECTED_JOINT_PRODUCT_AXES):
-        _fail(
-            f"{path}.joint_product_gate.axes_reported deve declarar exatamente "
-            f"{list(EXPECTED_JOINT_PRODUCT_AXES)}."
-        )
-    for axis in EXPECTED_JOINT_PRODUCT_AXES:
-        if not isinstance(axes_reported.get(axis), bool):
-            _fail(f"{path}.joint_product_gate.axes_reported.{axis} deve ser booleano.")
-    all_reported = all(axes_reported[axis] is True for axis in EXPECTED_JOINT_PRODUCT_AXES)
-    _require_bool(
-        gate.get("single_axis_optimization_blocked"),
-        True,
-        f"{path}.joint_product_gate.single_axis_optimization_blocked",
-    )
-    if not all_reported:
-        _require_bool(
-            gate.get("joint_product_complete"),
-            False,
-            f"{path}.joint_product_gate.joint_product_complete",
-        )
-        _require_bool(
-            gate.get("promotion_blocked"),
-            True,
-            f"{path}.joint_product_gate.promotion_blocked",
-        )
 
 
 def _require_finite_axis(
@@ -1933,13 +1959,17 @@ def test_canonical_nanophotonics_devices_contract_is_valid() -> None:
 
 
 def test_contract_is_covered_by_contracts_guard_workflow() -> None:
-    """Confirma que o contrato e esta suíte estão cobertos por contracts-guard.yml."""
+    """Confirma que o contrato e esta suíte estão cobertos por contracts-guard.yml (seguro sob python3 -O)."""
     workflow_path = REPO_ROOT / ".github/workflows/contracts-guard.yml"
     workflow_text = workflow_path.read_text(encoding="utf-8")
-    assert "docs/contracts/**" in workflow_text
-    assert "test_*contract*.py" in workflow_text
-    assert Path(__file__).name.startswith("test_")
-    assert "contract" in Path(__file__).name
+    if "docs/contracts/**" not in workflow_text:
+        _fail("contracts-guard.yml deve cobrir 'docs/contracts/**'.")
+    if "test_*contract*.py" not in workflow_text:
+        _fail("contracts-guard.yml deve cobrir 'test_*contract*.py'.")
+    if not Path(__file__).name.startswith("test_"):
+        _fail(f"Nome da suíte deve iniciar com 'test_'; obtido {Path(__file__).name!r}.")
+    if "contract" not in Path(__file__).name:
+        _fail(f"Nome da suíte deve conter 'contract'; obtido {Path(__file__).name!r}.")
 
 
 def test_rejects_fem_quartz_cis_and_2d_phc_conflation() -> None:
@@ -2625,20 +2655,22 @@ def test_rejects_front_34_tflt_research_chip_to_cpo_or_production_promotion() ->
 
 
 def test_rejects_missing_joint_product_axis_or_single_axis_optimization() -> None:
-    """Teste consumidor obrigatório (Rodada 6 — Produto Conjunto Taxa x Fidelidade x Acoplamento):
+    """Teste consumidor obrigatório (Produto Conjunto SSOT Taxa x Fidelidade x Acoplamento):
     rejeita fail-closed sob `python3 -O` / `PYTHONOPTIMIZE=1` (sem depender de `assert`):
-    - travas `epistemic_locks.joint_product_lock`, `joint_product_gate` (Frentes 7 e 19) e
-      payloads de fonte de qubit físico/fotônico com eixo omitido, otimização unidimensional ou
+    - reintrodução de duplicação paralela (`epistemic_locks.joint_product_lock`,
+      `joint_product_gate` nas Frentes 7/19 ou claim redundante
+      `SINGLE_AXIS_QUBIT_SOURCE_OPTIMIZATION_AS_SCALABLE_PRODUCTION`);
+    - payloads de fonte de qubit físico/fotônico com eixo omitido, otimização unidimensional ou
       valores fora de domínio;
-    - omissão de qualquer um dos 3 eixos em `physical_qubit_source_joint_product_policy` ou no
-      `joint_product_report` da Frente 19, `single_axis_optimization_prohibited = False`,
-      promoção de micro-PL criogênica/FDTD a fonte determinística escalável integrada e
-      adulteração de métricas da Frente 19 ou referência de acoplamento da Frente 20.
+    - omissão de qualquer um dos 3 eixos ou adulteração de `policy_id` em
+      `physical_qubit_source_joint_product_policy` ou no `joint_product_report` das Frentes 7 e 19,
+      `single_axis_optimization_prohibited = False`, promoção de micro-PL criogênica/FDTD a fonte
+      determinística escalável integrada e adulteração de métricas das Frentes 7, 19 ou 20.
     """
     baseline = _load_contract()
     validate_nanophotonics_devices_contract(baseline)
 
-    # 1. Mutações no contrato: desativar travas ou omitir claim/eixo do produto conjunto
+    # 1. Mutações no contrato: desativar travas, omitir claim obrigatório ou reintroduzir duplicação SSOT
     for lock_key in (
         "qubit_source_joint_product_required",
         "single_axis_qubit_source_optimization_forbidden",
@@ -2650,7 +2682,6 @@ def test_rejects_missing_joint_product_axis_or_single_axis_optimization() -> Non
 
     for required_claim in (
         EXPECTED_FORBIDDEN_CLAIM_JOINT_PRODUCT,
-        EXPECTED_FORBIDDEN_CLAIM_JOINT_PRODUCT_SCALABLE,
         EXPECTED_FORBIDDEN_CLAIM_CRYO_FDTD_SOURCE,
     ):
         missing_claim = copy.deepcopy(baseline)
@@ -2662,41 +2693,39 @@ def test_rejects_missing_joint_product_axis_or_single_axis_optimization() -> Non
         with pytest.raises(ValueError, match="FAIL_CLOSED"):
             validate_nanophotonics_devices_contract(missing_claim)
 
-    for omitted_axis in EXPECTED_JOINT_PRODUCT_AXES:
-        missing_axis = copy.deepcopy(baseline)
-        missing_axis["epistemic_locks"]["joint_product_lock"]["required_axes"] = [
-            axis for axis in EXPECTED_JOINT_PRODUCT_AXES if axis != omitted_axis
-        ]
-        with pytest.raises(ValueError, match="FAIL_CLOSED"):
-            validate_nanophotonics_devices_contract(missing_axis)
-
-    single_axis_allowed = copy.deepcopy(baseline)
-    single_axis_allowed["epistemic_locks"]["joint_product_lock"][
-        "single_axis_optimization_allowed"
-    ] = True
+    duplicated_claim = copy.deepcopy(baseline)
+    duplicated_claim["epistemic_locks"]["forbidden_claims"].append(
+        REDUNDANT_FORBIDDEN_CLAIM_JOINT_PRODUCT_SCALABLE
+    )
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_nanophotonics_devices_contract(single_axis_allowed)
+        validate_nanophotonics_devices_contract(duplicated_claim)
 
-    # 2. Mutações nas frentes de fonte de qubit fotônico (Frentes 7 e 19)
+    duplicated_lock = copy.deepcopy(baseline)
+    duplicated_lock["epistemic_locks"]["joint_product_lock"] = {
+        "required_axes": list(EXPECTED_JOINT_PRODUCT_AXES),
+    }
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(duplicated_lock)
+
+    bad_policy_id = copy.deepcopy(baseline)
+    bad_policy_id["physical_qubit_source_joint_product_policy"]["policy_id"] = "TAMPERED-POLICY"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(bad_policy_id)
+
+    # 2. Coerência SSOT nas frentes de fonte de qubit fotônico (Frentes 7 e 19):
+    #    rejeita reintrodução de joint_product_gate paralelo ou perda de classificação
     for front_key in ("front_7_telecom_time_bin_fusion", "front_19_qd_optical_gating"):
-        promoted_incomplete = copy.deepcopy(baseline)
-        promoted_incomplete["fronts"][front_key]["joint_product_gate"]["joint_product_complete"] = (
-            True
-        )
+        reintroduced_gate = copy.deepcopy(baseline)
+        reintroduced_gate["fronts"][front_key]["joint_product_gate"] = {
+            "required_axes": list(EXPECTED_JOINT_PRODUCT_AXES),
+        }
         with pytest.raises(ValueError, match="FAIL_CLOSED"):
-            validate_nanophotonics_devices_contract(promoted_incomplete)
+            validate_nanophotonics_devices_contract(reintroduced_gate)
 
-        unblocked_promo = copy.deepcopy(baseline)
-        unblocked_promo["fronts"][front_key]["joint_product_gate"]["promotion_blocked"] = False
+        bad_classification = copy.deepcopy(baseline)
+        bad_classification["fronts"][front_key]["qubit_source_classification"] = "unclassified"
         with pytest.raises(ValueError, match="FAIL_CLOSED"):
-            validate_nanophotonics_devices_contract(unblocked_promo)
-
-        unblocked_single = copy.deepcopy(baseline)
-        unblocked_single["fronts"][front_key]["joint_product_gate"][
-            "single_axis_optimization_blocked"
-        ] = False
-        with pytest.raises(ValueError, match="FAIL_CLOSED"):
-            validate_nanophotonics_devices_contract(unblocked_single)
+            validate_nanophotonics_devices_contract(bad_classification)
 
     # 3. Validação de payload de fonte de qubit físico/fotônico:
     #    controle positivo com taxa, fidelidade e acoplamento simultâneos
@@ -2747,7 +2776,7 @@ def test_rejects_missing_joint_product_axis_or_single_axis_optimization() -> Non
         with pytest.raises(ValueError, match="FAIL_CLOSED"):
             validate_qubit_source_joint_product_payload(invalid_domain)
 
-    # 8. Omissão de cada um dos 3 eixos na política global e no relatório da Frente 19
+    # 8. Omissão de cada um dos 3 eixos na política global e nos relatórios das Frentes 7 e 19
     for omitted_axis in REQUIRED_JOINT_PRODUCT_AXES:
         policy_missing_axis = copy.deepcopy(baseline)
         policy_missing_axis["physical_qubit_source_joint_product_policy"]["required_axes"] = [
@@ -2756,14 +2785,13 @@ def test_rejects_missing_joint_product_axis_or_single_axis_optimization() -> Non
         with pytest.raises(ValueError, match="FAIL_CLOSED"):
             validate_nanophotonics_devices_contract(policy_missing_axis)
 
-        f19_missing_axis = copy.deepcopy(baseline)
-        del f19_missing_axis["fronts"]["front_19_qd_optical_gating"]["joint_product_report"][
-            omitted_axis
-        ]
-        with pytest.raises(ValueError, match="FAIL_CLOSED"):
-            validate_nanophotonics_devices_contract(f19_missing_axis)
+        for front_key in ("front_7_telecom_time_bin_fusion", "front_19_qd_optical_gating"):
+            front_missing_axis = copy.deepcopy(baseline)
+            del front_missing_axis["fronts"][front_key]["joint_product_report"][omitted_axis]
+            with pytest.raises(ValueError, match="FAIL_CLOSED"):
+                validate_nanophotonics_devices_contract(front_missing_axis)
 
-    # 9. single_axis_optimization_prohibited = False (política global, Frente 19 e Frente 20)
+    # 9. single_axis_optimization_prohibited = False (política global, Frentes 7, 19 e 20)
     policy_single_axis = copy.deepcopy(baseline)
     policy_single_axis["physical_qubit_source_joint_product_policy"][
         "single_axis_optimization_prohibited"
@@ -2771,12 +2799,13 @@ def test_rejects_missing_joint_product_axis_or_single_axis_optimization() -> Non
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_nanophotonics_devices_contract(policy_single_axis)
 
-    f19_single_axis = copy.deepcopy(baseline)
-    f19_single_axis["fronts"]["front_19_qd_optical_gating"]["joint_product_report"][
-        "single_axis_optimization_prohibited"
-    ] = False
-    with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_nanophotonics_devices_contract(f19_single_axis)
+    for front_key in ("front_7_telecom_time_bin_fusion", "front_19_qd_optical_gating"):
+        front_single_axis = copy.deepcopy(baseline)
+        front_single_axis["fronts"][front_key]["joint_product_report"][
+            "single_axis_optimization_prohibited"
+        ] = False
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_nanophotonics_devices_contract(front_single_axis)
 
     f20_single_axis = copy.deepcopy(baseline)
     f20_single_axis["fronts"]["front_20_si3n4_trident_coupler"][
@@ -2785,7 +2814,7 @@ def test_rejects_missing_joint_product_axis_or_single_axis_optimization() -> Non
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_nanophotonics_devices_contract(f20_single_axis)
 
-    # 10. Promoção de micro-PL criogênica ou FDTD a fonte determinística escalável integrada
+    # 10. Promoção de micro-PL criogênica/pós-seleção ou FDTD a fonte determinística escalável integrada
     policy_promo = copy.deepcopy(baseline)
     policy_promo["physical_qubit_source_joint_product_policy"][
         "fdtd_or_cryogenic_micro_pl_is_not_scalable_integrated_source"
@@ -2793,28 +2822,36 @@ def test_rejects_missing_joint_product_axis_or_single_axis_optimization() -> Non
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_nanophotonics_devices_contract(policy_promo)
 
-    f19_promo_lock = copy.deepcopy(baseline)
-    f19_promo_lock["fronts"]["front_19_qd_optical_gating"]["joint_product_report"][
-        "fdtd_or_cryogenic_micro_pl_is_not_scalable_integrated_source"
-    ] = False
-    with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_nanophotonics_devices_contract(f19_promo_lock)
+    for front_key in ("front_7_telecom_time_bin_fusion", "front_19_qd_optical_gating"):
+        front_promo_lock = copy.deepcopy(baseline)
+        front_promo_lock["fronts"][front_key]["joint_product_report"][
+            "fdtd_or_cryogenic_micro_pl_is_not_scalable_integrated_source"
+        ] = False
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_nanophotonics_devices_contract(front_promo_lock)
 
-    f19_scalable = copy.deepcopy(baseline)
-    f19_scalable["fronts"]["front_19_qd_optical_gating"]["joint_product_report"][
-        "scalable_integrated_source_claimed"
-    ] = True
-    with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_nanophotonics_devices_contract(f19_scalable)
+        front_scalable = copy.deepcopy(baseline)
+        front_scalable["fronts"][front_key]["joint_product_report"][
+            "scalable_integrated_source_claimed"
+        ] = True
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_nanophotonics_devices_contract(front_scalable)
 
-    f19_integrated_pic = copy.deepcopy(baseline)
-    f19_integrated_pic["fronts"]["front_19_qd_optical_gating"]["joint_product_report"][
-        "coupling_efficiency_or_loss_db"
-    ]["integrated_photonic_circuit"] = True
-    with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_nanophotonics_devices_contract(f19_integrated_pic)
+        front_integrated_pic = copy.deepcopy(baseline)
+        front_integrated_pic["fronts"][front_key]["joint_product_report"][
+            "coupling_efficiency_or_loss_db"
+        ]["integrated_photonic_circuit"] = True
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_nanophotonics_devices_contract(front_integrated_pic)
 
-    # 11. Adulteração de métricas da Frente 19 ou referência de acoplamento da Frente 20
+    # 11. Adulteração de métricas das Frentes 7, 19 ou referência de acoplamento da Frente 20
+    f7_bad_rate = copy.deepcopy(baseline)
+    f7_bad_rate["fronts"]["front_7_telecom_time_bin_fusion"]["joint_product_report"][
+        "rate_or_first_lens_brightness"
+    ]["rate_hz"] = 1.0e6
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_nanophotonics_devices_contract(f7_bad_rate)
+
     f19_bad_brightness = copy.deepcopy(baseline)
     f19_bad_brightness["fronts"]["front_19_qd_optical_gating"]["metrics"][
         "first_lens_brightness_pct_max"

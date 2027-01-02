@@ -618,7 +618,8 @@ fn s8_agi_contract_enforces_fail_closed_epistemic_actiongate_modelregistry_and_j
         evaluate_action_gate_dispatch, evaluate_agi_epistemic_status,
         evaluate_model_registry_action, validate_agi_jcs_payload, ActionGateDispatchRequest,
         ActionGateDispatchVerdict, AgiEpistemicStatus, ModelRegistryActionRequest,
-        ModelRegistryOperation, TelemetryEvaluation, UsfAgiJcsExportPayload, UsfAgiModalKind,
+        ModelRegistryOperation, OperationalProfile, TelemetryEvaluation, UsfAgiJcsExportPayload,
+        UsfAgiModalKind, UsfAgiTuiSnapshot,
         UsfAgiSubView, UsfTuiFilter, CANONICAL_AGI_ITEMS, DEFAULT_MAX_CALIBRATION_ECE_BP,
         USF_AGI_JCS_EXPORT_SCHEMA_V1, USF_JCS_CANONICALIZATION_ID,
     };
@@ -823,8 +824,8 @@ fn s8_agi_contract_enforces_fail_closed_epistemic_actiongate_modelregistry_and_j
     assert!(resolve_ok.allowed);
     assert_eq!(resolve_ok.status_code, "RESOLVED_READ_ONLY");
 
-    // 5. Validação fail-closed do payload JCS AGI preserva os 4 portões normativos
-    let valid_payload = UsfAgiJcsExportPayload {
+    // 5. Validação fail-closed do payload JCS AGI preserva os 4 portões normativos e operational_profile
+    let valid_payload: UsfAgiTuiSnapshot = UsfAgiJcsExportPayload {
         schema_version: USF_AGI_JCS_EXPORT_SCHEMA_V1.to_string(),
         canonicalization: USF_JCS_CANONICALIZATION_ID.to_string(),
         authority_notice: USF_UI_AUTHORITY_NOTICE.to_string(),
@@ -834,6 +835,7 @@ fn s8_agi_contract_enforces_fail_closed_epistemic_actiongate_modelregistry_and_j
         rc4_provenance_gate: USF_RC4_PROVENANCE_GATE.to_string(),
         active_agi_subview: UsfAgiSubView::CognitionMemory,
         epistemic_status: AgiEpistemicStatus::Verified,
+        operational_profile: OperationalProfile::LocalOnline,
         telemetry_status: TelemetryFreshnessStatus::Verified,
         telemetry_jcs_sha256: Some(live_snap.jcs_sha256),
         filter: UsfTuiFilter::new(),
@@ -841,6 +843,10 @@ fn s8_agi_contract_enforces_fail_closed_epistemic_actiongate_modelregistry_and_j
         filtered_items: vec![CANONICAL_AGI_ITEMS[0].to_snapshot()],
     };
     assert!(validate_agi_jcs_payload(&valid_payload).is_ok());
+    assert_eq!(
+        serde_json::to_string(&OperationalProfile::ALL).expect("serialize OperationalProfile::ALL"),
+        r#"["LOCAL_ONLINE","LOCAL_OFFLINE","DISTRIBUTED_CONNECTED","DEGRADED","RECOVERY"]"#
+    );
 
     let mut tampered = valid_payload.clone();
     tampered.rc4_provenance_gate = "ORIGINAL_RC4_SOURCE_127ED848 = RECOVERED".to_string();

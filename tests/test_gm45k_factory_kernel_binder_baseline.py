@@ -730,6 +730,132 @@ def test_gm45k_readonly_validator_rejects_schema_tampering_and_phase1_lock_drift
     assert any("GM-I05" in err for err in json.loads(proc_lock.stdout)["errors"])
 
 
+def test_gm45k_readonly_validator_rejects_duplicate_json_keys_and_non_ascii_control_commands(
+    tmp_path: Path,
+) -> None:
+    """Teste consumidor fail-closed: rejeita chaves JSON duplicadas, NaN/Infinity/-Infinity, controle/não-ASCII e quebra de linha final."""
+    base = _make_valid_gm45k_readonly_bundle(full_closure=False)
+
+    # 1. Chaves JSON duplicadas (ex.: bootloader_state.unlocked duplicada) devem falhar fechado
+    raw_valid = json.dumps(base)
+    raw_dup_key = raw_valid.replace(
+        '"unlocked": "no"',
+        '"unlocked": "yes", "unlocked": "no"',
+        1,
+    )
+    assert raw_dup_key != raw_valid
+    dup_key_path = tmp_path / "duplicate_json_keys.json"
+    dup_key_path.write_text(raw_dup_key, encoding="utf-8")
+
+    proc_dup = _run_gm45k_validator_cli(dup_key_path, repo_root=REPO_ROOT)
+    assert proc_dup.returncode == 1, proc_dup.stdout + proc_dup.stderr
+    report_dup = json.loads(proc_dup.stdout)
+    assert report_dup["valid"] is False
+    assert any("duplicada" in err for err in report_dup["errors"])
+    assert all(
+        report_dup["gm_close_status"][f"GM-CLOSE-0{i}"]["status"] == "BLOCKED" for i in range(1, 5)
+    )
+
+    # 2. Constantes numéricas não finitas (NaN / Infinity / -Infinity) devem falhar fechado
+    for idx, non_finite_token in enumerate(("NaN", "Infinity", "-Infinity")):
+        raw_non_finite = raw_valid.replace('"37"', non_finite_token, 1)
+        assert raw_non_finite != raw_valid
+        nf_path = tmp_path / f"non_finite_{idx}.json"
+        nf_path.write_text(raw_non_finite, encoding="utf-8")
+
+        proc_nf = _run_gm45k_validator_cli(nf_path, repo_root=REPO_ROOT)
+        assert proc_nf.returncode == 1, (
+            f"esperada rejeição fail-closed para constante JSON {non_finite_token}"
+        )
+        report_nf = json.loads(proc_nf.stdout)
+        assert report_nf["valid"] is False
+        assert any("não finita" in err for err in report_nf["errors"])
+        assert all(
+            report_nf["gm_close_status"][f"GM-CLOSE-0{i}"]["status"] == "BLOCKED"
+            for i in range(1, 5)
+        )
+
+    # 3. Caracteres de controle (VTAB/FF/TAB/NUL/DEL) e Unicode não-ASCII (NBSP/U+2000/ZWSP) em commands_executed
+    obfuscated_commands = (
+        "adb\u00a0devices -l",  # NBSP (U+00A0)
+        "adb\x0bshell uname -a",  # VTAB (0x0B)
+        "adb\x0cshell uname -a",  # FF (0x0C)
+        "adb\u2000shell uname -a",  # EN QUAD (U+2000)
+        "adb\tshell uname -a",  # TAB (0x09)
+        "adb\x00shell uname -a",  # NUL (0x00)
+        "adb\x7fshell uname -a",  # DEL (0x7F)
+        "adb shell uname -a\u200b",  # ZERO WIDTH SPACE (U+200B)
+    )
+    for idx, bad_cmd in enumerate(obfuscated_commands):
+        bad_payload = copy.deepcopy(base)
+        bad_payload["commands_executed"].append(bad_cmd)
+        bad_path = tmp_path / f"control_or_non_ascii_cmd_{idx}.json"
+        bad_path.write_text(json.dumps(bad_payload, ensure_ascii=False), encoding="utf-8")
+
+        proc_bad = _run_gm45k_validator_cli(bad_path, repo_root=REPO_ROOT)
+        assert proc_bad.returncode == 1, f"esperada rejeição fail-closed para comando {bad_cmd!r}"
+        report_bad = json.loads(proc_bad.stdout)
+        assert report_bad["valid"] is False
+        assert any(
+            "GM-I04" in err and "controle ou Unicode não-ASCII" in err
+            for err in report_bad["errors"]
+        )
+        assert all(
+            report_bad["gm_close_status"][f"GM-CLOSE-0{i}"]["status"] == "BLOCKED"
+            for i in range(1, 5)
+        )
+
+    # 4. Quebra de linha final em digest/commit bloqueada por âncora \A...\Z com re.ASCII
+    trailing_nl_payload = copy.deepcopy(base)
+    trailing_nl_payload["digests_sha256"]["proc_version.txt"] = ("4" * 64) + "\n"
+    trailing_nl_path = tmp_path / "trailing_nl_digest.json"
+    trailing_nl_path.write_text(json.dumps(trailing_nl_payload), encoding="utf-8")
+
+    proc_nl = _run_gm45k_validator_cli(trailing_nl_path, repo_root=REPO_ROOT)
+    assert proc_nl.returncode == 1, proc_nl.stdout + proc_nl.stderr
+    assert json.loads(proc_nl.stdout)["valid"] is False
+
+
+def test_gm45k_readonly_validator_rejects_trailing_newlines_in_physical_fields(
+    tmp_path: Path,
+) -> None:
+    """Teste consumidor fail-closed: rejeita \\n e \\r finais em ro.product.device, uname_a e demais campos físicos."""
+    base = _make_valid_gm45k_readonly_bundle(full_closure=False)
+    physical_fields: tuple[tuple[str, str], ...] = (
+        ("device_identity", "ro.product.device"),
+        ("device_identity", "ro.boot.hardware.revision"),
+        ("device_identity", "ro.build.fingerprint"),
+        ("device_identity", "ro.build.version.release"),
+        ("device_identity", "ro.build.version.sdk"),
+        ("kernel_evidence", "uname_a"),
+        ("kernel_evidence", "proc_version"),
+        ("kernel_evidence", "kmi_branch_observed"),
+    )
+
+    for section_name, field_name in physical_fields:
+        for suffix_label, suffix in (("lf", "\n"), ("cr", "\r")):
+            mutated = copy.deepcopy(base)
+            mutated[section_name][field_name] = f"{mutated[section_name][field_name]}{suffix}"
+            bundle_path = tmp_path / f"gm45k_{section_name}_{field_name}_{suffix_label}.json"
+            bundle_path.write_text(json.dumps(mutated), encoding="utf-8")
+
+            proc = _run_gm45k_validator_cli(bundle_path, repo_root=REPO_ROOT)
+            assert proc.returncode == 1, (
+                f"FAIL_CLOSED: {section_name}.{field_name} com {suffix!r} final deveria ser rejeitado "
+                f"(rc={proc.returncode}): stdout={proc.stdout!r} stderr={proc.stderr!r}"
+            )
+            report = json.loads(proc.stdout)
+            assert report["valid"] is False
+            assert any(
+                f"{section_name}.{field_name}" in err and "quebras de linha" in err
+                for err in report["errors"]
+            ), f"erro esperado ausente para {section_name}.{field_name}: {report['errors']!r}"
+            assert all(
+                report["gm_close_status"][f"GM-CLOSE-0{i}"]["status"] == "BLOCKED"
+                for i in range(1, 5)
+            )
+
+
 def test_gm45k_readonly_validator_cli_self_test_under_python_optimized(tmp_path: Path) -> None:
     """Executa `python3 -O scripts/verify_gm45k_readonly_inventory.py --self-test --json` via subprocess."""
     cmd = [
@@ -760,6 +886,9 @@ def test_gm45k_readonly_validator_cli_self_test_under_python_optimized(tmp_path:
         "reject_forbidden_fastboot_flashing_unlock",
         "reject_forbidden_fastboot_flash",
         "reject_undue_kmi_android17_deduction_gm_i02",
+        "reject_duplicate_json_key_and_non_finite_constant",
+        "reject_control_and_non_ascii_whitespace_commands",
+        "reject_trailing_newline_in_device_and_kernel_fields",
     )
     for vector_name in expected_vectors:
         assert vector_name in checks_by_name, (

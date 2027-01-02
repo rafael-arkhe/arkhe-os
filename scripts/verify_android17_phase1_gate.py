@@ -184,9 +184,9 @@ FORBIDDEN_SOC_OR_GKI_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("referência a malibu", re.compile(r"\bmalibu\b", re.IGNORECASE)),
 )
 
-SHA1_HEX_RE = re.compile(r"^[0-9a-fA-F]{40}$")
-SHA256_HEX_RE = re.compile(r"^[0-9a-fA-F]{64}$")
-SHA256SUM_LINE_RE = re.compile(r"^([0-9a-fA-F]{64})(?:\s+\*?(.+))?$")
+SHA1_HEX_RE = re.compile(r"\A[0-9a-fA-F]{40}\Z", re.ASCII)
+SHA256_HEX_RE = re.compile(r"\A[0-9a-fA-F]{64}\Z", re.ASCII)
+SHA256SUM_LINE_RE = re.compile(r"\A([0-9a-fA-F]{64})(?:\s+\*?(.+))?\Z", re.ASCII)
 
 
 class Phase1GateError(ValueError):

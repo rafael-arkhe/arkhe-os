@@ -122,6 +122,7 @@ O schema fechado `docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json` (JSO
 2. **Bloqueio de Auto-Atestação no Gate `G12`:** a promoção para `VERIFIED_IN_SCOPE`, `HOMOLOGATION_ESTABLISHED` ou `FREEZE_AUTHORIZED` exige `independent_verification.self_attestation_allowed = false`, `independent_verification.independent_verifier_required = true`, `independent_verification.g12_identity_separation_verified = true`, `independent_verification.reproduction_status = INDEPENDENTLY_REPRODUCED` e verificação semântica estrita `verifier_identity != executor_identity`.
 3. **Preservação de `PREF/PEI`:** todos os relatórios devem manter `pref_pei_is_cryptographic_proof = false`, `pref_pei_is_formal_non_leakage_guarantee = false` e `pref_pei_disclaimer = "PREF/PEI != prova criptográfica ou garantia formal de não-vazamento"`.
 4. **Rejeição Explícita sem Falhas Silenciosas:** todo veredito `REJECTED_FAIL_CLOSED` exige `violation_codes` não vazio; vereditos aprovados exigem `violation_codes` vazio.
+5. **Rejeição de Quebras de Linha (`\n`/`\r`) em Identificadores e Digests:** `report_id`, `independent_verification.executor_identity`, `independent_verification.verifier_identity`, `report_digest`, `evidence_bundle_sha256` e demais digests `sha256:` devem ser strings estritamente em linha única; qualquer `\n` (LF) ou `\r` (CR), inclusive `\n` final, é rejeitado de forma *fail-closed* pelos verificadores (`\Z` em vez de `$`).
 
 ---
 

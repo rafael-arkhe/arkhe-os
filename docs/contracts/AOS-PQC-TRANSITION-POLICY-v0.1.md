@@ -90,6 +90,8 @@ O schema fechado `docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json` (JS
 | `ED25519_LEGACY_PROVENANCE_POST_CUTOFF_INVALID` | `legacy_provenance.origin_signed_date >= 2028-01-01` (não comprova assinatura pré-corte). |
 | `UNKNOWN_FIELD_REJECTED` | Presença de campo desconhecido rejeitado por `additionalProperties: false` na raiz ou em qualquer subobjeto fechado do schema. |
 
+**Regra de Linha Única e Rejeição de `\n`/`\r` (*Fail-Closed*):** os campos `policy_digest`, `signature_evaluation.evaluated_date`, `signature_evaluation.legacy_provenance.provenance_id`, `signature_evaluation.legacy_provenance.origin_signed_date` e `signature_evaluation.legacy_provenance.artifact_digest` devem ser strings estritamente em linha única; qualquer caractere de quebra de linha (`\n` / LF ou `\r` / CR), inclusive `\n` final, é rejeitado de forma *fail-closed* pelos verificadores (`\Z` em vez de `$`).
+
 ---
 
 ## 6. Guarda Executável Consumidora (*Fail-Closed*)

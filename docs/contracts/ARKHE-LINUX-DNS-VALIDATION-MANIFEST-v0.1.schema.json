@@ -145,6 +145,8 @@
             "properties": {
               "image_sha256": {
                 "type": "string",
+                "minLength": 64,
+                "maxLength": 64,
                 "pattern": "^[0-9a-f]{64}$"
               },
               "image_signature_status": {
@@ -317,6 +319,8 @@
             "properties": {
               "image_sha256": {
                 "type": "string",
+                "minLength": 64,
+                "maxLength": 64,
                 "pattern": "^[0-9a-f]{64}$"
               },
               "image_signature_status": {
@@ -365,6 +369,8 @@
         },
         "sha256": {
           "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
           "pattern": "^[0-9a-f]{64}$",
           "description": "Digest SHA-256 calculado sobre o conteúdo final redigido do artefato."
         },

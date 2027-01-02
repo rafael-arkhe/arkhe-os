@@ -2830,10 +2830,28 @@ def test_juno_wss_rejects_strict_json_f01_violations_fail_closed(
             f"obtido {exc_info.value.error_code!r}"
         )
 
+    with pytest.raises(LayerCRejectionError) as exc_custom:
+        loads_strict_json_object(
+            raw_payload,
+            invariant_id="WSS-INT-I01",
+            source_label=f"{case_name}.json",
+            error_code="ERR_TEST_F01_OVERRIDE",
+        )
+    if exc_custom.value.error_code != "ERR_TEST_F01_OVERRIDE":
+        raise AssertionError(
+            f"{case_name} (override): esperado 'ERR_TEST_F01_OVERRIDE', "
+            f"obtido {exc_custom.value.error_code!r}"
+        )
+
     vectors_file = tmp_path / f"aos-cp-vectors-f01-{case_name}.json"
     vectors_file.write_text(raw_payload, encoding="utf-8")
     with pytest.raises(LayerCRejectionError) as vec_exc:
         load_canonical_aos_cp_vectors(vectors_path=vectors_file)
+    if vec_exc.value.invariant_id != "WSS-INT-I01":
+        raise AssertionError(
+            f"{case_name} (vectors): invariant_id esperado 'WSS-INT-I01', "
+            f"obtido {vec_exc.value.invariant_id!r}"
+        )
     if vec_exc.value.error_code != expected_error_code:
         raise AssertionError(
             f"{case_name} (vectors): esperado {expected_error_code!r}, "
@@ -2844,6 +2862,11 @@ def test_juno_wss_rejects_strict_json_f01_violations_fail_closed(
     registry_file.write_text(raw_payload, encoding="utf-8")
     with pytest.raises(LayerCRejectionError) as reg_exc:
         run_self_test(registry_path=registry_file)
+    if reg_exc.value.invariant_id != "WSS-I07":
+        raise AssertionError(
+            f"{case_name} (registry): invariant_id esperado 'WSS-I07', "
+            f"obtido {reg_exc.value.invariant_id!r}"
+        )
     if reg_exc.value.error_code != expected_error_code:
         raise AssertionError(
             f"{case_name} (registry): esperado {expected_error_code!r}, "

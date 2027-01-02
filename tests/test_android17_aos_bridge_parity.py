@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from jsonschema import Draft202012Validator
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MAPPING_REL_PATH = Path("docs/contracts/android17-aos-bridge-mapping-v0.1.json")
@@ -1676,3 +1677,441 @@ def test_spt_txn_cli_verifier_rejects_newlines_and_trailing_newline_all_zero_byp
                 f"vetor negativo {expected_vector} falhou em --self-test: "
                 f"{vectors_by_name[expected_vector]!r}"
             )
+
+
+def test_spt_txn_rejects_self_delegation_and_c0_controls(tmp_path: Path) -> None:
+    """Teste consumidor fail-closed (compatível com python3 -O): rejeita auto-delegação, delegable+max_depth=0 e controles C0."""
+    script_path = REPO_ROOT / "scripts/verify_android17_spt_txn_and_bridge.py"
+    if not script_path.is_file():
+        raise AssertionError(f"FAIL_CLOSED: verificador CLI ausente: {script_path}")
+
+    base_payload: dict[str, Any] = {
+        "schema_version": "aos.android17.spt-txn.issuance.v0.1",
+        "contract_id": "ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1",
+        "immutable_contract_refs": {
+            "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+            "pqc_transition_policy": (
+                "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+            ),
+        },
+        "spt_txn_id": "spt-txn-deleg-c0-probe-001",
+        "representation_mode": "SIGNED_SELF_CONTAINED_WITH_SYNC_REVOCATION",
+        "decision": "ALLOW",
+        "denial_reason": None,
+        "bound_principal_id": "arkhe:android17:u0:app10142",
+        "capability_id": "cap-android17-deleg-c0-probe-001",
+        "issuer_id": "arkhe:p2:capability-authority:android17",
+        "policy_version": "policy-android17-2026.01",
+        "authority_scope": {
+            "resource_scope": "service:arkhe.telemetry/readout",
+            "permitted_actions": ["read_status"],
+            "scope_validation_profile_id": "aos-scope-profile-android17",
+            "scope_validation_profile_version": "0.1.0",
+        },
+        "arguments_digest": f"sha256:{'a' * 64}",
+        "nonce": "0123456789abcdef0123456789abcdef",
+        "process_start_identity": {
+            "pid": 4242,
+            "start_time_ns": 1_000_000_000,
+            "boot_id": "boot-00000000-0000-4000-8000-000000000001",
+        },
+        "issued_at_monotonic_ns": 10_000_000_000,
+        "monotonic_deadline_ns": 10_060_000_000,
+        "ttl_ns": 60_000_000,
+        "max_uses": 1,
+        "atomic_reservation_required": True,
+        "delegable": False,
+        "parent_capability_id": None,
+        "delegation_depth": 0,
+        "max_delegation_depth": 2,
+        "revocation_binding": {
+            "revocation_handle": "rev:android17:cap-android17-deleg-c0-probe-001",
+            "revocation_epoch": 1,
+            "revocation_check_mode": "SYNCHRONOUS_AUTHORITATIVE",
+            "cache_override_permitted": False,
+            "fail_closed_result_code": "AUTHORIZATION_INDETERMINATE",
+        },
+        "approval_reference": None,
+        "opaque_handle_ref": None,
+        "binding_proof": {
+            "algorithm": "EdDSA",
+            "key_id": "arkhe-p2-ed25519-k1",
+            "value": "cose-sign1-ed25519-probe",
+        },
+    }
+
+    cases: list[tuple[str, dict[str, Any], str, str]] = []
+
+    # 1. Ciclo de auto-delegação (parent_capability_id == capability_id)
+    self_deleg = copy.deepcopy(base_payload)
+    self_deleg["delegable"] = True
+    self_deleg["delegation_depth"] = 1
+    self_deleg["max_delegation_depth"] = 2
+    self_deleg["parent_capability_id"] = self_deleg["capability_id"]
+    cases.append(
+        (
+            "self_delegation_cycle",
+            self_deleg,
+            "AND_SPT_DELEGATION_DEPTH_EXCEEDED",
+            "/parent_capability_id",
+        )
+    )
+
+    # 2. Contradição delegable=True com max_delegation_depth=0
+    deleg_zero = copy.deepcopy(base_payload)
+    deleg_zero["delegable"] = True
+    deleg_zero["delegation_depth"] = 0
+    deleg_zero["max_delegation_depth"] = 0
+    deleg_zero["parent_capability_id"] = None
+    cases.append(
+        (
+            "delegable_with_zero_max_depth",
+            deleg_zero,
+            "AND_SPT_DELEGATION_DEPTH_EXCEEDED",
+            "/max_delegation_depth",
+        )
+    )
+
+    # 3. Controles C0 (\x00, \x1b, \t, \x7f) nos 14 campos escalares textuais do payload SPT-Txn
+    c0_root_cases = (
+        ("spt_txn_id_nul", "spt_txn_id", "spt-txn-deleg-c0-probe-001\x00"),
+        ("bound_principal_esc", "bound_principal_id", "arkhe:android17:u0:app10142\x1b"),
+        ("capability_id_tab", "capability_id", "cap-android17\tdeleg-c0-probe-001"),
+        ("issuer_id_del", "issuer_id", "arkhe:p2:capability-authority:android17\x7f"),
+        ("policy_version_nul", "policy_version", "policy-android17-2026.01\x00"),
+        ("arguments_digest_nul", "arguments_digest", f"sha256:{'a' * 64}\x00"),
+        ("nonce_esc", "nonce", "0123456789abcdef0123456789abcdef\x1b"),
+    )
+    for case_name, field_name, bad_value in c0_root_cases:
+        mutated = copy.deepcopy(base_payload)
+        mutated[field_name] = bad_value
+        cases.append((case_name, mutated, "AND_SPT_SCHEMA_ERROR", f"/{field_name}"))
+
+    nested_c0_targets: tuple[tuple[str, tuple[Any, ...], str, str], ...] = (
+        (
+            "resource_scope_nul",
+            ("authority_scope", "resource_scope"),
+            "service:arkhe.telemetry/readout\x00",
+            "/authority_scope/resource_scope",
+        ),
+        (
+            "permitted_actions_tab",
+            ("authority_scope", "permitted_actions", 0),
+            "read_status\t",
+            "/authority_scope/permitted_actions/0",
+        ),
+        (
+            "scope_profile_id_esc",
+            ("authority_scope", "scope_validation_profile_id"),
+            "aos-scope-profile-android17\x1b",
+            "/authority_scope/scope_validation_profile_id",
+        ),
+        (
+            "scope_profile_ver_del",
+            ("authority_scope", "scope_validation_profile_version"),
+            "0.1.0\x7f",
+            "/authority_scope/scope_validation_profile_version",
+        ),
+        (
+            "boot_id_nul",
+            ("process_start_identity", "boot_id"),
+            "boot-00000000-0000-4000-8000-000000000001\x00",
+            "/process_start_identity/boot_id",
+        ),
+        (
+            "revocation_handle_esc",
+            ("revocation_binding", "revocation_handle"),
+            "rev:android17:cap-android17-deleg-c0-probe-001\x1b",
+            "/revocation_binding/revocation_handle",
+        ),
+        (
+            "binding_proof_key_tab",
+            ("binding_proof", "key_id"),
+            "arkhe-p2-ed25519-k1\t",
+            "/binding_proof/key_id",
+        ),
+        (
+            "binding_proof_val_nul",
+            ("binding_proof", "value"),
+            "cose-sign1-ed25519-probe\x00",
+            "/binding_proof/value",
+        ),
+    )
+    for case_name, key_path, bad_value, expected_pointer in nested_c0_targets:
+        mutated = copy.deepcopy(base_payload)
+        cursor: Any = mutated
+        for step in key_path[:-1]:
+            cursor = cursor[step]
+        cursor[key_path[-1]] = bad_value
+        cases.append((case_name, mutated, "AND_SPT_SCHEMA_ERROR", expected_pointer))
+
+    for case_name, mutated_payload, expected_code, expected_path in cases:
+        payload_path = tmp_path / f"spt_c0_{case_name}.json"
+        payload_path.write_text(json.dumps(mutated_payload), encoding="utf-8")
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-O",
+                str(script_path),
+                "--payload",
+                str(payload_path),
+                "--evaluation-date",
+                "2027-12-31",
+                "--json",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode != 1:
+            raise AssertionError(
+                f"FAIL_CLOSED: caso {case_name} deveria falhar fechado (rc={proc.returncode}): "
+                f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
+            )
+        report = json.loads(proc.stdout)
+        if report.get("passed") is not False:
+            raise AssertionError(
+                f"FAIL_CLOSED: caso {case_name} deveria emitir passed=False: {report!r}"
+            )
+        if report.get("python_optimize") is not True:
+            raise AssertionError(
+                f"FAIL_CLOSED: caso {case_name} deve rodar sob python3 -O: {report!r}"
+            )
+        if not any(
+            v.get("code") == expected_code and v.get("path") == expected_path
+            for v in report.get("violations", [])
+        ):
+            raise AssertionError(
+                f"violação {expected_code} esperada em {expected_path} ausente para "
+                f"{case_name}: {report.get('violations')!r}"
+            )
+
+    # Verifica que --self-test --json sob python3 -O inclui e aprova os 3 novos vetores negativos
+    self_test_proc = subprocess.run(
+        [sys.executable, "-O", str(script_path), "--self-test", "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if self_test_proc.returncode != 0:
+        raise AssertionError(self_test_proc.stdout + self_test_proc.stderr)
+    self_test_report = json.loads(self_test_proc.stdout)
+    if self_test_report.get("passed") is not True:
+        raise AssertionError(f"FAIL_CLOSED: --self-test deveria passar: {self_test_report!r}")
+    vectors_by_name = {
+        vec["name"]: vec for vec in self_test_report.get("self_test_summary", {}).get("vectors", [])
+    }
+    for expected_vector in (
+        "negative_self_delegation_cycle",
+        "negative_delegable_with_zero_max_depth",
+        "negative_c0_control_char_in_scalar",
+    ):
+        if expected_vector not in vectors_by_name:
+            raise AssertionError(
+                f"vetor negativo esperado ausente em --self-test: {expected_vector}"
+            )
+        if vectors_by_name[expected_vector].get("passed") is not True:
+            raise AssertionError(
+                f"vetor negativo {expected_vector} falhou em --self-test: "
+                f"{vectors_by_name[expected_vector]!r}"
+            )
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r"])
+def test_spt_txn_schema_direct_validator_rejects_trailing_newlines(suffix: str) -> None:
+    """Teste consumidor direto Draft202012Validator: rejeita trailing \\n/\\r em todos os patterns endurecidos do SPT-Txn."""
+    schema = load_spt_txn_issuance_schema(REPO_ROOT)
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema)
+
+    base_payload: dict[str, Any] = {
+        "schema_version": "aos.android17.spt-txn.issuance.v0.1",
+        "contract_id": "ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1",
+        "immutable_contract_refs": {
+            "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+            "pqc_transition_policy": (
+                "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+            ),
+        },
+        "spt_txn_id": "spt-txn-direct-schema-probe-001",
+        "representation_mode": "SIGNED_SELF_CONTAINED_WITH_SYNC_REVOCATION",
+        "decision": "ALLOW",
+        "denial_reason": None,
+        "bound_principal_id": "arkhe:android17:u0:app10142",
+        "capability_id": "cap-android17-direct-schema-probe-001",
+        "issuer_id": "arkhe:p2:capability-authority:android17",
+        "policy_version": "policy-android17-2026.01",
+        "authority_scope": {
+            "resource_scope": "service:arkhe.telemetry/readout",
+            "permitted_actions": ["read_status"],
+            "scope_validation_profile_id": "aos-scope-profile-android17",
+            "scope_validation_profile_version": "0.1.0",
+        },
+        "arguments_digest": f"sha256:{'a' * 64}",
+        "nonce": "0123456789abcdef0123456789abcdef",
+        "process_start_identity": {
+            "pid": 4242,
+            "start_time_ns": 1_000_000_000,
+            "boot_id": "boot-00000000-0000-4000-8000-000000000001",
+        },
+        "issued_at_monotonic_ns": 10_000_000_000,
+        "monotonic_deadline_ns": 10_060_000_000,
+        "ttl_ns": 60_000_000,
+        "max_uses": 1,
+        "atomic_reservation_required": True,
+        "delegable": False,
+        "parent_capability_id": None,
+        "delegation_depth": 0,
+        "max_delegation_depth": 2,
+        "revocation_binding": {
+            "revocation_handle": "rev:android17:cap-android17-direct-schema-probe-001",
+            "revocation_epoch": 1,
+            "revocation_check_mode": "SYNCHRONOUS_AUTHORITATIVE",
+            "cache_override_permitted": False,
+            "fail_closed_result_code": "AUTHORIZATION_INDETERMINATE",
+        },
+        "approval_reference": None,
+        "opaque_handle_ref": None,
+        "binding_proof": {
+            "algorithm": "EdDSA",
+            "key_id": "arkhe-p2-ed25519-k1",
+            "value": "cose-sign1-ed25519-probe",
+            "pqc_transition_compliance": {
+                "policy_id": "AOS-PQC-TRANSITION-POLICY-v0.1",
+                "policy_schema_id": (
+                    "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+                ),
+                "cutoff_date": "2028-01-01",
+                "ed25519_deprecated_until": "2027-12-31",
+                "target_c14n_profile": "HYBRID_ED25519_ML_DSA_65",
+            },
+        },
+    }
+    base_errors = list(validator.iter_errors(base_payload))
+    if base_errors:
+        raise AssertionError(f"Payload canônico válido falhou no schema SPT-Txn: {base_errors!r}")
+
+    cases: list[tuple[str, dict[str, Any]]] = []
+
+    bad_digest = copy.deepcopy(base_payload)
+    bad_digest["arguments_digest"] += suffix
+    cases.append(("arguments_digest", bad_digest))
+
+    bad_nonce = copy.deepcopy(base_payload)
+    bad_nonce["nonce"] += suffix
+    cases.append(("nonce", bad_nonce))
+
+    bad_opaque = copy.deepcopy(base_payload)
+    bad_opaque["representation_mode"] = "OPAQUE_AUTHORITY_HANDLE"
+    bad_opaque["binding_proof"] = None
+    bad_opaque["opaque_handle_ref"] = f"spt-opaque:{'b' * 32}{suffix}"
+    cases.append(("opaque_handle_ref", bad_opaque))
+
+    bad_resource_scope = copy.deepcopy(base_payload)
+    bad_resource_scope["authority_scope"]["resource_scope"] += suffix
+    cases.append(("authority_scope.resource_scope", bad_resource_scope))
+
+    bad_action_scope = copy.deepcopy(base_payload)
+    bad_action_scope["authority_scope"]["permitted_actions"] = [f"read_status{suffix}"]
+    cases.append(("authority_scope.permitted_actions[0]", bad_action_scope))
+
+    bad_cutoff = copy.deepcopy(base_payload)
+    bad_cutoff["binding_proof"]["pqc_transition_compliance"]["cutoff_date"] += suffix
+    cases.append(("binding_proof.pqc_transition_compliance.cutoff_date", bad_cutoff))
+
+    bad_deprecated = copy.deepcopy(base_payload)
+    bad_deprecated["binding_proof"]["pqc_transition_compliance"]["ed25519_deprecated_until"] += (
+        suffix
+    )
+    cases.append(
+        ("binding_proof.pqc_transition_compliance.ed25519_deprecated_until", bad_deprecated)
+    )
+
+    for field_path, mutated in cases:
+        if not list(validator.iter_errors(mutated)):
+            raise AssertionError(
+                f"FAIL_CLOSED: Draft202012Validator aceitou {field_path} com sufixo {suffix!r}"
+            )
+
+    # Verifica diretamente os subschemas de data sem `const` para garantir que minLength/maxLength=10 fecham o pattern
+    pqc_props = schema["$defs"]["PqcTransitionCompliance"]["properties"]
+    for date_field, sample in (
+        ("cutoff_date", "2028-01-01"),
+        ("ed25519_deprecated_until", "2027-12-31"),
+    ):
+        subschema = {k: v for k, v in pqc_props[date_field].items() if k != "const"}
+        sub_validator = Draft202012Validator(subschema)
+        if list(sub_validator.iter_errors(sample)):
+            raise AssertionError(f"Subschema de {date_field} rejeitou data válida {sample!r}")
+        if not list(sub_validator.iter_errors(f"{sample}{suffix}")):
+            raise AssertionError(
+                f"FAIL_CLOSED: subschema de {date_field} (sem const) aceitou {sample + suffix!r}"
+            )
+
+
+@pytest.mark.parametrize(
+    ("vector_name", "raw_payload", "expected_message_fragment"),
+    [
+        ("nfc_key_collision", r'{"caf\u00e9": 1, "cafe\u0301": 2}', "NFC"),
+        ("ieee754_overflow", '{"ttl_ns": 1e309}', "não finito"),
+        ("utf8_surrogate", r'{"spt_txn_id": "\ud800"}', "surrogate"),
+    ],
+)
+def test_spt_txn_cli_rejects_f01_nfc_overflow_surrogate(
+    tmp_path: Path,
+    vector_name: str,
+    raw_payload: str,
+    expected_message_fragment: str,
+) -> None:
+    """Teste consumidor fail-closed F0.1: rejeita colisão NFC, overflow 1e309 e surrogate \\ud800."""
+    script_path = REPO_ROOT / "scripts/verify_android17_spt_txn_and_bridge.py"
+    payload_file = tmp_path / f"f01_{vector_name}.json"
+    payload_file.write_text(raw_payload, encoding="utf-8")
+
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            str(script_path),
+            "--payload",
+            str(payload_file),
+            "--evaluation-date",
+            "2027-12-31",
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 1, (
+        f"FAIL_CLOSED: vetor F0.1 `{vector_name}` deveria retornar exit 1: "
+        f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
+    )
+    report = json.loads(proc.stdout)
+    assert report.get("passed") is False
+    assert report.get("status") == "REJECTED_FAIL_CLOSED"
+    assert report.get("python_optimize") is True
+    assert any(
+        item.get("code") == "AND_SPT_JSON_PARSE_ERROR"
+        and expected_message_fragment in item.get("message", "")
+        for item in report.get("violations", [])
+    ), f"violação F0.1 esperada ausente para `{vector_name}`: {report.get('violations')!r}"
+
+    self_test_proc = subprocess.run(
+        [sys.executable, "-O", str(script_path), "--self-test", "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert self_test_proc.returncode == 0, self_test_proc.stdout + self_test_proc.stderr
+    self_test_report = json.loads(self_test_proc.stdout)
+    assert self_test_report.get("passed") is True
+    vectors_by_name = {
+        vec["name"]: vec for vec in self_test_report.get("self_test_summary", {}).get("vectors", [])
+    }
+    for expected_vector in (
+        "negative_f01_nfc_key_collision",
+        "negative_f01_ieee754_overflow",
+        "negative_f01_utf8_surrogate",
+    ):
+        assert vectors_by_name[expected_vector]["passed"] is True

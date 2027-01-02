@@ -779,6 +779,27 @@ class TestAgiGoF0Check(unittest.TestCase):
         mapping["correspondence_table"]["SPECIFIED"] = ["HOMOLOGATED"]
         schema_file.write_text(json.dumps(schema_doc, indent=2) + "\n", encoding="utf-8")
 
+    @staticmethod
+    def _mutate_schema_id_mismatch(tmp_root: Path) -> None:
+        schema_file = tmp_root / "docs/contracts/AGI-GO-CHANGE-APPROVAL-001.schema.json"
+        schema_doc = json.loads(schema_file.read_text(encoding="utf-8"))
+        schema_doc["$id"] = "https://arkhe.computer/schemas/aos/v1/AGI-GO-TAMPERED-999.schema.json"
+        schema_file.write_text(json.dumps(schema_doc, indent=2) + "\n", encoding="utf-8")
+
+    @staticmethod
+    def _mutate_schema_contract_id_mismatch(tmp_root: Path) -> None:
+        schema_file = tmp_root / "docs/contracts/AGI-GO-CHANGE-APPROVAL-001.schema.json"
+        schema_doc = json.loads(schema_file.read_text(encoding="utf-8"))
+        schema_doc["x-aos-contract"]["contract_id"] = "AGI-GO-TAMPERED-999"
+        schema_file.write_text(json.dumps(schema_doc, indent=2) + "\n", encoding="utf-8")
+
+    @staticmethod
+    def _mutate_schema_sha256_missing_max_length(tmp_root: Path) -> None:
+        schema_file = tmp_root / "docs/contracts/AGI-GO-CHANGE-APPROVAL-001.schema.json"
+        schema_doc = json.loads(schema_file.read_text(encoding="utf-8"))
+        schema_doc["properties"]["previous_artifact_digest"].pop("maxLength", None)
+        schema_file.write_text(json.dumps(schema_doc, indent=2) + "\n", encoding="utf-8")
+
     def test_check_agi_go_f0_negative_rejects_b06_closed(self) -> None:
         proc, payload, codes = self._run_mutated_agi_go_f0_cli(self._mutate_b06_closed)
         self.assertEqual(proc.returncode, 1)
@@ -887,6 +908,21 @@ class TestAgiGoF0Check(unittest.TestCase):
                 "aaca_correspondence_table_drift",
                 self._mutate_aaca_correspondence_table_drift,
                 {"AGI_GO_F0_AACA_MAPPING_CONTRACT_VIOLATION"},
+            ),
+            (
+                "schema_id_mismatch",
+                self._mutate_schema_id_mismatch,
+                {"AGI_GO_F0_SCHEMA_METADATA_MISMATCH"},
+            ),
+            (
+                "schema_contract_id_mismatch",
+                self._mutate_schema_contract_id_mismatch,
+                {"AGI_GO_F0_SCHEMA_METADATA_MISMATCH"},
+            ),
+            (
+                "schema_sha256_missing_max_length",
+                self._mutate_schema_sha256_missing_max_length,
+                {"AGI_GO_F0_SCHEMA_INVALID"},
             ),
         )
         for case_name, mutator, expected_codes in cases:

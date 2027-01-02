@@ -37,6 +37,11 @@ from pathlib import Path
 from typing import Any
 
 try:
+    from _strict_json_f01 import StrictJsonF01Error, loads_strict_json_f01
+except ModuleNotFoundError:  # pragma: no cover
+    from scripts._strict_json_f01 import StrictJsonF01Error, loads_strict_json_f01
+
+try:
     from jsonschema import Draft202012Validator
     from jsonschema.exceptions import SchemaError, ValidationError
 
@@ -361,37 +366,14 @@ def _is_valid_sha256_hex(value: Any) -> bool:
     return isinstance(value, str) and bool(SHA256_HEX_RE.fullmatch(value)) and value != ZERO_SHA256
 
 
-def _reject_non_finite_constant(token: str) -> Any:
-    raise HomologationEnvelopeVerifierError(
-        AND_HOM_IO_ERROR,
-        f"constante numérica não finita proibida em JSON: {token!r}",
-    )
-
-
-def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in result:
-            raise HomologationEnvelopeVerifierError(
-                AND_HOM_IO_ERROR,
-                f"chave JSON duplicada detectada (fail-closed): {key!r}",
-            )
-        result[key] = value
-    return result
-
-
 def loads_strict_json(raw: str) -> Any:
-    """Decodifica JSON estrito rejeitando chaves duplicadas e NaN/Infinity/-Infinity."""
+    """Decodifica JSON estrito conforme AACA/F0.1 via helper SSOT `scripts/_strict_json_f01.py`."""
     try:
-        return json.loads(
-            raw,
-            object_pairs_hook=_reject_duplicate_keys,
-            parse_constant=_reject_non_finite_constant,
-        )
-    except json.JSONDecodeError as exc:
+        return loads_strict_json_f01(raw)
+    except StrictJsonF01Error as exc:
         raise HomologationEnvelopeVerifierError(
             AND_HOM_IO_ERROR,
-            f"JSON inválido: {exc}",
+            exc.message,
         ) from exc
 
 
@@ -1793,6 +1775,44 @@ def run_self_test(
                     AND_HOM_SELF_TEST_FAILED,
                     f"/self_test/{name}",
                     details,
+                )
+            )
+
+    f01_negative_cases: tuple[tuple[str, str], ...] = (
+        ("negative_f01_nfc_key_collision", r'{"caf\u00e9": 1, "cafe\u0301": 2}'),
+        ("negative_f01_ieee754_overflow", '{"value": 1e309}'),
+        ("negative_f01_utf8_surrogate", r'{"value": "\ud800"}'),
+    )
+    for f01_name, raw_payload in f01_negative_cases:
+        try:
+            loads_strict_json(raw_payload)
+            f01_observed: tuple[str, ...] = ()
+            f01_passed = False
+        except HomologationEnvelopeVerifierError as exc:
+            f01_observed = (exc.code,)
+            f01_passed = exc.code == AND_HOM_IO_ERROR
+        f01_details = (
+            f"rejeitado em modo fail-closed com códigos {list(f01_observed)}"
+            if f01_passed
+            else f"falha ao rejeitar vetor F0.1 com código esperado [{AND_HOM_IO_ERROR!r}]; "
+            f"observados={list(f01_observed)}"
+        )
+        vector_results.append(
+            SelfTestVectorResult(
+                name=f01_name,
+                expected_valid=False,
+                passed=f01_passed,
+                expected_codes=(AND_HOM_IO_ERROR,),
+                observed_codes=f01_observed,
+                details=f01_details,
+            )
+        )
+        if not f01_passed:
+            self_test_violations.append(
+                EnvelopeViolation(
+                    AND_HOM_SELF_TEST_FAILED,
+                    f"/self_test/{f01_name}",
+                    f01_details,
                 )
             )
 

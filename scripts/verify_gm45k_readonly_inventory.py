@@ -33,6 +33,23 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+try:
+    from _strict_json_f01 import (
+        CODE_JSON_NFC_KEY_COLLISION,
+        CODE_JSON_NON_FINITE,
+        CODE_JSON_UTF8_SURROGATE,
+        StrictJsonF01Error,
+        loads_strict_json_f01,
+    )
+except ModuleNotFoundError:  # pragma: no cover
+    from scripts._strict_json_f01 import (
+        CODE_JSON_NFC_KEY_COLLISION,
+        CODE_JSON_NON_FINITE,
+        CODE_JSON_UTF8_SURROGATE,
+        StrictJsonF01Error,
+        loads_strict_json_f01,
+    )
+
 REPO_ROOT_DEFAULT = Path(__file__).resolve().parents[1]
 DEFAULT_SCHEMA_REL = Path("docs/contracts/gm45k-readonly-inventory-bundle-v0.1.schema.json")
 PHASE1_LOCK_CONTRACT_REL = Path("docs/contracts/android17-qpr2-lock-and-device-gate-v0.1.json")
@@ -228,26 +245,9 @@ class InventoryValidationReport:
         }
 
 
-def _reject_non_finite_constant(token: str) -> Any:
-    raise ValueError(f"constante numérica não finita proibida em JSON: {token!r}")
-
-
-def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError(f"chave JSON duplicada detectada (fail-closed): {key!r}")
-        result[key] = value
-    return result
-
-
 def _loads_strict_json(raw: str) -> Any:
-    """Decodifica JSON estrito rejeitando chaves duplicadas e NaN/Infinity/-Infinity."""
-    return json.loads(
-        raw,
-        object_pairs_hook=_reject_duplicate_keys,
-        parse_constant=_reject_non_finite_constant,
-    )
+    """Decodifica JSON estrito conforme AACA/F0.1 via helper SSOT `scripts/_strict_json_f01.py`."""
+    return loads_strict_json_f01(raw)
 
 
 def _normalize_command(command: str) -> str:
@@ -262,10 +262,19 @@ def _contains_line_break(value: Any) -> bool:
     return isinstance(value, str) and ("\n" in value or "\r" in value)
 
 
+def _contains_c0_control_char(value: Any) -> bool:
+    return isinstance(value, str) and any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value)
+
+
 def _validate_single_line_str(value: Any, *, field_path: str, errors: list[str]) -> None:
     if _contains_line_break(value):
         errors.append(
             f"FAIL_CLOSED: {field_path} não pode conter quebras de linha (\\n ou \\r): {value!r}"
+        )
+    elif _contains_c0_control_char(value):
+        errors.append(
+            f"FAIL_CLOSED: {field_path} não pode conter caracteres de controle C0 "
+            f"(0x00..0x1f ou 0x7f): {value!r}"
         )
     elif not _is_non_empty_str(value):
         errors.append(f"FAIL_CLOSED: {field_path} deve ser string não vazia")
@@ -766,6 +775,11 @@ def validate_gm45k_readonly_inventory_bundle(
                         f"FAIL_CLOSED: kernel_evidence.kmi_branch_reconciled não pode conter "
                         f"quebras de linha (\\n ou \\r): {rec_val!r}"
                     )
+                elif _contains_c0_control_char(rec_val):
+                    errors.append(
+                        f"FAIL_CLOSED: kernel_evidence.kmi_branch_reconciled não pode conter "
+                        f"caracteres de controle C0 (0x00..0x1f ou 0x7f): {rec_val!r}"
+                    )
                 elif not _is_non_empty_str(rec_val):
                     errors.append(
                         "FAIL_CLOSED: kernel_evidence.kmi_branch_reconciled deve ser string não vazia ou null"
@@ -828,6 +842,11 @@ def validate_gm45k_readonly_inventory_bundle(
                     errors.append(
                         f"FAIL_CLOSED: regulatory_evidence.anatel_certificate_id não pode conter "
                         f"quebras de linha (\\n ou \\r): {cert_id!r}"
+                    )
+                elif _contains_c0_control_char(cert_id):
+                    errors.append(
+                        f"FAIL_CLOSED: regulatory_evidence.anatel_certificate_id não pode conter "
+                        f"caracteres de controle C0 (0x00..0x1f ou 0x7f): {cert_id!r}"
                     )
                 elif not _is_non_empty_str(cert_id):
                     errors.append(
@@ -1227,6 +1246,55 @@ def run_gm45k_self_test(
             f"FAIL_CLOSED: self-test[reject_duplicate_json_key_and_non_finite_constant]: {detail}"
         )
 
+    # 6b. Rejeição fail-closed AACA/F0.1: colisão NFC, overflow IEEE-754 (1e309) e surrogate UTF-8 (\ud800)
+    f01_self_test_cases: tuple[tuple[str, str, str, str], ...] = (
+        (
+            "reject_f01_nfc_key_collision",
+            r'{"caf\u00e9": 1, "cafe\u0301": 2}',
+            CODE_JSON_NFC_KEY_COLLISION,
+            "colisão Unicode NFC entre chaves rejeitada via SSOT F0.1",
+        ),
+        (
+            "reject_f01_ieee754_overflow",
+            '{"metric": 1e309}',
+            CODE_JSON_NON_FINITE,
+            "overflow IEEE-754 (1e309) rejeitado via SSOT F0.1",
+        ),
+        (
+            "reject_f01_utf8_surrogate",
+            r'{"field": "\ud800"}',
+            CODE_JSON_UTF8_SURROGATE,
+            "surrogate UTF-8 (\\ud800) rejeitado via SSOT F0.1",
+        ),
+    )
+    for f01_name, raw_payload, expected_f01_code, ok_detail in f01_self_test_cases:
+        observed_code: str | None = None
+        try:
+            _loads_strict_json(raw_payload)
+        except StrictJsonF01Error as exc:
+            observed_code = exc.code
+        if observed_code == expected_f01_code:
+            checks.append(
+                SelfTestVectorResult(
+                    name=f01_name,
+                    passed=True,
+                    details=ok_detail,
+                )
+            )
+        else:
+            detail = (
+                f"parser F0.1 falhou: esperado código {expected_f01_code!r}, "
+                f"observado {observed_code!r}"
+            )
+            checks.append(
+                SelfTestVectorResult(
+                    name=f01_name,
+                    passed=False,
+                    details=detail,
+                )
+            )
+            errors.append(f"FAIL_CLOSED: self-test[{f01_name}]: {detail}")
+
     # 7. Rejeição fail-closed de caracteres de controle ASCII e espaços Unicode não-ASCII em comandos
     adversarial_whitespace_cmds = (
         "adb\tshell uname -a",
@@ -1335,6 +1403,54 @@ def run_gm45k_self_test(
         )
         errors.append(
             f"FAIL_CLOSED: self-test[reject_trailing_newline_in_device_and_kernel_fields]: {detail}"
+        )
+
+    # 9. Rejeição fail-closed de caracteres de controle C0 (\x00 / \x1b) nos 8 campos físicos
+    c0_failed_fields: list[str] = []
+    for section_name, field_name in physical_newline_targets:
+        for suffix in ("\x00", "\x1b"):
+            c0_bundle = copy.deepcopy(base_bundle)
+            c0_bundle[section_name][field_name] = f"{c0_bundle[section_name][field_name]}{suffix}"
+            c0_report = validate_gm45k_readonly_inventory_bundle(
+                c0_bundle,
+                schema_path=effective_schema_path,
+                repo_root=effective_repo_root,
+            )
+            if not (
+                not c0_report.valid
+                and _all_gm_close_blocked(c0_report)
+                and any(
+                    f"{section_name}.{field_name}" in err and "controle C0" in err
+                    for err in c0_report.errors
+                )
+            ):
+                c0_failed_fields.append(f"{section_name}.{field_name}+{suffix!r}")
+
+    if not c0_failed_fields:
+        checks.append(
+            SelfTestVectorResult(
+                name="reject_c0_control_chars_in_device_and_kernel_fields",
+                passed=True,
+                details=(
+                    "caracteres de controle C0 (\\x00/\\x1b) nos 8 campos escalares de "
+                    "device_identity e kernel_evidence rejeitados em modo fail-closed"
+                ),
+            )
+        )
+    else:
+        detail = (
+            "campos escalares com caractere de controle C0 aceitos indevidamente: "
+            + ", ".join(c0_failed_fields)
+        )
+        checks.append(
+            SelfTestVectorResult(
+                name="reject_c0_control_chars_in_device_and_kernel_fields",
+                passed=False,
+                details=detail,
+            )
+        )
+        errors.append(
+            f"FAIL_CLOSED: self-test[reject_c0_control_chars_in_device_and_kernel_fields]: {detail}"
         )
 
     passed = bool(checks) and all(item.passed for item in checks) and not errors

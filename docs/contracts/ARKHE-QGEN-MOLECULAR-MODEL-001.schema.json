@@ -212,7 +212,12 @@
     },
     "Sha256PrefixedDigest": {
       "type": "string",
-      "pattern": "^sha256:[0-9a-f]{64}$"
+      "minLength": 71,
+      "maxLength": 71,
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "not": {
+        "pattern": "[\\r\\n]"
+      }
     },
     "ActiveSpaceSpecObject": {
       "type": "object",

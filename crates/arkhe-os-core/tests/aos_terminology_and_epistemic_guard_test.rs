@@ -527,6 +527,8 @@ struct AsiReconciliationMatrix {
     lineage_budget_policy: AsiLineageBudgetPolicy,
     cross_loop_boundary: AsiCrossLoopBoundary,
     pqc_transition_policy: AsiPqcTransitionPolicy,
+    #[serde(default)]
+    read_only_contract_references: Option<Value>,
     invariants: Vec<AsiInvariantEntry>,
     modules: Vec<AsiModuleEntry>,
     open_issues: Vec<AsiOpenIssueEntry>,
@@ -614,6 +616,8 @@ struct AsiModuleEntry {
     related_invariants: Vec<String>,
     related_blockers: Vec<String>,
     reconciliation_notes: String,
+    #[serde(default)]
+    asfc_v0_1_binding: Option<Value>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -854,6 +858,23 @@ fn validate_asi_reconciliation(
         );
     }
 
+    if matrix
+        .read_only_contract_references
+        .as_ref()
+        .is_none_or(|refs| {
+            refs.pointer("/asfc_v0_1/short_id").and_then(Value::as_str) != Some("ASFC-v0.1")
+                || refs
+                    .pointer("/aos_pqc_transition_policy_v0_1/cutoff_date")
+                    .and_then(Value::as_str)
+                    != Some("2028-01-01")
+        })
+    {
+        return Err(
+            "read_only_contract_references (ASFC-v0.1 e AOS-PQC-TRANSITION-POLICY-v0.1) ausente ou inconsistente na matriz ASI"
+                .to_string(),
+        );
+    }
+
     let inv_ids: Vec<&str> = matrix.invariants.iter().map(|i| i.id.as_str()).collect();
     validate_id_coverage("invariante", REQUIRED_ASI_INVARIANTS, &inv_ids)?;
     for inv in &matrix.invariants {
@@ -902,6 +923,18 @@ fn validate_asi_reconciliation(
         if m.implementation_authorized {
             return Err(format!(
                 "violação fail-closed: implementação de `{}` não autorizada antes do fechamento do Gate",
+                m.id
+            ));
+        }
+        if matches!(m.id.as_str(), "M02" | "M06" | "M08" | "M09")
+            && m.asfc_v0_1_binding
+                .as_ref()
+                .and_then(|b| b.get("short_id"))
+                .and_then(Value::as_str)
+                != Some("ASFC-v0.1")
+        {
+            return Err(format!(
+                "módulo `{}` deve declarar vínculo somente-leitura asfc_v0_1_binding (ASFC-v0.1)",
                 m.id
             ));
         }
@@ -1177,8 +1210,11 @@ fn valid_asi_conformance_result_payload() -> Value {
         "blocking_criteria_open_count": 0,
         "signature_envelope": {
             "format": "COSE_Sign1",
+            "signature_profile": "ED25519",
             "algorithm": "Ed25519",
             "cose_alg_id": -8,
+            "signed_date": "2027-12-31",
+            "pqc_policy_ref": "AOS-PQC-TRANSITION-POLICY-v0.1",
             "external_aad": "ARKHE-AOS-ASI-CONFORMANCE-v0.1",
             "signer_key_id": "kid-independent-verifier-p9-01",
             "payload_digest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
@@ -1701,6 +1737,13 @@ fn matches_supported_pattern(pattern: &str, value: &str) -> Result<bool, String>
                 .bytes()
                 .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))),
         r"^\d{4}-\d{2}-\d{2}$" => Ok(is_valid_iso_date_yyyy_mm_dd(value)),
+        r"^(202[89]|20[3-9][0-9]|2[1-9][0-9]{2}|[3-9][0-9]{3})-" => {
+            Ok(is_valid_iso_date_yyyy_mm_dd(value)
+                && value
+                    .get(0..4)
+                    .and_then(|year| year.parse::<u32>().ok())
+                    .is_some_and(|year| year >= 2028))
+        }
         other => Err(format!(
             "padrão regex não suportado pelo validador fail-closed: '{other}'"
         )),

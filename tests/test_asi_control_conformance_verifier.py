@@ -109,8 +109,11 @@ def _make_valid_positive_envelope() -> dict[str, Any]:
         "blocking_criteria_open_count": 0,
         "signature_envelope": {
             "format": "COSE_Sign1",
+            "signature_profile": "ED25519",
             "algorithm": "Ed25519",
             "cose_alg_id": -8,
+            "signed_date": "2027-12-31",
+            "pqc_policy_ref": "AOS-PQC-TRANSITION-POLICY-v0.1",
             "external_aad": "ARKHE-AOS-ASI-CONFORMANCE-v0.1",
             "signer_key_id": "kid-independent-verifier-p9-01",
             "payload_digest": "sha256:" + "4" * 64,
@@ -779,3 +782,103 @@ def test_enforces_bidirectional_pqc_transition_policy_cutoff_2028(tmp_path: Path
     assert case_ids["negative_matrix_pqc_cutoff_drift"]["passed"] is True
     assert "negative_pqc_policy_schema_missing_asi_related_contract" in case_ids
     assert case_ids["negative_pqc_policy_schema_missing_asi_related_contract"]["passed"] is True
+
+
+@pytest.mark.parametrize("post_cutoff_date", ["2028-01-01", "2028-06-15", "2030-01-01"])
+def test_rejects_pure_ed25519_conformance_result_post_2028_cutoff(post_cutoff_date: str) -> None:
+    """Teste fail-first: rejeita ConformanceResult com Ed25519 puro a partir de 2028-01-01."""
+    schema, schema_sha = _load_canonical_schema()
+    payload = _make_valid_positive_envelope()
+    payload["signature_envelope"]["signature_profile"] = "ED25519"
+    payload["signature_envelope"]["algorithm"] = "Ed25519"
+    payload["signature_envelope"]["cose_alg_id"] = -8
+    payload["signature_envelope"]["signed_date"] = post_cutoff_date
+
+    report = verifier.verify_conformance_result(schema, payload, schema_sha256=schema_sha)
+    assert report.passed is False
+    assert report.status == "REJECTED_FAIL_CLOSED"
+    assert "B-ASI-02" in _violation_codes(report)
+    assert any("ED25519_SIGN_DISALLOWED_POST_2028" in v.message for v in report.violations)
+
+
+@pytest.mark.parametrize(
+    ("profile", "algorithm", "cose_alg_id"),
+    [
+        ("HYBRID_ED25519_ML_DSA_65", "Ed25519 + ML-DSA-65", -49),
+        ("ML_DSA_65", "ML-DSA-65", -49),
+    ],
+)
+def test_accepts_pqc_target_profiles_post_2028_and_rejects_profile_mismatch(
+    profile: str,
+    algorithm: str,
+    cose_alg_id: int,
+) -> None:
+    """Aceita HYBRID_ED25519_ML_DSA_65 e ML_DSA_65 pós-2028 e rejeita divergência de perfil."""
+    schema, schema_sha = _load_canonical_schema()
+    payload = _make_valid_positive_envelope()
+    payload["signature_envelope"]["signature_profile"] = profile
+    payload["signature_envelope"]["algorithm"] = algorithm
+    payload["signature_envelope"]["cose_alg_id"] = cose_alg_id
+    payload["signature_envelope"]["signed_date"] = "2028-01-01"
+
+    report = verifier.verify_conformance_result(schema, payload, schema_sha256=schema_sha)
+    assert report.passed is True
+    assert report.status == "VERIFIED_ENVELOPE"
+
+    mismatched = copy.deepcopy(payload)
+    mismatched["signature_envelope"]["algorithm"] = "Ed25519"
+    mismatched["signature_envelope"]["cose_alg_id"] = -8
+    mismatch_report = verifier.verify_conformance_result(
+        schema,
+        mismatched,
+        schema_sha256=schema_sha,
+    )
+    assert mismatch_report.passed is False
+    assert "B-ASI-02" in _violation_codes(mismatch_report)
+
+
+def test_rejects_asfc_and_pqc_readonly_reference_drift_in_schema_and_matrix(
+    tmp_path: Path,
+) -> None:
+    """Teste fail-first: detecta drift nas referências somente-leitura ASFC-v0.1 e PQC."""
+    schema, _ = _load_canonical_schema()
+
+    # Drift 1: remoção/alteração da referência somente-leitura ASFC-v0.1 no schema.
+    drifted_asfc = copy.deepcopy(schema)
+    drifted_asfc["x-aos-contract"]["read_only_contract_references"]["asfc_v0_1"][
+        "rejected_revocation_models"
+    ] = {}
+    asfc_violations = verifier.validate_schema_contract(drifted_asfc)
+    assert any(v.code == "B-ASI-06" for v in asfc_violations)
+
+    # Drift 2: alteração da data de corte PQC no schema.
+    drifted_pqc = copy.deepcopy(schema)
+    drifted_pqc["x-aos-contract"]["read_only_contract_references"][
+        "aos_pqc_transition_policy_v0_1"
+    ]["cutoff_date"] = "2030-01-01"
+    pqc_violations = verifier.validate_schema_contract(drifted_pqc)
+    assert any(v.code == "B-ASI-02" for v in pqc_violations)
+
+    # Drift 3: remoção de vínculo ASFC-v0.1 em M08 na matriz asi-reconciliation-matrix-v0.1.json.
+    matrix_path = REPO_ROOT / "docs/contracts/asi-reconciliation-matrix-v0.1.json"
+    matrix_data, _ = verifier.load_strict_json_file(matrix_path)
+    drifted_matrix = copy.deepcopy(matrix_data)
+    for mod in drifted_matrix["modules"]:
+        if mod["id"] == "M08":
+            mod.pop("asfc_v0_1_binding", None)
+    drifted_matrix_path = tmp_path / "drifted_matrix.json"
+    drifted_matrix_path.write_text(json.dumps(drifted_matrix), encoding="utf-8")
+
+    binding_violations = verifier.validate_readonly_contract_bindings(
+        schema,
+        repo_root=REPO_ROOT,
+        matrix_path=drifted_matrix_path,
+    )
+    assert any(v.code == "B-ASI-06" and "M08" in v.message for v in binding_violations)
+
+    # Caso positivo: bindings em disco íntegros sem drift.
+    clean_violations = verifier.validate_readonly_contract_bindings(
+        schema,
+        repo_root=REPO_ROOT,
+    )
+    assert clean_violations == []

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://arkhe.computer/schemas/aos/v1/ARKHE-EMW-MULTISCALE-ABSORBER-v0.1.json",
   "title": "ARKHE-EMW-MULTISCALE-ABSORBER-v0.1 — Contrato Normativo de Design Multiescala de Absorvedores EMW e Compósitos Funcionais",
-  "description": "Contrato fechado (JSON Schema Draft 2020-12) para validação determinística fail-closed de absorvedores de ondas eletromagnéticas (EMW) e compósitos funcionais em três escalas acopladas: (1) escala atômica / estrutura eletrônica, (2) escala microestrutural e (3) escala macroscópica (metaestruturas). Impõe invariantes físicos de passividade (|S11|^2 + |S21|^2 <= 1 + epsilon_num), absorção limitada A(omega) em [0, 1], limite integral banda-espessura de Rozanov para absorvedores não-magnéticos e acoplamento epistêmico de incerteza e proveniência entre escalas sem promoção indevida de simulação a validação experimental.",
+  "description": "Contrato fechado (JSON Schema Draft 2020-12) para validação determinística fail-closed de absorvedores de ondas eletromagnéticas (EMW) e compósitos funcionais em três escalas acopladas: (1) escala atômica / estrutura eletrônica, (2) escala microestrutural e (3) escala macroscópica (metaestruturas). Impõe invariantes físicos de passividade (|S11|^2 + |S21|^2 <= 1 + epsilon_num), absorção limitada A(omega) em [0, 1], limite integral banda-espessura de Rozanov para absorvedores não-magnéticos, acoplamento epistêmico de incerteza e proveniência entre escalas sem promoção indevida de simulação a validação experimental, e separação fail-closed (EMW-I05) entre amostras de bancada dispersas em parafina (ex.: FCN@CAs em VNA) e revestimentos estruturais qualificados em ambiente operacional.",
   "x-arkhe-contract": {
     "contract_id": "ARKHE-EMW-MULTISCALE-ABSORBER-v0.1",
     "version": "0.1.0",
@@ -58,6 +58,11 @@
         "id": "EMW-I04",
         "name": "cross_scale_uncertainty_and_provenance",
         "summary": "Cada transição de escala (atômica -> microestrutural -> macroscópica) declara uncertainty_budget e evidence_origin explícitos, bloqueando promoção de modelo teórico/simulado (THEORETICAL/SIMULATION) a validação experimental (VNA_EXPERIMENTAL/THZ_TDS_EXPERIMENTAL)."
+      },
+      {
+        "id": "EMW-I05",
+        "name": "paraffin_bench_vs_operational_qualification_separation",
+        "summary": "Separação epistêmica fail-closed entre medição VNA de bancada em compósito disperso em parafina/matriz laboratorial (ex.: FCN@CAs, doi:10.1016/j.jallcom.2026.193449) e revestimento ou componente estrutural qualificado em ambiente operacional (ciclo térmico, umidade, oxidação e tolerâncias industriais), bloqueando promoção indevida a qualificação operacional."
       }
     ]
   },
@@ -639,10 +644,13 @@
     "epistemic_governance": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Governança epistêmica fail-closed que impede promoção de modelos teóricos ou simulados a validação experimental.",
+      "description": "Governança epistêmica fail-closed que impede promoção de modelos teóricos ou simulados a validação experimental (EMW-I04) e bloqueia promoção de amostras de bancada dispersas em parafina a revestimento estrutural qualificado em ambiente operacional (EMW-I05).",
       "required": [
         "claimed_validation_level",
         "experimental_promotion_authorized",
+        "test_matrix_type",
+        "environmental_qualification",
+        "operational_qualification_authorized",
         "numerical_tolerance_epsilon"
       ],
       "properties": {
@@ -652,13 +660,57 @@
             "THEORETICAL_MODEL",
             "NUMERICAL_SIMULATION",
             "EXPERIMENTAL_VNA",
-            "EXPERIMENTAL_THZ_TDS"
+            "EXPERIMENTAL_THZ_TDS",
+            "OPERATIONAL_QUALIFIED_COMPONENT"
           ],
           "description": "Nível epistêmico de validação reivindicado para o absorvedor."
         },
         "experimental_promotion_authorized": {
           "type": "boolean",
           "description": "Verdadeiro somente quando há evidência experimental macroscópica compatível (VNA_EXPERIMENTAL ou THZ_TDS_EXPERIMENTAL)."
+        },
+        "test_matrix_type": {
+          "type": "string",
+          "enum": [
+            "UNSPECIFIED_SIMULATION",
+            "PARAFFIN_LAB_COMPOSITE",
+            "EPOXY_LAB_COUPON",
+            "STRUCTURAL_COATING_QUALIFIED"
+          ],
+          "description": "Matriz física de ensaio da amostra (distinguindo compósito de bancada disperso em parafina, ex.: FCN@CAs em VNA coaxial, de revestimento estrutural qualificado)."
+        },
+        "environmental_qualification": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Evidência obrigatória de qualificação ambiental e industrial para promoção a componente operacional (EMW-I05).",
+          "required": [
+            "thermal_cycling_qualified",
+            "humidity_qualified",
+            "oxidation_resistance_qualified",
+            "industrial_tolerance_qualified"
+          ],
+          "properties": {
+            "thermal_cycling_qualified": {
+              "type": "boolean",
+              "description": "Atesta qualificação sob ciclo térmico em regime operacional."
+            },
+            "humidity_qualified": {
+              "type": "boolean",
+              "description": "Atesta qualificação sob exposição à umidade/névoa salina operacional."
+            },
+            "oxidation_resistance_qualified": {
+              "type": "boolean",
+              "description": "Atesta resistência à oxidação em ambiente operacional."
+            },
+            "industrial_tolerance_qualified": {
+              "type": "boolean",
+              "description": "Atesta validação de tolerâncias de fabricação em escala industrial."
+            }
+          }
+        },
+        "operational_qualification_authorized": {
+          "type": "boolean",
+          "description": "Verdadeiro somente quando há evidência experimental macroscópica em STRUCTURAL_COATING_QUALIFIED com todas as qualificações ambientais e industriais comprovadas; estritamente bloqueado para PARAFFIN_LAB_COMPOSITE, matrizes de bancada ou simulação."
         },
         "numerical_tolerance_epsilon": {
           "type": "number",

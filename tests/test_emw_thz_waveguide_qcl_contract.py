@@ -59,6 +59,8 @@ EXPECTED_EVIDENCE_ORIGINS: frozenset[str] = frozenset(
 )
 EXPECTED_STRICT_SEPARATION_FROM: frozenset[str] = frozenset(
     {
+        "3GLRNV1z9q4",
+        "MT50apLf6HA",
         "ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1",
         "ARKHE-HARDWARE-RD-DOMAINS-MATURITY-v0.1",
         "ARKHE-HARDWARE-RD-METROLOGY-HSE-EVIDENCE-v0.1",

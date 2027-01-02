@@ -298,6 +298,21 @@ VIOLATION_FC10_TAU_INCONCLUSIVE = "FC10_TAU_INCONCLUSIVE"
 VIOLATION_FC10_NON_PHYSICAL_ORIGIN = "FC10_NON_PHYSICAL_EVIDENCE_ORIGIN"
 VIOLATION_FC10_VERDICT_NOT_PASS = "FC10_VERDICT_NOT_PASS"
 VIOLATION_FC10_INVALID_METADATA = "FC10_INVALID_ARTIFACT_METADATA"
+VIOLATION_FIXED_LENGTH_PATTERN_GUARD_MISSING = "FIXED_LENGTH_PATTERN_LENGTH_GUARD_MISSING"
+
+# Padrões de comprimento fixo nos 14 contratos ARKHE-HARDWARE-* (17 campos).
+# Formato: pattern -> (comprimento_exato, amostra_canônica_válida).
+FIXED_LENGTH_PATTERN_SPECS: dict[str, tuple[int, str]] = {
+    "^(sha256|blake3):[0-9a-f]{64}$": (71, "sha256:" + ("a" * 64)),
+    "^[0-9a-f]{64}$": (64, "a" * 64),
+    "^[0-9a-f]{128}$": (128, "a" * 128),
+    (
+        r"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])"
+        r"T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\.[0-9]{9}Z$"
+    ): (30, "2027-01-02T12:34:56.123456789Z"),
+}
+EXPECTED_FIXED_LENGTH_PATTERN_FIELDS_COUNT = 17
+EXPECTED_FIXED_LENGTH_PATTERN_CONTRACTS_COUNT = 14
 
 
 class EvidenceOrigin(str, Enum):
@@ -1894,6 +1909,111 @@ def evaluate_hardware_evidence_promotion(
     )
 
 
+def _collect_fixed_length_pattern_nodes(
+    node: Any,
+    prefix: str = "$",
+) -> list[tuple[str, str, dict[str, Any]]]:
+    findings: list[tuple[str, str, dict[str, Any]]] = []
+    if isinstance(node, dict):
+        pattern = node.get("pattern")
+        if (
+            node.get("type") == "string"
+            and isinstance(pattern, str)
+            and pattern in FIXED_LENGTH_PATTERN_SPECS
+        ):
+            findings.append((prefix, pattern, node))
+        for key, value in node.items():
+            findings.extend(_collect_fixed_length_pattern_nodes(value, f"{prefix}.{key}"))
+    elif isinstance(node, list):
+        for idx, item in enumerate(node):
+            findings.extend(_collect_fixed_length_pattern_nodes(item, f"{prefix}[{idx}]"))
+    return findings
+
+
+def _check_fixed_length_pattern_guards(
+    docs: dict[str, dict[str, Any]],
+    violations: list[Violation],
+) -> None:
+    """Exige `minLength`/`maxLength` exatos nos 17 campos de comprimento fixo (14 contratos).
+
+    Bloqueia o bypass de `\\n` final em validadores baseados em `re.search` (Python
+    `jsonschema.Draft202012Validator`), onde a âncora `$` casa antes de `\\n` final.
+    """
+    matched_fields = 0
+    matched_contracts: set[str] = set()
+
+    for rel_path in ALL_HARDWARE_CONTRACTS:
+        doc = docs.get(rel_path)
+        if doc is None:
+            continue
+        nodes = _collect_fixed_length_pattern_nodes(doc)
+        if not nodes:
+            continue
+        matched_contracts.add(rel_path)
+        for field_path, pattern, field_schema in nodes:
+            matched_fields += 1
+            expected_len, valid_sample = FIXED_LENGTH_PATTERN_SPECS[pattern]
+            min_len = field_schema.get("minLength")
+            max_len = field_schema.get("maxLength")
+            min_ok = type(min_len) is int and min_len == expected_len
+            max_ok = type(max_len) is int and max_len == expected_len
+            if not (min_ok and max_ok):
+                violations.append(
+                    Violation(
+                        code=VIOLATION_FIXED_LENGTH_PATTERN_GUARD_MISSING,
+                        path=f"{rel_path}#{field_path}",
+                        message=(
+                            f"Campo de comprimento fixo ({pattern!r}) deve declarar "
+                            f"minLength={expected_len} e maxLength={expected_len} "
+                            f"(encontrado minLength={min_len!r}, maxLength={max_len!r})."
+                        ),
+                    )
+                )
+                continue
+
+            if HAS_JSONSCHEMA and Draft202012Validator is not None:
+                validator = Draft202012Validator(field_schema)
+                if not validator.is_valid(valid_sample):
+                    violations.append(
+                        Violation(
+                            code=VIOLATION_FIXED_LENGTH_PATTERN_GUARD_MISSING,
+                            path=f"{rel_path}#{field_path}",
+                            message=(
+                                f"Draft202012Validator rejeitou amostra canônica válida "
+                                f"de comprimento {expected_len} para {pattern!r}."
+                            ),
+                        )
+                    )
+                if validator.is_valid(valid_sample + "\n"):
+                    violations.append(
+                        Violation(
+                            code=VIOLATION_FIXED_LENGTH_PATTERN_GUARD_MISSING,
+                            path=f"{rel_path}#{field_path}",
+                            message=(
+                                f"Draft202012Validator aceitou '\\n' final em campo de "
+                                f"comprimento fixo ({pattern!r})."
+                            ),
+                        )
+                    )
+
+    if len(docs) == len(ALL_HARDWARE_CONTRACTS) and (
+        matched_fields != EXPECTED_FIXED_LENGTH_PATTERN_FIELDS_COUNT
+        or len(matched_contracts) != EXPECTED_FIXED_LENGTH_PATTERN_CONTRACTS_COUNT
+    ):
+        violations.append(
+            Violation(
+                code=VIOLATION_FIXED_LENGTH_PATTERN_GUARD_MISSING,
+                path="docs/contracts",
+                message=(
+                    f"Inventário de campos de comprimento fixo divergente "
+                    f"(esperado={EXPECTED_FIXED_LENGTH_PATTERN_FIELDS_COUNT} campos em "
+                    f"{EXPECTED_FIXED_LENGTH_PATTERN_CONTRACTS_COUNT} contratos; "
+                    f"encontrado={matched_fields} campos em {len(matched_contracts)} contratos)."
+                ),
+            )
+        )
+
+
 def verify_hardware_contracts(repo_root: Path) -> VerificationReport:
     """Valida os 18 contratos ARKHE-HARDWARE-* em modo offline fail-closed."""
     violations: list[Violation] = []
@@ -1904,6 +2024,7 @@ def verify_hardware_contracts(repo_root: Path) -> VerificationReport:
     _check_sectoral_h4_gates(docs, violations)
     _check_v02_canonicalization_and_floats(docs, violations)
     _check_pqc_transition_policy_binding(docs, violations)
+    _check_fixed_length_pattern_guards(docs, violations)
 
     passed = len(violations) == 0
     return VerificationReport(
@@ -2098,6 +2219,28 @@ def _build_self_test_mutations() -> list[tuple[str, str, Callable[[Path], None]]
 
         _mutate_json(root / CALIBRATION_PROFILES_SCHEMA_REL, mutate)
 
+    def remove_fixed_length_guard_prefixed_digest(root: Path) -> None:
+        def mutate(doc: dict[str, Any]) -> None:
+            doc["$defs"]["PrefixedDigest"].pop("maxLength", None)
+
+        _mutate_json(root / ARCHITECTURE_SCHEMA_REL, mutate)
+
+    def remove_fixed_length_guard_c14n_signature_hex(root: Path) -> None:
+        def mutate(doc: dict[str, Any]) -> None:
+            sig_prop = doc["hardware_signature_envelope"]["envelope_schema"]["properties"][
+                "signature_hex"
+            ]
+            sig_prop.pop("minLength", None)
+            sig_prop.pop("maxLength", None)
+
+        _mutate_json(root / CANONICALIZATION_PROFILE_REL, mutate)
+
+    def remove_fixed_length_guard_partner_utc_timestamp(root: Path) -> None:
+        def mutate(doc: dict[str, Any]) -> None:
+            doc["$defs"]["UtcTimestamp"].pop("maxLength", None)
+
+        _mutate_json(root / PARTNER_PACKAGE_SCHEMA_REL, mutate)
+
     return [
         ("missing_normative_lock", "NORMATIVE_STATUS_LOCK_MISSING", remove_normative_lock),
         (
@@ -2181,6 +2324,21 @@ def _build_self_test_mutations() -> list[tuple[str, str, Callable[[Path], None]]
             "literature_ref_agora_2026_factual_drift",
             VIOLATION_LITERATURE_FACTUAL_DRIFT,
             drift_agora_2026_reference,
+        ),
+        (
+            "missing_fixed_length_guard_prefixed_digest",
+            VIOLATION_FIXED_LENGTH_PATTERN_GUARD_MISSING,
+            remove_fixed_length_guard_prefixed_digest,
+        ),
+        (
+            "missing_fixed_length_guard_c14n_signature_hex",
+            VIOLATION_FIXED_LENGTH_PATTERN_GUARD_MISSING,
+            remove_fixed_length_guard_c14n_signature_hex,
+        ),
+        (
+            "missing_fixed_length_guard_partner_utc_timestamp",
+            VIOLATION_FIXED_LENGTH_PATTERN_GUARD_MISSING,
+            remove_fixed_length_guard_partner_utc_timestamp,
         ),
     ]
 

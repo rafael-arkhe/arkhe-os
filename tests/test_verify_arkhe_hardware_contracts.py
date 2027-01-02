@@ -344,6 +344,53 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
         self.assertIsNone(SHA256_PREFIXED_RE.match(valid_digest + "\r\n"))
         self.assertNotRegex(trailing_nl_digest, SHA256_PREFIXED_RE)
 
+    def test_all_17_fixed_length_fields_across_14_contracts_enforce_length_guards(self) -> None:
+        matched_contracts: set[str] = set()
+        matched_fields: list[tuple[str, str, str, dict[str, object]]] = []
+
+        for rel_path in verifier.ALL_HARDWARE_CONTRACTS:
+            doc = json.loads((REPO_ROOT / rel_path).read_text(encoding="utf-8"))
+            nodes = verifier._collect_fixed_length_pattern_nodes(doc)
+            if nodes:
+                matched_contracts.add(rel_path)
+                for field_path, pattern, field_schema in nodes:
+                    matched_fields.append((rel_path, field_path, pattern, field_schema))
+
+        self.assertEqual(
+            len(matched_contracts),
+            verifier.EXPECTED_FIXED_LENGTH_PATTERN_CONTRACTS_COUNT,
+        )
+        self.assertEqual(
+            len(matched_fields),
+            verifier.EXPECTED_FIXED_LENGTH_PATTERN_FIELDS_COUNT,
+        )
+
+        validator_cls = verifier.Draft202012Validator
+        for rel_path, field_path, pattern, field_schema in matched_fields:
+            expected_len, valid_sample = verifier.FIXED_LENGTH_PATTERN_SPECS[pattern]
+            with self.subTest(contract=rel_path, field=field_path):
+                self.assertEqual(field_schema.get("minLength"), expected_len)
+                self.assertEqual(field_schema.get("maxLength"), expected_len)
+                if validator_cls is not None:
+                    validator = validator_cls(field_schema)
+                    self.assertTrue(validator.is_valid(valid_sample))
+                    self.assertFalse(validator.is_valid(valid_sample + "\n"))
+                    self.assertFalse(validator.is_valid(valid_sample[:-1]))
+                    self.assertFalse(validator.is_valid(valid_sample + "0"))
+
+    def test_rejects_removed_fixed_length_guard_fail_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = self._stage_clean_workspace(tmp_dir)
+            arch_path = tmp_root / verifier.ARCHITECTURE_SCHEMA_REL
+            doc = json.loads(arch_path.read_text(encoding="utf-8"))
+            doc["$defs"]["PrefixedDigest"].pop("maxLength", None)
+            arch_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+            report = verifier.verify_hardware_contracts(tmp_root)
+            self.assertFalse(report.passed)
+            codes = {v.code for v in report.violations}
+            self.assertIn(verifier.VIOLATION_FIXED_LENGTH_PATTERN_GUARD_MISSING, codes)
+
 
 if __name__ == "__main__":
     unittest.main()

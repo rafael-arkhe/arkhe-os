@@ -833,6 +833,10 @@ fn polyglot_encode_uint(major: u8, val: u64, out: &mut Vec<u8>) {
     }
 }
 
+fn is_valid_polyglot_tstr(s: &str) -> bool {
+    !s.contains('\u{FEFF}') && unicode_normalization::is_nfc(s)
+}
+
 fn polyglot_encode_key(key: &PolyglotCborKey) -> Result<Vec<u8>, &'static str> {
     let mut out = Vec::new();
     match key {
@@ -844,7 +848,7 @@ fn polyglot_encode_key(key: &PolyglotCborKey) -> Result<Vec<u8>, &'static str> {
             }
         }
         PolyglotCborKey::Text(s) => {
-            if !unicode_normalization::is_nfc(s) {
+            if !is_valid_polyglot_tstr(s) {
                 return Err("ERR_CBOR_NON_NFC_UTF8");
             }
             polyglot_encode_uint(3, s.len() as u64, &mut out);
@@ -875,7 +879,7 @@ fn polyglot_encode_value(
             out.extend_from_slice(b);
         }
         PolyglotCborValue::Text(s) => {
-            if !unicode_normalization::is_nfc(s) {
+            if !is_valid_polyglot_tstr(s) {
                 return Err("ERR_CBOR_NON_NFC_UTF8");
             }
             polyglot_encode_uint(3, s.len() as u64, out);
@@ -1025,7 +1029,7 @@ fn polyglot_decode_item(
             let raw = &buf[*pos..*pos + len];
             *pos += len;
             let text = std::str::from_utf8(raw).map_err(|_| "ERR_CBOR_INVALID_UTF8")?;
-            if !unicode_normalization::is_nfc(text) {
+            if !is_valid_polyglot_tstr(text) {
                 return Err("ERR_CBOR_NON_NFC_UTF8");
             }
             Ok(PolyglotCborValue::Text(text.to_string()))
@@ -1994,15 +1998,80 @@ fn test_polyglot_pl_t001_to_t016_adversarial_matrix() {
             decode_polyglot_cbor(&hex::decode("fb3ff0000000000000").unwrap()).map(|_| ())
         }),
         ("PL-T004", |_, _, _| {
-            // UTF-8 inválido + forma Unicode não-NFC ('e\u0301' e '\u05c9\u05c8' UCD 18.0.0).
+            // UTF-8 inválido + BOM UTF-8 (U+FEFF) + formas não-NFC ('\u05c9\u05c8' UCD 18.0.0,
+            // singletons canônicos U+212B/U+2126, Hangul Jamo NFD, diacríticos latinos estendidos
+            // e 'e\u0301').
+            // Limitação residual explícita (APL-B04 permanece OPEN_BLOCKING): Rust (unicode-normalization
+            // 0.1.26) e Python (Ucd18NfcEngine) validam 100% da tabela UCD 18.0.0, mas APL-B04 não é
+            // encerrado integralmente enquanto o verificador Go não integrar o motor UCD 18.0.0 completo.
             assert_eq!(
                 decode_polyglot_cbor(&hex::decode("63fffe80").unwrap()),
                 Err("ERR_CBOR_INVALID_UTF8")
             );
             assert_eq!(
+                decode_polyglot_cbor(&hex::decode("63efbbbf").unwrap()),
+                Err("ERR_CBOR_NON_NFC_UTF8")
+            );
+            assert_eq!(
+                decode_polyglot_cbor(&hex::decode("64efbbbf61").unwrap()),
+                Err("ERR_CBOR_NON_NFC_UTF8")
+            );
+            assert_eq!(
+                decode_polyglot_cbor(&hex::decode("6561efbbbf62").unwrap()),
+                Err("ERR_CBOR_NON_NFC_UTF8")
+            );
+            assert_eq!(
+                polyglot_encode_value(
+                    &PolyglotCborValue::Text("\u{FEFF}a".to_string()),
+                    &mut Vec::new(),
+                    0
+                ),
+                Err("ERR_CBOR_NON_NFC_UTF8")
+            );
+            assert_eq!(
                 decode_polyglot_cbor(&hex::decode("64d789d788").unwrap()),
                 Err("ERR_CBOR_NON_NFC_UTF8")
             );
+            assert_eq!(
+                decode_polyglot_cbor(&hex::decode("63e284ab").unwrap()),
+                Err("ERR_CBOR_NON_NFC_UTF8")
+            );
+            assert_eq!(
+                decode_polyglot_cbor(&hex::decode("63e284a6").unwrap()),
+                Err("ERR_CBOR_NON_NFC_UTF8")
+            );
+            assert_eq!(
+                decode_polyglot_cbor(&hex::decode("66e18480e185a1").unwrap()),
+                Err("ERR_CBOR_NON_NFC_UTF8")
+            );
+            assert_eq!(
+                decode_polyglot_cbor(&hex::decode("66eab080e186a8").unwrap()),
+                Err("ERR_CBOR_NON_NFC_UTF8")
+            );
+            for latin_ext_hex in [
+                "636ecc8c",
+                "6361cc8a",
+                "6361cca8",
+                "636fcc9b",
+                "6373cca6",
+                "6361cca3",
+                "64c3a2cc81",
+                "6565cc96cc81",
+            ] {
+                assert_eq!(
+                    decode_polyglot_cbor(&hex::decode(latin_ext_hex).unwrap()),
+                    Err("ERR_CBOR_NON_NFC_UTF8"),
+                    "PL-T004.latin_ext({latin_ext_hex}) deve falhar fechado"
+                );
+            }
+            for valid_nfc_hex in [
+                "62c385", "62cea9", "63eab080", "63eab081", "62c588", "62c6a1",
+            ] {
+                assert!(
+                    decode_polyglot_cbor(&hex::decode(valid_nfc_hex).unwrap()).is_ok(),
+                    "PL-T004.nfc_ok({valid_nfc_hex}) deve ser aceito"
+                );
+            }
             decode_polyglot_cbor(&hex::decode("6365cc81").unwrap()).map(|_| ())
         }),
         ("PL-T005", |_, _, _| {

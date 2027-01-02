@@ -18,7 +18,8 @@
       "HRD-I07-MONOTONIC-TRANSITION-NO-SILENT-SKIP",
       "HRD-I08-INDEPENDENT-METROLOGY-AND-NO-SELF-VERIFICATION",
       "HRD-I09-VVUQ-REALITY-IR-DISCIPLINE-ALIGNMENT",
-      "HRD-I10-SIBLING-LOOPS-BOUNDARY-NON-DUPLICATION"
+      "HRD-I10-SIBLING-LOOPS-BOUNDARY-NON-DUPLICATION",
+      "HRD-I11-SECTORAL-H3-TO-H4-PHYSICAL-QUALIFICATION-GATES"
     ],
     "domains": {
       "H01": {
@@ -332,6 +333,63 @@
         "replaces_loop": false
       }
     },
+    "sectoral_h4_transition_gates": {
+      "SG01_ADVANCED_PACKAGING_QUALIFICATION": {
+        "gate_id": "SG01_ADVANCED_PACKAGING_QUALIFICATION",
+        "sector": "Packaging",
+        "transition": "H3_LAB_PROTOTYPE -> H4_INDEPENDENT_METROLOGY",
+        "affected_domains": [
+          "H01",
+          "H05"
+        ],
+        "requires_physical_qualification": true,
+        "simulation_or_bench_only_eligible": false,
+        "mirrored_extrapolation_risk_class": "ADVANCED_PACKAGING_SIM_OR_BENCH_WITHOUT_THERMAL_RELIABILITY_QUAL",
+        "mirrored_from_contract_id": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1.schema.json",
+        "description": "Portão setorial Packaging em H3 -> H4: exige qualificação física acreditada de ciclagem térmica, empenamento (warpage) e confiabilidade de interconexão."
+      },
+      "SG02_NEXTGEN_BATTERY_SAFETY_QUALIFICATION": {
+        "gate_id": "SG02_NEXTGEN_BATTERY_SAFETY_QUALIFICATION",
+        "sector": "Baterias Next-Gen",
+        "transition": "H3_LAB_PROTOTYPE -> H4_INDEPENDENT_METROLOGY",
+        "affected_domains": [
+          "H02"
+        ],
+        "requires_physical_qualification": true,
+        "simulation_or_bench_only_eligible": false,
+        "mirrored_extrapolation_risk_class": "NEXTGEN_BATTERY_COIN_CELL_WITHOUT_CALORIMETRY_AND_SAFETY_QUAL",
+        "mirrored_from_contract_id": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1.schema.json",
+        "description": "Portão setorial Baterias Next-Gen em H3 -> H4: exige calorimetria de célula completa e ensaio físico acreditado de abuso e segurança térmica."
+      },
+      "SG03_SIC_GAN_IGBT_800VDC_POWER_QUALIFICATION": {
+        "gate_id": "SG03_SIC_GAN_IGBT_800VDC_POWER_QUALIFICATION",
+        "sector": "SiC/GaN/IGBT 800V DC",
+        "transition": "H3_LAB_PROTOTYPE -> H4_INDEPENDENT_METROLOGY",
+        "affected_domains": [
+          "H04"
+        ],
+        "requires_physical_qualification": true,
+        "simulation_or_bench_only_eligible": false,
+        "mirrored_extrapolation_risk_class": "SIC_GAN_IGBT_800VDC_SIM_OR_BENCH_WITHOUT_HIPOT_AND_SWITCHING_QUAL",
+        "mirrored_from_contract_id": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1.schema.json",
+        "description": "Portão setorial SiC/GaN/IGBT 800V DC em H3 -> H4: exige qualificação física acreditada de isolamento hipot, comutação duplo-pulso e HTRB/HTGB."
+      },
+      "SG04_SPACE_RADHARD_TVAC_QUALIFICATION": {
+        "gate_id": "SG04_SPACE_RADHARD_TVAC_QUALIFICATION",
+        "sector": "Space rad-hard/TVAC",
+        "transition": "H3_LAB_PROTOTYPE -> H4_INDEPENDENT_METROLOGY",
+        "affected_domains": [
+          "H01",
+          "H04",
+          "H05"
+        ],
+        "requires_physical_qualification": true,
+        "simulation_or_bench_only_eligible": false,
+        "mirrored_extrapolation_risk_class": "SPACE_RADHARD_TVAC_SIM_OR_AMBIENT_BENCH_WITHOUT_BEAM_TVAC_QUAL",
+        "mirrored_from_contract_id": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1.schema.json",
+        "description": "Portão setorial Space rad-hard/TVAC em H3 -> H4: exige ensaio físico acreditado em feixe de radiação (TID/SEE) e câmara térmico-vácuo (TVAC)."
+      }
+    },
     "immutable_contract_refs": {
       "provenance": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
       "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
@@ -453,6 +511,10 @@
     "boundary_non_duplication": {
       "$ref": "#/$defs/BoundaryNonDuplication",
       "description": "Mapa explícito e imutável de não-duplicação frente aos loops irmãos."
+    },
+    "sectoral_h4_gate": {
+      "$ref": "#/$defs/SectoralH4QualificationGate",
+      "description": "Portão setorial opcional de qualificação física para transição H3 -> H4 (Packaging, Baterias Next-Gen, SiC/GaN/IGBT 800V DC, Space rad-hard/TVAC), vinculado por identificador canônico a ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1."
     },
     "artifact_digest": {
       "$ref": "#/$defs/PrefixedDigest",
@@ -940,6 +1002,167 @@
           }
         }
       }
+    },
+    {
+      "if": {
+        "required": [
+          "sectoral_h4_gate",
+          "to_maturity_state"
+        ],
+        "properties": {
+          "to_maturity_state": {
+            "enum": [
+              "H4_INDEPENDENT_METROLOGY",
+              "H5_PILOT_QUALIFICATION",
+              "H6_INDUSTRIALLY_VALIDATED"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "physical_evidence_accredited": {
+            "const": true
+          },
+          "independent_metrology_verified": {
+            "const": true
+          },
+          "evidence_gates_satisfied": {
+            "contains": {
+              "const": "PHYSICAL_TESTS"
+            }
+          },
+          "verification_tracks": {
+            "contains": {
+              "const": "VT06_INDEPENDENT_ACCREDITED_METROLOGY"
+            }
+          },
+          "sectoral_h4_gate": {
+            "properties": {
+              "physical_qualification_verified": {
+                "const": true
+              },
+              "accredited_metrology_lab_verified": {
+                "const": true
+              },
+              "simulation_or_bench_only_counts_as_h4": {
+                "const": false
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "sectoral_h4_gate"
+        ],
+        "properties": {
+          "sectoral_h4_gate": {
+            "properties": {
+              "gate_id": {
+                "const": "SG01_ADVANCED_PACKAGING_QUALIFICATION"
+              }
+            },
+            "required": [
+              "gate_id"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "domain_id": {
+            "enum": [
+              "H01",
+              "H05"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "sectoral_h4_gate"
+        ],
+        "properties": {
+          "sectoral_h4_gate": {
+            "properties": {
+              "gate_id": {
+                "const": "SG02_NEXTGEN_BATTERY_SAFETY_QUALIFICATION"
+              }
+            },
+            "required": [
+              "gate_id"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "domain_id": {
+            "const": "H02"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "sectoral_h4_gate"
+        ],
+        "properties": {
+          "sectoral_h4_gate": {
+            "properties": {
+              "gate_id": {
+                "const": "SG03_SIC_GAN_IGBT_800VDC_POWER_QUALIFICATION"
+              }
+            },
+            "required": [
+              "gate_id"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "domain_id": {
+            "const": "H04"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "sectoral_h4_gate"
+        ],
+        "properties": {
+          "sectoral_h4_gate": {
+            "properties": {
+              "gate_id": {
+                "const": "SG04_SPACE_RADHARD_TVAC_QUALIFICATION"
+              }
+            },
+            "required": [
+              "gate_id"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "domain_id": {
+            "enum": [
+              "H01",
+              "H04",
+              "H05"
+            ]
+          }
+        }
+      }
     }
   ],
   "$defs": {
@@ -1157,6 +1380,134 @@
           "const": false
         }
       }
+    },
+    "SectoralH4GateId": {
+      "type": "string",
+      "enum": [
+        "SG01_ADVANCED_PACKAGING_QUALIFICATION",
+        "SG02_NEXTGEN_BATTERY_SAFETY_QUALIFICATION",
+        "SG03_SIC_GAN_IGBT_800VDC_POWER_QUALIFICATION",
+        "SG04_SPACE_RADHARD_TVAC_QUALIFICATION"
+      ],
+      "description": "Identificadores canônicos fechados dos 4 portões setoriais H3 -> H4."
+    },
+    "SectoralH4QualificationGate": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Invariante HRD-I11: portão setorial fail-closed para transição H3 -> H4 exigindo qualificação física acreditada e proibindo promoção baseada apenas em simulação ou bancada.",
+      "required": [
+        "gate_id",
+        "mirrored_extrapolation_risk_class",
+        "physical_qualification_verified",
+        "accredited_metrology_lab_verified",
+        "simulation_or_bench_only_counts_as_h4",
+        "qualification_evidence_digest"
+      ],
+      "properties": {
+        "gate_id": {
+          "$ref": "#/$defs/SectoralH4GateId"
+        },
+        "mirrored_extrapolation_risk_class": {
+          "type": "string",
+          "enum": [
+            "ADVANCED_PACKAGING_SIM_OR_BENCH_WITHOUT_THERMAL_RELIABILITY_QUAL",
+            "NEXTGEN_BATTERY_COIN_CELL_WITHOUT_CALORIMETRY_AND_SAFETY_QUAL",
+            "SIC_GAN_IGBT_800VDC_SIM_OR_BENCH_WITHOUT_HIPOT_AND_SWITCHING_QUAL",
+            "SPACE_RADHARD_TVAC_SIM_OR_AMBIENT_BENCH_WITHOUT_BEAM_TVAC_QUAL"
+          ]
+        },
+        "physical_qualification_verified": {
+          "type": "boolean"
+        },
+        "accredited_metrology_lab_verified": {
+          "type": "boolean"
+        },
+        "simulation_or_bench_only_counts_as_h4": {
+          "type": "boolean",
+          "const": false
+        },
+        "qualification_evidence_digest": {
+          "$ref": "#/$defs/PrefixedDigest"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "gate_id": {
+                "const": "SG01_ADVANCED_PACKAGING_QUALIFICATION"
+              }
+            },
+            "required": [
+              "gate_id"
+            ]
+          },
+          "then": {
+            "properties": {
+              "mirrored_extrapolation_risk_class": {
+                "const": "ADVANCED_PACKAGING_SIM_OR_BENCH_WITHOUT_THERMAL_RELIABILITY_QUAL"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "gate_id": {
+                "const": "SG02_NEXTGEN_BATTERY_SAFETY_QUALIFICATION"
+              }
+            },
+            "required": [
+              "gate_id"
+            ]
+          },
+          "then": {
+            "properties": {
+              "mirrored_extrapolation_risk_class": {
+                "const": "NEXTGEN_BATTERY_COIN_CELL_WITHOUT_CALORIMETRY_AND_SAFETY_QUAL"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "gate_id": {
+                "const": "SG03_SIC_GAN_IGBT_800VDC_POWER_QUALIFICATION"
+              }
+            },
+            "required": [
+              "gate_id"
+            ]
+          },
+          "then": {
+            "properties": {
+              "mirrored_extrapolation_risk_class": {
+                "const": "SIC_GAN_IGBT_800VDC_SIM_OR_BENCH_WITHOUT_HIPOT_AND_SWITCHING_QUAL"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "gate_id": {
+                "const": "SG04_SPACE_RADHARD_TVAC_QUALIFICATION"
+              }
+            },
+            "required": [
+              "gate_id"
+            ]
+          },
+          "then": {
+            "properties": {
+              "mirrored_extrapolation_risk_class": {
+                "const": "SPACE_RADHARD_TVAC_SIM_OR_AMBIENT_BENCH_WITHOUT_BEAM_TVAC_QUAL"
+              }
+            }
+          }
+        }
+      ]
     },
     "ImmutableContractRefs": {
       "type": "object",

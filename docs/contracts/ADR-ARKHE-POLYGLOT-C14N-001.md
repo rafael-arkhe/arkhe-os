@@ -11,8 +11,8 @@
 > - **Escopo:** `rafael-arkhe/arkhe-os` (`docs/contracts/`, `crates/arkhe-os-core/`, `crates/arkhe-usf/`, `scripts/verify_aos_core_conformance.py`, `tools/scripts/verify_aos_json_c14n_1.py`)
 > - **Artefatos de Vetores Associados:**
 >   - `docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1/` (pacote de 34 fixtures `CBOR-V001..V015` / `CBOR-N001..N019`, com `CBOR-N002` explicitamente marcado no subperfil `AOS-CBOR-C14N-1` / `int_only`)
->   - `docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1.json` (`ARKHE-POLYGLOT-CBOR-CONFORMANCE-CORPUS-v0.1`, namespace `POLY-CBOR-V001..V012` / `POLY-CBOR-N001..N011` no modo `ARKHE-CBOR-C14N-1` / `int_or_tstr`)
->   - `docs/contracts/vectors/arkhe-polyglot-c14n-001-golden-vectors.json` (2 golden vectors de referência reconciliados — `153B ARKHEIPC` [84B header + 37B payload + 32B trailer] e `289B ARKHE-CBOR-C14N-1`)
+>   - `docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1.json` (`ARKHE-POLYGLOT-CBOR-CONFORMANCE-CORPUS-v0.1`, namespace `POLY-CBOR-V001..V012` / `POLY-CBOR-N001..N011` no modo `ARKHE-CBOR-C14N-1` / `int_or_tstr`, incluindo o vetor dourado único `golden_vectors.arkhe_cbor_c14n_1_289b` / `GOLDEN-ARKHE-CBOR-C14N-1-289B`)
+>   - `docs/contracts/vectors/arkhe-polyglot-c14n-001-golden-vectors.json` (2 golden vectors de referência reconciliados — `153B ARKHEIPC` [84B header + 37B payload + 32B trailer] e `289B ARKHE-CBOR-C14N-1` em `golden_vectors.arkhe_cbor_c14n_1_289b`)
 
 ---
 
@@ -101,7 +101,7 @@ O transporte poliglota `ARKHEIPC` v1.0 adota um único layout binário determin�
 
 ### Decisão 4 — Golden Vectors de Referência e Disciplina Epistêmica do Corpus
 
-1. **Golden vectors de referência (`docs/contracts/vectors/arkhe-polyglot-c14n-001-golden-vectors.json`):** protegidos por asserção executável de hash SHA-256 e paridade cruzada em `crates/arkhe-os-core/tests/aos_terminology_and_epistemic_guard_test.rs::test_adr_arkhe_polyglot_c14n_001_golden_vectors_sha256_guard`:
+1. **Golden vectors de referência consolidados (`docs/contracts/vectors/arkhe-polyglot-c14n-001-golden-vectors.json` e `docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1.json`):** protegidos por asserção executável de hash SHA-256 e paridade cruzada exata em `crates/arkhe-os-core/tests/aos_terminology_and_epistemic_guard_test.rs::test_adr_arkhe_polyglot_c14n_001_golden_vectors_sha256_guard` e `test_polyglot_f0_ssot_cross_artifact_reconciliation_guard`:
 
 | Vetor | Perfil | Tamanho Exato | SHA-256 dos Bytes Brutos | Detalhes de Integridade |
 | :--- | :--- | :--- | :--- | :--- |

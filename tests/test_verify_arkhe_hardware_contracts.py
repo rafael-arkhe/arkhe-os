@@ -94,7 +94,7 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
         self.assertTrue(summary["baseline_verified"])
         self.assertEqual(summary["cases_failed"], 0)
         self.assertEqual(summary["cases_passed"], summary["cases_total"])
-        self.assertGreaterEqual(summary["cases_total"], 22)
+        self.assertGreaterEqual(summary["cases_total"], 23)
 
         cases_by_name = {entry["case"]: entry for entry in summary["cases"]}
         for sectoral_case in (
@@ -103,6 +103,7 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
             "sectoral_gate_sg03_sic_gan_igbt_800vdc_relaxation",
             "sectoral_gate_sg04_space_radhard_tvac_drift",
             "sectoral_gate_sg05_rtl_post_silicon_relaxation",
+            "sectoral_gate_sg05_esp32_s31_bench_lock_relaxation",
         ):
             self.assertIn(sectoral_case, cases_by_name)
             self.assertTrue(cases_by_name[sectoral_case]["rejected_fail_closed"])

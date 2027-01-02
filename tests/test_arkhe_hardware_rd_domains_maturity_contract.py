@@ -939,6 +939,24 @@ def test_sectoral_h4_gates_require_physical_qualification() -> None:
                 == expected_chain,
                 "Cadeia de não-equivalência RTL/Post-Silicon divergente em SG05",
             )
+            _require(
+                mat_entry.get("distinct_verification_stages")
+                == cal_entry.get("distinct_verification_stages")
+                == ["RTL_LINTED_OR_SIMULATED", "SYNTHESIS_TIMING_CLEAN", "POST_SILICON_VERIFIED"],
+                "Estágios distintos SG05 divergentes entre contratos",
+            )
+            _require(
+                mat_entry.get("bench_hardware_lock")
+                == cal_entry.get("bench_hardware_lock")
+                == "ESP32-S31",
+                "Trava de bancada ESP32-S31 divergente entre contratos",
+            )
+            _require(
+                mat_entry.get("bench_hardware_lock_classification")
+                == cal_entry.get("bench_hardware_lock_classification")
+                == "ESP32_S31_BENCH_PROTOTYPE_WITHOUT_ACCREDITED_QUAL",
+                "Classificação de trava ESP32-S31 divergente entre contratos",
+            )
 
         # Vetor positivo: transição H3 -> H4 com qualificação física acreditada e VT06.
         valid_h4 = _base_record(

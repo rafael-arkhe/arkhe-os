@@ -400,6 +400,13 @@
         "requires_physical_qualification": true,
         "simulation_or_bench_only_eligible": false,
         "non_equivalence_chain": "RTL_LINTED_OR_SIMULATED != SYNTHESIS_TIMING_CLEAN != POST_SILICON_VERIFIED != H4/H6",
+        "distinct_verification_stages": [
+          "RTL_LINTED_OR_SIMULATED",
+          "SYNTHESIS_TIMING_CLEAN",
+          "POST_SILICON_VERIFIED"
+        ],
+        "bench_hardware_lock": "ESP32-S31",
+        "bench_hardware_lock_classification": "ESP32_S31_BENCH_PROTOTYPE_WITHOUT_ACCREDITED_QUAL",
         "mirrored_extrapolation_risk_class": "RTL_LINT_SIM_OR_SYNTHESIS_WITHOUT_POST_SILICON_QUAL",
         "mirrored_from_contract_id": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1.schema.json",
         "description": "Portão setorial RTL/Post-Silicon em H3 -> H4: impõe RTL_LINTED_OR_SIMULATED != SYNTHESIS_TIMING_CLEAN != POST_SILICON_VERIFIED != H4/H6 e exige validação pós-silício e metrologia independente acreditada ISO/IEC 17025 (dev-kit ESP32-S31 != qualificação industrial/H4)."

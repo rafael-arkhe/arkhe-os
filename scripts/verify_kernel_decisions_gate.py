@@ -37,7 +37,9 @@ import argparse
 import copy
 import hashlib
 import json
+import math
 import re
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -247,14 +249,23 @@ def _build_strict_format_checker() -> FormatChecker:
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    """Rejeita chaves duplicadas no mesmo objeto JSON em modo fail-closed."""
+    """Rejeita chaves duplicadas literais e colisões Unicode NFC no mesmo objeto JSON."""
     result: dict[str, Any] = {}
+    seen_nfc: dict[str, str] = {}
     for key, value in pairs:
         if key in result:
             raise KernelDecisionsGateError(
                 "JSON_DUPLICATE_KEY",
                 f"chave JSON duplicada detectada (fail-closed): {key!r}",
             )
+        nfc_key = unicodedata.normalize("NFC", key)
+        if nfc_key in seen_nfc:
+            raise KernelDecisionsGateError(
+                "JSON_NFC_KEY_COLLISION",
+                f"colisão Unicode NFC entre chaves JSON detectada (fail-closed): "
+                f"{seen_nfc[nfc_key]!r} e {key!r}",
+            )
+        seen_nfc[nfc_key] = key
         result[key] = value
     return result
 
@@ -267,20 +278,65 @@ def _reject_non_finite_constant(token: str) -> Any:
     )
 
 
+def _parse_finite_float(token: str) -> float:
+    """Converte literal numérico para `float` rejeitando overflow IEEE-754 não finito."""
+    value = float(token)
+    if not math.isfinite(value):
+        raise KernelDecisionsGateError(
+            "JSON_NON_FINITE",
+            f"overflow IEEE-754 ou número JSON não finito proibido: {token!r}",
+        )
+    return value
+
+
+def _reject_utf8_surrogates_iterative(root: Any, source_label: str) -> None:
+    """Rejeita surrogates UTF-8 (U+D800..U+DFFF) em toda a árvore JSON em O(N) iterativo."""
+    stack: list[Any] = [root]
+    while stack:
+        current = stack.pop()
+        if isinstance(current, str):
+            try:
+                current.encode("utf-8")
+            except UnicodeEncodeError as exc:
+                raise KernelDecisionsGateError(
+                    "JSON_UTF8_SURROGATE",
+                    f"surrogate UTF-8 proibido em {source_label}: {exc}",
+                ) from exc
+        elif isinstance(current, dict):
+            stack.extend(current.keys())
+            stack.extend(current.values())
+        elif isinstance(current, list):
+            stack.extend(current)
+
+
 def loads_strict_json_object(raw_text: str, source_label: str) -> dict[str, Any]:
-    """Decodifica texto JSON como objeto estrito sem chaves duplicadas nem NaN/Infinity."""
+    """Decodifica texto JSON como objeto estrito AACA/F0.1 (duplicatas, NFC, finitos e UTF-8)."""
+    if not isinstance(raw_text, str):
+        raise KernelDecisionsGateError(
+            "JSON_INVALID", f"entrada JSON deve ser str em {source_label}"
+        )
     if not raw_text.strip():
         raise KernelDecisionsGateError("JSON_EMPTY", f"conteúdo JSON vazio em {source_label}")
+    try:
+        raw_text.encode("utf-8", errors="strict")
+    except UnicodeEncodeError as exc:
+        raise KernelDecisionsGateError(
+            "JSON_UTF8_SURROGATE",
+            f"surrogate UTF-8 proibido em {source_label}: {exc}",
+        ) from exc
     try:
         parsed = json.loads(
             raw_text,
             object_pairs_hook=_reject_duplicate_keys,
             parse_constant=_reject_non_finite_constant,
+            parse_float=_parse_finite_float,
         )
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, RecursionError) as exc:
         raise KernelDecisionsGateError(
             "JSON_INVALID", f"JSON inválido em {source_label}: {exc}"
         ) from exc
+
+    _reject_utf8_surrogates_iterative(parsed, source_label)
 
     if not isinstance(parsed, dict):
         raise KernelDecisionsGateError(

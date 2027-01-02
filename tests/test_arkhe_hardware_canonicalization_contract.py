@@ -50,6 +50,7 @@ MAX_LENGTH_PREFIX_BYTES = 65_535
 SHA256_HEX_RE = re.compile(r"\A[0-9a-f]{64}\Z")
 CANONICAL_DECIMAL_RE = re.compile(r"\A(0|[1-9][0-9]*)(\.[0-9]*[1-9])?\Z")
 DOMAIN_ASCII_RE = re.compile(r"\AARKHE:HARDWARE:[A-Z0-9_]+:V1\Z")
+CAN_CODE_RE = re.compile(r"\ACAN-E[0-9]{3}\Z")
 
 HANGUL_S_BASE = 0xAC00
 HANGUL_L_BASE = 0x1100
@@ -1703,7 +1704,7 @@ def _validate_single_signature_v1_and_unique_can_errors(contract: dict[str, Any]
     """Valida unicidade do layout ARKHE:HARDWARE:SIGNATURE:V1 e ausência de colisão em CAN-E001..E027."""
     sig_v1_paths: list[str] = []
     legacy_sig_paths: list[str] = []
-    can_code_re = re.compile(r"\ACAN-E[0-9]{3}\Z")
+    can_code_re = CAN_CODE_RE
 
     def _walk_magic(node: Any, path: str) -> None:
         if isinstance(node, dict):
@@ -2134,26 +2135,36 @@ def test_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() -> N
     )
 
 
-def test_trailing_newline_rejected_in_decimal_digest_and_domain_validators() -> None:
-    """Regressão fail-closed: rejeita '\\n' final em decimal canônico, digest SHA-256 e domínio ASCII."""
+def test_trailing_newline_rejected_in_c14n_validators() -> None:
+    """Teste negativo fail-closed: rejeita '\\n' final em todos os validadores regex de C14N."""
     valid_digest = "a" * 64
     trailing_nl_digest = valid_digest + "\n"
 
-    require(CANONICAL_DECIMAL_RE.match("1.5") is not None, "decimal canônico válido deve casar")
+    # Bypass 1: CANONICAL_DECIMAL_RE via validate_hardware_metrology_fields e canonicalize_hardware_json
     require(
-        CANONICAL_DECIMAL_RE.match("1.5\n") is None,
-        "CANONICAL_DECIMAL_RE não pode aceitar '\\n' final",
+        CANONICAL_DECIMAL_RE.fullmatch("1.5") is not None,
+        "decimal canônico válido deve casar",
     )
     _expect_rejection(
         lambda: validate_hardware_metrology_fields({"temp_dec": "1.5\n"}, "$"),
         "REJECTED_NON_CANONICAL_DECIMAL_STRING",
-        "temp_dec com '\\n' final",
+        "c14n_decimal_trailing_newline_direct",
+    )
+    _expect_rejection(
+        lambda: canonicalize_hardware_json(b'{"temp_dec":"1.5\\n"}'),
+        "REJECTED_NON_CANONICAL_DECIMAL_STRING",
+        "c14n_decimal_trailing_newline_json",
+    )
+    require(
+        CANONICAL_DECIMAL_RE.fullmatch("1.5\n") is None
+        and CANONICAL_DECIMAL_RE.match("1.5\n") is None,
+        "CANONICAL_DECIMAL_RE deve rejeitar '\\n' final",
     )
 
-    require(SHA256_HEX_RE.match(valid_digest) is not None, "digest SHA-256 válido deve casar")
+    # Bypass 2: SHA256_HEX_RE via build_normative_ed25519_preimage e build_hardware_signing_preimage
     require(
-        SHA256_HEX_RE.match(trailing_nl_digest) is None,
-        "SHA256_HEX_RE não pode aceitar '\\n' final",
+        SHA256_HEX_RE.fullmatch(valid_digest) is not None,
+        "digest SHA-256 válido deve casar",
     )
     _expect_rejection(
         lambda: build_normative_ed25519_preimage(
@@ -2164,28 +2175,43 @@ def test_trailing_newline_rejected_in_decimal_digest_and_domain_validators() -> 
             expected_purpose="EVIDENCE_EVENT",
         ),
         "REJECTED_INVALID_DIGEST",
-        "build_normative_ed25519_preimage com document_digest_hex contendo '\\n' final",
+        "c14n_normative_preimage_digest_trailing_newline",
     )
     _expect_rejection(
         lambda: build_hardware_signing_preimage(
-            signer_role="lab_lead",
-            key_id="key-01",
-            signature_profile="COSE_SIGN1_ED25519_PURE",
+            signer_role="hardware_verifier",
+            key_id="key-ed25519-01",
+            signature_profile="ED25519_V1",
             digest_domain="ARKHE:HARDWARE:ARTIFACT:V1",
             payload_digest_hex=trailing_nl_digest,
             expected_domain="ARKHE:HARDWARE:ARTIFACT:V1",
         ),
         "REJECTED_INVALID_DIGEST",
-        "build_hardware_signing_preimage com payload_digest_hex contendo '\\n' final",
+        "c14n_legacy_preimage_digest_trailing_newline",
+    )
+    require(
+        SHA256_HEX_RE.fullmatch(trailing_nl_digest) is None
+        and SHA256_HEX_RE.match(trailing_nl_digest) is None,
+        "SHA256_HEX_RE deve rejeitar '\\n' final",
     )
 
+    # Bypass 3: DOMAIN_ASCII_RE e CAN_CODE_RE
     require(
-        DOMAIN_ASCII_RE.match("ARKHE:HARDWARE:ARTIFACT:V1") is not None,
+        DOMAIN_ASCII_RE.fullmatch("ARKHE:HARDWARE:ARTIFACT:V1") is not None,
         "domínio ASCII válido deve casar",
     )
     require(
-        DOMAIN_ASCII_RE.match("ARKHE:HARDWARE:ARTIFACT:V1\n") is None,
-        "DOMAIN_ASCII_RE não pode aceitar '\\n' final",
+        DOMAIN_ASCII_RE.fullmatch("ARKHE:HARDWARE:ARTIFACT:V1\n") is None
+        and DOMAIN_ASCII_RE.match("ARKHE:HARDWARE:ARTIFACT:V1\n") is None,
+        "DOMAIN_ASCII_RE deve rejeitar '\\n' final",
+    )
+    require(
+        CAN_CODE_RE.fullmatch("CAN-E010\n") is None and CAN_CODE_RE.match("CAN-E010\n") is None,
+        "CAN_CODE_RE deve rejeitar '\\n' final",
+    )
+    require(
+        CAN_CODE_RE.fullmatch("CAN-E010") is not None,
+        "CAN_CODE_RE deve aceitar código CAN válido sem '\\n' final",
     )
 
 
@@ -2196,7 +2222,7 @@ def main() -> int:
     test_operational_limits_and_all_27_can_error_codes_fail_closed()
     test_single_normative_signature_v1_layout_and_unique_can_error_codes()
     test_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1()
-    test_trailing_newline_rejected_in_decimal_digest_and_domain_validators()
+    test_trailing_newline_rejected_in_c14n_validators()
     print(
         "OK: ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1 + evidence_v02_binding verificado "
         "(SSOT único SIGNATURE:V1, CAN-I01..I14, CAN-T01..T12, CAN-E001..E027, 9 domínios Ed25519, CAN-T001..T032 32/32)."

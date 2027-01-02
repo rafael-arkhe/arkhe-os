@@ -1776,6 +1776,32 @@ def validate_threat_matrix_and_fixtures(
                 )
             )
             continue
+        # Paridade Gate G3 (Python jsonschema vs. Ajv2020): bloqueia quebras de linha (\n/\r)
+        # em payloads de fixtures, pois `$` em Python re aceita `\n` final.
+        line_break_paths = _find_disallowed_line_break_paths(payload)
+        if line_break_paths:
+            violations.append(
+                Violation(
+                    "THREAT_FIXTURE_DISALLOWED_LINE_BREAK",
+                    f"{fid}: quebra de linha (\\n/\\r) proibida em {line_break_paths[0]}",
+                )
+            )
+        # Camada 3 (EX-I03 / DEP-T08): valida created_at (e migrated_at opcional) contra calendário real UTC
+        try:
+            _validate_ex_i03_real_calendar_utc(payload.get("created_at"))
+        except BiomedicalVerifierError as exc:
+            violations.append(Violation(exc.code, f"{fid}: {exc.message}"))
+        migration_record = payload.get("cou_migration_record")
+        if isinstance(migration_record, dict) and "migrated_at" in migration_record:
+            try:
+                _validate_ex_i03_real_calendar_utc(migration_record.get("migrated_at"))
+            except BiomedicalVerifierError as exc:
+                violations.append(
+                    Violation(
+                        exc.code,
+                        f"{fid}: cou_migration_record.migrated_at: {exc.message}",
+                    )
+                )
         # Defesa anti-digest laundering (DEP-I05/F05): recálculo JCS/SHA-256 real em cada fixture
         digest_state = payload.get("digest_verification_state")
         if digest_state == "DIGEST_MISMATCH":
@@ -2195,13 +2221,51 @@ def validate_cou_record_4_layers(
             )
         )
 
-    # Camada 3: Semantic Validator (EX-I03, SR-03, SR-04)
+    # Camada 3: Semantic Validator (EX-I03, BR-I03/BR-I11, SR-03, SR-04)
     try:
         _validate_ex_i03_real_calendar_utc(record.get("created_at"))
     except BiomedicalVerifierError as exc:
         violations.append(Violation(exc.code, exc.message))
 
-    for idx, src in enumerate(record.get("data_sources", [])):
+    b3_plus_stages = {"B3", "B4", "B5", "B6"}
+    synthetic_origins = {"SYNTHETIC", "MIXED_SYNTHETIC_AND_REAL"}
+    intended_use = record.get("intended_use")
+    maturity_stage = intended_use.get("maturity_stage") if isinstance(intended_use, dict) else None
+    evidence_assessment = record.get("evidence_assessment")
+    achieved_level = (
+        evidence_assessment.get("achieved_evidence_level")
+        if isinstance(evidence_assessment, dict)
+        else None
+    )
+    dnp_inputs = record.get("dnp_derivation_inputs")
+    evidence_origin = dnp_inputs.get("evidence_origin") if isinstance(dnp_inputs, dict) else None
+    data_sources = record.get("data_sources", [])
+    has_synthetic_source = any(
+        isinstance(src, dict)
+        and (src.get("is_synthetic") is True or src.get("source_type") == "SYNTHETIC")
+        for src in data_sources
+    )
+    is_b3_plus = maturity_stage in b3_plus_stages or achieved_level in b3_plus_stages
+    if is_b3_plus and (has_synthetic_source or evidence_origin in synthetic_origins):
+        violations.append(
+            Violation(
+                "L3_SYNTHETIC_FORBIDDEN_IN_B3_PLUS",
+                "BR-I03/BR-I11: dados sintéticos proibidos em B3..B6 "
+                f"(maturity_stage={maturity_stage!r}, achieved_evidence_level={achieved_level!r}, "
+                f"evidence_origin={evidence_origin!r}, has_synthetic_source={has_synthetic_source})",
+            )
+        )
+    if has_synthetic_source and evidence_origin not in synthetic_origins:
+        violations.append(
+            Violation(
+                "L3_EVIDENCE_ORIGIN_DATA_SOURCE_CONFLICT",
+                "BR-I03/BR-I11: fonte de dados sintética incompatível com "
+                f"dnp_derivation_inputs.evidence_origin={evidence_origin!r} "
+                "(exigido SYNTHETIC ou MIXED_SYNTHETIC_AND_REAL)",
+            )
+        )
+
+    for idx, src in enumerate(data_sources):
         tx = src.get("transformation", {})
         if tx.get("semantic_loss_status") == "NOT_ASSESSED" and "DNP-12" not in enforced_dnp:
             violations.append(
@@ -2520,6 +2584,16 @@ def run_self_test(
             lambda r: r["intended_use"].__setitem__("maturity_stage", "B3"),
         ),
         (
+            "negative_l1_synthetic_blocked_on_achieved_b6",
+            "L1_STRUCTURAL_REJECTED",
+            lambda r: r["evidence_assessment"].__setitem__("achieved_evidence_level", "B6"),
+        ),
+        (
+            "negative_l3_evidence_origin_data_source_conflict",
+            "L3_EVIDENCE_ORIGIN_DATA_SOURCE_CONFLICT",
+            lambda r: r["dnp_derivation_inputs"].__setitem__("evidence_origin", "PROSPECTIVE_REAL"),
+        ),
+        (
             "negative_l1_implementation_authorized_rejected",
             "L1_STRUCTURAL_REJECTED",
             lambda r: r["epistemic_guard"].__setitem__("implementation", "AUTHORIZED"),
@@ -2603,6 +2677,23 @@ def run_self_test(
         "rejeitado com L2_MISSING_REQUIRED_DNP"
         if b3_l2_ok
         else f"esperado L2_MISSING_REQUIRED_DNP, obtido {b3_l2_codes}",
+    )
+
+    # Caso negativo B3 com evidence_origin=SYNTHETIC (bloqueado em L1 e L3)
+    mutated_b3_origin = copy.deepcopy(pos_b3)
+    mutated_b3_origin["dnp_derivation_inputs"]["evidence_origin"] = "SYNTHETIC"
+    mutated_b3_origin["does_not_prove"] = sorted(
+        set(mutated_b3_origin["does_not_prove"]) | {"DNP-05"}
+    )
+    b3_origin_errs = validate_cou_record_4_layers(mutated_b3_origin, cou_validator, policy)
+    b3_origin_codes = [e.code for e in b3_origin_errs]
+    b3_origin_ok = "L1_STRUCTURAL_REJECTED" in b3_origin_codes
+    record_case(
+        "negative_l1_synthetic_evidence_origin_blocked_in_b3",
+        b3_origin_ok,
+        "rejeitado com L1_STRUCTURAL_REJECTED"
+        if b3_origin_ok
+        else f"esperado L1_STRUCTURAL_REJECTED, obtido {b3_origin_codes}",
     )
 
     # Casos negativos: adulteração de travas epistêmicas nos documentos pré-gate (PR #838 / #858)
@@ -2691,6 +2782,42 @@ def run_self_test(
             "rejeitado com THREAT_FIXTURE_DIGEST_LAUNDERING"
             if dl_ok
             else f"esperado THREAT_FIXTURE_DIGEST_LAUNDERING, obtido {dl_codes}",
+        )
+
+        # Caso negativo Gate G3: trailing \n em cou_id de DD-POS-001 (com digest recalculado)
+        tampered_nl = copy.deepcopy(threat_fixtures)
+        nl_payload = tampered_nl["fixtures"][0]["cou_payload"]
+        nl_payload["cou_id"] = f"{nl_payload['cou_id']}\n"
+        nl_payload["cou_digest"] = compute_cou_digest(nl_payload)
+        nl_codes = [
+            e.code
+            for e in validate_threat_matrix_and_fixtures(threat_matrix, tampered_nl, cou_validator)
+        ]
+        nl_ok = "THREAT_FIXTURE_DISALLOWED_LINE_BREAK" in nl_codes
+        record_case(
+            "negative_threat_fixture_trailing_newline_rejected",
+            nl_ok,
+            "rejeitado com THREAT_FIXTURE_DISALLOWED_LINE_BREAK"
+            if nl_ok
+            else f"esperado THREAT_FIXTURE_DISALLOWED_LINE_BREAK, obtido {nl_codes}",
+        )
+
+        # Caso negativo EX-I03 / DEP-T08: data calendárica impossível em DD-POS-001 (com digest recalculado)
+        tampered_cal = copy.deepcopy(threat_fixtures)
+        cal_payload = tampered_cal["fixtures"][0]["cou_payload"]
+        cal_payload["created_at"] = "2026-02-31T09:10:00.123456789Z"
+        cal_payload["cou_digest"] = compute_cou_digest(cal_payload)
+        cal_codes = [
+            e.code
+            for e in validate_threat_matrix_and_fixtures(threat_matrix, tampered_cal, cou_validator)
+        ]
+        cal_ok = "EX_I03_IMPOSSIBLE_CALENDAR_DATE" in cal_codes
+        record_case(
+            "negative_threat_fixture_ex_i03_impossible_calendar_date_rejected",
+            cal_ok,
+            "rejeitado com EX_I03_IMPOSSIBLE_CALENDAR_DATE"
+            if cal_ok
+            else f"esperado EX_I03_IMPOSSIBLE_CALENDAR_DATE, obtido {cal_codes}",
         )
 
     # Caso negativo Digital Biomarkers: remoção de unevaluatedProperties: false na raiz (PR #839)

@@ -2221,5 +2221,159 @@ def test_formal_workflow_pins_tla2tools_version_and_sha256() -> None:
     )
 
 
+def _find_direct_json_loads_calls(tree: ast.AST) -> list[tuple[int, str]]:
+    """Detecta chamadas diretas a `json.loads` / `json.load` (incluindo aliases) via AST."""
+    json_aliases: set[str] = set()
+    loads_aliases: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "json":
+                    json_aliases.add(alias.asname or alias.name)
+        elif isinstance(node, ast.ImportFrom) and node.module == "json":
+            for alias in node.names:
+                if alias.name in {"loads", "load"}:
+                    loads_aliases.add(alias.asname or alias.name)
+
+    violations: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        if (
+            isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id in json_aliases
+            and node.func.attr in {"loads", "load"}
+        ):
+            violations.append((node.lineno, f"{node.func.value.id}.{node.func.attr}"))
+        elif isinstance(node.func, ast.Name) and node.func.id in loads_aliases:
+            violations.append((node.lineno, node.func.id))
+    return violations
+
+
+def _imports_strict_json_f01_ssot(tree: ast.AST) -> bool:
+    """Verifica via AST se o módulo importa `loads_strict_json_f01` do helper SSOT."""
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.ImportFrom)
+            and node.module in {"_strict_json_f01", "scripts._strict_json_f01"}
+            and any(alias.name == "loads_strict_json_f01" for alias in node.names)
+        ):
+            return True
+    return False
+
+
+def test_aos_verifiers_ast_guard_forbids_direct_json_loads_outside_strict_json_f01() -> None:
+    """Guarda AST fail-closed: proíbe `json.loads` direto fora de `_strict_json_f01` nos verificadores AOS."""
+    helper_path = REPO_ROOT / "scripts/_strict_json_f01.py"
+    _require(helper_path.is_file(), f"FAIL_CLOSED: helper SSOT ausente: {helper_path}")
+    helper_tree = ast.parse(helper_path.read_text(encoding="utf-8"), filename=str(helper_path))
+    helper_asserts = [node.lineno for node in ast.walk(helper_tree) if isinstance(node, ast.Assert)]
+    _require(
+        not helper_asserts,
+        f"FAIL_CLOSED: scripts/_strict_json_f01.py contém instruções assert nas linhas {helper_asserts}",
+    )
+
+    target_rel_paths = (
+        "scripts/verify_aos_core_conformance.py",
+        "tools/scripts/verify_aos_json_c14n_1.py",
+    )
+    for rel_path in target_rel_paths:
+        verifier_path = REPO_ROOT / rel_path
+        _require(verifier_path.is_file(), f"FAIL_CLOSED: verificador ausente: {verifier_path}")
+        tree = ast.parse(verifier_path.read_text(encoding="utf-8"), filename=str(verifier_path))
+        direct_calls = _find_direct_json_loads_calls(tree)
+        _require(
+            not direct_calls,
+            f"FAIL_CLOSED: {rel_path} chama json.loads diretamente fora de _strict_json_f01 "
+            f"nas linhas {direct_calls}",
+        )
+        _require(
+            _imports_strict_json_f01_ssot(tree),
+            f"FAIL_CLOSED: {rel_path} deve importar loads_strict_json_f01 de scripts/_strict_json_f01.py",
+        )
+
+
+@pytest.mark.parametrize(
+    ("case_name", "raw_payload", "expected_code"),
+    [
+        ("nfc_key_collision", r'{"caf\u00e9": 1, "cafe\u0301": 2}', "REJECTED_NFC_KEY_COLLISION"),
+        (
+            "nested_nfc_key_collision",
+            r'{"outer": {"caf\u00e9": 1, "cafe\u0301": 2}}',
+            "REJECTED_NFC_KEY_COLLISION",
+        ),
+        ("ieee754_overflow_pos", '{"a": 1e309}', "REJECTED_NON_FINITE_NUMBER"),
+        ("ieee754_overflow_neg", '{"a": -1e309}', "REJECTED_NON_FINITE_NUMBER"),
+        ("utf8_surrogate_value", r'{"a": "\ud800"}', "REJECTED_LONE_SURROGATE"),
+        ("utf8_surrogate_key", r'{"\ud800": 1}', "REJECTED_LONE_SURROGATE"),
+        ("duplicate_key", '{"a": 1, "a": 2}', "REJECTED_DUPLICATE_KEY"),
+        ("non_finite_nan", '{"a": NaN}', "REJECTED_NON_FINITE_NUMBER"),
+        ("non_finite_infinity", '{"a": Infinity}', "REJECTED_NON_FINITE_NUMBER"),
+    ],
+)
+def test_aos_verifiers_reject_strict_json_f01_violations_fail_closed(
+    case_name: str,
+    raw_payload: str,
+    expected_code: str,
+) -> None:
+    """Contrato F0.1 fail-closed: ambos os verificadores rejeitam colisão NFC, 1e309 e surrogate \\ud800."""
+    scripts_dir = str((REPO_ROOT / "scripts").resolve())
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    tools_dir = str((REPO_ROOT / "tools/scripts").resolve())
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+
+    import verify_aos_core_conformance as core_verifier
+    import verify_aos_json_c14n_1 as c14n_verifier
+
+    with pytest.raises(core_verifier.ConformanceError) as core_exc:
+        core_verifier._loads_strict_json(raw_payload)
+    _require(
+        core_exc.value.code == expected_code,
+        f"FAIL_CLOSED [{case_name}] verify_aos_core_conformance: esperado {expected_code!r}, "
+        f"obtido {core_exc.value.code!r}",
+    )
+
+    with pytest.raises(c14n_verifier.C14nRejectionError) as c14n_exc:
+        c14n_verifier._loads_strict_json(raw_payload, label=f"test:{case_name}")
+    _require(
+        c14n_exc.value.code == expected_code,
+        f"FAIL_CLOSED [{case_name}] verify_aos_json_c14n_1: esperado {expected_code!r}, "
+        f"obtido {c14n_exc.value.code!r}",
+    )
+
+
+@pytest.mark.parametrize(
+    ("case_name", "raw_payload"),
+    [
+        ("nfc_collision", r'{"caf\u00e9": 1, "cafe\u0301": 2}'),
+        ("ieee754_overflow", '{"a": 1e309}'),
+        ("utf16_lone_surrogate", r'{"a": "\ud800"}'),
+    ],
+)
+def test_c14n_verifier_loads_strict_json_rejects_f01_violations_fail_closed(
+    case_name: str,
+    raw_payload: str,
+) -> None:
+    """Garante rejeição fail-closed AACA/F0.1 em `_loads_strict_json` (NFC, overflow IEEE-754 e lone surrogate)."""
+    tools_dir = str((REPO_ROOT / "tools/scripts").resolve())
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    from verify_aos_json_c14n_1 import C14nRejectionError, _loads_strict_json
+
+    with pytest.raises(C14nRejectionError) as exc_info:
+        _loads_strict_json(raw_payload, label=f"case:{case_name}")
+    _require(
+        bool(exc_info.value.code),
+        f"FAIL_CLOSED [{case_name}]: C14nRejectionError deve carregar código normativo não vazio",
+    )
+    _require(
+        f"case:{case_name}" in exc_info.value.detail,
+        f"FAIL_CLOSED [{case_name}]: detalhe deve preservar o rótulo da origem",
+    )
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))

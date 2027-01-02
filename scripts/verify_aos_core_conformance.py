@@ -626,23 +626,22 @@ def compute_effect_hash(rec_raw: bytes) -> bytes:
     return hashlib.sha256(EFFECT_DOMAIN + b"\x00" + preimage).digest()
 
 
-_STRICT_JSON_F01_ERROR_CODES: dict[str, str] = {
+_STRICT_JSON_F01_CODE_MAP: dict[str, str] = {
     CODE_JSON_DUPLICATE_KEY: "REJECTED_DUPLICATE_KEY",
     CODE_JSON_NFC_KEY_COLLISION: "REJECTED_NFC_KEY_COLLISION",
     CODE_JSON_NON_FINITE: "REJECTED_NON_FINITE_NUMBER",
-    CODE_JSON_UTF8_SURROGATE: "REJECTED_UTF8_SURROGATE",
-    CODE_JSON_INVALID: "REJECTED_JSON_INVALID",
+    CODE_JSON_UTF8_SURROGATE: "REJECTED_LONE_SURROGATE",
+    CODE_JSON_INVALID: "REJECTED_JSON_SYNTAX",
 }
 
 
 def _loads_strict_json(raw: str) -> Any:
-    """Decodifica JSON estrito conforme a semântica fechada AACA/F0.1 via helper SSOT."""
+    """Decodifica JSON estrito conforme AACA/F0.1 via helper SSOT `scripts/_strict_json_f01.py`."""
     try:
         return loads_strict_json_f01(raw)
     except StrictJsonF01Error as exc:
-        code = _STRICT_JSON_F01_ERROR_CODES.get(exc.code, exc.code)
-        fail(code, exc.message)
-        raise AssertionError("unreachable")
+        code = _STRICT_JSON_F01_CODE_MAP.get(exc.code, exc.code)
+        raise ConformanceError(code, exc.message) from exc
 
 
 def _detect_rustc_version(repo_root: Path) -> str:
@@ -768,7 +767,7 @@ def validate_blockers_closure(repo_root: Path, actual_cddl_sha256: str) -> dict[
     except UnicodeDecodeError as exc:
         fail("ERR_BLOCKERS_CLOSURE_JSON", f"JSON inválido em {closure_path}: {exc}")
     except ConformanceError as exc:
-        if exc.code == "REJECTED_JSON_INVALID":
+        if exc.code == "REJECTED_JSON_SYNTAX":
             fail("ERR_BLOCKERS_CLOSURE_JSON", f"JSON inválido em {closure_path}: {exc}")
         raise
 
@@ -2147,6 +2146,19 @@ class TestPolyglotCborAndArkheIpcCorpusConformance(unittest.TestCase):
         self.assertEqual(summary["implementation_status"], "NOT_AUTHORIZED")
         self.assertEqual(summary["parsers_status"], "NOT_AUTHORIZED")
         self.assertEqual(summary["freeze_status"], "NOT_AUTHORIZED")
+
+    def test_loads_strict_json_rejects_f01_violations_fail_closed(self) -> None:
+        """Garante rejeição fail-closed AACA/F0.1 (colisão NFC, overflow IEEE-754 e lone surrogate)."""
+        cases = (
+            ("nfc_collision", r'{"caf\u00e9": 1, "cafe\u0301": 2}'),
+            ("ieee754_overflow", '{"a": 1e309}'),
+            ("utf16_lone_surrogate", r'{"a": "\ud800"}'),
+        )
+        for case_name, raw_payload in cases:
+            with self.subTest(case=case_name):
+                with self.assertRaises(ConformanceError) as ctx:
+                    _loads_strict_json(raw_payload)
+                self.assertTrue(ctx.exception.code)
 
 
 POLYGLOT_MAX_EXTENSIONS = 32

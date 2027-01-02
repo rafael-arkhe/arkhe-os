@@ -2305,8 +2305,8 @@ def test_aos_verifiers_ast_guard_forbids_direct_json_loads_outside_strict_json_f
         ),
         ("ieee754_overflow_pos", '{"a": 1e309}', "REJECTED_NON_FINITE_NUMBER"),
         ("ieee754_overflow_neg", '{"a": -1e309}', "REJECTED_NON_FINITE_NUMBER"),
-        ("utf8_surrogate_value", r'{"a": "\ud800"}', "REJECTED_UTF8_SURROGATE"),
-        ("utf8_surrogate_key", r'{"\ud800": 1}', "REJECTED_UTF8_SURROGATE"),
+        ("utf8_surrogate_value", r'{"a": "\ud800"}', "REJECTED_LONE_SURROGATE"),
+        ("utf8_surrogate_key", r'{"\ud800": 1}', "REJECTED_LONE_SURROGATE"),
         ("duplicate_key", '{"a": 1, "a": 2}', "REJECTED_DUPLICATE_KEY"),
         ("non_finite_nan", '{"a": NaN}', "REJECTED_NON_FINITE_NUMBER"),
         ("non_finite_infinity", '{"a": Infinity}', "REJECTED_NON_FINITE_NUMBER"),
@@ -2342,6 +2342,36 @@ def test_aos_verifiers_reject_strict_json_f01_violations_fail_closed(
         c14n_exc.value.code == expected_code,
         f"FAIL_CLOSED [{case_name}] verify_aos_json_c14n_1: esperado {expected_code!r}, "
         f"obtido {c14n_exc.value.code!r}",
+    )
+
+
+@pytest.mark.parametrize(
+    ("case_name", "raw_payload"),
+    [
+        ("nfc_collision", r'{"caf\u00e9": 1, "cafe\u0301": 2}'),
+        ("ieee754_overflow", '{"a": 1e309}'),
+        ("utf16_lone_surrogate", r'{"a": "\ud800"}'),
+    ],
+)
+def test_c14n_verifier_loads_strict_json_rejects_f01_violations_fail_closed(
+    case_name: str,
+    raw_payload: str,
+) -> None:
+    """Garante rejeição fail-closed AACA/F0.1 em `_loads_strict_json` (NFC, overflow IEEE-754 e lone surrogate)."""
+    tools_dir = str((REPO_ROOT / "tools/scripts").resolve())
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    from verify_aos_json_c14n_1 import C14nRejectionError, _loads_strict_json
+
+    with pytest.raises(C14nRejectionError) as exc_info:
+        _loads_strict_json(raw_payload, label=f"case:{case_name}")
+    _require(
+        bool(exc_info.value.code),
+        f"FAIL_CLOSED [{case_name}]: C14nRejectionError deve carregar código normativo não vazio",
+    )
+    _require(
+        f"case:{case_name}" in exc_info.value.detail,
+        f"FAIL_CLOSED [{case_name}]: detalhe deve preservar o rótulo da origem",
     )
 
 

@@ -25,29 +25,19 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 )
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-try:
-    from scripts._strict_json_f01 import (
-        CODE_JSON_DUPLICATE_KEY,
-        CODE_JSON_INVALID,
-        CODE_JSON_NFC_KEY_COLLISION,
-        CODE_JSON_NON_FINITE,
-        CODE_JSON_UTF8_SURROGATE,
-        StrictJsonF01Error,
-        loads_strict_json_f01,
-    )
-except ModuleNotFoundError:  # pragma: no cover
-    _SCRIPTS_DIR = str(Path(__file__).resolve().parents[2] / "scripts")
-    if _SCRIPTS_DIR not in sys.path:
-        sys.path.insert(0, _SCRIPTS_DIR)
-    from _strict_json_f01 import (
-        CODE_JSON_DUPLICATE_KEY,
-        CODE_JSON_INVALID,
-        CODE_JSON_NFC_KEY_COLLISION,
-        CODE_JSON_NON_FINITE,
-        CODE_JSON_UTF8_SURROGATE,
-        StrictJsonF01Error,
-        loads_strict_json_f01,
-    )
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from scripts._strict_json_f01 import (  # noqa: E402
+    CODE_JSON_DUPLICATE_KEY,
+    CODE_JSON_INVALID,
+    CODE_JSON_NFC_KEY_COLLISION,
+    CODE_JSON_NON_FINITE,
+    CODE_JSON_UTF8_SURROGATE,
+    StrictJsonF01Error,
+    loads_strict_json_f01,
+)
 
 SAFE_UINT_MAX = 9_007_199_254_740_991
 PREIMAGE_MAGIC = b"AOS-SIG-PREIMAGE-V1\x00"
@@ -941,21 +931,21 @@ def verify_homologation_report_and_baseline(
     return baseline
 
 
-_STRICT_JSON_F01_ERROR_CODES: dict[str, str] = {
+_STRICT_JSON_F01_CODE_MAP: dict[str, str] = {
     CODE_JSON_DUPLICATE_KEY: "REJECTED_DUPLICATE_KEY",
     CODE_JSON_NFC_KEY_COLLISION: "REJECTED_NFC_KEY_COLLISION",
     CODE_JSON_NON_FINITE: "REJECTED_NON_FINITE_NUMBER",
-    CODE_JSON_UTF8_SURROGATE: "REJECTED_UTF8_SURROGATE",
-    CODE_JSON_INVALID: "REJECTED_JSON_INVALID",
+    CODE_JSON_UTF8_SURROGATE: "REJECTED_LONE_SURROGATE",
+    CODE_JSON_INVALID: "REJECTED_JSON_SYNTAX",
 }
 
 
 def _loads_strict_json(raw: str, *, label: str) -> Any:
-    """Carrega JSON estrito conforme a semântica fechada AACA/F0.1 via helper SSOT."""
+    """Carrega JSON estrito conforme AACA/F0.1 via helper SSOT `scripts/_strict_json_f01.py`."""
     try:
         return loads_strict_json_f01(raw)
     except StrictJsonF01Error as exc:
-        code = _STRICT_JSON_F01_ERROR_CODES.get(exc.code, exc.code)
+        code = _STRICT_JSON_F01_CODE_MAP.get(exc.code, exc.code)
         raise C14nRejectionError(code, f"{exc.message} em {label}") from exc
 
 

@@ -93,9 +93,24 @@
       "$ref": "#/$defs/Identifier",
       "description": "Identificador único e imutável do registro de evidência AACA-QNB."
     },
+    "subdomain_id": {
+      "type": "string",
+      "enum": [
+        "QNB-01",
+        "QNB-02",
+        "QNB-03",
+        "QNB-04",
+        "QNB-05",
+        "QNB-06",
+        "QNB-07",
+        "QNB-08"
+      ],
+      "description": "Identificador fechado do subdomínio AACA-QNB (QNB-01..QNB-08) alinhado à matriz experimental normativa AACA-QNB-EXPERIMENT-MATRIX-v0.1.json."
+    },
     "phenomenon_status": {
       "type": "string",
       "enum": [
+        "NOT_TESTED",
         "UNCONFIRMED",
         "SINGLE_LAB_OBSERVED",
         "CONTESTED",
@@ -107,6 +122,7 @@
     "mechanism_status": {
       "type": "string",
       "enum": [
+        "NOT_PROPOSED",
         "CLASSICAL_SUFFICIENT",
         "AMBIGUOUS_CLASSICAL_OR_QUANTUM",
         "QUANTUM_CONTRIBUTION_CANDIDATE",
@@ -119,6 +135,7 @@
     "cognitive_function_status": {
       "type": "string",
       "enum": [
+        "NOT_PROPOSED",
         "NOT_DEMONSTRATED",
         "CORRELATIONAL_ONLY",
         "CAUSAL_CONTRIBUTION_SUPPORTED",
@@ -304,6 +321,7 @@
         "properties": {
           "mechanism_status": {
             "enum": [
+              "NOT_PROPOSED",
               "CLASSICAL_SUFFICIENT",
               "AMBIGUOUS_CLASSICAL_OR_QUANTUM",
               "QUANTUM_CONTRIBUTION_CANDIDATE",

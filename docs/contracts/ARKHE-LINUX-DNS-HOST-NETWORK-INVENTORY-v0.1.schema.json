@@ -443,10 +443,14 @@
               },
               "host_profile_hash": {
                 "type": "string",
+                "minLength": 64,
+                "maxLength": 64,
                 "pattern": "^[0-9a-f]{64}$"
               },
               "payload_sha256": {
                 "type": "string",
+                "minLength": 64,
+                "maxLength": 64,
                 "pattern": "^[0-9a-f]{64}$"
               }
             }

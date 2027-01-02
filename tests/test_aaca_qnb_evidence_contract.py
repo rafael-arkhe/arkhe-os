@@ -40,7 +40,9 @@ from referencing import Registry, Resource
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_REL_PATH = Path("docs/contracts/AACA-QNB-EVIDENCE-001.schema.json")
 PROVENANCE_SCHEMA_REL_PATH = Path("docs/contracts/AOS-PROVENANCE-001.schema.json")
+MATRIX_REL_PATH = Path("docs/contracts/AACA-QNB-EXPERIMENT-MATRIX-v0.1.json")
 WORKFLOW_REL_PATH = Path(".github/workflows/contracts-guard.yml")
+PREFIXED_SHA256_RE = re.compile(r"\Asha256:[0-9a-f]{64}\Z", re.ASCII)
 
 EXPECTED_DRAFT = "https://json-schema.org/draft/2020-12/schema"
 EXPECTED_SCHEMA_ID = "https://arkhe.computer/schemas/aaca-qnb/v1/AACA-QNB-EVIDENCE-001.schema.json"
@@ -1088,6 +1090,47 @@ def test_aaca_qnb_ci_guard_registered_under_python_o() -> None:
     )
 
 
+def _extract_matrix_jcs_sha256(report: dict[str, Any], label: str) -> str:
+    """Valida a presença da matriz experimental e de `matrix_jcs_sha256` no relatório JSON do CLI."""
+    artifacts = report.get("artifacts", [])
+    matrix_entries = [
+        item
+        for item in artifacts
+        if isinstance(item, dict) and item.get("path") == MATRIX_REL_PATH.as_posix()
+    ]
+    _fail_if(
+        len(matrix_entries) != 1,
+        f"FAIL_CLOSED: ({label}) artefato {MATRIX_REL_PATH.as_posix()} ausente ou duplicado em "
+        f"artifacts: {artifacts!r}",
+    )
+    matrix_entry = matrix_entries[0]
+    matrix_raw_sha = matrix_entry.get("sha256")
+    _fail_if(
+        not isinstance(matrix_raw_sha, str) or PREFIXED_SHA256_RE.fullmatch(matrix_raw_sha) is None,
+        f"FAIL_CLOSED: ({label}) sha256 inválido para a matriz: {matrix_raw_sha!r}",
+    )
+    artifact_jcs_sha = matrix_entry.get("matrix_jcs_sha256")
+    _fail_if(
+        not isinstance(artifact_jcs_sha, str)
+        or PREFIXED_SHA256_RE.fullmatch(artifact_jcs_sha) is None,
+        f"FAIL_CLOSED: ({label}) matrix_jcs_sha256 ausente ou inválido em artifacts: "
+        f"{artifact_jcs_sha!r}",
+    )
+
+    matrix_check = report.get("checks_summary", {}).get("aaca_qnb_experiment_matrix")
+    _fail_if(
+        not isinstance(matrix_check, dict) or matrix_check.get("passed") is not True,
+        f"FAIL_CLOSED: ({label}) checks_summary.aaca_qnb_experiment_matrix ausente ou falhou: "
+        f"{matrix_check!r}",
+    )
+    _fail_if(
+        matrix_check.get("matrix_jcs_sha256") != artifact_jcs_sha,
+        f"FAIL_CLOSED: ({label}) divergência de matrix_jcs_sha256 entre artifacts e checks_summary: "
+        f"{artifact_jcs_sha!r} != {matrix_check.get('matrix_jcs_sha256')!r}",
+    )
+    return artifact_jcs_sha
+
+
 def test_cli_self_test_and_check_contracts_under_python_optimized() -> None:
     """Executa o verificador CLI offline sob python3 -O (--self-test e --check-contracts)."""
     cli_path = REPO_ROOT / "scripts/verify_aaca_qnb_contracts.py"
@@ -1114,6 +1157,11 @@ def test_cli_self_test_and_check_contracts_under_python_optimized() -> None:
         report.get("self_test_summary", {}).get("passed") is not True,
         f"FAIL_CLOSED: self_test_summary.passed != True: {report!r}",
     )
+    _fail_if(
+        report.get("self_test_summary", {}).get("matrix_mutation_cases", 0) < 1,
+        f"FAIL_CLOSED: self_test_summary.matrix_mutation_cases deve ser >= 1: {report!r}",
+    )
+    self_test_jcs_sha = _extract_matrix_jcs_sha256(report, "self-test")
 
     check_proc = subprocess.run(
         [sys.executable, "-O", str(cli_path), "--check-contracts", "--json"],
@@ -1131,6 +1179,149 @@ def test_cli_self_test_and_check_contracts_under_python_optimized() -> None:
     _fail_if(
         check_report.get("status") != "PASS",
         f"FAIL_CLOSED: --check-contracts status != PASS: {check_report!r}",
+    )
+    check_jcs_sha = _extract_matrix_jcs_sha256(check_report, "check-contracts")
+    _fail_if(
+        check_jcs_sha != self_test_jcs_sha,
+        f"FAIL_CLOSED: matrix_jcs_sha256 não determinístico entre modos: "
+        f"{check_jcs_sha!r} != {self_test_jcs_sha!r}",
+    )
+
+
+def test_cli_check_contracts_rejects_mutated_experiment_matrix_fail_closed(tmp_path: Path) -> None:
+    """Guardrail mecânico: mutação na matriz experimental faz --check-contracts falhar sob python3 -O."""
+    cli_path = REPO_ROOT / "scripts/verify_aaca_qnb_contracts.py"
+    contracts_dir = tmp_path / "docs" / "contracts"
+    contracts_dir.mkdir(parents=True, exist_ok=True)
+
+    for rel_path in (SCHEMA_REL_PATH, PROVENANCE_SCHEMA_REL_PATH, MATRIX_REL_PATH):
+        dst = tmp_path / rel_path
+        dst.write_bytes((REPO_ROOT / rel_path).read_bytes())
+
+    # 1. Cópia fiel reformatada (chaves invertidas, sem espaços) deve passar e manter o mesmo JCS SHA-256.
+    baseline_matrix = _load_strict_json(REPO_ROOT / MATRIX_REL_PATH)
+    reordered_matrix = {key: baseline_matrix[key] for key in reversed(list(baseline_matrix.keys()))}
+    matrix_dst = tmp_path / MATRIX_REL_PATH
+    matrix_dst.write_text(
+        json.dumps(reordered_matrix, separators=(",", ":"), ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+    ok_proc = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            str(cli_path),
+            "--repo-root",
+            str(tmp_path),
+            "--check-contracts",
+            "--json",
+        ],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    _fail_if(
+        ok_proc.returncode != 0,
+        f"FAIL_CLOSED: matriz reformatada válida deveria passar em --check-contracts: "
+        f"{ok_proc.stdout}\n{ok_proc.stderr}",
+    )
+    ok_report = json.loads(ok_proc.stdout)
+    reformatted_jcs_sha = _extract_matrix_jcs_sha256(ok_report, "tmp-reformatted")
+
+    repo_proc = subprocess.run(
+        [sys.executable, "-O", str(cli_path), "--check-contracts", "--json"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    _fail_if(repo_proc.returncode != 0, "FAIL_CLOSED: --check-contracts no repo falhou")
+    repo_jcs_sha = _extract_matrix_jcs_sha256(json.loads(repo_proc.stdout), "repo-baseline")
+    _fail_if(
+        reformatted_jcs_sha != repo_jcs_sha,
+        f"FAIL_CLOSED: matrix_jcs_sha256 deve ser invariante à reformatação JSON (RFC 8785 JCS): "
+        f"{reformatted_jcs_sha!r} != {repo_jcs_sha!r}",
+    )
+
+    # 2. Mutações adversariais na matriz devem falhar fechado (exit code != 0).
+    matrix_mutations: tuple[tuple[str, Callable[[dict[str, Any]], None]], ...] = (
+        (
+            "normative_state_specification_frozen",
+            lambda m: m["normative_state"].__setitem__("SPECIFICATION", "FROZEN"),
+        ),
+        (
+            "missing_subdomain_qnb_08",
+            lambda m: m["subdomains"].pop() and None,
+        ),
+        (
+            "protocol_empty_classical_nulls",
+            lambda m: m["experimental_protocols"][0].__setitem__(
+                "classical_null_models_required", []
+            ),
+        ),
+        (
+            "experiment_single_lab_replication",
+            lambda m: m["experiments"][0]["multi_lab_replication"].__setitem__(
+                "min_independent_labs", 1
+            ),
+        ),
+    )
+    for label, mutator in matrix_mutations:
+        mutated = copy.deepcopy(baseline_matrix)
+        mutator(mutated)
+        matrix_dst.write_text(json.dumps(mutated, indent=2, ensure_ascii=False), encoding="utf-8")
+
+        bad_proc = subprocess.run(
+            [
+                sys.executable,
+                "-O",
+                str(cli_path),
+                "--repo-root",
+                str(tmp_path),
+                "--check-contracts",
+                "--json",
+            ],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        _fail_if(
+            bad_proc.returncode == 0,
+            f"FAIL_CLOSED: mutação na matriz ({label}) deveria falhar em --check-contracts: "
+            f"{bad_proc.stdout}",
+        )
+        bad_report = json.loads(bad_proc.stdout)
+        _fail_if(
+            bad_report.get("passed") is not False
+            or bad_report.get("status") != "FAIL_CLOSED"
+            or bad_report.get("verdict") != "INDETERMINATE"
+            or not bad_report.get("violations"),
+            f"FAIL_CLOSED: relatório inesperado para mutação ({label}): {bad_report!r}",
+        )
+
+    # 3. Ausência física da matriz também deve falhar fechado (exit code != 0).
+    matrix_dst.unlink()
+    missing_proc = subprocess.run(
+        [
+            sys.executable,
+            "-O",
+            str(cli_path),
+            "--repo-root",
+            str(tmp_path),
+            "--check-contracts",
+            "--json",
+        ],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    _fail_if(
+        missing_proc.returncode == 0,
+        f"FAIL_CLOSED: ausência da matriz deveria falhar em --check-contracts: {missing_proc.stdout}",
     )
 
 

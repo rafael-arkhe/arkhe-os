@@ -1058,12 +1058,16 @@ def _contains_line_break(value: Any) -> bool:
     return isinstance(value, str) and ("\n" in value or "\r" in value)
 
 
+def _contains_c0_control_char(value: Any) -> bool:
+    return isinstance(value, str) and any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value)
+
+
 def _reject_newlines_in_payload_strings(
     node: Any,
     path_parts: tuple[Any, ...],
     violations: list[SptTxnViolation],
 ) -> None:
-    """Rejeita fail-closed \\n e \\r em todos os campos escalares textuais do payload SPT-Txn."""
+    """Rejeita fail-closed caracteres de controle C0 (0x00..0x1f e 0x7f, incluindo \\n/\\r) em escalares textuais."""
     if isinstance(node, str):
         if _contains_line_break(node):
             violations.append(
@@ -1071,6 +1075,14 @@ def _reject_newlines_in_payload_strings(
                     AND_SPT_SCHEMA_ERROR,
                     _format_json_pointer(path_parts),
                     "quebra de linha (\\n ou \\r) proibida em campo escalar textual do payload SPT-Txn (fail-closed)",
+                )
+            )
+        elif _contains_c0_control_char(node):
+            violations.append(
+                SptTxnViolation(
+                    AND_SPT_SCHEMA_ERROR,
+                    _format_json_pointer(path_parts),
+                    "caractere de controle C0 (0x00..0x1f ou 0x7f) proibido em campo escalar textual do payload SPT-Txn (fail-closed)",
                 )
             )
     elif isinstance(node, dict):
@@ -1246,6 +1258,33 @@ def _validate_payload_semantics(
     depth = payload.get("delegation_depth")
     max_depth = payload.get("max_delegation_depth")
     parent_cap = payload.get("parent_capability_id")
+    capability_id = payload.get("capability_id")
+    delegable = payload.get("delegable")
+    if (
+        isinstance(parent_cap, str)
+        and isinstance(capability_id, str)
+        and (
+            parent_cap == capability_id
+            or (bool(parent_cap.strip()) and parent_cap.strip() == capability_id.strip())
+        )
+    ):
+        violations.append(
+            SptTxnViolation(
+                AND_SPT_DELEGATION_DEPTH_EXCEEDED,
+                "/parent_capability_id",
+                "ciclo de auto-delegação proibido (ID-I03/AND-ID-I05): "
+                "parent_capability_id não pode ser igual a capability_id",
+            )
+        )
+    if delegable is True and _is_strict_int(max_depth) and max_depth == 0:
+        violations.append(
+            SptTxnViolation(
+                AND_SPT_DELEGATION_DEPTH_EXCEEDED,
+                "/max_delegation_depth",
+                "contradição de delegação proibida: delegable == true exige "
+                "max_delegation_depth >= 1 (obtido 0)",
+            )
+        )
     if not (_is_strict_int(depth) and _is_strict_int(max_depth)):
         violations.append(
             SptTxnViolation(
@@ -2029,6 +2068,54 @@ def run_self_test(
             expected_codes=(AND_SPT_SCHEMA_ERROR,),
             observed_valid=n18_ok,
             observed_codes=n18_codes,
+        )
+    )
+
+    # 21. Negativo 19: ciclo de auto-delegação (parent_capability_id == capability_id)
+    bad_self_deleg = _sample_valid_spt_payload()
+    bad_self_deleg["delegable"] = True
+    bad_self_deleg["delegation_depth"] = 1
+    bad_self_deleg["max_delegation_depth"] = 2
+    bad_self_deleg["parent_capability_id"] = bad_self_deleg["capability_id"]
+    n19_ok, n19_codes = _run_payload_case(bad_self_deleg, eval_date="2027-12-31")
+    vectors.append(
+        _evaluate_self_test_vector(
+            name="negative_self_delegation_cycle",
+            expected_valid=False,
+            expected_codes=(AND_SPT_DELEGATION_DEPTH_EXCEEDED,),
+            observed_valid=n19_ok,
+            observed_codes=n19_codes,
+        )
+    )
+
+    # 22. Negativo 20: contradição delegable=True com max_delegation_depth=0
+    bad_deleg_zero = _sample_valid_spt_payload()
+    bad_deleg_zero["delegable"] = True
+    bad_deleg_zero["delegation_depth"] = 0
+    bad_deleg_zero["max_delegation_depth"] = 0
+    bad_deleg_zero["parent_capability_id"] = None
+    n20_ok, n20_codes = _run_payload_case(bad_deleg_zero, eval_date="2027-12-31")
+    vectors.append(
+        _evaluate_self_test_vector(
+            name="negative_delegable_with_zero_max_depth",
+            expected_valid=False,
+            expected_codes=(AND_SPT_DELEGATION_DEPTH_EXCEEDED,),
+            observed_valid=n20_ok,
+            observed_codes=n20_codes,
+        )
+    )
+
+    # 23. Negativo 21: caractere de controle C0 (\x00 / \x1b) em campo escalar textual
+    bad_c0_scalar = _sample_valid_spt_payload()
+    bad_c0_scalar["capability_id"] = "cap-android17-net-egress-001\x00"
+    n21_ok, n21_codes = _run_payload_case(bad_c0_scalar, eval_date="2027-12-31")
+    vectors.append(
+        _evaluate_self_test_vector(
+            name="negative_c0_control_char_in_scalar",
+            expected_valid=False,
+            expected_codes=(AND_SPT_SCHEMA_ERROR,),
+            observed_valid=n21_ok,
+            observed_codes=n21_codes,
         )
     )
     self_test_violations: list[SptTxnViolation] = []

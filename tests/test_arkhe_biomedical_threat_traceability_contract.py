@@ -1982,6 +1982,91 @@ def _load_cli_verifier_module() -> Any:
     return verifier
 
 
+@pytest.mark.parametrize("suffix", ["\n", "\r"])
+@pytest.mark.parametrize("fixture_id", ["DD-POS-001", "DD-NEG-001"])
+@pytest.mark.parametrize("field_name", ["cou_id", "created_at"])
+def test_cli_verifier_validate_threat_matrix_and_fixtures_rejects_disallowed_line_breaks(
+    fixture_id: str,
+    field_name: str,
+    suffix: str,
+) -> None:
+    """Falha se _find_disallowed_line_break_paths for removida de validate_threat_matrix_and_fixtures."""
+    verifier = _load_cli_verifier_module()
+    matrix = json.loads((REPO_ROOT / MATRIX_REL_PATH).read_text(encoding="utf-8"))
+    fixtures_doc = json.loads((REPO_ROOT / FIXTURES_REL_PATH).read_text(encoding="utf-8"))
+    _, cou_validator = _load_cou_s1_validator(REPO_ROOT)
+
+    assert verifier.validate_threat_matrix_and_fixtures(matrix, fixtures_doc, cou_validator) == []
+
+    mutated = copy.deepcopy(fixtures_doc)
+    target = next(item for item in mutated["fixtures"] if item["fixture_id"] == fixture_id)
+    payload = target["cou_payload"]
+    payload[field_name] = f"{payload[field_name]}{suffix}"
+    payload["cou_digest"] = verifier.compute_cou_digest(payload)
+
+    violations = verifier.validate_threat_matrix_and_fixtures(matrix, mutated, cou_validator)
+    codes = [v.code for v in violations]
+    assert "THREAT_FIXTURE_DISALLOWED_LINE_BREAK" in codes, (
+        f"esperado THREAT_FIXTURE_DISALLOWED_LINE_BREAK para {fixture_id}.{field_name}+{suffix!r}, "
+        f"obtido {codes}"
+    )
+
+
+@pytest.mark.parametrize(
+    "impossible_ts",
+    [
+        "2026-02-31T12:00:00.000000000Z",
+        "2026-02-29T12:00:00.000000000Z",
+        "2026-04-31T12:00:00.000000000Z",
+    ],
+)
+def test_cli_verifier_validate_threat_matrix_and_fixtures_rejects_impossible_calendar_dates(
+    impossible_ts: str,
+) -> None:
+    """Falha se _validate_ex_i03_real_calendar_utc for removida de validate_threat_matrix_and_fixtures."""
+    verifier = _load_cli_verifier_module()
+    matrix = json.loads((REPO_ROOT / MATRIX_REL_PATH).read_text(encoding="utf-8"))
+    fixtures_doc = json.loads((REPO_ROOT / FIXTURES_REL_PATH).read_text(encoding="utf-8"))
+    _, cou_validator = _load_cou_s1_validator(REPO_ROOT)
+
+    mutated = copy.deepcopy(fixtures_doc)
+    payload = mutated["fixtures"][0]["cou_payload"]
+    payload["created_at"] = impossible_ts
+    payload["cou_digest"] = verifier.compute_cou_digest(payload)
+
+    violations = verifier.validate_threat_matrix_and_fixtures(matrix, mutated, cou_validator)
+    codes = [v.code for v in violations]
+    assert codes == ["EX_I03_IMPOSSIBLE_CALENDAR_DATE"], (
+        f"esperado EX_I03_IMPOSSIBLE_CALENDAR_DATE para created_at={impossible_ts!r}, obtido {codes}"
+    )
+
+
+def test_cli_verifier_validate_threat_matrix_and_fixtures_rejects_impossible_migrated_at() -> None:
+    """Falha se cou_migration_record.migrated_at deixar de ser validado com calendário real UTC."""
+    verifier = _load_cli_verifier_module()
+    matrix = json.loads((REPO_ROOT / MATRIX_REL_PATH).read_text(encoding="utf-8"))
+    fixtures_doc = json.loads((REPO_ROOT / FIXTURES_REL_PATH).read_text(encoding="utf-8"))
+    _, cou_validator = _load_cou_s1_validator(REPO_ROOT)
+
+    mutated = copy.deepcopy(fixtures_doc)
+    payload = mutated["fixtures"][0]["cou_payload"]
+    payload["cou_migration_record"] = {
+        "from_cou_version": "0.1.0",
+        "to_cou_version": "0.2.0",
+        "change_summary": "Teste negativo de data impossível em migrated_at.",
+        "evidence_transfer_disposition": "NO_TRANSFER",
+        "automatic_evidence_inheritance_allowed": False,
+        "migrated_at": "2026-02-31T12:00:00.000000000Z",
+    }
+    payload["cou_digest"] = verifier.compute_cou_digest(payload)
+
+    violations = verifier.validate_threat_matrix_and_fixtures(matrix, mutated, cou_validator)
+    codes = [v.code for v in violations]
+    assert "EX_I03_IMPOSSIBLE_CALENDAR_DATE" in codes, (
+        f"esperado EX_I03_IMPOSSIBLE_CALENDAR_DATE para migrated_at impossível, obtido {codes}"
+    )
+
+
 def test_cli_verifier_threat_fixtures_rejects_dd_pos_001_trailing_newline_and_impossible_date() -> (
     None
 ):

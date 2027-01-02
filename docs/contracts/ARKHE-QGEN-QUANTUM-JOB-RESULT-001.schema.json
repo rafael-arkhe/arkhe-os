@@ -118,6 +118,10 @@
       ],
       "format": "date-time",
       "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+      "not": {
+        "type": "string",
+        "pattern": "[\\r\\n]"
+      },
       "description": "Timestamp RFC 3339 da calibração de ruído/QPU; obrigatório e não nulo para local_aer_noisy, ibm_quantum_qpu e azure_quantum_qpu."
     },
     "authority_eligible": {
@@ -376,7 +380,12 @@
     },
     "Sha256Hex64": {
       "type": "string",
-      "pattern": "^[0-9a-f]{64}$"
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]{64}$",
+      "not": {
+        "pattern": "[\\r\\n]"
+      }
     },
     "BackendClass": {
       "type": "string",
@@ -450,7 +459,12 @@
         },
         "signature_hex": {
           "type": "string",
-          "pattern": "^[0-9a-f]{64,16384}$"
+          "minLength": 64,
+          "maxLength": 16384,
+          "pattern": "^[0-9a-f]{64,16384}$",
+          "not": {
+            "pattern": "[\\r\\n]"
+          }
         },
         "signer_id": {
           "$ref": "#/$defs/NonEmptyString"
@@ -458,7 +472,10 @@
         "signed_at": {
           "type": "string",
           "format": "date-time",
-          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+          "not": {
+            "pattern": "[\\r\\n]"
+          }
         }
       }
     }

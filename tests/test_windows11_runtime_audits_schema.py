@@ -772,3 +772,60 @@ def test_cli_bundle_dir_routes_and_validates_runtime_audits_under_python_o(tmp_p
     fail_report = json.loads(fail_proc.stdout)
     assert fail_report["passed"] is False
     assert any("audit-br06-bad.json" in err for err in fail_report["errors"])
+
+
+def test_sha256_fields_enforce_min_max_length_64_and_reject_trailing_newline() -> None:
+    """Draft202012Validator direto deve rejeitar `\"0\"*64 + \"\\n\"` (comprimento 65) nos 10 campos SHA-256."""
+    _, schema = _load_strict_json(REPO_ROOT / SCHEMA_REL_PATH)
+
+    # Checagem estrutural das 10 ocorrências de `^[0-9a-f]{64}$` no schema
+    sha_nodes: list[dict[str, Any]] = []
+
+    def _collect_sha_nodes(node: Any) -> None:
+        if isinstance(node, dict):
+            if node.get("pattern") == "^[0-9a-f]{64}$":
+                sha_nodes.append(node)
+            for key, value in node.items():
+                if key == "x-arkhe-contract":
+                    continue
+                _collect_sha_nodes(value)
+        elif isinstance(node, list):
+            for item in node:
+                _collect_sha_nodes(item)
+
+    _collect_sha_nodes(schema)
+    assert len(sha_nodes) == 10, f"esperadas 10 ocorrências SHA-256, encontradas {len(sha_nodes)}"
+    for node in sha_nodes:
+        assert node.get("minLength") == 64, f"minLength=64 ausente em {node}"
+        assert node.get("maxLength") == 64, f"maxLength=64 ausente em {node}"
+
+    digest_with_newline = ("0" * 64) + "\n"
+    root_validator = Draft202012Validator(schema)
+
+    # W11-BR-04: dpkg_dump_sha256, binary_sha256 e evidence_sha256
+    br04_dpkg = _sample_w11_br_04_post_vm()
+    br04_dpkg["dpkg_inventory_binding"]["dpkg_dump_sha256"] = digest_with_newline
+    with pytest.raises(ValidationError):
+        root_validator.validate(br04_dpkg)
+
+    br04_bin = _sample_w11_br_04_post_vm()
+    br04_bin["binaries"][0]["binary_sha256"] = digest_with_newline
+    with pytest.raises(ValidationError):
+        root_validator.validate(br04_bin)
+
+    br04_ev = _sample_w11_br_04_post_vm()
+    br04_ev["evidence_sha256"] = digest_with_newline
+    with pytest.raises(ValidationError):
+        root_validator.validate(br04_ev)
+
+    # W11-BR-05: evidence_sha256
+    br05_ev = _sample_w11_br_05_post_vm()
+    br05_ev["evidence_sha256"] = digest_with_newline
+    with pytest.raises(ValidationError):
+        root_validator.validate(br05_ev)
+
+    # W11-BR-06: evidence_sha256
+    br06_ev = _sample_w11_br_06_post_vm()
+    br06_ev["evidence_sha256"] = digest_with_newline
+    with pytest.raises(ValidationError):
+        root_validator.validate(br06_ev)

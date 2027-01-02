@@ -35,8 +35,10 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import os
 import re
 import sys
+import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -121,7 +123,14 @@ EXPECTED_ORACLE_16_FIELDS: tuple[str, ...] = (
 )
 
 SHA256_HEX_RE = re.compile(r"\b[0-9a-fA-F]{64}\b")
-DEGENERATE_SHA256_VALUES: frozenset[str] = frozenset({"0" * 64, "f" * 64, "F" * 64})
+DEGENERATE_SHA256_VALUES: frozenset[str] = frozenset({"0" * 64, "f" * 64})
+DISALLOWED_LINE_BREAK_AND_CONTROL_CHARS: tuple[str, ...] = (
+    "\n",
+    "\r",
+    "\u2028",
+    "\u2029",
+    "\x00",
+)
 UTC_ISO_RE = re.compile(
     r"\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2})\Z"
 )
@@ -227,10 +236,28 @@ def _reject_non_finite_constant(token: str) -> Any:
     raise QualificationGateError(f"FAIL_CLOSED: constante JSON não finita proibida: {token!r}")
 
 
-def load_strict_json_object(path: Path) -> dict[str, Any]:
-    """Carrega objeto JSON do disco garantindo UTF-8 sem BOM, não vazio e sem duplicatas."""
+def load_strict_json_object(path: Path, *, root_dir: Path | None = None) -> dict[str, Any]:
+    """Carrega objeto JSON do disco garantindo UTF-8 sem BOM, não vazio, sem symlinks e sem duplicatas."""
+    if path.is_symlink():
+        raise QualificationGateError(
+            f"FAIL_CLOSED: link simbólico (symlink) proibido ao carregar JSON: {path.as_posix()}"
+        )
     if not path.is_file():
         raise QualificationGateError(f"FAIL_CLOSED: arquivo JSON ausente: {path.as_posix()}")
+
+    if root_dir is not None:
+        try:
+            resolved_root = root_dir.resolve(strict=True)
+            resolved_path = path.resolve(strict=True)
+        except OSError as exc:
+            raise QualificationGateError(
+                f"FAIL_CLOSED: falha ao resolver caminho em {path.as_posix()}: {exc}"
+            ) from exc
+        if not resolved_path.is_relative_to(resolved_root):
+            raise QualificationGateError(
+                f"FAIL_CLOSED: arquivo JSON escapa da raiz permitida "
+                f"({resolved_root.as_posix()}): {path.as_posix()}"
+            )
 
     try:
         raw_bytes = path.read_bytes()
@@ -918,25 +945,30 @@ def _select_schema_for_bundle_artifact(
     return None
 
 
+def _contains_disallowed_line_break_or_nul(value: str) -> bool:
+    """Retorna True se a string contiver `\\n`, `\\r`, `\\u2028`, `\\u2029` ou `\\x00`."""
+    return any(ch in value for ch in DISALLOWED_LINE_BREAK_AND_CONTROL_CHARS)
+
+
 def _find_disallowed_line_break_paths(obj: Any, path: str = "<root>") -> list[str]:
-    """Localiza recursivamente chaves de objeto ou valores string contendo `\\n` ou `\\r`."""
+    """Localiza recursivamente chaves ou strings contendo `\\n`, `\\r`, `\\u2028`, `\\u2029` ou `\\x00`."""
     violations: list[str] = []
     if isinstance(obj, Mapping):
         for key, value in obj.items():
-            if isinstance(key, str) and ("\n" in key or "\r" in key):
+            if isinstance(key, str) and _contains_disallowed_line_break_or_nul(key):
                 violations.append(f"{path}.key[{key!r}]")
             child_path = f"{path}.{key}" if isinstance(key, str) else f"{path}[{key!r}]"
             violations.extend(_find_disallowed_line_break_paths(value, child_path))
     elif isinstance(obj, (list, tuple)):
         for idx, item in enumerate(obj):
             violations.extend(_find_disallowed_line_break_paths(item, f"{path}[{idx}]"))
-    elif isinstance(obj, str) and ("\n" in obj or "\r" in obj):
+    elif isinstance(obj, str) and _contains_disallowed_line_break_or_nul(obj):
         violations.append(path)
     return violations
 
 
 def _find_degenerate_sha256(obj: Any, path: str = "<root>") -> list[str]:
-    """Detecta digests SHA-256 degenerados (`0*64` ou `f*64`) em pacotes reais de VM."""
+    """Detecta digests SHA-256 degenerados (`0*64` ou `f*64`, case-insensitive) em pacotes reais de VM."""
     hits: list[str] = []
     if isinstance(obj, Mapping):
         for key, value in obj.items():
@@ -945,7 +977,7 @@ def _find_degenerate_sha256(obj: Any, path: str = "<root>") -> list[str]:
         for idx, item in enumerate(obj):
             hits.extend(_find_degenerate_sha256(item, f"{path}[{idx}]"))
     elif isinstance(obj, str):
-        normalized = obj.strip()
+        normalized = obj.strip().lower()
         if normalized in DEGENERATE_SHA256_VALUES:
             hits.append(f"{path}={normalized[:12]}...")
     return hits
@@ -955,6 +987,18 @@ def validate_vm_bundle_dir(bundle_dir: Path, repo_root: Path) -> GateCheckResult
     """Modo opcional `--bundle-dir`: valida artefatos JSON reais da VM contra os schemas."""
     errors: list[str] = []
     validated_files: list[dict[str, str]] = []
+
+    if bundle_dir.is_symlink():
+        return GateCheckResult(
+            name="vm_bundle_dir_validation",
+            passed=False,
+            code="FAIL_CLOSED",
+            errors=(
+                f"FAIL_CLOSED: --bundle-dir não pode ser um link simbólico (symlink): "
+                f"{bundle_dir.as_posix()}",
+            ),
+            details={"bundle_dir": bundle_dir.as_posix(), "validated_files": []},
+        )
 
     if not bundle_dir.exists() or not bundle_dir.is_dir():
         return GateCheckResult(
@@ -967,18 +1011,83 @@ def validate_vm_bundle_dir(bundle_dir: Path, repo_root: Path) -> GateCheckResult
             details={"bundle_dir": bundle_dir.as_posix(), "validated_files": []},
         )
 
-    json_files = sorted(
-        p for p in bundle_dir.rglob("*.json") if p.is_file() and not p.name.startswith(".")
-    )
-    if not json_files:
+    try:
+        resolved_bundle_dir = bundle_dir.resolve(strict=True)
+    except OSError as exc:
         return GateCheckResult(
             name="vm_bundle_dir_validation",
             passed=False,
             code="FAIL_CLOSED",
             errors=(
-                f"FAIL_CLOSED: nenhum arquivo .json encontrado em --bundle-dir: "
-                f"{bundle_dir.as_posix()}",
+                f"FAIL_CLOSED: falha ao resolver diretório de bundle "
+                f"{bundle_dir.as_posix()}: {exc}",
             ),
+            details={"bundle_dir": bundle_dir.as_posix(), "validated_files": []},
+        )
+
+    json_files: list[Path] = []
+    for dirpath_str, dirnames, filenames in os.walk(bundle_dir, followlinks=False):
+        dirpath = Path(dirpath_str)
+        dirnames.sort()
+        safe_dirnames: list[str] = []
+        for dirname in dirnames:
+            subdir = dirpath / dirname
+            rel_subdir = subdir.relative_to(bundle_dir).as_posix()
+            if subdir.is_symlink():
+                errors.append(
+                    f"FAIL_CLOSED: diretório intermediário symlink proibido em --bundle-dir: "
+                    f"{rel_subdir}"
+                )
+                continue
+            try:
+                resolved_subdir = subdir.resolve(strict=True)
+            except OSError as exc:
+                errors.append(f"FAIL_CLOSED: falha ao resolver subdiretório {rel_subdir}: {exc}")
+                continue
+            if not resolved_subdir.is_relative_to(resolved_bundle_dir):
+                errors.append(
+                    f"FAIL_CLOSED: subdiretório escapa da raiz de --bundle-dir: {rel_subdir}"
+                )
+                continue
+            safe_dirnames.append(dirname)
+        dirnames[:] = safe_dirnames
+
+        for filename in sorted(filenames):
+            if filename.startswith(".") or not filename.endswith(".json"):
+                continue
+            candidate = dirpath / filename
+            rel_candidate = candidate.relative_to(bundle_dir).as_posix()
+            if candidate.is_symlink():
+                errors.append(
+                    f"FAIL_CLOSED: arquivo JSON symlink proibido em --bundle-dir: {rel_candidate}"
+                )
+                continue
+            if not candidate.is_file():
+                continue
+            try:
+                resolved_candidate = candidate.resolve(strict=True)
+            except OSError as exc:
+                errors.append(f"FAIL_CLOSED: falha ao resolver arquivo JSON {rel_candidate}: {exc}")
+                continue
+            if not resolved_candidate.is_relative_to(resolved_bundle_dir):
+                errors.append(
+                    f"FAIL_CLOSED: arquivo JSON escapa da raiz de --bundle-dir: {rel_candidate}"
+                )
+                continue
+            json_files.append(candidate)
+
+    json_files.sort()
+    if not json_files:
+        if not errors:
+            errors.append(
+                f"FAIL_CLOSED: nenhum arquivo .json encontrado em --bundle-dir: "
+                f"{bundle_dir.as_posix()}"
+            )
+        return GateCheckResult(
+            name="vm_bundle_dir_validation",
+            passed=False,
+            code="FAIL_CLOSED",
+            errors=tuple(errors),
             details={"bundle_dir": bundle_dir.as_posix(), "validated_files": []},
         )
 
@@ -988,7 +1097,7 @@ def validate_vm_bundle_dir(bundle_dir: Path, repo_root: Path) -> GateCheckResult
     for json_path in json_files:
         rel_artifact = json_path.relative_to(bundle_dir).as_posix()
         try:
-            payload = load_strict_json_object(json_path)
+            payload = load_strict_json_object(json_path, root_dir=resolved_bundle_dir)
         except QualificationGateError as exc:
             errors.append(str(exc))
             continue
@@ -1265,6 +1374,54 @@ def run_negative_self_test_vectors(repo_root: Path) -> GateCheckResult:
         else f"digest SHA-256 degenerado com quebra de linha não foi rejeitado: {degenerate_nl_hits}",
     )
 
+    # 10. Separadores de linha Unicode (\u2028/\u2029) e byte NUL (\x00) devem falhar fechado
+    unicode_nul_payload = {
+        "host": {"build_version": "26300.10253\u2028"},
+        "wsl": {"distro_name": "ArkheExec\u2029"},
+        "bad\x00key": "value\x00",
+    }
+    unicode_nul_hits = _find_disallowed_line_break_paths(unicode_nul_payload)
+    _record(
+        "reject_unicode_line_separators_and_nul_in_bundle_payload",
+        len(unicode_nul_hits) == 4,
+        "caracteres \\u2028, \\u2029 e \\x00 em payload de bundle rejeitados em modo fail-closed"
+        if len(unicode_nul_hits) == 4
+        else f"falha ao rejeitar \\u2028/\\u2029/\\x00 (hits={unicode_nul_hits})",
+    )
+
+    # 11. Digest SHA-256 degenerado em caixa mista ("F"*32 + "f"*32) deve falhar fechado
+    mixed_case_degenerate = {"ubuntu_image": {"sha256": ("F" * 32) + ("f" * 32)}}
+    mixed_case_hits = _find_degenerate_sha256(mixed_case_degenerate)
+    _record(
+        "reject_mixed_case_degenerate_sha256",
+        len(mixed_case_hits) == 1,
+        "digest SHA-256 degenerado em caixa mista rejeitado em modo fail-closed"
+        if len(mixed_case_hits) == 1
+        else f"digest SHA-256 degenerado em caixa mista não foi rejeitado: {mixed_case_hits}",
+    )
+
+    # 12. Symlink em --bundle-dir (raiz ou arquivo escapando) deve falhar fechado
+    with tempfile.TemporaryDirectory(prefix="arkhe_w11_selftest_") as tmp_dir_str:
+        tmp_dir = Path(tmp_dir_str)
+        outside = tmp_dir / "outside"
+        outside.mkdir()
+        outside_json = outside / "escape.json"
+        outside_json.write_text('{"environment_id": "ARKHE-WIN11-WSL2-E1-001"}', encoding="utf-8")
+        symlink_bundle = tmp_dir / "bundle"
+        symlink_bundle.mkdir()
+        (symlink_bundle / "escape.json").symlink_to(outside_json)
+        symlink_result = validate_vm_bundle_dir(symlink_bundle, repo_root)
+        symlink_rejected = (not symlink_result.passed) and any(
+            "symlink" in err.lower() for err in symlink_result.errors
+        )
+    _record(
+        "reject_symlink_in_bundle_dir",
+        symlink_rejected,
+        "symlink escapando de --bundle-dir rejeitado em modo fail-closed"
+        if symlink_rejected
+        else "symlink em --bundle-dir não foi rejeitado",
+    )
+
     passed = bool(vectors) and all(v["passed"] for v in vectors) and not errors
     return GateCheckResult(
         name="self_test_negative_mutations",
@@ -1377,7 +1534,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     repo_root = args.repo_root.resolve()
-    bundle_dir = args.bundle_dir.resolve() if args.bundle_dir is not None else None
+    bundle_dir = args.bundle_dir
 
     report = run_qualification_gate(
         repo_root=repo_root,

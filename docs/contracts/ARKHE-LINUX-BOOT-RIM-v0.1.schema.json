@@ -272,6 +272,8 @@
   "$defs": {
     "Sha256Hex": {
       "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
       "pattern": "^[0-9a-f]{64}$",
       "description": "Digest SHA-256 canônico em 64 caracteres hexadecimais minúsculos (32 bytes)."
     },

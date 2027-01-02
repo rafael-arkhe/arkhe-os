@@ -193,7 +193,7 @@ EXPECTED_REGISTRY_APPROVAL_LOCKS: dict[str, str] = {
     "REAL_PARTICIPANT_DATA": "NOT_ACQUIRED",
     "V3_SCOPE": "DIGITAL_BIOMARKERS_ONLY",
 }
-SHA256_PREFIXED_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+SHA256_PREFIXED_RE = re.compile(r"\Asha256:[0-9a-f]{64}\Z", re.ASCII)
 
 REQUIRED_EVIDENCE_DOC_LOCKS: tuple[str, ...] = (
     "ARKHE-BIOMEDICAL-EVIDENCE-CONTRACT-v0.1",
@@ -282,9 +282,10 @@ EVIDENCE_BLOCK_MARKERS: dict[str, tuple[str, str]] = {
 
 SAFE_UINT_MAX = 9_007_199_254_740_991
 UTC_9_DIGITS_RE = re.compile(
-    r"^(?P<year>[0-9]{4})-(?P<month>0[1-9]|1[0-2])-(?P<day>0[1-9]|[12][0-9]|3[01])"
+    r"\A(?P<year>[0-9]{4})-(?P<month>0[1-9]|1[0-2])-(?P<day>0[1-9]|[12][0-9]|3[01])"
     r"T(?P<hour>[01][0-9]|2[0-3]):(?P<minute>[0-5][0-9]):(?P<second>[0-5][0-9])"
-    r"\.(?P<nanos>[0-9]{9})Z$"
+    r"\.(?P<nanos>[0-9]{9})Z\Z",
+    re.ASCII,
 )
 
 
@@ -545,7 +546,7 @@ def _validate_ex_i03_real_calendar_utc(value: Any) -> None:
             "EX_I03_INVALID_TIMESTAMP",
             "timestamp deve ser string UTC com 9 dígitos fracionários",
         )
-    match = UTC_9_DIGITS_RE.match(value)
+    match = UTC_9_DIGITS_RE.fullmatch(value)
     if match is None:
         raise BiomedicalVerifierError(
             "EX_I03_INVALID_TIMESTAMP",
@@ -1746,7 +1747,7 @@ def validate_registry_manifest(
             )
             continue
         listed_paths.append(rel_path_str)
-        if not isinstance(expected_sha, str) or SHA256_PREFIXED_RE.match(expected_sha) is None:
+        if not isinstance(expected_sha, str) or SHA256_PREFIXED_RE.fullmatch(expected_sha) is None:
             violations.append(
                 Violation(
                     "REGISTRY_MANIFEST_HASH_DRIFT",

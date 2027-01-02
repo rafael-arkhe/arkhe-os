@@ -597,3 +597,25 @@ def test_verify_signature_rejects_non_strict_hex_whitespace() -> None:
     ):
         with pytest.raises(IntegrityError, match="INVALID_ED25519_PRIVKEY_HEX"):
             PrincipalSigner.from_private_hex(orch.principal_id, orch.role, bad_priv)
+
+
+def test_consumer_rejects_trailing_newline_in_identifier_and_hex64() -> None:
+    """Regressão fail-closed: SAFE_ID_RE e HEX64_RE devem rejeitar '\\n' final em .match() e validadores."""
+    from verification.ledger_v0616.crypto_and_locks_v0616 import (
+        SAFE_ID_RE,
+        validate_identifier,
+    )
+
+    assert validate_identifier("obs-1", "principal_id") == "obs-1"
+    assert SAFE_ID_RE.match("obs-1\n") is None
+    assert SAFE_ID_RE.fullmatch("obs-1\n") is None
+    with pytest.raises(IntegrityError, match="INVALID_IDENTIFIER"):
+        validate_identifier("obs-1\n", "principal_id")
+    with pytest.raises(IntegrityError, match="INVALID_IDENTIFIER"):
+        PrincipalSigner.generate("obs-1\n", "observer")
+
+    valid_hex64 = "a" * 64
+    assert is_hex64(valid_hex64) is True
+    assert HEX64_RE.match(valid_hex64 + "\n") is None
+    assert is_hex64(valid_hex64 + "\n") is False
+

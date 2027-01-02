@@ -102,6 +102,8 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
             "sectoral_gate_sg02_nextgen_battery_relaxation",
             "sectoral_gate_sg03_sic_gan_igbt_800vdc_relaxation",
             "sectoral_gate_sg04_space_radhard_tvac_drift",
+            "sectoral_gate_sg05_rtl_post_silicon_relaxation",
+            "sectoral_gate_sg05_esp32_s31_bench_lock_relaxation",
         ):
             self.assertIn(sectoral_case, cases_by_name)
             self.assertTrue(cases_by_name[sectoral_case]["rejected_fail_closed"])
@@ -111,9 +113,7 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
             )
 
         self.assertIn("agora_2026_factual_reference_drift", cases_by_name)
-        self.assertTrue(
-            cases_by_name["agora_2026_factual_reference_drift"]["rejected_fail_closed"]
-        )
+        self.assertTrue(cases_by_name["agora_2026_factual_reference_drift"]["rejected_fail_closed"])
         self.assertEqual(
             cases_by_name["agora_2026_factual_reference_drift"]["expected_code"],
             verifier.VIOLATION_LITERATURE_REFERENCE_DRIFT,

@@ -886,6 +886,13 @@ def test_sectoral_h4_gates_require_physical_qualification() -> None:
             "H05",
             "H03",
         ),
+        (
+            "SG05_RTL_VERIFICATION_AND_POST_SILICON_GATE",
+            "RTL Verification & Post-Silicon",
+            "RTL_LINTED_OR_SIMULATED_WITHOUT_SYNTHESIS_TIMING_AND_POST_SILICON_QUAL",
+            "H01",
+            "H02",
+        ),
     )
 
     mat_gates = schema["x-arkhe-contract"]["sectoral_h4_transition_gates"]

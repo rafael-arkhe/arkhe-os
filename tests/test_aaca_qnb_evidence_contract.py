@@ -57,7 +57,6 @@ EXPECTED_EPISTEMIC_CONTRACT_LOCKS: dict[str, str] = {
     "IMPLEMENTATION": "NOT_APPLICABLE",
     "ARCHITECTURE_FREEZE": "NOT_AUTHORIZED",
 }
-EXPECTED_SUBDOMAIN_IDS: tuple[str, ...] = tuple(f"QNB-{i:02d}" for i in range(1, 9))
 EXPECTED_PHENOMENON_STATUSES: tuple[str, ...] = (
     "NOT_TESTED",
     "OBSERVED",
@@ -1086,7 +1085,6 @@ def test_cli_record_mode_accepts_valid_and_rejects_invalid_newline_or_bom(tmp_pa
         ),
         f"FAIL_CLOSED: código L1_DISALLOWED_LINE_BREAK ausente: {nl_report!r}",
     )
-
     bom_path = tmp_path / "bom_qnb_record.json"
     bom_path.write_bytes(
         b"\xef\xbb\xbf" + json.dumps(_valid_single_lab_in_vitro_record(), indent=2).encode("utf-8")

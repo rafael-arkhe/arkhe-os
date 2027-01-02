@@ -47,8 +47,8 @@ HANGUL_V_COUNT = 21
 HANGUL_T_COUNT = 28
 HANGUL_N_COUNT = HANGUL_V_COUNT * HANGUL_T_COUNT
 HANGUL_S_COUNT = HANGUL_L_COUNT * HANGUL_N_COUNT
-NAMESPACE_RE = re.compile(r"^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$")
-SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+NAMESPACE_RE = re.compile(r"\A[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+\Z")
+SHA256_HEX_RE = re.compile(r"\A[0-9a-f]{64}\Z")
 ALLOWED_PROFILES = ("ED25519", "ML_DSA_65", "HYBRID_ED25519_ML_DSA_65")
 PQC_POLICY_ID = "AOS-PQC-TRANSITION-POLICY-v0.1"
 PQC_POLICY_SCHEMA_REF = (
@@ -1159,11 +1159,11 @@ def verify_all(repo_root: Path) -> None:
 
     # 4. Extension Registry: valida namespace reverso e schema_digest JCS exato
     for ns, ns_entry in registry["extensions"].items():
-        if not NAMESPACE_RE.match(ns):
+        if not NAMESPACE_RE.fullmatch(ns):
             raise RuntimeError(f"Namespace inválido no Extension Registry: '{ns}'")
         for ver, ver_entry in ns_entry["versions"].items():
             declared = ver_entry["schema_digest"]
-            if not SHA256_HEX_RE.match(declared):
+            if not SHA256_HEX_RE.fullmatch(declared):
                 raise RuntimeError(f"schema_digest inválido em {ns}@{ver}: '{declared}'")
             schema_jcs = serialize_jcs(ver_entry["schema"]).encode("utf-8")
             computed = hashlib.sha256(schema_jcs).hexdigest()

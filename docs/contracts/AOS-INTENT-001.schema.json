@@ -28,7 +28,33 @@
       "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
       "risk_classification": "https://arkhe.computer/schemas/aos/v1/AOS-UCF-RISK-CLASSIFICATION-v0.1.schema.json",
       "identity_binding": "https://arkhe.computer/schemas/aos/v1/AOS-IDENTITY-BINDING-001.schema.json",
-      "causality": "https://arkhe.computer/schemas/aos/v1/AOS-CAUSALITY-001.schema.json"
+      "causality": "https://arkhe.computer/schemas/aos/v1/AOS-CAUSALITY-001.schema.json",
+      "asfc": "https://arkhe.computer/schemas/aos/v0.1/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json"
+    },
+    "asfc_alignment": {
+      "contract_id": "ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1",
+      "short_id": "ASFC-v0.1",
+      "delta_id": "RA-01.2",
+      "relation": "READ_ONLY_REFERENCE",
+      "CROSS_CONTRACT_SEMANTIC_CONSISTENCY": "NOT_ESTABLISHED",
+      "mappings": {
+        "generation_fencing": {
+          "ucf_invariant": "UCF-I31",
+          "asfc_section": "ASFC-04",
+          "asfc_construct": "ExecutionFence",
+          "stale_token_rule": "TOKEN_GENERATION < TARGET_MAX_GENERATION => REJECT",
+          "fencing_semantics_lock": "FENCING != ROLLBACK"
+        },
+        "idempotency_source_policy": {
+          "ucf_invariant": "UCF-I32",
+          "intent_policies": [
+            "NO_BLIND_RETRY",
+            "OUTCOME_UNCONFIRMED"
+          ],
+          "asfc_section": "ASFC-05",
+          "unknown_effect_rule": "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE"
+        }
+      }
     }
   },
   "type": "object",

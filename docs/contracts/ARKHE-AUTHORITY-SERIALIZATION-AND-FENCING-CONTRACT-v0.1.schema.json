@@ -263,6 +263,23 @@
           ]
         }
       ],
+      "ucf_coupled_contracts_readonly": [
+        {
+          "contract_id": "AOS-INTENT-001",
+          "schema_path": "docs/contracts/AOS-INTENT-001.schema.json",
+          "schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-INTENT-001.schema.json",
+          "ucf_module": "UCF-M17",
+          "ucf_invariants": [
+            "UCF-I31",
+            "UCF-I32"
+          ],
+          "covered_sections": [
+            "ASFC-04",
+            "ASFC-05"
+          ],
+          "relation": "READ_ONLY_REFERENCE"
+        }
+      ],
       "gate_g0_mutation_allowed": false
     }
   },

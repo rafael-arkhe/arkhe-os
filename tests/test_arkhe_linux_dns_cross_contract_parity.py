@@ -1212,3 +1212,12 @@ def test_dns_parity_utc_format_checker_delegates_to_ssot_and_rejects_trailing_ne
         validator.format_checker.check("2026-12-30T10:00:00Z\n", "date-time")
     with pytest.raises(FormatError):
         validator.format_checker.check("2026-12-30T10:00:00.123456Z\n", "date-time")
+
+
+def test_format_checker_rejects_utc_datetime_trailing_newline() -> None:
+    """Rejeita timestamp UTC ISO-8601 com quebra de linha final em _build_utc_format_checker()."""
+    checker = _build_utc_format_checker()
+    checker.check("2027-01-02T12:00:00Z", "date-time")
+    for invalid_timestamp in ("2027-01-02T12:00:00Z\n", "2027-01-02T12:00:00Z\r\n"):
+        with pytest.raises(FormatError):
+            checker.check(invalid_timestamp, "date-time")

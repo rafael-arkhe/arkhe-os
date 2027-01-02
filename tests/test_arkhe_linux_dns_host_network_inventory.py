@@ -1240,6 +1240,18 @@ class TestArkheLinuxDnsHostNetworkInventory(unittest.TestCase):
         ):
             validate_inventory_payload(p_pid)
 
+    def test_validator_rejects_trailing_newline_in_real_runtime_sha256_fields(self) -> None:
+        for field_name in ("host_profile_hash", "payload_sha256"):
+            for suffix in ("\n", "\r\n"):
+                with self.subTest(field=field_name, suffix=repr(suffix)):
+                    payload = _build_valid_runtime_ready_payload()
+                    payload["capture"][field_name] = ("a" * 64) + suffix
+                    with self.assertRaisesRegex(
+                        ValueError,
+                        rf"capture\.{field_name} deve ser SHA-256 hex \(64 chars\) em REAL_RUNTIME",
+                    ):
+                        validate_inventory_payload(payload)
+
     def _load_inventory_schema(self) -> tuple[str, dict[str, Any]]:
         schema_path = REPO_ROOT / INVENTORY_SCHEMA_REL_PATH
         self.assertTrue(

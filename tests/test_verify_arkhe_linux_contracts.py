@@ -691,6 +691,118 @@ def test_cli_check_locks_enforces_asfc_readonly_binding_fail_closed(tmp_path: Pa
     assert proc_promo.returncode != 0
     assert "CROSS_CONTRACT_SEMANTIC_CONSISTENCY=ESTABLISHED" in proc_promo.stderr
 
+    # 5. Injetar chave legada/duplicada asfc_authority_serialization_and_fencing na ponte JSON falha --check-locks
+    repo_legacy = _clone_arkhe_linux_contracts(tmp_path / "asfc_legacy_key")
+    bridge_legacy_path = repo_legacy / VERIFIER.GOVERNANCE_MAC_BRIDGE_REL_PATH
+    bridge_legacy = json.loads(bridge_legacy_path.read_text(encoding="utf-8"))
+    bridge_legacy["asfc_authority_serialization_and_fencing"] = {
+        "short_id": "ASFC-v0.1",
+        "access_mode": "READ_ONLY",
+    }
+    bridge_legacy_path.write_text(json.dumps(bridge_legacy, indent=2), encoding="utf-8")
+    proc_legacy = _run_cli("--check-locks", "--repo-root", str(repo_legacy))
+    assert proc_legacy.returncode != 0
+    assert "asfc_authority_serialization_and_fencing" in proc_legacy.stderr
+
+    # 6. Mutar bound_selinux_domains em asfc_v01_readonly_binding falha --check-locks
+    repo_domains = _clone_arkhe_linux_contracts(tmp_path / "asfc_domains")
+    bridge_domains_path = repo_domains / VERIFIER.GOVERNANCE_MAC_BRIDGE_REL_PATH
+    bridge_domains = json.loads(bridge_domains_path.read_text(encoding="utf-8"))
+    bridge_domains["asfc_v01_readonly_binding"]["bound_selinux_domains"].pop()
+    bridge_domains_path.write_text(json.dumps(bridge_domains, indent=2), encoding="utf-8")
+    proc_domains = _run_cli("--check-locks", "--repo-root", str(repo_domains))
+    assert proc_domains.returncode != 0
+    assert "bound_selinux_domains" in proc_domains.stderr
+
+    # 7. Mutar arkhe_linux_bound_invariants em asfc_v01_readonly_binding falha --check-locks
+    repo_invs = _clone_arkhe_linux_contracts(tmp_path / "asfc_invs")
+    bridge_invs_path = repo_invs / VERIFIER.GOVERNANCE_MAC_BRIDGE_REL_PATH
+    bridge_invs = json.loads(bridge_invs_path.read_text(encoding="utf-8"))
+    bridge_invs["asfc_v01_readonly_binding"]["arkhe_linux_bound_invariants"].pop()
+    bridge_invs_path.write_text(json.dumps(bridge_invs, indent=2), encoding="utf-8")
+    proc_invs = _run_cli("--check-locks", "--repo-root", str(repo_invs))
+    assert proc_invs.returncode != 0
+    assert "arkhe_linux_bound_invariants" in proc_invs.stderr
+
+
+@pytest.mark.parametrize(
+    ("case_name", "mutator", "expected_stderr_token"),
+    [
+        (
+            "remove_parallel_asfc_block",
+            lambda b: b.pop("asfc_authority_serialization_and_fencing"),
+            "asfc_authority_serialization_and_fencing",
+        ),
+        (
+            "parallel_fencing_is_rollback_true",
+            lambda b: b["asfc_authority_serialization_and_fencing"]["execution_fence"].__setitem__(
+                "fencing_is_rollback", True
+            ),
+            "execution_fence",
+        ),
+        (
+            "parallel_accepts_snapshot_only",
+            lambda b: b["asfc_authority_serialization_and_fencing"][
+                "accepted_revocation_models"
+            ].append("SNAPSHOT_ONLY"),
+            "accepted_revocation_models",
+        ),
+        (
+            "parallel_epistemic_lock_promoted",
+            lambda b: b["asfc_authority_serialization_and_fencing"][
+                "upstream_epistemic_locks"
+            ].__setitem__("IMPLEMENTATION", "AUTHORIZED"),
+            "upstream_epistemic_locks",
+        ),
+        (
+            "parallel_automatic_retry_enabled",
+            lambda b: b["asfc_authority_serialization_and_fencing"][
+                "effect_reconciliation"
+            ].__setitem__("automatic_retry_allowed_on_unknown", True),
+            "automatic_retry_allowed_on_unknown",
+        ),
+        (
+            "parallel_unknown_disposition_weakened",
+            lambda b: b["asfc_authority_serialization_and_fencing"][
+                "effect_reconciliation"
+            ].__setitem__("unknown_effect_disposition", "PROCEED"),
+            "unknown_effect_disposition",
+        ),
+        (
+            "parallel_schema_path_diverged",
+            lambda b: b["asfc_authority_serialization_and_fencing"].__setitem__(
+                "schema_path", "docs/contracts/OTHER.schema.json"
+            ),
+            "schema_path",
+        ),
+        (
+            "parallel_invariants_prefix_mismatch",
+            lambda b: b["asfc_authority_serialization_and_fencing"]["asfc_invariants"].__setitem__(
+                0, "ASFC-I99-INVALID"
+            ),
+            "asfc_invariants",
+        ),
+    ],
+)
+def test_cli_check_locks_enforces_asfc_dual_blocks_equivalence_under_python_O(
+    tmp_path: Path,
+    case_name: str,
+    mutator: Any,
+    expected_stderr_token: str,
+) -> None:
+    """Teste consumidor sob python3 -O: qualquer remoção ou deriva entre os dois blocos ASFC-v0.1 falha --check-locks."""
+    fake_repo = _clone_arkhe_linux_contracts(tmp_path / case_name)
+    bridge_path = fake_repo / VERIFIER.GOVERNANCE_MAC_BRIDGE_REL_PATH
+    bridge_data = json.loads(bridge_path.read_text(encoding="utf-8"))
+    mutator(bridge_data)
+    bridge_path.write_text(json.dumps(bridge_data, indent=2), encoding="utf-8")
+
+    proc = _run_cli("--check-locks", "--repo-root", str(fake_repo))
+    assert proc.returncode != 0, (
+        f"Deriva ASFC-v0.1 ({case_name}) deveria falhar --check-locks em modo fail-closed"
+    )
+    assert expected_stderr_token in proc.stderr
+
 
 # ---------------------------------------------------------------------------
 # Casos Negativos — Manifesto DNS Draft 2020-12 (--verify-dns-manifest)

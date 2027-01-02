@@ -1357,3 +1357,16 @@ def test_boot_rim_helpers_delegate_to_ssot_and_reject_trailing_newline() -> None
     payload = _build_valid_rim_schema_payload()
     payload["validity_window"]["issued_at_utc"] = f"{payload['validity_window']['issued_at_utc']}\n"
     assert not validator.is_valid(payload)
+
+
+@pytest.mark.parametrize(
+    "invalid_digest",
+    [
+        "a" * 64 + "\n",
+        "a" * 64 + "\r\n",
+    ],
+)
+def test_sha256_hex_validator_rejects_trailing_newlines(invalid_digest: str) -> None:
+    """Rejeita digests SHA-256 hex com quebra de linha final (\\n ou \\r\\n)."""
+    assert _is_valid_sha256_hex("a" * 64)
+    assert not _is_valid_sha256_hex(invalid_digest)

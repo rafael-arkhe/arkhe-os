@@ -24,6 +24,7 @@ bloqueios de auditoria de runtime definidos em `ARKHE-WINDOWS11-BLOCKER-RESOLUTI
 from __future__ import annotations
 
 import copy
+import importlib.util
 import json
 import re
 import subprocess
@@ -163,6 +164,31 @@ def _build_def_validator(schema: dict[str, Any], def_name: str) -> Draft202012Va
     }
     Draft202012Validator.check_schema(sub_schema)
     return Draft202012Validator(sub_schema)
+
+
+def _validate_payload_fail_closed(
+    payload: dict[str, Any],
+    schema_or_validator: dict[str, Any] | Draft202012Validator,
+    *,
+    artifact_label: str = "runtime_audits_fixture",
+) -> list[str]:
+    """Carrega e invoca `validate_windows11_payload_fail_closed` como camada de entrada estrita."""
+    module_name = "verify_windows11_qualification_gate"
+    module = sys.modules.get(module_name)
+    if module is None:
+        script_path = REPO_ROOT / CLI_SCRIPT_REL_PATH
+        spec = importlib.util.spec_from_file_location(module_name, script_path)
+        if spec is None or spec.loader is None:
+            raise ImportError(f"FAIL_CLOSED: não foi possível carregar {script_path.as_posix()}")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        spec.loader.exec_module(module)
+    return module.validate_windows11_payload_fail_closed(
+        payload,
+        schema_or_validator,
+        artifact_label=artifact_label,
+        schema_label=SCHEMA_REL_PATH.as_posix(),
+    )
 
 
 def _sample_w11_br_04_pre_vm() -> dict[str, Any]:
@@ -511,7 +537,7 @@ def test_schema_draft202012_parity_and_positive_fixtures() -> None:
         _sample_w11_br_06_pre_vm(),
         _sample_w11_br_06_post_vm(),
     ):
-        root_validator.validate(fixture)
+        assert _validate_payload_fail_closed(fixture, root_validator) == []
 
 
 def test_fails_closed_when_schema_deleted_or_corrupted(tmp_path: Path) -> None:
@@ -772,6 +798,31 @@ def test_cli_bundle_dir_routes_and_validates_runtime_audits_under_python_o(tmp_p
     fail_report = json.loads(fail_proc.stdout)
     assert fail_report["passed"] is False
     assert any("audit-br06-bad.json" in err for err in fail_report["errors"])
+
+
+def test_fail_closed_layer_rejects_line_breaks_and_degenerate_sha256_with_trailing_newline() -> (
+    None
+):
+    """Camada fail-closed rejeita `\\n`/`\\r` em chaves/valores e digests degenerados com `\\n`."""
+    _, schema = _load_strict_json(REPO_ROOT / SCHEMA_REL_PATH)
+    root_validator = Draft202012Validator(schema)
+
+    bad_br04 = _sample_w11_br_04_post_vm()
+    bad_br04["binaries"][0]["binary_sha256"] = f"{'0' * 64}\n"
+    bad_br04["dpkg_inventory_binding"]["dpkg_dump_sha256"] = f"{'f' * 64}\n"
+    br04_errs = _validate_payload_fail_closed(bad_br04, root_validator)
+    assert any("quebra de linha proibida" in err for err in br04_errs)
+    assert any("digest SHA-256 degenerado proibido" in err for err in br04_errs)
+
+    bad_br05 = _sample_w11_br_05_post_vm()
+    bad_br05["linux_guest_cgroups_rlimits"]["cgroup_limits"]["cpu_max"] = "50000 100000\r"
+    br05_errs = _validate_payload_fail_closed(bad_br05, root_validator)
+    assert any("quebra de linha proibida" in err for err in br05_errs)
+
+    bad_key_br06 = _sample_w11_br_06_post_vm()
+    bad_key_br06["unexpected\n"] = "forbidden"
+    key_errs = _validate_payload_fail_closed(bad_key_br06, root_validator)
+    assert any("quebra de linha proibida" in err for err in key_errs)
 
 
 def test_sha256_fields_enforce_min_max_length_64_and_reject_trailing_newline() -> None:

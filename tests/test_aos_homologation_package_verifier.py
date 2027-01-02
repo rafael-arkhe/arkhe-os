@@ -278,6 +278,33 @@ def test_rejects_unknown_fields_and_strict_json_violations(tmp_path: Path) -> No
     assert json.loads(proc_nan.stdout)["passed"] is False
 
 
+@pytest.mark.parametrize(
+    ("case_name", "raw_payload"),
+    [
+        ("nfc_collision", r'{"caf\u00e9": 1, "cafe\u0301": 2}'),
+        ("ieee754_overflow", '{"a": 1e309}'),
+        ("utf8_surrogate", r'{"a": "\ud800"}'),
+    ],
+)
+def test_rejects_strict_json_f01_violations_fail_closed(
+    tmp_path: Path,
+    case_name: str,
+    raw_payload: str,
+) -> None:
+    """Teste consumidor fail-closed AACA/F0.1: colisão NFC, overflow IEEE-754 e surrogate UTF-8."""
+    with pytest.raises(verifier.HomologationVerifierError) as exc_info:
+        verifier.loads_strict_json(raw_payload)
+    assert exc_info.value.code == "SCHEMA_VALIDATION_FAILED"
+
+    bad_file = tmp_path / f"{case_name}.json"
+    bad_file.write_text(raw_payload, encoding="utf-8")
+    proc_bad = _run_cli_optimized("--report", str(bad_file), "--json")
+    assert proc_bad.returncode == 1
+    payload = json.loads(proc_bad.stdout)
+    assert payload["passed"] is False
+    assert "SCHEMA_VALIDATION_FAILED" in {item["code"] for item in payload["violations"]}
+
+
 def test_fails_closed_when_schema_is_missing_or_tampered(tmp_path: Path) -> None:
     missing_schema = tmp_path / "nonexistent.schema.json"
     proc_missing = _run_cli_optimized("--schema", str(missing_schema), "--check-schema", "--json")
@@ -779,6 +806,27 @@ class TestAgiGoF0Check(unittest.TestCase):
         mapping["correspondence_table"]["SPECIFIED"] = ["HOMOLOGATED"]
         schema_file.write_text(json.dumps(schema_doc, indent=2) + "\n", encoding="utf-8")
 
+    @staticmethod
+    def _mutate_schema_id_mismatch(tmp_root: Path) -> None:
+        schema_file = tmp_root / "docs/contracts/AGI-GO-CHANGE-APPROVAL-001.schema.json"
+        schema_doc = json.loads(schema_file.read_text(encoding="utf-8"))
+        schema_doc["$id"] = "https://arkhe.computer/schemas/aos/v1/AGI-GO-TAMPERED-999.schema.json"
+        schema_file.write_text(json.dumps(schema_doc, indent=2) + "\n", encoding="utf-8")
+
+    @staticmethod
+    def _mutate_schema_contract_id_mismatch(tmp_root: Path) -> None:
+        schema_file = tmp_root / "docs/contracts/AGI-GO-CHANGE-APPROVAL-001.schema.json"
+        schema_doc = json.loads(schema_file.read_text(encoding="utf-8"))
+        schema_doc["x-aos-contract"]["contract_id"] = "AGI-GO-TAMPERED-999"
+        schema_file.write_text(json.dumps(schema_doc, indent=2) + "\n", encoding="utf-8")
+
+    @staticmethod
+    def _mutate_schema_sha256_missing_max_length(tmp_root: Path) -> None:
+        schema_file = tmp_root / "docs/contracts/AGI-GO-CHANGE-APPROVAL-001.schema.json"
+        schema_doc = json.loads(schema_file.read_text(encoding="utf-8"))
+        schema_doc["properties"]["previous_artifact_digest"].pop("maxLength", None)
+        schema_file.write_text(json.dumps(schema_doc, indent=2) + "\n", encoding="utf-8")
+
     def test_check_agi_go_f0_negative_rejects_b06_closed(self) -> None:
         proc, payload, codes = self._run_mutated_agi_go_f0_cli(self._mutate_b06_closed)
         self.assertEqual(proc.returncode, 1)
@@ -887,6 +935,21 @@ class TestAgiGoF0Check(unittest.TestCase):
                 "aaca_correspondence_table_drift",
                 self._mutate_aaca_correspondence_table_drift,
                 {"AGI_GO_F0_AACA_MAPPING_CONTRACT_VIOLATION"},
+            ),
+            (
+                "schema_id_mismatch",
+                self._mutate_schema_id_mismatch,
+                {"AGI_GO_F0_SCHEMA_METADATA_MISMATCH"},
+            ),
+            (
+                "schema_contract_id_mismatch",
+                self._mutate_schema_contract_id_mismatch,
+                {"AGI_GO_F0_SCHEMA_METADATA_MISMATCH"},
+            ),
+            (
+                "schema_sha256_missing_max_length",
+                self._mutate_schema_sha256_missing_max_length,
+                {"AGI_GO_F0_SCHEMA_INVALID"},
             ),
         )
         for case_name, mutator, expected_codes in cases:

@@ -1811,6 +1811,85 @@ def validate_nanophotonics_devices_contract(contract: dict[str, Any]) -> None:
         )
 
 
+def _is_finite_positive_number(value: Any) -> bool:
+    return (
+        not isinstance(value, bool)
+        and isinstance(value, (int, float))
+        and math.isfinite(float(value))
+        and float(value) > 0.0
+    )
+
+
+def _is_finite_number(value: Any) -> bool:
+    return (
+        not isinstance(value, bool)
+        and isinstance(value, (int, float))
+        and math.isfinite(float(value))
+    )
+
+
+def _validate_joint_product_gate_report_coherence(
+    front: dict[str, Any],
+    axes_reported: dict[str, Any],
+    path: str,
+) -> None:
+    """Valida coerência cruzada fail-closed entre `joint_product_gate.axes_reported` e `joint_product_report`."""
+    jp_report_raw = front.get("joint_product_report")
+    if jp_report_raw is None:
+        return
+    jp_report = _require_dict(jp_report_raw, f"{path}.joint_product_report")
+
+    rate_block = _require_dict(
+        jp_report.get("rate_or_first_lens_brightness"),
+        f"{path}.joint_product_report.rate_or_first_lens_brightness",
+    )
+    expected_rate_reported = any(
+        _is_finite_positive_number(rate_block.get(key))
+        for key in ("first_lens_brightness_pct_max", "rate", "rate_hz", "brightness_pct")
+    )
+    if axes_reported["rate"] is not expected_rate_reported:
+        _fail(
+            f"Incoerência entre {path}.joint_product_gate.axes_reported.rate "
+            f"({axes_reported['rate']!r}) e {path}.joint_product_report.rate_or_first_lens_brightness "
+            f"(esperado {expected_rate_reported!r})."
+        )
+
+    fid_block = _require_dict(
+        jp_report.get("fidelity_or_indistinguishability"),
+        f"{path}.joint_product_report.fidelity_or_indistinguishability",
+    )
+    expected_fidelity_reported = any(
+        _is_finite_number(fid_block.get(key))
+        for key in ("g2_zero_max", "hom_visibility_after", "hom_visibility_before", "fidelity")
+    )
+    if axes_reported["fidelity"] is not expected_fidelity_reported:
+        _fail(
+            f"Incoerência entre {path}.joint_product_gate.axes_reported.fidelity "
+            f"({axes_reported['fidelity']!r}) e {path}.joint_product_report."
+            f"fidelity_or_indistinguishability (esperado {expected_fidelity_reported!r})."
+        )
+
+    coup_block = _require_dict(
+        jp_report.get("coupling_efficiency_or_loss_db"),
+        f"{path}.joint_product_report.coupling_efficiency_or_loss_db",
+    )
+    is_integrated = coup_block.get("integrated_photonic_circuit") is True
+    is_first_lens_only = coup_block.get("regime") == EXPECTED_F19_COUPLING_REGIME
+    has_direct_coupling_metric = any(
+        _is_finite_positive_number(coup_block.get(key))
+        for key in ("coupling_efficiency", "loss_db_per_facet", "coupling_pct")
+    )
+    expected_coupling_reported = (
+        is_integrated and not is_first_lens_only and has_direct_coupling_metric
+    )
+    if axes_reported["coupling"] is not expected_coupling_reported:
+        _fail(
+            f"Incoerência entre {path}.joint_product_gate.axes_reported.coupling "
+            f"({axes_reported['coupling']!r}) e {path}.joint_product_report."
+            f"coupling_efficiency_or_loss_db (esperado {expected_coupling_reported!r})."
+        )
+
+
 def _validate_front_joint_product_gate(front: dict[str, Any], front_key: str) -> None:
     path = f"fronts.{front_key}"
     if front.get("qubit_source_classification") != "physical_photonic_qubit_source":
@@ -1833,6 +1912,7 @@ def _validate_front_joint_product_gate(front: dict[str, Any], front_key: str) ->
     for axis in EXPECTED_JOINT_PRODUCT_AXES:
         if not isinstance(axes_reported.get(axis), bool):
             _fail(f"{path}.joint_product_gate.axes_reported.{axis} deve ser booleano.")
+    _validate_joint_product_gate_report_coherence(front, axes_reported, path)
     all_reported = all(axes_reported[axis] is True for axis in EXPECTED_JOINT_PRODUCT_AXES)
     _require_bool(
         gate.get("single_axis_optimization_blocked"),
@@ -1933,13 +2013,17 @@ def test_canonical_nanophotonics_devices_contract_is_valid() -> None:
 
 
 def test_contract_is_covered_by_contracts_guard_workflow() -> None:
-    """Confirma que o contrato e esta suíte estão cobertos por contracts-guard.yml."""
+    """Confirma que o contrato e esta suíte estão cobertos por contracts-guard.yml (seguro sob python3 -O)."""
     workflow_path = REPO_ROOT / ".github/workflows/contracts-guard.yml"
     workflow_text = workflow_path.read_text(encoding="utf-8")
-    assert "docs/contracts/**" in workflow_text
-    assert "test_*contract*.py" in workflow_text
-    assert Path(__file__).name.startswith("test_")
-    assert "contract" in Path(__file__).name
+    if "docs/contracts/**" not in workflow_text:
+        _fail("contracts-guard.yml deve cobrir 'docs/contracts/**'.")
+    if "test_*contract*.py" not in workflow_text:
+        _fail("contracts-guard.yml deve cobrir 'test_*contract*.py'.")
+    if not Path(__file__).name.startswith("test_"):
+        _fail(f"Arquivo de teste deve iniciar com 'test_'; obtido {Path(__file__).name!r}.")
+    if "contract" not in Path(__file__).name:
+        _fail(f"Arquivo de teste deve conter 'contract' no nome; obtido {Path(__file__).name!r}.")
 
 
 def test_rejects_fem_quartz_cis_and_2d_phc_conflation() -> None:
@@ -2697,6 +2781,40 @@ def test_rejects_missing_joint_product_axis_or_single_axis_optimization() -> Non
         ] = False
         with pytest.raises(ValueError, match="FAIL_CLOSED"):
             validate_nanophotonics_devices_contract(unblocked_single)
+
+    # 2b. Coerência cruzada entre joint_product_gate.axes_reported e joint_product_report (Frente 19)
+    f19_gate = baseline["fronts"]["front_19_qd_optical_gating"]["joint_product_gate"]
+    _require_bool(
+        f19_gate["axes_reported"].get("rate"),
+        True,
+        "fronts.front_19_qd_optical_gating.joint_product_gate.axes_reported.rate",
+    )
+    _require_bool(
+        f19_gate["axes_reported"].get("fidelity"),
+        True,
+        "fronts.front_19_qd_optical_gating.joint_product_gate.axes_reported.fidelity",
+    )
+    _require_bool(
+        f19_gate["axes_reported"].get("coupling"),
+        False,
+        "fronts.front_19_qd_optical_gating.joint_product_gate.axes_reported.coupling",
+    )
+    _require_bool(
+        f19_gate.get("joint_product_complete"),
+        False,
+        "fronts.front_19_qd_optical_gating.joint_product_gate.joint_product_complete",
+    )
+    for axis_name, contradictory_value in (
+        ("rate", False),
+        ("fidelity", False),
+        ("coupling", True),
+    ):
+        incoherent_f19 = copy.deepcopy(baseline)
+        incoherent_f19["fronts"]["front_19_qd_optical_gating"]["joint_product_gate"][
+            "axes_reported"
+        ][axis_name] = contradictory_value
+        with pytest.raises(ValueError, match="FAIL_CLOSED"):
+            validate_nanophotonics_devices_contract(incoherent_f19)
 
     # 3. Validação de payload de fonte de qubit físico/fotônico:
     #    controle positivo com taxa, fidelidade e acoplamento simultâneos

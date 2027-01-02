@@ -357,7 +357,7 @@
           "coupling"
         ],
         "axes_reported": {
-          "rate": false,
+          "rate": true,
           "fidelity": true,
           "coupling": false
         },

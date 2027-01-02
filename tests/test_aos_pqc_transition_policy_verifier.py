@@ -422,11 +422,13 @@ def test_impacted_contracts_explicitly_reference_pqc_transition_policy(tmp_path:
     assert (
         evidence_schema["x-aos-contract"][verifier.PQC_POLICY_CROSS_REF_KEY] == verifier.CONTRACT_ID
     )
-    assert (
-        asi_conformance_schema["x-aos-contract"][verifier.PQC_POLICY_CROSS_REF_KEY]
-        == verifier.CONTRACT_ID
-    )
-    assert asi_conformance_schema["x-aos-contract"]["pqc_cutoff_date"] == verifier.CUTOFF_DATE
+    asi_pqc_ssot = asi_conformance_schema["x-aos-contract"][verifier.ASI_READONLY_REFS_KEY][
+        verifier.ASI_PQC_SSOT_KEY
+    ]
+    assert asi_pqc_ssot["contract_id"] == verifier.CONTRACT_ID
+    assert asi_pqc_ssot["cutoff_date"] == verifier.CUTOFF_DATE
+    for dup_key in verifier.ASI_FORBIDDEN_DUPLICATE_PQC_KEYS:
+        assert dup_key not in asi_conformance_schema["x-aos-contract"]
     assert verifier.WSS_PQC_POLICY_BINDING_RE.search(wss_doc) is not None
     assert verifier.CUTOFF_DATE in wss_doc
     assert "ML-DSA-65" in wss_doc
@@ -662,9 +664,11 @@ def test_rejects_missing_pqc_binding_or_cutoff_drift_in_asi_control_conformance(
         == ()
     )
 
-    # 2. Negativo A: remover referência pqc_transition_policy em AOS-ASI-CONTROL-CONFORMANCE-v0.1 falha fechado.
+    # 2. Negativo A: remover referência SSOT aos_pqc_transition_policy_v0_1 em AOS-ASI-CONTROL-CONFORMANCE-v0.1 falha fechado.
     tampered_missing_ref = copy.deepcopy(asi_conformance_schema)
-    tampered_missing_ref["x-aos-contract"].pop(verifier.PQC_POLICY_CROSS_REF_KEY, None)
+    tampered_missing_ref["x-aos-contract"][verifier.ASI_READONLY_REFS_KEY].pop(
+        verifier.ASI_PQC_SSOT_KEY, None
+    )
     tampered_missing_ref_path = tmp_path / "asi_missing_pqc_ref.schema.json"
     tampered_missing_ref_path.write_text(
         json.dumps(tampered_missing_ref, indent=2), encoding="utf-8"
@@ -680,9 +684,11 @@ def test_rejects_missing_pqc_binding_or_cutoff_drift_in_asi_control_conformance(
         item["code"] for item in json.loads(proc_missing_ref.stdout)["violations"]
     }
 
-    # 3. Negativo B: deriva na data de corte 2028-01-01 em AOS-ASI-CONTROL-CONFORMANCE-v0.1 falha fechado.
+    # 3. Negativo B: deriva na data de corte 2028-01-01 no SSOT de AOS-ASI-CONTROL-CONFORMANCE-v0.1 falha fechado.
     tampered_cutoff = copy.deepcopy(asi_conformance_schema)
-    tampered_cutoff["x-aos-contract"]["pqc_cutoff_date"] = "2099-01-01"
+    tampered_cutoff["x-aos-contract"][verifier.ASI_READONLY_REFS_KEY][verifier.ASI_PQC_SSOT_KEY][
+        "cutoff_date"
+    ] = "2099-01-01"
     tampered_cutoff_path = tmp_path / "asi_drifted_cutoff.schema.json"
     tampered_cutoff_path.write_text(json.dumps(tampered_cutoff, indent=2), encoding="utf-8")
     proc_cutoff = _run_cli_optimized(
@@ -694,6 +700,37 @@ def test_rejects_missing_pqc_binding_or_cutoff_drift_in_asi_control_conformance(
     assert proc_cutoff.returncode == 1
     assert verifier.CODE_IMPACTED_CONTRACT_CROSS_REF_MISSING in {
         item["code"] for item in json.loads(proc_cutoff.stdout)["violations"]
+    }
+
+    # 3b. Negativo B2: reinserir chave PQC duplicada no topo de x-aos-contract falha fechado.
+    for dup_key in verifier.ASI_FORBIDDEN_DUPLICATE_PQC_KEYS:
+        tampered_dup = copy.deepcopy(asi_conformance_schema)
+        tampered_dup["x-aos-contract"][dup_key] = verifier.CONTRACT_ID
+        dup_violations = verifier.validate_impacted_contract_references(
+            homologation_schema,
+            evidence_schema,
+            wss_doc,
+            wss_conformance_doc,
+            tampered_dup,
+        )
+        assert any(
+            v.code == verifier.CODE_UNKNOWN_FIELD_REJECTED and dup_key in v.message
+            for v in dup_violations
+        )
+
+    tampered_dup_cli = copy.deepcopy(asi_conformance_schema)
+    tampered_dup_cli["x-aos-contract"]["pqc_transition_policy"] = verifier.CONTRACT_ID
+    tampered_dup_path = tmp_path / "asi_duplicate_pqc_key.schema.json"
+    tampered_dup_path.write_text(json.dumps(tampered_dup_cli, indent=2), encoding="utf-8")
+    proc_dup = _run_cli_optimized(
+        "--asi-conformance-schema",
+        str(tampered_dup_path),
+        "--check-schema",
+        "--json",
+    )
+    assert proc_dup.returncode == 1
+    assert verifier.CODE_UNKNOWN_FIELD_REJECTED in {
+        item["code"] for item in json.loads(proc_dup.stdout)["violations"]
     }
 
     # 4. Negativo C: arquivo consumidor ASI ausente falha fechado.
@@ -733,3 +770,5 @@ def test_rejects_missing_pqc_binding_or_cutoff_drift_in_asi_control_conformance(
     )
     assert "negative_asi_conformance_schema_cutoff_date_drift" in case_ids
     assert case_ids["negative_asi_conformance_schema_cutoff_date_drift"]["passed"] is True
+    assert "negative_asi_conformance_schema_duplicate_top_level_pqc_key" in case_ids
+    assert case_ids["negative_asi_conformance_schema_duplicate_top_level_pqc_key"]["passed"] is True

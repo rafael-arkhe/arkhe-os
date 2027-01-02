@@ -96,11 +96,11 @@ EXPECTED_IMMUTABLE_REFS = {
     "hw": "https://arkhe.computer/schemas/aos/v1/AOS-HW-001.schema.json",
 }
 
-V01_VERSION_RE = re.compile(r"^0\.1\.[0-9]+$")
-V02_VERSION_RE = re.compile(r"^(0\.2\.[0-9]+|arkhe\.hardware_evidence\.[a-z_]+\.v0\.2)$")
+V01_VERSION_RE = re.compile(r"\A0\.1\.[0-9]+\Z")
+V02_VERSION_RE = re.compile(r"\A(0\.2\.[0-9]+|arkhe\.hardware_evidence\.[a-z_]+\.v0\.2)\Z")
 STRICT_UTC_V01_RE = re.compile(
-    r"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])"
-    r"T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\.[0-9]{1,9})?Z$"
+    r"\A[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])"
+    r"T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\.[0-9]{1,9})?Z\Z"
 )
 SCHEMA_VERSION_TO_FILE = {
     "arkhe.hardware_evidence.partner_package.v0.2": "partner_package.schema.json",
@@ -133,7 +133,7 @@ def _load_all_schemas() -> dict[str, dict[str, Any]]:
 
 
 def _parse_strict_rfc3339_utc(value: str) -> datetime | None:
-    if not isinstance(value, str) or not STRICT_UTC_V01_RE.match(value):
+    if not isinstance(value, str) or not STRICT_UTC_V01_RE.fullmatch(value):
         return None
     # Python datetime.fromisoformat suporta até 6 dígitos fracionários; truncamos
     # nanossegundos apenas após o regex confirmar formato sintático completo.
@@ -524,7 +524,7 @@ def route_and_validate(
             ["contract_id/schema_id ausente ou vazio"],
         )
 
-    if V01_VERSION_RE.match(schema_version):
+    if V01_VERSION_RE.fullmatch(schema_version):
         if contract_or_schema_id != EXPECTED_SCHEMA_ID_V01:
             return (
                 False,
@@ -541,7 +541,7 @@ def route_and_validate(
             return (False, "REJECT_STRUCTURAL", errors)
         return (True, "v0_1", [])
 
-    if V02_VERSION_RE.match(schema_version):
+    if V02_VERSION_RE.fullmatch(schema_version):
         if contract_or_schema_id != EXPECTED_SCHEMA_ID_V02:
             return (
                 False,

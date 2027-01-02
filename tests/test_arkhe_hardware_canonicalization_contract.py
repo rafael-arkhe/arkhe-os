@@ -47,9 +47,9 @@ BPS_MAX = 10_000
 MAX_DECIMAL_FRAC_DIGITS = 12
 MAX_SIGNED_SCALE_POWER10 = 12
 MAX_LENGTH_PREFIX_BYTES = 65_535
-SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
-CANONICAL_DECIMAL_RE = re.compile(r"^(0|[1-9][0-9]*)(\.[0-9]*[1-9])?$")
-DOMAIN_ASCII_RE = re.compile(r"^ARKHE:HARDWARE:[A-Z0-9_]+:V1$")
+SHA256_HEX_RE = re.compile(r"\A[0-9a-f]{64}\Z")
+CANONICAL_DECIMAL_RE = re.compile(r"\A(0|[1-9][0-9]*)(\.[0-9]*[1-9])?\Z")
+DOMAIN_ASCII_RE = re.compile(r"\AARKHE:HARDWARE:[A-Z0-9_]+:V1\Z")
 
 HANGUL_S_BASE = 0xAC00
 HANGUL_L_BASE = 0x1100
@@ -732,7 +732,7 @@ def validate_hardware_metrology_fields(node: Any, path: str = "$") -> None:
                         f"{child_path}={value!r} fora de [0, {BPS_MAX}]",
                     )
             elif key.endswith("_dec"):
-                if not isinstance(value, str) or not CANONICAL_DECIMAL_RE.match(value):
+                if not isinstance(value, str) or not CANONICAL_DECIMAL_RE.fullmatch(value):
                     raise HardwareC14nRejectionError(
                         "REJECTED_NON_CANONICAL_DECIMAL_STRING",
                         f"{child_path}={value!r} não é decimal canônico",
@@ -875,7 +875,7 @@ def build_normative_ed25519_preimage(
             "REJECTED_DIGEST_DOMAIN_CONFUSION",
             f"domínio de assinatura '{purpose}' inválido (esperado '{expected_purpose}')",
         )
-    if not SHA256_HEX_RE.match(document_digest_hex):
+    if not SHA256_HEX_RE.fullmatch(document_digest_hex):
         raise HardwareC14nRejectionError(
             "REJECTED_INVALID_DIGEST", "document_digest deve ser hex SHA-256"
         )
@@ -909,7 +909,7 @@ def build_hardware_signing_preimage(
             "REJECTED_DIGEST_DOMAIN_CONFUSION",
             f"domínio '{digest_domain}' inválido (esperado '{expected_domain}')",
         )
-    if not SHA256_HEX_RE.match(payload_digest_hex):
+    if not SHA256_HEX_RE.fullmatch(payload_digest_hex):
         raise HardwareC14nRejectionError(
             "REJECTED_INVALID_DIGEST", "payload_digest deve ser hex SHA-256"
         )
@@ -1287,7 +1287,7 @@ def test_six_hardware_domain_separators_prefix_free() -> None:
     for entry in entries:
         ascii_dom = entry["ascii"]
         require(
-            DOMAIN_ASCII_RE.match(ascii_dom) is not None, f"domínio fora do padrão: {ascii_dom}"
+            DOMAIN_ASCII_RE.fullmatch(ascii_dom) is not None, f"domínio fora do padrão: {ascii_dom}"
         )
         require(
             ascii_dom == EXPECTED_DOMAINS_BY_KEY[entry["key"]], f"domínio divergente: {ascii_dom}"
@@ -1703,7 +1703,7 @@ def _validate_single_signature_v1_and_unique_can_errors(contract: dict[str, Any]
     """Valida unicidade do layout ARKHE:HARDWARE:SIGNATURE:V1 e ausência de colisão em CAN-E001..E027."""
     sig_v1_paths: list[str] = []
     legacy_sig_paths: list[str] = []
-    can_code_re = re.compile(r"^CAN-E\d{3}$")
+    can_code_re = re.compile(r"\ACAN-E[0-9]{3}\Z")
 
     def _walk_magic(node: Any, path: str) -> None:
         if isinstance(node, dict):
@@ -1780,7 +1780,7 @@ def _validate_single_signature_v1_and_unique_can_errors(contract: dict[str, Any]
             )
             for k, v in node.items():
                 child_path = f"{path}/{k}"
-                if isinstance(v, str) and can_code_re.match(v):
+                if isinstance(v, str) and can_code_re.fullmatch(v):
                     require(v in code_to_symbol, f"código CAN desconhecido '{v}' em {child_path}")
                     if k in expected_key_to_can:
                         require(
@@ -1791,7 +1791,7 @@ def _validate_single_signature_v1_and_unique_can_errors(contract: dict[str, Any]
                     _walk_can_codes(v, child_path)
         elif isinstance(node, list):
             for idx, item in enumerate(node):
-                if isinstance(item, str) and can_code_re.match(item):
+                if isinstance(item, str) and can_code_re.fullmatch(item):
                     require(
                         item in code_to_symbol,
                         f"código CAN desconhecido '{item}' em {path}[{idx}]",
@@ -1973,7 +1973,7 @@ def test_evidence_v02_binding_limits_mapping_signed_ints_and_signature_v1() -> N
     for entry in v02_entries:
         ascii_dom = entry["ascii"]
         require(
-            DOMAIN_ASCII_RE.match(ascii_dom) is not None, f"domínio fora do padrão: {ascii_dom}"
+            DOMAIN_ASCII_RE.fullmatch(ascii_dom) is not None, f"domínio fora do padrão: {ascii_dom}"
         )
         require(
             ascii_dom == EXPECTED_V02_DOMAINS_BY_KEY[entry["key"]],

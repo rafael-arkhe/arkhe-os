@@ -33,7 +33,7 @@ import verify_arkhe_hardware_contracts as verifier  # noqa: E402
 SCRIPT_PATH = REPO_ROOT / "scripts/verify_arkhe_hardware_contracts.py"
 TEST_PATH = Path(__file__).resolve()
 WORKFLOW_PATH = REPO_ROOT / ".github/workflows/contracts-guard.yml"
-SHA256_PREFIXED_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+SHA256_PREFIXED_RE = re.compile(r"\Asha256:[0-9a-f]{64}\Z")
 
 
 def _run_cli_optimized(*args: str) -> subprocess.CompletedProcess[str]:
@@ -81,7 +81,7 @@ class TestVerifyArkheHardwareContracts(unittest.TestCase):
         self.assertEqual(payload["contracts_verified"], 18)
         self.assertEqual(payload["normative_locks_verified"], 16)
         self.assertEqual(payload["violations"], [])
-        self.assertRegex(payload["report_digest"], SHA256_PREFIXED_RE)
+        self.assertIsNotNone(SHA256_PREFIXED_RE.fullmatch(payload["report_digest"]))
 
         reconciliations = payload["phase0_lock_reconciliation"]
         self.assertEqual(len(reconciliations), 17)

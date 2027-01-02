@@ -1014,6 +1014,7 @@
         "delta_id",
         "covered_sections",
         "gate_g0_contracts_readonly",
+        "ucf_boundary_contracts_readonly",
         "gate_g0_mutation_allowed"
       ],
       "properties": {

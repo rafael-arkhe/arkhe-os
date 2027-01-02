@@ -23,8 +23,10 @@ Valida integralmente em modo fail-closed:
 from __future__ import annotations
 
 import copy
+import importlib.util
 import json
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -145,6 +147,31 @@ def _load_strict_json(path: Path) -> tuple[str, dict[str, Any]]:
     if not isinstance(parsed, dict):
         raise ValueError(f"FAIL_CLOSED: raiz deve ser um objeto JSON em {path.as_posix()}")
     return raw_text, parsed
+
+
+def _validate_payload_fail_closed(
+    payload: dict[str, Any],
+    schema_or_validator: dict[str, Any] | Draft202012Validator,
+    *,
+    artifact_label: str = "oracle_fixture",
+) -> list[str]:
+    """Carrega e invoca `validate_windows11_payload_fail_closed` como camada de entrada estrita."""
+    module_name = "verify_windows11_qualification_gate"
+    module = sys.modules.get(module_name)
+    if module is None:
+        script_path = REPO_ROOT / "scripts/verify_windows11_qualification_gate.py"
+        spec = importlib.util.spec_from_file_location(module_name, script_path)
+        if spec is None or spec.loader is None:
+            raise ImportError(f"FAIL_CLOSED: não foi possível carregar {script_path.as_posix()}")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        spec.loader.exec_module(module)
+    return module.validate_windows11_payload_fail_closed(
+        payload,
+        schema_or_validator,
+        artifact_label=artifact_label,
+        schema_label=SCHEMA_REL_PATH.as_posix(),
+    )
 
 
 def _check_no_fabricated_hashes_or_claims(raw_text: str, label: str, errors: list[str]) -> None:
@@ -291,10 +318,12 @@ def validate_oracle_schema_and_fixtures(repo_root: Path) -> tuple[dict[str, Any]
             ):
                 errors.append(f"{fx_id}: fixture positiva {decision} viola NoProtectedEffect")
 
-        validation_errors = list(validator.iter_errors(payload))
+        validation_errors = _validate_payload_fail_closed(payload, validator, artifact_label=fx_id)
         if validation_errors:
-            first_msg = validation_errors[0].message
-            errors.append(f"Draft202012Validator rejeitou fixture positiva {fx_id}: {first_msg}")
+            errors.append(
+                f"validate_windows11_payload_fail_closed rejeitou fixture positiva {fx_id}: "
+                f"{validation_errors[0]}"
+            )
 
     if observed_positive_decisions != {"ALLOW", "DENY", "INDETERMINATE"}:
         errors.append(
@@ -577,3 +606,30 @@ def test_fails_closed_when_reconciliation_note_removed(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="W11-ORACLE-PROJECTIONS-RECONCILIATION"):
         validate_blocker_resolution_reconciliation_note(tmp_path)
+
+
+def test_fail_closed_layer_rejects_line_breaks_and_degenerate_sha256_with_trailing_newline() -> (
+    None
+):
+    """Camada fail-closed rejeita `\\n`/`\\r` em chaves/valores e digests degenerados com `\\n`."""
+    _, schema = _load_strict_json(REPO_ROOT / SCHEMA_REL_PATH)
+    _, fixtures = _load_strict_json(REPO_ROOT / FIXTURES_REL_PATH)
+    validator = Draft202012Validator(schema)
+    base_payload = copy.deepcopy(fixtures["positive_fixtures"][0]["payload"])
+
+    bad_trailing_nl = copy.deepcopy(base_payload)
+    bad_trailing_nl["test_case_id"] = f"{bad_trailing_nl['test_case_id']}\n"
+    bad_trailing_nl["operation_id"] = f"{bad_trailing_nl['operation_id']}\n"
+    nl_errs = _validate_payload_fail_closed(bad_trailing_nl, validator)
+    assert any("quebra de linha proibida" in err for err in nl_errs)
+
+    bad_cr_and_degenerate = copy.deepcopy(base_payload)
+    bad_cr_and_degenerate["reason_code"] = f"{'0' * 64}\r\n"
+    deg_errs = _validate_payload_fail_closed(bad_cr_and_degenerate, validator)
+    assert any("quebra de linha proibida" in err for err in deg_errs)
+    assert any("digest SHA-256 degenerado proibido" in err for err in deg_errs)
+
+    bad_key = copy.deepcopy(base_payload)
+    bad_key["key\n"] = "forbidden"
+    key_errs = _validate_payload_fail_closed(bad_key, validator)
+    assert any("quebra de linha proibida" in err for err in key_errs)

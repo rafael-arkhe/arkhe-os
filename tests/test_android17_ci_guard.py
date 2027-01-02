@@ -370,6 +370,10 @@ def test_contracts_guard_runs_android17_phase1_gate_self_test_optimized() -> Non
         "reject_kernel_changed_path",
         "reject_update_engine_changed_path",
         "reject_existing_kernel_directory",
+        "reject_existing_update_engine_directory",
+        "reject_forbidden_system_sepolicy_te",
+        "reject_hardcoded_soc_reference_in_phase1_contract",
+        "reject_mutation_method_in_interface",
     ):
         assert required_vector in vectors_by_name, (
             f"FAIL_CLOSED: vetor estrutural obrigatório ausente em `--self-test`: {required_vector}"

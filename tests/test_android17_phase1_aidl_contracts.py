@@ -14,6 +14,7 @@ no repositório e não alega compilação Soong em árvore AOSP.
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import importlib.util
 import json
@@ -1191,3 +1192,74 @@ def test_gate_a17_b03_rejects_existing_kernel_tree_in_workspace(tmp_path: Path) 
 
     with pytest.raises(gate.Phase1GateError, match="GKI_MODIFICATION_NOT_AUTHORIZED"):
         gate.assert_phase1_gate(ws)
+
+
+def test_gate_a17_b03_rejects_existing_system_sepolicy_te_in_workspace(tmp_path: Path) -> None:
+    """A17-B03 negativo: criação de arquivo .te sob system/sepolicy/ falha fechado."""
+    gate = _load_gate_validator_module()
+    ws = _clone_contract_workspace(tmp_path)
+    sepolicy_te = ws / "system" / "sepolicy" / "private" / "arkhe_update.te"
+    sepolicy_te.parent.mkdir(parents=True)
+    sepolicy_te.write_text("type arkhe_update;\n", encoding="utf-8")
+
+    with pytest.raises(gate.Phase1GateError, match="SERVICE_IMPLEMENTATION_NOT_AUTHORIZED"):
+        gate.assert_phase1_gate(ws)
+
+
+def test_phase1_gate_cli_self_test_passes_under_python_dash_o() -> None:
+    """Teste consumidor: `--self-test --json` sob `python3 -O` executa sem `assert` e cobre os 5 vetores negativos."""
+    script_path = REPO_ROOT / GATE_VALIDATOR_SCRIPT_REL
+    assert script_path.is_file(), (
+        f"FAIL_CLOSED: script obrigatório ausente: {GATE_VALIDATOR_SCRIPT_REL.as_posix()}"
+    )
+
+    tree = ast.parse(script_path.read_text(encoding="utf-8"), filename=str(script_path))
+    assert_lines = [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Assert)]
+    assert not assert_lines, (
+        "FAIL_CLOSED: `verify_android17_phase1_gate.py` não pode usar `assert` "
+        f"(compatibilidade obrigatória com `python3 -O`); linhas: {assert_lines}"
+    )
+
+    proc = subprocess.run(
+        [sys.executable, "-O", str(script_path), "--self-test", "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, (
+        "FAIL_CLOSED: `python3 -O scripts/verify_android17_phase1_gate.py --self-test --json` "
+        f"falhou (rc={proc.returncode}): stdout={proc.stdout!r} stderr={proc.stderr!r}"
+    )
+
+    payload = json.loads(proc.stdout)
+    assert payload["passed"] is True
+    assert tuple(payload["active_locks"]) == REQUIRED_LOCKS
+
+    checks_by_id = {check["gate_id"]: check for check in payload["checks"]}
+    assert "A17-SELF-TEST" in checks_by_id
+    self_test_check = checks_by_id["A17-SELF-TEST"]
+    assert self_test_check["status"] == "PASS"
+    assert self_test_check["code"] == "OK"
+    assert self_test_check["errors"] == []
+
+    details = self_test_check["details"]
+    assert details["python_optimize"] is True
+    vectors = details["vectors"]
+    assert isinstance(vectors, list) and vectors
+    assert all(vec.get("passed") is True for vec in vectors), f"vetores reprovados: {vectors!r}"
+
+    vectors_by_name = {vec["name"]: vec for vec in vectors}
+    required_negative_vectors = (
+        "reject_existing_kernel_directory",
+        "reject_existing_update_engine_directory",
+        "reject_forbidden_system_sepolicy_te",
+        "reject_hardcoded_soc_reference_in_phase1_contract",
+        "reject_mutation_method_in_interface",
+    )
+    for vector_name in required_negative_vectors:
+        assert vector_name in vectors_by_name, (
+            f"FAIL_CLOSED: fixture negativa obrigatória ausente em --self-test: {vector_name}"
+        )
+        assert vectors_by_name[vector_name]["passed"] is True, (
+            f"FAIL_CLOSED: fixture negativa reprovada em --self-test: {vectors_by_name[vector_name]!r}"
+        )

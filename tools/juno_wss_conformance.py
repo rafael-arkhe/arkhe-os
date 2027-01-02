@@ -24,6 +24,7 @@ import json
 import re
 import sys
 import time
+import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -533,7 +534,13 @@ class SelfTestReport:
 
 def canonical_self_test_report_json(report: SelfTestReport) -> str:
     """Serializa `SelfTestReport` em JSON determinístico (chaves ordenadas)."""
-    return json.dumps(report.to_dict(), sort_keys=True, indent=2, ensure_ascii=False)
+    return json.dumps(
+        report.to_dict(),
+        sort_keys=True,
+        indent=2,
+        ensure_ascii=False,
+        allow_nan=False,
+    )
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -1901,6 +1908,7 @@ def _compute_report_sha256(payload_without_hash: dict[str, Any]) -> str:
         sort_keys=True,
         ensure_ascii=False,
         separators=(",", ":"),
+        allow_nan=False,
     ).encode("utf-8")
     return hashlib.sha256(canonical_bytes).hexdigest()
 
@@ -2028,7 +2036,16 @@ def run_conformance_harness(
 
 def canonical_report_json(report: ConformanceReport) -> str:
     """Serializa o relatório em JSON canônico determinístico."""
-    return json.dumps(report.to_dict(), sort_keys=True, ensure_ascii=False, indent=2) + "\n"
+    return (
+        json.dumps(
+            report.to_dict(),
+            sort_keys=True,
+            ensure_ascii=False,
+            indent=2,
+            allow_nan=False,
+        )
+        + "\n"
+    )
 
 
 def write_evidence_bundle(
@@ -2608,9 +2625,56 @@ def loads_strict_json_object(
     error_code: str,
 ) -> dict[str, Any]:
     """Carrega objeto JSON estrito (AACA/F0.1) rejeitando chaves duplicadas, colisão NFC e NaN/Infinity."""
-    raise NotImplementedError(
-        "loads_strict_json_object será implementado na etapa de endurecimento JSON estrito."
-    )
+
+    def _reject_duplicate_or_nfc_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        obj: dict[str, Any] = {}
+        seen_nfc: dict[str, str] = {}
+        for key, value in pairs:
+            nfc_key = unicodedata.normalize("NFC", key)
+            if nfc_key in seen_nfc:
+                existing = seen_nfc[nfc_key]
+                if existing == key:
+                    raise LayerCRejectionError(
+                        invariant_id,
+                        error_code,
+                        f"Chave JSON duplicada rejeitada fail-closed: {key!r}.",
+                    )
+                raise LayerCRejectionError(
+                    invariant_id,
+                    error_code,
+                    f"Colisão Unicode NFC de chave JSON rejeitada fail-closed: {existing!r} vs {key!r}.",
+                )
+            seen_nfc[nfc_key] = key
+            obj[key] = value
+        return obj
+
+    def _reject_non_finite_constant(token: str) -> Any:
+        raise LayerCRejectionError(
+            invariant_id,
+            error_code,
+            f"Constante numérica JSON não finita rejeitada fail-closed: {token!r}.",
+        )
+
+    try:
+        parsed = json.loads(
+            raw,
+            object_pairs_hook=_reject_duplicate_or_nfc_keys,
+            parse_constant=_reject_non_finite_constant,
+        )
+    except json.JSONDecodeError as exc:
+        raise LayerCRejectionError(
+            invariant_id,
+            error_code,
+            f"JSON malformado rejeitado fail-closed: {exc.msg} (linha {exc.lineno}, coluna {exc.colno}).",
+        ) from exc
+
+    if not isinstance(parsed, dict):
+        raise LayerCRejectionError(
+            invariant_id,
+            error_code,
+            f"Raiz JSON deve ser um objeto (dict), recebido {type(parsed).__name__}.",
+        )
+    return parsed
 
 
 def load_canonical_aos_cp_vectors(vectors_path: Path | None = None) -> dict[str, Any]:
@@ -2626,7 +2690,11 @@ def load_canonical_aos_cp_vectors(vectors_path: Path | None = None) -> dict[str,
             "ERR_AOS_VECTORS_MISSING",
             f"Arquivo de vetores canônicos ausente em {target}.",
         )
-    doc: dict[str, Any] = json.loads(target.read_text(encoding="utf-8"))
+    doc: dict[str, Any] = loads_strict_json_object(
+        target.read_text(encoding="utf-8"),
+        invariant_id="WSS-INT-I01",
+        error_code="ERR_AOS_VECTORS_INVALID_JSON",
+    )
     aad_info = doc.get("external_aad_reconciliation", {})
     if aad_info.get("canonical_external_aad_ascii") != AOS_AUTH_EXTERNAL_AAD.decode("ascii"):
         raise LayerCRejectionError(
@@ -3328,6 +3396,7 @@ def _build_self_test_report(
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=False,
+        allow_nan=False,
     ).encode("utf-8")
     digest = hashlib.sha256(canonical_bytes).hexdigest()
     return SelfTestReport(
@@ -3559,7 +3628,11 @@ def run_self_test(registry_path: Path | None = None) -> SelfTestReport:
             "WSS-I07",
             f"Catálogo canônico WSS ausente em {resolved_registry_path}.",
         )
-    registry_doc: dict[str, Any] = json.loads(resolved_registry_path.read_text(encoding="utf-8"))
+    registry_doc: dict[str, Any] = loads_strict_json_object(
+        resolved_registry_path.read_text(encoding="utf-8"),
+        invariant_id="WSS-I07",
+        error_code="ERR_WSS_REGISTRY_INVALID_JSON",
+    )
     validate_wss_registry_document(registry_doc)
 
     negative_vectors = _run_offline_negative_vectors(registry_doc)
@@ -3593,7 +3666,15 @@ def _run_self_check(*, emit_json: bool = False, mode_label: str = "self-test") -
                 "schema_version": SELF_TEST_REPORT_SCHEMA_VERSION,
                 "status": "REJECTED_FAIL_CLOSED",
             }
-            print(json.dumps(error_payload, sort_keys=True, indent=2, ensure_ascii=False))
+            print(
+                json.dumps(
+                    error_payload,
+                    sort_keys=True,
+                    indent=2,
+                    ensure_ascii=False,
+                    allow_nan=False,
+                )
+            )
         else:
             print(f"FAIL_CLOSED [{exc.invariant_id}]: {exc}", file=sys.stderr)
         return 1
@@ -3661,6 +3742,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 {"status": "ok", "verified_files": verified},
                 sort_keys=True,
                 ensure_ascii=False,
+                allow_nan=False,
             )
         )
         return 0
@@ -3675,7 +3757,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             "live_probe_executed": LIVE_PROBE_EXECUTED,
             "total_records": len(CANONICAL_ENDPOINT_REGISTRY),
         }
-        print(json.dumps(summary, sort_keys=True, ensure_ascii=False, indent=2))
+        print(
+            json.dumps(
+                summary,
+                sort_keys=True,
+                ensure_ascii=False,
+                indent=2,
+                allow_nan=False,
+            )
+        )
         return 0
 
     if args.self_test or args.self_check:

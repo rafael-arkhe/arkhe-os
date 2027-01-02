@@ -526,6 +526,7 @@ struct AsiReconciliationMatrix {
     taxonomy: Vec<String>,
     lineage_budget_policy: AsiLineageBudgetPolicy,
     cross_loop_boundary: AsiCrossLoopBoundary,
+    pqc_transition_policy: AsiPqcTransitionPolicy,
     invariants: Vec<AsiInvariantEntry>,
     modules: Vec<AsiModuleEntry>,
     open_issues: Vec<AsiOpenIssueEntry>,
@@ -571,6 +572,21 @@ struct AsiCrossLoopBoundary {
     modules: Vec<String>,
     open_issue_ref: String,
     non_overlap_rule: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AsiPqcTransitionPolicy {
+    policy_id: String,
+    schema_id: String,
+    access_mode: String,
+    cutoff_date: String,
+    ed25519_deprecated_until: String,
+    ed25519_post_cutoff_sign_status: String,
+    ed25519_post_cutoff_verify_mode: String,
+    ed25519_post_cutoff_verify_requirement: String,
+    target_profiles: Vec<String>,
+    core_contract_mutation_permitted: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -808,6 +824,33 @@ fn validate_asi_reconciliation(
     {
         return Err(
             "fronteira P9/M04/M07 com NvFGKO7LV4A (ASI-B08) ausente ou incompleta".to_string(),
+        );
+    }
+
+    if matrix.pqc_transition_policy.policy_id != "AOS-PQC-TRANSITION-POLICY-v0.1"
+        || matrix.pqc_transition_policy.schema_id
+            != "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+        || matrix.pqc_transition_policy.access_mode != "READ_ONLY"
+        || matrix.pqc_transition_policy.cutoff_date != "2028-01-01"
+        || matrix.pqc_transition_policy.ed25519_deprecated_until != "2027-12-31"
+        || matrix.pqc_transition_policy.ed25519_post_cutoff_sign_status != "disallowed"
+        || matrix.pqc_transition_policy.ed25519_post_cutoff_verify_mode != "legacy-use"
+        || matrix
+            .pqc_transition_policy
+            .ed25519_post_cutoff_verify_requirement
+            != "legacy-provenance"
+        || matrix.pqc_transition_policy.target_profiles
+            != vec![
+                "HYBRID_ED25519_ML_DSA_65".to_string(),
+                "ML_DSA_65".to_string(),
+            ]
+        || matrix
+            .pqc_transition_policy
+            .core_contract_mutation_permitted
+    {
+        return Err(
+            "vínculo read-only pqc_transition_policy (AOS-PQC-TRANSITION-POLICY-v0.1 / 2028-01-01) ausente ou divergente na matriz ASI"
+                .to_string(),
         );
     }
 
@@ -1351,6 +1394,20 @@ fn validate_asi_control_conformance_artifacts(root: &Path) -> Result<Value, Stri
     {
         return Err(
             "violação B-ASI-08: coordenação P9 / ASI-B08 com NvFGKO7LV4A ausente no schema"
+                .to_string(),
+        );
+    }
+    if schema
+        .pointer("/x-aos-contract/pqc_transition_policy")
+        .and_then(Value::as_str)
+        != Some("AOS-PQC-TRANSITION-POLICY-v0.1")
+        || schema
+            .pointer("/x-aos-contract/pqc_cutoff_date")
+            .and_then(Value::as_str)
+            != Some("2028-01-01")
+    {
+        return Err(
+            "violação B-ASI-02: vínculo PQC AOS-PQC-TRANSITION-POLICY-v0.1 / 2028-01-01 ausente no schema de conformidade ASI"
                 .to_string(),
         );
     }
@@ -12504,6 +12561,7 @@ const REQUIRED_PQC_IMPACTED_CONTRACTS: &[&str] = &[
     "AOS-HOMOLOGATION-PACKAGE-v0.1",
     "ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1",
     "AOS-WSS-ENDPOINT-CONFORMANCE-v0.1",
+    "AOS-ASI-CONTROL-CONFORMANCE-v0.1",
 ];
 
 fn validate_aos_pqc_transition_policy_doc(content: &str) -> Result<(), String> {

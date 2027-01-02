@@ -379,6 +379,10 @@ function main() {
     const trailingNewlineCouDigest = deepClone(ddPosPayload);
     trailingNewlineCouDigest.cou_digest = `${trailingNewlineCouDigest.cou_digest}\n`;
     runCase("G3-NEWLINE-02", "formats", validateCou, trailingNewlineCouDigest, false);
+
+    const trailingNewlineCouCreatedAt = deepClone(ddPosPayload);
+    trailingNewlineCouCreatedAt.created_at = `${trailingNewlineCouCreatedAt.created_at}\n`;
+    runCase("G3-NEWLINE-04", "formats", validateCou, trailingNewlineCouCreatedAt, false);
   }
 
   // Digital Biomarkers: positivo + if/then + formats (date-time válido, malformado e 2026-02-31)
@@ -406,6 +410,14 @@ function main() {
   const dhtTrailingNewlineRecordId = deepClone(dhtPos);
   dhtTrailingNewlineRecordId.record_id = `${dhtTrailingNewlineRecordId.record_id}\n`;
   runCase("G3-NEWLINE-03", "formats", validateDb, dhtTrailingNewlineRecordId, false);
+
+  const dhtTrailingNewlineRecordedAt = deepClone(dhtPos);
+  dhtTrailingNewlineRecordedAt.recorded_at_utc = `${dhtTrailingNewlineRecordedAt.recorded_at_utc}\n`;
+  runCase("G3-NEWLINE-05", "formats", validateDb, dhtTrailingNewlineRecordedAt, false);
+
+  const dhtTrailingNewlineDigest = deepClone(dhtPos);
+  dhtTrailingNewlineDigest.record.metadata_groups.data_integrity_and_provenance.raw_payload_digest = `${dhtTrailingNewlineDigest.record.metadata_groups.data_integrity_and_provenance.raw_payload_digest}\n`;
+  runCase("G3-NEWLINE-06", "formats", validateDb, dhtTrailingNewlineDigest, false);
 
   const passed = violations.length === 0;
   const report = {

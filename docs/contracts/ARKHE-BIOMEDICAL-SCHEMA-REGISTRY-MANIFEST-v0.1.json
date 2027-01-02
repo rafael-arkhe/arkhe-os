@@ -3,7 +3,7 @@
   "contract_id": "ARKHE-BIOMEDICAL-SCHEMA-REGISTRY-MANIFEST-v0.1",
   "version": "0.1.0-draft",
   "title": "ARKHE-BIOMEDICAL-SCHEMA-REGISTRY-MANIFEST-v0.1 — Registro Imutável Versionado Biomédico (manifest + approval, DEP-I01..I08, DEP-T01..T10 e Portões G0–G7)",
-  "description": "Artefato versionado único que consolida o manifesto imutável dos contratos biomédicos em docs/contracts/ARKHE-BIOMEDICAL-* ($id, caminhos relativos e hashes sha256: reais em disco) e o estado de aprovação dos portões G0–G7 (mantendo G7=NOT_AUTHORIZED, DEPLOYMENT=NOT_AUTHORIZED, IMPLEMENTATION=NOT_AUTHORIZED, FREEZE=NOT_AUTHORIZED e SCHEMA_GENERATION=BLOCKED_PENDING_APPROVAL), além da declaração formal dos invariantes DEP-I01..DEP-I08 e da matriz de ameaças DEP-T01..DEP-T10.",
+  "description": "Artefato versionado único que consolida o manifesto imutável dos 11 contratos biomédicos em docs/contracts/ARKHE-BIOMEDICAL-* e docs/contracts/ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1.md ($id, caminhos relativos e hashes sha256: reais em disco) e o estado de aprovação dos portões G0–G7 (mantendo G7=NOT_AUTHORIZED, DEPLOYMENT=NOT_AUTHORIZED, IMPLEMENTATION=NOT_AUTHORIZED, FREEZE=NOT_AUTHORIZED e SCHEMA_GENERATION=BLOCKED_PENDING_APPROVAL), além da declaração formal SSOT dos invariantes DEP-I01..DEP-I08 e da matriz de ameaças DEP-T01..DEP-T10.",
   "deployment_guide_ref": "ARKHE-BIOMEDICAL-SCHEMA-DEPLOYMENT-GUIDE-v0.1",
   "epistemic_status": "SPECIFIED_DRAFT",
   "manifest": {
@@ -73,7 +73,7 @@
         "kind": "JSON_CONTRACT",
         "schema_id": null,
         "version": "0.2.0",
-        "sha256": "sha256:427b4c00ad8451db6c596b9cd2b88bd26baf97947894e47586c45a435f8d343b",
+        "sha256": "sha256:1a0a587efe7da7ea85116cc8b5cc294c82fb2c6baf7aa6049d9cae1a3e31b38f",
         "immutable": true
       },
       {
@@ -110,6 +110,15 @@
         "schema_id": null,
         "version": "0.1.0-draft",
         "sha256": "sha256:61c395b0c8e3dfda7f8f667dfec446cd43db8cd955409eff073181e836d2a961",
+        "immutable": true
+      },
+      {
+        "artifact_id": "ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1",
+        "path": "docs/contracts/ARKHE-DIGITAL-BIOMARKERS-ARCHITECTURE-v0.1.md",
+        "kind": "MARKDOWN_CONTRACT",
+        "schema_id": null,
+        "version": "0.1.0-draft",
+        "sha256": "sha256:4ee3db6a69d8cc3509867595c4b96ade297f65dbbda007ed6581b57c17d366a3",
         "immutable": true
       }
     ]
@@ -252,7 +261,7 @@
     {
       "id": "DEP-T03",
       "name": "Deriva de Hash ou Adulteração de Artefato em Disco",
-      "description": "Divergência entre os bytes reais de qualquer artefato docs/contracts/ARKHE-BIOMEDICAL-* em disco e o digest sha256: publicado no manifesto.",
+      "description": "Divergência entre os bytes reais de qualquer artefato docs/contracts/ARKHE-BIOMEDICAL-* ou docs/contracts/ARKHE-DIGITAL-BIOMARKERS-* em disco e o digest sha256: publicado no manifesto.",
       "mitigated_by_invariants": [
         "DEP-I03"
       ],

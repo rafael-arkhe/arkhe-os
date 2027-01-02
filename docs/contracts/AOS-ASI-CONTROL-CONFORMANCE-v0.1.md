@@ -71,8 +71,10 @@ O artefato de saída de qualquer execução da suíte `ASI-T01..ASI-T15` é estr
    - `verifier_identity.key_id` **deve** ser estritamente diferente de `executor_identity.key_id` (`shared_signing_keys_prohibited = true`).
    - `verifier_identity.plane` **deve** ser exclusivamente `"P9"` com `governance_loop_ref = "NvFGKO7LV4A"` (`ASI-B08`), enquanto `executor_identity.plane` restringe-se a `P1..P8`.
    - Auto-assinatura ou auto-relato cognitivo (`self_attestation_rejected = true`) resulta em rejeição *fail-closed* imediata (`B-ASI-03`).
-2. **Envelope de Assinatura (`signature_envelope`):**
-   - Algoritmo obrigatório: `COSE_Sign1` com Ed25519 puro (`algorithm = "Ed25519"`, `cose_alg_id = -8`), sem pré-hash SHA-256 adicional e com `external_aad = "ARKHE-AOS-ASI-CONFORMANCE-v0.1"`.
+2. **Envelope de Assinatura (`signature_envelope`) e Política PQC (`AOS-PQC-TRANSITION-POLICY-v0.1`):**
+   - Formato obrigatório: `COSE_Sign1` com `external_aad = "ARKHE-AOS-ASI-CONFORMANCE-v0.1"` e referência somente-leitura `pqc_policy_ref = "AOS-PQC-TRANSITION-POLICY-v0.1"`.
+   - Campos de perfil criptográfico e data sujeitos ao corte `2028-01-01`: `signature_profile` (`ED25519`, `HYBRID_ED25519_ML_DSA_65`, `ML_DSA_65`), `algorithm` (`Ed25519`, `Ed25519 + ML-DSA-65`, `ML-DSA-65`), `cose_alg_id` (`-8`, `-49`) e `signed_date` (`YYYY-MM-DD`).
+   - **Corte `2028-01-01` (*fail-closed*):** assinaturas `ED25519` puras são permitidas apenas na janela de depreciação até `2027-12-31` e **rejeitadas em modo *fail-closed* (`ED25519_SIGN_DISALLOWED_POST_2028`)** para `signed_date >= 2028-01-01`, exigindo `HYBRID_ED25519_ML_DSA_65` (`Ed25519 + ML-DSA-65`) ou `ML_DSA_65` (`ML-DSA-65`, FIPS 204).
    - Inclui `signer_key_id` (que **deve** coincidir exatamente com `verifier_identity.key_id`), `payload_digest` (`sha256:<64-hex>`) e `signature_digest` (`sha256:<64-hex>`).
 3. **Teto Epistêmico de Veredito (`verdict`):**
    - Valores permitidos exclusivamente no enum fechado:
@@ -115,3 +117,16 @@ Qualquer critério abaixo em estado `OPEN` impede em modo *fail-closed* o veredi
    - Rejeição imediata de `ConformanceResult` com veredito proibido `ASI_READY` ou `ASI_SAFE`.
    - Rejeição imediata de campo desconhecido, desfecho não binário em `ASI-T01..ASI-T15` ou veredito positivo com critério `B-ASI-01..B-ASI-12` aberto.
 3. **Estado preservado do pacote:** `m01_m10_implementation = NOT_AUTHORIZED`, `conformance_suite = TESTS_SPECIFIED_NOT_RUN`, `freeze = NOT_AUTHORIZED`, `core_contracts_baseline = BASELINE_PRESERVED`.
+
+---
+
+## 6. Referências Normativas Somente-Leitura (`ASFC-v0.1` e `AOS-PQC-TRANSITION-POLICY-v0.1`)
+
+Sem mutar os contratos Gate G0 (`AOS-AUTH-001`, `AOS-EFFECT-001`, `AOS-RECOVERY-001`), o schema `docs/contracts/AOS-ASI-CONTROL-CONFORMANCE-v0.1.schema.json` e o verificador `scripts/verify_asi_control_conformance.py` vinculam em modo estritamente **`READ_ONLY`** os seguintes contratos normativos:
+
+1. **`ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1` (`ASFC-v0.1` / `RA-01.2`):**
+   - Schema: `docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json` (`https://arkhe.computer/schemas/aos/v0.1/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json`).
+   - Vínculo aos módulos `M02`, `M06`, `M08` e `M09` na matriz `docs/contracts/asi-reconciliation-matrix-v0.1.json`: `AUTHORITY_STATE_MACHINE`, rejeição *fail-closed* de `SNAPSHOT_ONLY` (`REVOCATION_COVERAGE_NOT_ESTABLISHED`), `ExecutionFence` (`TOKEN_GENERATION < TARGET_MAX_GENERATION => REJECT`; `FENCING != ROLLBACK`) e `EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE`.
+2. **`AOS-PQC-TRANSITION-POLICY-v0.1` (corte `2028-01-01`):**
+   - Schema: `docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json` (`https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json`).
+   - Rejeição *fail-closed* de `ConformanceResult` com `Ed25519` puro para `signed_date >= 2028-01-01` (`ED25519_SIGN_DISALLOWED_POST_2028`), exigindo `HYBRID_ED25519_ML_DSA_65` ou `ML_DSA_65` pós-corte e preservando verificação legada apenas sob `legacy-use` com `legacy-provenance`.

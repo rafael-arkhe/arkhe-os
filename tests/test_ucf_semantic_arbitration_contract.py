@@ -25,6 +25,7 @@ import ast
 import copy
 import hashlib
 import json
+import re
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -41,6 +42,7 @@ CATALOG_PATH = REPO_ROOT / "docs/contracts/ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1.js
 ARCH_PATH = REPO_ROOT / "docs/contracts/ARKHE-OS-UCF-SEMANTIC-ARBITRATION-ARCHITECTURE-v1.0.json"
 C14N_PROFILE_PATH = REPO_ROOT / "docs/contracts/AOS-JSON-C14N-1-PROFILE.json"
 CONTRACTS_GUARD_WORKFLOW = REPO_ROOT / ".github/workflows/contracts-guard.yml"
+FORMAL_WORKFLOW = REPO_ROOT / ".github/workflows/formal.yml"
 REQUIRED_PQC_STANDARD_ID_KEYS = ("oid", "iana", "cyclonedx")
 REQUIRED_PQC_SIGNATURE_PROFILES = ("ED25519", "ML_DSA_65", "HYBRID_ED25519_ML_DSA_65")
 REQUIRED_OPTIMIZED_PYTEST_CMD = (
@@ -2006,6 +2008,129 @@ def test_modbus_audp_rtu_epistemic_lock_and_arbitration_pqc_identifiers() -> Non
         _validate_arbitration_pqc_standard_identifiers(drifted_arb, c14n_profile, manifest_schema)
 
 
+def test_verify_aos_json_c14n_1_regex_hardening_and_formal_tla2tools_pin() -> None:
+    """Guarda fail-closed (python3 -O): exige âncoras \\A...\\Z + .fullmatch() em verify_aos_json_c14n_1.py e pin SHA-256 de tla2tools.jar em formal.yml."""
+    verifier_path = REPO_ROOT / "tools/scripts/verify_aos_json_c14n_1.py"
+    _require(verifier_path.is_file(), f"FAIL_CLOSED: validador ausente: {verifier_path}")
+    verifier_src = verifier_path.read_text(encoding="utf-8")
+    tree = ast.parse(verifier_src, filename=str(verifier_path))
+
+    # 1. Extrai padrões re.compile(...) atribuídos a NAMESPACE_RE e SHA256_HEX_RE via AST
+    compiled_patterns: dict[str, str] = {}
+    for node in tree.body:
+        if (
+            isinstance(node, ast.Assign)
+            and len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name)
+            and node.targets[0].id in {"NAMESPACE_RE", "SHA256_HEX_RE"}
+            and isinstance(node.value, ast.Call)
+            and isinstance(node.value.func, ast.Attribute)
+            and node.value.func.attr == "compile"
+            and node.value.args
+            and isinstance(node.value.args[0], ast.Constant)
+            and isinstance(node.value.args[0].value, str)
+        ):
+            compiled_patterns[node.targets[0].id] = node.value.args[0].value
+
+    valid_samples = {
+        "NAMESPACE_RE": "org.arkhe",
+        "SHA256_HEX_RE": "a" * 64,
+    }
+    for regex_name, valid_value in valid_samples.items():
+        _require(
+            regex_name in compiled_patterns,
+            f"FAIL_CLOSED: {regex_name} ausente em {verifier_path}",
+        )
+        pattern = compiled_patterns[regex_name]
+        _require(
+            pattern.startswith(r"\A") and pattern.endswith(r"\Z"),
+            f"FAIL_CLOSED: {regex_name} deve usar âncoras estritas \\A...\\Z, obtido {pattern!r}",
+        )
+        compiled = re.compile(pattern)
+        _require(
+            compiled.fullmatch(valid_value) is not None,
+            f"FAIL_CLOSED: {regex_name} rejeitou entrada válida {valid_value!r}",
+        )
+        _require(
+            compiled.match(f"{valid_value}\n") is None,
+            f"FAIL_CLOSED: {regex_name}.match() aceitou trailing newline em {valid_value!r}",
+        )
+        _require(
+            compiled.fullmatch(f"{valid_value}\n") is None,
+            f"FAIL_CLOSED: {regex_name}.fullmatch() aceitou trailing newline em {valid_value!r}",
+        )
+
+    # 2. Exige chamadas exclusivas a .fullmatch() (zero .match()) sobre NAMESPACE_RE e SHA256_HEX_RE
+    method_calls: dict[str, list[str]] = {"NAMESPACE_RE": [], "SHA256_HEX_RE": []}
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id in method_calls
+        ):
+            method_calls[node.func.value.id].append(node.func.attr)
+
+    for regex_name, methods in method_calls.items():
+        _require(
+            "fullmatch" in methods,
+            f"FAIL_CLOSED: {regex_name}.fullmatch() não encontrado em {verifier_path}",
+        )
+        _require(
+            "match" not in methods,
+            f"FAIL_CLOSED: uso legado {regex_name}.match() proibido em {verifier_path} (use .fullmatch())",
+        )
+
+    # 3. Paridade direta com o módulo importado quando `cryptography` estiver instalada
+    try:
+        tools_dir = str((REPO_ROOT / "tools/scripts").resolve())
+        if tools_dir not in sys.path:
+            sys.path.insert(0, tools_dir)
+        from verify_aos_json_c14n_1 import NAMESPACE_RE, SHA256_HEX_RE
+
+        _require(
+            NAMESPACE_RE.match("org.arkhe\n") is None
+            and NAMESPACE_RE.fullmatch("org.arkhe\n") is None,
+            "FAIL_CLOSED: NAMESPACE_RE importado aceitou trailing newline",
+        )
+        _require(
+            SHA256_HEX_RE.match(("a" * 64) + "\n") is None
+            and SHA256_HEX_RE.fullmatch(("a" * 64) + "\n") is None,
+            "FAIL_CLOSED: SHA256_HEX_RE importado aceitou trailing newline",
+        )
+    except ImportError:
+        pass
+
+    # 4. Pin de versão + verificação SHA-256 de tla2tools.jar em .github/workflows/formal.yml
+    formal_workflow = REPO_ROOT / ".github/workflows/formal.yml"
+    _require(formal_workflow.is_file(), f"FAIL_CLOSED: workflow ausente: {formal_workflow}")
+    formal_text = formal_workflow.read_text(encoding="utf-8")
+
+    _require(
+        "releases/latest/download/tla2tools.jar" not in formal_text,
+        "FAIL_CLOSED: download mutável /releases/latest/download/tla2tools.jar proibido em formal.yml",
+    )
+    version_match = re.search(r"(?m)^\s*TLA_VERSION:\s*(v[0-9]+\.[0-9]+\.[0-9]+)\s*$", formal_text)
+    _require(
+        version_match is not None,
+        "FAIL_CLOSED: TLA_VERSION pinado ausente em .github/workflows/formal.yml",
+    )
+    sha_match = re.search(r"(?m)^\s*TLA2TOOLS_SHA256:\s*([0-9a-f]{64})\s*$", formal_text)
+    _require(
+        sha_match is not None,
+        "FAIL_CLOSED: TLA2TOOLS_SHA256 (64 hex minúsculos) ausente em .github/workflows/formal.yml",
+    )
+    _require(
+        "https://github.com/tlaplus/tlaplus/releases/download/${TLA_VERSION}/tla2tools.jar"
+        in formal_text,
+        "FAIL_CLOSED: URL versionada de tla2tools.jar com ${TLA_VERSION} ausente em formal.yml",
+    )
+    _require(
+        'echo "${TLA2TOOLS_SHA256}  /tmp/tla2tools.jar" | sha256sum -c -' in formal_text,
+        "FAIL_CLOSED: verificação obrigatória `sha256sum -c -` para /tmp/tla2tools.jar ausente em formal.yml",
+    )
+
+
 def test_no_assert_statements_and_contracts_guard_python_o_wiring() -> None:
     """Garante ausência total de `assert` nesta suíte e execução sob `python3 -O` em `contracts-guard.yml`."""
     self_path = Path(__file__).resolve()
@@ -2029,6 +2154,70 @@ def test_no_assert_statements_and_contracts_guard_python_o_wiring() -> None:
         any(f"run: {REQUIRED_OPTIMIZED_PYTEST_CMD}" == line for line in active_run_lines),
         "FAIL_CLOSED: passo obrigatório sob python3 -O ausente em .github/workflows/contracts-guard.yml: "
         f"`{REQUIRED_OPTIMIZED_PYTEST_CMD}`",
+    )
+
+
+def test_c14n_verifier_regexes_reject_trailing_newline_and_enforce_ascii() -> None:
+    """Garante que NAMESPACE_RE e SHA256_HEX_RE rejeitem `\\n` final com âncoras `\\A...\\Z` e `re.ASCII`."""
+    tools_dir = str((REPO_ROOT / "tools/scripts").resolve())
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    from verify_aos_json_c14n_1 import NAMESPACE_RE, SHA256_HEX_RE
+
+    _require(
+        NAMESPACE_RE.fullmatch("org.arkhe.test") is not None,
+        "FAIL_CLOSED: NAMESPACE_RE deveria aceitar namespace reverso válido 'org.arkhe.test'",
+    )
+    _require(
+        NAMESPACE_RE.fullmatch("org.arkhe.test\n") is None,
+        "FAIL_CLOSED: NAMESPACE_RE.fullmatch deve rejeitar '\\n' final em 'org.arkhe.test\\n'",
+    )
+    _require(
+        NAMESPACE_RE.match("org.arkhe.test\n") is None,
+        "FAIL_CLOSED: NAMESPACE_RE.match deve rejeitar '\\n' final (exige âncora \\Z em vez de $)",
+    )
+    _require(
+        bool(NAMESPACE_RE.flags & re.ASCII),
+        "FAIL_CLOSED: NAMESPACE_RE deve ser compilada com re.ASCII",
+    )
+
+    valid_sha256 = "a" * 64
+    _require(
+        SHA256_HEX_RE.fullmatch(valid_sha256) is not None,
+        "FAIL_CLOSED: SHA256_HEX_RE deveria aceitar digest SHA-256 hexadecimal válido",
+    )
+    _require(
+        SHA256_HEX_RE.fullmatch(valid_sha256 + "\n") is None,
+        "FAIL_CLOSED: SHA256_HEX_RE.fullmatch deve rejeitar '\\n' final em digest SHA-256",
+    )
+    _require(
+        SHA256_HEX_RE.match(valid_sha256 + "\n") is None,
+        "FAIL_CLOSED: SHA256_HEX_RE.match deve rejeitar '\\n' final (exige âncora \\Z em vez de $)",
+    )
+    _require(
+        bool(SHA256_HEX_RE.flags & re.ASCII),
+        "FAIL_CLOSED: SHA256_HEX_RE deve ser compilada com re.ASCII",
+    )
+
+
+def test_formal_workflow_pins_tla2tools_version_and_sha256() -> None:
+    """Garante versão fixada e verificação `sha256sum -c` para `tla2tools.jar` em `.github/workflows/formal.yml`."""
+    _require(
+        FORMAL_WORKFLOW.is_file(),
+        f"FAIL_CLOSED: workflow formal ausente: {FORMAL_WORKFLOW}",
+    )
+    content = FORMAL_WORKFLOW.read_text(encoding="utf-8")
+    _require(
+        "/releases/latest/" not in content,
+        "FAIL_CLOSED: .github/workflows/formal.yml não pode usar URL mutável '/releases/latest/'",
+    )
+    _require(
+        "TLA_VERSION:" in content and "TLA2TOOLS_SHA256:" in content,
+        "FAIL_CLOSED: .github/workflows/formal.yml deve fixar TLA_VERSION e TLA2TOOLS_SHA256",
+    )
+    _require(
+        'echo "${TLA2TOOLS_SHA256}  /tmp/tla2tools.jar" | sha256sum -c -' in content,
+        "FAIL_CLOSED: .github/workflows/formal.yml deve verificar /tmp/tla2tools.jar com `sha256sum -c -`",
     )
 
 

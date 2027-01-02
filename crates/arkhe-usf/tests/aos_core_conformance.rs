@@ -1473,14 +1473,14 @@ fn test_polyglot_cbor_and_arkheipc_corpus_conformance() {
         }
     }
 
-    // 4. Vetores negativos POLY-CBOR-N001..POLY-CBOR-N011 no modo ARKHE-CBOR-C14N-1.
+    // 4. Vetores negativos POLY-CBOR-N001..POLY-CBOR-N017 no modo ARKHE-CBOR-C14N-1.
     let neg_vectors = corpus["cbor_negative_vectors"]
         .as_array()
         .expect("cbor_negative_vectors ausente");
     assert_eq!(
         neg_vectors.len(),
-        11,
-        "esperados 11 vetores POLY-CBOR-N001..N011"
+        17,
+        "esperados 17 vetores POLY-CBOR-N001..N017"
     );
     for (idx, vec_item) in neg_vectors.iter().enumerate() {
         let expected_id = format!("POLY-CBOR-N{:03}", idx + 1);
@@ -2000,7 +2000,7 @@ fn test_polyglot_pl_t001_to_t016_adversarial_matrix() {
         ("PL-T004", |_, _, _| {
             // UTF-8 inválido + BOM UTF-8 (U+FEFF) + formas não-NFC ('\u05c9\u05c8' UCD 18.0.0,
             // singletons canônicos U+212B/U+2126, Hangul Jamo NFD, diacríticos latinos estendidos
-            // e 'e\u0301').
+            // incluindo 'o\u0304' e 'n\u0301', e 'e\u0301').
             // Limitação residual explícita (APL-B04 permanece OPEN_BLOCKING): Rust (unicode-normalization
             // 0.1.26) e Python (Ucd18NfcEngine) validam 100% da tabela UCD 18.0.0, mas APL-B04 não é
             // encerrado integralmente enquanto o verificador Go não integrar o motor UCD 18.0.0 completo.
@@ -2049,6 +2049,8 @@ fn test_polyglot_pl_t001_to_t016_adversarial_matrix() {
                 Err("ERR_CBOR_NON_NFC_UTF8")
             );
             for latin_ext_hex in [
+                "636fcc84",
+                "636ecc81",
                 "636ecc8c",
                 "6361cc8a",
                 "6361cca8",

@@ -1798,9 +1798,9 @@ def verify_polyglot_cbor_corpus(repo_root: Path) -> dict[str, Any]:
             )
 
     neg_vectors = corpus.get("cbor_negative_vectors", [])
-    if len(neg_vectors) != 11:
+    if len(neg_vectors) != 17:
         fail(
-            "ERR_POLYGLOT_NEG_COUNT", f"esperados 11 vetores negativos, obtidos {len(neg_vectors)}"
+            "ERR_POLYGLOT_NEG_COUNT", f"esperados 17 vetores negativos, obtidos {len(neg_vectors)}"
         )
     for idx, vec in enumerate(neg_vectors, start=1):
         expected_id = f"POLY-CBOR-N{idx:03d}"
@@ -2325,6 +2325,8 @@ def verify_polyglot_pl_t001_to_t016_matrix(repo_root: Path) -> dict[str, Any]:
         for non_nfc_label, non_nfc_hex in (
             ("PL-T004.singleton_angstrom", "63e284ab"),
             ("PL-T004.singleton_ohm", "63e284a6"),
+            ("PL-T004.o_macron_nfd", "636fcc84"),
+            ("PL-T004.n_acute_nfd", "636ecc81"),
             ("PL-T004.hangul_jamo_lv_nfd", "66e18480e185a1"),
             ("PL-T004.hangul_jamo_lvt_nfd", "66eab080e186a8"),
             ("PL-T004.latin_ext_caron", "636ecc8c"),

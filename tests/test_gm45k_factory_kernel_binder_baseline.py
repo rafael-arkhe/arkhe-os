@@ -1280,3 +1280,41 @@ def test_removing_android_or_gm45k_glob_leaves_real_suites_uncovered() -> None:
         for trigger in ("push", "pull_request"):
             trigger_paths = _extract_trigger_paths(workflow_text, trigger)
             assert any(fnmatch.fnmatch(f"tests/{hypothetical_suite}", pat) for pat in trigger_paths)
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r"])
+def test_gm45k_readonly_inventory_schema_direct_validator_rejects_trailing_newlines(
+    suffix: str,
+) -> None:
+    """Teste consumidor direto Draft202012Validator: rejeita trailing \\n/\\r em UtcTimestamp, GitCommitSha40 e Sha256Hex."""
+    schema = validate_gm45k_readonly_inventory_schema(REPO_ROOT)
+    validator = Draft202012Validator(schema)
+
+    base = _make_valid_gm45k_readonly_bundle(full_closure=True)
+    base_errors = list(validator.iter_errors(base))
+    if base_errors:
+        raise AssertionError(f"Payload canônico válido falhou no schema GM45K: {base_errors!r}")
+
+    cases: list[tuple[str, dict[str, Any]]] = []
+
+    bad_utc = copy.deepcopy(base)
+    bad_utc["collected_at_utc"] += suffix
+    cases.append(("collected_at_utc", bad_utc))
+
+    bad_commit = copy.deepcopy(base)
+    bad_commit["kernel_evidence"]["kernel_commit"] += suffix
+    cases.append(("kernel_evidence.kernel_commit", bad_commit))
+
+    bad_manifest_sha = copy.deepcopy(base)
+    bad_manifest_sha["kernel_evidence"]["kernel_manifest_sha256"] += suffix
+    cases.append(("kernel_evidence.kernel_manifest_sha256", bad_manifest_sha))
+
+    bad_digest_map = copy.deepcopy(base)
+    bad_digest_map["digests_sha256"]["proc_version.txt"] += suffix
+    cases.append(("digests_sha256[proc_version.txt]", bad_digest_map))
+
+    for field_path, mutated in cases:
+        if not list(validator.iter_errors(mutated)):
+            raise AssertionError(
+                f"FAIL_CLOSED: Draft202012Validator aceitou {field_path} com sufixo {suffix!r}"
+            )

@@ -182,11 +182,15 @@
   "$defs": {
     "Sha256Hex": {
       "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
       "pattern": "^[0-9a-f]{64}$",
       "description": "Digest SHA-256 em 64 caracteres hexadecimais minúsculos (digests nulos são rejeitados pelo validador fail-closed)."
     },
     "GitCommitSha40": {
       "type": "string",
+      "minLength": 40,
+      "maxLength": 40,
       "pattern": "^[0-9a-f]{40}$",
       "description": "Hash SHA-1 imutável de commit Git com exatamente 40 caracteres hexadecimais minúsculos."
     },
@@ -232,6 +236,9 @@
         "aosp_release_line": {
           "type": "string",
           "pattern": "^android-17\\.0\\.0_r[0-9]+$",
+          "not": {
+            "pattern": "[\\r\\n]"
+          },
           "description": "Linha de release AOSP correspondente ao marco Android 17 QPR2."
         },
         "xml_canonicalization": {
@@ -268,6 +275,8 @@
         },
         "generated_at_utc": {
           "type": "string",
+          "minLength": 20,
+          "maxLength": 20,
           "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
           "description": "Carimbo temporal UTC em formato ISO-8601 (YYYY-MM-DDTHH:MM:SSZ)."
         },

@@ -11,18 +11,18 @@ Valida em modo determinístico, 100% offline e compatível com `python3 -O` (sem
    (`REVOCATION_COVERAGE_NOT_ESTABLISHED`), as 5 propriedades candidatas à formalização
    (`NOT_PERFORMED`), os 20 cenários fechados `ASFC-41..ASFC-60`, a matriz de rastreamento
    do Delta `RA-01.2` com referências somente-leitura aos contratos Gate G0 (`AOS-AUTH-001`,
-   `AOS-EFFECT-001`, `AOS-RECOVERY-001`) e fronteira UCF (`AOS-INTENT-001`, `UCF-I31`,
-   `UCF-I32`), além da preservação integral das travas epistêmicas.
+   `AOS-EFFECT-001`, `AOS-RECOVERY-001`) e ao contrato de fronteira UCF (`AOS-INTENT-001` /
+   `UCF-I31`, `UCF-I32`), além da preservação integral das travas epistêmicas.
 2. `--record <path>`: valida um registro `arkhe.aos.asfc.v0.1` contra o schema Draft 2020-12
    e impõe invariantes cross-field e semânticos fail-closed, rejeitando `SNAPSHOT_ONLY`,
    geração obsoleta (`<` e `<=`), `FENCING == ROLLBACK`, promoção de `AUTHORITY_INGESTION_ORDER`
    a revogação global imediata, retry automático/cego em `EFFECT_STATE_UNKNOWN`,
    `CONSUMED_COUNT > 1`, `REVOCATION < AUTHORIZATION_COMMIT` com `GRANT`,
    `MANDATORY_CONDITION_UNKNOWN` com `GRANT`, violação de `ASFC-I06`, digest degenerado,
-   mutação de Gate G0, ausência/adulteração de `ucf_boundary_contracts_readonly` e promoção
-   de travas epistêmicas.
+   mutação de Gate G0, ausência/adulteração de `ucf_boundary_contracts_readonly`
+   (`AOS-INTENT-001` / `UCF-I31`, `UCF-I32`) e promoção de travas epistêmicas.
 3. `--self-test`: executa `--check-schema` no repositório alvo e uma bateria determinística
-   em memória com 28 casos positivos e negativos (incluindo mutações de schema e fronteira UCF).
+   em memória com 29 casos positivos e negativos (incluindo mutações de schema e fronteira UCF).
 4. `--json`: emite relatório JSON determinístico (`sort_keys=True`).
 """
 
@@ -589,6 +589,21 @@ def verify_schema_object(
     matrix = meta.get("ra_01_2_traceability_matrix")
     gate_g0_refs_count = 0
     ucf_boundary_refs_count = 0
+    defs_node = schema.get("$defs")
+    ra_matrix_def = (
+        defs_node.get("Ra012TraceabilityMatrix") if isinstance(defs_node, dict) else None
+    )
+    ra_matrix_required = ra_matrix_def.get("required") if isinstance(ra_matrix_def, dict) else None
+    if (
+        not isinstance(ra_matrix_required, list)
+        or "ucf_boundary_contracts_readonly" not in ra_matrix_required
+    ):
+        violations.append(
+            GateViolation(
+                "UCF_BOUNDARY_REQUIRED_MISSING",
+                "$defs.Ra012TraceabilityMatrix.required deve exigir ucf_boundary_contracts_readonly",
+            )
+        )
     if not isinstance(matrix, dict):
         violations.append(
             GateViolation(
@@ -1266,7 +1281,7 @@ def run_self_test(schema: dict[str, Any]) -> tuple[list[GateViolation], dict[str
         )
     )
 
-    # Casos negativos de mutação de schema (4)
+    # Casos negativos de mutação de schema (5)
     mutated_open_schema = copy.deepcopy(schema)
     mutated_open_schema["additionalProperties"] = True
     cases.append(
@@ -1310,6 +1325,22 @@ def run_self_test(schema: dict[str, Any]) -> tuple[list[GateViolation], dict[str
             False,
             "UCF_BOUNDARY_INVARIANTS_MISMATCH",
             mutated_ucf_invariants_schema,
+        )
+    )
+
+    mutated_optional_ucf_schema = copy.deepcopy(schema)
+    mutated_optional_ucf_schema["$defs"]["Ra012TraceabilityMatrix"]["required"] = [
+        req
+        for req in mutated_optional_ucf_schema["$defs"]["Ra012TraceabilityMatrix"]["required"]
+        if req != "ucf_boundary_contracts_readonly"
+    ]
+    cases.append(
+        (
+            "negative_schema_optional_ucf_boundary_ref",
+            "schema",
+            False,
+            "UCF_BOUNDARY_REQUIRED_MISSING",
+            mutated_optional_ucf_schema,
         )
     )
 

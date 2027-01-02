@@ -26,7 +26,8 @@
       "docs/contracts/AOS-IDENTITY-BINDING-001.schema.json",
       "docs/contracts/AOS-BOOT-001.schema.json",
       "docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json",
-      "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+      "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+      "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json"
     ],
     "consumer_guard_test": "tests/test_android17_cross_contract_id_registry.py"
   },
@@ -84,7 +85,12 @@
     "authority_capability_issuance": {
       "doc_id": "ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1",
       "path": "docs/contracts/ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1.md",
-      "role": "Contrato normativo de emissão de autoridade e capacidades SPT-Txn no Android 17; proprietário de AUT-I01..I10, AND-ISS-N001..N006, AUT-NT-001..012 e AUT-B01..B08."
+      "role": "Contrato normativo de emissão de autoridade e capacidades SPT-Txn no Android 17; proprietário de AUT-I01..I10, AND-ISS-N001..N006, AUT-NT-001..012 e AUT-B01..B08.",
+      "verifier_cli": {
+        "path": "scripts/verify_android17_spt_txn_and_bridge.py",
+        "self_test_command": "python3 -O scripts/verify_android17_spt_txn_and_bridge.py --self-test --json",
+        "payload_command": "python3 -O scripts/verify_android17_spt_txn_and_bridge.py --payload <arquivo> --json"
+      }
     },
     "gm45k_baseline": {
       "doc_id": "ARKHE-GM45K-FACTORY-KERNEL-AND-BINDER-BASELINE-v0.1",
@@ -99,12 +105,22 @@
     "aos_bridge_mapping": {
       "doc_id": "ANDROID17-AOS-BRIDGE-MAPPING-v0.1",
       "path": "docs/contracts/android17-aos-bridge-mapping-v0.1.json",
-      "role": "Mapeamento normativo fechado (fail-closed) entre o ActionGate Android (P2), o Execution Runtime (P4), a máquina de 13 estados de recuperação Android-Arkhe e os schemas canônicos AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001 sem alterar os contratos de dHi93Ie89Sc."
+      "role": "Mapeamento normativo fechado (fail-closed) entre o ActionGate Android (P2), o Execution Runtime (P4), a máquina de 13 estados de recuperação Android-Arkhe e os schemas canônicos AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001 sem alterar os contratos de dHi93Ie89Sc.",
+      "verifier_cli": {
+        "path": "scripts/verify_android17_spt_txn_and_bridge.py",
+        "self_test_command": "python3 -O scripts/verify_android17_spt_txn_and_bridge.py --self-test --json",
+        "payload_command": "python3 -O scripts/verify_android17_spt_txn_and_bridge.py --payload <arquivo> --json"
+      }
     },
     "spt_txn_issuance_schema": {
       "doc_id": "ARKHE-ANDROID17-SPT-TXN-ISSUANCE-v0.1",
       "path": "docs/contracts/android17-spt-txn-issuance-v0.1.schema.json",
-      "role": "Schema JSON Draft 2020-12 fechado (additionalProperties: false) para envelopes de emissão de autoridade e capacidades SPT-Txn no Android 17, acompanhando authority_capability_issuance e consumindo enums canônicos de AOS-AUTH-001.schema.json em modo somente leitura."
+      "role": "Schema JSON Draft 2020-12 fechado (additionalProperties: false) para envelopes de emissão de autoridade e capacidades SPT-Txn no Android 17, acompanhando authority_capability_issuance e consumindo enums canônicos de AOS-AUTH-001.schema.json em modo somente leitura.",
+      "verifier_cli": {
+        "path": "scripts/verify_android17_spt_txn_and_bridge.py",
+        "self_test_command": "python3 -O scripts/verify_android17_spt_txn_and_bridge.py --self-test --json",
+        "payload_command": "python3 -O scripts/verify_android17_spt_txn_and_bridge.py --payload <arquivo> --json"
+      }
     },
     "gm45k_readonly_inventory_schema": {
       "doc_id": "GM45K-READONLY-INVENTORY-BUNDLE-SCHEMA",

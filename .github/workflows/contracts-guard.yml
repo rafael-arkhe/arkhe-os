@@ -246,6 +246,12 @@ jobs:
       - name: Run AACA-QNB evidence contract suite under python3 -O (fail-closed)
         run: python3 -O -m pytest tests/test_aaca_qnb_evidence_contract.py -q
 
+      - name: Run AACA-QNB experiment matrix contract suite under python3 -O (fail-closed)
+        run: python3 -O -m pytest tests/test_aaca_qnb_experiment_matrix_contract.py -v
+
+      - name: Run external runtime subordination contract suite under python3 -O (fail-closed)
+        run: python3 -O -m pytest tests/test_external_runtime_subordination_contract.py -q
+
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"

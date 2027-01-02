@@ -98,6 +98,7 @@ REQUIRED_UNTOUCHED_PATHS: tuple[str, ...] = (
     "docs/contracts/AOS-BOOT-001.schema.json",
     "docs/contracts/AOS-HOMOLOGATION-PACKAGE-v0.1.schema.json",
     "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
+    "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
 )
 
 
@@ -721,6 +722,38 @@ def test_mutation_boundaries_fails_closed_when_pqc_policy_schema_missing_from_un
         if path != "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
     ]
     with pytest.raises(ValueError, match="AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"):
+        validate_mutation_boundaries_untouched_paths(tampered, REPO_ROOT)
+
+
+def test_untouched_paths_includes_asfc_v01_canonical_schema() -> None:
+    """Garante presença de ASFC-v0.1 em untouched_paths e falha fechada em caso de remoção."""
+    asfc_rel = "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json"
+    registry = load_registry()
+    validate_mutation_boundaries_untouched_paths(registry, REPO_ROOT)
+    assert asfc_rel in registry["mutation_boundaries"]["untouched_paths"]
+    assert (REPO_ROOT / asfc_rel).is_file()
+
+    tampered = json.loads(json.dumps(registry))
+    tampered["mutation_boundaries"]["untouched_paths"] = [
+        path for path in tampered["mutation_boundaries"]["untouched_paths"] if path != asfc_rel
+    ]
+    with pytest.raises(
+        ValueError,
+        match="ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json",
+    ):
+        validate_mutation_boundaries_untouched_paths(tampered, REPO_ROOT)
+
+
+def test_mutation_boundaries_fails_closed_when_asfc_v01_schema_missing_from_untouched_paths() -> (
+    None
+):
+    """Teste negativo fail-closed: omitir ASFC-v0.1.schema.json de untouched_paths deve falhar."""
+    asfc_rel = "docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json"
+    tampered = json.loads(json.dumps(load_registry()))
+    tampered["mutation_boundaries"]["untouched_paths"] = [
+        path for path in tampered["mutation_boundaries"]["untouched_paths"] if path != asfc_rel
+    ]
+    with pytest.raises(ValueError, match="ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1"):
         validate_mutation_boundaries_untouched_paths(tampered, REPO_ROOT)
 
 

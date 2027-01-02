@@ -54,7 +54,7 @@ PQC_ED25519_POST_2028_ERROR_CODE: str = "ED25519_SIGN_DISALLOWED_POST_2028"
 PQC_CLOSED_SIGNATURE_PROFILES: frozenset[str] = frozenset(
     {"ED25519", "HYBRID_ED25519_ML_DSA_65", "ML_DSA_65"}
 )
-_PQC_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_PQC_ISO_DATE_RE = re.compile(r"\A\d{4}-\d{2}-\d{2}\Z")
 DEFAULT_MAX_WSS_FRAME_BYTES: int = 65_536
 STRICT_WSS_TLS_VERSIONS: frozenset[str] = frozenset({"TLSv1.3"})
 CANONICAL_VECTORS_REL_PATH: Path = Path("docs/contracts/vectors/aos-cp-vectors-v0.1.json")
@@ -1225,8 +1225,8 @@ _SENSITIVE_PATH_TOKEN_RE = re.compile(
     r"(?:^|/)(?:api[_-]?key|token|secret)[/=][^/?#]+",
     re.IGNORECASE,
 )
-_UTC_ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
-_SHA256_LINE_RE = re.compile(r"^([0-9a-f]{64})  ([^\s/\\][^/\\]*)$")
+_UTC_ISO_RE = re.compile(r"\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\Z")
+_SHA256_LINE_RE = re.compile(r"\A([0-9a-f]{64})  ([^\s/\\][^/\\\r\n]*)\Z")
 
 _EXPECTED_SCHEME_BY_PROTOCOL: dict[EndpointProtocol, str] = {
     EndpointProtocol.RPC: "https",
@@ -1564,7 +1564,7 @@ class OsmosisRateLimiter:
 
 
 def _validate_utc_timestamp(timestamp: str) -> None:
-    if not _UTC_ISO_RE.match(timestamp):
+    if not _UTC_ISO_RE.fullmatch(timestamp):
         raise ConformanceContractError(
             "JNO-I04",
             f"Timestamp UTC inválido (esperado YYYY-MM-DDTHH:MM:SSZ): {timestamp!r}.",
@@ -2075,7 +2075,7 @@ def verify_sha256sums_manifest(
 
     verified: dict[str, str] = {}
     for lineno, line in enumerate(raw_lines, start=1):
-        match = _SHA256_LINE_RE.match(line)
+        match = _SHA256_LINE_RE.fullmatch(line)
         if not match:
             raise ManifestIntegrityError(
                 "JNO-I04",

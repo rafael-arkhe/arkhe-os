@@ -176,3 +176,20 @@ Todas as 15 questões abertas de reconciliação contratual são classificadas e
    - Qualquer trecho declare `ASI_READY` ou `ASI_SAFE` (uso proibido/vedado sem cláusula explícita de proibição), ou viole o teto epistêmico `CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE`.
    - Exista autorização prematura de implementação de `M01–M10` ou de `freeze` antes da revisão e aprovação do Gate, ou com qualquer `CONFLICT`/`UNDEFINED` aberto.
 3. **Estado final bloqueado:** `IMPLEMENTATION M01–M10 = NOT_AUTHORIZED`, `FREEZE = NOT_AUTHORIZED`, `Conformance Suite (ASI-T01..T15) = TESTS_SPECIFIED_NOT_RUN`, critérios de bloqueio `B-ASI-01..B-ASI-12` preservados.
+
+---
+
+## 9. Referências Normativas Somente-Leitura (`ASFC-v0.1` e `AOS-PQC-TRANSITION-POLICY-v0.1`)
+
+A matriz `docs/contracts/asi-reconciliation-matrix-v0.1.json` registra em modo estritamente **`READ_ONLY`** (sem mutação dos contratos Gate G0 `AOS-AUTH-001`, `AOS-EFFECT-001`, `AOS-RECOVERY-001`) os vínculos normativos abaixo, auditados em modo *fail-closed* por `scripts/verify_asi_control_conformance.py`:
+
+1. **`ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1` (`ASFC-v0.1` / `RA-01.2`):**
+   - Schema: `docs/contracts/ARKHE-AUTHORITY-SERIALIZATION-AND-FENCING-CONTRACT-v0.1.schema.json`.
+   - Vínculos por módulo:
+     - `M02` (Capability Authority): `AUTHORITY_STATE_MACHINE` e rejeição *fail-closed* de `SNAPSHOT_ONLY` (`REVOCATION_COVERAGE_NOT_ESTABLISHED`).
+     - `M06` (Network Egress Authority): `AUTHORITY_STATE_MACHINE` e `ExecutionFence` (`TOKEN_GENERATION < TARGET_MAX_GENERATION => REJECT`; `FENCING != ROLLBACK`).
+     - `M08` (Containment Fabric): rejeição de `SNAPSHOT_ONLY` (`REVOCATION_COVERAGE_NOT_ESTABLISHED`), `ExecutionFence` (`FENCING != ROLLBACK`) e `EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE`.
+     - `M09` (External Reality Reconciliation): `ExecutionFence` (`FENCING != ROLLBACK`) e `EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE` sem *retry* automático ou cego.
+2. **`AOS-PQC-TRANSITION-POLICY-v0.1` (corte `2028-01-01`):**
+   - Schema: `docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json`.
+   - Aplica-se ao envelope `ConformanceResult` (`AOS-ASI-CONTROL-CONFORMANCE-v0.1`), rejeitando *fail-closed* assinaturas `Ed25519` puras a partir de `2028-01-01` (`ED25519_SIGN_DISALLOWED_POST_2028`) e exigindo `HYBRID_ED25519_ML_DSA_65` ou `ML_DSA_65`.

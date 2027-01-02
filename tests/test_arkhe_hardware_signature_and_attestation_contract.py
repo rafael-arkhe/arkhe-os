@@ -37,6 +37,12 @@ except ImportError:  # pragma: no cover - fallback stdlib quando jsonschema não
     Resource = None  # type: ignore[assignment]
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS_DIR = REPO_ROOT / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import verify_arkhe_hardware_contracts as hw_verifier  # noqa: E402
+
 SCHEMA_REL_PATH = Path(
     "docs/contracts/ARKHE-HARDWARE-SIGNATURE-AND-ATTESTATION-CONTRACT-v0.1.schema.json"
 )
@@ -48,6 +54,9 @@ EXPECTED_SCHEMA_ID = (
     "ARKHE-HARDWARE-SIGNATURE-AND-ATTESTATION-CONTRACT-v0.1.schema.json"
 )
 EXPECTED_PROVENANCE_ID = "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
+EXPECTED_PQC_POLICY_ID = (
+    "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+)
 
 
 def _require(condition: bool, message: str) -> None:
@@ -65,8 +74,9 @@ def _parse_strict_rfc3339_utc(value: str) -> datetime | None:
         value,
     ):
         return None
+    base_ts = value[:-1].split(".", 1)[0]
     try:
-        return datetime.fromisoformat(value[:-1] + "+00:00")
+        return datetime.fromisoformat(base_ts + "+00:00")
     except ValueError:
         return None
 
@@ -164,6 +174,17 @@ def _validate_record(
         errors.append("$.recorded_at_utc: RFC 3339 UTC estrito inválido")
     if _parse_strict_rfc3339_utc(se.get("signed_at_utc", "")) is None:
         errors.append("$.signature_envelope.signed_at_utc: RFC 3339 UTC estrito inválido")
+    else:
+        pqc_decision = hw_verifier.evaluate_hardware_signature_pqc_policy(
+            str(se.get("signature_profile", "")),
+            str(se.get("signed_at_utc", "")),
+            operation="sign",
+            usage_mode="standard",
+        )
+        if not pqc_decision.allowed:
+            errors.append(
+                f"$.signature_envelope: {pqc_decision.rejection_code} ({pqc_decision.detail})"
+            )
 
     signer = se.get("signer_entity_id")
     if signer == cc.get("dual_control_witness_entity_id"):
@@ -289,6 +310,7 @@ def _make_valid_record() -> dict[str, Any]:
             "recovery_contract_id": (
                 "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
             ),
+            "pqc_transition_policy_contract_id": EXPECTED_PQC_POLICY_ID,
         },
     }
 
@@ -310,6 +332,12 @@ def test_schema_metadata_and_readonly_provenance_composition() -> None:
     _require(
         prov_schema["$id"] == EXPECTED_PROVENANCE_ID,
         'Falha de asserção de contrato: prov_schema["$id"] == EXPECTED_PROVENANCE_ID',
+    )
+    _require(
+        schema["x-arkhe-contract"]["immutable_contract_refs"]["pqc_transition_policy"]
+        == EXPECTED_PQC_POLICY_ID,
+        "Falha de asserção de contrato: immutable_contract_refs.pqc_transition_policy "
+        "deve referenciar AOS-PQC-TRANSITION-POLICY-v0.1.schema.json",
     )
     if Draft202012Validator is not None:
         Draft202012Validator.check_schema(schema)
@@ -464,4 +492,77 @@ def test_fallback_unique_items_custody_and_provenance_claims_fail_closed(
     _require(
         any("excluded_claims" in err and "uniqueItems: true" in err for err in err_excluded),
         f"FAIL_CLOSED: fallback deveria rejeitar excluded_claims duplicados; erros={err_excluded}",
+    )
+
+
+def test_pqc_cutoff_2028_rejects_pure_ed25519_signing_fail_closed() -> None:
+    """Valida trava fail-closed de corte 2028-01-01 (AOS-PQC-TRANSITION-POLICY-v0.1)."""
+    schema, prov_schema = _load_schemas()
+
+    for post_cutoff_ts in ("2028-01-01T00:00:00.000000000Z", "2028-01-01T00:00:00Z"):
+        pure_ed25519_post = _make_valid_record()
+        pure_ed25519_post["signature_envelope"]["signature_profile"] = "COSE_SIGN1_ED25519_PURE"
+        pure_ed25519_post["signature_envelope"]["signed_at_utc"] = post_cutoff_ts
+        errors = _validate_record(schema, prov_schema, pure_ed25519_post)
+        _require(
+            bool(errors),
+            "FAIL_CLOSED: assinatura Ed25519 pura pós-2028-01-01 deve ser rejeitada "
+            f"(signed_at_utc={post_cutoff_ts!r}).",
+        )
+        _require(
+            any("ED25519_SIGN_DISALLOWED_POST_2028" in err for err in errors),
+            f"Esperado código ED25519_SIGN_DISALLOWED_POST_2028; erros={errors}",
+        )
+
+        decision = hw_verifier.evaluate_hardware_signature_pqc_policy(
+            "COSE_SIGN1_ED25519_PURE",
+            post_cutoff_ts,
+            operation="sign",
+            usage_mode="standard",
+        )
+        _require(not decision.allowed, "evaluate_hardware_signature_pqc_policy deve bloquear sign")
+        _require(
+            decision.rejection_code == "ED25519_SIGN_DISALLOWED_POST_2028",
+            f"Código de rejeição inesperado: {decision.rejection_code!r}",
+        )
+
+    for allowed_profile in ("HYBRID_ED25519_ML_DSA_65", "ML_DSA_65_FIPS_204"):
+        pqc_post = _make_valid_record()
+        pqc_post["signature_envelope"]["signature_profile"] = allowed_profile
+        pqc_post["signature_envelope"]["signed_at_utc"] = "2028-01-01T00:00:00.000000000Z"
+        pqc_errors = _validate_record(schema, prov_schema, pqc_post)
+        _require(
+            pqc_errors == [],
+            f"Perfil PQC {allowed_profile!r} pós-2028 deveria ser aceito; erros={pqc_errors}",
+        )
+
+    # Artefatos assinados antes de 2028-01-01 preservam verificação legada (legacy-use).
+    pre_cutoff_ts = "2027-12-31T23:59:59.999999999Z"
+    pre_cutoff_record = _make_valid_record()
+    pre_cutoff_record["signature_envelope"]["signature_profile"] = "COSE_SIGN1_ED25519_PURE"
+    pre_cutoff_record["signature_envelope"]["signed_at_utc"] = pre_cutoff_ts
+    _require(
+        _validate_record(schema, prov_schema, pre_cutoff_record) == [],
+        "Assinatura Ed25519 pura pré-corte (2027-12-31T23:59:59.999999999Z) deve permanecer válida.",
+    )
+    legacy_verify = hw_verifier.evaluate_hardware_signature_pqc_policy(
+        "COSE_SIGN1_ED25519_PURE",
+        pre_cutoff_ts,
+        operation="verify",
+        usage_mode="legacy-use",
+    )
+    _require(
+        legacy_verify.allowed and legacy_verify.verdict == "ALLOW_LEGACY_VERIFY_ONLY",
+        f"Verificação legada pré-corte deve ser preservada; decisão={legacy_verify}",
+    )
+    post_legacy_verify = hw_verifier.evaluate_hardware_signature_pqc_policy(
+        "COSE_SIGN1_ED25519_PURE",
+        "2028-01-01T00:00:00.000000000Z",
+        operation="verify",
+        usage_mode="legacy-use",
+    )
+    _require(
+        not post_legacy_verify.allowed
+        and post_legacy_verify.rejection_code == "ED25519_LEGACY_PROVENANCE_POST_CUTOFF_INVALID",
+        f"Verificação legacy-use pós-corte deve falhar fechado; decisão={post_legacy_verify}",
     )

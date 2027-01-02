@@ -25,11 +25,13 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import shutil
 import sys
 import tempfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 from typing import Any
@@ -87,8 +89,34 @@ CALIBRATION_PROFILES_SCHEMA_REL = (
     "docs/contracts/ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1.schema.json"
 )
 CANONICALIZATION_PROFILE_REL = "docs/contracts/ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1.json"
+SIGNATURE_AND_ATTESTATION_SCHEMA_REL = (
+    "docs/contracts/ARKHE-HARDWARE-SIGNATURE-AND-ATTESTATION-CONTRACT-v0.1.schema.json"
+)
 PARTNER_PACKAGE_SCHEMA_REL = "docs/contracts/hardware-evidence/v0.2/partner_package.schema.json"
 INGESTION_RECEIPT_SCHEMA_REL = "docs/contracts/hardware-evidence/v0.2/ingestion-receipt.schema.json"
+
+PQC_TRANSITION_POLICY_REL = "docs/contracts/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+PQC_TRANSITION_POLICY_ID = "AOS-PQC-TRANSITION-POLICY-v0.1"
+PQC_TRANSITION_POLICY_SCHEMA_ID = (
+    "https://arkhe.computer/schemas/aos/v1/AOS-PQC-TRANSITION-POLICY-v0.1.schema.json"
+)
+PQC_CUTOFF_DATE = "2028-01-01"
+PQC_CUTOFF_TIMESTAMP_UTC = "2028-01-01T00:00:00.000000000Z"
+PQC_CUTOFF_EPOCH_SECONDS = int(datetime(2028, 1, 1, 0, 0, 0, tzinfo=timezone.utc).timestamp())
+PURE_ED25519_SIGNING_PROFILES: frozenset[str] = frozenset({"COSE_SIGN1_ED25519_PURE", "ED25519"})
+POST_2028_ALLOWED_SIGNING_PROFILES: frozenset[str] = frozenset(
+    {"HYBRID_ED25519_ML_DSA_65", "ML_DSA_65_FIPS_204"}
+)
+VIOLATION_PQC_POLICY_BINDING_MISSING = "PQC_TRANSITION_POLICY_BINDING_MISSING"
+VIOLATION_PQC_ED25519_POST_2028_DISALLOWED = "ED25519_SIGN_DISALLOWED_POST_2028"
+VIOLATION_PQC_LEGACY_PROVENANCE_POST_CUTOFF = "ED25519_LEGACY_PROVENANCE_POST_CUTOFF_INVALID"
+VIOLATION_PQC_INVALID_TIMESTAMP = "PQC_INVALID_SIGNED_AT_UTC"
+VIOLATION_PQC_UNKNOWN_PROFILE = "PQC_UNKNOWN_SIGNATURE_PROFILE"
+VIOLATION_PQC_INVALID_OPERATION = "PQC_INVALID_OPERATION_OR_MODE"
+STRICT_RFC3339_UTC_NS_RE = re.compile(
+    r"^([0-9]{4})-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])"
+    r"T([01][0-9]|2[0-3]):([0-5][0-9]):([0-5][0-9])(?:\.([0-9]{1,9}))?Z$"
+)
 
 # As 16 travas epistêmicas canônicas em NormativeStatus (ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1).
 EXPECTED_NORMATIVE_STATUS_LOCKS: dict[str, str] = {
@@ -289,6 +317,32 @@ class PromotionGateDecision:
             "tau_state": self.tau_state,
             "verdict": self.verdict,
             "violation_codes": list(self.violation_codes),
+        }
+
+
+@dataclass(frozen=True)
+class PqcSignaturePolicyDecision:
+    """Decisão normativa fail-closed frente a `AOS-PQC-TRANSITION-POLICY-v0.1` (corte 2028-01-01)."""
+
+    allowed: bool
+    verdict: str
+    rejection_code: str | None
+    signature_profile: str
+    signed_at_utc: str
+    operation: str
+    usage_mode: str
+    detail: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "allowed": self.allowed,
+            "detail": self.detail,
+            "operation": self.operation,
+            "rejection_code": self.rejection_code,
+            "signature_profile": self.signature_profile,
+            "signed_at_utc": self.signed_at_utc,
+            "usage_mode": self.usage_mode,
+            "verdict": self.verdict,
         }
 
 
@@ -1005,6 +1059,325 @@ def _check_v02_canonicalization_and_floats(
             )
 
 
+def _parse_strict_rfc3339_utc_ns(value: Any) -> tuple[int, int] | None:
+    if not isinstance(value, str):
+        return None
+    match = STRICT_RFC3339_UTC_NS_RE.match(value)
+    if match is None:
+        return None
+    year, month, day, hour, minute, second = (int(match.group(idx)) for idx in range(1, 7))
+    frac = match.group(7) or ""
+    try:
+        dt = datetime(year, month, day, hour, minute, second, tzinfo=timezone.utc)
+    except ValueError:
+        return None
+    return int(dt.timestamp()), int(frac.ljust(9, "0"))
+
+
+def evaluate_hardware_signature_pqc_policy(
+    signature_profile: str,
+    signed_at_utc: str,
+    *,
+    operation: str = "sign",
+    usage_mode: str = "standard",
+) -> PqcSignaturePolicyDecision:
+    """Avalia fail-closed assinaturas de hardware frente a `AOS-PQC-TRANSITION-POLICY-v0.1`.
+
+    Rejeita emissão (`operation='sign'`) de assinaturas Ed25519 puras com
+    `signed_at_utc >= 2028-01-01T00:00:00.000000000Z`, permitindo apenas
+    `HYBRID_ED25519_ML_DSA_65` ou `ML_DSA_65_FIPS_204`, e preserva verificação
+    legada (`operation='verify'`, `usage_mode='legacy-use'`) apenas para artefatos
+    assinados antes de `2028-01-01T00:00:00.000000000Z`.
+    """
+    profile_raw = str(signature_profile)
+    ts_raw = str(signed_at_utc)
+    op_raw = str(operation)
+    mode_raw = str(usage_mode)
+
+    parsed_ts = _parse_strict_rfc3339_utc_ns(signed_at_utc)
+    if parsed_ts is None:
+        return PqcSignaturePolicyDecision(
+            allowed=False,
+            verdict="REJECT_FAIL_CLOSED",
+            rejection_code=VIOLATION_PQC_INVALID_TIMESTAMP,
+            signature_profile=profile_raw,
+            signed_at_utc=ts_raw,
+            operation=op_raw,
+            usage_mode=mode_raw,
+            detail=(
+                f"FAIL_CLOSED ({PQC_TRANSITION_POLICY_ID}): signed_at_utc inválido "
+                f"(exige RFC 3339 UTC estrito): {ts_raw!r}."
+            ),
+        )
+
+    if op_raw not in ("sign", "verify") or mode_raw not in ("standard", "legacy-use"):
+        return PqcSignaturePolicyDecision(
+            allowed=False,
+            verdict="REJECT_FAIL_CLOSED",
+            rejection_code=VIOLATION_PQC_INVALID_OPERATION,
+            signature_profile=profile_raw,
+            signed_at_utc=ts_raw,
+            operation=op_raw,
+            usage_mode=mode_raw,
+            detail=(
+                f"FAIL_CLOSED ({PQC_TRANSITION_POLICY_ID}): operação/modo inválido "
+                f"(operation={op_raw!r}, usage_mode={mode_raw!r})."
+            ),
+        )
+
+    if op_raw == "sign" and mode_raw == "legacy-use":
+        return PqcSignaturePolicyDecision(
+            allowed=False,
+            verdict="REJECT_FAIL_CLOSED",
+            rejection_code=VIOLATION_PQC_INVALID_OPERATION,
+            signature_profile=profile_raw,
+            signed_at_utc=ts_raw,
+            operation=op_raw,
+            usage_mode=mode_raw,
+            detail=(
+                f"FAIL_CLOSED ({PQC_TRANSITION_POLICY_ID}): usage_mode='legacy-use' "
+                "é permitido exclusivamente para operation='verify'."
+            ),
+        )
+
+    is_post_cutoff = parsed_ts >= (PQC_CUTOFF_EPOCH_SECONDS, 0)
+
+    if profile_raw in POST_2028_ALLOWED_SIGNING_PROFILES:
+        if mode_raw == "legacy-use":
+            return PqcSignaturePolicyDecision(
+                allowed=False,
+                verdict="REJECT_FAIL_CLOSED",
+                rejection_code=VIOLATION_PQC_INVALID_OPERATION,
+                signature_profile=profile_raw,
+                signed_at_utc=ts_raw,
+                operation=op_raw,
+                usage_mode=mode_raw,
+                detail=(
+                    f"FAIL_CLOSED ({PQC_TRANSITION_POLICY_ID}): perfil PQC {profile_raw!r} "
+                    "exige usage_mode='standard'."
+                ),
+            )
+        return PqcSignaturePolicyDecision(
+            allowed=True,
+            verdict="ALLOW",
+            rejection_code=None,
+            signature_profile=profile_raw,
+            signed_at_utc=ts_raw,
+            operation=op_raw,
+            usage_mode=mode_raw,
+            detail=(f"Perfil alvo PQC {profile_raw!r} autorizado sob {PQC_TRANSITION_POLICY_ID}."),
+        )
+
+    if profile_raw in PURE_ED25519_SIGNING_PROFILES:
+        if op_raw == "sign":
+            if is_post_cutoff:
+                return PqcSignaturePolicyDecision(
+                    allowed=False,
+                    verdict="REJECT_FAIL_CLOSED",
+                    rejection_code=VIOLATION_PQC_ED25519_POST_2028_DISALLOWED,
+                    signature_profile=profile_raw,
+                    signed_at_utc=ts_raw,
+                    operation=op_raw,
+                    usage_mode=mode_raw,
+                    detail=(
+                        f"FAIL_CLOSED ({PQC_TRANSITION_POLICY_ID}): assinatura Ed25519 pura "
+                        f"({profile_raw!r}) proibida com signed_at_utc={ts_raw!r} >= "
+                        f"{PQC_CUTOFF_TIMESTAMP_UTC}; utilize HYBRID_ED25519_ML_DSA_65 ou "
+                        "ML_DSA_65_FIPS_204."
+                    ),
+                )
+            return PqcSignaturePolicyDecision(
+                allowed=True,
+                verdict="ALLOW_DEPRECATED_WINDOW",
+                rejection_code=None,
+                signature_profile=profile_raw,
+                signed_at_utc=ts_raw,
+                operation=op_raw,
+                usage_mode=mode_raw,
+                detail=(
+                    f"Assinatura Ed25519 pura ({profile_raw!r}) aceita exclusivamente na janela "
+                    f"deprecated anterior a {PQC_CUTOFF_TIMESTAMP_UTC}."
+                ),
+            )
+
+        if is_post_cutoff:
+            rejection_code = (
+                VIOLATION_PQC_LEGACY_PROVENANCE_POST_CUTOFF
+                if mode_raw == "legacy-use"
+                else VIOLATION_PQC_ED25519_POST_2028_DISALLOWED
+            )
+            return PqcSignaturePolicyDecision(
+                allowed=False,
+                verdict="REJECT_FAIL_CLOSED",
+                rejection_code=rejection_code,
+                signature_profile=profile_raw,
+                signed_at_utc=ts_raw,
+                operation=op_raw,
+                usage_mode=mode_raw,
+                detail=(
+                    f"FAIL_CLOSED ({PQC_TRANSITION_POLICY_ID}): verificação Ed25519 pura "
+                    f"rejeitada para artefato com signed_at_utc={ts_raw!r} >= "
+                    f"{PQC_CUTOFF_TIMESTAMP_UTC}."
+                ),
+            )
+
+        verdict = (
+            "ALLOW_LEGACY_VERIFY_ONLY" if mode_raw == "legacy-use" else "ALLOW_DEPRECATED_WINDOW"
+        )
+        return PqcSignaturePolicyDecision(
+            allowed=True,
+            verdict=verdict,
+            rejection_code=None,
+            signature_profile=profile_raw,
+            signed_at_utc=ts_raw,
+            operation=op_raw,
+            usage_mode=mode_raw,
+            detail=(
+                f"Verificação legada Ed25519 pura preservada para artefato pré-corte "
+                f"(signed_at_utc={ts_raw!r} < {PQC_CUTOFF_TIMESTAMP_UTC})."
+            ),
+        )
+
+    return PqcSignaturePolicyDecision(
+        allowed=False,
+        verdict="REJECT_FAIL_CLOSED",
+        rejection_code=VIOLATION_PQC_UNKNOWN_PROFILE,
+        signature_profile=profile_raw,
+        signed_at_utc=ts_raw,
+        operation=op_raw,
+        usage_mode=mode_raw,
+        detail=(
+            f"FAIL_CLOSED ({PQC_TRANSITION_POLICY_ID}): perfil de assinatura desconhecido: "
+            f"{profile_raw!r}."
+        ),
+    )
+
+
+def _check_pqc_transition_policy_binding(
+    docs: dict[str, dict[str, Any]],
+    violations: list[Violation],
+) -> None:
+    sig_doc = docs.get(SIGNATURE_AND_ATTESTATION_SCHEMA_REL)
+    if sig_doc is not None:
+        meta = sig_doc.get("x-arkhe-contract")
+        meta_refs = meta.get("immutable_contract_refs") if isinstance(meta, dict) else None
+        if (
+            not isinstance(meta_refs, dict)
+            or meta_refs.get("pqc_transition_policy") != PQC_TRANSITION_POLICY_SCHEMA_ID
+        ):
+            violations.append(
+                Violation(
+                    code=VIOLATION_PQC_POLICY_BINDING_MISSING,
+                    path=f"{SIGNATURE_AND_ATTESTATION_SCHEMA_REL}#x-arkhe-contract/immutable_contract_refs",
+                    message=(
+                        "x-arkhe-contract.immutable_contract_refs.pqc_transition_policy deve "
+                        f"referenciar {PQC_TRANSITION_POLICY_SCHEMA_ID!r} (read-only)."
+                    ),
+                )
+            )
+
+        defs = sig_doc.get("$defs")
+        imm_refs = defs.get("ImmutableContractRefs") if isinstance(defs, dict) else None
+        imm_req = imm_refs.get("required") if isinstance(imm_refs, dict) else None
+        imm_props = imm_refs.get("properties") if isinstance(imm_refs, dict) else None
+        pqc_prop = (
+            imm_props.get("pqc_transition_policy_contract_id")
+            if isinstance(imm_props, dict)
+            else None
+        )
+        if (
+            not isinstance(imm_req, list)
+            or "pqc_transition_policy_contract_id" not in imm_req
+            or not isinstance(pqc_prop, dict)
+            or pqc_prop.get("const") != PQC_TRANSITION_POLICY_SCHEMA_ID
+        ):
+            violations.append(
+                Violation(
+                    code=VIOLATION_PQC_POLICY_BINDING_MISSING,
+                    path=f"{SIGNATURE_AND_ATTESTATION_SCHEMA_REL}#/$defs/ImmutableContractRefs",
+                    message=(
+                        "$defs.ImmutableContractRefs deve exigir "
+                        "pqc_transition_policy_contract_id com const="
+                        f"{PQC_TRANSITION_POLICY_SCHEMA_ID!r}."
+                    ),
+                )
+            )
+
+        all_of = sig_doc.get("allOf")
+        has_cutoff_rule = False
+        if isinstance(all_of, list):
+            for entry in all_of:
+                if not isinstance(entry, dict):
+                    continue
+                if entry.get("x-aos-rule-id") != VIOLATION_PQC_ED25519_POST_2028_DISALLOWED:
+                    continue
+                then_enum = (
+                    entry.get("then", {})
+                    .get("properties", {})
+                    .get("signature_envelope", {})
+                    .get("properties", {})
+                    .get("signature_profile", {})
+                    .get("enum")
+                )
+                if (
+                    isinstance(then_enum, list)
+                    and set(then_enum) == POST_2028_ALLOWED_SIGNING_PROFILES
+                ):
+                    has_cutoff_rule = True
+                    break
+        if not has_cutoff_rule:
+            violations.append(
+                Violation(
+                    code=VIOLATION_PQC_POLICY_BINDING_MISSING,
+                    path=f"{SIGNATURE_AND_ATTESTATION_SCHEMA_REL}#allOf",
+                    message=(
+                        "Regra fail-closed ED25519_SIGN_DISALLOWED_POST_2028 ausente ou "
+                        "incompleta em allOf do contrato de assinatura de hardware."
+                    ),
+                )
+            )
+
+    c14n_doc = docs.get(CANONICALIZATION_PROFILE_REL)
+    if c14n_doc is not None:
+        ro_refs = c14n_doc.get("read_only_hardware_refs")
+        if not isinstance(ro_refs, list) or PQC_TRANSITION_POLICY_REL not in ro_refs:
+            violations.append(
+                Violation(
+                    code=VIOLATION_PQC_POLICY_BINDING_MISSING,
+                    path=f"{CANONICALIZATION_PROFILE_REL}#read_only_hardware_refs",
+                    message=(
+                        "read_only_hardware_refs deve referenciar "
+                        f"{PQC_TRANSITION_POLICY_REL!r} (read-only)."
+                    ),
+                )
+            )
+
+        sig_env = c14n_doc.get("hardware_signature_envelope")
+        pqc_meta = sig_env.get("pqc_transition_policy") if isinstance(sig_env, dict) else None
+        allowed_profiles = (
+            pqc_meta.get("allowed_post_cutoff_profiles") if isinstance(pqc_meta, dict) else None
+        )
+        if (
+            not isinstance(pqc_meta, dict)
+            or pqc_meta.get("policy_id") != PQC_TRANSITION_POLICY_ID
+            or pqc_meta.get("cutoff_date") != PQC_CUTOFF_DATE
+            or pqc_meta.get("ed25519_post_cutoff_verify_mode") != "legacy-use"
+            or not isinstance(allowed_profiles, list)
+            or set(allowed_profiles) != POST_2028_ALLOWED_SIGNING_PROFILES
+        ):
+            violations.append(
+                Violation(
+                    code=VIOLATION_PQC_POLICY_BINDING_MISSING,
+                    path=f"{CANONICALIZATION_PROFILE_REL}#hardware_signature_envelope/pqc_transition_policy",
+                    message=(
+                        "hardware_signature_envelope.pqc_transition_policy deve vincular "
+                        f"{PQC_TRANSITION_POLICY_ID!r} (corte {PQC_CUTOFF_DATE}, "
+                        "verify legacy-use e perfis HYBRID_ED25519_ML_DSA_65/ML_DSA_65_FIPS_204)."
+                    ),
+                )
+            )
+
+
 def _is_valid_non_placeholder_sha256_digest(value: Any) -> bool:
     if not isinstance(value, str) or not value.startswith("sha256:"):
         return False
@@ -1119,6 +1492,7 @@ def verify_hardware_contracts(repo_root: Path) -> VerificationReport:
     reconciliations = _check_phase0_reconciliation(docs, observed_normative, violations)
     _check_h4_locks(docs, violations)
     _check_v02_canonicalization_and_floats(docs, violations)
+    _check_pqc_transition_policy_binding(docs, violations)
 
     passed = len(violations) == 0
     return VerificationReport(
@@ -1221,6 +1595,20 @@ def _build_self_test_mutations() -> list[tuple[str, str, Callable[[Path], None]]
     def delete_contract_file(root: Path) -> None:
         (root / INGESTION_RECEIPT_SCHEMA_REL).unlink()
 
+    def remove_pqc_ref_from_signature_contract(root: Path) -> None:
+        def mutate(doc: dict[str, Any]) -> None:
+            doc["x-arkhe-contract"]["immutable_contract_refs"].pop("pqc_transition_policy", None)
+
+        _mutate_json(root / SIGNATURE_AND_ATTESTATION_SCHEMA_REL, mutate)
+
+    def remove_pqc_ref_from_c14n_profile(root: Path) -> None:
+        def mutate(doc: dict[str, Any]) -> None:
+            doc["read_only_hardware_refs"] = [
+                ref for ref in doc["read_only_hardware_refs"] if ref != PQC_TRANSITION_POLICY_REL
+            ]
+
+        _mutate_json(root / CANONICALIZATION_PROFILE_REL, mutate)
+
     return [
         ("missing_normative_lock", "NORMATIVE_STATUS_LOCK_MISSING", remove_normative_lock),
         (
@@ -1255,6 +1643,16 @@ def _build_self_test_mutations() -> list[tuple[str, str, Callable[[Path], None]]
             drift_package_digest_description,
         ),
         ("missing_contract_file", "CONTRACT_INVENTORY_MISMATCH", delete_contract_file),
+        (
+            "missing_pqc_policy_ref_in_signature_contract",
+            VIOLATION_PQC_POLICY_BINDING_MISSING,
+            remove_pqc_ref_from_signature_contract,
+        ),
+        (
+            "missing_pqc_policy_ref_in_c14n_profile",
+            VIOLATION_PQC_POLICY_BINDING_MISSING,
+            remove_pqc_ref_from_c14n_profile,
+        ),
     ]
 
 
@@ -1351,6 +1749,63 @@ def run_self_test(repo_root: Path) -> VerificationReport:
                             f"com {expected_code!r} (blocked={decision.promotion_blocked}, "
                             f"authority_eligible={decision.authority_eligible}, "
                             f"freeze_active={decision.freeze_gate.active})."
+                        ),
+                    )
+                )
+            cases_results.append(
+                {
+                    "case": case_name,
+                    "expected_code": expected_code,
+                    "observed_codes": observed_codes,
+                    "rejected_fail_closed": case_ok,
+                }
+            )
+
+        pqc_probes: tuple[tuple[str, str, str, str, str, str], ...] = (
+            (
+                "pqc_cutoff_2028_pure_ed25519_sign_disallowed",
+                VIOLATION_PQC_ED25519_POST_2028_DISALLOWED,
+                "COSE_SIGN1_ED25519_PURE",
+                PQC_CUTOFF_TIMESTAMP_UTC,
+                "sign",
+                "standard",
+            ),
+            (
+                "pqc_cutoff_2028_legacy_verify_post_cutoff_rejected",
+                VIOLATION_PQC_LEGACY_PROVENANCE_POST_CUTOFF,
+                "COSE_SIGN1_ED25519_PURE",
+                PQC_CUTOFF_TIMESTAMP_UTC,
+                "verify",
+                "legacy-use",
+            ),
+        )
+        for case_name, expected_code, profile, ts_utc, op_name, mode_name in pqc_probes:
+            pqc_decision = evaluate_hardware_signature_pqc_policy(
+                profile,
+                ts_utc,
+                operation=op_name,
+                usage_mode=mode_name,
+            )
+            observed_codes = (
+                [pqc_decision.rejection_code] if pqc_decision.rejection_code is not None else []
+            )
+            case_ok = (
+                (not pqc_decision.allowed)
+                and (pqc_decision.verdict == "REJECT_FAIL_CLOSED")
+                and (pqc_decision.rejection_code == expected_code)
+            )
+            if case_ok:
+                cases_passed += 1
+            else:
+                cases_failed += 1
+                violations.append(
+                    Violation(
+                        code="SELF_TEST_MUTATION_NOT_REJECTED",
+                        path=case_name,
+                        message=(
+                            f"Sonda PQC {case_name!r} não rejeitou fail-closed com "
+                            f"{expected_code!r} (allowed={pqc_decision.allowed}, "
+                            f"code={pqc_decision.rejection_code!r})."
                         ),
                     )
                 )

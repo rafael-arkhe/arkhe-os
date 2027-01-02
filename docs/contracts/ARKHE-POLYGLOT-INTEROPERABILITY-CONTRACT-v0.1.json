@@ -447,6 +447,7 @@
         "expected_behavior": "Rejeição imediata em modo fail-closed com código de erro determinístico, sem degradar para ALLOW ou COMPLETED.",
         "rust_test_id": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T001",
         "python_test_id": "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T001",
+        "go_test_id": "rafael-arkhe/arkhe-chain:evidence/aaca-evidence-api/cbor_polyglot_conformance_test.go::TestArkhePolyglotCborCorpusConformance/AdversarialMatrixPLT001ToT016#PL-T001",
         "expected_error_code": "ERR_SCHEMA_UNKNOWN_FIELD"
       },
       {
@@ -458,6 +459,7 @@
         "expected_behavior": "Qualquer divergência byte-a-byte em reserialização ou entre duas linguagens independentes bloqueia promoção e falha fechado.",
         "rust_test_id": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T002",
         "python_test_id": "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T002",
+        "go_test_id": "rafael-arkhe/arkhe-chain:evidence/aaca-evidence-api/cbor_polyglot_conformance_test.go::TestArkhePolyglotCborCorpusConformance/AdversarialMatrixPLT001ToT016#PL-T002",
         "expected_error_code": "ERR_CBOR_UNSORTED_MAP_KEYS"
       },
       {
@@ -469,6 +471,7 @@
         "expected_behavior": "Rejeição imediata antes da avaliação semântica, sem coerção numérica implícita.",
         "rust_test_id": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T003",
         "python_test_id": "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T003",
+        "go_test_id": "rafael-arkhe/arkhe-chain:evidence/aaca-evidence-api/cbor_polyglot_conformance_test.go::TestArkhePolyglotCborCorpusConformance/AdversarialMatrixPLT001ToT016#PL-T003",
         "expected_error_code": "ERR_CBOR_FLOAT_FORBIDDEN"
       },
       {
@@ -480,6 +483,7 @@
         "expected_behavior": "Descarte fail-closed com erro estruturado determinístico, proibindo substituição silenciosa de codepoints.",
         "rust_test_id": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T004",
         "python_test_id": "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T004",
+        "go_test_id": "rafael-arkhe/arkhe-chain:evidence/aaca-evidence-api/cbor_polyglot_conformance_test.go::TestArkhePolyglotCborCorpusConformance/AdversarialMatrixPLT001ToT016#PL-T004",
         "expected_error_code": "ERR_CBOR_NON_NFC_UTF8"
       },
       {
@@ -491,6 +495,7 @@
         "expected_behavior": "Validação de tipo estrita rejeita o payload sem conversão implícita na borda.",
         "rust_test_id": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T005",
         "python_test_id": "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T005",
+        "go_test_id": "rafael-arkhe/arkhe-chain:evidence/aaca-evidence-api/cbor_polyglot_conformance_test.go::TestArkhePolyglotCborCorpusConformance/AdversarialMatrixPLT001ToT016#PL-T005",
         "expected_error_code": "ERR_SCHEMA_TYPE_MISMATCH_BOOL_AS_INT"
       },
       {
@@ -502,6 +507,7 @@
         "expected_behavior": "Operação bloqueada por ausência de capacidade explícita AOS-AUTH-001 ou violação de EffectiveAuthority e B_descendentes <= B_linhagem.",
         "rust_test_id": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T006",
         "python_test_id": "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T006",
+        "go_test_id": "rafael-arkhe/arkhe-chain:evidence/aaca-evidence-api/cbor_polyglot_conformance_test.go::TestArkhePolyglotCborCorpusConformance/AdversarialMatrixPLT001ToT016#PL-T006",
         "expected_error_code": "ERR_AUTH_AMBIENT_OR_AMPLIFICATION_DENIED"
       },
       {
@@ -513,6 +519,7 @@
         "expected_behavior": "Falha contida na fronteira sem vazamento de unwind nem corrupção do Effect Ledger, retornando erro determinístico fail-closed.",
         "rust_test_id": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T007",
         "python_test_id": "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T007",
+        "go_test_id": "rafael-arkhe/arkhe-chain:evidence/aaca-evidence-api/cbor_polyglot_conformance_test.go::TestArkhePolyglotCborCorpusConformance/AdversarialMatrixPLT001ToT016#PL-T007",
         "expected_error_code": "ERR_FFI_INTERNAL_PANIC_CONTAINED"
       },
       {
@@ -524,6 +531,7 @@
         "expected_behavior": "Verificação de integridade detecta divergência de digest/proveniência e rejeita o quadro antes do despacho.",
         "rust_test_id": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T008",
         "python_test_id": "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T008",
+        "go_test_id": "rafael-arkhe/arkhe-chain:evidence/aaca-evidence-api/cbor_polyglot_conformance_test.go::TestArkhePolyglotCborCorpusConformance/AdversarialMatrixPLT001ToT016#PL-T008",
         "expected_error_code": "ERR_PROVENANCE_DIGEST_MISMATCH"
       },
       {
@@ -535,6 +543,7 @@
         "expected_behavior": "Descarte imediato fail-closed sem leitura nem alocação do payload.",
         "rust_test_id": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T009",
         "python_test_id": "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T009",
+        "go_test_id": "rafael-arkhe/arkhe-chain:evidence/aaca-evidence-api/cbor_polyglot_conformance_test.go::TestArkhePolyglotCborCorpusConformance/AdversarialMatrixPLT001ToT016#PL-T009",
         "expected_error_code": "ERR_FRAME_INVALID_HEADER_LENGTH"
       },
       {
@@ -546,6 +555,7 @@
         "expected_behavior": "Quadro rejeitado antes de qualquer despacho quando o digest com separador 'ARKHE:POLYGLOT:FRAME:V1\\x00' não corresponde.",
         "rust_test_id": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T010",
         "python_test_id": "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T010",
+        "go_test_id": "rafael-arkhe/arkhe-chain:evidence/aaca-evidence-api/cbor_polyglot_conformance_test.go::TestArkhePolyglotCborCorpusConformance/AdversarialMatrixPLT001ToT016#PL-T010",
         "expected_error_code": "ERR_FRAME_DIGEST_MISMATCH"
       },
       {
@@ -557,6 +567,7 @@
         "expected_behavior": "Rejeição imediata com erro PAYLOAD_TOO_LARGE antes da alocação ou desreferência completa do buffer.",
         "rust_test_id": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T011",
         "python_test_id": "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T011",
+        "go_test_id": "rafael-arkhe/arkhe-chain:evidence/aaca-evidence-api/cbor_polyglot_conformance_test.go::TestArkhePolyglotCborCorpusConformance/AdversarialMatrixPLT001ToT016#PL-T011",
         "expected_error_code": "ERR_FRAME_PAYLOAD_TOO_LARGE"
       },
       {
@@ -568,6 +579,7 @@
         "expected_behavior": "Decodificação interrompida em modo fail-closed ao ultrapassar o limite normativo de 32 níveis.",
         "rust_test_id": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T012",
         "python_test_id": "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T012",
+        "go_test_id": "rafael-arkhe/arkhe-chain:evidence/aaca-evidence-api/cbor_polyglot_conformance_test.go::TestArkhePolyglotCborCorpusConformance/AdversarialMatrixPLT001ToT016#PL-T012",
         "expected_error_code": "ERR_SCHEMA_DEPTH_LIMIT_EXCEEDED"
       },
       {
@@ -579,6 +591,7 @@
         "expected_behavior": "Quadro descartado em modo fail-closed para extension_count > 32 ou extensão fora do registro fechado.",
         "rust_test_id": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T013",
         "python_test_id": "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T013",
+        "go_test_id": "rafael-arkhe/arkhe-chain:evidence/aaca-evidence-api/cbor_polyglot_conformance_test.go::TestArkhePolyglotCborCorpusConformance/AdversarialMatrixPLT001ToT016#PL-T013",
         "expected_error_code": "ERR_IPC_EXTENSION_LIMIT_OR_UNKNOWN"
       },
       {
@@ -590,6 +603,7 @@
         "expected_behavior": "Rejeição determinística para causal_parent_count > 256 ou quebra de ordem causal HLC.",
         "rust_test_id": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T014",
         "python_test_id": "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T014",
+        "go_test_id": "rafael-arkhe/arkhe-chain:evidence/aaca-evidence-api/cbor_polyglot_conformance_test.go::TestArkhePolyglotCborCorpusConformance/AdversarialMatrixPLT001ToT016#PL-T014",
         "expected_error_code": "ERR_CAUSALITY_PARENT_LIMIT_EXCEEDED"
       },
       {
@@ -601,6 +615,7 @@
         "expected_behavior": "Enquadramento rejeitado em modo fail-closed sem preenchimento implícito nem truncamento silencioso.",
         "rust_test_id": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T015",
         "python_test_id": "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T015",
+        "go_test_id": "rafael-arkhe/arkhe-chain:evidence/aaca-evidence-api/cbor_polyglot_conformance_test.go::TestArkhePolyglotCborCorpusConformance/AdversarialMatrixPLT001ToT016#PL-T015",
         "expected_error_code": "ERR_FRAME_INVALID_FLAGS"
       },
       {
@@ -612,6 +627,7 @@
         "expected_behavior": "Rejeição de replay, preservação da distinção ACK != COMPLETED e manutenção estrita de IMPLEMENTATION = NOT_AUTHORIZED na Fase F0.",
         "rust_test_id": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T016",
         "python_test_id": "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#PL-T016",
+        "go_test_id": "rafael-arkhe/arkhe-chain:evidence/aaca-evidence-api/cbor_polyglot_conformance_test.go::TestArkhePolyglotCborCorpusConformance/AdversarialMatrixPLT001ToT016#PL-T016",
         "expected_error_code": "ERR_IPC_REPLAY_OR_ACK_CONFLATION"
       }
     ]

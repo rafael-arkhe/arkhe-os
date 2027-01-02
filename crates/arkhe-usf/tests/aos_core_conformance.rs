@@ -1684,40 +1684,37 @@ fn test_polyglot_cbor_and_arkheipc_corpus_conformance() {
         "CBOR-N018 deve ser validada explicitamente em schema_profile_validation"
     );
 
-    // 6. Golden vectors ARKHE-CBOR-C14N-1 de exatamente 289 bytes (corpus plano e catálogo de referência).
+    // 6. Golden vector único ARKHE-CBOR-C14N-1 de exatamente 289 bytes (paridade exata entre corpus plano e catálogo de referência).
     let g289_poly = &corpus["golden_vectors"]["arkhe_cbor_c14n_1_289b"];
+    let g289 = &golden_doc["golden_vectors"]["arkhe_cbor_c14n_1_289b"];
     assert_eq!(g289_poly["status"].as_str(), Some(STATUS_GENERATED_LOCAL));
     assert_eq!(g289_poly["byte_length"].as_u64(), Some(289));
-    let g289_poly_bytes = hex::decode(g289_poly["cbor_hex"].as_str().unwrap()).expect("g289 hex");
-    assert_eq!(g289_poly_bytes.len(), 289);
-    assert_eq!(
-        sha256_digest(&g289_poly_bytes),
-        format!("sha256:{}", g289_poly["sha256"].as_str().unwrap())
-    );
-    let g289_poly_decoded =
-        decode_polyglot_cbor(&g289_poly_bytes).expect("golden 289B poliglota deve decodificar");
-    let mut g289_poly_reencoded = Vec::new();
-    polyglot_encode_value(&g289_poly_decoded, &mut g289_poly_reencoded, 0)
-        .expect("g289 poly reencode");
-    assert_eq!(g289_poly_reencoded, g289_poly_bytes);
-
-    let g289 = &golden_doc["golden_vectors"]["arkhe_cbor_c14n_1_289b"];
     assert_eq!(g289["byte_length"].as_u64(), Some(289));
-    let g289_bytes = hex::decode(g289["raw_hex"].as_str().unwrap()).expect("g289 hex");
+    assert_eq!(
+        g289["raw_hex"].as_str(),
+        g289_poly["cbor_hex"].as_str(),
+        "arkhe_cbor_c14n_1_289b deve ser payload único idêntico entre catálogo ADR e corpus CBOR"
+    );
+    assert_eq!(
+        g289["sha256"].as_str(),
+        g289_poly["sha256"].as_str(),
+        "sha256 de arkhe_cbor_c14n_1_289b deve coincidir entre catálogo ADR e corpus CBOR"
+    );
+    let g289_bytes = hex::decode(g289_poly["cbor_hex"].as_str().unwrap()).expect("g289 hex");
     assert_eq!(g289_bytes.len(), 289);
     assert_eq!(
         sha256_digest(&g289_bytes),
-        format!("sha256:{}", g289["sha256"].as_str().unwrap())
+        format!("sha256:{}", g289_poly["sha256"].as_str().unwrap())
     );
-    let g289_decoded = decode_polyglot_cbor(&g289_bytes).expect("golden 289B deve decodificar");
+    let g289_decoded =
+        decode_polyglot_cbor(&g289_bytes).expect("golden 289B poliglota deve decodificar");
     let mut g289_reencoded = Vec::new();
     polyglot_encode_value(&g289_decoded, &mut g289_reencoded, 0).expect("g289 reencode");
     assert_eq!(g289_reencoded, g289_bytes);
-    let g289_aos = AosCborValue::decode_det_cbor(&g289_bytes, AOS_DEFAULT_MAX_CBOR_BYTES)
-        .expect("golden 289B deve passar também em AOS-CBOR-C14N-1");
-    assert_eq!(
-        g289_aos.encode_det_cbor().expect("g289 aos reencode"),
-        g289_bytes
+    // Em AOS-CBOR-C14N-1 (int_only), o golden único de 289B (chaves tstr) deve falhar fechado.
+    assert!(
+        AosCborValue::decode_det_cbor(&g289_bytes, AOS_DEFAULT_MAX_CBOR_BYTES).is_err(),
+        "golden 289B ARKHE-CBOR-C14N-1 (chaves tstr) deve ser rejeitado em AOS-CBOR-C14N-1 (int_only)"
     );
 
     // 7. Golden vector ARKHEIPC de exatamente 153 bytes (84B header + 37B payload + 32B trailer)
@@ -2224,6 +2221,9 @@ fn test_polyglot_pl_t001_to_t016_adversarial_matrix() {
         let expected_py_id = format!(
             "scripts/verify_aos_core_conformance.py::test_polyglot_pl_t001_to_t016_adversarial_matrix#{scenario_id}"
         );
+        let expected_go_id = format!(
+            "rafael-arkhe/arkhe-chain:evidence/aaca-evidence-api/cbor_polyglot_conformance_test.go::TestArkhePolyglotCborCorpusConformance/AdversarialMatrixPLT001ToT016#{scenario_id}"
+        );
         assert_eq!(
             contract_entry["rust_test_id"].as_str(),
             Some(expected_rust_id.as_str()),
@@ -2233,6 +2233,11 @@ fn test_polyglot_pl_t001_to_t016_adversarial_matrix() {
             contract_entry["python_test_id"].as_str(),
             Some(expected_py_id.as_str()),
             "{scenario_id}: python_test_id divergente no contrato"
+        );
+        assert_eq!(
+            contract_entry["go_test_id"].as_str(),
+            Some(expected_go_id.as_str()),
+            "{scenario_id}: go_test_id divergente no contrato"
         );
         let expected_err = contract_entry["expected_error_code"]
             .as_str()

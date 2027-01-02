@@ -23,11 +23,16 @@ from __future__ import annotations
 
 import ast
 import fnmatch
+import importlib.util
 import json
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import ModuleType
+
+import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TESTS_DIR = REPO_ROOT / "tests"
@@ -373,6 +378,8 @@ def test_contracts_guard_runs_android17_phase1_gate_self_test_optimized() -> Non
         "reject_existing_update_engine_directory",
         "reject_forbidden_system_sepolicy_te",
         "reject_hardcoded_soc_reference_in_phase1_contract",
+        "reject_gm45k_grizzly_malibu_changed_paths",
+        "reject_gm45k_grizzly_malibu_content_in_aidl",
         "reject_mutation_method_in_interface",
     ):
         assert required_vector in vectors_by_name, (
@@ -561,3 +568,100 @@ def test_removing_android_or_gm45k_glob_leaves_real_suites_uncovered() -> None:
     assert any(fnmatch.fnmatch(hypothetical_gm45k, pat) for pat in cg_patterns)
     assert any(fnmatch.fnmatch(f"tests/{hypothetical_android}", glob) for glob in pl_globs)
     assert any(fnmatch.fnmatch(f"tests/{hypothetical_gm45k}", glob) for glob in pl_globs)
+
+
+def _load_phase1_gate_module() -> ModuleType:
+    """Carrega dinamicamente `scripts/verify_android17_phase1_gate.py` para testes consumidores."""
+    script_path = REPO_ROOT / "scripts/verify_android17_phase1_gate.py"
+    assert script_path.is_file(), (
+        f"FAIL_CLOSED: script obrigatório ausente: {script_path.relative_to(REPO_ROOT)}"
+    )
+    spec = importlib.util.spec_from_file_location("_verify_android17_phase1_gate_ci", script_path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize(
+    ("token", "changed_path"),
+    [
+        ("gm45k", "device/arkhe/common/gm45k.bp"),
+        ("grizzly", "device/arkhe/common/grizzly_overlay.xml"),
+        ("malibu", "device/arkhe/common/malibu_hal.aidl"),
+    ],
+)
+def test_phase1_gate_rejects_gm45k_grizzly_malibu_changed_paths(
+    token: str,
+    changed_path: str,
+) -> None:
+    """Teste consumidor: caminhos com gm45k/grizzly/malibu devem falhar com A17-B03 sob DEVICE_TARGET_NOT_SELECTED."""
+    gate = _load_phase1_gate_module()
+
+    direct_errors: list[str] = []
+    gate._check_forbidden_changed_path(changed_path, direct_errors)
+    assert any(
+        "A17-B03" in err and "DEVICE_TARGET_NOT_SELECTED" in err and f"({token})" in err
+        for err in direct_errors
+    ), (
+        f"FAIL_CLOSED: _check_forbidden_changed_path não rejeitou {changed_path!r} "
+        f"com A17-B03/DEVICE_TARGET_NOT_SELECTED ({token}): {direct_errors!r}"
+    )
+
+    result = gate.validate_gki_kmi_non_interference(REPO_ROOT, changed_paths=[changed_path])
+    assert result.status == "FAIL", (
+        f"FAIL_CLOSED: validate_gki_kmi_non_interference deveria falhar para {changed_path!r}."
+    )
+    assert any(
+        "A17-B03" in err and "DEVICE_TARGET_NOT_SELECTED" in err and f"({token})" in err
+        for err in result.errors
+    ), f"FAIL_CLOSED: erro A17-B03 esperado ausente para {changed_path!r}: {result.errors!r}"
+
+
+def test_phase1_gate_allows_non_device_gm45k_script_paths() -> None:
+    """Caminhos de governança fora de device/sepolicy/vendor não devem gerar falso positivo A17-B03."""
+    gate = _load_phase1_gate_module()
+
+    direct_errors: list[str] = []
+    gate._check_forbidden_changed_path("scripts/verify_gm45k_readonly_inventory.py", direct_errors)
+    assert direct_errors == []
+
+
+@pytest.mark.parametrize(
+    ("codename", "expected_label"),
+    [
+        ("GM45K", "referência a GM45K"),
+        ("grizzly", "referência a grizzly"),
+        ("malibu", "referência a malibu"),
+    ],
+)
+def test_phase1_gate_rejects_gm45k_grizzly_malibu_in_aidl_content(
+    tmp_path: Path,
+    codename: str,
+    expected_label: str,
+) -> None:
+    """Teste consumidor: conteúdo .aidl citando GM45K/grizzly/malibu deve falhar com A17-B03."""
+    gate = _load_phase1_gate_module()
+
+    ws = tmp_path / f"aidl_{codename.lower()}"
+    shutil.copytree(REPO_ROOT / gate.AIDL_ROOT_REL, ws / gate.AIDL_ROOT_REL)
+
+    aidl_file = ws / gate.AIDL_PKG_DIR_REL / "IUpdateManager.aidl"
+    original_text = aidl_file.read_text(encoding="utf-8")
+    aidl_file.write_text(
+        original_text + f"\n// Referência proibida de hardware alvo: {codename}\n",
+        encoding="utf-8",
+    )
+
+    result = gate.validate_gki_kmi_non_interference(ws)
+    assert result.status == "FAIL", (
+        f"FAIL_CLOSED: conteúdo .aidl com {codename!r} deveria falhar em A17-B03."
+    )
+    assert any(
+        "A17-B03" in err and expected_label in err and "IUpdateManager.aidl" in err
+        for err in result.errors
+    ), (
+        f"FAIL_CLOSED: erro A17-B03 ({expected_label}) esperado ausente para {codename!r}: "
+        f"{result.errors!r}"
+    )

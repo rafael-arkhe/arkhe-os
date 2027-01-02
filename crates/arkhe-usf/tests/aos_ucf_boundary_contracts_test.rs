@@ -3909,3 +3909,444 @@ fn aos_intent_001_and_asfc_v01_maintain_bilateral_readonly_link_and_epistemic_lo
         "AOS-INTENT-001 em ASFC-v0.1 deve cobrir ASFC-04 e ASFC-05"
     );
 }
+
+const UCF_CONFORMANCE_MATRIX_REL_PATH: &str =
+    "../../docs/contracts/AOS-UCF-CONFORMANCE-MATRIX-v0.1.json";
+
+fn validate_p10_mcp_2026_07_28_normative_contract(
+    adapter_contract: &Value,
+    conformance_matrix: &Value,
+) -> Result<(), String> {
+    // 1. Travas epistêmicas obrigatórias preservadas em ambos os artefatos normativos.
+    for (label, doc) in [
+        (
+            "ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft.json",
+            adapter_contract,
+        ),
+        ("AOS-UCF-CONFORMANCE-MATRIX-v0.1.json", conformance_matrix),
+    ] {
+        if doc
+            .pointer("/epistemic_discipline/implementation_lock")
+            .and_then(Value::as_str)
+            != Some("IMPLEMENTATION_NOT_AUTHORIZED")
+        {
+            return Err(format!(
+                "FAIL_CLOSED: trava IMPLEMENTATION_NOT_AUTHORIZED violada em {label}"
+            ));
+        }
+        if doc
+            .pointer("/epistemic_discipline/freeze_lock")
+            .and_then(Value::as_str)
+            != Some("FREEZE_NOT_AUTHORIZED")
+        {
+            return Err(format!(
+                "FAIL_CLOSED: trava FREEZE_NOT_AUTHORIZED violada em {label}"
+            ));
+        }
+    }
+
+    // 2. Bloco p10_mcp_adapter_interface.mcp_protocol_governance no contrato de interface UCF.
+    let gov = adapter_contract
+        .pointer("/p10_mcp_adapter_interface/mcp_protocol_governance")
+        .and_then(Value::as_object)
+        .ok_or_else(|| {
+            "FAIL_CLOSED: p10_mcp_adapter_interface.mcp_protocol_governance ausente".to_string()
+        })?;
+    if gov.get("target_spec_revision").and_then(Value::as_str) != Some("2026-07-28") {
+        return Err(
+            "FAIL_CLOSED: target_spec_revision deve ser exatamente '2026-07-28'".to_string(),
+        );
+    }
+    if gov.get("rpc_source_ref").and_then(Value::as_str) != Some("crates/arkhe-ai-mcp/src/rpc.rs") {
+        return Err(
+            "FAIL_CLOSED: rpc_source_ref deve apontar para 'crates/arkhe-ai-mcp/src/rpc.rs'"
+                .to_string(),
+        );
+    }
+    let impl_versions: Vec<&str> = gov
+        .get("currently_implemented_protocol_versions")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "FAIL_CLOSED: currently_implemented_protocol_versions ausente".to_string())?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    if impl_versions != vec!["2025-03-26", "2024-11-05"] {
+        return Err(format!(
+            "FAIL_CLOSED: currently_implemented_protocol_versions divergente de rpc.rs: {impl_versions:?}"
+        ));
+    }
+
+    // Dualidade server/discover vs. initialize (server/discover postergado para etapa 2).
+    let duality = gov
+        .get("handshake_duality")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "FAIL_CLOSED: handshake_duality ausente no contrato P10".to_string())?;
+    for (field, expected) in [
+        ("stateless_discovery_method", "server/discover"),
+        ("stateful_handshake_method", "initialize"),
+        ("server_discover_handler_status", "DEFERRED_STAGE_2"),
+        ("initialize_handler_status", "IMPLEMENTED_LEGACY_COMPAT"),
+    ] {
+        if duality.get(field).and_then(Value::as_str) != Some(expected) {
+            return Err(format!(
+                "FAIL_CLOSED: handshake_duality.{field} divergente (esperado '{expected}')"
+            ));
+        }
+    }
+    if duality
+        .get("discovery_grants_arkhe_authority")
+        .and_then(Value::as_bool)
+        != Some(false)
+    {
+        return Err(
+            "FAIL_CLOSED: handshake_duality.discovery_grants_arkhe_authority deve ser false"
+                .to_string(),
+        );
+    }
+
+    // Depreciação de Roots (proibido como fronteira de autoridade ou FHS).
+    let roots = gov
+        .get("roots_deprecation")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "FAIL_CLOSED: roots_deprecation ausente no contrato P10".to_string())?;
+    if roots.get("primitive").and_then(Value::as_str) != Some("Roots")
+        || roots.get("status").and_then(Value::as_str) != Some("DEPRECATED")
+        || roots
+            .get("accepted_as_authority_or_fhs_boundary")
+            .and_then(Value::as_bool)
+            != Some(false)
+        || roots
+            .get("canonical_boundary_replacement")
+            .and_then(Value::as_str)
+            != Some("AOS-AUTH-001 + FhsMountPolicy")
+    {
+        return Err(
+            "FAIL_CLOSED: roots_deprecation violou depreciação de Roots ou aceitou autoridade FHS"
+                .to_string(),
+        );
+    }
+    let deprecated_methods: BTreeSet<&str> = roots
+        .get("deprecated_methods")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "FAIL_CLOSED: roots_deprecation.deprecated_methods ausente".to_string())?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    if !deprecated_methods.contains("roots/list")
+        || !deprecated_methods.contains("notifications/roots/list_changed")
+    {
+        return Err(
+            "FAIL_CLOSED: roots_deprecation.deprecated_methods deve listar roots/list e notifications/roots/list_changed"
+                .to_string(),
+        );
+    }
+
+    // Invariante epistêmico reference_impl != production_ready no bloco P10 e em UCF-M20.
+    if gov
+        .get("reference_impl_equals_production_ready")
+        .and_then(Value::as_bool)
+        != Some(false)
+    {
+        return Err(
+            "FAIL_CLOSED: reference_impl_equals_production_ready deve ser false no contrato P10"
+                .to_string(),
+        );
+    }
+    let gov_invariants: BTreeSet<&str> = gov
+        .get("non_collapse_invariants")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "FAIL_CLOSED: non_collapse_invariants ausente em P10".to_string())?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    if !gov_invariants.contains("reference_impl != production_ready") {
+        return Err(
+            "FAIL_CLOSED: non_collapse_invariants em P10 deve declarar 'reference_impl != production_ready'"
+                .to_string(),
+        );
+    }
+    let m20 = adapter_contract
+        .get("ucf_modules")
+        .and_then(Value::as_array)
+        .and_then(|mods| {
+            mods.iter()
+                .find(|m| m.get("module_id").and_then(Value::as_str) == Some("UCF-M20"))
+        })
+        .ok_or_else(|| "FAIL_CLOSED: módulo UCF-M20 ausente".to_string())?;
+    let m20_invariants: BTreeSet<&str> = m20
+        .get("non_collapse_invariants")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "FAIL_CLOSED: UCF-M20.non_collapse_invariants ausente".to_string())?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    if !m20_invariants.contains("reference_impl != production_ready") {
+        return Err(
+            "FAIL_CLOSED: UCF-M20 deve declarar 'reference_impl != production_ready'".to_string(),
+        );
+    }
+
+    // 3. Paridade cruzada com AOS-UCF-CONFORMANCE-MATRIX-v0.1.json (p10_mcp_protocol_duality_2026_07_28).
+    let matrix_p10 = conformance_matrix
+        .get("p10_mcp_protocol_duality_2026_07_28")
+        .and_then(Value::as_object)
+        .ok_or_else(|| {
+            "FAIL_CLOSED: p10_mcp_protocol_duality_2026_07_28 ausente na matriz de conformidade"
+                .to_string()
+        })?;
+    if matrix_p10.get("spec_revision").and_then(Value::as_str)
+        != gov.get("target_spec_revision").and_then(Value::as_str)
+    {
+        return Err(
+            "FAIL_CLOSED: divergência de spec_revision entre contrato de interface e matriz de conformidade"
+                .to_string(),
+        );
+    }
+    if matrix_p10.get("rpc_source_ref").and_then(Value::as_str)
+        != gov.get("rpc_source_ref").and_then(Value::as_str)
+    {
+        return Err(
+            "FAIL_CLOSED: divergência de rpc_source_ref entre contrato de interface e matriz de conformidade"
+                .to_string(),
+        );
+    }
+    if matrix_p10.get("currently_implemented_protocol_versions")
+        != gov.get("currently_implemented_protocol_versions")
+    {
+        return Err(
+            "FAIL_CLOSED: divergência de currently_implemented_protocol_versions entre artefatos P10"
+                .to_string(),
+        );
+    }
+    for field in [
+        "stateless_discovery_method",
+        "stateful_handshake_method",
+        "server_discover_handler_status",
+        "initialize_handler_status",
+        "discovery_grants_arkhe_authority",
+    ] {
+        if matrix_p10
+            .get("handshake_duality")
+            .and_then(|v| v.get(field))
+            != duality.get(field)
+        {
+            return Err(format!(
+                "FAIL_CLOSED: divergência em handshake_duality.{field} entre contrato P10 e matriz de conformidade"
+            ));
+        }
+    }
+    for field in [
+        "primitive",
+        "status",
+        "deprecated_methods",
+        "accepted_as_authority_or_fhs_boundary",
+        "canonical_boundary_replacement",
+    ] {
+        if matrix_p10
+            .get("roots_deprecation")
+            .and_then(|v| v.get(field))
+            != roots.get(field)
+        {
+            return Err(format!(
+                "FAIL_CLOSED: divergência em roots_deprecation.{field} entre contrato P10 e matriz de conformidade"
+            ));
+        }
+    }
+    let matrix_epistemic = matrix_p10
+        .get("epistemic_non_collapse")
+        .and_then(Value::as_object)
+        .ok_or_else(|| {
+            "FAIL_CLOSED: epistemic_non_collapse ausente em p10_mcp_protocol_duality_2026_07_28"
+                .to_string()
+        })?;
+    if matrix_epistemic.get("invariant").and_then(Value::as_str)
+        != Some("reference_impl != production_ready")
+        || matrix_epistemic
+            .get("reference_impl_equals_production_ready")
+            .and_then(Value::as_bool)
+            != Some(false)
+        || matrix_epistemic
+            .get("implementation_lock")
+            .and_then(Value::as_str)
+            != Some("IMPLEMENTATION_NOT_AUTHORIZED")
+        || matrix_epistemic.get("freeze_lock").and_then(Value::as_str)
+            != Some("FREEZE_NOT_AUTHORIZED")
+    {
+        return Err(
+            "FAIL_CLOSED: epistemic_non_collapse na matriz de conformidade violou reference_impl != production_ready ou travas epistêmicas"
+                .to_string(),
+        );
+    }
+
+    let guards = matrix_p10
+        .get("normative_guards")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "FAIL_CLOSED: normative_guards ausente na matriz P10".to_string())?;
+    let guard_ids: Vec<&str> = guards
+        .iter()
+        .filter_map(|g| g.get("id").and_then(Value::as_str))
+        .collect();
+    if guard_ids != vec!["P10-MCP-2026-01", "P10-MCP-2026-02", "P10-MCP-2026-03"] {
+        return Err(format!(
+            "FAIL_CLOSED: normative_guards P10 incompletos ou divergentes: {guard_ids:?}"
+        ));
+    }
+    for guard in guards {
+        if guard.get("enforcement_target").and_then(Value::as_str)
+            != Some("crates/arkhe-usf/tests/aos_ucf_boundary_contracts_test.rs")
+        {
+            return Err(
+                "FAIL_CLOSED: cada guarda P10-MCP-2026-* deve apontar para crates/arkhe-usf/tests/aos_ucf_boundary_contracts_test.rs"
+                    .to_string(),
+            );
+        }
+    }
+
+    Ok(())
+}
+
+/// Guardrail 1 — Teste consumidor fail-closed (Rank 2 — Somente Contrato Normativo P10):
+/// valida a paridade entre `ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft.json` e
+/// `AOS-UCF-CONFORMANCE-MATRIX-v0.1.json` para a revisão MCP `2026-07-28` (dualidade
+/// `server/discover` vs. `initialize` com `server/discover` postergado para etapa 2),
+/// depreciação de `Roots`, invariante `reference_impl != production_ready` e preservação
+/// das travas `IMPLEMENTATION_NOT_AUTHORIZED` e `FREEZE_NOT_AUTHORIZED`.
+#[test]
+fn p10_mcp_2026_07_28_duality_roots_deprecation_and_reference_impl_guard() {
+    let adapter_path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join(UCF_ADAPTER_INTERFACE_CONTRACT_REL_PATH);
+    let adapter_raw = fs::read_to_string(&adapter_path).unwrap_or_else(|err| {
+        panic!(
+            "FAIL_CLOSED: contrato de interface UCF ausente em '{}': {err}",
+            adapter_path.display()
+        )
+    });
+    let adapter_contract =
+        arkhe_usf::aos_json_c14n_1::parse_aos_json_c14n_1_bytes(adapter_raw.as_bytes(), true)
+            .expect(
+            "ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft.json deve obedecer AOS-JSON-C14N-1",
+        );
+
+    let matrix_path = Path::new(env!("CARGO_MANIFEST_DIR")).join(UCF_CONFORMANCE_MATRIX_REL_PATH);
+    let matrix_raw = fs::read_to_string(&matrix_path).unwrap_or_else(|err| {
+        panic!(
+            "FAIL_CLOSED: matriz de conformidade UCF ausente em '{}': {err}",
+            matrix_path.display()
+        )
+    });
+    let conformance_matrix =
+        arkhe_usf::aos_json_c14n_1::parse_aos_json_c14n_1_bytes(matrix_raw.as_bytes(), true)
+            .expect("AOS-UCF-CONFORMANCE-MATRIX-v0.1.json deve obedecer AOS-JSON-C14N-1");
+
+    validate_p10_mcp_2026_07_28_normative_contract(&adapter_contract, &conformance_matrix)
+        .expect("contratos normativos P10 publicados devem satisfazer a dualidade MCP 2026-07-28, depreciação de Roots e reference_impl != production_ready");
+
+    // Negativo 1: remover mcp_protocol_governance do contrato de interface deve falhar fechado.
+    let mut missing_gov = adapter_contract.clone();
+    missing_gov["p10_mcp_adapter_interface"]
+        .as_object_mut()
+        .unwrap()
+        .remove("mcp_protocol_governance");
+    assert!(
+        validate_p10_mcp_2026_07_28_normative_contract(&missing_gov, &conformance_matrix).is_err(),
+        "ausência de mcp_protocol_governance deve falhar fechado"
+    );
+
+    // Negativo 2: remover p10_mcp_protocol_duality_2026_07_28 da matriz deve falhar fechado.
+    let mut missing_matrix_p10 = conformance_matrix.clone();
+    missing_matrix_p10
+        .as_object_mut()
+        .unwrap()
+        .remove("p10_mcp_protocol_duality_2026_07_28");
+    assert!(
+        validate_p10_mcp_2026_07_28_normative_contract(&adapter_contract, &missing_matrix_p10)
+            .is_err(),
+        "ausência de p10_mcp_protocol_duality_2026_07_28 na matriz deve falhar fechado"
+    );
+
+    // Negativo 3: marcar prematuramente server/discover como implementado ou concedendo autoridade deve falhar fechado.
+    let mut premature_discover = adapter_contract.clone();
+    premature_discover["p10_mcp_adapter_interface"]["mcp_protocol_governance"]
+        ["handshake_duality"]["server_discover_handler_status"] = json!("IMPLEMENTED");
+    assert!(
+        validate_p10_mcp_2026_07_28_normative_contract(&premature_discover, &conformance_matrix)
+            .is_err(),
+        "promoção prematura de server/discover antes da etapa 2 deve falhar fechado"
+    );
+
+    let mut discover_grants_auth = adapter_contract.clone();
+    discover_grants_auth["p10_mcp_adapter_interface"]["mcp_protocol_governance"]
+        ["handshake_duality"]["discovery_grants_arkhe_authority"] = json!(true);
+    assert!(
+        validate_p10_mcp_2026_07_28_normative_contract(&discover_grants_auth, &conformance_matrix)
+            .is_err(),
+        "discovery_grants_arkhe_authority=true deve falhar fechado"
+    );
+
+    // Negativo 4: reativar Roots ou aceitar Roots como fronteira de autoridade/FHS deve falhar fechado.
+    let mut active_roots = adapter_contract.clone();
+    active_roots["p10_mcp_adapter_interface"]["mcp_protocol_governance"]["roots_deprecation"]
+        ["status"] = json!("ACTIVE");
+    assert!(
+        validate_p10_mcp_2026_07_28_normative_contract(&active_roots, &conformance_matrix).is_err(),
+        "reativação de Roots (status != DEPRECATED) deve falhar fechado"
+    );
+
+    let mut roots_fhs_auth = adapter_contract.clone();
+    roots_fhs_auth["p10_mcp_adapter_interface"]["mcp_protocol_governance"]["roots_deprecation"]
+        ["accepted_as_authority_or_fhs_boundary"] = json!(true);
+    assert!(
+        validate_p10_mcp_2026_07_28_normative_contract(&roots_fhs_auth, &conformance_matrix)
+            .is_err(),
+        "aceitar Roots como fronteira de autoridade ou FHS deve falhar fechado"
+    );
+
+    // Negativo 5: colapsar reference_impl != production_ready deve falhar fechado.
+    let mut collapsed_ref_impl = adapter_contract.clone();
+    collapsed_ref_impl["p10_mcp_adapter_interface"]["mcp_protocol_governance"]
+        ["reference_impl_equals_production_ready"] = json!(true);
+    assert!(
+        validate_p10_mcp_2026_07_28_normative_contract(&collapsed_ref_impl, &conformance_matrix)
+            .is_err(),
+        "reference_impl_equals_production_ready=true deve falhar fechado"
+    );
+
+    let mut matrix_collapsed_ref_impl = conformance_matrix.clone();
+    matrix_collapsed_ref_impl["p10_mcp_protocol_duality_2026_07_28"]["epistemic_non_collapse"]
+        ["reference_impl_equals_production_ready"] = json!(true);
+    assert!(
+        validate_p10_mcp_2026_07_28_normative_contract(
+            &adapter_contract,
+            &matrix_collapsed_ref_impl
+        )
+        .is_err(),
+        "colapso de reference_impl != production_ready na matriz deve falhar fechado"
+    );
+
+    // Negativo 6: violar travas IMPLEMENTATION_NOT_AUTHORIZED ou FREEZE_NOT_AUTHORIZED deve falhar fechado.
+    let mut unlocked_matrix = conformance_matrix.clone();
+    unlocked_matrix["epistemic_discipline"]["implementation_lock"] = json!("AUTHORIZED");
+    assert!(
+        validate_p10_mcp_2026_07_28_normative_contract(&adapter_contract, &unlocked_matrix)
+            .is_err(),
+        "remoção da trava IMPLEMENTATION_NOT_AUTHORIZED deve falhar fechado"
+    );
+
+    let mut unfrozen_matrix = conformance_matrix.clone();
+    unfrozen_matrix["epistemic_discipline"]["freeze_lock"] = json!("FREEZE_AUTHORIZED");
+    assert!(
+        validate_p10_mcp_2026_07_28_normative_contract(&adapter_contract, &unfrozen_matrix)
+            .is_err(),
+        "remoção da trava FREEZE_NOT_AUTHORIZED deve falhar fechado"
+    );
+
+    // Negativo 7: divergência entre contrato de interface e matriz de conformidade deve falhar fechado.
+    let mut drifted_matrix_rev = conformance_matrix.clone();
+    drifted_matrix_rev["p10_mcp_protocol_duality_2026_07_28"]["spec_revision"] =
+        json!("2025-03-26");
+    assert!(
+        validate_p10_mcp_2026_07_28_normative_contract(&adapter_contract, &drifted_matrix_rev)
+            .is_err(),
+        "divergência de spec_revision entre contrato de interface e matriz deve falhar fechado"
+    );
+}

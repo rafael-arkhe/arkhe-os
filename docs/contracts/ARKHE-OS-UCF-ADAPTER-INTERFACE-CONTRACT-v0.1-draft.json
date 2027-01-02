@@ -549,6 +549,7 @@
         "ProtocolIdentity != ArkheAuthority",
         "ACK != COMPLETED",
         "COMPUTED_LOCALLY != VERIFIED",
+        "reference_impl != production_ready",
         "IMPLEMENTATION_NOT_AUTHORIZED"
       ],
       "redefines_core_contracts": false
@@ -961,7 +962,41 @@
     "required_epistemic_locks": [
       "IMPLEMENTATION_NOT_AUTHORIZED",
       "FREEZE_NOT_AUTHORIZED"
-    ]
+    ],
+    "mcp_protocol_governance": {
+      "target_spec_revision": "2026-07-28",
+      "currently_implemented_protocol_versions": [
+        "2025-03-26",
+        "2024-11-05"
+      ],
+      "rpc_source_ref": "crates/arkhe-ai-mcp/src/rpc.rs",
+      "handshake_duality": {
+        "stateless_discovery_method": "server/discover",
+        "stateful_handshake_method": "initialize",
+        "server_discover_handler_status": "DEFERRED_STAGE_2",
+        "initialize_handler_status": "IMPLEMENTED_LEGACY_COMPAT",
+        "discovery_grants_arkhe_authority": false,
+        "rationale_pt_br": "A revisão MCP 2026-07-28 registra a dualidade entre descoberta stateless (server/discover) e negociação de sessão stateful (initialize); o handler server/discover em crates/arkhe-ai-mcp/src/rpc.rs permanece postergado para a segunda etapa em modo fail-closed, sem conceder ArkheAuthority."
+      },
+      "roots_deprecation": {
+        "primitive": "Roots",
+        "status": "DEPRECATED",
+        "deprecated_methods": [
+          "roots/list",
+          "notifications/roots/list_changed"
+        ],
+        "accepted_as_authority_or_fhs_boundary": false,
+        "canonical_boundary_replacement": "AOS-AUTH-001 + FhsMountPolicy",
+        "rationale_pt_br": "A primitiva MCP Roots é marcada como DEPRECATED na revisão 2026-07-28 e permanece proibida como fronteira de autoridade ou escopo de sistema de arquivos/FHS na borda P10."
+      },
+      "non_collapse_invariants": [
+        "reference_impl != production_ready",
+        "ProtocolIdentity != ArkheAuthority",
+        "ACK != COMPLETED",
+        "COMPUTED_LOCALLY != VERIFIED"
+      ],
+      "reference_impl_equals_production_ready": false
+    }
   },
   "ci_conformance_gate": {
     "workflow_path": ".github/workflows/contracts-guard.yml",

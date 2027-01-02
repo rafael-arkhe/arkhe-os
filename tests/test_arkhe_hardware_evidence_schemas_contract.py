@@ -1741,9 +1741,15 @@ def test_trailing_newline_rejected_in_evidence_and_verifier_regexes() -> None:
     """Teste negativo fail-closed: rejeita '\\n' final em regexes de versão/UTC e no fallback stdlib de pattern."""
     schemas = _load_all_schemas()
 
+    _require(V01_VERSION_RE.fullmatch("0.1.0") is not None, "versão v0.1 válida deve casar")
     _require(
         V01_VERSION_RE.fullmatch("0.1.0\n") is None and V01_VERSION_RE.match("0.1.0\n") is None,
         "V01_VERSION_RE deve rejeitar '\\n' final",
+    )
+    _require(V02_VERSION_RE.fullmatch("0.2.0") is not None, "versão v0.2 válida deve casar")
+    _require(
+        V02_VERSION_RE.fullmatch("arkhe.hardware_evidence.partner_package.v0.2") is not None,
+        "schema_version v0.2 qualificada deve casar",
     )
     _require(
         V02_VERSION_RE.fullmatch("0.2.0\n") is None
@@ -1751,6 +1757,11 @@ def test_trailing_newline_rejected_in_evidence_and_verifier_regexes() -> None:
         and V02_VERSION_RE.fullmatch("arkhe.hardware_evidence.partner_package.v0.2\n") is None
         and V02_VERSION_RE.match("arkhe.hardware_evidence.partner_package.v0.2\n") is None,
         "V02_VERSION_RE deve rejeitar '\\n' final",
+    )
+    _require(
+        STRICT_UTC_V01_RE.fullmatch("2026-04-01T12:00:00Z") is not None
+        and _parse_strict_rfc3339_utc("2026-04-01T12:00:00Z") is not None,
+        "STRICT_UTC_V01_RE e _parse_strict_rfc3339_utc devem aceitar timestamp UTC válido",
     )
     _require(
         STRICT_UTC_V01_RE.fullmatch("2026-04-01T12:00:00Z\n") is None
@@ -1763,11 +1774,20 @@ def test_trailing_newline_rejected_in_evidence_and_verifier_regexes() -> None:
         _valid_partner_package,
         lambda d: d.__setitem__("schema_version", "arkhe.hardware_evidence.partner_package.v0.2\n"),
     )
-    ok, code, _ = route_and_validate(mutated, schemas)
-    _require(
-        not ok and code == "REJECT_UNSUPPORTED_SCHEMA_VERSION",
-        f"route_and_validate deve rejeitar schema_version com '\\n' final (obtido ok={ok}, code={code})",
-    )
+    for payload in (
+        mutated,
+        {"schema_id": EXPECTED_SCHEMA_ID_V01, "schema_version": "0.1.0\n"},
+        {"contract_id": EXPECTED_SCHEMA_ID_V02, "schema_version": "0.2.0\n"},
+        {
+            "contract_id": EXPECTED_SCHEMA_ID_V02,
+            "schema_version": "arkhe.hardware_evidence.partner_package.v0.2\n",
+        },
+    ):
+        ok, code, _ = route_and_validate(payload, schemas)
+        _require(
+            not ok and code == "REJECT_UNSUPPORTED_SCHEMA_VERSION",
+            f"route_and_validate deve rejeitar schema_version com '\\n' final (obtido ok={ok}, code={code})",
+        )
 
     # Fallback stdlib de subschema["pattern"]: âncora '$' deve ter semântica ECMA-262 (não casar antes de '\n')
     root_schema = schemas["partner_package.schema.json"]

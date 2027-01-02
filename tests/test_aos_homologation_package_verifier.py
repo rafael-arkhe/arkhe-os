@@ -278,6 +278,33 @@ def test_rejects_unknown_fields_and_strict_json_violations(tmp_path: Path) -> No
     assert json.loads(proc_nan.stdout)["passed"] is False
 
 
+@pytest.mark.parametrize(
+    ("case_name", "raw_payload"),
+    [
+        ("nfc_collision", r'{"caf\u00e9": 1, "cafe\u0301": 2}'),
+        ("ieee754_overflow", '{"a": 1e309}'),
+        ("utf8_surrogate", r'{"a": "\ud800"}'),
+    ],
+)
+def test_rejects_strict_json_f01_violations_fail_closed(
+    tmp_path: Path,
+    case_name: str,
+    raw_payload: str,
+) -> None:
+    """Teste consumidor fail-closed AACA/F0.1: colisão NFC, overflow IEEE-754 e surrogate UTF-8."""
+    with pytest.raises(verifier.HomologationVerifierError) as exc_info:
+        verifier.loads_strict_json(raw_payload)
+    assert exc_info.value.code == "SCHEMA_VALIDATION_FAILED"
+
+    bad_file = tmp_path / f"{case_name}.json"
+    bad_file.write_text(raw_payload, encoding="utf-8")
+    proc_bad = _run_cli_optimized("--report", str(bad_file), "--json")
+    assert proc_bad.returncode == 1
+    payload = json.loads(proc_bad.stdout)
+    assert payload["passed"] is False
+    assert "SCHEMA_VALIDATION_FAILED" in {item["code"] for item in payload["violations"]}
+
+
 def test_fails_closed_when_schema_is_missing_or_tampered(tmp_path: Path) -> None:
     missing_schema = tmp_path / "nonexistent.schema.json"
     proc_missing = _run_cli_optimized("--schema", str(missing_schema), "--check-schema", "--json")

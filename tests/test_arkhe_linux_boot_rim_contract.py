@@ -1370,3 +1370,72 @@ def test_sha256_hex_validator_rejects_trailing_newlines(invalid_digest: str) -> 
     """Rejeita digests SHA-256 hex com quebra de linha final (\\n ou \\r\\n)."""
     assert _is_valid_sha256_hex("a" * 64)
     assert not _is_valid_sha256_hex(invalid_digest)
+
+
+@pytest.mark.parametrize(
+    ("field_label", "mutator"),
+    [
+        (
+            "uki_reference.systemd_stub_digest_sha256",
+            lambda p, v: p["uki_reference"].__setitem__("systemd_stub_digest_sha256", v),
+        ),
+        (
+            "uki_reference.kernel_digest_sha256",
+            lambda p, v: p["uki_reference"].__setitem__("kernel_digest_sha256", v),
+        ),
+        (
+            "uki_reference.initramfs_digest_sha256",
+            lambda p, v: p["uki_reference"].__setitem__("initramfs_digest_sha256", v),
+        ),
+        (
+            "uki_reference.cmdline_digest_sha256",
+            lambda p, v: p["uki_reference"].__setitem__("cmdline_digest_sha256", v),
+        ),
+        (
+            "uki_reference.metadata_digest_sha256",
+            lambda p, v: p["uki_reference"].__setitem__("metadata_digest_sha256", v),
+        ),
+        (
+            "uki_reference.uki_digest_sha256",
+            lambda p, v: p["uki_reference"].__setitem__("uki_digest_sha256", v),
+        ),
+        (
+            "expected_event_log_entries[0].digest_sha256",
+            lambda p, v: p["expected_event_log_entries"][0].__setitem__("digest_sha256", v),
+        ),
+        (
+            "expected_pcr_digests.0",
+            lambda p, v: p["expected_pcr_digests"].__setitem__("0", v),
+        ),
+        (
+            "evidence.uefi_trust_variables_digest",
+            lambda p, v: p["evidence"].__setitem__("uefi_trust_variables_digest", v),
+        ),
+        (
+            "evidence.uki_digest_sha256",
+            lambda p, v: p["evidence"].__setitem__("uki_digest_sha256", v),
+        ),
+        (
+            "evidence.tpm_event_log_digest_sha256",
+            lambda p, v: p["evidence"].__setitem__("tpm_event_log_digest_sha256", v),
+        ),
+        (
+            "evidence.attestation_quote_envelope.pcr_composite_digest_sha256",
+            lambda p, v: p["evidence"]["attestation_quote_envelope"].__setitem__(
+                "pcr_composite_digest_sha256", v
+            ),
+        ),
+    ],
+)
+def test_boot_rim_json_schema_rejects_sha256_with_trailing_newline(
+    field_label: str,
+    mutator: Any,
+) -> None:
+    """Draft202012Validator direto deve rejeitar 'a'*64 + '\\n' em todos os campos Sha256Hex."""
+    schema = json.loads((REPO_ROOT / RIM_SCHEMA_REL_PATH).read_text(encoding="utf-8"))
+    validator = Draft202012Validator(schema)
+
+    payload = _build_valid_rim_schema_payload()
+    mutator(payload, ("a" * 64) + "\n")
+    errors = list(validator.iter_errors(payload))
+    assert errors, f"Draft202012Validator deveria rejeitar SHA-256 com '\\n' final em {field_label}"

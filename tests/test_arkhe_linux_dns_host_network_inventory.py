@@ -1411,6 +1411,22 @@ class TestArkheLinuxDnsHostNetworkInventory(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, field_name):
                     validate_inventory_payload(candidate)
 
+    def test_inventory_json_schema_rejects_sha256_with_trailing_newline(self) -> None:
+        """Draft202012Validator direto deve rejeitar 'a'*64 + '\\n' nos campos SHA-256 de REAL_RUNTIME."""
+        _, schema = self._load_inventory_schema()
+        validator = Draft202012Validator(schema)
+        trailing_nl_digest = ("a" * 64) + "\n"
+
+        for field_name in ("host_profile_hash", "payload_sha256"):
+            with self.subTest(field=field_name):
+                candidate = _build_valid_runtime_ready_payload()
+                candidate["capture"][field_name] = trailing_nl_digest
+                errors = list(validator.iter_errors(candidate))
+                self.assertTrue(
+                    errors,
+                    f"Draft202012Validator deveria rejeitar capture.{field_name} com '\\n' final",
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

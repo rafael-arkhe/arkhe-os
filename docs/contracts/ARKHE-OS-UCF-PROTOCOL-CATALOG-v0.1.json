@@ -12305,63 +12305,12 @@
   "external_integration_cases": [
     {
       "case_id": "EXT-INT-001",
-      "title": "HTTPS/REST e Webhooks externos — Mutações em APIs corporativas com K_idem e Transactional Outbox",
+      "title": "Gateways de pagamento — Autorização, captura, estorno e liquidação sob AOS-INTENT-001",
+      "domain": "PAYMENT_GATEWAY",
       "protocol_ids": [
         "UCF-API-002",
-        "UCF-API-005"
-      ],
-      "operation_classes": [
-        "R0",
-        "R1",
-        "R2",
-        "R3"
-      ],
-      "intent_contract": "AOS-INTENT-001",
-      "intent_schema_ref": "https://arkhe.computer/schemas/aos/v1/AOS-INTENT-001.schema.json",
-      "k_idem_domain_separator": "ARKHE/AOS-INTENT/K_IDEM/v1",
-      "requires_transactional_outbox": true,
-      "requires_generation_fencing": true,
-      "fencing_is_rollback": false,
-      "allows_blind_retry": false,
-      "redefines_effect_states": false,
-      "ack_implies_verified": false,
-      "grants_arkhe_authority": false,
-      "on_unknown_outcome": "UNCONFIRMED",
-      "fail_closed_rule": "Intenção de mutação REST/Webhook sobre HTTPS exige persistência atômica em Transactional Outbox e derivação determinística de K_idem (ARKHE/AOS-INTENT/K_IDEM/v1) antes do despacho; HTTP 200/202 (ACK) não equivale a VERIFIED, gerações obsoletas são rejeitadas por generation fencing (FENCING != ROLLBACK) e timeout ou partição retém o efeito em UNCONFIRMED sem retry cego."
-    },
-    {
-      "case_id": "EXT-INT-002",
-      "title": "gRPC e mensageria corporativa (AMQP/NATS) — Orquestração assíncrona entre serviços externos",
-      "protocol_ids": [
-        "UCF-API-008",
-        "UCF-MSG-002",
-        "UCF-MSG-006"
-      ],
-      "operation_classes": [
-        "R0",
-        "R1",
-        "R2",
-        "R3"
-      ],
-      "intent_contract": "AOS-INTENT-001",
-      "intent_schema_ref": "https://arkhe.computer/schemas/aos/v1/AOS-INTENT-001.schema.json",
-      "k_idem_domain_separator": "ARKHE/AOS-INTENT/K_IDEM/v1",
-      "requires_transactional_outbox": true,
-      "requires_generation_fencing": true,
-      "fencing_is_rollback": false,
-      "allows_blind_retry": false,
-      "redefines_effect_states": false,
-      "ack_implies_verified": false,
-      "grants_arkhe_authority": false,
-      "on_unknown_outcome": "UNCONFIRMED",
-      "fail_closed_rule": "Chamadas gRPC e publicações AMQP/NATS com efeitos externos vinculam-se a AOS-INTENT-001 sem redefinir AOS-EFFECT-001 nem conceder ArkheAuthority; confirmação de broker ou status gRPC OK não promove efeito para VERIFIED, fencing monotônico bloqueia despachos obsoletos e ambiguidade pós-despacho permanece em UNCONFIRMED até reconciliação."
-    },
-    {
-      "case_id": "EXT-INT-003",
-      "title": "Integração financeira externa (ISO 20022 e SWIFT) — Liquidação R3/R4 irreversível sem retry cego",
-      "protocol_ids": [
-        "UCF-FIN-002",
-        "UCF-FIN-003"
+        "UCF-API-005",
+        "UCF-FIN-002"
       ],
       "operation_classes": [
         "R0",
@@ -12371,17 +12320,73 @@
         "R4"
       ],
       "intent_contract": "AOS-INTENT-001",
-      "intent_schema_ref": "https://arkhe.computer/schemas/aos/v1/AOS-INTENT-001.schema.json",
-      "k_idem_domain_separator": "ARKHE/AOS-INTENT/K_IDEM/v1",
-      "requires_transactional_outbox": true,
-      "requires_generation_fencing": true,
-      "fencing_is_rollback": false,
-      "allows_blind_retry": false,
-      "redefines_effect_states": false,
-      "ack_implies_verified": false,
+      "requires_k_idem_and_outbox": true,
+      "ack_implies_finalized_or_published": false,
+      "retry_policy": "NO_BLIND_RETRY",
+      "enforces_rate_limits": true,
+      "identity_binding_contract": "AOS-IDENTITY-BINDING-001",
+      "identity_binding_record_type": "IDENTITY_BINDING_RECORD",
+      "collapses_identity_binding": false,
+      "causality_contract": "AOS-CAUSALITY-001",
+      "collapses_causality": false,
       "grants_arkhe_authority": false,
-      "on_unknown_outcome": "UNCONFIRMED",
-      "fail_closed_rule": "Instruções financeiras ISO 20022 e SWIFT exigem intenção durável em Transactional Outbox, K_idem derivado de coordenadas estáveis da fonte e generation fencing monotônico (UCF-I31/UCF-I32); protocolo financeiro não concede ArkheAuthority, ACK de rede ou fila não comprova liquidação FINALIZED e estado desconhecido aciona quarentena ou reconciliação em UNCONFIRMED sem retry cego."
+      "fail_closed_rule": "Toda intenção de pagamento exige chave determinística K_idem e Transactional Outbox sob AOS-INTENT-001 antes do despacho; HTTP 200/202 ou ACK do gateway nunca equivale a FINALIZED; timeout ou erro ambíguo impõe NO_BLIND_RETRY com reconciliação obrigatória e respeito estrito aos limites de taxa; credenciais de API/mTLS do gateway exigem IDENTITY_BINDING_RECORD sem conceder ArkheAuthority e preservam precedência causal em AOS-CAUSALITY-001."
+    },
+    {
+      "case_id": "EXT-INT-002",
+      "title": "Provedores fiscais brasileiros (SEFAZ/prefeituras) — Emissão e cancelamento de NF-e/NFS-e sob AOS-INTENT-001",
+      "domain": "FISCAL_PROVIDER_BR",
+      "protocol_ids": [
+        "UCF-API-002",
+        "UCF-API-010",
+        "UCF-API-011"
+      ],
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3"
+      ],
+      "intent_contract": "AOS-INTENT-001",
+      "requires_k_idem_and_outbox": true,
+      "ack_implies_finalized_or_published": false,
+      "retry_policy": "NO_BLIND_RETRY",
+      "enforces_rate_limits": true,
+      "identity_binding_contract": "AOS-IDENTITY-BINDING-001",
+      "identity_binding_record_type": "IDENTITY_BINDING_RECORD",
+      "collapses_identity_binding": false,
+      "causality_contract": "AOS-CAUSALITY-001",
+      "collapses_causality": false,
+      "grants_arkhe_authority": false,
+      "fail_closed_rule": "Envios fiscais SOAP/WS-Security para SEFAZ e prefeituras exigem K_idem e Transactional Outbox sob AOS-INTENT-001; protocolo de recebimento de lote ou ACK síncrono não equivale a autorização fiscal FINALIZED; falhas de rede ou indisponibilidade impõem NO_BLIND_RETRY com consulta de situação por recibo/chave e observância estrita de cotas e limites de taxa; certificados ICP-Brasil (A1/A3) são vinculados via IDENTITY_BINDING_RECORD sem conceder ArkheAuthority e mantêm ordem causal explícita em AOS-CAUSALITY-001."
+    },
+    {
+      "case_id": "EXT-INT-003",
+      "title": "APIs de postagem em redes sociais — Publicação, edição e moderação externa sob AOS-INTENT-001",
+      "domain": "SOCIAL_POSTING_API",
+      "protocol_ids": [
+        "UCF-API-002",
+        "UCF-API-005",
+        "UCF-MSG-009"
+      ],
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3"
+      ],
+      "intent_contract": "AOS-INTENT-001",
+      "requires_k_idem_and_outbox": true,
+      "ack_implies_finalized_or_published": false,
+      "retry_policy": "NO_BLIND_RETRY",
+      "enforces_rate_limits": true,
+      "identity_binding_contract": "AOS-IDENTITY-BINDING-001",
+      "identity_binding_record_type": "IDENTITY_BINDING_RECORD",
+      "collapses_identity_binding": false,
+      "causality_contract": "AOS-CAUSALITY-001",
+      "collapses_causality": false,
+      "grants_arkhe_authority": false,
+      "fail_closed_rule": "Publicações em APIs REST ou federação ActivityPub exigem K_idem e Transactional Outbox sob AOS-INTENT-001; resposta HTTP 200/202 de aceite ou enfileiramento nunca equivale a conteúdo publicado ou FINALIZED; timeouts exigem NO_BLIND_RETRY com reconciliação de estado e respeito rigoroso aos limites de taxa da plataforma; tokens OAuth/chaves ActivityPub exigem IDENTITY_BINDING_RECORD sem conceder ArkheAuthority e preservam causalidade em AOS-CAUSALITY-001."
     }
   ],
   "homologation_model": {

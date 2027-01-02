@@ -159,7 +159,7 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
         summary = payload["self_test_summary"]
         self.assertTrue(summary["baseline_verified"])
         self.assertEqual(summary["cases_failed"], 0)
-        self.assertEqual(summary["cases_total"], 24)
+        self.assertEqual(summary["cases_total"], 27)
         self.assertEqual(summary["cases_passed"], summary["cases_total"])
         case_ids = {item["case_id"]: item["passed"] for item in summary["cases"]}
         self.assertTrue(case_ids.get("reject_b05_missing_required_artifact"))
@@ -170,6 +170,9 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
         self.assertTrue(case_ids.get("reject_aaca_correspondence_table_drift"))
         self.assertTrue(case_ids.get("reject_schema_disallowed_line_break"))
         self.assertTrue(case_ids.get("reject_matrix_disallowed_line_break_key"))
+        self.assertTrue(case_ids.get("reject_schema_id_mismatch"))
+        self.assertTrue(case_ids.get("reject_schema_contract_id_mismatch"))
+        self.assertTrue(case_ids.get("reject_schema_sha256_missing_length_bounds"))
 
     def test_rejects_missing_and_extra_agi_go_schema(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -864,6 +867,70 @@ class TestVerifyAgiGoF0Readiness(unittest.TestCase):
                     self.assertTrue(
                         any("quebra de linha" in v["message"] for v in payload["violations"]),
                         f"mensagem de quebra de linha ausente em {payload['violations']!r}",
+                    )
+
+    def test_rejects_schema_id_contract_id_and_sha256_length_bounds_via_cli(self) -> None:
+        def mutate_schema_id(tmp_root: Path) -> None:
+            schema_path = tmp_root / verifier.EXPECTED_AGI_GO_SCHEMAS[0]
+            doc = json.loads(schema_path.read_text(encoding="utf-8"))
+            doc["$id"] = "https://arkhe.computer/schemas/aos/v1/AGI-GO-TAMPERED-999.schema.json"
+            schema_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        def mutate_contract_id(tmp_root: Path) -> None:
+            schema_path = tmp_root / verifier.EXPECTED_AGI_GO_SCHEMAS[0]
+            doc = json.loads(schema_path.read_text(encoding="utf-8"))
+            doc["x-aos-contract"]["contract_id"] = "AGI-GO-TAMPERED-999"
+            schema_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        def mutate_sha256_remove_min_length(tmp_root: Path) -> None:
+            schema_path = tmp_root / verifier.EXPECTED_AGI_GO_SCHEMAS[0]
+            doc = json.loads(schema_path.read_text(encoding="utf-8"))
+            doc["properties"]["previous_artifact_digest"].pop("minLength", None)
+            schema_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        def mutate_sha256_remove_max_length(tmp_root: Path) -> None:
+            schema_path = tmp_root / verifier.EXPECTED_AGI_GO_SCHEMAS[0]
+            doc = json.loads(schema_path.read_text(encoding="utf-8"))
+            doc["properties"]["previous_artifact_digest"].pop("maxLength", None)
+            schema_path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+
+        cases = (
+            ("schema_id_mismatch", mutate_schema_id, "SCHEMA_METADATA_MISMATCH", "$id deve ser"),
+            (
+                "contract_id_mismatch",
+                mutate_contract_id,
+                "SCHEMA_METADATA_MISMATCH",
+                "x-aos-contract.contract_id deve ser",
+            ),
+            (
+                "sha256_missing_min_length",
+                mutate_sha256_remove_min_length,
+                "SCHEMA_VALIDATION_FAILED",
+                "minLength == 71",
+            ),
+            (
+                "sha256_missing_max_length",
+                mutate_sha256_remove_max_length,
+                "SCHEMA_VALIDATION_FAILED",
+                "maxLength == 71",
+            ),
+        )
+        for label, mutator, expected_code, expected_fragment in cases:
+            with self.subTest(case=label):
+                with tempfile.TemporaryDirectory() as tmp_dir:
+                    tmp_root = self._stage_clean_workspace(tmp_dir)
+                    mutator(tmp_root)
+                    proc = _run_cli_optimized("--repo-root", str(tmp_root), "--json")
+                    self.assertEqual(proc.returncode, 1, proc.stderr)
+                    payload = json.loads(proc.stdout)
+                    self.assertFalse(payload["passed"])
+                    self.assertEqual(payload["status"], "REJECTED_FAIL_CLOSED")
+                    codes = {v["code"] for v in payload["violations"]}
+                    self.assertIn(expected_code, codes)
+                    self.assertTrue(
+                        any(expected_fragment in v["message"] for v in payload["violations"]),
+                        f"fragmento esperado {expected_fragment!r} ausente em "
+                        f"{payload['violations']!r}",
                     )
 
     def test_contracts_guard_workflow_wires_verifier_and_unittest_suite(self) -> None:

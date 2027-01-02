@@ -35,8 +35,10 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import os
 import re
 import sys
+import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -44,7 +46,7 @@ from pathlib import Path
 from typing import Any
 
 from jsonschema import Draft202012Validator, FormatChecker
-from jsonschema.exceptions import SchemaError
+from jsonschema.exceptions import FormatError, SchemaError
 
 REPO_ROOT_DEFAULT = Path(__file__).resolve().parents[1]
 CONTRACTS_DIR_REL = Path("docs/contracts")
@@ -121,7 +123,14 @@ EXPECTED_ORACLE_16_FIELDS: tuple[str, ...] = (
 )
 
 SHA256_HEX_RE = re.compile(r"\b[0-9a-fA-F]{64}\b")
-DEGENERATE_SHA256_VALUES: frozenset[str] = frozenset({"0" * 64, "f" * 64, "F" * 64})
+DEGENERATE_SHA256_VALUES: frozenset[str] = frozenset({"0" * 64, "f" * 64})
+DISALLOWED_LINE_BREAK_AND_CONTROL_CHARS: tuple[str, ...] = (
+    "\n",
+    "\r",
+    "\u2028",
+    "\u2029",
+    "\x00",
+)
 UTC_ISO_RE = re.compile(
     r"\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2})\Z"
 )
@@ -227,10 +236,28 @@ def _reject_non_finite_constant(token: str) -> Any:
     raise QualificationGateError(f"FAIL_CLOSED: constante JSON não finita proibida: {token!r}")
 
 
-def load_strict_json_object(path: Path) -> dict[str, Any]:
-    """Carrega objeto JSON do disco garantindo UTF-8 sem BOM, não vazio e sem duplicatas."""
+def load_strict_json_object(path: Path, *, root_dir: Path | None = None) -> dict[str, Any]:
+    """Carrega objeto JSON do disco garantindo UTF-8 sem BOM, não vazio, sem symlinks e sem duplicatas."""
+    if path.is_symlink():
+        raise QualificationGateError(
+            f"FAIL_CLOSED: link simbólico (symlink) proibido ao carregar JSON: {path.as_posix()}"
+        )
     if not path.is_file():
         raise QualificationGateError(f"FAIL_CLOSED: arquivo JSON ausente: {path.as_posix()}")
+
+    if root_dir is not None:
+        try:
+            resolved_root = root_dir.resolve(strict=True)
+            resolved_path = path.resolve(strict=True)
+        except OSError as exc:
+            raise QualificationGateError(
+                f"FAIL_CLOSED: falha ao resolver caminho em {path.as_posix()}: {exc}"
+            ) from exc
+        if not resolved_path.is_relative_to(resolved_root):
+            raise QualificationGateError(
+                f"FAIL_CLOSED: arquivo JSON escapa da raiz permitida "
+                f"({resolved_root.as_posix()}): {path.as_posix()}"
+            )
 
     try:
         raw_bytes = path.read_bytes()
@@ -542,21 +569,14 @@ def validate_oracle_fixtures_against_schema(
         if not isinstance(payload, Mapping):
             errors.append(f"FAIL_CLOSED: fixture positiva {fid} sem objeto `payload`")
             continue
-        line_break_paths = _find_disallowed_line_break_paths(payload)
-        if line_break_paths:
-            errors.append(
-                f"FAIL_CLOSED: fixture positiva {fid} contém quebra de linha (\\n/\\r) "
-                f"proibida em: {line_break_paths[:5]}"
-            )
-            continue
-        schema_errs = sorted(validator.iter_errors(payload), key=lambda e: list(e.absolute_path))
-        if schema_errs:
-            first = schema_errs[0]
-            loc = ".".join(str(p) for p in first.absolute_path) or "<root>"
-            errors.append(
-                f"FAIL_CLOSED: fixture positiva {fid} falhou no schema do oráculo em {loc}: "
-                f"{first.message}"
-            )
+        payload_errs = validate_windows11_payload_fail_closed(
+            payload,
+            validator,
+            artifact_label=f"fixture positiva {fid}",
+            schema_label=ORACLE_SCHEMA_REL_PATH.as_posix(),
+            max_schema_errors=1,
+        )
+        errors.extend(payload_errs)
 
     for idx, entry in enumerate(negative):
         if not isinstance(entry, Mapping):
@@ -918,25 +938,30 @@ def _select_schema_for_bundle_artifact(
     return None
 
 
+def _contains_disallowed_line_break_or_nul(value: str) -> bool:
+    """Retorna True se a string contiver `\\n`, `\\r`, `\\u2028`, `\\u2029` ou `\\x00`."""
+    return any(ch in value for ch in DISALLOWED_LINE_BREAK_AND_CONTROL_CHARS)
+
+
 def _find_disallowed_line_break_paths(obj: Any, path: str = "<root>") -> list[str]:
-    """Localiza recursivamente chaves de objeto ou valores string contendo `\\n` ou `\\r`."""
+    """Localiza recursivamente chaves ou strings contendo `\\n`, `\\r`, `\\u2028`, `\\u2029` ou `\\x00`."""
     violations: list[str] = []
     if isinstance(obj, Mapping):
         for key, value in obj.items():
-            if isinstance(key, str) and ("\n" in key or "\r" in key):
+            if isinstance(key, str) and _contains_disallowed_line_break_or_nul(key):
                 violations.append(f"{path}.key[{key!r}]")
             child_path = f"{path}.{key}" if isinstance(key, str) else f"{path}[{key!r}]"
             violations.extend(_find_disallowed_line_break_paths(value, child_path))
     elif isinstance(obj, (list, tuple)):
         for idx, item in enumerate(obj):
             violations.extend(_find_disallowed_line_break_paths(item, f"{path}[{idx}]"))
-    elif isinstance(obj, str) and ("\n" in obj or "\r" in obj):
+    elif isinstance(obj, str) and _contains_disallowed_line_break_or_nul(obj):
         violations.append(path)
     return violations
 
 
 def _find_degenerate_sha256(obj: Any, path: str = "<root>") -> list[str]:
-    """Detecta digests SHA-256 degenerados (`0*64` ou `f*64`) em pacotes reais de VM."""
+    """Detecta digests SHA-256 degenerados (`0*64` ou `f*64`, inclusive com espaços/quebras ou caixa mista)."""
     hits: list[str] = []
     if isinstance(obj, Mapping):
         for key, value in obj.items():
@@ -945,16 +970,91 @@ def _find_degenerate_sha256(obj: Any, path: str = "<root>") -> list[str]:
         for idx, item in enumerate(obj):
             hits.extend(_find_degenerate_sha256(item, f"{path}[{idx}]"))
     elif isinstance(obj, str):
-        normalized = obj.strip()
+        normalized = obj.strip().lower()
         if normalized in DEGENERATE_SHA256_VALUES:
             hits.append(f"{path}={normalized[:12]}...")
     return hits
+
+
+def validate_windows11_payload_fail_closed(
+    payload: Mapping[str, Any],
+    schema_or_validator: Mapping[str, Any] | Draft202012Validator,
+    *,
+    artifact_label: str = "<payload>",
+    schema_label: str = "<schema>",
+    expected_environment_id: str | None = EXPECTED_ENVIRONMENT_ID,
+    max_schema_errors: int | None = 5,
+) -> list[str]:
+    """Valida um payload Windows 11 em modo fail-closed antes e durante o Draft202012Validator.
+
+    Rejeita explicitamente:
+    1. Payloads não-objeto (`Mapping`).
+    2. Divergência de `environment_id` quando presente e `expected_environment_id` definido.
+    3. Quebras de linha (`\\n`, `\\r`, `\\u2028`, `\\u2029`) em chaves ou valores string
+       (evitando bypass por âncora `$` do motor `re` do Python em `pattern`).
+    4. Digests SHA-256 degenerados (`0*64` ou `f*64`, mesmo com espaços/quebras ou caixa mista).
+    5. Violações do JSON Schema Draft 2020-12 (incluindo `FormatChecker` estrito `\\A...\\Z`).
+    """
+    if not isinstance(payload, Mapping):
+        return [f"FAIL_CLOSED: {artifact_label}: payload deve ser um objeto JSON"]
+
+    errors: list[str] = []
+
+    if expected_environment_id is not None:
+        env_id = payload.get("environment_id")
+        if env_id is not None and env_id != expected_environment_id:
+            errors.append(
+                f"FAIL_CLOSED: {artifact_label}: environment_id esperado "
+                f"{expected_environment_id!r}, encontrado {env_id!r}"
+            )
+
+    line_break_hits = _find_disallowed_line_break_paths(payload)
+    if line_break_hits:
+        errors.append(
+            f"FAIL_CLOSED: {artifact_label}: quebra de linha proibida em chave ou valor string: "
+            f"{line_break_hits}"
+        )
+
+    degenerate_hits = _find_degenerate_sha256(payload)
+    if degenerate_hits:
+        errors.append(
+            f"FAIL_CLOSED: {artifact_label}: digest SHA-256 degenerado proibido: {degenerate_hits}"
+        )
+
+    validator = (
+        schema_or_validator
+        if isinstance(schema_or_validator, Draft202012Validator)
+        else Draft202012Validator(
+            schema_or_validator, format_checker=_build_strict_format_checker()
+        )
+    )
+    validation_errs = sorted(validator.iter_errors(payload), key=lambda e: list(e.absolute_path))
+    limited_errs = (
+        validation_errs[:max_schema_errors] if max_schema_errors is not None else validation_errs
+    )
+    for err in limited_errs:
+        loc = ".".join(str(p) for p in err.absolute_path) or "<root>"
+        errors.append(f"FAIL_CLOSED: {artifact_label} ({schema_label}) em {loc}: {err.message}")
+
+    return errors
 
 
 def validate_vm_bundle_dir(bundle_dir: Path, repo_root: Path) -> GateCheckResult:
     """Modo opcional `--bundle-dir`: valida artefatos JSON reais da VM contra os schemas."""
     errors: list[str] = []
     validated_files: list[dict[str, str]] = []
+
+    if bundle_dir.is_symlink():
+        return GateCheckResult(
+            name="vm_bundle_dir_validation",
+            passed=False,
+            code="FAIL_CLOSED",
+            errors=(
+                f"FAIL_CLOSED: --bundle-dir não pode ser um link simbólico (symlink): "
+                f"{bundle_dir.as_posix()}",
+            ),
+            details={"bundle_dir": bundle_dir.as_posix(), "validated_files": []},
+        )
 
     if not bundle_dir.exists() or not bundle_dir.is_dir():
         return GateCheckResult(
@@ -967,18 +1067,83 @@ def validate_vm_bundle_dir(bundle_dir: Path, repo_root: Path) -> GateCheckResult
             details={"bundle_dir": bundle_dir.as_posix(), "validated_files": []},
         )
 
-    json_files = sorted(
-        p for p in bundle_dir.rglob("*.json") if p.is_file() and not p.name.startswith(".")
-    )
-    if not json_files:
+    try:
+        resolved_bundle_dir = bundle_dir.resolve(strict=True)
+    except OSError as exc:
         return GateCheckResult(
             name="vm_bundle_dir_validation",
             passed=False,
             code="FAIL_CLOSED",
             errors=(
-                f"FAIL_CLOSED: nenhum arquivo .json encontrado em --bundle-dir: "
-                f"{bundle_dir.as_posix()}",
+                f"FAIL_CLOSED: falha ao resolver diretório de bundle "
+                f"{bundle_dir.as_posix()}: {exc}",
             ),
+            details={"bundle_dir": bundle_dir.as_posix(), "validated_files": []},
+        )
+
+    json_files: list[Path] = []
+    for dirpath_str, dirnames, filenames in os.walk(bundle_dir, followlinks=False):
+        dirpath = Path(dirpath_str)
+        dirnames.sort()
+        safe_dirnames: list[str] = []
+        for dirname in dirnames:
+            subdir = dirpath / dirname
+            rel_subdir = subdir.relative_to(bundle_dir).as_posix()
+            if subdir.is_symlink():
+                errors.append(
+                    f"FAIL_CLOSED: diretório intermediário symlink proibido em --bundle-dir: "
+                    f"{rel_subdir}"
+                )
+                continue
+            try:
+                resolved_subdir = subdir.resolve(strict=True)
+            except OSError as exc:
+                errors.append(f"FAIL_CLOSED: falha ao resolver subdiretório {rel_subdir}: {exc}")
+                continue
+            if not resolved_subdir.is_relative_to(resolved_bundle_dir):
+                errors.append(
+                    f"FAIL_CLOSED: subdiretório escapa da raiz de --bundle-dir: {rel_subdir}"
+                )
+                continue
+            safe_dirnames.append(dirname)
+        dirnames[:] = safe_dirnames
+
+        for filename in sorted(filenames):
+            if filename.startswith(".") or not filename.endswith(".json"):
+                continue
+            candidate = dirpath / filename
+            rel_candidate = candidate.relative_to(bundle_dir).as_posix()
+            if candidate.is_symlink():
+                errors.append(
+                    f"FAIL_CLOSED: arquivo JSON symlink proibido em --bundle-dir: {rel_candidate}"
+                )
+                continue
+            if not candidate.is_file():
+                continue
+            try:
+                resolved_candidate = candidate.resolve(strict=True)
+            except OSError as exc:
+                errors.append(f"FAIL_CLOSED: falha ao resolver arquivo JSON {rel_candidate}: {exc}")
+                continue
+            if not resolved_candidate.is_relative_to(resolved_bundle_dir):
+                errors.append(
+                    f"FAIL_CLOSED: arquivo JSON escapa da raiz de --bundle-dir: {rel_candidate}"
+                )
+                continue
+            json_files.append(candidate)
+
+    json_files.sort()
+    if not json_files:
+        if not errors:
+            errors.append(
+                f"FAIL_CLOSED: nenhum arquivo .json encontrado em --bundle-dir: "
+                f"{bundle_dir.as_posix()}"
+            )
+        return GateCheckResult(
+            name="vm_bundle_dir_validation",
+            passed=False,
+            code="FAIL_CLOSED",
+            errors=tuple(errors),
             details={"bundle_dir": bundle_dir.as_posix(), "validated_files": []},
         )
 
@@ -988,7 +1153,7 @@ def validate_vm_bundle_dir(bundle_dir: Path, repo_root: Path) -> GateCheckResult
     for json_path in json_files:
         rel_artifact = json_path.relative_to(bundle_dir).as_posix()
         try:
-            payload = load_strict_json_object(json_path)
+            payload = load_strict_json_object(json_path, root_dir=resolved_bundle_dir)
         except QualificationGateError as exc:
             errors.append(str(exc))
             continue
@@ -1016,39 +1181,16 @@ def validate_vm_bundle_dir(bundle_dir: Path, repo_root: Path) -> GateCheckResult
                 schema_doc, format_checker=format_checker
             )
 
-        env_id = payload.get("environment_id")
-        env_id_invalid = env_id is not None and env_id != EXPECTED_ENVIRONMENT_ID
-        if env_id_invalid:
-            errors.append(
-                f"FAIL_CLOSED: {rel_artifact}: environment_id esperado "
-                f"{EXPECTED_ENVIRONMENT_ID!r}, encontrado {env_id!r}"
-            )
-
-        line_break_paths = _find_disallowed_line_break_paths(payload)
-        if line_break_paths:
-            errors.append(
-                f"FAIL_CLOSED: {rel_artifact}: quebra de linha (\\n/\\r) proibida em: "
-                f"{line_break_paths[:5]}"
-            )
-
-        degenerate_hits = _find_degenerate_sha256(payload)
-        if degenerate_hits:
-            errors.append(
-                f"FAIL_CLOSED: {rel_artifact}: digest SHA-256 degenerado proibido: "
-                f"{degenerate_hits}"
-            )
-
-        validator = schema_cache[target_schema_rel]
-        validation_errs = sorted(
-            validator.iter_errors(payload), key=lambda e: list(e.absolute_path)
+        payload_errors = validate_windows11_payload_fail_closed(
+            payload,
+            schema_cache[target_schema_rel],
+            artifact_label=rel_artifact,
+            schema_label=target_schema_rel,
+            max_schema_errors=5,
         )
-        if validation_errs:
-            for err in validation_errs[:5]:
-                loc = ".".join(str(p) for p in err.absolute_path) or "<root>"
-                errors.append(
-                    f"FAIL_CLOSED: {rel_artifact} ({target_schema_rel}) em {loc}: {err.message}"
-                )
-        elif not env_id_invalid and not line_break_paths and not degenerate_hits:
+        if payload_errors:
+            errors.extend(payload_errors)
+        else:
             validated_files.append({"artifact": rel_artifact, "schema": target_schema_rel})
 
     passed = not errors
@@ -1236,7 +1378,46 @@ def run_negative_self_test_vectors(repo_root: Path) -> GateCheckResult:
         else "colisão de record_type.const entre dois schemas não foi rejeitada",
     )
 
-    # 8. Payload de bundle com quebra de linha (`\n`/`\r`) em valor/chave ou timestamp ISO-8601
+    # 8. Timestamp ISO-8601 com `\n` final deve ser rejeitado por UTC_ISO_RE (\A...\Z) e FormatChecker
+    trailing_nl_ts = "2026-12-30T10:00:00Z\n"
+    ts_regex_rejected = UTC_ISO_RE.fullmatch(trailing_nl_ts) is None
+    ts_checker_rejected = False
+    try:
+        _build_strict_format_checker().check(trailing_nl_ts, "date-time")
+    except FormatError:
+        ts_checker_rejected = True
+    _record(
+        "reject_trailing_newline_in_utc_iso_timestamp",
+        ts_regex_rejected and ts_checker_rejected,
+        "timestamp ISO-8601 com \\n final rejeitado por UTC_ISO_RE (\\A...\\Z) e FormatChecker"
+        if ts_regex_rejected and ts_checker_rejected
+        else "timestamp ISO-8601 com \\n final não foi rejeitado",
+    )
+
+    # 9. Quebras de linha (`\n` / `\r`) em chaves ou valores string devem ser rejeitadas
+    lb_key_hits = _find_disallowed_line_break_paths({"field\n": "ok"})
+    lb_val_hits = _find_disallowed_line_break_paths({"nested": ["26300.10253\n", "ok\r"]})
+    lb_payload_rejected = False
+    if "base_payload" in locals():
+        nl_oracle_payload = copy.deepcopy(base_payload)
+        nl_oracle_payload["test_case_id"] = f"{nl_oracle_payload['test_case_id']}\n"
+        nl_oracle_payload["operation_id"] = f"{nl_oracle_payload['operation_id']}\n"
+        nl_errs = validate_windows11_payload_fail_closed(
+            nl_oracle_payload,
+            oracle_schema,
+            artifact_label="self_test#oracle_trailing_nl",
+            schema_label=ORACLE_SCHEMA_REL_PATH.as_posix(),
+        )
+        lb_payload_rejected = any("quebra de linha proibida" in err for err in nl_errs)
+    _record(
+        "reject_line_breaks_in_keys_and_values",
+        bool(lb_key_hits) and bool(lb_val_hits) and lb_payload_rejected,
+        "quebras de linha (\\n/\\r) em chaves e valores rejeitadas em modo fail-closed"
+        if bool(lb_key_hits) and bool(lb_val_hits) and lb_payload_rejected
+        else "quebras de linha em chaves/valores não foram rejeitadas",
+    )
+
+    # 10. Payload de bundle com quebra de linha (`\n`/`\r`) em valor/chave ou timestamp ISO-8601
     newline_payload = {
         "host": {"build_version": "26300.10253\n"},
         "bad\rkey": "value",
@@ -1251,18 +1432,67 @@ def run_negative_self_test_vectors(repo_root: Path) -> GateCheckResult:
         else f"falha ao rejeitar quebra de linha (hits={newline_hits}, utc_rejected={utc_newline_rejected})",
     )
 
-    # 9. Digest SHA-256 degenerado com quebra de linha/whitespace final deve falhar fechado
-    degenerate_newline_payload = {
-        "ubuntu_image": {"sha256": ("0" * 64) + "\n"},
-        "dpkg_query_dump": {"dump_sha256": ("f" * 64) + "\r\n"},
-    }
-    degenerate_nl_hits = _find_degenerate_sha256(degenerate_newline_payload)
+    # 11. Digests SHA-256 degenerados com `\n`/`\r` final (`0*64\n`, `F*64\r\n`) devem ser rejeitados
+    deg_nl_hits = _find_degenerate_sha256(
+        {
+            "sha256_zero_nl": f"{'0' * 64}\n",
+            "sha256_ff_crlf": f"{'F' * 64}\r\n",
+        }
+    )
     _record(
         "reject_degenerate_sha256_with_trailing_newline",
-        len(degenerate_nl_hits) == 2,
-        "digest SHA-256 degenerado (0*64 / f*64) com quebra de linha rejeitado em modo fail-closed"
-        if len(degenerate_nl_hits) == 2
-        else f"digest SHA-256 degenerado com quebra de linha não foi rejeitado: {degenerate_nl_hits}",
+        len(deg_nl_hits) == 2,
+        "digests SHA-256 degenerados (0*64\\n e F*64\\r\\n) rejeitados em modo fail-closed"
+        if len(deg_nl_hits) == 2
+        else f"digests SHA-256 degenerados com quebra de linha não rejeitados: {deg_nl_hits}",
+    )
+
+    # 10. Separadores de linha Unicode (\u2028/\u2029) e byte NUL (\x00) devem falhar fechado
+    unicode_nul_payload = {
+        "host": {"build_version": "26300.10253\u2028"},
+        "wsl": {"distro_name": "ArkheExec\u2029"},
+        "bad\x00key": "value\x00",
+    }
+    unicode_nul_hits = _find_disallowed_line_break_paths(unicode_nul_payload)
+    _record(
+        "reject_unicode_line_separators_and_nul_in_bundle_payload",
+        len(unicode_nul_hits) == 4,
+        "caracteres \\u2028, \\u2029 e \\x00 em payload de bundle rejeitados em modo fail-closed"
+        if len(unicode_nul_hits) == 4
+        else f"falha ao rejeitar \\u2028/\\u2029/\\x00 (hits={unicode_nul_hits})",
+    )
+
+    # 11. Digest SHA-256 degenerado em caixa mista ("F"*32 + "f"*32) deve falhar fechado
+    mixed_case_degenerate = {"ubuntu_image": {"sha256": ("F" * 32) + ("f" * 32)}}
+    mixed_case_hits = _find_degenerate_sha256(mixed_case_degenerate)
+    _record(
+        "reject_mixed_case_degenerate_sha256",
+        len(mixed_case_hits) == 1,
+        "digest SHA-256 degenerado em caixa mista rejeitado em modo fail-closed"
+        if len(mixed_case_hits) == 1
+        else f"digest SHA-256 degenerado em caixa mista não foi rejeitado: {mixed_case_hits}",
+    )
+
+    # 12. Symlink em --bundle-dir (raiz ou arquivo escapando) deve falhar fechado
+    with tempfile.TemporaryDirectory(prefix="arkhe_w11_selftest_") as tmp_dir_str:
+        tmp_dir = Path(tmp_dir_str)
+        outside = tmp_dir / "outside"
+        outside.mkdir()
+        outside_json = outside / "escape.json"
+        outside_json.write_text('{"environment_id": "ARKHE-WIN11-WSL2-E1-001"}', encoding="utf-8")
+        symlink_bundle = tmp_dir / "bundle"
+        symlink_bundle.mkdir()
+        (symlink_bundle / "escape.json").symlink_to(outside_json)
+        symlink_result = validate_vm_bundle_dir(symlink_bundle, repo_root)
+        symlink_rejected = (not symlink_result.passed) and any(
+            "symlink" in err.lower() for err in symlink_result.errors
+        )
+    _record(
+        "reject_symlink_in_bundle_dir",
+        symlink_rejected,
+        "symlink escapando de --bundle-dir rejeitado em modo fail-closed"
+        if symlink_rejected
+        else "symlink em --bundle-dir não foi rejeitado",
     )
 
     passed = bool(vectors) and all(v["passed"] for v in vectors) and not errors
@@ -1377,7 +1607,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     repo_root = args.repo_root.resolve()
-    bundle_dir = args.bundle_dir.resolve() if args.bundle_dir is not None else None
+    bundle_dir = args.bundle_dir
 
     report = run_qualification_gate(
         repo_root=repo_root,

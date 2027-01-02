@@ -89,6 +89,47 @@ V02_EVIDENCE_SCHEMAS: tuple[str, ...] = (
 
 ALL_HARDWARE_CONTRACTS: tuple[str, ...] = TOP_LEVEL_HARDWARE_CONTRACTS + V02_EVIDENCE_SCHEMAS
 
+TOP_LEVEL_HARDWARE_SCHEMA_CONTRACTS: tuple[str, ...] = tuple(
+    path for path in TOP_LEVEL_HARDWARE_CONTRACTS if path.endswith(".schema.json")
+)
+
+VIOLATION_FIXED_LENGTH_BOUNDS_MISSING = "FIXED_LENGTH_BOUNDS_MISSING"
+
+# Os 17 nós de comprimento fixo em 14 contratos ARKHE-HARDWARE-* que exigem
+# minLength e maxLength exatos para eliminar bypass de trailing newline (`\n`).
+# Formato: (caminho_relativo, caminho_no_json, comprimento_exato).
+EXPECTED_FIXED_LENGTH_SCHEMA_NODES: tuple[tuple[str, tuple[str, ...], int], ...] = (
+    *(
+        (rel_path, ("$defs", "PrefixedDigest"), 71)
+        for rel_path in TOP_LEVEL_HARDWARE_SCHEMA_CONTRACTS
+    ),
+    (
+        "docs/contracts/hardware-evidence/v0.2/partner_package.schema.json",
+        ("$defs", "PrefixedDigest"),
+        71,
+    ),
+    (
+        "docs/contracts/ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1.json",
+        ("hardware_signature_envelope", "envelope_schema", "properties", "payload_digest"),
+        64,
+    ),
+    (
+        "docs/contracts/ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1.json",
+        ("hardware_signature_envelope", "envelope_schema", "properties", "public_key_hex"),
+        64,
+    ),
+    (
+        "docs/contracts/ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1.json",
+        ("hardware_signature_envelope", "envelope_schema", "properties", "signature_hex"),
+        128,
+    ),
+    (
+        "docs/contracts/hardware-evidence/v0.2/partner_package.schema.json",
+        ("$defs", "UtcTimestamp"),
+        30,
+    ),
+)
+
 ARCHITECTURE_SCHEMA_REL = "docs/contracts/ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1.schema.json"
 CALIBRATION_PROFILES_SCHEMA_REL = (
     "docs/contracts/ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1.schema.json"
@@ -303,21 +344,6 @@ VIOLATION_FC10_TAU_INCONCLUSIVE = "FC10_TAU_INCONCLUSIVE"
 VIOLATION_FC10_NON_PHYSICAL_ORIGIN = "FC10_NON_PHYSICAL_EVIDENCE_ORIGIN"
 VIOLATION_FC10_VERDICT_NOT_PASS = "FC10_VERDICT_NOT_PASS"
 VIOLATION_FC10_INVALID_METADATA = "FC10_INVALID_ARTIFACT_METADATA"
-VIOLATION_FIXED_LENGTH_PATTERN_GUARD_MISSING = "FIXED_LENGTH_PATTERN_LENGTH_GUARD_MISSING"
-
-# Padrões de comprimento fixo nos 14 contratos ARKHE-HARDWARE-* (17 campos).
-# Formato: pattern -> (comprimento_exato, amostra_canônica_válida).
-FIXED_LENGTH_PATTERN_SPECS: dict[str, tuple[int, str]] = {
-    "^(sha256|blake3):[0-9a-f]{64}$": (71, "sha256:" + ("a" * 64)),
-    "^[0-9a-f]{64}$": (64, "a" * 64),
-    "^[0-9a-f]{128}$": (128, "a" * 128),
-    (
-        r"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])"
-        r"T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\.[0-9]{9}Z$"
-    ): (30, "2027-01-02T12:34:56.123456789Z"),
-}
-EXPECTED_FIXED_LENGTH_PATTERN_FIELDS_COUNT = 17
-EXPECTED_FIXED_LENGTH_PATTERN_CONTRACTS_COUNT = 14
 
 
 class EvidenceOrigin(str, Enum):
@@ -1905,109 +1931,57 @@ def evaluate_hardware_evidence_promotion(
     )
 
 
-def _collect_fixed_length_pattern_nodes(
-    node: Any,
-    prefix: str = "$",
-) -> list[tuple[str, str, dict[str, Any]]]:
-    findings: list[tuple[str, str, dict[str, Any]]] = []
-    if isinstance(node, dict):
-        pattern = node.get("pattern")
-        if (
-            node.get("type") == "string"
-            and isinstance(pattern, str)
-            and pattern in FIXED_LENGTH_PATTERN_SPECS
-        ):
-            findings.append((prefix, pattern, node))
-        for key, value in node.items():
-            findings.extend(_collect_fixed_length_pattern_nodes(value, f"{prefix}.{key}"))
-    elif isinstance(node, list):
-        for idx, item in enumerate(node):
-            findings.extend(_collect_fixed_length_pattern_nodes(item, f"{prefix}[{idx}]"))
-    return findings
+def _resolve_json_node(doc: dict[str, Any], node_path: tuple[str, ...]) -> Any:
+    current: Any = doc
+    for key in node_path:
+        if not isinstance(current, dict) or key not in current:
+            return None
+        current = current[key]
+    return current
 
 
-def _check_fixed_length_pattern_guards(
+def _is_exact_int(value: Any, expected: int) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value == expected
+
+
+def _check_fixed_length_bounds(
     docs: dict[str, dict[str, Any]],
     violations: list[Violation],
 ) -> None:
-    """Exige `minLength`/`maxLength` exatos nos 17 campos de comprimento fixo (14 contratos).
-
-    Bloqueia o bypass de `\\n` final em validadores baseados em `re.search` (Python
-    `jsonschema.Draft202012Validator`), onde a âncora `$` casa antes de `\\n` final.
-    """
-    matched_fields = 0
-    matched_contracts: set[str] = set()
-
-    for rel_path in ALL_HARDWARE_CONTRACTS:
+    """Exige `minLength` e `maxLength` exatos nos 17 nós de comprimento fixo (fail-closed)."""
+    for rel_path, node_path, expected_len in EXPECTED_FIXED_LENGTH_SCHEMA_NODES:
         doc = docs.get(rel_path)
         if doc is None:
             continue
-        nodes = _collect_fixed_length_pattern_nodes(doc)
-        if not nodes:
-            continue
-        matched_contracts.add(rel_path)
-        for field_path, pattern, field_schema in nodes:
-            matched_fields += 1
-            expected_len, valid_sample = FIXED_LENGTH_PATTERN_SPECS[pattern]
-            min_len = field_schema.get("minLength")
-            max_len = field_schema.get("maxLength")
-            min_ok = type(min_len) is int and min_len == expected_len
-            max_ok = type(max_len) is int and max_len == expected_len
-            if not (min_ok and max_ok):
-                violations.append(
-                    Violation(
-                        code=VIOLATION_FIXED_LENGTH_PATTERN_GUARD_MISSING,
-                        path=f"{rel_path}#{field_path}",
-                        message=(
-                            f"Campo de comprimento fixo ({pattern!r}) deve declarar "
-                            f"minLength={expected_len} e maxLength={expected_len} "
-                            f"(encontrado minLength={min_len!r}, maxLength={max_len!r})."
-                        ),
-                    )
+        pointer = "/".join(node_path)
+        node = _resolve_json_node(doc, node_path)
+        if not isinstance(node, dict):
+            violations.append(
+                Violation(
+                    code=VIOLATION_FIXED_LENGTH_BOUNDS_MISSING,
+                    path=f"{rel_path}#/{pointer}",
+                    message=(
+                        f"Nó de comprimento fixo ausente ou inválido em {pointer}; "
+                        f"esperado objeto com minLength={expected_len} e maxLength={expected_len}."
+                    ),
                 )
-                continue
-
-            if HAS_JSONSCHEMA and Draft202012Validator is not None:
-                validator = Draft202012Validator(field_schema)
-                if not validator.is_valid(valid_sample):
-                    violations.append(
-                        Violation(
-                            code=VIOLATION_FIXED_LENGTH_PATTERN_GUARD_MISSING,
-                            path=f"{rel_path}#{field_path}",
-                            message=(
-                                f"Draft202012Validator rejeitou amostra canônica válida "
-                                f"de comprimento {expected_len} para {pattern!r}."
-                            ),
-                        )
-                    )
-                if validator.is_valid(valid_sample + "\n"):
-                    violations.append(
-                        Violation(
-                            code=VIOLATION_FIXED_LENGTH_PATTERN_GUARD_MISSING,
-                            path=f"{rel_path}#{field_path}",
-                            message=(
-                                f"Draft202012Validator aceitou '\\n' final em campo de "
-                                f"comprimento fixo ({pattern!r})."
-                            ),
-                        )
-                    )
-
-    if len(docs) == len(ALL_HARDWARE_CONTRACTS) and (
-        matched_fields != EXPECTED_FIXED_LENGTH_PATTERN_FIELDS_COUNT
-        or len(matched_contracts) != EXPECTED_FIXED_LENGTH_PATTERN_CONTRACTS_COUNT
-    ):
-        violations.append(
-            Violation(
-                code=VIOLATION_FIXED_LENGTH_PATTERN_GUARD_MISSING,
-                path="docs/contracts",
-                message=(
-                    f"Inventário de campos de comprimento fixo divergente "
-                    f"(esperado={EXPECTED_FIXED_LENGTH_PATTERN_FIELDS_COUNT} campos em "
-                    f"{EXPECTED_FIXED_LENGTH_PATTERN_CONTRACTS_COUNT} contratos; "
-                    f"encontrado={matched_fields} campos em {len(matched_contracts)} contratos)."
-                ),
             )
-        )
+            continue
+
+        min_len = node.get("minLength")
+        max_len = node.get("maxLength")
+        if not (_is_exact_int(min_len, expected_len) and _is_exact_int(max_len, expected_len)):
+            violations.append(
+                Violation(
+                    code=VIOLATION_FIXED_LENGTH_BOUNDS_MISSING,
+                    path=f"{rel_path}#/{pointer}",
+                    message=(
+                        f"Limites de comprimento fixo inválidos ou ausentes em {pointer}: "
+                        f"esperado minLength={expected_len} e maxLength={expected_len}, "
+                        f"encontrado minLength={min_len!r}, maxLength={max_len!r}."
+                    ),
+                )
+            )
 
 
 def verify_hardware_contracts(repo_root: Path) -> VerificationReport:
@@ -2020,7 +1994,7 @@ def verify_hardware_contracts(repo_root: Path) -> VerificationReport:
     _check_sectoral_h4_gates(docs, violations)
     _check_v02_canonicalization_and_floats(docs, violations)
     _check_pqc_transition_policy_binding(docs, violations)
-    _check_fixed_length_pattern_guards(docs, violations)
+    _check_fixed_length_bounds(docs, violations)
 
     passed = len(violations) == 0
     return VerificationReport(
@@ -2215,27 +2189,37 @@ def _build_self_test_mutations() -> list[tuple[str, str, Callable[[Path], None]]
 
         _mutate_json(root / CALIBRATION_PROFILES_SCHEMA_REL, mutate)
 
-    def remove_fixed_length_guard_prefixed_digest(root: Path) -> None:
+    def remove_max_length_prefixed_digest(root: Path) -> None:
         def mutate(doc: dict[str, Any]) -> None:
             doc["$defs"]["PrefixedDigest"].pop("maxLength", None)
 
         _mutate_json(root / ARCHITECTURE_SCHEMA_REL, mutate)
 
-    def remove_fixed_length_guard_c14n_signature_hex(root: Path) -> None:
+    def remove_max_length_c14n_signature_hex(root: Path) -> None:
         def mutate(doc: dict[str, Any]) -> None:
-            sig_prop = doc["hardware_signature_envelope"]["envelope_schema"]["properties"][
+            doc["hardware_signature_envelope"]["envelope_schema"]["properties"][
                 "signature_hex"
-            ]
-            sig_prop.pop("minLength", None)
-            sig_prop.pop("maxLength", None)
+            ].pop("maxLength", None)
 
         _mutate_json(root / CANONICALIZATION_PROFILE_REL, mutate)
 
-    def remove_fixed_length_guard_partner_utc_timestamp(root: Path) -> None:
+    def remove_max_length_partner_utc_timestamp(root: Path) -> None:
         def mutate(doc: dict[str, Any]) -> None:
             doc["$defs"]["UtcTimestamp"].pop("maxLength", None)
 
         _mutate_json(root / PARTNER_PACKAGE_SCHEMA_REL, mutate)
+
+    def inject_non_finite_nan_json(root: Path) -> None:
+        (root / CANONICALIZATION_PROFILE_REL).write_text(
+            '{"_f01_nan_probe": NaN}\n',
+            encoding="utf-8",
+        )
+
+    def inject_nfc_key_collision_json(root: Path) -> None:
+        (root / CANONICALIZATION_PROFILE_REL).write_text(
+            r'{"caf\u00e9": 1, "cafe\u0301": 2}' + "\n",
+            encoding="utf-8",
+        )
 
     return [
         ("missing_normative_lock", "NORMATIVE_STATUS_LOCK_MISSING", remove_normative_lock),
@@ -2322,19 +2306,29 @@ def _build_self_test_mutations() -> list[tuple[str, str, Callable[[Path], None]]
             drift_agora_2026_reference,
         ),
         (
-            "missing_fixed_length_guard_prefixed_digest",
-            VIOLATION_FIXED_LENGTH_PATTERN_GUARD_MISSING,
-            remove_fixed_length_guard_prefixed_digest,
+            "fixed_length_bounds_missing_prefixed_digest_max_length",
+            VIOLATION_FIXED_LENGTH_BOUNDS_MISSING,
+            remove_max_length_prefixed_digest,
         ),
         (
-            "missing_fixed_length_guard_c14n_signature_hex",
-            VIOLATION_FIXED_LENGTH_PATTERN_GUARD_MISSING,
-            remove_fixed_length_guard_c14n_signature_hex,
+            "fixed_length_bounds_missing_c14n_signature_hex_max_length",
+            VIOLATION_FIXED_LENGTH_BOUNDS_MISSING,
+            remove_max_length_c14n_signature_hex,
         ),
         (
-            "missing_fixed_length_guard_partner_utc_timestamp",
-            VIOLATION_FIXED_LENGTH_PATTERN_GUARD_MISSING,
-            remove_fixed_length_guard_partner_utc_timestamp,
+            "fixed_length_bounds_missing_partner_utc_timestamp_max_length",
+            VIOLATION_FIXED_LENGTH_BOUNDS_MISSING,
+            remove_max_length_partner_utc_timestamp,
+        ),
+        (
+            "strict_json_f01_non_finite_nan",
+            "INVALID_JSON_DOCUMENT",
+            inject_non_finite_nan_json,
+        ),
+        (
+            "strict_json_f01_nfc_key_collision",
+            "INVALID_JSON_DOCUMENT",
+            inject_nfc_key_collision_json,
         ),
     ]
 

@@ -273,7 +273,40 @@ def test_scenario_c_bench_arming_with_props_installed_is_fail_closed() -> None:
     assert blocked.stage == harness_mod.WatchdogStage.ACTIVE_CUTOFF
     assert blocked.reason == harness_mod.FailsafeReason.BENCH_PROPS_INSTALLED
 
-    # Com hélices removidas em bancada, o teste de failsafe pode armar normalmente
+    # Sem ciclo explícito de desarme (arm_request=False), remover hélices com arm_request=True
+    # contínuo ainda mantém o harness fail-closed.
+    still_blocked = harness.step(
+        harness_mod.StepInput(
+            arm_request=True,
+            throttle_cmd=0.15,
+            cell_voltage_v=4.15,
+            heartbeat_ok=True,
+            bench_mode=True,
+            props_installed=False,
+        )
+    )
+    assert still_blocked.fail_closed is True
+    assert still_blocked.arming_state == harness_mod.ArmingState.DISARMED
+    assert still_blocked.thrust_output == 0.0
+    assert still_blocked.stage == harness_mod.WatchdogStage.ACTIVE_CUTOFF
+    assert still_blocked.reason == harness_mod.FailsafeReason.BENCH_PROPS_INSTALLED
+
+    # Ciclo explícito de desarme (arm_request=False) com heartbeat válido libera re-armamento.
+    disarm_cycle = harness.step(
+        harness_mod.StepInput(
+            arm_request=False,
+            throttle_cmd=0.0,
+            cell_voltage_v=4.15,
+            heartbeat_ok=True,
+            bench_mode=True,
+            props_installed=False,
+        )
+    )
+    assert disarm_cycle.fail_closed is False
+    assert disarm_cycle.arming_state == harness_mod.ArmingState.DISARMED
+    assert disarm_cycle.thrust_output == 0.0
+
+    # Com hélices removidas em bancada e após ciclo de desarme, o teste de failsafe pode armar
     bench_safe = harness.step(
         harness_mod.StepInput(
             arm_request=True,
@@ -551,3 +584,197 @@ def test_open_source_stack_manifest_rejects_missing_repo_or_protocol_mismatch() 
             repo["recommended_version"] = "2.5.x"
     with pytest.raises(ValueError, match="incompatível com prefixo"):
         harness_mod.validate_open_source_stack(bad_version)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "expected_field"),
+    [
+        (
+            {
+                "landing_alert_cell_v": float("nan"),
+                "rearm_lockout_cell_v": float("nan"),
+                "sag_coeff_v": float("nan"),
+            },
+            "landing_alert_cell_v",
+        ),
+        (
+            {"landing_alert_cell_v": float("inf"), "rearm_lockout_cell_v": 3.0, "sag_coeff_v": 0.2},
+            "landing_alert_cell_v",
+        ),
+        (
+            {
+                "landing_alert_cell_v": 3.5,
+                "rearm_lockout_cell_v": float("-inf"),
+                "sag_coeff_v": 0.2,
+            },
+            "rearm_lockout_cell_v",
+        ),
+        (
+            {"landing_alert_cell_v": 3.5, "rearm_lockout_cell_v": 3.0, "sag_coeff_v": float("inf")},
+            "sag_coeff_v",
+        ),
+        (
+            {"landing_alert_cell_v": True, "rearm_lockout_cell_v": 3.0, "sag_coeff_v": 0.25},
+            "landing_alert_cell_v",
+        ),
+        (
+            {"landing_alert_cell_v": 3.5, "rearm_lockout_cell_v": True, "sag_coeff_v": 0.25},
+            "rearm_lockout_cell_v",
+        ),
+        (
+            {"landing_alert_cell_v": 3.5, "rearm_lockout_cell_v": 3.0, "sag_coeff_v": False},
+            "sag_coeff_v",
+        ),
+    ],
+)
+def test_battery_policy_rejects_non_finite_and_bool_values(
+    kwargs: dict[str, object],
+    expected_field: str,
+) -> None:
+    """Testes negativos: BatteryPolicy deve rejeitar NaN, +/-Inf e bool de forma fail-closed."""
+    with pytest.raises(ValueError, match=expected_field):
+        harness_mod.BatteryPolicy(**kwargs)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "expected_field"),
+    [
+        ({"supervision_period_ms": True}, "supervision_period_ms"),
+        ({"supervision_period_ms": False}, "supervision_period_ms"),
+        ({"supervision_period_ms": 10.0}, "supervision_period_ms"),
+        ({"active_cutoff_deadline_ms": True}, "active_cutoff_deadline_ms"),
+        ({"active_cutoff_deadline_ms": 500.0}, "active_cutoff_deadline_ms"),
+        ({"certified_deenergize_deadline_ms": True}, "certified_deenergize_deadline_ms"),
+        ({"certified_deenergize_deadline_ms": 2000.0}, "certified_deenergize_deadline_ms"),
+    ],
+)
+def test_watchdog_contract_rejects_bool_and_non_int_values(
+    kwargs: dict[str, object],
+    expected_field: str,
+) -> None:
+    """Testes negativos: FailsafeWatchdogContract exige int estrito (rejeita bool e float)."""
+    with pytest.raises(ValueError, match=expected_field):
+        harness_mod.FailsafeWatchdogContract(**kwargs)
+
+
+@pytest.mark.parametrize("bad_dt", [True, False, 10.0])
+def test_step_input_dt_ms_rejects_bool_and_non_int(bad_dt: object) -> None:
+    """Testes negativos: StepInput.dt_ms deve rejeitar bool e float em _validate_step_input()."""
+    harness = harness_mod.MultirotorFailsafeHarness(
+        watchdog_contract=harness_mod.FailsafeWatchdogContract(supervision_period_ms=1)
+        if bad_dt is True
+        else harness_mod.FailsafeWatchdogContract()
+    )
+    with pytest.raises(ValueError, match="dt_ms"):
+        harness.step(harness_mod.StepInput(dt_ms=bad_dt))  # type: ignore[arg-type]
+
+
+def test_active_cutoff_requires_disarm_cycle_after_heartbeat_recovery_at_510ms() -> None:
+    """Após ACTIVE_CUTOFF (500 ms), retorno de heartbeat em 510 ms exige arm_request=False."""
+    harness = harness_mod.MultirotorFailsafeHarness()
+
+    # 1. Arma nominalmente em t=10 ms
+    armed = harness.step(
+        harness_mod.StepInput(
+            dt_ms=10,
+            arm_request=True,
+            throttle_cmd=0.55,
+            cell_voltage_v=4.05,
+            heartbeat_ok=True,
+        )
+    )
+    assert armed.arming_state == harness_mod.ArmingState.ARMED
+    assert armed.thrust_output == pytest.approx(0.55)
+
+    # 2. Perda de enlace RC por 500 ms (50 passos) -> entra em ACTIVE_CUTOFF
+    loss_outputs = harness_mod.run_simulation(
+        harness,
+        [
+            harness_mod.StepInput(
+                dt_ms=10,
+                arm_request=True,
+                throttle_cmd=0.55,
+                cell_voltage_v=4.05,
+                heartbeat_ok=False,
+            )
+            for _ in range(50)
+        ],
+    )
+    cutoff = loss_outputs[-1]
+    assert cutoff.time_since_heartbeat_ms == 500
+    assert cutoff.stage == harness_mod.WatchdogStage.ACTIVE_CUTOFF
+    assert cutoff.arming_state == harness_mod.ArmingState.DISARMED
+    assert cutoff.fail_closed is True
+    assert cutoff.thrust_output == 0.0
+    assert cutoff.reason == harness_mod.FailsafeReason.RC_LOSS
+
+    # 3. Retorno do heartbeat aos 510 ms com arm_request=True contínuo: sem re-armamento espontâneo
+    at_510ms = harness.step(
+        harness_mod.StepInput(
+            dt_ms=10,
+            arm_request=True,
+            throttle_cmd=0.55,
+            cell_voltage_v=4.05,
+            heartbeat_ok=True,
+        )
+    )
+    assert at_510ms.time_since_heartbeat_ms == 0
+    assert at_510ms.stage == harness_mod.WatchdogStage.ACTIVE_CUTOFF
+    assert at_510ms.arming_state == harness_mod.ArmingState.DISARMED
+    assert at_510ms.fail_closed is True
+    assert at_510ms.thrust_output == 0.0
+    assert at_510ms.reason == harness_mod.FailsafeReason.RC_LOSS
+
+    # 4. Passo com arm_request=False mas heartbeat_ok=False não libera re-armamento
+    disarm_no_hb = harness.step(
+        harness_mod.StepInput(
+            dt_ms=10,
+            arm_request=False,
+            throttle_cmd=0.0,
+            cell_voltage_v=4.05,
+            heartbeat_ok=False,
+        )
+    )
+    assert disarm_no_hb.arming_state == harness_mod.ArmingState.DISARMED
+    assert disarm_no_hb.thrust_output == 0.0
+
+    still_blocked = harness.step(
+        harness_mod.StepInput(
+            dt_ms=10,
+            arm_request=True,
+            throttle_cmd=0.55,
+            cell_voltage_v=4.05,
+            heartbeat_ok=True,
+        )
+    )
+    assert still_blocked.arming_state == harness_mod.ArmingState.DISARMED
+    assert still_blocked.fail_closed is True
+    assert still_blocked.thrust_output == 0.0
+
+    # 5. Ciclo explícito de desarme com arm_request=False e heartbeat_ok=True libera novo armamento
+    disarm_ok = harness.step(
+        harness_mod.StepInput(
+            dt_ms=10,
+            arm_request=False,
+            throttle_cmd=0.0,
+            cell_voltage_v=4.05,
+            heartbeat_ok=True,
+        )
+    )
+    assert disarm_ok.arming_state == harness_mod.ArmingState.DISARMED
+    assert disarm_ok.fail_closed is False
+    assert disarm_ok.thrust_output == 0.0
+
+    rearmed = harness.step(
+        harness_mod.StepInput(
+            dt_ms=10,
+            arm_request=True,
+            throttle_cmd=0.45,
+            cell_voltage_v=4.05,
+            heartbeat_ok=True,
+        )
+    )
+    assert rearmed.arming_state == harness_mod.ArmingState.ARMED
+    assert rearmed.fail_closed is False
+    assert rearmed.thrust_output == pytest.approx(0.45)
+    assert rearmed.reason == harness_mod.FailsafeReason.NONE

@@ -340,3 +340,43 @@ def test_qgen_data_governance_fails_closed_when_jsonschema_missing(
         pytest.fail(
             f"esperado pytest.fail.Exception (fail-closed), obtido {type(negative_exc.value).__name__}"
         )
+
+
+@pytest.mark.parametrize("suffix", ["\n", "\r\n"])
+@pytest.mark.parametrize(
+    ("label", "mutator"),
+    [
+        (
+            "dataset_digest_sha256",
+            lambda p, s: p.__setitem__("dataset_digest", "sha256:" + "a" * 64 + s),
+        ),
+        (
+            "dataset_digest_blake3",
+            lambda p, s: p.__setitem__("dataset_digest", "blake3:" + "b" * 64 + s),
+        ),
+        (
+            "evaluated_at_utc",
+            lambda p, s: p.__setitem__("evaluated_at_utc", "2026-12-30T10:00:00Z" + s),
+        ),
+    ],
+)
+def test_qgen_data_governance_schema_rejects_trailing_newlines(
+    label: str,
+    mutator: Any,
+    suffix: str,
+) -> None:
+    """Rejeita \\n e \\r\\n finais diretamente em Draft202012Validator sem format_checker."""
+    try:
+        from jsonschema import Draft202012Validator
+    except ImportError:
+        pytest.fail("FAIL_CLOSED: dependência obrigatória jsonschema==4.23.0 ausente")
+
+    schema = json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema)
+
+    payload = copy.deepcopy(_valid_data_governance_payload())
+    mutator(payload, suffix)
+    errors = list(validator.iter_errors(payload))
+    if not errors:
+        pytest.fail(f"FAIL_CLOSED: bypass por quebra de linha final ({suffix!r}) aceito em {label}")

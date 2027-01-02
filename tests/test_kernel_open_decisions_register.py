@@ -2049,3 +2049,37 @@ def test_kernel_decisions_gate_rejects_trailing_newline_and_control_chars_fail_c
         raise AssertionError(
             f"record_digest com {suffix!r} deve falhar com SCHEMA_VALIDATION_FAILED"
         )
+
+
+@pytest.mark.parametrize(
+    ("case_name", "raw_payload", "expected_code"),
+    [
+        ("nfc_collision", r'{"caf\u00e9": 1, "cafe\u0301": 2}', "JSON_NFC_KEY_COLLISION"),
+        ("ieee754_overflow", '{"a": 1e309}', "JSON_NON_FINITE"),
+        ("utf8_surrogate", r'{"a": "\ud800"}', "JSON_UTF8_SURROGATE"),
+    ],
+)
+def test_kernel_decisions_gate_rejects_strict_json_f01_violations_fail_closed(
+    tmp_path: Path,
+    case_name: str,
+    raw_payload: str,
+    expected_code: str,
+) -> None:
+    """Teste consumidor fail-closed AACA/F0.1 sob python3 -O: NFC, 1e309 e surrogate UTF-8."""
+    import sys
+
+    scripts_dir = str(REPO_ROOT / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import verify_kernel_decisions_gate as kd_gate
+
+    with pytest.raises(kd_gate.KernelDecisionsGateError) as exc_info:
+        kd_gate.loads_strict_json_object(raw_payload, f"memory:{case_name}")
+    assert exc_info.value.code == expected_code
+
+    bad_file = tmp_path / f"{case_name}.json"
+    bad_file.write_text(raw_payload, encoding="utf-8")
+    proc_bad, payload = _run_decisions_gate_cli("--record", str(bad_file))
+    assert proc_bad.returncode == 1
+    assert payload["passed"] is False
+    assert expected_code in {item["code"] for item in payload["violations"]}

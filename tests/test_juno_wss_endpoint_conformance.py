@@ -2649,7 +2649,7 @@ def test_ast_guard_forbids_bare_json_loads_and_json_dumps_without_allow_nan_fals
         f"FAIL_CLOSED: json.loads proibido fora de loads_strict_json_object "
         f"(encontrado em {enclosing_fn!r} linha {lineno})."
     )
-    for required_kw in ("object_pairs_hook", "parse_constant"):
+    for required_kw in ("object_pairs_hook", "parse_constant", "parse_float"):
         assert required_kw in loads_kwargs, (
             f"FAIL_CLOSED: json.loads na linha {lineno} deve declarar {required_kw}=... explicitamente."
         )
@@ -2784,3 +2784,55 @@ def test_run_self_test_rejects_non_strict_registry_json(
         run_self_test(registry_path=registry_file)
     assert exc_info.value.invariant_id == "WSS-I07"
     assert exc_info.value.error_code == expected_error_code
+
+
+@pytest.mark.parametrize(
+    ("case_name", "raw_payload", "expected_code"),
+    [
+        (
+            "nfc_collision",
+            r'{"caf\u00e9": 1, "cafe\u0301": 2}',
+            "ERR_JSON_UNICODE_NFC_KEY_COLLISION",
+        ),
+        ("ieee754_overflow", '{"a": 1e309}', "ERR_JSON_NON_FINITE_CONSTANT"),
+        ("utf8_surrogate", r'{"a": "\ud800"}', "ERR_JSON_UTF8_SURROGATE"),
+    ],
+)
+def test_strict_json_f01_rejects_nfc_overflow_and_surrogates_fail_closed(
+    tmp_path: Path,
+    case_name: str,
+    raw_payload: str,
+    expected_code: str,
+) -> None:
+    """Teste consumidor fail-closed AACA/F0.1 sob python3 -O: NFC, 1e309 e surrogate UTF-8."""
+    with pytest.raises(LayerCRejectionError) as exc_default:
+        loads_strict_json_object(
+            raw_payload,
+            invariant_id="WSS-INT-I01",
+            source_label=f"memory:{case_name}",
+        )
+    assert exc_default.value.invariant_id == "WSS-INT-I01"
+    assert exc_default.value.error_code == expected_code
+
+    with pytest.raises(LayerCRejectionError) as exc_custom:
+        loads_strict_json_object(
+            raw_payload,
+            invariant_id="WSS-INT-I01",
+            source_label=f"memory:{case_name}",
+            error_code="ERR_TEST_F01_OVERRIDE",
+        )
+    assert exc_custom.value.error_code == "ERR_TEST_F01_OVERRIDE"
+
+    bad_vectors = tmp_path / f"vectors-{case_name}.json"
+    bad_vectors.write_text(raw_payload, encoding="utf-8")
+    with pytest.raises(LayerCRejectionError) as exc_vec:
+        load_canonical_aos_cp_vectors(vectors_path=bad_vectors)
+    assert exc_vec.value.invariant_id == "WSS-INT-I01"
+    assert exc_vec.value.error_code == expected_code
+
+    bad_registry = tmp_path / f"registry-{case_name}.json"
+    bad_registry.write_text(raw_payload, encoding="utf-8")
+    with pytest.raises(LayerCRejectionError) as exc_reg:
+        run_self_test(registry_path=bad_registry)
+    assert exc_reg.value.invariant_id == "WSS-I07"
+    assert exc_reg.value.error_code == expected_code

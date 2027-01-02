@@ -21,8 +21,10 @@ garantindo:
 from __future__ import annotations
 
 import copy
+import importlib.util
 import json
 import re
+import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -188,6 +190,31 @@ def _build_def_validator(schema: dict[str, Any], def_name: str) -> Draft202012Va
     }
     Draft202012Validator.check_schema(sub_schema)
     return Draft202012Validator(sub_schema, format_checker=_build_format_checker())
+
+
+def _validate_payload_fail_closed(
+    payload: dict[str, Any],
+    schema_or_validator: dict[str, Any] | Draft202012Validator,
+    *,
+    artifact_label: str = "e1_manifests_fixture",
+) -> list[str]:
+    """Carrega e invoca `validate_windows11_payload_fail_closed` como camada de entrada estrita."""
+    module_name = "verify_windows11_qualification_gate"
+    module = sys.modules.get(module_name)
+    if module is None:
+        script_path = REPO_ROOT / "scripts/verify_windows11_qualification_gate.py"
+        spec = importlib.util.spec_from_file_location(module_name, script_path)
+        if spec is None or spec.loader is None:
+            raise ImportError(f"FAIL_CLOSED: não foi possível carregar {script_path.as_posix()}")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        spec.loader.exec_module(module)
+    return module.validate_windows11_payload_fail_closed(
+        payload,
+        schema_or_validator,
+        artifact_label=artifact_label,
+        schema_label=SCHEMA_REL_PATH.as_posix(),
+    )
 
 
 def _sample_e1g_entry(
@@ -489,10 +516,10 @@ def test_schema_draft202012_and_catalog_parity_fail_closed() -> None:
     """Teste consumidor principal: valida Draft 2020-12 e paridade 1:1 dos 13 e 20 campos."""
     schema = validate_windows11_e1_manifests_schema_parity(REPO_ROOT)
     root_validator = Draft202012Validator(schema, format_checker=_build_format_checker())
-    root_validator.validate(_sample_e1g_entry())
-    root_validator.validate(_sample_e1g_collection())
-    root_validator.validate(_sample_e1x_host_to_guest_manifest())
-    root_validator.validate(_sample_e1x_guest_to_host_manifest())
+    assert _validate_payload_fail_closed(_sample_e1g_entry(), root_validator) == []
+    assert _validate_payload_fail_closed(_sample_e1g_collection(), root_validator) == []
+    assert _validate_payload_fail_closed(_sample_e1x_host_to_guest_manifest(), root_validator) == []
+    assert _validate_payload_fail_closed(_sample_e1x_guest_to_host_manifest(), root_validator) == []
 
 
 @pytest.mark.parametrize(
@@ -833,3 +860,31 @@ def test_e1x_rejects_invalid_canonical_artifact_name(bad_name: str) -> None:
     payload["artifact_name_canonical"] = bad_name
     with pytest.raises(ValidationError):
         validator.validate(payload)
+
+
+def test_fail_closed_layer_rejects_line_breaks_and_degenerate_sha256_with_trailing_newline() -> (
+    None
+):
+    """Camada fail-closed rejeita `\\n`/`\\r` em chaves/valores e digests degenerados com `\\n`."""
+    _, schema = _load_strict_schema(REPO_ROOT)
+    root_validator = Draft202012Validator(schema, format_checker=_build_format_checker())
+
+    bad_e1x = _sample_e1x_host_to_guest_manifest()
+    bad_e1x["artifact_name_canonical"] = f"{bad_e1x['artifact_name_canonical']}\n"
+    bad_e1x["created_at_utc"] = f"{bad_e1x['created_at_utc']}\n"
+    bad_e1x["declared_sha256"] = f"{'0' * 64}\n"
+    e1x_errs = _validate_payload_fail_closed(bad_e1x, root_validator)
+    assert any("quebra de linha proibida" in err for err in e1x_errs)
+    assert any("digest SHA-256 degenerado proibido" in err for err in e1x_errs)
+
+    bad_e1g = _sample_e1g_entry()
+    bad_e1g["binary_id"] = f"{bad_e1g['binary_id']}\r"
+    bad_e1g["sha256_digest"] = f"{'f' * 64}\n"
+    e1g_errs = _validate_payload_fail_closed(bad_e1g, root_validator)
+    assert any("quebra de linha proibida" in err for err in e1g_errs)
+    assert any("digest SHA-256 degenerado proibido" in err for err in e1g_errs)
+
+    bad_key_e1x = _sample_e1x_host_to_guest_manifest()
+    bad_key_e1x["key\n"] = "forbidden"
+    key_errs = _validate_payload_fail_closed(bad_key_e1x, root_validator)
+    assert any("quebra de linha proibida" in err for err in key_errs)

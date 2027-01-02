@@ -86,9 +86,7 @@ ARCHITECTURE_SCHEMA_REL = "docs/contracts/ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1.sc
 CALIBRATION_PROFILES_SCHEMA_REL = (
     "docs/contracts/ARKHE-HARDWARE-CALIBRATION-DOMAIN-PROFILES-v0.1.schema.json"
 )
-DOMAINS_MATURITY_SCHEMA_REL = (
-    "docs/contracts/ARKHE-HARDWARE-RD-DOMAINS-MATURITY-v0.1.schema.json"
-)
+DOMAINS_MATURITY_SCHEMA_REL = "docs/contracts/ARKHE-HARDWARE-RD-DOMAINS-MATURITY-v0.1.schema.json"
 CANONICALIZATION_PROFILE_REL = "docs/contracts/ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1.json"
 PARTNER_PACKAGE_SCHEMA_REL = "docs/contracts/hardware-evidence/v0.2/partner_package.schema.json"
 INGESTION_RECEIPT_SCHEMA_REL = "docs/contracts/hardware-evidence/v0.2/ingestion-receipt.schema.json"
@@ -1025,15 +1023,9 @@ def _check_sectoral_h4_gates(
         if isinstance(mat_defs, dict) and isinstance(mat_defs.get("SectoralH4GateId"), dict)
         else None
     )
-    gate_obj = (
-        mat_defs.get("SectoralH4QualificationGate")
-        if isinstance(mat_defs, dict)
-        else None
-    )
+    gate_obj = mat_defs.get("SectoralH4QualificationGate") if isinstance(mat_defs, dict) else None
     sim_const = (
-        gate_obj.get("properties", {})
-        .get("simulation_or_bench_only_counts_as_h4", {})
-        .get("const")
+        gate_obj.get("properties", {}).get("simulation_or_bench_only_counts_as_h4", {}).get("const")
         if isinstance(gate_obj, dict)
         else None
     )

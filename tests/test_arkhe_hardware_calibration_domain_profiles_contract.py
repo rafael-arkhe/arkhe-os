@@ -121,7 +121,11 @@ NEW_EXTRAPOLATION_RISK_CLASSES: tuple[tuple[str, str, str], ...] = (
     ("MV_CABLE_SPLICE_BENCH_ONLY_WITHOUT_FIELD_QUALIFICATION", "H04", "H3_LAB_PROTOTYPE"),
     ("ADVANCED_PACKAGING_SIM_OR_BENCH_WITHOUT_THERMAL_RELIABILITY_QUAL", "H01", "H3_LAB_PROTOTYPE"),
     ("NEXTGEN_BATTERY_COIN_CELL_WITHOUT_CALORIMETRY_AND_SAFETY_QUAL", "H02", "H3_LAB_PROTOTYPE"),
-    ("SIC_GAN_IGBT_800VDC_SIM_OR_BENCH_WITHOUT_HIPOT_AND_SWITCHING_QUAL", "H04", "H3_LAB_PROTOTYPE"),
+    (
+        "SIC_GAN_IGBT_800VDC_SIM_OR_BENCH_WITHOUT_HIPOT_AND_SWITCHING_QUAL",
+        "H04",
+        "H3_LAB_PROTOTYPE",
+    ),
     ("SPACE_RADHARD_TVAC_SIM_OR_AMBIENT_BENCH_WITHOUT_BEAM_TVAC_QUAL", "H01", "H3_LAB_PROTOTYPE"),
 )
 
@@ -1311,4 +1315,3 @@ def test_rejects_sedlakova_agora_sensors2027_and_four_sectoral_gates_h4_h6_promo
                 bool(_validate_record(schema, bad_ctrl)),
                 f"FAIL_CLOSED: {domain_id} deve rejeitar {required_control}=False ({gate_id})",
             )
-

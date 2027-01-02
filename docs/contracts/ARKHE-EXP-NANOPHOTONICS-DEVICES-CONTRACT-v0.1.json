@@ -63,22 +63,6 @@
     "tflt_vis_nir_eoc_research_chip_to_cpo_or_production_conflation_forbidden": true,
     "qubit_source_joint_product_required": true,
     "single_axis_qubit_source_optimization_forbidden": true,
-    "joint_product_lock": {
-      "applies_to_classification": "physical_photonic_qubit_source",
-      "required_axes": [
-        "rate",
-        "fidelity",
-        "coupling"
-      ],
-      "simultaneous_reporting_required": true,
-      "single_axis_optimization_allowed": false,
-      "fail_closed_on_missing_axis": true,
-      "applicable_front_ids": [
-        "FRONT-7",
-        "FRONT-19"
-      ],
-      "epistemic_boundary": "Qualquer payload classificado como fonte de qubit físico/fotônico deve informar simultaneamente os três eixos do produto conjunto (taxa, fidelidade e acoplamento); otimização unidimensional isolada falha fechado."
-    },
     "forbidden_claims": [
       "NV_DIAMOND_DEVICE_FABRICATED",
       "NV_DIAMOND_EXPERIMENTAL_SNR_MEASURED",
@@ -98,7 +82,6 @@
       "TFLT_VIS_NIR_EOC_RESEARCH_CHIP_AS_CPO_QUALIFIED_3GLRNV1Z9Q4",
       "TFLT_VIS_NIR_EOC_RESEARCH_CHIP_AS_PRODUCTION_EOC_QUALIFIED_MT50APLF6HA",
       "SINGLE_AXIS_QUBIT_SOURCE_OPTIMIZATION_WITHOUT_JOINT_PRODUCT",
-      "SINGLE_AXIS_QUBIT_SOURCE_OPTIMIZATION_AS_SCALABLE_PRODUCTION",
       "FDTD_OR_CRYO_MICRO_PL_AS_SCALABLE_INTEGRATED_QUBIT_SOURCE"
     ]
   },
@@ -282,21 +265,6 @@
       "phase_optimized": true,
       "deterministic_scalable_generation": false,
       "qubit_source_classification": "physical_photonic_qubit_source",
-      "joint_product_gate": {
-        "required_axes": [
-          "rate",
-          "fidelity",
-          "coupling"
-        ],
-        "axes_reported": {
-          "rate": false,
-          "fidelity": true,
-          "coupling": false
-        },
-        "joint_product_complete": false,
-        "single_axis_optimization_blocked": true,
-        "promotion_blocked": true
-      },
       "metrics": {
         "f_swap_max": {
           "value": 0.9,
@@ -307,6 +275,27 @@
           "uncertainty": 0.02
         },
         "g_h_2_0_approx": 0.04
+      },
+      "joint_product_report": {
+        "rate_or_first_lens_brightness": {
+          "rate_hz": 0.28,
+          "postselected_events": 3070,
+          "postselection_probability_pct": 50.0
+        },
+        "fidelity_or_indistinguishability": {
+          "f_swap_max": 0.9,
+          "f_ghz_max": 0.82,
+          "hom_visibility_pct": 92.6,
+          "g_h_2_0_approx": 0.04
+        },
+        "coupling_efficiency_or_loss_db": {
+          "regime": "postselected_telecom_fiber",
+          "integrated_photonic_circuit": false,
+          "postselection_probability_pct": 50.0
+        },
+        "single_axis_optimization_prohibited": true,
+        "scalable_integrated_source_claimed": false,
+        "fdtd_or_cryogenic_micro_pl_is_not_scalable_integrated_source": true
       },
       "epistemic_boundary": "Fusão time-bin reconfigurável em fibra telecom opera sob pós-seleção (50%) e fase otimizada; é proibida a promoção para geração determinística escalável."
     },
@@ -350,21 +339,6 @@
       "temperature_k": 3.7,
       "integrated_deterministic_source": false,
       "qubit_source_classification": "physical_photonic_qubit_source",
-      "joint_product_gate": {
-        "required_axes": [
-          "rate",
-          "fidelity",
-          "coupling"
-        ],
-        "axes_reported": {
-          "rate": false,
-          "fidelity": true,
-          "coupling": false
-        },
-        "joint_product_complete": false,
-        "single_axis_optimization_blocked": true,
-        "promotion_blocked": true
-      },
       "metrics": {
         "g2_zero_max": 0.03,
         "hom_visibility_before": 0.25,

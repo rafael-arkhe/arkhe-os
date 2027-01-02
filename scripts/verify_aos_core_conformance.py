@@ -1344,6 +1344,10 @@ def _load_ucd_18_nfc_engine(repo_root: Path) -> Any:
     return module.Ucd18NfcEngine.load_verified(table_path)
 
 
+def _polyglot_is_strict_unicode18_nfc(text: str, nfc_engine: Any) -> bool:
+    return "\ufeff" not in text and bool(nfc_engine.is_nfc(text))
+
+
 def encode_polyglot_cbor(value: Any, nfc_engine: Any, depth: int = 0) -> bytes:
     if depth > POLYGLOT_SYNTAX_MAX_DEPTH:
         fail("ERR_SCHEMA_DEPTH_LIMIT_EXCEEDED", f"profundidade > {POLYGLOT_SYNTAX_MAX_DEPTH}")
@@ -1358,8 +1362,8 @@ def encode_polyglot_cbor(value: Any, nfc_engine: Any, depth: int = 0) -> bytes:
     if isinstance(value, bytes):
         return enc_cbor_uint(2, len(value)) + value
     if isinstance(value, str):
-        if not nfc_engine.is_nfc(value):
-            fail("ERR_CBOR_NON_NFC_UTF8", "string tstr fora de Unicode 18.0.0 NFC")
+        if not _polyglot_is_strict_unicode18_nfc(value, nfc_engine):
+            fail("ERR_CBOR_NON_NFC_UTF8", "string tstr fora de Unicode 18.0.0 NFC ou com BOM")
         raw = value.encode("utf-8")
         return enc_cbor_uint(3, len(raw)) + raw
     if isinstance(value, list):
@@ -1459,8 +1463,8 @@ def _decode_polyglot_item(buf: bytes, pos: int, nfc_engine: Any, depth: int) -> 
             text = buf[pos : pos + val].decode("utf-8")
         except UnicodeDecodeError as exc:
             fail("ERR_CBOR_INVALID_UTF8", str(exc))
-        if not nfc_engine.is_nfc(text):
-            fail("ERR_CBOR_NON_NFC_UTF8", "string tstr fora de Unicode 18.0.0 NFC")
+        if not _polyglot_is_strict_unicode18_nfc(text, nfc_engine):
+            fail("ERR_CBOR_NON_NFC_UTF8", "string tstr fora de Unicode 18.0.0 NFC ou com BOM")
         return text, pos + val
     if major == 4:
         arr: list[Any] = []
@@ -1788,9 +1792,9 @@ def verify_polyglot_cbor_corpus(repo_root: Path) -> dict[str, Any]:
             )
 
     neg_vectors = corpus.get("cbor_negative_vectors", [])
-    if len(neg_vectors) != 11:
+    if len(neg_vectors) != 17:
         fail(
-            "ERR_POLYGLOT_NEG_COUNT", f"esperados 11 vetores negativos, obtidos {len(neg_vectors)}"
+            "ERR_POLYGLOT_NEG_COUNT", f"esperados 17 vetores negativos, obtidos {len(neg_vectors)}"
         )
     for idx, vec in enumerate(neg_vectors, start=1):
         expected_id = f"POLY-CBOR-N{idx:03d}"
@@ -2279,11 +2283,20 @@ def verify_polyglot_pl_t001_to_t016_matrix(repo_root: Path) -> dict[str, Any]:
             "ERR_CBOR_INVALID_UTF8",
             "PL-T004.utf8",
         )
-        _expect_conformance_code(
-            lambda: decode_polyglot_cbor(bytes.fromhex("64d789d788"), nfc_engine),
-            "ERR_CBOR_NON_NFC_UTF8",
-            "PL-T004.ucd18",
-        )
+        for label, probe_hex in (
+            ("PL-T004.ucd18", "64d789d788"),
+            ("PL-T004.bom_feff", "63efbbbf"),
+            ("PL-T004.angstrom_212b", "63e284ab"),
+            ("PL-T004.ohm_2126", "63e284a6"),
+            ("PL-T004.o_macron_nfd", "636fcc84"),
+            ("PL-T004.n_acute_nfd", "636ecc81"),
+            ("PL-T004.hangul_jamo_nfd", "66e18480e185a1"),
+        ):
+            _expect_conformance_code(
+                lambda h=probe_hex: decode_polyglot_cbor(bytes.fromhex(h), nfc_engine),
+                "ERR_CBOR_NON_NFC_UTF8",
+                label,
+            )
         decode_polyglot_cbor(bytes.fromhex("6365cc81"), nfc_engine)
 
     def run_t005() -> None:

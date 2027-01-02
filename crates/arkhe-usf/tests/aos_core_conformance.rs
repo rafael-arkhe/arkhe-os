@@ -833,6 +833,10 @@ fn polyglot_encode_uint(major: u8, val: u64, out: &mut Vec<u8>) {
     }
 }
 
+fn polyglot_is_strict_unicode18_nfc(s: &str) -> bool {
+    !s.contains('\u{FEFF}') && unicode_normalization::is_nfc(s)
+}
+
 fn polyglot_encode_key(key: &PolyglotCborKey) -> Result<Vec<u8>, &'static str> {
     let mut out = Vec::new();
     match key {
@@ -844,7 +848,7 @@ fn polyglot_encode_key(key: &PolyglotCborKey) -> Result<Vec<u8>, &'static str> {
             }
         }
         PolyglotCborKey::Text(s) => {
-            if !unicode_normalization::is_nfc(s) {
+            if !polyglot_is_strict_unicode18_nfc(s) {
                 return Err("ERR_CBOR_NON_NFC_UTF8");
             }
             polyglot_encode_uint(3, s.len() as u64, &mut out);
@@ -875,7 +879,7 @@ fn polyglot_encode_value(
             out.extend_from_slice(b);
         }
         PolyglotCborValue::Text(s) => {
-            if !unicode_normalization::is_nfc(s) {
+            if !polyglot_is_strict_unicode18_nfc(s) {
                 return Err("ERR_CBOR_NON_NFC_UTF8");
             }
             polyglot_encode_uint(3, s.len() as u64, out);
@@ -1025,7 +1029,7 @@ fn polyglot_decode_item(
             let raw = &buf[*pos..*pos + len];
             *pos += len;
             let text = std::str::from_utf8(raw).map_err(|_| "ERR_CBOR_INVALID_UTF8")?;
-            if !unicode_normalization::is_nfc(text) {
+            if !polyglot_is_strict_unicode18_nfc(text) {
                 return Err("ERR_CBOR_NON_NFC_UTF8");
             }
             Ok(PolyglotCborValue::Text(text.to_string()))
@@ -1469,14 +1473,14 @@ fn test_polyglot_cbor_and_arkheipc_corpus_conformance() {
         }
     }
 
-    // 4. Vetores negativos POLY-CBOR-N001..POLY-CBOR-N011 no modo ARKHE-CBOR-C14N-1.
+    // 4. Vetores negativos POLY-CBOR-N001..POLY-CBOR-N017 no modo ARKHE-CBOR-C14N-1.
     let neg_vectors = corpus["cbor_negative_vectors"]
         .as_array()
         .expect("cbor_negative_vectors ausente");
     assert_eq!(
         neg_vectors.len(),
-        11,
-        "esperados 11 vetores POLY-CBOR-N001..N011"
+        17,
+        "esperados 17 vetores POLY-CBOR-N001..N017"
     );
     for (idx, vec_item) in neg_vectors.iter().enumerate() {
         let expected_id = format!("POLY-CBOR-N{:03}", idx + 1);
@@ -1997,15 +2001,27 @@ fn test_polyglot_pl_t001_to_t016_adversarial_matrix() {
             decode_polyglot_cbor(&hex::decode("fb3ff0000000000000").unwrap()).map(|_| ())
         }),
         ("PL-T004", |_, _, _| {
-            // UTF-8 inválido + forma Unicode não-NFC ('e\u0301' e '\u05c9\u05c8' UCD 18.0.0).
+            // UTF-8 inválido + BOM (U+FEFF) + forma Unicode 18.0.0 não-NFC
+            // ('e\u0301', '\u05c9\u05c8', U+212B, U+2126, 'o\u0304', 'n\u0301', '\u1100\u1161').
             assert_eq!(
                 decode_polyglot_cbor(&hex::decode("63fffe80").unwrap()),
                 Err("ERR_CBOR_INVALID_UTF8")
             );
-            assert_eq!(
-                decode_polyglot_cbor(&hex::decode("64d789d788").unwrap()),
-                Err("ERR_CBOR_NON_NFC_UTF8")
-            );
+            for non_nfc_hex in [
+                "64d789d788",     // \u05c9\u05c8 (UCD 18.0.0 CCC invertido)
+                "63efbbbf",       // U+FEFF (BOM UTF-8)
+                "63e284ab",       // U+212B (ANGSTROM SIGN singleton)
+                "63e284a6",       // U+2126 (OHM SIGN singleton)
+                "636fcc84",       // o\u0304 (fora do conjunto latino mínimo)
+                "636ecc81",       // n\u0301 (fora do conjunto latino mínimo)
+                "66e18480e185a1", // \u1100\u1161 (Hangul Jamo NFD)
+            ] {
+                assert_eq!(
+                    decode_polyglot_cbor(&hex::decode(non_nfc_hex).unwrap()),
+                    Err("ERR_CBOR_NON_NFC_UTF8"),
+                    "PL-T004: sonda {non_nfc_hex} deveria falhar com ERR_CBOR_NON_NFC_UTF8"
+                );
+            }
             decode_polyglot_cbor(&hex::decode("6365cc81").unwrap()).map(|_| ())
         }),
         ("PL-T005", |_, _, _| {

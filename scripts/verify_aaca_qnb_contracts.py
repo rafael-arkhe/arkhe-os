@@ -5,8 +5,9 @@ Valida em modo determinístico, 100% offline e compatível com `python3 -O` (sem
 `assert` em nenhuma verificação):
 
 1. `--check-contracts`: valida o contrato fechado
-   `docs/contracts/AACA-QNB-EVIDENCE-001.schema.json` e sua dependência somente-leitura
-   `docs/contracts/AOS-PROVENANCE-001.schema.json`:
+   `docs/contracts/AACA-QNB-EVIDENCE-001.schema.json`, sua dependência somente-leitura
+   `docs/contracts/AOS-PROVENANCE-001.schema.json` e a matriz experimental normativa
+   fechada `docs/contracts/AACA-QNB-EXPERIMENT-MATRIX-v0.1.json`:
    - conformidade JSON Schema Draft 2020-12 (`Draft202012Validator.check_schema`);
    - fechamento recursivo de objetos estruturais (`additionalProperties: false`);
    - separação dos 3 eixos independentes (`E1`: `phenomenon_status`,
@@ -14,7 +15,12 @@ Valida em modo determinístico, 100% offline e compatível com `python3 -O` (sem
    - declaração completa dos 8 invariantes `QNB-I01..QNB-I08`, travas epistêmicas
      fail-closed, fronteiras de não-duplicação (`5AbRU8ztsm4`, `KznDTqcAhNc`,
      `DSqVlhPf-uU`) e composição por `$ref` imutável para
-     `AOS-PROVENANCE-001.schema.json`.
+     `AOS-PROVENANCE-001.schema.json`;
+   - integridade da matriz experimental `AACA-QNB-EXPERIMENT-MATRIX-v0.1.json`
+     (`QNB-01..QNB-08`, protocolos `QNB-EXP-01..05`, bancadas `QNB-BENCH-01..08`,
+     envelope `D02`, modelos nulos clássicos, não-equivalência a emaranhamento,
+     replicação multi-laboratório `>= 2` e aderência cruzada com
+     `AACA-QNB-EVIDENCE-001.schema.json` e `AOS-PROVENANCE-001.schema.json`).
 2. `--record <path>`: executa validação explícita em 2 camadas sobre um registro
    `aaca.qnb.evidence.v0.1`:
    - Camada 1: bloqueio recursivo de quebras de linha (`\\n`/`\\r`), JSON Schema
@@ -38,6 +44,7 @@ import argparse
 import copy
 import hashlib
 import json
+import math
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -58,6 +65,18 @@ JSON_SCHEMA_DRAFT_2020_12 = "https://json-schema.org/draft/2020-12/schema"
 
 EVIDENCE_SCHEMA_REL = Path("docs/contracts/AACA-QNB-EVIDENCE-001.schema.json")
 PROVENANCE_SCHEMA_REL = Path("docs/contracts/AOS-PROVENANCE-001.schema.json")
+EXPERIMENT_MATRIX_REL = Path("docs/contracts/AACA-QNB-EXPERIMENT-MATRIX-v0.1.json")
+
+EXPECTED_MATRIX_CONTRACT_ID = "AACA-QNB-EXPERIMENT-MATRIX-v0.1"
+EXPECTED_MATRIX_SCHEMA_VERSION = "arkhe.aaca.qnb_experiment_matrix.v0.1"
+EXPECTED_DOMAIN_PROFILE_REF = "D02"
+EXPECTED_MATRIX_NORMATIVE_STATE: dict[str, str] = {
+    "IMPLEMENTATION": "NOT_APPLICABLE",
+    "SPECIFICATION": "NOT_FROZEN",
+}
+EXPECTED_SUBDOMAIN_COUNT = 8
+EXPECTED_PROTOCOL_COUNT = 5
+MIN_REPLICATION_LABS = 2
 
 EXPECTED_EVIDENCE_SCHEMA_ID = (
     "https://arkhe.computer/schemas/aaca-qnb/v1/AACA-QNB-EVIDENCE-001.schema.json"
@@ -114,6 +133,76 @@ EXPECTED_BOUNDARY_NON_DUPLICATION: dict[str, dict[str, Any]] = {
     "arkhe_biomedical_ai": {"loop_id": "KznDTqcAhNc", "replaces_loop": False},
     "arkhe_exp_qnp": {"loop_id": "DSqVlhPf-uU", "replaces_loop": False},
 }
+EXPECTED_EXPERIMENT_IDS: tuple[str, ...] = tuple(f"QNB-BENCH-{i:02d}" for i in range(1, 9))
+EXPECTED_SUBDOMAIN_NAMES: dict[str, str] = {
+    "QNB-01": "Myelin Electrodynamics",
+    "QNB-02": "Microtubule Biophysics",
+    "QNB-03": "Quantum Photonics",
+    "QNB-04": "Radical Pair Dynamics",
+    "QNB-05": "Quantum Coherence",
+    "QNB-06": "Molecular Resonance",
+    "QNB-07": "Neuronal Information Transfer",
+    "QNB-08": "Cognitive Causality",
+}
+EXPECTED_INITIAL_EVIDENCE_LEVELS: dict[str, str] = {
+    "E1": "NOT_TESTED",
+    "E2": "NOT_PROPOSED",
+    "E3": "NOT_PROPOSED",
+}
+EXPECTED_EVIDENCE_AXIS_ENUMS: dict[str, tuple[str, ...]] = {
+    "E1": EXPECTED_PHENOMENON_STATUSES,
+    "E2": EXPECTED_MECHANISM_STATUSES,
+    "E3": EXPECTED_COGNITIVE_FUNCTION_STATUSES,
+}
+EXPECTED_PROTOCOL_IDS: tuple[str, ...] = tuple(f"QNB-EXP-{i:02d}" for i in range(1, 6))
+EXPECTED_PROTOCOL_KEYS: dict[str, str] = {
+    "QNB-EXP-01": "myelin_photonic_cavity",
+    "QNB-EXP-02": "myelin_photon_entanglement",
+    "QNB-EXP-03": "microtubule_oscillations",
+    "QNB-EXP-04": "tubulin_entanglement",
+    "QNB-EXP-05": "memory_cognitive_integration",
+}
+REQUIRED_MATRIX_INVARIANTS: tuple[str, ...] = (
+    "QNB-I03",
+    "QNB-I04",
+    "QNB-I05",
+    "QNB-I06",
+    "QNB-I07",
+)
+REQUIRED_MATRIX_EPISTEMIC_LOCKS: dict[str, str] = {
+    "EXPERIMENTAL_PROTOCOLS": "NOT_ESTABLISHED",
+    "INDEPENDENT_REPLICATION": "NOT_ESTABLISHED",
+    "ARCHITECTURE_FREEZE": "NOT_AUTHORIZED",
+}
+REQUIRED_AACA_DOMAINS: tuple[str, ...] = ("D02", "D03", "D04", "D11")
+EXPECTED_MATRIX_BOUNDARY_LOOPS: dict[str, str] = {
+    "reality_compiler": "yCnepnbMC1c",
+    "exp_qnp": "DSqVlhPf-uU",
+    "computacao_quantica": "iY9itmBSEs0",
+    "biomedical": "KznDTqcAhNc",
+    "arkhe_qgen": "5AbRU8ztsm4",
+    "biomedical_evidence": "KznDTqcAhNc",
+    "experimental_quantum_nanophotonics": "DSqVlhPf-uU",
+}
+EXPECTED_NON_DUPLICATION_LOOPS: dict[str, str] = {
+    "arkhe_qgen": "5AbRU8ztsm4",
+    "biomedical_evidence": "KznDTqcAhNc",
+    "experimental_quantum_nanophotonics": "DSqVlhPf-uU",
+}
+FORBIDDEN_PROMOTION_FLAGS: tuple[str, ...] = (
+    "compiled_in_reality_ir",
+    "authority_eligible",
+    "entanglement_established",
+    "production_promoted",
+)
+FORBIDDEN_PT_PT_TERMS: tuple[str, ...] = (
+    "ficheiro",
+    "registo",
+    "artefacto",
+    "controlo",
+    "utilizador",
+)
+ALLOWED_TARGET_EXTENSIONS: frozenset[str] = frozenset({"RealityIR.Physical", "RealityIR.Quantum"})
 CONTEXT_ORDER: dict[str, int] = {
     "IN_SILICO": 0,
     "IN_VITRO": 1,
@@ -526,6 +615,798 @@ def validate_evidence_schema(
     return violations
 
 
+def _fail(message: str) -> None:
+    """Lança erro fail-closed sem depender de `assert` (seguro sob `python3 -O`)."""
+    raise ValueError(f"FAIL_CLOSED: {message}")
+
+
+def _require_dict(value: Any, path: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        _fail(f"{path} deve ser um objeto JSON.")
+    return value
+
+
+def _require_list(value: Any, path: str) -> list[Any]:
+    if not isinstance(value, list):
+        _fail(f"{path} deve ser uma lista JSON.")
+    return value
+
+
+def _require_bool(value: Any, expected: bool, path: str) -> None:
+    if not isinstance(value, bool) or value is not expected:
+        _fail(f"{path} deve ser estritamente {expected!r}; obtido {value!r}.")
+
+
+def _require_non_empty_str(value: Any, path: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        _fail(f"{path} deve ser uma string não vazia.")
+    return value
+
+
+def _require_non_empty_str_list(value: Any, path: str) -> list[str]:
+    if not isinstance(value, list) or not value:
+        _fail(f"{path} deve ser uma lista não vazia de strings.")
+    result: list[str] = []
+    for idx, item in enumerate(value):
+        result.append(_require_non_empty_str(item, f"{path}[{idx}]"))
+    return result
+
+
+def _require_finite_number(value: Any, path: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        _fail(f"{path} deve ser numérico finito; obtido {value!r}.")
+    num = float(value)
+    if not math.isfinite(num):
+        _fail(f"{path} deve ser finito; obtido {value!r}.")
+    return num
+
+
+def _require_positive_int(value: Any, path: str, *, minimum: int = 1) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
+        _fail(f"{path} deve ser inteiro >= {minimum}; obtido {value!r}.")
+    return value
+
+
+def _require_min_int(value: Any, minimum: int, path: str) -> int:
+    return _require_positive_int(value, path, minimum=minimum)
+
+
+def _validate_pt_br_text(text: str, path: str) -> None:
+    lowered = text.lower()
+    for term in FORBIDDEN_PT_PT_TERMS:
+        if re.search(rf"\b{re.escape(term)}\b", lowered):
+            _fail(f"{path} contém termo pt-PT proibido: {term!r}.")
+
+
+def _extract_schema_enums(node: Any, key_name: str, found: list[list[Any]]) -> None:
+    """Coleta recursivamente listas `enum` declaradas sob uma propriedade específica.
+
+    Ignora sub-schemas condicionais (`if`, `then`, `else`) e metadados `x-arkhe-contract`
+    para não confundir restrições condicionais em `allOf` com definições de propriedades.
+    """
+    if isinstance(node, dict):
+        prop = node.get(key_name)
+        if isinstance(prop, dict) and isinstance(prop.get("enum"), list):
+            found.append(prop["enum"])
+        for key, value in node.items():
+            if key in ("if", "then", "else", "x-arkhe-contract"):
+                continue
+            _extract_schema_enums(value, key_name, found)
+    elif isinstance(node, list):
+        for item in node:
+            _extract_schema_enums(item, key_name, found)
+
+
+def load_experiment_matrix_strict(
+    repo_root: Path = REPO_ROOT_DEFAULT,
+) -> tuple[dict[str, Any], str]:
+    """Lê `AACA-QNB-EXPERIMENT-MATRIX-v0.1.json` em modo estrito fail-closed."""
+    path = repo_root / EXPERIMENT_MATRIX_REL
+    if not path.is_file():
+        _fail(f"matriz ausente em {EXPERIMENT_MATRIX_REL.as_posix()}.")
+    try:
+        raw_bytes = path.read_bytes()
+    except OSError as exc:
+        _fail(f"falha ao ler matriz {EXPERIMENT_MATRIX_REL.as_posix()}: {exc}")
+    if raw_bytes.startswith(b"\xef\xbb\xbf"):
+        _fail(f"UTF-8 BOM proibido em {EXPERIMENT_MATRIX_REL.as_posix()}.")
+    try:
+        raw_text = raw_bytes.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        _fail(f"UTF-8 inválido em {EXPERIMENT_MATRIX_REL.as_posix()}: {exc}")
+    try:
+        parsed = loads_strict_json_object(raw_text, EXPERIMENT_MATRIX_REL.as_posix())
+    except AacaQnbVerifierError as exc:
+        _fail(str(exc))
+    return _require_dict(parsed, "$"), raw_text
+
+
+def validate_cross_adherence_with_evidence_schema(
+    matrix: dict[str, Any],
+    *,
+    repo_root: Path = REPO_ROOT_DEFAULT,
+) -> None:
+    """Valida aderência cruzada com `AOS-PROVENANCE-001.schema.json` e `AACA-QNB-EVIDENCE-001.schema.json`."""
+    root = _require_dict(matrix, "$")
+
+    if root.get("parent_evidence_contract_id") != CONTRACT_ID:
+        _fail(
+            f"parent_evidence_contract_id deve ser {CONTRACT_ID!r}; "
+            f"obtido {root.get('parent_evidence_contract_id')!r}."
+        )
+    if root.get("parent_evidence_schema_rel_path") != EVIDENCE_SCHEMA_REL.as_posix():
+        _fail(
+            f"parent_evidence_schema_rel_path deve ser {EVIDENCE_SCHEMA_REL.as_posix()!r}; "
+            f"obtido {root.get('parent_evidence_schema_rel_path')!r}."
+        )
+
+    refs = _require_dict(root.get("immutable_contract_refs"), "immutable_contract_refs")
+    evidence_ref = _require_non_empty_str(
+        refs.get("aaca_qnb_evidence_contract_id"),
+        "immutable_contract_refs.aaca_qnb_evidence_contract_id",
+    )
+    if evidence_ref != EXPECTED_EVIDENCE_SCHEMA_ID:
+        _fail(
+            "immutable_contract_refs.aaca_qnb_evidence_contract_id deve ser "
+            f"{EXPECTED_EVIDENCE_SCHEMA_ID!r}; obtido {evidence_ref!r}."
+        )
+    provenance_ref = _require_non_empty_str(
+        refs.get("provenance_contract_id"),
+        "immutable_contract_refs.provenance_contract_id",
+    )
+    if provenance_ref != EXPECTED_PROVENANCE_SCHEMA_ID:
+        _fail(
+            "immutable_contract_refs.provenance_contract_id deve ser "
+            f"{EXPECTED_PROVENANCE_SCHEMA_ID!r}; obtido {provenance_ref!r}."
+        )
+
+    provenance_path = repo_root / PROVENANCE_SCHEMA_REL
+    if not provenance_path.is_file():
+        _fail(f"schema de proveniência ausente: {PROVENANCE_SCHEMA_REL.as_posix()}.")
+    try:
+        provenance_schema, _ = load_strict_json_file(provenance_path)
+    except AacaQnbVerifierError as exc:
+        _fail(str(exc))
+    if provenance_schema.get("$id") != EXPECTED_PROVENANCE_SCHEMA_ID:
+        _fail(
+            f"$id de AOS-PROVENANCE-001.schema.json divergente: {provenance_schema.get('$id')!r}."
+        )
+
+    evidence_schema_path = repo_root / EVIDENCE_SCHEMA_REL
+    if not evidence_schema_path.is_file():
+        _fail(
+            "aderência cruzada violada: schema de evidência ausente em "
+            f"{EVIDENCE_SCHEMA_REL.as_posix()}."
+        )
+    try:
+        evidence_schema, _ = load_strict_json_file(evidence_schema_path)
+    except AacaQnbVerifierError as exc:
+        _fail(str(exc))
+    schema_id = evidence_schema.get("$id")
+    if schema_id != evidence_ref:
+        _fail(
+            "aderência cruzada violada: $id de AACA-QNB-EVIDENCE-001.schema.json "
+            f"({schema_id!r}) diverge de immutable_contract_refs ({evidence_ref!r})."
+        )
+
+    evidence_props = _require_dict(
+        evidence_schema.get("properties"),
+        "AACA-QNB-EVIDENCE-001.schema.json.properties",
+    )
+    evidence_required = _require_list(
+        evidence_schema.get("required"),
+        "AACA-QNB-EVIDENCE-001.schema.json.required",
+    )
+    if "subdomain_id" not in evidence_required:
+        _fail(
+            "aderência cruzada violada: AACA-QNB-EVIDENCE-001.schema.json deve exigir "
+            "subdomain_id em required."
+        )
+
+    subdomain_enums: list[list[Any]] = []
+    _extract_schema_enums(evidence_props, "subdomain_id", subdomain_enums)
+    if len(subdomain_enums) < 1:
+        _fail(
+            "aderência cruzada violada (anti-vacuidade): nenhum enum encontrado para "
+            "subdomain_id em AACA-QNB-EVIDENCE-001.schema.json."
+        )
+    for enum_values in subdomain_enums:
+        if set(enum_values) != set(EXPECTED_SUBDOMAIN_IDS):
+            _fail(
+                "aderência cruzada violada: enum de subdomain_id em "
+                f"AACA-QNB-EVIDENCE-001.schema.json ({enum_values!r}) diverge de "
+                f"{list(EXPECTED_SUBDOMAIN_IDS)}."
+            )
+
+    baseline_policy = _require_dict(
+        root.get("evidence_tier_baseline_policy"),
+        "evidence_tier_baseline_policy",
+    )
+    initial_levels = _require_dict(
+        baseline_policy.get("initial_levels"),
+        "evidence_tier_baseline_policy.initial_levels",
+    )
+
+    for level_key, prop_name in EXPECTED_AXES.items():
+        if level_key not in initial_levels:
+            _fail(
+                "aderência cruzada violada: nível inicial ausente em "
+                f"evidence_tier_baseline_policy.initial_levels para {level_key!r}."
+            )
+        expected_initial = initial_levels[level_key]
+        level_enums: list[list[Any]] = []
+        _extract_schema_enums(evidence_props, prop_name, level_enums)
+        if len(level_enums) < 1:
+            _fail(
+                "aderência cruzada violada (anti-vacuidade): nenhum enum encontrado para "
+                f"{prop_name!r} ({level_key}) em AACA-QNB-EVIDENCE-001.schema.json."
+            )
+        for enum_values in level_enums:
+            if expected_initial not in enum_values:
+                _fail(
+                    f"aderência cruzada violada: valor inicial {expected_initial!r} de "
+                    f"{level_key} ({prop_name}) ausente no enum de "
+                    "AACA-QNB-EVIDENCE-001.schema.json."
+                )
+            if tuple(enum_values) != EXPECTED_EVIDENCE_AXIS_ENUMS[level_key]:
+                _fail(
+                    f"aderência cruzada violada: enum de {prop_name!r} ({level_key}) em "
+                    f"AACA-QNB-EVIDENCE-001.schema.json ({enum_values!r}) diverge do "
+                    f"canônico {list(EXPECTED_EVIDENCE_AXIS_ENUMS[level_key])}."
+                )
+
+
+def _validate_d02_profile(profile: Any, path: str) -> None:
+    node = _require_dict(profile, path)
+    if node.get("domain_code") != EXPECTED_DOMAIN_PROFILE_REF:
+        _fail(f"{path}.domain_code deve ser {EXPECTED_DOMAIN_PROFILE_REF!r}.")
+
+    t_min = _require_finite_number(node.get("temperature_min_k"), f"{path}.temperature_min_k")
+    t_max = _require_finite_number(node.get("temperature_max_k"), f"{path}.temperature_max_k")
+    if t_min <= 0.0 or t_max <= t_min:
+        _fail(f"{path} exige 0 < temperature_min_k < temperature_max_k; obtido ({t_min}, {t_max}).")
+
+    decoherence = _require_finite_number(
+        node.get("expected_decoherence_max_s"), f"{path}.expected_decoherence_max_s"
+    )
+    if decoherence <= 0.0:
+        _fail(f"{path}.expected_decoherence_max_s deve ser > 0.")
+
+    obs_win = _require_finite_number(
+        node.get("observation_window_min_s"), f"{path}.observation_window_min_s"
+    )
+    if obs_win <= 0.0:
+        _fail(f"{path}.observation_window_min_s deve ser > 0.")
+
+    min_snr = _require_finite_number(node.get("min_snr_db"), f"{path}.min_snr_db")
+    if min_snr <= 0.0:
+        _fail(f"{path}.min_snr_db deve ser > 0.")
+
+    _require_positive_int(node.get("min_sample_size"), f"{path}.min_sample_size", minimum=30)
+
+    alpha_max = _require_finite_number(node.get("alpha_max"), f"{path}.alpha_max")
+    if not (0.0 < alpha_max <= 0.05):
+        _fail(f"{path}.alpha_max deve estar em (0, 0.05]; obtido {alpha_max!r}.")
+
+    power = _require_finite_number(
+        node.get("min_statistical_power"), f"{path}.min_statistical_power"
+    )
+    if not (0.8 <= power < 1.0):
+        _fail(f"{path}.min_statistical_power deve estar em [0.8, 1.0); obtido {power!r}.")
+
+    _require_non_empty_str(node.get("primary_observable"), f"{path}.primary_observable")
+
+
+def _validate_classical_null_models(models: Any, exp_id: str, path: str) -> None:
+    items = _require_list(models, path)
+    if not items:
+        _fail(f"{path} deve declarar ao menos um modelo nulo clássico obrigatório (QNB-I03).")
+
+    seen_ids: set[str] = set()
+    for idx, raw_item in enumerate(items):
+        item_path = f"{path}[{idx}]"
+        item = _require_dict(raw_item, item_path)
+        null_id = _require_non_empty_str(item.get("null_model_id"), f"{item_path}.null_model_id")
+        if not null_id.startswith(f"{exp_id}-NULL-"):
+            _fail(
+                f"{item_path}.null_model_id deve iniciar com '{exp_id}-NULL-'; obtido {null_id!r}."
+            )
+        if null_id in seen_ids:
+            _fail(f"{item_path}.null_model_id duplicado: {null_id!r}.")
+        seen_ids.add(null_id)
+        _require_non_empty_str(item.get("mechanism"), f"{item_path}.mechanism")
+        _require_non_empty_str(
+            item.get("falsification_criterion"), f"{item_path}.falsification_criterion"
+        )
+        _require_bool(item.get("mandatory"), True, f"{item_path}.mandatory")
+
+
+def _validate_non_equivalence_to_entanglement(section: Any, path: str) -> None:
+    node = _require_dict(section, path)
+    _require_bool(
+        node.get("coherence_implies_entanglement"),
+        False,
+        f"{path}.coherence_implies_entanglement",
+    )
+    _require_bool(
+        node.get("classical_correlation_implies_entanglement"),
+        False,
+        f"{path}.classical_correlation_implies_entanglement",
+    )
+    _require_bool(
+        node.get("entanglement_witness_required"),
+        True,
+        f"{path}.entanglement_witness_required",
+    )
+    signatures = _require_list(node.get("confounding_signatures"), f"{path}.confounding_signatures")
+    if not signatures or any(not isinstance(s, str) or not s.strip() for s in signatures):
+        _fail(f"{path}.confounding_signatures deve listar assinaturas confundidoras não vazias.")
+    _require_non_empty_str(node.get("rationale"), f"{path}.rationale")
+
+
+def _validate_multi_lab_replication(section: Any, path: str) -> None:
+    node = _require_dict(section, path)
+    _require_positive_int(
+        node.get("min_independent_labs"), f"{path}.min_independent_labs", minimum=2
+    )
+    _require_bool(node.get("blinded_protocol_required"), True, f"{path}.blinded_protocol_required")
+    _require_bool(node.get("preregistration_required"), True, f"{path}.preregistration_required")
+    _require_bool(
+        node.get("independent_analysis_pipeline_required"),
+        True,
+        f"{path}.independent_analysis_pipeline_required",
+    )
+    _require_bool(
+        node.get("raw_data_open_audit_required"),
+        True,
+        f"{path}.raw_data_open_audit_required",
+    )
+    _require_bool(node.get("single_lab_sufficient"), False, f"{path}.single_lab_sufficient")
+
+
+def validate_aaca_qnb_experiment_matrix(
+    matrix: dict[str, Any],
+    *,
+    raw_text: str | None = None,
+    repo_root: Path = REPO_ROOT_DEFAULT,
+) -> None:
+    """Validador puro fail-closed para `AACA-QNB-EXPERIMENT-MATRIX-v0.1.json`."""
+    root = _require_dict(matrix, "$")
+
+    if raw_text is not None:
+        _validate_pt_br_text(raw_text, "$")
+    else:
+        _validate_pt_br_text(json.dumps(root, ensure_ascii=False), "$")
+
+    if root.get("contract_id") != EXPECTED_MATRIX_CONTRACT_ID:
+        _fail(f"contract_id divergente: esperado {EXPECTED_MATRIX_CONTRACT_ID!r}.")
+    if root.get("schema_version") != EXPECTED_MATRIX_SCHEMA_VERSION:
+        _fail(f"schema_version divergente: esperado {EXPECTED_MATRIX_SCHEMA_VERSION!r}.")
+    if root.get("status") != "NORMATIVE_CLOSED_MATRIX":
+        _fail(f"status deve ser 'NORMATIVE_CLOSED_MATRIX'; obtido {root.get('status')!r}.")
+    if root.get("domain_profile_ref") != EXPECTED_DOMAIN_PROFILE_REF:
+        _fail(f"domain_profile_ref deve ser {EXPECTED_DOMAIN_PROFILE_REF!r}.")
+
+    validate_cross_adherence_with_evidence_schema(root, repo_root=repo_root)
+
+    # Travas normativas na raiz
+    normative_state = _require_dict(root.get("normative_state"), "$.normative_state")
+    for key, expected_val in EXPECTED_MATRIX_NORMATIVE_STATE.items():
+        if normative_state.get(key) != expected_val:
+            _fail(
+                f"$.normative_state.{key} deve ser {expected_val!r}; "
+                f"obtido {normative_state.get(key)!r}."
+            )
+
+    # Travas epistêmicas na raiz
+    locks = _require_dict(root.get("epistemic_locks"), "$.epistemic_locks")
+    for lock_key, expected_val in REQUIRED_MATRIX_EPISTEMIC_LOCKS.items():
+        if locks.get(lock_key) != expected_val:
+            _fail(
+                f"epistemic_locks.{lock_key} deve ser {expected_val!r}; "
+                f"obtido {locks.get(lock_key)!r}."
+            )
+    _require_positive_int(
+        locks.get("closed_experiment_count"), "$.epistemic_locks.closed_experiment_count", minimum=8
+    )
+    if locks.get("closed_experiment_count") != len(EXPECTED_EXPERIMENT_IDS):
+        _fail("$.epistemic_locks.closed_experiment_count deve ser exatamente 8.")
+    if locks.get("closed_subdomain_count") != EXPECTED_SUBDOMAIN_COUNT:
+        _fail(f"epistemic_locks.closed_subdomain_count deve ser {EXPECTED_SUBDOMAIN_COUNT}.")
+    if locks.get("closed_protocol_count") != EXPECTED_PROTOCOL_COUNT:
+        _fail(f"epistemic_locks.closed_protocol_count deve ser {EXPECTED_PROTOCOL_COUNT}.")
+    _require_min_int(
+        locks.get("multi_lab_replication_min_labs"),
+        MIN_REPLICATION_LABS,
+        "epistemic_locks.multi_lab_replication_min_labs",
+    )
+    for false_lock in (
+        "authority_eligible",
+        "simulation_equals_hardware",
+        "implicit_promotion_allowed",
+        "classical_null_model_bypass_allowed",
+        "coherence_implies_entanglement",
+        "classical_correlation_implies_entanglement",
+        "classical_correlation_equals_entanglement",
+        "single_lab_claim_sufficient",
+        "single_lab_replication_allowed",
+        "agi_mandatory_dependency_allowed",
+    ):
+        _require_bool(locks.get(false_lock), False, f"$.epistemic_locks.{false_lock}")
+
+    forbidden_flags = _require_list(
+        locks.get("forbidden_promotion_flags"), "$.epistemic_locks.forbidden_promotion_flags"
+    )
+    if set(forbidden_flags) != set(FORBIDDEN_PROMOTION_FLAGS):
+        _fail(
+            f"$.epistemic_locks.forbidden_promotion_flags deve conter exatamente "
+            f"{list(FORBIDDEN_PROMOTION_FLAGS)}; obtido {forbidden_flags!r}."
+        )
+
+    # Política de linha de base E1/E2/E3
+    baseline_policy = _require_dict(
+        root.get("evidence_tier_baseline_policy"),
+        "evidence_tier_baseline_policy",
+    )
+    initial_levels = _require_dict(
+        baseline_policy.get("initial_levels"),
+        "evidence_tier_baseline_policy.initial_levels",
+    )
+    if initial_levels != EXPECTED_INITIAL_EVIDENCE_LEVELS:
+        _fail(
+            "evidence_tier_baseline_policy.initial_levels deve ser "
+            f"{EXPECTED_INITIAL_EVIDENCE_LEVELS!r}; obtido {initial_levels!r}."
+        )
+    _require_bool(
+        baseline_policy.get("implicit_promotion_allowed"),
+        False,
+        "evidence_tier_baseline_policy.implicit_promotion_allowed",
+    )
+
+    # Invariantes QNB-I01..QNB-I08 e registro QNB-I03..QNB-I07
+    invariants = _require_dict(root.get("invariants"), "$.invariants")
+    if set(invariants.keys()) != set(EXPECTED_INVARIANTS):
+        _fail(
+            f"$.invariants deve cobrir exatamente {list(EXPECTED_INVARIANTS)}; "
+            f"obtido {sorted(invariants.keys())!r}."
+        )
+    for inv_id in EXPECTED_INVARIANTS:
+        inv_node = _require_dict(invariants.get(inv_id), f"$.invariants.{inv_id}")
+        _require_non_empty_str(inv_node.get("title"), f"$.invariants.{inv_id}.title")
+        _require_non_empty_str(inv_node.get("rule"), f"$.invariants.{inv_id}.rule")
+        if inv_node.get("enforcement") != "FAIL_CLOSED":
+            _fail(f"$.invariants.{inv_id}.enforcement deve ser 'FAIL_CLOSED'.")
+
+    inv_registry = _require_dict(root.get("invariants_registry"), "invariants_registry")
+    if not set(REQUIRED_MATRIX_INVARIANTS).issubset(set(inv_registry.keys())):
+        missing_inv = sorted(set(REQUIRED_MATRIX_INVARIANTS) - set(inv_registry.keys()))
+        _fail(f"invariants_registry sem invariantes obrigatórios: {missing_inv}.")
+    for inv_id in REQUIRED_MATRIX_INVARIANTS:
+        _require_non_empty_str(inv_registry.get(inv_id), f"invariants_registry.{inv_id}")
+
+    # Mapeamento de integração AACA (D02, D03, D04 sem dependência obrigatória da AGI, D11)
+    aaca_map = _require_dict(root.get("aaca_integration_mapping"), "aaca_integration_mapping")
+    if set(aaca_map.keys()) != set(REQUIRED_AACA_DOMAINS):
+        _fail(
+            "aaca_integration_mapping deve conter exatamente os domínios "
+            f"{list(REQUIRED_AACA_DOMAINS)}; obtido {sorted(aaca_map.keys())}."
+        )
+    for dom_code in REQUIRED_AACA_DOMAINS:
+        dom_node = _require_dict(aaca_map.get(dom_code), f"aaca_integration_mapping.{dom_code}")
+        if dom_node.get("domain_code") != dom_code:
+            _fail(f"aaca_integration_mapping.{dom_code}.domain_code deve ser {dom_code!r}.")
+        _require_non_empty_str(
+            dom_node.get("coupling_mode"),
+            f"aaca_integration_mapping.{dom_code}.coupling_mode",
+        )
+        _require_bool(
+            dom_node.get("mandatory_agi_dependency"),
+            False,
+            f"aaca_integration_mapping.{dom_code}.mandatory_agi_dependency",
+        )
+        _require_non_empty_str(
+            dom_node.get("boundary_rule"),
+            f"aaca_integration_mapping.{dom_code}.boundary_rule",
+        )
+    _require_bool(
+        aaca_map["D04"].get("agi_core_depends_on_qnb"),
+        False,
+        "aaca_integration_mapping.D04.agi_core_depends_on_qnb",
+    )
+
+    # Fronteira de não-duplicação
+    boundaries = _require_dict(root.get("boundary_non_duplication"), "$.boundary_non_duplication")
+    if set(boundaries.keys()) != set(EXPECTED_MATRIX_BOUNDARY_LOOPS.keys()):
+        _fail(
+            "$.boundary_non_duplication deve conter exatamente "
+            f"{sorted(EXPECTED_MATRIX_BOUNDARY_LOOPS.keys())}; obtido {sorted(boundaries.keys())}."
+        )
+    for boundary_key, expected_loop_id in EXPECTED_MATRIX_BOUNDARY_LOOPS.items():
+        b_node = _require_dict(
+            boundaries.get(boundary_key), f"$.boundary_non_duplication.{boundary_key}"
+        )
+        if b_node.get("loop_id") != expected_loop_id:
+            _fail(
+                f"$.boundary_non_duplication.{boundary_key}.loop_id esperado="
+                f"{expected_loop_id!r}, obtido={b_node.get('loop_id')!r}."
+            )
+        _require_bool(
+            b_node.get("replaces_loop"),
+            False,
+            f"$.boundary_non_duplication.{boundary_key}.replaces_loop",
+        )
+        _require_non_empty_str(
+            b_node.get("boundary_rule"),
+            f"$.boundary_non_duplication.{boundary_key}.boundary_rule",
+        )
+
+    # Validação dos 8 subdomínios (QNB-01..QNB-08)
+    subdomains = root.get("subdomains")
+    if not isinstance(subdomains, list):
+        _fail("subdomains deve ser uma lista JSON.")
+    if len(subdomains) != EXPECTED_SUBDOMAIN_COUNT:
+        _fail(
+            f"subdomains deve conter exatamente {EXPECTED_SUBDOMAIN_COUNT} subdomínios; "
+            f"obtido {len(subdomains)}."
+        )
+
+    seen_subdomains: set[str] = set()
+    for idx, raw_sub in enumerate(subdomains):
+        sub = _require_dict(raw_sub, f"subdomains[{idx}]")
+        sub_id = _require_non_empty_str(sub.get("subdomain_id"), f"subdomains[{idx}].subdomain_id")
+        if sub_id not in EXPECTED_SUBDOMAIN_NAMES:
+            _fail(f"subdomains[{idx}].subdomain_id inválido: {sub_id!r}.")
+        if sub_id in seen_subdomains:
+            _fail(f"subdomain_id duplicado na matriz: {sub_id!r}.")
+        seen_subdomains.add(sub_id)
+
+        expected_name = EXPECTED_SUBDOMAIN_NAMES[sub_id]
+        if sub.get("name") != expected_name:
+            _fail(
+                f"subdomains[{sub_id}].name deve ser {expected_name!r}; obtido {sub.get('name')!r}."
+            )
+        _require_non_empty_str(sub.get("title_pt_br"), f"subdomains[{sub_id}].title_pt_br")
+        _require_non_empty_str(sub.get("scope_summary"), f"subdomains[{sub_id}].scope_summary")
+
+        levels = _require_dict(sub.get("evidence_levels"), f"subdomains[{sub_id}].evidence_levels")
+        if levels != EXPECTED_INITIAL_EVIDENCE_LEVELS:
+            _fail(
+                f"subdomains[{sub_id}].evidence_levels deve ser "
+                f"{EXPECTED_INITIAL_EVIDENCE_LEVELS!r} (sem promoção implícita); "
+                f"obtido {levels!r}."
+            )
+        _require_bool(
+            sub.get("implicit_promotion_allowed"),
+            False,
+            f"subdomains[{sub_id}].implicit_promotion_allowed",
+        )
+        _require_bool(
+            sub.get("promotion_blocked"),
+            True,
+            f"subdomains[{sub_id}].promotion_blocked",
+        )
+        _require_bool(
+            sub.get("authority_eligible"),
+            False,
+            f"subdomains[{sub_id}].authority_eligible",
+        )
+        covered_by = _require_non_empty_str_list(
+            sub.get("covered_by_protocols"),
+            f"subdomains[{sub_id}].covered_by_protocols",
+        )
+        for proto_ref in covered_by:
+            if proto_ref not in EXPECTED_PROTOCOL_KEYS:
+                _fail(f"subdomains[{sub_id}].covered_by_protocols referencia {proto_ref!r}.")
+
+    if seen_subdomains != set(EXPECTED_SUBDOMAIN_IDS):
+        missing = sorted(set(EXPECTED_SUBDOMAIN_IDS) - seen_subdomains)
+        _fail(f"subdomínios ausentes na matriz: {missing}.")
+
+    # Validação dos 5 protocolos experimentais obrigatórios (QNB-EXP-01..QNB-EXP-05)
+    protocols = root.get("experimental_protocols")
+    if not isinstance(protocols, list):
+        _fail("experimental_protocols deve ser uma lista JSON.")
+    if len(protocols) != EXPECTED_PROTOCOL_COUNT:
+        _fail(
+            f"experimental_protocols deve conter exatamente {EXPECTED_PROTOCOL_COUNT} protocolos; "
+            f"obtido {len(protocols)}."
+        )
+
+    seen_protocols: set[str] = set()
+    covered_subdomains_by_protocols: set[str] = set()
+    for idx, raw_proto in enumerate(protocols):
+        proto = _require_dict(raw_proto, f"experimental_protocols[{idx}]")
+        proto_id = _require_non_empty_str(
+            proto.get("protocol_id"),
+            f"experimental_protocols[{idx}].protocol_id",
+        )
+        if proto_id not in EXPECTED_PROTOCOL_KEYS:
+            _fail(f"experimental_protocols[{idx}].protocol_id inválido: {proto_id!r}.")
+        if proto_id in seen_protocols:
+            _fail(f"protocol_id duplicado na matriz: {proto_id!r}.")
+        seen_protocols.add(proto_id)
+
+        expected_key = EXPECTED_PROTOCOL_KEYS[proto_id]
+        if proto.get("protocol_key") != expected_key:
+            _fail(
+                f"experimental_protocols[{proto_id}].protocol_key deve ser {expected_key!r}; "
+                f"obtido {proto.get('protocol_key')!r}."
+            )
+        _require_non_empty_str(proto.get("title"), f"experimental_protocols[{proto_id}].title")
+        _require_non_empty_str(
+            proto.get("modality"),
+            f"experimental_protocols[{proto_id}].modality",
+        )
+        if proto.get("status") != "NOT_ESTABLISHED":
+            _fail(
+                f"experimental_protocols[{proto_id}].status deve ser 'NOT_ESTABLISHED'; "
+                f"obtido {proto.get('status')!r}."
+            )
+
+        targets = _require_non_empty_str_list(
+            proto.get("target_subdomains"),
+            f"experimental_protocols[{proto_id}].target_subdomains",
+        )
+        for target_sub in targets:
+            if target_sub not in EXPECTED_SUBDOMAIN_NAMES:
+                _fail(
+                    f"experimental_protocols[{proto_id}].target_subdomains inválido: {target_sub!r}."
+                )
+            covered_subdomains_by_protocols.add(target_sub)
+
+        _require_non_empty_str_list(
+            proto.get("classical_null_models_required"),
+            f"experimental_protocols[{proto_id}].classical_null_models_required",
+        )
+        _require_non_empty_str_list(
+            proto.get("forbidden_conflations"),
+            f"experimental_protocols[{proto_id}].forbidden_conflations",
+        )
+        _require_non_empty_str_list(
+            proto.get("physiological_controls"),
+            f"experimental_protocols[{proto_id}].physiological_controls",
+        )
+        _require_non_empty_str_list(
+            proto.get("causal_identification_requirements"),
+            f"experimental_protocols[{proto_id}].causal_identification_requirements",
+        )
+        _require_min_int(
+            proto.get("multi_lab_replication_min_labs"),
+            MIN_REPLICATION_LABS,
+            f"experimental_protocols[{proto_id}].multi_lab_replication_min_labs",
+        )
+
+        proto_locks = _require_dict(
+            proto.get("epistemic_locks"),
+            f"experimental_protocols[{proto_id}].epistemic_locks",
+        )
+        for lock_key, expected_val in REQUIRED_MATRIX_EPISTEMIC_LOCKS.items():
+            if proto_locks.get(lock_key) != expected_val:
+                _fail(
+                    f"experimental_protocols[{proto_id}].epistemic_locks.{lock_key} deve ser "
+                    f"{expected_val!r}; obtido {proto_locks.get(lock_key)!r}."
+                )
+
+        invs = _require_non_empty_str_list(
+            proto.get("invariants_enforced"),
+            f"experimental_protocols[{proto_id}].invariants_enforced",
+        )
+        if not set(REQUIRED_MATRIX_INVARIANTS).issubset(set(invs)):
+            missing_invs = sorted(set(REQUIRED_MATRIX_INVARIANTS) - set(invs))
+            _fail(f"experimental_protocols[{proto_id}].invariants_enforced sem {missing_invs}.")
+
+    if seen_protocols != set(EXPECTED_PROTOCOL_IDS):
+        missing_protos = sorted(set(EXPECTED_PROTOCOL_IDS) - seen_protocols)
+        _fail(f"protocolos experimentais ausentes na matriz: {missing_protos}.")
+
+    if covered_subdomains_by_protocols != set(EXPECTED_SUBDOMAIN_IDS):
+        uncovered = sorted(set(EXPECTED_SUBDOMAIN_IDS) - covered_subdomains_by_protocols)
+        _fail(f"subdomínios sem cobertura por nenhum protocolo experimental: {uncovered}.")
+
+    # Validação dos 8 experimentos normativos D02 (QNB-BENCH-01..QNB-BENCH-08)
+    experiments = _require_list(root.get("experiments"), "$.experiments")
+    if len(experiments) != len(EXPECTED_EXPERIMENT_IDS):
+        _fail(
+            f"$.experiments deve conter exatamente {len(EXPECTED_EXPERIMENT_IDS)} entradas "
+            f"(QNB-BENCH-01..QNB-BENCH-08); obtido {len(experiments)}."
+        )
+
+    seen_ids: list[str] = []
+    seen_keys: set[str] = set()
+    for idx, raw_exp in enumerate(experiments):
+        exp_path = f"$.experiments[{idx}]"
+        exp = _require_dict(raw_exp, exp_path)
+        exp_id = _require_non_empty_str(exp.get("experiment_id"), f"{exp_path}.experiment_id")
+        if exp_id in seen_ids:
+            _fail(f"experiment_id duplicado: {exp_id!r}.")
+        if exp_id in EXPECTED_SUBDOMAIN_NAMES:
+            _fail(
+                f"colisão semântica proibida: {exp_path}.experiment_id ({exp_id!r}) não pode "
+                "reutilizar namespace de subdomains (QNB-01..QNB-08)."
+            )
+        seen_ids.append(exp_id)
+
+        exp_subdomain_id = _require_non_empty_str(
+            exp.get("subdomain_id"), f"{exp_path}.subdomain_id"
+        )
+        if exp_subdomain_id not in EXPECTED_SUBDOMAIN_NAMES:
+            _fail(
+                f"{exp_path}.subdomain_id inválido: {exp_subdomain_id!r}; esperado um de "
+                f"{list(EXPECTED_SUBDOMAIN_IDS)}."
+            )
+
+        entry_key = _require_non_empty_str(exp.get("entry_key"), f"{exp_path}.entry_key")
+        if entry_key in seen_keys:
+            _fail(f"entry_key duplicado: {entry_key!r}.")
+        seen_keys.add(entry_key)
+
+        _require_non_empty_str(exp.get("title"), f"{exp_path}.title")
+        _require_non_empty_str(exp.get("physical_domain"), f"{exp_path}.physical_domain")
+        if exp.get("domain_profile_ref") != EXPECTED_DOMAIN_PROFILE_REF:
+            _fail(f"{exp_path}.domain_profile_ref deve ser {EXPECTED_DOMAIN_PROFILE_REF!r}.")
+
+        extensions = _require_list(
+            exp.get("target_reality_extensions"), f"{exp_path}.target_reality_extensions"
+        )
+        if not extensions or not set(extensions).issubset(ALLOWED_TARGET_EXTENSIONS):
+            _fail(
+                f"{exp_path}.target_reality_extensions deve ser subconjunto não vazio de "
+                f"{sorted(ALLOWED_TARGET_EXTENSIONS)}."
+            )
+
+        exp_locks = _require_dict(exp.get("epistemic_locks"), f"{exp_path}.epistemic_locks")
+        for flag in FORBIDDEN_PROMOTION_FLAGS:
+            _require_bool(exp_locks.get(flag), False, f"{exp_path}.epistemic_locks.{flag}")
+        _require_bool(
+            exp_locks.get("promotion_blocked"),
+            True,
+            f"{exp_path}.epistemic_locks.promotion_blocked",
+        )
+
+        _validate_d02_profile(
+            exp.get("d02_physical_statistical_profile"),
+            f"{exp_path}.d02_physical_statistical_profile",
+        )
+        _validate_classical_null_models(
+            exp.get("classical_null_models"), exp_id, f"{exp_path}.classical_null_models"
+        )
+        _validate_non_equivalence_to_entanglement(
+            exp.get("non_equivalence_to_entanglement"),
+            f"{exp_path}.non_equivalence_to_entanglement",
+        )
+        _validate_multi_lab_replication(
+            exp.get("multi_lab_replication"), f"{exp_path}.multi_lab_replication"
+        )
+
+        inv_refs = _require_list(exp.get("invariant_refs"), f"{exp_path}.invariant_refs")
+        if set(inv_refs) != set(EXPECTED_INVARIANTS):
+            _fail(
+                f"{exp_path}.invariant_refs deve referenciar exatamente QNB-I01..QNB-I08; "
+                f"obtido {inv_refs!r}."
+            )
+        _require_non_empty_str(exp.get("epistemic_boundary"), f"{exp_path}.epistemic_boundary")
+
+    if tuple(seen_ids) != EXPECTED_EXPERIMENT_IDS:
+        _fail(
+            f"$.experiments deve listar exatamente {list(EXPECTED_EXPERIMENT_IDS)} em ordem "
+            f"canônica; obtido {seen_ids!r}."
+        )
+
+
+def validate_experiment_matrix(
+    matrix: dict[str, Any],
+    *,
+    raw_text: str | None = None,
+    repo_root: Path = REPO_ROOT_DEFAULT,
+) -> list[Violation]:
+    """Executa `validate_aaca_qnb_experiment_matrix` e devolve violações estruturadas."""
+    try:
+        validate_aaca_qnb_experiment_matrix(matrix, raw_text=raw_text, repo_root=repo_root)
+    except ValueError as exc:
+        return [Violation("QNB_EXPERIMENT_MATRIX_VIOLATION", str(exc))]
+    return []
+
+
 def validate_record_2_layers(
     record: dict[str, Any],
     validator: Draft202012Validator,
@@ -885,6 +1766,8 @@ def run_self_test(
     evidence_schema: dict[str, Any],
     provenance_schema: dict[str, Any],
     validator: Draft202012Validator,
+    experiment_matrix: dict[str, Any] | None = None,
+    repo_root: Path = REPO_ROOT_DEFAULT,
 ) -> tuple[list[Violation], dict[str, Any]]:
     """Executa bateria determinística em memória de casos positivos e negativos (QNB-I01..I08)."""
     violations: list[Violation] = []
@@ -1099,13 +1982,57 @@ def run_self_test(
             )
         )
 
+    # Testes negativos de mutação da matriz experimental AACA-QNB-EXPERIMENT-MATRIX-v0.1
+    matrix_mutation_count = 0
+    if experiment_matrix is not None:
+        matrix_negative_cases: tuple[tuple[str, Callable[[dict[str, Any]], None]], ...] = (
+            (
+                "matrix_normative_spec_frozen",
+                lambda m: m["normative_state"].__setitem__("SPECIFICATION", "FROZEN"),
+            ),
+            (
+                "matrix_missing_experiment",
+                lambda m: m["experiments"].pop(0),
+            ),
+            (
+                "matrix_single_lab_replication",
+                lambda m: m["epistemic_locks"].__setitem__("multi_lab_replication_min_labs", 1),
+            ),
+            (
+                "matrix_d04_agi_core_dependency",
+                lambda m: m["aaca_integration_mapping"]["D04"].__setitem__(
+                    "agi_core_depends_on_qnb", True
+                ),
+            ),
+            (
+                "matrix_tampered_evidence_schema_ref",
+                lambda m: m["immutable_contract_refs"].__setitem__(
+                    "aaca_qnb_evidence_contract_id",
+                    "https://arkhe.computer/schemas/aaca-qnb/v1/WRONG.schema.json",
+                ),
+            ),
+        )
+        for label, mutator in matrix_negative_cases:
+            mutated_matrix = copy.deepcopy(experiment_matrix)
+            mutator(mutated_matrix)
+            matrix_mutation_count += 1
+            if not validate_experiment_matrix(mutated_matrix, repo_root=repo_root):
+                violations.append(
+                    Violation(
+                        "SELF_TEST_MATRIX_MUTATION_ACCEPTED",
+                        f"mutação negativa da matriz {label} deveria falhar fechado",
+                    )
+                )
+
     total_cases = (
         len(positive_cases)
         + len(negative_cases)
         + len(parser_negative_cases)
         + schema_mutation_count
+        + matrix_mutation_count
     )
     summary = {
+        "matrix_mutation_cases": matrix_mutation_count,
         "negative_cases": len(negative_cases),
         "parser_negative_cases": len(parser_negative_cases),
         "passed": len(violations) == 0,
@@ -1148,7 +2075,10 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--check-contracts",
         action="store_true",
-        help="Valida o schema AACA-QNB-EVIDENCE-001 e sua composição com AOS-PROVENANCE-001.",
+        help=(
+            "Valida o schema AACA-QNB-EVIDENCE-001, sua composição com AOS-PROVENANCE-001 "
+            "e a matriz experimental AACA-QNB-EXPERIMENT-MATRIX-v0.1.json."
+        ),
     )
     parser.add_argument(
         "--record",
@@ -1209,6 +2139,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         }
         violations.extend(schema_violations)
 
+        matrix_path = repo_root / EXPERIMENT_MATRIX_REL
+        experiment_matrix, matrix_sha = load_strict_json_file(matrix_path)
+        artifacts_meta.append({"path": EXPERIMENT_MATRIX_REL.as_posix(), "sha256": matrix_sha})
+        matrix_raw_text = matrix_path.read_text(encoding="utf-8")
+        matrix_violations = validate_experiment_matrix(
+            experiment_matrix,
+            raw_text=matrix_raw_text,
+            repo_root=repo_root,
+        )
+        checks_summary["aaca_qnb_experiment_matrix"] = {
+            "passed": len(matrix_violations) == 0,
+            "violation_count": len(matrix_violations),
+        }
+        violations.extend(matrix_violations)
+
         validator = build_l1_validator(evidence_schema, provenance_schema)
 
         if run_record and args.record is not None:
@@ -1229,6 +2174,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 evidence_schema,
                 provenance_schema,
                 validator,
+                experiment_matrix=experiment_matrix,
+                repo_root=repo_root,
             )
             violations.extend(st_violations)
 

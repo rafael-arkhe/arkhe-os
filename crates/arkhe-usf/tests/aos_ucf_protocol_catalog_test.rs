@@ -9,6 +9,7 @@
 //! - Exatamente 16 campos obrigatórios por registro de protocolo;
 //! - 16 regras de não-colapso taxonômico (Seção 6);
 //! - 5 casos IoT/Telemetria sem colapso de `IDENTITY_BINDING_RECORD` ou `AOS-CAUSALITY-001`;
+//! - 3 casos de integração externa (`EXT-INT-001..003`) com presença obrigatória nesta suíte e travas `AOS-INTENT-001`;
 //! - Matriz de 13 evidências `H0–H5` e cadeia `DISCOVERED -> SENT -> ACKNOWLEDGED -> OBSERVED -> VERIFIED -> FINALIZED`
 //!   com `ACKNOWLEDGED != VERIFIED` e `UNCONFIRMED`;
 //! - Todos os 15 requisitos universais `UCF-REQ-001..015`;
@@ -492,6 +493,10 @@ fn is_iot_case_id(s: &str) -> bool {
     )
 }
 
+fn is_external_integration_case_id(s: &str) -> bool {
+    matches!(s, "EXT-INT-001" | "EXT-INT-002" | "EXT-INT-003")
+}
+
 fn is_evidence_id(s: &str) -> bool {
     let Some(num) = s.strip_prefix("EV-H-") else {
         return false;
@@ -620,6 +625,7 @@ fn matches_supported_pattern(pattern: &str, value: &str) -> Result<bool, String>
         r"^UCF-(NET|API|MSG|P2P|ID|STO|OT|HPC|OBS|FIN|TEL)-[0-9]{3}$" => Ok(is_protocol_id(value)),
         r"^TAX-CORR-(0[1-9]|1[0-6])$" => Ok(is_tax_corr_id(value)),
         r"^IOT-TEL-00[1-5]$" => Ok(is_iot_case_id(value)),
+        r"^EXT-INT-00[1-3]$" => Ok(is_external_integration_case_id(value)),
         r"^EV-H-(0[1-9]|1[0-3])$" => Ok(is_evidence_id(value)),
         r"^sha256:[0-9a-f]{64}$" => Ok(is_sha256_digest(value)),
         r"^PSDL-[A-Z][0-9]{3}$" => Ok(is_psd_id(value)),
@@ -1136,6 +1142,67 @@ fn validate_catalog_semantics(schema: &Value, catalog: &Value) -> Result<(), Str
         {
             return Err(format!(
                 "caso IoT '{cid}' colapsa IDENTITY_BINDING_RECORD, AOS-CAUSALITY-001 ou autoridade"
+            ));
+        }
+    }
+
+    // 4b. 3 casos de integração externa (EXT-INT-001..003) — presença obrigatória nesta suíte + travas AOS-INTENT-001
+    let ext_cases = catalog
+        .get("external_integration_cases")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            "external_integration_cases obrigatório nesta suíte e ausente no catálogo".to_string()
+        })?;
+    if ext_cases.len() != 3 {
+        return Err(format!(
+            "esperados 3 casos de integração externa (EXT-INT-001..003), obtidos {}",
+            ext_cases.len()
+        ));
+    }
+    let mut seen_ext_ids = BTreeSet::new();
+    for case in ext_cases {
+        let cid = case["case_id"].as_str().unwrap_or("");
+        if !is_external_integration_case_id(cid) {
+            return Err(format!(
+                "case_id de integração externa inválido: '{cid}' (esperado EXT-INT-001..003)"
+            ));
+        }
+        if !seen_ext_ids.insert(cid.to_string()) {
+            return Err(format!("case_id de integração externa duplicado: '{cid}'"));
+        }
+        let pids = case["protocol_ids"]
+            .as_array()
+            .ok_or_else(|| format!("caso de integração externa '{cid}' sem protocol_ids válido"))?;
+        for pid_val in pids {
+            let pid = pid_val.as_str().unwrap_or("");
+            if !id_to_record.contains_key(pid) {
+                return Err(format!(
+                    "caso de integração externa '{cid}' referencia protocol_id inexistente '{pid}'"
+                ));
+            }
+        }
+        if case["intent_contract"] != "AOS-INTENT-001"
+            || case["intent_schema_ref"]
+                != "https://arkhe.computer/schemas/aos/v1/AOS-INTENT-001.schema.json"
+            || case["k_idem_domain_separator"] != "ARKHE/AOS-INTENT/K_IDEM/v1"
+            || case["requires_transactional_outbox"] != Value::Bool(true)
+            || case["requires_generation_fencing"] != Value::Bool(true)
+            || case["fencing_is_rollback"] != Value::Bool(false)
+            || case["allows_blind_retry"] != Value::Bool(false)
+            || case["redefines_effect_states"] != Value::Bool(false)
+            || case["ack_implies_verified"] != Value::Bool(false)
+            || case["grants_arkhe_authority"] != Value::Bool(false)
+            || case["on_unknown_outcome"] != "UNCONFIRMED"
+        {
+            return Err(format!(
+                "caso de integração externa '{cid}' viola trava normativa AOS-INTENT-001"
+            ));
+        }
+    }
+    for expected_ext_id in ["EXT-INT-001", "EXT-INT-002", "EXT-INT-003"] {
+        if !seen_ext_ids.contains(expected_ext_id) {
+            return Err(format!(
+                "caso de integração externa obrigatório ausente: '{expected_ext_id}'"
             ));
         }
     }
@@ -1798,6 +1865,18 @@ fn validates_canonical_ucf_protocol_catalog_and_core_contract_refs() {
         }
     }
 
+    // Verifica fechamento de 100% dos 3 casos de integração externa (EXT-INT-001..003) em H0
+    for case in catalog["external_integration_cases"].as_array().unwrap() {
+        let cid = case["case_id"].as_str().unwrap();
+        for pid_val in case["protocol_ids"].as_array().unwrap() {
+            let pid = pid_val.as_str().unwrap();
+            assert!(
+                h0_records.contains_key(pid),
+                "caso de integração externa '{cid}' exige protocolo '{pid}' promovido a H0"
+            );
+        }
+    }
+
     // Verifica inauguração de H0 nas 11/11 famílias canônicas do catálogo (nenhuma família zerada)
     for (family, _) in EXPECTED_FAMILY_COUNTS {
         assert!(
@@ -2248,4 +2327,113 @@ fn validates_pqc_transition_ref_on_all_17_p8_and_ucf_id_protocols_fail_closed() 
         validate_against_schema(&schema, &schema, &bad_cutoff, "$").is_err(),
         "cutoff_date != 2028-01-01 deve falhar fechado"
     );
+}
+
+#[test]
+fn validates_external_integration_cases_and_aos_intent_locks_fail_closed() {
+    let schema = load_json(SCHEMA_REL_PATH);
+    let catalog = load_json(CATALOG_REL_PATH);
+
+    // 1. Propriedade external_integration_cases é opcional no JSON Schema (retrocompatibilidade),
+    // mas obrigatória na suíte Rust (Guardrail 1).
+    let root_required: Vec<&str> = schema["required"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(
+        !root_required.contains(&"external_integration_cases"),
+        "external_integration_cases deve permanecer opcional em schema.required para retrocompatibilidade"
+    );
+    assert!(
+        schema["$defs"].get("ExternalIntegrationCase").is_some(),
+        "$defs.ExternalIntegrationCase deve estar declarado no schema"
+    );
+
+    let mut without_ext = catalog.clone();
+    without_ext
+        .as_object_mut()
+        .unwrap()
+        .remove("external_integration_cases");
+    validate_against_schema(&schema, &schema, &without_ext, "$").unwrap_or_else(|err| {
+        panic!("schema deve preservar retrocompatibilidade quando external_integration_cases está ausente: {err}")
+    });
+    let missing_err = validate_catalog_semantics(&schema, &without_ext)
+        .expect_err("suíte Rust deve falhar fechado se external_integration_cases estiver ausente");
+    assert!(
+        missing_err.contains("external_integration_cases"),
+        "mensagem inesperada para ausência de external_integration_cases: {missing_err}"
+    );
+
+    // 2. Omissão de 1 registro (2 itens) falha fechado no schema e no validador semântico
+    let mut only_two = catalog.clone();
+    only_two["external_integration_cases"]
+        .as_array_mut()
+        .unwrap()
+        .pop();
+    assert!(
+        validate_against_schema(&schema, &schema, &only_two, "$").is_err(),
+        "external_integration_cases com menos de 3 itens deve falhar fechado no schema"
+    );
+    assert!(
+        validate_catalog_semantics(&schema, &only_two).is_err(),
+        "external_integration_cases com menos de 3 itens deve falhar fechado na semântica"
+    );
+
+    // 3. case_id duplicado (EXT-INT-001 repetido) e case_id fora de faixa (EXT-INT-004) falham fechado
+    let mut dup_case = catalog.clone();
+    dup_case["external_integration_cases"][1]["case_id"] = json!("EXT-INT-001");
+    assert!(
+        validate_catalog_semantics(&schema, &dup_case).is_err(),
+        "case_id duplicado em external_integration_cases deve falhar fechado"
+    );
+
+    let mut bad_case_id = catalog.clone();
+    bad_case_id["external_integration_cases"][0]["case_id"] = json!("EXT-INT-004");
+    assert!(
+        validate_against_schema(&schema, &schema, &bad_case_id, "$").is_err(),
+        "case_id fora de EXT-INT-001..003 deve falhar fechado no schema"
+    );
+
+    // 4. protocol_id inexistente no catálogo falha fechado
+    let mut unknown_pid = catalog.clone();
+    unknown_pid["external_integration_cases"][0]["protocol_ids"] = json!(["UCF-API-999"]);
+    assert!(
+        validate_catalog_semantics(&schema, &unknown_pid).is_err(),
+        "protocol_id inexistente em external_integration_cases deve falhar fechado"
+    );
+
+    // 5. Violação de qualquer trava AOS-INTENT-001 falha fechado no schema e na semântica
+    let intent_lock_mutations: [(&str, Value); 11] = [
+        ("intent_contract", json!("AOS-INTENT-999")),
+        (
+            "intent_schema_ref",
+            json!("https://arkhe.computer/schemas/aos/v1/AOS-OTHER.schema.json"),
+        ),
+        (
+            "k_idem_domain_separator",
+            json!("ARKHE/AOS-INTENT/K_IDEM/v0"),
+        ),
+        ("requires_transactional_outbox", json!(false)),
+        ("requires_generation_fencing", json!(false)),
+        ("fencing_is_rollback", json!(true)),
+        ("allows_blind_retry", json!(true)),
+        ("redefines_effect_states", json!(true)),
+        ("ack_implies_verified", json!(true)),
+        ("grants_arkhe_authority", json!(true)),
+        ("on_unknown_outcome", json!("VERIFIED")),
+    ];
+    for (field, bad_val) in intent_lock_mutations {
+        let mut mutated = catalog.clone();
+        mutated["external_integration_cases"][0][field] = bad_val;
+        assert!(
+            validate_against_schema(&schema, &schema, &mutated, "$").is_err(),
+            "violação da trava AOS-INTENT-001 '{field}' deve falhar fechado no schema"
+        );
+        assert!(
+            validate_catalog_semantics(&schema, &mutated).is_err(),
+            "violação da trava AOS-INTENT-001 '{field}' deve falhar fechado na validação semântica"
+        );
+    }
 }

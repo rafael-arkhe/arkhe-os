@@ -96,11 +96,11 @@ EXPECTED_IMMUTABLE_REFS = {
     "hw": "https://arkhe.computer/schemas/aos/v1/AOS-HW-001.schema.json",
 }
 
-V01_VERSION_RE = re.compile(r"^0\.1\.[0-9]+$")
-V02_VERSION_RE = re.compile(r"^(0\.2\.[0-9]+|arkhe\.hardware_evidence\.[a-z_]+\.v0\.2)$")
+V01_VERSION_RE = re.compile(r"\A0\.1\.[0-9]+\Z")
+V02_VERSION_RE = re.compile(r"\A(0\.2\.[0-9]+|arkhe\.hardware_evidence\.[a-z_]+\.v0\.2)\Z")
 STRICT_UTC_V01_RE = re.compile(
-    r"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])"
-    r"T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\.[0-9]{1,9})?Z$"
+    r"\A[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])"
+    r"T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\.[0-9]{1,9})?Z\Z"
 )
 SCHEMA_VERSION_TO_FILE = {
     "arkhe.hardware_evidence.partner_package.v0.2": "partner_package.schema.json",
@@ -133,7 +133,7 @@ def _load_all_schemas() -> dict[str, dict[str, Any]]:
 
 
 def _parse_strict_rfc3339_utc(value: str) -> datetime | None:
-    if not isinstance(value, str) or not STRICT_UTC_V01_RE.match(value):
+    if not isinstance(value, str) or not STRICT_UTC_V01_RE.fullmatch(value):
         return None
     # Python datetime.fromisoformat suporta até 6 dígitos fracionários; truncamos
     # nanossegundos apenas após o regex confirmar formato sintático completo.
@@ -217,6 +217,40 @@ def _resolve_ref(
     return _resolve_pointer(target_doc, f"#{fragment}"), target_doc
 
 
+def _ecma_pattern_to_python(pattern: str) -> str:
+    """Converte âncora `$` não escapada fora de `[...]` em `\\Z` (paridade ECMA-262)."""
+    out: list[str] = []
+    in_char_class = False
+    char_class_pos = 0
+    escaped = False
+    for ch in pattern:
+        if escaped:
+            out.append(ch)
+            escaped = False
+            if in_char_class:
+                char_class_pos += 1
+        elif ch == "\\":
+            out.append(ch)
+            escaped = True
+        elif in_char_class:
+            out.append(ch)
+            if ch == "]" and char_class_pos > 0:
+                in_char_class = False
+            elif ch == "^" and char_class_pos == 0:
+                pass
+            else:
+                char_class_pos += 1
+        elif ch == "[":
+            in_char_class = True
+            char_class_pos = 0
+            out.append(ch)
+        elif ch == "$":
+            out.append(r"\Z")
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
 def _stdlib_evaluate(
     instance: Any,
     subschema: dict[str, Any],
@@ -286,7 +320,10 @@ def _stdlib_evaluate(
             errors.append(f"{path}: comprimento menor que minLength")
         if "maxLength" in subschema and len(instance) > subschema["maxLength"]:
             errors.append(f"{path}: comprimento maior que maxLength")
-        if "pattern" in subschema and re.search(subschema["pattern"], instance) is None:
+        if (
+            "pattern" in subschema
+            and re.search(_ecma_pattern_to_python(subschema["pattern"]), instance) is None
+        ):
             errors.append(f"{path}: string {instance!r} não casa padrão {subschema['pattern']!r}")
         if subschema.get("format") == "date-time" and _parse_strict_rfc3339_utc(instance) is None:
             errors.append(f"{path}: timestamp RFC 3339 UTC inválido: {instance!r}")
@@ -524,7 +561,7 @@ def route_and_validate(
             ["contract_id/schema_id ausente ou vazio"],
         )
 
-    if V01_VERSION_RE.match(schema_version):
+    if V01_VERSION_RE.fullmatch(schema_version):
         if contract_or_schema_id != EXPECTED_SCHEMA_ID_V01:
             return (
                 False,
@@ -541,7 +578,7 @@ def route_and_validate(
             return (False, "REJECT_STRUCTURAL", errors)
         return (True, "v0_1", [])
 
-    if V02_VERSION_RE.match(schema_version):
+    if V02_VERSION_RE.fullmatch(schema_version):
         if contract_or_schema_id != EXPECTED_SCHEMA_ID_V02:
             return (
                 False,
@@ -1697,4 +1734,66 @@ def test_partner_package_digest_description_references_hardware_canonicalization
     _require(
         "ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1" in desc,
         f"package_digest.description deve referenciar ARKHE-HARDWARE-CANONICALIZATION-PROFILE-v0.1: {desc!r}",
+    )
+
+
+def test_trailing_newline_rejected_in_evidence_and_verifier_regexes() -> None:
+    """Teste negativo fail-closed: rejeita '\\n' final em regexes de versão/UTC e no fallback stdlib de pattern."""
+    schemas = _load_all_schemas()
+
+    _require(
+        V01_VERSION_RE.fullmatch("0.1.0\n") is None and V01_VERSION_RE.match("0.1.0\n") is None,
+        "V01_VERSION_RE deve rejeitar '\\n' final",
+    )
+    _require(
+        V02_VERSION_RE.fullmatch("0.2.0\n") is None
+        and V02_VERSION_RE.match("0.2.0\n") is None
+        and V02_VERSION_RE.fullmatch("arkhe.hardware_evidence.partner_package.v0.2\n") is None
+        and V02_VERSION_RE.match("arkhe.hardware_evidence.partner_package.v0.2\n") is None,
+        "V02_VERSION_RE deve rejeitar '\\n' final",
+    )
+    _require(
+        STRICT_UTC_V01_RE.fullmatch("2026-04-01T12:00:00Z\n") is None
+        and STRICT_UTC_V01_RE.match("2026-04-01T12:00:00Z\n") is None
+        and _parse_strict_rfc3339_utc("2026-04-01T12:00:00Z\n") is None,
+        "STRICT_UTC_V01_RE e _parse_strict_rfc3339_utc devem rejeitar '\\n' final",
+    )
+
+    mutated = _mutate(
+        _valid_partner_package,
+        lambda d: d.__setitem__("schema_version", "arkhe.hardware_evidence.partner_package.v0.2\n"),
+    )
+    ok, code, _ = route_and_validate(mutated, schemas)
+    _require(
+        not ok and code == "REJECT_UNSUPPORTED_SCHEMA_VERSION",
+        f"route_and_validate deve rejeitar schema_version com '\\n' final (obtido ok={ok}, code={code})",
+    )
+
+    # Fallback stdlib de subschema["pattern"]: âncora '$' deve ter semântica ECMA-262 (não casar antes de '\n')
+    root_schema = schemas["partner_package.schema.json"]
+    by_id = {doc["$id"]: doc for doc in schemas.values()}
+    hex_schema = {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+    _require(
+        not _stdlib_evaluate("a" * 64, hex_schema, current_doc=root_schema, by_id=by_id),
+        "fallback stdlib deve aceitar hex SHA-256 válido sem '\\n' final",
+    )
+    _require(
+        bool(_stdlib_evaluate("a" * 64 + "\n", hex_schema, current_doc=root_schema, by_id=by_id)),
+        "fallback stdlib deve rejeitar '\\n' final em pattern ancorado com '$'",
+    )
+    escaped_dollar_schema = {"type": "string", "pattern": r"^\$100$"}
+    _require(
+        not _stdlib_evaluate("$100", escaped_dollar_schema, current_doc=root_schema, by_id=by_id)
+        and bool(
+            _stdlib_evaluate("$100\n", escaped_dollar_schema, current_doc=root_schema, by_id=by_id)
+        ),
+        "fallback stdlib deve preservar '\\$' literal e rejeitar '\\n' final em '$'",
+    )
+    charclass_dollar_schema = {"type": "string", "pattern": r"^[$]+$"}
+    _require(
+        not _stdlib_evaluate("$$", charclass_dollar_schema, current_doc=root_schema, by_id=by_id)
+        and bool(
+            _stdlib_evaluate("$$\n", charclass_dollar_schema, current_doc=root_schema, by_id=by_id)
+        ),
+        "fallback stdlib deve preservar '$' dentro de '[...]' e rejeitar '\\n' final em '$'",
     )

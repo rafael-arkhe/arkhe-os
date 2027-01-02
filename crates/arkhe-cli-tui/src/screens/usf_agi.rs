@@ -16,7 +16,8 @@ use crate::interaction::{render_scrollable_table, render_wrapped_modal};
 use crate::screens::usf_agi_contract::{
     canonical_split_artifacts, evaluate_action_gate_dispatch, evaluate_action_gate_funnel,
     evaluate_agi_epistemic_status, evaluate_containment_request, evaluate_model_registry_action,
-    hold_queue_entry_from_decision, validate_agi_jcs_payload, ActionGateDispatchDecision,
+    hold_queue_entry_from_decision, resolve_operational_profile, validate_agi_jcs_payload,
+    ActionGateDispatchDecision,
     ActionGateDispatchRequest, ActionGateHoldQueueEntry, ActionGateStageStatus,
     AgiAuditReadinessSummary, AgiCatalogItem, AgiContainmentDecision, AgiContainmentOperation,
     AgiContainmentRequest, AgiEpistemicStatus, CommandPaletteEntry, ContainmentStage,
@@ -574,6 +575,20 @@ impl UsfAgiState {
             })
             .flatten();
 
+        let epistemic_status = self.epistemic_status(telemetry);
+        let quarantine_active = matches!(
+            self.worker_suspension_state,
+            WorkerSuspensionState::AckReceivedNotStopped | WorkerSuspensionState::VerifiedStopped
+        );
+        let p2p_connected = !self.p2p_fabric.peers.is_empty();
+        let operational_profile = resolve_operational_profile(
+            epistemic_status,
+            quarantine_active,
+            p2p_connected,
+            false,
+            false,
+        );
+
         UsfAgiJcsExportPayload {
             schema_version: USF_AGI_JCS_EXPORT_SCHEMA_V1.to_string(),
             canonicalization: USF_JCS_CANONICALIZATION_ID.to_string(),
@@ -583,7 +598,8 @@ impl UsfAgiState {
             freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
             rc4_provenance_gate: USF_RC4_PROVENANCE_GATE.to_string(),
             active_agi_subview: self.active_view,
-            epistemic_status: self.epistemic_status(telemetry),
+            epistemic_status,
+            operational_profile,
             telemetry_status: telemetry.status,
             telemetry_jcs_sha256,
             filter: filter.clone(),

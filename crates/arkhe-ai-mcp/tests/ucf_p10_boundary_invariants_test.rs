@@ -3167,9 +3167,16 @@ async fn mcp_tool_call_fails_closed_when_usf_p8_p7_p6_envelope_is_invalid() {
 /// de `roots/list` e parâmetros `roots` e trava `reference_impl != production_ready`.
 #[tokio::test]
 async fn mcp_2026_07_28_server_discover_duality_roots_guard_and_reference_impl_lock() {
+    use arkhe_ai_mcp::rpc::{MCP_PROTOCOL_VERSION_2026_07_28, MCP_ROOTS_DEPRECATED_ERROR_CODE};
     use arkhe_ai_mcp::stdio::serve_stdio;
     use std::io::Cursor;
     use tokio::io::BufReader;
+
+    assert_eq!(MCP_PROTOCOL_VERSION_2026_07_28, "2026-07-28");
+    assert_eq!(
+        MCP_ROOTS_DEPRECATED_ERROR_CODE,
+        "MCP_ROOTS_DEPRECATED_FAIL_CLOSED"
+    );
 
     // 1. Paridade normativa com os contratos UCF publicados
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));

@@ -33,6 +33,7 @@ from typing import Any
 
 import pytest
 from jsonschema import Draft202012Validator
+from jsonschema.exceptions import FormatError
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CLI_SCRIPT = REPO_ROOT / "tools/scripts/verify_arkhe_linux_contracts.py"
@@ -71,6 +72,7 @@ def _clone_arkhe_linux_contracts(tmp_path: Path) -> Path:
         VERIFIER.BOOT_RIM_SCHEMA_REL_PATH,
         VERIFIER.DNS_SCHEMA_REL_PATH,
         *VERIFIER.ADDITIONAL_DNS_SCHEMA_LOCKS.keys(),
+        VERIFIER.ASFC_SCHEMA_REL_PATH,
     ]
     for rel_path in rel_paths:
         dst = tmp_path / rel_path
@@ -392,6 +394,22 @@ def test_evaluate_boot_rim_state_rejects_replayed_nonce() -> None:
             "UPDATE_PIPELINE=NOT_IMPLEMENTED",
         ),
         (
+            Path("docs/contracts/ARKHE-LINUX-UPDATE-AND-RECOVERY-CONTRACT-v0.1.md"),
+            "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE",
+        ),
+        (
+            Path("docs/contracts/ARKHE-LINUX-UPDATE-AND-RECOVERY-CONTRACT-v0.1.md"),
+            "FENCING != ROLLBACK",
+        ),
+        (
+            Path("docs/contracts/ARKHE-LINUX-GOVERNANCE-AND-MAC-POLICY-CONTRACT-v0.1.md"),
+            "EFFECT_STATE_UNKNOWN => QUARANTINE_OR_RECONCILE",
+        ),
+        (
+            Path("docs/contracts/ARKHE-LINUX-GOVERNANCE-AND-MAC-POLICY-CONTRACT-v0.1.md"),
+            "FENCING != ROLLBACK",
+        ),
+        (
             Path("docs/contracts/ARKHE-LINUX-VARIANTS-EDGE-WSL-CONTRACT-v0.1.md"),
             "EDGE_YOCTO_LAYERS=NOT_IMPLEMENTED",
         ),
@@ -625,6 +643,55 @@ def test_cli_check_locks_fails_on_state_json_lock_mutations_under_python_O(
     assert lock_key in proc_del.stderr
 
 
+def test_cli_check_locks_enforces_asfc_readonly_binding_fail_closed(tmp_path: Path) -> None:
+    """Teste consumidor sob python3 -O: mutações no vínculo ASFC-v0.1 ou em suas travas falham --check-locks."""
+    # 1. Mutar fencing_is_rollback=True na ponte JSON falha --check-locks
+    repo_fencing = _clone_arkhe_linux_contracts(tmp_path / "asfc_fencing")
+    bridge_path = repo_fencing / VERIFIER.GOVERNANCE_MAC_BRIDGE_REL_PATH
+    bridge_data = json.loads(bridge_path.read_text(encoding="utf-8"))
+    bridge_data["asfc_v01_readonly_binding"]["execution_fence_rules"]["fencing_is_rollback"] = True
+    bridge_path.write_text(json.dumps(bridge_data, indent=2), encoding="utf-8")
+    proc_fencing = _run_cli("--check-locks", "--repo-root", str(repo_fencing))
+    assert proc_fencing.returncode != 0
+    assert "fencing_is_rollback" in proc_fencing.stderr
+
+    # 2. Mutar unknown_effect_rule na ponte JSON falha --check-locks
+    repo_unknown = _clone_arkhe_linux_contracts(tmp_path / "asfc_unknown")
+    bridge_unknown_path = repo_unknown / VERIFIER.GOVERNANCE_MAC_BRIDGE_REL_PATH
+    bridge_unknown = json.loads(bridge_unknown_path.read_text(encoding="utf-8"))
+    bridge_unknown["asfc_v01_readonly_binding"]["effect_reconciliation_rules"][
+        "unknown_effect_rule"
+    ] = "EFFECT_STATE_UNKNOWN => PROCEED"
+    bridge_unknown_path.write_text(json.dumps(bridge_unknown, indent=2), encoding="utf-8")
+    proc_unknown = _run_cli("--check-locks", "--repo-root", str(repo_unknown))
+    assert proc_unknown.returncode != 0
+    assert "unknown_effect_rule" in proc_unknown.stderr
+
+    # 3. Mutar epistemic_locks no schema ASFC-v0.1 falha --check-locks
+    repo_schema = _clone_arkhe_linux_contracts(tmp_path / "asfc_schema_lock")
+    asfc_path = repo_schema / VERIFIER.ASFC_SCHEMA_REL_PATH
+    asfc_data = json.loads(asfc_path.read_text(encoding="utf-8"))
+    asfc_data["x-arkhe-contract"]["epistemic_locks"]["CROSS_CONTRACT_SEMANTIC_CONSISTENCY"] = (
+        "ESTABLISHED"
+    )
+    asfc_path.write_text(json.dumps(asfc_data, indent=2), encoding="utf-8")
+    proc_schema = _run_cli("--check-locks", "--repo-root", str(repo_schema))
+    assert proc_schema.returncode != 0
+    assert "CROSS_CONTRACT_SEMANTIC_CONSISTENCY" in proc_schema.stderr
+
+    # 4. Injetar promoção prematura ASFC no contrato Update/Recovery falha --check-locks
+    repo_promo = _clone_arkhe_linux_contracts(tmp_path / "asfc_promo")
+    upd_path = repo_promo / "docs/contracts/ARKHE-LINUX-UPDATE-AND-RECOVERY-CONTRACT-v0.1.md"
+    upd_path.write_text(
+        upd_path.read_text(encoding="utf-8")
+        + "\nCROSS_CONTRACT_SEMANTIC_CONSISTENCY=ESTABLISHED\n",
+        encoding="utf-8",
+    )
+    proc_promo = _run_cli("--check-locks", "--repo-root", str(repo_promo))
+    assert proc_promo.returncode != 0
+    assert "CROSS_CONTRACT_SEMANTIC_CONSISTENCY=ESTABLISHED" in proc_promo.stderr
+
+
 # ---------------------------------------------------------------------------
 # Casos Negativos — Manifesto DNS Draft 2020-12 (--verify-dns-manifest)
 # ---------------------------------------------------------------------------
@@ -763,3 +830,206 @@ def test_cli_verify_dns_inventory_and_egress_fail_closed(tmp_path: Path) -> None
     proc_eg_dup = _run_cli("--verify-dns-egress", str(eg_dup_path))
     assert proc_eg_dup.returncode != 0
     assert "duplicada" in proc_eg_dup.stderr
+
+
+# ---------------------------------------------------------------------------
+# Casos Negativos — Âncoras Estritas (\A...\Z + fullmatch) contra '\n' final
+# ---------------------------------------------------------------------------
+
+
+def test_is_valid_sha256_hex_rejects_trailing_newline() -> None:
+    """`_is_valid_sha256_hex` deve rejeitar digest SHA-256 com '\\n' ou '\\r\\n' final."""
+    valid_digest = "a" * 64
+    assert VERIFIER._is_valid_sha256_hex(valid_digest) is True
+    assert VERIFIER._is_valid_sha256_hex(f"{valid_digest}\n") is False
+    assert VERIFIER._is_valid_sha256_hex(f"{valid_digest}\r\n") is False
+    assert VERIFIER._is_valid_sha256_hex(f"\n{valid_digest}") is False
+
+
+def test_normalize_expected_pcr_digests_rejects_trailing_newline() -> None:
+    """`_normalize_expected_pcr_digests` deve rejeitar chaves PCR e digests com '\\n' final."""
+    valid_digest = "a" * 64
+    assert VERIFIER._normalize_expected_pcr_digests({"0": valid_digest, "7": "b" * 64}) == {
+        0: valid_digest,
+        7: "b" * 64,
+    }
+    assert VERIFIER._normalize_expected_pcr_digests({"0\n": valid_digest}) is None
+    assert VERIFIER._normalize_expected_pcr_digests({"7\n": valid_digest}) is None
+    assert VERIFIER._normalize_expected_pcr_digests({"0": f"{valid_digest}\n"}) is None
+
+
+def test_utc_format_checker_rejects_trailing_newline() -> None:
+    """`_build_utc_format_checker` deve rejeitar timestamps UTC ISO-8601 com '\\n' final."""
+    checker = VERIFIER._build_utc_format_checker()
+    checker.check("2026-01-01T00:00:00Z", "date-time")
+    checker.check("2026-01-01T00:00:00.123456Z", "date-time")
+
+    with pytest.raises(FormatError):
+        checker.check("2026-01-01T00:00:00Z\n", "date-time")
+
+    with pytest.raises(FormatError):
+        checker.check("2026-01-01T00:00:00.123456Z\n", "date-time")
+
+
+# ---------------------------------------------------------------------------
+# Casos Negativos — Smuggling por Quebra de Linha (\n / \r) em Boot RIM e DNS
+# ---------------------------------------------------------------------------
+
+
+def test_verify_boot_rim_rejects_trailing_newline_smuggling(tmp_path: Path) -> None:
+    """Boot RIM deve retornar REJECTED (e exit != 0 sob python3 -O) para \\n/\\r em chaves, digests ou strings."""
+    base_bundle = VERIFIER.build_synthetic_boot_rim_bundle()
+
+    # Helpers de regex devem rejeitar \n e \r finais (âncoras \A...\Z + fullmatch)
+    assert not VERIFIER._is_valid_sha256_hex(("a" * 64) + "\n")
+    assert not VERIFIER._is_valid_sha256_hex(("a" * 64) + "\r")
+    assert VERIFIER._normalize_expected_pcr_digests({"0\n": "a" * 64}) is None
+    assert VERIFIER._normalize_expected_pcr_digests({"0\r": "a" * 64}) is None
+    assert VERIFIER._normalize_expected_pcr_digests({"0": ("a" * 64) + "\n"}) is None
+
+    def _mutate_pcr_key_newline(bundle: dict[str, Any]) -> None:
+        bundle["expected_pcr_digests"]["0\n"] = bundle["expected_pcr_digests"].pop("0")
+
+    def _mutate_pcr_digest_newline(bundle: dict[str, Any]) -> None:
+        bundle["expected_pcr_digests"]["0"] += "\n"
+
+    def _mutate_event_digest_newline(bundle: dict[str, Any]) -> None:
+        bundle["expected_event_log_entries"][0]["digest_sha256"] += "\n"
+
+    def _mutate_rim_id_newline(bundle: dict[str, Any]) -> None:
+        bundle["rim_id"] += "\n"
+
+    def _mutate_rim_id_cr(bundle: dict[str, Any]) -> None:
+        bundle["rim_id"] += "\r"
+
+    cases = [
+        ("pcr_key_newline", _mutate_pcr_key_newline),
+        ("pcr_digest_newline", _mutate_pcr_digest_newline),
+        ("event_digest_newline", _mutate_event_digest_newline),
+        ("rim_id_newline", _mutate_rim_id_newline),
+        ("rim_id_cr", _mutate_rim_id_cr),
+    ]
+    for case_name, mutator in cases:
+        bundle = copy.deepcopy(base_bundle)
+        mutator(bundle)
+
+        assert VERIFIER.evaluate_boot_rim_state(bundle) == "REJECTED", (
+            f"evaluate_boot_rim_state deveria retornar REJECTED para {case_name!r}"
+        )
+
+        bundle_path = tmp_path / f"boot_rim_newline_{case_name}.json"
+        bundle_path.write_text(json.dumps(bundle), encoding="utf-8")
+
+        with pytest.raises(VERIFIER.VerificationError, match="REJECTED"):
+            VERIFIER.verify_boot_rim_file(bundle_path, repo_root=REPO_ROOT)
+
+        proc = _run_cli("--verify-boot-rim", str(bundle_path))
+        assert proc.returncode != 0, f"CLI --verify-boot-rim deveria falhar para {case_name!r}"
+        assert "REJECTED" in proc.stderr, f"stderr inesperado para {case_name!r}: {proc.stderr}"
+
+        proc_json = _run_cli("--verify-boot-rim", str(bundle_path), "--json")
+        assert proc_json.returncode != 0
+        report = json.loads(proc_json.stdout)
+        assert report["status"] == "FAIL"
+        assert "REJECTED" in report["error"]
+
+
+def test_verify_dns_validators_reject_trailing_newline_smuggling(tmp_path: Path) -> None:
+    """Os 3 validadores DNS Draft 2020-12 devem retornar FAIL (exit != 0) para \\n/\\r em qualquer campo."""
+    manifest_cases = [
+        (
+            "provenance_image_sha256_nl",
+            lambda m: m["provenance"].__setitem__(
+                "image_sha256", m["provenance"]["image_sha256"] + "\n"
+            ),
+        ),
+        (
+            "tests_0_started_at_nl",
+            lambda m: m["tests"][0].__setitem__("started_at", m["tests"][0]["started_at"] + "\n"),
+        ),
+        (
+            "tests_0_evidence_0_sha256_nl",
+            lambda m: m["tests"][0]["evidence"][0].__setitem__(
+                "sha256", m["tests"][0]["evidence"][0]["sha256"] + "\n"
+            ),
+        ),
+        (
+            "tests_0_started_at_cr",
+            lambda m: m["tests"][0].__setitem__("started_at", m["tests"][0]["started_at"] + "\r"),
+        ),
+    ]
+    for case_name, mutator in manifest_cases:
+        payload = copy.deepcopy(VERIFIER.build_synthetic_valid_dns_manifest())
+        mutator(payload)
+        path = tmp_path / f"dns_manifest_{case_name}.json"
+        path.write_text(json.dumps(payload), encoding="utf-8")
+
+        with pytest.raises(VERIFIER.VerificationError, match="FAIL_CLOSED"):
+            VERIFIER.verify_dns_manifest_file(path, repo_root=REPO_ROOT)
+
+        proc = _run_cli("--verify-dns-manifest", str(path), "--json")
+        assert proc.returncode != 0, f"--verify-dns-manifest deveria falhar para {case_name!r}"
+        report = json.loads(proc.stdout)
+        assert report["status"] == "FAIL"
+
+    inventory_cases = [
+        (
+            "capture_id_nl",
+            lambda inv: inv["capture"].__setitem__(
+                "capture_id", inv["capture"]["capture_id"] + "\n"
+            ),
+        ),
+        (
+            "capture_payload_sha256_nl",
+            lambda inv: inv["capture"].__setitem__(
+                "payload_sha256", inv["capture"]["payload_sha256"] + "\n"
+            ),
+        ),
+        (
+            "capture_id_cr",
+            lambda inv: inv["capture"].__setitem__(
+                "capture_id", inv["capture"]["capture_id"] + "\r"
+            ),
+        ),
+    ]
+    for case_name, mutator in inventory_cases:
+        payload = copy.deepcopy(VERIFIER.build_synthetic_valid_dns_inventory())
+        mutator(payload)
+        path = tmp_path / f"dns_inventory_{case_name}.json"
+        path.write_text(json.dumps(payload), encoding="utf-8")
+
+        with pytest.raises(VERIFIER.VerificationError, match="FAIL_CLOSED"):
+            VERIFIER.verify_dns_inventory_file(path, repo_root=REPO_ROOT)
+
+        proc = _run_cli("--verify-dns-inventory", str(path), "--json")
+        assert proc.returncode != 0, f"--verify-dns-inventory deveria falhar para {case_name!r}"
+        report = json.loads(proc.stdout)
+        assert report["status"] == "FAIL"
+
+    egress_cases = [
+        (
+            "authority_mutated_by_nl",
+            lambda eg: eg["authority"].__setitem__(
+                "mutated_by", eg["authority"]["mutated_by"] + "\n"
+            ),
+        ),
+        (
+            "authority_mutated_by_cr",
+            lambda eg: eg["authority"].__setitem__(
+                "mutated_by", eg["authority"]["mutated_by"] + "\r"
+            ),
+        ),
+    ]
+    for case_name, mutator in egress_cases:
+        payload = copy.deepcopy(VERIFIER.build_synthetic_valid_dns_egress())
+        mutator(payload)
+        path = tmp_path / f"dns_egress_{case_name}.json"
+        path.write_text(json.dumps(payload), encoding="utf-8")
+
+        with pytest.raises(VERIFIER.VerificationError, match="FAIL_CLOSED"):
+            VERIFIER.verify_dns_egress_file(path, repo_root=REPO_ROOT)
+
+        proc = _run_cli("--verify-dns-egress", str(path), "--json")
+        assert proc.returncode != 0, f"--verify-dns-egress deveria falhar para {case_name!r}"
+        report = json.loads(proc.stdout)
+        assert report["status"] == "FAIL"

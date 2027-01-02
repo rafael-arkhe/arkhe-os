@@ -803,3 +803,167 @@ def test_utc_format_checker_rejects_trailing_newline() -> None:
 
     with pytest.raises(FormatError):
         checker.check("2026-01-01T00:00:00.123456Z\n", "date-time")
+
+
+# ---------------------------------------------------------------------------
+# Casos Negativos — Smuggling por Quebra de Linha (\n / \r) em Boot RIM e DNS
+# ---------------------------------------------------------------------------
+
+
+def test_verify_boot_rim_rejects_trailing_newline_smuggling(tmp_path: Path) -> None:
+    """Boot RIM deve retornar REJECTED (e exit != 0 sob python3 -O) para \\n/\\r em chaves, digests ou strings."""
+    base_bundle = VERIFIER.build_synthetic_boot_rim_bundle()
+
+    # Helpers de regex devem rejeitar \n e \r finais (âncoras \A...\Z + fullmatch)
+    assert not VERIFIER._is_valid_sha256_hex(("a" * 64) + "\n")
+    assert not VERIFIER._is_valid_sha256_hex(("a" * 64) + "\r")
+    assert VERIFIER._normalize_expected_pcr_digests({"0\n": "a" * 64}) is None
+    assert VERIFIER._normalize_expected_pcr_digests({"0\r": "a" * 64}) is None
+    assert VERIFIER._normalize_expected_pcr_digests({"0": ("a" * 64) + "\n"}) is None
+
+    def _mutate_pcr_key_newline(bundle: dict[str, Any]) -> None:
+        bundle["expected_pcr_digests"]["0\n"] = bundle["expected_pcr_digests"].pop("0")
+
+    def _mutate_pcr_digest_newline(bundle: dict[str, Any]) -> None:
+        bundle["expected_pcr_digests"]["0"] += "\n"
+
+    def _mutate_event_digest_newline(bundle: dict[str, Any]) -> None:
+        bundle["expected_event_log_entries"][0]["digest_sha256"] += "\n"
+
+    def _mutate_rim_id_newline(bundle: dict[str, Any]) -> None:
+        bundle["rim_id"] += "\n"
+
+    def _mutate_rim_id_cr(bundle: dict[str, Any]) -> None:
+        bundle["rim_id"] += "\r"
+
+    cases = [
+        ("pcr_key_newline", _mutate_pcr_key_newline),
+        ("pcr_digest_newline", _mutate_pcr_digest_newline),
+        ("event_digest_newline", _mutate_event_digest_newline),
+        ("rim_id_newline", _mutate_rim_id_newline),
+        ("rim_id_cr", _mutate_rim_id_cr),
+    ]
+    for case_name, mutator in cases:
+        bundle = copy.deepcopy(base_bundle)
+        mutator(bundle)
+
+        assert VERIFIER.evaluate_boot_rim_state(bundle) == "REJECTED", (
+            f"evaluate_boot_rim_state deveria retornar REJECTED para {case_name!r}"
+        )
+
+        bundle_path = tmp_path / f"boot_rim_newline_{case_name}.json"
+        bundle_path.write_text(json.dumps(bundle), encoding="utf-8")
+
+        with pytest.raises(VERIFIER.VerificationError, match="REJECTED"):
+            VERIFIER.verify_boot_rim_file(bundle_path, repo_root=REPO_ROOT)
+
+        proc = _run_cli("--verify-boot-rim", str(bundle_path))
+        assert proc.returncode != 0, f"CLI --verify-boot-rim deveria falhar para {case_name!r}"
+        assert "REJECTED" in proc.stderr, f"stderr inesperado para {case_name!r}: {proc.stderr}"
+
+        proc_json = _run_cli("--verify-boot-rim", str(bundle_path), "--json")
+        assert proc_json.returncode != 0
+        report = json.loads(proc_json.stdout)
+        assert report["status"] == "FAIL"
+        assert "REJECTED" in report["error"]
+
+
+def test_verify_dns_validators_reject_trailing_newline_smuggling(tmp_path: Path) -> None:
+    """Os 3 validadores DNS Draft 2020-12 devem retornar FAIL (exit != 0) para \\n/\\r em qualquer campo."""
+    manifest_cases = [
+        (
+            "provenance_image_sha256_nl",
+            lambda m: m["provenance"].__setitem__(
+                "image_sha256", m["provenance"]["image_sha256"] + "\n"
+            ),
+        ),
+        (
+            "tests_0_started_at_nl",
+            lambda m: m["tests"][0].__setitem__("started_at", m["tests"][0]["started_at"] + "\n"),
+        ),
+        (
+            "tests_0_evidence_0_sha256_nl",
+            lambda m: m["tests"][0]["evidence"][0].__setitem__(
+                "sha256", m["tests"][0]["evidence"][0]["sha256"] + "\n"
+            ),
+        ),
+        (
+            "tests_0_started_at_cr",
+            lambda m: m["tests"][0].__setitem__("started_at", m["tests"][0]["started_at"] + "\r"),
+        ),
+    ]
+    for case_name, mutator in manifest_cases:
+        payload = copy.deepcopy(VERIFIER.build_synthetic_valid_dns_manifest())
+        mutator(payload)
+        path = tmp_path / f"dns_manifest_{case_name}.json"
+        path.write_text(json.dumps(payload), encoding="utf-8")
+
+        with pytest.raises(VERIFIER.VerificationError, match="FAIL_CLOSED"):
+            VERIFIER.verify_dns_manifest_file(path, repo_root=REPO_ROOT)
+
+        proc = _run_cli("--verify-dns-manifest", str(path), "--json")
+        assert proc.returncode != 0, f"--verify-dns-manifest deveria falhar para {case_name!r}"
+        report = json.loads(proc.stdout)
+        assert report["status"] == "FAIL"
+
+    inventory_cases = [
+        (
+            "capture_id_nl",
+            lambda inv: inv["capture"].__setitem__(
+                "capture_id", inv["capture"]["capture_id"] + "\n"
+            ),
+        ),
+        (
+            "capture_payload_sha256_nl",
+            lambda inv: inv["capture"].__setitem__(
+                "payload_sha256", inv["capture"]["payload_sha256"] + "\n"
+            ),
+        ),
+        (
+            "capture_id_cr",
+            lambda inv: inv["capture"].__setitem__(
+                "capture_id", inv["capture"]["capture_id"] + "\r"
+            ),
+        ),
+    ]
+    for case_name, mutator in inventory_cases:
+        payload = copy.deepcopy(VERIFIER.build_synthetic_valid_dns_inventory())
+        mutator(payload)
+        path = tmp_path / f"dns_inventory_{case_name}.json"
+        path.write_text(json.dumps(payload), encoding="utf-8")
+
+        with pytest.raises(VERIFIER.VerificationError, match="FAIL_CLOSED"):
+            VERIFIER.verify_dns_inventory_file(path, repo_root=REPO_ROOT)
+
+        proc = _run_cli("--verify-dns-inventory", str(path), "--json")
+        assert proc.returncode != 0, f"--verify-dns-inventory deveria falhar para {case_name!r}"
+        report = json.loads(proc.stdout)
+        assert report["status"] == "FAIL"
+
+    egress_cases = [
+        (
+            "authority_mutated_by_nl",
+            lambda eg: eg["authority"].__setitem__(
+                "mutated_by", eg["authority"]["mutated_by"] + "\n"
+            ),
+        ),
+        (
+            "authority_mutated_by_cr",
+            lambda eg: eg["authority"].__setitem__(
+                "mutated_by", eg["authority"]["mutated_by"] + "\r"
+            ),
+        ),
+    ]
+    for case_name, mutator in egress_cases:
+        payload = copy.deepcopy(VERIFIER.build_synthetic_valid_dns_egress())
+        mutator(payload)
+        path = tmp_path / f"dns_egress_{case_name}.json"
+        path.write_text(json.dumps(payload), encoding="utf-8")
+
+        with pytest.raises(VERIFIER.VerificationError, match="FAIL_CLOSED"):
+            VERIFIER.verify_dns_egress_file(path, repo_root=REPO_ROOT)
+
+        proc = _run_cli("--verify-dns-egress", str(path), "--json")
+        assert proc.returncode != 0, f"--verify-dns-egress deveria falhar para {case_name!r}"
+        report = json.loads(proc.stdout)
+        assert report["status"] == "FAIL"
